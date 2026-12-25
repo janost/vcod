@@ -8,16 +8,12 @@ use vcod_cod4::net::events::event_name;
 use super::*;
 use crate::play::cod4::scene::eased_cmd;
 
-/// The view of a capture played at `hz`, drawn off the snapshots: per
-/// frame the drawn time, the eye's step from the last frame and whether
-/// the view started over.
+/// Per frame the drawn time, the eye's step from the last frame and whether the view started over.
 fn view_steps(name: &str, hz: f64) -> Vec<(i32, f32, bool)> {
     let (steps, _) = view_steps_in(name, hz, None);
     steps.iter().map(|&(t, d, r)| (t, d.length(), r)).collect()
 }
 
-/// A weapon looks up by its name in any case in all four of the
-/// world's maps (BUG-121).
 #[test]
 fn a_weapon_name_looks_up_in_any_case() {
     let Some(w) = crash_world() else {
@@ -31,8 +27,7 @@ fn a_weapon_name_looks_up_in_any_case() {
     }
 }
 
-/// [`view_steps`] as the eye's moves, predicting through `world` when
-/// given; the predictor's counts at the end.
+/// `world` turns the prediction on; the predictor's counts at the end.
 fn view_steps_in(
     name: &str,
     hz: f64,
@@ -58,11 +53,8 @@ fn view_steps_in(
     (out, s.predictor.stats)
 }
 
-/// The walk capture drawn at 60 and 144 frames a second: once the
-/// clock has settled the drawn time steps by the frame's length (the
-/// adjust moves it a millisecond or two a snapshot), the eye never
-/// steps further than a run's pace, and it jumps only where the view
-/// starts over (the two spawns), as retail cuts (cod4-client-view.md).
+/// Once the clock has settled; the view cuts only at the two spawns, as retail does
+/// (cod4-client-view.md 2).
 #[test]
 fn walk_capture_view_runs_smooth() {
     for hz in [60.0, 144.0] {
@@ -109,10 +101,8 @@ fn walk_capture_view_runs_smooth() {
     }
 }
 
-/// A capture's own view turns every frame, not in its cmds' 100 ms
-/// steps: the walk capture predicted at 60 Hz turns on about twice the
-/// frames it did unsmoothed (92), its largest step a frame outside the
-/// cuts a fifth of the unsmoothed 1.29 degrees (cod4-client-view.md 6).
+/// The cmds come in 100 ms steps (cod4-client-view.md 6); unsmoothed, 92 frames turn and the
+/// largest step is 1.29 degrees.
 #[test]
 fn capture_view_turns_every_frame() {
     let Some(world) = crash_world() else { return };
@@ -157,15 +147,8 @@ fn an_eased_cmd_turns_the_short_way() {
     assert_eq!(eased_cmd(&b, &late, 250).angles, late.angles);
 }
 
-/// The walk capture under `cg_thirdPerson` 1 on mp_crash
-/// (cod4-client-view.md 16): the first-person offsets drop (the eye is
-/// the drawn origin plus the view height), the drawn playerstate's
-/// body (ours, or the one followed; none for a spectator) stands at
-/// that origin, and the camera backs off it as
-/// `CG_OffsetThirdPersonView` does: never past the range from 8 over
-/// the eye, at the full range where nothing is behind, and nearer
-/// where a wall stops the trace (the walker idles 4 off one). Off
-/// again, the scene is first person with no own body.
+/// cod4-client-view.md 16. The walker idles 4 units off a wall, where the camera comes nearer than
+/// the range.
 #[test]
 fn walk_capture_draws_its_own_body_in_third_person() {
     let Some(world) = crash_world() else { return };
@@ -210,10 +193,7 @@ fn walk_capture_draws_its_own_body_in_third_person() {
     assert!(sc.entities.iter().all(|d| d.number != sc.view.client_num));
 }
 
-/// The kill capture's target dies into the third-person view with
-/// `cg_thirdPerson` 0 (`pm_type` 7, 0x451d80): the camera faces its
-/// `stats[1]`, 245, and its own body is not drawn (`eFlags` 0x20000,
-/// the snapshot's corpse is); the killcam that follows is first person.
+/// `cg_thirdPerson` is 0; `pm_type` 7 (0x451d80) turns the view on, facing `stats[1]`, 245.
 #[test]
 fn kill_capture_dies_into_the_third_person_view() {
     let Some(world) = crash_world() else { return };
@@ -249,13 +229,7 @@ fn kill_capture_dies_into_the_third_person_view() {
     assert!(dead > 60 && alive > 0);
 }
 
-/// The walk capture predicted: its own cmds replayed over mp_crash's
-/// clip map from each snapshot, the frame's own cmd on top
-/// (cod4-client-view.md 5). The eye moves every frame by the frame's
-/// share of the run (no 100 ms beats), level within a run's pace at
-/// 190 units a second, up and down within a jump's takeoff; every
-/// snapshot's playerstate lands within the last bits of where the
-/// replay put it.
+/// cod4-client-view.md 5. The walk runs at 190 units a second.
 #[test]
 fn walk_capture_predicts_its_own_body() {
     let Some(world) = crash_world() else { return };
@@ -308,9 +282,7 @@ fn walk_capture_predicts_its_own_body() {
     }
 }
 
-/// The mantle capture predicted: both mantles and the leans replay
-/// in the client's own cmds within the last bits of the server's
-/// (cod4-pmove.md 17, cod4-client-view.md 7).
+/// cod4-pmove.md 17, cod4-client-view.md 7.
 #[test]
 fn mantle_capture_predicts_without_a_correction() {
     let Some(world) = crash_world() else { return };
@@ -320,12 +292,8 @@ fn mantle_capture_predicts_without_a_correction() {
     assert!(st.max_correction < 0.05, "{}", st.max_correction);
 }
 
-/// The touch capture's walker predicted against retail's snapshots: it
-/// walks into the target, strafes along it and walks in again 26 to
-/// the side (cod4-pmove.md 15.3). Clipped as boxes the prediction
-/// missed 26 snapshots by up to 20 units; as capsules what is left is
-/// the unit the client's capsule sits inside the server's
-/// (cod4-client-view.md 5.1).
+/// Into the target, along it, and in again 26 to the side (cod4-pmove.md 15.3). What is left is the
+/// unit the client's capsule sits inside the server's (cod4-client-view.md 5.1).
 #[test]
 fn touch_capture_predicts_the_walker_against_the_target() {
     let Some(world) = crash_world() else { return };
@@ -338,13 +306,8 @@ fn touch_capture_predicts_the_walker_against_the_target() {
     }
 }
 
-/// A walk into another player on mp_crash, the touch capture's second
-/// approach (26 to the side of the target), stepped cmd by cmd through
-/// the prediction's world and vcod-server's (`Cod4Clip`). A body packed
-/// to read as the server's box gives the server's origin every cmd: the
-/// same capsule in the same arithmetic. The real packing, a unit
-/// inside, leaves the walker within 1.1 of the server's path
-/// (cod4-client-view.md 5.1).
+/// The touch capture's second approach. The real packing, a unit inside the server's box, leaves
+/// the walker within 1.1 of the server's path (cod4-client-view.md 5.1).
 #[test]
 fn predicted_walk_into_a_body_follows_the_server() {
     use vcod_cod4::pmove::{self, Cmd, PlayerState, PmWorld, Rules};
@@ -423,10 +386,7 @@ fn predicted_walk_into_a_body_follows_the_server() {
     assert!(apart < 1.5, "{apart}");
 }
 
-/// Our own ring's events as the window fires them off the prediction,
-/// against the snapshots' ring read straight: each capture's own
-/// events (shots, reloads, switches, footsteps, the jumps) fire once,
-/// none a second time when the snapshot carrying it arrives.
+/// Against the snapshots' ring read straight.
 #[test]
 fn predicted_own_events_fire_once() {
     let Some(world) = crash_world() else {
@@ -482,16 +442,14 @@ struct ViewCounts {
     /// The own view's shots, and the fire nodes started.
     pub(super) shots: usize,
     fire_starts: usize,
-    /// Each own shot's view flash: its place off the eye along the
-    /// view (forward, right, up) and its forward against the view's.
+    /// Each own shot's view flash: its place off the eye along the view (forward, right, up) and
+    /// its forward against the view's.
     pub(super) flashes: Vec<(Vec3, f32)>,
     pub(super) ejects: usize,
 }
 
-/// `name` through the frame path with the view weapon as `cod4_client`
-/// draws it at 60 frames a second: the scene (its prediction firing our
-/// own events), this frame's pose, then the shots' effects off its
-/// view tags.
+/// `name` with the view weapon as `cod4_client` draws it at 60 frames a second: the scene, this
+/// frame's pose, then the shots' effects off its view tags.
 fn replay_view(name: &str) -> Option<ViewCounts> {
     use crate::cod4_viewmodel::{Cod4View, tag_to_world};
     use crate::fx::sim::SpawnAt;
@@ -573,9 +531,6 @@ fn replay_view(name: &str) -> Option<ViewCounts> {
     Some(n)
 }
 
-/// The shooter draws its M16 in first person, plays the fire clip on
-/// every own shot and flashes on the view model's `tag_flash`, at the
-/// muzzle ahead of the eye, pointing down the view.
 #[test]
 fn shooter_draws_its_view_weapon_and_flashes_on_its_tag() {
     let Some(n) = replay_view("play-1.7-kill-shooter.txt") else {
@@ -599,9 +554,7 @@ fn shooter_draws_its_view_weapon_and_flashes_on_its_tag() {
     }
 }
 
-/// The walker draws its rifle in first person once it spawns (a frag
-/// for the throws), the idle teammate's while its view follows him,
-/// and each of its shots flashes and ejects on the view tags.
+/// The frag for its throws, and the idle teammate's rifle while its view follows him.
 #[test]
 fn walker_draws_its_view_weapon() {
     let Some(n) = replay_view("play-1.7-walk.txt") else {
@@ -614,8 +567,6 @@ fn walker_draws_its_view_weapon() {
     assert_eq!((n.flashes.len(), n.ejects), (n.shots, n.shots));
 }
 
-/// A mirrored dvar the server changes during a level reaches the next
-/// frame's poses and moves.
 #[test]
 fn a_lean_dvar_changed_in_a_level_reaches_the_next_frame() {
     use crate::play::cod4::Source;

@@ -1,7 +1,5 @@
-//! The full map: `common_mp`'s `fullscreenmap`
-//! menu while the location selector is up, and the same owner draws
-//! (181..188) in the team and class menus (docs/research/cod4-hud.md
-//! 15.8). A child of `cod4_hud`, whose loaded zones it draws with.
+//! The full map (docs/research/cod4-hud.md 15.8): the `fullscreenmap` menu while the location
+//! selector is up, and its owner draws (181..188) in the team and class menus.
 
 use super::assets::Loaded;
 use super::env::HudEnv;
@@ -9,9 +7,8 @@ use super::text::text;
 use super::*;
 use vcod_cod4::menuexp;
 
-/// `cg_hudMapBorderWidth` 2, `cg_hudMapPlayerWidth` / `Height` 20 and
-/// `cg_hudMapFriendlyWidth` / `Height` 15: 1.7's defaults (the floats
-/// `iw3mp.exe` loads at 0x42646e, 0x4263b4, 0x4262fd).
+/// `cg_hudMapBorderWidth`, `cg_hudMapPlayerWidth` / `Height` and `cg_hudMapFriendlyWidth` /
+/// `Height`: 1.7's defaults (`iw3mp.exe` 0x42646e, 0x4263b4, 0x4262fd).
 const BORDER: f32 = 2.0;
 const PLAYER_SIZE: f32 = 20.0;
 const FRIENDLY_SIZE: f32 = 15.0;
@@ -34,8 +31,8 @@ pub(super) mod od {
 /// The menu the selector shows.
 pub(super) const FULLSCREEN_MENU: &str = "fullscreenmap";
 
-/// The item's rect `r` shrunk to the map's aspect and centred, less the
-/// border, at most a quarter of a side (cod4-hud.md 15.8).
+/// `r` shrunk to the map's aspect and centred, less the border, at most a quarter of a side
+/// (cod4-hud.md 15.8).
 fn fit_map(map: &MapAxes, r: [f32; 4]) -> [f32; 4] {
     let [x, y, w, h] = r;
     let aspect = map.extent[0] / map.extent[1];
@@ -55,17 +52,14 @@ fn fit_map(map: &MapAxes, r: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-/// A world point on the fitted rect `r`, off its centre: its place on the
-/// map scaled to the rect (cod4-hud.md 15.8).
+/// Off the fitted rect's centre (cod4-hud.md 15.8).
 fn on_map(map: &MapAxes, r: [f32; 4], at: [f32; 2]) -> [f32; 2] {
     let [e, s] = map.fraction(at);
     [(e - 0.5) * r[2], (s - 0.5) * r[3]]
 }
 
 impl Cod4Hud {
-    /// The `fullscreenmap` menu's visible items, its owner draws and the
-    /// "press fire" text: drawn while the selector is up (its items'
-    /// `visible when` read `selectingLocation()`).
+    /// Drawn while the selector is up (its items' `visible when` read `selectingLocation()`).
     pub(super) fn draw_fullscreen_map(
         &self,
         l: &Loaded,
@@ -118,9 +112,7 @@ impl Cod4Hud {
         }
     }
 
-    /// A menu item's text as drawn: an `@KEY` localized (the selector's
-    /// `@PLATFORM_PRESS_TO_SET_AIRSTRIKE`, once drawn raw), then each
-    /// `[{+cmd}]` as its key.
+    /// An `@KEY` localized, then each `[{+cmd}]` as its key.
     pub(super) fn menu_text(&self, t: &str, shell: &Shell) -> String {
         let t = match (t.strip_prefix('@'), self.localized()) {
             (Some(key), Some(l)) => l.get(key).unwrap_or(key).to_string(),
@@ -130,8 +122,7 @@ impl Cod4Hud {
         h::replace_directives(&t, &|d| self.key_binding(shell, d))
     }
 
-    /// The `fullscreenmap` text items' texts as [`Self::menu_text`] draws
-    /// them.
+    /// As [`Self::menu_text`] draws them.
     #[cfg(test)]
     pub(crate) fn fullscreen_texts(&self, shell: &Shell) -> Vec<String> {
         let Some(Some(l)) = &self.loaded else {
@@ -149,8 +140,7 @@ impl Cod4Hud {
             .collect()
     }
 
-    /// The open script menu's full-map owner draws (the team and class
-    /// menus' minimap), over its own quads.
+    /// The team and class menus' minimap, over the menu's own quads.
     pub(crate) fn menu_owner_draws(
         &self,
         s: &Cod4Session,
@@ -174,8 +164,7 @@ impl Cod4Hud {
         out
     }
 
-    /// One full-map owner draw (181..188) on the grid rect `rect`
-    /// (cod4-hud.md 15.8).
+    /// On the grid rect `rect` (cod4-hud.md 15.8).
     fn full_map_owner_draw(
         &self,
         l: &Loaded,
@@ -339,10 +328,9 @@ impl Cod4Hud {
     }
 }
 
-/// The selector's material as a square `radius` of the rect's height on
-/// a side, centred on the cursor (`at`, 0..1 across the rect), cut to
-/// the rect: the visible rect and its texture's S and T at the upper
-/// left and lower right corners (cod4-hud.md 15.8).
+/// The selector's square, `radius` of the rect's height on a side, centred on the cursor (`at`,
+/// 0..1 across the rect) and cut to the rect: the visible rect and its S and T at two corners
+/// (cod4-hud.md 15.8).
 fn locator_quad(r: [f32; 4], at: [f32; 2], radius: f32) -> ([f32; 4], [[f32; 2]; 2]) {
     let side = radius * r[3];
     let mut shown = [0.0; 4];
@@ -359,10 +347,9 @@ fn locator_quad(r: [f32; 4], at: [f32; 2], radius: f32) -> ([f32; 4], [[f32; 2];
     (shown, st)
 }
 
-/// `map_border` around the fitted rect `r` (cod4-hud.md 15.8): a corner
-/// square twice the border wide on each corner, showing a quarter of the
-/// texture, and the edges between them stretching the texture's middle
-/// line. Each piece is its rect and its `[s0, t0, s1, t1]`.
+/// cod4-hud.md 15.8: corner squares twice the border wide, a quarter of the texture each, and the
+/// edges between them on the texture's middle line. Each piece is its rect and its `[s0, t0, s1,
+/// t1]`.
 fn border_pieces(r: [f32; 4]) -> Vec<([f32; 4], [f32; 4])> {
     let b = BORDER.min(r[2] * 0.5).min(r[3] * 0.5);
     // Along one axis: the near corner, the stretch, the far corner, each
@@ -428,9 +415,7 @@ mod tests {
         assert!(!off, "{got:?} != {want:?}");
     }
 
-    /// A map's size along east and south (1000 where one is 0), the item's
-    /// rect fitted to its aspect less the border, and world points placed
-    /// off that rect's centre (cod4-hud.md 15.8).
+    /// cod4-hud.md 15.8; a side of 0 reads 1000.
     #[test]
     fn the_full_map_fits_its_rect_and_places_points() {
         let tilted = MapAxes::new(30.0, [-1500.0, 2200.0], [2600.0, -900.0]);
@@ -496,8 +481,6 @@ mod tests {
         }
     }
 
-    /// The selector's square on the cursor, clipped to the rect with its
-    /// texture coordinates cut to match.
     #[test]
     fn the_locator_clips_to_the_map() {
         let cases = [
@@ -530,8 +513,6 @@ mod tests {
         }
     }
 
-    /// `map_border`'s corners twice the border square on the rect's
-    /// corners, its edges between them on the texture's middle line.
     #[test]
     fn the_border_frames_the_map() {
         let mut got = border_pieces([10.0, 20.0, 300.0, 200.0]);

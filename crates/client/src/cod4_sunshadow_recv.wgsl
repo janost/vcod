@@ -1,7 +1,5 @@
-// CoD4's sun shadow map as the technique 9 pixel shaders read it
-// (`lm_sm_sun_*_sm3.hlsl`, `lp_sm_sun_*_sm3.hlsl`; crate::cod4_sunshadow,
-// docs/research/cod4-world.md 3.6), in the camera group. Appended to the
-// lit world and model shaders.
+// CoD4's sun shadow map as the technique 9 pixel shaders read it (docs/research/cod4-world.md 3.6),
+// appended to the lit world and model shaders.
 
 struct Cod4SunShadow {
     // shadowLookupMatrix: the world to the near partition's atlas x, y
@@ -32,10 +30,8 @@ struct Cod4SpotTile {
 // shadowmapSamplerSun's point filter and clamp, the compare in the sampler
 @group(0) @binding(20) var s_cod4_sun: sampler_comparison;
 
-// The four point taps around `at`, each lit when its stored depth is at or
-// past `z`, averaged: retail's four `texldl`, `cmp` and `dp4 0.25`, the
-// compare in the sampler. The partitions are the left 1024 of the 1536
-// wide atlas, so x scales by 2/3; the taps are retail's in atlas uv.
+// Retail's four point taps, averaged, each lit when its stored depth is at or past `z`. The
+// partitions are the left 1024 of the 1536 wide atlas, so x scales by 2/3.
 fn cod4_sun_pcf(at: vec2<f32>, z: f32) -> f32 {
     let uv = at * vec2<f32>(2.0 / 3.0, 1.0);
     let d = vec4<f32>(
@@ -47,11 +43,8 @@ fn cod4_sun_pcf(at: vec2<f32>, z: f32) -> f32 {
     return dot(d, vec4<f32>(0.25));
 }
 
-// The sun's visibility at `world_pos` for a surface whose own is `baked`
-// (a lightmap's primary, a model block's alpha): the near partition's test
-// near the view, blended into the far one's over the last quarter of its
-// reach, then the far one's faded into `baked` toward its edge. `baked`
-// as is while no map is drawn.
+// `baked` is the surface's own visibility. The near partition blends into the far one over the last
+// quarter of its reach, the far one into `baked` toward its edge.
 fn cod4_sun_shadow(world_pos: vec3<f32>, baked: f32) -> f32 {
     if (cod4_sun.on.x < 0.5) {
         return baked;
@@ -80,13 +73,8 @@ fn cod4_sun_visibility(world_pos: vec3<f32>, baked: f32) -> f32 {
     return cod4_sun_shadow(world_pos, baked);
 }
 
-// lm_sm_spot_*_sm3.hlsl and lp_sm_spot_*_sm3.hlsl (techniques 11, 13;
-// cod4-world.md 3.5) on a surface whose spot light at `light_pos` is one
-// a tile was drawn from: four point taps at the lookup moved by
-// spotShadowmapPixelAdjust's xy and zw both ways, each lit where the map
-// holds the clip z or more, averaged, then lerped from `baked` (the
-// primary lightmap's red, the model block's alpha) by the fade. `baked`
-// as is for any other light or with no map drawn.
+// lm_sm_spot_*_sm3.hlsl and lp_sm_spot_*_sm3.hlsl (cod4-world.md 3.5): four taps moved by
+// spotShadowmapPixelAdjust, lerped from `baked` by the fade.
 fn cod4_spot_shadow(world_pos: vec3<f32>, light_pos: vec3<f32>, baked: f32) -> f32 {
     for (var k = 0; k < 4; k++) {
         let sp = cod4_sun.spots[k];

@@ -4,9 +4,7 @@
 use super::*;
 use crate::play::cod4::scene::lerp_wrapped;
 
-/// A watched player's lean and move direction step between snapshots
-/// as its angles do, the short way round, rather than jumping at
-/// each snapshot (a choppy lean seen in play).
+/// The short way round, as its angles.
 #[test]
 fn lean_and_move_direction_lerp_between_snapshots() {
     let near = |a: f32, b: f32| (a - b).abs() < 1e-4;
@@ -16,14 +14,8 @@ fn lean_and_move_direction_lerp_between_snapshots() {
     assert!(near(lerp_wrapped(-45.0, 45.0, 1.0), 45.0));
 }
 
-/// The server gone quiet (Ctrl+C with no `w` sent): the cmds the
-/// server has not run pile up past the 128 kept and `Connection
-/// Interrupted` draws, then `cl_timeout` (cut to 6 s here) of silence
-/// drops the session with `EXE_ERR_SERVER_TIMEOUT`. The interrupt
-/// counts cmds (one a frame) and the timeout wall time, so the first
-/// 128 frames run 2 ms apart, as a fast client's would, then a 16 ms
-/// grid: a loaded machine's slow frames cannot push the 128th past
-/// the timeout.
+/// `EXE_ERR_SERVER_TIMEOUT` after `cl_timeout`, 6 s here. The interrupt needs 128 unrun cmds, one a
+/// frame, so the first 128 frames run 2 ms apart to come before the timeout.
 #[test]
 fn cod4_live_silence_interrupts_then_times_out() {
     const TIMEOUT: Duration = Duration::from_secs(6);
@@ -64,8 +56,7 @@ fn cod4_live_silence_interrupts_then_times_out() {
     assert!(dropped.2 >= TIMEOUT, "{:?}", dropped.2);
 }
 
-/// A `w` from the server (its `quit`, a kick) drops the session with
-/// its reason, as `CL_DisconnectError` words it.
+/// `CL_DisconnectError`: the server's `quit`, a kick.
 #[test]
 fn cod4_live_w_drops_with_its_reason() {
     let Some(why) = live_join_ctl(|s, _, t0, tx| {
@@ -92,10 +83,6 @@ fn cod4_live_w_drops_with_its_reason() {
     assert!(!text.contains("EXE_") && !text.contains("&&1"), "{text}");
 }
 
-/// A live session sheds its old snapshots (the soak's leak: every
-/// snapshot was kept, 100 MB a match) and plays on: the clock reads
-/// each new snapshot, the scene draws and our own shots still fire
-/// their events after the sheds.
 #[test]
 fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
     use crate::play::input::Action;
@@ -138,8 +125,7 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
             let scene = s.scene();
             if shed && let Some(scene) = scene {
                 scenes += 1;
-                // The drawn time never runs back or sticks across a
-                // shed: the clock still reads each new snapshot.
+                // The clock still reads each new snapshot across a shed.
                 assert!(scene.server_time >= last_time, "time ran back");
                 stuck = if scene.server_time == last_time {
                     stuck + 1
@@ -169,29 +155,21 @@ fn cod4_live_session_sheds_old_snapshots_and_plays_on() {
     assert!(scenes > 100, "{scenes} scenes");
 }
 
-/// Holding the mouse past `player_view_pitch_down` (85) or `_up` keeps
-/// the drawn view still at the limit: the mouse turns the cmd's view
-/// ([`Cod4Session::turn`], `cl.viewangles`), the camera draws the
-/// predicted view, and the server's `delta_angles` pushes take the
-/// excess back. In play the view jumped between 85 and the
-/// camera's own 89 at each push. Turning back moves the view at once
-/// and only one way.
+/// `player_view_pitch_down` is 85. The mouse turns `cl.viewangles` on past the limit, and the
+/// server's `delta_angles` pushes take the excess back.
 #[test]
 fn cod4_live_pitch_held_past_the_limit_stays_at_the_limit() {
     let Some(out) = live_join(|s, _, t0| {
-        // (mouse degrees a frame, frames) phases, about 2, 0.5 and
-        // 2.5 s at 60 Hz: counted in frames, as a loaded machine
-        // stretches each; the drawn pitch of each.
+        // (mouse degrees a frame, frames): counted in frames, as a loaded machine stretches each;
+        // the drawn pitch of each.
         let phases = [(3.0f32, 125u32), (-0.5, 31), (-3.0, 156)];
         let mut drawn = vec![Vec::new(); phases.len()];
         let mut held = Vec::new();
         let mut jumps = 0;
         for (k, &(mouse, frames)) in phases.iter().enumerate() {
             if k == 1 {
-                // Still until the server has run every held cmd, so
-                // its last push has taken all the excess back: the
-                // excess a round trip leaves grows with the lag, and a
-                // starved server's would outlast the slow turn back.
+                // Still until the server has run every held cmd, so that its last push has taken
+                // all the excess back.
                 let last = s.sent_cmds.back().map_or(0, |c| c.server_time);
                 let run = |s: &Cod4Session| {
                     s.client()

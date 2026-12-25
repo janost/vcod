@@ -1,14 +1,12 @@
-//! The HUD's zone menus through a client joined to vcod-server's `war` on
-//! mp_crash (docs/research/cod4-hud.md 23): the bars, the `scoreboard`
-//! menu `+scores` opens, the mantle hint and the invalid command line.
+//! The HUD's zone menus through a client joined to vcod-server's `war` on mp_crash
+//! (docs/research/cod4-hud.md 23).
 
 use super::*;
 use crate::cod4_hud::Cod4Hud;
 use crate::console::shell::Shell;
 use crate::play::input::Action;
 
-/// The client's frame for `ms`: the session stepped, its events into the
-/// HUD; returns the HUD's clock.
+/// Steps the client's frame for `ms`; returns the HUD's clock.
 fn run(s: &mut Cod4Session, hud: &mut Cod4Hud, t0: Instant, ms: u64) -> i32 {
     let end = since(t0) + Duration::from_millis(ms);
     let mut now = 0;
@@ -42,13 +40,8 @@ struct Seen {
     breath: Option<crate::cod4_hud::Hint>,
 }
 
-/// A joined player's HUD draws the `xpbar` and `scorebars` menus; Tab
-/// opens the `scoreboard` menu (its header line, the game type or the
-/// score line, the team scores), asks for `score` and hides the XP bar
-/// under it (`uiActive()`), and the board goes once let go; in front of mp_crash's brush 10804 the mantle hint
-/// names its key and draws `hint_mantle`; a second frag press with the
-/// one frag thrown blinks `WEAPON_NO_FRAG_GRENADE`; the M16's sight,
-/// which has no overlay, shows no hold breath hint.
+/// Brush 10804 of mp_crash is the mantle. The M16's sight has no overlay, so it shows no hold
+/// breath hint.
 #[test]
 fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
     let sets = [
@@ -136,10 +129,7 @@ fn cod4_live_bars_board_and_hints_draw_from_their_menus() {
     assert!(seen.breath.is_none(), "{seen:?}");
 }
 
-/// The `scorebars` menu while our team trails (`b` from the server with
-/// axis ahead): the backdrop's `rectH` reads -64 and `UI_DrawHandlePic`
-/// flips it in place, from its own corner, so it stays round the team
-/// icon (cod4-hud.md 23). The playtest drew it a backdrop's height above.
+/// A negative `rectH` (-64) flips the backdrop in place (`UI_DrawHandlePic`, cod4-hud.md 23).
 #[test]
 fn cod4_live_trailing_score_bars_flip_the_backdrop_in_place() {
     let sets = [
@@ -196,8 +186,7 @@ fn bbox(qs: &[crate::hud::HudQuad]) -> Option<[f32; 4]> {
     b
 }
 
-/// The screens the placement gate draws at: (w, h, fullscreen,
-/// `vc_windowAspect`), all under `r_aspectRatio auto`.
+/// (w, h, fullscreen, `vc_windowAspect`), all under `r_aspectRatio auto`.
 const SCREENS: [(f32, f32, bool, bool); 5] = [
     (3840.0, 1600.0, true, false),
     (3840.0, 1600.0, true, true),
@@ -206,16 +195,12 @@ const SCREENS: [(f32, f32, bool, bool); 5] = [
     (1920.0, 1080.0, true, true),
 ];
 
-/// Every quad the HUD and the held board draw on a joined player at each
-/// of [`SCREENS`], boxed per texture (the board as one), keyed by screen.
+/// Every quad the HUD and the held board draw at each of [`SCREENS`], boxed per texture (the board
+/// as one).
 type Rects = Vec<((f32, f32, bool, bool), BTreeMap<String, [f32; 4]>)>;
 
-/// The HUD of a player on vcod-server's war at 3840x1600 and 1920x1080,
-/// 1.7's placement and `vc_windowAspect 1`'s (cod4-front-end.md 10.2):
-/// under `vc_windowAspect 1` the board is centred on the window, the
-/// compass and the score bars keep to its left edge and the weapon info
-/// to its right, as 1.7 puts them at 16:9. `HUD_RECTS_DUMP=<path>`
-/// writes every box.
+/// cod4-front-end.md 10.2: the sides sit as 1.7 puts them at 16:9. `HUD_RECTS_DUMP=<path>` writes
+/// every box.
 #[test]
 fn cod4_live_hud_places_by_the_window_under_window_aspect() {
     let sets = [
@@ -285,9 +270,7 @@ fn cod4_live_hud_places_by_the_window_under_window_aspect() {
             .unwrap()
             .1
     };
-    // `vc_windowAspect 1` draws the HUD as 1.7 draws it in a window of
-    // that size: square pixels, the sides at the window's edges; only the
-    // XP bar's strip widens to the window.
+    // As 1.7 draws the HUD in a window of that size; only the XP bar's strip widens to the window.
     let strip = ["<xp backing>", "images/hud_xpticker480ws.iwi"];
     let rest = |b: &BTreeMap<String, [f32; 4]>| {
         let mut b = b.clone();
@@ -332,11 +315,8 @@ fn cod4_live_hud_places_by_the_window_under_window_aspect() {
     assert!(close(frag(3840.0, wide), frag(1920.0, narrow)), "{wide:?}");
 }
 
-/// `xpbar`'s fill (`scorebar_fadein`, drawn as `line_horizontal_fadein`) is `854 * (xp - min) / (max - min)`
-/// of the 854-unit backing under `wideScreen`, which spans the window. `vc_windowAspect 1` widens
-/// the strip to the window and the fill with it, so its share of the
-/// backing stays the stats' at every screen (cod4-front-end.md 10.2). A
-/// fresh profile draws the bar empty, so the stats are seeded.
+/// `854 * (xp - min) / (max - min)` of the 854-unit backing (cod4-front-end.md 10.2). A fresh
+/// profile draws the bar empty, so the stats are seeded.
 #[test]
 fn cod4_live_xp_fill_keeps_its_share_under_window_aspect() {
     /// The screens' (w, h, `vc_windowAspect`), all fullscreen under `auto`.

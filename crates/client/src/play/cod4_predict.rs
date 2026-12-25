@@ -1,24 +1,10 @@
-//! CoD4 1.7 client-side prediction: `CG_PredictPlayerState`.
-//! Every frame the drawn pair's newer
-//! playerstate (`cg.nextSnap`) is rebuilt for `vcod_cod4::pmove`
-//! ([`PlayerState::from_wire`]) and every cmd past its `commandTime` up to
-//! the frame's is stepped on top through `player_step`, the server's own
-//! move, over the level's `ClipMap` and the snapshot's solid entities
-//! ([`Solids`]). The frame's own cmd, stamped at the frame's time, goes on
-//! last; it is not kept (a capture's client, and vcod live, send cmds
-//! less often than a frame, so the next frame builds its own off the same
-//! cmds). What a new snapshot corrects eases out
-//! over `cg_errordecay`, and a step up or down eases the eye over
-//! `cg_viewZSmoothingTime` (`CG_SmoothCameraZ`; docs/research/cod4-client-view.md 5).
+//! CoD4 1.7 client-side prediction (`CG_PredictPlayerState`, docs/research/cod4-client-view.md 5).
 //!
-//! `oldVelocity` is not on the wire: the predictor carries what its own
-//! last replay reached at the snapshot's `commandTime`, as CoD2's does
-//! (`play::cod2_predict`). The mantle runs in the replayed cmds as on
-//! the server, its clips installed with the world ([`Cod4World`]). The
-//! weapon half runs with the level's weapon defs ([`Cod4World::level_defs`]),
-//! and the predicted ring's new events fire the frame the replay raises
-//! them ([`new_events`], `CG_CheckPlayerstateEvents`). Item pickups are
-//! not predicted.
+//! The frame's own cmd goes on last and is not kept: a capture's client, and vcod live, send cmds
+//! less often than a frame, so the next frame builds its own off the same cmds.
+//!
+//! `oldVelocity` is not on the wire: what the last replay reached at the snapshot's `commandTime`
+//! is carried over. Item pickups are not predicted.
 
 use crate::play::predict::{Correction, OldVelocity};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -39,63 +25,49 @@ use vcod_cod4::pmove::{
 };
 use vcod_common::playerpose::LeanDvars;
 
-/// `cg_errordecay`'s default: `Dvar_RegisterFloat` (iw3mp.exe 0x43c3d6)
-/// of the name at 0x6ca2cc with the float 100.0 at 0x6f9e58
-/// `cg_viewZSmoothingMin`, `Max` and `Time` (seconds) at their registered
-/// defaults.
+/// `cg_viewZSmoothingMin`, `Max` and `Time` (seconds) at their registered defaults.
 const STEP_SMOOTH_MIN: f32 = 1.0;
 const STEP_SMOOTH_MAX: f32 = 16.0;
 const STEP_SMOOTH_MS: i32 = 100;
 /// `CMD_BACKUP`: the cmds a client keeps.
 pub const CMD_BACKUP: usize = 128;
 
-/// What prediction moves through: the level's clip map and every weapon's
-/// move scales, by name. The four weapon maps are keyed by lower-case
-/// name; look a weapon up through [`Cod4World::weapon_move`],
-/// [`Cod4World::is_primary`], [`Cod4World::def`] and [`Cod4World::kick`].
+/// The level's clip map and every weapon's move scales. The four weapon maps are keyed by
+/// lower-case name.
 pub struct Cod4World {
     pub clip: Arc<ClipMap>,
     pub weapons: HashMap<String, WeaponMove>,
-    /// The weapons `weapnext` walks: `inventoryType` (WeaponDef +316,
-    /// cod4-gsc.md 7) 0, a primary.
+    /// The weapons `weapnext` walks: `inventoryType` 0 (WeaponDef +316, cod4-gsc.md 7).
     pub primaries: HashSet<String>,
-    /// Each weapon's def for the weapon half, by lower-case name, with its
-    /// `ammoName`, `clipName` and `altWeapon`.
+    /// By lower-case name, with the weapon's `ammoName`, `clipName` and `altWeapon`.
     pub defs: HashMap<String, (WeaponDef, [String; 3])>,
-    /// The zones' shellshock records (`shock/<name>.shock` rawfiles) by
-    /// lower-case name (`vcod_cod4::shock`).
+    /// The zones' `shock/<name>.shock` records by lower-case name.
     pub shocks: HashMap<String, vcod_cod4::shock::ShockParms>,
     /// Each weapon's recoil keys by name (`play::cod4_kick`).
     pub kicks: HashMap<String, crate::play::recoil::KickDef>,
-    /// The corpses' ragdoll def, `ragdoll.cfg`'s def 1 off the search path
-    /// ([`Cod4World::read_ragdoll`]); `None` leaves corpses on their death
-    /// anims.
+    /// `ragdoll.cfg`'s def 1; `None` leaves corpses on their death anims.
     pub ragdoll: Option<Arc<vcod_cod4::ragdoll::RagdollDef>>,
-    /// Each xmodel's collision surfaces by lower-case name, the zones'
-    /// first: what a script model's rounds meet (`CG_LocationalTraceDObj`).
+    /// By lower-case name, the zones' first: what a script model's rounds meet
+    /// (`CG_LocationalTraceDObj`).
     pub model_coll: HashMap<String, Arc<Vec<XModelCollSurf>>>,
-    /// Each xmodel with a physics preset by lower-case name: what a
-    /// `physicsLaunch`ed part flies as (`play::cod4_physics`).
+    /// Each xmodel with a physics preset by lower-case name: what a `physicsLaunch`ed part flies
+    /// as.
     pub parts: HashMap<String, Arc<vcod_cod4::ode::obj::PhysModel>>,
     /// The impact sound rows' alias prefixes (`ode::obj::Presets`).
     pub impact_prefixes: Vec<String>,
-    /// The effects with physics model elements by [`crate::cod4_fx::key`]
-    /// (`vcod_cod4::fx_phys`), which world 1 spawns.
+    /// By [`crate::cod4_fx::key`]: the effects whose physics model elements world 1 spawns.
     pub fx_phys: HashMap<String, Arc<vcod_cod4::fx_phys::PhysEffect>>,
     /// The map's dynamic entities' defs (`vcod_cod4::dynent`).
     pub dynents: Arc<Vec<vcod_cod4::dynent::DynDef>>,
     /// The mantle clips out of these zones, which prediction mantles along.
     pub mantle: Option<&'static vcod_cod4::pmove::mantle::MantleAnims>,
-    /// The map's comworld lights, what an `ET_PRIMARY_LIGHT` rewrites
-    /// (`vcod_cod4::light_entity`).
+    /// The map's comworld lights, which an `ET_PRIMARY_LIGHT` rewrites.
     pub primary_lights: Arc<Vec<vcod_cod4::map::PrimaryLight>>,
 }
 
 impl Cod4World {
-    /// The clip map of `map` (a walked map zone), the models it only names
-    /// out of `zones`, and the weapons of `zones`, the first naming one
-    /// winning; the mantle clips are read
-    /// out of `zones` ([`vcod_cod4::pmove::mantle::install`]).
+    /// `map` is a walked map zone; the models it only names, the weapons and the mantle clips come
+    /// out of `zones`, the first naming one winning.
     pub fn from_assets(map: &Assets, zones: &[&Assets]) -> Result<Cod4World> {
         let clip = Arc::new(ClipMap::from_zones(map, zones)?);
         let mantle = vcod_cod4::pmove::mantle::install(zones);
@@ -169,9 +141,8 @@ impl Cod4World {
         })
     }
 
-    /// `exec ragdoll.cfg` (iw3mp.exe's start-up, `iw_00.iwd` on a stock
-    /// install) off `fs`: its MP def into [`Self::ragdoll`]. Returns
-    /// whether it built one.
+    /// `exec ragdoll.cfg` (iw3mp.exe's start-up, `iw_00.iwd` on a stock install) off `fs`. Returns
+    /// whether it built a def.
     pub fn read_ragdoll(&mut self, fs: &vcod_common::pk3::Pk3Fs) -> bool {
         let def = fs
             .read("ragdoll.cfg")
@@ -182,15 +153,9 @@ impl Cod4World {
         self.ragdoll.is_some()
     }
 
-    /// Under a set `fs_game` the weapons as `BG_LoadWeaponDef` reads them
-    /// off the search path (`weapons/mp/<name>`, a mod's iwd over
-    /// `main/`'s) in place of the zones' structs, the way vcod-server's
-    /// `weapon_files_on_disk` does (cod4-fastfile.md 13): every weapon the
-    /// zones carry and every file there; a missing or broken file takes
-    /// `defaultweapon_mp`'s under its own name, and the zone's struct
-    /// stays only when that fails too. `files` are
-    /// `weapon_file::load_overlay`'s, which the HUD and the sounds take
-    /// too.
+    /// Under a set `fs_game` the search path's weapon files (`BG_LoadWeaponDef`) replace the zones'
+    /// structs (cod4-fastfile.md 13). A missing or broken file takes `defaultweapon_mp`'s under its
+    /// own name; the zone's struct stays only when that fails too.
     pub fn overlay_weapon_files(&mut self, files: &[(String, vcod_cod4::weapon_file::TextWeapon)]) {
         for (name, t) in files {
             let name = name.clone();
@@ -224,8 +189,7 @@ impl Cod4World {
         self.primaries.contains(&name.to_ascii_lowercase())
     }
 
-    /// A weapon's def and its ammo, clip and alt names, by its name in any
-    /// case.
+    /// Its def and its ammo, clip and alt names, by its name in any case.
     pub fn def(&self, name: &str) -> Option<&(WeaponDef, [String; 3])> {
         self.defs.get(&name.to_ascii_lowercase())
     }
@@ -235,8 +199,7 @@ impl Cod4World {
         self.kicks.get(&name.to_ascii_lowercase())
     }
 
-    /// The record a shellshock name loads: its own file, else
-    /// `shock/default.shock`, as `BG_LoadShellShockDvars` falls back.
+    /// Falls back to `shock/default.shock`, as `BG_LoadShellShockDvars` does.
     pub fn shock(&self, name: &str) -> Option<&vcod_cod4::shock::ShockParms> {
         let name = name.to_ascii_lowercase();
         self.shocks
@@ -244,8 +207,8 @@ impl Cod4World {
             .or_else(|| self.shocks.get("default"))
     }
 
-    /// [`Rules::shock_slows`] for the shellshock configstrings `cs`
-    /// ([`vcod_cod4::shock::CS_NAMES`], one a `shellshockIndex` from 1).
+    /// `cs` reads a configstring; the shocks' are [`vcod_cod4::shock::CS_NAMES`], one a
+    /// `shellshockIndex` from 1.
     fn shock_slows<'a>(&self, cs: impl Fn(u16) -> &'a [u8]) -> u16 {
         (1..)
             .zip(vcod_cod4::shock::CS_NAMES)
@@ -256,12 +219,9 @@ impl Cod4World {
             .fold(0, |bits, (k, _)| bits | 1u16 << k)
     }
 
-    /// The level's weapon defs by number (0 the empty hand) off its weapon
-    /// list (`CS_WEAPONS`, in registration order), each ammo and clip slot
-    /// the first earlier weapon's of its name and the alt linked, as the
-    /// server registers them (`BG_SetupAmmoIndexes`,
-    /// `vcod_server::game::cod4::weapons`). A name no zone holds is an
-    /// empty def.
+    /// By number (0 the empty hand) off `CS_WEAPONS`, in registration order: each ammo and clip
+    /// slot is the first earlier weapon's of its name, as the server registers them
+    /// (`BG_SetupAmmoIndexes`). A name no zone holds is an empty def.
     pub fn level_defs(&self, list: &[String]) -> Vec<WeaponDef> {
         let (mut ammo, mut clips) = (vec![String::new()], vec![String::new()]);
         let slot = |v: &mut Vec<String>, n: &str| {
@@ -295,8 +255,7 @@ impl Cod4World {
     }
 }
 
-/// What a client has fired of a playerstate's ring: whose it is, the
-/// sequence and the four events (`transPlayerState_t`'s).
+/// What a client has fired of a playerstate's ring.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ring {
     /// `clientNum` and the spawn count (`stats[4]`).
@@ -324,13 +283,9 @@ impl Ring {
     }
 }
 
-/// `CG_CheckPlayerstateEvents` (`iw3mp.exe` 0x446170, client-view doc
-/// 5.4): the ring slots of `ps` to fire against `old`, oldest first. Of
-/// the newest four sequences, every one from `old`'s on, and before it
-/// each of the three under it whose event differs from `old`'s (a
-/// prediction the snapshot corrected). Sequences are the wire's 8 bits:
-/// an old one more than 64 past the new has wrapped and reads 256 lower.
-/// Another client's ring or another spawn's fires nothing.
+/// `CG_CheckPlayerstateEvents` (`iw3mp.exe` 0x446170, client-view doc 5.4): the slots of `ps` to
+/// fire against `old`, oldest first, a corrected one inside the last four included. Sequences are
+/// the wire's 8 bits: an old one more than 64 past the new has wrapped.
 pub fn new_events(ps: &Ring, old: &Ring) -> Vec<usize> {
     if ps.owner != old.owner {
         return Vec::new();
@@ -345,8 +300,7 @@ pub fn new_events(ps: &Ring, old: &Ring) -> Vec<usize> {
     corrected.chain(first_unseen..ring.end).map(slot).collect()
 }
 
-/// The server's dvars the client moves and poses by, read off the mirror
-/// once per [`Gamestate::mirror_version`].
+/// Read off the mirror once per [`Gamestate::mirror_version`].
 #[derive(Clone, Copy, Debug)]
 pub struct MirrorDvars {
     pub version: u32,
@@ -372,15 +326,12 @@ impl MirrorDvars {
     }
 }
 
-/// [`super::mirror::each_float`] over 1.7's mirror.
 fn each_mirrored<'a>(cs: impl Fn(u16) -> &'a [u8], f: impl FnMut(&str, f32)) {
     super::mirror::each_float(&PROTOCOL_17.cs, |i| cs(i as u16), f);
 }
 
-/// The movement dvars and the lean dvars the body controllers read off the
-/// server's mirror (`CS_CODINFO` names, the values 128 slots on): what a
-/// name the mirror carries says, a movement one held to its domain
-/// (cod4-pmove.md 12, cod4-player-anims.md 8), the rest 1.7's defaults.
+/// A mirrored movement dvar is held to its domain (cod4-pmove.md 12), a lean dvar taken as it is
+/// (cod4-player-anims.md 8); the rest are 1.7's defaults.
 fn from_mirror<'a>(cs: impl Fn(u16) -> &'a [u8]) -> (Rules, LeanDvars) {
     let mut r = Rules::default();
     let mut lean = LeanDvars::default();
@@ -418,8 +369,7 @@ pub struct Solid {
 
 #[derive(Clone, Debug)]
 pub enum SolidKind {
-    /// `CM_TempBoxModel` of a packed `solid`, its contents: a capsule to
-    /// a trace, as the server's bodies.
+    /// `CM_TempBoxModel` of a packed `solid`: a capsule to a trace, as the server's bodies.
     Box {
         mins: Vec3,
         maxs: Vec3,
@@ -427,9 +377,8 @@ pub enum SolidKind {
     },
     /// Inline brush model `*N`.
     Brush(usize),
-    /// A script mover with no `solid`: its model's collision surfaces,
-    /// which rounds meet and players never (contents 0x2080,
-    /// cod4-combat.md 13.1), its `partBits` hiding parts.
+    /// A script mover with no `solid`: rounds meet its collision surfaces, players never (contents
+    /// 0x2080, cod4-combat.md 13.1). Its `partBits` hide parts.
     Model {
         surfs: Arc<Vec<XModelCollSurf>>,
         hidden: [u32; 4],
@@ -437,12 +386,9 @@ pub enum SolidKind {
 }
 
 impl Solid {
-    /// `CG_ClipMoveToEntity`'s (iw3mp.exe 0x4593d0) box of entity
-    /// `number`'s `solid` (0x4590e0: a unit inside the packed box on every
-    /// side, so a unit inside the server's body; 0x459080: a player is
-    /// `CONTENTS_BODY`, the rest solid), or its brush model. `None` for one
-    /// that clips nothing (no `solid`, or a brush model flagged non-solid,
-    /// `eFlags` 1). cod4-client-view.md 5.1.
+    /// `CG_ClipMoveToEntity`'s (iw3mp.exe 0x4593d0, cod4-client-view.md 5.1) box of a packed
+    /// `solid`, a unit inside the server's body on every side, or its brush model. `None` for one
+    /// that clips nothing.
     pub fn of(
         number: u32,
         player: bool,
@@ -476,18 +422,16 @@ impl Solid {
     }
 }
 
-/// `CG_TraceCapsule`: the world, then each solid entity but `pass` that
-/// cuts the trace shorter (`CG_ClipMoveToEntities`), a packed `solid` as
-/// its temp capsule.
+/// `CG_TraceCapsule`: the world, then each solid entity but `pass` that cuts the trace shorter
+/// (`CG_ClipMoveToEntities`).
 pub struct Solids<'a> {
     pub clip: &'a ClipMap,
     pub solids: &'a [Solid],
 }
 
 impl Solids<'_> {
-    /// `CG_Trace` (iw3mp.exe 0x45a230) with the world in the client's
-    /// arithmetic ([`ClipMap::trace_client`]); the solids fold as the
-    /// prediction's do (cod4-gsc.md 9.2.3.2).
+    /// `CG_Trace` (iw3mp.exe 0x45a230) with the world in the client's arithmetic (cod4-gsc.md
+    /// 9.2.3.2).
     pub fn trace_client(
         &self,
         start: Vec3,
@@ -501,8 +445,7 @@ impl Solids<'_> {
         self.fold(t, start, end, mins, maxs, pass, mask)
     }
 
-    /// `CG_ClipMoveToEntities` on world trace `t`: each solid but `pass`
-    /// that cuts it shorter, none once it starts solid.
+    /// `CG_ClipMoveToEntities` on world trace `t`; none once it starts solid.
     fn fold(
         &self,
         mut t: Tr,
@@ -570,26 +513,20 @@ impl PmWorld for Solids<'_> {
 pub struct Predicted {
     /// The replayed state at the frame's own cmd.
     pub ps: PlayerState,
-    /// `ps.origin` with what is left of the correction and of the last
-    /// step's ease (`CG_SmoothCameraZ`).
+    /// `ps.origin` with what is left of the correction and of the last step's ease.
     pub origin: Vec3,
-    /// The weapon half ran (the level's defs were handed in).
     pub armed: bool,
-    /// Per event ring slot, the time of the cmd whose step raised it: the
-    /// seed a fire event's spread draws from, as the server's shot of that
-    /// cmd draws it (cod4-effects.md 12.2).
+    /// Per event ring slot, the time of the cmd that raised it: the seed of a fire event's spread,
+    /// as the server draws it (cod4-effects.md 12.2).
     pub event_times: [i32; 4],
-    /// Per event ring slot, the eye and the gun's pitch and yaw the cmd
-    /// that raised it fired from (`ShotAim`).
+    /// Per event ring slot, what the cmd that raised it fired from.
     pub event_aims: [Option<ShotAim>; 4],
     /// The aim block's state past the frame's own cmd.
     pub aim: vcod_cod4::pmove::aim::AimState,
 }
 
-/// Where a cmd's rounds leave from and along, as the server's think works
-/// it out before the cmd's `Pmove` (`vcod_cod4::pmove::aim`,
-/// cod4-combat.md 3.2): the bobbed and leaned eye and the gun pitch
-/// and yaw.
+/// Where a cmd's rounds leave from and along, worked out before the cmd's `Pmove` (cod4-combat.md
+/// 3.2): the bobbed and leaned eye and the gun pitch and yaw.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShotAim {
     pub eye: Vec3,
@@ -600,8 +537,8 @@ pub struct ShotAim {
 pub struct PredictStats {
     pub frames: u64,
     pub cmds_run: u64,
-    /// Snapshots whose replay moved last frame's prediction at all, and
-    /// past the 0.1 miss threshold.
+    /// Snapshots whose replay moved last frame's prediction: at all, and past the 0.1 miss
+    /// threshold.
     pub corrected: u64,
     pub missed: u64,
     /// The longest correction seen.
@@ -613,8 +550,8 @@ pub struct Cod4Predictor {
     pub stats: PredictStats,
     /// Last frame's newest `commandTime` and origin, uncorrected.
     last: Option<(i32, Vec3)>,
-    /// What starts the view over when it changes (the teleport bit, the
-    /// view's client, `stats[4]`), as of the last snapshot predicted from.
+    /// The teleport bit, the view's client and `stats[4]` of the last snapshot predicted from: a
+    /// change starts the view over.
     cut: Option<(u32, u32, i32)>,
     correction: Correction,
     /// The last frame's local ms (`cg.oldTime`).
@@ -630,27 +567,24 @@ pub struct Cod4Predictor {
     /// `cg.stepViewChange` and `cg.stepViewStart` (cmd time).
     step_change: f32,
     step_start: i32,
-    /// The aim block's state as of `aim_time`, the newest kept cmd it ran
-    /// on: a replayed cmd's aim is the one worked out when it first ran.
+    /// As of `aim_time`, the newest kept cmd it ran on: a replayed cmd's aim is the one worked out
+    /// when it first ran.
     aim: vcod_cod4::pmove::aim::AimState,
     aim_time: i32,
     aims: VecDeque<(i32, ShotAim)>,
-    /// The view each kept cmd's step left, by its time: a snapshot's
-    /// playerstate does not carry the server's view to the bit, and the
-    /// aim block reads the view the last cmd left.
+    /// The view each kept cmd's step left, by its time: a snapshot's playerstate does not carry the
+    /// server's view to the bit.
     views: VecDeque<(i32, [f32; 3])>,
-    /// The newest snapshot's `damageEvent` and time, and the step between
-    /// the last two snapshots' times ([`Self::note_damage`]).
+    /// The newest snapshot's `damageEvent` and time, and the step between the last two snapshots'
+    /// times.
     damage_event: Option<u32>,
     level_time: Option<i32>,
     frame_ms: i32,
 }
 
 impl Cod4Predictor {
-    /// The aim block before `cmd`'s step on `ps` (`ClientThink_real`'s,
-    /// cod4-combat.md 3.2), committed to the kept state when `keep` and
-    /// the cmd is new. The gun spring takes no kick here: the server's
-    /// kicks draw its own `rand()`.
+    /// The aim block before `cmd`'s step on `ps` (cod4-combat.md 3.2), committed when `keep` and
+    /// the cmd is new. The gun spring takes no kick here: the server's kicks draw its own `rand()`.
     fn shot_aim(
         &mut self,
         ps: &PlayerState,
@@ -694,13 +628,9 @@ impl Cod4Predictor {
         (a, state)
     }
 
-    /// The newest snapshot, before [`Self::predict`]: a step of its
-    /// `damageEvent` is the server's `P_DamageFeedback` at `server_time`,
-    /// whose damage kick the server's aim block eases into the next cmds'
-    /// rounds (cod4-combat.md 3.2). The kick is worked out as the server
-    /// did, off the snapshot's view, `damageCount` and direction bytes
-    /// (in 256ths, as the server packed them), and the snapshot's time
-    /// stands in for the `level.time` the next cmds run at.
+    /// Before [`Self::predict`]: a step of `damageEvent` is the server's `P_DamageFeedback`, whose
+    /// kick its aim block eases into the next cmds' rounds (cod4-combat.md 3.2). The snapshot's
+    /// time stands in for the `level.time` those cmds run at.
     pub fn note_damage(&mut self, snap: &delta::PlayerState, server_time: i32) {
         if let Some(last) = self.level_time.replace(server_time)
             && server_time > last
@@ -726,22 +656,17 @@ impl Cod4Predictor {
         self.aim.kick = vcod_cod4::pmove::aim::DamageKick::feedback(count, from, view, server_time);
     }
 
-    /// The `level.time` the server runs a packet whose newest cmd is `t`
-    /// at, as best the client knows it: the newest snapshot's, or a later
-    /// frame's that `t` has reached (the packet arrives after that frame
-    /// ran). Every cmd of the packet runs at it.
+    /// The `level.time` the server runs a packet whose newest cmd is `t` at, as best the client
+    /// knows it: the newest snapshot's, or a later frame's that `t` has reached.
     fn level_at(&self, t: i32) -> Option<i32> {
         let snap = self.level_time?;
         let frame = self.frame_ms.max(1);
         Some(snap.wrapping_add(t.wrapping_sub(snap).max(0) / frame * frame))
     }
 
-    /// Predicts off `snap` (`cg.nextSnap`'s playerstate) with `cmds`, the
-    /// cmds kept, oldest first, then `frame`, the frame's own. `cut` is the
-    /// snapshot's teleport bit, view client and `stats[4]`: a change starts
-    /// over and drops any correction in flight (`CG_TransitionPlayerState`).
-    /// `defs`, the level's weapon defs, runs the weapon half
-    /// (not for a spectator, as the server's think leaves it out).
+    /// `cmds` are the kept ones, oldest first, `frame` the frame's own. A change of `cut` starts
+    /// over and drops any correction in flight (`CG_TransitionPlayerState`). `defs` runs the weapon
+    /// half, not for a spectator.
     pub fn predict(
         &mut self,
         snap: &delta::PlayerState,
@@ -766,9 +691,8 @@ impl Cod4Predictor {
         if let Some(v) = self.old_velocity.at(ct) {
             ps.old_velocity = v;
         }
-        // `ClientThink`'s `oldcmd`: the cmd the server last ran, the first of
-        // the highest stamp at or before the snapshot's (it skips the rest,
-        // and any that ran back behind it at a re-peg).
+        // `ClientThink`'s `oldcmd`, the cmd the server last ran: the first of the highest stamp at
+        // or before the snapshot's.
         let last_run = cmds
             .iter()
             .map(|c| c.server_time)
@@ -862,8 +786,8 @@ impl Cod4Predictor {
             None => {}
         }
         self.view = Some(ps.view_angles);
-        // The frame cmd steps again each frame off the same kept cmds, and
-        // a kept cmd later takes the step it took: only what changed is new.
+        // The frame cmd steps again each frame, and a kept cmd later takes the step it took: only
+        // what changed is new.
         let view_change = view_change + provisional - self.provisional;
         self.provisional = provisional;
         let time = ps.command_time;
@@ -884,12 +808,8 @@ impl Cod4Predictor {
         }
     }
 
-    /// `CG_PredictPlayerState`'s tail: a `viewChange` of at least
-    /// `cg_viewZSmoothingMin` restarts the ease at the frame's cmd time
-    /// with what is left of the last one added, capped at
-    /// `cg_viewZSmoothingMax`; otherwise an ease past its time is dropped;
-    /// retail starts the ease at the stepping cmd's time, which
-    /// is the frame's own.
+    /// `CG_PredictPlayerState`'s tail: a `viewChange` of at least `cg_viewZSmoothingMin` restarts
+    /// the ease at the frame's cmd time with what is left of the last one added.
     fn smooth_steps(&mut self, change: f32, time: i32, smooth: bool) {
         if !smooth || change.abs() < STEP_SMOOTH_MIN {
             if time.wrapping_sub(self.step_start) > STEP_SMOOTH_MS {
@@ -930,15 +850,13 @@ impl Cod4Predictor {
         self.frame_ms = 0;
     }
 
-    /// The correction still drawn at `now_ms`.
     #[cfg(test)]
     pub fn drawn_error(&self, now_ms: f64) -> f32 {
         self.correction.drawn(now_ms).length()
     }
 }
 
-/// One cmd as the server's think runs it (`pmove::player_step_viewed`,
-/// or `player_step_armed` with `defs`): the steps the eye took.
+/// One cmd as the server's think runs it: the steps the eye took.
 fn step(
     ps: &mut PlayerState,
     cmd: &Cmd,
@@ -961,7 +879,6 @@ mod tests {
     use super::*;
     use vcod_cod4::hud::{CS_CODINFO, CS_CODINFO_VALUE};
 
-    /// The mirror's configstrings for `pairs` of dvar name and value.
     fn mirror(pairs: &[(&str, &str)]) -> impl Fn(u16) -> &'static [u8] {
         // Leaked so the closure can hand out the `&[u8]` the mirror readers take.
         let leak = |s: &str| -> &'static str { Box::leak(s.to_owned().into_boxed_str()) };
@@ -996,7 +913,6 @@ mod tests {
             .collect()
     }
 
-    /// The eight lean dvars each land in their own field.
     #[test]
     fn each_mirrored_lean_dvar_lands_in_its_own_field() {
         let base = LeanDvars::default();
@@ -1013,8 +929,7 @@ mod tests {
         }
     }
 
-    /// Snapshot times at the ends of an i32 wrap as retail's do: the
-    /// packet's level time reads without an overflow (BUG-122).
+    /// Snapshot times wrap as retail's do.
     #[test]
     fn a_level_time_across_the_i32_wrap_does_not_overflow() {
         let mut p = Cod4Predictor {
@@ -1027,8 +942,7 @@ mod tests {
         assert!(p.level_at(i32::MIN + 100).is_some());
     }
 
-    /// A mirrored dvar outside 1.7's domain is held to it, a NaN or an
-    /// infinity is dropped for the default (SEC-046).
+    /// A NaN or an infinity is dropped for the default.
     #[test]
     fn mirrored_dvars_keep_their_domain() {
         let pairs = [
@@ -1054,9 +968,7 @@ mod tests {
         assert_eq!(r.jump_height, 45.0);
     }
 
-    /// `new_events` on hand-built rings: the slots past the old sequence,
-    /// a corrected slot inside the last four, the 8-bit wrap, and nothing
-    /// for an equal ring.
+    /// The 8-bit wrap included.
     #[test]
     fn new_events_picks_new_and_corrected_slots() {
         let ring = |sequence, events| Ring {
@@ -1099,8 +1011,7 @@ mod tests {
 
     use vcod_cod4::pmove::testing::FLOOR;
 
-    /// `snap` on the wire, over a base whose class script set the move
-    /// scale, as the server's does.
+    /// Over a base whose class script set the move scale, as the server's does.
     fn wire_of(snap: &PlayerState) -> delta::PlayerState {
         let mut base = delta::PlayerState::default();
         let k = vcod_cod4::net::fields::PLAYER_STATE
@@ -1112,8 +1023,7 @@ mod tests {
         snap.to_wire(&base)
     }
 
-    /// [`Cod4Predictor::predict`] of `snap` over `cmds` on a fresh
-    /// predictor, a rifle's scales: the state and the cmds it ran.
+    /// On a fresh predictor with a rifle's scales: the state and the cmds it ran.
     fn predict_once(snap: &PlayerState, cmds: &[Cmd]) -> (PlayerState, u64) {
         let mut p = Cod4Predictor::default();
         let w = |_| WeaponMove {
@@ -1126,9 +1036,7 @@ mod tests {
         (got.ps, p.stats.cmds_run)
     }
 
-    /// The server thinks the first cmd of a stamp and skips the rest
-    /// (cod4-netfields.md 14.3.3): a stamp sent twice runs once, its
-    /// jump's event raised once.
+    /// cod4-netfields.md 14.3.3.
     #[test]
     fn a_repeated_stamp_runs_once() {
         let mut snap = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0, 1000);
@@ -1146,9 +1054,7 @@ mod tests {
         assert_eq!(twice.origin, once.origin);
     }
 
-    /// `oldcmd` is the first cmd of the snapshot's stamp, the one the server
-    /// ran: a key pushed in a later cmd of that stamp is still news to the
-    /// next cmd (`update_prone_still` reads the push off `oldcmd`).
+    /// `update_prone_still` reads the push off `oldcmd`.
     #[test]
     fn the_old_cmd_is_the_first_of_its_stamp() {
         let mut snap = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0, 1000);
@@ -1175,8 +1081,6 @@ mod tests {
         assert_eq!(ran_back.pm_flags, server.pm_flags);
     }
 
-    /// A correction past 0.1 is drawn whole on the frame that finds it
-    /// less a frame's decay, and is gone `cg_errordecay` ms later.
     #[test]
     fn a_correction_eases_out_over_the_decay() {
         let mut p = Cod4Predictor::default();
@@ -1234,8 +1138,7 @@ mod tests {
         assert_eq!(p.drawn_error(48.0), 0.0);
     }
 
-    /// A packed player `solid` reads as the box a unit inside it, the
-    /// bounds of its capsule.
+    /// A packed `solid`'s box is a unit inside the player's.
     #[test]
     fn a_body_blocks_the_replay() {
         // `SV_LinkEntity`'s packing of (-15,-15,0)..(15,15,70).
@@ -1250,8 +1153,7 @@ mod tests {
         );
     }
 
-    /// A placed gunner's point trace (`CG_Trace`) stops on another body's
-    /// capsule and passes his own.
+    /// A placed gunner's point trace (`CG_Trace`).
     #[test]
     fn the_client_trace_meets_a_body_but_the_passed_one() {
         use vcod_common::clipmap::{self, BrushNode, CLeaf, CNode, CPlane};
@@ -1308,11 +1210,8 @@ mod tests {
     }
 }
 
-/// The weapon files under a mod (`COD4_DIR` with `mods/ModWarfare`; passes
-/// vacuously without): every stock weapon is read off `main/`'s iwds in
-/// place of the zone's struct, a millisecond field as the runtime parses
-/// it, which may read one over the zone's (cod4-fastfile.md, "Weapon
-/// files").
+/// Needs `mods/ModWarfare`. A millisecond field may read one over the zone's (cod4-fastfile.md,
+/// "Weapon files").
 #[cfg(test)]
 #[test]
 fn cod4_weapon_files_replace_the_zone_defs_under_a_mod() {

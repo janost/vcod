@@ -1,7 +1,5 @@
-//! The compass's radar (docs/research/cod4-hud.md 15.3, 15.7, 15.9): the
-//! UAV's sweep across the minimap, what the client last knew of each
-//! player, and the helicopters and planes it saw. Renderer-free: the HUD
-//! steps it once a frame and asks it what to draw.
+//! The compass's radar (docs/research/cod4-hud.md 15.3, 15.7, 15.9), renderer-free: the HUD steps
+//! it once a frame and asks it what to draw.
 
 /// `compassMaxRange` (`iw3mp.exe` 0x425416): the world distance the
 /// compass spans, edge to edge.
@@ -17,8 +15,8 @@ const MAP_LINE_THICKNESS: f32 = 0.15;
 /// `compassSoundPingFadeTime` 2 s (the float at 0x700c0c, 0x425531): a
 /// shot's or a talker's ping fades over it.
 const SOUND_PING_FADE_MS: f32 = 2000.0;
-/// How long a player stays on the compass past the last frame that placed
-/// him (0x429a5c), and how recent a sighting the sweep needs to ping him.
+/// How long a player stays on the compass past the last frame that placed him (0x429a5c), and how
+/// old a sighting the sweep still pings.
 const HEARD_MS: i32 = 1500;
 /// The actor table at 0x742b20 holds one slot a client.
 const MAX_CLIENTS: usize = 64;
@@ -32,18 +30,15 @@ const TALK_HOLD_MS: i32 = 50;
 /// The vehicle memory's slot count.
 const VEHICLE_SLOTS: usize = 8;
 
-/// The sweep texture's half size in S and T on the compass: half the map
-/// over the line's thickness (cod4-hud.md 15.7).
+/// In S and T on the compass: half the map over the line's thickness (cod4-hud.md 15.7).
 pub(crate) const SWEEP_HALF: f32 = 0.5 / LINE_THICKNESS;
 
 fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
     a[0] * b[0] + a[1] * b[1]
 }
 
-/// Where the minimap lies in the world (configstring 823's corners,
-/// 822's north yaw; cod4-hud.md 6): the map's right is `east`, its down
-/// `south`, and it spans `extent` along each from `corner`, its upper
-/// left.
+/// Where the minimap lies in the world (configstrings 822 and 823; cod4-hud.md 6): it spans
+/// `extent` along `east` and `south` from `corner`, its upper left.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MapAxes {
     pub north_yaw: f32,
@@ -54,8 +49,8 @@ pub(crate) struct MapAxes {
 }
 
 impl MapAxes {
-    /// The map from its upper left and lower right corners. An axis the
-    /// corners do not span reads 1000 units.
+    /// `corner` is the upper left, `far` the lower right. An axis they do not span reads 1000
+    /// units.
     pub(crate) fn new(north_yaw: f32, corner: [f32; 2], far: [f32; 2]) -> Self {
         let (sin, cos) = north_yaw.to_radians().sin_cos();
         let east = [sin, -cos];
@@ -74,8 +69,7 @@ impl MapAxes {
         }
     }
 
-    /// A world point as a fraction of the map: 0 at the upper left
-    /// corner, 1 at the far edge, along east then south.
+    /// 0 at the upper left corner, 1 at the far edge, along east then south.
     pub(crate) fn fraction(&self, p: [f32; 2]) -> [f32; 2] {
         let rel = [p[0] - self.corner[0], p[1] - self.corner[1]];
         [
@@ -85,9 +79,8 @@ impl MapAxes {
     }
 }
 
-/// The sweep's line at one point of its pass. It runs north to south and
-/// moves east, from a margin west of the map to a margin east of it: half
-/// the wider of the compass's line and the full map's (cod4-hud.md 15.3).
+/// The sweep's line, moving east from a margin west of the map to one east of it: half the wider of
+/// the compass's line and the full map's (cod4-hud.md 15.3).
 #[derive(Clone, Copy, Debug)]
 struct SweepLine {
     east: [f32; 2],
@@ -117,9 +110,8 @@ impl SweepLine {
     }
 }
 
-/// The sweep texture's S at the compass's centre: the view's distance
-/// east of the line in compass widths, over the line's thickness, from
-/// the texture's middle (cod4-hud.md 15.7). T is 0 there.
+/// The texture's S at the compass's centre: the view's distance east of the line in compass widths,
+/// over the line's thickness, from the texture's middle (cod4-hud.md 15.7). T is 0 there.
 pub(crate) fn sweep_texture(map: &MapAxes, progress: f32, view: [f32; 2]) -> f32 {
     let line = SweepLine::new(map, progress);
     line.east_of(view) / COMPASS_RANGE / LINE_THICKNESS + 0.5
@@ -146,7 +138,6 @@ pub(crate) struct Body {
     pub talking: bool,
 }
 
-/// What one frame gives the radar.
 pub(crate) struct Frame<'a> {
     pub time: i32,
     /// `ps.radarEnabled`: the UAV is up.
@@ -166,15 +157,13 @@ pub(crate) struct Frame<'a> {
     pub shots: &'a [Shot],
 }
 
-/// A shot the compass hears (cod4-hud.md 15.7): another player's
-/// unsilenced, non-grenade fire, or a turret's gunner.
+/// A shot the compass hears (cod4-hud.md 15.7): unsilenced and no grenade, or a turret's gunner.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Shot {
     pub client: usize,
-    /// Where it was heard: the shooter's, or the turret's, origin.
+    /// The shooter's, or the turret's, origin.
     pub pos: [f32; 2],
-    /// How long its ping holds before fading: the fire sound's length on
-    /// retail, 50 for a turret.
+    /// The fire sound's length on retail, 50 for a turret.
     pub hold_ms: i32,
 }
 
@@ -199,9 +188,8 @@ struct Actor {
     flash_until: i32,
 }
 
-/// A teammate the compass draws: where and which way he last was, whether
-/// the flash shows the chat icon this frame, and the alphas of his shot's
-/// and voice's pings over his arrow.
+/// Where and which way a teammate last was, whether the flash shows the chat icon this frame, and
+/// the alphas of his shot's and voice's pings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Friendly {
     pub client: usize,
@@ -212,8 +200,7 @@ pub(crate) struct Friendly {
     pub voice: Option<f32>,
 }
 
-/// An enemy ping to draw: where, its alpha, and whether it is the shot's
-/// flash (`compassping_enemyfiring`) or the sweep's.
+/// Where, its alpha, and whether it is the shot's flash (`compassping_enemyfiring`) or the sweep's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Ping {
     pub client: usize,
@@ -222,8 +209,7 @@ pub(crate) struct Ping {
     pub firing: bool,
 }
 
-/// The sweep's place in its pass (0 west to 1 east) and every client's
-/// actor.
+/// The sweep's place in its pass (0 west to 1 east) and every client's actor.
 #[derive(Clone, Debug)]
 pub(crate) struct Radar {
     actors: [Actor; MAX_CLIENTS],
@@ -255,9 +241,8 @@ fn fading(start: i32, time: i32, over: f32) -> bool {
     (time as f32) < start as f32 + over
 }
 
-/// `iCompassPlayerInfo`'s player (cod4-hud.md 15.3): the client in bits
-/// 0..5, the x and y offsets from the view as `4 n - 1020` in bits 6..14
-/// and 15..23, and the yaw as a signed top byte in 256ths of a turn.
+/// `iCompassPlayerInfo` (cod4-hud.md 15.3): the client in bits 0..5, the x and y offsets from the
+/// view as `4 n - 1020` in bits 6..14 and 15..23, the yaw as a signed top byte in 256ths of a turn.
 fn decode_compass_info(word: u32, view: [f32; 2]) -> (usize, [f32; 2], f32) {
     let offset = |shift: u32| ((word >> shift) & 0x1ff) as f32 * 4.0 - 1020.0;
     let yaw = (word as i32 >> 24) as f32 * (360.0 / 256.0);
@@ -266,8 +251,7 @@ fn decode_compass_info(word: u32, view: [f32; 2]) -> (usize, [f32; 2], f32) {
 }
 
 impl Actor {
-    /// Seconds-old sightings count; one stamped past `time` (the clock
-    /// went back) is forgotten.
+    /// A sighting stamped past `time` (the clock went back) is forgotten.
     fn heard(&self, time: i32) -> i32 {
         if self.heard_at > time {
             0
@@ -281,8 +265,7 @@ impl Actor {
         self.perks = info.perks;
     }
 
-    /// The sweep passes him: seen within 1.5 s and unjammed, his ping
-    /// starts where he was.
+    /// Seen within 1.5 s and unjammed, he is pinged where he was.
     fn sweep_ping(&mut self, time: i32) {
         self.heard_at = self.heard(time);
         let jammed = self.perks & PERK_GPS_JAMMER != 0;
@@ -292,9 +275,8 @@ impl Actor {
         }
     }
 
-    /// He moves to `to`. With the radar up, an enemy heard from lately
-    /// whose step crosses the line is pinged where he stood (the footstep
-    /// ping is off by default: 0x426263).
+    /// With the radar up, an enemy heard from lately whose step crosses the line is pinged where he
+    /// stood. The footstep ping is off by default (0x426263).
     fn move_to(&mut self, to: [f32; 2], time: i32, line: Option<&SweepLine>) {
         let crossed = line.is_some_and(|l| l.west_of(self.pos) != l.west_of(to));
         if self.enemy && crossed && self.heard_at > time - HEARD_MS {
@@ -303,8 +285,7 @@ impl Actor {
         self.pos = to;
     }
 
-    /// He fired from `at`; the shot's ping holds until `until`. An enemy
-    /// moves there and his pings draw there.
+    /// The shot's ping holds until `until`; an enemy moves to `at`.
     fn fired(&mut self, at: [f32; 2], time: i32, until: i32, line: Option<&SweepLine>) {
         if self.enemy {
             self.move_to(at, time, line);
@@ -313,8 +294,7 @@ impl Actor {
         self.shot_until = until;
     }
 
-    /// A frame placed him: where, which way, and `pingPlayer`'s flash,
-    /// which a running flash does not restart (0x429717..0x42972d).
+    /// A running `pingPlayer` flash is not restarted (0x429717..0x42972d).
     fn place(&mut self, time: i32, at: [f32; 2], yaw: f32, flash: bool, line: Option<&SweepLine>) {
         self.move_to(at, time, line);
         self.heard_at = time;
@@ -326,10 +306,8 @@ impl Actor {
 }
 
 impl Radar {
-    /// One frame, in the order the client runs it: the sweep moves on by
-    /// the frame's time and pings what it passes, the frame's shots are
-    /// heard, then the snapshot's players and `iCompassPlayerInfo` place
-    /// their actors. Without a minimap only the clock moves.
+    /// One frame in the client's order: the sweep, the frame's shots, then the snapshot's players
+    /// and `iCompassPlayerInfo`. Without a minimap only the clock moves.
     pub(crate) fn step(&mut self, f: &Frame) {
         let elapsed = f.time - self.last_time.unwrap_or(f.time);
         self.last_time = Some(f.time);
@@ -377,8 +355,7 @@ impl Radar {
         }
     }
 
-    /// A shot from anyone but us or a spectator holds its ping, and an
-    /// enemy's gives him away ([`Actor::fired`]).
+    /// Not ours or a spectator's; an enemy's gives him away ([`Actor::fired`]).
     fn hear(&mut self, f: &Frame, shot: &Shot, line: Option<&SweepLine>, my_team: u32) {
         let shooter = (shot.client < MAX_CLIENTS && shot.client != f.me)
             .then(|| f.infos[shot.client])
@@ -415,8 +392,8 @@ impl Radar {
         }
     }
 
-    /// Stretches the ping of the shot [`Self::step`] heard from `client`
-    /// this frame to `ms`, the length of the fire sound the audio started.
+    /// `ms` is the length of the fire sound the audio started for the shot [`Self::step`] heard
+    /// this frame.
     pub(crate) fn hold_shot(&mut self, client: usize, ms: i32) {
         let now = self.time();
         if let Some(actor) = self.actors.get_mut(client)
@@ -426,10 +403,8 @@ impl Radar {
         }
     }
 
-    /// The teammates to draw at `time` (0x429880): each placed in the
-    /// last 1.5 s, not us. The flash shows the chat icon for the second
-    /// half of every 500 ms (0x429c59); shot and voice pings fade over
-    /// 2 s.
+    /// The teammates placed in the last 1.5 s, not us (0x429880). The flash shows the chat icon for
+    /// the second half of every 500 ms (0x429c59).
     pub(crate) fn friendlies(&self, time: i32, me: usize) -> Vec<Friendly> {
         let sound = |start: i32| {
             (time as f32 <= start as f32 + SOUND_PING_FADE_MS)
@@ -458,19 +433,15 @@ impl Radar {
         self.last_time.unwrap_or(0)
     }
 
-    /// The sweep's progress at `time`, run on from the last step: the HUD
-    /// steps on snapshot time and draws on render time, so the line moves
-    /// every frame.
+    /// Run on from the last step: the HUD steps on snapshot time and draws on render time, so the
+    /// line moves every frame.
     pub(crate) fn progress_at(&self, time: i32) -> f32 {
         let ahead = (time - self.last_time.unwrap_or(time)) as f32 / SWEEP_MS;
         (self.progress + ahead).rem_euclid(1.0)
     }
 
-    /// The enemy pings to draw at `time` (cod4-hud.md 15.3, 15.7): the
-    /// sweep's where it last saw each, fading over 4 s, and over it a
-    /// shot's, held then faded over 2 s. With `g_compassShowEnemies`
-    /// every enemy placed in the last 1.5 s draws where he is, the sweep's
-    /// ping at full alpha. A ping whose alpha went negative is not drawn.
+    /// cod4-hud.md 15.3, 15.7: the sweep's pings fade over 4 s, a shot's over 2 s past its hold.
+    /// `show_all` is `g_compassShowEnemies`: every enemy placed in the last 1.5 s, at full alpha.
     pub(crate) fn pings(&self, time: i32, show_all: bool) -> Vec<Ping> {
         let enemies = self.actors.iter().enumerate().filter(|(_, a)| a.enemy);
         enemies
@@ -516,14 +487,13 @@ pub(crate) struct Vehicle {
     pub owner: u32,
 }
 
-/// The last eight vehicles seen, each drawn for 1.5 s past its last
-/// sighting (cod4-hud.md 15.7).
+/// Each drawn for 1.5 s past its last sighting (cod4-hud.md 15.7).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Vehicles([Vehicle; VEHICLE_SLOTS]);
 
 impl Vehicles {
-    /// A sighting at `time` goes in the vehicle's own slot, else the first
-    /// one never used, else over the one seen longest ago.
+    /// In the vehicle's own slot, else the first one never used, else over the one seen longest
+    /// ago.
     pub(crate) fn seen(&mut self, time: i32, v: Vehicle) {
         let slots = &mut self.0;
         let own = slots.iter().position(|s| s.entity == v.entity);
@@ -540,7 +510,6 @@ impl Vehicles {
         };
     }
 
-    /// The vehicles of `etype` to draw at `time`.
     pub(crate) fn drawn(&self, time: i32, etype: u32) -> Vec<Vehicle> {
         let recent = (time - HEARD_MS)..=time;
         self.0
@@ -575,9 +544,7 @@ mod tests {
         }
     }
 
-    /// An enemy standing still is pinged once a sweep, 4 s apart, and
-    /// fades out over the 4 s between; a teammate never is; one with the
-    /// GPS jammer never is; with the radar off nothing is.
+    /// The passes are 4 s apart. A teammate, or one with the GPS jammer, is never pinged.
     #[test]
     fn the_sweep_pings_a_standing_enemy_once_a_pass() {
         let mut infos = [Info::default(); MAX_CLIENTS];
@@ -650,10 +617,8 @@ mod tests {
         }
     }
 
-    /// A shot flashes the enemy with no UAV up, held then faded over 2 s,
-    /// and past a level's first 4 s never the sweep's ping (drawn at
-    /// `1 - time / 4000` while no sweep has pinged); a teammate's shot
-    /// fades the same way.
+    /// No UAV is up. Past a level's first 4 s the sweep's ping (`1 - time / 4000` while no sweep
+    /// has pinged) must not show.
     #[test]
     fn a_shot_flashes_and_fades_over_two_seconds() {
         let mut infos = [Info::default(); MAX_CLIENTS];
@@ -702,9 +667,8 @@ mod tests {
         assert!(r.friendlies(12_501, 0).is_empty(), "1.5 s past his last");
     }
 
-    /// The sweep's texture centre on the compass: the view's distance east
-    /// of the line over `compassMaxRange`, over the 0.4 thickness, from
-    /// 0.5; radius 1.25 (cod4-hud.md 15.7).
+    /// cod4-hud.md 15.7: the distance over `compassMaxRange`, over the 0.4 thickness, from 0.5;
+    /// radius 1.25.
     #[test]
     fn the_sweep_texture_sits_at_the_views_distance_from_the_line() {
         let m = MapAxes::new(20.0, [-2000.0, 2500.0], [3000.0, -1500.0]);
@@ -723,9 +687,7 @@ mod tests {
         }
     }
 
-    /// `iCompassPlayerInfo`: client 5, offsets `4 * n - 1020` off the
-    /// view, the top byte a signed yaw in 256ths of a turn; a teammate it
-    /// names draws there 1.5 s.
+    /// Client 5, a teammate.
     #[test]
     fn compass_player_info_places_its_player() {
         let mut infos = [Info::default(); MAX_CLIENTS];
@@ -752,9 +714,7 @@ mod tests {
         assert!(r.friendlies(6501, 0).is_empty());
     }
 
-    /// An enemy who walks across the line while it stands still is pinged
-    /// where he stood before the step, then fades over 4 s; without a geometry nothing
-    /// is tracked.
+    /// The line stands still.
     #[test]
     fn an_enemy_walking_across_the_line_is_pinged() {
         let mut infos = [Info::default(); MAX_CLIENTS];
@@ -777,8 +737,7 @@ mod tests {
             talking: false,
         };
         let mut r = Radar::default();
-        // The line starts 2649 west of the map's west edge (margin half
-        // of 2500 * (sqrt 2 + 0.4)), the edge at -2000.
+        // The line starts 2649 west of the map's west edge: half of 2500 * (sqrt 2 + 0.4).
         let start = -2000.0 - 0.5 * 2500.0 * (std::f32::consts::SQRT_2 + 0.4);
         r.step(&frame(4000, true, &infos, &[body(start - 10.0)]));
         assert!(r.pings(4000, false).is_empty());
@@ -796,8 +755,7 @@ mod tests {
         assert!(none.friendlies(4000, 1).is_empty() && none.pings(4000, true).is_empty());
     }
 
-    /// Eight vehicle slots, each drawn 1.5 s past its last sighting; a
-    /// ninth takes the oldest's slot.
+    /// A ninth takes the oldest's slot.
     #[test]
     fn vehicles_draw_for_a_second_and_a_half_past_their_sighting() {
         let mut v = Vehicles::default();

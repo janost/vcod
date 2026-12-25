@@ -14,11 +14,8 @@ use crate::hud::{HudQuad, font};
 use crate::play::cod4::Cod4Session;
 
 impl Cod4Hud {
-    /// `compass_old`'s tickertape (cod4-hud.md 22; `iw3mp.exe` 0x428310):
-    /// `minimapTickerBorder`, then the tape's material across
-    /// `minimapTicker` from S `c - 0.25` to `c + 0.25`, `c` the map's turn
-    /// over 360, and each active or current objective's icon along it at
-    /// its bearing with its distance under it (0x428190).
+    /// `compass_old`'s tickertape (cod4-hud.md 22; `iw3mp.exe` 0x428310, the objectives' marks at
+    /// 0x428190).
     pub(super) fn draw_ticker(
         &self,
         l: &Loaded,
@@ -84,8 +81,7 @@ impl Cod4Hud {
     }
 }
 
-/// The `minimapTicker` item's text scale (`menu_dump`), which its
-/// distances draw at, and their yellow-green (cod4-hud.md 22).
+/// The `minimapTicker` item's text scale and its distances' yellow-green (cod4-hud.md 22).
 const TICKER_TEXT_SCALE: f32 = 0.55;
 const TICKER_TEXT_COLOUR: [f32; 4] = [0.9, 1.0, 0.1, 1.0];
 /// `compassTickertapeStretch` 0.5 (0x42588b): the share of the tape's
@@ -96,9 +92,8 @@ const DETAIL_METRES: f32 = 10.0;
 /// Inches to metres (the double at 0x70b048).
 const METRES_PER_UNIT: f32 = 0.0254;
 
-/// Where an objective sits along the tape, 0 at the left end to 1 at the
-/// right, and how far it is in metres (cod4-hud.md 22). The tape's middle
-/// is the view's yaw; a bearing 90 degrees either side reaches an end.
+/// 0 at the tape's left end to 1 at the right, and the distance in metres (cod4-hud.md 22). A
+/// bearing 90 degrees either side of the view's yaw reaches an end.
 fn ticker_mark(eye: [f32; 2], goal: [f32; 2], yaw: f32) -> (f32, f32) {
     let to = [goal[0] - eye[0], goal[1] - eye[1]];
     let metres = to[0].hypot(to[1]) * METRES_PER_UNIT;
@@ -106,8 +101,7 @@ fn ticker_mark(eye: [f32; 2], goal: [f32; 2], yaw: f32) -> (f32, f32) {
     (fguard::clamp(0.5 - leftward / 180.0, 0.0, 1.0), metres)
 }
 
-/// A distance under a tape icon: whole metres from 10 out, tenths
-/// (truncated) inside.
+/// Whole metres from 10 out, tenths (truncated) inside.
 fn distance_text(metres: f32) -> String {
     if metres >= DETAIL_METRES {
         format!("{}m", metres as i32)
@@ -117,10 +111,9 @@ fn distance_text(metres: f32) -> String {
     }
 }
 
-/// The tape's visible S range, `TAPE_STRETCH` wide around `centre`, as
-/// `(x0, x1, s0, s1)` spans of the rect (fractions of its width): one,
-/// or two where the range crosses a whole number, so the image never wraps
-/// inside a quad.
+/// The tape's visible S range around `centre`, as `(x0, x1, s0, s1)` spans of the rect (fractions
+/// of its width): two where the range crosses a whole number, so the image never wraps inside a
+/// quad.
 fn ticker_spans(centre: f32) -> Vec<(f32, f32, f32, f32)> {
     let start = centre - TAPE_STRETCH * 0.5;
     let start = start - start.floor();
@@ -138,9 +131,7 @@ mod tests {
 
     use super::super::tests::close;
 
-    /// An objective on the tape: its bearing against the view's, 90
-    /// degrees either side at the ends, and its distance in metres, whole
-    /// from 10 out and cut to tenths inside (cod4-hud.md 22).
+    /// cod4-hud.md 22.
     #[test]
     fn the_ticker_places_an_objective_by_its_bearing() {
         let cases = [

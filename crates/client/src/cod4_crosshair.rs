@@ -1,8 +1,4 @@
-//! The CoD4 crosshair and a sight's overlay, drawn off the drawn
-//! playerstate and the view weapon's def as 1.7's `CG_DrawCrosshair`
-//! (`iw3mp.exe` ..0x43143e) does: on a turret the gun's own reticle; else
-//! the sight's overlay while it zooms in, then the centre dot and the four
-//! side pieces, pushed out by the spread and faded as it grows
+//! 1.7's `CG_DrawCrosshair` (`iw3mp.exe` ..0x43143e) and a sight's overlay
 //! (docs/research/cod4-hud.md 17).
 
 use crate::cod4_viewmodel::ViewPs;
@@ -26,10 +22,8 @@ pub(crate) struct Dvars {
     pub fades: NameFades,
 }
 
-/// `cg_friendlyNameFadeIn`, `cg_enemyNameFadeIn`,
-/// `cg_friendlyNameFadeOut` and `cg_enemyNameFadeOut`, ms: ints 0 and
-/// up, cheat-protected, at 0, 250, 1500 and 250 (`iw3mp.exe`
-/// 0x43d801..0x43d916).
+/// `cg_friendlyNameFadeIn` and its three siblings, ms, at 0, 250, 1500 and 250; cheat-protected
+/// (`iw3mp.exe` 0x43d801..0x43d916).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NameFades {
     pub friendly_in: i32,
@@ -49,9 +43,8 @@ impl Default for NameFades {
     }
 }
 
-/// `CG_ScanForCrosshairEntity`'s memory (`iw3mp.exe` 0x79e630..0x79e638):
-/// the client last under the crosshair, when the crosshair came onto him
-/// and when it last saw him.
+/// `iw3mp.exe` 0x79e630..0x79e638: the client last under the crosshair, when the crosshair came
+/// onto him and when it last saw him.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct CrosshairTarget {
     client: u32,
@@ -60,12 +53,9 @@ pub(crate) struct CrosshairTarget {
 }
 
 impl CrosshairTarget {
-    /// One frame's scan at `now` (0x42dcc4..0x42de4d): the `weapFlags`
-    /// bits it sets, 8 over a teammate and 0x10 over an enemy within the
-    /// weapon's `enemyCrosshairRange`. A sighting keeps the start while it
-    /// is the same client seen again within the kind's fade-out (a
-    /// teammate's, or a spectator's), else starts over; an enemy out of
-    /// range is no sighting.
+    /// 0x42dcc4..0x42de4d: the bits for `weapFlags`, 8 over a teammate and 0x10 over an enemy
+    /// within the weapon's `enemyCrosshairRange`. The same client seen again within the kind's
+    /// fade-out keeps his start; an enemy out of range is no sighting.
     pub fn scan(
         &mut self,
         hit: Option<&crate::play::cod4::CrosshairHit>,
@@ -95,8 +85,7 @@ impl CrosshairTarget {
         self.last - self.start
     }
 
-    /// The client last under the crosshair and when the crosshair came
-    /// onto him and last saw him (0x79e630, 0x79e638, 0x79e634).
+    /// The client, when the crosshair came onto him and when it last saw him.
     pub fn sighting(&self) -> (u32, i32, i32) {
         (self.client, self.start, self.last)
     }
@@ -167,18 +156,14 @@ pub(crate) struct View<'a> {
     /// The drawn fov's half-angle tangents.
     pub tan_half_fov_y: f32,
     pub tan_half_fov_x: f32,
-    /// On a turret (`viewlocked`), the def of the gun the playerstate
-    /// is locked to (`viewlocked_entNum`'s `weapon`).
+    /// On a turret, the def of the gun `viewlocked_entNum` names.
     pub turret: Option<&'a WeaponHud>,
-    /// The sight is coming up rather than going down: the `In` fractions
-    /// apply, else the `Out` ones.
+    /// The sight is coming up: the `In` fractions apply, else the `Out` ones.
     pub to_ads: bool,
     /// `g_TeamColor_MyTeam` and `g_TeamColor_EnemyTeam`.
     pub team_rgb: [[f32; 3]; 2],
 }
 
-/// On a turret (`EF_TURRET`) the crosshair is not this one; a grenade
-/// (`WEAPTYPE_GRENADE`) grows the dot while it cooks.
 use vcod_cod4::net::flags::{EF_TURRET, WEAPTYPE_GRENADE};
 /// `weapFlags` bits naming who is under the crosshair (cod4-hud.md 17).
 const WF_FRIENDLY: u32 = 8;
@@ -215,17 +200,15 @@ pub(crate) fn overlay_up(ps: &ViewPs, def: &WeaponHud) -> bool {
     overlay_zoom(def, ps.pos_frac, to_ads).is_some()
 }
 
-/// How far the sight's lerp `pos` has run past where a phase starts,
-/// `1 - frac` of the way, before dividing by `frac`; the `In` fraction
-/// while the sight comes up, `Out` while it goes down.
+/// The sight's lerp `pos` past where a phase starts (`1 - frac` of the way), and that phase's
+/// `frac`: `In` while the sight comes up, `Out` while it goes down.
 fn past_start(pos: f32, fracs: [f32; 2], to_ads: bool) -> (f32, f32) {
     let frac = if to_ads { fracs[0] } else { fracs[1] };
     (pos - (1.0 - frac), frac)
 }
 
-/// The overlay's alpha (`CG_GetWeapReticleZoom`): the lerp past
-/// `1 - adsZoomInFrac` over that fraction, capped at 1; `None` at 0.01
-/// or under, at rest, or for a weapon with no overlay.
+/// `CG_GetWeapReticleZoom`: the lerp past `1 - adsZoomInFrac` over that fraction; `None` at 0.01 or
+/// under, or for a weapon with no overlay.
 fn overlay_zoom(def: &WeaponHud, pos: f32, to_ads: bool) -> Option<f32> {
     let r = &def.reticle;
     let scoped = r.overlay.is_some() || def.def.overlay_reticle != 0;
@@ -239,9 +222,8 @@ fn overlay_zoom(def: &WeaponHud, pos: f32, to_ads: bool) -> Option<f32> {
     (zoom > 0.01).then_some(zoom.min(1.0))
 }
 
-/// `CG_TransitionToAds` (0x430c80): the crosshair's scale and its drop
-/// in grid units as the sight comes up past `1 - adsCrosshairInFrac`,
-/// down to half and `adsAimPitch` below the centre at full sight.
+/// `CG_TransitionToAds` (0x430c80): the crosshair's scale and its drop in grid units as the sight
+/// comes up past `1 - adsCrosshairInFrac`.
 fn sight_shrink(v: &View, pos: f32) -> (f32, f32) {
     let r = &v.def.reticle;
     let (run, frac) = past_start(pos, r.ads_crosshair_frac, v.to_ads);
@@ -253,10 +235,8 @@ fn sight_shrink(v: &View, pos: f32) -> (f32, f32) {
     (1.0 - t * 0.5, drop)
 }
 
-/// `CG_CalcCrosshairPosition` (0x42ff80): the gun's direction projected
-/// at the drawn fov, in grid units off the centre, x right and y down
-/// (the -320 and -240 at 0x70b358 and 0x70b350). The centre while the gun
-/// points along the view or behind the eye.
+/// `CG_CalcCrosshairPosition` (0x42ff80), in grid units off the centre, x right and y down: the
+/// centre while the gun points along the view or behind the eye.
 fn aim_point(v: &View) -> [f32; 2] {
     match v.ps.gun_dir {
         Some([ahead, left, up]) if ahead > 0.0 && v.tan_half_fov_x > 0.0 => [
@@ -267,11 +247,8 @@ fn aim_point(v: &View) -> [f32; 2] {
     }
 }
 
-/// `CG_CalcCrosshairColor` (0x430960): white, or with
-/// `crosshairColorChange` the team's colour over a friend and the enemy's
-/// over an enemy (under `cg_crosshairEnemyColor`) once the crosshair has
-/// been on him the kind's name fade-in (0x430986..0x43099a,
-/// 0x4309f8..0x430a0c), at `alpha` times `cg_crosshairAlpha`.
+/// `CG_CalcCrosshairColor` (0x430960): a friend's or an enemy's colour only once the crosshair has
+/// been on him the kind's name fade-in (0x430986..0x43099a, 0x4309f8..0x430a0c).
 fn tint(v: &View, dv: &Dvars, alpha: f32) -> [f32; 4] {
     let flags = v.ps.weap_flags;
     let seen = v.ps.name_seen;
@@ -288,18 +265,14 @@ fn tint(v: &View, dv: &Dvars, alpha: f32) -> [f32; 4] {
     [r, g, b, alpha * dv.alpha]
 }
 
-/// The crosshair test (0x430b50): the dvars on, and no weapon state
-/// 1..4, 7 or 12..14 (raising, dropping, sprinting and the like).
+/// 0x430b50: no weapon state 1..4, 7 or 12..14 (raising, dropping, sprinting and the like).
 fn allowed(ps: &ViewPs, dv: &Dvars) -> bool {
     let busy = matches!(ps.weaponstate, 1..=4 | 7 | 12..=14);
     dv.draw && !busy
 }
 
-/// `CG_CalcReticleSpread` (0x430e40): how far out from the aim point the
-/// side pieces of grid size `side` sit at the sight's `scale`: the hip
-/// spread `aimSpreadScale` has reached between its two ends
-/// (`bullet::hip_spread`), projected at the drawn fov, at least
-/// `reticleMinOfs`, less `hipReticleSidePos` of a piece.
+/// `CG_CalcReticleSpread` (0x430e40), grid units: the hip spread at `aimSpreadScale` projected at
+/// the drawn fov, at least `reticleMinOfs`, less `hipReticleSidePos` of a piece.
 fn side_gap(v: &View, side: f32, scale: f32) -> f32 {
     let ps = v.ps;
     let r = &v.def.reticle;
@@ -327,8 +300,7 @@ impl Canvas<'_> {
         material.and_then(self.texture)
     }
 
-    /// The overlay's image: the low-res one on a window of 480 lines or
-    /// fewer when the weapon has one.
+    /// The low-res one on a window of 480 lines or fewer when the weapon has one.
     fn overlay_image(&self, r: &Reticle) -> Option<String> {
         let low_res = self.sp.real_size[1] <= 480.0;
         let pick = match (&r.overlay_low_res, low_res) {
@@ -338,11 +310,8 @@ impl Canvas<'_> {
         self.image(pick.map(String::as_str))
     }
 
-    /// On a turret (0x4311e0..0x431294): a gun with a sight overlay draws
-    /// it whole; else `CG_DrawTurretCrossHair` (0x430a50) the gun's
-    /// `reticleCenter` square at the centre in the crosshair's colour,
-    /// under `cg_drawTurretCrosshair` and a `cg_crosshairAlpha` of at
-    /// least 0.01.
+    /// 0x4311e0..0x431294: a gun with a sight overlay draws it whole, else `CG_DrawTurretCrossHair`
+    /// (0x430a50) its `reticleCenter` square.
     fn turret(&mut self, v: &View, gun: &WeaponHud, dv: &Dvars) {
         let r = &gun.reticle;
         if r.overlay.is_some() {
@@ -361,8 +330,7 @@ impl Canvas<'_> {
         }
     }
 
-    /// `CG_DrawWeapReticle` (0x4308c0): the sight's overlay at its zoom,
-    /// returning the alpha the crosshair keeps.
+    /// `CG_DrawWeapReticle` (0x4308c0); returns the alpha the crosshair keeps.
     fn sight_overlay(&mut self, v: &View) -> f32 {
         let r = &v.def.reticle;
         let Some(zoom) = overlay_zoom(v.def, v.ps.pos_frac, v.to_ads) else {
@@ -374,8 +342,6 @@ impl Canvas<'_> {
         1.0 - zoom
     }
 
-    /// A held weapon's crosshair: the overlay, the ADS aim indicator, the
-    /// centre dot and the sides.
     fn weapon(&mut self, v: &View, dv: &Dvars) {
         let ps = v.ps;
         let r = &v.def.reticle;
@@ -423,8 +389,8 @@ impl Canvas<'_> {
         self.sides(v, dv, at, scale, rgba);
     }
 
-    /// `CG_DrawReticleSides` (0x430f60). It runs the overlay's pass again
-    /// for its own alpha, so a zooming sight's overlay is drawn twice.
+    /// `CG_DrawReticleSides` (0x430f60) runs the overlay's pass again for its own alpha, so a
+    /// zooming sight's overlay is drawn twice.
     fn sides(&mut self, v: &View, dv: &Dvars, [x, y]: [f32; 2], scale: f32, rgba: [f32; 4]) {
         let r = &v.def.reticle;
         let Some(img) = self.image(r.side.as_deref()) else {
@@ -458,8 +424,8 @@ impl Canvas<'_> {
         self.piece([x - size * 0.5, y - size * 0.5], size, 0.0, rgba, img);
     }
 
-    /// A `size` square at the grid corner `corner` off the screen's
-    /// centre, turned `turn` degrees clockwise about its middle.
+    /// `corner` is a grid corner off the screen's centre, `turn` degrees clockwise about the
+    /// square's middle.
     fn piece(&mut self, [x, y]: [f32; 2], size: f32, turn: f32, rgba: [f32; 4], img: String) {
         let (left, w) = self.sp.axis(0, x, size, 2);
         let (top, h) = self.sp.axis(1, y, size, 2);
@@ -477,10 +443,8 @@ impl Canvas<'_> {
         });
     }
 
-    /// A sight's overlay (cod4-hud.md 17, "ADS overlay"): `size` grid
-    /// units about the centre, mirrored into four quarters when it fits a
-    /// quarter of the grid, and the window around it filled by stretching
-    /// its edge texels.
+    /// cod4-hud.md 17, "ADS overlay": mirrored into four quarters when it fits a quarter of the
+    /// grid, the window around it filled by stretching its edge texels.
     fn scope(&mut self, [w, h]: [f32; 2], rgba: [f32; 4], img: &str) {
         let sp = self.sp;
         let to_real = |x: f32, y: f32, w: f32, h: f32| {
@@ -531,9 +495,7 @@ mod tests {
     use crate::cod4_hud::tests::{close, middle};
     use crate::cod4_viewmodel::PMF_SIGHT;
 
-    /// `CG_ScanForCrosshairEntity`'s times: the same client seen again
-    /// within the fade-out keeps his start, a gap past it or another
-    /// client starts over, and an enemy out of range is no sighting.
+    /// `CG_ScanForCrosshairEntity`: past the fade-out another sighting starts over.
     #[test]
     fn the_crosshair_target_keeps_when_it_came_on() {
         use crate::play::cod4::CrosshairHit;
@@ -570,8 +532,7 @@ mod tests {
         assert_eq!(t.seen(), 1500);
     }
 
-    /// `CG_CalcCrosshairColor` waits out `cg_enemyNameFadeIn` (250) before
-    /// an enemy turns the crosshair; a teammate's fade-in is 0.
+    /// `cg_enemyNameFadeIn` is 250, a teammate's fade-in 0.
     #[test]
     fn the_enemy_colour_waits_for_the_name_fade_in() {
         let mut def = rifle();

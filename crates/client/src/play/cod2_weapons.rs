@@ -1,7 +1,5 @@
-//! A CoD2 session's weapon files: `CS_WEAPONS`' list parsed once
-//! (`vcod_cod2::weapon`), with what each consumer derives from a file. The
-//! prediction, the effects, the sounds, the view and the recoil all read
-//! this one table.
+//! A CoD2 session's weapon files: `CS_WEAPONS`' list parsed once (`vcod_cod2::weapon`), with what
+//! each consumer derives from a file.
 
 use vcod_cod2::net::ConfigStrings;
 use vcod_cod2::pmove::weapon::WeaponParams;
@@ -33,13 +31,11 @@ impl LevelWeapon {
     }
 }
 
-/// The level's weapons, weapon `n` being `CS_WEAPONS`' `n`th name, read
-/// off one CS 7 text over one search path. [`Self::ensure`] rebuilds it
-/// when CS 7 changes; the session [`Self::clear`]s it at a gamestate and
-/// when the search path opens again.
+/// Weapon `n` is `CS_WEAPONS`' `n`th name. [`Self::ensure`] rebuilds the table when CS 7 changes;
+/// the session [`Self::clear`]s it at a gamestate and when the search path opens again.
 #[derive(Default)]
 pub struct LevelWeapons {
-    /// The CS 7 text the table was built off; `None` before a build.
+    /// `None` before a build.
     cs7: Option<String>,
     /// By weapon index; 0 and a file that did not load are `None`.
     weapons: Vec<Option<LevelWeapon>>,
@@ -113,8 +109,8 @@ pub(crate) mod tests {
         cs
     }
 
-    /// A level whose weapon `n` is `files[n - 1]`: a name and its file's
-    /// `\key\value` text past the `WEAPONFILE` tag.
+    /// Weapon `n` is `files[n - 1]`: a name and its file's `\key\value` text past the `WEAPONFILE`
+    /// tag.
     pub(crate) fn level(files: &[(&str, &str)]) -> LevelWeapons {
         let mut fs = Pk3Fs::empty();
         for (name, keys) in files {
@@ -127,8 +123,6 @@ pub(crate) mod tests {
         w
     }
 
-    /// Weapon `n` is CS 7's `n`th name; 0, a gap and a missing file read
-    /// as none, and a new CS 7 text rebuilds the table.
     #[test]
     fn the_table_follows_cs_7() {
         let mut fs = Pk3Fs::empty();
@@ -154,8 +148,7 @@ pub(crate) mod tests {
         assert!(w.get(4).is_none());
     }
 
-    /// Every key the sounds read, off every stock weapon file, is what
-    /// CoD 1's `\key\value` reader the sounds used before gave.
+    /// CoD1's `\key\value` reader is the reference.
     #[test]
     fn stock_sound_keys_read_as_cod1s_reader_read_them() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

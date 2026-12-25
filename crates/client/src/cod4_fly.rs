@@ -1,10 +1,5 @@
-//! `vcod <map> --game cod4`: a stock CoD4 map in fly mode. The map comes
-//! out of its zone (`vcod_cod4::map`), turns into the neutral world
-//! (`vcod_cod4::mapworld`) and draws through the CoD2 world path, its
-//! materials compiled by `vcod_cod4::materials`; images without zone
-//! pixels load from `main/`'s iwds, which `fs` mounts. A watched session
-//! (`play::cod4`) also asks for its entities' xmodels and weapons, out of
-//! the map's zone and `common_mp`'s.
+//! Loads a CoD4 map out of its zone and, for a session, its models, weapons, sounds and HUD. Images
+//! without zone pixels load from `main/`'s iwds, which `fs` mounts.
 
 use anyhow::{Context, Result};
 use std::collections::HashMap;
@@ -28,8 +23,8 @@ use crate::cod4_fx::Cod4Effects;
 
 /// A watched session's sounds and effects.
 pub type Av = (Cod4Sounds, Cod4Effects);
-/// Each entity model's surfaces' `XSurface.partBits`, by model name, in
-/// its LOD's surface order; an empty entry for a model without a mesh.
+/// By model name, each surface's `XSurface.partBits` in its LOD's order; empty for a model without
+/// a mesh.
 pub type Parts = HashMap<String, Vec<[u32; 4]>>;
 /// `(path, bytes)` files for the search path's overlay.
 pub type OverlayFiles = Vec<(String, Vec<u8>)>;
@@ -37,26 +32,18 @@ pub type OverlayFiles = Vec<(String, Vec<u8>)>;
 /// What a session draws and predicts a level's entities with.
 #[derive(Default)]
 pub struct LevelParts {
-    /// The entity models asked for that a zone holds, by name, their
-    /// materials in [`Cod4Map::materials`].
+    /// By name, their materials in [`Cod4Map::materials`].
     pub models: HashMap<String, vcod_common::model::Model>,
-    /// Each of `models`' surfaces' `partBits`, by model name: what an
-    /// entity's `hidePart`s take off it (`Cod4Client::handle`).
+    /// What an entity's `hidePart`s take off a model, by model name.
     pub parts: Parts,
     /// The weapons asked for: world and projectile model names.
     pub weapons: HashMap<String, WeaponModels>,
-    /// What a watched session's bodies are posed from: the player animtree,
-    /// its clips and `models`. `None` in fly mode, or when no zone carries
-    /// the tree.
+    /// The player animtree and its clips. `None` in fly mode, or when no zone carries the tree.
     pub bodies: Option<vcod_cod4::anim::BodySource>,
-    /// The sounds and effects (`cod4_audio`, `cod4_fx`): a watched
-    /// session's, or fly mode's ([`FlyAv`]).
     pub av: Option<Av>,
-    /// What a watched session predicts its own body through; `None` in
-    /// fly mode.
+    /// `None` in fly mode.
     pub world: Option<Arc<crate::play::cod4_predict::Cod4World>>,
-    /// The fog and vision sets (`cod4_look`): fly mode's from the map's
-    /// script, a session's from its configstrings.
+    /// Fly mode's comes from the map's script, a session's from its configstrings.
     pub look: crate::cod4_look::Cod4Look,
 }
 
@@ -67,25 +54,19 @@ pub struct Cod4Map {
     /// The first `mp_tdm_spawn`'s origin and yaw, else the bounds' centre.
     pub spawn: ([f32; 3], f32),
     pub level: LevelParts,
-    /// The map script's `ambientPlay` alias, which a server sends as
-    /// configstring 821; fly mode plays it.
+    /// The map script's `ambientPlay` alias, which a server sends as configstring 821.
     pub ambient: Option<String>,
-    /// The zones' loaded sounds as `.wav` files, for the search path's
-    /// overlay (`cod4_audio::overlay_files`).
+    /// The zones' loaded sounds as `.wav` files, for the search path's overlay.
     pub sound_files: OverlayFiles,
-    /// What the HUD draws with, off the zones this load walked
-    /// ([`hud_assets`]); `None` in fly mode.
+    /// Off the zones this load walked; `None` in fly mode.
     pub hud: Option<vcod_cod4::hud::HudAssets>,
 }
 
-/// What a weapon's item and missile draw, its held third-person gun and
-/// its view weapon.
 #[derive(Clone, Default)]
 pub struct WeaponModels {
     /// `worldModel[0]`, what its item and a turret draw.
     pub world: Option<String>,
-    /// `worldModel[16]`: the gun a player holds is the slot his entity's
-    /// `weaponModel` (the camo) names, nothing on an empty one
+    /// `worldModel[16]` by a player's `weaponModel` (the camo): nothing on an empty slot
     /// (cod4-client-view.md 4.7).
     pub worlds: Vec<Option<String>>,
     pub projectile: Option<String>,
@@ -93,23 +74,18 @@ pub struct WeaponModels {
     /// A turret weapon's `animHorRotateInc` (`WeaponDef` +2004), the
     /// gunner's column step; 0 for the rest.
     pub rotate_inc: f32,
-    /// A turret weapon's `vertViewJitter` and `horizViewJitter`
-    /// (`WeaponDef` +2032, +2028), the gunner's view jitter under a held
-    /// trigger.
+    /// A turret weapon's (`WeaponDef` +2032, +2028), under a held trigger.
     pub view_jitter: [f32; 2],
-    /// A turret weapon's gun clips, `idleAnim` and `fireAnim`,
-    /// which `CG_GetMG42Anims` makes its anims 1 and 2
-    /// (cod4-client-view.md 13); `None` off a turret weapon.
+    /// `idleAnim` and `fireAnim`, which `CG_GetMG42Anims` makes a gun's anims 1 and 2
+    /// (cod4-client-view.md 13).
     pub gun_anims: Option<[Arc<vcod_common::xanim::XAnim>; 2]>,
-    /// The same clips as 1.7's sampler reads them, for the gun's
-    /// `tag_weapon` (`vcod_cod4::gunner_place::GunTree`).
+    /// The same clips as 1.7's sampler reads them, for the gun's `tag_weapon`.
     pub gun_parts: Option<[Arc<vcod_cod4::xanimcalc::Parts>; 2]>,
 }
 
-/// The xmodel a visual's model key names: `weapon:<name>` its
-/// `worldModel[0]`, `weapon:<name>#<slot>` an item's camo slot (none on an
-/// empty one, where 1.7 drops the connection: "No XModel loaded for item
-/// index"), `projectile:<name>` its `projectileModel`, any other key itself.
+/// `weapon:<name>` names its `worldModel[0]`, `weapon:<name>#<slot>` an item's camo slot (none on
+/// an empty one, where 1.7 drops the connection), `projectile:<name>` its `projectileModel`, any
+/// other key itself.
 pub fn visual_model(weapons: &HashMap<String, WeaponModels>, key: &str) -> Option<String> {
     Some(match key.split_once(':') {
         Some(("weapon", w)) => match w.split_once('#') {
@@ -126,8 +102,7 @@ pub fn visual_model(weapons: &HashMap<String, WeaponModels>, key: &str) -> Optio
 
 use vcod_cod4::net::flags::WEAPCLASS_TURRET;
 
-/// What a session draws its entities with: xmodel and weapon names (the
-/// gamestate's model configstrings and its weapon list).
+/// The gamestate's model configstrings and its weapon list.
 #[derive(Clone, Debug, Default)]
 pub struct EntityAssets {
     pub models: Vec<String>,
@@ -145,9 +120,8 @@ impl EntityAssets {
     }
 }
 
-/// The search path `new` in place of `fs`: where it reads other files, `r`
-/// forgets every image it took off the last. One that reads the same keeps
-/// the view weapon over a map change.
+/// Where `new` reads other files, `r` forgets every image it took off the last. One that reads the
+/// same keeps the view weapon over a map change.
 pub fn swap_fs(fs: &mut Pk3Fs, new: Pk3Fs, r: Option<&mut crate::renderer::Renderer>) {
     if let Some(r) = r
         && !fs.reads_same(&new)
@@ -182,8 +156,7 @@ impl ServerPath {
     }
 }
 
-/// The search path images load from: the install's `main/*.iwd`, and
-/// under `fs_game` (`mods/<name>`) the level `map`'s `usermaps/<map>/`
+/// The install's `main/*.iwd`, and under `fs_game` (`mods/<name>`) the level's `usermaps/<map>/`
 /// and the mod's over them ([`Install::iwd_dirs`]).
 pub fn open_fs(game_dir: &Path, fs_game: Option<&str>, map: Option<&str>) -> Result<Pk3Fs> {
     open_level_fs(game_dir, &ServerPath::of_mod(fs_game), map)
@@ -200,13 +173,8 @@ pub fn open_level_fs(game_dir: &Path, at: &ServerPath, map: Option<&str>) -> Res
     .with_context(|| format!("cannot open {}", main.display()))
 }
 
-/// Loads `zone/english/<map>.ff` (or a usermap's) from the install at
-/// `game_dir`, with the entity assets `ents` names; a list naming none
-/// loads fly mode ([`Mode::of`]).
-/// Under `fs_game` its `mod.ff` loads too, and its assets win over the
-/// map's and `common_mp`'s (cod4-fastfile.md 13).
-///
-/// A thread that set [`set_load_report`] hears how far the load has got.
+/// `zone/english/<map>.ff` or a usermap's; a list `ents` naming none loads fly mode ([`Mode::of`]).
+/// An `fs_game`'s `mod.ff` wins over the map's and `common_mp`'s assets (cod4-fastfile.md 13).
 #[cfg(any(test, feature = "testing"))]
 pub fn load(
     game_dir: &Path,
@@ -224,29 +192,24 @@ pub fn load(
     )
 }
 
-/// The stock zones every level's load walks whatever its map:
-/// `common_mp` and the [`SOUND_ZONES`]. A join walks them while it waits
-/// for the gamestate ([`walk_stock`]).
+/// What every level's load walks whatever its map. A join walks them while it waits for the
+/// gamestate ([`walk_stock`]).
 pub struct StockZones {
     common: Arc<Assets>,
     sound: Vec<Arc<Assets>>,
 }
 
-/// The client's zones: the join's stock walk, the level loads and the
-/// renderer's rebuilds share them (docs/dev/assets.md). Off in the unit
-/// tests, whose loads run side by side under one memory cap and whose
-/// connect screens time a cold load.
+/// The client's zones, shared by every load (docs/dev/assets.md). Off in the unit tests, whose
+/// loads run side by side under one memory cap.
 pub static ZONES: ZoneCache = ZoneCache::new(!cfg!(test));
 
-/// `<map>_load.ff` walked, and its `$levelbriefing` image name: the
-/// connect screen's levelshot (`loadscreen_<map>` on the stock maps).
+/// `<map>_load.ff` walked, and its `$levelbriefing` image name: the connect screen's levelshot.
 pub struct LoadZone {
     walked: vcod_cod4::walk::WalkedFile,
     pub levelshot: Option<String>,
 }
 
-/// [`LoadZone`] for `map` (stock, or a usermap's) off the install at
-/// `game_dir`; `None` when the map has no such zone or it does not walk.
+/// `None` when the map has no such zone or it does not walk.
 pub fn walk_load_zone(game_dir: &Path, fs_game: Option<&str>, map: &str) -> Option<LoadZone> {
     let install = Install::at(game_dir)?
         .with_fs_game(fs_game)
@@ -264,8 +227,7 @@ pub fn walk_load_zone(game_dir: &Path, fs_game: Option<&str>, map: &str) -> Opti
     Some(LoadZone { walked, levelshot })
 }
 
-/// [`StockZones`] off the install at `game_dir`, each zone on a thread
-/// of its own, or as the client's zone cache kept them ([`ZONES`]).
+/// Each zone on a thread of its own, or as [`ZONES`] kept it.
 pub fn walk_stock(game_dir: &Path) -> Result<StockZones> {
     walk_stock_in(&ZONES, game_dir)
 }
@@ -295,8 +257,7 @@ fn walk_stock_in(cache: &ZoneCache, game_dir: &Path) -> Result<StockZones> {
 /// What a level loads besides its world.
 #[derive(Clone, Copy, Debug)]
 pub enum Mode<'a> {
-    /// The free camera: the map's own effects, sounds and script fog, no
-    /// entities, HUD, bodies or prediction world.
+    /// The free camera: the map's own effects, sounds and script fog only.
     Fly,
     /// A watched or played session, which draws `ents`.
     Session(&'a EntityAssets),
@@ -314,11 +275,8 @@ impl<'a> Mode<'a> {
     }
 }
 
-/// [`load`] in `mode`, over `stock` walked already, or with none walked
-/// beside the map's zone, and over `load`, the map's `_load` zone the
-/// connect screen walked ([`walk_load_zone`]), or walked here. The zones
-/// the client's cache ([`ZONES`]) holds from the last level are not
-/// walked again.
+/// `stock` and `load` (the map's `_load` zone) are walked here when the caller has not walked them;
+/// what [`ZONES`] holds from the last level is not walked again.
 pub fn load_from(
     game_dir: &Path,
     at: &ServerPath,
@@ -353,9 +311,8 @@ fn load_from_in(
         &src,
         &mut laps,
     )?;
-    // the entity and effect materials added since: a model's stub set
-    // left unresolved read prepass key 3, no `floatZ`, and kept the
-    // entity out of the depth prepass (cod4-client-perf.md 37)
+    // A model's stub set left unresolved reads prepass key 3, no `floatZ`, which keeps the entity
+    // out of the depth prepass (cod4-client-perf.md 37).
     m.resolve_material_orders(&zones.by_priority());
     let (bsp, spawn) = build_level(&install, map, &m, zones, &mut src, &level, load, &mut laps)?;
     laps.finish();
@@ -370,8 +327,6 @@ fn load_from_in(
     })
 }
 
-/// The zones a level's load walked: the map's, `common_mp`, the
-/// [`SOUND_ZONES`] and under `fs_game` its `mod.ff`.
 struct LevelZones {
     map: Arc<Assets>,
     common: Arc<Assets>,
@@ -390,9 +345,8 @@ impl LevelZones {
     }
 }
 
-/// The install under `at` and `map`, the map out of its zone with its
-/// materials' order keys resolved, and the zones walked or taken from
-/// `cache`, which then keeps only these.
+/// The map with its materials' order keys resolved, and the zones walked or taken from `cache`,
+/// which then keeps only these.
 fn walk_level(
     cache: &ZoneCache,
     game_dir: &Path,
@@ -446,7 +400,6 @@ fn walk_level(
     Ok((install, m, zones))
 }
 
-/// Map `map`'s zone through `cache`, and the map out of it.
 fn map_zone(cache: &ZoneCache, install: &Install, map: &str) -> Result<(Map, Arc<Assets>)> {
     let path = install.zone_path("english", map)?;
     let walk = || Map::walk_zone(&path, map);
@@ -455,9 +408,7 @@ fn map_zone(cache: &ZoneCache, install: &Install, map: &str) -> Result<(Map, Arc
     Ok((m, a))
 }
 
-/// The look, sounds and effects every level loads, and a session's HUD
-/// assets, entity models, bodies and prediction world, whose weapon files
-/// and `ragdoll.cfg` read off `src`'s iwds.
+/// The weapon files and `ragdoll.cfg` read off `src`'s iwds.
 fn level_assets(
     m: &mut Map,
     zones: &LevelZones,
@@ -530,9 +481,7 @@ fn level_assets(
     Ok((level, Some(hud), sound_files))
 }
 
-/// The world `m` draws as and where the camera starts: the zones join
-/// `src` (the map's, the mod's, the `_load` zone `load` or walked here),
-/// the light grid traces through the level's clip map.
+/// The zones join `src`; the light grid traces through the level's clip map.
 fn build_level(
     install: &Install,
     map: &str,
@@ -591,10 +540,8 @@ fn build_level(
     Ok((bsp, spawn))
 }
 
-/// The world the renderer draws off `m`, level `map`: its lightmap pages read off
-/// `src`, the mapworld, the grid's model and entity lighting with sight
-/// traced through `clip`, the reflection probes and each light def's
-/// attenuation row (`light_def_images`, by def name).
+/// `light_def_images` is each light def's attenuation image by def name; the grid's sight traces
+/// through `clip`.
 fn build_world(
     map: &str,
     m: &Map,
@@ -646,10 +593,8 @@ fn build_world(
     Ok(bsp)
 }
 
-/// [`vcod_cod4::hud::HudAssets::load`]'s assets off zones walked already:
-/// `stock` by name in its `HUD_ZONES` order, the map's, then the mod's.
-/// The HUD reads no bulk data, so zones walked keeping it give the same
-/// (`hud_assets_match_their_own_walk`).
+/// `stock` is by name in `HUD_ZONES` order; the map's and the mod's zones follow. The HUD reads no
+/// bulk data, so zones walked keeping it give the same.
 fn hud_assets<'a>(
     stock: impl Iterator<Item = (&'a str, &'a Assets)>,
     map: &Assets,
@@ -670,9 +615,7 @@ fn hud_assets<'a>(
     out
 }
 
-/// A session's [`load_from`], drawing `ents`, with the level's HUD zones off its walks
-/// (`Cod4Hud::read_level`), as `Cod4Client::prewarm` would read them
-/// after it.
+/// [`load_from`] for a session, with the HUD zones `Cod4Client::prewarm` would read after it.
 pub fn load_with_hud(
     game_dir: &Path,
     at: &ServerPath,
@@ -696,8 +639,7 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// What this thread's [`load`] calls with the fraction it has loaded
-/// (the loading screen's bar, `cod4_loading`).
+/// What this thread's [`load`] calls with the fraction it has loaded.
 pub fn set_load_report(f: Option<LoadReport>) {
     LOAD_REPORT.with(|r| *r.borrow_mut() = f);
 }
@@ -710,11 +652,8 @@ fn report_load(f: f32) {
     });
 }
 
-/// The load screen load: `<map>_load.ff` (stock, or a usermap's) walked into
-/// `src` with the load flags, over every other zone (cod4-fastfile.md 13).
-/// Returns its `$levelbriefing` loading screen's image name once that
-/// decodes; `None` when the map has no such zone or the image does not
-/// decode.
+/// `<map>_load.ff` walked into `src` with the load flags, over every other zone (cod4-fastfile.md
+/// 13). Returns its `$levelbriefing` image name once that decodes.
 fn load_zone(
     install: &Install,
     map: &str,
@@ -753,8 +692,7 @@ fn attenuation_row(src: &Cod4Source, name: &str) -> Result<Vec<[u8; 4]>> {
         .collect())
 }
 
-/// The map's reflection probes as cubes, in its probe order; one that
-/// does not decode reads black (`cod4-world.md` 9.7).
+/// In the map's probe order; one that does not decode reads black (`cod4-world.md` 9.7).
 fn reflection_probes(src: &Cod4Source, m: &Map) -> Vec<vcod_common::mapworld::ProbeCube> {
     m.reflection_probes
         .iter()
@@ -787,8 +725,7 @@ fn reflection_probes(src: &Cod4Source, m: &Map) -> Vec<vcod_common::mapworld::Pr
         .collect()
 }
 
-/// The map script's `ambientPlay` alias (`maps/mp/<map>.gsc`, a rawfile
-/// of the map's zone: mp_crash's `ambient_crash`).
+/// The map script's `ambientPlay` alias.
 fn map_ambient(a: &Assets, map: &str) -> Option<String> {
     a.raw_files
         .iter()
@@ -796,15 +733,11 @@ fn map_ambient(a: &Assets, map: &str) -> Option<String> {
         .and_then(|r| crate::play::cod2_sound::script_ambient(&String::from_utf8_lossy(&r.data)))
 }
 
-/// The level time fly mode starts the createfx ambience at: a level a
-/// minute old, so the smoke and dust stand as a joining client sees them
-/// rather than growing from nothing.
+/// Fly mode starts a minute into the level, so the smoke and dust stand as a joining client sees
+/// them.
 const FLY_LEVEL_MS: i32 = 60_000;
 
-/// Fly mode's sounds and effects, a session's without a server: the map's
-/// createfx effects and their sounds start on the first frame, the looping
-/// elements run, and the map script's `ambientPlay` alias plays
-/// (cod4-effects.md 11, cod4-sound.md).
+/// Fly mode's sounds and effects, a session's without a server (cod4-effects.md 11, cod4-sound.md).
 pub struct FlyAv {
     sounds: Cod4Sounds,
     effects: Cod4Effects,
@@ -829,9 +762,8 @@ impl FlyAv {
         }
     }
 
-    /// One frame at fx clock `now` (seconds): the first hands the alias
-    /// table and the effects to their systems and starts the ambience,
-    /// settled as at [`FLY_LEVEL_MS`].
+    /// `now` is on the fx clock, seconds. The first frame starts the ambience, settled as at
+    /// [`FLY_LEVEL_MS`].
     pub fn frame(
         &mut self,
         fs: &Pk3Fs,
@@ -864,9 +796,7 @@ impl FlyAv {
     }
 }
 
-/// The zones a 1.7 client loads ahead of an MP map that carry sound
-/// (`channels.def`, the shared aliases and their loaded sounds;
-/// cod4-handshake.md 1).
+/// What a 1.7 client loads ahead of an MP map that carries sound (cod4-handshake.md 1).
 const SOUND_ZONES: [&str; 3] = [
     "code_post_gfx_mp",
     "localized_code_post_gfx_mp",
@@ -876,10 +806,8 @@ const SOUND_ZONES: [&str; 3] = [
 /// `cod2_tracer::COD4`'s material.
 const TRACER_MATERIAL: &str = crate::fx::cod2_tracer::COD4.material;
 
-/// A watched session's sounds and effects out of `zones` (the map's and
-/// `common_mp`), a mod's `weapon_files` over them, and [`SOUND_ZONES`]:
-/// the effects' materials join the map's, the loaded sounds come back as
-/// overlay files.
+/// `weapon_files` are a mod's, over the zones'. The effects' materials join the map's, the loaded
+/// sounds come back as overlay files.
 fn sound_and_fx(
     m: &mut Map,
     zones: &[&Assets],
@@ -930,9 +858,7 @@ pub(crate) type Bodies = (
     vcod_cod4::anim::BodySource,
 );
 
-/// A watched session's bodies without the world: the map's zone and
-/// `common_mp`'s entity models, weapons and [`vcod_cod4::anim::BodySource`].
-/// The replay gate's load; [`load`] builds the same beside the world.
+/// A session's entity models, weapons and bodies without the world, for the replay gate.
 #[cfg(test)]
 pub fn load_bodies(game_dir: &Path, map: &str, ents: &EntityAssets) -> Result<Bodies> {
     let install = Install::at(game_dir).with_context(|| {
@@ -951,8 +877,7 @@ pub fn load_bodies(game_dir: &Path, map: &str, ents: &EntityAssets) -> Result<Bo
     Ok((models, weapons, src))
 }
 
-/// A watched session's sounds and effects without the world, as [`load`]
-/// builds them beside it. The replay gate's load.
+/// As [`load`] builds them, without the world, for the replay gate.
 #[cfg(test)]
 pub fn load_av(game_dir: &Path, map: &str) -> Result<(Av, OverlayFiles)> {
     let install = Install::at(game_dir).with_context(|| {
@@ -967,8 +892,7 @@ pub fn load_av(game_dir: &Path, map: &str) -> Result<(Av, OverlayFiles)> {
     sound_and_fx(&mut m, &[&walked.assets, &common], map, &sound, &[])
 }
 
-/// Fly mode's sounds and effects without the world, as [`load`] builds
-/// them. The gate's load.
+/// As [`load`] builds them, without the world, for the gate.
 #[cfg(test)]
 pub fn load_fly_av(game_dir: &Path, map: &str) -> Result<(FlyAv, OverlayFiles)> {
     let install = Install::at(game_dir).with_context(|| {
@@ -988,8 +912,7 @@ pub fn load_fly_av(game_dir: &Path, map: &str) -> Result<(FlyAv, OverlayFiles)> 
     ))
 }
 
-/// A watched session's prediction world without the rest: the map's clip
-/// map and the weapons of its zone and `common_mp`. The replay gate's load.
+/// The prediction world alone, for the replay gate.
 #[cfg(test)]
 pub fn load_world(game_dir: &Path, map: &str) -> Result<crate::play::cod4_predict::Cod4World> {
     let install = Install::at(game_dir).with_context(|| {
@@ -1012,9 +935,8 @@ pub fn load_world(game_dir: &Path, map: &str) -> Result<crate::play::cod4_predic
     Ok(w)
 }
 
-/// `ents`' models and weapons out of `zones` (the first holding one
-/// whole, not as a stub, wins), and the entity models' surfaces'
-/// `partBits`; each model's materials join the map's.
+/// The first of `zones` holding a model or weapon whole, not as a stub, wins. The models' materials
+/// join the map's.
 fn entity_models(
     m: &mut Map,
     zones: &[&Assets],
@@ -1172,10 +1094,8 @@ fn entity_models(
     (models, weapons, parts)
 }
 
-/// Zone `a`'s material `id` in `m`, taken whole from the first of `zones`
-/// that holds it when `a` has only its stub: the map zone's own
-/// `weapon_saw_mg_setup` names `,mc/mtl_weapon_saw`, whose techset and
-/// images only `common_mp` carries, and the stub drew black.
+/// Whole from the first of `zones` when `a` has only a stub: the map zone names
+/// `,mc/mtl_weapon_saw`, whose techset and images only `common_mp` carries.
 fn add_whole_material(
     m: &mut Map,
     zones: &[&Assets],
@@ -1197,8 +1117,7 @@ type Clip = (
     Arc<vcod_common::xanim::XAnim>,
     Arc<vcod_cod4::xanimcalc::Parts>,
 );
-/// A clip decoded once per name (lowercase), `None` where no zone holds
-/// it whole or it does not decode.
+/// By lowercase name, `None` where no zone holds it whole or it does not decode.
 type Clips = HashMap<String, Option<Clip>>;
 
 /// Clip `n` out of the first of `zones` holding it whole, decoded once.
@@ -1230,11 +1149,8 @@ fn whole_xmodel<'a>(
     })
 }
 
-/// The material swap that makes `base` draw as `camo` (each differing
-/// material's map name, slot 0's then the camo's), the camo's materials
-/// joining the map's; `None` unless both are whole with the same bones
-/// and the same vertices, weights and triangles surface by surface, or when one of
-/// `base`'s materials would take two names.
+/// Each differing material's map name, slot 0's then the camo's. `None` unless both models are
+/// whole and the same but for materials, or when one of `base`'s would take two names.
 fn camo_swap(
     m: &mut Map,
     zones: &[&Assets],
@@ -1282,12 +1198,8 @@ fn camo_swap(
     Some(swap)
 }
 
-/// `def`'s view weapon out of `a` (the zone holding the weapon): its
-/// `gunModel[]`, `handModel`, `knifeModel` and `rocketModel` names and its
-/// 33 view clips out of `zones` (`CG_RegisterWeapon`,
-/// `CG_CreateWeaponViewModelXAnim`); `None` without a gun, hands or idle.
-/// A camo slot sharing slot 0's mesh swaps its materials in
-/// ([`camo_swap`]); any other is its own model.
+/// `CG_RegisterWeapon` and `CG_CreateWeaponViewModelXAnim`; `None` without a gun, hands or idle. A
+/// camo slot sharing slot 0's mesh swaps its materials in ([`camo_swap`]).
 fn view_def(
     m: &mut Map,
     a: &Assets,
@@ -1368,8 +1280,7 @@ fn view_def(
     }))
 }
 
-/// `notetrackSoundMap` (the notetrack sound step, `iw3mp.exe` 0x454a70)
-/// up to the first empty key; a pair with no value is left out.
+/// `iw3mp.exe` 0x454a70, up to the first empty key.
 fn note_sounds(a: &Assets, def: &vcod_cod4::assets::weapon::Weapon) -> Vec<(String, String)> {
     def.notetrack_sound_map()
         .into_iter()
@@ -1384,8 +1295,7 @@ fn note_sounds(a: &Assets, def: &vcod_cod4::assets::weapon::Weapon) -> Vec<(Stri
 
 #[cfg(test)]
 mod tests {
-    /// A mod's weapon files come off the iwds the server lists: not off the
-    /// player's own iwd in the mod's directory.
+    /// Not off the player's own iwd in the mod's directory.
     #[test]
     fn weapon_files_read_through_the_servers_iwd_list() {
         use vcod_cod4::net::pure::{IwdLists, iwd_checksum};
@@ -1419,9 +1329,7 @@ mod tests {
         assert_eq!(sound(list), "server");
     }
 
-    /// What two loads of one level compare: the world's draw lists and
-    /// entity text, the materials, the spawn, the sound files and the
-    /// ambient alias.
+    /// What two loads of one level compare.
     #[derive(PartialEq)]
     struct Level {
         verts: usize,
@@ -1457,11 +1365,7 @@ mod tests {
         }
     }
 
-    /// A map loaded again takes its zone and the stock zones from the
-    /// cache, the walks the first load kept, and builds the same level; a
-    /// load drops the zone of another map, a stand-in here
-    /// (cod4-client-perf.md 34.7; the cache's own rules are
-    /// `zone_cache`'s test). Vacuous without `COD4_DIR`.
+    /// cod4-client-perf.md 34.7. A load drops the zone of another map, a stand-in here.
     #[test]
     fn a_map_loaded_again_reuses_its_walks_and_builds_the_same_level() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1505,9 +1409,7 @@ mod tests {
         }
     }
 
-    /// A session whose gamestate precaches no model or weapon still loads
-    /// as a session: its HUD, bodies' tree and prediction world. Vacuous
-    /// without `COD4_DIR`.
+    /// Its HUD, bodies' tree and prediction world load.
     #[test]
     fn a_session_naming_no_entities_is_no_fly_mode() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1527,10 +1429,7 @@ mod tests {
         assert!(m.ambient.is_some());
     }
 
-    /// The session levels of the stock maps the live render tests play
-    /// beside mp_crash and mp_crossfire build without a renderer: those
-    /// tests return before their load where no adapter is found. One map
-    /// at a time. Vacuous without `COD4_DIR`.
+    /// The live render tests return before their load where no adapter is found. One map at a time.
     #[test]
     fn the_render_tests_maps_build_their_session_levels() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1561,9 +1460,7 @@ mod tests {
         }
     }
 
-    /// A session's load builds the HUD's assets off the zones it walked
-    /// for the map (keeping bulk data) as the HUD's own walk of them
-    /// (dropping it) reads them. Vacuous without `COD4_DIR`.
+    /// The load keeps the zones' bulk data, the HUD's own walk drops it.
     #[test]
     fn hud_assets_match_their_own_walk() {
         use std::collections::HashMap;
@@ -1615,11 +1512,7 @@ mod tests {
         }
     }
 
-    /// Fly mode under `fs_game mods/ModWarfare`, the install's stock
-    /// example mod: the map loads with `mod.ff` beside it and its
-    /// `_load` zone's loading screen, and the search path reads the mod's
-    /// iwd over `main/`'s (cod4-fastfile.md 13).
-    /// Vacuous without `COD4_DIR` or the mod.
+    /// `mods/ModWarfare`, the install's stock example mod (cod4-fastfile.md 13).
     #[test]
     fn cod4_fly_loads_under_a_mod() {
         let Some(install) = vcod_cod4::testing::cod4_mod_install() else {
@@ -1644,10 +1537,7 @@ mod tests {
         assert_eq!(walked.levelshot.as_deref(), Some("loadscreen_mp_crash"));
     }
 
-    /// The effects' model elements load with the entity models, so the
-    /// fx system's debris finds its xmodel (cod4-effects.md 9): every
-    /// model element of mp_crash's and `common_mp`'s effects whose xmodel
-    /// a zone holds whole. Vacuous without `COD4_DIR`.
+    /// cod4-effects.md 9.
     #[test]
     fn effect_model_elements_load_with_the_entity_models() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1676,11 +1566,8 @@ mod tests {
         assert!(missing.is_empty(), "{missing:?}");
     }
 
-    /// Fly mode over mp_crash plays what a session on it does (C4-19's
-    /// createfx ambience, cod4-effects.md 11): the map script's
-    /// `ambient_crash` reaches the mixer, and the 36 createfx effects
-    /// stand settled on the first frames and keep running. Vacuous
-    /// without `COD4_DIR`.
+    /// cod4-effects.md 11: the map script's `ambient_crash`, and 36 createfx effects, settled on
+    /// the first frames.
     #[test]
     fn cod4_fly_mode_runs_the_maps_effects_and_ambient() {
         use crate::audio::{AudioOpts, AudioSystem};

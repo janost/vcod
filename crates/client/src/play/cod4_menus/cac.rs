@@ -1,8 +1,5 @@
-//! The stat commands of Create a Class (cod4-front-end.md 4.1): `statset`
-//! and the menus' `statSetUsingTable`, `statClearBitMask` and
-//! `statClearPerkNew`, each as `iw3mp.exe` 1.7 runs it, into the
-//! profile's block. Where retail `Com_Error`s (`ERR_DROP`) vcod logs the
-//! same message and leaves the stat alone.
+//! The stat commands of Create a Class (cod4-front-end.md 4.1). Where retail `Com_Error`s
+//! (`ERR_DROP`) vcod logs the same message and leaves the stat alone.
 
 use vcod_cod4::hud::Table;
 use vcod_cod4::menuexp::atoi;
@@ -76,10 +73,8 @@ const ITEMS: [(i32, i32, i32); 61] = [
     (193, 0, 0x4),
 ];
 
-/// The slot bits of [`ITEMS`], by a class stat's last digit (0x4fc4a6's
-/// jump table): 1 primary, 3 secondary, 5..7 the perks, 8 the special
-/// grenade; the attachments, the camo and the class's first stat are not
-/// checked.
+/// The slot bits of [`ITEMS`] by a class stat's last digit (0x4fc4a6's jump table); the
+/// attachments, the camo and the class's first stat are not checked.
 fn slot_bits(digit: i32, overkill: bool) -> Option<i32> {
     Some(match digit {
         1 => 0x1,
@@ -98,7 +93,7 @@ fn slot_bits(digit: i32, overkill: bool) -> Option<i32> {
 /// The stat holding the profile's XP (`rankxp`).
 const XP: i32 = 2301;
 
-/// A cell of `t`, "" past it.
+/// "" past the table.
 fn cell(t: &Table, row: i32, column: i32) -> &str {
     let (Ok(r), Ok(c)) = (usize::try_from(row), usize::try_from(column)) else {
         return "";
@@ -115,12 +110,9 @@ impl ScriptMenus {
         self.set_dvar(&format!("customclass{n}"), name);
     }
 
-    /// The `statset <index> <value>` command (`iw3mp.exe` 0x579d50): the
-    /// client's own stats, the create-a-class slots 200..249 (past
-    /// [`Self::cac_refusal`]) and 256..279, into the profile's block. Any
-    /// other index takes only 0; a non-zero value there, or 250, is
-    /// retail's `Com_Error` ("Trying to set a server-only stat", 0x6e1004;
-    /// "trying to set invalid create-a-class stat", 0x6e0fc0).
+    /// `statset` (`iw3mp.exe` 0x579d50): the create-a-class slots 200..249 (past
+    /// [`Self::cac_refusal`]) and the client's own 256..279. Any other index takes only 0; a
+    /// non-zero value there, or 250, is retail's `Com_Error`.
     pub(super) fn stat_set(&mut self, index: i32, value: i32) {
         let client = (200..250).contains(&index) || (256..280).contains(&index);
         if index == 250 {
@@ -140,10 +132,9 @@ impl ScriptMenus {
         self.store_stat(index, value);
     }
 
-    /// `statSetUsingTable` (0x54c940): `index` takes `table`'s column `ret`
-    /// of the row whose column `column` reads `value` (0 with no such row
-    /// or table). Only the create-a-class slots 200..249, past
-    /// [`Self::cac_refusal`], and the menus' scratch stats 2400..2402.
+    /// `statSetUsingTable` (0x54c940): `table`'s column `ret` of the row whose column `column`
+    /// reads `value`, else 0. Only the create-a-class slots, past [`Self::cac_refusal`], and the
+    /// menus' scratch stats 2400..2402.
     pub(super) fn stat_set_using_table(
         &mut self,
         index: &str,
@@ -176,9 +167,7 @@ impl ScriptMenus {
         self.store_stat(index, v);
     }
 
-    /// `statClearBitMask` (0x54d060): the stat whose index the dvar
-    /// `index` holds loses the bits the dvar `mask` holds (each 0 when
-    /// unset). Any index.
+    /// `statClearBitMask` (0x54d060): `index` and `mask` name dvars, each 0 when unset. Any stat.
     pub(super) fn stat_clear_bit_mask(&mut self, index: &str, mask: &str) {
         let read = |d: &str| self.dvar(d).map_or(0, |v| atoi(&v));
         let (index, mask) = (read(index), read(mask));
@@ -186,8 +175,7 @@ impl ScriptMenus {
         self.store_stat(index, now & !mask);
     }
 
-    /// `statClearPerkNew` (0x54cee0): the perk's stat (`mp/statstable.csv`,
-    /// the row whose column 4 names it, column 1) takes 1 (unlocked) and
+    /// `statClearPerkNew` (0x54cee0): the perk's stat (`mp/statstable.csv`) takes 1 (unlocked) and
     /// loses 2 (new). The stat must be a perk's, 150..298, holding 1 or 2.
     pub(super) fn stat_clear_perk_new(&mut self, perk: &str) {
         let index = match self.tables.get("mp/statstable.csv") {
@@ -210,9 +198,8 @@ impl ScriptMenus {
         self.store_stat(index, (now & !2) | 1);
     }
 
-    /// 0x4fc440's check of a create-a-class stat's value: an item of
-    /// [`ITEMS`], unlocked at the profile's rank, that may fill the slot.
-    /// The `Com_Error` message when it fails.
+    /// 0x4fc440's check: an item of [`ITEMS`], unlocked at the profile's rank, that may fill the
+    /// slot. The `Com_Error` message when it fails.
     fn cac_refusal(&self, index: i32, value: i32) -> Option<String> {
         let digit = index % 10;
         let overkill = self.stat(index / 10 * 10 + 6) == 166;
@@ -235,9 +222,8 @@ impl ScriptMenus {
         })
     }
 
-    /// The profile's rank (0x4749d0): `mp/rankTable.csv`'s column 0 of the
-    /// row whose XP range (columns 2 and 7) holds the profile's XP, found
-    /// by retail's binary search.
+    /// 0x4749d0: the `mp/rankTable.csv` row whose XP range (columns 2 and 7) holds the profile's
+    /// XP, by retail's binary search.
     fn rank(&self) -> i32 {
         let Some(t) = self.tables.get("mp/ranktable.csv") else {
             return 0;
@@ -331,9 +317,6 @@ mod tests {
         );
     }
 
-    /// `statsetusingtable` writes a class slot off the table and the
-    /// menus' scratch 2400..2402; any other stat, an item the slot does
-    /// not take or one past the profile's rank is refused.
     #[test]
     fn cod4_statsetusingtable_writes_a_class_slot() {
         let mut m = menus();
@@ -370,9 +353,7 @@ mod tests {
         assert_eq!(m.stat(203), 25);
     }
 
-    /// `statClearBitMask` clears the dvars' bits off the stat the first
-    /// names; `statClearPerkNew` keeps an earned perk and drops its new
-    /// bit, and refuses a locked one.
+    /// A locked perk is refused.
     #[test]
     fn cod4_stat_bit_commands_clear_the_new_marks() {
         let mut m = menus();
@@ -397,9 +378,7 @@ mod tests {
         assert_eq!((m.stat(151), m.stat(3025)), (0, 1));
     }
 
-    /// The template's `setFromLocString` names the class from its key
-    /// when the zones have no string for it; `uploadstats` asks for the
-    /// file.
+    /// The zones have no string for the class's key.
     #[test]
     fn cod4_template_names_the_class_and_uploads() {
         let mut m = menus();

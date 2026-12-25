@@ -1,10 +1,7 @@
 //! What a CoD2 session's drawn view adds over the predicted eye and angles
-//! (docs/research/cod2-hud.md 16-18): `CG_CalcViewValues` (Mac 0x1d3b28)
-//! runs `BG_CalculateViewAngles` (0x8033a, the damage kick and the sight's
-//! idle sway and bob), then `CG_ShakeCamera` (0x1cea88), then
-//! `CG_PerturbCamera` (0x1d6c10, the shellshock kick), then `CG_CalcFov`
-//! (0x1d351e, the sight's zoom). The shake is 1.1's (`play::quake`), the
-//! kick 1.1's (`play::shock`).
+//! (docs/research/cod2-hud.md 16-18), in `CG_CalcViewValues`' order (Mac 0x1d3b28):
+//! `BG_CalculateViewAngles` (0x8033a), `CG_ShakeCamera` (0x1cea88), `CG_PerturbCamera` (0x1d6c10),
+//! `CG_CalcFov` (0x1d351e).
 
 use crate::play::cod2_weapons::LevelWeapons;
 use vcod_common::fguard;
@@ -23,9 +20,6 @@ use crate::play::quake::{Quake, Quakes};
 use crate::play::shock::{ShellShock, ShockFrame, kicked_angles};
 use vcod_common::pmove::aim::lean_fraction;
 
-/// `pm_flags`' offhand bit: its weapon is the view's. `pm_type` 5
-/// (intermission) gives a 90 degree view, `eFlags` 0x300 (a turret) a 55
-/// degree one; crouched and prone set the scope's idle factor.
 use vcod_cod2::net::flags::{
     EF_CROUCHING as EF_CROUCH, EF_PRONE, EF_TURRET_STANCE as EF_TURRET, PMF_OFFHAND,
 };
@@ -37,8 +31,7 @@ use vcod_cod2::pmove::pm_type::{INTERMISSION as PM_INTERMISSION, SPECTATOR as PM
 pub struct SightDef {
     /// `aimDownSight` (0x32c), `BG_IsAimDownSightWeapon`.
     pub ads: bool,
-    /// `adsOverlayShader` set or `adsOverlayReticle` not `none`: the
-    /// reticle draws and the gun hides (`CG_GetWeapReticleZoom`).
+    /// The reticle draws and the gun hides (`CG_GetWeapReticleZoom`).
     pub overlay: bool,
     /// `adsOverlayReticle` (0x278) not `none`: a scope's view terms.
     pub reticle: bool,
@@ -76,10 +69,8 @@ impl SightDef {
         }
     }
 
-    /// The zoom's fraction (`CG_GetViewFov`, `CG_GetWeapReticleZoom`):
-    /// `fWeaponPosFrac` past `1 - frac` over `frac`, the in fraction while
-    /// the sight comes up (`cg + 0x28494` set), the out one going down.
-    /// Unscaled when not past.
+    /// The zoom's fraction (`CG_GetViewFov`, `CG_GetWeapReticleZoom`): `pos` past `1 - frac` over
+    /// `frac`, unscaled when not past.
     pub fn zoom(&self, pos: f32, zooming_in: bool) -> f32 {
         let frac = if zooming_in {
             self.zoom_in_frac
@@ -101,9 +92,8 @@ impl SightDef {
     }
 }
 
-/// `cg + 0x28494`, set by `CG_AddViewWeapon` (Mac 0x1da2f8) on an ADS
-/// weapon: cleared once the sight is all the way up, set once all the way
-/// down. Picks the zoom's in or out fraction.
+/// `cg + 0x28494`, set by `CG_AddViewWeapon` (Mac 0x1da2f8) on an ADS weapon: cleared once the
+/// sight is all the way up, set once all the way down.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct SightLatch {
     pub zooming_in: bool,
@@ -122,9 +112,7 @@ impl SightLatch {
     }
 }
 
-/// `CG_GetViewFov` (Mac 0x1d33ca): `cg_fov` closing on `adsZoomFov` past
-/// the zoom fraction, 90 at intermission, 55 on a turret, times
-/// `cg_fovScale` (1) and at least `cg_fovMin` (10).
+/// `CG_GetViewFov` (Mac 0x1d33ca), with `cg_fovScale` at 1 and `cg_fovMin` at 10.
 pub fn view_fov(
     cg_fov: f32,
     pm_type: i32,
@@ -153,9 +141,8 @@ pub fn view_fov(
     fov.max(10.0)
 }
 
-/// `CG_DamageFeedback`'s view kick (Mac 0x1e3e10): `cg + 0x2bed4` (the
-/// snapshot's time), `0x2bf10` and `0x2bf14` (pitch and roll, degrees) and
-/// `0x2bf0c` (the red flash's end).
+/// `CG_DamageFeedback`'s view kick (Mac 0x1e3e10): `cg + 0x2bed4` (the snapshot's time), `0x2bf10`
+/// and `0x2bf14` (pitch and roll, degrees), `0x2bf0c` (the red flash's end).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DamageKick {
     pub time: i32,
@@ -165,10 +152,8 @@ pub struct DamageKick {
 }
 
 impl DamageKick {
-    /// A new `damageEvent` with `damageYaw`, `damagePitch` and
-    /// `damageCount`, on the view axes `[forward, left, up]` as last drawn:
-    /// `count * 0.2` clamped to 5..90, along the hit's forward and left
-    /// parts; both angles 255 kick the pitch alone.
+    /// `axes` are the view's `[forward, left, up]` as last drawn: the kick splits along the hit's
+    /// forward and left parts. Both angles 255 kick the pitch alone.
     pub fn feedback(
         yaw: i32,
         pitch: i32,
@@ -204,9 +189,7 @@ impl DamageKick {
         }
     }
 
-    /// `CG_Draw2D`'s red flash (Mac 0x1d114a): `(0.2, 0, 0)` over the whole
-    /// screen at `0.7 * min(|left * pitch| / 500 / 5, 1)`, `left` the ms to
-    /// its end.
+    /// `CG_Draw2D`'s red flash (Mac 0x1d114a), over the whole screen.
     pub fn flash(&self, now: i32) -> Option<[f32; 4]> {
         if now >= self.flash_until {
             return None;
@@ -217,12 +200,9 @@ impl DamageKick {
     }
 }
 
-/// The change a landing of the own body sets (`CG_EntityEvent`, Mac
-/// 0x1e4650, cg+0x284d8): `EV_LANDING_*` sinks by its parm,
-/// `EV_LANDING_PAIN_*` by the fall height its damage percent stands for
-/// between `bg_fallDamageMinHeight` and `MaxHeight` (`fall`), as `(h - 12)
-/// / 26 * 4 + 4` truncated and capped at 24, nothing at or under 12 units
-/// or under 1.
+/// The change a landing of the own body sets (`CG_EntityEvent`, Mac 0x1e4650, cg+0x284d8):
+/// `EV_LANDING_*` sinks by its parm, `EV_LANDING_PAIN_*` by the fall height its damage percent
+/// stands for between the heights `fall`.
 pub fn land_change(event: i32, parm: i32, fall: (f32, f32)) -> Option<f32> {
     use vcod_cod2::net::events::{EV_LANDING, EV_LANDING_PAIN, SURFACE_EVENTS};
     let group = |base: i32| (base..base + SURFACE_EVENTS).contains(&event);
@@ -245,8 +225,7 @@ pub fn land_change(event: i32, parm: i32, fall: (f32, f32)) -> Option<f32> {
     }
 }
 
-/// The own body's last landing: `cg + 0x284dc` (its cg.time) and
-/// `0x284d8` (the change, negative down).
+/// `cg + 0x284dc` (its cg.time) and `0x284d8` (the change, negative down).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Land {
     pub time_ms: i32,
@@ -261,9 +240,8 @@ impl Land {
         };
     }
 
-    /// `CG_CalcViewValues`' dip of the eye (Mac 0x1d3b28): down over 150
-    /// ms, back over 300. A landing ahead of the clock is moved 450 ms back,
-    /// that frame still dipping by its negative time.
+    /// `CG_CalcViewValues`' dip of the eye (Mac 0x1d3b28). A landing ahead of the clock is moved
+    /// 450 ms back, that frame still dipping by its negative time.
     pub fn eye(&mut self, now: i32) -> f32 {
         let dt = now.wrapping_sub(self.time_ms) as f32;
         if dt < 0.0 {
@@ -278,9 +256,8 @@ impl Land {
         }
     }
 
-    /// `CG_AddViewWeapon`'s further drop of the gun (Mac 0x1da2f8), on the
-    /// world z of its origin: a quarter of the change, over the same 150
-    /// and 300 ms in whole milliseconds.
+    /// `CG_AddViewWeapon`'s further drop of the gun (Mac 0x1da2f8) on the world z of its origin, in
+    /// whole milliseconds.
     pub fn gun(&self, now: i32) -> f32 {
         let dt = now.wrapping_sub(self.time_ms);
         if dt < 150 {
@@ -293,8 +270,8 @@ impl Land {
     }
 }
 
-/// The own view's last step: `cg + 0x284d4` (its cg.time) and `0x284d0`
-/// (the change, units up), set by `EV_STEP_VIEW` (cod2-movement.md 18).
+/// `cg + 0x284d4` (its cg.time) and `0x284d0` (the change, units up), set by `EV_STEP_VIEW`
+/// (cod2-movement.md 18).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Step {
     pub time_ms: i32,
@@ -302,9 +279,8 @@ pub struct Step {
 }
 
 impl Step {
-    /// `CG_EntityEvent`'s `EV_STEP_VIEW` arm (Mac 0x1e4650): `parm - 128`
-    /// on top of 0.9 of what is left of the last step inside 100 ms,
-    /// clamped to -16..24, stamped `now`.
+    /// `CG_EntityEvent`'s `EV_STEP_VIEW` arm (Mac 0x1e4650): `parm - 128` on top of 0.9 of what is
+    /// left of the last step.
     pub fn step(&mut self, parm: i32, now: i32) {
         let dt = now.wrapping_sub(self.time_ms);
         let left = if dt < 100 {
@@ -316,9 +292,8 @@ impl Step {
         self.time_ms = now;
     }
 
-    /// `CG_CalcViewValues`' offset of the eye's z (Mac 0x1d3b28): the
-    /// change back down to nothing over 100 ms. A step ahead of the clock
-    /// is restamped `now`, that frame still offset by its negative time.
+    /// `CG_CalcViewValues`' offset of the eye's z (Mac 0x1d3b28). A step ahead of the clock is
+    /// restamped `now`, that frame still offset by its negative time.
     pub fn eye(&mut self, now: i32) -> f32 {
         let dt = now.wrapping_sub(self.time_ms);
         if dt < 0 {
@@ -344,9 +319,8 @@ pub struct ViewPs {
     pub bob: Bob,
 }
 
-/// The idle sway's carried state: `cg + 0x284a4` (the stance factor, which
-/// only the gun's pose eases for keeps) and `cg + 0x2beec` (the idle clock,
-/// which the view and the gun both run).
+/// `cg + 0x284a4` (the stance factor, which only the gun's pose eases for keeps) and `cg + 0x2beec`
+/// (the idle clock, which the view and the gun both run).
 #[derive(Clone, Copy, Debug)]
 pub struct IdleState {
     pub factor: f32,
@@ -366,12 +340,8 @@ fn bob_amplitude(ps: &ViewPs) -> f32 {
     ps.bob.amplitude(ps.view_height_target)
 }
 
-/// `BG_CalculateViewAngles` (Mac 0x8033a): what the view's angles take
-/// (pitch, yaw, roll degrees) at `now` (cg.time), `msec` the frame. The
-/// damage kick, 100 ms up and 400 down, halved down the sight but less so
-/// on a scope; on a scope (`adsOverlayReticle`) the idle sway and the bob
-/// by the sight fraction; the sight's own bob by `adsViewBobMult` off a
-/// turret.
+/// `BG_CalculateViewAngles` (Mac 0x8033a): pitch, yaw, roll degrees at `now` (cg.time), `msec` the
+/// frame. The idle sway and the bob on a scope, the sight's own bob only off a turret.
 pub fn view_angles(
     ps: &ViewPs,
     def: Option<&SightDef>,
@@ -478,10 +448,8 @@ pub fn view_angles(
     out
 }
 
-/// The shake an event starts (`CG_EntityEvent`, Mac 0x1e4650): every
-/// `EV_FIRE_WEAPON_MG42` a fixed 0.05 for 100 ms within 100 units;
-/// `EV_EARTHQUAKE` its `angles2[0]` scale, `time` ms and `angles2[1]`
-/// radius, as `GScr_Earthquake` (lnxded 0x81161ba) writes them.
+/// `CG_EntityEvent` (Mac 0x1e4650); an `EV_EARTHQUAKE`'s `angles2[0]` is the scale and `angles2[1]`
+/// the radius, as `GScr_Earthquake` (lnxded 0x81161ba) writes them.
 pub fn quake_of(ev: &Event2) -> Option<Quake> {
     let (scale, duration_ms, radius) = match ev.event {
         EV_FIRE_WEAPON_MG42 => (0.05, 100, 100.0),
@@ -503,19 +471,15 @@ pub struct ViewOut {
     pub angles: [f32; 3],
     /// `CG_GetViewFov`'s horizontal fov at 4:3.
     pub fov: f32,
-    /// The scope overlay's alpha (`CG_GetWeapReticleZoom`); the view weapon
-    /// is not drawn while it is `Some`.
+    /// The scope overlay's alpha; the view weapon is not drawn while it is `Some`.
     pub overlay: Option<f32>,
     pub shock: ShockFrame,
-    /// The view weapon's place off the view (`play::cod2_gun`), `None`
-    /// when no first-person gun is drawn.
+    /// `None` when no first-person gun is drawn.
     pub gun: Option<GunPose>,
     /// The hold-breath cues; its mix is already in `shock.sound`.
     pub breath: cod2_shock::BreathFrame,
 }
 
-/// A CoD2 session's view state across frames: the four quake slots, the
-/// shellshock records and latches, the sight's latch and idle clock.
 pub struct ViewFx {
     quakes: Quakes,
     shock: ShellShock,
@@ -543,8 +507,8 @@ impl Default for ViewFx {
 }
 
 impl ViewFx {
-    /// A map load: a fresh cgame (no quake carries over, the shock
-    /// records reload off the new configstrings).
+    /// A map load is a fresh cgame: no quake carries over, the shock records reload off the new
+    /// configstrings.
     pub fn reset(&mut self) {
         self.quakes.reset();
         self.shock = self.shock.restart_cgame();
@@ -554,8 +518,7 @@ impl ViewFx {
         self.breath.reset();
     }
 
-    /// The breath in's length once the sound system started it
-    /// ([`cod2_shock::HoldBreath::set_in_ms`]).
+    /// The breath in's length once the sound system started it.
     pub fn breath_in_ms(&mut self, ms: i32) {
         self.breath.set_in_ms(ms);
     }
@@ -572,16 +535,9 @@ impl ViewFx {
         Some(weapons.get(w)?.sight)
     }
 
-    /// One frame at cg.time `now` (`msec` since the last) for a view drawn
-    /// from `eye` at `angles`: the events' quakes start, then
-    /// `CG_CalcViewValues`' order over the angles, then the fov. `kick` is
-    /// the HUD's `CG_DamageFeedback` record; `first_person` false (a
-    /// turret's or a free spectator's view) skips `BG_CalculateViewAngles`.
-    /// `gun_kick` is the recoil spring's pitch and yaw
-    /// (`play::cod2_recoil`); the view kick is already in `angles`, which
-    /// the cmds carry it into. `predicted` when `f`'s playerstate is the
-    /// frame's prediction ([`crate::cod2_viewmodel::pos_frac`]). `land_z`
-    /// is [`Land::gun`]'s drop on the gun's world z.
+    /// One frame at cg.time `now`. `kick` is the HUD's `CG_DamageFeedback` record; `first_person`
+    /// false (a turret's or a free spectator's view) skips `BG_CalculateViewAngles`; the view kick
+    /// is already in `angles`; `land_z` is [`Land::gun`]'s drop.
     #[expect(clippy::too_many_arguments)]
     pub fn frame(
         &mut self,
@@ -636,8 +592,7 @@ impl ViewFx {
                 _ => {}
             }
         }
-        // `CG_UpdateShellShock` reads `cg.snap`'s three fields; index 0 is
-        // the console's record.
+        // Index 0 is the console's record.
         let raw = &ps.raw;
         let fields = (
             raw.i32_at(ps!("shellshockIndex")),
@@ -708,8 +663,8 @@ impl ViewFx {
             .and_then(|d| d.overlay_alpha(pos, self.latch.zooming_in));
         // `CG_AddViewWeapon` steps the latch after the view is set.
         self.latch.step(def.is_some_and(|d| d.ads), pos);
-        // `SND_SetChannelVolumes` (Mac 0x4a2de) keeps the highest active
-        // priority in force: the shellshock's 3 over the breath's 1.
+        // `SND_SetChannelVolumes` (Mac 0x4a2de) keeps the highest priority: the shellshock's 3 over
+        // the breath's 1.
         if let Some(v) = breath.volumes
             && shock.sound.volumes == [1.0; 11]
         {
@@ -730,9 +685,6 @@ impl ViewFx {
 mod tests {
     use super::*;
 
-    /// A step sinks the eye by its size and lifts it back over 100 ms; a
-    /// second inside that window adds 0.9 of what is left, clamped to
-    /// -16..24.
     #[test]
     fn a_step_lowers_the_eye_and_eases_back() {
         let mut s = Step::default();
@@ -752,8 +704,7 @@ mod tests {
         assert!((s.eye(3020) - 12.8).abs() < 1e-5);
     }
 
-    /// A landing's change: the plain landing's parm, the pain landing's
-    /// height between 256 and 480 as `(h - 12) / 26 * 4 + 4`, capped at 24.
+    /// `(h - 12) / 26 * 4 + 4` for heights between 256 and 480, capped at 24.
     #[test]
     fn a_landing_sinks_by_its_parm_or_height() {
         use vcod_cod2::net::events::{EV_FOOTSTEP_RUN, EV_LANDING, EV_LANDING_PAIN};
@@ -768,9 +719,6 @@ mod tests {
         assert_eq!(land_change(EV_FOOTSTEP_RUN, 9, fall), None);
     }
 
-    /// The eye dips over 150 ms and comes back over 300; the gun drops a
-    /// further quarter on whole milliseconds; a landing stamped ahead of the
-    /// clock dips by its negative time once, then is put 450 ms back.
     #[test]
     fn the_landing_dips_the_eye_and_the_gun() {
         let mut l = Land::default();
@@ -808,8 +756,6 @@ mod tests {
         }
     }
 
-    /// The view closes on `adsZoomFov` only past the zoom fraction; a
-    /// turret and intermission take their fixed fovs.
     #[test]
     fn the_fov_zooms_past_the_fraction() {
         let d = scope();
@@ -826,8 +772,6 @@ mod tests {
         assert_eq!(view_fov(80.0, 0, 0, Some(&hip), 1.0, l), 80.0);
     }
 
-    /// The latch flips only at the ends; the overlay shows past 0.01 of
-    /// the zoom.
     #[test]
     fn the_overlay_follows_the_zoom() {
         let d = scope();
@@ -849,8 +793,7 @@ mod tests {
         assert_eq!(plain.overlay_alpha(1.0, true), None);
     }
 
-    /// `damageCount * 0.2`, at least 5 and at most 90, splits along the
-    /// view; a hit with no direction kicks the pitch up by it.
+    /// `damageCount * 0.2`, at least 5 and at most 90.
     #[test]
     fn the_damage_kick_splits_along_the_view() {
         let axis = [Vec3::X, Vec3::Y, Vec3::Z];
@@ -867,7 +810,6 @@ mod tests {
         assert!(k.pitch.abs() < 1.0 && (k.roll + 90.0).abs() < 0.1, "{k:?}");
     }
 
-    /// The flash fades from 0.7 over its 500 ms by the pitch kick.
     #[test]
     fn the_red_flash_fades_with_the_kick() {
         let k = DamageKick {
@@ -884,8 +826,6 @@ mod tests {
         assert_eq!(k.flash(1500), None);
     }
 
-    /// The kick rises over 100 ms and falls over 400, halved at full
-    /// sight on a plain weapon.
     #[test]
     fn the_view_kick_rises_and_falls() {
         let kick = DamageKick {
@@ -913,8 +853,6 @@ mod tests {
         assert!((half[0] + 5.0).abs() < 1e-5, "{half:?}");
     }
 
-    /// A scope sways while sighted, by `holdBreathScale`, and not at the
-    /// hip.
     #[test]
     fn a_scope_sways_while_sighted() {
         let d = scope();
@@ -949,7 +887,6 @@ mod tests {
         assert_eq!(a, [0.0; 3]);
     }
 
-    /// The earthquake builtin's temp entity carries scale, ms and radius.
     #[test]
     fn an_earthquake_event_is_a_quake() {
         let ev = Event2 {
@@ -981,8 +918,7 @@ mod tests {
         assert_eq!((q.scale, q.duration_ms, q.radius), (0.05, 100.0, 100.0));
     }
 
-    /// The stock scoped Kar98k: a 15 degree zoom past 0.42 of the way in,
-    /// `scope_overlay_german` over the view.
+    /// A 15 degree zoom past 0.42 of the way in, `scope_overlay_german`.
     #[test]
     fn the_stock_sniper_rifle_zooms_under_its_overlay() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

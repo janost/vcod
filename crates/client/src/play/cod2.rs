@@ -1,53 +1,7 @@
-//! A CoD2 1.3 connection (protocol 118, docs/research/cod2-protocol.md): the
-//! socket, the handshake, the wire state ([`vcod_cod2::net::Client`]) and
-//! the snapshot view the rest of the client draws from. CoD1's
-//! `net::NetClient` path is not involved.
-//!
-//! The interface for whatever draws a CoD2 server's world:
-//!
-//! - `App::session`'s `Cod2Client` holds the session while `--connect` runs on a CoD2
-//!   install; the mode is `Mode::Cod2`, the camera placed each frame by
-//!   [`Cod2Session::fly`]. From the gamestate to the first redraw, and
-//!   through a renderer build, the session runs on its own thread
-//!   ([`Cod2Session::pump`]) so a slow load does not time it out.
-//! - [`Cod2Session::frame`] is this render frame's
-//!   [`vcod_cod2::net::Frame`]: `snap` (the newest
-//!   [`vcod_cod2::net::SnapshotView`]: `entities`, `ps`, `clients`), `prev`,
-//!   `time_ms` and `frac` between them, and `configstrings`
-//!   ([`vcod_cod2::net::ConfigStrings`]). `crate::cod2_scene::Cod2Draw`
-//!   draws it: the entities and bodies, placed by `frame.entity_place(e)`.
-//!   Everything is in CoD2's own numbering (`vcod_cod2::net::{events,
-//!   flags}`).
-//! - After each gamestate the `cp` a pure server checks is queued before
-//!   any cmd (cod2-protocol.md 11.4).
-//! - A gamestate for another map (`map`, `map_rotate`) is the caller's to
-//!   load: [`Cod2Session::take_map_change`] names it once, and the caller
-//!   reads it under [`Cod2Session::pump`]. One for the same map (`map_restart`)
-//!   and a `fast_restart`'s `B` / `n` (a script `map_restart`, an sd round)
-//!   keep the map; [`Cod2Session::take_restart`] reports the second
-//!   (cod2-protocol.md 1.8, 1.9).
-//! - With a [`Join`] the session answers the stock script menus as a
-//!   player does (`mr <serverId> <menu> <response>`): the server info's
-//!   `close`, the team, the weapon.
-//! - [`Cod2Session::fly`] builds one cmd every [`super::cmds::CMD_MS`] of
-//!   the client clock ([`super::clock::ServerClock`], `CL_AdjustTimeDelta`)
-//!   from [`Cod2Session::input`] (`play::cod2_input`, fed by the console
-//!   binds) and the camera's view, keeps every cmd sent, and predicts the
-//!   local body off the newest snapshot over the map's collision world
-//!   (`play::cod2_predict`). [`Cod2Session::frame`] then carries the
-//!   predicted playerstate in `snap.ps`, and [`Cod2Session::view`] is the
-//!   eye and angles the camera draws from. The move's own events come off
-//!   the prediction, once each, in [`Cod2Session::take_events`].
-//! - [`Cod2Session::connect_in_background`] joins from the front end
-//!   without blocking the window.
-//! - [`Cod2Session::play_demo`] reads a `.dm_1` instead of a socket
-//!   (docs/research/cod2-demos.md): the same parse, view, events and HUD,
-//!   paced by `CL_SetCGameTime`'s demo arm, nothing predicted or sent;
-//!   [`Cod2Session::start_recording`] writes one off a live session.
-//! - [`Cod2Session::dropped`] holds why the server let us go: a `w`
-//!   command (kick, server shutdown), an OOB `error`, an OOB `disconnect`
-//!   honoured past 3 s of silence, or [`TIMEOUT`] without a message
-//!   (1.10).
+//! A CoD2 1.3 connection (protocol 118, docs/research/cod2-protocol.md): socket, handshake, wire
+//! state ([`vcod_cod2::net::Client`]) and the snapshot view the client draws from. Everything is in
+//! CoD2's own numbering (`vcod_cod2::net::{events, flags}`). A demo session has no socket and sends
+//! nothing (docs/research/cod2-demos.md).
 
 use std::net::UdpSocket;
 use std::sync::Arc;
@@ -98,9 +52,8 @@ mod probe;
 pub use connect::{ConnectOpts, Connecting, Join, home_of};
 pub use probe::{demo_probe, probe};
 
-/// Now for a session's waits, send pacing and timeouts: the wall's, or the
-/// clock a live test shares with its in-process server on this thread
-/// (`crate::harness::sim`, the CoD2 server through `crate::harness::run_held`).
+/// Now for a session's waits, send pacing and timeouts: the wall's, or the clock a live test shares
+/// with its in-process server (`crate::harness::sim`).
 pub(crate) fn clock_now() -> Instant {
     #[cfg(test)]
     if let Some(t) = crate::harness::sim::now() {
@@ -146,8 +99,7 @@ fn short_to_angle(d: i32) -> f32 {
     f32::from(d as i16) * (360.0 / 65536.0)
 }
 
-/// Shortest gap between two of the pump's cmds ([`Cod2Session::pump`]); the
-/// packet carries every cmd since the last one sent.
+/// Shortest gap between two of the pump's cmds ([`Cod2Session::pump`]).
 const PUMP_CMD_MS: u64 = 16;
 /// Retail's `CMD_BACKUP`, which [`Cod2Session::interrupted`] looks back over.
 const CMD_BACKUP: usize = 128;
@@ -168,8 +120,7 @@ const DEFAULT_PACKET_DUP: usize = 1;
 /// `cl_timeout`'s default, 200 s (`CL_InitOnceForAllClients`, Mac
 /// 0x1485e2; cod2-protocol.md 1.10).
 pub const TIMEOUT: Duration = Duration::from_secs(200);
-/// How many of the `kept` newest cmds a packet carries: the `new` ones
-/// and those of the last `cl_packetdup` packets (`dup`), at most
+/// The `new` cmds and those of the last `cl_packetdup` packets (`dup`), at most
 /// `MAX_PACKET_USERCMDS` (`CL_WritePacket`, Mac 0x188154).
 fn packet_cmds(new: usize, dup: &VecDeque<usize>, kept: usize) -> usize {
     (new + dup.iter().sum::<usize>())
@@ -177,9 +128,8 @@ fn packet_cmds(new: usize, dup: &VecDeque<usize>, kept: usize) -> usize {
         .min(kept)
 }
 
-/// `CL_ConnectionlessPacket` honours an OOB `disconnect` only once this
-/// long passed without a sequenced message (`CL_ConnectionlessPacket`,
-/// Mac 0x14c4c4).
+/// `CL_ConnectionlessPacket` (Mac 0x14c4c4) honours an OOB `disconnect` only once this long passed
+/// without a sequenced message.
 const OOB_DISCONNECT_QUIET: Duration = Duration::from_millis(3000);
 
 /// What the session counted; `--net-probe` prints it.
@@ -200,8 +150,7 @@ pub struct Stats {
 }
 
 pub struct Cod2Session {
-    /// `None` while a demo plays. `VCOD_NETSIM` applies here, and the
-    /// server's address decides `Sys_IsLANAddress`'s packet pacing.
+    /// `None` while a demo plays.
     sock: Option<UdpTransport>,
     /// The demo playing instead of a server.
     demo: Option<Box<DemoPlay>>,
@@ -213,8 +162,7 @@ pub struct Cod2Session {
     last_packet: Instant,
     /// Cmds not yet sent.
     pending: Vec<UserCmd2>,
-    /// How many new cmds each of the last [`Self::packet_dup`] packets
-    /// carried, newest last: the next packet sends them again.
+    /// How many new cmds each of the last [`Self::packet_dup`] packets carried, newest last.
     dup: VecDeque<usize>,
     /// `cl_packetdup` and `cl_maxpackets` ([`Self::set_packet_rates`]).
     packet_dup: usize,
@@ -224,20 +172,16 @@ pub struct Cod2Session {
     /// A gamestate came in whose `cp` is not queued yet: no cmd goes out
     /// until it is, or a pure server drops us at the first `clc_move`.
     cp_owed: bool,
-    /// The iwds the server references and the install lacks, fetched one
-    /// at a time before the map loads and the `cp` goes
-    /// (`CL_InitDownloads`, cod2-protocol.md 17.5); `None` when nothing is
-    /// in flight.
+    /// The iwds the server references and the install lacks, fetched before the map loads and the
+    /// `cp` goes (`CL_InitDownloads`, cod2-protocol.md 17.5).
     downloads: Option<Downloads>,
     /// Where and whether downloads go.
     opts: ConnectOpts,
-    /// The newest gamestate's systeminfo `fs_game`, which
-    /// `CL_SystemInfoChanged` sets on the client.
+    /// The newest gamestate's systeminfo `fs_game`.
     fs_game: Option<String>,
     /// The connect screen's copy of the download's progress.
     progress: Option<Arc<std::sync::Mutex<Option<Progress>>>>,
-    /// The files downloads landed: the caller opens the search path again
-    /// ([`Self::take_fetched`]).
+    /// The files downloads landed.
     fetched: Vec<PathBuf>,
     /// Their checksums, which count as held from then on.
     fetched_sums: Vec<i32>,
@@ -270,32 +214,22 @@ pub struct Cod2Session {
     loaded_map: String,
     /// A `B` / `n` not yet taken by [`Self::take_restart`].
     restart_pending: bool,
-    /// The newest `b` (the scoreboard, the `score` reply) not yet taken
-    /// by [`Self::take_scores`], split into words.
+    /// The newest `b` (the scoreboard, the `score` reply), split into words.
     scores: Option<Vec<String>>,
-    /// Every server command's text, kept only while `Some` (the probe's
-    /// `VCOD_PROBE_CMDS` log).
+    /// Kept only while `Some` (the probe's `VCOD_PROBE_CMDS` log).
     pub command_log: Option<Vec<String>>,
-    /// `h` / `i` chat lines not yet taken by [`Self::take_chat`]: whether
-    /// team chat, and the line's argument, still to localize.
+    /// `h` / `i` chat lines: whether team chat, and the line's argument, still to localize.
     chat: Vec<(bool, String)>,
-    /// OOB `print`s (rcon's answers) not yet taken by
-    /// [`Self::take_prints`].
+    /// OOB `print`s (rcon's answers).
     prints: Vec<String>,
-    /// `s`, `o`, `p` and `q` commands not yet taken by
-    /// [`Self::take_sound_commands`].
     sound_commands: Vec<SoundCommand>,
     /// The script menu indices [`Self::join`] answered since the last
     /// gamestate or restart: the next `t` for one is the player's.
     answered: Vec<usize>,
-    /// `t`, `u`, `K` and `v` the player's UI takes, tokenized, not yet taken
-    /// by [`Self::take_menu_commands`].
+    /// `t`, `u`, `K` and `v` for the player's UI, tokenized.
     menu_commands: Vec<Vec<String>>,
     /// The newest snapshot's `delta_angles`, to turn the view by a change.
     last_delta: Option<(i32, [i32; 3])>,
-    /// Each snapshot's events as it becomes current, their sounds
-    /// (`play::cod2_sound`) and their effects with the looping ones
-    /// (`play::cod2_fx`).
     events: EventTracker,
     sounds: Cod2Sounds,
     fx: Cod2Fx,
@@ -307,12 +241,9 @@ pub struct Cod2Session {
     pub input: Cod2Input,
     /// The console or a chat line is up: the cmd's talk bit.
     pub talking: bool,
-    /// Voice chat's heard frames, talkers and outgoing batch
-    /// (`crate::voice`, cod2-voice.md 4).
+    /// Voice chat (cod2-voice.md 4).
     pub voice: crate::voice::VoiceLink,
-    /// `s_playerMute`: the clients muted from the mute list, whose frames
-    /// `CL_VoicePacket` drops. `CL_Disconnect` clears it (Mac 0x14b8ea), as
-    /// a new session starts empty.
+    /// `s_playerMute`: the clients whose frames `CL_VoicePacket` drops.
     pub muted: [bool; 64],
     /// The client clock and the cmd clock over it; local ms run from `epoch`.
     epoch: Instant,
@@ -323,19 +254,14 @@ pub struct Cod2Session {
     predictor: Cod2Predictor,
     /// The [`NetView::mirror_writes`] the predictor's rules were read at.
     rules_for: u32,
-    /// Whether the prediction clips other bodies; the probe's
-    /// `VCOD_PROBE_NO_BODIES` turns it off to measure what they change.
+    /// Off under the probe's `VCOD_PROBE_NO_BODIES`, to measure what other bodies change.
     pub predict_bodies: bool,
     /// The map's collision world the prediction runs over, and its map.
     world: Option<(String, CollisionWorld)>,
-    /// The map whose collision failed to build and the gamestate count it
-    /// failed under: not tried again until a new gamestate.
+    /// The map whose collision failed to build and the gamestate count it failed under.
     world_failed: Option<(String, u32)>,
-    /// The level's weapon files, which every reader below takes its keys
-    /// from; dropped at a gamestate and a search-path reopen.
     weapons: LevelWeapons,
-    /// This frame's prediction and the newest snapshot with its
-    /// playerstate replaced by the predicted one.
+    /// This frame's prediction, and the newest snapshot with the predicted playerstate in it.
     predicted: Option<(Predicted2, SnapshotView)>,
     /// The prediction's events not yet taken.
     predicted_events: Vec<Event2>,
@@ -390,7 +316,6 @@ pub struct PredictLog {
 }
 
 impl Cod2Session {
-    /// A session on `sock` past `connectResponse`, before the gamestate.
     fn new(sock: Option<UdpSocket>, client: Client) -> Self {
         let now = clock_now();
         Cod2Session {
@@ -472,9 +397,8 @@ impl Cod2Session {
         }
     }
 
-    /// The map of a gamestate that replaced the loaded one's map, once:
-    /// the caller loads it, the session under [`Self::pump`]. A gamestate
-    /// for the same map (`map_restart`, the same map again) keeps it.
+    /// The map of a gamestate that replaced the loaded one's map, once. A gamestate for the same
+    /// map (`map_restart`) keeps it.
     pub fn take_map_change(&mut self) -> Option<String> {
         if self.view.gamestates == self.level_gamestates || !self.settled() {
             return None;
@@ -505,8 +429,8 @@ impl Cod2Session {
         std::mem::take(&mut self.prints)
     }
 
-    /// An out-of-band packet to the server joined (`rcon`): `text` is the
-    /// payload, NUL included, with no 0xff header. A demo sends nothing.
+    /// `text` is the payload of an out-of-band packet, NUL included, with no 0xff header. A demo
+    /// sends nothing.
     pub fn send_oob(&mut self, text: &[u8]) {
         if let Some(sock) = self.sock.as_mut() {
             let mut p = vec![0xff; 4];
@@ -515,9 +439,8 @@ impl Cod2Session {
         }
     }
 
-    /// The systeminfo's `sv_voice` and `sv_voiceQuality`, both systeminfo
-    /// dvars the client copies (`SV_Init`, Mac 0x141d62, flags 0x100d and
-    /// 0x1008); off and 1 before a gamestate.
+    /// The systeminfo's `sv_voice` and `sv_voiceQuality` (`SV_Init`, Mac 0x141d62); off and 1
+    /// before a gamestate.
     pub fn voice_settings(&self) -> (bool, i32) {
         use vcod_cod2::net::voice::SV_VOICE_QUALITY;
         let si = self.view.configstrings.get(1);
@@ -529,10 +452,8 @@ impl Cod2Session {
         )
     }
 
-    /// The talker list's clients (`UI_OwnerDraw` 267..270): every client
-    /// `CL_IsPlayerTalking` (Mac 0x1479dc) names, by number, a frame of
-    /// his heard in the last 300 ms; our own only under the server's
-    /// `voice_localEcho`.
+    /// The talker list's clients (`UI_OwnerDraw` 267..270, `CL_IsPlayerTalking` Mac 0x1479dc):
+    /// heard in the last 300 ms; our own only under the server's `voice_localEcho`.
     pub fn talkers(&self) -> Vec<u32> {
         self.voice.talkers(None, self.real_ms())
     }
@@ -562,14 +483,12 @@ impl Cod2Session {
         }
     }
 
-    /// A client command on the reliable stream (`score`, `say`, a
-    /// console line the client does not run itself).
+    /// On the reliable stream.
     pub fn send_command(&mut self, line: &str) {
         self.client.add_reliable(line);
     }
 
-    /// Whether a `B` / `n` came in since the last call: the level restarted
-    /// on the loaded map, its entities spawned again.
+    /// Whether a `B` / `n` came in since the last call: the level restarted on the loaded map.
     pub fn take_restart(&mut self) -> bool {
         std::mem::take(&mut self.restart_pending)
     }
@@ -579,9 +498,8 @@ impl Cod2Session {
         self.view.configstrings.map_name()
     }
 
-    /// Read every waiting datagram. A message that fails to parse is
-    /// counted and logged, and the next one tried. A gamestate's `cp` is
-    /// queued here when `fs` is given, else on the next call that gives it.
+    /// Reads every waiting datagram. A message that fails to parse is logged and skipped. A
+    /// gamestate's `cp` is queued once a call gives `fs`.
     pub fn poll(&mut self, fs: Option<&Pk3Fs>) {
         self.poll_at_most(fs, vcod_common::net::MAX_PACKETS_PER_PUMP);
     }
@@ -754,8 +672,8 @@ impl Cod2Session {
         }
     }
 
-    /// The gun the newest snapshot's playerstate rides (`eFlags & 0x300`,
-    /// `viewlocked_entNum`): its model, `xmodel/` stripped, and number.
+    /// The gun the newest snapshot's playerstate rides (`eFlags & 0x300`): its model, `xmodel/`
+    /// stripped, and number.
     fn ridden_gun(&self) -> Option<(String, u32)> {
         let f = self.frame()?;
         let ps = &f.snap.ps;
@@ -769,8 +687,7 @@ impl Cod2Session {
         Some((model.to_string(), n))
     }
 
-    /// The engine's and the session's share of a server command, after the
-    /// message's configstrings applied: `w` drops, `B` / `n` restart
+    /// Runs after the message's configstrings applied: `w` drops, `B` / `n` restart
     /// (`CL_GetServerCommand`), `t` opens a script menu a [`Join`] answers.
     fn server_command(&mut self, text: &[u8]) {
         if let Some(log) = self.command_log.as_mut() {
@@ -816,9 +733,8 @@ impl Cod2Session {
             self.sound_commands.push(c);
             return;
         }
-        // `a <index>` (`G_SelectWeaponIndex`, sent by the use key's weapon
-        // swap): `CG_ServerCommand`'s 0x61 selects it, so the next cmd asks
-        // for it and pmove raises it (cod2-combat.md 6.3).
+        // `a <index>` (`G_SelectWeaponIndex`, the use key's weapon swap): the next cmd asks for it
+        // and pmove raises it (cod2-combat.md 6.3).
         if let Some(w) = text.strip_prefix(b"a ") {
             if let Ok(w) = vcod_cod2::net::latin1(w).trim().parse::<i32>() {
                 self.input.select(w as u8);
@@ -848,9 +764,8 @@ impl Cod2Session {
                 }
                 return;
             }
-            // `u` closes the script popup, `K` the in-game menu
-            // (`CL_CloseInGameMenu`, Mac 0x17afbe), `v` sets a client cvar
-            // (`CG_SetClientDvarFromServer`, Mac 0x1e2676): the UI's.
+            // `u` closes the script popup, `K` the in-game menu (`CL_CloseInGameMenu`, Mac
+            // 0x17afbe), `v` sets a client cvar (`CG_SetClientDvarFromServer`, Mac 0x1e2676).
             Some("u" | "K" | "v") => {
                 self.menu_commands.push(words);
                 return;
@@ -878,18 +793,15 @@ impl Cod2Session {
         self.stats.menu_replies += 1;
     }
 
-    /// The `t`, `u`, `K` and `v` server commands the player's script menus
-    /// take ([`crate::play::join::Join::on_server_command`]), tokenized:
-    /// every `t` but a [`Join`]'s first answer for its menu since the
-    /// gamestate or a restart.
+    /// The `t`, `u`, `K` and `v` server commands for the player's UI, tokenized; a `t` that a
+    /// [`Join`] answered is left out.
     pub fn take_menu_commands(&mut self) -> Vec<Vec<String>> {
         std::mem::take(&mut self.menu_commands)
     }
 
-    /// A script menu's response (`Script_ScriptMenuResponse`, Mac
-    /// 0x165c44) or `openscriptmenu`'s (`CL_OpenScriptMenu_f`, 0x1484fe):
-    /// `mr <serverId> <index> <response>`, the index `menu`'s slot in
-    /// configstrings 1246..1277 matched without case, -1 when none.
+    /// `mr <serverId> <index> <response>` (`Script_ScriptMenuResponse`, Mac 0x165c44;
+    /// `CL_OpenScriptMenu_f`, 0x1484fe): `menu`'s slot in configstrings 1246..1277 without case, -1
+    /// when none.
     pub fn menu_response(&mut self, menu: &str, response: &str) {
         let (first, last) = CS_LAYOUT_118.bounds(CsRange::Menu);
         let index = (first..=last)
@@ -912,16 +824,13 @@ impl Cod2Session {
         i32::from(self.client.server_id())
     }
 
-    /// Every configstring slot, for the script menus' names and the
-    /// server cvar mirror.
     pub fn configstrings(&self) -> &[String] {
         self.view.configstrings.all()
     }
 
-    /// The `cp` a pure server checks before the first `clc_move` after a
-    /// gamestate (cod2-protocol.md 11.4): the iwd the level's `.d3dbsp`
-    /// came from, keyed with the gamestate's feed, as the server accepted
-    /// live. An unpure server ignores it.
+    /// The `cp` a pure server checks before the first `clc_move` after a gamestate
+    /// (cod2-protocol.md 11.4): the iwd the level's `.d3dbsp` came from, keyed with the gamestate's
+    /// feed.
     fn queue_cp(&mut self, fs: &Pk3Fs) {
         if !self.settled() {
             return;
@@ -938,19 +847,14 @@ impl Cod2Session {
         self.cp_owed = false;
     }
 
-    /// A gamestate is in and no download runs or is owed one, and no
-    /// `loadingnewmap` came since: the map can load and the `cp` go
-    /// (`CL_DownloadsComplete`). With the `cp` queued it is retail's
-    /// `CA_PRIMED` or `CA_ACTIVE`, where cmds are made (cod2-protocol.md
-    /// 18.4.2).
+    /// The map can load and the `cp` go (`CL_DownloadsComplete`). With the `cp` queued it is
+    /// retail's `CA_PRIMED` or `CA_ACTIVE`, where cmds are made (cod2-protocol.md 18.4.2).
     pub fn settled(&self) -> bool {
         self.view.gamestates > 0 && self.downloads.is_none() && !self.await_gamestate
     }
 
-    /// `CL_SystemInfoChanged`'s `fs_game` and `CL_InitDownloads` (Mac
-    /// 0x14d84c) for a new gamestate: under `cl_allowDownload` the
-    /// referenced iwds the homepath lacks are asked for; without it the
-    /// join goes on and the console says what is missing.
+    /// `CL_SystemInfoChanged`'s `fs_game` and `CL_InitDownloads` (Mac 0x14d84c). Without
+    /// `cl_allowDownload` the join goes on and the console names what is missing.
     fn on_gamestate(&mut self) {
         use vcod_cod2::net::download::{fs_game, held_checksums, missing_iwds};
         self.await_gamestate = false;
@@ -1037,7 +941,6 @@ impl Cod2Session {
         self.client.parser.download_due = (self.downloads.as_ref()).map_or(0, Downloads::block_due);
     }
 
-    /// The download in flight, for a progress line.
     pub fn download_progress(&self) -> Option<Progress> {
         self.downloads.as_ref()?.progress()
     }
@@ -1047,15 +950,13 @@ impl Cod2Session {
         self.fs_game.as_deref()
     }
 
-    /// The files downloads landed since the last call: the caller opens its
-    /// search path again before it loads the map.
+    /// The files downloads landed since the last call: the caller opens its search path again.
     pub fn take_fetched(&mut self) -> Vec<std::path::PathBuf> {
         std::mem::take(&mut self.fetched)
     }
 
-    /// The server time the client draws at: the client clock once
-    /// [`Self::fly`] runs it, else one snapshot interval behind the newest,
-    /// advancing on the wall clock since it came in.
+    /// The server time the client draws at: the client clock once [`Self::fly`] runs it, else one
+    /// snapshot interval behind the newest.
     fn render_time(&self) -> Option<i32> {
         let snap = self.view.snap.as_ref()?;
         if let Some(d) = &self.demo {
@@ -1072,8 +973,7 @@ impl Cod2Session {
         Some((snap.server_time - gap + since(self.snap_at).as_millis() as i32).raw())
     }
 
-    /// The server time a cmd made now carries. From a gamestate to the
-    /// level's first snapshot it is 0, `cl.serverTime` after `CL_ClearState`
+    /// 0 from a gamestate to the level's first snapshot: `cl.serverTime` after `CL_ClearState`
     /// (cod2-protocol.md 4.4).
     fn cmd_time(&self) -> i32 {
         let Some(snap) = self.view.snap.as_ref().map(|s| s.server_time.raw()) else {
@@ -1104,9 +1004,8 @@ impl Cod2Session {
         }
     }
 
-    /// `CG_DrawActiveFrame`'s start (Mac 0x1d4a50) on the client clock:
-    /// the lagometer's frame, then `CG_ProcessSnapshots` picks the pair the
-    /// frame draws between (cod2-protocol.md 18.5).
+    /// `CG_DrawActiveFrame`'s start (Mac 0x1d4a50): the lagometer's frame, then
+    /// `CG_ProcessSnapshots` picks the pair to draw between (cod2-protocol.md 18.5).
     fn process_snapshots(&mut self) {
         if self.demo.is_some() || !self.clock.started() {
             return;
@@ -1140,8 +1039,8 @@ impl Cod2Session {
         }
     }
 
-    /// This render frame's view; `None` before the first snapshot. While
-    /// the body is predicted `snap.ps` is the predicted playerstate.
+    /// `None` before the first snapshot. While the body is predicted `snap.ps` is the predicted
+    /// playerstate.
     pub fn frame(&self) -> Option<Frame<'_>> {
         let t = self.render_time()?;
         let mut f = self.view.frame(t)?;
@@ -1151,14 +1050,13 @@ impl Cod2Session {
         Some(f)
     }
 
-    /// Whether this frame's own playerstate is predicted (its sight's
-    /// `fWeaponPosFrac` is the frame's own, not a snapshot's to lerp).
+    /// Whether this frame's own playerstate is predicted.
     pub fn predicting(&self) -> bool {
         self.predicted.is_some()
     }
 
-    /// The predicted eye and view angles (degrees, pitch down-positive),
-    /// what the camera draws from; `None` while the body is not predicted.
+    /// The predicted eye and view angles (degrees, pitch down-positive); `None` while the body is
+    /// not predicted.
     pub fn view(&self) -> Option<(Vec3, [f32; 3])> {
         let (p, _) = self.predicted.as_ref()?;
         let dips = (self.land_dips.0, self.step_dip);
@@ -1179,8 +1077,7 @@ impl Cod2Session {
         Some((eye, angles))
     }
 
-    /// The client entity under the crosshair this frame, traced from the
-    /// drawn eye and view (`CG_DrawCrosshairNames`' scan, crate::cod2_names).
+    /// `CG_DrawCrosshairNames`' scan from the drawn eye and view (crate::cod2_names).
     pub fn crosshair_entity(&self) -> Option<u32> {
         let f = self.frame()?;
         let (eye, angles) = self.view().unwrap_or_else(|| {
@@ -1194,12 +1091,9 @@ impl Cod2Session {
         crate::cod2_names::scan(&f, eye, forward, world)
     }
 
-    /// A demo's or a followed player's eye: `CG_CalcViewValues`' first
-    /// person arm (Mac 0x1d3b28), which tests neither, over the snapshots'
-    /// lerped playerstate ([`cod2_predict::interpolated`]): the bob, the
-    /// landing dip and the step [`Self::recoil_frame`] keeps (none in a
-    /// demo), the lean. A gunner's is his gun's; an intermission's
-    /// (`pm_type` 5, which the arm skips) the lerped eye.
+    /// `CG_CalcViewValues`' first person arm (Mac 0x1d3b28) over the lerped playerstate
+    /// ([`cod2_predict::interpolated`]). A gunner's eye is his gun's; an intermission's (`pm_type`
+    /// 5) the lerped eye.
     fn snapshot_eye(&self, f: &Frame) -> Vec3 {
         let view = crate::cod2_viewmodel::view_angles(f);
         if let Some(at) = self.gunner_eye(view) {
@@ -1213,11 +1107,8 @@ impl Cod2Session {
         crate::play::cod2_predict::first_person_eye(&ps, ps.origin, &self.rules().bob, dips)
     }
 
-    /// A gunner sees from the gun's `tag_player` (`CG_CalcViewValues`,
-    /// Mac 0x1d3b28, cod2-turrets.md 9), the barrel turned to `view`: the
-    /// predicted body's, or a followed gunner's from his playerstate, the
-    /// `eFlags & 0x300` arm reading `cg.predictedPlayerState` either way.
-    /// `None` off a gun or before its tags load.
+    /// The gun's `tag_player`, the barrel turned to `view` (`CG_CalcViewValues`, Mac 0x1d3b28,
+    /// cod2-turrets.md 9). `None` off a gun or before its tags load.
     fn gunner_eye(&self, view: [f32; 3]) -> Option<Vec3> {
         let (model, n) = self.ridden_gun()?;
         let Some(Some((aim, player))) = self.gun_tags.get(&model) else {
@@ -1230,10 +1121,8 @@ impl Cod2Session {
         ))
     }
 
-    /// `CG_CalcViewValues`' firing gunner (Mac 0x1d3b28): on `viewlocked`
-    /// 2 the drawn view's pitch and yaw take `crandom()` times the gun
-    /// weapon's `vertViewJitter` and `horizViewJitter`, fresh each frame
-    /// and never in the cmd (cod2-turrets.md 9).
+    /// `CG_CalcViewValues`' firing gunner (Mac 0x1d3b28): `crandom()` times `vertViewJitter` and
+    /// `horizViewJitter`, fresh each frame and never in the cmd (cod2-turrets.md 9).
     fn gun_jitter(&mut self, fs: &Pk3Fs) -> [f32; 2] {
         let weapon = {
             let Some(f) = self.frame() else {
@@ -1283,11 +1172,8 @@ impl Cod2Session {
         }
     }
 
-    /// `CG_DrawDisconnect` (Mac 0x1cd848): the server has not run the
-    /// oldest of the last 128 cmds (`CL_GetCurrentCmdNumber() - 0x7f`)
-    /// though its time has come: `Connection Interrupted` and the blinking
-    /// `net_disconnect` icon (cod2-protocol.md 18.2). Never before 128
-    /// cmds were built, as that slot still reads 0.
+    /// `CG_DrawDisconnect` (Mac 0x1cd848, cod2-protocol.md 18.2): the server has not run the oldest
+    /// of the last 128 cmds though its time has come. False until 128 cmds were built.
     pub fn interrupted(&self) -> bool {
         if self.demo.is_some() || self.sent.len() < CMD_BACKUP {
             return false;
@@ -1302,10 +1188,7 @@ impl Cod2Session {
         ps.command_time < Msec::from_raw(oldest) && oldest <= t
     }
 
-    /// The F3 overlay's link lines: ping, the last second's snapshots,
-    /// messages, packets out, losses and fragments; the client clock; the
-    /// frames held or extrapolated ([`LerpStats`]); the prediction's
-    /// corrections.
+    /// The F3 overlay's link lines.
     pub fn debug_lines(&mut self) -> Vec<String> {
         let r = self.meter.rates(clock_now());
         let lan = self.sock.as_ref().is_some_and(UdpTransport::is_lan);
@@ -1357,10 +1240,9 @@ impl Cod2Session {
         lines
     }
 
-    /// The map's collision world, built on first use of each map unless
-    /// the load handed it over ([`Self::install_world`]). A failed build
-    /// waits for a new gamestate, and a map change the caller has yet to
-    /// take ([`Self::take_map_change`]) is left to its load.
+    /// Builds the map's collision on first use unless the load handed it over
+    /// ([`Self::install_world`]). A failed build waits for a new gamestate, a map change not yet
+    /// taken for its load.
     fn ensure_world(&mut self, fs: &Pk3Fs) {
         let Some(map) = self.map_name().map(str::to_string) else {
             return;
@@ -1379,9 +1261,7 @@ impl Cod2Session {
         self.install_world(fs, &map, built);
     }
 
-    /// `map`'s collision for prediction; the load
-    /// builds it beside the renderer's upload (`cod2_front`) and hands it
-    /// over here, so the first predicted frame reads no map again.
+    /// `map`'s collision, which the load builds beside the renderer's upload (`cod2_front`).
     pub fn install_world(&mut self, fs: &Pk3Fs, map: &str, built: anyhow::Result<CollisionWorld>) {
         // The mantle's anims, which the predictor climbs along.
         self.predictor.rules.mantle_anims = vcod_cod2::pmove::mantle::anims(fs);
@@ -1398,16 +1278,14 @@ impl Cod2Session {
         }
     }
 
-    /// The held weapon's `moveSpeedScale`, 0 (none) when its file is
-    /// missing.
+    /// 0 when the weapon's file is missing.
     fn move_scale(&self, weapon: i32) -> f32 {
         self.weapons
             .get(weapon)
             .map_or(0.0, |w| w.def.float("moveSpeedScale"))
     }
 
-    /// One cmd at `time` from the keys and `view`, the view kick added to
-    /// its angles as `CL_CreateCmd` (Mac 0x189f0e) adds the cgame's aim
+    /// The view kick is added to `view` as `CL_CreateCmd` (Mac 0x189f0e) adds the cgame's aim
     /// values (`play::cod2_recoil`).
     fn play_cmd(&self, time: i32, view: [f32; 2]) -> UserCmd2 {
         let mut cmd = self.client.idle_cmd(time);
@@ -1440,11 +1318,9 @@ impl Cod2Session {
         }
     }
 
-    /// Queue a cmd looking along `view` (pitch down-positive, yaw, degrees;
-    /// `None` holds the playerstate's) with `forward`/`right` keys and
-    /// `buttons` over the base cmd's, at most one each [`PUMP_CMD_MS`], and send
-    /// a packet when one is due. Nothing is queued while a gamestate's `cp`
-    /// is owed.
+    /// Queues a cmd looking along `view` (pitch down-positive, yaw, degrees; `None` holds the
+    /// playerstate's), at most one each [`PUMP_CMD_MS`], and sends what is due. Nothing is queued
+    /// while a gamestate's `cp` is owed.
     pub fn send_move(
         &mut self,
         view: Option<[f32; 2]>,
@@ -1482,18 +1358,14 @@ impl Cod2Session {
         self.send_due()
     }
 
-    /// A packet when `CL_ReadyToSendPacket` (`CoD2MP_s.exe` 0x408c10)
-    /// would send one ([`Self::packet_wait`]). It carries the new cmds and,
-    /// as `cl_packetdup` says, those of the packets before it again, at
-    /// most `MAX_PACKET_USERCMDS`.
+    /// `CL_ReadyToSendPacket` (`CoD2MP_s.exe` 0x408c10, [`Self::packet_wait`]): the new cmds and,
+    /// as `cl_packetdup` says, those of the packets before it again.
     fn send_due(&mut self) -> anyhow::Result<()> {
         if since(self.last_packet) < self.packet_wait() {
             return Ok(());
         }
-        // No new cmd: the clock stands (a cmd is held within 5 s of the
-        // snapshot, `CL_CreateCmd` Mac 0x189f0e). Retail still makes one a
-        // frame and sends it, so the newest goes again, at most at the
-        // off-LAN pace: the server keeps hearing from us.
+        // No new cmd: the clock stands. Retail still makes and sends one a frame (`CL_CreateCmd`,
+        // Mac 0x189f0e), so the newest goes again, at most at the off-LAN pace.
         if self.settled()
             && self.pending.is_empty()
             && !self.cp_owed
@@ -1527,9 +1399,7 @@ impl Cod2Session {
         Ok(())
     }
 
-    /// The least gap since the last packet (cod2-protocol.md 18.4.2): 50 ms
-    /// while a download runs, a second until settled, then none to a LAN
-    /// server and [`Self::off_lan_gap`] off it.
+    /// The least gap since the last packet (cod2-protocol.md 18.4.2).
     fn packet_wait(&self) -> Duration {
         let lan = self.sock.as_ref().is_some_and(UdpTransport::is_lan);
         if self.downloads.is_some() {
@@ -1553,10 +1423,7 @@ impl Cod2Session {
         self.max_packets = max_packets.clamp(MAX_PACKETS.0, MAX_PACKETS.1);
     }
 
-    /// One frame of a spectator or a player: read the server, run the
-    /// client clock, build the frame's cmds from [`Self::input`] and the
-    /// camera's view, send what is due, predict, then put the camera at the
-    /// predicted eye (or, unpredicted, the lerped one).
+    /// One frame: read, step the clock, build and send the cmds, predict, place the camera.
     pub fn fly(&mut self, cam: &mut FlyCamera, fs: &Pk3Fs) {
         if self.demo.is_some() {
             return self.demo_fly(cam);
@@ -1579,9 +1446,8 @@ impl Cod2Session {
                 draw_cmd = Some(self.play_cmd(now, view));
             }
         }
-        // A primed client is sent no snapshot until it moves (cod2-protocol.md
-        // 17.2): after a gamestate the map did not reload for (a download's,
-        // a same-map one) idle cmds go out as the load pump's do.
+        // A primed client is sent no snapshot until it moves (cod2-protocol.md 17.2), so idle cmds
+        // go out as the load pump's do.
         let primed = self.settled() && !self.cp_owed && self.view.snap.is_none();
         let sent = if primed {
             self.send_move(None, 0, 0, 0)
@@ -1600,10 +1466,8 @@ impl Cod2Session {
         }
     }
 
-    /// Turns the camera, whose angles the cmds carry, as the newest
-    /// snapshot asks: to the server's view on a level's first and on the
-    /// first own playerstate after a followed one's, whose view turned the
-    /// camera past the last cmd the server read; else by the change of
+    /// To the server's view on a level's first own playerstate and on the first after a followed
+    /// one's, whose view turned the camera past the last cmd the server read; else by the change of
     /// `delta_angles` (a spawn, the pitch cap).
     fn turn_to_snapshot(&mut self, cam: &mut FlyCamera) {
         let Some(s) = &self.view.snap else {
@@ -1628,9 +1492,7 @@ impl Cod2Session {
         self.input.sync(&s.ps.raw);
     }
 
-    /// Predicts the local body for this frame, `draw_cmd` the cmd being
-    /// built (drawn, not kept); the move's new events are queued for
-    /// [`Self::take_events`].
+    /// `draw_cmd` is the cmd being built: drawn, not kept.
     fn predict(&mut self, fs: &Pk3Fs, draw_cmd: Option<UserCmd2>) {
         self.predicted = None;
         self.ensure_world(fs);
@@ -1698,9 +1560,8 @@ impl Cod2Session {
         self.predicted = Some((p, shown));
     }
 
-    /// Once a gamestate, after [`Self::take_events`] started its effects
-    /// over: every effect the level registers (`Cod2Fx::level_effects`),
-    /// for the client to build ahead of their first play.
+    /// Once a gamestate, after [`Self::take_events`]: every effect the level registers, for the
+    /// client to build ahead of their first play.
     pub fn take_level_effects(&mut self, fs: &dyn AssetSource) -> Option<Vec<String>> {
         if self.view.gamestates == 0 || self.fx_for == self.view.gamestates {
             return None;
@@ -1713,9 +1574,8 @@ impl Cod2Session {
         )
     }
 
-    /// The events of the snapshot that became current since the last call
-    /// (the older of [`Self::frame`]'s two, as the cgame walks them), each
-    /// once, for [`Self::sound_cues`] and [`Self::effects`].
+    /// Each event once, as its snapshot becomes current (the older of [`Self::frame`]'s two, as the
+    /// cgame walks them).
     pub fn take_events(&mut self) -> Vec<Event2> {
         if self.events_for != self.view.gamestates {
             self.events_for = self.view.gamestates;
@@ -1738,14 +1598,9 @@ impl Cod2Session {
         out
     }
 
-    /// The own body's recoil, landing and steps for this frame: each of
-    /// `events` (this frame's [`Self::take_events`]) that is its own shot
-    /// kicks, then the kicks step to the frame's time; its own landing dips
-    /// the eye ([`Self::view`]) and the gun ([`Self::land_gun`]), its
-    /// `EV_STEP_VIEW` the eye, though not in a demo (`CG_EntityEvent`, Mac
-    /// 0x1e4650, tests `cg + 8`, the demo flag). The next cmds
-    /// carry the view kick ([`Self::play_cmd`]); [`Self::gun_kick`] turns
-    /// the view weapon.
+    /// After [`Self::take_events`]: own shots kick, own landings dip the eye and the gun, own
+    /// `EV_STEP_VIEW` the eye, though not in a demo (`CG_EntityEvent`, Mac 0x1e4650, tests `cg +
+    /// 8`).
     pub fn recoil_frame(&mut self, events: &[Event2], fs: &Pk3Fs) {
         self.weapons.ensure(fs, &self.view.configstrings);
         let Some(t) = self.render_time() else {
@@ -1783,21 +1638,17 @@ impl Cod2Session {
         &self.predictor.rules
     }
 
-    /// The gun spring's pitch and yaw, degrees, which turn the view weapon
-    /// (`play::cod2_gun::GunInput::recoil`).
+    /// The gun spring's pitch and yaw, degrees.
     pub fn gun_kick(&self) -> [f32; 2] {
         self.life.recoil.gun_kick()
     }
 
-    /// This frame's landing drop of the view weapon on its world z
-    /// (`play::cod2_view::Land::gun`).
+    /// This frame's landing drop of the view weapon on its world z.
     pub fn land_gun(&self) -> f32 {
         self.land_dips.1
     }
 
-    /// What `events` play heard at `view`, their fire sounds and whizbys
-    /// starting at `muzzles` (`cod2_scene::Cod2Draw::muzzles`), and
-    /// configstring 3 as `cod2_sound::ambient` reads it.
+    /// What `events` play heard at `view`; fire sounds and whizbys start at `muzzles`.
     pub fn sound_cues(
         &mut self,
         events: &[Event2],
@@ -1828,8 +1679,7 @@ impl Cod2Session {
         (cues, ambient)
     }
 
-    /// The loop sounds and the missiles' projectile sounds at the render
-    /// time ([`Cod2Sounds::loops`]).
+    /// The loop sounds and the missiles' projectile sounds.
     pub fn loop_sounds(&mut self, fs: &Pk3Fs) -> (LoopSounds, LoopSounds) {
         self.weapons.ensure(fs, &self.view.configstrings);
         let Some(t) = self.render_time() else {
@@ -1841,8 +1691,6 @@ impl Cod2Session {
         }
     }
 
-    /// The sound blend entities at the render time
-    /// ([`Cod2Sounds::blends`]).
     pub fn sound_blends(&self) -> Vec<crate::audio::blend::BlendSource> {
         let Some(t) = self.render_time() else {
             return Vec::new();
@@ -1857,9 +1705,8 @@ impl Cod2Session {
         std::mem::take(&mut self.sound_commands)
     }
 
-    /// The effects `events` play this frame, and the looping fx entities
-    /// due at the render time, seen from `view` (`play::cod2_fx`); `scene`
-    /// is the drawn bodies' tags (`cod2_scene::Cod2Draw::fx_scene`).
+    /// The effects `events` play this frame and the looping fx entities due, seen from `view`;
+    /// `scene` is the drawn bodies' tags.
     pub fn effects(
         &mut self,
         events: &[Event2],
@@ -1879,15 +1726,12 @@ impl Cod2Session {
         }
     }
 
-    /// The `viewFlashEffect` of CS 7 weapon `weapon`, what a held view
-    /// flash plays on the gun placed (`play::cod2_fx::Play::ViewFlash`).
+    /// The `viewFlashEffect` of CS 7 weapon `weapon`.
     pub fn view_flash_effect(&mut self, weapon: i32, fs: &dyn AssetSource) -> Option<String> {
         self.weapons.ensure(fs, &self.view.configstrings);
         self.weapons.get(weapon)?.fx.view_flash.clone()
     }
 
-    /// The level's weapon files, read off `fs` unless held already
-    /// ([`LevelWeapons::ensure`]).
     pub fn ensure_weapons(&mut self, fs: &dyn AssetSource) {
         self.weapons.ensure(fs, &self.view.configstrings);
     }
@@ -1897,11 +1741,8 @@ impl Cod2Session {
         &self.weapons
     }
 
-    /// A userinfo dvar changed (`name`, `rate`, `snaps`, `password`,
-    /// `cl_wwwDownload`): `CL_Frame` (Mac 0x14b182) sends the whole
-    /// userinfo as `userinfo "<info>"` on the reliable stream the frame
-    /// after, once connected (cod2-protocol.md 18.3). Nothing goes when
-    /// nothing changed.
+    /// `CL_Frame` (Mac 0x14b182) sends the whole userinfo the frame after a userinfo dvar changed,
+    /// once connected (cod2-protocol.md 18.3).
     pub fn set_userinfo(&mut self, info: &vcod_common::net::Userinfo) {
         let opts = self.opts.clone().with_userinfo(info);
         let ui = opts.userinfo();
@@ -1914,9 +1755,7 @@ impl Cod2Session {
         }
     }
 
-    /// `cl_voice` changed: the userinfo goes again, as [`Self::set_userinfo`]
-    /// sends it, and frames heard from now on are dropped while it is off
-    /// (`CL_VoicePacket`).
+    /// `cl_voice` is in the userinfo; while it is off heard frames are dropped (`CL_VoicePacket`).
     pub fn set_cl_voice(&mut self, on: bool) {
         self.voice.enabled = on;
         if self.opts.voice == on {
@@ -1929,8 +1768,7 @@ impl Cod2Session {
         }
     }
 
-    /// `disconnect`, sent three times as `CL_Disconnect` does.
-    /// `CL_Disconnect` (Mac 0x14b8ea) stops a recording first.
+    /// `CL_Disconnect` (Mac 0x14b8ea) stops a recording first and sends `disconnect` three times.
     pub fn disconnect(&mut self) {
         if self.is_recording() {
             crate::console::log::print(&self.stop_recording());
@@ -1949,17 +1787,16 @@ impl Cod2Session {
     }
 }
 
-/// A session read and kept alive on a thread of its own while the main
-/// thread loads: the map's materials can take longer than `sv_timeout` on a
-/// software renderer. [`Pump::finish`] hands the session back.
+/// A session kept alive on its own thread while the main thread loads: the map's materials can take
+/// longer than `sv_timeout` on a software renderer.
 pub struct Pump {
     stop: Arc<AtomicBool>,
     handle: Option<JoinHandle<Box<Cod2Session>>>,
 }
 
 impl Cod2Session {
-    /// Moves the session onto a thread that reads every snapshot and sends
-    /// a cmd holding the playerstate's view as often as a packet is due.
+    /// The thread reads every snapshot and sends a cmd holding the playerstate's view as often as a
+    /// packet is due.
     pub fn pump(self: Box<Self>) -> Pump {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
@@ -1974,9 +1811,8 @@ impl Cod2Session {
             }
             let mut s = self;
             while !flag.load(Ordering::Relaxed) {
-                // A panic here would lose the session and take the main
-                // thread's join down with it: the game ends with an error
-                // instead.
+                // A panic here would lose the session and take the main thread's join down with it:
+                // end the game with an error.
                 let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     s.poll(None);
                     s.send_move(None, 0, 0, 0)
@@ -2022,8 +1858,7 @@ pub fn open_search(home: &Path, fs_game: Option<&str>) -> anyhow::Result<Pk3Fs> 
     Pk3Fs::open_iwd(&main_dir(home), game.as_deref())
 }
 
-/// The mod directory `fs` searches over `main/`, if any, as `fs_game`
-/// names it.
+/// The mod directory `fs` searches over `main/`.
 pub fn fs_game_of(fs: &Pk3Fs) -> Option<String> {
     let dirs = fs.dirs();
     dirs.get(1)
@@ -2031,10 +1866,8 @@ pub fn fs_game_of(fs: &Pk3Fs) -> Option<String> {
 }
 
 impl Cod2Session {
-    /// `FS_ConditionalRestart` and `CL_DownloadsComplete`'s `FS_Restart`:
-    /// whether the search path must open again before the map loads,
-    /// because a download landed or the gamestate's `fs_game` is not
-    /// `current`.
+    /// `FS_ConditionalRestart` and `CL_DownloadsComplete`'s `FS_Restart`: a download landed or the
+    /// gamestate's `fs_game` is not `current`.
     pub fn take_reopen(&mut self, current: Option<&str>) -> bool {
         // A demo keeps the player's search path (`CL_SystemInfoChanged`).
         if self.demo.is_some() {
@@ -2054,8 +1887,7 @@ impl Cod2Session {
     }
 }
 
-/// The prediction's collision world over a map's world and ClipMap, with
-/// the server's stored floats (play::cod2_predict).
+/// With the server's stored floats (play::cod2_predict).
 pub fn prediction_world(
     w: &vcod_common::mapworld::MapWorld,
     clip: Arc<vcod_cod2::collision::ClipMap>,
@@ -2065,10 +1897,8 @@ pub fn prediction_world(
     cw
 }
 
-/// What Enter on the `messagemode` / `messagemode2` field sends: `say` or
-/// `say_team` and the line quoted, as the console's field does
-/// (`Con_ChatModePublic_f` / `Con_ChatModeTeam_f` pick the word); nothing
-/// for an empty line. CoD1's field sends the same.
+/// What Enter on the `messagemode` / `messagemode2` field sends (`Con_ChatModePublic_f`,
+/// `Con_ChatModeTeam_f`); `None` for an empty line.
 pub fn chat_command(team: bool, line: &str) -> Option<String> {
     if line.is_empty() {
         return None;
@@ -2105,9 +1935,6 @@ impl Cod2Session {
 mod tests {
     use super::*;
 
-    /// A map whose collision failed is not read again until a new
-    /// gamestate, and a map change the caller has yet to take is left to
-    /// its load. Needs `COD2_DIR`.
     #[test]
     fn prediction_builds_a_maps_collision_once_per_gamestate() {
         let Some(stock) = vcod_common::testing::cod2_fs() else {
@@ -2133,10 +1960,8 @@ mod tests {
         assert!(s.world.as_ref().is_some_and(|(m, _)| m == "mp_x"));
     }
 
-    /// The spawn after a killcam faces the spawn's way: the camera turned
-    /// with the followed player since the last cmd the server read, which
-    /// the new `delta_angles` do not hold. The own view's next change of
-    /// them turns it by the change.
+    /// The spawn after a killcam: the camera turned with the followed player since the last cmd the
+    /// server read.
     #[test]
     fn the_own_view_after_a_followed_one_faces_the_servers_way() {
         use vcod_cod2::net::view::PlayerView;
@@ -2170,7 +1995,6 @@ mod tests {
         near(show(0, 90.0, 9000 + 0x2000, 1.0), 136.0);
     }
 
-    /// The same client's next life starts with no kick left of the last.
     #[test]
     fn a_respawn_starts_without_the_last_lifes_recoil() {
         let mut s = Cod2Session::new(None, Client::new(0, 0));
@@ -2183,7 +2007,6 @@ mod tests {
         assert_eq!(s.life.recoil.view_kick(), [0.0; 3]);
     }
 
-    /// A change to a mirror slot reaches the prediction's movement dvars.
     #[test]
     fn a_mirrored_movement_dvar_changes_the_prediction() {
         let mut s = Cod2Session::new(None, Client::new(0, 0));
@@ -2207,11 +2030,8 @@ mod tests {
         assert_eq!(say("d 238 39"), 39.0);
     }
 
-    /// A front-end connect dropped once vcod-server holds its slot and has
-    /// sent the gamestate (Esc, or a second `connect`) says `disconnect`:
-    /// the slot frees at once instead of timing out. One dropped before
-    /// the gamestate carries no `sv_serverid`, and the server reads
-    /// nothing of it, as retail's does. Needs `COD2_DIR`.
+    /// Dropped once vcod-server holds the slot and has sent the gamestate. A connect dropped before
+    /// that carries no `sv_serverid`, and the server ignores its `disconnect`, as retail's does.
     #[test]
     fn cod2_live_a_dropped_connect_frees_the_server_slot() {
         use vcod_server::cod2::{Cod2Config, Cod2Server};
@@ -2284,10 +2104,6 @@ mod tests {
         assert!(freed, "the server kept the dropped connect's slot");
     }
 
-    /// `vcod --connect` on CoD2 joins through `connect_in_background`, as
-    /// the console's `connect` does: the call returns before the server
-    /// has read a packet, and the session it hands over stands where the
-    /// blocking connect left one. Needs `COD2_DIR`.
     #[test]
     fn cod2_live_a_background_connect_hands_over_the_blocking_connects_session() {
         const CONNECT_SECS: Duration = Duration::from_secs(15);
@@ -2380,10 +2196,7 @@ mod tests {
         s.disconnect();
     }
 
-    /// Voice on the session's socket: the systeminfo's `sv_voice` and
-    /// `sv_voiceQuality`, a server `v` stamping its talkers but a muted
-    /// one, the mute flip's `muteplayer` / `unmuteplayer`, and the batch out
-    /// on our qport the moment the first frame waits (cod2-voice.md 4, 5).
+    /// cod2-voice.md 4, 5.
     #[test]
     fn cod2_voice_reaches_the_session_and_leaves_on_its_qport() {
         use vcod_cod2::net::voice;
@@ -2437,8 +2250,7 @@ mod tests {
         assert_eq!(&buf[..n], voice::client_packet(0x1234, &[vec![9; 10]]));
     }
 
-    /// A session on a gamestate whose systeminfo is `si`, downloading
-    /// into `home`.
+    /// `si` is the gamestate's systeminfo, `home` the download target.
     fn session_on(si: &str, home: &Path, allow: bool) -> Cod2Session {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         let mut s = Cod2Session::new(Some(sock), Client::new(1, 2));
@@ -2470,9 +2282,7 @@ mod tests {
             .checksum
     }
 
-    /// `CL_InitDownloads` on the public server's lists: the held iwd and
-    /// the stock one are passed over, the mod's is asked for and the map
-    /// waits; without `cl_allowDownload` the map loads at once.
+    /// `CL_InitDownloads`: the held iwd and the stock one are passed over.
     #[test]
     fn a_gamestate_downloads_what_the_homepath_lacks_before_the_map() {
         let home = tempfile::tempdir().unwrap();
@@ -2491,9 +2301,7 @@ mod tests {
         assert!(s.settled());
     }
 
-    /// `CL_ReadyToSendPacket`'s gaps by the state (cod2-protocol.md
-    /// 18.4.2): 50 ms while a download runs, a second after `donedl` and
-    /// after `loadingnewmap` until the gamestate, and no cmd made then.
+    /// cod2-protocol.md 18.4.2.
     #[test]
     fn the_packet_gap_follows_the_connection_state() {
         let home = tempfile::tempdir().unwrap();
@@ -2541,9 +2349,6 @@ mod tests {
         }
     }
 
-    /// `FS_ConditionalRestart` and the restart after downloads: the search
-    /// path opens again when a file landed or `fs_game` moved, and the
-    /// reopened one finds the map inside the mod's iwd.
     #[test]
     fn the_search_path_reopens_over_the_mod_and_its_download() {
         let home = tempfile::tempdir().unwrap();
@@ -2573,7 +2378,6 @@ mod tests {
         );
     }
 
-    /// A flood of datagrams is read `max` at a time; the rest wait.
     #[test]
     fn a_poll_reads_a_bounded_number_of_datagrams() {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -2621,8 +2425,7 @@ mod tests {
         })
     }
 
-    /// The view kick rides the cmd's three angles, over the view the keys
-    /// and mouse set (`CL_CreateCmd`, Mac 0x189f0e).
+    /// `CL_CreateCmd`, Mac 0x189f0e.
     #[test]
     fn the_cmd_carries_the_view_kick() {
         let mut s = session(None);
@@ -2669,12 +2472,8 @@ mod tests {
         assert_eq!(s.stats.menu_replies, 3);
     }
 
-    /// Retail's use-key swap (`vcod-cod2`'s `pickup/carentan-swap.txt`):
-    /// a kar98k (4) in hand beside a thompson (5), the press takes an mp40
-    /// (6). The snapshot that carries `a 6` has the hand empty and 5 and 6
-    /// held; the selection follows the `a`, so the next cmd asks for the
-    /// mp40 and pmove raises it, where the old selection named a weapon no
-    /// longer held and left the hand empty.
+    /// `vcod-cod2`'s `pickup/carentan-swap.txt`: a kar98k (4) in hand beside a thompson (5), the
+    /// press takes an mp40 (6). The snapshot that carries `a 6` has the hand empty.
     #[test]
     fn the_swaps_a_selects_the_new_weapon() {
         use vcod_cod2::net::delta::field_index;
@@ -2698,8 +2497,6 @@ mod tests {
         assert_eq!(s.input.weapons().0, 6);
     }
 
-    /// A typed line goes out as `say` (T) or `say_team` (Y), quoted, on
-    /// the reliable stream; an empty one sends nothing.
     #[test]
     fn a_chat_line_routes_to_say() {
         assert_eq!(
@@ -2717,8 +2514,6 @@ mod tests {
         assert_eq!(s.client.reliable_sequence, seq + 1);
     }
 
-    /// `h` and `i` (G_Say's lines) land in the chat queue with their team
-    /// flag, quotes off; a `b` does not.
     #[test]
     fn chat_server_commands_are_kept() {
         let mut s = session(None);
@@ -2738,9 +2533,6 @@ mod tests {
         assert!(s.take_chat().is_empty());
     }
 
-    /// A join answers each menu once; the next `t` for it (the weapon
-    /// menu `openscriptmenu ingame changeweapon` brings back), `u` and
-    /// `v` are the player's UI's.
     #[test]
     fn a_menu_answered_once_goes_to_the_player_next_time() {
         let mut s = session(allies(None));
@@ -2767,8 +2559,7 @@ mod tests {
         assert_eq!(s.stats.menu_replies, 2);
     }
 
-    /// `openscriptmenu` and a menu's response name the menu's slot from
-    /// 1246 without case, -1 for none (`CL_OpenScriptMenu_f`).
+    /// `CL_OpenScriptMenu_f`: slots count from 1246.
     #[test]
     fn a_menu_response_names_the_menus_slot() {
         let mut s = session(None);
@@ -2811,10 +2602,7 @@ mod tests {
         );
     }
 
-    /// From a gamestate to the level's first snapshot every cmd is stamped
-    /// 0 (`cl.serverTime` after `CL_ClearState`), whatever the old level's
-    /// last snapshot left in `snap_at`; after it they follow the server's
-    /// time (cod2-protocol.md 4.4).
+    /// cod2-protocol.md 4.4.
     #[test]
     fn cmds_before_the_first_snapshot_are_stamped_zero() {
         let mut s = session(None);
@@ -2850,9 +2638,7 @@ mod tests {
         assert_eq!(s.dropped.as_deref(), Some("EXE_PLAYERKICKED"));
     }
 
-    /// A sequenced message off the socket whose op is illegible drops the
-    /// session with retail's `Com_Error` text (cod2-protocol.md 2.2); a
-    /// legible one before it does not.
+    /// cod2-protocol.md 2.2.
     #[test]
     fn an_illegible_server_message_drops_the_session() {
         use vcod_common::net::huffman::Huffman;

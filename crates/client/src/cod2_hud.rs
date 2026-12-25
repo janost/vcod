@@ -1,16 +1,6 @@
-//! A CoD2 session's 2D layer while it plays or watches: the player's own
-//! HUD (`cod2_player_hud`: `hud.menu`'s owner draws, the crosshair, the
-//! damage icons), the playerstate's hudelems (archived, then current;
-//! `hud::cod2elem` draws them), and the scoreboard while `+scores` is
-//! held. The board is `hud::scoreboard` in CoD2's style
-//! (`scoreboard::COD2`, cod2-hud.md 13) over CoD2's `b`, whose words are
-//! 1.1's (cod2-protocol.md 5); its team names, colours and banners are the
-//! server dvar mirror's. The chat ring is `hud::chat`'s (CoD2's
-//! `CG_AddToTeamChat` keeps 1.1's ring and wrap, cod2-protocol.md 3.4.1),
-//! drawn and typed where CoD2 puts them (cod2-hud.md 14). An obituary
-//! (event 198) becomes a kill line in the game message window, placed as
-//! CoD2's, and, for the drawn player's kill or death, a centre print
-//! (`CG_Obituary`, cod2-combat.md 6.1; cod2-hud.md 15).
+//! A CoD2 session's 2D layer: the player's HUD (`cod2_player_hud`), hudelems, scoreboard, chat and
+//! kill lines (cod2-hud.md 13-15). The board's team names, colours and banners are the server dvar
+//! mirror's.
 
 use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::net::Frame;
@@ -44,13 +34,11 @@ const CS_STATUS_ICONS: usize = 0x16;
 const CS_VOTE: usize = 15;
 /// `ps.eFlags` 0x100000: this client's vote is in.
 const EF_VOTED: u32 = 0x10_0000;
-/// The game message window's newest baseline: `CG_Draw2D` hands
-/// `Con_DrawNotify` x 6 and the `Compass` menu's y (-140 from the bottom)
-/// plus 12, left- and bottom-aligned (cod2-hud.md 14).
+/// `CG_Draw2D` hands `Con_DrawNotify` x 6 and the `Compass` menu's y (-140 from the bottom) plus 12
+/// (cod2-hud.md 14).
 const GAME_MESSAGES: (f32, f32) = (6.0, 480.0 - 128.0);
 
-/// What `G_InitGame` registers the scoreboard's server dvars with, for a
-/// server whose mirror lacks one (Mac 0x1addca).
+/// `G_InitGame` (Mac 0x1addca), for a server whose mirror lacks one.
 const SERVER_DVAR_DEFAULTS: [(&str, &str); 8] = [
     ("g_ScoresBanner_Allies", "mpflag_american"),
     ("g_ScoresBanner_Axis", "mpflag_german"),
@@ -62,9 +50,8 @@ const SERVER_DVAR_DEFAULTS: [(&str, &str); 8] = [
     ("g_TeamColor_Axis", "1 0.5 0.5 1"),
 ];
 
-/// A dvar off the server mirror (configstrings 142..237 name them, 238..
-/// hold their values; cod2-protocol.md 15.4), else its `G_InitGame`
-/// default.
+/// Off the server mirror (configstrings 142..237 name them, 238.. hold their values;
+/// cod2-protocol.md 15.4), else its `G_InitGame` default.
 pub fn server_dvar<'a>(configstrings: &'a [String], name: &str) -> Option<&'a str> {
     let (first, last) = CS_LAYOUT_118.cvar_names;
     let offset = CS_LAYOUT_118.cvar_values - first;
@@ -84,16 +71,14 @@ pub fn server_dvar<'a>(configstrings: &'a [String], name: &str) -> Option<&'a st
         })
 }
 
-/// `CG_DrawScoreboard_GetTeamColor` (Mac 0x1c514c): `g_TeamColor_Axis` or
-/// `_Allies` unpacked, white for any other team.
+/// `CG_DrawScoreboard_GetTeamColor` (Mac 0x1c514c); white for a team that is not playing.
 pub fn team_rgb(configstrings: &[String], team: i32) -> [f32; 3] {
     crate::hud::team_rgb(team, &|name| {
         server_dvar(configstrings, name).map(str::to_string)
     })
 }
 
-/// The scoreboard's map name: `UI_GetMapDisplayName` (Mac 0x14f4a4), the
-/// `.arena` `longname` of the map, else the name without a leading
+/// `UI_GetMapDisplayName` (Mac 0x14f4a4): the `.arena` `longname`, else the name without a leading
 /// `maps/` and `mp/`.
 fn map_display_name(arenas: &[crate::frontend::create::Arena], map: &str) -> String {
     if let Some(a) = arenas
@@ -127,8 +112,7 @@ pub struct Cod2Hud {
     pub draw_gun: bool,
     /// `cg_drawCrosshair`.
     pub draw_crosshair: bool,
-    /// The session's [`crate::play::cod2::Cod2Session::interrupted`], set
-    /// each frame.
+    /// Set each frame.
     pub interrupted: bool,
     /// The session's lagometer under `cg_drawLagometer`, set each frame.
     pub lagometer: Option<crate::play::cod2_net::Lagometer>,
@@ -143,8 +127,8 @@ pub struct Cod2Hud {
     /// Sound alias subtitles (`CL_SubtitlePrint`, cod2-sound.md 7.11).
     pub subtitles: Window,
     pub center: CenterPrint,
-    /// `killIcon`, `wideKillIcon` and `flipKillIcon` by weapon name: an
-    /// index means another weapon once configstring 7 changes.
+    /// `killIcon`, `wideKillIcon` and `flipKillIcon` by weapon name: an index means another weapon
+    /// once configstring 7 changes.
     kill_icons: std::collections::HashMap<String, Option<(String, bool, bool)>>,
     /// Configstrings 15..18 as `CG_ConfigStringModified` keeps them.
     pub vote: crate::hud::vote::Vote,
@@ -154,8 +138,7 @@ pub struct Cod2Hud {
     /// The keys bound to `+attack`, `toggleads` (else `+speed`) and
     /// `+melee` (else `+melee_breath`), for a spectator's follow lines.
     pub follow_keys: [String; 3],
-    /// The entity the session's crosshair trace met this frame
-    /// (`cod2_names::scan`), set by the session each frame.
+    /// The entity the crosshair trace met this frame (`cod2_names::scan`).
     pub crosshair_hit: Option<u32>,
     /// `cg_drawCrosshairNames`, `cg_drawCrosshairNamesPosX` and `PosY`.
     pub crosshair_names: (bool, i32, i32),
@@ -163,14 +146,12 @@ pub struct Cod2Hud {
     /// The game types' and the maps' display names, loaded on first use.
     game_types: Option<Vec<vcod_common::ui_menu::GameType>>,
     arenas: Option<Vec<crate::frontend::create::Arena>>,
-    /// The cgame dvars the app reads each frame ([`HudDvars::read`]).
     pub dvars: HudDvars,
     /// Voice chat's icons and talkers, set by the session each frame.
     pub voice: VoiceShown,
 }
 
-/// The CoD2 cgame's archived HUD dvars vcod honours, read each frame as
-/// `CG_UpdateDvars` does (`CG_Init`, Mac 0x145214, registers them).
+/// `CG_UpdateDvars` (registered by `CG_Init`, Mac 0x145214): the archived HUD dvars vcod honours.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HudDvars {
     /// `cg_chatHeight`, `cg_chatTime`.
@@ -178,8 +159,7 @@ pub struct HudDvars {
     /// `cg_hudChatPosition` (5, 150) and `cg_hudSayPosition` (5, 126).
     pub chat_pos: [f32; 2],
     pub say_pos: [f32; 2],
-    /// `cg_hudStanceHintPrints` (0): the bound keys of each stance hint
-    /// command, empty while it is off.
+    /// `cg_hudStanceHintPrints`: each stance hint command's bound keys, `None` while it is off.
     pub stance_keys: Option<Vec<(&'static str, String)>>,
     /// `cg_hintFadeTime` (100).
     pub hint_fade_ms: i32,
@@ -198,8 +178,8 @@ impl Default for HudDvars {
 }
 
 impl HudDvars {
-    /// The dvars off `cvar`; `keys` gives a command's bound keys as the
-    /// hints print them. A missing dvar keeps its default.
+    /// `keys` gives a command's bound keys as the hints print them. A missing dvar keeps its
+    /// default.
     pub fn read<'a>(
         cvar: impl Fn(&str) -> Option<&'a str>,
         keys: impl Fn(&str) -> Option<String>,
@@ -277,10 +257,8 @@ impl Default for Cod2Hud {
     }
 }
 
-/// `CG_DrawDisconnect` (Mac 0x1cd848), drawn by `CG_Draw2D` after the
-/// board: `CGAME_CONNECTIONINTERUPTED` centred at y 100 in the default font
-/// at scale 0.5, and the 48-unit `net_disconnect` icon at (296, 416) on
-/// the half-second when `cg.time & 0x200` is clear.
+/// `CG_DrawDisconnect` (Mac 0x1cd848), after the board; the icon shows while `cg.time & 0x200` is
+/// clear.
 fn connection_interrupted(
     fonts: &UiFonts,
     loc: &Localized,
@@ -309,15 +287,8 @@ fn connection_interrupted(
     }
 }
 
-/// `CG_Draw2D`'s lagometer (Mac 0x1d114a, inline before
-/// `CG_DrawDisconnect`), every placement right- and bottom-aligned (3, 3):
-/// the `lagometer` material at (-55, -140), 48 square, then 48 one-unit
-/// columns of `white` leftwards from x -7, newest first. A frame's offset
-/// from the newest snapshot times 16/300 (0.0533) rises yellow from y -124
-/// when ahead and hangs blue below it when behind, each at most 16; a
-/// snapshot's ping times 24/900 (0.0267) rises from y -92, at most 24,
-/// green or yellow when `snapFlags & 1`, and a refused one is a full red
-/// column (cod2-protocol.md 18.6).
+/// `CG_Draw2D`'s lagometer (Mac 0x1d114a, cod2-protocol.md 18.6): frames above, snapshot pings
+/// below, newest rightmost, a full red column for a refused snapshot.
 fn lagometer(l: &crate::play::cod2_net::Lagometer, sp: &ScreenPlacement, out: &mut Vec<HudQuad>) {
     const YELLOW: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
     const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
@@ -360,16 +331,14 @@ fn lagometer(l: &crate::play::cod2_net::Lagometer, sp: &ScreenPlacement, out: &m
     }
 }
 
-/// What `CG_Obituary` makes of one obituary: the kill line, and the
-/// unlocalized centre print when the drawn player killed or was killed.
+/// The kill line, and the unlocalized centre print when the drawn player killed or was killed.
 #[derive(Debug, PartialEq)]
 pub struct Obit {
     pub line: KillLine,
     pub center: Option<String>,
 }
 
-/// Weapon `index`'s kill icon, wide and flip flags off configstring 7,
-/// each weapon file read once.
+/// Off configstring 7, each weapon file read once.
 fn kill_icon(
     icons: &mut std::collections::HashMap<String, Option<(String, bool, bool)>>,
     cs: &vcod_cod2::net::ConfigStrings,
@@ -390,13 +359,9 @@ fn kill_icon(
         .clone()
 }
 
-/// `CG_Obituary` (inline in `CG_EntityEvent`, Mac 0x1e4650, event 198) over
-/// a temp entity's `otherEntityNum` (the victim), `attackerEntityNum` (64
-/// and up: none) and `parm` (`0x80 | mod`, or the weapon's index), with
-/// the names off the snapshot's client states. `None` when the victim or
-/// the attacker has none, as retail returns. `kill_icon` gives a weapon
-/// index's `killIcon`, `wideKillIcon` and `flipKillIcon`; `team_rgb` a
-/// team's colour (`CG_DrawScoreboard_GetTeamColor`).
+/// `CG_Obituary` (Mac 0x1e4650, event 198) for a temp entity: `attackerEntityNum` 64 and up is
+/// none, `parm` is `0x80 | mod` or the weapon's index. `None` when the victim or the attacker has
+/// no client state.
 pub fn obituary(
     victim: i32,
     attacker: i32,
@@ -470,9 +435,8 @@ fn localized(frame: &Frame, loc: &Localized, index: i32) -> Option<String> {
     (!s.is_empty()).then(|| loc.get(s).unwrap_or(s).to_string())
 }
 
-/// A `b` row's name and team: the snapshot's client state for `n`
-/// (`cgs.clientinfo` is filled from them), `None` for a client the
-/// snapshot does not carry, whose row the board leaves out.
+/// Off the snapshot's client states; `None` for a client it does not carry, whose row the board
+/// leaves out.
 pub fn board_client(clients: &[ClientState2], n: u32) -> Option<(String, i32)> {
     let c = clients.iter().find(|c| c.number == n)?;
     let team = c.f[cs!("team")] as i32;
@@ -491,8 +455,7 @@ fn elem_body(e: &HudElem, text: impl FnOnce() -> String, now: i32) -> String {
 }
 
 impl Cod2Hud {
-    /// The search path opened again (a mod, a downloaded map): what was
-    /// read off the old one loads again on next use.
+    /// What was read off the old search path loads again on next use.
     pub fn search_path_reopened(&mut self) {
         self.fonts = None;
         self.game_types = None;
@@ -551,8 +514,7 @@ impl Cod2Hud {
         )
     }
 
-    /// The quads for a `w` x `h` window at server time `now`; `clock` is
-    /// the HUD clock in seconds the scoreboard fades on.
+    /// `now` is the server time; `clock` the HUD clock in seconds the scoreboard fades on.
     pub fn build(
         &mut self,
         frame: &Frame,
@@ -727,9 +689,7 @@ impl Cod2Hud {
         // `CG_Draw2D` draws the subtitles under `cg_subtitles` (default
         // on) whether or not the board is up (Mac 0x1d1884).
         self.subtitles.build(fonts, now, &v.left(), &mut out);
-        // `CG_Draw2D`'s vote lines (Mac 0x1d114a): 1.1's two lines at x 8,
-        // y 200 and 210, the end in server time, `eFlags` 0x100000 the
-        // voted bit (cod2-protocol.md 3.4.2). No sound marks a change.
+        // 1.1's two vote lines (Mac 0x1d114a, cod2-protocol.md 3.4.2); no sound marks a change.
         let cs: Vec<String> = (0..4)
             .map(|i| frame.configstrings.get(CS_VOTE + i).to_string())
             .collect();
@@ -770,8 +730,7 @@ mod tests {
         c
     }
 
-    /// A search path reopen drops the fonts, game types and arenas read off
-    /// the old one, so the next frame loads them off the new one.
+    /// The fonts, game types and arenas.
     #[test]
     fn a_search_path_reopen_drops_what_the_old_one_gave() {
         let mut hud = Cod2Hud {
@@ -809,8 +768,7 @@ mod tests {
         assert_eq!(text(8, 0.0, i32::MIN), "0:00", "a hostile time");
     }
 
-    /// The HUD dvars: a vec2 dvar's two numbers, the stance prints' keys
-    /// only while they are on, defaults for what is missing.
+    /// The stance prints' keys only while they are on.
     #[test]
     fn hud_dvars_read_the_positions_and_the_hint_keys() {
         let off = HudDvars::read(|_| None, |_| Some("X".into()));
@@ -832,10 +790,8 @@ mod tests {
         assert_eq!(crate::cod2_player_hud::stance_hint_commands().count(), 10);
     }
 
-    /// On a 640x480 window the lagometer sits 55 in from the bottom right:
-    /// a frame 75 ms behind the newest snapshot hangs a 4-unit blue bar from
-    /// y 356, a ping of 450 a 12-unit green one up from 388, a refused
-    /// snapshot a full red column.
+    /// On a 640x480 window: a frame 75 ms behind is a 4-unit blue bar from y 356, a ping of 450 a
+    /// 12-unit green one up from 388.
     #[test]
     fn the_lagometer_draws_from_the_bottom_right() {
         let mut l = crate::play::cod2_net::Lagometer::default();
@@ -868,8 +824,7 @@ mod tests {
         assert_eq!(out.len(), 4);
     }
 
-    /// The mirror as retail's mp_toujane tdm sent it (cod2-hud.md 13):
-    /// names from 142, values 96 on; a name it lacks reads the default.
+    /// Retail's mp_toujane tdm (cod2-hud.md 13): names from 142, values 96 on.
     #[test]
     fn server_dvars_come_off_the_mirror() {
         let mut cs = vec![String::new(); 400];
@@ -897,8 +852,7 @@ mod tests {
         assert_eq!(map_display_name(&arenas, "mp_custom"), "mp_custom");
     }
 
-    /// Configstring 7 is per level: after a map change an index names the
-    /// new list's weapon, and so does its kill icon.
+    /// After a map change an index names the new list's weapon.
     #[test]
     fn a_kill_icon_follows_the_weapon_list() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -921,8 +875,7 @@ mod tests {
         assert_eq!(second, mp44);
     }
 
-    /// A weapon's `flipKillIcon` mirrors its icon; a means of death's icon
-    /// never flips. Names take the mirror's team colours.
+    /// A means of death's icon never flips.
     #[test]
     fn an_obituary_flips_the_weapon_icon() {
         let clients = [client(0, "a", 1), client(1, "b", 2)];
@@ -937,9 +890,7 @@ mod tests {
         assert!(!obit.line.icon_flip);
     }
 
-    /// Retail's reply to `score` with two players on a `dm` level
-    /// (cod2-protocol.md 3.4.1, captured live): both rows drawn under the
-    /// no-team block, their names off the snapshot's client states.
+    /// Retail's reply to `score` (cod2-protocol.md 3.4.1).
     #[test]
     fn a_two_player_dm_reply_draws_two_rows() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -976,9 +927,7 @@ mod tests {
             !out.iter().any(|q| q.texture.starts_with("voice_")),
             "no talker, no mute: an empty voice column"
         );
-        // On CoD2's board client 1 talking draws `voice_on` 13 x 13 at the
-        // voice column's left of his row; muting him draws `voice_off` in
-        // its place.
+        // Client 1 talking draws `voice_on` 13 x 13 at the voice column's left; muted, `voice_off`.
         board.style = &scoreboard::COD2;
         let mut shown = VoiceShown {
             own: false,
@@ -1014,10 +963,7 @@ mod tests {
         }
     }
 
-    /// The `amitalking` and `talkers` menus of the stock `hud.menu`: the
-    /// talk icon while we talk, then a `voice_on` and the name of each
-    /// talker in turn, none for a free spectator (`CG_Draw2D` paints the
-    /// HUD menus only past `pm_type` 4).
+    /// `CG_Draw2D` paints the HUD menus only past `pm_type` 4.
     #[test]
     fn the_talker_list_names_each_talker() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

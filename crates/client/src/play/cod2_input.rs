@@ -1,10 +1,8 @@
-//! CoD2 1.3's keys -> `UserCmd2` buttons, moves and weapon bytes, as
-//! `CL_CreateCmd` (Mac 0x189f0e) builds them; every bit, handler and the
-//! weapon cycle: cod2-protocol.md 4.2. The keys come through vcod's console
-//! binds as [`Action`]s; CoD1's [`super::input`] is not involved.
+//! CoD2 1.3's keys -> `UserCmd2` buttons, moves and weapon bytes, as `CL_CreateCmd` (Mac 0x189f0e)
+//! builds them (cod2-protocol.md 4.2).
 //!
-//! Not modelled: `+stance`'s hold timer, the binoculars' sight, the weapon
-//! cycle's delay and flag tests and the offhand switch command.
+//! Not modelled: `+stance`'s hold timer, the binoculars' sight, the weapon cycle's delay and flag
+//! tests and the offhand switch command.
 
 use vcod_cod2::net::PlayerState2;
 use vcod_cod2::ps;
@@ -55,12 +53,10 @@ const HELD: [(Action, i32); 12] = [
 
 #[derive(Default)]
 pub struct Cod2Input {
-    /// The held keys, `cl_stance`, `cl.toggleADS` (cl +0xb),
-    /// `cg_weaponSelect` and `offHandIndex`'s byte, reset per
-    /// `(clientNum, stats[5])`.
+    /// Reset per `(clientNum, stats[5])`.
     pub keys: KeyState<(i32, i32)>,
-    /// `CL_SetUserCmdInShellshock` (Mac 0x17a28c): the shellshock runs,
-    /// every cmd carries 0x800 (`CL_CmdButtons`, Mac 0x188ee2).
+    /// `CL_SetUserCmdInShellshock` (Mac 0x17a28c): while set every cmd carries 0x800
+    /// (`CL_CmdButtons`, Mac 0x188ee2).
     pub shellshock: bool,
 }
 
@@ -87,12 +83,9 @@ impl Cod2Input {
         self.keys.key(action, pressed);
     }
 
-    /// A one-shot bind: the stance ones (`IN_GoStandDown`, `IN_UpDown`
-    /// and the stance one-shots, Mac 0x187e98, 0x187732,
-    /// 0x187d64..0x187e6e, each gated on the held `+prone` kb 0x1f4 and
-    /// `+movedown` kb 0xdc), `toggleads`, `leaveads`, `weapnext`,
-    /// `weapprev`, `weaponslot`. `ps` is the newest playerstate, what a
-    /// weapon pick reads. False for one CoD2 has no use for.
+    /// A one-shot bind; false for one CoD2 has no use for. The stance ones (`IN_GoStandDown`,
+    /// `IN_UpDown`, Mac 0x187e98, 0x187732, 0x187d64..0x187e6e) are gated on the held `+prone` and
+    /// `+movedown`.
     pub fn impulse(&mut self, action: Action, ps: Option<&PlayerState2>) -> bool {
         if self.keys.stance_or_sight(action) {
             return true;
@@ -118,8 +111,7 @@ impl Cod2Input {
         true
     }
 
-    /// A console effect a key's bind raised: a `+button` edge or a
-    /// one-shot. True when it was the input's.
+    /// True when the console effect a key's bind raised was the input's.
     pub fn effect(&mut self, effect: &Effect, ps: Option<&PlayerState2>) -> bool {
         match effect {
             Effect::Button(action, down) => self.key(*action, *down),
@@ -136,8 +128,7 @@ impl Cod2Input {
         self.keys.release_all();
     }
 
-    /// `CG_SelectWeaponIndex` (Mac 0x1d7ef6): another weapon drops the
-    /// sight toggle. The cycle keys and the server's `a <index>` call it.
+    /// `CG_SelectWeaponIndex` (Mac 0x1d7ef6): another weapon drops the sight toggle.
     pub fn select(&mut self, w: u8) {
         self.keys.select(w);
     }
@@ -152,10 +143,9 @@ impl Cod2Input {
         self.keys.cycle(&slots, forward);
     }
 
-    /// Takes the newest playerstate: `CG_Respawn` (a new [`spawn_key`]) sets the
-    /// selection to `ps.weapon` and the offhand to `ps.offHandIndex`, and
-    /// a selection the playerstate no longer holds falls back to its weapon
-    /// (`CG_DrawActive`'s range check, here any weapon not held).
+    /// `CG_Respawn` (a new [`spawn_key`]) takes the selection and the offhand from the playerstate;
+    /// a selection it no longer holds falls back to its weapon (`CG_DrawActive`'s range check, here
+    /// any weapon not held).
     pub fn sync(&mut self, ps: &PlayerState2) {
         let spawn = spawn_key(ps);
         let weapon = ps.i32_at(ps!("weapon")) as u8;
@@ -175,8 +165,7 @@ impl Cod2Input {
         self.keys.weapons()
     }
 
-    /// The cmd's buttons for a body of `pm_type`; `talking` while a key
-    /// catcher (console, chat) is up.
+    /// `talking` while a key catcher (console, chat) is up.
     pub fn buttons(&self, pm_type: i32, talking: bool) -> i32 {
         let mut b = self.keys.held_bits(&HELD);
         // kb 0xf0, which `+gostand` and `+moveup` hold, jumps.
@@ -230,8 +219,7 @@ mod tests {
         p
     }
 
-    /// `CL_KeyMove` (Mac 0x18996e) under a held `+prone`, and
-    /// `IN_ToggleProne` / `IN_UpDown` on `cl_stance`.
+    /// `CL_KeyMove` (Mac 0x18996e), `IN_ToggleProne`, `IN_UpDown`.
     #[test]
     fn held_and_toggled_stances() {
         let mut i = Cod2Input::default();
@@ -289,9 +277,7 @@ mod tests {
         assert_eq!((i.buttons(0, false), i.moves()), (0, (0, 0)));
     }
 
-    /// The selection is the client's own: a respawn seeds it from the
-    /// playerstate, `weapnext` cycles the slots, and the playerstate's
-    /// weapon moving on its own (the raise still running) leaves it.
+    /// The playerstate's weapon moving on its own (the raise still running) leaves the selection.
     #[test]
     fn the_weapon_byte_is_the_selection() {
         let mut i = Cod2Input::default();
@@ -319,8 +305,7 @@ mod tests {
         assert_eq!(i.weapons().0, 3);
     }
 
-    /// Every stock action key, from the bind through the console to the
-    /// cmd: what `input_events.rs` routes for a CoD2 session.
+    /// From the bind through the console to the cmd.
     #[test]
     fn the_stock_binds_reach_the_cmd() {
         use crate::console::shell::Shell;

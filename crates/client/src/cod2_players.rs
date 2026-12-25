@@ -1,8 +1,6 @@
-//! CoD2 players on the renderer's dynamic model path: each client's
-//! character assembled and uploaded once, its body stepped and posed every
-//! frame by `vcod_cod2::player`. `cod2_scene::players` fills a
-//! [`Cod2PlayerView`] per player entity from the snapshot (lerped) and the
-//! client states; docs/research/cod2-player-anims.md.
+//! CoD2 players on the renderer's dynamic model path (docs/research/cod2-player-anims.md): each
+//! client's character assembled and uploaded once, its body stepped and posed every frame by
+//! `vcod_cod2::player`.
 
 use crate::fx::sim::TagPose;
 use crate::play::cod2_fx::BodyTags;
@@ -19,7 +17,6 @@ use vcod_common::asset_source::AssetSource;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::playerpose::BG_SWING_SPEED;
 
-/// One player entity this frame.
 #[derive(Clone)]
 pub struct Cod2PlayerView {
     /// Entity number: the body's state is kept under it.
@@ -30,29 +27,25 @@ pub struct Cod2PlayerView {
     pub character: Option<Character>,
     /// The client state's `team`, for the default.
     pub team: i32,
-    /// The CS 7 weapon held, whose `worldModel` hangs off
-    /// `tag_weapon_right` (`CG_CreateDObj`, Mac 0x14420c); `None` empty
+    /// Its `worldModel` hangs off `tag_weapon_right` (`CG_CreateDObj`, Mac 0x14420c); `None` empty
     /// handed or on a gun.
     pub weapon: Option<String>,
     /// The gun a gunner rides (`eFlags & 0x300`, `otherEntityNum`).
     pub gun: Option<GunFrame>,
 }
 
-/// The hand `CG_CreateDObj` hangs the weapon off (`cg_weaponrightbone`); the
-/// left (`cg_weaponleftbone`) follows an `anim_gunhand = "left"` note,
+/// `cg_weaponrightbone`. The left (`cg_weaponleftbone`) follows an `anim_gunhand = "left"` note,
 /// which vcod does not read.
 const WEAPON_TAG: &str = "tag_weapon_right";
 
-/// `eType` 2 with this bit is a corpse just made off a live body
-/// (`PlayerCmd_ClonePlayer` sets 0xa0000): `CG_ResetEntity` clones that
-/// client's anim tree into it.
+/// A corpse just made off a live body (`PlayerCmd_ClonePlayer` sets 0xa0000): `CG_ResetEntity`
+/// clones that client's anim tree into it.
 const FRESH_CORPSE: i32 = vcod_cod2::player::eflags::FRESH_CORPSE;
 
-/// One body: the character it was posed for and its state.
 struct Body {
     character: Character,
     body: PlayerBody,
-    /// The render time it was last drawn; its clips hold still while away.
+    /// Its clips hold still while it is not drawn.
     seen_ms: i32,
 }
 
@@ -62,8 +55,6 @@ type HeldRig = (
     Option<(Rc<PlayerRig>, [Option<usize>; 3])>,
 );
 
-/// Per-connection CoD2 player state: the animtree, the rigs and GPU models
-/// by name, and one [`Body`] per entity.
 #[derive(Default)]
 pub struct Cod2Players {
     /// `None` until first needed; `Some(None)` once the load failed, so it
@@ -78,24 +69,21 @@ pub struct Cod2Players {
     bodies: HashMap<u32, Body>,
     /// A weapon's `worldModel` by its CS 7 name.
     weapon_models: HashMap<String, Option<String>>,
-    /// A gun model's `tag_aim` and `tag_weapon`, and a turret weapon's
-    /// `animHorRotateInc`.
+    /// A gun model's `tag_aim` and `tag_weapon`, and a turret weapon's `animHorRotateInc`.
     gun_tags: HashMap<String, Option<(Vec3, Vec3)>>,
     rotate_incs: HashMap<String, f32>,
-    /// Each entity's rig as last drawn: the character and CS 7 weapon it
-    /// was armed for, the rig (`None` when it did not build) and its
-    /// `tag_flash`, `j_head` and `tag_brass` bones.
+    /// Each entity's rig as last drawn (`None` when it did not build), its key and its `tag_flash`,
+    /// `j_head` and `tag_brass` bones.
     held: HashMap<u32, HeldRig>,
     /// `bg_swingSpeed`; the caller keeps it in step with the console.
     pub swing_speed: f32,
-    /// The last [`Self::posed`]'s world `tag_flash` per entity, where a
-    /// body's tracers start (`CG_CalcMuzzlePoint`, Mac 0x1d7f72).
+    /// The last [`Self::posed`]'s, in the world: where a body's tracers start
+    /// (`CG_CalcMuzzlePoint`, Mac 0x1d7f72).
     pub muzzles: HashMap<u32, Vec3>,
-    /// The last [`Self::posed`]'s world `j_head` per entity, where its head
-    /// icon floats (`CG_PlayerFloatSprite`, Mac 0x1e64c6).
+    /// The last [`Self::posed`]'s, in the world: where a head icon floats (`CG_PlayerFloatSprite`,
+    /// Mac 0x1e64c6).
     pub heads: HashMap<u32, Vec3>,
-    /// The last [`Self::posed`]'s `tag_flash` and `tag_brass` poses per
-    /// entity, where its world flash and brass play.
+    /// The last [`Self::posed`]'s, in the world: where the world flash and brass play.
     pub tags: HashMap<u32, BodyTags>,
 }
 
@@ -107,8 +95,7 @@ impl Cod2Players {
         }
     }
 
-    /// Forgets the old map's model handles and bodies; the parsed rigs,
-    /// anims and weapon files stay (`Cod2Draw::next_map`).
+    /// The parsed rigs, anims and weapon files stay.
     pub fn next_map(&mut self) {
         self.handles.clear();
         self.bodies.clear();
@@ -117,11 +104,9 @@ impl Cod2Players {
         self.tags.clear();
     }
 
-    /// Steps and poses `players` at `render_time`, `frametime_ms` after the
-    /// last call; `snapshot_ms` is the newest snapshot's `serverTime`, the
-    /// clock a body's anim rate is measured on. Each drawn player comes
-    /// back with its index in `players`; one with no loadable body is left
-    /// out. Bodies not in `players` are forgotten.
+    /// `snapshot_ms` is the newest snapshot's `serverTime`, the clock a body's anim rate is
+    /// measured on. Each drawn player comes back with its index in `players`; one with no loadable
+    /// body is left out.
     pub fn posed(
         &mut self,
         fs: &dyn AssetSource,
@@ -290,8 +275,7 @@ impl Cod2Players {
         out
     }
 
-    /// The posed turrets' `tag_flash` poses by entity, beside the bodies'
-    /// muzzles and tags: where a turret's flash and tracers start.
+    /// The posed turrets' `tag_flash` poses by entity, beside the bodies' muzzles and tags.
     pub fn add_guns(&mut self, guns: &[(u32, TagPose)]) {
         for &(n, flash) in guns {
             self.muzzles.insert(n, flash.origin);
@@ -305,9 +289,9 @@ impl Cod2Players {
         }
     }
 
-    /// [`Self::posed`] as the renderer's dynamic model instances, each part
-    /// uploaded on first use, and each body as a shadow cookie caster over
-    /// its parts (`CG_Player` adds one refEntity at the body's origin).
+    /// [`Self::posed`] as dynamic model instances, each part uploaded on first use, and each body
+    /// as a shadow cookie caster over its parts (`CG_Player` adds one refEntity at the body's
+    /// origin).
     pub fn build_instances(
         &mut self,
         renderer: &mut Renderer,
@@ -350,8 +334,7 @@ impl Cod2Players {
     }
 }
 
-/// A bone's model-space pose under `model` as a world [`TagPose`]: its
-/// origin and its axes `[forward, left, up]`.
+/// `(at, rot)` is in `model`'s space; the axes are `[forward, left, up]`.
 pub fn tag_pose(model: Mat4, (at, rot): (Vec3, Quat)) -> TagPose {
     let (_, turn, _) = model.to_scale_rotation_translation();
     let q = turn * rot;
@@ -364,9 +347,8 @@ pub fn tag_pose(model: Mat4, (at, rot): (Vec3, Quat)) -> TagPose {
 /// A rig and its [`rig_tags`].
 pub(crate) type TaggedRig = (Rc<PlayerRig>, [Option<usize>; 3]);
 
-/// The rig `armed` keys in `rigs`, assembled off `fs` into `parts` the
-/// first time it is asked for; `None` when it does not build (`game`
-/// names the warning). CoD2's and CoD4's bodies take theirs here.
+/// Assembled off `fs` into `parts` the first time it is asked for; `None` when it does not build.
+/// `game` names the warning.
 pub(crate) fn rig_for(
     rigs: &mut HashMap<Character, Option<Rc<PlayerRig>>>,
     parts: &mut RigParts,
@@ -387,10 +369,7 @@ pub(crate) fn rig_for(
     Some((rig, tags))
 }
 
-/// Steps `body`, last drawn at `seen_ms`, one frame to `render_time`
-/// (`frametime_ms` after the last frame): the time it went undrawn paused
-/// out of its clips first, then advanced on the clock and the newest
-/// snapshot's `snapshot_ms`.
+/// The time the body went undrawn since `seen_ms` is paused out of its clips first.
 pub(crate) fn step_body(
     body: &mut PlayerBody,
     seen_ms: &mut i32,
@@ -415,8 +394,7 @@ pub(crate) fn step_body(
     body.advance(anims, frame, at, frametime_ms, swing_speed);
 }
 
-/// A gunner stands where his gun's `placed` puts him, turned with it; the
-/// height stays the server's trace. The turret rows the pose blends.
+/// The height stays the server's trace. Returns the turret rows the pose blends.
 pub(crate) fn place_gunner<'a>(
     frame: &mut BodyFrame,
     placed: Option<&'a vcod_common::turretpose::GunnerPlacement>,
@@ -428,8 +406,7 @@ pub(crate) fn place_gunner<'a>(
     placed.map(|g| (g.node, g.rows.as_slice()))
 }
 
-/// A player rig's `tag_flash`, `j_head` and `tag_brass` bones, by
-/// case-blind name, in that order; CoD2's and CoD4's bodies read them.
+/// `tag_flash`, `j_head` and `tag_brass`, in that order, case-blind.
 pub(crate) fn rig_tags(skeleton: &vcod_common::skeleton::Skeleton) -> [Option<usize>; 3] {
     let bone = |name: &str| {
         skeleton
@@ -444,10 +421,8 @@ pub(crate) fn rig_tags(skeleton: &vcod_common::skeleton::Skeleton) -> [Option<us
 mod tests {
     use super::*;
 
-    /// Another client on mp_carentan's mg42 (the retail turret capture,
-    /// cod2-turrets.md 10) is drawn where retail's server put him: each
-    /// mounted snapshot's gunner origin, placed off the gun's barrel and
-    /// the body's height a snapshot before, matches in the plane.
+    /// The retail turret capture (cod2-turrets.md 10): the gunner's origin off the gun's barrel and
+    /// the body's height a snapshot before.
     #[test]
     fn a_remote_gunner_stands_where_retail_placed_him() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -521,8 +496,6 @@ mod tests {
         assert!(checked > 100 && moved >= 3, "{checked} {moved}");
     }
 
-    /// An armed body's `tag_flash` is its muzzle: ahead of it at about
-    /// chest height, turned with its yaw.
     #[test]
     fn an_armed_body_reports_its_muzzle() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -555,9 +528,7 @@ mod tests {
         assert!(scene.tags.is_empty());
     }
 
-    /// An armed body's `tag_flash` pose is its muzzle, pointing the way he
-    /// faces, and its `tag_brass` sits back along the gun; the stock world
-    /// flash played on that pose draws at the muzzle.
+    /// The stock world flash played on that pose draws at the muzzle.
     #[test]
     fn an_armed_body_poses_its_flash_and_brass_tags() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -609,8 +580,7 @@ mod tests {
         }
     }
 
-    /// A client whose state names no model draws its team's default; both
-    /// pose to finite bones, and a body that leaves is forgotten.
+    /// The team's default draws for a state that names no model.
     #[test]
     fn players_pose_with_and_without_a_named_character() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -656,9 +626,7 @@ mod tests {
         assert_eq!(scene.bodies.len(), 1);
     }
 
-    /// A fresh corpse new in the frame its client dies takes over the live
-    /// body (`CG_ResetEntity`'s tree clone), so it blends out of the live
-    /// clip; one whose client has no body drawn starts cold.
+    /// `CG_ResetEntity`'s tree clone; one whose client has no body drawn starts cold.
     #[test]
     fn fresh_corpse_takes_over_its_clients_body() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

@@ -213,6 +213,13 @@ and `walker_draws_its_view_weapon`; the zones' census is
   world's fov. INFERRED (the weapon position step,
   `BG_CalculateWeaponAngles`, `BG_CalculateWeaponPosition_Sway`,
   `DiffTrack`).
+- These numbers of the gun's place are INFERRED, no `iw3mp.exe` address
+  read for any: the move offset and turn ease by at least 0.1 a second,
+  `DiffTrack` lands within 0.001 of its goal, the sway reads the view's
+  turn per 60th of a second, the move offset and turn fade out over the
+  sight's first half, the idle drift's size is 80 without a weapon value
+  and its shape three waves, and the lean rolls the gun by -2 times its
+  fraction.
 - The bob: the cycle `bobCycle / 255 * 2 pi + 2 pi`, plus pi / 4, the
   speed `xyspeed * 0.16`, the vertical and horizontal factors capped at
   10, the roll's at the cycle less 0.4712 and 1.5 times the speed, then

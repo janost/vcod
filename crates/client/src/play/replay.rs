@@ -1,18 +1,10 @@
-//! Retail captures replayed through the client's per-frame event path,
-//! headless: the prediction (`Predictor::predict`), the event collection and
-//! its dedup (`events::frame_events`), the kick (`events::view_kicks`), the
-//! effects (`fx::registry::resolve`) and the sounds (`audio::cues::resolve`),
-//! each called as the frame in `live_frame.rs` calls it. Every shot has to play
-//! once: one fire event, one flash, one fire sound, one kick.
+//! Retail captures replayed through the client's per-frame event path, headless, each step called
+//! as the frame in `live_frame.rs` calls it. Every shot has to play once: one fire event, one
+//! flash, one fire sound, one kick.
 //!
-//! The own-body replays read a `--save-slope` capture's cmds and snapshots
-//! in arrival order, one frame per cmd, and compare what played with the
-//! events each snapshot brought (`ev=`). They need the paks: the UO autofire
-//! capture the UO install's (`COD_DIR` at it), else 1.1's mp_carentan and
-//! mp44, whose fire and kick keys are UO's (coduo-movement.md 15); the 1.1
-//! moves capture a 1.1 install. The follow replays decode the committed
-//! snapshot captures and need nothing; the 1.1 one resolves its flashes
-//! and fire sounds only with a 1.1 install's weapon files.
+//! The own-body replays read a `--save-slope` capture, one frame per cmd, and need the paks of its
+//! game; the UO autofire capture also plays on 1.1's mp_carentan and mp44, whose fire and kick keys
+//! are UO's (coduo-movement.md 15). The follow replays need no install.
 
 use std::collections::{BTreeMap, HashMap};
 use vcod_common::net::Msec;
@@ -40,7 +32,6 @@ use crate::hud::player::{DamageFeedback, DamageIndicators};
 static SLOPE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../server/tests/fixtures/playerstate");
 
-/// What a replay played.
 #[derive(Default, Debug)]
 struct Tally {
     /// Events played, by 1.1 id.
@@ -59,8 +50,7 @@ struct Tally {
     unknown: BTreeMap<i32, usize>,
     /// Sound cues started, by the event id that started them.
     cues: BTreeMap<i32, usize>,
-    /// Hits fed to the kick, the flash and the icons, and those taken on
-    /// a mounted gun.
+    /// Hits fed to the kick, the flash and the icons, and those taken on a mounted gun.
     hits: usize,
     mounted_hits: usize,
 }
@@ -198,8 +188,7 @@ impl<'a> Client<'a> {
     }
 }
 
-/// One event through the effects and the sounds, as the frame's event loop
-/// runs it.
+/// As the frame's event loop runs it.
 fn dispatch(t: &mut Tally, ev: &GameEvent, ctx: &ResolveCtx, cue_ctx: &CueCtx) {
     *t.played.entry(ev.event).or_default() += 1;
     let resolved = registry::resolve(ev, ctx);
@@ -230,7 +219,6 @@ fn dispatch(t: &mut Tally, ev: &GameEvent, ctx: &ResolveCtx, cue_ctx: &CueCtx) {
     t.doubled += usize::from(flashes > 1 || sounds > calls);
 }
 
-/// The capture's map world as the client loads it.
 fn load_world(fs: &Pk3Fs, map: &str) -> CollisionWorld {
     let bsp_path = fs.resolve_map(map).expect("map in the mounted paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).expect("read the bsp")).expect("parse");
@@ -240,8 +228,7 @@ fn load_world(fs: &Pk3Fs, map: &str) -> CollisionWorld {
     world
 }
 
-/// A `--save-slope` capture replayed as our own body, one frame per cmd:
-/// what played, and the events the snapshots brought by id.
+/// One frame per cmd: what played, and the events the snapshots brought by id.
 fn replay_own(
     p: &'static Cod1Wire,
     file: &str,
@@ -252,8 +239,7 @@ fn replay_own(
     (t, brought)
 }
 
-/// `replay_own` with the predictor's world on `arith`, and the
-/// predictor's corrections (`Predictor::corrections`).
+/// With the predictor's world on `arith`; also returns the predictor's corrections.
 fn replay_own_as(
     p: &'static Cod1Wire,
     file: &str,
@@ -311,8 +297,6 @@ fn replay_own_as(
     (client.tally, brought, client.predictor.corrections)
 }
 
-/// Every shot of an own-body replay played once, with its flash, its
-/// sound and its kick.
 fn assert_each_shot_once(name: &str, t: &Tally, brought: &BTreeMap<i32, usize>, shots: usize) {
     println!("{name}: {t:?}");
     let fires: usize = brought
@@ -333,10 +317,8 @@ fn assert_each_shot_once(name: &str, t: &Tally, brought: &BTreeMap<i32, usize>, 
     );
 }
 
-/// United Offensive's mp44 held from the hip, held down the sight, then
-/// tapped (`--probe-autofire`, moves_ab's `AUTOFIRE_UO`): 29 rounds, each
-/// once. Reading the predicted ring in UO's ids played every round twice
-/// (coduo-movement.md 15).
+/// Held from the hip, held down the sight, then tapped (`--probe-autofire`). Read in the wrong ids
+/// the predicted ring plays every round twice (coduo-movement.md 15).
 #[test]
 fn a_uo_autofire_capture_plays_each_shot_once() {
     let Some(fs) = vcod_common::testing::uo_fs().or_else(vcod_common::testing::stock_fs) else {
@@ -351,9 +333,8 @@ fn a_uo_autofire_capture_plays_each_shot_once() {
     assert_each_shot_once("autofire-uo", &t, &brought, 29);
 }
 
-/// UO's own mg30cal deployed and fired (coduo-movement.md 7.1): it has no
-/// `fireSound`, so each predicted shot is heard only through the fire loop
-/// it arms. Predicted events that read as no player body armed none.
+/// mg30cal has no `fireSound`, so each predicted shot is heard only through the fire loop it arms
+/// (coduo-movement.md 7.1).
 #[test]
 fn a_uo_bipod_capture_arms_the_fire_loop_on_each_own_shot() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -374,8 +355,7 @@ fn a_uo_bipod_capture_arms_the_fire_loop_on_each_own_shot() {
     assert_eq!(t.fire_loops, 5, "{t:?}");
 }
 
-/// 1.1's movement script (moves_ab's `moves-1.1`): jumps, landings, stance
-/// changes and eight carbine shots, every event once.
+/// moves_ab's `moves-1.1`: jumps, landings, stance changes and eight carbine shots.
 #[test]
 fn a_1_1_moves_capture_plays_each_event_once() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -390,13 +370,8 @@ fn a_1_1_moves_capture_plays_each_event_once() {
     assert_each_shot_once("moves-1.1", &t, &brought, 8);
 }
 
-/// The own-body captures predicted as the Windows client computes
-/// (`Arith::Msvc`) against the same replay on the Linux server's
-/// arithmetic. Every capture was taken against a Linux server, so the
-/// client's build corrects more often in the last bits (1.5 moves 13 to 46,
-/// UO sprint 114 to 125, 1.1 moves 5 to 8 on 2026-10-17): ties the retail
-/// client loses too (cod15-movement.md 8). No correction it draws, one
-/// past `MISS_EPSILON`, may be added.
+/// The captures come off Linux servers, so `Arith::Msvc` corrects more often in the last bits, as
+/// the retail client does (cod15-movement.md 8). No correction past `MISS_EPSILON` may be added.
 #[test]
 fn the_windows_build_draws_no_new_correction() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -434,18 +409,16 @@ fn the_windows_build_draws_no_new_correction() {
     assert!(worse.is_empty(), "{worse:?}");
 }
 
-/// The 1.1 ids of a ring's new slots, `prev..cur` (`eventSequence` counts
-/// after the write).
+/// `eventSequence` counts after the write.
 fn new_slots(p: &Cod1Wire, prev: i32, cur: i32, slot: impl Fn(String) -> i32) -> Vec<i32> {
     (prev..prev + ((cur - prev) & 0xff).min(4))
         .map(|i| (p.event_to_v1)(slot(format!("events[{}]", i & 3))))
         .collect()
 }
 
-/// A committed snapshot capture decoded and played frame by frame with no
-/// prediction: a follower's view as the client draws it, and a seated
-/// body's own ring as a prediction miss plays it, off the snapshot. Checks
-/// the fire events played against the rings' own count.
+/// A committed snapshot capture played frame by frame with no prediction: a follower's view, or a
+/// seated body's own ring as a prediction miss plays it. Checks the fire events played against the
+/// rings' own count.
 fn replay_capture(p: &'static Cod1Wire, tag: &str, weapons: &[Option<WeaponDef>]) -> Tally {
     let gs = vcod_common::testing::fixture_gamestate(p, &format!("net/gamestate{tag}.bin"));
     let mut client = Client::new(p, gs.client_num, weapons, &gs.configstrings);
@@ -493,8 +466,7 @@ fn replay_capture(p: &'static Cod1Wire, tag: &str, weapons: &[Option<WeaponDef>]
     t
 }
 
-/// The UO captures' weapons: the UO install's files, else the keys
-/// `registry::uo_captures` copied out of them.
+/// The UO install's files, else the keys `registry::uo_captures` copied out of them.
 fn uo_weapons(tag: &str) -> Vec<Option<WeaponDef>> {
     match vcod_common::testing::uo_fs() {
         Some(fs) => {
@@ -508,8 +480,7 @@ fn uo_weapons(tag: &str) -> Vec<Option<WeaponDef>> {
     }
 }
 
-/// Each fire event of the UO captures `tags` played and kicked once,
-/// flashing and sounding at most once, and no event the client cannot place.
+/// Each fire event flashes and sounds at most once, and no event is one the client cannot place.
 fn check_uo_captures(tags: &[&str]) {
     for tag in tags {
         let weapons = uo_weapons(tag);
@@ -535,9 +506,8 @@ fn the_uo_jeep_and_turret_captures_play_each_shot_once() {
     check_uo_captures(&["-uo-jeep", "-uo-turret"]);
 }
 
-/// A mounted MG's rounds ride the turret's ring, and `CG_FireWeapon` kicks
-/// only for the body the view rides (uo cgame 0x30047d20, 1.1's
-/// 0x30038bca): the followed gunner's 148 rounds kick nothing.
+/// The rounds ride the turret's ring, and `CG_FireWeapon` kicks only for the body the view rides
+/// (uo cgame 0x30047d20, 1.1's 0x30038bca).
 #[test]
 fn a_followed_mounted_gunner_is_not_kicked() {
     let t = replay_capture(&PROTOCOL_V22, "-uo-turret", &uo_weapons("-uo-turret"));
@@ -554,12 +524,8 @@ fn the_uo_foot_captures_play_each_shot_once() {
     check_uo_captures(&["-uo", "-uo-flame", "-uo-satchel", "-uo-smoke"]);
 }
 
-/// The followed gunner of `*-uo-turret.bin` through UO's turret view (uo
-/// cgame 0x30041550). Its playerstate rides the gun with `viewlocked` 0, so
-/// only UO's gate finds it; the view held inside the gun's arcs is the
-/// barrel the server sent on every mounted snapshot, the playerstate's own
-/// pitch running 20 degrees past the top arc at 28250 included; and the eye
-/// shakes on the snapshots that fire.
+/// uo cgame 0x30041550. `viewlocked` is 0 here, so only UO's gate finds the gun; the playerstate's
+/// own pitch runs 20 degrees past the top arc.
 #[test]
 fn a_followed_uo_gunner_sees_down_the_gun() {
     use crate::turret::{self, MsvcRand, UoArcs};
@@ -618,11 +584,8 @@ fn a_followed_uo_gunner_sees_down_the_gun() {
     assert!(firing > 20, "{firing}");
 }
 
-/// The jeep driver of `*-uo-jeep.bin` through the weapon binds' gates
-/// (cod11-hud-protocol.md, "Weapon slots"): the own-view bit is `cg.snap`'s,
-/// so on the frames between the first spawned snapshot (14100) and the one
-/// before it the binds still refuse; in the driver's seat (from 16150)
-/// `weaponslot` refuses on either snapshot's seat fields.
+/// cod11-hud-protocol.md, "Weapon slots": the first spawned snapshot is at 14100, the driver's seat
+/// from 16150.
 #[test]
 fn the_jeep_drivers_binds_wait_for_cg_snap() {
     use super::input::{Action, Held, PlayInput};
@@ -657,35 +620,23 @@ fn the_jeep_drivers_binds_wait_for_cg_snap() {
     assert!(seated > 20, "{seated} seated pairs");
 }
 
-/// The Panzer IV's three shells strike the seated driver of
-/// `*-uo-shellveh.bin`: each new `damageEvent` kicks and flashes once, off
-/// the playerstate the frame draws, in a seat where no HUD gun steps.
+/// A Panzer IV's three shells strike the driver of `*-uo-shellveh.bin`.
 #[test]
 fn a_seated_drivers_hits_each_feed_the_damage_once() {
     let t = replay_capture(&PROTOCOL_V22, "-uo-shellveh", &[]);
     assert_eq!(t.hits, 3);
 }
 
-/// The own playerstate of `*-turret-hit.bin` (1.1d, mp_carentan's MG42
-/// under `client-probes/probe_turret`, an allied `--save-hit` probe with
-/// `m1carbine_mp` shooting the mounted gunner from behind; recipe in
-/// cod11-turrets.md 14.3): the first round lands on the mounted gunner
-/// (`EV_PAIN` at 23150) and kicks and flashes once on the gun; the second
-/// kills him off it at 23350 and feeds no damage.
+/// `*-turret-hit.bin` (cod11-turrets.md 14.3): the round at 23150 lands on the mounted gunner, the
+/// one at 23350 kills him off the gun and feeds no damage.
 #[test]
 fn a_mounted_gunners_hit_feeds_the_damage_once() {
     let t = replay_capture(&PROTOCOL_V1, "-turret-hit", &[]);
     assert_eq!((t.hits, t.mounted_hits), (1, 1));
 }
 
-/// `*-follow-1.1.bin` (1.1d, mp_carentan dm under
-/// `client-probes/probe_passthru` with `probe_teleport 1`): a spectator
-/// following an allied `--save-hit` shooter whose `m1carbine_mp` puts three
-/// rounds into an axis `--probe-target` 200 units ahead and kills him, then
-/// following the target through his respawn (recipe in
-/// cod11-spectator-follow.md 11.1). Each followed round
-/// plays, flashes, sounds and kicks once; with the paks the weapon file's
-/// flash and fire sound resolve for every one.
+/// `*-follow-1.1.bin` (cod11-spectator-follow.md 11.1): the shooter puts three rounds into a target
+/// and kills him, then the view follows the target through his respawn.
 #[test]
 fn a_1_1_follow_capture_plays_each_shot_once() {
     let tag = "-follow-1.1";
@@ -701,12 +652,8 @@ fn a_1_1_follow_capture_plays_each_shot_once() {
     let t = replay_capture(&PROTOCOL_V1, tag, &weapons);
     assert!(t.unknown.is_empty(), "unknown events {:?}", t.unknown);
     assert_eq!(t.doubled, 0, "fire events flashed or sounded twice");
-    // 17 rounds and the clip's last (161), a reload (152), 21 impacts (three
-    // on the target's torso, 18 on the grass past him), two pains with no
-    // sound (cod11-sound-system.md's `EV_PAIN` row) and the kill's
-    // obituary. No `EV_NONE`: the switch onto the respawned target
-    // (sequence 19 to 0) plays none of his empty slots, as retail's compare
-    // (cod11-spectator-follow.md 11.1).
+    // 21 impacts, the kill's obituary, two pains with no sound (cod11-sound-system.md's `EV_PAIN`
+    // row). The switch to the respawned target plays none of his empty slots.
     let expected = BTreeMap::from([(152, 1), (159, 17), (161, 1), (174, 21), (187, 2), (201, 1)]);
     assert_eq!(t.played, expected);
     assert_eq!((t.fires, t.kicks), (18, 18));
@@ -719,10 +666,8 @@ fn a_1_1_follow_capture_plays_each_shot_once() {
     }
 }
 
-/// The UO sprint capture's playerstate ring, six events a snapshot, wraps
-/// on the 8-bit wire twice (252 to 2). Drained as a follower drains it, each
-/// of the 91 frames that brought four or more plays a full ring of four,
-/// and the two across the wrap play none: retail's raw compare (cod11-spectator-follow.md 11.1).
+/// Six events a snapshot, wrapping 252 to 2 twice: retail's raw compare (cod11-spectator-follow.md
+/// 11.1).
 #[test]
 fn a_followed_ring_plays_nothing_across_retails_wire_wrap() {
     let p = &PROTOCOL_V22;
@@ -760,9 +705,8 @@ fn a_followed_ring_plays_nothing_across_retails_wire_wrap() {
     assert_eq!(full, 91, "frames that brought four or more");
 }
 
-/// Every grenade or rocket explode a capture's entity rings carry, once per
-/// missile, against what the client's frame played and how many effects
-/// those plays spawned.
+/// The explodes the capture's entity rings carry, once per missile, the plays of the client's frame
+/// and the effects those spawned.
 fn explodes(p: &'static Cod1Wire, tag: &str, fs: Option<&Pk3Fs>) -> (usize, usize, usize) {
     use vcod_common::net::event_ids::{EV_GRENADE_EXPLODE, EV_ROCKET_EXPLODE};
     let explode = |e: i32| matches!(e, EV_GRENADE_EXPLODE | EV_ROCKET_EXPLODE);
@@ -808,9 +752,7 @@ fn explodes(p: &'static Cod1Wire, tag: &str, fs: Option<&Pk3Fs>) -> (usize, usiz
     (exploded.len(), played, spawns)
 }
 
-/// Retail's own frags and panzerfaust shells, watched: each missile's
-/// explode plays once and spawns one effect, the impact table's row for its
-/// surface (cod11-events-and-fx.md, "One effect per explode").
+/// cod11-events-and-fx.md, "One effect per explode".
 #[test]
 fn each_retail_explode_plays_one_effect() {
     let fs = vcod_common::testing::game_fs_11();
@@ -825,12 +767,8 @@ fn each_retail_explode_plays_one_effect() {
     }
 }
 
-/// The followed gunner of `*-15-turret.bin` (1.5b, mp_carentan's MG42,
-/// `client-probes/probe_turret`) through 1.5's turret view (1.5 cgame
-/// 0x300348c0). The gun sends its arcs from its first manned frame, and
-/// the view held inside them is the barrel the server sent on every
-/// mounted snapshot, the playerstate's pitch 20 degrees past the top arc
-/// on the mount included; `viewlocked` 2 marks the frames that fired.
+/// 1.5 cgame 0x300348c0. The gun sends its arcs from its first manned frame; the playerstate's
+/// pitch is 20 degrees past the top arc on the mount.
 #[test]
 fn a_followed_1_5_gunner_sees_down_the_gun() {
     use crate::turret::{self, MsvcRand, UoArcs};
@@ -880,10 +818,8 @@ fn a_followed_1_5_gunner_sees_down_the_gun() {
     assert!(firing > 50, "{firing}");
 }
 
-/// The followed gunner's rounds in `*-15-turret.bin` (1.5b): every world
-/// impact names the gun (298), `Bullet_Fire`'s inflictor, never the gunner
-/// (cod11-turrets.md 6.3), so a client watching from elsewhere draws the
-/// tracer off the gun's own `tag_flash` (1.5 cgame 0x3003ab90).
+/// 298 impacts (cod11-turrets.md 6.3): a client watching from elsewhere draws the tracer off the
+/// gun's own `tag_flash` (1.5 cgame 0x3003ab90).
 #[test]
 fn a_1_5_turret_rounds_impacts_name_the_gun() {
     use vcod_common::net::flags::ET_TURRET;

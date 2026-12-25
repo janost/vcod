@@ -1,10 +1,6 @@
-//! 1.7's server browser behind `pc_join_unranked` (cod4-handshake.md 12):
-//! three lists as `ui_netSource` numbers them, Local (a `getinfo`
-//! broadcast to 28960..28963), Internet (the master's `getserversResponse`)
-//! and Favorites (`servercache.dat`); every listed server pinged with
-//! `getinfo xxx` a few a frame; `getstatus` for the server info popup.
-//! Nothing blocks a frame: the socket, the master's resolve and the
-//! broadcast are the front end's [`ServerScan`].
+//! 1.7's server browser behind `pc_join_unranked` (cod4-handshake.md 12): Local, Internet and
+//! Favorites. Nothing blocks a frame: the socket, the master's resolve and the broadcast are the
+//! front end's [`ServerScan`].
 
 use std::net::{Ipv4Addr, SocketAddrV4};
 #[cfg(test)]
@@ -107,8 +103,7 @@ pub struct Browser {
     save_told: bool,
     /// What to tell the player ([`Browser::take_failure`]).
     failure: Option<String>,
-    /// When the master asked by the last Internet refresh is given up;
-    /// `None` once it answered.
+    /// When the master asked by the last Internet refresh is given up.
     master_due: Option<Instant>,
     /// What the refresh line says of a refresh that listed nothing.
     trouble: Option<&'static str>,
@@ -155,9 +150,8 @@ impl Default for Browser {
 }
 
 impl Browser {
-    /// A browser over `cache`, read now as `LAN_LoadCachedServers` reads
-    /// it at UI start: the Internet list and the favourites. A file that is
-    /// not one, or that cannot be read, is never written.
+    /// A browser over `cache` (`LAN_LoadCachedServers`). A file that is no cache, or that cannot be
+    /// read, is never written.
     pub fn with_cache(cache: PathBuf) -> Browser {
         let mut b = Browser::default();
         let file = match read_cache(&cache) {
@@ -189,12 +183,9 @@ impl Browser {
         &self.lists[source as usize]
     }
 
-    /// `UI_StartServerRefresh` (0x54aaf0): a full refresh marks every
-    /// server of the source and forgets its pings (`LAN_ResetPings`), then
-    /// Local broadcasts (`localservers`, clearing the list first), Internet
-    /// asks the master (`globalservers 0 6 full empty`, the list kept and
-    /// added to), and Favorites only pings. A quick refresh
-    /// (`full` false) only forgets the pings.
+    /// `UI_StartServerRefresh` (0x54aaf0): a full refresh asks for the source's servers again
+    /// (Local's list is cleared first, the Internet's added to); a quick one (`full` false) only
+    /// forgets the pings.
     pub fn refresh(&mut self, source: Source, full: bool) {
         let now = browser_now();
         self.dirty = true;
@@ -274,8 +265,7 @@ impl Browser {
         }
     }
 
-    /// `CL_UpdateVisiblePings`: up to `pings_per_frame` `getinfo xxx`s to
-    /// marked servers with no ping and none in flight.
+    /// `CL_UpdateVisiblePings`: marked servers with no ping and none in flight.
     fn send_pings(&mut self, now: Instant) -> usize {
         let src = self.source as usize;
         let n = self.pings_per_frame;
@@ -301,8 +291,7 @@ impl Browser {
         targets.len()
     }
 
-    /// The refresh is done; a Favorites refresh saves what the
-    /// favourites answered.
+    /// The refresh is done; a Favorites refresh saves what the favourites answered.
     fn finish(&mut self) {
         self.refreshing = false;
         if self.source == Source::Favorites {
@@ -345,9 +334,8 @@ impl Browser {
         }
     }
 
-    /// `CL_ServerInfoPacket` (0x470ce0): another protocol is dropped; the
-    /// server of the source being pinged takes the info and its ping; a
-    /// Local answer from a server not listed is added, up to 128.
+    /// `CL_ServerInfoPacket` (0x470ce0): another protocol is dropped; a Local answer from a server
+    /// not listed adds it, up to 128.
     fn info_response(&mut self, from: SocketAddrV4, text: &str, now: Instant) {
         let text = text.trim_start_matches('\n');
         if info_protocol(text) != PROTOCOL as i32 {
@@ -422,9 +410,8 @@ impl Browser {
         self.save();
     }
 
-    /// `LAN_SaveServersToCache`'s favourites over the file's old bytes:
-    /// vcod leaves the Internet block as retail last wrote it. The file is
-    /// replaced whole through a temp file, as CoD1's is.
+    /// `LAN_SaveServersToCache`'s favourites; the Internet block stays as retail last wrote it. The
+    /// file is replaced whole through a temp file.
     pub fn save(&mut self) {
         if let Err(e) = self.write_favorites() {
             self.save_failed(&e);
@@ -447,8 +434,7 @@ impl Browser {
     }
 }
 
-/// The server cache's bytes, `None` when there is none; an error for a
-/// file that cannot be read or is no 1.7 cache.
+/// `None` when there is none; an error for a file that cannot be read or is no 1.7 cache.
 fn read_cache(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     let file = files::read_if_any(path)?;
     match file.as_deref().map(ServerCache::read) {
@@ -494,9 +480,8 @@ pub const UI_DVARS: [(&str, &str); 15] = [
 /// vcod's own dvar, no retail one: 1 (the default) lists CoD4x servers,
 /// 0 leaves them out of every list. A shell cvar, archived.
 pub const SHOW_COD4X: &str = "ui_browserShowCoD4x";
-/// What a CoD4x row's name column starts with: vcod joins one only when it
-/// does not authenticate clients, which no answer shows
-/// (cod4x-protocol.md 14, 18.4).
+/// Marks a CoD4x row: vcod joins one only when it does not authenticate clients, which no answer
+/// shows (cod4x-protocol.md 14, 18.4).
 const COD4X_TAG: &str = "[CoD4x] ";
 
 /// A dvar the browser's menus own: drawn and set though vcod has no cvar.
@@ -524,9 +509,8 @@ const MONTHS: [&str; 12] = [
 ];
 /// `ui_netSource`'s names (0x723df0).
 const SOURCES: [&str; 3] = ["EXE_LOCAL", "EXE_INTERNET", "EXE_FAVORITES"];
-/// The status popup's labelled keys, in the order they lead the list,
-/// and how each value reads: 0 as sent, 1 yes or no, 2 a game type,
-/// 3 a map (0x723e00).
+/// The status popup's labelled keys in list order, and how each value reads: 0 as sent, 1 yes or
+/// no, 2 a game type, 3 a map (0x723e00).
 const STATUS_KEYS: [(&str, &str, u8); 25] = [
     ("sv_hostname", "@EXE_SV_INFO_SERVERNAME", 0),
     ("address", "@EXE_SV_INFO_ADDRESS", 0),
@@ -572,8 +556,8 @@ pub struct JoinRequest {
     pub password: String,
 }
 
-/// The browser's display state: the rows shown (indexes into the
-/// source's list), the picked server, the sort and the join asked for.
+/// The rows shown (indexes into the source's list), the picked server, the sort and the join asked
+/// for.
 #[derive(Clone, Debug, Default)]
 pub struct Display {
     pub rows: Vec<usize>,
@@ -601,8 +585,7 @@ struct Shown {
     pure: bool,
     dedicated: bool,
     modded: i32,
-    /// Friendly fire, kill cam, hardcore, old school, PunkBuster: a value
-    /// below 0 takes any.
+    /// Friendly fire, kill cam, hardcore, old school, PunkBuster: a value below 0 takes any.
     exact: [i32; 5],
     cod4x: bool,
     gametype: Option<String>,
@@ -632,8 +615,6 @@ impl ScriptMenus {
         out
     }
 
-    /// The browser's work for a frame: replies read, pings sent, the
-    /// display rebuilt.
     pub fn pump_browser(&mut self, now: Instant) {
         if self.browser.status.is_some() && !self.is_open(STATUS_MENU) {
             self.browser.status = None;
@@ -662,7 +643,6 @@ impl ScriptMenus {
         Source::of(atoi(&self.dvar("ui_netSource").unwrap_or_default()))
     }
 
-    /// The servers of the current source, as shown.
     #[cfg(test)]
     pub fn shown_servers(&self) -> Vec<&Server> {
         let list = self.browser.list(self.net_source());
@@ -692,9 +672,8 @@ impl ScriptMenus {
         self.display.selected = server.map(|s| s.rec.addr);
     }
 
-    /// Every server list box picks the picked server's row. Its first row
-    /// moves along while the pick was in view, as retail's does (0x5488a5),
-    /// or goes to the `top`, and never past the last page.
+    /// Every server list box picks the picked server's row. Its first row moves along while the
+    /// pick was in view, as retail's does (0x5488a5), or goes to the `top`.
     fn follow_selection(&mut self, top: bool) {
         let (picked, len) = (self.selected_row(), self.display.rows.len());
         for m in self.below.iter_mut().chain(self.open.as_mut()) {
@@ -731,11 +710,9 @@ impl ScriptMenus {
             .and_then(|i| self.lists.gametypes.get(i))
     }
 
-    /// `UI_BuildServerDisplayList` (0x5472b0): the source's marked rows
-    /// with a ping (any favourite), through the filter dvars, sorted.
-    /// vcod also leaves out CoD4x servers when [`SHOW_COD4X`] is 0
-    /// (cod4x-protocol.md 18.4). The first server shown is picked while none
-    /// is; built again only when a server or a filter changed.
+    /// `UI_BuildServerDisplayList` (0x5472b0): the marked rows with a ping (any favourite) that
+    /// pass the filters, sorted. CoD4x servers stay out when [`SHOW_COD4X`] is 0. Built again only
+    /// when a server or a filter changed.
     pub(super) fn build_display(&mut self) {
         let src = self.net_source();
         let d = |n: &str| atoi(&self.dvar(n).unwrap_or_default());
@@ -927,9 +904,7 @@ impl ScriptMenus {
         }
     }
 
-    /// The status popup's rows, four columns each (`UI_BuildServerStatus`
-    /// 0x548160): the address and the info, the labelled keys first in
-    /// their table's order, a blank row and the header, then the players.
+    /// The status popup's rows, four columns each (`UI_BuildServerStatus` 0x548160).
     fn status_rows(&self) -> Vec<[String; 4]> {
         let Some((addr, Some(st))) = &self.browser.status else {
             return Vec::new();
@@ -1130,8 +1105,7 @@ impl ScriptMenus {
                 {
                     let row = self.selected_row();
                     self.browser.remove_favorite(addr);
-                    // The row that takes its place is picked, as retail's
-                    // row number stays.
+                    // As retail's row number stays.
                     self.build_display();
                     let last = self.display.rows.len().saturating_sub(1);
                     self.select_row(row.unwrap_or(0).min(last));
@@ -1212,11 +1186,8 @@ pub(crate) fn browser_now() -> Instant {
     Instant::now()
 }
 
-/// vcod-server's CoD4 `war` on mp_crash on a loopback port, served on a
-/// thread for tests (the browser's, the front end's) until it is dropped:
-/// `password` its `g_password`; [`TestServer::command`] sends client 0 a
-/// server command. The server runs on a `sim` clock the starting thread
-/// is put on, so only that thread's sleeps (`clk_sleep`) move it and a
+/// vcod-server's CoD4 `war` on mp_crash, served on a thread until it is dropped. It runs on a `sim`
+/// clock the starting thread is put on, so only that thread's sleeps (`clk_sleep`) move it and a
 /// loaded machine cannot starve the server past a client's wait.
 #[cfg(test)]
 pub(crate) struct TestServer {
@@ -1303,8 +1274,7 @@ mod tests {
 
     const SIZE: (f32, f32) = (640.0, 480.0);
 
-    /// The front end's menus: `ui_mp`'s over the HUD zones, as the main
-    /// menu loads them, with the zones' game types, maps and strings.
+    /// `ui_mp`'s menus over the HUD zones, as the main menu loads them.
     fn front_end(hud: &Cod4Hud) -> ScriptMenus {
         let (defs, tables) = hud.script_menus().unwrap();
         let mut m = ScriptMenus::new(Join::default());
@@ -1334,13 +1304,9 @@ mod tests {
         click_at(m, gs, [p[0] + 2.0, p[1] - 4.0])
     }
 
-    /// Pumps the browser a frame at a time until `done` or 5 s pass, the
-    /// frame's sleep first: a Local reply read in the broadcast's own
-    /// millisecond has ping 0, which the display list hides (retail's
-    /// `time - start` at 0x470df3 has no `+ 1` either). The 5 s are on a
-    /// [`TestServer`]'s clock where one runs, and on the wall too: a
-    /// loopback helper thread (a fake master, the resolve) answers in
-    /// wall time.
+    /// Sleeps first: a Local reply read in the broadcast's own millisecond has ping 0, which the
+    /// display list hides, as retail's (0x470df3). The 5 s count on a [`TestServer`]'s clock and on
+    /// the wall: a loopback helper thread answers in wall time.
     fn pump_until(m: &mut ScriptMenus, done: impl Fn(&ScriptMenus) -> bool) -> bool {
         use crate::harness::{clk_now, clk_sleep};
         let (t0, wall) = (clk_now(), Instant::now());
@@ -1361,14 +1327,8 @@ mod tests {
         m.open().map_or("", |o| o.name.as_str())
     }
 
-    /// Join Game against vcod-server on loopback, through the zone's
-    /// `pc_join_unranked`: Local finds the server (its broadcast pointed
-    /// at the server's port), the row draws the cleaned host name, the
-    /// map's display name, `0 (6)`, the game type and a ping; Server Info
-    /// lists `getstatus`'s keys over the join menu and Esc uncovers it;
-    /// the password popup's field takes typed text into `password`; Join
-    /// asks the host to connect with it, and the server lets a client with
-    /// that password in and refuses one without.
+    /// Through the zone's `pc_join_unranked`, with Local's broadcast pointed at the server's port.
+    /// `0 (6)` is players and slots.
     #[test]
     fn cod4_join_game_lists_a_lan_server_and_joins_it_with_its_password() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1470,8 +1430,6 @@ mod tests {
         drop(server);
     }
 
-    /// A master that never answers is told once; one whose list came, or a
-    /// refresh the player stopped, is not.
     #[test]
     fn a_silent_master_is_told() {
         let t0 = browser_now();
@@ -1493,8 +1451,7 @@ mod tests {
         assert_eq!(b.take_failure(), None);
     }
 
-    /// [`JOIN_MENU`] with a list of four rows a page, open on `n`
-    /// favourites that answered, `10.0.0.0` first and slowest last.
+    /// `n` answered favourites, `10.0.0.0` first and slowest last, four rows a page.
     fn favourites(n: u8) -> ScriptMenus {
         use vcod_cod4::assets::ui::ListBox;
         use vcod_cod4::scriptmenu::{Layout, LayoutItem, ScriptMenu};
@@ -1548,9 +1505,7 @@ mod tests {
         assert!(m.browser_script(name, &args, &Gamestate::default(), &mut Vec::new()));
     }
 
-    /// The pick stays on its server while rows go in above it, its list box
-    /// row and the page with it, and Join joins that server, through the
-    /// PunkBuster popup too.
+    /// The page and the list box's row move with the pick.
     #[test]
     fn the_join_goes_to_the_server_picked() {
         let mut m = favourites(10);
@@ -1592,8 +1547,6 @@ mod tests {
         assert_eq!(m.list_state(0), (0, NO_ROW));
     }
 
-    /// New Favorite with a host name says that it looks the name up, then
-    /// how it went.
     #[test]
     fn a_favourite_by_host_name_is_looked_up() {
         let mut m = favourites(0);
@@ -1614,8 +1567,6 @@ mod tests {
         assert_eq!(m.browser.lists[2][0].rec.addr, home);
     }
 
-    /// The rows are built again only for a server or a filter that changed,
-    /// and the status popup's once for an answer.
     #[test]
     fn unchanged_rows_are_not_built_again() {
         let mut m = favourites(3);
@@ -1634,8 +1585,7 @@ mod tests {
         assert!(m.browser.status.is_none() && m.display.status.is_empty());
     }
 
-    /// The refresh line of a Local refresh nobody answers says so, on Local
-    /// alone and until the next refresh.
+    /// On Local alone, until the next refresh.
     #[test]
     fn an_empty_network_is_told() {
         let mut m = ScriptMenus::new(Join::default());
@@ -1650,8 +1600,7 @@ mod tests {
         assert_ne!(line(&m), NOBODY_LOCAL);
     }
 
-    /// A cache that is no CoD4 cache, or that cannot be read, keeps its
-    /// bytes when a favourite is added, also when it only broke since.
+    /// Also when the file only broke since.
     #[test]
     fn favourites_spare_a_cache_that_does_not_read() {
         let dir = tempfile::tempdir().unwrap();
@@ -1677,12 +1626,7 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"back");
     }
 
-    /// Favorites and Internet: New Favorite's popup takes an address,
-    /// `CreateFavorite` adds it, says so in `fav_message_popmenu` and
-    /// pings it; `servercache.dat` keeps it. The source steps to Internet,
-    /// whose refresh asks a fake master on loopback (`masterServerName`,
-    /// `masterPort`) for `getservers 6 full empty`; the server it lists
-    /// is pinged and shown.
+    /// The fake master is asked `getservers 6 full empty`.
     #[test]
     fn cod4_favorites_and_a_fake_masters_list() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1774,8 +1718,7 @@ mod tests {
         drop(server);
     }
 
-    /// A fake server on loopback: it answers `getinfo` with `info` until
-    /// `run` drops.
+    /// Answers `getinfo` with `info` until `run` drops.
     fn fake_server(
         info: &'static str,
         run: &std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -1802,12 +1745,8 @@ mod tests {
         (addr, h)
     }
 
-    /// CoD4x servers are listed and marked (cod4x-protocol.md 14, 18.4): a
-    /// fake master on loopback lists a stock 1.7 server (`kc\\1`) and a
-    /// CoD4x one (`shortversion\\x21`, `ki\\1`); Internet shows both, the
-    /// CoD4x row's name marked, and the killcam filter reads `ki` on it.
-    /// `ui_browserShowCoD4x` 0 leaves it out, there and in Local's
-    /// broadcast.
+    /// cod4x-protocol.md 14, 18.4: a stock 1.7 server sends `kc\\1`, a CoD4x one
+    /// `shortversion\\x21` and `ki\\1`.
     #[test]
     fn cod4_browser_lists_and_marks_cod4x_servers() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1901,11 +1840,8 @@ mod tests {
         let _ = (h1.join(), h2.join());
     }
 
-    /// A double-click on a PunkBuster server's row in Internet: the
-    /// list's `doubleClick` runs `JoinServer`, which opens
-    /// `joinpb_popmenu`, and the click's `Item_Action` then runs the list
-    /// item's own `action`, not an item of the popup (the playtest's
-    /// panic: item 58 of a 15-item menu).
+    /// The list's `doubleClick` opens `joinpb_popmenu`; the click's `Item_Action` then runs the
+    /// list item's own `action`, not an item of the popup.
     #[test]
     fn cod4_double_click_on_a_pb_server_opens_the_pb_popup() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1956,9 +1892,7 @@ mod tests {
         let _ = h.join();
     }
 
-    /// `joinpb_popmenu`'s message is `autowrapped` (static flag
-    /// 0x800000): it draws as lines inside the popup's 280-unit text
-    /// rect, not one line running off its right edge (the playtest).
+    /// `autowrapped` is static flag 0x800000; the text rect is 280 units wide.
     #[test]
     fn cod4_pb_popup_text_wraps_inside_the_popup() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1999,12 +1933,8 @@ mod tests {
         assert!(lines.windows(2).all(|l| l[1].1[1] > l[0].1[1]));
     }
 
-    /// The browser against a server outside the process
-    /// (`COD4_BROWSER_SERVER=ip:port`, retail `cod4_lnxded` in its
-    /// namespace): Local with its broadcast sent to that address's
-    /// `COD4_BROWSER_BROADCAST` (a broadcast address, ports 28960..28963)
-    /// or to the server itself finds it; Server Info lists its status.
-    /// Prints both lists.
+    /// `COD4_BROWSER_SERVER=ip:port` names the server; `COD4_BROWSER_BROADCAST` is where Local's
+    /// broadcast goes, else to the server itself. Prints both lists.
     #[test]
     #[ignore = "tool: set COD4_BROWSER_SERVER=ip:port"]
     fn cod4_browser_against_a_named_server() {
@@ -2053,11 +1983,7 @@ mod tests {
         }
     }
 
-    /// The join menu with a found server drawn offscreen through the
-    /// renderer's HUD pass, as the window draws it (lavapipe will do; no
-    /// adapter, no test): the server row's band holds lit text and the
-    /// hardware column its icon. `VCOD_C4_SHOTS=<dir>` writes the frame
-    /// as `join.tga`.
+    /// `VCOD_C4_SHOTS=<dir>` writes the frame as `join.tga`.
     #[test]
     fn cod4_join_menu_draws_offscreen() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {

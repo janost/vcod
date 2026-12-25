@@ -39,24 +39,19 @@ use vcod_common::xanim::{self, XAnim};
 /// How long a turret's anim state and a pending assembly survive unseen.
 const STATE_TTL_MS: i32 = 5000;
 
-/// New xmodel load+upload pairs per [`build_instances`] call. One costs
-/// 0.2-7ms, so several new loadouts in one frame would stall it by their sum.
+/// One new xmodel costs 0.2-7ms, so several new loadouts in one frame would stall it by their sum.
 const ASSEMBLY_LOAD_BUDGET_PER_FRAME: u32 = 1;
 
 /// `eFlags` bit that hides an entity's model.
 use vcod_common::net::flags::EF_NODRAW;
-/// `solid` of a brush model entity, whose `index` is then an inline model
-/// number rather than a model configstring slot
-/// (docs/research/cod11-movers.md, section 14).
 pub use vcod_common::net::flags::SOLID_BMODEL;
 use vcod_common::net::flags::{EF_IN_VEHICLE_V22, ET_VEHICLE_CORPSE_V22, ET_VEHICLE_V22};
 pub use vcod_common::net::flags::{
     ET_CORPSE, ET_GENERAL, ET_ITEM, ET_MISSILE, ET_MOVER, ET_PLAYER, ET_SCRIPTMOVER,
 };
 
-/// A UO rider whose seat holds no weapon of his own: every seat but a
-/// four-wheel's seat 3 (`BG_AllowPlayerWeaponAtVehiclePos` 0x30008210, read
-/// off the rider's `surfType` by 0x300058f0).
+/// Every seat but a four-wheel's seat 3 (`BG_AllowPlayerWeaponAtVehiclePos` 0x30008210, read off
+/// the rider's `surfType` by 0x300058f0).
 fn seat_unarmed(eflags: i32, surf_type: i32) -> bool {
     eflags & EF_IN_VEHICLE_V22 != 0 && !(surf_type >> 3 & 7 == 1 && surf_type & 7 == 3)
 }
@@ -71,23 +66,19 @@ pub enum EntityVisual {
     },
     /// A single unskinned xmodel.
     Model(String),
-    /// Dropped weapon: the raw `index`, 1-based into configstring 7. Resolved
-    /// to a `worldModel` in `build_instances`, which has `fs`.
+    /// Dropped weapon: the raw `index`, 1-based into configstring 7.
     Item(usize),
-    /// Flying missile: its `weapon`, 1-based into configstring 7, resolved to
-    /// that weapon's `projectileModel` in `build_instances`. The wire's
-    /// `index` is 0 on a retail grenade (docs/research/cod11-combat.md, 11.1).
+    /// Flying missile: its `weapon`, 1-based into configstring 7. The wire's `index` is 0 on a
+    /// retail grenade (docs/research/cod11-combat.md, 11.1).
     Missile(usize),
     /// Inline BSP submodel (`"*N"` configstring).
     Submodel(usize),
-    /// A mounted gun: its xmodel, and its `weapon` (1-based into
-    /// configstring 7) for the anims and the flash.
+    /// A mounted gun: its xmodel, and its `weapon` (1-based into configstring 7).
     Turret {
         model: String,
         weapon: usize,
     },
-    /// A United Offensive vehicle or its wreck: its xmodel, posed off the
-    /// snapshot pair by `vcod_common::vehiclepose`.
+    /// A United Offensive vehicle or its wreck: its xmodel.
     Vehicle(String),
     None,
 }
@@ -99,9 +90,8 @@ fn model_name(cs: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
-/// Splits configstring 7 into weapon file names. 1-based: `index` names
-/// `list[index - 1]`. Empty tokens are dropped so they never shift the numbering.
-/// `pub(crate)` for `hud::Hud::weapon_kill_icon`.
+/// Configstring 7's weapon file names, 1-based: `index` names `list[index - 1]`. Empty tokens are
+/// dropped so they never shift the numbering.
 pub(crate) fn split_weapon_list(list: &str) -> Vec<String> {
     list.split(' ')
         .filter(|s| !s.is_empty())
@@ -109,8 +99,7 @@ pub(crate) fn split_weapon_list(list: &str) -> Vec<String> {
         .collect()
 }
 
-/// A model entity's model slot: `index` on 1.1, `xmodel` on United
-/// Offensive, whose `G_DObjUpdate` writes that field instead
+/// `index` on 1.1, `xmodel` on United Offensive, whose `G_DObjUpdate` writes that field instead
 /// (docs/research/coduo-diff.md 22).
 fn dobj_model(ent: &EntityState, p: &Cod1Wire) -> i32 {
     if EsField::Xmodel.slot(p).is_some() {
@@ -238,17 +227,15 @@ pub struct Assembly {
     pub binds: vcod_common::skeleton::BindCache,
 }
 
-/// Loaded+uploaded player parts by xmodel name, shared across assemblies.
-/// Holds the `Model` too, because `Skeleton::build_grafted` re-reads bone
-/// data for every assembly combination. `None` is a failed part, never retried.
+/// By xmodel name, shared across assemblies, with the `Model` because `Skeleton::build_grafted`
+/// re-reads bone data for every combination. `None` is a failed part, never retried.
 type PartCache = HashMap<String, Option<(Rc<Model>, ModelHandle)>>;
 
-/// One attachment's model, graft tag and GPU handle, kept together so a
-/// dropped attachment never desyncs `Assembly::handles` from the model list.
+/// One attachment's model, graft tag and GPU handle, together so that a dropped attachment never
+/// desyncs `Assembly::handles` from the model list.
 type AttachmentPart = (Rc<Model>, Option<String>, ModelHandle);
 
-/// One assembly's load progress, advanced one part per [`AssemblyCache::resolve`]
-/// call. A slot is `None` until attempted, `Some(None)` once attempted and failed.
+/// A slot is `None` until attempted, `Some(None)` once it failed.
 struct PendingAssembly {
     body: String,
     attachments: Vec<(String, Option<String>)>,
@@ -258,8 +245,8 @@ struct PendingAssembly {
     last_touched_ms: i32,
 }
 
-/// Next part to load. A failed body dooms the assembly, so `Done` follows it
-/// without spending budget on the attachments.
+/// A failed body dooms the assembly, so `Done` follows it without spending budget on the
+/// attachments.
 enum NextPart {
     Body,
     Attachment(usize),
@@ -299,8 +286,8 @@ impl PendingAssembly {
     }
 }
 
-/// Assembled player models by (body, attachments) key, so entities sharing a
-/// loadout share GPU uploads and a skeleton. `None` is a body that failed to load.
+/// By (body, attachments) key, so entities sharing a loadout share GPU uploads and a skeleton.
+/// `None` is a body that failed to load.
 pub struct AssemblyCache {
     complete: HashMap<Vec<String>, Option<Rc<Assembly>>>,
     pending: HashMap<Vec<String>, PendingAssembly>,
@@ -325,9 +312,8 @@ impl AssemblyCache {
         key
     }
 
-    /// The cached assembly for `key`, or `None` while parts are outstanding.
-    /// A part already in `parts` is adopted for free; a new one costs one unit
-    /// of `budget`, and a spent budget ends the call.
+    /// `None` while parts are outstanding. A part already in `parts` is free; a new one costs one
+    /// unit of `budget`, and a spent budget ends the call.
     pub fn resolve(
         &mut self,
         key: &[String],
@@ -382,8 +368,8 @@ impl AssemblyCache {
         assembly
     }
 
-    /// Drops pending assemblies untouched for [`STATE_TTL_MS`]: the key changed
-    /// under them (weapon switch mid-load) or the entity left. Call once per frame.
+    /// Pending assemblies untouched for [`STATE_TTL_MS`]: the key changed under them (weapon switch
+    /// mid-load) or the entity left. Once per frame.
     pub fn prune_stale(&mut self, now_ms: i32) {
         self.pending
             .retain(|_, p| (now_ms - p.last_touched_ms).abs() < STATE_TTL_MS);
@@ -396,8 +382,7 @@ impl Default for AssemblyCache {
     }
 }
 
-/// Loads+uploads one part and caches the outcome in `parts`. `None` on failure,
-/// warned once here.
+/// `None` on failure, warned once here.
 fn load_part(
     parts: &mut PartCache,
     fs: &Pk3Fs,
@@ -448,8 +433,6 @@ fn finalize_assembly(pending: PendingAssembly) -> Option<Rc<Assembly>> {
     }))
 }
 
-/// Per-connection draw-path state: caches, the player animtree, clips, and one
-/// [`EntityAnim`] per animating entity.
 pub struct EntityScene {
     assemblies: AssemblyCache,
     parts: PartCache,
@@ -457,18 +440,15 @@ pub struct EntityScene {
     model_cache: HashMap<String, Option<ModelHandle>>,
     /// Weapon defs by CS 7 name. `None` is a failed load, warned once.
     weapon_cache: HashMap<String, Option<vcod_common::weapon::WeaponDef>>,
-    /// `ET_ITEM`/held-weapon failure reasons already logged, keyed by kind
-    /// and index or name.
+    /// Failure reasons already logged, keyed by kind and index or name.
     warned_items: HashSet<String>,
     /// `None` until the first frame with entities; `Some(None)` once the load
     /// failed, so it warns once and every player draws in bind pose.
     anims: Option<Option<PlayerAnims>>,
-    /// Player clips by tree-node name. `None` is a failed load (mods can name
-    /// anims their pk3s lack).
+    /// By tree-node name. `None` is a failed load (mods can name anims their pk3s lack).
     clips: HashMap<String, Option<Arc<XAnim>>>,
     states: HashMap<u32, EntityAnim>,
-    /// The last `cg.snap` the pass drew from: its message number and the
-    /// clients it listed ([`drop_departed`]).
+    /// The last `cg.snap` the pass drew from: its message number and the clients it listed.
     cg_snap: Option<(u32, Vec<u32>)>,
     /// Turret models by xmodel name. `None` is a failed load, warned once.
     turret_rigs: HashMap<String, Option<TurretRig>>,
@@ -480,14 +460,11 @@ pub struct EntityScene {
     last_render_ms: Option<i32>,
     /// `bg_swingSpeed`, which the caller keeps in step with the console.
     pub swing_speed: f32,
-    /// The view this frame draws, wire degrees, which a ridden UO gun turns
-    /// with (uo cgame 0x3001e9f0); the caller sets it before the pass.
+    /// The view this frame draws, wire degrees, which a ridden UO gun turns with (uo cgame
+    /// 0x3001e9f0). The caller sets it before the pass.
     pub view: Option<[f32; 3]>,
-    /// Where each entity with an xmodel drew this frame, for
-    /// [`EntityScene::tag_pose`].
     drawn: HashMap<u32, Drawn>,
-    /// Bind-pose bones of plain entity models by xmodel name, loaded on the
-    /// first tag asked of one. `None` is a failed load.
+    /// By xmodel name, loaded on the first tag asked of one. `None` is a failed load.
     model_rigs: HashMap<String, Option<ModelRig>>,
     /// Vehicle models by xmodel name. `None` is a failed load, warned once.
     vehicle_rigs: HashMap<String, Option<VehicleRig>>,
@@ -515,14 +492,12 @@ enum Rig {
     Vehicle(String),
 }
 
-/// One uploaded vehicle model and its skeleton.
 struct VehicleRig {
     handle: ModelHandle,
     skeleton: Skeleton,
 }
 
-/// One vehicle this frame: where it draws, its posed bones (model space)
-/// and the material clock.
+/// Where it draws, its posed bones (model space) and the material clock.
 struct VehicleFrame {
     model: String,
     pos: Vec3,
@@ -533,9 +508,8 @@ struct VehicleFrame {
 }
 
 impl VehicleFrame {
-    /// The vehicle at `pos` turned by `angles` (degrees), its controls lerped
-    /// from `cur` to `next` by `f`, then `own` (the client's own seat: the
-    /// steering wheel's ratio, the own gunner's gun) applied.
+    /// At `pos` turned by `angles` (degrees), its controls lerped from `cur` to `next` by `f`, then
+    /// `own` (the client's own seat: the steering wheel's ratio, the own gunner's gun).
     fn posed(
         skel: &Skeleton,
         model: String,
@@ -558,9 +532,8 @@ impl VehicleFrame {
     }
 }
 
-/// The steering wheel's roll a degree of steer on vehicle `num`: four
-/// times the steer when `cg.snap`'s player (`snap`, the older of the pair)
-/// drives it unsighted (cgame 0x30020b8b), 0.75 otherwise.
+/// The steering wheel's roll a degree of steer (cgame 0x30020b8b): four times the steer when
+/// `cg.snap`'s player (`snap`) drives vehicle `num` unsighted.
 fn steering_ratio(snap: &PlayerState, num: u32, p: &Cod1Wire) -> f32 {
     let driving = snap.get(p, PsField::EFlags) & EF_IN_VEHICLE_V22 != 0
         && snap.get(p, PsField::VehPos) == 1
@@ -572,18 +545,17 @@ fn steering_ratio(snap: &PlayerState, num: u32, p: &Cod1Wire) -> f32 {
     }
 }
 
-/// Whether `cg.snap`'s player (`snap`, the older of the pair) mans vehicle
-/// `num`'s second gun, whose gun then follows the view (cgame 0x300207c0).
+/// `cg.snap`'s player (`snap`) mans vehicle `num`'s second gun, which then follows the view (cgame
+/// 0x300207c0).
 fn own_gunner(snap: &PlayerState, num: u32, p: &Cod1Wire) -> bool {
     snap.get(p, PsField::EFlags) & EF_IN_VEHICLE_V22 != 0
         && snap.get(p, PsField::VehPos) == 2
         && snap.get(p, PsField::ViewlockedEntNum) == num as i32
 }
 
-/// Where a UO rider in seat `surf_type & 7` of `v` draws, and the seat his
-/// controllers and seat blend read: the seat tag as the vehicle is posed
-/// this frame, whose angles 0x30033a77 writes into the client info's
-/// `+0x3f4` (cgame 0x30032fe0). `None` where the seat has no tag.
+/// Where a UO rider in seat `surf_type & 7` of `v` draws: the seat tag as the vehicle is posed this
+/// frame (cgame 0x30032fe0), its angles in the client info's `+0x3f4` (0x30033a77). `None` where
+/// the seat has no tag.
 fn rider_frame(
     skel: &Skeleton,
     v: &VehicleFrame,
@@ -598,9 +570,8 @@ fn rider_frame(
     Some((at, r, body))
 }
 
-/// A drawn player's spine and `tag_origin` controls as the hook aims them:
-/// a live rider's off his seat (cgame 0x30004da0 on `eFlags` 0x100000),
-/// anyone else's off the swung body angles; `None` for a 1.1 gunner.
+/// A live rider's spine and `tag_origin` controls come off his seat (cgame 0x30004da0 on `eFlags`
+/// 0x100000), anyone else's off the swung body angles; `None` for a 1.1 gunner.
 fn body_controllers(
     rules: MoveRules,
     rider: Option<&BodySeat>,
@@ -627,24 +598,21 @@ fn bone_named(skel: &Skeleton, name: &str) -> Option<usize> {
         .position(|b| b.name.eq_ignore_ascii_case(name))
 }
 
-/// One uploaded turret model and its skeleton.
 struct TurretRig {
     handle: ModelHandle,
     skeleton: Skeleton,
     bindings: HashMap<String, AnimBinding>,
-    /// Bind positions of `tag_aim` and `tag_weapon` in model space, which
-    /// the gunner placement reads.
+    /// `tag_aim` and `tag_weapon` at the bind, model space.
     aim_tags: Option<(Vec3, Vec3)>,
 }
 
-/// One gun this frame: its world frame, the barrel's lerped `angles2`, and
-/// what the gunner placement needs off it.
+/// One gun this frame: its world frame, the barrel's lerped `angles2`, and what the gunner
+/// placement needs off it.
 struct GunFrame {
     pos: Vec3,
     rot: Quat,
     barrel: [f32; 3],
-    /// UO's ridden gun: its drawn pitch and yaw and the arcs the view is
-    /// held in.
+    /// UO's ridden gun: its drawn pitch and yaw and the arcs the view is held in.
     uo: Option<([f32; 2], turret::UoArcs)>,
     /// `tag_weapon` turned by the barrel, in model space.
     tag_weapon: Option<(Vec3, Quat)>,
@@ -660,8 +628,7 @@ struct TurretAnim {
 }
 
 impl EntityScene {
-    /// An effect's debris model (`fx::sim::FxModel`) by its `xmodel/...`
-    /// path, through the entity model cache.
+    /// An effect's debris model by its `xmodel/...` path, through the entity model cache.
     pub fn fx_model(
         &mut self,
         renderer: &mut Renderer,
@@ -672,18 +639,15 @@ impl EntityScene {
         resolve_model(&mut self.model_cache, renderer, fs, name)
     }
 
-    /// Entity `num`'s drawn origin this frame, the `lerpOrigin` CoD1's
-    /// `CG_PlayFxOnTag` hands syscall 0xe5 beside the bolt (cgame
-    /// 0x3001db80), which `cullrange` measures from.
+    /// The `lerpOrigin` `CG_PlayFxOnTag` hands syscall 0xe5 beside the bolt (cgame 0x3001db80),
+    /// which `cullrange` measures from.
     pub fn drawn_origin(&self, num: u32) -> Option<Vec3> {
         self.drawn.get(&num).map(|d| d.pos)
     }
 
-    /// `name` on entity `num` as drawn this frame, in the world: the
-    /// entity's drawn origin and rotation times the bone's posed frame,
-    /// what `PlayEffect`'s bolt reads (CoDMP.exe 0x49e8d0,
-    /// docs/research/efx-grammar.md R10). `None` for an entity not drawn
-    /// with an xmodel this frame or a model without the tag.
+    /// `name` on entity `num` as drawn this frame, in the world: what `PlayEffect`'s bolt reads
+    /// (CoDMP.exe 0x49e8d0, docs/research/efx-grammar.md R10). `None` for an entity not drawn with
+    /// an xmodel or a model without the tag.
     pub fn tag_pose(&mut self, fs: &dyn AssetSource, num: u32, name: &str) -> Option<TagPose> {
         let d = self.drawn.get(&num)?.clone();
         let (lp, lr) = match &d.rig {
@@ -742,10 +706,9 @@ impl EntityScene {
         })
     }
 
-    /// Loads the player animtree and uploads every xmodel the level's
-    /// configstrings register, as entity models and as player parts, at
-    /// the map load: not in the frame that first draws one
-    /// (cod11-client-soak.md). Returns the models uploaded.
+    /// At the map load, not in the frame that first draws a model (cod11-client-soak.md): the
+    /// player animtree and every xmodel the level's configstrings register. Returns the models
+    /// uploaded.
     pub fn prewarm(
         &mut self,
         renderer: &mut Renderer,
@@ -764,8 +727,6 @@ impl EntityScene {
             .skip(first)
             .filter_map(|s| model_name(s))
             .collect();
-        // A dropped weapon draws its file's world model, an ammo or health
-        // row its own (`EntityVisual::Item`).
         let cs7 = configstrings.get(7).map(String::as_str).unwrap_or("");
         for w in split_weapon_list(cs7) {
             if let Some(m) = resolve_weapon_def(&mut self.weapon_cache, fs, &w)
@@ -829,55 +790,49 @@ impl Default for EntityScene {
     }
 }
 
-/// One player's or corpse's playback state, kept per entity number for the
-/// cgame's life as retail's `clientInfo` lerp frames are, a player's until
-/// his client leaves the snapshot ([`drop_departed`]).
+/// One player's or corpse's playback state, kept for the cgame's life as retail's `clientInfo` lerp
+/// frames are, a player's until his client leaves the snapshot ([`drop_departed`]).
 struct EntityAnim {
-    /// Assembly this pose was sized for; a change rebuilds against the new skeleton.
+    /// A change rebuilds against the new skeleton.
     key: Vec<String>,
     /// The assembly's skeleton `pose` is shaped for.
     skeleton: Rc<Skeleton>,
     pose: PoseBuffer,
-    /// The cgame's two lerp frames (`ci+0x37c`, `ci+0x3ac`) and the DObj's
-    /// clips under them (cod11-movers.md 15.8).
+    /// The cgame's two lerp frames (`ci+0x37c`, `ci+0x3ac`; cod11-movers.md 15.8).
     legs: ChannelClock,
     torso: ChannelClock,
-    /// Roster-resolved visual from the last frame this entity resolved (body
-    /// plus attachments, no held weapon). A corpse re-resolves through the
-    /// dead client's live roster entry, which clears when they drop to limbo;
-    /// the corpse then draws this instead of vanishing.
+    /// The visual (no held weapon) of the last frame this entity resolved. A corpse resolves
+    /// through the dead client's roster entry, which clears when they drop to limbo; it then draws
+    /// this.
     visual: EntityVisual,
     /// The record's legs and torso swings (combat doc 16.3, 16.4).
     body: BodyAngles,
     /// 1.5's and UO's controls as eased so far (cgame uo 0x30005730).
     controls: Option<Controllers>,
-    /// 1.5's and UO's stance window (`ci+0x4a4` 1.5b, `ci+0x4c0` UO):
-    /// `animclock::update_body`.
+    /// 1.5's and UO's stance window (`ci+0x4a4` 1.5b, `ci+0x4c0` UO).
     stance_window_ms: i32,
     seat: SeatLeaves,
     turret: TurretLeaves,
-    /// The render time of the last frame the entity was in the snapshot;
-    /// its clips hold still while it is not (cgame 0x3001bd00).
+    /// The render time the entity was last in the snapshot; its clips hold still while it is not
+    /// (cgame 0x3001bd00).
     present_ms: i32,
     /// This frame's inputs while `pose` is not yet taken from them.
     held: Option<HeldPose>,
-    /// Where a round of this player's starts the last frame his body was
-    /// drawn, which `CG_CalcMuzzlePoint` reads off his DObj on frames it is
-    /// not ([`stale_shot_points`]).
+    /// Where a round of this player's starts on frames his body is not drawn
+    /// ([`stale_shot_points`]).
     shot: Option<ShotPoint>,
 }
 
-/// A drawn body's round start: its `tag_flash` in the body's frame, or
-/// none (the stance point), and the world point that frame gave.
+/// A drawn body's round start: its `tag_flash` in the body's frame, or none (the stance point), and
+/// the world point that frame gave.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct ShotPoint {
     tag: Option<Vec3>,
     world: Vec3,
 }
 
-/// One frame's pose inputs for a body, owned, so the pose can wait until
-/// something reads it: the body the camera is inside is drawn by no one and
-/// posed only for a tag (`EntityScene::tag_pose`).
+/// One frame's pose inputs, owned: the body the camera is inside is not drawn and posed only for a
+/// tag (`EntityScene::tag_pose`).
 struct HeldPose {
     assembly: Rc<Assembly>,
     legs: i32,
@@ -893,10 +848,8 @@ struct HeldPose {
 }
 
 impl HeldPose {
-    /// The server's pose: the legs and torso clocks' clips blended as the
-    /// tree walk blends its nodes, then the controllers. Drawn off the
-    /// engine's records, as the 1.1, 1.5 and UO clients' one sampler sums
-    /// each clip's keys lerped unnormalized (cod11-movers.md 15.8.3).
+    /// The server's pose drawn off the engine's records, as the clients' one sampler sums each
+    /// clip's keys lerped unnormalized (cod11-movers.md 15.8.3).
     fn pose(
         self,
         anims: &PlayerAnims,
@@ -933,10 +886,8 @@ impl HeldPose {
     }
 }
 
-/// The cgame's two channel updates (0x30004e40's clears and 0x30003be0;
-/// 1.5 0x30003870 and UO 0x30003a90 under the stance window,
-/// coduo-vehicles.md 13), through `animclock::update_body`, with the
-/// cgames' spread phase.
+/// The cgame's two channel updates (0x30004e40, 0x30003be0; 1.5 0x30003870 and UO 0x30003a90 under
+/// the stance window, coduo-vehicles.md 13).
 fn update_channels(
     (legs, torso, window): (&mut ChannelClock, &mut ChannelClock, &mut i32),
     anims: &PlayerAnims,
@@ -953,8 +904,7 @@ fn update_channels(
     vcod_common::animclock::update_body((legs, torso), anims, wires, seen, at, flavour, window);
 }
 
-/// What a body's channel updates read off its entity: the client number,
-/// the snapped origin the rate is measured from, the flags.
+/// What a body's channel updates read off its entity; the rate is measured from the snapped origin.
 fn seen(ent: &EntityState, p: &Cod1Wire) -> Seen {
     Seen {
         client_num: ent.get(p, EsField::ClientNum),
@@ -967,13 +917,8 @@ fn seen(ent: &EntityState, p: &Cod1Wire) -> Seen {
     }
 }
 
-/// `CG_Player`'s step of one body's clips (0x30004e40, called at
-/// 0x300282b4): the frames since the entity was last in the snapshot advance
-/// nothing (0x3001bd00 steps only the newest snapshot's entities), so a body
-/// back in view resumes its clips; then the two channel updates, the clips
-/// on the drawn clock and the rate measured off the newest snapshot's
-/// `pos.trBase` whenever a newer snapshot came in. `present` is the render
-/// time the entity was last seen.
+/// Steps a body's clips (0x30004e40, called at 0x300282b4); frames it was out of the snapshot
+/// advance nothing (0x3001bd00). `present` is the render time the entity was last seen.
 fn step_clocks(
     (legs, torso, window, present): (&mut ChannelClock, &mut ChannelClock, &mut i32, &mut i32),
     anims: &PlayerAnims,
@@ -995,8 +940,7 @@ fn step_clocks(
     update_channels((legs, torso, window), anims, rules, wires, seen, at);
 }
 
-/// One body's clocks as [`step_clocks`] takes them: legs, torso, the stance
-/// window, the render time last seen.
+/// Legs, torso, the stance window, the render time last seen.
 type BodyClocks = (ChannelClock, ChannelClock, i32, i32);
 
 impl EntityAnim {
@@ -1010,11 +954,8 @@ impl EntityAnim {
     }
 }
 
-/// The legs clip's time a gunner's placement reads his leaves at: `CG_Player`
-/// steps the clips (0x300282b4) before it places him (0x300282c5), so this
-/// is the time after this frame's step, which runs on a copy of `clocks`
-/// here and for real with the pose. A body not yet clocked starts from the
-/// clocks [`EntityAnim::new`] gives it.
+/// The legs clip's time after this frame's step, which the gunner's placement reads first
+/// (0x300282b4 runs before 0x300282c5): stepped on a copy of `clocks`.
 fn gunner_legs_seconds(
     clocks: Option<BodyClocks>,
     anims: &PlayerAnims,
@@ -1039,8 +980,8 @@ fn gunner_legs_seconds(
     legs.seconds_of(wires.0, at.clock_ms)
 }
 
-/// A rider's seat node and leaves this frame, and those of every node a
-/// legs change left, newest first.
+/// A rider's seat node and leaves this frame, and those of every node a legs change left, newest
+/// first.
 #[derive(Clone, Default)]
 struct SeatLeaves {
     goal: Option<(usize, Vec<(usize, f32)>)>,
@@ -1048,10 +989,8 @@ struct SeatLeaves {
 }
 
 impl SeatLeaves {
-    /// This frame's seat goal, then each left node's leaves at the goals
-    /// last set under it, which its fading legs clip plays on: the cgame's
-    /// legs change clears the old node alone and its seat blend clears only
-    /// the current node's children (coduo-vehicles.md 13.7.1).
+    /// This frame's seat goal, then each left node's leaves at the goals last set under it: the
+    /// cgame's seat blend clears only the current node's children (coduo-vehicles.md 13.7.1).
     fn next(
         &mut self,
         goal: Option<(usize, Vec<(usize, f32)>)>,
@@ -1069,11 +1008,9 @@ impl SeatLeaves {
     }
 }
 
-/// A gunner's turret group as this frame's placement gave it, and the group
-/// the last node change or the release left, which fades out on the rows it
-/// carried: nothing places it again once `eFlags & 0xc000` clears (cgame
-/// 0x300282bf). The server's `ClientSim::set_gunner_blend` (turrets doc
-/// 13.9.5.2).
+/// A gunner's turret group and the one the last node change or the release left, which fades out on
+/// the rows it carried: nothing places it again once `eFlags & 0xc000` clears (cgame 0x300282bf;
+/// turrets doc 13.9.5.2).
 #[derive(Clone, Default)]
 struct TurretLeaves {
     goal: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
@@ -1122,8 +1059,7 @@ impl EntityAnim {
     }
 }
 
-/// The model of a compiled-in ammo or health item row, without the
-/// `xmodel/` prefix the table spells (`weapon_table::STATIC_ITEMS`).
+/// Without the `xmodel/` prefix the table spells (`weapon_table::STATIC_ITEMS`).
 fn static_item_model(
     p: &vcod_common::net::protocol::Cod1Wire,
     index: usize,
@@ -1153,8 +1089,7 @@ pub(crate) fn resolve_model(
     handle
 }
 
-/// [`resolve_model`] over `names`, the ones not cached loaded first and
-/// uploaded as one batch ([`Renderer::upload_dynamic_models`]).
+/// The uncached ones load first and upload as one batch ([`Renderer::upload_dynamic_models`]).
 pub(crate) fn resolve_models(
     cache: &mut HashMap<String, Option<ModelHandle>>,
     renderer: &mut Renderer,
@@ -1181,8 +1116,7 @@ pub(crate) fn resolve_models(
     }
 }
 
-/// `name` as the level prewarm uploaded it ([`EntityScene::prewarm`]), else
-/// loaded and uploaded now.
+/// `name` as the level prewarm uploaded it, else loaded and uploaded now.
 fn loaded(
     parts: &PartCache,
     renderer: &mut Renderer,
@@ -1234,8 +1168,7 @@ fn resolve_turret_rig<'a>(
     cache.get_mut(name).unwrap().as_mut()
 }
 
-/// Loads and uploads a vehicle's xmodel with its skeleton, caching failures
-/// as `None`.
+/// Caches a failure as `None`.
 fn resolve_vehicle_rig<'a>(
     cache: &'a mut HashMap<String, Option<VehicleRig>>,
     parts: &PartCache,
@@ -1278,8 +1211,7 @@ fn resolve_weapon_def<'a>(
     cache.get(name).unwrap().as_ref()
 }
 
-/// The CS7 name a 1-based `weapon`/`index` field names; `None` for 0 or out
-/// of range. `pub(crate)` for `hud::Hud::weapon_kill_icon`.
+/// `weapon_index` is 1-based; `None` for 0 or out of range.
 pub(crate) fn weapon_name_for_index(weapons: &[String], weapon_index: i32) -> Option<&str> {
     if weapon_index <= 0 {
         return None;
@@ -1287,10 +1219,8 @@ pub(crate) fn weapon_name_for_index(weapons: &[String], weapon_index: i32) -> Op
     weapons.get(weapon_index as usize - 1).map(String::as_str)
 }
 
-/// World xmodel for a player's `weapon` field (1-based CS7 index, 0 = none),
-/// grafted onto `tag_weapon_right` as one more attachment. `None` never blocks
-/// the rest of the assembly. Out-of-range and missing `worldModel` warn once
-/// via `warned_items`; load failures are warned by `resolve_weapon_def`.
+/// World xmodel for a player's `weapon` field (1-based CS7 index, 0 = none), grafted onto
+/// `tag_weapon_right`. `None` never blocks the rest of the assembly.
 fn resolve_held_weapon(
     weapon_cache: &mut HashMap<String, Option<vcod_common::weapon::WeaponDef>>,
     warned_items: &mut HashSet<String>,
@@ -1317,9 +1247,8 @@ fn resolve_held_weapon(
     Some(world_model)
 }
 
-/// `worldFlashEffect` for a 1-based CS7 index (docs/research/cod11-events-and-fx.md,
-/// section 5b). Silent on `None`: `fx::registry::resolve` falls back to a
-/// class-based flash, and index and load failures are warned elsewhere.
+/// `worldFlashEffect` for a 1-based CS7 index (docs/research/cod11-events-and-fx.md, section 5b).
+/// Silent on `None`: `fx::registry::resolve` falls back to a class-based flash.
 fn resolve_weapon_flash<'a>(
     weapon_cache: &'a mut HashMap<String, Option<vcod_common::weapon::WeaponDef>>,
     fs: &dyn AssetSource,
@@ -1344,56 +1273,43 @@ fn load_clip(
 #[derive(Default)]
 pub struct BuiltScene {
     pub instances: Vec<DynamicModelInstance>,
-    /// Per player entity number: world-space muzzle position and forward, from
-    /// the held weapon's `tag_flash`. Only entities that drew a held weapon
-    /// with that tag this frame.
+    /// Per player entity: the held weapon's `tag_flash` and its forward, world space.
     pub muzzles: HashMap<u32, (Vec3, Vec3)>,
-    /// The tags of `muzzles` with their whole axis, which a flash spawns
-    /// on and its `relative` elements ride (CoDMP.exe 0x49e8d0).
+    /// The tags of `muzzles` with their whole axis, which a flash spawns on (CoDMP.exe 0x49e8d0).
     pub muzzle_poses: HashMap<u32, TagPose>,
-    /// Per drawn player body with no `tag_flash`: where `CG_CalcMuzzlePoint`
-    /// starts its tracers instead ([`crate::fx::registry::muzzle_fallback`]).
-    /// It plays no flash there.
+    /// Per drawn player body with no `tag_flash`: where `CG_CalcMuzzlePoint` starts its tracers
+    /// instead. It plays no flash there.
     pub shot_fallbacks: HashMap<u32, Vec3>,
-    /// Per player entity number: the held weapon's `tag_brass` and its
-    /// forward, world space, where `CG_EjectBrass` plays the spent case.
+    /// Per player entity: the held weapon's `tag_brass` and its forward, world space.
     pub brass: HashMap<u32, (Vec3, Vec3)>,
-    /// Per 1-based CS7 weapon index: its `worldFlashEffect` path, for
-    /// `fx::registry::ResolveCtx`. Only weapons held by a drawn entity this
-    /// frame, and only when the weapon file sets the key.
+    /// `worldFlashEffect` path by 1-based CS7 index, of the weapons held by a drawn entity this
+    /// frame.
     pub weapon_flash: HashMap<i32, String>,
-    /// Per drawn entity number: interpolated world position, for
-    /// entity-attached sound voices. Every drawn entity, not only players.
+    /// Interpolated world position of every drawn entity, for entity-attached sound voices.
     pub entity_pos: HashMap<u32, Vec3>,
-    /// Per entry of `entity_pos`: its interpolated angles, the centity's
-    /// `lerpAngles` (+0x204), the frame its tag voices turn with. A player's
-    /// are its view's, pitch included, not the yaw it draws with.
+    /// Per entry of `entity_pos`: the centity's `lerpAngles` (+0x204). A player's are its view's,
+    /// pitch included, not the yaw it draws with.
     pub entity_angles: HashMap<u32, Vec3>,
-    /// Per drawn `ET_PLAYER`: the world position of its `Bip01 Head` bone,
-    /// where the head icon hangs (`hud::head_icon`).
+    /// Per drawn `ET_PLAYER`: its `Bip01 Head` bone in the world, where the head icon hangs.
     pub heads: HashMap<u32, Vec3>,
     /// The gun `b.ps` rides, when it was drawn: the first-person eye.
     pub turret_eye: Option<TurretEye>,
-    /// Inline models drawn this frame with their entity's pose, the identity
-    /// for one where the map put it ([`Renderer::set_submodels`]).
+    /// Inline models drawn this frame with their pose, the identity for one where the map put it.
     pub submodels: Vec<(usize, Mat4)>,
-    /// The cgame's scene lights in entity order: `constantLight` and a
-    /// missile's `projectileDLight` ([`Renderer::set_entity_lights`]).
+    /// The cgame's scene lights in entity order: `constantLight` and a missile's
+    /// `projectileDLight`.
     pub scene_lights: Vec<SceneLight>,
-    /// Where each drawn live `ET_PLAYER` stands, for `CG_PlayerShadow`
-    /// (`crate::blob_shadow`): `CG_Player` (0x30028210) draws none with
-    /// `EF_NODRAW` or `EF_DEAD`, and a corpse never casts one.
+    /// Where each drawn live `ET_PLAYER` stands, for `CG_PlayerShadow`; a corpse never casts one.
     pub shadow_casters: Vec<Vec3>,
-    /// Per drawn UO vehicle: its interpolated angles, the centity's
-    /// `lerpAngles` (+0x214) a seat's prediction and turn read.
+    /// Per drawn UO vehicle: the centity's `lerpAngles` (+0x214), which a seat's prediction and
+    /// turn read.
     pub vehicle_angles: HashMap<u32, [f32; 3]>,
-    /// Per drawn UO vehicle: its wheels, for the tread and wheel dust
-    /// (`fx::vehicle_trails`).
+    /// Per drawn UO vehicle: its wheels, for the tread and wheel dust.
     pub vehicle_wheels: Vec<crate::fx::vehicle_trails::Wheels>,
 }
 
-/// An entity's `constantLight` as `CG_AddCEntity` (0x3001af20) adds it:
-/// intensity the top byte times 4, red, green, blue the low bytes / 255.
+/// `CG_AddCEntity` (0x3001af20): intensity the top byte times 4, red, green, blue the low bytes /
+/// 255.
 pub fn constant_light(cl: u32, origin: Vec3) -> Option<SceneLight> {
     (cl != 0).then(|| SceneLight {
         origin,
@@ -1406,8 +1322,7 @@ pub fn constant_light(cl: u32, origin: Vec3) -> Option<SceneLight> {
     })
 }
 
-/// `CG_CalcMuzzlePoint`'s stance point for a player body without a
-/// `tag_flash` ([`crate::fx::registry::muzzle_fallback`]).
+/// `CG_CalcMuzzlePoint`'s stance point for a player body without a `tag_flash`.
 fn stance_point(ent: &EntityState, p: &Cod1Wire) -> Vec3 {
     let tr_base = Vec3::new(
         ent.get_f32(p, EsField::PosTrBase0),
@@ -1426,15 +1341,9 @@ struct StaleShots<'a, 'b> {
     entity_angles: &'b HashMap<u32, Vec3>,
 }
 
-/// `CG_CalcMuzzlePoint` (1.1 0x30039440, 1.5 0x3003ab90) asks only that
-/// the shooter has a DObj, which a client keeps from his first snapshot
-/// until his client info drops (0x3002fc80, 0x3002faf0), drawn or not: a
-/// player whose body this frame did not draw (dead, `EF_NODRAW`, a seat
-/// that hides him, out of the snapshot) starts his rounds at his
-/// `tag_flash` on the skeleton he last drew with, in his current frame, or
-/// at his stance point. UO's (0x30048b60) also asks that he is in the
-/// snapshot. Each such shooter's point joins `fallbacks`; the view's own
-/// body takes the playerstate's point instead, which no tracer draws from.
+/// Shooters not drawn this frame start their rounds at their last `tag_flash` or the stance point
+/// (`CG_CalcMuzzlePoint`, 1.1 0x30039440, 1.5 0x3003ab90); UO asks that they are in the snapshot
+/// (0x30048b60). The view's own body takes the playerstate's point instead.
 fn stale_shot_points(
     states: &HashMap<u32, EntityAnim>,
     f: StaleShots,
@@ -1471,10 +1380,8 @@ fn stale_shot_points(
 /// Entity numbers below this are clients (`MAX_CLIENTS`).
 const MAX_CLIENTS: u32 = vcod_common::net::protocol::MAX_CLIENTS as u32;
 
-/// A snapshot as the frame draws it: its entities plus, borrowed rather
-/// than inserted into a copy, the body `cg.predictedPlayerEntity` adds
-/// (`play::seat::adds_view_body`), which stands in for any entity of its
-/// number.
+/// A snapshot as the frame draws it: its entities plus the body `cg.predictedPlayerEntity` adds
+/// (`play::seat::adds_view_body`), which stands in for any entity of its number.
 #[derive(Clone, Copy)]
 pub struct SnapView<'a> {
     pub snap: &'a Snapshot,
@@ -1508,12 +1415,9 @@ impl<'a> SnapView<'a> {
     }
 }
 
-/// `CG_TransitionSnapshot`'s client pass (cgame 0x3002faf0..0x3002fb68,
-/// 1.5 0x300311f0, UO 0x3003ca80): a client the old `cg.snap` listed and
-/// the new one does not has its client info zeroed but for its DObj tree,
-/// both lerp frames with it, so whoever takes the slot next starts fresh
-/// (cod11-movers.md 15). `snap` is
-/// this pass's `cg.snap`, `prev` the last one's number and clients.
+/// `CG_TransitionSnapshot`'s client pass (cgame 0x3002faf0..0x3002fb68, 1.5 0x300311f0, UO
+/// 0x3003ca80; cod11-movers.md 15): a client that left `cg.snap` loses his lerp frames. `prev` is
+/// the last pass's snapshot number and clients.
 fn drop_departed<V>(
     states: &mut HashMap<u32, V>,
     prev: &mut Option<(u32, Vec<u32>)>,
@@ -1533,8 +1437,8 @@ fn drop_departed<V>(
     *prev = Some((snap.message_num, snap.clients.keys().copied().collect()));
 }
 
-/// The pair of snapshots an entity is drawn between: the older one with its
-/// movers, which is what retail's `cg.snap` holds, and the newer one's time.
+/// The older snapshot of the drawn pair with its movers, retail's `cg.snap`, and the newer one's
+/// time.
 struct LerpFrom<'a> {
     snap: SnapView<'a>,
     movers: SnapshotMovers,
@@ -1542,9 +1446,8 @@ struct LerpFrom<'a> {
 }
 
 impl<'a> LerpFrom<'a> {
-    /// Retail's `cent->currentState` for `ent` of the newer snapshot: the
-    /// older state, or `ent` itself when it is new or its teleport bit
-    /// flipped (1.1 cgame 0x300300f0, `CG_ResetEntity` 0x3002f840).
+    /// Retail's `cent->currentState`: the older state, or `ent` itself when it is new or its
+    /// teleport bit flipped (1.1 cgame 0x300300f0, `CG_ResetEntity` 0x3002f840).
     fn current(&self, num: u32, ent: &'a EntityState, p: &Cod1Wire) -> &'a EntityState {
         let eflags = |e: &EntityState| e.get(p, EsField::EFlags);
         self.snap
@@ -1554,11 +1457,9 @@ impl<'a> LerpFrom<'a> {
     }
 }
 
-/// Where an entity model samples the light grid (`RF_LIGHTING_ORIGIN`). A
-/// player or corpse is lit at its lerped origin raised by `fTorsoHeight`
-/// and 32 standing, 20 crouched, 12 prone (cgame 0x30028210, 0x30028400);
-/// a turret 32 above its origin (0x3001b2e0); anything else at the drawn
-/// origin (cod11-light-grid-and-leaf-lights.md, section 13).
+/// Where an entity model samples the light grid (`RF_LIGHTING_ORIGIN`,
+/// cod11-light-grid-and-leaf-lights.md, section 13): a player or corpse by stance (cgame
+/// 0x30028210, 0x30028400), a turret 32 up (0x3001b2e0), else the drawn origin.
 fn light_origin(etype: i32, ent: &EntityState, p: &Cod1Wire, lerped: Vec3, drawn: Vec3) -> Vec3 {
     match etype {
         ET_PLAYER | ET_CORPSE => {
@@ -1577,15 +1478,9 @@ fn light_origin(etype: i32, ent: &EntityState, p: &Cod1Wire, lerped: Vec3, drawn
     }
 }
 
-/// An entity's origin and `[pitch, yaw, roll]` at `render_time`, after
-/// `CG_CalcEntityLerpPositions` (cgame 0x3001d210). A `pos` of
-/// `TR_INTERPOLATE`, or a player's `TR_LINEAR_STOP`, lerps between its two
-/// states, each evaluated at its own snapshot's time (0x3001d090).
-/// Anything else evaluates the older state's `pos` and `apos` at
-/// `render_time` and is carried by what its ground mover does between the
-/// older snapshot and `render_time` (`CG_AdjustPositionForMover` at
-/// 0x3001d2ee, translation only), so an item resting on a moving brush model
-/// rides it between snapshots.
+/// `CG_CalcEntityLerpPositions` (cgame 0x3001d210), as origin and `[pitch, yaw, roll]`: lerped
+/// between the two states (0x3001d090), or the older state's trajectory carried by its ground
+/// mover, translation only (`CG_AdjustPositionForMover` at 0x3001d2ee).
 fn lerp_pos_angles(
     num: u32,
     ent: &EntityState,
@@ -1614,11 +1509,8 @@ fn lerp_pos_angles(
     (pos, angles)
 }
 
-/// The model rotation an entity draws with. Players are yaw-only; their
-/// pitch comes from `apply_aim`. Everything else goes through `AnglesToAxis`
-/// (`cgame_mp_x86.dll` 0x3003c770, called by every model draw off
-/// `CG_AddCEntity`), so pitch positive tips the nose down and a grenade
-/// tumbles forward.
+/// Players are yaw-only. Everything else goes through `AnglesToAxis` (`cgame_mp_x86.dll`
+/// 0x3003c770): pitch positive tips the nose down.
 fn model_rotation(visual: &EntityVisual, angles: Vec3) -> Quat {
     match visual {
         EntityVisual::Player { .. } => Quat::from_rotation_z(angles.y.to_radians()),
@@ -1626,11 +1518,9 @@ fn model_rotation(visual: &EntityVisual, angles: Vec3) -> Quat {
     }
 }
 
-/// 0x300279b0 (turrets doc 14.7): a mounted player's origin, body rotation
-/// and leaf blend for his `legsAnim`, off the gun his `otherEntityNum`
-/// names, and the gun's z for the trace down; each leaf's root is read at
-/// the legs clip's time `seconds` gives (turrets doc 7.2). `None` leaves the
-/// body where the snapshot put it, as the routine's early returns do.
+/// 0x300279b0 (turrets doc 14.7): a mounted player's origin, body rotation and leaf blend, and the
+/// gun's z for the trace down. `seconds` gives the legs clip's time (turrets doc 7.2). `None`
+/// leaves the body where the snapshot put it.
 fn place_body(
     anims: &PlayerAnims,
     ent: &EntityState,
@@ -1663,9 +1553,8 @@ fn place_body(
     .map(|g| (g, gun.pos.z))
 }
 
-/// 0x300279b0's trace (turrets doc 14.7): from the gun's height straight
-/// down to the placed spot under `MASK_PLAYERSOLID`, every solid but the
-/// gunner's own clipping it; the z moves onto whatever it meets.
+/// 0x300279b0's trace (turrets doc 14.7): from the gun's height straight down under
+/// `MASK_PLAYERSOLID`, every solid but the gunner's own clipping it.
 fn trace_down(world: MoveWorld, gunner: u32, mut at: Vec3, gun_z: f32) -> Vec3 {
     let start = Vec3::new(at.x, at.y, gun_z);
     let world = MoveWorld {
@@ -1679,15 +1568,9 @@ fn trace_down(world: MoveWorld, gunner: u32, mut at: Vec3, gun_z: f32) -> Vec3 {
     at
 }
 
-/// Builds this frame's live-entity draw list from the interpolation pair
-/// `(a, b, f)` the camera uses. `latest_snapshot_ms` is the newest received
-/// snapshot's `serverTime`, the clock a body's anim rate is measured on. `skip_num` is the entity the camera is inside
-/// (our own, or the followed player's; docs/research/cod11-events-and-fx.md,
-/// section 7).
-///
-/// `weapon_flash` also gets `b.ps.weapon` unconditionally: that player's body
-/// is the skipped entity, and playerState-ring fire events
-/// (`entity_num == u32::MAX`) need its exact `worldFlashEffect`.
+/// `latest_snapshot_ms` is the newest received snapshot's `serverTime`, the clock a body's anim
+/// rate is measured on. `skip_num` is the entity the camera is inside
+/// (docs/research/cod11-events-and-fx.md, section 7).
 pub fn build_instances(
     scene: &mut EntityScene,
     (a, b, f): (SnapView, SnapView, f32),
@@ -1820,8 +1703,8 @@ pub fn build_instances(
         &out.muzzles,
         &mut out.shot_fallbacks,
     );
-    // `b.ps`'s owner is always `skip_num`, so its weapon never reaches the
-    // insert in the `Player` arm above.
+    // That player's body is the skipped entity, and his playerstate-ring fire events need the
+    // flash.
     let ps_weapon = b.snap.ps.get(p, PsField::Weapon);
     if let Some(path) = resolve_weapon_flash(weapon_cache, fs, &weapon_names, ps_weapon) {
         out.weapon_flash
@@ -1834,8 +1717,7 @@ pub fn build_instances(
     out
 }
 
-/// What every step of [`build_instances`] reads: the frame's snapshots,
-/// clocks and wire.
+/// What every step of [`build_instances`] reads.
 #[derive(Clone, Copy)]
 struct Frame<'a> {
     a: SnapView<'a>,
@@ -1859,8 +1741,7 @@ struct Frame<'a> {
     anims: Option<&'a PlayerAnims>,
 }
 
-/// The scene's caches and entity state the steps of [`build_instances`]
-/// write.
+/// What the steps of [`build_instances`] write.
 struct Caches<'a> {
     assemblies: &'a mut AssemblyCache,
     parts: &'a mut PartCache,
@@ -1886,7 +1767,6 @@ struct Mounts {
     vehicles: HashMap<u32, VehicleFrame>,
 }
 
-/// One entity where [`draw_entity`] draws it this frame.
 #[derive(Clone, Copy)]
 struct EntDraw<'e> {
     num: u32,
@@ -2073,10 +1953,8 @@ fn draw_entity(
         return;
     }
     let mut visual = resolve_visual(ent, &b.snap.clients, configstrings, p);
-    // A corpse carries no model of its own; it resolves through the dead
-    // client's roster entry, which clears when they enter limbo. Fall back
-    // to the visual cached while the corpse (or the player it copies) was
-    // still resolvable, instead of dropping the body with it.
+    // A corpse resolves through the dead client's roster entry, which clears when they enter limbo:
+    // fall back to the visual cached while it was still resolvable.
     if matches!(visual, EntityVisual::None) && etype == ET_CORPSE {
         let cn = ent.get(p, EsField::ClientNum) as u32;
         if let Some(st) = states.get(&num).or_else(|| states.get(&cn)) {
@@ -2122,9 +2000,8 @@ fn draw_entity(
     }
     // Posed for its tags and never drawn.
     let hidden = hidden || seat_hidden;
-    // `CG_Player` (0x30028210) draws no player with `EF_NODRAW` or
-    // `EF_DEAD`: what a death leaves lying is the corpse `cloneplayer`
-    // makes. Its events still sound from where it stands.
+    // `CG_Player` (0x30028210) draws no player with `EF_NODRAW` or `EF_DEAD`: what a death leaves
+    // lying is the corpse `cloneplayer` makes. Its events still sound from where it stands.
     if etype == ET_PLAYER && ent.get(p, EsField::EFlags) & (EF_DEAD | EF_NODRAW) != 0 {
         return;
     }
@@ -2217,9 +2094,8 @@ fn draw_entity(
             );
         }
         EntityVisual::Submodel(n) => {
-            // At rest where the map put it, which is the zero pose: no
-            // stock `script_brushmodel` carries an `origin` key, so its
-            // brushes and surfaces are in world space.
+            // At rest is the zero pose: no stock `script_brushmodel` carries an `origin` key, so
+            // its brushes and surfaces are in world space.
             let at_rest = pos.abs().max_element() < 0.01 && angles.abs().max_element() < 0.01;
             out.submodels
                 .push((n, if at_rest { Mat4::IDENTITY } else { transform }));
@@ -2315,11 +2191,8 @@ fn place_entity(
         pos = g.origin;
         rot = Quat::from_rotation_z(g.yaw().to_radians());
     }
-    // A seated player draws at its seat as its vehicle is posed this
-    // frame, turned with the seat (cgame 0x30032fe0), or not at all.
-    // A seat that hides the body returns before it moves `lerpOrigin`,
-    // and `CG_Player` (0x300343e0) has stepped its anims already, so
-    // the body is posed undrawn where it stands, for its tags.
+    // A seated player draws at its seat as its vehicle is posed this frame (cgame 0x30032fe0), or
+    // not at all: a hidden one is posed undrawn for its tags.
     let mut seat_hidden = false;
     // The seat the controllers and the seat blend read (0x30033a77
     // writes the tag's angles into the client info's `+0x3f4`).
@@ -2405,10 +2278,8 @@ fn draw_player(
         body: body.clone(),
         attachments: attachments.clone(),
     };
-    // The held weapon is one more attachment on tag_weapon_right,
-    // so a weapon switch changes the assembly key like a gear change.
-    // A gunner's is not drawn (0x30004eb0 zeroes it on `eFlags & 0xc000`),
-    // nor a UO rider's but in the seat that holds a weapon (0x300058f0).
+    // A gunner's weapon is not drawn (0x30004eb0 zeroes it on `eFlags & 0xc000`), nor a UO rider's
+    // but in the seat that holds a weapon (0x300058f0).
     let weapon_index = if ent.get(p, EsField::EFlags) & turret::EF_MOUNTED != 0
         || seat_unarmed(ent.get(p, EsField::EFlags), ent.get(p, EsField::SurfType))
     {
@@ -2439,19 +2310,15 @@ fn draw_player(
     ) else {
         return;
     };
-    // A corpse keeps lerp frames of its own (cgame 0x30028400
-    // indexes them by body queue slot), so its death clip plays
-    // from the start while `eFlags` 0x800 marks it fresh, and
-    // shows its last frame otherwise. A player's are his
-    // client's. Neither expires while unseen (movers doc 15).
+    // A corpse has lerp frames of its own (cgame 0x30028400), so its death clip plays from the
+    // start while `eFlags` 0x800 marks it fresh. Neither kind expires while unseen (movers doc 15).
     states
         .entry(num)
         .or_insert_with(|| EntityAnim::new(key.clone(), &assembly.skeleton, render_time));
     let st = states.get_mut(&num).expect("inserted above");
     if st.key != key {
-        // The clocks hold only anim indices and times, so carry
-        // them across a loadout change instead of restarting the
-        // clip. Only the pose buffer is skeleton-shaped.
+        // The clocks hold only anim indices and times, so they carry across a loadout change; only
+        // the pose buffer is skeleton-shaped.
         *st = EntityAnim {
             key: key.clone(),
             skeleton: assembly.skeleton.clone(),
@@ -2510,9 +2377,8 @@ fn draw_player(
         out.heads.insert(num, transform.transform_point3(local));
     }
 
-    // The weapon's `tag_flash`. A body without one (a gunner,
-    // whose weapon is not drawn) flashes nothing and starts its
-    // tracers at the stance point (`CG_CalcMuzzlePoint`).
+    // A body without a `tag_flash` (a gunner, whose weapon is not drawn) flashes nothing and starts
+    // its tracers at the stance point (`CG_CalcMuzzlePoint`).
     let flash_tag = held_weapon
         .as_ref()
         .and_then(|_| assembly.skeleton.bone_index("tag_flash"));
@@ -2628,23 +2494,19 @@ fn step_player_pose(
     let wires = (legs_wire, torso_wire);
     step_clocks(clocks, anims, rules, wires, &seen(ent, p), at, frametime_ms);
 
-    // Corpses keep their death-clip pose; their aim fields are
-    // stale and would twist the body forever. A gunner runs no
+    // A corpse's aim fields are stale and would twist the body forever. A gunner runs no
     // controllers (cgame 0x30004710).
     let controllers = if etype == ET_PLAYER {
-        // cgame's `CG_PlayerAnimation` (0x30004e40) swings
-        // the legs, torso and torso pitch after the lerped
-        // view every frame, then reads the legs anim's
-        // record, as the server's `BG_PlayerAnimation` does.
+        // `CG_PlayerAnimation` (0x30004e40) swings the legs, torso and torso pitch after the lerped
+        // view every frame, then reads the legs anim's record.
         let surf_type = ent.get(p, EsField::SurfType);
         let input = BodyInput {
             view: angles.to_array(),
             movement_dir: ent.get_f32(p, EsField::Angles2_1),
             eflags,
             legs: anims.record(legs_wire),
-            // UO's updater reads the seat off `surfType`;
-            // the record's seat yaw is the seat tag's this
-            // frame (0x30033a77).
+            // UO's updater reads the seat off `surfType`; the seat yaw is the seat tag's this frame
+            // (0x30033a77).
             seat_weapon: if rules == MoveRules::Uo {
                 SeatWeapon::of(
                     surf_type >> 3 & 7,
@@ -2680,12 +2542,8 @@ fn step_player_pose(
         None
     };
 
-    // The server's pose: the legs and torso clocks' clips
-    // blended as the tree walk blends its nodes. A gunner's
-    // legs are the placement's leaf blend (0x300279b0 sets
-    // the goal weights on the gunner's own tree); an MG42 aim
-    // group descends by the torso pitch with no yaw, which
-    // the wire does not carry.
+    // A gunner's legs are the placement's leaf blend (0x300279b0); an MG42 aim group descends by
+    // the torso pitch with no yaw, which the wire does not carry.
     let goal = rider
         .as_ref()
         .and_then(|seat| seat_inputs(anims, legs_wire, seat));
@@ -2715,8 +2573,6 @@ fn step_player_pose(
     }
 }
 
-/// An item: its own world model for an ammo or health row, else its
-/// weapon's.
 fn draw_item(fr: &Frame, c: &mut Caches, out: &mut BuiltScene, e: &EntDraw, index: usize) {
     let Frame {
         weapon_names,
@@ -2732,8 +2588,7 @@ fn draw_item(fr: &Frame, c: &mut Caches, out: &mut BuiltScene, e: &EntDraw, inde
         renderer,
         ..
     } = c;
-    // Ammo and health rows (1.1 65-69, UO 129-133) carry their
-    // own world model; a mod's dropped health pack is one.
+    // Ammo and health rows (1.1 65-69, UO 129-133) carry their own world model.
     if let Some(model) = static_item_model(p, index) {
         if let Some(handle) = resolve_model(model_cache, renderer, fs, model) {
             draw_plain(drawn, out, e, model.to_string(), handle);
@@ -2764,8 +2619,7 @@ fn draw_item(fr: &Frame, c: &mut Caches, out: &mut BuiltScene, e: &EntDraw, inde
     draw_plain(drawn, out, e, world_model, handle);
 }
 
-/// A turret: its anim blend, its barrel, its flash and the eye of the
-/// player riding it.
+/// Its anim blend, its barrel, its flash and the eye of the player riding it.
 fn draw_turret(
     fr: &Frame,
     c: &mut Caches,
@@ -2956,9 +2810,8 @@ mod tests {
     use std::collections::BTreeMap;
     use vcod_common::net::Msec;
 
-    /// A client the new `cg.snap` no longer lists loses his lerp frames;
-    /// one still listed keeps them while his entity is out of view, and a
-    /// corpse's own are left alone.
+    /// A client still listed keeps them while his entity is out of view, and a corpse's own are
+    /// left alone.
     #[test]
     fn a_client_leaving_the_snapshot_loses_his_lerp_frames() {
         let snap = |num: u32, clients: &[u32]| Snapshot {
@@ -2992,9 +2845,7 @@ mod tests {
         assert_eq!(states.get(&5), Some(&"new"));
     }
 
-    /// Every ammo and health row's model loads under the name the item
-    /// draw passes; the table's `xmodel/` prefix once made it look up
-    /// `xmodel/xmodel/health_medium` and draw nothing.
+    /// The table spells the `xmodel/` prefix, the item draw does not.
     #[test]
     fn static_item_models_load() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3009,9 +2860,7 @@ mod tests {
         }
     }
 
-    /// A legs change keeps the leaves of every node it left beside the
-    /// current seat's, at the goals last set there, until the rider is back
-    /// on that node: one left two changes ago still fades on its own.
+    /// A node left two changes ago still fades on its own.
     #[test]
     fn a_seat_change_keeps_the_left_nodes_leaves() {
         let mut s = SeatLeaves::default();
@@ -3046,9 +2895,7 @@ mod tests {
         );
     }
 
-    /// The aim group the trigger leaves, then the fire group the dismount
-    /// leaves, fade on their own rows; a return to the left group takes it
-    /// back, and the release keeps it (`ClientSim::set_gunner_blend`).
+    /// `ClientSim::set_gunner_blend`: a return to the left group takes it back.
     #[test]
     fn a_left_turret_group_keeps_its_rows() {
         let mut t = TurretLeaves::default();
@@ -3071,9 +2918,7 @@ mod tests {
         assert_eq!(t.left, None, "remounted on the group it left");
     }
 
-    /// On 1.5 and UO a drawn body's crouch stretches the torso's next
-    /// blend to what is left of 400 ms, as the server's does; 1.1's
-    /// setter keeps the fire anim's own.
+    /// To what is left of 400 ms, as the server's does.
     #[test]
     fn a_drawn_crouch_stretches_the_next_blend_off_1_1() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3122,10 +2967,8 @@ mod tests {
     use vcod_common::net::msg::{ClientState, EntityState};
     use vcod_common::net::protocol::{CS_MODELS_V1, CS_TAGS_V1, PROTOCOL_V1};
 
-    /// A United Offensive tank draws as the model its `xmodel` names in
-    /// UO's model block (the live mp_cassino Sherman: `xmodel` 36,
-    /// configstring 441), and its wreck likewise; on 1.1, `eType` 12 is an
-    /// event entity and draws nothing.
+    /// The live mp_cassino Sherman: `xmodel` 36, configstring 441. On 1.1 `eType` 12 is an event
+    /// entity.
     #[test]
     fn a_uo_vehicle_draws_its_xmodel() {
         use vcod_common::net::protocol::PROTOCOL_V22;
@@ -3154,9 +2997,7 @@ mod tests {
         );
     }
 
-    /// A drawn plain model's tag is its bind-pose bone carried by the
-    /// entity's drawn frame, looked up without regard to case; an entity
-    /// not drawn, or a tag the model lacks, has none.
+    /// Without regard to case; an entity not drawn, or a tag the model lacks, has none.
     #[test]
     fn a_drawn_models_tag_rides_its_frame() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3186,11 +3027,8 @@ mod tests {
         assert_eq!(scene.tag_pose(&fs, 71, "tag_flash"), None);
     }
 
-    /// `CG_CalcMuzzlePoint` asks only for the shooter's DObj: one the frame
-    /// did not draw starts his rounds at his last tag in his current frame,
-    /// at his stance point without one, or, out of the snapshot, where his
-    /// body last put them; UO's also asks for him in the snapshot, and the
-    /// view's own body takes the playerstate's point.
+    /// `CG_CalcMuzzlePoint`: his last tag in his current frame, the stance point without one, or,
+    /// out of the snapshot, where his body last put them.
     #[test]
     fn an_undrawn_shooter_starts_his_rounds_where_his_body_last_did() {
         use vcod_common::net::protocol::PROTOCOL_V22;
@@ -3263,9 +3101,6 @@ mod tests {
         assert!(!f.contains_key(&5) && f.len() == 2, "{f:?}");
     }
 
-    /// The own body a frame adds stands in its number's place among the
-    /// snapshot's entities, replacing one of that number, without a copy of
-    /// the snapshot.
     #[test]
     fn a_snap_view_puts_the_own_body_in_its_place() {
         let p = &PROTOCOL_V1;
@@ -3310,8 +3145,6 @@ mod tests {
         );
     }
 
-    /// The body the camera is inside keeps its frame's inputs unposed; a
-    /// tag read off it poses it then, as the drawn bodies are posed.
     #[test]
     fn the_hidden_body_is_posed_when_a_tag_is_read() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3483,8 +3316,7 @@ mod tests {
         }
     }
 
-    /// A model's axis is `AnglesToAxis` of its angles: pitch positive puts
-    /// the nose down, and the left axis is `-right`. A player only yaws.
+    /// The left axis is `-right`. A player only yaws.
     #[test]
     fn model_rotation_is_angles_to_axis() {
         let model = EntityVisual::Model("xmodel/prop".into());
@@ -3646,9 +3478,7 @@ mod tests {
         assert_eq!(resolve_visual(&gun, &none, &cs, p), EntityVisual::None);
     }
 
-    /// A `0xffffff` script mover's `index` is its inline model, not the
-    /// model configstring slot of the same number, and `EF_NODRAW` hides it
-    /// (docs/research/cod11-movers.md, section 14).
+    /// docs/research/cod11-movers.md, section 14: `solid` 0xffffff.
     #[test]
     fn a_brush_model_resolves_to_its_inline_model_unless_nodraw() {
         let p = &PROTOCOL_V1;
@@ -3765,7 +3595,7 @@ mod tests {
         assert!(pending.attachment_parts.iter().all(Option::is_none));
     }
 
-    /// Only a four-wheel's seat 3 draws the rider's own weapon (0x300058f0).
+    /// 0x300058f0.
     #[test]
     fn a_rider_draws_a_weapon_in_the_passengers_seat_only() {
         let seated = EF_IN_VEHICLE_V22;
@@ -3773,8 +3603,7 @@ mod tests {
         assert!(!seat_unarmed(seated, 1 << 3 | 3) && !seat_unarmed(0, 1 << 3 | 1));
     }
 
-    /// `cg.snap`'s own unsighted driver turns his wheel four times the
-    /// steer; anyone else's turns 0.75 of it (cgame 0x30020b8b).
+    /// cgame 0x30020b8b.
     #[test]
     fn the_own_driver_turns_his_wheel_four_times_the_steer() {
         use vcod_common::net::protocol::PROTOCOL_V22;
@@ -3804,11 +3633,8 @@ mod tests {
     mod uo {
         use super::*;
 
-        /// Each rider in the UO seat captures draws as vcod-server poses him:
-        /// the seat tag off the drawn vehicle is the one the server places him
-        /// at (its hull-only pose, `vehicle::seat::posed_as`), and the
-        /// controllers and seat blend the draw path hands `pose_player` are the
-        /// server's `BodyPose` ones but for the cgame's steer scale.
+        /// The server's hull-only pose (`vehicle::seat::posed_as`) and `BodyPose` controllers, but
+        /// for the cgame's steer scale.
         #[test]
         fn a_drawn_rider_is_posed_as_the_server_poses_him() {
             use vcod_common::animtree::PlayerAnims;
@@ -3901,9 +3727,8 @@ mod tests {
                                 served.angles
                             );
                         }
-                        // Retail sent the origin truncated, off the controls
-                        // the frame started from: a turning turret carries the
-                        // tank gunner up to 5 units (coduo-vehicles.md 11.4).
+                        // Retail truncates the origin off the controls the frame started from: a
+                        // turning turret carries the gunner up to 5 units (coduo-vehicles.md 11.4).
                         worst_at = worst_at.max((at - v3("pos.trBase")).abs().max_element());
 
                         let legs = e.field_i32(p, "legsAnim");

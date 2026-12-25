@@ -1,8 +1,5 @@
-// CoD2's glow (crate::cod2_glow; docs/research/cod2-materials.md 9.9):
-// glow_setup.hlsl, filter_symmetric_*.hlsl, glow_apply_bloom.hlsl,
-// glow_apply_sky_bleed.hlsl and the menu blur's feedbackblend (9.12), one
-// full-screen triangle each. uv is the destination pixel's centre over
-// params.count.yz.
+// CoD2's glow and menu blur (docs/research/cod2-materials.md 9.9, 9.13), one full-screen triangle
+// each. uv is the destination pixel's centre times params.count.yz.
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var smp: sampler;
 
@@ -36,9 +33,8 @@ fn uv_of(pos: vec4<f32>) -> vec2<f32> {
     return pos.xy * params.count.yz;
 }
 
-// SampleContribution: the bright part of a scene texel, rescaled past the
-// cutoff, times its non-sky fraction; alpha the sky fraction. The scene's
-// own alpha stands in for max(scene, post-sun) (9.9).
+// SampleContribution: the scene past the cutoff, rescaled, times its non-sky fraction; alpha the
+// sky fraction. The scene's own alpha stands in for max(scene, post-sun) (9.9).
 fn contribution(uv: vec2<f32>) -> vec4<f32> {
     let px = textureSampleLevel(src, smp, uv, 0.0);
     let intensity = dot(px.rgb, LUMA);
@@ -63,10 +59,8 @@ fn fs_setup(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(mix(c.rgb, vec3<f32>(intensity), params.glow.w), c.a);
 }
 
-// CoD4's glow_consistent_setup.hlsl (cod4-world.md 11.4): each tap's
-// luma over the cutoff, rescaled, times the tap through postfx_color's
-// film tweak; the mean of four pulled to its luma by the desaturation.
-// The scene is read as retail's 8-bit framebuffer, display values.
+// CoD4's glow_consistent_setup.hlsl (cod4-world.md 11.4). The scene is read as retail's 8-bit
+// framebuffer, display values.
 fn consistent(uv: vec2<f32>) -> vec3<f32> {
     let il = params.film_base.w;
     let c = clamp(textureSampleLevel(src, smp, uv, 0.0).rgb / il, vec3<f32>(0.0), vec3<f32>(1.0));
@@ -118,9 +112,8 @@ fn fs_sky_bleed(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(sky_px.rgb * a + blurred.rgb * params.glow.w, a);
 }
 
-// feedbackblend (passthru_vertalpha, vertcol_notexalpha.hlsl): the
-// blurred view times a white vertex colour, its alpha the colour's,
-// glow.x here (RB_ApplyLatePostEffectsCmd's ramp below 3 pixels)
+// feedbackblend (passthru_vertalpha, vertcol_notexalpha.hlsl) at alpha glow.x,
+// RB_ApplyLatePostEffectsCmd's ramp below 3 pixels.
 @fragment
 fn fs_blur_composite(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let c = textureSampleLevel(src, smp, uv_of(pos), 0.0);

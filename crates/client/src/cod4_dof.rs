@@ -1,8 +1,5 @@
-//! CoD4's depth of field (cod4-client-view.md 12): the cgame's
-//! `GfxDepthOfField` for the drawn view, the scripted one off the
-//! playerstate or the sight's eased toward its targets, and the constants
-//! retail's `postfx_dof` chain reads, which `crate::renderer`'s
-//! [`DofPass`] draws with.
+//! CoD4's depth of field (cod4-client-view.md 12): the cgame's `GfxDepthOfField`, the constants of
+//! retail's `postfx_dof` chain, and the pass that draws it.
 
 use crate::cod4_viewmodel::ViewPs;
 use crate::renderer::gpu_util;
@@ -35,9 +32,8 @@ impl Dof {
             || (self.far_blur > 0.0 && wide(self.far_start, self.far_end))
     }
 
-    /// The shader constants for a scene `height` pixels tall, the world's
-    /// near plane at `z_near` and the view model's at `vm_near`
-    /// (`RB_ApplyMergedPostEffects`, cod4-client-view.md 12).
+    /// `RB_ApplyMergedPostEffects` (cod4-client-view.md 12): `height` in pixels, `z_near` the
+    /// world's near plane, `vm_near` the view model's.
     pub fn consts(&self, height: u32, z_near: f32, vm_near: f32) -> DofConsts {
         let blur = self.near_blur.max(4.0);
         let near = Ramp::near(self.near_start, self.near_end, z_near);
@@ -67,9 +63,8 @@ struct Ramp {
 }
 
 impl Ramp {
-    /// 1 at `blurred`, 0 at `sharp` (`RB_GetNearDepthOfFieldEquation`).
-    /// A range that does not clear the near plane falls back to blurring
-    /// what lies under half of it.
+    /// 1 at `blurred`, 0 at `sharp` (`RB_GetNearDepthOfFieldEquation`). A range that does not clear
+    /// the near plane blurs what lies under half of it.
     fn near(blurred: f32, sharp: f32, near_plane: f32) -> Ramp {
         let (blurred, sharp) = if blurred.max(near_plane) >= sharp {
             (0.0, near_plane * 0.5)
@@ -82,8 +77,7 @@ impl Ramp {
         }
     }
 
-    /// 0 at `sharp`, 1 at `blurred`; none when the range starts at or past
-    /// its end once the near plane clamps its start.
+    /// 0 at `sharp`, 1 at `blurred`; none when the clamped range starts at or past its end.
     fn far(sharp: f32, blurred: f32, near_plane: f32) -> Ramp {
         if sharp.max(near_plane) < blurred {
             Ramp {
@@ -96,8 +90,7 @@ impl Ramp {
     }
 }
 
-/// `dofLerpScale` and `dofLerpBias` for the small blur at fraction
-/// `small` and the medium at `medium` of the large one.
+/// `small` and `medium` are fractions of the large blur.
 fn blur_lerp(small: f32, medium: f32) -> ([f32; 4], [f32; 4]) {
     let to_small = medium - small;
     let to_large = 1.0 - medium;
@@ -112,9 +105,7 @@ fn blur_lerp(small: f32, medium: f32) -> ([f32; 4], [f32; 4]) {
     )
 }
 
-/// What `cod4_dof.wgsl` reads: `dofEquationScene`,
-/// `dofEquationViewModelAndFarBlur`, `dofLerpScale`, `dofLerpBias` and
-/// the quarter target's gaussian sigma in its pixels.
+/// What `cod4_dof.wgsl` reads; the last is the quarter target's gaussian sigma in its pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DofConsts {
     pub scene: [f32; 4],
@@ -124,17 +115,14 @@ pub struct DofConsts {
     pub sigma: f32,
 }
 
-/// The cgame's `refdef.dof`, kept from frame to frame as the sight eases
-/// it (`CG_UpdateSceneDepthOfField`, `CG_UpdateAdsDof`).
+/// The cgame's `refdef.dof`, kept from frame to frame as the sight eases it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ViewDof {
     dof: Dof,
 }
 
-/// The drawn playerstate's six scripted `dof*` fields
-/// (`setDepthOfField`) and its view model pair, in `GfxDepthOfField`'s
-/// order past the view model: near start, near end, far start, far end,
-/// near blur, far blur; then view model start and end.
+/// `setDepthOfField`'s fields in `GfxDepthOfField`'s order past the view model: near start, near
+/// end, far start, far end, near blur, far blur; then view model start and end.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PsDof {
     pub scripted: [f32; 6],
@@ -175,13 +163,8 @@ impl Dof {
 }
 
 impl ViewDof {
-    /// One frame: `ps` the drawn playerstate, `dof` its fields, `ads` the
-    /// held weapon's `adsDofStart` and `adsDofEnd` (`None` with no view
-    /// weapon drawn), `trace` the distance the view's forward trace ran
-    /// (8192 open), `dt` the frame's seconds. A script's distances win
-    /// over the sight's (`CG_UpdateSceneDepthOfField`); the view model's
-    /// range moves from the playerstate's to the weapon's as the sight
-    /// comes up (`CG_AddViewWeapon`).
+    /// `ads` is the held weapon's `adsDofStart` and `adsDofEnd`, `trace` how far the view's forward
+    /// trace ran (8192 open), `dt` in seconds. A script's distances win over the sight's.
     pub fn frame(
         &mut self,
         ps: &ViewPs,
@@ -210,11 +193,8 @@ impl ViewDof {
     }
 }
 
-/// `CG_UpdateAdsDof` with no aim assist target on screen
-/// (cod4-client-view.md 12): last frame's six `now` moved toward the
-/// sight's targets. Alive at the hip they are [`HIP`]; with the sight
-/// part way up they are the hip's and the targets' mix; fully up or dead
-/// each eases toward its target.
+/// `CG_UpdateAdsDof` without an aim assist target (cod4-client-view.md 12): last frame's six `now`
+/// moved toward the sight's targets.
 fn sight_dof(now: [f32; 6], ps: &ViewPs, trace: f32, dt: f32) -> [f32; 6] {
     let up = ps.pos_frac;
     let dead = ps.pm_type >= PM_DEAD;
@@ -235,8 +215,8 @@ fn sight_dof(now: [f32; 6], ps: &ViewPs, trace: f32, dt: f32) -> [f32; 6] {
     })
 }
 
-/// `CG_UpdateAdsDofValue`: half the gap to `target`, no less than a unit
-/// and no more than `per_50ms` scaled to `dt`, never past it.
+/// `CG_UpdateAdsDofValue`: half the gap, no less than a unit and no more than `per_50ms` scaled to
+/// `dt`, never past `target`.
 fn step_toward(from: f32, target: f32, per_50ms: f32, dt: f32) -> f32 {
     let limit = per_50ms / 0.05 * dt;
     let step = ((target - from).abs() * 0.5).max(1.0).min(limit);
@@ -254,9 +234,8 @@ struct Targets {
     /// The resolved world, copied out so the composite can write it.
     scene: wgpu::Texture,
     scene_view: wgpu::TextureView,
-    /// Retail's `postEffect1` (the downsample, later its small blur),
-    /// the gaussian's half way, `postEffect0` (the gaussian) and
-    /// `pingPong0` (the near blur widened).
+    /// `postEffect1` (the downsample, later its small blur), the gaussian's half way, `postEffect0`
+    /// (the gaussian) and `pingPong0` (the near blur widened).
     quarter: [wgpu::TextureView; 4],
 }
 
@@ -268,8 +247,7 @@ pub struct DofPass {
     sampler: wgpu::Sampler,
     targets: Targets,
     format: wgpu::TextureFormat,
-    /// The six steps' groups and the depth view they read: they bind
-    /// only `targets` and the depth, so they last until a resize.
+    /// The six steps' groups bind only `targets` and the depth, so they last until a resize.
     groups: Option<(wgpu::TextureView, Vec<wgpu::BindGroup>)>,
 }
 
@@ -360,8 +338,7 @@ impl DofPass {
         self.groups = None;
     }
 
-    /// Blurs `world` (the resolved world target, `world_view` its view)
-    /// by `depth`, the frame's depth, under `c`.
+    /// `world_view` is `world`'s, the resolved world target; `depth` the frame's depth.
     pub fn encode(
         &mut self,
         device: &wgpu::Device,

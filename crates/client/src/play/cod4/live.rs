@@ -1,6 +1,5 @@
-//! The CoD4 live tests' rigs: a client joined to vcod-server's mp_crash
-//! in process ([`live_join`], [`live_spectate`]) or a pair at war
-//! ([`live_war_pair`]), all on [`crate::harness`]'s clock.
+//! The CoD4 live tests' rigs: a client joined to vcod-server's mp_crash in process, or a pair at
+//! war, on [`crate::harness`]'s clock.
 
 use super::*;
 use std::sync::Arc;
@@ -33,9 +32,8 @@ pub(crate) fn crash_weapons() -> Option<Arc<HashMap<String, crate::cod4_audio::W
         .clone()
 }
 
-/// A 60 Hz frame grid for a live test's loop: [`FrameClock::wait`]
-/// sleeps to the next 16 ms mark, so a frame's own work does not
-/// stretch the frame as a fixed sleep after it would.
+/// A 60 Hz frame grid: a frame's own work does not stretch the frame, as a fixed sleep after it
+/// would.
 pub(crate) struct FrameClock(Instant);
 
 impl FrameClock {
@@ -54,11 +52,9 @@ impl FrameClock {
     }
 }
 
-/// vcod-server's CoD4 `war` on mp_crash in process (`COD4_DIR`;
-/// `None` without), on a loopback socket: the client joins with
-/// `--team allies --class assault_mp,0` and steps until it spawns (60 s,
-/// else a panic), then `play` runs on the session with the spawn's
-/// weapons and the clock its steps read; the client disconnects after.
+/// vcod-server's CoD4 `war` on mp_crash: the client joins with `--team allies --class
+/// assault_mp,0`, and once it spawned (60 s, else a panic) `play` runs with the spawn's weapons and
+/// the clock its steps read. `None` without `COD4_DIR`.
 pub(crate) fn live_join<T: Send + 'static>(
     play: impl FnOnce(&mut Cod4Session, String, Instant) -> T + Send + 'static,
 ) -> Option<T> {
@@ -73,18 +69,16 @@ pub(crate) enum Ctl {
     Silence,
     /// A live frag of slot 0's lies at the point with the fuse left.
     DropFrag([f32; 3], i32),
-    /// An axis bot joins, alone and held still, and is kept standing at
-    /// the point (its feet), facing west, at full health.
+    /// An axis bot joins, held still at the point (its feet), facing west, at full health.
     PinBot([f32; 3]),
     /// [`Ctl::PinBot`]'s bot at his own health, let go once dead.
     PinVictim([f32; 3]),
     /// [`Ctl::PinBot`]'s bot, fighting.
     PinShooter([f32; 3]),
-    /// An axis bot joins, is put with his eye at the point and uses
-    /// the gun entity, as the use key would, until he is on it.
+    /// An axis bot joins, is put with his eye at the point and uses the gun entity until he is on
+    /// it.
     MountBot([f32; 3], u32),
-    /// Slot 0's rounds the server fired so far: game time, start, the
-    /// unspread end along the view, end.
+    /// Slot 0's rounds so far: game time, start, the unspread end along the view, end.
     Shots(std::sync::mpsc::Sender<Vec<(i32, Vec3, Vec3, Vec3)>>),
     /// Slot 0's `commandTime` and view angles on the server, sent back.
     Probe(std::sync::mpsc::Sender<(i32, [f32; 3])>),
@@ -96,13 +90,13 @@ pub(crate) enum Ctl {
     Console(String),
     /// The server writes a dvar itself, past the console's refusals.
     Dvar(&'static str, &'static str),
-    /// Slot 0 takes the damage along the direction (none: from no
-    /// direction), without knockback and his health left alone.
+    /// Slot 0 takes the damage along the direction (none: from no direction), his health left
+    /// alone.
     Hurt(i32, Option<[f32; 3]>),
     /// The script models a round meets: number, origin, open to damage.
     Models(std::sync::mpsc::Sender<ModelList>),
-    /// Where each line first meets the world or a script model on the
-    /// server, and the model's number.
+    /// Where each line first meets the world or a script model on the server, and the model's
+    /// number.
     ModelTrace(Vec<(Vec3, Vec3)>, std::sync::mpsc::Sender<ModelHits>),
 }
 
@@ -118,8 +112,7 @@ pub(crate) fn live_join_ctl<T: Send + 'static>(
     live_join_on("mp_crash", crash_world(), &[], play)
 }
 
-/// [`live_join_ctl`] on `map` with `sets`, predicting through `world`
-/// when given.
+/// `world` turns the prediction on.
 pub(crate) fn live_join_on<T: Send + 'static>(
     map: &str,
     world: Option<Arc<Cod4World>>,
@@ -144,8 +137,7 @@ pub(crate) fn live_join_as<T: Send + 'static>(
     live_join_with(map, world, sets, class, None, play)
 }
 
-/// [`live_join`] on mp_crash as `class`, the stats packets carrying
-/// the active profile's under `players` (the directory holding
+/// The stats packets carry the active profile's under `players` (the directory holding
 /// `players/profiles/`), whose file the server's `N`s go back to.
 pub(crate) fn live_join_profile<T: Send + 'static>(
     players: std::path::PathBuf,
@@ -297,10 +289,8 @@ pub(crate) fn live_join_with<T: Send + 'static>(
             Err(_) => {}
         }
         if let Some((at, shoot)) = pin {
-            // The second bot of a team game is axis. A bot that only
-            // stands there is the one axis bot, held still: a walking
-            // one stepped a frame off its pin before every shot, and an
-            // allied one crossed the line of fire.
+            // The second bot of a team game is axis. A shooting test takes both: an allied bot
+            // crosses the line of fire.
             let add = |sv: &mut vcod_server::cod4::Cod4Server| match shoot {
                 true => sv.add_bots(2)[1],
                 false => sv.add_held_bot_for_test(true).unwrap(),
@@ -349,8 +339,7 @@ pub(crate) fn live_join_with<T: Send + 'static>(
     Some(client.join().unwrap())
 }
 
-/// A spectator's newest playerstate as the spectate tests read it:
-/// `otherFlags`, `clientNum`, `pm_type` and the origin.
+/// `otherFlags`, `clientNum`, `pm_type` and the origin of the newest playerstate.
 pub(crate) fn spec_ps(s: &Cod4Session) -> Option<(u32, u32, u32, [f32; 3])> {
     let ps = &s.client().snapshots.last()?.ps;
     let u = |n: &str| ps.get(n).unwrap_or(0);
@@ -358,11 +347,9 @@ pub(crate) fn spec_ps(s: &Cod4Session) -> Option<(u32, u32, u32, [f32; 3])> {
     Some((u("otherFlags"), u("clientNum"), u("pm_type"), o))
 }
 
-/// vcod-server's `gametype` on mp_crash with `sets` and one bot, which
-/// we join through the team menu's Spectator (then `assault_mp,0`,
-/// should a team pick follow); `each` runs every frame with our
-/// session, the bot's slot and the ms since the join until it returns
-/// `Some` or 30 s pass. `None` without an install.
+/// vcod-server's `gametype` on mp_crash with one bot, which we join through the team menu's
+/// Spectator. `each` runs every frame with our session, the bot's slot and the ms since the join
+/// until it returns `Some` or 30 s pass.
 pub(crate) fn live_spectate<T: Send + 'static>(
     gametype: &str,
     sets: &[(&str, &str)],
@@ -427,8 +414,7 @@ pub(crate) struct PairFrame<'a> {
     pub(crate) quads: &'a [crate::hud::HudQuad],
     /// Our session's events this frame, as the HUD took them.
     pub(crate) fired: &'a [Fired],
-    /// Our drawn playerstate, as the crosshair reads it, the eye and
-    /// its angles.
+    /// Our drawn playerstate as the crosshair reads it, the eye and its angles.
     pub(crate) view: &'a crate::cod4_viewmodel::ViewPs,
     pub(crate) eye: Vec3,
     pub(crate) angles: Vec3,
@@ -436,18 +422,14 @@ pub(crate) struct PairFrame<'a> {
     /// Both have spawned, and our newest snapshot's time.
     pub(crate) both: bool,
     pub(crate) level: i32,
-    /// The `playLocalSound` / `stopLocalSound` aliases the HUD took
-    /// this frame.
+    /// The `playLocalSound` / `stopLocalSound` aliases the HUD took this frame.
     pub(crate) local_sounds: &'a [(String, bool)],
-    /// A script on a slot's player, run between the frame's packets
-    /// and its tick.
+    /// A script on a slot's player, run between the frame's packets and its tick.
     pub(crate) tx: &'a std::sync::mpsc::Sender<(usize, &'static str, &'static str, &'static str)>,
 }
 
-/// Two clients on vcod-server's war (us on allies, an enemy on axis)
-/// with the prematch cut to a second, our HUD loaded and built every
-/// frame, `each` run on every frame until it returns `Some` or 120 s
-/// pass. `None` without an install.
+/// Two clients on vcod-server's war (us on allies) with the prematch cut to a second and our HUD
+/// built every frame. `each` runs until it returns `Some` or 120 s pass.
 pub(crate) fn live_war_pair<T: Send + 'static>(
     each: impl FnMut(PairFrame) -> Option<T> + Send + 'static,
 ) -> Option<Option<T>> {
@@ -462,8 +444,7 @@ pub(crate) fn live_war_pair_as<T: Send + 'static>(
     live_war_pair_in(classes, None, each)
 }
 
-/// [`live_war_pair_as`] with the loose scripts of `gsc` read over the
-/// zones' (`Cod4Server::set_script_overrides`).
+/// The loose scripts of `gsc` are read over the zones' (`Cod4Server::set_script_overrides`).
 pub(crate) fn live_war_pair_in<T: Send + 'static>(
     classes: [&'static str; 2],
     gsc: Option<&'static str>,
@@ -585,9 +566,8 @@ pub(crate) fn live_war_pair_with<T: Send + 'static>(
         out
     });
     serve(&mut sv, &sock, &clock, &client, |sv, _, _| {
-        // A script call between the packets' cmds and the frame,
-        // where a frame's own threads run; with no path, `srand`
-        // reseeds the scripts' draws with the argument.
+        // Between the packets' cmds and the frame, where a frame's own threads run; with no path,
+        // `srand` reseeds the scripts' draws with the argument.
         if let Ok((slot, path, name, arg)) = rx.try_recv() {
             let l = sv.game.level.as_mut().unwrap();
             match (path, name) {

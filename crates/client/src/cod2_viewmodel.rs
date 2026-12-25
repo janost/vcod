@@ -1,17 +1,5 @@
-//! The CoD2 view weapon: the hands and gun a CoD2 playerstate holds, their
-//! clips driven off `weapAnim` and `fWeaponPosFrac` as the 1.3 cgame drives
-//! its view tree (docs/research/cod2-weapons.md, "The view weapon"). CoD1's
-//! rig is `crate::viewmodel`; this one shares its skeleton and pose code,
-//! not its weapon state machine.
-//!
-//! The gun's place off the view (offsets, bob, sway, lean, the idle drift)
-//! is `play::cod2_gun`'s, and the scope overlay's hiding of the gun the
-//! caller's (`play::cod2_view::ViewOut::overlay`); this module hands back
-//! the gun at rest. The two sight clips crossfade over 0.5 s
-//! ([`AdsBlend`]). The posed `tag_flash` and `tag_brass` ([`ViewTags`]) are
-//! where the session's view flash and brass play, and the main clip's
-//! notetracks pick the weapon's notetrack sounds ([`note_sounds`]). Not
-//! modelled: the crossfade between main clips.
+//! The CoD2 view weapon's rig, clips and tags (docs/research/cod2-weapons.md, "The view weapon");
+//! its place off the view is `play::cod2_gun`'s. Not modelled: the crossfade between main clips.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,15 +19,12 @@ use crate::viewmodel::ViewModels;
 /// `pm_flags`: the binoculars are up (`BG_GetViewmodelWeaponIndex`, Mac
 /// 0x7b226).
 const PMF_BINOCULARS: i32 = 0x20000;
-/// `pm_flags`' off-hand bit also drops the sight layer
-/// (`CG_WeaponRunXModelAnims`, Mac 0x1dc3cc).
 use vcod_cod2::net::flags::PMF_OFFHAND;
 /// `pm_flags`: the sight is up.
 const PMF_SIGHT: i32 = 0x40;
 /// On a turret, no view weapon (`CG_AddViewWeapon`, Mac 0x1da2f8).
 use vcod_cod2::net::flags::EF_TURRET_STANCE as EF_TURRET;
-/// `weaponstate` reloading, under which the sight drops once `weaponTime`
-/// is past `adsReloadTransTime`.
+/// The sight drops once a reload's `weaponTime` is past `adsReloadTransTime`.
 const WEAPON_RELOADING: i32 = 5;
 /// `pm_type` 4 (spectator) and 5 (intermission) draw no view weapon.
 use vcod_cod2::pmove::pm_type::SPECTATOR as PM_SPECTATOR;
@@ -67,10 +52,8 @@ impl Rig {
     }
 }
 
-/// `CG_RegisterWeapon` (Mac 0x1d85cc) for `name`: the hands (`hands`, an
-/// `xmodel/` name, or the file's `handModel`) and the file's `gunModel` at
-/// the hands' `tag_weapon`, and every anim key's clip, an empty key
-/// playing idle's. `Err` when the file, a model or idle is missing.
+/// `CG_RegisterWeapon` (Mac 0x1d85cc): `hands` is an `xmodel/` name, else the file's `handModel`.
+/// An empty anim key plays idle's clip. `Err` when the file, a model or idle is missing.
 pub fn load_rig(fs: &dyn AssetSource, name: &str, hands: Option<&str>) -> anyhow::Result<Rig> {
     let def = weapon::load(fs, name)?.def;
     let gun = def.str("gunModel");
@@ -116,8 +99,7 @@ pub fn load_rig(fs: &dyn AssetSource, name: &str, hands: Option<&str>) -> anyhow
     })
 }
 
-/// The view weapon's main node and its clock, as `CG_WeaponRunXModelAnims`
-/// moves them.
+/// As `CG_WeaponRunXModelAnims` moves them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewAnim {
     pub node: usize,
@@ -139,10 +121,9 @@ impl Default for ViewAnim {
 }
 
 impl ViewAnim {
-    /// Advances `dt` seconds under `weap_anim`. A changed number restarts
-    /// its node; 0 waits for the running clip and then plays idle, or empty
-    /// idle with the clip empty. Returns where the node's clock stood
-    /// before the advance, the start of the stretch its notetracks fire in.
+    /// A changed number restarts its node; 0 waits for the running clip and then plays idle, or
+    /// empty idle. Returns where the node's clock stood before: the start of the stretch its
+    /// notetracks fire in.
     pub fn step(&mut self, rig: &Rig, weap_anim: i32, clip_empty: bool, dt: f32) -> f32 {
         if self.last != Some(weap_anim) {
             match weapon::view_node(weap_anim) {
@@ -179,8 +160,7 @@ impl ViewAnim {
     }
 }
 
-/// The weapon file's four notetrack sound keys, in the order
-/// `CG_UpdateViewWeaponAnim` (Mac 0x1dd3fe) tests them.
+/// In the order `CG_UpdateViewWeaponAnim` (Mac 0x1dd3fe) tests them.
 const NOTE_SOUND_KEYS: [&str; 4] = [
     "noteTrackSoundA",
     "noteTrackSoundB",
@@ -188,10 +168,9 @@ const NOTE_SOUND_KEYS: [&str; 4] = [
     "noteTrackSoundD",
 ];
 
-/// `CG_UpdateViewWeaponAnim` over one frame's notetracks, in order: a note
-/// named after a [`NOTE_SOUND_KEYS`] key (any case) picks that key's alias,
-/// an empty key none, and every note from there on plays the pick again,
-/// as the cgame keeps it across the frame's notes (cod2-sound.md 7.8).
+/// `CG_UpdateViewWeaponAnim` over one frame's notetracks: a note named after a [`NOTE_SOUND_KEYS`]
+/// key (any case) picks its alias, and every note from there on plays the pick again (cod2-sound.md
+/// 7.8).
 pub fn note_sounds(def: &WeaponDef, notes: &[&str]) -> Vec<String> {
     let mut alias: Option<&str> = None;
     let mut out = Vec::new();
@@ -207,8 +186,7 @@ pub fn note_sounds(def: &WeaponDef, notes: &[&str]) -> Vec<String> {
     out
 }
 
-/// One node's goal weight as `XAnimSetGoalWeightInternal` (Mac 0x3b59e)
-/// sets it and `XAnimUpdateOldTime` (Mac 0x3b1b0) steps it.
+/// `XAnimSetGoalWeightInternal` (Mac 0x3b59e) and `XAnimUpdateOldTime` (Mac 0x3b1b0).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Goal {
     weight: f32,
@@ -218,10 +196,8 @@ struct Goal {
 }
 
 impl Goal {
-    /// A goal of `goal` over `time` seconds. A node at 0 starts at a
-    /// thousandth of its goal; a fall to 0 takes the whole time unless one
-    /// already ends sooner; any other goal the time times the share of the
-    /// way left, of the old weight going down, of the goal going up.
+    /// A node at 0 starts at a thousandth of its goal. A fall to 0 takes the whole `time` (seconds)
+    /// unless one already ends sooner; any other goal its share of the way left.
     fn set(&mut self, goal: f32, time: f32) {
         if time != 0.0 && self.weight == 0.0 {
             self.weight = goal * 0.001;
@@ -242,9 +218,8 @@ impl Goal {
         self.goal = goal;
     }
 
-    /// `dt` seconds on: the goal outright once its time runs out, else the
-    /// rest of the way over the time left, a weight under 1e-6 put back at
-    /// a thousandth of the goal.
+    /// `dt` in seconds: the rest of the way over the time left; a weight under 1e-6 goes back to a
+    /// thousandth of the goal.
     fn step(&mut self, dt: f32) {
         if self.left <= dt {
             self.weight = self.goal;
@@ -259,11 +234,9 @@ impl Goal {
     }
 }
 
-/// The sight layer's two nodes, ADS up (21) and ADS down (22):
-/// `CG_PlayADSAnim` (Mac 0x1d7bc0) sets the wanted one's goal to 1 and the
-/// other's to 0, each over 0.5 s, every frame. A node no goal has touched
-/// holds no anim info and a goal of 0 leaves it so (the setter's early
-/// return), so a fresh tree's first frame raises one node alone.
+/// The sight layer's two nodes, ADS up (21) and ADS down (22): `CG_PlayADSAnim` (Mac 0x1d7bc0) sets
+/// the goals every frame, over 0.5 s. A node no goal has touched stays untouched at a goal of 0, so
+/// a fresh tree's first frame raises one node alone.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct AdsBlend {
     nodes: [Option<Goal>; 2],
@@ -289,9 +262,8 @@ impl AdsBlend {
     }
 }
 
-/// The sight fraction the frame draws: a predicted playerstate's own,
-/// else lerped between the two snapshots as `CG_InterpolatePlayerState`
-/// (Mac 0x1dd8b2) lerps `fWeaponPosFrac` (cod2-hud.md 18.1).
+/// A predicted playerstate's own, else lerped between the two snapshots
+/// (`CG_InterpolatePlayerState`, Mac 0x1dd8b2, cod2-hud.md 18.1).
 pub fn pos_frac(frame: &Frame, predicted: bool) -> f32 {
     let ps = &frame.snap.ps;
     match frame.prev {
@@ -303,18 +275,16 @@ pub fn pos_frac(frame: &Frame, predicted: bool) -> f32 {
     }
 }
 
-/// The sight layer is up: `pm_flags` 0x40 without the off hand, except
-/// while a reload's `weaponTime` is still past `adsReloadTransTime`
-/// (`CG_WeaponRunXModelAnims`).
+/// `CG_WeaponRunXModelAnims`: `pm_flags` 0x40 without the off hand, except while a reload's
+/// `weaponTime` is still past `adsReloadTransTime`.
 pub fn sight_up(ps: &PlayerView, def: &WeaponDef) -> bool {
     let reloading = ps.raw.i32_at(ps!("weaponstate")) == WEAPON_RELOADING
         && ps.raw.i32_at(ps!("weaponTime")) > def.int("adsReloadTransTime");
     !reloading && ps.pm_flags & PMF_SIGHT != 0 && ps.pm_flags & PMF_OFFHAND == 0
 }
 
-/// `BG_GetViewmodelWeaponIndex`: the first binoculars weapon under
-/// `pm_flags` 0x20000, the off hand's under 0x10, else `ps.weapon`.
-/// `binoculars` is that first weapon's index, 0 for none.
+/// `BG_GetViewmodelWeaponIndex`: the binoculars under `pm_flags` 0x20000, the off hand's under
+/// 0x10, else `ps.weapon`. `binoculars` is the first binoculars weapon's index, 0 for none.
 pub fn view_weapon_index(ps: &PlayerView, binoculars: i32) -> i32 {
     if ps.pm_flags & PMF_BINOCULARS != 0 {
         binoculars
@@ -325,10 +295,8 @@ pub fn view_weapon_index(ps: &PlayerView, binoculars: i32) -> i32 {
     }
 }
 
-/// Poses `rig` for one frame: the sight layer (`adsUpAnim` at `frac` and
-/// `adsDownAnim` at `1 - frac`, as `CG_PlayADSAnim` sets their times,
-/// blended by `ads`, [`AdsBlend::weights`]) for a weapon with
-/// `aimDownSight`, then the main node over it.
+/// The sight layer for a weapon with `aimDownSight` (`adsUpAnim` at `frac`, `adsDownAnim` at `1 -
+/// frac`, blended by `ads`), then the main node over it.
 pub fn pose(rig: &Rig, pose: &mut skeleton::PoseBuffer, anim: &ViewAnim, ads: [f32; 2], frac: f32) {
     if rig.def.flag("aimDownSight") {
         let layers: Vec<skeleton::ClipAt> = [(node::ADS_UP, frac), (node::ADS_DOWN, 1.0 - frac)]
@@ -354,8 +322,7 @@ pub fn pose(rig: &Rig, pose: &mut skeleton::PoseBuffer, anim: &ViewAnim, ads: [f
     pose.apply(c, b, c.frame_pos(anim.t, c.looping));
 }
 
-/// `rig` at rest in idle, lit from `light_origin`: what a fresh
-/// [`Cod2View::frame`] hands the renderer.
+/// At rest in idle: what a fresh [`Cod2View::frame`] hands the renderer.
 #[cfg(test)]
 pub fn idle_draw(rig: &Rig, light_origin: Vec3) -> VmDraw {
     let mut p = skeleton::PoseBuffer::new(&rig.skeleton);
@@ -370,8 +337,7 @@ pub fn idle_draw(rig: &Rig, light_origin: Vec3) -> VmDraw {
     }
 }
 
-/// The model's axes in view space (X right, Y up, -Z forward): its forward
-/// down the view, its left to the view's left.
+/// X right, Y up, -Z forward.
 pub fn view_axes() -> Mat4 {
     Mat4::from_cols(
         Vec4::new(0.0, 0.0, -1.0, 0.0),
@@ -384,15 +350,9 @@ pub fn view_axes() -> Mat4 {
 /// A rig's weapon and hands names.
 type RigKey = (String, Option<String>);
 
-/// The view models a level can draw, loaded for the renderer's preload
-/// (`Renderer::preload_viewmodel`) at its gamestate, so no weapon's first
-/// showing uploads its models in the frame (cod2-client-perf.md, "The
-/// view weapon's first draw"). `CG_RegisterWeapon` (Mac 0x1d85cc)
-/// registers each configstring 7 weapon's `gunModel` and `handModel`;
-/// the hands `setViewmodel` names are configstring models
-/// `CG_RegisterGraphics` registers, all `xmodel/viewmodel_*` in the
-/// stock character scripts. Each name once; one that does not load is
-/// left to the draw, which warns.
+/// Every view model the level can draw, each once, for the renderer's preload at its gamestate
+/// (`CG_RegisterWeapon`, Mac 0x1d85cc; cod2-client-perf.md, "The view weapon's first draw"). One
+/// that does not load is left to the draw, which warns.
 pub fn level_view_models(cs: &ConfigStrings, fs: &dyn AssetSource) -> Vec<model::Model> {
     let mut names: Vec<String> = Vec::new();
     for w in (1..).map_while(|i| cs.weapon_name(i)) {
@@ -421,8 +381,7 @@ pub fn level_view_models(cs: &ConfigStrings, fs: &dyn AssetSource) -> Vec<model:
         .collect()
 }
 
-/// What a CoD2 session's view weapon holds across frames: the loaded rigs
-/// and the drawn one's pose and clock.
+/// The loaded rigs and the drawn one's pose and clock.
 #[derive(Default)]
 pub struct Cod2View {
     rigs: HashMap<(String, Option<String>), Option<Arc<Rig>>>,
@@ -436,11 +395,9 @@ pub struct Cod2View {
     sounds: Vec<String>,
 }
 
-/// The posed view weapon's `tag_flash` and `tag_brass` in its model space
-/// (position, rotation) and the CS 7 weapon drawn: the view DObj
-/// (`0x400 + weapon`) `CG_AddPlayerWeapon` (Mac 0x1d9c8e) plays the view
-/// flash on and `CG_EjectWeaponBrass` (Mac 0x1d80ba) the own brass
-/// (cod2-weapons.md 6, "Flash, brass and notetracks").
+/// The posed `tag_flash` and `tag_brass` in model space (position, rotation) and the CS 7 weapon
+/// drawn (`CG_AddPlayerWeapon`, Mac 0x1d9c8e, `CG_EjectWeaponBrass`, Mac 0x1d80ba; cod2-weapons.md
+/// 6, "Flash, brass and notetracks").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewTags {
     pub weapon: i32,
@@ -448,9 +405,7 @@ pub struct ViewTags {
     pub brass: Option<(Vec3, Quat)>,
 }
 
-/// One frame's view weapon: the models when they changed since the last
-/// frame (for `Renderer::set_viewmodel`) and the draw, fov left to the
-/// caller.
+/// The models when they changed since the last frame, and the draw, its fov left to the caller.
 pub struct ViewFrame {
     pub models: Option<ViewModels>,
     pub draw: VmDraw,
@@ -469,8 +424,7 @@ impl Cod2View {
         self.rigs.len()
     }
 
-    /// The drawn rig's tags as the last [`Self::frame`] posed them; `None`
-    /// while no view weapon draws.
+    /// As the last [`Self::frame`] posed them; `None` while no view weapon draws.
     pub fn tags(&self) -> Option<ViewTags> {
         self.tags
     }
@@ -509,8 +463,7 @@ impl Cod2View {
         Some((weapon.to_string(), hands))
     }
 
-    /// Steps and poses the view weapon `frame`'s playerstate holds;
-    /// `predicted` when that playerstate is the frame's prediction.
+    /// `predicted` when `frame`'s playerstate is the frame's prediction.
     pub fn frame(
         &mut self,
         frame: &Frame,
@@ -584,8 +537,7 @@ impl Cod2View {
     }
 }
 
-/// Configstring 7's weapons as the cgame's `bg_weaponDefs` index them: each
-/// one's clip index and whether it is binoculars, rebuilt when the string
+/// Configstring 7's weapons as the cgame's `bg_weaponDefs` index them; rebuilt when the string
 /// changes.
 #[derive(Default)]
 struct WeaponTable {
@@ -623,8 +575,7 @@ impl WeaponTable {
     }
 }
 
-/// The drawn playerstate's view angles, lerped the short way between the
-/// two snapshots of the same client, degrees.
+/// Degrees, lerped the short way between the two snapshots of the same client.
 pub fn view_angles(frame: &Frame) -> [f32; 3] {
     let b = frame.snap.ps.viewangles;
     match frame.prev {
@@ -644,8 +595,7 @@ mod tests {
     use super::*;
     use vcod_common::net::Msec;
 
-    /// A search path opened again drops the view weapon's rigs, the misses
-    /// included, so a weapon a download brought loads (BUG-083).
+    /// The misses included.
     #[test]
     fn a_reopened_search_path_drops_the_rigs() {
         let mut c = crate::cod2_client::Cod2Client::new(None);
@@ -657,9 +607,7 @@ mod tests {
     use vcod_common::pk3::Pk3Fs;
     use vcod_common::testing::cod2_fs;
 
-    /// A followed body's sight lerps between its two snapshots, as
-    /// `CG_InterpolatePlayerState` lerps `snap + 0xe8` (ps+0xdc); a
-    /// predicted one draws its own.
+    /// `snap + 0xe8` (ps+0xdc).
     #[test]
     fn the_sight_fraction_lerps_unless_predicted() {
         use vcod_cod2::net::delta::field_index;
@@ -692,10 +640,7 @@ mod tests {
         assert_eq!(pos_frac(&first, false), 0.6);
     }
 
-    /// The sight clips crossfade linearly over 0.5 s; a fresh tree raises
-    /// the wanted node alone, from a thousandth; a turn back mid-fade
-    /// raises the other the rest of the way in its share of the time and
-    /// drops the first over the whole time.
+    /// A fresh tree raises the wanted node alone, from a thousandth.
     #[test]
     fn the_sight_clips_crossfade_over_half_a_second() {
         let close =
@@ -729,10 +674,7 @@ mod tests {
         Some(fs)
     }
 
-    /// Every stock weapon with a gun assembles: hands and gun load, the
-    /// hands' bind is rebuilt off the origin, every node's clip samples to
-    /// finite skinning over its length, and at rest every gun sits ahead
-    /// of, right of and below the eye.
+    /// At rest every gun sits ahead of, right of and below the eye.
     #[test]
     fn every_stock_weapon_assembles_and_animates() {
         let Some(fs) = fs() else {
@@ -791,8 +733,7 @@ mod tests {
         assert!(built >= 35, "only {built} stock weapons built a rig");
     }
 
-    /// A frame's notes pick a key's alias (any case) and hold it for the
-    /// notes after, an empty key dropping it; no pick, no sound.
+    /// An empty key drops the pick.
     #[test]
     fn notetracks_pick_and_hold_the_weapon_sounds() {
         let text = b"WEAPONFILE\\noteTrackSoundA\\weap_a\\noteTrackSoundC\\weap_c";
@@ -837,10 +778,7 @@ mod tests {
         });
     }
 
-    /// The drawn kar98k poses its `tag_flash` and `tag_brass`, the flash
-    /// out at the muzzle well ahead of the ejection port; a fire clip
-    /// carrying a `noteTrackSoundA` note plays the file's alias once, in
-    /// the frame its clock crosses the note.
+    /// A fire clip carrying a `noteTrackSoundA` note.
     #[test]
     fn the_view_weapon_poses_its_tags_and_sounds_its_notetracks() {
         let Some(fs) = fs() else {
@@ -907,8 +845,7 @@ mod tests {
         assert_eq!(view.tags(), None);
     }
 
-    /// A shot plays fire, a 0 lets it run out before idle comes back, and a
-    /// reload's clip is stretched over `reloadTime`.
+    /// A reload's clip is stretched over `reloadTime`.
     #[test]
     fn weap_anim_drives_the_nodes() {
         let Some(fs) = fs() else {

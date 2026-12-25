@@ -1,6 +1,5 @@
-//! The client rig the CoD2 soak (`vcod::tools::cod2_soak`) plays
-//! through, and the live gates on it: a client joined as `main` joins
-//! into a headless renderer, and one frame of `main`'s `Mode::Cod2` arm.
+//! The client rig the CoD2 soak (`vcod::tools::cod2_soak`) plays through, and the live gates on it:
+//! a headless renderer and one frame of `App::cod2_frame`.
 
 use std::net::SocketAddr;
 #[cfg(test)]
@@ -37,13 +36,12 @@ pub(crate) struct Rig {
     pub(crate) audio: crate::audio::AudioSystem,
     pub(crate) fx: crate::fx::sim::FxSystem,
     pub(crate) cam: crate::camera::FlyCamera,
-    /// The front end's effects `main` would apply; dropped.
+    /// The front end's effects, dropped.
     pub(crate) pending: Vec<crate::frontend::UiEffect>,
 }
 
-/// Joins `addr` as `main`'s `--connect --game cod2 --team autoassign`
-/// does and loads `map` with the session on its pump, into a headless
-/// 320 x 240 renderer.
+/// Joins `addr` as `--connect --game cod2 --team autoassign` does and loads `map` with the session
+/// on its pump.
 pub(crate) fn rig(map: &str, addr: SocketAddr) -> anyhow::Result<Rig> {
     use crate::audio::{AudioOpts, AudioSystem, bank};
     use crate::renderer::Renderer;
@@ -102,15 +100,14 @@ pub(crate) fn rig(map: &str, addr: SocketAddr) -> anyhow::Result<Rig> {
     })
 }
 
-/// The CoD2 client as [`Player`] drives it: its binds through
-/// `Cod2Client::apply` and the Esc menu through the front end, as `main`
-/// takes a key.
+/// The CoD2 client as [`Player`] drives it: its binds through `Cod2Client::apply` and the Esc menu
+/// through the front end.
 pub(crate) struct Cod2Pilot<'a> {
     pub(crate) c: &'a mut Cod2Client,
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) ui: &'a mut Ui,
     pub(crate) shell: &'a Shell,
-    /// The clock `main` keeps the board's 2 s repeat on.
+    /// The clock the board's 2 s repeat runs on.
     pub(crate) start: Instant,
 }
 
@@ -146,8 +143,7 @@ impl Pilot for Cod2Pilot<'_> {
         self.ui.active()
     }
 
-    /// The session answers the team and weapon menus itself (`Join`); a
-    /// menu still up after 3 s is closed.
+    /// The session answers the team and weapon menus itself (`Join`).
     fn answer_menu(&mut self, since: &mut Option<Instant>) {
         let at = *since.get_or_insert_with(Instant::now);
         if at.elapsed() > Duration::from_secs(3) {
@@ -191,10 +187,8 @@ impl Rig {
     }
 }
 
-/// One frame of `main`'s `Mode::Cod2` arm on `rig`, the keys already
-/// set: `App::cod2_level`, `App::cod2_script_menus`, then the frame
-/// (`render`ed when asked). Returns the CPU side's parts in ms and the
-/// render's.
+/// One frame of `App::cod2_frame` on `rig`, the keys already set. Returns the CPU side's parts in
+/// ms and the render's.
 pub(crate) fn step(
     rig: &mut Rig,
     time: f64,
@@ -304,11 +298,9 @@ pub(crate) fn step(
     ))
 }
 
-/// vcod-server `--game cod2` on `map` under dm, no bots, with
-/// `sv_mapRotation` set to `rotation`, under `client` on one test clock
-/// (`crate::harness::run_held`): `client` gets its address and a
-/// channel whose lines run on the server's console (`map_rotate`,
-/// `addbot`).
+/// vcod-server `--game cod2` on `map` under dm, no bots, under `client` on one test clock
+/// (`crate::harness::run_held`). `client` gets its address and a channel whose lines run on the
+/// server's console.
 #[cfg(test)]
 fn held<T: Send + 'static>(
     map: &str,
@@ -345,15 +337,8 @@ fn held<T: Send + 'static>(
     )
 }
 
-/// The soak's first-use builds: a surface's first bullet mark built its
-/// material in the frame it landed, an effect's first play read its file
-/// and loaded its sprite images, and an entity's first showing loaded its
-/// model (the sd bomb, 115 ms). With the level's effects and models
-/// listed at the gamestate the client builds them up front: by the spawn
-/// every configstring model is loaded, and a live client on vcod-server's
-/// mp_toujane then fires into the ground until marks land with no mark
-/// material registered and no fx image loaded past the spawn. Needs
-/// `COD2_DIR` and an adapter (lavapipe will do).
+/// A surface's first bullet mark, an effect's first play and an entity's first showing build
+/// nothing in the frame they land. Needs an adapter.
 #[test]
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_level_effects_and_models_build_nothing_in_play() {
@@ -418,15 +403,8 @@ fn cod2_live_level_effects_and_models_build_nothing_in_play() {
     });
 }
 
-/// sd's first frame: a gamestate for the map already loaded (the rotation
-/// from dm to sd on mp_toujane) brings `mp_tntbomb_obj`, the first model
-/// with a `SrcAlpha One` stage, whose pipeline took 110 to 125 ms on
-/// lavapipe in the frame that brought the gamestate. With every stock
-/// model pipeline built at the level's first models
-/// (`entity_material::COD2_MODEL_PIPELINES`), a live client on
-/// vcod-server builds none after its first spawn, through the sd level's
-/// gamestate and its models (cod2-client-perf.md, "The sd level's first
-/// frame"). Needs `COD2_DIR` and an adapter (lavapipe will do).
+/// `mp_tntbomb_obj` is the first model with a `SrcAlpha One` stage (cod2-client-perf.md, "The sd
+/// level's first frame"). Needs an adapter.
 #[test]
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_same_map_gamestate_builds_no_model_pipeline() {
@@ -487,15 +465,7 @@ fn cod2_live_same_map_gamestate_builds_no_model_pipeline() {
     );
 }
 
-/// The view weapon's first draw: a weapon's first showing (the spawn's
-/// rifle, a switch to the pistol, the frag's throw) uploaded its view
-/// models in `Renderer::set_viewmodel`, 22 to 53 ms on lavapipe in that
-/// frame. With every configstring 7 weapon's view models and the level's
-/// hands uploaded at the gamestate (`cod2_viewmodel::level_view_models`),
-/// a live client on vcod-server's mp_toujane spawns, switches weapons and
-/// throws a frag with nothing uploaded in the draw (cod2-client-perf.md,
-/// "The view weapon's first draw"). Needs `COD2_DIR` and an adapter
-/// (lavapipe will do).
+/// cod2-client-perf.md, "The view weapon's first draw". Needs an adapter.
 #[test]
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_view_weapons_build_nothing_in_play() {
@@ -571,14 +541,8 @@ fn cod2_live_view_weapons_build_nothing_in_play() {
     });
 }
 
-/// Muzzle flashes and brass on the guns, live: a client on vcod-server's
-/// mp_toujane fires in bursts, three bots joining once it spawns. Its own shots
-/// play the view weapon's flash on the drawn gun's `tag_flash`, ahead of
-/// the eye, and its brass on `tag_brass` beside the eye; the bots' shots
-/// play their world flash on their bodies' `tag_flash`, at a gun's height
-/// over their origins. Then `cg_drawGun 0` hides the gun and its flash
-/// while its brass still flies (cod2-efx.md 6.8). Needs `COD2_DIR` and an
-/// adapter (lavapipe will do).
+/// Own shots on the drawn gun's tags, the bots' on their bodies'; `cg_drawGun 0` hides the gun and
+/// its flash, not its brass (cod2-efx.md 6.8). Needs an adapter.
 #[test]
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_shots_flash_and_eject_on_their_guns() {

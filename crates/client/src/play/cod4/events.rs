@@ -29,27 +29,22 @@ pub struct Fired {
     pub parm: u32,
     /// The entity's `lerp.pos.trBase`, or the playerstate's origin.
     pub origin: Vec3,
-    /// The entity's state in the snapshot that carried the event; `None`
-    /// for the playerstate's ring.
+    /// `None` for the playerstate's ring.
     pub state: Option<EntityState>,
     /// The entity's weapon, or the playerstate's.
     pub weapon: u32,
-    /// The perks of the client the entity names ([`client_perks`]), or
-    /// of the playerstate's client.
+    /// The perks of the client the entity names, or of the playerstate's client.
     pub perks: u32,
-    /// A bullet shot's seed and spread (`cod4_fx::client_bullets`), set
-    /// where the session knows them.
+    /// A bullet shot's seed and spread, set where the session knows them.
     pub aim: Option<crate::cod4_fx::Aim>,
-    /// The `eFlags` of the playerstate of the snapshot that fired it
-    /// (`cg.snap`'s, not the predicted one), as `CG_EntityEvent` reads them.
+    /// The `eFlags` of `cg.snap`'s playerstate, not the predicted one, as `CG_EntityEvent` reads
+    /// them.
     pub ps_eflags: u32,
 }
 
-/// `CG_EntityEvent`'s `EV_STANCE_FORCE_*` off our playerstate's ring
-/// (`iw3mp.exe` 0x436155, 0x436195, 0x4361d5): `CL_SetStance` (0x462870)
-/// makes the stance keys' state the forced one unless `+prone` or
-/// `+movedown` is held, so a sprint out of a crouch stays standing
-/// (cod4-pmove.md 8).
+/// `EV_STANCE_FORCE_*` off our playerstate's ring (`iw3mp.exe` 0x436155, 0x436195, 0x4361d5):
+/// `CL_SetStance` (0x462870) makes the stance keys' state the forced one, so a sprint out of a
+/// crouch stays standing (cod4-pmove.md 8).
 pub(super) fn force_stance(input: &mut Cod4Input, fired: &[Fired]) {
     use crate::play::cod4_input::Stance;
     for f in fired.iter().filter(|f| f.entity.is_none()) {
@@ -88,7 +83,7 @@ impl Cod4Session {
         }
     }
 
-    /// The level's weapon def `n` (0 the empty hand).
+    /// 0 is the empty hand.
     pub(super) fn level_def(&self, n: u32) -> Option<&vcod_cod4::pmove::weapon::WeaponDef> {
         self.level_defs
             .as_ref()?
@@ -98,11 +93,8 @@ impl Cod4Session {
     }
 
     /// Another player's fire events in snapshot `i` take their spread
-    /// ([`crate::cod4_fx::Aim::other`]): his stance and sight off his legs
-    /// anim, his speed off his `trBase` in the snapshot before, seeded by
-    /// our own `commandTime`, the predicted one where we predict. A gun's
-    /// (`ET_MG42`) take its weapon's `playerSpread` on the same seed
-    /// ([`crate::cod4_fx::Aim::turret`]).
+    /// ([`crate::cod4_fx::Aim::other`]), a gun's (`ET_MG42`) [`crate::cod4_fx::Aim::turret`]'s. The
+    /// seed is our own `commandTime`, the predicted one where we predict.
     fn aim_others(&self, i: usize, mut fired: Vec<Fired>) -> Vec<Fired> {
         use vcod_cod4::pmove::anim::LegsPose;
         let c = self.client();
@@ -171,8 +163,7 @@ type Walked = (
     HashSet<u32>,
 );
 
-/// The client a source reads, borrowed apart from the session's other
-/// fields.
+/// Borrowed apart from the session's other fields.
 pub(super) fn source_client(source: &Source) -> &Client {
     match source {
         Source::Capture { session, .. } => &session.client,
@@ -181,13 +172,9 @@ pub(super) fn source_client(source: &Source) -> &Client {
     }
 }
 
-/// One snapshot's events against the state the last one left: the
-/// playerstate ring past `ps_ring` unless the frame predicts it
-/// (`predicted`: the predicted ring fires instead, [`Cod4Session::scene`])
-/// or the view went to another client or spawn ([`new_events`]),
-/// each entity's ring past its last `eventSequence` (an entity entering
-/// starts its count), and each event entity that was not in the last
-/// snapshot.
+/// One snapshot's events against the state the last one left. The playerstate's ring fires nothing
+/// when the frame predicts it (`predicted`) or the view went to another client or spawn
+/// ([`new_events`]); an entity entering starts its count.
 fn walk_snapshot(
     c: &Client,
     s: &Snapshot,
@@ -228,9 +215,8 @@ fn walk_snapshot(
     };
     let ring = Ring::of_wire(&s.ps);
     let mut own_ring = ps_ring;
-    // A predicted view with no ring of this life yet (no scene since the
-    // gamestate, or a followed view before) starts from the snapshot's, so
-    // the first predicted frame fires what its cmds raised past it.
+    // A predicted view with no ring of this life yet starts from the snapshot's, so the first
+    // predicted frame fires what its cmds raised past it.
     if !predicted || ps_ring.is_none_or(|old| old.owner != ring.owner) {
         let parms = vcod_cod4::ps_word!(4 "eventParms");
         let new = ps_ring.map_or_else(Vec::new, |old| new_events(&ring, &old));
@@ -284,10 +270,8 @@ fn walk_snapshot(
         }
         let seq = ent_u32(e, "eventSequence") & 0xff;
         new_rings.insert(n, seq);
-        // A general entity or a missile entering replays its ring from
-        // 0, unless it is a missile launched over 200 ms ago (`eFlags`
-        // 0x10000); the frag's explode rides such an entity
-        // (cod4-effects.md 8; the rule INFERRED, not yet confirmed on 1.7).
+        // These replay their ring from 0, unless a missile was launched over 200 ms ago (`eFlags`
+        // 0x10000); the frag's explode rides such an entity (cod4-effects.md 8, not measured).
         let entering = match e.etype() {
             ET_GENERAL | ET_MISSILE => {
                 let launched = ent_u32(e, "lerp.u.anonymous.data[0]") as i32;
@@ -321,12 +305,10 @@ pub fn position_at(e: &EntityState, time: i32) -> Vec3 {
     trajectory(e, "pos").evaluate_f32(time)
 }
 
-/// `e`'s yaw at `time` off its angle trajectory.
 pub fn yaw_at(e: &EntityState, time: i32) -> f32 {
     angles_at(e, time).y
 }
 
-/// `e`'s angles at `time` off its angle trajectory.
 pub fn angles_at(e: &EntityState, time: i32) -> Vec3 {
     trajectory(e, "apos").evaluate_f32(time)
 }
@@ -336,9 +318,6 @@ mod tests {
     use super::*;
     use vcod_common::net::Msec;
 
-    /// The view going to another client, or to another spawn of the same
-    /// one, fires nothing of the ring it finds there; the next new event
-    /// fires once.
     #[test]
     fn a_new_view_starts_from_the_ring_it_finds() {
         let fire = (1..)
@@ -376,8 +355,7 @@ mod tests {
         assert_eq!(walk(snap(1, 3, 120), false), (0, 120));
         assert_eq!(walk(snap(1, 3, 121), false), (1, 121));
         assert_eq!(walk(snap(1, 4, 124), false), (0, 124));
-        // Back to our own predicted life: its ring is the baseline, and
-        // only the prediction moves it from there.
+        // Back to our own predicted life: only the prediction moves its ring from here.
         assert_eq!(walk(snap(0, 1, 59), true), (0, 59));
         assert_eq!(walk(snap(0, 1, 60), true), (0, 59));
     }

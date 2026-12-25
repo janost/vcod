@@ -1,8 +1,6 @@
-//! CoD4 1.7 sound in the client (docs/research/cod4-sound.md): the
-//! zones' aliases as the [`AliasTable`] the audio system plays from,
-//! their loaded sounds as `.wav` files on the search path's overlay, and
-//! `CG_EntityEvent`'s sound arms over the events a watched session fires
-//! (`play::cod4::Fired`).
+//! CoD4 1.7 sound in the client (docs/research/cod4-sound.md): the zones' aliases as an
+//! [`AliasTable`], their loaded sounds as `.wav` files on the search path's overlay, and
+//! `CG_EntityEvent`'s sound arms.
 
 use glam::Vec3;
 use std::collections::{HashMap, HashSet};
@@ -24,16 +22,14 @@ const ENTITYNUM_WORLD: u32 = 1022;
 /// index the alias names from here (cod4-sound.md 4).
 pub const CS_SOUND_ALIASES: u16 = 1342;
 
-/// A swing's contact on a dynamic entity: `melee_knife_hit_other` (the
-/// handle at 0x84db74, registered at 0x43e5dd) at the point on the world
-/// (`DynEntCl_EntityImpactEvent`'s melee arm, 0x48e2b9).
+/// A swing on a dynamic entity plays `melee_knife_hit_other` (0x84db74, registered at 0x43e5dd) at
+/// the point on the world (`DynEntCl_EntityImpactEvent`'s melee arm, 0x48e2b9).
 pub fn swing_cue(pos: Vec3) -> Cue {
     Cue::on("melee_knife_hit_other", ENTITYNUM_WORLD, pos)
 }
 
-/// A physics body's impact (cod4-gsc.md 3.6.7): 0x5c8db0 queues the
-/// handle and the contacts' mean point, and 0x5c6020 plays each on the
-/// world entity there (0x3fe pushed into 0x5c38a0).
+/// 0x5c8db0 queues the contacts' mean point, and 0x5c6020 plays each on the world entity there
+/// (0x3fe pushed into 0x5c38a0; cod4-gsc.md 3.6.7).
 pub fn impact_cue(alias: &str, pos: Vec3) -> Cue {
     Cue::on(alias, ENTITYNUM_WORLD, pos)
 }
@@ -54,23 +50,19 @@ pub struct WeaponAv {
     /// `clipOnly` (+1280) or `cancelAutoHolsterWhenEmpty` (+1288): EV_NOAMMO
     /// plays no dry fire (`iw3mp.exe` 0x43633b).
     pub quiet_empty: bool,
-    /// The depth a round passes per surface type: `penetrateType`'s
-    /// (`WeaponDef` +308) row of `info/bullet_penetration_mp`, all 0 for
-    /// none (the penetration walk, `iw3mp.exe` 0x455c1c..0x455c65).
+    /// The depth a round passes per surface type, all 0 for none: `penetrateType`'s (`WeaponDef`
+    /// +308) row of `info/bullet_penetration_mp` (`iw3mp.exe` 0x455c1c..0x455c65).
     pub penetration: [f32; 29],
-    /// `explosionRadius` (`WeaponDef` +1364): an explode event's ragdoll
-    /// push reaches this far (`iw3mp.exe` 0x436b2e, cod4-player-anims.md
-    /// 10.1).
+    /// `WeaponDef` +1364: an explode event's ragdoll push reaches this far (`iw3mp.exe` 0x436b2e,
+    /// cod4-player-anims.md 10.1).
     pub explosion_radius: f32,
-    /// `nightVisionWearAnim` and `nightVisionRemoveAnim` are named: the
-    /// view's own night vision events leave the item sound to their
+    /// The wear and the remove anim are named: the view's own events leave the item sound to their
     /// notetracks (cod4-sound.md 4.3).
     pub night_vision_anims: [bool; 2],
 }
 
 impl WeaponAv {
-    /// `w`'s fields over `table`, the penetration depths by
-    /// `penetrateType`.
+    /// `table` holds the penetration depths by `penetrateType`.
     fn of(w: &Weapon, table: &[[f32; 29]], effects: HashMap<&'static str, String>) -> WeaponAv {
         let word = |at: usize| {
             w.raw
@@ -118,10 +110,8 @@ const PENETRATE_TYPE: usize = 308;
 /// `Weapon::xanims`, which starts at +80.
 const NIGHT_VISION_ANIMS: [usize; 2] = [26, 27];
 
-/// `BG_ParsePenetrationDepthTable` over `info/bullet_penetration_mp`'s
-/// `BULLET_PEN_TABLE\small_bark\20\...`: a row per `penetrateType` (none,
-/// small, medium, large) of depths per surface type, row 0 and surface 0
-/// left 0. `None` off the wrong header.
+/// `BG_ParsePenetrationDepthTable`: a row per `penetrateType` (none, small, medium, large) of
+/// depths per surface type, row 0 and surface 0 left 0. `None` off the wrong header.
 pub fn penetration_table(text: &str) -> Option<[[f32; 29]; 4]> {
     let mut parts = text.split('\\');
     if parts.next()?.trim() != "BULLET_PEN_TABLE" {
@@ -142,8 +132,7 @@ pub fn penetration_table(text: &str) -> Option<[[f32; 29]; 4]> {
     Some(t)
 }
 
-/// The weapons `zones` define, the first zone holding one winning, each in
-/// `files` (`weapon_file::load_overlay`'s) in place of the zone's. A file
+/// The first zone holding a weapon wins, then `files` (`weapon_file::load_overlay`'s). A file
 /// carries no effect names, so an overlaid weapon keeps its zone's.
 pub fn weapons_from(
     zones: &[&Assets],
@@ -182,9 +171,7 @@ pub fn weapons_from(
     out
 }
 
-/// CoD4's channel on vcod's: what is 2D plays flat, the rest by its kind
-/// (`channels.def`'s `is3d` column; the restricted voice rules ride the
-/// kind).
+/// What is 2D plays flat, the rest by its kind (`channels.def`'s `is3d` column).
 fn channel(c: Option<&ChannelDef>) -> Channel {
     let Some(c) = c else {
         return Channel::Auto;
@@ -194,9 +181,7 @@ fn channel(c: Option<&ChannelDef>) -> Channel {
         (false, "music" | "musicnopause") => Channel::Music,
         (false, "announcer") => Channel::Announcer,
         (false, "shellshock") => Channel::Shellshock,
-        // `auto2d` and kin stack on one entity (cod4-sound.md 3): the
-        // promotion's `mp_level_up` plays on under the next kill's
-        // `MP_hit_alert`.
+        // `auto2d` and kin stack on one entity (cod4-sound.md 3).
         (false, _) if !c.restricted => Channel::Auto2d,
         (false, _) => Channel::Local,
         (true, "weapon") => Channel::Weapon,
@@ -207,13 +192,9 @@ fn channel(c: Option<&ChannelDef>) -> Channel {
     }
 }
 
-/// A 2D row's level on a stereo output off its speaker map
-/// (`SND_ApplyChannelMap`, cod4-sound.md 2): the map's stereo
-/// source row for a stereo output, each front speaker at the larger of its
-/// two levels, against the default map's 1. Every stock map's mono row is
-/// the default's 0.5 a side, so the stereo row is the one that differs:
-/// `amb_rear` (the ambients' `_sur` secondaries) plays at half. The LFE
-/// and centre sends reach a multichannel output only.
+/// A 2D row's stereo level (`SND_ApplyChannelMap`, cod4-sound.md 2): the map's stereo source row
+/// against the default map's 1; `amb_rear` plays at half. The LFE and centre sends reach a
+/// multichannel output only.
 pub fn stereo_speaker_gain(map: Option<&vcod_cod4::assets::sound::SpeakerMap>) -> f32 {
     let Some(m) = map else {
         return 1.0;
@@ -285,9 +266,8 @@ pub fn table(set: &SoundSet) -> AliasTable {
     t
 }
 
-/// The loaded sounds of `set` as `(path, .wav bytes)` for the search
-/// path's overlay, at the `sound/` path an alias row's file reads;
-/// those that do not convert are logged and left out.
+/// As `(path, .wav bytes)`, at the `sound/` path an alias row's file reads; those that do not
+/// convert are logged and left out.
 pub fn overlay_files(set: &SoundSet) -> Vec<(String, Vec<u8>)> {
     set.loaded
         .iter()
@@ -301,14 +281,11 @@ pub fn overlay_files(set: &SoundSet) -> Vec<(String, Vec<u8>)> {
         .collect()
 }
 
-/// What a watched session plays sound from: the alias table, waiting for
-/// the audio system, the alias names it holds and the weapons.
 pub(crate) struct Cod4Sounds {
     table: Option<AliasTable>,
     names: HashSet<String>,
     pub(crate) weapons: Arc<HashMap<String, WeaponAv>>,
-    /// Cues the events asked for whose alias the table has, and the names
-    /// of those it does not.
+    /// Cues the events asked for whose alias the table has, and the names of those it does not.
     pub(crate) started: usize,
     pub(crate) missing: HashSet<String>,
 }
@@ -353,8 +330,8 @@ impl Cod4Sounds {
         self.names.contains(&alias.to_ascii_lowercase())
     }
 
-    /// `f`'s cues, counted into [`Self::started`] and [`Self::missing`];
-    /// `weapons` is the gamestate's weapon list.
+    /// Counted into [`Self::started`] and [`Self::missing`]; `weapons` is the gamestate's weapon
+    /// list.
     pub(crate) fn cues(
         &mut self,
         f: &Fired,
@@ -375,10 +352,8 @@ impl Cod4Sounds {
     }
 }
 
-/// Where a fired event's voices go beyond its cues: the drawn
-/// playerstate's client, whose own ring's sounds play on its entity, and
-/// a shooter's drawn `tag_flash` (`None` the playerstate's view, else the
-/// entity), where `CG_FireWeapon` starts the fire sound.
+/// The drawn playerstate's client, whose own ring's sounds play on its entity, and a shooter's
+/// drawn `tag_flash` (`None` the playerstate's view, else the entity).
 pub(crate) struct Placement<'a> {
     pub own: Option<u32>,
     pub flash: &'a dyn Fn(Option<u32>) -> Option<Vec3>,
@@ -394,12 +369,8 @@ pub(crate) enum SoundOp {
     StopEntity(u32),
 }
 
-/// `f`'s cues placed as retail places them (cod4-sound.md 4): the
-/// playerstate's own ring on the drawn client's entity (`CG_EntityEvent`
-/// runs it on that client's `centity`), a shot's sound at the shooter's
-/// `tag_flash`, kept at that offset from him (`CG_FireWeapon`:
-/// `CG_DObjGetWorldTagPos`, the trajectory without a model), and the
-/// master and stop arms as their own ops.
+/// `f`'s cues placed as retail places them (cod4-sound.md 4): our own ring's on our entity, a shot
+/// at the shooter's `tag_flash`, the master and stop arms as their own ops.
 pub(crate) fn place(f: &Fired, cues: Vec<Cue>, at: &Placement) -> Vec<SoundOp> {
     if f.name == "EV_STOPSOUNDS" {
         return f
@@ -451,13 +422,8 @@ pub(crate) fn play_op(
     }
 }
 
-/// The looping sounds of this frame (`CG_EntityEffects`'
-/// `CG_AddEntityLoopSound`, `CG_AddClientSideSounds`) as the audio
-/// system's `(key, alias, origin)` per sound entity: each entity of the
-/// drawn snapshot with a `loopSound` plays configstring
-/// [`CS_SOUND_ALIASES`] + it at its origin, and the map's createfx sounds
-/// play on sound entities 1024 on. `pos_of` places an entity's loop
-/// ([`loop_origin`], or its `trBase` where nothing is drawn).
+/// `(key, alias, origin)` per sound entity (`CG_AddEntityLoopSound`, `CG_AddClientSideSounds`); the
+/// map's createfx sounds are entities 1024 on. `pos_of` places an entity's loop.
 pub fn loop_sounds(
     ents: &[vcod_cod4::net::delta::EntityState],
     configstring: &dyn Fn(u16) -> String,
@@ -483,10 +449,8 @@ pub fn loop_sounds(
 
 use vcod_cod4::net::flags::SOLID_BMODEL;
 
-/// Where `CG_AddEntityLoopSound` plays `e`'s loop (cod4-sound.md 4): its
-/// drawn origin (`drawn`, else its `trBase`), and for a brush model
-/// (`solid` 0xffffff) that plus its model's bounds' middle (`bounds` of
-/// its `index`), unturned.
+/// Where `CG_AddEntityLoopSound` plays `e`'s loop (cod4-sound.md 4): its drawn origin, else its
+/// `trBase`, and for a brush model (`solid` 0xffffff) that plus its bounds' middle, unturned.
 pub fn loop_origin(
     e: &vcod_cod4::net::delta::EntityState,
     drawn: Option<Vec3>,
@@ -502,9 +466,8 @@ pub fn loop_origin(
     }
 }
 
-/// A client-side bullet's sounds (cod4-sound.md 4): the impact sound at
-/// the world hit (`CG_BulletHitEvent`), and `whizby` when the bullet
-/// passed the listener at `eye` ([`whizby_at`]).
+/// The impact sound at the world hit (`CG_BulletHitEvent`, cod4-sound.md 4), and `whizby` when the
+/// bullet passed the listener at `eye`.
 pub fn bullet_cues(
     f: &Fired,
     weapons: &[String],
@@ -539,17 +502,14 @@ pub fn bullet_cues(
     out
 }
 
-/// `whizby` where a round from `muzzle` to `end` passes `eye`
-/// ([`whizby_at`]), on the world.
+/// On the world.
 pub fn whizby_cue(muzzle: Vec3, end: Vec3, eye: Vec3) -> Option<Cue> {
     whizby_at(muzzle, end, eye).map(|pos| Cue::on("whizby", ENTITYNUM_WORLD, pos))
 }
 
-/// Where a round from `muzzle` to `end` is heard passing `eye`
-/// (`iw3mp.exe` 0x457f40, cod4-effects.md 12): `eye` at least 64 units
-/// down the shot and at least 64 short of its end (0x457fe4..0x458011,
-/// the 64 at 0x70b128 and -64 at 0x70bd70), within 140 units of its line
-/// (0x70bbe8), the sound 16 units back up the line from the nearest point.
+/// `iw3mp.exe` 0x457f40 (cod4-effects.md 12): `eye` at least 64 units clear of both ends
+/// (0x457fe4..0x458011) and within 140 of the line (0x70bbe8); the sound plays 16 units back up the
+/// line from the nearest point.
 fn whizby_at(muzzle: Vec3, end: Vec3, eye: Vec3) -> Option<Vec3> {
     cues::whizby(muzzle, end, eye, 64.0, 140.0, 16.0)
 }
@@ -567,10 +527,8 @@ fn surface(prefix: &str, surf: u32) -> String {
     )
 }
 
-/// `CG_EntityEvent`'s sound arms (the alias names
-/// `CG_RegisterSounds` builds, iw3mp.exe 0x43e140) for one
-/// fired event. The playerstate's own ring is the player's view and
-/// takes the `_plr` aliases.
+/// `CG_EntityEvent`'s sound arms, the names `CG_RegisterSounds` builds (iw3mp.exe 0x43e140). The
+/// playerstate's own ring takes the `_plr` aliases.
 pub fn event_cues(
     f: &Fired,
     weapons: &[String],
@@ -582,19 +540,15 @@ pub fn event_cues(
     let on_ent = |alias: String| Cue::on(alias, num, f.origin);
     let at_point = |alias: String, pos: Vec3| Cue::on(alias, ENTITYNUM_WORLD, pos);
     let weapon = crate::play::cod4::weapon_name(weapons, f.weapon).and_then(|w| defs.get(w));
-    // The player's view plays the `Player` field alone: an empty one is
-    // silent (EV_RELOAD at `iw3mp.exe` 0x43625b, EV_NOAMMO at 0x43633b).
-    // A stock gun's reload has none; its view clip's notetracks sound it
-    // (`cod4_viewmodel::Cod4ViewFrame::sounds`).
+    // The player's view plays the `Player` field alone: an empty one is silent (`iw3mp.exe`
+    // 0x43625b, 0x43633b).
     let pick = |npc: &str, player: &str| -> Option<String> {
         let w = weapon?;
         w.sound(if plr { player } else { npc }).map(str::to_string)
     };
     let plr_tag = if plr { "_plr" } else { "" };
-    // Dead Silence (`specialty_quieter`, perk bit 8) on the entity's client
-    // takes the `q` set: `CG_EntityEvent` adds 29 to the surface index
-    // (`iw3mp.exe` 0x435de9..0x435dfc) into tables `CG_RegisterSounds`
-    // fills from `qstep_*`, `qland*` and `qgear_rattle_*` (0x43e370..).
+    // Dead Silence takes the `q` set: 29 added to the surface index (`iw3mp.exe`
+    // 0x435de9..0x435dfc; the tables at 0x43e370).
     let q = if f.perks & PERK_QUIETER != 0 { "q" } else { "" };
     let surf_of = |s: &str| -> String {
         // `step_run` / `step_run_plr`, `land` / `land_plr`.
@@ -643,9 +597,8 @@ pub fn event_cues(
                 out.push(on_ent(alias));
             }
         }
-        // `CG_FireWeapon`: `fireSoundPlayer` over `fireSound`
-        // when set, and on the last shot `lastShotSoundPlayer`, else
-        // `lastShotSound`, over both.
+        // `CG_FireWeapon`: on the last shot `lastShotSoundPlayer`, else `lastShotSound`, wins over
+        // both.
         "EV_FIRE_WEAPON" | "EV_FIRE_WEAPON_LASTSHOT" | "EV_FIRE_WEAPON_MG42" => {
             let either = |npc: &str, player: &str| {
                 let w = weapon?;
@@ -684,13 +637,8 @@ pub fn event_cues(
         "EV_MELEE_SWIPE" => {
             out.extend(pick("meleeSwipeSound", "meleeSwipeSoundPlayer").map(on_ent))
         }
-        // A swing's contact (`FireWeaponMelee`'s event entity at it): on a
-        // body the struck entity plays the knife's `melee_knife_hit_body`
-        // (the knife bit in the parm) or the weapon's `meleeHitSound`, else
-        // `melee_hit`; off the world the point plays
-        // `melee_knife_hit_other`, `meleeMissSound` or `melee_hit_other`
-        // (`CG_EntityEvent`; the four names `CG_RegisterSounds`
-        // registers, iw3mp.exe 0x6cba98..0x6cbacc).
+        // On a body the struck entity plays, off the world the point (cod4-sound.md 4; the names
+        // registered at iw3mp.exe 0x6cba98..0x6cbacc).
         "EV_MELEE_HIT" | "EV_MELEE_MISS" => {
             let hit = f.name == "EV_MELEE_HIT";
             let own = weapon.and_then(|w| {
@@ -718,10 +666,7 @@ pub fn event_cues(
             out.extend(pick("emptyFireSound", "emptyFireSoundPlayer").map(on_ent))
         }
         "EV_DETONATE" => out.extend(pick("detonateSound", "detonateSoundPlayer").map(on_ent)),
-        // The goggles (`iw3mp.exe` 0x436963, 0x4369b9, cod4-sound.md 4.3):
-        // the view plays `item_nightvision_on` / `_off` on a gun or unless
-        // the weapon names the anim whose notetrack would, then the
-        // weapon's own.
+        // The goggles (`iw3mp.exe` 0x436963, 0x4369b9, cod4-sound.md 4.3).
         "EV_NIGHTVISION_WEAR" | "EV_NIGHTVISION_REMOVE" => {
             let wear = f.name == "EV_NIGHTVISION_WEAR";
             let anim = weapon.is_some_and(|w| w.night_vision_anims[usize::from(!wear)]);
@@ -792,9 +737,7 @@ pub fn event_cues(
     out
 }
 
-/// `CG_ImpactEffectForWeapon`'s sound: by
-/// the weapon's impact type, the exit sound under impact
-/// flag 4.
+/// `CG_ImpactEffectForWeapon`'s sound; impact flag 4 is the exit.
 fn impact_sound(w: &WeaponAv, surf: u32, flags: u32) -> Option<String> {
     let exit = flags & 4 != 0;
     let pre = match (w.impact_type, exit) {
@@ -832,8 +775,7 @@ mod tests {
     use super::*;
     use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
 
-    /// A mod's weapon file gives the weapon's sounds and impact in place of
-    /// the zone's; the effects, which a file does not carry over, stay.
+    /// The effects, which a file does not carry, stay the zone's.
     #[test]
     fn a_mods_weapon_file_gives_the_sounds_and_the_impact() {
         use vcod_cod4::assets::{Id, fx::Fx};
@@ -866,7 +808,7 @@ mod tests {
         assert_eq!(of(&files), ("my_fire".into(), 4));
     }
 
-    /// The whizby window: 64 clear of both ends, 140 from the line.
+    /// 64 clear of both ends, 140 from the line.
     #[test]
     fn a_round_whizzes_past_only_mid_flight() {
         let (m, e) = (Vec3::ZERO, Vec3::new(1000.0, 0.0, 0.0));
@@ -879,9 +821,7 @@ mod tests {
         assert!(whizby_at(m, e, Vec3::new(1030.0, 10.0, 0.0)).is_none());
     }
 
-    /// The stock maps' stereo rows (cod4-sound.md 2): the default's and
-    /// `amb_front`'s pass a stereo source whole, `amb_rear`'s at half a
-    /// side; no map is the default.
+    /// cod4-sound.md 2; no map is the default.
     #[test]
     fn a_speaker_map_scales_a_2d_stereo_row() {
         use vcod_cod4::assets::sound::{SpeakerLevels, SpeakerMap};
@@ -911,9 +851,7 @@ mod tests {
         assert_eq!(ambient_alias(b""), None);
     }
 
-    /// The zones' loaded sounds decode from the overlay as the audio
-    /// system's bank reads them, and so does the map's streamed ambient
-    /// (`COD4_DIR`; vacuous without it).
+    /// The map's streamed ambient too.
     #[test]
     fn loaded_and_streamed_sounds_decode() {
         use crate::audio::bank::SoundBank;
@@ -942,12 +880,8 @@ mod tests {
         );
     }
 
-    /// The kill capture through `cod4_client`'s sound path into a silent
-    /// audio system set up as `main` sets one up for a CoD4 run (the
-    /// `.iwd` search path with the overlay, a CoD4 shell's master volume
-    /// cvar, the listener on the drawn eye): the ambient and the shots
-    /// reach the mixer as voices with a gain and decoded, non-silent
-    /// frames. A master read off an unregistered cvar left every gain 0.
+    /// Set up as the app sets one up for a CoD4 run, with a CoD4 shell's master volume cvar: an
+    /// unregistered cvar reads 0.
     #[test]
     fn kill_capture_sounds_reach_the_mixer_audible() {
         use crate::audio::{AudioOpts, AudioSystem, bank, volume_cvar};
@@ -1016,9 +950,7 @@ mod tests {
         assert!(audible("weap_m16_fire_plr"), "{heard:?}");
     }
 
-    /// `place`: our own ring's steps on our client's entity, not 0's; a
-    /// shot at the shooter's `tag_flash`, held at that offset; the master
-    /// and stop arms (cod4-sound.md 4).
+    /// cod4-sound.md 4.
     #[test]
     fn events_place_their_voices_as_the_cgame_does() {
         let f = Fired {
@@ -1082,8 +1014,7 @@ mod tests {
         assert_eq!(place(&stop, vec![], &at), [SoundOp::StopEntity(9)]);
     }
 
-    /// `CG_AddEntityLoopSound`: a brush model's loop at its origin plus its
-    /// bounds' middle, anything else's at its drawn origin.
+    /// `CG_AddEntityLoopSound`.
     #[test]
     fn a_brush_models_loop_plays_at_its_middle() {
         use vcod_cod4::net::delta::EntityState;
@@ -1149,10 +1080,7 @@ mod tests {
         );
     }
 
-    /// A knife swing's contact: `EV_MELEE_HIT` with the knife bit plays
-    /// `melee_knife_hit_body` on the struck body (`otherEntityNum`),
-    /// `EV_MELEE_MISS` `melee_knife_hit_other` at the point; both names are
-    /// in the zones' alias table (`COD4_DIR`).
+    /// The struck body is `otherEntityNum`; a miss plays `melee_knife_hit_other` at the point.
     #[test]
     fn a_knife_contact_plays_its_hit_sound_on_the_body() {
         use vcod_cod4::net::delta::EntityState;
@@ -1211,10 +1139,7 @@ mod tests {
         }
     }
 
-    /// The goggles' arms (cod4-sound.md 4.3): our view plays the item
-    /// sound on a gun or unless the weapon names the anim, then the
-    /// weapon's `Player` field; another player only the weapon's plain
-    /// field.
+    /// cod4-sound.md 4.3.
     #[test]
     fn night_vision_events_pick_the_item_or_the_weapons_sound() {
         let w = WeaponAv {
@@ -1270,9 +1195,7 @@ mod tests {
         assert!(names(&other(&remove)).is_empty());
     }
 
-    /// The night vision capture through the session as `cod4_client` runs
-    /// it: each press that took plays `item_nightvision_on` or `_off` off
-    /// our own ring, and the stock M16 adds nothing (`COD4_DIR`).
+    /// The stock M16 adds nothing.
     #[test]
     fn night_vision_presses_play_the_item_sounds() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1306,9 +1229,7 @@ mod tests {
         assert_eq!(heard, [on, off, on, off, on]);
     }
 
-    /// `CG_AddEntityLoopSound` and `CG_AddClientSideSounds`: an entity's
-    /// `loopSound` names configstring 1342 + it, the createfx sounds play
-    /// on sound entities 1024 on; `EV_SOUND_ALIAS` plays 1342 + its parm.
+    /// Configstring 1342 + the index.
     #[test]
     fn loop_sounds_and_sound_aliases_read_their_configstrings() {
         use vcod_cod4::net::delta::EntityState;
@@ -1358,9 +1279,7 @@ mod tests {
         assert_eq!(cues[0].alias, "scr_alarm");
     }
 
-    /// The promotion's `mp_level_up` and the next kill's `MP_hit_alert`
-    /// both ride `auto2d`, which `channels.def` leaves unrestricted: on
-    /// our own entity the alert plays beside the sting, not over it.
+    /// `mp_level_up` and `MP_hit_alert` ride `auto2d`, which `channels.def` leaves unrestricted.
     #[test]
     fn an_unrestricted_2d_cue_does_not_cut_the_last() {
         use crate::audio::{AudioOpts, AudioSystem};
@@ -1395,17 +1314,8 @@ mod tests {
         assert!(playing.contains("mp_hit_alert"), "{playing:?}");
     }
 
-    /// vcod-server's `war` on mp_crash with the probe gsc
-    /// `crates/cod4/tests/fixtures/gsc/loop_stop` and us joined, played
-    /// through `Cod4Client::pump` into a silent mixer that keeps its loops
-    /// as a device would: four `script_origin`s loop beside us, then one
-    /// is deleted (freed), one hidden (it leaves the snapshot), one stops
-    /// its loop, and each one's voices, its secondaries' too, stop on that
-    /// frame's reap, the deleted first; the fourth's ring on. 1.7's server
-    /// has no `stopSounds`, so no stock path sends `EV_STOPSOUNDS`
-    /// (cod4-sound.md 4). Then a `fast_restart` ends the round's sounds,
-    /// marks and particles (`CG_MapRestart`, cod4-world.md 13.7). Needs
-    /// `COD4_DIR` and an adapter with BC textures (lavapipe will do).
+    /// Under the probe gsc `loop_stop`: one looping entity is deleted, one hidden, one stops its
+    /// loop (cod4-sound.md 4). Needs an adapter.
     #[test]
     fn cod4_live_entity_loops_stop_when_their_entity_goes() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1462,8 +1372,7 @@ mod tests {
         let stopped = last("veh_mig29_").expect("the stopped loop never played");
         let end = frames.len() - 1;
         assert!(freed < hidden && hidden < stopped && stopped < end);
-        // The kept loop and its secondary, and nothing else but the
-        // map's ambient, at the end.
+        // The kept loop and its secondary, and the map's ambient.
         let mut at_end: Vec<&str> = frames[end]
             .iter()
             .map(String::as_str)
@@ -1481,13 +1390,8 @@ mod tests {
         assert!(frames[stopped].iter().any(|n| n == "veh_mig29_dist_loop"));
     }
 
-    /// vcod-server's `war` on mp_crash with the probe gsc
-    /// `crates/cod4/tests/fixtures/gsc/sound_turn`: a `script_origin`
-    /// beside us loops a sound and turns a full circle about its yaw. A
-    /// voice started 100 units off it, stepped on `Cod4Client`'s live
-    /// positions and angles, swings round with it at its start offset in
-    /// the entity's axes (`SND_GetCurrent3DPosition`, iw3mp.exe 0x5c28d0;
-    /// cod4-sound.md 4). Needs `COD4_DIR` and an adapter with BC textures.
+    /// Under the probe gsc `sound_turn` the voice starts 100 units off its entity (iw3mp.exe
+    /// 0x5c28d0; cod4-sound.md 4). Needs an adapter.
     #[test]
     fn cod4_live_voice_turns_with_its_entity() {
         use vcod_server::cod4::{Cod4Config, Cod4Server};
@@ -1532,9 +1436,8 @@ mod tests {
         assert!(turned > 90.0, "the entity turned only {turned}");
     }
 
-    /// The client's half of [`cod4_live_voice_turns_with_its_entity`]: from
-    /// the loop's first frame, the entity's live yaw and a voice's offset
-    /// from it each frame; `None` without an adapter.
+    /// From the loop's first frame, the entity's live yaw and a voice's offset from it each frame;
+    /// `None` without an adapter.
     fn hear_turn(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Vec<(f32, Vec3)>> {
         use crate::audio::{AudioOpts, AudioSystem, bank};
         use crate::play::cod4::{Cod4Session, Connect};
@@ -1641,11 +1544,8 @@ mod tests {
         Some(frames)
     }
 
-    /// The client's half of
-    /// [`cod4_live_entity_loops_stop_when_their_entity_goes`]: each frame's
-    /// looping voices by alias, from the probe's loops on; `None` without
-    /// an adapter. `over` asks for the round's restart, which it then
-    /// checks.
+    /// Each frame's looping voices by alias, from the probe's loops on; `None` without an adapter.
+    /// `over` asks for the round's restart, which it then checks.
     fn hear_loops(
         root: &std::path::Path,
         addr: std::net::SocketAddr,

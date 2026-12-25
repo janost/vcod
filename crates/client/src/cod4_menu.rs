@@ -1,15 +1,6 @@
-//! The open CoD4 script menu (`play::cod4_menus`) drawn as 1.7's UI
-//! paints it (`Menu_Paint`, `Item_Paint`;
-//! docs/research/cod4-hud.md 12): each visible item's window
-//! (a filled rect in `backColor`, or its material in `foreColor` or
-//! white), then its text placed by `textAlignMode` in its font, the
-//! focused item's in the menu's pulsing `focusColor`; the cursor over
-//! all. The in-game pages' controls draw their values (a bind row's keys,
-//! yes or no, a list's entry), a text field its value past its own text,
-//! a front-end owner draw its value at `textalignx` / `y` off its rect, a
-//! slider its bar and thumb, a list box its rows (`Item_ListBox_Paint`)
-//! (docs/research/cod4-hud.md 12.4); an option vcod has no cvar for draws
-//! in the menu's `disableColor`.
+//! The open CoD4 script menu drawn as 1.7's `Menu_Paint` and `Item_Paint` do
+//! (docs/research/cod4-hud.md 12, 12.4). An option vcod has no cvar for draws in the menu's
+//! `disableColor`.
 
 use vcod_cod4::assets::ui::TypeData;
 use vcod_cod4::menuexp;
@@ -31,8 +22,7 @@ use crate::voice_meter::UI_RECORDLEVEL;
 /// (`UI_Refresh`, `ui_cursor`).
 const CURSOR: f32 = 32.0;
 
-/// The open menu's quads on a `size` window at UI time `now` (ms);
-/// `cursor` draws the mouse cursor.
+/// `now` is the UI time (ms); `cursor` draws the mouse cursor.
 pub(crate) fn quads(
     menus: &ScriptMenus,
     a: &MenuAssets,
@@ -82,8 +72,8 @@ pub(crate) fn paint(
     (out, texts)
 }
 
-/// The item drawn: its menu, its index, and whether that menu is the
-/// open one (the stack's top), whose list and bind state the menus hold.
+/// The item's menu, its index, and whether that menu is the open one (the stack's top), whose list
+/// and bind state the menus hold.
 #[derive(Clone, Copy)]
 struct Drawn<'a> {
     open: &'a OpenMenu,
@@ -91,8 +81,7 @@ struct Drawn<'a> {
     top: bool,
 }
 
-/// `Item_Paint` of a visible item: its window, then its text, which it
-/// returns with its baseline's window position.
+/// The item's window, then its text, which it returns with its baseline's window position.
 fn item(
     menus: &ScriptMenus,
     a: &MenuAssets,
@@ -191,9 +180,8 @@ fn item(
 /// 0x556cc0), which `Item_Text_Paint` tests (0x551fb9); cod4-hud.md 12.4.
 const ITEM_AUTOWRAPPED: u32 = 0x80_0000;
 
-/// `s` cut into lines no wider than `width` where a break allows
-/// ([`line_break`]); a line loses its newline and the next starts past
-/// any whitespace.
+/// A break goes where [`line_break`] allows; a line loses its newline and the next starts past any
+/// whitespace.
 fn break_lines<'s>(s: &'s str, width: f32, measure: &impl Fn(&str) -> f32) -> Vec<&'s str> {
     let mut lines = Vec::new();
     let mut rest = s;
@@ -205,14 +193,8 @@ fn break_lines<'s>(s: &'s str, width: f32, measure: &impl Fn(&str) -> f32) -> Ve
     lines
 }
 
-/// The lines the wrapped text draw puts `s` in for a rect `width` wide. A
-/// centred text that overflows is balanced first (after
-/// `UI_PickWordWrapLineWidth`, a name with no address: the rule and its step of
-/// 8 are unverified against retail): the fewest lines the rect's width allows
-/// are kept at the narrowest width, tried from an even split upward in steps of
-/// 8 below the rect's, that still breaks into that many.
-/// Not CoD1's `Painter::wrap_lines`, which aims every line at an even share
-/// of the width and measures one character behind.
+/// The lines of `s` in a rect `width` wide. A centred text that overflows keeps the fewest lines at
+/// the narrowest width that still gives that many, tried in steps of 8 (cod4-hud.md 12.4).
 fn wrap_lines(s: &str, width: f32, centred: bool, measure: impl Fn(&str) -> f32) -> Vec<&str> {
     let full = measure(s);
     let rect = width as i32;
@@ -228,8 +210,6 @@ fn wrap_lines(s: &str, width: f32, centred: bool, measure: impl Fn(&str) -> f32)
     break_lines(s, balanced.unwrap_or(rect) as f32, &measure)
 }
 
-/// What an item's texts are drawn with: its rect and alignment, the
-/// text's colour.
 struct Paint<'a> {
     a: &'a MenuAssets<'a>,
     it: &'a LayoutItem,
@@ -251,10 +231,9 @@ impl Paint<'_> {
         )
     }
 
-    /// `Item_Text_Paint` of the localized `s`: placed by
-    /// `Item_SetTextExtents`, `extra` the width an aligned control keeps
-    /// beside it. Returns it with its baseline's window position and its
-    /// text rect's right edge on the grid; `None` when empty.
+    /// `Item_Text_Paint` of the localized `s`; `extra` is the width an aligned control keeps beside
+    /// it. Returns the text with its baseline's window position and its rect's right edge on the
+    /// grid; `None` when empty.
     fn text_item(
         &self,
         s: &str,
@@ -271,8 +250,7 @@ impl Paint<'_> {
         Some((s, p, x + tw))
     }
 
-    /// `UI_DrawText` of `s` with its baseline at grid point `at`; returns
-    /// it with the baseline's window position.
+    /// `UI_DrawText`, the baseline at grid point `at`; returns the text with its window position.
     fn text_at(&self, s: &str, [x, y]: [f32; 2], out: &mut Vec<HudQuad>) -> (String, [f32; 2]) {
         let (f, px, th) = self.font();
         let sp = self.sp;
@@ -290,11 +268,8 @@ impl Paint<'_> {
         (s.to_string(), [rx, ry + th * sp.virtual_to_real[1]])
     }
 
-    /// `Item_Text_AutoWrapped_Paint` (0x551da0, cod4-hud.md 12.4): `s` broken
-    /// into lines of the rect's width ([`wrap_lines`]), each aligned on its
-    /// own, the first where an unwrapped text's baseline goes and each next one
-    /// its height and 5 below. Returns each line with its baseline's window
-    /// position.
+    /// `Item_Text_AutoWrapped_Paint` (0x551da0, cod4-hud.md 12.4): each line is aligned on its own,
+    /// its height and 5 below the last. Returns each with its baseline's window position.
     fn wrapped(&self, s: &str, out: &mut Vec<HudQuad>) -> Vec<(String, [f32; 2])> {
         let (_, _, th) = self.font();
         let [x, top] = text_rect(self.it, self.rect, 0.0, th, 0.0);
@@ -323,9 +298,8 @@ impl Paint<'_> {
     }
 }
 
-/// `Item_Paint` of a HUD menu's plain item (`cod4_hud::menus`): its
-/// window in `fore` over `rect`, then `text` localized and placed by its
-/// alignment. Returns the text with its baseline's window position.
+/// `Item_Paint` of a HUD menu's plain item: its window in `fore` over `rect`, then `text`. Returns
+/// the text with its baseline's window position.
 pub(crate) fn hud_item(
     a: &MenuAssets,
     it: &LayoutItem,
@@ -361,10 +335,8 @@ fn item_text(it: &LayoutItem, env: &impl menuexp::Env, menus: &ScriptMenus) -> O
     }
 }
 
-/// `Item_TextField_Paint`: the item's own text, then the
-/// field's `value` (from `paintOffset`, at most `maxPaintChars`) 8 past
-/// that text's rect, or right after it when the item has no text. Returns
-/// the value; the text goes in `texts`.
+/// `Item_TextField_Paint`: the field's `value` 8 past the item's own text, or in its place when it
+/// has none. Returns the value; the text goes in `texts`.
 fn text_field(
     p: &Paint,
     value: String,
@@ -411,11 +383,9 @@ fn text_field(
     Some(p.text_at(&value, [right + gap, y], out))
 }
 
-/// `Item_OwnerDraw_Paint` of a front-end owner draw (`UI_OwnerDraw`,
-/// `iw3mp.exe` 0x544820): with no text its `value` sits at the rect's
-/// corner plus `textalignx` / `y`, whatever the `textAlignMode`; an item
-/// with text draws it first, the value 8 past its rect at `textaligny`
-/// under the rect's top. Returns the value; the text goes in `texts`.
+/// `UI_OwnerDraw` (`iw3mp.exe` 0x544820): without a text the `value` sits at the rect's corner plus
+/// `textalignx` / `y`, whatever the `textAlignMode`; else 8 past the text's rect. Returns the
+/// value; the text goes in `texts`.
 fn owner_draw(
     p: &Paint,
     value: String,
@@ -452,8 +422,7 @@ fn owner_draw(
     Some(p.text_at(&value, [x, y + it.text_offset[1]], out))
 }
 
-/// A control's text localized: each `\u{1}`-joined part an `@`-key or
-/// plain text, joined by spaces; a `KEY_*` name with no string is the key
+/// Each `\u{1}`-joined part is an `@`-key or plain text; a `KEY_*` name with no string is the key
 /// itself (`GetKeyBindingLocalizedString`).
 pub(crate) fn localize(a: &MenuAssets, raw: &str) -> String {
     raw.split('\u{1}')
@@ -498,11 +467,7 @@ fn slider(
     }
 }
 
-/// `Item_ListBox_Paint`'s vertical list: from `startPos`, a row each
-/// `elementHeight` from 1 in, the picked one filled in `outlineColor`
-/// (`Item_ListBox_PaintHighlight`), each column's feeder text at its
-/// `pos`, aligned in its width, its baseline the row's bottom plus
-/// `textaligny`, until a row no longer fits. Returns each text drawn with
+/// `Item_ListBox_Paint`'s vertical list, until a row no longer fits. Returns each text drawn with
 /// its baseline's window position.
 fn list_box(
     menus: &ScriptMenus,
@@ -518,9 +483,7 @@ fn list_box(
     let TypeData::ListBox(lb) = &it.type_data else {
         return texts;
     };
-    // `Item_ListBox_Paint`'s vertical scroll bar: the up arrow, the bar,
-    // the down arrow and the thumb, 16 wide, 17 in from the right. A menu
-    // under the open one draws its rows only.
+    // 16 wide, 17 in from the right. A menu under the open one draws its rows only.
     let i = at.i;
     if let Some(bar) = menus.scroll_bar(i).filter(|_| at.top) {
         let x = rect[0] + rect[2] - SCROLL - 1.0;
@@ -626,16 +589,14 @@ fn env_dvar(menus: &ScriptMenus, name: &str) -> Option<String> {
     menus.env().dvar(name)
 }
 
-/// `Item_SetTextExtents`: the text's baseline origin on the grid,
-/// `textalignx` / `y` off the rect's corner, moved by the horizontal
-/// (`textAlignMode & 3`: 1 centre, 2 right) and vertical (`& 0xC`: 4 one
-/// line down, 8 centred, 12 at the bottom) alignment.
+/// `Item_SetTextExtents`: the text's baseline origin on the grid. `textAlignMode & 3`: 1 centre, 2
+/// right; `& 0xC`: 4 one line down, 8 centred, 12 at the bottom.
 pub(crate) fn text_origin(it: &LayoutItem, rect: [f32; 4], tw: f32, th: f32) -> [f32; 2] {
     text_rect(it, rect, tw, th, 0.0)
 }
 
-/// [`text_origin`] with `extra` more width kept right of the text when it
-/// is aligned: a text field's value, an owner draw's.
+/// `extra` is width kept right of the text when it is aligned: a text field's value, an owner
+/// draw's.
 fn text_rect(it: &LayoutItem, rect: [f32; 4], tw: f32, th: f32, extra: f32) -> [f32; 2] {
     let mut x = it.text_offset[0];
     match it.text_align & 3 {
@@ -654,9 +615,8 @@ fn text_rect(it: &LayoutItem, rect: [f32; 4], tw: f32, th: f32, extra: f32) -> [
     [x + b + rect[0], y + b + rect[1]]
 }
 
-/// `Item_TextColor`: the focused item's text pulses between the menu's
-/// `focusColor` and 0.8 of it; a `textStyle` 1 item blinks the same way
-/// every other 256 ms.
+/// `Item_TextColor`: the focused item pulses between the menu's `focusColor` and 0.8 of it; a
+/// `textStyle` 1 item blinks the same way every other 256 ms.
 fn text_colour(
     layout: &Layout,
     it: &LayoutItem,
@@ -677,10 +637,8 @@ fn text_colour(
     }
 }
 
-/// `Window_Paint`: style 1 fills the rect (inside the border) with
-/// `backColor`, through the background when there is one; 3, 5 and 6
-/// draw the material in `foreColor` when `WINDOW_FORECOLORSET`, else
-/// white; then the border.
+/// `Window_Paint`: style 1 fills with `backColor`, through the background when there is one; 3, 5
+/// and 6 draw the material in `foreColor` when `WINDOW_FORECOLORSET`, else white.
 fn window(
     a: &MenuAssets,
     it: &LayoutItem,
@@ -758,7 +716,7 @@ mod tests {
     use crate::play::cod4_menus::{CS_SCRIPT_MENUS, Join, MenuKey};
     use vcod_cod4::net::parse::Gamestate;
 
-    /// vcod's breaks ([`line_break`]), a unit a character.
+    /// A unit a character.
     #[test]
     fn wrapped_text_breaks_at_spaces_and_balances_centred_lines() {
         let m = |t: &str| t.len() as f32;
@@ -792,14 +750,8 @@ mod tests {
         gs
     }
 
-    /// The team and class menus drawn from `common_mp` on a 640x480
-    /// window: the team menu's buttons in their zone rects (centred
-    /// x -320..-100, rows 24 apart from y 204, text right-aligned 10 in
-    /// and centred down the row), `onOpen`'s `setfocus auto_assign`, and
-    /// a click on the Marines row answers `allies`; the class menu
-    /// `changeclass_marines` opens shows the five default classes, the
-    /// locked ones greyed for a fresh profile, and a click on the first
-    /// answers `assault_mp,0` from slot 15 and closes it.
+    /// Off `common_mp` on a 640x480 window: `setfocus auto_assign` in the team menu's `onOpen`; the
+    /// class menu greys the locked classes for a fresh profile and answers from slot 15.
     #[test]
     fn cod4_team_and_class_menus_draw_from_the_zones() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -860,9 +812,7 @@ mod tests {
         assert_eq!(at("Back"), [70.0, 472.0]);
         // A free player sees no Controls row (spectators only).
         assert!(texts.iter().all(|(s, _)| s != "Controls"), "{texts:?}");
-        // The mouse onto the Marines row moves the focus there; MOUSE1
-        // answers it. The team menu's buttons do not close it; the server
-        // does.
+        // The team menu's buttons do not close it; the server does.
         m.mouse_move(None, Some([110.0, 239.0]), size, &gs);
         let f = m.open().unwrap().focus.unwrap();
         assert_eq!(m.open().unwrap().layout.as_ref().unwrap().items[f].kind, 1);
@@ -891,10 +841,8 @@ mod tests {
         ] {
             assert!(names.contains(&t), "{t} in {names:?}");
         }
-        // The highlighted class's perks draw as their icons (the items
-        // whose material reads `mp/statstable.csv`'s column 6 off the
-        // class's stats 205..207): Assault's Stopping Power and Extreme
-        // Conditioning; its first, `specialty_null`, draws nothing.
+        // The items whose material reads `mp/statstable.csv`'s column 6 off the class's stats
+        // 205..207; `specialty_null` draws nothing.
         let (quads, _) = paint(&m, &a, size, 0, true);
         for perk in ["specialty_bulletdamage", "specialty_longersprint"] {
             let tex = hud.texture_of(perk).unwrap();
@@ -915,11 +863,8 @@ mod tests {
         assert!(!paint(&m, &a, size, 0, true).1.is_empty());
     }
 
-    /// The team menu's Spectator row reads `dvarBool(
-    /// scr_game_spectatetype )` out of the client's own dvars, which its
-    /// startup `default_mp_gamesettings.cfg` sets 1; retail's server never
-    /// mirrors it (`cod4_boot`'s capture). Hidden without the configs,
-    /// drawn with them, and a click answers `spectator`.
+    /// `default_mp_gamesettings.cfg` sets `scr_game_spectatetype` 1; retail's server never mirrors
+    /// it.
     #[test]
     fn cod4_team_menu_spectator_reads_the_startup_configs() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -950,11 +895,8 @@ mod tests {
         assert!(!shown(&m));
     }
 
-    /// A game's menus play their `play` aliases as the front end's do
-    /// (cod4-hud.md 23): the `class` menu's row under the cursor plays
-    /// `mouse_over` (`onFocus`), a click `mouse_click`, and the menus'
-    /// three aliases are in `localized_code_post_gfx_mp`, a zone a game
-    /// loads its sounds from (`cod4_fly::SOUND_ZONES`).
+    /// cod4-hud.md 23: the three aliases are in a zone a game loads its sounds from
+    /// (`cod4_fly::SOUND_ZONES`).
     #[test]
     fn cod4_in_game_menus_play_their_sounds() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -996,13 +938,8 @@ mod tests {
         }
     }
 
-    /// Esc in a game: retail's server leaves `g_scriptMainMenu` at
-    /// `class_marines` after the team pick (the prematch capture's `v`),
-    /// whose `onOpen` opens `class`, drawn from the zone: the game type's
-    /// name and objective over the rows, and each row's script: Change
-    /// Team answers `changeteam` from `class`'s slot, Leave Game opens
-    /// `popup_leavegame`, whose Yes runs `disconnect` on the client's
-    /// console (cod4-hud.md 12.5).
+    /// cod4-hud.md 12.5: retail's server leaves `g_scriptMainMenu` at `class_marines` after the
+    /// team pick, whose `onOpen` opens `class`.
     #[test]
     fn cod4_esc_in_game_draws_the_class_menu() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1086,10 +1023,7 @@ mod tests {
         assert_eq!(m.escape(&gs), ["mr 16 14 back"]);
     }
 
-    /// `mp_QuickMessage` on the stock zones: `quickmessage` opens drawn and
-    /// bypasses the mouse, key 1 leads to `quickcommands`, whose key 1
-    /// answers `1` from the slot the server precached it in, and Esc
-    /// closes. Keys without an `execKey` stay with the binds.
+    /// Keys without an `execKey` stay with the binds.
     #[test]
     fn cod4_quick_message_leads_to_a_command_response() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1138,8 +1072,7 @@ mod tests {
         assert!(!m.bypass_mouse());
     }
 
-    /// The in-game menu as the Esc test opens it, with vcod's stock CoD4
-    /// console (cvars and binds) as the host and two players listed.
+    /// vcod's stock CoD4 console is the host; two players are listed.
     fn in_game(hud: &Cod4Hud) -> (ScriptMenus, Gamestate) {
         let (defs, tables) = hud.script_menus().unwrap();
         let mut gs = Gamestate::default();
@@ -1165,7 +1098,6 @@ mod tests {
 
     const SIZE: (f32, f32) = (640.0, 480.0);
 
-    /// The drawn texts of the open menu.
     fn texts(m: &ScriptMenus, a: &MenuAssets) -> Vec<(String, [f32; 2])> {
         paint(m, a, SIZE, 0, true).1
     }
@@ -1182,8 +1114,7 @@ mod tests {
         m.click(SIZE, gs)
     }
 
-    /// The text drawn on the row whose label is `label` (the control's
-    /// value, right of it).
+    /// The text on the row whose label is `label`, right of it.
     fn value_of(m: &ScriptMenus, a: &MenuAssets, label: &str) -> String {
         let t = texts(m, a);
         let y = t.iter().find(|(s, _)| s == label).unwrap().1[1];
@@ -1195,12 +1126,8 @@ mod tests {
             .unwrap_or_default()
     }
 
-    /// Controls -> Look in the in-game menu: each bind row shows the keys
-    /// vcod's console binds to its command (`Key_GetCommandAssignment`'s
-    /// first two, `KEY_*` names, "Unbound" for none); a click waits for a
-    /// key ("Press a key" in the row, the key bind status line shown) and
-    /// the key goes to the console as `bind`; a third key replaces both,
-    /// Backspace unbinds, Escape leaves the binds be.
+    /// `Key_GetCommandAssignment`'s first two keys show; a third replaces both, Backspace unbinds,
+    /// Escape leaves the binds be.
     #[test]
     fn cod4_controls_rebind_through_the_console() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1261,12 +1188,8 @@ mod tests {
         assert_eq!(shell.keys_bound_to("+lookup"), ["PGUP"]);
     }
 
-    /// Options' rows on vcod's cvars: the sensitivity slider (1..30 from
-    /// the zone) set by a click on its bar and stepped 5% by the arrows,
-    /// Invert Mouse flipping `m_pitch` through `uiScript update
-    /// ui_mousePitch`, brightness on `r_gamma`, the master volume on
-    /// `mss_volume`; an option vcod has no cvar for drawn in the menu's
-    /// `disableColor` and passed over by the focus.
+    /// `m_pitch` goes through `uiScript update ui_mousePitch`; the focus passes over an option vcod
+    /// has no cvar for.
     #[test]
     fn cod4_options_set_vcods_cvars() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1340,11 +1263,7 @@ mod tests {
         assert!((s.thumb - (s.x + 6.0 + 84.0 * 0.8)).abs() < 1e-3);
     }
 
-    /// Call Vote: Restart Map sends `cmd callvote map_restart`; Change Map
-    /// lists the arena file's maps by their long names and votes the
-    /// picked one; Change Game Type/Map steps the game type on a click and
-    /// votes `typemap`; Kick Player lists the players and votes
-    /// `tempBanUser`, as the zone's `voteTempBan` asks.
+    /// Kick votes `tempBanUser`, as the zone's `voteTempBan` asks.
     #[test]
     fn cod4_call_vote_sends_callvote() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1388,10 +1307,7 @@ mod tests {
         assert_eq!(m.take_console(), ["callvote tempBanUser \"probe\""]);
     }
 
-    /// Mute Players: the snapshot's players by their cleaned names; Toggle
-    /// Mute on the picked one marks the row "Muted", tells the server
-    /// (`muteplayer <n>`, as `CL_MutePlayer` does) and holds that player's
-    /// chat back; a second toggle undoes it.
+    /// `CL_MutePlayer` tells the server; a second toggle undoes it.
     #[test]
     fn cod4_mute_players_toggles_and_filters_chat() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1423,11 +1339,7 @@ mod tests {
         assert!(!m.chat_muted("walker: hi", &m.host.players));
     }
 
-    /// Mute Players with more players than rows: the list draws a scroll
-    /// bar; its down arrow steps a row, a drag of its thumb to the bottom
-    /// shows the last rows, and a double click on a row runs the list's
-    /// `doubleClick` (`uiScript mutePlayer`), as `Item_ListBox_HandleKey`
-    /// does (cod4-hud.md 12.6).
+    /// `Item_ListBox_HandleKey` (cod4-hud.md 12.6): a double click runs `uiScript mutePlayer`.
     #[test]
     fn cod4_list_box_scrolls_drags_and_double_clicks() {
         use crate::play::cod4_menus::placed;
@@ -1482,13 +1394,8 @@ mod tests {
         assert_eq!(m.take_console(), ["muteplayer 39"]);
     }
 
-    /// The Options pages' rows that 1.7 swaps by state (cod4-hud.md 12.6):
-    /// on a client of a remote server (`sv_running` 0) Graphics opens its
-    /// page; a listen server's `sv_running` 1 (vcod's: a joined Dedicated
-    /// No server, `ScriptMenus::listen_server`) with
-    /// the never-registered `ui_allow_graphic_change` reads the greyed
-    /// copy, which opens nothing; the language row shows only under
-    /// `developer`.
+    /// cod4-hud.md 12.6: `sv_running` 1 with the never-registered `ui_allow_graphic_change` reads
+    /// the greyed copy. vcod's listen server is a joined Dedicated No one.
     #[test]
     fn cod4_options_rows_follow_sv_running_and_developer() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1529,12 +1436,7 @@ mod tests {
         assert!(dev.iter().any(|s| s == "Language"), "{dev:?}");
     }
 
-    /// The in-game Options as 1.7 MP shows them: `ui_multiplayer` reads
-    /// 1, so Multiplayer Options stands where single player's Cheats would
-    /// and Game Options drops the subtitles and crosshair rows. Shadows
-    /// (`sm_enable`) and Allow Downloading (`cl_allowDownload`) set vcod's
-    /// cvars, and the player name typed into `ui_name` goes to `name` as
-    /// the page closes (cod4-front-end.md 9).
+    /// cod4-front-end.md 9: `ui_multiplayer` reads 1.
     #[test]
     fn cod4_options_rows_follow_ui_multiplayer() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {

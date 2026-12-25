@@ -1,24 +1,8 @@
-//! CoD4 1.7's keys -> usercmd buttons, moves and weapon bytes, as
-//! `CL_CmdButtons`, `CL_KeyMove` and the stance handlers build them
-//! (INFERRED for 1.7; the
-//! bits the probe sends did on retail what they say, cod4-netfields.md 8).
-//! The keys come through vcod's console binds as [`Action`]s.
+//! CoD4 1.7's keys -> usercmd buttons, moves and weapon bytes, as `CL_CmdButtons`, `CL_KeyMove` and
+//! the stance handlers build them (cod4-netfields.md 8). While a menu or the console holds the keys
+//! 0x100000 goes alone.
 //!
-//! Bits: `+attack` 0x1, `+sprint` 0x2 (not while backing), `+melee` 0x4,
-//! `+activate` 0x8, `+reload` 0x10, `+usereload` 0x20, `+leanleft` 0x40,
-//! `+leanright` 0x80, prone 0x100, crouch 0x200, jump 0x400 (`+gostand`
-//! standing, or held by a spectator), the sight 0x800 (`+speed` XOR the
-//! `toggleads` toggle), `+holdbreath` 0x2000, `+frag` 0x4000, `+smoke`
-//! 0x8000, the held sight key's throw bit 0x80000 (`+speed_throw`), and
-//! 0x100000 while a menu or the console holds the keys. The stock binds'
-//! `+breath_sprint` holds 0x2000 and the sprint, `+toggleads_throw`'s
-//! press flips the sight toggle and its hold is the throw bit, and
-//! `+talk` holds nothing (voice only).
-//!
-//! The weapon byte is `cg_weaponSelect`, never an echo of `ps.weapon`:
-//! a spawn sets it to the spawn weapon, `weapnext` / `weapprev` walk the
-//! held primaries, the server's `a <n>` picks one and `C <n>` the equipped
-//! offhand.
+//! The weapon byte is `cg_weaponSelect`, never an echo of `ps.weapon`.
 
 use vcod_cod4::pmove::button;
 
@@ -55,8 +39,7 @@ pub use super::input::Stance;
 
 #[derive(Default)]
 pub struct Cod4Input {
-    /// The held keys, `cl->stance`, `cl->usingAds`, `cg_weaponSelect`
-    /// and the equipped offhand, reset per `(clientNum, stats[4])`.
+    /// Reset per `(clientNum, stats[4])`.
     pub keys: KeyState<(u32, i32)>,
     /// The clock of the last `+actionslot` that did something
     /// (`iw3mp.exe` 0x84ca90).
@@ -100,24 +83,20 @@ pub const NIGHT_VISION: u32 = 0x4_0000;
 /// vehicle) is set.
 const SLOT_ON_USE: u32 = 0x20;
 
-/// The weapons a playerstate holds: `weapons[0..3]`, a bit each, so
-/// weapons 1..=127; a higher index is held by nobody.
+/// `weapons[0..3]`, a bit each, so weapons 1..=127; a higher index is held by nobody.
 pub fn holds(weapons: [u32; 4], w: u8) -> bool {
     let (word, b) = (usize::from(w) / 32, u32::from(w) % 32);
     w != 0 && weapons.get(word).is_some_and(|bits| bits >> b & 1 != 0)
 }
 
 impl Cod4Input {
-    /// Whether `action`'s key is down (`+talk` for voice chat,
-    /// `IN_IsTalkKeyHeld`).
+    /// `+talk` for voice chat (`IN_IsTalkKeyHeld`).
     pub fn held(&self, action: Action) -> bool {
         self.keys.held(action)
     }
 
-    /// A `+button` bind's edge. A fresh `+gostand` or `+moveup` steps the
-    /// stance (`IN_GoStandDown`, `IN_UpDown`, `iw3mp.exe` 0x462f40,
-    /// 0x4628a0, gated on the held `+prone` kb byte 0x8f1708 and
-    /// `+movedown` 0x8f1604).
+    /// A `+button` bind's edge. `IN_GoStandDown` and `IN_UpDown` (`iw3mp.exe` 0x462f40, 0x4628a0)
+    /// are gated on the held `+prone` (kb byte 0x8f1708) and `+movedown` (0x8f1604).
     pub fn key(&mut self, action: Action, pressed: bool) {
         let was = self.keys.key(action, pressed);
         // `IN_ToggleADS_Throw_Down`: the press flips the sight toggle.
@@ -126,18 +105,16 @@ impl Cod4Input {
         }
     }
 
-    /// `CL_SetStance` (0x462870), what a forced-stance event calls: the
-    /// stance, unless `+prone` or `+movedown` is held.
+    /// `CL_SetStance` (0x462870), what a forced-stance event calls: refused while `+prone` or
+    /// `+movedown` is held.
     pub fn set_stance(&mut self, stance: Stance) {
         if self.keys.held_stance().is_none() {
             self.keys.stance = stance;
         }
     }
 
-    /// A console effect a bind raised: a `+button` edge or a one-shot
-    /// (the stance ones, `toggleads`, `leaveads`, `weapnext`, `weapprev`,
-    /// `weaponslot`). `primaries` are the held weapons
-    /// `weapnext` walks, in index order. True when it was the input's.
+    /// True when the console effect a bind raised was the input's. `primaries` are the held weapons
+    /// `weapnext` walks, in index order.
     pub fn effect(&mut self, effect: &Effect, primaries: &[u8]) -> bool {
         match effect {
             Effect::Button(action, down) => self.key(*action, *down),
@@ -168,10 +145,8 @@ impl Cod4Input {
         self.keys.select(w);
     }
 
-    /// `+actionslot` (`iw3mp.exe` 0x457960, client-view doc 9) on a slot
-    /// whose state is `s`, at the client clock `now_ms`, over the held
-    /// `primaries` and each weapon's alt (`alt_of`). True when the press
-    /// acted: it selected a weapon or asked for the goggles.
+    /// `+actionslot` (`iw3mp.exe` 0x457960, client-view doc 9) over the held `primaries` and each
+    /// weapon's alt (`alt_of`). True when the press selected a weapon or asked for the goggles.
     pub fn action_slot(
         &mut self,
         s: &SlotState,
@@ -182,8 +157,7 @@ impl Cod4Input {
         if !self.slot_usable(s, now_ms) {
             return false;
         }
-        // vcod's stand-in for the select's own bookkeeping (0x458f7d): the
-        // selection's primary, its own or an alt mode's.
+        // vcod's stand-in for the select's own bookkeeping (0x458f7d).
         if let Some(&p) = [self.keys.selected, alt_of(self.keys.selected)]
             .iter()
             .find(|p| primaries.contains(p))
@@ -208,10 +182,8 @@ impl Cod4Input {
         acted
     }
 
-    /// Whether a press may act at all (0x457969..0x4579bd): a body in the
-    /// world (`otherFlags` 4), its weapon not going down (states 3 and
-    /// 4), not just respawned or frozen, weapons on (`weapFlags` 0x80
-    /// clear), and 250 ms since the last press that acted.
+    /// 0x457969..0x4579bd: a body in the world (`otherFlags` 4), its weapon not going down (states
+    /// 3 and 4), not just respawned or frozen, weapons on (`weapFlags` 0x80 clear).
     fn slot_usable(&self, s: &SlotState, now_ms: i32) -> bool {
         use vcod_cod4::pmove::{POF_PLAYER, pmf};
         let in_world = s.other_flags & POF_PLAYER != 0;
@@ -222,9 +194,7 @@ impl Cod4Input {
         in_world && !lowering && !held_still && !weapons_off && !too_soon
     }
 
-    /// A `weapon` slot (0x457a19): another held weapon than the one in
-    /// hand is selected; pressed on the selection itself, the last held
-    /// primary, else the next primary.
+    /// 0x457a19: pressed on the selection itself, the last held primary, else the next primary.
     fn weapon_slot(&mut self, s: &SlotState, primaries: &[u8]) -> bool {
         let w = s.param as u8;
         if w != self.keys.selected {
@@ -243,10 +213,8 @@ impl Cod4Input {
         self.keys.selected != w
     }
 
-    /// An `altMode` slot (0x4578b0): not while the weapon raises, drops or
-    /// switches mode (states 2..4); the selection's alt, else the alt of
-    /// the first held primary after the selection that has one. 1.7 looks
-    /// for one with ammo first (0x457630); vcod takes the first.
+    /// 0x4578b0: not while the weapon raises, drops or switches mode (states 2..4). 1.7 looks for
+    /// an alt with ammo first (0x457630); vcod takes the first.
     fn alt_mode_slot(
         &mut self,
         s: &SlotState,
@@ -294,19 +262,16 @@ impl Cod4Input {
         self.keys.cycle(primaries, forward);
     }
 
-    /// Takes the newest playerstate (`clientNum`, the spawn count
-    /// `stats[4]`, `weapon`, `offHandIndex`, the held `weapons`): a new
-    /// spawn sets the selection to the spawn weapon and stands up, and a
-    /// selection the playerstate no longer holds falls back to its weapon.
+    /// A new spawn (`stats[4]`) sets the selection to the spawn weapon and stands up; a selection
+    /// the playerstate no longer holds falls back to its weapon.
     pub fn sync(&mut self, client: u32, spawns: i32, weapon: u8, offhand: u8, held: [u32; 4]) {
         let holds_selected = holds(held, self.keys.selected);
         self.keys
             .respawn((client, spawns), weapon, offhand, holds_selected);
     }
 
-    /// A gamestate: its clear of `cl` zeroes the cmd's weapon and offhand
-    /// (`iw3mp.exe` 0xc84f84, 0xc84f88; cod4-netfields.md 14.3.3), and the
-    /// level's first own playerstate is a respawn.
+    /// A gamestate's clear of `cl` zeroes the cmd's weapon and offhand (`iw3mp.exe` 0xc84f84,
+    /// 0xc84f88; cod4-netfields.md 14.3.3), and the level's first own playerstate is a respawn.
     pub fn new_gamestate(&mut self) {
         self.keys.selected = 0;
         self.keys.offhand = 0;
@@ -318,18 +283,15 @@ impl Cod4Input {
         self.keys.weapons()
     }
 
-    /// The cmd's buttons for a body of `pm_type` (spectators jump on a
-    /// held `+gostand`); `talking` while a menu or the console holds the
-    /// keys, which sends that bit alone.
+    /// Spectators jump on a held `+gostand`; `talking` while a menu or the console holds the keys,
+    /// which sends that bit alone.
     pub fn buttons(&self, pm_type: i32, talking: bool) -> u32 {
         if talking {
             return button::TALK;
         }
         let mut b = self.keys.held_bits(&HELD);
-        // `CL_KeyMove` (0x4631b0): a held `+prone`, then `+movedown`, with
-        // 0x1000, else `cl->stance`. `CL_CmdButtons`: kb 12, which
-        // `+gostand` and `+moveup` hold, held by a noclip, UFO or
-        // spectator body.
+        // `CL_KeyMove` (0x4631b0). `CL_CmdButtons`' kb 12, which `+gostand` and `+moveup` hold, is
+        // held by a noclip, UFO or spectator body.
         b |= self.keys.stance_and_jump_bits(
             pm_type,
             &StanceBits {
@@ -347,8 +309,7 @@ impl Cod4Input {
         b
     }
 
-    /// `forwardmove` and `rightmove`: 127 a held key, opposite keys
-    /// cancel; nothing while a menu holds the keys.
+    /// 127 a held key, opposite keys cancel; nothing while a menu holds the keys.
     pub fn moves(&self, talking: bool) -> [i8; 2] {
         if talking {
             return [0; 2];
@@ -370,9 +331,7 @@ mod tests {
 
     use super::*;
 
-    /// `action_slot`'s pick and refusals on hand-built slot states: the
-    /// weapon each press selects (0 for a refused press) and the extra bits
-    /// it leaves for the next cmd.
+    /// A refused press selects 0.
     #[test]
     fn cod4_input_action_slot_picks() {
         use vcod_cod4::pmove::pmf;
@@ -529,9 +488,7 @@ mod tests {
         assert!(i.action_slot(&base, &alt_of, &p, 1010));
     }
 
-    /// 1.7's gates past the old ones (0x457960): a press needs a body in
-    /// the world, a vehicle's `eFlags` refuse nothing, and a weapon slot
-    /// pressed on its own weapon goes back to the last primary.
+    /// 0x457960.
     #[test]
     fn cod4_input_action_slot_follows_1_7() {
         let held = [1 << 11 | 1 << 27, 1 << 8, 0, 0];
@@ -604,8 +561,8 @@ mod tests {
         assert_eq!(i.buttons(0, true), button::TALK);
     }
 
-    /// `CL_KeyMove` (0x4631b0) and `CL_SetStance` (0x462870) under a held
-    /// `+movedown`; `togglecrouch` keeps the stance alone.
+    /// `CL_KeyMove` (0x4631b0) and `CL_SetStance` (0x462870); `togglecrouch` keeps the stance
+    /// alone.
     #[test]
     fn cod4_held_and_toggled_stances() {
         let mut i = Cod4Input::default();
@@ -641,8 +598,6 @@ mod tests {
         assert_eq!(i.weapons().0, 27);
     }
 
-    /// The stock keys a CoD4 install starts with through the console's binds into the cmd's
-    /// buttons and weapon byte.
     #[test]
     fn cod4_default_binds_fire_sight_and_switch() {
         use crate::console::shell::Shell;

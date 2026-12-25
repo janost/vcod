@@ -1,7 +1,5 @@
 //! The stock team/weapon menu handshake as a pure state machine
-//! (docs/research/cod11-hud-protocol.md, section 0.1). `JoinProbe`
-//! (`crates/client/src/probe/join.rs`) is the headless reference this mirrors,
-//! minus the socket.
+//! (docs/research/cod11-hud-protocol.md, section 0.1).
 
 use super::cvars::ClientCvars;
 use crate::console::shell::Shell;
@@ -20,9 +18,8 @@ pub enum MenuCommand {
     /// A reliable command to send: an auto-answer's `mr`, or the `bad` one
     /// for a `t` naming no menu.
     Send(String),
-    /// `t`: open the script menu `name`, configstring index `index`, as
-    /// `UIMENU_SCRIPT_POPUP`, or `UIMENU_SCRIPT_POPUP_NO_MOUSE`
-    /// (cgame_mp_x86.dll 0x3002dae0).
+    /// `t`: open as `UIMENU_SCRIPT_POPUP`, or `UIMENU_SCRIPT_POPUP_NO_MOUSE` (cgame_mp_x86.dll
+    /// 0x3002dae0).
     Popup {
         name: String,
         index: i32,
@@ -36,29 +33,24 @@ pub enum MenuCommand {
 /// docs/research/cod11-quick-chat.md, "The quick message menu").
 pub const QUICK_MESSAGE_MENU: &str = "quickmessage";
 
-/// The cgame's side of the script menus for one connection: which `t`s are
-/// answered on the player's behalf, the one the UI refused for now, and the
-/// stray key catcher. The menus themselves live in the front end's `Ui`.
+/// The cgame's side of the script menus for one connection. The menus themselves live in the front
+/// end's `Ui`.
 pub struct Join {
     team: Option<String>,
     weapon: Option<String>,
-    /// Menu indices an auto-answer already went out for, so a menu the
-    /// server refuses and reopens is offered to the user instead of
-    /// answered again (`JoinProbe::answered`).
+    /// Menu indices already auto-answered: a menu the server refuses and reopens is offered to the
+    /// user.
     auto_answered: Vec<i32>,
-    /// A `t` the UI refused while another menu had the focus
-    /// (`ui_waitingScriptMenu`), offered again each frame (0x3002dd10).
+    /// A `t` the UI refused (`ui_waitingScriptMenu`), offered again each frame (0x3002dd10).
     waiting: Option<Waiting>,
-    /// The UI key catcher `mp_QuickMessage` set with no menu to show; the
-    /// next key goes to the UI and is lost ([`Join::take_stray_key`]).
+    /// The UI key catcher `mp_QuickMessage` set with no menu to show: the next key is lost.
     stray_catcher: bool,
     pub cvars: ClientCvars,
     /// The connection's configstring layout.
     cs: CsLayout,
 }
 
-/// A refused `t`: the menu's name, its configstring index and whether it
-/// asked for no mouse.
+/// A refused `t`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Waiting {
     pub name: String,
@@ -66,10 +58,9 @@ pub struct Waiting {
     pub no_mouse: bool,
 }
 
-/// `team_`/`weapon_` menu names auto-answer with the matching field, when
-/// set; anything else has no scripted reply. With a team set, 1.5's
-/// `serverinfo_<gametype>`, which its stock gametypes open ahead of the
-/// team menu, is closed (docs/research/cod15-protocol-diff.md).
+/// `team_`/`weapon_` menus take the matching field, when set. With a team set, 1.5's
+/// `serverinfo_<gametype>`, which its stock gametypes open ahead of the team menu, is closed
+/// (docs/research/cod15-protocol-diff.md).
 fn auto_reply<'a>(name: &str, team: Option<&'a str>, weapon: Option<&'a str>) -> Option<&'a str> {
     if name.starts_with("team_") {
         return team;
@@ -83,9 +74,8 @@ fn auto_reply<'a>(name: &str, team: Option<&'a str>, weapon: Option<&'a str>) ->
     None
 }
 
-/// `scriptMenuResponse` (ui_mp_x86.dll 0x40011140): `mr <serverId> <index>
-/// <response>`, the index the first script-menu configstring holding the
-/// menu's name, -1 when none does.
+/// ui_mp_x86.dll 0x40011140: `mr <serverId> <index> <response>`, the index the first script-menu
+/// configstring holding the menu's name, -1 when none does.
 pub fn script_menu_response(
     menu: &str,
     response: &str,
@@ -112,17 +102,13 @@ pub fn script_menu_names(configstrings: &[String], cs: &CsLayout) -> Vec<String>
         .collect()
 }
 
-/// Whether a server command runs `CG_MapRestart`: 1.1's `n`, and on 1.5
-/// and United Offensive `n` (keeping `pers[]`) or `B` (dropping it).
-/// 1.1 has no `B` handler, so it never comes from a 1.1 server
-/// (cod15-protocol-diff.md 8, events doc 9.8).
+/// 1.1's `n`, and on 1.5 and United Offensive `n` (keeping `pers[]`) or `B` (dropping it). No 1.1
+/// server sends a `B` (cod15-protocol-diff.md 8, events doc 9.8).
 pub fn is_map_restart(tokens: &[String]) -> bool {
     tokens.first().is_some_and(|t| t == "n" || t == "B")
 }
 
-/// The menus `CG_MapRestart` closes for one restart command (events doc
-/// 9.8): the script popup twice, its responses held back, then sets of
-/// three Escs to the UI.
+/// What `CG_MapRestart` closes for one restart command (events doc 9.8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RestartCloses {
     /// The two `u` closes (1.1 cgame 0x3002de60) under
@@ -137,9 +123,8 @@ pub struct RestartCloses {
 }
 
 impl RestartCloses {
-    /// 1.1's `n`: everything once. 1.5: `B` (`CG_MapRestart(0)`) everything
-    /// once, `n` nothing. UO: `B` the popups and two sets of Escs, `n` one
-    /// set.
+    /// 1.1's `n`: everything once. 1.5: `B` everything once, `n` nothing. UO: `B` the popups and
+    /// two sets of Escs, `n` one set.
     pub fn for_command(tokens: &[String], v1: bool, uo: bool) -> Self {
         let full = tokens.first().is_some_and(|t| t == "B");
         let (popups, escapes) = match (v1, uo, full) {
@@ -176,11 +161,9 @@ impl Join {
         self.cvars.set_layout(cs);
     }
 
-    /// `t <idx>` opens the script menu `configstrings[1180 + idx]` names,
-    /// answered at once if it is a `team_`/`weapon_` menu covered by
-    /// `Join::new`'s arguments and not already auto-answered since the last
-    /// rearm; `u` closes it and drops a waiting one. Everything else is
-    /// ignored; `v` goes through `self.cvars` before this.
+    /// `t <idx>` opens a script menu, answered at once if [`Join::new`]'s arguments cover it and it
+    /// was not auto-answered since the last gamestate or restart; `u` closes it and drops a waiting
+    /// one. `v` goes through `self.cvars` before this.
     pub fn on_server_command(
         &mut self,
         tokens: &[String],
@@ -238,10 +221,8 @@ impl Join {
             .filter(|n| !n.is_empty())
     }
 
-    /// The UI refused a popup; it waits (cgame_mp_x86.dll 0x3002dae0). A
-    /// menu of another name waiting before it gives way, and the
-    /// `mr <index> noop` returned tells the server; one of the same name
-    /// (any case) stays as it was.
+    /// The UI refused a popup; it waits (cgame_mp_x86.dll 0x3002dae0). A menu of another name
+    /// waiting before it gives way, and the `mr <index> noop` returned tells the server.
     pub fn wait(&mut self, menu: Waiting) -> Option<String> {
         match &self.waiting {
             Some(w) if w.name.eq_ignore_ascii_case(&menu.name) => None,
@@ -253,8 +234,7 @@ impl Join {
         }
     }
 
-    /// The waiting popup, to offer the UI again; [`Self::opened_waiting`]
-    /// once it takes it.
+    /// To offer the UI again; [`Self::opened_waiting`] once it takes it.
     pub fn waiting(&self) -> Option<&Waiting> {
         self.waiting.as_ref()
     }
@@ -264,21 +244,18 @@ impl Join {
         self.waiting = None;
     }
 
-    /// `mp_QuickMessage` opened its menu, which takes the stray catcher
-    /// over.
+    /// The opened menu takes the stray catcher over.
     pub fn quick_message_opened(&mut self) {
         self.stray_catcher = false;
     }
 
-    /// `mp_QuickMessage` with no `quickmessage` loaded (after `ui_load`):
-    /// `UI_SetActiveMenu` case 8 closes every menu and still sets the UI key
-    /// catcher (docs/research/cod11-quick-chat.md).
+    /// No `quickmessage` is loaded: `UI_SetActiveMenu` case 8 closes every menu and still sets the
+    /// UI key catcher (docs/research/cod11-quick-chat.md).
     pub fn quick_message_missing(&mut self) {
         self.stray_catcher = true;
     }
 
-    /// A key press while the stray catcher is up: `_UI_KeyEvent` finds no
-    /// menu, clears the catcher and drops the key (ui_mp_x86.dll
+    /// `_UI_KeyEvent` finds no menu, clears the catcher and drops the key (ui_mp_x86.dll
     /// 0x4000d752). True when this key is the one lost.
     pub fn take_stray_key(&mut self) -> bool {
         std::mem::take(&mut self.stray_catcher)
@@ -290,20 +267,17 @@ impl Join {
         self.stray_catcher
     }
 
-    /// A new gamestate reruns retail's `ClientConnect`, which puts the
-    /// client back on the menus (`JoinProbe::rearm`). It also takes the UI
-    /// key catcher down, the stray one included: `CL_DownloadsComplete`
-    /// shuts the UI down (CoDMP.exe 0x40ffb0, 0x418e30).
+    /// Retail's `ClientConnect` puts the client back on the menus. `CL_DownloadsComplete` shuts the
+    /// UI down, the stray key catcher with it (CoDMP.exe 0x40ffb0, 0x418e30).
     pub fn on_gamestate(&mut self) {
         self.rearm();
         self.waiting = None;
         self.stray_catcher = false;
     }
 
-    /// `n`: under `dm`, a round restart reopens the team menu under the
-    /// index it last used; under `sd`, whose `pers[]` survives, nothing
-    /// reopens and this is inert (`JoinProbe::reopen_menus`). The caller
-    /// runs `CG_MapRestart`'s cvar resets (`ClientCvars::on_map_restart`).
+    /// `n`: under `dm` a round restart reopens the team menu under the index it last used; under
+    /// `sd`, whose `pers[]` survives, nothing reopens. The caller runs
+    /// `ClientCvars::on_map_restart`.
     pub fn on_restart(&mut self) {
         self.rearm();
     }
@@ -405,9 +379,8 @@ mod tests {
         assert_eq!(j.waiting(), None);
     }
 
-    /// A second refused `t` of another menu takes the waiting one's place
-    /// and the server hears `noop` for the first; the same menu again
-    /// changes nothing (cgame_mp_x86.dll 0x3002dc3d).
+    /// cgame_mp_x86.dll 0x3002dc3d: the server hears `noop` for the first; the same menu again
+    /// changes nothing.
     #[test]
     fn a_refused_t_replaces_the_waiting_menu_with_a_noop() {
         let mut j = Join::new(None, None);
@@ -436,8 +409,7 @@ mod tests {
         );
     }
 
-    /// 1.5's stock gametypes put `serverinfo_<gametype>` first; with a team
-    /// to join it is closed, without one the user sees it.
+    /// Without a team to join the user sees it.
     #[test]
     fn serverinfo_is_closed_on_the_way_to_the_team_menu() {
         let mut cs = cs();
@@ -519,8 +491,7 @@ mod tests {
         );
     }
 
-    /// Index 32 is past the 32 script-menu slots: cs 1212 is the first hint
-    /// string, not a menu.
+    /// Configstring 1212 is the first hint string.
     #[test]
     fn a_t_past_the_script_menu_range_answers_bad() {
         let mut cs = cs();

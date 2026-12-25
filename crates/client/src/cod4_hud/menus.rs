@@ -1,8 +1,6 @@
-//! The HUD's zone menus drawn item by item off their expressions
-//! (docs/research/cod4-hud.md 23): the `xpbar`, `scorebars` and
-//! `scorebar` menus, the `scoreboard` menu's header while `+scores` holds
-//! it open, and the hint menus' owner draws: 71 the hold breath line, 80
-//! the mantle line and its icon, 113 the invalid command line.
+//! The HUD's zone menus drawn item by item off their expressions (docs/research/cod4-hud.md 23),
+//! and the hint menus' owner draws: 71 the hold breath line, 80 the mantle line and its icon, 113
+//! the invalid command line.
 
 use vcod_cod4::menuexp;
 use vcod_cod4::net::parse::Snapshot;
@@ -40,9 +38,8 @@ const BUTTON_HOLD_BREATH: u32 = 0x2000;
 /// `weapClass` 9, an item.
 const WEAPCLASS_ITEM: i32 = 9;
 
-/// `CG_SetInvalidCmdHint`'s type off a player view event: 67
-/// `EV_NO_FRAG_GRENADE_HINT`, 68 `_SPECIAL_`, 69 `EV_TARGET_TOO_CLOSE_HINT`,
-/// 70 `EV_TARGET_NOT_ENOUGH_CLEARANCE`, 71 `EV_LOCKON_REQUIRED_HINT`.
+/// `CG_SetInvalidCmdHint`'s type: 67 `EV_NO_FRAG_GRENADE_HINT`, 68 `_SPECIAL_`, 69
+/// `EV_TARGET_TOO_CLOSE_HINT`, 70 `EV_TARGET_NOT_ENOUGH_CLEARANCE`, 71 `EV_LOCKON_REQUIRED_HINT`.
 fn invalid_cmd_of_event(id: u32) -> Option<u8> {
     Some(match id {
         67 => 2,
@@ -70,14 +67,14 @@ fn invalid_cmd_key(kind: u8) -> Option<&'static str> {
     })
 }
 
-/// The invalid command line's alpha `since` ms after its event, which is
-/// stamped with the newest snapshot's time, up to a frame past the drawn one.
+/// The event is stamped with the newest snapshot's time, up to a frame past the drawn one, so
+/// `since` can be negative.
 fn blink_alpha(since: i32) -> f32 {
     (since.max(0) % INVALID_CMD_BLINK_MS) as f32 / INVALID_CMD_BLINK_MS as f32
 }
 
-/// A hint owner draw's pieces on the 640x480 grid, placed by its item's
-/// alignment: a line with its baseline at `at`, and a picture.
+/// On the 640x480 grid, placed by the item's alignment: a line with its baseline at `at`, and a
+/// picture.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Hint {
     pub(crate) text: String,
@@ -87,10 +84,8 @@ pub(crate) struct Hint {
 }
 
 impl Cod4Hud {
-    /// The frame's player view events: a hint event sets the invalid
-    /// command line, stamped only when its type changes
-    /// (`CG_SetInvalidCmdHint`); past `cg_invalidCmdHintDuration` it
-    /// clears.
+    /// `CG_SetInvalidCmdHint`: stamped only when its type changes, cleared past
+    /// `cg_invalidCmdHintDuration`.
     pub(super) fn update_hints(&mut self, fired: &[Fired], now: i32) {
         for f in fired.iter().filter(|f| f.entity.is_none()) {
             if let Some(k) = invalid_cmd_of_event(f.id)
@@ -107,9 +102,7 @@ impl Cod4Hud {
         }
     }
 
-    /// Menu `name` when its `visible when` holds: each visible item's
-    /// window and text (`Item_Paint`), a hint owner draw by its number.
-    /// Returns the texts drawn.
+    /// Menu `name` when its `visible when` holds. Returns the texts drawn.
     pub(super) fn draw_zone_menu(
         &self,
         l: &Loaded,
@@ -235,8 +228,7 @@ impl Cod4Hud {
         (texts, out.len())
     }
 
-    /// Hint menu `menu`'s owner draw this frame at its item's rect, `None`
-    /// when it draws nothing; for the gates.
+    /// For the gates; `None` when it draws nothing.
     #[cfg(test)]
     pub(crate) fn hint_at(
         &self,
@@ -258,9 +250,8 @@ impl Cod4Hud {
         self.hint(l, it, it.rect, s, snap, shell, now)
     }
 
-    /// Owner draw `it.owner_draw` of a hint menu over `rect`, `None` when
-    /// it draws nothing this frame. It reads the newest snapshot's
-    /// playerstate where retail reads the predicted one.
+    /// `None` when it draws nothing this frame. It reads the newest snapshot's playerstate where
+    /// retail reads the predicted one.
     fn hint(
         &self,
         l: &Loaded,
@@ -358,11 +349,9 @@ impl Cod4Hud {
     }
 }
 
-/// The alignment of a menu's strip, a `LEFT` item from x 0 or less across
-/// the whole screen its pieces were made for (640 grid units at 4:3, 854
-/// at 16:9: `xpbar`'s backing, cod4-front-end.md 10.2), when the screen
-/// placement widens strips (`vc_windowAspect 1`). Items of that alignment
-/// scale across with it.
+/// The alignment of a menu's strip, a `LEFT` item across the whole screen its pieces were made for
+/// (640 grid units at 4:3, 854 at 16:9; cod4-front-end.md 10.2), when `vc_windowAspect 1` widens
+/// strips. Items of that alignment scale with it.
 fn strip_align(items: &[LayoutItem], sp: &ScreenPlacement) -> Option<[i32; 2]> {
     if sp.strip_scale <= 1.0 {
         return None;
@@ -373,8 +362,7 @@ fn strip_align(items: &[LayoutItem], sp: &ScreenPlacement) -> Option<[i32; 2]> {
         .map(|it| it.align)
 }
 
-/// A menu's material name as the HUD's images key it: one the images
-/// lack read without its leading `,` (`,white`, the engine's own image).
+/// A name the images lack is read without its leading `,` (`,white`, the engine's own image).
 fn material_name(l: &Loaded, m: &str) -> String {
     let m = m.to_ascii_lowercase();
     match image_of(l, &m) {
@@ -404,8 +392,7 @@ fn draw_hint(l: &Loaded, it: &LayoutItem, h: &Hint, sp: &ScreenPlacement, out: &
 mod tests {
     use super::*;
 
-    /// The hint fades in from nothing, also on a frame drawn before the
-    /// snapshot its event came in.
+    /// Also on a frame drawn before the snapshot its event came in.
     #[test]
     fn the_invalid_command_hint_blinks_up_from_nothing() {
         let at = [-40, 0, 300, 600].map(blink_alpha);

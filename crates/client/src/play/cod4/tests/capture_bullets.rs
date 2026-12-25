@@ -6,8 +6,7 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::cod4_fly::{Bodies, EntityAssets};
 
-/// The committed captures `names`, opened, and the bodies of them all
-/// off one load of mp_crash. `None` without an install.
+/// The captures opened, and the bodies of them all off one load of mp_crash.
 fn captures<const N: usize>(names: [&str; N]) -> Option<([Cod4Session; N], Bodies)> {
     let install = vcod_cod4::testing::cod4_install()?;
     let sessions = names.map(|name| {
@@ -27,11 +26,8 @@ fn captures<const N: usize>(names: [&str; N]) -> Option<([Cod4Session; N], Bodie
     Some((sessions, bodies))
 }
 
-/// One capture's client-side bullets (cod4-effects.md 12): the other
-/// players' shots traced from their posed `tag_flash` along their
-/// view, the world impacts' effects and sounds, and the `whizby`s the
-/// drawn eye hears. Returns per shot the hit's distance and surface,
-/// the impact names and the whizbys.
+/// One capture's client-side bullets (cod4-effects.md 12), traced from the posed `tag_flash`: per
+/// shot the hit's distance and surface, the impact names and the `whizby`s the drawn eye hears.
 fn replay_bullets(
     mut s: Cod4Session,
     (_, models, src): &Bodies,
@@ -96,11 +92,8 @@ fn replay_bullets(
     (shots, names, whizby)
 }
 
-/// The spectator capture's 18 M16 shots each strike the world, the
-/// table's impact and the surface's `bullet_large_*` playing at each.
-/// The kill target hears none of the shooter's rounds go by: they
-/// strike the world under 400 units out, most under 90, and 1.7 plays a
-/// whizby only to an eye 64 clear of both ends (cod4-effects.md 12).
+/// 1.7 plays a whizby only to an eye 64 clear of both ends; most of the shooter's rounds strike
+/// under 90 units out (cod4-effects.md 12).
 #[test]
 fn client_side_bullets_strike_the_world() {
     let Some(([spec, target], bodies)) =
@@ -122,9 +115,8 @@ fn client_side_bullets_strike_the_world() {
         .filter(|(k, _)| k.starts_with("bullet_large_"))
         .map(|(_, n)| n)
         .sum();
-    // One round passes a plaster wall (the penetration walk): its far
-    // side plays the exit effect and sound, and the wood it meets next
-    // its own, two more of each (cod4-effects.md 12.1).
+    // One round passes a plaster wall and strikes the wood behind: two more of each
+    // (cod4-effects.md 12.1).
     assert_eq!((effects, large), (20, 20), "{names:?}");
     for k in [
         "impacts/large_plaster_1_exit.efx",
@@ -150,17 +142,15 @@ struct Replayed {
     client_side: bool,
     /// The shots that ran client-side rounds.
     pub(super) shots: usize,
-    /// Each server bullet hit event's round, whether the drawn eye
-    /// hears its whizby and whether its shooter is the drawn view's
-    /// client.
+    /// Per server bullet hit event: its round, whether the drawn eye hears its whizby and whether
+    /// its shooter is the drawn view's client.
     pub(super) server: Vec<(crate::cod4_fx::ServerRound, bool, bool)>,
     /// The dynamic entities the server rounds' legs struck: the leg
     /// and where.
     struck: Vec<((Vec3, Vec3), Vec3)>,
 }
 
-/// [`Replayed`] of a capture, the shooters posed as the client poses
-/// them.
+/// The shooters are posed as the client poses them.
 fn replay_rounds(mut s: Cod4Session, (_, models, src): &Bodies) -> Replayed {
     use crate::play::cod4_players::Cod4Players;
     let world = crash_world().unwrap();
@@ -239,16 +229,8 @@ fn replay_rounds(mut s: Cod4Session, (_, models, src): &Bodies) -> Replayed {
     }
 }
 
-/// Retail under `+set sv_clientSideBullets 0` (`play-1.7-csb0-*`, the
-/// wall shot of cod4-combat.md 3.1: a target outside mp_crash's metal
-/// plate, a shooter inside aiming over his head): no client runs a
-/// round of its own, and the server's events carry each, the plate's
-/// entry, its exit (`un1` 4) and the cloth far beyond. Each entry's leg
-/// runs from the world's origin, the server leaving the events'
-/// `lerp.u` at 0; an exit's pushes nothing. The target hears every
-/// round that went on past him, none that stopped short; the shooter,
-/// his own rounds leaving from the drawn eye, hears none
-/// (cod4-effects.md 12.4).
+/// `play-1.7-csb0-*` (cod4-combat.md 3.1, cod4-effects.md 12.4): an entry's leg runs from the
+/// world's origin, the server leaving the events' `lerp.u` at 0.
 #[test]
 fn server_side_bullets_carry_every_round() {
     let files = [
@@ -313,10 +295,7 @@ fn server_side_bullets_carry_every_round() {
     assert!(r.struck.is_empty());
 }
 
-/// Retail's footstep and landing parms against the ground our clip map
-/// gives under the stepping body (cod4-sound.md 4): every step of
-/// each capture names the surface type a trace down from its origin
-/// reports.
+/// cod4-sound.md 4.
 #[test]
 fn footstep_surfaces_match_the_clip_map() {
     use vcod_cod4::collision::MASK_PLAYERSOLID;
@@ -355,20 +334,15 @@ fn footstep_surfaces_match_the_clip_map() {
         }
     }
     println!("(retail parm, our ground) {by:?}");
-    // One asphalt step reads the caulk under a curb's edge: the event
-    // carries the snapshot's origin, not the cmd's.
+    // The event carries the snapshot's origin, not the cmd's: one asphalt step reads the caulk
+    // under a curb's edge.
     let (right, wrong): (Vec<_>, Vec<_>) = by.iter().partition(|((a, b), _)| a == b);
     let n = |v: &[(&(u32, u32), &usize)]| v.iter().map(|(_, n)| **n).sum::<usize>();
     assert!(n(&right) >= 19 && n(&wrong) <= 1, "{by:?}");
     assert!(right.iter().any(|((a, _), _)| *a == 17) && right.iter().any(|((a, _), _)| *a == 22));
 }
 
-/// The kill shooter's own shots as a live client plays them
-/// (cod4-effects.md 12): each traced from the drawn eye along the
-/// view, its impact effect and sound off the table, the decal its
-/// effect places landing on the map's mark world in a material the
-/// renderer holds, and about half drawing a `gfx_tracer` beam from
-/// the view weapon's muzzle.
+/// cod4-effects.md 12.
 #[test]
 fn own_shots_strike_mark_and_trace() {
     use crate::cod4_fx::OwnView;
@@ -500,7 +474,6 @@ fn own_shots_strike_mark_and_trace() {
     );
 }
 
-/// The kill captures' shots, hits and the killcam's, from both ends.
 #[test]
 fn kill_captures_play_their_hits() {
     let Some(shooter) = replay_av("play-1.7-kill-shooter.txt") else {
@@ -527,9 +500,7 @@ fn kill_captures_play_their_hits() {
     );
 }
 
-/// The shooter's own view is its cmds' (snapshots leave it out): while
-/// it aims down its sights at the target, the drawn view points at the
-/// target's body.
+/// Snapshots leave the shooter's own view out.
 #[test]
 fn shooter_view_is_its_cmds_aim() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-kill-shooter.txt")).unwrap();
@@ -560,8 +531,7 @@ fn shooter_view_is_its_cmds_aim() {
     assert!(on > 3 * off, "on target {on} frames, off {off}");
 }
 
-/// A static model the map zone only names clips with common_mp's: rounds
-/// drawn through mp_crash's brick rubble stop on it (cod4-combat.md 10.2).
+/// mp_crash's brick rubble is a common_mp model (cod4-combat.md 10.2).
 #[test]
 fn a_round_meets_a_static_model_of_another_zone() {
     use vcod_cod4::collision::MASK_SHOT;

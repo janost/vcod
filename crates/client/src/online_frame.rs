@@ -16,8 +16,7 @@ impl App {
         let Mode::Online { net, phase, .. } = &mut self.mode else {
             unreachable!()
         };
-        // `VCOD_FRAME_PROFILE`'s stages through the frame; the
-        // player bodies inside `build_instances` are `bodies`.
+        // The player bodies inside `build_instances` are the stage `bodies`.
         let mut prof = frame_prof::span(frame_prof::Stage::Net);
         let mut vm = None;
         // A demo is read up to the clock (`CL_SetCGameTime`,
@@ -95,9 +94,8 @@ impl App {
         (self.loading_frame(tick, text, hud_quads), None)
     }
 
-    /// Whether the gamestate that just came needs a load of its own: always,
-    /// but while a map loads only one for another level (a rotation during
-    /// the download), which starts the load over on its map and paks.
+    /// Always, but while a map loads only a gamestate for another level (a rotation during the
+    /// download), which starts the load over.
     fn starts_load(&self) -> bool {
         let Mode::Online { net, phase, .. } = &self.mode else {
             return false;
@@ -111,9 +109,8 @@ impl App {
         }
     }
 
-    /// Leaves the live map for the load of the gamestate's and answers its
-    /// name. The load's first step waits for the next frame, so this one can
-    /// say what loads.
+    /// Leaves the live map and answers the new one's name. The load's first step waits for the next
+    /// frame, so this one can say what loads.
     fn begin_load(&mut self) -> Result<String> {
         let Mode::Online { net, phase, .. } = &mut self.mode else {
             unreachable!()
@@ -136,8 +133,7 @@ impl App {
         if let Some(hud) = &mut self.hud {
             hud.on_gamestate();
         }
-        // The server's team colours reach `^8`/`^9` from the first HUD frame;
-        // until then they draw white, as a fresh 1.5 or UO client's do.
+        // Until the first HUD frame `^8`/`^9` draw white, as a fresh 1.5 or UO client's do.
         hud::font::set_team_colours(net.protocol().team_colour_codes, &|_| None);
         self.audio.set_protocol(net.protocol());
         self.audio.on_gamestate(&map);
@@ -185,8 +181,6 @@ impl App {
         }
     }
 
-    /// The map of the gamestate loaded and its cgame started: the phase goes
-    /// live.
     fn enter_map(&mut self, map: &str) -> Result<()> {
         let Some(r) = &mut self.renderer else {
             unreachable!()
@@ -220,8 +214,7 @@ impl App {
             &mut self.title,
         )?;
         vcod_common::laps::span(t_load, || format!("load_map {map}"));
-        // `CL_DownloadsComplete` sends it after the cgame loads; a pure
-        // server drops a client without it.
+        // `CL_DownloadsComplete`; a pure server drops a client without it.
         let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
         net.send_reliable(&self.fs.pure_command(feed, net.protocol().pure_dlls));
         view.set_protocol(net.protocol());
@@ -229,7 +222,6 @@ impl App {
         if let Phase::Live(live) = &mut *phase {
             prewarm_level(&mut self.fx, r, &self.fs, net, live);
         }
-        // `CL_DownloadsComplete` frees the old cgame and loads a fresh one.
         fresh_cgame(
             view,
             input,
@@ -254,9 +246,8 @@ impl App {
         Ok(())
     }
 
-    /// The between-maps frame: `text` over an empty view, with chat and the
-    /// votes still flowing through the normal HUD build (no snapshot
-    /// clients).
+    /// `text` over an empty view, with chat and the votes still flowing through the normal HUD
+    /// build.
     fn loading_frame(
         &mut self,
         tick: &Tick,
@@ -303,9 +294,8 @@ impl App {
         }
     }
 
-    /// The search path of a gamestate's `fs_game` and pure list, opened again
-    /// when either changed (docs/research/cod11-front-end.md, section 16). A
-    /// demo's systeminfo sets neither (CoDMP.exe 0x415eb0).
+    /// The search path of a gamestate's `fs_game` and pure list (docs/research/cod11-front-end.md,
+    /// section 16). A demo's systeminfo sets neither (CoDMP.exe 0x415eb0).
     fn gamestate_search_path(&mut self) -> Result<()> {
         let Mode::Online { net, .. } = &self.mode else {
             return Ok(());
@@ -337,10 +327,8 @@ impl App {
                 &self.mod_dir,
             );
         }
-        // The fake checksum's clears (cod11-server-handshake.md, "Loose
-        // files"): 1.5's and UO's at a new pure list, 1.1's at the parse's
-        // `FS_Restart` on a modified `fs_game` or a new feed (CoDMP.exe
-        // 0x416258..0x416273).
+        // The fake checksum's clears (cod11-server-handshake.md, "Loose files"; CoDMP.exe
+        // 0x416258..0x416273 for 1.1).
         if new_pure {
             self.fs.pure_list_fake_checksum();
         }
@@ -351,8 +339,7 @@ impl App {
         Ok(())
     }
 
-    /// The frame's net events, then the menus' and quick chat's share of
-    /// them; true when a gamestate came.
+    /// True when a gamestate came.
     pub(crate) fn online_events(
         &mut self,
         tick: &Tick,
@@ -421,19 +408,13 @@ impl App {
                 }
                 // `j/k/l` is quick chat; `s <idx>` is the announcer.
                 net::NetEvent::ServerCommand(tokens) => {
-                    // `CG_MapRestart` (cgame 0x3002ca60) frees
-                    // the local entities, the marks and every
-                    // effect, stops all sounds, restarts the
-                    // ambient, stands the player up running,
-                    // closes the menus and re-pegs the clock
-                    // (events doc 9.8).
+                    // `CG_MapRestart` (cgame 0x3002ca60, events doc 9.8).
                     if play::join::is_map_restart(tokens) {
                         join.on_restart();
                         let out = join.cvars.on_map_restart(&mut self.shell);
                         cvar_effects(&self.shell, net, &mut self.config, out);
-                        // `cg.mapRestart`: the next snapshot runs
-                        // the respawn reset (0x30028a70) whatever
-                        // its spawn count.
+                        // The next snapshot runs the respawn reset (0x30028a70) whatever its spawn
+                        // count.
                         view.map_restart();
                         input.map_restart();
                         self.fx.clear();
@@ -470,10 +451,8 @@ impl App {
                     {
                         self.fx.rewind(ms as f32);
                     }
-                    // `v` sets a client cvar in the console's store,
-                    // a demo's too. A UO seat's `v cl_stance 0`
-                    // (game 0x8998d) moves vcod's stance, which
-                    // lives in the input, not a cvar.
+                    // `v` sets a client cvar in the console's store. A UO seat's `v cl_stance 0`
+                    // (game 0x8998d) moves vcod's stance, which lives in the input.
                     if let Some(out) = join.cvars.on_server_command(tokens, &mut self.shell) {
                         cvar_effects(&self.shell, net, &mut self.config, out);
                         if tokens[1].eq_ignore_ascii_case("cl_stance") {
@@ -655,8 +634,7 @@ impl App {
         gamestate_ready
     }
 
-    /// After the net events and a gamestate's search path: the soak, the demo
-    /// clock and the cmds.
+    /// The soak, the demo clock and the cmds.
     pub(crate) fn online_cmds(
         &mut self,
         tick: &Tick,
@@ -682,12 +660,8 @@ impl App {
             ring.clear();
             predictor.reset();
         }
-        // Only with the map up: the first cmd after a gamestate
-        // is what enters the client into the world
-        // (docs/protocol-1.1.md, "Entering the world").
-        // A demo's clock never slews toward its snapshots
-        // (`CL_AdjustTimeDelta`, CoDMP.exe 0x404bf0), and it
-        // sends no cmds.
+        // Only with the map up: the first cmd after a gamestate enters the client into the world
+        // (docs/protocol-1.1.md, "Entering the world"). A demo sends none.
         if let Some(soak) = &mut self.soak
             && !net.is_demo()
         {
@@ -743,9 +717,7 @@ impl App {
                         play::input::Held::from_ps(&s.ps, net.protocol(), weapons)
                     });
                 input.sync(&held);
-                // A select or a respawn puts `cl_run` back to
-                // 1, the cgame's write of the cvar (0x30037f20,
-                // 0x30028a70).
+                // The cgame writes the cvar (0x30037f20, 0x30028a70).
                 if input.take_run_reset() {
                     self.shell.execute("set cl_run 1");
                 }
@@ -812,8 +784,8 @@ mod tests {
         }
     }
 
-    /// UO's vote starts at configstring 16, 1.1's at 15, and `^8` is no colour
-    /// on 1.1. No pak holds the map, so its load is an error.
+    /// UO's vote starts at configstring 16, 1.1's at 15, and `^8` is no colour on 1.1. No pak holds
+    /// the map.
     #[test]
     fn a_join_names_its_map_a_frame_before_it_loads() {
         type Shown = (Vec<String>, Vec<hud::HudQuad>, Option<String>);

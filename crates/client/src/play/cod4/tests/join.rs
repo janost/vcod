@@ -4,10 +4,7 @@
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
-/// vcod-server's `map mp_backlot` under a joined, spawned client: the
-/// session reads `loadingnewmap`, answers `requeststats`, takes the new
-/// gamestate and its `cp`, names the new map once for the caller to
-/// load, and the menus' answers spawn it there (cod4-map-cycle.md 6).
+/// cod4-map-cycle.md 6: `loadingnewmap`, the `requeststats` answer, the new gamestate and its `cp`.
 #[test]
 fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
     use std::sync::Arc;
@@ -74,9 +71,8 @@ fn cod4_live_map_change_names_the_new_map_and_spawns_there() {
     );
 }
 
-/// A `map_restart` sends a gamestate that names nothing the level was not
-/// loaded with, so the caller keeps it; the same map under a gametype with
-/// models of its own is loaded again (cod4-map-cycle.md 6).
+/// A `map_restart`'s gamestate names nothing the level was not loaded with, so the caller keeps it
+/// (cod4-map-cycle.md 6).
 #[test]
 fn cod4_live_a_new_gametype_loads_the_same_map_again() {
     use std::sync::Arc;
@@ -149,20 +145,8 @@ fn cod4_live_a_new_gametype_loads_the_same_map_again() {
     assert_eq!(changes, [None, Some("mp_crash".to_string())]);
 }
 
-/// The server goes quiet for 6 s under a spawned client, then loads the
-/// next level: the client's cmd clock ran into its cap, 5 s past the old
-/// level's last snapshot, before the gamestate came. The gamestate clears
-/// that clock, so the client still makes the move that takes it into the
-/// world, and spawns there. The level's first snapshot pegs a fresh
-/// delta, as `CL_FirstSnapshot` does: the time runs on from that
-/// snapshot's, not 5 ms behind it as the old delta's reset would put it
-/// (cod4-netfields.md 14.3.2). The gamestate clears the cmds too: those
-/// made before the level's first snapshot are stamped 0, and the server's
-/// enter-world takes the first as the last thought, so no cmd the server
-/// thinks on the new level runs a frame or more ahead of its time (14.3.3).
-/// A cmd each frame, its stamp behind the old level's or not, keeps the
-/// moves and their acknowledges going, so no delta base is held still
-/// (cod4-map-sweep.md 7).
+/// A gamestate clears the cmd clock: after 6 s of silence the client still enters the next level,
+/// and no cmd runs ahead of the server (cod4-netfields.md 14.3.2, 14.3.3).
 #[test]
 fn cod4_live_map_change_after_a_silence_enters_the_world() {
     use std::sync::Arc;
@@ -187,9 +171,8 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
     let flag = spawned_once.clone();
     // The quiet has started; the map has gone.
     let (mut quiet, mut changed) = (false, false);
-    // How far the client's last thought cmd ran past the server's time
-    // once the new level's client entered the world, and how many
-    // messages went since its delta base.
+    // How far the client's last thought cmd ran past the server's time on the new level, and how
+    // many messages went since its delta base.
     let (mut ahead, mut base_age) = (Vec::new(), 0);
     let (spawns, pegs, early) = run_held(
         &mut sv,
@@ -202,14 +185,12 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
             let t0 = clk_now();
             // The gamestates read past the join's, at each level's spawn.
             let mut spawns = Vec::new();
-            // The new level's first snapshot (time, read at, count), and
-            // each later frame's time less that snapshot's and the ms
-            // since, until the next snapshot.
+            // The new level's first snapshot (time, read at, count), and each later frame's time
+            // less that snapshot's and the ms since.
             let (mut first, mut pegs) = (None, Vec::new());
             // The new level's cmds made before its first snapshot.
             let mut early = Vec::new();
-            // Played on 3 s past the spawn there, the time the snapshots
-            // take to carry a held base out of the parse rings.
+            // The time the snapshots take to carry a held base out of the parse rings.
             let mut until = Duration::from_secs(60);
             while since(t0) < until {
                 let now = since(t0).as_secs_f64() * 1000.0;
@@ -219,8 +200,7 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
                 let level = s.gamestate_count();
                 let n = s.client().total_snapshots();
                 if level == 1 && s.level_snapshot().is_none() {
-                    // The level's cmds so far: the map change emptied
-                    // the list, and a few frames stay under its 128.
+                    // The map change emptied the list, and a few frames stay under its 128.
                     early = s.sent_cmds.iter().map(|c| c.server_time).collect();
                 }
                 match (first, s.level_snapshot()) {
@@ -292,18 +272,13 @@ fn cod4_live_map_change_after_a_silence_enters_the_world() {
         most.is_some_and(|m| m < 50),
         "the thought cmds past the server's time: {most:?}"
     );
-    // Each frame's move acknowledges the newest message: a base held
-    // still while the snapshots go on leaves the client's parse rings
-    // (cod4-netfields.md 14.4, cod4-map-sweep.md 7). Refusals start 14-20
-    // messages back on the sweep's maps and the held base reached 27; a
-    // loaded machine's frames leave it up to 7, so 10 is the bound.
+    // A base held still leaves the client's parse rings (cod4-netfields.md 14.4). Refusals start 14
+    // messages back; a loaded machine's frames leave the base up to 7 back.
     assert!(base_age <= 10, "a delta base {base_age} messages old");
 }
 
-/// A server running a mod answers `connectResponse mods/x`: the join
-/// sends the profile's stats under `mods/x` and the session writes
-/// back there, the file the main menu reads once the server's
-/// systeminfo has set `fs_game` (cod4-front-end.md 6).
+/// The file the main menu reads once the server's systeminfo has set `fs_game` (cod4-front-end.md
+/// 6).
 #[test]
 fn cod4_live_a_modded_server_reads_the_mods_stats() {
     use crate::play::cod4_profile::ProfileStats;
@@ -358,10 +333,8 @@ fn cod4_live_a_modded_server_reads_the_mods_stats() {
     assert_eq!(sent, Some(2));
 }
 
-/// vcod-server's `fast_restart` under a joined, spawned client: no
-/// gamestate comes, only `B` (or `n`), and the session puts a moved
-/// dynamic entity back at its def's pose, as `CG_MapRestart` runs
-/// `DynEntCl_InitEntities` (cod4-world.md 13.7).
+/// `CG_MapRestart` runs `DynEntCl_InitEntities` (cod4-world.md 13.7); no gamestate comes, only `B`
+/// or `n`.
 #[test]
 fn cod4_live_fast_restart_puts_the_dynents_back() {
     use std::sync::Arc;
@@ -430,11 +403,7 @@ fn cod4_live_fast_restart_puts_the_dynents_back() {
     assert!(restarted, "the moved dynent stayed moved");
 }
 
-/// `rcon` from a client joined to vcod-server (cod4-handshake.md 14.2):
-/// the console line through the shell and `CL_Rcon_f`'s rules, out of
-/// band on the connection's socket, the server's `print`s back as
-/// console lines. Before `rcon login` nothing goes; a wrong password
-/// is refused; the right one runs `status`.
+/// cod4-handshake.md 14.2. Before `rcon login` nothing goes; a wrong password is refused.
 #[test]
 fn cod4_live_rcon_status_from_a_joined_client() {
     use crate::console::rcon::{Cod4Rcon, Cod4RconOut};
@@ -519,8 +488,7 @@ fn cod4_live_rcon_status_from_a_joined_client() {
     assert!(status.contains(" admin^7"), "{status}");
 }
 
-/// `CL_CheckUserinfo` (cod4-gsc.md 12): `war`'s `auto_change` shows a name
-/// on the scoreboard at once.
+/// `CL_CheckUserinfo` (cod4-gsc.md 12).
 #[test]
 fn cod4_live_name_change_reaches_the_client_states() {
     use crate::console::shell::{Effect, Shell};
@@ -618,8 +586,7 @@ fn cod4_live_name_change_reaches_the_client_states() {
     assert_eq!(kept.len(), 2, "one userinfo for the change: {kept:?}");
 }
 
-/// The level time of the newest snapshot once `ui_score_bar "0"` has
-/// come, among the commands since the last call.
+/// The level time of the newest snapshot once `ui_score_bar "0"` has come.
 fn score_bar_off(s: &mut Cod4Session) -> Option<i32> {
     let off = s
         .take_commands()
@@ -628,8 +595,7 @@ fn score_bar_off(s: &mut Cod4Session) -> Option<i32> {
     off.then(|| s.client().snapshots.last().map(|f| f.server_time.raw()))?
 }
 
-/// What `sv_fps` shows a client: the `serverTime` steps between
-/// snapshots past the first (which follows the gamestate), and the
+/// The `serverTime` steps between snapshots past the first (which follows the gamestate), and the
 /// level time from the spawn's snapshot (`otherFlags` 4) to `off`.
 fn frame_timing(s: &Cod4Session, off: i32) -> (std::collections::BTreeSet<i32>, i32) {
     let snaps = &s.client().snapshots;
@@ -647,9 +613,7 @@ fn frame_timing(s: &Cod4Session, off: i32) -> (std::collections::BTreeSet<i32>, 
     (steps, off - spawn)
 }
 
-/// vcod-server at `sv_fps` 40 against retail's capture at 40
-/// (cod4-server-frame.md 8): each frame steps 25 and a snapshot goes
-/// out every frame, and `showClientScoreBar(5.0)`'s `wait` counts 100
+/// cod4-server-frame.md 8: a frame steps 25, and `showClientScoreBar(5.0)`'s `wait` counts 100
 /// frames, 2500 ms of level time.
 #[test]
 fn cod4_live_sv_fps_40_frames_and_waits_as_retail() {
@@ -677,9 +641,8 @@ fn cod4_live_sv_fps_40_frames_and_waits_as_retail() {
     assert_eq!(ours, retail);
 }
 
-/// What the first snapshot after the gamestate carries: the commands
-/// the gamestate already held, the playerstate's words but its
-/// `commandTime`, and the entities by number.
+/// The commands the gamestate already held, the playerstate's words but its `commandTime`, and the
+/// entities by number.
 fn first_snapshot(s: &Cod4Session) -> (i32, Vec<(&'static str, u32)>, Vec<u32>) {
     let c = s.client();
     let f = c.snapshots.first().expect("a snapshot");
@@ -697,11 +660,8 @@ fn first_snapshot(s: &Cod4Session) -> (i32, Vec<(&'static str, u32)>, Vec<u32>) 
     )
 }
 
-/// The first snapshot after the gamestate as retail's
-/// (`play-1.7-svfps40.txt`, cod4-server-frame.md 8): the connect's two
-/// `v` commands ride the gamestate, and the team menu's spectator reads
-/// every playerstate word retail sends, `moveSpeedScaleMultiplier` 1
-/// among them.
+/// `play-1.7-svfps40.txt` (cod4-server-frame.md 8): the connect's two `v` commands ride the
+/// gamestate.
 #[test]
 fn cod4_live_first_snapshot_as_retail() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-svfps40.txt")).unwrap();
@@ -722,9 +682,7 @@ fn cod4_live_first_snapshot_as_retail() {
     assert_eq!(ours, retail);
 }
 
-/// `rcon kick "[BOT] Major Lag"`: the others' game message reads the
-/// whole name and the localized reason, as 1.7's quoted
-/// `e "\x15<name>^7 \x14EXE_PLAYERKICKED"` does (cod4-handshake.md 2).
+/// 1.7 quotes it: `e "\x15<name>^7 \x14EXE_PLAYERKICKED"` (cod4-handshake.md 2).
 #[test]
 fn cod4_live_kick_message_keeps_the_whole_name() {
     let Some(r) = live_join_ctl(|s, _, t0, ctl| {
@@ -772,9 +730,7 @@ fn cod4_live_kick_message_keeps_the_whole_name() {
     assert_eq!(shown, format!("{name}^7 {kicked}"), "{msg:?}");
 }
 
-/// The stock scripts' `setStat`s on a ranked (`sv_pure 1`) join reach
-/// the client as `N <index> <value>`: its profile's block ends equal
-/// to the server's, which the rank scripts moved off a fresh one's.
+/// The stock rank scripts move a ranked (`sv_pure 1`) join's block off a fresh one's.
 #[test]
 fn cod4_live_set_stat_reaches_the_clients_profile() {
     use vcod_cod4::net::stats::Stats;
@@ -817,9 +773,7 @@ fn cod4_live_set_stat_reaches_the_clients_profile() {
     );
 }
 
-/// A map change's `requeststats` sends the block as the `N`s left it,
-/// not the join's: 300 XP the client took before `map mp_crash` reach
-/// the new level's `_rank.gsc`, which ranks the player 3 off them.
+/// 300 XP taken before the map change rank the player 3 on the new level.
 #[test]
 fn cod4_live_map_change_sends_the_stats_the_server_set() {
     let Some(server) = live_join_ctl(|s, _, t0, ctl| {

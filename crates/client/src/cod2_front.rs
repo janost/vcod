@@ -1,10 +1,5 @@
-//! The front end's way into and out of a CoD2 game: `connect` from the
-//! browser, the console or Start New Server joins on a thread of its own
-//! (`play::cod2::Cod2Session::connect_in_background`), loads the map and
-//! hands the session to the `Cod2` mode, as `--connect` does at startup (its
-//! script menus and Esc are `App::cod2_script_menus` and
-//! `App::escape_in_cod2`); `disconnect`, a drop or a failed load end
-//! the game for the main menu.
+//! The front end's way into and out of a CoD2 game: the connect runs on a thread of its own, its
+//! map loads, and a `disconnect`, a drop or a failed load end the game for the main menu.
 
 use std::time::Duration;
 
@@ -28,8 +23,7 @@ impl App {
         matches!(self.mode, Mode::Online { .. }) || self.session.live()
     }
 
-    /// `connect <addr>` on a CoD2 install: any game up ends first, the
-    /// menus close, and the handshake runs off the main thread until
+    /// Any game up ends first; the handshake runs off the main thread until
     /// [`Self::poll_cod2_connect`] sees it through.
     pub(crate) fn connect_cod2(&mut self, addr: String) {
         if self.in_game() || self.session.busy() {
@@ -42,8 +36,7 @@ impl App {
         self.start_cod2_connect(addr);
     }
 
-    /// [`Self::connect_cod2`]'s handshake started, with no game up; a
-    /// start-up `--connect` keeps the load profile the process start began.
+    /// With no game up; a start-up `--connect` keeps the load profile the process start began.
     pub(crate) fn start_cod2_connect(&mut self, addr: String) {
         log::info!("connecting to {addr}");
         if let Some(c) = self.session.cod2_mut() {
@@ -61,8 +54,8 @@ impl App {
         }
     }
 
-    /// Once a loop: a finished front-end connect goes into its map
-    /// ([`Self::enter_cod2`]), a failed one shows why over the main menu.
+    /// Once a loop: a finished connect goes into its map ([`Self::enter_cod2`]), a failed one shows
+    /// why over the main menu.
     pub(crate) fn poll_cod2_connect(&mut self) {
         let Some(result) = self
             .session
@@ -90,10 +83,9 @@ impl App {
         }
     }
 
-    /// `FS_ConditionalRestart` / `FS_Restart` for a CoD2 session: the
-    /// search path opened again over the gamestate's `fs_game` (also set
-    /// as the cvar, as `CL_SystemInfoChanged` sets it) and whatever its
-    /// downloads landed, before the map loads.
+    /// `FS_ConditionalRestart` / `FS_Restart`: the search path over the gamestate's `fs_game` (also
+    /// set as the cvar, as `CL_SystemInfoChanged` sets it) and whatever its downloads landed,
+    /// before the map loads.
     pub(crate) fn reopen_cod2_fs(&mut self) -> Result<()> {
         let Some(s) = self
             .session
@@ -118,9 +110,8 @@ impl App {
         Ok(())
     }
 
-    /// `s`, a join's or a demo's session, on its way into its map
-    /// ([`Self::cod2_level`]). `--team` / `--weapon` answer the menus as at
-    /// startup; without them the player picks in the script menus.
+    /// `s` is a join's or a demo's session. `--team` / `--weapon` answer the menus; without them
+    /// the player picks.
     pub(crate) fn enter_cod2(&mut self, s: Cod2Session) -> Result<()> {
         let mut s = Box::new(s);
         if !s.is_demo() {
@@ -137,8 +128,8 @@ impl App {
         Ok(())
     }
 
-    /// `map` for the next frame to announce and the one after to load: the
-    /// old map and the menus over it go now.
+    /// The next frame announces `map`, the one after loads it: the old map and the menus over it go
+    /// now.
     fn queue_cod2_level(&mut self, map: String, joined: Option<Box<Cod2Session>>) {
         self.ui.close_all();
         self.world = None;
@@ -154,9 +145,8 @@ impl App {
         }
     }
 
-    /// Before the frame: a server drop ends the game with its reason (the
-    /// caller's error popup), and a gamestate for another map queues it. A
-    /// queued map loads once a frame has said so.
+    /// Before the frame: a server drop ends the game with its reason, and a gamestate for another
+    /// map queues it. A queued map loads once a frame has said so.
     pub(crate) fn cod2_level(&mut self) -> Result<()> {
         if let Some(map) = self.session.take_level_change()? {
             vcod_common::laps::begin_load(format!("cod2 map change {map}"));
@@ -196,9 +186,8 @@ impl App {
         Ok(())
     }
 
-    /// `maps/mp/<map>.d3dbsp` read and loaded into the renderer, the
-    /// session (when there is one) kept alive on its pump meanwhile. The
-    /// draw's model handles die with the old map; what it parsed stays.
+    /// The session (when there is one) stays alive on its pump meanwhile. The draw's model handles
+    /// die with the old map; what it parsed stays.
     pub(crate) fn load_cod2_map(&mut self, map: &str) -> Result<MapWorld> {
         let pump = self
             .session
@@ -278,8 +267,6 @@ impl App {
         loaded
     }
 
-    /// Ends the CoD2 session, or the connect still running
-    /// ([`Cod2Client::leave`]).
     pub(crate) fn leave_cod2(&mut self) {
         if let Some(c) = self.session.cod2_mut() {
             c.leave();
@@ -298,11 +285,8 @@ fn spawn_camera(bsp: &MapWorld) -> FlyCamera {
     }
 }
 
-/// The connect screen's lines while a CoD2 connect runs: the address, how
-/// to call it off, then the file downloading, `UI_DisplayDownloadInfo`'s `Downloading:`
-/// line with its percentage and its `(<got> of <size> copied)`.
-/// A session in the game downloading for its next map shows the second
-/// line alone.
+/// The address, how to call the connect off, then the file downloading (`UI_DisplayDownloadInfo`).
+/// A session in the game downloading for its next map shows that line alone.
 pub(crate) fn connect_lines(
     connecting: &Option<crate::play::cod2::Connecting>,
     session: Option<&Cod2Session>,
@@ -327,8 +311,8 @@ pub(crate) fn connect_lines(
     }
 }
 
-/// The connect's options off the console: the userinfo dvars (`cl_voice`
-/// among them), `cl_allowDownload`, and `fs`'s install as the homepath.
+/// The userinfo dvars (`cl_voice` among them), `cl_allowDownload`, and `fs`'s install as the
+/// homepath.
 pub(crate) fn connect_opts(
     shell: &crate::console::shell::Shell,
     fs: &vcod_common::pk3::Pk3Fs,
@@ -341,8 +325,7 @@ pub(crate) fn connect_opts(
     .with_userinfo(&shell.userinfo())
 }
 
-/// `Downloading: <file> (<n>%)  (<got> of <size> copied)`, the sizes as
-/// `UI_ReadableSize` (Mac 0x151506) writes them; `loc` localizes `EXE_*`.
+/// The sizes as `UI_ReadableSize` (Mac 0x151506) writes them; `loc` localizes `EXE_*`.
 fn download_line(p: &vcod_cod2::net::download::Progress, loc: impl Fn(&str) -> String) -> String {
     let size = |n: u64| match n {
         0..=1024 => format!("{n} {}", loc("EXE_BYTES")),
@@ -371,8 +354,7 @@ fn download_line(p: &vcod_cod2::net::download::Progress, loc: impl Fn(&str) -> S
     format!("{} {name}  {copied}", loc("EXE_DOWNLOADING"))
 }
 
-/// A `.d3dbsp` parsed into its file and world. A downloaded map is anyone's
-/// bytes: a parse that panics is `path`'s error, not the client's end.
+/// A downloaded map is anyone's bytes: a parse that panics is `path`'s error, not the client's end.
 pub(crate) fn parse_map(data: &[u8], path: &str) -> Result<(vcod_cod2::map::MapFile, MapWorld)> {
     crate::fatal::contained("the map", || {
         let file = vcod_cod2::map::MapFile::parse(data)?;
@@ -387,8 +369,6 @@ pub(crate) fn parse_map(data: &[u8], path: &str) -> Result<(vcod_cod2::map::MapF
 mod tests {
     use super::*;
 
-    /// A map that is not one fails its load with the path, whatever its
-    /// bytes, and the client stays up (TEST-050).
     #[test]
     fn a_hostile_map_fails_its_parse_not_the_client() {
         let mut seed = 0x5eed_u64;

@@ -1,9 +1,6 @@
-//! Where a CoD2 view weapon sits off the view: `CG_AddViewWeapon` (Mac
-//! 0x1da2f8) with `BG_CalculateWeaponPosition_Sway` (0x7b5fe, the turn lag)
-//! and `BG_CalculateWeaponAngles` (0x7f226: lean roll, `adsAimPitch`, the
-//! movement tilt, the idle drift, the walk bob, the damage kick, the turn
-//! lag). docs/research/cod2-hud.md 18 lists the constants. The gun's recoil
-//! spring is another module's; its angles come in through
+//! Where a CoD2 view weapon sits off the view: `CG_AddViewWeapon` (Mac 0x1da2f8) with
+//! `BG_CalculateWeaponPosition_Sway` (0x7b5fe) and `BG_CalculateWeaponAngles` (0x7f226), constants
+//! in docs/research/cod2-hud.md 18. The recoil spring's angles come in through
 //! [`GunInput::recoil`].
 
 use vcod_cod2::weapon::WeaponDef;
@@ -120,16 +117,13 @@ pub struct GunInput<'a> {
     /// cg.time and the frame's ms.
     pub now: i32,
     pub msec: i32,
-    /// The shellshock's ms left (`CG_AddViewWeapon` scales the sway by
-    /// `swayShellShockScale` over the kick's last 3 s), 0 with none.
+    /// The shellshock's ms left: `swayShellShockScale` scales the sway over the kick's last 3 s.
     pub shock_left_ms: i32,
-    /// The recoil spring's pitch, yaw and roll, added after the kick
-    /// (`BG_CalculateWeaponAngles`' `+0x2c` angles on an ADS weapon).
+    /// The recoil spring's pitch, yaw and roll, added after the kick.
     pub recoil: [f32; 3],
 }
 
-/// The gun's place in the view: `offset` along (forward, left, up), the
-/// model's `angles` (pitch, yaw, roll) in the view's frame.
+/// `offset` along (forward, left, up), `angles` (pitch, yaw, roll) in the view's frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GunPose {
     pub offset: [f32; 3],
@@ -194,9 +188,8 @@ fn sight_fade(pos: f32) -> f32 {
     }
 }
 
-/// The view gun's state across frames: `cg + 0x285d4` (the last view),
-/// `0x285ec` (the sway's offset), `0x285e0` (its angles), `0x284a8` (the
-/// movement offset) and `0x284b4` (the movement tilt).
+/// `cg + 0x285d4` (the last view), `0x285ec` (the sway's offset), `0x285e0` (its angles), `0x284a8`
+/// (the movement offset) and `0x284b4` (the movement tilt).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GunState {
     last_view: [f32; 3],
@@ -207,10 +200,8 @@ pub struct GunState {
 }
 
 impl GunState {
-    /// `BG_CalculateWeaponPosition_Sway`: the view's turn since the last
-    /// frame, per 60th of a second and clamped to the max angle, is the
-    /// target the offset and the angle lag ease toward. A scope's sight
-    /// freezes it, the last view included.
+    /// `BG_CalculateWeaponPosition_Sway`: the lag eases toward the view's turn since the last
+    /// frame, per 60th of a second and clamped. A scope's sight freezes it, the last view included.
     fn sway(&mut self, ps: &GunPs, k: &GunKeys, scale: f32, msec: i32) {
         if msec == 0 {
             return;
@@ -244,10 +235,9 @@ impl GunState {
         self.last_view = ps.view;
     }
 
-    /// `CG_AddViewWeapon`'s movement offset: the stance's `*Move` scaled
-    /// past its `*MoveMinSpeed` (none while reloading), plus `duckedOfs` or
-    /// `proneOfs` at those heights, eased at `posMoveRate`
-    /// (`posProneMoveRate` at the prone height), faded by the sight.
+    /// `CG_AddViewWeapon`'s movement offset: the stance's `*Move` scaled past its `*MoveMinSpeed`
+    /// (none while reloading), eased at `posMoveRate` (`posProneMoveRate` at the prone height),
+    /// faded by the sight.
     fn move_offset(&mut self, ps: &GunPs, k: &GunKeys, dt: f32) -> [f32; 3] {
         let stance = if ps.eflags & EF_PRONE != 0 {
             2
@@ -284,8 +274,7 @@ impl GunState {
         self.move_pos.map(|p| p * f)
     }
 
-    /// One frame of the gun's pose; `idle` is the clock and stance factor
-    /// the view's sway shares.
+    /// `idle` is the clock and stance factor the view's sway shares.
     pub fn step(
         &mut self,
         ps: &GunPs,
@@ -336,9 +325,8 @@ impl GunState {
         }
     }
 
-    /// The movement tilt: the stance's `*Rot` scaled past its
-    /// `*RotMinSpeed`, eased at `posRotRate` (`posProneRotRate` at the prone
-    /// height), faded by the sight.
+    /// The stance's `*Rot` scaled past its `*RotMinSpeed`, eased at `posRotRate` (`posProneRotRate`
+    /// at the prone height).
     fn tilt(&mut self, ps: &GunPs, k: &GunKeys, dt: f32, out: &mut [f32; 3]) {
         let stance = if ps.eflags & EF_PRONE != 0 {
             2
@@ -375,10 +363,8 @@ fn bob_amplitude(ps: &GunPs) -> f32 {
     ps.bob.amplitude(ps.view_height_target)
 }
 
-/// The idle drift: `hipIdleAmount` (80 at speed 1 when the file has none)
-/// or, on an ADS weapon, it blended to `adsIdleAmount` by the sight, times
-/// the stance factor eased at 0.5 a second, gone down a scope; three sines
-/// of the idle clock, which runs at the idle speed.
+/// `hipIdleAmount` (80 at speed 1 when the file has none), on an ADS weapon blended to
+/// `adsIdleAmount` by the sight, gone down a scope. The clock runs at the idle speed.
 fn idle_drift(ps: &GunPs, k: &GunKeys, idle: &mut IdleState, dt: f32, out: &mut [f32; 3]) {
     let pos = ps.pos_frac;
     let (mut amount, speed) = if k.ads {
@@ -416,8 +402,7 @@ fn idle_drift(ps: &GunPs, k: &GunKeys, idle: &mut IdleState, dt: f32, out: &mut 
     out[0] += 0.01 * amount * (t * 0.001).sin();
 }
 
-/// The walk bob on the gun: the view's scope bob unconditionally, toward
-/// `adsBobFactor` by the sight, and gone down a scope.
+/// The view's scope bob unconditionally, toward `adsBobFactor` by the sight, and gone down a scope.
 fn walk_bob(ps: &GunPs, k: &GunKeys, out: &mut [f32; 3]) {
     let turn = f64::from(f32::from(ps.bob_cycle) / 255.0) * std::f64::consts::PI;
     let c = f64::from((turn + turn + std::f64::consts::TAU) as f32);
@@ -451,8 +436,8 @@ fn walk_bob(ps: &GunPs, k: &GunKeys, out: &mut [f32; 3]) {
     out[2] += r;
 }
 
-/// The damage kick on the gun: up over `100 * f` ms and down over `400 *
-/// f`, `f` from 0.5 at the hip to 1 sighted, less on a scope.
+/// Up over `100 * f` ms and down over `400 * f`, `f` from 0.5 at the hip to 1 sighted, less on a
+/// scope.
 fn damage_kick(ps: &GunPs, k: &GunKeys, input: &GunInput, out: &mut [f32; 3]) {
     let kick = input.kick;
     if kick.time == 0 {
@@ -524,8 +509,7 @@ mod tests {
         pose
     }
 
-    /// `DiffTrack` closes `rate * dt` of the gap, snapping inside 0.001;
-    /// `DiffTrackAngle` goes the short way and lands on 65536ths.
+    /// Snaps inside 0.001; the angle lands on 65536ths.
     #[test]
     fn diff_track_eases_and_snaps() {
         assert!((diff_track(10.0, 0.0, 6.0, 0.016) - 0.96).abs() < 1e-5);
@@ -539,8 +523,7 @@ mod tests {
         assert!((units - units.round()).abs() < 1e-2);
     }
 
-    /// A weapon file's negative or NaN `swayMaxAngle`, a sway scale of
-    /// 1e30 or an infinity, and a view as large return a pose (SEC-019).
+    /// Negative, NaN, 1e30 and infinite keys, and a view as large.
     #[test]
     fn hostile_sway_keys_return_a_pose() {
         let mut k = rifle();
@@ -567,8 +550,6 @@ mod tests {
         }
     }
 
-    /// A turn swings the gun's angles and offset against it, eased back
-    /// once the view holds still; a scope's sight freezes the sway.
     #[test]
     fn a_turn_lags_the_gun() {
         let k = rifle();
@@ -615,8 +596,6 @@ mod tests {
         assert_eq!(scoped.sway_angles, [0.0; 3]);
     }
 
-    /// Running moves and tilts the gun toward the stance's keys, faded out
-    /// by half the sight.
     #[test]
     fn running_moves_the_gun() {
         let k = GunKeys {
@@ -644,8 +623,6 @@ mod tests {
         assert_eq!(st.move_offset(&sighted, &k, 0.0), [0.0; 3]);
     }
 
-    /// The idle drift's clock runs at the idle speed; a scope's sight
-    /// takes the drift off the gun.
     #[test]
     fn the_idle_drift_runs_on_its_clock() {
         let k = rifle();
@@ -668,7 +645,6 @@ mod tests {
         assert_eq!(idle.time, 16 + 24);
     }
 
-    /// The gun bobs while running and not at rest.
     #[test]
     fn the_gun_bobs_with_speed() {
         let k = rifle();
@@ -691,7 +667,6 @@ mod tests {
         assert!((peak - 0.2128).abs() < 0.01, "{peak}");
     }
 
-    /// The stock rifles' keys read off their files.
     #[test]
     fn stock_weapon_keys_load() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

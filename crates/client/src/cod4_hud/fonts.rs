@@ -1,5 +1,4 @@
-//! The HUD's fonts: the zones' font sizes (`UI_SMALL`, `UI_BIG`,
-//! `UI_EXTRA_BIG`) picked by scale, and the console font.
+//! The HUD's fonts, picked by scale, and the console font.
 
 use std::path::Path;
 
@@ -37,9 +36,8 @@ impl Fonts {
         })
     }
 
-    /// `UI_GetFontHandle`: enums 2, 3, 5
-    /// and 6 name a font, 4 picks small, normal or bold and anything else
-    /// small, normal, big or extra big by the scale on a 480-line screen.
+    /// `UI_GetFontHandle`: enums 2, 3, 5 and 6 name a font, 4 picks small, normal or bold and
+    /// anything else small, normal, big or extra big by the scale on a 480-line screen.
     pub(crate) fn pick(&self, font_enum: i32, scale: f32, sp: &ScreenPlacement) -> &Font {
         let s = sp.virtual_to_real[1] * scale;
         match font_enum {
@@ -58,9 +56,7 @@ impl Fonts {
     }
 }
 
-/// A CoD4 `Font_s` as the HUD's [`Font`]: glyph pixels scaled by
-/// `48 / pixelHeight` as CoD2's (`R_NormalizedTextScale`), on its page's
-/// `.iwi`.
+/// Glyph pixels scaled by `48 / pixelHeight` as CoD2's (`R_NormalizedTextScale`).
 fn to_font(f: &vcod_cod4::assets::ui::Font, page: &str) -> Font {
     let none = Glyph {
         height: 0,
@@ -120,8 +116,7 @@ fn to_font(f: &vcod_cod4::assets::ui::Font, page: &str) -> Font {
     }
 }
 
-/// The console's `fonts/consoleFont` (`cls.consoleFont`) out of
-/// `localized_code_post_gfx_mp` of the install whose `main/` is
+/// `fonts/consoleFont` out of `localized_code_post_gfx_mp` of the install whose `main/` is
 /// `main_dir` (cod4-hud.md 1); `None` (warned) when that zone lacks it.
 pub(crate) fn console_font(main_dir: &Path) -> Option<Font> {
     let install = main_dir
@@ -138,8 +133,7 @@ pub(crate) fn console_font(main_dir: &Path) -> Option<Font> {
 mod tests {
     use super::*;
 
-    /// CoD4's iwds hold no `.dat` font: the console draws in the zone's
-    /// `consoleFont`, its typed line among the glyphs.
+    /// CoD4's iwds hold no `.dat` font.
     #[test]
     fn cod4_console_draws_its_typed_line() {
         use winit::keyboard::KeyCode;

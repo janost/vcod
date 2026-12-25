@@ -1,16 +1,10 @@
-//! `VCOD_FRAME_DIGEST=<path>`: a line per drawn game frame, for the
-//! App-level behaviour gate (a `timedemo` playback, digested twice, must
-//! match). Each line is `<frame> <serverTime> <hash>` and then the hash of
-//! each part, all 64-bit FNV-1a. The parts are hashed in their own buffers
-//! and folded in [`Part`] order, so two independent steps that swap places
-//! in the frame do not change the line. Off, every call is one atomic load.
+//! `VCOD_FRAME_DIGEST=<path>`: a line per drawn game frame, `<frame> <serverTime> <hash>` and then
+//! the hash of each part, all 64-bit FNV-1a. Two playbacks of a `timedemo` must match. Off, every
+//! call is one atomic load.
 //!
-//! Only what the frame already decides goes in. The effects' particles,
-//! marks and lights, the brass and every `time` argument step on real time
-//! and stay out. What the frame decides off the wall clock but still hands
-//! on (the cues of chained effects, the CoD1 view weapon, the CoD1 HUD's
-//! timed windows) goes in the `clock` part, which the line prints but the
-//! frame's hash leaves out.
+//! The parts fold in [`Part`] order, so two independent steps that swap places in the frame do not
+//! change the line. What steps on real time (particles, marks, lights, brass, every `time`
+//! argument) stays out; the `clock` part is printed but not in the frame's hash.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -138,8 +132,8 @@ pub fn mat(part: Part, m: &glam::Mat4) {
     f32s(part, &m.to_cols_array());
 }
 
-/// The view the frame draws from; `frame.time` is wall-clock and stays out.
-/// `vm_clocked`: the view weapon steps on the wall clock (CoD1's).
+/// `frame.time` is wall-clock and stays out. `vm_clocked`: the view weapon steps on the wall clock
+/// (CoD1's).
 pub fn view(
     frame: &crate::renderer::Frame,
     vm: Option<&crate::renderer::VmDraw>,
@@ -243,8 +237,7 @@ pub fn cue(c: &crate::audio::cues::Cue) {
     f32s(Part::Snd, &[c.delay_s]);
 }
 
-/// The loop sounds a snapshot wants, `(key, alias, origin)` per entity,
-/// as `AudioSystem::reconcile_loops` takes them.
+/// `(key, alias, origin)` per entity, as `AudioSystem::reconcile_loops` takes them.
 pub fn loops(what: &str, wanted: &HashMap<u32, (i32, Option<String>, glam::Vec3)>) {
     if !on() {
         return;
@@ -269,8 +262,7 @@ pub fn effect(path: &str, pos: glam::Vec3) {
     f32s(Part::Fx, &pos.to_array());
 }
 
-/// Ends a frame: writes its line when `server_time` is known (a game is
-/// drawn), else drops what the frame fed (the menu, a map load).
+/// Writes the line when `server_time` is known (a game is drawn), else drops what the frame fed.
 pub fn end_frame(server_time: Option<i32>) {
     if !on() {
         return;

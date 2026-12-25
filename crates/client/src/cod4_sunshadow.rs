@@ -1,10 +1,6 @@
-//! CoD4's sun shadow map (`sm_enable`, technique 9): each frame two
-//! partitions fitted around the view (`vcod_cod4::sunshadow`) take the
-//! casting world surfaces' and static models' depth from the sun into one
-//! 1024 x 2048 atlas with the entities' casting surfaces, and the lit world,
-//! static model and entity shaders read it in place of the baked sun
-//! visibility (cod4_sunshadow_recv.wgsl;
-//! docs/research/cod4-world.md 3.6).
+//! CoD4's sun shadow map (`sm_enable`, technique 9; docs/research/cod4-world.md 3.6): two
+//! partitions fitted around the view in one 1024 x 2048 atlas, which the lit world, static model
+//! and entity shaders read in place of the baked sun visibility (cod4_sunshadow_recv.wgsl).
 
 use crate::renderer::image_buckets::Handle;
 use crate::renderer::tables::EntRecord;
@@ -27,10 +23,9 @@ pub(crate) const ATLAS_BINDING: u32 = 18;
 pub(crate) const UNIFORM_BINDING: u32 = 19;
 /// The receivers' comparison sampler over the atlas.
 pub(crate) const SAMPLER_BINDING: u32 = 20;
-/// Where the spot lights' tiles (crate::cod4_spotshadow) sit in the atlas:
-/// the column right of the sun's partitions, four 512 tiles down it, their
-/// uniform the tail of binding 19's.
-/// One atlas, as the world pipeline has no sampled texture slot left.
+/// The spot lights' tiles (crate::cod4_spotshadow): the column right of the sun's partitions, their
+/// uniform the tail of binding 19's. One atlas, as the world pipeline has no sampled texture slot
+/// left.
 pub(crate) const SPOT_X: u32 = PARTITION;
 const ATLAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// The world vertex's stride (`mapworld::DrawVert`).
@@ -57,8 +52,7 @@ impl ReceiveUniform {
     }
 }
 
-/// cod4_sunshadow_recv.wgsl's spot fields, past [`ReceiveUniform`] in the
-/// same buffer: the pixel adjust, then a shadowed light a tile.
+/// cod4_sunshadow_recv.wgsl's spot fields, past [`ReceiveUniform`] in the same buffer.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct SpotUniform {
@@ -91,7 +85,6 @@ struct PartitionUniform {
     offset: [f32; 4],
 }
 
-/// The receivers' camera group entries.
 pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     [
         gpu_util::depth_2d(ATLAS_BINDING, false),
@@ -100,9 +93,8 @@ pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     ]
 }
 
-/// The receivers' sampler: `shadowmapSamplerSun`'s point filter and clamp
-/// (cod4-client-perf.md 28), the depth compare in the sampler: a tap is 1
-/// where the stored depth is at or past the lookup's.
+/// `shadowmapSamplerSun`'s point filter and clamp (cod4-client-perf.md 28): a tap is 1 where the
+/// stored depth is at or past the lookup's.
 pub(crate) fn receive_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("cod4 sun shadow compare"),
@@ -115,8 +107,7 @@ pub(crate) fn receive_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-/// A 1 x 1 atlas and a zeroed uniform, the receivers' inputs with no map
-/// drawn: a test's camera group (or one that wants a given uniform).
+/// A 1 x 1 atlas and a zeroed uniform: the receivers' inputs with no map drawn.
 #[cfg(test)]
 pub(crate) fn off_resources(
     device: &wgpu::Device,
@@ -139,8 +130,6 @@ pub(crate) fn off_resources(
     (tex.create_view(&Default::default()), buf)
 }
 
-/// The camera group's entries over an atlas view, a uniform and
-/// [`receive_sampler`].
 pub(crate) fn entries<'a>(
     view: &'a wgpu::TextureView,
     uniform: &'a wgpu::Buffer,
@@ -162,8 +151,8 @@ pub(crate) fn entries<'a>(
     ]
 }
 
-/// The casting soups of one loaded world, over its vertex buffer: the
-/// solid ones, then each alpha-tested material's run and its colour map.
+/// The casting soups of one loaded world, over its vertex buffer: the solid ones, then each
+/// alpha-tested material's run and its colour map.
 pub(crate) struct Casters {
     index_buf: wgpu::Buffer,
     solid: Vec<Run>,
@@ -175,21 +164,16 @@ pub(crate) struct Casters {
     /// Unique per build, so a spot tile's cached static depth knows its
     /// casters.
     id: u64,
-    /// The static models, each drawn at the LOD the camera picks
-    /// (`sunshadow::smodel_casters`, cod4-world.md 3.6).
+    /// Each drawn at the LOD the camera picks (`sunshadow::smodel_casters`, cod4-world.md 3.6).
     smodels: Vec<SmodelRuns>,
-    /// The most draws one static redraw takes: every world run and each
-    /// static model's longest LOD.
+    /// Every world run and each static model's longest LOD.
     max_draws: u32,
 }
 
-/// A run of a static model's casting triangles in [`Casters`]' index
-/// buffer, and its colour map's image handle when alpha-tested.
+/// A run in [`Casters`]' index buffer, and its colour map's image handle when alpha-tested.
 type SmodelRun = (std::ops::Range<u32>, Option<u32>);
 
-/// A static model's casting runs per LOD in [`Casters`]' index buffer
-/// (each with its colour map's image handle when alpha-tested), its
-/// placement's LOD pick and its bounds.
+/// Casting runs per LOD, the placement's LOD pick and its bounds.
 struct SmodelRuns {
     lod: vcod_common::mapworld::StaticLod,
     lods: Vec<Vec<SmodelRun>>,
@@ -198,8 +182,7 @@ struct SmodelRuns {
 }
 
 impl Casters {
-    /// The most draws one static redraw takes; a frame redraws the two
-    /// sun partitions and the spot tiles at most.
+    /// A frame redraws the two sun partitions and the spot tiles at most.
     pub fn max_draws(&self) -> u32 {
         self.max_draws
     }
@@ -208,9 +191,8 @@ impl Casters {
 /// [`Casters::id`]'s source.
 static CASTERS_ID: AtomicU64 = AtomicU64::new(1);
 
-/// [`cast_wgsl`] for a device with `features`: without
-/// `SHADER_EARLY_DEPTH_TEST` the sun's casters test depth after the
-/// shader, which writes the same bytes.
+/// Without `SHADER_EARLY_DEPTH_TEST` the sun's casters test depth after the shader, which writes
+/// the same bytes.
 fn cast_source(features: wgpu::Features) -> String {
     let src = cast_wgsl();
     if features.contains(wgpu::Features::SHADER_EARLY_DEPTH_TEST) {
@@ -220,10 +202,8 @@ fn cast_source(features: wgpu::Features) -> String {
     }
 }
 
-/// Reorders `indices`' triangles (world vertex indices into `w`) nearest
-/// the sun along `to_sun` first, each by its vertex nearest it. A depth
-/// pass keeps the nearest depth whatever the order; this order lets the
-/// early test reject what lies under it (cod4-client-perf.md 47).
+/// Nearest the sun along `to_sun` first, each triangle by its vertex nearest it: the early depth
+/// test then rejects what lies under it (cod4-client-perf.md 47).
 fn nearest_sun_first(indices: &mut Vec<u32>, w: &vcod_common::mapworld::MapWorld, to_sun: Vec3) {
     let height = |i: u32| Vec3::from(w.verts[i as usize].pos).dot(to_sun);
     let mut tris: Vec<(f32, [u32; 3])> = indices
@@ -237,9 +217,8 @@ fn nearest_sun_first(indices: &mut Vec<u32>, w: &vcod_common::mapworld::MapWorld
     indices.extend(tris.into_iter().flat_map(|t| t.1));
 }
 
-/// What a spot tile's cached static depth was drawn for: the casters,
-/// the light and its view's bits (a light entity moves it),
-/// `r_spotLightSModelShadows` and the polygon offset's bits.
+/// What a spot tile's cached static depth was drawn for: the casters, the light and its view's
+/// bits, `r_spotLightSModelShadows` and the polygon offset's bits.
 #[derive(Clone, Copy, PartialEq)]
 struct SpotStatic {
     casters: u64,
@@ -249,8 +228,7 @@ struct SpotStatic {
     offset: [u32; 2],
 }
 
-/// What a sun partition's cached static depth was drawn for: everything
-/// that decides its texels, bit for bit.
+/// Everything that decides a sun partition's cached static texels, bit for bit.
 #[derive(Clone, Copy, PartialEq)]
 struct SunStatic {
     casters: u64,
@@ -275,10 +253,9 @@ impl SunStatic {
     }
 }
 
-/// The static models a cached static layer was drawn with: every one
-/// whose bounds it keeps, and its LOD pick then. While the layer's other
-/// inputs hold, the same models are kept, so the layer holds while their
-/// picks do: no cull test and no hash a frame (cod4-client-perf.md 38).
+/// The static models a cached static layer was drawn with, and their LOD picks. While the layer's
+/// other inputs hold the same models are kept, so no cull test and no hash runs a frame
+/// (cod4-client-perf.md 38).
 struct Picked(Vec<(u32, Option<u8>)>);
 
 impl Picked {
@@ -289,9 +266,8 @@ impl Picked {
     }
 }
 
-/// The static model runs of `c` to draw at `picks` (each placement's LOD,
-/// `None` past its last or its `cullDist`) where `keep` holds for the
-/// model's bounds, and which models those are at which LODs.
+/// The runs of `c` to draw at `picks` (`None` past a placement's last LOD or its `cullDist`) where
+/// `keep` holds for the bounds, and which models those are at which LODs.
 fn picked_smodels<'a>(
     c: &'a Casters,
     picks: &[Option<u8>],
@@ -311,11 +287,8 @@ fn picked_smodels<'a>(
     (runs, Picked(kept))
 }
 
-/// Draws the world's solid then cut runs that `keep` passes, then the
-/// static models' `smodel_runs`, as multi-draws through `cf` into `pass`
-/// (its group 0 bound): solid ones through `solid`, alpha-tested ones
-/// through `cut`, their first instance their colour map's handle. Returns
-/// the triangles.
+/// Multi-draws through `cf` into `pass` (its group 0 bound): the solid runs, then the alpha-tested
+/// ones, whose first instance is their colour map's handle. Returns the triangles.
 fn draw_casters(
     pass: &mut wgpu::RenderPass<'_>,
     (c, vertex_buf): (&Casters, &wgpu::Buffer),
@@ -372,14 +345,8 @@ fn draw_casters(
     drawn
 }
 
-/// Draws the entity casters `keep` passes into `pass` (its group 0 bound)
-/// as multi-draws through `cf`, and returns the draws. A depth-only pass
-/// keeps the nearest depth whatever the order, so an instance's next
-/// surface on the same image, its indices following on, joins the last
-/// draw: the same triangles, fewer draws (cod4-client-perf.md 38). The
-/// next instance's same draw then joins it as an instance range
-/// (cod4-client-perf.md 41.2): a record per instance, each naming the
-/// instance and the colour map.
+/// Draws the entity casters `keep` passes and returns the draws; neighbours join, as a depth-only
+/// pass keeps the nearest depth whatever the order (cod4-client-perf.md 38, 41.2).
 fn draw_entities(
     pass: &mut wgpu::RenderPass<'_>,
     (e, cf): (&Entities<'_>, &CastFrame<'_>),
@@ -423,10 +390,8 @@ fn draw_entities(
     calls
 }
 
-/// What [`plan_draws`] joins an entity caster's draw on: its instance,
-/// base vertex, index range and (alpha-tested) colour map. Separate pool
-/// allocs never share rows, so equal indices and base vertex are the same
-/// rows: the buffers need no key.
+/// What [`plan_draws`] joins an entity caster's draw on. Separate pool allocs never share rows, so
+/// equal indices and base vertex are the same rows: the buffers need no key.
 #[derive(Clone, Debug)]
 struct CasterKey<I> {
     instance: u32,
@@ -445,11 +410,8 @@ struct JoinedDraw<I> {
     image: Option<I>,
 }
 
-/// [`draw_entities`]' joined draws over `keys` (each caster's key, in draw
-/// order): a caster on the open draw's instance, base vertex and image
-/// whose indices follow on extends it. A draw over the last draw's
-/// indices, base vertex and image on the next instance extends that
-/// draw's instances.
+/// `keys` are in draw order. A caster whose indices follow on extends the open draw; one over the
+/// last draw's indices on the next instance extends its instances.
 fn plan_draws<I: PartialEq + Copy>(
     keys: impl Iterator<Item = CasterKey<I>>,
     mut out: impl FnMut(JoinedDraw<I>),
@@ -501,8 +463,7 @@ fn plan_draws<I: PartialEq + Copy>(
 // below the 1024-square sun partitions.
 const _: () = assert!(SPOT_X == 1024 && PARTITION == 1024 && crate::cod4_spotshadow::TILE == 512);
 
-/// Copies a spot tile's cached static depth into the atlas (a fullscreen
-/// triangle under the tile's viewport, writing its depth as it stands).
+/// A fullscreen triangle under the tile's viewport, writing the cached static depth as it stands.
 pub(crate) const SPOT_BLIT_WGSL: &str = "
 @group(0) @binding(0) var t_static: texture_depth_2d;
 @vertex fn vs_blit(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -528,21 +489,18 @@ struct Run {
     hi: Vec3,
 }
 
-/// One entity surface that casts this frame: its index range and base
-/// vertex in the geometry pool, and its row in the instances table.
+/// Its index range and base vertex in the geometry pool, and its row in the instances table.
 pub(crate) struct EntityCaster {
     pub indices: std::ops::Range<u32>,
     pub base_vertex: i32,
     pub instance: u32,
     /// An alpha-tested surface's colour map, its image handle.
     pub cut: Option<u32>,
-    /// The instance's posed world box, when known: a spot tile skips a
-    /// surface whose box its light's frustum culls.
+    /// The posed world box, when known: a spot tile skips a surface its light's frustum culls.
     pub bounds: Option<(Vec3, Vec3)>,
 }
 
-/// The frame's entity casters and what they draw through: the geometry
-/// pool, the bones' group and its layout.
+/// The casters, the geometry pool, the bones' group and its layout.
 pub(crate) struct Entities<'a> {
     pub draws: &'a [EntityCaster],
     pub geo: GeometryBufs<'a>,
@@ -557,7 +515,6 @@ struct Timer {
     readback: wgpu::Buffer,
     /// Timestamps resolved and not yet read.
     pending: bool,
-    /// The readback's map was asked for.
     mapping: bool,
     mapped: Arc<AtomicBool>,
     period_ns: f32,
@@ -577,13 +534,11 @@ pub(crate) struct SunShadowPass {
     /// entities their records, through it.
     tables_layout: wgpu::BindGroupLayout,
     module: wgpu::ShaderModule,
-    /// The skinned casters, solid and alpha-tested, made the first frame
-    /// an entity casts.
+    /// The skinned casters, solid and alpha-tested, made the first frame an entity casts.
     entity: Option<[wgpu::RenderPipeline; 2]>,
     solid: wgpu::RenderPipeline,
     cut: wgpu::RenderPipeline,
-    /// The sun's static casters, their depth test early where the device
-    /// allows it (`fs_cast_sun`).
+    /// Their depth test runs early where the device allows it (`fs_cast_sun`).
     sun_solid: wgpu::RenderPipeline,
     sun_cut: wgpu::RenderPipeline,
     timer: Option<Timer>,
@@ -591,8 +546,7 @@ pub(crate) struct SunShadowPass {
     gpu_ms: f32,
     /// Whether this frame drew the map.
     drawn: bool,
-    /// The world casters' triangles drawn into both partitions this
-    /// frame, and all of them.
+    /// The world casters' triangles drawn into both partitions this frame, and all of them.
     tris: (u32, u32),
     /// Entity surfaces drawn into it this frame.
     entity_draws: usize,
@@ -602,24 +556,21 @@ pub(crate) struct SunShadowPass {
     spot: crate::cod4_spotshadow::History,
     /// The static casters' triangles the spot tiles redrew this frame.
     spot_tris: u32,
-    /// Each spot tile's static casters' depth, drawn when its light (or
-    /// what it draws) changes and copied into the atlas every frame
-    /// before the entities (`spot_blit`); and what each was drawn for.
+    /// Each spot tile's static casters' depth, drawn when its light (or what it draws) changes and
+    /// copied into the atlas every frame before the entities; and what each was drawn for.
     spot_static: [(wgpu::TextureView, wgpu::BindGroup); crate::cod4_spotshadow::MAX_LIGHTS],
     spot_static_key: [Option<(SpotStatic, Picked)>; crate::cod4_spotshadow::MAX_LIGHTS],
     spot_blit: wgpu::RenderPipeline,
     /// Static tiles redrawn since the pass was built (a process total: no
     /// map change resets it).
     spot_redraws: u32,
-    /// Each sun partition's static casters' depth, redrawn only when the
-    /// partition's matrix, viewport, offset, cull planes or casters change
-    /// (the origin is snapped to its texels, so a still view keeps them;
-    /// `docs/research/cod4-client-perf.md` 10), copied into the atlas every frame before the entities.
+    /// Each sun partition's static casters' depth, redrawn when a [`SunStatic`] input changes (the
+    /// origin is snapped to its texels, so a still view keeps them;
+    /// `docs/research/cod4-client-perf.md` 10) and copied into the atlas every frame.
     sun_static: [(wgpu::TextureView, wgpu::BindGroup); 2],
     sun_static_key: [Option<(SunStatic, Picked)>; 2],
     sun_blit: wgpu::RenderPipeline,
-    /// Partition static layers redrawn since the pass was built (a process
-    /// total, like `spot_redraws`).
+    /// A process total, like `spot_redraws`.
     sun_redraws: u32,
     /// Each caster static model's LOD this frame ([`Self::pick_smodel_lods`]).
     picks: Vec<Option<u8>>,
@@ -834,8 +785,7 @@ impl SunShadowPass {
         }
     }
 
-    /// The skinned caster pipeline over the entities' vertex layout, the
-    /// `cut` one alpha-testing its records' colour maps.
+    /// The `cut` one alpha-tests its records' colour maps.
     fn entity_pipeline(
         &self,
         device: &wgpu::Device,
@@ -899,10 +849,9 @@ impl SunShadowPass {
         }
     }
 
-    /// The casters of `bsp`'s world and static model soups (`soup_model` 0)
-    /// whose material casts, grouped (`sunshadow::caster_groups`), `None` on a map with no caster list (not
-    /// CoD4). `image` gives an alpha-tested caster's colour map's image
-    /// handle, given its material index and the map's path.
+    /// The soups (`soup_model` 0) whose material casts, `None` on a map with no caster list (not
+    /// CoD4). `image` gives an alpha-tested caster's colour map's handle, given its material index
+    /// and the map's path.
     pub fn casters(
         &self,
         device: &wgpu::Device,
@@ -1011,10 +960,8 @@ impl SunShadowPass {
         })
     }
 
-    /// Fits the partitions around the view (`view_proj` from `eye` along
-    /// `fwd`, near plane `z_near`) under a sun toward `to_sun`, draws the
-    /// casters over their world's vertex buffer into the atlas and points
-    /// the receivers at it. `None` for `casters` turns the receivers off.
+    /// Fits the partitions around the view and draws the casters into the atlas. `to_sun` points at
+    /// the sun, `z_near` is the near plane. `None` for `casters` turns the receivers off.
     pub fn encode(
         &mut self,
         device: &wgpu::Device,
@@ -1065,11 +1012,8 @@ impl SunShadowPass {
         let timer = self.timer.as_ref().filter(|t| !t.pending);
         let mut drawn = 0;
         let mut calls = 0;
-        // Each partition's static casters into its own cache when what
-        // decides their texels changed: the 1024 square, the casters cut
-        // to the viewport retail fits it in, the rest cleared (lit). Then
-        // one pass a partition copies the cache into the atlas and draws
-        // the entities over it.
+        // Each partition's static casters redraw into their own cache only when what decides their
+        // texels changed; every frame copies the cache and draws the entities over it.
         for (p, part) in sh.partitions.iter().enumerate() {
             let key = SunStatic::of(c.id, part);
             if let Some((k, picked)) = &self.sun_static_key[p]
@@ -1177,10 +1121,8 @@ impl SunShadowPass {
         self.tris = (drawn, c.tris);
     }
 
-    /// Each caster static model's LOD from the camera at `eye` through
-    /// the rigid ramp `(scale, bias)`, as the sun and spot shadow passes
-    /// pick it (iw3mp.exe 0x63b3d0, cod4-world.md 9.10, 3.6). Call before
-    /// [`Self::encode`] each frame.
+    /// `ramp` is the rigid `(scale, bias)` (iw3mp.exe 0x63b3d0, cod4-world.md 9.10, 3.6). Call
+    /// before [`Self::encode`] each frame.
     pub fn pick_smodel_lods(&mut self, casters: Option<&Casters>, eye: Vec3, ramp: (f32, f32)) {
         self.picks.clear();
         if let Some(c) = casters {
@@ -1192,13 +1134,9 @@ impl SunShadowPass {
         }
     }
 
-    /// The spot lights' shadow maps (crate::cod4_spotshadow): steps the
-    /// history of shadowed lights over `lights` (the candidates the spots
-    /// `used` marks, scored from `eye` along `fwd`, `time` seconds), draws
-    /// `casters` and `entities` from each into its tile of the atlas (after
-    /// [`Self::encode`], whose clear it keeps) and points the receivers at
-    /// them; with `settings.on` false or no casters the history empties
-    /// and the receivers read none.
+    /// The spot lights' shadow maps (crate::cod4_spotshadow), after [`Self::encode`], whose clear
+    /// it keeps. `used` marks the candidate `lights`; `time` is in seconds. With `settings.on`
+    /// false or no casters the receivers read none.
     pub fn encode_spot(
         &mut self,
         device: &wgpu::Device,
@@ -1265,10 +1203,8 @@ impl SunShadowPass {
             };
             queue.write_buffer(&self.spot_parts[t].0, 0, bytemuck::bytes_of(&part));
             let size = spot::TILE;
-            // the static casters (world surfaces and, under
-            // `r_spotLightSModelShadows`, static models) only when the
-            // tile's light or what it draws changed: they never move
-            // `r_spotLightSModelShadows` 0 leaves the static models out
+            // Only when the tile's light or what it draws changed; `r_spotLightSModelShadows` 0
+            // leaves the static models out.
             let key = SpotStatic {
                 casters: c.id,
                 light: e.light,
@@ -1348,10 +1284,8 @@ impl SunShadowPass {
         self.spot_tris = drawn;
     }
 
-    /// The most spot tiles [`Self::encode_spot`] can draw this frame under
-    /// `settings`: the tiles held or `sm_maxLights`, whichever is more (a
-    /// held tile fades out under a lowered `sm_maxLights`); 0 with spot
-    /// shadows off.
+    /// The tiles held or `sm_maxLights`, whichever is more (a held tile fades out under a lowered
+    /// `sm_maxLights`); 0 with spot shadows off.
     pub fn spot_tiles_bound(&self, settings: &crate::cod4_spotshadow::Settings) -> usize {
         if !settings.on {
             return 0;
@@ -1427,9 +1361,7 @@ impl SunShadowPass {
         });
     }
 
-    /// The F3 line: on or off, the world casters' triangles drawn into both
-    /// partitions of all, the entity surfaces drawn into each, and both
-    /// passes' GPU ms.
+    /// The F3 line.
     pub fn debug_line(&self) -> String {
         if !self.drawn {
             return "sunshadow off".into();
@@ -1454,8 +1386,8 @@ impl SunShadowPass {
         self.sun_redraws
     }
 
-    /// Whether the last encode drew the sun's atlas, and the sun and spot
-    /// static layers redrawn so far, for the frame write log.
+    /// Whether the last encode drew the sun's atlas, and the sun and spot static layers redrawn so
+    /// far.
     #[cfg(test)]
     pub fn redraws(&self) -> (bool, u32, u32) {
         (self.drawn, self.sun_redraws, self.spot_redraws)
@@ -1515,8 +1447,7 @@ pub(crate) mod tests {
     /// Side of the cut tests' images and depth targets.
     pub(crate) const CUT_SIDE: u32 = 16;
 
-    /// The cut tests' two colour maps: alpha 0 on the left half, then
-    /// alpha 0 on the right half, two layers of one bucket.
+    /// Alpha 0 on the left half, then alpha 0 on the right half, two layers of one bucket.
     pub(crate) fn half_masks(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1572,8 +1503,8 @@ pub(crate) mod tests {
         })
     }
 
-    /// Submits `enc` with a copy of `target` (32-bit float depth) and
-    /// returns its texels, row by row.
+    /// Submits `enc` with a copy of `target` (32-bit float depth) and returns its texels, row by
+    /// row.
     pub(crate) fn read_cut_depth(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -1619,9 +1550,7 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// Asserts `depth` holds `left` on the left half and `right` on the
-    /// right, a texel off the middle either way, clear of the filter's
-    /// blend.
+    /// A texel off the middle either way, clear of the filter's blend.
     pub(crate) fn assert_halves(depth: &[f32], left: f32, right: f32) {
         for y in 0..CUT_SIDE {
             for x in 0..CUT_SIDE / 2 - 1 {
@@ -1635,15 +1564,11 @@ pub(crate) mod tests {
         }
     }
 
-    /// The cut tests' two triangles over the whole target, u 0 to 1 left to
-    /// right: the first at depth 0.5, the second at 0.25.
+    /// Over the whole target, u 0 to 1 left to right.
     pub(crate) const CUT_TRI_Z: [f32; 2] = [0.5, 0.25];
 
-    /// Two one-triangle cut casters over the whole target in one
-    /// multi-draw, the first at depth 0.5 over the left-transparent map,
-    /// the second at 0.25 over the right-transparent one. Each cut run's
-    /// first instance is its own image's handle, so the left half takes
-    /// the second's depth and the right half the first's.
+    /// The first at depth 0.5 over the left-transparent map, the second at 0.25 over the
+    /// right-transparent one.
     #[test]
     fn cut_caster_reads_its_image_by_instance() {
         use crate::renderer::headless::test_device;
@@ -1716,8 +1641,7 @@ pub(crate) mod tests {
         assert_halves(&depth, CUT_TRI_Z[1], CUT_TRI_Z[0]);
     }
 
-    /// One identity bone and the bone group's layout (`bones` at 0, the
-    /// light sets at 1, as `dynamic::DynamicPass` binds them).
+    /// Bones at 0, the light sets at 1, as `dynamic::DynamicPass` binds them.
     pub(crate) fn identity_bones(
         device: &wgpu::Device,
     ) -> (wgpu::BindGroupLayout, wgpu::BindGroup) {
@@ -1744,8 +1668,7 @@ pub(crate) mod tests {
         (layout, group)
     }
 
-    /// The cut tests' two triangles as entity vertices (`CUT_TRI_Z`) in a
-    /// pool vertex and `u16` index buffer, at the identity instance 0.
+    /// In a pool vertex and `u16` index buffer, at the identity instance 0.
     pub(crate) fn cut_entity_geometry(
         device: &wgpu::Device,
         tables: &mut crate::renderer::tables::Tables,
@@ -1787,11 +1710,8 @@ pub(crate) mod tests {
         )
     }
 
-    /// The entity twin of [`cut_caster_reads_its_image_by_instance`]: two
-    /// alpha-tested entity surfaces of one instance, joined into one
-    /// multi-draw on the cut pipeline. Each record carries its own
-    /// surface's image, so each half takes the depth of the surface whose
-    /// map is opaque there.
+    /// The entity twin of [`cut_caster_reads_its_image_by_instance`]: two surfaces of one instance,
+    /// joined into one multi-draw.
     #[test]
     fn entity_cut_caster_reads_its_records_image() {
         use crate::renderer::headless::test_device;
@@ -1873,9 +1793,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Abutting ranges of one instance on the same image join; a gap,
-    /// another base vertex, instance, image or a solid cut starts a draw
-    /// (TEST-051, cod4-client-perf.md 38).
+    /// cod4-client-perf.md 38.
     #[test]
     fn entity_caster_draws_join_only_on_the_same_state() {
         let joined = plan(&[key(0, 0, 0..6, None), key(0, 0, 6..12, None)]);
@@ -1896,9 +1814,7 @@ pub(crate) mod tests {
         assert_eq!(mixed, [draw(0..6, 0..1, Some(7)), draw(6..12, 0..1, None)]);
     }
 
-    /// The next instance's same draw on the same image joins as an
-    /// instance range; a gap in the instances, other indices or another
-    /// image starts a draw (cod4-client-perf.md 41.2).
+    /// cod4-client-perf.md 41.2.
     #[test]
     fn entity_caster_draws_of_the_next_instance_join_as_instances() {
         let two = |a, b| {

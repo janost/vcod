@@ -1,14 +1,5 @@
-// CoD2's lightmapped phong family, the `lmap*` techniques
-// (docs/research/cod2-materials.md 9, "Lightmap phong"): the colour map
-// (plus the detail map) times the vertex colour, lit by the lightmap's four
-// basis lights weighted by the normal map and by the sun's diffuse and
-// specular terms, a static model's `lprobe_smc*` (`fs_smodel`), and
-// CoD4's lit world sets (`cod4_lit`) and model sets (`fs_cod4_model`). Drawn
-// by renderer/cod2.rs through renderer::tables::table_shader, which puts
-// the tables group (tables.wgsl) first; tex_samplers.wgsl is appended.
-// Colours are computed in display units, scaled by identityLight as the
-// scene target holds them and fogged; both ride the vertex's `fog`
-// (cod2-client-perf.md 9).
+// CoD2's `lmap*` family and static models (docs/research/cod2-materials.md 9) and CoD4's world and
+// model sets. Colours are display units times identityLight, fogged by the vertex's `fog`.
 
 struct Camera {
     view_proj: mat4x4<f32>,
@@ -28,15 +19,10 @@ struct Camera {
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
-// The draw's record (renderer::tables::WorldRecord, its `instance_index`):
-// the material's switches (`Cod2Material::flags`) and image handles
-// (colour, normal, specular, detail), the lighting's page handles (the
-// page's three coefficient images and the sun visibility), the material's
-// index for the rest of its uniform, its probe's index in `probes` and its
-// light's in `lights`. `vs_main` reads them from the tables
-// (`load_record`) and hands them on flat (`load_flat`): the compiler takes
-// a flat input as per lane, so a fragment stage reading the tables chains
-// per-lane loads before its first sample (cod4-client-perf.md 54.9).
+// The draw's record (renderer::tables::WorldRecord): `mat_img` the colour, normal, specular and
+// detail images, `pages` the page's three coefficient images and the sun visibility. The fragment
+// stage takes them flat from `vs_main`: reading the tables there chains per-lane loads before its
+// first sample (cod4-client-perf.md 54.9).
 var<private> mat_flags: vec4<u32>;
 var<private> mat_img: vec4<u32>;
 var<private> pages: vec4<u32>;
@@ -83,18 +69,13 @@ const AT_GT0: u32 = 1u;
 const AT_LT128: u32 = 2u;
 const AT_GE128: u32 = 3u;
 
-// A lit pipeline's path (renderer::cod2::LitPath, cod4-client-perf.md 29,
-// cod2-client-perf.md 8): with LIT_SPLIT the fragment stage was built for
-// one material's switches (LIT_FLAGS), alpha test (LIT_TEST) and light kind
-// (LIT_LIGHT), as 1.7 and CoD2 compile one technique per combination, so
-// each draw runs its own arm alone. Without it (water, vs_main) they are
-// read off the uniforms. A split pipeline's uniforms hold the same values.
+// With LIT_SPLIT the fragment stage is built for one material's switches, alpha test and light kind
+// (cod4-client-perf.md 29, cod2-client-perf.md 8); water and vs_main run without it.
 override LIT_SPLIT: bool = false;
 override LIT_FLAGS: u32 = 0u;
 override LIT_TEST: u32 = 0u;
 override LIT_LIGHT: f32 = 0.0;
 
-// `mat_flags.x`
 fn switches() -> u32 {
     if (LIT_SPLIT) {
         return LIT_FLAGS;
@@ -102,7 +83,6 @@ fn switches() -> u32 {
     return mat_flags.x;
 }
 
-// `mat_flags.y`
 fn alpha_test() -> u32 {
     if (LIT_SPLIT) {
         return LIT_TEST;
@@ -110,7 +90,6 @@ fn alpha_test() -> u32 {
     return mat_flags.y;
 }
 
-// The light's `src_col.w`
 fn light_kind() -> f32 {
     if (LIT_SPLIT) {
         return LIT_LIGHT;
@@ -143,19 +122,16 @@ struct VsOut {
     @location(0) color: vec4<f32>,
     @location(1) uv: vec2<f32>,
     @location(2) lm_uv: vec2<f32>,
-    // N - T - B, 2T and 2B: N + (2x - 1)T + (2y - 1)B is then
-    // n0 + x * t2 + y * b2 for a normal-map sample (x, y) in [0, 1]; on a
-    // CoD4 set N, T and B themselves
+    // N - T - B, 2T and 2B, so n0 + x * t2 + y * b2 is N + (2x - 1)T + (2y - 1)B for a normal-map
+    // sample (x, y); on a CoD4 set N, T and B themselves
     @location(3) n0: vec3<f32>,
     @location(4) t2: vec3<f32>,
     @location(5) b2: vec3<f32>,
     @location(6) world_pos: vec3<f32>,
     // normalized eye direction plus the sun direction, per vertex
     @location(7) half_angle: vec3<f32>,
-    // the fog, per vertex as retail's vertex shaders take it (CoD2's
-    // `Fog_VertexCalc`, cod2-client-perf.md 9; cod4-world.md 11.1): rgb
-    // the fog colour times one less the keep, w identityLight times the
-    // keep, so a pixel is `colour * w + rgb` (`vertex_fog`)
+    // the fog, per vertex as retail takes it (cod2-client-perf.md 9; cod4-world.md 11.1): rgb the
+    // fog colour times one less the keep, w identityLight times the keep
     @location(8) fog: vec4<f32>,
     // `Transform_ClipSpacePosToTexCoords` (lib/transform.hlsl): the screen's
     // texture coordinates times w, for the dynamic shadow's projective read
@@ -227,10 +203,8 @@ fn alpha_passes(a: f32) -> bool {
     }
 }
 
-// A vertex's `VsOut::fog`: what the fog adds and what it keeps of the
-// surface times identityLight, at the vertex. A `nofog` material keeps it
-// all. The pixel's lerp then runs on the interpolated keep, as retail's
-// fixed-function fog blends the interpolated FOG output.
+// The pixel's lerp runs on the interpolated keep, as retail's fixed-function fog blends the
+// interpolated FOG output.
 fn vertex_fog(world_pos: vec3<f32>) -> vec4<f32> {
     let il = camera.time_pad.y;
     if ((mat_flags.x & M_NOFOG) != 0u) {
@@ -240,8 +214,7 @@ fn vertex_fog(world_pos: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(camera.fog_color_density.rgb * (1.0 - keep), il * keep);
 }
 
-// The fraction of the surface colour fog keeps over the radial distance:
-// exp(-density * (d - start)) capped at 1 (CoD4 fogConsts: -density,
+// Over the radial distance: exp(-density * (d - start)) capped at 1 (CoD4 fogConsts: -density,
 // start * density), or (far - d) / (far - near) clamped (fogConsts, 9).
 fn fog_keep(world_pos: vec3<f32>) -> f32 {
     let mode = camera.eye_fog_mode.w;
@@ -256,18 +229,16 @@ fn fog_keep(world_pos: vec3<f32>) -> f32 {
     return 1.0;
 }
 
-// The colour map (plus the detail map) times the vertex colour, the
-// normal mapped normal and the sun's specular (`Phong_SpecularLighting`
-// times `Phong_SpecularVisibility`) at visibility `vis`.
+// The colour map (plus the detail map) times the vertex colour, the normal mapped normal, and the
+// normal map's x and y as stored.
 struct Surface {
     diffuse: vec4<f32>,
     n: vec3<f32>,
     ns: vec2<f32>,
 };
 
-// The detail and normal maps are read only where a switch uses them: a
-// CoD4 set reads its normal map only under M_NORMAL (`cod4_lit`,
-// `cod4_normal`), and none of its paths reads `n` (cod4-client-perf.md 21).
+// A CoD4 set reads its normal map only under M_NORMAL, and none of its paths reads `n`
+// (cod4-client-perf.md 21).
 fn surface(in: VsOut) -> Surface {
     let cl = mat_flags.z;
     var diffuse = sample_img(mat_img.x, in.uv, cl, (mat_flags.w & MIP_COLOR) != 0u);
@@ -285,8 +256,8 @@ fn surface(in: VsOut) -> Surface {
     return Surface(diffuse, n, ns);
 }
 
-// The specular and specularity maps are read only under M_SPECULAR, as
-// retail's `lmap` and `lmap_dtl` shaders read neither.
+// `Phong_SpecularLighting` times `Phong_SpecularVisibility`. The maps are read only under
+// M_SPECULAR, as retail's `lmap` and `lmap_dtl` shaders read neither.
 fn sun_specular(in: VsOut, n: vec3<f32>, vis: f32) -> vec3<f32> {
     var out = vec3<f32>(0.0);
     if ((switches() & M_SPECULAR) != 0u) {
@@ -298,9 +269,7 @@ fn sun_specular(in: VsOut, n: vec3<f32>, vis: f32) -> vec3<f32> {
     return out;
 }
 
-// `light` lights the diffuse, the specular adds; alpha under `_a`, the
-// alpha test, then identityLight and the fog in one multiply-add off the
-// vertex (`vertex_fog`).
+// Alpha under `_a`, the alpha test, then identityLight and the fog (`vertex_fog`).
 fn finish(in: VsOut, diffuse: vec4<f32>, light: vec3<f32>, spec: vec3<f32>) -> vec4<f32> {
     var a = 1.0;
     if ((switches() & M_ALPHA) != 0u) {
@@ -313,16 +282,8 @@ fn finish(in: VsOut, diffuse: vec4<f32>, light: vec3<f32>, spec: vec3<f32>) -> v
     return vec4<f32>((diffuse.rgb * light + spec) * in.fog.w + in.fog.rgb, a);
 }
 
-// CoD4's lm_sun_r0c0n0s0_sm3.hlsl (cod4-world.md 9.2, 9.6), technique 9's
-// `lm_sm_sun_*` on an `sm` set while the sun shadow map is drawn (3.6),
-// the spot's and omni's `lm_spot_*` and `lm_omni_*` (10, 12) on a surface
-// whose primary light is one, and `lm_*` (7) with none (3.5): the page's
-// first two coefficient images hold the secondary's halves A and B as
-// stored, the direction's x and y in their alphas; the normal map's alpha
-// and green decode as that direction does. A lights by the normal's z, B
-// by the cosine between the direction and the normal, the primary light
-// by the normal mapped normal at the primary's visibility, its specular
-// as `cod4_specular_from`.
+// CoD4's `lm_*` sets (cod4-world.md 9.2, 9.6, 3.5, 3.6). `a` and `b` are the secondary's halves A
+// and B as stored, the direction's x and y in their alphas.
 fn cod4_lit(in: VsOut, sf: Surface) -> vec4<f32> {
     let a = img(pages.x, s_lin_clamp, in.lm_uv);
     let b = img(pages.y, s_lin_clamp, in.lm_uv);
@@ -356,12 +317,8 @@ fn cod4_lit(in: VsOut, sf: Surface) -> vec4<f32> {
     return finish(in, sf.diffuse, light, cod4_specular_from(in, n, src.dir, vis, src.spec));
 }
 
-// The light a CoD4 surface's lighting names (`Sun`): the sun's direction,
-// colour and specular colour, or a spot or omni light's toward its origin,
-// its colour by its attenuation row at the distance over its radius (the
-// world sets read the row out of the secondary lightmap at
-// `lightFalloffPlacement`, the same texels), a spot's by its cone
-// (`lm_spot_*`, `lp_spot_*`; cod4-world.md 3.5).
+// The light a CoD4 surface's lighting names: the sun, or a spot or omni light (cod4-world.md 3.5).
+// Retail reads the row out of the secondary at `lightFalloffPlacement`, the same texels.
 struct Cod4Primary {
     dir: vec3<f32>,
     col: vec3<f32>,
@@ -386,11 +343,8 @@ fn cod4_primary(world_pos: vec3<f32>) -> Cod4Primary {
     return p;
 }
 
-// A CoD4 set's specular off a light toward `l_dir` of colour `l_col` at
-// visibility `vis`: its reflection, sharpened by the specular map's alpha,
-// plus the reflection probe at the reflected view (its level 6 - 8 spec.a)
-// times its alpha, the sum times the specular map and the fresnel of
-// envMapParms.
+// A CoD4 set's specular (cod4-world.md 9.6, 9.7) off a light toward `l_dir` of colour `l_col` at
+// visibility `vis`, with the reflection probe.
 fn cod4_specular_from(in: VsOut, n: vec3<f32>, l_dir: vec3<f32>, vis: f32, l_col: vec3<f32>) -> vec3<f32> {
     var spec = vec3<f32>(0.0);
     // camera.time_pad.w 1: `r_specular` 0 (renderer::Cod4Options)
@@ -409,10 +363,8 @@ fn cod4_specular_from(in: VsOut, n: vec3<f32>, l_dir: vec3<f32>, vis: f32, l_col
     return spec;
 }
 
-// The CoD4 normal mapped normal: N + x T + y B, as lm_*_sm3.hlsl's
-// `mad`s take it off the vertex's N, T and B (`vs_main`), the map's alpha
-// and green decoded as the lightmap's direction is; N alone without a
-// map.
+// N + x T + y B, as lm_*_sm3.hlsl's `mad`s take it, the map's alpha and green decoded as the
+// lightmap's direction is; N alone without a map.
 fn cod4_normal(in: VsOut, sf: Surface) -> vec3<f32> {
     var nt = vec2<f32>(0.0);
     if ((switches() & M_NORMAL) != 0u) {
@@ -421,26 +373,16 @@ fn cod4_normal(in: VsOut, sf: Surface) -> vec3<f32> {
     return normalize(in.n0 + nt.x * in.t2 + nt.y * in.b2);
 }
 
-// CoD4's model lighting volume (cod4-world.md 3.2): 4 x 4 x 4 texel
-// blocks, read in one filtered fetch as `lp_*`'s `texld` of s4 does. A
-// model's lightmap coords are its block's centre (`baseLightingCoords`, z
-// 0.5); the lookup moves `q` times `lightingLookupScale`, 1.5 texels on
-// each axis.
+// CoD4's model lighting volume (cod4-world.md 3.2): `base` is the block's centre
+// (`baseLightingCoords`, z 0.5), `q` moves the lookup by `lightingLookupScale`, 1.5 texels an axis.
 fn volume_light(base: vec2<f32>, q: vec3<f32>) -> vec4<f32> {
     let h = f32(textureDimensions(model_volume).y);
     let at = vec3<f32>(base, 0.5) + q * vec3<f32>(1.5 / 256.0, 1.5 / h, 0.375);
     return textureSampleLevel(model_volume, s_lin_clamp, at, 0.0);
 }
 
-// CoD4's `lp_*` model techniques (lp_sun_r0c0d0n0s0_sm3.hlsl,
-// cod4-world.md 3.2): the volume read along the normal mapped normal,
-// pushed onto the block's faces by its longest axis, lights the diffuse
-// at twice its colour, its alpha the sun's visibility on the diffuse
-// `N.L` and the specular. `lp_amb_*` (M_AMBIENT) reads the block's centre
-// and adds the sun without `N.L`. A batch on a spot or omni light
-// (`lp_spot_*`, `lp_omni_*`, cod4-world.md 3.5) takes it in the sun's
-// place (`cod4_primary`); one on no primary light (index 0, `lp_*`) the
-// volume alone.
+// CoD4's `lp_*` model techniques (cod4-world.md 3.2, 3.5). `lp_amb_*` (M_AMBIENT) reads the block's
+// centre and adds the sun without `N.L`.
 @fragment
 fn fs_cod4_model(in: VsOut) -> @location(0) vec4<f32> {
     load_flat(in);
@@ -503,11 +445,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return finish(in, sf.diffuse, lm + sun_diffuse, sun_specular(in, sf.n, vis));
 }
 
-// The depth prepass's `floatZ` write on a CoD4 frame a feather reads
-// (cod4-client-perf.md 35; 1.7's `floatz_build*.hlsl` under
-// `TECHNIQUE_BUILD_FLOAT_Z`, iw3mp.exe 0x658f40): the view depth as
-// soft_particles.wgsl's copy linearises the depth buffer, and under
-// FLOATZ_ATEST the lit stage's alpha test off the colour map.
+// The depth prepass's `floatZ` on a CoD4 frame a feather reads (cod4-client-perf.md 35; 1.7's
+// `floatz_build*.hlsl`, iw3mp.exe 0x658f40). FLOATZ_ATEST runs the lit stage's alpha test.
 override FLOATZ_ATEST: bool = false;
 override FLOATZ_NEAR: f32 = 4.0;
 override FLOATZ_FAR: f32 = 60000.0;
@@ -529,15 +468,8 @@ fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(f * n / (f - in.clip.z * (f - n)), 0.0, 0.0, 0.0);
 }
 
-// A static model's `lprobe_smc*` technique (lib/lightprobe_sm.hlsl,
-// cod2-materials.md 9.6): its lighting names the static model cache's two
-// layers (cod2_light::SmodelCache) as its first two pages, and its
-// lightmap coords are its block's centre. The normal turned into the probe
-// basis and pushed onto the cube's face along its longest axis moves the
-// lookup half a texel per axis, so the filter weights the block's eight
-// corners linearly (`ProbeLighting`); the z layers blend as the 3D
-// texture's filter would. The light is the probe plus the sun's diffuse by
-// the texel's visibility.
+// A static model's `lprobe_smc*` (cod2-materials.md 9.6): its first two pages are the cache's z
+// layers, `lm_uv` its block's centre. Half a texel an axis lets the filter weight the corners.
 @fragment
 fn fs_smodel(in: VsOut) -> @location(0) vec4<f32> {
     load_flat(in);
@@ -572,15 +504,8 @@ fn water_height(uv: vec2<f32>) -> f32 {
     return h;
 }
 
-// CoD4's `water_l_sun` (cod4-world.md 9.8): the normal map's red, half as
-// fine, moves the texture coords along the view by `(0.5 - h) * 0.0234375`;
-// the height's differences 1/256 along u and v turn (du, dv, 1) into the
-// normal; the reflection probe along the view reflected off it, its z made
-// positive, times its alpha and 4, lerps from `waterColor` times the
-// normal's z by envMapParms' fresnel, and the sun's glint, the fresnel
-// times the reflection's cosine to the sun plus 0.00075 to the 64th, adds
-// `sunDiffuse` times envMapParms.w. The vertex alpha is the alpha; no
-// colour map, no lightmap.
+// CoD4's `water_l_sun` (cod4-world.md 9.8): no colour map, no lightmap; the vertex alpha is the
+// alpha.
 @fragment
 fn fs_cod4_water(in: VsOut) -> @location(0) vec4<f32> {
     load_flat(in);

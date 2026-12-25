@@ -1,26 +1,9 @@
-//! The server's script menus on a live CoD4 session, renderer-free: the
-//! server's `t <n>` opens the menu at `CS_SCRIPT_MENUS + n`, `u`
-//! (`closeMenu`) and `L` (`closeInGameMenu`) close it, and a pick goes back
-//! as `mr <sv_serverid> <n> <response>` (cod4-netfields.md 8), `<n>` the
-//! slot of the menu the pick was made in.
+//! The server's script menus on a live CoD4 session, renderer-free (cod4-hud.md 12): the server's
+//! `t <n>` opens the menu at `CS_SCRIPT_MENUS + n`, `u` and `L` close it, and a pick goes back as
+//! `mr <sv_serverid> <n> <response>` (cod4-netfields.md 8).
 //!
-//! A menu the zones give runs as 1.7's UI runs it (cod4-hud.md 12): its
-//! `onOpen`, then each frame its items' expressions over the UI's local
-//! variables, the dvars its scripts and the server (`v`) set, the profile's
-//! stats, the player's team and the zones' string tables; the cursor and
-//! the keys move the focus, whose `onFocus` and `leaveFocus` run, and a
-//! click or Enter runs the focused item's `action`. The team pick's
-//! `changeclass_marines` opens `changeclass` on an online game
-//! (`onlinegame` 1, what retail's client answered in the capture). A menu
-//! known only by its responses ([`fallback`], before the zones load) draws
-//! nothing. `--team` and `--class` answer their menus on the first open, as
-//! CoD1's `--team` / `--weapon` do.
-//!
-//! The in-game menu's other pages run on vcod's console ([`Host`], the
-//! `controls` module): the bind rows show and set its binds, the option
-//! controls the cvars vcod has an equivalent for (the rest draw greyed),
-//! the call vote's pages send `callvote`, and Mute Players mutes a
-//! player's chat (cod4-hud.md 12.6).
+//! `controls` is the option pages, `browser` Join Game, `front` the main menu, `cac` Create a
+//! Class. A menu known only by its responses ([`fallback`], before the zones load) draws nothing.
 
 pub mod browser;
 mod cac;
@@ -51,8 +34,7 @@ pub const DEFAULT_CLASS: &str = "assault_mp,0";
 /// How deep scripts may open menus that run scripts.
 const MAX_DEPTH: u32 = 8;
 
-/// What the scripts of one input or event may still do, whatever their
-/// nesting: opens, closes and focus steps, and the cfgs they exec.
+/// What the scripts of one input or event may still do, whatever their nesting.
 #[derive(Clone, Copy, Debug)]
 struct Budget {
     steps: u32,
@@ -97,8 +79,8 @@ pub struct OpenMenu {
     pub focus: Option<usize>,
     /// The items the cursor is over (`dynamicFlags` 1).
     pub over: Vec<bool>,
-    /// Each list box's first drawn row and selected row
-    /// (`listBoxDef_s.startPos`, `itemDef_s.cursorPos`), by item.
+    /// Each list box's first drawn row and selected row (`listBoxDef_s.startPos`,
+    /// `itemDef_s.cursorPos`), by item.
     pub lists: HashMap<usize, (usize, usize)>,
 }
 
@@ -109,8 +91,8 @@ pub enum MenuKey {
     Next,
     /// Up arrow: the one before.
     Prev,
-    /// The left and right arrows: the focused control's step, else the
-    /// item before or after (`Menu_HandleKey` 156, 157).
+    /// The arrows: the focused control's step, else the item before or after (`Menu_HandleKey` 156,
+    /// 157).
     Left,
     Right,
     /// Enter: the focused item's `action`.
@@ -120,16 +102,13 @@ pub enum MenuKey {
     Char(u8),
 }
 
-/// The configs the menus' `exec`s run themselves: `options_graphics`'
-/// `onOpen` copies the video dvars into their `ui_r_*` twins
-/// (`setfromdvar ui_r_mode r_mode`, iw_00.iwd), the video restart popup's
-/// Yes copies them back before its `vid_restart` (cod4-front-end.md 9).
+/// The configs the menus' `exec`s run themselves: they copy the video dvars into their `ui_r_*`
+/// twins (iw_00.iwd) and back before the restart popup's `vid_restart` (cod4-front-end.md 9).
 pub const MENU_CFGS: [&str; 2] = ["options_graphics.cfg", "options_graphics_set.cfg"];
 
-/// What the menus read and write past the UI, refreshed from the client
-/// each frame a menu is up: vcod's console cvars by lowercased name, its
-/// binds (key, command), and the players the newest snapshot lists
-/// (client number and name, by number; `UI_BuildPlayerList`).
+/// What the menus read and write past the UI, refreshed each frame a menu is up: vcod's cvars by
+/// lowercased name, its binds (key, command), and the newest snapshot's players
+/// (`UI_BuildPlayerList`).
 #[derive(Clone, Debug, Default)]
 pub struct Host {
     pub cvars: HashMap<String, String>,
@@ -164,8 +143,7 @@ impl Host {
         }
     }
 
-    /// [`Self::from_shell`] when the shell moved since the tables were
-    /// copied, else only the players.
+    /// The tables only when the shell moved since they were copied; the players always.
     pub fn refresh(&mut self, shell: &crate::console::shell::Shell, players: Vec<(u32, String)>) {
         if self.generation == Some(shell.generation()) {
             self.players = players;
@@ -175,8 +153,7 @@ impl Host {
     }
 }
 
-/// The UI's own state: `UILocalVarContext` and the dvars menu scripts
-/// and the server set.
+/// `UILocalVarContext` and the dvars menu scripts and the server set.
 #[derive(Clone, Debug, Default)]
 pub struct UiVars {
     pub locals: HashMap<String, Value>,
@@ -193,8 +170,7 @@ pub struct ScriptMenus {
     team_level: Option<String>,
     class_level: Option<String>,
     open: Option<OpenMenu>,
-    /// `g_scriptMainMenu`, the menu Esc opens with none up, as the server
-    /// last set it (`v`).
+    /// `g_scriptMainMenu`, the menu Esc opens with none up.
     main_menu: Option<String>,
     /// Every menu the server opened, by name, for the probe and tests.
     pub opened: Vec<String>,
@@ -203,25 +179,20 @@ pub struct ScriptMenus {
     stats: Option<Stats>,
     /// The configstrings' dvar mirror (cod4-hud.md 2), by lowercased name.
     pub mirror: HashMap<String, String>,
-    /// The client's startup configs' `set`s (`h::startup_dvars`), by
-    /// lowercased name: under the mirror and the server's `v`, as later
-    /// writes to 1.7's one dvar table (`scr_game_spectatetype` 1, which
+    /// The startup configs' `set`s (`h::startup_dvars`), by lowercased name: under the mirror and
+    /// the server's `v`, as later writes to 1.7's one dvar table (`scr_game_spectatetype` 1, which
     /// the team menu's Spectator item reads).
     pub startup: HashMap<String, String>,
-    /// The configs a menu's `exec` runs line by line ([`MENU_CFGS`]), by
-    /// name: the Options pages' copies of the video dvars.
+    /// The configs a menu's `exec` runs line by line ([`MENU_CFGS`]), by name.
     pub cfgs: HashMap<String, String>,
     /// The local player's `team_t` and the level's `mapname`.
     pub team: i32,
     pub mapname: String,
-    /// The level's `g_gametype`, its display name and the localized
-    /// `cg_objectiveText`, which `gameType()`, `gameTypeName()` and
-    /// `gameTypeDescription()` read (cod4-hud.md 12.2).
+    /// What `gameType()`, `gameTypeName()` and `gameTypeDescription()` read (cod4-hud.md 12.2).
     pub gametype: String,
     pub gametype_name: String,
     pub objective: String,
-    /// Console lines the menus' `exec`s ran that are not theirs to run
-    /// (`disconnect`), for the client's console.
+    /// Console lines the menus' `exec`s ran that are the client's console's to run (`disconnect`).
     console: Vec<String>,
     /// Nested [`Self::run`] calls, and what they may still do.
     nested: u32,
@@ -230,12 +201,10 @@ pub struct ScriptMenus {
     cursor: Option<[f32; 2]>,
     /// vcod's console and the players, as the client last gave them.
     pub host: Host,
-    /// A server Start New Server's Dedicated No started, which this
-    /// client is joined to, runs: retail's listen server, so `sv_running`
-    /// reads 1 (`App::refuse_vid_restart` stands in for it too).
+    /// Joined to the server Start New Server's Dedicated No started: retail's listen server, so
+    /// `sv_running` reads 1.
     pub listen_server: bool,
-    /// The open menu's bind item waiting for its key (`g_waitingForKey`,
-    /// `g_bindItem`).
+    /// The bind item waiting for its key (`g_waitingForKey`, `g_bindItem`).
     waiting: Option<usize>,
     /// The muted client numbers (`s_playerMute`).
     muted: HashSet<u32>,
@@ -249,45 +218,38 @@ pub struct ScriptMenus {
     pub game: menuexp::GameView,
     /// The zones' strings, for `locString()` and `keyBinding()`.
     pub strings: Option<Arc<vcod_common::localize::Localized>>,
-    /// The item MOUSE1 holds (`itemCapture`): a slider or a list box's
-    /// thumb, which the cursor drags until MOUSE1 goes up.
+    /// The item MOUSE1 drags (`itemCapture`): a slider or a list box's thumb.
     capture: Option<usize>,
-    /// The last list row clicked (`lastListBoxClickTime`, `mousePos`):
-    /// when, the item and the row.
+    /// `lastListBoxClickTime`, `mousePos`: when, the item and the row.
     last_list_click: Option<(std::time::Instant, usize, usize)>,
-    /// The menu stack (`UiContext::menuStack`): the menus open under
-    /// [`Self::open`], bottom first. A script's `open` stacks the new one
-    /// over them (`Menus_OpenByName`), `close` uncovers the next; a
-    /// server's `t` starts a fresh stack.
+    /// The menu stack (`UiContext::menuStack`) under [`Self::open`], bottom first. A script's
+    /// `open` stacks the new one, `close` uncovers the next; a server's `t` starts a fresh stack.
     below: Vec<OpenMenu>,
-    /// The front end's ([`Self::front_end`]): no server, its `ui_*` dvars
-    /// in the UI's table, its `uiScript`s and menu sounds run.
+    /// The front end's ([`Self::front_end`]): no server, its `ui_*` dvars in the UI's table, its
+    /// `uiScript`s and menu sounds run.
     is_front: bool,
     /// The front end's scripts' requests, lists and sounds.
     pub front: front::Front,
-    /// The server browser behind `pc_join_unranked` (`browser`), its
-    /// rows as shown, and whether `joinpb_popmenu`'s Yes was taken.
+    /// The server browser behind `pc_join_unranked`, and whether `joinpb_popmenu`'s Yes was taken.
     pub browser: browser::Browser,
     display: browser::Display,
     joinpb_answered: bool,
     /// The open menu's edit field taking typed text (`g_editingField`).
     editing: Option<usize>,
-    /// A menu ran `uploadstats`: the stats file is written now.
+    /// A menu ran `uploadstats`.
     upload_stats: bool,
 }
 
 impl ScriptMenus {
-    /// The server's `K <n>`: client `n` left, so its slot's mute goes. The
-    /// server keeps this listener's own table, which only `unmuteplayer`
-    /// clears.
+    /// The server's `K <n>`: client `n` left. The server keeps this listener's own table, which
+    /// only `unmuteplayer` clears.
     pub fn unmute(&mut self, n: u32) {
         if self.muted.remove(&n) {
             self.console.push(format!("unmuteplayer {n}"));
         }
     }
 
-    /// `CL_IsPlayerMuted`: client `n` toggled muted on the Mute Players
-    /// page.
+    /// `CL_IsPlayerMuted`.
     pub fn is_muted(&self, n: u32) -> bool {
         self.muted.contains(&n)
     }
@@ -301,8 +263,8 @@ impl ScriptMenus {
         }
     }
 
-    /// The front end's menus (`cod4_front`): no server, a menu stack, and
-    /// the main menu's `uiScript`s; the profile's stats are a fresh one's.
+    /// No server, a menu stack, and the main menu's `uiScript`s; the profile's stats are a fresh
+    /// one's.
     pub fn front_end() -> Self {
         ScriptMenus {
             is_front: true,
@@ -311,18 +273,16 @@ impl ScriptMenus {
         }
     }
 
-    /// `Menus_OpenByName` from the client (`UI_SetActiveMenu`'s `main`):
-    /// the console lines and responses its scripts ran.
+    /// `Menus_OpenByName`; returns the console lines and responses its scripts ran.
     pub fn open_by_name(&mut self, name: &str, gs: &Gamestate) -> Vec<String> {
         let mut out = Vec::new();
         self.open_menu(name, None, gs, &mut out, 0);
         out
     }
 
-    /// `Menus_CloseAll`: each open menu's `onClose` runs, bottom up (retail
-    /// walks them in load order), and no menu is left up, the ones those
-    /// scripts opened included (their console lines and responses are
-    /// returned).
+    /// `Menus_CloseAll`: each open menu's `onClose` runs, bottom up (retail walks them in load
+    /// order), and the menus those scripts opened close too. Returns their console lines and
+    /// responses.
     pub fn close_all(&mut self, gs: &Gamestate) -> Vec<String> {
         let mut out = Vec::new();
         let open: Vec<OpenMenu> = self.below.drain(..).chain(self.open.take()).collect();
@@ -353,10 +313,8 @@ impl ScriptMenus {
         std::mem::take(&mut self.front.sounds)
     }
 
-    /// The `soundName` of the topmost drawn menu that has one, played as
-    /// the menu opens and while it draws: the main menu's
-    /// `music_mainmenu_mp` (cod4-front-end.md 1 and 8; when retail plays
-    /// it is INFERRED, not yet confirmed on 1.7).
+    /// The `soundName` of the topmost drawn menu that has one: the main menu's `music_mainmenu_mp`
+    /// (cod4-front-end.md 1 and 8; when retail plays it is not measured).
     pub fn music(&self) -> Option<&str> {
         self.drawn()
             .into_iter()
@@ -372,8 +330,7 @@ impl ScriptMenus {
             .any(|o| o.name.eq_ignore_ascii_case(name))
     }
 
-    /// The zones' menus, by lowercased name, and their string tables; the
-    /// fallback's stay under any the zones lack.
+    /// By lowercased name; the fallback's stay under any the zones lack.
     pub fn set_defs(&mut self, defs: HashMap<String, ScriptMenu>, tables: HashMap<String, Table>) {
         self.defs.extend(defs);
         self.tables = tables;
@@ -417,8 +374,7 @@ impl ScriptMenus {
                 }
                 Vec::new()
             }
-            // `CG_ServerCommand`'s `N <index> <value>`: `LiveStorage_SetStat`,
-            // INFERRED; the server's `setStat` (cod4-gsc.md).
+            // `CG_ServerCommand`'s `N <index> <value>`, the server's `setStat` (cod4-gsc.md).
             Some("N") => {
                 let mut n = || words.next().and_then(|w| w.parse::<i64>().ok());
                 if let (Some(i), Some(v), Some(stats)) = (n(), n(), self.stats.as_mut())
@@ -457,12 +413,9 @@ impl ScriptMenus {
         out
     }
 
-    /// `mp_QuickMessage` (iw3mp.exe 0x54b110): every menu closes and
-    /// `quickmessage` opens, its `onOpen` setting `cl_bypassMouseInput`.
-    /// Nothing opens while a full screen menu is up (0x5543b0 reads each
-    /// open menu's `fullScreen`, +160). The console lines and responses the
-    /// scripts ran. The 0x934e74 gate (a flag `CL_WritePacket` reads too) is
-    /// not modelled.
+    /// `mp_QuickMessage` (iw3mp.exe 0x54b110). Nothing opens while a full screen menu is up
+    /// (0x5543b0 reads each open menu's `fullScreen`, +160). The 0x934e74 gate (a flag
+    /// `CL_WritePacket` reads too) is not modelled.
     pub fn open_quick_message(&mut self, gs: &Gamestate) -> Vec<String> {
         let fullscreen = self
             .open
@@ -477,11 +430,9 @@ impl ScriptMenus {
         out
     }
 
-    /// Whether the open menu is one whose `onOpen` sets
-    /// `cl_bypassMouseInput` 1 (the quick message menus): the mouse stays
-    /// on the view and only the menu's `execKey`s and Esc reach it. Read off
-    /// the open menu, not the dvar, so a close that skips `onClose` (the
-    /// server's `t`, `u`) leaves nothing behind.
+    /// Whether the open menu's `onOpen` sets `cl_bypassMouseInput` 1: the mouse stays on the view.
+    /// Read off the open menu, not the dvar, so a close that skips `onClose` (the server's `t`,
+    /// `u`) leaves nothing behind.
     pub fn bypass_mouse(&self) -> bool {
         self.open
             .as_ref()
@@ -503,9 +454,8 @@ impl ScriptMenus {
         self.open_menu(&name, Some(n), gs, out, 0);
     }
 
-    /// `Menus_OpenByName`: `name` goes up (at `slot`, else its own
-    /// configstring slot) and its `onOpen` runs. A menu without a layout
-    /// opens the one its `opens` name, the fallback's redirect.
+    /// `Menus_OpenByName` at `slot`, else its own configstring slot. A menu without a layout opens
+    /// the one its `opens` name, the fallback's redirect.
     fn open_menu(
         &mut self,
         name: &str,
@@ -552,9 +502,8 @@ impl ScriptMenus {
         }
     }
 
-    /// `Menus_Open` on a stack: the open menu loses the focus (its focused
-    /// item's `leaveFocus`) and goes under the one opening, which leaves
-    /// the stack first if it was on it (`Menus_AddToStack`).
+    /// `Menus_Open` on a stack: the open menu loses the focus and goes under the one opening, which
+    /// leaves the stack first if it was on it (`Menus_AddToStack`).
     fn push_open(&mut self, name: &str, gs: &Gamestate, out: &mut Vec<String>, depth: u32) {
         self.clear_focus(gs, out, depth);
         self.below.retain(|o| !o.name.eq_ignore_ascii_case(name));
@@ -565,9 +514,8 @@ impl ScriptMenus {
         }
     }
 
-    /// `Menus_CloseByName` on a stack: `name` leaves it, wherever it is,
-    /// and its `onClose` runs; closing the top gives the next one down
-    /// the focus.
+    /// `Menus_CloseByName` on a stack: `name` leaves it wherever it is; closing the top gives the
+    /// next one down the focus.
     fn close_named(&mut self, name: &str, gs: &Gamestate, out: &mut Vec<String>, depth: u32) {
         if depth > MAX_DEPTH {
             return;
@@ -598,9 +546,8 @@ impl ScriptMenus {
         }
     }
 
-    /// `--team` on the first menu a level offers it, `--class` likewise: a
-    /// level opens its menus again, and a server that reopens one after a
-    /// refusal gets no second answer.
+    /// `--team` and `--class` on the first menu a level offers them: a server that reopens one
+    /// after a refusal gets no second answer.
     fn auto_answer(&mut self, gs: &Gamestate) -> Option<String> {
         let sid = gs.systeminfo("sv_serverid")?;
         let open = self.open.as_ref()?;
@@ -628,8 +575,7 @@ impl ScriptMenus {
         self.answer(&r, gs)
     }
 
-    /// Esc: a drawn menu runs its `onEsc`; one without a layout answers its
-    /// `onEsc` response and closes.
+    /// A drawn menu runs its `onEsc`; one without a layout answers its `onEsc` response and closes.
     pub fn escape(&mut self, gs: &Gamestate) -> Vec<String> {
         let Some(open) = self.open.as_ref() else {
             return Vec::new();
@@ -649,8 +595,7 @@ impl ScriptMenus {
         }
     }
 
-    /// A key while a menu is up (`Menu_HandleKey`); false when the menu
-    /// does nothing with it.
+    /// `Menu_HandleKey`; false when the menu does nothing with the key.
     pub fn key(&mut self, key: MenuKey, gs: &Gamestate, out: &mut Vec<String>) -> bool {
         let Some(open) = self.open.as_ref() else {
             return false;
@@ -705,8 +650,7 @@ impl ScriptMenus {
         true
     }
 
-    /// `Menu_SetNextCursorItem` / `Prev`: the next item that takes the
-    /// focus, wrapping once.
+    /// `Menu_SetNextCursorItem` / `Prev`, wrapping once.
     fn step_focus(&mut self, next: bool, gs: &Gamestate, out: &mut Vec<String>) {
         let Some(open) = &self.open else {
             return;
@@ -725,16 +669,14 @@ impl ScriptMenus {
         }
     }
 
-    /// Whether item `it` is drawn: `WINDOW_VISIBLE`, its `dvarTest`'s
-    /// show or hide, and its `visible when` (`Item_IsVisible`).
+    /// `Item_IsVisible`: `WINDOW_VISIBLE`, its `dvarTest`'s show or hide, and its `visible when`.
     pub fn item_visible(&self, it: &LayoutItem) -> bool {
         it.dynamic_flags & WINDOW_VISIBLE != 0
             && (it.dvar_flags & 0xc == 0 || self.dvar_enabled(it, 4))
             && (it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, &Ctx(self)))
     }
 
-    /// `Item_SetFocus`'s test, for the item kinds that keep a rect: a
-    /// visible, non-decoration item that is not plain text.
+    /// `Item_SetFocus`'s test: a visible, non-decoration item that is not plain text.
     fn can_focus(&self, it: &LayoutItem) -> bool {
         it.kind != 0
             && it.static_flags & WINDOW_DECORATION == 0
@@ -742,8 +684,7 @@ impl ScriptMenus {
             && !self.greyed(it)
     }
 
-    /// `Item_SetFocus`: the old focus's `leaveFocus` (`Menu_ClearFocus`),
-    /// then item `i`'s `onFocus`.
+    /// `Item_SetFocus`: the old focus's `leaveFocus`, then item `i`'s `onFocus`.
     fn set_focus(&mut self, i: usize, gs: &Gamestate, out: &mut Vec<String>, depth: u32) {
         if depth > MAX_DEPTH {
             return;
@@ -790,12 +731,9 @@ impl ScriptMenus {
         self.run(&name, &cmds, gs, out, depth);
     }
 
-    /// Item `i` of the open menu, with that menu's name and the item's
-    /// `action`, taken before the key reaches the item: retail's
-    /// `Menu_HandleKey` holds the item pointer across `Item_HandleKey`, so
-    /// `Item_Action` runs this item's script even when the key's own
-    /// script (a list's `doubleClick` opening `joinpb_popmenu`) replaced
-    /// the menu.
+    /// Taken before the key reaches the item: retail's `Menu_HandleKey` holds the item pointer
+    /// across `Item_HandleKey`, so `Item_Action` runs this item's script even when the key's own
+    /// script (a list's `doubleClick`) replaced the menu.
     fn action_of(&self, i: usize) -> Option<Action> {
         let open = self.open.as_ref()?;
         let it = open.layout.as_ref()?.items.get(i)?;
@@ -848,10 +786,8 @@ impl ScriptMenus {
         self.capture = None;
     }
 
-    /// `Menu_HandleMouseMove`: the items under the cursor run their
-    /// `mouseEnter`, the topmost that takes the focus gets it, the ones
-    /// it left run their `mouseExit`, and a focus the cursor left with no
-    /// other taking it clears.
+    /// `Menu_HandleMouseMove`: the topmost item under the cursor that takes the focus gets it; a
+    /// focus the cursor left with no other taking it clears.
     fn hover(&mut self, size: (f32, f32), gs: &Gamestate, out: &mut Vec<String>) {
         let Some(open) = &self.open else {
             return;
@@ -907,17 +843,15 @@ impl ScriptMenus {
         }
     }
 
-    /// MOUSE1 (`Menu_HandleKey` 200): a bind waiting for its key takes
-    /// it; else the focused item under the cursor takes the key
-    /// (`Item_HandleKey`), then runs its `action`.
+    /// MOUSE1 (`Menu_HandleKey` 200): a bind waiting for its key takes it; else the focused item
+    /// under the cursor takes the key, then runs its `action`.
     pub fn click(&mut self, size: (f32, f32), gs: &Gamestate) -> Vec<String> {
         let mut out = Vec::new();
         if self.waiting.is_some() {
             self.bind_key("MOUSE1");
             return out;
         }
-        // A press while an item holds the mouse lets it go first
-        // (`Item_HandleKey`); the focus catches up with the cursor.
+        // A press while an item holds the mouse lets it go first (`Item_HandleKey`).
         if self.capture.take().is_some() {
             self.hover(size, gs, &mut out);
         }
@@ -939,8 +873,7 @@ impl ScriptMenus {
         out
     }
 
-    /// Item `it`'s rect this frame: its `rect` with its rect expressions
-    /// (`Item_Paint`; x and y off the menu's).
+    /// Its `rect` with its rect expressions (`Item_Paint`; x and y off the menu's).
     pub fn rect(&self, it: &LayoutItem, layout: &Layout) -> ([f32; 4], [i32; 2]) {
         let env = Ctx(self);
         let e = &it.exps;
@@ -1073,10 +1006,8 @@ impl ScriptMenus {
         self.nested -= 1;
     }
 
-    /// A menu's console line: the `set`s, the stat commands and the other
-    /// console commands the stock menus run; anything else (the
-    /// console's `updategamerprofile`, which 1.7's PC build does not
-    /// register) is not run.
+    /// Runs the console commands the stock menus use; anything else (the console's
+    /// `updategamerprofile`, which 1.7's PC build does not register) is dropped.
     fn exec(&mut self, line: &str) {
         if self.nested == 0 {
             self.budget = Budget::default();
@@ -1119,8 +1050,7 @@ impl ScriptMenus {
                     self.below.clear();
                     self.close();
                 }
-                // `selectStringTableEntryInDvar`: a row of the table, its
-                // column, into the dvar (`main_text`'s "did you know").
+                // `main_text`'s "did you know".
                 [cmd, table, column, name]
                     if cmd.eq_ignore_ascii_case("selectStringTableEntryInDvar") =>
                 {
@@ -1184,8 +1114,7 @@ impl ScriptMenus {
         }
     }
 
-    /// A table's entry in `column`, of a row picked off the clock
-    /// (`selectStringTableEntryInDvar` picks one at random).
+    /// Of a row picked off the clock; retail's `selectStringTableEntryInDvar` picks one at random.
     fn table_entry(&self, table: &str, column: usize) -> String {
         let Some(t) = self.tables.get(&table.to_ascii_lowercase()) else {
             return String::new();
@@ -1243,9 +1172,8 @@ impl ScriptMenus {
             "mapname" => Some(self.mapname.clone()),
             // `R_StoreWindowSettings` sets it off 4:3 (cod4-front-end.md 10).
             "widescreen" => Some(i32::from(crate::hud::cod2elem::cod4_wide_screen()).to_string()),
-            // 1.7's Graphics, Texture Settings, Sound and Reset rows
-            // grey under it (cod4-hud.md 12.6), as its `vid_restart`
-            // refuses (iw3mp.exe 0x46a1ad).
+            // 1.7's Graphics, Texture Settings, Sound and Reset rows grey under it (cod4-hud.md
+            // 12.6), as `vid_restart` refuses (iw3mp.exe 0x46a1ad).
             "sv_running" => Some(i32::from(self.listen_server).to_string()),
             // The console's `developer`, which `options_game`'s language
             // row is `visible when` (cod4-hud.md 12.6).
@@ -1254,16 +1182,15 @@ impl ScriptMenus {
         }
     }
 
-    /// The open menu closes, uncovering the one under it; no bind waits
-    /// for a key.
+    /// Uncovers the menu under it; no bind waits for a key.
     fn close(&mut self) {
         self.open = self.below.pop();
         self.waiting = None;
         self.editing = None;
     }
 
-    /// A script's `open`: `name` goes up over the open menu, which stays
-    /// under it; a menu already in the stack comes up from there.
+    /// A script's `open`: the open menu stays under `name`; one already in the stack comes up from
+    /// there.
     fn push_menu(&mut self, name: &str, gs: &Gamestate, out: &mut Vec<String>, depth: u32) {
         if !self.defs.contains_key(&name.to_ascii_lowercase()) {
             log::debug!("cod4 menu {name}: not in the zones");
@@ -1373,8 +1300,7 @@ pub(crate) fn menu_slot(gs: &Gamestate, name: &str) -> Option<u16> {
     })
 }
 
-/// The stock team and class menus' responses as `common_mp`'s menus give
-/// them (`vcod_cod4`'s `hud_assets` test pins them), for a session whose
+/// The stock team and class menus' responses as `common_mp`'s menus give them, for a session whose
 /// zones are not loaded (the headless probe).
 pub fn fallback() -> HashMap<String, ScriptMenu> {
     let menu = |name: &str, responses: &[&str], opens: &[&str]| ScriptMenu {
@@ -1431,8 +1357,7 @@ mod tests {
         gs
     }
 
-    /// The mouse reads the menu the zone gave; a script's `hide` changes
-    /// the open one's own copy.
+    /// A script's `hide` changes the open menu's own copy.
     #[test]
     fn a_mouse_move_copies_no_menu() {
         let menu = ScriptMenu {
@@ -1477,8 +1402,7 @@ mod tests {
         assert_eq!(m.opened, ["team_marinesopfor", "changeclass_marines"]);
     }
 
-    /// A second level opens the team and class menus again under its own
-    /// `sv_serverid`; the join answers them there once more.
+    /// Each under its own `sv_serverid`.
     #[test]
     fn cod4_the_join_answers_each_levels_menus() {
         let mut m = ScriptMenus::new(Join {
@@ -1512,8 +1436,7 @@ mod tests {
         assert!(m.open().is_none());
     }
 
-    /// `statset` writes the client's own stats (the class slots, 256..279)
-    /// and takes only 0 elsewhere: a server-only stat keeps its value.
+    /// The class slots, 256..279; elsewhere only 0.
     #[test]
     fn cod4_statset_writes_only_the_clients_stats() {
         let mut m = ScriptMenus::front_end();
@@ -1534,8 +1457,7 @@ mod tests {
             .collect()
     }
 
-    /// A server-sent name holding a quote and `;` stays one forwarded
-    /// `callvote`.
+    /// A name holding a quote and `;`.
     #[test]
     fn cod4_a_kicked_players_name_runs_no_command_of_its_own() {
         let mut m = ScriptMenus::front_end();
@@ -1553,7 +1475,6 @@ mod tests {
         );
     }
 
-    /// A menu `exec`'s newline ends it: nothing after it is forwarded or run.
     #[test]
     fn cod4_a_menu_exec_stops_at_its_newline() {
         let mut m = ScriptMenus::front_end();
@@ -1562,8 +1483,7 @@ mod tests {
         assert_eq!(m.take_console(), ["cmd x", "cmd y"]);
     }
 
-    /// Two items whose `onFocus` focus each other, and a menu cfg that
-    /// execs itself, both end (a hostile mod's menus).
+    /// A hostile mod's menus.
     #[test]
     fn cod4_focus_ping_pong_and_a_self_exec_end() {
         let item = |name: &str, other: &str| LayoutItem {
@@ -1594,8 +1514,7 @@ mod tests {
         assert_eq!(m.dvar("ui_loop").as_deref(), Some("1"));
     }
 
-    /// The same loops branching 50 ways at each step end too, and the next
-    /// event runs as usual.
+    /// 50 ways at each step.
     #[test]
     fn cod4_scripts_that_branch_as_they_nest_end() {
         let many = |c: Cmd| vec![c; 50];
@@ -1648,8 +1567,6 @@ mod tests {
         }
     }
 
-    /// A `setdvar` value holding a newline sets the one cvar and runs
-    /// nothing else.
     #[test]
     fn cod4_a_setdvar_newline_sets_one_cvar() {
         let mut m = ScriptMenus::front_end();

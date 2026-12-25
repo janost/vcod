@@ -1,10 +1,5 @@
-//! CoD2's shellshock records: `shock/<name>.shock` read into the 29
-//! `cg_shock_*` dvars and built into the record `play::shock` steps
-//! (docs/research/cod2-hud.md 16). The per-frame half (blend, kick, mouse,
-//! sound, `wbuttons` slowdown) is 1.1's: `CG_UpdateShellShock` (Mac
-//! 0x1d7528), `CG_DrawShellShockSavedScreenBlend` (0x1d6e64) and
-//! `CG_PerturbCamera` (0x1d6c10) run 1.1's formulas over the same 128-point
-//! kick table.
+//! CoD2's shellshock records: `shock/<name>.shock` read into the 29 `cg_shock_*` dvars and built
+//! into the record `play::shock` steps. The per-frame half is 1.1's (docs/research/cod2-hud.md 16).
 
 use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
@@ -97,15 +92,12 @@ const ROOMS: [&str; 26] = [
     "psychotic",
 ];
 
-/// The `cg_shock_volume_*` dvar feeding each `audio::alias::Channel` index
-/// (`auto, menu, weapon, voice, item, body, local, music, announcer,
-/// shellshock, auto2d`). `CG_SetShellShockParmsFromDvars` stores body,
-/// item, weapon, voice at +0x44..+0x50, so as in 1.1 the four 3D channels
-/// after `menu` are crossed.
+/// The `cg_shock_volume_*` dvar feeding each `audio::alias::Channel` index.
+/// `CG_SetShellShockParmsFromDvars` stores body, item, weapon, voice at +0x44..+0x50, so as in 1.1
+/// the four 3D channels after `menu` are crossed.
 const VOLUMES: [usize; 11] = [13, 15, 19, 18, 16, 17, 20, 21, 22, 23, 14];
 
-/// A dvar's value as `Dvar_SetFromStringFromSource` leaves it: a value
-/// outside the range is refused and the reset default stays.
+/// `Dvar_SetFromStringFromSource` refuses a value outside the range: the reset default stays.
 fn float(text: &str, d: Dvar) -> f32 {
     match d {
         Dvar::Float(def, min, max) => {
@@ -128,8 +120,7 @@ fn ms(x: f32) -> i32 {
     (x * 1000.0 + 0.5).floor() as i32
 }
 
-/// `CG_SetShellShockParmsFromDvars` (Mac 0x1d6f2a) over the 29 values in
-/// [`NAMES`] order.
+/// `CG_SetShellShockParmsFromDvars` (Mac 0x1d6f2a); `v` in [`NAMES`] order.
 pub fn from_values(v: &[String]) -> ShockParams {
     let f = |i: usize| float(&v[i], NAMES[i].1);
     let period = f(2);
@@ -164,9 +155,8 @@ pub fn from_values(v: &[String]) -> ShockParams {
     }
 }
 
-/// `CG_LoadShellShockDvars` (Mac 0x1d6d88): `shock/<name>.shock`, or
-/// `shock/default.shock` when that cannot be opened; `None` when neither
-/// opens or the file leaves a dvar out.
+/// `CG_LoadShellShockDvars` (Mac 0x1d6d88): falls back to `shock/default.shock`; `None` when
+/// neither opens or the file leaves a dvar out.
 pub fn load(fs: &Pk3Fs, name: &str) -> Option<ShockParams> {
     let path = format!("shock/{name}.shock");
     let (path, bytes) = match fs.read(&path) {
@@ -191,8 +181,7 @@ pub fn load(fs: &Pk3Fs, name: &str) -> Option<ShockParams> {
     }
 }
 
-/// The record of the 29 dvars at their `CG_RegisterDvars` defaults, what
-/// `cg_shellshock <duration>` plays before any file loaded.
+/// What `cg_shellshock <duration>` plays before any file loaded.
 pub fn defaults() -> ShockParams {
     let v: Vec<String> = NAMES
         .iter()
@@ -205,28 +194,21 @@ pub fn defaults() -> ShockParams {
     from_values(&v)
 }
 
-/// A CoD2 session's shellshock state: records by configstring name,
-/// loaded from `shock/`.
 pub fn state() -> ShellShock {
     ShellShock::with_loader(load, defaults)
 }
 
-/// `player_breath_hold_time`, `player_breath_snd_lerp` and
-/// `player_breath_snd_delay` at their registered defaults (`BG_RegisterDvars`, Mac
-/// 0x694d4: 4.5, 2 and 1).
+/// `player_breath_hold_time`, `player_breath_snd_lerp` and `player_breath_snd_delay` at their
+/// defaults (`BG_RegisterDvars`, Mac 0x694d4).
 const BREATH_HOLD_S: f32 = 4.5;
 const BREATH_SND_LERP: f32 = 2.0;
 const BREATH_SND_DELAY_S: f32 = 1.0;
 /// `pm_flags` 0x4000: the breath is held (cod2-movement.md 19).
 pub const PMF_BREATH: i32 = 0x4000;
 
-/// The hold-breath sounds and mix `CG_AddPlayerWeapon` (Mac 0x1d9c8e)
-/// plays for the view weapon each frame: `cg + 0x2cd00` (ms into the hold,
-/// -1 off it), `0x2cd04` (the breath in's length), `0x2cd08` (ms until a
-/// breath may play again) and `0x2cd0c` (the mix's fraction), set back by
-/// `CG_HoldBreathInit` (Mac 0x1d7ddc). The mix is `hold_breath.shock`'s
-/// eleven volumes (`cgs + 0x23284`, built at the gamestate), each `(v - 1)
-/// * f + 1`, at channel priority 1.
+/// The hold-breath sounds and mix of `CG_AddPlayerWeapon` (Mac 0x1d9c8e), reset by
+/// `CG_HoldBreathInit` (Mac 0x1d7ddc). The mix is `hold_breath.shock`'s eleven volumes, each `(v -
+/// 1) * f + 1`, at channel priority 1.
 pub struct HoldBreath {
     held_ms: i32,
     in_ms: i32,
@@ -268,14 +250,13 @@ impl HoldBreath {
         };
     }
 
-    /// The breath in's length off the sound system
-    /// (`CG_PlayClientSoundAlias`' return), once it started.
+    /// The breath in's length off the sound system, once it started.
     pub fn set_in_ms(&mut self, ms: i32) {
         self.in_ms = ms;
     }
 
-    /// One frame of `ms` (`cg.frametime`) with `pm_flags` 0x4000 `held`.
-    /// `volumes` is the record's eleven in channel order.
+    /// `ms` is `cg.frametime`, `held` `pm_flags` 0x4000; `volumes` is the record's eleven in
+    /// channel order.
     pub fn step(&mut self, held: bool, ms: i32, volumes: Option<[f32; 11]>) -> BreathFrame {
         let mut out = BreathFrame::default();
         if self.delay_ms > 0 {
@@ -322,8 +303,7 @@ impl HoldBreath {
         out
     }
 
-    /// `hold_breath.shock`'s volumes; `CG_RegisterGraphics` makes a missing
-    /// file a `Com_Error`, vcod a silent mix.
+    /// `CG_RegisterGraphics` makes a missing file a `Com_Error`, vcod a silent mix.
     pub fn volumes(&mut self, fs: &Pk3Fs) -> Option<[f32; 11]> {
         self.record
             .get_or_insert_with(|| load(fs, "hold_breath"))
@@ -332,9 +312,8 @@ impl HoldBreath {
     }
 }
 
-/// Configstring `CS_SHELLSHOCKS + i` names shock `i` (1..15); slot 0 is
-/// the console's (`CG_RegisterGraphics`, Mac 0x143c4a: `CL_GetConfigString(i
-/// + 0x48e)`).
+/// Configstring `CS_SHELLSHOCKS + i` names shock `i` (1..15); slot 0 is the console's
+/// (`CG_RegisterGraphics`, Mac 0x143c4a).
 pub const CS_SHELLSHOCKS: usize = 0x48e;
 
 #[cfg(test)]
@@ -372,8 +351,7 @@ mod tests {
         cg_shock_mouse_sensitivityscale \"0.5\"\n\
         cg_shock_mouse_fadeTime \"2\"\n";
 
-    /// `iw_07.iwd`'s `shock/default.shock`, the one stock MP's
-    /// `_shellshock.gsc` plays, through the record builder.
+    /// `iw_07.iwd`'s `shock/default.shock`, the one stock MP's `_shellshock.gsc` plays.
     #[test]
     fn default_shock_builds_retails_record() {
         let names = NAMES.map(|(n, _)| n);
@@ -398,8 +376,6 @@ mod tests {
         assert_eq!(p.mouse_fade_ms, 2000);
     }
 
-    /// A value outside its dvar's range keeps the default; a 0.001 s
-    /// period kicks once a millisecond.
     #[test]
     fn out_of_range_values_keep_the_default() {
         let mut v: Vec<String> = NAMES.iter().map(|_| "0".to_string()).collect();
@@ -414,8 +390,7 @@ mod tests {
         assert_eq!(p.fade_in_ms, 250);
     }
 
-    /// `cg_shellshock <duration>` before any file plays the registered
-    /// dvars: CoD2's 29, not 1.1's 27.
+    /// The registered dvars are CoD2's 29, not 1.1's 27.
     #[test]
     fn the_console_shock_takes_cod2s_defaults() {
         let d = defaults();
@@ -433,10 +408,6 @@ mod tests {
         assert!(s.command(&fs, &[], 0).is_err());
     }
 
-    /// A hold breathes in, the heartbeat comes once the breath in has run,
-    /// the mix eases in at 2 a second; a let-go inside the hold time
-    /// breathes out, one past it gasps, and the second breath waits out the
-    /// 1 s delay.
     #[test]
     fn the_breath_hold_breathes_and_mixes() {
         let vols = Some([0.5; 11]);
@@ -477,7 +448,6 @@ mod tests {
         assert_eq!(b.step(true, 100, None).volumes, None);
     }
 
-    /// Every stock `.shock` in the install parses.
     #[test]
     fn stock_shock_files_load() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

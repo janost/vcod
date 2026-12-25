@@ -1,7 +1,5 @@
-//! The view from a United Offensive vehicle seat: where `CG_VehicleView`
-//! (uo cgame 0x30040810) puts the camera off the posed vehicle's tags, the
-//! gunner's view held on its gun, and a four-wheel's riders turned with it
-//! (0x30040580). docs/research/coduo-vehicles.md, 5.
+//! The view from a United Offensive vehicle seat: `CG_VehicleView` (uo cgame 0x30040810) and the
+//! riders a four-wheel turns with it (0x30040580). docs/research/coduo-vehicles.md, 5.
 
 use crate::fx::sim::TagPose;
 use glam::{Mat3, Vec3};
@@ -31,12 +29,9 @@ impl Seat {
         self.kind == 1 && self.pos == 3
     }
 
-    /// The field of view in a seat that draws no gun (`CG_AddViewWeapon`
-    /// 0x30046570 draws one only for the jeep passenger), `None` for that
-    /// one (0x3003ffc0): the driver's sight on a
-    /// weapon with one closes toward 70 by the sight's fraction; every other
-    /// seat but the jeep passenger's keeps `cg_fov` (the passenger zooms
-    /// with its own weapon, as on foot).
+    /// The field of view in a seat that draws no gun, `None` for the jeep passenger, whose own
+    /// weapon zooms as on foot (0x30046570, 0x3003ffc0). The driver's sight closes toward 70 by the
+    /// sight's fraction.
     pub fn fov(&self, cg_fov: f32, frac: f32, weapon_has_sight: bool) -> Option<f32> {
         if self.own_weapon() {
             return None;
@@ -86,26 +81,21 @@ pub struct GunnerEye {
     pub time_ms: i32,
 }
 
-/// The firing shake's phase at `cg.time`: a 100 ms triangle, 0 to 1 and
-/// back (`cg.time % 100` folded at 50, times 0.02 at 0x3007c2b8).
+/// A 100 ms triangle at `cg.time`, 0 to 1 and back (0x3007c2b8).
 pub fn shake_phase(time_ms: i32) -> f32 {
     let m = time_ms % 100;
     let m = if m > 50 { 100 - m } else { m };
     m as f32 * 0.02
 }
 
-/// Whether the gunner's view shakes: `cg.snap`'s playerstate fires
-/// (`EF_FIRING`, UO's 0x200) and the vehicle's `animMovetype` (es +0xe4)
-/// reads 0 (0x30040ae3..0x30040afa). The gunner's think writes 1 there at
-/// an overheat and 0 once it cools, over the 2 and 6 the seats leave, so
-/// a crewed vehicle shakes only after its gun has overheated once.
+/// `cg.snap`'s playerstate fires and the vehicle's `animMovetype` reads 0 (0x30040ae3..0x30040afa).
+/// The seats leave 2 and 6 there and only an overheat's end writes 0, so a crewed vehicle shakes
+/// only after its gun has overheated once.
 pub fn gunner_shakes(ps_eflags: i32, vehicle_anim_movetype: i32) -> bool {
     ps_eflags & vcod_common::net::flags::EF_FIRING != 0 && vehicle_anim_movetype == 0
 }
 
-/// `sin(2.334 * 2pi t) * cos(3.198 * 2pi t)` of `t` in seconds (0x3004d200,
-/// the constants pushed at 0x30040d08): the shake's yaw wander, a quarter
-/// of a degree at most.
+/// 0x3004d200, the constants pushed at 0x30040d08: a quarter of a degree at most.
 fn shake_yaw(time_ms: i32) -> f32 {
     let t = f64::from(time_ms as f32) / 1000.0 * std::f64::consts::TAU;
     let a = f64::from(f32::from_bits(0x4015_6417));
@@ -113,9 +103,8 @@ fn shake_yaw(time_ms: i32) -> f32 {
     ((a * t).sin() * (b * t).cos()) as f32 * 0.25
 }
 
-/// The gunner's eye lag: the turn sway (0x30015ca0) run once a frame off a
-/// copy of the predicted playerstate holding `thompson_MP`, at scale 2,
-/// on state of its own (0x300dc9dc..0x300dca00) that no seat change resets.
+/// The turn sway (0x30015ca0) off a copy of the predicted playerstate holding `thompson_MP`, at
+/// scale 2, on state of its own (0x300dc9dc..0x300dca00) that no seat change resets.
 #[derive(Default)]
 pub struct GunnerSway {
     st: vcod_common::pmove::aim::AimState,
@@ -123,8 +112,7 @@ pub struct GunnerSway {
 }
 
 impl GunnerSway {
-    /// Steps the sway to `time_ms` (`cg.frametime` since the last call) and
-    /// returns its offset.
+    /// `time_ms` is `cg.time`.
     pub fn step(
         &mut self,
         ps: &vcod_common::pmove::PlayerState,
@@ -142,11 +130,9 @@ impl GunnerSway {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SeatCamera {
     pub pos: Vec3,
-    /// Pitch and roll the refdef takes from the gun instead of the view,
-    /// degrees, wire convention (the gunner).
+    /// Pitch and roll the refdef takes from the gun instead of the view, degrees, wire convention.
     pub gun_pitch_roll: Option<[f32; 2]>,
-    /// The view the client's own angles snap to (trap 0xf7), pitch and
-    /// yaw degrees: the gunner's view put back on its gun.
+    /// The view the client's own angles snap to (trap 0xf7), pitch and yaw degrees.
     pub snap: Option<[f32; 2]>,
     /// Degrees the gunner's firing shake adds to the drawn yaw.
     pub yaw_shake: f32,
@@ -154,10 +140,9 @@ pub struct SeatCamera {
     pub trace_from: Vec3,
 }
 
-/// `CG_VehicleView` (0x30040810) without its trace. `view` is the
-/// predicted view, wire degrees; `frac` the sight's fraction; `tag` poses a
-/// tag of the vehicle as drawn this frame; `origin` its drawn origin;
-/// `gunner` the gunner's sway and shake, read in seat 2 only.
+/// `CG_VehicleView` (0x30040810) without its trace. `view` is the predicted view, wire degrees;
+/// `frac` the sight's fraction; `origin` the vehicle's drawn origin; `gunner` is read in seat 2
+/// only.
 pub fn camera(
     seat: Seat,
     view: [f32; 3],
@@ -251,10 +236,9 @@ pub fn camera(
     out(t.origin + rotated)
 }
 
-/// The end of `CG_VehicleView`: a ±8 box from `trace_from` to the camera
-/// under mask 0x211, retraced under 0x11 when it started in a 0x200 brush;
-/// a hit stops the camera there, `(1 - fraction) * 32` higher, and a second
-/// trace from the start brings it back inside.
+/// The end of `CG_VehicleView`: a ±8 box from `trace_from` to the camera, retraced under 0x11 when
+/// it started in a 0x200 brush; a hit lifts the camera `(1 - fraction) * 32`, and a second trace
+/// from the start brings it back inside.
 pub fn clip(cam: &SeatCamera, trace: &mut dyn FnMut(Vec3, Vec3, u32) -> (f32, Vec3, bool)) -> Vec3 {
     let (mut fraction, mut end, startsolid) = trace(cam.trace_from, cam.pos, 0x211);
     if startsolid {
@@ -268,8 +252,7 @@ pub fn clip(cam: &SeatCamera, trace: &mut dyn FnMut(Vec3, Vec3, u32) -> (f32, Ve
     end
 }
 
-/// The seat the newest snapshot's playerstate sits in, with its vehicle's
-/// entity number and angles; `None` on foot or off a UO server.
+/// `None` on foot or off a UO server.
 pub fn of_snapshot(
     p: &vcod_common::net::protocol::Cod1Wire,
     s: &vcod_common::net::snapshot::Snapshot,
@@ -292,11 +275,9 @@ pub fn of_snapshot(
     Some((seat, num, ent.angles(p)))
 }
 
-/// Whether the body the view rides draws in its seat (cgame 0x3003392b,
-/// first person): never in a tank's seat 1 (nobody's is) or its gunner's
-/// seat, never in a four-wheel's seats 2 and 3, and in a four-wheel's
-/// other seats only with the sight up, which is when the view leaves the
-/// seat for the chase camera. `frac` is the predicted `fWeaponPosFrac`.
+/// cgame 0x3003392b, first person: never in a tank's seats 1 and 2 nor a four-wheel's 2 and 3; in a
+/// four-wheel's others only with the sight up, when the view leaves the seat for the chase camera.
+/// `frac` is the predicted `fWeaponPosFrac`.
 pub fn own_body_drawn(seat: Seat, frac: f32) -> bool {
     match seat.class {
         CLASS_FOUR_WHEEL => !matches!(seat.pos, 2 | 3) && frac != 0.0,
@@ -305,12 +286,9 @@ pub fn own_body_drawn(seat: Seat, frac: f32) -> bool {
     }
 }
 
-/// Whether the frame adds [`own_body`] to the snapshot pair. The cgame adds
-/// `cg.predictedPlayerEntity` under `pm_flags` 0x50000, the own view or a
-/// followed client's copied frame (1.1 0x3001bd00), posed and not drawn
-/// in first person (0x30028210), so `playFxOnTag` finds its tags
-/// (docs/research/cod11-events-and-fx.md, `playFxOnTag`). A UO seat that
-/// draws its body adds it too; a followed one in a seat does not.
+/// Whether the frame adds [`own_body`]: the cgame poses `cg.predictedPlayerEntity` under `pm_flags`
+/// 0x50000 (1.1 0x3001bd00), undrawn in first person (0x30028210), so `playFxOnTag` finds its tags.
+/// A followed body in a seat is not added.
 pub fn adds_view_body(pm_flags: i32, seat_body: bool, following: bool) -> bool {
     use vcod_common::net::flags::{PMF_FOLLOW, PMF_OWN_VIEW};
     if seat_body {
@@ -320,11 +298,8 @@ pub fn adds_view_body(pm_flags: i32, seat_body: bool, following: bool) -> bool {
     }
 }
 
-/// The entity `BG_PlayerStateToEntityState` (game 0x28004, the cgame's
-/// `cg.predictedPlayerEntity`) makes of a playerstate, enough for
-/// `entities::build_instances` to pose it: the body, the anims, the
-/// weapon, the lean and the body's pitches, and the seat packed into
-/// `surfType` with the vehicle in `otherEntityNum`.
+/// `BG_PlayerStateToEntityState` (game 0x28004), enough for `entities::build_instances` to pose it,
+/// with the seat packed into `surfType` and the vehicle in `otherEntityNum`.
 pub fn own_body(
     p: &vcod_common::net::protocol::Cod1Wire,
     ps: &vcod_common::net::msg::PlayerState,
@@ -387,11 +362,9 @@ pub fn axis_to_angles(axis: [Vec3; 3]) -> [f32; 3] {
     [pitch, yaw, roll]
 }
 
-/// 0x30040580: a four-wheel's riders but the gunner and the passenger with
-/// its own weapon have their view turned with the vehicle, frame to frame:
-/// the pitch while `fWeaponPosFrac` is 0, the yaw while `eFlags` 0x200000
-/// (the mount's look-along-the-hull flag) is set. The roll it writes is
-/// [`seat_roll`].
+/// 0x30040580: all riders but the gunner and the passenger with its own weapon have their view
+/// turned with the vehicle: the pitch while `fWeaponPosFrac` is 0, the yaw while `eFlags` 0x200000
+/// (look along the hull) is set.
 #[derive(Default)]
 pub struct FourWheelTurn {
     /// The vehicle's axis last frame.
@@ -404,8 +377,7 @@ impl FourWheelTurn {
         self.prev = None;
     }
 
-    /// The view turned by the vehicle's turn since the last call, pitch and
-    /// yaw degrees; `None` when nothing is written.
+    /// Pitch and yaw degrees; `None` when nothing is written.
     pub fn step(
         &mut self,
         view: [f32; 3],
@@ -426,11 +398,8 @@ impl FourWheelTurn {
     }
 }
 
-/// The roll 0x30040580 writes into the predicted `viewangles[2]` for the
-/// riders [`FourWheelTurn`] turns, degrees: the view as it stood before the
-/// turn, taken into the vehicle's frame (`view * vehicleAxis^T`), its
-/// `AxisToAngles` roll negated (0x30040770..0x3004078e). Looking along the
-/// hull it is the hull's roll; looking back, its opposite.
+/// The roll 0x30040580 writes into the predicted `viewangles[2]`, degrees: the view before the
+/// turn, taken into the vehicle's frame, its roll negated (0x30040770..0x3004078e).
 pub fn seat_roll(view: [f32; 3], vehicle_angles: [f32; 3]) -> f32 {
     let v = mat(angles_to_axis_msvc(view).map(Vec3::from));
     let cur = mat(angles_to_axis_msvc(vehicle_angles).map(Vec3::from));
@@ -501,9 +470,7 @@ mod tests {
         }
     }
 
-    /// A tank driver at the hip looks from the chase camera, orbiting
-    /// `tag_turret` by the view: turned half round, the camera swings to
-    /// the turret's other side.
+    /// The camera orbits `tag_turret` by the view.
     #[test]
     fn a_tank_driver_rides_the_chase_camera() {
         let seat = Seat {
@@ -554,8 +521,7 @@ mod tests {
         assert_eq!(sighted.pos, Vec3::new(5.0, 6.0, 7.0));
     }
 
-    /// The gunner's eye is `tag_secondary_view`, its pitch the gun's, and a
-    /// view off the gun's pitch snaps to the gun.
+    /// The eye is `tag_secondary_view`.
     #[test]
     fn the_gunner_looks_along_its_gun() {
         let seat = Seat {
@@ -592,9 +558,7 @@ mod tests {
         assert!((p + 10.0).abs() < 1e-3 && (y - 45.0).abs() < 1e-3);
     }
 
-    /// Firing, the gunner's eye backs along the gun by up to half a unit on
-    /// a 100 ms triangle and its pitch lifts by up to half a degree; the
-    /// sway moves it along the gun's left and down its up.
+    /// Up to half a unit back along the gun and half a degree up, on a 100 ms triangle.
     #[test]
     fn the_gunner_shakes_and_sways_on_its_gun() {
         assert_eq!(
@@ -629,8 +593,7 @@ mod tests {
         assert!(!gunner_shakes(0, 0));
     }
 
-    /// Retail draws a jeep driver's own body only with the sight up (the
-    /// chase camera), never a tank driver's or gunner's.
+    /// Only a jeep driver's, with the sight up (the chase camera).
     #[test]
     fn the_own_body_draws_where_the_view_leaves_the_seat() {
         let seat = |pos, class| Seat {
@@ -647,8 +610,8 @@ mod tests {
         assert!(own_body_drawn(seat(1, CLASS_ARTILLERY), 0.0));
     }
 
-    /// The jeep capture's driver, rebuilt as the entity other clients see:
-    /// seat 1 of a four-wheel in `surfType`, the jeep in `otherEntityNum`.
+    /// The jeep capture's driver: seat 1 of a four-wheel in `surfType`, the jeep in
+    /// `otherEntityNum`.
     #[test]
     fn the_own_body_carries_the_seat() {
         use vcod_common::net::protocol::PROTOCOL_V22;
@@ -700,7 +663,6 @@ mod tests {
         assert!(at.z > 0.0);
     }
 
-    /// A jeep turning 10 degrees left turns the driver's view with it.
     #[test]
     fn a_four_wheel_turns_its_riders() {
         let mut t = FourWheelTurn::default();
@@ -719,9 +681,7 @@ mod tests {
         assert_eq!(y, 30.0);
     }
 
-    /// The rider's view rolls with the hull it looks along: the hull's roll
-    /// straight ahead, its opposite looking back, its pitch looking aside,
-    /// nothing on a level hull.
+    /// The hull's roll straight ahead, its opposite looking back, its pitch looking aside.
     #[test]
     fn a_four_wheel_rolls_its_riders_with_the_hull() {
         let near = |a: f32, b: f32| (a - b).abs() < 1e-3;

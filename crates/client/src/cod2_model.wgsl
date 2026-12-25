@@ -1,16 +1,8 @@
-// CoD2's model techniques (docs/research/cod2-materials.md 9.2, 9.4), shared
-// by dynamic_model.wgsl and viewmodel.wgsl, which declare `LightSet`,
-// `light_float` and the samplers. The drawn stage comes through accessors
-// the includer defines (stage_uniform.wgsl's over group 3,
-// stage_record.wgsl's over the tables): `stage_skip(i)` (StageParams' tcGen vector slot `i`),
-// `map_normal`, `map_spec` and `map_detail` (its maps sampled as
-// `sample_image` samples, flat, black and grey where the material has
-// none), `specularity` (`$specularity` through the linear clamp sampler),
-// and deform.wgsl's `deform_kind`. A CoD4 map's reflection probes are
-// `ent_probes` (one cube per layer, entity_material::EntityMaterials::
-// set_probes; an entity's set names its layer), the model lighting volume
-// `ent_volume`, CoD2's weight cubes `grid_weights`. A probe light set is
-// cod2_light::probe_set's; every direction here is world space.
+// CoD2's and CoD4's model techniques (cod2-materials.md 9.2, 9.4, cod4-world.md 3.2), shared by
+// dynamic_model.wgsl and viewmodel.wgsl; every direction is world space. The includer gives the
+// light set, `stage_skip(i)` (StageParams' tcGen vector slot `i`), `map_normal`, `map_spec` and
+// `map_detail` (flat, black and grey where the material has none), `specularity` (through the
+// linear clamp sampler) and `deform_kind`.
 
 // renderer::STAGE_FLAG_COD2_*: an `lprobe*` stage lit per pixel and its
 // `_a`, `_s`, `_dtl` and `_scroll` switches; an `objective_base` stage
@@ -24,12 +16,8 @@ const F_OBJECTIVE: u32 = 2147483648u;
 // stage (cod4_flag.wgsl), whose sun takes |N.L|
 const COD4_FLAG: u32 = 3u;
 
-// CoD2's light grid probe (cod2-materials.md 9.2), as cod2_light::probe_set
-// packs it: the normal turned into the basis frame and pushed onto the
-// cube's face along its longest axis, each axis eased by 3t^2 - 2t^3,
-// weights the eight corner colours (lightGridColorsR0..B1). No clamp, as
-// the shader has none. What `$lightgridweights0`/`1` hold; the per-pixel
-// probe reads those (`probe_grid_cubes`), the per-vertex fallbacks this.
+// CoD2's light grid probe (cod2-materials.md 9.2), what `$lightgridweights0`/`1` hold: the
+// per-vertex fallback of `probe_grid_cubes`.
 // @region probe_grid
 fn probe_grid(ls: LightSet, n: vec3<f32>) -> vec3<f32> {
     let r = n.x * vec3<f32>(0.81649658, -0.40824829, -0.40824829)
@@ -57,16 +45,14 @@ fn probe_colours(ls: LightSet, w0: vec4<f32>, w1: vec4<f32>) -> vec3<f32> {
     );
 }
 
-// The probe plus the sun's diffuse by its visibility: `ambient` is the
-// sun's colour times it (lightColor0 * .a), light 1's `diffuse` the unit
-// vector toward the sun (lightPosition0).
+// The probe plus the sun's diffuse: `ambient` is the sun's colour times its visibility (lightColor0
+// * .a), light 1's `diffuse` the unit vector toward it (lightPosition0).
 fn probe_lighting(ls: LightSet, n: vec3<f32>) -> vec3<f32> {
     return probe_lighting_sided(ls, n, false, 1.0);
 }
 
-// `two_sided`: `Phong_DoubleSidedDiffuseLighting` (lib/lightprobe_flag.hlsl),
-// the sun's `N.L` taken by its size. `dyn` is the screen's dynamic shadow
-// at the pixel, which the sun's visibility takes.
+// `two_sided`: `Phong_DoubleSidedDiffuseLighting` (lib/lightprobe_flag.hlsl). `dyn` is the screen's
+// dynamic shadow at the pixel.
 fn probe_lighting_sided(ls: LightSet, n: vec3<f32>, two_sided: bool, dyn: f32) -> vec3<f32> {
     return probe_grid(ls, n) + probe_sun(ls, n, two_sided, dyn);
 }
@@ -80,12 +66,8 @@ fn probe_sun(ls: LightSet, n: vec3<f32>, two_sided: bool, dyn: f32) -> vec3<f32>
     return ls.ambient.rgb * dyn * max(n_dot_l, 0.0);
 }
 
-// `Flap` (lib/flag.hlsl): three sine waves travelling over the texcoords
-// at `game_time` seconds (gameTime.w) push the vertex along its normal by
-// up to 5 * 2.44 units times the vertex alpha, and tilt the normal by the
-// waves' slope along the tangent and binormal. The colour it hands on is
-// the vertex's red, blue, green with alpha 1. Model space in, model space
-// out.
+// `Flap` (lib/flag.hlsl, cod2-materials.md 9.7) at `game_time` seconds (gameTime.w), in model
+// space. The colour it hands on is the vertex's red, blue, green with alpha 1.
 struct Flapped {
     pos: vec3<f32>,
     normal: vec3<f32>,
@@ -114,9 +96,8 @@ fn cod2_flap(p: vec3<f32>, n: vec3<f32>, t: vec3<f32>, b: vec3<f32>, uv: vec2<f3
 }
 
 // @end probe_grid
-// The texcoords `TexScroll` (lib/texscroll.hlsl) gives a `_scroll`
-// technique at the material clock `game_time` seconds: t falls by its
-// fraction (gameTime.z).
+// `TexScroll` (lib/texscroll.hlsl), a `_scroll` technique at `game_time` seconds: t falls by the
+// clock's fraction (gameTime.z).
 fn cod2_scroll(uv: vec2<f32>, flags: u32, game_time: f32) -> vec2<f32> {
     if ((flags & F_COD2_SCROLL) != 0u) {
         return vec2<f32>(uv.x, uv.y - fract(game_time));
@@ -124,9 +105,8 @@ fn cod2_scroll(uv: vec2<f32>, flags: u32, game_time: f32) -> vec2<f32> {
     return uv;
 }
 
-// `Normal_VertexSetup`'s three vectors from the unit normal, tangent and
-// binormal: N - T - B, 2T and 2B, so the normal map's (x, y) gives
-// n0 + x t2 + y b2 = N + (2x - 1)T + (2y - 1)B.
+// `Normal_VertexSetup`: N - T - B, 2T and 2B, so the normal map's (x, y) gives n0 + x t2 + y b2 = N
+// + (2x - 1)T + (2y - 1)B.
 struct Cod2Frame {
     n0: vec3<f32>,
     t2: vec3<f32>,
@@ -137,31 +117,21 @@ fn cod2_frame(n: vec3<f32>, t: vec3<f32>, b: vec3<f32>) -> Cod2Frame {
     return Cod2Frame(n - t - b, 2.0 * t, 2.0 * b);
 }
 
-// `ProbeLighting` (lib/lightprobe.hlsl): the two weight cubes
-// (`$lightgridweights0` and `1`, vcod_cod2::lightgrid::weight_cubes, built
-// as retail's `Image_GetLightGridWeightsForVector` Mac 0xfc8d4 fills them:
-// layers 0 and 1, one level, read through the linear clamp sampler) at the
-// world normal weight the corner colours.
+// `ProbeLighting` (lib/lightprobe.hlsl): the weight cubes (`Image_GetLightGridWeightsForVector`,
+// Mac 0xfc8d4) at the world normal weight the corner colours.
 fn probe_grid_cubes(ls: LightSet, n: vec3<f32>) -> vec3<f32> {
     let w0 = textureSampleLevel(grid_weights, s_lin_clamp, n, 0, 0.0);
     let w1 = textureSampleLevel(grid_weights, s_lin_clamp, n, 1, 0.0);
     return probe_colours(ls, w0, w1);
 }
 
-// `lprobe*.hlsl`'s ps_main (lib/lightprobe.hlsl): the colour map (plus the
-// detail map) times the vertex colour, lit by the probe at the normal
-// mapped normal and the sun's diffuse, plus the sun's specular off the
-// specular map under `_s`; alpha the diffuse alpha under `_a`, else 1.
-// `half_angle` is the vertex's eye plus sun half vector; the light set's
-// colours carry identityLight. The view weapon reads no dynamic shadow
-// (its sample reads lit).
+// `lprobe*.hlsl`'s ps_main. `half_angle` is the vertex's eye plus sun half vector; the light set's
+// colours carry identityLight. The view weapon reads no dynamic shadow.
 fn cod2_probe(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32) -> vec4<f32> {
     return cod2_probe_sided(ls, tex, vcol, uv, fr, half_angle, flags, false, 1.0, vec3<f32>(0.0));
 }
 
-// [`cod2_probe`] with the flag techniques' two-sided sun (`two_sided`) and
-// the screen's dynamic shadow `dyn` on the sun's visibility
-// (`lightColor0.a * tex2Dproj( dynamicShadowSampler, screenCoords )`). A
+// [`cod2_probe`] with the flag techniques' two-sided sun and the screen's dynamic shadow `dyn`. A
 // CoD4 set takes [`cod4_model`], `eye` the eye in the world.
 fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32, two_sided: bool, dyn: f32, eye: vec3<f32>) -> vec4<f32> {
     if (ls.ambient.w < -1.5) {
@@ -169,9 +139,8 @@ fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>
     }
     let cl = flags & F_CLAMP;
     var diffuse = tex;
-    // a probe stage's detailScale rides the sky's unused eye offset; the
-    // detail, specular and specularity maps are read only where the
-    // technique reads them (`lprobe.pse` fetches neither)
+    // a probe stage's detailScale rides the sky's unused eye offset; a map is read only where the
+    // technique reads it
     if ((flags & F_COD2_DETAIL) != 0u) {
         let detail = map_detail(uv * stage_skip(4u).xy, 0u);
         diffuse = vec4<f32>(diffuse.rgb + detail.rgb - 0.5, diffuse.a);
@@ -197,10 +166,8 @@ fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>
     return vec4<f32>(diffuse.rgb * light + sun_spec, a);
 }
 
-// `objective_base.hlsl`: the colour map's luminance plus a half under a
-// colour swinging between its two constants with the facing (the view
-// space normal's z toward the eye) and the clock's fraction; the colour
-// map's alpha. Unlit, unfogged.
+// `objective_base.hlsl`: unlit and unfogged, the colour swinging with the facing (the normal's z
+// toward the eye) and the clock's fraction.
 fn objective_colour(tex: vec4<f32>, n: vec3<f32>, fwd: vec3<f32>, game_time: f32) -> vec4<f32> {
     let lum = dot(vec3<f32>(0.333), tex.rgb);
     let facing = -dot(normalize(n), fwd);
@@ -209,15 +176,12 @@ fn objective_colour(tex: vec4<f32>, n: vec3<f32>, fwd: vec3<f32>, game_time: f32
     return vec4<f32>(c, tex.a);
 }
 
-// A CoD4 entity's set (entity_light::pack_cod4, cod4-world.md 3.3): the
-// sun's colour in the ambient (w -2), light 0's pos the unit vector toward
-// the sun with identityLight in w, light 0's diffuse.y its reflection
-// probe's layer and .zw its block's centre in `ent_volume`
-// (`baseLightingCoords`).
+// A CoD4 entity's set (entity_light::pack_cod4, cod4-world.md 3.3): the sun's colour in the ambient
+// (w -2), light 0's pos the unit vector toward the sun with identityLight in w, light 0's diffuse.y
+// its reflection probe's layer and .zw its block's centre in `ent_volume` (`baseLightingCoords`).
 
-// The frame's entity model lighting volume, `ent_volume`
-// (entity_material::Cod4Volume, 1.7's `modelLightingSampler`): a 4 x 4 x 4
-// block per lit model, R, G, B and the primary light's weight.
+// `ent_volume` (1.7's `modelLightingSampler`): a 4 x 4 x 4 block per lit model, R, G, B and the
+// primary light's weight.
 
 // `lightingLookupScale` for the entity volume: 1.5 texels across, down and
 // deep (entity_light::COD4_VOLUME_ROWS, cod4-world.md 3.2).
@@ -230,13 +194,8 @@ fn cod4_block(ls: LightSet, q: vec3<f32>) -> vec4<f32> {
     return textureSampleLevel(ent_volume, s_lin_clamp, at, 0.0);
 }
 
-// Field `j` (0 to 19) of a light, its vec4s in order: the including
-// shader's `light_float` (float `i`, 4 or past, of the set being drawn:
-// light (i - 4) / 20's field (i - 4) % 20) picks the light. It reads the
-// light by a run-time index straight from the buffer or the uniform: on a
-// set copied by value that index put the whole set in scratch memory, and
-// constant picks held it in every register, on RADV (cod4-client-perf.md
-// 44).
+// Field `j` (0 to 19) of a light, for the includer's `light_float`, which indexes the buffer: a set
+// copied by value goes to scratch memory on RADV (cod4-client-perf.md 44).
 fn ent_light_float(l: EntLight, j: u32) -> f32 {
     var v: vec4<f32>;
     switch (j / 4u) {
@@ -249,9 +208,8 @@ fn ent_light_float(l: EntLight, j: u32) -> f32 {
     return v[j % 4u];
 }
 
-// A spot or omni light's attenuation (entity_light::pack_cod4: its row's
-// texels from float 104, the count in light 4's atten.w) at `u`, as the
-// 1-high image's linear filter reads it, clamped; white without a row.
+// A spot or omni light's attenuation row (entity_light::pack_cod4: from float 104, the count in
+// light 4's atten.w), read as a linear filter does; white without a row.
 fn cod4_attenuation(ls: LightSet, u: f32) -> vec3<f32> {
     let n = u32(ls.lights[4].atten.w);
     if (n == 0u) {
@@ -269,22 +227,9 @@ fn cod4_rgb(f: f32) -> vec3<f32> {
     return vec3<f32>(vec3<u32>(rgb & 255u, (rgb >> 8u) & 255u, rgb >> 16u)) / 255.0;
 }
 
-// CoD4's `lp_*` model techniques on an entity (cod4-world.md 3.2, 3.3,
-// 3.5), as cod2_world.wgsl's `fs_cod4_model` on a static model: the
-// colour map (plus the detail map) times the vertex colour, lit by the
-// block read along the normal mapped normal pushed onto its faces by its
-// longest axis at twice its colour, plus the primary light by the
-// block's alpha (its visibility) on the diffuse `N.L` and the specular;
-// `lp_amb_*` reads the centre and the sun without `N.L`. The primary
-// light is the sun (`lp_sun_*`), or a spot or omni light the set carries
-// at light 4 (`lp_spot_*`, `lp_omni_*`): toward its origin, its colour by
-// its attenuation row at the distance over its radius, a spot's by
-// `pow(saturate(L . spotDir * scale + bias), exponent)` (0 at or below
-// 0). `to_surface` runs from the eye to the surface, `eye` the eye in
-// the world; the stage's tcGen vector slots carry envMapParms
-// (`skip[0]`) and the normal map and ambient switches (`skip[1].xy`).
-// The specular adds the entity's reflection probe at the reflected view,
-// mip 6 - 8 spec.a, times its alpha, as the static models' (9.7).
+// CoD4's `lp_*` model techniques on an entity (cod4-world.md 3.2, 3.3, 3.5, 9.7). `to_surface` runs
+// from the eye to the surface. A set carries its spot or omni light at light 4; the stage's tcGen
+// vector slots carry envMapParms (0), the normal map, ambient and `sm` switches (1).
 fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, to_surface: vec3<f32>, flags: u32, eye: vec3<f32>) -> vec4<f32> {
     let cl = flags & F_CLAMP;
     let v = normalize(to_surface);

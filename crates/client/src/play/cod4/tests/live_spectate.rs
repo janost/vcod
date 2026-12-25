@@ -2,11 +2,8 @@
 
 use super::*;
 
-/// At the stock `scr_game_spectatetype` 1 on `war` the team menu's
-/// spectator watches no one (`setSpectatePermissions` refuses every
-/// team to the spectator team) and stands still holding forward
-/// (`ps.speed` 0, cod4-pmove.md 15); attack follows no one. Then the
-/// team menu again takes us onto allies and a spawn.
+/// `setSpectatePermissions` refuses every team to the spectator team, and `ps.speed` is 0
+/// (cod4-pmove.md 15).
 #[test]
 fn cod4_live_spectator_at_1_holds_still_then_joins_a_team() {
     use crate::play::input::Action;
@@ -53,10 +50,8 @@ fn cod4_live_spectator_at_1_holds_still_then_joins_a_team() {
     assert!(r.unwrap().is_some(), "never a spectator");
 }
 
-/// `dm` at `scr_game_spectatetype` 1 lets a spectator watch any team
-/// but not fly, so the end frame follows the first player playing
-/// (`Cmd_FollowCycle_f(ent, 1)` from `SpectatorClientEndFrame`): the
-/// bot, its playerstate ours with the follow bit.
+/// Any team may be watched but no free flight, so `SpectatorClientEndFrame` runs
+/// `Cmd_FollowCycle_f(ent, 1)`.
 #[test]
 fn cod4_live_spectator_at_1_follows_the_bot_on_dm() {
     let Some(r) = live_spectate("dm", &[], |s, bot, _| {
@@ -68,9 +63,7 @@ fn cod4_live_spectator_at_1_follows_the_bot_on_dm() {
     assert!(r.is_some(), "never followed the bot");
 }
 
-/// At `scr_game_spectatetype` 2 a spectator flies on its keys; attack
-/// follows the bot (`SpectatorThink`'s `Cmd_FollowCycle_f`), melee
-/// lets go (`StopFollowing`), and it flies on from there.
+/// Attack runs `SpectatorThink`'s `Cmd_FollowCycle_f`, melee `StopFollowing`.
 #[test]
 fn cod4_live_spectator_at_2_flies_follows_and_lets_go() {
     use crate::play::input::Action;

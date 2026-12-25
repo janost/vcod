@@ -1,10 +1,6 @@
-//! A CoD2 connection's events: `CG_CheckEvents` and
-//! `CG_TransitionPlayerState` over each snapshot as it becomes the cgame's
-//! current one (docs/research/cod2-sound.md 5 and 7.1, cod2-efx.md 6). Each event
-//! comes out once, in CoD2's numbering ([`vcod_cod2::net::events`]), and
-//! every reaction reads the same list: the sounds
-//! (`play::cod2_sound::Cod2Sounds::cues`) and the effects
-//! (`play::cod2_fx::Cod2Fx::frame`).
+//! A CoD2 connection's events: `CG_CheckEvents` and `CG_TransitionPlayerState` over each snapshot
+//! as it becomes the cgame's current one (docs/research/cod2-sound.md 5 and 7.1, cod2-efx.md 6).
+//! Each event comes out once, in CoD2's numbering ([`vcod_cod2::net::events`]).
 
 use std::collections::HashMap;
 
@@ -18,8 +14,7 @@ use vcod_cod2::{es, ps};
 /// (`CG_ResetEntity`, Mac 0x1deb10: the `cent[0xfa] & 8` test).
 const EF_CORPSE_REPLAY: i32 = 0x80000;
 
-/// One event as `CG_EntityEvent` receives it: the entity's state at the
-/// snapshot that carried it, and the event's parm in `eventParm`.
+/// One event as `CG_EntityEvent` receives it, off the snapshot that carried it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Event2 {
     pub entity: u32,
@@ -58,8 +53,7 @@ struct Seen {
     eflags: i32,
 }
 
-/// `CG_CheckEvents` (Mac 0x1e614a) over each snapshot's entities, then
-/// `CG_TransitionPlayerState` (Mac 0x1e4088) over its playerstate.
+/// `CG_CheckEvents` (Mac 0x1e614a), then `CG_TransitionPlayerState` (Mac 0x1e4088).
 #[derive(Default)]
 pub struct EventTracker {
     /// Every entity of the last snapshot walked.
@@ -68,9 +62,8 @@ pub struct EventTracker {
     ps: Option<(i32, i32, [i32; 4])>,
     /// The snapshot last walked.
     last: Option<i32>,
-    /// The local body is predicted: the playerstate ring's move events
-    /// (`play::cod2_predict::predicted_event`) came off the prediction and
-    /// are not raised again here.
+    /// The local body is predicted: the ring's move events (`play::cod2_predict::predicted_event`)
+    /// came off the prediction and are not raised again.
     pub predicting: bool,
 }
 
@@ -84,8 +77,7 @@ fn ring(es: &EntityState2, i: i32) -> (i32, i32) {
 }
 
 impl EventTracker {
-    /// The events of `snap` once it is the current snapshot; nothing when
-    /// it was already walked. A gamestate starts the tracker over.
+    /// The events of `snap` once it is the current snapshot; nothing when it was already walked.
     pub fn transition(&mut self, snap: &SnapshotView) -> Vec<Event2> {
         if self.last == Some(snap.message_num) {
             return Vec::new();
@@ -119,9 +111,8 @@ impl EventTracker {
             // last snapshot, or whose teleport bit flipped.
             let prev = match self.seen.get(&e.number) {
                 Some(s) if (s.eflags ^ e.eflags) & EF_TELEPORT_BIT == 0 => s.prev,
-                // `CG_ResetEntity`: a general entity, a missile, or a
-                // corpse flagged 0x80000 replays its ring; anything else,
-                // temp entities included, starts at its sequence.
+                // `CG_ResetEntity`: these replay their ring; anything else, temp entities included,
+                // starts at its sequence.
                 _ => match e.etype {
                     ET_GENERAL | ET_MISSILE => 0,
                     ET_CORPSE if e.eflags & EF_CORPSE_REPLAY != 0 => 0,
@@ -158,12 +149,9 @@ impl EventTracker {
         out
     }
 
-    /// `CG_TransitionPlayerState`: the playerstate ring's slots past the
-    /// last sequence, or changed within its window. The 8-bit sequence is
-    /// compared raw, so a snapshot that wraps it raises nothing, as retail's
-    /// (cod2-sound.md 5). A follow switch copies
-    /// the new playerstate over the old first (`CG_SetNextSnap`'s clientNum
-    /// test), so it raises nothing.
+    /// `CG_TransitionPlayerState`: the ring's slots past the last sequence. The 8-bit sequence is
+    /// compared raw, so a snapshot that wraps it raises nothing, as retail's (cod2-sound.md 5). A
+    /// follow switch raises nothing (`CG_SetNextSnap`'s clientNum test).
     fn ps_events(&mut self, snap: &SnapshotView) -> Vec<Event2> {
         let ps = &snap.ps;
         let now = ps.raw.i32_at(ps!("eventSequence"));
@@ -204,8 +192,7 @@ impl EventTracker {
     }
 }
 
-/// `Com_SurfaceTypeToName`: the surface names the cgame's per-surface
-/// aliases and impact rows end in, in the footstep events' order.
+/// `Com_SurfaceTypeToName`, in the footstep events' order.
 pub fn surface_name(surf: i32) -> &'static str {
     usize::try_from(surf)
         .ok()
@@ -214,8 +201,7 @@ pub fn surface_name(surf: i32) -> &'static str {
         .unwrap_or("default")
 }
 
-/// The surface types in `Com_SurfaceTypeToName` order; `surfType` indexes
-/// it.
+/// `Com_SurfaceTypeToName`'s order; `surfType` indexes it.
 pub const SURFACES: [&str; 23] = [
     "default", "bark", "brick", "carpet", "cloth", "concrete", "dirt", "flesh", "foliage", "glass",
     "grass", "gravel", "ice", "metal", "mud", "paper", "plaster", "rock", "sand", "snow", "water",
@@ -244,7 +230,6 @@ mod tests {
         }
     }
 
-    /// The surface names are the footstep events' own, in their order.
     #[test]
     fn surfaces_follow_the_footstep_events() {
         for (i, s) in SURFACES.iter().enumerate() {
@@ -279,10 +264,6 @@ mod tests {
         assert!(t.transition(&snap(&[es], 150)).is_empty());
     }
 
-    /// A predicted body's shot kicks off the prediction's own fire event
-    /// (`play::cod2_recoil`); the snapshot's copy in the playerstate ring
-    /// is not raised again, so the kick never runs twice. An unpredicted
-    /// body's comes off the ring.
     #[test]
     fn a_predicted_shot_is_not_raised_again_off_the_snapshot() {
         use vcod_cod2::net::PlayerState2;
@@ -318,8 +299,7 @@ mod tests {
         }
     }
 
-    /// Retail compares the 8-bit playerstate sequence raw
-    /// (`CoD2MP_s.exe` 0x4e0350..0x4e035f): 254 to 2 raises nothing.
+    /// `CoD2MP_s.exe` 0x4e0350..0x4e035f.
     #[test]
     fn a_wrapped_playerstate_sequence_raises_nothing() {
         use vcod_cod2::net::PlayerState2;
@@ -343,8 +323,6 @@ mod tests {
         assert_eq!(t.transition(&ps_snap(3, 150)).len(), 1);
     }
 
-    /// A missile entering replays its ring from 0; a temp entity fires
-    /// once however long it stays.
     #[test]
     fn missiles_replay_and_temp_entities_fire_once() {
         let mut m = EntityState2::null(80);

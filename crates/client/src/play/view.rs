@@ -16,8 +16,7 @@ use vcod_common::pmove::predict::Predicted;
 use vcod_common::pmove::weapon::{NUM_AMMO, PMF_ADS};
 use vcod_common::weapon::{self, SightDirection, ViewAnimClock, WeaponAnim, WeaponDef};
 
-/// The playerstate fields the viewmodel reads, from the prediction when there
-/// is one, else from the newest snapshot.
+/// From the prediction when there is one, else from the newest snapshot.
 pub struct ViewPs {
     pub weapon: u8,
     pub viewmodel_index: i32,
@@ -29,12 +28,10 @@ pub struct ViewPs {
     pub pm_type: i32,
     /// On a mounted gun: `eFlags & 0xc000` on the wire.
     pub mounted: bool,
-    /// `pm_flags`' view bits: 0x40000 the client's own view, 0x10000 a
-    /// follow (`play::recoil`); and the sight, 0x20, which rests a UO bipod
-    /// weapon on its deployed clip.
+    /// 0x40000 the client's own view, 0x10000 a follow (`play::recoil`), and the sight, 0x20, which
+    /// rests a UO bipod weapon on its deployed clip.
     pub pm_flags: i32,
-    /// `origin` raised by `viewHeightCurrent`: the viewmodel's lighting
-    /// origin.
+    /// `origin` raised by `viewHeightCurrent`.
     pub eye: Vec3,
     /// A UO vehicle seat; the caller sets it.
     pub seat: Option<super::seat::Seat>,
@@ -43,9 +40,8 @@ pub struct ViewPs {
 /// `pm_type` at intermission.
 use vcod_common::net::flags::{PM_INTERMISSION, PMF_OWN_VIEW, PMF_VIEW_BODY};
 
-/// The eye's height over the drawn origin. `CG_CalcViewValues`' intermission
-/// arm (cgame 0x300333f2) puts the view at `ps.origin` itself, where retail
-/// sends the spawn's standing `viewHeightCurrent`.
+/// Over the drawn origin. An intermission's view (`CG_CalcViewValues`, cgame 0x300333f2) is
+/// `ps.origin` itself, although retail sends a standing `viewHeightCurrent`.
 pub fn eye_height(pm_type: i32, view_height: f32) -> f32 {
     if pm_type == PM_INTERMISSION {
         0.0
@@ -94,11 +90,8 @@ impl ViewPs {
     }
 }
 
-/// `CG_InterpolatePlayerState(0)` (cgame 1.1 0x300291d0, 1.5 0x3002a540,
-/// UO 0x300354b0), the playerstate a follower or a demo draws: `next`'s,
-/// with the bob cycle, `aimSpreadScale`, origin, view angles, velocity,
-/// `viewHeightCurrent`, `leanf` and `fWeaponPosFrac` lerped from `prev`'s
-/// at `time`. A pair whose times do not rise is `next`'s as it is
+/// `CG_InterpolatePlayerState(0)` (cgame 1.1 0x300291d0, 1.5 0x3002a540, UO 0x300354b0), the
+/// playerstate a follower or a demo draws. A pair whose times do not rise is `next`'s as it is
 /// (cod11-spectator-follow.md 11.3).
 pub fn interpolated_ps(
     p: &Cod1Wire,
@@ -157,10 +150,9 @@ struct RigKey {
     hands: Option<String>,
 }
 
-/// The weapon file and hands model `ps` names, borrowed from the
-/// configstrings. `None` for weapon 0 or an index configstring 7 (1-based,
-/// empty tokens skipped as `entities::split_weapon_list` does) does not name:
-/// no viewmodel. Hands index 0 keeps the weapon file's own `handModel`.
+/// The weapon file and hands model `ps` names. `None` for weapon 0 or an index configstring 7
+/// (1-based, empty tokens skipped) does not name. Hands index 0 keeps the weapon file's own
+/// `handModel`.
 fn rig_names(
     configstrings: &[String],
     models: usize,
@@ -180,9 +172,8 @@ fn rig_names(
     Some((name, hands))
 }
 
-/// The items configstring 8 marks registered, retail's
-/// `CG_RegisterItems` walk (cgame 0x30036150): item `i` is bit `i & 3` of
-/// the hex digit at `i >> 2`, items 1..0x46.
+/// `CG_RegisterItems`' walk of configstring 8 (cgame 0x30036150): item `i` is bit `i & 3` of the
+/// hex digit at `i >> 2`, items 1..0x46.
 fn registered_items(cs8: &str) -> impl Iterator<Item = usize> + '_ {
     let digits = cs8.as_bytes();
     (1..0x46).filter(move |&i| {
@@ -191,11 +182,9 @@ fn registered_items(cs8: &str) -> impl Iterator<Item = usize> + '_ {
     })
 }
 
-/// Every (weapon file, hands) pair a rig can be asked for on this map: each
-/// weapon item configstring 8 registers (the items configstring 7 names; the
-/// ammo and health rows past them name none), with each hands model the configstrings precache. Retail
-/// registers those weapons' models at the gamestate (`CG_RegisterItemVisuals`
-/// 0x30036080 calling `CG_RegisterWeapon` 0x30034cf0 for a weapon row).
+/// Every (weapon file, hands) pair a rig can be asked for on this map: retail registers
+/// configstring 8's weapons at the gamestate (`CG_RegisterItemVisuals` 0x30036080,
+/// `CG_RegisterWeapon` 0x30034cf0).
 fn prewarm_names(configstrings: &[String], models: usize) -> Vec<(&str, Option<&str>)> {
     let cs = |i: usize| configstrings.get(i).map(String::as_str).unwrap_or("");
     let weapons: Vec<&str> = cs(7).split(' ').filter(|s| !s.is_empty()).collect();
@@ -222,9 +211,8 @@ impl RigKey {
     }
 }
 
-/// The frac trend `view_anim` reads, held through the frames between two cmds
-/// (or two snapshots) that leave a mid-ramp frac unchanged, which would
-/// otherwise read as idle and pop the sight down for a frame.
+/// The frac trend `view_anim` reads, held while a mid-ramp frac stands still between two cmds or
+/// snapshots: read as idle it would pop the sight down for a frame.
 fn held_trend(last: &mut i32, trend: i32, frac: f32) -> i32 {
     if trend != 0 {
         *last = trend;
@@ -234,10 +222,8 @@ fn held_trend(last: &mut i32, trend: i32, frac: f32) -> i32 {
     *last
 }
 
-/// The lean's own term in the viewmodel's position (cgame `0x30036990`,
-/// combat doc 15.5): `(1 - fWeaponPosFrac) * f * 1.6` units along the right
-/// vector of `(0, 0, f * -2)`, `f` being `GetLeanFraction(leanf)`. View
-/// space, X right and Y up.
+/// cgame `0x30036990` (combat doc 15.5): along the right vector of `(0, 0, f * -2)`, `f` being
+/// `GetLeanFraction(leanf)`. View space, X right and Y up.
 fn lean_offset(leanf: f32, frac: f32) -> Vec3 {
     if leanf == 0.0 || frac >= 1.0 {
         return Vec3::ZERO;
@@ -256,9 +242,8 @@ pub(crate) fn view_from_ful(v: Vec3) -> Vec3 {
     Vec3::new(-v.y, v.z, -v.x)
 }
 
-/// The view weapon's model matrix in view space: the model's axes are
-/// `AnglesToAxis(angles)` in the view's frame (`0x30037480`-`0x300374aa`
-/// multiply it onto the view's axis), at `pos`.
+/// The model's axes are `AnglesToAxis(angles)` in the view's frame (`0x30037480`-`0x300374aa`), at
+/// `pos`, in view space.
 pub(crate) fn gun_transform(pos: Vec3, angles: [f32; 3]) -> Mat4 {
     axis_transform(pos, aim::angles_to_axis_msvc(angles).map(Vec3::from))
 }
@@ -270,9 +255,8 @@ pub(crate) fn axis_transform(pos: Vec3, axis: [Vec3; 3]) -> Mat4 {
         * Mat4::from_cols(f.extend(0.0), l.extend(0.0), u.extend(0.0), glam::Vec4::W)
 }
 
-/// `cg_drawGun` as `0x300371f0` reads it (`[0x301dbaec]`, combat doc 17.4):
-/// 0 never adds the view weapon to the scene, 2 always, anything else
-/// unless a scope overlay is up. The pose runs either way.
+/// `cg_drawGun` as `0x300371f0` reads it (combat doc 17.4): 0 never draws the view weapon, 2
+/// always, anything else unless a scope overlay is up. The pose runs either way.
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub enum DrawGun {
     Never,
@@ -297,22 +281,20 @@ pub struct OnlineView {
     pub draw_gun: DrawGun,
     /// The playerstate's shellshock and the console's `cg_shellshock`.
     pub shock: super::shock::ShellShock,
-    /// A `cg_shellshock` typed since the last frame, its arguments; the
-    /// frame starts it on its own clock.
+    /// A `cg_shellshock` typed since the last frame, its arguments.
     pub shock_command: Option<Vec<String>>,
-    /// What the current rig was built for; `Some` with no rig when that
-    /// load failed, so it is not retried every frame.
+    /// What the current rig was built for; `Some` with no rig when that load failed, so it is not
+    /// retried every frame.
     built_for: Option<Option<RigKey>>,
     rig: Option<Box<ViewWeapon>>,
     rigs: viewmodel::RigCache,
     clock: ViewAnimClock,
     trend: i32,
     sight: SightDirection,
-    /// `tag_flash` as last drawn, view space (X right, Y up, -Z forward):
-    /// position and the tag's forward, left and up.
+    /// `tag_flash` as last drawn, view space: position and the tag's forward, left and up.
     flash: Option<(Vec3, [Vec3; 3])>,
-    /// `tag_brass` as last posed, the same space; kept under a scope, as
-    /// `CG_EjectBrass` reads the viewmodel's tag whether it is drawn.
+    /// `tag_brass` as last posed; kept under a scope, as `CG_EjectBrass` reads the tag whether the
+    /// viewmodel is drawn.
     brass: Option<(Vec3, Vec3)>,
     /// A scope overlay is up, which hides the gun and its flash.
     scoped: bool,
@@ -327,8 +309,7 @@ pub struct OnlineView {
     cs_models: Option<usize>,
 }
 
-/// The landing dip (cgame `0x302094e8`, the time, and `0x302094e4`, the
-/// change; combat doc 17.5).
+/// cgame `0x302094e8` (the time) and `0x302094e4` (the change; combat doc 17.5).
 #[derive(Default)]
 struct Land {
     time_ms: i32,
@@ -337,11 +318,8 @@ struct Land {
     dip: f32,
 }
 
-/// The change a landing of the drawn client sets (`CG_EntityEvent`
-/// `0x3001dd93`, `0x3001ddfb`): `EV_LANDING_*` sinks by its parm,
-/// `EV_LANDING_PAIN_*` by the fall height its damage percent stands for
-/// between `bg_fallDamageMinHeight` and `MaxHeight`, as `(h - 12) / 26 * 4
-/// + 4` capped at 24, nothing at or under 12 units.
+/// `CG_EntityEvent` `0x3001dd93`, `0x3001ddfb` (combat doc 17.5): `EV_LANDING_*` sinks by its parm,
+/// `EV_LANDING_PAIN_*` by the fall height its damage percent stands for between the heights `fall`.
 pub fn land_change(event: i32, parm: i32, fall: vcod_common::pmove::FallHeights) -> Option<f32> {
     use vcod_common::net::event_ids::{EV_LANDING_BASE, EV_LANDING_PAIN_BASE, SURFACE_GROUP_SIZE};
     let group = |base: i32| (base..base + SURFACE_GROUP_SIZE).contains(&event);
@@ -369,16 +347,15 @@ impl OnlineView {
         self.cs_models.unwrap_or(CS_MODELS_V1)
     }
 
-    /// A download reopened the search path, and a pak can replace a model
-    /// under the same name: rebuild the rig on the next `sync_rig`.
+    /// A download reopened the search path: a pak can replace a model under the same name, so the
+    /// next `sync_rig` rebuilds the rig.
     pub fn reopen(&mut self) {
         self.built_for = None;
         self.rigs.clear();
     }
 
-    /// Swaps the rig when the weapon or hands `ps` names changed, out of the
-    /// cache after the first time. Returns the new models (hands, gun) for
-    /// the renderer to draw.
+    /// Swaps the rig when the weapon or hands `ps` names changed. Returns the new models (hands,
+    /// gun) for the renderer to draw.
     pub fn sync_rig(
         &mut self,
         fs: &Pk3Fs,
@@ -406,9 +383,8 @@ impl OnlineView {
         self.rig.is_some().then_some(models)
     }
 
-    /// Loads every rig this map can ask for into the cache, so the first
-    /// switch to a weapon does not stall on reading it. Returns the models
-    /// for the renderer to upload.
+    /// Loads every rig this map can ask for, so the first switch to a weapon does not stall.
+    /// Returns the models for the renderer to upload.
     pub fn prewarm(&mut self, fs: &Pk3Fs, configstrings: &[String]) -> Vec<viewmodel::ViewModels> {
         prewarm_names(configstrings, self.models())
             .into_iter()
@@ -416,8 +392,8 @@ impl OnlineView {
             .collect()
     }
 
-    /// A shot by the body the view rides: `CG_FireWeapon`'s recoil call
-    /// (`0x30038bd2`), made under `pm_flags` 0x50000, own view or a follow.
+    /// `CG_FireWeapon`'s recoil call (`0x30038bd2`), made under `pm_flags` 0x50000, own view or a
+    /// follow.
     pub fn fire(&mut self, weapons: &[Option<WeaponDef>], ps: &ViewPs) {
         if let Some(def) = weapons.get(usize::from(ps.weapon)).and_then(Option::as_ref)
             && ps.pm_flags & PMF_VIEW_BODY != 0
@@ -426,11 +402,9 @@ impl OnlineView {
         }
     }
 
-    /// The newest snapshot's `(clientNum, stats[5])`: a new client or spawn
-    /// count, or the first snapshot after a gamestate or a restart, clears
-    /// both kicks and the quakes, as the snapshot transition's call to
-    /// `0x30028a70` (`0x300300cd`) does on a respawn or a new followed body
-    /// (it zeroes the quake slots `0x3020cff4` with them).
+    /// The newest snapshot's `(clientNum, stats[5])`: a change, or the first snapshot after a
+    /// gamestate or a restart, clears both kicks and the quakes (`0x30028a70`, called at
+    /// `0x300300cd`).
     pub fn track_spawn(&mut self, spawn: (i32, i32)) {
         if self.spawn.replace(spawn) != Some(spawn) {
             self.recoil.reset();
@@ -444,13 +418,9 @@ impl OnlineView {
         self.spawn = None;
     }
 
-    /// An in-game `vid_restart` and every map load free the cgame and
-    /// start it again (docs/research/cod11-front-end.md section 17, "The
-    /// cgame restart"): everything it held starts fresh, the kicks the
-    /// first snapshot's setup clears (`0x3003037f`) included. The cvars
-    /// (`cg_drawGun`, the shellshock file `cg_shellshock` reuses), the
-    /// connection's configstring layout and the loaded rigs, which are
-    /// assets, stay.
+    /// A map load or `vid_restart` starts the cgame again (docs/research/cod11-front-end.md section
+    /// 17, "The cgame restart"). The cvars, the connection's configstring layout and the loaded
+    /// rigs, which are assets, stay.
     pub fn restart_cgame(&mut self) {
         *self = OnlineView {
             draw_gun: self.draw_gun,
@@ -462,14 +432,12 @@ impl OnlineView {
         };
     }
 
-    /// An `EV_EARTHQUAKE` or `EV_FIRE_WEAPON_MG42` arrived (`play::quake`)
-    /// at `now_ms`, the render clock, before this frame's view.
+    /// Runs before this frame's view; `now_ms` is the render clock.
     pub fn start_quake(&mut self, q: Quake, now_ms: i32) {
         self.quakes.start(q, now_ms);
     }
 
-    /// The quake shake on this frame's view, wire degrees, and the eye's
-    /// offset, which only United Offensive's moves (`uo`).
+    /// Wire degrees, and the eye's offset, which only United Offensive's shake moves (`uo`).
     pub fn shake(&mut self, now_ms: i32, eye: Vec3, uo: bool) -> ([f32; 3], Vec3) {
         if uo {
             self.quakes.shake_uo(now_ms, eye)
@@ -484,9 +452,8 @@ impl OnlineView {
         self.land.change = change;
     }
 
-    /// What `CG_OffsetFirstPersonView` adds to the eye's height for the
-    /// last landing (`0x30032ca1`-`0x30032db3`): down over 150 ms, back
-    /// over 300. A landing stamped ahead of the clock is moved 450 ms back.
+    /// `CG_OffsetFirstPersonView`'s dip of the eye (`0x30032ca1`-`0x30032db3`). A landing stamped
+    /// ahead of the clock is moved 450 ms back.
     pub fn land_dip(&mut self, now_ms: i32) -> f32 {
         let l = &mut self.land;
         let dt = now_ms.wrapping_sub(l.time_ms);
@@ -504,8 +471,7 @@ impl OnlineView {
         l.dip
     }
 
-    /// The view kick for the cmd angles and the drawn view, degrees, wire
-    /// convention.
+    /// Degrees, wire convention.
     pub fn view_kick(&self) -> [f32; 3] {
         self.recoil.view_kick()
     }
@@ -520,10 +486,9 @@ impl OnlineView {
         self.scoped
     }
 
-    /// Steps both kicks to the cgame time `cg_time` (`cl.serverTime`, the
-    /// clock the cmds carry) for `ps`, ahead of the view that reads them:
-    /// `cg.frametime` is that time's step, never below 0 (cgame
-    /// 0x300339dc). `ps` `None`, dead or not in the world, clears them.
+    /// Runs before the view that reads the kicks. `cg_time` is `cl.serverTime`; `cg.frametime` is
+    /// its step, never below 0 (cgame 0x300339dc). `ps` `None`, dead or not in the world, clears
+    /// both kicks.
     pub fn step_recoil(
         &mut self,
         weapons: &[Option<WeaponDef>],
@@ -547,12 +512,9 @@ impl OnlineView {
         }
     }
 
-    /// The viewmodel to draw and the horizontal fov both it and the world
-    /// are drawn with, for `ps` when the view is the client's own and alive;
-    /// `None` draws no viewmodel, as under a scope overlay. `weapons` is the
-    /// configstring 7 table, for the clip index and the zoom. `gun` is this
-    /// frame's [`scope::GunPose`] and `world_up` world +Z in the drawn
-    /// view's (forward, left, up) frame, for the landing's term.
+    /// The viewmodel, `None` under a scope overlay or for a view that is not the client's own and
+    /// alive, and the horizontal fov it and the world are drawn with. `world_up` is world +Z in the
+    /// drawn view's (forward, left, up) frame, for the landing's term.
     pub fn frame(
         &mut self,
         cg_fov: f32,
@@ -667,17 +629,15 @@ impl OnlineView {
         )
     }
 
-    /// The drawn viewmodel's `tag_flash` in world space, for the camera at
-    /// `eye` with basis `(forward, right, up)`. The viewmodel shares the
-    /// world's fov, so view space maps straight onto the camera basis.
+    /// `tag_flash` in world space, for the camera at `eye` with basis `(forward, right, up)`: the
+    /// viewmodel shares the world's fov.
     pub fn muzzle(&self, eye: Vec3, basis: (Vec3, Vec3, Vec3)) -> Option<(Vec3, Vec3)> {
         self.flash
             .map(|(pos, axis)| view_to_world((pos, axis[0]), eye, basis))
     }
 
-    /// [`Self::muzzle`] with the tag's whole axis, world space: the bolt
-    /// its flash spawns on (CoDMP.exe 0x49e8d0 poses the viewmodel's tag
-    /// off the view weapon's refEntity axis).
+    /// [`Self::muzzle`] with the tag's whole axis: the bolt its flash spawns on (CoDMP.exe
+    /// 0x49e8d0).
     pub fn muzzle_pose(
         &self,
         eye: Vec3,
@@ -689,8 +649,7 @@ impl OnlineView {
         })
     }
 
-    /// The posed viewmodel's `tag_brass` and its forward in world space,
-    /// as [`Self::muzzle`]: where our own spent cases leave the gun.
+    /// The posed viewmodel's `tag_brass` and its forward in world space.
     pub fn brass(&self, eye: Vec3, basis: (Vec3, Vec3, Vec3)) -> Option<(Vec3, Vec3)> {
         self.brass.map(|tag| view_to_world(tag, eye, basis))
     }
@@ -712,9 +671,7 @@ mod tests {
     use vcod_common::weapon::CG_FOV;
     use vcod_common::x87::SHORT_PER_DEG;
 
-    /// A follower's view between two snapshots (0x300291d0): `next`'s
-    /// playerstate with the lerped fields from `prev`, the view angles the
-    /// short way round and unwrapped, the bob cycle across its 8-bit wrap.
+    /// 0x300291d0: the view angles go the short way round, the bob cycle across its 8-bit wrap.
     #[test]
     fn a_followed_playerstate_lerps_retails_fields() {
         for p in [
@@ -778,8 +735,7 @@ mod tests {
         }
     }
 
-    /// An in-game `vid_restart` drops the cgame's view state (a landing
-    /// dip in flight) and keeps the connection's layout and `cg_drawGun`.
+    /// A landing dip in flight goes; the layout and `cg_drawGun` stay.
     #[test]
     fn a_cgame_restart_drops_the_view_state() {
         let uo = vcod_common::net::protocol::PROTOCOL_V22;
@@ -869,8 +825,6 @@ mod tests {
         assert_ne!(view.built_for, built);
     }
 
-    /// A new spawn count or followed client clears the kick; the same pair
-    /// leaves it running.
     #[test]
     fn a_respawn_clears_the_kick() {
         let mut view = OnlineView::default();
@@ -897,9 +851,8 @@ mod tests {
         assert_eq!(view.view_kick(), [0.0; 3], "map load");
     }
 
-    /// A full lean right moves the gun 1.6 units right and a little up at
-    /// the hip and rolls it 2 degrees; the sight takes the offset away but
-    /// not the roll.
+    /// 1.6 units right and a little up at the hip, rolled 2 degrees; the sight takes the offset
+    /// away but not the roll.
     #[test]
     fn the_lean_moves_and_rolls_the_gun() {
         let at_hip = lean_offset(1.0, 0.0);
@@ -914,8 +867,7 @@ mod tests {
         assert_eq!(lean_offset(0.0, 0.0), Vec3::ZERO);
     }
 
-    /// Zero angles hold the model's axes on the view's; wire yaw swings
-    /// the muzzle left, wire pitch drops it, wire roll drops the right side.
+    /// Wire yaw swings the muzzle left, wire pitch drops it, wire roll drops the right side.
     #[test]
     fn the_gun_angles_turn_the_model_in_view_space() {
         let at = |angles: [f32; 3], v: Vec3| gun_transform(Vec3::ZERO, angles).transform_vector3(v);
@@ -930,9 +882,7 @@ mod tests {
         assert_eq!(moved.w_axis.truncate(), Vec3::new(1.0, 2.0, 3.0));
     }
 
-    /// A plain landing sinks the eye by its parm; a damaging one by its
-    /// height's (h - 12) / 26 * 4 + 4, capped at 24; the dip goes down over
-    /// 150 ms and back over 300.
+    /// `(h - 12) / 26 * 4 + 4`, capped at 24; down over 150 ms and back over 300.
     #[test]
     fn a_landing_dips_the_eye() {
         use vcod_common::net::event_ids::{
@@ -974,8 +924,7 @@ mod tests {
         assert_eq!(held_trend(&mut last, 0, 0.0), 0, "settled down");
     }
 
-    /// The flash lands on the pixel the viewmodel's projection draws its
-    /// `tag_flash` at: the same fov as the world, only a nearer near plane.
+    /// The viewmodel's projection differs from the world's only in a nearer near plane.
     #[test]
     fn muzzle_lands_where_the_viewmodel_draws_it() {
         let aspect = 16.0 / 9.0;
@@ -1003,8 +952,6 @@ mod tests {
         assert!(view.muzzle(eye, basis).is_none());
     }
 
-    /// The gamestate's prewarm leaves the first switch a cache hit: the rig
-    /// `sync_rig` builds shares the prewarmed models.
     #[test]
     fn prewarmed_rigs_serve_the_first_switch() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1021,8 +968,6 @@ mod tests {
         assert!(rigs.iter().any(|m| std::sync::Arc::ptr_eq(m, &colt_us)));
     }
 
-    /// The real carbine with the US hands, driven through a hip shot and a
-    /// raised sight: every frame poses, and the sight holds still once up.
     #[test]
     fn real_carbine_poses_through_a_shot_and_the_sight() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1037,7 +982,6 @@ mod tests {
         assert!(view.sync_rig(&fs, &cs, &ps(1, 82)).is_none(), "no rebuild");
         let weapons = vcod_common::weapon_table::from_configstring(&fs, &cs[7]);
 
-        // Gun bones for one frame at `now`.
         let pose = |view: &mut OnlineView, state: &ViewPs, now: f64| {
             let (draw, fov) = view.frame(CG_FOV, &weapons, Some(state), now, None, Vec3::Z);
             let draw = draw.expect("drawn");
@@ -1109,8 +1053,8 @@ mod tests {
         assert!(view.sync_rig(&fs, &cs, &ps(1, 82)).is_some());
     }
 
-    /// One retail shot of `tests/fixtures/kick-1.1-retail-client.txt`: its
-    /// cmds' `serverTime`s and angles (signed shorts), and which cmd fired.
+    /// One retail shot of `tests/fixtures/kick-1.1-retail-client.txt`; the angles are signed
+    /// shorts.
     struct Shot {
         st: Vec<i32>,
         angles: Vec<[i32; 3]>,
@@ -1154,8 +1098,7 @@ mod tests {
         shots
     }
 
-    /// A CRT seed whose second `rand` (the view kick's yaw, after its
-    /// pitch) is `r`: the LCG run back two steps from a state holding `r`.
+    /// A CRT seed whose second `rand` (the view kick's yaw, after its pitch) is `r`.
     fn seed_drawing(r: u32) -> u32 {
         const A: u32 = 214_013;
         const C: u32 = 2_531_011;
@@ -1167,10 +1110,9 @@ mod tests {
         back(back(r << 16))
     }
 
-    /// Retail's frame per cmd: `CL_FinishMove` sends the cmd with last
-    /// frame's kick, then the cgame, at the next cmd's `serverTime`,
-    /// predicts the shot's cmd, fires and steps (combat doc 15.7.2). `each` gets every cmd's index and kick, and
-    /// stops the run by returning false.
+    /// Retail's order (combat doc 15.7.2): `CL_FinishMove` sends the cmd with last frame's kick,
+    /// then the cgame predicts the shot's cmd, fires and steps. `each` stops the run by returning
+    /// false.
     fn run_kick(
         shot: &Shot,
         weapons: &[Option<WeaponDef>],
@@ -1207,16 +1149,8 @@ mod tests {
         (a.0.max(b.0), a.1.min(b.1))
     }
 
-    /// Backlog 4 and 15 against `1-kick` of the 2026-11-24 retail-client
-    /// capture: eight m1carbine hip shots by a retail 1.1 client at 1 ms
-    /// frames. The kick first rides the cmd after the shot's and every cmd
-    /// of its rise and return lands on the capture's short exactly. The
-    /// pitch speed is 40 whatever the draw; the yaw is one CRT draw in
-    /// -15..15 that the client's other `rand` calls between shots leave
-    /// unknown, so each shot searches the draw that explains its whole yaw
-    /// and roll trail. The view's sub-short rest never reaches the wire
-    /// either: it is fitted, and shots fired from the same cmd angles must
-    /// agree on it, as the mouse did not move between them.
+    /// Eight m1carbine hip shots at 1 ms frames. The yaw's CRT draw is not known, so each shot
+    /// searches the draw that explains its whole trail; the view's sub-short rest is fitted.
     #[test]
     fn the_retail_clients_kick_rides_its_cmds() {
         let shots = retail_shots();
@@ -1287,12 +1221,8 @@ mod tests {
     mod uo {
         use super::*;
 
-        /// United Offensive's mg30cal through a deploy, the deployed rest, a
-        /// shot and a breakdown, as `mp_carentan-dm-slope-8ms-sprint-uo.txt`
-        /// sends them (`coduo-movement.md` 7.1): the deploy clip runs over
-        /// `adsTransInTime` from the hip to the sight, the gun rests at the sight
-        /// on `weapAnim` 0 while `pm_flags` 0x20 holds, where the shot left it,
-        /// and the breakdown runs back to the hip.
+        /// `mp_carentan-dm-slope-8ms-sprint-uo.txt`: deploy, deployed rest, a shot and a breakdown
+        /// (`coduo-movement.md` 7.1).
         #[test]
         fn a_deployed_uo_lmg_rests_at_its_sight() {
             let Some(fs) = vcod_common::testing::uo_fs() else {

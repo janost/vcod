@@ -1,9 +1,7 @@
-//! A CoD2 server's snapshot as draws: what each non-player entity is
-//! (`CG_ProcessEntity`, Mac 0x164bd4) and which xmodel or brush model it
-//! draws, and the player bodies handed to [`Cod2Players`]
-//! (docs/research/cod2-protocol.md 12), a turret's aim and pose (12.4).
-//! Everything is placed by [`Frame::entity_place`], which snaps across a
-//! teleport (12.3); [`Cod2Draw`] is what the CoD2 session runs each frame.
+//! A CoD2 server's snapshot as draws (`CG_ProcessEntity`, Mac 0x164bd4;
+//! docs/research/cod2-protocol.md 12), a turret's aim and pose (12.4), and the player bodies handed
+//! to [`Cod2Players`]. Everything is placed by [`Frame::entity_place`], which snaps across a
+//! teleport (12.3).
 
 use std::collections::HashMap;
 use vcod_common::asset_source::AssetSource;
@@ -47,8 +45,7 @@ pub enum Visual2 {
     Model(String),
     /// A brush model: its inline submodel number (`*N`).
     Submodel(usize),
-    /// A weapon lying on the ground: its CS 7 name; the weapon file's
-    /// `worldModel` draws.
+    /// Its CS 7 name; the weapon file's `worldModel` draws.
     Item(String),
     /// A flying missile: its weapon's CS 7 name; the `projectileModel` draws.
     Missile(String),
@@ -67,10 +64,9 @@ pub struct TurretAim {
 }
 
 impl TurretAim {
-    /// The newest state's `angles2`, unlerped; the gun the view rides
-    /// (`eFlags & 0x300` and `viewlocked_entNum` on the playerstate) aims
-    /// where the view looks off the gun's drawn `angles`, and idles. Any
-    /// other plays its fire anim while `eFlags & 0x40`.
+    /// The gun the view rides (`eFlags & 0x300` and `viewlocked_entNum`) aims where the view looks
+    /// off the gun's drawn `angles`; any other by the newest state's `angles2`, unlerped, and plays
+    /// its fire anim while `eFlags & 0x40`.
     pub fn of(e: &EntityView, frame: &Frame, angles: Vec3) -> TurretAim {
         let a2 = |i: usize| e.raw.f32_at(es!(3 "angles2")[i]);
         let ps = &frame.snap.ps;
@@ -122,9 +118,8 @@ fn weapon_at(cs: &ConfigStrings, index: i32) -> Option<String> {
     cs.weapon_name(index).map(String::from)
 }
 
-/// What `e` draws as at `render_time`, `None` for what draws no model:
-/// players and corpses (the player path's), invisible, sound blend, looping
-/// fx and event entities, and anything flagged no-draw.
+/// `None` for what draws no model: players and corpses (the player path's), sound blend, looping fx
+/// and event entities, and anything flagged no-draw.
 pub fn resolve(e: &EntityView, cs: &ConfigStrings, render_time: i32) -> Option<Visual2> {
     if e.eflags & EF_NODRAW != 0 {
         return None;
@@ -153,8 +148,7 @@ pub fn resolve(e: &EntityView, cs: &ConfigStrings, render_time: i32) -> Option<V
     }
 }
 
-/// Every non-player entity of `frame`'s newest snapshot that draws, placed
-/// at the render time ([`Frame::entity_place`]).
+/// Of the newest snapshot, placed at the render time.
 pub fn place(frame: &Frame) -> Vec<Placed2> {
     frame
         .snap
@@ -176,10 +170,8 @@ pub fn place(frame: &Frame) -> Vec<Placed2> {
         .collect()
 }
 
-/// The bodies of `frame`'s newest snapshot: every live player entity but
-/// the view's own (free or following, retail draws no body around the eye)
-/// and every corpse, lerped, each with its client's character, team and
-/// weapon in hand.
+/// Every live player entity but the view's own and every corpse of the newest snapshot, lerped,
+/// with its client's character, team and weapon in hand.
 pub fn players(frame: &Frame) -> Vec<Cod2PlayerView> {
     let snap = frame.snap;
     snap.entities
@@ -219,9 +211,8 @@ pub fn players(frame: &Frame) -> Vec<Cod2PlayerView> {
         .collect()
 }
 
-/// The gun `e` mans: `CG_Player` (Mac 0x1e6834) places a body with
-/// `eFlags & 0x300` whose `otherEntityNum` is past the clients, not 1023,
-/// and a turret in the snapshot. Its barrel is the newest state's.
+/// `CG_Player` (Mac 0x1e6834): `eFlags & 0x300`, an `otherEntityNum` past the clients and not 1023,
+/// and a turret in the snapshot. The barrel is the newest state's.
 fn gun_ridden(frame: &Frame, e: &EntityView) -> Option<GunFrame> {
     if e.eflags & EF_TURRET_STANCE == 0 {
         return None;
@@ -245,9 +236,7 @@ fn gun_ridden(frame: &Frame, e: &EntityView) -> Option<GunFrame> {
     })
 }
 
-/// This frame's draws: the dynamic model instances and the brush models
-/// with their poses, for `Renderer::set_dynamic_models` and
-/// `Renderer::set_submodels`.
+/// For `Renderer::set_dynamic_models` and `Renderer::set_submodels`.
 #[derive(Default)]
 pub struct Built2 {
     pub instances: Vec<DynamicModelInstance>,
@@ -262,8 +251,7 @@ struct GunRig {
     bindings: HashMap<String, AnimBinding>,
 }
 
-/// Uploaded models and loaded weapon files across frames. Its handles die
-/// with the map: make a new one after `Renderer::unload_world`.
+/// Its handles die with the map: make a new one after `Renderer::unload_world`.
 #[derive(Default)]
 pub struct Cod2Scene {
     models: HashMap<String, Option<ModelHandle>>,
@@ -274,8 +262,7 @@ pub struct Cod2Scene {
 }
 
 impl Cod2Scene {
-    /// The xmodel `visual` draws, `None` for a brush model or a weapon file
-    /// that names none.
+    /// `None` for a brush model or a weapon file that names none.
     pub fn model_name(&mut self, visual: &Visual2, fs: &dyn AssetSource) -> Option<String> {
         let name = match visual {
             Visual2::Model(m) | Visual2::Turret(m) => Some(m.clone()),
@@ -299,11 +286,9 @@ impl Cod2Scene {
             .as_ref()
     }
 
-    /// The gun `p` places, posed at `now_ms`: its weapon's idle or fire
-    /// clip, blended in over 0.1 s, then the controllers
-    /// ([`crate::turret::apply_controller`]; the tags and the order are
-    /// `CG_mg42_DoControllers`'). `None` for a model that does not load.
-    /// Guns not in `placed` this frame are forgotten by [`Self::forget_guns`].
+    /// The gun `p` places at `now_ms`: its weapon's idle or fire clip, blended in over 0.1 s, then
+    /// the controllers (`CG_mg42_DoControllers`' tags and order). `None` for a model that does not
+    /// load.
     pub fn gun_pose(
         &mut self,
         fs: &dyn AssetSource,
@@ -369,7 +354,6 @@ impl Cod2Scene {
         Some((pose, &rig.skeleton))
     }
 
-    /// Drops the anim clocks of guns `placed` no longer holds.
     fn forget_guns(&mut self, placed: &[Placed2]) {
         self.guns
             .retain(|n, _| placed.iter().any(|p| p.number == *n && p.turret.is_some()));
@@ -402,9 +386,8 @@ impl Cod2Scene {
             let Some(model) = resolve_model(&mut self.models, renderer, fs, &name) else {
                 continue;
             };
-            // `CG_ProcessEntity`'s turret arm sets a lighting origin 32 up
-            // off the origin; the rest sample the grid 4 over theirs
-            // (`RB_SetupEntityLighting`, Mac 0xec126).
+            // `CG_ProcessEntity`'s turret arm lights 32 over the origin; the rest sample the grid 4
+            // over theirs (`RB_SetupEntityLighting`, Mac 0xec126).
             let light = match p.visual {
                 Visual2::Turret(_) => p.origin + Vec3::Z * 32.0,
                 _ => vcod_cod2::lightgrid::entity_point(p.origin),
@@ -428,16 +411,13 @@ impl Cod2Scene {
     }
 }
 
-/// A posed gun's `tag_flash` in its model space, where a round it fires
-/// draws its tracer from (`CG_CalcMuzzlePoint`, Mac 0x1d7f72, reads the
-/// impact's entity's own tag: the gun's for a turret round;
-/// cod2-turrets.md 12).
+/// In its model space: where a round it fires draws its tracer from (`CG_CalcMuzzlePoint`, Mac
+/// 0x1d7f72, reads the impact's entity's own tag; cod2-turrets.md 12).
 fn gun_muzzle(pose: &PoseBuffer, skel: &Skeleton) -> Option<(Vec3, glam::Quat)> {
     Some(pose.bone_world(skel, skel.bone_index("tag_flash")?))
 }
 
-/// What a CoD2 session draws across frames: the entity models and the
-/// player bodies. Its handles die with the map, as [`Cod2Scene`]'s do.
+/// Its handles die with the map, as [`Cod2Scene`]'s do.
 #[derive(Default)]
 pub struct Cod2Draw {
     scene: Cod2Scene,
@@ -472,10 +452,8 @@ impl Cod2Draw {
         }
     }
 
-    /// The draw for the next map on the same search path: the renderer
-    /// dropped every model handle with the old map, so those go, with the
-    /// bodies and the guns' clocks; the parsed weapon files, player rigs,
-    /// anims and gun skeletons stay, as the next map draws the same ones.
+    /// The renderer dropped every model handle with the old map, so those go, with the bodies and
+    /// the guns' clocks; the parsed weapon files, player rigs, anims and gun skeletons stay.
     pub fn next_map(&mut self) {
         let Cod2Draw {
             scene,
@@ -490,8 +468,7 @@ impl Cod2Draw {
         *fog_cs = None;
     }
 
-    /// The last frame's drawn bodies' and guns' world `tag_flash` by
-    /// entity, where their tracers start.
+    /// The last frame's bodies' and guns' world `tag_flash` by entity.
     pub fn muzzles(&self) -> &HashMap<u32, Vec3> {
         &self.players.muzzles
     }
@@ -501,14 +478,12 @@ impl Cod2Draw {
         &self.players.heads
     }
 
-    /// The last frame's drawn bodies' `tag_flash` and `tag_brass` poses by
-    /// entity.
+    /// By entity, as the last frame drew them.
     pub fn tags(&self) -> &HashMap<u32, crate::play::cod2_fx::BodyTags> {
         &self.players.tags
     }
 
-    /// What the last frame's draw hands the effects, `brass` being
-    /// `cg_brass`.
+    /// `brass` is `cg_brass`.
     pub fn fx_scene(&self, brass: bool) -> crate::play::cod2_fx::FxScene<'_> {
         crate::play::cod2_fx::FxScene {
             muzzles: &self.players.muzzles,
@@ -525,9 +500,7 @@ impl Cod2Draw {
         (now, dt, frame.snap.server_time.raw())
     }
 
-    /// The CPU half of [`Self::draw`], for the headless probe: what the
-    /// frame places and poses, each model resolved to a name (not
-    /// uploaded) and each body posed.
+    /// The CPU half of [`Self::draw`], for the headless probe: no model is uploaded.
     pub fn count(&mut self, frame: &Frame, fs: &dyn AssetSource) -> DrawCounts {
         let placed = place(frame);
         let mut c = DrawCounts::default();
@@ -557,10 +530,9 @@ impl Cod2Draw {
         c
     }
 
-    /// The scene fog once configstring 12 changes (`CG_ParseFog`, Mac
-    /// 0x1e273c): seven numbers set the fog and fade to it over the last,
-    /// in ms; anything shorter switches it off. The colour lands as the
-    /// bytes `R_SetFog` keeps (cod2-materials.md 9.1).
+    /// Configstring 12 (`CG_ParseFog`, Mac 0x1e273c): seven numbers set the fog and fade to it over
+    /// the last, in ms; anything shorter switches it off. The colour lands as the bytes `R_SetFog`
+    /// keeps (cod2-materials.md 9.1).
     fn fog_change(&mut self, cs: &ConfigStrings) -> Option<Option<FogParams>> {
         let s = cs.get(PROTOCOL_118.cs.fog);
         if self.fog_cs.as_deref() == Some(s) {
@@ -573,14 +545,9 @@ impl Cod2Draw {
         }))
     }
 
-    /// Loads and uploads every model a level registers at its gamestate,
-    /// so none loads in the frame its entity first shows (an sd bomb, a
-    /// ctf flag): `CG_RegisterGraphics` (Mac 0x14374a) takes configstring
-    /// models 1 to 255 up to the first empty one, and `CG_RegisterWeapon`
-    /// (0x1d85cc) each CS 7 weapon's world and projectile models
-    /// (cod2-client-perf.md, "The soak"). Every pipeline a stock model
-    /// draws with is built first, so a later level's new model builds none
-    /// (`COD2_MODEL_PIPELINES`).
+    /// Loads the level's models at its gamestate, not in the frame an entity first shows
+    /// (`CG_RegisterGraphics`, Mac 0x14374a, `CG_RegisterWeapon`, 0x1d85cc; cod2-client-perf.md,
+    /// "The soak"), and builds every pipeline a stock model draws with.
     pub fn preload(&mut self, cs: &ConfigStrings, fs: &Pk3Fs, r: &mut Renderer) {
         r.prewarm_entity_pipelines(&crate::entity_material::COD2_MODEL_PIPELINES);
         let scene = &mut self.scene;
@@ -607,8 +574,6 @@ impl Cod2Draw {
         self.scene.models.get(name).is_some_and(Option::is_some)
     }
 
-    /// Hands `frame`'s entities and bodies to the renderer: the brush
-    /// models' poses and every model instance.
     pub fn draw(&mut self, frame: &Frame, fs: &Pk3Fs, r: &mut Renderer) -> DrawCounts {
         use crate::frame_prof::{Count, Stage, span};
         let mut prof = span(Stage::Pose);
@@ -657,8 +622,7 @@ impl Cod2Draw {
     }
 }
 
-/// The retail spectate capture as the snapshot view the session draws from,
-/// for the tests and the load profile.
+/// The retail spectate capture, for the tests and the load profile.
 #[cfg(any(test, feature = "testing"))]
 pub(crate) mod fixture {
     use super::*;
@@ -668,8 +632,6 @@ pub(crate) mod fixture {
 
     const FIXTURE: &[u8] = include_bytes!("../../cod2/tests/fixtures/mp_toujane-spectate.bin");
 
-    /// The fixture's session through a `Client` into the snapshot view the
-    /// session draws from.
     pub(crate) fn replay() -> NetView {
         let cap = Capture::decode(FIXTURE).unwrap();
         let mut challenge = None;
@@ -731,11 +693,8 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// The retail capture's last frame as the session hands it over: the
-    /// brush models, guns and flak wrecks placed, and the other client's
-    /// body (entity 0; the probe, client 1, spectates free) given to the
-    /// player poser with its client's character. With an install the body
-    /// poses its body, head and helmet to finite bones.
+    /// The other client is entity 0; the probe, client 1, spectates free. The body poses only with
+    /// an install.
     #[test]
     fn retail_toujane_frame_draws_entities_and_the_other_player() {
         let view = replay();
@@ -813,10 +772,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// The fixture's three MG42s, unmanned: each aims by its newest
-    /// state's `angles2`, idles, and names its CS 7 weapon. With an install
-    /// each poses off its bind (the idle clip and the controllers) to finite
-    /// bones, and the barrel turns `tag_flash` with the yaw.
+    /// Each aims by its newest state's `angles2`; the pose needs an install.
     #[test]
     fn retail_toujane_turrets_aim_and_pose() {
         let view = replay();
@@ -877,9 +833,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// `bg_itemlist`'s two rows past the weapons resolve to their health
-    /// models, the rows past `bg_numItems` to nothing; with an install both
-    /// models load.
+    /// Rows past `bg_numItems` resolve to nothing.
     #[test]
     fn health_item_rows_resolve_and_load() {
         let view = replay();
@@ -906,9 +860,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The fixture's other client draws holding its CS 7 weapon: the
-    /// weapon's `worldModel` is a part of its rig on `tag_weapon_right`, and
-    /// every CS 7 weapon with a world model arms a body that poses finite.
+    /// The `worldModel` hangs on `tag_weapon_right`.
     #[test]
     fn bodies_hold_their_weapon_world_model() {
         let view = replay();
@@ -947,8 +899,7 @@ pub(crate) mod tests {
         assert!(armed_with > 5, "{armed_with}");
     }
 
-    /// Every model the fixture's entities resolve to, and every CS 7
-    /// weapon's world and projectile model, loads from the install.
+    /// Also every CS 7 weapon's world and projectile model.
     #[test]
     fn resolved_models_load() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -988,12 +939,9 @@ pub(crate) mod tests {
         assert!(scene.weapons.values().all(Option::is_some));
     }
 
-    /// `turret_think_init` (Mac 0x1bc1f2): the first of the pitches 0, -3,
-    /// ... -90 at which the segment from the gun's `tag_aim` to its
-    /// `tag_butt`, the butt turned about `tag_aim` by that pitch, meets the
-    /// world under mask 0x811; `None` leaves `G_SpawnTurret`'s -90
-    /// (docs/research/cod2-protocol.md 12.4). The world only: retail's
-    /// `G_LocationalTrace` sees entities too.
+    /// `turret_think_init` (Mac 0x1bc1f2, docs/research/cod2-protocol.md 12.4): the first of the
+    /// pitches 0, -3, ... -90 at which the segment `tag_aim` to `tag_butt` meets the world. The
+    /// world only: retail's `G_LocationalTrace` sees entities too.
     fn drop_pitch(
         clip: &vcod_cod2::collision::ClipMap,
         origin: Vec3,
@@ -1011,8 +959,7 @@ pub(crate) mod tests {
         })
     }
 
-    /// Model-space `tag_aim` and `tag_butt` of `model` at its bind, where
-    /// `turret_think_init` reads them.
+    /// Model space, at the bind, where `turret_think_init` reads them.
     fn aim_and_butt(fs: &dyn AssetSource, model: &str) -> (Vec3, Vec3) {
         let m = vcod_common::model::load(fs, model).unwrap();
         let skel = Skeleton::build(&[&m]);
@@ -1026,12 +973,9 @@ pub(crate) mod tests {
         (-fwd.z.asin().to_degrees(), fwd.y.atan2(fwd.x).to_degrees())
     }
 
-    /// Poses `gun` as the scene draws it and checks the pose against
-    /// `CG_mg42_DoControllers`: the bipod (`tag_pivot`, the bone the base
-    /// mesh skins to) stands level, within the idle clip's 1 degree, the
-    /// gun's body (`tag_aim_animated`) points along the entity's yaw at
-    /// `angles2`' pitch, and the butt, swung about `tag_aim` with it,
-    /// touches the world.
+    /// `CG_mg42_DoControllers`: the bipod (`tag_pivot`) stands level, within the idle clip's 1
+    /// degree, the gun's body (`tag_aim_animated`) points along the entity's yaw at `angles2`'
+    /// pitch, and the butt touches the world.
     fn check_resting_gun(
         scene: &mut Cod2Scene,
         fs: &dyn AssetSource,
@@ -1063,10 +1007,7 @@ pub(crate) mod tests {
         assert!(t.fraction < 1.0, "gun {n}: the butt hangs in the air");
     }
 
-    /// An unmanned gun's `angles2` pitch is its `dropPitch`: the fixture's
-    /// three MG42s carry what `turret_think_init` finds from their map
-    /// spots, and the scene draws each that far tipped back on a level
-    /// bipod, its butt on the world.
+    /// `angles2`' pitch is the gun's `dropPitch`, what `turret_think_init` finds from its map spot.
     #[test]
     fn retail_toujane_guns_rest_on_their_butts() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1109,9 +1050,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// mp_carentan's MG42s (the house windows of a screenshot)
-    /// tip back to the pitch `turret_think_init` finds, on a level bipod,
-    /// the butt on the floor or the sill.
+    /// `turret_think_init`.
     #[test]
     fn carentan_mg42s_rest_on_their_butts() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
