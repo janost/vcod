@@ -627,7 +627,7 @@ mod tests {
 
     pub(super) fn reply_text(sv: &mut Server) -> (String, String) {
         let (_, cmd, rest) = reply(sv);
-        (cmd, String::from_utf8_lossy(&rest).trim().to_string())
+        (cmd, vcod_common::text::latin1(&rest).trim().to_string())
     }
 
     pub(super) fn challenge_for(sv: &mut Server, from: SocketAddr, now: Instant) -> i32 {
@@ -845,7 +845,7 @@ mod tests {
             .into_iter()
             .map(|(to, pkt)| {
                 assert_eq!(to, addr(9));
-                String::from_utf8_lossy(&pkt[4..]).into_owned()
+                vcod_common::text::latin1(&pkt[4..])
             })
             .collect()
     }

@@ -81,9 +81,9 @@ fn join(cp: Cp, done: fn(&Seen) -> bool) -> (Seen, Vec<capture::Line>) {
                 for op in &got.parsed.ops {
                     match op {
                         Op::Snapshot(_) => seen.snapshots += 1,
-                        Op::ServerCommand { text, .. } => seen
-                            .commands
-                            .push(String::from_utf8_lossy(text).into_owned()),
+                        Op::ServerCommand { text, .. } => {
+                            seen.commands.push(vcod_common::text::latin1(text))
+                        }
                         _ => {}
                     }
                 }
@@ -178,7 +178,7 @@ fn a_probe_joins_a_bare_level_and_every_message_reencodes() {
     let masks: Vec<String> = lines
         .iter()
         .filter_map(|l| l.data.strip_prefix(b"\xff\xff\xff\xffstatResponse "))
-        .map(|m| String::from_utf8_lossy(m).into_owned())
+        .map(vcod_common::text::latin1)
         .collect();
     assert_eq!(masks, ["126", "124", "120", "112", "96", "64", "0"]);
 }

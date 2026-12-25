@@ -119,7 +119,7 @@ fn rcon(sv: &mut Server, now: &mut Instant, line: &str) -> String {
     sv.take_outgoing()
         .into_iter()
         .filter(|(to, _)| *to == RCON)
-        .map(|(_, p)| String::from_utf8_lossy(&p[4..]).into_owned())
+        .map(|(_, p)| vcod_common::text::latin1(&p[4..]))
         .collect()
 }
 

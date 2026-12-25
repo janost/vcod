@@ -525,7 +525,7 @@ fn trigwait_bsp(mut bytes: Vec<u8>) -> Vec<u8> {
             .filter(|(_, w)| *w == old)
             .map(|(i, _)| i)
             .collect();
-        assert_eq!(at.len(), 1, "{}", String::from_utf8_lossy(old));
+        assert_eq!(at.len(), 1, "{}", vcod_common::text::latin1(old));
         let mut padded = new.to_vec();
         padded.resize(old.len(), b' ');
         bytes[at[0]..at[0] + old.len()].copy_from_slice(&padded);

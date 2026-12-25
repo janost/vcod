@@ -119,7 +119,7 @@ pub fn load_arenas(fs: &Pk3Fs) -> Vec<Arena> {
             log::warn!("{path} is {} bytes, past {MAX_ARENA_FILE}", bytes.len());
             continue;
         }
-        for info in info_blocks(&String::from_utf8_lossy(&bytes)) {
+        for info in info_blocks(&vcod_common::text::latin1(&bytes)) {
             if out.len() == MAX_ARENAS {
                 log::warn!("Max infos exceeded");
                 return out;
@@ -574,7 +574,7 @@ impl ServerProcess {
     fn ended(&mut self) -> Option<String> {
         let status = self.exited()?;
         let log = std::fs::read(&self.log).unwrap_or_default();
-        let error = last_error(&String::from_utf8_lossy(&log));
+        let error = last_error(&vcod_common::text::utf8_or_latin1(log));
         Some(error.unwrap_or_else(|| format!("vcod-server {status}")))
     }
 
@@ -739,6 +739,10 @@ mod tests {
             ..a
         };
         assert!(b.allows("sd"));
+        let mut fs = Pk3Fs::empty();
+        let file = b"{ map mp_c longname \"M\xfchle\" }";
+        fs.overlay("mp/c.arena", file.to_vec());
+        assert_eq!(load_arenas(&fs)[0].long_name, "M\u{fc}hle");
     }
 
     #[test]

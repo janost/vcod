@@ -1,3 +1,4 @@
+use crate::text::utf8_or_latin1;
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 use std::fs::File;
@@ -118,10 +119,10 @@ impl Drop for ReadLogGuard {
     }
 }
 
-/// Where a lookup lands: an archive and its entry's exact name, or a loose
+/// Where a lookup lands: an archive and its entry's index, or a loose
 /// file on disk.
 enum Hit<'a> {
-    Pak(usize, &'a str),
+    Pak(usize, usize),
     Loose(&'a Path),
 }
 
@@ -178,11 +179,11 @@ pub struct Pk3Fs {
     /// `fs_fakeChkSum`, 0 unset (docs/research/cod11-server-handshake.md,
     /// "Loose files").
     fake_checksum: AtomicI32,
-    // lowercased entry path -> (archive index, exact entry name in that zip)
-    index: HashMap<String, (usize, String)>,
+    // lowercased entry path -> (archive index, entry index in that zip)
+    index: HashMap<String, (usize, usize)>,
     // Same with '@' normalized to '_'; BSP material names sometimes spell the
     // '@' surface-type separator as '_'. Consulted when the exact lookup misses.
-    alias_index: HashMap<String, (usize, String)>,
+    alias_index: HashMap<String, (usize, usize)>,
     // Parallel to `archives`, each file held open. A read takes a clone
     // (shared directory, own cursor), so several threads read side by side.
     open: Vec<zip::ZipArchive<SharedFile>>,
@@ -284,6 +285,11 @@ fn saved_beside(name: &str) -> Option<&str> {
     let (stem, sum) = name.rsplit_once('.')?;
     (!stem.is_empty() && sum.len() == 8 && sum.bytes().all(|b| b.is_ascii_hexdigit()))
         .then_some(stem)
+}
+
+/// An entry's name: the engine's Latin-1 bytes, or a newer packer's UTF-8.
+fn entry_name(raw: &[u8]) -> String {
+    utf8_or_latin1(raw.to_vec())
 }
 
 /// A lookup key: case folded, a backslash as a slash (`FS_HashFileName` coduo_lnxded 0x806077a,
@@ -393,11 +399,9 @@ fn read_search_limited(
     let member = |pak: &Path| -> Option<Vec<u8>> {
         let mut zip = zip::ZipArchive::new(std::fs::File::open(pak).ok()?).ok()?;
         let entry = zip
-            .file_names()
-            .flatten()
-            .find(|n| path_key(n) == key)?
-            .into_owned();
-        let f = zip.by_name(&entry).ok()?;
+            .file_names_raw()
+            .position(|n| path_key(&entry_name(n)) == key)?;
+        let f = zip.by_index(entry).ok()?;
         let mut out = Vec::new();
         f.take(limit + 1).read_to_end(&mut out).ok()?;
         (out.len() as u64 <= limit).then_some(out)
@@ -614,8 +618,8 @@ pub fn mod_list(game_dir: &Path, base: &str) -> Vec<ModEntry> {
         .map(|dir| {
             let description = std::fs::read(game_dir.join(&dir).join("description.txt"))
                 .map(|b| {
-                    let b = &b[..b.len().min(48)];
-                    String::from_utf8_lossy(b).trim_end().to_string()
+                    let text: String = utf8_or_latin1(b).chars().take(48).collect();
+                    text.trim_end().to_string()
                 })
                 .unwrap_or_default();
             ModEntry { dir, description }
@@ -812,12 +816,12 @@ impl Pk3Fs {
                 continue;
             };
             let i = open.len();
-            for name in zip.file_names().flatten() {
-                let key = path_key(&name);
+            for (entry, name) in zip.file_names_raw().enumerate() {
+                let key = path_key(&entry_name(name));
                 if key.contains('@') {
-                    alias_index.insert(key.replace('@', "_"), (i, name.to_string()));
+                    alias_index.insert(key.replace('@', "_"), (i, entry));
                 }
-                index.insert(key, (i, name.to_string()));
+                index.insert(key, (i, entry));
             }
             open.push(zip);
             readable_paks.push(pak);
@@ -960,7 +964,7 @@ impl Pk3Fs {
             }
         }
         pak.or_else(|| self.alias_index.get(key))
-            .map(|(ai, entry)| Hit::Pak(*ai, entry))
+            .map(|&(ai, entry)| Hit::Pak(ai, entry))
     }
 
     /// The `cp` command after a map load (`crate::pak_checksum::pure_command`), keyed with the
@@ -1110,7 +1114,7 @@ impl Pk3Fs {
         // `fs_debug 1`'s line, for diffing what a load reads against retail.
         log::trace!("read {path} from {}", self.paks[ai].qualified_name());
         let mut zip = self.archive(ai);
-        let f = zip.by_name(entry).ok()?;
+        let f = zip.by_index(entry).ok()?;
         if f.size() > limit {
             log::warn!("{path}: declared size {} exceeds {limit} bytes", f.size());
             return None;
@@ -1137,7 +1141,7 @@ impl Pk3Fs {
         match self.hit(&key)? {
             Hit::Pak(ai, entry) => {
                 let mut zip = self.archive(ai);
-                let f = zip.by_name(entry).ok()?;
+                let f = zip.by_index(entry).ok()?;
                 f.take(len as u64).read_to_end(&mut head).ok()?;
             }
             Hit::Loose(file) => {
@@ -1160,7 +1164,7 @@ impl Pk3Fs {
             return None;
         };
         let mut zip = self.archive(ai);
-        let f = zip.by_name(entry).ok()?;
+        let f = zip.by_index(entry).ok()?;
         Some(f.size() << 32 | u64::from(f.crc32()))
     }
 
@@ -1239,10 +1243,7 @@ impl Pk3Fs {
             // directory's; the localized paks come after them all.
             loose_above(self.pak_dir[ai].map_or(0, |d| d + 1), &mut add);
             let zip = &self.open[ai];
-            for i in 0..zip.len() {
-                let Some(Ok(name)) = zip.name_for_index(i) else {
-                    continue;
-                };
+            for name in zip.file_names_raw().map(entry_name) {
                 if let Some(rest) = name
                     .get(..prefix.len())
                     .filter(|p| p.eq_ignore_ascii_case(&prefix))
@@ -1326,7 +1327,9 @@ impl Pk3Fs {
     fn resolve_map_in(&self, dir: &str, name: &str) -> Option<String> {
         let path = format!("{dir}/{}{}", name.to_lowercase(), self.map_ext());
         match self.hit(&path)? {
-            Hit::Pak(_, entry) if self.index.contains_key(&path) => Some(entry.to_string()),
+            Hit::Pak(ai, entry) if self.index.contains_key(&path) => {
+                self.open[ai].file_names_raw().nth(entry).map(entry_name)
+            }
             Hit::Pak(..) => None,
             Hit::Loose(_) => Some(path),
         }
@@ -1611,6 +1614,30 @@ mod tests {
         let fs = Pk3Fs::open(dir.path()).unwrap();
         assert_eq!(fs.read("maps/mp/MP_TEST.bsp").unwrap(), b"data");
         assert!(fs.read("maps/mp/missing.bsp").is_none());
+    }
+
+    #[test]
+    fn a_latin1_or_utf8_entry_name_is_found() {
+        let dir = tempfile::tempdir().unwrap();
+        let entries = [("maps/mp/mp_tQr.bsp", "latin1"), ("m\u{f6}.txt", "utf8")];
+        make_pk3(dir.path(), "pak0.pk3", &entries);
+        let pak = dir.path().join("pak0.pk3");
+        let mut zip = std::fs::read(&pak).unwrap();
+        for i in 0..zip.len() - 3 {
+            if zip[i..].starts_with(b"tQr") {
+                zip[i + 1] = 0xfc;
+            }
+        }
+        std::fs::write(&pak, zip).unwrap();
+        let name = "maps/mp/mp_t\u{fc}r.bsp";
+        let fs = Pk3Fs::open(dir.path()).unwrap();
+        assert_eq!(fs.read(name).as_deref(), Some(&b"latin1"[..]));
+        assert_eq!(fs.read("m\u{f6}.txt").as_deref(), Some(&b"utf8"[..]));
+        assert_eq!(fs.resolve_map("mp_t\u{fc}r").as_deref(), Some(name));
+        assert_eq!(fs.file_list("maps/mp", ".bsp"), [name]);
+        assert!(fs.entry_checksum(name).is_some());
+        let dirs = [dir.path().to_path_buf()];
+        assert!(read_search(&dirs, ArchiveKind::Pk3, name).is_some());
     }
 
     #[test]
@@ -2324,10 +2351,10 @@ mod tests {
     #[test]
     fn mods_are_directories_with_paks() {
         let root = tempfile::tempdir().unwrap();
-        for d in ["main", "uo", "zmod", "Amod", "empty", ".hidden"] {
+        for d in ["main", "uo", "zmod", "Amod", "Bmod", "empty", ".hidden"] {
             std::fs::create_dir_all(root.path().join(d)).unwrap();
         }
-        for d in ["main", "uo", "zmod", "Amod", ".hidden"] {
+        for d in ["main", "uo", "zmod", "Amod", "Bmod", ".hidden"] {
             make_pk3(&root.path().join(d), "x.pk3", &[("a.txt", "a")]);
         }
         std::fs::write(
@@ -2335,13 +2362,23 @@ mod tests {
             "Zombie mod, a description longer than forty-eight bytes\n",
         )
         .unwrap();
+        // 48 characters in both; the 48th byte of the UTF-8 one is half a letter.
+        let accents = format!("x{}", "\u{fc}".repeat(60));
+        let latin1 = crate::text::latin1_bytes(&accents);
+        std::fs::write(root.path().join("Amod/description.txt"), latin1).unwrap();
+        std::fs::write(root.path().join("Bmod/description.txt"), &accents).unwrap();
+        let shown = format!("x{}", "\u{fc}".repeat(47));
         let mods = mod_list(root.path(), "uo");
         assert_eq!(
             mods,
             [
                 ModEntry {
                     dir: "Amod".into(),
-                    description: String::new()
+                    description: shown.clone()
+                },
+                ModEntry {
+                    dir: "Bmod".into(),
+                    description: shown
                 },
                 ModEntry {
                     dir: "zmod".into(),

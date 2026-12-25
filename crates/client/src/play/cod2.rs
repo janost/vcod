@@ -2854,7 +2854,7 @@ mod tests {
         assert_eq!(s.client.reliable_sequence, seq + 2);
         let id = s.server_id();
         let sent: Vec<String> = [seq + 1, seq + 2]
-            .map(|n| String::from_utf8_lossy(s.client.reliable_command(n)).into_owned())
+            .map(|n| vcod_common::text::latin1(s.client.reliable_command(n)))
             .into();
         assert_eq!(
             sent,

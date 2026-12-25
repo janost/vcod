@@ -60,7 +60,7 @@ fn status_lists_test_clients_as_retail() {
         .take_outgoing()
         .into_iter()
         .filter(|(to, _)| *to == from)
-        .map(|(_, p)| String::from_utf8_lossy(&p[4..]).into_owned())
+        .map(|(_, p)| vcod_common::text::latin1(&p[4..]))
         .collect();
     let rows: Vec<String> = reply
         .lines()

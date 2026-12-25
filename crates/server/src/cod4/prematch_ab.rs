@@ -26,7 +26,7 @@ fn the_prematch_hud_matches_retail() {
     let origin = [0, 1, 2].map(|k| spawn.ps.get_f32(&format!("origin[{k}]")).unwrap());
     let yaw = spawn.ps.get_f32("viewangles[1]").unwrap();
 
-    let cs0 = String::from_utf8_lossy(r.gs.configstring(0)).into_owned();
+    let cs0 = vcod_common::text::latin1(r.gs.configstring(0));
     let mut sv = Cod4Server::new(test_cfg("mp_crash", "war"), 7);
     for (k, v) in vcod_common::net::connectionless::info_pairs(&cs0) {
         if !matches!(k, "protocol" | "shortversion") {

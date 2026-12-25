@@ -6229,7 +6229,7 @@ mod cod4 {
         fn join(&mut self, sv: &mut Cod4Server, now: Instant) {
             let hash = vcod_cod4::net::conn::KEY_HASH;
             let reply = self.oob(sv, format!("getchallenge 0 \"{hash}\"").as_bytes(), now);
-            let text = String::from_utf8_lossy(&reply[0][4..]).into_owned();
+            let text = vcod_common::text::latin1(&reply[0][4..]);
             self.challenge = text.split_whitespace().nth(1).unwrap().parse().unwrap();
             let ui = format!(
                 "\\cg_predictItems\\1\\cl_punkbuster\\0\\cl_anonymous\\0\\snaps\\20\\rate\\25000\\name\\observer{}\\protocol\\6\\challenge\\{}\\qport\\{}",

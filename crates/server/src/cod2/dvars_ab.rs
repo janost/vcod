@@ -252,7 +252,7 @@ fn ask(sv: &mut Cod2Server, packet: &str, now: Instant) -> String {
     sv.handle_packet(from, &vcod_cod2::net::oob::packet(packet), now);
     let (_, reply) = sv.core.outbox.drain(..).next().expect("a reply");
     let body = vcod_cod2::net::oob::payload(&reply).expect("an oob reply");
-    String::from_utf8_lossy(body).into_owned()
+    vcod_common::text::latin1(body)
 }
 
 /// The probe's PROBE lines on the level running now.
@@ -462,7 +462,7 @@ fn run_client(
                 parsed
                     .commands
                     .iter()
-                    .map(|(_, c)| String::from_utf8_lossy(c).into_owned()),
+                    .map(|(_, c)| vcod_common::text::latin1(c)),
             );
         }
     }

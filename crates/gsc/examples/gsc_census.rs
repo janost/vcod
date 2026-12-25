@@ -52,8 +52,7 @@ fn main() {
         .iter()
         .map(|p| (vcod_gsc::canonical(&rel_of(p)), p.clone()))
         .collect();
-    let read =
-        |p: &Path| String::from_utf8_lossy(&std::fs::read(p).expect("read script")).into_owned();
+    let read = |p: &Path| vcod_common::text::latin1(&std::fs::read(p).expect("read script"));
     let include_funcs = |canon: &str| {
         let src = read(by_canon.get(canon)?);
         let names = vcod_gsc::parse::parse_file_dialect(&src, dialect)

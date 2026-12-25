@@ -200,7 +200,7 @@ fn stored(
     let install = install.filter(|_| game == KeyGame::Cod1)?;
     let bytes = std::fs::read(main_dir(install).join("codkey")).ok()?;
     let text = &bytes[..bytes.len().min(20)];
-    (text.len() >= 16).then(|| (String::from_utf8_lossy(text).into_owned(), "main/codkey"))
+    (text.len() >= 16).then(|| (crate::text::latin1(text), "main/codkey"))
 }
 
 /// What a CD key menu's `getCDKey` shows: the session's or the stored key and its check (the

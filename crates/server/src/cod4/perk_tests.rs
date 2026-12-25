@@ -11,7 +11,7 @@ use super::*;
 
 fn cs0() -> String {
     let rt = side(&kill("target"));
-    String::from_utf8_lossy(rt.gs.configstring(0)).into_owned()
+    vcod_common::text::latin1(rt.gs.configstring(0))
 }
 
 /// The view from `ps`'s eye toward `at` as a cmd's angles.

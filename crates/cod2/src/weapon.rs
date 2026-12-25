@@ -763,7 +763,7 @@ fn load_with(fs: &(impl AssetSource + ?Sized), name: &str, types: &[String]) -> 
 /// `mp/playeranimtypes.txt`'s list, empty when the pak lacks it.
 fn anim_types(fs: &(impl AssetSource + ?Sized)) -> Vec<String> {
     fs.read("mp/playeranimtypes.txt")
-        .map(|t| player_anim_types(&String::from_utf8_lossy(&t)))
+        .map(|t| player_anim_types(&vcod_common::text::latin1(&t)))
         .unwrap_or_default()
 }
 

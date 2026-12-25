@@ -19,6 +19,7 @@ use vcod_cod4::net::parse::{Gamestate, Op};
 use vcod_cod4::net::pure::block_checksum_key32;
 use vcod_cod4::net::reliable::CMD_GAMESTATE;
 use vcod_cod4::net::wire::Dialect;
+use vcod_common::text::latin1;
 
 /// An entity's non-zero fields by its type's table.
 fn ent_fields(e: &vcod_cod4::net::delta::EntityState) -> String {
@@ -46,7 +47,7 @@ fn print_gamestate(at: &str, gs: &Gamestate, args: &[String]) {
     }
     if args.iter().any(|a| a == "--cs") {
         for (i, s) in &gs.configstrings {
-            println!("  cs {i} {:?}", String::from_utf8_lossy(s));
+            println!("  cs {i} {:?}", latin1(s));
         }
     }
 }
@@ -79,7 +80,7 @@ fn main() -> Result<()> {
     let mut last_ents: BTreeSet<(u32, u32)> = BTreeSet::new();
     for l in &lines {
         if l.data.starts_with(&[0xff; 4]) {
-            let text = String::from_utf8_lossy(&l.data[4..]);
+            let text = latin1(&l.data[4..]);
             if !text.starts_with("stats") {
                 println!(
                     "{} {} oob {:?}",
@@ -93,11 +94,7 @@ fn main() -> Result<()> {
             Some(Item::Client { msg, .. }) => {
                 for op in &msg.ops {
                     if let ClOp::Command { sequence, text } = op {
-                        println!(
-                            "{} c2s cmd {sequence} {:?}",
-                            l.ms,
-                            String::from_utf8_lossy(text)
-                        );
+                        println!("{} c2s cmd {sequence} {:?}", l.ms, latin1(text));
                     }
                     if let ClOp::Move { cmds, .. } = op
                         && moves
@@ -115,7 +112,7 @@ fn main() -> Result<()> {
                 for op in &parsed.ops {
                     match op {
                         Op::ServerCommand { sequence, text } => {
-                            let t = String::from_utf8_lossy(text);
+                            let t = latin1(text);
                             println!(
                                 "{} s2c msg {} scmd {sequence} {:?}",
                                 l.ms,

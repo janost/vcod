@@ -58,7 +58,7 @@ pub fn item_models(defs: &Defs, fs: Option<&dyn AssetSource>, name: &str) -> Vec
     let Some(bytes) = fs.read(&format!("weapons/mp/{name}")) else {
         return Vec::new();
     };
-    let map = vcod_common::xmodel::parse_weapon(&String::from_utf8_lossy(&bytes));
+    let map = vcod_common::xmodel::parse_weapon(&vcod_common::text::latin1(&bytes));
     // UO's `RegisterItem` takes `attachModel` and `pickupModel` ahead of the
     // projectile (coduo-diff.md, "Items").
     [

@@ -60,7 +60,7 @@ fn main() -> Result<()> {
                         s("sv_serverid"),
                     );
                     for i in 0..4 {
-                        let cs = String::from_utf8_lossy(gs.configstring(i));
+                        let cs = vcod_common::text::latin1(gs.configstring(i));
                         println!("  cs {i}: {}", cs.chars().take(300).collect::<String>());
                     }
                 }

@@ -349,7 +349,7 @@ pub mod createfx {
     /// The rawfile's text, up to its terminating NUL.
     pub fn text(data: &[u8]) -> String {
         let end = data.iter().position(|&b| b == 0).unwrap_or(data.len());
-        String::from_utf8_lossy(&data[..end]).into_owned()
+        vcod_common::text::latin1(&data[..end])
     }
 
     /// `(name, file)` per `level._effect[ "name" ] = loadfx( "file" )`

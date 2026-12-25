@@ -358,7 +358,7 @@ fn level_of(models: &[&str]) -> Option<Level> {
     }
     let fs = vcod_common::pk3::Pk3Fs::open_iwd_layers(&install.root().join("main"), &[]).unwrap();
     let cfg = fs.read("ragdoll.cfg").expect("iw_00.iwd's ragdoll.cfg");
-    let mut defs = ragdoll::parse_cfg(&String::from_utf8_lossy(&cfg));
+    let mut defs = ragdoll::parse_cfg(&vcod_common::text::latin1(&cfg));
     let def = Arc::new(std::mem::take(&mut defs[ragdoll::MP_DEF]));
     Some(Level {
         clip,

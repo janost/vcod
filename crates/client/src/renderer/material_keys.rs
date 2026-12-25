@@ -102,7 +102,7 @@ fn stock_material_pipeline_keys_hold() {
     let mut warns = vcod_common::shader::WarnSet::new();
     for path in &stypes {
         let kind = path.rsplit('/').next().unwrap().trim_end_matches(".stype");
-        let text = String::from_utf8_lossy(&fs.read(path).unwrap()).into_owned();
+        let text = vcod_common::text::latin1(&fs.read(path).unwrap());
         if let Some(sh) = entity_material::from_stype(&format!("{kind}@x"), &text, &mut warns) {
             dump_material(&mut out, &Material::from_shader(&sh), blob, &mut images);
         }

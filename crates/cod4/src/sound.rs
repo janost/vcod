@@ -276,7 +276,7 @@ impl SoundSet {
             .iter()
             .find(|r| r.name.eq_ignore_ascii_case("soundaliases/channels.def"))
         {
-            self.channels = parse_channels(&String::from_utf8_lossy(&r.data));
+            self.channels = parse_channels(&vcod_common::text::latin1(&r.data));
         }
     }
 

@@ -24,10 +24,7 @@ pub struct HudMenu {
 
 impl HudMenu {
     pub fn load(fs: &dyn AssetSource) -> HudMenu {
-        let read = |path: &str| {
-            fs.read(path)
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-        };
+        let read = |path: &str| fs.read(path).map(|b| vcod_common::text::latin1(&b));
         let files = read(HUD_FILES).map_or_else(Vec::new, |t| menu_files(&t));
         let files = if files.is_empty() {
             vec!["ui_mp/hud.menu".to_string()]
@@ -146,10 +143,12 @@ mod tests {
     #[test]
     fn keeps_the_visible_items_that_are_not_owner_draws() {
         let mut fs = Pk3Fs::empty();
-        fs.overlay("ui_mp/hud.menu", HUD.as_bytes().to_vec());
+        let menu = HUD.replace("\"Hello\"", "\"Gr\u{fc}\u{df}e\"");
+        fs.overlay("ui_mp/hud.menu", vcod_common::text::latin1_bytes(&menu));
         let h = HudMenu::load(&fs);
         let names: Vec<_> = h.items.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(names, ["banner", "label", "gated"]);
+        assert_eq!(h.items[1].text, "Gr\u{fc}\u{df}e", "a Latin-1 menu file");
     }
 
     #[test]
