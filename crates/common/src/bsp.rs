@@ -72,8 +72,13 @@ pub(crate) fn parse_pvs(b: &[u8]) -> Result<Option<Pvs>> {
     Ok(Pvs::new(cluster_count, row_bytes, b[8..8 + need].to_vec()))
 }
 
+/// Retail compares no offset with the file, so an empty lump's may be past
+/// its end (the format doc, "Header and lump directory").
 fn lump<'a>(data: &'a [u8], dir: &[(u32, u32)], i: usize) -> Result<&'a [u8]> {
     let (len, off) = (dir[i].0 as usize, dir[i].1 as usize);
+    if len == 0 {
+        return Ok(&[]);
+    }
     ensure!(off + len <= data.len(), "lump {i} out of bounds");
     Ok(&data[off..off + len])
 }
@@ -1039,6 +1044,20 @@ mod tests {
         ]);
         let err = parse(&d).unwrap_err().to_string();
         assert!(err.contains("overflow"), "got: {err}");
+    }
+
+    #[test]
+    fn only_an_empty_lump_may_point_past_the_file() {
+        let with_lump_32 = |len: u32| {
+            let mut d = soup_bsp(&[0, 1, 2]);
+            let entry = 8 + LUMP_LIGHT_VIS * 8;
+            d[entry..entry + 4].copy_from_slice(&len.to_le_bytes());
+            d[entry + 4..entry + 8].copy_from_slice(&(-284i32).to_le_bytes());
+            parse(&d)
+        };
+        assert_eq!(with_lump_32(0).unwrap().light_vis, [], "length 0");
+        let err = with_lump_32(1).unwrap_err().to_string();
+        assert!(err.contains("lump 32"), "length 1: {err}");
     }
 
     #[test]
