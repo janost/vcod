@@ -2543,71 +2543,6 @@ main
         assert!(!t.nodes[legs].complete);
     }
 
-    /// `G_PlayerVehiclePositionAndBlend`'s weights on UO's stock tree: the
-    /// jeep driver blends toward `turnL` for a left (positive) steer and
-    /// `turnR` for a right, all the way at 45; the jeep gunner's and the
-    /// tank gunner's groups play their middle leaf whatever the aim; the
-    /// passenger's plain clip and a tank driver get none.
-    #[test]
-    fn a_rider_plays_the_seat_blend_of_his_seat() {
-        let Some(fs) = crate::testing::uo_fs() else {
-            return;
-        };
-        let anims = PlayerAnims::load(&fs).expect("the player anims");
-        let wire = |name: &str| anims.index.wire_of(&anims.tree, name).unwrap();
-        let named = |leaves: Option<Vec<(usize, f32)>>| -> Vec<(String, f32)> {
-            leaves
-                .unwrap_or_default()
-                .into_iter()
-                .map(|(n, w)| (anims.tree.nodes[n].name.to_lowercase(), w))
-                .collect()
-        };
-        let seat = |kind, pos, steer| BodySeat::new([0.0; 3], kind, pos, steer);
-        let driver = wire("vehicleJeepDriverIdle");
-        assert_eq!(
-            named(seat_leaves(&anims, driver, &seat(1, 1, 0.0))),
-            [("c_mp_jeep_driver_idle".to_string(), 1.0)]
-        );
-        assert_eq!(
-            named(seat_leaves(&anims, driver, &seat(1, 1, 22.5))),
-            [
-                ("c_mp_jeep_driver_idle".to_string(), 0.5),
-                ("c_mp_jeep_driver_turnl".to_string(), 0.5)
-            ]
-        );
-        // The cgame draws the same steer shallower: half way at 30.
-        assert_eq!(
-            named(seat_leaves(&anims, driver, &seat(1, 1, 30.0).drawn())),
-            [
-                ("c_mp_jeep_driver_idle".to_string(), 0.5),
-                ("c_mp_jeep_driver_turnl".to_string(), 0.5)
-            ]
-        );
-        assert_eq!(
-            named(seat_leaves(&anims, driver, &seat(1, 1, -90.0))),
-            [
-                ("c_mp_jeep_driver_idle".to_string(), 0.0),
-                ("c_mp_jeep_driver_turnr".to_string(), 1.0)
-            ]
-        );
-        assert_eq!(
-            named(seat_leaves(
-                &anims,
-                wire("vehicleJeepGunnerAim"),
-                &seat(1, 2, 30.0)
-            )),
-            [("c_mp_jeep_gunner_idle".to_string(), 1.0)]
-        );
-        let mg = wire("standMG42_aim");
-        assert_eq!(
-            named(seat_leaves(&anims, mg, &seat(2, 2, 0.0))),
-            [("pb_standmg42gunner_aim_forward_level".to_string(), 1.0)]
-        );
-        assert!(seat_leaves(&anims, mg, &seat(2, 1, 0.0)).is_none());
-        let passenger = wire("c_mp_jeep_passenger_idle");
-        assert!(seat_leaves(&anims, passenger, &seat(1, 3, 10.0)).is_none());
-    }
-
     /// A rider's body is framed by the seat tag: facing it, no control
     /// turns; the driver's torso stays on the tag while the head turns to
     /// the view, a look behind folded in front; the four-wheel's seat 3
@@ -2807,5 +2742,74 @@ main
         assert!(near(settle(floats, 30.0), 60.0));
         assert!(near(angle_normalize_180(settle(floats, 330.0)), -60.0));
         assert!(near(settle(Updater::Cod2(Mantle::default()), 30.0), 18.0));
+    }
+
+    mod uo {
+        use super::*;
+
+        /// `G_PlayerVehiclePositionAndBlend`'s weights on UO's stock tree: the
+        /// jeep driver blends toward `turnL` for a left (positive) steer and
+        /// `turnR` for a right, all the way at 45; the jeep gunner's and the
+        /// tank gunner's groups play their middle leaf whatever the aim; the
+        /// passenger's plain clip and a tank driver get none.
+        #[test]
+        fn a_rider_plays_the_seat_blend_of_his_seat() {
+            let Some(fs) = crate::testing::uo_fs() else {
+                return;
+            };
+            let anims = PlayerAnims::load(&fs).expect("the player anims");
+            let wire = |name: &str| anims.index.wire_of(&anims.tree, name).unwrap();
+            let named = |leaves: Option<Vec<(usize, f32)>>| -> Vec<(String, f32)> {
+                leaves
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|(n, w)| (anims.tree.nodes[n].name.to_lowercase(), w))
+                    .collect()
+            };
+            let seat = |kind, pos, steer| BodySeat::new([0.0; 3], kind, pos, steer);
+            let driver = wire("vehicleJeepDriverIdle");
+            assert_eq!(
+                named(seat_leaves(&anims, driver, &seat(1, 1, 0.0))),
+                [("c_mp_jeep_driver_idle".to_string(), 1.0)]
+            );
+            assert_eq!(
+                named(seat_leaves(&anims, driver, &seat(1, 1, 22.5))),
+                [
+                    ("c_mp_jeep_driver_idle".to_string(), 0.5),
+                    ("c_mp_jeep_driver_turnl".to_string(), 0.5)
+                ]
+            );
+            // The cgame draws the same steer shallower: half way at 30.
+            assert_eq!(
+                named(seat_leaves(&anims, driver, &seat(1, 1, 30.0).drawn())),
+                [
+                    ("c_mp_jeep_driver_idle".to_string(), 0.5),
+                    ("c_mp_jeep_driver_turnl".to_string(), 0.5)
+                ]
+            );
+            assert_eq!(
+                named(seat_leaves(&anims, driver, &seat(1, 1, -90.0))),
+                [
+                    ("c_mp_jeep_driver_idle".to_string(), 0.0),
+                    ("c_mp_jeep_driver_turnr".to_string(), 1.0)
+                ]
+            );
+            assert_eq!(
+                named(seat_leaves(
+                    &anims,
+                    wire("vehicleJeepGunnerAim"),
+                    &seat(1, 2, 30.0)
+                )),
+                [("c_mp_jeep_gunner_idle".to_string(), 1.0)]
+            );
+            let mg = wire("standMG42_aim");
+            assert_eq!(
+                named(seat_leaves(&anims, mg, &seat(2, 2, 0.0))),
+                [("pb_standmg42gunner_aim_forward_level".to_string(), 1.0)]
+            );
+            assert!(seat_leaves(&anims, mg, &seat(2, 1, 0.0)).is_none());
+            let passenger = wire("c_mp_jeep_passenger_idle");
+            assert!(seat_leaves(&anims, passenger, &seat(1, 3, 10.0)).is_none());
+        }
     }
 }

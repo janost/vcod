@@ -2072,7 +2072,7 @@ VERIFIED, the same probe run against ours (`vcod-server mp_carentan
 the front player took 67 at `head` and the back one 33 at `head` in one frame,
 with a world 174 behind them; the turret gate's two world impacts behind its
 target read retail's (1248 1308) and (1248 1312) to the unit
-(`cod11-turrets.md` 13.1). VERIFIED, retail's 33600 frame: the flesh 174s
+(`cod11-turrets.md` 13). VERIFIED, retail's 33600 frame: the flesh 174s
 took entities 176 and 178 and the wall 174 took 180, so a leg's callback
 (and the flesh copy `finishPlayerDamage` raises) runs before the next leg is
 traced.
@@ -2993,20 +2993,13 @@ quaternion and origin.
 
 vcod: `skeleton::build_kept` (the build), `PoseBuffer::new_in` with
 `Arith::Kept` (the sampler and walk), `animclock::Play::kept`,
-`playerpose::layer_clips` (the anim index order, 1.1d only), and
+`playerpose::layer_clips` (the anim index order), and
 `bonetrace::bone_trace_in` under `Arith::Kept` with `into_frame_kept`.
 `skel11_ab` holds the records of five calls off their clips' times and
 weights and the build off retail's records, every word, and 1.5b's
 stored walk and build on its kill. VERIFIED, vcod measurement: with them
 `turret_ab`'s 1.1d `-hitgrid` knockback kill and both hits of
-`-hitbody2` are retail's bits (cod11-turrets.md 13.6). Open: 1.5b's and
-UO's poses keep the clock's layer order. In anim index order 1.5b's
-`-hitgrid-15` knockback kill moves one float step off in z, so a second
-error on that frame cancels against the order there (INFERRED; the
-dumped kills' records and builds match in index order on 1.5b and UO, so
-it lies in that replay's inputs, not the walk). On UO no gate tells the
-two orders apart; cod11-turrets.md 13.6 narrows that input to the run
-clip's on a plain run.
+`-hitbody2` are retail's bits (cod11-turrets.md 13.6).
 
 #### 3.1.4 The clip's float time
 

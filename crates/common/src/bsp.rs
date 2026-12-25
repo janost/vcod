@@ -1104,40 +1104,6 @@ mod tests {
     }
 
     #[test]
-    fn submodel_vertices_are_local_to_the_entity_origin() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let Some(path) = fs.resolve_map("mp_stanjel") else {
-            return;
-        };
-        let bsp = parse(&fs.read(&path).unwrap()).unwrap();
-        // *58 is a beam whose entity sits at (-1704, 472, 873)
-        let block = entity_blocks(&bsp.entities)
-            .into_iter()
-            .find(|b| b.get("model").map(String::as_str) == Some("*58"))
-            .expect("*58");
-        let origin = parse_vec3(block.get("origin").expect("origin")).unwrap();
-        assert_eq!(origin, [-1704.0, 472.0, 873.0]);
-
-        let m = &bsp.models[58];
-        let soups = &bsp.soups[m.first_soup as usize..][..m.num_soups as usize];
-        assert!(!soups.is_empty(), "submodel 58 draws");
-        for s in soups {
-            let fv = s.first_vertex as usize;
-            for v in &bsp.verts[fv..fv + s.vertex_count as usize] {
-                for a in 0..3 {
-                    assert!(
-                        v.pos[a] >= bsp.models[58].mins[a] && v.pos[a] <= bsp.models[58].maxs[a],
-                        "vertex outside the submodel's own bounds"
-                    );
-                    assert!(v.pos[a].abs() < 128.0, "vertex is in map space, not local");
-                }
-            }
-        }
-    }
-
-    #[test]
     fn finds_spawn_in_entities() {
         let ents = r#"{
 "origin" "-8952 9109 37"

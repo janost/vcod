@@ -323,7 +323,7 @@ impl Cod2Server {
         let guid = crate::engine::bans::guid_of(crate::engine::Lan::Cod2, from);
         let kind = if self.core.bans.is_banned(guid) {
             "permanently"
-        } else if self.core.temp_bans.banned(
+        } else if self.core.run.temp_bans.banned(
             guid,
             self.core.sv_time_ms,
             crate::game::builtins::cvar::atof(self.game.cvars().get("sv_kickBanTime")),
@@ -590,7 +590,7 @@ impl Cod2Server {
         self.kick(slot, out);
         if ban && guid != 0 {
             out.print(&format!("{name} (guid {guid}) was kicked for cheating\n"));
-            self.core.temp_bans.add(guid, self.core.sv_time_ms);
+            self.core.run.temp_bans.add(guid, self.core.sv_time_ms);
         }
     }
 

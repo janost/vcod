@@ -2453,16 +2453,7 @@ pub(super) mod tests {
 
     /// A device off a headless adapter, `None` where the machine has none.
     pub(in crate::renderer) fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-        // GL binds a texture to one sampler, which sample_image's
-        // per-mode samplers break, here as in every stage pipeline
-        let adapter = super::super::headless::test_adapter()?;
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("cod2 test device"),
-            required_features: super::super::gpu_caps::required_features(),
-            required_limits: super::super::device_limits(&adapter),
-            ..Default::default()
-        }))
-        .ok()
+        super::super::headless::test_device()
     }
 
     /// The camera group the shaders read: the uniform and the image
@@ -2495,7 +2486,7 @@ pub(super) mod tests {
     /// RADV_FORCE_FAMILY=navi21 RADV_DEBUG=shaderstats`, prints each
     /// fragment shader's registers and waves after its line.
     #[test]
-    #[ignore = "a driver's shader statistics; run by hand"]
+    #[ignore = "tool: a driver's shader statistics"]
     fn lit_pipeline_register_census() {
         let Some((device, queue)) = headless() else {
             eprintln!("no adapter; skipped");
@@ -2539,7 +2530,7 @@ pub(super) mod tests {
     /// ones are `fs_cast_cut` and `fs_cast_sun_cut`). RADV's
     /// `RADV_DEBUG=shaders` names each block's entry point.
     #[test]
-    #[ignore = "a driver's shader statistics; run by hand"]
+    #[ignore = "tool: a driver's shader statistics"]
     fn table_pipeline_register_census() {
         let Some((device, queue)) = headless() else {
             eprintln!("no adapter; skipped");

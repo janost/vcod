@@ -11,7 +11,7 @@
 
 use std::net::{SocketAddr, ToSocketAddrs};
 use vcod_common::net::connectionless::build_oob;
-use vcod_common::net::master::{COD1_MASTER, Master, RateLimiter};
+use vcod_common::net::master::{COD1_MASTER, MASTER_INTERVAL_MS, Master, RateLimiter};
 
 /// `HEARTBEAT_MSEC` (`add eax,0x2bf20` at 0x808ba3d).
 pub const HEARTBEAT_MS: i32 = 180_000;
@@ -43,15 +43,21 @@ pub struct Masters {
     /// heartbeat's is 0x8160aa0). Whichever of the two sees `dirty` first
     /// resolves into its table alone.
     status_addrs: [Option<SocketAddr>; MAX_MASTERS],
+    timers: Timers,
+    /// The port every master gets, the protocol's: retail's
+    /// `strstr(":", name)` has its arguments swapped, so a port in the cvar
+    /// is parsed and then overwritten.
+    port: u16,
+}
+
+/// What [`Masters`] keeps on `svs.time`.
+#[derive(Default)]
+struct Timers {
     next_ms: i32,
     /// CoD2's status timer (`DAT_084230d8`), and the masters a due status
     /// still owes because the one-a-second limit held it back.
     status_next_ms: i32,
     status_owed: [bool; MAX_MASTERS],
-    /// The port every master gets, the protocol's: retail's
-    /// `strstr(":", name)` has its arguments swapped, so a port in the cvar
-    /// is parsed and then overwritten.
-    port: u16,
     limit: RateLimiter,
 }
 
@@ -68,11 +74,8 @@ impl Default for Masters {
             dirty: [true; MAX_MASTERS],
             addrs: [None; MAX_MASTERS],
             status_addrs: [None; MAX_MASTERS],
-            next_ms: 0,
-            status_next_ms: 0,
-            status_owed: [false; MAX_MASTERS],
+            timers: Timers::default(),
             port: DEFAULT_MASTER.port,
-            limit: RateLimiter::default(),
         }
     }
 }
@@ -99,9 +102,21 @@ impl Masters {
         }
     }
 
+    /// `svs.time` starts again at 0: a beat as soon as the flatline's second
+    /// is over.
+    pub fn restart_clock(&mut self) {
+        let mut limit = std::mem::take(&mut self.timers.limit);
+        limit.restart_clock();
+        self.timers = Timers {
+            next_ms: MASTER_INTERVAL_MS as i32,
+            limit,
+            ..Default::default()
+        };
+    }
+
     /// Whether a packet to `to` may go now, at most one a second to a host.
     fn allow(&mut self, to: SocketAddr, now_ms: i32) -> bool {
-        let ok = self.limit.allow(to.ip(), now_ms.max(0) as u64);
+        let ok = self.timers.limit.allow(to.ip(), now_ms.max(0) as u64);
         if !ok {
             log::info!("master {to}: held to one packet a second, dropped");
         }
@@ -155,7 +170,7 @@ impl Masters {
 
     /// `SV_Heartbeat_f` (0x8084bd0): the next frame sends.
     pub fn force(&mut self) {
-        self.next_ms = -9_999_999;
+        self.timers.next_ms = -9_999_999;
     }
 
     /// One `SV_MasterHeartbeat(text)`: nothing unless `dedicated` is 2 and the
@@ -168,10 +183,10 @@ impl Masters {
         text: &str,
         resolve: &mut dyn FnMut(&str) -> Option<SocketAddr>,
     ) -> Vec<(SocketAddr, Vec<u8>)> {
-        if dedicated != 2 || now_ms < self.next_ms {
+        if dedicated != 2 || now_ms < self.timers.next_ms {
             return Vec::new();
         }
-        self.next_ms = now_ms.saturating_add(HEARTBEAT_MS);
+        self.timers.next_ms = now_ms.saturating_add(HEARTBEAT_MS);
         let mut out = Vec::new();
         for i in 0..MAX_MASTERS {
             if self.names[i].is_empty() {
@@ -214,25 +229,25 @@ impl Masters {
         if dedicated != 2 {
             return Vec::new();
         }
-        if now_ms >= self.status_next_ms {
-            self.status_next_ms = now_ms.saturating_add(STATUS_MS);
-            self.status_owed = [true; MAX_MASTERS];
+        if now_ms >= self.timers.status_next_ms {
+            self.timers.status_next_ms = now_ms.saturating_add(STATUS_MS);
+            self.timers.status_owed = [true; MAX_MASTERS];
         }
         let mut out = Vec::new();
         for i in 0..MAX_MASTERS {
-            if !self.status_owed[i] {
+            if !self.timers.status_owed[i] {
                 continue;
             }
             match self.addrs[i] {
                 Some(a) if !self.names[i].is_empty() => {
-                    if self.limit.allow(a.ip(), now_ms.max(0) as u64) {
+                    if self.timers.limit.allow(a.ip(), now_ms.max(0) as u64) {
                         log::info!("Sending status to {}", self.names[i]);
                         out.push(a);
-                        self.status_owed[i] = false;
+                        self.timers.status_owed[i] = false;
                     }
                 }
                 // `SV_MasterAddress` reads `NA_BAD`: nothing goes.
-                _ => self.status_owed[i] = false,
+                _ => self.timers.status_owed[i] = false,
             }
         }
         out
@@ -293,7 +308,7 @@ impl Masters {
         now_ms: i32,
         resolve: &mut dyn FnMut(&str) -> Option<SocketAddr>,
     ) -> Vec<(SocketAddr, Vec<u8>)> {
-        self.next_ms = -9999;
+        self.timers.next_ms = -9999;
         self.heartbeat(dedicated, now_ms, FLATLINE, resolve)
     }
 }
@@ -374,6 +389,12 @@ mod tests {
         assert!(m.shutdown(2, 999, &mut local).is_empty());
         assert!(m.game_complete_status(2, 999, &mut local).1.is_empty());
         assert_eq!(m.shutdown(2, 1000, &mut local).len(), 1);
+        m.restart_clock();
+        m.force();
+        assert!(m.heartbeat(2, 999, HEARTBEAT_GAME, &mut local).is_empty());
+        m.restart_clock();
+        assert!(m.heartbeat(2, 999, HEARTBEAT_GAME, &mut local).is_empty());
+        assert_eq!(m.heartbeat(2, 1000, HEARTBEAT_GAME, &mut local).len(), 1);
     }
 
     #[test]

@@ -330,40 +330,6 @@ mod tests {
         }
     }
 
-    /// United Offensive's newer rigs key `tag_torso` in every clip at the hip
-    /// and author the sight clips to centre the gun only in the blend with
-    /// idle: `adsUpAnim` alone ends 3 units left of the eye and 2 up.
-    #[test]
-    fn uo_rigs_centre_the_sight_in_the_blend_with_idle() {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        for name in ["gewehr43_mp", "svt40_mp"] {
-            let (_, rig) = load_view_weapon(&fs, name, None).expect("viewmodel");
-            let mut w = rig.expect("anim rig");
-            let hip = rest_flash(&mut w, 0.0);
-            assert!(hip.y < -1.0 && hip.z < -2.0, "{name} hip {hip}");
-            let sight = rest_flash(&mut w, 1.0);
-            assert!(
-                sight.y.abs() < 1.0 && sight.z.abs() < 2.5,
-                "{name} sight {sight}"
-            );
-        }
-    }
-
-    /// The dp28 names its deploy clip as `adsUpAnim` too, but a bipod weapon
-    /// has no sight layer: a raised fraction leaves the main clip's pose.
-    #[test]
-    fn a_uo_bipod_weapon_takes_no_sight_layer() {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        let (_, rig) = load_view_weapon(&fs, "dp28_mp", None).expect("viewmodel");
-        let mut w = rig.expect("anim rig");
-        assert!(w.anims.contains_key(&weapon::WeaponAnim::AdsUp));
-        assert_eq!(rest_flash(&mut w, 1.0), rest_flash(&mut w, 0.0));
-    }
-
     /// Every stock weapon file at rest (sight layer down, idle on top) holds
     /// the gun ahead of, right of and below the eye. A rig that leaves
     /// `tag_torso` at its zeroed bind puts `tag_weapon` behind the eye, the
@@ -512,5 +478,43 @@ mod tests {
         assert!(us[0].materials().iter().any(|m| m == "viewsleeves_new.tga"));
         assert_eq!(us[1].name, own[1].name, "the gun stays the file's");
         assert!(rig.is_some_and(|w| w.anims.contains_key(&weapon::WeaponAnim::Idle)));
+    }
+
+    mod uo {
+        use super::*;
+
+        /// United Offensive's newer rigs key `tag_torso` in every clip at the hip
+        /// and author the sight clips to centre the gun only in the blend with
+        /// idle: `adsUpAnim` alone ends 3 units left of the eye and 2 up.
+        #[test]
+        fn uo_rigs_centre_the_sight_in_the_blend_with_idle() {
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            for name in ["gewehr43_mp", "svt40_mp"] {
+                let (_, rig) = load_view_weapon(&fs, name, None).expect("viewmodel");
+                let mut w = rig.expect("anim rig");
+                let hip = rest_flash(&mut w, 0.0);
+                assert!(hip.y < -1.0 && hip.z < -2.0, "{name} hip {hip}");
+                let sight = rest_flash(&mut w, 1.0);
+                assert!(
+                    sight.y.abs() < 1.0 && sight.z.abs() < 2.5,
+                    "{name} sight {sight}"
+                );
+            }
+        }
+
+        /// The dp28 names its deploy clip as `adsUpAnim` too, but a bipod weapon
+        /// has no sight layer: a raised fraction leaves the main clip's pose.
+        #[test]
+        fn a_uo_bipod_weapon_takes_no_sight_layer() {
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            let (_, rig) = load_view_weapon(&fs, "dp28_mp", None).expect("viewmodel");
+            let mut w = rig.expect("anim rig");
+            assert!(w.anims.contains_key(&weapon::WeaponAnim::AdsUp));
+            assert_eq!(rest_flash(&mut w, 1.0), rest_flash(&mut w, 0.0));
+        }
     }
 }

@@ -9,22 +9,25 @@
 #   COD_DIR       CoD1 1.1: the workspace suite runs here, with COD2_DIR
 #                 and COD4_DIR, and VCOD_REQUIRE_INSTALL names all three
 #   COD_UO_DIR    a stock-only tree with uo/ beside 1.5's main/ (the
-#                 stock_tree example links one): the
-#                 vcod-server suite runs again here, COD4_DIR unset (two
-#                 CoD4 client passes under one memory cap swap for an hour)
+#                 stock_tree example links one): the vcod-server suite runs
+#                 again here, then the client's, common's and gsc's tests
+#                 that uo_tests names, COD2_DIR and COD4_DIR unset (those
+#                 tests ran above, and two CoD4 client passes under one
+#                 memory cap swap for an hour)
 #   COD2_DIR, COD4_DIR
 #   With none set the suite runs as CI does: no pak test, no A/B gate.
 #
 # Areas (the ignored gates, testing.md "Ignored tests"):
-#   nav     nav_census at COD_DIR and COD_UO_DIR
+#   nav     nav_census at COD_DIR and COD_UO_DIR, nav::memo:: at COD_UO_DIR
 #   bots    bots:: at both (not the bas_round tests, free play:
-#           testing.md "Bots"), bot_objectives:: at COD_UO_DIR, bot_threads::
-#           and its ignored bas test at COD_UO_DIR, cod2::bots:: with
-#           COD2_DIR, cod4::bots:: with COD4_DIR
-#   render  tools/render_gate.sh: the client's tests that draw (needs a
-#           Vulkan adapter; LVP_ICD names lavapipe's ICD json to use it)
-#   cod2    cod2_gametype_census with COD2_DIR; the client's
-#           play::cod2_soak::cod2_live_ (needs an adapter too)
+#           testing.md "Bots"); bot_objectives::, bot_vehicles::,
+#           bot_scenario_replays and bot_threads:: with its ignored bas test
+#           at COD_UO_DIR; cod2::bots:: with COD2_DIR, cod4::bots:: with
+#           COD4_DIR, bot_enemy_from:: with both
+#   render  tools/render_gate.sh --ignored: the client's tests that draw
+#           (needs a Vulkan adapter; LVP_ICD names lavapipe's ICD json to
+#           use it); the one on UO's paks with COD_UO_DIR
+#   cod2    cod2_gametype_census with COD2_DIR
 #   cod4    cod4_every_map_poses_both_teams with COD4_DIR
 #
 # Env:
@@ -37,12 +40,13 @@
 #               failure
 #
 # A test step passes only when cargo exited 0, with a `test result: ok` line,
-# tests run and no FAILED: a build that ran nothing, a skip, or a binary that
-# crashed (it prints no result line) is not a pass. An area with none of its
+# tests run and no FAILED: a build that ran nothing, a skip of an install
+# VCOD_REQUIRE_INSTALL names, or a binary that crashed (it prints no result
+# line) is not a pass. An area with none of its
 # installs set exits 2 before the first build; with some of them set, the
 # steps it left out are listed at the end.
-# The suite skips the examples (`--lib --bins --tests`): clippy's
-# --all-targets already compiles them, and linking them costs a GB.
+# The suite skips the examples without tests (`--lib --bins --tests`):
+# clippy's --all-targets already compiles them, and linking them costs a GB.
 # The ignored gates run in the dev profile the suite built; --release
 # would rebuild the chain for a few seconds a run (testing.md "Ignored
 # tests").
@@ -146,8 +150,15 @@ run clippy-release -- clippy -p vcod-common -p vcod-cod4 -p vcod-server -p vcod 
 	fail clippy-release
 [[ ${DRY:-} == 1 ]] || echo "fmt, clippy: ok"
 check suite "${base[@]}" -- test --workspace --lib --bins --tests --no-fail-fast
-uo=(COD_DIR="${COD_UO_DIR:-}" COD4_DIR= VCOD_REQUIRE_INSTALL="cod1,uo")
-[[ -n ${COD_UO_DIR:-} ]] && check "suite (UO)" "${uo[@]}" -- test -p vcod-server --lib --bins --tests --no-fail-fast
+uo=(COD_DIR="${COD_UO_DIR:-}" COD2_DIR= COD4_DIR= VCOD_REQUIRE_INSTALL="cod1,uo")
+# The other crates' tests on the UO or 1.5 paks, as libtest filters.
+# common's ignored_tests_named fails on one these do not reach.
+uo_tests=(uo:: play::loopback:: play::replay::)
+if [[ -n ${COD_UO_DIR:-} ]]; then
+	check "suite (UO)" "${uo[@]}" -- test -p vcod-server --lib --bins --tests --no-fail-fast
+	check "uo_tests" "${uo[@]}" -- \
+		test -p vcod -p vcod-common -p vcod-gsc --lib --tests --no-fail-fast -- "${uo_tests[@]}"
+fi
 
 srv=(test -p vcod-server --test server --)
 # Each bot and nav test holds a server with its map and nav graph, up to
@@ -171,11 +182,20 @@ for area in "$@"; do
 		nav)
 			with COD_DIR "nav_census" "${bot[@]}" -- "${srv[@]}" --ignored nav_census::
 			with COD_UO_DIR "nav_census (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored nav_census::
+			with COD_UO_DIR "nav memo (UO)" "${bot_uo[@]}" -- \
+				test -p vcod-server --lib -- --ignored nav::memo::
 			;;
 		bots)
 			with COD_DIR "bots" "${bot[@]}" -- "${srv[@]}" --ignored bots::
 			with COD_UO_DIR "bots (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bots:: --skip bas_round
 			with COD_UO_DIR "bot_objectives (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_objectives::
+			with COD_UO_DIR "bot_vehicles (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_vehicles::
+			with COD_UO_DIR "bot_scenarios (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_scenario_replays
+			if any COD2_DIR || any COD4_DIR; then
+				check "bot_enemy_from" "${bot[@]}" -- "${srv[@]}" --ignored bot_enemy_from::
+			else
+				skipped+=("bot_enemy_from: skipped, COD2_DIR and COD4_DIR unset")
+			fi
 			check "bot_threads" "${bot[@]}" -- "${srv[@]}" bot_threads::
 			with COD_UO_DIR "bot_threads (UO)" "${bot_uo[@]}" -- "${srv[@]}" --ignored bot_threads::
 			with COD2_DIR "cod2 bots" "${bot[@]}" -- \
@@ -185,17 +205,19 @@ for area in "$@"; do
 			;;
 		render)
 			if [[ ${DRY:-} == 1 ]]; then
-				echo "render: env ${base[*]} tools/render_gate.sh"
+				echo "render: env ${base[*]} tools/render_gate.sh --ignored"
 			else
-				env "${base[@]}" tools/render_gate.sh >> "$log" 2>&1 || fail render
-				grep -E '^(live )?render: ' "$log"
+				env "${base[@]}" tools/render_gate.sh --ignored >> "$log" 2>&1 || fail render
+				grep -E '^(live |cod2 live )?render: ' "$log"
 			fi
+			lvp=()
+			[[ -n ${LVP_ICD:-} ]] && lvp=(VK_DRIVER_FILES="$LVP_ICD" WGPU_BACKEND=vulkan)
+			with COD_UO_DIR "render (UO)" "${uo[@]}" VCOD_REQUIRE_GPU=1 "${lvp[@]}" -- \
+				test -p vcod --lib -- renderer::pipeline_check::uo::
 			;;
 		cod2)
 			with COD2_DIR "cod2_gametype_census" "${base[@]}" -- \
 				test -p vcod-server --lib -- --ignored cod2_gametype_census
-			with COD2_DIR "cod2 live play" "${base[@]}" -- \
-				test -p vcod --lib -- --ignored play::cod2_soak::cod2_live_
 			;;
 		cod4)
 			with COD4_DIR "cod4 hit boxes" "${base[@]}" -- \

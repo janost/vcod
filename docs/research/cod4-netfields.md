@@ -1132,8 +1132,8 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   cmd only when the stamp passes the last cmd's. A client that played on
   past the old level's last snapshot for 5 s, its stamp stuck at the cap,
   made no cmd on the new level, so vcod-server held it at `CS_PRIMED`,
-  sent no snapshot and the client never spawned. VERIFIED (the sweep's
-  diagnostics, cod4-map-sweep.md 7). The kept `ServerClock` then met the
+  sent no snapshot and the client never spawned. VERIFIED (the map
+  sweep, ours). The kept `ServerClock` then met the
   new level's first snapshot with the old delta and the old level's
   snapshot as the previous one: past 500 ms off, the reset arm put the
   delta 5 ms behind the snapshot (`ServerClock::cod4`); inside it, a fast
