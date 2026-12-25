@@ -69,8 +69,8 @@ fn write_hudelems(w: &mut MsgWriter, from: &[HudElem2], to: &[HudElem2]) {
     }
 }
 
-/// `MSG_WriteDeltaPlayerstate` (0x806a200): `to` against `from`, `None` the
-/// zero state. The mirror of `delta::read_delta_playerstate`.
+/// `MSG_WriteDeltaPlayerstate` (0x806a200), the mirror of `delta::read_delta_playerstate`. `from`
+/// `None` is the zero state.
 pub fn write_delta_playerstate(w: &mut MsgWriter, from: Option<&PlayerState2>, to: &PlayerState2) {
     let zero;
     let from = match from {
@@ -120,7 +120,6 @@ pub fn write_delta_playerstate(w: &mut MsgWriter, from: Option<&PlayerState2>, t
 
 pub use vcod_common::text::latin1_bytes;
 
-/// `svc_serverCommand`: the sequence and the text as its bytes.
 pub fn write_server_command(w: &mut MsgWriter, seq: i32, text: &[u8]) {
     w.write_byte(Svc::ServerCommand as u8);
     w.write_long(seq);
@@ -158,9 +157,8 @@ pub struct Frame2 {
     pub clients: Vec<ClientState2>,
 }
 
-/// `SV_WriteSnapshotToClient` (0x80985c8) from `svc_snapshot` on: `to`
-/// deltaed from `from`, which went out `delta_num` messages back (`None`
-/// and 0 for a full frame); an entity new to the frame deltas from its
+/// `SV_WriteSnapshotToClient` (0x80985c8) from `svc_snapshot` on: `from` went out `delta_num`
+/// messages back (`None` and 0 for a full frame); an entity new to the frame deltas from its
 /// `baseline`, a new client state from zero. `nops` is `sv_padPackets`.
 pub fn write_snapshot(
     w: &mut MsgWriter,
@@ -435,8 +433,6 @@ mod tests {
         );
     }
 
-    /// Frames at `i32::MAX` and, one delta on, `i32::MIN`: the parser reads
-    /// both times back and the frames re-encode byte for byte.
     #[test]
     fn frames_at_the_ends_of_int_round_trip() {
         let huff = Huffman::new();
@@ -488,9 +484,7 @@ mod tests {
         }
     }
 
-    /// A demo's sequence is any word: message `i32::MIN` deltas one back
-    /// from `i32::MAX`, as retail's `int` subtraction wraps (CoD2MP_s.exe
-    /// 0x413751).
+    /// A demo's sequence is any word: retail's `int` subtraction wraps (CoD2MP_s.exe 0x413751).
     #[test]
     fn a_delta_across_the_sign_bit_resolves_its_base() {
         let huff = Huffman::new();
@@ -529,9 +523,7 @@ mod tests {
         assert_eq!(s.ps, f.ps);
     }
 
-    /// A delta byte that reaches message 0 or before takes the no-base arm
-    /// (`jg` at CoD2MP_s.exe 0x41377c): the frame reads from nothing and
-    /// is valid, ring slot 0 never looked at.
+    /// `jg` at CoD2MP_s.exe 0x41377c: ring slot 0 is never looked at.
     #[test]
     fn a_delta_base_of_zero_or_less_reads_from_nothing() {
         let huff = Huffman::new();
@@ -574,9 +566,8 @@ mod tests {
         }
     }
 
-    /// A positive base whose ring slot is empty reads against the zeroed
-    /// slot the gamestate left (`Delta from invalid frame`, CoD2MP_s.exe
-    /// 0x4137d4) and the frame is invalid, not an error.
+    /// `Delta from invalid frame`, CoD2MP_s.exe 0x4137d4: the slot reads as the zeroed one the
+    /// gamestate left.
     #[test]
     fn a_delta_from_an_empty_slot_reads_from_zero_and_is_invalid() {
         let huff = Huffman::new();
@@ -616,9 +607,6 @@ mod tests {
         assert_eq!(s.ps, f.ps);
     }
 
-    /// A message that fails after a server command, a gamestate or a
-    /// snapshot leaves the parser as it was: the next packet acknowledges
-    /// no command the caller never got.
     #[test]
     fn a_message_that_fails_late_changes_nothing() {
         let huff = Huffman::new();

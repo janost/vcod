@@ -42,12 +42,9 @@ pub fn reader(data: Vec<u8>) -> DemoReader {
     DemoReader::with_max(data, MAX_MSGLEN)
 }
 
-/// What `CL_Record_f` (Mac 0x149856) writes ahead of any server message:
-/// `clc.reliableSequence` where a message has its acknowledge, then,
-/// compressed, `svc_gamestate`, `serverCommandSequence`, every non-empty
-/// configstring of the live table, every baseline but those numbered 0
-/// (the null state's), `svc_EOF`, `clientNum`, `checksumFeed` and the
-/// `svc_EOF` that ends a message.
+/// What `CL_Record_f` (Mac 0x149856) writes ahead of any server message: `clc.reliableSequence` in
+/// the acknowledge's place, every non-empty configstring of the live table, every baseline but
+/// those numbered 0 (the null state's).
 pub fn gamestate_message(
     huff: &Huffman,
     reliable_sequence: i32,

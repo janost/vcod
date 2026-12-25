@@ -44,10 +44,9 @@ impl Client {
         }
     }
 
-    /// A sequenced packet from the server. `None` while fragments are joined,
-    /// for a stale packet, or for one whose acknowledge is more than 128
-    /// behind our commands, which takes every command as acknowledged
-    /// (`CL_PacketEvent`, cod2-protocol.md 2.2, cod2-demos.md 2).
+    /// `None` while fragments are joined, for a stale packet, or for one whose acknowledge is more
+    /// than 128 behind our commands, which takes every command as acknowledged (`CL_PacketEvent`,
+    /// cod2-protocol.md 2.2, cod2-demos.md 2).
     pub fn receive(&mut self, packet: &[u8]) -> anyhow::Result<Option<Parsed>> {
         if packet.len() < 4 {
             return Ok(None);
@@ -66,9 +65,8 @@ impl Client {
         self.server_message(sequence as i32, &body).map(Some)
     }
 
-    /// A live server message past the netchan (the acknowledge, then the
-    /// unscrambled, still compressed op block), parsed, then written to
-    /// the demo being recorded unless it still waits for a full frame
+    /// `msg` is a live message past the netchan: the acknowledge, then the unscrambled, still
+    /// compressed op block. It goes into the demo being recorded unless that waits for a full frame
     /// (`CL_PacketEvent`, Mac 0x14ced6).
     pub fn server_message(&mut self, sequence: i32, msg: &[u8]) -> anyhow::Result<Parsed> {
         let parsed = self.message(sequence, msg)?;
@@ -185,10 +183,9 @@ impl Client {
         self.server_id
     }
 
-    /// Whether the next move can delta: the newest message carried a valid
-    /// snapshot (`cl.snap.valid && serverMessageSequence == cl.snap.messageNum`).
-    /// A record waiting for its full frame asks for one (`CL_WritePacket`,
-    /// Mac 0x188154, `clc` +0x40190).
+    /// The newest message carried a valid snapshot (`cl.snap.valid && serverMessageSequence ==
+    /// cl.snap.messageNum`). A recording that waits for its full frame asks for one
+    /// (`CL_WritePacket`, Mac 0x188154, `clc` +0x40190).
     pub fn can_delta(&self) -> bool {
         self.parser.last_snapshot == Some(self.netchan.incoming_sequence as i32)
             && !self.recording.as_ref().is_some_and(|r| r.waiting)
@@ -270,8 +267,6 @@ mod tests {
     use super::*;
     use vcod_common::net::netchan::ServerNetchan;
 
-    /// A server's ack past the ring, or wrapping on the add, resends at most
-    /// the ring; one more than 128 behind is not taken.
     #[test]
     fn a_hostile_reliable_acknowledge_keeps_the_packet_small() {
         let huff = Huffman::new();

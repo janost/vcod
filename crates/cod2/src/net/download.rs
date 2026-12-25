@@ -102,10 +102,9 @@ pub fn referenced_iwds(systeminfo: &str) -> Vec<(String, i32)> {
         .collect()
 }
 
-/// `FS_CompareIwds` (0x80654a0) with its download flag: every referenced
-/// iwd that is not a stock one (`FS_iwIwd` on the bare name, base `main`),
-/// not a `_svr_` one, and whose checksum `have` does not hold, as the
-/// `<name>.iwd` the client asks for.
+/// `FS_CompareIwds` (0x80654a0) with its download flag: every referenced iwd that is neither a
+/// stock one (`FS_iwIwd`, base `main`) nor a `_svr_` one and whose checksum `have` does not hold,
+/// as the `<name>.iwd` the client asks for.
 pub fn missing_iwds(systeminfo: &str, have: impl Fn(i32) -> bool) -> Vec<String> {
     referenced_iwds(systeminfo)
         .into_iter()
@@ -116,14 +115,9 @@ pub fn missing_iwds(systeminfo: &str, have: impl Fn(i32) -> bool) -> Vec<String>
         .collect()
 }
 
-/// The iwd named `<game>/<file>.iwd` as a path under the homepath, `<game>`
-/// one directory or more (`fs_game mods/x`). Retail
-/// writes whatever `<game>/<name>` the server references
-/// (`FS_SV_FOpenFileWrite`, Mac 0x46304, checks no character), so a mod
-/// directory and the `~`-padded names servers sort their iwds with pass;
-/// vcod refuses only what would leave the homepath: no directory, an empty
-/// component, `.` or `..`, a backslash, a drive colon, a control character
-/// or a name Windows reads as another ([`plain_component`]).
+/// `<game>/<file>.iwd` as a path under the homepath, `<game>` one directory or more; `None` for a
+/// name that would leave it or that Windows reads as another ([`plain_component`]). Retail checks
+/// nothing (`FS_SV_FOpenFileWrite`, Mac 0x46304).
 pub fn safe_iwd_path(remote: &str) -> Option<PathBuf> {
     remote.strip_suffix(".iwd")?;
     let parts: Vec<&str> = remote.split('/').collect();
@@ -137,10 +131,8 @@ pub fn safe_iwd_path(remote: &str) -> Option<PathBuf> {
     (parts.len() > 1 && parts.iter().all(|c| ok(c))).then(|| parts.iter().collect())
 }
 
-/// `FS_CompareIwds`' local name (Mac 0x47b14): `<name>.iwd`, or
-/// `<name>.<checksum %08x>.iwd` when a file of that name already sits in
-/// the homepath (one with the wrong checksum, as the search path did not
-/// hold the listed one).
+/// `FS_CompareIwds`' local name (Mac 0x47b14): `<name>.iwd`, or `<name>.<checksum %08x>.iwd` when a
+/// file of that name already sits in the homepath, one with the wrong checksum.
 pub fn local_iwd_name(root: &Path, remote: &str, sum: i32) -> String {
     match resolve_ci(root, Path::new(remote)).exists() {
         false => remote.to_string(),
@@ -151,10 +143,8 @@ pub fn local_iwd_name(root: &Path, remote: &str, sum: i32) -> String {
     }
 }
 
-/// The checksums of every iwd under `root`'s `main/` and, when the
-/// systeminfo names one, its `fs_game` directory: what `FS_CompareIwds`
-/// looks for on the search path after `CL_SystemInfoChanged` set
-/// `fs_game` and `FS_ConditionalRestart` reopened it.
+/// The checksums of every iwd under `root`'s `main/` and its `fs_game` directory: what
+/// `FS_CompareIwds` finds on the search path once `FS_ConditionalRestart` reopened it.
 pub fn held_checksums(root: &Path, fs_game: Option<&str>) -> Vec<i32> {
     let dirs: Vec<PathBuf> = std::iter::once(main_dir(root))
         .chain(fs_game.map(|g| resolve_ci(root, Path::new(g))))
@@ -204,7 +194,6 @@ pub struct Progress {
     pub size: u64,
 }
 
-/// One file in flight.
 struct Current {
     udp: UdpFile,
     want: Option<i32>,
@@ -212,13 +201,9 @@ struct Current {
     www: Option<vcod_common::net::http::Fetch>,
 }
 
-/// The client's download queue after a gamestate (`CL_InitDownloads`):
-/// one file at a time, `donedl` once the queue is empty, which has the
-/// server send the gamestate again. A www redirect is fetched over HTTP
-/// when [`Self::with_www`] is on (`CL_ParseWWWDownload`, `CL_WWWDownload`):
-/// `wwwdl ack`, then `wwwdl done` and the next file, or `wwwdl fail`, which
-/// retail's server answers by resending the gamestate and serving the next
-/// `download` over UDP; build a new queue on that gamestate.
+/// The download queue after a gamestate (`CL_InitDownloads`): one file at a time, `donedl` once it
+/// is empty. A www redirect goes over HTTP under [`Self::with_www`]; after `wwwdl fail` the server
+/// resends the gamestate: build a new queue on it.
 pub struct Downloads {
     root: PathBuf,
     queue: VecDeque<String>,
@@ -358,10 +343,9 @@ impl Downloads {
         }
     }
 
-    /// `CL_ParseWWWDownload` (Mac 0x1d57c8): `wwwdl ack` and the HTTP
-    /// transfer into the file's spool, or `wwwdl fail` when it cannot
-    /// start (vcod without `cl_wwwDownload` too). Flag 2 opens the URL in
-    /// a browser and quits on retail; vcod ends the connection instead.
+    /// `CL_ParseWWWDownload` (Mac 0x1d57c8): `wwwdl ack` and the HTTP transfer, or `wwwdl fail`
+    /// when it cannot start. Flag 2 opens the URL in a browser and quits on retail; vcod ends the
+    /// connection instead.
     fn redirect(&mut self, url: &str, size: i32, flags: i32) -> Vec<DownloadEvent> {
         if flags & 2 != 0 {
             return vec![
@@ -548,8 +532,6 @@ mod tests {
         assert_eq!(fs_game("\\sv_pure\\1"), None);
     }
 
-    /// The public server's lists: a mod iwd and a tilde-padded one in
-    /// `main/`, both asked for.
     #[test]
     fn missing_iwds_keeps_mod_and_tilde_names() {
         let t = "~".repeat(54);
@@ -615,8 +597,6 @@ mod tests {
         assert!(dls.is_done());
     }
 
-    /// A file that is not the listed one ends the join: asked for again on
-    /// each gamestate, it would come the same for ever.
     #[test]
     fn a_file_off_its_checksum_fails_and_is_not_kept() {
         let dir = tempfile::tempdir().unwrap();
@@ -635,8 +615,6 @@ mod tests {
         assert_eq!(left.count(), 0);
     }
 
-    /// A stream past its announced size, or an announced size past the
-    /// cap, fails and leaves no spool; so does a session dropped mid-way.
     #[test]
     fn an_oversize_transfer_fails_and_an_abandoned_one_leaves_no_spool() {
         let si = "\\sv_referencedIwds\\1 \\sv_referencedIwdNames\\main/z";
@@ -702,8 +680,6 @@ mod tests {
         assert!(dls.is_done());
     }
 
-    /// A redirect announcing more than the UDP cap is refused before a
-    /// fetch starts.
     #[test]
     fn a_redirect_past_the_cap_falls_back() {
         let dir = tempfile::tempdir().unwrap();
@@ -774,8 +750,7 @@ mod tests {
         assert_eq!(std::fs::read(dest).unwrap(), iwd);
     }
 
-    /// Past 32767 and 65535 the wire's 16-bit block number starts over; the
-    /// blocks are taken and acked with the full number.
+    /// The wire's block number is 16 bits; the ack carries the full number.
     #[test]
     fn blocks_count_on_past_16_bits() {
         let huff = Huffman::new();

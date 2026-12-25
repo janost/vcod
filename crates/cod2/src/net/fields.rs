@@ -1,7 +1,6 @@
 //! The six CoD2 1.3 netfield tables, in wire order, generated from
-//! `tools/re/netfields.py cod2_lnxded <VA> <count>` (docs/research/cod2-protocol.md
-//! 5.1). VERIFIED against `cod2_lnxded` rodata. The hudelem names `y`, `x`
-//! and `z` are the one-letter strings at 0x8142a68, 0x8142a7a and 0x8142ad9.
+//! `tools/re/netfields.py cod2_lnxded <VA> <count>` (docs/research/cod2-protocol.md 5.1). The
+//! hudelem names `y`, `x` and `z` are the one-letter strings at 0x8142a68, 0x8142a7a and 0x8142ad9.
 //! A `bits` of -100 or -99 picks a field codec, not a width (5.2).
 
 pub use vcod_common::net::codec::NetField;

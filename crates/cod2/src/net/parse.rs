@@ -18,10 +18,9 @@ use super::ops::{
     MAX_RELIABLE_COMMANDS, PACKET_BACKUP, Svc,
 };
 
-/// `CL_ParseServerMessage: Illegible server message %d`, a `Com_Error`
-/// drop (`CoD2MP_s.exe` 0x414546, cod2-protocol.md 2.2): an op over 6, a
-/// top-level 2 or 3, or -1 for one read at the message's end. The client
-/// drops the connection on it.
+/// `CL_ParseServerMessage: Illegible server message %d`, a `Com_Error` drop (`CoD2MP_s.exe`
+/// 0x414546, cod2-protocol.md 2.2): an op over 6, a top-level 2 or 3, or -1 for one read at the
+/// message's end.
 #[derive(Debug)]
 pub struct Illegible(pub i32);
 
@@ -43,7 +42,7 @@ pub struct Gamestate2 {
     pub server_command_sequence: i32,
     /// Every non-empty configstring by index, as Latin-1.
     pub configstrings: BTreeMap<u16, String>,
-    /// Baselines by entity number.
+    /// By entity number.
     pub baselines: BTreeMap<u32, EntityState2>,
     pub client_num: i32,
     pub checksum_feed: i32,
@@ -143,7 +142,7 @@ impl Parser {
         Self::default()
     }
 
-    /// The frame stored for `message_num`, if it is still in the ring.
+    /// `None` once the ring dropped it.
     pub fn frame(&self, message_num: i32) -> Option<&Snapshot2> {
         self.frames[message_num as usize % PACKET_BACKUP]
             .as_ref()
@@ -160,10 +159,8 @@ impl Parser {
         &self.server_commands[seq as usize % MAX_RELIABLE_COMMANDS]
     }
 
-    /// Parse one decompressed message carried by netchan `sequence`. A
-    /// message that fails leaves the parser as it was, so the command
-    /// sequence the next packet acknowledges still names only commands a
-    /// caller received.
+    /// `sequence` is the netchan's. A message that fails leaves the parser as it was, so the
+    /// command sequence the next packet acknowledges still names only commands a caller received.
     pub fn parse(&mut self, sequence: i32, plain: &[u8]) -> anyhow::Result<Parsed> {
         let mut undo = Undo {
             server_command_sequence: self.server_command_sequence,
@@ -297,11 +294,9 @@ impl Parser {
         Ok(())
     }
 
-    /// `CL_ParseSnapshot` (Mac 0x1d5cb2). A delta whose slot is invalid or
-    /// holds another frame is read against that slot and marked invalid;
-    /// an empty slot reads as the zeroed one the gamestate left
-    /// (cod2-protocol.md 3.3). Retail's 0x780-entity age check has no
-    /// analogue: frames hold their own entity lists.
+    /// `CL_ParseSnapshot` (Mac 0x1d5cb2, cod2-protocol.md 3.3). A delta whose slot is invalid or
+    /// holds another frame is read against that slot and marked invalid; an empty slot reads as
+    /// zeroed. Retail's 0x780-entity age check has no analogue: frames hold their own entity lists.
     fn parse_snapshot(
         &mut self,
         r: &mut MsgReader,
@@ -448,8 +443,6 @@ mod tests {
         assert!(Parser::new().parse(1, &[0, 7]).is_ok());
     }
 
-    /// A second snapshot in one message is refused, and the message leaves
-    /// the parser as it was: each would keep the frame it replaces.
     #[test]
     fn a_message_holds_one_snapshot() {
         let huff = Huffman::new();

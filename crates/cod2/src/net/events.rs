@@ -1,22 +1,12 @@
-//! CoD2 1.3's entity types and `EV_*` events, in CoD2's own numbering
-//! (vcod maps nothing onto 1.1's). VERIFIED for every name and number: the
-//! event names are the 199 pointers of the table at `.data` 0x8184da0 in
-//! `cod2_lnxded` (strings from rodata 0x8153940), dumped in order; the
-//! `eType`s are the arms of `CG_ProcessEntity` (Mac 0x164bd4) and
-//! `G_PrintEntities`' names (docs/research/cod2-protocol.md 13).
-//!
-//! One exception: the table names 181 `EV_BULLET_HIT_SMALL`, 182
-//! `EV_BULLET_HIT_LARGE` and 183 `EV_SHOTGUN_HIT`, but `CG_BulletHitEvent`
-//! (Mac 0x1db1f4) plays the `bullet_small` sound and impact rows 0/1 for
-//! 182, `bullet_large` and rows 2/3 for 183, and `bulletspray_small` and
-//! the shotgun rows 4/5 for 181 (VERIFIED; the rows are `g_TypeName`'s,
-//! the aliases `CG_RegisterSounds`' `cgs + 0x27f24/0x27fdc/0x27f80`). vcod
-//! names the three by that reading (docs/research/cod2-efx.md 6.2).
+//! CoD2 1.3's entity types and `EV_*` events in CoD2's own numbering: the event names are the 199
+//! pointers of the table at `.data` 0x8184da0 in `cod2_lnxded` (strings from rodata 0x8153940), the
+//! `eType`s the arms of `CG_ProcessEntity` (Mac 0x164bd4) and `G_PrintEntities`' names
+//! (docs/research/cod2-protocol.md 13). 181 to 183 are named by what `CG_BulletHitEvent` (Mac
+//! 0x1db1f4) plays, not by the table (docs/research/cod2-efx.md 6.2).
 
-/// `entityType_t`. 0..6 are named by `G_PrintEntities`' strings; 7 is
-/// `CG_SoundBlend`'s arm, 8 the arm that plays `fx` configstring
-/// `es.index`-style effects on a timer, 9 `G_SpawnTurret`'s (Mac 0x1bc84a
-/// stores 9). The names of 7..9 are vcod's.
+/// `entityType_t`. 0..6 are named by `G_PrintEntities`' strings; the names of 7..9 are vcod's: 7 is
+/// `CG_SoundBlend`'s arm, 8 the arm that plays an `fx` configstring on a timer, 9 `G_SpawnTurret`'s
+/// (Mac 0x1bc84a).
 pub const ET_GENERAL: i32 = 0;
 pub const ET_PLAYER: i32 = 1;
 pub const ET_CORPSE: i32 = 2;
