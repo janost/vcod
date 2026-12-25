@@ -743,7 +743,8 @@ fn ffar(guided: bool) -> Option<(Flight, Vec3, Vec<String>)> {
         },
         &mut each,
     )?;
-    Some((rows, spot?, seen.aborts))
+    let spot = spot.expect("no ground in the helicopter's sight in 100 s");
+    Some((rows, spot, seen.aborts))
 }
 
 /// The helicopter's FFAR (`hind_FFAR_mp`: `Sidewinder`, `timeToAccelerate`

@@ -11,6 +11,19 @@ pub fn cod4_install() -> Option<Install> {
     Install::at(root)
 }
 
+/// [`cod4_install`] under the stock example mod, `fs_game mods/ModWarfare`.
+pub fn cod4_mod_install() -> Option<Install> {
+    let install = cod4_install()?;
+    let there = ["Mods", "mods"].map(|d| install.root().join(d).join("ModWarfare").is_dir());
+    if !there.contains(&true) {
+        vcod_common::testing::skip("cod4", "COD4_DIR has no Mods/ModWarfare");
+        return None;
+    }
+    let install = install.with_fs_game(Some("mods/ModWarfare"));
+    assert!(install.mod_zone().is_some(), "Mods/ModWarfare: no mod.ff");
+    Some(install)
+}
+
 /// The retail 1.7 dedicated server's install, `$COD4_LNXDED_DIR`: its own
 /// `zone/english/` holds the subset of zones the server ships with.
 pub fn cod4_lnxded_install() -> Option<Install> {

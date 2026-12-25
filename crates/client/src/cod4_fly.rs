@@ -1732,13 +1732,11 @@ mod tests {
     /// Vacuous without `COD4_DIR` or the mod.
     #[test]
     fn cod4_fly_loads_under_a_mod() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+        let Some(install) = vcod_cod4::testing::cod4_mod_install() else {
             return;
         };
         let g = Some("mods/ModWarfare");
-        let Some(dir) = install.clone().with_fs_game(g).game_dir() else {
-            return;
-        };
+        let dir = install.game_dir().unwrap();
         let fs = super::open_fs(install.root(), g, None).unwrap();
         let stock = super::open_fs(install.root(), None, None).unwrap();
         let mod_iwd = vcod_common::pk3::Pk3Fs::open_iwd(&dir, None).unwrap();
@@ -1749,9 +1747,8 @@ mod tests {
         assert!(!m.bsp.soups.is_empty());
         // `mp_crash_load.ff`'s `$levelbriefing` decodes off the iwds.
         let walked = super::walk_load_zone(install.root(), g, "mp_crash").unwrap();
-        let i = install.with_fs_game(g);
-        let mut src = vcod_cod4::source::Cod4Source::open(&i).unwrap();
-        let shot = super::load_zone(&i, "mp_crash", &mut src, None);
+        let mut src = vcod_cod4::source::Cod4Source::open(&install).unwrap();
+        let shot = super::load_zone(&install, "mp_crash", &mut src, None);
         assert_eq!(shot.as_deref(), Some("loadscreen_mp_crash"));
 
         assert_eq!(walked.levelshot.as_deref(), Some("loadscreen_mp_crash"));
