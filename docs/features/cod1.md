@@ -89,6 +89,8 @@ Joining:
   text show up.
 - Follows a map change: loading screen, downloads, new map. Open menus
   close.
+- Keeps a server that answers, however long a map loads. A silent one shows
+  `Connection Interrupted` and is left after 200 s, as retail's `cl_timeout`.
 
 Playing:
 

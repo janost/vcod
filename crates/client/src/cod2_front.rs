@@ -8,14 +8,15 @@
 
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use glam::Vec3;
 use vcod_common::mapworld::MapWorld;
+use vcod_common::net::JoinError;
 use vcod_common::{bsp, mesh};
 
 use crate::camera::FlyCamera;
 use crate::cod2_client::PendingLevel;
-use crate::play::cod2::{Cod2Session, ConnectOpts, Join, ServerError};
+use crate::play::cod2::{Cod2Session, ConnectOpts, Join};
 use crate::{App, Mode, World, version_tag};
 
 /// How long a front-end connect waits for the gamestate, as `--connect`.
@@ -80,9 +81,9 @@ impl App {
         vcod_common::laps::mark(|| "cod2 gamestate".into());
         let entered = result.and_then(|s| self.enter_cod2(s));
         if let Err(e) = entered {
-            // The server's own words go to the popup bare, to localize.
-            let why = match e.downcast_ref::<ServerError>() {
-                Some(ServerError(why)) => why.clone(),
+            // Its sentence goes to the popup bare, to localize.
+            let why = match e.downcast_ref::<JoinError>() {
+                Some(why) => why.to_string(),
                 None => format!("cannot connect to {addr}: {e:#}"),
             };
             self.disconnect(Some(why));
@@ -214,7 +215,7 @@ impl App {
             let data = self
                 .fs
                 .read(&path)
-                .ok_or_else(|| ServerError(format!("EXE_ERR_COULDNT_LOAD\u{15}{path}")))?;
+                .ok_or_else(|| anyhow!("EXE_ERR_COULDNT_LOAD\u{15}{path}"))?;
             laps.lap("read");
             let (file, bsp) = parse_map(&data, &path)?;
             laps.lap("parse");

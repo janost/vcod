@@ -163,7 +163,7 @@ impl App {
         match action {
             loading::Action::BeginDownload { remote, dest } => net
                 .begin_download(&remote, &dest)
-                .context("cannot start the download"),
+                .map_err(|e| net::JoinError::download(remote, format!("{e:#}")).into()),
             loading::Action::Reopen => {
                 let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
                 self.reopen_search_path(self.fs_game.clone(), self.fs_pure.clone())?;
@@ -292,6 +292,7 @@ impl App {
                 weapon_select: 0,
                 own_client: None,
                 server_address: None,
+                interrupted: false,
             });
         }
         renderer::Frame {

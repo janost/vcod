@@ -2783,6 +2783,27 @@ and the same 128/32/64/2000 defaults.
 | `adsAimPitch`, shared ammo caps | above | left out, each noted above |
 | `cg_drawCrosshairNames`' name under the crosshair | `0x30016f70` | left out |
 
+### 9.16 Connection Interrupted
+
+`CG_DrawDisconnect` by its shape (INFERRED), cgame 1.1 `0x30015450`, 1.5
+`0x300164b0`, UO `0x30018a90`. Both of the lagometer's ways out jump to it on
+1.1 (`0x300159cc`, `0x300159d4`), which the 2D pass (`0x30018810`) calls
+right after the vote lines (`0x30018120`). VERIFIED (the instructions).
+
+- It reads the cmd `GetCurrentCmdNumber() - 63` on 1.1 (`sub eax,0x3f`,
+  `0x30015480`), `- 127` on 1.5 (`0x300164e0`) and UO (`0x30018ac0`), the
+  oldest one kept, and draws when `cg.snap->ps.commandTime < cmd.serverTime
+  <= cg.time` (`0x3001549c..0x300154aa`). VERIFIED (the instructions).
+- The line is `CGAME_CONNECTIONINTERUPTED` on 1.1 and
+  `CGAME_CONNECTIONINTERRUPTED` on 1.5 and UO, "Connection Interrupted" in
+  each install's `cgame.str`, at `((640 - width) / 2, 100)`, scale 1/3, white,
+  style 3. VERIFIED (the immediates, the strings, the paks).
+- `gfx/2d/net.tga` draws 48 by 48 at (296, 416) unless `cg.time & 0x200`
+  (`0x3001554b`). VERIFIED (the instructions).
+
+vcod: `CmdRing::interrupted`, drawn by `hud::connection_interrupted`, never in
+a demo.
+
 ---
 
 ## 10. vcod: wide windows

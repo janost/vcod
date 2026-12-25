@@ -66,7 +66,7 @@ use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_cod2::net::{Client, Frame, NetView, UserCmd2};
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
-use vcod_common::net::{Transport, UdpTransport};
+use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
 use vcod_common::pk3::Pk3Fs;
 
 use crate::audio::cues::Cue;
@@ -179,8 +179,6 @@ fn packet_cmds(new: usize, dup: &VecDeque<usize>, kept: usize) -> usize {
         .min(kept)
 }
 
-/// Frames in a row past `cl_timeout` that drop the connection.
-const TIMEOUT_FRAMES: u32 = 6;
 /// `CL_ConnectionlessPacket` honours an OOB `disconnect` only once this
 /// long passed without a sequenced message (`CL_ConnectionlessPacket`,
 /// Mac 0x14c4c4).
@@ -252,12 +250,12 @@ pub struct Cod2Session {
     pub stats: Stats,
     /// Answer the script menus, and play; `None` spectates.
     pub join: Option<Join>,
-    /// When the last sequenced message came in.
+    /// When the last sequenced packet came in, a fragment too.
     last_msg: Instant,
     /// `cl_timeout`: no message this long drops the session.
     pub timeout: Duration,
     /// Frames in a row past [`Self::timeout`] (`cl` +0x14).
-    timeout_frames: u32,
+    silent_frames: SilentFrames,
     /// Ping, rates, losses and fragments, for the overlay.
     pub meter: NetMeter,
     /// `cg_drawLagometer`'s two rings (cod2-protocol.md 18.6).
@@ -427,7 +425,7 @@ impl Cod2Session {
             join: None,
             last_msg: now,
             timeout: TIMEOUT,
-            timeout_frames: 0,
+            silent_frames: SilentFrames::default(),
             meter: NetMeter::default(),
             lagometer: Lagometer::default(),
             lerp: LerpStats::default(),
@@ -635,6 +633,7 @@ impl Cod2Session {
                 }
                 continue;
             }
+            self.last_msg = clock_now();
             // The netchan header's high bit marks a fragment.
             let fragment = d.get(3).is_some_and(|b| b & 0x80 != 0);
             let lost = self.client.netchan.total_dropped;
@@ -665,13 +664,12 @@ impl Cod2Session {
         }
         // `CL_Frame` (Mac 0x14b182): six frames in a row past `cl_timeout`
         // without a sequenced packet drop the connection.
-        if since(self.last_msg) > self.timeout {
-            self.timeout_frames += 1;
-            if self.timeout_frames >= TIMEOUT_FRAMES && self.dropped.is_none() {
-                self.dropped = Some("EXE_ERR_SERVER_TIMEOUT".into());
-            }
-        } else {
-            self.timeout_frames = 0;
+        if self
+            .silent_frames
+            .timed_out(since(self.last_msg), self.timeout)
+            && self.dropped.is_none()
+        {
+            self.dropped = Some(JoinError::TimedOut.to_string());
         }
         if self.cp_owed
             && let Some(fs) = fs
@@ -704,7 +702,6 @@ impl Cod2Session {
 
     /// What one parsed server message brings, off the socket or a demo.
     fn on_message(&mut self, p: vcod_cod2::net::Parsed) {
-        self.last_msg = clock_now();
         self.stats.messages += 1;
         self.stats.commands += p.commands.len();
         if p.gamestate && self.view.gamestates > 0 {
@@ -2042,19 +2039,6 @@ impl Drop for Pump {
         self.stop.store(true, Ordering::Relaxed);
     }
 }
-
-/// Why a connection ended in the server's (or the download's) own words,
-/// an `EXE_*` key the error popup localizes, as retail's `Com_Error` shows it.
-#[derive(Debug)]
-pub struct ServerError(pub String);
-
-impl std::fmt::Display for ServerError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for ServerError {}
 
 /// The search path over `home`'s `main/` and, when set, the `fs_game`
 /// directory beside it, as `FS_Startup` builds it.
