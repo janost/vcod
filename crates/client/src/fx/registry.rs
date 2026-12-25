@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 #[cfg(not(test))]
 use std::sync::{PoisonError, RwLock};
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
+use vcod_common::clipmap::SURFACE_NAMES;
 use vcod_common::net::events::{GameEvent, byte_to_dir};
 use vcod_common::net::flags::{
     EF_CROUCH, EF_IN_VEHICLE_V22, EF_PRONE, ET_TURRET, ET_VEHICLE_V22, PMF_VIEW_BODY,
@@ -17,13 +18,6 @@ use vcod_common::pmove::{VIEW_CROUCH, VIEW_PRONE, VIEW_STAND};
 use vcod_common::weapon::WeaponDef;
 
 pub use vcod_common::net::event_ids::*;
-
-/// `surfType` index order (doc section 4); also the csv's surface column.
-const SURFACE_NAMES: [&str; 23] = [
-    "default", "bark", "brick", "carpet", "cloth", "concrete", "dirt", "flesh", "foliage", "glass",
-    "grass", "gravel", "ice", "metal", "mud", "paper", "plaster", "rock", "sand", "snow", "water",
-    "wood", "asphalt",
-];
 
 /// United Offensive's 24th csv column, after the 23 surfaces: what an
 /// explode on a vehicle plays (`CG_EntityEvent`, uo cgame 0x300233c0).

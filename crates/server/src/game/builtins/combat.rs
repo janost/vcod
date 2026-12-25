@@ -672,44 +672,48 @@ pub fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value
             "bulletTrace takes a start, an end, hitCharacters and ignoreEnt",
         ));
     };
-    let (from, to) = (*from, *to);
+    let (start, end) = (Vec3::from(*from), Vec3::from(*to));
     let ignore = match ignore_ent {
         Value::Entity(id) => Some(*id),
         _ => None,
     };
 
-    let arr = cx.new_array();
-    let position = ArrayKey::Str(cx.intern_exact("position"));
-    let fraction = ArrayKey::Str(cx.intern_exact("fraction"));
-    let entity = ArrayKey::Str(cx.intern_exact("entity"));
-    let surfacetype = ArrayKey::Str(cx.intern_exact("surfacetype"));
-    let normal = ArrayKey::Str(cx.intern_exact("normal"));
-
-    let start = Vec3::new(from[0], from[1], from[2]);
-    let end = Vec3::new(to[0], to[1], to[2]);
     let (hit, point) = bullet_hit(host, cx, start, end, hit_characters.as_bool()?, ignore);
-    cx.set_index(arr, fraction, Value::Float(hit.map_or(1.0, |h| h.0)));
-    cx.set_index(arr, position, Value::Vector(point.to_array()));
     // On a dedicated server the null renderer names every surface `"default"` (`cod_lnxded`
     // 0x806dbc8).
-    let ent = hit
-        .and_then(|h| h.2)
-        .map_or(Value::Undefined, Value::Entity);
-    cx.set_index(arr, entity, ent);
-    match hit {
-        Some((_, n, _, _)) => {
-            cx.set_index(arr, normal, Value::Vector(n.to_array()));
-            let name = Value::String(cx.intern_exact("default"));
-            cx.set_index(arr, surfacetype, name);
+    Ok(match hit {
+        Some((fraction, normal, ent, _)) => {
+            trace_result(cx, fraction, point, ent, normal, "default")
         }
         None => {
-            let dir = (end - start).normalize_or_zero();
-            cx.set_index(arr, normal, Value::Vector(dir.to_array()));
-            let none = Value::String(cx.intern_exact("none"));
-            cx.set_index(arr, surfacetype, none);
+            let along = (end - start).normalize_or_zero();
+            trace_result(cx, 1.0, point, None, along, "none")
         }
+    })
+}
+
+/// The array the three games' `bulletTrace` returns.
+pub(super) fn trace_result(
+    cx: &mut Cx,
+    fraction: f32,
+    position: Vec3,
+    entity: Option<EntId>,
+    normal: Vec3,
+    surface: &str,
+) -> Value {
+    let fields = [
+        ("fraction", Value::Float(fraction)),
+        ("position", Value::Vector(position.to_array())),
+        ("entity", entity.map_or(Value::Undefined, Value::Entity)),
+        ("normal", Value::Vector(normal.to_array())),
+        ("surfacetype", Value::String(cx.intern_exact(surface))),
+    ];
+    let result = cx.new_array();
+    for (name, value) in fields {
+        let key = ArrayKey::Str(cx.intern_exact(name));
+        cx.set_index(result, key, value);
     }
-    Ok(Value::Array(arr))
+    Value::Array(result)
 }
 
 /// What a `bulletTrace` segment meets first: fraction, normal, entity and
@@ -730,7 +734,7 @@ pub(crate) fn bullet_hit(
     bullet_entities(host, cx, (start, end), hit_characters, ignore, world)
 }
 
-/// Whether [`bullet_hit`]'s segment meets nothing. A segment the world stops skips the entity pass,
+/// Whether [`bullet_hit`]'s segment meets nothing, the bodies left out. A segment the world stops skips the entity pass,
 /// but not the pass's model lookups: their loads and touches count
 /// ([`GameHost::touch_shot_models`]).
 pub(crate) fn bullet_passed(
@@ -738,16 +742,15 @@ pub(crate) fn bullet_passed(
     cx: &mut Cx,
     start: Vec3,
     end: Vec3,
-    hit_characters: bool,
     ignore: Option<EntId>,
 ) -> bool {
     let world = bullet_world(host, start, end);
-    if world.0.is_some() && !hit_characters {
+    if world.0.is_some() {
         let _p = crate::tick_profile::phase("bullet/models");
         host.touch_shot_models(cx);
         return false;
     }
-    let (hit, _) = bullet_entities(host, cx, (start, end), hit_characters, ignore, world);
+    let (hit, _) = bullet_entities(host, cx, (start, end), false, ignore, world);
     hit.is_none()
 }
 
