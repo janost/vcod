@@ -136,7 +136,7 @@ pub struct HostProfile {
     /// `headiconteam` takes `spectator` and refuses any other unknown name
     /// (UO's); else an unknown name is 0.
     pub head_icon_spectator: bool,
-    /// A client's model change runs `G_UpdateClientInfo` (UO's 0x87df9);
+    /// A client's model change runs `G_UpdateClientInfo` (UO's 0x77df9);
     /// 1.1d's and 1.5b's return.
     pub model_change_updates_client: bool,
     /// Where `closer()` rounds (`builtins::math::closer`).
@@ -289,10 +289,8 @@ pub struct SpawnRules {
     /// `SP_worldspawn` opens with configstring 2 at this (CoD2's `cod`,
     /// cod2-protocol.md 15.3).
     pub worldspawn_cs2: Option<&'static str>,
-    /// `SP_worldspawn` writes the level's start time to
-    /// `CsLayout::level_start`. CoD4's writes 2, 821, 3, 10 and 822 only
-    /// (0x80c81d2..0x80c8408): its 11 is `setGameEndTime`'s
-    /// (cod4-handshake.md 2.1.3).
+    /// `SP_worldspawn` writes the level's start time to `CsLayout::level_start`. CoD4's (0x80c81d2)
+    /// does not: its 11 is `setGameEndTime`'s (cod4-handshake.md 2.1.3).
     pub worldspawn_start_time: bool,
     /// The spawn table has `func_bobbing`, `func_pendulum` and
     /// `misc_spawner` (CoD2's has none, cod2-gsc-diff.md 2.4).
@@ -321,10 +319,8 @@ pub struct SpawnRules {
 pub enum WeaponNumbering {
     /// [`Defs::weapon_index`]'s fixed list.
     Fixed,
-    /// `G_GetWeaponIndexForName`: the level's weapons in the order it
-    /// named them, `defaultweapon_mp` first at the load, written out after
-    /// the bootstrap (`builtins::cod2::register_weapon`, cod2-protocol.md
-    /// 15.3).
+    /// `G_GetWeaponIndexForName`: the order the level named them, `defaultweapon_mp` first at the
+    /// load, written out after the bootstrap (cod2-protocol.md 15.3).
     Registered,
 }
 
@@ -582,11 +578,8 @@ const COD2_COMBAT: CombatRules = CombatRules {
     turret_heat: false,
 };
 
-/// CoD4 1.7: CoD2's rules wherever vcod has not measured 1.7's own
-/// (docs/research/cod4-gsc.md 4). Its weapons take the fixed (empty) list
-/// (the level keeps its own table, `game::cod4::weapons`), and the damage
-/// and killed callbacks take CoD2's tenth and later arguments (the stock
-/// `_callbacksetup.gsc` names them `timeOffset`, `deathAnimDuration`).
+/// CoD4 1.7 (cod4-gsc.md 4): CoD2's rules wherever 1.7's own are not measured. Its weapons take the
+/// fixed (empty) list: the level keeps its own table (`game::cod4::weapons`).
 pub static COD4: HostProfile = HostProfile {
     game: Game::Cod4,
     vm: VmProfile::COD4,
@@ -652,10 +645,8 @@ pub static COD4: HostProfile = HostProfile {
         max: 15,
         drop: DropColours::All,
     },
-    // `side_status`, `dead_chat`, `threads_on_last_dobjs` and
-    // `stored_movers` are 1.5's: the host took 1.5's arms off the
-    // `protocol` dvar, 6 on 1.7 as on 1.5. Unmeasured on 1.7; the say's
-    // colours are (`GameHost::say`).
+    // `side_status`, `dead_chat`, `threads_on_last_dobjs` and `stored_movers` are 1.5's, not
+    // measured on 1.7; the say's colours are (`GameHost::say`).
     say: SayRules {
         side_status: true,
         dead_chat: true,

@@ -107,8 +107,6 @@ mod tests {
         c
     }
 
-    /// `split_off` cuts the stamps where it cuts the commands, so the kept
-    /// head still takes its own stamps, in write order.
     #[test]
     fn split_off_keeps_the_stamps_beside_their_commands() {
         let mut c = three();
@@ -129,7 +127,6 @@ mod tests {
         assert!(c.take_stamped().is_empty());
     }
 
-    /// `take` and `clear` empty both halves: a later push stands alone.
     #[test]
     fn take_and_clear_drop_the_stamps_too() {
         for drain in [

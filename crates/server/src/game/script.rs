@@ -38,14 +38,11 @@ pub use objectives::{
 /// entry points into script live, `CodeCallback_StartGameType` among them.
 pub(crate) const CALLBACK_SETUP: &str = "maps/mp/gametypes/_callbacksetup";
 
-/// The event `Callback_PlayerConnect` parks on before it lets the client
-/// into the world. A misspelt notify does not error, it hangs the thread,
-/// so the literal lives here with a test on it.
+/// Notified as the client enters the world; the connect callback waits on it. A misspelt notify
+/// hangs the thread silently, so a test holds the literal.
 pub(crate) const BEGIN_NOTIFY: &str = "begin";
 
-/// The event every gametype's team-join loop parks on, once the connect
-/// callback has opened the first menu. Same silent failure as
-/// `BEGIN_NOTIFY`, same test.
+/// Notified with the menu and the answer. Same silent failure, same test.
 const MENURESPONSE_NOTIFY: &str = "menuresponse";
 
 /// The menu a `menuresponse` names: a slot of `CsRange::Menu`, read back at
@@ -56,10 +53,8 @@ pub enum MenuRef {
     Name(String),
 }
 
-/// A script value as text, through the same `%g` rendering string
-/// concatenation uses. A value with no rendering (`undefined`, an array, an
-/// entity) comes back debug-rendered, so a failed assertion says what the
-/// field actually held rather than an empty string.
+/// A script value as text, through the `%g` rendering string concatenation uses; one with no
+/// rendering (`undefined`, an array, an entity) comes back debug-rendered.
 fn render(cx: &vcod_gsc::Cx, v: Value) -> String {
     cx.format_number(v).unwrap_or_else(|| format!("{v:?}"))
 }
@@ -140,27 +135,14 @@ pub struct LmgHint<'a> {
     /// [`crate::game::trigger::mount_boxes`].
     pub boxes: &'a [vcod_common::movetrace::ContentsBox],
 }
-/// A manned gun's shot and its cooldown alias, both on the gun's own ring
-/// (`docs/research/cod11-events-and-fx.md` section 1, turrets doc 6.3, 6.4).
 use vcod_common::net::event_ids::EV_FIRE_WEAPON_MG42;
 /// UO's fire-event bit for a turret round the server traced into no player.
 const TURRET_ROUND_UNTRACED: i32 = 0x80;
 pub(crate) use vcod_common::net::event_ids::EV_SOUND_ALIAS;
 
-/// Owns one map's loaded script closure, the `Vm` it lives in, and the
-/// `GameHost` the object table and configstrings live in. The host has to
-/// outlive map load: a thread can spawn an entity in one frame and read it
-/// back in the next, so a host that died at the end of `load` would throw
-/// the object table away under it.
-///
-/// Always a fresh `Vm`/`GameHost` per map, never a reload into a live one:
-/// `Vm::install` rejects a duplicate `FuncRef` rather than silently
-/// overwriting, so re-loading a shared gametype script into a `Vm` that
-/// already has it would fail loudly. Every stock gametype references the
-/// same shared scripts, so a map change that reused one long-lived `Vm`
-/// would hit this on the first shared file. A map change therefore builds
-/// a new `ScriptRuntime` and drops the old one; the heap and the interner
-/// go with it.
+/// One map's scripts, the `Vm` they run in and the host they act on, which outlives the load: a
+/// thread can spawn an entity in one frame and read it in the next. A map change builds a new one:
+/// `Vm::install` refuses a file a second time.
 pub struct ScriptRuntime {
     vm: Vm,
     pub(crate) host: GameHost,
@@ -169,28 +151,20 @@ pub struct ScriptRuntime {
     /// `None` in a test runtime that mounts no map.
     map: Option<Rc<LevelMap>>,
     scripts: Option<Rc<CompiledScripts>>,
-    /// How far the script clock runs behind `level.time`: CoD2's VM steps
-    /// one 50 ms tick a `G_RunFrame` (`Scr_IncTime` 0x80855e2) whatever
-    /// the frame's length, so its 100 ms load frames leave it behind
-    /// (cod2-protocol.md 15.8). 0 on CoD1, whose `Scr_SetTime` follows
-    /// `level.time`.
+    /// How far the script clock runs behind `level.time`: CoD2's VM steps one 50 ms tick a frame
+    /// whatever its length (`Scr_IncTime` 0x80855e2; cod2-protocol.md 15.8). 0 on CoD1.
     pub(crate) script_lag_ms: i32,
     /// `developer` at the load, as `Scr_Init` took it: whether
     /// `scriptUsage` prints source lines or offsets.
     developer: bool,
-    /// Per client address (`Err`: the slot of a client with none), the
-    /// bytes of new script strings its `mr` answers and vote arguments added
-    /// this level, and whether its refusal was logged
-    /// ([`Self::charge_client_strings`]).
+    /// Per client address (`Err`: the slot of a client with none), the bytes of new script strings
+    /// he added this level, and whether his refusal was logged ([`Self::charge_client_strings`]).
     client_strings: HashMap<Result<std::net::IpAddr, usize>, (usize, bool)>,
 }
 
-/// vcod's: the bytes of new script strings the `mr` answers and vote
-/// arguments from one address may add to the interner in a level, where the
-/// host's strings stay until it ends. By address, as the next player in a
-/// slot has not spent them, and a reconnect does not bring them back.
-/// Stock menus answer with names the scripts already hold, which cost
-/// nothing.
+/// Bytes of new script strings one address's answers and votes may add in a level (vcod's own
+/// limit). By address, so a reconnect does not bring them back. Stock menus answer with names the
+/// scripts already hold, which cost nothing.
 pub const CLIENT_STRING_BUDGET: usize = 64 * 1024;
 
 impl ScriptRuntime {
@@ -201,10 +175,9 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| host.spawn_concussive(cx));
     }
 
-    /// Any live entity's `.origin`, `None` once it has been freed. The link
-    /// re-anchor reads the parent through it, and a freed parent is what
-    /// releases a successful planter: `sd.gsc` never unlinks it, the
-    /// bombzone's `delete()` does (object-model doc, 23.2).
+    /// Any live entity's `.origin`, `None` once it has been freed. A freed parent is what releases
+    /// a successful planter: `sd.gsc` never unlinks him, the bombzone's `delete()` does (object
+    /// model doc 23.2).
     pub fn entity_origin_of(&mut self, id: EntId) -> Option<[f32; 3]> {
         use vcod_gsc::Host;
         self.host.ents.get(id)?;
@@ -213,10 +186,8 @@ impl ScriptRuntime {
             let field = cx.intern_folded("origin");
             match host.get_field(cx, id, field) {
                 Value::Vector(v) => Some(v),
-                // Freedness is the `ents.get` above and nothing else: a live
-                // parent whose `origin` slot reads undefined anchors at the
-                // world origin, which is what `link_to` computed its offset
-                // against.
+                // A live parent whose `origin` reads undefined anchors at the world origin, as
+                // `link_to` computed its offset.
                 _ => Some([0.0; 3]),
             }
         })
@@ -238,10 +209,8 @@ impl ScriptRuntime {
             .with_cx(|cx| crate::game::wire::packet_entities(host, cx, p))
     }
 
-    /// The entities `playSound` made `SVF_BROADCAST`, which every snapshot
-    /// carries past the cull, and on 1.5 and UO those whose
-    /// `r.broadcastTime` the clock `now` has not passed (on 1.5 and UO the
-    /// game clock, cod15-protocol-diff.md 15).
+    /// The entities every snapshot carries past the cull: `SVF_BROADCAST`, and on 1.5 and UO those
+    /// whose `r.broadcastTime` the clock `now` has not passed (cod15-protocol-diff.md 15).
     pub fn broadcast_entities(&self, now: i32) -> impl Iterator<Item = u32> + '_ {
         self.host
             .ents
@@ -299,9 +268,8 @@ impl ScriptRuntime {
         crate::game::wire::hud_elems(&self.host, slot, team)
     }
 
-    /// The configstrings the script wrote (e.g. `setCullFog`, `ambientPlay`)
-    /// by the end of `load`. `Server::load_scripts` copies these back into
-    /// its own table once, before the first gamestate goes out.
+    /// The configstrings the script wrote by the end of `load`. `Server::load_scripts` copies them
+    /// into its own table before the first gamestate goes out.
     pub fn configstrings(&self) -> &[String] {
         &self.host.configstrings
     }
@@ -313,32 +281,26 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| host.add_temp_entity(cx, te));
     }
 
-    /// `GameHost::blast_models` for `victim`, for a blast the sim side
-    /// charges.
     pub fn blast_models(&mut self, victim: EntId) -> Vec<crate::game::combat::PlacedModel> {
         let host = &mut self.host;
         self.vm.with_cx(|cx| host.blast_models(cx, victim))
     }
 
-    /// `GameHost::shot_models`, for a round the sim side traces.
     pub fn shot_models(&mut self) -> Vec<crate::game::combat::PlacedModel> {
         let host = &mut self.host;
         self.vm.with_cx(|cx| host.shot_models(cx))
     }
 
-    /// `GameHost::muzzle_boxes`, for UO's bipod muzzle trace.
     pub fn muzzle_boxes(&mut self, mask: i32) -> Vec<vcod_common::movetrace::ClipBox> {
         let host = &mut self.host;
         self.vm.with_cx(|cx| host.muzzle_boxes(cx, mask))
     }
 
-    /// `GameHost::placed_script_models`, for a blast the sim side charges.
     pub fn placed_script_models(&mut self) -> Vec<crate::game::combat::PlacedModel> {
         let host = &mut self.host;
         self.vm.with_cx(|cx| host.placed_script_models(cx))
     }
 
-    /// `GameHost::blast_entities`, for a blast the sim side charges.
     pub fn blast_entities(&mut self) -> Vec<crate::game::combat::EntityVictim> {
         let host = &mut self.host;
         self.vm.with_cx(|cx| host.blast_entities(cx))
@@ -351,9 +313,8 @@ impl ScriptRuntime {
         self.host.temp_entities.iter().map(|t| (t.id.0, &t.te))
     }
 
-    /// `Attack::Throw`: the grenade a release put in the air. `now_ms` is
-    /// the `level.time` the throw ran at, which is a frame behind the one
-    /// this is called on (`crate::game::missile::Missiles::fire_grenade`).
+    /// `Attack::Throw`: the grenade a release put in the air. `now_ms` is the `level.time` the
+    /// throw ran at, a frame behind the one this is called on.
     pub fn fire_grenade(
         &mut self,
         owner: usize,
@@ -433,10 +394,8 @@ impl ScriptRuntime {
         }
     }
 
-    /// The queue's corpses as the snapshot sends them: each with the event
-    /// ring of the entity `cloneplayer` handed to script, which `playSound`
-    /// appends to (`G_PlaySoundAlias` 0x67b30 writes `s.events` on any
-    /// entity with no client).
+    /// The queue's corpses as the snapshot sends them, each with the event ring of the entity
+    /// `cloneplayer` handed to script, which `playSound` appends to (0x67b30).
     pub fn body_entities<'a>(
         &'a self,
         p: &'a vcod_common::net::protocol::Cod1Wire,
@@ -454,9 +413,8 @@ impl ScriptRuntime {
         })
     }
 
-    /// The cvar table as the script left it. `engine::tick` reads it back
-    /// every frame for the same reason it re-reads the configstrings: a
-    /// thread past a `wait` can still call `setCvar`.
+    /// The cvar table as the script left it, read back every frame: a thread past a `wait` can
+    /// still call `setCvar`.
     pub fn cvars(&self) -> &crate::cvars::Cvars {
         &self.host.cvars
     }
@@ -527,22 +485,15 @@ impl ScriptRuntime {
         crate::game::usage::string_usage(&self.vm.string_lengths())
     }
 
-    /// Every builtin the loaded closure calls that its game's tables list
-    /// and vcod does not answer, sorted: what a thread reaching one would
-    /// abort on.
+    /// Every builtin the loaded closure calls that its game's tables list and vcod does not answer,
+    /// sorted.
     pub fn unimplemented_builtins(&self) -> Vec<String> {
         self.host.builtins().unimplemented_calls(&self.vm)
     }
 
-    /// Every thread that has died of an error since map load, rendered
-    /// `file::func:line: text`. The bootstrap starts its threads with
-    /// `Vm::start_thread`, whose signature has no error channel, so this is
-    /// the only way a caller sees an aborted bootstrap thread; `run_frame`
-    /// logs the errors from its own pass and they land here too.
-    ///
-    /// The VM stops recording past its own cap, so a run that blew through
-    /// it gets a final line saying how many are missing rather than a list
-    /// that quietly claims to be complete.
+    /// Every thread that died since the load, rendered `file::func:line: text`; the last line
+    /// counts those past the VM's cap. `Vm::start_thread` has no error channel, so only this shows
+    /// an aborted bootstrap thread.
     pub fn aborts(&self) -> Vec<String> {
         let mut out: Vec<String> = self
             .vm
@@ -557,9 +508,7 @@ impl ScriptRuntime {
         out
     }
 
-    /// Every line the script has passed to `logPrint`, in order. Retail
-    /// writes these to `games_mp.log`, which is where the probe captures in
-    /// `crates/gsc/tests/fixtures/semantics/` came from.
+    /// Every line the script has passed to `logPrint`, in order.
     pub fn script_log(&self) -> &[String] {
         &self.host.script_log
     }

@@ -272,6 +272,15 @@ VERIFIED: `archived` (0x4c43c, +0x78) is seeded to 1 by `GScr_NewHudElem`
 (0x4b1fc). It picks which of the playerstate's two HUD arrays the record is
 copied into (`docs/research/cod11-hud-protocol.md` section 5).
 
+VERIFIED: the setters of `color` (0x4b03c) and `alpha` (0x4c1fc) write byte
+lanes of the one packed word at +0x1c.
+
+INFERRED, from stock `sd.gsc` running on retail: a float written into an int
+field is converted, not refused. The plant writes `320 - level.barsize / 2.0`
+into `x`. The rounding is not measured, since that value is 176.0; vcod
+truncates toward zero, as the language's other conversions do. A probe that
+writes 1.7 into an int field and reads it back would settle it.
+
 The rest of the record (type tag at +0x0, `setShader`'s size and material
 index, the timers' deadline, `setValue`'s number, `setText`'s string index,
 the owner and team the wire build filters on) has no script field; the
@@ -2566,6 +2575,10 @@ not only the world its 0x802001 bits take (`docs/research/cod11-combat.md`
 `bombtrigger` to its origin; whether its mesh reaches past the trigger's box
 toward an aimer is not measured. No retail run with a body stepping in and out
 of the line exists beyond the earlier run above.
+
+Not measured: whether a trigger brush of another kind on the line stops
+retail's trace, which ends on the first entity it meets. vcod skips every other
+kind and reaches the lookat behind it, and it does not test script models.
 
 ### 23.2 `linkTo`, `unlink`, `enableLinkTo`
 
