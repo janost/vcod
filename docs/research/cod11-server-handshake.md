@@ -1896,6 +1896,14 @@ UO. INFERRED (the match).
   dropped; then rcon `status`, rcon `map mp_harbor` and `getinfo` went
   unanswered with the process up. Only the stdin console could load a map.
   VERIFIED (capture).
+- The clock's limit: `SV_Frame` tests `svs.time` (0x83b67a4) against
+  0x70000000 (0x808ced4) once a frame is owed. Past it, it copies
+  `sv_mapname`, calls 0x806dc68 with `EXE_SERVERRESTARTTIMEWRAP` (0x808d05f),
+  queues `map %s` (0x808d06e) and returns with no frame run. Seven snapshot
+  counters near `INT_MAX` do the same with their own strings. `SV_Shutdown`
+  zeroes `svs` whole (0x808af8b, 0xb084 bytes), so the clock starts at 0.
+  VERIFIED (disassembly). vcod does the clock's test for every game
+  (`engine::tick`); it has none of the counters.
 - The stdin read's tests are `dedicated` and `stdin_active` (above), which
   `SV_Shutdown` leaves alone, so stdin keeps being read. INFERRED.
 - vcod: the same. Checked 2026-11-13 on a pty and on a pipe: after
