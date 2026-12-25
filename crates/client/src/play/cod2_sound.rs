@@ -206,19 +206,8 @@ impl Cod2Sounds {
         weapons: &LevelWeapons,
         view: Vec3,
     ) -> Vec<Cue> {
-        let on_ent = |alias: String| Cue {
-            alias,
-            source: Source::Entity {
-                num: e.entity,
-                pos: e.pos,
-            },
-            delay_s: 0.0,
-        };
-        let at_point = |alias: String| Cue {
-            alias,
-            source: Source::Point(e.pos),
-            delay_s: 0.0,
-        };
+        let on_ent = |alias: String| Cue::on(alias, e.entity, e.pos);
+        let at_point = |alias: String| Cue::new(alias, Source::Point(e.pos));
         // The `_plr` aliases: the playerstate's own body seen first person.
         let plr = snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && e.entity == snap.ps.client_num as u32;
         let p = if plr { "_plr" } else { "" };
@@ -320,11 +309,7 @@ impl Cod2Sounds {
             Some(&pos) if !plr => Source::Tag { num: e.entity, pos },
             _ => on_ent(String::new()).source,
         };
-        let at_flash = |alias: String| Cue {
-            alias,
-            source: flash,
-            delay_s: 0.0,
-        };
+        let at_flash = |alias: String| Cue::new(alias, flash);
         match e.event {
             ev::EV_FIRE_WEAPON | ev::EV_FIRE_WEAPONB | ev::EV_FIRE_WEAPON_MG42 => {
                 out.extend(fire(false).map(at_flash));
@@ -335,20 +320,8 @@ impl Cod2Sounds {
                     out.extend(fire(false).map(at_flash));
                 }
             }
-            ev::EV_MELEE_HIT => out.push(Cue {
-                source: Source::Entity {
-                    num: e.other_entity as u32,
-                    pos: e.pos,
-                },
-                ..on_ent("melee_hit".into())
-            }),
-            ev::EV_MELEE_MISS => out.push(Cue {
-                source: Source::Entity {
-                    num: e.other_entity as u32,
-                    pos: e.pos,
-                },
-                ..on_ent("melee_hit_other".into())
-            }),
+            ev::EV_MELEE_HIT => out.push(Cue::on("melee_hit", e.other_entity as u32, e.pos)),
+            ev::EV_MELEE_MISS => out.push(Cue::on("melee_hit_other", e.other_entity as u32, e.pos)),
             ev::EV_SOUND_ALIAS | ev::EV_SOUND_ALIAS_AS_MASTER => {
                 let name = cs.get(CS_SOUND_ALIASES + e.parm as usize);
                 if !name.is_empty() {
@@ -382,10 +355,7 @@ impl Cod2Sounds {
                     .and_then(|n| self.muzzles.get(&n).copied())
                     .or_else(|| muzzle_point(snap, e.other_entity, view));
                 if let Some(at) = muzzle.and_then(|m| whizby(m, e.pos, view)) {
-                    out.push(Cue {
-                        source: Source::Point(at),
-                        ..at_point("whizby".into())
-                    });
+                    out.push(Cue::new("whizby", Source::Point(at)));
                 }
             }
             ev::EV_GRENADE_BOUNCE => out.push(at_point(format!("grenade_bounce_{surf}"))),

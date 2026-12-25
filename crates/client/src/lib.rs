@@ -5893,11 +5893,7 @@ mod tests {
         let mut fs = Pk3Fs::open(dir.path()).unwrap();
         let mut s = Reopened::load(&fs);
         assert!(s.hud.is_none(), "no fonts in the old paks");
-        let shout = || Cue {
-            alias: "mod_shout".to_string(),
-            source: Source::Point(Vec3::ZERO),
-            delay_s: 0.0,
-        };
+        let shout = || Cue::new("mod_shout", Source::Point(Vec3::ZERO));
         s.audio.play(&fs, shout());
         assert_eq!(s.audio.stats().misses, 1);
         let at = fx::sim::SpawnAt::Point { pos: Vec3::ZERO };

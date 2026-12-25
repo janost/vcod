@@ -1882,16 +1882,12 @@ impl LiveCx<'_> {
                 }),
             );
             for s in sounds {
+                use audio::cues::Cue;
                 use fx::flame::FlameSound;
-                let cue = |alias: &str, owner: u32, pos: Vec3| audio::cues::Cue {
-                    alias: alias.to_string(),
-                    source: audio::cues::Source::Entity { num: owner, pos },
-                    delay_s: 0.0,
-                };
                 match s {
                     FlameSound::Start { owner, pos } => {
                         self.audio
-                            .play(self.fs, cue("flamethrower_start", owner, pos));
+                            .play(self.fs, Cue::on("flamethrower_start", owner, pos));
                     }
                     FlameSound::Fire { owner, pos } => {
                         self.audio.hold(self.fs, owner, "flamethrower_fire", pos)
@@ -1899,7 +1895,7 @@ impl LiveCx<'_> {
                     FlameSound::Stop { owner, pos } => {
                         self.audio.release(owner);
                         self.audio
-                            .play(self.fs, cue("flamethrower_cooldown", owner, pos));
+                            .play(self.fs, Cue::on("flamethrower_cooldown", owner, pos));
                     }
                 }
             }
