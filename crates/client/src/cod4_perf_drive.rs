@@ -1,7 +1,5 @@
-//! What `tools/cod4_perf.sh` has a live CoD4 client do on its own: turn its
-//! view (`VCOD_PERF_TURN=<deg/s>`, cod4-client-perf.md 36), aim at the
-//! nearest enemy (`VCOD_PERF_AIM=1`) and fight from a mounted gun
-//! (`VCOD_PERF_MG="x y z yaw pitch"`, 44). The last two act only while the
+//! What `tools/cod4_perf.sh` has a live CoD4 client do on its own (`VCOD_PERF_TURN`,
+//! `VCOD_PERF_AIM`, `VCOD_PERF_MG`; cod4-client-perf.md 36, 44). The last two act only while the
 //! server's `sv_cheats` is on: a public build must hold no aimbot.
 
 use glam::Vec3;
@@ -19,7 +17,6 @@ pub(crate) struct PerfDrive {
     mg: Option<String>,
     /// The gunner's next try, its use press and that key's release, ms.
     at: [f64; 3],
-    /// The refusal without `sv_cheats` was logged.
     warned: bool,
 }
 
@@ -34,8 +31,7 @@ impl PerfDrive {
         }
     }
 
-    /// A frame of `dt` seconds at `now` ms, before the session's step;
-    /// `on_gun` while the view is locked to a mounted gun.
+    /// Runs before the session's step; `on_gun` while the view is locked to a mounted gun.
     pub(crate) fn run(&mut self, s: &mut Cod4Session, on_gun: bool, dt: f32, now: f64) {
         if let Some(rate) = self.turn {
             s.turn([0.0, rate * dt]);
@@ -59,8 +55,7 @@ impl PerfDrive {
         }
     }
 
-    /// Whether the aim or the gunner is set and `cheats`, the server's
-    /// `sv_cheats`, lets it act.
+    /// `cheats` is the server's `sv_cheats`.
     fn unlocked(&mut self, cheats: Option<&str>) -> bool {
         let set = self.aim || self.mg.is_some();
         let on = cheats.is_some_and(|v| vcod_common::text::atoi(v) != 0);
@@ -71,9 +66,8 @@ impl PerfDrive {
     }
 }
 
-/// Alive and off a gun, `setviewpos` to `spot` and a use press 300 ms on,
-/// again each 2 s until mounted (a bot may hold the gun); on it, the trigger
-/// held while there is a `target`.
+/// Off a gun, `setviewpos` to `spot` and a use press 300 ms on, again each 2 s until mounted (a bot
+/// may hold the gun); on it, the trigger held while there is a `target`.
 fn gunner(
     s: &mut Cod4Session,
     spot: &str,
@@ -100,10 +94,8 @@ fn gunner(
     }
 }
 
-/// `VCOD_PERF_AIM`'s view (pitch, yaw degrees, as [`Cod4Session::view`]) onto
-/// the chest of the enemy player in the level's newest snapshot nearest the
-/// view's line that the world leaves in sight within 3000 units, for
-/// `tools/cod4_perf.sh`'s fights (`MG=1`). None without one.
+/// (pitch, yaw degrees) onto the chest of the enemy nearest the view's line that the world leaves
+/// in sight within 3000 units.
 fn aim_at_nearest(s: &Cod4Session) -> Option<[f32; 2]> {
     let snap = s.level_snapshot()?;
     let world = s.world()?;

@@ -1,29 +1,19 @@
-//! CoD4's spot light shadow maps (techniques 11 and 13,
-//! docs/research/cod4-world.md 3.5): each frame up to `sm_maxLights` spot
-//! primary lights that some visible surface stores, the best scoring
-//! (`R_ShadowedSpotLightScore`), hold a place in a short
-//! history whose entries fade in and out over `sm_spotShadowFadeTime`
-//! (`R_ChooseShadowedLights`); each entry draws the sun's casters
-//! from its light into its 512 tile of a 512 x 2048 map (the column right
-//! of the sun's partitions in their atlas), and the lit world, static
-//! model and entity shaders on that light read it (`cod4_spot_shadow` in
-//! cod4_sunshadow_recv.wgsl). The passes and their pipelines are the
-//! sun's (`cod4_sunshadow::SunShadowPass::encode_spot`); this module holds
-//! the choice and the lights' matrices.
+//! CoD4's spot light shadow maps (techniques 11 and 13, docs/research/cod4-world.md 3.5): which
+//! lights hold a tile, and their matrices. The passes are the sun's
+//! (`cod4_sunshadow::SunShadowPass::encode_spot`).
 
 use glam::{Mat4, Vec3, Vec4};
 use vcod_common::fguard;
 use vcod_common::mapworld::ModelLightSource;
 
-/// The map's size: four 512 tiles stacked (`R_RENDERTARGET_SHADOWMAP_SPOT`),
-/// one a shadowed light.
+/// Four 512 tiles stacked (`R_RENDERTARGET_SHADOWMAP_SPOT`), one a shadowed light.
 pub(crate) const TILE: u32 = 512;
 pub(crate) const TILES: u32 = 4;
 /// `sm_maxLights`' maximum and default (0x62c15a).
 pub const MAX_LIGHTS: usize = 4;
 
-/// `spotShadowmapPixelAdjust` of a 512 tile (`R_AddSpotShadowsForLight`): the
-/// four taps' offsets, in the map's coordinates.
+/// `spotShadowmapPixelAdjust` of a 512 tile (`R_AddSpotShadowsForLight`): the four taps' offsets,
+/// in the map's coordinates.
 pub(crate) const PIXEL_ADJUST: [f32; 4] = [1.0 / 2048.0, 1.0 / 4096.0, 1.0 / 1024.0, -1.0 / 8192.0];
 
 /// The spot shadow dvars (iw3mp.exe 1.7, cod4-world.md 3.5).
@@ -71,10 +61,7 @@ fn cone(l: &ModelLightSource) -> (f32, f32) {
     (1.0 / l.inv_radius, fguard::clamp(cos_outer, 0.01, 0.999))
 }
 
-/// `R_ShadowedSpotLightScore` (cod4-world.md 3.5): how much a spot is
-/// worth a map, its radius times its colour's luminance, falling off
-/// with the distance from a point the eye looks at to a point down the
-/// beam.
+/// `R_ShadowedSpotLightScore` (cod4-world.md 3.5).
 pub fn score(l: &ModelLightSource, eye: Vec3, fwd: Vec3, s: &Settings) -> f32 {
     const LUMA: Vec3 = Vec3::new(0.2989, 0.587, 0.114);
     let radius = 1.0 / l.inv_radius;
@@ -85,11 +72,9 @@ pub fn score(l: &ModelLightSource, eye: Vec3, fwd: Vec3, s: &Settings) -> f32 {
     radius * brightness / ((lit - looked_at).length() + 1.0)
 }
 
-/// The spots that may take a map this frame, best first, at most
-/// `sm_maxLights` (cod4-world.md 3.5): every light past the sun's slot 0
-/// that a visible surface stores (`used`), is a spot and may cast
-/// (`canUseShadowMap`). Lights are taken from the highest index down,
-/// and of two equal scores the one taken first stays ahead.
+/// Best first, at most `sm_maxLights` (cod4-world.md 3.5), out of the lights a visible surface
+/// stores (`used`). Lights are taken from the highest index down, and of two equal scores the one
+/// taken first stays ahead.
 pub fn candidates(
     lights: &[Option<ModelLightSource>],
     used: &[bool],
@@ -113,8 +98,7 @@ pub fn candidates(
     ranked.into_iter().map(|(n, _)| n).collect()
 }
 
-/// One shadowed light: its index, its fade (`lightSpotFactors.w`) and
-/// whether it is on its way out.
+/// Its index, its fade (`lightSpotFactors.w`) and whether it is on its way out.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Entry {
     pub light: usize,
@@ -122,8 +106,7 @@ pub struct Entry {
     fading_out: bool,
 }
 
-/// `GfxShadowedLightHistory`: the shadowed lights, each a tile
-/// in order, and last frame's used lights.
+/// `GfxShadowedLightHistory`: each entry a tile in order, and last frame's used lights.
 #[derive(Clone, Debug, Default)]
 pub struct History {
     pub entries: Vec<Entry>,
@@ -132,16 +115,8 @@ pub struct History {
 }
 
 impl History {
-    /// One frame at `time` seconds (`R_ChooseShadowedLights`,
-    /// cod4-world.md 3.5). A frame at last frame's time changes nothing.
-    /// Otherwise each entry fades by `dt / sm_spotShadowFadeTime`:
-    /// - an entry whose light no visible surface stores now is dropped;
-    /// - one still stored stops being renewed: on its first such frame it
-    ///   only marks itself fading, after that it fades and goes under 0.01;
-    /// - a candidate already held is renewed and fades back in, to 1;
-    /// - a candidate not held joins while fewer than `sm_maxLights` are,
-    ///   from the frame's step if its light was stored last frame, else
-    ///   at full strength.
+    /// `R_ChooseShadowedLights` (cod4-world.md 3.5) at `time` seconds. A frame at last frame's time
+    /// changes nothing.
     pub fn update(&mut self, candidates: &[usize], used: &[bool], time: f32, s: &Settings) {
         let dt = time - self.last.unwrap_or(0.0);
         if dt == 0.0 {
@@ -180,9 +155,8 @@ impl History {
     }
 }
 
-/// Removes the entries `gone` picks, each visited once; a removed
-/// entry's slot takes the last entry, which is visited next, so the
-/// survivors' order (and so their tiles) follows that.
+/// Each entry is visited once; a removed one's slot takes the last entry, which is visited next, so
+/// the survivors' order (and so their tiles) follows that.
 fn drop_where(entries: &mut Vec<Entry>, mut gone: impl FnMut(&mut Entry) -> bool) {
     let mut k = 0;
     while let Some(e) = entries.get_mut(k) {
@@ -194,8 +168,8 @@ fn drop_where(entries: &mut Vec<Entry>, mut gone: impl FnMut(&mut Entry) -> bool
     }
 }
 
-/// A shadowed spot's matrices: the light's view and projection, the
-/// lookup into the map, the depth scale its casters store by, its origin.
+/// The light's view and projection, the lookup into the map, the depth scale its casters store by,
+/// its origin.
 #[derive(Clone, Copy, Debug)]
 pub struct SpotView {
     pub view_proj: Mat4,
@@ -207,9 +181,8 @@ pub struct SpotView {
     pub planes: [Vec4; 6],
 }
 
-/// `R_SetViewParmsForLight` for a primary light (near plane 1,
-/// far its radius, the outer cone's tangent both ways, looking down the
-/// beam) and `R_GetSpotShadowLookupMatrix` for `tile` of four.
+/// `R_SetViewParmsForLight` (near plane 1, far the light's radius, the outer cone's tangent both
+/// ways) and `R_GetSpotShadowLookupMatrix` for `tile` of four.
 pub fn light_view(l: &ModelLightSource, tile: u32) -> SpotView {
     let (radius, cos_outer) = cone(l);
     let origin = Vec3::from(l.origin);

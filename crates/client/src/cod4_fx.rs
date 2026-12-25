@@ -1,8 +1,5 @@
-//! CoD4 1.7 effects in the client (docs/research/cod4-effects.md): each
-//! `FxEffectDef` of the zones turned into CoD2 primitives
-//! (`vcod_cod2::efx::Primitive`), whose channel curves carry CoD4's
-//! sampled graphs, so vcod's fx system plays them as it plays CoD2's; and
-//! `CG_EntityEvent`'s effect arms over the events a watched session fires.
+//! CoD4 1.7 effects in the client (docs/research/cod4-effects.md): each `FxEffectDef` of the zones
+//! as CoD2 primitives (`vcod_cod2::efx::Primitive`), and `CG_EntityEvent`'s effect arms.
 
 use glam::Vec3;
 use std::collections::{HashMap, HashSet};
@@ -28,30 +25,28 @@ pub const CS_EFFECT_NAMES: u16 = 1598;
 /// the tag, which `EV_PLAY_FX_ON_TAG`'s parm indexes (cod4-gsc.md 3.2).
 pub const CS_EFFECT_TAGS: u16 = 1698;
 
-/// `CG_PlayFxOnTag`'s read of a [`CS_EFFECT_TAGS`] string: its
-/// first two digits the effect's number,
-/// the rest the tag. `None` for a string too short or not led by digits.
+/// The effect's number (two digits) and the tag of a [`CS_EFFECT_TAGS`] string (`CG_PlayFxOnTag`).
+/// `None` for a string too short or not led by digits.
 pub fn effect_on_tag(cs: &str) -> Option<(u16, &str)> {
     let digits = cs.get(..2)?;
     let tag = &cs[2..];
     let id: u16 = digits.parse().ok()?;
     (!tag.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some((id, tag))
 }
-/// Most spawns a looping element is given when another effect's runner
-/// plays it through the fx system's chains (cod4-effects.md 5).
+/// Spawns a looping element gets when another effect's runner plays it through the fx system's
+/// chains (cod4-effects.md 5).
 const LOOP_SPAWNS: i32 = 8;
 /// Most looping elements running at once; a new one past it ends the
 /// oldest.
 const MAX_LOOPERS: usize = 1024;
-/// Most elements the looping elements spawn in a frame; what else is due is
-/// skipped. vcod's own bound, far over any stock map's settled start.
+/// Past it what is due in a frame is skipped. vcod's own bound, far over any stock map's settled
+/// start.
 const MAX_LOOP_SPAWNS: usize = 16 * crate::fx::sim::MAX_PARTICLES;
-/// The longest update `FX_SpawnLoopingElems` runs whole; a longer one
-/// starts its spawns late, seconds.
+/// Seconds: a longer update of `FX_SpawnLoopingElems` starts its spawns late.
 const CATCH_UP_S: f64 = 0.128;
 
-/// The key the fx system holds effect `name` under, as its chains name
-/// it (`efx::chained_path`); asset names are case-blind (`FX_Register`).
+/// As the fx system's chains name effect `name` (`efx::chained_path`); asset names are case-blind
+/// (`FX_Register`).
 pub fn key(name: &str) -> String {
     efx::chained_path(&stub_name(name).to_ascii_lowercase())
 }
@@ -124,8 +119,7 @@ pub enum Converted {
 /// How a looping element converts (cod4-effects.md 5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Looping {
-    /// One play spawns its first [`LOOP_SPAWNS`] intervals: what another
-    /// effect's runner starts through the fx system's chains.
+    /// One play spawns its first [`LOOP_SPAWNS`] intervals.
     Spread,
     /// One element a spawn; [`Cod4Effects`] spawns it every interval.
     Each,
@@ -167,9 +161,8 @@ pub fn primitive(
         (Role::OneShot, _) => p.count = range_ms(d.spawn),
         (_, Looping::Each) => p.count = (1.0, 1.0),
         (_, Looping::Spread) => {
-            // `(intervalMsec, count)`: one element an interval, `count` in
-            // all (0x7fffffff for ever); a chained play spawns the first
-            // few, spread evenly over their intervals.
+            // `(intervalMsec, count)`, 0x7fffffff for ever; a chained play spawns the first few,
+            // spread evenly over their intervals.
             let (interval, count) = (d.spawn.0.max(1), d.spawn.1.max(1));
             let n = count.min(LOOP_SPAWNS);
             p.count = (n as f32, n as f32);
@@ -243,9 +236,8 @@ pub fn primitive(
     // The visual graph.
     if !d.vis.is_empty() {
         let n = d.vis_intervals().max(1) as f32;
-        // The colour bytes are a `D3DCOLOR` (B, G, R, A), and the
-        // amplitude's colour is the far end of the random lerp, not an
-        // offset (cod4-effects.md 4).
+        // The colour bytes are a `D3DCOLOR` (B, G, R, A), and the amplitude's colour is the far end
+        // of the random lerp, not an offset (cod4-effects.md 4).
         let col = |s: &vcod_cod4::fx::VisSample, k: usize, rand: bool| {
             let c = if rand {
                 s.amplitude.color
@@ -274,9 +266,8 @@ pub fn primitive(
         let (s0, s0r) = ch(&|v| v.size[0]);
         let (s1, s1r) = ch(&|v| v.size[1]);
         if kind == Kind::Cloud {
-            // `FX_DrawElem_Cloud`: the cloud's cube is the visual state's
-            // scale, each flake `size[0]` wide and `size[1]` long along
-            // the element's velocity (cod4-effects.md 5).
+            // `FX_DrawElem_Cloud`: the cube is the visual state's scale, a flake `size[0]` wide and
+            // `size[1]` long along the velocity (cod4-effects.md 5).
             let (sc, scr) = ch(&|v| v.scale);
             put(&mut p, Channel::Size, &sc, &scr);
             put(&mut p, Channel::Size2, &s0, &s0r);
@@ -348,7 +339,6 @@ pub fn primitive(
         p.sequence_loop_times = i32::from(at.loop_count);
     }
     let grid = (1u32 << at.row_bits.min(8), 1u32 << at.col_bits.min(8));
-    // Visuals.
     for v in &e.visuals {
         match v {
             FxVisual::Material(Some(id)) | FxVisual::Mark([Some(id), _]) => p
@@ -392,10 +382,8 @@ fn interleave(vals: &[f32]) -> Vec<f32> {
         .collect()
 }
 
-/// A looping element's schedule (cod4-effects.md 5): one spawn every
-/// `interval_ms` from the effect's start, `count` in all (`i32::MAX` for
-/// ever); `reach_ms` is its longest delay plus life, past which a spawn
-/// shows nothing.
+/// One spawn every `interval_ms` from the effect's start, `count` in all (`i32::MAX` for ever;
+/// cod4-effects.md 5). Past `reach_ms`, its longest delay plus life, a spawn shows nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LoopSpec {
     pub interval_ms: i32,
@@ -403,9 +391,8 @@ pub struct LoopSpec {
     pub reach_ms: i32,
 }
 
-/// An effect converted: whole (looping elements [`Looping::Spread`]), its
-/// one-shot elements alone, and each looping element alone
-/// ([`Looping::Each`]) with its schedule.
+/// Whole (looping elements [`Looping::Spread`]), its one-shot elements alone, and each looping
+/// element alone ([`Looping::Each`]) with its schedule.
 pub struct Parts {
     pub full: Effect,
     pub one_shot: Effect,
@@ -414,9 +401,7 @@ pub struct Parts {
     pub gaps: Vec<&'static str>,
 }
 
-/// The angle falloff of a trail's material, when its set is a falloff one
-/// (`effect_falloff`, `effect_*falloff_add*`): the material's
-/// `falloffParms`, `falloffBeginColor` and `falloffEndColor` constants
+/// The angle falloff constants of a trail's material, when its set is a falloff one
 /// (cod4-effects.md 16).
 fn trail_falloff(
     a: &Assets,
@@ -449,8 +434,7 @@ fn range_ms((base, amp): (i32, i32)) -> (f32, f32) {
     (base as f32, base.saturating_add(amp) as f32)
 }
 
-/// A converted primitive of element `d` (`e` its zone element) as the fx
-/// system's emitter.
+/// `d` is the element, `e` its zone element.
 fn emitter(
     a: &Assets,
     p: Primitive,
@@ -507,7 +491,6 @@ pub fn convert(a: &Assets, fx: &Fx) -> (Effect, Vec<&'static str>) {
     (p.full, p.gaps)
 }
 
-/// Effect `fx` in [`Parts`].
 pub fn parts(a: &Assets, fx: &Fx) -> Parts {
     let mut out = Parts {
         full: Effect {
@@ -520,10 +503,8 @@ pub fn parts(a: &Assets, fx: &Fx) -> Parts {
         gaps: Vec::new(),
     };
     for (i, (role, e)) in roles(fx).enumerate() {
-        // The emission elements are copies of the one-shot elements of an
-        // element's `effectEmitted`, which plays as its own effect; no
-        // play of this one spawns them (`FX_TriggerOneShot` covers the
-        // looping and one-shot ranges only, cod4-effects.md 15).
+        // Copies of the one-shot elements of an element's `effectEmitted`, which plays as its own
+        // effect; no play of this one spawns them (cod4-effects.md 15).
         if role == Role::Emitted {
             continue;
         }
@@ -574,8 +555,7 @@ pub fn parts(a: &Assets, fx: &Fx) -> Parts {
     out
 }
 
-/// The impact table's names: `[fxType][surface]` for what is not flesh,
-/// `[fxType][fleshType]` for flesh.
+/// `[fxType][surface]` for what is not flesh, `[fxType][fleshType]` for flesh.
 #[derive(Clone, Debug, Default)]
 pub struct ImpactTable {
     pub nonflesh: Vec<Vec<Option<String>>>,
@@ -584,13 +564,10 @@ pub struct ImpactTable {
     pub no_blood: bool,
 }
 
-/// The flesh hit `cg_blood` 0 plays in place of the table's
-/// (iw3mp.exe 0x43efd1 registers it, 0x458ad9 swaps it in;
-/// cod4-effects.md 6).
+/// The flesh hit of `cg_blood` 0 (iw3mp.exe 0x43efd1, 0x458ad9; cod4-effects.md 6).
 pub const FLESH_NOBLOOD: &str = "impacts/flesh_hit_noblood";
 
-/// One effect an event, an entity or the map plays: its key in the fx
-/// system, where, and the tag it rides (cod4-effects.md 10).
+/// Its key in the fx system, where, and the tag it rides (cod4-effects.md 10).
 #[derive(Clone, Debug)]
 pub struct Play {
     pub key: String,
@@ -624,15 +601,13 @@ struct Looper {
     owner: Option<u32>,
 }
 
-/// An `ET_FX` or `ET_LOOP_FX` entity's state (`cent->pose.fx`): the
-/// `time2` its effect started at, or the next retrigger.
+/// `cent->pose.fx`: the `time2` its effect started at, or the next retrigger.
 #[derive(Clone, Copy, Debug)]
 struct EntFx {
     trigger: i32,
 }
 
-/// What plays since the round began: all of it goes with
-/// [`Cod4Effects::restart`].
+/// What plays since the round began; [`Cod4Effects::restart`] drops all of it.
 #[derive(Default)]
 struct Running {
     loopers: Vec<Looper>,
@@ -643,32 +618,26 @@ struct Running {
     ambience: bool,
 }
 
-/// What a watched session plays effects from: the zones' effects
-/// converted, the impact table and the weapons, the looping elements
-/// running and the map's createfx ambience.
+/// The zones' effects converted, the impact table, the weapons, the looping elements running and
+/// the map's createfx ambience.
 pub(crate) struct Cod4Effects {
     /// Waiting for the fx system, which takes them on the first frame.
     effects: Option<HashMap<String, Effect>>,
     names: HashSet<String>,
-    /// The looping elements' schedules by effect key; the `i`th plays as
-    /// [`loop_key`].
+    /// By effect key; the `i`th schedule plays as [`loop_key`].
     loops: HashMap<String, Vec<LoopSpec>>,
     impacts: ImpactTable,
     pub(crate) weapons: Arc<HashMap<String, WeaponAv>>,
     /// Element types no effect played, counted by kind.
     pub(crate) gaps: HashMap<&'static str, usize>,
-    /// Effects the events played that a zone holds, and the names of
-    /// those none does.
+    /// Effects the events played that a zone holds, and the names of those none does.
     pub(crate) spawned: usize,
     pub(crate) missing: HashSet<String>,
-    /// The effects started, by name: the events' and
-    /// [`Self::play_named`]'s.
     pub(crate) named: HashSet<String>,
     running: Running,
     /// Looping spawns made, for the gates.
     pub(crate) loop_spawns: usize,
-    /// The map's createfx effects (`CG_StartClientSideEffects`), started
-    /// on a round's first frame, and its client sounds.
+    /// `CG_StartClientSideEffects`, started on a round's first frame, and the map's client sounds.
     ambience: Vec<(Play, f32)>,
     pub(crate) client_sounds: Vec<(Vec3, String)>,
     /// The tracer rolls' `rand()` state, and tracers spawned.
@@ -677,9 +646,7 @@ pub(crate) struct Cod4Effects {
 }
 
 impl Cod4Effects {
-    /// Every effect of `zones` (the first holding one whole wins), the
-    /// impact table of the first zone carrying one, and the createfx
-    /// ambience of `map`.
+    /// The first zone holding an effect whole wins, as does the first with an impact table.
     pub(crate) fn new(
         zones: &[&Assets],
         weapons: Arc<HashMap<String, WeaponAv>>,
@@ -752,9 +719,8 @@ impl Cod4Effects {
         }
     }
 
-    /// `CG_MapRestart`'s part here (cod4-world.md 13.7): no looping
-    /// element and no entity's effect runs on, and the createfx effects
-    /// start again.
+    /// `CG_MapRestart` (cod4-world.md 13.7): no looping element and no entity's effect runs on, and
+    /// the createfx effects start again.
     pub(crate) fn restart(&mut self) {
         self.running = Running::default();
     }
@@ -774,9 +740,7 @@ impl Cod4Effects {
         self.effects.take()
     }
 
-    /// `f`'s effects (keys the fx system holds), where they play and the
-    /// tag each rides, counted into [`Self::spawned`] and
-    /// [`Self::missing`].
+    /// `f`'s effects, counted into [`Self::spawned`] and [`Self::missing`].
     pub(crate) fn plays(
         &mut self,
         f: &Fired,
@@ -810,9 +774,8 @@ impl Cod4Effects {
         out
     }
 
-    /// `name` as a play at `at` on `bolt`, counted into [`Self::spawned`]
-    /// or [`Self::missing`]: the cgame's own effects (a helicopter's smoke
-    /// and wash) and `EV_PLAY_FX_ON_TAG`'s.
+    /// The cgame's own effects (a helicopter's smoke and wash) and `EV_PLAY_FX_ON_TAG`'s, counted
+    /// as [`Self::plays`]' are.
     pub(crate) fn play_named(
         &mut self,
         name: &str,
@@ -832,8 +795,7 @@ impl Cod4Effects {
         }
     }
 
-    /// Adds `extra` to this frame's bolted tags (a drawn model's, which
-    /// `cod4_vehicles` poses) and hands the lot to the fx system.
+    /// `extra` are drawn models' tags, which `cod4_vehicles` poses.
     pub(crate) fn add_tags(&mut self, fx: &mut FxSystem, extra: &HashMap<TagBolt, TagPose>) {
         if extra.is_empty() {
             return;
@@ -855,9 +817,7 @@ impl Cod4Effects {
         self.names.contains(&k).then_some(k)
     }
 
-    /// This frame's poses of the bolted tags, handed on to the fx system:
-    /// an effect's elements that move with it follow the tag, and a
-    /// looping one on a tag gone ends (cod4-effects.md 10).
+    /// A looping effect on a tag gone ends (cod4-effects.md 10).
     pub(crate) fn set_tags(
         &mut self,
         fx: &mut FxSystem,
@@ -868,11 +828,8 @@ impl Cod4Effects {
         fx.set_tag_bolts(&self.running.tags);
     }
 
-    /// Starts `play` at `begin` on the fx clock (seconds; `now` is the
-    /// clock): its one-shot elements, and a [`Looper`] for each looping
-    /// one, which [`Self::run_loops`] spawns. A start in the past spawns
-    /// only the loop intervals whose elements could still show
-    /// (`FX_LimitStabilizeTimeForElemDef`'s catch-up).
+    /// `begin` and `now` are seconds on the fx clock; `begin` may lie in the past: only the loop
+    /// spawns that still show are made (`FX_LimitStabilizeTimeForElemDef`'s catch-up).
     pub(crate) fn start(
         &mut self,
         fx: &mut FxSystem,
@@ -906,8 +863,7 @@ impl Cod4Effects {
         sounds
     }
 
-    /// One play of `key` at `at` on the fx clock `t`, on `bolt` when its
-    /// tag poses this frame.
+    /// `t` is on the fx clock; nothing plays on a `bolt` whose tag does not pose this frame.
     fn spawn_one(
         &mut self,
         fx: &mut FxSystem,
@@ -923,8 +879,8 @@ impl Cod4Effects {
         }
     }
 
-    /// The looping elements' spawns due by `now` (fx clock, seconds). A
-    /// looper ends past its count, or once its tag stops posing.
+    /// `now` is on the fx clock, seconds. A looper ends past its count, or once its tag stops
+    /// posing.
     pub(crate) fn run_loops(
         &mut self,
         fx: &mut FxSystem,
@@ -974,13 +930,9 @@ impl Cod4Effects {
         self.running.loopers.len()
     }
 
-    /// The `ET_FX` and `ET_LOOP_FX` entities of the drawn snapshot
-    /// (`CG_Fx`, `CG_LoopFx`, cod4-effects.md 11): an `ET_FX` starts its
-    /// effect at `time2`, again whenever `time2` changes; an `ET_LOOP_FX`
-    /// starts it on first sight within `cullDist` of `eye` (0 never culls)
-    /// and retriggers it every `period` ms. `render_ms` is the drawn
-    /// server time, `now` the fx clock at it. An entity gone from the
-    /// snapshot ends its looping elements; those spawned live out.
+    /// `CG_Fx` and `CG_LoopFx` (cod4-effects.md 11). `render_ms` is the drawn server time, `now`
+    /// the fx clock at it. An entity gone from the snapshot ends its looping elements; those
+    /// spawned live out.
     pub(crate) fn entity_fx(
         &mut self,
         fx: &mut FxSystem,
@@ -1055,8 +1007,7 @@ impl Cod4Effects {
         sounds
     }
 
-    /// `CG_StartFx`'s effect for an entity: configstring
-    /// [`CS_EFFECT_NAMES`] + `un1`, on the entity's origin and
+    /// `CG_StartFx`: configstring [`CS_EFFECT_NAMES`] + `un1`, on the entity's origin and
     /// `AnglesToAxis` of its angles.
     fn entity_play(
         &mut self,
@@ -1080,9 +1031,8 @@ impl Cod4Effects {
         })
     }
 
-    /// The map's createfx effects, once a round: each at its `delay` on the
-    /// cgame's clock, `render_ms` the drawn server time and `now` the fx
-    /// clock at it (`CG_ParseEffect`'s `FX_SpawnOrientedEffect`).
+    /// The map's createfx effects, once a round, each at its `delay` (`CG_ParseEffect`).
+    /// `render_ms` is the drawn server time, `now` the fx clock at it.
     pub(crate) fn start_ambience(
         &mut self,
         fx: &mut FxSystem,
@@ -1114,8 +1064,7 @@ fn on_axes(pos: Vec3, angles: [f32; 3]) -> SpawnAt {
     }
 }
 
-/// The bolted tags' poses this frame: each drawn body's weapon tags and
-/// the view weapon's.
+/// Each drawn body's weapon tags and the view weapon's.
 fn tag_poses(
     bodies: &HashMap<u32, WeaponTags>,
     view: Option<&(u32, WeaponTags)>,
@@ -1154,13 +1103,11 @@ fn tag_poses(
     out
 }
 
-/// The map's createfx effects with their delays (seconds), and its client
-/// sounds.
+/// The createfx effects with their delays (seconds), and the client sounds.
 type Ambience = (Vec<(Play, f32)>, Vec<(Vec3, String)>);
 
-/// The createfx effects of `map` (`maps/mp/<map>_fx.gsc` names them,
-/// `maps/createfx/<map>_fx.gsc` places them) with their delays, and its
-/// client sounds; the first zone holding the rawfiles wins.
+/// `maps/mp/<map>_fx.gsc` names the effects, `maps/createfx/<map>_fx.gsc` places them; the first
+/// zone holding the rawfiles wins.
 fn createfx(zones: &[&Assets], map: &str) -> Ambience {
     use vcod_cod4::fx::createfx;
     let raw = |name: String| {
@@ -1207,9 +1154,7 @@ fn createfx(zones: &[&Assets], map: &str) -> Ambience {
     (plays, sounds)
 }
 
-/// `CG_ImpactEffectForWeapon`'s effect: the table
-/// row by the weapon's impact type, the flesh column
-/// for surface 7.
+/// `CG_ImpactEffectForWeapon`; surface 7 reads the flesh column.
 fn impact_effect(t: &ImpactTable, impact_type: u32, surf: u32, flags: u32) -> Option<String> {
     let exit = u32::from(flags & 4 != 0) as usize;
     let row = match impact_type {
@@ -1250,8 +1195,7 @@ fn directed(pos: Vec3, dir: Vec3) -> SpawnAt {
     }
 }
 
-/// Height over a body's origin its weapon flash plays at when no posed
-/// body gives a `tag_flash` (a standing player's eye).
+/// Over a body's origin, where its weapon flash plays when no posed body gives a `tag_flash`.
 const FLASH_HEIGHT: f32 = 56.0;
 
 /// An effect on a tag's own axes.
@@ -1262,12 +1206,9 @@ fn on_tag((pos, q): (Vec3, glam::Quat)) -> SpawnAt {
     }
 }
 
-/// `CG_EntityEvent`'s effect arms for
-/// one fired event: names as the zones and configstrings spell them.
-/// `view` is the drawn view weapon's client and its tags in the world: a
-/// shot of that client (its playerstate's ring or its entity) flashes and
-/// ejects the weapon's view effects on them (the flash step,
-/// `CG_EjectWeaponBrass`, cod4-effects.md 10).
+/// `CG_EntityEvent`'s effect arms for one fired event. `view` is the drawn view weapon's client and
+/// its tags in the world: a shot of that client plays the weapon's view effects on them
+/// (cod4-effects.md 10).
 pub fn event_effects(
     f: &Fired,
     weapons: &[String],
@@ -1289,9 +1230,7 @@ pub fn event_effects(
                 .map_or(0.0, |e| ent_f32(e, "lerp.apos.trBase[1]"))
                 .to_radians();
             let dir = Vec3::new(yaw.cos(), yaw.sin(), 0.0);
-            // The view weapon's tags for the drawn view's own shot, else
-            // the drawn body's (last frame's pose); a body not posed
-            // flashes over its origin and ejects nothing.
+            // A body not posed flashes over its origin and ejects nothing.
             let own = view.filter(|(c, _)| f.entity.is_none_or(|n| n == *c));
             let t = match own {
                 Some((_, t)) => Some(t),
@@ -1395,49 +1334,41 @@ pub fn event_effects(
     out
 }
 
-/// A client-side bullet (`sv_clientSideBullets`, cod4-effects.md 12):
-/// where a player's shot meets the world.
+/// A client-side bullet (cod4-effects.md 12): where a player's shot meets the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BulletHit {
-    /// The trace's start: the shooter's `tag_flash`, or the drawn view's
-    /// eye for its own shot.
+    /// The shooter's `tag_flash`, or the drawn view's eye for its own shot.
     pub start: Vec3,
-    /// Where a tracer and the whizby line start: the `tag_flash` (the
-    /// view weapon's for the own shot).
+    /// Where a tracer and the whizby line start: the `tag_flash`, the view weapon's for the own
+    /// shot.
     pub muzzle: Vec3,
     /// The world point the trace stopped at, or the range's end.
     pub end: Vec3,
     pub normal: Vec3,
     /// The struck surface type (`surfaceFlags` bits 20-24).
     pub surf: u32,
-    /// The trace met a surface before its range.
     pub hit: bool,
     /// The drawn view's own shot.
     pub own: bool,
-    /// The player whose box the first contact is: no client-side impact,
-    /// sound, tracer or whizby for it; the server's `EV_BULLET_HIT` plays
-    /// the flesh hit (cod4-effects.md 12.2).
+    /// The player whose box the first contact is: nothing plays for it here, the server's
+    /// `EV_BULLET_HIT` plays the flesh hit (cod4-effects.md 12.2).
     pub body: Option<u32>,
-    /// The contacts past the first a penetrating round made, in order
-    /// ([`Pierce`]).
+    /// The contacts past the first, in order.
     pub pierced: [Option<Pierce>; PIERCE_MAX],
-    /// The entity the first contact is, a player's included: a launched
-    /// part it meets takes the round's push (0x48df10, called at
-    /// 0x455b92).
+    /// The entity the first contact is, a player's included: a launched part takes the round's push
+    /// (0x48df10, called at 0x455b92).
     pub entity: Option<u32>,
-    /// The legs the map's dynamic entities see, in order: the first when
-    /// it met something (0x455bbe), then each penetration leg to an entry
-    /// contact it plays, a player's included (0x456183). A miss sees none.
+    /// The legs the map's dynamic entities see: the first when it met something (0x455bbe), then
+    /// each penetration leg to an entry it plays, a player's included (0x456183).
     pub dyn_legs: [Option<(Vec3, Vec3)>; DYN_LEGS],
 }
 
 /// The first leg and five penetrations.
 pub const DYN_LEGS: usize = 6;
 
-/// A contact of a round past its first surface (the penetration walk,
-/// `iw3mp.exe` 0x455a20..0x4561a6): the far side of what it passed (an
-/// exit, `CG_BulletHitEvent`'s impact flag 4, along the round), or the
-/// next surface it entered (along that surface's normal).
+/// A contact past the first surface (`iw3mp.exe` 0x455a20..0x4561a6): the far side of what the
+/// round passed (an exit, impact flag 4, along the round), or the next surface it entered (along
+/// that surface's normal).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pierce {
     pub at: Vec3,
@@ -1449,9 +1380,8 @@ pub struct Pierce {
 /// Five penetrations, an exit and an entry each.
 pub const PIERCE_MAX: usize = 10;
 
-/// `perks` bit 5, `specialty_bulletpenetration` (Deep Impact), and
-/// `perk_bulletPenetrationMultiplier`'s default (`iw3mp.exe` 0x40de65,
-/// read at 0x455c93).
+/// `specialty_bulletpenetration` (Deep Impact) in `perks`, and `perk_bulletPenetrationMultiplier`'s
+/// default (`iw3mp.exe` 0x40de65, read at 0x455c93).
 const PERK_BULLET_PENETRATION: u32 = 0x20;
 const PERK_PENETRATION_MULTIPLIER: f32 = 2.0;
 /// `bullet_penetrationMinFxDist`'s default (`iw3mp.exe` 0x40b993, read at
@@ -1462,12 +1392,9 @@ const PENETRATION_MIN_FX_DIST: f32 = 30.0;
 const SURF_NOPENETRATE: u32 = 0x100;
 const SURF_SKY: u32 = 0x4;
 
-/// What a client-side round meets (`CG_LocationalTrace` under 0x2806831):
-/// the clip map and its static models, then the snapshot's solid
-/// entities. A player is its packed `solid` box, never his hit boxes:
-/// 1.7's `CG_LocationalTraceDObj` (iw3mp.exe 0x459250) hands a DObj only
-/// to an entity with no `solid` of type 6, 12 or 14 (cod4-effects.md
-/// 12.2).
+/// What a client-side round meets under 0x2806831. A player is its packed `solid` box, never his
+/// hit boxes: `CG_LocationalTraceDObj` (iw3mp.exe 0x459250) hands a DObj only to an entity with no
+/// `solid` of type 6, 12 or 14 (cod4-effects.md 12.2).
 #[derive(Clone, Copy)]
 pub struct ShotWorld<'a> {
     pub clip: &'a vcod_cod4::collision::ClipMap,
@@ -1513,9 +1440,7 @@ fn leg(w: ShotWorld, bp: &Params, last: usize) -> Leg {
     let (mut entity, mut player) = (None, false);
     for s in w.solids.iter().filter(|s| Some(s.number) != bp.ignore) {
         match &s.kind {
-            // `CG_LocationalTraceDObj`'s script mover: its model's
-            // triangles in its frame, a hidden part's skipped
-            // (cod4-combat.md 13.1).
+            // Its model's triangles in its frame, a hidden part's skipped (cod4-combat.md 13.1).
             SolidKind::Model { surfs, hidden } => {
                 let axis = vcod_common::x87::angles_to_axis(s.angles);
                 let local = |p: Vec3| {
@@ -1613,8 +1538,7 @@ fn leg(w: ShotWorld, bp: &Params, last: usize) -> Leg {
     }
 }
 
-/// A round's first leg from `start` to `end`: where it stopped and the
-/// entity it met.
+/// Where the round stopped and the entity it met.
 #[cfg(test)]
 pub(crate) fn first_contact(w: ShotWorld, start: Vec3, end: Vec3) -> (Vec3, Option<u32>) {
     let bp = Params {
@@ -1635,9 +1559,8 @@ fn surface_type(flags: u32) -> u32 {
     (flags >> 20) & 0x1f
 }
 
-/// The surface a leg's penetration depth is read for (cod4-combat.md
-/// 3.1): none past a miss or on a `SURF_NOPENETRATE` face, the last
-/// leg's on an untyped face.
+/// The surface a leg's penetration depth is read for (cod4-combat.md 3.1): none past a miss or on a
+/// `SURF_NOPENETRATE` face, the last leg's on an untyped face.
 fn depth_surface(hit: bool, flags: u32, last: usize) -> usize {
     if !hit || flags & SURF_NOPENETRATE != 0 {
         return 0;
@@ -1648,11 +1571,9 @@ fn depth_surface(hit: bool, flags: u32, last: usize) -> usize {
     }
 }
 
-/// `BG_AdvanceTrace`'s step past a contact (cod4-effects.md 12.1):
-/// where the next leg along `dir` starts and whether the round grazed
-/// the face. Off an entity it starts at the contact (the entity is
-/// passed); off the world `gap` on over the cosine to the face, a cosine
-/// under 0.125 counting as 0.125 and a graze.
+/// `BG_AdvanceTrace` (cod4-effects.md 12.1): where the next leg starts and whether the round grazed
+/// the face. Off an entity it starts at the contact; off the world `gap` on over the cosine to the
+/// face, at least 0.125.
 fn step_past(at: &Leg, face: Vec3, dir: Vec3, gap: f32) -> (Vec3, bool) {
     if at.entity.is_some() {
         return (at.pos, false);
@@ -1663,18 +1584,16 @@ fn step_past(at: &Leg, face: Vec3, dir: Vec3, gap: f32) -> (Vec3, bool) {
     (at.pos + dir * (gap / cos), grazed)
 }
 
-/// What a trace back toward the entry found of a surface's far side:
-/// its thickness, the far leg, and whether the trace stayed in solid
-/// (no far face to play).
+/// A surface's thickness, the far leg, and whether the trace back stayed in solid (no far face to
+/// play).
 struct FarSide {
     thick: f32,
     far: Leg,
     buried: bool,
 }
 
-/// The trace back from `next` (or the round's end when it met nothing)
-/// to 0.01 short of `entry`, the way `round` runs; `None` when it meets
-/// no far face and is not buried in solid.
+/// Traces from `next` (or the round's end) to 0.01 short of `entry`; `None` when it meets no far
+/// face and is not buried in solid.
 fn far_side(w: ShotWorld, round: &Params, entry: &Leg, next: &Leg) -> Option<FarSide> {
     let back = -round.dir;
     let to = entry.pos - round.dir * 0.01;
@@ -1706,8 +1625,8 @@ fn far_side(w: ShotWorld, round: &Params, entry: &Leg, next: &Leg) -> Option<Far
     })
 }
 
-/// The contacts a walk plays, a player's left out, and the legs to each
-/// entry it plays, a player's kept.
+/// The contacts a walk plays, a player's left out, and the legs to each entry it plays, a player's
+/// kept.
 #[derive(Default)]
 struct Played {
     list: [Option<Pierce>; PIERCE_MAX],
@@ -1717,8 +1636,7 @@ struct Played {
 }
 
 impl Played {
-    /// An entry `next` the leg from `from` met: the dynamic entities see
-    /// that leg (0x456183, after the entry's hit event).
+    /// The dynamic entities see the leg from `from` (0x456183, after the entry's hit event).
     fn entry(&mut self, from: Vec3, next: &Leg) {
         if self.legs_len < self.legs.len() {
             self.legs[self.legs_len] = Some((from, next.pos));
@@ -1748,14 +1666,8 @@ type Walk = (
     [Option<(Vec3, Vec3)>; DYN_LEGS - 1],
 );
 
-/// The penetration walk past a round's first contact `first`
-/// (iw3mp.exe 0x455a20..0x4561a6, cod4-effects.md 12.1): up to five
-/// surfaces, each passed only while its depth (and its far side's, both
-/// doubled by Deep Impact) outlasts the share of the round left, each
-/// thickness over the lesser depth spent off that share. A contact
-/// within 30 units of the last plays nothing; an exit into the sky
-/// neither. INFERRED for the shape; the 1.7 reads cited on the
-/// constants. Also the legs to the entries it plays ([`Played::entry`]).
+/// The penetration walk past a round's first contact (iw3mp.exe 0x455a20..0x4561a6, cod4-effects.md
+/// 12.1) and the legs to the entries it plays.
 fn penetrate(w: ShotWorld, wav: &WeaponAv, perks: u32, first: Leg, mut round: Params) -> Walk {
     let mut played = Played::default();
     if first.startsolid || !first.hit {
@@ -1819,9 +1731,8 @@ fn penetrate(w: ShotWorld, wav: &WeaponAv, perks: u32, first: Leg, mut round: Pa
     (played.list, played.legs)
 }
 
-/// The drawn view for [`client_bullets`]: its client, its eye and angles
-/// (degrees, pitch down), its view weapon's `tag_flash`, and whether it
-/// draws in third person (`cg.renderingThirdPerson`).
+/// The drawn view for [`client_bullets`]: angles in degrees, pitch down, `tag_flash` the view
+/// weapon's.
 #[derive(Clone, Copy, Debug)]
 pub struct OwnView {
     pub client: Option<u32>,
@@ -1831,19 +1742,16 @@ pub struct OwnView {
     pub third_person: bool,
 }
 
-/// How a shot's rounds leave the gun (`DrawBulletImpacts`,
-/// cod4-effects.md 12.2): the seed the first round's spread disc
-/// draws from (the next round's one more), the spread in degrees, the
-/// rounds and their range.
+/// How a shot's rounds leave the gun (cod4-effects.md 12.2): the first round's spread seed (the
+/// next round's one more), the spread in degrees, the rounds and their range.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Aim {
     pub seed: i32,
     pub spread: f32,
     pub shots: i32,
     pub range: f32,
-    /// An own shot's eye and gun pitch and yaw, the server's for the cmd
-    /// that fired (`play::cod4_predict::ShotAim`); `None` leaves the
-    /// view's.
+    /// An own shot's eye and gun pitch and yaw, the server's for the cmd that fired; `None` leaves
+    /// the view's.
     pub from: Option<crate::play::cod4_predict::ShotAim>,
 }
 
@@ -1857,11 +1765,8 @@ impl Aim {
         from: None,
     };
 
-    /// The drawn view's own shot (iw3mp.exe 0x456659..0x4566cc): the
-    /// spread between `BG_GetSpreadForWeapon`'s ends by last frame's
-    /// `aimSpreadScale` over 255, `adsSpread` in the sight
-    /// (`fWeaponPosFrac` 1), seeded by the predicted playerstate's
-    /// `commandTime` (0x456ca2): `seed`, the time of the cmd that fired.
+    /// The drawn view's own shot (iw3mp.exe 0x456659..0x4566cc, cod4-effects.md 12.2). `seed` is
+    /// the time of the cmd that fired, the predicted `commandTime` (0x456ca2).
     pub fn own(
         ps: &vcod_cod4::pmove::PlayerState,
         def: &vcod_cod4::pmove::weapon::WeaponDef,
@@ -1885,12 +1790,9 @@ impl Aim {
         }
     }
 
-    /// Another player's shot (0x456854..0x456949): the hip ends of the
-    /// stance his legs anim reads (`CG_GuessSpreadForWeapon`, 0x456250),
-    /// scaled by his speed between the last two snapshots over 255,
-    /// capped at 1, `adsSpread` at the near end when his legs anim is a
-    /// walk (0x456200, 0x45681b); seeded by our own playerstate's
-    /// `commandTime`.
+    /// Another's shot (0x456854..0x456949, cod4-effects.md 12.2): the hip ends of the stance his
+    /// legs anim reads (0x456250), by his speed over 255, `adsSpread` near when it is a walk
+    /// (0x456200). `seed` is our own `commandTime`.
     pub fn other(
         def: &vcod_cod4::pmove::weapon::WeaponDef,
         legs: vcod_cod4::pmove::anim::LegsPose,
@@ -1915,9 +1817,8 @@ impl Aim {
         }
     }
 
-    /// A turret's shot (`eType` 11, iw3mp.exe 0x456a12..0x456a4e): its
-    /// weapon's `playerSpread` at both ends, so the scale reads nothing;
-    /// seeded by our own `commandTime`, not the server's `level.time`.
+    /// A turret's shot (`eType` 11, iw3mp.exe 0x456a12..0x456a4e): its weapon's `playerSpread` at
+    /// both ends. `seed` is our own `commandTime`, not the server's `level.time`.
     pub fn turret(def: &vcod_cod4::pmove::weapon::WeaponDef, seed: i32) -> Aim {
         let (shots, range) = vcod_cod4::bullet::shots_and_range(def);
         Aim {
@@ -1930,15 +1831,9 @@ impl Aim {
     }
 }
 
-/// `DrawBulletImpacts`' rounds for a fire event (iw3mp.exe 0x456620, the
-/// rounds at 0x456c2b..0x456cee), each through the penetration walk: the drawn
-/// view's own shot (its playerstate's ring, or its client's entity) from
-/// the eye along the view, its muzzle the view weapon's `tag_flash`;
-/// another player's from his posed `tag_flash` along his angles. Each
-/// round's end is [`vcod_cod4::bullet::bullet_end`] off the event's
-/// [`Aim`] (straight without one). Empty for a weapon firing no bullets
-/// (`impactType` 1 to 4) or another body not posed (retail draws nothing
-/// without the tag).
+/// `DrawBulletImpacts`' rounds for a fire event (iw3mp.exe 0x456620, cod4-effects.md 12.2),
+/// straight without an [`Aim`]. Empty for a weapon firing no bullets (`impactType` 1 to 4) or a
+/// body not posed, as retail draws nothing without the tag.
 pub fn client_bullets(
     f: &Fired,
     weapons: &[String],
@@ -2041,10 +1936,8 @@ pub fn client_bullets(
         .collect()
 }
 
-/// One frame's rounds, by fired event: its client-side rounds
-/// ([`client_bullets`]), none under `sv_clientSideBullets` 0, where
-/// `CG_FireWeapon` skips `DrawBulletImpacts` (0x457cec); and its
-/// [`ServerRound`], its shooter looked up in `entities`, the snapshot's.
+/// Per fired event its client-side rounds, none under `sv_clientSideBullets` 0 (0x457cec), and its
+/// [`ServerRound`], the shooter looked up in `entities`, the snapshot's.
 pub fn frame_rounds(
     fired: &[Fired],
     weapons: &[String],
@@ -2069,38 +1962,31 @@ pub fn frame_rounds(
         .unzip()
 }
 
-/// `sv_clientSideBullets` as the systeminfo sets it: `iw3mp.exe`
-/// registers it 1 with the systeminfo flag (0x5300d7, 0x530102), so a
-/// systeminfo without it reads 1 (cod4-effects.md 12.4).
+/// `sv_clientSideBullets`: a systeminfo without it reads 1, `iw3mp.exe`'s own default (0x5300d7,
+/// 0x530102; cod4-effects.md 12.4).
 pub fn client_side_bullets(systeminfo: Option<&str>) -> bool {
     systeminfo.is_none_or(|v| vcod_common::text::atoi(v) != 0)
 }
 
-/// The round a server's bullet hit event carries (`EV_BULLET_HIT`, its
-/// arm 0x436a0f; `EV_BULLET_HIT_CLIENT_SMALL` and `_LARGE`, 0x436a62):
-/// the trajectory arm both reach (0x458790, 0x458cf0), whatever
-/// `sv_clientSideBullets` says (cod4-effects.md 12.4).
+/// The round a server's bullet hit event carries (0x436a0f, 0x436a62; the trajectory arm at
+/// 0x458790, 0x458cf0), whatever `sv_clientSideBullets` says (cod4-effects.md 12.4).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ServerRound {
     /// `otherEntityNum`.
     pub shooter: u32,
-    /// Where its tracer and whizby line start (0x4585f0): the shooter's
-    /// `tag_flash`, the drawn eye for the drawn view's own client.
+    /// 0x4585f0: the shooter's `tag_flash`, the drawn eye for the drawn view's own client.
     pub muzzle: Vec3,
     /// The event's origin.
     pub end: Vec3,
-    /// What the map's dynamic entities and a launched part see under
-    /// `sv_clientSideBullets` 0 (0x4587de, 0x458d93): from `lerp.u` words
-    /// 0 to 2, which 1.7's server never sets, to the origin. `None` under
-    /// 1 and for an exit (`un1` bit 4, 0x4587d7).
+    /// What the dynamic entities and a launched part see under `sv_clientSideBullets` 0 (0x4587de,
+    /// 0x458d93): from `lerp.u` words 0 to 2, which 1.7's server never sets. `None` under 1 and for
+    /// an exit (`un1` bit 4, 0x4587d7).
     pub leg: Option<(Vec3, Vec3)>,
 }
 
-/// `fired`'s [`ServerRound`], if it is a bullet hit event whose shooter
-/// gives a muzzle: our own client off the drawn eye, another off his
-/// posed `tag_flash`, or with no such tag off his state ([`muzzle_of`]).
-/// A shooter with no posed body (no DObj, 0x45864e) gets nothing, the
-/// tracer, whizby and pushes included (0x4587ac).
+/// `None` when `fired` is no bullet hit event. A shooter with no posed body (0x45864e) gets
+/// nothing, the tracer, whizby and pushes included (0x4587ac); one without a `tag_flash` starts at
+/// [`muzzle_of`].
 pub fn server_round<'a>(
     f: &Fired,
     tags: &HashMap<u32, WeaponTags>,
@@ -2133,10 +2019,8 @@ pub fn server_round<'a>(
     })
 }
 
-/// A posed shooter's muzzle without a `tag_flash` (0x45867f..0x458704):
-/// his state's `lerp.pos.trBase`, a client's raised by his `eFlags`'
-/// stance, 11 prone, 40 crouched, else 60 (the doubles at 0x70b370,
-/// 0x70b380, 0x70b2f8).
+/// 0x45867f..0x458704: the state's `lerp.pos.trBase`, a client's raised by stance, 11 prone, 40
+/// crouched, else 60 (the doubles at 0x70b370, 0x70b380, 0x70b2f8).
 fn muzzle_of(n: u32, e: &vcod_cod4::net::delta::EntityState) -> Vec3 {
     let at = crate::play::cod4::origin_of(e);
     if n >= 64 {
@@ -2153,9 +2037,8 @@ fn muzzle_of(n: u32, e: &vcod_cod4::net::delta::EntityState) -> Vec3 {
     Vec3::new(at.x, at.y, (f64::from(at.z) + up) as f32)
 }
 
-/// The entity a server round's leg meets first (0x48e060: a trace from
-/// the leg's start to its end past the shooter, under the bullet mask) and
-/// the contact: a launched part there takes the push (0x48df10).
+/// 0x48e060: a trace over the leg past the shooter, under the bullet mask; a launched part there
+/// takes the push (0x48df10).
 pub fn server_round_entity(world: ShotWorld, r: &ServerRound) -> Option<(u32, BulletHit)> {
     let (start, end) = r.leg?;
     let bp = Params {
@@ -2181,10 +2064,8 @@ pub fn server_round_entity(world: ShotWorld, r: &ServerRound) -> Option<(u32, Bu
     Some((l.entity?, hit))
 }
 
-/// Where the own shot's tracer starts (`DrawBulletImpacts`,
-/// 0x456743..0x4567eb): the view weapon's `tag_flash`, or in third person
-/// 30 (the double at 0x70b438) along the rounds' way from the eye
-/// (cod4-effects.md 12.3).
+/// Where the own shot's tracer starts (0x456743..0x4567eb): the view weapon's `tag_flash`, or in
+/// third person 30 along the way from the eye (0x70b438, cod4-effects.md 12.3).
 fn own_muzzle(v: &OwnView, start: Vec3, forward: Vec3) -> Vec3 {
     if v.third_person {
         let k = |s: f32, d: f32| (f64::from(d) * 30.0 + f64::from(s)) as f32;
@@ -2197,9 +2078,7 @@ fn own_muzzle(v: &OwnView, start: Vec3, forward: Vec3) -> Vec3 {
     v.flash.unwrap_or(start)
 }
 
-/// `cg_firstPersonTracerChance` and `cg_tracerchance` (iw3mp.exe
-/// 0x43c4f1, 0x43c99d): the share of the own and the others' rounds that
-/// draw a tracer.
+/// `cg_firstPersonTracerChance` and `cg_tracerchance` (iw3mp.exe 0x43c4f1, 0x43c99d).
 const FIRST_PERSON_TRACER_CHANCE: f32 = 0.5;
 const TRACER_CHANCE: f32 = 0.2;
 
@@ -2207,18 +2086,9 @@ const TRACER_CHANCE: f32 = 0.2;
 const BULLET_RANGE: f32 = 8192.0;
 
 impl Cod4Effects {
-    /// The tracers of one fire event's rounds ([`client_bullets`]), from
-    /// the muzzle to the hit, each back-dated half a draw of the frame's ms
-    /// (`CG_SpawnTracer`, iw3mp.exe 0x458110). The own shot rolls
-    /// `cg_firstPersonTracerChance` once for all its rounds, a shotgun's
-    /// pellets too (`DrawBulletImpacts`, 0x4567f2..0x456816), and each
-    /// round draws one when it passed, contact or not. Another's round
-    /// rolls `cg_tracerchance` on each contact it plays, the penetration's
-    /// too, and draws to it (`CG_BulletHitEvent`'s trajectory effects,
-    /// 0x458bcd; the tracer test, 0x458720):
-    /// none for a miss, none for a round into a player (the server's
-    /// `EV_BULLET_HIT` plays it). The gun we man draws none: the caller
-    /// skips it (0x458749..0x458758). The number spawned.
+    /// Own shot: one roll for all its rounds (0x4567f2..0x456816). Another's: one per contact
+    /// (0x458720), none for a miss or a body (cod4-effects.md 12.2). Each is back-dated half a draw
+    /// of the frame's ms (0x458110). Returns the number spawned.
     pub(crate) fn tracers(
         &mut self,
         fx: &mut FxSystem,
@@ -2258,11 +2128,8 @@ impl Cod4Effects {
         spawned
     }
 
-    /// A server round's tracer (the tracer test, 0x458720): none for the
-    /// drawn view's own client (0x45873b..0x458747) or the gun we man (the
-    /// caller's, 0x458749..0x458758), else `cg_tracerchance`'s roll, from
-    /// the muzzle to the event, back-dated as [`Self::tracers`]' are
-    /// (0x458110).
+    /// 0x458720: none for the drawn view's own client (0x45873b..0x458747) or the gun we man
+    /// (0x458749..0x458758), else `cg_tracerchance`'s roll, back-dated as [`Self::tracers`]' are.
     pub(crate) fn server_tracer(
         &mut self,
         fx: &mut FxSystem,
@@ -2292,9 +2159,8 @@ impl Cod4Effects {
         self.rand.unit()
     }
 
-    /// `CG_BulletHitEvent`'s effect for a client-side bullet that met the
-    /// world: the impact table's row by the weapon's impact type and the
-    /// surface's column, along the surface normal.
+    /// `CG_BulletHitEvent`'s effects for a client-side bullet that met the world, along the surface
+    /// normal.
     pub(crate) fn bullet_plays(
         &mut self,
         f: &Fired,
@@ -2340,8 +2206,7 @@ impl Cod4Effects {
     }
 }
 
-/// `EV_EARTHQUAKE`'s shake (`CG_StartShakeCamera`): the event entity's
-/// `lerp.u.earthquake` words, float scale, float radius, int duration ms
+/// `CG_StartShakeCamera`: `lerp.u.earthquake` is float scale, float radius, int duration ms
 /// (cod4-effects.md 7).
 pub fn earthquake(f: &Fired) -> Option<crate::play::quake::Quake> {
     if f.name != "EV_EARTHQUAKE" {
@@ -2362,13 +2227,8 @@ mod tests {
     use super::*;
     use vcod_common::fguard;
 
-    /// The penetration walk's contacts for a fan of rounds on mp_crash,
-    /// through its walls and two boxes (a player's and a solid's), with
-    /// and without Deep Impact. Pinned bit for bit off the build that
-    /// first walked them, retaken under 1.7's brush kernel float model
-    /// (cod4-effects.md 12.1, cod4-collision.md 2) and again under the
-    /// server's static model trace, kept on the stack (cod4-collision.md 4),
-    /// then with common_mp's rubble in the clip map, which one round meets.
+    /// Through mp_crash's walls and two boxes (a player's and a solid's), with and without Deep
+    /// Impact (cod4-effects.md 12.1).
     #[test]
     fn the_penetration_walk_holds_on_mp_crash() {
         use crate::play::cod4_predict::{Solid, SolidKind};
@@ -2466,9 +2326,7 @@ mod tests {
     }
     use vcod_cod4::walk::{WalkOptions, walk_file};
 
-    /// The tracer rolls (cod4-effects.md 12.2): the own shot rolls once,
-    /// all its pellets drawing one or none; another's round rolls on each
-    /// contact, never on a miss or a body.
+    /// cod4-effects.md 12.2.
     #[test]
     fn tracers_roll_once_a_shot_and_on_each_contact_of_anothers() {
         let mut e = Cod4Effects::new(&[], Arc::new(HashMap::new()), "");
@@ -2520,9 +2378,7 @@ mod tests {
         assert_eq!(most, Some(2), "one roll a contact");
     }
 
-    /// `cg_blood` 0 swaps a flesh hit for `impacts/flesh_hit_noblood`
-    /// (iw3mp.exe 0x458ad9); a wall's hit stays the table's; the zone
-    /// holds the effect. The zone half is vacuous without `COD4_DIR`.
+    /// iw3mp.exe 0x458ad9.
     #[test]
     fn cg_blood_off_plays_the_no_blood_flesh_hit() {
         let mut t = ImpactTable {
@@ -2550,8 +2406,7 @@ mod tests {
         assert!(a.fx.iter().any(|f| f.name == FLESH_NOBLOOD));
     }
 
-    /// `common_mp`'s effects as the fx system holds them, and the walked
-    /// zone.
+    /// `common_mp`'s effects as the fx system holds them, and the walked zone.
     fn common_fx() -> Option<(FxSystem, Arc<Assets>)> {
         let install = vcod_cod4::testing::cod4_install()?;
         let z = install.zone("english", "common_mp");
@@ -2566,12 +2421,8 @@ mod tests {
         Some((fx, a))
     }
 
-    /// A large round's brick hit (`impacts/large_brick`): its flying
-    /// chunks (a one-shot model, `effectEmitted`
-    /// `impacts/brickimpact_em2`, `emitDist` 4, variance 1 + 0..11) play
-    /// the dust effect along their flight, which the zone holds as an
-    /// effect of its own; the emission copies are not spawned by the hit
-    /// (cod4-effects.md 15). Vacuous without `COD4_DIR`.
+    /// `impacts/large_brick`'s one-shot model emits `impacts/brickimpact_em2` (`emitDist` 4,
+    /// variance 1 + 0..11); the hit itself spawns no emission copies (cod4-effects.md 15).
     #[test]
     fn brick_hit_chunks_emit_their_dust_along_their_flight() {
         let Some((mut fx, a)) = common_fx() else {
@@ -2621,13 +2472,8 @@ mod tests {
         assert!(emits > 0, "the chunks emitted nothing");
     }
 
-    /// The RPG's `projTrailEffect` (`smoke/smoke_geotrail_rpg`, a trail of
-    /// `splitDist` 100 and `repeatDist` 128 over two crossed cuts and two
-    /// diagonal ones) on a tag flying 1003 units a second: a cross-section
-    /// every 100 units, eight quads between each pair, the texture's `u`
-    /// 100 / 128 a section on; once the tag stops posing the trail lives
-    /// its sections out (8 s) and goes (cod4-effects.md 16). Vacuous
-    /// without `COD4_DIR`.
+    /// `smoke/smoke_geotrail_rpg` (cod4-effects.md 16): `splitDist` 100, `repeatDist` 128, over two
+    /// crossed cuts and two diagonal ones, on a tag flying 1003 units a second.
     #[test]
     fn rpg_trail_drops_a_section_every_split_distance_on_its_tag() {
         let Some((mut fx, a)) = common_fx() else {
@@ -2679,9 +2525,8 @@ mod tests {
             .fold(0.0f32, f32::max);
         println!("cuts reach {reach} off the line");
         assert!(reach > 0.0);
-        // `gfx_smoke_trail02_godray` is an `effect_falloff` set: seen from
-        // the side at the trail's height, the flat cut is edge-on and
-        // gone, the upright one face-on and whole.
+        // `gfx_smoke_trail02_godray` is an `effect_falloff` set: from the side at the trail's
+        // height the flat cut is edge-on, the upright one face-on.
         let alphas: Vec<f32> = q.iter().map(|q| q.rgba[3]).collect();
         assert!(alphas.contains(&0.0), "{alphas:?}");
         assert!(alphas.iter().any(|&a| a > 0.1), "{alphas:?}");
@@ -2692,10 +2537,8 @@ mod tests {
         assert!(trail(&fx, 9.5).is_empty(), "the sections never went");
     }
 
-    /// The frag's concrete explode out of `common_mp` (cod4-effects.md 4,
-    /// 6, 17): its heat haze draws as a distortion element, and its
-    /// colour keys are the zone's `D3DCOLOR` bytes, the amplitude's colour
-    /// the random end. Vacuous without `COD4_DIR`.
+    /// cod4-effects.md 4, 6, 17: the colour keys are `D3DCOLOR` bytes, the amplitude's colour the
+    /// random end.
     #[test]
     fn the_grenade_explode_draws_the_zones_colours_and_its_haze() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2761,10 +2604,7 @@ mod tests {
         assert!(k[1] > k[3], "{:?}", &k[..4]);
     }
 
-    /// Every tail of `common_mp` runs twice its `size[1]` back from its
-    /// head (`FX_DrawElem_Tail`, iw3mp.exe 0x497e60), half-width
-    /// `size[0]`, and every model element scales by the visual scale
-    /// (0x498380), not the size (cod4-effects.md 9).
+    /// iw3mp.exe 0x497e60, 0x498380 (cod4-effects.md 9).
     #[test]
     fn tails_run_twice_their_size_and_models_take_the_scale() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2803,10 +2643,8 @@ mod tests {
         assert!(tails > 10 && models > 10, "{tails} tails, {models} models");
     }
 
-    /// mp_cargoship's rain (`weather/rain_mp_cargoship` element 0, a
-    /// cloud of `cloud_snowflake01`): the cube is the visual scale's 1000,
-    /// each flake 1.5 wide and 150 long, streaked along its fall. It drew
-    /// as a 1.5-unit cube of 150-unit square flakes, giant white discs.
+    /// mp_cargoship's `weather/rain_mp_cargoship` element 0: a cube of 1000, each flake 1.5 wide
+    /// and 150 long.
     #[test]
     fn cargoship_rain_clouds_are_thin_streaks_in_a_wide_cube() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2855,10 +2693,7 @@ mod tests {
         );
     }
 
-    /// A server round's muzzle: the drawn eye for our own client, the
-    /// posed `tag_flash`, and for a posed body without the tag his
-    /// state's origin raised by his stance (0x45867f..0x458704); no posed
-    /// body, no round.
+    /// Without the tag it is his state's origin raised by his stance (0x45867f..0x458704).
     #[test]
     fn server_rounds_leave_the_shooters_muzzle() {
         let f = |shooter: u32| Fired {
@@ -2991,9 +2826,7 @@ mod tests {
         assert_eq!(range_ms((i32::MAX, 5)), (i32::MAX as f32, i32::MAX as f32));
     }
 
-    /// `FX_SpawnLoopingElems`: one element an interval from the start,
-    /// `count` in all; a start long past spawns only the intervals whose
-    /// elements still show (cod4-effects.md 5).
+    /// A start long past spawns only the intervals whose elements still show (cod4-effects.md 5).
     #[test]
     fn a_looping_element_spawns_once_an_interval() {
         let fs = vcod_common::pk3::Pk3Fs::empty();
@@ -3025,8 +2858,7 @@ mod tests {
         assert_eq!(e.loop_spawns, 8);
     }
 
-    /// A zone's 1 ms interval under a life of 24 days, started 24 days ago:
-    /// the frame stops at its bound and the next one spawns what is new.
+    /// A 1 ms interval under a life of 24 days, started 24 days ago.
     #[test]
     fn a_hostile_looping_schedule_ends_at_the_frames_bound() {
         let fs = vcod_common::pk3::Pk3Fs::empty();
@@ -3044,10 +2876,7 @@ mod tests {
         assert!((18..=22).contains(&new), "{new}");
     }
 
-    /// `CG_LoopFx` and `CG_Fx` (cod4-effects.md 11): a looped effect
-    /// starts on first sight inside its `cullDist` and restarts every
-    /// `period`; a `spawnFx` one starts at `time2` and again when it
-    /// changes; an entity gone from the snapshot ends its loops.
+    /// `CG_LoopFx` and `CG_Fx` (cod4-effects.md 11).
     #[test]
     fn effect_entities_start_and_retrigger() {
         let fs = vcod_common::pk3::Pk3Fs::empty();
@@ -3111,8 +2940,7 @@ mod tests {
         assert_eq!(e.loop_spawns, 31);
     }
 
-    /// A snapshot's 32-bit period and `time2` at their edges wrap as
-    /// retail's ints do; no frame overflows (BUG-116).
+    /// The times wrap as retail's ints do.
     #[test]
     fn extreme_effect_entity_times_do_not_overflow() {
         let fs = vcod_common::pk3::Pk3Fs::empty();
@@ -3141,11 +2969,7 @@ mod tests {
         }
     }
 
-    /// mp_crash's createfx ambience through the fx system
-    /// (cod4-effects.md 11): its 36 effects start settled, every looping
-    /// element keeps spawning for as long as the map runs, and the
-    /// particles stay around the placed origins. Vacuous without
-    /// `COD4_DIR`.
+    /// cod4-effects.md 11: 36 effects start settled.
     #[test]
     fn mp_crash_ambience_runs_for_ever() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -3213,10 +3037,8 @@ mod tests {
         assert!(near * 10 > quads.len() * 9, "{near} of {}", quads.len());
     }
 
-    /// mp_crash's ambience seen from the playtest's spot by the red sedan
-    /// (`setviewpos -279 1396 233 -15 28`, cod4-effects.md 18), run for
-    /// 10 s with the drawn view set each frame: `(eye, quads)` with the
-    /// view turned `turn` degrees of yaw. Vacuous without `COD4_DIR`.
+    /// mp_crash's ambience near the red sedan (cod4-effects.md 18), run for 10 s with the drawn
+    /// view set each frame and turned `turn` degrees of yaw.
     fn crash_sedan_view(turn: f32) -> Option<(Vec3, Vec<crate::fx::sim::FxQuad>, Vec<Vec3>)> {
         let install = vcod_cod4::testing::cod4_install()?;
         let ((_, mut e), _) = crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
@@ -3261,15 +3083,8 @@ mod tests {
         Some((eye, fx.build_quads(eye, right, up, now), fires))
     }
 
-    /// The fires' smoke (`fire/firelp_small_pm` element 2,
-    /// `gfx_smk_white_atlas`, `fadeInRange` 1000 + 200) by the playtest's
-    /// sedan: 1.7's `FX_EvaluateDistanceFade` (iw3mp.exe 0x498010) scales
-    /// its alpha to under a tenth from 1182 units, and it spawns only
-    /// from a camera within its 1250 range, so of the three fires only
-    /// the nearest smokes. vcod drew it at full alpha, a smoke column
-    /// over the town that retail's frame lacks. Turned away, the element's
-    /// frustum cull (flag 0x4, radius 80) spawns none of it. Vacuous
-    /// without `COD4_DIR`.
+    /// `fire/firelp_small_pm` element 2: under a tenth of its alpha from 1182 units (iw3mp.exe
+    /// 0x498010), none out of view (flag 0x4; cod4-effects.md 18).
     #[test]
     fn crash_fire_smoke_fades_with_distance_and_spawns_in_view() {
         let smoke = |eye: Vec3, quads: &[crate::fx::sim::FxQuad], fires: &[Vec3]| {
@@ -3301,13 +3116,8 @@ mod tests {
         assert_eq!(smoke(eye, &quads, &fires), vec![]);
     }
 
-    /// mp_backlot's `weather/hawk` (createfx at (496.7, 63.3, 275.5),
-    /// angles (270, 0, 0)): its one oriented sprite spawns 1000 to 1500
-    /// units over the effect in the world's axes, its element flags
-    /// lacking 0x2 (`FX_GetSpawnOrigin`, cod4-effects.md 2), and circles
-    /// there. In the effect's axes the offset turned onto world -x and the
-    /// hawks wheeled at the effect's own height, through a building.
-    /// Vacuous without `COD4_DIR`.
+    /// mp_backlot's `weather/hawk`: its spawn offset is in the world's axes, as its element flags
+    /// lack 0x2 (`FX_GetSpawnOrigin`, cod4-effects.md 2).
     #[test]
     fn backlot_hawks_circle_over_the_town() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
