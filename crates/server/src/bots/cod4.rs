@@ -9,7 +9,7 @@
 //! reads a [`BotView`] filled from the 1.7 playerstate and the level's
 //! weapon defs, its weapons renumbered into the brain's 63 ([`Arms`]); its
 //! CoD1 usercmd is rewritten into 1.7's button bits ([`to_cmd4`], the frag
-//! onto the offhand key by [`offhand_cmd`]) and run through the level's
+//! onto the offhand key by [`BotCmd::throw_frag`]) and run through the level's
 //! `ClientThink`, so the body moves by CoD4's pmove. The stock menus are
 //! answered as a client's buttons answer them (`_menus.gsc`): the team
 //! menu with the bot's team, the class menu (`changeclass_marines`,
@@ -38,6 +38,7 @@ use vcod_cod4::pmove::{PlayerState, button, pm_type, pmf};
 use vcod_common::net::msg::UserCmd;
 use vcod_gsc::EntId;
 
+use super::body::{BodyRules, BotCmd, Buttons, forced_crouch, frag_asked, frag_in_hand};
 use super::bridge::eye;
 use super::game_bots::{GameBots, OwnBots};
 use super::objective::{FETCH_CLOSING, FETCH_STALL_TICKS};
@@ -130,7 +131,7 @@ pub struct Cod4Own {
     /// The level time the bots first saw on this level: a bot enters the
     /// world [`BOT_LOAD_MS`] after it, as a client loading the level would.
     pub(crate) level_start: Option<i32>,
-    /// The bots whose last cmd asked for the frag ([`offhand_cmd`]), and
+    /// The bots whose last cmd asked for the frag ([`BotCmd::throw_frag`]), and
     /// whether the brain has held the trigger on it since.
     throwing: HashMap<usize, bool>,
     /// The mantle edge each bot follows this tick, and the one it has
@@ -282,7 +283,7 @@ struct Pass {
     /// The guns the bots may man this tick, and the bot in pass 3 with its
     /// gun step and throw back ([`gun`]).
     guns: Vec<crate::game::cod2_turret::GunInfo>,
-    steps: Option<(usize, Option<gun::GunCmd>, Option<gun::ThrowBack>)>,
+    steps: Option<(usize, Option<super::gun::GunCmd>, Option<gun::ThrowBack>)>,
     /// What stops a round besides the world and the bodies: the
     /// destructible cars (`Cod4Level::shot_blockers`).
     blockers: Vec<crate::game::cod4::entity_damage::DamageBox>,
@@ -622,11 +623,9 @@ impl Cod4Bots {
         self.read_stance_events();
     }
 
-    /// `EV_STANCE_FORCE_CROUCH` in a bot's own ring since the last tick
-    /// crouches it, as the client game's `CL_SetStance` does for a player; it
-    /// stands again once a standing body fits where it is, on
-    /// the ground. A bot that stood on mp_crash's sill after the crouched
-    /// climb onto it wedged under the lintel for the rest of the match.
+    /// [`forced_crouch`] for each bot (`CL_SetStance`): standing on a sill
+    /// after the crouched climb onto it, a bot wedged under the lintel for
+    /// the rest of the match.
     fn read_stance_events(&mut self) {
         use vcod_cod4::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS, PmWorld, ev};
         let clip = self.own.world.as_ref().map(|w| w.1.clone());
@@ -640,30 +639,34 @@ impl Cod4Bots {
                 self.own.crouched.remove(&slot);
                 continue;
             }
-            if (from.max(seq - 4)..seq)
-                .any(|i| ps.events[(i & 3) as usize] == ev::STANCE_FORCE_CROUCH)
-            {
+            let force = |i: usize| match ps.events[i] {
+                ev::STANCE_FORCE_CROUCH => Some(true),
+                ev::STANCE_FORCE_STAND => Some(false),
+                _ => None,
+            };
+            let stands = || {
+                ps.on_ground()
+                    && clip.as_ref().is_some_and(|c| {
+                        !PmWorld::trace(
+                            c.as_ref(),
+                            ps.origin,
+                            ps.origin,
+                            PLAYER_MINS,
+                            PLAYER_MAXS,
+                            ps.client_num,
+                            MASK_PLAYERSOLID,
+                        )
+                        .startsolid
+                    })
+            };
+            let held = self.own.crouched.contains(&slot);
+            if forced_crouch(&RULES, held, from, seq, force, stands) {
                 self.own.crouched.insert(slot);
-            } else if self.own.crouched.contains(&slot)
-                && ps.on_ground()
-                && clip.as_ref().is_some_and(|c| {
-                    !PmWorld::trace(
-                        c.as_ref(),
-                        ps.origin,
-                        ps.origin,
-                        PLAYER_MINS,
-                        PLAYER_MAXS,
-                        ps.client_num,
-                        MASK_PLAYERSOLID,
-                    )
-                    .startsolid
-                })
-            {
+            } else {
                 self.own.crouched.remove(&slot);
             }
         }
     }
-
     fn ps(&self, slot: usize) -> Option<&PlayerState> {
         self.own.pass.states.get(&slot)
     }
@@ -1187,18 +1190,11 @@ impl Cod4Bots {
             .map(|b| arms.weapon(b))
             .and_then(def)
             .map_or(0, |p| held.map_or(0, |d| d.drop_time) + p.raise_time);
-        // The brain throws by switching to its frag and holding the
-        // trigger; on CoD4 the frag key does both ([`offhand_cmd`]), so the
-        // frag reads as in hand from the cmd that asked for it, while the
-        // brain is in the throw. Read in hand after a death ended the throw,
-        // it became the brain's armed weapon: the next life held the frag
-        // key with the pin out and the trigger never pressed until the fuse
-        // ran out in the hand.
+        let throwing = self.own.throwing.contains_key(&slot);
         let in_throw = self.driver.bots.get(&slot).is_some_and(|b| b.in_throw());
-        let weapon = match grenade {
-            Some(g) if in_throw && self.own.throwing.contains_key(&slot) => g,
-            _ => arms.brain(ps.weapon),
-        };
+        let weapon = grenade
+            .filter(|_| frag_in_hand(&RULES, throwing, in_throw))
+            .unwrap_or_else(|| arms.brain(ps.weapon));
         let mv = level
             .rt
             .host
@@ -1381,16 +1377,13 @@ impl Cod4Bots {
         let ps = self.ps(slot)?.clone();
         let arms = self.own.arms.get(&slot).cloned().unwrap_or_default();
         let throwing = self.own.throwing.remove(&slot);
-        // A body out of play throws nothing.
-        let grenade = view
-            .grenade
-            .filter(|_| view.playing)
-            .map(|g| (g, arms.weapon(g)));
-        let (mut c4, armed) = offhand_cmd(&cmd, grenade, ps.weapon, throwing);
-        if let Some(armed) = armed {
+        let mut c4 = BotCmd::new(&cmd, &RULES);
+        let frag = frag_asked(&RULES, view, cmd.weapon);
+        if let Some(g) = frag {
+            // The cmd's weapon is a byte on the wire.
+            let armed = c4.throw_frag(ps.weapon as u8, arms.weapon(g) as u8, throwing);
             self.own.throwing.insert(slot, armed);
-        }
-        if armed.is_none() {
+        } else {
             c4.weapon = arms.weapon(cmd.weapon) as u8;
             if c4.weapon == 0 {
                 c4.weapon = ps.weapon as u8;
@@ -1402,39 +1395,32 @@ impl Cod4Bots {
             *left = left.saturating_sub(u8::from(!held));
             if ps.weapon == *w || *left == 0 {
                 self.own.switches.remove(&slot);
-            } else if held && armed.is_none() {
+            } else if held && frag.is_none() {
                 c4.weapon = *w as u8;
             }
         }
-        // A mantle edge: on to the ledge with the jump key once pmove
-        // offers the climb (`Mantle_Check`'s hint).
-        // Once: a body that climbed the edge and comes down past its
-        // landing in the air turns back for the node, and the wall's back
-        // offered a second climb. mp_crash's sill at (-524, 1952, 290) is a
-        // `MANTLE_OVER` east to west and a crouched climb onto its top back
-        // east, under a lintel a standing body does not fit beneath.
         match self.own.mantling.get(&slot).copied() {
             Some(edge) => {
-                c4.buttons &= !button::JUMP;
                 if ps.pm_flags & pmf::MANTLE != 0 {
                     self.own.climbed.insert(slot, edge);
-                } else if self.own.climbed.get(&slot) != Some(&edge)
-                    && ps.mantle.flags & vcod_cod4::pmove::mantle::flag::HINT != 0
-                {
-                    c4.buttons |= button::JUMP;
                 }
+                let climbed = self.own.climbed.get(&slot) == Some(&edge);
+                let hint = ps.mantle.flags & vcod_cod4::pmove::mantle::flag::HINT != 0;
+                let walks = (self.driver.bots.get(&slot)).is_some_and(|b| b.walks_path());
+                c4.mantle(hint, walks, climbed, ps.on_ground());
             }
             None => {
                 self.own.climbed.remove(&slot);
             }
         }
         if self.own.crouched.contains(&slot) {
-            c4.buttons = (c4.buttons & !button::PRONE) | button::CROUCH;
+            c4.crouch();
         }
         if c4.offhand == 0 {
             c4.offhand = ps.off_hand_index as u8;
         }
-        self.apply_steps(slot, &mut c4, &ps);
+        self.apply_steps(slot, &mut c4, view);
+        let mut c4 = c4.cmd4(0);
         let held_last = self.own.sprint_held.contains(&slot);
         if sprint_key(&mut c4, &ps, held_last) {
             self.own.sprint_held.insert(slot);
@@ -1916,33 +1902,6 @@ fn fire_cycle(d: &WeaponDef) -> i32 {
     }
 }
 
-/// The cmd the brain asks for, in 1.7's bits, and the frag throw's state
-/// to keep, as CoD2's [`super::cod2::offhand_cmd`]: while the brain asks
-/// for the frag (`grenade`, its brain number and CoD4 weapon) the weapon
-/// byte stays on the gun in hand (`held`), the frag key is held from the
-/// ask until the brain has held the trigger and let it go, and the trigger
-/// itself goes nowhere. `None` once the brain asks for the frag no more.
-pub fn offhand_cmd(
-    cmd: &UserCmd,
-    grenade: Option<(u8, u32)>,
-    held: u32,
-    throwing: Option<bool>,
-) -> (UserCmd4, Option<bool>) {
-    let mut c = to_cmd4(cmd);
-    let Some((_, g)) = grenade.filter(|&(b, _)| cmd.weapon == b) else {
-        return (c, None);
-    };
-    c.weapon = held as u8;
-    let trigger = c.buttons & button::ATTACK != 0;
-    c.buttons &= !(button::ATTACK | button::ADS_MODE);
-    let (key, armed) = super::bridge::frag_key(trigger, throwing);
-    if key {
-        c.buttons |= button::FRAG;
-    }
-    c.offhand = g as u8;
-    (c, Some(armed))
-}
-
 /// The keys that break a sprint or keep one from starting (cod4-pmove.md
 /// 11), and the sight and leans, which refuse one.
 const SPRINT_OFF: u32 = button::ATTACK
@@ -2018,7 +1977,7 @@ fn gun_busy(ps: &PlayerState, held: Option<&WeaponDef>) -> i32 {
 /// 0x400, UO's sprint key `PM_UpdateSprint`'s 0x2 (cod4-pmove.md 11; the
 /// press and release are [`sprint_key`]'s). The use key is `ClientThink`'s
 /// 0x28 read, the reload `PM_Weapon_CheckForReload`'s.
-const BUTTONS: super::bridge::Buttons = super::bridge::Buttons {
+const BUTTONS: Buttons = Buttons {
     attack: button::ATTACK,
     melee: button::MELEE,
     use_key: 0x8,
@@ -2030,23 +1989,29 @@ const BUTTONS: super::bridge::Buttons = super::bridge::Buttons {
     crouch: button::CROUCH,
     jump: button::JUMP,
     sprint: button::SPRINT,
+    frag: button::FRAG,
+    smoke: button::SMOKE,
 };
 
-/// A CoD1 usercmd in 1.7's bits ([`BUTTONS`]). The moves go whole, as the
-/// wire carries only their sign. The sprint bit is the brain's ask, which
-/// [`sprint_key`] turns into 1.7's press and release.
+pub(crate) const RULES: BodyRules = BodyRules {
+    bits: BUTTONS,
+    // The wire carries only a key's sign.
+    whole_keys: true,
+    // Not measured here.
+    mantle_walks: false,
+    // A sill's back offers a second climb, onto a top no standing body
+    // fits over.
+    mantle_again: false,
+    frag_ends: true,
+    // Not measured here.
+    force_stand: false,
+    crouch_waits: true,
+};
+
+/// A CoD1 usercmd in 1.7's bits ([`BUTTONS`]). The sprint bit is the brain's
+/// ask, which [`sprint_key`] turns into 1.7's press and release.
 pub fn to_cmd4(cmd: &UserCmd) -> UserCmd4 {
-    let whole = |m: i8| (i32::from(m).signum() * 127) as i8;
-    UserCmd4 {
-        server_time: cmd.server_time,
-        buttons: super::bridge::cmd_buttons(cmd, &BUTTONS),
-        angles: cmd.angles.map(|a| a as u16),
-        weapon: cmd.weapon,
-        offhand: 0,
-        forwardmove: whole(cmd.forward),
-        rightmove: whole(cmd.right),
-        ..Default::default()
-    }
+    BotCmd::new(cmd, &RULES).cmd4(cmd.server_time)
 }
 
 /// Whether the level's teammates can hurt each other: 1.7's
@@ -2292,29 +2257,6 @@ mod tests {
         assert_eq!([arms.brain(130), arms.brain(7), arms.brain(95)], [1, 2, 3]);
         assert_eq!(arms.weapon(3), 95);
         assert_eq!((arms.brain(0), arms.weapon(0), arms.weapon(9)), (0, 0, 0));
-    }
-
-    /// The frag key from the brain's ask until it lets the trigger go; the
-    /// weapon byte stays on the gun in hand throughout.
-    #[test]
-    fn a_frag_throw_holds_the_frag_key_until_the_release() {
-        let ask = |attack: bool| UserCmd {
-            weapon: 4,
-            buttons: if attack { msg::BUTTON_ATTACK } else { 0 },
-            ..Default::default()
-        };
-        let frag = Some((4, 120));
-        let (c, armed) = offhand_cmd(&ask(false), frag, 77, None);
-        assert_eq!(
-            (c.buttons, c.weapon, c.offhand, armed),
-            (button::FRAG, 77, 120, Some(false))
-        );
-        let (c, armed) = offhand_cmd(&ask(true), frag, 77, armed);
-        assert_eq!((c.buttons, armed), (button::FRAG, Some(true)));
-        let (c, armed) = offhand_cmd(&ask(false), frag, 77, armed);
-        assert_eq!((c.buttons, armed), (0, Some(true)));
-        let (c, armed) = offhand_cmd(&ask(false), None, 77, armed);
-        assert_eq!((c.weapon, armed), (4, None));
     }
 
     /// mp_crash's ledge at (745, 964, 174): the climb a walk facing 315

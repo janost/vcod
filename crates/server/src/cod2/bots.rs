@@ -317,7 +317,7 @@ impl BotWorld for Cod2Server {
     const STILL_WORLD: bool = false;
     /// Off: not measured here. The wire too carries a key's sign alone
     /// (`move_code`), but a bot's cmd never crosses it.
-    const WHOLE_KEYS: bool = false;
+    const WHOLE_KEYS: bool = cod2::RULES.whole_keys;
     /// CoD2 has no `dom`.
     const DOM_TAKERS: u8 = 2;
     /// On: a held CoD2 frag cannot be put back, and thrown up and behind

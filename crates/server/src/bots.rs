@@ -9,6 +9,7 @@
 //! `server.rs`.
 
 pub mod board;
+pub(crate) mod body;
 pub(crate) mod bridge;
 pub mod cod2;
 pub mod cod4;
@@ -2208,6 +2209,11 @@ impl Bot {
     /// ([`crate::nav::Follower::keys_off`]) reads them as stuck.
     pub fn keys_off(&self) -> bool {
         self.holds_cover() || self.fight_keys
+    }
+
+    /// The last think's keys walk the path.
+    pub fn walks_path(&self) -> bool {
+        !self.keys_off() && !self.in_throw()
     }
 
     /// The client slot of the enemy the bot tracks, reaction delay and all.
