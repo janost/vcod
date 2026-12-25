@@ -35,7 +35,7 @@ pub(crate) use assets::{LevelZones, MenuAssets};
 pub(crate) use fonts::console_font;
 use messages::{draw_say, push_line, wrap_chat};
 use text::draw_interrupted;
-pub(crate) use text::{glow_text, text};
+pub(crate) use text::{glow_text, line_break, text};
 use vcod_common::net::Msec;
 use weapon_info::{DPAD_MENU, LOW_HEALTH_MENU, TALKERS_MENU};
 
@@ -230,8 +230,14 @@ impl Cod4Hud {
     }
 
     /// Takes in the session's new server commands and this step's fired
-    /// events at server time `now`.
-    pub(crate) fn update(&mut self, s: &mut Cod4Session, fired: &[Fired], now: i32) {
+    /// events at server time `now`; `size` is the window's.
+    pub(crate) fn update(
+        &mut self,
+        s: &mut Cod4Session,
+        fired: &[Fired],
+        now: i32,
+        size: (f32, f32),
+    ) {
         if let Some(gs) = s.gamestate() {
             self.weapons = crate::play::cod4::weapon_list(gs);
         }
@@ -274,23 +280,11 @@ impl Cod4Hud {
                 }
                 Command::GameMessage(t) => {
                     self.counts.game_messages += 1;
-                    let t = self.message(&t);
-                    push_line(
-                        &mut self.windows[0],
-                        vec![Piece::Text(t)],
-                        now,
-                        MSG_LINES[0],
-                    );
+                    self.push_message(0, &t, now, size);
                 }
                 Command::BoldMessage(t) => {
                     self.counts.bold_messages += 1;
-                    let t = self.message(&t);
-                    push_line(
-                        &mut self.windows[1],
-                        vec![Piece::Text(t)],
-                        now,
-                        MSG_LINES[1],
-                    );
+                    self.push_message(1, &t, now, size);
                 }
                 Command::Scores(sc) => {
                     self.counts.scores += 1;
@@ -555,7 +549,7 @@ pub(crate) mod tests {
             s.step(ms).unwrap();
             let fired = s.take_fired();
             let Some(scene) = s.scene() else { continue };
-            hud.update(&mut s, &fired, scene.server_time);
+            hud.update(&mut s, &fired, scene.server_time, (1280.0, 960.0));
             build(&hud, &mut s, scene.render_time);
         }
         (hud, s)
@@ -568,10 +562,10 @@ pub(crate) mod tests {
         let (mut hud, mut s) = replay("play-1.7-prematch.txt", |_, _, _| {});
         let own = String::from_utf8_lossy(s.gamestate().unwrap().configstring(11)).into_owned();
         hud.cs.insert(11, "last level".into());
-        hud.update(&mut s, &[], 0);
+        hud.update(&mut s, &[], 0, (1280.0, 960.0));
         assert_eq!(hud.configstring(&s, 11), "last level");
         s.add_gamestate_for_test();
-        hud.update(&mut s, &[], 0);
+        hud.update(&mut s, &[], 0, (1280.0, 960.0));
         assert_eq!(hud.configstring(&s, 11), own);
     }
 

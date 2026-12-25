@@ -7,7 +7,7 @@ use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
 
 use super::assets::Loaded;
-use super::text::text;
+use super::text::{MESSAGE_SCALE, text, wrap_message};
 use super::text_height;
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CHAT_MS, CHAT_POS, CHAT_SCALE, CHAT_WIDTH, CS_VOTE_NO,
@@ -73,6 +73,25 @@ impl Cod4Hud {
             pieces.push(Piece::Text(format!(" ^{}{victim_name}", colour(team(v)))));
             self.counts.kill_lines += 1;
             push_line(&mut self.windows[0], pieces, now, MSG_LINES[0]);
+        }
+    }
+
+    /// An `iPrintLn` (window 0) or `iPrintLnBold` (1), a [`Line`] for each
+    /// it wraps to: `cg_gameMessageWidth` in font 0 and
+    /// `cg_gameBoldMessageWidth` in font 4 (`iw3mp.exe` 0x43dda0, 0x43de00).
+    pub(super) fn push_message(&mut self, window: usize, t: &str, now: i32, size: (f32, f32)) {
+        let t = self.message(t);
+        let lines = match &self.loaded {
+            Some(Some(l)) => {
+                let (font, width) = [(0, 455.0), (4, 390.0)][window];
+                let sp = ScreenPlacement::cod4(size.0, size.1);
+                wrap_message(l.fonts.pick(font, MESSAGE_SCALE, &sp), &t, width)
+            }
+            _ => t.split('\n').map(str::to_string).collect(),
+        };
+        for l in lines {
+            let to = &mut self.windows[window];
+            push_line(to, vec![Piece::Text(l)], now, MSG_LINES[window]);
         }
     }
 

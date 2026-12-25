@@ -324,7 +324,7 @@ mod tests {
                 held = true;
                 hud.set_scores(true, scene.render_time);
             }
-            hud.update(&mut s, &fired, scene.server_time);
+            hud.update(&mut s, &fired, scene.server_time, (1280.0, 960.0));
             if let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) {
                 let sp = ScreenPlacement::new(1280.0, 960.0);
                 board = hud.scoreboard(l, &s, snap, &sp, 1.0, &Shell::new());
