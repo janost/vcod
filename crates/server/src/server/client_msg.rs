@@ -258,6 +258,8 @@ impl Server {
     /// `SV_ClientCommand`. Returns false when the client is gone.
     pub(super) fn client_command(&mut self, slot: usize, seq: i32, s: String) -> bool {
         let svs_ms = self.svs_time_ms();
+        let flood = self.live_cvar("sv_floodProtect", "1");
+        let flood = crate::game::builtins::cvar::atoi(&flood) != 0;
         let Some(c) = self.core.clients[slot].as_mut() else {
             return false;
         };
@@ -280,7 +282,7 @@ impl Server {
             .any(|p| trimmed.starts_with(p));
         let mut client_ok = true;
         if !exempt {
-            if c.state == ClientState::Active && svs_ms < c.link.next_reliable_ms {
+            if flood && c.state == ClientState::Active && svs_ms < c.link.next_reliable_ms {
                 client_ok = false;
                 log::debug!("client text ignored for {}: {trimmed}", c.name);
             }
@@ -311,7 +313,7 @@ impl Server {
         // vcod's limits, a loading client's window included; a bot's
         // commands are its own.
         if client_ok && !engine_command && !c.is_bot {
-            let loading = c.state != ClientState::Active && !exempt;
+            let loading = flood && c.state != ClientState::Active && !exempt;
             let limits = &mut c.link.game_commands;
             client_ok = (!loading || limits.take_loading(svs_ms, 1))
                 && limits.take(svs_ms, word == "score");
@@ -1046,7 +1048,7 @@ mod tests {
             cmds.last().map(String::as_str),
             Some("w \"EXE_SERVERCOMMANDOVERFLOW\"")
         );
-        let t2 = now + RECONNECT_LIMIT + Duration::from_millis(100);
+        let t2 = now + Duration::from_millis(3100);
         connected(&mut sv, addr(5), t2);
         assert_eq!(sv.client_count(), 1);
     }
@@ -1429,7 +1431,7 @@ mod tests {
             assert_ne!(answer(&mut sv, std::slice::from_ref(&text)), text);
             sv.drop_client(0, "EXE_DISCONNECTED");
             sv.game.zombies[0] = None;
-            active_at(&mut sv, from, t + 2 * RECONNECT_LIMIT);
+            active_at(&mut sv, from, t + Duration::from_secs(6));
             assert_eq!(
                 answer(&mut sv, std::slice::from_ref(&text)) == text,
                 heard,

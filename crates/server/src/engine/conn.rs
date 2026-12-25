@@ -119,7 +119,7 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
 
 /// How long a live slot must have been silent before a connect with
 /// another challenge may take it ([`Engine::connect_slot`]).
-const RECONNECT_SILENCE_MS: i32 = 3000;
+pub(crate) const RECONNECT_SILENCE_MS: i32 = 3000;
 
 /// The `sv_maxRate` below which the log names the cap.
 const RATE_CAP_HINT: i32 = 25000;

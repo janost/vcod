@@ -89,10 +89,11 @@ pub fn add_test_client(host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[V
     };
     let port = host.test_clients.counter;
     host.test_clients.counter += 1;
-    // `sv_reconnectlimit`'s 3 s default, against `lastConnectTime` 0.
+    // Against `lastConnectTime` 0.
+    let limit_ms = super::cvar::atoi(host.cvars.get("sv_reconnectlimit")).wrapping_mul(1000);
     let udp = host.test_clients.udp_slots;
     let never_used = (0..slots).any(|s| udp & (1 << s) == 0);
-    if port == 0 && host.test_clients.svs_time_ms < 3000 && never_used {
+    if port == 0 && host.test_clients.svs_time_ms < limit_ms && never_used {
         return Ok(Value::Undefined);
     }
     let name = format!("bot{port}");

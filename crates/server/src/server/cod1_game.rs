@@ -25,7 +25,7 @@ pub struct Cod1Game {
     /// `sv_serverid`, `0x10` per map load plus the restart count in the low
     /// nibble. u8 because the client echoes it in a one-byte header field.
     pub(super) server_id: u8,
-    /// `CS_ZOMBIE` slots by index: a dropped client kept for [`ZOMBIE_TIME`]
+    /// `CS_ZOMBIE` slots by index: a dropped client kept for `sv_zombietime`
     /// past its last packet so that the drop notice reaches it. A slot is free
     /// only when this and `clients` are both `None`.
     pub(super) zombies: Vec<Option<Client>>,

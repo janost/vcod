@@ -25,21 +25,6 @@ const NO_EFFECT: &[(&[Game], &[&str], &str)] = &[
         "`sv_fps` sets the server's frame rate",
     ),
     (
-        &[Cod1],
-        &["sv_floodProtect"],
-        "flood protection is always on",
-    ),
-    (
-        &[Cod1],
-        &["sv_zombietime"],
-        "a dropped player's slot is free again after 2 seconds",
-    ),
-    (
-        &[Cod1],
-        &["sv_reconnectlimit"],
-        "a player can connect again after 3 seconds",
-    ),
-    (
         ALL,
         &["g_banIPs"],
         "ban a player with `banUser` or `banClient`",

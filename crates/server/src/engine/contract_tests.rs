@@ -541,6 +541,9 @@ fn reconnects<P: Bare>() {
     }
     r.set("g_password", "");
     assert_eq!(r.connect_on(from, qport, &own, ""), IN, "his own again");
+    r.set("sv_reconnectlimit", "0");
+    assert_eq!(r.connect_on(from, qport, &own, ""), IN, "no limit");
+    r.set("sv_reconnectlimit", "3");
     assert_eq!(r.connect_on(from, qport, &own, ""), "", "too soon");
     r.idle(2500);
     assert_eq!(r.connect_on(neighbour, qport, &foreign, ""), "", "too soon");
@@ -570,6 +573,23 @@ fn timeouts<P: Bare>() {
     assert_eq!(r.names().len(), 1, "not before the timeout");
     r.idle(500);
     assert!(r.names().is_empty(), "no message ever came");
+
+    let mut r = Rig::<P>::new(1, &[]);
+    let (leaver, next) = (lan(3, 5000), lan(4, 5000));
+    let challenge = r.challenge(next);
+    for (seconds, held) in [("1", 20), ("0", 0)] {
+        r.set("sv_zombietime", seconds);
+        assert_eq!(r.connect(leaver, ""), IN);
+        r.drop_client(leaver, "EXE_DISCONNECTED");
+        let full = |_: &i32| {
+            r.tick();
+            r.connect_on(next, 1, &challenge, "") == FULL
+        };
+        let frames = (0..100).take_while(full).count();
+        assert_eq!(frames, held, "sv_zombietime {seconds}");
+        r.drop_client(next, "EXE_DISCONNECTED");
+        r.idle(3100);
+    }
 }
 
 fn challenge_argument<P: Bare>() {
