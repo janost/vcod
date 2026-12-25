@@ -1939,16 +1939,14 @@ the session block aside, `memset`s the whole `gclient_t` (0x4734 bytes) and
 copies the session back, so `ps.weapons`, `ps.ammo` and `ps.ammoclip` are
 empty when `self spawn()` returns, ahead of the script's loadout. On 1.1 the
 clip setter stores into the playerstate inside the call
-(`client+0x20c+4*clip`, 0x444f4, above): retail's loadout lands on the spawned
-playerstate in call order.
+(`client+0x20c+4*clip`, 0x444f4, above). INFERRED, from the two: the
+loadout lands on the spawned playerstate in call order.
 
 Trap: vcod queues the loadout as weapon ops and resets the playerstate in the
-frame's spawn pass. Any pass that drains the queue before the spawn pass (a
-vehicle round's callbacks, a cmd callback) lands the loadout on the old life's
-playerstate, and the spawn then wipes it: every weapon at 0 rounds.
-
-So vcod's `spawn` builtin queues `WeaponOp::TakeAll` in call order as the
-memset's emptying, and the spawn pass keeps `ps.ammo` and `ps.ammoclip`.
+frame's spawn pass, which a vehicle round's or a cmd's callbacks can drain the
+queue ahead of. So `spawn` queues `WeaponOp::TakeAll` in call order as the
+memset's emptying, and the spawn pass keeps the ammo; a pass that empties it
+leaves every weapon at 0 rounds.
 
 ### `setViewmodel` reaches `ps.viewmodelIndex`
 
