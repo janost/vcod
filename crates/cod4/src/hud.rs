@@ -13,7 +13,7 @@ use crate::map::stub_name;
 use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
-use crate::walk::{WalkOptions, walk_file};
+use crate::walk::walk_zones;
 use crate::weapon_file::TextWeapon;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -865,11 +865,10 @@ impl HudAssets {
         install: &Install,
         zones: impl IntoIterator<Item = &'a str>,
     ) -> Result<HudAssets> {
+        let zones: Vec<&str> = zones.into_iter().collect();
         let mut out = HudAssets::default();
-        for name in zones {
-            let path = install.zone_path("english", name)?;
-            let walked = walk_file(&path, WalkOptions { keep_bulk: false })?;
-            out.add(&walked.assets);
+        for assets in walk_zones(install, &zones, |_| false)? {
+            out.add(&assets);
         }
         Ok(out)
     }

@@ -7,6 +7,7 @@
 //! final positions can be held against the `XFile`'s `blockSize`.
 
 use crate::assets::{AssetRef, Assets};
+use crate::install::Install;
 use crate::zone::{BLOCK_COUNT, Block, MAX_BLOCK_SIZE, MAX_ZONE_SIZE, Pointer, Zone, ZoneStream};
 use anyhow::{Context, Result, bail, ensure};
 use std::any::Any;
@@ -79,6 +80,21 @@ pub fn walk_file(path: &Path, opts: WalkOptions) -> Result<WalkedFile> {
     return crate::testing::shared_walk(path, opts.keep_bulk, read);
     #[cfg(not(any(test, feature = "testing")))]
     read()
+}
+
+/// The assets of `install`'s `zones` (`mod` is the `fs_game`'s), in order,
+/// walked side by side, the bulk data of those `keep_bulk` names kept.
+pub fn walk_zones(
+    install: &Install,
+    zones: &[&str],
+    keep_bulk: impl Fn(&str) -> bool + Sync,
+) -> Result<Vec<Arc<Assets>>> {
+    let walked = vcod_common::laps::par_map(zones, |name| {
+        let path = install.zone_path("english", name)?;
+        let keep_bulk = keep_bulk(name);
+        Ok(walk_file(&path, WalkOptions { keep_bulk })?.assets)
+    });
+    walked.into_iter().collect()
 }
 
 /// Walks every asset body of `zone`, then inflates the rest and checks
