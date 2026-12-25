@@ -475,7 +475,7 @@ tools) runs it, 1.1 unless a build is named:
 
 - Unless `DEMO` names a file, it records one. vcod-server runs
   mp_carentan `dm` (UO: mp_cassino, `--mod-dir uo`) with 3 bots on
-  127.0.0.1:28971, and `vcod --net-probe --save-demo --probe-slope
+  127.0.0.1:28971, and `vcod --net-probe --save-demo --probe-moves
   --probe-team allies` records 40 s. Both run in a net namespace of their
   own. That `record` is the client's own
   (`NetClient::start_recording`), from the first snapshot.

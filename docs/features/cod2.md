@@ -275,8 +275,8 @@ retail captures in section 9):
   retail's do (not under `setStableMissile`) and their blasts, which pass
   the body or entity the rocket struck and stop at static models and
   entities as retail's do, the melee's swing with retail's reach and
-  width, its corner traces, the script's `radiusDamage`, damage triggers,
-  binoculars, the sniper's breath hold.
+  width, its corner traces, the script's `radiusDamage`, damage and
+  look-at triggers, binoculars, the sniper's breath hold.
 - The weapon a death drops, picked up by touch or swapped on the use key.
   Past `g_maxDroppedWeapons` drops, the one farthest from the players is
   freed (cod2-combat.md 6.3.1).

@@ -655,8 +655,8 @@ fn stacked(f: &mut Fight, apart: f32) -> Vec3 {
     at
 }
 
-/// A run into another player stops at the two capsules (15 + 15), and
-/// two players set down overlapping are pushed apart by `StuckInClient`
+/// A run into another player stops at the two capsules (15 + 15) and
+/// notifies both `"touch"` (lnxded 0x80f4ab6), and two players set down overlapping are pushed apart by `StuckInClient`
 /// (lnxded 0x80f6e9e), each whose turn found the pair going to contents
 /// 0x4000000 for the frame (cod2-turrets.md 14.2).
 #[test]
@@ -666,6 +666,14 @@ fn players_block_each_other_and_overlapping_ones_part() {
     };
     let at = stacked(&mut f, 120.0);
     f.aim = [[0.0, 0.0], [0.0, 180.0]];
+    f.level.rt.install_for_test(
+        "probe_touch() { level.touches = \"\"; self waittill(\"touch\", other); \
+         level.touches += self getEntityNumber() + \"<\" + other getEntityNumber() + \" \"; }",
+    );
+    for slot in 0..2 {
+        let id = f.level.rt.client_entity(slot).unwrap();
+        f.level.rt.start_thread_for_test(id, "probe_touch");
+    }
     for _ in 0..30 {
         f.now += 50;
         let weapon = f.level.rt.host.clients[0].weapons.current;
@@ -679,7 +687,20 @@ fn players_block_each_other_and_overlapping_ones_part() {
         };
         f.level.client_think(0, &cmd);
         f.level.run_frame(f.now);
+        let (a, b) = (
+            f.level.players[0].as_ref().unwrap().ps.origin,
+            f.level.players[1].as_ref().unwrap().ps.origin,
+        );
+        if b.x - a.x > 32.0 {
+            let touches = f.level.rt.level_field_str("touches");
+            assert_eq!(touches, "", "a touch {} off", b.x - a.x);
+        }
     }
+    assert_eq!(
+        f.level.rt.level_field_str("touches"),
+        "1<0 0<1 ",
+        "the bump"
+    );
     let (a, b) = (
         f.level.players[0].as_ref().unwrap().ps.origin,
         f.level.players[1].as_ref().unwrap().ps.origin,

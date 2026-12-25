@@ -273,12 +273,17 @@ fn vs_main(
     out.t2 = fr.t2;
     out.b2 = fr.b2;
     out.half_angle = normalize(normalize(camera.eye_fog_mode.xyz - world.xyz) + ls.lights[1].diffuse.xyz);
+    var flags = stage.flags;
     if (ls.ambient.w < -1.5) {
         // a CoD4 set (cod2_model.wgsl's `cod4_model`) reads the eye-to-surface vector
         out.half_angle = world.xyz - camera.eye_fog_mode.xyz;
+        // `r_specular` 0: the set of the same name without its `s0`
+        if (camera.time_pad.w != 0.0) {
+            flags &= ~F_COD2_SPEC;
+        }
     }
     out.light_set = light_set;
-    out.ent = vec3<u32>(cur_stage, ent_records[rec].image, stage.flags);
+    out.ent = vec3<u32>(cur_stage, ent_records[rec].image, flags);
     out.game_time = game_time;
     if (camera.fog_range.z > 0.5) {
         out.fog = fog_amount(world.xyz);

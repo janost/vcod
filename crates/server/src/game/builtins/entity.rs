@@ -324,14 +324,14 @@ fn client_spawn(
     // so the spawning thread reads the origin the think left. The sim moves
     // in the frame's spawn pass (`Server`); this is the same think on a
     // fresh sim, for script and the link.
-    let (moved, view_yaw, cone, height, touched) = spawn_think(host, slot, mode, origin, angles[1]);
+    let (moved, view_yaw, sim, touched) = spawn_think(host, slot, mode, origin, angles[1]);
     // The think's `ClientThink_real` ends in `ClientImpacts`, inside the
     // builtin.
     let touch = cx.intern_folded("touch");
     for (notified, other) in host.impacts(slot, &touched) {
         cx.notify(Target::Entity(notified), touch, vec![other]);
     }
-    host.clients[slot].prone_cone = cone;
+    host.clients[slot].prone_cone = vcod_common::pmove::ProneCone::of(&sim.ps);
     let origin_field = cx.intern_folded("origin");
     host.set_field(cx, id, origin_field, Value::Vector(moved))?;
     // `SetClientViewAngle` writes the spot's angles (0x4209f); a playing
@@ -400,7 +400,8 @@ fn client_spawn(
     let playing = mode == SpawnMode::Player;
     // `ClientSpawn` writes the standing `playerMaxs` (0x427a5) and its think
     // copies pmove's box over it (gsc object model doc 22.3).
-    host.clients[slot].height = height;
+    host.clients[slot].height = sim.box_height();
+    host.clients[slot].eye_offset = sim.eye_offset();
     host.link_client(slot, moved, host.client_box(slot), contents, playing);
     host.move_client_body(slot, playing.then_some(moved));
     host.client_spawns.push(SpawnRequest {
@@ -455,8 +456,8 @@ fn pinned_spot(
 
 /// Where `ClientSpawn`'s think on the client's last cmd leaves a spawn at
 /// `origin` (1.5b 0x3cf35, UO 0x45409; 1.1d's null cmd), and the view yaw
-/// its cmd gives, degrees, and the prone cone it leaves (1.5's and UO's
-/// held prone lies down), and what its move touched: the arms of
+/// its cmd gives, degrees, and the sim it leaves (1.5's and UO's held
+/// prone lies down), and what its move touched: the arms of
 /// `Server`'s spawn pass on a fresh sim, among the other live players.
 /// The spot itself with no world.
 fn spawn_think(
@@ -465,28 +466,14 @@ fn spawn_think(
     mode: SpawnMode,
     origin: [f32; 3],
     yaw_deg: f32,
-) -> (
-    [f32; 3],
-    f32,
-    Option<vcod_common::pmove::ProneCone>,
-    f32,
-    Vec<u32>,
-) {
+) -> ([f32; 3], f32, crate::spectate::ClientSim, Vec<u32>) {
     let last = host.clients[slot].last_cmd;
     let mut sim = crate::spectate::ClientSim::spectator(origin, yaw_deg, last.angles);
     sim.ps.rules = vcod_common::pmove::MoveRules::for_protocol(host.defs.proto);
     match mode {
         SpawnMode::Player => sim.become_player(origin, yaw_deg, last.angles),
         SpawnMode::Spectator => sim.become_spectator(origin, yaw_deg, last.angles),
-        SpawnMode::Intermission => {
-            return (
-                origin,
-                yaw_deg,
-                None,
-                vcod_common::pmove::HEIGHT_STAND,
-                Vec::new(),
-            );
-        }
+        SpawnMode::Intermission => return (origin, yaw_deg, sim, Vec::new()),
     }
     let bodies = host.move_bodies(slot);
     // CoD4's level runs its own spawn think on its 1.7 pmove
@@ -499,15 +486,8 @@ fn spawn_think(
     let moved = world.is_some();
     let (think, touched) = sim.spawn_think_on(&last, host.level_time_ms, world);
     let view = vcod_common::pmove::cmd::view_angles(think.angles, sim.delta_angles());
-    let cone = vcod_common::pmove::ProneCone::of(&sim.ps);
-    let height = sim.ps.box_height();
-    (
-        if moved { sim.origin() } else { origin },
-        view[1],
-        cone,
-        height,
-        touched,
-    )
+    let at = if moved { sim.origin() } else { origin };
+    (at, view[1], sim, touched)
 }
 
 /// `spawn(classname, origin [, spawnflags])` (0x5d268): a live entity with
