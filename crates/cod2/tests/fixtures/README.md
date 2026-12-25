@@ -7,6 +7,9 @@ command and its flags, or the gdb script and breakpoints. The script's
 header and `docs/dev/retail.md` cover the harness. The `.gsc` files are the
 probe gametypes written for these runs.
 
+A capture ends where its test stops comparing, or a second after the last
+change in it. The whole takes are in git at 3d5a0e8a4.
+
 | Subdirectory | Recorded by | Read by |
 |---|---|---|
 | `antilag` | `tools/run_probe_cod2.sh` with `probe_antilag.gsc`, some runs under gdb | `crates/server/src/game/cod2_antilag_ab.rs` |
