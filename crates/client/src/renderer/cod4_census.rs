@@ -23,18 +23,11 @@ use vcod_common::material::Technique;
 type Allowed = (&'static str, fn(&str) -> bool, &'static str);
 
 /// Sets vcod deliberately draws unlike retail.
-const ALLOWED: &[Allowed] = &[
-    (
-        "ambient world",
-        |t| t == "wc_ambient_t0c0",
-        "vertcol_shaded_fog's lerp to materialColor is not drawn",
-    ),
-    (
-        "stub",
-        |t| t == "-",
-        "a material stub resolved from another zone is not loaded",
-    ),
-];
+const ALLOWED: &[Allowed] = &[(
+    "stub",
+    |t| t == "-",
+    "a material stub resolved from another zone is not loaded",
+)];
 
 /// One draw's facts, on an unpremultiplied colour.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -54,7 +47,7 @@ struct Draw {
     /// A distortion set bending the frame's copy.
     refract: bool,
     fog: bool,
-    /// `none`, `lightmap`, `model light`, `sky`, `water`, `material tint`.
+    /// `none`, `lightmap`, `model light`, `sky`, `water`.
     light: &'static str,
     /// A lit set's inputs past the colour map (`n0`, `s0`, `d0`), bound
     /// and read: the normal map, the specular map, the reflection probe
@@ -143,7 +136,6 @@ fn retail(m: &MapMaterial, lightmap: bool) -> Option<Draw> {
             Family::Lit => "model light",
             Family::Water => "water",
             _ if t == "mc_ambient_t0c0" => "model light",
-            _ if t == "wc_ambient_t0c0" => "material tint",
             _ => "none",
         },
         normal_map: inputs.normal,
