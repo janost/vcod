@@ -3452,7 +3452,11 @@ carriers against the section 19 captures.
   and the trajectory left alone (INFERRED (decompile)). The grenade keeps
   flying as a missile until the free. Ours rides `15000 - 50` ms of
   snapshots past the pop; retail's capture ends inside that (VERIFIED, the
-  gate).
+  gate). `player_die` (0x4f972) drops a cook through the same
+  `fire_grenade` (0x4fb6a, on `s.weapon`, behind the test of
+  `grenadeTimeLeft` at 0x4fa83) (VERIFIED (the instructions)), so a dying
+  thrower's smoke smokes and his satchel can be shot
+  (`a_uo_death_drops_the_grenade_its_weapon_file_describes`).
 - **Satchel.** `satchelcharge_mp` is a type-2 (`rocket`) grenade: 185 type
   2, radius 450, 500 to 20, `MOD_GRENADE_SPLASH` (VERIFIED, the file and
   `fire_grenade`'s +0x25c 4).

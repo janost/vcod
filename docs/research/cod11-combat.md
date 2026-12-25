@@ -7837,8 +7837,8 @@ players in range. INFERRED: the builtin's write of 0 lands on its own copy,
 and the flag stays set until script clears it.
 
 What is left of the `radiusDamage` divergence entry in
-`cod11-gsc-language.md` after this: the victim walk's order and reach, the
-standing box the builtin measures a victim with. The flag is not among them,
+`cod11-gsc-language.md` after this: the victim walk's order and reach.
+The flag is not among them,
 and neither is the attacker: vcod hands the callbacks the world entity too.
 
 ### 14.3 `CanDamage`
@@ -7894,6 +7894,13 @@ the body centre plus four points at the corners of a 30-unit-wide, body-tall
 rectangle held broadside to the blast. UNVERIFIED: which of the four corners
 gets which sign pair, which the register shuffling did not make legible and
 which does not matter to a symmetric set.
+
+VERIFIED (the instructions): 1.5b and UO add the same field of the target's
+own playerstate, 1.1d's `client+0xD0` at 0x4a0d9, 1.5b's `+0xd0` at
+0x47613, UO's `+0xf8` at 0x50460, each ahead of its `G_AddLean` call.
+INFERRED: it is `viewHeightCurrent`, so a crouched or prone player behind
+low cover is probed no higher than his eye, by a script's blast as by a
+grenade's.
 
 **Which origin a client is read at.** The muzzle starts from the snapped
 origin because `FireWeapon` runs inside the window where
@@ -7958,8 +7965,11 @@ any of this, which 4.6 already said.
 `Cod1Module::run_frame_cod1` walking each of the frame's explosions where it delivers
 damage, so a grenade damages on the frame it goes off, and the
 `radiusDamage` builtin (`builtins/combat.rs`) walking the same `Blast` for a
-script's own; both walks are 14.5's. The divergences left are listed in
-`cod11-gsc-language.md`'s `radiusDamage` entry. Every victim is measured
+script's own; both walks are 14.5's. The builtin takes the box and the eye
+off `HostClient::height` and `eye_offset`, mirrored from the sim after the
+tick's cmds (`a_script_s_blast_measures_a_player_in_his_stance`). The
+divergences left are listed in `cod11-gsc-language.md`'s `radiusDamage`
+entry. Every victim is measured
 and probed at its unsnapped origin, and the second chance's midpoint is
 taken at `BlastVictim::link_origin`: `ClientSim::link_origin` for a
 grenade's blast, the truncated origin unless the client is linked or its last

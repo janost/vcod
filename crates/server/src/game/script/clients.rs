@@ -144,10 +144,12 @@ impl ScriptRuntime {
         }
     }
 
-    /// A client's box height as the tick's moves left it, for `dropItem`.
-    pub fn set_client_height(&mut self, slot: usize, height: f32) {
+    /// A client's box height and eye as the tick's moves left them, for
+    /// `dropItem` and the `radiusDamage` walk.
+    pub fn set_client_box_and_eye(&mut self, slot: usize, sim: &crate::spectate::ClientSim) {
         if let Some(c) = self.host.clients.get_mut(slot) {
-            c.height = height;
+            c.height = sim.box_height();
+            c.eye_offset = sim.eye_offset();
         }
     }
 
