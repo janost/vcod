@@ -1301,8 +1301,6 @@ it off rather than letting it stand there.
 `crates/server/tests/bump_ab.rs` replays the walker's cmds through our
 pmove with the target as a body, free-running per phase and rebased on
 retail's state at every snapshot.
-`BUMP_REPORT=1` prints every row and `BUMP_TRACE=<ct>` prints ours cmd by
-cmd into that clock.
 
 VERIFIED: ours stops at 30.1255, 30.1257 and 30.1256 head-on and passes at
 30.0276, 30.0764 and 30.0183 on the glance, and the 1484 rebased rows

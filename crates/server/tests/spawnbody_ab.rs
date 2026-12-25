@@ -9,10 +9,10 @@
 //! null cmd moves nobody. Every `ClientImpacts` `"touch"` is logged.
 //!
 //! Ours runs the same gsc with two in-process clients. Held exactly: every
-//! `spawned` line (the think's origin to the float) and its frame's
-//! `touch` lines, and each walk's stop origin to a thousandth with
-//! `touch` on both players while he pushes. `SPAWNBODY_REPORT=1` prints
-//! both logs. Needs `COD_DIR`; without the paks it returns early.
+//! `spawned` line (the think's origin to the float) and its frame's `touch`
+//! lines, and each walk's stop origin to a thousandth with `touch` on both
+//! players while he pushes. Needs `COD_DIR`; without the paks it returns
+//! early.
 
 use crate::common;
 
@@ -218,9 +218,6 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
         .take_while(|l| l.starts_with('#'))
         .any(|l| l.contains("probe_moved 1"));
     let log = ours(fs, moved);
-    if std::env::var_os("SPAWNBODY_REPORT").is_some() {
-        println!("retail:\n{}\nours:\n{}", retail.join("\n"), log.join("\n"));
-    }
     let (theirs, mine) = (rows(&retail), rows(&log));
     let spawns = if moved { 12 } else { 8 };
     assert_eq!(

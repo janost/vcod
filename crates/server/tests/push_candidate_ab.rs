@@ -22,8 +22,6 @@
 //! push's jitter from glibc's `rand()` under the seed recovered off the
 //! capture's `RIDE` lines (`Server::pin_stuck_rand`, player-clip doc 13.4).
 //!
-//! `PUSHCAND_REPORT=1` prints both logs side by side.
-//!
 //! Needs `COD_DIR`; without the paks the test returns early.
 
 use crate::common;
@@ -234,11 +232,6 @@ fn check(fs: fn() -> Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
     );
     let ours = rows(ours.log.iter().map(String::as_str));
     let retail = rows(retail_text.lines());
-    if std::env::var_os("PUSHCAND_REPORT").is_some() {
-        for (r, o) in retail.iter().zip(&ours) {
-            println!("{} {r:<44} | {o}", if r == o { "  " } else { "!!" });
-        }
-    }
     assert!(retail.len() > 50, "the fixture has no rows");
     assert_eq!(ours, retail, "\nours:\n{}", ours.join("\n"));
 }

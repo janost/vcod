@@ -8,11 +8,8 @@
 //! body"). `client-probes/probe_corpseblast` kills him with his own frag,
 //! in the entity pass, for the corpse's 0x800 clock (5.2).
 //!
-//! `DP_REPORT=1` prints our log, `DP_TRACE=1` our snapshots, `DP_SEED=<n>`
-//! runs another server seed (another death clip), `DP_RETAIL=1` prints the
-//! retail capture's death frames. The 1.1 gates need `COD_DIR` at a 1.1
-//! install, the 1.5 ones at a 1.5 or UO install (its `main/`), the UO ones
-//! at a UO install.
+//! The 1.1 gates need `COD_DIR` at a 1.1 install, the 1.5 ones at a 1.5 or UO
+//! install (its `main/`), the UO ones at a UO install.
 
 use crate::common;
 
@@ -22,7 +19,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::net::NetEvent;
 use vcod_common::net::msg::{BUTTON_ATTACK, EntityState, UserCmd};
-use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6};
+use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 
 const SCRIPT: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_dyingpose.gsc");
@@ -89,20 +86,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, seed: u64) -> (Vec<String>, Option<EntitySt
                 join.on_server_command(&tokens, &mut cl, now);
             }
         }
-        if std::env::var_os("DP_TRACE").is_some()
-            && let Some(s) = cl.snapshots().newest()
-        {
-            let i = |n: &str| s.ps.field_i32(cl.protocol(), n);
-            eprintln!(
-                "SNAP t={} pm_type={} legs={} torso={} view={:?} eflags={:#x}",
-                s.server_time.raw(),
-                i("pm_type"),
-                i("legsAnim"),
-                i("torsoAnim"),
-                s.ps.viewangles(cl.protocol()),
-                i("eFlags"),
-            );
-        }
         if let Some(s) = cl.snapshots().newest()
             && last_snap != Some(s.server_time.raw())
         {
@@ -146,7 +129,8 @@ fn retail_timers(p: &Cod1Wire, tag: &str) -> Vec<Timers> {
 /// on the first dead snapshot, counted from the last cmd's serverTime, then
 /// run down by every cmd's msec, so each reaches 0 at one serverTime
 /// (combat doc 16.4.1).
-fn check_timers(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, seed: u64) {
+fn check_timers(fs: Option<vcod_common::pk3::Pk3Fs>, p: &Cod1Wire, tag: &str, seed: u64) {
+    let Some(fs) = fs else { return };
     let retail = retail_timers(p, tag);
     let (_, _, ours) = ours(fs, seed);
     let ends = |v: &[Timers]| -> Vec<(i32, i32)> {
@@ -155,9 +139,6 @@ fn check_timers(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, seed: u64)
             .map(|&(ct, l, t)| (ct + l, ct + t))
             .collect()
     };
-    if std::env::var_os("DP_REPORT").is_some() {
-        eprintln!("retail {retail:?}\nours {ours:?}");
-    }
     let (r0, o0) = (retail[0], ours[0]);
     assert_eq!((o0.1, o0.2), (r0.1, r0.2), "the death snapshot's timers");
     let (re, oe) = (ends(&retail), ends(&ours));
@@ -215,13 +196,10 @@ fn retail_log(fixture: &str) -> Vec<String> {
 }
 
 /// Every frame's bones within [`POSE_NEAR`] of retail's `fixture`.
-fn check_pose(fs: vcod_common::pk3::Pk3Fs, fixture: &str, seed: u64) {
+fn check_pose(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str, seed: u64) {
+    let Some(fs) = fs else { return };
     let retail = retail_log(fixture);
-    let seed = std::env::var("DP_SEED").map_or(seed, |v| v.parse().unwrap());
     let (ours, _, _) = ours(fs, seed);
-    if std::env::var_os("DP_REPORT").is_some() {
-        ours.iter().for_each(|l| eprintln!("ours {l}"));
-    }
     let (rf, of) = (pose(&retail), pose(&ours));
     assert_eq!(of.len(), rf.len(), "{ours:?}");
     let mut misses = Vec::new();
@@ -244,34 +222,6 @@ fn retail_corpse(p: &Cod1Wire, tag: &str) -> EntityState {
         &format!("net/gamestate-{tag}.bin"),
         &format!("net/snapshots-{tag}.bin"),
     );
-    if std::env::var_os("DP_RETAIL").is_some() {
-        let mut last = None;
-        for f in &frames {
-            let s = &f.snapshot;
-            let i = |n: &str| s.ps.field_i32(p, n);
-            let now = (
-                i("pm_type"),
-                i("legsAnim"),
-                i("torsoAnim"),
-                i("eFlags"),
-                i("legsTimer"),
-                i("torsoTimer"),
-            );
-            if last != Some(now) {
-                eprintln!(
-                    "RETAIL t={} pm_type={} legs={} torso={} eflags={:#x} timers={} {}",
-                    s.server_time.raw(),
-                    now.0,
-                    now.1,
-                    now.2,
-                    now.3,
-                    now.4,
-                    now.5
-                );
-                last = Some(now);
-            }
-        }
-    }
     frames
         .into_iter()
         .find_map(|f| f.snapshot.entities.get(&64).cloned())
@@ -279,7 +229,8 @@ fn retail_corpse(p: &Cod1Wire, tag: &str) -> EntityState {
 }
 
 /// Our corpse's ring, flags and yaw against retail's first one.
-fn check_corpse(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, seed: u64) {
+fn check_corpse(fs: Option<vcod_common::pk3::Pk3Fs>, p: &Cod1Wire, tag: &str, seed: u64) {
+    let Some(fs) = fs else { return };
     let retail = retail_corpse(p, tag);
     let (log, corpse, _) = ours(fs, seed);
     assert!(
@@ -294,13 +245,6 @@ fn check_corpse(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, seed: u64)
         .collect();
     fields.extend(ring.iter().map(String::as_str));
     for name in fields {
-        if std::env::var_os("DP_REPORT").is_some() {
-            eprintln!(
-                "{name}: retail {} ours {}",
-                retail.field_i32(p, name),
-                corpse.field_i32(p, name)
-            );
-        }
         assert_eq!(
             corpse.field_i32(p, name),
             retail.field_i32(p, name),
@@ -314,28 +258,19 @@ fn check_corpse(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, seed: u64)
 /// (combat doc 16.4.1).
 #[test]
 fn a_dying_body_poses_like_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    check_pose(fs, FIXTURE, SEED);
+    check_pose(vcod_common::testing::game_fs_11(), FIXTURE, SEED);
 }
 
 /// 1.5b's: the same hook and an ease with no dead test (16.4).
 #[test]
 fn a_dying_body_poses_like_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check_pose(fs, FIXTURE_15, SEED_15);
+    check_pose(vcod_common::testing::game_fs_15(), FIXTURE_15, SEED_15);
 }
 
 /// UO's: the same, its ease (0x1f107) read for a dead test too (16.4).
 #[test]
 fn a_dying_body_poses_like_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check_pose(fs, FIXTURE_UO, SEED_UO);
+    check_pose(vcod_common::testing::uo_fs(), FIXTURE_UO, SEED_UO);
 }
 
 /// `cloneplayer` hands the corpse back as an entity, and an alias played on
@@ -344,10 +279,12 @@ fn a_dying_body_poses_like_uo() {
 /// (`EV_SOUND_ALIAS`), parm 4, `eFlags` 0x818 and the body's yaw 90.
 #[test]
 fn a_sound_played_on_a_corpse_rides_its_ring() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    check_corpse(fs, &PROTOCOL_V1, "dyingpose", SEED);
+    check_corpse(
+        vcod_common::testing::game_fs_11(),
+        &PROTOCOL_V1,
+        "dyingpose",
+        SEED,
+    );
     assert_eq!(
         retail_corpse(&PROTOCOL_V1, "dyingpose").field_i32(&PROTOCOL_V1, "events[0]"),
         172
@@ -356,44 +293,52 @@ fn a_sound_played_on_a_corpse_rides_its_ring() {
 
 #[test]
 fn a_sound_played_on_a_corpse_rides_its_ring_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check_corpse(fs, &PROTOCOL_V6, "dyingpose-1.5", SEED_15);
+    check_corpse(
+        vcod_common::testing::game_fs_15(),
+        &PROTOCOL_V6,
+        "dyingpose-1.5",
+        SEED_15,
+    );
 }
 
 #[test]
 fn a_sound_played_on_a_corpse_rides_its_ring_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    let p = vcod_server::server::install_protocol(&fs);
-    check_corpse(fs, p, "dyingpose-uo", SEED_UO);
+    check_corpse(
+        vcod_common::testing::uo_fs(),
+        &PROTOCOL_V22,
+        "dyingpose-uo",
+        SEED_UO,
+    );
 }
 
 #[test]
 fn a_death_runs_its_timers_down_like_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    check_timers(fs, &PROTOCOL_V1, "dyingpose", SEED);
+    check_timers(
+        vcod_common::testing::game_fs_11(),
+        &PROTOCOL_V1,
+        "dyingpose",
+        SEED,
+    );
 }
 
 #[test]
 fn a_death_runs_its_timers_down_like_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check_timers(fs, &PROTOCOL_V6, "dyingpose-1.5", SEED_15);
+    check_timers(
+        vcod_common::testing::game_fs_15(),
+        &PROTOCOL_V6,
+        "dyingpose-1.5",
+        SEED_15,
+    );
 }
 
 #[test]
 fn a_death_runs_its_timers_down_like_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    let p = vcod_server::server::install_protocol(&fs);
-    check_timers(fs, p, "dyingpose-uo", SEED_UO);
+    check_timers(
+        vcod_common::testing::uo_fs(),
+        &PROTOCOL_V22,
+        "dyingpose-uo",
+        SEED_UO,
+    );
 }
 
 /// The serverTime the corpse at 64 first rode a snapshot and the first one
@@ -494,7 +439,8 @@ fn ours_blast(fs: vcod_common::pk3::Pk3Fs) -> (Vec<String>, CorpseClock) {
 /// on, so the clone's 250 ms think clears 0x800 250 ms after the corpse
 /// first rides a snapshot where a cmd-path death's clears it after 200
 /// (combat doc 5.2).
-fn check_blast(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, fixture: &str) {
+fn check_blast(fs: Option<vcod_common::pk3::Pk3Fs>, p: &Cod1Wire, tag: &str, fixture: &str) {
+    let Some(fs) = fs else { return };
     let frames = vcod_common::testing::fixture_frames(
         p,
         &format!("net/gamestate-{tag}.bin"),
@@ -502,10 +448,6 @@ fn check_blast(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, fixture: &s
     );
     let retail = corpse_clock(p, frames.iter().map(|f| &f.snapshot));
     let (log, ours) = ours_blast(fs);
-    if std::env::var_os("DP_REPORT").is_some() {
-        log.iter().for_each(|l| eprintln!("ours {l}"));
-        eprintln!("retail {retail:?} ours {ours:?}");
-    }
     // `PROBE killed <time> <n> <mod>`: the callback's clock is the frame
     // the corpse first rides.
     let killed = |log: &[String]| -> i32 {
@@ -525,11 +467,8 @@ fn check_blast(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, fixture: &s
 
 #[test]
 fn a_blast_corpse_keeps_its_fresh_flag_like_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check_blast(
-        fs,
+        vcod_common::testing::game_fs_11(),
         &PROTOCOL_V1,
         "corpseblast",
         include_str!("fixtures/dyingpose/mp_carentan-dm-corpseblast.txt"),
@@ -538,11 +477,8 @@ fn a_blast_corpse_keeps_its_fresh_flag_like_retail() {
 
 #[test]
 fn a_blast_corpse_keeps_its_fresh_flag_like_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check_blast(
-        fs,
+        vcod_common::testing::game_fs_15(),
         &PROTOCOL_V6,
         "corpseblast-1.5",
         include_str!("fixtures/dyingpose/mp_carentan-dm-corpseblast-1.5.txt"),
@@ -551,13 +487,9 @@ fn a_blast_corpse_keeps_its_fresh_flag_like_15() {
 
 #[test]
 fn a_blast_corpse_keeps_its_fresh_flag_like_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    let p = vcod_server::server::install_protocol(&fs);
     check_blast(
-        fs,
-        p,
+        vcod_common::testing::uo_fs(),
+        &PROTOCOL_V22,
         "corpseblast-uo",
         include_str!("fixtures/dyingpose/mp_carentan-dm-corpseblast-uo.txt"),
     );

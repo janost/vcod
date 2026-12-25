@@ -6,8 +6,7 @@
 //! Ours runs the same probe with the same two clients, the watcher first,
 //! the victim sending retail's cmds.
 //!
-//! `MINE_REPORT=1` prints both sides' rows. Needs `COD_DIR` at a UO
-//! install; without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -181,16 +180,6 @@ fn ours() -> Seen {
     seen
 }
 
-fn report(side: &str, seen: &Seen) {
-    if std::env::var_os("MINE_REPORT").is_none() {
-        return;
-    }
-    for (t, b) in &seen.victim {
-        println!("{side} t {t} victim {b:?}");
-    }
-    println!("{side} sound {:?}", seen.sound);
-}
-
 /// Every snapshot carries the victim's `pos.trBase` in whole units, the
 /// origin truncated toward zero, the `setOrigin` frame's included. The
 /// `explo_mine` model, spawned at his unsnapped `origin` where he landed,
@@ -208,8 +197,6 @@ fn the_minefield_victim_goes_out_in_whole_units() {
     }
     let r = retail();
     let o = ours();
-    report("retail", &r);
-    report("ours", &o);
     for (side, seen) in [("retail", &r), ("ours", &o)] {
         assert!(seen.victim.len() > 50, "{side}: {} rows", seen.victim.len());
         for (t, b) in &seen.victim {

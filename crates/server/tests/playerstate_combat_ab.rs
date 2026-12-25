@@ -310,9 +310,7 @@ fn legs_misses(retail: &[Trace], ours: &[Trace]) -> Vec<String> {
 }
 
 fn check(map: &str, gametype: &str, kind: &str) {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
+    let fs = vcod_common::testing::game_fs_11();
     check_on(&PROTOCOL_V1, fs, map, gametype, kind);
 }
 
@@ -320,11 +318,12 @@ fn check(map: &str, gametype: &str, kind: &str) {
 /// retail server.
 fn check_on(
     proto: &'static Cod1Wire,
-    fs: vcod_common::pk3::Pk3Fs,
+    fs: Option<vcod_common::pk3::Pk3Fs>,
     map: &str,
     gametype: &str,
     kind: &str,
 ) {
+    let Some(fs) = fs else { return };
     let path = format!(
         "{}/tests/fixtures/playerstate/{map}-{gametype}-{kind}.txt",
         vcod_common::manifest_dir!()
@@ -367,32 +366,6 @@ fn check_on(
         .iter()
         .map(|step| step.iter().map(|s| trace_of(proto, s, s.ms)).collect())
         .collect();
-    // `COMBAT_REPORT=<label>` prints retail's and our trace of that step.
-    if let Ok(label) = std::env::var("COMBAT_REPORT") {
-        for (step, ours) in steps.iter().zip(&mine) {
-            if step.label != label {
-                continue;
-            }
-            for (side, trace) in [("retail", &step.trace), ("ours", ours)] {
-                for t in trace {
-                    println!(
-                        "{side} {kind} {label} {}ms st={:?} ct={:?} state={} anim={} torso={} seq={} frac={:?} spread={:?} delay={:?} view={:?}",
-                        t.ms,
-                        t.server_time,
-                        t.command_time,
-                        t.weaponstate,
-                        t.weap_anim,
-                        t.torso_anim,
-                        t.event_sequence,
-                        t.pos_frac,
-                        t.spread,
-                        t.weapon_delay,
-                        t.viewangles,
-                    );
-                }
-            }
-        }
-    }
     let mut bad = Vec::new();
     for ((step, ours), samples) in steps.iter().zip(&mine).zip(&replayed) {
         assert!(
@@ -652,18 +625,24 @@ fn the_grenade_channels_match_retail_with_the_thrower_knocked_down() {
 /// `advance` walk twice (cod15-protocol-diff.md 9).
 #[test]
 fn the_weapon_channel_matches_retail_on_15_mp_carentan() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check_on(&PROTOCOL_V6, fs, "mp_carentan", "dm", "combat-15-stall");
+    check_on(
+        &PROTOCOL_V6,
+        vcod_common::testing::game_fs_15(),
+        "mp_carentan",
+        "dm",
+        "combat-15-stall",
+    );
 }
 
 /// UO's kar98k under the same script; its stalled `advance` walk turned, so
 /// `idle` opens turned and its first cmd turns back (coduo-diff.md 20).
 #[test]
 fn the_weapon_channel_matches_retail_on_uo_mp_cassino() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check_on(&PROTOCOL_V22, fs, "mp_cassino", "dm", "combat-uo-stall");
+    check_on(
+        &PROTOCOL_V22,
+        vcod_common::testing::uo_fs(),
+        "mp_cassino",
+        "dm",
+        "combat-uo-stall",
+    );
 }

@@ -11,10 +11,9 @@
 //! which pushes `delta_angles` as retail's cap does, and diffs
 //! `delta_angles[1]`, the view yaw and the origin at every snapshot: rebased
 //! on retail's playerstate (its `vLadderVec` included) at each one, and
-//! free-running per phase. `LADDER_REPORT=1` prints every row. Needs
-//! `COD_DIR`; without the paks the replay returns early, and the 1.1
-//! capture replays on a 1.1 install only (docs/research/cod11-mantle.md,
-//! "The ladder yaw cap").
+//! free-running per phase. Needs `COD_DIR`; without the paks the replay
+//! returns early, and the 1.1 capture replays on a 1.1 install only
+//! (docs/research/cod11-mantle.md, "The ladder yaw cap").
 
 use glam::Vec3;
 use std::collections::BTreeMap;
@@ -315,12 +314,8 @@ fn a_climber_looking_away_is_capped_where_retail_caps_him() {
 }
 
 fn check(rows: &[Row]) {
-    let report = std::env::var_os("LADDER_REPORT").is_some();
     let mut worst: BTreeMap<&str, ([f32; 3], [f32; 3])> = BTreeMap::new();
     for r in rows {
-        if report {
-            println!("{r:?}");
-        }
         let w = worst.entry(&r.phase).or_default();
         for i in 0..3 {
             w.0[i] = w.0[i].max(r.rebased[i]);

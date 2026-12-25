@@ -15,8 +15,7 @@
 //! snapshot's roster where the capture logged one; per snapshot of the
 //! shooter its own words (its death and respawn); and the gametype's
 //! PROBE lines. A difference must be named in [`GAPS`] with its section
-//! of docs/research/cod2-killcam.md. Needs `COD2_DIR`; `KILLCAM_REPORT=1`
-//! prints every mismatching row.
+//! of docs/research/cod2-killcam.md. Needs `COD2_DIR`.
 
 use std::rc::Rc;
 
@@ -100,7 +99,7 @@ fn roster_of(clients: &[ClientState2]) -> Roster {
     clients.iter().map(|c| (c.number, c.f)).collect()
 }
 
-fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Vec<(String, String)> {
+fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<(String, String)> {
     let read = |n: &str| std::fs::read_to_string(format!("{FIXTURES}/{n}")).unwrap();
     let shooter = parse(&read(&format!("{name}.txt")));
     let target = parse(&read(&format!("{name}-b.txt")));
@@ -148,9 +147,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Vec<(St
     let mut done = [0i32; 2];
     let mut found: Vec<(String, String)> = Vec::new();
     let mut note = |check: &str, what: String| {
-        if report {
-            eprintln!("  {check}: {what}");
-        }
         found.push((check.to_string(), what));
     };
     for (slot, side) in sides.iter().enumerate() {
@@ -287,9 +283,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Vec<(St
             }
         }
     }
-    if report {
-        eprintln!("  {killcam_frames} killcam frames, replay {start}..{end}");
-    }
     if killcam_frames == 0 {
         note("killcam", "retail's capture holds no killcam".into());
     }
@@ -324,8 +317,7 @@ fn gate(name: &str) {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
-    let report = std::env::var_os("KILLCAM_REPORT").is_some();
-    let found = replay(&Rc::new(fs), name, report);
+    let found = replay(&Rc::new(fs), name);
     let mut counts: std::collections::BTreeMap<&str, usize> = Default::default();
     for (check, _) in &found {
         *counts.entry(check.as_str()).or_default() += 1;

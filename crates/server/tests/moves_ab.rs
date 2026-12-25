@@ -18,9 +18,6 @@
 //! same way. The 1.5 capture is also replayed under 1.1's rules, which it
 //! must fail: that is what shows the gate can tell the two apart.
 //!
-//! `MOVES_REPORT=1` prints every miss, `MOVES_TRACE=<commandTime>` the
-//! prediction cmd by cmd up to that snapshot.
-//!
 //! Needs `COD_DIR`; without the paks it returns early, save the taped
 //! replays at the end (docs/dev/testing.md, "Trace tapes").
 
@@ -350,31 +347,11 @@ fn replay_taped(
         }
         let from_seq = from.ring.seq;
         let mut pred = from;
-        let trace = std::env::var("MOVES_TRACE")
-            .ok()
-            .and_then(|v| v.parse::<i32>().ok())
-            == Some(to.command_time);
         for c in cmds
             .iter()
             .filter(|c| c.server_time > from.command_time && c.server_time <= to.command_time)
         {
             predict::run_cmd(&mut pred, c, &mw, weapons);
-            if trace {
-                println!(
-                    "  st {} sf {:#x} origin {} vel {} ground {} pm_time {} bob {} yaw {} pdir {} da {:?} spread {}",
-                    c.server_time,
-                    pred.ps.ground_surface_flags,
-                    pred.ps.origin,
-                    pred.ps.velocity,
-                    pred.ps.on_ground,
-                    pred.ps.knockback_ms,
-                    pred.ps.bob_cycle,
-                    pred.ps.yaw.to_degrees(),
-                    pred.ps.prone_direction,
-                    pred.delta_angles,
-                    pred.ps.aim_spread_scale
-                );
-            }
         }
         if pred.command_time != to.command_time {
             // The cmd that ended the frame was not captured.
@@ -446,11 +423,6 @@ fn print(name: &str, r: &Report) {
     println!("{name}: {} snapshots compared", r.compared);
     for (field, misses) in &r.misses {
         println!("  {field}: {} wrong, first {}", misses.len(), misses[0]);
-        if std::env::var_os("MOVES_REPORT").is_some() {
-            for m in misses {
-                println!("    {m}");
-            }
-        }
     }
 }
 
@@ -1077,7 +1049,10 @@ fn over(r: &Report, gaps: &[Gap]) -> Vec<String> {
             .collect();
         let listed = gaps.iter().find(|g| g.0 == *field).map_or(&[][..], |g| g.1);
         if cts != listed {
-            out.push(format!("{field} wrong at ct {cts:?}, listed {listed:?}"));
+            out.push(format!(
+                "{field} wrong at ct {cts:?}, listed {listed:?}, first {}",
+                misses[0]
+            ));
         }
     }
     for (field, listed) in gaps {

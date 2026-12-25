@@ -11,8 +11,7 @@
 //! (`mp_foy-uofoot-mount-fires-uo.txt`) holds each `"trigger"` the mount raised:
 //! one per cmd the server ran, which ours has to match.
 //!
-//! `MOUNT_REPORT=1` prints both runs. Needs `COD_DIR` at a UO install;
-//! without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -237,7 +236,7 @@ fn runs(states: &[State]) -> Vec<(State, usize)> {
     fold(&mut all.into_iter().filter(|(_, n)| *n > 1))
 }
 
-/// Both sides' runs, `MOUNT_REPORT=1` printing them, compared: the same
+/// Both sides' runs compared: the same
 /// states in the same order, each about as long (the cmds are retail's, the
 /// snapshot grid is not).
 fn check(spot: (&str, [f32; 2]), tag: &str) {
@@ -247,16 +246,6 @@ fn check(spot: (&str, [f32; 2]), tag: &str) {
     let (retail_states, cmds) = retail(tag);
     let ours_states = ours(spot, &cmds);
     let (retail, ours) = (runs(&retail_states), runs(&ours_states));
-    if std::env::var_os("MOUNT_REPORT").is_some() {
-        for (side, r) in [("retail", &retail), ("ours", &ours)] {
-            for (s, n) in r {
-                println!(
-                    "{} {side} pm_flags {:#x} hint {} val {} x{n}",
-                    spot.0, s.pm_flags, s.hint, s.val
-                );
-            }
-        }
-    }
     let seq = |r: &[(State, usize)]| r.iter().map(|(s, _)| *s).collect::<Vec<_>>();
     assert_eq!(seq(&ours), seq(&retail), "{}", spot.0);
     for ((s, a), (_, b)) in ours.iter().zip(&retail) {

@@ -13,8 +13,6 @@
 //! acknowledged it, and every snapshot has to read what retail's did
 //! (docs/research/cod11-shellshock.md, "Measured").
 //!
-//! `SHOCK_REPORT=1` prints every compared snapshot.
-//!
 //! Needs `COD_DIR`; without the paks the test returns early.
 
 use crate::common;
@@ -40,10 +38,6 @@ struct Snap {
     shock: [i32; 3],
     origin: [f32; 3],
     vel: [f32; 3],
-}
-
-fn report() -> bool {
-    std::env::var("SHOCK_REPORT").is_ok_and(|v| v == "1")
 }
 
 fn kv(line: &str) -> BTreeMap<&str, &str> {
@@ -235,9 +229,6 @@ fn shellshock_fields_and_the_shocked_walk_match_retail() {
             continue;
         };
         compared += 1;
-        if report() {
-            println!("{t} retail {r:?}\n{t} ours   {o:?}");
-        }
         if r.shock != o.shock {
             bad.push(format!("{t}: retail {:?} ours {:?}", r.shock, o.shock));
         }

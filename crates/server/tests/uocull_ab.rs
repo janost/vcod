@@ -11,8 +11,7 @@
 //!
 //! Per step the gate compares the run of distinct entity lists the viewer
 //! was sent, temp entities (the map's ambient sound events) left out.
-//! `UOCULL_REPORT=1` prints both sides. Needs `COD_DIR` at a UO install;
-//! without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 //!
 //! The `snapcull` gates replay `client-probes/probe_snapcull` on
 //! mp_carentan against retail UO's and 1.1d's runs
@@ -164,20 +163,13 @@ fn the_uo_cull_matches_retail_step_for_step() {
     assert_eq!(ridden(&rsn), Some(350), "retail's window");
     assert_eq!(ridden(&osn), ridden(&rsn), "the sounded Panzer's window");
     let (r, o) = (by_step(&rs, &rsn), by_step(&os, &osn));
-    let report = std::env::var_os("UOCULL_REPORT").is_some();
     for name in names {
         let (r, o) = (&r[name], &o[name]);
-        if report {
-            for (side, run) in [("retail", r), ("ours", o)] {
-                for (i, e) in run.iter().enumerate() {
-                    println!(
-                        "{name} {side} {i}: {}",
-                        e.iter().cloned().collect::<Vec<_>>().join(" ")
-                    );
-                }
-            }
-        }
-        assert_eq!(r.len(), o.len(), "{name}: lists in the step");
+        assert_eq!(
+            r.len(),
+            o.len(),
+            "{name}: lists in the step: retail {r:?}, ours {o:?}"
+        );
         for (i, (a, b)) in r.iter().zip(o).enumerate() {
             assert!(
                 a == b,

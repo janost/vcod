@@ -18,7 +18,7 @@
 //! The probe client's cmds are not on the frame grid, so how many land in
 //! one frame differs run to run: the gate compares each frame's first round
 //! and its touch lines exactly, and checks that every later line is an `f`
-//! pair. `TO_REPORT=1` prints both logs.
+//! pair.
 //!
 //! The three items fall onto the floor before the first phase, and each
 //! rests at its sweep's end plus `G_BounceItem`'s random lift, a `rand()`
@@ -161,13 +161,10 @@ fn ours(
 }
 
 /// Ours against one retail log of the probe.
-fn check(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, retail: &str) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire, retail: &str) {
+    let Some(fs) = fs else { return };
     let retail: Vec<String> = retail.lines().map(str::to_string).collect();
     let (ours, lifts) = ours(fs, proto, &rests(&retail));
-    if std::env::var_os("TO_REPORT").is_some() {
-        eprintln!("retail:\n{}\nours:\n{}", retail.join("\n"), ours.join("\n"));
-        eprintln!("lifts {lifts:?}");
-    }
     // Every item lands once, inside its patch's lift range; the log prints
     // to the hundredth, so a lift may read up to 0.005 past either end.
     let (lo, hi) = if proto.transport.version == PROTOCOL_V1.transport.version {
@@ -206,11 +203,8 @@ fn check(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, retail: &str) {
 
 #[test]
 fn the_touch_pass_wakes_its_threads_in_retails_order() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_11(),
         &PROTOCOL_V1,
         include_str!("fixtures/touchorder/mp_pavlov.txt"),
     );
@@ -219,11 +213,8 @@ fn the_touch_pass_wakes_its_threads_in_retails_order() {
 /// Retail 1.5b's run: the same lines as 1.1d's.
 #[test]
 fn the_touch_pass_wakes_its_threads_in_retails_order_on_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_15(),
         &PROTOCOL_V6,
         include_str!("fixtures/touchorder/mp_pavlov-1.5.txt"),
     );
@@ -232,11 +223,8 @@ fn the_touch_pass_wakes_its_threads_in_retails_order_on_1_5() {
 /// Retail UO 1.51b's run: the same lines as 1.1d's.
 #[test]
 fn the_touch_pass_wakes_its_threads_in_retails_order_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::uo_fs(),
         &PROTOCOL_V22,
         include_str!("fixtures/touchorder/mp_pavlov-uo.txt"),
     );
@@ -267,38 +255,27 @@ fn trigqueue(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) -> Vec<Strin
 /// spot, its waiter running after the step; a thread off the frame grid
 /// queues after the rounds, so its entries are handed out next frame, 256
 /// rounds of one.
-fn check_trigqueue(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) {
+fn check_trigqueue(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire) {
+    let Some(fs) = fs else { return };
     let retail: Vec<&str> = include_str!("fixtures/touchorder/trigqueue.txt")
         .lines()
         .filter(|l| l.starts_with("PROBE"))
         .collect();
     let ours = trigqueue(fs, proto);
-    if std::env::var_os("TO_REPORT").is_some() {
-        eprintln!("ours:\n{}", ours.join("\n"));
-    }
     assert_eq!(ours, retail);
 }
 
 #[test]
 fn a_full_trigger_queue_notifies_on_the_spot_on_1_1() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    check_trigqueue(fs, &PROTOCOL_V1);
+    check_trigqueue(vcod_common::testing::game_fs_11(), &PROTOCOL_V1);
 }
 
 #[test]
 fn a_full_trigger_queue_notifies_on_the_spot_on_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check_trigqueue(fs, &PROTOCOL_V6);
+    check_trigqueue(vcod_common::testing::game_fs_15(), &PROTOCOL_V6);
 }
 
 #[test]
 fn a_full_trigger_queue_notifies_on_the_spot_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check_trigqueue(fs, &PROTOCOL_V22);
+    check_trigqueue(vcod_common::testing::uo_fs(), &PROTOCOL_V22);
 }

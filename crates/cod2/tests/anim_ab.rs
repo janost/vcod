@@ -9,7 +9,7 @@
 //! count. A capture made under `RAND_TRACE=1` carries retail's `rand()`
 //! draws, and its clause picks take `BG_AnimScriptEvent`'s in order (each
 //! one consumed: the counts must agree); the others pick the first
-//! command. Needs `COD2_DIR`. `ANIM_REPORT=1` prints every mismatching row.
+//! command. Needs `COD2_DIR`.
 
 use std::cell::Cell;
 
@@ -56,7 +56,6 @@ fn retail_anims_replay_on_vcod_pmove() {
     let Some(fs) = testing::cod2_fs() else {
         return;
     };
-    let report = std::env::var_os("ANIM_REPORT").is_some();
     let table = AnimTable::load(&fs).unwrap();
     let weapon = field_index(&PLAYER_STATE_FIELDS, "weapon");
     let dir = vcod_common::manifest_path!("/tests/fixtures/moves");
@@ -146,17 +145,6 @@ fn retail_anims_replay_on_vcod_pmove() {
                         "row {k} (serverTime {}): ours {a} retail {b}",
                         snap.server_time
                     );
-                    if report {
-                        let named = |v: u32| {
-                            if n.ends_with("Anim") {
-                                let a = table.anims.name((v & 0x1ff) as i32).unwrap_or("?");
-                                format!(" ({a})")
-                            } else {
-                                String::new()
-                            }
-                        };
-                        eprintln!("  {name} {n} {row}{} vs{}", named(a), named(b));
-                    }
                     wrong.entry(n).or_insert((0, row)).0 += 1;
                 }
             }

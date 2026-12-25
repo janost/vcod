@@ -56,15 +56,7 @@ fn ours(
     frames: u32,
     clock_ms: i32,
 ) -> BTreeMap<usize, String> {
-    let sv = server_with(fs, map, gametype, frames, &[], clock_ms);
-    if let Ok(p) = std::env::var("CS_UO_DUMP") {
-        let t: String = (0..2048)
-            .filter(|i| !sv.configstring(*i).is_empty())
-            .map(|i| format!("{i} {}\n", sv.configstring(i)))
-            .collect();
-        std::fs::write(format!("{p}-{map}-{gametype}.txt"), t).unwrap();
-    }
-    table_of(&sv)
+    table_of(&server_with(fs, map, gametype, frames, &[], clock_ms))
 }
 
 /// Every non-empty slot of `sv`'s table.

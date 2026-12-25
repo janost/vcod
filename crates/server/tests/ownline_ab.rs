@@ -147,11 +147,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, capture: &str, cvars: &[(&str, &str)]) -> V
 fn sides(retail: &str, cvars: &[(&str, &str)]) -> Option<(Vec<String>, Vec<String>)> {
     let fs = vcod_common::testing::game_fs_11()?;
     let ours = ours(fs, retail, cvars);
-    if std::env::var_os("OWNLINE_REPORT").is_some() {
-        for l in &ours {
-            eprintln!("{l}");
-        }
-    }
     let done: i64 = retail
         .lines()
         .find_map(|l| l.strip_prefix("PROBE done "))

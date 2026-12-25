@@ -57,7 +57,8 @@ fn spawn_times(log: &[String]) -> Vec<i32> {
         .collect()
 }
 
-fn check(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
+    let Some(fs) = fs else { return };
     let proto = vcod_server::server::install_protocol(&fs);
     let map = "mp_carentan";
     let (mut sv, mut now) = common::Boot {
@@ -112,24 +113,24 @@ fn check(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
 
 #[test]
 fn a_spectator_spawn_runs_a_null_cmd_like_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    check(fs, include_str!("fixtures/specspawn/mp_carentan.txt"));
+    check(
+        vcod_common::testing::game_fs_11(),
+        include_str!("fixtures/specspawn/mp_carentan.txt"),
+    );
 }
 
 #[test]
 fn a_spectator_spawn_runs_the_last_cmd_like_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check(fs, include_str!("fixtures/specspawn/mp_carentan-1.5.txt"));
+    check(
+        vcod_common::testing::game_fs_15(),
+        include_str!("fixtures/specspawn/mp_carentan-1.5.txt"),
+    );
 }
 
 #[test]
 fn a_spectator_spawn_runs_the_last_cmd_like_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check(fs, include_str!("fixtures/specspawn/mp_carentan-uo.txt"));
+    check(
+        vcod_common::testing::uo_fs(),
+        include_str!("fixtures/specspawn/mp_carentan-uo.txt"),
+    );
 }

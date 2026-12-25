@@ -167,7 +167,8 @@ fn ours(proto: &'static Cod1Wire, fs: Pk3Fs, kills: &[usize], timers: bool) -> V
     out
 }
 
-fn check(proto: &'static Cod1Wire, fs: Pk3Fs, fixture: &str) {
+fn check(proto: &'static Cod1Wire, fs: Option<Pk3Fs>, fixture: &str) {
+    let Some(fs) = fs else { return };
     let anims = PlayerAnims::load(&fs).expect("the player anims");
     let retail = retail(fixture, &anims);
     assert!(
@@ -182,12 +183,9 @@ fn check(proto: &'static Cod1Wire, fs: Pk3Fs, fixture: &str) {
 
 #[test]
 fn a_kills_death_frame_matches_11d_by_its_cmds() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check(
         &PROTOCOL_V1,
-        fs,
+        vcod_common::testing::game_fs_11(),
         "playerstate/mp_carentan-dm-hit-target-killcmds.txt",
     );
 }
@@ -195,24 +193,18 @@ fn a_kills_death_frame_matches_11d_by_its_cmds() {
 #[test]
 fn a_kills_death_frame_matches_15b_by_its_cmds() {
     // UO's `main/` is 1.5's, so this one runs at a UO install too.
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check(
         &PROTOCOL_V6,
-        fs,
+        vcod_common::testing::game_fs_15(),
         "playerstate/mp_carentan-dm-hit-target-killcmds-1.5.txt",
     );
 }
 
 #[test]
 fn a_kills_death_frame_matches_uo_by_its_cmds() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check(
         &PROTOCOL_V22,
-        fs,
+        vcod_common::testing::uo_fs(),
         "playerstate/mp_carentan-dm-hit-target-killcmds-uo.txt",
     );
 }
@@ -222,36 +214,27 @@ fn a_kills_death_frame_matches_uo_by_its_cmds() {
 /// down (cod11-combat.md 16.4.1).
 #[test]
 fn a_kills_death_timers_match_11d_by_its_cmds() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check(
         &PROTOCOL_V1,
-        fs,
+        vcod_common::testing::game_fs_11(),
         "playerstate/mp_carentan-dm-hit-target-killtimers.txt",
     );
 }
 
 #[test]
 fn a_kills_death_timers_match_15b_by_its_cmds() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check(
         &PROTOCOL_V6,
-        fs,
+        vcod_common::testing::game_fs_15(),
         "playerstate/mp_carentan-dm-hit-target-killtimers-1.5.txt",
     );
 }
 
 #[test]
 fn a_kills_death_timers_match_uo_by_its_cmds() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check(
         &PROTOCOL_V22,
-        fs,
+        vcod_common::testing::uo_fs(),
         "playerstate/mp_carentan-dm-hit-target-killtimers-uo.txt",
     );
 }

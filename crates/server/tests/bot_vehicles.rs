@@ -203,12 +203,6 @@ fn drives_off_and_gets_out(
             .expect("the vehicle is gone")
             .origin;
         far = far.max((at[0] - veh.origin[0]).hypot(at[1] - veh.origin[1]));
-        if std::env::var("VEH_REPORT").is_ok() && tick % 20 == 0 {
-            eprintln!(
-                "{tick} vehicle {at:?} seat {:?}",
-                sv.bot_body(slot).unwrap().seat
-            );
-        }
         if sv.bot_body(slot).unwrap().seat.is_none() {
             out = Some(tick);
             break;
@@ -579,12 +573,6 @@ fn a_bot_keeps_out_of_a_burning_hull() {
         } else if gone.is_none() {
             gone = Some(tick);
             after_blast = Some(b.health);
-        }
-        if std::env::var("VEH_REPORT").is_ok() && tick % 10 == 0 {
-            eprintln!(
-                "{tick} {:?} health {} burning {burning}",
-                b.origin, b.health
-            );
         }
     }
     let b = sv.bot_body(slot).unwrap();

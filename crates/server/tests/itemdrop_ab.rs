@@ -25,8 +25,6 @@
 //!   with `random` 4, each on retail's frame off the draw its delay reads
 //!   back to, inside the patch's `crandom()` range (items doc 14.3).
 //!
-//! `ITEM_REPORT=1` prints both sides' item lines.
-//!
 //! Needs `COD_DIR`: a 1.1 install runs the 1.1d fixture, a UO one (whose
 //! `main/` is 1.5's) the 1.5b and UO ones; without the paks they return.
 
@@ -165,10 +163,6 @@ impl Patch {
             v >= -k && v < k
         }
     }
-}
-
-fn report() -> bool {
-    std::env::var("ITEM_REPORT").is_ok_and(|v| v == "1")
 }
 
 /// One `ITEM` line, either side's.
@@ -482,12 +476,6 @@ fn flights_land(patch: &Patch) {
                 "{tag}: retail lies at {}, ours at {aligned}",
                 rest.apos.base
             ));
-        }
-        if report() {
-            eprintln!(
-                "{tag}: landed {at} at {origin} lift {lift:.3} angles {aligned} nudges {}",
-                nudges.len()
-            );
         }
     }
     assert!(rows.is_empty(), "{}", rows.join("\n"));
@@ -871,12 +859,6 @@ fn compare_runs(patch: &Patch, retail: &Run, ours: &Run) {
 
     for tag in retail.tags.keys() {
         let (r, o) = (retail.of(tag), ours.of(tag));
-        if report() {
-            eprintln!("{tag} retail:");
-            r.iter().for_each(|l| eprintln!("  {l:?}"));
-            eprintln!("{tag} ours:");
-            o.iter().for_each(|l| eprintln!("  {l:?}"));
-        }
         compare_item(patch, tag, &r, retail.start, &o, ours.start, &mut rows);
     }
     assert!(rows.is_empty(), "{}", rows.join("\n"));
@@ -972,9 +954,6 @@ fn compare_item(
             _ => TOL,
         };
         let off = (a.pos.base - b.pos.base).abs().max_element();
-        if report() && a.pos.tr_type == TR_STATIONARY {
-            eprintln!("{tag} at {rt}: rests {off:.4} off retail, start {start_off:?}");
-        }
         if off > tol {
             rows.push(format!(
                 "{tag} at {rt}: retail at {}, ours at {}",

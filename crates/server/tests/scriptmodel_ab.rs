@@ -18,7 +18,7 @@
 //! the thrower's logged origin. The `surfs` part traces a multi-surface
 //! model where two surfaces meet, on all three builds (combat doc 2.7.1).
 //!
-//! `SM_REPORT=1` prints both logs. The 1.1d tests need `COD_DIR` at a 1.1
+//! The 1.1d tests need `COD_DIR` at a 1.1
 //! install, the 1.5b one at a 1.5 install, the UO ones at a UO one; each
 //! returns early without.
 
@@ -93,17 +93,6 @@ fn probe_lines(text: impl IntoIterator<Item = String>) -> Vec<String> {
         .collect()
 }
 
-fn report(retail: &[String], ours: &[String]) {
-    if std::env::var_os("SM_REPORT").is_some() {
-        for l in ours {
-            eprintln!("ours   {l}");
-        }
-        for l in retail {
-            eprintln!("retail {l}");
-        }
-    }
-}
-
 /// Each `mtrace` line's phase, whether it stopped on the model, its
 /// fraction and surface type.
 fn traces(lines: &[String]) -> Vec<(String, bool, f32, String)> {
@@ -131,7 +120,6 @@ fn traces(lines: &[String]) -> Vec<(String, bool, f32, String)> {
 fn compare_traces(fixture: &str, log: Vec<String>) {
     let retail = probe_lines(fixture.lines().map(str::to_string));
     let ours = probe_lines(log);
-    report(&retail, &ours);
     let (r, o) = (traces(&retail), traces(&ours));
     assert_eq!(r.len(), 4, "{retail:?}");
     assert_eq!(o.len(), r.len(), "{ours:?}");
@@ -195,11 +183,12 @@ fn surf_traces(lines: &[String]) -> Vec<(String, String, bool, f32, [f32; 6])> {
 /// stored bounds, not the one a clip of every triangle would (combat doc
 /// 2.7.1); the world alone meets none.
 fn surfs_gate(
-    fs: vcod_common::pk3::Pk3Fs,
+    fs: Option<vcod_common::pk3::Pk3Fs>,
     proto: &'static vcod_common::net::protocol::Cod1Wire,
     xmodel: &str,
     fixture: &str,
 ) {
+    let Some(fs) = fs else { return };
     let (mut sv, mut now) = common::Boot {
         proto: Some(proto),
         script: Some(SCRIPT),
@@ -210,7 +199,6 @@ fn surfs_gate(
     common::run_alone(&mut sv, &mut now, 3000);
     let retail = probe_lines(fixture.lines().map(str::to_string));
     let ours = probe_lines(sv.script_log().to_vec());
-    report(&retail, &ours);
     let (r, o) = (surf_traces(&retail), surf_traces(&ours));
     assert!(r.len() >= 32, "{retail:?}");
     assert_eq!(o.len(), r.len(), "{ours:?}");
@@ -233,11 +221,8 @@ fn surfs_gate(
 /// The Kübelwagen's 17 bone-framed surfaces on 1.1d.
 #[test]
 fn a_script_model_clips_surface_by_surface() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     surfs_gate(
-        fs,
+        vcod_common::testing::game_fs_11(),
         &PROTOCOL_V1,
         "xmodel/vehicle_german_kubelwagen",
         include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-surfs.txt"),
@@ -247,11 +232,8 @@ fn a_script_model_clips_surface_by_surface() {
 /// The same on 1.5b.
 #[test]
 fn a_script_model_clips_surface_by_surface_on_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     surfs_gate(
-        fs,
+        vcod_common::testing::game_fs_15(),
         &PROTOCOL_V6,
         "xmodel/vehicle_german_kubelwagen",
         include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-surfs.txt"),
@@ -271,10 +253,12 @@ fn a_script_model_clips_surface_by_surface_on_uo() {
             include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-surfs-panzeriv-uo.txt"),
         ),
     ] {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        surfs_gate(fs, &PROTOCOL_V22, xmodel, fixture);
+        surfs_gate(
+            vcod_common::testing::uo_fs(),
+            &PROTOCOL_V22,
+            xmodel,
+            fixture,
+        );
     }
 }
 
@@ -312,7 +296,6 @@ fn a_script_model_stops_rounds_until_deleted_on_uo() {
     let log = ours(fs, "mp_peaks", true, true, 9000);
     let retail = probe_lines(fixture.lines().map(str::to_string));
     let ours = probe_lines(log);
-    report(&retail, &ours);
     let (rt, ot) = (traces(&retail), traces(&ours));
     assert_eq!(rt.len(), ot.len(), "{ours:?}");
     for (r, o) in rt.iter().zip(&ot) {
@@ -795,7 +778,6 @@ fn a_script_model_stops_rounds_until_deleted() {
     let fixture = include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-rounds.txt");
     let retail = probe_lines(fixture.lines().map(str::to_string));
     let ours = probe_lines(ours_pair("rounds", false, 9000));
-    report(&retail, &ours);
     let (r, o) = (target_phases(&retail), target_phases(&ours));
     assert_eq!((r[0], r[1]), (0, 0), "retail's barrel let rounds by: {r:?}");
     assert_eq!((o[0], o[1]), (0, 0), "ours' barrel let rounds by: {o:?}");
@@ -841,7 +823,6 @@ fn throws(lines: &[String]) -> (Vec<Vec<[f32; 3]>>, Vec<(String, i32)>) {
 fn compare_throws(fixture: &str, ours: Vec<String>) {
     let retail = probe_lines(fixture.lines().map(str::to_string));
     let ours = probe_lines(ours);
-    report(&retail, &ours);
     let (rp, op) = (throws(&retail).0, throws(&ours).0);
     assert_eq!(rp.len(), 2, "{retail:?}");
     assert_eq!(op.len(), rp.len(), "{ours:?}");
@@ -911,7 +892,6 @@ fn grenade_like_retail(fixture: &str, part: &str) -> Option<Vec<String>> {
         .filter(|l| !l.contains(" etype 0 "))
         .map(str::to_string)
         .collect();
-    report(&retail, &ours);
     let (r, o) = (missile_grounds(&retail), missile_grounds(&ours));
     assert_eq!((r.len(), o.len()), (2, 2), "{o:?}");
     for g in 0..2 {
@@ -1047,11 +1027,7 @@ fn prone_cmds_gate(map: &str, yaw: f32, fixture: &str) {
         .filter(|l| !l.contains(" etype 0 "))
         .map(str::to_string)
         .collect();
-    report(&retail, &ours);
     let (r, o) = (missile_grounds(&retail), missile_grounds(&ours));
-    if std::env::var_os("SM_REPORT").is_some() {
-        eprintln!("retail {r:?}\nours   {o:?}");
-    }
     assert_eq!((r.len(), o.len()), (2, 2), "{map}: {o:?}");
     let off = |a: [f32; 3], b: [f32; 3]| {
         (0..3)
@@ -1081,11 +1057,8 @@ fn prone_cmds_gate(map: &str, yaw: f32, fixture: &str) {
 /// install.
 #[test]
 fn a_frag_rolls_up_terrain_like_retail_on_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     compare_rolls(
-        fs,
+        vcod_common::testing::game_fs_15(),
         include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-roll-1.5.txt"),
     );
 }
@@ -1094,11 +1067,8 @@ fn a_frag_rolls_up_terrain_like_retail_on_15() {
 /// the grade at UO's 0.4 of the reflection (cod11-combat.md 12.4).
 #[test]
 fn a_frag_strikes_a_prone_body_on_a_grade_like_retail_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     compare_rolls(
-        fs,
+        vcod_common::testing::uo_fs(),
         include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-roll-uo-cmds.txt"),
     );
 }
@@ -1106,7 +1076,8 @@ fn a_frag_strikes_a_prone_body_on_a_grade_like_retail_on_uo() {
 /// The prone part on mp_brecourt against `fixture`: each frag's distinct
 /// snapshot states up to its explode (`trType`, base bits, ground)
 /// retail's, in order.
-fn compare_rolls(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
+fn compare_rolls(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
+    let Some(fs) = fs else { return };
     // Ours logs a missile until its explode.
     let retail: Vec<String> = fixture
         .lines()
@@ -1124,7 +1095,6 @@ fn compare_rolls(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
         Some(landed(fixture)),
         fixture.contains("target CMDS").then_some(fixture),
     );
-    report(&retail, &ours);
     let (r, o) = (missile_grounds(&retail), missile_grounds(&ours));
     assert_eq!(r.len(), 2);
     assert_eq!(o.len(), r.len(), "{o:?}");
@@ -1164,11 +1134,8 @@ fn shooter_origins(lines: &[String]) -> Vec<[f32; 3]> {
 /// retail's ground (12.6). Runs only with `COD_DIR` at a 1.5 install.
 #[test]
 fn a_frag_leaves_15s_untruncated_muzzle() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     compare_throw_starts(
-        fs,
+        vcod_common::testing::game_fs_15(),
         include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-throw-1.5.txt"),
     );
 }
@@ -1228,11 +1195,7 @@ fn prone_back_gate(fs: vcod_common::pk3::Pk3Fs, fixture: &str, rests: bool) {
         .filter(|l| !l.contains(" etype 0 "))
         .map(str::to_string)
         .collect();
-    report(&retail, &ours);
     let (r, o) = (missile_grounds(&retail), missile_grounds(&ours));
-    if std::env::var_os("SM_REPORT").is_some() {
-        eprintln!("retail {r:?}\nours   {o:?}");
-    }
     assert_eq!((r.len(), o.len()), (2, 2), "{o:?}");
     // How many float steps apart two bases lie, the worst axis.
     let off = |a: [f32; 3], b: [f32; 3]| {
@@ -1298,26 +1261,14 @@ fn prone_back_gate(fs: vcod_common::pk3::Pk3Fs, fixture: &str, rests: bool) {
             }
         }
     }
-    if std::env::var_os("SM_REPORT").is_some() {
-        let worst = r[0]
-            .iter()
-            .chain(&r[1])
-            .zip(o[0].iter().chain(&o[1]))
-            .map(|(a, b)| off(a.1, b.1))
-            .max();
-        eprintln!("worst {worst:?} steps");
-    }
 }
 
 /// [`a_frag_leaves_15s_untruncated_muzzle`] on United Offensive 1.51b.
 /// Runs only with `COD_DIR` at a UO install.
 #[test]
 fn a_frag_leaves_uos_untruncated_muzzle() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     compare_throw_starts(
-        fs,
+        vcod_common::testing::uo_fs(),
         include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-throw-uo.txt"),
     );
 }
@@ -1339,7 +1290,8 @@ fn thrower_lines(lines: &[String]) -> Vec<([f32; 3], [f32; 3])> {
 /// on the spawn point under retail's first `PROBE thrower` line: every
 /// frame of his first second on retail's float, both frags' first base on
 /// retail's (each side's his origin plus 60), and where each comes to rest.
-fn compare_throw_starts(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
+fn compare_throw_starts(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
+    let Some(fs) = fs else { return };
     let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
     let rt = thrower_lines(&retail);
     let landed = rt.first().expect("a PROBE thrower line").0;
@@ -1353,11 +1305,7 @@ fn compare_throw_starts(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
         Some(landed),
         None,
     );
-    report(&retail, &ours);
     let (r, o) = (missile_grounds(&retail), missile_grounds(&ours));
-    if std::env::var_os("SM_REPORT").is_some() {
-        eprintln!("retail {r:?}\nours   {o:?}");
-    }
     // The origins print at six significant digits, the offsets at six too.
     let near = |a: [f32; 3], b: [f32; 3], d: f32| (0..3).all(|i| (a[i] - b[i]).abs() <= d);
     let ot = thrower_lines(&ours);
