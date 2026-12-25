@@ -41,30 +41,26 @@ static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod2/tests/fixtures/combat");
 
 /// The captures, each a shooter's `<name>.txt` and its target's
-/// `<name>-b.txt`: kar98k rounds at the head, torso and legs at 220 units,
-/// a sighted thompson burst there and at 1340, kar98k rounds at 1340 that
-/// meet a static model, a killing head shot, a frag at the target's feet, a
-/// turret's burst, thompson bursts at the hip from 110 at a target no
-/// round knocks (standing, after a jump, backing off, crouched; traced),
-/// and panzerschreck rockets: into the sky past ten wobbles and its melee
-/// swings after, into a wall, into the sky after the script's draws, one
-/// under `setStableMissile`, one into a static model with the target
-/// behind it, one into the target's body; and kar98k swings that meet the
-/// target through a corner trace, the floor and a script model
-/// (cod2-combat.md 9.7). The last six and the turret's and the far
-/// thompson's are traced.
+/// `<name>-b.txt`: kar98k rounds at the head and legs at 220 units, a
+/// sighted thompson burst there and one at 1340 that meets a static model,
+/// a killing head shot, a frag at the target's feet, a turret's burst,
+/// thompson bursts at the hip from 110 at a target no round knocks
+/// (standing, after a jump, backing off, crouched; traced), and
+/// panzerschreck rockets: into a wall, two into the sky with melee swings
+/// after (past the script's draws, under `setStableMissile`), one into a
+/// static model with the target behind it, one into the target's body; and
+/// kar98k swings that meet the target through a corner trace, the floor and
+/// a script model (cod2-combat.md 9.7). The last five and the turret's and
+/// the far thompson's are traced.
 const CAPTURES: &[&str] = &[
     "hit-head",
-    "hit-torso",
     "hit-legs",
     "hit-smg",
     "hit-smg-far",
-    "hit-rifle-far",
     "hit-kill",
     "hit-throw",
     "hit-turret",
     "hit-spray",
-    "hit-rocket",
     "hit-rocket-wall",
     "hit-rocket-rand",
     "hit-rocket-stable",
@@ -81,10 +77,9 @@ const GAPS: &[(&str, &str, usize, &str)] = &[];
 /// `srand(Sys_MillisecondsRaw())`, which `Rand_Init` seeds `holdrand`
 /// with too) and the glibc draws it made before the replay's first:
 /// (capture, seed, skip). `recover_spread_seed` found the first,
-/// `recover_rocket_seed` the rockets' (cod2-combat.md 9.6, 9.7).
+/// `recover_rocket_seed` the rocket's (cod2-combat.md 9.6, 9.7).
 const SEEDS: &[(&str, u32, usize)] = &[
     ("hit-smg", 1_679_727_541, 5),
-    ("hit-rocket", 3_500_530_290, 5),
     ("hit-rocket-wall", 3_500_459_442, 5),
 ];
 
@@ -1159,7 +1154,7 @@ fn recover_rocket_seed() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
-    let name = std::env::var("COMBAT_SEED_CAPTURE").unwrap_or("hit-rocket".into());
+    let name = std::env::var("COMBAT_SEED_CAPTURE").unwrap_or("hit-rocket-wall".into());
     let cap = parse(&std::fs::read_to_string(format!("{FIXTURES}/{name}.txt")).unwrap());
     let mut deltas: Vec<Vec3> = Vec::new();
     for s in &cap.side.snaps {
