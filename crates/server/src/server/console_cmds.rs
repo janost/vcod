@@ -846,12 +846,13 @@ impl Server {
         out
     }
 
-    /// `Com_Printf`: the log, and the rcon reply when one is being collected.
+    /// `Com_Printf`: the rcon reply alone while one is collected (cod_lnxded 0x806b53e),
+    /// else the log.
     pub(super) fn print(&mut self, msg: &str) {
-        if let Some(r) = self.game.redirect.as_mut() {
-            r.print(msg);
+        match self.game.redirect.as_mut() {
+            Some(r) => r.print(msg),
+            None => log::info!("{}", msg.trim_end()),
         }
-        log::info!("{}", msg.trim_end());
     }
 }
 

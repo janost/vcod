@@ -4,6 +4,7 @@
 //! one game does a constant of [`Bare`]. The refusals' texts are each game's
 //! own tests.
 
+use std::cell::RefCell;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
@@ -605,6 +606,8 @@ fn challenge_argument<P: Bare>() {
 }
 
 fn rcon_window<P: Bare>() {
+    let _ = log::set_logger(&ToThread);
+    log::set_max_level(log::LevelFilter::Info);
     let [cvar, unset, wrong] = P::RCON;
     let mut r = Rig::<P>::new(4, &[]);
     let from = lan(1, 5000);
@@ -630,6 +633,40 @@ fn rcon_window<P: Bare>() {
             "{line:?}"
         );
     }
+
+    r.join(lan(2, 5001));
+    let ui = "userinfo \"\\name\\joe\\password\\s3cret\"";
+    r.player(lan(2, 5001)).command(ui);
+    r.play(500);
+    LOGGED.take();
+    let reply = r.ask(from, "rcon pw dumpuser joe");
+    assert!(reply.contains("s3cret"), "{reply:?}");
+    let log = LOGGED.take();
+    assert!(
+        log.contains("dumpuser joe") && !log.contains("s3cret"),
+        "{log}"
+    );
+    r.sv.core.console.push_back("dumpuser joe".into());
+    r.tick();
+    let log = LOGGED.take();
+    assert!(log.contains("s3cret"), "the server's own console: {log:?}");
+}
+
+thread_local! {
+    /// What this test's thread logged at `info` and above.
+    static LOGGED: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+struct ToThread;
+
+impl log::Log for ToThread {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record) {
+        LOGGED.with_borrow_mut(|l| *l += &format!("{}\n", record.args()));
+    }
+    fn flush(&self) {}
 }
 
 /// Past 1023 bytes a client's command buffer cuts a `d`, and his messages
