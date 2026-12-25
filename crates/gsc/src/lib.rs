@@ -1,11 +1,7 @@
-//! A virtual machine for Call of Duty 1.1 script (`.gsc`), and CoD2 1.3's
-//! and CoD4 1.7's dialects of it.
-//!
-//! Language surface and the evidence behind it:
-//! docs/research/cod11-gsc-language.md; CoD2's changes,
-//! docs/research/cod2-gsc-diff.md section 3. What the interpreter does
-//! for speed, and the numbers: docs/research/cod4-server-frame.md 9 ("The
-//! spawn wave"); `tests/bench.rs` is its microbench.
+//! A virtual machine for Call of Duty 1.1 script (`.gsc`), and CoD2 1.3's and CoD4 1.7's dialects
+//! of it: docs/research/cod11-gsc-language.md; CoD2's changes,
+//! docs/research/cod2-gsc-diff.md section 3; the interpreter's speed,
+//! docs/research/cod4-server-frame.md 9 and `tests/bench.rs`.
 
 #![forbid(unsafe_code)]
 

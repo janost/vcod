@@ -97,10 +97,8 @@ pub enum Expr {
     Cast(Cast, Box<Expr>),
 }
 
-/// A `case` label, or `default`, which is not a value test but a fallback:
-/// its position among the arms is semantically load-bearing exactly like a
-/// `case`'s, since a subject that matches nothing falls into `default`
-/// wherever it lexically sits and keeps falling through from there.
+/// `default` keeps its place among the arms: a subject that matches nothing enters there and falls
+/// through as from a `case`.
 #[derive(Clone, PartialEq, Debug)]
 pub enum ArmLabel {
     Case(Expr),

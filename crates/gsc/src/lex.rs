@@ -193,9 +193,7 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    // Whitespace, `//` and `/* */` comments, and `/# #/` developer blocks,
-    // repeated until none remain. Developer blocks are dropped whole, as a
-    // release engine drops them.
+    // `/# #/` developer blocks are dropped whole, as a release engine drops them.
     fn skip_trivia(&mut self) -> Result<(), LexError> {
         loop {
             match (self.peek(), self.peek_at(1)) {
@@ -253,9 +251,7 @@ impl<'a> Lexer<'a> {
         Ok(())
     }
 
-    // Reads a `"`-delimited string starting at the opening quote, handling
-    // `\\`, `\"` and `\n` escapes. Any other `\x` is not a defined escape
-    // and keeps both bytes.
+    // Handles `\\`, `\"` and `\n`; any other `\x` keeps both bytes.
     fn read_string(&mut self) -> Result<String, LexError> {
         let open_line = self.line;
         self.i += 1; // opening quote
@@ -284,9 +280,8 @@ impl<'a> Lexer<'a> {
                             out.push(b'\n');
                             self.i += 1;
                         }
-                        // Any other `\x` is not a defined escape: keep both
-                        // bytes, so a diagnostic string quoting a script
-                        // path like `\shared::` does not lose the `\`.
+                        // A diagnostic string that quotes a script path like `\shared::` keeps its
+                        // `\`.
                         Some(other) => {
                             out.push(b'\\');
                             out.push(other);
@@ -294,9 +289,8 @@ impl<'a> Lexer<'a> {
                         }
                     }
                 }
-                // CoD2's compiler refuses a line break inside a string:
-                // `bad token '"'` at the opening quote (VERIFIED live,
-                // `cod2_lnxded` 1.3, cod2-gsc-diff.md 3.5).
+                // CoD2's compiler refuses a line break inside a string: `bad token '"'` at the
+                // opening quote (cod2-gsc-diff.md 3.5).
                 Some(b'\n') if self.dialect.cod2_family() => {
                     return Err(self.err(open_line, "bad token '\"': a line break in a string"));
                 }
@@ -348,12 +342,8 @@ impl<'a> Lexer<'a> {
         if has_dot {
             return Tok::Float(text.parse().expect("well-formed float literal"));
         }
-        // A literal past i32::MAX (maps/carride.gsc:1606,
-        // maps/redsquare.gsc:1547 both use one as an effectively-infinite
-        // sentinel) saturates rather than erroring or widening to a float,
-        // which is what retail does: `-2147483648` is `-2147483647` there,
-        // magnitude clamped before the unary minus
-        // (tests/fixtures/semantics/retail-captures.txt, `# probe_lexer`).
+        // Past i32::MAX it saturates, as on retail: `-2147483648` is `-2147483647` there
+        // (`probe_lexer`).
         Tok::Int(text.parse().unwrap_or(i32::MAX))
     }
 
@@ -471,11 +461,8 @@ impl<'a> Lexer<'a> {
                 Tok::Localized(self.read_string()?)
             } else if c == b'%' {
                 self.i += 1;
-                // `%name` is an animation reference, but retail also accepts
-                // the tight `i%count` spelling of modulo
-                // (tests/fixtures/semantics/retail-captures.txt,
-                // `# probe_lexer`), so a `%` that follows something able to
-                // end an expression is the operator.
+                // Retail also accepts the tight `i%count` for modulo (`probe_lexer`), so a `%`
+                // after something able to end an expression is the operator.
                 if matches!(self.peek(), Some(c2) if is_ident_start(c2))
                     && !ends_an_expression(out.last().map(|s| &s.tok))
                 {
@@ -526,8 +513,6 @@ mod tests {
         lex(src).unwrap().into_iter().map(|s| s.tok).collect()
     }
 
-    /// Columns count from the line's start, and a megabyte on one line
-    /// lexes in one pass.
     #[test]
     fn columns_are_found_in_one_pass() {
         let cols: Vec<_> = lex("ab cd\n  ef /* x\n */ g")
@@ -543,9 +528,7 @@ mod tests {
         assert!(took < std::time::Duration::from_secs(2), "{took:?}");
     }
 
-    /// `true` and `false` are the integers 1 and 0, and only in lowercase:
-    /// `probe_bool` measured `TRUE` reading back undefined on retail, which
-    /// is what an unassigned local reads as.
+    /// `probe_bool` measured `TRUE` reading back undefined on retail.
     #[test]
     fn bool_literals_are_ints_and_case_sensitive() {
         assert_eq!(toks("true false"), vec![Tok::Int(1), Tok::Int(0), Tok::Eof]);
@@ -580,9 +563,6 @@ mod tests {
         assert_eq!(toks(r#""a\nb""#), vec![Tok::Str("a\nb".into()), Tok::Eof]);
     }
 
-    // Diagnostic strings quote script paths like `\shared::`; an escape
-    // outside {\\, \", \n} is not defined, so both bytes are kept rather
-    // than silently dropping the backslash.
     #[test]
     fn unrecognized_escapes_keep_the_backslash() {
         assert_eq!(toks(r#""a\sb""#), vec![Tok::Str("a\\sb".into()), Tok::Eof]);
@@ -641,11 +621,7 @@ mod tests {
         assert!(lex(src).is_ok());
     }
 
-    // A literal past i32::MAX must not panic the lexer, and two stock
-    // scripts genuinely ship one as an effectively-infinite sentinel value
-    // (maps/carride.gsc:1606, maps/redsquare.gsc:1547). It saturates at
-    // i32::MAX, which is how retail reaches -2147483647 for `-2147483648`
-    // (tests/fixtures/semantics/retail-captures.txt, `# probe_lexer`).
+    // `probe_lexer`. Two stock scripts use one as an endless value.
     #[test]
     fn an_oversized_int_literal_saturates_at_i32_max() {
         assert_eq!(toks("99999999999"), vec![Tok::Int(i32::MAX), Tok::Eof]);
@@ -656,10 +632,7 @@ mod tests {
         assert_eq!(t, vec![Tok::Int(i32::MAX), Tok::Eof]);
     }
 
-    /// Retail accepts the tight `i%count` spelling of modulo, so `%` before
-    /// an identifier is an animation reference only where an operand cannot
-    /// already have ended (tests/fixtures/semantics/retail-captures.txt,
-    /// `# probe_lexer`).
+    /// `probe_lexer`.
     #[test]
     fn a_tight_modulo_lexes_as_modulo_and_an_anim_reference_still_lexes() {
         assert_eq!(

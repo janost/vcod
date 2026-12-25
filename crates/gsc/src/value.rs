@@ -3,12 +3,9 @@
 use crate::atom::{Atom, Interner};
 use crate::vm::ErrorKind;
 
-/// A host object: `.0` is its slot number, `.1` the generation the host
-/// stamped the slot with when it handed this handle out. A host bumps a
-/// slot's generation when it frees the object, so a handle kept past the
-/// free never equals, and never reaches, whatever takes the slot next; it
-/// only equals copies of itself, which is what retail's dead entity does
-/// (tests/fixtures/semantics/retail-captures.txt, `# probe_stale_handle`).
+/// A host object: slot number, then the generation the host stamped the slot with. The host bumps
+/// it when it frees the object, so a handle kept past the free equals only copies of itself, as
+/// retail's dead entity does (`probe_stale_handle`).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct EntId(pub u32, pub u32);
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -83,13 +80,9 @@ impl Value {
     }
 }
 
-/// How a value reads when concatenated onto a string or compared against
-/// one. Measured against retail in
-/// tests/fixtures/semantics/retail-captures.txt (`# probe_concat`,
-/// `# probe_concat_vec`); CoD2's vector form is its `SL_GetStringForVector`
-/// (lnxded 0x8079f00, `(%g, %g, %g)`), which the combat captures' `PROBE`
-/// lines print (cod2-gsc-diff.md). `None` for a value retail refuses to render,
-/// which the caller turns into an error.
+/// How a value reads when joined onto a string or compared against one (`probe_concat`,
+/// `probe_concat_vec`); CoD2's vector form is `SL_GetStringForVector` (lnxded 0x8079f00,
+/// `(%g, %g, %g)`, cod2-gsc-diff.md). `None` for a value retail refuses to render.
 pub fn format_number(v: Value, interner: &Interner) -> Option<String> {
     match v {
         Value::Int(i) => Some(i.to_string()),
@@ -141,10 +134,7 @@ pub fn format_g(f: f32) -> String {
 mod tests {
     use super::*;
 
-    /// Retail gives a boolean reading to numbers and nothing else; every
-    /// other type is a fatal `cannot cast X to bool`
-    /// (tests/fixtures/semantics/retail-captures.txt, the `# probe_truthy*`
-    /// groups).
+    /// Any other type is a fatal `cannot cast X to bool` (the `probe_truthy*` captures).
     #[test]
     fn only_numbers_have_a_boolean_reading() {
         assert_eq!(Value::Int(0).as_bool(), Ok(false));
@@ -166,8 +156,6 @@ mod tests {
         assert!(Value::Entity(EntId(0, 0)).as_bool().is_err());
     }
 
-    /// The edges either side of the measured values: six significant
-    /// digits, a dropped trailing point, and the sign carried through.
     #[test]
     fn format_g_rounds_to_six_significant_digits() {
         let i = Interner::default();

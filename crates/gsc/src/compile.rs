@@ -1,11 +1,8 @@
-//! Lowers a parsed `ast::File` to per-function bytecode.
-//!
-//! Calling convention for `Op::Call`/`Op::CallBuiltin`/`Op::CallPtr`: the
-//! receiver (if `has_recv`) is pushed first, then each argument in order,
-//! then (for `CallPtr` only) the function-pointer value itself, on top.
-//! Every call op leaves exactly one value on the stack, including
-//! `waittill`/`notify`/`endon`, which push a synthetic `undefined` after
-//! their dedicated op so statement-level code can pop it uniformly.
+//! Lowers a parsed `ast::File` to per-function bytecode. For
+//! `Op::Call`/`Op::CallBuiltin`/`Op::CallPtr` the receiver (if `has_recv`) is pushed first, then
+//! the arguments in order, then (for `CallPtr` only) the function pointer. Every call op leaves
+//! exactly one value; `waittill`/`notify`/`endon` push an `undefined` after their op, so
+//! statement-level code pops them alike.
 
 use std::collections::{HashMap, HashSet};
 
@@ -51,10 +48,8 @@ impl Default for CompileOptions<'static> {
     }
 }
 
-/// Compiles every function in `file` as CoD 1.1 script. `path` is this
-/// file's canonical script path, interned once and used both as
-/// `Function::file` and to resolve calls and `::name` pointers back into
-/// this file.
+/// Compiles every function in `file` as CoD 1.1 script. `path` is this file's canonical script
+/// path, which `::name` pointers and local calls resolve to.
 pub fn compile_file(
     file: &ast::File,
     path: &str,
@@ -71,9 +66,8 @@ pub fn compile_file_with(
     opts: &CompileOptions,
 ) -> Result<Vec<Function>, CompileError> {
     let file_atom = interner.intern_folded(path);
-    // The AST does not track which `#using_animtree` was active at each
-    // function's lexical position, so a bare `#animtree` resolves against
-    // the last directive in the file. No stock MP script reads it back.
+    // A bare `#animtree` resolves against the last `#using_animtree` in the file, wherever it
+    // stands. No stock MP script reads it back.
     let animtree = file.animtrees.last().map(|s| interner.intern_folded(s));
 
     let mut local_funcs = HashSet::new();
@@ -113,9 +107,7 @@ pub fn compile_file_with(
                 line: f.line,
                 col: 0,
             },
-            // Seeded from the function's declaration line; compile_stmt
-            // overwrites it with each statement's own line before that
-            // statement emits anything.
+            // The declaration's line until `compile_stmt` sets each statement's own.
             cur_line: f.line,
             break_stack: Vec::new(),
             continue_stack: Vec::new(),
@@ -126,10 +118,8 @@ pub fn compile_file_with(
     Ok(out)
 }
 
-/// CoD2's include pass: every function an `#include`d file defines,
-/// folded name to that file, for the unqualified calls the file's own
-/// functions and the builtins leave. Not transitive: an included file's own
-/// includes stay its own (cod2-gsc-diff.md 3.1).
+/// CoD2's include pass: every function an `#include`d file defines, for the unqualified calls the
+/// file's own functions and the builtins leave. Not transitive (cod2-gsc-diff.md 3.1).
 fn link_includes(
     file: &ast::File,
     path: &str,
@@ -152,9 +142,8 @@ fn link_includes(
         let inc_atom = interner.intern_folded(&inc.path);
         for name in funcs {
             let atom = interner.intern_folded(&name);
-            // Retail's message names the including file, at the
-            // `#include` line (`probe_c2d`). Two includes defining one name
-            // meet the same `LinkThread` check (INFERRED).
+            // Retail's message names the including file, at the `#include` line (`probe_c2d`). That
+            // two includes defining one name fail alike is not measured.
             if local_funcs.contains(&atom) || included.insert(atom, inc_atom).is_some() {
                 return Err(err(format!(
                     "function '{name}' already defined in '{path}.gsc'"
@@ -245,19 +234,8 @@ impl<'a> Compiler<'a> {
         Ok(slot)
     }
 
-    /// Allocates a parameter's slot. Unlike `local_slot`, this always
-    /// allocates a fresh slot rather than reusing one for a repeated name:
-    /// `make_frame` binds call arguments to `locals[0..params]` purely by
-    /// position, so every formal parameter needs its own slot regardless of
-    /// its name, or the argument count and the slot count disagree.
-    ///
-    /// A repeated name (`m(nTarget, eMG42, nGunner, nTarget)`, shipped in
-    /// `maps/redsquare.gsc`) still gets a slot per occurrence; re-inserting
-    /// the name maps every later body reference to the *last* parameter
-    /// that declared it, so an earlier same-named parameter's slot is
-    /// filled but unreachable by name. This was rejected as a compile error
-    /// until the census found this file, which the retail engine plainly
-    /// accepts.
+    /// A new slot even for a repeated name: arguments bind by position (`make_frame`). The last one
+    /// owns the name (`maps/redsquare.gsc`).
     fn declare_param(&mut self, name: &str) -> Result<(), CompileError> {
         let folded = name.to_ascii_lowercase();
         let slot = self.next_slot()?;
@@ -278,12 +256,8 @@ impl<'a> Compiler<'a> {
         }
         let params = u8::try_from(def.params.len()).map_err(|_| self.err("too many parameters"))?;
         self.compile_block(&def.body)?;
-        // Every function returns. A jump already patched to land just past
-        // the body (e.g. an `if` with no `else`, ending in `return`) relies
-        // on this instruction actually being there, so the rule has to be
-        // syntactic (the AST's last statement, not whichever op happened
-        // to be emitted last), or such a jump lands one past the end of
-        // `code`.
+        // Judged on the source's last statement, not on the last op: a jump may land just past the
+        // body.
         let last_is_return = matches!(
             def.body.last(),
             Some(Stmt {
@@ -373,9 +347,8 @@ impl<'a> Compiler<'a> {
                 let slot = self.local_slot(name)?;
                 self.emit(Op::StoreLocal(slot));
             }
-            // The value runs before the target is read, so a value that
-            // replaces the target's object or array writes into the new
-            // one (`probe_assign_order` on 1.1d, 1.5b and UO).
+            // The value runs before the target is read: one that replaces the target's object or
+            // array writes into the new one (`probe_assign_order`).
             Expr::Field(obj, name) => {
                 self.check_object(obj)?;
                 self.compile_expr(value)?;
@@ -383,10 +356,8 @@ impl<'a> Compiler<'a> {
                 let a = self.interner.intern_folded(name);
                 self.emit(Op::StoreField(a));
             }
-            // The literal `undefined` clears the key, and an unset local
-            // under it is not vivified: `c[5] = undefined` there is fatal
-            // on 1.1d and CoD2 1.3 (`probe_undef_into_unset`). A field or
-            // element target under it is unmeasured and still vivifies.
+            // The literal `undefined` clears the key, and an unset local under it is not vivified,
+            // a fatal error (`probe_undef_into_unset`); not measured under a field or element.
             Expr::Index(obj, idx) if matches!(value, Expr::Undefined) => {
                 self.check_index_write(obj)?;
                 match &**obj {
@@ -411,15 +382,9 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    /// Compiles the object half of an index-assignment target so that an
-    /// `Undefined` value there auto-vivifies into a new array instead of
-    /// making `StoreIndex` fail (measured,
-    /// tests/fixtures/semantics/retail-captures.txt `# probe_autoviv`).
-    /// Only recurses through the shapes that have somewhere to write the
-    /// new array back to: a local slot, a struct/entity field, or another
-    /// array's element; anything else (a call result, `self`, `level`, ...)
-    /// compiles as a plain value and leans on `StoreIndex`'s existing
-    /// not-an-array error.
+    /// The array of an index write. A local, a field or an element is created when undefined
+    /// (`probe_autoviv`); anything else has nowhere to write the new array back to and leaves the
+    /// error to `StoreIndex`.
     fn compile_ensure_array(&mut self, obj: &Expr) -> Result<(), CompileError> {
         match obj {
             Expr::Local(name) => {
@@ -453,11 +418,9 @@ impl<'a> Compiler<'a> {
         }
     }
 
-    /// A bracket write on `self`, `level` or `anim`: CoD1 refuses one as
-    /// `not an array, string, or vector` (`probe_level_bracket`, 1.1d, 1.5b
-    /// and UO), CoD2 as `not an lvalue` (`probe_c2k`, `probe_c2m`). A
-    /// bracket read compiles in both and fails at run time (cod2-gsc-diff.md
-    /// 3.4; `probe_level_bracket_read`).
+    /// A bracket write on `self`, `level` or `anim` fails: on CoD1
+    /// `not an array, string, or vector` (`probe_level_bracket`), on CoD2 `not an lvalue`
+    /// (`probe_c2k`, `probe_c2m`). A read compiles and fails at run time (cod2-gsc-diff.md 3.4).
     fn check_index_write(&self, obj: &Expr) -> Result<(), CompileError> {
         match obj {
             Expr::SelfRef | Expr::LevelRef | Expr::AnimRef if self.dialect.cod2_family() => {
@@ -529,9 +492,7 @@ impl<'a> Compiler<'a> {
         Ok(())
     }
 
-    // Body first, then the condition, then a backward `JumpIfTrue` to the
-    // body's start, so the body always runs once. `continue` targets the
-    // condition, not the top of the body.
+    // `continue` targets the condition, not the top of the body.
     fn compile_do_while(&mut self, body: &[Stmt], cond: &Expr) -> Result<(), CompileError> {
         let body_start = self.code.len() as u32;
         self.break_stack.push(Vec::new());
@@ -667,9 +628,8 @@ impl<'a> Compiler<'a> {
             Expr::Undefined => self.push_const(Value::Undefined)?,
             Expr::Int(n) => self.push_const(Value::Int(*n))?,
             Expr::Float(f) => self.push_const(Value::Float(*f))?,
-            // A string value keeps its exact spelling; only identifier-role
-            // names fold (atom.rs). `&"..."` is a display string too, but
-            // `%anim` is a bare identifier token, so it folds with the rest.
+            // `&"..."` keeps its exact spelling as a string does; `%anim` is a bare identifier
+            // token, so it folds.
             Expr::Str(s) => {
                 let a = self.interner.intern_exact(s);
                 self.push_const(Value::String(a))?;
@@ -826,9 +786,7 @@ impl<'a> Compiler<'a> {
         args: &[Expr],
         threaded: bool,
     ) -> Result<(), CompileError> {
-        // `waittill`, `notify` and `endon` are recognised by name at the
-        // call site and compile to their dedicated ops instead of a normal
-        // call, no matter what they resolve to as a function.
+        // Recognised by name at the call site, whatever they resolve to as a function.
         if let CallTarget::Name(name) = target {
             match name.to_ascii_lowercase().as_str() {
                 "waittill" => return self.compile_waittill(recv, args),
@@ -1018,10 +976,7 @@ mod tests {
         let ast = crate::parse::parse_file(src).unwrap();
         let mut i = Interner::default();
         let fns = compile_file(&ast, "test/script", &mut i).unwrap();
-        // Every function this suite compiles must pass the abstract stack
-        // walk: a bad jump target or an inconsistent stack depth on some
-        // path is exactly the class of bug a test asserting on isolated
-        // ops (e.g. "one `go` and one `no`") can pass right over.
+        // A bad jump target or an uneven stack on one path passes asserts on isolated ops.
         for f in &fns {
             crate::bytecode::stack_depth(f)
                 .unwrap_or_else(|e| panic!("stack_depth on {:?}: {e}", i.resolve(f.name)));
@@ -1037,12 +992,8 @@ mod tests {
         assert_eq!(f[0].code.last(), Some(&Op::ReturnUndef));
     }
 
-    /// `maps/redsquare.gsc` ships `mg42_target(nTarget, eMG42, nGunner,
-    /// nTarget)` (`nTarget` repeated); retail accepts it, so this compiles
-    /// rather than errors. Reduced here to the same shape with two names:
-    /// `a` still gets one slot per occurrence (three formal parameters,
-    /// three call-argument slots), but a body reference to `a` resolves to
-    /// the *last* parameter that declared it, not the first.
+    /// `maps/redsquare.gsc` ships `mg42_target(nTarget, eMG42, nGunner, nTarget)`, and retail
+    /// accepts it.
     #[test]
     fn a_duplicate_parameter_name_compiles_and_the_last_one_wins() {
         let (_, f) = compile("m(a, b, a) { x = a; }");
@@ -1050,10 +1001,8 @@ mod tests {
         // `a`'s body reference must load the third parameter's slot (2),
         // the one the second `a` declared, not the first.
         assert!(f[0].code.contains(&Op::LoadLocal(2)));
-        // Every parameter keeps its slot and `x` takes the next. Counted
-        // off the name map, `x` took the second `a`'s slot, and CoD4's
-        // `_destructible.gsc` `setAnim(animname, val, val, val)` got a frame
-        // of two slots for its four arguments (a panic in `make_frame`).
+        // `x` takes the slot after every parameter's: a frame with fewer slots than arguments
+        // panics in `make_frame`.
         assert_eq!(f[0].locals, 4);
         assert!(f[0].code.contains(&Op::StoreLocal(3)));
     }
