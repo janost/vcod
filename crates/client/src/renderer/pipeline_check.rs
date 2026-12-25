@@ -71,8 +71,7 @@ fn every_test_that_draws_is_in_the_render_gate() {
             .filter(|l| !l.trim_start().starts_with("//"))
             .collect();
         // The tools' and the probe's rigs draw for the example, which has
-        // no tests, and the soak's for the gate's cod2 area, which runs
-        // ignored tests alone.
+        // no tests, and the soak's for the gate's `--ignored` step.
         if module.starts_with("tools::") || module == "flame_probe::" {
             continue;
         }

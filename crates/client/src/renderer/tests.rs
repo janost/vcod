@@ -1507,6 +1507,49 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("sun_shafts", include_str!("../sun_shafts.wgsl")),
     ("soft_particles", include_str!("../soft_particles.wgsl")),
     ("cod4_dof", include_str!("../cod4_dof.wgsl")),
+    out
+}
+
+/// DX12's HLSL of each module, which naga writes on Windows only.
+#[cfg(windows)]
+#[test]
+fn wgsl_modules_translate() {
+    use wgpu::naga::back::{hlsl, pipeline_constants::process_overrides};
+    for (name, samples, module, info) in validated() {
+        let (module, info) = process_overrides(&module, &info, None, &Default::default()).unwrap();
+        let options = hlsl::Options::default();
+        let pipeline = hlsl::PipelineOptions {
+            entry_point: None,
+            multisampled: samples > 1,
+        };
+        let mut out = String::new();
+        hlsl::Writer::new(&mut out, &options, &pipeline)
+            .write(&module, &info, None)
+            .unwrap_or_else(|e| panic!("{name} at {samples}x: {e}"));
+    }
+}
+
+/// Metal's MSL of each module, which naga writes on Apple targets only.
+#[cfg(target_os = "macos")]
+#[test]
+fn wgsl_modules_translate() {
+    use wgpu::naga::back::{msl, pipeline_constants::process_overrides};
+    for (name, samples, module, info) in validated() {
+        let (module, info) = process_overrides(&module, &info, None, &Default::default()).unwrap();
+        let options = msl::Options {
+            lang_version: (3, 0),
+            ..Default::default()
+        };
+        msl::write_string(&module, &info, &options, &msl::PipelineOptions::default())
+            .unwrap_or_else(|e| panic!("{name} at {samples}x: {e}"));
+    }
+}
+
+/// Every module is valid, and every `.wgsl` file under src is part of one.
+#[test]
+fn wgsl_modules_validate() {
+    validated();
+    let modules = wgsl_modules();
     ("cod4_spot_blit", crate::cod4_sunshadow::SPOT_BLIT_WGSL),
     ("cod2_glow", include_str!("../cod2_glow.wgsl")),
     ("fx_cloud", fx_cloud::FX_CLOUD_WGSL),
@@ -1533,19 +1576,26 @@ fn capabilities() -> wgpu::naga::valid::Capabilities {
         | C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING
 }
 
-/// Each of [`wgsl_modules`] parses and validates with no GPU; every `.wgsl`
-/// file under src is part of one of them.
-#[test]
-fn wgsl_modules_validate() {
+/// Each of [`wgsl_modules`] parsed and validated at 1 and 4 samples, with no
+/// GPU: its name, the samples, the module and its info.
+fn validated() -> Vec<(
+    &'static str,
+    u32,
+    wgpu::naga::Module,
+    wgpu::naga::valid::ModuleInfo,
+)> {
     use wgpu::naga;
-    let modules = wgsl_modules();
-    for (name, src) in &modules {
-        for (samples, src) in [(4, depth_wgsl(src, 4)), (1, depth_wgsl(src, 1))] {
+    let mut out = Vec::new();
+    for (name, src) in wgsl_modules() {
+        for samples in [4, 1] {
+            let src = depth_wgsl(&src, samples);
             let module = naga::front::wgsl::parse_str(&src)
                 .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&src)));
-            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities())
-                .validate(&module)
-                .unwrap_or_else(|e| panic!("{name} at {samples}x: {}", e.emit_to_string(&src)));
+            let info =
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("{name} at {samples}x: {}", e.emit_to_string(&src)));
+            out.push((name, samples, module, info));
         }
     }
     let mut dirs = vec![std::path::Path::new(vcod_common::manifest_dir!()).join("src")];
@@ -1576,14 +1626,9 @@ fn wgsl_modules_validate() {
 /// where it lives (`light_sets[i].lights[k]`).
 #[test]
 fn wgsl_indexes_no_array_value_at_run_time() {
-    use wgpu::naga::{self, Expression as E, TypeInner};
+    use wgpu::naga::{Expression as E, TypeInner};
     let mut found = Vec::new();
-    for (name, src) in &wgsl_modules() {
-        let src = depth_wgsl(src, 4);
-        let module = naga::front::wgsl::parse_str(&src).unwrap();
-        let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities())
-            .validate(&module)
-            .unwrap();
+    for (name, _, module, info) in validated().into_iter().filter(|v| v.1 == 4) {
         let functions = module.functions.iter().map(|(h, f)| (f, &info[h]));
         let entries = (module.entry_points.iter().enumerate())
             .map(|(i, ep)| (&ep.function, info.get_entry_point(i)));
