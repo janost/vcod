@@ -137,11 +137,19 @@ The client predicts a seated player; the prediction moves nothing.
   `ClientThink_real` (0x40c91) fills them from the hull's angles (VERIFIED (the instructions)).
 - `PmoveSingle` (0x2d530) takes a no-move arm on `eFlags & 0x106000`
   (VERIFIED (the instructions)). It clears `pm_flags` 0x10, sets `groundEntityNum`
-  1023, zeroes the ground plane and walking flag, and runs the sight flag,
-  walking flag, sprint flag, fatigue and two unnamed steps (INFERRED (decompile)). It ends on `PM_Weapon` where
+  1023, zeroes the ground plane and walking flag, then runs in this order
+  (VERIFIED (the instructions), `uo_game_mp_x86.dll` 0x2000e2e9..0x2000e35c):
+  the sight flag 0x20011aa0, the walking flag 0x2000d550, the sprint flag
+  0x2000d5b0, `PM_CheckDuck` 0x2000add0, `PM_DropTimers` 0x2000c0e0 and
+  `PM_UpdateFatigue` 0x2000c1e0. It ends on `PM_Weapon` where
   `BG_AllowPlayerWeaponAtVehiclePos` (0x23148: `vehType` 1, `vehPos` 3)
   allows, else on `PM_UpdateAimDownSightLerp` (INFERRED (decompile)).
   `pm_type` 1 takes the same arm (INFERRED, jump table at 0x9b9a8).
+- **The stance and the lean.** In a seat `PM_CheckDuck` reads no stance key
+  and clears `pm_flags` 1 and 2 (0x2000af2b..0x2000af68), so whoever got in
+  crouched or prone stands up over the eye's legs. `PM_UpdateLean` zeroes
+  the lean keys on `eFlags` 0x106000 (0x2000c356..0x2000c37f), so a lean
+  eases back (VERIFIED (the instructions)).
 - **The body.** `ClientEndFrame` (0x42f59) calls
   `G_PlayerVehiclePositionAndBlend` (0x9048f), which puts `ps.origin` at
   the seat tag plus `BG_GetVehiclePosOffset` (INFERRED (decompile)). Nothing
@@ -660,10 +668,12 @@ are the engine's, non-PIC). Gentity offsets are UO's, 4 above 1.1's (UO's
   panic or hang its drive step: a number past 100000 or not finite, a
   negative `rotRate`, `rotAccel`, turret or gunner `RotRate`, `maxsX`,
   `collisionFrontDist`, `collisionBackDist`, `stepsize` or
-  `suspensionTravel`, or `mins` past `maxs` (`VehicleInfo::check`). Every
-  stock file passes (largest number 1760 after the scaling). A
-  `script_vehicle` `angles` key past 131072 is reduced mod 360 at the spawn
-  (`fguard::turns`), where retail's 360 folds would never end.
+  `suspensionTravel`, `mins` past `maxs`, or a tank or four-wheel whose
+  `maxSpeed` is not above 0, which a bump divides by
+  (`VehicleInfo::parse`). A missing `accelSpringTension` sways without the
+  spring term. Every stock file passes (largest number 1760 after the
+  scaling). A `script_vehicle` `angles` key past 131072 is reduced mod 360
+  at the spawn (`fguard::turns`), where retail's 360 folds would never end.
 
 ### 10.2 Spawning one
 

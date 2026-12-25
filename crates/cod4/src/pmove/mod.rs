@@ -28,6 +28,7 @@ mod ground;
 mod ladder;
 pub mod mantle;
 mod moves;
+mod rules;
 mod slide;
 mod stance;
 pub mod tape;
@@ -39,6 +40,7 @@ use vcod_common::clipmap::ClipTrace;
 
 use crate::collision::ClipMap;
 
+pub use rules::Rules;
 pub use slide::clip_velocity;
 pub use stance::lerp_duration as view_height_lerp_duration;
 pub use vcod_common::pmove::Stance;
@@ -184,133 +186,6 @@ pub const VIEW_CROUCH: i32 = 40;
 pub const VIEW_LASTSTAND: i32 = 22;
 pub const VIEW_PRONE: i32 = 11;
 pub const VIEW_DEAD: i32 = 8;
-
-/// The movement dvars pmove reads. [`Rules::default`] holds 1.7's
-/// registered defaults, which the walk capture's dvar mirror (CS 36..124
-/// names, the values 128 slots on) carries unchanged
-/// (docs/research/cod4-pmove.md, "Dvars").
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rules {
-    pub friction: f32,
-    pub stopspeed: f32,
-    pub inertia_max: f32,
-    pub inertia_angle: f32,
-    pub jump_height: f32,
-    pub jump_step_size: f32,
-    pub jump_slowdown_enable: bool,
-    pub jump_ladder_push_vel: f32,
-    pub jump_spread_add: f32,
-    pub ladder_yawcap: f32,
-    pub back_speed_scale: f32,
-    pub strafe_speed_scale: f32,
-    pub spectate_speed_scale: f32,
-    pub view_pitch_up: f32,
-    pub view_pitch_down: f32,
-    pub prone_yawcap: f32,
-    pub fall_damage_min_height: f32,
-    pub fall_damage_max_height: f32,
-    pub move_threshold: f32,
-    pub footsteps_threshold: f32,
-    pub sprint_time: f32,
-    pub sprint_min_time: f32,
-    pub sprint_recharge_pause: f32,
-    pub sprint_speed_scale: f32,
-    pub sprint_strafe_speed_scale: f32,
-    pub sprint_forward_minimum: i32,
-    pub sprint_camera_bob: f32,
-    pub dmgtimer_max_time: f32,
-    pub dmgtimer_min_scale: f32,
-    /// `perk_sprintMultiplier`, under `specialty_longersprint` (perk 0x400).
-    pub perk_sprint_multiplier: f32,
-    /// `player_breath_hold_time`, `_gasp_time` (seconds), `_gasp_scale`
-    /// and `_gasp_lerp`.
-    pub breath_hold_time: f32,
-    pub breath_gasp_time: f32,
-    pub breath_gasp_scale: f32,
-    pub breath_gasp_lerp: f32,
-    /// `player_breath_hold_lerp`.
-    pub breath_hold_lerp: f32,
-    /// `mantle_enable`, `mantle_check_range`, `mantle_check_radius`,
-    /// `mantle_check_angle` and `mantle_view_yawcap`.
-    pub mantle_enable: bool,
-    pub mantle_check_range: f32,
-    pub mantle_check_radius: f32,
-    pub mantle_check_angle: f32,
-    pub mantle_view_yawcap: f32,
-    /// The mantle clips; without them no mantle starts. The default takes
-    /// what [`mantle::install`] kept.
-    pub mantle_anims: Option<&'static mantle::MantleAnims>,
-    /// The shellshock slots (`ps.shellshockIndex`, bit `index`) whose
-    /// record sets `bg_shock_movement` (`crate::shock::movement_bits`):
-    /// under `PMF_SHELLSHOCKED` they walk at 0.4 of the speed.
-    pub shock_slows: u16,
-    /// `player_meleeChargeFriction` (1200): the lunge's friction, which
-    /// also sets its speed and length (cod4-pmove.md 17).
-    pub melee_charge_friction: f32,
-    /// `player_burstFireCooldown` (seconds): a burst's wait.
-    pub burst_fire_cooldown: f32,
-    /// `bg_aimSpreadMoveSpeedThreshold`: the flat speed past which a move
-    /// grows the hip spread.
-    pub aim_spread_move_speed_threshold: f32,
-    /// `perk_weapReloadMultiplier` and `perk_weapRateMultiplier`: Sleight
-    /// of Hand's and Double Tap's clock divisors (cod4-combat.md 2.1).
-    pub perk_weap_reload_multiplier: f32,
-    pub perk_weap_rate_multiplier: f32,
-}
-
-impl Default for Rules {
-    fn default() -> Self {
-        Rules {
-            friction: 5.5,
-            stopspeed: 100.0,
-            inertia_max: 50.0,
-            inertia_angle: 0.0,
-            jump_height: 39.0,
-            jump_step_size: 18.0,
-            jump_slowdown_enable: true,
-            jump_ladder_push_vel: 128.0,
-            jump_spread_add: 64.0,
-            ladder_yawcap: 100.0,
-            back_speed_scale: 0.7,
-            strafe_speed_scale: 0.8,
-            spectate_speed_scale: 1.0,
-            view_pitch_up: 85.0,
-            view_pitch_down: 85.0,
-            prone_yawcap: 85.0,
-            fall_damage_min_height: 128.0,
-            fall_damage_max_height: 300.0,
-            move_threshold: 10.0,
-            footsteps_threshold: 0.0,
-            sprint_time: 4.0,
-            sprint_min_time: 1.0,
-            sprint_recharge_pause: 0.0,
-            sprint_speed_scale: 1.5,
-            sprint_strafe_speed_scale: f32::from_bits(0x3f2a_c083),
-            sprint_forward_minimum: 105,
-            sprint_camera_bob: 0.5,
-            dmgtimer_max_time: 750.0,
-            dmgtimer_min_scale: 0.0,
-            perk_sprint_multiplier: 2.0,
-            breath_hold_time: 4.5,
-            breath_gasp_time: 1.0,
-            breath_gasp_scale: 4.5,
-            breath_gasp_lerp: 6.0,
-            breath_hold_lerp: 1.0,
-            mantle_enable: true,
-            mantle_check_range: 20.0,
-            mantle_check_radius: f32::from_bits(0x3dcc_cccd),
-            mantle_check_angle: 60.0,
-            mantle_view_yawcap: 60.0,
-            mantle_anims: mantle::installed(),
-            shock_slows: 0,
-            melee_charge_friction: 1200.0,
-            burst_fire_cooldown: 0.2,
-            aim_spread_move_speed_threshold: 11.0,
-            perk_weap_reload_multiplier: 0.5,
-            perk_weap_rate_multiplier: 0.75,
-        }
-    }
-}
 
 /// The held weapon's `WeaponDef` fields pmove reads; [`WeaponMove::NONE`]
 /// for weapon 0.

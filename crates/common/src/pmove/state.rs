@@ -12,6 +12,7 @@ use super::{
     GRAVITY, HALF_WIDTH, HEIGHT_CROUCH, HEIGHT_PRONE, HEIGHT_STAND, SCALE_CROUCH, SCALE_PRONE,
     SPECTATOR_MAXS, SPECTATOR_MINS, SPEED_RUN, VIEW_CROUCH, VIEW_PRONE, VIEW_STAND, aim, weapon,
 };
+use crate::fguard::finite;
 use crate::net::protocol::{ENTITYNUM_NONE, ENTITYNUM_WORLD};
 use glam::Vec3;
 
@@ -448,12 +449,12 @@ impl Default for BobCvars {
 }
 
 impl BobCvars {
-    /// The four out of a server's client cvars; a missing one keeps its
-    /// default, an unparsable one reads 0 as `atof` would.
+    /// The four out of a server's client cvars through `atof`; a missing one
+    /// keeps its default, one past a float's range reads 0.
     pub fn from_cvars(get: impl Fn(&str) -> Option<String>) -> Self {
         let d = BobCvars::default();
         let read = |name: &str, default: f32| {
-            get(name).map_or(default, |v| v.trim().parse().unwrap_or(0.0))
+            get(name).map_or(default, |v| finite(crate::text::atof(&v) as f32))
         };
         BobCvars {
             standing: read("cg_bobAmplitudeStanding", d.standing),
@@ -526,12 +527,12 @@ impl FallHeights {
     };
 
     /// The two bounds out of a systeminfo string (configstring 1), the way a
-    /// client's cvars take them: a missing key keeps its default.
+    /// client's cvars take them, through `atof`: a missing key keeps its default.
     pub fn from_systeminfo(info: &str) -> Self {
         let d = FallHeights::default();
         let get = |key, default: f32| {
             crate::net::info_value_for_key(info, key)
-                .map_or(default, |v| v.trim().parse().unwrap_or(0.0))
+                .map_or(default, |v| finite(crate::text::atof(v) as f32))
         };
         FallHeights {
             min: get("bg_fallDamageMinHeight", d.min),

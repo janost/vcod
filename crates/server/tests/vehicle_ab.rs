@@ -699,6 +699,10 @@ const PS_FIELDS: &[(&str, Kind)] = &[
     ("velocity[0]", Kind::Float(0.0)),
     ("velocity[1]", Kind::Float(0.0)),
     ("velocity[2]", Kind::Float(0.0)),
+    ("pm_time", Kind::Int),
+    ("leanf", Kind::Float(0.001)),
+    ("viewHeightCurrent", Kind::Float(0.001)),
+    ("viewHeightTarget", Kind::Int),
 ];
 
 const VEH_FIELDS: &[(&str, Kind)] = &[

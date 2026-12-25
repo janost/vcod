@@ -1891,7 +1891,12 @@ fn sway(s: &mut State, info: &VehicleInfo, f: i8, accel_x: f32) {
     }
     let p = s.sway_pitch;
     let b = 4.0 * (t - p);
-    let w = (f64::from(0.2f32) + f64::from(p / info.accel_spring_tension).abs().powi(2)) as f32;
+    // vcod's: a file without the key has no spring, not a division by 0.
+    let spring = match info.accel_spring_tension {
+        0.0 => 0.0,
+        tension => p / tension,
+    };
+    let w = (f64::from(0.2f32) + f64::from(spring).abs().powi(2)) as f32;
     let w = w.clamp(0.0, 1.0);
     let mut a = (f64::from(w) * f64::from(b)
         + (f64::from(b) + f64::from(s.sway_pitch_vel)) * f64::from(1.0 - w)) as f32;
@@ -2555,6 +2560,22 @@ mod tests {
                 .any(|(a, b)| b.velocity.x > 1.5 * a.velocity.x),
             "{doubles:?}"
         );
+    }
+
+    /// A file without `accelSpringTension` still sways: 0 over 0 sent the
+    /// hull's pitch to NaN on the first step.
+    #[test]
+    fn a_vehicle_with_no_spring_tension_keeps_a_finite_sway() {
+        let info = VehicleInfo {
+            accel_spring_tension: 0.0,
+            ..panzer()
+        };
+        let mut s = State::default();
+        for k in 0..40 {
+            sway(&mut s, &info, if k < 20 { 127 } else { -127 }, 0.0);
+            assert!(s.sway_pitch.is_finite(), "step {k}");
+        }
+        assert_ne!(s.sway_pitch, 0.0);
     }
 
     /// From rest under full throttle the Panzer gains `0.05 * accel` a

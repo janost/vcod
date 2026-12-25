@@ -33,7 +33,7 @@ const RADIUS: f32 = 150.0;
 fn main() {
     // The nav graphs kept between runs, as `bot_match`'s `NAVCACHE=`.
     if let Some(dir) = std::env::var_os("NAVCACHE").filter(|d| !d.is_empty()) {
-        vcod_server::nav::set_disk_cache_by_sources(dir.into());
+        vcod_server::nav::set_disk_cache_by_sources(dir.into(), vcod_server::nav::TOOLS_BYTES);
     }
     let uo = std::env::var("UO").is_ok_and(|v| v == "1");
     let fs = if uo {

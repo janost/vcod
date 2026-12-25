@@ -8,6 +8,7 @@
 //! the mod in it.
 
 use super::test_harness::test_cfg;
+use super::vote_tests::{run_ms, two_playing_with};
 use super::*;
 use vcod_cod4::net::capture;
 use vcod_common::net::connectionless::info_pairs;
@@ -78,4 +79,37 @@ fn modwarfare_boots_its_own_scripts_and_names_the_mod_as_retail() {
         sv.game.zones4.as_ref().unwrap().weapon_files.len() > 100,
         "the weapon files"
     );
+}
+
+/// With many mod iwds a `fast_restart` sends the systeminfo in pieces of
+/// at most the 1023 bytes a 1.7 client keeps (cod4-handshake.md 5); the
+/// client joins them and has the new `sv_serverid`.
+#[test]
+fn cod4_a_long_systeminfo_goes_in_chunks() {
+    let Some((mut sv, mut probes, mut now)) = two_playing_with(&[]) else {
+        return;
+    };
+    sv.game.iwds.referenced = (0..60)
+        .map(|i| {
+            (
+                format!("mods/long/z_a_mod_with_a_long_name_{i:02}"),
+                1 << 30,
+            )
+        })
+        .collect();
+    let id = sv.server_id();
+    sv.push_console("fast_restart");
+    run_ms(&mut sv, &mut probes, &mut now, 2000);
+    assert_ne!(sv.server_id(), id, "no restart");
+    let sent = probes[0].server_commands();
+    let pieces: Vec<&str> = sent
+        .iter()
+        .filter(|c| c.get(1..4) == Some(" 1 ") && c.starts_with(['d', 'x', 'y', 'z']))
+        .map(String::as_str)
+        .collect();
+    let letters: String = pieces.iter().map(|c| &c[..1]).collect();
+    assert_eq!(letters, "xyyz");
+    assert!(pieces.iter().all(|c| c.len() <= 1023));
+    assert_eq!(probes[0].configstring(1), sv.configstring(1));
+    assert_eq!(probes[0].server_id(), Some(sv.server_id()));
 }
