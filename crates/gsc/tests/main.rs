@@ -6,7 +6,6 @@ mod cod4_waits;
 mod corpus;
 mod semantics_ab;
 
-/// A test file left out of the list above would never build or run.
 #[test]
 fn every_test_file_is_a_module() {
     let dir = vcod_common::manifest_path!("/tests");

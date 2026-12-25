@@ -1,16 +1,11 @@
-//! Parses and compiles every `.gsc` under a directory (a pak or iwd unpacked
-//! to disk) and prints one `FAIL` line per script vcod's compiler rejects,
-//! one `BUILTIN` line per (name, file) call it leaves to the host, and a
-//! `SUMMARY`. `DUMP=1` prints each function's bytecode too. `DIALECT=cod2`
-//! (or `cod4`)
-//! compiles CoD2 script, resolving each `#include` against the same
-//! directory; `BUILTINS=<file>` (one name per line) is the builtin table
-//! that beats an included function, and an `UNKNOWN` line names each call
-//! that is neither a script function nor in the table.
+//! Parses and compiles every `.gsc` under a directory: one `FAIL` line per script vcod's compiler
+//! rejects, one `BUILTIN` line per (name, file) call it leaves to the host, and a `SUMMARY`.
+//! `DUMP=1` prints each function's bytecode too. `DIALECT=cod2` (or `cod4`) compiles CoD2 script,
+//! resolving each `#include` against the same directory; `BUILTINS=<file>` (one name per line) is
+//! the builtin table that beats an included function, and an `UNKNOWN` line names each call in
+//! neither (docs/research/cod2-gsc-diff.md 3).
 //!
-//!     cargo run -p vcod-gsc --example gsc_census -- <dir>
-//!
-//! docs/research/cod2-gsc-diff.md section 3 is CoD2 1.3's corpus through it.
+//! cargo run -p vcod-gsc --example gsc_census -- <dir>
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

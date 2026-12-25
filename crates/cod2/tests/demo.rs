@@ -104,10 +104,8 @@ fn a_recorded_retail_session_plays_back_snapshot_for_snapshot() {
     );
 }
 
-/// `fixtures/demos/mp_toujane-retail.dm_1`: retail `CoD2MP_s.exe` 1.3 under
-/// Wine, `set activeAction "record wine1"` then `devmap mp_toujane`, killed
-/// after about a minute without `stoprecord`, so the file ends where its
-/// buffer was last flushed (docs/research/cod2-demos.md 6).
+/// Retail `CoD2MP_s.exe` 1.3, killed without `stoprecord`, so the file ends where its buffer was
+/// last flushed (docs/research/cod2-demos.md 6).
 #[test]
 fn a_retail_demo_parses_every_record() {
     let data = include_bytes!("fixtures/demos/mp_toujane-retail.dm_1").to_vec();

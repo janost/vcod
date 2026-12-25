@@ -70,17 +70,13 @@ impl Host for ProbeHost {
     fn roots(&self, _out: &mut Vec<Value>) {}
 }
 
-/// What one probe produced here: its `PROBE ` lines, the message of the
-/// first error that stopped a thread (if any), and which of `run_probe`'s
-/// two paths produced it. Shaped to match a capture section so the two
-/// compare directly.
+/// What one probe produced here, shaped as a capture section is: its `PROBE ` lines and the message
+/// of the first error that stopped a thread.
 struct Run {
     lines: Vec<String>,
     error: Option<String>,
     /// `"call_now"`, `"start_thread"` or, for a script that did not compile,
-    /// `"compile error: <msg>"`; carried into failure messages so a reader
-    /// is not puzzled by which path an error could or couldn't have come
-    /// from. See the two paths' doc comments below.
+    /// `"compile error: <msg>"`.
     path: String,
 }
 
@@ -103,18 +99,9 @@ fn install(name: &str, profile: &VmProfile) -> Result<(Vm, FuncRef), String> {
     Ok((vm, main))
 }
 
-/// Runs `main` on `level`, as retail does, through `call_now`, which returns its error instead of only
-/// logging it (`start_thread`'s doc comment), so a probe that dies
-/// synchronously (most of them, since nothing before their first fatal
-/// expression suspends) surfaces that error here. A probe built around a
-/// `wait` (`probe_notify`) cannot run this way: `call_now` rejects a
-/// suspend as `ErrorKind::SuspendedInImmediateCall`, at which point this
-/// falls back to a fresh `start_thread` plus 200 frames of 50 ms, which
-/// covers probe_notify's two 0.5 s waits with room to spare.
-///
-/// A compile error voids the whole script on retail before `main()` runs:
-/// its section holds only [`COMPILE_ERROR`], and a run here that does not
-/// compile has no lines and that error.
+/// Runs `main` on `level` through `call_now`, which returns its error; a probe that waits runs as a
+/// thread for 200 frames of 50 ms instead. A compile error voids the whole script on retail: its
+/// section holds only [`COMPILE_ERROR`].
 fn run_probe(name: &str) -> Result<Run, String> {
     run_probe_as(name, &VmProfile::COD1)
 }
@@ -187,10 +174,8 @@ fn captures() -> BTreeMap<String, (Vec<String>, Option<String>)> {
     out
 }
 
-/// The server crate's test that runs `probe_testclient`, on a whole server
-/// with the map's collision, and the one that runs every other probe
-/// `ProbeHost` cannot answer: they need its object table, cvars, bootstrap
-/// or level cycle.
+/// Probes that need a server's object table, cvars, bootstrap or level cycle, by the
+/// `crates/server/tests` file that runs them.
 const RUN_IN_SERVER_CRATE: &[(&str, &[&str])] = &[
     ("testclient.rs", &["probe_testclient"]),
     (
@@ -290,10 +275,8 @@ fn vcod_matches_retail_on_every_probe() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
-/// `probe_eq_tol` on 1.5b, UO 1.51b, CoD2 1.3 and CoD4 1.7 (retail,
-/// 2026-11-26) logs 1.1d's lines but for the five where 1.1d's 80-bit
-/// difference falls under 1e-6 and their float one rounds up to it
-/// (cod11-gsc-object-model.md 9.3.1).
+/// cod11-gsc-object-model.md 9.3.1: 1.1d's 80-bit difference falls under 1e-6 where the others'
+/// float one rounds up to it.
 #[test]
 fn probe_eq_tol_matches_retail_stored() {
     const STORED: &[(&str, &str)] = &[
@@ -329,11 +312,7 @@ fn probe_eq_tol_matches_retail_stored() {
     }
 }
 
-/// `probe_switch`, `probe_nan` and the two `case` label probes on 1.5b, UO
-/// 1.51b, CoD2 1.3 and CoD4 1.7 (retail, 2026-11-27; CoD2's and CoD4's
-/// copies without the `SetupCallbacks` line): 1.5b's float switch runs on
-/// with the last switch's key, and CoD2's and CoD4's `!=` holds on a NaN
-/// (cod11-gsc-object-model.md 9.3.1).
+/// cod11-gsc-object-model.md 9.3.1; CoD2's and CoD4's copies lack the `SetupCallbacks` line.
 #[test]
 fn probe_switch_and_nan_match_retail_per_game() {
     let caps = captures();
@@ -379,14 +358,8 @@ fn probe_switch_and_nan_match_retail_per_game() {
     }
 }
 
-/// `probe_switch_range_*` and the `probe_switch_dup_*` probes against the
-/// 1.1d capture, and per game against the live runs on 1.5b, UO 1.51b,
-/// `cod2_lnxded` 1.3 and `cod4_lnxded` 1.7 (2026-11-27; CoD4's through
-/// tools/run_probe_cod4_gsc.sh). The int key range is
-/// `-0x7e0000..=0x7fffff` on 1.1d and UO, `-0x7e0002` on CoD2, `-0x7e8000`
-/// on CoD4, unchecked on 1.5b; a repeated label, `default` included, is a
-/// compile error on every game and `1` beside `"1"` is not
-/// (cod11-gsc-object-model.md 9.3.1).
+/// cod11-gsc-object-model.md 9.3.1: each game has its own int key range; a repeated label is a
+/// compile error on all.
 #[test]
 fn probe_switch_range_and_dup_match_retail_per_game() {
     let caps = captures();
@@ -491,11 +464,8 @@ fn probe_switch_range_and_dup_match_retail_per_game() {
     }
 }
 
-/// Every probe file has a capture section and every capture section has a
-/// probe file: a probe added without a retail measurement, or a section left
-/// behind by a deleted probe, is a gap in the A/B that nothing else notices.
-/// A section this file leaves out has to be named by the code of the test
-/// that runs it, or it is measured nowhere.
+/// A probe without a capture, or a section without its probe, is a gap in the A/B that nothing else
+/// notices.
 #[test]
 fn every_probe_file_and_capture_section_are_paired() {
     // `captures()` is a BTreeMap, so its keys come out sorted.

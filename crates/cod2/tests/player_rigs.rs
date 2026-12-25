@@ -64,10 +64,8 @@ fn every_stock_mp_character_assembles() {
     }
 }
 
-/// One body under two weapons is two rigs (the client keys a rig by its
-/// character, weapon included) over one set of meshes: a rig per weapon
-/// baked its own copy, and the live client grew by them level after level
-/// (cod2-client-perf.md 5.3).
+/// The client keys a rig by its character, weapon included; a rig per weapon that bakes its own
+/// copy grows the client level after level (cod2-client-perf.md 5.3).
 #[test]
 fn rigs_of_one_body_share_its_meshes() {
     let Some(fs) = cod2_fs() else {
@@ -92,9 +90,8 @@ fn rigs_of_one_body_share_its_meshes() {
     }
 }
 
-/// The retail capture's other client (`fixtures/mp_toujane-spectate.bin`)
-/// ran forward with `legsAnim` 127 and stood with 153 (665 with the
-/// restart toggle), each read here through 1.1's walk of CoD2's tree.
+/// The retail capture's other client (`fixtures/mp_toujane-spectate.bin`): `legsAnim` 127 running,
+/// 153 standing (665 with the restart toggle).
 #[test]
 fn the_wire_anims_run_and_idle_pose_to_finite_bones() {
     let Some(fs) = cod2_fs() else {

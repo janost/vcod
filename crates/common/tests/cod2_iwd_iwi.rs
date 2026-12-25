@@ -36,8 +36,6 @@ fn cod2_search_path_reads_and_overrides() {
     assert_eq!(fs.read("ui_mp/menus.txt").unwrap().len(), 1786);
 }
 
-/// Every stock image decodes, wavelet ones included, and the header's level
-/// ends match where the loader stopped reading each level.
 #[test]
 fn cod2_iwi_census() {
     let Some(fs) = cod2_fs() else { return };

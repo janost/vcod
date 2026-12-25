@@ -1,15 +1,9 @@
 //! Every citation of a doc by section number, `<doc>.md 12.4` or
-//! `<doc>.md, section 3, "A paragraph"`, in the code, the tools and the
-//! docs resolves: the doc exists, each number is a heading's, and a quoted
-//! name is a heading, a bold lead, a paragraph's lead or a `name:` label
-//! inside that section (anywhere in the doc when no number is given).
-//!
-//! AGENTS.md keeps section numbers and file names stable because code
-//! cites them; this is what catches a renumbered section or a renamed
-//! paragraph. It cannot tell whether the cited section says what the
-//! citation claims. Short forms (`combat doc 12.4`) are not checked. A
-//! second test holds each doc to one heading per section number, so a
-//! citation cannot name two sections.
+//! `<doc>.md, section 3, "A paragraph"`, in the code, the tools and the docs resolves: each number
+//! is a heading's, and a quoted name is a heading, a bold lead, a paragraph's lead or a `name:`
+//! label inside that section (anywhere in the doc when no number is given). It cannot tell whether
+//! the cited section says what the citation claims. Short forms (`combat doc 12.4`) are not
+//! checked. A second test holds each doc to one heading per section number.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -283,7 +277,7 @@ fn opens_with(t: &str, n: &str, seps: &[&str]) -> bool {
         .is_some_and(|r| r.is_empty() || seps.iter().any(|s| r.starts_with(s)))
 }
 
-/// `t` without a dated entry's `2026-10-12c, ` prefix.
+/// Without a dated entry's `2026-10-12c, ` prefix.
 fn strip_date(t: &str) -> &str {
     let b = t.as_bytes();
     let digits = |r: std::ops::Range<usize>| {
@@ -308,10 +302,9 @@ fn strip_date(t: &str) -> &str {
     t
 }
 
-/// Whether `name` labels something in lines `lo..hi` of `doc`: a heading
-/// whose title opens with it, a paragraph or list item whose lead (up to
-/// its first `. ` or `: `) is it or lists it, a sentence that opens
-/// `name:`, or a bold span that opens with it.
+/// Whether `name` labels something in lines `lo..hi` of `doc`: a heading that opens with it, a
+/// paragraph or list item whose lead (up to its first `. ` or `: `) is it or lists it, a sentence
+/// that opens `name:`, or a bold span that opens with it.
 fn names(doc: &Doc, name: &str, (lo, hi): (usize, usize)) -> bool {
     let n = norm(name);
     for (i, title) in &doc.headings {

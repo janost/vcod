@@ -1,9 +1,7 @@
-//! `vcod_cod2::player::dobj::traceline` against `cod2_lnxded`'s
-//! `DObjTraceline` (0x80bb27e), read under gdb (`fixtures/trace/`, the
-//! header the recipe): each dumped trace's line, priority map, limit and
-//! posed bones in, its fraction, hit location and normal out, word for word;
-//! and `SV_PointTraceToEntity`'s move of the world line into the body's
-//! frame (cod2-player-anims.md 12). Needs `COD2_DIR`.
+//! `vcod_cod2::player::dobj::traceline` against `cod2_lnxded`'s `DObjTraceline` (0x80bb27e), read
+//! under gdb (`fixtures/trace/`, the header the recipe), word for word; and
+//! `SV_PointTraceToEntity`'s move of the world line into the body's frame
+//! (cod2-player-anims.md 12). Needs `COD2_DIR`.
 
 use glam::Vec3;
 use vcod_cod2::player::dobj::{self, Mat};
@@ -42,10 +40,9 @@ fn vec3(t: &[&str]) -> [f32; 3] {
     [bits(t[0]), bits(t[1]), bits(t[2])]
 }
 
-/// One dumped trace: the caller's world line and the body's axis and
-/// origin when `SV_PointTraceToEntity` ran it, the line in the body's
-/// frame, the map, the limit, retail's bones (its DObj order) and result
-/// words (fraction, +4, normal, part name and location).
+/// One dumped trace: the caller's world line and the body's axis and origin when
+/// `SV_PointTraceToEntity` ran it; the bones in retail's DObj order; the result words (fraction,
+/// +4, normal, part name and location).
 struct Trace {
     time: i32,
     point: Option<([f32; 6], [[f32; 3]; 4])>,
@@ -180,10 +177,8 @@ fn the_walk_matches_retail_word_for_word() {
     );
 }
 
-/// `SV_PointTraceToEntity`'s line in the body's frame (lnxded 0x80a74f8):
-/// each component `p - origin` stored, then its dot with each axis row on
-/// the stack, stored; the axis `AnglesToAxis(r.currentAngles)`
-/// (0x80a94aa).
+/// 0x80a74f8: each `p - origin` stored, then its dot with each axis row on the stack, stored; the
+/// axis is `AnglesToAxis(r.currentAngles)` (0x80a94aa).
 #[test]
 fn the_line_moves_into_the_body_as_retails() {
     let traces = traces(DUMP);

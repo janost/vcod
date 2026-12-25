@@ -1,12 +1,9 @@
 //! The interpreter's microbench, ignored: CoD2's `getSpawnpoint_DM`
-//! (`maps/mp/gametypes/_spawnlogic.gsc`) cut to its loops, one call per
-//! spawning player, every spawn point weighed against every other player,
-//! over a host that answers the entity fields and builtins it reads from
-//! plain tables (cod4-server-frame.md 9.7). Run in release:
+//! (`maps/mp/gametypes/_spawnlogic.gsc`) cut to its loops, every spawn point weighed against every
+//! other player (cod4-server-frame.md 9.7). Prints the wave's wall time and the result, which must
+//! not move.
 //!
-//!     cargo test --release -p vcod-gsc --test gsc bench:: -- --ignored --nocapture
-//!
-//! It prints the wave's wall time and the result, which must not move.
+//! cargo test --release -p vcod-gsc --test gsc bench:: -- --ignored --nocapture
 
 use vcod_gsc::{
     Atom, Cx, Dialect, EntId, ErrorKind, Host, Loader, ScriptSource, Target, Value, Vm, VmProfile,

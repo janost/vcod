@@ -1,36 +1,13 @@
-//! CoD2 1.3 movement capture: joins a server running the
-//! `probe_moves` gametype (crates/cod2/tests/fixtures/moves/), waits for its
-//! spawn, then plays a scripted cmd run with a retail client's timing and
-//! writes every cmd beside every snapshot's playerstate, the fixture
-//! `crates/cod2/tests/moves_ab.rs` replays on vcod's pmove.
+//! CoD2 1.3 movement capture: joins a server running the `probe_moves` gametype, plays a script's
+//! cmds from its spawn and writes the fixture `crates/cod2/tests/moves_ab.rs` replays: `c` a cmd
+//! (serverTime, buttons, weapon, offHand, angles, fwd, right), `p <n>` a packet of the last `n`
+//! cmds, `s`/`e`/`r` the words that changed in a snapshot's playerstate, entities and client states
+//! (`S[i]`, `A[i]`, `C[i]` its stats, reserve and clip).
 //!
-//!     cargo run -p vcod-cod2 --example move_probe -- 127.0.0.1:28970 \
-//!         --script walk --out capture.txt [--game-dir DIR]
+//! cargo run -p vcod-cod2 --example move_probe -- 127.0.0.1:28970 --script walk --out capture.txt
 //!
-//! Timing is `com_maxfps 85`, `cl_maxpackets 30`, `cl_packetdup 1`, the
-//! retail defaults: a cmd every 11 or 12 ms, a packet every 33 to 36 ms
-//! carrying its own new cmds and the previous packet's. The cmd clock is the
-//! spawn snapshot's `serverTime` plus the wall time since it arrived, less
-//! `--lag MS` when given. The view holds the spawn snapshot's (`MSG_SetDefaultUserCmd`'s angles), each
-//! phase's yaw and pitch added to it. tools/run_probe_cod2.sh runs it beside
-//! a retail server.
-//!
-//! The output is text: `#` comments, then in time order
-//! `c <serverTime> <buttons> <weapon> <offHand> <a0> <a1> <a2> <fwd> <right>`
-//! for each cmd as made, `p <n>` for each packet (its last `n` cmds), and
-//! `s <messageNum> <serverTime> <field>=<hex>...` for each snapshot with the
-//! playerstate netfields that changed since the last `s` line (the first
-//! has every non-zero one), raw 32-bit words as the wire carries them,
-//! then `S[<i>]=`, `A[<i>]=` and `C[<i>]=` for the stats, reserve and
-//! clip arrays the same way. The gamestate's `CS_WEAPONS` is a
-//! `# weapons` line. Each snapshot's entities follow its `s` line: `e
-//! <number> <field>=<hex>...` for one that changed since the snapshot
-//! logged before (every non-zero field when new), `e- <number>` for one
-//! that left; then its client states the same way as `r <number> ...` and
-//! `r- <number>`. Each server command is a `# cmd <serverTime of the last
-//! snapshot> <text>` line; an `a <index>` (`G_SelectWeaponIndex`) selects
-//! that weapon as the cgame's `CG_SelectWeaponIndex` does, until a later
-//! phase names one.
+//! Timing is retail's: a cmd every 11 or 12 ms, a packet every 33 to 36 ms with the last one's cmds
+//! too. The clock is the spawn snapshot's `serverTime` plus the wall time since.
 
 mod common;
 
@@ -86,7 +63,6 @@ const fn ph(ms: i32, buttons: i32, fwd: i8, right: i8) -> Phase {
     }
 }
 
-/// `p` with the cmds selecting `weapon` from its start.
 const fn select(p: Phase, weapon: &'static str) -> Phase {
     Phase {
         weapon: Some(weapon),
@@ -156,10 +132,8 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             turn(ph(2000, PRONE, 0, 0), 50.0),
             turn(idle(2000), 50.0),
         ],
-        // The cmds `PmoveSingle` masks ahead of the weapon: the sight taken
-        // and a shot fired prone with the forward key held, a second move
-        // key that leaves the sight, then the sight, attack, reload and
-        // melee keys under the talk bit, and a shot after it.
+        // What `PmoveSingle` masks ahead of the weapon: the sight and a shot prone with a move key
+        // held, then every key under the talk bit.
         "masked" => vec![
             idle(1000),
             ph(1800, PRONE, 0, 0),
@@ -231,9 +205,7 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             turn(ph(1500, 0, F, 0), 90.0),
             turn(idle(1500), 90.0),
         ],
-        // Walk to a ladder the spot faces and up it looking up, a hang, a
-        // strafe on the rungs, down looking down, up again, the push-off,
-        // then back on from the ground and over the top.
+        // It starts at a ladder the spot faces and ends over the top.
         "ladder" => vec![
             idle(1000),
             look(ph(1500, 0, F, 0), -30.0),
@@ -246,10 +218,8 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             look(ph(2500, 0, F, 0), -30.0),
             look(idle(1000), -30.0),
         ],
-        // The weapon scripts run under `probe_combat.gsc`, which hands
-        // out `probe_weapon` (primary), `probe_weapon2` (primaryb) and
-        // three frags. A bolt rifle: a hip shot and its rechamber, a
-        // sighted shot, a reload, a melee, a shot after it.
+        // The weapon scripts run under `probe_combat.gsc`, which hands out `probe_weapon`
+        // (primary), `probe_weapon2` (primaryb) and three frags.
         "rifle" => vec![
             idle(1000),
             ph(100, ATTACK, 0, 0),
@@ -369,9 +339,8 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             ph(1000, CROUCH, 0, 0),
             idle(1000),
         ],
-        // A scoped rifle (`probe_weapon kar98k_sniper_mp`) holding its
-        // breath: a hold let go early, the timer back to 0, a hold broken
-        // by a shot and taken up again, and a hold past the gasp.
+        // `probe_weapon kar98k_sniper_mp`: a hold let go early, one broken by a shot and taken up
+        // again, one past the gasp.
         "breath" => vec![
             idle(1000),
             ph(1000, ADS, 0, 0),
@@ -387,11 +356,8 @@ fn script(name: &str) -> Option<Vec<Phase>> {
         ],
         // A frag thrown along the spawn's view.
         "throw" => vec![idle(1500), ph(1200, FRAG, 0, 0), idle(5000)],
-        // A launcher (`probe_weapon panzerschreck_mp`) with the target at
-        // its left: the spawn's reload, a sighted rocket turned 90 off the
-        // target and raised 40 (`rocket30`: 30), the reload, then melee
-        // swings at the target, the body stepped in between some and the
-        // view turned off it for the last two.
+        // `probe_weapon panzerschreck_mp`, the target at its left: a rocket turned 90 off it and
+        // raised 40 (`rocket30`: 30), then melee swings at it.
         "rocket" | "rocket30" => {
             let raise = if name == "rocket" { -40.0 } else { -30.0 };
             let away = |p| turn(look(p, raise), -90.0);
@@ -416,9 +382,7 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             v.push(idle(500));
             v
         }
-        // A launcher at a target in front (`probe_weapon
-        // panzerschreck_mp`): the spawn's reload, then one sighted rocket
-        // at the body (cod2-combat.md 9.7).
+        // `probe_weapon panzerschreck_mp`, the target in front (cod2-combat.md 9.7).
         "rocketbody" => vec![
             idle(5500),
             ph(800, ADS, 0, 0),
@@ -426,10 +390,8 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             ph(2500, ADS, 0, 0),
             idle(1000),
         ],
-        // Melee swings (cod2-combat.md 9.7): at the target in front with
-        // the view turned off it by steps each way, where only a corner
-        // trace may meet the body; at the floor; then turned about at the
-        // script model `probe_model` puts behind.
+        // cod2-combat.md 9.7: the view turned off the target by steps, where only a corner trace
+        // may meet the body; then at the floor and the model `probe_model` puts behind.
         "melee" => {
             let swing = |p: fn(Phase) -> Phase| [p(ph(100, MELEE, 0, 0)), p(idle(1400))];
             let mut v = vec![idle(1500)];
@@ -477,10 +439,8 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             ph(600, ADS, 0, 0),
             ph(17000, ADS | ATTACK, 0, 0),
         ],
-        // The killcam pair (probe_killcam.gsc): "shoot" ten seconds in, so
-        // the archive holds the stock 9 s, then a strafe each way inside
-        // the replay window and a long wait; the target stands through its
-        // death, the killcam and the dead frames after it.
+        // probe_killcam.gsc: "shoot" ten seconds in, so the archive holds the stock 9 s, then a
+        // strafe each way inside the replay window.
         "shootlate" => vec![
             idle(10000),
             ph(600, ADS, 0, 0),
@@ -513,9 +473,8 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             ph(100, ATTACK, 0, 0),
             idle(1500),
         ],
-        // Behind a turret (probe_turret.gsc): the use tap mounts, a look
-        // inside the arcs and past them each way, a held trigger, a tap,
-        // the use tap that lets go, and a look about once off the gun.
+        // probe_turret.gsc: a look inside the arcs and past them each way, and about once off the
+        // gun.
         "turret" => vec![
             idle(1000),
             ph(100, USE, 0, 0),
@@ -538,9 +497,7 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             turn(idle(600), 80.0),
             idle(1000),
         ],
-        // Killed on the gun (probe_turret.gsc, `probe_die`): the use tap
-        // mounts, the trigger held through the suicide, the dead frames, the
-        // respawn behind the gun and a look about.
+        // probe_turret.gsc, `probe_die`: the trigger held through the suicide.
         "turretdie" => vec![
             idle(1000),
             ph(100, USE, 0, 0),
@@ -550,9 +507,7 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             idle(3500),
             turn(idle(1000), 40.0),
         ],
-        // A gunner shot off the gun while firing (probe_turret.gsc,
-        // `probe_shooter`, beside `mgkill`): the use tap mounts, the
-        // trigger held through the death, the dead frames and the respawn.
+        // probe_turret.gsc, `probe_shooter`, beside `mgkill`: the trigger held through the death.
         "turretfire" => vec![
             idle(1000),
             ph(100, USE, 0, 0),
@@ -573,10 +528,8 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             ph(100, ADS | ATTACK, 0, 0),
             idle(3000),
         ],
-        // Two players at one gun (probe_turret.gsc, `probe_side`): this one
-        // mounts, fires a burst, lets go and backs off the gun's spot;
-        // `turretwait`, joined two seconds before it, taps use while the
-        // gun is manned and again once it is free.
+        // probe_turret.gsc, `probe_side`, two players at one gun: `turretwait`, joined two seconds
+        // before this one, taps use while the gun is manned and again once it is free.
         "turretshare" => vec![
             idle(1000),
             ph(100, USE, 0, 0),
@@ -599,10 +552,7 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             ph(100, USE, 0, 0),
             idle(1500),
         ],
-        // The weapon's torso events: two shots and their rechambers, the
-        // reload, a melee swing, a crouched and a prone shot, a reload
-        // interrupted by standing out of prone, a sighted shot, a shot on
-        // the run.
+        // The weapon's torso events, a reload interrupted by standing out of prone among them.
         "fire" => vec![
             idle(1000),
             ph(100, ATTACK, 0, 0),
@@ -631,9 +581,8 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             ph(900, 0, F, 0),
             idle(1000),
         ],
-        // Under `probe_hurt`'s hits (probe_moves.gsc, one every 0.7 s, each
-        // 45 degrees on from the last): standing still, running each way,
-        // crouched still and running, and a sighted walk.
+        // Under `probe_hurt`'s hits (probe_moves.gsc): one every 0.7 s, each 45 degrees on from the
+        // last.
         "hurt" => vec![
             idle(4000),
             ph(2000, 0, F, 0),

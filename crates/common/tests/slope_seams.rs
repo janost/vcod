@@ -1,8 +1,6 @@
-//! A walker on a terrain mesh at a high-fps client's cmd rate: its convex
-//! seams, a wall the slope rises toward, and a patch kerb beside it.
-//! What each of these used to do to the ground trace, and why the sight
-//! ramp reversed with it, is in `docs/research/cod11-mantle.md`, "The
-//! ground snap" and "What the collider does to a walker on a terrain seam".
+//! A walker on a terrain mesh at a high-fps client's cmd rate: its convex seams, a wall the slope
+//! rises toward, and a patch kerb beside it (`docs/research/cod11-mantle.md`, "The ground snap" and
+//! "What the collider does to a walker on a terrain seam").
 
 use glam::Vec3;
 use vcod_common::collision::{
@@ -20,10 +18,8 @@ fn quad(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> [[Vec3; 3]; 2] {
     [[a, b, c], [a, c, d]]
 }
 
-/// `test_world`'s floor with a 15 degree ramp rising along +x from 0 to 400
-/// and a wall brush across it at x 200..230, so a walker heading 60 degrees
-/// off +x presses into the wall while it slides along it: the slope rises
-/// toward the wall, the way a cambered street rises toward its kerb.
+/// `test_world`'s floor with a 15 degree ramp rising along +x from 0 to 400 and a wall brush across
+/// it at x 200..230: a walker heading 60 degrees off +x slides along a wall the slope rises toward.
 fn ramp_with_wall() -> CollisionWorld {
     let h = 400.0 * 15.0f32.to_radians().tan();
     let mut tris = Vec::new();
@@ -43,11 +39,9 @@ fn ramp_with_wall() -> CollisionWorld {
     )
 }
 
-/// A convex seam between two rising facets, 20 degrees then 8, with the
-/// seam running diagonally so the steeper facet's highest vertex is well
-/// above the crossing: a box just past the seam is inside that facet's
-/// box-expanded slab and under its top, which is what a terrain mesh does
-/// at every ridge. The seam crosses y = 0 at x = 300.
+/// A convex seam between facets of 20 and 8 degrees, crossing y = 0 at x = 300. It runs diagonally,
+/// so a box just past it is inside the steeper facet's box-expanded slab and under its top, as at
+/// every ridge of a terrain mesh.
 fn convex_seam() -> CollisionWorld {
     let a = |x: f32| x * 20.0f32.to_radians().tan();
     let b = |x: f32, y: f32| 0.14 * x - 0.04375 * y + 67.2;
@@ -94,9 +88,7 @@ fn patch_kerb() -> CollisionWorld {
     )
 }
 
-/// Beside a kerb the box is 8 units under the kerb top's slab and inside
-/// its bevels. The floor under the box is what the down trace reports: a
-/// patch never reads a moving start as solid.
+/// A patch never reads a moving start as solid, so the down trace reports the floor.
 #[test]
 fn a_box_beside_a_patch_kerb_finds_the_floor_under_it() {
     let w = patch_kerb();
@@ -137,11 +129,8 @@ fn walk(w: &MoveWorld, start: Vec3, yaw: f32, frames: usize) -> (PlayerState, us
     (ps, airborne)
 }
 
-/// A walker pressing into a wall the slope rises toward: every slide keeps
-/// the climb's upward component and loses the forward one, which is upward
-/// velocity into the ground plane. Retail's snap runs regardless and clips
-/// it out; a snap gated on that velocity refused every frame and the ground
-/// trace dropped the walker.
+/// Each slide leaves upward velocity into the ground plane. Retail's snap runs regardless and clips
+/// it out.
 #[test]
 fn a_wall_rubbing_walk_stays_on_the_ground_at_8_ms() {
     let w = ramp_with_wall();
@@ -155,8 +144,6 @@ fn a_wall_rubbing_walk_stays_on_the_ground_at_8_ms() {
     );
 }
 
-/// The ridge at a high-fps client's cmd rate: the seam is crossed in small
-/// steps, each of which used to read the steeper facet's slab as solid.
 #[test]
 fn a_convex_seam_keeps_the_ground_at_8_ms() {
     let w = convex_seam();

@@ -135,12 +135,7 @@ fn every_spawn_samples_the_grid() {
     }
 }
 
-/// Hand-picked spawns, a standing body's lighting origin each: on
-/// mp_toujane a sunlit street (2326, 485) against a roofed room (1940,
-/// 1989), on mp_carentan the open street at (984, -736) against an upstairs
-/// room at (0, 696). Outside the sun reaches every corner and the light is
-/// more than twice the room's; the rooms see no sun, and the carentan
-/// room's light comes from the side, its ceiling corner black.
+/// Hand-picked spawns under the open sky and under a roof, a standing body's lighting origin each.
 #[test]
 fn sunlit_street_against_a_room() {
     let Some(fs) = testing::cod2_fs() else {

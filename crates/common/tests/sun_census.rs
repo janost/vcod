@@ -92,8 +92,7 @@ const SUNS_UO: &[Row] = &[
     ("mp_uo_stanjel", None, Some("gfx/sun/global_flare")),
 ];
 
-/// Runs over the install's stock paks alone (`--vanilla`), so a third-party
-/// `.sun` file cannot move it.
+/// `fs` holds the stock paks alone (`--vanilla`), so a third-party `.sun` file cannot move it.
 fn suns_are(fs: &Pk3Fs, want: &[Row], total: usize) {
     let rows = census(fs);
     assert_eq!(rows.len(), total, "{rows:?}");
@@ -116,9 +115,8 @@ fn stock_mp_suns() {
     }
 }
 
-/// mp_carentan's spawns, all outdoors: a sky soup comes through the cell
-/// walk however the eye looks (a sky soup's box spans the map, so the
-/// frustum passes it), so the sun is added there (`sun::sky_drawn`).
+/// A sky soup's box spans the map, so the frustum passes it however the eye looks
+/// (`sun::sky_drawn`).
 #[test]
 fn carentan_spawns_walk_to_the_sky() {
     use glam::Vec3;
