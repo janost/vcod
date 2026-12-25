@@ -62,11 +62,12 @@ pub struct GunState {
 }
 
 impl GunState {
-    /// `CG_Respawn` (Mac 0x1e3c56): all but the idle clock (`cg + 0x2beec`) starts over.
+    /// `CG_Respawn` (Mac 0x1e3c56). Retail's keeps the idle clock (`cg + 0x2beec`); this one starts
+    /// where `ClientSpawn` leaves the server's, 100 ms in, so a scoped round leaves along the drift
+    /// on the picture (cod2-combat.md 9.6).
     pub fn respawn(&mut self) {
-        let idle_time = self.aim.idle_time;
         *self = GunState::default();
-        self.aim.idle_time = idle_time;
+        self.aim.idle_time = 100;
     }
 
     /// `CG_AddViewWeapon`'s movement offset: the stance's `*Move` scaled past its `*MoveMinSpeed`

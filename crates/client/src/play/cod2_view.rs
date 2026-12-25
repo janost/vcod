@@ -508,6 +508,7 @@ impl ViewFx {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_cod2::net::PlayerState2;
 
     #[test]
     fn a_step_lowers_the_eye_and_eases_back() {
@@ -641,8 +642,27 @@ mod tests {
         assert_eq!(k.flash(1500), None);
     }
 
-    /// One 16 ms frame of an own body in its `life`, `words` in its playerstate: what the view adds
-    /// to the predicted angles.
+    fn scoped_rifle() -> LevelWeapons {
+        crate::play::cod2_weapons::tests::level(&[(
+            "scope_mp",
+            "\\aimDownSight\\1\\adsOverlayReticle\\crosshair\\adsIdleAmount\\20\\hipIdleAmount\\40\\\
+             adsIdleSpeed\\1\\hipIdleSpeed\\1\\idleCrouchFactor\\0.6\\adsBobFactor\\1",
+        )])
+    }
+
+    /// A body in its `life` with the scope in hand, `words` in its playerstate.
+    fn body(life: i32, words: &[(&str, u32)]) -> PlayerState2 {
+        use vcod_cod2::net::delta::field_index;
+        use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
+        let mut raw = PlayerState2::default();
+        for (n, v) in [("weapon", 1)].iter().chain(words) {
+            raw.f[field_index(&PLAYER_STATE_FIELDS, n)] = *v;
+        }
+        raw.stats[5] = life;
+        raw
+    }
+
+    /// One 16 ms frame of an own [`body`]: what the view adds to the predicted angles.
     fn turned(
         fx: &mut ViewFx,
         life: i32,
@@ -650,21 +670,9 @@ mod tests {
         kick: &DamageKick,
         now: i32,
     ) -> [f32; 3] {
-        use crate::play::cod2_weapons::tests::{cs_weapons, level};
-        use vcod_cod2::net::PlayerState2;
-        use vcod_cod2::net::delta::field_index;
-        use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
         use vcod_cod2::net::view::{PlayerView, SnapshotView};
-        let weapons = level(&[(
-            "scope_mp",
-            "\\aimDownSight\\1\\adsOverlayReticle\\crosshair\\adsIdleAmount\\20\\hipIdleAmount\\40\\\
-             adsIdleSpeed\\1\\hipIdleSpeed\\1\\idleCrouchFactor\\0.6\\adsBobFactor\\1",
-        )]);
-        let mut raw = PlayerState2::default();
-        for (n, v) in [("weapon", 1)].iter().chain(words) {
-            raw.f[field_index(&PLAYER_STATE_FIELDS, n)] = *v;
-        }
-        raw.stats[5] = life;
+        let weapons = scoped_rifle();
+        let raw = body(life, words);
         let snap = SnapshotView {
             message_num: 0,
             server_time: vcod_common::net::Msec::from_raw(now),
@@ -678,7 +686,7 @@ mod tests {
             prev: None,
             time_ms: now,
             frac: 0.0,
-            configstrings: &cs_weapons("scope_mp"),
+            configstrings: &crate::play::cod2_weapons::tests::cs_weapons("scope_mp"),
         };
         let view = (Vec3::ZERO, [0.0; 3]);
         let (fs, bob) = (Pk3Fs::empty(), Bob::default());
@@ -738,6 +746,29 @@ mod tests {
         assert_eq!(peak(1, &sighted[1..], 600..610), 0.0, "the breath held");
         let fresh = peak(2, &sighted, 610..1000);
         assert!(fresh < 0.01, "a new life sways up from 0: {fresh}");
+
+        // The server's rounds in the third life, from `ClientSpawn`'s own 100 ms on.
+        let (weapons, mut server) = (scoped_rifle(), aim::AimState::default());
+        let mut round = |raw: &PlayerState2, msec: i32| {
+            server.fire_angles(&AimInput {
+                ps: &PlayerState::from_wire(raw),
+                ws: &WeaponState::from_wire(raw),
+                defs: weapons.params(),
+                level_time: 0,
+                msec,
+                bob: &Bob::default(),
+            })
+        };
+        round(&PlayerState2::default(), 100);
+        for t in 1000..1400 {
+            // At the hip until both stance factors, 100 ms apart, stand at 1; the sight keeps them.
+            let words = if t < 1150 { &[breath][..] } else { &sighted };
+            let drawn = turned(&mut fx, 3, words, &none, t * 16);
+            let shot = round(&body(3, words), 16);
+            if t >= 1150 {
+                assert_eq!(drawn[..2], shot, "a round leaves along the drawn drift");
+            }
+        }
     }
 
     #[test]
@@ -795,7 +826,6 @@ mod tests {
         let plain = SightDef::of(&vcod_cod2::weapon::load(&fs, "kar98k_mp").unwrap().def);
         assert!(plain.ads && !plain.overlay);
         // The binoculars in front of the rifle.
-        use vcod_cod2::net::PlayerState2;
         use vcod_cod2::net::delta::field_index;
         use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
         use vcod_cod2::net::view::{PlayerView, SnapshotView};

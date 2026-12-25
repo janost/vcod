@@ -2116,8 +2116,9 @@ the x87 stack. VERIFIED, the disassembly of every function below.
 - The drift on the picture is the same wave on another clock: `ClientSpawn`
   zeroes the server's, `CG_Respawn` keeps the client's (cod2-hud.md 18). So
   retail's round can leave off the picture's centre by up to twice the drift.
-  INFERRED, no client was run against it. vcod keeps both clocks as retail
-  does.
+  INFERRED, no client was run against it. vcod's client starts its clock over
+  too, at the 100 `ClientSpawn` leaves the server's at, so that a round goes
+  where the scope points.
 - `BG_CalculateWeaponAngles`, less the sway's angles. VERIFIED:
   - the lean roll, `frac * adsAimPitch` (+0x46c);
   - the movement tilt (0x80f0d74: the stance's `*Rot` past its
