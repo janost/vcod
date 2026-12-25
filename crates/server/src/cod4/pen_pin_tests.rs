@@ -366,6 +366,20 @@ fn rounds_through_the_plate_and_two_bodies() {
         String::new()
     });
     writeln!(log, "off team: {line}").unwrap();
+    // `_globallogic.gsc`'s `sessionteam` in a mode without teams.
+    for s in [A, B, SHOOTER] {
+        t.level().rt.set_client_team_for_test(s, "none");
+    }
+    let line = t.losses(|l| {
+        l.fire_round_for_test(
+            SHOOTER,
+            "m16_mp",
+            Vec3::new(207.0, 2340.0, 270.0),
+            Vec3::new(207.0, 3200.0, 270.0),
+        );
+        String::new()
+    });
+    writeln!(log, "off no teams: {line}").unwrap();
     eprintln!("{log}");
     assert_eq!(log, ROUNDS);
 }
@@ -387,6 +401,7 @@ m16 south: lost [0, 0, 0] hits []
 off m16: lost [0, 0, 0] hits []
 off m16 past plate: lost [40, 20, 0] hits [(2, 0, 5), (2, 1, 5)]
 off team: lost [0, 0, 0] hits [(1, 0, 5)]
+off no teams: lost [40, 20, 0] hits [(2, 0, 5), (2, 1, 5)]
 ";
 
 /// Melee swings from the room: a body ahead, off to the side, behind, the
