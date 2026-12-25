@@ -391,9 +391,6 @@ pub(crate) struct Rider {
     /// (a turn in place) when that tick reached the choice.
     pub(crate) edge_flips: u32,
     edge_turn: Option<bool>,
-    /// The enemy on foot the seat's trigger was last held on, `None` for a
-    /// hull or a base, for the measurement.
-    gun_foe: Option<usize>,
     rocket_tap: bool,
     /// This tick's fight is a vehicle: the launcher stays out.
     pub(crate) at_armor: bool,
@@ -502,11 +499,6 @@ impl Bot {
     /// contact ([`Rider::edge_flips`]).
     pub fn edge_flips(&self) -> u32 {
         self.rider.edge_flips
-    }
-
-    /// The enemy on foot it last held a seat gun's trigger on.
-    pub fn gun_foe(&self) -> Option<usize> {
-        self.rider.gun_foe
     }
 
     /// On foot with a loaded launcher and an enemy-crewed vehicle in its
@@ -654,6 +646,7 @@ impl Bot {
 
     /// In the driver's seat holding for a teammate on his way in: the hull
     /// stands still on purpose.
+    #[cfg(any(test, feature = "testing"))]
     pub(crate) fn waiting_for_crew(&self) -> bool {
         self.rider.seated > 0 && self.rider.crew_wait
     }
@@ -939,7 +932,6 @@ impl Bot {
                     seat.gun_yaw.is_some() || view.automatic || self.rider.seated.is_multiple_of(2);
                 if tap {
                     cmd.buttons |= msg::BUTTON_ATTACK;
-                    self.rider.gun_foe = foot.map(|e| e.slot);
                 }
             }
         } else if let Some((g, (spot, laid))) = shell {
@@ -951,7 +943,6 @@ impl Bot {
             // a breach rocket does.
             if laid {
                 cmd.buttons |= msg::BUTTON_ATTACK;
-                self.rider.gun_foe = None;
             }
             // The SU-152's and the Elefant's hull turns to the view.
             if !seat.traverse {

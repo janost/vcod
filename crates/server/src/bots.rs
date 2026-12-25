@@ -39,7 +39,6 @@ mod aim;
 #[cfg(test)]
 mod balance_tests;
 mod eyes;
-pub use eyes::CENTRAL_DEG;
 pub(crate) mod retreat;
 mod skill;
 pub(crate) mod yell;
@@ -61,8 +60,6 @@ mod view;
 mod walk;
 pub(crate) use fight::HURT_MS;
 use fight::{PITCH_MOST, Target};
-#[cfg(any(test, feature = "testing"))]
-pub(crate) use grenade::FragBlock;
 pub(crate) use grenade::{
     COOK_MEAN_MS, COOK_MOST_MS, LOB_BODY_GROW, LOB_MISS, LOB_REACH_SLACK, LOB_SLACK, Lob,
     MATE_LEAD_S, ROOM_DEPTH, ROOM_MISS, away, fuse_window, lob_counted, mate_in_blast,
@@ -105,8 +102,6 @@ pub use view::{
 };
 pub(crate) use view::{Breach, GunFacts};
 use walk::MOST_FRAGS;
-#[cfg(any(test, feature = "testing"))]
-pub use walk::StepSrc;
 #[cfg(test)]
 pub(crate) use walk::along_face;
 pub use walk::{BACK_DOWN_HEIGHT, HAZARD_LOOK, octant};
@@ -326,11 +321,14 @@ impl Goal {
     }
 }
 
-/// `bot_match`'s `STILL_BY`: each think records [`Bot::why`] and
-/// [`Bot::step_src`]; off, the think spends nothing on them.
+/// `bot_match`'s `STILL_BY`: each think records [`Bot::why`]; off, the
+/// think spends nothing on it.
 #[cfg(any(test, feature = "testing"))]
 pub static STILL_BY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// One bot's brain. [`Bot::new`] is the only constructor: the default's
+/// `rng` of 0 is a state xorshift never leaves.
+#[derive(Default)]
 pub struct Bot {
     pub name: String,
     shoot: bool,
@@ -520,14 +518,6 @@ pub struct Bot {
     /// Ticks with no enemy in view and no hit, this life: the quiet
     /// stretch's calm count.
     since_fight: u32,
-    /// The last think against the quiet stretch's terms ([`StepSrc`]),
-    /// recorded only with [`STILL_BY`] on.
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) step_src: StepSrc,
-    /// This think's [`Bot::gate_terms`] where the walk read its gate, with
-    /// [`STILL_BY`] on.
-    #[cfg(any(test, feature = "testing"))]
-    gate_read: Option<(Option<u16>, bool)>,
     /// The bot's client slot.
     pub(crate) slot: usize,
     /// Reads its side's board in the tests, with no behaviour that does
@@ -577,8 +567,6 @@ pub struct Bot {
     clock: u32,
     /// The gun's offsets ([`BotView::gun_offset`]), newest first.
     gun_kept: [[f32; 2]; aim::RECOIL_KEEP],
-    /// Hunts that reached the spot or its vantage (the `bot_match` column).
-    hunts: u32,
     /// The ticks this bot hunts the enemy it last lost, drawn while it saw
     /// him ([`hunt::SEARCH_SPREAD`]); 0 hunts for [`Bot::hunt_ticks`].
     search_ticks: u32,
@@ -620,9 +608,6 @@ pub struct Bot {
     unstick_ticks: u32,
     /// The last think was on a leg a bot sprints when it has the breath.
     sprint_leg: bool,
-    /// The last think was a run tick ([`Bot::sprint_run`]): `Some` with
-    /// whether it held the sprint button.
-    sprint_run: Option<bool>,
     /// The last think steered the body along its waypoint, no unstick
     /// spell and no fight ([`BotBody::walking`]).
     walking: bool,
@@ -746,9 +731,6 @@ pub struct Bot {
     /// at, and whether it left the hand.
     retake_thrown: Option<[f32; 3]>,
     retake_out: bool,
-    /// What kept the last think from starting a dealt retake frag.
-    #[cfg(any(test, feature = "testing"))]
-    retake_block: FragBlock,
     /// Lives lost: a `bas` attacker goes for the next of the other side's
     /// bases after each, off the defender that killed it.
     deaths: u32,
@@ -873,7 +855,6 @@ pub struct Bot {
     /// `vc_bot_retreat`, applied by the bot pass ([`Bot::allow_retreat`]).
     retreat_cvar: bool,
     retreat: Option<retreat::Retreat>,
-    retreat_end: Option<retreat::RetreatEnd>,
     hurt_at: i32,
     dry_had: bool,
     /// Ticks before a `ctf` carrier may hold from an enemy ahead again
@@ -904,10 +885,7 @@ pub struct Bot {
 impl Bot {
     pub fn new(team: &str, shoot: bool, seed: u64) -> Self {
         Bot {
-            name: String::new(),
             shoot,
-            skill: Skill::default(),
-            cover: cover::Cover::default(),
             team_play: true,
             squad: true,
             tactics: true,
@@ -917,199 +895,39 @@ impl Bot {
             cues: true,
             travel: true,
             ctf_carry: true,
-            ctf_escort: false,
-            ctf_route: false,
-            ctf_hold: false,
-            ctf_sprint: false,
-            ctf_watch: false,
-            ctf_close: false,
-            ctf_near: false,
             duck: true,
-            duck_ticks: 0,
-            duck_look: None,
             steps: true,
-            step_look: None,
-            still_look: None,
-            contact_turned: false,
-            from_probed: false,
             eyes: true,
-            eyes_parts: eyes::Parts::default(),
-            openings: Default::default(),
-            side_ahead: None,
-            stood: false,
-            watched_way: None,
             follow: true,
             follow_seen: true,
             plant_watch: true,
-            escort_turned: false,
             retake: true,
             push: true,
             push_entry: true,
             push_aim: true,
-            entry_held: 0,
             quiet: true,
             roam_board: true,
             dom_take: true,
             bas_take: true,
-            quiet_life: false,
-            lives: 0,
-            since_fight: 0,
-            #[cfg(any(test, feature = "testing"))]
-            step_src: StepSrc::default(),
-            #[cfg(any(test, feature = "testing"))]
-            gate_read: None,
-            slot: 0,
-            preaim: None,
-            preaim_checked: Vec::new(),
-            preaim_shut: Vec::new(),
-            preaim_turned: false,
-            #[cfg(test)]
-            board_probe: false,
             posts: true,
             patrol: true,
-            anchor: None,
-            guarded: None,
-            exposure: None,
-            start_hold: 0,
             footwork: true,
             aware: true,
             wary: true,
             human_aim: true,
-            clock: 0,
-            gun_kept: [[0.0; 2]; aim::RECOIL_KEEP],
-            hunts: 0,
-            search_ticks: 0,
-            main_menu: String::new(),
-            answered: None,
-            unanswered: None,
-            menus_held: false,
-            heading: 0.0,
-            heading_ticks: 0,
-            watch: None,
-            stall_origin: [0.0; 3],
-            stall_reach: 0.0,
-            stall_ticks: 0,
-            unstick_ticks: 0,
-            sprint_leg: false,
-            sprint_run: None,
-            walking: false,
-            path_view: false,
-            on_objective: false,
-            arrived_goal: None,
-            heal_at: None,
-            heal_walked: false,
-            walked_to: None,
-            walked_out: false,
-            heal_short: None,
-            recall_short: None,
-            glance: None,
-            headway: None,
-            quit_fight: None,
-            view_owned: false,
-            handing_back: false,
             rungs_ago: u32::MAX,
-            recentring: None,
-            rung_spell: false,
             unstick_at: [f32::INFINITY; 3],
-            unstick_tries: 0,
-            fire_cooldown: 0,
-            burst_ticks: 0,
-            target: None,
-            recall: None,
-            strafe: 0,
-            strafe_ticks: 0,
-            crouch_ticks: 0,
-            shuffle: false,
-            prone_ticks: 0,
             grenade_cooldown: 200,
-            respawn_ticks: 0,
-            deaths: 0,
-            shunned: Vec::new(),
-            tapped: None,
-            fetch: None,
-            room_thrown: None,
-            room_wait: 0,
-            room_throws: 0,
-            retake_thrown: None,
-            retake_out: false,
-            #[cfg(any(test, feature = "testing"))]
-            retake_block: FragBlock::Other,
-            stage: Stage::Wander,
-            switch_idle: 0,
-            rifle: 0,
-            armed: 0,
-            switch_to: None,
-            primary: 0,
-            calm_ticks: 0,
-            loadout: None,
             menus: &WEAPON_MENUS,
-            creep: crate::nav::Creep::default(),
-            jump_held: false,
-            crouch_air: false,
-            pressed: None,
-            pin: crate::nav::PinJump::default(),
-            pin_from: None,
-            pin_air: false,
-            pushed_off: None,
-            unpin: None,
             wedge_at: [f32::INFINITY; 3],
-            wedge_ticks: 0,
-            held_ticks: 0,
-            strand_ticks: 0,
-            dry_ticks: 0,
-            kill: None,
-            own_frag: None,
-            frags: Vec::new(),
-            yell: None,
-            alive: false,
             round_start: true,
-            stuck: false,
-            fight_left: None,
-            footwork_left: None,
-            footwork_side: 0,
-            footwork_yaw: None,
-            fight_keys: false,
-            forced: None,
-            obj: Objective::default(),
-            lmg_tries: 0,
-            lmg_rest: 0,
-            futile: 0,
-            gun_failed: None,
-            ignored: None,
-            lmg_linger: 0,
-            throw_away: None,
-            pin_wait: 0,
-            throw_at: None,
-            throw_for: ThrowFor::Any,
-            probed_lob: None,
-            throws: 0,
-            quiet_ticks: 0,
-            open_reload: None,
-            seen_speed: 0.0,
-            held_over: 0,
-            marker_reached: None,
-            marker_near: None,
-            last_seen_seq: 0,
             next_command_seq: 1,
-            rider: Default::default(),
-            fired: false,
-            line_blocked: false,
-            prior: None,
-            #[cfg(any(test, feature = "testing"))]
-            why: "",
-            #[cfg(any(test, feature = "testing"))]
-            aimed: false,
-            #[cfg(any(test, feature = "testing"))]
-            seen_slot: None,
             team: team.to_string(),
             rng: seed | 1,
             retreat_on: true,
             retreat_cvar: true,
-            retreat: None,
-            retreat_end: None,
             hurt_at: i32::MAX,
-            dry_had: false,
-            ahead_rest: 0,
+            ..Default::default()
         }
     }
 
@@ -1611,7 +1429,6 @@ impl Bot {
         #[cfg(any(test, feature = "testing"))]
         {
             self.aimed = false;
-            self.gate_read = None;
         }
         self.track_reach(view);
         self.track_heal(view);
@@ -1694,10 +1511,6 @@ impl Bot {
         self.footwork_yaw =
             (self.fight_keys && footwork && moves && view.on_ground && !view.on_ladder)
                 .then_some(yaw);
-        #[cfg(any(test, feature = "testing"))]
-        if STILL_BY.load(std::sync::atomic::Ordering::Relaxed) {
-            self.step_src = self.step_src_of(view, &cmd);
-        }
         cmd
     }
 
@@ -1954,13 +1767,8 @@ impl Bot {
     }
 
     fn think_body(&mut self, view: &BotView) -> UserCmd {
-        #[cfg(any(test, feature = "testing"))]
-        {
-            self.retake_block = FragBlock::Other;
-        }
         self.fire_cooldown = self.fire_cooldown.saturating_sub(1);
         self.sprint_leg = false;
-        self.sprint_run = None;
         self.walking = false;
         self.path_view = false;
         for s in &mut self.shunned {
@@ -2150,13 +1958,6 @@ impl Bot {
         self.sprint_leg
     }
 
-    /// A run tick last think on UO or CoD4, and whether it asked to sprint: on
-    /// the ground at the full forward key, no enemy in view and the breath
-    /// to sprint. `bot_match`'s sprint share is the held ones of these.
-    pub fn sprint_run(&self) -> Option<bool> {
-        self.sprint_run
-    }
-
     /// Steered along its waypoint last think ([`BotBody::walking`]).
     pub fn walking(&self) -> bool {
         self.walking
@@ -2192,12 +1993,6 @@ impl Bot {
     /// Of [`Bot::throws`], those into a held room ([`Bot::room_frag`]).
     pub fn room_throws(&self) -> u32 {
         self.room_throws
-    }
-
-    /// Peeks from cover started, those that repeated the spot and pose of
-    /// the one before, and hunts that reached their spot or vantage.
-    pub fn tactics(&self) -> [u32; 3] {
-        [self.cover.peeks, self.cover.repeeks, self.hunts]
     }
 
     /// A standing body on the ground whose standing box at the feet starts

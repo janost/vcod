@@ -323,8 +323,8 @@ fn a_tank_driver_holds_off_a_man_behind_a_wall() {
     assert_ne!(sv.bot_team(driver), sv.bot_team(foe));
     // Neither shoots: the driver lays the gun with no error, and his ticks
     // held for want of a line still count.
-    sv.test_bot_shoot(driver, false);
-    sv.test_bot_shoot(foe, false);
+    sv.test_bot(driver).set_shoot(false);
+    sv.test_bot(foe).set_shoot(false);
     let tank = sv.test_vehicles()[0];
     let far = sv
         .test_ground_under([0.0, -1250.0, 64.0])
@@ -466,7 +466,7 @@ fn a_bot_walking_at_an_enemy_tank_stops_to_fire() {
     let slots = sv.bot_slots();
     let (driver, shooter) = (slots[0], slots[1]);
     assert_ne!(sv.bot_team(driver), sv.bot_team(shooter));
-    sv.test_bot_shoot(driver, false);
+    sv.test_bot(driver).set_shoot(false);
     let tank = sv.test_vehicles()[0];
     let park = |sv: &mut vcod_server::Server| {
         let p = sv.test_ground_under([0.0, -1250.0, 64.0]).expect("ground");
@@ -481,7 +481,7 @@ fn a_bot_walking_at_an_enemy_tank_stops_to_fire() {
     });
     assert_eq!(seated.map(|s| s.1), Some(1), "the driver never sat");
     let at = sv.test_vehicles()[0];
-    sv.test_bot_goal(driver, Some(at.origin));
+    sv.test_bot(driver).force_goal(Some(at.origin));
     assert!(sv.test_give_weapon(shooter, "bazooka_mp"));
     assert!(sv.test_give_max_ammo(shooter, "bazooka_mp"));
     let (s, c) = at.yaw.to_radians().sin_cos();
@@ -493,7 +493,7 @@ fn a_bot_walking_at_an_enemy_tank_stops_to_fire() {
         ])
         .expect("ground behind the tank");
     sv.place_client(shooter, [p[0], p[1], p[2] + 0.125], at.yaw);
-    sv.test_bot_goal(shooter, Some(at.origin));
+    sv.test_bot(shooter).force_goal(Some(at.origin));
     let fired = (0..100).find(|_| {
         run(&mut sv, &mut now, 1);
         sv.bot_body(shooter).is_some_and(|b| b.rockets_at_armor > 0)

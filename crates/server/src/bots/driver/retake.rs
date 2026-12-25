@@ -13,8 +13,6 @@ use vcod_common::fguard;
 
 use glam::Vec3;
 
-#[cfg(any(test, feature = "testing"))]
-use super::super::FragBlock;
 use super::super::board::{Board, ContactKind};
 use super::super::grenade::{GRENADE_MIN, GRENADE_RANGE, RetakeHand};
 use super::super::objective::{BAS_RUN_SPEED, RETAKE_NEAR, at_gather};
@@ -102,10 +100,6 @@ pub(crate) struct Retake {
     first_in: Option<i32>,
     /// The side's go, ms, once it came.
     go: Option<i32>,
-    /// What brought the go: 1 no gather, 2 all arrived, 3 the cap after
-    /// the first arrival, 4 the latest go; 0 before it or with no retaker.
-    #[cfg(any(test, feature = "testing"))]
-    go_by: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -137,35 +131,6 @@ struct Retaker {
     dealt: bool,
     started: bool,
     threw: bool,
-    /// The diagnosis of a thrower dealt a frag that never started its
-    /// throw ([`diagnose`]).
-    #[cfg(any(test, feature = "testing"))]
-    why: Why,
-}
-
-/// How a dealt frag's window ended with no throw started, and what held
-/// the thrower on each tick of it ([`FragBlock`], then no point).
-#[cfg(any(test, feature = "testing"))]
-#[derive(Clone, Copy, Debug, Default)]
-struct Why {
-    end: Option<FragEnd>,
-    /// [`FragBlock::ALL`], then no point, then off the node after it had
-    /// arrived at it.
-    blocks: [u32; 11],
-    /// The frag was dealt on the last tick.
-    last: bool,
-}
-
-#[cfg(any(test, feature = "testing"))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FragEnd {
-    Died,
-    Dropped,
-    /// Its go came with the point in reach: the hold ran out.
-    Go,
-    /// Its go came with the point out of reach, or none.
-    Far,
-    Lead,
 }
 
 impl Retake {
@@ -193,14 +158,6 @@ impl Retake {
         }
     }
 
-    /// What brought the side's go ([`Self::go_by`]), and the ms from the
-    /// first arrival at a gather to it.
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn go_by(&self) -> (u8, Option<i32>) {
-        let wait = self.go.zip(self.first_in).map(|(g, f)| g.wrapping_sub(f));
-        (self.go_by, wait)
-    }
-
     /// `slot` is one of its retakers and the side's go came.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn went(&self, slot: usize) -> bool {
@@ -218,25 +175,6 @@ impl Retake {
             count(|r| r.dropped),
             count(|r| r.threw),
         ]
-    }
-
-    /// Of its throwers dealt a frag that ended with no throw started: by
-    /// how the window ended ([`FragEnd`]), then by what held each most
-    /// ([`Why::blocks`]).
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn frag_whys(&self) -> [u32; 16] {
-        let mut out = [0; 16];
-        for r in &self.retakers {
-            let Some(end) = r.why.end else { continue };
-            out[end as usize] += 1;
-            let most = (r.why.blocks.iter().enumerate())
-                .filter(|b| *b.1 > 0)
-                .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(&a.0)));
-            if let Some((i, _)) = most {
-                out[5 + i] += 1;
-            }
-        }
-        out
     }
 
     /// `r` waits at its way's gather node for the side's go.
@@ -410,12 +348,6 @@ pub(super) fn retake_in(
                 r.dealt |= part.frag.is_some();
             }
         }
-        #[cfg(any(test, feature = "testing"))]
-        {
-            let block = |s: usize| bots.get(&s).map_or(FragBlock::Other, Bot::retake_block);
-            let dealt = |s: usize| parts.iter().any(|p| p.0 == s && p.1.frag.is_some());
-            diagnose(k, t.now, point, &feet, &block, &dealt);
-        }
         for (s, v) in views.iter_mut().filter(|(s, _)| ours(*s)) {
             let Some(sd) = v.sd.as_mut() else { continue };
             // The side's lead is the defuser while one lives; then the
@@ -447,8 +379,6 @@ impl Retake {
             gathering: false,
             first_in: None,
             go: None,
-            #[cfg(any(test, feature = "testing"))]
-            go_by: 0,
         }
     }
 }
@@ -547,8 +477,6 @@ fn fix(
             dealt: false,
             started: false,
             threw: false,
-            #[cfg(any(test, feature = "testing"))]
-            why: Why::default(),
         })
         .collect();
     k.defuser = Some(defuser);
@@ -631,57 +559,6 @@ fn frag_point(
     contact.or_else(fallen).map(Vec3::from)
 }
 
-/// One tick of the diagnosis of each thrower dealt a frag that has not
-/// started its throw: its window ends on its death, a drop, its go or the
-/// latest go under [`FRAG_LEAD_MS`] away; until then each tick counts what
-/// held the last think (`block`) on a frag dealt the tick before, or no
-/// point.
-#[cfg(any(test, feature = "testing"))]
-fn diagnose(
-    k: &mut Retake,
-    now: i32,
-    point: Option<Vec3>,
-    feet: &dyn Fn(usize) -> Option<Vec3>,
-    block: &dyn Fn(usize) -> FragBlock,
-    dealt: &dyn Fn(usize) -> bool,
-) {
-    let lead = k.latest.is_some_and(|l| l.wrapping_sub(now) < FRAG_LEAD_MS);
-    for r in k.retakers.iter_mut() {
-        if !r.thrower || !r.dealt || r.started || r.why.end.is_some() {
-            continue;
-        }
-        r.why.end = if feet(r.slot).is_none() {
-            Some(FragEnd::Died)
-        } else if r.dropped {
-            Some(FragEnd::Dropped)
-        } else if let Some(f) = feet(r.slot).filter(|_| r.freed.is_some()) {
-            let reach = |p: Vec3| (GRENADE_MIN..GRENADE_RANGE).contains(&p.distance(f));
-            match point.is_some_and(reach) {
-                true => Some(FragEnd::Go),
-                false => Some(FragEnd::Far),
-            }
-        } else if lead {
-            Some(FragEnd::Lead)
-        } else {
-            None
-        };
-        if r.why.end.is_some() {
-            continue;
-        }
-        if r.why.last {
-            let b = block(r.slot);
-            let i = match FragBlock::ALL.iter().position(|x| *x == b) {
-                Some(_) if b == FragBlock::Away && r.arrived => 10,
-                i => i.expect("a block"),
-            };
-            r.why.blocks[i] += 1;
-        } else if point.is_none() {
-            r.why.blocks[9] += 1;
-        }
-        r.why.last = dealt(r.slot);
-    }
-}
-
 /// The throwers' part of a tick at `now`, after [`step`], with the side's
 /// frag `point`: a frag let go counts; at the side's go a thrower away from
 /// its gather drops its frag, and any other's go waits while its frag is
@@ -761,15 +638,6 @@ fn step(k: &mut Retake, now: i32, feet: &dyn Fn(usize) -> Option<Vec3>) {
             k.go = Some(k.at);
         } else if !waiting || capped || late {
             k.go = Some(now);
-        }
-        #[cfg(any(test, feature = "testing"))]
-        if k.go.is_some() {
-            k.go_by = match (k.gathering, waiting, capped) {
-                (false, _, _) => 1,
-                (true, false, _) => 2,
-                (true, true, true) => 3,
-                (true, true, false) => 4,
-            };
         }
     }
     let close =
@@ -1790,34 +1658,6 @@ mod tests {
         let after = s.retaker(2).after;
         s.run(go + 50, go + after);
         assert!(s.part(2).is_some_and(|p| p.go), "with its way");
-    }
-
-    #[test]
-    fn a_dealt_frag_that_never_starts_says_why() {
-        // Index of a cause in `frag_whys`: the ends, then the blocks.
-        let (died, far, away) = (0, 3, 5 + 2);
-        let mut s = east();
-        s.fallen = vec![(TEAM_AXIS, [300.0, 0.0, 0.0], PLANT)];
-        s.tick(PLANT);
-        let t = turned(&s);
-        s.bots.get_mut(&2).unwrap().retake_block = FragBlock::Away;
-        s.run(PLANT + 50, t + 200);
-        assert_eq!(s.k().frag_whys(), [0; 16], "still open");
-        s.kill(2);
-        s.tick(t + 250);
-        let why = s.k().frag_whys();
-        assert_eq!((why[died], why[away], why.iter().sum::<u32>()), (1, 1, 2));
-        // Both gather, the point 1079 from the thrower's node.
-        let mut s = east();
-        s.fallen = vec![(TEAM_AXIS, [0.0, -250.0, 0.0], PLANT)];
-        s.tick(PLANT);
-        let t = turned(&s);
-        s.run(PLANT + 50, t);
-        s.walk(2, [1050.0, 0.0, 0.0]);
-        s.walk(1, [1040.0, 20.0, 0.0]);
-        s.tick(t + 50);
-        assert_eq!(s.k().go, Some(t + 50));
-        assert_eq!(s.k().frag_whys()[far], 1, "the go, out of reach");
     }
 
     #[test]

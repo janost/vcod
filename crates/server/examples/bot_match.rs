@@ -25,15 +25,10 @@
 //! a team keeps: each playing bot-tick's distance to its nearest teammate
 //! and whether two or more stand within 400 units, the hits bots answer
 //! with fire at the attacker within 1 s and the deaths to a killer the
-//! bot never targeted. It counts peeks from cover, those that repeat the
-//! spot and pose of the one before, hunts that reach a lost enemy's spot
-//! (or the vantage over it), and the deaths within 2 s of each. A fight
-//! is a bot's ticks on one target with gaps under 1 s; it counts
-//! how fights end (target down, the bot down, broken off) and the
-//! re-engagements: the same bot on the same target again within 10 s of
-//! a fight broken off with both alive. On United Offensive and CoD4 it
-//! counts the run ticks and the share of them sprinted (`sprint P% of R
-//! run ticks`).
+//! bot never targeted. A fight is a bot's ticks on one target with gaps
+//! under 1 s; it counts how fights end (target down, the bot down, broken
+//! off) and the re-engagements: the same bot on the same target again
+//! within 10 s of a fight broken off with both alive.
 //! Run, with `COD_DIR=<install>`:
 //! `cargo run --release -p vcod-server --example bot_match -- [seed...]
 //! [KEY=VALUE...]`. Every knob, its default and what it does is in
@@ -62,12 +57,10 @@
 //! its pre-aim off alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
 //! `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH` (`0` or `1`) set that part
 //! alone where given and leave each bot's own where not, with `EYES=` given
-//! or not ([`eyes_parts`]). `BOARD_WRITE=1` writes both sides' threat
-//! boards in every gametype, read or not, for `SIGHT_SPLIT`'s cues.
+//! or not ([`eyes_parts`]).
 //! On CoD2 and CoD4 any one-sided arm keys the `sight`, `lockstep` and
 //! `sd` lines by arm (its one-sided features joined by `+`, else
 //! `control`) instead of by team.
-//! On `ctf` the actions add each carry and how it ended ([`CtfCarries`]).
 //! With an arm one-sided the totals add a row per arm, named by the
 //! one-sided features on for it.
 //!
@@ -171,12 +164,10 @@
 //!
 //! Every `sd` match prints, per key, an `sd attack` and an `sd defend` line
 //! (the role off `game["attackers"]` at each round's end), the counter
-//! lines `sd plant-guard`, `sd push`, `sd step-looks`, `sd step-src`,
-//! `sd step-only` and `sd step-free` (the attacking key) and `sd retake`,
-//! `sd retake-frag`, `sd retake-why`, `sd retake-go` and `sd
-//! planted-alive` (the defending key), and under `SIGHTS` an `sd
-//! bomb-line` line ([`SdRoles`], [`SdCounts`]). The counters that read a
-//! brain's `why` or its quiet stretch (`sd step-*`) need `LOCKSTEP` on.
+//! lines `sd plant-guard`, `sd push` and `sd step-looks` (the attacking
+//! key) and `sd retake` and `sd planted-alive` (the defending key), and
+//! under `SIGHTS` an `sd bomb-line` line ([`SdRoles`], [`SdCounts`]). The
+//! counters that read a brain's `why` need `LOCKSTEP` on.
 //!
 //! The respawn modes print one line a team ([`Respawn`]), keyed as the
 //! `sd` lines on CoD2 and CoD4 and, on CoD1 and UO, by the looker's arm
@@ -210,7 +201,6 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::fguard;
-use vcod_server::bots::StepSrc;
 use vcod_server::bots::trial::Trials;
 
 const TICK_MS: u64 = 50;
@@ -387,12 +377,6 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         "0: no `sight` line a match (the crowd and CPU runs)",
     ),
     (
-        "SIGHT_SPLIT",
-        "0",
-        Kind::Flag,
-        "a `split` line per sight onset with a stiller: each side's state, angle off its view, the other's motion across it, the range, and who held the other first; and a `split-cue` line: the stiller's fight and its cues' angles off the mover",
-    ),
-    (
         "STILL_BY",
         "0",
         Kind::Flag,
@@ -410,7 +394,6 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         Kind::Trials,
         "CoD1: candidate rules on from the first tick (bots::trial)",
     ),
-    ("CTF_TRACE", "0", Kind::Flag, "ctf: print each carry's end"),
     (
         "GUNS",
         "1",
@@ -563,12 +546,6 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
         Kind::Flag,
         "EYES's switch to a newcomer; set, only where given",
     ),
-    (
-        "BOARD_WRITE",
-        "0",
-        Kind::Flag,
-        "1: both sides' threat boards written in every gametype, read or not",
-    ),
 ];
 
 /// The command line: the `KEY=VALUE` knobs and the seeds.
@@ -694,160 +671,8 @@ fn print_knobs() {
     }
 }
 
-/// `ctf` carries, UO's and CoD2's, off the
-/// flags each tick: per flag its carrier, where he stood and his side's
-/// score. A carry counts `ctf_carries`; it ends in `ctf_carry_captured`
-/// (his side's score rose), else `ctf_carry_down` (he fell or dropped it),
-/// with `ctf_carry_down_near_goal` those within [`NEAR_GOAL`] of the goal
-/// and `ctf_carry_down_on_run` the rest. Carries running at the end count
-/// `ctf_carry_at_end`. `CTF_TRACE=1` prints each carry's end to stderr:
-/// its length, the run, and where the killer stood against the way home.
-#[derive(Default)]
-struct CtfCarries {
-    last: Vec<Option<(usize, [f32; 3])>>,
-    scores: [i32; 2],
-    /// Per flag, the tick and place its carry started, and the ticks of it
-    /// with a teammate playing within [`ESCORTED`].
-    start: Vec<Option<(usize, [f32; 3])>>,
-    escorted: Vec<u32>,
-    /// This tick's kills, victim to killer.
-    killers: HashMap<usize, usize>,
-    /// Each client's team as last seen playing: a bot's rank on its side
-    /// by slot, odd ranks guarding their flag (`Bot::uo_target`).
-    sides: BTreeMap<usize, i32>,
-    trace: Option<String>,
-}
-
-impl CtfCarries {
-    fn new(label: String) -> Self {
-        CtfCarries {
-            trace: (crate::knob("CTF_TRACE").as_deref() == Ok("1")).then_some(label),
-            ..Default::default()
-        }
-    }
-
-    /// A `K;` line's victim and killer, client numbers.
-    fn killed(&mut self, victim: &str, killer: &str) {
-        if let (Ok(v), Ok(k)) = (victim.parse(), killer.parse()) {
-            self.killers.insert(v, k);
-        }
-    }
-
-    /// `bodies`: each playing body's client, team and feet.
-    fn step(
-        &mut self,
-        tick: usize,
-        flags: &[vcod_server::game::script::CtfFlag],
-        origin: impl Fn(usize) -> Option<[f32; 3]>,
-        bodies: &[(usize, i32, [f32; 3])],
-        scores: [i32; 2],
-        actions: &mut BTreeMap<String, u32>,
-    ) {
-        use vcod_server::game::script::TEAM_AXIS;
-        let mut count = |k: &str| *actions.entry(k.to_string()).or_default() += 1;
-        self.last.resize(flags.len(), None);
-        self.start.resize(flags.len(), None);
-        self.escorted.resize(flags.len(), 0);
-        let killers = std::mem::take(&mut self.killers);
-        for b in bodies {
-            self.sides.insert(b.0, b.1);
-        }
-        let sides = &self.sides;
-        let guards = |k: usize| {
-            sides
-                .get(&k)
-                .is_some_and(|t| sides.iter().filter(|(s, u)| **s < k && *u == t).count() % 2 == 1)
-        };
-        for (((f, last), start), escorted) in flags
-            .iter()
-            .zip(self.last.iter_mut())
-            .zip(self.start.iter_mut())
-            .zip(self.escorted.iter_mut())
-        {
-            // Scores are [axis, allies]; the carrier is the other side's.
-            let side = usize::from(f.team == TEAM_AXIS);
-            match (*last, f.carrier) {
-                (Some((c, _)), Some(n)) if c == n => {}
-                (Some((c, at)), _) => {
-                    if let (Some(label), Some((t0, from))) = (&self.trace, *start) {
-                        let v = glam::Vec3::from;
-                        let goal: [f32; 3] =
-                            std::array::from_fn(|i| (f.goal.0[i] + f.goal.1[i]) * 0.5);
-                        let home = (v(goal) - v(at)).truncate().normalize_or_zero();
-                        let killer =
-                            killers
-                                .get(&c)
-                                .and_then(|&k| Some((k, origin(k)?)))
-                                .map(|(k, p)| {
-                                    let to = (v(p) - v(at)).truncate();
-                                    (
-                                        to.length().round(),
-                                        (to.normalize_or_zero().dot(home) * 100.0).round() / 100.0,
-                                        k,
-                                        if guards(k) { "guard" } else { "taker" },
-                                        v(p).distance(v(from)).round(),
-                                    )
-                                });
-                        eprintln!(
-                            "{label} t{tick} carrier {c} carried {} s ({} escorted), goal {:.0} to {:.0} off, at {:?}, scored {} killer (distance, cos to the way home, slot, role, off the flag's home) {killer:?}",
-                            (tick - t0) as f32 * TICK_MS as f32 / 1000.0,
-                            *escorted as f32 * TICK_MS as f32 / 1000.0,
-                            v(from).distance(v(goal)),
-                            v(at).distance(v(goal)),
-                            at.map(f32::round),
-                            scores[side] > self.scores[side],
-                        );
-                    }
-                    if scores[side] > self.scores[side] {
-                        count("ctf_carry_captured");
-                    } else {
-                        count("ctf_carry_down");
-                        let goal = std::array::from_fn(|i| (f.goal.0[i] + f.goal.1[i]) * 0.5);
-                        count(
-                            if glam::Vec3::from(at).distance(glam::Vec3::from(goal)) < NEAR_GOAL {
-                                "ctf_carry_down_near_goal"
-                            } else {
-                                "ctf_carry_down_on_run"
-                            },
-                        );
-                    }
-                }
-                _ => {}
-            }
-            *last = f.carrier.map(|c| {
-                let kept = last.filter(|(l, _)| *l == c).map(|(_, at)| at);
-                if kept.is_none() {
-                    count("ctf_carries");
-                    *start = origin(c).map(|p| (tick, p));
-                    *escorted = 0;
-                }
-                count("ctf_carry_ticks");
-                if let Some(&(_, team, at)) = bodies.iter().find(|b| b.0 == c)
-                    && bodies.iter().any(|b| {
-                        b.0 != c
-                            && b.1 == team
-                            && glam::Vec3::from(b.2).distance(glam::Vec3::from(at)) < ESCORTED
-                    })
-                {
-                    *escorted += 1;
-                    count("ctf_escorted_ticks");
-                }
-                (c, origin(c).or(kept).unwrap_or_default())
-            });
-        }
-        self.scores = scores;
-    }
-
-    fn end(&self, actions: &mut BTreeMap<String, u32>) {
-        let n = self.last.iter().flatten().count() as u32;
-        if n > 0 {
-            *actions.entry("ctf_carry_at_end".into()).or_default() += n;
-        }
-    }
-}
-
-/// A carry tick is escorted with a teammate this near ([`CtfCarries`],
-/// the `sab escort` line).
+/// A carry tick is escorted with a teammate this near (the `ctf drops` and
+/// `sab escort` lines).
 const ESCORTED: f32 = 500.0;
 /// A bot this near a `bas` charge spot is at it (the `bas room` line):
 /// inside the charge's 500-unit blast.
@@ -1019,10 +844,6 @@ struct Tally {
     /// Retreats started hurt and dry.
     hurt: u32,
     dry: u32,
-    /// Retreats ended, by how ([`RETREAT_ENDS`]), and those that reached
-    /// their cover.
-    retreat_ends: [u32; RETREAT_ENDS.len()],
-    retreat_reached: u32,
     /// Bot-ticks holding a cover spot, and leaning.
     hold: u64,
     lean: u64,
@@ -1045,7 +866,6 @@ struct Tally {
     packed: u64,
     aim: Aim,
     kit: Kit,
-    peeks: Peeks,
     /// Walking bot-ticks (`BotBody::walking` this tick and the last), the
     /// sum of their view turns in degrees, and those that turned more than
     /// [`SNAP_DEG`].
@@ -1269,12 +1089,6 @@ fn sights() -> bool {
     *ON.get_or_init(|| knob("SIGHTS").as_deref() != Ok("0"))
 }
 
-/// `SIGHT_SPLIT=1`: print each onset with a stiller ([`SplitRow`]).
-fn sight_split() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| knob("SIGHT_SPLIT").as_deref() == Ok("1"))
-}
-
 /// Ticks of closed line, or of a pair beyond [`vcod_server::bots::SHOOT_RANGE`], before an
 /// opening line is an onset, and of life both bots need.
 const ONSET_QUIET: u32 = 60;
@@ -1308,10 +1122,10 @@ fn sight_team(team: &str) -> &str {
 /// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms set only when given, and the brain flag each sets on CoD2
-/// and CoD4. `ESCORT=` is off by default,
+/// The arms set only when given, and the brain flag each sets in every
+/// game. `ESCORT=` is off by default,
 /// `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=`,
-/// `ROAM=` and `BASTAKE=` on. CoD1 sets them through its test hooks.
+/// `ROAM=` and `BASTAKE=` on.
 const OFF_ARMS: [(&str, SetFlag); 10] = [
     ("ESCORT", |b, on| b.ctf_escort = on),
     ("EYES", |b, on| b.eyes = on),
@@ -1323,6 +1137,35 @@ const OFF_ARMS: [(&str, SetFlag); 10] = [
     ("ROAM", |b, on| b.roam_board = on),
     ("DOMTAKE", |b, on| b.dom_take = on),
     ("BASTAKE", |b, on| b.bas_take = on),
+];
+
+/// The other arms, with the brain flag each sets on CoD1.
+const COD1_ARMS: [(&str, SetFlag); 25] = [
+    ("COVER", |b, on| b.cover.enabled = on),
+    ("RETREAT", |b, on| b.set_retreat(on)),
+    ("TEAMPLAY", |b, on| b.team_play = on),
+    ("AWARE", |b, on| b.aware = on),
+    ("FOOTWORK", |b, on| b.footwork = on),
+    ("WARY", |b, on| b.wary = on),
+    ("SQUAD", |b, on| b.squad = on),
+    ("AIM", |b, on| b.human_aim = on),
+    ("TACTICS", |b, on| b.tactics = on),
+    ("CONVERGE", |b, on| b.converge = on),
+    ("LANES", |b, on| b.lanes = on),
+    ("FAR", |b, on| b.far = on),
+    ("CUES", |b, on| b.cues = on),
+    ("TRAVEL", |b, on| b.travel = on),
+    ("CARRY", |b, on| b.ctf_carry = on),
+    ("ROUTE", |b, on| b.ctf_route = on),
+    ("HOLD", |b, on| b.ctf_hold = on),
+    ("SPRINT", |b, on| b.ctf_sprint = on),
+    ("WATCH", |b, on| b.ctf_watch = on),
+    ("CLOSE", |b, on| b.ctf_close = on),
+    ("NEAROUT", |b, on| b.ctf_near = on),
+    ("POSTS", |b, on| b.posts = on),
+    ("DUCK", |b, on| b.duck = on),
+    ("PATROL", |b, on| b.patrol = on),
+    ("STEPS", |b, on| b.steps = on),
 ];
 
 /// `PUSH=`'s parts as `value` gives them: the held entry and the pre-aim,
@@ -1346,12 +1189,6 @@ const EYES_PARTS: [&str; 6] = [
 /// given, on unless `0`, so an unset part keeps the bot's own.
 fn eyes_parts(value: impl Fn(&str) -> Option<String>) -> [Option<bool>; 6] {
     EYES_PARTS.map(|k| value(k).map(|v| v != "0"))
-}
-
-/// `BOARD_WRITE=1`: both sides' boards written in every gametype.
-fn board_write() -> bool {
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| knob("BOARD_WRITE").as_deref() == Ok("1"))
 }
 
 /// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
@@ -1457,110 +1294,6 @@ struct SightBot {
     recall: Option<usize>,
     /// Its fight code aims at the target this tick.
     aimed: bool,
-    /// Its brain's state (`Server::bot_still_why`), for [`SplitRow`].
-    why: &'static str,
-    /// With `SIGHT_SPLIT`, what its cues point at, for [`SplitCue`].
-    cues: Option<SightCues>,
-}
-
-/// What a bot's cues point at this tick, for `SIGHT_SPLIT`: its target's
-/// chest, the board contacts it reads with each one's age in ms
-/// (`test_board_read`), where the enemy comes from (`test_enemy_from`) and
-/// what its post watches (`test_post_watched`).
-#[derive(Clone, Default)]
-struct SightCues {
-    target: Option<[f32; 3]>,
-    board: Vec<([f32; 3], i32)>,
-    enemy_from: Option<[f32; 3]>,
-    watched: Option<[f32; 3]>,
-}
-
-/// The stiller's side of an onset for the `split-cue` line: whether it
-/// fights another enemy, that one's range and whether it lies in the
-/// central view, and the flat angles between the mover's bearing and its
-/// freshest read board contact, its nearest one, `enemy_from` and its
-/// post's watch (`None` prints `-`).
-#[derive(Clone, Default, PartialEq, Debug)]
-struct SplitCue {
-    fight: bool,
-    target_range: Option<f32>,
-    target_central: Option<bool>,
-    board_fresh: Option<f32>,
-    board_best: Option<f32>,
-    from: Option<f32>,
-    way: Option<f32>,
-}
-
-impl SplitCue {
-    /// The stiller `st`'s cues at its onset with the mover `mv`.
-    fn of(st: &SightBot, mv: &SightBot) -> SplitCue {
-        let Some(c) = st.cues.as_ref() else {
-            return SplitCue::default();
-        };
-        let fight = st.target.is_some_and(|t| t != mv.slot);
-        let target = c.target.filter(|_| fight);
-        let off = |at: [f32; 3]| cue_angle(st.origin, mv.origin, at);
-        let fresh = (c.board.iter()).min_by_key(|(_, age)| *age);
-        SplitCue {
-            fight,
-            target_range: target.map(|t| glam::Vec3::from(t).distance(glam::Vec3::from(st.eye))),
-            target_central: target
-                .and_then(|t| off_view_at(st, t))
-                .map(|d| d <= vcod_server::bots::CENTRAL_DEG),
-            board_fresh: fresh.and_then(|(at, _)| off(*at)),
-            board_best: (c.board.iter())
-                .filter_map(|(at, _)| off(*at))
-                .min_by(f32::total_cmp),
-            from: c.enemy_from.and_then(off),
-            way: c.watched.and_then(off),
-        }
-    }
-
-    /// The line past its `{map} seed {n} {key}: ` head.
-    fn line(&self) -> String {
-        let deg = |d: Option<f32>| d.map_or("-".into(), |d| format!("{d:.0}"));
-        format!(
-            "split-cue fight {} target-range {} target-central {} board-fresh {} board-best {} from {} way {}",
-            u8::from(self.fight),
-            deg(self.target_range),
-            self.target_central
-                .map_or("-".into(), |c| u8::from(c).to_string()),
-            deg(self.board_fresh),
-            deg(self.board_best),
-            deg(self.from),
-            deg(self.way),
-        )
-    }
-}
-
-/// Degrees between the flat bearings from `from` to `mover` and to `cue`,
-/// 0 to 180; none when either lies straight above or below.
-fn cue_angle(from: [f32; 3], mover: [f32; 3], cue: [f32; 3]) -> Option<f32> {
-    let yaw = |p: [f32; 3]| {
-        let d = glam::Vec2::new(p[0] - from[0], p[1] - from[1]);
-        (d != glam::Vec2::ZERO).then(|| d.y.atan2(d.x).to_degrees())
-    };
-    let d = (yaw(cue)? - yaw(mover)?).rem_euclid(360.0);
-    Some(if d > 180.0 { 360.0 - d } else { d })
-}
-
-/// One onset with a stiller, for `SIGHT_SPLIT`: the still and the moving
-/// side's state, speed, angle off its view to the other's chest, eye
-/// height, the other's motion across its line of sight, the range, and who spotted
-/// first (`S`, `M`, `T` a tie, `N` none in [`SPOT_TICKS`]) and when.
-#[derive(Clone)]
-struct SplitRow {
-    key: String,
-    why: [&'static str; 2],
-    speed: [f32; 2],
-    off: [f32; 2],
-    height: [f32; 2],
-    across: [f32; 2],
-    range: f32,
-    outcome: char,
-    age: u32,
-    /// The stiller's cues, printed as the `split-cue` line after it.
-    cue: SplitCue,
 }
 
 /// One tally key's counts, printed as the `sight` line.
@@ -1644,8 +1377,6 @@ struct Episode {
     start: u32,
     /// The side the lower mean speed puts still, as a slot.
     stiller: Option<usize>,
-    /// Its row in `Onsets::split`, with `SIGHT_SPLIT`.
-    row: Option<usize>,
     spot_open: bool,
     /// Whether each bot has aimed at the other since the onset, lower slot
     /// first; its delay is recorded on the first such tick.
@@ -1677,8 +1408,6 @@ struct Onsets {
     /// Ticks each present bot has lived, and its last origins.
     life: HashMap<usize, u32>,
     trail: HashMap<usize, VecDeque<[f32; 3]>>,
-    /// `SIGHT_SPLIT`'s rows.
-    split: Vec<SplitRow>,
 }
 
 impl Onsets {
@@ -1687,37 +1416,6 @@ impl Onsets {
         for (k, l) in &self.lines {
             println!("{map} seed {seed} {k}: {}", l.line());
             println!("{map} seed {seed} {k}: {}", l.range_line());
-        }
-        for r in &self.split {
-            println!(
-                "{map} seed {seed} {}: split still {} mover {} speed {:.0} {:.0} off {:.0} {:.0} height {:.0} {:.0} across {:.0} {:.0} range {:.0} first {} age {}",
-                r.key,
-                r.why[0],
-                r.why[1],
-                r.speed[0],
-                r.speed[1],
-                r.off[0],
-                r.off[1],
-                r.height[0],
-                r.height[1],
-                r.across[0],
-                r.across[1],
-                r.range,
-                r.outcome,
-                r.age,
-            );
-            println!("{map} seed {seed} {}: {}", r.key, r.cue.line());
-        }
-    }
-
-    /// The last tick's velocity of `slot`, units a second.
-    fn velocity(&self, slot: usize) -> glam::Vec3 {
-        let t = &self.trail[&slot];
-        match (t.iter().nth_back(1), t.back()) {
-            (Some(a), Some(b)) => {
-                (glam::Vec3::from(*b) - glam::Vec3::from(*a)) * (1000.0 / TICK_MS as f32)
-            }
-            _ => glam::Vec3::ZERO,
         }
     }
 
@@ -1847,32 +1545,9 @@ impl Onsets {
         let (sa, sb) = (self.speed(a.slot), self.speed(b.slot));
         let stiller =
             ((sa - sb).abs() >= SPEED_GAP).then_some(if sa < sb { a.slot } else { b.slot });
-        let row = stiller.filter(|_| sight_split()).map(|s| {
-            let (st, mv) = if s == a.slot { (a, b) } else { (b, a) };
-            let across = |me: &SightBot, to: &SightBot| {
-                let line =
-                    (glam::Vec3::from(to.chest) - glam::Vec3::from(me.eye)).normalize_or_zero();
-                let v = self.velocity(to.slot);
-                (v - line * v.dot(line)).length()
-            };
-            self.split.push(SplitRow {
-                key: st.key.clone(),
-                why: [st.why, mv.why],
-                speed: [self.speed(st.slot), self.speed(mv.slot)],
-                off: [off_view(st, mv), off_view(mv, st)].map(|d| d.unwrap_or(0.0)),
-                height: [st.eye[2] - st.origin[2], mv.eye[2] - mv.origin[2]],
-                across: [across(st, mv), across(mv, st)],
-                range: dist,
-                outcome: 'N',
-                age: 0,
-                cue: SplitCue::of(st, mv),
-            });
-            self.split.len() - 1
-        });
         Episode {
             start: now,
             stiller,
-            row,
             spot_open: true,
             aimed: [false; 2],
             missing: if dist < MISSED_RANGE {
@@ -1900,16 +1575,6 @@ impl Onsets {
                 Some(s) if s == b.slot => &b.key,
                 _ => &a.key,
             };
-            if let Some(r) = e.row {
-                let spotter = if holds[0] { a.slot } else { b.slot };
-                let r = &mut self.split[r];
-                r.age = age;
-                r.outcome = match holds {
-                    [true, true] => 'T',
-                    _ if Some(spotter) == e.stiller => 'S',
-                    _ => 'M',
-                };
-            }
             if holds == [true; 2] {
                 self.lines.entry(key.clone()).or_default().ties += 1;
             } else if let Some(s) = e.stiller {
@@ -1948,18 +1613,13 @@ impl Onsets {
 /// Degrees between `me`'s view forward and the line from its eye to `to`'s
 /// chest; none when the two meet.
 fn off_view(me: &SightBot, to: &SightBot) -> Option<f32> {
-    off_view_at(me, to.chest)
-}
-
-/// [`off_view`] to the point `at`.
-fn off_view_at(me: &SightBot, at: [f32; 3]) -> Option<f32> {
     let [pitch, yaw, _] = me.view.map(f32::to_radians);
     let forward = glam::Vec3::new(
         pitch.cos() * yaw.cos(),
         pitch.cos() * yaw.sin(),
         -pitch.sin(),
     );
-    let want = glam::Vec3::from(at) - glam::Vec3::from(me.eye);
+    let want = glam::Vec3::from(to.chest) - glam::Vec3::from(me.eye);
     want.try_normalize()
         .map(|w| fguard::clamp(forward.dot(w), -1.0, 1.0).acos().to_degrees())
 }
@@ -2190,119 +1850,9 @@ struct SdCounts {
     gathers: u32,
     gather_deaths: u32,
     frags: u32,
-    /// Retake throwers dealt a frag, those whose throw of it started, and
-    /// those that dropped it away from their gather.
-    dealt: u32,
-    started: u32,
-    dropped: u32,
-    /// Of the frags dealt and never started, how the window ended and what
-    /// held each most (`SdProbe::retake_why`).
-    why: [u32; 16],
-    /// Planted rounds and those won, by what brought the retake's go
-    /// (`SdProbe::retake_go`: `none` 0, `once` 1 with no gather, `all` 2,
-    /// `capped` 3, `late` 4), and the gathers' waits from the first
-    /// arrival to the go, ms summed and counted.
-    go: [[u32; 2]; 5],
-    wait: [u64; 2],
     /// Planted rounds and those won, by the defenders alive at the plant
     /// (5 or more in the last).
     alive: [[u32; 2]; 6],
-    /// The `heard-steps`, by what held the source's quiet stretch shut.
-    src: StepSrcs,
-}
-
-/// `sd step-free`: sets of `StepSrc::TERMS` a gate could drop together.
-const STEP_LEVERS: [(&str, &[&str]); 2] = [
-    ("fight", &["fight", "after-fight"]),
-    (
-        "no-fight",
-        &["far", "objective", "after-fight", "loud", "deaf"],
-    ),
-];
-
-/// A [`STEP_LEVERS`] set's bits in `StepSrc::shut`.
-fn lever_mask(terms: &[&str]) -> u16 {
-    (StepSrc::TERMS.iter().enumerate())
-        .filter(|(_, t)| terms.contains(t))
-        .fold(0, |m, (i, _)| m | 1 << i)
-}
-
-/// `sd step-src`, `sd step-only` and `sd step-free`: an attack round's
-/// `heard-steps` split by the source's last think against the quiet stretch
-/// (`StepSrc`), read as if `QUIET` were on.
-#[derive(Default, Clone, Debug)]
-struct StepSrcs {
-    /// By the first term that held it shut, in `StepSrc::TERMS` order.
-    first: [u32; StepSrc::TERMS.len()],
-    /// Each term that alone held it shut: what dropping that term frees.
-    only: [u32; StepSrc::TERMS.len()],
-    /// The stretch open, the cmd standing and crouched; and steps with no
-    /// attacker's think behind them.
-    open: [u32; 2],
-    none: u32,
-    /// Holding a heard-only recall: of all, and of the open.
-    heard: [u32; 2],
-    /// Per [`STEP_LEVERS`] set, the steps held shut by its terms alone:
-    /// what dropping them together frees.
-    free: [u32; STEP_LEVERS.len()],
-}
-
-impl StepSrcs {
-    fn add(&mut self, s: StepSrc) {
-        if !s.attacker {
-            self.none += 1;
-            return;
-        }
-        match s.first() {
-            Some(t) => {
-                self.first[t] += 1;
-                if s.shut.is_power_of_two() {
-                    self.only[t] += 1;
-                }
-                for (f, (_, terms)) in self.free.iter_mut().zip(STEP_LEVERS) {
-                    *f += u32::from(s.shut & !lever_mask(terms) == 0);
-                }
-            }
-            None => self.open[usize::from(s.crouched)] += 1,
-        }
-        self.heard[0] += u32::from(s.heard);
-        self.heard[1] += u32::from(s.heard && s.first().is_none());
-    }
-
-    fn sum(&mut self, o: &StepSrcs) {
-        for (a, b) in self.first.iter_mut().zip(o.first) {
-            *a += b;
-        }
-        for (a, b) in self.only.iter_mut().zip(o.only) {
-            *a += b;
-        }
-        self.open[0] += o.open[0];
-        self.open[1] += o.open[1];
-        self.none += o.none;
-        self.heard[0] += o.heard[0];
-        self.heard[1] += o.heard[1];
-        for (a, b) in self.free.iter_mut().zip(o.free) {
-            *a += b;
-        }
-    }
-
-    fn lines(&self) -> [String; 3] {
-        let mut src = "sd step-src".to_string();
-        let mut only = "sd step-only".to_string();
-        for ((n, f), o) in StepSrc::TERMS.iter().zip(self.first).zip(self.only) {
-            src += &format!(" {n} {f}");
-            only += &format!(" {n} {o}");
-        }
-        src += &format!(
-            " open-stand {} open-crouch {} none {} heard-recall {} heard-open {}",
-            self.open[0], self.open[1], self.none, self.heard[0], self.heard[1]
-        );
-        let mut free = "sd step-free".to_string();
-        for ((n, _), f) in STEP_LEVERS.iter().zip(self.free) {
-            free += &format!(" {n} {f}");
-        }
-        [src, only, free]
-    }
 }
 
 impl SdCounts {
@@ -2313,56 +1863,12 @@ impl SdCounts {
         )
     }
 
-    fn retake_why_line(&self) -> String {
-        const NAMES: [&str; 16] = [
-            "died",
-            "dropped",
-            "go",
-            "far",
-            "lead",
-            "other",
-            "objective",
-            "away",
-            "fight",
-            "range",
-            "busy",
-            "rest",
-            "lob",
-            "starts",
-            "no-point",
-            "left",
-        ];
-        let mut s = "sd retake-why".to_string();
-        for (n, c) in NAMES.iter().zip(self.why) {
-            s += &format!(" {n} {c}");
-        }
-        s
-    }
-
-    fn retake_go_line(&self) -> String {
-        let mut s = "sd retake-go".to_string();
-        for (n, [p, w]) in ["none", "once", "all", "capped", "late"]
-            .iter()
-            .zip(self.go)
-        {
-            s += &format!(" {n} {p} {w}");
-        }
-        s + &format!(" wait {} of {}", self.wait[0], self.wait[1])
-    }
-
     fn planted_alive_line(&self) -> String {
         let mut s = "sd planted-alive".to_string();
         for (n, [p, w]) in self.alive.iter().enumerate() {
             s += &format!(" {n} {p} {w}");
         }
         s
-    }
-
-    fn retake_frag_line(&self) -> String {
-        format!(
-            "sd retake-frag dealt {} started {} dropped {}",
-            self.dealt, self.started, self.dropped
-        )
     }
 
     fn plant_guard_line(&self) -> String {
@@ -2450,14 +1956,7 @@ struct SdRound {
     sites: Vec<[f32; 3]>,
     line: [u32; 2],
     retake_frags: u32,
-    /// `SdProbe`'s retake frags dealt, started and dropped, and why the
-    /// dealt ones never started.
-    retake_steps: [u32; 3],
-    retake_why: [u32; 16],
-    /// The latched `SdProbe::retake_go` and `retake_wait`, and the
-    /// defenders alive at the plant.
-    retake_go: u8,
-    retake_wait: Option<i32>,
+    /// The defenders alive at the plant.
     def_alive: Option<usize>,
     counts: SdCounts,
     slots: HashMap<usize, SdSlot>,
@@ -2522,15 +2021,6 @@ impl SdRoles {
             r.sites.clone_from(&p.sites);
         }
         r.retake_frags = r.retake_frags.max(p.retake_frags);
-        let steps = [p.retake_dealt, p.retake_started, p.retake_dropped];
-        for (r, p) in r.retake_steps.iter_mut().zip(steps) {
-            *r = (*r).max(p);
-        }
-        for (r, p) in r.retake_why.iter_mut().zip(p.retake_why) {
-            *r = (*r).max(p);
-        }
-        r.retake_go = r.retake_go.max(p.retake_go);
-        r.retake_wait = p.retake_wait.or(r.retake_wait);
         // Once a planted round: the attackers' deal found no bomb-line post.
         if p.bomb.is_some() && p.bomb_line == Some(false) {
             r.counts.no_bomb_line = 1;
@@ -2598,21 +2088,20 @@ impl SdRoles {
         }
     }
 
-    /// The steps (source, where, the source's quiet-stretch terms) enemy
-    /// bots heard this tick (`test_heard_steps`), after [`Self::step`]: an
-    /// attacker's within [`SD_SITE_NEAR`] of a site before the plant counts,
-    /// the last stretch `QUIET` keeps silent, split by [`StepSrcs`].
-    fn heard(&mut self, steps: &[(usize, [f32; 3], StepSrc)]) {
+    /// The steps (source, where) enemy bots heard this tick
+    /// (`test_heard_steps`), after [`Self::step`]: an attacker's within
+    /// [`SD_SITE_NEAR`] of a site before the plant counts, the last stretch
+    /// `QUIET` keeps silent.
+    fn heard(&mut self, steps: &[(usize, [f32; 3])]) {
         let r = &mut self.round;
         let Some(att) = r.attackers.filter(|_| r.plant.is_none()) else {
             return;
         };
-        for (s, at, src) in steps {
+        for (s, at) in steps {
             if r.slots.get(s).is_some_and(|s| s.alive && s.team == att)
                 && r.sites.iter().any(|p| sd_dist(*at, *p) < SD_SITE_NEAR)
             {
                 r.heard_steps += 1;
-                r.counts.src.add(*src);
             }
         }
     }
@@ -2684,29 +2173,14 @@ impl SdRoles {
         ac.lives += r.counts.lives;
         ac.staged += r.counts.staged;
         ac.step_near += r.counts.step_near;
-        ac.src.sum(&r.counts.src);
         let dc = self.counts.entry(dk).or_default();
         dc.gathers += r.counts.gathers;
         dc.gather_deaths += r.counts.gather_deaths;
         dc.frags += r.retake_frags;
-        dc.dealt += r.retake_steps[0];
-        dc.started += r.retake_steps[1];
-        dc.dropped += r.retake_steps[2];
-        for (d, r) in dc.why.iter_mut().zip(r.retake_why) {
-            *d += r;
-        }
         if planted {
-            let won = u32::from(r.winner == Some(def));
-            let g = &mut dc.go[usize::from(r.retake_go.min(4))];
-            g[0] += 1;
-            g[1] += won;
-            if let Some(w) = r.retake_wait.filter(|_| r.retake_go > 1) {
-                dc.wait[0] += w.max(0) as u64;
-                dc.wait[1] += 1;
-            }
             let a = &mut dc.alive[r.def_alive.unwrap_or(0).min(5)];
             a[0] += 1;
-            a[1] += won;
+            a[1] += u32::from(r.winner == Some(def));
         }
     }
 
@@ -2734,15 +2208,7 @@ impl SdRoles {
                     a.line[0]
                 ));
             }
-            let [src, only, free] = c.src.lines();
-            for l in [
-                c.plant_guard_line(),
-                c.push_line(),
-                c.step_looks_line(),
-                src,
-                only,
-                free,
-            ] {
+            for l in [c.plant_guard_line(), c.push_line(), c.step_looks_line()] {
                 out.push(format!("{map} seed {seed} {k}: {l}"));
             }
         }
@@ -2758,9 +2224,6 @@ impl SdRoles {
                 d.rounds, d.won, d.defuses, d.defuser_deaths, d.planted_won, d.planted
             ));
             out.push(format!("{map} seed {seed} {k}: {}", c.retake_line()));
-            out.push(format!("{map} seed {seed} {k}: {}", c.retake_frag_line()));
-            out.push(format!("{map} seed {seed} {k}: {}", c.retake_why_line()));
-            out.push(format!("{map} seed {seed} {k}: {}", c.retake_go_line()));
             out.push(format!("{map} seed {seed} {k}: {}", c.planted_alive_line()));
         }
         out
@@ -2790,10 +2253,6 @@ impl Tally {
         self.wound_deaths += o.wound_deaths;
         self.hurt += o.hurt;
         self.dry += o.dry;
-        for (a, b) in self.retreat_ends.iter_mut().zip(o.retreat_ends) {
-            *a += b;
-        }
-        self.retreat_reached += o.retreat_reached;
         self.hold += o.hold;
         self.lean += o.lean;
         self.aim.add(&o.aim);
@@ -2806,7 +2265,6 @@ impl Tally {
         self.mate_dist += o.mate_dist;
         self.packed += o.packed;
         self.kit.add(&o.kit);
-        self.peeks.add(&o.peeks);
         self.walk_ticks += o.walk_ticks;
         self.walk_turn += o.walk_turn;
         self.snaps += o.snaps;
@@ -2822,19 +2280,6 @@ impl Tally {
             self.snaps,
             100.0 * self.snaps as f64 / self.walk_ticks.max(1) as f64,
         )
-    }
-
-    /// How the retreats ended.
-    fn retreat_ends(&self) -> String {
-        let all: u32 = self.retreat_ends.iter().sum();
-        let mut s = format!(
-            "retreats ended {all:5} reached cover {:3.0}%",
-            100.0 * self.retreat_reached as f32 / all.max(1) as f32
-        );
-        for (name, n) in RETREAT_ENDS.iter().zip(self.retreat_ends) {
-            s += &format!(" {name} {n}");
-        }
-        s
     }
 
     /// The per-bot-tick line under [`Tally::line`].
@@ -3504,11 +2949,6 @@ struct ObjSpread {
     /// they guard.
     guard_ticks: u64,
     guard_dist: f64,
-    /// Cues that pulled guards back, those a guard came back from, and the
-    /// summed ms from cue to the first back (`Server::bot_cue_tally`).
-    cues: u64,
-    backs: u64,
-    back_ms: u64,
     /// Per brain state ([`ObjSample::why`]): bot-ticks near the objective
     /// and those of them standing still.
     still_by: BTreeMap<&'static str, [u64; 2]>,
@@ -3541,9 +2981,6 @@ impl ObjSpread {
         self.recalled += o.recalled;
         self.guard_ticks += o.guard_ticks;
         self.guard_dist += o.guard_dist;
-        self.cues += o.cues;
-        self.backs += o.backs;
-        self.back_ms += o.back_ms;
         for (k, v) in &o.still_by {
             let e = self.still_by.entry(k).or_default();
             e[0] += v[0];
@@ -3584,18 +3021,6 @@ impl ObjSpread {
             g[0] += 1;
             g[1] += u64::from(near.is_some_and(|d| d < SHARED));
             g[2] += u64::from(near.is_some_and(|d| d < CLOSE));
-        }
-    }
-
-    /// A match's cue counts for one side, off the driver at its end.
-    fn add_cues(out: &mut BTreeMap<String, ObjSpread>, tally: [(u32, u32, u64); 2]) {
-        for (team, (cues, back, ms)) in ["axis", "allies"].into_iter().zip(tally) {
-            if cues > 0 {
-                let o = out.entry(team.to_string()).or_default();
-                o.cues += u64::from(cues);
-                o.backs += u64::from(back);
-                o.back_ms += ms;
-            }
         }
     }
 
@@ -3700,7 +3125,7 @@ impl ObjSpread {
     fn line(&self) -> String {
         let share = |n: u64, of: u64| 100.0 * n as f64 / of.max(1) as f64;
         format!(
-            "near objective {:8} bot-ticks mate {:4.0} packed {:4.1}% still {:4.1}% exposed {:4.1}% body exposed {:4.1}% walked {:5.0}/min recall {:4.1}% of {:3} cover hold {:4.1}% guard dist {:4.0} cues {:4} back {:4} in {:4.1} s",
+            "near objective {:8} bot-ticks mate {:4.0} packed {:4.1}% still {:4.1}% exposed {:4.1}% body exposed {:4.1}% walked {:5.0}/min recall {:4.1}% of {:3} cover hold {:4.1}% guard dist {:4.0}",
             self.ticks,
             self.mate / self.mate_ticks.max(1) as f64,
             share(self.packed, self.mate_ticks),
@@ -3712,9 +3137,6 @@ impl ObjSpread {
             self.arrivals,
             share(self.cover, self.ticks),
             self.guard_dist / self.guard_ticks.max(1) as f64,
-            self.cues,
-            self.backs,
-            self.back_ms as f64 / 1000.0 / self.backs.max(1) as f64,
         )
     }
 
@@ -3811,243 +3233,15 @@ struct Match {
     /// Tank drivers' flips between a turn in place and a drive in contact
     /// (`BotBody::edge_flips`), summed over the bots at the match's end.
     edge_flips: u32,
-    shells: Shells,
-    rockets: Rockets,
     view: View,
     onsets: Onsets,
     lockstep: Lockstep,
-    sprint: Sprint,
     /// `sd`'s round measures by role.
     sd: Option<SdRoles>,
     /// The respawn modes' lines.
     respawn: Option<Respawn>,
     dm: bool,
     digest: Option<Digest>,
-}
-
-/// Where the shells of a United Offensive match's tanks burst, for those
-/// a driver fired at an enemy on foot, against where he stands then.
-#[derive(Default, Clone)]
-struct Shells {
-    /// Shells fired at an enemy on foot, and at anything else.
-    foot: u32,
-    other: u32,
-    /// Of `foot`: those that burst short of him along the line from the
-    /// hull by more than the splash's radius, those that burst within the
-    /// radius of him, and the rest (past him, wide of him, off the map).
-    short: u32,
-    near: u32,
-    wide: u32,
-    /// Those of `near` that struck him or could hurt him, no cover between
-    /// ([`vcod_server::Server::test_shell_hurts`]).
-    hit: u32,
-    /// Those of `foot` that burst within the radius of the tank's middle.
-    own: u32,
-    /// Enemies the main guns killed, and tanks gone from the level.
-    kills: u32,
-    wrecks: u32,
-    /// By entity number and driver: the enemy on foot it was fired at, the
-    /// hull's middle at the launch, and whether its burst has been counted.
-    seen: HashMap<(u32, usize), (Option<usize>, glam::Vec3, bool)>,
-    /// Each body as it stood when last alive: a shell's burst is seen once
-    /// it has killed him.
-    foes: HashMap<usize, vcod_server::server::ShellFoe>,
-    /// The tanks' middles at the last tick, by entity number.
-    tanks: HashMap<u32, glam::Vec3>,
-    /// By driver, the ticks on end he has held his tank for the shot with no
-    /// shell sent; the longest such hold, and those over ten seconds.
-    holds: HashMap<usize, u32>,
-    silent: u32,
-    long: u32,
-}
-
-impl Shells {
-    /// One tick, after it ran.
-    fn watch(&mut self, sv: &mut vcod_server::Server) {
-        let hulls = sv.test_vehicles();
-        if hulls.is_empty() && self.tanks.is_empty() && self.seen.is_empty() {
-            return;
-        }
-        for slot in sv.bot_slots() {
-            if let Some(foe) = sv.test_shell_foe(slot) {
-                self.foes.insert(slot, foe);
-            }
-        }
-        let holds = |s: usize| {
-            let tank = |num: u32| hulls.iter().any(|h| h.num == num && h.tank);
-            sv.bot_body(s).is_some_and(|b| {
-                b.gun_hold && b.seat.is_some_and(|(num, seat)| seat == 1 && tank(num))
-            })
-        };
-        let sent: HashSet<usize> = (sv.test_tank_shells().iter())
-            .filter(|s| !self.seen.contains_key(&(s.num, s.driver)))
-            .map(|s| s.driver)
-            .collect();
-        for slot in sv.bot_slots() {
-            let held = self.holds.entry(slot).or_default();
-            *held = if holds(slot) && !sent.contains(&slot) {
-                *held + 1
-            } else {
-                0
-            };
-            self.silent = self.silent.max(*held);
-            // 200 ticks are ten seconds.
-            self.long += u32::from(*held == 201);
-        }
-        for s in sv.test_tank_shells() {
-            let hull = self.tanks.get(&s.vehicle).copied().unwrap_or_default();
-            let shell = self.seen.entry((s.num, s.driver)).or_insert_with(|| {
-                let foe = sv.bot_body(s.driver).and_then(|b| b.gun_foe);
-                (foe, hull, false)
-            });
-            let (Some(at), Some(foe), false) = (s.burst, shell.0, shell.2) else {
-                continue;
-            };
-            let hurts = (self.foes.get(&foe)).is_some_and(|f| sv.test_shell_hurts(&s, f));
-            let Some(foe) = sv.bot_body(foe) else {
-                continue;
-            };
-            shell.2 = true;
-            self.hit += u32::from(hurts);
-            let (at, foe, hull) = (glam::Vec3::from(at), glam::Vec3::from(foe.origin), shell.1);
-            let way = foe - hull;
-            let out = (at - hull).dot(way.normalize_or_zero());
-            if hurts || at.distance(foe) < s.radius {
-                self.near += 1;
-            } else if out < way.length() - s.radius {
-                self.short += 1;
-            }
-            self.own += u32::from(at.distance(hull) < s.radius);
-        }
-        // A shell off the map leaves without a burst.
-        let live: HashSet<(u32, usize)> = (sv.test_tank_shells().iter())
-            .map(|s| (s.num, s.driver))
-            .collect();
-        for (_, (foe, ..)) in self.seen.extract_if(|k, _| !live.contains(k)) {
-            match foe {
-                Some(_) => self.foot += 1,
-                None => self.other += 1,
-            }
-        }
-        self.wide = self.foot.saturating_sub(self.short + self.near);
-        self.wrecks += (self.tanks.keys())
-            .filter(|n| !hulls.iter().any(|h| h.num == **n))
-            .count() as u32;
-        self.tanks = (hulls.iter().filter(|h| h.tank))
-            .map(|h| (h.num, h.centre().into()))
-            .collect();
-    }
-
-    /// An enemy's `K;` line, by its weapon and means of death.
-    fn killed(&mut self, weapon: &str, means: &str) {
-        let shell = means.starts_with("MOD_PROJECTILE") || means == "MOD_EXPLOSIVE";
-        self.kills += u32::from(weapon.ends_with("_turret_mp") && shell);
-    }
-
-    fn line(&self) -> String {
-        format!(
-            "shells foot {} short {} near {} wide {} hit {} own {} other {} kills {} wrecks {} silent {} long {}",
-            self.foot,
-            self.short,
-            self.near,
-            self.wide,
-            self.hit,
-            self.own,
-            self.other,
-            self.kills,
-            self.wrecks,
-            self.silent,
-            self.long
-        )
-    }
-}
-
-/// A United Offensive match's rockets, and what the `bas` bases lost.
-#[derive(Default, Clone)]
-struct Rockets {
-    /// Rockets bots on foot fired at a vehicle, summed at the match's end.
-    fired: u32,
-    /// The times a rocket damaged a vehicle, and those that killed it, with
-    /// the level's own count as last read: a new level starts it afresh.
-    hits: [u32; 2],
-    level: [u32; 2],
-    /// Bodies killed by their own rocket, whatever it was fired at.
-    own: u32,
-    /// Health the `bas` bases lost to rockets and shells, and each base's
-    /// as last read, by its place.
-    base: f32,
-    health: Vec<([f32; 3], f32)>,
-}
-
-impl Rockets {
-    /// One tick, after it ran.
-    fn watch(&mut self, sv: &mut vcod_server::Server, bas: bool) {
-        let now = sv.test_rocket_hits();
-        for i in 0..2 {
-            let from = if now[i] < self.level[i] {
-                0
-            } else {
-                self.level[i]
-            };
-            self.hits[i] += now[i] - from;
-        }
-        self.level = now;
-        if !bas {
-            return;
-        }
-        let Some(vcod_server::game::script::UoObjectives::Bas(bases)) = sv.bot_uo() else {
-            return;
-        };
-        for b in &bases {
-            match self.health.iter_mut().find(|h| h.0 == b.at) {
-                Some(h) => {
-                    self.base += (h.1 - b.health.max(0.0)).max(0.0);
-                    h.1 = b.health.max(0.0);
-                }
-                None => self.health.push((b.at, b.health.max(0.0))),
-            }
-        }
-    }
-
-    /// The `K;` line of a body that killed itself.
-    fn died(&mut self, weapon: &str) {
-        let launcher = ["bazooka", "panzerfaust", "panzerschreck"];
-        self.own += u32::from(launcher.iter().any(|l| weapon.starts_with(l)));
-    }
-
-    fn line(&self) -> String {
-        format!(
-            "rockets fired {} hits {} wrecks {} own {} base {:.0}",
-            self.fired, self.hits[0], self.hits[1], self.own, self.base
-        )
-    }
-}
-
-/// A United Offensive or CoD4 match's sprint share: of the run ticks
-/// (`BotBody::sprint_run`), those that held the sprint button on UO, and
-/// those whose playerstate sprinted on CoD4, whose key is up mid-sprint.
-#[derive(Default, Clone)]
-struct Sprint {
-    run: u64,
-    held: u64,
-}
-
-impl Sprint {
-    fn add(&mut self, run: Option<bool>) {
-        if let Some(held) = run {
-            self.run += 1;
-            self.held += u64::from(held);
-        }
-    }
-
-    fn line(&self) -> String {
-        let pct = if self.run == 0 {
-            0.0
-        } else {
-            self.held as f64 * 100.0 / self.run as f64
-        };
-        format!("sprint {pct:.1}% of {} run ticks", self.run)
-    }
 }
 
 /// Round ends read off the level's restarts. The round-based scripts of
@@ -4569,8 +3763,8 @@ fn main() {
         .try_init();
     print_knobs();
     let env = |k: &str, d: &str| crate::knob(k).unwrap_or_else(|_| d.into());
-    // `Lockstep`, `SIGHT_SPLIT` and the `tdm` line ([`RoamTally`]) read
-    // the brain's state too.
+    // `Lockstep` and the `tdm` line ([`RoamTally`]) read the brain's state
+    // too.
     let default_gametype = match env("GAME", "cod1").as_str() {
         "cod2" => "dm",
         "cod4" => "war",
@@ -4578,7 +3772,7 @@ fn main() {
     };
     let tdm = matches!(env("GAMETYPE", default_gametype).as_str(), "tdm" | "war");
     vcod_server::bots::STILL_BY.store(
-        still_by() || lockstep() || sight_split() || tdm,
+        still_by() || lockstep() || tdm,
         std::sync::atomic::Ordering::Relaxed,
     );
     if let Some(dir) = crate::knob("NAVCACHE").ok().filter(|d| !d.is_empty()) {
@@ -4698,9 +3892,6 @@ fn main() {
         // marks a binary that counts them.
         println!("{} seed {}: clocks {}", m.map, m.seed, m.clocks.len());
         println!("{} seed {}: edge flips {}", m.map, m.seed, m.edge_flips);
-        println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
-        println!("{} seed {}: {}", m.map, m.seed, m.shells.line());
-        println!("{} seed {}: {}", m.map, m.seed, m.rockets.line());
         for (tank, at) in &m.clocks {
             println!(
                 "{} seed {}: clock {} {:.0} {:.0} {:.0}",
@@ -4835,10 +4026,8 @@ fn summarize(what: &str, results: &[&Match]) {
         for (k, t) in map {
             println!("  {kind} {k:<13} {}", t.line());
             println!("  {kind} {k:<13} {}", t.survive());
-            println!("  {kind} {k:<13} {}", t.retreat_ends());
             println!("  {kind} {k:<13} {}", t.aim.line());
             println!("  {kind} {k:<13} {}", t.kit.line());
-            println!("  {kind} {k:<13} {}", t.peeks.line());
             println!("  {kind} {k:<13} {}", t.walk());
             println!("  {kind} {k:<13} {}", t.fights.line());
         }
@@ -4984,12 +4173,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         .set_source(fs.map_checksum(map).unwrap_or(0));
     sv.load_world(world);
     sv.load_scripts(fs.clone()).expect("load the scripts");
-    if crate::board_write() {
-        sv.test_board_always(true);
-    }
-    if crate::sight_split() {
-        sv.test_record_posts(true);
-    }
     // A map without the gametype's spawns: its `main` ran `AbortLevel`,
     // which sets `g_gametype` to `dm` and exits the level.
     let gametype = sv.script_cvar("g_gametype").unwrap_or_default();
@@ -5042,7 +4225,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     // `re_died_near_goal` counts deaths within `NEAR_GOAL` of a goal,
     // `re_died_near_pickup` within it of where he took it.
     let mut carriers: HashMap<String, (usize, [f32; 3], String)> = HashMap::new();
-    let mut ctf = (o.gametype == "ctf").then(|| CtfCarries::new(format!("{map} seed {seed}")));
     // `rounds.over` between a round's `W;` and the restart: a pickup then,
     // after the round, counts as `re_late_pickup` and starts no carry.
     let mut rounds = Rounds::default();
@@ -5069,6 +4251,13 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     let mut clocked: HashSet<u32> = HashSet::new();
     let mut react = React::default();
     let mut stats = TickStats::from_env();
+    // The arms given: an unset one leaves every bot's default.
+    let arms: Vec<(Arm, SetFlag)> = (COD1_ARMS.into_iter().chain(OFF_ARMS))
+        .filter(|(k, _)| knob(k).is_ok())
+        .map(|(k, set)| (Arm::parse(k), set))
+        .collect();
+    let push = push_parts(|k| knob(k).ok());
+    let eyes = eyes_parts(|k| knob(k).ok());
     // `SPIKE_MS=<ms>` and `RESTART=<n>`, as CoD2's.
     let spike_ms: Option<f32> = crate::knob("SPIKE_MS").ok().and_then(|v| v.parse().ok());
     if spike_ms.is_some() {
@@ -5083,174 +4272,14 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         if restart > 0 && tick > 0 && tick % restart == 0 {
             sv.core.console.push_back("map_restart".into());
         }
-        // A default arm never calls its hook, so an all-on run is the
-        // stock game.
         for slot in sv.bot_slots() {
-            let team = arm_side(&slot.to_string(), team_name(&mut sv, slot, m.dm), m.dm);
-            let [
-                cover,
-                retreat,
-                team_play,
-                aware,
-                footwork,
-                wary,
-                squad,
-                aim,
-                tactics,
-                converge,
-                lanes,
-                far,
-                cues,
-                travel,
-                carry,
-                escort,
-                route,
-                hold,
-                sprint,
-                watch,
-                close,
-                nearout,
-                posts,
-                duck,
-                patrol,
-                steps,
-                eyes,
-                follow,
-                retake,
-                plant,
-                push,
-                quiet,
-                roam,
-                domtake,
-                bastake,
-            ] = o.arms;
-            if cover != Arm::All {
-                sv.test_bot_cover(slot, cover.on(team, seed));
+            let side = arm_side(&slot.to_string(), team_name(&mut sv, slot, m.dm), m.dm);
+            let bot = sv.test_bot(slot);
+            for (arm, set) in &arms {
+                set(bot, arm.on(side, seed));
             }
-            if retreat != Arm::All {
-                sv.test_bot_retreat(slot, retreat.on(team, seed));
-            }
-            if team_play != Arm::All {
-                sv.test_bot_team_play(slot, team_play.on(team, seed));
-            }
-            if aware != Arm::All {
-                sv.test_bot_aware(slot, aware.on(team, seed));
-            }
-            if footwork != Arm::All {
-                sv.test_bot_footwork(slot, footwork.on(team, seed));
-            }
-            if wary != Arm::All {
-                sv.test_bot_wary(slot, wary.on(team, seed));
-            }
-            if squad != Arm::All {
-                sv.test_bot_squad(slot, squad.on(team, seed));
-            }
-            if aim != Arm::All {
-                sv.test_bot_human_aim(slot, aim.on(team, seed));
-            }
-            if tactics != Arm::All {
-                sv.test_bot_tactics(slot, tactics.on(team, seed));
-            }
-            if converge != Arm::All {
-                sv.test_bot_converge(slot, converge.on(team, seed));
-            }
-            if lanes != Arm::All {
-                sv.test_bot_lanes(slot, lanes.on(team, seed));
-            }
-            if far != Arm::All {
-                sv.test_bot_far(slot, far.on(team, seed));
-            }
-            if cues != Arm::All {
-                sv.test_bot_cues(slot, cues.on(team, seed));
-            }
-            if travel != Arm::All {
-                sv.test_bot_travel(slot, travel.on(team, seed));
-            }
-            if carry != Arm::All {
-                sv.test_bot_ctf_carry(slot, carry.on(team, seed));
-            }
-            // The escort, route, hold and sprint rules are off by default: set, the
-            // arm turns them on where it says.
-            let given = |k: &str| crate::knob(k).is_ok();
-            if given("ESCORT") {
-                sv.test_bot_ctf_escort(slot, escort.on(team, seed));
-            }
-            if given("ROUTE") {
-                sv.test_bot_ctf_route(slot, route.on(team, seed));
-            }
-            if given("HOLD") {
-                sv.test_bot_ctf_hold(slot, hold.on(team, seed));
-            }
-            if given("SPRINT") {
-                sv.test_bot_ctf_sprint(slot, sprint.on(team, seed));
-            }
-            // And 14.13's.
-            if given("WATCH") {
-                sv.test_bot_ctf_watch(slot, watch.on(team, seed));
-            }
-            if given("CLOSE") {
-                sv.test_bot_ctf_close(slot, close.on(team, seed));
-            }
-            if given("NEAROUT") {
-                sv.test_bot_ctf_near(slot, nearout.on(team, seed));
-            }
-            // Spotting by angle, size and motion, on unless set.
-            if given("EYES") {
-                sv.test_bot_eyes(slot, eyes.on(team, seed));
-            }
-            // Answering a player's "Follow me", on unless set.
-            if given("FOLLOW") {
-                sv.test_bot_follow(slot, follow.on(team, seed));
-            }
-            // Retaking a planted bomb, on unless set.
-            if given("RETAKE") {
-                sv.test_bot_retake(slot, retake.on(team, seed));
-            }
-            // Planter cover and post-plant guards, on unless set.
-            if given("PLANT") {
-                sv.test_bot_plant_watch(slot, plant.on(team, seed));
-            }
-            // The attackers' push, on unless set; its parts on under it
-            // unless 0, set or not.
-            let (entry, aim) = push_parts(|k| knob(k).ok());
-            if given("PUSH") || (entry, aim) != (true, true) {
-                sv.test_bot_push(slot, push.on(team, seed), entry, aim);
-            }
-            // The quiet last stretch to a site, on unless set.
-            if given("QUIET") {
-                sv.test_bot_quiet(slot, quiet.on(team, seed));
-            }
-            // The roam drawn by the board, on unless set to `none`.
-            if given("ROAM") {
-                sv.test_bot_roam(slot, roam.on(team, seed));
-            }
-            // The takers' deal in `dom`, on unless set to `none`.
-            if given("DOMTAKE") {
-                sv.test_bot_dom_take(slot, domtake.on(team, seed));
-            }
-            // The takers' deal in `bas`, on unless set to `none`.
-            if given("BASTAKE") {
-                sv.test_bot_bas_take(slot, bastake.on(team, seed));
-            }
-            // `EYES=`'s parts, each only where given.
-            let parts = eyes_parts(|k| knob(k).ok());
-            if parts != [None; 6] {
-                sv.test_bot_eyes_parts(slot, parts);
-            }
-            // The cover deal, the near-miss reaction, patrol and hearing
-            // steps: on unless set.
-            if posts != Arm::All {
-                sv.test_bot_posts(slot, posts.on(team, seed));
-            }
-            if duck != Arm::All {
-                sv.test_bot_duck(slot, duck.on(team, seed));
-            }
-            if patrol != Arm::All {
-                sv.test_bot_patrol(slot, patrol.on(team, seed));
-            }
-            if steps != Arm::All {
-                sv.test_bot_steps(slot, steps.on(team, seed));
-            }
+            (bot.push_entry, bot.push_aim) = push;
+            bot.eyes_parts = bot.eyes_parts.with(eyes);
         }
         if let Some(ob) = observer.as_mut() {
             ob.deliver(&mut sv, now);
@@ -5293,8 +4322,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             .filter(|c| c.driven)
             .map(|c| c.spot.num)
             .collect();
-        m.shells.watch(&mut sv);
-        m.rockets.watch(&mut sv, o.gametype == "bas");
         if let Some(d) = m.digest.as_mut() {
             d.cod1(&sv, tick);
         }
@@ -5407,9 +4434,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                         .then(|| bot_named(&sv, f[3 + g]))
                         .flatten();
                     let vnum = named.as_deref().unwrap_or(vnum);
-                    if let Some(c) = ctf.as_mut() {
-                        c.killed(vnum, anum);
-                    }
                     if let (Some(sd), Ok(v)) = (m.sd.as_mut(), vnum.parse()) {
                         sd.died(v);
                     }
@@ -5465,7 +4489,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     let dmg: u64 = f[8 + 2 * g].parse().unwrap_or(0);
                     first_hit.retain(|(_, victim), _| victim != vnum);
                     if anum == vnum || anum == "-1" {
-                        m.rockets.died(f[7 + 2 * g]);
                         if f[9 + 2 * g] == "MOD_FALLING" {
                             let slot = vnum.parse::<usize>().ok();
                             let start = slot.and_then(|n| grounded.get(&n).copied());
@@ -5508,7 +4531,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                             a.2.kit.team_frags += 1;
                         }
                     } else {
-                        m.shells.killed(f[7 + 2 * g], f[9 + 2 * g]);
                         let blind = react.killed(vnum, anum);
                         if let Some(blind) = blind {
                             let v = tally(&mut m, o, vnum, vteam, &skill);
@@ -5632,26 +4654,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             break;
         }
         m.scores = sv.team_scores();
-        if let Some(c) = ctf.as_mut()
-            && let Some(vcod_server::game::script::UoObjectives::Ctf(flags)) = sv.bot_uo()
-        {
-            let bodies: Vec<(usize, i32, [f32; 3])> = sv
-                .bot_slots()
-                .into_iter()
-                .filter_map(|n| {
-                    let b = sv.bot_body(n).filter(|b| b.playing && !b.dead)?;
-                    Some((n, sv.bot_team(n), b.origin))
-                })
-                .collect();
-            c.step(
-                tick,
-                &flags,
-                |n| sv.bot_body(n).map(|b| b.origin),
-                &bodies,
-                m.scores,
-                &mut m.actions,
-            );
-        }
         if m.respawn.is_some() {
             let probe = sv.test_obj_state();
             let bots: Vec<RespawnBot> = (sv.bot_slots().into_iter())
@@ -5687,9 +4689,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             }
             let num = slot.to_string();
             let body = sv.bot_body(slot);
-            if let Some(b) = body.as_ref().filter(|b| b.playing && !b.dead) {
-                m.sprint.add(b.sprint_run);
-            }
             match body.as_ref() {
                 Some(b) if b.playing && !b.dead && (b.on_ground || b.on_ladder) => {
                     grounded.insert(slot, b.origin);
@@ -5700,10 +4699,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 _ => {}
             }
             let cover = sv.bot_cover_state(slot);
-            let tactics = sv.bot_tactics(slot);
             let life = bots.entry(slot).or_default();
             let t = tally(&mut m, o, &num, team, &skill);
-            life.step(body.as_ref(), cover, tactics, tick, &down, t);
+            life.step(body.as_ref(), cover, tick, &down, t);
             let live = body.as_ref().filter(|b| b.playing);
             let view = live.and_then(|b| {
                 Some(ViewTick {
@@ -5733,15 +4731,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     target: b.target,
                     recall: sv.test_bot_recall(slot),
                     aimed: sv.test_bot_aimed(slot),
-                    why: sv.bot_still_why(slot),
-                    cues: sight_split().then(|| SightCues {
-                        target: b.target.and_then(|t| Some(sv.test_sight_pose(t)?[1])),
-                        board: (sv.test_board_read(slot).into_iter())
-                            .map(|(at, _, age)| (at, age))
-                            .collect(),
-                        enemy_from: sv.test_enemy_from(slot),
-                        watched: sv.test_post_watched(slot),
-                    }),
                 });
             }
         }
@@ -5949,9 +4938,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             }
         }
     }
-    if let Some(c) = &ctf {
-        c.end(&mut m.actions);
-    }
     if let Some(sd) = m.sd.as_mut() {
         sd.restart(false, |t| o.arm(t, seed));
     }
@@ -5960,11 +4946,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         .filter_map(|s| sv.bot_body(s))
         .map(|b| b.edge_flips)
         .sum();
-    m.rockets.fired = (sv.bot_slots().into_iter())
-        .filter_map(|s| sv.bot_body(s))
-        .map(|b| b.rockets_at_armor)
-        .sum();
-    ObjSpread::add_cues(&mut m.obj, sv.bot_cue_tally());
     if let Some(st) = &stats {
         st.print(map, &o.gametype, seed, sv.test_route_plans());
     }
@@ -6029,21 +5010,6 @@ fn bot_named(sv: &vcod_server::Server, name: &str) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// How a retreat ends, as [`Life::step`] counts it: by
-/// `BotBody::retreat_end`'s code (1 to 6), cut off with the bot alive
-/// (0), or with the bot dead before or after it reached the cover.
-const RETREAT_ENDS: [&str; 9] = [
-    "cut",
-    "held",
-    "loaded",
-    "empty",
-    "nocover",
-    "duty",
-    "timeout",
-    "died-on-way",
-    "died-at-cover",
-];
-
 /// One bot's running life, wound and retreat state between ticks.
 #[derive(Default)]
 struct Life {
@@ -6051,8 +5017,6 @@ struct Life {
     /// Ticks since this life's wound, if any.
     wound: Option<u64>,
     retreating: u8,
-    /// The retreat under way reached its cover.
-    reached: bool,
     /// The held bullet gun and its clip last tick.
     gun: Option<(u8, i16)>,
     /// The target acquired with none tracked, and the ticks since, until
@@ -6064,7 +5028,6 @@ struct Life {
     throws: u32,
     room_throws: u32,
     engaged: bool,
-    peeks: PeekLife,
     /// The view's yaw last tick when the bot walked then.
     walk_yaw: Option<f32>,
     fight: FightLife,
@@ -6076,7 +5039,6 @@ impl Life {
         &mut self,
         body: Option<&vcod_server::bots::BotBody>,
         cover: Option<(bool, f32)>,
-        tactics: Option<[u32; 3]>,
         tick: usize,
         down: &HashSet<usize>,
         t: (&mut Tally, &mut Tally, &mut Tally),
@@ -6090,19 +5052,8 @@ impl Life {
         match (self.retreating, r) {
             (0, 1) => d.hurt += 1,
             (0, 2) => d.dry += 1,
-            (1.., 0) => {
-                let end = match body.map_or(0, |b| b.retreat_end) {
-                    _ if dead && self.reached => 8,
-                    _ if dead => 7,
-                    e => e.min(6) as usize,
-                };
-                d.retreat_ends[end] += 1;
-                d.retreat_reached += u32::from(self.reached);
-                self.reached = false;
-            }
             _ => {}
         }
-        self.reached |= r == 3;
         self.retreating = r;
         let fired = match (body.filter(|b| b.playing && b.gun), self.gun) {
             (Some(b), Some((w, clip))) if b.weapon == w && b.clip < clip => (clip - b.clip) as u64,
@@ -6146,7 +5097,6 @@ impl Life {
             _ => None,
         };
         d.kit = Kit::step(self, body);
-        d.peeks = Peeks::step(&mut self.peeks, tactics, dead);
         d.fights = Fights::step(&mut self.fight, body, tick, down);
         let walking = body.filter(|b| b.playing && b.walking);
         if let (Some(b), Some(y)) = (walking, self.walk_yaw) {
@@ -6314,82 +5264,6 @@ impl React {
         self.pending.retain(|(pv, _), _| *pv != v);
         let (seen, _) = self.targeted.get(&v)?;
         Some(!seen.contains(&k))
-    }
-}
-
-/// Ticks a death counts against the peek or hunt arrival before it: 2 s.
-const EXPOSED_TICKS: u64 = 2000 / TICK_MS;
-
-/// Peeks from cover and hunt arrivals (`Bot::tactics`) and the deaths
-/// within [`EXPOSED_TICKS`] of each: of any peek, of a re-peek (the spot
-/// and pose of the peek before), of a hunt reaching the lost enemy's spot
-/// or its vantage.
-#[derive(Default, Clone)]
-struct Peeks {
-    peeks: u32,
-    peek_deaths: u32,
-    repeeks: u32,
-    repeek_deaths: u32,
-    hunts: u32,
-    hunt_deaths: u32,
-}
-
-/// One bot's last counts and the ticks since its last peek, re-peek and
-/// hunt arrival this life.
-#[derive(Default)]
-struct PeekLife {
-    last: [u32; 3],
-    since: [Option<u64>; 3],
-    dead: bool,
-}
-
-impl Peeks {
-    fn add(&mut self, o: &Peeks) {
-        self.peeks += o.peeks;
-        self.peek_deaths += o.peek_deaths;
-        self.repeeks += o.repeeks;
-        self.repeek_deaths += o.repeek_deaths;
-        self.hunts += o.hunts;
-        self.hunt_deaths += o.hunt_deaths;
-    }
-
-    fn line(&self) -> String {
-        let pct = |d: u32, n: u32| 100.0 * d as f32 / n.max(1) as f32;
-        format!(
-            "peeks {:6} dead in 2 s {:4.1}% re-peeks {:6} dead in 2 s {:4.1}% hunts {:5} dead in 2 s {:4.1}%",
-            self.peeks,
-            pct(self.peek_deaths, self.peeks),
-            self.repeeks,
-            pct(self.repeek_deaths, self.repeeks),
-            self.hunts,
-            pct(self.hunt_deaths, self.hunts),
-        )
-    }
-
-    /// One bot-tick: the counts' rise since the last, and on the tick the
-    /// body dies, a death against each still inside its window.
-    fn step(life: &mut PeekLife, tactics: Option<[u32; 3]>, dead: bool) -> Peeks {
-        let mut p = Peeks::default();
-        let now = tactics.unwrap_or(life.last);
-        let rose: [u32; 3] = std::array::from_fn(|i| now[i].saturating_sub(life.last[i]));
-        [p.peeks, p.repeeks, p.hunts] = rose;
-        for (since, rose) in life.since.iter_mut().zip(rose) {
-            *since = if rose > 0 {
-                Some(0)
-            } else {
-                since.map(|t| t + 1)
-            };
-        }
-        life.last = now;
-        if dead && !life.dead {
-            let inside = |s: Option<u64>| u32::from(s.is_some_and(|t| t < EXPOSED_TICKS));
-            p.peek_deaths = inside(life.since[0]);
-            p.repeek_deaths = inside(life.since[1]);
-            p.hunt_deaths = inside(life.since[2]);
-            life.since = [None; 3];
-        }
-        life.dead = dead;
-        p
     }
 }
 
@@ -7065,8 +5939,6 @@ mod cod2 {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(0);
-        let mut ctf =
-            (gametype == "ctf").then(|| super::CtfCarries::new(format!("{map} seed {seed}")));
         let mut level_id = sv.server_id();
         let mut rounds = super::Rounds::default();
         for tick in 0..ticks {
@@ -7170,12 +6042,6 @@ mod cod2 {
             // as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
-            }
-            if crate::board_write() {
-                sv.test_board_always(true);
-            }
-            if crate::sight_split() {
-                sv.test_record_posts(true);
             }
             if restart > 0 && tick > 0 && tick % restart == 0 {
                 sv.core.console.push_back("map_restart".into());
@@ -7399,15 +6265,6 @@ mod cod2 {
                             target,
                             recall,
                             aimed: sv.test_bot_aimed(s),
-                            why: objinfo.get(&s)?.4,
-                            cues: super::sight_split().then(|| super::SightCues {
-                                target: target.and_then(|t| Some(sv.test_sight_pose(t)?[1])),
-                                board: (sv.test_board_read(s).into_iter())
-                                    .map(|(at, _, age)| (at, age))
-                                    .collect(),
-                                enemy_from: sv.test_enemy_from(s),
-                                watched: sv.test_post_watched(s),
-                            }),
                         })
                     })
                     .collect();
@@ -7619,11 +6476,6 @@ mod cod2 {
                     continue;
                 }
                 let (vnum, anum, ateam) = (f[2], f[6], f[7]);
-                if let Some(c) = ctf.as_mut()
-                    && f[0] == "K"
-                {
-                    c.killed(vnum, anum);
-                }
                 if let (Some(sd), "K", Ok(v)) = (m.sd.as_mut(), f[0], vnum.parse()) {
                     sd.died(v);
                 }
@@ -7751,32 +6603,6 @@ mod cod2 {
                 });
                 sd.heard(&sv.test_heard_steps());
             }
-            if let Some(c) = ctf.as_mut()
-                && let Some(l) = sv.level_mut()
-            {
-                let scores = l.rt.with_host(|h, _| h.team_scores);
-                if let Some(vcod_server::game::script::UoObjectives::Ctf(flags)) =
-                    l.rt.cod2_ctf_objectives(l.players.len())
-                {
-                    let origin = |n: usize| -> Option<[f32; 3]> {
-                        Some(l.players.get(n)?.as_ref()?.ps.origin.into())
-                    };
-                    let live: Vec<usize> = (0..l.players.len()).filter(|&n| l.playing(n)).collect();
-                    let mut bodies: Vec<(usize, i32, [f32; 3])> = Vec::new();
-                    for n in live {
-                        let team = l.rt.client_team(n);
-                        if let Some(p) = l.players.get(n).and_then(Option::as_ref)
-                            && p.ps.pm_type == 0
-                        {
-                            bodies.push((n, team, p.ps.origin.into()));
-                        }
-                    }
-                    c.step(tick, &flags, origin, &bodies, scores, &mut m.actions);
-                }
-            }
-        }
-        if let Some(c) = &ctf {
-            c.end(&mut m.actions);
         }
         if verbose && let Some(l) = sv.level() {
             for e in l.rt.aborts() {
@@ -7790,9 +6616,6 @@ mod cod2 {
             .bots_mut()
             .map_or(0, |b| b.bots().values().map(|b| b.throws()).sum());
         m.smokes = sv.bots_mut().map_or(0, |b| b.smokes());
-        if let Some(b) = sv.bots_mut() {
-            super::ObjSpread::add_cues(&mut m.obj, b.cue_tally());
-        }
         if let Some(st) = &stats {
             st.print(map, gametype, seed, sv.test_route_plans());
         }
@@ -8118,7 +6941,6 @@ mod cod4 {
         log: Vec<String>,
         digest: Option<Digest>,
         net: Option<Digest>,
-        sprint: super::Sprint,
     }
 
     /// The frag the bots throw, by its `D;` and `K;` lines' weapon.
@@ -8280,7 +7102,6 @@ mod cod4 {
                     println!("{l}");
                 }
             }
-            println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
             }
@@ -8604,12 +7425,6 @@ mod cod4 {
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
-            if crate::board_write() {
-                sv.test_board_always(true);
-            }
-            if crate::sight_split() {
-                sv.test_record_posts(true);
-            }
             // The script's `map_restart` and `exitLevel` run off the
             // console, as `main.rs`'s loop drains it ahead of the frame.
             if leave.contains(&tick) {
@@ -8749,15 +7564,6 @@ mod cod4 {
                 round_end = Some(sv.level_mut()?.rt.with_host(|h, _| h.team_scores));
                 round_attackers = sv.level_mut()?.game_value("attackers");
             }
-            // Each bot's run tick off its last think ([`super::Sprint`]).
-            let runs: HashMap<usize, bool> = sv
-                .bots_mut()
-                .map(|b| {
-                    (b.bots().iter())
-                        .filter_map(|(&s, bot)| Some((s, bot.sprint_run()?)))
-                        .collect()
-                })
-                .unwrap_or_default();
             let sd_probe = m.sd.as_ref().and_then(|_| sv.test_sd_state());
             // The respawn lines' objectives and team scores [axis, allies].
             let obj_probe = m.respawn.as_ref().and_then(|_| sv.test_obj_state());
@@ -8839,15 +7645,6 @@ mod cod4 {
                             target,
                             recall,
                             aimed: sv.test_bot_aimed(s),
-                            why: objinfo.get(&s)?.4,
-                            cues: super::sight_split().then(|| super::SightCues {
-                                target: target.and_then(|t| Some(sv.test_sight_pose(t)?[1])),
-                                board: (sv.test_board_read(s).into_iter())
-                                    .map(|(at, _, age)| (at, age))
-                                    .collect(),
-                                enemy_from: sv.test_enemy_from(s),
-                                watched: sv.test_post_watched(s),
-                            }),
                         })
                     })
                     .collect();
@@ -8905,10 +7702,6 @@ mod cod4 {
                 }
                 m.playing += 1;
                 lv.2 += 1;
-                // 1.7's key starts a sprint and is up while it runs: the
-                // playerstate says whether the run tick sprinted.
-                let sprinting = ps.pm_flags & vcod_cod4::pmove::pmf::SPRINTING != 0;
-                m.sprint.add(runs.get(&slot).map(|_| sprinting));
                 let mantle = ps.pm_flags & vcod_cod4::pmove::pmf::MANTLE != 0;
                 if mantle && !mantling.get(&slot).copied().unwrap_or(false) {
                     m.mantles += 1;
@@ -9068,9 +7861,6 @@ mod cod4 {
             .bots_mut()
             .map_or(0, |b| b.bots().values().map(|b| b.throws()).sum());
         (m.mounts, m.throw_backs) = sv.bots_mut().map_or((0, 0), |b| b.gun_counts());
-        if let Some(b) = sv.bots_mut() {
-            super::ObjSpread::add_cues(&mut m.obj, b.cue_tally());
-        }
         if let Some(st) = &stats {
             st.print(map, gametype, seed, sv.test_route_plans());
         }
@@ -9198,22 +7988,6 @@ mod tests {
         ] {
             assert!(parse(&[bad]).is_err(), "{bad}");
         }
-    }
-
-    /// The share counts only run ticks: a held sprint off one (a flight
-    /// with an enemy in view) and a tick that is no run add nothing.
-    #[test]
-    fn sprint_counts_held_ticks_of_run_ticks() {
-        let mut s = super::Sprint::default();
-        for x in [Some(true), Some(false), Some(true), None, Some(false)] {
-            s.add(x);
-        }
-        assert_eq!((s.held, s.run), (2, 4));
-        assert_eq!(s.line(), "sprint 50.0% of 4 run ticks");
-        assert_eq!(
-            super::Sprint::default().line(),
-            "sprint 0.0% of 0 run ticks"
-        );
     }
 
     #[test]
@@ -9478,8 +8252,6 @@ mod tests {
             target: None,
             recall: None,
             aimed: false,
-            why: "",
-            cues: None,
         }
     }
 
@@ -9892,7 +8664,7 @@ mod tests {
 
 #[cfg(test)]
 mod sd_roles {
-    use super::{SdBody, SdCounts, SdRoles, StepSrc};
+    use super::{SdBody, SdCounts, SdRoles};
     use vcod_server::bots::SdProbe;
 
     const AXIS: i32 = 1;
@@ -10216,22 +8988,11 @@ mod sd_roles {
             gathers: 5,
             gather_deaths: 2,
             frags: 6,
-            dealt: 8,
-            started: 7,
-            dropped: 1,
-            why: std::array::from_fn(|i| i as u32 + 1),
-            go: [[1, 0], [2, 1], [3, 2], [4, 3], [0, 0]],
-            wait: [5000, 2],
             alive: [[0, 0], [1, 0], [2, 1], [3, 2], [0, 0], [0, 0]],
-            src: Default::default(),
         };
         assert_eq!(
             c.retake_line(),
             "sd retake gathers 5 gather-deaths 2 frags 6"
-        );
-        assert_eq!(
-            c.retake_frag_line(),
-            "sd retake-frag dealt 8 started 7 dropped 1"
         );
         assert_eq!(
             c.plant_guard_line(),
@@ -10239,15 +9000,6 @@ mod sd_roles {
         );
         assert_eq!(c.push_line(), "sd push lives 12 staged 4");
         assert_eq!(c.step_looks_line(), "sd step-looks near 9 rounds 7");
-        assert_eq!(
-            c.retake_why_line(),
-            "sd retake-why died 1 dropped 2 go 3 far 4 lead 5 other 6 objective 7 \
-             away 8 fight 9 range 10 busy 11 rest 12 lob 13 starts 14 no-point 15 left 16"
-        );
-        assert_eq!(
-            c.retake_go_line(),
-            "sd retake-go none 1 0 once 2 1 all 3 2 capped 4 3 late 0 0 wait 5000 of 2"
-        );
         assert_eq!(
             c.planted_alive_line(),
             "sd planted-alive 0 0 0 1 1 0 2 2 1 3 3 2 4 0 0 5 0 0"
@@ -10386,61 +9138,19 @@ mod sd_roles {
         let b = bodies();
         r.step(0, Some(&probe(AXIS, None, &[])), &b, no_line);
         // An attacker 599 units off the site, one at 600, a defender at it.
-        let n = StepSrc::default();
-        r.heard(&[
-            (1, [599.0, 0.0, 0.0], n),
-            (2, [600.0, 0.0, 0.0], n),
-            (3, SITE, n),
-        ]);
-        r.heard(&[(2, [0.0, 10.0, 0.0], n)]);
+        r.heard(&[(1, [599.0, 0.0, 0.0]), (2, [600.0, 0.0, 0.0]), (3, SITE)]);
+        r.heard(&[(2, [0.0, 10.0, 0.0])]);
         r.step(1, Some(&probe(AXIS, Some(SITE), &[])), &b, no_line);
-        r.heard(&[(1, SITE, n)]);
+        r.heard(&[(1, SITE)]);
         r.won("axis");
         r.restart(false, team_key);
         assert!(line(&r, "axis", "attack").ends_with(" heard-steps 2"));
     }
-
-    /// A heard step is classed by the first term that held its source's
-    /// quiet stretch shut, counted alone when no other did, or as open by
-    /// its crouch.
-    #[test]
-    fn heard_steps_split_by_what_held_the_quiet_stretch_shut() {
-        let mut r = SdRoles::new(false);
-        r.step(0, Some(&probe(AXIS, None, &[])), &bodies(), no_line);
-        let src = |shut: u16, crouched: bool, heard: bool| StepSrc {
-            attacker: true,
-            shut,
-            crouched,
-            heard,
-        };
-        let (fight, after, loud) = (1 << 2, 1 << 3, 1 << 4);
-        r.heard(&[
-            (1, SITE, src(fight | loud, false, false)),
-            (1, SITE, src(after, false, false)),
-            (2, SITE, src(0, false, true)),
-            (2, SITE, src(0, true, false)),
-            (2, SITE, StepSrc::default()),
-        ]);
-        r.won("axis");
-        r.restart(false, team_key);
-        assert_eq!(
-            counts(&r, "axis", "step-src"),
-            "sd step-src far 0 objective 0 fight 1 after-fight 1 loud 0 deaf 0 open-stand 1 open-crouch 1 none 1 heard-recall 1 heard-open 1"
-        );
-        assert_eq!(
-            counts(&r, "axis", "step-only"),
-            "sd step-only far 0 objective 0 fight 0 after-fight 1 loud 0 deaf 0"
-        );
-        assert_eq!(
-            counts(&r, "axis", "step-free"),
-            "sd step-free fight 1 no-fight 1"
-        );
-    }
 }
 
 #[cfg(test)]
-mod sight_split {
-    use super::{MatchArms, SightBot, SightCues, SplitCue, cue_angle, eyes_parts, parse_args};
+mod eyes_knobs {
+    use super::{MatchArms, eyes_parts, parse_args};
     use std::collections::BTreeMap;
     use vcod_server::bots::Bot;
 
@@ -10451,7 +9161,6 @@ mod sight_split {
             assert!(parse(&format!("{k}=0")).is_ok() && parse(&format!("{k}=1")).is_ok());
             assert!(parse(&format!("{k}=all")).is_err(), "{k}");
         }
-        assert!(parse("BOARD_WRITE=1").is_ok());
         let given = eyes_parts(|k| (k == "EYES_LOOK").then(|| "0".into()));
         assert_eq!(given, [None, None, None, None, Some(false), None]);
         let p = Bot::new("axis", true, 1).eyes_parts.with(given);
@@ -10476,65 +9185,6 @@ mod sight_split {
         assert!(!p.look && !p.spot && !p.guard);
         assert!(p.roll && p.sides && p.switch);
         assert!(bots[&1].eyes, "no arm given: the bot's own, on");
-    }
-
-    fn bot(slot: usize, at: [f32; 3], target: Option<usize>, cues: Option<SightCues>) -> SightBot {
-        SightBot {
-            slot,
-            team: "axis".into(),
-            key: "k".into(),
-            origin: at,
-            eye: [at[0], at[1], at[2] + 60.0],
-            chest: [at[0], at[1], at[2] + 40.0],
-            view: [0.0; 3],
-            near_obj: false,
-            reach: 0.0,
-            target,
-            recall: None,
-            aimed: false,
-            why: "",
-            cues,
-        }
-    }
-
-    /// A point `r` out from the origin at the yaw `deg`, `z` up.
-    fn polar(deg: f32, r: f32, z: f32) -> [f32; 3] {
-        let (s, c) = deg.to_radians().sin_cos();
-        [r * c, r * s, z]
-    }
-
-    #[test]
-    fn the_split_cue_line_keeps_its_format() {
-        let cues = SightCues {
-            target: Some([800.0, 0.0, 60.0]),
-            board: vec![
-                (polar(10.0, 900.0, 0.0), 900),
-                (polar(90.0, 500.0, 0.0), 100),
-            ],
-            enemy_from: None,
-            watched: Some(polar(-45.0, 300.0, 30.0)),
-        };
-        let st = bot(1, [0.0; 3], Some(5), Some(cues));
-        let mv = bot(2, [1000.0, 0.0, 0.0], None, None);
-        assert_eq!(
-            SplitCue::of(&st, &mv).line(),
-            "split-cue fight 1 target-range 800 target-central 1 board-fresh 90 board-best 10 from - way 45"
-        );
-        let idle = bot(1, [0.0; 3], None, Some(SightCues::default()));
-        assert_eq!(
-            SplitCue::of(&idle, &mv).line(),
-            "split-cue fight 0 target-range - target-central - board-fresh - board-best - from - way -"
-        );
-    }
-
-    #[test]
-    fn cue_angles_are_flat_and_folded() {
-        let mover = polar(0.0, 1000.0, 0.0);
-        let round = cue_angle([0.0; 3], mover, polar(200.0, 400.0, 900.0)).unwrap();
-        assert!((round - 160.0).abs() < 1e-3, "{round}");
-        let a = cue_angle([0.0; 3], polar(350.0, 10.0, 0.0), polar(20.0, 10.0, -50.0)).unwrap();
-        assert!((a - 30.0).abs() < 1e-3, "{a}");
-        assert_eq!(cue_angle([0.0; 3], mover, [0.0, 0.0, 300.0]), None);
     }
 }
 

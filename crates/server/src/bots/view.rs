@@ -972,8 +972,6 @@ pub struct BotBody {
     /// The last think's leg was one a bot sprints, breath aside
     /// ([`Bot::sprint_leg`]): what a sprint gate measures against.
     pub sprint_leg: bool,
-    /// A run tick, and whether it sprinted ([`Bot::sprint_run`]).
-    pub sprint_run: Option<bool>,
     /// A UO light machine gun's bipod is down: the body holds still on
     /// purpose.
     pub deployed: bool,
@@ -983,9 +981,6 @@ pub struct BotBody {
     /// Breaking contact (`bots/retreat.rs`): 1 hurt, 2 dry, 3 at the
     /// cover, 0 not.
     pub retreating: u8,
-    /// How the last retreat ended (`Bot::retreat_end`): 1 held, 2 loaded,
-    /// 3 out of rounds, 4 no cover, 5 a duty, 6 timed out; 0 none.
-    pub retreat_end: u8,
     /// The UO vehicle (entity number) and seat it sits in.
     pub seat: Option<(u32, i32)>,
     /// Driving, and holding the hull for a teammate walking up to board.
@@ -1000,12 +995,6 @@ pub struct BotBody {
     /// A tank driver's flips between a turn in place and a drive in contact
     /// (`Bot::edge_flips`).
     pub edge_flips: u32,
-    /// The enemy on foot it last held a seat gun's trigger on
-    /// (`Bot::gun_foe`).
-    pub gun_foe: Option<usize>,
-    /// In a seat with something in its gun's range: a tank's driver holds
-    /// still for the shot (`Bot::seated_fight`).
-    pub gun_hold: bool,
     /// The client slot the bot tracks ([`Bot::target_slot`]), and whether
     /// its last cmd held the trigger.
     pub target: Option<usize>,

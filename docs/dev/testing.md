@@ -744,18 +744,7 @@ play, they are in no gate.
   any arm is one-sided): how often a
   bot is already looking when a line to a foe opens after a quiet spell,
   who spots first, the ticks to aim, and the sights nobody answers;
-  `SIGHTS=0` turns it off for the crowd and CPU runs. `SIGHT_SPLIT=1`
-  adds a `split` line per onset with a stiller: each side's brain state,
-  speed, angle off its view to the other, eye height, the other's motion
-  across its line of sight, the range, and who held the other first (`S`, `M`,
-  `T` a tie, `N` neither within 60 ticks), and after each a `split-cue`
-  line: whether the stiller fights another enemy, that one's range and
-  whether it lies in the central view, and the flat angles from the
-  mover's bearing to the stiller's freshest and nearest read board
-  contact, its `enemy_from` and its post's watch. `BOARD_WRITE=1` writes
-  both sides' boards in every gametype, read or not, so the board cues
-  print where no bot reads one (`RETAKE=` or `PUSH=` in S&D, a look
-  under `EYES_LOOK` in any mode). `EYES_SPOT`,
+  `SIGHTS=0` turns it off for the crowd and CPU runs. `EYES_SPOT`,
   `EYES_ROLL`, `EYES_SIDES`, `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH`
   (`0` or `1`) set one part of `EYES=` where given. A feature arm
   (`COVER=`, `RETREAT=`, `AWARE=` and the like, listed by `KNOBS`) is
@@ -768,13 +757,10 @@ play, they are in no gate.
   keyed the same way (deaths before the plant, planter and defuser deaths,
   planted rounds won, the attackers' steps an enemy bot heard near a
   site before the plant, the defenders' median time in to the bomb), the
-  counter lines `sd plant-guard`, `sd push`, `sd step-looks`, and `sd
-  step-src`, `sd step-only` and `sd step-free` (the heard steps by what
-  held the attacker's quiet stretch shut, read as if `QUIET` were on;
-  `LOCKSTEP` on) for the attackers, and `sd retake`, `sd retake-frag`,
-  `sd retake-why`, `sd retake-go` and `sd planted-alive` (the
-  defenders), and under `SIGHTS` an `sd bomb-line` share; `SdRoles` in
-  the example defines each. A respawn match prints one line a team, keyed
+  counter lines `sd plant-guard`, `sd push` and `sd step-looks` for the
+  attackers, `sd retake` and `sd planted-alive` for the defenders, and
+  under `SIGHTS` an `sd bomb-line` share; `SdRoles` in the example defines
+  each. A respawn match prints one line a team, keyed
   by team or, with an arm one-sided, by arm: `tdm` (`tdm`, `war`: the
   playing bot-ticks, those roaming with nothing else to do, the median
   time from a spawn to the first fight), `zone` (`dom`, `hq`, `koth`:
@@ -848,29 +834,6 @@ play, they are in no gate.
   every match, and `bot_vehicles` an `edge_flips` column: the ticks a tank
   driver in contact switched between a turn in place and a drive. No
   script reads them yet.
-- `bot_match` (CoD1 and UO) prints a `<map> seed N: shells foot F short S
-  near R wide W hit H own O other X kills K wrecks T silent S long L` line
-  every match: the main gun shells tank drivers fired at an enemy on foot (an enemy tank's
-  gunner and a jeep's riders count as on foot, a tank's driver does not);
-  those that burst short of him by more than the splash's radius, within
-  the radius of him, and the rest (past or wide of him, off the map); those
-  of `near` that struck him or could hurt him with no cover between; those
-  of `foot` that burst within the radius of the firing hull's middle; the
-  shells at a hull or a base; the enemies the main guns killed; and the
-  tanks gone from the level. He is measured where he stands as the shell
-  bursts, or where he last stood alive when it killed him. `silent` is the
-  longest a driver held his tank for a shot with no shell sent, in ticks,
-  and `long` the holds over ten seconds. Both count the stock script's 15 s
-  capture of a tank too (`tank_capture_think`), when the driver can do
-  nothing. Count the same build with `REDRAW=1`
-  before trusting a small set: over 16 `bas` matches (mp_foy and mp_kursk,
-  seeds 1-8) the tanks lost went from 65 to 29 on the redraw alone.
-- `bot_match` (CoD1 and UO) prints a `<map> seed N: rockets fired F hits H
-  wrecks W own O base B` line every match: the rockets bots on foot fired at
-  a vehicle, the times any rocket damaged one and those that killed it, the
-  bodies killed by their own rocket, and the health the `bas` bases lost to
-  rockets and shells. Hits, wrecks and own count the rockets fired at a base
-  too, so a match can print more hits than it fired.
 - A bot behaviour change reports its before and after on the same seeds,
   map and gametype.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall

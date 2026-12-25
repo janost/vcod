@@ -1826,20 +1826,6 @@ impl Missiles {
             .map(|m| (m.id, m.origin, m.weapon, m.owner))
     }
 
-    /// Test-facing: each shell a vehicle's main gun fired that is still in
-    /// the pool, flying or [`EVENT_VALID_MS`] past its burst: its entity,
-    /// its driver, the vehicle, the weapon and where it burst.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn vehicle_shells(
-        &self,
-    ) -> impl Iterator<Item = (EntId, usize, EntId, u8, Option<Vec3>)> + '_ {
-        self.live.iter().filter_map(|m| {
-            let vehicle = m.shell?.vehicle?;
-            let burst = m.exploded_ms.map(|_| m.origin);
-            Some((m.id, m.owner?, vehicle, m.weapon, burst))
-        })
-    }
-
     /// Whether `id` is a missile this pool runs.
     pub fn contains(&self, id: EntId) -> bool {
         self.live.iter().any(|m| m.id == id)

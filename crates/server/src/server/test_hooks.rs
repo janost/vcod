@@ -1,13 +1,11 @@
 //! The test-facing seams on [`Server`]: the `test_*` and `pin_*` methods and
 //! the readers (`bot_*`, `all_entities`, `place_client`, ...) the gates under
-//! `tests/`, the examples and the client's tests call. Most `test_*` sit
-//! behind the `testing` feature; the `pin_*` draw queues and the readers do
-//! not.
+//! `tests/`, the examples and the client's tests call. The whole module sits
+//! behind the `testing` feature.
 
 use super::*;
 
 /// A standing player with its feet at `feet`, as a blast candidate in slot 0.
-#[cfg(any(test, feature = "testing"))]
 fn standing_blast_victim(feet: [f32; 3]) -> crate::game::combat::BlastVictim {
     use vcod_common::pmove::{HALF_WIDTH, Stance};
     let feet = glam::Vec3::from(feet);
@@ -19,6 +17,19 @@ fn standing_blast_victim(feet: [f32; 3]) -> crate::game::combat::BlastVictim {
         maxs: glam::Vec3::new(HALF_WIDTH, HALF_WIDTH, Stance::Stand.height()),
         eye: feet + glam::Vec3::Z * Stance::Stand.view_height(),
     }
+}
+
+fn sim_mut(clients: &mut [Option<Client>], slot: usize) -> Option<&mut ClientSim> {
+    clients.get_mut(slot)?.as_mut()?.sim.as_mut()
+}
+
+/// A standing player's box dropped 256 units from `p`.
+fn floor_trace(world: &World, p: [f32; 3]) -> vcod_common::collision::Trace {
+    use vcod_common::pmove::{HALF_WIDTH, Stance};
+    let mins = glam::Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0);
+    let maxs = glam::Vec3::new(HALF_WIDTH, HALF_WIDTH, Stance::Stand.height());
+    let start = glam::Vec3::from(p);
+    (world.collision).box_trace(start, start - glam::Vec3::Z * 256.0, mins, maxs)
 }
 
 impl Server {
@@ -53,18 +64,11 @@ impl Server {
     /// `mount_origin` and past the reach and arc tests. Test-facing, like
     /// `place_client`: it puts a second gunner on a map with one reachable
     /// gun. False when either is missing or the gun is manned.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_mount(&mut self, slot: usize, gun: u32, mount_origin: [f32; 3]) -> bool {
         let Some(rt) = self.game.module.script.as_mut() else {
             return false;
         };
-        let Some(sim) = self
-            .core
-            .clients
-            .get_mut(slot)
-            .and_then(Option::as_mut)
-            .and_then(|c| c.sim.as_mut())
-        else {
+        let Some(sim) = sim_mut(&mut self.core.clients, slot) else {
             return false;
         };
         let Some(turret) = rt.host.turrets.keys().copied().find(|id| id.0 == gun) else {
@@ -91,7 +95,6 @@ impl Server {
 
     /// Writes a client's `sessionteam` and nothing else. Test-facing: a 1.5
     /// match timeout needs a side, which a `dm` probe gametype gives no one.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_set_client_team(&mut self, slot: usize, team: &str) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.set_client_team_for_test(slot, team);
@@ -99,7 +102,6 @@ impl Server {
     }
 
     /// Writes a client's `sessionstate` as a script would. Test-facing.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_set_client_session(&mut self, slot: usize, state: &str) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.set_client_string_for_test(slot, "sessionstate", state);
@@ -109,15 +111,8 @@ impl Server {
     /// Moves a client's playerstate origin and nothing else: no teleport
     /// bit, no event, no view. Test-facing: a replay starts from a retail
     /// capture's settled origin where the join left ours elsewhere.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_set_client_origin(&mut self, slot: usize, origin: [f32; 3]) {
-        if let Some(sim) = self
-            .core
-            .clients
-            .get_mut(slot)
-            .and_then(Option::as_mut)
-            .and_then(|c| c.sim.as_mut())
-        {
+        if let Some(sim) = sim_mut(&mut self.core.clients, slot) {
             sim.ps.origin = origin.into();
         }
     }
@@ -125,15 +120,8 @@ impl Server {
     /// Sets a client's playerstate velocity and nothing else. Test-facing: a
     /// placement that shares the spawn's frame keeps the velocity the cmds
     /// run at the spawn point left (cod11-combat.md 2.1.1.2), and a replay hands ours retail's from the capture.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_set_client_velocity(&mut self, slot: usize, velocity: [f32; 3]) {
-        if let Some(sim) = self
-            .core
-            .clients
-            .get_mut(slot)
-            .and_then(Option::as_mut)
-            .and_then(|c| c.sim.as_mut())
-        {
+        if let Some(sim) = sim_mut(&mut self.core.clients, slot) {
             sim.ps.velocity = velocity.into();
         }
     }
@@ -142,7 +130,6 @@ impl Server {
     /// next tick's sim-op pass: after that tick's moves and before its end
     /// frame. Test-facing: the stuck gate overlaps two players the way
     /// `probe_bump.gsc` did on retail.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_script_set_origin(&mut self, slot: usize, origin: [f32; 3]) {
         assert!(
             self.game.module.script.is_some(),
@@ -156,7 +143,6 @@ impl Server {
 
     /// Moves the entity numbered `num` as script would. Test-facing, like
     /// `test_mount`: carentan's second gun sits out of the first one's arc.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_place_entity(&mut self, num: u32, origin: [f32; 3], angles: [f32; 3]) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.place_entity(num, origin, angles);
@@ -167,7 +153,6 @@ impl Server {
     /// lift instead of drawing retail's random half unit (items doc 14.2), so
     /// a gate can see each landing and rest it where a retail capture's draw
     /// put it.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_item_lifts(&mut self, f: crate::game::host::ItemLift) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.host.test_item_lift = Some(f);
@@ -235,14 +220,12 @@ impl Server {
 
     /// Test-facing: raise entity `num` by `dz` (an `origin` write) and return
     /// its origin; `dz` 0 only reads it.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_raise_entity(&mut self, num: u32, dz: f32) -> Option<[f32; 3]> {
         self.game.module.script.as_mut()?.raise_entity(num, dz)
     }
 
     /// Test-facing: `self pingPlayer()` on `slot`, with no script to call
     /// it.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_ping_player(&mut self, slot: usize) {
         if let Some(rt) = self.game.module.script.as_mut() {
             let until = rt.host.level_time_ms + 3000;
@@ -254,7 +237,6 @@ impl Server {
 
     /// Test-facing: `self giveWeapon(name)` on `slot` without its ammo, for
     /// a weapon no stock loadout hands out. False for an unknown name.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_give_weapon(&mut self, slot: usize, name: &str) -> bool {
         let Some(rt) = self.game.module.script.as_mut() else {
             return false;
@@ -272,7 +254,6 @@ impl Server {
     /// Test-facing: `self giveMaxAmmo(name)` on `slot`, a full clip and
     /// reserve, as the frame's weapon pass applies it. False for an unknown
     /// name.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_give_max_ammo(&mut self, slot: usize, name: &str) -> bool {
         use crate::game::host::WeaponOp;
         let Some(rt) = self.game.module.script.as_mut() else {
@@ -310,7 +291,6 @@ impl Server {
     /// level's `srand` and script seed (`holdrand`, its spawn picks) take the
     /// seed in too. The bots added after it draw their own streams off
     /// `seed` too.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_seed_rng(&mut self, seed: u64) {
         self.core.rng.srand(seed);
         self.game.module.test_rand_seed = seed;
@@ -320,13 +300,11 @@ impl Server {
     /// Test-facing: the bots added after it draw their streams off `seed`,
     /// the process's `rand()` left where [`Self::test_seed_rng`] put it: a
     /// control match whose bots choose otherwise on the same level.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_seed_bots(&mut self, seed: u64) {
         self.game.module.bot_admin.seed_rng = bot_admin::seed_stream(seed);
     }
 
     /// `slot`'s gun-kick spring speeds (pitch, yaw), `None` without a sim.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_gun_kick_speed(&self, slot: usize) -> Option<[f32; 2]> {
         let c = self.core.clients.get(slot)?.as_ref()?;
         Some(c.sim.as_ref()?.gun_kick_speed())
@@ -338,7 +316,6 @@ impl Server {
     /// say the sightline between them is real, or a spawn point that moved
     /// into a wall reads as "the damage path is broken". A server with no
     /// collision world answers yes.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_clear_line(&self, origin: [f32; 3], yaw_deg: f32, dist: f32) -> bool {
         let Some(world) = self.game.world.as_ref() else {
             return true;
@@ -355,7 +332,6 @@ impl Server {
     /// (combat doc, 14.3), against the world alone: the script models the
     /// live blast also meets are left out. 0 is a player the blast cannot
     /// see at all.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_can_damage(&self, at: [f32; 3], feet: [f32; 3]) -> f32 {
         let Some(world) = self.game.world.as_ref() else {
             return 1.0;
@@ -368,7 +344,6 @@ impl Server {
     /// `feet`, against the world, the script models and every live player's
     /// posed body but `slot`'s own, which is the victim's pass entity
     /// (combat doc, 14.4).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_can_damage_among_players(
         &mut self,
         at: [f32; 3],
@@ -417,7 +392,6 @@ impl Server {
     /// yet. What a bot scenario needs to put a walker where it can reach its
     /// goal. On the graph means within a pitch of a node on the same floor:
     /// `nearest` alone answers from a bank for a point down in a ditch.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_nav_route(&self, from: [f32; 3], to: [f32; 3]) -> Option<f32> {
         let g = self.game.module.driver.nav.as_ref()?;
         let on = |p: [f32; 3]| {
@@ -435,16 +409,9 @@ impl Server {
 
     /// Test-facing: what a standing box dropped from `p` lands on, and
     /// where, as `CollisionWorld::describe` names it.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_floor_under(&self, p: [f32; 3]) -> Option<(f32, String)> {
         let world = self.game.world.as_ref()?;
-        use vcod_common::pmove::{HALF_WIDTH, Stance};
-        let mins = glam::Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0);
-        let maxs = glam::Vec3::new(HALF_WIDTH, HALF_WIDTH, Stance::Stand.height());
-        let start = glam::Vec3::from(p);
-        let t = world
-            .collision
-            .box_trace(start, start - glam::Vec3::Z * 256.0, mins, maxs);
+        let t = floor_trace(world, p);
         Some((
             t.endpos.z,
             t.hit
@@ -455,14 +422,12 @@ impl Server {
 
     /// Test-facing: entity `ent`'s box in the area tree (`r.absmin`,
     /// `r.absmax`), `None` while it is not linked.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_area_link(&self, ent: u32) -> Option<([f32; 3], [f32; 3])> {
         let link = self.game.module.script.as_ref()?.host.area.last_link(ent)?;
         Some((link.absmin, link.absmax))
     }
 
     /// Test-facing: whether submodel `m`'s brushes clip.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_model_linked(&self, m: usize) -> bool {
         self.game
             .world
@@ -474,23 +439,13 @@ impl Server {
     /// or `None` when it starts inside geometry or finds no floor within
     /// 256 units. What a test needs to put a second client somewhere the map
     /// actually holds one.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_ground_under(&self, p: [f32; 3]) -> Option<[f32; 3]> {
-        let world = self.game.world.as_ref()?;
-        use vcod_common::pmove::{HALF_WIDTH, Stance};
-        let mins = glam::Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0);
-        let maxs = glam::Vec3::new(HALF_WIDTH, HALF_WIDTH, Stance::Stand.height());
-        let start = glam::Vec3::from(p);
-        let t = world
-            .collision
-            .box_trace(start, start - glam::Vec3::Z * 256.0, mins, maxs);
+        let t = floor_trace(self.game.world.as_ref()?, p);
         (!t.startsolid && !t.allsolid && t.fraction < 1.0).then_some(t.endpos.into())
     }
 
     /// Clones a client into the body queue and returns the corpse's entity
-    /// number. Test-facing, like `place_client`: `cloneplayer` is the script
-    /// path that will call this, and it does not exist yet.
-    #[cfg(any(test, feature = "testing"))]
+    /// number. Test-facing, like `place_client`.
     pub fn test_push_body(&mut self, slot: usize) -> Option<u32> {
         let c = self.core.clients.get(slot)?.as_ref()?;
         let state = c
@@ -508,117 +463,19 @@ impl Server {
 
     /// Raises one event for the next snapshot build. Test-facing, like
     /// `test_push_body`: the script builtins are what raise these in earnest.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_push_temp_entity(&mut self, te: temp_entity::TempEntity) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.push_temp_entity(te);
         }
     }
 
-    /// Test-facing: turns a bot's retreat on or off (`Bot::set_retreat`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_retreat(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.set_retreat(on);
-        }
-    }
-
-    /// Test-facing: whether a bot varies its peeks and hunts from a
-    /// vantage (`Bot::wary`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_wary(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.wary = on;
-        }
-    }
-
-    /// Test-facing: whether a bot fights from cover (`bots::cover`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_cover(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.cover.enabled = on;
-        }
-    }
-
-    /// Test-facing: whether a bot moves while it fights (`Bot::footwork`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_footwork(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.footwork = on;
-        }
-    }
-
-    /// Test-facing: whether a bot aims as a hand does (`Bot::human_aim`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_human_aim(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.human_aim = on;
-        }
-    }
-
-    /// Test-facing: whether a bot reacts to hits, keeps its target and
-    /// sees in a cone (`Bot::aware`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_aware(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.aware = on;
-        }
-    }
-
-    /// Test-facing: whether a bot plays as one of its team (`bots::team`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_team_play(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.team_play = on;
-        }
-    }
-
-    /// Test-facing: whether a bot keeps apart from its team (`Bot::squad`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_squad(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.squad = on;
-        }
-    }
-
-    /// Test-facing: whether an S&D defender converges on a site under
-    /// attack (`Bot::converge`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_converge(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.converge = on;
-        }
-    }
-
-    /// Test-facing: whether a bot walks to its objective by a way in
-    /// dealt apart from its teammates' (`Bot::lanes`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_lanes(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.lanes = on;
-        }
-    }
-
-    /// Test-facing: whether a bot plays its objective by posts
-    /// (`Bot::tactics`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_tactics(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.tactics = on;
-        }
-    }
-
-    /// Test-facing: pins a bot's goal to a point (`Bot::force_goal`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_goal(&mut self, slot: usize, p: Option<[f32; 3]>) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.force_goal(p);
-        }
+    /// Test-facing: the bot in `slot`, for a test or a `bot_match` arm to set.
+    pub fn test_bot(&mut self, slot: usize) -> &mut crate::bots::Bot {
+        (self.game.module.driver.bots.get_mut(&slot)).expect("a bot in the slot")
     }
 
     /// Test-facing: a bot's navigation state now (`bots::BotState`), for a
     /// bot scenario to restore.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_state(&self, slot: usize) -> Option<crate::bots::BotState> {
         let d = &self.game.module.driver;
         let mut s =
@@ -632,7 +489,6 @@ impl Server {
 
     /// Test-facing: puts `s` back into a bot's follower and brain. Errs when
     /// `s` does not fit the graph (`BotState::fits`).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_restore(
         &mut self,
         slot: usize,
@@ -655,7 +511,6 @@ impl Server {
 
     /// Test-facing: gives `slot` the weapon at `index` with a full clip and
     /// puts it in hand.
-    #[cfg(any(test, feature = "testing"))]
     fn test_hold_weapon(&mut self, slot: usize, index: usize) -> Result<(), String> {
         use crate::game::host::WeaponOp;
         let rt = self.game.module.script.as_mut().ok_or("no script")?;
@@ -680,245 +535,9 @@ impl Server {
         Ok(())
     }
 
-    /// Test-facing: whether a bot shoots (`Bot::set_shoot`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_shoot(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.set_shoot(on);
-        }
-    }
-
-    /// Test-facing: whether a bot guards from the ways in (`Bot::far`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_far(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.far = on;
-        }
-    }
-
-    /// Test-facing: whether a bot's guards answer cues (`Bot::cues`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_cues(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.cues = on;
-        }
-    }
-
-    /// Test-facing: whether a bot keeps farther apart on the way
-    /// (`Bot::travel`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_travel(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.travel = on;
-        }
-    }
-
-    /// Test-facing: whether a `ctf` carrier keeps for home and waits in
-    /// cover (`Bot::ctf_carry`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_ctf_carry(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.ctf_carry = on;
-        }
-    }
-
-    /// Test-facing: a `ctf` carrier's escorts, safer route and hold from
-    /// an enemy ahead (`Bot::ctf_escort`, `ctf_route`, `ctf_hold`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_ctf_escort(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.ctf_escort = on;
-        }
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_ctf_route(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.ctf_route = on;
-        }
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_ctf_hold(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.ctf_hold = on;
-        }
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_ctf_sprint(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.ctf_sprint = on;
-        }
-    }
-
-    /// Test-facing: a `ctf` flag's guards once it is taken, on the
-    /// carrier's way out or closing on him, and nearer outposts
-    /// (`Bot::ctf_watch`, `ctf_close`, `ctf_near`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_ctf_watch(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.ctf_watch = on;
-        }
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_ctf_close(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.ctf_close = on;
-        }
-    }
-
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_ctf_near(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.ctf_near = on;
-        }
-    }
-
-    /// Test-facing: turns the near-miss reaction on or off for one bot
-    /// (`Bot::duck`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_duck(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.duck = on;
-        }
-    }
-
-    /// Test-facing: turns the step look on or off for one bot
-    /// (`Bot::steps`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_steps(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.steps = on;
-        }
-    }
-
-    /// Test-facing: turns spotting by angle, size and motion on or off for
-    /// one bot (`Bot::eyes`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_eyes(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.eyes = on;
-        }
-    }
-
-    /// Test-facing: sets the eyes' parts `given` names for one bot, in
-    /// `Part`'s order, and keeps the rest (`Bot::eyes_parts`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_eyes_parts(&mut self, slot: usize, given: [Option<bool>; 6]) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.eyes_parts = bot.eyes_parts.with(given);
-        }
-    }
-
-    /// Test-facing: both sides' boards written in every gametype, read or
-    /// not (`BotDriver::board_always`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_board_always(&mut self, on: bool) {
-        self.game.module.driver.board_always = on;
-    }
-
-    /// Test-facing: keeps each bot's dealt post's watch for
-    /// `test_post_watched` (`BotDriver::record_posts`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_record_posts(&mut self, on: bool) {
-        self.game.module.driver.record_posts = on;
-    }
-
-    /// Test-facing: the board contacts `slot` reads now, each with its age
-    /// in ms (`BotDriver::test_board_read`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_board_read(
-        &self,
-        slot: usize,
-    ) -> Vec<([f32; 3], crate::bots::board::ContactKind, i32)> {
-        self.game.module.driver.test_board_read(slot)
-    }
-
-    /// Test-facing: the point the post `slot`'s bot was dealt last tick
-    /// watches (`GuardPost::watched`); none off a post.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_post_watched(&self, slot: usize) -> Option<[f32; 3]> {
-        self.game.module.driver.post_seen.get(&slot).copied()
-    }
-
-    /// Test-facing: answering a player's "Follow me" on or off for one bot
-    /// (`Bot::follow`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_follow(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.follow = on;
-        }
-    }
-
     /// Test-facing: the leader a bot escorts after his "Follow me", if any.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_escorting(&self, slot: usize) -> Option<usize> {
         self.game.module.driver.escorting(slot)
-    }
-
-    /// Test-facing: an attacker's planter cover and post-plant guards on or
-    /// off for one bot (`Bot::plant_watch`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_plant_watch(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.plant_watch = on;
-        }
-    }
-
-    /// Test-facing: the retake of a planted S&D bomb on or off for one bot
-    /// (`Bot::retake`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_retake(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.retake = on;
-        }
-    }
-
-    /// Test-facing: the attackers' push on or off for one bot
-    /// (`Bot::push`), with its parts (`Bot::push_entry`, `Bot::push_aim`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_push(&mut self, slot: usize, on: bool, entry: bool, aim: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            (bot.push, bot.push_entry, bot.push_aim) = (on, entry, aim);
-        }
-    }
-
-    /// Test-facing: the quiet last stretch to a site on or off for one bot
-    /// (`Bot::quiet`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_quiet(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.quiet = on;
-        }
-    }
-
-    /// Test-facing: the takers' deal in `dom` on or off for one bot
-    /// (`Bot::dom_take`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_dom_take(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.dom_take = on;
-        }
-    }
-
-    /// Test-facing: the takers' deal in `bas` on or off for one bot
-    /// (`Bot::bas_take`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_bas_take(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.bas_take = on;
-        }
-    }
-
-    /// Test-facing: the roam drawn by the board on or off for one bot
-    /// (`Bot::roam_board`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_roam(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.roam_board = on;
-        }
     }
 
     /// Test-facing: plants the bomb at bombzone `site` (0 for A, 1 for B)
@@ -927,7 +546,6 @@ impl Server {
     /// bomb model and the defuse trigger move to the stand, and
     /// `bomb_think` and `bomb_countdown` start. False off `sd` or with no
     /// such site.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_plant_bomb(&mut self, site: usize) -> bool {
         const PLANT: &str = r#"
 plant(zone, origin)
@@ -977,7 +595,6 @@ plant(zone, origin)
     /// planted on bombzone `site`'s stand, the survey the retake reads
     /// (`Bot::bomb_guard`), made into the posts' cache as the retake makes
     /// it. Empty off `sd`, before the graph, or with no such site.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bomb_ways(&mut self, site: usize) -> Vec<[f32; 3]> {
         let Some(stand) = self
             .bot_sd()
@@ -1001,7 +618,6 @@ plant(zone, origin)
     /// Test-facing: the retake the axis would fix now for retakers standing
     /// at `feet` round the bomb down (`bots::driver::retake_plan`), its
     /// fuse at the stock 60 s; `None` with no bomb down.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_retake_plan(&mut self, feet: &[[f32; 3]]) -> Option<crate::bots::RetakeProbe> {
         let bomb = self.bot_sd()?.2.bomb?;
         let fuse = crate::bots::driver::BotWorld::bomb_fuse_ms(self);
@@ -1010,7 +626,6 @@ plant(zone, origin)
 
     /// Test-facing: the bots' graph's nodes (feet), in node order; empty
     /// before it is built.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_nav_nodes(&self) -> Vec<[f32; 3]> {
         (self.game.module.driver.nav.as_ref())
             .map_or_else(Vec::new, |g| g.nodes.iter().map(|n| (*n).into()).collect())
@@ -1018,32 +633,14 @@ plant(zone, origin)
 
     /// Test-facing: the retake of the bomb down by `team`'s defenders
     /// (`Bot::retake`), `None` while none runs.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_retake(&self, team: i32) -> Option<crate::bots::RetakeProbe> {
         use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
         let i = [TEAM_AXIS, TEAM_ALLIES].iter().position(|t| *t == team)?;
         Some(self.game.module.driver.retakes[i].as_ref()?.probe())
     }
 
-    /// Test-facing: the cover deal for a bot's side of guards (`Bot::posts`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_posts(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.posts = on;
-        }
-    }
-
-    /// Test-facing: patrol for a bot's side of guards (`Bot::patrol`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bot_patrol(&mut self, slot: usize, on: bool) {
-        if let Some(bot) = self.game.module.driver.bots.get_mut(&slot) {
-            bot.patrol = on;
-        }
-    }
-
     /// Test-facing: turns the candidate rules `t` on or off for every bot
     /// from the next tick (`bots::trial`); a new level keeps them.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_trial(&mut self, t: crate::bots::trial::Trials, on: bool) {
         let d = &mut self.game.module.driver;
         d.trials = if on {
@@ -1054,7 +651,6 @@ plant(zone, origin)
     }
 
     /// Test-facing: a client command a bot sends with its next replies.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_command(&mut self, slot: usize, cmd: &str) {
         self.game
             .module
@@ -1066,7 +662,6 @@ plant(zone, origin)
     /// Test seam: the paks a download is served from, with no level load.
     /// Every pak in `fs` is listed in the systeminfo as if the level had
     /// read it, so a client checks a transfer against its checksum.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_mount_paks(&mut self, fs: Rc<vcod_common::pk3::Pk3Fs>) {
         self.game.paks = configstrings::PakLists::of(
             false,
@@ -1176,7 +771,6 @@ plant(zone, origin)
     }
 
     /// Test-facing: a bot's view angles in degrees, as its body holds them.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_view(&self, slot: usize) -> Option<[f32; 3]> {
         self.game.module.driver.bots.get(&slot)?;
         Some(
@@ -1191,7 +785,6 @@ plant(zone, origin)
     /// Test-facing: whether the bot in `from` has a line to the client in
     /// `to` that [`Self::bot_enemy`] would aim along: the chest, then the
     /// eye, by the same shot trace, with no cone and no range.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_sight_line(&self, from: usize, to: usize) -> bool {
         let sim = |s: usize| self.core.clients.get(s)?.as_ref()?.sim.as_ref();
         let (Some(me), Some(them)) = (sim(from), sim(to)) else {
@@ -1212,7 +805,6 @@ plant(zone, origin)
 
     /// Test-facing: a client's eye and chest ([`Self::test_sight_line`]'s
     /// points).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_sight_pose(&self, slot: usize) -> Option<[[f32; 3]; 2]> {
         let sim = self.core.clients.get(slot)?.as_ref()?.sim.as_ref()?;
         Some([
@@ -1224,7 +816,6 @@ plant(zone, origin)
     /// Test-facing: whether the eye of the client in `slot`
     /// ([`Self::test_sight_pose`]) sees `point`, by [`Self::test_sight_line`]'s
     /// trace.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_line_to(&self, slot: usize, point: [f32; 3]) -> bool {
         let Some([eye, _]) = self.test_sight_pose(slot) else {
             return false;
@@ -1235,7 +826,6 @@ plant(zone, origin)
 
     /// Test-facing: the bots' S&D fuse and defuse hold, ms
     /// (`BotWorld::bomb_fuse_ms`, `BotWorld::defuse_ms`).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bomb_times(&self) -> (Option<i32>, Option<i32>) {
         use crate::bots::driver::BotWorld;
         (self.bomb_fuse_ms(), self.defuse_ms())
@@ -1246,7 +836,6 @@ plant(zone, origin)
     /// It fills the stand memo (`BotDriver::sites`) as the bots' own read
     /// does. That is safe while a stand depends on the graph and the box
     /// alone: the memo stores none until the graph lands.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_sd_state(&mut self) -> Option<crate::bots::SdProbe> {
         let (attackers, _, sd) = self.bot_sd()?;
         let linked = (self.core.clients.iter().enumerate()).filter_map(|(slot, c)| {
@@ -1255,7 +844,7 @@ plant(zone, origin)
             (playing && sim.link_to.is_some()).then(|| (slot, sim.ps.origin.into()))
         });
         let mut p = crate::bots::SdProbe::read(attackers, &sd.sites, sd.bomb, linked);
-        self.game.module.driver.test_retake_frags(&mut p);
+        p.retake_frags = self.game.module.driver.test_retake_frags();
         p.bomb_line = self.game.module.driver.test_bomb_line();
         Some(p)
     }
@@ -1263,7 +852,6 @@ plant(zone, origin)
     /// Test-facing: United Offensive's `dom`, `hq`, `ctf` or `bas` as the
     /// script holds it, `None` on any other gametype
     /// ([`crate::bots::ObjProbe`]).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_obj_state(&mut self) -> Option<crate::bots::ObjProbe> {
         let uo = self.bot_uo()?;
         let mut p = crate::bots::ObjProbe::from_uo(&uo);
@@ -1278,46 +866,44 @@ plant(zone, origin)
 
     /// Test-facing: the heard point of the step look the bot in `slot`
     /// holds (`Bot::test_step_look`).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_step_look(&self, slot: usize) -> Option<[f32; 3]> {
         self.game.module.driver.bots.get(&slot)?.test_step_look()
     }
 
     /// Test-facing: `slot` is a retaker whose side's retake go came
     /// (`BotDriver::test_retake_went`).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_retake_went(&self, slot: usize) -> bool {
         self.game.module.driver.test_retake_went(slot)
     }
 
-    /// Test-facing: the last tick's steps an enemy bot hearing steps heard,
-    /// with the source's quiet-stretch terms (`BotDriver::test_heard_steps`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3], crate::bots::StepSrc)> {
+    /// Test-facing: the last tick's steps an enemy bot hearing steps heard
+    /// (`BotDriver::test_heard_steps`).
+    pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
         self.game.module.driver.test_heard_steps()
     }
 
     /// Test-facing: the bot's fight code aims at its target this tick.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_aimed(&self, slot: usize) -> bool {
         (self.game.module.driver.bots.get(&slot)).is_some_and(|b| b.aimed())
     }
 
     /// Test-facing: a bot's hearing factor (`Skill::hearing`).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_hearing(&self, slot: usize) -> Option<f32> {
         Some(self.game.module.driver.bots.get(&slot)?.skill.hearing)
     }
 
     /// Test-facing: the enemy a bot's seen recall remembers.
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_recall(&self, slot: usize) -> Option<usize> {
         self.game.module.driver.bots.get(&slot)?.recall_slot()
     }
 
     /// Test-facing: where a bot's body is and what it is doing.
     pub fn bot_body(&self, slot: usize) -> Option<crate::bots::BotBody> {
+        use crate::bots::Bot;
         let sim = self.core.clients[slot].as_ref()?.sim.as_ref()?;
+        let bot = self.game.module.driver.bots.get(&slot);
+        let def = (self.game.module.weapon_table).get(sim.ps.weapon as usize);
+        let gun = def.filter(|d| d.weapon_type == "bullet");
         Some(crate::bots::BotBody {
             origin: sim.ps.origin.into(),
             on_ladder: sim.ps.on_ladder,
@@ -1325,197 +911,35 @@ plant(zone, origin)
             playing: sim.pm_type == crate::spectate::PmType::Normal && !sim.dead,
             dead: sim.dead,
             health: sim.health,
-            clip: {
-                let d = self.game.module.weapon_table.get(sim.ps.weapon as usize);
-                d.map_or(-1, |d| sim.ps.ammoclip[d.clip_index])
-            },
+            clip: def.map_or(-1, |d| sim.ps.ammoclip[d.clip_index]),
             weapon: sim.ps.weapon,
-            gun: self
-                .game
-                .module
-                .weapon_table
-                .get(sim.ps.weapon as usize)
-                .is_some_and(|d| d.weapon_type == "bullet"),
-            unsticking: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .is_some_and(|b| b.unsticking()),
+            gun: gun.is_some(),
+            unsticking: bot.is_some_and(Bot::unsticking),
             sprinting: sim.ps.sprinting,
-            sprint_leg: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .is_some_and(|b| b.sprint_leg()),
-            sprint_run: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .and_then(|b| b.sprint_run()),
+            sprint_leg: bot.is_some_and(Bot::sprint_leg),
             deployed: sim.ps.deployed(),
-            engaged: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .is_some_and(|b| b.engaged()),
-            retreating: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .map_or(0, |b| b.retreating()),
-            retreat_end: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .map_or(0, |b| b.retreat_end()),
+            engaged: bot.is_some_and(Bot::engaged),
+            retreating: bot.map_or(0, Bot::retreating),
             seat: sim.seat.map(|s| (s.vehicle, s.pos)),
-            crew_wait: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .is_some_and(|b| b.waiting_for_crew()),
-            boardings: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .map_or(0, |b| b.boardings()),
-            rockets_at_armor: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .map_or(0, |b| b.rockets_at_armor()),
-            shell_held: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .map_or(0, |b| b.shell_held_ticks()),
-            edge_flips: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .map_or(0, |b| b.edge_flips()),
-            gun_hold: (self.game.module.driver.bots.get(&slot)).is_some_and(|b| b.seated_fight()),
-            gun_foe: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .and_then(|b| b.gun_foe()),
-            target: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .and_then(|b| b.target_slot()),
-            firing: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .is_some_and(|b| b.fired()),
-            clip_size: self
-                .game
-                .module
-                .weapon_table
-                .get(sim.ps.weapon as usize)
-                .filter(|d| d.weapon_type == "bullet")
-                .map_or(0, |d| d.clip_size.min(i16::MAX as u32) as i16),
-            throws: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .map_or(0, |b| b.throws()),
-            room_throws: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .map_or(0, |b| b.room_throws()),
+            crew_wait: bot.is_some_and(Bot::waiting_for_crew),
+            boardings: bot.map_or(0, Bot::boardings),
+            rockets_at_armor: bot.map_or(0, Bot::rockets_at_armor),
+            shell_held: bot.map_or(0, Bot::shell_held_ticks),
+            edge_flips: bot.map_or(0, Bot::edge_flips),
+            target: bot.and_then(Bot::target_slot),
+            firing: bot.is_some_and(Bot::fired),
+            clip_size: gun.map_or(0, |d| d.clip_size.min(i16::MAX as u32) as i16),
+            throws: bot.map_or(0, Bot::throws),
+            room_throws: bot.map_or(0, Bot::room_throws),
             yaw: sim.view_angles()[1],
-            walking: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .is_some_and(|b| b.walking()),
-            path_view: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .is_some_and(|b| b.path_view()),
-            holds_cover: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .is_some_and(|b| b.holds_cover()),
-            line_blocked: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .is_some_and(|b| b.line_blocked()),
-            on_objective: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .is_some_and(|b| b.on_objective()),
-            objective: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .and_then(|b| b.objective_point()),
-            exposure: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .and_then(|b| b.exposure()),
-            guard: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .and_then(|b| b.guard_point()),
+            walking: bot.is_some_and(Bot::walking),
+            path_view: bot.is_some_and(Bot::path_view),
+            holds_cover: bot.is_some_and(Bot::holds_cover),
+            line_blocked: bot.is_some_and(Bot::line_blocked),
+            on_objective: bot.is_some_and(Bot::on_objective),
+            objective: bot.and_then(Bot::objective_point),
+            exposure: bot.and_then(Bot::exposure),
+            guard: bot.and_then(Bot::guard_point),
         })
     }
 
@@ -1527,12 +951,6 @@ plant(zone, origin)
     ) -> Option<(UserCmd, &vcod_common::pmove::PlayerState, i32)> {
         let sim = self.core.clients.get(slot)?.as_ref()?.sim.as_ref()?;
         Some((sim.pers_cmd, &sim.ps, sim.health))
-    }
-
-    /// Test-facing: a bot's peeks, re-peeks and hunt arrivals
-    /// (`Bot::tactics`).
-    pub fn bot_tactics(&self, slot: usize) -> Option<[u32; 3]> {
-        Some(self.game.module.driver.bots.get(&slot)?.tactics())
     }
 
     /// Test-facing: whether a bot holds a cover spot, and its `ps.lean`.
@@ -1589,54 +1007,30 @@ plant(zone, origin)
 
     /// Test-facing: how the loop took the routes walked ahead
     /// (`bots::driver::BotDriver::route_plans`).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_route_plans(&self) -> [u32; 6] {
         self.game.module.driver.route_plans
     }
 
     /// `bot_match`'s still split for `slot`'s bot (`BotDriver::still_why`).
-    #[cfg(any(test, feature = "testing"))]
     pub fn bot_still_why(&self, slot: usize) -> &'static str {
         self.game.module.driver.still_why(slot)
     }
 
     /// The bots dealt a `ctf` carrier's escort last tick, for `bot_match`'s
     /// `lockstep`.
-    #[cfg(any(test, feature = "testing"))]
     pub fn bot_ctf_escorts(&self) -> Vec<usize> {
         self.game.module.driver.test_escorts()
     }
 
-    /// The `enemy_from` the bot in `slot` was dealt last tick.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_enemy_from(&self, slot: usize) -> Option<[f32; 3]> {
-        self.game
-            .module
-            .driver
-            .enemy_from_seen
-            .get(&slot)
-            .copied()
-            .flatten()
-    }
-
     /// `bot_match`'s guard tally for `slot`'s bot (`BotDriver::held_post`).
-    #[cfg(any(test, feature = "testing"))]
     pub fn bot_held_post(&self, slot: usize) -> Option<[f32; 3]> {
         self.game.module.driver.held_post(slot)
-    }
-
-    /// Read-only, for `bot_match`: per side (axis, allies), the cues that
-    /// pulled guards back, those a guard came back from, and the ms from
-    /// cue to the first back.
-    pub fn bot_cue_tally(&self) -> [(u32, u32, u64); 2] {
-        self.game.module.driver.posts.cue_tally()
     }
 
     /// Test-facing: per objective the bots have asked posts for since the
     /// graph was built (the driver's anchors), its centre and, per way in,
     /// how many of today's posts are hull down, corners, open and blind
     /// against it (`bots::posts::census`).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_post_census(&self) -> Vec<([f32; 3], Vec<[u32; 4]>)> {
         let d = &self.game.module.driver;
         let (Some(g), Some(world)) = (d.nav.as_ref(), self.game.world.as_ref()) else {
@@ -1653,7 +1047,6 @@ plant(zone, origin)
     /// Test-facing: the guard posts' builds for every anchor asked for,
     /// made again and timed: name, ms, instructions, traces, posts, digest
     /// (`bots::posts::build_times`).
-    #[cfg(any(test, feature = "testing"))]
     pub fn test_post_build_times(&self) -> Vec<(String, f64, u64, u64, usize, u64)> {
         crate::bots::driver::post_build_times(self)
     }
@@ -1661,7 +1054,6 @@ plant(zone, origin)
     /// Read-only, for `bot_match`: the ways in (`Survey::ways`, feet) of the
     /// objective a bot guards or attacks, from the posts' cache. Empty with
     /// no objective or no survey.
-    #[cfg(any(test, feature = "testing"))]
     pub fn bot_objective_ways(&self, slot: usize) -> Vec<[f32; 3]> {
         let posts = &self.game.module.driver.posts;
         posts

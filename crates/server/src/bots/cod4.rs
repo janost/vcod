@@ -116,6 +116,7 @@ pub(crate) const BOT_LOAD_MS: i32 = 3000;
 pub type Cod4Bots = GameBots<Cod4Own>;
 
 /// What CoD4's hooks keep beside the shared bot state.
+#[derive(Default)]
 pub struct Cod4Own {
     /// The level's world the graph, the sight and the throws trace, and
     /// the clip map the mantle probe steps 1.7's pmove over.
@@ -293,38 +294,10 @@ struct Pass {
 impl OwnBots for Cod4Own {
     fn new() -> Self {
         Cod4Own {
-            world: None,
-            brush_key: String::new(),
-            recheck_brushes: false,
-            on_level: None,
-            level_start: None,
-            next_think: None,
-            think_at: None,
-            throwing: HashMap::new(),
-            mantling: HashMap::new(),
-            climbed: HashMap::new(),
-            crouched: HashSet::new(),
-            stance_seq: HashMap::new(),
-            sprint_held: HashSet::new(),
-            arms: HashMap::new(),
-            hits: HashMap::new(),
-            hits_read: 0,
-            attackers: HashMap::new(),
-            heard: HashMap::new(),
-            flying: Vec::new(),
-            heard_blasts: Vec::new(),
-            classes: BTreeMap::new(),
-            switches: HashMap::new(),
-            held: HashMap::new(),
-            rejoins: BTreeMap::new(),
-            sent: Default::default(),
             objectives: true,
             man_guns: true,
             throw_back: true,
-            gun: Default::default(),
-            pass: Pass::default(),
-            #[cfg(any(test, feature = "testing"))]
-            last_pass: Default::default(),
+            ..Default::default()
         }
     }
 

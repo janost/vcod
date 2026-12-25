@@ -409,17 +409,6 @@ impl Server {
             .map_or(0, |rt| rt.host.vehicles.stuck_kills)
     }
 
-    /// Test-facing: the times a launcher's rocket damaged a vehicle this
-    /// level, and those that killed it.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_rocket_hits(&self) -> [u32; 2] {
-        self.game
-            .module
-            .script
-            .as_ref()
-            .map_or([0; 2], |rt| rt.host.vehicles.rocket_hits)
-    }
-
     /// Test-facing: a blast of `damage` on vehicle `num` from itself, as
     /// the stock self-destruct's `doDamage` (`_tankdrive_gmi.gsc`); false
     /// when `num` is no live vehicle.
@@ -516,59 +505,6 @@ impl Server {
             .collect()
     }
 
-    /// Test-facing: the tanks' shells in flight and those just burst.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_tank_shells(&self) -> Vec<TankShell> {
-        let Some(rt) = self.game.module.script.as_ref() else {
-            return Vec::new();
-        };
-        rt.host
-            .missiles
-            .vehicle_shells()
-            .map(|(id, driver, vehicle, weapon, burst)| TankShell {
-                num: id.0,
-                driver,
-                vehicle: vehicle.0,
-                radius: self
-                    .game
-                    .module
-                    .weapon_table
-                    .get(weapon as usize)
-                    .map_or(0.0, |d| d.explosion_radius),
-                burst: burst.map(Into::into),
-            })
-            .collect()
-    }
-
-    /// Test-facing: the live body in `slot` as a tank's shell meets him.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_shell_foe(&self, slot: usize) -> Option<ShellFoe> {
-        let o = self.core.clients[slot].as_ref()?.sim.as_ref()?;
-        (o.playing() && !o.dead).then(|| ShellFoe {
-            body: o.blast_victim(slot),
-            ride: o.seat.map(|s| s.vehicle),
-        })
-    }
-
-    /// Test-facing: whether `shell`, burst this tick, struck `foe` or could
-    /// hurt him by the rule a bot tank driver fires by.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_shell_hurts(&mut self, shell: &TankShell, foe: &ShellFoe) -> bool {
-        let driver = crate::game::combat::Attacker::Client(shell.driver);
-        let Some((at, direct)) = (self.game.module.pending_explosions.iter())
-            .find(|x| x.inflictor.0 == shell.vehicle && x.owner == Some(driver))
-            .map(|x| (x.at, x.direct))
-        else {
-            return false;
-        };
-        let models = (self.game.module.script.as_mut())
-            .map(|rt| rt.shot_models())
-            .unwrap_or_default();
-        let world = self.game.world.as_ref().map(|w| &w.collision);
-        direct.is_some_and(|(slot, _)| slot == foe.body.slot)
-            || blast_hurts(world, &models, at, shell.radius, foe)
-    }
-
     /// Test-facing: each live vehicle in pool order, as a bot would see it.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_vehicles(&self) -> Vec<VehicleSpot> {
@@ -595,19 +531,6 @@ pub struct VehicleContact {
     /// Somebody sits in the driver's seat.
     pub driven: bool,
     pub contact_ms: i32,
-}
-
-/// A tank's shell ([`Server::test_tank_shells`]).
-#[cfg(any(test, feature = "testing"))]
-pub struct TankShell {
-    /// Its entity number, which a later missile takes again.
-    pub num: u32,
-    /// The driver's slot, and his vehicle's entity number.
-    pub driver: usize,
-    pub vehicle: u32,
-    /// Its splash (`explosionRadius`), and where it burst, once it has.
-    pub radius: f32,
-    pub burst: Option<[f32; 3]>,
 }
 
 /// Half the narrower side of a vehicle's box: what its fits are keyed by.
@@ -776,8 +699,7 @@ struct ShellPath {
 }
 
 /// The enemy a tank's shell is meant for, as its blast meets him.
-#[derive(Clone, Copy, Debug)]
-pub struct ShellFoe {
+struct ShellFoe {
     body: crate::game::combat::BlastVictim,
     /// The vehicle he rides in, by entity number.
     ride: Option<u32>,

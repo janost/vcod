@@ -325,10 +325,10 @@ fn run(s: &Scenario) -> Option<(Outcome, usize, [f32; 3])> {
     {
         sv.test_set_client_team(m, team);
         if team == "allies" {
-            sv.test_bot_shoot(m, false);
+            sv.test_bot(m).set_shoot(false);
         }
         sv.place_client(m, lift(p), 0.0);
-        sv.test_bot_goal(m, Some(p));
+        sv.test_bot(m).force_goal(Some(p));
     }
     sv.place_client(slot, start, s.yaw);
     if let Some(state) = &s.state {
@@ -349,7 +349,7 @@ fn run(s: &Scenario) -> Option<(Outcome, usize, [f32; 3])> {
     let mut at = start;
     for t in 1..=s.ticks {
         if let Some(&(_, g)) = s.goals.iter().find(|g| g.0 == t - 1) {
-            sv.test_bot_goal(slot, Some(g));
+            sv.test_bot(slot).force_goal(Some(g));
         }
         s.switch(&mut sv, t - 1);
         tick(&mut sv);
