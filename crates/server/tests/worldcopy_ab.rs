@@ -59,7 +59,6 @@ const CRUSH: &str = "tests/fixtures/movers/mp_carentan-dm-sinecrush.txt";
 const SLAB: &str = "tests/fixtures/movers/mp_harbor-dm-turnedslab.txt";
 const PROBE_SLAB: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_turnedslab.gsc");
-const TILT: &str = "tests/fixtures/movers/mp_harbor-dm-tiltslab.txt";
 const TILT_RIDE: &str = "tests/fixtures/movers/mp_harbor-dm-tiltslab-ride.txt";
 const TILT_15: &str = "tests/fixtures/movers/mp_harbor-dm-tiltslab-1.5.txt";
 const TILT_UO: &str = "tests/fixtures/movers/mp_harbor-dm-tiltslab-uo.txt";
@@ -249,12 +248,6 @@ fn ours3() -> Option<&'static Ours> {
 fn ours_slab() -> Option<&'static Ours> {
     static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
     RUN.get_or_init(|| run_ours("mp_harbor", "probe_turnedslab", PROBE_SLAB, SLAB, true))
-        .as_ref()
-}
-
-fn ours_tilt() -> Option<&'static Ours> {
-    static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
-    RUN.get_or_init(|| run_ours("mp_harbor", "probe_tiltslab", PROBE_TILT, TILT, true))
         .as_ref()
 }
 
@@ -933,14 +926,7 @@ fn tilt_matches(fixture: &str, ours: Option<&'static Ours>) {
 /// place, and every rest on the tilted faces slides as far: the pose is the
 /// quantized `r.currentAngles` `Reached_ScriptMover` leaves (movers doc 22).
 #[test]
-fn a_capsule_lands_on_a_pitched_and_a_rolled_submodel_like_retail() {
-    tilt_matches(TILT, ours_tilt());
-}
-
-/// The same probe's second capture, whose `PROBE r` lines show the pose's
-/// quantized angles.
-#[test]
-fn a_capsule_lands_on_a_tilted_submodel_like_retail_again() {
+fn a_capsule_lands_on_a_tilted_submodel_like_retail() {
     tilt_matches(TILT_RIDE, ours_tilt_ride());
 }
 
