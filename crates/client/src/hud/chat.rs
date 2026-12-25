@@ -15,6 +15,8 @@ pub const CHAT_TIME_MS: i32 = 12000;
 const FADE_MS: i32 = 200;
 /// Visible characters before a line wraps; colour codes do not count.
 const WRAP: usize = 90;
+/// CoD4's (`iw3mp.exe` 0x44b1f0).
+pub const WRAP_COD4: usize = 53;
 /// The cgame copies 0x95 bytes of the localized line, a `char` each here.
 const MAX_LINE: usize = 149;
 /// Text scale of font 0 (0x3e555555).
@@ -102,6 +104,11 @@ impl Chat {
     /// with the colour the line had reached. A height or time below 1
     /// zeroes both counters and keeps nothing (CG_AddToTeamChat's head).
     pub fn push(&mut self, text: &str, now_ms: i32) {
+        self.push_wrapped(text, now_ms, WRAP);
+    }
+
+    /// [`Self::push`], broken past `width` visible characters.
+    pub fn push_wrapped(&mut self, text: &str, now_ms: i32, width: usize) {
         let Some(h) = self.rules.height().filter(|_| self.rules.time_ms >= 1) else {
             self.head = 0;
             self.tail = 0;
@@ -112,7 +119,7 @@ impl Chat {
             .take(MAX_LINE)
             .filter(|&c| c != '\u{19}')
             .collect();
-        for line in wrap(&text, self.rules.uo) {
+        for line in wrap(&text, width, self.rules.uo) {
             self.slots[self.head.rem_euclid(h) as usize] = (line, now_ms);
             self.head += 1;
         }
@@ -127,21 +134,32 @@ impl Chat {
         self.head == self.tail
     }
 
-    /// The draw's walk (0x300150b0): the tail steps past one line older
-    /// than `cg_chatTime` a frame, then every line from the newest down to
-    /// the tail as (row, text, arrival), row -1 the newest. A slot is read
-    /// at this frame's height, whatever height wrote it.
+    /// The draw's walk (0x300150b0): [`Self::expire`], then
+    /// [`Self::held`].
     fn walk(&mut self, now_ms: i32) -> Vec<(i32, String, i32)> {
+        self.expire(now_ms);
+        self.held()
+    }
+
+    /// The tail steps past one line older than `cg_chatTime`, once a frame.
+    pub fn expire(&mut self, now_ms: i32) {
+        let Some(h) = self.rules.height().filter(|_| self.tail != self.head) else {
+            return;
+        };
+        let oldest = self.slots[self.tail.rem_euclid(h) as usize].1;
+        if self.rules.time_ms < now_ms - oldest {
+            self.tail += 1;
+        }
+    }
+
+    /// Every line from the newest down to the tail as (row, text, arrival),
+    /// row -1 the newest. A slot is read at this frame's height, whatever
+    /// height wrote it.
+    fn held(&self) -> Vec<(i32, String, i32)> {
         let Some(h) = self.rules.height() else {
             return Vec::new();
         };
-        if self.tail == self.head {
-            return Vec::new();
-        }
         let slot = |n: i32| n.rem_euclid(h) as usize;
-        if self.rules.time_ms < now_ms - self.slots[slot(self.tail)].1 {
-            self.tail += 1;
-        }
         (self.tail..self.head)
             .rev()
             .map(|n| {
@@ -219,13 +237,38 @@ impl Chat {
     }
 }
 
+/// A line as CoD2 and CoD4 draw it: `row` -1 is the newest, one less a line
+/// up, `strip` the colour behind the text.
+pub struct ChatLine {
+    pub row: i32,
+    pub text: String,
+    pub alpha: f32,
+    pub strip: [f32; 4],
+}
+
 impl Chat {
+    /// The held lines still visible at `now_ms`: the strip takes the colour
+    /// of the line's leading `^N` (white without one) at a quarter.
+    pub fn lines(&self, now_ms: i32) -> Vec<ChatLine> {
+        let line = |(row, text, t): (i32, String, i32)| {
+            let alpha = self.alpha(now_ms, t)?;
+            let lead: String = text.chars().take(2).chain(['x']).collect();
+            let [r, g, b, _] = super::font::split_color_codes(&lead, [1.0; 4])[0].1;
+            Some(ChatLine {
+                row,
+                alpha,
+                strip: [r * 0.25, g * 0.25, b * 0.25, alpha * 0.6],
+                text,
+            })
+        };
+        self.held().into_iter().filter_map(line).collect()
+    }
+
     /// CoD2's `CG_DrawChatMessages` (Mac 0x1cf0d0; cod2-hud.md 14): the
     /// newest line's strip at `cg_hudChatPosition`'s y (`pos`, 150 by
     /// default, truncated) less 10, each older one 10 above, left-aligned
-    /// on the screen. The strip starts at x 0 and takes the colour of the
-    /// line's leading `^N` (white without one) at a quarter; the text,
-    /// codes and all, starts at the position's x truncated (5) in white.
+    /// on the screen. The strip starts at x 0; the text, codes and all,
+    /// starts at the position's x truncated (5) in white.
     pub fn build_cod2(
         &mut self,
         fonts: &UiFonts,
@@ -239,29 +282,18 @@ impl Chat {
         let screen_h = sp.real_size[1];
         let font = fonts.pick(Slot::Default, SCALE, screen_h);
         let k = sp.virtual_to_real[1];
-        for (row, line, t) in self.walk(now_ms) {
-            let Some(alpha) = self.alpha(now_ms, t) else {
-                continue;
-            };
-            let line = line.as_str();
-            let top = y0 + 10.0 * row as f32;
-            let lead = line
-                .strip_prefix('^')
-                .and_then(|r| r.chars().next())
-                .and_then(|c| c.to_digit(10))
-                .map_or([1.0; 3], |d| {
-                    let c = super::font::COLORS.get(d as usize).unwrap_or(&[1.0; 4]);
-                    [c[0], c[1], c[2]]
-                });
+        self.expire(now_ms);
+        for l in self.lines(now_ms) {
+            let line = l.text.as_str();
+            let top = y0 + 10.0 * l.row as f32;
             let width = text_width(font, line, SCALE).trunc();
             let (x, w) = sp.axis(0, 0.0, width + 24.0, 1);
             let (y, h) = sp.axis(1, top, 10.0, 1);
-            let rgba = [lead[0] * 0.25, lead[1] * 0.25, lead[2] * 0.25, alpha * 0.6];
-            out.push(HudQuad::rect([x, y, w, h], rgba, "hudColorBar"));
+            out.push(HudQuad::rect([x, y, w, h], l.strip, "hudColorBar"));
             let (tx, _) = sp.axis(0, x0, 0.0, 1);
             let (ty, _) = sp.axis(1, top + 9.0 - 48.0 * SCALE, 0.0, 1);
             let px = SCALE / font.unit_scale() * k;
-            let rgba = [1.0, 1.0, 1.0, alpha];
+            let rgba = [1.0, 1.0, 1.0, l.alpha];
             // `UI_DrawText` style 3 (CoD2MP_s.exe 0x4c79ae).
             let style = TextStyle::COD2;
             super::font::layout_styled(font, line, tx, ty, px, rgba, style, k, out);
@@ -350,7 +382,7 @@ pub fn field(
 /// ([`super::font::is_colour_code`]). UO's continuation opens with `^` and
 /// the message's first code ahead of the last one; with no code read yet
 /// that first is byte 0xff, which no renderer reads as a code (`uo`).
-fn wrap(text: &str, uo: bool) -> Vec<String> {
+fn wrap(text: &str, width: usize, uo: bool) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut lines = Vec::new();
     let mut line = String::new();
@@ -361,7 +393,7 @@ fn wrap(text: &str, uo: bool) -> Vec<String> {
     let mut last_space: Option<(usize, usize)> = None;
     let mut i = 0;
     while i < chars.len() {
-        if visible >= WRAP {
+        if visible >= width {
             if let Some((at, from)) = last_space {
                 line.truncate(at);
                 i = from + 1;
@@ -413,7 +445,7 @@ mod tests {
     #[test]
     fn a_long_line_breaks_on_its_last_space_and_keeps_its_colour() {
         let x88 = "x".repeat(88);
-        let lines = wrap(&format!("Bob^7: ^3{x88} tail"), false);
+        let lines = wrap(&format!("Bob^7: ^3{x88} tail"), WRAP, false);
         assert_eq!(
             lines,
             [
@@ -429,13 +461,13 @@ mod tests {
     #[test]
     fn a_uo_continuation_opens_with_the_first_and_the_last_code() {
         let x88 = "x".repeat(88);
-        let lines = wrap(&format!("^1Bob^7: ^3{x88} tail"), true);
+        let lines = wrap(&format!("^1Bob^7: ^3{x88} tail"), WRAP, true);
         assert_eq!(lines[1], format!("^1^3^3{x88}"));
         assert_eq!(lines[2], "^1^3tail");
         let x95 = "x".repeat(95);
-        let lines = wrap(&x95, true);
+        let lines = wrap(&x95, WRAP, true);
         assert_eq!(lines, [x95[..90].to_string(), "^\u{ff}^7xxxxx".into()]);
-        assert_eq!(wrap(&x95, false)[1], "^7xxxxx");
+        assert_eq!(wrap(&x95, WRAP, false)[1], "^7xxxxx");
     }
 
     /// A `char` is a byte of retail's line, whatever UTF-8 makes of it.
