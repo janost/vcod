@@ -199,6 +199,31 @@ fn the_fall_damage_bounds_are_the_cvars() {
         FallHeights::from_systeminfo(r"\sv_cheats\0"),
         FallHeights::default()
     );
+    // `atof` reads the number ahead of what is no number, and `nan` as 0.
+    let info = r"\bg_fallDamageMaxHeight\480;\bg_fallDamageMinHeight\nan";
+    assert_eq!(FallHeights::from_systeminfo(info), at(0.0, 480.0));
+}
+
+/// A server's bob cvars reach the camera as finite numbers whatever they
+/// spell.
+#[test]
+fn the_bob_cvars_are_read_as_atof_and_stay_finite() {
+    let get = |name: &str| {
+        let v = match name {
+            "cg_bobAmplitudeStanding" => "inf",
+            "cg_bobAmplitudeDucked" => "0.5 deg",
+            "cg_bobAmplitudeProne" => "1e39",
+            _ => "nan",
+        };
+        Some(v.to_string())
+    };
+    let want = BobCvars {
+        standing: 0.0,
+        ducked: 0.5,
+        prone: 0.0,
+        max: 0.0,
+    };
+    assert_eq!(BobCvars::from_cvars(get), want);
 }
 
 /// A corpse dropped onto the floor lands like a live player on a soft

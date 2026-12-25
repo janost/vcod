@@ -540,8 +540,9 @@ fn prone_view(pm: &mut Pmove, msec: f32, old_yaw: f32, new_yaw: f32) {
         }
         let mut target = pm.ps.prone_direction;
         let mut more = true;
+        // Checked again only when `target` moves.
+        let mut fits = swing_fits(pm, target);
         loop {
-            let fits = swing_fits(pm, target);
             if fits && check_prone_turned(pm, target) {
                 break;
             }
@@ -558,6 +559,7 @@ fn prone_view(pm: &mut Pmove, msec: f32, old_yaw: f32, new_yaw: f32) {
             delta = fpu::angle_delta(pm.ps.prone_direction, pm.ps.view_angles[1]);
             if !fits {
                 target = fpu::normalize360_accurate(target + delta);
+                fits = swing_fits(pm, target);
             }
         }
         pm.ps.prone_direction = target;

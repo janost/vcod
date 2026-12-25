@@ -31,8 +31,10 @@ pub(super) fn update_lean(
     dt: f32,
 ) {
     let mut dir = 0;
-    // UO's deployed bipod eases any lean back (`PM_UpdateLean` 0x2ac45).
-    if alive && (ps.on_ground || ps.linked) && ps.mounted.is_none() && !ps.deployed() {
+    // UO's deployed bipod eases any lean back (`PM_UpdateLean` 0x2ac45), and
+    // so does a vehicle's seat (its `eFlags` 0x106000 test, client 0x2000c356).
+    let keys = ps.mounted.is_none() && ps.seat.is_none() && !ps.deployed();
+    if alive && (ps.on_ground || ps.linked) && keys {
         if input.lean_left {
             dir -= 1;
         }
