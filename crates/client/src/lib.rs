@@ -1270,20 +1270,9 @@ fn run() -> Result<()> {
         && let Some(map) = map_arg.as_deref()
     {
         let Some(path) = fs.resolve_map(map) else {
-            let all = fs.find_maps();
-            let needle = map.to_lowercase();
-            let similar: Vec<String> = all
-                .iter()
-                .filter(|m| m.to_lowercase().contains(&needle))
-                .cloned()
-                .collect();
-            let suggestions = if similar.is_empty() { all } else { similar };
-            let hint = vcod_common::game_dir::uo_map_hint(&args.game_dir, &args.mod_dir)
-                .map_or(String::new(), |h| format!(" ({h})"));
-            bail!(
-                "map '{map}' not found{hint}; similar: {}",
-                suggestions.join(", ")
-            );
+            use vcod_common::game_dir::{no_such_map, uo_map_hint};
+            let hint = uo_map_hint(&args.game_dir, &args.mod_dir);
+            bail!(no_such_map(map, fs.find_maps(), hint));
         };
         let t0 = Instant::now();
         let data = fs
