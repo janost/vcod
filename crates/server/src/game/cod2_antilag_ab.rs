@@ -1,4 +1,4 @@
-//! The CoD2 antilag A/B: retail's rewound victims replayed on vcod. The
+//! The CoD2 antilag A/B: retail's rewound victims replayed on vcod. Each
 //! capture in `crates/cod2/tests/fixtures/antilag/` (recipe in its header)
 //! is a shooter whose cmd clock runs 100 ms behind, holding a ppsh's
 //! trigger while `probe_antilag.gsc` sweeps his view over a strafing
@@ -28,10 +28,6 @@ static FIXTURES: vcod_common::manifest::ManifestPath =
 /// How far the rewound origin may sit from retail's: `vtos`' six digits on
 /// a coordinate near 2000.
 const ORIGIN_TOLERANCE: f32 = 0.011;
-
-/// The rounds whose hit location the replay still gets wrong, by frame
-/// time, each with its section of cod2-combat.md.
-const GAPS: &[(i32, &str)] = &[];
 
 /// One round: (time, the target's live origin, retail's rewound origin,
 /// ours, retail's hit location, ours, the body's bones the trace built, in
@@ -206,8 +202,8 @@ fn shooter_eye(side: &super::cod2_combat_ab::Side, t: i32) -> Vec3 {
     Cod2Level::player_view_origin(&PlayerState::from_wire(&s.ps), &Default::default(), t)
 }
 
-/// Every round of `rounds` off retail's, but those `gaps` names.
-fn rounds_off(rounds: &[Round], gaps: &[(i32, &str)]) -> Vec<String> {
+/// Every round of `rounds` off retail's.
+fn rounds_off(rounds: &[Round]) -> Vec<String> {
     let report = std::env::var_os("ANTILAG_REPORT").is_some();
     let mut wrong = Vec::new();
     for r in rounds {
@@ -226,37 +222,11 @@ fn rounds_off(rounds: &[Round], gaps: &[(i32, &str)]) -> Vec<String> {
         let origin_off = r
             .ours
             .is_none_or(|o| (o - r.retail).abs().max_element() > ORIGIN_TOLERANCE);
-        let gap = gaps.iter().any(|g| g.0 == r.time);
-        if origin_off || (r.ours_loc != r.retail_loc) != gap {
+        if origin_off || r.ours_loc != r.retail_loc {
             wrong.push(line);
         }
     }
     wrong
-}
-
-#[test]
-fn retail_rewinds_match_vcods() {
-    let Some(fs) = vcod_common::testing::cod2_fs() else {
-        return;
-    };
-    let fs = Rc::new(fs);
-    let rounds = replay(&fs, "antilag");
-    let wrong = rounds_off(&rounds, GAPS);
-    let moved = rounds
-        .iter()
-        .filter(|r| r.live.distance(r.retail) > 1.0)
-        .count();
-    eprintln!(
-        "{} of {} rounds wrong, {moved} rewound off the live origin",
-        wrong.len(),
-        rounds.len()
-    );
-    assert!(moved > 10, "the capture rewinds {moved} rounds");
-    assert!(
-        wrong.is_empty(),
-        "rounds off retail's:\n{}",
-        wrong.join("\n")
-    );
 }
 
 /// Retail's bones at each struck trace of the target (entity 0) in a
@@ -367,7 +337,7 @@ fn retail_rewinds_and_bones_match_vcods_under_gdb() {
     let fs = Rc::new(fs);
     for name in GDB_CAPTURES {
         let rounds = replay(&fs, name);
-        let mut wrong = rounds_off(&rounds, &[]);
+        let mut wrong = rounds_off(&rounds);
         let dump = std::fs::read_to_string(format!(
             "{}/../cod2/tests/fixtures/trace/{name}.txt",
             vcod_common::manifest_dir!()
@@ -386,6 +356,11 @@ fn retail_rewinds_and_bones_match_vcods_under_gdb() {
         }
         eprintln!("{name}: {} rounds, {bones} bones", rounds.len());
         assert!(rounds.len() >= 25 && bones > 1000, "{name}");
+        let moved = rounds
+            .iter()
+            .filter(|r| r.live.distance(r.retail) > 1.0)
+            .count();
+        assert!(moved > 10, "{name} rewinds {moved} rounds");
         assert!(
             wrong.is_empty(),
             "{name} off retail's:\n{}",

@@ -266,7 +266,7 @@ impl Cod2Server {
             return;
         }
         let text = conn::oob_line(payload);
-        let args = crate::game::say::tokenize(&text);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, &text);
         self.game.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {
             return;
@@ -372,7 +372,7 @@ impl Cod2Server {
     pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
         #[cfg(test)]
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
-        let args = crate::game::say::tokenize(line);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod2, line);
         self.game.argv1 = args.get(1).cloned().unwrap_or_default();
         let Some(cmd) = args.first() else {
             return;

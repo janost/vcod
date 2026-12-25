@@ -188,9 +188,12 @@ fn cod4_live_airstrike_picks_its_spot_on_the_full_map() {
         let up = f.level - *seen.up_at.get_or_insert(f.level);
         let tex = |m: &str| f.hud.texture_of(m);
         let cs = |i: u16| f.hud.configstring(f.s, i);
-        let map = vcod_cod4::hud::tokenize(&cs(vcod_cod4::hud::CS_MINIMAP))
-            .first()
-            .and_then(|m| tex(m));
+        let map = vcod_common::text::cmd_tokenize(
+            vcod_common::game::Game::Cod4,
+            &cs(vcod_cod4::hud::CS_MINIMAP),
+        )
+        .first()
+        .and_then(|m| tex(m));
         let selector = tex(&cs(827 + (info & 3) as u16 - 1));
         let border = tex("map_border");
         let has = |t: &Option<String>| {

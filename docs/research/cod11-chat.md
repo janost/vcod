@@ -56,7 +56,7 @@ VERIFIED live, same servers: the console's `say` over rcon reads the line twice 
 | `a/*/b` | `console: a b` |
 | `//x` | nothing |
 
-vcod's server (`game::say::tokenize`) gives the same line for every row of both tables.
+vcod's server (`text::cmd_tokenize`) gives the same line for every row of both tables.
 
 VERIFIED, `Cmd_Tell_f`: `argv[1]` is a client number below `level.maxclients` whose entity is in use and has a client. The text is `argv[2..]` joined the same way. It logs `tell: %s to %s: %s`, then calls `G_Say(ent, target, 2, text)` and `G_Say(ent, ent, 2, text)`.
 

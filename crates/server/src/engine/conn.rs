@@ -724,7 +724,7 @@ impl<G: ConnGame> Engine<G> {
         self.core.execs = 0;
         let mut lines: VecDeque<String> = std::mem::take(&mut self.core.console)
             .iter()
-            .flat_map(|l| crate::console::split_commands(l))
+            .flat_map(|l| vcod_common::text::split_commands(l))
             .collect();
         while let Some(line) = lines.pop_front() {
             let mut out = Redirect::default();

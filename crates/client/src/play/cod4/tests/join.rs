@@ -562,7 +562,7 @@ fn cod4_live_name_change_reaches_the_client_states() {
             },
         )
         .unwrap();
-        let mut shell = Shell::new();
+        let mut shell = Shell::of(vcod_common::game::Game::Cod4);
         let own = |s: &Cod4Session| {
             let n = s.gamestate()?.client_num as u32;
             let snap = s.client().snapshots.last()?;

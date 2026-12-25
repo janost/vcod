@@ -3,7 +3,8 @@
 //	on mp_foy with two --save-scripted probes, allies then axis, under a
 //	20 s bomb and a round limit of 1. The first level ends in bas's own
 //	match-start restart. On the second the script breaches the three axis
-//	bases with doDamage (as probe_bas does one), stands the allied player at
+//	bases with doDamage, one 30000-point MOD_GRENADE_SPLASH hit each from the
+//	allied player (a base's health is 24500; no tank is needed), stands him at
 //	the axis hq's bomb looking at its trigger_lookat and has him hold use
 //	(probe_use) through the 15 s plant; the axis player then holds use there
 //	through the 10 s defuse. The allied player plants it again and goes on

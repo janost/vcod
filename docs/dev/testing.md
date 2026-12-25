@@ -387,7 +387,6 @@ its doc comment says what it reads and which env vars drive it.
 
 | Test | Area | Doc |
 |---|---|---|
-| `the_mover_replays_the_fixture_named_by_slope_fixture` | 1.1 slope replays (panics without `SLOPE_FIXTURE`) | `playerstate_slope_ab.rs` |
 | `recover_game_seed` | the CoD4 seed search | its doc comment |
 | `leaf_order_census` | CoD1 leaf walk order (`LEAF_MAPS`, `LEAF_SAMPLES`) | bsp-ibsp59-format.md |
 | `stock_sun_keep`, `regional_sun_keep` | CoD1 sun keep | cod11-light-grid-and-leaf-lights.md 12 |

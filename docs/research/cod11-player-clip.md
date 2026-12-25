@@ -1313,7 +1313,7 @@ it off rather than letting it stand there.
 
 `crates/server/tests/bump_ab.rs` replays the walker's cmds through our
 pmove with the target as a body, free-running per phase and rebased on
-retail's state at every snapshot, the `playerstate_slope_ab.rs` shape.
+retail's state at every snapshot.
 `BUMP_REPORT=1` prints every row and `BUMP_TRACE=<ct>` prints ours cmd by
 cmd into that clock.
 

@@ -96,7 +96,7 @@ pub fn parse_fog(cs: &str) -> FogCs {
 /// quotient of two, as the configstring it writes would read: fly mode
 /// has no server to run it.
 pub fn script_fog(gsc: &str) -> Option<ExpFog> {
-    let code = strip_comments(gsc);
+    let code = vcod_common::text::strip_comments(gsc);
     let at = code.to_ascii_lowercase().find("setexpfog(")?;
     let args = &code[at + "setexpfog(".len()..];
     let args = &args[..args.find(')')?];
@@ -147,23 +147,6 @@ pub fn visions(raw: &[RawFile]) -> HashMap<String, Vision> {
             ))
         })
         .collect()
-}
-
-fn strip_comments(src: &str) -> String {
-    let mut out = String::with_capacity(src.len());
-    let mut rest = src;
-    while !rest.is_empty() {
-        if let Some(r) = rest.strip_prefix("//") {
-            rest = r.find('\n').map_or("", |i| &r[i..]);
-        } else if let Some(r) = rest.strip_prefix("/*") {
-            rest = r.find("*/").map_or("", |i| &r[i + 2..]);
-        } else {
-            let c = rest.chars().next().unwrap_or(' ');
-            out.push(c);
-            rest = &rest[c.len_utf8()..];
-        }
-    }
-    out
 }
 
 /// A vision set's glow (`r_glow*`).

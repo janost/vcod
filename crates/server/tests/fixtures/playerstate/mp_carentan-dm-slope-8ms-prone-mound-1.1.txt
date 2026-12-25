@@ -2,7 +2,7 @@
 # map mp_carentan, g_gametype dm, joined allies, weapon m1carbine_mp, dedicated 1,
 # sv_maxclients 8, sv_pure 0, stock scr_* defaults, one client on the server.
 # Captured 2026-10-20 (SECS=200 PORT=33983, probe_spot mound, --probe-prone 270 --probe-secs 150
-# --capture-tag prone-mound-1.1), for predict_ab's replay: the untagged prone-mound capture predates wire=.
+# --capture-tag prone-mound-1.1), for predict_ab's and moves_ab's replays.
 # Captured with tools/run_probe.sh client-probes/probe_prone mp_carentan +set probe_teleport 1
 # +set probe_spot <spot> and --net-probe --save-slope --probe-prone --probe-cmd-ms 8:
 # the ProneScript crawl from the gsc's placement (g_gametype probe_prone runs

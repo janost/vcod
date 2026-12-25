@@ -376,32 +376,13 @@ const SHOOTER_LATE_MS: i64 = 3000;
 /// part's target holds prone (`--probe-fall-prone`). Each snapshot's
 /// missiles follow the script's lines as the thrower's `VEH missile` lines.
 fn ours_pair(part: &str, throw: bool, ms: i64) -> Vec<String> {
-    ours_pair_on("mp_carentan", part, throw, ms, None)
-}
-
-/// [`ours_pair`] on `map`; with `prone_yaw` the target holds prone at that
-/// world yaw on every cmd from the first, as `--probe-fall-prone` does (the
-/// prone heading is the yaw the body lay down at).
-fn ours_pair_on(
-    map: &str,
-    part: &str,
-    throw: bool,
-    ms: i64,
-    prone_yaw: Option<f32>,
-) -> Vec<String> {
     let fs = vcod_common::testing::game_fs_11().expect("checked by the caller");
-    ours_pair_in(fs, map, part, throw, ms, prone_yaw, None, None)
+    ours_pair_in(fs, "mp_carentan", part, throw, ms, None, None, None)
 }
 
-/// [`ours_pair_on`] on `fs`'s install, its server speaking the install's
-/// protocol. With `thrower_at` (where retail's spawn left him) the thrower
-/// spawns on the spawn point under it instead of the script's pick.
-///
-/// With `target_log` (a capture's `target`-prefixed `--probe-fall` lines)
-/// the target spawns on the spawn point under his first playing snapshot,
-/// both clients join on the capture's clock and the target sends the
-/// capture's cmds (`ProbeHold::times`): where his drop onto the grade
-/// settles, and the prone body it leaves, rides them.
+/// [`ours_pair`] on `fs`'s `map`: the target lies down at `prone_yaw`, the
+/// thrower spawns under `thrower_at`, and both clients join on the clock and
+/// send the cmds `target_log` holds, which settle his drop and prone body.
 fn ours_pair_in(
     fs: vcod_common::pk3::Pk3Fs,
     map: &str,
@@ -855,32 +836,33 @@ fn throws(lines: &[String]) -> (Vec<Vec<[f32; 3]>>, Vec<(String, i32)>) {
 }
 
 /// Retail's paths and hits against ours: every frame within 0.1 of
-/// retail's (a unit once the explode snaps it), every hit within 2. A frag
-/// off the target's bones reads his idle clip's pose: two retail runs part
-/// by 0.01 there.
+/// retail's (a unit once the explode snaps it). A frag off the target's
+/// bones reads his idle clip's pose: two retail runs part by 0.01 there.
 fn compare_throws(fixture: &str, ours: Vec<String>) {
-    compare_throws_within(fixture, ours, 0.1);
-}
-
-/// [`compare_throws`] with `near` for the frames before the explode.
-fn compare_throws_within(fixture: &str, ours: Vec<String>, near: f32) {
     let retail = probe_lines(fixture.lines().map(str::to_string));
     let ours = probe_lines(ours);
     report(&retail, &ours);
-    let ((rp, rh), (op, oh)) = (throws(&retail), throws(&ours));
+    let (rp, op) = (throws(&retail).0, throws(&ours).0);
     assert_eq!(rp.len(), 2, "{retail:?}");
     assert_eq!(op.len(), rp.len(), "{ours:?}");
     for (g, (r, o)) in rp.iter().zip(&op).enumerate() {
         assert!(r.len().abs_diff(o.len()) <= 1, "grenade {g}: {r:?} {o:?}");
         for (f, (a, b)) in r.iter().zip(o).enumerate() {
             let snapped = a.iter().all(|v| v.fract() == 0.0);
-            let tol = if snapped { 1.0f32.max(near) } else { near };
+            let tol = if snapped { 1.0 } else { 0.1 };
             assert!(
                 (0..3).all(|i| (a[i] - b[i]).abs() <= tol),
                 "grenade {g} frame {f}: retail {a:?}, ours {b:?}"
             );
         }
     }
+    compare_hits(&retail, &ours);
+}
+
+/// Every hit retail's by team, its damage within 2.
+fn compare_hits(retail: &[String], ours: &[String]) {
+    let (rh, oh) = (throws(retail).1, throws(ours).1);
+    assert!(!rh.is_empty(), "the capture logs its hits");
     assert_eq!(oh.len(), rh.len(), "retail {rh:?}, ours {oh:?}");
     for (r, o) in rh.iter().zip(&oh) {
         assert!(
@@ -890,36 +872,8 @@ fn compare_throws_within(fixture: &str, ours: Vec<String>, near: f32) {
     }
 }
 
-/// mp_carentan on 1.1d: a frag thrown at a barrel bounces off its mesh;
-/// thrown again with the barrel gone it strikes the target behind, whose
-/// posed bones it bounces off at an eighth of its speed
-/// (docs/research/cod11-combat.md 12.4).
-#[test]
-fn a_frag_bounces_off_a_script_model_and_a_players_bones() {
-    if vcod_common::testing::game_fs_11().is_none() {
-        return;
-    }
-    compare_throws(
-        include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-grenade.txt"),
-        ours_pair("grenade", true, 16_000),
-    );
-}
-
-/// [`a_frag_bounces_off_a_script_model_and_a_players_bones`] on a 1.1d
-/// retake that logged both clients' cmds, sent on their stamps: every
-/// missile snapshot of both frags on retail's to the bit, the strike on the
-/// target's posed bones included (docs/research/cod11-combat.md 12.4).
-#[test]
-fn a_frag_bounces_off_a_script_model_and_a_players_bones_like_retail() {
-    let _ = grenade_like_retail(
-        include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-grenade-cmds.txt"),
-        "grenade",
-    );
-}
-
-/// The 2026-11-28 retake of that recipe with the target's origin and angles
-/// logged (`PROBE target`) and the server under gdb: the target stands
-/// where retail's does to the bit, and both frags match every snapshot.
+/// One frag bounces off a barrel's mesh; the next, the barrel gone, off the
+/// target's posed bones at an eighth of its speed (cod11-combat.md 12.4).
 #[test]
 fn a_frag_bounces_off_a_logged_target_like_retail() {
     let fixture = include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-grenade-target.txt");
@@ -939,7 +893,7 @@ fn a_frag_bounces_off_a_logged_target_like_retail() {
 
 /// Replays a grenade-part capture that logged both clients' cmds on their
 /// stamps: every missile snapshot's `trType`, base and ground retail's to
-/// the bit. Returns ours' lines, `None` without a 1.1 install.
+/// the bit, and every hit. Returns ours' lines, `None` without a 1.1 install.
 fn grenade_like_retail(fixture: &str, part: &str) -> Option<Vec<String>> {
     let fs = vcod_common::testing::game_fs_11()?;
     let ours = ours_pair_in(
@@ -966,6 +920,7 @@ fn grenade_like_retail(fixture: &str, part: &str) -> Option<Vec<String>> {
             assert_eq!(a, b, "grenade {g} snapshot {s}");
         }
     }
+    compare_hits(&retail, &ours);
     Some(ours)
 }
 
@@ -1048,47 +1003,8 @@ fn missile_grounds(lines: &[String]) -> Vec<Vec<MissileRow>> {
     out.into_iter().map(|(_, v)| v).collect()
 }
 
-/// How far ours' frames may sit from retail's off a prone body in a capture
-/// that logged no cmds: the even 16 ms cadence ours sends there settles him,
-/// and so the strike, up to a unit off retail's (combat doc 12.4).
-const PRONE_NEAR: f32 = 1.0;
-
-/// mp_carentan on 1.1d: a frag thrown onto a prone player's back rests
-/// there with his entity number as its ground (`G_BounceMissile` writes
-/// `tr.entityNum`); the second rests on the floor where he lay
-/// (docs/research/cod11-combat.md 12.4).
-#[test]
-fn a_frag_rests_on_a_prone_players_back() {
-    if vcod_common::testing::game_fs_11().is_none() {
-        return;
-    }
-    let fixture = include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-prone.txt");
-    // The site's yaw (45) turned round, as the recipe's `--probe-fall-prone`.
-    let ours = ours_pair_on("mp_carentan", "prone", true, 12_000, Some(225.0));
-    let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
-    compare_throws_within(fixture, ours.clone(), PRONE_NEAR);
-    let (r, o) = (missile_grounds(&retail), missile_grounds(&ours));
-    if std::env::var_os("SM_REPORT").is_some() {
-        eprintln!("retail {r:?}\nours   {o:?}");
-    }
-    assert_eq!(r.len(), 2);
-    assert_eq!(o.len(), r.len(), "{o:?}");
-    for (g, (r, o)) in r.iter().zip(&o).enumerate() {
-        let rest = |v: &[MissileRow]| *v.last().unwrap();
-        let (rr, or) = (rest(r), rest(o));
-        assert_eq!(or.0, 0, "grenade {g} never came to rest: {o:?}");
-        assert_eq!(
-            or.2, rr.2,
-            "grenade {g}'s ground: retail {rr:?}, ours {or:?}"
-        );
-    }
-}
-
-/// [`a_frag_rests_on_a_prone_players_back`] on a 1.1d capture that logged
-/// both clients' cmds, sent on their stamps: every snapshot of both frags,
-/// the throw, the strike on his back and the rest there with his number its
-/// ground, then the second's flight and rest, on retail's frames to the bit
-/// (docs/research/cod11-combat.md 12.4).
+/// The first frag rests on his back with his entity number as its ground,
+/// the second on the floor where he lay (cod11-combat.md 12.4).
 #[test]
 fn a_frag_rests_on_a_prone_players_back_like_retail() {
     prone_cmds_gate(
@@ -1153,83 +1069,7 @@ fn prone_cmds_gate(map: &str, yaw: f32, fixture: &str) {
         }
         assert_eq!(r[g].len(), o[g].len(), "{map}: grenade {g}'s snapshots");
     }
-}
-
-/// mp_brecourt on 1.1d, the target lying still on the field's grade: the
-/// first frag strikes his back on retail's frame and rests on him within
-/// [`PRONE_NEAR`] of retail's spot, his number its ground; the second rolls
-/// down the terrain (docs/research/cod11-combat.md 12.4,
-/// player-model-anim-system.md "The prone body on a grade").
-#[test]
-fn a_frag_rests_on_a_prone_players_back_on_a_grade() {
-    if vcod_common::testing::game_fs_11().is_none() {
-        return;
-    }
-    let fixture = include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-prone-rest.txt");
-    let ours = ours_pair_on("mp_brecourt", "prone", true, 12_000, Some(270.0));
-    let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
-    compare_throws_within(fixture, ours.clone(), PRONE_NEAR);
-    let (r, o) = (missile_grounds(&retail), missile_grounds(&ours));
-    if std::env::var_os("SM_REPORT").is_some() {
-        eprintln!("retail {r:?}\nours   {o:?}");
-    }
-    assert_eq!(o.len(), r.len(), "{o:?}");
-    for (g, ground) in [(0, 0), (1, 1022)] {
-        let (rr, or) = (*r[g].last().unwrap(), *o[g].last().unwrap());
-        assert_eq!((rr.0, rr.2), (0, ground), "retail's grenade {g}: {rr:?}");
-        assert_eq!((or.0, or.2), (0, ground), "ours' grenade {g}: {or:?}");
-        let off = (0..3)
-            .map(|i| (rr.1[i] - or.1[i]).abs())
-            .fold(0.0, f32::max);
-        assert!(
-            off <= PRONE_NEAR,
-            "grenade {g} rests {off} off: {rr:?} {or:?}"
-        );
-    }
-}
-
-/// mp_brecourt on 1.1d: the prone part's second frag bounces down the
-/// field's terrain and rolls to rest on it, each contact on retail's
-/// snapshot with the world as its ground, every base retail's to the bit:
-/// the point clip (0x8052894), `G_BounceMissile` and the gravity arc keep
-/// 1.1d's x87 arithmetic (12.4, 12.5). The first rests on the target's back, his
-/// number its ground; the fixture was taken while the part dropped him onto
-/// the grade every frame, which put that frag where the cmd timing gave, so
-/// only its ground is compared (docs/research/cod11-combat.md 12.4, 12.5).
-#[test]
-fn a_frag_rolls_down_terrain_like_retail() {
-    if vcod_common::testing::game_fs_11().is_none() {
-        return;
-    }
-    let fixture = include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-prone.txt");
-    // The site's yaw (90) turned round.
-    let ours = ours_pair_on("mp_brecourt", "prone", true, 12_000, Some(270.0));
-    let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
-    let (r, o) = (missile_grounds(&retail), missile_grounds(&ours));
-    if std::env::var_os("SM_REPORT").is_some() {
-        eprintln!("retail {r:?}\nours   {o:?}");
-    }
-    assert_eq!(r.len(), 2);
-    assert_eq!(o.len(), r.len(), "{o:?}");
-    assert_eq!(o[0].last().map(|g| g.2), r[0].last().map(|g| g.2));
-    // Each distinct snapshot state: a resting frag repeats its last.
-    let changes = |v: &[MissileRow]| {
-        let mut out: Vec<MissileRow> = Vec::new();
-        for &g in v {
-            if out.last() != Some(&g) {
-                out.push(g);
-            }
-        }
-        out
-    };
-    let (rc, oc) = (changes(&r[1]), changes(&o[1]));
-    assert_eq!(oc.len(), rc.len(), "retail {rc:?}\nours   {oc:?}");
-    let bits = |v: &[MissileRow]| -> Vec<_> {
-        v.iter()
-            .map(|g| (g.0, g.1.map(f32::to_bits), g.2))
-            .collect()
-    };
-    assert_eq!(bits(&oc), bits(&rc), "retail {rc:?}\nours   {oc:?}");
+    compare_hits(&retail, &ours);
 }
 
 /// mp_brecourt on 1.5b: both frags miss the prone target and bounce up
@@ -1247,37 +1087,11 @@ fn a_frag_rolls_up_terrain_like_retail_on_15() {
     compare_rolls(
         fs,
         include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-roll-1.5.txt"),
-        None,
     );
 }
 
-/// [`a_frag_rolls_up_terrain_like_retail_on_15`] on United Offensive
-/// 1.51b, whose bounce keeps 0.4 of the reflection: the second frag rolls
-/// up the grade over four contacts to retail's bit. The first strikes the
-/// target's prone body on the grade before the terrain, and that strike
-/// lands 0.007 off retail's: this capture logged neither client's cmds,
-/// and his body rides where his drop onto the grade settled
-/// (cod11-combat.md 3.1.2), so its states are held
-/// to retail's type and ground and to 0.01.
-/// [`a_frag_strikes_a_prone_body_on_a_grade_like_retail_on_uo`] replays a
-/// rerun's cmds to the bit. Runs only with `COD_DIR` at a UO install.
-#[test]
-fn a_frag_rolls_up_terrain_like_retail_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    compare_rolls(
-        fs,
-        include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-roll-uo.txt"),
-        Some(0),
-    );
-}
-
-/// [`a_frag_rolls_up_terrain_like_retail_on_uo`] on a capture that logged
-/// the target's cmds: with his drop replayed on them, his prone body lies
-/// on retail's bits (`pronepose_ab`'s `probe_rays` gates), the first frag
-/// strikes his legs on retail's float and rests on the grade by them, and
-/// the second rolls up the grade to retail's bit, every state of both.
+/// The first frag strikes his legs and rests by them, the second rolls up
+/// the grade at UO's 0.4 of the reflection (cod11-combat.md 12.4).
 #[test]
 fn a_frag_strikes_a_prone_body_on_a_grade_like_retail_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1286,24 +1100,19 @@ fn a_frag_strikes_a_prone_body_on_a_grade_like_retail_on_uo() {
     compare_rolls(
         fs,
         include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-roll-uo-cmds.txt"),
-        None,
     );
 }
 
 /// The prone part on mp_brecourt against `fixture`: each frag's distinct
 /// snapshot states up to its explode (`trType`, base bits, ground)
-/// retail's, in order; `struck`'s states only within 0.01.
-fn compare_rolls(fs: vcod_common::pk3::Pk3Fs, fixture: &str, struck: Option<usize>) {
+/// retail's, in order.
+fn compare_rolls(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
     // Ours logs a missile until its explode.
     let retail: Vec<String> = fixture
         .lines()
         .filter(|l| !l.contains(" etype 0 "))
         .map(str::to_string)
         .collect();
-    let landed = thrower_lines(&retail)
-        .first()
-        .expect("a PROBE thrower line")
-        .0;
     // The site's yaw (90) turned round.
     let ours = ours_pair_in(
         fs,
@@ -1312,7 +1121,7 @@ fn compare_rolls(fs: vcod_common::pk3::Pk3Fs, fixture: &str, struck: Option<usiz
         true,
         12_000,
         Some(270.0),
-        Some(landed),
+        Some(landed(fixture)),
         fixture.contains("target CMDS").then_some(fixture),
     );
     report(&retail, &ours);
@@ -1331,25 +1140,7 @@ fn compare_rolls(fs: vcod_common::pk3::Pk3Fs, fixture: &str, struck: Option<usiz
     };
     for g in 0..2 {
         let (rc, oc) = (changes(&r[g]), changes(&o[g]));
-        if struck != Some(g) {
-            assert_eq!(oc, rc, "grenade {g}: retail {:?}\nours   {:?}", r[g], o[g]);
-            continue;
-        }
-        assert_eq!(
-            oc.len(),
-            rc.len(),
-            "grenade {g}: retail {rc:?}\nours   {oc:?}"
-        );
-        for (a, b) in rc.iter().zip(&oc) {
-            let near =
-                (0..3).all(|i| (f32::from_bits(a.1[i]) - f32::from_bits(b.1[i])).abs() <= 0.01);
-            assert!(
-                (a.0, a.2) == (b.0, b.2) && near,
-                "grenade {g}: retail {:?}\nours   {:?}",
-                r[g],
-                o[g]
-            );
-        }
+        assert_eq!(oc, rc, "grenade {g}: retail {:?}\nours   {:?}", r[g], o[g]);
     }
 }
 
@@ -1382,55 +1173,8 @@ fn a_frag_leaves_15s_untruncated_muzzle() {
     );
 }
 
-/// Where a thrower's spawn left him on retail, for the captures that log
-/// no `PROBE thrower` line, read off the throw captures' runs
-/// (cod11-combat.md 2.1.1.1): 1.5b's spawn at (976,
-/// -864) lands moving and slides him to (1368.03, 2608.14, -23.8748), as
-/// `-prone-rest-1.5.txt`'s `PROBE shooter` reads; a level spawn lands him
-/// still, and he settles at -23.852, as `-prone-1.5.txt`'s and
-/// `-prone-rest-uo.txt`'s frags (36.148 up) and shooter line read.
-const SLIDING_SPAWN_15: [f32; 3] = [976.016, -863.939, -5.89044];
-const LEVEL_SPAWN_15: [f32; 3] = [1080.0, 3488.0, -23.875];
-const LEVEL_SPAWN_UO: [f32; 3] = [1800.0, 2696.0, -23.875];
-
-/// mp_carentan on 1.5b, the target lying still with the body his drop
-/// left (cod15-movement.md 4.1, "The airborne prone body"): the first frag
-/// strikes his back and comes to rest on it, his number its ground, each
-/// on retail's bits, not snapped 1.5 up onto his bones
-/// as 1.1's would be (12.2); moved off, he leaves it to 1.5's fall test,
-/// which drops it to the floor (12.6), where it bounces at 1.5's half of
-/// the reflection (12.4) and rests. Every snapshot of both frags carries
-/// retail's `trType` and ground and retail's base. The older capture,
-/// whose target's body went unlogged, holds the same. Runs only with `COD_DIR` at a 1.5
-/// install.
-#[test]
-fn a_frag_rests_on_a_prone_players_back_on_15() {
-    for (fixture, thrower_at) in [
-        (
-            include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-prone-rest-1.5.txt"),
-            SLIDING_SPAWN_15,
-        ),
-        (
-            include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-prone-1.5.txt"),
-            LEVEL_SPAWN_15,
-        ),
-    ] {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        if vcod_server::server::install_protocol(&fs).transport.version
-            != PROTOCOL_V6.transport.version
-        {
-            return;
-        }
-        prone_back_gate(fs, fixture, thrower_at, true);
-    }
-}
-
-/// [`a_frag_rests_on_a_prone_players_back_on_15`] on a capture that logged
-/// both clients' cmds: with the target's drop and the thrower's cmds
-/// replayed, every snapshot of both frags carries retail's `trType`,
-/// ground and base bits, the strike on him too.
+/// He leaves the frag that rests on his back to 1.5's fall test, and it drops
+/// to the floor (cod11-combat.md 12.6), bouncing at half the reflection (12.4).
 #[test]
 fn a_frag_rests_on_a_prone_players_back_like_retail_on_15() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
@@ -1438,11 +1182,11 @@ fn a_frag_rests_on_a_prone_players_back_like_retail_on_15() {
     };
     let fixture =
         include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-prone-rest-1.5-cmds.txt");
-    prone_back_gate(fs, fixture, landed(fixture), true);
+    prone_back_gate(fs, fixture, true);
 }
 
-/// [`a_frag_strikes_a_prone_players_back_on_uo`] on a capture that logged
-/// both clients' cmds.
+/// A UO bounce off a body keeps a tenth (coduo-diff.md 21): the frag strikes
+/// his back twice and slides off to the floor without resting on him.
 #[test]
 fn a_frag_strikes_a_prone_players_back_like_retail_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1450,7 +1194,7 @@ fn a_frag_strikes_a_prone_players_back_like_retail_on_uo() {
     };
     let fixture =
         include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-prone-rest-uo-cmds.txt");
-    prone_back_gate(fs, fixture, landed(fixture), false);
+    prone_back_gate(fs, fixture, false);
 }
 
 /// Where a fixture's thrower spawned: its first `PROBE thrower` origin.
@@ -1462,30 +1206,12 @@ fn landed(fixture: &str) -> [f32; 3] {
         .0
 }
 
-/// [`a_frag_rests_on_a_prone_players_back_on_15`] on United Offensive
-/// 1.51b: the frag strikes his back on retail's spot and, its bounce off a
-/// body keeping a tenth of the reflection (coduo-diff.md 21), strikes him
-/// again lower down and slides off to the floor without resting on him. Runs only with `COD_DIR` at a UO
-/// install.
-#[test]
-fn a_frag_strikes_a_prone_players_back_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    prone_back_gate(
-        fs,
-        include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-prone-rest-uo.txt"),
-        LEVEL_SPAWN_UO,
-        false,
-    );
-}
-
 /// The prone part on `fs`'s install against `fixture`: the first frag's
 /// strike on the target (his number its ground), with `rests` its rest on
 /// him, and its first four bases, each retail's bits; both frags end on
 /// the floor, and with `rests` every snapshot of both carries retail's
 /// `trType`, ground and base.
-fn prone_back_gate(fs: vcod_common::pk3::Pk3Fs, fixture: &str, thrower_at: [f32; 3], rests: bool) {
+fn prone_back_gate(fs: vcod_common::pk3::Pk3Fs, fixture: &str, rests: bool) {
     let ours = ours_pair_in(
         fs,
         "mp_carentan",
@@ -1493,8 +1219,8 @@ fn prone_back_gate(fs: vcod_common::pk3::Pk3Fs, fixture: &str, thrower_at: [f32;
         true,
         12_000,
         Some(225.0),
-        Some(thrower_at),
-        fixture.contains("target CMDS").then_some(fixture),
+        Some(landed(fixture)),
+        Some(fixture),
     );
     // Ours logs a missile until its explode.
     let retail: Vec<String> = fixture

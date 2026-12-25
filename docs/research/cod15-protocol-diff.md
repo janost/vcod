@@ -292,15 +292,16 @@ predictor runs 1.5's rules on a protocol 6 connection (`pmove::MoveRules`).
 
 The weapon channel under the combat script matches 1.5b sample for sample when
 `playerstate_combat_ab` replays retail's logged cmds on a protocol 6 server,
-with no gap (VERIFIED, gate, `mp_carentan-dm-combat-15.txt`, captured
-2026-10-19). Capture: `--save-combat --capture-tag 15` beside
+with no gap (VERIFIED, gate, `mp_carentan-dm-combat-15-stall.txt`,
+captured 2026-10-19). Capture: `--save-combat --capture-tag 15-stall` beside
 `COD_VERSION=1.5 tools/run_server.sh mp_carentan`, the carbine, a walk, single
 shot, sustained fire, reload, crouched and prone shots. Compared: the shots,
 `weaponstate` runs, `weapAnim` and `torsoAnim` indices, torso flips,
 `weaponDelay` peak, sight fraction, spread counter and view, the walk
-included. A second take, `-combat-15-stall`, whose walk the probe's stall turn
-steered 45 then 90 degrees off its start, passes the same way off the logged
-view (`cod11-combat.md` 1.13; VERIFIED, gate).
+included: the probe's stall turn steered it 45 then 90 degrees off its start,
+and the replay runs off the logged view (`cod11-combat.md` 1.13). The first
+take, `-combat-15.txt` in git at 3d5a0e8a4, passed the same way
+(VERIFIED, gate).
 
 ## 10. Paks and pure servers
 

@@ -399,7 +399,7 @@ pub(super) const MIRRORED: &[(&str, &str)] = &[
 impl Cod4Server {
     pub(super) fn connectionless(&mut self, from: SocketAddr, payload: &[u8], now: Instant) {
         let text = conn::oob_line(payload);
-        let args = crate::game::say::tokenize(&text);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &text);
         let Some(cmd) = args.first() else {
             return;
         };
@@ -549,7 +549,7 @@ impl Cod4Server {
     pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
         #[cfg(test)]
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
-        let args = crate::game::say::tokenize(line);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, line);
         let Some(cmd) = args.first() else {
             return;
         };
@@ -690,7 +690,7 @@ impl Cod4Server {
                     out.print(&line);
                 } else {
                     let text = self.game.cvars().get(arg(1));
-                    self.core.inserted = crate::console::split_commands(text);
+                    self.core.inserted = vcod_common::text::split_commands(text);
                 }
             }
             // Holds the rest of the buffer a frame.
@@ -1039,10 +1039,7 @@ impl Cod4Server {
             },
         };
         let text = vcod_common::text::utf8_or_latin1(text);
-        self.core.inserted = text
-            .lines()
-            .flat_map(crate::console::split_commands)
-            .collect();
+        self.core.inserted = vcod_common::text::split_commands(&text);
     }
 
     /// A rawfile of the loaded zones by name, the zone loaded last first.

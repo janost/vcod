@@ -1,5 +1,5 @@
-# Retail CoD 1.1d dedicated server under gdb, 2026-11-28: the recipe of
-# mp_carentan-scriptmodel-grenade-cmds.txt with `probe_targetlog 1` (the
+# Retail CoD 1.1d dedicated server under gdb, 2026-11-28:
+# client-probes/probe_scriptmodel's grenade part on mp_carentan with `probe_targetlog 1` (the
 # target's origin and angles each time either moved) and the server under
 # a gdb session sourcing tools/re/gdb_missile.py and tools/re/gdb_gunner_tree.py
 # (GDB_GAME=11 GDB_MODE=grid GDB_ENT=0; its logs are

@@ -171,7 +171,6 @@ pub(super) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
     let falls = FALLS.get();
     let step = own_step();
     let memo = memo::current();
-    let repeats = traces_memoized();
     std::thread::scope(|s| {
         let handles: Vec<_> = (0..threads.min(items.len()))
             .map(|_| {
@@ -181,21 +180,14 @@ pub(super) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
                     FALLS.set(falls);
                     STEP.set(step);
                     memo::enter(memo);
-                    let work = || {
-                        let mut done = Vec::new();
-                        loop {
-                            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            let Some(item) = items.get(i) else {
-                                memo::enter(None);
-                                return done;
-                            };
-                            done.push((i, f(item)));
-                        }
-                    };
-                    if repeats {
-                        memoize_traces(work)
-                    } else {
-                        work()
+                    let mut done = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(item) = items.get(i) else {
+                            memo::enter(None);
+                            return done;
+                        };
+                        done.push((i, f(item)));
                     }
                 })
             })

@@ -66,7 +66,7 @@ impl Server {
                     crate::cvars::Cvars::for_protocol(self.game.proto.transport.version);
                 match fs.load::<RawFile>("default_mp.cfg").ok() {
                     Some(raw) => {
-                        let n = cvars.exec_cfg(&raw.text());
+                        let n = cvars.exec_cfg(vcod_common::game::Game::Cod1, &raw.text());
                         log::debug!("default_mp.cfg: {n} cvars set");
                     }
                     // A mount set without the localized pak loses every stock
