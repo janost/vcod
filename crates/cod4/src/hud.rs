@@ -13,10 +13,9 @@ use crate::map::stub_name;
 use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
-use crate::walk::{WalkOptions, walk};
+use crate::walk::{WalkOptions, walk_file};
 use crate::weapon_file::TextWeapon;
-use crate::zone::Zone;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::collections::HashMap;
 use vcod_common::text::atoi;
 
@@ -860,9 +859,7 @@ impl HudAssets {
         let mut out = HudAssets::default();
         for name in zones {
             let path = install.zone_path("english", name)?;
-            let walked = Zone::open_path(&path)
-                .and_then(|z| walk(z, WalkOptions { keep_bulk: false }))
-                .with_context(|| path.display().to_string())?;
+            let walked = walk_file(&path, WalkOptions { keep_bulk: false })?;
             out.add(&walked.assets);
         }
         Ok(out)

@@ -12,6 +12,7 @@ use anyhow::{Context, Result, bail, ensure};
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::io::BufRead;
+use std::path::Path;
 use std::sync::Arc;
 
 /// What the walk keeps beyond names and headers.
@@ -49,12 +50,34 @@ pub struct WalkStats {
 const MAX_COPIED: u64 = MAX_ZONE_SIZE as u64;
 
 /// A walked zone: its assets, listed and inline, and the block positions.
-pub struct Walked {
-    pub assets: Assets,
+#[derive(Clone, Default)]
+pub struct Walked<A = Assets> {
+    pub assets: A,
     /// One per list entry: the asset its header slot holds, `None` for the
     /// loader-less types.
     pub list: Vec<Option<AssetRef>>,
     pub stats: WalkStats,
+}
+
+/// A zone file's walk ([`walk_file`]).
+pub type WalkedFile = Walked<Arc<Assets>>;
+
+/// The zone file at `path`, walked. A test run walks the zones its tests
+/// share once a process ([`crate::testing::shared_walk`]).
+pub fn walk_file(path: &Path, opts: WalkOptions) -> Result<WalkedFile> {
+    let read = || {
+        let zone = Zone::open_path(path)?;
+        let w = walk(zone, opts).with_context(|| path.display().to_string())?;
+        Ok(Walked {
+            assets: Arc::new(w.assets),
+            list: w.list,
+            stats: w.stats,
+        })
+    };
+    #[cfg(any(test, feature = "testing"))]
+    return crate::testing::shared_walk(path, opts.keep_bulk, read);
+    #[cfg(not(any(test, feature = "testing")))]
+    read()
 }
 
 /// Walks every asset body of `zone`, then inflates the rest and checks

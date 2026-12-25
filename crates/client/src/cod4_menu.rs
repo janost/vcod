@@ -1260,8 +1260,9 @@ mod tests {
         assert_eq!(over, ["mouse_over"]);
         assert!(click.iter().any(|s| s == "mouse_click"), "{click:?}");
         let path = install.zone("english", "localized_code_post_gfx_mp");
-        let z = vcod_cod4::zone::Zone::open_path(&path).unwrap();
-        let assets = vcod_cod4::walk::walk(z, Default::default()).unwrap().assets;
+        let assets = vcod_cod4::walk::walk_file(&path, Default::default())
+            .unwrap()
+            .assets;
         let mut set = vcod_cod4::sound::SoundSet::default();
         set.add(&assets);
         for alias in ["mouse_over", "mouse_click", "mouse_submenu_over"] {

@@ -3,6 +3,46 @@
 //! but names no install ([`vcod_common::testing::install_root`]).
 
 use crate::install::Install;
+use crate::walk::WalkedFile;
+use crate::zone_cache::ZoneCache;
+use anyhow::Result;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+
+/// Off, [`shared_walk`] walks a zone each time: a tool that measures loads
+/// wants them cold.
+pub static SHARE_ZONES: AtomicBool = AtomicBool::new(true);
+
+/// The zones under every level, and the map most tests play. The others are
+/// walked for each load, or a census would hold them all.
+const SHARED_ZONES: [&str; 6] = [
+    "code_post_gfx_mp",
+    "localized_code_post_gfx_mp",
+    "ui_mp",
+    "common_mp",
+    "localized_common_mp",
+    "mp_crash",
+];
+
+/// [`crate::walk::walk_file`] in a test build: one walk a process for each
+/// of [`SHARED_ZONES`]. The lock makes a second load wait for the first's.
+pub(crate) fn shared_walk(
+    path: &Path,
+    keep_bulk: bool,
+    walk: impl FnOnce() -> Result<WalkedFile>,
+) -> Result<WalkedFile> {
+    static ZONES: Mutex<ZoneCache> = Mutex::new(ZoneCache::new(true));
+    let name = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    if !SHARE_ZONES.load(Ordering::Relaxed) || !SHARED_ZONES.contains(&name) {
+        return walk();
+    }
+    let zones = ZONES.lock().unwrap_or_else(PoisonError::into_inner);
+    zones.walked(path, keep_bulk, walk)
+}
 
 /// The client install `$COD4_DIR` names (`zone/english/`, `main/`).
 pub fn cod4_install() -> Option<Install> {

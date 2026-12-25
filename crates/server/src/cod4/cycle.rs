@@ -42,7 +42,7 @@ impl Cod4Server {
     pub(super) fn read_map(&self, install: &Install, map: &str) -> anyhow::Result<LoadedMap> {
         let loaded = vcod_cod4::map::Map::load(install, "english", map)?;
         let script = format!("maps/mp/{map}.gsc");
-        let zones = std::iter::once(&loaded.1.assets).chain(self.game.common.iter().map(|z| &**z));
+        let zones = std::iter::once(&*loaded.1.assets).chain(self.game.common.iter().map(|z| &**z));
         let zoned = |a: &vcod_cod4::assets::Assets| {
             a.raw_files
                 .iter()
