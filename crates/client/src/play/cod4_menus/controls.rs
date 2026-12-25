@@ -12,6 +12,7 @@ use vcod_cod4::scriptmenu::{
     UI_KEYBINDSTATUS, WINDOW_VISIBLE, is_text_field,
 };
 use vcod_common::fguard;
+use vcod_common::game::Game;
 
 use super::{ScriptMenus, placed};
 use crate::console::keys;
@@ -652,7 +653,7 @@ impl ScriptMenus {
         };
         for c in text
             .chars()
-            .filter(|&c| (' '..='~').contains(&c) && takes(c))
+            .filter(|&c| crate::console::typed(c, Game::Cod4) && takes(c))
         {
             if v.chars().count() >= max {
                 break;

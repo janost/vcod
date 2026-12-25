@@ -61,6 +61,36 @@ to the server while connected, except a `+` or `-` one, and prints
 server.` and `usage: connect [server]` are VERIFIED strings; which command
 prints which is INFERRED from Q3.
 
+### 2.1 CoD2 1.3 and CoD4 1.7
+
+VERIFIED (the instructions): both send a line without a slash as chat too,
+as `cmd say <line>`, and both leave out one whose first four bytes are
+`rcon` (case-sensitive): it is echoed and kept in the history, and nothing
+runs.
+
+- VERIFIED (the instructions), CoD2 (Mac `Console_Key` 0x1405ce;
+  `CoD2MP_s.exe` 0x40ac89..0x40ad42): 1.1's rule. With the client state
+  (Windows 0x609fe0) other than 8 the line is rewritten with a `\` first,
+  so it runs as a command. The `rcon` test is 0x40aa40.
+- VERIFIED (the instructions), CoD4 (`iw3mp.exe` 0x467485..0x467547): the
+  line is chat unless 0x4686c0 finds no client at state 3 or later, so
+  already while it connects. With none it runs as a command, but a line
+  that starts with `quit` (0x6d00d0) or `kill` (0x6c7acc) still takes the
+  chat arm. The `rcon` test is at 0x4674fe..0x467526.
+
+vcod: chat from the first drawn snapshot on, on every game
+(`App::client_active`), and a held-back line returns to the field with its
+slash (`console::rcon_typed_as_chat`), in any case of letters and on CoD1
+and UO too.
+
+The letters. VERIFIED (the instructions): `Field_CharEvent` (CoD2 Mac
+0x140004, CoD4 0x4665a0) stores the low byte of any character from 0x20 up,
+so bytes over 0x7f land in the console and the say field; `CL_CharEvent`
+(Mac 0x140194, CoD4 0x468490) drops `` ` `` and `~` before that. That
+Windows hands a letter over as its code page's byte is INFERRED. vcod:
+Latin-1 on CoD2 and CoD4, ASCII on CoD1 and UO, whose servers turn a byte
+over 0x7f into `.` (`console::typed`).
+
 ## 3. Drawing
 
 `0x40a1e0` (`Con_DrawConsole`) draws through `0x409f30`

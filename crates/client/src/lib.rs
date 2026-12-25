@@ -1605,6 +1605,7 @@ fn chat_field_key(
     field: &mut hud::ChatField,
     code: KeyCode,
     text: Option<&str>,
+    game: vcod_common::game::Game,
 ) -> Option<Option<String>> {
     match code {
         KeyCode::Escape => return Some(None),
@@ -1616,7 +1617,7 @@ fn chat_field_key(
         }
         _ => {
             for c in text.unwrap_or("").chars() {
-                if (' '..='~').contains(&c) && c != '"' && field.text.len() < 255 {
+                if console::typed(c, game) && c != '"' && field.text.chars().count() < 255 {
                     field.text.push(c);
                 }
             }
@@ -2392,7 +2393,7 @@ impl App {
             if font.is_none() {
                 log::warn!("console: the zones lack fonts/consoleFont, drawing no text");
             }
-            console::Console::with_font(font)
+            console::Console::with_font(font, fs.game())
         } else {
             console::Console::new(&fs)
         };
@@ -2675,7 +2676,7 @@ impl App {
         let Some(field) = &mut hud.chat_field else {
             return false;
         };
-        if let Some(line) = chat_field_key(field, code, text) {
+        if let Some(line) = chat_field_key(field, code, text, vcod_common::game::Game::Cod1) {
             if let Some(cmd) = line.and_then(|l| play::cod2::chat_command(field.team, &l)) {
                 net.send_reliable(&cmd);
             }
@@ -2960,6 +2961,7 @@ impl App {
     /// again if it was captured before.
     fn toggle_console(&mut self) {
         self.console.toggle();
+        self.reset_dead_keys();
         if self.console.open {
             self.grab_before_console = self.grabbed;
             self.set_grab(false);
@@ -2969,12 +2971,21 @@ impl App {
         }
     }
 
+    /// The key that opened a text field may be a dead accent, which would land on the first letter.
+    fn reset_dead_keys(&self) {
+        if let Some(window) = &self.window {
+            window.reset_dead_keys();
+        }
+    }
+
+    /// The command an entered line runs: in every game's match a line without a slash is chat.
+    fn line_command(&mut self, line: &str) -> Option<String> {
+        let in_game = self.client_active();
+        self.console.run_line(line, in_game)
+    }
+
     fn console_line(&mut self, event_loop: &ActiveEventLoop, line: &str) {
-        let in_game = matches!(
-            &self.mode,
-            Mode::Online { net, .. } if net.state() == net::NetState::Active
-        );
-        if let Some(cmd) = self.console.run_line(line, in_game) {
+        if let Some(cmd) = self.line_command(line) {
             let effects = self.shell.execute(&cmd);
             self.apply(event_loop, effects);
         }
@@ -3039,6 +3050,9 @@ impl App {
         use console::shell::Effect;
         let mut queue = std::collections::VecDeque::from(effects);
         while let Some(effect) = queue.pop_front() {
+            if matches!(effect, Effect::MessageMode { .. }) {
+                self.reset_dead_keys();
+            }
             // A CoD2 session takes the gameplay binds (play::cod2_input).
             if self.session.apply(&effect, &self.shell, self.start) {
                 continue;
@@ -4976,22 +4990,27 @@ mod tests {
         assert!(!Mode::Idle.keeps_sounds_on_vid_restart());
     }
 
-    /// No quote gets in.
+    /// No quote gets in, nor what the game's wire cannot carry.
     #[test]
     fn the_chat_field_types_and_hands_over_its_line() {
-        let mut f = hud::ChatField::default();
-        for t in ["h", "i", "\"", "!"] {
-            assert_eq!(chat_field_key(&mut f, KeyCode::KeyA, Some(t)), None);
+        use vcod_common::game::Game;
+        for (game, line) in [
+            (Game::Cod1, "hi"),
+            (Game::Cod2, "h\u{e9}i"),
+            (Game::Cod4, "h\u{e9}i"),
+        ] {
+            let mut f = hud::ChatField::default();
+            let mut key = |code, text| chat_field_key(&mut f, code, text, game);
+            for t in ["h", "\u{e9}", "i", "\"", "\u{44f}", "\u{85}", "!"] {
+                assert_eq!(key(KeyCode::KeyA, Some(t)), None);
+            }
+            assert_eq!(key(KeyCode::Backspace, None), None);
+            let sent = key(KeyCode::Enter, None);
+            assert_eq!(sent, Some(Some(line.to_string())), "{game:?}");
+            assert_eq!(key(KeyCode::Enter, None), Some(None));
+            key(KeyCode::KeyA, Some("x"));
+            assert_eq!(key(KeyCode::Escape, None), Some(None));
         }
-        assert_eq!(chat_field_key(&mut f, KeyCode::Backspace, None), None);
-        assert_eq!(f.text, "hi");
-        assert_eq!(
-            chat_field_key(&mut f, KeyCode::Enter, None),
-            Some(Some("hi".to_string()))
-        );
-        assert_eq!(chat_field_key(&mut f, KeyCode::Enter, None), Some(None));
-        f.text = "x".into();
-        assert_eq!(chat_field_key(&mut f, KeyCode::Escape, None), Some(None));
     }
 
     /// Retail's default 85 is 11 ms frames (90 fps).
@@ -5052,6 +5071,20 @@ mod tests {
         let shell = console::shell::Shell::new();
         let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
         App::new(&args, fs, shell, config, audio)
+    }
+
+    /// What a console line in a match runs, in every game: nothing that starts with `rcon` leaves as
+    /// chat.
+    pub(crate) fn console_lines_are_chat(app: &mut App) {
+        for (line, runs) in [
+            ("hello all", Some("say hello all")),
+            ("/kill", Some("kill")),
+            ("rcon login x", None),
+            ("rconPassword x", None),
+            ("rcon_password x", None),
+        ] {
+            assert_eq!(app.line_command(line).as_deref(), runs, "{line}");
+        }
     }
 
     /// Also while its map loads.

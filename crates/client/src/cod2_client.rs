@@ -4,6 +4,7 @@
 use anyhow::{Result, bail};
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
+use vcod_common::game::Game;
 use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::cvar_float;
@@ -770,7 +771,7 @@ impl Cod2Client {
         let Some(field) = &mut self.hud.chat_field else {
             return Some(false);
         };
-        if let Some(line) = crate::chat_field_key(field, code, text) {
+        if let Some(line) = crate::chat_field_key(field, code, text, Game::Cod2) {
             if let Some(cmd) = line.and_then(|l| play::cod2::chat_command(field.team, &l)) {
                 s.send_command(&cmd);
             }

@@ -448,8 +448,11 @@ The keys go through the binds, as in a game, once the mouse is captured.
 `` ` `` or `~` toggles it; while it's down the game gets no keys. Up /
 Down walk history, Tab completes, Page Up / Page Down scroll. In game, a
 line without a leading `/` or `\` is chat, as in retail; vcod holds back
-one that starts with `rcon`, `rconPassword` or `rcon_password`. `;`
-separates commands.
+one that starts with `rcon`. `;` separates commands.
+
+The console, the chat field and CoD4's menu fields take the letters of
+western European layouts on CoD2 and CoD4 and ASCII on CoD1 and UO;
+Cyrillic letters cannot be typed on any game.
 
 | Command | Does |
 |---|---|

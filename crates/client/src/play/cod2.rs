@@ -2533,18 +2533,42 @@ mod tests {
         })
     }
 
+    fn snapshot(pm_flags: i32, eflags: i32) -> SnapshotView {
+        SnapshotView {
+            message_num: 1,
+            server_time: Msec::from_raw(1000),
+            snap_flags: 0,
+            ps: PlayerView {
+                pm_flags,
+                eflags,
+                ..PlayerView::new(&vcod_cod2::net::PlayerState2::default(), 0)
+            },
+            entities: Vec::new(),
+            clients: Vec::new(),
+        }
+    }
+
+    fn app_in_match() -> crate::App {
+        let mut s = session(None);
+        s.view.snap = Some(snapshot(0, 0));
+        let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod2);
+        let client = crate::cod2_client::Cod2Client::new(Some(Box::new(s).pump()));
+        app.session = crate::session::Session::Cod2(Box::new(client));
+        app.session.finish_pump();
+        app
+    }
+
+    /// Mac 0x1405ce, CoD2MP_s.exe 0x40ac89.
+    #[test]
+    fn a_console_line_without_a_slash_is_chat_in_a_match() {
+        crate::tests::console_lines_are_chat(&mut app_in_match());
+    }
+
     /// `CL_CreateCmd`, Mac 0x189f0e.
     #[test]
     fn the_cmd_carries_the_view_kick() {
         let mut s = session(None);
-        s.view.snap = Some(SnapshotView {
-            message_num: 1,
-            server_time: Msec::from_raw(1000),
-            snap_flags: 0,
-            ps: PlayerView::new(&vcod_cod2::net::PlayerState2::default(), 0),
-            entities: Vec::new(),
-            clients: Vec::new(),
-        });
+        s.view.snap = Some(snapshot(0, 0));
         let still = s.play_cmd(1000, [10.0, 20.0]);
         assert_eq!(
             still.angles,

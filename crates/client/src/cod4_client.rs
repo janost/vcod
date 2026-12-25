@@ -4,6 +4,7 @@
 use glam::{Mat4, Quat, Vec3};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
+use vcod_common::game::Game;
 use vcod_common::model::Model;
 use vcod_common::pmove::angle_normalize180;
 use vcod_common::turretpose::angles_quat;
@@ -410,7 +411,7 @@ impl Cod4Client {
         let Some(field) = &mut self.hud.chat_field else {
             return self.menu_key(code);
         };
-        if let Some(line) = crate::chat_field_key(field, code, text) {
+        if let Some(line) = crate::chat_field_key(field, code, text, Game::Cod4) {
             if let Some(line) = line {
                 let word = if field.team { "say_team" } else { "say" };
                 self.session.command(&format!("{word} {line}"));
