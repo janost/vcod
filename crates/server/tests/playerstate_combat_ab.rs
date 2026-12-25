@@ -118,9 +118,8 @@ fn ring_events(trace: &[Trace], want: impl Fn(i32) -> bool) -> usize {
 /// The parms the fire events in a trace's ring carry. The grenade's fuse
 /// rides `PmEvent.parm` inside vcod only: `eventParms[i]` is an 8-bit
 /// netfield, so a 4000 ms fuse would reach a client as 160. Retail writes 0
-/// on every throw frame it recorded (`mp_carentan-tdm-grenade-shooter.txt`
-/// reads `eventParms=0,0,0,0` there, and so does this gate's own capture,
-/// whose `!trace` lines carry the column).
+/// on every throw frame it recorded (`eventParms=0,0,0,0` in this gate's
+/// own capture, whose `!trace` lines carry the column).
 fn fire_parms(trace: &[Trace]) -> BTreeSet<i32> {
     let mut out = BTreeSet::new();
     for w in trace.windows(2) {
