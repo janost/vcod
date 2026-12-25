@@ -249,13 +249,16 @@ busy byte and `otherEntityNum` 0, the gun's busy byte 0, its owner 0x3ff,
 `rec+4 &= ~0x800`. VERIFIED (capture): the release snapshot's origin is the
 mount spot raised 1, its pitch 0, event 140.
 
-The player's free (0x80f910e) releases too. vcod also releases a gun whose
-gunner is gone, and a spawn (`ClientSpawn`, the follow copy's spawn)
-releases the spawned client's gun before it places him, as CoD4's does
-(cod4-gsc.md 9.2), so a gunner put to spectator or intermission lands at
-the spawn's spot. INFERRED. A gun the script frees under its gunner
-(`G_FreeTurret`) queues the release in `GameHost::free_entity`;
-`Cod2Level::turret_end_frame` drains it onto the gunner's playerstate.
+A gunner's `ClientSpawn` (0x80f910e) releases his gun before it places him,
+so one put to spectator or intermission lands at the spawn's spot.
+VERIFIED, the call at 0x80f9172 ahead of the origin's store. A gunner who
+disconnects does not go through the release: `ClientDisconnect` (0x80f94ce)
+frees his entity, and `G_FreeEntity`'s sweep (0x811eb3e) stores 1023 in the
+gun's owner and 0 in its busy byte at once, so the gun is free before a
+reconnect takes the slot. VERIFIED, the decompile. A gun the script frees
+under its gunner (`G_FreeTurret`) queues the release in
+`GameHost::free_entity`; `Cod2Level::turret_end_frame` drains it onto the
+gunner's playerstate.
 
 ## 9. The gunner's eye
 
