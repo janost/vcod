@@ -49,8 +49,8 @@ pub fn in_job() -> bool {
     JOB.get()
 }
 
-/// Marks `f` as a scope whose panics are caught, for a thread that catches
-/// them itself (the server's bots' worker, `bots::driver::par`).
+/// Marks `f` as a scope whose panics are caught, for a caller on the main
+/// thread that catches them itself (the client's `fatal::contained`).
 pub fn caught_scope<R>(f: impl FnOnce() -> R) -> R {
     DEPTH.set(DEPTH.get() + 1);
     let r = f();

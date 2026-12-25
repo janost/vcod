@@ -134,10 +134,13 @@ off and see a panic unwind as before.
   replace the client's slot and the level; a connectionless handler holds
   little, though a `connect` that panics after taking a slot leaves that
   slot to its timeout. A builtin's partial work on the script heap stays.
-- The binary's panic hook logs a caught panic with its location and
-  leaves the tty console alone; an uncaught one restores the tty and
-  unwinds as before. A bots' worker counts as caught: its pool re-raises
-  on the ticking thread (`bots::driver::par`).
+- The binary's panic hook logs a panic that does not end the process and
+  leaves the tty console alone: one a boundary catches, and one on a helper
+  thread (the nav build, a bots' worker, a load's), which the log names. A
+  helper's owner does without it or raises the panic again on the ticking
+  thread. An uncaught panic on the main thread restores the tty and unwinds;
+  one on the tty console's own thread restores the tty too, as it may hold
+  the lock the log writer takes.
 - A test arms a panic at a boundary through `engine::contain::inject` (`cfg(test)`
   only).
 
