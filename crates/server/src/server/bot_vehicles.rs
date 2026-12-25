@@ -4,13 +4,10 @@
 
 use super::bot_world::team_of;
 use super::*;
+use crate::botmgmt::cvar;
 use crate::bots::{ArmorView, Crowd, GunSight, SeatView, VehicleSpot};
 use crate::game::vehicle::info::KIND_TANK;
 use vcod_common::collision::{CollisionWorld, Reach};
-
-/// `vc_bot_vehicles`: 0 keeps bots out of vehicles: none boards, and one
-/// seated gets out.
-pub(crate) const VEHICLES_CVAR: &str = "vc_bot_vehicles";
 
 impl Server {
     /// Fills [`crate::bots::BotView::seat`], `vehicles` and `armor` for
@@ -20,7 +17,7 @@ impl Server {
         views: &mut [(usize, crate::bots::BotView)],
         teams: &[i32],
     ) {
-        let on = crate::game::builtins::cvar::atoi(&self.live_cvar(VEHICLES_CVAR, "1")) != 0;
+        let on = crate::game::builtins::cvar::atoi(&self.live_cvar(cvar::VEHICLES, "1")) != 0;
         // Every body on foot, by slot and team: what a driver keeps off.
         let walkers: Vec<(usize, [f32; 3], i32)> = self
             .core
@@ -1433,7 +1430,7 @@ impl Server {
         };
         let host = &rt.host;
         if host.vehicles.live.is_empty()
-            || crate::game::builtins::cvar::atoi(&self.live_cvar(VEHICLES_CVAR, "1")) == 0
+            || crate::game::builtins::cvar::atoi(&self.live_cvar(cvar::VEHICLES, "1")) == 0
         {
             // No thread idles on a copy of the collision with no hull to fill.
             self.game.module.bot_drives.fits.stop_worker();

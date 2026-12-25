@@ -8,14 +8,13 @@
 //! use again and lets go.
 
 use glam::Vec3;
-use vcod_cod2::net::UserCmd2;
-use vcod_cod2::pmove::{button, ef};
+use vcod_cod2::pmove::ef;
 use vcod_gsc::EntId;
 
 use super::{Cod2Bots, eye, playing};
 use crate::bots::BotView;
 use crate::bots::gun::{
-    MIN_RANGE, aim_barrel, arc_enemy, floor_spot, in_arc, mount_spot, straight_walk,
+    GunCmd, MIN_RANGE, aim_barrel, arc_enemy, floor_spot, in_arc, mount_spot, straight_walk,
 };
 use crate::game::cod2::Cod2Level;
 use crate::game::cod2_turret::GunInfo;
@@ -33,8 +32,6 @@ const FIRE_CONE: f32 = 3.0;
 const BACK: f32 = 40.0;
 /// What a walk to a gun clips against.
 const MASK: u32 = vcod_cod2::pmove::MASK_PLAYERSOLID;
-/// `+activate` in a CoD2 cmd (`to_cmd2`'s map of `BUTTON_USE`).
-pub(super) const USE: i32 = 0x8;
 
 /// One bot's business with a gun.
 #[derive(Clone, Copy, Debug, Default)]
@@ -54,24 +51,6 @@ impl GunTask {
     pub(super) fn manning(&self) -> bool {
         self.manning
     }
-}
-
-/// What the gun step makes of the brain's cmd.
-pub(super) enum GunCmd {
-    /// Walking to the gun: use on this cmd or not.
-    Approach { press: bool },
-    /// On the gun: the view, the trigger, a use press to let go.
-    Man {
-        view: [f32; 2],
-        fire: bool,
-        release: bool,
-    },
-}
-
-/// The cmd's angle for view angle `a` over `delta` (`ANGLE2SHORT` less
-/// `delta_angles`).
-fn cmd_angle(a: f32, delta: i32) -> i32 {
-    (((a * 65536.0 / 360.0) as i32) - delta) & 0xffff
 }
 
 impl Cod2Bots {
@@ -208,36 +187,6 @@ impl Cod2Bots {
     }
 }
 
-/// The gun step's cmd over the brain's: on the gun nothing but the view,
-/// the trigger and the release's use; on the way a use press added.
-pub(super) fn apply(c: &mut UserCmd2, step: &GunCmd, delta: [i32; 3]) {
-    match *step {
-        GunCmd::Approach { press } => {
-            c.buttons &= !USE;
-            if press {
-                c.buttons |= USE;
-            }
-        }
-        GunCmd::Man {
-            view,
-            fire,
-            release,
-        } => {
-            c.buttons = 0;
-            if fire {
-                c.buttons |= button::ATTACK;
-            }
-            if release {
-                c.buttons |= USE;
-            }
-            c.forward_move = 0;
-            c.right_move = 0;
-            c.angles[0] = cmd_angle(view[0], delta[0]);
-            c.angles[1] = cmd_angle(view[1], delta[1]);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -297,22 +246,5 @@ mod tests {
             }
         }
         panic!("hit {hit}, foe gone at {gone:?}, mounted {}", mounted(&rig));
-    }
-
-    #[test]
-    fn a_gunner_cmd_holds_still_and_fires_or_lets_go() {
-        let mut c = UserCmd2 {
-            buttons: 0x200 | USE,
-            forward_move: 127,
-            ..Default::default()
-        };
-        let step = GunCmd::Man {
-            view: [90.0, 0.0],
-            fire: true,
-            release: false,
-        };
-        apply(&mut c, &step, [0x4000, 0, 0]);
-        assert_eq!(c.buttons, button::ATTACK);
-        assert_eq!((c.forward_move, c.angles[0]), (0, 0));
     }
 }

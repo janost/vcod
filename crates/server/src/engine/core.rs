@@ -65,6 +65,8 @@ pub struct EngineCore<C> {
     pub quit: bool,
     /// The map loads that worked and failed (`engine::rotation`).
     pub loads: super::rotation::Loads,
+    /// The log said that `sv_maxRate` holds players' snapshots back.
+    pub rate_cap_told: bool,
     /// The panics the boundaries caught (`engine::contain`).
     pub panics: super::contain::Panics,
 }
@@ -139,6 +141,7 @@ impl<C> EngineCore<C> {
             run: Default::default(),
             quit: false,
             loads: Default::default(),
+            rate_cap_told: false,
             panics: Default::default(),
         }
     }

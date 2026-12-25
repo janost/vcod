@@ -11,7 +11,7 @@ use crate::bytecode::Function;
 use crate::fxhash::FxHashMap;
 use crate::heap::{ArrayKey, Heap};
 use crate::value::{ArrayId, EntId, FuncRef, StructId, Value};
-use profile::{NumberEq, SwitchOther};
+use profile::VmProfile;
 use sched::Thread;
 
 mod interp;
@@ -403,6 +403,23 @@ impl ErrorKind {
     /// wait inside `call_now`), which stand for retail's terminal ones.
     pub fn recoverable(&self) -> bool {
         matches!(self, ErrorKind::BadType(_) | ErrorKind::Custom(_))
+    }
+}
+
+/// The text retail prints for the error, where retail has it.
+impl std::fmt::Display for ErrorKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            ErrorKind::BadType(text) | ErrorKind::GameError(text) => text,
+            ErrorKind::Custom(text) => text,
+            ErrorKind::Budget => "potential infinite loop in script",
+            ErrorKind::StackOverflow => "script stack overflow (too many embedded function calls)",
+            ErrorKind::TooManyVariables => "exceeded maximum number of script variables",
+            ErrorKind::MissingBuiltin(_) => "no such builtin",
+            ErrorKind::SuspendedInImmediateCall => "wait or waittill in an immediate call",
+            ErrorKind::PassCap => "the frame's pass was cut short",
+            ErrorKind::Panic(text) => return write!(f, "builtin panicked: {text}"),
+        })
     }
 }
 
@@ -809,19 +826,10 @@ pub struct Vm {
     /// (`probe_anim_dot`, cod11-gsc-language.md "Why: the compiler types
     /// the bare globals").
     anim: StructId,
-    /// 1.5b's bracket read on a struct reads undefined, where 1.1d and UO
-    /// fail it (`probe_level_bracket_read`).
-    struct_index_reads_undefined: bool,
-    /// How `==` and `!=` round the difference of two numbers.
-    number_eq: NumberEq,
-    /// `!=` on a NaN difference holds (CoD2, CoD4).
-    nan_ne: bool,
-    /// A `switch` on another type than an int or a string.
-    switch_other: SwitchOther,
-    /// The lowest int key a `switch` takes (`VmProfile::switch_index_min`).
-    switch_index_min: Option<i32>,
+    /// The game's rules ([`Vm::apply_profile`]).
+    rules: VmProfile,
     /// The thread step's last `switch` key, `Undefined` before one
-    /// ([`SwitchOther::LastKey`]).
+    /// ([`profile::SwitchOther::LastKey`]).
     switch_key: Value,
     /// `.size` on an array or string, interned once here rather than per
     /// `LoadField`: `_load.gsc` reads it inside three loops.
@@ -876,25 +884,12 @@ pub struct Vm {
     /// instruction's results undefined and the thread runs on
     /// (`step_frames`). Off, as at `developer 1`, the thread dies.
     recover_errors: bool,
-    /// CoD2's notify order: waiters resume newest `waittill` first
-    /// ([`Vm::set_newest_waiter_first`]); CoD1's resume in start order.
-    newest_waiter_first: bool,
-    /// [`Vm::set_frame_waits`].
-    frame_waits: bool,
     /// The frame a frame-counted `wait` counts ([`Vm::set_frame_ms`]).
     frame_ms: i32,
-    /// [`Vm::set_endons_end_with_call`].
-    endons_end_with_call: bool,
-    /// CoD2: a `thread` call reads what the thread returned when it ended
-    /// before its first suspend ([`Vm::set_thread_returns`]).
-    thread_returns: bool,
     /// What the last spawned thread returned on its immediate run.
     thread_returned: Option<Value>,
     /// Stamps each `waittill` as it parks, for `newest_waiter_first`.
     next_wait: u64,
-    /// CoD2: a thread another thread's notify ends while it is on the
-    /// call stack stops at once ([`Vm::set_kill_mid_step`]).
-    kill_mid_step: bool,
     /// Threads a notify ended since the outermost step began, for
     /// `kill_mid_step`'s check.
     killed: Vec<sched::ThreadId>,
@@ -949,11 +944,7 @@ impl Vm {
             level,
             game,
             anim,
-            struct_index_reads_undefined: false,
-            number_eq: NumberEq::Kept,
-            nan_ne: false,
-            switch_other: SwitchOther::ErrorSkips,
-            switch_index_min: Some(-0x7e_0000),
+            rules: VmProfile::COD1,
             switch_key: Value::Undefined,
             size_atom,
             threads: Vec::new(),
@@ -970,14 +961,9 @@ impl Vm {
             game_error: false,
             error_log: FxHashMap::default(),
             recover_errors: false,
-            newest_waiter_first: false,
-            frame_waits: false,
             frame_ms: 50,
-            endons_end_with_call: false,
-            thread_returns: false,
             thread_returned: None,
             next_wait: 0,
-            kill_mid_step: false,
             killed: Vec::new(),
             frame_pool: Vec::new(),
             notify_index: Default::default(),
@@ -995,68 +981,7 @@ impl Vm {
         self.recover_errors = on;
     }
 
-    /// CoD2's `x = thread f()`: the value `f` returned when it ran to its end
-    /// without suspending, else undefined. VERIFIED live on retail 1.3
-    /// (cod2-protocol.md 15.7); CoD1's reads undefined (not measured).
-    pub fn set_thread_returns(&mut self, on: bool) {
-        self.thread_returns = on;
-    }
-
-    /// A bracket read on a struct (`level["k"]`) reads undefined (1.5b)
-    /// instead of failing `struct is not an array` (1.1d, UO; VERIFIED live,
-    /// `probe_level_bracket_read`, cod11-gsc-language.md "Why: the compiler
-    /// types the bare globals").
-    pub fn set_struct_index_reads_undefined(&mut self, on: bool) {
-        self.struct_index_reads_undefined = on;
-    }
-
-    /// How `==`, `!=` and `waittillmatch` round the difference of two
-    /// numbers (VERIFIED live, `probe_eq_tol`, cod11-gsc-object-model.md 9.3.1).
-    pub fn set_number_eq(&mut self, eq: NumberEq) {
-        self.number_eq = eq;
-    }
-
-    /// `!=` on two numbers whose difference is NaN: true on CoD2 and CoD4
-    /// (`!(a == b)`), false on 1.1d, 1.5b and UO, whose `!=` is an ordered
-    /// `|a - b| >= 1e-6` (VERIFIED live, `probe_nan`,
-    /// cod11-gsc-object-model.md 9.3.1).
-    pub fn set_nan_ne(&mut self, on: bool) {
-        self.nan_ne = on;
-    }
-
-    /// What a `switch` on a value other than an int or a string does
-    /// (VERIFIED live, `probe_switch`, cod11-gsc-object-model.md 9.3.1).
-    pub fn set_switch_other(&mut self, rule: SwitchOther) {
-        self.switch_other = rule;
-    }
-
-    /// The int range a `switch` key may take: `min..=SWITCH_INDEX_MAX`, or
-    /// unchecked on `None` (VERIFIED, cod11-gsc-object-model.md 9.3.1).
-    pub fn set_switch_index_min(&mut self, min: Option<i32>) {
-        self.switch_index_min = min;
-    }
-
-    /// CoD2's notify wake order: the waiter whose `waittill` parked last
-    /// resumes first. Live on mp_toujane, the stock gametypes' `connecting`
-    /// waiters (`_teams`, `_weapons`, `_grenadeindicators`, parked in that
-    /// order at init) answered the first connect newest first and the
-    /// second, after each had parked again in that wake order, oldest
-    /// first (cod2-protocol.md 15.5).
-    pub fn set_newest_waiter_first(&mut self, on: bool) {
-        self.newest_waiter_first = on;
-    }
-
-    /// CoD4's `wait`: the seconds times 20 rounded half up to whole 50 ms
-    /// frames, a wait under half a frame (but not `wait 0`) one frame.
-    /// Measured on retail 1.7 (cod4-gsc.md 4): 0.624 wakes 12 frames on,
-    /// 0.626 and 0.643 13, 0.01 one, 1.025 (1.02499997 as a float) 20.
-    /// CoD1's counts milliseconds, a wait due between two frames running
-    /// on the later one.
-    pub fn set_frame_waits(&mut self, on: bool) {
-        self.frame_waits = on;
-    }
-
-    /// The server frame's length under [`Vm::set_frame_waits`], 50 ms by
+    /// The server frame's length under [`VmProfile::frame_waits`], 50 ms by
     /// default (`sv_fps` 20). Retail's script clock counts `G_RunFrame`s,
     /// so a `wait 5` at `sv_fps` 40 is 100 frames of 25 ms: 2.5 s of
     /// `level.time` (VERIFIED live, cod4-server-frame.md 8). A wait
@@ -1065,36 +990,15 @@ impl Vm {
         self.frame_ms = ms.max(1);
     }
 
-    /// CoD4's `endon` belongs to the call that ran it: a return drops it,
-    /// and its notify ends that call alone, its caller reading `undefined`
-    /// from it and running on; only a thread's own body's ends the thread.
-    /// Stock `hardpointItemWaiter` lives on past
-    /// `selectAirstrikeLocation`'s `endon("stop_location_selection")`
-    /// (cod4-gsc.md 4.2). CoD1's and CoD2's end the thread.
-    pub fn set_endons_end_with_call(&mut self, on: bool) {
-        self.endons_end_with_call = on;
-    }
-
     /// Drops the endons of the calls above `depth` on `thread`, under
-    /// [`Self::set_endons_end_with_call`].
+    /// [`VmProfile::endons_end_with_call`].
     pub(crate) fn end_call_endons(&mut self, thread: Option<sched::ThreadId>, depth: usize) {
-        if !self.endons_end_with_call {
+        if !self.rules.endons_end_with_call {
             return;
         }
         if let Some(i) = thread.and_then(|id| self.thread_index(id)) {
             self.threads[i].endons.retain(|e| e.2 <= depth);
         }
-    }
-
-    /// CoD2: a thread an `endon` ends while it waits on a nested spawn
-    /// (`self thread f()` whose run notifies) runs no further instruction.
-    /// Retail's stock tdm ends the killed callback that way: its
-    /// `checkScoreLimit` threads `endMap`, whose `spawnIntermission`
-    /// notifies the victim's `spawned`, and the callback's `K;` line never
-    /// reached `games_mp.log` (cod2-protocol.md 16.6). CoD1's VM runs such
-    /// a thread on to its next suspend (cod11-gsc-language.md section 10).
-    pub fn set_kill_mid_step(&mut self, on: bool) {
-        self.kill_mid_step = on;
     }
 
     /// What counts against `interp::MAX_VARIABLES`: the heap's variables
@@ -1404,21 +1308,16 @@ impl Vm {
         self.aborts_seen
     }
 
-    /// One error as `file::func:line: Kind`.
-    ///
-    /// `ErrorKind`'s own `Debug` prints `MissingBuiltin`'s `Atom` as a bare
-    /// index (`MissingBuiltin(Atom(43))`): useless as the work list this
-    /// exists to be, since nothing else here names the builtin. `ErrorKind`
-    /// keeps the `Atom` for its callers, which match on it; only the
-    /// rendered text resolves it.
+    /// One error as `file::func:line: text`, a missing builtin by its name.
     pub fn describe(&self, e: &ScriptError) -> String {
         let kind = match &e.kind {
             ErrorKind::MissingBuiltin(name) => {
-                format!("MissingBuiltin({:?})", self.interner.resolve(*name))
+                format!("no such builtin {:?}", self.interner.resolve(*name))
             }
-            other => format!("{other:?}"),
+            other => other.to_string(),
         };
-        format!("{}: {kind}", self.place(e))
+        // Some of the host's texts end in retail's newline.
+        format!("{}: {}", self.place(e), kind.trim_end())
     }
 
     /// `file::func:line`.
@@ -1448,10 +1347,6 @@ impl Vm {
     /// through `Cx` instead.
     pub fn heap(&self) -> &Heap {
         &self.heap
-    }
-
-    pub fn heap_mut(&mut self) -> &mut Heap {
-        &mut self.heap
     }
 
     /// `level` as a call/notify/waittill/endon target, for a host driving
@@ -1579,6 +1474,23 @@ impl Vm {
         }
     }
 
+    /// What a host callback reaches, queueing on `notifies` and `spawns`.
+    #[inline]
+    fn cx<'a>(
+        &'a mut self,
+        notifies: &'a mut Vec<(Target, Atom, Vec<Value>)>,
+        spawns: &'a mut Vec<QueuedSpawn>,
+    ) -> Cx<'a> {
+        Cx {
+            interner: &mut self.interner,
+            heap: &mut self.heap,
+            level: self.level,
+            game: self.game,
+            notifies,
+            spawns,
+        }
+    }
+
     /// Runs `f` with a `Cx` over this `Vm`'s interner and heap, for a host that
     /// needs them before any thread exists (building an object table at map
     /// load). A `Cx::notify` here has no scheduler step to drain it, and a
@@ -1587,15 +1499,7 @@ impl Vm {
     pub fn with_cx<R>(&mut self, f: impl FnOnce(&mut Cx) -> R) -> R {
         let mut notifies = Vec::new();
         let mut spawns = Vec::new();
-        let mut cx = Cx {
-            interner: &mut self.interner,
-            heap: &mut self.heap,
-            level: self.level,
-            game: self.game,
-            notifies: &mut notifies,
-            spawns: &mut spawns,
-        };
-        let out = f(&mut cx);
+        let out = f(&mut self.cx(&mut notifies, &mut spawns));
         debug_assert!(notifies.is_empty(), "load-time code must not notify");
         debug_assert!(
             spawns.is_empty(),
@@ -1608,6 +1512,7 @@ impl Vm {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::interp::{DEAD_ENTITY, DEAD_OBJECT};
+    use super::profile::VmProfile;
     use super::*;
     use crate::value::{EntId, Value};
     use std::collections::HashMap;
@@ -1618,6 +1523,25 @@ pub(crate) mod tests {
         pub fields: HashMap<(u32, String), Value>,
         /// Handles `is_live` refuses.
         pub dead: Vec<EntId>,
+    }
+
+    impl TestHost {
+        /// Whether the script reached the builtin `name`.
+        pub(crate) fn called(&self, name: &str) -> bool {
+            self.calls.iter().any(|(n, _)| n == name)
+        }
+
+        /// What the script passed to `mark`, a string as its text.
+        pub(crate) fn marks(&self, vm: &Vm) -> Vec<String> {
+            self.calls
+                .iter()
+                .filter(|(n, _)| n == "mark")
+                .map(|(_, a)| match a[0] {
+                    Value::String(s) => vm.interner().resolve(s).to_string(),
+                    ref v => format!("{v:?}"),
+                })
+                .collect()
+        }
     }
 
     impl Host for TestHost {
@@ -1666,29 +1590,42 @@ pub(crate) mod tests {
         }
     }
 
-    /// Compiles one file, then runs `main` to completion.
-    fn run(src: &str) -> (Value, TestHost, Vm) {
-        let ast = crate::parse::parse_file(src).unwrap();
+    /// `src` compiled and installed as `test/script` under `p`'s rules.
+    pub(crate) fn vm_from(src: &str, p: &VmProfile) -> Vm {
+        let ast = crate::parse::parse_file_dialect(src, p.dialect).unwrap();
         let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
+        vm.apply_profile(p);
+        let opts = crate::compile::CompileOptions {
+            dialect: p.dialect,
+            ..Default::default()
+        };
+        let fns = crate::compile::compile_file_with(&ast, "test/script", vm.interner_mut(), &opts)
+            .unwrap();
         vm.install(fns).unwrap();
-        let mut host = TestHost::default();
+        vm
+    }
+
+    /// `main(args)` through `call_now`, on no receiver.
+    pub(crate) fn call(
+        vm: &mut Vm,
+        host: &mut dyn Host,
+        args: Vec<Value>,
+    ) -> Result<Value, ScriptError> {
         let main = vm.func_ref("test/script", "main");
-        let v = vm.call_now(&mut host, main, None, vec![]).unwrap();
-        (v, host, vm)
+        vm.call_now(host, main, None, args)
+    }
+
+    /// Compiles one file, then runs `main` to completion.
+    fn run(src: &str) -> (Value, TestHost) {
+        let mut host = TestHost::default();
+        let v = call(&mut vm_from(src, &VmProfile::COD1), &mut host, vec![]).unwrap();
+        (v, host)
     }
 
     /// The mirror of `run` for an expression retail treats as fatal.
-    fn run_err(src: &str) -> ErrorKind {
-        let ast = crate::parse::parse_file(src).unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = TestHost::default();
-        let main = vm.func_ref("test/script", "main");
-        vm.call_now(&mut host, main, None, vec![])
-            .expect_err("expected a runtime error")
-            .kind
+    fn run_err(src: &str) -> ScriptError {
+        let mut vm = vm_from(src, &VmProfile::COD1);
+        call(&mut vm, &mut TestHost::default(), vec![]).expect_err("expected a runtime error")
     }
 
     /// A script that keeps allocating ends at the level's ceiling with
@@ -1705,18 +1642,11 @@ pub(crate) mod tests {
             "main() { for (i = 0; ; i++) s = \"x\" + i; }",
         ] {
             for recover in [false, true] {
-                let ast = crate::parse::parse_file(src).unwrap();
-                let mut vm = Vm::new();
-                let fns =
-                    crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-                vm.install(fns).unwrap();
+                let mut vm = vm_from(src, &VmProfile::COD1);
                 vm.set_recover_errors(recover);
                 vm.max_vars = vm.heap.vars() + 5_000;
                 vm.max_string_bytes = vm.interner.memory() + 50_000;
-                let main = vm.func_ref("test/script", "main");
-                let e = vm
-                    .call_now(&mut TestHost::default(), main, None, vec![])
-                    .unwrap_err();
+                let e = call(&mut vm, &mut TestHost::default(), vec![]).unwrap_err();
                 assert_eq!(e.kind, ErrorKind::TooManyVariables, "{src}");
                 assert!(vm.vars() < vm.max_vars + 10);
                 assert!(vm.interner.memory() < vm.max_string_bytes + 500);
@@ -1738,10 +1668,7 @@ pub(crate) mod tests {
 
     /// [`run_frames`] on a host of the test's own.
     fn run_frames_on(host: &mut dyn Host, src: &str, frames: i32, sweep: bool) -> Vm {
-        let ast = crate::parse::parse_file(src).unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
+        let mut vm = vm_from(src, &VmProfile::COD1);
         let main = vm.func_ref("test/script", "main");
         let me = Some(Target::Entity(EntId(1, 0)));
         vm.start_thread(host, main, me, vec![]);
@@ -1944,15 +1871,9 @@ pub(crate) mod tests {
     fn a_doubling_string_stops_at_the_length_cap() {
         for recover in [false, true] {
             let src = r#"main() { s = "x"; for (;;) s = s + s; }"#;
-            let ast = crate::parse::parse_file(src).unwrap();
-            let mut vm = Vm::new();
-            let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-            vm.install(fns).unwrap();
+            let mut vm = vm_from(src, &VmProfile::COD1);
             vm.set_recover_errors(recover);
-            let main = vm.func_ref("test/script", "main");
-            let e = vm
-                .call_now(&mut TestHost::default(), main, None, vec![])
-                .unwrap_err();
+            let e = call(&mut vm, &mut TestHost::default(), vec![]).unwrap_err();
             let want = if recover {
                 ErrorKind::Budget
             } else {
@@ -1965,16 +1886,63 @@ pub(crate) mod tests {
         }
     }
 
+    /// Expressions and statements the retail probes `semantics_ab` replays
+    /// leave out.
     #[test]
-    fn arithmetic_and_precedence() {
-        let (v, _, _) = run("main() { return 1 + 2 * 3; }");
-        assert_eq!(v, Value::Int(7));
+    fn what_no_probe_prints() {
+        for (body, want) in [
+            ("return (int)3.9;", Value::Int(3)),
+            ("return (float)3;", Value::Float(3.0)),
+            ("return (int)\"\u{b}7\";", Value::Int(7)),
+            ("return (int)\"\u{b}-7\";", Value::Int(-7)),
+            ("return (float)\"\u{b}2.5\";", Value::Float(2.5)),
+            ("return !\"\u{b}7\";", Value::Int(0)),
+            ("return !\"0.5\";", Value::Int(1)),
+            ("return 5 == \"5\";", Value::Int(1)),
+            ("return \"5\" != 5;", Value::Int(0)),
+            ("return undefined == undefined;", Value::Int(1)),
+            ("return 5 + \" PROBE\" == \"5 PROBE\";", Value::Int(1)),
+            ("n = 7; n -= 1; n *= 2; n--; return n;", Value::Int(11)),
+            ("s = level; s.a = 1; return s.size;", Value::Int(1)),
+            (
+                "n = 0; for (i = 0; i < 4; i++) { if (i == 1) continue; n += i; } return n;",
+                Value::Int(5),
+            ),
+            (
+                "switch (\"a\") { case \"a\": case \"b\": return 1; default: return 2; }",
+                Value::Int(1),
+            ),
+            (
+                "r = \"\"; switch (9) { default: r += \"d\"; case \"z\": r += \"z\"; break; }
+                 return r == \"dz\";",
+                Value::Int(1),
+            ),
+            (
+                "v = (1, 2, 3) + (10, 20, 30); return (v[2], v[0], v[1] * 2);",
+                Value::Vector([33.0, 11.0, 44.0]),
+            ),
+            ("return 2 * (1, 2, 3);", Value::Vector([2.0, 4.0, 6.0])),
+        ] {
+            assert_eq!(run(&format!("main() {{ {body} }}")).0, want, "{body}");
+        }
     }
 
+    /// The texts are cod_lnxded's (0x0809f5a0, 0x0809fd44, 0x080a2f28).
     #[test]
-    fn int_and_float_mix_promotes_to_float() {
-        let (v, _, _) = run("main() { return 1 + 0.5; }");
-        assert_eq!(v, Value::Float(1.5));
+    fn a_vector_refuses_every_other_index_and_a_receiver_must_be_an_object() {
+        for (body, text) in [
+            ("v[3]", "vector index 3 out of range"),
+            ("v[\"x\"]", "string is not a vector index"),
+            ("v.size", "size cannot be applied to vector"),
+        ] {
+            let e = run_err(&format!("main() {{ v = (1, 2, 3); return {body}; }}"));
+            assert_eq!(e.kind.to_string(), text, "{body}");
+        }
+        let e = run_err("main() { v = (1, 2, 3); v[0] = 5; }");
+        let text = "vector components cannot be individually changed";
+        assert_eq!(e.kind.to_string(), text);
+        let e = run_err("main() { x = undefined; x notify(\"go\"); }");
+        assert_eq!(e.kind.to_string(), "undefined is not an object");
     }
 
     /// Two ints order as ints past 2^24, where `f32` rounds 16777217 to
@@ -1982,7 +1950,7 @@ pub(crate) mod tests {
     /// const, a loop bound) and a mixed pair still as floats.
     #[test]
     fn two_ints_order_as_ints_past_f32_precision() {
-        let (v, _, _) = run("main() {
+        let (v, _) = run("main() {
             a = 16777217; b = 16777216; r = 0;
             if (a > b) r += 1;
             if (!(a <= b)) r += 2;
@@ -1998,246 +1966,29 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn integer_division_truncates_but_float_does_not() {
-        let (v, _, _) = run("main() { return 7 / 2; }");
-        assert_eq!(v, Value::Int(3));
-        let (v, _, _) = run("main() { return 7.0 / 2; }");
-        assert_eq!(v, Value::Float(3.5));
-    }
-
-    #[test]
-    fn casts() {
-        let (v, _, _) = run("main() { return (int)3.9; }");
-        assert_eq!(v, Value::Int(3));
-        let (v, _, _) = run("main() { return (float)3; }");
-        assert_eq!(v, Value::Float(3.0));
-    }
-
-    /// A string casts through `strtol` / `strtod`'s numeric prefix; a 0
-    /// not spelled as one is fatal (`# probe_cast_string`). UO's
-    /// `_birdbush.gsc` casts a BSP key this way.
-    #[test]
-    fn a_string_casts_by_its_numeric_prefix() {
-        for (src, want) in [
-            ("(int)\"5000\"", Value::Int(5000)),
-            ("(int)\" -7\"", Value::Int(-7)),
-            ("(int)\"12abc\"", Value::Int(12)),
-            ("(int)\"0.9\"", Value::Int(0)),
-            ("(int)\".05\"", Value::Int(0)),
-            ("(float)\"1.5e1x\"", Value::Float(15.0)),
-            ("!\"0.5\"", Value::Int(1)),
-        ] {
-            let (v, _, _) = run(&format!("main() {{ return {src}; }}"));
-            assert_eq!(v, want, "{src}");
-        }
-    }
-
-    /// A vertical tab is a `strtol` blank like the other `isspace` bytes
-    /// (BUG-101).
-    #[test]
-    fn a_vertical_tab_before_a_cast_number_is_a_blank() {
-        for (src, want) in [
-            ("(int)\"\u{b}7\"", Value::Int(7)),
-            ("(int)\"\u{b}-7\"", Value::Int(-7)),
-            ("(float)\"\u{b}2.5\"", Value::Float(2.5)),
-            ("!\"\u{b}7\"", Value::Int(0)),
-        ] {
-            let (v, _, _) = run(&format!("main() {{ return {src}; }}"));
-            assert_eq!(v, want, "{src:?}");
-        }
-    }
-
-    /// `i32::MIN` is not spellable: the magnitude saturates at `i32::MAX`
-    /// before the unary minus applies, so `-2147483648` is `-2147483647`
-    /// both directly and through `(int)`. Measured on retail
-    /// (tests/fixtures/semantics/retail-captures.txt, `# probe_lexer`).
-    #[test]
-    fn an_integer_literal_past_i32_max_saturates_before_the_minus_applies() {
-        let (v, _, _) = run("main() { return -2147483648; }");
-        assert_eq!(v, Value::Int(-2147483647));
-        let (v, _, _) = run("main() { return (int)-2147483648; }");
-        assert_eq!(v, Value::Int(-2147483647));
-        let (v, _, _) = run("main() { return 999999999999; }");
-        assert_eq!(v, Value::Int(i32::MAX));
-    }
-
-    #[test]
-    fn vectors_add_componentwise() {
-        let (v, _, _) = run("main() { return (1,2,3) + (10,20,30); }");
-        assert_eq!(v, Value::Vector([11.0, 22.0, 33.0]));
-    }
-
-    // `maps/MP/_utility.gsc` `vectorScale` and `orientToNormal` read
-    // `vec[0]`..`vec[2]` on every stock S&D plant, so the in-range read is
-    // pinned by the corpus; no retail probe measures the out-of-range or
-    // non-int key, and both stay a BadType until one does.
-    #[test]
-    fn a_vector_indexes_its_components_as_floats() {
-        let (v, _, _) = run("main() { v = (1.5, 2, 3); return (v[0], v[2], v[1]); }");
-        assert_eq!(v, Value::Vector([1.5, 3.0, 2.0]));
-        let (v, _, _) = run("main() { v = (1, 2, 3); return v[1] * 2; }");
-        assert_eq!(v, Value::Float(4.0));
-        assert!(matches!(
-            run_err("main() { v = (1, 2, 3); return v[3]; }"),
-            ErrorKind::BadType(_)
-        ));
-        assert!(matches!(
-            run_err("main() { v = (1, 2, 3); return v[\"x\"]; }"),
-            ErrorKind::BadType(_)
-        ));
-        assert!(matches!(
-            run_err("main() { v = (1, 2, 3); v[0] = 5; }"),
-            ErrorKind::BadType(_)
-        ));
-    }
-
-    #[test]
     fn short_circuit_does_not_evaluate_the_right_side() {
-        let (_, host, _) = run("main() { x = 0 && double(1); }");
-        assert!(!host.calls.iter().any(|(n, _)| n == "double"));
+        let (_, host) = run("main() { x = 0 && double(1); }");
+        assert!(!host.called("double"));
     }
 
+    /// 1.5b reads a bracket on a struct as undefined, where the others fail
+    /// (`probe_level_bracket_read`).
     #[test]
-    fn reading_an_unset_array_key_is_undefined() {
-        let (v, _, _) = run(r#"main() { a = []; return a["nope"]; }"#);
+    fn a_bracket_read_on_a_struct_is_undefined_on_1_5() {
+        let src = "main() { level.k = 1; return level[\"k\"]; }";
+        let mut vm = vm_from(src, &VmProfile::COD1_15);
+        let v = call(&mut vm, &mut TestHost::default(), vec![]).unwrap();
         assert_eq!(v, Value::Undefined);
-    }
-
-    // --- `game` is array-typed on retail, not a struct like `level`
-    // (measured, tests/fixtures/semantics/retail-captures.txt `# probe_game`
-    // and `# probe_game_dotwrite`).
-
-    #[test]
-    fn game_is_bracket_accessed_like_an_array_and_its_size_grows() {
-        let (v, _, _) = run(r#"main() { game["allies"] = "russian"; return game.size; }"#);
-        assert_eq!(v, Value::Int(1));
-        let (v, _, mut vm) =
-            run(r#"main() { game["allies"] = "russian"; return game["allies"]; }"#);
-        let Value::String(a) = v else {
-            panic!("expected a string, got {v:?}")
-        };
-        assert_eq!(vm.interner_mut().resolve(a), "russian");
-    }
-
-    /// Retail rejects the wrong access on a bare global when it compiles
-    /// (`probe_game_dotwrite`, `probe_game_dotread`, `probe_level_bracket`,
-    /// `probe_anim_bracket`); a bracket read and `.size` compile.
-    #[test]
-    fn a_bare_global_accessed_the_wrong_way_does_not_compile() {
-        let compiles = |src: &str| {
-            let ast = crate::parse::parse_file(src).unwrap();
-            crate::compile::compile_file(&ast, "test/script", Vm::new().interner_mut()).is_ok()
-        };
-        for src in [
-            "main() { game.foo = 1; }",
-            "main() { return game.foo; }",
-            "main() { game.foo[0] = 1; }",
-            "main() { level[\"k\"] = 1; }",
-            "main() { self[\"k\"] = 1; }",
-            "main() { anim[0] = 1; }",
-        ] {
-            assert!(!compiles(src), "{src} compiled");
-        }
-        for src in [
-            "main() { return game.size + level.size + self.size; }",
-            "main() { return level[\"k\"]; }",
-            "main() { return self[\"k\"] + anim[0]; }",
-            "main() { game[\"k\"] = 1; level.k = 1; level.a[0] = 1; }",
-        ] {
-            assert!(compiles(src), "{src} did not compile");
-        }
-    }
-
-    /// A bracket read on a struct fails at run time on 1.1d and UO and reads
-    /// undefined on 1.5b; `anim` is a struct of its own
-    /// (`probe_level_bracket_read`, `probe_anim_dot`).
-    #[test]
-    fn a_bracket_read_on_a_struct_fails_but_on_1_5() {
-        assert_eq!(
-            run_err("main() { return level[\"k\"]; }"),
-            ErrorKind::BadType("struct is not an array")
-        );
-        assert_eq!(
-            run_err("main() { return anim[0]; }"),
-            ErrorKind::BadType("struct is not an array")
-        );
-        let ast = crate::parse::parse_file("main() { level.k = 1; return level[\"k\"]; }").unwrap();
-        let mut vm = Vm::new();
-        vm.apply_profile(&super::profile::VmProfile::COD1_15);
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let main = vm.func_ref("test/script", "main");
-        let v = vm
-            .call_now(&mut TestHost::default(), main, None, vec![])
-            .unwrap();
-        assert_eq!(v, Value::Undefined);
-        let (v, _, _) = run("main() { anim.k = 2; level.k = 1; return anim.k; }");
-        assert_eq!(v, Value::Int(2));
-    }
-
-    /// `.size` of a struct or an entity is 1, whatever fields it carries.
-    #[test]
-    fn size_of_a_non_array_object_is_one() {
-        let (v, _, _) = run("main() { level.a = 1; level.b = 2; return level.size; }");
-        assert_eq!(v, Value::Int(1));
-        assert!(matches!(
-            run_err("main() { v = (1, 2, 3); return v.size; }"),
-            ErrorKind::BadType(_)
-        ));
-    }
-
-    // --- Auto-vivification: `x[i] = v` where `x` was `Undefined` becomes a
-    // new array, per `tests/fixtures/semantics/retail-captures.txt`
-    // `# probe_autoviv`. `_utility.gsc`'s `add_to_array` ships on every
-    // stock map relying on exactly this for an uninitialised `level` field.
-
-    /// Asserts `v` is the string `"x"`, resolving through `vm`'s interner.
-    fn assert_is_x(v: Value, vm: &mut Vm) {
-        let Value::String(a) = v else {
-            panic!("expected a string, got {v:?}")
-        };
-        assert_eq!(vm.interner_mut().resolve(a), "x");
-    }
-
-    #[test]
-    fn assigning_to_an_index_of_an_undefined_local_auto_vivifies_an_array() {
-        let (v, _, mut vm) = run("main() { a[0] = \"x\"; return a[0]; }");
-        assert_is_x(v, &mut vm);
-        let (v, _, _) = run("main() { a[0] = \"x\"; return a.size; }");
-        assert_eq!(v, Value::Int(1));
-    }
-
-    #[test]
-    fn a_nonzero_first_index_still_vivifies_and_the_array_holds_one_element() {
-        let (v, _, _) = run("main() { a[3] = \"x\"; return a.size; }");
-        assert_eq!(v, Value::Int(1));
-    }
-
-    #[test]
-    fn a_string_key_on_an_undefined_local_also_vivifies() {
-        let (v, _, mut vm) = run(r#"main() { a["k"] = "x"; return a["k"]; }"#);
-        assert_is_x(v, &mut vm);
-    }
-
-    #[test]
-    fn assigning_to_an_index_of_an_undefined_struct_field_auto_vivifies_an_array() {
-        let (v, _, mut vm) = run("main() { level.foo[0] = \"x\"; return level.foo[0]; }");
-        assert_is_x(v, &mut vm);
     }
 
     #[test]
     fn assigning_to_an_index_of_an_undefined_entity_field_auto_vivifies_an_array() {
-        let ast = crate::parse::parse_file("main() { self.foo[0] = \"x\"; return self.foo[0]; }")
-            .unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = TestHost::default();
+        let src = "main() { self.foo[0] = 5; return self.foo[0]; }";
+        let mut vm = vm_from(src, &VmProfile::COD1);
         let main = vm.func_ref("test/script", "main");
-        let v = vm
-            .call_now(&mut host, main, Some(Target::Entity(EntId(1, 0))), vec![])
-            .unwrap();
-        assert_is_x(v, &mut vm);
+        let me = Some(Target::Entity(EntId(1, 0)));
+        let v = vm.call_now(&mut TestHost::default(), main, me, vec![]);
+        assert_eq!(v.unwrap(), Value::Int(5));
     }
 
     /// A handle the host calls dead is retail's dead entity: a field read, a
@@ -2249,16 +2000,11 @@ pub(crate) mod tests {
         let stale = EntId(1, 0);
         let reused = EntId(1, 1);
         let run_on = |src: &str, args: Vec<Value>| {
-            let ast = crate::parse::parse_file(src).unwrap();
-            let mut vm = Vm::new();
-            let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-            vm.install(fns).unwrap();
             let mut host = TestHost {
                 dead: vec![stale],
                 ..TestHost::default()
             };
-            let main = vm.func_ref("test/script", "main");
-            let r = vm.call_now(&mut host, main, None, args);
+            let r = call(&mut vm_from(src, &VmProfile::COD1), &mut host, args);
             (r.map_err(|e| e.kind), host)
         };
         let dead = |src| run_on(src, vec![Value::Entity(stale)]).0;
@@ -2279,173 +2025,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn assigning_to_an_index_of_an_undefined_array_element_auto_vivifies_an_array() {
-        let (v, _, mut vm) = run(r#"main() { a = []; a[0][0] = "x"; return a[0][0]; }"#);
-        assert_is_x(v, &mut vm);
-    }
-
-    #[test]
-    fn assigning_to_an_index_of_a_defined_non_array_is_still_a_bad_type_error() {
-        let e = run_err("main() { a = 5; a[0] = \"x\"; }");
-        assert!(matches!(e, ErrorKind::BadType(_)));
-    }
-
-    #[test]
-    fn add_to_arrays_own_shape_from_an_undefined_argument_returns_a_one_element_array() {
-        let (v, _, _) = run(r#"
-            main() {
-                d = add_to_array(undefined, "ent1");
-                return d.size;
-            }
-            add_to_array(array, ent) {
-                if(!isdefined(ent))
-                    return array;
-                if(!isdefined(array))
-                    array[0] = ent;
-                else
-                    array[array.size] = ent;
-                return array;
-            }
-            "#);
-        assert_eq!(v, Value::Int(1));
-    }
-
-    #[test]
-    fn level_fields_persist_across_calls_within_a_run() {
-        let (v, _, _) =
-            run("main() { level.n = 5; return bump(); } bump() { return level.n + 1; }");
-        assert_eq!(v, Value::Int(6));
-    }
-
-    #[test]
-    fn builtins_receive_their_arguments_in_source_order() {
-        let (_, host, _) = run(r#"main() { iprintln("a", 2); }"#);
-        let (_, args) = host.calls.iter().find(|(n, _)| n == "iprintln").unwrap();
-        assert_eq!(args.len(), 2);
-        assert_eq!(args[1], Value::Int(2));
-    }
-
-    #[test]
     fn a_script_call_returns_its_value_and_recursion_works() {
-        let (v, _, _) = run(
+        let (v, _) = run(
             "main() { return fact(5); } fact(n) { if(n <= 1) return 1; return n * fact(n - 1); }",
         );
         assert_eq!(v, Value::Int(120));
     }
 
     #[test]
-    fn a_function_pointer_call_reaches_the_target() {
-        let (v, _, _) = run(
-            "main() { level.f = test\\script::helper; return [[level.f]](); } helper() { return 9; }",
-        );
-        assert_eq!(v, Value::Int(9));
-    }
-
-    #[test]
-    fn a_switch_picks_the_matching_arm_and_falls_through_empty_labels() {
-        let (v, _, _) = run(
-            r#"main() { r = "axis"; switch(r) { case "allies": case "axis": return 1; default: return 2; } }"#,
-        );
-        assert_eq!(v, Value::Int(1));
-    }
-
-    #[test]
-    fn a_loop_runs_its_body_the_expected_number_of_times() {
-        let (v, _, _) = run("main() { n = 0; for(i = 0; i < 10; i++) n += 2; return n; }");
-        assert_eq!(v, Value::Int(20));
-    }
-
-    #[test]
     fn a_bad_type_names_the_line_it_failed_on() {
-        let ast = crate::parse::parse_file("main() {\n  x = 1;\n  double(\"no\");\n}").unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = TestHost::default();
-        let main = vm.func_ref("test/script", "main");
-        let e = vm.call_now(&mut host, main, None, vec![]).unwrap_err();
+        let e = run_err("main() {\n  x = 1;\n  double(\"no\");\n}");
         assert_eq!(e.line, 3);
     }
 
     #[test]
     fn suspending_inside_call_now_is_an_error_not_a_hang() {
-        let ast = crate::parse::parse_file("main() { wait 1; }").unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = TestHost::default();
-        let main = vm.func_ref("test/script", "main");
-        let e = vm.call_now(&mut host, main, None, vec![]).unwrap_err();
-        assert!(matches!(e.kind, ErrorKind::SuspendedInImmediateCall));
-    }
-
-    // --- `level`/`game` as call and notify/waittill/endon receivers. ---
-
-    /// `level f()` and friends are the majority of the corpus's control
-    /// flow (996 `level notify`, 956 `level waittill`, 728 `level thread`,
-    /// 408 `level endon` sites). `self` inside the callee must bind to the
-    /// same heap struct `level` names, not fall back to `Undefined` the way
-    /// a non-entity receiver used to. A plain call, exercising the regular
-    /// `Op::Call` path; `level_thread_call_binds_self_to_the_struct_
-    /// receiver` below covers the same binding through the threaded-spawn
-    /// path instead.
-    #[test]
-    fn level_can_be_a_call_receiver_and_self_binds_to_it() {
-        let (v, _, _) =
-            run("main() { level helper(); return level.mark; } helper() { self.mark = 7; }");
-        assert_eq!(v, Value::Int(7));
-    }
-
-    /// The threaded-spawn path (`Op::Call { threaded: true, .. }` ->
-    /// `spawn`) with a struct receiver: this is the shape of 728 corpus
-    /// `level thread` sites, and unlike the plain-call test above it goes
-    /// through `spawn`'s immediate run rather than an inline `Call`, which
-    /// `level_can_be_a_call_receiver_and_self_binds_to_it` stopped
-    /// covering once `thread` became async (see its own comment).
-    #[test]
-    fn level_thread_call_binds_self_to_the_struct_receiver() {
-        let (v, _, _) =
-            run("main() { level thread helper(); return level.mark; } helper() { self.mark = 7; }");
-        assert_eq!(v, Value::Int(7));
-    }
-
-    /// Before `Target`, `WaitTill` accepted only `Value::Entity` and a
-    /// `level`/`game` receiver was a `BadType` script error, not a
-    /// suspend: every stock gametype's round-end wait would have failed
-    /// outright rather than blocking.
-    #[test]
-    fn level_waittill_suspends_rather_than_failing_on_receiver_type() {
-        let ast = crate::parse::parse_file(r#"main() { level waittill("round_end"); }"#).unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = TestHost::default();
-        let main = vm.func_ref("test/script", "main");
-        let e = vm.call_now(&mut host, main, None, vec![]).unwrap_err();
-        assert!(matches!(e.kind, ErrorKind::SuspendedInImmediateCall));
-    }
-
-    /// `Notify`/`EndOn` resolve their receiver to a `Target`, and a
-    /// `level`/`game` receiver must be accepted there, not rejected.
-    #[test]
-    fn level_notify_and_endon_accept_a_struct_receiver() {
-        let (v, _, _) = run(r#"main() { level notify("go"); level endon("stop"); return 1; }"#);
-        assert_eq!(v, Value::Int(1));
-    }
-
-    /// The other half of that same fix: a receiver that resolves to
-    /// neither an entity nor a struct is now a reported `BadType`, not a
-    /// silent no-op that leaves every waiting thread hanging forever.
-    #[test]
-    fn notify_with_an_undefined_receiver_is_a_bad_type_error_not_a_silent_no_op() {
-        let ast = crate::parse::parse_file(r#"main() { x = undefined; x notify("go"); }"#).unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = TestHost::default();
-        let main = vm.func_ref("test/script", "main");
-        let e = vm.call_now(&mut host, main, None, vec![]).unwrap_err();
-        assert!(matches!(e.kind, ErrorKind::BadType(_)));
+        let e = run_err("main() { wait 1; }");
+        assert_eq!(e.kind, ErrorKind::SuspendedInImmediateCall);
     }
 
     /// `Vm::install` now runs `bytecode::stack_depth` over every function
@@ -2500,257 +2096,6 @@ pub(crate) mod tests {
         assert_eq!(vm.functions().count(), 1);
     }
 
-    /// The defect this task fixes: string *content* must not be case-folded.
-    /// Folding here would send every script-built message to players
-    /// lowercase.
-    #[test]
-    fn string_concatenation_preserves_case() {
-        let (v, _, mut vm) = run(r#"main() { return "Round " + "won"; }"#);
-        let Value::String(a) = v else {
-            panic!("expected a string, got {v:?}")
-        };
-        assert_eq!(vm.interner_mut().resolve(a), "Round won");
-    }
-
-    /// Builtin dispatch still resolves the callee's name folded: a host
-    /// matches on a lowercase literal like "iprintln" regardless of the
-    /// case the script called it with.
-    #[test]
-    fn a_builtin_name_still_resolves_folded_even_when_called_with_mixed_case() {
-        let (_, host, _) = run(r#"main() { IPrintLn("hi"); }"#);
-        assert!(host.calls.iter().any(|(n, _)| n == "iprintln"));
-    }
-
-    /// Field names are identifiers, not content, so access stays
-    /// case-insensitive: `level.Origin` and `level.origin` name the same slot.
-    #[test]
-    fn field_access_is_still_case_insensitive() {
-        let (v, _, _) = run("main() { level.Origin = 3; return level.origin; }");
-        assert_eq!(v, Value::Int(3));
-    }
-
-    /// `_load.gsc:6` reads `ents.size`. Both arms measured against retail in
-    /// tests/fixtures/semantics/retail-captures.txt.
-    #[test]
-    fn size_counts_array_keys_and_string_characters() {
-        let (v, _, _) = run(r#"main() { a = []; a[0] = 1; a[1] = 2; a["k"] = 3; return a.size; }"#);
-        assert_eq!(v, Value::Int(3), "every key counts, whatever its type");
-        let (v, _, _) = run(r#"main() { a = []; return a.size; }"#);
-        assert_eq!(v, Value::Int(0));
-        let (v, _, _) = run(r#"main() { s = "abcd"; return s.size; }"#);
-        assert_eq!(v, Value::Int(4));
-    }
-
-    #[test]
-    fn a_vector_scales_by_a_trailing_scalar() {
-        let (v, _, _) = run("main() { return (1,2,3) * 2; }");
-        assert_eq!(v, Value::Vector([2.0, 4.0, 6.0]));
-    }
-
-    #[test]
-    fn a_vector_scales_by_a_leading_scalar() {
-        let (v, _, _) = run("main() { return 2 * (1,2,3); }");
-        assert_eq!(v, Value::Vector([2.0, 4.0, 6.0]));
-    }
-
-    /// Retail has no ordering outside numbers: `"a" < "b"` is a fatal
-    /// `pair has unmatching types 'string' and 'string'`
-    /// (tests/fixtures/semantics/retail-captures.txt, `# probe_cmp_order`).
-    #[test]
-    fn ordering_a_non_number_is_an_error_not_a_false_reading() {
-        assert!(matches!(
-            run_err(r#"main() { return "a" < "b"; }"#),
-            ErrorKind::BadType(_)
-        ));
-        assert!(matches!(
-            run_err(r#"main() { return "foo" > 1; }"#),
-            ErrorKind::BadType(_)
-        ));
-        assert!(matches!(
-            run_err("main() { return undefined >= 1; }"),
-            ErrorKind::BadType(_)
-        ));
-    }
-
-    /// Numbers and numeric strings have a boolean reading; anything else
-    /// in a condition kills the retail server (`# probe_truthy`,
-    /// `# probe_truthy_empty`, `# probe_truthy_vec`, `# probe_truthy_undef`,
-    /// `# probe_truthy_numstr`). vcod raises the equivalent error and
-    /// aborts the thread instead.
-    #[test]
-    fn a_non_numeric_condition_is_an_error() {
-        for (src, want) in [
-            ("main() { if (0) return 1; return 0; }", 0),
-            ("main() { if (0.5) return 1; return 0; }", 1),
-            (r#"main() { if ("1") return 1; return 0; }"#, 1),
-            (r#"main() { if ("0") return 1; return 0; }"#, 0),
-        ] {
-            assert_eq!(run(src).0, Value::Int(want), "{src}");
-        }
-        for src in [
-            r#"main() { if ("a") return 1; return 0; }"#,
-            r#"main() { if ("") return 1; return 0; }"#,
-            "main() { v = (0,0,0); if (v) return 1; return 0; }",
-            "main() { if (level.nope) return 1; return 0; }",
-            "main() { if (!undefined) return 1; return 0; }",
-        ] {
-            assert!(
-                matches!(run_err(src), ErrorKind::BadType(_) | ErrorKind::Custom(_)),
-                "{src}"
-            );
-        }
-    }
-
-    /// A number concatenated onto a string renders through `%g`; anything
-    /// with no rendering is fatal (`# probe_concat`, `# probe_concat_vec`).
-    #[test]
-    fn concatenation_renders_numbers_and_vectors_the_way_retail_does() {
-        let cases = [
-            (r#"main() { return "PROBE " + 5; }"#, "PROBE 5"),
-            (r#"main() { return "PROBE " + (0 - 5); }"#, "PROBE -5"),
-            (r#"main() { return "PROBE " + 0.5; }"#, "PROBE 0.5"),
-            (r#"main() { return "PROBE " + 2.0; }"#, "PROBE 2"),
-            (r#"main() { return "PROBE " + 0.8; }"#, "PROBE 0.8"),
-            (
-                r#"main() { return "PROBE " + (1.0 / 3); }"#,
-                "PROBE 0.333333",
-            ),
-            (r#"main() { return "PROBE " + 1000000; }"#, "PROBE 1000000"),
-            (
-                r#"main() { return "PROBE " + (1, 2, 3); }"#,
-                "PROBE (1.00, 2.00, 3.00)",
-            ),
-            // Inference, not measurement: every probe put the string first,
-            // so no capture pins a number on the left. Asserted here on the
-            // assumption `+` is symmetric in which side renders.
-            (r#"main() { return 5 + " PROBE"; }"#, "5 PROBE"),
-        ];
-        for (src, want) in cases {
-            let (v, _, mut vm) = run(src);
-            let Value::String(a) = v else {
-                panic!("{src} did not produce a string: {v:?}");
-            };
-            assert_eq!(vm.interner_mut().resolve(a), want, "{src}");
-        }
-        assert!(matches!(
-            run_err(r#"main() { return "PROBE " + undefined; }"#),
-            ErrorKind::BadType(_)
-        ));
-    }
-
-    /// Equality is neither structural nor numeric: a number compared with a
-    /// string is rendered and matched textually, and `undefined` against
-    /// anything else is fatal (`# probe_cmp`, `# probe_cmp_mixed`,
-    /// `# probe_cmp_coerce`).
-    #[test]
-    fn equality_renders_a_number_before_comparing_it_with_a_string() {
-        for (src, want) in [
-            ("main() { return 1 == 1.0; }", 1),
-            (r#"main() { return "abc" == "abc"; }"#, 1),
-            (r#"main() { return "ABC" == "abc"; }"#, 0),
-            (r#"main() { return "5" == 5; }"#, 1),
-            (r#"main() { return 5 == "5"; }"#, 1),
-            (r#"main() { return "5.0" == 5; }"#, 0),
-            (r#"main() { return "05" == 5; }"#, 0),
-            (r#"main() { return "abc" == 0; }"#, 0),
-            (r#"main() { return "5" != 5; }"#, 0),
-        ] {
-            let (v, _, _) = run(src);
-            assert_eq!(v, Value::Int(want), "{src}");
-        }
-        assert!(matches!(
-            run_err("main() { return undefined == 0; }"),
-            ErrorKind::BadType(_)
-        ));
-        // Not measured; retail's message names a "pair has unmatching
-        // types", which two `undefined`s are not (research doc §9).
-        let (v, _, _) = run("main() { return undefined == undefined; }");
-        assert_eq!(v, Value::Int(1));
-    }
-
-    #[test]
-    fn integer_division_by_zero_is_a_bad_type_error_not_a_panic() {
-        let ast = crate::parse::parse_file("main() { return 1 / 0; }").unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = TestHost::default();
-        let main = vm.func_ref("test/script", "main");
-        let e = vm.call_now(&mut host, main, None, vec![]).unwrap_err();
-        assert!(matches!(e.kind, ErrorKind::BadType(_)));
-    }
-
-    /// Array keys are case-sensitive on retail: `a["medFire"]` and
-    /// `a["medfire"]` are two entries
-    /// (tests/fixtures/semantics/retail-captures.txt, `# probe_arraykey_case`,
-    /// which reports size 2 and reads 1 and 2 back). Field names are not; see
-    /// `field_access_is_still_case_insensitive`.
-    #[test]
-    fn array_keys_are_case_sensitive_unlike_field_names() {
-        let (v, _, _) =
-            run(r#"main() { a = []; a["medFire"] = 1; a["medfire"] = 2; return a.size; }"#);
-        assert_eq!(v, Value::Int(2));
-        let (v, _, _) =
-            run(r#"main() { a = []; a["medFire"] = 1; a["medfire"] = 2; return a["medFire"]; }"#);
-        assert_eq!(v, Value::Int(1));
-    }
-
-    /// A host builtin (`getentarray`, `spawnstruct`) needs to mint a
-    /// struct/array and populate it from outside the instruction loop, and
-    /// to reach `level`/`game` to notify or read a field/index on them; all
-    /// four go through `Vm::heap`/`heap_mut`/`level`/`game_id`, not through
-    /// crate-internal knowledge of allocation order.
-    #[test]
-    fn a_host_can_allocate_and_populate_a_struct_and_array_and_reach_level_and_game() {
-        let mut vm = Vm::new();
-        let hp = vm.interner_mut().intern_folded("hp");
-        let s = vm.heap_mut().new_struct();
-        vm.heap_mut().set_field(s, hp, Value::Int(3));
-        assert_eq!(vm.heap().get_field(s, hp), Value::Int(3));
-
-        let a = vm.heap_mut().new_array();
-        vm.heap_mut()
-            .set_index(a, crate::heap::ArrayKey::Int(0), Value::Int(9));
-        assert_eq!(
-            vm.heap().get_index(a, crate::heap::ArrayKey::Int(0)),
-            Value::Int(9)
-        );
-
-        let mark = vm.interner_mut().intern_folded("mark");
-        let level_id = match vm.level() {
-            Target::Struct(id) => id,
-            Target::Entity(_) => unreachable!("level is always a struct"),
-        };
-        vm.heap_mut().set_field(level_id, mark, Value::Int(1));
-
-        // `game` is array-typed, not a `Target`; reached through `game_id`.
-        let game_id = vm.game_id();
-        vm.heap_mut()
-            .set_index(game_id, crate::heap::ArrayKey::Int(0), Value::Int(2));
-        assert_eq!(
-            vm.heap().get_index(game_id, crate::heap::ArrayKey::Int(0)),
-            Value::Int(2)
-        );
-    }
-
-    /// A host reads and writes `level` constantly; without this it needs an
-    /// `unreachable!` arm on the `Target` match every time. `game` has no
-    /// `Target` shape to match on at all (array-typed, measured
-    /// `# probe_game`), so `game_id` is reachable directly too.
-    #[test]
-    fn level_and_game_ids_are_reachable_without_matching_on_target() {
-        let mut vm = Vm::new();
-        let f = vm.interner_mut().intern_folded("mark");
-        let id = vm.level_id();
-        vm.heap_mut().set_field(id, f, Value::Int(1));
-        assert_eq!(vm.heap().get_field(vm.level_id(), f), Value::Int(1));
-
-        let k = crate::heap::ArrayKey::Int(0);
-        let game_id = vm.game_id();
-        vm.heap_mut().set_index(game_id, k, Value::Int(9));
-        assert_eq!(vm.heap().get_index(game_id, k), Value::Int(9));
-    }
-
     /// `game[]` across a level boundary (docs/research/cod11-map-cycle.md,
     /// section 1): strings and numbers survive whole, a nested array comes
     /// with them, and an entity handle reads `undefined` on the far side,
@@ -2799,24 +2144,6 @@ pub(crate) mod tests {
             let key = k(cx, "c");
             assert_eq!(cx.get_index(inner, key), Value::Float(0.5));
         });
-    }
-
-    /// An array that holds itself is expressible, and the copy has to stop
-    /// rather than recurse to a stack overflow.
-    #[test]
-    fn a_self_referencing_array_carries_without_recursing_forever() {
-        let mut a = Vm::new();
-        let game = a.game_id();
-        a.with_cx(|cx| {
-            let key = ArrayKey::Str(cx.intern_exact("loop"));
-            cx.set_index(game, key, Value::Array(game));
-        });
-        let carry = a.take_game();
-        let mut b = Vm::new();
-        b.install_game(&carry);
-        let game = b.game_id();
-        let n = b.with_cx(|cx| cx.array_len(game));
-        assert_eq!(n, 1);
     }
 
     /// A struct two fields hold, itself among them, carries as one struct:
@@ -2886,14 +2213,14 @@ pub(crate) mod tests {
     /// nor `scriptUsage` meets a cycle.
     #[test]
     fn an_array_stored_into_itself_stores_its_old_value() {
-        let (v, _, _) = run("main() { a = []; a[0] = a; return isdefined(a[0][0]); }");
+        let (v, _) = run("main() { a = []; a[0] = a; return isdefined(a[0][0]); }");
         assert_eq!(v, Value::Int(0));
-        let (v, _, _) = run("main() { a = []; a[0] = a; return a[0].size; }");
+        let (v, _) = run("main() { a = []; a[0] = a; return a[0].size; }");
         assert_eq!(v, Value::Int(0));
-        let (v, _, _) = run("main() { a = []; a[0] = []; a[0][0] = a; \
+        let (v, _) = run("main() { a = []; a[0] = []; a[0][0] = a; \
              return isdefined(a[0][0][0]) * 10 + isdefined(a[0][0][0][0]); }");
         assert_eq!(v, Value::Int(10));
-        let (v, _, _) = run(r#"main() { game["g"] = game; return isdefined(game["g"]["g"]); }"#);
+        let (v, _) = run(r#"main() { game["g"] = game; return isdefined(game["g"]["g"]); }"#);
         assert_eq!(v, Value::Int(0));
     }
 
@@ -2925,51 +2252,5 @@ pub(crate) mod tests {
             want = 1.0 + 2.0 * (1.0 + want / 2.0);
         }
         assert_eq!(u, 1.0 + 1.0 + want);
-    }
-
-    /// The G1 blocker: a builtin needs to allocate and populate a heap array
-    /// during the call, which `&Interner` could not express (E0499 against the
-    /// `&mut Vm` `run_frame` holds).
-    #[test]
-    fn a_builtin_can_mint_and_populate_an_array_and_the_script_reads_it_back() {
-        struct ArrayHost;
-        impl Host for ArrayHost {
-            fn builtin(
-                &mut self,
-                cx: &mut Cx,
-                _name: Atom,
-                _recv: Option<Target>,
-                _args: &[Value],
-            ) -> Result<Value, ErrorKind> {
-                let a = cx.new_array();
-                let v = cx.intern_exact("hello");
-                cx.set_index(a, ArrayKey::Int(0), Value::String(v));
-                cx.set_index(a, ArrayKey::Int(1), Value::Int(7));
-                Ok(Value::Array(a))
-            }
-            fn get_field(&mut self, _cx: &mut Cx, _e: EntId, _f: Atom) -> Value {
-                Value::Undefined
-            }
-            fn set_field(
-                &mut self,
-                _cx: &mut Cx,
-                _e: EntId,
-                _f: Atom,
-                _v: Value,
-            ) -> Result<(), ErrorKind> {
-                Ok(())
-            }
-            fn roots(&self, _out: &mut Vec<Value>) {}
-        }
-
-        let src = "main() { a = getentarray(\"x\", \"classname\"); return a[1]; }";
-        let mut vm = Vm::new();
-        let ast = crate::parse::parse_file(src).unwrap();
-        let fns = crate::compile::compile_file(&ast, "test", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = ArrayHost;
-        let f = vm.func_ref("test", "main");
-        let out = vm.call_now(&mut host, f, None, Vec::new()).unwrap();
-        assert_eq!(out, Value::Int(7));
     }
 }

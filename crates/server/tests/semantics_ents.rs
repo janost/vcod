@@ -1,63 +1,8 @@
-//! `probe_ents` measures `getEntArray`'s return order, which needs real map
-//! entities, so it runs here rather than in `crates/gsc`: the object model
-//! lives in this crate and the entity lump comes from `vcod-common`.
-//! `crates/gsc/tests/semantics_ab.rs` runs every other probe and asserts
-//! this one is claimed here.
-//!
-//! `probe_delete` is claimed here too, for the same reason: it measures the
-//! deferred-free window with `delete()` and `getEntArray()` on real spawned
-//! entities, which needs this crate's object model. Naming it here also
-//! satisfies `semantics_ab.rs`'s `every_probe_file_and_capture_section_are_paired`
-//! guard, which checks this file's text for the name.
-//!
-//! `probe_vectordot`, `probe_closer` and `probe_math` are claimed here for
-//! the same reason as `probe_cvar` below: they call builtins only this crate
-//! answers.
-//!
-//! `probe_cvar` and `probe_not_string` are claimed here for a different
-//! reason: they call `getCvar`/`setCvar`/`getCvarInt`/`getCvarFloat`/
-//! `getTime`/`randomInt`, which need the real `Cvars` table this crate
-//! owns; `crates/gsc`'s `ProbeHost` answers only `logPrint`/`isDefined` and
-//! must not grow a fake cvar table just to run these two. Unlike
-//! `probe_ents`/`probe_delete`, they need no map data, so they run against
-//! a bare `GameHost::new`.
-//!
-//! `probe_bootstrap` is claimed here for a third reason: it orders the two
-//! `main()`s by reading `game["allies"]`, which only the real
-//! `mp_pavlov.gsc` sets, so its `ScriptSource` has to be the pak-backed one
-//! with the probe overlaid on the gametype path. `crates/gsc`'s
-//! `ProbeSource` stubs every other file out and cannot supply that.
-//!
-//! The seven `probe_stale_*` probes are claimed here for `probe_delete`'s
-//! reason without its map: what a handle reads once `delete()` or
-//! `destroy()` has freed its object needs this crate's object table and its
-//! deferred free, and nothing in them depends on the map's own entities.
-//!
-//! `probe_placespawn` is claimed here: it drops the spawnpoints of all
-//! twelve stock maps, which `placespawn_ab.rs` gates to the bit through
-//! `client-probes/probe_placebits` instead.
-//!
-//! `probe_loadfx_wait` is claimed here for `probe_bootstrap`'s reason: it
-//! loads effects on both sides of `level.initializing`, which only the real
-//! bootstrap sets and clears.
-//!
-//! The `probe_precache_*` probes are claimed here for the same reason, and
-//! so are the `probe_late_*` probes: `probe_late_attach`,
-//! `probe_late_index`, `probe_late_label`, `probe_late_objective`,
-//! `probe_late_player`, `probe_late_setmodel`, `probe_late_setshader`,
-//! `probe_late_settext`, `probe_late_shellshock`, `probe_late_shockspan`,
-//! `probe_late_statusicon` and `probe_late_viewmodel`.
-//!
-//! The `probe_attach_*` probes and `probe_detach_missing` are claimed here
-//! for the object table's attachment slots, and `probe_testclient` for the
-//! client `addTestClient` connects, which `testclient.rs` runs on a whole
-//! server: its spawn reads the map's collision.
-//!
-//! `probe_ents`, `probe_delete`, `probe_bootstrap`, `probe_loadfx_wait`,
-//! the `probe_precache_*` and the `probe_late_*` probes need `COD_DIR`;
-//! without the paks they return early, like every other game-data test in
-//! the workspace. `probe_cvar` and `probe_not_string` need no game data and
-//! always run.
+//! The retail probes that need this crate: real map entities, the object
+//! table, the cvar table, the bootstrap or an engine that ends a level.
+//! `crates/gsc/tests/semantics_ab.rs` runs the others and checks that the
+//! ones it leaves out are named here. A probe on the stock scripts needs
+//! `COD_DIR` and skips without it.
 
 use std::rc::Rc;
 use vcod_common::asset_source::{AssetSource, RawFile};
@@ -90,7 +35,7 @@ impl ScriptSource for ProbeSource {
 
 /// The `# <name>` section of `retail-captures.txt`, parsed with the same
 /// semantics `semantics_ab.rs::captures()` uses (`# name` starts a section,
-/// `PROBE ` lines collect). `retail_probe_died` reads the `PROBE_FATAL`
+/// `PROBE ` lines collect). `retail_probe_fatal` reads the `PROBE_FATAL`
 /// half.
 fn retail_probe_lines(name: &str) -> Vec<String> {
     let text = std::fs::read_to_string("../gsc/tests/fixtures/semantics/retail-captures.txt")
@@ -458,8 +403,8 @@ fn probe_not_string_matches_retail() {
 /// each, the order `probe_delete_matches_retail` uses. The callback goes
 /// through `call_now` first, since that is the path that returns an error
 /// the probe dies on before its first `wait`, and is rerun fresh through
-/// `start_thread` if it suspends. Returns the log and whether a thread died.
-fn run_stale_probe(name: &str, frames: i32) -> (Vec<String>, bool) {
+/// `start_thread` if it suspends. Returns the log and the error a thread died of.
+fn run_stale_probe(name: &str, frames: i32) -> (Vec<String>, Option<String>) {
     let run = |threaded: bool| {
         let (mut vm, main) = install(name);
         let mut host = GameHost::new(
@@ -496,22 +441,18 @@ fn run_stale_probe(name: &str, frames: i32) -> (Vec<String>, bool) {
         (_, Some(vcod_gsc::ErrorKind::SuspendedInImmediateCall)) => run(true),
         r => r,
     };
-    (log, err.is_some())
+    (log, err.map(|e| e.to_string()))
 }
 
-/// Whether retail's section for `name` ends in a `PROBE_FATAL` line.
-fn retail_probe_died(name: &str) -> bool {
+/// The error retail's section for `name` ends on (`PROBE_FATAL`).
+fn retail_probe_fatal(name: &str) -> Option<String> {
     let text = std::fs::read_to_string("../gsc/tests/fixtures/semantics/retail-captures.txt")
         .expect("read retail-captures.txt");
-    let mut in_section = false;
-    for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("# ") {
-            in_section = rest.trim() == name;
-        } else if in_section && line.starts_with("PROBE_FATAL") {
-            return true;
-        }
-    }
-    false
+    text.lines()
+        .skip_while(|l| l.strip_prefix("# ") != Some(name))
+        .skip(1)
+        .take_while(|l| !l.starts_with("# "))
+        .find_map(|l| l.strip_prefix("PROBE_FATAL ").map(str::to_string))
 }
 
 /// A handle outlives its object on retail as a dead entity: live through
@@ -534,7 +475,7 @@ fn probe_stale_handles_match_retail() {
     ] {
         let (ours, died) = run_stale_probe(name, 12);
         assert_eq!(ours, retail_probe_lines(name), "{name}");
-        assert_eq!(died, retail_probe_died(name), "{name}: died");
+        assert_eq!(died, retail_probe_fatal(name), "{name}");
     }
 }
 
@@ -546,7 +487,7 @@ fn a_thread_ends_resuming_into_a_freed_self_as_on_retail() {
     let name = "probe_self_free_hud";
     let (ours, died) = run_stale_probe(name, 40);
     assert_eq!(ours, retail_probe_lines(name));
-    assert!(!died);
+    assert_eq!(died, None);
 }
 
 /// The pak-backed source with one probe overlaid on its gametype path, so
@@ -741,11 +682,7 @@ fn probe_persist_exit_save_matches_retail() {
 /// pak's, so this needs `COD_DIR`.
 #[test]
 fn probe_loadfx_wait_matches_retail() {
-    let Some(ours) = run_initializing_probe("probe_loadfx_wait") else {
-        return;
-    };
-    assert_eq!(ours, retail_probe_lines("probe_loadfx_wait"));
-    assert!(retail_probe_died("probe_loadfx_wait"));
+    assert_probe_dies_as_on_retail("probe_loadfx_wait", false);
 }
 
 /// The `probe_precache_*` family: the other precache builtins around the
@@ -765,11 +702,7 @@ fn probe_precache_wait_matches_retail() {
         "probe_precache_wait_shellshock",
         "probe_precache_wait_string",
     ] {
-        let Some(ours) = run_initializing_probe(name) else {
-            return;
-        };
-        assert_eq!(ours, retail_probe_lines(name), "{name}");
-        assert!(retail_probe_died(name), "{name}");
+        assert_probe_dies_as_on_retail(name, false);
     }
 }
 
@@ -796,12 +729,7 @@ fn probe_late_index_matches_retail() {
         ("probe_late_statusicon", true),
         ("probe_late_viewmodel", true),
     ] {
-        let Some(ours) = run_probe_with(name, player) else {
-            return;
-        };
-        assert_eq!(ours, retail_probe_lines(name), "{name}");
-        let fatal = !matches!(name, "probe_late_index" | "probe_late_player");
-        assert_eq!(retail_probe_died(name), fatal, "{name}");
+        assert_probe_dies_as_on_retail(name, player);
     }
 }
 
@@ -818,24 +746,18 @@ fn probe_attach_matches_retail() {
         "probe_attach_twice_notag",
         "probe_detach_missing",
     ] {
-        let Some(ours) = run_initializing_probe(name) else {
-            return;
-        };
-        assert_eq!(ours, retail_probe_lines(name), "{name}");
-        assert!(retail_probe_died(name), "{name}");
+        assert_probe_dies_as_on_retail(name, false);
     }
 }
 
 /// Runs `name` as mp_pavlov's gametype through the real bootstrap for four
-/// frames and returns its `PROBE` lines; `None` without `COD_DIR`.
-fn run_initializing_probe(name: &str) -> Option<Vec<String>> {
-    run_probe_with(name, false)
-}
-
-/// [`run_initializing_probe`], with a client connecting on the second frame
-/// when `player` is set.
-fn run_probe_with(name: &str, player: bool) -> Option<Vec<String>> {
-    let fs = Rc::new(vcod_common::testing::game_fs_11()?);
+/// frames, a client connecting on the second when `player` is set, and
+/// compares its lines and the error it dies of with retail's.
+fn assert_probe_dies_as_on_retail(name: &str, player: bool) {
+    let Some(fs) = vcod_common::testing::game_fs_11() else {
+        return;
+    };
+    let fs = Rc::new(fs);
     let path = format!("maps/mp/gametypes/{name}");
     let text = std::fs::read_to_string(format!("../gsc/tests/fixtures/semantics/{name}.gsc"))
         .unwrap_or_else(|e| panic!("read {name}.gsc: {e}"));
@@ -865,11 +787,24 @@ fn run_probe_with(name: &str, player: bool) -> Option<Vec<String>> {
         }
         rt.run_frame(frame * 50);
     }
-    Some(
-        rt.script_log()
-            .iter()
-            .filter(|l| l.starts_with("PROBE "))
-            .cloned()
-            .collect(),
-    )
+    let ours: Vec<&String> = rt
+        .script_log()
+        .iter()
+        .filter(|l| l.starts_with("PROBE "))
+        .collect();
+    assert_eq!(
+        ours,
+        retail_probe_lines(name).iter().collect::<Vec<_>>(),
+        "{name}"
+    );
+    let died: Vec<String> = rt
+        .aborts()
+        .iter()
+        .map(|e| {
+            e.split_once(": ")
+                .map_or(e.as_str(), |(_, t)| t)
+                .to_string()
+        })
+        .collect();
+    assert_eq!(died, Vec::from_iter(retail_probe_fatal(name)), "{name}");
 }

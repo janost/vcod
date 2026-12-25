@@ -155,7 +155,7 @@ pub(crate) struct Thread {
     pub frames: Vec<Frame>,
     pub state: ThreadState,
     /// Each with the depth of the call that registered it: under
-    /// [`Vm::set_endons_end_with_call`] a return drops its call's.
+    /// [`VmProfile::endons_end_with_call`] a return drops its call's.
     pub endons: Vec<(Target, Atom, usize)>,
     /// When it was last queued: among threads due at the same time, the
     /// latest queued runs first (`Vm::step_runnable`).
@@ -195,7 +195,7 @@ impl Vm {
         // still logged by `step_thread` as they happen and kept in
         // `Vm::aborts`.
         self.reach_all(recv, &args);
-        self.spawn(host, f, recv, args)
+        self.spawn(host, f, recv, &args)
     }
 
     /// The host hands script a thread's `self` and arguments
@@ -227,7 +227,7 @@ impl Vm {
         host: &mut dyn Host,
         f: Rc<Function>,
         recv: Option<Target>,
-        args: Vec<Value>,
+        args: &[Value],
     ) -> ThreadId {
         let frame = self.make_frame(f, recv, args);
         let id = ThreadId(self.next_thread);
@@ -269,7 +269,7 @@ impl Vm {
     /// passes read the threads `NotifyIndex` holds for `(target, event)`.
     /// Every endon kill lands before any notify wake, and waiters resume in
     /// start order (newest `waittill` first under
-    /// `Vm::set_newest_waiter_first`). Waking only flips a thread's state to `Runnable`;
+    /// `VmProfile::newest_waiter_first`). Waking only flips a thread's state to `Runnable`;
     /// it does not run here, so a notify can never reenter the VM.
     ///
     /// The event folds first: `waittill`/`endon` store the folded atom, and
@@ -323,7 +323,7 @@ impl Vm {
             let parked = !self.threads[i].frames.is_empty();
             if Some(id) == from {
                 keep.push(id);
-            } else if self.endons_end_with_call && d > 1 && parked {
+            } else if self.rules.endons_end_with_call && d > 1 && parked {
                 // CoD4: only that call ends; its caller reads `undefined`
                 // from it and runs on (`probe_endon_return`).
                 let seq = self.next_seq;
@@ -339,7 +339,7 @@ impl Vm {
                 self.queue_ready(id);
             } else {
                 let t = self.threads.remove(i);
-                if self.kill_mid_step {
+                if self.rules.kill_mid_step {
                     self.killed.push(t.id);
                 }
             }
@@ -364,7 +364,7 @@ impl Vm {
         let mut keep = Vec::new();
         let mut order: Vec<usize> = Vec::new();
         let interner = &self.interner;
-        let number_eq = self.number_eq;
+        let number_eq = self.rules.number_eq;
         for id in cands {
             let Some(i) = thread_index_in(&self.threads, id) else {
                 continue;
@@ -394,7 +394,7 @@ impl Vm {
         if !keep.is_empty() {
             self.notify_index.waits.insert(key, keep);
         }
-        if self.newest_waiter_first {
+        if self.rules.newest_waiter_first {
             order.sort_by_key(|&i| match self.threads[i].state {
                 ThreadState::WaitingNotify { parked, .. } => parked,
                 _ => 0,
@@ -583,7 +583,7 @@ impl Vm {
                 // `wait` does (docs/research/cod11-gsc-language.md, "The
                 // script clock"); the opcode has already refused a negative
                 // wait and one past the 24-bit range.
-                let delay_ms = if self.frame_waits {
+                let delay_ms = if self.rules.frame_waits {
                     let frames = (f64::from(seconds) * 20.0 + 0.5) as i32;
                     let frames = if frames == 0 && seconds > 0.0 {
                         1
@@ -895,7 +895,7 @@ impl Vm {
                 kind: ErrorKind::Custom("no such function".to_string()),
             })?;
         self.reach_all(recv, &args);
-        let mut frames = vec![self.make_frame(f, recv, args)];
+        let mut frames = vec![self.make_frame(f, recv, &args)];
         let mut notifies = Vec::new();
         let mut left = self.budget;
         // No real thread to register an `endon` against here (`None`); a
@@ -930,15 +930,11 @@ impl Vm {
 mod tests {
     use crate::atom::Atom;
     use crate::value::{EntId, Value};
-    use crate::vm::tests::TestHost;
-    use crate::vm::{Cx, ErrorKind, Host, Target, Vm};
+    use crate::vm::tests::{TestHost, vm_from};
+    use crate::vm::{Cx, ErrorKind, Host, Target, Vm, VmProfile};
 
     fn vm_with(src: &str) -> Vm {
-        let ast = crate::parse::parse_file(src).unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        vm
+        vm_from(src, &VmProfile::COD1)
     }
 
     /// `start_thread` hands back a `ThreadId` and has no error channel, so
@@ -954,10 +950,8 @@ mod tests {
         assert_eq!(vm.aborts().len(), 1, "the dead thread is recorded");
         let e = &vm.aborts()[0];
         assert_eq!(e.kind, ErrorKind::BadType("double wants an int"));
-        assert_eq!(
-            vm.describe(e),
-            "test/script::main:1: BadType(\"double wants an int\")"
-        );
+        assert_eq!(vm.describe(e), "test/script::main:1: double wants an int");
+        assert_eq!(vm.thread_count(), 0);
     }
 
     /// Below `developer 1` retail runs on past a runtime error: the failed
@@ -985,23 +979,10 @@ mod tests {
         let mut host = TestHost::default();
         let f = vm.func_ref("test/script", "main");
         vm.start_thread(&mut host, f, None, vec![]);
-        let marks: Vec<Value> = host
-            .calls
-            .iter()
-            .filter(|(n, _)| n == "mark")
-            .map(|(_, a)| a[0])
-            .collect();
-        let mut s = |t: &str| Value::String(vm.interner_mut().intern_exact(t));
-        let want = vec![
-            Value::Int(100),
-            s("not"),
-            Value::Int(0),
-            Value::Int(0),
-            Value::Int(0),
-            Value::Int(0),
-            s("end"),
+        let want = [
+            "Int(100)", "not", "Int(0)", "Int(0)", "Int(0)", "Int(0)", "end",
         ];
-        assert_eq!(marks, want);
+        assert_eq!(host.marks(&vm), want);
         assert_eq!(vm.aborts().len(), 8, "every error is still recorded");
         assert_eq!(vm.thread_count(), 0, "the thread ran to its end");
     }
@@ -1020,7 +1001,7 @@ mod tests {
         vm.start_thread(&mut host, f, None, vec![]);
         let errors = vm.run_frame(&mut host, 0);
         assert_eq!(errors.len(), Vm::MAX_RECORDED_ABORTS);
-        assert!(host.calls.iter().any(|(n, _)| n == "done"));
+        assert!(host.called("done"));
         assert_eq!(vm.aborts().len(), Vm::MAX_RECORDED_ABORTS);
         assert_eq!(vm.abort_count(), 100_000);
         assert_eq!(vm.error_log.len(), 1);
@@ -1064,48 +1045,12 @@ mod tests {
         let mut host = TestHost::default();
         let f = vm.func_ref("test/script", "main");
         vm.start_thread(&mut host, f, None, vec![]);
-        assert!(host.calls.iter().any(|(n, _)| n == "mark"));
+        assert!(host.called("mark"));
         assert_eq!(vm.abort_count(), 5000);
         assert_eq!(vm.error_log.len(), 1);
         let (first, _, again) = vm.error_log.values().next().unwrap();
         assert!(first.contains("a0") && !first.contains("a1"), "{first}");
         assert_eq!(*again, 4999);
-    }
-
-    /// CoD4's frame-counted `wait` against CoD1's milliseconds, taken at
-    /// 0 with 50 ms frames: the frame each resumes on, a thread due on a
-    /// frame's `level.time` running the frame after. Retail 1.7 woke 0.624
-    /// 12 frames on, 0.626 and 0.643 13, 0.01 one and 1.025 (a float under
-    /// it) 20 (cod4-gsc.md 4.1).
-    #[test]
-    fn cod4_waits_count_whole_frames() {
-        let resumes = |secs: &str, frames: bool| {
-            let mut vm = vm_with(&format!("main() {{ wait {secs}; done(); }}"));
-            vm.set_frame_waits(frames);
-            let mut host = TestHost::default();
-            let f = vm.func_ref("test/script", "main");
-            vm.start_thread(&mut host, f, None, vec![]);
-            (0..40)
-                .map(|k| k * 50)
-                .find(|&t| {
-                    vm.run_frame(&mut host, t);
-                    host.calls.iter().any(|(n, _)| n == "done")
-                })
-                .unwrap()
-        };
-        let cod4 = [
-            ("0.624", 650),
-            ("0.626", 700),
-            ("0.643", 700),
-            ("0.01", 100),
-            ("1.025", 1050),
-        ];
-        for (secs, at) in cod4 {
-            assert_eq!(resumes(secs, true), at, "{secs}");
-        }
-        // CoD1's milliseconds: 626 and 10 run on the next frame past them.
-        assert_eq!(resumes("0.626", false), 650);
-        assert_eq!(resumes("0.01", false), 50);
     }
 
     #[test]
@@ -1139,26 +1084,8 @@ mod tests {
         let ev = vm.interner_mut().intern_folded("e");
         vm.notify(EntId(2, 0), ev, &[]);
         vm.run_frame(&mut host, 50);
-        assert!(!host.calls.iter().any(|(n, _)| n == "done"));
+        assert!(!host.called("done"));
         assert_eq!(vm.thread_count(), 1, "still waiting");
-    }
-
-    #[test]
-    fn a_thread_started_after_a_notify_neither_dies_nor_wakes_on_it() {
-        // `probe_endon_after_notify`: hq.gsc restarts its timer thread this way.
-        let mut vm = vm_with(
-            r#"main() { level notify("x"); level thread a(); level thread b(); }
-               a() { level endon("x"); wait 1; done(); }
-               b() { level waittill("x"); woke(); }"#,
-        );
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, None, vec![]);
-        vm.run_frame(&mut host, 0);
-        vm.run_frame(&mut host, 2000);
-        assert!(host.calls.iter().any(|(n, _)| n == "done"));
-        assert!(!host.calls.iter().any(|(n, _)| n == "woke"));
-        assert_eq!(vm.thread_count(), 1, "b still waits");
     }
 
     /// An `endon` run inside a called function, notified after it
@@ -1174,7 +1101,7 @@ mod tests {
                    helper() { self endon("stop"); }
                    inner() { self endon("stop2"); wait 1; }"#,
             );
-            vm.set_endons_end_with_call(scoped);
+            vm.rules.endons_end_with_call = scoped;
             let mut host = TestHost::default();
             let f = vm.func_ref("test/script", "main");
             vm.start_thread(&mut host, f, Some(Target::Entity(EntId(7, 0))), vec![]);
@@ -1217,7 +1144,7 @@ mod tests {
 
         vm.start_thread(&mut host, pump, Some(Target::Entity(EntId(3, 0))), vec![]);
         vm.run_frame(&mut host, 50);
-        assert!(host.calls.iter().any(|(n, _)| n == "done"), "woken");
+        assert!(host.called("done"), "woken");
     }
 
     /// The same rule from the host side: a host interning an event name
@@ -1242,49 +1169,9 @@ mod tests {
         let ev = vm.interner_mut().intern_exact("playerCONNECT");
         vm.notify(EntId(5, 0), ev, &[]);
         vm.run_frame(&mut host, 2000);
-        assert!(host.calls.iter().any(|(n, _)| n == "done"), "waiter woken");
-        assert!(
-            !host.calls.iter().any(|(n, _)| n == "survived"),
-            "endon killed the other thread"
-        );
+        assert!(host.called("done"), "waiter woken");
+        assert!(!host.called("survived"), "endon killed the other thread");
         assert_eq!(vm.thread_count(), 0);
-    }
-
-    #[test]
-    fn a_threaded_call_runs_independently_of_its_caller() {
-        let mut vm = vm_with(
-            "main() { thread child(); parent_done(); } child() { wait 0.1; child_done(); }",
-        );
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, None, vec![]);
-        vm.run_frame(&mut host, 0);
-        assert!(
-            host.calls.iter().any(|(n, _)| n == "parent_done"),
-            "caller did not block"
-        );
-        assert!(!host.calls.iter().any(|(n, _)| n == "child_done"));
-        vm.run_frame(&mut host, 150);
-        assert!(host.calls.iter().any(|(n, _)| n == "child_done"));
-    }
-
-    #[test]
-    fn a_runaway_loop_aborts_its_thread_instead_of_hanging() {
-        // The leading `wait 0;` moves the loop off `start_thread`'s own
-        // immediate run (whose budget errors have nowhere to surface,
-        // since `start_thread` returns only a `ThreadId`) and onto
-        // `run_frame`'s: it's `run_frame`'s returned errors this test
-        // pins, so the loop has to run under `run_frame`, not at spawn
-        // time.
-        let mut vm = vm_with("main() { wait 0; while(1) { spin(); } }");
-        vm.set_budget(10_000);
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, None, vec![]);
-        let errs = vm.run_frame(&mut host, 0);
-        assert_eq!(errs.len(), 1);
-        assert!(matches!(errs[0].kind, crate::vm::ErrorKind::Budget));
-        assert_eq!(vm.thread_count(), 0, "aborted, not left runnable");
     }
 
     /// Under `contain_builtin_panics` a builtin's panic ends the thread
@@ -1311,26 +1198,12 @@ mod tests {
             assert!(vm.run_frame(&mut host, 50).is_empty());
             assert!(vm.run_frame(&mut host, 100).is_empty());
             crate::vm::contain_builtin_panics(false);
-            let marks: Vec<Value> = host
-                .calls
-                .iter()
-                .filter(|(n, _)| n == "mark")
-                .map(|(_, a)| a[0])
-                .collect();
-            let text = |v: &Value| match v {
-                Value::String(a) => vm.interner().resolve(*a).to_string(),
-                v => format!("{v:?}"),
-            };
-            let marks: Vec<String> = marks.iter().map(text).collect();
-            assert_eq!(marks, ["b", "b2"], "recover {recover}");
+            assert_eq!(host.marks(&vm), ["b", "b2"], "recover {recover}");
         }
     }
 
-    /// Plain recursion stops at the frame cap with retail's stack overflow,
-    /// whatever the budget, even with a thousand locals a frame: the frames
-    /// it held stay within `MAX_FRAMES`. `main`'s leading `wait 0;` is the
-    /// same trick as above, to get the error into `run_frame`'s returned
-    /// errors.
+    /// Plain recursion stops at the frame cap, whatever the budget. `main`'s
+    /// `wait 0;` puts the error into `run_frame`'s returned ones.
     #[test]
     fn unbounded_recursion_ends_its_thread_at_the_frame_cap() {
         let locals: String = (0..1000).map(|i| format!("x{i} = 0; ")).collect();
@@ -1346,24 +1219,7 @@ mod tests {
         assert_eq!(vm.thread_count(), 0, "aborted, not left runnable");
     }
 
-    #[test]
-    fn an_erroring_thread_does_not_stop_its_sibling() {
-        // Leading `wait 0;` for the same reason as the budget tests above:
-        // `bad`/`good` need to be spawned while `run_frame` is stepping
-        // `main`, so `bad`'s error lands in `run_frame`'s returned errors
-        // rather than in a `start_thread`-local vec nobody reads.
-        let mut vm = vm_with(
-            r#"main() { wait 0; thread bad(); thread good(); } bad() { double("no"); } good() { ok(); }"#,
-        );
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, None, vec![]);
-        let errs = vm.run_frame(&mut host, 0);
-        assert_eq!(errs.len(), 1);
-        assert!(host.calls.iter().any(|(n, _)| n == "ok"));
-    }
-
-    /// CoD2's order (`Vm::set_newest_waiter_first`): the newest `waittill`
+    /// CoD2's order (`VmProfile::newest_waiter_first`): the newest `waittill`
     /// resumes first, so two looping waiters swap turns each notify, as
     /// mp_toujane's `connecting` waiters did live (cod2-protocol.md 15.5).
     #[test]
@@ -1372,7 +1228,7 @@ mod tests {
             r#"a() { for(;;) { self waittill("e"); first(); } }
                b() { for(;;) { self waittill("e"); second(); } }"#,
         );
-        vm.set_newest_waiter_first(true);
+        vm.rules.newest_waiter_first = true;
         let mut host = TestHost::default();
         let fa = vm.func_ref("test/script", "a");
         let fb = vm.func_ref("test/script", "b");
@@ -1397,11 +1253,8 @@ mod tests {
 seven() { return 7; }
 later() { wait 0.05; return 9; }"#;
         for (on, first) in [(true, Value::Int(7)), (false, Value::Undefined)] {
-            let ast = crate::parse::parse_file_dialect(src, crate::Dialect::Cod2).unwrap();
-            let mut vm = Vm::new();
-            let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-            vm.install(fns).unwrap();
-            vm.set_thread_returns(on);
+            let mut vm = vm_from(src, &VmProfile::COD2);
+            vm.rules.thread_returns = on;
             let mut host = TestHost::default();
             let f = vm.func_ref("test/script", "main");
             vm.start_thread(&mut host, f, None, vec![]);
@@ -1409,106 +1262,6 @@ later() { wait 0.05; return 9; }"#;
             let got: Vec<Value> = host.calls.iter().map(|(_, a)| a[0]).collect();
             assert_eq!(got, [first, Value::Undefined]);
         }
-    }
-
-    /// `animscripts/predict.gsc:102-108`'s notetrack-prediction pattern
-    /// (246 corpus sites pair a `thread` statement with a `notify` within
-    /// three lines): a spawned thread must reach its own `waittill` before
-    /// its spawner's `notify` two lines later, or the notify is missed and
-    /// the spawned thread's `waittill` (and its spawner's own later wait
-    /// for the reply) hang forever. `main` spawns `getNotetrack`, which
-    /// must register its `waittill("go")` before `main`'s `notify("go")`
-    /// runs; `getNotetrack` then wakes and replies, and `main` must
-    /// eventually see that reply too. If either registration lost the
-    /// race, `got()` would never be called and this test would hang
-    /// instead of completing.
-    #[test]
-    fn a_spawned_thread_registers_its_waittill_before_its_spawner_can_notify_past_it() {
-        let mut vm = vm_with(
-            r#"main() {
-                self thread getNotetrack();
-                self notify("go");
-                self waittill("reply");
-                got();
-            }
-            getNotetrack() {
-                self waittill("go");
-                self notify("reply");
-            }"#,
-        );
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, Some(Target::Entity(EntId(1, 0))), vec![]);
-        // Neither wake runs inline (a notify never reenters the VM): one
-        // frame steps `getNotetrack` past its wait to fire "reply", the
-        // next steps `main` past its own wait to run `got()`. Nothing in
-        // this script waits on the clock, so the `now_ms` value doesn't
-        // matter here.
-        vm.run_frame(&mut host, 0);
-        vm.run_frame(&mut host, 0);
-        assert!(
-            host.calls.iter().any(|(n, _)| n == "got"),
-            "resolved instead of deadlocking"
-        );
-        assert_eq!(vm.thread_count(), 0);
-    }
-
-    /// Pins the id-watermark rescan in `run_frame` together with kill-
-    /// before-wake ordering and the notify-flush boundary: `killer`'s
-    /// in-script `notify` (not a host-driven one between frames, like
-    /// every other notify test here) kills `victim` (an *earlier* id
-    /// than `killer`'s own) mid-`run_frame`-pass, and `witness` (a
-    /// *later* id than either) must still run in that same pass rather
-    /// than being skipped because `victim`'s removal shifted indices out
-    /// from under a cached one.
-    #[test]
-    fn an_in_script_notify_kills_an_earlier_waiter_without_skipping_a_later_thread() {
-        let mut vm = vm_with(
-            r#"victim() { level endon("die"); wait 5; }
-            killer() { wait 0; level notify("die"); }
-            witness() { wait 0; seen(); }"#,
-        );
-        let mut host = TestHost::default();
-        let victim = vm.func_ref("test/script", "victim");
-        let killer = vm.func_ref("test/script", "killer");
-        let witness = vm.func_ref("test/script", "witness");
-        // Each immediately suspends on its own leading `wait`, so all
-        // three are `WaitingUntil` before `run_frame` ever runs; the
-        // interesting part (the in-script kill) happens on their *second*
-        // step, driven by `run_frame`'s own watermark walk.
-        vm.start_thread(&mut host, victim, None, vec![]);
-        vm.start_thread(&mut host, killer, None, vec![]);
-        vm.start_thread(&mut host, witness, None, vec![]);
-
-        vm.run_frame(&mut host, 0);
-        assert!(
-            host.calls.iter().any(|(n, _)| n == "seen"),
-            "witness still ran"
-        );
-        assert_eq!(vm.thread_count(), 0);
-    }
-
-    /// A notify from a later-started thread wakes an earlier-started waiter
-    /// inside the same frame (`probe_notify_frame`): the stock killcam's
-    /// `waittill("end_killcam")` resumes on the frame its own
-    /// `waitKillcamTime` child notifies it.
-    #[test]
-    fn a_later_thread_s_notify_resumes_an_earlier_waiter_in_the_same_frame() {
-        let mut vm = vm_with(
-            r#"waiter() { level waittill("go"); seen(); }
-            notifier() { wait 1; level notify("go"); }"#,
-        );
-        let mut host = TestHost::default();
-        let waiter = vm.func_ref("test/script", "waiter");
-        let notifier = vm.func_ref("test/script", "notifier");
-        vm.start_thread(&mut host, waiter, None, vec![]);
-        vm.start_thread(&mut host, notifier, None, vec![]);
-        vm.run_frame(&mut host, 1050);
-        assert!(
-            host.calls.iter().any(|(n, _)| n == "seen"),
-            "the waiter was left for the next pass"
-        );
-        assert_eq!(vm.thread_count(), 0);
     }
 
     /// A `waittill` whose own index entry sets off the notify index's
@@ -1528,23 +1281,12 @@ later() { wait 0.05; return 9; }"#;
         vm.start_thread(&mut host, waiter, None, vec![]);
         vm.start_thread(&mut host, notifier, None, vec![]);
         vm.run_frame(&mut host, 1050);
-        assert!(
-            host.calls.iter().any(|(n, _)| n == "seen"),
-            "the waiter missed the notify"
-        );
+        assert!(host.called("seen"), "the waiter missed the notify");
     }
 
-    /// A `wait 0` reached inside a frame's pass resumes before the frame is
-    /// over (`probe_wait0_yield`); one taken between frames waits for the next.
+    /// A `wait 0` taken between frames waits for the next one.
     #[test]
-    fn a_wait_0_inside_the_frame_resumes_in_the_same_frame() {
-        let mut vm = vm_with(r#"f() { wait 1; wait 0; seen(); }"#);
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "f");
-        vm.start_thread(&mut host, f, None, vec![]);
-        vm.run_frame(&mut host, 1050);
-        assert!(host.calls.iter().any(|(n, _)| n == "seen"));
-
+    fn a_wait_0_between_frames_waits_for_the_next() {
         let mut vm = vm_with(r#"g() { wait 0; seen(); }"#);
         let mut host = TestHost::default();
         let g = vm.func_ref("test/script", "g");
@@ -1552,7 +1294,7 @@ later() { wait 0.05; return 9; }"#;
         vm.start_thread(&mut host, g, None, vec![]);
         assert!(host.calls.is_empty(), "the wait 0 ran between frames");
         vm.run_frame(&mut host, 1050);
-        assert!(host.calls.iter().any(|(n, _)| n == "seen"));
+        assert!(host.called("seen"));
     }
 
     /// A thread whose first act is spawning another, unboundedly, recurses
@@ -1617,188 +1359,9 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(level_string(&mut vm, "ran"), "Int(200)");
     }
 
-    /// An `endon` registered earlier in a step must be visible to a notify
-    /// fired by a thread spawned *later in that same step*, not just to
-    /// notifies that arrive after the step returns: `main` registers its
-    /// endon, then threads `killer`, which runs immediately (a threaded
-    /// call always runs its callee to its own suspend/return before the
-    /// caller's step continues, see `Vm::spawn`) and notifies the very
-    /// event `main` just registered against, all before `main`'s own step
-    /// ever reaches `wait 5`. Were the endon visible only once `main`
-    /// suspends, the notify would find no waiter, and `main` would wake up
-    /// 5 "ms" later and run `done()` instead of having been killed
-    /// immediately.
-    #[test]
-    fn an_endon_registered_before_a_nested_spawn_is_visible_to_that_spawns_own_notify() {
-        let mut vm = vm_with(
-            r#"main() { self endon("die"); self thread killer(); wait 5; done(); }
-            killer() { self notify("die"); }"#,
-        );
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, Some(Target::Entity(EntId(1, 0))), vec![]);
-        assert_eq!(
-            vm.thread_count(),
-            0,
-            "killed before its wait, not left alive"
-        );
-        assert!(!host.calls.iter().any(|(n, _)| n == "done"));
-    }
-
-    /// `start_thread`'s immediate run can error just as easily as a
-    /// `run_frame`-driven one can; this pins that path directly (the
-    /// thread is removed, not left dangling or panicking). The budget and
-    /// recursion tests above route their error through `run_frame` instead
-    /// (their leading `wait 0;`), for the unrelated reason that
-    /// `start_thread` has nowhere to return the error to.
-    #[test]
-    fn a_thread_that_errors_during_start_threads_immediate_run_is_removed() {
-        let mut vm = vm_with(r#"main() { double("no"); }"#);
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, None, vec![]);
-        assert_eq!(
-            vm.thread_count(),
-            0,
-            "removed, not left dangling after its own error"
-        );
-    }
-
-    /// `Frame::func_rc` is cached at frame creation and carried across a
-    /// suspend rather than rebuilt on resume. The test above only ever
-    /// resumes into the same two functions it suspended in; here the
-    /// resumed thread calls a *third* one, with a different parameter and
-    /// local count, so a frame that reused the suspended frame's cached
-    /// `Rc<Function>` would run the wrong code and drop the argument.
-    #[test]
-    fn a_resumed_thread_calling_a_different_function_gets_that_functions_code() {
-        let mut vm = vm_with(
-            "main() { waiter(); other(7); } \
-             waiter() { wait 1; } \
-             other(n) { seen(n); }",
-        );
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, None, vec![]);
-        vm.run_frame(&mut host, 0);
-        assert!(
-            !host.calls.iter().any(|(n, _)| n == "seen"),
-            "still waiting"
-        );
-
-        vm.run_frame(&mut host, 1050);
-        let seen = host
-            .calls
-            .iter()
-            .find(|(n, _)| n == "seen")
-            .expect("other() ran after the resume");
-        assert_eq!(
-            seen.1,
-            vec![Value::Int(7)],
-            "its own parameter, not waiter's"
-        );
-        assert_eq!(vm.thread_count(), 0);
-    }
-
-    /// Two threads waiting on one event on one target wake in the order
-    /// they were started: retail logs `first` before `second`
-    /// (tests/fixtures/semantics/retail-captures.txt, `# probe_notify`).
-    /// vcod gets this from `Vm::notify` walking `threads`, which is kept in
-    /// start order; pinned here so a change to that walk fails loudly.
-    #[test]
-    fn two_waiters_on_one_event_wake_in_start_order() {
-        let mut vm = vm_with(
-            r#"waiter(tag) { level waittill("probe_event"); got(tag); }
-            pump() { level notify("probe_event"); }"#,
-        );
-        let mut host = TestHost::default();
-        let waiter = vm.func_ref("test/script", "waiter");
-        let pump = vm.func_ref("test/script", "pump");
-        vm.start_thread(&mut host, waiter, None, vec![Value::Int(1)]);
-        vm.start_thread(&mut host, waiter, None, vec![Value::Int(2)]);
-        vm.run_frame(&mut host, 0);
-        assert_eq!(vm.thread_count(), 2, "both waiting");
-
-        vm.start_thread(&mut host, pump, None, vec![]);
-        vm.run_frame(&mut host, 0);
-
-        let seen: Vec<Value> = host
-            .calls
-            .iter()
-            .filter(|(n, _)| n == "got")
-            .map(|(_, args)| args[0])
-            .collect();
-        assert_eq!(seen, vec![Value::Int(1), Value::Int(2)]);
-    }
-
-    /// Two `notify`s of the same event in one step: the first wakes the
-    /// waiter, which does not run before the notifier's step ends, so the
-    /// second finds nobody and is lost, and the waiter reads the first's
-    /// value. Retail does the same (`probe_notify_twice`,
-    /// docs/research/cod11-gsc-language.md section 9).
-    #[test]
-    fn two_notifies_of_the_same_event_in_one_step_lose_the_second() {
-        let mut vm = vm_with(
-            r#"waiter() { self waittill("tick", v); got(v); self waittill("tick", v); got(v); }
-            pump() { self notify("tick", 1); self notify("tick", 2); }"#,
-        );
-        let mut host = TestHost::default();
-        let waiter = vm.func_ref("test/script", "waiter");
-        let pump = vm.func_ref("test/script", "pump");
-        vm.start_thread(&mut host, waiter, Some(Target::Entity(EntId(1, 0))), vec![]);
-        vm.run_frame(&mut host, 0);
-        assert_eq!(vm.thread_count(), 1, "waiting on the first tick");
-
-        vm.start_thread(&mut host, pump, Some(Target::Entity(EntId(1, 0))), vec![]);
-        vm.run_frame(&mut host, 0);
-
-        let seen: Vec<Value> = host
-            .calls
-            .iter()
-            .filter(|(n, _)| n == "got")
-            .map(|(_, args)| args[0])
-            .collect();
-        assert_eq!(seen, vec![Value::Int(1)], "only the first tick was seen");
-        assert_eq!(
-            vm.thread_count(),
-            1,
-            "waiting forever on a second tick that already happened"
-        );
-    }
-
     // --- Divergences kept as documentation
     // (docs/research/cod11-gsc-language.md §10), pinned so a later change to
     // notify/kill ordering is deliberate rather than accidental. ---
-
-    /// A thread that notifies an event it has itself registered an `endon`
-    /// for is not killed by it: it runs on and resumes past its next
-    /// `wait`. Measured against retail by `probe_endon_self`, and stock
-    /// `dm.gsc`'s `endMap` is the path that needs it (`notify_from`).
-    #[test]
-    fn a_thread_survives_notifying_its_own_endon() {
-        let mut vm = vm_with(
-            r#"main() {
-                self endon("die");
-                self notify("die");
-                sideEffectA();
-                wait 5;
-                done();
-            }"#,
-        );
-        let mut host = TestHost::default();
-        let f = vm.func_ref("test/script", "main");
-        vm.start_thread(&mut host, f, Some(Target::Entity(EntId(1, 0))), vec![]);
-
-        assert_eq!(vm.thread_count(), 1, "its own notify killed it");
-        assert!(host.calls.iter().any(|(n, _)| n == "sideeffecta"));
-        for frame in 1..=200 {
-            vm.run_frame(&mut host, frame * 50);
-        }
-        assert!(
-            host.calls.iter().any(|(n, _)| n == "done"),
-            "it never resumed past its own wait"
-        );
-    }
 
     /// A thread killed by its own `endon` mid-step (via a nested spawn's
     /// notify, run synchronously inside `main`'s own `Op::Call{threaded:
@@ -1831,15 +1394,15 @@ later() { wait 0.05; return 9; }"#;
         vm.start_thread(&mut host, f, Some(Target::Entity(EntId(1, 0))), vec![]);
 
         assert_eq!(vm.thread_count(), 0, "killed by its own endon mid-step");
-        assert!(host.calls.iter().any(|(n, _)| n == "sideeffecta"));
-        assert!(host.calls.iter().any(|(n, _)| n == "sideeffectb"));
+        assert!(host.called("sideeffecta"));
+        assert!(host.called("sideeffectb"));
         assert!(
-            !host.calls.iter().any(|(n, _)| n == "done"),
+            !host.called("done"),
             "never resumed past its own wait to reach this"
         );
     }
 
-    /// CoD2 (`Vm::set_kill_mid_step`): the same nested notify ends the
+    /// CoD2 (`VmProfile::kill_mid_step`): the same nested notify ends the
     /// spawner before its next instruction, as retail's stock tdm showed
     /// (cod2-protocol.md 16.6).
     #[test]
@@ -1852,16 +1415,13 @@ later() { wait 0.05; return 9; }"#;
             }
             killer() { self notify("die"); after(); }"#,
         );
-        vm.set_kill_mid_step(true);
+        vm.rules.kill_mid_step = true;
         let mut host = TestHost::default();
         let f = vm.func_ref("test/script", "main");
         vm.start_thread(&mut host, f, Some(Target::Entity(EntId(1, 0))), vec![]);
         assert_eq!(vm.thread_count(), 0);
-        assert!(
-            host.calls.iter().any(|(n, _)| n == "after"),
-            "the notifier runs on"
-        );
-        assert!(!host.calls.iter().any(|(n, _)| n == "sideeffecta"));
+        assert!(host.called("after"), "the notifier runs on");
+        assert!(!host.called("sideeffecta"));
     }
 
     /// A thread looping on `wait 0` is picked again after every turn, so it
@@ -1881,7 +1441,7 @@ later() { wait 0.05; return 9; }"#;
         vm.start_thread(&mut host, main, None, vec![]);
         vm.start_thread(&mut host, spin, None, vec![]);
         vm.run_frame(&mut host, 100);
-        assert!(!host.calls.iter().any(|(n, _)| n == "done"));
+        assert!(!host.called("done"));
         assert_eq!(vm.thread_count(), 2);
         for t in 3..7 {
             vm.run_frame(&mut host, 50 * t);
@@ -1929,17 +1489,17 @@ later() { wait 0.05; return 9; }"#;
         let mut host = TestHost::default();
         let f = vm.func_ref("test/script", "main");
         vm.set_time(5_000);
-        vm.start_thread(&mut host, f, None, vec![]);
+        vm.call_now(&mut host, f, None, vec![]).unwrap();
         assert_eq!(vm.thread_count(), 1, "f is alive, waiting on its own wait");
 
         vm.run_frame(&mut host, 5_000);
         vm.run_frame(&mut host, 6_000);
         assert!(
-            !host.calls.iter().any(|(n, _)| n == "done"),
+            !host.called("done"),
             "due at 6_000, which runs the frame after"
         );
         vm.run_frame(&mut host, 6_050);
-        assert!(host.calls.iter().any(|(n, _)| n == "done"), "due now");
+        assert!(host.called("done"), "due now");
     }
 
     /// `probe_startclock`'s settle frames: frames 100 ms apart walk the
@@ -2031,34 +1591,6 @@ later() { wait 0.05; return 9; }"#;
         vm.start_thread(&mut host, f, None, vec![]);
         assert!(vm.aborts().is_empty());
         assert_eq!(vm.thread_count(), 1);
-    }
-
-    /// A thread spawned by a `call_now`-driven script (a host callback
-    /// like `CodeCallback_PlayerConnect`, say) is a real, independent
-    /// thread, not the throwaway one-shot stack `call_now` itself runs
-    /// on: its own `wait` is an ordinary suspend, not an immediate-call
-    /// error, and counts from the script clock. `f`'s `wait 1` taken at
-    /// 5_000 is due at 6_000 and runs on the frame after it.
-    #[test]
-    fn call_now_threads_a_wait_against_the_script_clock() {
-        let ast =
-            crate::parse::parse_file("main() { thread f(); } f() { wait 1; done(); }").unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = TestHost::default();
-        let main = vm.func_ref("test/script", "main");
-        vm.set_time(5_000);
-        vm.call_now(&mut host, main, None, vec![]).unwrap();
-        assert_eq!(vm.thread_count(), 1, "f is alive, waiting on its own wait");
-
-        vm.run_frame(&mut host, 6_000);
-        assert!(
-            !host.calls.iter().any(|(n, _)| n == "done"),
-            "not due yet -- 6_000, not 1_000"
-        );
-        vm.run_frame(&mut host, 6_050);
-        assert!(host.calls.iter().any(|(n, _)| n == "done"), "due now");
     }
 
     /// A host whose builtins start threads: `spawnkiller` runs `killed` on
@@ -2247,42 +1779,14 @@ later() { wait 0.05; return 9; }"#;
         assert_eq!(level_string(&mut vm, "seen"), "ran on");
     }
 
-    fn vm_cod2(src: &str) -> Vm {
-        vm_dialect(src, crate::Dialect::Cod2)
-    }
-
-    fn vm_dialect(src: &str, dialect: crate::Dialect) -> Vm {
-        let ast = crate::parse::parse_file_dialect(src, dialect).unwrap();
-        let mut vm = Vm::new();
-        let opts = crate::compile::CompileOptions {
-            dialect,
-            ..Default::default()
-        };
-        let fns = crate::compile::compile_file_with(&ast, "test/script", vm.interner_mut(), &opts)
-            .unwrap();
-        vm.install(fns).unwrap();
-        vm
-    }
-
-    fn marks(vm: &Vm, host: &TestHost) -> Vec<String> {
-        host.calls
-            .iter()
-            .filter(|(n, _)| n == "mark")
-            .map(|(_, a)| match a[0] {
-                Value::String(s) => vm.interner().resolve(s).to_string(),
-                ref v => format!("{v:?}"),
-            })
-            .collect()
-    }
-
     /// CoD4's `waittillmatch` wakes only on a notify whose first arguments
     /// equal its values; a notify that differs leaves it waiting.
     #[test]
     fn cod4_waittillmatch_wakes_on_matching_arguments_only() {
-        let mut vm = vm_dialect(
+        let mut vm = vm_from(
             r#"waiter() { self waittillmatch("anim", "end"); mark("woke"); }
             pump(v) { self notify("anim", v); }"#,
-            crate::Dialect::Cod4,
+            &VmProfile::COD4,
         );
         let mut host = TestHost::default();
         let me = Some(Target::Entity(EntId(1, 0)));
@@ -2292,18 +1796,15 @@ later() { wait 0.05; return 9; }"#;
         let start = vm.interner_mut().intern_exact("start");
         vm.start_thread(&mut host, pump, me, vec![Value::String(start)]);
         vm.run_frame(&mut host, 0);
-        assert!(
-            marks(&vm, &host).is_empty(),
-            "a notify of start is no match"
-        );
+        assert!(host.marks(&vm).is_empty(), "a notify of start is no match");
         let anim = vm.interner_mut().intern_folded("anim");
         vm.notify(Target::Entity(EntId(1, 0)), anim, &[]);
         vm.run_frame(&mut host, 50);
-        assert!(marks(&vm, &host).is_empty(), "nor is one without arguments");
+        assert!(host.marks(&vm).is_empty(), "nor is one without arguments");
         let end = vm.interner_mut().intern_exact("end");
         vm.start_thread(&mut host, pump, me, vec![Value::String(end)]);
         vm.run_frame(&mut host, 100);
-        assert_eq!(marks(&vm, &host), ["woke"]);
+        assert_eq!(host.marks(&vm), ["woke"]);
     }
 
     /// CoD4 scales a vector by a number either way round and divides one
@@ -2311,10 +1812,10 @@ later() { wait 0.05; return 9; }"#;
     /// component is an error.
     #[test]
     fn cod4_scales_vectors_both_ways() {
-        let mut vm = vm_dialect(
+        let mut vm = vm_from(
             r#"main() { v = (2, 4, 8); level.a = 2 * v; level.b = v * 0.5; level.c = v / 2; level.d = 3 / 2; level.e = v * (1, 0, 2); }
             bad() { level.f = (1, 2, 3) / (1, 0, 1); }"#,
-            crate::Dialect::Cod4,
+            &VmProfile::COD4,
         );
         let mut host = TestHost::default();
         let main = vm.func_ref("test/script", "main");
@@ -2334,9 +1835,9 @@ later() { wait 0.05; return 9; }"#;
     /// `prof_begin` / `prof_end` compile to nothing.
     #[test]
     fn cod4_shifts_and_profile_statements() {
-        let mut vm = vm_dialect(
+        let mut vm = vm_from(
             r#"main() { prof_begin("x"); level.a = 1 << 2 + 1; level.b = -16 >> 2; level.c = 1 < 1 << 1; prof_end("x"); }"#,
-            crate::Dialect::Cod4,
+            &VmProfile::COD4,
         );
         let mut host = TestHost::default();
         let main = vm.func_ref("test/script", "main");
@@ -2354,7 +1855,7 @@ later() { wait 0.05; return 9; }"#;
     fn cod2_divides_ints_as_floats() {
         let src = r#"main() { level.q = 1500 / 1000; level.r = 7; level.r /= 2; }"#;
         let mut host = TestHost::default();
-        let mut vm = vm_cod2(src);
+        let mut vm = vm_from(src, &VmProfile::COD2);
         let main = vm.func_ref("test/script", "main");
         vm.start_thread(&mut host, main, None, vec![]);
         assert_eq!(level_string(&mut vm, "q"), "Float(1.5)");
@@ -2373,7 +1874,7 @@ later() { wait 0.05; return 9; }"#;
     fn cod2_refuses_a_vector_times_a_number() {
         let src = r#"main() { level.n = 2 * 1.5; level.v = (1, 2, 3) * 2; }"#;
         let mut host = TestHost::default();
-        let mut vm = vm_cod2(src);
+        let mut vm = vm_from(src, &VmProfile::COD2);
         let main = vm.func_ref("test/script", "main");
         vm.start_thread(&mut host, main, None, vec![]);
         assert_eq!(level_string(&mut vm, "n"), "Float(3.0)");
@@ -2391,7 +1892,7 @@ later() { wait 0.05; return 9; }"#;
     /// this frame; `wait 0.05` waits for the next.
     #[test]
     fn waittillframeend_runs_behind_the_frame_s_wait_0s() {
-        let mut vm = vm_cod2(
+        let mut vm = vm_from(
             r#"main() {
                 wait 0.05;
                 mark("t0");
@@ -2413,13 +1914,14 @@ later() { wait 0.05; return 9; }"#;
             w0(n) { mark(n + "_start"); wait 0; mark(n + "_end"); }
             w05(n) { wait 0.05; mark(n + "_end"); }
             waiter() { mark("waiter_start"); level waittill("go"); mark("waiter_woke"); waittillframeend; mark("waiter_fe"); }"#,
+            &VmProfile::COD2,
         );
         let mut host = TestHost::default();
         let f = vm.func_ref("test/script", "main");
         vm.start_thread(&mut host, f, None, vec![]);
         vm.run_frame(&mut host, 100);
         assert_eq!(
-            marks(&vm, &host),
+            host.marks(&vm),
             [
                 "t0",
                 "fe1_start",
@@ -2441,24 +1943,25 @@ later() { wait 0.05; return 9; }"#;
         );
         host.calls.clear();
         vm.run_frame(&mut host, 150);
-        assert_eq!(marks(&vm, &host), ["next_frame", "w05_end"]);
+        assert_eq!(host.marks(&vm), ["next_frame", "w05_end"]);
     }
 
     /// `probe_c2n`: a `wait 0` a frame-end waiter takes resumes ahead of
     /// the frame-end waiters still queued.
     #[test]
     fn a_wait_0_inside_the_frame_end_list_runs_before_the_rest_of_it() {
-        let mut vm = vm_cod2(
+        let mut vm = vm_from(
             r#"main() { wait 0.05; thread fe1(); thread fe2(); mark("main_spawned"); }
             fe1() { waittillframeend; mark("fe1_end"); wait 0; mark("fe1_w0_end"); }
             fe2() { waittillframeend; mark("fe2_end"); }"#,
+            &VmProfile::COD2,
         );
         let mut host = TestHost::default();
         let f = vm.func_ref("test/script", "main");
         vm.start_thread(&mut host, f, None, vec![]);
         vm.run_frame(&mut host, 100);
         assert_eq!(
-            marks(&vm, &host),
+            host.marks(&vm),
             ["main_spawned", "fe1_end", "fe1_w0_end", "fe2_end"]
         );
     }

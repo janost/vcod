@@ -103,47 +103,11 @@ pub struct ConstantDef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SamplerState(pub u8);
 
-/// `_defaultSamplerStateTable[r_textureMode]`: nearest, linear, bilinear,
-/// trilinear, anisotropic.
-pub const DEFAULT_SAMPLER_STATES: [u8; 5] = [1, 2, 6, 10, 11];
-
-/// One entry of `_s_filterTable`: 0 none, 1 point, 2 linear, 3 anisotropic.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Filter {
-    None,
-    Point,
-    Linear,
-    Anisotropic,
-}
-
-impl Filter {
-    fn of(bits: u8) -> Self {
-        match bits & 3 {
-            0 => Self::None,
-            1 => Self::Point,
-            2 => Self::Linear,
-            _ => Self::Anisotropic,
-        }
-    }
-}
-
 impl SamplerState {
-    /// The byte the backend uses: a low nibble of 0 takes the
-    /// `r_textureMode` default ([`DEFAULT_SAMPLER_STATES`]).
-    pub fn resolved(self, default: u8) -> Self {
-        if self.0 & 0xf == 0 {
-            Self(self.0 | default)
-        } else {
-            self
-        }
-    }
-
-    pub fn min_mag(self) -> Filter {
-        Filter::of(self.0)
-    }
-
-    pub fn mip(self) -> Filter {
-        Filter::of(self.0 >> 2)
+    /// Whether the byte names its own filter and no mip filter; a low nibble
+    /// of 0 takes the `r_textureMode` default (2.2).
+    pub fn no_mips(self) -> bool {
+        self.0 & 0xf != 0 && self.0 & 0xc == 0
     }
 
     pub fn clamp_u(self) -> bool {
@@ -152,10 +116,6 @@ impl SamplerState {
 
     pub fn clamp_v(self) -> bool {
         self.0 & 0x20 != 0
-    }
-
-    pub fn clamp_w(self) -> bool {
-        self.0 & 0x40 != 0
     }
 }
 
@@ -445,17 +405,5 @@ pub(crate) mod tests {
         let mut far = sample();
         far[0x38..0x3c].copy_from_slice(&0xffff_fff0u32.to_le_bytes());
         assert!(MaterialFile::parse(&far).is_err());
-    }
-
-    #[test]
-    fn sampler_state_bits() {
-        let s = SamplerState(0x37);
-        assert_eq!(s.min_mag(), Filter::Anisotropic);
-        assert_eq!(s.mip(), Filter::Point);
-        assert!(s.clamp_u() && s.clamp_v() && !s.clamp_w());
-        let d = SamplerState(0x30).resolved(DEFAULT_SAMPLER_STATES[3]);
-        assert_eq!(d, SamplerState(0x3a));
-        assert_eq!((d.min_mag(), d.mip()), (Filter::Linear, Filter::Linear));
-        assert_eq!(SamplerState(0x02).resolved(10), SamplerState(0x02));
     }
 }

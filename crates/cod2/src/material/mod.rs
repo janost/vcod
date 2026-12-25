@@ -1,26 +1,21 @@
 //! CoD2's material chain, raw format layer (docs/research/cod2-materials.md):
 //! the binary material file ([`MaterialFile`]), its technique set
 //! ([`TechniqueSet`], `.techset`), the techniques ([`Technique`], `.tech`),
-//! their statemaps ([`StateMap`], `.sm`), which technique type a pass runs
-//! ([`TechniqueType::lit`], [`TechniqueType::with_fog`]) and the packed image
-//! name rules ([`image_name`]). The dx7 fallback is not read.
+//! their statemaps ([`StateMap`], `.sm`) and which technique type a pass runs
+//! ([`TechniqueType::with_fog`]). The dx7 fallback is not read.
 
 mod file;
-pub mod image_name;
 mod lex;
 mod statemap;
 mod tech;
 mod techset;
 
 pub use file::{
-    ConstantDef, DEFAULT_SAMPLER_STATES, Filter, HEADER_LEN, MaterialFile, SamplerState, StateBits,
-    TextureDef, TextureImage, WaterDef, semantic,
+    ConstantDef, HEADER_LEN, MaterialFile, SamplerState, StateBits, TextureDef, TextureImage,
+    WaterDef, semantic,
 };
 pub use statemap::{GROUP_NAMES, StateMap, StateRule};
-pub use tech::{
-    ArgValue, DEFAULT_CODE_SAMPLERS, Pass, ShaderArg, ShaderRef, StreamDest, StreamSource,
-    Technique, VertexRoute,
-};
+pub use tech::Technique;
 pub use techset::TechniqueSet;
 
 /// `MaterialTechniqueType`, in `Material_TechniqueTypeForName`'s table
@@ -113,20 +108,6 @@ pub enum Fog {
     Exp = 2,
 }
 
-/// What lights a surface in the lit pass, as `RB_RenderDrawSurfList` reads
-/// it off the draw surface (4.1).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lighting {
-    /// A world soup with a lightmap (index other than 0x1f).
-    Lightmap,
-    /// An entity, or a world soup without a lightmap.
-    Lightprobe,
-    /// An entity whose type is 2.
-    Smodel,
-    /// The cached static model list (entity slot 0x7ff).
-    SmodelCached,
-}
-
 impl TechniqueType {
     pub const ALL: [TechniqueType; TECHNIQUE_TYPE_COUNT] = [
         Self::DepthPrepass,
@@ -189,18 +170,6 @@ impl TechniqueType {
             self
         }
     }
-
-    /// The lit pass's type for a draw surface (`R_RenderScene` queues 6,
-    /// `RB_RenderDrawSurfList` picks the family, then adds the fog offset).
-    pub fn lit(lighting: Lighting, fog: Fog) -> Self {
-        let base = match lighting {
-            Lighting::Lightmap => Self::LightmapNoFog,
-            Lighting::Lightprobe => Self::LightprobeNoFog,
-            Lighting::Smodel => Self::LightprobeSmodelNoFog,
-            Lighting::SmodelCached => Self::LightprobeSmodelCachedNoFog,
-        };
-        base.with_fog(fog)
-    }
 }
 
 #[cfg(test)]
@@ -223,16 +192,7 @@ mod tests {
     #[test]
     fn pass_type_selection() {
         use TechniqueType as T;
-        assert_eq!(T::lit(Lighting::Lightmap, Fog::Exp), T::LightmapExpFog);
-        assert_eq!(T::lit(Lighting::Lightprobe, Fog::Off), T::LightprobeNoFog);
-        assert_eq!(
-            T::lit(Lighting::Smodel, Fog::Linear),
-            T::LightprobeSmodelLinearFog
-        );
-        assert_eq!(
-            T::lit(Lighting::SmodelCached, Fog::Exp),
-            T::LightprobeSmodelCachedExpFog
-        );
+        assert_eq!(T::UnlitNoFog.with_fog(Fog::Off), T::UnlitNoFog);
         assert_eq!(T::UnlitNoFog.with_fog(Fog::Linear), T::UnlitLinearFog);
         assert_eq!(T::PointlightNoFog.with_fog(Fog::Exp), T::PointlightExpFog);
         assert_eq!(

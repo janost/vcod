@@ -245,7 +245,7 @@ fn spawns(entities: &str) -> Vec<(Vec3, f32)> {
 }
 
 /// A run, a jump, a crouch, prone, a turn and a back-up from every spawn,
-/// placed, over `cw` (pmove_walk.rs's script): `(fell, stuck, moved)`.
+/// placed, over `cw`: `(fell, stuck, moved)`.
 fn walk(cw: &CollisionWorld, floor: f32, spots: &[(Vec3, f32)]) -> (usize, usize, usize) {
     use vcod_cod2::net::UserCmd2;
     use vcod_cod2::pmove::{self, PlayerState, Rules, button};
