@@ -631,12 +631,12 @@ fn damage_reads_the_dmgtimer_dvars_and_links_the_dead() {
     t.place([(A_SPOT, -90.0), (B_SPOT, -90.0), (IN_ROOM, 90.0)]);
     let mut log = Vec::new();
     for (per_point, max_time, damage, before, pm_type, fatal) in [
-        ("", "", 3, 0, 0, false),
+        ("100", "750", 3, 0, 0, false),
         ("7.5", "400.9", 3, 0, 0, false),
         ("7.5", "400.9", 3, 390, 0, false),
         ("7.5", "400.9", 40, 100, 0, false),
-        ("", "", 40, 0, 1, true),
-        ("", "", 40, 0, 0, true),
+        ("100", "750", 40, 0, 1, true),
+        ("100", "750", 40, 0, 0, true),
     ] {
         let l = t.level();
         l.heal_for_test(A);
@@ -672,8 +672,8 @@ fn damage_reads_the_dmgtimer_dvars_and_links_the_dead() {
         t.run_to(t2);
     }
     let l = t.level();
-    l.rt.host.cvars.set("player_dmgtimer_timePerPoint", "");
-    l.rt.host.cvars.set("player_dmgtimer_maxTime", "");
+    l.rt.host.cvars.set("player_dmgtimer_timePerPoint", "100");
+    l.rt.host.cvars.set("player_dmgtimer_maxTime", "750");
     assert_eq!(
         log,
         [

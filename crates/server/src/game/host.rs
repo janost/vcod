@@ -485,13 +485,16 @@ pub enum SimOp {
         stance: crate::game::turret::TurretStance,
         view: [f32; 3],
     },
-    /// 1.5's `disableWeapon` (true) and `enableWeapon` (false).
+    /// `disableWeapon` (true) and `enableWeapon` (false) of 1.5, UO and CoD2.
     WeaponDisabled(bool),
     /// UO's `viewKick(force, origin)`: damage feedback with no damage.
     ViewKick { force: i32, from: [f32; 3] },
     /// UO's `Scr_Vehicle_Pain` on the driver: feedback for `damage` with
     /// no damage, from `from` (`None`: no direction).
     VehiclePain { damage: i32, from: Option<[f32; 3]> },
+    /// CoD2's `shellShock` on a player with health: the `shellshock` anim
+    /// event.
+    ShellshockAnim,
 }
 
 /// `linkTo` and `unlink` on a client, queued the way `SimOp` is: the link
@@ -795,6 +798,20 @@ impl AtomMemo {
     }
 }
 
+/// What the scripts did to a player that ends with his life: `ClientSpawn`'s
+/// memset takes all of it on every game, so a spawn replaces it whole.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ClientLife {
+    /// `ps.shellshockIndex`, `shellshockTime` and `shellshockDuration`, as
+    /// `shellShock` wrote them. Mirrored into the sim like `viewmodel`.
+    pub shellshock: [i32; 3],
+    /// The level time `pingPlayer`'s compass flash stays until (1.1
+    /// `client+0x2268`, CoD2 +0x283c, CoD4 +0x3108).
+    pub ping_until: i32,
+    /// `freezeControls` on CoD2 (`gclient+0x27b4`) and CoD4 (+0x3080).
+    pub frozen: bool,
+}
+
 /// One client slot's share of the `gclient_t` the script and the engine
 /// both read: what the builtins write and what `Server` mirrors in. A
 /// connect rebuilds it from [`HostClient::default`] (`HostClient::reconnect`).
@@ -809,10 +826,8 @@ pub struct HostClient {
     /// `setViewmodel` stores on the `gclient_t` (object model doc, section
     /// 20). Mirrored into the sim every frame the way `weapons` is.
     pub viewmodel: i32,
-    /// `ps.shellshockIndex`, `shellshockTime` and `shellshockDuration`, as
-    /// `shellShock` wrote them; `ClientSpawn`'s memset clears them. Mirrored
-    /// into the sim like `viewmodel`.
-    pub shellshock: [i32; 3],
+    /// What a spawn ends.
+    pub life: ClientLife,
     /// The ammo arrays ([`AmmoArrays`]).
     pub ammo: AmmoArrays,
     /// Health, authoritative here: the `health` and `maxhealth` accessors on
@@ -830,9 +845,6 @@ pub struct HostClient {
     /// of them: the key of [`crate::game::script::CLIENT_STRING_BUDGET`].
     /// `None` for a client no engine holds (a test's).
     pub addr: Option<std::net::IpAddr>,
-    /// `client+0x2268`: the level time `pingPlayer` holds `eFlags` 0x80000
-    /// until.
-    pub ping_until: i32,
     /// The last usercmd's buttons, mirrored in by `Server` before the frame,
     /// for `useButtonPressed`.
     pub buttons: u8,
@@ -915,13 +927,12 @@ impl Default for HostClient {
         HostClient {
             weapons: Default::default(),
             viewmodel: 0,
-            shellshock: [0; 3],
+            life: ClientLife::default(),
             ammo: AmmoArrays::default(),
             vitals: Vitals::default(),
             roster: None,
             name: String::new(),
             addr: None,
-            ping_until: 0,
             buttons: 0,
             last_cmd: vcod_common::net::msg::NULL_USERCMD,
             no_spectate: 0,
@@ -1708,9 +1719,9 @@ impl GameHost {
 
     /// Every live entity with no client that a blast can damage, in entity
     /// order: the turrets, `takedamage` from `G_SpawnTurret` on (0x5301a),
-    /// with the box it links (combat doc, 14.6), and the linked
-    /// `func_static`s with `takedamage`, with their brush model's box
-    /// (movers doc 21).
+    /// with the box it links (combat doc, 14.6), the linked `func_static`s
+    /// with `takedamage`, with their brush model's box (movers doc 21), and
+    /// what `setTakeDamage` opened, with its brush model's or its link's.
     pub fn blast_entities(&mut self, cx: &mut Cx) -> Vec<crate::game::combat::EntityVictim> {
         let origin = cx.intern_folded("origin");
         let (tmins, tmaxs) = crate::game::turret::TURRET_BOX;
@@ -1720,12 +1731,15 @@ impl GameHost {
                 .into_iter()
                 .map(|id| (id, true)),
         );
-        // A script model is a point (`link_box`), a script brush model its
-        // inline model's box.
-        ids.extend(self.script_takedamage.iter().map(|&id| {
-            let brush = self.ents.get(id).is_some_and(|e| e.brush_model.is_some());
-            (id, brush)
-        }));
+        let opened = self.script_takedamage.iter();
+        ids.extend(
+            opened
+                .filter(|id| !self.turrets.contains_key(id))
+                .map(|&id| {
+                    let brush = self.ents.get(id).is_some_and(|e| e.brush_model.is_some());
+                    (id, brush)
+                }),
+        );
         ids.sort_by_key(|(id, _)| id.0);
         let mut victims: Vec<crate::game::combat::EntityVictim> = ids
             .into_iter()
@@ -1742,8 +1756,13 @@ impl GameHost {
                         vcod_common::collision::Pusher::Model(model)
                     };
                     (lo, hi, Some(pusher))
-                } else {
+                } else if self.turrets.contains_key(&id) {
                     (tmins, tmaxs, None)
+                } else {
+                    // A script model links as a point until `setBounds`.
+                    let link = self.ents.get(id).and_then(|e| e.link);
+                    let (lo, hi) = link.map_or(([0.0; 3], [0.0; 3]), |l| (l.mins, l.maxs));
+                    (lo, hi, None)
                 };
                 Some(crate::game::combat::EntityVictim {
                     id,
@@ -2226,15 +2245,17 @@ impl GameHost {
     }
 
     /// What one victim's `CanDamage` traces meet besides the world and the
-    /// bodies: every script model, and on United Offensive every vehicle's
-    /// hull but the victim's own and one it drives, the victim being the
-    /// traces' pass entity (docs/research/coduo-vehicles.md 13).
+    /// bodies: every script model but the victim, and on United Offensive
+    /// every vehicle's hull but the victim's own and one it drives, the
+    /// victim being the traces' pass entity (docs/research/coduo-vehicles.md
+    /// 13).
     pub fn blast_models(
         &mut self,
         cx: &mut Cx,
         victim: EntId,
     ) -> Vec<crate::game::combat::PlacedModel> {
         let mut out = self.placed_script_models(cx);
+        out.retain(|m| m.id != victim);
         out.extend(
             crate::game::vehicle::placed_models(self, cx)
                 .into_iter()
@@ -3958,6 +3979,75 @@ mod tests {
         );
     }
 
+    /// UO's `CanDamage` on a script model `setTakeDamage` opened: the
+    /// victim is the traces' pass entity, so its own mesh stops no probe and
+    /// another's does, and the probes start at the middle of its link box
+    /// (0x503f8).
+    #[test]
+    fn a_blast_measures_a_script_model_by_its_link_box_and_passes_its_mesh() {
+        use glam::Vec3;
+        let (mut vm, mut host) = fixture();
+        vm.with_cx(|cx| {
+            let model = |host: &mut GameHost, cx: &mut Cx, name: &str| {
+                let e = host.ents.spawn(cx).unwrap();
+                for (field, v) in [("classname", "script_model"), ("model", name)] {
+                    let field = cx.intern_folded(field);
+                    let v = Value::String(cx.intern_exact(v));
+                    host.set_field(cx, e, field, v).unwrap();
+                }
+                let origin = cx.intern_folded("origin");
+                host.set_field(cx, e, origin, Value::Vector([0.0; 3]))
+                    .unwrap();
+                crate::game::spawn::link_script_model(host, cx, e);
+                e
+            };
+            // One face at x 50, its front toward the origin.
+            let face = vcod_common::collision::ModelTri {
+                tri: [
+                    Vec3::new(50.0, -400.0, -400.0),
+                    Vec3::new(50.0, 0.0, 800.0),
+                    Vec3::new(50.0, 400.0, -400.0),
+                ],
+                contents: 1,
+                surface_flags: 0,
+            };
+            let mesh: ModelClip = (vec![face].into(), Vec::new().into());
+            host.xmodel_collision
+                .insert("xmodel/wall".to_string(), Some(mesh));
+            let base = model(&mut host, cx, "xmodel/wall");
+            let bare = model(&mut host, cx, "xmodel/bare");
+            host.script_takedamage.extend([base, bare]);
+            let charge = |host: &mut GameHost,
+                          cx: &mut Cx,
+                          id: EntId,
+                          world: &vcod_common::collision::CollisionWorld,
+                          models: bool| {
+                let mut all = host.blast_entities(cx).into_iter();
+                let v = all.find(|v| v.id == id).unwrap();
+                let at = Vec3::new(100.0, 0.0, 4.0);
+                let models = match models {
+                    true => host.blast_models(cx, id),
+                    false => Vec::new(),
+                };
+                crate::game::combat::Blast::new(at, 200.0, 100.0, 50.0, None, None, "", "")
+                    .entity_damage(&v, Some(world), &models, &[], None)
+            };
+            let open = vcod_common::collision::test_world(&[]);
+            assert_eq!(charge(&mut host, cx, base, &open, true), Some(74));
+            assert_eq!(charge(&mut host, cx, bare, &open, true), None);
+
+            let slab = vcod_common::collision::test_world(&[(
+                Vec3::new(-64.0, -64.0, 10.0),
+                Vec3::new(64.0, 64.0, 20.0),
+            )]);
+            assert_eq!(charge(&mut host, cx, bare, &slab, false), Some(74));
+            let bounds = [[-16.0, -16.0, 0.0], [16.0, 16.0, 56.0]].map(Value::Vector);
+            let recv = Some(Target::Entity(bare));
+            crate::game::builtins::uo::set_bounds(&mut host, cx, recv, &bounds).unwrap();
+            assert_eq!(charge(&mut host, cx, bare, &slab, false), None);
+        });
+    }
+
     /// The workaround cast rounds as `as f32` does, ties and the top included.
     #[test]
     fn u64_to_f32_rounds_as_the_cast() {
@@ -3988,12 +4078,11 @@ mod tests {
         view![
             "weapons": h.clients[s].weapons,
             "viewmodel": h.clients[s].viewmodel,
-            "shellshock": h.clients[s].shellshock,
+            "life": h.clients[s].life,
             "ammo": h.clients[s].ammo,
             "vitals": h.clients[s].vitals,
             "roster": h.clients[s].roster,
             "name": h.clients[s].name,
-            "ping_until": h.clients[s].ping_until,
             "buttons": h.clients[s].buttons,
             "last_cmd": h.clients[s].last_cmd,
             "no_spectate": h.clients[s].no_spectate,
@@ -4043,7 +4132,11 @@ mod tests {
         };
         host.clients[s].weapons.held = 1 << 3;
         host.clients[s].viewmodel = 5;
-        host.clients[s].shellshock = [1, 2, 3];
+        host.clients[s].life = ClientLife {
+            shellshock: [1, 2, 3],
+            ping_until: 9,
+            frozen: true,
+        };
         host.clients[s].ammo.ammo[1] = 30;
         host.clients[s].vitals = Vitals {
             health: 100,
@@ -4056,7 +4149,6 @@ mod tests {
             ..Default::default()
         });
         host.clients[s].name = "a".into();
-        host.clients[s].ping_until = 9;
         host.clients[s].buttons = 7;
         host.clients[s].last_cmd.server_time = 1234;
         host.clients[s].no_spectate = 0x17;

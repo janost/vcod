@@ -128,6 +128,13 @@ impl Cod4Server {
         (self.game.bots.as_mut()).map_or_else(Vec::new, |b| b.driver.test_heard_steps())
     }
 
+    /// Test-facing: how the loop took the routes walked ahead
+    /// (`BotDriver::route_plans`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_route_plans(&self) -> [u32; 6] {
+        (self.game.bots.as_ref()).map_or([0; 6], |b| b.driver.route_plans)
+    }
+
     /// Test-facing: both sides' boards written in every gametype, read or
     /// not (`BotDriver::board_always`).
     #[cfg(any(test, feature = "testing"))]
@@ -239,7 +246,7 @@ impl Cod4Server {
             }
             match self.game.bots.as_ref().and_then(|b| b.graph().cloned()) {
                 Some(g) => g.moving(|| crate::bots::driver::step(self)),
-                None => cod4::moving(|| crate::bots::driver::step(self)),
+                None => crate::nav::cod4::moving(|| crate::bots::driver::step(self)),
             }
         }
         if let Some(b) = self.game.bots.as_mut() {
@@ -1745,8 +1752,9 @@ mod tests {
         for _ in 0..10 {
             let level = sv.game.level.as_mut().unwrap();
             let ps = level.pm_state(taker).unwrap();
-            let short =
-                |a: f32, d: f32| (cod4::cmd_angle(f64::from(a) - f64::from(d)) & 0xffff) as u16;
+            let short = |a: f32, d: f32| {
+                (crate::nav::cod4::cmd_angle(f64::from(a) - f64::from(d)) & 0xffff) as u16
+            };
             let cmd = vcod_cod4::net::clmsg::UserCmd {
                 server_time: level.level_time() + 50,
                 buttons: 0x8,

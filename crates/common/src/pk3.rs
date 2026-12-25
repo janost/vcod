@@ -1,6 +1,5 @@
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
-use std::collections::hash_map::Entry;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -183,11 +182,9 @@ pub struct Pk3Fs {
     // Same with '@' normalized to '_'; BSP material names sometimes spell the
     // '@' surface-type separator as '_'. Consulted when the exact lookup misses.
     alias_index: HashMap<String, (usize, String)>,
-    // Kept open after first read; re-parsing a central directory per entry
-    // dominates when loading ~3000 anims. Reads take &self, hence the lock.
-    // The lock only hands out a clone (shared directory, own cursor), so
-    // reads on several threads inflate side by side.
-    open: Mutex<HashMap<usize, zip::ZipArchive<SharedFile>>>,
+    // Parallel to `archives`, each file held open. A read takes a clone
+    // (shared directory, own cursor), so several threads read side by side.
+    open: Vec<zip::ZipArchive<SharedFile>>,
     // lowercased path -> bytes `read` returns ahead of every archive.
     overlay: HashMap<String, Vec<u8>>,
     /// `--vanilla`: only [`is_vanilla_pak`]s are on the search path.
@@ -446,12 +443,20 @@ pub fn game_name(base: &Path, dir: &Path) -> String {
                 })
                 .collect::<Option<Vec<_>>>()
         });
-    match below {
+    let name = match below {
         Some(parts) => parts.join("/"),
         None => dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default(),
+    };
+    // A copy's `Main/` goes by the engine's own spelling.
+    match ["main", "uo"]
+        .iter()
+        .find(|b| b.eq_ignore_ascii_case(&name))
+    {
+        Some(base) => base.to_string(),
+        None => name,
     }
 }
 
@@ -459,20 +464,25 @@ pub fn game_name(base: &Path, dir: &Path) -> String {
 /// its `localized_*` iwds the same way (`FS_AddGameDirectory`, cod2mp Mac
 /// 1.3 0x34ffe).
 pub fn search_archives(dirs: &[&Path], kind: ArchiveKind) -> Vec<PakInfo> {
+    scan_archives(dirs, kind).unwrap_or_else(|e| {
+        log::error!("{e:#}");
+        Vec::new()
+    })
+}
+
+/// [`search_archives`], failing when the process may open no more files.
+fn scan_archives(dirs: &[&Path], kind: ArchiveKind) -> Result<Vec<PakInfo>> {
     let mut main = Vec::new();
     let mut localized = Vec::new();
     for dir in dirs.iter().rev() {
         let game = game_name(dirs[0], dir);
-        for path in archives_in(dir, kind).unwrap_or_default() {
-            let crcs = match std::fs::File::open(&path)
-                .map_err(anyhow::Error::from)
-                .and_then(|f| crate::pak_checksum::entry_crcs(std::io::BufReader::new(f)))
-            {
-                Ok(c) => c,
-                Err(e) => {
-                    log::warn!("skipping unreadable {} {}: {e}", kind.ext(), path.display());
-                    continue;
-                }
+        let paths = archives_in(dir, kind).unwrap_or_default();
+        let crcs = crate::laps::par_map(&paths, |path| {
+            crate::pak_checksum::entry_crcs(std::io::BufReader::new(File::open(path)?))
+        });
+        for (path, crcs) in paths.into_iter().zip(crcs) {
+            let Some(crcs) = readable(crcs, &path, kind)? else {
+                continue;
             };
             let name = path
                 .file_stem()
@@ -494,7 +504,38 @@ pub fn search_archives(dirs: &[&Path], kind: ArchiveKind) -> Vec<PakInfo> {
         }
     }
     main.extend(localized);
-    main
+    Ok(main)
+}
+
+/// What a read of the archive at `path` gave; `None`, warned about, for one
+/// that does not read (a half-finished download is the usual one), so the
+/// rest still loads. Out of file handles is an error instead: every pak
+/// after it would go missing.
+fn readable<T>(read: Result<T>, path: &Path, kind: ArchiveKind) -> Result<Option<T>> {
+    match read {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if out_of_files(&e) => Err(e).with_context(|| {
+            format!(
+                "cannot open {}: too many files are open. Raise the limit on open files (ulimit -n)",
+                path.display()
+            )
+        }),
+        Err(e) => {
+            log::warn!("skipping unreadable {} {}: {e}", kind.ext(), path.display());
+            Ok(None)
+        }
+    }
+}
+
+/// `EMFILE` or `ENFILE`; `ERROR_TOO_MANY_OPEN_FILES` on Windows.
+fn out_of_files(e: &anyhow::Error) -> bool {
+    let code = e
+        .downcast_ref::<std::io::Error>()
+        .and_then(|e| e.raw_os_error());
+    match cfg!(windows) {
+        true => code == Some(4),
+        false => matches!(code, Some(23 | 24)),
+    }
 }
 
 /// What `--vanilla` keeps of an install whose paks make it `proto`'s
@@ -525,8 +566,7 @@ pub fn base_dirs(base: &Path) -> Vec<PathBuf> {
         .file_name()
         .filter(|n| !n.eq_ignore_ascii_case("main"))
         .and_then(|_| base.parent())
-        .map(|p| p.join("main"))
-        .filter(|m| m.is_dir());
+        .and_then(|root| crate::game_dir::resolve_dir(root, "main"));
     main.into_iter().chain([base.to_path_buf()]).collect()
 }
 
@@ -642,10 +682,6 @@ impl Pk3Fs {
                 crate::game_dir::INSTALL_HINT
             );
         }
-        // the wavelet .iwi tables live only in the install's render DLL
-        if let Some(root) = base.parent() {
-            crate::iwi::load_wavelet_tables(root);
-        }
         let mut dirs = vec![base.to_path_buf()];
         dirs.extend(game.filter(|g| g.is_dir()).map(Path::to_path_buf));
         Self::open_archives(dirs, ServerPaks::default(), stock, ArchiveKind::Iwd)
@@ -666,9 +702,6 @@ impl Pk3Fs {
                 crate::game_dir::INSTALL_HINT
             );
         }
-        if let Some(root) = base.parent() {
-            crate::iwi::load_wavelet_tables(root);
-        }
         let mut dirs = vec![base.to_path_buf()];
         dirs.extend(over.iter().filter(|g| g.is_dir()).cloned());
         Self::open_archives(dirs, lists, false, ArchiveKind::Iwd)
@@ -682,7 +715,7 @@ impl Pk3Fs {
     ) -> Result<Self> {
         let base = dirs.first().cloned().unwrap_or_default();
         let dir_refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
-        let mut paks = search_archives(&dir_refs, kind);
+        let mut paks = scan_archives(&dir_refs, kind)?;
         let rule = match kind {
             _ if vanilla => loose::Rule::Off,
             ArchiveKind::Pk3 => {
@@ -744,25 +777,17 @@ impl Pk3Fs {
         }
         let mut index = HashMap::new();
         let mut alias_index = HashMap::new();
-        // A corrupt pak (a half-finished download is the usual one) is
-        // skipped so the rest still loads; archive indices count the readable ones.
-        let mut readable = Vec::with_capacity(paks.len());
-        for pak in paks {
-            let zip = std::fs::File::open(&pak.path)
-                .map_err(anyhow::Error::from)
-                .and_then(|f| Ok(zip::ZipArchive::new(f)?));
-            let zip = match zip {
-                Ok(z) => z,
-                Err(e) => {
-                    log::warn!(
-                        "skipping unreadable {} {}: {e}",
-                        kind.ext(),
-                        pak.path.display()
-                    );
-                    continue;
-                }
+        let zips = crate::laps::par_map(&paks, |pak| {
+            Ok(zip::ZipArchive::new(SharedFile::open(&pak.path)?)?)
+        });
+        // Archive indices count the readable ones.
+        let mut open = Vec::with_capacity(paks.len());
+        let mut readable_paks = Vec::with_capacity(paks.len());
+        for (pak, zip) in paks.into_iter().zip(zips) {
+            let Some(zip) = readable(zip, &pak.path, kind)? else {
+                continue;
             };
-            let i = readable.len();
+            let i = open.len();
             for name in zip.file_names().flatten() {
                 let key = path_key(&name);
                 if key.contains('@') {
@@ -770,13 +795,15 @@ impl Pk3Fs {
                 }
                 index.insert(key, (i, name.to_string()));
             }
-            readable.push(pak);
+            open.push(zip);
+            readable_paks.push(pak);
         }
-        if readable.is_empty() {
+        let paks = readable_paks;
+        if paks.is_empty() {
             bail!("no readable .{} archives in {}", kind.ext(), base.display());
         }
-        let referenced = readable.iter().map(|_| AtomicBool::new(false)).collect();
-        let pak_dir = readable
+        let referenced = paks.iter().map(|_| AtomicBool::new(false)).collect();
+        let pak_dir = paks
             .iter()
             .map(|p| {
                 let dir = p.path.parent()?;
@@ -786,16 +813,16 @@ impl Pk3Fs {
         let loose = loose::Loose::scan(&dirs, kind.ext(), rule, lists.pure.is_some());
         Ok(Self {
             dirs,
-            archives: readable.iter().map(|p| p.path.clone()).collect(),
+            archives: paks.iter().map(|p| p.path.clone()).collect(),
             pak_dir,
             loose,
-            paks: readable,
+            paks,
             referenced,
             surfs_unflagged: AtomicBool::new(false),
             fake_checksum: AtomicI32::new(0),
             index,
             alias_index,
-            open: Mutex::new(HashMap::new()),
+            open,
             overlay: HashMap::new(),
             vanilla,
             kind,
@@ -979,7 +1006,7 @@ impl Pk3Fs {
             fake_checksum: AtomicI32::new(0),
             index: HashMap::new(),
             alias_index: HashMap::new(),
-            open: Mutex::new(HashMap::new()),
+            open: Vec::new(),
             overlay: HashMap::new(),
             vanilla: false,
             kind: ArchiveKind::Pk3,
@@ -1047,7 +1074,7 @@ impl Pk3Fs {
         }
         // `fs_debug 1`'s line, for diffing what a load reads against retail.
         log::trace!("read {path} from {}", self.paks[ai].qualified_name());
-        let mut zip = self.archive(ai)?;
+        let mut zip = self.archive(ai);
         let f = zip.by_name(entry).ok()?;
         if f.size() > limit {
             log::warn!("{path}: declared size {} exceeds {limit} bytes", f.size());
@@ -1074,7 +1101,7 @@ impl Pk3Fs {
         let mut head = Vec::new();
         match self.hit(&key)? {
             Hit::Pak(ai, entry) => {
-                let mut zip = self.archive(ai)?;
+                let mut zip = self.archive(ai);
                 let f = zip.by_name(entry).ok()?;
                 f.take(len as u64).read_to_end(&mut head).ok()?;
             }
@@ -1097,23 +1124,15 @@ impl Pk3Fs {
         let Hit::Pak(ai, entry) = self.hit(&key)? else {
             return None;
         };
-        let mut zip = self.archive(ai)?;
+        let mut zip = self.archive(ai);
         let f = zip.by_name(entry).ok()?;
         Some(f.size() << 32 | u64::from(f.crc32()))
     }
 
-    /// Archive `ai` off the open cache, its central directory parsed once
-    /// per `Pk3Fs`. A poisoned lock still holds a usable cache; `by_name`
-    /// re-seeks from the central directory.
-    fn archive(&self, ai: usize) -> Option<zip::ZipArchive<SharedFile>> {
-        let mut open = self.open.lock().unwrap_or_else(|e| e.into_inner());
-        match open.entry(ai) {
-            Entry::Occupied(e) => Some(e.get().clone()),
-            Entry::Vacant(e) => {
-                let file = SharedFile::open(&self.archives[ai]).ok()?;
-                Some(e.insert(zip::ZipArchive::new(file).ok()?).clone())
-            }
-        }
+    /// Archive `ai` at a cursor of its own, sharing the open file and the
+    /// parsed central directory.
+    fn archive(&self, ai: usize) -> zip::ZipArchive<SharedFile> {
+        self.open[ai].clone()
     }
 
     /// The lowercased paths a read finds: every pak entry, then the loose
@@ -1183,15 +1202,11 @@ impl Pk3Fs {
                 }
             }
         };
-        // Off the open cache: reparsing every pak's central directory cost
-        // UO's `map_restart` 100 ms (cod11-map-cycle.md 4.9).
         for ai in (0..self.archives.len()).rev() {
             // Each directory's files come after its paks, before the next
             // directory's; the localized paks come after them all.
             loose_above(self.pak_dir[ai].map_or(0, |d| d + 1), &mut add);
-            let Some(zip) = self.archive(ai) else {
-                continue;
-            };
+            let zip = &self.open[ai];
             for i in 0..zip.len() {
                 let Some(Ok(name)) = zip.name_for_index(i) else {
                     continue;
@@ -1331,6 +1346,48 @@ mod tests {
             z.write_all(content.as_bytes()).unwrap();
         }
         z.finish().unwrap();
+    }
+
+    /// An install and a mod copied with other cases: found, searched, and a
+    /// download for the server's spelling lands in the folder that is there.
+    #[test]
+    fn folders_in_another_case_are_found() {
+        use crate::game_dir::{check_install, mod_folder, resolve_ci, spelled};
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path();
+        for (dir, file) in [("Main", "PAK0.PK3"), ("MyMod", "z.pk3")] {
+            std::fs::create_dir(root.join(dir)).unwrap();
+            make_pk3(&root.join(dir), file, &[("a.cfg", dir)]);
+        }
+        check_install(root, crate::game::Game::Cod1, "main", "x").unwrap();
+        let base = spelled(root, "main");
+        assert_eq!(base, "Main");
+        assert_eq!(mod_folder(root, "mymod").unwrap(), "MyMod");
+        let game = resolve_ci(root, Path::new("mymod"));
+        let fs = Pk3Fs::open_search(&root.join(&base), Some(&game), None, false).unwrap();
+        let names: Vec<_> = fs.paks().map(|p| p.qualified_name()).collect();
+        assert_eq!(names, ["MyMod/z", "main/PAK0"]);
+        // a base beside `main/`, as `uo/` is
+        assert_eq!(base_dirs(&game), [root.join("Main"), root.join("MyMod")]);
+        let rel = crate::net::download::safe_rel_path("mymod/new", &["Main", "mymod"]).unwrap();
+        assert_eq!(resolve_ci(root, &rel), root.join("MyMod/new.pk3"));
+        let rel = crate::net::download::safe_rel_path("main/new", &["Main"]).unwrap();
+        assert_eq!(root.join(rel), root.join("Main/new.pk3"));
+    }
+
+    /// Out of file handles ends the open with what to do; a broken pak is
+    /// only left out.
+    #[test]
+    fn a_pak_that_no_file_handle_is_left_for_ends_the_open() {
+        let code = if cfg!(windows) { 4 } else { 24 };
+        let path = Path::new("main/pak3.pk3");
+        let full = std::io::Error::from_raw_os_error(code).into();
+        let e = readable::<()>(Err(full), path, ArchiveKind::Pk3).unwrap_err();
+        let e = e.to_string();
+        assert!(e.contains("pak3.pk3") && e.contains("open files"), "{e}");
+        let broken = std::io::Error::from(std::io::ErrorKind::UnexpectedEof).into();
+        let left_out = readable::<()>(Err(broken), path, ArchiveKind::Pk3).unwrap();
+        assert!(left_out.is_none());
     }
 
     /// A nested mod's paks go by its whole folder below the install root, one

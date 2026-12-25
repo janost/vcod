@@ -4,6 +4,7 @@
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use glam::Vec3;
 use vcod_common::net::msg::UserCmd;
@@ -51,6 +52,10 @@ pub(crate) struct BotDriver {
     /// of them with another body within [`STALL_NEAR`]: the measure of
     /// stalls on a body (`bot_match`, `ship_stalls`).
     pub(crate) edge_stalls: [u32; 2],
+    /// The routes walked ahead that the loop took, and those it walked
+    /// again, by what differed first ([`ROUTE_PLANS`]).
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) route_plans: [u32; 6],
     /// The generation of [`Self::nav`]: [`Self::new_graph`] steps it, and
     /// [`super::posts::Posts`] keeps its surveys only under the one they
     /// were made in.
@@ -354,6 +359,8 @@ impl BotDriver {
             posts,
             nav_background: _,
             edge_stalls: _,
+            #[cfg(any(test, feature = "testing"))]
+                route_plans: _,
             graph: _,
             plans_short: _,
             trials: _,
@@ -463,6 +470,8 @@ impl BotDriver {
             bots: old.bots,
             nav_background: old.nav_background,
             edge_stalls: old.edge_stalls,
+            #[cfg(any(test, feature = "testing"))]
+            route_plans: old.route_plans,
             graph: old.graph,
             trials: old.trials,
             #[cfg(any(test, feature = "testing"))]
@@ -640,7 +649,7 @@ pub(crate) trait BotWorld {
     /// turn on (the `bot_match` digests pin it).
     ///
     /// The route yields to teammates on and off the ladders, pays to share
-    /// a teammate's path (`team::crowd`) and keeps off
+    /// a teammate's path (`team::Mates`) and keeps off
     /// [`Self::blocked_nodes`].
     const YIELDS: bool = true;
     /// With [`Self::YIELDS`] off, the route still pays to share a
@@ -2300,7 +2309,7 @@ fn pass<W: BotWorld>(w: &mut W) {
     let (climbers, standing) = (bodies(true), bodies(false));
     let rested = w.driver().rests.clone();
     // On an objective level each playing bot's path ahead, which its
-    // teammates' plans pay more to share (`team::crowd`).
+    // teammates' plans pay more to share (`team::Mates`).
     let paths: Vec<super::team::TeamPath> = views
         .iter()
         .filter(|(_, v)| v.playing && !v.dead && team_objective(v))
@@ -2323,13 +2332,13 @@ fn pass<W: BotWorld>(w: &mut W) {
         .filter(|(_, v)| v.squad == super::team::Squad::Main)
         .map(|(s, _)| *s)
         .collect();
+    let ways = Arc::new(super::team::Ways::new(paths, main));
     drop(p);
     let p = crate::tick_profile::phase("bots/plans");
     let cx = Shared {
         teams: &teams,
         solo: &solo,
-        paths: &paths,
-        main: &main,
+        ways: &ways,
         climbers: &climbers,
         standing: &standing,
         rounding: &rounding,
@@ -2550,11 +2559,9 @@ fn pass<W: BotWorld>(w: &mut W) {
 }
 
 /// The world traces the tick's lob probes may run before the next bot's
-/// waits a tick: two of the old first-contact probe's worst (20 pitches,
-/// their neighbours, 70 frames), one of the bouncing probe's. Read before
-/// each probe, so the last one may pass it: by 2,125 at most for
-/// [`super::away`]'s fan over 19,956 on three CoD2 maps.
-const LOB_TICK_TRACES: u32 = 8400;
+/// waits a tick: two of the costliest probes seen, or five common ones. Read
+/// before each probe, so the last one may pass it, by one probe.
+const LOB_TICK_TRACES: u32 = 2800;
 
 /// [`BotView::lob`] for the bot in `slot`, when its brain wants one: the
 /// last probe's while it still answers ([`Bot::kept_lob`]), else probed
@@ -4272,13 +4279,12 @@ fn oncoming(
 }
 
 /// What pass 3's loop shares with every bot's route: the team table, the
-/// bots planning alone, the objective paths, the S&D main group, and who
-/// stands on and off the ladders.
+/// bots planning alone, the objective paths with the S&D main group, and
+/// who stands on and off the ladders.
 struct Shared<'a> {
     teams: &'a [i32],
     solo: &'a [usize],
-    paths: &'a [super::team::TeamPath],
-    main: &'a [usize],
+    ways: &'a Arc<super::team::Ways>,
     climbers: &'a [(usize, Vec3, Vec3)],
     standing: &'a [(usize, Vec3, Vec3)],
     /// Where each bot's plan keeps off the bodies in its way, as the pass
@@ -4322,14 +4328,10 @@ struct RouteIn {
     roam_pull: Vec<Pull>,
 }
 
-/// [`RouteIn`] for the bot in `slot`, its view `view`, as its route
-/// starts, its stuck flag taken.
-fn route_in<W: BotWorld>(w: &mut W, slot: usize, view: &BotView, cx: &Shared) -> RouteIn {
-    let stuck = w
-        .driver_mut()
-        .bots
-        .get_mut(&slot)
-        .is_some_and(|b| b.take_stuck());
+/// [`RouteIn`] for the bot in `slot`, its view `view` and its `stuck`
+/// flag: the loop's, which takes the flag, and the worker's ([`plan`]),
+/// which reads it.
+fn route_in<W: BotWorld>(w: &W, slot: usize, view: &BotView, cx: &Shared, stuck: bool) -> RouteIn {
     let d = w.driver();
     let bot = d.bots.get(&slot);
     RouteIn {
@@ -4419,17 +4421,38 @@ struct RoutePlan {
     follower: Follower,
     after: BotView,
     rng: u64,
-    /// The plan budget its search took.
+    /// The plan budget it was walked on, and what its search took of that.
+    had: u32,
     used: u32,
     stalled: Option<bool>,
 }
 
-/// Takes what a walk made ahead used of a full plan budget from what the tick
-/// has left. `false`, with nothing taken, where less is left than a search's
-/// slice ([`crate::nav::PLAN_SLICE`]) or than it used (a run from a frag
-/// takes its own search on top): the walk here could stop short of it.
-fn charge(budget: &mut u32, used: u32) -> bool {
-    let covered = *budget >= used.max(crate::nav::PLAN_SLICE);
+/// What the loop read otherwise than the walk made ahead ([`RoutePlan`]),
+/// so that the bot's route is walked again, in the order it looks.
+#[derive(Clone, Copy)]
+enum Differs {
+    View = 1,
+    Input,
+    Goal,
+    Oncoming,
+    Budget,
+}
+
+/// [`BotDriver::route_plans`]' columns: the plans the loop took, then
+/// [`Differs`].
+#[cfg(any(test, feature = "testing"))]
+pub const ROUTE_PLANS: [&str; 6] = ["taken", "view", "input", "goal", "oncoming", "budget"];
+
+/// Takes what a walk made ahead `used` of the plan budget it `had` from what
+/// the tick has left. `false`, with nothing taken, where the walk here could
+/// end otherwise: a search goes the same way on any budget that covers what
+/// it used, one that used all it had only on as much.
+fn charge(budget: &mut u32, had: u32, used: u32) -> bool {
+    let covered = if used == had {
+        *budget == had
+    } else {
+        *budget >= used.max(1)
+    };
     if covered {
         *budget -= used;
     }
@@ -4451,18 +4474,28 @@ fn route<W: BotWorld>(
     budget: &mut u32,
     planned: Option<RoutePlan>,
 ) {
-    let input = route_in(w, slot, view, cx);
+    let stuck = (w.driver_mut().bots.get_mut(&slot)).is_some_and(|b| b.take_stuck());
+    let input = route_in(w, slot, view, cx, stuck);
     let follower = w.driver_mut().paths.remove(&slot).unwrap_or_default();
     let gave_up = follower.gave_up;
     let d = w.driver();
     let on = || oncoming(&d.bots, &d.paths, slot, cx.standing);
-    let planned = planned.filter(|p| {
-        p.goal == goal
-            && p.input == input
-            && p.view == *view
-            && p.oncoming.as_ref().is_none_or(|o| *o == on())
-            && charge(budget, p.used)
+    let differs = planned.as_ref().and_then(|p| {
+        if p.view != *view {
+            Some(Differs::View)
+        } else if p.input != input {
+            Some(Differs::Input)
+        } else if p.goal != goal {
+            Some(Differs::Goal)
+        } else if p.oncoming.as_ref().is_some_and(|o| *o != on()) {
+            Some(Differs::Oncoming)
+        } else {
+            (p.follower.read_budget && !charge(budget, p.had, p.used)).then_some(Differs::Budget)
+        }
     });
+    #[cfg(any(test, feature = "testing"))]
+    let ahead = planned.is_some();
+    let planned = planned.filter(|_| differs.is_none());
     let (follower, rng, stalled) = match planned {
         Some(p) => {
             *view = p.after;
@@ -4490,6 +4523,10 @@ fn route<W: BotWorld>(
             (follower, rng, stalled)
         }
     };
+    #[cfg(any(test, feature = "testing"))]
+    if ahead {
+        w.driver_mut().route_plans[differs.map_or(0, |d| d as usize)] += 1;
+    }
     if let Some(near) = stalled {
         let tally = &mut w.driver_mut().edge_stalls;
         tally[0] += 1;
@@ -4537,7 +4574,8 @@ fn route_core<W: BotWorld>(
     budget: &mut u32,
     rng: &mut u64,
 ) -> Option<bool> {
-    use super::team::{self, Squad};
+    use super::team::{self, Mates, Squad};
+    follower.read_budget = false;
     let (teams, standing, climbers) = (cx.teams, cx.standing, cx.climbers);
     follower.post = view.guard_post.map(|p| p.at);
     let shared = team_objective(view) && !cx.solo.contains(&slot);
@@ -4547,32 +4585,35 @@ fn route_core<W: BotWorld>(
     let carrier = input.ctf_route
         && spreads
         && matches!(view.uo.as_ref(), Some(super::UoView::Ctf(c)) if c.carrying);
-    let was = std::mem::take(&mut follower.crowd);
-    (follower.crowd, follower.crowd_cost, follower.noise) = match teams.get(slot) {
+    let was = std::mem::take(&mut follower.danger);
+    let mates = |t: i32, main: bool| {
+        Some(Mates {
+            ways: cx.ways.clone(),
+            slot,
+            team: t,
+            main,
+        })
+    };
+    (follower.mates, follower.crowd_cost, follower.noise) = match teams.get(slot) {
         // A `ctf` carrier plans round where his side saw enemies of late,
         // not round his teammates' ways.
-        Some(&t) if carrier => (
-            cx.danger
-                .iter()
-                .find(|d| d.0 == t)
-                .map(|d| d.1.clone())
-                .unwrap_or_default(),
-            crate::nav::DANGER_COST,
-            noise(t),
-        ),
+        Some(&t) if carrier => {
+            if let Some(d) = cx.danger.iter().find(|d| d.0 == t) {
+                follower.danger.clone_from(&d.1);
+            }
+            (None, crate::nav::DANGER_COST, noise(t))
+        }
         // A flanker pays far more on the main group's ways than on its
         // other teammates'.
-        Some(&t) if spreads && squad && view.squad == Squad::Flank => (
-            team::crowd(cx.paths.iter().filter(|p| cx.main.contains(&p.0)), slot, t),
-            crate::nav::FLANK_COST,
-            noise(t),
-        ),
+        Some(&t) if spreads && squad && view.squad == Squad::Flank => {
+            (mates(t, true), crate::nav::FLANK_COST, noise(t))
+        }
         Some(&t) if spreads && shared => (
-            team::crowd(cx.paths, slot, t),
+            mates(t, false),
             crate::nav::CROWD_COST,
             if squad { noise(t) } else { 0 },
         ),
-        _ => (Vec::new(), crate::nav::CROWD_COST, 0),
+        _ => (None, crate::nav::CROWD_COST, 0),
     };
     // A sighting new since the plan on the carrier's way ahead: plan again,
     // at most every [`DANGER_REPLAN`] ticks. Every tick a sighting moved and
@@ -4583,7 +4624,7 @@ fn route_core<W: BotWorld>(
         && follower
             .ahead()
             .map(|(a, b)| (a.min(b), a.max(b)))
-            .any(|e| follower.crowd.binary_search(&e).is_ok() && was.binary_search(&e).is_err())
+            .any(|e| follower.danger.binary_search(&e).is_ok() && was.binary_search(&e).is_err())
     {
         follower.replan();
         follower.danger_wait = DANGER_REPLAN;
@@ -4877,6 +4918,8 @@ struct PlanCx<'a> {
     probes: &'a Probes,
     bodies: &'a [Option<Body>],
     shared: &'a Shared<'a>,
+    /// The plan budget left by the routes walked so far.
+    budget: AtomicU32,
 }
 
 /// Puts `turns`, by slot, in the order the bots take pass 3 in while plans
@@ -4905,7 +4948,7 @@ fn planning<W: BotWorld>(w: &W, n: usize) -> bool {
 }
 
 /// Pass 3's costly parts for every view on the pass's threads
-/// ([`par::map`]), in the views' order, with the cover looks `covers`
+/// ([`par::map`]), given in the views' order, with the cover looks `covers`
 /// pass 2 left them ([`land_covers`]); empty with no graph or world.
 /// Each bot's plan runs its loop turn up to its think over the state the
 /// pass starts with, the game's own hooks left out: the retreat's cover,
@@ -4930,32 +4973,21 @@ fn plan<W: BotWorld>(
         .map_or(0, |s| s + 1)
         .max(shared.teams.len());
     let bodies: Vec<Option<Body>> = (0..slots).map(|s| w.body(s)).collect();
-    let (sid, now) = (w.server_id(), w.now());
-    let ins: Vec<(usize, &BotView, Option<&CoverStep>, RouteIn)> = views
+    type In<'a> = (usize, &'a BotView, Option<&'a CoverStep>, RouteIn);
+    let mut ins: Vec<(usize, In)> = views
         .iter()
         .enumerate()
         .map(|(i, (slot, view))| {
-            let bot = d.bots.get(slot);
-            let input = RouteIn {
-                sid,
-                squad: bot.is_some_and(|b| b.squad),
-                tactics: bot.is_some_and(|b| b.tactics),
-                travel: bot.is_some_and(|b| b.travel && b.team_play),
-                ctf_route: bot.is_some_and(|b| b.ctf_route && b.team_play),
-                stuck: bot.is_some_and(|b| b.stuck),
-                rng: bot.map_or(1, |b| b.rng),
-                blocked: W::YIELDS.then(|| w.blocked_nodes(*slot)),
-                body: bodies[*slot],
-                ps: w.move_ps(*slot),
-                fall_kills: w.fall_kills(*slot),
-                climbing: w.climbing(*slot),
-                keys_off: bot.is_some_and(|b| b.keys_off()),
-                in_throw: bot.is_some_and(|b| b.in_throw()),
-                roam_pull: roam_pull(d, *slot, view, now, shared),
-            };
-            (*slot, view, covers.and_then(|c| c.get(i)), input)
+            let stuck = d.bots.get(slot).is_some_and(|b| b.stuck);
+            let input = route_in(w, *slot, view, shared, stuck);
+            (*slot, (i, view, covers.and_then(|c| c.get(i)), input))
         })
         .collect();
+    // In the loop's order, for each walk to find what the loop will have
+    // left of the budget by its turn, or close to it.
+    if d.plans_short {
+        plan_turns(&mut ins, &d.paths);
+    }
     let gp = crate::tick_profile::phase("plans/gather");
     let (creases, probes) = (d.creases.borrow(), d.probes.borrow());
     let cx = PlanCx {
@@ -4971,12 +5003,18 @@ fn plan<W: BotWorld>(
         probes: &probes,
         bodies: &bodies,
         shared,
+        budget: AtomicU32::new(PLAN_BUDGET),
     };
     drop(gp);
     let _mp = crate::tick_profile::phase("plans/map");
-    par::map(&ins, |(slot, view, cover, input)| {
-        plan_one::<W>(&cx, *slot, view, *cover, input)
-    })
+    let found = par::map(&ins, |(slot, (i, view, cover, input))| {
+        (*i, plan_one::<W>(&cx, *slot, view, *cover, input))
+    });
+    let mut plans: Vec<Plan> = views.iter().map(|_| Plan::default()).collect();
+    for (i, p) in found {
+        plans[i] = p;
+    }
+    plans
 }
 
 /// [`plan`] for the bot in `slot` from its view `view` and its cover look,
@@ -5041,7 +5079,10 @@ fn plan_one<W: BotWorld>(
         let before = view.clone();
         let mut follower = cx.paths.get(&slot).cloned().unwrap_or_default();
         let gave_up = follower.gave_up;
-        let (mut budget, mut rng) = (PLAN_BUDGET, input.rng);
+        // The loop takes the routes walked before this one before it, so it
+        // has no more left by then: with nothing left here, neither searches.
+        let had = cx.budget.load(Ordering::Relaxed);
+        let (mut budget, mut rng) = (had, input.rng);
         let stalled = route_core::<W>(
             input,
             &mut follower,
@@ -5057,6 +5098,9 @@ fn plan_one<W: BotWorld>(
             &mut budget,
             &mut rng,
         );
+        let used = had - budget;
+        let left = |b: u32| b.saturating_sub(used);
+        cx.budget.update(Ordering::Relaxed, Ordering::Relaxed, left);
         plan.route = Some(RoutePlan {
             input: input.clone(),
             view: before,
@@ -5065,7 +5109,8 @@ fn plan_one<W: BotWorld>(
             follower,
             after: view.clone(),
             rng,
-            used: PLAN_BUDGET - budget,
+            had,
+            used,
             stalled,
         });
     }
@@ -6047,19 +6092,20 @@ mod tests {
         assert_eq!(block(true), [1, 2]);
     }
 
-    /// A run from a live frag, with the tick's plan budget nearly spent. Its
-    /// search opens every node in the frag's reach, more than a search's
-    /// slice here, so a walk made ahead may have used more than is left: it
-    /// is walked again on that, and the budget ends spent, not wrapped.
+    /// A walk made ahead on a full plan budget is taken on less wherever the
+    /// walk here ends as it did, and the budget ends spent, not wrapped: a
+    /// run from a frag, whose search opens every node in the frag's reach,
+    /// more than a search's slice here; a plan done in its first slice; one
+    /// that is not. A bot with its path does not read the budget.
     #[test]
-    fn a_run_from_a_frag_never_overdraws_the_plan_budget() {
-        // A row of nodes 0.3 apart, the frag and the bot in its middle.
-        let nodes: Vec<Vec3> = (0..4000)
+    fn a_walk_made_ahead_stands_on_what_it_used() {
+        // A row of nodes 0.3 apart, the frag and the bot well inside it.
+        let nodes: Vec<Vec3> = (0..6000)
             .map(|i| Vec3::new(0.3 * i as f32, 0.0, 0.0))
             .collect();
-        let edges = (0..4000u32)
+        let edges = (0..6000u32)
             .map(|i| [i.wrapping_sub(1), i + 1])
-            .map(|e| e.into_iter().filter(|&n| n < 4000).collect())
+            .map(|e| e.into_iter().filter(|&n| n < 6000).collect())
             .collect();
         let g = NavGraph::from_parts(nodes, edges);
         let foot = Footing {
@@ -6068,25 +6114,43 @@ mod tests {
             on_ladder: false,
             velocity: Vec3::ZERO,
         };
-        let walk = |budget: &mut u32| {
-            let mut f = Follower::default();
-            let goal = Goal::Clear([600.0, 0.0, 0.0]);
-            let at = [601.0, 0.0, 0.0];
-            f.waypoint(&g, None, goal, at, foot, budget, &mut || 0)
+        let walk = |f: &mut Follower, goal, budget: &mut u32| {
+            let way = f.waypoint(&g, None, goal, [601.0, 0.0, 0.0], foot, budget, &mut || 0);
+            (way, f.searching(), f.asked())
         };
-        let mut full = PLAN_BUDGET;
-        let way = walk(&mut full);
-        let used = PLAN_BUDGET - full;
-        assert!(way.is_some() && used > crate::nav::PLAN_SLICE, "{used}");
-        for spent in [0, 1000, PLAN_BUDGET - used, PLAN_BUDGET - used + 1, 1999] {
-            let left = PLAN_BUDGET - spent;
-            let (mut ahead, mut here) = (left, left);
-            assert_eq!(walk(&mut here), way, "{left} left");
-            assert_eq!(here, left.saturating_sub(used));
-            let taken = charge(&mut ahead, used);
-            assert_eq!(ahead, if taken { here } else { left });
-            assert_eq!(taken, used <= left);
+        for (goal, slices, at_once) in [
+            (Goal::Clear([600.0, 0.0, 0.0]), 1.., true),
+            (Goal::To([900.0, 0.0, 0.0]), 0.., true),
+            (Goal::To([1700.0, 0.0, 0.0]), 1.., false),
+        ] {
+            let mut full = PLAN_BUDGET;
+            let mut f = Follower::default();
+            let way = walk(&mut f, goal, &mut full);
+            let used = PLAN_BUDGET - full;
+            assert_eq!(way.0.is_some(), at_once, "{goal:?}");
+            assert!(slices.contains(&(used / crate::nav::PLAN_SLICE)), "{used}");
+            for left in [0, 1, used - 1, used, used + 1, PLAN_BUDGET] {
+                let (mut ahead, mut here) = (left, left);
+                let same = walk(&mut Follower::default(), goal, &mut here) == way;
+                let taken = charge(&mut ahead, PLAN_BUDGET, used);
+                assert_eq!(taken, used <= left, "{goal:?}: {left} left of {used}");
+                assert!(same || !taken, "{goal:?}: {left} left of {used}");
+                assert_eq!(ahead, if taken { here } else { left });
+            }
+            assert!(f.read_budget);
+            f.read_budget = false;
+            if at_once {
+                let on = walk(&mut f.clone(), goal, &mut 0);
+                assert_eq!(walk(&mut f, goal, &mut full), on);
+                assert!(!f.read_budget && on.0.is_some(), "{goal:?}");
+            }
         }
+        // Off the graph a plan costs nothing, but one with nothing left
+        // still waits its turn.
+        assert!(!charge(&mut 0, PLAN_BUDGET, 0) && charge(&mut 1, PLAN_BUDGET, 0));
+        // A walk cut short by what it had stands on that alone.
+        assert!(charge(&mut 0, 0, 0) && !charge(&mut 1, 0, 0));
+        assert!(charge(&mut 700, 700, 700) && !charge(&mut 701, 700, 700));
     }
 
     /// A bot held up by a still teammate between it and its next node
@@ -8388,8 +8452,7 @@ mod tests {
         let cx = Shared {
             teams: &s.teams,
             solo: &[],
-            paths: &[],
-            main: &[],
+            ways: &Arc::default(),
             climbers: &[],
             standing: &[],
             rounding: &[],

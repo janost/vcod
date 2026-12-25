@@ -50,7 +50,7 @@ use cmd::Selector;
 use demo::DemoPlay;
 use events::source_client;
 pub use events::{Fired, angles_at, origin_of, position_at, yaw_at};
-pub use join::{Fetch, localize_drop, localize_refusal, probe};
+pub use join::{Connect, Fetch, localize_drop, localize_refusal, probe};
 use join::{drop_reason, is_map_restart};
 pub use scene::{BodyView, CrosshairHit, Drawn, Scene, VehicleView, Visual, weapon_name};
 
@@ -213,7 +213,7 @@ pub struct Cod4Session {
     ps_ring: Option<Ring>,
     /// The level's weapon defs by number, for the prediction's weapon
     /// half, and the weapon list they were built off.
-    level_defs: Option<(String, Vec<WeaponDef>)>,
+    level_defs: Option<(Arc<[String]>, Vec<WeaponDef>)>,
     /// The last scene's solid entities but our own, which the client-side
     /// rounds meet (`cod4_fx::ShotWorld`).
     pub shot_solids: Vec<Solid>,
@@ -664,7 +664,8 @@ impl Cod4Session {
     pub fn is_talking(&self, client: u32) -> bool {
         if Some(client) == self.own_client() {
             let held = self.input.held(crate::play::input::Action::Talk);
-            return crate::voice::own_talking(held, self.voice_settings().0, self.voice.enabled);
+            let (sv_voice, link) = (self.voice_settings().0, &self.voice);
+            return crate::voice::own_talking(held, sv_voice, link.enabled, link.state);
         }
         self.voice.talking(client, self.now_ms)
     }

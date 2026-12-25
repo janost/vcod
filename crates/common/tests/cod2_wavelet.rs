@@ -52,7 +52,7 @@ fn cod2_wavelet_images_decode() {
         }
         if let Some(dir) = &dump {
             let base = name.rsplit('/').next().unwrap().trim_end_matches(".iwi");
-            let img = iwi.to_image();
+            let img = iwi.into_image();
             let vcod_common::assets::ImageData::Rgba8(rgba) = img.data else {
                 unreachable!()
             };

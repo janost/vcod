@@ -30,6 +30,8 @@
 # Env:
 #   CARGO_WRAP  a command every cargo run goes through, word split (a
 #               memory-capped scope); default none
+#   VCOD_BOT_THREADS  the threads of a bots' pass in the tests; default 1,
+#               because tests run side by side on every core already
 #   DRY=1       print each step's command instead of running it
 #   LOG         where cargo's output goes; default a temp file, kept on a
 #               failure
@@ -93,7 +95,7 @@ run() {
 		echo "$name: env ${envs[*]} ${wrap[*]} cargo $*"
 		return 0
 	fi
-	env "${envs[@]}" "${wrap[@]}" cargo "$@" >> "$log" 2>&1
+	env VCOD_BOT_THREADS="${VCOD_BOT_THREADS:-1}" "${envs[@]}" "${wrap[@]}" cargo "$@" >> "$log" 2>&1
 }
 
 # check <name> <env...> -- <cargo test args...>: a test step held to the

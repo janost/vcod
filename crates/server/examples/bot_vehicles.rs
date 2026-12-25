@@ -257,7 +257,7 @@ fn main() {
     let fs = Rc::new(fs);
     // The nav graphs kept between runs, as `bot_match`'s `NAVCACHE=`.
     if let Some(dir) = std::env::var_os("NAVCACHE").filter(|d| !d.is_empty()) {
-        vcod_server::nav::set_disk_cache_by_sources(dir.into());
+        vcod_server::nav::set_disk_cache_by_sources(dir.into(), vcod_server::nav::TOOLS_BYTES);
     }
     let map = std::env::var("MAP").unwrap_or_else(|_| "mp_cassino".into());
     let bsp = vcod_common::mapworld::find(&*fs, &map).unwrap();

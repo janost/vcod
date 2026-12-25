@@ -185,7 +185,7 @@ pub fn decode_zone_cube(img: &ZoneImage) -> Result<Vec<Vec<Image>>> {
 /// An `.iwi` v6's first face (every level of a DXT one, the largest of a
 /// bitmap one as RGBA).
 pub fn decode_iwi(data: &[u8]) -> Result<Image> {
-    Ok(Iwi::parse_v6(data)?.to_image())
+    Ok(Iwi::parse_v6(data)?.into_image())
 }
 
 /// Where an image's pixels come from: the iwd path `images/<name>.iwi`.

@@ -678,14 +678,21 @@ pub fn load_path_image(fs: &dyn AssetSource, path: &str) -> Image {
 /// ([`DecodedImages::prefetch`]) and on a miss. A taker gets what
 /// [`load_path_image`] would have given and its read marked on the pak as
 /// that read would ([`Pk3Fs::mark_read`]): a path decoded ahead and never
-/// taken leaves no mark, and one taken again (another map's load, while
-/// the client keeps the cache) marks again. A path that failed to read or
-/// decode is not kept, so each taker reads it again and warns as before.
-/// Past [`DECODED_BUDGET`] bytes nothing more is kept: the rest decode on
-/// each take.
+/// taken leaves no mark, and one taken again marks again. The first take of
+/// an image decoded ahead moves it out, so its bytes go with the taker's; a
+/// later one decodes it again and leaves a copy for the rest. A path that
+/// failed to read or decode is not kept, so each taker reads it again and
+/// warns as before. Past [`DECODED_BUDGET`] bytes nothing more is kept: the
+/// rest decode on each take.
 pub struct DecodedImages {
-    images: std::sync::Mutex<HashMap<String, Image>>,
+    images: std::sync::Mutex<HashMap<String, Held>>,
     budget: usize,
+}
+
+/// An image in [`DecodedImages`], and whether its first take moves it out.
+struct Held {
+    img: Image,
+    once: bool,
 }
 
 impl Default for DecodedImages {
@@ -715,18 +722,18 @@ impl DecodedImages {
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Image>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Held>> {
         self.images.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn held_bytes(held: &HashMap<String, Image>) -> usize {
-        held.values().map(image_bytes).sum()
+    fn held_bytes(held: &HashMap<String, Held>) -> usize {
+        held.values().map(|h| image_bytes(&h.img)).sum()
     }
 
-    /// Keeps `img` under `path` while the budget allows.
-    fn keep(&self, held: &mut HashMap<String, Image>, path: String, img: Image) {
-        if Self::held_bytes(held) + image_bytes(&img) <= self.budget {
-            held.insert(path, img);
+    /// Keeps `new` under `path` while the budget allows.
+    fn keep(&self, held: &mut HashMap<String, Held>, path: String, new: Held) {
+        if Self::held_bytes(held) + image_bytes(&new.img) <= self.budget {
+            held.insert(path, new);
         }
     }
 
@@ -753,7 +760,7 @@ impl DecodedImages {
             let mut held = self.lock();
             for (p, img) in paths.iter().zip(images) {
                 if let Some(img) = img {
-                    self.keep(&mut held, p.clone(), img);
+                    self.keep(&mut held, p.clone(), Held { img, once: true });
                 }
             }
         }
@@ -761,19 +768,30 @@ impl DecodedImages {
 
     /// The decoded `path`, its read marked, when held.
     pub fn take(&self, fs: &Pk3Fs, path: &str) -> Option<Image> {
-        let img = self.lock().get(path)?.clone();
+        let img = {
+            let mut held = self.lock();
+            match held.get(path)? {
+                h if h.once => held.remove(path)?.img,
+                h => h.img.clone(),
+            }
+        };
         fs.mark_read(path);
         Some(img)
     }
 
     /// [`load_path_image`] through the cache: held, or read, decoded and
-    /// kept.
+    /// kept for the next takers: a single model upload reads nothing ahead
+    /// and takes its colour map twice.
     pub fn load_path_image(&self, fs: &Pk3Fs, path: &str) -> Image {
         if let Some(img) = self.take(fs, path) {
             return img;
         }
         if let Some(img) = find_image(fs, path, &extension(path), path) {
-            self.keep(&mut self.lock(), path.to_string(), img.clone());
+            let copy = Held {
+                img: img.clone(),
+                once: false,
+            };
+            self.keep(&mut self.lock(), path.to_string(), copy);
             return img;
         }
         log::warn!("no texture found for {path}, using the default image");
@@ -1076,6 +1094,14 @@ mod tests {
         assert!(cache.take(&fs, "c.tga").is_none());
         let c = cache.load_path_image(&fs, "c.tga");
         assert_eq!((c.width, c.height, cache.len()), (4, 4, 2));
+        // one decoded ahead goes with its taker and frees its share, a miss
+        // leaves a copy that stays
+        assert!(cache.take(&fs, "a.tga").is_some());
+        assert!(cache.take(&fs, "a.tga").is_none());
+        assert_eq!(cache.len(), 1);
+        cache.load_path_image(&fs, "c.tga");
+        assert!(cache.take(&fs, "c.tga").is_some());
+        assert!(cache.take(&fs, "c.tga").is_some());
     }
 
     #[test]

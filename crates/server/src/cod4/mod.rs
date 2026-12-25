@@ -438,8 +438,8 @@ impl conn::ConnGame for Cod4Game {
     fn script(e: &mut Cod4Server) -> Option<&mut crate::game::script::ScriptRuntime> {
         e.game.level.as_mut().map(|l| &mut l.rt)
     }
-    fn write_configstring(e: &mut Cod4Server, i: usize, value: &str) {
-        e.write_configstring(i, value);
+    fn configstring_piece(i: usize) -> usize {
+        vcod_common::net::configstring::piece_cod4(i)
     }
     /// `SVC_Status` (0x817661b) and `SV_Serverinfo_f` (0x816c649) read
     /// the dvars, not configstring 0 (cod4-handshake.md 2.1).
@@ -951,36 +951,22 @@ impl Cod4Server {
             .take_modified_flags(flag::ANY_SERVERINFO)
         {
             let info = self.serverinfo();
-            self.set_engine_configstring(0, info);
+            self.set_configstring(0, info);
         }
         if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
             let info = self.systeminfo();
-            self.set_engine_configstring(1, info);
+            self.set_configstring(1, info);
         }
         if self.game.cvars_mut().take_modified_flags(flag::MIRRORED) {
             match mirror::writes(self.game.cvars().mirrored(), &self.core.configstrings) {
                 Ok(w) => {
                     for (i, v) in w {
-                        self.set_engine_configstring(i, v);
+                        self.set_configstring(i, v);
                     }
                 }
                 Err(e) => log::warn!("cod4: {e}"),
             }
         }
-    }
-
-    /// `SV_SetConfigstring` of an engine string: nothing when unchanged,
-    /// else the table and `d <index> <string>` to every client past
-    /// `CS_CONNECTED`.
-    fn set_engine_configstring(&mut self, i: usize, value: String) {
-        if self.core.configstrings[i] == value {
-            return;
-        }
-        if let Some(sent) = self.core.sent_configstrings.get_mut(i) {
-            sent.clone_from(&value);
-        }
-        self.send_to_all(&format!("d {i} {value}"));
-        self.core.configstrings[i] = value;
     }
 
     /// `Dvar_InfoString(0x404)` over the live dvars: configstring 0,
@@ -1473,20 +1459,6 @@ impl Cod4Server {
         self.flush_game_commands();
     }
 
-    /// `SV_SetConfigstring` of a game write: the table and `d <index>
-    /// <string>` to every client past `CS_CONNECTED`. 0 and 1 are the
-    /// engine's.
-    fn write_configstring(&mut self, i: usize, value: &str) {
-        if i < 2 || i >= self.core.configstrings.len() || self.core.configstrings[i] == value {
-            return;
-        }
-        self.core.configstrings[i] = value.to_string();
-        if let Some(sent) = self.core.sent_configstrings.get_mut(i) {
-            *sent = value.to_string();
-        }
-        self.send_to_all(&format!("d {i} {value}"));
-    }
-
     /// `SV_UserMove` (0x8172560): the delta base and ping, a primed client
     /// into the world with its first cmd as the last thought, the pure check (0x81727b8: no `cp` drops with
     /// `EXE_CANNOTVALIDATEPURECLIENT`, a failed one `EXE_UNPURECLIENTDETECTED`,
@@ -1680,22 +1652,6 @@ impl Cod4Server {
                     }
                 }
             }
-        }
-    }
-
-    /// Every changed configstring as `d <index> <string>` to the clients
-    /// holding a table (`SV_SetConfigstring`, Q3's form).
-    fn broadcast_configstrings(&mut self) {
-        let changed: Vec<usize> = (0..self.core.configstrings.len())
-            .filter(|&i| self.core.sent_configstrings.get(i) != Some(&self.core.configstrings[i]))
-            .collect();
-        if changed.is_empty() {
-            return;
-        }
-        self.core.sent_configstrings = self.core.configstrings.clone();
-        for i in changed {
-            let cmd = format!("d {i} {}", self.core.configstrings[i]);
-            self.send_to_all(&cmd);
         }
     }
 
@@ -2223,6 +2179,8 @@ mod disconnect_tests;
 #[cfg(test)]
 mod download_tests;
 #[cfg(test)]
+mod dvar_tests;
+#[cfg(test)]
 mod gamelog_tests;
 #[cfg(test)]
 mod gametype_tests;
@@ -2234,6 +2192,8 @@ mod hardpoint_tests;
 mod join_tests;
 #[cfg(test)]
 mod light_ab;
+#[cfg(test)]
+mod method_tests;
 #[cfg(test)]
 mod mod_tests;
 #[cfg(test)]

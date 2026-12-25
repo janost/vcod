@@ -55,6 +55,7 @@ use super::parse::{Gamestate2, Parsed, Parser, Snapshot2};
 use super::protocol::{CS_LAYOUT_118, CS_WEAPONS};
 use crate::trajectory::{TR_INTERPOLATE, TR_LINEAR_STOP, Trajectory2};
 use vcod_common::net::Msec;
+use vcod_common::net::configstring::ConfigstringJoin;
 use vcod_common::net::protocol::CsRange;
 
 /// One entity of a snapshot.
@@ -186,15 +187,11 @@ impl SnapshotView {
     }
 }
 
-/// The most an `x`..`z` join holds.
-const BIG_JOIN: usize = 8192;
-
 /// The configstring table, kept live.
 #[derive(Clone, Debug, Default)]
 pub struct ConfigStrings {
     strings: Vec<String>,
-    /// An `x` chunk run waiting for its `z`.
-    big: Option<(usize, String)>,
+    join: ConfigstringJoin,
 }
 
 impl ConfigStrings {
@@ -203,7 +200,10 @@ impl ConfigStrings {
         for (&i, s) in &gs.configstrings {
             strings[usize::from(i)] = s.clone();
         }
-        ConfigStrings { strings, big: None }
+        ConfigStrings {
+            strings,
+            ..ConfigStrings::default()
+        }
     }
 
     pub fn get(&self, i: usize) -> &str {
@@ -220,42 +220,9 @@ impl ConfigStrings {
     /// in `x` `y` `z` chunks (cod2-protocol.md 3.4). Returns the slot it
     /// changed; any other command is left alone.
     pub fn apply_command(&mut self, text: &[u8]) -> Option<usize> {
-        let text = super::latin1(text);
-        let letter = text.chars().next()?;
-        if !matches!(letter, 'd' | 'x' | 'y' | 'z') || text.as_bytes().get(1) != Some(&b' ') {
-            return None;
-        }
-        let (idx, val) = text[2..].split_once(' ').unwrap_or((&text[2..], ""));
-        let i: usize = idx.parse().ok()?;
-        if i >= self.strings.len() {
-            return None;
-        }
-        match letter {
-            'd' => {
-                self.strings[i] = val.to_string();
-                Some(i)
-            }
-            'x' => {
-                self.big = Some((i, val.to_string()));
-                None
-            }
-            _ => {
-                let (bi, s) = self.big.as_mut().filter(|(bi, _)| *bi == i)?;
-                s.push_str(val);
-                // vcod's bound, the gamestate's `BIG_INFO_STRING`.
-                if s.len() >= BIG_JOIN {
-                    log::warn!("configstring {i}: chunked update past {BIG_JOIN} bytes");
-                    self.big = None;
-                    return None;
-                }
-                if letter == 'y' {
-                    return None;
-                }
-                let bi = *bi;
-                self.strings[bi] = self.big.take()?.1;
-                Some(bi)
-            }
-        }
+        let (i, val) = self.join.feed(text)?;
+        *self.strings.get_mut(i)? = super::latin1(&val);
+        Some(i)
     }
 
     /// The model of a 1-based `G_ModelIndex` index (`xmodel/...`).
@@ -702,7 +669,7 @@ mod tests {
     fn configstring_updates_and_chunks() {
         let mut cs = ConfigStrings {
             strings: vec![String::new(); 2048],
-            big: None,
+            ..ConfigStrings::default()
         };
         assert_eq!(cs.apply_command(b"d 335 xmodel/prop_barrel"), Some(335));
         assert_eq!(cs.model(1), Some("xmodel/prop_barrel"));
@@ -715,24 +682,6 @@ mod tests {
         assert_eq!(cs.weapon_name(3), None);
         assert_eq!(cs.apply_command(b"v ui_x \"0\""), None);
         assert_eq!(cs.apply_command(b"d 1 "), Some(1));
-        assert_eq!(cs.get(1), "");
-    }
-
-    /// A run of `y` chunks is dropped once it passes 8192 bytes.
-    #[test]
-    fn a_chunked_configstring_is_bounded() {
-        let mut cs = ConfigStrings {
-            strings: vec![String::new(); 2048],
-            big: None,
-        };
-        let piece = format!("y 1 {}", "a".repeat(1000));
-        assert_eq!(cs.apply_command(b"x 1 a"), None);
-        for _ in 0..100 {
-            assert_eq!(cs.apply_command(piece.as_bytes()), None);
-            assert!(cs.big.as_ref().map_or(0, |(_, s)| s.len()) < BIG_JOIN);
-        }
-        assert_eq!(cs.big, None);
-        assert_eq!(cs.apply_command(b"z 1 b"), None);
         assert_eq!(cs.get(1), "");
     }
 
@@ -765,7 +714,7 @@ mod tests {
     fn teleport_bit_and_entering_snap_to_the_newer_state() {
         let cs = ConfigStrings {
             strings: vec![String::new(); 2048],
-            big: None,
+            ..ConfigStrings::default()
         };
         let at = |older: Vec<EntityView>, newer: EntityView| {
             let (a, b) = (snap(1000, older), snap(1050, vec![newer]));

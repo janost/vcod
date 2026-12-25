@@ -247,7 +247,7 @@ impl Server {
         if let Some(rt) = self.game.module.script.as_mut() {
             let until = rt.host.level_time_ms + 3000;
             if let Some(c) = rt.host.clients.get_mut(slot) {
-                c.ping_until = until;
+                c.life.ping_until = until;
             }
         }
     }
@@ -1585,6 +1585,13 @@ plant(zone, origin)
     /// with another body near (`bots::driver::BotDriver::edge_stalls`).
     pub fn bot_edge_stalls(&self) -> [u32; 2] {
         self.game.module.driver.edge_stalls
+    }
+
+    /// Test-facing: how the loop took the routes walked ahead
+    /// (`bots::driver::BotDriver::route_plans`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_route_plans(&self) -> [u32; 6] {
+        self.game.module.driver.route_plans
     }
 
     /// `bot_match`'s still split for `slot`'s bot (`BotDriver::still_why`).

@@ -201,6 +201,23 @@ impl BuiltinSet {
         out
     }
 
+    /// The methods of this version `vm`'s closure calls, sorted.
+    #[cfg(test)]
+    pub fn method_calls(&self, vm: &Vm) -> std::collections::BTreeSet<String> {
+        (vm.functions())
+            .flat_map(|f| f.code.iter())
+            .filter_map(|op| match *op {
+                Op::CallBuiltin {
+                    name,
+                    has_recv: true,
+                    ..
+                } => Some(vm.interner().resolve_folded(name).to_string()),
+                _ => None,
+            })
+            .filter(|n| self.knows(n, true))
+            .collect()
+    }
+
     /// The names this version lists that vcod has no handler for, sorted.
     pub fn unimplemented_calls(&self, vm: &Vm) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
@@ -863,6 +880,39 @@ const METHODS_COD2: &[&str] = &[
     "destroy",
 ];
 
+/// Every stock CoD2 gametype and map script, compiled; `None` without
+/// `COD2_DIR`.
+#[cfg(test)]
+pub(crate) fn stock_cod2_scripts() -> Option<Vm> {
+    let fs = vcod_common::testing::cod2_fs()?;
+    let entries: Vec<String> = fs
+        .list_prefix("maps/mp/")
+        .into_iter()
+        .filter(|p| {
+            p.ends_with(".gsc")
+                && (p.starts_with("maps/mp/mp_") || p.starts_with("maps/mp/gametypes/"))
+        })
+        .map(|p| p.trim_end_matches(".gsc").to_string())
+        .collect();
+    assert!(entries.len() > 20, "{entries:?}");
+    let mut vm = Vm::new();
+    let mut loader = vcod_gsc::Loader::with_dialect(
+        Box::new(crate::game::script::PakScripts::new(
+            std::rc::Rc::new(fs),
+            None,
+        )),
+        vcod_gsc::Dialect::Cod2,
+    );
+    loader.set_builtins(BuiltinSet::cod2().table());
+    for e in &entries {
+        loader
+            .load(&mut vm, e)
+            .unwrap_or_else(|err| panic!("{e}: {err:?}"));
+    }
+    drop(loader);
+    Some(vm)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1052,33 +1102,10 @@ mod tests {
     /// `Dialect::Cod2` against its set. Needs `COD2_DIR`.
     #[test]
     fn cod2_stock_scripts_call_only_cod2_builtins() {
-        use crate::game::script::PakScripts;
-        use std::rc::Rc;
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
+        let Some(vm) = stock_cod2_scripts() else {
             return;
         };
-        let entries: Vec<String> = fs
-            .list_prefix("maps/mp/")
-            .into_iter()
-            .filter(|p| {
-                p.ends_with(".gsc")
-                    && (p.starts_with("maps/mp/mp_") || p.starts_with("maps/mp/gametypes/"))
-            })
-            .map(|p| p.trim_end_matches(".gsc").to_string())
-            .collect();
-        assert!(entries.len() > 20, "{entries:?}");
         let set = BuiltinSet::cod2();
-        let mut vm = Vm::new();
-        let mut loader = vcod_gsc::Loader::with_dialect(
-            Box::new(PakScripts::new(Rc::new(fs), None)),
-            vcod_gsc::Dialect::Cod2,
-        );
-        loader.set_builtins(set.table());
-        for e in &entries {
-            loader
-                .load(&mut vm, e)
-                .unwrap_or_else(|err| panic!("{e}: {err:?}"));
-        }
         let unknown = set.unknown_calls(&vm);
         assert!(unknown.is_empty(), "{unknown:?}");
         // 1.1's set refuses CoD2's own calls.

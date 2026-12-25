@@ -308,7 +308,11 @@ pub fn fs_game(systeminfo: &str) -> Option<String> {
 /// `usermaps`, by the directory its first name opens: a link, or a second
 /// name Windows gives one (`MAIN_S~1`), passes [`fs_game`]'s text.
 fn in_stock_dir(root: &Path, rel: &Path) -> bool {
-    let opened = |name: &Path| crate::install::resolve_ci(root, name).canonicalize().ok();
+    let opened = |name: &Path| {
+        vcod_common::game_dir::resolve_ci(root, name)
+            .canonicalize()
+            .ok()
+    };
     let Some(top) = rel.iter().next().and_then(|top| opened(top.as_ref())) else {
         return false;
     };
@@ -365,7 +369,7 @@ pub fn missing_files(
 /// `main/`, the `fs_game` directory and `usermaps/<map>/`, and its
 /// fastfiles' sizes at their referenced paths, each matched case-blind.
 pub fn missing_in(root: &Path, systeminfo: &str, map: Option<&str>) -> Vec<Wanted> {
-    let ci = |rel: &str| crate::install::resolve_ci(root, Path::new(rel));
+    let ci = |rel: &str| vcod_common::game_dir::resolve_ci(root, Path::new(rel));
     let mut dirs = vec![ci("main")];
     dirs.extend(fs_game(systeminfo).map(|g| ci(&g)));
     dirs.extend(map.map(|m| ci(&format!("usermaps/{m}"))));
@@ -376,7 +380,7 @@ pub fn missing_in(root: &Path, systeminfo: &str, map: Option<&str>) -> Vec<Wante
         |sum| held.contains(&sum),
         |name| {
             let rel = confined_rel_path(&format!("{name}.ff"))?;
-            std::fs::metadata(crate::install::resolve_ci(root, &rel))
+            std::fs::metadata(vcod_common::game_dir::resolve_ci(root, &rel))
                 .ok()
                 .map(|m| m.len())
         },
@@ -688,7 +692,7 @@ impl Downloads {
             let why = format!("{} would land in the install's own files", wanted.remote);
             return vec![self.abandon(why)];
         }
-        let mut dest = crate::install::resolve_ci(&self.root, &rel);
+        let mut dest = vcod_common::game_dir::resolve_ci(&self.root, &rel);
         if dest.exists()
             && let Some(sum) = wanted.checksum
         {

@@ -70,6 +70,12 @@ fn invalid_cmd_key(kind: u8) -> Option<&'static str> {
     })
 }
 
+/// The invalid command line's alpha `since` ms after its event, which is
+/// stamped with the newest snapshot's time, up to a frame past the drawn one.
+fn blink_alpha(since: i32) -> f32 {
+    (since.max(0) % INVALID_CMD_BLINK_MS) as f32 / INVALID_CMD_BLINK_MS as f32
+}
+
 /// A hint owner draw's pieces on the 640x480 grid, placed by its item's
 /// alignment: a line with its baseline at `at`, and a picture.
 #[derive(Clone, Debug, PartialEq)]
@@ -340,8 +346,7 @@ impl Cod4Hud {
                 }
                 let t = tr(invalid_cmd_key(kind)?);
                 let mut rgba = it.fore_color;
-                rgba[3] = (now - at).rem_euclid(INVALID_CMD_BLINK_MS) as f32
-                    / INVALID_CMD_BLINK_MS as f32;
+                rgba[3] = blink_alpha(now - at);
                 Some(Hint {
                     at: [x - (width(&t) * 0.5).round(), y],
                     text: t,
@@ -393,5 +398,18 @@ fn draw_hint(l: &Loaded, it: &LayoutItem, h: &Hint, sp: &ScreenPlacement, out: &
         let (rx, rw) = sp.axis(0, x, w, it.align[0]);
         let (ry, rh) = sp.axis(1, y, hh, it.align[1]);
         out.push(quad(rx, ry, rw, rh, h.rgba, tex, false));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The hint fades in from nothing, also on a frame drawn before the
+    /// snapshot its event came in.
+    #[test]
+    fn the_invalid_command_hint_blinks_up_from_nothing() {
+        let at = [-40, 0, 300, 600].map(blink_alpha);
+        assert_eq!(at, [0.0, 0.0, 0.5, 0.0]);
     }
 }

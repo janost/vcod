@@ -994,7 +994,7 @@ mod tests {
             return;
         };
         let fonts = UiFonts::load(&fs).unwrap();
-        let loc = Localized::load(&fs);
+        let loc = Localized::load(&fs, "english");
         let clients = [client(0, "vcodplay", 0), client(1, "other", 0)];
         assert_eq!(board_client(&clients, 1), Some(("other".into(), 0)));
         assert_eq!(board_client(&clients, 2), None);
@@ -1071,7 +1071,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
-        let loc = Localized::load(&fs);
+        let loc = Localized::load(&fs, "english");
         let clients = vec![client(0, "vcodplay", 0), client(3, "^1talker", 0)];
         let draw = |pm_type: u32, voice: VoiceShown| {
             use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;

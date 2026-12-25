@@ -1,8 +1,6 @@
 //! The HUD on a live server: blast and splash overlays, the dpad, the
 //! compass's pings, death icons, perks and the score board.
 
-use vcod_cod4::net::conn::Cp;
-
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
@@ -837,9 +835,9 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
             class: Some(class.into()),
         };
         let us = join("allies", "assault_mp,0");
-        let mut s = Cod4Session::connect(addr, "joiner", Cp::Bare, us).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("joiner", us)).unwrap();
         let them = join("axis", "assault_mp,0");
-        let mut e = Cod4Session::connect(addr, "enemy", Cp::Bare, them).unwrap();
+        let mut e = Cod4Session::connect(addr, Connect::new("enemy", them)).unwrap();
         if let Some(w) = world {
             s.set_world(w.clone());
             e.set_world(w);
@@ -1044,7 +1042,7 @@ fn cod4_live_a_long_board_scrolls_by_the_wheel() {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "joiner", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
         let mut hud = crate::cod4_hud::Cod4Hud::default();
         hud.load(&main, "mp_crash");
         let mut shell = crate::console::shell::Shell::new();

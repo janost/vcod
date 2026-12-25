@@ -265,9 +265,9 @@ pub(crate) const BAS_RUN_SPEED: f32 = 190.0;
 /// A base whose health fell this recently reads as under attack
 /// ([`BasBaseView::hit`]).
 pub(crate) const BAS_HIT_MS: i32 = 15_000;
-/// A rocket's burst counts at a base this near its origin: the base links
-/// as a point with the turret's box round it (`GameHost::blast_entities`),
-/// and the rocket's 256-unit splash falls off from 100 to 10.
+/// A rocket's burst counts at a base this near its origin: the base is a
+/// point to a blast (`GameHost::blast_entities`), and the rocket's 256-unit
+/// splash falls off from 100 to 10.
 pub const BREACH_NEAR: f32 = 64.0;
 /// A rocket is fired at a base from this far at least, clear of its own
 /// 256-unit splash, and at most this far.

@@ -5,8 +5,6 @@
 use super::*;
 use std::sync::Arc;
 
-use vcod_cod4::net::conn::Cp;
-
 use crate::harness::{clk_now, clk_sleep, live_slot, serve, sim, since};
 use crate::play::cod4_menus::Join as MenuJoin;
 
@@ -204,9 +202,15 @@ pub(crate) fn live_join_with<T: Send + 'static>(
         let mut s = match players {
             Some(root) => {
                 let profile = crate::play::cod4_profile::ProfileStats::load_from(&root, "");
-                Cod4Session::connect_profile(addr, "joiner", "", Cp::Bare, join, None, profile)
+                Cod4Session::connect(
+                    addr,
+                    Connect {
+                        profile,
+                        ..Connect::new("joiner", join)
+                    },
+                )
             }
-            None => Cod4Session::connect(addr, "joiner", Cp::Bare, join),
+            None => Cod4Session::connect(addr, Connect::new("joiner", join)),
         }
         .unwrap();
         if let Some(w) = world {
@@ -392,7 +396,7 @@ pub(crate) fn live_spectate<T: Send + 'static>(
             team: Some("spectator".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, "watcher", Cp::Bare, join).unwrap();
+        let mut s = Cod4Session::connect(addr, Connect::new("watcher", join)).unwrap();
         if let Some(w) = world {
             s.set_world(w);
         }
@@ -517,9 +521,9 @@ pub(crate) fn live_war_pair_with<T: Send + 'static>(
             class: Some(class.into()),
         };
         let mut s =
-            Cod4Session::connect(addr, "joiner", Cp::Bare, join(teams[0], classes[0])).unwrap();
+            Cod4Session::connect(addr, Connect::new("joiner", join(teams[0], classes[0]))).unwrap();
         let mut e =
-            Cod4Session::connect(addr, "enemy", Cp::Bare, join(teams[1], classes[1])).unwrap();
+            Cod4Session::connect(addr, Connect::new("enemy", join(teams[1], classes[1]))).unwrap();
         if let Some(w) = world {
             s.set_world(w);
         }

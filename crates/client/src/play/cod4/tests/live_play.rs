@@ -60,6 +60,49 @@ fn cod4_live_sprint_out_of_a_crouch_stays_standing() {
     assert_eq!(after & (pmf::DUCKED | pmf::PRONE), 0, "pm_flags {after:#x}");
 }
 
+/// On an Old School server (`jump_height` 64 off the mirror) the client's
+/// jump goes where the server's does: no prediction is taken back.
+#[test]
+fn cod4_live_an_old_school_jump_is_predicted() {
+    use crate::play::input::Action;
+    let sets = [
+        ("scr_oldschool", "1"),
+        ("scr_game_playerwaittime", "1"),
+        ("scr_game_matchstarttime", "1"),
+    ];
+    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, _| {
+        spawned.as_ref()?;
+        let mut top = f32::MIN;
+        let mut run = |s: &mut Cod4Session, ms: u64| {
+            let end = since(t0) + Duration::from_millis(ms);
+            while since(t0) < end {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                s.scene();
+                s.take_commands();
+                s.take_fired();
+                let ps = &s.client().snapshots.last().unwrap().ps;
+                top = top.max(ps.get_f32("origin[2]").unwrap());
+                clk_sleep(Duration::from_millis(16));
+            }
+            std::mem::replace(&mut top, f32::MIN)
+        };
+        run(s, 6000);
+        let ground = run(s, 500);
+        s.predictor.stats = Default::default();
+        s.input.key(Action::Jump, true);
+        run(s, 100);
+        s.input.key(Action::Jump, false);
+        Some((run(s, 1500) - ground, s.predictor.stats))
+    }) else {
+        return;
+    };
+    let (up, stats) = r.expect("never spawned");
+    // Past the stock 39; a roof over the spawn stops it at 43.
+    assert!((41.0..64.5).contains(&up), "{up}");
+    assert!(stats.cmds_run > 50, "{stats:?}");
+    assert_eq!(stats.missed, 0, "{stats:?}");
+}
+
 /// The client's cheat dvars follow the server's `sv_cheats` through
 /// the systeminfo, as `CL_SystemInfoChanged` (iw3mp.exe 0x473ab0)
 /// sets it: set at the server's start, `fx_draw` and `r_glow` take a

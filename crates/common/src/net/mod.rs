@@ -6,6 +6,7 @@ pub mod cdkey;
 pub mod cod1;
 pub use cod1::{event_ids, fields_v1, fields_v6, fields_v22, flags};
 pub mod codec;
+pub mod configstring;
 pub mod connectionless;
 pub mod demo;
 pub use connectionless::{info_pairs, info_value_for_key};
@@ -31,6 +32,7 @@ pub mod voice;
 pub mod wire;
 
 use crate::net::msg::PsField;
+use configstring::ConfigstringJoin;
 use gamestate::Gamestate;
 use huffman::Huffman;
 use msg::{
@@ -330,7 +332,7 @@ pub struct NetClient<T: Transport> {
     configstrings: Vec<String>,
     /// `bigConfigString`: the index and value of an `x`..`z` update being
     /// put together.
-    big_configstring: Option<(usize, String)>,
+    configstring_join: ConfigstringJoin,
     server_id: i32,
     checksum_feed: i32,
     client_num: i32,
@@ -524,7 +526,7 @@ impl<T: Transport> NetClient<T> {
             gamestate: None,
             snapshots: SnapshotRing::new(),
             configstrings: vec![String::new(); proto.transport.max_configstrings],
-            big_configstring: None,
+            configstring_join: ConfigstringJoin::default(),
             server_id: 0,
             checksum_feed: 0,
             client_num: 0,
@@ -1692,7 +1694,7 @@ impl<T: Transport> NetClient<T> {
         self.gamestate = None;
         self.snapshots.clear();
         self.configstrings = vec![String::new(); self.proto.transport.max_configstrings];
-        self.big_configstring = None;
+        self.configstring_join = ConfigstringJoin::default();
         self.server_id = 0;
         self.command_sequence = 0;
         self.commands_taken = None;
@@ -1708,7 +1710,7 @@ impl<T: Transport> NetClient<T> {
 
     fn on_gamestate(&mut self, gs: Gamestate) {
         self.configstrings = gs.configstrings.clone();
-        self.big_configstring = None;
+        self.configstring_join = ConfigstringJoin::default();
         self.snapshots.clear();
         self.snapshots.set_baselines(gs.baselines.clone());
         self.server_id = server_id_from_gamestate(&gs);
@@ -1779,34 +1781,11 @@ impl<T: Transport> NetClient<T> {
                 }
             }
             // Configstring update (docs/research/cod11-hud-protocol.md, section 0).
-            // The text is unquoted and runs to end of line, so read it off the raw
-            // command, not the tokens.
-            Some("d") => self.apply_configstring(&cmd),
-            // A value of 1000 bytes or more comes in 999-byte chunks, `x`
-            // opening it, `z` closing it (cod11-server-handshake.md,
-            // "Configstring 1, systeminfo"; CoDMP.exe 0x4014e0, CoDUOMP.exe
-            // 0x401630).
-            // The join is bounded as retail's 8192-byte buffer is; a `y` or
-            // `z` with no `x` open, or one past the bound, is dropped.
-            Some("x") => {
-                self.big_configstring = parse_configstring_update(&cmd);
-            }
-            Some("y") | Some("z") => {
-                let Some((i, mut whole)) = self.big_configstring.take() else {
-                    return;
-                };
-                if let Some((_, chunk)) = parse_configstring_update(&cmd) {
-                    whole.push_str(&chunk);
-                }
-                if whole.len() >= codec::BIG_INFO_STRING {
-                    log::warn!(
-                        "configstring {i}: chunked update past {} bytes",
-                        codec::BIG_INFO_STRING
-                    );
-                } else if tokens[0] == "z" {
-                    self.apply_configstring(&format!("d {i} {whole}"));
-                } else {
-                    self.big_configstring = Some((i, whole));
+            // The text is unquoted, so it comes off the raw command.
+            Some("d" | "x" | "y" | "z") => {
+                let raw = crate::text::latin1_bytes(&cmd);
+                if let Some((i, text)) = self.configstring_join.feed(&raw) {
+                    self.apply_configstring(i, &crate::text::latin1(&text));
                 }
             }
             _ => {
@@ -1816,20 +1795,20 @@ impl<T: Transport> NetClient<T> {
         }
     }
 
-    /// A `d <index> <text>` configstring update.
-    fn apply_configstring(&mut self, cmd: &str) {
-        if let Some((i, val)) = parse_configstring_update(cmd)
-            && i < self.configstrings.len()
-        {
-            self.configstrings[i] = val;
-            if i == 1 {
-                // map_restart bumps sv_serverid and the server drops
-                // messages carrying the old one (docs/protocol-1.1.md,
-                // "map_restart and sv_serverid").
-                self.server_id = server_id_from_systeminfo(&self.configstrings[1]);
-            }
-            self.events.push(NetEvent::ConfigstringChanged(i));
+    /// A configstring update; a trailing newline is the line terminator,
+    /// not part of the value.
+    fn apply_configstring(&mut self, i: usize, text: &str) {
+        let Some(slot) = self.configstrings.get_mut(i) else {
+            return;
+        };
+        *slot = text.trim_end_matches('\n').to_string();
+        if i == 1 {
+            // map_restart bumps sv_serverid and the server drops
+            // messages carrying the old one (docs/protocol-1.1.md,
+            // "map_restart and sv_serverid").
+            self.server_id = server_id_from_systeminfo(&self.configstrings[1]);
         }
+        self.events.push(NetEvent::ConfigstringChanged(i));
     }
 
     /// Client message: unacked reliables, `cmds` as one `clc_move` (skipped
@@ -2025,39 +2004,6 @@ fn server_id_from_systeminfo(systeminfo: &str) -> i32 {
         .unwrap_or(0)
 }
 
-/// `SV_SetConfigstring`'s server commands for `index` set to `text`: one
-/// `d <index> <text>` under 1000 bytes, else 999-byte chunks, the first
-/// `x`, the last `z` and any between `y` (1.1 0x8089bf0, UO 0x8090da8).
-pub fn configstring_commands(index: usize, text: &str) -> Vec<String> {
-    const CHUNK: usize = 999;
-    // A configstring holds one char per gamestate byte (`write_big_string`).
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= CHUNK {
-        return vec![format!("d {index} {text}")];
-    }
-    chars
-        .chunks(CHUNK)
-        .enumerate()
-        .map(|(i, chunk)| {
-            let letter = match i {
-                0 => 'x',
-                _ if (i + 1) * CHUNK >= chars.len() => 'z',
-                _ => 'y',
-            };
-            format!("{letter} {index} {}", chunk.iter().collect::<String>())
-        })
-        .collect()
-}
-
-/// Split `d <index> <text>` (or a chunk's `x`, `y`, `z`); a trailing
-/// newline is the line terminator, not part of the value.
-fn parse_configstring_update(cmd: &str) -> Option<(usize, String)> {
-    let rest = cmd.get(1..)?.trim_start();
-    let (idx, val) = rest.split_once(' ').unwrap_or((rest, ""));
-    let i = idx.parse::<usize>().ok()?;
-    Some((i, val.trim_end_matches('\n').to_string()))
-}
-
 /// `Com_HashKey` (cod_lnxded 0x806810c). Empty string hashes to 0.
 pub fn com_hash_key(s: &str, maxlen: usize) -> i32 {
     com_hash_key_bytes(s.as_bytes(), maxlen)
@@ -2139,6 +2085,7 @@ fn tokenize(s: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::configstring::{PIECE, configstring_commands};
     use super::*;
     use std::collections::VecDeque;
 
@@ -3442,13 +3389,16 @@ mod tests {
     #[test]
     fn a_chunked_configstring_comes_back_whole() {
         let info = format!("\\sv_paks\\{}\\sv_serverid\\7", "1 23 ".repeat(450));
-        let cmds = configstring_commands(1, &info);
+        let cmds = configstring_commands(1, &info, PIECE);
         let letters: String = cmds.iter().map(|c| &c[..1]).collect();
         assert_eq!(letters, "xyz");
         assert!(cmds.iter().all(|c| c.len() < 1010));
-        assert_eq!(configstring_commands(1, "\\a\\b"), vec!["d 1 \\a\\b"]);
-        assert_eq!(configstring_commands(1, &"a".repeat(999)).len(), 1);
-        assert_eq!(configstring_commands(1, &"a".repeat(1000)).len(), 2);
+        assert_eq!(
+            configstring_commands(1, "\\a\\b", PIECE),
+            vec!["d 1 \\a\\b"]
+        );
+        assert_eq!(configstring_commands(1, &"a".repeat(999), PIECE).len(), 1);
+        assert_eq!(configstring_commands(1, &"a".repeat(1000), PIECE).len(), 2);
 
         let t0 = Instant::now();
         let mut c = NetClient::start(FakeTransport::default(), t0);
@@ -3470,33 +3420,12 @@ mod tests {
         let info = format!("\\sv_pakNames\\{paks}\\sv_serverid\\17\\timescale\\1");
         assert_eq!(info.len(), 1016);
         assert_eq!(
-            configstring_commands(1, &info),
+            configstring_commands(1, &info, PIECE),
             vec![
                 format!("x 1 {}", &info[..999]),
                 "z 1 id\\17\\timescale\\1".to_string(),
             ]
         );
-    }
-
-    /// A `y` with no `x` open joins nothing, and a run of them is bounded
-    /// at retail's 8192 bytes, then dropped.
-    #[test]
-    fn a_chunked_configstring_is_bounded() {
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
-        let piece = "a".repeat(999);
-        for seq in 1..=100 {
-            c.handle_server_command(seq, format!("y 1 {piece}"));
-        }
-        assert_eq!(c.big_configstring, None);
-        c.handle_server_command(101, format!("x 1 {piece}"));
-        for seq in 102..=200 {
-            c.handle_server_command(seq, format!("y 1 {piece}"));
-            let held = c.big_configstring.as_ref().map_or(0, |(_, s)| s.len());
-            assert!(held < codec::BIG_INFO_STRING, "{held}");
-        }
-        c.handle_server_command(201, format!("z 1 {piece}"));
-        assert_eq!(c.configstrings[1], "");
     }
 
     #[test]

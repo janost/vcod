@@ -524,9 +524,11 @@ impl Cod1Module {
             // `ps.origin` as a callback in `ClientEvents` left it: a
             // `setOrigin` there moved him (player-clip doc 13.6).
             let mut origin = t.origin;
+            let mut fall = 0.0;
             if let Some(sim) = eng.clients[t.slot].as_ref().and_then(|c| c.sim.as_ref()) {
                 link_client(rt, t.slot, sim);
                 origin = sim.origin();
+                fall = sim.ps.velocity.z;
             }
             let shift = glam::Vec3::from(origin) - glam::Vec3::from(t.origin);
             let eye = (glam::Vec3::from(t.eye) + shift).to_array();
@@ -538,7 +540,7 @@ impl Cod1Module {
             rt.set_client_origin(t.slot, origin);
             // `ClientImpacts` (0x40614), between the two.
             rt.client_impacts(t.slot, &t.impacts);
-            rt.item_pass(t.slot, t.buttons, eye, t.view);
+            rt.item_pass(t.slot, t.buttons, eye, t.view, fall);
             // A vehicle's seat changes land inside the use cmd too.
             apply_seat_ops(eng.clients, rt);
             // The mount lands inside the use cmd (turrets doc 12.1), so

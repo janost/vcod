@@ -413,9 +413,6 @@ impl conn::ConnGame for Cod2Game {
     fn script(e: &mut Cod2Server) -> Option<&mut crate::game::script::ScriptRuntime> {
         e.game.level.as_mut().map(|l| &mut l.rt)
     }
-    fn write_configstring(e: &mut Cod2Server, i: usize, value: &str) {
-        e.write_configstring(i, value);
-    }
     fn write_server_command(w: &mut MsgWriter, seq: i32, text: &str) {
         write_server_command(w, seq, &latin1_bytes(text));
     }
@@ -816,29 +813,21 @@ impl Cod2Server {
             .take_modified_flags(flag::ANY_SERVERINFO)
         {
             let info = self.serverinfo();
-            self.set_engine_configstring(0, info);
+            self.set_configstring(0, info);
         }
         if self.game.cvars_mut().take_modified_flags(flag::SYSTEMINFO) {
             let info = self.systeminfo();
-            self.set_engine_configstring(1, info);
+            self.set_configstring(1, info);
         }
         if self.game.cvars_mut().take_modified_flags(flag::MIRRORED) {
             match self.game.cvars().mirror_writes(&self.core.configstrings) {
                 Ok(writes) => {
                     for (i, v) in writes {
-                        self.set_engine_configstring(i, v);
+                        self.set_configstring(i, v);
                     }
                 }
                 Err(e) => log::warn!("cod2: {e:?}"),
             }
-        }
-    }
-
-    /// `SV_SetConfigstring` of an engine string: nothing when unchanged
-    /// (0x80927e8), else [`Self::send_configstring`].
-    fn set_engine_configstring(&mut self, i: usize, value: String) {
-        if self.core.configstrings[i] != value {
-            self.send_configstring(i, &value);
         }
     }
 
@@ -1352,39 +1341,6 @@ impl Cod2Server {
         self.flush_game_commands();
     }
 
-    /// `SV_SetConfigstring` (0x8092780) of a game write: the table, and
-    /// `d` (or its `x`/`y`/`z` pieces) to every client past
-    /// `CS_CONNECTED`; nothing when the table already holds the value
-    /// (the `strcmp` at 0x80927e8, before any client is looked at). 0 and 1
-    /// are the engine's. VERIFIED, the `2 <` test and the instructions
-    /// (cod2-protocol.md 15.4.1.8).
-    fn write_configstring(&mut self, i: usize, value: &str) {
-        if i < 2 || i >= self.core.configstrings.len() || self.core.configstrings[i] == value {
-            return;
-        }
-        self.send_configstring(i, value);
-    }
-
-    /// Configstring `i` into the table, and `d` (or its `x`/`y`/`z`
-    /// pieces) to every client past `CS_CONNECTED`.
-    fn send_configstring(&mut self, i: usize, value: &str) {
-        self.core.configstrings[i] = value.to_string();
-        if let Some(sent) = self.core.sent_configstrings.get_mut(i) {
-            *sent = value.to_string();
-        }
-        let cmds = vcod_common::net::configstring_commands(i, value);
-        for slot in 0..self.core.clients.len() {
-            if self.core.clients[slot]
-                .as_ref()
-                .is_some_and(|c| c.state > State::Connected)
-            {
-                for cmd in &cmds {
-                    self.send_server_command(slot, cmd);
-                }
-            }
-        }
-    }
-
     /// `SV_UserMove`: the keyed cmds, the pure verdict, entering the world,
     /// then each cmd through the level's `ClientThink`
     /// (`Cod2Level::client_think`).
@@ -1653,30 +1609,6 @@ impl Cod2Server {
         for (slot, c) in self.core.clients.iter().enumerate() {
             if let Some(c) = c {
                 level.set_ping(slot, c.link.ping);
-            }
-        }
-    }
-
-    /// Every changed configstring as `d` to the clients that hold a table.
-    fn broadcast_configstrings(&mut self) {
-        let changed: Vec<usize> = (0..self.core.configstrings.len())
-            .filter(|&i| self.core.sent_configstrings.get(i) != Some(&self.core.configstrings[i]))
-            .collect();
-        if changed.is_empty() {
-            return;
-        }
-        self.core.sent_configstrings = self.core.configstrings.clone();
-        for slot in 0..self.core.clients.len() {
-            if !self.core.clients[slot]
-                .as_ref()
-                .is_some_and(|c| c.state > State::Connected)
-            {
-                continue;
-            }
-            for &i in &changed {
-                for cmd in vcod_common::net::configstring_commands(i, &self.core.configstrings[i]) {
-                    self.send_server_command(slot, &cmd);
-                }
             }
         }
     }

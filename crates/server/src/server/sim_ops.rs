@@ -128,6 +128,8 @@ fn apply_sim_op(
         SimOp::WeaponDisabled(on) => sim.ps.weapon_disabled = on,
         SimOp::ViewKick { force, from } => sim.view_kick(force, from),
         SimOp::VehiclePain { damage, from } => sim.vehicle_pain(damage, from),
+        // CoD2's alone.
+        SimOp::ShellshockAnim => {}
         SimOp::Damaged {
             attacker,
             damage,

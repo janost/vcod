@@ -40,6 +40,14 @@ impl App {
             }
             return;
         }
+        if code == KeyCode::Escape
+            && pressed
+            && !event.repeat
+            && !self.console.open
+            && self.cancel_wait()
+        {
+            return;
+        }
         if self.console_active() {
             if !pressed {
                 return;
