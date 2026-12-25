@@ -1,6 +1,6 @@
-# Retail CoD 1.1d dedicated server, 2026-11-26: the PROBE lines of
+# Retail CoD 1.1d, 1.5b and UO 1.51b dedicated servers, the same lines on all three, 2026-11-26: the PROBE lines of
 # client-probes/probe_scriptmodel's surfs part on mp_brecourt with xmodel/vehicle_german_kubelwagen (no client).
-# COD_VERSION=1.1 COD_DIR=<1.1 install> PROBE_UNTIL='PROBE sdone' tools/run_probe.sh client-probes/probe_scriptmodel mp_brecourt +set probe_part surfs +set probe_model xmodel/vehicle_german_kubelwagen
+# COD_VERSION=<1.1, 1.5 or uo> COD_DIR=<its install> PROBE_UNTIL='PROBE sdone' tools/run_probe.sh client-probes/probe_scriptmodel mp_brecourt +set probe_part surfs +set probe_model xmodel/vehicle_german_kubelwagen
 # Each model hit is the one a surface-by-surface clip under each surface's stored bounds finds; the world alone meets none of the segments.
 PROBE smodel 2050 yaw0 305 (-198.00, -2738.00, 351.11)
 PROBE strace 2150 yaw0 0 305 0.655154 (-0.00, 0.00, 1.00) (-198.00, -2738.00, 366.29)

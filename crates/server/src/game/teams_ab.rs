@@ -133,24 +133,14 @@ fn finish(fs: fn() -> Option<Pk3Fs>, map: &str, class: &str, fixture: &str) {
 fn map_items_finish_spawning_like_retail() {
     use vcod_common::testing::{game_fs_11, uo_fs};
     const D: &str = "tests/fixtures/items";
-    finish(
-        game_fs_11,
-        MAP,
-        "item_health",
-        &format!("{D}/mp_carentan-dm-finish.txt"),
-    );
-    finish(
-        vcod_common::testing::game_fs_15,
-        MAP,
-        "item_health",
-        &format!("{D}/mp_carentan-dm-finish-1.5.txt"),
-    );
-    finish(
-        uo_fs,
-        MAP,
-        "item_health",
-        &format!("{D}/mp_carentan-dm-finish-uo.txt"),
-    );
+    for fs in [game_fs_11, vcod_common::testing::game_fs_15, uo_fs] {
+        finish(
+            fs,
+            MAP,
+            "item_health",
+            &format!("{D}/mp_carentan-dm-finish.txt"),
+        );
+    }
     finish(
         game_fs_11,
         "mp_railyard",

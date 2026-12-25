@@ -2206,7 +2206,7 @@ VERIFIED: the relocation at 0x35752 names the callee
 (0x3574c, 0x3574b, 0x3574a) are the event id 0x8F, the parm and `pm->ps`.
 
 VERIFIED: retail puts the event on the wire on a plain walk. The hit capture
-`crates/server/tests/fixtures/playerstate/mp_carentan-dm-hit-shooter.txt`
+`playerstate/mp_carentan-dm-hit-shooter.txt` (in git at 3d5a0e8a4)
 carries `events=143` with parms 121, 132, 136, 137 and 143, which under the
 +128 bias below are steps of -7, +4, +8, +9 and +15 units.
 

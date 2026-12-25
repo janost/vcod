@@ -1051,7 +1051,7 @@ fn gaps_of(list: &[(&str, &'static str, &'static [i32])], file: &str) -> Vec<Gap
         .collect()
 }
 
-const UOFOOT_MOUNT: &str = "mp_foy-dm-slope-8ms-uofoot-mount.txt";
+const UOFOOT_MOUNT: &str = "mp_foy-dm-slope-8ms-uofoot-mount-fires.txt";
 const UOFOOT: [&str; 3] = [
     "mp_foy-dm-slope-8ms-uofoot-stand.txt",
     "mp_foy-dm-slope-8ms-uofoot-crouch.txt",

@@ -95,7 +95,7 @@ fn the_model_bounds_reject_on_uo() {
         return;
     };
     compare(
-        include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-bounds-uo.txt"),
+        include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-bounds-1.5.txt"),
         ours(fs, Some(&PROTOCOL_V22)),
     );
 }

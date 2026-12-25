@@ -2,7 +2,7 @@
 //	Run by tools/run_probe.sh; one logPrint line per spawnpoint. Its
 //	retail-captures.txt section is mp_pavlov's; the other stock maps, taken with
 //	`tools/run_probe.sh probe_placespawn <map>`, are
-//	crates/server/tests/fixtures/spawnpoints/placespawn-retail.txt.
+//	crates/server/tests/fixtures/spawnpoints/placespawn-retail.txt, in git at 3d5a0e8a4.
 
 main()
 {

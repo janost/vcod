@@ -254,7 +254,7 @@ fn a_script_model_clips_surface_by_surface_on_15() {
         fs,
         &PROTOCOL_V6,
         "xmodel/vehicle_german_kubelwagen",
-        include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-surfs-1.5.txt"),
+        include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-surfs.txt"),
     );
 }
 
@@ -264,7 +264,7 @@ fn a_script_model_clips_surface_by_surface_on_uo() {
     for (xmodel, fixture) in [
         (
             "xmodel/vehicle_german_kubelwagen",
-            include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-surfs-uo.txt"),
+            include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-surfs.txt"),
         ),
         (
             "xmodel/mp_vehicle_panzeriv",
