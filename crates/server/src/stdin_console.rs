@@ -31,7 +31,7 @@ impl StdinConsole {
     pub fn spawn<R: BufRead + Send + 'static>(input: R) -> Self {
         ignore_tty_signals();
         let (tx, lines) = channel();
-        std::thread::spawn(move || read_lines(input, &tx));
+        start_reader(move || read_lines(input, &tx));
         StdinConsole { lines }
     }
 
@@ -41,7 +41,7 @@ impl StdinConsole {
     pub fn spawn_child<R: BufRead + Send + 'static>(input: R) -> Self {
         ignore_tty_signals();
         let (tx, lines) = channel();
-        std::thread::spawn(move || {
+        start_reader(move || {
             read_lines(input, &tx);
             let _ = tx.send(Input::Line("quit".into()));
         });
@@ -91,6 +91,13 @@ impl StdinConsole {
             }
         }
     }
+}
+
+fn start_reader(read: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .name("stdin console".into())
+        .spawn(read)
+        .expect("start the stdin console");
 }
 
 /// Sends each non-blank line of `input` without its line ending, until EOF or

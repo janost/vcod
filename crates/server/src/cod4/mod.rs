@@ -381,6 +381,9 @@ impl crate::engine::GameModule for Cod4Game {
     fn level_up(e: &Cod4Server) -> bool {
         e.game.level.is_some()
     }
+    fn is_bot(client: &Self::Client) -> bool {
+        client.bot
+    }
     fn map_exists(e: &Cod4Server, name: &str) -> bool {
         e.map_exists(name)
     }
