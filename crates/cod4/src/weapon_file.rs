@@ -243,9 +243,11 @@ pub fn parse(name: &str, text: &[u8], anim_types: &[&str]) -> Result<TextWeapon>
             34 => {
                 let words: Vec<&str> = v.split_whitespace().collect();
                 note_sounds = words
-                    .chunks_exact(2)
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
                     .take(16)
-                    .map(|p| (p[0].to_ascii_lowercase(), p[1].to_string()))
+                    .map(|[key, alias]| (key.to_ascii_lowercase(), alias.to_string()))
                     .collect();
             }
             _ => {
