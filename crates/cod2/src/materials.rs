@@ -1,18 +1,9 @@
-//! CoD2 materials compiled into the neutral [`Material`] the renderer draws
-//! today (docs/research/cod2-materials.md): each binary material, the lit
-//! technique its set names (4.1) and that technique's first pass statemap
-//! applied to its `stateBits` (3, 6) become one CoD1-style stage, the
-//! colour map modulated by the lightmap for the `lmap*` techniques and by
-//! the vertex colour, with the blend, alpha test, depth and cull the state
-//! gives. Whether it fogs comes from the fogged technique a fogged scene
-//! draws it with instead (4.2). `textures` keeps every map by semantic; the stage draw ignores the
-//! normal, specular and detail maps, the sun, `detailScale` and texture
-//! scroll. An `lmap` technique also carries its switches in
-//! `Material::phong` ([`phong_of`]) and the sky its cube's path in
-//! `sky.env`, which the client's CoD2 pipelines draw instead.
-//!
-//! Images are named `images/<name>.iwi`, which `assets::load_path_image`
-//! decodes (cod2-materials.md 10).
+//! CoD2 materials compiled into the neutral [`Material`] (docs/research/cod2-materials.md): the
+//! first pass of the lit technique a material's set names (4.1) becomes one CoD1-style stage under
+//! its statemap's `stateBits` (3, 6). Whether it fogs comes from the technique a fogged scene draws
+//! it with (4.2). The stage ignores the normal, specular and detail maps, the sun, `detailScale`
+//! and texture scroll; the client's CoD2 pipelines read `textures`, `Material::phong`
+//! ([`phong_of`]) and `sky.env` instead. Images are named `images/<name>.iwi` (10).
 
 use crate::material::{
     Fog, MaterialFile, StateBits, StateMap, Technique as Tech, TechniqueSet, TechniqueType,
@@ -32,10 +23,9 @@ pub fn load_lib(fs: &dyn AssetSource) -> Result<MaterialLib> {
     Ok(Compiled::find(fs, "")?.lib)
 }
 
-/// Every material of a source compiled ([`compile_all`]), the name unused
-/// (`""`). [`load_lib`] builds it through [`Asset::find`], not the cached
-/// [`vcod_common::asset_source::load`]: the renderer owns its library, and
-/// the source's cache would hold a second copy for the level.
+/// Every material of a source, the name unused (`""`). [`load_lib`] builds it through
+/// [`Asset::find`], uncached: the renderer owns its library, and the source's cache would hold a
+/// second copy for the level.
 pub struct Compiled {
     pub lib: MaterialLib,
     pub report: Report,
@@ -261,7 +251,6 @@ pub enum FallbackUse {
     Visible(&'static str),
 }
 
-/// [`FallbackUse`] of technique set `set`.
 pub fn fallback_use(set: &str) -> FallbackUse {
     use FallbackUse::*;
     match set {
@@ -298,41 +287,31 @@ pub struct LitPass {
     pub technique: String,
     /// The material's `stateBits` after the no-fog pass's statemap.
     pub bits: StateBits,
-    /// Whether the draw fogs in a fogged scene ([`technique_fogs`] of the
-    /// `ty.with_fog` technique). Every stock material answers the same
-    /// for linear and exp fog, so one answer serves both; a scene without
-    /// fog draws the no-fog technique, which never fogs.
+    /// Whether the draw fogs in a fogged scene ([`technique_fogs`]). Every stock material answers
+    /// the same for linear and exp fog, so one answer serves both.
     pub fogs: bool,
 }
 
 /// `stateBits` word 0's fog enable (`D3DRS_FOGENABLE`, cod2-materials.md 3).
 pub const FOG_BIT: u32 = 0x2000_0000;
 
-/// The technique a material of base type `ty` draws with under the
-/// scene's `fog`: `RB_RenderDrawSurfList` adds `RB_FogOffset()` to the
-/// no-fog type (4.1). `None` when the set names none there, and retail
-/// skips the draw.
+/// The technique a material of base type `ty` draws with under `fog`: `RB_RenderDrawSurfList` adds
+/// `RB_FogOffset()` to the no-fog type (4.1). `None` when the set names none, and retail skips the
+/// draw.
 pub fn fog_technique(set: &TechniqueSet, ty: TechniqueType, fog: Fog) -> Option<&str> {
     set.get(ty.with_fog(fog))
 }
 
-/// Whether a draw through `tech` fogs, `bits` being the material's
-/// `stateBits` after the technique's first pass statemap: the fog bit
-/// survives it (`fogged.sm` passes the material's through, `nofog.sm`
-/// clears it), or the technique carries a `multiply_fog` pass, a
-/// multiply decal's additive fog fix-up (cod2-materials.md 6, 9.4).
+/// `bits` is the material's `stateBits` after the technique's first pass statemap: `fogged.sm`
+/// passes the fog bit through, `nofog.sm` clears it. A `multiply_fog` pass is a multiply decal's
+/// additive fog fix-up (cod2-materials.md 6, 9.4).
 pub fn technique_fogs(tech: &Tech, bits: StateBits) -> bool {
     bits[0] & FOG_BIT != 0 || tech.state_maps.iter().any(|s| s == "multiply_fog")
 }
 
-/// The technique the scene draws a material with: the lit pass's lightmap
-/// or light probe type, else the emissive pass, the sky pass, or unlit
-/// (the 2D and fullbright path), each the no-fog type the scene's fog
-/// offsets ([`fog_technique`], 4.1). The emissive pass is the feathered
-/// type, as retail's dx9 path runs it under its default `r_zFeather 1`
-/// (cod2-materials.md 9.5); a set without one falls back to plain
-/// emissive. `None` when the set has none of these (tools), so the
-/// material draws nothing.
+/// The technique the scene draws a material with, by its no-fog type ([`fog_technique`], 4.1): the
+/// emissive one feathered, as retail's dx9 path runs it under its default `r_zFeather 1`, else
+/// plain (cod2-materials.md 9.5). `None` draws nothing (tools).
 pub fn pick_technique(set: &TechniqueSet) -> Option<(TechniqueType, &str)> {
     use TechniqueType as T;
     [
@@ -347,10 +326,8 @@ pub fn pick_technique(set: &TechniqueSet) -> Option<(TechniqueType, &str)> {
     .find_map(|t| set.get(t).map(|n| (t, n)))
 }
 
-/// How a model drawn with `set` is lit: the `ambient_*` sets' static
-/// technique is `lprobe_smc_amb*` (their entity one `vertcol_shaded`), any
-/// other set with a `lightprobe` technique is probe lit (cod2-materials.md
-/// 9.2).
+/// The `ambient_*` sets' static technique is `lprobe_smc_amb*` (their entity one `vertcol_shaded`),
+/// any other set with a `lightprobe` technique is probe lit (cod2-materials.md 9.2).
 fn model_light(set: &TechniqueSet) -> ModelLight {
     let cached = set.get(TechniqueType::LightprobeSmodelCachedNoFog);
     let probe = set.get(TechniqueType::LightprobeNoFog);
@@ -686,10 +663,8 @@ fn factor(v: u32) -> Option<BlendFactor> {
     })
 }
 
-/// Maps a pass's `stateBits` onto the stage state; what the stage path has
-/// no form for (blend ops other than add, the blend factor, front-face
-/// cull, stencil, colour masks, the separate alpha blend) warns once and
-/// takes the nearest.
+/// What the stage path has no form for (blend ops other than add, the blend factor, front-face
+/// cull, stencil, colour masks, the separate alpha blend) warns once and takes the nearest.
 pub fn state_of(bits: StateBits, name: &str, warn: &mut BTreeSet<String>) -> PassState {
     let [w0, w1] = bits;
     let op = (w0 >> 8) & 7;
@@ -1014,7 +989,6 @@ mod tests {
         assert_eq!(w.len(), 2);
     }
 
-    /// `vertcol_mul` marks the multiply; a blend layer is no multiply.
     #[test]
     fn multiply_decals_are_marked() {
         let mut w = BTreeSet::new();
@@ -1115,10 +1089,7 @@ mod tests {
         assert!(fb && m.water.is_none());
     }
 
-    /// The scene's fog picks the set's fogged type, and that technique's
-    /// first statemap decides: `fogged` keeps the material's own fog bit,
-    /// `nofog` clears it, and a `multiply_fog` pass fogs a decal whose
-    /// passes both clear it (cod2-materials.md 4.1, 6).
+    /// cod2-materials.md 4.1, 6.
     #[test]
     fn the_scene_fog_picks_the_fogged_technique() {
         let set = TechniqueSet::parse(

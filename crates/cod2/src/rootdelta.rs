@@ -1,10 +1,6 @@
-//! A clip's root motion between two node times, as `XAnimCalcDelta`
-//! (lnxded 0x80c1504) hands it to `G_RunCorpseMove`: the leaf's
-//! `XAnimCalcRelDeltaParts` (0x80bde02) over the delta part's keys, and the
-//! node time a server frame steps (0x80beb06). cod2-combat.md 6.2.
-//!
-//! Each value is stored as a float where the binary stores it; a sum of
-//! products that stays on the x87 stack is an `f64` here.
+//! A clip's root motion between two node times, as `XAnimCalcDelta` (lnxded 0x80c1504) hands it to
+//! `G_RunCorpseMove` (cod2-combat.md 6.2). Each value is stored as a float where the binary stores
+//! it; a sum of products that stays on the x87 stack is an `f64` here.
 
 use glam::Vec3;
 use vcod_common::xanim::{Track, XAnim};
@@ -18,10 +14,9 @@ pub fn frequency(anim: &XAnim) -> f32 {
     }
 }
 
-/// One server frame of a leaf's node time (0x80beb06): `dtime * rate *
-/// frequency` stored, added to the time and stored; a looping clip wraps
-/// by 1, any other stops at 1, and a step that leaves it at or under 0
-/// is dropped. `dtime` is `0.001 * level.frametime`, stored.
+/// One server frame of a leaf's node time (0x80beb06): the increment is stored, then the sum. A
+/// looping clip wraps by 1, any other stops at 1, and a step that leaves it at or under 0 is
+/// dropped. `dtime` is `0.001 * level.frametime`, stored.
 pub fn step_time(t: f32, dtime: f32, rate: f32, frequency: f32, looping: bool) -> f32 {
     let inc = (f64::from(dtime) * f64::from(rate) * f64::from(frequency)) as f32;
     if inc == 0.0 {
@@ -62,10 +57,8 @@ fn key_at(frames: &[u16], numframes: u32, t: f32) -> (usize, f32) {
     (i, frac)
 }
 
-/// The delta part's yaw (`z`, `w` in short units) and translation at node
-/// time `t` (0x80bdc5a): the last key at 1 or on a single-frame clip, the
-/// two keys around the frame lerped otherwise; no keys read (0, 32767)
-/// and zero.
+/// The yaw (`z`, `w` in short units) and translation at node time `t` (0x80bdc5a): the last key at
+/// 1 or on a single-frame clip; no keys read (0, 32767) and zero.
 fn sample(root: &Track, numframes: u32, t: f32) -> ([f32; 2], Vec3) {
     let rot = |i: usize| {
         let k = root.rot_raw[i];
@@ -100,11 +93,9 @@ fn sample(root: &Track, numframes: u32, t: f32) -> ([f32; 2], Vec3) {
     (q, trans)
 }
 
-/// How far the clip's root moved from node time `old` to `new`, in the
-/// clip's frame as it stands at `new`: `XAnimCalcDelta` over a tree whose
-/// one weighted leaf is `anim` (its weight 1 adds nothing). A looping clip
-/// that wrapped adds its whole travel (0x80bde02); the move is turned back
-/// by the root's yaw at `new` (0x80bdd54). Zero without a root track.
+/// The root's move from node time `old` to `new` in the clip's frame at `new`: a looping clip that
+/// wrapped adds its whole travel (0x80bde02), then the root's yaw at `new` turns it back
+/// (0x80bdd54). Zero without a root track.
 pub fn rel_delta(anim: &XAnim, old: f32, new: f32) -> Vec3 {
     let Some(root) = &anim.root else {
         return Vec3::ZERO;
@@ -176,8 +167,6 @@ mod tests {
         assert_eq!(step_time(1.0, 0.05, 1.0, 3.0, false), 1.0);
     }
 
-    /// The move over a grid of time pairs under a turning track, bit for
-    /// bit.
     #[test]
     fn pins_the_rel_delta() {
         let mut a = clip(

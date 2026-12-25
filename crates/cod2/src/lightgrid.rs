@@ -20,10 +20,8 @@ const TRACE_PULL: f32 = 0.01;
 /// The sight trace's mask: solid and clipshot.
 pub const SIGHT_MASK: u32 = 0x2001;
 
-/// The probe basis' frame (`lightgridLookupMatrix`, Mac 0x32b7e0 and
-/// `lib/lightprobe_sm.hlsl`): a world vector `v` turns to
-/// `v.x * LOOKUP[0] + v.y * LOOKUP[1] + v.z * LOOKUP[2]`, which puts world
-/// up on the cube's (1, 1, 1) corner.
+/// The probe basis' frame (`lightgridLookupMatrix`, Mac 0x32b7e0): world `v` turns to `v.x *
+/// LOOKUP[0] + v.y * LOOKUP[1] + v.z * LOOKUP[2]`, world up on the cube's (1, 1, 1) corner.
 pub const LOOKUP: [[f32; 3]; 3] = [
     [0.816_496_6, -0.408_248_28, -0.408_248_28],
     [0.0, 0.707_106_77, -0.707_106_77],
@@ -51,7 +49,6 @@ impl GridSample {
         sun: 0.0,
     };
 
-    /// Corner `j`'s colour.
     pub fn corner(&self, j: usize) -> Vec3 {
         Vec3::new(self.rgb[0][j], self.rgb[1][j], self.rgb[2][j])
     }
@@ -136,12 +133,9 @@ fn add_colour(out: &mut GridSample, grid: &LightGrid, e: &LightGridEntry, w: f32
     }
 }
 
-/// `RB_GetLightingAtPoint`: the eight corners of `p`'s cell weighted
-/// trilinearly, a corner skipped when it is missing or when its occlusion
-/// bit for this cell corner is set and `blocked(p, toward the corner)`
-/// says the sight line is cut. A total weight under 0.98 is renormalized;
-/// with none, the nearest corner alone answers. `blocked` `None` treats
-/// every sight line as clear.
+/// `RB_GetLightingAtPoint`: a corner is skipped when it is missing, or when its occlusion bit is
+/// set and `blocked(p, toward the corner)`. A total weight under 0.98 is renormalized; with none,
+/// the nearest corner alone answers. No `blocked` takes every sight line as clear.
 pub fn sample(
     grid: &LightGrid,
     p: Vec3,
@@ -251,10 +245,8 @@ fn weights(n: Vec3, smooth: bool) -> [f32; 8] {
     })
 }
 
-/// The weights an entity's probe takes: `$lightgridweights0` (corners 0-3,
-/// cube z -1) and `$lightgridweights1` (4-7), the cube maps
-/// `Image_GetLightGridWeightsForVector` (Mac 0xfc8d4) fills, sampled at
-/// the world normal.
+/// Corners 0-3 are `$lightgridweights0` (cube z -1), 4-7 `$lightgridweights1`, the cube maps
+/// `Image_GetLightGridWeightsForVector` (Mac 0xfc8d4) fills, sampled at the world normal.
 pub fn entity_weights(n: Vec3) -> [f32; 8] {
     weights(n, true)
 }
@@ -262,10 +254,9 @@ pub fn entity_weights(n: Vec3) -> [f32; 8] {
 /// `$lightgridweights0` and `1`'s face size (`Image_Load`, Mac 0xfd52a).
 pub const WEIGHT_CUBE_SIZE: usize = 32;
 
-/// One texel of `$lightgridweights<image>` for the direction `dir`, in
-/// A8R8G8B8's memory order (B, G, R, A): `Image_GetLightGridWeightsForVector`
-/// (Mac 0xfc8d4). B, G, R, A read as the shader's x, y, z, w hold corners
-/// 0-3 (image 0) or 4-7 (image 1), cod2-materials.md 9.2.
+/// One texel of `$lightgridweights<image>` for `dir` in A8R8G8B8's memory order
+/// (`Image_GetLightGridWeightsForVector`, Mac 0xfc8d4): B, G, R, A hold corners 0-3 (image 0) or
+/// 4-7 (image 1), cod2-materials.md 9.2.
 pub fn weight_texel(dir: Vec3, image: usize) -> [u8; 4] {
     let r = to_basis(dir);
     let a = r.abs();
@@ -288,10 +279,9 @@ pub fn weight_texel(dir: Vec3, image: usize) -> [u8; 4] {
     [q(gx * yz), q(fx * gyz), q(gyz * gx), q(fx * yz)]
 }
 
-/// Both weight cubes as `Image_GenerateCubemapFunction` (Mac 0xfcda6)
-/// fills them: faces +x, -x, +y, -y, +z, -z, each `WEIGHT_CUBE_SIZE`
-/// rows of texels in [`weight_texel`]'s byte order, a texel's direction its
-/// centre on the face (D3D's face axes, `faceAxis` Mac 0x32b820).
+/// Both weight cubes as `Image_GenerateCubemapFunction` (Mac 0xfcda6) fills them: faces +x, -x, +y,
+/// -y, +z, -z, rows of [`weight_texel`]s, a texel's direction its centre on the face (`faceAxis`
+/// Mac 0x32b820).
 pub fn weight_cubes() -> [Vec<u8>; 2] {
     // per face: the major axis, then the u and v axes, each `axis << 1 |
     // negative`
@@ -378,10 +368,9 @@ pub fn sampled_entity_weights(cubes: &[Vec<u8>; 2], n: Vec3) -> [f32; 8] {
     })
 }
 
-/// The weights a static model's probe takes: its 2 x 2 x 2 block of the
-/// `*smodel_lighting` 3D texture read trilinearly at the normal pushed onto
-/// the cube (`lib/lightprobe_sm.hlsl`; the lookup scale is half a texel,
-/// `R_FinishStaticModelLightingCache` Mac 0x106f82), so linear, no easing.
+/// A static model's probe reads its 2 x 2 x 2 block of the `*smodel_lighting` texture trilinearly
+/// (`lib/lightprobe_sm.hlsl`; the lookup scale is half a texel, `R_FinishStaticModelLightingCache`
+/// Mac 0x106f82), so linear, no easing.
 pub fn static_weights(n: Vec3) -> [f32; 8] {
     weights(n, false)
 }
@@ -423,10 +412,9 @@ impl StaticModelKeys {
     }
 }
 
-/// What a static model is lit with, as `R_LoadEntities` caches it: the
-/// ground colour when its xmodel's flag bit 0 is set and it has `gndLt`,
-/// else the grid at its bounds' centre (`R_GetStaticModelLightingFromGrid`,
-/// Mac 0x1069cc); scaled by its two keys and stored as bytes.
+/// As `R_LoadEntities` caches it: the ground colour when its xmodel's flag bit 0 is set and it has
+/// `gndLt`, else the grid at its bounds' centre (`R_GetStaticModelLightingFromGrid`, Mac 0x1069cc),
+/// scaled by its two keys and stored as bytes.
 pub fn static_model(
     grid: &LightGrid,
     centre: Vec3,
@@ -478,9 +466,6 @@ mod tests {
     /// 2048).
     const C: (i32, i32, i32) = (4096, 4096, 2048);
 
-    /// A hand-built record: the key and low byte pack the corner as lump 2
-    /// stores it, and a point a quarter of the way into the cell weights
-    /// its eight corners trilinearly.
     #[test]
     fn keys_pack_and_corners_weight_trilinearly() {
         // corner (4096 + 1, 4096 + 2, 2048 + 3): key from the high bits,
@@ -508,9 +493,6 @@ mod tests {
         assert!((s.sun - 0.25f32.powi(3)).abs() < 1e-6);
     }
 
-    /// A missing corner leaves its weight out and the rest renormalize; an
-    /// occluded one is skipped only when the sight line is cut; with no
-    /// corner at all the nearest one answers alone.
     #[test]
     fn missing_and_occluded_corners() {
         let mut white = [[0u8; 8]; 3];
@@ -549,9 +531,6 @@ mod tests {
         assert_eq!(sample(&LightGrid::default(), p, None), GridSample::MISSING);
     }
 
-    /// The basis: world up is corner 7, down corner 0; a normal along a
-    /// corner's direction takes that corner alone, and the weights always
-    /// sum to 1.
     #[test]
     fn basis_corners_and_weights() {
         assert!((corner_dir(7) - Vec3::Z).length() < 1e-5);
@@ -579,11 +558,8 @@ mod tests {
         assert!(w[0] < 1e-6, "{w:?}");
     }
 
-    /// The weight cubes hold the eased weights in bytes: a texel is
-    /// `entity_weights` at its direction rounded to 1/255, and the cubes
-    /// read bilinearly stay within four levels of the eased weights, under
-    /// half a level on average: the filter's error on the ease, most where
-    /// the basis cube's faces meet (a crease the bilinear read rounds).
+    /// The bilinear read rounds the crease where the basis cube's faces meet: within four levels of
+    /// the eased weights, under half a level on average.
     #[test]
     fn weight_cubes_hold_the_eased_weights() {
         let cubes = weight_cubes();

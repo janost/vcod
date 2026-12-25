@@ -13,7 +13,6 @@ use anyhow::{Context, Result, ensure};
 use glam::{Vec2, Vec3};
 use vcod_common::treecheck;
 
-/// `IBSP`.
 pub const MAGIC: &[u8; 4] = b"IBSP";
 pub const VERSION: u32 = 4;
 pub const LUMP_COUNT: usize = 39;
@@ -88,8 +87,8 @@ pub struct Material {
 /// One lump 1 page, split into its four images.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LightmapPage {
-    /// Images 0, 1, 2: 512x512, 4 bytes a texel (A8R8G8B8), the red, green
-    /// and blue coefficients (INFERRED in the doc).
+    /// Images 0, 1, 2: 512x512, 4 bytes a texel (A8R8G8B8), the red, green and blue coefficients
+    /// (not measured).
     pub rgba: [Vec<u8>; 3],
     /// Image 3: 1024x1024, 1 byte a texel (L8), the sun visibility.
     pub sun: Vec<u8>,
@@ -152,7 +151,7 @@ pub struct DrawSurface {
 pub struct DrawVert {
     pub xyz: Vec3,
     pub normal: Vec3,
-    /// R, G, B, A (INFERRED in the doc).
+    /// R, G, B, A (not measured).
     pub color: [u8; 4],
     pub uv: Vec2,
     pub lm_uv: Vec2,
@@ -393,7 +392,6 @@ impl File<'_> {
         &self.data[l.offset as usize..][..l.length as usize]
     }
 
-    /// Lump `i` as `size`-byte records, each decoded by `f`.
     fn records<T>(&self, i: usize, size: usize, f: impl Fn(Rec) -> T) -> Result<Vec<T>> {
         let b = self.bytes(i);
         ensure!(
@@ -843,7 +841,6 @@ impl D3dBsp {
             lm_max + 1
         );
 
-        // Light grid.
         let ncol = self.light_grid_colours.len();
         for (i, g) in self.light_grid.iter().enumerate() {
             ensure!(
@@ -859,7 +856,6 @@ impl D3dBsp {
             "light grid entries not sorted by (key, low & 0xfe)"
         );
 
-        // Cull groups.
         for (i, c) in self.cull_groups.iter().enumerate() {
             ensure!(
                 run_ok(
@@ -877,7 +873,6 @@ impl D3dBsp {
             );
         }
 
-        // Occluders.
         for (i, o) in self.occluders.iter().enumerate() {
             ensure!(
                 run_ok(
@@ -1129,7 +1124,6 @@ impl D3dBsp {
         })
         .context("collision aabb trees")?;
 
-        // Models.
         for (i, m) in self.models.iter().enumerate() {
             ensure!(
                 run_ok(
@@ -1310,10 +1304,8 @@ impl D3dBsp {
         )
     }
 
-    /// The size of the render AABB subtree at every node of lump 22, walked
-    /// in preorder (children follow their parent back to back), `None`
-    /// where the walk leaves the lump. One pass from the end: a walk per
-    /// cell is quadratic when the cells share one tree.
+    /// The AABB subtree's size at every node of lump 22 in preorder, `None` where the walk leaves
+    /// the lump. One pass from the end: a walk per cell is quadratic when the cells share one tree.
     fn aabb_subtree_sizes(&self) -> Vec<Option<usize>> {
         let n = self.aabb_trees.len();
         let mut sizes = vec![None; n];
@@ -1342,7 +1334,7 @@ impl D3dBsp {
         }
     }
 
-    /// Every brush's [`brush_box`](Self::brush_box), by brush number.
+    /// By brush number.
     pub fn brush_boxes(&self) -> Vec<BrushBox> {
         (0..self.brushes.len()).map(|i| self.brush_box(i)).collect()
     }

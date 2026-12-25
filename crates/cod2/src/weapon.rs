@@ -9,11 +9,9 @@ use std::sync::OnceLock;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::text::{atof, atoi};
 
-/// A field's `cspFieldType`: 0..7 the shared types
-/// (`ParseConfigStringToStruct`, Linux 0x80b8a36), 8..15 the weapon's own
-/// (`BG_ParseWeaponDefSpecificFieldType`, 0x80f2de8), each a name looked up
-/// case-insensitively in its table. Types 1..3 (fixed-length strings) name
-/// no weapon field.
+/// A field's `cspFieldType`: 0..7 the shared types (`ParseConfigStringToStruct`, Linux 0x80b8a36),
+/// 8..15 the weapon's own name tables, any case (`BG_ParseWeaponDefSpecificFieldType`, 0x80f2de8).
+/// Types 1..3 (fixed-length strings) name no weapon field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ty {
     /// 0: a pooled string.
@@ -463,10 +461,8 @@ pub const FIELDS: [(&str, u16, Ty); 366] = [
     ("meleeImpactRumble", 0x600, Ty::Str),
 ];
 
-/// Keys the stock 1.3 weapon files carry that no record of [`FIELDS`]
-/// names, so the loader never reads them (`ParseConfigStringToStruct`
-/// looks each record's key up; the file's other keys are never visited).
-/// None of the names is a string anywhere in either 1.3 binary.
+/// Keys the stock 1.3 weapon files carry that no record of [`FIELDS`] names, so the loader never
+/// reads them. None is a string in either 1.3 binary.
 pub const STALE_KEYS: [&str; 11] = [
     "adsTransBlendTime",
     "adsZoomGunFov",
@@ -658,12 +654,9 @@ pub struct Parsed {
 /// `WEAPONFILE` tag.
 const MAX_BODY: usize = 0x2000;
 
-/// `BG_LoadWeaponDefInternal` (Linux 0x80f3382) on a file's text: the
-/// `WEAPONFILE` tag, at most 8191 bytes after it, an info string; each
-/// [`FIELDS`] record takes the first value under its key (any case), an
-/// empty one leaving the zero. `anim_types` is `mp/playeranimtypes.txt`'s
-/// list ([`player_anim_types`]). The errors are the loader's `Com_Error`s
-/// and refusals.
+/// `BG_LoadWeaponDefInternal` (Linux 0x80f3382) on a file's text, at most 8191 bytes after its
+/// `WEAPONFILE` tag: the first value under each key (any case) wins, an empty one leaves the zero.
+/// `anim_types` is `mp/playeranimtypes.txt`'s list ([`player_anim_types`]).
 pub fn parse(name: &str, text: &[u8], anim_types: &[String]) -> Result<Parsed> {
     let body = text
         .strip_prefix(b"WEAPONFILE")
@@ -878,10 +871,9 @@ pub const NODE_TIMES: [(usize, &str); 12] = [
 /// `ps.weapAnim`'s anim bit that restarts the same anim.
 pub const ANIM_TOGGLEBIT: i32 = 0x200;
 
-/// The node `CG_WeaponRunXModelAnims` (Mac 0x1dc3cc) starts for
-/// `ps.weapAnim` (toggle bit masked). `None` for 0, which waits for the
-/// running clip to finish and then plays idle or, the clip empty, empty
-/// idle; an unknown number plays idle.
+/// The node `CG_WeaponRunXModelAnims` (Mac 0x1dc3cc) starts for `ps.weapAnim`. `None` for 0, which
+/// waits for the running clip to finish and then plays idle or, the clip empty, empty idle; an
+/// unknown number plays idle.
 pub fn view_node(weap_anim: i32) -> Option<usize> {
     use node::*;
     Some(match weap_anim & !ANIM_TOGGLEBIT {
@@ -908,12 +900,9 @@ pub fn view_node(weap_anim: i32) -> Option<usize> {
     })
 }
 
-/// Clip (or ammo) indexes in weapon index order (`BG_SetupClipIndexes`,
-/// Mac 0x7a22a; `BG_SetupAmmoIndexes`, 0x7a4e4): each new `clipName`
-/// (exact, case-sensitive `strcmp`) takes the next slot. Slot 0 is the
-/// built-in default def's (`BG_LoadDefaultWeaponDef`, Mac 0xbcdac), whose
-/// names are all `""`, so a file without the key shares it. `names[0]` is
-/// weapon 1.
+/// Clip (or ammo) indexes in weapon order (`BG_SetupClipIndexes`, Mac 0x7a22a;
+/// `BG_SetupAmmoIndexes`, 0x7a4e4), names compared by case. Slot 0 is the built-in default def's
+/// (`BG_LoadDefaultWeaponDef`, Mac 0xbcdac) and any `""`'s. `names[0]` is weapon 1.
 pub fn clip_indices<'a>(clip_names: impl IntoIterator<Item = &'a str>) -> Vec<usize> {
     let mut seen: Vec<&str> = vec![""];
     clip_names
@@ -950,8 +939,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A misspelt key or the wrong accessor fails in a debug build instead
-    /// of reading 0.
     #[test]
     #[cfg(debug_assertions)]
     fn a_wrong_key_or_type_panics() {

@@ -116,10 +116,9 @@ impl BodyFrame {
         }
     }
 
-    /// Where the body samples the light grid: the origin raised by
-    /// `fTorsoHeight` and 32 standing, 20 crouched, 12 prone, the lighting
-    /// origin `CG_Player` (Mac 0x1e6834) and `CG_Corpse` (0x1e78ea) set
-    /// (cod2-materials.md 9.2).
+    /// Where the body samples the light grid: the origin raised by `fTorsoHeight` and 32 standing,
+    /// 20 crouched, 12 prone (`CG_Player`, Mac 0x1e6834; `CG_Corpse`, 0x1e78ea;
+    /// cod2-materials.md 9.2).
     pub fn light_origin(&self) -> Vec3 {
         let stance = if self.eflags & eflags::PRONE != 0 {
             12.0
@@ -173,14 +172,9 @@ pub struct GunFrame {
     pub barrel: [f32; 3],
 }
 
-/// `CG_Player`'s turret arm (Mac 0x1e6834): a body with `eFlags & 0x300`
-/// on a gun is put where its anim group, blended by the barrel's yaw over
-/// the gun's `animHorRotateInc` and by the body's height over the rows,
-/// hangs it off the gun's `tag_weapon`, the server's placement
-/// (`turretpose::place_gunner`). VERIFIED, the calls; the client's trace
-/// down after it is left out (the snapshot's origin already carries the
-/// server's). `None` for a gun whose model, tags or weapon do not load.
-/// `rule` is the game's walk of the group (CoD4 shares the rest).
+/// `CG_Player`'s turret arm (Mac 0x1e6834): the server's `turretpose::place_gunner` for a drawn
+/// body, without the client's trace down after it. `rule` is the game's walk of the anim group.
+/// `None` when the gun's model, tags or weapon do not load.
 pub fn gunner_placement(
     rule: vcod_common::turretpose::GunnerRule,
     set: &PlayerAnimSet,
@@ -229,7 +223,6 @@ impl PlayerAnimSet {
     }
 }
 
-/// A player anim clip, cached by name.
 fn load_clip(cache: &mut Clips, fs: &dyn AssetSource, name: &str) -> Option<Arc<XAnim>> {
     xanim::load_cached(cache, fs, name, "cod2 player anim")
 }
@@ -275,11 +268,9 @@ impl PlayerRig {
         Self::assemble_from(fs, c, parts, false)
     }
 
-    /// [`Self::assemble_with`] over each model's bones alone
-    /// ([`model::load_bones`]), the skeleton the hit traces read: no
-    /// `xmodelsurfs` read, as the dedicated server's surface loader reads
-    /// none (cod2-protocol.md 11.3), and no LOD or collision mesh in its
-    /// models.
+    /// [`Self::assemble_with`] over each model's bones alone ([`model::load_bones`]), what the hit
+    /// traces read: no `xmodelsurfs`, as the dedicated server reads none (cod2-protocol.md 11.3),
+    /// no LOD and no collision mesh.
     pub fn assemble_bones_with(
         fs: &dyn AssetSource,
         c: &Character,
@@ -399,10 +390,9 @@ pub struct PlayerBody {
 }
 
 impl PlayerBody {
-    /// Steps the body one frame to `at.clock_ms`, `frametime_ms` after the
-    /// last: the two channels, the angle swings, then the controls eased
-    /// toward their targets, in `BG_PlayerAnimation`'s order (Mac 0x183ef2;
-    /// the controls are `BG_Player_DoControllers`, 0x182b82, run off it).
+    /// Steps the body one frame to `at.clock_ms`, `frametime_ms` after the last, in
+    /// `BG_PlayerAnimation`'s order (Mac 0x183ef2; the controls `BG_Player_DoControllers`,
+    /// 0x182b82).
     pub fn advance(
         &mut self,
         anims: &PlayerAnims,
@@ -415,10 +405,9 @@ impl PlayerBody {
         self.ease_controls(anims, f, frametime_ms);
     }
 
-    /// [`Self::advance`] without the controls: what the server's
-    /// `ClientEndFrame` runs each frame (lnxded 0x80dbdbc, the swings, the
-    /// conditions and the two lerp frames). Its controls ease only when a
-    /// trace builds the skeleton ([`Self::ease_controls`]).
+    /// [`Self::advance`] without the controls: what the server's `ClientEndFrame` runs each frame
+    /// (lnxded 0x80dbdbc). Its controls ease only when a trace builds the skeleton
+    /// ([`Self::ease_controls`]).
     pub fn animate(
         &mut self,
         anims: &PlayerAnims,
@@ -460,11 +449,9 @@ impl PlayerBody {
         self.angles.update_conditions(&input);
     }
 
-    /// The `MOVETYPE` condition pmove's anim script writes at each cmd
-    /// (`BG_AnimScriptAnimation`, lnxded 0x80d958f), which the server's
-    /// end frame finds ahead of its angle updater (0x80daa7a, 0x80dab05)
-    /// and its own write (0x80db296): taken off `f`'s legs record, as that
-    /// write takes it (cod2-player-anims.md 5).
+    /// The `MOVETYPE` pmove's anim script wrote (`BG_AnimScriptAnimation`, lnxded 0x80d958f), off
+    /// the legs record. Call it ahead of `animate`: the end frame finds it before its angle updater
+    /// (0x80daa7a, 0x80dab05) and its own write (0x80db296; cod2-player-anims.md 5).
     pub fn script_movetype(&mut self, anims: &PlayerAnims, f: &BodyFrame) {
         let legs = anims.record(f.legs_anim);
         if legs.movetypes != 0 {
@@ -526,13 +513,9 @@ impl PlayerBody {
         self.controls = controls;
     }
 
-    /// The pose at `now_ms`: the legs and torso clips blended as the tree
-    /// walk blends `main`'s two nodes, the controls over them.
-    ///
-    /// `turret` is a gunner's placement blend (`CG_Player`'s turret arm,
-    /// Mac 0x1e6834): its turret group node and weighted rows, which pose
-    /// the legs in place of the group's own clip. A drawn pose: it keeps
-    /// no engine records, so no stored-arithmetic trace reads it.
+    /// The drawn pose at `now_ms`. `turret` is a gunner's placement blend (Mac 0x1e6834), whose
+    /// rows pose the legs in place of the group's own clip. It keeps no engine records, so no trace
+    /// may read it.
     pub fn pose(
         &self,
         rig: &PlayerRig,
@@ -561,10 +544,8 @@ impl PlayerBody {
         self.pose_with(rig, set, fs, f, now_ms, node_time, turret, false)
     }
 
-    /// The tree [`Self::pose_in`] blends at `now_ms`, unsampled
-    /// (`playerpose::player_leaves`): what 1.7's sampler walks. Each clip
-    /// at its node time when `node_time` (the server's), else off its
-    /// seconds (a drawn body's, stepped by the frame).
+    /// The tree [`Self::pose_in`] blends at `now_ms`, unsampled: each clip at its node time when
+    /// `node_time` (the server's), else off its seconds (a drawn body's, stepped by the frame).
     pub fn leaves(
         &self,
         set: &PlayerAnimSet,
@@ -593,13 +574,9 @@ impl PlayerBody {
         playerpose::player_leaves(&inputs, |name| set.clip(fs, name))
     }
 
-    /// The body's bones at `now_ms` as `cod2_lnxded` builds them for its
-    /// traces and tags (`G_DObjCalcPose`, lnxded 0x811e3c0; [`dobj`]): the
-    /// tree's clips at their node times walked into locals, the controls
-    /// set over them as the controller hook sets them, then composed. With
-    /// `traced`, only [`PlayerRig::traced`]'s bones, the rest zero: retail
-    /// builds them all, but a bone's words do not depend on the ones it
-    /// does not descend from. `None` where a clip is missing.
+    /// The bones as `cod2_lnxded` builds them for traces and tags (`G_DObjCalcPose`, 0x811e3c0;
+    /// [`dobj`]). With `traced`, only [`PlayerRig::traced`]'s bones, the rest zero: a bone's words
+    /// do not depend on the ones it does not descend from. `None` where a clip is missing.
     pub fn dobj_mats(
         &self,
         rig: &PlayerRig,
@@ -653,9 +630,8 @@ impl PlayerBody {
             .map(|((m, r), b)| if r { m } else { dobj::Mat::base(*b) })
             .collect();
         let mut control = vec![false; n];
-        // `BG_Player_DoControllers` (lnxded 0x80dbc70): the six control
-        // tags off `clientInfo_t` +0x3fc in the table's order (0x8184ca8),
-        // then `tag_origin`'s local tag.
+        // `BG_Player_DoControllers` (lnxded 0x80dbc70): `clientInfo_t` +0x3fc in the table's order
+        // (0x8184ca8), then `tag_origin`'s local tag.
         let c = &self.controls;
         for (name, angles) in [
             ("back_low", c.back_low),

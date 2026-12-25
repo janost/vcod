@@ -366,8 +366,6 @@ fn validation_errors() {
     assert!(e.contains("leaves lump 22"), "{e}");
 }
 
-/// Cells that all name one deep render AABB tree validate in one pass over
-/// it, not one walk per cell.
 #[test]
 fn cells_sharing_one_aabb_tree_validate_in_linear_time() {
     let n = 30_000u32;
@@ -382,8 +380,6 @@ fn cells_sharing_one_aabb_tree_validate_in_linear_time() {
     assert!(took < std::time::Duration::from_secs(1), "{took:?}");
 }
 
-/// A node cycle, a node with two parents and a lump-34 node listed by two
-/// parents are refused at parse, before any walker follows them.
 #[test]
 fn trees_that_are_not_trees_are_refused() {
     let m = Map::minimal();
@@ -418,9 +414,7 @@ fn trees_that_are_not_trees_are_refused() {
     assert!(e.contains("two parents"), "{e}");
 }
 
-/// An occluder edge names two of the occluder's own planes and two of its
-/// own vertices, a vertex by its lump slot's low byte; others are refused
-/// before a frame indexes with them.
+/// An edge names a vertex by its lump slot's low byte.
 #[test]
 fn an_occluder_edge_past_its_planes_or_vertices_is_refused() {
     let b = occluded([0, 1, 1, 3]).parse().unwrap();
@@ -431,9 +425,6 @@ fn an_occluder_edge_past_its_planes_or_vertices_is_refused() {
     }
 }
 
-/// The minimal map with an occluder, mutated, through the parse and what a
-/// level builds off it first: the neutral world, its visibility, the clip
-/// map and a trace.
 #[test]
 fn noise_never_panics() {
     let good = occluded([0, 1, 1, 3]).bytes();
@@ -449,9 +440,8 @@ fn noise_never_panics() {
     });
 }
 
-/// `CMod_LoadLeafs` keeps a leaf's collision AABB run as `u16` words and
-/// its cluster as an `i16`; `CMod_LoadNodes` keeps each child as an `i16`.
-/// Values past them are the loaders' errors (BUG-125).
+/// `CMod_LoadLeafs` keeps a leaf's collision AABB run as `u16` words and its cluster as an `i16`;
+/// `CMod_LoadNodes` keeps each child as an `i16`.
 #[test]
 fn leaf_and_node_words_past_their_runtime_width_are_refused() {
     let leaf = |cluster: i32, first: u32, count: u32| {
@@ -488,8 +478,6 @@ fn leaf_and_node_words_past_their_runtime_width_are_refused() {
     assert!(err(&m).contains("children exceeded"), "{}", err(&m));
 }
 
-/// Records that each name the whole of one run: a load would copy or walk
-/// the run once a record.
 #[test]
 fn refuses_records_that_share_one_run() {
     let m = Map::minimal();
@@ -506,8 +494,6 @@ fn refuses_records_that_share_one_run() {
     assert!(e.contains("leaf brushes overlap"), "{e}");
 }
 
-/// Leafs that each list one root over a wide tree: the root is listed a few
-/// times, the tree under it would be walked once a leaf.
 #[test]
 fn refuses_leafs_that_share_one_collision_tree() {
     let map = |leafs: usize| {

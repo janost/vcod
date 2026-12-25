@@ -168,10 +168,8 @@ const SOURCE: &[Field] = &[
     f("mtlStencilOpBackZFail", STENCIL_OP, 26, [0, 0x1_c000]),
 ];
 
-/// The destination tables (0x0036b140..0x0036ba00): a body's comma
-/// separated values, in this order per group. The masks are retail's,
-/// quirks included: the rgb source factor clears 0x70f and the back
-/// stencil fields clear the front masks.
+/// The destination tables (0x0036b140..0x0036ba00). The masks are retail's, quirks included: the
+/// rgb source factor clears 0x70f and the back stencil fields clear the front masks.
 const DEST: [&[Field]; 11] = [
     &[f("", ALPHA_TEST, 0, [0x3800, 0])],
     &[

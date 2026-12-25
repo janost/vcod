@@ -1,12 +1,7 @@
-//! CoD2's xmodel v20 as a [`vcod_common::model::ModelFormat`]: the raw
-//! records of [`crate::xmodel`] baked into the neutral [`Model`] through the
-//! engine's base pose. docs/research/cod2-xmodel-v20-format.md.
-//!
-//! A viewmodel's or viewhands' zeroed bind (types `2` and `4` store every
-//! child translation as zero, doc "Viewmodels and hands") is rebuilt from
-//! its per-weight offsets ([`recover_bind`]). The per-vertex colour goes
-//! in [`Vertex::color`], the tangent and binormal through the base pose as
-//! the normal does.
+//! CoD2's xmodel v20 as a [`vcod_common::model::ModelFormat`]
+//! (docs/research/cod2-xmodel-v20-format.md). Types `2` and `4` store every child translation as
+//! zero (its "Viewmodels and hands"): their bind is rebuilt from the per-weight offsets
+//! ([`recover_bind`]).
 use crate::xmodel::{self, AnimMat, Descriptor, Parts, Surfs};
 use anyhow::{Result, anyhow, ensure};
 use glam::{Quat, Vec3};
@@ -164,10 +159,8 @@ pub fn is_view_rig(lod0: &str) -> bool {
     matches!(lod0.as_bytes().last(), Some(b'2' | b'4'))
 }
 
-/// Rewrites the base pose translation of every bone that shares a vertex
-/// with another to the one the mesh's per-weight offsets imply, as v14's
-/// `recover_viewhands_bind` does: `pos_b - pos_a` is
-/// `R_a * offset_a - R_b * offset_b` over each vertex weighting both. A
+/// Rewrites the base pose translation of every bone that shares a vertex with another to the one
+/// the mesh's per-weight offsets imply: `pos_b - pos_a` is `R_a * offset_a - R_b * offset_b`. A
 /// connected group keeps its first bone's translation; rotations stand.
 pub fn recover_bind(pose: &mut [AnimMat], surfs: &Surfs) {
     // (a, b) -> summed `pos_b - pos_a` and its sample count.

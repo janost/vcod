@@ -1,10 +1,8 @@
-//! `cod2_lnxded` 1.3's DObj pose, the bones its traces and tags read:
-//! `DObjCalcAnim` (0x80c1260) walking the anim tree (0x80bfc04) into each
-//! bone's `DObjAnimMat`, and `DObjCalcSkel` (0x80b9dfa) composing them,
-//! each float rounded where the binary stores it, its x87 stack at the
-//! 64-bit precision the process runs at ([`F80`]; cod2-player-anims.md 11).
-//! The walk and its folds are CoD4's too ([`dobjanim`]); the leaf's sums
-//! are CoD2's own.
+//! `cod2_lnxded` 1.3's DObj pose, the bones its traces and tags read (cod2-player-anims.md 11):
+//! `DObjCalcAnim` (0x80c1260) walks the anim tree (0x80bfc04) into each bone's `DObjAnimMat`,
+//! `DObjCalcSkel` (0x80b9dfa) composes them. Each float is rounded where the binary stores it, its
+//! x87 stack at 64-bit precision ([`F80`]). The walk and its folds are CoD4's too ([`dobjanim`]);
+//! the leaf's sums are CoD2's own.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -120,11 +118,9 @@ impl Ar for F80 {
     }
 }
 
-/// The fast arm: an `f64` and a bound on how far both it and the 64-bit
-/// stack's value can sit from the exact one (0 when it is exact). A store
-/// whose bound leaves the float's rounding in doubt marks the pass, which
-/// [`exactly`] then reruns on [`F80`]s, so every stored word is the one
-/// the 64-bit stack gives.
+/// The fast arm: an `f64` and a bound on how far it and the 64-bit stack's value can sit from the
+/// exact one (0 when exact). A store whose bound leaves the float's rounding in doubt marks the
+/// pass, which [`exactly`] then reruns on [`F80`]s.
 #[derive(Clone, Copy)]
 struct Bounded(f64, f64);
 
@@ -416,11 +412,9 @@ fn key([x, y, z, w]: [i16; 4]) -> [i16; 4] {
     [x, y, z, if w < 0 { -r } else { r }]
 }
 
-/// One leaf's sums into `mats` (0x80c2ffa under 256 frames, 0x80c336e at
-/// or past it, 0x80bd20e at node time 1): per track its rotation, the
-/// shorts lerped on the stack times `w * SCALE` stored and added; its
-/// translation lerped times `w` and added; `w` added to the weight. Every
-/// sum stored. A track with no rotation keys adds `w` to the quat's `w`.
+/// One leaf's sums into `mats` (0x80c2ffa under 256 frames, 0x80c336e at or past it, 0x80bd20e at
+/// node time 1), every sum stored: the shorts are lerped on the stack times `w * SCALE`. A track
+/// with no rotation keys adds `w` to the quat's `w`.
 fn leaf<T: Ar>(
     clip: &XAnim,
     remap: &[Option<usize>],
@@ -473,12 +467,9 @@ fn leaf<T: Ar>(
     }
 }
 
-/// `DObjCalcAnim`'s walk from the root ([`dobjanim::calc`]): the locals
-/// of `bones` bones and which a leaf reached.
-///
-/// Only the bones `need` holds are summed and folded (all without it):
-/// each bone's words are its own, so the rest read as retail's whatever is
-/// skipped.
+/// `DObjCalcAnim`'s walk from the root ([`dobjanim::calc`]): the locals and which bones a leaf
+/// reached. Only the bones `need` holds are summed (all without it), as each bone's words are its
+/// own.
 pub fn calc(root: &Tree, bones: usize, need: Option<&[bool]>) -> (Vec<Mat>, Vec<bool>) {
     let all = vec![true; bones];
     let need = need.unwrap_or(&all);
@@ -516,15 +507,9 @@ fn weigh<T: Ar>(m: &mut Mat) {
     }
 }
 
-/// `DObjCalcSkel` over `locals`, by `skel`'s bone (a later model's bone
-/// that shares a name is the first's, the copy 0x80b9dfa makes): a root
-/// keeps its local and takes its weight; any other bone's quat is its
-/// local's times its parent's (`control`: the parent's times its own), its
-/// translation the local's plus the model's bind offset, stored, moved
-/// out through its parent ([`Mat::place`]).
-///
-/// Only the bones `need` holds are built (all without it), each needed
-/// bone's parent needed too; the rest stay zero.
+/// `DObjCalcSkel` over `locals`, by `skel`'s bone (a later model's bone that shares a name is the
+/// first's). A `control` bone's quat is its parent's times its own, any other's its own times its
+/// parent's. Only the bones `need` holds are built, their parents needed too; the rest stay zero.
 pub fn build(skel: &Skeleton, locals: &[Mat], control: &[bool], need: Option<&[bool]>) -> Vec<Mat> {
     let all = vec![true; locals.len()];
     let need = need.unwrap_or(&all);
@@ -565,10 +550,9 @@ fn build_in<T: Ar>(skel: &Skeleton, locals: &[Mat], control: &[bool], need: &[bo
     out
 }
 
-/// `angles` as a quat the way 0x80bbd20 sets a local tag: each angle times
-/// the double pi / 360 (0x814ff70) stored, its libm sine and cosine stored
-/// (0x80bc046), the pitch and yaw products stored, then each component
-/// summed off the roll's, stored.
+/// `angles` as 0x80bbd20 sets a local tag: each angle times the double pi / 360 (0x814ff70) stored,
+/// its libm sine and cosine stored (0x80bc046), the pitch and yaw products stored, then each
+/// component summed off the roll's, stored.
 pub fn angles_quat(angles: [f32; 3]) -> [f32; 4] {
     exactly(
         || angles_quat_in::<Bounded>(angles),
@@ -620,13 +604,9 @@ pub struct LineHit {
     pub normal: [f32; 3],
 }
 
-/// `DObjTraceline` (0x80bb27e): the segment `start..end`, in the body's
-/// frame, against the hit boxes of the bones `mats` posed, under `priority`
-/// (one byte per hit location), clipped to `limit`. Each bone's box sphere
-/// (centre `(mins + maxs) * 0.5`, radius squared `|maxs - centre|^2`, both
-/// stored at load, 0x80c7322) culls first, then the slab test in the
-/// bone's frame. A higher priority takes the hit at any fraction up to
-/// `limit`; an equal one only nearer. cod2-player-anims.md 12.
+/// `DObjTraceline` (0x80bb27e, cod2-player-anims.md 12), `start..end` in the body's frame: each
+/// box's sphere (0x80c7322) culls ahead of the slab test. A higher `priority` (a byte per hit
+/// location) takes the hit at any fraction up to `limit`; an equal one only nearer.
 pub fn traceline(
     skel: &Skeleton,
     mats: &[Mat],
@@ -843,10 +823,8 @@ mod tests {
         std::array::from_fn(|_| float(seed))
     }
 
-    /// Both arms over one input: when the fast arm proved every store, its
-    /// words are the 64-bit stack's. Returns whether it proved them. A
-    /// result past the float range is left out: [`F80`] models no
-    /// infinities or NaNs.
+    /// Returns whether the fast arm proved every store. A result past the float range is left out:
+    /// [`F80`] models no infinities or NaNs.
     fn agree(what: &str, fast: impl Fn() -> Vec<f32>, wide: impl Fn() -> Vec<f32>) -> bool {
         DOUBT.set(false);
         let f = fast();
@@ -858,9 +836,8 @@ mod tests {
         true
     }
 
-    /// The fast arm's error bounds against the 64-bit stack over seeded
-    /// inputs, near ties, zero quats and denormals among them, through
-    /// every generic step but the tree walks (cod2-player-anims.md 11).
+    /// Seeded inputs, near ties, zero quats and denormals among them, through every step but the
+    /// tree walks (cod2-player-anims.md 11).
     #[test]
     fn the_bounded_arm_stores_the_wide_arms_words_whenever_it_is_sure() {
         let mut seed = 0x0d0b_1a5e_u64;
@@ -962,9 +939,8 @@ mod tests {
         [p, s, q, r, q - r * p]
     }
 
-    /// Every bound holds: both arms sit within their bound of the exact
-    /// value, so the fast arm's value is within twice it of the 64-bit
-    /// stack's, and a value it calls exact is the stack's to the bit.
+    /// Both arms sit within their bound of the exact value, so the fast arm's is within twice it of
+    /// the 64-bit stack's.
     #[test]
     fn every_bound_covers_the_wide_arms_value() {
         let mut seed = 0xb0_u64 << 20 | 0x5eed;

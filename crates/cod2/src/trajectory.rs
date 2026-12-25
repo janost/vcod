@@ -82,11 +82,9 @@ impl Trajectory2 {
         }
     }
 
-    /// `BG_EvaluateTrajectory` at `at_ms` (lnxded 0x80df5d4): the stack-order
-    /// arithmetic of `vcod_common`'s `Trajectory::evaluate_stored`, which
-    /// CoD2's numbering is mapped onto. Retail `Com_Error`s on a type past 8;
-    /// this returns `base`. The clocks wrap as the C `int`s do: CoD4's
-    /// `physicsLaunch` sends `trDuration` 0x7fffffff (cod4-gsc.md).
+    /// `BG_EvaluateTrajectory` (lnxded 0x80df5d4). Retail `Com_Error`s on a type past 8; this
+    /// returns `base`. The clocks wrap as the C `int`s do: CoD4's `physicsLaunch` sends
+    /// `trDuration` 0x7fffffff (cod4-gsc.md).
     pub fn evaluate_f32(&self, at_ms: i32) -> Vec3 {
         use vcod_common::net::trajectory as v1;
         if self.tr_type == TR_SINE {
@@ -115,10 +113,9 @@ impl Trajectory2 {
         .evaluate_stored(at_ms)
     }
 
-    /// The `TR_SINE` arm (0x80df61f..0x80df6b6): the clock ratio stored as a
-    /// float, `2 * (ratio * pi)` with the double pi (rodata 0x8154d30) passed
-    /// to libm's double `sin`, the result stored as a float, then
-    /// `delta * phase + base` rounded once per component.
+    /// The `TR_SINE` arm (0x80df61f..0x80df6b6): the clock ratio stored as a float,
+    /// `2 * (ratio * pi)` with the double pi (rodata 0x8154d30) through libm's double `sin`,
+    /// stored, then `delta * phase + base` rounded once per component.
     fn sine(&self, at_ms: i32) -> Vec3 {
         let ratio =
             (f64::from(at_ms.wrapping_sub(self.tr_time)) / f64::from(self.tr_duration)) as f32;
@@ -183,9 +180,8 @@ mod tests {
         assert!(close(x(TR_DECELERATE, 9000), 10.0 + 200.0 - 100.0));
     }
 
-    /// A `physicsLaunch`ed entity's `trDuration` 0x7fffffff past a late
-    /// `trTime` wraps its end, as retail's `int` does, instead of panicking
-    /// the client (the map sweep's mp_backlot `sab` car).
+    /// A `physicsLaunch`ed entity's `trDuration` 0x7fffffff wraps past a late `trTime`, as retail's
+    /// `int` does.
     #[test]
     fn a_forever_duration_wraps() {
         for tr_type in [TR_LINEAR_STOP, TR_ACCELERATE, 10] {

@@ -1,9 +1,7 @@
-//! CoD2's water height map (docs/research/cod2-materials.md 9.12): a
-//! Phillips spectrum seeded once per water def (`R_CreateWaterSetup`), run
-//! to the view's time by retail's sine table and inverse FFT, its magnitude
-//! stored in an L8 image with a box-filtered mip chain each frame
-//! (`RB_UploadWaterTexture`). `water.hlsl` reads it as `normalMapSampler`.
-//! Every step keeps retail's f32 operation order.
+//! CoD2's water height map (docs/research/cod2-materials.md 9.12): a Phillips spectrum seeded once
+//! per water def (`R_CreateWaterSetup`), run to the view's time by retail's sine table and inverse
+//! FFT into an L8 image with its mips each frame (`RB_UploadWaterTexture`). Every step keeps
+//! retail's f32 operation order.
 
 use std::sync::OnceLock;
 use vcod_common::material::WaterLit;
@@ -126,20 +124,16 @@ pub struct WaterSetup {
     omega: Vec<f32>,
 }
 
-/// The side a water def's `textureWidth` gives vcod: clamped to 4..=256,
-/// `None` when not a power of two. The bit reversal table holds 256 and the
-/// first FFT stage reads four, so that is what [`fft`] takes; retail's own
-/// limit is not known (cod2-materials.md 9.12).
+/// Clamped to 4..=256, `None` when not a power of two: the bit reversal table holds 256 and the
+/// first FFT stage reads four. Retail's own limit is not known (cod2-materials.md 9.12).
 pub fn texture_side(width: i32) -> Option<usize> {
     let side = width.clamp(4, 256) as usize;
     side.is_power_of_two().then_some(side)
 }
 
 impl WaterSetup {
-    /// `R_CreateWaterSetup` (mac 0x109c00) over the def `R_LoadWaterSetup`'s
-    /// caller fills (mac 0x10459e): both sizes `textureWidth`, x length
-    /// `horizontalWorldLength` on the rows, `verticalWorldLength` on the
-    /// columns, [`GRAVITY`]. One Gaussian pair is drawn per texel, also
+    /// `R_CreateWaterSetup` (mac 0x109c00) over the def of mac 0x10459e: `horizontalWorldLength` on
+    /// the rows, `verticalWorldLength` on the columns. One Gaussian pair is drawn per texel, also
     /// where the wind zeroes it. `None` for a width [`texture_side`] refuses.
     pub fn new(w: &WaterLit, rng: &mut GlibcRand) -> Option<Self> {
         let side = texture_side(w.width)?;
@@ -178,10 +172,8 @@ impl WaterSetup {
         })
     }
 
-    /// The complex field at `time` seconds (`backEnd + 0x3bc`, the view's
-    /// time): each texel's `H0` real part by the table's cosine and its
-    /// imaginary part by its sine of `omega t` in 1024ths of a turn, then
-    /// an FFT along every row and down every column.
+    /// The complex field at `time` seconds (`backEnd + 0x3bc`, the view's time): `omega t` counts
+    /// in 1024ths of a turn; an FFT along every row, then down every column.
     pub fn field(&self, time: f32) -> Vec<[f32; 2]> {
         let mut out = Vec::new();
         self.field_by(phase_cod2(time), &mut out);
@@ -231,10 +223,9 @@ impl WaterSetup {
         }
     }
 
-    /// The L8 image's levels at `time`: the field's magnitude over the
-    /// texel count, saturated, in 255ths rounded half up; each further
-    /// level `R_DownsampleMipMapBilinear`'s truncated 2 x 2 mean, down to
-    /// 1 x 1.
+    /// The L8 image's levels at `time`: the magnitude over the texel count, saturated, in 255ths
+    /// rounded half up; each further level `R_DownsampleMipMapBilinear`'s truncated 2 x 2 mean,
+    /// down to 1 x 1.
     pub fn levels(&self, time: f32) -> Vec<Vec<u8>> {
         let mut s = WaterScratch::default();
         self.levels_into(time, usize::MAX, &mut s);
@@ -337,9 +328,8 @@ fn phase_cod4(time: f32) -> impl Fn(f32) -> i32 {
 mod tests {
     use super::*;
 
-    /// One stored amplitude transforms to the same magnitude on every
-    /// texel; CoD4's phase truncates the scaled time times `wTerm`, and its
-    /// byte truncates the magnitude over the count times 255.99899.
+    /// CoD4's phase truncates the scaled time times `wTerm`, its byte the magnitude over the count
+    /// times 255.99899.
     #[test]
     fn a_cod4_spectrum_of_one_wave_is_flat() {
         let mut h0 = vec![[0.0f32; 2]; 16];
@@ -442,8 +432,6 @@ mod tests {
         }
     }
 
-    /// The wind zeroes every frequency not along it, and a frequency's
-    /// motion follows `omega = sqrt(g |k|)`.
     #[test]
     fn the_spectrum_follows_the_wind() {
         let s = WaterSetup::new(&harbor(), &mut GlibcRand::new(1)).unwrap();
@@ -464,8 +452,6 @@ mod tests {
         }
     }
 
-    /// The height map moves with time, and each level is the truncated
-    /// mean of the one above.
     #[test]
     fn levels_move_and_mip_down() {
         let s = WaterSetup::new(&harbor(), &mut GlibcRand::new(1)).unwrap();
@@ -483,8 +469,6 @@ mod tests {
         assert_eq!(u32::from(l1[0]), m);
     }
 
-    /// The kept buffers give each call's levels as a fresh build does, cut
-    /// to the count asked for.
     #[test]
     fn levels_into_reuses_its_buffers_for_the_same_bytes() {
         let s = WaterSetup::new(&harbor(), &mut GlibcRand::new(1)).unwrap();
@@ -498,7 +482,6 @@ mod tests {
         }
     }
 
-    /// A width the FFT cannot take is refused, not run.
     #[test]
     fn a_width_off_the_fft_is_refused() {
         let w = WaterLit {

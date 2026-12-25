@@ -247,10 +247,8 @@ pub struct Curve {
 }
 
 impl Curve {
-    /// `FxCurve_AllocAndCreateWithKeys` (Mac 0xac320): a key at 0 is added
-    /// with the first key's values when the first `t` is not 0, and one at
-    /// 1 when the last is not 1, also with the first key's values as the
-    /// decompile reads. No stock curve needs either.
+    /// `FxCurve_AllocAndCreateWithKeys` (Mac 0xac320): a missing key at 0 or at 1 is added with the
+    /// first key's values, for 1 also, as the decompile reads. No stock curve needs either.
     pub fn new(dims: usize, keys: &[f32]) -> Curve {
         let stride = dims + 1;
         if keys.len() < stride {
@@ -631,11 +629,9 @@ impl Lexer<'_> {
     }
 }
 
-/// `GPGroup::Parse` (Mac 0xac080): `key {` opens a subgroup, `key [`
-/// a list of one value a line up to `]`, anything else is a pair whose
-/// value is the rest of the line. A group ends at `}` or the text's end;
-/// a list left open fails the parse, and so does a group nested past
-/// [`MAX_GROUP_DEPTH`].
+/// `GPGroup::Parse` (Mac 0xac080): `key {` opens a subgroup, `key [` a list of one value a line up
+/// to `]`, anything else is a pair. A list left open fails the parse, and so does a group nested
+/// past [`MAX_GROUP_DEPTH`].
 fn parse_group(lx: &mut Lexer, name: String, depth: u32) -> Result<Group, ParseError> {
     if depth > MAX_GROUP_DEPTH {
         return err(format!(
@@ -877,13 +873,8 @@ fn parse_channel(
     Ok(())
 }
 
-/// `FxChannel_CreateViaMigration` (Mac 0xac4e4): a CoD1 channel as a
-/// curve. Values are normalised by the larger of the start and end
-/// midpoints (times 4/3) into the scale, except for alpha. `linear` is a
-/// line from start to end, `nonlinear` holds start until `parm` percent
-/// of the life, no flag holds start; `wave` and `clamp` are sampled at 16
-/// keys. `random` bakes a draw at load; vcod takes the value it draws
-/// below (docs/research/cod2-efx.md 3.4).
+/// `FxChannel_CreateViaMigration` (Mac 0xac4e4, docs/research/cod2-efx.md 3.4): a CoD1 channel as a
+/// curve. `random` bakes a draw at load; vcod takes the value it draws below.
 fn migrate(l: &Legacy, c: Channel, life: Range) -> ChannelDef {
     let dims = c.dims();
     let alpha = c == Channel::Alpha;
@@ -954,10 +945,8 @@ fn migrate(l: &Legacy, c: Channel, life: Range) -> ChannelDef {
     ChannelDef { curve, scale }
 }
 
-/// `ParseVelocity` (Mac 0x5ed92): a CoD1 `velocity` as flat velocity
-/// curves at the minimum, normalised by the largest magnitude, and when
-/// the range is not a point `useRandomVelocity` with flat rand curves at
-/// the maximum.
+/// `ParseVelocity` (Mac 0x5ed92): a CoD1 `velocity` as flat curves at the minimum, normalised by
+/// the largest magnitude, with flat rand curves at the maximum when the range is not a point.
 fn legacy_velocity(p: &mut Primitive, v: [Range; 3]) {
     legacy_vector(p, v, Channel::VelocityX, Channel::VelocityXRand, 1.0);
     if v.iter().any(|(a, b)| a != b) {

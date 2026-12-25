@@ -212,13 +212,9 @@ impl Builder<'_> {
     }
 }
 
-/// Builds the tree over `buf[start..start + count]` (brush numbers into
-/// `boxes`), rewriting that run in place into the order the tree's leaves
-/// clip, as 0x080531d8 does. The root's bounds are the brushes' union,
-/// unwidened. A brush whose bounds sit on a split from both sides is listed
-/// on both, and retail then writes past the run: that write lands in `buf`
-/// past `count` when `buf` has room, and errors when it does not. The box
-/// tests come off `budget`, and an empty one is an error.
+/// Rewrites the run in place into the order the leaves clip (0x080531d8); the root's bounds are the
+/// union, unwidened. A brush on a split from both sides is listed twice, which writes past the run
+/// on retail: an error here without room. An empty `budget` of box tests is an error.
 pub fn partition_brushes(
     boxes: &[BrushBox],
     buf: &mut [u16],
@@ -278,8 +274,6 @@ mod tests {
         }
     }
 
-    /// A 2x2 grid of unit boxes scores x and y alike: the strict `>` keeps
-    /// the first axis tried, x.
     #[test]
     fn equal_scores_keep_the_first_candidate() {
         let boxes = [
@@ -323,7 +317,6 @@ mod tests {
         );
     }
 
-    /// Widen the y gap and y outscores x.
     #[test]
     fn a_wider_gap_wins_the_axis() {
         let boxes = [
@@ -341,8 +334,6 @@ mod tests {
         assert_eq!(buf, [2, 3, 0, 1]);
     }
 
-    /// A brush across the split goes first, into its own subtree right
-    /// after the node, then the high side, then the low side.
     #[test]
     fn straddlers_come_first() {
         let boxes = [
@@ -378,7 +369,7 @@ mod tests {
         assert_eq!(children, [2, 3]);
     }
 
-    /// Counts start at -1: two brushes a side are needed for any split.
+    /// Counts start at -1: a split needs two brushes a side.
     #[test]
     fn three_brushes_stay_a_leaf() {
         let boxes = [
@@ -392,8 +383,7 @@ mod tests {
         assert_eq!(buf, [2, 0, 1]);
     }
 
-    /// 20,000 brushes cost 2.4 G box tests at the root alone: the list is
-    /// refused before the first one, as is one longer than a leaf may hold.
+    /// 20,000 brushes cost 2.4 G box tests at the root alone.
     #[test]
     fn a_list_past_the_budget_is_refused_unscored() {
         let boxes = [bx([0.0, 1.0], [0.0, 1.0], 1), bx([2.0, 3.0], [0.0, 1.0], 1)];
@@ -421,8 +411,6 @@ mod tests {
         assert!(partition(&boxes, &mut [0], 0, 2).is_err());
     }
 
-    /// A flat brush on the split is listed on both sides; with no room
-    /// past the run the write errors instead of overrunning.
     #[test]
     fn a_doubly_listed_brush_needs_room() {
         let boxes = [
