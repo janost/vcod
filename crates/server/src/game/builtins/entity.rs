@@ -267,7 +267,7 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
 
     host.clients[slot].weapons = crate::weapons::PlayerWeapons::default();
     if let Some(c4) = host.as_cod4_mut() {
-        c4.clients[slot].spawned();
+        c4.clients[slot].spawned(angles);
     }
     // `ClientSpawn` leaves `pm_type` 0, so the next spawn's `positionWouldTelefrag` in this frame
     // sees the body.

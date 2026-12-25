@@ -2503,6 +2503,7 @@ impl GameHost {
         self.missiles.free_vehicle_refs(id);
         if let HostExt::Cod4(c) = &mut self.ext {
             c.missiles.retain(|m| m.id != id);
+            c.free_owner_refs(crate::game::combat::Attacker::Entity(id));
         }
         self.triggers.remove(id);
         self.looped_fx.remove(&id);

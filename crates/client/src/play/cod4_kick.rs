@@ -4,9 +4,8 @@
 //! 0x44fe20) and the gun spring keep its constants.
 
 use vcod_cod4::pmove::PlayerState;
-use vcod_cod4::pmove::aim::{self, AimKeys, AimState};
+use vcod_cod4::pmove::aim::{self, AimKeys, AimState, DamageKick};
 use vcod_cod4::pmove::weapon::WeaponDefs;
-use vcod_common::fguard;
 
 use crate::play::recoil::{KickDef, Kicker};
 
@@ -52,7 +51,7 @@ pub struct Cod4Kick {
     land: (f32, i32),
     /// `clientNum` and `stats[4]`: a change is `CG_Respawn`.
     spawn: Option<(u32, i32)>,
-    /// The aim block the view sways by, and the cg time it stands at.
+    /// The aim block the gun and an unpredicted view sway by, and the cg time it stands at.
     sway: AimState,
     sway_time: i32,
 }
@@ -104,46 +103,56 @@ impl Cod4Kick {
         self.kicker.view_kick()
     }
 
-    /// The gun spring's pitch and yaw, degrees.
-    pub fn gun_kick(&self) -> [f32; 2] {
-        self.kicker.gun_kick()
-    }
-
-    /// What `BG_CalculateViewAngles` turns the view of `ps` by (cod4-client-view.md 17), eased by
-    /// `hit`. The clock is the server's: `predicted`'s, else one stepped here by the frame.
-    pub fn view_offsets(
+    /// The frame's aim block on `ps` (cod4-client-view.md 4.3, 17), its kick eased from `hit`. The
+    /// view turns by `predicted`'s idle clock, the server's, where there is one.
+    pub fn sway(
         &mut self,
         ps: &PlayerState,
         defs: Option<&dyn WeaponDefs>,
         predicted: Option<AimState>,
         hit: DamageKick,
         now: i32,
-    ) -> [f32; 3] {
+    ) -> Swayed {
         let none = AimKeys::default();
-        let keys = |w: u32| defs.and_then(|d| d.def(w)).map_or(&none, |d| &d.aim);
-        let view = keys(aim::view_weapon(ps));
+        let def = defs.and_then(|d| d.def(aim::view_weapon(ps)));
+        let keys = def.map_or(&none, |d| &d.aim);
         let msec = now.wrapping_sub(self.sway_time).clamp(0, 200);
         self.sway_time = now;
-        match predicted {
-            Some(p) => self.sway = p,
-            None => {
-                self.sway.fire_angles(ps, view, keys(ps.weapon), now, msec);
-            }
-        }
-        let mut drawn = self.sway;
-        drawn.kick = aim::DamageKick {
+        let dt = msec as f32 * 0.001;
+        let xyspeed = aim::get_speed(ps, now);
+        self.sway.kick = DamageKick {
             // The newest snapshot's hit can lie ahead of the drawn time.
             time: hit.time.min(now),
-            pitch: hit.pitch,
-            roll: hit.roll,
+            ..hit
         };
-        drawn.view_offsets(ps, view, aim::get_speed(ps, now), 0.0, now)
+        let own = self.sway.view_offsets(ps, keys, xyspeed, dt, now);
+        let view = predicted.map_or(own, |mut p| {
+            p.kick = self.sway.kick;
+            p.view_offsets(ps, keys, xyspeed, 0.0, now)
+        });
+        self.sway.sway(ps, keys, msec);
+        let [pitch, yaw] = self.kicker.gun_kick();
+        Swayed {
+            view,
+            gun: (self.sway).weapon_angles(ps, keys, xyspeed, dt, now, [pitch, yaw, 0.0]),
+            gun_lag: self.sway.sway_offset,
+        }
     }
 
     /// `landChange` and the ms since `landTime`.
     pub fn landing(&self, now: i32) -> (f32, i32) {
         (self.land.0, now - self.land.1)
     }
+}
+
+/// What a frame's aim block turns by, degrees (pitch, yaw, roll).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Swayed {
+    /// Added to the view's angles.
+    pub view: [f32; 3],
+    /// The gun's off `ps.viewangles`, and the offset it trails a turn by (left at 1, up at 2).
+    pub gun: [f32; 3],
+    pub gun_lag: [f32; 3],
 }
 
 /// `CG_OffsetFirstPersonView`'s dip of the eye (0x4502b2).
@@ -170,75 +179,16 @@ pub fn gun_dip((change, t): (f32, i32)) -> f32 {
     }
 }
 
-/// `bg_viewKickScale` 0.2, `bg_viewKickMin` 5 and `bg_viewKickMax` 90
-/// (`iw3mp.exe` 0x4095c9..0x4096e5).
-const VIEW_KICK_SCALE: f32 = 0.2;
-const VIEW_KICK_MIN: f32 = 5.0;
-const VIEW_KICK_MAX: f32 = 90.0;
-
-/// `GetLeanFraction`: `(2 - |f|) * f`.
-fn lean_fraction(f: f32) -> f32 {
-    (2.0 - f.abs()) * f
-}
-
-/// `CG_DamageFeedback`'s kick (0x445d00): `cg.v_dmg_pitch`, `v_dmg_roll`
-/// and `damageTime`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct DamageKick {
-    pub pitch: f32,
-    pub roll: f32,
-    /// `cg.snap->serverTime` of the hit, 0 for none.
-    pub time: i32,
-}
-
-impl DamageKick {
-    /// A hit from `yaw` and `pitch` (bytes, 255 and 255 none) on a view at `view` (pitch, yaw,
-    /// degrees): along the view's forward as pitch and its left as roll.
-    pub fn feedback(&mut self, count: u32, yaw: u32, pitch: u32, view: [f32; 2], time: i32) {
-        let kick = fguard::clamp(count as f32 * VIEW_KICK_SCALE, VIEW_KICK_MIN, VIEW_KICK_MAX);
-        if (yaw, pitch) == (255, 255) {
-            (self.pitch, self.roll) = (-kick, 0.0);
-        } else {
-            let p = (pitch as f32 / 255.0 * 360.0).to_radians();
-            let y = (yaw as f32 / 255.0 * 360.0).to_radians();
-            let dir = glam::Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), -p.sin());
-            let (vp, vy) = (view[0].to_radians(), view[1].to_radians());
-            let forward = glam::Vec3::new(vp.cos() * vy.cos(), vp.cos() * vy.sin(), -vp.sin());
-            let left = glam::Vec3::new(-vy.sin(), vy.cos(), 0.0);
-            (self.pitch, self.roll) = (kick * dir.dot(forward), -kick * dir.dot(left));
-        }
-        self.time = time;
-    }
-
-    /// `BG_CalculateWeaponPosition_DamageKick` (0x41b2b0): half the pitch, the roll as yaw against
-    /// it, half the roll.
-    pub fn gun(&self, t: i32, frac: f32, overlay: bool) -> [f32; 3] {
-        let t = t.max(0);
-        if self.time == 0 {
-            return [0.0; 3];
-        }
-        let k = frac * 0.5 + 0.5;
-        let factor = if frac != 0.0 && overlay {
-            (1.0 - frac * 0.75) * k
-        } else {
-            k
-        };
-        let f = ramp(t as f32, k * 100.0, k * 400.0) * factor;
-        [f * self.pitch * 0.5, -f * self.roll, f * self.roll * 0.5]
-    }
-}
-
-/// `GetLeanFraction`: up over `deflect` ms, then down over `ret`, 0 after.
-fn ramp(t: f32, deflect: f32, ret: f32) -> f32 {
-    if t < deflect {
-        lean_fraction(t / deflect)
-    } else {
-        let r = 1.0 - (t - deflect) / ret;
-        if r > 0.0 {
-            1.0 - lean_fraction(1.0 - r)
-        } else {
-            0.0
-        }
+/// `CG_DamageFeedback`'s kick (0x445d00) for a hit from `yaw` and `pitch` (bytes, 255 and 255 none)
+/// on a view at `view` (pitch, yaw, degrees); `time` is `cg.snap->serverTime`.
+pub fn damage_kick(count: u32, yaw: u32, pitch: u32, view: [f32; 2], time: i32) -> DamageKick {
+    let from = ((yaw, pitch) != (255, 255)).then(|| {
+        let a = |b: u32| b as f32 / 255.0 * 360.0;
+        vcod_common::x87::angle_vectors(glam::Vec3::new(a(pitch), a(yaw), 0.0))[0]
+    });
+    DamageKick {
+        time,
+        ..DamageKick::feedback(count as i32, from, [view[0], view[1], 0.0], time)
     }
 }
 
@@ -249,14 +199,35 @@ mod tests {
     /// The push toward -y is yaw byte 191.
     #[test]
     fn a_side_hit_rolls_the_view() {
-        let mut d = DamageKick::default();
-        d.feedback(50, 191, 0, [0.0, 0.0], 1000);
+        let d = damage_kick(50, 191, 0, [0.0, 0.0], 1000);
         assert!((d.roll - 10.0).abs() < 0.05 && d.pitch.abs() < 0.1, "{d:?}");
-        let g = d.gun(50, 0.0, false);
-        assert!(g[1] < 0.0 && g[2] > 0.0, "{g:?}");
+        let mut k = Cod4Kick::default();
+        let s = k.sway(&PlayerState::default(), None, None, d, 1050);
+        assert!(s.view[2] > 0.0, "{s:?}");
+        assert!(s.gun[1] < 0.0 && s.gun[2] > 0.0, "{s:?}");
         // The kick is at least 5, at most 90.
-        d.feedback(1, 255, 255, [0.0, 0.0], 1000);
-        assert_eq!((d.pitch, d.roll), (-5.0, 0.0));
+        let d = damage_kick(1, 255, 255, [0.0, 0.0], 1000);
+        assert_eq!((d.pitch, d.roll, d.time), (-5.0, 0.0, 1000));
+    }
+
+    #[test]
+    fn a_new_life_starts_the_guns_sway_over() {
+        let mut k = Cod4Kick::default();
+        let mut now = 0;
+        let mut drift = |k: &mut Cod4Kick, frames: i32| {
+            let mut most = 0.0f32;
+            for _ in 0..frames {
+                now += 16;
+                let s = k.sway(&PlayerState::default(), None, None, Default::default(), now);
+                most = most.max(s.gun[0].abs());
+            }
+            most
+        };
+        k.check_respawn(0, 1);
+        // No idle amount in the file reads 80, a hundredth of it in degrees.
+        assert!(drift(&mut k, 300) > 0.7);
+        k.check_respawn(0, 2);
+        assert!(drift(&mut k, 5) < 0.01);
     }
 
     /// The eye is back by 450 ms; a fall of 200 units would dip 28, capped to 24.

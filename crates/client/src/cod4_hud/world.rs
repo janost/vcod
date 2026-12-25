@@ -214,7 +214,7 @@ impl Cod4Hud {
     }
 
     /// The last hit's damage kick (cod4-client-view.md 14).
-    pub(crate) fn damage_kick(&self) -> crate::play::cod4_kick::DamageKick {
+    pub(crate) fn damage_kick(&self) -> vcod_cod4::pmove::aim::DamageKick {
         self.damage.kick()
     }
 

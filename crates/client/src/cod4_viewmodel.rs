@@ -24,9 +24,8 @@ use crate::viewmodel::ViewModels;
 use vcod_cod4::net::flags::{
     EF_CROUCH, EF_PRONE, EF_TURRET, PM_DEAD, PM_INTERMISSION, PM_SPECTATOR,
 };
-/// `pm_flags`: the sight is up; sprinting.
+/// `pm_flags`: the sight is up.
 pub(crate) const PMF_SIGHT: u32 = 0x10;
-const PMF_SPRINT: u32 = 0x8000;
 /// `weapFlags`: the off hand's weapon is out (`BG_GetViewmodelWeaponIndex`).
 const WF_OFFHAND: u32 = 2;
 /// The cgame's night vision states (25, 26) are left out: 1.7 MP never enters them (cod4-combat.md
@@ -48,13 +47,6 @@ pub const CG_FOV: f32 = 65.0;
 const CG_FOV_SCALE: f32 = 1.0;
 const CG_FOV_MIN: f32 = 10.0;
 
-/// `bg_bobAmplitude*`' defaults (iw3mp.exe 0x40a0bd-0x40a24c), horizontal
-/// then vertical.
-const BOB_STANDING: [f32; 2] = [0.007, 0.007];
-const BOB_DUCKED: [f32; 2] = [0.0075, 0.0075];
-const BOB_PRONE: [f32; 2] = [0.02, 0.005];
-const BOB_SPRINTING: [f32; 2] = [0.02, 0.014];
-
 /// The newer snapshot's fields, `fWeaponPosFrac`, the velocity and `leanf` lerped as
 /// `CG_InterpolatePlayerState` lerps them; the view angles are the scene's.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,7 +62,6 @@ pub struct ViewPs {
     pub weaponstate: u32,
     pub weapon_time: i32,
     pub pos_frac: f32,
-    pub bob_cycle: u32,
     pub xyspeed: f32,
     pub speed: f32,
     pub view_height_target: i32,
@@ -94,11 +85,11 @@ pub struct ViewPs {
     /// The feet, and `otherFlags` (2 following, 4 our own view).
     pub origin: Vec3,
     pub other_flags: u32,
-    /// The gun spring's pitch and yaw, the landing (`landChange`, ms since), and the damage kick
-    /// with its ms since the hit (cod4-client-view.md 14).
-    pub gun_kick: [f32; 2],
+    /// `play::cod4_kick::Swayed`'s angles and lag of the gun.
+    pub gun_angles: [f32; 3],
+    pub gun_lag: [f32; 3],
+    /// `landChange` and the ms since (cod4-client-view.md 14).
     pub land: (f32, i32),
-    pub damage: Option<(crate::play::cod4_kick::DamageKick, i32)>,
     /// The turret a gunner is locked to (1023 none).
     pub viewlocked: u32,
     pub viewlocked_ent: u32,
@@ -123,7 +114,6 @@ impl Default for ViewPs {
             weaponstate: 0,
             weapon_time: 0,
             pos_frac: 0.0,
-            bob_cycle: 0,
             xyspeed: 0.0,
             speed: 190.0,
             view_height_target: 60,
@@ -141,9 +131,9 @@ impl Default for ViewPs {
             spread_override_state: 0,
             origin: Vec3::ZERO,
             other_flags: 0,
-            gun_kick: [0.0; 2],
+            gun_angles: [0.0; 3],
+            gun_lag: [0.0; 3],
             land: (0.0, i32::MAX),
-            damage: None,
             viewlocked: 0,
             viewlocked_ent: 1023,
             gun_dir: None,
@@ -194,27 +184,14 @@ pub struct ViewNumbers {
     pub ads_zoom_fov: f32,
     pub ads_zoom_in_frac: f32,
     pub ads_zoom_out_frac: f32,
-    pub ads_bob_factor: f32,
-    pub ads_aim_pitch: f32,
     pub position_reload_trans_time: i32,
-    /// Stand, ducked, prone: the move offset, the move turn, the stance
-    /// offset (ducked and prone only), each move's and turn's min speed.
+    /// Stand, ducked, prone: the move offset, the stance offset (ducked
+    /// and prone only), each move's min speed.
     pub move_ofs: [[f32; 3]; 3],
-    pub move_rot: [[f32; 3]; 3],
     pub stance_ofs: [[f32; 3]; 3],
     pub move_min_speed: [f32; 3],
-    pub rot_min_speed: [f32; 3],
-    /// `posMoveRate`, `posProneMoveRate`, `posRotRate`,
-    /// `posProneRotRate`.
+    /// `posMoveRate`, `posProneMoveRate`.
     pub move_rate: [f32; 2],
-    pub rot_rate: [f32; 2],
-    /// Ads then hip idle amount and speed; the crouch and prone factors.
-    pub idle_amount: [f32; 2],
-    pub idle_speed: [f32; 2],
-    pub idle_factor: [f32; 2],
-    /// Hip then ads: max angle, lerp speed, pitch, yaw, horizontal and
-    /// vertical scale.
-    pub sway: [[f32; 6]; 2],
     /// `reloadTime` (+904) and `reloadShowRocketTime` (+908).
     pub reload_time: i32,
     pub reload_show_rocket_time: i32,
@@ -239,20 +216,11 @@ impl ViewNumbers {
             ads_zoom_fov: w.ads_zoom_fov(),
             ads_zoom_in_frac,
             ads_zoom_out_frac,
-            ads_bob_factor: w.ads_bob_factor(),
-            ads_aim_pitch: w.ads_aim_pitch(),
             position_reload_trans_time: w.ads_reload_trans_time(),
             move_ofs: w.stance_moves(),
-            move_rot: w.stance_rots(),
             stance_ofs: [[0.0; 3], ducked_ofs, prone_ofs],
             move_min_speed: w.move_min_speeds(),
-            rot_min_speed: w.rot_min_speeds(),
             move_rate: w.pos_move_rates(),
-            rot_rate: w.pos_rot_rates(),
-            idle_amount: w.idle_amounts(),
-            idle_speed: w.idle_speeds(),
-            idle_factor: w.idle_factors(),
-            sway: w.sways(),
             reload_time,
             reload_show_rocket_time,
             ads_dof: w.ads_dof(),
@@ -655,75 +623,11 @@ pub(crate) fn notes_crossed(clip: &XAnim, from: f32, to: f32) -> Vec<&str> {
 struct GunState {
     /// Forward, left, up.
     move_offset: [f32; 3],
-    /// Pitch, yaw, roll.
-    move_turn: [f32; 3],
-    idle_scale: f32,
-    /// `weapIdleTime`: ms scaled by the idle speed, truncated each frame.
-    idle_clock: i32,
-    sway: Sway,
     /// The sight-up flag: the sight is going up.
     to_ads: bool,
 }
 
-/// The view it last saw, the left and up offset and the pitch and yaw the gun trails by.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Sway {
-    view: [f32; 3],
-    lag: [f32; 2],
-    tilt: [f32; 2],
-}
-
-/// The least the move offset and the move turn ease, per ms.
-const OFFSET_MIN_PER_MS: f32 = 0.1 * 0.001;
-const TURN_MIN_PER_MS: f32 = 0.0001;
-
-/// `a` to `b` by `f`.
-fn lerp(a: f32, b: f32, f: f32) -> f32 {
-    (b - a) * f + a
-}
-
-/// `a - b` folded into one turn about 0.
-fn angle_diff(a: f32, b: f32) -> f32 {
-    let d = a - b;
-    d - 360.0 * (d / 360.0).round()
-}
-
-/// `cur` moved `step` toward `goal`, never past it.
-fn approach(cur: f32, goal: f32, step: f32) -> f32 {
-    if goal < cur {
-        (cur - step).max(goal)
-    } else {
-        (cur + step).min(goal)
-    }
-}
-
-/// `DiffTrack`: `cur` closes `rate` of the gap a second, landing on `goal` within 0.001 or when the
-/// step would overshoot.
-fn track(goal: f32, cur: f32, rate: f32, dt: f32) -> f32 {
-    let gap = goal - cur;
-    let step = rate * gap * dt;
-    if gap.abs() > 0.001 && step.abs() <= gap.abs() {
-        cur + step
-    } else {
-        goal
-    }
-}
-
-/// `DiffTrackAngle`: [`track`] the short way round, wrapped to -180..180.
-fn track_angle(goal: f32, cur: f32, rate: f32, dt: f32) -> f32 {
-    let mut near = vcod_common::fguard::near(goal, cur);
-    while near - cur > 180.0 {
-        near -= 360.0;
-    }
-    while near - cur < -180.0 {
-        near += 360.0;
-    }
-    let turns = track(near, cur, rate, dt) / 360.0;
-    (turns - (turns + 0.5).floor()) * 360.0
-}
-
-/// How much of the move offset and turn shows: all on the hip, fading out over the sight's first
-/// half.
+/// How much of the move offset shows: all on the hip, fading out over the sight's first half.
 fn hip_share(frac: f32) -> f32 {
     if frac == 0.0 {
         1.0
@@ -768,81 +672,11 @@ impl ViewPs {
     }
 }
 
-/// (vertical, horizontal): the stance's `bg_bobAmplitude*` times the speed, at most 10 each.
-fn bob_wave(ps: &ViewPs, phase: f32, speed: f32) -> (f32, f32) {
-    let amp = if ps.view_height_target == 11 {
-        BOB_PRONE
-    } else if ps.view_height_target == 40 {
-        BOB_DUCKED
-    } else if ps.pm_flags & PMF_SPRINT != 0 {
-        BOB_SPRINTING
-    } else {
-        BOB_STANDING
-    };
-    let [h, v] = amp.map(|a| (speed * a).min(10.0));
-    let lift = (phase * 4.0 + std::f32::consts::FRAC_PI_2).sin() * 0.2 + (phase * 2.0).sin();
-    (lift * 0.75 * v, phase.sin() * h)
-}
-
-/// The bob as (pitch, yaw, roll) (iw3mp.exe 0x41b0d0): the roll trails the cycle and runs at 1.5
-/// times the speed, and only its dips show.
-fn bob_turn(ps: &ViewPs, n: &ViewNumbers) -> [f32; 3] {
-    use std::f32::consts::{FRAC_PI_4, PI, TAU};
-    let phase = ps.bob_cycle as f32 / 255.0 * PI * 2.0 + TAU + FRAC_PI_4;
-    let speed = ps.xyspeed * 0.16;
-    let (lift, swing) = bob_wave(ps, phase, speed);
-    let (_, roll) = bob_wave(ps, phase - 0.471_238_94, speed * 1.5);
-    let frac = ps.pos_frac;
-    let mut out = [-lift, -swing, roll.min(0.0)];
-    if frac != 0.0 {
-        let sight = 1.0 - (1.0 - n.ads_bob_factor) * frac;
-        out = out.map(|x| x * sight);
-    }
-    if n.overlay_reticle {
-        out = out.map(|x| x * (1.0 - frac));
-    }
-    out
-}
-
-impl Sway {
-    /// `BG_CalculateWeaponPosition_Sway`: the view's turn since the last frame, per 60th of a
-    /// second. Frozen under a scope's overlay and on a 0 ms frame.
-    fn step(&mut self, ps: &ViewPs, n: &ViewNumbers, frame_ms: i32) {
-        let frac = ps.pos_frac;
-        let scoped = n.aim_down_sight && n.overlay_reticle && frac > 0.0;
-        if frame_ms == 0 || scoped {
-            return;
-        }
-        let [hip, ads] = n.sway;
-        let [cap, rate, pitch_k, yaw_k, left_k, up_k] = if n.aim_down_sight {
-            std::array::from_fn(|k| lerp(hip[k], ads[k], frac))
-        } else {
-            hip
-        };
-        let dt = frame_ms as f32 * 0.001;
-        let view = ps.angles.to_array();
-        let [pitch, yaw] =
-            [0, 1].map(|k| clamp(angle_diff(view[k], self.view[k]) / (dt * 60.0), -cap, cap));
-        self.lag = [
-            track(yaw * left_k, self.lag[0], rate, dt),
-            track(pitch * up_k, self.lag[1], rate, dt),
-        ];
-        self.tilt = [
-            track_angle(pitch * pitch_k, self.tilt[0], rate, dt),
-            track_angle(yaw * yaw_k, self.tilt[1], rate, dt),
-        ];
-        self.view = view;
-    }
-}
-
 impl GunState {
-    /// The offset (forward, left, up) and the angles (pitch, yaw, roll) off the eye.
-    fn place(&mut self, ps: &ViewPs, n: &ViewNumbers, frame_ms: i32) -> (Vec3, [f32; 3]) {
-        self.sway.step(ps, n, frame_ms);
+    /// The offset (forward, left, up) off the eye (0x455340).
+    fn place(&mut self, ps: &ViewPs, n: &ViewNumbers, frame_ms: i32) -> Vec3 {
         let slot = stance_slot(ps);
-        let prone_now = usize::from(ps.view_height_current == 11.0);
-
-        let mut offset_goal = ps
+        let mut goal = ps
             .run_share(n.move_min_speed[slot])
             .map_or([0.0; 3], |s| n.move_ofs[slot].map(|v| v * s));
         let low = match ps.view_height_target {
@@ -851,99 +685,20 @@ impl GunState {
             _ => None,
         };
         if let Some(low) = low {
-            offset_goal = std::array::from_fn(|k| offset_goal[k] + n.stance_ofs[low][k]);
+            goal = std::array::from_fn(|k| goal[k] + n.stance_ofs[low][k]);
         }
-        let frac = ps.pos_frac;
-        let turn_goal = ps
-            .run_share(n.rot_min_speed[slot])
-            .map_or([0.0; 3], |s| n.move_rot[slot].map(|v| v * s * (1.0 - frac)));
-        ease3(
-            &mut self.move_offset,
-            offset_goal,
-            n.move_rate[prone_now],
-            OFFSET_MIN_PER_MS,
-            frame_ms,
-        );
-        ease3(
-            &mut self.move_turn,
-            turn_goal,
-            n.rot_rate[prone_now],
-            TURN_MIN_PER_MS,
-            frame_ms,
-        );
-        let share = hip_share(frac);
-
-        let offset = sum3(&[
+        let rate = n.move_rate[usize::from(ps.view_height_current == 11.0)];
+        let dt = frame_ms as f32 * 0.001;
+        for (cur, goal) in self.move_offset.iter_mut().zip(goal) {
+            *cur = vcod_cod4::pmove::aim::ease(*cur, goal, rate, dt);
+        }
+        let share = hip_share(ps.pos_frac);
+        Vec3::from(sum3(&[
             lean_offset(ps),
             self.move_offset.map(|v| v * share),
-            [0.0, -self.sway.lag[0], self.sway.lag[1]],
+            [0.0, -ps.gun_lag[1], ps.gun_lag[2]],
             landing_dip(ps),
-        ]);
-
-        let ads = n.aim_down_sight;
-        let lean_roll = match ps.leanf {
-            0.0 => [0.0; 3],
-            f => [0.0, 0.0, -2.0 * lean_curve(f)],
-        };
-        let aim_pitch = [if ads { frac * n.ads_aim_pitch } else { 0.0 }, 0.0, 0.0];
-        let idle = self.idle_drift(ps, n, slot, frame_ms);
-        let hit = ps
-            .damage
-            .map_or([0.0; 3], |(d, t)| d.gun(t, frac, n.overlay_reticle));
-        let spring = match ads {
-            true => [ps.gun_kick[0], ps.gun_kick[1], 0.0],
-            false => [0.0; 3],
-        };
-        let mut angles = sum3(&[
-            lean_roll,
-            aim_pitch,
-            self.move_turn.map(|v| v * share),
-            idle,
-            bob_turn(ps, n),
-            hit,
-            spring,
-        ]);
-        for (a, tilt) in angles.iter_mut().zip(self.sway.tilt) {
-            *a = angle_diff(*a, tilt);
-        }
-        (Vec3::from(offset), angles)
-    }
-
-    /// `BG_CalculateWeaponPosition_IdleAngles` as (pitch, yaw, roll): its scale eases to the
-    /// stance's factor at 0.5 a second (held under a scope's overlay), its clock runs at the idle
-    /// speed.
-    fn idle_drift(&mut self, ps: &ViewPs, n: &ViewNumbers, slot: usize, frame_ms: i32) -> [f32; 3] {
-        let frac = ps.pos_frac;
-        let [ads_amount, hip_amount] = n.idle_amount;
-        let [ads_speed, hip_speed] = n.idle_speed;
-        let (mut size, speed) = match (n.aim_down_sight, hip_amount) {
-            (true, _) => (
-                lerp(hip_amount, ads_amount, frac),
-                lerp(hip_speed, ads_speed, frac),
-            ),
-            (false, 0.0) => (80.0, 1.0),
-            (false, _) => (hip_amount, hip_speed),
-        };
-        let goal = [1.0, n.idle_factor[0], n.idle_factor[1]][slot];
-        if !n.overlay_reticle || frac == 0.0 {
-            self.idle_scale = approach(self.idle_scale, goal, frame_ms as f32 * 0.0005);
-        }
-        size *= self.idle_scale;
-        if n.overlay_reticle {
-            size *= 1.0 - frac;
-        }
-        self.idle_clock += (frame_ms as f32 * speed) as i32;
-        let clock = self.idle_clock as f32;
-        [0.001, 0.0007, 0.0005].map(|w| (clock * w).sin() * size * 0.01)
-    }
-}
-
-/// `rate` of the gap a second, at least `min_per_ms` a ms, never past `goal`.
-fn ease3(cur: &mut [f32; 3], goal: [f32; 3], rate: f32, min_per_ms: f32, frame_ms: i32) {
-    let ms = frame_ms as f32;
-    for (c, g) in cur.iter_mut().zip(goal) {
-        let by_gap = rate * (g - *c) * ms * 0.001;
-        *c = approach(*c, g, by_gap.abs().max(ms * min_per_ms));
+        ]))
     }
 }
 
@@ -1259,7 +1014,7 @@ impl Cod4View {
         } else if frac == 0.0 {
             self.gun.to_ads = true;
         }
-        let (offset, angles) = self.gun.place(ps, n, frame_ms);
+        let offset = self.gun.place(ps, n, frame_ms);
         // The gun turns off `ps.viewangles` (0x457256), its place off the
         // drawn view's axis (0x4551f0).
         let axes = |a: [f32; 3]| {
@@ -1267,7 +1022,7 @@ impl Cod4View {
         };
         let turned = axes(ps.drawn_angles.to_array()).transpose()
             * axes(ps.angles.to_array())
-            * axes(angles);
+            * axes(ps.gun_angles);
         // `cg.gunPitch` and `gunYaw` leave the view only while a non-overlay sight is up or coming
         // up.
         if n.aim_down_sight && ps.pos_frac != 0.0 && !n.overlay_reticle {
@@ -1407,34 +1162,6 @@ mod tests {
         let mut v = Cod4View::default();
         v.undrawn(out);
         assert!(v.pending_models.is_some());
-    }
-
-    /// Negative, NaN, huge, and a view of 1e30.
-    #[test]
-    fn hostile_sway_numbers_step() {
-        let n = ViewNumbers {
-            aim_down_sight: true,
-            sway: [
-                [-1.0, 6.0, 1e30, f32::INFINITY, 1.0, 1.0],
-                [f32::NAN, 6.0, 1.0, 1.0, 1.0, 1.0],
-            ],
-            ..ViewNumbers::default()
-        };
-        for pos_frac in [0.0, 0.5, f32::NAN] {
-            let mut sway = Sway::default();
-            for angles in [
-                Vec3::ZERO,
-                Vec3::new(30.0, -60.0, 0.0),
-                Vec3::new(1e30, -1e30, 0.0),
-            ] {
-                let ps = ViewPs {
-                    pos_frac,
-                    angles,
-                    ..ViewPs::default()
-                };
-                sway.step(&ps, &n, 16);
-            }
-        }
     }
 
     /// It floors at `cg_fovMin`.
@@ -1839,120 +1566,39 @@ mod tests {
         assert!((q * Vec3::NEG_Z).dot(basis.0) > 0.9999);
     }
 
-    /// On a hip rifle, a sighted rifle and a scoped one; pinned off vcod's own output.
     #[test]
-    fn the_gun_place_holds_over_a_scripted_run() {
-        let base = ViewNumbers {
-            ads_bob_factor: 0.3,
-            ads_aim_pitch: 1.5,
-            move_ofs: [[-1.0, 0.5, -0.8], [-0.6, 0.4, -0.5], [-2.0, 0.0, 1.0]],
-            move_rot: [[2.0, -1.5, 0.75], [1.0, -1.0, 0.5], [4.0, 3.0, -2.0]],
-            stance_ofs: [[0.0; 3], [-0.5, 0.3, -1.2], [-1.5, 0.6, -2.5]],
-            move_min_speed: [20.0, 10.0, 0.0],
-            rot_min_speed: [30.0, 15.0, 5.0],
-            move_rate: [6.0, 3.5],
-            rot_rate: [8.0, 2.5],
-            idle_amount: [10.0, 60.0],
-            idle_speed: [0.5, 1.2],
-            idle_factor: [0.6, 0.3],
-            sway: [
-                [8.0, 6.0, 0.4, 0.6, 0.2, 0.3],
-                [4.0, 9.0, 0.1, 0.15, 0.05, 0.08],
-            ],
-            ..Default::default()
+    fn running_moves_the_gun() {
+        let n = ViewNumbers {
+            move_ofs: [[-1.0, 2.0, -0.5]; 3],
+            stance_ofs: [[0.0; 3], [0.0, 0.0, -1.0], [0.0; 3]],
+            move_rate: [6.0; 2],
+            ..ViewNumbers::default()
         };
-        let guns = [
-            ViewNumbers {
-                idle_amount: [0.0, 0.0],
-                ..base.clone()
-            },
-            ViewNumbers {
-                aim_down_sight: true,
-                ..base.clone()
-            },
-            ViewNumbers {
-                aim_down_sight: true,
-                overlay_reticle: true,
-                ..base
-            },
-        ];
-        let mut hash = 0xcbf2_9ce4_8422_2325u64;
-        // each value to 1/1024 unit: libm's sin and cos differ in the last
-        // bits between platforms (Windows' CRT against glibc)
-        let mut eat = |x: f32| {
-            for b in ((x * 1024.0).round() as i32).to_le_bytes() {
-                hash = (hash ^ u64::from(b)).wrapping_mul(0x100_0000_01b3);
-            }
+        let mut g = GunState::default();
+        let run = ViewPs {
+            xyspeed: 190.0,
+            gun_lag: [0.0, 0.25, 0.5],
+            ..ViewPs::default()
         };
-        let mut dump = String::new();
-        for n in &guns {
-            let mut g = GunState::default();
-            for i in 0..400i32 {
-                let t = i as f32;
-                let ms = [16, 17, 17, 0, 33, 50][(i % 6) as usize];
-                let frac = match i {
-                    60..80 => (i - 60) as f32 / 20.0,
-                    80..120 => 1.0,
-                    120..130 => 1.0 - (i - 120) as f32 / 10.0,
-                    300..310 => 0.37,
-                    _ => 0.0,
-                };
-                let angles = Vec3::new((t * 0.05).sin() * 30.0, t * 1.7 - 180.0, 0.0);
-                let mut ps = ViewPs {
-                    pm_type: 0,
-                    pos_frac: frac,
-                    bob_cycle: (i as u32 * 7) & 0xff,
-                    xyspeed: (t * 0.9).min(190.0) * if (200..220).contains(&i) { 0.0 } else { 1.0 },
-                    speed: 190.0,
-                    angles,
-                    drawn_angles: angles,
-                    ..Default::default()
-                };
-                if (140..170).contains(&i) {
-                    ps.pm_flags |= PMF_SPRINT;
-                }
-                match i {
-                    170..200 => {
-                        (ps.eflags, ps.view_height_target, ps.view_height_current) =
-                            (EF_CROUCH, 40, 40.0)
-                    }
-                    200..240 => {
-                        (ps.eflags, ps.view_height_target, ps.view_height_current) =
-                            (EF_PRONE, 11, 11.0 + (240 - i).min(20) as f32)
-                    }
-                    _ => {}
-                }
-                if (240..280).contains(&i) {
-                    ps.leanf = ((i - 240) as f32 / 40.0 * 6.0).sin() * 0.9;
-                }
-                if (100..115).contains(&i) {
-                    ps.leanf = -0.5;
-                }
-                if (280..300).contains(&i) {
-                    ps.land = (-12.0, (i - 280) * 25);
-                }
-                if (310..330).contains(&i) {
-                    let d = crate::play::cod4_kick::DamageKick {
-                        pitch: 4.0,
-                        roll: -3.0,
-                        time: 1,
-                    };
-                    ps.damage = Some((d, (i - 310) * 30));
-                }
-                if (85..100).contains(&i) {
-                    ps.gun_kick = [0.8 - (i - 85) as f32 * 0.05, 0.2];
-                }
-                if (330..350).contains(&i) {
-                    ps.weaponstate = WEAPON_RELOADING;
-                }
-                let (o, a) = g.place(&ps, n, ms);
-                dump += &format!("{i} {o:?} {a:?}\n");
-                o.to_array().into_iter().chain(a).for_each(&mut eat);
-            }
-        }
-        if let Some(path) = std::env::var_os("GUN_PIN_DUMP") {
-            std::fs::write(path, dump).unwrap();
-        }
-        assert_eq!(hash, 0xae3b_9249_87aa_11ca, "{hash:#x}");
+        let mut at =
+            |ps: ViewPs, frames: i32| (0..frames).map(|_| g.place(&ps, &n, 16).to_array()).last();
+        assert_eq!(at(run, 300), Some([-1.0, 1.75, 0.0]));
+        let ps = ViewPs {
+            pos_frac: 0.25,
+            ..run
+        };
+        assert_eq!(at(ps, 1), Some([-0.5, 0.75, 0.25]), "a rising sight");
+        let ps = ViewPs {
+            pos_frac: 0.5,
+            ..run
+        };
+        assert_eq!(at(ps, 1), Some([0.0, -0.25, 0.5]), "half way up the sight");
+        let ps = ViewPs {
+            weaponstate: WEAPON_RELOADING,
+            eflags: EF_CROUCH,
+            view_height_target: 40,
+            ..run
+        };
+        assert_eq!(at(ps, 300), Some([0.0, -0.25, -0.5]), "a crouched reload");
     }
 }

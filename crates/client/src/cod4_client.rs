@@ -653,9 +653,6 @@ impl Cod4Client {
         );
         scene.view.weap_flags = scene.view.weap_flags & !0x18 | bits;
         scene.view.name_seen = self.crosshair.seen();
-        let dk = self.hud.damage_kick();
-        let since = self.render_time - dk.time;
-        scene.view.damage = (dk.time != 0).then_some((dk, since));
         let third = scene.third_person;
         self.third_person = third.is_some();
         self.view_roll = third.map_or(scene.drawn_angles.z, |_| 0.0);

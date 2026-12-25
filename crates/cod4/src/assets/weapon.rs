@@ -75,16 +75,6 @@ impl Weapon {
         (self.f32_at(1064), self.f32_at(1068))
     }
 
-    /// `adsBobFactor` (+1096).
-    pub fn ads_bob_factor(&self) -> f32 {
-        self.f32_at(1096)
-    }
-
-    /// `adsAimPitch` (+1740).
-    pub fn ads_aim_pitch(&self) -> f32 {
-        self.f32_at(1740)
-    }
-
     /// `adsReloadTransTime` (+1940), ms.
     pub fn ads_reload_trans_time(&self) -> i32 {
         self.i32_at(1940)
@@ -93,11 +83,6 @@ impl Weapon {
     /// Stand, ducked, prone `{stance}Move{F,R,U}` (+564, +600, +636).
     pub fn stance_moves(&self) -> [[f32; 3]; 3] {
         [564, 600, 636].map(|o| self.vec3_at(o))
-    }
-
-    /// Stand, ducked, prone `{stance}Rot{P,Y,R}` (+576, +612, +648).
-    pub fn stance_rots(&self) -> [[f32; 3]; 3] {
-        [576, 612, 648].map(|o| self.vec3_at(o))
     }
 
     /// Ducked then prone `{stance}Ofs{F,R,U}` (+588, +624); standing has none.
@@ -110,40 +95,9 @@ impl Weapon {
         self.vec3_at(668)
     }
 
-    /// Stand, ducked, prone `{stance}RotMinSpeed` (+688..+696).
-    pub fn rot_min_speeds(&self) -> [f32; 3] {
-        self.vec3_at(688)
-    }
-
     /// `posMoveRate` (+660) and `posProneMoveRate` (+664).
     pub fn pos_move_rates(&self) -> [f32; 2] {
         [self.f32_at(660), self.f32_at(664)]
-    }
-
-    /// `posRotRate` (+680) and `posProneRotRate` (+684).
-    pub fn pos_rot_rates(&self) -> [f32; 2] {
-        [self.f32_at(680), self.f32_at(684)]
-    }
-
-    /// `adsIdleAmount` (+1164) and `hipIdleAmount` (+1168).
-    pub fn idle_amounts(&self) -> [f32; 2] {
-        [self.f32_at(1164), self.f32_at(1168)]
-    }
-
-    /// `adsIdleSpeed` (+1172) and `hipIdleSpeed` (+1176).
-    pub fn idle_speeds(&self) -> [f32; 2] {
-        [self.f32_at(1172), self.f32_at(1176)]
-    }
-
-    /// `idleCrouchFactor` (+1180) and `idleProneFactor` (+1184).
-    pub fn idle_factors(&self) -> [f32; 2] {
-        [self.f32_at(1180), self.f32_at(1184)]
-    }
-
-    /// Hip (+1196) then ads (+1224) sway: `swayMaxAngle`, `swayLerpSpeed`,
-    /// `swayPitchScale`, `swayYawScale`, `swayHorizScale`, `swayVertScale`.
-    pub fn sways(&self) -> [[f32; 6]; 2] {
-        [1196, 1224].map(|o| std::array::from_fn(|k| self.f32_at(o + 4 * k)))
     }
 
     /// `reloadTime` (+904) and `reloadShowRocketTime` (+908), ms.
