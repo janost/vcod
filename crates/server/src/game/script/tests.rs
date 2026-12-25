@@ -1,8 +1,6 @@
 use super::*;
 use crate::game::commands::one;
 
-/// The per-tick copy from the sim keeps an op the sim has not applied
-/// yet: the copy predates it, the mirror must not.
 #[test]
 fn the_per_tick_ammo_copy_keeps_a_queued_op() {
     use crate::game::host::WeaponOp;
@@ -17,10 +15,8 @@ fn the_per_tick_ammo_copy_keeps_a_queued_op() {
     assert_eq!(rt.host.clients[0].ammo.clip[3], 2, "slot 1's op leaked");
 }
 
-/// `probe_delete`'s measurement: an entity deleted in one frame is out of
-/// `getEntArray` for a thread that wakes past the deferred free, and
-/// still in it for one that looks before. The packet pass ahead of both
-/// must not step that thread early.
+/// `probe_delete`'s measurement. The packet pass ahead of both threads must not step the late one
+/// early.
 #[test]
 fn a_deleted_entity_is_gone_by_the_thread_pass_that_looks_past_the_defer() {
     let mut rt = ScriptRuntime::for_test(
@@ -40,11 +36,7 @@ fn a_deleted_entity_is_gone_by_the_thread_pass_that_looks_past_the_defer() {
     assert_eq!(rt.level_field("later"), Value::Int(0));
 }
 
-/// `delete()` notifies `"death"` with the entity (1.1d 0x5da14, UO
-/// 0x68bda): a thread holding `point endon("death")` on a deleted
-/// spawn point ends there, and one waiting on it wakes with the entity.
-/// UO's `_spawnlogic::Player_WaitForDeath` wrote through the dead point
-/// once its player died, a script error.
+/// 1.1d 0x5da14, UO 0x68bda.
 #[test]
 fn delete_notifies_death() {
     let mut rt = ScriptRuntime::for_test(
@@ -60,8 +52,7 @@ fn delete_notifies_death() {
     assert_eq!(rt.level_field("held"), Value::Undefined);
 }
 
-/// `delete()` on a connected client notifies `death` but leaves his
-/// entity: the slot is the connection's until the drop.
+/// The slot is the connection's until the drop.
 #[test]
 fn a_deleted_client_keeps_his_entity() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -82,8 +73,7 @@ fn a_deleted_client_keeps_his_entity() {
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 }
 
-/// CoD4's `delete()` refuses a client with a script error before any
-/// notify (cod4-combat.md 14).
+/// cod4-combat.md 14.
 #[test]
 fn cod4_refuses_to_delete_a_client() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -112,9 +102,7 @@ fn cod4_refuses_to_delete_a_client() {
     );
 }
 
-/// `probe_entnum` on retail: the free a `delete()` schedules 100 ms out
-/// runs in that frame's entity pass, after the frame's threads, so a
-/// thread woken on it still reads the entity (combat doc 14.7.3).
+/// `probe_entnum` on retail (combat doc 14.7.3).
 #[test]
 fn a_delete_s_free_runs_after_the_threads_of_its_frame() {
     let mut rt = ScriptRuntime::for_test(
@@ -129,10 +117,8 @@ fn a_delete_s_free_runs_after_the_threads_of_its_frame() {
     assert_eq!(rt.level_field("at150"), Value::Int(0));
 }
 
-/// `probe_entnum` on retail: a `playFx` temp entity takes the next
-/// number off `G_Spawn` between two script spawns, and goes to the tail
-/// of the free list on the first entity pass more than 300 ms past its
-/// event, so the spawn on the frame after that reuses it.
+/// `probe_entnum` on retail: the number is reused on the frame after the first entity pass more
+/// than 300 ms past the event.
 #[test]
 fn a_temp_entity_takes_a_spawn_number_and_frees_it_past_300_ms() {
     let mut rt = ScriptRuntime::for_test(
@@ -157,11 +143,8 @@ fn a_temp_entity_takes_a_spawn_number_and_frees_it_past_300_ms() {
     assert_eq!(got, [2, 3, 4, 1]);
 }
 
-/// `probe_concnum` on retail: `grenadeExplosionEffect` takes two numbers
-/// off `G_Spawn`, the temp entity's and `Concussive_fx`'s. The first
-/// comes back on the +350 pass and the second on the +700 one, so of
-/// one spawn a frame after the call, the +400 one and the +750 one reuse
-/// them (combat doc 13.4).
+/// `probe_concnum` on retail (combat doc 13.4): the temp entity's number comes back on the +350
+/// pass, `Concussive_fx`'s on the +700 one.
 #[test]
 fn grenade_explosion_effect_takes_a_temp_and_a_concussion_number() {
     let mut rt = ScriptRuntime::for_test(
@@ -182,8 +165,6 @@ fn grenade_explosion_effect_takes_a_temp_and_a_concussion_number() {
     );
 }
 
-/// A CoD1 load handed the last level's gametype compile resumes it and
-/// ends with the compile a load from nothing makes.
 #[test]
 fn a_cod1_load_resumes_the_gametype_compile_where_a_fresh_one_lands() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -222,15 +203,8 @@ fn a_cod1_load_resumes_the_gametype_compile_where_a_fresh_one_lands() {
     assert_eq!(resumed.configstrings(), fresh.configstrings());
 }
 
-/// mp_depot's `*1` is a `script_brushmodel` carrying `script_exploder`
-/// and `targetname "exploder"`, which is the arm of `_load.gsc::main`
-/// that calls `notsolid()`. The bootstrap therefore has to leave those
-/// brushes out of the clip; `*2` carries `script_exploder` with no
-/// targetname, so no arm reaches it and it stays solid. mp_powcamp
-/// (`*3`, `*9`) and mp_rocket (`*3`) are the other two stock maps with
-/// one. The gametype is `sd` because `*1` is also a `bombzone`, which
-/// `_gameobjects::main` deletes under every other gametype, which
-/// would be another reason to unlink it.
+/// `_load.gsc` calls `notsolid()` on `*1`, a `targetname "exploder"`; `*2` has no targetname. Under
+/// `sd`, since every other gametype deletes `*1`, a `bombzone` too.
 #[test]
 fn the_bootstrap_unlinks_mp_depots_exploder_brush_model() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -256,12 +230,7 @@ fn the_bootstrap_unlinks_mp_depots_exploder_brush_model() {
     assert!(world.collision.model_linked(2));
 }
 
-/// Stock `_utility::getPlant` from where retail's planter stood in the
-/// plant capture, facing its view yaw: neither 18-unit trace meets the
-/// clip-only floor, the fallback's `(+16, +16)` trace lands on bombzone_A's
-/// flak88 `script_model`, and `objective_add` truncates that to the
-/// `-176, 2473, -22` retail's slot 0 reads at 91800
-/// (docs/research/cod11-gsc-object-model.md 23.3, 23.6).
+/// The planter's place and yaw are the plant capture's (object model doc 23.3, 23.6).
 #[test]
 fn get_plant_puts_the_charge_where_retail_did_on_mp_carentan() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -303,16 +272,8 @@ fn get_plant_puts_the_charge_where_retail_did_on_mp_carentan() {
     assert_eq!(rt.host.objectives[0].origin_f32(), retail.to_array());
 }
 
-/// `mp_pavlov.gsc` sets `game["allies"] = "russian"`, and dm's
-/// `Callback_StartGameType` turns that into `team_russiangerman`, so
-/// this pins that the map's `main` ran before the code callback and that
-/// all three precache families reached the table. It does **not** pin
-/// the order of the two `main`s: `dm.gsc`'s own `main` never reads
-/// `game["allies"]` and its `Callback_StartGameType` defaults the key
-/// when unset, so 1180 reads the same either way. That order is pinned
-/// by `probe_bootstrap_matches_retail` in
-/// `crates/server/tests/semantics_ents.rs`, which drives this same
-/// bootstrap with the probe as its gametype.
+/// The map's `main` ran before the code callback, and all three precache kinds reached the table.
+/// The order of the two `main`s is `probe_bootstrap_matches_retail`'s.
 #[test]
 fn the_bootstrap_precaches_the_russian_team_menu_on_mp_pavlov() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -339,10 +300,7 @@ fn the_bootstrap_precaches_the_russian_team_menu_on_mp_pavlov() {
     );
 }
 
-/// A gametype script that resolves but defines no `main` reached
-/// `Vm::start_thread`'s "target must be installed" panic. `--gametype` is
-/// user input, so it has to come back as an error `main.rs` exits on,
-/// same as a gametype whose file does not exist at all.
+/// `--gametype` is user input, and `Vm::start_thread` panics on a missing function.
 #[test]
 fn a_gametype_without_a_main_is_an_error_not_a_panic() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -381,9 +339,6 @@ fn a_gametype_without_a_main_is_an_error_not_a_panic() {
     );
 }
 
-/// A call outside the version's builtin tables is retail's script
-/// compile error, which fails the load; the same script loads under the
-/// version that lists the name (`builtins::set`).
 #[test]
 fn a_builtin_another_version_lists_fails_the_load() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -428,16 +383,8 @@ fn a_builtin_another_version_lists_fails_the_load() {
     }
 }
 
-/// What `savePersist` keeps for a client across a restart
-/// (docs/research/cod11-map-cycle.md section 1): the `pers[]` table, and
-/// not the rest of the entity. The second level is a second
-/// `ScriptRuntime` with its own `Vm`, so this only passes if the copy
-/// travelled as text through the carry and was re-interned on the far
-/// side. The two levels default the key differently, so the value read
-/// after says which one wrote it.
-/// 1.5's `maxspeed`: `g_speed`'s integer at the connect, floored at 0
-/// by its setter, which copies it into the entity's `speed`; it is what
-/// `ClientEndFrame` stores in `ps.speed`. 1.1 stores `g_speed` itself.
+/// 1.5's setter floors `g_speed` at 0 and copies it into `speed`; 1.1's end frame stores `g_speed`
+/// itself.
 #[test]
 fn maxspeed_seeds_from_g_speed_and_feeds_the_end_frame() {
     let src = "main() { level.callbackPlayerConnect = ::c; }\n\
@@ -487,23 +434,15 @@ fn a_carried_pers_is_back_on_the_client_the_next_level_connects() {
         Some("axis"),
         "the carried pers did not reach the reconnected client"
     );
-    // The `gclient_t` itself does not carry: retail bzeroes it in
-    // `ClientConnect` and the script-side `pers` is the whole of what
-    // survives.
+    // Retail bzeroes the `gclient_t` in `ClientConnect`.
     assert_eq!(after.host.clients[0].vitals.health, 0);
 
-    // The carry is spent by the connect that took it, so the next one
-    // starts empty, which is every connect but a persisting
-    // boundary's.
+    // The connect that took the carry spent it.
     after.reconnect_client(0, "vcod".into());
     assert_eq!(after.client_pers(0, "team").as_deref(), Some("allies"));
 }
 
-/// The carry a level boundary lifted is spent by a disconnect as well as
-/// by a connect. `map_restart` sends its `n` through the reliable guard,
-/// which can drop the client whose `pers[]` was just lifted, and the next
-/// client to take that slot must not inherit the old one's team, score or
-/// weapons.
+/// `map_restart`'s `n` can drop the client whose `pers[]` was just lifted.
 #[test]
 fn a_disconnect_spends_the_slot_s_carried_pers() {
     fn src(default_team: &str) -> String {
@@ -538,9 +477,6 @@ fn a_disconnect_spends_the_slot_s_carried_pers() {
     assert!(after.aborts().is_empty(), "{:?}", after.aborts());
 }
 
-/// A client connecting into a slot its last occupant left in the same
-/// level reads a zeroed `gclient_t`: no health, no `maxhealth`, not
-/// alive, no `allowSpectateTeam` bits.
 #[test]
 fn a_connect_into_a_used_slot_starts_with_no_vitals_or_spectate_mask() {
     use crate::game::host::Vitals;
@@ -571,10 +507,7 @@ fn a_connect_into_a_used_slot_starts_with_no_vitals_or_spectate_mask() {
     assert_eq!(rt.host.clients[0].no_spectate, 0);
 }
 
-/// `ClientDisconnect`'s `menuresponse` ("-1", "disconnect") wakes a
-/// level thread waiting on the player, which runs on the next frame's
-/// clock, after the callback; the player's own waiter dies with it
-/// (`client-probes/probe_dropclient`, all three retail servers).
+/// `client-probes/probe_dropclient`, all three retail servers.
 #[test]
 fn a_drop_notifies_menuresponse_for_the_next_frame() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -602,11 +535,8 @@ fn a_drop_notifies_menuresponse_for_the_next_frame() {
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 }
 
-/// Connect arms the callback's `waittill("begin")` and Begin releases it.
-/// Order matters and the failure is silent: `Callback_PlayerConnect`
-/// blocks on that notify as its second statement, so a Begin drained
-/// before its Connect leaves the thread parked forever with nothing
-/// logged.
+/// `Callback_PlayerConnect` blocks on `"begin"`; a Begin drained before its Connect leaves it
+/// parked with nothing logged.
 #[test]
 fn connect_arms_the_wait_and_begin_releases_it() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -630,10 +560,7 @@ fn connect_arms_the_wait_and_begin_releases_it() {
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 }
 
-/// The `begin` waiter runs in the frame after the packet that entered
-/// the client, on that frame's clock, as on all three retail servers
-/// (`client-probes/probe_dropclient`: `PROBE begin` reads the first
-/// snapshot's `serverTime`).
+/// `client-probes/probe_dropclient`, all three retail servers.
 #[test]
 fn the_begin_waiter_runs_on_the_next_frames_clock() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -654,11 +581,7 @@ fn the_begin_waiter_runs_on_the_next_frames_clock() {
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 }
 
-/// Both events in one frame, which is what a client whose first usercmd
-/// lands before the next `run_frame` produces. It holds because `start_thread`
-/// steps a new thread to its first suspend before returning, so the
-/// `waittill` is armed by the time the Begin behind it in the queue is
-/// drained; nothing else pins that.
+/// A first usercmd that lands before the next `run_frame`.
 #[test]
 fn a_connect_and_a_begin_in_one_frame_still_release_the_wait() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -679,12 +602,7 @@ fn a_connect_and_a_begin_in_one_frame_still_release_the_wait() {
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 }
 
-/// The two things a client entity carries before any script touches it:
-/// `.name` from the userinfo, and a `.pers` the gametype can index. Both
-/// are measured on the retail 1.1d server: a probe gametype logged
-/// `pers` defined and `self.name` correct inside
-/// `Callback_PlayerConnect`, before its `waittill("begin")`. Without
-/// either, `dm.gsc`'s connect callback dies before it opens a menu.
+/// A probe gametype on retail 1.1d logged both before the `waittill("begin")`.
 #[test]
 fn a_fresh_client_entity_carries_its_name_and_an_indexable_pers() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -704,11 +622,7 @@ fn a_fresh_client_entity_carries_its_name_and_an_indexable_pers() {
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 }
 
-/// The `menuresponse` notify carries the menu's *name*, read back out of
-/// its configstring slot, not the index the client sent. Every
-/// gametype's join loop compares that first argument against
-/// `game["menu_team"]` and hands it back to `openMenu`, so an index
-/// would match nothing and the loop would spin forever.
+/// The join loop compares the name against `game["menu_team"]` and hands it back to `openMenu`.
 #[test]
 fn a_menu_response_notifies_the_menu_name_and_the_response() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -736,9 +650,7 @@ fn a_menu_response_notifies_the_menu_name_and_the_response() {
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 }
 
-/// `logPrint` only reads its line's text (`Host::reads_text_only`), so
-/// a level logging new lines every frame keeps its strings flat: the
-/// lines are freed between frames (cod2-gsc-diff.md 3.7).
+/// cod2-gsc-diff.md 3.7.
 #[test]
 fn logged_lines_are_freed_between_frames() {
     let mut rt = ScriptRuntime::for_test(
@@ -754,9 +666,6 @@ fn logged_lines_are_freed_between_frames() {
     assert!(bytes < 3 << 19, "{bytes} bytes of strings for 60,000 lines");
 }
 
-/// A client spraying distinct `mr` answers fills its own budget and no
-/// more: the interner stays bounded, and an answer the scripts already
-/// hold still goes through.
 #[test]
 fn distinct_menu_responses_stop_at_the_client_s_string_budget() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -784,9 +693,6 @@ fn distinct_menu_responses_stop_at_the_client_s_string_budget() {
     assert_eq!(rt.field_str(ent, "probe_out"), "team");
 }
 
-/// Disconnect runs its callback on the entity and only then frees the
-/// slot, so the callback still has a `self` to read and the next frame
-/// finds the slot empty.
 #[test]
 fn disconnect_runs_the_callback_before_it_frees_the_slot() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -810,9 +716,6 @@ fn disconnect_runs_the_callback_before_it_frees_the_slot() {
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 }
 
-/// `kill` from a spectator who has played does nothing: no death, no
-/// sim op, no killed callback (BUG-066: only `max_health` and `dead`
-/// were tested).
 #[test]
 fn kill_from_a_spectator_who_played_is_ignored() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -836,8 +739,6 @@ fn kill_from_a_spectator_who_played_is_ignored() {
     assert_eq!(rt.level_field("killed"), Value::Int(1));
 }
 
-/// A disconnect drops the leaver's pending seat ops, not the other
-/// riders' (BUG-043: it dropped every one).
 #[test]
 fn a_disconnect_keeps_the_other_riders_seat_ops() {
     use crate::game::vehicle::seat::SeatOp;
@@ -863,8 +764,6 @@ fn a_disconnect_keeps_the_other_riders_seat_ops() {
     assert_eq!(left, [1, 2]);
 }
 
-/// A gunner who leaves the server with the MG hot leaves no overheat
-/// mark for the next client in the slot (BUG-142).
 #[test]
 fn a_disconnect_drops_the_overheated_gunner() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -883,9 +782,7 @@ fn a_disconnect_drops_the_overheated_gunner() {
     assert_eq!(rt.host.vehicles.overheated_gunners, [1]);
 }
 
-/// A thread still polling the player when it disconnects dies with the
-/// entity instead of erroring on a freed `self`, which is what the
-/// stock `waitRespawnButton` did to a dead player who left.
+/// The stock `waitRespawnButton` polls a dead player who left.
 #[test]
 fn a_disconnect_kills_the_threads_running_on_the_player() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -920,10 +817,7 @@ fn live_missile(rt: &ScriptRuntime) -> EntId {
         .expect("a missile in the pool")
 }
 
-/// A script `delete` on a grenade in flight arms `G_FreeEntity` 100 ms
-/// out, which `G_RunMissile`'s closing `G_RunThink` runs in place of
-/// the fuse: it flies on until then and goes without exploding
-/// (combat doc 13.8).
+/// Combat doc 13.8.
 #[test]
 fn a_deleted_grenade_flies_on_and_goes_unexploded() {
     let mut rt = ScriptRuntime::for_test("main() {}\ndel() { self delete(); }\n");
@@ -940,9 +834,7 @@ fn a_deleted_grenade_flies_on_and_goes_unexploded() {
     assert!(rt.host.ents.get(g).is_none());
 }
 
-/// 1.1's drop ring holds numbers: a grenade that took a held drop's
-/// number is what a full ring's next drop evicts, and the eviction's
-/// free a frame on replaces its fuse (items doc 8, combat doc 13.8).
+/// Items doc 8, combat doc 13.8.
 #[test]
 fn on_1_1_a_grenade_on_an_evicted_ring_number_goes_unexploded() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -989,9 +881,7 @@ fn on_1_1_a_grenade_on_an_evicted_ring_number_goes_unexploded() {
     assert!(rt.host.ents.get(g).is_none());
 }
 
-/// `G_FreeEntityRefs` sweeps a barrage's `r.ownerNum` with the rest: a
-/// strike whose caller left hangs shells nobody owns, and so charges
-/// no one (UO `fire_artillery` 0x6002d, combat doc 13.7).
+/// UO `fire_artillery` 0x6002d, combat doc 13.7.
 #[test]
 fn a_barrage_whose_caller_left_hangs_shells_nobody_owns() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -1033,9 +923,7 @@ fn a_barrage_whose_caller_left_hangs_shells_nobody_owns() {
     assert!(shells.iter().all(Option::is_none), "{shells:?}");
 }
 
-/// UO's `G_MissileImpact` with no owner hands `G_Damage` NULL for both
-/// inflictor and attacker, and `Scr_PlayerDamage` pushes each as
-/// undefined (combat doc 13.7).
+/// Combat doc 13.7.
 #[test]
 fn a_hit_with_no_inflictor_and_no_attacker_reaches_the_callback_undefined() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -1069,9 +957,7 @@ fn a_hit_with_no_inflictor_and_no_attacker_reaches_the_callback_undefined() {
     assert_eq!(rt.client_field(0, "seen").as_deref(), Some("0 0 none"));
 }
 
-/// A UO vehicle shell's fuse blast names the vehicle as `eAttacker`
-/// (`G_ExplodeMissile`'s `parent`, game.mp.uo 0x5e2fc, combat doc 13.7),
-/// and `charged_owner` keeps it.
+/// `G_ExplodeMissile`'s `parent` (game.mp.uo 0x5e2fc, combat doc 13.7).
 #[test]
 fn a_blast_charged_to_a_vehicle_names_it() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -1114,10 +1000,8 @@ fn a_blast_charged_to_a_vehicle_names_it() {
     assert_eq!(rt.client_field(0, "seen"), Some(format!("{} 0", tank.0)));
 }
 
-/// A UO vehicle shell charges its driver's slot (`+0x330`) after he
-/// left, and `Scr_AddEntity` reads the freed entity's number, 0 after
-/// `G_FreeEntity`'s memset: the client in slot 0 is `eAttacker`
-/// (game.mp.uo 0x5dcff, combat doc 13.7).
+/// `Scr_AddEntity` reads the freed entity's number, 0 after the memset (game.mp.uo 0x5dcff, combat
+/// doc 13.7).
 #[test]
 fn a_hit_charged_to_an_empty_slot_names_entity_0() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -1157,9 +1041,6 @@ fn a_hit_charged_to_an_empty_slot_names_entity_0() {
     assert_eq!(rt.client_field(1, "seen").as_deref(), Some("0"));
 }
 
-/// The object table has to survive past map load, so the runtime owns the
-/// host. A thread that spawns an entity in one frame must find it in the
-/// next.
 #[test]
 fn an_entity_spawned_in_one_frame_survives_into_the_next() {
     let mut rt = ScriptRuntime::for_test(
@@ -1172,9 +1053,7 @@ fn an_entity_spawned_in_one_frame_survives_into_the_next() {
     assert_eq!(n, vcod_gsc::Value::Int(72));
 }
 
-/// A client standing in a trigger wakes the thread parked on it, with the
-/// toucher as the notify's argument. Retail raises this inside
-/// `G_TouchTriggers` (0x3f88c) with `Scr_AddEntity` supplying `other`.
+/// `G_TouchTriggers` (0x3f88c).
 #[test]
 fn touching_a_trigger_notifies_the_parked_thread() {
     let mut rt = ScriptRuntime::for_test(
@@ -1213,9 +1092,7 @@ fn touching_a_trigger_notifies_the_parked_thread() {
     assert_eq!(rt.level_field("hits"), Value::Int(1));
 }
 
-/// The retrieval carrier is the client the compass record follows. A
-/// death drop leaves the dead carrier's `hasobj` naming the objective, so a stale `hasobj` on a lower slot must not
-/// win over the record.
+/// A death drop leaves the dead carrier's `hasobj` set.
 #[test]
 fn the_retrieval_carrier_is_who_the_compass_follows() {
     let mut rt = ScriptRuntime::for_test(
@@ -1253,7 +1130,6 @@ fn the_retrieval_carrier_is_who_the_compass_follows() {
     assert_eq!(o.objectives[0].laid, Some([100.0, 0.0, 0.0]));
 }
 
-/// UO's `dom` reader takes a flag's `beingcapped` as its take.
 #[test]
 fn a_uo_dom_flag_being_capped_reads_as_taken() {
     let mut rt = ScriptRuntime::for_test(
@@ -1276,9 +1152,6 @@ fn a_uo_dom_flag_being_capped_reads_as_taken() {
     assert_eq!(read, [(TEAM_AXIS, true), (TEAM_ALLIES, false)]);
 }
 
-/// The `hq` reader (UO's and CoD2's) counts the enemies in a radio's
-/// reach off the field named after the other side: the holders' own
-/// count is no take.
 #[test]
 fn an_hq_radio_is_entered_by_the_other_sides_count() {
     let mut rt = ScriptRuntime::for_test(
@@ -1306,9 +1179,8 @@ fn an_hq_radio_is_entered_by_the_other_sides_count() {
     assert_eq!(read, [(TEAM_AXIS, true), (TEAM_ALLIES, false)]);
 }
 
-/// A touch lands between frames, and the thread it wakes runs on the
-/// next frame's clock: retail's plant bar carries the `scaleStartTime` of
-/// the first snapshot it is on (object-model doc 23.1).
+/// Retail's plant bar carries the `scaleStartTime` of the first snapshot it is on (object model doc
+/// 23.1).
 #[test]
 fn a_triggered_thread_runs_on_the_next_frame_s_clock() {
     let mut rt = ScriptRuntime::for_test("main() {}");
@@ -1332,9 +1204,7 @@ fn a_triggered_thread_runs_on_the_next_frame_s_clock() {
     assert_eq!(rt.level_field("at"), Value::Int(50));
 }
 
-/// The aim trace starts at the eye truncated toward zero, the way
-/// `CalcMuzzlePoints` snaps the muzzle point (object-model doc 23.1): an
-/// eye at z 60.9 aims level from z 60, under a box whose top is 60.5.
+/// `CalcMuzzlePoints` truncates: an eye at z 60.9 aims from z 60 (object model doc 23.1).
 #[test]
 fn the_aim_trace_starts_at_the_truncated_eye() {
     let mut rt = ScriptRuntime::for_test("main() { level.hits = 0; }");
@@ -1361,9 +1231,7 @@ fn the_aim_trace_starts_at_the_truncated_eye() {
     assert_eq!(rt.level_field("hits"), Value::Int(1));
 }
 
-/// The aim trace fires a `trigger_lookat` the client's view enters, with
-/// the aimer as `other`, and `isLookingAt` answers off the same trace
-/// (docs/research/cod11-gsc-object-model.md 23.1). Aimed away, neither.
+/// Object model doc 23.1.
 #[test]
 fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
     let mut rt = ScriptRuntime::for_test("main() { level.hits = 0; }");
@@ -1415,10 +1283,7 @@ fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
     assert_eq!(rt.level_field("hits"), Value::Int(3));
 }
 
-/// A live body between the eye and a `trigger_lookat` stops the aim
-/// trace's second pass (mask 0x22802001 carries BODY), so neither the
-/// fire nor `isLookingAt` happens; the aimer's own body is the pass
-/// entity and never does (object-model doc 23.1). Moved aside, it fires.
+/// The second pass's mask 0x22802001 carries BODY (object model doc 23.1).
 #[test]
 fn a_body_between_the_eye_and_a_lookat_blocks_the_fire_and_islookingat() {
     let mut rt = ScriptRuntime::for_test("main() { level.hits = 0; }");
@@ -1467,11 +1332,7 @@ fn a_body_between_the_eye_and_a_lookat_blocks_the_fire_and_islookingat() {
     assert_eq!(rt.level_field("looking"), Value::Int(1));
 }
 
-/// A script `delete()` takes the trigger row with the entity, and the
-/// entity number it hands back carries no box into its next tenant.
-/// `sd.gsc` deletes both bombzones at the plant, so a row that outlived
-/// its entity would keep firing at the old brush, and, once the number
-/// is reused, fire on a spawn that was never a trigger.
+/// `sd.gsc` deletes both bombzones at the plant.
 #[test]
 fn a_deleted_trigger_takes_its_row_and_leaves_the_reused_number_clean() {
     let mut rt = ScriptRuntime::for_test("main() { level.hits = 0; }");
@@ -1503,9 +1364,7 @@ fn a_deleted_trigger_takes_its_row_and_leaves_the_reused_number_clean() {
     assert!(rt.host.ents.get(zone).is_none(), "the entity is gone");
     assert!(rt.host.triggers.get(zone).is_none(), "the row is gone");
 
-    // The free list hands the number straight back out, and its new
-    // tenant is a plain entity: a point box at its own origin, not the
-    // dead trigger's brush.
+    // The free list hands the number straight back out.
     let reused = rt.spawn_map_entity_for_test([300.0, 0.0, 0.0]);
     assert_eq!(reused.0, zone.0, "the number is reused");
     let host = &mut rt.host;
@@ -1521,12 +1380,7 @@ fn a_deleted_trigger_takes_its_row_and_leaves_the_reused_number_clean() {
     assert_eq!(rt.level_field("hits"), Value::Int(1), "no further notify");
 }
 
-/// `G_TouchTriggers` runs its pass only for `ps.pm_type <= 1`
-/// (docs/research/cod11-gsc-object-model.md 8.2), so of the four values a
-/// client can carry on our wire only a living player's 0 gets through:
-/// spectator 4, intermission 5 and dead 6 all fail the compare. The dead
-/// case is the minefield bug: a corpse lying in the trigger re-armed
-/// `minefield_kill` on every pass.
+/// Object model doc 8.2. A corpse in a minefield re-armed `minefield_kill` on every pass.
 #[test]
 fn only_a_living_client_touches_a_trigger() {
     let mut rt = ScriptRuntime::for_test("main() { level.hits = 0; }");
@@ -1546,9 +1400,7 @@ fn only_a_living_client_touches_a_trigger() {
     rt.spawn_client_for_test(0, [10.0, 0.0, 0.0]);
     rt.run_frame(0);
 
-    // A spectator, at `pm_type` 4. The old gate excluded it off
-    // `sessionstate`; the measured rule excludes it off the compare, so
-    // the behaviour is unchanged.
+    // The compare takes a spectator out, not his `sessionstate`.
     rt.set_client_state_for_test(0, "spectator");
     rt.host.clients[0].pm_type = crate::spectate::PM_SPECTATOR;
     rt.touch_triggers(0, 50);
@@ -1583,10 +1435,6 @@ fn only_a_living_client_touches_a_trigger() {
     );
 }
 
-/// A `trigger_hurt` damages the player standing in it through the stock
-/// damage callback, so the victim's health drops on the path a bullet's
-/// hit already takes, and the 100 ms cadence `arm_hurt` arms gates
-/// the second helping.
 #[test]
 fn a_trigger_hurt_damages_the_player_in_it() {
     let mut rt = ScriptRuntime::for_test_at(
@@ -1625,8 +1473,7 @@ fn a_trigger_hurt_damages_the_player_in_it() {
     assert_eq!(rt.client_vitals(0).health, 90);
 }
 
-/// A script `spawn("trigger_hurt", ...)` runs `SP_trigger_hurt`: it is a
-/// hurt trigger and its `dmg` reads 5 (cod11-combat.md 5.9).
+/// Combat doc 5.9.
 #[test]
 fn a_script_spawned_trigger_hurt_reads_dmg_5() {
     let mut rt = ScriptRuntime::for_test(
@@ -1644,12 +1491,7 @@ fn a_script_spawned_trigger_hurt_reads_dmg_5() {
     );
 }
 
-/// A `trigger_use` answers the use key through the aim pick, the way
-/// `Cmd_Activate_f` reaches it, and never through contact
-/// (docs/research/cod11-gametypes-re-bel.md 4): standing in one with the
-/// key down raises nothing, a press while aimed at it from outside fires
-/// it, and the hint pass shows `HINT_ACTIVATE` with the string
-/// `setHintString` stored.
+/// cod11-gametypes-re-bel.md 4.
 #[test]
 fn a_trigger_use_fires_off_the_aim_and_never_off_contact() {
     let mut rt = pickup_rig();
@@ -1697,9 +1539,6 @@ fn a_trigger_use_fires_off_the_aim_and_never_off_contact() {
     assert_eq!(rt.cursor_hint_pass(0, EYE, AT_ITEM), (2, Some(-1)));
 }
 
-/// The link re-anchor reads the parent through its handle, so a parent
-/// freed and replaced in its slot between two frames releases the link
-/// rather than handing the planter to the new occupant.
 #[test]
 fn a_freed_parent_has_no_origin_once_its_slot_is_reused() {
     let mut rt = ScriptRuntime::for_test("main() {}");
@@ -1711,12 +1550,8 @@ fn a_freed_parent_has_no_origin_once_its_slot_is_reused() {
     assert_eq!(rt.entity_origin_of(parent), None);
 }
 
-/// `sd.gsc`'s `bombzone_think` with two attackers: the first aborts and
-/// destroys its bar, the second starts at the other zone and its bar
-/// takes the freed record, the first retries. Its
-/// `isdefined(other.progressbackground)` has to read 0, as a destroyed
-/// hudelem does on retail (`# probe_stale_handle`), so it makes a bar of
-/// its own and its `setShader` lands there rather than on the second's.
+/// `sd.gsc`'s `isdefined(other.progressbackground)` reads 0 on a destroyed hudelem (`#
+/// probe_stale_handle`), so the first attacker's retry makes a bar of its own.
 #[test]
 fn a_retried_plant_gets_its_own_bar_after_another_took_the_freed_one() {
     let mut rt = ScriptRuntime::for_test("main() {}");
@@ -1818,8 +1653,7 @@ fn cmd(rt: &mut ScriptRuntime, slot: usize, buttons: u8, eye: [f32; 3], view: [f
     rt.item_pass(slot, buttons, eye, view, 0.0);
 }
 
-/// The use key on a UO vehicle takes no body that is off the ground and
-/// falls faster than 80 units/s (`VEH_LinkPlayer` 0x89a9b).
+/// `VEH_LinkPlayer` 0x89a9b: over 80 units/s.
 #[test]
 fn the_use_key_boards_no_vehicle_in_a_fast_fall() {
     use crate::game::vehicle::{CONTENTS_USABLE, Vehicle, info};
@@ -1883,8 +1717,7 @@ fn a_health_pack_underfoot_heals_and_leaves_the_wire() {
     assert!(rt.script_log().iter().any(|l| l == "Item: 0 item_health"));
 }
 
-/// A grabbed drop is freed 100 ms on; a grabbed placed item stays
-/// allocated, off the wire (section 7, removal).
+/// Items doc 7, removal.
 #[test]
 fn a_grabbed_drop_is_freed_and_a_grabbed_placed_item_stays_hidden() {
     let mut rt = pickup_rig();
@@ -1944,9 +1777,6 @@ fn a_dead_or_spectating_player_takes_nothing() {
     assert!(!rt.host.ents.get(id).unwrap().item.unwrap().taken);
 }
 
-/// The use key acts on its rising edge only: a use held across ten cmds
-/// in front of two health packs, both out of the touch box and each
-/// still grabbable after the other, takes one.
 #[test]
 fn a_held_use_key_grabs_once() {
     let mut rt = pickup_rig();
@@ -1970,9 +1800,7 @@ fn a_held_use_key_grabs_once() {
     assert_eq!(rt.host.clients[0].vitals.health, 35);
 }
 
-/// Two fg42s underfoot on one cmd, the player holding one short of full:
-/// the first grab, in the area tree's order, fills the reserve and the
-/// second, reading the mirror the first moved, finds nothing to take.
+/// The second grab reads the mirror the first one moved.
 #[test]
 fn two_items_in_reach_on_one_cmd_see_each_others_ammo() {
     let mut rt = pickup_rig();
@@ -1992,8 +1820,6 @@ fn two_items_in_reach_on_one_cmd_see_each_others_ammo() {
     assert_eq!(rt.host.clients[0].ammo.ammo[d.ammo_index], 320);
 }
 
-/// A drop with an empty clip and a reserve still has rounds to take;
-/// only a count and a clip both written empty (-1) read as empty.
 #[test]
 fn a_weapon_item_with_a_reserve_behind_an_empty_clip_is_not_empty() {
     let mut rt = pickup_rig();
@@ -2017,9 +1843,6 @@ fn a_weapon_item_with_a_reserve_behind_an_empty_clip_is_not_empty() {
     assert!(at(200.0));
 }
 
-/// The swap with the use key: the carbine lands on the panzerfaust's own
-/// origin, carries its rounds and its dropper, and the `"trigger"` notify
-/// names the player and the carbine, in that order.
 #[test]
 fn the_use_key_swaps_and_the_trigger_notify_names_the_drop() {
     let mut rt = pickup_rig();
@@ -2125,9 +1948,7 @@ fn a_usable_turret_hints_mg42_with_its_hint_string_slot() {
     assert_eq!(rt.cursor_hint_pass(0, EYE, AT_GUN), (6, Some(0)));
 }
 
-/// `G_FreeTurret`'s `TeleportPlayer` runs in the freeing thread (combat
-/// doc 14.7): the gunner is linked a unit above his mount spot and the
-/// script reads him there before his end frame applies the sim half.
+/// Combat doc 14.7.
 #[test]
 fn freeing_a_manned_gun_links_its_gunner_at_once() {
     use vcod_gsc::Host;
@@ -2156,11 +1977,8 @@ fn freeing_a_manned_gun_links_its_gunner_at_once() {
     assert_eq!(rt.host.clients[0].link_origin, [10.0, 20.0, 1.0]);
 }
 
-/// A gun whose record names a slot whose playerstate is not mounted, as
-/// a 1.1 reconnect leaves it (`ClientConnect`'s memset), gets no think
-/// and no release: `ClientEndFrame` tests the mounted bits first
-/// (0x41494), so the gun stays owned (cod11-server-handshake.md, "A
-/// reconnect into a held slot").
+/// A 1.1 reconnect's memset leaves it so; `ClientEndFrame` tests the mounted bits first (0x41494;
+/// cod11-server-handshake.md, "A reconnect into a held slot").
 #[test]
 fn an_unmounted_owner_leaves_the_gun_owned() {
     let (mut rt, gun) = turret_rig();
@@ -2177,8 +1995,6 @@ fn an_unmounted_owner_leaves_the_gun_owned() {
     assert_eq!(sim.viewlocked, 0);
 }
 
-/// The server drains each cmd's mount before the next cmd's pass, so the
-/// second client's press in the same frame finds the gun manned.
 #[test]
 fn two_presses_on_one_gun_mount_only_the_first() {
     let (mut rt, gun) = turret_rig();
@@ -2189,8 +2005,6 @@ fn two_presses_on_one_gun_mount_only_the_first() {
     assert_eq!(rt.host.turrets[&gun].owner, Some(0));
 }
 
-/// A gunner's press is the release request and nothing else, and a
-/// gunner reads hint 0 with the string left where the mount left it.
 #[test]
 fn a_gunners_use_press_asks_for_the_release_and_mounts_nothing() {
     let (mut rt, gun) = turret_rig();
@@ -2205,8 +2019,7 @@ fn a_gunners_use_press_asks_for_the_release_and_mounts_nothing() {
     assert!(!rt.host.ents.get(fg42).unwrap().item.unwrap().taken);
 }
 
-/// `Cmd_Activate_f` has no `pm_type` gate (turrets doc 4.1): a gunner
-/// past the touch pass's gate still asks for the release.
+/// Turrets doc 4.1.
 #[test]
 fn a_gunners_press_asks_for_the_release_whatever_its_pm_type() {
     let (mut rt, gun) = turret_rig();
@@ -2238,11 +2051,7 @@ fn spawn_mount(rt: &mut ScriptRuntime, a: [f32; 3], b: [f32; 3], crouch: bool) -
     }
 }
 
-/// `G_TouchTriggers` finds a mount through the area query's mask
-/// 0x405c0008 alone, so `setContents` takes it out of the touch pass
-/// or puts it back: retail UO's `probe_mounttouch` fired 57 times a
-/// second spawned (0x401c4008), 2 under 0x4000 and under 0, 55 under
-/// 0x400000 and under 0x40000000 (coduo-movement.md 11).
+/// The area query's mask is 0x405c0008; retail UO's `probe_mounttouch` (coduo-movement.md 11).
 #[test]
 fn set_contents_moves_a_mount_in_and_out_of_the_touch_pass() {
     let mut rt = pickup_rig();
@@ -2264,10 +2073,7 @@ fn set_contents_moves_a_mount_in_and_out_of_the_touch_pass() {
     assert!(touched(&mut rt, Some(0x401c_4008)));
 }
 
-/// A held LMG hints 7 where its probe, 15 ahead and 1 up, is inside a
-/// script mount, 0 when it faces away or has the bipod down; the
-/// value is 0 off the mount's contents and the spawnflag only off the
-/// link's margin (coduo-movement.md 11).
+/// The probe point is 15 ahead and 1 up (coduo-movement.md 11).
 #[test]
 fn a_held_lmg_hints_7_at_a_script_mount() {
     let mut rt = pickup_rig();
@@ -2346,8 +2152,7 @@ fn aiming_at_an_unowned_fg42_hints_nine_past_its_index() {
     assert_eq!(rt.cursor_hint_pass(0, EYE, AT_ITEM).0, 0);
 }
 
-/// An owned fg42 short of full hints 73 past its index, the capture's
-/// 79, and once taken the same aim hints nothing.
+/// The capture reads 79.
 #[test]
 fn an_owned_weapon_hints_73_past_its_index_until_taken() {
     let mut rt = pickup_rig();
@@ -2361,8 +2166,7 @@ fn an_owned_weapon_hints_73_past_its_index_until_taken() {
     assert_eq!(rt.cursor_hint_pass(0, EYE, AT_ITEM).0, 0);
 }
 
-/// The capture's swap: 32 on the panzerfaust, 0 on the carbine it
-/// dropped while its dropper is locked out, 21 once the lock clears.
+/// The capture's swap: 32 on the panzerfaust, 21 once the lock clears.
 #[test]
 fn an_owner_locked_drop_hints_nothing_until_its_lock_clears() {
     let mut rt = pickup_rig();
@@ -2390,8 +2194,6 @@ fn an_owner_locked_drop_hints_nothing_until_its_lock_clears() {
     assert_eq!(rt.cursor_hint_pass(0, EYE, AT_ITEM).0, 21);
 }
 
-/// The item pass's notifies reach script at the next frame: a player
-/// parked on `"touch"` wakes with the item, before the grab it refused.
 #[test]
 fn a_touch_notify_wakes_a_waiting_player_thread() {
     let mut rt = pickup_rig_with(
@@ -2404,11 +2206,7 @@ fn a_touch_notify_wakes_a_waiting_player_thread() {
     assert!(rt.script_log().iter().any(|l| l == "touched item_health"));
 }
 
-/// A thread an item notify wakes runs before the frame's `wait`s come
-/// due, whatever the two threads' ages: an older loop polling a flag the
-/// `"trigger"` waiter sets sees it on the grab's own frame, the way
-/// retail's `probe_pickup` teleport did (docs/research/cod11-items.md,
-/// 13.1).
+/// Retail's `probe_pickup` (items doc 13.1).
 #[test]
 fn an_item_notified_thread_runs_before_the_frames_waits() {
     let mut rt = pickup_rig_with(
@@ -2434,8 +2232,6 @@ fn an_item_notified_thread_runs_before_the_frames_waits() {
     assert_eq!(seen, vec!["seen 100"]);
 }
 
-/// A health pack or a gun in a brush that kills is none to a bot, one beside
-/// it is.
 #[test]
 fn an_item_in_a_hazard_is_left_lying() {
     let mut rt = ScriptRuntime::for_test("main() {}");

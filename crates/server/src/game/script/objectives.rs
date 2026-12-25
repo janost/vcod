@@ -14,13 +14,9 @@ impl ScriptRuntime {
         }
     }
 
-    /// Every weapon item lying in the world to be picked up, as `(weapon
-    /// index, origin, empty)`: placed `mpweapon_*` entities while shown and
-    /// drops. Empty is no round in the clip or the reserve: a drop writes
-    /// -1 into each count it found empty (`cod11-items.md` 8), and 0 is
-    /// unset, which the pickup fills.
-    /// A taken one waits on its respawn off every snapshot and is left out,
-    /// as is one in a hazard ([`Self::in_hazard`]).
+    /// Every weapon item that can be picked up, as `(weapon index, origin, empty)`. A drop writes
+    /// -1 into each count it found empty (items doc 8); 0 is unset, which the pickup fills. One in
+    /// a hazard is left out ([`Self::in_hazard`]).
     pub fn weapon_items(&mut self) -> Vec<(u8, [f32; 3], bool)> {
         use vcod_gsc::Host;
         let defs = self.host.defs;
@@ -88,11 +84,9 @@ impl ScriptRuntime {
         (self.host.world.as_ref()).is_some_and(|w| crate::nav::hazard(&w.hazards, p.into()))
     }
 
-    /// The stock `re.gsc` objectives as they stand this frame: the sides from
-    /// `game["re_attackers"]` and `game["re_defenders"]`, and each entity of
-    /// `level.retrieval_objective` the script has not deleted, through its
-    /// `trigger`, `goal` and `objnum` fields and the compass record `objnum`
-    /// names. `clients` bounds the carrier search.
+    /// The stock `re.gsc` objectives as they stand this frame, off each entity of
+    /// `level.retrieval_objective` and the compass record its `objnum` names. `clients` bounds the
+    /// carrier search.
     pub fn re_objectives(&mut self, clients: usize) -> ReObjectives {
         use crate::game::trigger::entity_abs_bounds;
         use vcod_gsc::{ArrayKey, Host};
@@ -160,10 +154,8 @@ impl ScriptRuntime {
                     _ => None,
                 };
                 let goal = entity_abs_bounds(host, cx, g);
-                // The compass record follows its carrier (`objective_onEntity`,
-                // `re.gsc` 2062) until a drop pins it again (`retrieval_think`,
-                // 1983). `hasobj` is no guide: a death drop never clears it
-                // (`drop_objective_on_disconnect_or_death`, 2617).
+                // The compass record follows its carrier until a drop pins it again. `hasobj` is no
+                // guide: a death drop never clears it.
                 let record = match host.get_field(cx, obj, objnum) {
                     Value::Int(n) => host.objectives.get(n as usize).filter(|o| o.state != 0),
                     _ => None,
@@ -191,11 +183,9 @@ impl ScriptRuntime {
         })
     }
 
-    /// What the bots read off stock `sd.gsc` this frame: `game["attackers"]` and
-    /// `game["defenders"]`, the live `bombzone_A` / `bombzone_B` triggers'
-    /// bounds in that order, and once `level.bombplanted` the defuse
-    /// trigger's origin and bounds. Entity handles do not survive a
-    /// `map_restart`, so the caller asks again every frame.
+    /// What the bots read off stock `sd.gsc` this frame: the sides, the `bombzone_A` / `bombzone_B`
+    /// bounds in that order and, once planted, the defuse trigger. Entity handles do not survive a
+    /// `map_restart`, so it is read every frame.
     pub fn sd_objectives(&mut self) -> SdObjectives {
         use crate::game::builtins::entity::get_ent;
         use crate::game::trigger::entity_abs_bounds;
@@ -253,11 +243,9 @@ impl ScriptRuntime {
 }
 
 impl ScriptRuntime {
-    /// What the bots read off United Offensive's `ctf`, `dom`, `hq` and
-    /// `bas` this frame;
-    /// `None` on any other gametype or before the script has set its
-    /// objectives up. Read fresh every frame: a `map_restart` respawns
-    /// them, and the scripts move their triggers about.
+    /// What the bots read off United Offensive's `ctf`, `dom`, `hq` and `bas` this frame; `None`
+    /// elsewhere or before the script has set its objectives up. The scripts move their triggers
+    /// about, so it is read every frame.
     pub fn uo_objectives(&mut self, gametype: &str, clients: usize) -> Option<UoObjectives> {
         use crate::game::builtins::entity::get_ent;
         use crate::game::trigger::entity_abs_bounds;
@@ -479,10 +467,8 @@ impl ScriptRuntime {
         })
     }
 
-    /// `bot_match`'s `bas` measures: every `level.bases` entry in order,
-    /// the killed ones too, as (team, breached, killed, a charge on it) and
-    /// where its charge goes (the objective model, else the base).
-    /// Empty before the script has set its bases up.
+    /// Every `level.bases` entry in order, the killed ones too, and where its charge goes: the
+    /// objective model, else the base. Empty before the script has set them up.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bas_bases(&mut self) -> Vec<(BasState, [f32; 3])> {
         use vcod_gsc::Host;
@@ -523,9 +509,8 @@ impl ScriptRuntime {
                     },
                     _ => TEAM_NONE,
                 };
-                // A charge holds from the plant to the kill: `bomb_exploded`
-                // stands the half second before `alive` drops, so a charge
-                // that ends with the base still alive was defused.
+                // `bomb_exploded` stands half a second before `alive` drops, so a charge that ends
+                // with the base alive was defused.
                 let planted = match host.get_field(cx, b, status) {
                     Value::String(a) => {
                         matches!(
@@ -595,11 +580,8 @@ pub struct DomFlag {
     /// Its owners, `TEAM_NONE` while neutral.
     pub team: i32,
     pub bounds: Bounds,
-    /// `beingcapped`: one side alone stands in it and it is not that
-    /// side's, so its capture runs. While set every player's compass shows
-    /// it capping and its holders hear their flag being taken (UO `dom.gsc`
-    /// `drawFlagsOnCompass`, 3574-3600); the HUD's capping icon fills
-    /// (1675-1722). `Capture_Canceled` (2060) clears it.
+    /// `beingcapped`: one side alone stands in it and it is not that side's, so its capture runs
+    /// (UO `dom.gsc` `drawFlagsOnCompass`).
     pub taken: bool,
 }
 
@@ -610,10 +592,8 @@ pub struct HqRadio {
     pub team: i32,
     /// The capture's reach across; `level.zradioradius` (50) is the height.
     pub radius: f32,
-    /// Held, with a body of the other side in reach (`radio.allies` or
-    /// `radio.axis`, which `hq_radio_think` counts each frame): its
-    /// holders' "losing" bar shows (UO `hq.gsc` 1984-2056, destroyed at
-    /// 2128-2145 once none is left; CoD2 `hq.gsc` 1398-1514 and 1592-1609).
+    /// Held, with an enemy in reach: `radio.allies` or `radio.axis`, which `hq_radio_think` counts
+    /// each frame.
     pub entered: bool,
 }
 
@@ -625,7 +605,6 @@ pub struct BasBase {
     pub health: f32,
     /// Its health is gone: a charge can be planted on it.
     pub breached: bool,
-    /// A charge ticks on it.
     pub planted: bool,
     /// While planted, `countdowntime`: whole seconds before the charge
     /// blows (`BaseAssault_bomb_countdown` counts it down once a second).

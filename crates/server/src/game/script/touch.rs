@@ -4,19 +4,9 @@
 use super::*;
 
 impl ScriptRuntime {
-    /// `G_TouchTriggers` for one client, which retail runs once per usercmd
-    /// from `ClientThink_real` (0x405b3): the triggers and the items it
-    /// touches, in the area tree's order (`trigger::touched`). The notifies
-    /// only mark the threads parked on them runnable; they run in this
-    /// tick's script frame.
-    ///
-    /// Only a client at `ps.pm_type <= 1` touches anything: the function's
-    /// own second guard, which takes the dead, a spectator and the
-    /// intermission camera out before the pass runs
-    /// (docs/research/cod11-gsc-object-model.md 8.2).
-    ///
-    /// The touch is taken at the client's `origin` field;
-    /// `touch_triggers_at` takes it at an explicit `ps.origin` instead.
+    /// `G_TouchTriggers` (0x405b3) for one cmd, at the client's `origin` field: only a client at
+    /// `ps.pm_type <= 1` touches anything (object model doc 8.2). The notifies mark waiting threads
+    /// runnable; they run in this tick's script frame.
     pub fn touch_triggers(&mut self, slot: usize, now_ms: i32) {
         let origin = self.client_origin(slot);
         self.touch_triggers_at(slot, now_ms, origin);
@@ -37,9 +27,8 @@ impl ScriptRuntime {
             .vm
             .with_cx(|cx| crate::game::trigger::touched(host, cx, slot, origin));
         log::trace!(target: "touch_pass", "slot {slot} at {origin:?}: {hits:?}");
-        // One walk, in the tree's order: each entity's two `"touch"`
-        // notifies (0x3fa42, 0x3fa61), then its touch function, an item's
-        // `Touch_Item` or a trigger's fire.
+        // In the tree's order: each entity's two `"touch"` notifies (0x3fa42, 0x3fa61), then its
+        // touch function.
         for id in hits {
             let Some(e) = self.host.ents.get(id) else {
                 continue;
@@ -161,13 +150,9 @@ impl ScriptRuntime {
             .unwrap_or(0)
     }
 
-    /// `Cmd_Activate_f` for one cmd (docs/research/cod11-items.md, section
-    /// 2): on the use key's rising edge, the item, turret or `trigger_use`
-    /// the aim picks. Gated as the touch pass is, and on the player being
-    /// alive, `G_CheckForCursorHints`' own gate. The items the player walks
-    /// onto are touched in `touch_triggers_at`, in the area tree's order
-    /// among the triggers. `fall` is `ps.velocity[2]`, which a UO vehicle's
-    /// seat reads.
+    /// `Cmd_Activate_f` for one cmd (items doc 2): on the use key's rising edge, the item, turret
+    /// or `trigger_use` the aim picks, for a living player only. `fall` is `ps.velocity[2]`, which
+    /// a UO vehicle's seat reads.
     pub fn item_pass(
         &mut self,
         slot: usize,
@@ -203,9 +188,8 @@ impl ScriptRuntime {
             });
             return;
         }
-        // `Cmd_Activate_f`'s busy byte (0x4848e), which has no `pm_type`
-        // gate: a gunner's press asks for the release and does nothing else
-        // (turrets doc 4.1).
+        // The busy byte (0x4848e) has no `pm_type` gate: a gunner's press asks for the release and
+        // nothing else (turrets doc 4.1).
         let mut release_asked = false;
         if pressed
             && let Some(rec) = self
@@ -238,17 +222,14 @@ impl ScriptRuntime {
                 Some(Activate::Turret(turret)) => {
                     host.turret_ops.push(TurretOp::Mount { slot, turret });
                 }
-                // `Cmd_Activate_f` notifies `trigger` on the entity the hint
-                // pass chose on the spot (0x48547), not through the trigger
-                // queue, and with no `wait` gate
-                // (docs/research/cod11-gametypes-re-bel.md 4).
+                // `trigger` goes out on the spot (0x48547), not through the trigger queue, and no
+                // `wait` gates it (cod11-gametypes-re-bel.md 4).
                 Some(Activate::Trigger(id)) => {
                     host.engine_notifies
                         .push((id, "trigger", vec![Value::Entity(client)]))
                 }
-                // `Cmd_Activate_f`'s classname arm (0x484f6), past the hint's
-                // door arm (`G_CheckForCursorHints` 0x4f7d0), which gives a
-                // door no hint unless it is shut or a toggle sits open.
+                // `G_CheckForCursorHints` (0x4f7d0) gives a door no hint unless it is shut or a
+                // toggle sits open.
                 Some(Activate::Door(id)) => {
                     use crate::game::mover::door::{Class, POS1, POS1_ROTATE, POS2, POS2_ROTATE};
                     let usable = match crate::game::mover::door::binary_state(host, id) {
@@ -271,18 +252,9 @@ impl ScriptRuntime {
         });
     }
 
-    /// `ClientEndFrame`'s aim trace (`G_CheckForPreventFriendlyFire`,
-    /// 0x4f88c): once per frame per playing client, after the script frame,
-    /// the lookat the aim enters first is stored for `isLookingAt` and fired
-    /// through the same notify the touch pass raises, whose waiters run on
-    /// the next frame (docs/research/cod11-gsc-object-model.md 23.1). Every
-    /// frame it is aimed at, since `G_Trigger` gates nothing.
-    ///
-    /// The `pm_type` gate skips a spectator and the intermission camera, as
-    /// `ClientEndFrame`'s own arms do. It also clears a dead client (`pm_type`
-    /// 6/7), where retail's sessionstate 1 reaches the trace subject to the
-    /// unread `ent+0x172` byte (23.1); every stock `isLookingAt` caller also
-    /// tests `isAlive`.
+    /// `ClientEndFrame`'s aim trace (`G_CheckForPreventFriendlyFire` 0x4f88c; object model doc
+    /// 23.1): the first lookat the view enters is stored for `isLookingAt` and fired, on every
+    /// frame it is aimed at. A dead client is skipped too, where retail's gate is not read.
     pub fn aim_lookat(&mut self, slot: usize, now_ms: i32) {
         let Some(client) = self.client_entity(slot) else {
             if let Some(c) = self.host.clients.get_mut(slot) {
@@ -316,11 +288,9 @@ impl ScriptRuntime {
         }
     }
 
-    /// `G_CheckForCursorHints` (0x4f59c) as `ClientEndFrame` runs it every
-    /// frame: the hint for what the use key would pick now, 0 for none or for
-    /// a player not alive (docs/research/cod11-items.md, section 2.3), and
-    /// `serverCursorHintString`: `None` leaves it as it was, which a dead
-    /// player and a gunner do (turrets doc 4.3), `Some(-1)` is no string.
+    /// `G_CheckForCursorHints` (0x4f59c; items doc 2.3): the hint, 0 for none, and its string:
+    /// `None` leaves it as it was, as a dead player and a gunner do (turrets doc 4.3), `Some(-1)`
+    /// is no string.
     pub fn cursor_hint_pass(
         &mut self,
         slot: usize,
@@ -339,13 +309,9 @@ impl ScriptRuntime {
             .with_cx(|cx| crate::game::trigger::mount_boxes(host, cx))
     }
 
-    /// [`Self::cursor_hint_pass`] with United Offensive's LMG arm
-    /// (game.mp.uo 0x67aa0): a sighted LMG, the bipod down, skips the pass
-    /// and reads 0; one held otherwise reads hint 7 (`HINT_LMG`) with its
-    /// [`crate::game::trigger::lmg_mount`] value and the weapon's
-    /// `useHintString` where a mount is ahead, unless an activate entity's
-    /// hint replaces the 7, which keeps the value
-    /// (docs/research/coduo-movement.md 11).
+    /// [`Self::cursor_hint_pass`] with UO's LMG arm (game.mp.uo 0x67aa0; coduo-movement.md 11): one
+    /// sighted with the bipod down reads 0, one held near a mount 7. An activate entity's hint
+    /// replaces the 7 and keeps the mount's value.
     pub fn cursor_hints(
         &mut self,
         slot: usize,

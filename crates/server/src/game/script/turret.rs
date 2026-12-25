@@ -3,11 +3,9 @@
 use super::*;
 
 impl ScriptRuntime {
-    /// `turret_use` (0x52a9c)'s record half for the mount `item_pass` just
-    /// queued for `slot`, off the state of the cmd that pressed use. The
-    /// record is manned at once, so a second client's press in the same
-    /// frame finds the gun busy. Returns what the sim half needs: the
-    /// turret's entity number, its stance and the view to snap to.
+    /// The record half of `turret_use` (0x52a9c), off the state of the cmd that pressed use. The
+    /// gun is manned at once, so a second press in the same frame finds it busy. Returns the gun's
+    /// number, its stance and the view to snap to.
     pub fn take_turret_mounts(
         &mut self,
         slot: usize,
@@ -36,13 +34,9 @@ impl ScriptRuntime {
         out
     }
 
-    /// `turret_think_client` (0x52340, turrets doc 6) for the gun `slot`
-    /// mans, once per server frame in `ClientEndFrame`: the aim, the fire
-    /// and the loop sound, on the record, the gun's entity and the gunner's
-    /// sim. `attack_held` is the frame's last cmd's attack bit. `body` is
-    /// what the body placement reads the gunner's anims from; without it the
-    /// body stays where it is. Returns the round the gun fired, for the
-    /// server to trace.
+    /// `turret_think_client` (0x52340; turrets doc 6) for the gun `slot` mans, once per server
+    /// frame. `attack_held` is the last cmd's attack bit; without `body` the gunner stays where he
+    /// is. Returns the round the gun fired, for the server to trace.
     pub fn turret_think_client(
         &mut self,
         slot: usize,
@@ -107,9 +101,8 @@ impl ScriptRuntime {
                     glam::Vec3::from(origin),
                     vcod_common::turretpose::angles_quat(angles),
                 );
-                // The leaves' root deltas at the group's own time: a firing
-                // gunner's `fire_30left` leaves key a second spot (turrets
-                // doc 7.2).
+                // At the group's own time: a firing gunner's `fire_30left` leaves key a second spot
+                // (turrets doc 7.2).
                 let seconds = sim.legs_seconds(self.host.level_time_ms);
                 vcod_common::turretpose::place_gunner_at(
                     vcod_common::turretpose::GunnerRule::Cod1,
@@ -183,9 +176,8 @@ impl ScriptRuntime {
         if let Some(g) = &placed {
             self.set_client_origin(slot, sim.origin());
             self.set_client_yaw(slot, g.yaw());
-            // The placement's `AxisToAngles` is `r.currentAngles`, which
-            // places the DObj for every trace until his next cmd writes
-            // `(0, view yaw, 0)` back (turrets doc 13.10).
+            // The placement's angles pose the DObj for every trace until his next cmd writes `(0,
+            // view yaw, 0)` back (turrets doc 13.10).
             if let Some(s) = self.host.dobj_posed.get_mut(slot) {
                 s.set_angles(vcod_common::turretpose::quat_angles(g.rot));
             }
@@ -203,10 +195,8 @@ impl ScriptRuntime {
         }
     }
 
-    /// A UO turret round `slot` fired from `muzzle` met a player `at`
-    /// (`Bullet_Fire_Extended`, game.mp.uo 0x7a920): it may draw an
-    /// `EV_BULLET_TRACER` from the muzzle to him, `g_tracerChanceLMG` for an
-    /// `lmg`/`hmg`/`umg` gun, else `g_tracerChance`.
+    /// A UO turret round that met a player (`Bullet_Fire_Extended`, game.mp.uo 0x7a920) may draw a
+    /// tracer: `g_tracerChanceLMG` for an `lmg`/`hmg`/`umg` gun, else `g_tracerChance`.
     pub fn uo_turret_tracer(&mut self, slot: usize, muzzle: [f32; 3], at: [f32; 3]) {
         let Some(rec) = self.host.turrets.values().find(|r| r.owner == Some(slot)) else {
             return;
@@ -242,12 +232,9 @@ impl ScriptRuntime {
         }
     }
 
-    /// `G_ClientStopUsingTurret` (0x53054, turrets doc 8) on the gun `slot`
-    /// mans, if any: the record freed, the gun's loop cut and the gunner put
-    /// back where it mounted, its new origin mirrored to script. Returns
-    /// `TeleportPlayer`'s temp entities for the caller to queue, `None` when
-    /// `slot` mans no gun. The area tree's link is the caller's
-    /// ([`ScriptRuntime::teleport_link`]).
+    /// `G_ClientStopUsingTurret` (0x53054; turrets doc 8): the gunner goes back where he mounted.
+    /// Returns `TeleportPlayer`'s temp entities to queue, `None` when `slot` mans no gun. The area
+    /// tree's link is [`ScriptRuntime::teleport_link`]'s.
     pub fn release_turret(
         &mut self,
         slot: usize,
@@ -268,12 +255,9 @@ impl ScriptRuntime {
         Some(temps)
     }
 
-    /// `TeleportPlayer`'s link (1.1d 0x513dc..0x51477, 1.5b 0x50dc8,
-    /// UO 0x5a3f8): a client the tree held is unlinked and linked again at
-    /// the released origin, unsnapped, so it heads its node's list there
-    /// until its next cmd links it (combat doc 14.7). One it did not hold
-    /// stays out. `ClientSpawn`'s release skips this: its own unlink and
-    /// link at the spawn point follow, which the `spawn` builtin made.
+    /// `TeleportPlayer`'s link (1.1d 0x513dc, 1.5b 0x50dc8, UO 0x5a3f8; combat doc 14.7): the
+    /// client heads its node's list at the released origin until its next cmd. `ClientSpawn`'s
+    /// release skips this: its own link follows.
     pub fn teleport_link(&mut self, slot: usize, sim: &crate::spectate::ClientSim) {
         if self.host.area.last_link(slot as u32).is_none() {
             return;
