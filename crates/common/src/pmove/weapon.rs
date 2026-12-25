@@ -15,6 +15,7 @@
 //! selects, never a neutral 0.
 
 use super::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
+use crate::fguard;
 use crate::net::event_ids::{
     EV_UO_BREAKDOWN_WEAPON, EV_UO_DEPLOY_WEAPON, EV_UO_GRENADE_SPOON, EV_UO_GRENADE_SUICIDE,
     EV_UO_REMOVE_WEAPON_ATTACHMENTS,
@@ -284,7 +285,7 @@ fn ads_ramp(ps: &mut PlayerState, def: &WeaponDef, want: bool, dt_ms: i32) {
         } else {
             -trans_ms(def.ads_trans_out, ADS_TRANS_OUT_DEFAULT_MS)
         };
-    ps.weapon_pos_frac = (ps.weapon_pos_frac + step).clamp(0.0, 1.0);
+    ps.weapon_pos_frac = fguard::clamp(ps.weapon_pos_frac + step, 0.0, 1.0);
 }
 
 /// `PM_AdjustAimSpreadScale` (`game.mp.i386.so` 0x385e8, dll 0x30011050),
@@ -353,7 +354,7 @@ pub fn adjust_aim_spread_scale(
         // frame-time scaling at all, which empties the counter in one frame.
         _ => (0.0, 1.0),
     };
-    ps.aim_spread_scale = (ps.aim_spread_scale + (add - decay) * 255.0).clamp(0.0, 255.0);
+    ps.aim_spread_scale = fguard::clamp(ps.aim_spread_scale + (add - decay) * 255.0, 0.0, 255.0);
 }
 
 /// `AngleSubtract(SHORT2ANGLE(a), SHORT2ANGLE(b))`: the shorter way round
@@ -415,7 +416,7 @@ pub fn hip_spread_min(def: &WeaponDef, s: &SpreadStance) -> f32 {
         _ => return stand,
     };
     let length = super::view_lerp_length(s.lerp_target, s.lerp_down, s.dive);
-    let f = (f64::from(into) / f64::from(length)).clamp(0.0, 1.0);
+    let f = fguard::clamp64(f64::from(into) / f64::from(length), 0.0, 1.0);
     let (from, to) = if s.lerp_target == super::VIEW_PRONE {
         (ducked, prone)
     } else if s.lerp_target == super::VIEW_STAND {

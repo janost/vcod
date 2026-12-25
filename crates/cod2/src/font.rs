@@ -131,11 +131,11 @@ pub fn parse(bytes: &[u8]) -> Result<Font> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A font of the 96 ASCII glyphs plus é, laid out as the files are.
-    fn sample() -> Vec<u8> {
+    pub(crate) fn sample() -> Vec<u8> {
         sample_of(ASCII_RUN + 1)
     }
 

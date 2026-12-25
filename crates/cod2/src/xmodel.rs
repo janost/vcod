@@ -602,7 +602,7 @@ impl<'a> Reader<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Little-endian byte builder for synthetic files.
@@ -640,7 +640,7 @@ mod tests {
     }
 
     /// Two roots (`tag_origin`, `extra`), then `a` under 0 and `b` under 2.
-    fn parts_file() -> Vec<u8> {
+    pub(crate) fn parts_file() -> Vec<u8> {
         W::default()
             .u16(20)
             .i16(2)
@@ -798,7 +798,7 @@ mod tests {
             .f(&[1.0, 0.0, 0.0])
     }
 
-    fn surfs_file() -> Vec<u8> {
+    pub(crate) fn surfs_file() -> Vec<u8> {
         let mut w = W::default().u16(20).u16(2);
         // Rigid surface on bone 3: one triangle.
         w = w.u8(2).u16(3).u16(1).i16(3);
@@ -885,7 +885,7 @@ mod tests {
         assert!(parse_surfs(&blend).is_err());
     }
 
-    fn descriptor_file() -> Vec<u8> {
+    pub(crate) fn descriptor_file() -> Vec<u8> {
         let mut w = W::default()
             .u16(20)
             .u8(1)

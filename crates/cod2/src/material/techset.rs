@@ -60,15 +60,14 @@ impl TechniqueSet {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    pub(crate) const SHARED: &str = "// c\n\"depth prepass\":\n\tzprepass;\n\n\"lightmap no fog\":\n\"lightprobe no fog\":\n\tlmap;\n";
 
     #[test]
     fn shared_labels_and_missing_types() {
-        let s = TechniqueSet::parse(
-            "// c\n\"depth prepass\":\n\tzprepass;\n\n\"lightmap no fog\":\n\"lightprobe no fog\":\n\tlmap;\n",
-        )
-        .unwrap();
+        let s = TechniqueSet::parse(SHARED).unwrap();
         assert_eq!(s.get(TechniqueType::DepthPrepass), Some("zprepass"));
         assert_eq!(s.get(TechniqueType::LightmapNoFog), Some("lmap"));
         assert_eq!(s.get(TechniqueType::LightprobeNoFog), Some("lmap"));

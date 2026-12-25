@@ -28,7 +28,7 @@ pub fn spec_of(block: &[(String, String)], uo: bool) -> DamageSpec {
     use vcod_common::bsp::{field_value, spawn_string};
     let float = |k: &str, d: f32| {
         spawn_string(block, k)
-            .and_then(|v| v.trim().parse::<f32>().ok())
+            .and_then(|v| vcod_common::text::float_prefix(v.trim()))
             .unwrap_or(d)
     };
     let int = |v: Option<&str>| v.and_then(|v| v.trim().parse::<i32>().ok()).unwrap_or(0);

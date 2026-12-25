@@ -9,6 +9,7 @@ use super::*;
 use crate::hud::angle_normalize_360;
 use glam::Vec3;
 use vcod_cod4::net::flags::{PM_SPECTATOR, WEAPTYPE_GRENADE};
+use vcod_common::fguard;
 
 /// The `cg_hudGrenade*` and `bg_maxGrenadeIndicatorSpeed` 1.7 defaults
 /// (cod4-hud.md 21; registered at `iw3mp.exe` 0x43b54e..0x43b9f1 and
@@ -65,7 +66,7 @@ fn pulse_alpha(now: i32) -> f32 {
     let [lo, hi] = PULSE_RANGE;
     let half = (hi - lo) * 0.5;
     let wave = crate::hud::wave(now, 0.006_283_185 * PULSE_HZ);
-    (wave * half + lo + half).clamp(0.0, 1.0)
+    fguard::clamp(wave * half + lo + half, 0.0, 1.0)
 }
 
 /// One grenade's pointer (0x42c8f0), then its icon (0x42ca90), for a frag

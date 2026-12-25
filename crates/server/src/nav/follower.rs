@@ -2,6 +2,7 @@
 //! off the edge under way.
 
 use super::*;
+use vcod_common::fguard;
 
 mod reprove;
 mod yields;
@@ -309,7 +310,7 @@ impl Footing {
 pub(crate) fn seg_dist_flat(a: Vec3, b: Vec3, p: Vec3) -> f32 {
     let (a, b, p) = (a.truncate(), b.truncate(), p.truncate());
     let ab = b - a;
-    let t = ((p - a).dot(ab) / ab.length_squared().max(1e-6)).clamp(0.0, 1.0);
+    let t = fguard::clamp((p - a).dot(ab) / ab.length_squared().max(1e-6), 0.0, 1.0);
     p.distance(a + ab * t)
 }
 
@@ -2722,7 +2723,7 @@ impl Follower {
         // The node skipped stays near the line: off it the grid went round
         // something no trace sees (a hazard's edge, a fall beside a run).
         let skipped = (node(self.next) - here).truncate();
-        let t = (skipped.dot(line) / line.length_squared().max(1.0)).clamp(0.0, 1.0);
+        let t = fguard::clamp(skipped.dot(line) / line.length_squared().max(1.0), 0.0, 1.0);
         if (skipped - line * t).length() > PULL_SLACK * g.spacing {
             return;
         }

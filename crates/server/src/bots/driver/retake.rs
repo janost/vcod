@@ -9,6 +9,7 @@
 //! defenders alive at the fix, the side plays as with the arm off.
 
 use std::collections::BTreeMap;
+use vcod_common::fguard;
 
 use glam::Vec3;
 
@@ -898,7 +899,7 @@ fn off_path(path: &[Vec3], n: Vec3) -> bool {
     let near = |a: Vec3, b: Vec3| {
         let ab = b - a;
         let s = (n - a).dot(ab) / ab.length_squared().max(1e-6);
-        (a + ab * s.clamp(0.0, 1.0)).distance_squared(n) < PATH_CLEAR * PATH_CLEAR
+        (a + ab * fguard::clamp(s, 0.0, 1.0)).distance_squared(n) < PATH_CLEAR * PATH_CLEAR
     };
     match path {
         [] => true,

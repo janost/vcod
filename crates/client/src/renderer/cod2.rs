@@ -2307,6 +2307,7 @@ fn make_sky_pipeline(
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use vcod_common::fguard;
 
     /// The scene target the tests' pipelines draw into.
     const TARGET: (wgpu::TextureFormat, u32) = (super::super::SCENE_FORMAT, 4);
@@ -3015,7 +3016,10 @@ pub(super) mod tests {
         v: f32,
     ) -> f32 {
         let at = |x: f32, y: f32| {
-            let (x, y) = (x.clamp(0.0, (w - 1) as f32), y.clamp(0.0, (h - 1) as f32));
+            let (x, y) = (
+                fguard::clamp(x, 0.0, (w - 1) as f32),
+                fguard::clamp(y, 0.0, (h - 1) as f32),
+            );
             f32::from(tex[(y as usize * w + x as usize) * stride + comp]) / 255.0
         };
         let (x, y) = (u * w as f32 - 0.5, v * h as f32 - 0.5);
@@ -3305,17 +3309,17 @@ pub(super) mod tests {
             1.0 / (dir.length_squared() + 1.0).sqrt(),
             1.0 / (nt.length_squared() + 1.0).sqrt(),
         );
-        let cosine = ((dir.dot(nt) + 1.0) * rl * rn).clamp(0.0, 1.0);
+        let cosine = fguard::clamp((dir.dot(nt) + 1.0) * rl * rn, 0.0, 1.0);
         let n = glam::Vec3::new(nt.x, nt.y, 1.0).normalize();
         let vis = unit(204);
         let sun_colour = [0.6f32, 0.5, 0.4];
-        let n_dot_l = n.dot(sun_dir).clamp(0.0, 1.0);
+        let n_dot_l = fguard::clamp(n.dot(sun_dir), 0.0, 1.0);
         // the centre texel at clip (0.125, -0.125), z 0.5
         let v = (glam::Vec3::new(0.125, -0.125, 0.5) - eye).normalize();
         let vn = v.dot(n);
         let r = v - 2.0 * vn * n;
         let power = (unit(spec[3]) * 9.377_518).exp2() + 7.0;
-        let glint = ((r.dot(sun_dir) - 0.99925) * power).exp().clamp(0.0, 1.0);
+        let glint = fguard::clamp(((r.dot(sun_dir) - 0.99925) * power).exp(), 0.0, 1.0);
         let fresnel = env[0] + (env[1] - env[0]) * (1.0 - vn.abs()).powf(env[2]);
         let want: [f32; 3] = std::array::from_fn(|k| {
             let diffuse = unit(color[k]) * unit(vcolor[k]);
@@ -3772,7 +3776,7 @@ pub(super) mod tests {
         // the HLSL by hand
         let unit = |v: u8| f32::from(v) / 255.0;
         let dir = glam::Vec2::new(unit(a[3]) * 4.08 - 2.08, unit(b[3]) * 4.064_516 - 2.064_516);
-        let cosine = (1.0 / (dir.length_squared() + 1.0).sqrt()).clamp(0.0, 1.0);
+        let cosine = fguard::clamp(1.0 / (dir.length_squared() + 1.0).sqrt(), 0.0, 1.0);
         let vis = unit(204);
         let n = glam::Vec3::Z;
         let lit = |k: usize, primary: f32| {
@@ -3782,14 +3786,21 @@ pub(super) mod tests {
         let source = |l: &ModelLightSource, k: usize| {
             let lv = glam::Vec3::from(l.origin) - p;
             let ld = lv.normalize();
-            let x = ((lv.length() * l.inv_radius).clamp(0.0, 1.0) * 32.0 - 0.5).clamp(0.0, 31.0);
+            let x = fguard::clamp(
+                fguard::clamp(lv.length() * l.inv_radius, 0.0, 1.0) * 32.0 - 0.5,
+                0.0,
+                31.0,
+            );
             let (i0, f) = (x.floor() as usize, x.fract());
             let i1 = (i0 + 1).min(31);
             let att = unit(row[i0][k]) * (1.0 - f) + unit(row[i1][k]) * f;
             let mut cone = 1.0;
             if l.spot {
-                let s = (ld.dot(glam::Vec3::from(l.dir)) * l.spot_factors[0] + l.spot_factors[1])
-                    .clamp(0.0, 1.0);
+                let s = fguard::clamp(
+                    ld.dot(glam::Vec3::from(l.dir)) * l.spot_factors[0] + l.spot_factors[1],
+                    0.0,
+                    1.0,
+                );
                 cone = if s <= 0.0 {
                     0.0
                 } else {
@@ -3797,11 +3808,16 @@ pub(super) mod tests {
                 };
                 assert!(cone > 0.05 && cone < 0.95, "{cone}");
             }
-            vis * att * cone * l.colour[k] * n.dot(ld).clamp(0.0, 1.0)
+            vis * att * cone * l.colour[k] * fguard::clamp(n.dot(ld), 0.0, 1.0)
         };
         let wants: [[f32; 3]; 4] = [
             std::array::from_fn(|k| lit(k, 0.0)),
-            std::array::from_fn(|k| lit(k, vis * sun_colour[k] * n.dot(sun_dir).clamp(0.0, 1.0))),
+            std::array::from_fn(|k| {
+                lit(
+                    k,
+                    vis * sun_colour[k] * fguard::clamp(n.dot(sun_dir), 0.0, 1.0),
+                )
+            }),
             std::array::from_fn(|k| lit(k, source(&omni, k))),
             std::array::from_fn(|k| lit(k, source(&spot, k))),
         ];
@@ -4112,12 +4128,12 @@ pub(super) mod tests {
         let centre = glam::Vec3::new(6.0, 2.0, 2.0);
         let diffuse: [f32; 3] = std::array::from_fn(|k| unit(color[k]) * unit(vcolor[k]));
         let ml = volume(centre + 1.5 * n / n.abs().max_element());
-        let n_dot_l = n.dot(sun_dir).clamp(0.0, 1.0);
+        let n_dot_l = fguard::clamp(n.dot(sun_dir), 0.0, 1.0);
         let v = (p - eye).normalize();
         let vn = v.dot(n);
         let r = v - 2.0 * vn * n;
         let power = (unit(spec[3]) * 9.377_518).exp2() + 7.0;
-        let glint = ((r.dot(sun_dir) - 0.99925) * power).exp().clamp(0.0, 1.0);
+        let glint = fguard::clamp(((r.dot(sun_dir) - 0.99925) * power).exp(), 0.0, 1.0);
         let fresnel = env[0] + (env[1] - env[0]) * (1.0 - vn.abs()).powf(env[2]);
         // the cube's face along the reflection's longest axis, D3D's order
         let ar = r.abs();
@@ -4165,13 +4181,20 @@ pub(super) mod tests {
         for (bind, l) in [(bo, &omni), (bs, &spot)] {
             let lv = glam::Vec3::from(l.origin) - p;
             let ld = lv.normalize();
-            let x = ((lv.length() * l.inv_radius).clamp(0.0, 1.0) * 32.0 - 0.5).clamp(0.0, 31.0);
+            let x = fguard::clamp(
+                fguard::clamp(lv.length() * l.inv_radius, 0.0, 1.0) * 32.0 - 0.5,
+                0.0,
+                31.0,
+            );
             let (i0, f) = (x.floor() as usize, x.fract());
             let i1 = (i0 + 1).min(31);
             let mut cone = 1.0;
             if l.spot {
-                let s = (ld.dot(glam::Vec3::from(l.dir)) * l.spot_factors[0] + l.spot_factors[1])
-                    .clamp(0.0, 1.0);
+                let s = fguard::clamp(
+                    ld.dot(glam::Vec3::from(l.dir)) * l.spot_factors[0] + l.spot_factors[1],
+                    0.0,
+                    1.0,
+                );
                 cone = if s <= 0.0 {
                     0.0
                 } else {
@@ -4179,8 +4202,8 @@ pub(super) mod tests {
                 };
                 assert!(cone > 0.05 && cone < 0.95, "{cone}");
             }
-            let n_dot_l = n.dot(ld).clamp(0.0, 1.0);
-            let glint = ((r.dot(ld) - 0.99925) * power).exp().clamp(0.0, 1.0);
+            let n_dot_l = fguard::clamp(n.dot(ld), 0.0, 1.0);
+            let glint = fguard::clamp(((r.dot(ld) - 0.99925) * power).exp(), 0.0, 1.0);
             let want: [f32; 3] = std::array::from_fn(|k| {
                 let att = unit(row[i0][k]) * (1.0 - f) + unit(row[i1][k]) * f;
                 let col = att * cone * l.colour[k];
@@ -4390,7 +4413,11 @@ pub(super) mod tests {
             4
         };
         let pc = face_colour(face);
-        let fresnel = (env[0] + (env[1] - env[0]) * (1.0 - vn.abs()).powf(env[2])).clamp(0.0, 1.0);
+        let fresnel = fguard::clamp(
+            env[0] + (env[1] - env[0]) * (1.0 - vn.abs()).powf(env[2]),
+            0.0,
+            1.0,
+        );
         let glint = (fresnel * (r.dot(sun_dir) + 0.00075).max(0.0)).powf(64.0);
         let want: [f32; 3] = std::array::from_fn(|k| {
             let reflected = (unit(pc[k]) * unit(pc[3]) * 4.0).min(1.0);

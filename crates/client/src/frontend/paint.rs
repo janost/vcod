@@ -4,6 +4,7 @@
 //! Painting: the menus' windows, text, owner draws and the driver info
 //! page as [`HudQuad`]s, through [`Painter`].
 
+use vcod_common::fguard;
 use vcod_common::localize::Localized;
 use vcod_common::ui_menu::{
     FEEDER_ALLMAPS, FEEDER_MODS, FEEDER_MUTELIST, FEEDER_PLAYER_LIST, FEEDER_PLAYER_PROFILES,
@@ -527,7 +528,7 @@ pub(super) fn truncate_visible(text: &str, n: usize) -> String {
 /// (`LerpColor` 0x4000f160).
 pub(super) fn pulse(c: [f32; 4], low: [f32; 4], real_time: i32) -> [f32; 4] {
     let t = ((f64::from(real_time / 75).sin() + 1.0) * 0.5) as f32;
-    std::array::from_fn(|i| (c[i] + t * (low[i] - c[i])).clamp(0.0, 1.0))
+    std::array::from_fn(|i| fguard::clamp(c[i] + t * (low[i] - c[i]), 0.0, 1.0))
 }
 
 /// `Item_TextColor` (0x40013ed1..0x40013f8f) for an item without the

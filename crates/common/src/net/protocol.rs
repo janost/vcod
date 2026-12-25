@@ -58,7 +58,7 @@ impl FogParams {
     /// Empty or malformed configstrings mean "no fog state", not zero fog.
     pub fn parse(s: &str) -> Option<FogParams> {
         let mut it = s.split_whitespace();
-        let mut num = || it.next().and_then(|t| t.parse::<f32>().ok());
+        let mut num = || it.next().and_then(crate::text::float_prefix);
         let near = num()?;
         let far = num()?;
         let density = num()?;

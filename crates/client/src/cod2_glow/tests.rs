@@ -1,4 +1,5 @@
 use super::*;
+use vcod_common::fguard;
 use wgpu::util::DeviceExt;
 
 /// At radius 1.25 (glow level 0 at a width divisible by four) the first
@@ -189,7 +190,7 @@ impl Img {
 }
 
 fn byte(v: f32) -> f32 {
-    (v.clamp(0.0, 1.0) * 255.0).round() / 255.0
+    (fguard::clamp(v, 0.0, 1.0) * 255.0).round() / 255.0
 }
 
 fn luma(c: [f32; 4]) -> f32 {
@@ -203,7 +204,7 @@ fn hlsl_setup(scene: &Img, uv: [f32; 2], q: (usize, usize), g: [f32; 4]) -> [f32
     for (dx, dy) in [(-hx, -hy), (-hx, hy), (hx, -hy), (hx, hy)] {
         let s = scene.sample([uv[0] + dx, uv[1] + dy]);
         let i = luma(s);
-        let non_sky = (4.0 * s[3]).clamp(0.0, 1.0);
+        let non_sky = fguard::clamp(4.0 * s[3], 0.0, 1.0);
         for k in 0..3 {
             let v = if i >= g[0] {
                 1.0 + (s[k] - 1.0) * g[1]
@@ -238,7 +239,7 @@ fn hlsl_setup4(
     for (dx, dy) in [(-hx, -hy), (-hx, hy), (hx, -hy), (hx, hy)] {
         let s = scene.sample([uv[0] + dx, uv[1] + dy]);
         let l = luma(s);
-        let w = (l - g[0]).clamp(0.0, 1.0);
+        let w = fguard::clamp(l - g[0], 0.0, 1.0);
         for k in 0..3 {
             let film = (s[k] * f[0][3] + l) * (f[2][k] * l + f[1][k]) + f[0][k];
             c[k] += w * film * g[1];
@@ -312,7 +313,7 @@ fn cpu_glow(scene: &Img, p: &Plan) -> Img {
             let b = cur.sample(uv);
             let d = before.sample(uv);
             if a.sky_bleed != 0.0 {
-                let al = (b[3] * 2.0).clamp(0.0, 1.0) * a.sky_bleed;
+                let al = fguard::clamp(b[3] * 2.0, 0.0, 1.0) * a.sky_bleed;
                 let mut o = [0.0; 4];
                 for k in 0..3 {
                     o[k] = SKY_RGB[k] * al + b[k] * a.bloom + d[k] * (1.0 - al);

@@ -10,6 +10,7 @@
 //! (docs/research/bsp-ibsp59-format.md, "The leaf walk").
 
 use crate::bounds::Bounds;
+use crate::fguard;
 use crate::mapworld::{MapWorld, Partition};
 use crate::treecheck::spend;
 
@@ -356,7 +357,7 @@ impl LeafWalk {
                 (0, 1.0, 0.0)
             };
             let cut = |f: f64| -> (f32, [f32; 3]) {
-                let f = f.clamp(0.0, 1.0);
+                let f = fguard::clamp64(f, 0.0, 1.0);
                 let at = (f64::from(p1f) + (f64::from(p2f) - f64::from(p1f)) * f) as f32;
                 let mid = std::array::from_fn(|i| {
                     (f64::from(p1[i]) + f * (f64::from(p2[i]) - f64::from(p1[i]))) as f32

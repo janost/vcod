@@ -5,6 +5,7 @@
 //! from RTCW-MP `src/renderer/tr_sky.c`. Pure math; the GPU side lives in
 //! `renderer/sky_pass.rs` (`SkyRender`) and `sky.wgsl`.
 
+use vcod_common::fguard;
 use vcod_common::mapworld::DrawVert;
 
 pub const SKY_SUBDIVISIONS: usize = 8;
@@ -51,8 +52,8 @@ pub fn make_sky_vec(s: f32, t: f32, axis: usize) -> [f32; 3] {
 
 /// Box-side uv per MakeSkyVec's outSt with sky_min 0 / sky_max 1 (DrawSkyBox).
 fn box_uv(s: f32, t: f32) -> [f32; 2] {
-    let s = ((s + 1.0) * 0.5).clamp(0.0, 1.0);
-    let mut t = ((t + 1.0) * 0.5).clamp(0.0, 1.0);
+    let s = fguard::clamp((s + 1.0) * 0.5, 0.0, 1.0);
+    let mut t = fguard::clamp((t + 1.0) * 0.5, 0.0, 1.0);
     t = 1.0 - t;
     [s, t]
 }
@@ -80,8 +81,8 @@ pub fn cloud_uv(dir: [f32; 3], height: f32) -> [f32; 2] {
     let vz = z * p + RADIUS_WORLD;
     let len = (sq(vx) + sq(vy) + sq(vz)).sqrt();
     [
-        (vx / len).clamp(-1.0, 1.0).acos(),
-        (vy / len).clamp(-1.0, 1.0).acos(),
+        fguard::clamp(vx / len, -1.0, 1.0).acos(),
+        fguard::clamp(vy / len, -1.0, 1.0).acos(),
     ]
 }
 

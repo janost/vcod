@@ -134,7 +134,7 @@ impl DamageKick {
     /// and max, along the view's forward as pitch and against its left as
     /// roll; with no direction (`damage_fromWorld`) the pitch is `-kick`.
     pub fn feedback(count: i32, from: Option<Vec3>, view: [f32; 3], level_time: i32) -> Self {
-        let kick = (count as f32 * VIEW_KICK_SCALE).clamp(VIEW_KICK_MIN, VIEW_KICK_MAX);
+        let kick = clamp(count as f32 * VIEW_KICK_SCALE, VIEW_KICK_MIN, VIEW_KICK_MAX);
         let (pitch, roll) = match from {
             None => (-kick, 0.0),
             Some(from) => {
@@ -499,7 +499,7 @@ impl AimState {
         let mut target = if xyspeed <= min || ps.weapon_state == super::weapon::state::RELOAD {
             [0.0; 3]
         } else {
-            let t = ((xyspeed - min) / (ps.speed as f32 - min)).clamp(0.0, 1.0);
+            let t = clamp((xyspeed - min) / (ps.speed as f32 - min), 0.0, 1.0);
             k.rots[st].map(|r| r * t)
         };
         if frac != 0.0 {

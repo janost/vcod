@@ -7,6 +7,7 @@
 //! is the newest playerstate. docs/research/cod2-hud.md has the facts.
 
 use std::sync::Arc;
+use vcod_common::fguard;
 
 use vcod_cod2::net::protocol::CS_WEAPONS;
 use vcod_cod2::net::{ConfigStrings, Frame, PlayerView};
@@ -424,17 +425,17 @@ impl Pulse {
         let mag = PULSE_MAGS[self.index];
         match self.phase {
             0 => {
-                self.alpha_to = mag.clamp(0.0, 1.0);
+                self.alpha_to = fguard::clamp(mag, 0.0, 1.0);
                 self.phase_ms = PULSE_MS[0];
                 self.phase = 1;
             }
             1 => {
-                self.alpha_to = (mag * PULSE_TWO_MUL).clamp(0.0, 1.0);
+                self.alpha_to = fguard::clamp(mag * PULSE_TWO_MUL, 0.0, 1.0);
                 self.phase_ms = PULSE_MS[1];
                 self.phase = 2;
             }
             _ => {
-                self.alpha_to = (mag * PULSE_THREE_MUL).clamp(0.0, 1.0);
+                self.alpha_to = fguard::clamp(mag * PULSE_THREE_MUL, 0.0, 1.0);
                 self.phase_ms = PULSE_MS[2];
                 self.phase = 0;
                 let cycle: i32 = PULSE_MS.iter().sum();
@@ -536,7 +537,7 @@ impl CompassSpring {
                     v = 0.0;
                 }
             }
-            self.speed = v.clamp(-30000.0, 30000.0);
+            self.speed = fguard::clamp(v, -30000.0, 30000.0);
         }
     }
 }
@@ -1464,12 +1465,7 @@ impl PlayerHud {
                 cx.pic(r, al, item.fore, bg, out);
             }
             od::COMPASS => {
-                let north = frame
-                    .configstrings
-                    .get(CS_NORTH_YAW)
-                    .trim()
-                    .parse::<f32>()
-                    .unwrap_or(0.0);
+                let north = vcod_common::text::cvar_float(frame.configstrings.get(CS_NORTH_YAW));
                 let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
                 let r = [
                     x,
@@ -2128,13 +2124,13 @@ fn health_frac(ps: &PlayerView) -> f32 {
     if hp == 0 || max == 0 || ps.pm_type == PM_DEAD {
         return 0.0;
     }
-    (hp as f32 / max as f32).clamp(0.0, 1.0)
+    fguard::clamp(hp as f32 / max as f32, 0.0, 1.0)
 }
 
 /// A pointer's distance out of the compass's radius: 0 at
 /// `cg_hudCompassMinRange`, 1 at the max range and past it.
 fn radius_frac(dist: f32) -> f32 {
-    let d = dist.clamp(COMPASS_MIN_RANGE, COMPASS_MAX_RANGE);
+    let d = fguard::clamp(dist, COMPASS_MIN_RANGE, COMPASS_MAX_RANGE);
     COMPASS_MIN_RADIUS
         + (1.0 - COMPASS_MIN_RADIUS) * (d - COMPASS_MIN_RANGE)
             / (COMPASS_MAX_RANGE - COMPASS_MIN_RANGE)

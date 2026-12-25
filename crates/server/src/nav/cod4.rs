@@ -10,6 +10,7 @@ use glam::Vec3;
 use vcod_cod4::collision::ClipMap;
 use vcod_cod4::pmove::{PlayerState, Rules, button};
 use vcod_common::pmove::{FallHeights, MoveRules};
+use vcod_common::text::float_prefix;
 
 use super::{MantleProbe, Sources};
 use crate::bots::bridge;
@@ -131,8 +132,8 @@ pub fn goal_zones(clip: &ClipMap, entities: &[Vec<(String, String)>]) -> Vec<([f
                     (o + m.mins, o + m.maxs)
                 }
                 None => {
-                    let r: f32 = get(e, "radius")?.parse().ok()?;
-                    let h: f32 = get(e, "height")?.parse().ok()?;
+                    let r = float_prefix(get(e, "radius")?)?;
+                    let h = float_prefix(get(e, "height")?)?;
                     (o - Vec3::new(r, r, 0.0), o + Vec3::new(r, r, h))
                 }
             };

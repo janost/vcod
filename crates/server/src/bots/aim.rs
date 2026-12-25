@@ -8,6 +8,7 @@
 //! draws come off the bot's own generator, so a seeded match replays.
 
 use super::{EnemyView, PITCH_MOST, Skill, yaw_diff};
+use vcod_common::fguard;
 
 /// Ticks of the target's track kept: twice the longest `track_lag`
 /// (0.09 s), and one to interpolate past it.
@@ -137,7 +138,7 @@ impl Hand {
     /// aim runs as far past the spot where he turns. Plus this
     /// engagement's point on the body.
     pub(super) fn perceived(&self, eye: [f32; 3], track_lag: f32) -> [f32; 3] {
-        let k = (2.0 * track_lag / 0.05).clamp(0.0, (SEEN - 1) as f32);
+        let k = fguard::clamp(2.0 * track_lag / 0.05, 0.0, (SEEN - 1) as f32);
         let (i, f) = (k.floor() as usize, k.fract());
         let (a, b) = (self.seen[i], self.seen[(i + 1).min(SEEN - 1)]);
         let mix = |x: [f32; 3], y: [f32; 3]| [0, 1, 2].map(|j| x[j] + (y[j] - x[j]) * f);
@@ -213,7 +214,7 @@ impl Hand {
         self.off = off;
         self.last = Some((want, clock));
         [
-            (want[0] + off[0]).clamp(-PITCH_MOST, PITCH_MOST),
+            fguard::clamp(want[0] + off[0], -PITCH_MOST, PITCH_MOST),
             want[1] + off[1],
         ]
     }

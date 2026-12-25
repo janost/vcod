@@ -11,6 +11,7 @@ use super::{
     VIEW_STAND, weapon,
 };
 use crate::collision::MASK_PLAYERSOLID;
+use crate::fguard;
 use crate::movetrace::MoveWorld;
 use crate::net::event_ids::{EV_STANCE_FORCE_CROUCH, EV_STANCE_FORCE_PRONE, EV_STANCE_FORCE_STAND};
 use glam::Vec3;
@@ -199,7 +200,11 @@ pub(super) fn update_stance(
     // duration` read before this cmd's adjust (0x308cc, 0 with no leg).
     ps.prone_box_crouch = ps.stance == Stance::Prone && ps.view_height_cur != VIEW_PRONE && {
         let frac = ps.view_lerp_ms.map_or(0.0, |ms| {
-            (f64::from(ms.wrapping_add(msec)) / f64::from(view_lerp_duration(ps))).clamp(0.0, 1.0)
+            fguard::clamp64(
+                f64::from(ms.wrapping_add(msec)) / f64::from(view_lerp_duration(ps)),
+                0.0,
+                1.0,
+            )
         });
         frac <= 0.5
     };
@@ -424,7 +429,7 @@ fn view_lerp_frac(ps: &PlayerState, from: f32, to: f32) -> f32 {
     if to == VIEW_CROUCH && !from_ok {
         return 0.0;
     }
-    (ms as f32 / view_lerp_duration(ps) as f32).clamp(0.0, 1.0)
+    fguard::clamp(ms as f32 / view_lerp_duration(ps) as f32, 0.0, 1.0)
 }
 
 /// The walk scale's stance factor (0x2e7a1-0x2e8d2): across a leg between

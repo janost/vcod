@@ -52,7 +52,7 @@ pub struct SunFade {
 
 impl SunFile {
     /// The cvars a `.sun` file must set, in retail's table order (0x5713c8).
-    const KEYS: [&'static str; 20] = [
+    pub(crate) const KEYS: [&'static str; 20] = [
         "r_sunsprite_shader",
         "r_sunsprite_size",
         "r_sunflare_shader",

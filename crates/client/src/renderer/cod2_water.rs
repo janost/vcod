@@ -426,6 +426,7 @@ mod tests {
     use super::super::cod2::tests::{camera_bytes, camera_group, camera_layout, headless};
     use super::*;
     use glam::{Vec3, Vec4};
+    use vcod_common::fguard;
     use vcod_common::pk3::Pk3Fs;
 
     const W: usize = 48;
@@ -715,7 +716,8 @@ mod tests {
                     }
                     let got = &img[(py * W + px) * 4..][..3];
                     for k in 0..3 {
-                        let e = (f32::from(got[k]) - (want[k].clamp(0.0, 1.0) * 255.0)).abs();
+                        let e =
+                            (f32::from(got[k]) - (fguard::clamp(want[k], 0.0, 1.0) * 255.0)).abs();
                         n += 1;
                         close += usize::from(e <= 4.0);
                         worst = worst.max(e);

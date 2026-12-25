@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use vcod_cod2::efx::{Channel, Kind, Primitive, attr};
 use vcod_common::asset_source::{Asset, AssetSource};
+use vcod_common::fguard;
 
 /// One primitive, shared by every particle it spawns.
 #[derive(Debug)]
@@ -265,7 +266,7 @@ impl Live {
 
     /// `Particle::UpdateAlpha` (Mac 0xa5178), clamped to 0..1.
     pub fn alpha(&self, t: f32) -> f32 {
-        self.chan(Channel::Alpha, self.weight[1], t).clamp(0.0, 1.0)
+        fguard::clamp(self.chan(Channel::Alpha, self.weight[1], t), 0.0, 1.0)
     }
 
     pub fn size(&self, t: f32) -> f32 {

@@ -9,6 +9,7 @@
 use anyhow::{Context, Result};
 use vcod_cod4::map::Map;
 use vcod_cod4::testing::cod4_install;
+use vcod_common::fguard;
 
 fn main() -> Result<()> {
     let mut maps: Vec<String> = std::env::args().skip(1).collect();
@@ -42,7 +43,9 @@ fn main() -> Result<()> {
                 beam[1],
                 beam[2],
                 l.radius,
-                l.cos_half_fov_outer.clamp(-1.0, 1.0).acos().to_degrees(),
+                fguard::clamp(l.cos_half_fov_outer, -1.0, 1.0)
+                    .acos()
+                    .to_degrees(),
                 stored[i],
                 u8::from(l.can_shadow)
             );

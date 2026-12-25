@@ -2,6 +2,7 @@
 //! section 3).
 
 use glam::Vec3;
+use vcod_common::fguard;
 
 pub struct Listener {
     pub pos: Vec3,
@@ -51,7 +52,7 @@ pub fn pan(listener: &Listener, emitter: Vec3) -> f32 {
     if !len.is_finite() || len <= 1e-3 {
         return 0.0;
     }
-    (d / len).dot(listener.right).clamp(-1.0, 1.0)
+    fguard::clamp((d / len).dot(listener.right), -1.0, 1.0)
 }
 
 /// Linear amplitude to dB, floored at kira's -60 dB silence and capped at
@@ -60,7 +61,7 @@ pub fn amplitude_db(a: f32) -> f32 {
     if !a.is_finite() || a <= 0.001 {
         return -60.0;
     }
-    (20.0 * a.log10()).clamp(-60.0, super::handle::MAX_DB)
+    fguard::clamp(20.0 * a.log10(), -60.0, super::handle::MAX_DB)
 }
 
 #[cfg(test)]

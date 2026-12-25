@@ -135,6 +135,7 @@ are its `KNOBS` table's.
 | `VCOD_NAV_THREADS=<n>` | `vcod-server`, tests | The most workers a nav graph build starts, `1` serial. Unset or `0`: the cores. The graph is the same at any count. |
 | `VC_NAV_COD4=1` | `vcod-server` | CoD4 bots walk the nav graph's CoD4 step, off by default (traps.md, Bots). |
 | `VCOD_REQUIRE_INSTALL=<names>` | tests | Turns an install skip into a failure ([testing.md](testing.md)). |
+| `VCOD_FUZZ_SEED=<n>`, `VCOD_FUZZ_ROUNDS=<n>` | tests | Other noise for the readers of outside bytes, and `n` times as much of it ([testing.md](testing.md#ci-and-the-test-binaries)). |
 | `VCOD_REQUIRE_GPU=1` | tests | Turns a headless render test's adapter skip into a failure ([testing.md](testing.md#headless-render-pipeline_check)). |
 | `VCOD_LIVE_SLOTS=<n>` | CoD4 live tests | How many test servers run at once, 5 by default ([testing.md](testing.md#cod4-live-tests)). |
 | `VCOD_LIVE_NET=1` | `master_list_live`, `lan_scan_live` | Lets the two ignored tests that contact a public master or the LAN run. |

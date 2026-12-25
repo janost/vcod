@@ -422,6 +422,7 @@ mod tests {
     use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
     use crate::play::cod4::{Cod4Session, Connect, ET_HELICOPTER, ET_PLANE};
     use std::time::Duration;
+    use vcod_common::fguard;
 
     /// What the live test asks of the server's loop.
     enum Call {
@@ -464,7 +465,7 @@ mod tests {
     fn rotor_angle(v: &Cod4Vehicles, n: u32) -> Option<f32> {
         let (_, rotor) = v.tag(n, "main_rotor_jnt")?;
         let (_, body) = v.tag(n, "tag_body")?;
-        let a = rotor.axis[0].dot(body.axis[0]).clamp(-1.0, 1.0).acos();
+        let a = fguard::clamp(rotor.axis[0].dot(body.axis[0]), -1.0, 1.0).acos();
         Some(a.to_degrees())
     }
 

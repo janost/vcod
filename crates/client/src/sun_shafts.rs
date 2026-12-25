@@ -10,6 +10,7 @@
 
 use crate::renderer::gpu_util;
 use glam::{Mat4, Vec2, Vec3};
+use vcod_common::fguard;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// `vc_sunShafts` past this only washes the screen out.
@@ -29,7 +30,7 @@ pub fn sun_screen(view_proj: Mat4, dir: Vec3) -> Option<(Vec2, f32)> {
     }
     let ndc = Vec2::new(clip.x, clip.y) / clip.w;
     let edge = ndc.x.abs().max(ndc.y.abs());
-    let fade = ((FADE_EDGE - edge) / (FADE_EDGE - 1.0)).clamp(0.0, 1.0);
+    let fade = fguard::clamp((FADE_EDGE - edge) / (FADE_EDGE - 1.0), 0.0, 1.0);
     (fade > 0.0).then(|| {
         (
             Vec2::new(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5),
@@ -184,7 +185,7 @@ impl SunShafts {
     /// `vc_sunShafts`; 0 (or less) turns the passes off.
     pub fn set_strength(&mut self, s: f32) {
         self.strength = if s.is_finite() {
-            s.clamp(0.0, MAX_STRENGTH)
+            fguard::clamp(s, 0.0, MAX_STRENGTH)
         } else {
             0.0
         };

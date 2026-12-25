@@ -12,6 +12,7 @@ use crate::hud::font::{self, Font};
 use crate::play::cod4::{ET_PLAYER, client_team, ent_u32};
 use glam::Vec3;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_common::fguard;
 use vcod_common::text::cvar_float;
 
 /// The names' dvars at 1.7's defaults (`iw3mp.exe` 0x43b1d8, 0x43d4e5..
@@ -68,7 +69,7 @@ impl Dvars {
         let num = |n: &str, def: f32| shell.cvar(n).map_or(def, |v| cvar_float(v).max(0.0));
         let glow = shell.cvar("cg_overheadNamesGlow").map_or(d.glow, |v| {
             let mut c = v.split_whitespace().map(cvar_float);
-            [0; 4].map(|_| c.next().unwrap_or(0.0).clamp(0.0, 1.0))
+            [0; 4].map(|_| fguard::clamp(c.next().unwrap_or(0.0), 0.0, 1.0))
         });
         Dvars {
             crosshair: flag("cg_drawCrosshairNames", d.crosshair),

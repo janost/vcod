@@ -9,6 +9,7 @@
 //! engine's writer is in `docs/research/cod11-map-cycle.md` 3.2.
 
 use std::collections::BTreeMap;
+use vcod_common::fguard;
 use vcod_common::game::Game;
 use vcod_common::text::{cmd_tokenize, split_commands, with_ascii_lowercase};
 use vcod_gsc::ErrorKind;
@@ -209,7 +210,7 @@ pub fn quantize_colour(value: &str) -> String {
     let mut parts = value.split_whitespace().map(vcod_common::text::atof);
     (0..4)
         .map(|_| {
-            let v = parts.next().unwrap_or(0.0).clamp(0.0, 1.0);
+            let v = fguard::clamp64(parts.next().unwrap_or(0.0), 0.0, 1.0);
             vcod_gsc::format_g(f32::from((v * 255.0).round() as u8) / 255.0)
         })
         .collect::<Vec<_>>()

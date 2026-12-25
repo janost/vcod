@@ -5,6 +5,7 @@
 //! cod4-player-anims.md 10, 10.7).
 
 use glam::Vec3;
+use vcod_common::fguard;
 
 pub mod iw;
 pub mod pool;
@@ -216,7 +217,7 @@ fn apply(defs: &mut [RagdollDef; RAGDOLL_DEFS], cmd: &str, a: &[&str]) -> Result
             }
             // Degrees times the double 0x70b2d0, clamped by 0x401070.
             let pi = std::f32::consts::PI;
-            let rad = |v: f32| ((v as f64 * 0.017_453_292_384_743_69) as f32).clamp(-pi, pi);
+            let rad = |v: f32| fguard::clamp((v as f64 * 0.017_453_292_384_743_69) as f32, -pi, pi);
             def.joints[j].limits.push(Limit {
                 axis,
                 friction: float(3)?,

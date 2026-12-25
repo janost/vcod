@@ -14,6 +14,7 @@ use vcod_cod4::map::Map;
 use vcod_cod4::state::{AlphaTest, Cull};
 use vcod_cod4::techset::{Blend, Family};
 use vcod_cod4::testing::cod4_install;
+use vcod_common::fguard;
 
 #[test]
 fn casters_by_techset() {
@@ -398,7 +399,7 @@ fn secondary_lightmaps_hold_the_falloff_rows() {
                 // clamped, over the falloff's range
                 let w = row.len() as f32;
                 let lerp = |px: &[[u8; 4]], x: f32, c: usize| {
-                    let x = (x - 0.5).clamp(0.0, px.len() as f32 - 1.0);
+                    let x = fguard::clamp(x - 0.5, 0.0, px.len() as f32 - 1.0);
                     let (i, f) = (x.floor() as usize, x.fract());
                     let j = (i + 1).min(px.len() - 1);
                     (px[i][c] as f32 * (1.0 - f) + px[j][c] as f32 * f) / 255.0

@@ -353,6 +353,37 @@ pub fn atof(s: &str) -> f64 {
     best
 }
 
+/// `%f` on one word: the longest leading float, `None` without one. Like
+/// retail's it knows no `inf` or `nan`; one past an `f32` is `None` too.
+pub fn float_prefix(s: &str) -> Option<f32> {
+    let b = s.as_bytes();
+    let digits = |mut i: usize| {
+        while b.get(i).is_some_and(u8::is_ascii_digit) {
+            i += 1;
+        }
+        i
+    };
+    let start = usize::from(matches!(b.first(), Some(b'+' | b'-')));
+    let mut end = digits(start);
+    let mut seen = end > start;
+    if b.get(end) == Some(&b'.') {
+        let frac_end = digits(end + 1);
+        seen |= frac_end > end + 1;
+        end = frac_end;
+    }
+    if !seen {
+        return None;
+    }
+    if matches!(b.get(end), Some(b'e' | b'E')) {
+        let exp = end + 1 + usize::from(matches!(b.get(end + 1), Some(b'+' | b'-')));
+        let exp_end = digits(exp);
+        if exp_end > exp {
+            end = exp_end;
+        }
+    }
+    s[..end].parse().ok().filter(|v: &f32| v.is_finite())
+}
+
 /// A cvar's text as a float, as `Cvar_Set2` fills `value`: [`atof`], and 0
 /// for one no float holds (`1e39`), where retail stores an infinity.
 pub fn cvar_float(s: &str) -> f32 {
@@ -372,6 +403,37 @@ fn sign(s: &str) -> (bool, &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn float_prefix_takes_the_longest_finite_number() {
+        for (word, want) in [
+            ("1", Some(1.0)),
+            ("-2.5", Some(-2.5)),
+            ("+.5", Some(0.5)),
+            ("5.", Some(5.0)),
+            ("1.25''", Some(1.25)),
+            ("12;", Some(12.0)),
+            ("1.2.3", Some(1.2)),
+            ("1e5", Some(1e5)),
+            ("1e+", Some(1.0)),
+            ("1E-3x", Some(1e-3)),
+            ("0x10", Some(0.0)),
+            ("1\u{e9}", Some(1.0)),
+            ("1e39", None),
+            ("nan", None),
+            ("-inf", None),
+            ("infinity", None),
+            (".", None),
+            ("-", None),
+            ("", None),
+            ("\u{e9}1", None),
+        ] {
+            assert_eq!(float_prefix(word), want, "{word:?}");
+        }
+        let long = format!("0.{}{}", "1".repeat(500_000), "x".repeat(500_000));
+        let took = crate::testing::fastest(|| assert!(float_prefix(&long).is_some()));
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+    }
 
     #[test]
     fn atof_takes_the_c_prefix() {

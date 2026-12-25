@@ -5,6 +5,7 @@
 //! 2 steps with (`ode::phys`); cod4-player-anims.md 10.7.
 
 use glam::{Mat3, Quat, Vec3};
+use vcod_common::fguard;
 use vcod_common::skeleton::Skeleton;
 
 use super::iw::{self, IwQuat};
@@ -891,7 +892,7 @@ impl Ragdolls {
         rec.truncate(n);
         for (k, l) in s.lerps.iter().enumerate() {
             let wgt = if l.msec > 0 {
-                ((s.msec as f64 / l.msec as f64) as f32).clamp(0.0, 1.0)
+                fguard::clamp((s.msec as f64 / l.msec as f64) as f32, 0.0, 1.0)
             } else {
                 1.0
             };

@@ -164,7 +164,7 @@ pub fn from_wire(p: &Cod1Wire, w: &msg::PlayerState, last_cmd: Option<&UserCmd>)
     ps.ammo = w.arrays.ammo;
     ps.ammoclip = w.arrays.ammoclip;
     ps.weapon_rechamber = u64_pair(PsField::Weaponrechamber0, PsField::Weaponrechamber1);
-    ps.weapon_pos_frac = float(PsField::FWeaponPosFrac).clamp(0.0, 1.0);
+    ps.weapon_pos_frac = fguard::clamp(float(PsField::FWeaponPosFrac), 0.0, 1.0);
     ps.aim_spread_scale = float(PsField::AimSpreadScale);
     ps.grenade_time_left_ms = s16(PsField::GrenadeTimeLeft);
     ps.linked = pm_type == PM_NORMAL_LINKED || pm_type == PM_DEAD_LINKED;

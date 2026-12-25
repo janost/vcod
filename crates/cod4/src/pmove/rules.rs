@@ -2,6 +2,7 @@
 //! the same values (docs/research/cod4-pmove.md 12).
 
 use super::mantle;
+use vcod_common::fguard;
 
 /// The movement dvars pmove reads, at 1.7's registered defaults
 /// (cod4-pmove.md 12). A server mirrors them to every client, whose
@@ -133,121 +134,129 @@ type Setter = fn(&mut Rules, f32);
 
 /// Each dvar's field, held to the domain 1.7 registers it with.
 const DVARS: [(&str, Setter); 45] = [
-    ("friction", |r, v| r.friction = v.clamp(0.0, 100.0)),
-    ("stopspeed", |r, v| r.stopspeed = v.clamp(0.0, 1000.0)),
-    ("inertiaMax", |r, v| r.inertia_max = v.clamp(0.0, 1000.0)),
-    ("inertiaAngle", |r, v| r.inertia_angle = v.clamp(-1.0, 1.0)),
-    ("jump_height", |r, v| r.jump_height = v.clamp(0.0, 1000.0)),
+    ("friction", |r, v| r.friction = fguard::clamp(v, 0.0, 100.0)),
+    ("stopspeed", |r, v| {
+        r.stopspeed = fguard::clamp(v, 0.0, 1000.0)
+    }),
+    ("inertiaMax", |r, v| {
+        r.inertia_max = fguard::clamp(v, 0.0, 1000.0)
+    }),
+    ("inertiaAngle", |r, v| {
+        r.inertia_angle = fguard::clamp(v, -1.0, 1.0)
+    }),
+    ("jump_height", |r, v| {
+        r.jump_height = fguard::clamp(v, 0.0, 1000.0)
+    }),
     ("jump_stepSize", |r, v| {
-        r.jump_step_size = v.clamp(0.0, 64.0)
+        r.jump_step_size = fguard::clamp(v, 0.0, 64.0)
     }),
     ("jump_ladderPushVel", |r, v| {
-        r.jump_ladder_push_vel = v.clamp(0.0, 1024.0)
+        r.jump_ladder_push_vel = fguard::clamp(v, 0.0, 1024.0)
     }),
     ("jump_spreadAdd", |r, v| {
-        r.jump_spread_add = v.clamp(0.0, 512.0)
+        r.jump_spread_add = fguard::clamp(v, 0.0, 512.0)
     }),
     ("bg_ladder_yawcap", |r, v| {
-        r.ladder_yawcap = v.clamp(0.0, 360.0)
+        r.ladder_yawcap = fguard::clamp(v, 0.0, 360.0)
     }),
     ("bg_prone_yawcap", |r, v| {
-        r.prone_yawcap = v.clamp(0.0, 360.0)
+        r.prone_yawcap = fguard::clamp(v, 0.0, 360.0)
     }),
     ("player_view_pitch_up", |r, v| {
-        r.view_pitch_up = v.clamp(0.0, 90.0)
+        r.view_pitch_up = fguard::clamp(v, 0.0, 90.0)
     }),
     ("player_view_pitch_down", |r, v| {
-        r.view_pitch_down = v.clamp(0.0, 90.0)
+        r.view_pitch_down = fguard::clamp(v, 0.0, 90.0)
     }),
     ("bg_fallDamageMinHeight", |r, v| {
-        r.fall_damage_min_height = v.clamp(1.0, f32::MAX)
+        r.fall_damage_min_height = fguard::clamp(v, 1.0, f32::MAX)
     }),
     ("bg_fallDamageMaxHeight", |r, v| {
-        r.fall_damage_max_height = v.clamp(1.0, f32::MAX)
+        r.fall_damage_max_height = fguard::clamp(v, 1.0, f32::MAX)
     }),
     ("player_moveThreshhold", |r, v| {
-        r.move_threshold = v.clamp(1e-8, 20.0)
+        r.move_threshold = fguard::clamp(v, 1e-8, 20.0)
     }),
     ("player_footstepsThreshhold", |r, v| {
-        r.footsteps_threshold = v.clamp(0.0, 50000.0)
+        r.footsteps_threshold = fguard::clamp(v, 0.0, 50000.0)
     }),
     ("player_strafeSpeedScale", |r, v| {
-        r.strafe_speed_scale = v.clamp(0.0, 20.0)
+        r.strafe_speed_scale = fguard::clamp(v, 0.0, 20.0)
     }),
     ("player_backSpeedScale", |r, v| {
-        r.back_speed_scale = v.clamp(0.0, 20.0)
+        r.back_speed_scale = fguard::clamp(v, 0.0, 20.0)
     }),
     ("player_spectateSpeedScale", |r, v| {
-        r.spectate_speed_scale = v.clamp(0.0, 20.0)
+        r.spectate_speed_scale = fguard::clamp(v, 0.0, 20.0)
     }),
     ("player_sprintSpeedScale", |r, v| {
-        r.sprint_speed_scale = v.clamp(0.0, 5.0)
+        r.sprint_speed_scale = fguard::clamp(v, 0.0, 5.0)
     }),
     ("player_sprintTime", |r, v| {
-        r.sprint_time = v.clamp(0.0, 12.8)
+        r.sprint_time = fguard::clamp(v, 0.0, 12.8)
     }),
     ("player_sprintMinTime", |r, v| {
-        r.sprint_min_time = v.clamp(0.0, 12.8)
+        r.sprint_min_time = fguard::clamp(v, 0.0, 12.8)
     }),
     ("player_sprintRechargePause", |r, v| {
-        r.sprint_recharge_pause = v.clamp(0.0, 9000.0)
+        r.sprint_recharge_pause = fguard::clamp(v, 0.0, 9000.0)
     }),
     ("player_sprintStrafeSpeedScale", |r, v| {
-        r.sprint_strafe_speed_scale = v.clamp(0.0, 5000.0)
+        r.sprint_strafe_speed_scale = fguard::clamp(v, 0.0, 5000.0)
     }),
     ("player_sprintCameraBob", |r, v| {
-        r.sprint_camera_bob = v.clamp(0.0, 2.0)
+        r.sprint_camera_bob = fguard::clamp(v, 0.0, 2.0)
     }),
     ("player_dmgtimer_maxTime", |r, v| {
-        r.dmgtimer_max_time = v.clamp(0.0, f32::MAX)
+        r.dmgtimer_max_time = fguard::clamp(v, 0.0, f32::MAX)
     }),
     ("player_meleeChargeFriction", |r, v| {
-        r.melee_charge_friction = v.clamp(1.0, 5000.0)
+        r.melee_charge_friction = fguard::clamp(v, 1.0, 5000.0)
     }),
     ("player_dmgtimer_minScale", |r, v| {
-        r.dmgtimer_min_scale = v.clamp(0.0, 1.0)
+        r.dmgtimer_min_scale = fguard::clamp(v, 0.0, 1.0)
     }),
     ("perk_sprintMultiplier", |r, v| {
-        r.perk_sprint_multiplier = v.clamp(0.0, f32::MAX)
+        r.perk_sprint_multiplier = fguard::clamp(v, 0.0, f32::MAX)
     }),
     ("perk_weapReloadMultiplier", |r, v| {
-        r.perk_weap_reload_multiplier = v.clamp(0.0, 1.0)
+        r.perk_weap_reload_multiplier = fguard::clamp(v, 0.0, 1.0)
     }),
     ("perk_weapRateMultiplier", |r, v| {
-        r.perk_weap_rate_multiplier = v.clamp(0.0, 1.0)
+        r.perk_weap_rate_multiplier = fguard::clamp(v, 0.0, 1.0)
     }),
     ("player_burstFireCooldown", |r, v| {
-        r.burst_fire_cooldown = v.clamp(0.0, 60.0)
+        r.burst_fire_cooldown = fguard::clamp(v, 0.0, 60.0)
     }),
     ("bg_aimSpreadMoveSpeedThreshold", |r, v| {
-        r.aim_spread_move_speed_threshold = v.clamp(0.0, 300.0)
+        r.aim_spread_move_speed_threshold = fguard::clamp(v, 0.0, 300.0)
     }),
     ("mantle_check_range", |r, v| {
-        r.mantle_check_range = v.clamp(0.0, 128.0)
+        r.mantle_check_range = fguard::clamp(v, 0.0, 128.0)
     }),
     ("mantle_check_radius", |r, v| {
-        r.mantle_check_radius = v.clamp(0.0, 15.0)
+        r.mantle_check_radius = fguard::clamp(v, 0.0, 15.0)
     }),
     ("mantle_check_angle", |r, v| {
-        r.mantle_check_angle = v.clamp(0.0, 180.0)
+        r.mantle_check_angle = fguard::clamp(v, 0.0, 180.0)
     }),
     ("mantle_view_yawcap", |r, v| {
-        r.mantle_view_yawcap = v.clamp(0.0, 180.0)
+        r.mantle_view_yawcap = fguard::clamp(v, 0.0, 180.0)
     }),
     ("player_breath_hold_time", |r, v| {
-        r.breath_hold_time = v.clamp(0.0, 30.0)
+        r.breath_hold_time = fguard::clamp(v, 0.0, 30.0)
     }),
     ("player_breath_gasp_time", |r, v| {
-        r.breath_gasp_time = v.clamp(0.0, 30.0)
+        r.breath_gasp_time = fguard::clamp(v, 0.0, 30.0)
     }),
     ("player_breath_gasp_scale", |r, v| {
-        r.breath_gasp_scale = v.clamp(0.0, 50.0)
+        r.breath_gasp_scale = fguard::clamp(v, 0.0, 50.0)
     }),
     ("player_breath_gasp_lerp", |r, v| {
-        r.breath_gasp_lerp = v.clamp(0.0, 50.0)
+        r.breath_gasp_lerp = fguard::clamp(v, 0.0, 50.0)
     }),
     ("player_breath_hold_lerp", |r, v| {
-        r.breath_hold_lerp = v.clamp(0.0, 50.0)
+        r.breath_hold_lerp = fguard::clamp(v, 0.0, 50.0)
     }),
     ("jump_slowdownEnable", |r, v| {
         r.jump_slowdown_enable = v != 0.0

@@ -339,11 +339,11 @@ impl StateMap {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// The stock `fogged.sm`'s rules, rewritten.
-    const FOGGED: &str = "
+    pub(crate) const FOGGED: &str = "
 alphaTest {
     mtlAlphaTest == Always && mtlBlendOp == Add && mtlSrcBlend == SrcAlpha && mtlDestBlend == InvSrcAlpha:
     mtlAlphaTest == Always && mtlBlendOp == Add && mtlSrcBlend == SrcAlpha && mtlDestBlend == One:

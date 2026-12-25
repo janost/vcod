@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::redraw::Tick;
+use vcod_common::fguard;
 use vcod_common::net::msg::{EsField, PsField};
 
 impl App {
@@ -538,9 +539,12 @@ impl LiveCx<'_> {
             }
             let oa = Vec3::from(a.ps.origin(p));
             let ob = Vec3::from(b.ps.origin(p));
-            let f = ((Msec::from_raw(render_time) - a.server_time) as f32
-                / (b.server_time - a.server_time).max(1) as f32)
-                .clamp(0.0, 1.0);
+            let f = fguard::clamp(
+                (Msec::from_raw(render_time) - a.server_time) as f32
+                    / (b.server_time - a.server_time).max(1) as f32,
+                0.0,
+                1.0,
+            );
             let t0 = Instant::now();
             prof.next(frame_prof::Stage::Pose);
             // Last frame's drawn bodies, for the gunner's
@@ -1757,9 +1761,12 @@ impl LiveCx<'_> {
         if let Some(t) = render_time
             && let Some((a, b)) = net.snapshots().two_for_time(t)
         {
-            let f = ((Msec::from_raw(t) - a.server_time) as f32
-                / (b.server_time - a.server_time).max(1) as f32)
-                .clamp(0.0, 1.0);
+            let f = fguard::clamp(
+                (Msec::from_raw(t) - a.server_time) as f32
+                    / (b.server_time - a.server_time).max(1) as f32,
+                0.0,
+                1.0,
+            );
             // A blend restarts when its voice ran out,
             // on the wall clock.
             frame_digest::clocked(|| {

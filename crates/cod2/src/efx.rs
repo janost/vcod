@@ -5,6 +5,7 @@
 //! engine does. Grammar, sampling and runtime: docs/research/cod2-efx.md.
 
 use std::fmt;
+use vcod_common::fguard;
 
 use anyhow::anyhow;
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
@@ -302,7 +303,7 @@ impl Curve {
         }
         let (t0, t1) = (self.key(i)[0], self.key(i + 1)[0]);
         let f = if t1 > t0 { (t - t0) / (t1 - t0) } else { 0.0 };
-        (i, f.clamp(0.0, 1.0))
+        (i, fguard::clamp(f, 0.0, 1.0))
     }
 
     /// The value at life fraction `t`, linear between the keys either side.
@@ -691,54 +692,12 @@ const MAX_GROUP_DEPTH: u32 = 16;
 fn floats(s: &str) -> Vec<f32> {
     let mut out = Vec::new();
     for w in s.split_ascii_whitespace() {
-        match lead_float(w) {
+        match vcod_common::text::float_prefix(w) {
             Some(v) => out.push(v),
             None => break,
         }
     }
     out
-}
-
-/// `%f` on one word: the longest leading float, `None` without one. One
-/// scan finds the longest prefix `str::parse::<f32>` takes (sign, digits
-/// with an optional point, exponent; or `inf`, `infinity`, `nan`).
-fn lead_float(w: &str) -> Option<f32> {
-    let b = w.as_bytes();
-    let digits = |mut i: usize| {
-        while b.get(i).is_some_and(u8::is_ascii_digit) {
-            i += 1;
-        }
-        i
-    };
-    let mut i = usize::from(matches!(b.first(), Some(b'+' | b'-')));
-    for word in ["infinity", "inf", "nan"] {
-        if b[i..]
-            .get(..word.len())
-            .is_some_and(|p| p.eq_ignore_ascii_case(word.as_bytes()))
-        {
-            return w[..i + word.len()].parse().ok();
-        }
-    }
-    let int_end = digits(i);
-    let mut seen = int_end > i;
-    i = int_end;
-    if b.get(i) == Some(&b'.') {
-        let frac_end = digits(i + 1);
-        seen |= frac_end > i + 1;
-        i = frac_end;
-    }
-    if !seen {
-        return None;
-    }
-    let mut end = i;
-    if matches!(b.get(i), Some(b'e' | b'E')) {
-        let start = i + 1 + usize::from(matches!(b.get(i + 1), Some(b'+' | b'-')));
-        let exp_end = digits(start);
-        if exp_end > start {
-            end = exp_end;
-        }
-    }
-    w[..end].parse().ok()
 }
 
 /// `atoi`.
@@ -1330,7 +1289,7 @@ pub fn effect_key(name: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn close(a: f32, b: f32) -> bool {
@@ -1344,48 +1303,6 @@ mod tests {
         assert!(e.0.contains("nested past"), "{e}");
         let ok = format!("{}{}", "a {\n".repeat(16), "}\n".repeat(16));
         assert!(parse_tree(ok.as_bytes()).is_ok());
-    }
-
-    /// The scan answers as the longest prefix `parse` takes, and a long
-    /// junk tail after digits costs one pass.
-    #[test]
-    fn lead_float_takes_the_longest_numeric_prefix() {
-        let slow = |w: &str| {
-            let ends: Vec<usize> = w.char_indices().map(|(i, c)| i + c.len_utf8()).collect();
-            ends.iter().rev().find_map(|&e| w[..e].parse::<f32>().ok())
-        };
-        for w in [
-            "1",
-            "-2.5",
-            "+.5",
-            "5.",
-            ".",
-            "-",
-            "1e5",
-            "1e",
-            "1e+",
-            "1E-3x",
-            "2.5e+2junk",
-            "abc",
-            "inf",
-            "-Infinityx",
-            "nanq",
-            "0x10",
-            "1.2.3",
-            "3,4",
-            "é1",
-            "1é",
-            "",
-        ] {
-            assert_eq!(
-                lead_float(w).map(f32::to_bits),
-                slow(w).map(f32::to_bits),
-                "{w:?}"
-            );
-        }
-        let long = format!("{}{}", "1".repeat(500_000), "x".repeat(500_000));
-        let took = vcod_common::testing::fastest(|| assert!(lead_float(&long).is_some()));
-        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
     }
 
     /// Three keys: 0 -> 10 over the first quarter, then down to 2.
@@ -1445,10 +1362,11 @@ mod tests {
         assert_eq!(e.primitives[1].kind, Kind::Tail);
     }
 
+    pub(crate) const CURVE: &[u8] = b"Particle\n{\n\tflags useAlpha useRandomSize\n\tcount 2 3\n\tshaders\n\t[\n\t\tgfx_x\n\t]\n\tsize\n\t{\n\t\tcurve\n\t\t[\n\t\t\t0 0.5 0 0\n\t\t\t1 1 0 0\n\t\t]\n\t\tscale 8 16\n\t}\n}\n";
+
     #[test]
     fn a_curve_block_and_its_scale() {
-        let text = b"Particle\n{\n\tflags useAlpha useRandomSize\n\tcount 2 3\n\tshaders\n\t[\n\t\tgfx_x\n\t]\n\tsize\n\t{\n\t\tcurve\n\t\t[\n\t\t\t0 0.5 0 0\n\t\t\t1 1 0 0\n\t\t]\n\t\tscale 8 16\n\t}\n}\n";
-        let e = parse(text).unwrap();
+        let e = parse(CURVE).unwrap();
         let p = &e.primitives[0];
         assert_eq!(p.count, (2.0, 3.0));
         assert!(p.has(attr::USE_ALPHA | attr::USE_RANDOM_SIZE));

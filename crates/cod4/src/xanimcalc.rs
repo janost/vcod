@@ -493,7 +493,7 @@ fn st(v: X, a: Cod4Arith) -> X {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// Two bones: a `noQuat` one and a keyed half quat, both `noTrans`,
@@ -523,6 +523,21 @@ mod tests {
             indices: Vec::new(),
             root: None,
         }
+    }
+
+    /// Noise's way in: the clip's frame count, its bone counts, then its
+    /// byte stream.
+    pub(crate) fn read(b: &[u8]) -> bool {
+        let Some((head, data)) = b.split_at_checked(11) else {
+            return false;
+        };
+        let x = XAnim {
+            num_frames: head[0].into(),
+            bone_count: head[1..].try_into().unwrap(),
+            data_byte: data.to_vec(),
+            ..xanim([0; 3], [0; 2], &[])
+        };
+        Parts::of(&Assets::default(), &x).is_ok()
     }
 
     /// The sampler divides by each key gap and takes the last key for

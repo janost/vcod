@@ -1,6 +1,7 @@
 //! The grenade stage machine: when a frag goes, where it lobs, the cook and the switch back.
 
 use super::*;
+use vcod_common::fguard;
 
 /// A frag goes at a target this close and no further, and no nearer than
 /// `GRENADE_MIN`, inside which the 350-unit blast takes a third or more of
@@ -405,7 +406,7 @@ impl Bot {
             Some(at) => {
                 let (pitch, yaw) = aim_angles(view, at);
                 let range = dist_sq(view.origin, at).sqrt();
-                let lob = (range / GRENADE_RANGE * LOB_DEG).clamp(5.0, LOB_DEG);
+                let lob = fguard::clamp(range / GRENADE_RANGE * LOB_DEG, 5.0, LOB_DEG);
                 self.turn_toward(view, [pitch - lob, yaw])
             }
             None => [yaw_diff(view.view[0], 0.0), view.view[1]],
@@ -681,7 +682,11 @@ fn last_by(
     for i in 0..frames {
         let next = at + v * STEP_S - glam::Vec3::Z * 400.0 * STEP_S * STEP_S;
         let leg = next - at;
-        let along = ((aim - at).dot(leg) / leg.length_squared().max(1e-6)).clamp(0.0, 1.0);
+        let along = fguard::clamp(
+            (aim - at).dot(leg) / leg.length_squared().max(1e-6),
+            0.0,
+            1.0,
+        );
         if (at + leg * along).distance(aim) <= reach {
             last = Some(i);
         }

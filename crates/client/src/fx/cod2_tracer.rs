@@ -8,6 +8,7 @@
 
 use crate::fx::sim::FxQuad;
 use glam::Vec3;
+use vcod_common::fguard;
 
 /// The dvar defaults `CG_Init` registers (Mac 0x145214).
 /// `cg_tracerchance`: the share of rounds that draw one.
@@ -313,7 +314,7 @@ fn rules_width(r: &Rules, dist: f32) -> f32 {
     let f = if SCALE_DIST_RANGE <= 0.0 {
         r.scale
     } else {
-        (d / SCALE_DIST_RANGE * r.scale).clamp(1.0, r.scale)
+        fguard::clamp(d / SCALE_DIST_RANGE * r.scale, 1.0, r.scale)
     };
     r.width * f
 }

@@ -3,6 +3,7 @@
 //! `Skill::default()`, the values every seeded bot gate was measured at.
 
 use super::Skill;
+use vcod_common::fguard;
 
 /// The level a bot plays at unless `vc_bot_skill` or `addbot ... skill`
 /// says otherwise.
@@ -41,7 +42,7 @@ fn bracket(level: f32) -> (f32, usize, usize, f32) {
     let level = if level.is_nan() {
         0.0
     } else {
-        level.clamp(0.0, f32::from(MAX_LEVEL))
+        fguard::clamp(level, 0.0, f32::from(MAX_LEVEL))
     };
     let lo = level.floor() as usize;
     (
@@ -79,7 +80,8 @@ fn draw(who: u64, field: u64) -> f32 {
 /// to the dial.
 pub fn parse_level(text: &str) -> Option<f32> {
     let n: f32 = text.trim().parse().ok()?;
-    n.is_finite().then(|| n.clamp(0.0, f32::from(MAX_LEVEL)))
+    n.is_finite()
+        .then(|| fguard::clamp(n, 0.0, f32::from(MAX_LEVEL)))
 }
 
 /// A level as text: up to two decimals, a whole number as one.

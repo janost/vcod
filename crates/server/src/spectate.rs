@@ -2,6 +2,7 @@
 
 use crate::game::host::SimOp;
 use glam::Vec3;
+use vcod_common::fguard;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, CONTENTS_CORPSE, MoveWorld};
 use vcod_common::net::flags::{
     EF_CROUCH, EF_DEAD, EF_MOUNTED_DUCK, EF_MOUNTED_PRONE, EF_MOUNTED_STAND, EF_PRONE,
@@ -2234,7 +2235,7 @@ impl ClientSim {
         self.ps.aim_spread_scale = (self.ps.aim_spread_scale + count as f32).min(255.0);
         // Step 6's kick, split along and across the view (steps 7 and 8);
         // the aim block plays it out from step 11's stamp.
-        let kick = (self.ps.aim_spread_scale * 0.2).clamp(5.0, 90.0);
+        let kick = fguard::clamp(self.ps.aim_spread_scale * 0.2, 5.0, 90.0);
         match self.damage.from {
             None => {
                 self.feedback.yaw = 255;

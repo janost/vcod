@@ -4,6 +4,7 @@
 //! distance (docs/research/cod4-pmove.md 17).
 
 use glam::Vec3;
+use vcod_common::fguard;
 
 use super::{PlayerState, Pml, Pmove, ef, pm_type, pmf};
 
@@ -206,7 +207,7 @@ impl ScreenRect {
         if flat || off {
             return None;
         }
-        let clamp = |v: f32| v.clamp(-1.0, 1.0);
+        let clamp = |v: f32| fguard::clamp(v, -1.0, 1.0);
         Some(ScreenRect {
             min: [clamp(lo[0]), clamp(lo[1])],
             max: [clamp(hi[0]), clamp(hi[1])],

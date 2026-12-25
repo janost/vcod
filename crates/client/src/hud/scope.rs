@@ -4,6 +4,7 @@
 
 use super::HudQuad;
 use super::player::DamageFeedback;
+use vcod_common::fguard;
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::pmove::PlayerState;
 use vcod_common::pmove::aim::{self, AimInput, AimState, DamageKick, GunMove};
@@ -107,7 +108,7 @@ pub struct GunPose {
 /// split along and across `view` (wire degrees) by the direction the bytes
 /// name, each read as `byte / 255 * 360`.
 pub fn damage_kick(fb: DamageFeedback, view: [f32; 3], time_ms: i32) -> DamageKick {
-    let kick = (fb.count as f32 * 0.2).clamp(5.0, 90.0);
+    let kick = fguard::clamp(fb.count as f32 * 0.2, 5.0, 90.0);
     if fb.yaw == 255 && fb.pitch == 255 {
         return DamageKick {
             time_ms,
