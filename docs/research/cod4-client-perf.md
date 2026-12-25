@@ -374,7 +374,7 @@ compiles every key before the first frame, on eight threads.
 
 cod4-effects.md 18 has the spawn and draw path. At the sedan spot of this
 doc's head 1.7's two rules drop or fade what vcod had drawn whole.
-VERIFIED (`--example fx_ranges`, ours):
+VERIFIED (cod4-effects.md 18, `fx_ranges`):
 
 - `fire/firelp_small_pm` element 2 (`gfx_smk_white_atlas`), 1182 units off:
   alpha 23/255 (fade in 1000 + 200).
