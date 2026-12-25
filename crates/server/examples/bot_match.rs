@@ -209,6 +209,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use vcod_common::fguard;
 use vcod_server::bots::StepSrc;
 use vcod_server::bots::trial::Trials;
 
@@ -1960,7 +1961,7 @@ fn off_view_at(me: &SightBot, at: [f32; 3]) -> Option<f32> {
     );
     let want = glam::Vec3::from(at) - glam::Vec3::from(me.eye);
     want.try_normalize()
-        .map(|w| forward.dot(w).clamp(-1.0, 1.0).acos().to_degrees())
+        .map(|w| fguard::clamp(forward.dot(w), -1.0, 1.0).acos().to_degrees())
 }
 
 /// Whether `me`'s view forward is within [`PRE_AIM_DEG`] of the line from

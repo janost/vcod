@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::renderer::gpu_util;
+use vcod_common::fguard;
 
 pub const STAGE_FLAG_VERTEX_RGB: u32 = 1;
 pub const STAGE_FLAG_VERTEX_ALPHA: u32 = 2;
@@ -278,10 +279,10 @@ pub(crate) fn stage_params(
         // identityLight scale (cod11-shader-scripts.md 4, 0x514c00); the
         // other clamps follow Q3 and are unverified against retail.
         tint: [
-            rgb[0].clamp(0.0, rgb_max),
-            rgb[1].clamp(0.0, rgb_max),
-            rgb[2].clamp(0.0, rgb_max),
-            alpha.clamp(0.0, 1.0),
+            fguard::clamp(rgb[0], 0.0, rgb_max),
+            fguard::clamp(rgb[1], 0.0, rgb_max),
+            fguard::clamp(rgb[2], 0.0, rgb_max),
+            fguard::clamp(alpha, 0.0, 1.0),
         ],
         flags,
         uv0_rate: match b0.tcmods.as_slice() {

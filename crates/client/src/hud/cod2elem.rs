@@ -6,6 +6,7 @@
 use super::HudQuad;
 use super::font::{self, Slot, UiFonts};
 use vcod_cod2::hudelem::HudElem;
+use vcod_common::fguard;
 
 /// `ScreenPlacement` as `SetScreenScaling` (Mac 0x18eb38) fills it for the
 /// whole window as the safe area and square pixels: the 4:3 column of the
@@ -199,7 +200,7 @@ fn colour(e: &HudElem, now: i32) -> [f32; 4] {
     if e.fade_time <= 0 || t >= e.fade_time {
         return to;
     }
-    let frac = (t.max(0) as f32 / e.fade_time as f32).clamp(0.0, 1.0);
+    let frac = fguard::clamp(t.max(0) as f32 / e.fade_time as f32, 0.0, 1.0);
     let from = e.from_color.map(|c| f32::from(c) / 255.0);
     std::array::from_fn(|i| from[i] + (to[i] - from[i]) * frac)
 }
@@ -236,7 +237,7 @@ fn scaled_size(e: &HudElem, now: i32) -> (f32, f32) {
     let (mut w, mut h) = (or(e.width), or(e.height));
     let dt = now.wrapping_sub(e.scale_start_time);
     if e.scale_time > 0 && dt < e.scale_time {
-        let t = (dt as f32 * (1.0 / e.scale_time as f32)).clamp(0.0, 1.0);
+        let t = fguard::clamp(dt as f32 * (1.0 / e.scale_time as f32), 0.0, 1.0);
         w = (w - or(e.from_width)) * t + or(e.from_width);
         h = (h - or(e.from_height)) * t + or(e.from_height);
     }

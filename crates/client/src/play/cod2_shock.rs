@@ -6,6 +6,7 @@
 //! `CG_PerturbCamera` (0x1d6c10) run 1.1's formulas over the same 128-point
 //! kick table.
 
+use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::atoi;
 
@@ -153,7 +154,7 @@ pub fn from_values(v: &[String]) -> ShockParams {
         room: room.to_string(),
         wet: f(11),
         mod_end_delay_ms: ms(f(12)),
-        volumes: VOLUMES.map(|i| f(i).clamp(0.0, 1.0)),
+        volumes: VOLUMES.map(|i| fguard::clamp(f(i), 0.0, 1.0)),
         mouse: f(24) != 0.0,
         max_pitch: f(25),
         max_yaw: f(26),

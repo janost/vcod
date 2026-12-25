@@ -9,6 +9,7 @@ use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+use vcod_common::fguard;
 
 use anyhow::{Context, Result};
 use vcod_common::localize::Localized;
@@ -309,12 +310,14 @@ impl Ui {
             out.push(UiEffect::Tell(NO_MAP.into()));
             return;
         };
-        let dedicated = self
-            .ui_cvar("ui_dedicated")
-            .trim()
-            .parse::<f32>()
-            .unwrap_or(0.0)
-            .clamp(0.0, 2.0) as i32;
+        let dedicated = fguard::clamp(
+            self.ui_cvar("ui_dedicated")
+                .trim()
+                .parse::<f32>()
+                .unwrap_or(0.0),
+            0.0,
+            2.0,
+        ) as i32;
         self.set_cvar("g_gametype", &gametype, out);
         out.push(UiEffect::StartServer(StartServer {
             map,

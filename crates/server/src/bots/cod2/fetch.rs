@@ -8,6 +8,7 @@
 //! for [`SHUN_MS`].
 
 use glam::Vec3;
+use vcod_common::fguard;
 use vcod_gsc::EntId;
 
 use super::{CLASS_PISTOL, Cod2Bots, TYPE_BULLET, playing};
@@ -135,7 +136,7 @@ impl Cod2Bots {
             let d = at - eye;
             // The view's pitch stops at 80: a gun underfoot settles there.
             [
-                (-d.z.atan2(d.truncate().length()).to_degrees()).clamp(-80.0, 80.0),
+                fguard::clamp(-d.z.atan2(d.truncate().length()).to_degrees(), -80.0, 80.0),
                 d.y.atan2(d.x).to_degrees(),
             ]
         });

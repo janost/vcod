@@ -23,6 +23,7 @@ pub(crate) mod hunt;
 pub(crate) mod posts;
 
 use crate::server::FRAME_MS;
+use vcod_common::fguard;
 pub mod team;
 pub mod trial;
 use vcod_common::net::msg::{self, NULL_USERCMD, UserCmd};
@@ -2267,7 +2268,7 @@ fn aim_angles(view: &BotView, at: [f32; 3]) -> (f32, f32) {
     let dy = at[1] - (view.origin[1] + l[1]);
     let dz = at[2] - (view.origin[2] + view.eye_height + l[2]);
     let horiz = (dx * dx + dy * dy).sqrt().max(1.0);
-    let pitch = (-dz.atan2(horiz).to_degrees()).clamp(-80.0, 80.0);
+    let pitch = fguard::clamp(-dz.atan2(horiz).to_degrees(), -80.0, 80.0);
     let yaw = dy.atan2(dx).to_degrees();
     (pitch, yaw)
 }

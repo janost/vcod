@@ -17,6 +17,7 @@ use super::uo::{ads_flag, uo_prologue, update_fatigue, update_sprint_flag};
 use super::walk::{air_move, friction, walk_move};
 use super::{DEAD_VIEW_LERP_SPEED, MAX_FRAME_MS, VIEW_DEAD, weapon};
 use crate::collision::MASK_PLAYERSOLID;
+use crate::fguard;
 use crate::movetrace::{MASK_DEADSOLID, MoveWorld};
 use crate::weapon::WeaponDef;
 use glam::Vec3;
@@ -470,7 +471,7 @@ fn dead_eye(ps: &mut PlayerState, dt: f32) {
     ps.view_lerp_ms = None;
     let step = DEAD_VIEW_LERP_SPEED * dt;
     let gap = VIEW_DEAD - ps.view_height_cur;
-    ps.view_height_cur += gap.clamp(-step, step);
+    ps.view_height_cur += fguard::clamp(gap, -step, step);
 }
 
 /// A linked corpse, `pm_type` 7: `PmoveSingle`'s table sends it to the arm

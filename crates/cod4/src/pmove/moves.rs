@@ -4,6 +4,7 @@
 
 use glam::Vec3;
 use vcod_common::clipmap::SURF_SLICK;
+use vcod_common::fguard;
 
 use super::fpu::{self, d};
 use super::slide::{clip_velocity, jump_clear, project_velocity, step_slide_move};
@@ -196,7 +197,7 @@ pub(crate) fn stance_speed(ps: &PlayerState, time: i32) -> f32 {
     };
     if let Some((from, to)) = mix {
         // The fraction stays on the stack (0x8056cd6..0x8056d56).
-        let done = (f64::from(time - ps.view_height_lerp_time) / 400.0).clamp(0.0, 1.0);
+        let done = fguard::clamp64(f64::from(time - ps.view_height_lerp_time) / 400.0, 0.0, 1.0);
         if done != 0.0 {
             return (done * d(to) + (1.0 - done) * d(from)) as f32;
         }

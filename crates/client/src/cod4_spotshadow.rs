@@ -12,6 +12,7 @@
 //! the choice and the lights' matrices.
 
 use glam::{Mat4, Vec3, Vec4};
+use vcod_common::fguard;
 use vcod_common::mapworld::ModelLightSource;
 
 /// The map's size: four 512 tiles stacked (`R_RENDERTARGET_SHADOWMAP_SPOT`),
@@ -67,7 +68,7 @@ fn cone(l: &ModelLightSource) -> (f32, f32) {
     let [scale, bias, _] = l.spot_factors;
     // factors are 1 / (inner - outer) and -outer times that
     let cos_outer = if scale != 0.0 { -bias / scale } else { 0.5 };
-    (1.0 / l.inv_radius, cos_outer.clamp(0.01, 0.999))
+    (1.0 / l.inv_radius, fguard::clamp(cos_outer, 0.01, 0.999))
 }
 
 /// `R_ShadowedSpotLightScore` (cod4-world.md 3.5): how much a spot is

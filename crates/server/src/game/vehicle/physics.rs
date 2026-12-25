@@ -9,6 +9,7 @@
 //! fire of its own. Every step is a fixed 0.05 s.
 
 use glam::Vec3;
+use vcod_common::fguard;
 
 use super::info::{KIND_ARTILLERY, KIND_FOUR_WHEEL, KIND_TANK, VehicleInfo};
 use vcod_common::x87::angles_to_axis;
@@ -762,19 +763,19 @@ impl Physics {
                 } else {
                     yr - STEP * ra
                 };
-                let t = t.clamp(-rot, rot);
-                aa.y = ((t - yr) / STEP).clamp(-ra, ra);
+                let t = fguard::clamp(t, -rot, rot);
+                aa.y = fguard::clamp((t - yr) / STEP, -ra, ra);
             } else {
                 let view_yaw = input.driver.map_or(0.0, |d| d.view[1]);
                 let d = angle_subtract(view_yaw, s.prev_angles.y);
-                let t = ((f64::from(d) / f64::from(STEP)) as f32).clamp(-rot, rot);
+                let t = fguard::clamp((f64::from(d) / f64::from(STEP)) as f32, -rot, rot);
                 aa.y = (t - yr) / STEP;
             }
         } else {
             let wlen = len(s.velocity);
             let k = 1.0 - wlen / info.max_speed;
             let mut d0 = if 0.0 < k {
-                (k * 0.9 + 0.1).clamp(0.0, 1.0)
+                fguard::clamp(k * 0.9 + 0.1, 0.0, 1.0)
             } else {
                 0.1
             };
@@ -807,7 +808,8 @@ impl Physics {
                     } else if r > 0 {
                         c = 60.0;
                     }
-                    let t = angle_subtract(d.view[1] - c, s.prev_angles.y).clamp(-60.0, 60.0);
+                    let t =
+                        fguard::clamp(angle_subtract(d.view[1] - c, s.prev_angles.y), -60.0, 60.0);
                     c = t;
                     if f < 0 {
                         let diff = (s.steer - t).abs();
@@ -863,7 +865,7 @@ impl Physics {
             } else {
                 (f64::from(q0) * 0.3) as f32
             };
-            let q = q.clamp(0.0, 3.0);
+            let q = fguard::clamp(q, 0.0, 3.0);
             let t = if 0.0 < fwd {
                 -s.steer * q
             } else if fwd < 0.0 {
@@ -898,8 +900,8 @@ impl Physics {
                 a
             };
         }
-        aa.x = ((0.0 - s.angular_velocity.x) / STEP).clamp(-ra, ra);
-        aa.z = ((0.0 - s.angular_velocity.z) / STEP).clamp(-ra, ra);
+        aa.x = fguard::clamp((0.0 - s.angular_velocity.x) / STEP, -ra, ra);
+        aa.z = fguard::clamp((0.0 - s.angular_velocity.z) / STEP, -ra, ra);
 
         sway(s, info, f, accel.x);
         (accel, aa)
@@ -1218,8 +1220,8 @@ impl Physics {
         let mut a0 = cross(a1, nn);
         normalize_in_place(&mut a0);
         let ang = crate::game::spawn::axis_to_angles([a0.into(), a1.into(), ax[2].into()]);
-        s.angles.x = wrap_prop(ang[0], s.prev_angles.x, 6.0).clamp(-60.0, 60.0);
-        s.angles.z = wrap_prop(ang[2], s.prev_angles.z, 6.0).clamp(-60.0, 60.0);
+        s.angles.x = fguard::clamp(wrap_prop(ang[0], s.prev_angles.x, 6.0), -60.0, 60.0);
+        s.angles.z = fguard::clamp(wrap_prop(ang[2], s.prev_angles.z, 6.0), -60.0, 60.0);
         if !driven {
             s.origin.z = (-(f64::from(s.origin.y) * f64::from(nn.y)
                 + f64::from(s.origin.x) * f64::from(nn.x)
@@ -1386,7 +1388,7 @@ impl Physics {
         let mut into = 0.0f32;
         let wlen = len(self.s.velocity);
         if wlen != 0.0 {
-            let r = (wlen / (0.75 * info.max_speed)).clamp(0.0, 1.0);
+            let r = fguard::clamp(wlen / (0.75 * info.max_speed), 0.0, 1.0);
             let dir = normalize2(self.s.velocity);
             let dn = dot(dir, n);
             into = if dn < 0.0 { -dn * r } else { 0.0 };
@@ -1394,7 +1396,7 @@ impl Physics {
         }
         if self.jolt.remaining <= 0.0 {
             let dir = normalize2(self.s.velocity);
-            let scale = (4.0f32 * impact).clamp(0.2, 0.6);
+            let scale = fguard::clamp(4.0f32 * impact, 0.2, 0.6);
             let accel = 400.0f32 - 300.0f32 * dot(dir, ax[0]).abs();
             self.jolt(info, n, scale, 0.0, accel, now);
         }
@@ -1419,7 +1421,7 @@ impl Physics {
             };
             if !e.vehicle_jolting {
                 let d = normalize(e.origin - self.s.origin);
-                let scale = (impact + impact).clamp(0.2, 0.5);
+                let scale = fguard::clamp(impact + impact, 0.2, 0.5);
                 push.jolt = Some((d, scale));
             }
             // The share of the other's top speed this hit hands on: its
@@ -1429,7 +1431,7 @@ impl Physics {
             // 0x83c3c..0x83dcb).
             let k = f64::from(other_max / info.max_speed * 100.0);
             let r = f64::from(len(self.s.velocity)) / f64::from(info.max_speed);
-            let share = r.clamp(0.5, 1.0);
+            let share = fguard::clamp64(r, 0.5, 1.0);
             if f64::from(len(e.vehicle_velocity)) < share * k {
                 let d = normalize(e.origin - self.s.origin);
                 let mut v = Vec3::from_array(std::array::from_fn(|i| {
@@ -1518,7 +1520,7 @@ impl Physics {
                 let push = if 40.0 < push { push } else { 40.0 };
                 self.s.velocity = madv(w, push, np);
             } else {
-                let c = v2.clamp(120.0, 160.0);
+                let c = fguard::clamp(v2, 120.0, 160.0);
                 self.s.velocity = np * c;
             }
         }
@@ -1591,7 +1593,7 @@ impl Physics {
         now: i32,
     ) {
         self.jolt_time = now;
-        let sc = scale.clamp(0.0, 1.0);
+        let sc = fguard::clamp(scale, 0.0, 1.0);
         let ax = angles_to_axis(self.s.angles);
         let mut p = dot(dir, ax[0]);
         let mut r = -dot(dir, ax[1]);
@@ -1897,7 +1899,7 @@ fn sway(s: &mut State, info: &VehicleInfo, f: i8, accel_x: f32) {
         tension => p / tension,
     };
     let w = (f64::from(0.2f32) + f64::from(spring).abs().powi(2)) as f32;
-    let w = w.clamp(0.0, 1.0);
+    let w = fguard::clamp(w, 0.0, 1.0);
     let mut a = (f64::from(w) * f64::from(b)
         + (f64::from(b) + f64::from(s.sway_pitch_vel)) * f64::from(1.0 - w)) as f32;
     if a.abs() < 0.5 && p < 0.5 {
@@ -1912,7 +1914,7 @@ fn sway(s: &mut State, info: &VehicleInfo, f: i8, accel_x: f32) {
     } else {
         pv + dv
     };
-    s.sway_pitch_vel = pv.clamp(-16.0, 16.0);
+    s.sway_pitch_vel = fguard::clamp(pv, -16.0, 16.0);
     s.sway_pitch = mad(p, STEP, s.sway_pitch_vel);
 
     let yr = s.angular_velocity.y;
@@ -2040,7 +2042,7 @@ fn step_prop(t: f32, c: f32, rate: f32) -> f32 {
 }
 
 fn wrap(t: f32, c: f32) -> f32 {
-    let mut t = vcod_common::fguard::near(t, c);
+    let mut t = fguard::near(t, c);
     while 180.0 < t - c {
         t -= 360.0;
     }

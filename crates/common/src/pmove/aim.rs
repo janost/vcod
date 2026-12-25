@@ -431,7 +431,7 @@ fn movement_rot(
     let frac = ps.weapon_pos_frac;
     let mut target = [0.0f32; 3];
     if spd > min_speed && ps.weaponstate != super::weapon::WEAPON_RELOADING {
-        let f = ((spd - min_speed) / (ps.speed - min_speed)).clamp(0.0, 1.0);
+        let f = clamp((spd - min_speed) / (ps.speed - min_speed), 0.0, 1.0);
         let rot = match ps.stance {
             _ if ps.sprinting => aim.sprint_rot,
             Stance::Prone => aim.prone_rot,
@@ -510,7 +510,7 @@ impl GunMove {
         };
         let mut target = [0.0f32; 3];
         if spd > min_speed && ps.weaponstate != super::weapon::WEAPON_RELOADING {
-            let f = ((spd - min_speed) / (ps.speed - min_speed)).clamp(0.0, 1.0);
+            let f = clamp((spd - min_speed) / (ps.speed - min_speed), 0.0, 1.0);
             let mv = match ps.stance {
                 _ if ps.sprinting => aim.sprint_move,
                 Stance::Prone => aim.prone_move,

@@ -9,6 +9,7 @@
 //! controller does (0x80bab1e).
 
 use std::collections::BTreeMap;
+use vcod_common::fguard;
 
 use super::combat::WEAPTYPE_PROJECTILE;
 use glam::{Quat, Vec3};
@@ -443,8 +444,11 @@ pub(crate) fn heli_trace(
             .map(|v| v.abs().length())
             .fold(0.0f32, f32::max);
         let seg = end - start;
-        let t =
-            ((h.origin - start).dot(seg) / seg.length_squared().max(1e-6)).clamp(0.0, tr.fraction);
+        let t = fguard::clamp(
+            (h.origin - start).dot(seg) / seg.length_squared().max(1e-6),
+            0.0,
+            tr.fraction,
+        );
         if (start + seg * t).distance(h.origin) > radius {
             continue;
         }

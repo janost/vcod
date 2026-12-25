@@ -23,6 +23,7 @@
 use crate::play::predict::{Correction, OldVelocity};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use vcod_common::fguard;
 
 use anyhow::Result;
 use glam::Vec3;
@@ -899,7 +900,7 @@ impl Cod4Predictor {
             return;
         }
         let left = self.step_left(time);
-        self.step_change = (change + left).clamp(-STEP_SMOOTH_MAX, STEP_SMOOTH_MAX);
+        self.step_change = fguard::clamp(change + left, -STEP_SMOOTH_MAX, STEP_SMOOTH_MAX);
         self.step_start = time;
     }
 

@@ -6,6 +6,7 @@
 //! Each constant cites CoD2's rodata, then 1.7's. What this rounds where
 //! 1.7 keeps the value on the stack: cod4-pmove.md 7.
 
+use crate::fguard;
 use glam::Vec3;
 
 use crate::clipmap::{
@@ -228,7 +229,11 @@ pub fn ladder_move<P: LadderPm>(pm: &mut P, pml: &mut Pml<P::Tr>) {
         pm.air_move(pml);
         return;
     }
-    let up = ((d(UP_GAIN) * (d(UP_BIAS) + d(pml.forward.z))) as f32).clamp(-1.0, 1.0);
+    let up = fguard::clamp(
+        (d(UP_GAIN) * (d(UP_BIAS) + d(pml.forward.z))) as f32,
+        -1.0,
+        1.0,
+    );
     pml.forward.z = 0.0;
     pml.forward = P::normalize(pml.forward).0;
     pml.right.z = 0.0;

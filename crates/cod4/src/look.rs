@@ -5,6 +5,7 @@
 
 use crate::assets::misc::RawFile;
 use std::collections::HashMap;
+use vcod_common::fguard;
 use vcod_common::net::FogParams;
 use vcod_common::text::float_prefix;
 
@@ -58,7 +59,7 @@ pub fn density(halfway: f32) -> f32 {
 
 /// A colour component as a byte, rounded to nearest.
 fn byte(v: f32) -> u8 {
-    (v * 255.0).round_ties_even().clamp(0.0, 255.0) as u8
+    fguard::clamp((v * 255.0).round_ties_even(), 0.0, 255.0) as u8
 }
 
 /// What configstring 9 says.
@@ -321,7 +322,7 @@ impl Vision {
     /// `visionSetNaked` starts: `sin(frac * pi / 2)` on every number, the
     /// switches at `to`'s from the start.
     pub fn lerp(from: &Vision, to: &Vision, frac: f32) -> Vision {
-        let s = (frac.clamp(0.0, 1.0) * std::f32::consts::PI * 0.5).sin();
+        let s = (fguard::clamp(frac, 0.0, 1.0) * std::f32::consts::PI * 0.5).sin();
         let l = |a: f32, b: f32| (b - a) * s + a;
         let l3 = |a: [f32; 3], b: [f32; 3]| [0, 1, 2].map(|i| l(a[i], b[i]));
         let l2 = |a: [f32; 2], b: [f32; 2]| [0, 1].map(|i| l(a[i], b[i]));

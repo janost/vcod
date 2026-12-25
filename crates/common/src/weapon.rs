@@ -2,6 +2,7 @@
 //! anims and sounds). `adsBobFactor` scales the walk bob on the gun down the
 //! sight (cod11-combat.md 15.2).
 
+use crate::fguard;
 use crate::xmodel::WeaponKeys;
 use anyhow::{Result, anyhow};
 
@@ -28,7 +29,7 @@ pub fn view_fov_x(
     if intermission {
         return 90.0;
     }
-    let mut fov = cg_fov.clamp(CG_FOV, 160.0);
+    let mut fov = fguard::clamp(cg_fov, CG_FOV, 160.0);
     if let Some(def) = def.filter(|d| d.aim_down_sight) {
         if frac == 1.0 {
             fov = def.ads_zoom_fov;

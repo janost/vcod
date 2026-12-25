@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use vcod_common::fguard;
 
 use vcod_common::game::Game;
 
@@ -362,7 +363,7 @@ fn resample_line(src: &[&[u8]], m: usize) -> Vec<[u8; 3]> {
     let n = src.len();
     let round = |sum: u32, scale: f32| -> u8 {
         let v = f64::from(sum as f32 * scale) + f64::from(2f32.powi(-30));
-        v.round_ties_even().clamp(0.0, 255.0) as u8
+        fguard::clamp64(v.round_ties_even(), 0.0, 255.0) as u8
     };
     let px = |i: usize, c: usize| u32::from(src[i.min(n - 1)][c]);
     let mut out = Vec::with_capacity(m);

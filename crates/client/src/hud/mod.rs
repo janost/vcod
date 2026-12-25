@@ -21,6 +21,7 @@ pub mod vote;
 pub mod weapstrip;
 
 use std::collections::BTreeMap;
+use vcod_common::fguard;
 
 use crate::fx::registry::EV_OBITUARY;
 use crate::play::input::{EF_CROUCH, EF_PRONE};
@@ -768,7 +769,7 @@ pub(crate) fn team_rgb(team: i32, cvar: &dyn Fn(&str) -> Option<String>) -> [f32
     for (slot, f) in c.iter_mut().zip(s.split_whitespace()) {
         *slot = vcod_common::text::cvar_float(f);
     }
-    c.map(|v| v.clamp(0.0, 1.0))
+    c.map(|v| fguard::clamp(v, 0.0, 1.0))
 }
 
 /// The sine of the server's clock, `k` radians a ms. In f64: an f32 of a

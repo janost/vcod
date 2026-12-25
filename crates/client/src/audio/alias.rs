@@ -2,6 +2,7 @@
 //! 1). Columns bind by header name; `dialog_generic.csv` shuffles them.
 
 use std::collections::HashMap;
+use vcod_common::fguard;
 
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
 use vcod_common::text::float_prefix;
@@ -604,7 +605,7 @@ fn draw(rows: &[AliasRow], roll: f32, open: impl Fn(usize) -> bool) -> (Pick<'_>
         // `probability` parses to at least 1.
         return (Pick::Silent, None);
     }
-    let mut target = (roll.clamp(0.0, 0.999_999) * total as f32) as u64;
+    let mut target = (fguard::clamp(roll, 0.0, 0.999_999) * total as f32) as u64;
     for (i, r) in rows.iter().enumerate() {
         if !open(i) {
             continue;

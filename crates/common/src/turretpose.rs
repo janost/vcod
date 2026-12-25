@@ -4,6 +4,7 @@
 //! stands.
 
 use crate::animtree::PlayerAnims;
+use crate::fguard;
 use crate::xanim::XAnim;
 use glam::{EulerRot, Quat, Vec3};
 use std::sync::Arc;
@@ -537,7 +538,11 @@ pub fn place_gunner_at(
             GunnerRule::Cod1 => -gun_yaw,
             GunnerRule::Iw3 => gun_yaw,
         };
-        let x = (cols.len() as f32 * 0.5 + turn / rotate_inc).clamp(0.0, last as f32);
+        let x = fguard::clamp(
+            cols.len() as f32 * 0.5 + turn / rotate_inc,
+            0.0,
+            last as f32,
+        );
         let i = x as usize;
         let f = x - i as f32;
         let mut w = vec![(cols[i], 1.0 - f)];

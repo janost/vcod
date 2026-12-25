@@ -6,6 +6,7 @@
 //! file leaves out reads the registered default.
 
 use std::collections::HashMap;
+use vcod_common::fguard;
 
 use vcod_common::text::atof;
 
@@ -97,7 +98,7 @@ impl ShockParms {
         let s = |k: &str, d: &str| v.get(k).cloned().unwrap_or_else(|| d.to_string());
         // Not `str::parse`: it reads `nan`, which `clamp` lets through.
         let f = |k: &str, d: f32, lo: f32, hi: f32| {
-            v.get(k).map_or(d, |x| atof(x) as f32).clamp(lo, hi)
+            fguard::clamp(v.get(k).map_or(d, |x| atof(x) as f32), lo, hi)
         };
         let b = |k: &str, d: bool| v.get(k).map_or(d, |x| atof(x) != 0.0);
         let screen = match s("bg_shock_screentype", "blurred")
@@ -113,7 +114,7 @@ impl ShockParms {
             .iter()
             .filter_map(|(k, x)| {
                 let ch = k.strip_prefix("bg_shock_volume_")?;
-                Some((ch.to_string(), (atof(x) as f32).clamp(0.0, 1.0)))
+                Some((ch.to_string(), fguard::clamp(atof(x) as f32, 0.0, 1.0)))
             })
             .collect();
         ShockParms {

@@ -11,6 +11,7 @@
 //! shared [`GameHost`], CoD2's own in `builtins::cod2`.
 
 use std::rc::Rc;
+use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_cod2::net::UserCmd2;
@@ -1784,7 +1785,7 @@ fn damage_feedback(p: &mut Cod2Player, max_health: i32, level_time: i32) {
     // `0.2 * count` degrees in 5..90, pitched and rolled by the blow's
     // direction against the view, which the aim block eases out.
     let d = f64::from;
-    let kick = ((d(0.2f32) * d(count as f32)) as f32).clamp(5.0, 90.0);
+    let kick = fguard::clamp((d(0.2f32) * d(count as f32)) as f32, 5.0, 90.0);
     if p.damage_from_world {
         (p.damage_pitch, p.damage_yaw) = (255, 255);
         p.aim.kick_roll = 0.0;

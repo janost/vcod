@@ -22,6 +22,7 @@
 //! reload), `pmove::tests::weapon_pins` pins vcod's own output.
 
 use super::{Pml, Pmove, button, ef, pm_type, pmf};
+use vcod_common::fguard;
 use vcod_common::x87::F80;
 
 /// `ps.weaponstate` (ps+0xec), vcod's names. `PM_Weapon`'s timer switch
@@ -583,7 +584,7 @@ pub(super) fn adjust_aim_spread(pm: &mut Pmove, pml: &Pml) {
         // 255 a step (the mantle capture's 0 at 48850, the cmd after its
         // weapon went to 0, VERIFIED live).
         if pm.defs.is_some() {
-            pm.ps.aim_spread_scale = (pm.ps.aim_spread_scale - 255.0).clamp(0.0, 255.0);
+            pm.ps.aim_spread_scale = fguard::clamp(pm.ps.aim_spread_scale - 255.0, 0.0, 255.0);
         }
         return;
     };
@@ -623,7 +624,7 @@ pub(super) fn adjust_aim_spread(pm: &mut Pmove, pml: &Pml) {
             }
         }
     };
-    pm.ps.aim_spread_scale = scale.clamp(0.0, 255.0);
+    pm.ps.aim_spread_scale = fguard::clamp(scale, 0.0, 255.0);
 }
 
 /// The stance's hip spread decay rate a second, kept: on the ground the
@@ -824,7 +825,7 @@ fn ads_lerp(pm: &mut Pmove, pml: &Pml) {
     let step = f64::from(pml.msec) * f64::from(d.oo_pos_anim_length[usize::from(!up)]);
     let frac = f64::from(ps.weapon_pos_frac);
     let next = if up { frac + step } else { frac - step };
-    ps.weapon_pos_frac = (next as f32).clamp(0.0, 1.0);
+    ps.weapon_pos_frac = fguard::clamp(next as f32, 0.0, 1.0);
 }
 
 /// How the trigger meters rounds, off `weapFireType_t` (0 automatic, 1

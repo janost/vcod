@@ -2,6 +2,7 @@
 //! newest snapshots, and what posing a body needs ([`BodyView`]).
 
 use std::sync::Arc;
+use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_cod2::player::{BodyFrame, Character, eflags as cod2_eflags};
@@ -844,7 +845,7 @@ pub(super) fn eased_cmd(prev: &Cmd, next: &Cmd, now: i32) -> Cmd {
     if span <= 0 || span > EASE_MAX_MS || fastest > EASE_MAX_TURN * span as f32 {
         return *next;
     }
-    let f = ((now - prev.server_time) as f32 / span as f32).clamp(0.0, 1.0);
+    let f = fguard::clamp((now - prev.server_time) as f32 / span as f32, 0.0, 1.0);
     let angles = std::array::from_fn(|k| {
         prev.angles[k].wrapping_add((f32::from(d[k]) * f).round() as i16 as u16)
     });

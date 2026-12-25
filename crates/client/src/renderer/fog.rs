@@ -2,6 +2,7 @@
 //! setters.
 
 use super::*;
+use vcod_common::fguard;
 
 /// The fog values as currently displayed.
 #[derive(Copy, Clone, Default, PartialEq)]
@@ -89,7 +90,7 @@ impl FogState {
             return;
         }
         let (_, t0, dur) = self.target.unwrap();
-        let k = ((now - t0) / dur.max(f32::EPSILON)).clamp(0.0, 1.0);
+        let k = fguard::clamp((now - t0) / dur.max(f32::EPSILON), 0.0, 1.0);
         let to = match self.target {
             Some((p, _, _)) => FogLive::of(&p),
             None => return,

@@ -9,6 +9,7 @@
 
 use super::walk::STRAND_TICKS;
 use super::{Bot, BotView, Goal, aim_angles, cmd_angles, yaw_diff};
+use vcod_common::fguard;
 use vcod_common::net::msg::{self, UserCmd};
 
 /// A vehicle this near across is worth walking to.
@@ -1288,7 +1289,10 @@ fn bas_shot(view: &BotView) -> Option<([f32; 3], bool)> {
 pub(crate) fn angles_from(from: [f32; 3], at: [f32; 3]) -> [f32; 2] {
     let d: [f32; 3] = std::array::from_fn(|i| at[i] - from[i]);
     let pitch = -d[2].atan2(d[0].hypot(d[1]).max(1.0)).to_degrees();
-    [pitch.clamp(-80.0, 80.0), d[1].atan2(d[0]).to_degrees()]
+    [
+        fguard::clamp(pitch, -80.0, 80.0),
+        d[1].atan2(d[0]).to_degrees(),
+    ]
 }
 
 #[cfg(test)]

@@ -6,6 +6,7 @@
 use glam::Vec3;
 use vcod_common::clipmap::SURF_SKY;
 use vcod_common::collision::sound_material;
+use vcod_common::fguard;
 use vcod_common::weapon::WeaponDef;
 
 use crate::fx::registry::{ClientRound, EV_UO_BULLET_HIT};
@@ -137,7 +138,7 @@ impl ClientBullets {
                 let want = vectoangles((aim.endpos - start).normalize_or_zero());
                 let turn = |i: usize| {
                     let d = angle_sub(gun[i], want[i]);
-                    angle_sub(gun[i], d.clamp(-ALTFIRE_TURN[i], ALTFIRE_TURN[i]))
+                    angle_sub(gun[i], fguard::clamp(d, -ALTFIRE_TURN[i], ALTFIRE_TURN[i]))
                 };
                 angle_vectors(Vec3::new(turn(0), turn(1), gun[2]))
             }
@@ -232,7 +233,7 @@ mod tests {
     }
 
     fn wall(start: Vec3, end: Vec3, x: f32, entity: u32) -> RoundTrace {
-        let f = ((x - start.x) / (end.x - start.x)).clamp(0.0, 1.0);
+        let f = fguard::clamp((x - start.x) / (end.x - start.x), 0.0, 1.0);
         RoundTrace {
             fraction: f,
             endpos: start + (end - start) * f,

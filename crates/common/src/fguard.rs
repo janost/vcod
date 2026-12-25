@@ -152,7 +152,9 @@ mod tests {
     #[test]
     fn clamp_matches_std_and_survives_crossed_bounds() {
         for v in [-5.0f32, -1.0, 0.0, 0.5, 1.0, 7.0] {
-            assert_eq!(clamp(v, -1.0, 1.0), v.clamp(-1.0, 1.0));
+            #[expect(clippy::disallowed_methods)]
+            let std = v.clamp(-1.0, 1.0);
+            assert_eq!(clamp(v, -1.0, 1.0), std);
         }
         assert_eq!(clamp(0.5, 1.0, -1.0), -1.0);
         assert_eq!(clamp(0.5, f32::NAN, f32::NAN), 0.5);

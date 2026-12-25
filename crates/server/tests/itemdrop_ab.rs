@@ -31,6 +31,7 @@
 //! `main/` is 1.5's) the 1.5b and UO ones; without the paks they return.
 
 use crate::common;
+use vcod_common::fguard;
 use vcod_common::net::Msec;
 
 use std::cell::RefCell;
@@ -152,7 +153,7 @@ impl Patch {
         let c = f64::from(v) / k;
         let u = (c + 1.0) / 2.0;
         let u = if self.negative { -u } else { u };
-        (u * 2_147_483_648.0).round().clamp(0.0, 2_147_483_647.0) as i32
+        fguard::clamp64((u * 2_147_483_648.0).round(), 0.0, 2_147_483_647.0) as i32
     }
 
     /// The range a `k * crandom()` draw lands in, as an inclusive check.
@@ -534,7 +535,7 @@ fn retail_lifts(patch: &Patch, retail: &Run) -> vcod_server::game::host::ItemLif
             .filter(|r| (r.truncate() - floor.truncate()).abs().max_element() <= TOL)
             .map(|r| r.z - floor.z)
             .find(|l| (lo - 0.01..=hi + 0.01).contains(l))
-            .map_or((lo + hi) * 0.5, |l| l.clamp(lo, hi))
+            .map_or((lo + hi) * 0.5, |l| fguard::clamp(l, lo, hi))
     })
 }
 

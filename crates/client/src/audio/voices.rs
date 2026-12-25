@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
+use vcod_common::fguard;
 
 use glam::{Mat3, Vec3};
 
@@ -325,7 +326,7 @@ impl VoiceTable {
             (f, true) => lerp + ms / f as f32,
             (f, false) => lerp - ms / f as f32,
         };
-        self.slave_lerp = Some(next.clamp(0.0, 1.0));
+        self.slave_lerp = Some(fguard::clamp(next, 0.0, 1.0));
     }
 
     pub fn clear(&mut self) -> Vec<VoiceId> {

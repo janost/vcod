@@ -9,6 +9,7 @@ use super::cmds::{CMD_MS, CmdRing};
 use glam::Vec3;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use vcod_common::collision::CollisionWorld;
+use vcod_common::fguard;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
 use vcod_common::net::flags::EF_TELEPORT_BIT;
 use vcod_common::net::msg;
@@ -333,8 +334,8 @@ impl Predictor {
         let t = match self.drawn {
             Some((t, at)) => t + (now_ms - at),
             None => newest - f64::from(CMD_MS),
-        }
-        .clamp(newest - f64::from(2 * CMD_MS), newest);
+        };
+        let t = fguard::clamp64(t, newest - f64::from(2 * CMD_MS), newest);
         self.drawn = Some((t, now_ms));
         let (origin, view_height) = r.sample(t);
         let origin = r.carry(origin, ground, t as i32);
@@ -482,7 +483,11 @@ impl Predictor {
 
     /// The share of the error still drawn at `now_ms`, 1 down to 0.
     fn decay(&self, now_ms: f64) -> f32 {
-        ((ERROR_DECAY_MS - (now_ms - self.error_ms)) / ERROR_DECAY_MS).clamp(0.0, 1.0) as f32
+        fguard::clamp64(
+            (ERROR_DECAY_MS - (now_ms - self.error_ms)) / ERROR_DECAY_MS,
+            0.0,
+            1.0,
+        ) as f32
     }
 }
 

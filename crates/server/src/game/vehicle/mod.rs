@@ -15,6 +15,7 @@ use crate::game::host::{ENTITYNUM_NONE, GameHost};
 use crate::game::slot::ClientSlot;
 use info::{VehicleInfo, VehicleInfos};
 use std::collections::HashMap;
+use vcod_common::fguard;
 use vcod_common::net::flags::SOLID_BMODEL;
 use vcod_common::net::msg::EsField;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
@@ -1415,8 +1416,8 @@ pub fn dismount_spot(
         rr *= k;
         ff *= k;
     }
-    rr = rr.clamp(-side, side);
-    ff = ff.clamp(-len, len);
+    rr = fguard::clamp(rr, -side, side);
+    ff = fguard::clamp(ff, -len, len);
     let (pmins, pmaxs) = (Vec3::from(mins), Vec3::from(maxs));
     let body_at = |p: Vec3| {
         host.clients

@@ -1,6 +1,7 @@
 //! IBSP 59 (CoD 1) loader into a [`MapWorld`]. Layouts:
 //! docs/research/bsp-ibsp59-format.md.
 
+use crate::fguard;
 use anyhow::{Context, Result, anyhow, ensure};
 
 /// The IBSP 59 records are the [`MapWorld`]'s; they stay reachable here.
@@ -869,7 +870,7 @@ pub fn coronas(entities: &str) -> Vec<Corona> {
         }
         let color = b("dl_color").and_then(parse_vec3).unwrap_or([1.0; 3]);
         // clamped, then `_ftol2`'s truncation (0x4dbe2f..0x4dbf15)
-        let byte = |c: f32| (c * 255.0).clamp(0.0, 255.0) as u8;
+        let byte = |c: f32| fguard::clamp(c * 255.0, 0.0, 255.0) as u8;
         out.push(Corona {
             origin: b("origin").and_then(parse_vec3).unwrap_or([0.0; 3]),
             radius: scale * 25.5,

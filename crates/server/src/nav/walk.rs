@@ -2,6 +2,7 @@
 //! parallel map, the gaits and the jump pin.
 
 use super::*;
+use vcod_common::fguard;
 
 thread_local! {
     /// Set on a [`NavJob`]'s thread: its [`par_map`]s leave one core free.
@@ -307,7 +308,7 @@ pub fn drop_move(at: Vec3, v: Vec3, on_ground: bool, to: Vec3) -> (f32, i8) {
     let pace = across / fall;
     if on_ground {
         let key = pace.length() / SPEED_RUN * 127.0;
-        return (heading(across), key.clamp(DROP_KEY, 127.0) as i8);
+        return (heading(across), fguard::clamp(key, DROP_KEY, 127.0) as i8);
     }
     let off = pace - v.truncate();
     (

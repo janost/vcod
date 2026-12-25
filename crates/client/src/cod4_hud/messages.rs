@@ -4,6 +4,7 @@
 use vcod_cod4::hud::MessageWindow;
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_common::fguard;
 
 use super::assets::Loaded;
 use super::text::{MESSAGE_SCALE, text, wrap_message};
@@ -331,9 +332,12 @@ impl Cod4Hud {
         let n = lines.len();
         for (row, line) in lines.iter().enumerate() {
             let age = now - line.at;
-            let a = (age as f32 / FADE_IN_MS[i] as f32)
-                .min((life - age) as f32 / FADE_OUT_MS[i] as f32)
-                .clamp(0.0, 1.0);
+            let a = fguard::clamp(
+                (age as f32 / FADE_IN_MS[i] as f32)
+                    .min((life - age) as f32 / FADE_OUT_MS[i] as f32),
+                0.0,
+                1.0,
+            );
             let step = match w.mode {
                 1 => -((n - 1 - row) as f32),
                 _ => row as f32,

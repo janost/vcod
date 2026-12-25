@@ -6,6 +6,7 @@
 
 use std::collections::VecDeque;
 use std::sync::Arc;
+use vcod_common::fguard;
 
 use glam::Vec3;
 use vcod_cod4::assets::fx::FxTrail;
@@ -45,7 +46,7 @@ impl Falloff {
     /// from `eye`.
     pub fn factor(&self, eye: Vec3, pos: Vec3, normal: Vec3) -> f32 {
         let d = (pos - eye).normalize_or_zero().dot(normal);
-        (d * d * self.parms[0] + self.parms[1]).clamp(0.0, 1.0)
+        fguard::clamp(d * d * self.parms[0] + self.parms[1], 0.0, 1.0)
     }
 
     /// Scales a colour by factor `k`: the colour by `lerp(end, begin, k)`,

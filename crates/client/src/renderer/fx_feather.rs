@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::renderer::gpu_util;
+use vcod_common::fguard;
 use wgpu::util::DeviceExt;
 
 /// retail's clip z of a point `depth` units ahead: the infinite
@@ -18,9 +19,9 @@ fn retail_clip_z(depth: f32) -> f32 {
 /// near-camera term times the pixel shader's depth-gap term.
 fn hlsl_alpha(sprite: f32, scene: f32, feather: f32) -> f32 {
     let tcz = retail_clip_z(sprite) * feather;
-    let near = tcz.clamp(0.0, 1.0);
+    let near = fguard::clamp(tcz, 0.0, 1.0);
     let diff = retail_clip_z(scene) * feather - tcz;
-    near * diff.abs().clamp(0.0, 1.0)
+    near * fguard::clamp(diff.abs(), 0.0, 1.0)
 }
 
 fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {

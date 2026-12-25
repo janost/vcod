@@ -5,6 +5,7 @@
 //! focus steps between items.
 
 use std::time::Instant;
+use vcod_common::fguard;
 
 use vcod_common::ui_menu::{
     FEEDER_ALLMAPS, FEEDER_MODS, FEEDER_MUTELIST, FEEDER_PLAYER_LIST, FEEDER_PLAYER_PROFILES,
@@ -52,8 +53,8 @@ impl Ui {
     /// (docs/research/cod11-front-end.md section 13).
     pub fn mouse_delta(&mut self, dx: f32, dy: f32, shell: &Shell) -> Vec<UiEffect> {
         self.cursor = [
-            (self.cursor[0] + dx).clamp(0.0, 640.0),
-            (self.cursor[1] + dy).clamp(0.0, 480.0),
+            fguard::clamp(self.cursor[0] + dx, 0.0, 640.0),
+            fguard::clamp(self.cursor[1] + dy, 0.0, 480.0),
         ];
         self.cursor_moved(shell)
     }

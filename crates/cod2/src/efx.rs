@@ -5,6 +5,7 @@
 //! engine does. Grammar, sampling and runtime: docs/research/cod2-efx.md.
 
 use std::fmt;
+use vcod_common::fguard;
 
 use anyhow::anyhow;
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
@@ -302,7 +303,7 @@ impl Curve {
         }
         let (t0, t1) = (self.key(i)[0], self.key(i + 1)[0]);
         let f = if t1 > t0 { (t - t0) / (t1 - t0) } else { 0.0 };
-        (i, f.clamp(0.0, 1.0))
+        (i, fguard::clamp(f, 0.0, 1.0))
     }
 
     /// The value at life fraction `t`, linear between the keys either side.

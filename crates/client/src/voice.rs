@@ -15,6 +15,7 @@
 use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_void};
 use std::sync::{Arc, Mutex};
+use vcod_common::fguard;
 
 use vcod_common::net::voice::{self as wire, FRAME_SAMPLES, Talked};
 
@@ -610,7 +611,8 @@ impl Downsample {
                 self.acc += self.step - self.pos;
                 self.pos = 0.0;
                 let v = self.sum / self.n as f32;
-                self.out.push((v.clamp(-1.0, 1.0) * 32767.0) as i16);
+                self.out
+                    .push((fguard::clamp(v, -1.0, 1.0) * 32767.0) as i16);
                 self.sum = 0.0;
                 self.n = 0;
             }
