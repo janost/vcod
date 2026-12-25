@@ -60,7 +60,7 @@ impl Server {
     pub fn drain_console(&mut self, now: Instant) {
         self.core.execs = 0;
         while let Some(text) = self.core.console.pop_front() {
-            let mut lines = console::split_commands(&text).into_iter();
+            let mut lines = vcod_common::text::split_commands(&text).into_iter();
             let Some(line) = lines.next() else {
                 continue;
             };
@@ -886,7 +886,7 @@ mod tests {
         let mut fs = vcod_common::pk3::Pk3Fs::empty();
         fs.overlay(
             "loop.cfg",
-            b"exec loop\nexec loop\nset sv_hostname ran\n".to_vec(),
+            b"exec loop\nexec loop\nset g_password \"open\nset sv_hostname ran\n".to_vec(),
         );
         sv.game.fs = Some(Rc::new(fs));
         for _ in 0..2 {
@@ -897,7 +897,7 @@ mod tests {
             let text = sv.game.redirect.take().unwrap().finish().concat();
             assert_eq!(text.matches("execing loop").count(), 64, "{text}");
             assert_eq!(text.matches("exec loop: skipped").count(), 1, "{text}");
-            assert_eq!(sv.game.cfg.hostname, "ran");
+            assert_eq!(sv.game.cfg.hostname, "ran", "the line after an open quote");
             assert_eq!(sv.game.sv_map_rotation, "after");
             assert!(sv.core.console.is_empty());
         }

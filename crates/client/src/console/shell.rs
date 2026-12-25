@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use vcod_common::game::Game;
 use vcod_common::localize::Localized;
 use vcod_common::net::{self, Userinfo};
-use vcod_common::text::{atoi_msvc, cvar_float, with_ascii_lowercase};
+use vcod_common::text::{atoi_msvc, cvar_float, split_commands, with_ascii_lowercase};
 
 use crate::play::input::Action;
 
@@ -1569,8 +1569,7 @@ impl Shell {
         }
     }
 
-    /// Runs `text`: commands split on `;` and newlines outside quotes, as
-    /// `Cbuf_Execute` does. An `exec` stops the run: the commands after it
+    /// Runs `text`, split by [`split_commands`]. An `exec` stops the run: the commands after it
     /// come back as [`Effect::Then`], for the caller to run after the file.
     pub fn execute(&mut self, text: &str) -> Vec<Effect> {
         self.execute_as(text, Origin::Console)
@@ -2327,30 +2326,6 @@ pub fn bare(s: &str) -> String {
         .collect()
 }
 
-/// Splits on `;` and newlines outside quotes, as `Cbuf_Execute` does.
-pub fn split_commands(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut quoted = false;
-    for c in text.chars() {
-        match c {
-            '"' => {
-                quoted = !quoted;
-                cur.push(c);
-            }
-            ';' if !quoted => out.push(std::mem::take(&mut cur)),
-            '\n' | '\r' => {
-                quoted = false;
-                out.push(std::mem::take(&mut cur));
-            }
-            _ => cur.push(c),
-        }
-    }
-    out.push(cur);
-    out.retain(|l| !l.trim().is_empty());
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2819,14 +2794,6 @@ mod tests {
         ] {
             assert_eq!(s.execute(line), [Effect::Forward(sent.into())]);
         }
-    }
-
-    #[test]
-    fn semicolons_split_outside_quotes() {
-        assert_eq!(
-            split_commands("bind k \"a; b\"; echo x\nquit"),
-            ["bind k \"a; b\"", " echo x", "quit"]
-        );
     }
 
     #[test]

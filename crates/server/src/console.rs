@@ -232,33 +232,6 @@ impl Command {
     }
 }
 
-/// `Cbuf_Execute`'s split of a buffered line: `;` and newlines end a
-/// command outside double quotes. Empty commands are dropped.
-pub fn split_commands(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut quoted = false;
-    for c in text.chars() {
-        match c {
-            '"' => {
-                quoted = !quoted;
-                cur.push(c);
-            }
-            ';' | '\n' | '\r' if !quoted => {
-                if !cur.trim().is_empty() {
-                    out.push(std::mem::take(&mut cur));
-                }
-                cur.clear();
-            }
-            _ => cur.push(c),
-        }
-    }
-    if !cur.trim().is_empty() {
-        out.push(cur);
-    }
-    out
-}
-
 /// `Info_Print`: one line per pair, the key padded to 20 columns and not
 /// cut when longer.
 pub fn info_print(info: &str) -> String {
@@ -504,15 +477,6 @@ mod tests {
             row(Ping::Zombie, "", 1550),
             "  0     0 ZMBI                    1550 127.0.0.1:-17522      12038 25000\n"
         );
-    }
-
-    #[test]
-    fn a_buffered_line_splits_on_semicolons_outside_quotes() {
-        assert_eq!(
-            split_commands("g_gametype dm; map_restart"),
-            ["g_gametype dm", " map_restart"]
-        );
-        assert_eq!(split_commands("say \"a;b\";;"), ["say \"a;b\""]);
     }
 
     #[test]

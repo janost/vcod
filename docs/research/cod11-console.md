@@ -499,6 +499,16 @@ it (the call at `0x4283b8`), and only then runs it through
 `Cmd_ExecuteString` (`0x428a80`, called at `0x4283c5`). VERIFIED (the
 instructions).
 
+The scan is the same in every game and starts afresh for each command, so a
+quote left open ends with its line and the next line runs. Each `"` turns
+the quoted state over, a `\"` too: in CoD2 and CoD4 the `;` in
+`bind f "say \"a;b\""` splits the bind. VERIFIED (the instructions): the
+servers 1.1d `0x805aaa9..0x805aac4`, 1.5b `0x805fd92..0x805fdca`, UO 1.51b
+`0x805fbc6..0x805fbfe`, CoD2 1.3 `0x805feff..0x805ff59` and CoD4 1.7
+`0x81119f8..0x8111a20`, and the clients `CoD2MP_s.exe`
+`0x420c60..0x420c83` and `iw3mp.exe` `0x4f9000..0x4f901d`. vcod:
+`text::split_commands`.
+
 `Cmd_Exec_f` (`0x428410`) reads the file, prints `execing %s` (`0x5649b4`)
 and hands the text to `Cbuf_InsertText` (`0x428200`, called at
 `0x4284d7`), which shifts what is left of `cmd_text` up by the file's

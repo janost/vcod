@@ -689,7 +689,7 @@ impl Cod4Server {
                     out.print(&line);
                 } else {
                     let text = self.game.cvars().get(arg(1));
-                    self.core.inserted = crate::console::split_commands(text);
+                    self.core.inserted = vcod_common::text::split_commands(text);
                 }
             }
             // Holds the rest of the buffer a frame.
@@ -1042,10 +1042,7 @@ impl Cod4Server {
             },
         };
         let text = String::from_utf8_lossy(&text).into_owned();
-        self.core.inserted = text
-            .lines()
-            .flat_map(crate::console::split_commands)
-            .collect();
+        self.core.inserted = vcod_common::text::split_commands(&text);
     }
 
     /// A rawfile of the loaded zones by name, the zone loaded last first.

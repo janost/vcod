@@ -48,6 +48,22 @@ pub fn atoi_msvc(s: &str) -> i32 {
     if neg { n.wrapping_neg() } else { n }
 }
 
+/// `Cbuf_Execute`'s split (cod11-console.md 10), the same in every game: a
+/// `;` outside quotes ends a command, a newline always. Empty commands are
+/// dropped.
+pub fn split_commands(text: &str) -> Vec<String> {
+    let mut quoted = false;
+    text.split(|c| {
+        quoted ^= c == '"';
+        let end = matches!(c, '\n' | '\r') || (c == ';' && !quoted);
+        quoted &= !end;
+        end
+    })
+    .filter(|l| !l.trim().is_empty())
+    .map(str::to_string)
+    .collect()
+}
+
 /// How many letters to insert, drop or change to get from `a` to `b`,
 /// ASCII case folded.
 pub fn edit_distance(a: &str, b: &str) -> usize {
@@ -201,6 +217,15 @@ mod tests {
             escape_controls("plain é"),
             std::borrow::Cow::Borrowed("plain é")
         ));
+    }
+
+    #[test]
+    fn semicolons_outside_quotes_and_every_newline_split() {
+        assert_eq!(
+            split_commands("bind k \"a; b\"; echo x\nquit;;"),
+            ["bind k \"a; b\"", " echo x", "quit"]
+        );
+        assert_eq!(split_commands("say \"a\nb; c"), ["say \"a", "b", " c"]);
     }
 
     #[test]
