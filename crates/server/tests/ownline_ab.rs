@@ -1,6 +1,6 @@
 //! Whether a gunner's round meets his own body, against retail 1.1d
 //! (`client-probes/probe_ownline.gsc` on mp_carentan, `tools/run_probe.sh`;
-//! capture in `fixtures/ownline/`, recipe in the client probes' README):
+//! capture in `fixtures/ownline/`, recipe in the script's header):
 //! one gunner sweeps mp_carentan's gun over both arcs with the trigger held
 //! (cod11-turrets.md 6.3).
 //!

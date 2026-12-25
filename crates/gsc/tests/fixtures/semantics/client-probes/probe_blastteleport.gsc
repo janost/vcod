@@ -1,10 +1,11 @@
 //	Whether `TeleportPlayer` files a released gunner at the head of his
-//	area-tree node, which is the order the next radiusDamage walks
-//	(combat doc 14.7). probe_blastorder's four players and blast; then
-//	slot 1, standing across the split, is mounted on mp_carentan's gun at
-//	(1712 1830 8) through `useby`, a blast runs with him at the gun, the
-//	gun is deleted (`G_FreeTurret`'s release teleports him back to where he
-//	mounted) and a last blast runs. Recipe: README.md, "probe_blastteleport".
+//	area-tree node, which is the order the next radiusDamage walks (combat
+//	doc 14.7). probe_blastorder's four players and blast; then slot 1,
+//	standing across the split, is mounted on mp_carentan's gun at (1712 1830
+//	8) through `useby`, a blast runs with him at the gun, the gun is deleted
+//	(`G_FreeTurret`'s release teleports him back to where he mounted) and a
+//	last blast runs. Run: probe_bomb's, with PROBE_SECS=75 and --probe-secs
+//	62.
 
 main()
 {

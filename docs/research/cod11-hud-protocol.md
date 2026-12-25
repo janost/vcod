@@ -2400,8 +2400,7 @@ later: slot 0's end frame runs before slot 1 copies its playerstate into
 its entity. The field read 0 while slot 1 was axis, came back with it on
 allies, stayed through a `suicide()` that left slot 1 `playing` (`pm_type`
 0), went to 0 a frame after its `sessionstate` became `dead` (`pm_type` 6),
-and stayed 0 with it a spectator. The raw lines are in the probe README's
-recipe; the packings are `crates/server/src/compass.rs`'s test.
+and stayed 0 with it a spectator. The packings are `crates/server/src/compass.rs`'s test.
 
 VERIFIED, the cgame's read (`0x30013646`..`0x300137a5`): a non-zero
 `+0x3c0` stamps slot `info & 0x3f`, decodes each offset as `field * 4 -

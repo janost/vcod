@@ -2,9 +2,10 @@
 //	placement on mp_carentan with the speed and gravity changed.
 //	probe_gravity N sets g_gravity once the level has loaded (SP_worldspawn
 //	writes the map's gravity or 800 over any +set). probe_maxspeed N sets
-//	each allied player's maxspeed at his placement (1.5 and UO only: 1.1
-//	has no such field and reads g_speed, which +set g_speed sets). Run by
-//	tools/run_probe.sh with a --save-slope --probe-moves client.
+//	each allied player's maxspeed at his placement (1.5 and UO only: 1.1 has
+//	no such field and reads g_speed, which +set g_speed sets). Run:
+//	PROBE_SECS=110, 10 s later the client the fixture header names,
+//	--probe-secs 95.
 
 main()
 {

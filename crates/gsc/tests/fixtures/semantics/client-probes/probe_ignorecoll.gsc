@@ -2,14 +2,15 @@
 //	(cod15-protocol-diff.md, `getAttachIgnoreCollision`): one plain
 //	`--net-probe` client is spawned facing +x on mp_carentan with the
 //	airborne body, `xmodel/basehead_01` and `xmodel/USAirborneHelmet`, the
-//	only parts with hit boxes above the shoulders being those two
-//	attachments (cod11-combat.md 3.1, 3.6). Six phases re-attach them with
-//	the flag off and on in turn, the head alternating with
-//	`xmodel/basehead2_02` so each phase's model list differs from the last
-//	but "unflagged", which repeats "both"'s list without the flags; each runs level bulletTraces with
-//	hitCharacters across the head, 64 units either side of the origin
-//	along x, rows a unit apart from 50 to 75 up and columns at y -3, 0 and
-//	3. See this directory's README.md, "probe_ignorecoll".
+//	only parts with hit boxes above the shoulders being those two attachments
+//	(cod11-combat.md 3.1, 3.6). Six phases re-attach them with the flag off
+//	and on in turn, the head alternating with `xmodel/basehead2_02` so each
+//	phase's model list differs from the last but "unflagged", which repeats
+//	"both"'s list without the flags; each runs level bulletTraces with
+//	hitCharacters across the head, 64 units either side of the origin along
+//	x, rows a unit apart from 50 to 75 up and columns at y -3, 0 and 3. Run:
+//	PROBE_SECS=26, mp_carentan (UO: mp_uo_carentan). 6 s later one client,
+//	--probe-secs 16.
 
 main()
 {

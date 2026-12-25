@@ -13,6 +13,9 @@
 //	On the wire: `o codtheme`, `q 0.200000 3000`, `q 1.000000 2000`,
 //	`p 10000`, `q 0.000000 2000`, `q 1.000000 0`, each `q` with retail's
 //	trailing newline.
+//
+//	Run: SECS=60, mp_carentan; one client, --probe-team allies --probe-secs
+//	50, whose `JOIN cmd:` lines are the wire half.
 
 main()
 {

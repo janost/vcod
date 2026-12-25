@@ -3,7 +3,7 @@
 # 2026-11-16 on mp_carentan, g_gametype probe_spawnbody (dm), stock paks.
 # Clients: 0 the host and 1 the spawner, both `--net-probe --probe-uo-weapon
 # direct --probe-team allies`, the host joined 4 s before the spawner. Recipe in
-# client-probes/README.md, probe_spawnbody, with PROBE_SECS=105, +set probe_moved 1
+# client-probes/probe_spawnbody.gsc, with PROBE_SECS=105, +set probe_moved 1
 # and --probe-secs 94 and 90.
 PROBE pair 12950 0 1
 PROBE host 15950 0 1132 0 -376 0 -151 -0.641388

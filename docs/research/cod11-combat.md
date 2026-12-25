@@ -2007,8 +2007,8 @@ runs' kill phases, where the target's 1 health runs out on the first leg: 14
 rounds came back to the shooter (11 on 1.1d, 1 on 1.5b, 2 on UO) and every one
 ended on him or past him, none on the target again.
 
-Measured on retail: `client-probes/probe_passthru` (its section
-in that directory's README) on mp_carentan stood two `--probe-target` clients
+Measured on retail: `client-probes/probe_passthru` (recipe
+in its header) on mp_carentan stood two `--probe-target` clients
 100 units apart on one line and a `--save-hit --probe-sweep` shooter with the
 carbine (`damage` 45) 200 units in front of the first, and logged every damage
 callback with the frame's time ahead of `dm.gsc`'s own. VERIFIED, that log:
@@ -2045,8 +2045,8 @@ to the shooter a second time, which killed a bot that retail leaves alive
 VERIFIED, `probe_ownround` against ours: 8 of 24 phases come back on 1.1 and
 7 on UO, and no kill phase hits the target twice.
 
-Glass, measured on retail: `client-probes/probe_glass` (its
-section in that directory's README) on mp_depot stood a `--probe-target`
+Glass, measured on retail: `client-probes/probe_glass` (recipe
+in its header) on mp_depot stood a `--probe-target`
 client 76 units behind the pane brush at x -772..-764 (lump 4 brush 434,
 material `glass@window2a` 0x8000010) and a `--save-hit --probe-sweep`
 shooter 16 units in front of it, with the enfield (`damage` 120,
@@ -2337,7 +2337,7 @@ units from a resting frag, between it and both players (at 96 and about
 two for 88 and 7.
 
 VERIFIED, retail `bulletTrace` along the same segments on 1.1d and 1.5b
-(`client-probes/probe_patchseams`): the two servers stop a
+(`patch/mp_carentan-seams.txt`): the two servers stop a
 round on a curved patch at different points of its facet seams, because
 1.5b's and UO's engine build rounds where 1.1d's does not. A round on a
 1.5 or UO server clips patches and terrain in that build's arithmetic
@@ -4053,9 +4053,7 @@ method (`0x45358`, entry 26 of `player_methods` at `0x733dc`, per
   copies the string in, so weapon 0's name is `"none"`.
 - VERIFIED, run: retail logs both the same way. `probe_blastbody`'s
   `suicide()` on an sd player logged
-  `K;0;allies;vcod;0;allies;vcod;none;100000;MOD_SUICIDE;none`
-  (`crates/gsc/tests/fixtures/semantics/client-probes/README.md`,
-  `probe_bomb and probe_blastbody`). The `probe_glass` run, whose
+  `K;0;allies;vcod;0;allies;vcod;none;100000;MOD_SUICIDE;none`. The `probe_glass` run, whose
   `--probe-target` sends `kill` every 45 s, logged
   `K;0;;vcod;0;;vcod;none;100000;MOD_SUICIDE;none` at 0:22 and 1:07.
 
@@ -4067,7 +4065,7 @@ list above) and `ClientEndFrame` writes 6 only off `sessionState == 1`
 beside it (5.4 below). INFERRED, off those stores: a killed callback that
 leaves `sessionstate` at `playing` leaves a body at health 0 that the end
 frame treats as alive. VERIFIED live, `client-probes/probe_suicide` on
-retail mp_harbor (recipe in that directory's README): after
+retail mp_harbor (recipe in its header): after
 `suicide()` slot 1's own `pm_type` stayed 0 and its `viewHeightCurrent` 60,
 and slot 0's snapshot kept carrying slot 1, `eFlags` unchanged, for the
 3 s the session stayed `playing`; the frame the script wrote `dead`,
@@ -7566,8 +7564,8 @@ reads `aimSpreadScale` 94.00 again, its ring `EV_PAIN` (187).
 
 Two client probes, run against the retail 1.1d server and against
 `vcod-server` with four `--net-probe --probe-team` clients each (allies, axis,
-allies, axis), `sd` rules on mp_carentan. The recipe and the raw lines are in
-`crates/gsc/tests/fixtures/semantics/client-probes/README.md`.
+allies, axis), `sd` rules on mp_carentan. The recipes are in the
+probes' headers.
 
 `probe_bomb` puts the charge where the committed plant capture's `getPlant`
 put it, `(-176.8, 2473.1, -22.96)`, on the plate of the flak88 script model
@@ -7685,7 +7683,7 @@ does not die again.
 
 Measured. VERIFIED, `client-probes/probe_blastloop` on retail,
 four clients under sd on mp_carentan, the damage callback wrapped to log
-each victim (rows in that directory's README):
+each victim:
 
 | blast | victims, in call order, `iDamage` and health before |
 |---|---|
@@ -7719,7 +7717,7 @@ What a callback does to the rest of its own walk. VERIFIED,
 on mp_carentan at 1000 health set down at `probe_blastorder`'s first three
 spots (walk order 1, 0, 2), flat-20 blasts from `(-176.8, 2473.1, 7)`, the
 damage callback wrapped so the first victim of each walk does one thing
-before it returns (rows in that directory's README):
+before it returns:
 
 | row | the first victim's callback | walk |
 |---|---|---|
@@ -9366,7 +9364,7 @@ does not; nothing is drawn or aimed in those frames.
 #### 15.7.1 Measured: a retail client's cmds around a hip shot
 
 **The capture.** VERIFIED (a live capture), `retail-client-2026-11-24/1-kick`
-(`client.log`, `analysis.txt`; `docs/dev/retail.md`, "Kick"): a retail 1.1
+(`client.log`, `analysis.txt`; `docs/dev/retail.md`, "Retail client captures"): a retail 1.1
 `CoDMP.exe` under Wine fired 12 `m1carbine_mp` hip shots on mp_carentan
 under `probe_rc_kick`, mouse untouched, at uncapped frames: 21503 cmds,
 frame median 1 ms, one cmd a frame. Ten shots had the view still for the
@@ -9667,7 +9665,7 @@ where.
   cod11-turrets.md 13.10.
 
 VERIFIED, two runs against ours, the `probe_passthru` recipe
-of `client-probes/README.md` with one `--probe-target --probe-team axis` and
+with one `--probe-target --probe-team axis` and
 one `--save-hit --probe-sweep --probe-team allies` shooter, `vcod-server
 mp_carentan --gametype-script .../probe_passthru.gsc --set probe_teleport=1`,
 eight bullet deaths, each off two head hits of 67: every death frame ends its

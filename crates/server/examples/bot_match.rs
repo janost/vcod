@@ -3171,7 +3171,8 @@ impl Falls {
             .extend(start.or(died).map(|at| (at, start.is_some())));
     }
 
-    /// One line a fall, read by `tmp/mg/measure.py` into `falls.tsv`.
+    /// One line a fall: where it began (`start`), or where the body died
+    /// when that is not on record (`death`).
     fn print(&self, map: &str, seed: u64) {
         for ([x, y, z], start) in &self.spots {
             let kind = if *start { "start" } else { "death" };
@@ -3888,8 +3889,6 @@ fn main() {
             a
         });
         m.falls.print(&m.map, m.seed);
-        // The same for the contact clocks, into `clocks.tsv`; the count line
-        // marks a binary that counts them.
         println!("{} seed {}: clocks {}", m.map, m.seed, m.clocks.len());
         println!("{} seed {}: edge flips {}", m.map, m.seed, m.edge_flips);
         for (tank, at) in &m.clocks {

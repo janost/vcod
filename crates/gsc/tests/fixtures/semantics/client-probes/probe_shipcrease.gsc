@@ -1,9 +1,9 @@
 //	Whether a body at rest in mp_ship's shelf corners at x 5375.1 runs free.
-//	Under
-//	probe_teleport 1 it respawns every allied player at each corner, at
-//	rest, 3 s apart, and logs the origin every frame for 2 s. Run by
-//	tools/run_probe.sh with a --probe-fall --probe-team allies client
-//	walking at a yaw with --probe-fall-walk.
+//	Under probe_teleport 1 it respawns every allied player at each corner, at
+//	rest, 3 s apart, and logs the origin every frame for 2 s. Run:
+//	PROBE_SECS=32, mp_ship +set probe_teleport 1. 9 s later --probe-team
+//	allies --probe-fall --probe-fall-walk <140, 200 or 225> --probe-secs 22.
+//	cod11-player-clip.md 14 reads the runs.
 
 main()
 {

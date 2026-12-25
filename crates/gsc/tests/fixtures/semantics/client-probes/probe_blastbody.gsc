@@ -3,6 +3,10 @@
 //	blast in the open, the other two are parked out of range. After the two
 //	first blasts the front one is turned through eight yaws, one blast each,
 //	and last it is killed, so the ninth blast is behind its corpse.
+//
+//	Run: probe_bomb's, with PROBE_SECS=120 and --probe-secs 110. The
+//	setPlayerAngles did not land on every row: read a row by the yaw it logs
+//	(cod11-combat.md 14.4).
 
 main()
 {

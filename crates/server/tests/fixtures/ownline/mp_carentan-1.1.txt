@@ -1,4 +1,4 @@
-# client-probes/probe_ownline on retail 1.1d, mp_carentan, 2026-11-15: one --probe-uo-weapon direct allied client (recipe in the client probes' README). 341 of his snapshots carry EF_FIRING with the gun (eFlags 0xc410).
+# client-probes/probe_ownline on retail 1.1d, mp_carentan, 2026-11-15: one --probe-uo-weapon direct allied client (recipe in the script's header). 341 of his snapshots carry EF_FIRING with the gun (eFlags 0xc410).
 # Then the client's SPAWNED and CMDS lines (its stdout), prefixed gunner.
 PROBE gun 298 (1712.00, 1830.00, 8.00) (0.00, 229.00, 0.00)
 PROBE player 0 8950

@@ -1,10 +1,10 @@
-//	What `G_GetNonPVSFriendlyInfo` packs into `iCompassFriendInfo`. Needs
-//	two `--net-probe --probe-compass` clients: slot 0 stands at a spawn as
-//	the viewer, slot 1 is its allied teammate and is moved about. Each
-//	`PROBE step` line says where slot 1 is and what it is; the viewer's
-//	`COMPASS` lines are the measurement (`probe_wander_slot0 1` swaps the
-//	two). See this directory's README.md,
-//	"probe_compass".
+//	What `G_GetNonPVSFriendlyInfo` packs into `iCompassFriendInfo`. Needs two
+//	`--net-probe --probe-compass` clients: slot 0 stands at a spawn as the
+//	viewer, slot 1 is its allied teammate and is moved about. Each `PROBE
+//	step` line says where slot 1 is and what it is; the viewer's `COMPASS`
+//	lines are the measurement (`probe_wander_slot0 1` swaps the two). Run:
+//	PROBE_SECS=75, mp_harbor; the two clients 2 s apart, --probe-secs 62 and
+//	60.
 
 main()
 {

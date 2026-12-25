@@ -2,8 +2,10 @@
 //	G_Say's speaker and recipient rules treat a dead, zero-health or
 //	spectating speaker. Needs two plain `--net-probe` clients: slot 0 speaks
 //	as allies, slot 1 listens as axis. Each `PROBE step` line names the
-//	`h`/`i` lines the two probes' `CHAT` output should hold; see this
-//	directory's README.md, "probe_say".
+//	`h`/`i` lines the two probes' `CHAT` output should hold; cod11-chat.md
+//	2.1 has them. Run: PROBE_SECS=60, mp_carentan. The first client is slot
+//	0, --probe-secs 45 --probe-say "0.5:say first hello"; 2 s later the
+//	second, --probe-secs 43 --probe-say "0.5:say second hello".
 
 main()
 {

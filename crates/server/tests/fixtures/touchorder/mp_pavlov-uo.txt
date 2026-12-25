@@ -1,5 +1,5 @@
-# retail UO 1.51b, 2026-10-20: client-probes/probe_touchorder on mp_pavlov (recipe in that
-# directory's README.md, COD_VERSION=uo), probe client --probe-team allies --mod-dir uo;
+# retail UO 1.51b, 2026-10-20: client-probes/probe_touchorder on mp_pavlov (recipe in its
+# header, COD_VERSION=uo), probe client --probe-team allies --mod-dir uo;
 # the games_mp.log PROBE lines.
 PROBE spawned item a 77 (-10928.50, 12051.00, -29.08)
 PROBE spawned item b 78 (-10936.50, 12059.00, -29.51)

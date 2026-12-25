@@ -17,6 +17,8 @@
 //	PROBE rocket <origin> / PROBE nade <origin>
 //
 //	crates/server/tests/dmgtrig_ab.rs holds retail's lines.
+//
+//	Run: SECS=75, 6 s later the client, --probe-secs 62.
 
 main()
 {

@@ -9,6 +9,9 @@
 //	slides) and the intermission. cod11-player-clip.md 1.1.
 //	+set probe_suicide_wait <s> moves the suicide (14 s after the respawn by
 //	default); 10.5 kills 1.5b's body inside the stance timer (pm_time).
+//
+//	Run: PROBE_SECS=100, 10 s later the client the fixture header names,
+//	--probe-secs 80.
 
 main()
 {
