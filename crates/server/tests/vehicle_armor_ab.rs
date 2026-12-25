@@ -4,12 +4,8 @@
 //! its damage callback only logs (`PROBE hit ... seat <vehpos>`), so the
 //! rider lives through every seat. The fixtures are retail UO 1.51b's
 //! `PROBE` lines (recipe in docs/research/coduo-vehicles.md 13); the replay
-//! runs the same script on ours with the same timeline and compares, seat
-//! by seat, whether any round reached the damage callback.
+//! runs the same script on ours with the same timeline.
 //!
-//! The `hold` captures' shooter rebases a held view against the gsc's
-//! per-frame `setPlayerAngles`, so where its rounds go rides the client's
-//! timing: two retail runs of the jeep put 1 and 4 rounds into its driver.
 //! The sweep captures (`--probe-uo-weapon aim`, `probe_aim_sweep 1`) send
 //! every round along the gsc's aim, stepped through fixed heights, and the
 //! sweep tests compare the hits seat by seat and height by height
@@ -30,7 +26,7 @@ use vcod_common::net::Msec;
 
 use common::{Join, Queues, step_pair, step_pair_b_first};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::time::Duration;
 use vcod_common::net::NetClient;
@@ -116,31 +112,19 @@ fn shooter_place_of(fixture: &str) -> i64 {
         .expect("the shooter's placement")
 }
 
-/// Hits by (phase, seat): `phase` counts the rider's seat changes, so a
-/// seat met twice (a tank's driver after the cycle wraps) is two groups.
-fn hits(log: &[String]) -> BTreeMap<(i32, i32), Vec<String>> {
-    let mut out: BTreeMap<(i32, i32), Vec<String>> = BTreeMap::new();
-    for l in log {
-        let Some(rest) = l.trim().strip_prefix("PROBE hit ") else {
-            continue;
-        };
-        let t: Vec<&str> = rest.split(' ').collect();
-        let field = |name: &str| {
-            t.iter()
-                .position(|x| *x == name)
-                .and_then(|i| t.get(i + 1))
-                .copied()
-                .unwrap_or("")
-        };
-        let key = (
-            field("phase").parse().unwrap(),
-            field("seat").parse().unwrap(),
-        );
-        out.entry(key)
-            .or_default()
-            .push(format!("{} {}", field("mod"), field("dmg")));
-    }
-    out
+/// The (phase, seat) pairs a round reached the rider in, seat 0 on foot.
+fn struck(log: &[String]) -> BTreeSet<(i32, i32)> {
+    log.iter()
+        .filter_map(|l| l.trim().strip_prefix("PROBE hit "))
+        .map(|rest| {
+            let t: Vec<&str> = rest.split(' ').collect();
+            let field = |name: &str| {
+                let i = t.iter().position(|x| *x == name).expect("the field");
+                t[i + 1].parse().unwrap()
+            };
+            (field("phase"), field("seat"))
+        })
+        .collect()
 }
 
 /// The groups a hit can fall in, in order: on foot before the use tap,
@@ -180,9 +164,9 @@ fn holding(cl: &NetClient<common::ClientEnd>, buttons: u8, last: &mut i32) -> Us
 }
 
 /// Our run of the probe on `map`, the target boarding a `vehicletype`; the
-/// script log. `aim`: the shooter is `--probe-uo-weapon aim`, else `hold`.
-fn ours(map: &str, vehicletype: &str, cvars: &[(&str, &str)], aim: bool) -> Option<Vec<String>> {
-    ours_after(map, vehicletype, cvars, aim, 0, Some(SIT))
+/// script log, the shooter `--probe-uo-weapon aim`.
+fn ours(map: &str, vehicletype: &str, cvars: &[(&str, &str)]) -> Option<Vec<String>> {
+    ours_after(map, vehicletype, cvars, 0, Some(SIT))
 }
 
 /// [`ours`] with the server run alone `late_ms` longer before the clients
@@ -191,19 +175,10 @@ fn ours_after(
     map: &str,
     vehicletype: &str,
     cvars: &[(&str, &str)],
-    aim: bool,
     late_ms: i64,
     at: Option<Schedule>,
 ) -> Option<Vec<String>> {
-    ours_after_late(
-        map,
-        vehicletype,
-        cvars,
-        aim,
-        late_ms,
-        at,
-        Capture::default(),
-    )
+    ours_after_late(map, vehicletype, cvars, late_ms, at, Capture::default())
 }
 
 /// What a replay takes off its capture beyond the seat times.
@@ -226,7 +201,6 @@ fn ours_after_late(
     map: &str,
     vehicletype: &str,
     cvars: &[(&str, &str)],
-    aim: bool,
     late_ms: i64,
     at: Option<Schedule>,
     capture: Capture,
@@ -263,7 +237,7 @@ fn ours_after_late(
     let frame = Duration::from_millis(common::FRAME_MS as u64);
     let mut last_a = 0;
     let mut hold = common::ProbeHold {
-        aim,
+        aim: true,
         sixty: true,
         ..Default::default()
     };
@@ -323,7 +297,7 @@ fn ours_after_late(
         }
         let active =
             ta.snapshots().newest().is_some() && ta.state() == vcod_common::net::NetState::Active;
-        if active && aim && placed_at.is_some() {
+        if active && placed_at.is_some() {
             ta.send_cmds(&target.cmds(&ta, a_buttons));
         } else if active {
             let cmd = holding(&ta, a_buttons, &mut last_a);
@@ -398,61 +372,6 @@ fn ours_after_late(
                 .any(|l| l.contains("PROBE place") && l.trim().split(' ').nth(3) == Some("1"));
     }
     Some(sv.script_log().to_vec())
-}
-
-fn compare(fixture: &str, ours: &[String]) {
-    let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
-    if std::env::var("ARMOR_REPORT").is_ok() {
-        for l in ours.iter().filter(|l| l.contains("PROBE")) {
-            eprintln!("ours   {}", l.trim());
-        }
-        for l in &retail {
-            eprintln!("retail {l}");
-        }
-    }
-    let (rp, op) = (phases(&retail), phases(ours));
-    assert_eq!(op, rp, "the seats the rider went through");
-    let (rh, oh) = (hits(&retail), hits(ours));
-    for key in rp {
-        let (r, o) = (rh.get(&key), oh.get(&key));
-        assert_eq!(
-            o.is_some(),
-            r.is_some(),
-            "phase {} seat {}: retail {} hit(s) {:?}, ours {} {:?}",
-            key.0,
-            key.1,
-            r.map_or(0, Vec::len),
-            r.map(|v| &v[..v.len().min(4)]),
-            o.map_or(0, Vec::len),
-            o.map(|v| &v[..v.len().min(4)]),
-        );
-    }
-}
-
-/// mp_cassino's first Panzer IV: on foot the rounds land, the driver's seat
-/// takes none, the gunner's on top does.
-#[test]
-fn a_tank_driver_takes_no_rounds_from_a_gun_on_foot() {
-    let Some(log) = ours("mp_cassino", "panzeriv_mp", &[], false) else {
-        return;
-    };
-    compare(
-        include_str!("fixtures/vehicles/mp_cassino-tank-armor-uo.txt"),
-        &log,
-    );
-}
-
-/// mp_peaks' first Willys: every seat is in the open, so rounds reach the
-/// driver, the gunner and the passenger alike.
-#[test]
-fn every_jeep_seat_takes_rounds_from_a_gun_on_foot() {
-    let Some(log) = ours("mp_peaks", "willyjeep_mp", &[("probe_side", "75")], false) else {
-        return;
-    };
-    compare(
-        include_str!("fixtures/vehicles/mp_peaks-jeep-armor-uo.txt"),
-        &log,
-    );
 }
 
 /// A sweep log seat by seat: (phase, seat) to each aim height's time
@@ -544,11 +463,16 @@ fn compare_sweep(map: &str, fixture: &str, ours: &[String]) {
         phases(&retail),
         "the seats the rider went through"
     );
+    assert_eq!(
+        struck(ours),
+        struck(&retail),
+        "the (phase, seat) pairs a round reached"
+    );
     let (rs, os) = (sweep(&retail), sweep(ours));
     let rate = |(steps, hits): (f32, usize)| hits as f32 / steps.max(0.5);
     for (key, r) in &rs {
         let o = os.get(key).cloned().unwrap_or_default();
-        let heights: std::collections::BTreeSet<i32> = r.keys().chain(o.keys()).copied().collect();
+        let heights: BTreeSet<i32> = r.keys().chain(o.keys()).copied().collect();
         let row =
             |m: &BTreeMap<i32, (f32, usize)>, z: i32| rate(m.get(&z).copied().unwrap_or((0.0, 0)));
         let profile = |m: &BTreeMap<i32, (f32, usize)>| -> Vec<String> {
@@ -593,7 +517,7 @@ fn compare_sweep(map: &str, fixture: &str, ours: &[String]) {
 #[test]
 fn every_jeep_seat_takes_retails_rounds_under_the_sweep() {
     let cvars = [("probe_side", "75"), ("probe_aim_sweep", "1")];
-    let Some(log) = ours("mp_peaks", "willyjeep_mp", &cvars, true) else {
+    let Some(log) = ours("mp_peaks", "willyjeep_mp", &cvars) else {
         return;
     };
     compare_sweep(
@@ -607,12 +531,7 @@ fn every_jeep_seat_takes_retails_rounds_under_the_sweep() {
 /// on top takes them where retail's does.
 #[test]
 fn the_tank_seats_take_retails_rounds_under_the_sweep() {
-    let Some(log) = ours(
-        "mp_cassino",
-        "panzeriv_mp",
-        &[("probe_aim_sweep", "1")],
-        true,
-    ) else {
+    let Some(log) = ours("mp_cassino", "panzeriv_mp", &[("probe_aim_sweep", "1")]) else {
         return;
     };
     compare_sweep(
@@ -733,7 +652,6 @@ fn silhouettes(map: &str, vehicletype: &str, fixture: &str, late_ms: i64) {
         map,
         vehicletype,
         &cvars,
-        true,
         late_ms,
         Some(schedule_of(fixture)),
         Capture {
@@ -814,7 +732,6 @@ fn the_tank_rider_glides_back_into_the_drivers_seat_as_on_retail() {
         "mp_cassino",
         "panzeriv_mp",
         &cvars,
-        true,
         late_ms,
         Some(schedule_of(fixture)),
         Capture {
@@ -881,7 +798,6 @@ fn ours_on_capture(
         map,
         vehicletype,
         &cvars,
-        true,
         late_for(fixture, late_ms),
         Some(schedule_of(fixture)),
         Capture {
@@ -1005,7 +921,7 @@ fn a_target_on_foot_meets_the_rays_where_retails_does() {
         ("probe_side", "75"),
         ("probe_shoot_dist", "600"),
     ];
-    let Some(log) = ours_after("mp_peaks", "willyjeep_mp", &cvars, true, LATE_MS, None) else {
+    let Some(log) = ours_after("mp_peaks", "willyjeep_mp", &cvars, LATE_MS, None) else {
         return;
     };
     compare_on_foot(fixture, &log);

@@ -420,9 +420,9 @@ vcod:
   lines.
 
 **The think on a slope, standing.** VERIFIED, live (retail UO 1.51b,
-`client-probes/probe_leanhit`, fixture
-`crates/server/tests/fixtures/leanhit/mp_carentan-leanhit-cmds-uo.txt`
-and the target probe's raw log): the shooter spawned standing on the tdm
+`client-probes/probe_leanhit`, `leanhit/mp_carentan-leanhit-cmds-uo.txt`
+in git at faf40d01d and the target probe's raw log): the shooter spawned
+standing on the tdm
 point (976, -792, -2.04889) facing 180, his last cmd a spectator's with
 no keys or buttons, and the spawn frame's snapshot carried his `trDelta`
 as (6, 3, -1).

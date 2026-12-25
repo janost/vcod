@@ -13,8 +13,8 @@
 #   cargo run -p vcod -- --game-dir <UO install> --mod-dir uo --net-probe 127.0.0.1:29012 --save-turret --capture-tag hitgrid-uo-cmds --probe-secs 190
 # The axis client started 10 s after the server and the gunner 5 s after it.
 #
-# PROBE spawned, spawnat, models: as in mp_carentan-dm-turret-hitgrid-uo-spawn2-script.txt.
-# PROBE hitfine and hitgrid: as in mp_carentan-dm-turret-hitgrid-uo-script.txt.
+# PROBE spawned, spawnat, models: as in mp_carentan-dm-turret-hitgrid-uo-ground-script.txt.
+# PROBE hitfine and hitgrid: as in mp_carentan-dm-turret-hitgrid-script.txt.
 # PROBE hitbody <time> <num> <origin> <angles>: the struck body's, fine1's digits.
 # Lines are copied from games_mp.log, the m:ss stamp dropped; every PROBE line past InitGame.
 PROBE turret 297 (-500.00, 1896.00, 175.00) (0.00, 295.00, 0.00)

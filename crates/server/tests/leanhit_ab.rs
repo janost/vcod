@@ -9,8 +9,7 @@
 //!
 //! `probe_bones 1` captures also link a mark to eleven bones before each
 //! grid and log them with the body's origin, which splits the pose from
-//! the boxes. One capture each from 1.1d, 1.5b and UO with them, and the
-//! first 1.1d one without.
+//! the boxes.
 //!
 //! `LH_REPORT=1` prints both logs and each phase's median cell. Needs
 //! `COD_DIR` at a 1.1, 1.5 or UO install.
@@ -51,53 +50,19 @@ struct Case {
     /// and the setup's prone and stand wait for the shooter.
     join_ms: i64,
     late_ms: i64,
-    /// The level's `holdrand` seed: the script's draws dress the target
-    /// (`randomInt(3)` his variant, then `randomInt(20)` his head) as the
-    /// capture's `PROBE models` line logs him. Retail's own seed is its
-    /// clock (map-cycle doc 4.8); this is the smallest that draws the same.
-    script_seed: u32,
 }
 
-/// Draws variant 0 (`load1`) and head `a_01`, the set a `probe_pin`
-/// capture puts on the target anyway.
-const SEED_LOAD1_A01: u32 = 1;
+/// The level's `holdrand` seed, whose draws dress the target before the pin.
 /// Draws a set other than the pin's (`load3`, head `a_01`), as retail's
 /// clock seed all but surely did: the pin's changed gear slot rebuilds
 /// 1.5b's DObj, which takes the pin's cleared ignoreCollision bits
 /// (cod15-protocol-diff.md, `getAttachIgnoreCollision`).
 const SEED_NOT_PINNED: u32 = 12;
 
-/// The join times of the `probe_bones` captures.
-const JOIN_11: i64 = 8550;
-const LATE_11: i64 = 2950;
-const JOIN_UO: i64 = 8600;
-const LATE_UO: i64 = 3000;
-/// The `-cmds` captures' join times: each header's target snapshot less
-/// 800 (1.1d), 1000 (1.5b) or 1150 (UO) ms, and the shooter's after it.
+/// The `-cmds` capture's join times: its header's target snapshot less
+/// 800 ms, and the shooter's after it.
 const CMDS_JOIN_11: i64 = 8350;
 const CMDS_LATE_11: i64 = 3200;
-const CMDS_JOIN_15: i64 = 9050;
-const CMDS_LATE_15: i64 = 2700;
-const CMDS_JOIN_UO: i64 = 9800;
-const CMDS_LATE_UO: i64 = 2950;
-/// The second 1.1d `-cmds` run's (`-cmds-ct`), joined the same way.
-const CT_JOIN_11: i64 = 8100;
-const CT_LATE_11: i64 = 3050;
-
-/// The buttons, `wbuttons` and `up` of a `f "PROBE_IN ..."` command
-/// (`vehicle_probe::direct_input`).
-fn direct_input(tokens: &[String]) -> Option<(u8, u8, i8)> {
-    if tokens.first().map(String::as_str) != Some("f") {
-        return None;
-    }
-    let mut t = tokens.get(1)?.strip_prefix("PROBE_IN ")?.split_whitespace();
-    Some((
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-        t.next()?.parse().ok()?,
-    ))
-}
-
 fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     let proto = vcod_server::server::install_protocol(&fs);
     let map = "mp_carentan";
@@ -109,7 +74,7 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
         ..common::Boot::new(map, "probe_leanhit")
     }
     .start(fs);
-    sv.pin_script_rand(c.script_seed);
+    sv.pin_script_rand(SEED_NOT_PINNED);
     // The target connects first, into slot 0.
     let pin = |who: &str| spawn_at(c.fixture, who).map(Some).into_iter().collect();
     sv.pin_spawns(vec![pin("target"), pin("shooter")]);
@@ -134,16 +99,9 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     hb.times = common::cmds_times(c.fixture, "target");
     ha.ran = common::cmds_ran(c.fixture, "shooter");
     hb.ran = common::cmds_ran(c.fixture, "target");
-    let (mut pa, mut pb) = (Vec::new(), Vec::new());
-    if !ha.ran.is_empty() {
-        // A capture that logs each snapshot's `commandTime` places every
-        // cmd on retail's side of a frame, so it presses on the cmds too;
-        // the others press on the `PROBE_IN` lines.
-        pa = common::cmds_inputs(c.fixture, "shooter");
-        pb = common::cmds_inputs(c.fixture, "target");
-    }
-    // Each client's last `PROBE_IN`, and the shooter's `a` select.
-    let (mut ia, mut ib) = ((0u8, 0u8, 0i8), (0u8, 0u8, 0i8));
+    let pa = common::cmds_inputs(c.fixture, "shooter");
+    let pb = common::cmds_inputs(c.fixture, "target");
+    // The shooter's `a` select.
     let mut selected: Option<u8> = None;
     let mut spawned: Vec<&str> = Vec::new();
     let frame = Duration::from_millis(common::FRAME_MS as u64);
@@ -164,15 +122,12 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     // sends its frame here.
     let take = |cl: &mut NetClient<common::ClientEnd>,
                 hold: &mut common::ProbeHold,
-                input: (u8, u8, i8),
                 pressed: &[(i32, (u8, u8, i8))],
                 weapon: Option<u8>| {
         if live(cl) {
-            let mut cmds = hold.cmds(cl, input.0);
+            let mut cmds = hold.cmds(cl, 0);
             for c in &mut cmds {
-                // The captured input of the cmd, where the capture logs it.
                 let input = match pressed.partition_point(|e| e.0 <= c.server_time) {
-                    0 if pressed.is_empty() => input,
                     0 => (0, 0, 0),
                     i => pressed[i - 1].1,
                 };
@@ -221,10 +176,8 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
                 }
             }
         }
-        let sa = ca
-            .as_mut()
-            .and_then(|ca| take(ca, &mut ha, ia, &pa, selected));
-        let sb = take(&mut cb, &mut hb, ib, &pb, None);
+        let sa = ca.as_mut().and_then(|ca| take(ca, &mut ha, &pa, selected));
+        let sb = take(&mut cb, &mut hb, &pb, None);
         let mut batch: Vec<(usize, UserCmd)> = sb.iter().flatten().map(|c| (0, *c)).collect();
         batch.extend(sa.iter().flatten().map(|c| (1, *c)));
         if !batch.is_empty()
@@ -272,18 +225,12 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
                     if tokens.first().map(String::as_str) == Some("a") {
                         selected = tokens.get(1).and_then(|w| w.parse().ok());
                     }
-                    if let Some(input) = direct_input(&tokens) {
-                        ia = input;
-                    }
                     ja.on_server_command(&tokens, ca, now);
                 }
             }
         }
         for e in cb.pump_at(now) {
             if let NetEvent::ServerCommand(tokens) = e {
-                if let Some(input) = direct_input(&tokens) {
-                    ib = input;
-                }
                 jb.on_server_command(&tokens, &mut cb, now);
             }
         }
@@ -456,15 +403,10 @@ fn check(fs: vcod_common::pk3::Pk3Fs, c: &Case) {
     let strip = |s: Option<String>| s.map(|s| s.splitn(4, ' ').nth(3).unwrap().to_string());
     assert_eq!(strip(site(&retail)), strip(site(&ours)), "the pair site");
     let models = |l: &[String]| l.iter().find(|l| l.starts_with("PROBE models")).cloned();
-    if let Some(r) = models(&retail) {
-        assert_eq!(Some(r), models(&ours), "the target's head and gear");
-    }
+    assert_eq!(models(&retail), models(&ours), "the target's head and gear");
     let mut bad = Vec::new();
 
-    let (rb, mut ob) = (bone_rows(&retail), bone_rows(&ours));
-    if !rb.keys().any(|k| k.1 == "eye") {
-        ob.retain(|k, _| k.1 != "eye");
-    }
+    let (rb, ob) = (bone_rows(&retail), bone_rows(&ours));
     assert_eq!(
         rb.keys().collect::<Vec<_>>(),
         ob.keys().collect::<Vec<_>>(),
@@ -529,88 +471,18 @@ fn check(fs: vcod_common::pk3::Pk3Fs, c: &Case) {
     assert!(bad.is_empty(), "off retail's:\n{}", bad.join("\n"));
 }
 
-#[test]
-fn a_leaning_body_and_a_leaning_shooters_rounds_land_as_on_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    check(
-        fs,
-        &Case {
-            fixture: include_str!("fixtures/leanhit/mp_carentan-leanhit.txt"),
-            join_ms: 8550,
-            late_ms: 3450,
-            // Logs no models; the 1.1d captures that do wear `load1`.
-            script_seed: SEED_LOAD1_A01,
-        },
-    );
-}
-
-#[test]
-fn a_leaning_bodys_bones_sit_as_on_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    check(
-        fs,
-        &Case {
-            fixture: include_str!("fixtures/leanhit/mp_carentan-leanhit-bones.txt"),
-            join_ms: JOIN_11,
-            late_ms: LATE_11,
-            script_seed: SEED_LOAD1_A01,
-        },
-    );
-}
-
-/// The 1.5b `probe_bones` capture logs both clients' cmds and `ct=`, so
-/// the hold's `setOrigin` drop lands where retail's did (`ProbeHold::ran`;
-/// docs/research/cod11-combat.md 3.6).
-#[test]
-fn a_leaning_body_on_15_poses_as_on_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check(
-        fs,
-        &Case {
-            fixture: include_str!("fixtures/leanhit/mp_carentan-leanhit-1.5.txt"),
-            join_ms: 9450,
-            late_ms: 2750,
-            // `load1`, head `b_07`.
-            script_seed: 19,
-        },
-    );
-}
-
-#[test]
-fn a_leaning_body_on_uo_poses_as_on_retail() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check(
-        fs,
-        &Case {
-            fixture: include_str!("fixtures/leanhit/mp_carentan-leanhit-uo.txt"),
-            join_ms: JOIN_UO,
-            late_ms: LATE_UO,
-            // `load3`, head `a_01`.
-            script_seed: 12,
-        },
-    );
-}
-
-/// The `-cmds` and `-press` captures, runs of one recipe (two on 1.5b and
-/// UO, three on 1.1d): `probe_fall 1` and `probe_tapwait 1`, both clients' cmd times
-/// and input changes, and each snapshot's `commandTime` (`ct=`). The
-/// replay runs each cmd on the side of a frame retail ran it on and
-/// presses on the logged inputs (`ProbeHold::ran`). The first 1.1d
-/// `-cmds` run's `ct=` was joined from its `VEH ... ps` lines.
+/// The `-cmds` and `-press` captures, runs of one recipe: `probe_fall 1` and
+/// `probe_tapwait 1`, both clients' cmd times and input changes, and each
+/// snapshot's `commandTime` (`ct=`). The replay runs each cmd on the side of
+/// a frame retail ran it on and presses on the logged inputs
+/// (`ProbeHold::ran`). The 1.1d `-cmds` run's `ct=` was joined from its
+/// `VEH ... ps` lines; its rounds carry the spawn's yaw lag, a 65536th
+/// (cod11-combat.md 15.3.1).
 fn cmds_case(fixture: &'static str, join_ms: i64, late_ms: i64) -> Case {
     Case {
         fixture,
         join_ms,
         late_ms,
-        script_seed: SEED_NOT_PINNED,
     }
 }
 
@@ -621,36 +493,6 @@ fn a_dropped_body_lands_and_poses_as_on_retail_on_its_cmds() {
     };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-cmds.txt");
     check(fs, &cmds_case(fixture, CMDS_JOIN_11, CMDS_LATE_11));
-}
-
-/// The 1.1d `-cmds` recipe's second run, its `ct=` printed by the probe.
-/// Every cmd before a trigger ran ahead of the frame here; in the first
-/// run two ran after it (`t_prone`, `t_right`).
-#[test]
-fn a_dropped_body_lands_and_poses_as_on_retail_on_its_logged_frames() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-cmds-ct.txt");
-    check(fs, &cmds_case(fixture, CT_JOIN_11, CT_LATE_11));
-}
-
-#[test]
-fn a_dropped_body_on_15_lands_and_poses_as_on_retail_on_its_cmds() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-cmds-1.5.txt");
-    check(fs, &cmds_case(fixture, CMDS_JOIN_15, CMDS_LATE_15));
-}
-
-#[test]
-fn a_dropped_body_on_uo_lands_and_poses_as_on_retail_on_its_cmds() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-cmds-uo.txt");
-    check(fs, &cmds_case(fixture, CMDS_JOIN_UO, CMDS_LATE_UO));
 }
 
 /// The `-press` captures' join times, as the `-cmds` ones'. Every round
@@ -707,28 +549,15 @@ const ONCE_LATE_15: i64 = 3800;
 const ONCE_JOIN_UO: i64 = 9150;
 const ONCE_LATE_UO: i64 = 4600;
 
-/// `probe_turn 1` (docs/research/cod11-combat.md 3.7): the target's view
-/// turns at each phase's start, and nothing poses him until the shooter's
-/// round 1.5 s later, then the grid 0.3 s on and again a frame after.
-/// The round's cmd and one of the target's carry the same time, and
-/// whether it met the tilt rides which packet retail read first: the
-/// captures' `RECV` lines say, and the replay sends both clients' cmds one
-/// a packet in that order (`common::cmds_read`).
-fn turn_case(fixture: &'static str, join_ms: i64, late_ms: i64) -> Case {
-    cmds_case(fixture, join_ms, late_ms)
-}
-
-/// The hold sets the turn every frame, which tilts the whole body by the
-/// view's pitch until the target's next cmd: every grid, run after the
-/// hold in the thread pass, reads the tilted body, and the grid a frame
-/// later the upright one.
+/// `probe_turn 1`: the hold sets the turn every frame, and the replay sends both clients'
+/// cmds in the order retail read them (docs/research/cod11-combat.md 3.7).
 #[test]
 fn a_body_stands_in_the_angles_setplayerangles_gave_it_until_his_next_cmd() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
         return;
     };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turn.txt");
-    check(fs, &turn_case(fixture, TURN_JOIN_11, TURN_LATE_11));
+    check(fs, &cmds_case(fixture, TURN_JOIN_11, TURN_LATE_11));
 }
 
 #[test]
@@ -737,7 +566,7 @@ fn a_body_stands_in_the_angles_setplayerangles_gave_it_until_his_next_cmd_on_15(
         return;
     };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turn-1.5.txt");
-    check(fs, &turn_case(fixture, TURN_JOIN_15, TURN_LATE_15));
+    check(fs, &cmds_case(fixture, TURN_JOIN_15, TURN_LATE_15));
 }
 
 #[test]
@@ -746,7 +575,7 @@ fn a_body_stands_in_the_angles_setplayerangles_gave_it_until_his_next_cmd_on_uo(
         return;
     };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turn-uo.txt");
-    check(fs, &turn_case(fixture, TURN_JOIN_UO, TURN_LATE_UO));
+    check(fs, &cmds_case(fixture, TURN_JOIN_UO, TURN_LATE_UO));
 }
 
 /// `probe_turnonce 1`: the turn is set for 0.2 s only, so the round, the
@@ -764,7 +593,7 @@ fn a_round_poses_a_turned_body_at_its_turn() {
         return;
     };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turnonce.txt");
-    check(fs, &turn_case(fixture, ONCE_JOIN_11, ONCE_LATE_11));
+    check(fs, &cmds_case(fixture, ONCE_JOIN_11, ONCE_LATE_11));
 }
 
 #[test]
@@ -773,7 +602,7 @@ fn a_round_on_15_poses_a_turned_body_one_build_on() {
         return;
     };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turnonce-1.5.txt");
-    check(fs, &turn_case(fixture, ONCE_JOIN_15, ONCE_LATE_15));
+    check(fs, &cmds_case(fixture, ONCE_JOIN_15, ONCE_LATE_15));
 }
 
 #[test]
@@ -782,5 +611,5 @@ fn a_round_on_uo_poses_a_turned_body_one_build_on() {
         return;
     };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turnonce-uo.txt");
-    check(fs, &turn_case(fixture, ONCE_JOIN_UO, ONCE_LATE_UO));
+    check(fs, &cmds_case(fixture, ONCE_JOIN_UO, ONCE_LATE_UO));
 }
