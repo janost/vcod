@@ -821,6 +821,9 @@ pub struct Bot {
     lmg_rest: u32,
     /// Ticks in sight of an enemy with no round fired at him.
     futile: u32,
+    /// The enemy in sight, and the ticks since the last round at him that
+    /// the gun was free to fire ([`Bot::throw_spot`]).
+    gun_failed: Option<(usize, u32)>,
     /// The enemy given up on for a while past [`FUTILE_TICKS`]
     /// ([`Bot::ignores`]).
     ignored: Option<(usize, u32)>,
@@ -1070,6 +1073,7 @@ impl Bot {
             lmg_tries: 0,
             lmg_rest: 0,
             futile: 0,
+            gun_failed: None,
             ignored: None,
             lmg_linger: 0,
             throw_away: None,
@@ -1968,6 +1972,10 @@ impl Bot {
         self.rider.at_armor = false;
         let mut cmd = NULL_USERCMD;
         if view.weapon != 0 {
+            if view.weapon != self.armed {
+                // The pause was the other gun's.
+                self.fire_cooldown = 0;
+            }
             self.armed = view.weapon;
         } else if view.weapons_held >> self.armed.min(63) & 1 == 0
             && let Some(w) = view.gun.or(view.rocket).or(view.pistol)

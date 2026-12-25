@@ -256,6 +256,9 @@ Each tick a bot does the first of these that applies:
   recoil back late and in part, as a hand does. With a
   teammate in the line of fire it steps aside, from the first tick it
   sees the target.
+- A bolt rifle has one round a cycle, so the bot waits for a closer line
+  than with a semi-automatic, and at times it steps back from an enemy
+  within 300 units.
 - Around the shooting it strafes, takes cover behind low walls, retreats when
   hurt, and peeks for or hunts an enemy it lost.
 - Its view turns rather than jumps: onto a target, back to its path at
@@ -284,8 +287,9 @@ Each tick a bot does the first of these that applies:
   seconds: a guard turns its watch, a walker its view. Walking, crouching
   and prone are silent, and teammates' steps turn no bot. On CoD4, whose
   move keys go whole, a walker looks along its path or 45 off it.
-- It throws frags at an enemy behind cover or one just lost, runs from a
-  live frag near it by the shortest way out of its reach, and waits out of
+- It throws frags at an enemy behind cover or one just lost. One in the
+  open gets the gun: the pause while a bolt cycles draws no frag. It runs
+  from a live frag near it by the shortest way out of its reach, and waits out of
   its reach for one on its way, its own included while it is in the air.
   It notices another's frag in front of it or close by, and from then on
   remembers it where it last saw it, until that one goes off or is over 528
@@ -481,8 +485,8 @@ Cannot:
   ([research/cod2-protocol.md](research/cod2-protocol.md) section 3.4.2).
 - Movement: the graph floods CoD2's collision under 1.5's movement rules
   and adds every mantle CoD2's own pmove climbs.
-- Weapons: bolt rifles fight as bolt rifles, automatics fire bursts, and
-  a scoped bot holds its breath. Frags go through the offhand key. Smoke
+- Weapons: automatics fire bursts, and a scoped bot holds its breath.
+  Frags go through the offhand key. Smoke
   is thrown as cover and blocks every bot's sight, but not a human's
   crosshair names.
 - It mans mounted guns in `dm` and `tdm`, and with every gun dry it takes
