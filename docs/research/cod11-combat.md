@@ -403,8 +403,9 @@ fourteen rechambers, a sample reading `weaponstate` 0 with the idle index
 between the shot's 3 and the rechamber's 4 (`mp_pavlov-dm-combat.txt`
 `single_shot` and `crouch_fire`, `mp_pavlov-dm-ads.txt` `ads_shot`,
 `mp_carentan-tdm-ads-sniper.txt` `hip_shot`, `mp_cassino-dm-combat-uo.txt`
-`sustained_fire` and `crouch_fire`: six of fourteen on the committed
-captures, four on older takes); whether a snapshot lands on it is the cmd
+`sustained_fire` and `crouch_fire`: six of fourteen on the captures in git
+at 3d5a0e8a4, four on older takes; `-combat-uo-stall.txt` stands for the UO
+one now); whether a snapshot lands on it is the cmd
 grid's business. `playerstate_combat_ab`, whose 1.1 and UO captures all log their
 cmds (1.13) and which replays them frame for frame, keeps it and compares
 it. UO's jeep passenger
@@ -1093,8 +1094,9 @@ file) folds the stall into the first cmd, on the grenade script the whole
 swing in one chopped cmd (`weaponDelay` 15 on its first sample); the probe
 starts the first step an iteration after the read.
 
-UO's `mp_cassino-dm-combat-uo` and `-combat-uo-stall` (whose `advance` walk
-stalled) and 1.5b's `mp_carentan-dm-combat-15` replay through the same
+UO's `mp_cassino-dm-combat-uo-stall` and 1.5b's
+`mp_carentan-dm-combat-15-stall` (whose `advance` walks stalled; the first
+takes, `-combat-uo` and `-combat-15`, are in git at 3d5a0e8a4) replay through the same
 exact comparison on protocol 22 and 6, with no gap (VERIFIED, gate;
 `coduo-diff.md` 20, `cod15-protocol-diff.md`). A step whose line carries
 `a=` replays retail's view and movement cmd for cmd (`common::CmdLog::aim`),

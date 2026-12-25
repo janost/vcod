@@ -3340,20 +3340,20 @@ gates.
     settle frames the spawn runs before the restart can start its level, and
     the table then matches whole (VERIFIED, gate).
 - `playerstate_uo_ab`: above.
-- `playerstate_combat_ab`'s UO capture, `mp_cassino-dm-combat-uo.txt`:
-  retail's `--save-combat --capture-tag uo --probe-team axis` capture
+- `playerstate_combat_ab`'s UO capture, `mp_cassino-dm-combat-uo-stall.txt`:
+  retail's `--save-combat --capture-tag uo-stall --probe-team axis` capture
   (kar98k: single shot, sustained fire, reload, crouched and prone shots;
   cmd-logged, local 1.51b) replayed on a protocol 22 server with retail's
   cmds frame for frame, as the 1.1 captures are (`cod11-combat.md` 1.13).
   The same five shots and, sample for sample, the same `weaponstate` runs,
   `weapAnim` and `torsoAnim` indices, torso toggle flips, `weaponDelay`
   peak, sight fraction, spread counter and view, with no tolerance and no
-  gap (VERIFIED, gate). Both takes carry the `!cmds` line's `a=` and `m=`
-  columns, so their `advance` walks are compared cmd for cmd too. In
-  `mp_cassino-dm-combat-uo.txt` the walk stalled once (-135, turned to -90);
-  `mp_cassino-dm-combat-uo-stall.txt` stalled three times (45, then 90, 135
-  and 180), and `idle`'s first cmd turns back to the spawn's facing. Both
-  pass whole (VERIFIED, gate).
+  gap (VERIFIED, gate). The `!cmds` line's `a=` and `m=` columns have its
+  `advance` walk compared cmd for cmd too: it stalled three times (45, then
+  90, 135 and 180), and `idle`'s first cmd turns back to the spawn's facing.
+  A first take that stalled once (-135, turned to -90),
+  `mp_cassino-dm-combat-uo.txt` in git at 3d5a0e8a4, passed whole as well
+  (VERIFIED, gate).
 - The server command stream of a join (team menu, weapon menu, the
   objective text and `cg_hudcompassMaxRange`) is retail's verbatim
   (VERIFIED, live, both probes' logs).

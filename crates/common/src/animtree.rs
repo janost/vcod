@@ -695,7 +695,7 @@ turning
 
         /// United Offensive's indices as its retail server sends them: the
         /// committed UO captures' binocular, prone, stand and LMG anims and the
-        /// kar98k's fire and reload in `mp_cassino-dm-combat-uo.txt`
+        /// kar98k's fire and reload in `mp_cassino-dm-combat-uo-stall.txt`
         /// (docs/research/coduo-diff.md 20). Runs only with `COD_DIR` at a UO
         /// install.
         #[test]
