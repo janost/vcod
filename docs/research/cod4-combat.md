@@ -401,7 +401,8 @@ constants; the algebra between them is INFERRED.
     `ps.viewangles`;
   - `BG_CalculateWeaponPosition_Sway` (0x8060f20) on +0x3118 (last view),
     +0x3124 (offset), +0x3130 (angles) at scale 1.0 (0x3f800000 pushed at
-    0x80a5f49: 1.7 has no shellshock sway scale);
+    0x80a5f49: the server has no shellshock sway scale, the client one,
+    cod4-client-view.md 4.3);
   - `BG_CalculateWeaponAngles` (0x80659d0) on a copy of +0x313c..+0x3164,
     written back after;
   - with `ps.weapon` `aimDownSight` (`WeaponDef` +0x4ec, test at
@@ -427,7 +428,8 @@ constants; the algebra between them is INFERRED.
     (+0x48c..+0x498), stance factor (+0x49c, +0x4a0) eased 0.5/s; sines
     of the clock at 0.0005, 0.0007, 0.001 times a hundredth); walk bob (a
     quarter turn on, 0.16 of the speed, capped at 10, `adsBobFactor`
-    +0x448 up the sight); damage kick; on an `aimDownSight` weapon the gun
+    +0x448 up the sight; its roll kept only when negative, VERIFIED
+    0x8065fbd..0x8065fcb); damage kick; on an `aimDownSight` weapon the gun
     spring (0.005 s slices, `gunMaxPitch`/`Yaw` +0x4a4, springs +0x6f0,
     +0x738); less the sway's angles.
   - Sway: the turn since the last cmd per 60th of a second, clamped to

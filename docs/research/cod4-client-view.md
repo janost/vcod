@@ -203,23 +203,50 @@ and `walker_draws_its_view_weapon`; the zones' census is
 
 ### 4.3 The gun's place
 
-- The gun's offset off the eye is the lean's (`(1 - frac) * f * 1.6`
-  along the roll's right), the stance's move offset eased toward its
-  target past the stance's min speed plus the ducked or prone offset,
-  less the sway offset; its angles are the lean's roll, `adsAimPitch`
-  times the sight fraction, the eased move turn, the idle drift
-  (`weapIdleTime` on the hip or ADS idle speed), the bob, less the sway
-  angles; the view weapon is drawn in view space at those, at the
-  world's fov. INFERRED (the weapon position step,
-  `BG_CalculateWeaponAngles`, `BG_CalculateWeaponPosition_Sway`,
-  `DiffTrack`).
-- These numbers of the gun's place are INFERRED, no `iw3mp.exe` address
-  read for any: the move offset and turn ease by at least 0.1 a second,
-  `DiffTrack` lands within 0.001 of its goal, the sway reads the view's
-  turn per 60th of a second, the move offset and turn fade out over the
-  sight's first half, the idle drift's size is 80 without a weapon value
-  and its shape three waves, and the lean rolls the gun by -2 times its
-  fraction.
+- `CG_AddViewWeapon` works the gun's place out in this order: the sway
+  (0x454c20), the sight latch (0x455580), the offset (0x455340), the
+  angles (0x41b760, called at 0x457237 on `cg.predictedPlayerState`
+  0x794474). A view weapon of 0 returns before any of it (0x4570af).
+  VERIFIED (the instructions), INFERRED (the name).
+- The offset off the eye is the lean's (`(1 - frac) * f * 1.6` along the
+  right of the roll `-2 f`, for the lean fraction `f`, gone at full
+  sight: 0x455374..0x4554d5, 1.6 at 0x70b798), the stance's move offset,
+  and the sway's, off the left (+0x4d394) and onto the up (+0x4d398,
+  0x4554df..0x4554f8); then the landing dip (14.3). VERIFIED.
+- The move offset (0x454cf0, state at `cg` +0x49294): the stance's `*Move`
+  past its `*MoveMinSpeed` (`WeaponDef` +0x29c..+0x2a4), none while
+  reloading (`weaponstate` 7), plus `duckedOfs` or `proneOfs` at a
+  `viewHeightTarget` of 40 or 11; eased at `posMoveRate`
+  (`posProneMoveRate` at a current height of 11) and at least 0.1 a second
+  (0x70b040, 0x70b490); faded by `1 - 2 frac`, gone at half sight
+  (0x6be648). VERIFIED.
+- The angles, `BG_CalculateWeaponAngles` (0x41b760), in order: the lean's
+  roll (-2 times its fraction), `frac * adsAimPitch`, the tilt (0x41ab90),
+  the idle drift (0x41aeb0), the walk bob (0x41b0d0), the damage kick
+  (0x41b2b0, 14.2), on an `aimDownSight` weapon the spring (0x41b5a0),
+  less the sway's angles, wrapped through 360ths. VERIFIED. The server's
+  0x80659d0 is the same function (cod4-combat.md 3.2).
+  - The tilt: the move offset's rule on `*Rot`, `*RotMinSpeed` and
+    `posRotRate`, its target times `1 - frac`. VERIFIED.
+  - The drift: `hipIdleAmount` at `hipIdleSpeed`, 80 (0x70b568) at 1
+    without an amount, blended to the `adsIdle*` pair on an `aimDownSight`
+    weapon; the stance factor eased at 0.5 a second, not up an overlay's
+    sight; times `1 - frac` under an overlay; the clock by the ms at the
+    speed, truncated; its sines at 0.0005 on the roll, 0.0007 on the yaw
+    and 0.001 on the pitch (0x70b570, 0x70b560, 0x70af98), by 0.01.
+    VERIFIED.
+- The sway, `BG_CalculateWeaponPosition_Sway` (0x41bf60; the last view, the
+  angles and the offset at `cg` +0x4d378, +0x4d384 and +0x4d390): the
+  view's turn since the last frame per 60th of a second (60 at 0x70b2f8),
+  held to `swayMaxAngle`; `DiffTrack` (0x55f240) and `DiffTrackAngle`
+  (0x55f2d0), landing within 0.001; no step on a 0 ms frame or up an
+  overlay's sight. VERIFIED. Its scale is 1, or in a shellshock with `t`
+  ms left `(swayShellShockScale - 1) * (3 - 2 f) * f * f + 1`, with
+  `swayShellShockScale` at `WeaponDef` +0x4c4 and `f` `t` over the
+  shock's int at +0x14, at most 1 (0x454c49..0x454cae). VERIFIED.
+- `CG_Respawn` (0x445fa0) zeroes the sway (0x79b6b0..0x79b6d0), the move
+  offset, the tilt and the stance factor (0x7975b4, 0x30 bytes), the
+  spring (0x79e780..0x79e794) and the idle clock (0x79e72c). VERIFIED.
 - The bob: the cycle `bobCycle / 255 * 2 pi + 2 pi`, plus pi / 4, the
   speed `xyspeed * 0.16`, the vertical and horizontal factors capped at
   10, the roll's at the cycle less 0.4712 and 1.5 times the speed, then
@@ -231,9 +258,10 @@ and `walker_draws_its_view_weapon`; the zones' census is
 - The fov is `CG_GetViewFov`'s: `cg_fov`, the sight's `adsZoomFov`
   eased in over the raise's last `adsZoomInFrac` (out over
   `adsZoomOutFrac`), 55 on a turret, 90 at the intermission. INFERRED.
-- The damage kick, the gun recoil (`BG_WeaponFireRecoil`) and the
-  landing dip come in through `play::cod4_kick` (section 14). Left out:
-  the shellshock's sway scale. Predicted, `xyspeed`, `bobCycle`, the eye's height and lerp,
+- vcod: `play::cod4_kick::Cod4Kick::sway` steps the server's port
+  (`vcod_cod4::pmove::aim`) by the frame for the angles and the sway, the
+  recoil's spring handed in; `cod4_viewmodel` adds the rest of the offset.
+  Left out: the shellshock's sway scale. Predicted, `xyspeed`, `bobCycle`, the eye's height and lerp,
   `leanf`, `pm_flags` and `eFlags` are the predicted state's (section 5);
   unpredicted, `xyspeed` is the lerped playerstate velocity's.
 
@@ -1125,7 +1153,7 @@ damage kick), each a client joined to vcod-server's `war` on mp_crash.
   VERIFIED (the branch). A gunner's rounds ring `EV_FIRE_WEAPON_MG42` on
   the gun's entity, not his playerstate (cod4-gsc.md 9.2), so
   `CG_FireWeapon`'s `isPlayer` test fails and no recoil kicks his view;
-  vcod takes only the playerstate's own fire events. INFERRED. vcod: `Cod4Kick::view_offsets`
+  vcod takes only the playerstate's own fire events. INFERRED. vcod: `Cod4Kick::sway`
   (section 17).
 - `BG_CalculateWeaponPosition_DamageKick` (0x41b2b0): factor
   `k = frac / 2 + 0.5`, deflect over `100 k` ms, return over `400 k`,
@@ -1367,7 +1395,7 @@ vcod: one port, `vcod_cod4::pmove::aim` (`AimState::view_offsets`,
 `view_origin`), which the server's rounds leave by. The clock and the
 factor are the predictor's, stepped by the cmd as the server's are, past
 the frame's own cmd (`Predicted::aim`); a view with no prediction steps
-them by the frame (`Cod4Kick::view_offsets`). So the view a frame draws is
+them by the frame (`Cod4Kick::sway`), as the gun's always are. So the view a frame draws is
 the one the next cmd's round leaves along.
 `cod4_live_a_scoped_round_leaves_along_the_drawn_view` holds an M40A3's
 rounds, strafing and with the breath held, to the frame's drawn view and

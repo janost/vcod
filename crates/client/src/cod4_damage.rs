@@ -157,7 +157,7 @@ pub(crate) struct Cod4Damage {
     /// The state of the CRT `rand()` the icons' jitter draws on.
     rng: vcod_common::rng::MsvcRand,
     /// The view's and gun's kick of the last hit (`play::cod4_kick`).
-    kick: crate::play::cod4_kick::DamageKick,
+    kick: vcod_cod4::pmove::aim::DamageKick,
     /// The view the next hit is measured against (pitch, yaw).
     view: [f32; 2],
 }
@@ -203,8 +203,8 @@ impl Cod4Damage {
             return;
         }
         let (yaw, pitch) = (word("damageYaw"), word("damagePitch"));
-        self.kick
-            .feedback(count, yaw, pitch, self.view, snap.server_time.raw());
+        let time = snap.server_time.raw();
+        self.kick = crate::play::cod4_kick::damage_kick(count, yaw, pitch, self.view, time);
         if (yaw, pitch) != NO_DIRECTION {
             self.mark(snap.server_time.raw(), yaw);
         }
@@ -235,7 +235,7 @@ impl Cod4Damage {
     }
 
     /// The last hit's kick (cod4-client-view.md 14.2).
-    pub(crate) fn kick(&self) -> crate::play::cod4_kick::DamageKick {
+    pub(crate) fn kick(&self) -> vcod_cod4::pmove::aim::DamageKick {
         self.kick
     }
 

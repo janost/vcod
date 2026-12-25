@@ -537,6 +537,7 @@ impl Cod4Session {
         // (0x451c69..0x451c77): the eye is the origin raised by the view height alone.
         let third = cod4_third_person::rendering(self.third_person, u("pm_type"));
         let mut drawn_angles = angles;
+        let mut swayed = cod4_kick::Swayed::default();
         // `CG_OffsetFirstPersonView` (0x450050, cod4-client-view.md 17).
         if ps.pm_type == pm::pm_type::INTERMISSION {
             eye = feet;
@@ -544,7 +545,8 @@ impl Cod4Session {
             let defs = self.level_defs.as_ref().map(|(_, d)| d as &dyn WeaponDefs);
             let aim = predicted.as_ref().map(|p| p.aim);
             let hit = self.damage_kick;
-            drawn_angles += Vec3::from(self.kick.view_offsets(&ps, defs, aim, hit, render_time));
+            swayed = self.kick.sway(&ps, defs, aim, hit, render_time);
+            drawn_angles += Vec3::from(swayed.view);
             let raised = pm::PlayerState {
                 view_height_current: view_height + cod4_kick::eye_dip(land),
                 view_angles: drawn_angles.to_array(),
@@ -571,7 +573,6 @@ impl Cod4Session {
             weaponstate: pick_armed(|p| p.weapon_state as u32, "weaponstate"),
             weapon_time: pick_armed(|p| p.weapon_time as u32, "weaponTime") as i32,
             pos_frac: armed.map_or(lerp1("fWeaponPosFrac"), |p| p.ps.weapon_pos_frac),
-            bob_cycle: ps.bob_cycle as u32 & 0xff,
             xyspeed: pm::aim::get_speed(&ps, render_time),
             speed: u("speed") as i32 as f32,
             view_height_target: pick(|p| p.view_height_target as u32, "viewHeightTarget") as i32,
@@ -589,9 +590,9 @@ impl Cod4Session {
             spread_override_state: u("spreadOverrideState") as i32,
             origin: feet,
             other_flags: u("otherFlags"),
-            gun_kick: self.kick.gun_kick(),
+            gun_angles: swayed.gun,
+            gun_lag: swayed.gun_lag,
             land,
-            damage: None,
             viewlocked: u("viewlocked"),
             viewlocked_ent: u("viewlocked_entNum"),
             gun_dir: None,
