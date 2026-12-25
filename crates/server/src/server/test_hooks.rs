@@ -1587,6 +1587,13 @@ plant(zone, origin)
         self.game.module.driver.edge_stalls
     }
 
+    /// Test-facing: how the loop took the routes walked ahead
+    /// (`bots::driver::BotDriver::route_plans`).
+    #[cfg(any(test, feature = "testing"))]
+    pub fn test_route_plans(&self) -> [u32; 6] {
+        self.game.module.driver.route_plans
+    }
+
     /// `bot_match`'s still split for `slot`'s bot (`BotDriver::still_why`).
     #[cfg(any(test, feature = "testing"))]
     pub fn bot_still_why(&self, slot: usize) -> &'static str {

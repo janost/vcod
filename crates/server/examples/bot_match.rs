@@ -2972,10 +2972,20 @@ impl TickStats {
 
     /// The match's lines, under one stderr lock: matches beside each other
     /// never interleave them, so a reader can take a block by its header.
-    fn print(&self, map: &str, gametype: &str, seed: u64) {
+    /// `routes` is how the loop took the routes the workers walked ahead
+    /// (`bots::ROUTE_PLANS`), all 0 with `VCOD_BOT_THREADS=1`.
+    fn print(&self, map: &str, gametype: &str, seed: u64, routes: [u32; 6]) {
         use std::io::Write;
         let n = self.ms.len();
         let mut err = std::io::stderr().lock();
+        let routes: Vec<String> = (vcod_server::bots::ROUTE_PLANS.iter().zip(routes))
+            .map(|(name, k)| format!("{name} {k}"))
+            .collect();
+        let _ = writeln!(
+            err,
+            "tickstats {map} {gametype} seed {seed}: routes walked ahead: {}",
+            routes.join(" ")
+        );
         if self.insns {
             let _ = writeln!(
                 err,
@@ -5955,7 +5965,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         .sum();
     ObjSpread::add_cues(&mut m.obj, sv.bot_cue_tally());
     if let Some(st) = &stats {
-        st.print(map, &o.gametype, seed);
+        st.print(map, &o.gametype, seed, sv.test_route_plans());
     }
     if !crowd.is_empty() {
         // `pm_type` 0: a body in the world, as its own last snapshot holds it.
@@ -7783,7 +7793,7 @@ mod cod2 {
             super::ObjSpread::add_cues(&mut m.obj, b.cue_tally());
         }
         if let Some(st) = &stats {
-            st.print(map, gametype, seed);
+            st.print(map, gametype, seed, sv.test_route_plans());
         }
         Some(m)
     }
@@ -9061,7 +9071,7 @@ mod cod4 {
             super::ObjSpread::add_cues(&mut m.obj, b.cue_tally());
         }
         if let Some(st) = &stats {
-            st.print(map, gametype, seed);
+            st.print(map, gametype, seed, sv.test_route_plans());
         }
         if !crowd.is_empty() {
             let playing = crowd
