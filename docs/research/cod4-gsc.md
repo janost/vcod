@@ -3107,7 +3107,7 @@ Kept out, with no take and no stock data reaching them:
   6000 at 650; a `moveGravity` (1000, 0, 0) from z 5000 read x 800 z 4744
   at 850, x 950 z 4639 at 1000. VERIFIED (the log). vcod-server reads the
   same (`VmProfile::COD4.frame_waits`, gate
-  `vm::sched::tests::cod4_waits_count_whole_frames`).
+  `crates/gsc/tests/cod4_waits.rs`).
 - The airstrike times its bomb by these waits (`callStrike_bombEffect`'s
   `wait (bombTime - 1.0)`, 2.643 s: 53 frames, not 2643 ms). A frame late,
   the bomb opened 100 to 250 units past its mark and the bomblets'
