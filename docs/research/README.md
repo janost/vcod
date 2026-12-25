@@ -1,6 +1,8 @@
 # Research docs
 
-Verified engine facts, with the binary addresses, assets and captures they rest on. Read a subsystem's doc before touching its code, and add what you learn to it. Numbers in a row (`(9)`, `(13-19)`) are the doc's sections for the blocks named before them.
+What retail does, with the binary addresses, assets and captures it rests on. Read a subsystem's doc before touching its code. A new fact edits the sentence it changes: grep the doc for its address first. Numbers in a row (`(9)`, `(13-19)`) are the doc's sections for the blocks named before them.
+
+What does not belong here: measurements of vcod go into the commit body, what vcod lacks goes into a ticket, how a bug was hunted goes nowhere. Where a measurement decides a rule that vcod's code follows, the section the code cites holds that rule and its reason in one or two sentences.
 
 ## Evidence labels
 
