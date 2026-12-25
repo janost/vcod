@@ -130,7 +130,7 @@ pub fn trim_heap() {
 /// and so does a heap's free top past 1 MB. Left alone, glibc raises the
 /// first bound to 32 MB as big blocks are freed, and a load's files, meshes
 /// and scratch buffers then stay behind in the arena of each thread it ran
-/// (cod2-client-perf.md 5.3). Call it before the first thread starts.
+/// (cod2-client-perf.md 5.3.1). Call it before the first thread starts.
 /// Nothing off glibc.
 pub fn steady_heap() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]

@@ -1814,8 +1814,8 @@ fn a_round_restart_leaves_both_clients_armed_and_flips_the_teleport_bit() {
 /// message ahead of the first snapshot whose roster names it. Built at the
 /// snapshot instead, the tag went out a frame late and the client grafted
 /// the attachment by its root bone's name: UO's ctf flag icon, whose root
-/// is nameless, hung off nothing for a frame (the UO soak,
-/// cod11-client-soak.md). Runs at whichever install `COD_DIR` names.
+/// is nameless, hung off nothing for a frame. Runs at whichever install
+/// `COD_DIR` names.
 #[test]
 fn an_attachments_tag_reaches_the_client_before_its_snapshot() {
     use vcod_common::net::protocol::PROTOCOL_V22;

@@ -874,7 +874,7 @@ mod tests {
         let id = rt.host.ents.handle(0).unwrap();
         rt.host.ents.get_mut(id).unwrap().broadcast_time = stamp;
         // A second of timeout: the network clock ran on, the game's stood.
-        sv.game.paused_ms += 1000;
+        sv.core.run.paused_ms += 1000;
         let f = sv.build_world_frame();
         assert!(f.broadcast.contains_key(&0), "still broadcast");
         sv.snapshots_begin(Vec::new(), (None, 0));

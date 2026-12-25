@@ -284,7 +284,7 @@ Live gamestates (VERIFIED, each item):
   1.5b's 16384: `SV_SendClientGameState` (`coduo_lnxded` 0x808bc48,
   `MSG_Init(..., 0x8000)`; 1.5b's at 0x808ae44 passes 0x4000). VERIFIED (the
   decompilation). vcod-server's six-bot gamestates on mp_cassino and mp_foy
-  run 16642 to 24541 bytes (`cod11-client-soak.md`).
+  run 16642 to 24541 bytes.
 
 ## 8. Entity types, events, server commands
 

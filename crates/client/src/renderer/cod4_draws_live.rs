@@ -14,7 +14,7 @@ use super::*;
 use glam::Vec3;
 
 /// mp_crossfire's views: `cod4_perf.sh`'s held one (cod4-client-perf.md
-/// 12, 19), the heaviest of `cull_census`' spawn views beside it (the
+/// 1), the heaviest of `cull_census`' spawn views beside it (the
 /// same spot turned to 270: 145k triangles there), and one near the
 /// census's median (26k against its 25k).
 /// `VCOD_CENSUS_VIEWS="x y z yaw pitch; ..."` replaces them.
