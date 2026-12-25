@@ -98,7 +98,6 @@ fn run_classes(
     })
 }
 
-/// The entities of one type in a snapshot.
 fn of_type(
     f: &vcod_cod4::net::parse::Snapshot,
     etype: u32,

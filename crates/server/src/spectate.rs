@@ -2906,7 +2906,6 @@ impl ClientSim {
         // The last winded breath: a predictor rebuilt without it breathes on
         // every snapshot (coduo-movement.md 4).
         set(PsField::IFatigueSoundTime, self.ps.fatigue_sound_time);
-        // Dynamic.
         for i in 0..3 {
             set(PsField::ORIGIN[i], self.ps.origin[i].to_bits() as i32);
             set(PsField::VELOCITY[i], self.ps.velocity[i].to_bits() as i32);

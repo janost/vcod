@@ -62,7 +62,6 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     fn back_off(_e: &mut Engine<Self>, _slot: usize, _sequence: i32) -> bool {
         false
     }
-    /// One console line.
     fn exec(e: &mut Engine<Self>, line: &str, out: &mut Redirect);
     /// The client's next message now, outside the pacing.
     fn send_now(e: &mut Engine<Self>, slot: usize);
@@ -78,7 +77,6 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     const FF_KC: [&'static str; 2];
     /// The host name, map and gametype `getinfo` names.
     fn names(e: &Engine<Self>) -> [&str; 3];
-    /// `sv_pure` on.
     fn pure(e: &Engine<Self>) -> bool;
     /// `getinfo`'s and `getstatus`' `mod`.
     fn modded(e: &Engine<Self>) -> bool;

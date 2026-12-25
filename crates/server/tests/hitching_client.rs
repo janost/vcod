@@ -1,7 +1,7 @@
-//! How long one usercmd is simulated for when a client hitches: `Pmove` steps
-//! `ps.commandTime` up to the cmd's `serverTime` by at most 66 ms, so one cmd
-//! after half a second simulates the whole gap (protocol-1.1.md, "How long a
-//! cmd is simulated for").
+//! How long one usercmd is simulated for when a client hitches: `Pmove`
+//! (`game.mp.i386.so` 0x344b2, 0x344d3) steps `ps.commandTime` up to the cmd's
+//! `serverTime` by at most 66 ms, so one cmd after half a second simulates the
+//! whole gap (protocol-1.1.md, "How long a cmd is simulated for").
 
 use crate::common;
 

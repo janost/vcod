@@ -35,7 +35,6 @@ pub(super) fn mirror_weapons(clients: &mut [Option<Client>], rt: &mut script::Sc
     rt.host.dobj_updates.clear();
 }
 
-/// [`mirror_weapons`] for one client.
 fn mirror_weapons_of(sim: &mut ClientSim, rt: &mut script::ScriptRuntime, slot: usize) {
     // UO's script-time DObj updates, on the weapon the entity had then.
     for a in rt.take_dobj_updates_of(slot) {
@@ -357,7 +356,6 @@ pub(super) fn mirror_vitals(clients: &mut [Option<Client>], rt: &script::ScriptR
     }
 }
 
-/// [`mirror_vitals`] for one client.
 fn mirror_vitals_of(sim: &mut ClientSim, rt: &script::ScriptRuntime, slot: usize) {
     sim.max_speed = rt.host.client_speed(slot);
     sim.gravity = rt.host.client_gravity();

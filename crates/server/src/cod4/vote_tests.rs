@@ -415,7 +415,6 @@ fn cod4_a_class_answered_with_the_team_is_lost() {
         }
     }
     assert!(joint_at.is_some() && !spawned_after);
-    // Ours.
     let Some((mut sv, mut probes, mut now)) = two_playing() else {
         return;
     };

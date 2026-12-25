@@ -1252,7 +1252,6 @@ fn stand_at(level: &mut Cod4Level, slot: usize, origin: Vec3) {
     stand_at_view(level, slot, origin, Vec3::new(0.0, 180.0, 0.0));
 }
 
-/// [`stand_at`] with the view `angles`.
 fn stand_at_view(level: &mut Cod4Level, slot: usize, origin: Vec3, angles: Vec3) {
     let h = level.pm_state(slot).unwrap().view_height_current;
     let z = (-8..8)

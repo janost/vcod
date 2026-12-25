@@ -177,7 +177,6 @@ pub struct Cod4Game {
     /// is the one the game draws from too (0x8272078); ours is the
     /// engine's own, so the draws differ and their bounds hold.
     hold: vcod_common::rng::HoldRand,
-    /// [`Cod4Server::set_test_loss`].
     #[cfg(any(test, feature = "testing"))]
     test_loss: Option<TestLoss>,
 }

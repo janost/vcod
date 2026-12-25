@@ -319,7 +319,6 @@ pub trait GameModule: Sized {
     /// the log closed, the `flatline` queued, no level (there may be none
     /// before) and no packet answered until a console `map`. Once only.
     fn shutdown(e: &mut Engine<Self>, reason: &str);
-    /// Whether a level runs.
     fn level_up(e: &Engine<Self>) -> bool;
     /// `SV_Map_f`'s test for the map `name`.
     fn map_exists(e: &Engine<Self>, name: &str) -> bool;

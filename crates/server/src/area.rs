@@ -626,7 +626,6 @@ impl AreaTree {
         }
     }
 
-    /// [`Self::file_ent`] for static model `id`.
     fn file_static(&mut self, n: NodeId, id: u32) {
         self.statics[id as usize].node = n;
         let mut prev = None;

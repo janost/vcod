@@ -34,7 +34,6 @@ pub(super) const WALK_SEED: u32 = 1_803_421_502;
 /// (`*` any word, else a prefix of it), and why.
 const GAPS: &[(&str, &str)] = &[];
 
-/// Whether `diff` is the [`GAPS`] row `pattern`.
 fn gap_matches(pattern: &str, diff: &str) -> bool {
     let mut words = diff.split_whitespace();
     pattern

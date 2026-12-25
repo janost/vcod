@@ -180,7 +180,6 @@ pub struct ArchivedView {
     pub origin: [f32; 3],
 }
 
-/// One archived frame.
 pub struct Frame {
     /// `svs.time` when it was archived.
     pub time: i32,

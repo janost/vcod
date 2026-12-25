@@ -703,7 +703,6 @@ impl Cvars {
         }
     }
 
-    /// Clears `bits` on every cvar.
     pub fn clear_flags(&mut self, bits: u16) {
         for c in self.vars.values_mut() {
             c.flags &= !bits;

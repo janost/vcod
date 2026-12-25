@@ -350,14 +350,14 @@ fn an_sd_round_restart_matches_retail() {
         let r = restarts(&r_who, retail);
         let o = restarts(&o_who, ours);
 
-        // --- the slots updated over the run, as a set ---
+        // the slots updated over the run, as a set
         assert_eq!(
             updated_slots(ours),
             updated_slots(retail),
             "{half}: the configstring slots updated over the run differ from retail's"
         );
 
-        // --- the burst: `d 3`, `n`, `d 1`, in that order, in one frame ---
+        // the burst: `d 3`, `n`, `d 1`, in that order, in one frame
         for (who, rs) in [(&r_who, &r), (&o_who, &o)] {
             for x in rs.iter() {
                 assert!(
@@ -385,7 +385,7 @@ fn an_sd_round_restart_matches_retail() {
             }
         }
 
-        // --- the serverId's low nibble, one per restart, from the connect id ---
+        // the serverId's low nibble, one per restart, from the connect id
         for (who, rs, first) in [
             (
                 &r_who,
@@ -413,18 +413,18 @@ fn an_sd_round_restart_matches_retail() {
             }
         }
 
-        // --- no gamestate from the first restart onwards (doc 3.1) ---
+        // no gamestate from the first restart onwards (doc 3.1)
         one_gamestate(&r_who, retail, r[0].cs3);
         one_gamestate(&o_who, ours, o[0].cs3);
 
-        // --- the round that ran its timer out, the one interval both count ---
+        // the round that ran its timer out, the one interval both count
         let (rg, og) = (timer_round(&r_who, &r), timer_round(&o_who, &o));
         assert_eq!(
             rg, og,
             "{half}: the timer round is {rg} ms of server clock on retail and {og} ms here"
         );
 
-        // --- the respawn itself, on the restart of a client that was alive ---
+        // the respawn itself, on the restart of a client that was alive
         let live = |who: &str, rs: &[Restart]| -> Respawn {
             let x = rs
                 .iter()
@@ -459,7 +459,7 @@ fn an_sd_round_restart_matches_retail() {
             assert_eq!(retail_v, ours_v, "{half}: {what} differs from retail");
         }
 
-        // --- the round a death ended, from that death to the restart ---
+        // the round a death ended, from that death to the restart
         if half == "target" {
             let (rw, ow) = (
                 elimination_wait(&r_who, retail),

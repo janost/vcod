@@ -480,8 +480,8 @@ fn stdin_console(tty: bool) -> vcod_server::stdin_console::StdinConsole {
 /// CoD1 (1.1, 1.5, UO): the install's paks, the map and its scripts
 /// loaded, listening.
 fn cod1_server(args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
-    // `FS_SetRestrictions` (0x80713e8, 1.5b 0x8075af8, UO 0x807625a): the demo's data only.
-    // 1.1 and 1.5 search `demomain` for `main`, so a full install refuses to start.
+    // `FS_SetRestrictions` (0x80713e8, 1.5b 0x8075af8, UO 0x807625a): 1.1 and 1.5 search
+    // `demomain` for `main`, and every pak must be the demo's, so a full install refuses to start.
     let restricted = last_set(&args.set, "fs_restrict")
         .is_some_and(|v| vcod_server::game::builtins::cvar::atof(v) != 0.0);
     let base = if restricted && args.mod_dir.eq_ignore_ascii_case("main") {

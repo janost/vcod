@@ -715,7 +715,6 @@ impl Server {
         Some(view)
     }
 
-    /// The level running is `sd`.
     fn level_is_sd(&self) -> bool {
         (self.game.level_cvars.as_ref()).is_some_and(|(g, _)| g == "sd")
     }

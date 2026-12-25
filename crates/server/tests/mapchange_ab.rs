@@ -289,7 +289,7 @@ fn a_dm_map_end_and_rotation_match_retail() {
         );
     }
 
-    // --- the restart burst: `d 3`, `n`, `d 1` in one frame, on both sides ---
+    // the restart burst: `d 3`, `n`, `d 1` in one frame, on both sides
     for m in [&r, &o] {
         for (from, to) in [("restart d 3", "restart n"), ("restart n", "restart d 1")] {
             assert!(
@@ -344,7 +344,7 @@ fn a_dm_map_end_and_rotation_match_retail() {
          neither, so the client's very next message brings it."
     );
 
-    // --- the serverId nibbles, the same transition on both sides ---
+    // the serverId nibbles, the same transition on both sides
     let sid = |m: &Marks| {
         common::serverid_of(m.event("restart d 1").cmd().unwrap())
             .expect("the restart's `d 1` carries sv_serverid")
@@ -376,7 +376,7 @@ fn a_dm_map_end_and_rotation_match_retail() {
         );
     }
 
-    // --- the second gamestate really is the second map ---
+    // the second gamestate really is the second map
     for (who, m) in [("retail", &r), ("ours", &o)] {
         let NetchanKind::Gamestate { mapname, .. } = &m.event("gamestate").kind else {
             unreachable!("the marker matched a gamestate")
@@ -389,7 +389,7 @@ fn a_dm_map_end_and_rotation_match_retail() {
         cl.configstring(0)
     );
 
-    // --- the restart pushes no gamestate (map-cycle doc 3.1) ---
+    // the restart pushes no gamestate (map-cycle doc 3.1)
     for (who, m, events) in [("retail", &r, &retail), ("ours", &o, &ours)] {
         let (from, to) = (m.ms("intermission"), m.ms("loadingnewmap"));
         let between = events
@@ -400,7 +400,7 @@ fn a_dm_map_end_and_rotation_match_retail() {
         assert_eq!(between, 0, "{who}: the restart pushed a gamestate");
     }
 
-    // --- the scoreboard is an answer, so it arrives inside one `score` period ---
+    // the scoreboard is an answer, so it arrives inside one `score` period
     for (who, m, events) in [("retail", &r, &retail), ("ours", &o, &ours)] {
         let at = m.ms("intermission");
         let window = SCORE_PERIOD_MS + 2 * ORDER_TOL_MS;
@@ -414,7 +414,7 @@ fn a_dm_map_end_and_rotation_match_retail() {
         );
     }
 
-    // --- the two command tables ---
+    // the two command tables
     for (marker, table) in [
         ("restart n", BURST_CMDS),
         ("intermission", INTERMISSION_CMDS),

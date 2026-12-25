@@ -13,7 +13,6 @@ use std::time::Duration;
 
 /// What a reader thread hands the frame loop.
 pub enum Input {
-    /// A line to run.
     Line(String),
     /// The tty console's tab: the names to complete against, answered on
     /// the frame loop's thread, which owns them.
