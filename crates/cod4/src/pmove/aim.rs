@@ -315,6 +315,21 @@ fn stance(ps: &PlayerState) -> usize {
     }
 }
 
+/// `cur` toward `goal` by `rate * dt` of the gap, at least 0.1 a second, never past it.
+pub fn ease(cur: f32, goal: f32, rate: f32, dt: f32) -> f32 {
+    if cur == goal {
+        return cur;
+    }
+    let step = (goal - cur) * dt * rate;
+    if cur < goal {
+        let v = cur + step.max(0.1 * dt);
+        if goal < v { goal } else { v }
+    } else {
+        let v = cur + step.min(-0.1 * dt);
+        if v < goal { goal } else { v }
+    }
+}
+
 /// The idle drift's amount and speed: blended by the sight on an
 /// `aimDownSight` weapon, 80 and 1 for a weapon with no hip amount.
 fn idle_amount(k: &AimKeys, frac: f32) -> (f32, f32) {
@@ -358,7 +373,7 @@ fn ease_idle_factor(cur: &mut f32, target: f32, dt: f32) {
 }
 
 /// The weapon bob's angles (`..._BobOffset`, `View_BobAngles`): the cycle a quarter turn on, 0.16
-/// of the speed, capped at 10, scaled by `adsBobFactor` up the sight.
+/// of the speed, capped at 10, scaled by `adsBobFactor` up the sight; the roll never up.
 fn bob_angles(ps: &PlayerState, k: &AimKeys, xyspeed: f32) -> [f64; 3] {
     let cycle =
         (f64::from(std::f32::consts::FRAC_PI_4) + d(bob_cycle(ps)) + std::f64::consts::TAU) as f32;
@@ -368,7 +383,7 @@ fn bob_angles(ps: &PlayerState, k: &AimKeys, xyspeed: f32) -> [f64; 3] {
     let mut y = -horizontal_bob(ps, cycle, speed, 10.0) as f32 as f64;
     let c2 = (d(cycle) - 0.471_238_94) as f32;
     let h = horizontal_bob(ps, c2, speed * 1.5, 10.0);
-    let mut r = if -h < 0.0 { h } else { 0.0 };
+    let mut r = if -h < 0.0 { 0.0 } else { h };
     let frac = d(ps.weapon_pos_frac);
     if frac != 0.0 {
         let s = 1.0 - (1.0 - d(k.ads_bob_factor)) * frac;
@@ -424,9 +439,10 @@ impl AimState {
         a
     }
 
-    /// `BG_CalculateWeaponPosition_Sway` (0x8060f20) at scale 1: 1.7 passes no shellshock scale.
+    /// `BG_CalculateWeaponPosition_Sway` (0x8060f20) at scale 1: 1.7's server passes no
+    /// shellshock scale.
     /// The view's turn counts per 60th of a second.
-    fn sway(&mut self, ps: &PlayerState, k: &AimKeys, msec: i32) {
+    pub fn sway(&mut self, ps: &PlayerState, k: &AimKeys, msec: i32) {
         if msec == 0 {
             return;
         }
@@ -459,14 +475,16 @@ impl AimState {
         self.sway_view = ps.view_angles;
     }
 
-    /// `BG_CalculateWeaponAngles` (0x80659d0).
-    fn weapon_angles(
+    /// `BG_CalculateWeaponAngles` (0x80659d0), an `aimDownSight` weapon turned by `spring`, the gun
+    /// spring's angles; the client's 0x41b760 is the same (cod4-client-view.md 4.3).
+    pub fn weapon_angles(
         &mut self,
         ps: &PlayerState,
         k: &AimKeys,
         xyspeed: f32,
         dt: f32,
         time: i32,
+        spring: [f32; 3],
     ) -> [f32; 3] {
         let mut a = [0f32; 3];
         if ps.leanf != 0.0 {
@@ -493,22 +511,8 @@ impl AimState {
         } else {
             k.pos_rot_rate
         };
-        for (last, &tgt) in self.move_ang.iter_mut().zip(&target) {
-            if *last == tgt {
-                continue;
-            }
-            let step = (tgt - *last) * dt * rate;
-            if *last < tgt {
-                *last += step.max(0.1 * dt);
-                if tgt < *last {
-                    *last = tgt;
-                }
-            } else {
-                *last += step.min(-0.1 * dt);
-                if *last < tgt {
-                    *last = tgt;
-                }
-            }
+        for (last, tgt) in self.move_ang.iter_mut().zip(target) {
+            *last = ease(*last, tgt, rate, dt);
         }
         if frac == 0.0 {
             (0..3).for_each(|i| a[i] += self.move_ang[i]);
@@ -543,39 +547,43 @@ impl AimState {
         self.kick.gun(&mut a, frac, k.overlay, time);
         // The gun spring, on a sight weapon.
         if k.ads {
-            let lerp = |i: usize| (k.ads_spring[i] - k.hip_spring[i]) * frac + k.hip_spring[i];
-            let spring = [lerp(0), lerp(1), lerp(2), lerp(3)];
-            let mut total = dt;
-            while total > 0.0 {
-                let step = if total <= 0.005 {
-                    std::mem::replace(&mut total, 0.0)
-                } else {
-                    total -= 0.005;
-                    0.005
-                };
-                let p = spring_axis(
-                    &mut self.gun_offset[0],
-                    &mut self.gun_speed[0],
-                    step,
-                    k.gun_max[0],
-                    spring,
-                );
-                let y = spring_axis(
-                    &mut self.gun_offset[1],
-                    &mut self.gun_speed[1],
-                    step,
-                    k.gun_max[1],
-                    spring,
-                );
-                if p && y {
-                    break;
-                }
-            }
-            (0..3).for_each(|i| a[i] += self.gun_offset[i]);
+            (0..3).for_each(|i| a[i] += spring[i]);
         }
         a[0] = angle_delta(a[0], self.sway_angles[0]);
         a[1] = angle_delta(a[1], self.sway_angles[1]);
         a
+    }
+
+    /// `BG_CalculateWeaponPosition_GunRecoil`: the spring in 5 ms slices until both axes rest.
+    fn spring_step(&mut self, k: &AimKeys, frac: f32, dt: f32) {
+        let lerp = |i: usize| (k.ads_spring[i] - k.hip_spring[i]) * frac + k.hip_spring[i];
+        let spring = [lerp(0), lerp(1), lerp(2), lerp(3)];
+        let mut total = dt;
+        while total > 0.0 {
+            let step = if total <= 0.005 {
+                std::mem::replace(&mut total, 0.0)
+            } else {
+                total -= 0.005;
+                0.005
+            };
+            let p = spring_axis(
+                &mut self.gun_offset[0],
+                &mut self.gun_speed[0],
+                step,
+                k.gun_max[0],
+                spring,
+            );
+            let y = spring_axis(
+                &mut self.gun_offset[1],
+                &mut self.gun_speed[1],
+                step,
+                k.gun_max[1],
+                spring,
+            );
+            if p && y {
+                break;
+            }
+        }
     }
 
     /// `ClientThink_real`'s block before `Pmove`: the pitch and yaw the cmd's rounds leave along.
@@ -594,7 +602,10 @@ impl AimState {
         let off = self.view_offsets(ps, view, xyspeed, dt, level_time);
         let sum: [f32; 3] = std::array::from_fn(|i| ps.view_angles[i] + off[i]);
         self.sway(ps, view, msec);
-        let w = self.weapon_angles(ps, view, xyspeed, dt, level_time);
+        if view.ads {
+            self.spring_step(view, ps.weapon_pos_frac, dt);
+        }
+        let w = self.weapon_angles(ps, view, xyspeed, dt, level_time, self.gun_offset);
         if held.ads && ps.weapon_pos_frac != 0.0 && !held.overlay {
             let a = vcod_common::x87::angles_to_axis(Vec3::from(w));
             let b = vcod_common::x87::angles_to_axis(Vec3::from(sum));
@@ -759,6 +770,20 @@ mod tests {
             kick.pitch.abs() < 1e-5 && (kick.roll - 8.0).abs() < 1e-5,
             "{kick:?}"
         );
+    }
+
+    #[test]
+    fn the_walk_bob_only_rolls_the_gun_down() {
+        let k = AimKeys::default();
+        let rolls = (0..256).map(|bob_cycle| {
+            let ps = PlayerState {
+                bob_cycle,
+                ..PlayerState::default()
+            };
+            AimState::default().weapon_angles(&ps, &k, 190.0, 0.0, 0, [0.0; 3])[2]
+        });
+        let (lo, hi) = rolls.fold((0.0f32, 0.0f32), |(lo, hi), r| (lo.min(r), hi.max(r)));
+        assert!(lo < -0.3 && hi == 0.0, "{lo}..{hi}");
     }
 
     /// Crouching up a scope does not steady it: the factor stays the one
