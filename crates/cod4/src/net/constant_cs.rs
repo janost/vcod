@@ -841,7 +841,6 @@ pub const CONSTANT_CONFIGSTRINGS: &[(u16, &str)] = &[
     (2273, "hud_status_connecting"),
 ];
 
-/// The default string of slot `i`, if it has one.
 pub fn default_of(i: u16) -> Option<&'static str> {
     CONSTANT_CONFIGSTRINGS
         .binary_search_by_key(&i, |&(n, _)| n)

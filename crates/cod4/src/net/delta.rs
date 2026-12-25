@@ -112,7 +112,6 @@ pub const PLAYER_WORDS: usize = 553;
 pub const MAX_HUDELEMS: usize = 31;
 pub const MAX_OBJECTIVES: usize = 16;
 
-/// The minimum bit count: bits to hold `n`.
 pub fn min_bits(n: u32) -> u32 {
     32 - n.leading_zeros()
 }
@@ -175,10 +174,8 @@ pub fn read_field(r: &mut MsgReader, ctx: &Ctx, from: u32, f: &Field) -> (u32, C
     (read_value(r, ctx, from, f), Change::Sent)
 }
 
-/// An origin field's whole value: 1.7's `MSG_WriteOriginFloat` (0x813decc)
-/// and the equality test before it (0x813e6b1) both take `floor(f + 0.5f)`
-/// on the stack (`frndint` rounding down), so a half goes up: the map's
-/// script model at x 1912.5 goes out as 1913, one at -521.5 as -521.
+/// 1.7's `MSG_WriteOriginFloat` (0x813decc) and the equality test before it (0x813e6b1) both take
+/// `floor(f + 0.5f)`, so a half goes up: 1912.5 goes out as 1913, -521.5 as -521.
 fn snap(word: u32) -> i32 {
     (f64::from(f32::from_bits(word)) + 0.5).floor() as i32
 }
@@ -210,22 +207,17 @@ fn put_bits(w: &mut MsgWriter, v: u32, n: u32) {
     w.write_bits(v as i32, n as i32);
 }
 
-/// What a server's -100 field sends for the game's angle `word`, as the
-/// client decodes it: 1.7 writes `(int)` of the stored float `f *
-/// 182.04445f + 0.5f` (`cod4_lnxded` 0x81311aa, the field writer's call
-/// at 0x813e8fd), so a negative angle goes out a short nearer zero than
-/// `(int)(f * 182.04445f)` whenever its fraction of a short is under a
-/// half. The decoded value re-encodes as itself through [`write_delta_entity`]'s
-/// plain truncation, which is what a capture's bytes need.
+/// A server's -100 field for the angle `word`, as the client decodes it: 1.7 writes `(int)` of the
+/// stored float `f * 182.04445f + 0.5f` (`cod4_lnxded` 0x81311aa, 0x813e8fd). The decoded value
+/// re-encodes as itself through [`write_delta_entity`]'s plain truncation.
 pub fn angle16_sent(word: u32) -> u32 {
     let v = (f64::from(f32::from_bits(word)) * f64::from(182.04445f32) + 0.5) as f32;
     short_angle(v as i32 as i16)
 }
 
-/// [`angle16_sent`] for a field of `bits` -100 or -87. A -100 field's zero
-/// bit tests the word, so a non-zero angle under half a unit (or -0) goes
-/// out as a set bit and a short 0, which the client reads as the smallest
-/// float above zero ([`Code::Angle`]'s reader).
+/// [`angle16_sent`] for a field of `bits` -100 or -87. A -100 field's zero bit tests the word, so a
+/// non-zero angle under half a unit (or -0) goes out as a set bit and a short 0, which reads as the
+/// smallest float above zero.
 fn angle_field_sent(bits: i32, word: u32) -> u32 {
     match angle16_sent(word) {
         0 if bits == -100 && word != 0 => 1,
@@ -335,9 +327,7 @@ impl Code {
                     return 0;
                 }
                 match short_angle(r.read_short()) {
-                    // Under a set zero bit a short of 0 (an angle under one
-                    // unit, or -0) stands for the smallest float above
-                    // zero, which the writer sends the same way.
+                    // An angle under one unit, or -0, stands for the smallest float above zero.
                     0 if zero_bit => 1,
                     v => v,
                 }
@@ -490,11 +480,9 @@ enum Zero {
     Positive,
 }
 
-/// Codes 0, -89 and -99. A float holding a small whole number goes out
-/// as `low_bits` bits and a byte of its int XOR the base's, both biased
-/// by `1 << (low_bits + 7)`; anything else as a long XOR the base. The
-/// server's tests: 0x813e3ab (code 0, which also wants the base in
-/// range), 0x813e611 (-89), 0x813e555 (-99).
+/// Codes 0, -89 and -99: a small whole number goes out as `low_bits` bits and a byte of its int XOR
+/// the base's, both biased by `1 << (low_bits + 7)`, else a long XOR the base. The server's tests:
+/// 0x813e3ab (code 0, the base in range too), 0x813e611 (-89), 0x813e555 (-99).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct IntFloat {
     low_bits: u32,
@@ -583,11 +571,9 @@ impl IntFloat {
     }
 }
 
-/// The origin codes on one axis, in whole units: a 7-bit step off the
-/// base, or 16 bits XOR the base, both relative to the map centre's axis
-/// rounded (`(int)(c + 0.5f)`, 0x813df9a) and biased by 0x8000. The
-/// server rounds both words ([`snap`]); the reader adds the step to the
-/// base float and truncates it for the long form.
+/// The origin codes on one axis: a 7-bit step off the base, or 16 bits XOR the base, both relative
+/// to the map centre's axis rounded (0x813df9a) and biased by 0x8000. The server rounds both words
+/// ([`snap`]); the reader adds the step to the base float and truncates it for the long form.
 struct Origin {
     centre: i32,
 }
@@ -644,12 +630,9 @@ pub fn write_field(w: &mut MsgWriter, ctx: &Ctx, from: u32, to: u32, f: &Field, 
     write_value(w, ctx, from, to, f);
 }
 
-/// The change bits one struct delta wrote, by table row, up to its last
-/// changed field (the wire's count is the length). A writer cannot always
-/// rebuild them from the two states the reader holds: the server compares
-/// its own unquantized state (a HUD alpha that differs below 5 bits still
-/// goes out), and a playerstate sends some rows by its own rule. A row with
-/// no change bit (`hint` 2) reads [`Change::Sent`].
+/// The change bits one struct delta wrote, by table row, up to its last changed field. They cannot
+/// be rebuilt from the two states the reader holds: the server compares its own unquantized state.
+/// A row with no change bit (`hint` 2) reads [`Change::Sent`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Sent(pub Vec<Change>);
 
@@ -833,11 +816,9 @@ macro_rules! ps_word {
     };
 }
 
-/// An entity field's word for eType `etype`, or an array field's `N`
-/// words (`es_word!(ET_MISSILE, 3 "lerp.pos.trDelta")`), resolved at
-/// compile time against that type's table: a name the table lacks fails
-/// the build. Over an entity of that type, `e.0[w]` reads what a lookup by
-/// name does.
+/// An entity field's word for eType `etype`, or an array field's `N` words
+/// (`es_word!(ET_MISSILE, 3 "lerp.pos.trDelta")`), resolved at compile time: a name that type's
+/// table lacks fails the build.
 #[macro_export]
 macro_rules! es_word {
     ($etype:expr, $name:literal) => {
@@ -895,10 +876,9 @@ impl PlayerState {
         }
     }
 
-    /// Every angle field as an archived delta frame against `key` reads
-    /// back: one [`values_equal`] to the key's keeps the key's word, any
-    /// other goes out ([`angle16_sent`]). The archive flag sends the view
-    /// angles whenever they differ (cod4-combat.md 7.2).
+    /// Every angle field as an archived delta frame against `key` reads back: one [`values_equal`]
+    /// to the key's keeps the key's word, any other goes out ([`angle16_sent`]). The archive flag
+    /// sends the view angles whenever they differ (cod4-combat.md 7.2).
     pub fn archived_angles(&mut self, key: &PlayerState) {
         for f in fields::PLAYER_STATE {
             if matches!(f.bits, -100 | -87) {
@@ -1004,7 +984,7 @@ pub fn read_delta_entity(
     Ok((Some(to), Wire::Changed(Sent(sent))))
 }
 
-/// The mirror of [`read_delta_entity`], after the entity number.
+/// After the entity number.
 pub fn write_delta_entity(
     w: &mut MsgWriter,
     ctx: &Ctx,
@@ -1076,7 +1056,7 @@ pub fn read_delta_client(
     Ok((Some(to), Wire::Changed(Sent(sent))))
 }
 
-/// The mirror of [`read_delta_client`], after the client number.
+/// After the client number.
 pub fn write_delta_client(
     w: &mut MsgWriter,
     ctx: &Ctx,
@@ -1170,9 +1150,8 @@ fn natural_hudelems(from: &[HudElem; MAX_HUDELEMS], to: &[HudElem; MAX_HUDELEMS]
 pub struct PsWire {
     /// The netfield rows' change bits.
     pub fields: Sent,
-    /// The stats block's mask, 0 when its bit was clear. The server
-    /// compares its own ints: `stats[3]` goes out in 6 bits, and one whose
-    /// high bits changed is sent with the low 6 the client already holds
+    /// The stats block's mask, 0 when its bit was clear. The server compares its own ints: a
+    /// `stats[3]` whose high bits changed is sent with the low 6 the client already holds
     /// (cod4-netfields.md 10).
     pub stats: u8,
     /// `None`: the objectives block's bit was clear. Else per objective,
@@ -1183,18 +1162,12 @@ pub struct PsWire {
     pub hud: Option<[Vec<Sent>; 2]>,
 }
 
-/// `PM_INTERMISSION`, whose view angles always go out. INFERRED.
 use super::flags::PM_INTERMISSION;
 
 impl PsWire {
-    /// `MSG_WriteDeltaPlayerstate`'s (0x813f586) choice of rows for a
-    /// live snapshot (cod4-netfields.md 7; gates: `cod4::wire_ab`'s join
-    /// and walk). A row goes out when it differs, except the `-87` view
-    /// angles, which count toward the last row only by [`view_goes_out`]
-    /// (0x813fa87, unread) and then go out when they differ (0x813e268),
-    /// and the predicted rows (hint 3), sent exactly when `to.origin_sent`.
-    /// A hint 2 row below the last one that goes out is written whatever it
-    /// holds.
+    /// `MSG_WriteDeltaPlayerstate`'s (0x813f586) choice of rows (cod4-netfields.md 7): one that
+    /// differs, the `-87` view angles by [`view_goes_out`] (0x813fa87, 0x813e268), the hint 3 rows
+    /// exactly when `to.origin_sent`. A hint 2 row below the last sent always goes out.
     pub fn natural(from: &PlayerState, to: &PlayerState) -> PsWire {
         let view = view_goes_out(from, to);
         let table = &fields::PLAYER_STATE;
@@ -1243,11 +1216,9 @@ impl PsWire {
     }
 }
 
-/// Whether a playerstate delta sends the `-87` view angles: with
-/// `otherFlags` 2, when `eFlags` 2 flips, on a `viewlocked_entNum`, or in
-/// intermission. `MSG_WriteDeltaPlayerstate` (0x813f586) tests the four
-/// inline, for the last-sent count (0x813fa4a..0x813fa81) and the row
-/// writes (0x813faba..0x8140c05); cod4-netfields.md 7.
+/// Whether a playerstate delta sends the `-87` view angles (cod4-netfields.md 7):
+/// `MSG_WriteDeltaPlayerstate` tests these four inline, for the last-sent count
+/// (0x813fa4a..0x813fa81) and the row writes (0x813faba..0x8140c05).
 fn view_goes_out(from: &PlayerState, to: &PlayerState) -> bool {
     let e_flags = crate::ps_word!("eFlags");
     to.word(crate::ps_word!("otherFlags")) & 2 != 0
@@ -1367,9 +1338,8 @@ pub fn read_delta_playerstate(
     Ok((to, wire))
 }
 
-/// `MSG_WriteDeltaPlayerstate`, the mirror of [`read_delta_playerstate`]:
-/// the netfield rows and the stats mask by `wire`, the ammo, clip and weapon model
-/// blocks by what differs.
+/// The netfield rows and the stats mask by `wire`, the ammo, clip and weapon model blocks by what
+/// differs.
 pub fn write_delta_playerstate(
     w: &mut MsgWriter,
     ctx: &Ctx,
@@ -1469,9 +1439,7 @@ pub fn write_delta_playerstate(
 mod tests {
     use super::*;
 
-    /// An archived delta frame keeps the keyframe's raw angle where it
-    /// quantizes the same and sends the rest: the swap capture's
-    /// `delta_angles` read once-coded from the keyframe on.
+    /// The swap capture's `delta_angles` read once-coded from the keyframe on.
     #[test]
     fn an_archived_angle_equal_to_its_keyframe_stays_raw() {
         let (delta, yaw) = (
@@ -1492,8 +1460,6 @@ mod tests {
         );
     }
 
-    /// An entity or client sent unchanged against the zero state still
-    /// carries its own number (BUG-096).
     #[test]
     fn an_unchanged_delta_keeps_its_own_number() {
         let ctx = Ctx {
@@ -1536,9 +1502,8 @@ mod tests {
         v.to_bits()
     }
 
-    /// The `-97` time code at either end of `int`: a word up to 255 ms
-    /// before the snapshot rides one byte across the wrap, and one the
-    /// wrapped difference puts after it goes out whole.
+    /// A word up to 255 ms before the snapshot rides one byte across the wrap; one the wrapped
+    /// difference puts after it goes out whole.
     #[test]
     fn the_time_code_wraps_at_the_ends_of_int() {
         let field = Field::new("pin", 0, -97, 0);
@@ -1561,10 +1526,8 @@ mod tests {
         }
     }
 
-    /// One case per field code form: the plain bits `write_field` puts
-    /// out and the word `read_field` takes back from them. Pinned before
-    /// the codec's rewrite; the capture re-encodes in `net_decode` check
-    /// the same forms against retail.
+    /// One case per field code form. The capture re-encodes in `net_decode` check the same forms
+    /// against retail.
     #[test]
     fn every_field_form_writes_and_reads_as_pinned() {
         let ctx = Ctx {
@@ -1755,10 +1718,8 @@ mod tests {
         ps.words[f.word()] = v;
     }
 
-    /// The playerstate rows, stats, objectives and HUD blocks a server
-    /// picks between two states: a view row it must consider still goes
-    /// out only changed (`net_decode::a_teleport_sends_only_the_view_rows_that_changed`).
-    /// `wire_ab` checks the same choices against retail's snapshots.
+    /// A view row the server must consider still goes out only changed. `wire_ab` checks the same
+    /// choices against retail's snapshots.
     #[test]
     fn a_playerstate_delta_picks_its_rows_as_pinned() {
         let mut base = PlayerState::default();
@@ -1811,8 +1772,6 @@ mod tests {
         assert_eq!(got, expected);
     }
 
-    /// A long-form origin read off a centre at the end of i32's range
-    /// wraps as the x86 add does instead of overflowing.
     #[test]
     fn an_origin_off_a_centre_at_i32_min_wraps() {
         let o = Origin { centre: i32::MIN };

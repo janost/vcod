@@ -1,12 +1,6 @@
-//! A CoD4 1.7 client message: its ops (client commands, a move with its
-//! usercmds) and their writer, the mirror image the probe builds its
-//! packets with and the capture gate re-encodes against
-//! (docs/research/cod4-netfields.md 5).
-//!
-//! The usercmd's fields, widths and keys follow `cod4_lnxded` 1.7's reader
-//! (0x813928e) and the choice of branch `iw3mp.exe`'s writer (0x505c60);
-//! the 1.7 server playing a probe that moves, crouches, fires and throws
-//! through it is the check (section 8).
+//! A CoD4 1.7 client message: its ops (client commands, a move with its usercmds) and their writer
+//! (docs/research/cod4-netfields.md 5, checked in 8). The usercmd's fields, widths and keys follow
+//! `cod4_lnxded` 1.7's reader (0x813928e), the choice of branch `iw3mp.exe`'s writer (0x505c60).
 
 use super::huffman::Huffman;
 use super::parse::UNUSED_HUFF;
@@ -21,32 +15,27 @@ pub const CLC_MOVE_NO_DELTA: u32 = 1;
 pub const CLC_CLIENT_COMMAND: u32 = 2;
 pub const CLC_EOF: u32 = 3;
 
-/// `usercmd_s.buttons` bits. Prone, crouch, jump, the frag and the
-/// secondary offhand did what they say on the 1.7 server under the playing
-/// probe (cod4-netfields.md 8, cod4-combat.md 10.1). VERIFIED live.
+/// `usercmd_s.buttons` bits (cod4-netfields.md 8, cod4-combat.md 10.1).
 pub mod buttons {
     /// Fire: the one button both branches carry, on its own bit ahead of
     /// the fields (`cod4_lnxded` 0x813928e).
     pub const ATTACK: u32 = 0x1;
-    /// The melee key; a long cmd holding it carries the charge's yaw and
-    /// distance (the `testb $0x4` in 0x813928e). VERIFIED.
+    /// The melee key; a long cmd holding it carries the charge's yaw and distance (the `testb $0x4`
+    /// in 0x813928e).
     pub const MELEE: u32 = 0x4;
     pub const PRONE: u32 = 0x100;
     pub const CROUCH: u32 = 0x200;
     pub const JUMP: u32 = 0x400;
-    /// The held sight key: the shot aim capture's `fWeaponPosFrac` rises on
-    /// it (VERIFIED live, docs/research/cod4-combat.md 3.2).
+    /// The held sight key (docs/research/cod4-combat.md 3.2).
     pub const ADS: u32 = 0x800;
     pub const FRAG: u32 = 0x4000;
     /// The secondary offhand (smoke, flash or concussion).
     pub const SMOKE: u32 = 0x8000;
-    /// Held while a location is picked; a long cmd holding it carries the
-    /// two location bytes (the `testb $0x1` on the buttons' third byte in
-    /// 0x813928e). VERIFIED.
+    /// Held while a location is picked; a long cmd holding it carries the two location bytes (the
+    /// `testb $0x1` on the buttons' third byte in 0x813928e).
     pub const SELECTING_LOCATION: u32 = 0x10000;
-    /// The fire key of a weapon whose definition sets the detonator word
-    /// (+0x5a8 on a weapon of type 1): `cod4_lnxded` 0x805f7fa answers it
-    /// for one, `ATTACK` for the rest. INFERRED (the branch).
+    /// The fire key of a weapon whose definition sets the detonator word (+0x5a8 on a weapon of
+    /// type 1): `cod4_lnxded` 0x805f7fa answers it for one, `ATTACK` for the rest.
     pub const DETONATE: u32 = 0x80000;
 }
 
@@ -91,10 +80,8 @@ pub struct CmdWire {
 }
 
 impl CmdWire {
-    /// The long branch with every field flagged: the cmd reads the same
-    /// whatever base the server builds for a message's first cmd (it takes
-    /// that base from its own playerstate, `cod4_lnxded` 0x8130ab0 ahead of
-    /// the reader in `SV_UserMove`).
+    /// The long branch with every field flagged: the cmd reads the same whatever base the server
+    /// builds for a message's first cmd (off its own playerstate, `cod4_lnxded` 0x8130ab0).
     pub fn full(from: &UserCmd, to: &UserCmd) -> CmdWire {
         let flags = FIELDS
             .iter()
@@ -108,11 +95,9 @@ impl CmdWire {
         }
     }
 
-    /// What `iw3mp.exe` 1.7's writer (0x505c60) picks. The long branch
-    /// when anything but attack, pitch, yaw, the moves and the location
-    /// differs; else nothing when those four match too, else the short one.
-    /// A location change alone is never sent. Each flag is set when its
-    /// field differs from the base. INFERRED (the writer's compares).
+    /// What `iw3mp.exe` 1.7's writer (0x505c60) picks: the long branch when anything but attack,
+    /// pitch, yaw, the moves and the location differs; else nothing when those four match too, else
+    /// the short one. A location change alone is never sent.
     pub fn natural(from: &UserCmd, to: &UserCmd) -> CmdWire {
         let differs = |f: &Field| f.get(from) != f.get(to);
         let attack = (from.buttons ^ to.buttons) & buttons::ATTACK != 0;
@@ -139,11 +124,9 @@ impl CmdWire {
     }
 }
 
-/// `MSG_SetDefaultUserCmd`: the base a message's first cmd deltas from.
-/// Zero but the weapon, the offhand, pitch and yaw, and for a player in
-/// the world the stance, the lean, the sight and the sprint (`iw3mp.exe`
-/// 0x505b70, `cod4_lnxded` 0x8130ab0, cod4-netfields.md 14.5). The client
-/// builds it off `cl.snap.ps`, the server off its own playerstate.
+/// `MSG_SetDefaultUserCmd` (`iw3mp.exe` 0x505b70, `cod4_lnxded` 0x8130ab0, cod4-netfields.md 14.5):
+/// the base a message's first cmd deltas from. The client builds it off `cl.snap.ps`, the server
+/// off its own playerstate.
 pub fn default_usercmd(ps: &super::delta::PlayerState, side: CmdBaseSide) -> UserCmd {
     use crate::pmove::{POF_PLAYER, button, pmf};
     use crate::ps_word;
@@ -220,9 +203,8 @@ enum Field {
     ChargeDist,
 }
 
-/// Wire order, `cod4_lnxded` 0x813928e. Each is a flag bit and, when set,
-/// the value XOR the key cut to its [`Width`]. VERIFIED (the reader's
-/// widths: 0x826e250, 4 bits; 0x826e290, 20; 0x826e25c, 7; 0x826e260, 8).
+/// Wire order, `cod4_lnxded` 0x813928e. Each is a flag bit and, when set, the value XOR the key cut
+/// to its [`Width`] (0x826e250, 4 bits; 0x826e290, 20; 0x826e25c, 7; 0x826e260, 8).
 const FIELDS: [Field; 11] = [
     Field::Pitch,
     Field::Yaw,
@@ -341,10 +323,9 @@ impl Field {
     }
 }
 
-/// The moves' 4-bit mask, forward in bits 0-1 and right in 2-3: the low
-/// bit of a pair past +10, the high one past -10 (`cmp $0xa` and
-/// `$0xfffffff5` at `cod4_lnxded` 0x8139601, `$0xfffffff6` at `iw3mp.exe`
-/// 0x505d18). VERIFIED (the constants).
+/// The moves' 4-bit mask, forward in bits 0-1 and right in 2-3: the low bit of a pair past +10, the
+/// high one past -10 (`cmp $0xa`, `$0xfffffff5` at `cod4_lnxded` 0x8139601, `$0xfffffff6` at
+/// `iw3mp.exe` 0x505d18).
 fn move_mask(c: &UserCmd) -> u32 {
     let pair = |v: i8| match v {
         11.. => 1,
@@ -366,7 +347,6 @@ fn set_moves(c: &mut UserCmd, mask: u32) {
     c.rightmove = axis(mask >> 2);
 }
 
-/// One keyed bit: the flag XOR the key's low bit.
 fn read_keyed_bit(r: &mut MsgReader, key: i32) -> bool {
     (r.read_bits(1) ^ key) & 1 != 0
 }
@@ -480,11 +460,9 @@ pub struct ClientMessage {
     pub ops: Vec<ClOp>,
 }
 
-/// A client netchan packet's plain head: the sequence and qport, then 1.7's
-/// 9 bytes (`serverId` one byte, `messageAcknowledge`,
-/// `reliableAcknowledge`) or CoD4x 21's 16 (`serverId` a long, the two
-/// acknowledges, `configDataAcknowledge`; `SV_PacketEvent` 0x121f1b,
-/// cod4x-protocol.md 8). The scrambled block follows.
+/// A client netchan packet's plain head: the sequence and qport, then 1.7's 9 bytes (`serverId` one
+/// byte, `messageAcknowledge`, `reliableAcknowledge`) or CoD4x 21's 16 (`serverId` a long, the two
+/// acknowledges, `configDataAcknowledge`; 0x121f1b, cod4x-protocol.md 8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClientHeader {
     pub sequence: u32,
@@ -617,8 +595,7 @@ pub fn read_ops(plain: Vec<u8>, key: i32, base: &UserCmd) -> Result<Vec<ClOp>> {
     Ok(ops)
 }
 
-/// The mirror of [`read_ops`]: the plain op bits, to be compressed and
-/// scrambled into the block.
+/// The plain op bits, to be compressed and scrambled into the block.
 pub fn write_ops(ops: &[ClOp], key: i32, base: &UserCmd) -> Vec<u8> {
     let mut w = MsgWriter::new(&UNUSED_HUFF);
     for op in ops {
@@ -662,10 +639,8 @@ pub fn compress_ops(huff: &Huffman, ops: &[ClOp], key: i32, base: &UserCmd) -> V
 mod tests {
     use super::*;
 
-    /// `MSG_SetDefaultUserCmd` (`iw3mp.exe` 0x505b70, `cod4_lnxded`
-    /// 0x8130ab0): the weapon, the offhand, pitch and yaw always, the
-    /// buttons only for a player in the world, prone over crouch, a lean by
-    /// its sign; the client truncates the double, the server the float.
+    /// `MSG_SetDefaultUserCmd` (`iw3mp.exe` 0x505b70, `cod4_lnxded` 0x8130ab0): prone over crouch,
+    /// a lean by its sign; the client truncates the double, the server the float.
     #[test]
     fn the_default_usercmd_reads_the_playerstate() {
         use super::super::flags::{EF_CROUCH, EF_PRONE};
@@ -794,8 +769,6 @@ mod tests {
         );
     }
 
-    /// Pins the wire bytes of every branch: the long one with the location
-    /// and melee fields, a short one, an unchanged one and a long time.
     #[test]
     fn usercmd_wire_bytes_are_pinned() {
         let base = UserCmd::default();
@@ -852,9 +825,7 @@ mod tests {
         assert_eq!(read_ops(plain, key, &base).unwrap(), ops);
     }
 
-    /// A cmd clock at either end of `int`: the one-byte step wraps past
-    /// `i32::MAX` as retail's `int` add does; the whole-clock branches
-    /// carry both ends.
+    /// The one-byte step wraps past `i32::MAX` as retail's `int` add does.
     #[test]
     fn the_clock_wraps_at_the_ends_of_int() {
         let base = UserCmd::default();

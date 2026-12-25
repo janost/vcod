@@ -76,7 +76,7 @@ fn field(s: &str, len: usize) -> String {
 }
 
 impl ServerInfo {
-    /// The info string after `infoResponse\n`.
+    /// `info` is the text after `infoResponse\n`.
     pub fn parse(info: &str) -> ServerInfo {
         let s = |k| info_value_for_key(info, k).unwrap_or("");
         let n = |k| atoi(s(k));
@@ -122,10 +122,8 @@ pub fn info_protocol(info: &str) -> i32 {
     atoi(info_value_for_key(info, "protocol").unwrap_or(""))
 }
 
-/// `CL_ServersResponsePacket` (0x4714b0) over the bytes after the command
-/// word: from the first `\`, six address bytes (port big-endian) and a
-/// `\` per server, at most 256, ending at `\EOT` or `\EOF` (0x4715c9) or
-/// when fewer than seven bytes are left: CoD1's walk with one more trailer.
+/// `CL_ServersResponsePacket` (0x4714b0): CoD1's walk with one more trailer, `\EOF` beside `\EOT`
+/// (0x4715c9). At most 256.
 pub fn parse_servers_response(body: &[u8]) -> Vec<SocketAddrV4> {
     vcod_common::net::master::servers_response(body, &[*b"EOT", *b"EOF"])
 }
@@ -306,11 +304,9 @@ impl Record {
     }
 }
 
-/// `servercache.dat` (`LAN_LoadCachedServers` 0x4764d0,
-/// `LAN_SaveServersToCache` 0x476540): the version 3, the Internet and
-/// favourite counts, the blocks' size 0x2fe980, then 20000 and 128
-/// records. The loader refuses a file whose words or block reads differ;
-/// the file itself is `server_cache`'s [`Layout::Cod4`].
+/// `servercache.dat` (`LAN_LoadCachedServers` 0x4764d0, `LAN_SaveServersToCache` 0x476540): the
+/// version 3, the Internet and favourite counts, the blocks' size 0x2fe980, then 20000 and 128
+/// records ([`Layout::Cod4`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServerCache {
     pub global: Vec<Record>,

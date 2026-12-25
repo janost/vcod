@@ -46,11 +46,9 @@ pub enum DownloadMsg {
 }
 
 impl DownloadMsg {
-    /// Reads one as `CL_ParseDownload` does: the block as a long, -1 a
-    /// redirect, 0 the file's size as a long (negative: a refusal string),
-    /// then the block's size as a short and its bytes. The server's own
-    /// refusal shape (a short 0 before the long -1) is read whole here;
-    /// retail's client misreads it (section 11).
+    /// As `CL_ParseDownload` reads it: the block as a long, -1 a redirect, 0 the file's size as a
+    /// long (negative: a refusal string), then the block's size as a short and its bytes. The
+    /// server's refusal (a short 0 before the long -1), which retail misreads, is read whole.
     pub fn read(r: &mut MsgReader) -> DownloadMsg {
         let block = r.read_long();
         if block == -1 {
@@ -316,11 +314,9 @@ fn in_stock_dir(root: &Path, rel: &Path) -> bool {
         .any(|d| opened(d.as_ref()).is_some_and(|stock| stock == top))
 }
 
-/// What `FS_CompareWithServerFiles` puts on the download list: every
-/// referenced iwd under the server's `fs_game` (or a `usermaps/` one) whose
-/// checksum `have_iwd` lacks, and every referenced fastfile there whose
-/// size `ff_size` does not match. A stock `main` iwd is never fetched.
-/// INFERRED (`server_file_compare`).
+/// What `FS_CompareWithServerFiles` puts on the download list: every referenced iwd under the
+/// server's `fs_game` or `usermaps/` whose checksum `have_iwd` lacks, and every fastfile there
+/// whose size `ff_size` does not match. A stock `main` iwd is never fetched.
 pub fn missing_files(
     systeminfo: &str,
     have_iwd: impl Fn(i32) -> bool,
@@ -452,7 +448,6 @@ pub enum DownloadEvent {
     Reconnect,
 }
 
-/// One file in flight.
 struct Current {
     wanted: Wanted,
     /// The spool, `clc.downloadBlock` (0xc5b28c) and the announced size.
@@ -463,13 +458,9 @@ struct Current {
     crc: Option<u32>,
 }
 
-/// The client's queue after a gamestate (`CL_InitDownloads`, `CL_NextDownload`,
-/// `CL_ParseDownload` at iw3mp.exe 0x474440): one file at a time into
-/// `root` at its referenced path, `donedl` once the queue is empty, which
-/// has the server send the gamestate again (VERIFIED live, section 11).
-/// A www redirect is fetched over HTTP ([`Fetch`], with libwww's 30 s),
-/// driven by [`Downloads::poll`]; `wwwdl fail` falls back to UDP on the
-/// gamestate it brings ([`Downloads::on_gamestate`]).
+/// The client's queue after a gamestate (`CL_InitDownloads`, `CL_NextDownload`, iw3mp.exe 0x474440;
+/// cod4-handshake.md 11): one file at a time into `root`, then `donedl`, which brings the gamestate
+/// again. After `wwwdl fail` the next one falls back to UDP.
 pub struct Downloads {
     root: PathBuf,
     queue: std::collections::VecDeque<Wanted>,
@@ -598,11 +589,9 @@ impl Downloads {
         self.next_download()
     }
 
-    /// `CL_WWWDownload` (iw3mp.exe 0x4729c0), once a frame while a fetch
-    /// runs: on its end the spool checked and renamed, `wwwdl done` and
-    /// the next file (connected), or [`DownloadEvent::Reconnect`]
-    /// (disconnected); on a failure `wwwdl fail` (connected) or the end of
-    /// the join with `Download failure while getting '%s'` (0x6d252c).
+    /// `CL_WWWDownload` (iw3mp.exe 0x4729c0), once a frame while a fetch runs. At its end
+    /// `wwwdl done` or [`DownloadEvent::Reconnect`]; on a failure `wwwdl fail`, or once
+    /// disconnected the end of the join with `Download failure while getting '%s'` (0x6d252c).
     pub fn poll(&mut self) -> Vec<DownloadEvent> {
         let Some(cur) = self.current.as_mut() else {
             return Vec::new();
@@ -615,9 +604,8 @@ impl Downloads {
         match done {
             Ok(()) => {
                 cur.udp.spool.received = got;
-                // CoD4x: a bad file is reported in place of op 5, and the
-                // server sends it over the side channel instead
-                // (cod4x-protocol.md 7.2.6).
+                // CoD4x: a bad file is reported in place of op 5, and the server sends it over the
+                // side channel (cod4x-protocol.md 7.2.6).
                 if self.dialect == Dialect::X21
                     && !self.disconnected
                     && let Some(why) = cur.check()
@@ -730,9 +718,8 @@ impl Downloads {
             DownloadMsg::Refused(reason) => return self.refused(reason),
             DownloadMsg::Block { block, size, data } => (*block, *size, data),
         };
-        // 0x4744fb: a block past the one due asks for it again; an older
-        // one is a resend already written. vcod's bound is CoD1's and
-        // CoD2's: the announced size, at most `MAX_DOWNLOAD_BYTES`.
+        // 0x4744fb: a block past the one due asks for it again, an older one is a resend. The cap
+        // on the announced size is vcod's.
         let cur = self.current.as_mut().unwrap();
         match cur.udp.take(block, size, data, MAX_DOWNLOAD_BYTES) {
             Block::Old => Vec::new(),
@@ -752,10 +739,8 @@ impl Downloads {
 }
 
 impl Downloads {
-    /// A CoD4x server's download message: its `Begin` asks for every byte
-    /// at once, which the side channel brings in order, then an empty block
-    /// (`SV_WriteDownloadToClient` 0x110763..0x1107ca, cod4x-protocol.md
-    /// 7.2.3).
+    /// A CoD4x server's download message: its `Begin` asks for every byte at once, which come in
+    /// order, then an empty block (0x110763..0x1107ca, cod4x-protocol.md 7.2.3).
     pub fn on_side(&mut self, msg: &XDownloadMsg) -> Vec<DownloadEvent> {
         let Some(cur) = self.current.as_mut() else {
             return match msg {
@@ -938,10 +923,9 @@ impl Current {
         None
     }
 
-    /// The spool renamed into place once it is the file the server listed
-    /// ([`Self::check`]); 1.7 renames it unchecked (`CL_WWWDownload`
-    /// 0x472a4b, `CL_ParseDownload` 0x474614) and compares it on the next
-    /// gamestate. A spool that fails is removed and ends the queue.
+    /// The spool renamed into place once it is the file the server listed ([`Self::check`]), else
+    /// removed. 1.7 renames it unchecked (0x472a4b, 0x474614) and compares it on the next
+    /// gamestate.
     fn finish(self) -> DownloadEvent {
         if let Some(why) = self.check() {
             return DownloadEvent::Failed(format!("{}: {why}", self.wanted.remote));
@@ -1014,8 +998,7 @@ mod tests {
         assert!(got.is_empty());
     }
 
-    /// Referenced names go through the shared file-name rule: empty
-    /// components fold, `..` anywhere and a drive colon list nothing.
+    /// Empty components fold; `..` anywhere and a drive colon list nothing.
     #[test]
     fn referenced_names_stay_under_the_install() {
         let si = "\\sv_referencedFFCheckSums\\1 2 3 \\sv_referencedFFNames\\usermaps/mp_x//mp_x \
@@ -1077,10 +1060,8 @@ mod tests {
         evs
     }
 
-    /// A redirect to a name holding a colour code (a CoD4x update
-    /// backend's `mods/cod4i/^7mod.ff`): the GET carries the `^` raw, as
-    /// libwww sends the path, and the file lands under that name
-    /// (cod4-handshake.md 11, 13).
+    /// A CoD4x update backend's `mods/cod4i/^7mod.ff`: the GET carries the `^` raw, as libwww sends
+    /// the path (cod4-handshake.md 11, 13).
     #[test]
     fn a_colour_coded_name_is_fetched_raw_and_kept() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1187,7 +1168,6 @@ mod tests {
         }
     }
 
-    /// A folder the files cannot go into ends the queue on the first one.
     #[test]
     fn an_unwritable_folder_ends_the_queue() {
         let root = tempfile::tempdir().unwrap();
@@ -1246,8 +1226,6 @@ mod tests {
         assert!(!root.join("mods/m/mod.ff").exists());
     }
 
-    /// An announced size past the cap fails on block 0, before a byte of
-    /// it is written.
     #[test]
     fn an_announced_size_past_the_cap_fails_at_once() {
         let ff = Wanted {
@@ -1298,8 +1276,6 @@ mod tests {
         assert!(!root.join("mods/m/z.iwd").exists());
     }
 
-    /// An iwd of the listed checksum whose entries share their bytes is
-    /// refused all the same.
     #[test]
     fn a_zip_bomb_never_lands() {
         let bomb = vcod_common::testing::zip_bomb();
@@ -1340,10 +1316,8 @@ mod tests {
         x_body(1, &[&size.to_le_bytes()[..], &[0; 4], &sums].concat())
     }
 
-    /// Each server op reads to its body's end, a begin with or without its
-    /// checksum record; a record of another length and a body past the
-    /// op's fields fail. The asks write the ops the server's reader takes
-    /// (cod4x-protocol.md 7.2.1, 7.2.2).
+    /// cod4x-protocol.md 7.2.1, 7.2.2. A record of another length and a body past the op's fields
+    /// fail.
     #[test]
     fn cod4x_download_messages_read_and_write_as_the_server_does() {
         let block = x_body(
@@ -1404,10 +1378,7 @@ mod tests {
         assert_eq!(XAsk::WwwChecksumFail.write(), x_body(7, &[]));
     }
 
-    /// On CoD4x the queue asks on the side channel: the file by name, its
-    /// every byte once the size came, then `Done` past the empty block; no
-    /// per-block answer goes. A file off the record's CRC-32 is removed and
-    /// ends the queue.
+    /// No per-block answer goes.
     #[test]
     fn a_cod4x_file_comes_in_the_bytes_asked_for() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1452,10 +1423,7 @@ mod tests {
         assert!(!tmp.path().join("mods/x/bad.ff").exists());
     }
 
-    /// On CoD4x a file off the record's CRC-32 over HTTP is answered with
-    /// op 7 and no op 5, its spool removed, and asked for again on the
-    /// gamestate the server answers with (`SV_WWWDownload_ChkFail_f`
-    /// 0x110e20, cod4x-protocol.md 7.2.6).
+    /// Op 7 in place of op 5 (0x110e20, cod4x-protocol.md 7.2.6).
     #[test]
     fn a_cod4x_file_off_its_crc_over_http_is_asked_for_again() {
         let tmp = tempfile::tempdir().unwrap();

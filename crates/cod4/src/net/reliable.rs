@@ -35,9 +35,8 @@ pub const CMD_AUTH: i32 = 8;
 /// The stats block's size in modes 1 and 2 (`SV_ReceiveStats_f` 0x10f5b0).
 pub const STATS_LEN: usize = 0x2000;
 
-/// Fragments a second a sender sends, and how far past the oldest
-/// unacknowledged one it goes before it starts over there: `+0x14`, set
-/// to 20 by `ReliableMessageSetup` (0xd5f7b) and written as the packet's
+/// Fragments a second a sender sends, and how far past the oldest unacknowledged one it goes before
+/// it starts over there: `+0x14`, set to 20 by `ReliableMessageSetup` (0xd5f7b), the packet's
 /// window.
 pub const WINDOW: i32 = 20;
 /// How far past the next expected fragment a receiver takes a packet:
@@ -178,18 +177,9 @@ impl Inbound {
     }
 }
 
-/// One end of the side channel: the stream it reads ([`Inbound`]) and
-/// the fragments it sends. The sender is `ReliableMessageSend` (0xd5d98:
-/// the message cut into [`MAX_FRAGMENT`]-byte fragments, 0xd5e37..0xd5ebf),
-/// `ReliableMessagesFrame` (0xd621b: [`WINDOW`] fragments a second off the
-/// frame time, 0xd6244..0xd6291) and `ReliableMessagesTransmitNextFragment`
-/// (0xd56b4: one packet a call, the cursor walking from the oldest
-/// unacknowledged fragment up to [`WINDOW`] past it and starting over,
-/// 0xd56f2..0xd572f, so an unacknowledged fragment goes again each lap;
-/// with none in flight a bare acknowledge [`IDLE_ACK_MS`] after the last
-/// packet, 0xd574a..0xd57f1). The receiver's checks are
-/// `ReliableMessagesReceiveNextFragment`'s (0xd5918). VERIFIED (the
-/// instructions); that CoD4x's client runs the same code is INFERRED.
+/// One end of the side channel (cod4x-protocol.md 7), the `ReliableMessage*` functions: `Send`
+/// 0xd5d98, `Frame` 0xd621b, `TransmitNextFragment` 0xd56b4 (0xd56f2..0xd572f),
+/// `ReceiveNextFragment` 0xd5918. An unacknowledged fragment goes again each lap.
 #[derive(Clone, Debug, Default)]
 pub struct Link {
     pub qport: u16,
@@ -232,10 +222,9 @@ impl Link {
         self.acked == self.head
     }
 
-    /// Takes one packet from the other end; returns the message bodies it
-    /// completed. A packet past [`RECEIVE_AHEAD`], or whose acknowledge is
-    /// behind the last one, past the window or past what was sent, is
-    /// dropped whole, as the receiver drops it (0xd596f..0xd59e3).
+    /// Returns the message bodies a packet completed. One past [`RECEIVE_AHEAD`], or whose
+    /// acknowledge is behind the last one, past the window or past what was sent, is dropped whole
+    /// (0xd596f..0xd59e3).
     pub fn receive(&mut self, p: &Packet) -> Result<Vec<Vec<u8>>> {
         if p.sequence != BARE_ACK && p.sequence.wrapping_sub(self.inbound.next()) >= RECEIVE_AHEAD {
             return Ok(Vec::new());
@@ -318,9 +307,8 @@ impl Link {
 /// Mode 2's IV words (cod4x-protocol.md 7.1).
 pub const STATS_IV: [u32; 4] = [0xeb62114f, 0x66996144, 0x7341cfa4, 0xb9551299];
 
-/// `cmd 9` both ways: the server's request is mode 0 with no block
-/// (`SV_RequestStats` 0x10eef0); the client's answer is mode 0 (no stats),
-/// or 1 or 2 with a [`STATS_LEN`] block, mode 2's AES-128-CBC
+/// `cmd 9` both ways: the server's request is mode 0 with no block (0x10eef0); the client's answer
+/// is mode 0 (no stats), or 1 or 2 with a [`STATS_LEN`] block, mode 2's AES-128-CBC
 /// (cod4x-protocol.md 7.1).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatsMsg {
@@ -429,10 +417,7 @@ mod tests {
         assert!(Packet::read(&d[..d.len() - 1]).is_err());
     }
 
-    /// The sender's pace and laps: a fragment each 50 ms (20 a second), the
-    /// cursor running 20 past the oldest unacknowledged fragment and back,
-    /// an acknowledge moving the lap's start; idle, a bare acknowledge each
-    /// 350 ms (0xd621b, 0xd56b4).
+    /// 0xd621b, 0xd56b4: a fragment each 50 ms; idle, a bare acknowledge each 350 ms.
     #[test]
     fn the_sender_laps_its_window_at_twenty_a_second() {
         let mut l = Link::new(7);
@@ -470,9 +455,7 @@ mod tests {
         assert!(l.frame(2851).is_empty());
     }
 
-    /// The receiver drops a packet four or more past the next fragment,
-    /// and one whose acknowledge is behind, past the window or past what
-    /// was sent, acknowledge and all (0xd5918).
+    /// 0xd5918.
     #[test]
     fn the_receiver_drops_what_retail_drops() {
         let mut l = Link::new(7);
@@ -493,8 +476,7 @@ mod tests {
         assert_eq!(l.inbound.next(), 1, "an acknowledge behind");
     }
 
-    /// Fragments out of order and repeated reassemble once; a length word
-    /// past the cap fails.
+    /// A length word past the cap fails.
     #[test]
     fn fragments_reassemble_in_sequence() {
         let stream = [frame(&[9, 0, 0, 0, 0]), frame(&[1; 3000])].concat();
