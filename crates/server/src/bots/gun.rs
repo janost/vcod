@@ -223,7 +223,6 @@ mod tests {
         assert!((v[0] - 45.0).abs() < 1e-3 && (v[1] - 45.0).abs() < 1e-3);
     }
 
-    /// The nearest in the arc the eye line reaches.
     #[test]
     fn the_gunner_takes_the_nearest_clear_foe_in_the_arc() {
         let g = gun();

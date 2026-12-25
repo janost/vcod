@@ -3,14 +3,11 @@
 use super::*;
 use vcod_common::fguard;
 
-/// A live grenade this near is run from: a frag's blast is 350 across,
-/// and a bot that followed its enemy after a throw, or stood where the
-/// frag rolled back to, took its own blast.
+/// A live grenade this near is run from: a frag's blast is 350 across.
 pub(crate) const FLEE_REACH: f32 = 400.0;
 pub(crate) const FLEE_HEIGHT: f32 = 160.0;
-/// A point goal on a live frag's side of the bot waits within this of it,
-/// past [`FLEE_REACH`]: walked on, the bot came into the reach, ran, left
-/// it and turned back, every tick or two.
+/// A point goal on a live frag's side of the bot waits within this of it, past [`FLEE_REACH`]:
+/// walked on, the bot comes into the reach, runs and turns back every few ticks.
 pub(crate) const FLEE_WAIT: f32 = FLEE_REACH + 128.0;
 /// The most live frags a bot remembers, the nearest first
 /// ([`Bot::keep_frags`]).
@@ -25,10 +22,9 @@ pub(super) const WATCH_DEG: i32 = 60;
 /// in all; then it takes the post's look.
 pub const WATCH_WALL: f32 = 128.0;
 const WATCH_DRAWS: u32 = 3;
-/// On patrol a guard watches its post's look this many ticks (least,
-/// most: 2 to 6 s), and glances instead on [`GLANCE_PER_MILLE`] of the
-/// draws, for [`GLANCE_TICKS`] (1 to 2.5 s): glances fill about 30% of
-/// its time on the post, the watch the other 70%.
+/// On patrol a guard watches its post's look this many ticks (least, most: 2 to 6 s), and glances
+/// instead on [`GLANCE_PER_MILLE`] of the draws, for [`GLANCE_TICKS`] (1 to 2.5 s): about 30% of
+/// its time on the post.
 const PATROL_WATCH_TICKS: (u32, u32) = (40, 120);
 const GLANCE_PER_MILLE: i32 = 500;
 const GLANCE_TICKS: (u32, u32) = (20, 50);
@@ -77,17 +73,12 @@ pub(super) struct PreaimLook {
 }
 
 impl Bot {
-    /// Held in the air, off the rungs, unlinked and off a mounted gun,
-    /// without moving for [`WEDGE_TICKS`]: a crease that holds a body at
-    /// rest under any key. A player there has `kill` left (CoD4's team
-    /// menu, `BotWorld::respawn`), and so does the bot, once per wait.
-    /// Or [`BotView::stranded`] for [`STRAND_TICKS`]: the wander keeps off
-    /// the fall, and the graph has no way on. Counts [`Self::held`]'s ticks
-    /// too.
+    /// Held at rest in the air ([`Self::held`]) for [`WEDGE_TICKS`], a crease no key leaves, or
+    /// [`BotView::stranded`] for [`STRAND_TICKS`]: the bot asks for its `kill` (CoD4's team menu,
+    /// `BotWorld::respawn`), once per wait, as a player there would.
     pub(super) fn wedged(&mut self, view: &BotView) -> bool {
         let still = glam::Vec3::from(view.velocity).length_squared() < HELD_SPEED * HELD_SPEED;
-        // A gunner rides the gun: pmove holds it off the ground at rest
-        // (`EF_TURRET`), and a CoD2 gunner on a target killed itself there.
+        // A gunner rides the gun: pmove holds it off the ground at rest (`EF_TURRET`).
         let riding = view.on_ground || view.on_ladder || view.linked || view.mounted;
         self.held_ticks = if still && !riding {
             self.held_ticks + 1
@@ -120,11 +111,9 @@ impl Bot {
         true
     }
 
-    /// At rest in the air for [`HELD_SPLIT_TICKS`]: the tick goes out as
-    /// a climber's cmds (`nav::tick_times`). mp_rocket's crease at (9499.2,
-    /// 1955.0, 280.3) holds a body at rest, retail's too; in 50 ms cmds no
-    /// key frees it, split a third of the headings do. A slow slide is no hold: split, one on mp_rhinevalley's
-    /// slope ran down it off its way.
+    /// At rest in the air for [`HELD_SPLIT_TICKS`]: the tick goes out as a climber's short cmds
+    /// (`nav::tick_times`), which free a body from a crease that no 50 ms cmd does. A slow slide is
+    /// no hold: split, a body on a slope runs down it.
     pub(crate) fn held(&self) -> bool {
         self.held_ticks >= HELD_SPLIT_TICKS
     }
@@ -148,13 +137,9 @@ impl Bot {
         (view.frag_near).filter(|_| !view.deployed && !view.linked && !self.objective_busy(view))
     }
 
-    /// A live grenade near: the keys run from it whatever the fight wants,
-    /// the view stays where `yaw` (the cmd's own) has it. They run the way
-    /// out of its reach ([`Goal::Clear`]): `path`, the walk's own keys and
-    /// their yaw, or with none (a throw under way) straight at the
-    /// waypoint. With no way out they run straight from the frag, or stand
-    /// where every blast spares the bot already: run straight throughout, a
-    /// bot in a corner pressed at the wall beside the frag until it went off.
+    /// Runs from a live frag whatever the fight wants, the view left at `yaw`: along `path`, the
+    /// way out of its reach ([`Goal::Clear`]), or straight at the waypoint in a throw. With no way
+    /// out it runs straight from the frag, or stands where every blast spares it.
     pub(super) fn flee(
         &mut self,
         view: &BotView,
@@ -172,10 +157,8 @@ impl Bot {
         if path.is_some() {
             cmd.buttons &= !msg::BUTTON_ADS;
         }
-        // Every blast spares it where it stands, so it stands with no way
-        // out but through one, and for a tick when stuck on its way: a
-        // spell's heading can run it into one. No stall there, whose spell
-        // would take the keys of the next run.
+        // Every blast spares it where it stands: it stands with no way out but through one, and for
+        // a tick when stuck on its way. No stall there, whose spell could run it into a blast.
         let o = view.origin;
         let spared = |f: &LiveFrag| Goal::spared(f.at, f.blast, o.into());
         if (view.waypoint.is_none() || self.unstick_ticks > 0)
@@ -195,8 +178,8 @@ impl Bot {
                 rekey(forward, right, from, yaw)
             };
             cmd.up = up.max(0);
-            // The spot is left: held on, it read the run's stalls as meant
-            // and kept a mantle's jump key up ([`Bot::keys_off`]).
+            // The spot is left: held on, it would read the run's stalls as meant
+            // ([`Bot::keys_off`]).
             self.cover.let_go();
             return;
         }
@@ -217,11 +200,9 @@ impl Bot {
         self.contact_turned = false;
     }
 
-    /// The bot means to stay put: at its objective, on a bipod, holding
-    /// cover, held at the start, waiting on a frag ahead, held behind its
-    /// leader, or held at its way in for a teammate's entry; never with a
-    /// live frag to run from. The wander's
-    /// `standing`, and the gate of a still bot's look ([`BotView::contact`]).
+    /// The bot means to stay put: at its objective, on a bipod, holding cover, held at the start,
+    /// waiting on a frag ahead, behind its leader or at its way in for an entry; never with a live
+    /// frag to run from.
     pub(crate) fn stands(&self, view: &BotView) -> bool {
         self.runs_from(view).is_none()
             && (self.objective_standing(view)
@@ -264,12 +245,8 @@ impl Bot {
             self.contact_turned = false;
             return cmd;
         }
-        // A frag goes at an enemy the gun cannot reach ([`Bot::throw_spot`])
-        // once the cooldown is spent and the server found a clear lob with
-        // no teammate by the landing, from a body at rest: one that started
-        // on the run slid on through the switch to where a wall over the
-        // eye stopped every lob, and the hold let go into it. The switch
-        // itself is the stage machine below.
+        // A frag goes at an enemy the gun cannot reach ([`Bot::throw_spot`]), from a body at rest
+        // with a clear lob: a run slides on to where the lob is blocked.
         self.grenade_cooldown = self.grenade_cooldown.saturating_sub(1);
         if self.shoot
             && self.grenade_cooldown == 0
@@ -293,9 +270,8 @@ impl Bot {
             if self.retake_frag(view) == Some(at) {
                 self.retake_thrown = Some(at);
             }
-            // The start tick aims as the stages do: a cmd left at null
-            // angles turned the view onto `delta_angles`, off the enemy,
-            // and a target never recorded left the release no lob.
+            // The start tick aims as the stages do: a cmd left at null angles turns the view onto
+            // `delta_angles`, and the release needs a recorded target for its lob.
             self.throw_at = Some(at);
             self.throw_for = view
                 .enemy
@@ -305,9 +281,8 @@ impl Bot {
             self.take_view();
             return cmd;
         }
-        // A held room's frag waits on a body at rest: with a lob found the
-        // bot stops in range for at most [`ROOM_WAIT_TICKS`], then goes in
-        // without it.
+        // A held room's frag waits on a body at rest: with a lob found the bot stops for at most
+        // [`ROOM_WAIT_TICKS`], then goes in without it.
         if self.shoot
             && self.grenade_cooldown == 0
             && self.switch_to.is_none()
@@ -327,18 +302,16 @@ impl Bot {
             return cmd;
         }
 
-        // A body that has not left a 15-unit circle in ten ticks (2 units
-        // creeping) is stuck, path or not, and takes a random heading for a spell. One standing
-        // at its objective, or held by a link, means to stay put.
+        // A body that has not left a 15-unit circle in ten ticks (2 units creeping) is stuck, path
+        // or not, and takes a random heading for a spell.
         self.lmg_rest = self.lmg_rest.saturating_sub(1);
         self.lmg_linger = self.lmg_linger.saturating_sub(1);
         let standing = self.stands(view);
         // Only the standing arm reads these two.
         let escort_holding = standing && self.escort_holding(view);
         let entry_holding = standing && self.entry_holds(view) && self.goal_any(view) == Goal::Hold;
-        // On its post: it watches the objective, or its way in
-        // ([`GuardPost::watched`]), and crouches where that hides it from
-        // the ways in.
+        // On its post it watches the objective, or its way in ([`GuardPost::watched`]), and
+        // crouches where that hides it from the ways in.
         let target = self.objective_target(view);
         let post = target.and_then(|t| self.post(view, &t));
         let posted = post.filter(|p| standing && Self::unlinked_on_post(view, p));
@@ -371,28 +344,22 @@ impl Bot {
             // a body in the way the plan round it.
             self.restart_stall(view.origin);
         } else if self.stall_ticks >= STALL_TICKS {
-            // A creep covers about 8 units in ten ticks and is stuck only
-            // when it stops: a back down over a thin ladder's top creeps 20
-            // and more (mp_depot's at (-2750, -1217)).
+            // A creep covers about 8 units in ten ticks and is stuck only when it stops.
             let radius = if self.creep.creeping() {
                 2.0
             } else {
                 STALL_RADIUS
             };
-            // Left the circle and came back is no stall: a body that flew
-            // past a node down mp_ship's crow's nest spar walked back up to
-            // it and on, and the spell's heading ran it off the spar's side.
+            // Out of the circle and back is no stall.
             if self.stall_reach < radius * radius
                 && !self.closes_in(view, self.stall_origin)
                 && !self.topping(view)
             {
-                // Pinned mid-spell: another heading, but the spell still
-                // ends on time. Chained spells never handed the body back
-                // to its waypoint (mp_ship's hold ladder head).
+                // Pinned mid-spell: another heading, but the spell ends on time, or chained spells
+                // never hand the body back to its waypoint.
                 if self.unstick_ticks == 0 {
-                    // Stuck again where the last spell started: a pocket a
-                    // drop is the only way out of (mp_ship's rim at (4223,
-                    // 345, 276)).
+                    // Stuck again where the last spell started: perhaps a pocket only a drop leads
+                    // out of.
                     let again = dist_sq(view.origin, self.unstick_at) < CORNER * CORNER;
                     self.unstick_tries = if again { self.unstick_tries + 1 } else { 0 };
                     self.unstick_at = view.origin;
@@ -417,10 +384,8 @@ impl Bot {
         // The walk took the view at once for its own need ([`Bot::path_view`]).
         let mut path_need = false;
         let (mut pitch, mut yaw, mut forward) = match view.waypoint {
-            // On guard: look about, feet still. On patrol the watch holds
-            // its own yaw: the heading stays the walk's. A near miss's look
-            // outranks it, then a heard step's, then the still look at its
-            // side's contact, as they do the standing watch.
+            // On guard: look about, feet still. A near miss's look outranks the patrol's watch,
+            // then a heard step's, then the still look at its side's contact.
             _ if watching.is_some() => {
                 let yaw = watching.map_or(self.heading, |p| self.patrol_watch(view, &p));
                 let heard = (self.duck_watch())
@@ -476,20 +441,14 @@ impl Bot {
                     (pitch, yaw, forward)
                 }
             }
-            // On a ladder with no way to steer, or pinned on it: down.
-            // The heading is nothing to a body on a ladder, and the level
-            // view of a wander climbs at under two thirds of the rate, which
-            // held bots under a spar on mp_ship's ladders for good.
+            // No way to steer on a ladder, or pinned on it: down, looking down for the full rate.
             _ if view.on_ladder => {
                 self.unstick_ticks = self.unstick_ticks.saturating_sub(1);
                 path_need = true;
                 (crate::nav::LADDER_PITCH, self.heading, 127)
             }
-            // Just off the rungs, a spell or a wait for a plan holds still:
-            // a climb that bobs under a ladder's top lets go and grabs again,
-            // and a heading taken there, on the head's plate or in the air
-            // over it, ran bots off mp_ship's crow's nest plate down its
-            // hatch.
+            // Just off the rungs a spell or a wait for a plan holds still: a climb that bobs under
+            // the top grabs them again, and a heading there can run it down a hatch.
             _ if (self.rung_spell && self.unstick_ticks > 0)
                 || (self.unstick_ticks == 0 && !view.on_ground && self.rungs_ago <= RUNG_GRACE) =>
             {
@@ -507,11 +466,8 @@ impl Bot {
                 } else {
                     self.heading_ticks -= 1;
                 }
-                // A wander's view comes round to a new heading at the
-                // walking rate, the keys on the heading meanwhile. A stuck
-                // spell takes its heading at once: turned keys back and
-                // strafe at retail's 0.7 and 0.8, and mp_arnhem's stair
-                // foot at (4, 2044) held a spell under them.
+                // A wander's view turns at the walking rate, the keys on the heading meanwhile. A
+                // stuck spell takes its heading at once: turned keys run at retail's 0.7 and 0.8.
                 if spell {
                     path_need = true;
                     (0.0, self.heading, 127)
@@ -522,24 +478,14 @@ impl Bot {
                 }
             }
         };
-        // A spell's end starts the stall window afresh: one straddling the
-        // turn back to the waypoint reads the way out and the way back as
-        // standing still (mp_ship's ladder at x 3792, backed down a spell
-        // at a time).
+        // A spell's end starts the stall window afresh: one straddling the turn reads the way out
+        // and the way back as standing still.
         if spell && self.unstick_ticks == 0 {
             self.restart_stall(view.origin);
         }
         let careful = self.careful(view).filter(|_| steering);
-        // The gate of the step look, the escort's watch, the pre-aim and the
-        // side watch: `walk_turn`'s as this tick will read it, so never on a
-        // jump, a leap's or a creep's foot, a run off, the rungs, a mantle
-        // edge, a seat, a push off, an unpin, a careful crouch or a sprint
-        // leg; and at a run, as a recall look, the turned keys sliding a
-        // slow body along a wall. Never on narrow footing
-        // ([`BotView::narrow`]): the turned keys drift the body a few units
-        // off the line the walk holds. Read before the recall look, which
-        // leaves `pitch`, `forward` and the keys as they are when it does
-        // not run.
+        // The looks' gate: only where `walk_turn` would turn the view this tick, at a run (turned
+        // keys slide a slow body along a wall) and off narrow footing, where they drift it.
         let turn_free = steering
             && !view.narrow
             && view.speed >= RECALL_PACE
@@ -563,11 +509,8 @@ impl Bot {
             && !careful
                 .is_some_and(|at| dist_sq(view.origin, at) < CAREFUL_CROUCH * CAREFUL_CROUCH);
         let cap = eyes::glance_cap(self.skill.fov_deg);
-        // A pushing attacker's look at a spot a defender may hold
-        // ([`Bot::track_preaim`]) under the same gate, within the glance cap
-        // and on a whole-key game by [`eyes::whole_look`], as the step look.
-        // Read before the recall look: near the site it outranks a heard
-        // noise's, and takes the view from one under way.
+        // A pushing attacker's look at a spot a defender may hold ([`Bot::track_preaim`]) under the
+        // same gate, read before the recall look: near the site it outranks a heard noise's.
         let near_site = !view.preaim.is_empty();
         let heard_look = near_site
             && self
@@ -589,28 +532,18 @@ impl Bot {
                     Some([tp, ty])
                 }
             });
-        // On level ground with a remembered spot in range, the view turns
-        // toward it while the keys keep the path, so a returning enemy is
-        // already near the crosshair. The reaction delay is `track`'s
-        // business either way.
-        // A bot with the breath to sprint a straight that ends short of
-        // the spot runs it looking along the path: turned to the spot, the
-        // keys leave the line and the sprint never starts, and in a game of
-        // running fights that left 64 sprinted leg-ticks in 90 s (seed 19).
+        // The view turns toward a remembered spot while the keys keep the path. A straight that
+        // ends short of the spot is sprinted instead: turned keys never start a sprint.
         let sprints_on = |r: &Recall| {
             sprint_breath(view)
                 && view.sprint_room >= SPRINT_ROOM
                 && dist_sq(view.origin, r.at) > view.sprint_room * view.sprint_room
         };
-        // Not on a mantle edge or narrow footing. Not from under
-        // `RECALL_PACE` either: a turned key backs and strafes at retail's
-        // 0.7 and 0.8 scales, and a body against a wall slides along it
-        // only at the run the graph proved, as at mp_ship's deck corner
-        // at (3564, 8, 352).
+        // Not on a mantle edge or narrow footing, nor from under `RECALL_PACE`: a body against a
+        // wall slides along it only at the run the graph proved.
         let mut recall_look = false;
-        // A glance at another fight ([`Bot::glance_at`]) goes before the
-        // look at the held one: a heard spot past its turn's delay. Not on
-        // a jump or a run off, whose edge its turned keys would break.
+        // A glance at another fight ([`Bot::glance_at`]) goes before the look at the held one, a
+        // heard spot past its turn's delay; not on a jump or a run off.
         let glance = self
             .glancing(self.clock)
             .filter(|_| !view.jump && !view.run_off)
@@ -662,11 +595,8 @@ impl Bot {
             recall_look = true;
         }
         let side = self.side_watch(view);
-        // A heard step ([`Bot::hear_step`]) within the glance cap of the
-        // path: the view turns toward it at the bot's turn rate while the
-        // keys keep the path, as a recall does, under `turn_free`. On a
-        // whole-key game the view stands where whole keys run the path
-        // ([`eyes::whole_look`]).
+        // A heard step ([`Bot::hear_step`]) within the glance cap: the view turns toward it at the
+        // bot's turn rate while the keys keep the path, on whole keys by [`eyes::whole_look`].
         if !recall_look
             && view.enemy.is_none()
             && turn_free
@@ -687,9 +617,8 @@ impl Bot {
             [pitch, yaw] = look;
             recall_look = true;
         }
-        // An escort's watch away from its leader's view
-        // ([`super::FollowView::watch_yaw`]) under the same gate and rule as
-        // the side watch below, which it outranks.
+        // An escort's watch away from its leader's view ([`super::FollowView::watch_yaw`]), under
+        // the side watch's gate and rule; it outranks that.
         let mut escorted = false;
         if !recall_look
             && view.enemy.is_none()
@@ -730,16 +659,8 @@ impl Bot {
             Some(l) if !l.turned => self.preaim = None,
             _ => {}
         }
-        // A side watch ([`eyes::Openings`]) under the same gate, within the
-        // glance cap; on a whole-key game exactly
-        // [`eyes::WHOLE_WATCH_DEG`] off, and none where the cap is less.
-        // The plan's "not `view_owned`" is stale since the hand-back: the
-        // walk gate no longer reads it, and the watch owns the view itself,
-        // so the literal test ends it after one tick. Its intent stands: no
-        // watch starts while another look's view comes back (last think's
-        // owner, or its hand-back), and another owner ends a watch it takes
-        // the view from ([`eyes::Openings::end`], below and in
-        // [`Bot::take_view`]).
+        // A side watch ([`eyes::Openings`]) under the same gate; whole keys take exactly
+        // [`eyes::WHOLE_WATCH_DEG`] off. None starts while another look's view comes back.
         let mut watched = false;
         if !recall_look
             && view.enemy.is_none()
@@ -758,9 +679,8 @@ impl Bot {
             recall_look = true;
             watched = true;
         }
-        // Pulled back to its objective, a guard walks the last stretch in
-        // looking at it while the keys keep the path, as a recall does; not
-        // on narrow footing.
+        // Pulled back to its objective, a guard walks the last stretch in looking at it while the
+        // keys keep the path; not on narrow footing.
         if !recall_look
             && view.enemy.is_none()
             && !view.mantle
@@ -777,11 +697,8 @@ impl Bot {
             [pitch, yaw] = look;
             recall_look = true;
         }
-        // Walking to its post or along its lane, a glance toward its side's
-        // contact, else where the enemy comes from ([`Bot::walk_look_yaw`]),
-        // under the side watch's gate and rule. Last of the walk's looks: a
-        // recall, a heard step, an escort's watch, a pre-aim, a side watch
-        // or a careful walk in already under way keeps the view.
+        // Walking in, a glance toward its side's contact or where the enemy comes from
+        // ([`Bot::walk_look_yaw`]), under the side watch's gate and rule. Last of the walk's looks.
         let mut contacted = false;
         let glance = |ty: f32| {
             if yaw_diff(ty, yaw).abs() > cap {
@@ -810,15 +727,12 @@ impl Bot {
             recall_look = true;
             contacted = true;
         }
-        // Slowing onto a leap's foot, then standing on it. Under a recall
-        // look the keys are turned off the view, so both scale: a forward
-        // key set along the view walked mp_carentan's bots away from their
-        // stop into a corner.
+        // Slowing onto a leap's foot, then standing on it. Under a recall look the keys are turned
+        // off the view, so both scale.
         if let Some(w) = foot {
             let flat = (w[0] - view.origin[0]).hypot(w[1] - view.origin[1]);
-            // A jump's foot is closed on to the node at a creep's least key:
-            // let go 6 short, the body came to rest 5 to 6 off it, where a
-            // jump up mp_pavlov's slope fell that the node's walk made.
+            // A jump's foot is closed on to the node itself: from a few units off it the jump can
+            // fall.
             let (band, least) = if view.stop_on {
                 (FOOT_ON, FOOT_KEY / 127.0)
             } else {
@@ -848,24 +762,8 @@ impl Bot {
             let cue = if view.leap {
                 crate::nav::leap_cue(view.lip, flat, rise)
             } else {
-                // The walk that proved the edge held its key at the top
-                // every tick: a tick counts as pinned only with the key held
-                // at this waypoint, closing on it under the pinned pace (the
-                // walk, straight at the top, closes as far as it moves), and
-                // not in the air off a jump. A body set off from rest on a
-                // foot has not yet held its key (`nav::Follower::jump_wait`).
-                // No room test ahead: the edge was proved again by this rule
-                // (`nav::NavGraph::reprove_jumps`). Read off the distance
-                // moved instead, a bot sliding along the rail over mp_ship's
-                // stair drop at (5402, 321, 344) jumped late, past it, into
-                // the crease at (5445, 355, 292). On the ground the body has to
-                // be slow too, as the walk measures it: one that struck the
-                // slanted face of mp_ship's crate at (6207, -74, 80) and slid
-                // along it at 2.6 a tick jumped where the walk slid on to the
-                // corner, and came down on the crate beside it (seed 661);
-                // read so off the ground as well, bots sliding on the hull's
-                // curve at (2200, -300, -45) never jumped and stuck in its
-                // crease.
+                // Pinned as the graph's walk counts it (`nav::NavGraph::reprove_jumps`): the key
+                // held at this waypoint, not closing on it, slow on the ground, in no jump's air.
                 let held = self.pressed == Some(w);
                 if !held {
                     self.pin = crate::nav::PinJump::default();
@@ -886,10 +784,8 @@ impl Bot {
                 self.pin.before(armed, view.on_ground, under, || true)
                     || self
                         .pin
-                        // No pinned jump under a ceiling it cannot rise past:
-                        // held up by a body in mp_rocket's gap under the 442
-                        // ceiling, a bot jumped there, fell back and spent
-                        // its jump.
+                        // No pinned jump under a ceiling it cannot rise past: it falls back with
+                        // its jump spent.
                         .after(armed, stalled, view.on_ground, view.sliding, true, || {
                             !view.capped
                         })
@@ -902,9 +798,8 @@ impl Bot {
             self.pin_air = false;
         }
         self.pin_from = Some(view.origin);
-        // A crouched jump edge: `PM_CheckJump` refuses a crouched body, so
-        // the crouch starts on the cmd after the jump's and is held, as a
-        // retail client holds it, until the body is on the ground again.
+        // `PM_CheckJump` refuses a crouched body: on a crouched jump edge the crouch starts on the
+        // cmd after the jump's and is held until the body lands.
         self.crouch_air &= !view.on_ground;
         if self.crouch_air {
             cmd.wbuttons |= msg::WBUTTON_CROUCH;
@@ -926,9 +821,8 @@ impl Bot {
             cmd.wbuttons |= msg::WBUTTON_CROUCH;
             cmd.up = -127;
         }
-        // Off the rungs backwards onto a floor behind: jump facing the
-        // rungs, which reflects the jump out, then brake facing the same
-        // way until the body lands, as `nav::push_off` proved it.
+        // Off the rungs onto a floor behind: jump facing the rungs, which reflects the jump out,
+        // then hold forward the same way until the body lands (`nav::push_off`).
         if view.on_ground || (view.on_ladder && view.push_off.is_none()) {
             self.pushed_off = None;
         }
@@ -954,26 +848,12 @@ impl Bot {
             }
             _ => self.unpin = None,
         }
-        // A plain run on the ground: the view comes round to the path's
-        // heading at `walk_turn_deg` a tick, and level at its pitch rate
-        // ([`Self::pitch_turn`]), and the keys keep the body on the heading
-        // meanwhile. A climb, a back down, a jump, a run off a
-        // drop and a leap's or a creep's foot keep the view the walk that
-        // proved them had. A view an owner let go (a fight, a look at a
-        // spot, a throw) comes round the same way (`handing_back`); taken
-        // in one tick, the crosshair jumped off the enemy onto the path.
-        // On a mantle edge, a UO or CoD4 sprint leg or narrow footing
-        // ([`BotView::narrow`]) it takes the heading at once: pmove offers
-        // the climb only to a view on the wall, turned keys never start the
-        // sprint, and a look under way when the footing turns narrow hands
-        // back on keys that drift the body off a beam. Under `RECALL_PACE`, where the recall
-        // look gives way, the hand-back still turns: taken at once from rest,
-        // it raised deaths over kills and stalls on the objective sets.
+        // The view comes round to the path at `walk_turn_deg` a tick, the keys on the path
+        // meanwhile. An edge proved with its own view, a sprint leg and narrow footing take it at
+        // once.
         self.handing_back |= self.view_owned;
-        // A plain run behind a teammate just ahead eases to a walk
-        // (`Bot::spaced`): a team in single file opens out to a blast's
-        // width apart instead of falling to one burst or frag.
-        // A patrol's hop on to its next post is walked while no enemy is known.
+        // A plain run behind a teammate just ahead eases to a walk (`Bot::spaced`), or a team in
+        // single file falls to one burst. A patrol's hop is walked while no enemy is known.
         let patrol_walk = post.is_some_and(|p| p.patrol.is_some_and(|x| x.walk))
             && view.enemy.is_none()
             && self.recall.is_none();
@@ -1027,8 +907,8 @@ impl Bot {
         } else if plain_run && !path_now {
             let want = [pitch, yaw];
             (forward, cmd.right, yaw) = self.walk_turn(view, yaw);
-            // A hand-back on a whole-key game keeps the path: rekeyed,
-            // (127, -4) went out as a full strafe.
+            // A hand-back on a whole-key game keeps the path: rekeyed, a key of -4 goes out as a
+            // full strafe.
             if view.whole_keys && self.handing_back {
                 (forward, cmd.right) = eyes::whole_keys(want[1], yaw);
             }
@@ -1050,16 +930,8 @@ impl Bot {
         self.preaim_turned = preaimed || (self.preaim_turned && self.handing_back);
         self.contact_turned = contacted || (self.contact_turned && self.handing_back);
         let walked = [pitch, yaw];
-        // On the ground the keys are cut to the graph's pace: its walks ran
-        // at 190 units/s, and a light weapon's 215 to 228 flies a run off
-        // mp_ship's mast platform at (3564, -127, 896) over the narrow ledge
-        // at 760 it lands on. The air and
-        // ladder moves take no weapon scale, and a jump's tick moves in
-        // the air.
-        // On UO and CoD4 a long level leg (`Bot::is_sprint_leg`) is
-        // sprinted while there is breath for it; the sprint leaves the
-        // weapon's scale out (coduo-movement.md 2-4). CoD4's key is worked
-        // in `bots::cod4::sprint_key`.
+        // On the ground the keys are cut to the graph's 190 units/s: a light weapon's pace
+        // overshoots its landings. A sprint leaves the weapon's scale out (coduo-movement.md 2-4).
         self.sprint_leg = self.is_sprint_leg(
             view,
             Stride {
@@ -1082,9 +954,8 @@ impl Bot {
             forward = (f32::from(forward) * EASE_KEY) as i8;
             cmd.right = (f32::from(cmd.right) * EASE_KEY) as i8;
         }
-        // Quiet stretch: crouched, so no pmove raises a step (0.65 of the
-        // pace, the ADS walk 0.4); stands for the edges below, gives way to
-        // a sprint.
+        // Quiet stretch: crouched, so no pmove raises a step (0.65 of the pace). It stands for the
+        // edges below and gives way to a sprint.
         if !sprint
             && steering
             && foot.is_none()
@@ -1105,26 +976,21 @@ impl Bot {
             cmd.up = -127;
         }
         cmd.forward = forward;
-        // Held at rest in the air with a climb offered: the jump takes it.
-        // mp_citystreets' curb pin holds a body under every move key, on
-        // retail too, and lets it go only up the climb.
+        // A body held at rest in the air is let go by an offered climb where no move key frees it,
+        // on retail too.
         if self.held() && view.climb_offered {
             cmd.up = 127;
         }
         self.jump_held = cmd.up > 0;
         self.pressed = view.waypoint.filter(|_| forward != 0);
-        // A `bas` charge about to go: the keys keep running the graph's way
-        // out whatever the fight wants, and no bipod goes down. A planter
-        // and a defender fighting in the charge room both stood in the
-        // blast to the end (seed 5). A retrieval carrier runs on the same
-        // way (`team`'s `carrying`), and so does a bot by a burning hull.
+        // A `bas` charge about to go, a burning hull and a retrieval carry: the keys run on along
+        // the path whatever the fight wants, and no bipod goes down.
         let clearing = Self::blast_near(view).is_some()
             || wreck_near(&view.wrecks, view.origin).is_some()
             || self.carrying(view);
         let path = ((cmd.forward, cmd.right, cmd.up, cmd.wbuttons), yaw);
-        // The rungs hold the hands empty: no fight, cover
-        // or look round takes the climb's keys or view there. Fighting, a
-        // climber hung 90 up mp_ship's hold ladder and held the bots under it.
+        // The rungs hold the hands empty: no fight, cover or look round takes the climb's keys or
+        // view there, or the bots under it are held.
         let rungs = view.on_ladder && !view.on_ground;
         if rungs {
             self.cover.let_go();
@@ -1188,16 +1054,14 @@ impl Bot {
         }
         [pitch, yaw] = self.retreat_keys(view, &mut cmd, path.0, path.1, [pitch, yaw]);
         self.flee(view, &mut cmd, yaw, Some(path));
-        // In the air off a drop the keys are the landing's, whatever a fight,
-        // cover, a retreat, a frag or a plan under way made of them: strafing
-        // on, bots flew past mp_ship's ledges into the hold.
+        // In the air off a drop the keys are the landing's, whatever a fight, cover, a retreat, a
+        // frag or a plan made of them.
         if let Some(to) = view.down_on.filter(|_| !view.on_ground && !view.on_ladder) {
             let (heading, key) = drop_keys(view, to);
             (cmd.forward, cmd.right) = rekey(key, 0, heading, yaw);
         }
-        // A switch ends when it lands, or when the weapon is gone (dropped,
-        // or swapped at a pickup) and the byte would read as a holster for
-        // good.
+        // A switch ends when it lands, or when the weapon is gone and the byte would read as a
+        // holster for good.
         if let Some(w) = self.switch_to
             && (view.weapon == w
                 || view
@@ -1230,11 +1094,8 @@ impl Bot {
         }
         let tactical = short && self.quiet_ticks >= QUIET_RELOAD_TICKS;
         let in_the_open = short && self.open_reload == Some(true);
-        // A dry clip reloads, and so does one under half once no enemy has
-        // been in sight for [`QUIET_RELOAD_TICKS`], unless a switch is
-        // putting it away or there is nothing to load; the tap is
-        // suppressed while the machine is busy so a held bit cannot restart
-        // the reload it started.
+        // A dry clip reloads, and one under half after [`QUIET_RELOAD_TICKS`] with no enemy in
+        // sight. No tap while the machine is busy: a held bit would restart the reload it started.
         if (view.clip == 0 || tactical || in_the_open)
             && view.busy_ms == 0
             && self.switch_to.is_none()
@@ -1266,13 +1127,8 @@ impl Bot {
         cmd
     }
 
-    /// The body has closed on its waypoint by [`CLOSING`] since `from`,
-    /// across plus up or down: the measure the follower's own give-up runs
-    /// on (`nav::Follower::waypoint`). A slow way on is no stall. On
-    /// mp_ship's crow's nest a bot backing for the deck slid along the
-    /// hatch's rim at under a unit a tick, one climbing bobbed under the
-    /// head's lip, one turned onto the head off its exit; each read as
-    /// stuck, and the spell ran it down the hatch past the rungs.
+    /// The body closed on its waypoint by [`CLOSING`] since `from`, across plus up or down, the
+    /// follower's own measure (`nav::Follower::waypoint`): a slow way on is no stall.
     fn closes_in(&self, view: &BotView, from: [f32; 3]) -> bool {
         let Some(w) = view.waypoint else {
             return false;
@@ -1281,10 +1137,8 @@ impl Bot {
         left(from) - left(view.origin) >= CLOSING
     }
 
-    /// On the ground on the last point of a walked-out plan: the body has
-    /// arrived and is not stuck. Its keys jiggle it a few units about the
-    /// point, which the stall circle read as stuck; the spell's heading ran
-    /// a bot at its goal on mp_ship's crow's nest head down the hatch.
+    /// On the ground on the last point of a walked-out plan: arrived, not stuck, though its keys
+    /// jiggle it a few units about the point.
     fn at_goal(&self, view: &BotView) -> bool {
         let Some(w) = view.waypoint.filter(|_| self.walked_out) else {
             return false;
@@ -1296,11 +1150,8 @@ impl Bot {
             && (w[2] - o[2]).abs() < vcod_common::pmove::STEPSIZE
     }
 
-    /// On or just off the rungs right under a waypoint over them: a climb
-    /// that bobs under the ladder's top, let go 8 under it, falling back
-    /// and grabbing again until a step-up clears the lip. It steps on in
-    /// about ten ticks; the stall circle read it as stuck and the spell
-    /// climbed down, again and again under mp_ship's crow's nest plate.
+    /// On or just off the rungs right under a waypoint over them: a climb that bobs under the
+    /// ladder's top, let go 8 under it, until a step-up clears the lip. No stall.
     fn topping(&self, view: &BotView) -> bool {
         let Some(w) = view.waypoint else {
             return false;
@@ -1312,29 +1163,16 @@ impl Bot {
             && (w[0] - view.origin[0]).hypot(w[1] - view.origin[1]) < TOPPING_REACH
     }
 
-    /// (pitch, yaw, forward) that take the body toward waypoint `to`. A
-    /// waypoint well above, or the body on a ladder with the waypoint above,
-    /// is climbed looking up; one well below, or below while on a ladder, is
-    /// backed toward facing away, creeping at the lip. That is how the
-    /// graph's walks proved the edge (`crate::nav`).
+    /// (pitch, yaw, forward) toward waypoint `to`, as the graph's walks proved the edge
+    /// (`crate::nav`): one well above, or above on a ladder, is climbed looking up; one well below,
+    /// or below on a ladder, is backed toward facing away, creeping at the lip.
     pub(super) fn steer(&mut self, view: &BotView, to: [f32; 3]) -> (f32, f32, i8, i8) {
         let from = view.origin;
         self.recentring = self.recentring.filter(|_| view.on_ladder);
         let yaw = (to[1] - from[1]).atan2(to[0] - from[0]).to_degrees();
         let dz = to[2] - from[2];
-        // A head a step below on a lip just across the face, within a body's
-        // half-width of the rungs, is climbed over: backing off the rungs
-        // there pushed the body off the face and short of mp_ship's hold
-        // ladder lip at (4332, -87, 615). Farther across, the back off
-        // stays: two bots side by side over the top of the ladder at
-        // x 3792 pinned each other there. Rungs that let go only past their
-        // top (`BotView::tops_out`) are climbed on for any head across:
-        // backed down once level with the floor 77 across mp_matmata's
-        // ladder at (5025, 6749), a CoD2 bot went up and down to the end.
-        // Only a head over the rungs, not a floor off along the face: on
-        // mp_ship's ladder at (3454, 340) from the deck at 352 a body
-        // grabbed at the foot with the deck's next node 75 along climbed
-        // and backed about a step over the deck for 2 s.
+        // A head a step below just across the face is climbed over: backing off there falls short
+        // of the lip. Farther across (but on `tops_out` rungs) or along the face, back off.
         let n = view.ladder_normal;
         let across = (to[0] - from[0]) * n[0] + (to[1] - from[1]) * n[1];
         let along = (to[0] - from[0]) * n[1] - (to[1] - from[1]) * n[0];
@@ -1343,8 +1181,7 @@ impl Bot {
             || (dz > -vcod_common::pmove::STEPSIZE
                 && (-vcod_common::pmove::HALF_WIDTH..-1.0).contains(&across)
                 && along.abs() < OVER_TOP_ALONG);
-        // Down a drop a run flies past, at the pace that lands on its floor.
-        // In the air the view stays on the way there, and `think_wander` keys
+        // Down a drop a run flies past, at the pace that lands on its floor; `think_wander` keys
         // the landing last. A run from a live frag has no time for the pace.
         let runs = view.on_ground && self.runs_from(view).is_some();
         if let Some(to) = view.down_on.filter(|_| !view.on_ladder && !runs) {
@@ -1355,20 +1192,14 @@ impl Bot {
             let (heading, key) = drop_keys(view, to);
             return (0.0, heading, key, 0);
         }
-        // A jump edge was proved by a forward run whatever its drop: backed
-        // off mp_ship's stair at (5402, 321, 344) for the floor 140 under
-        // it, a bot jumped backwards onto the stair and slid down it
-        // (seed 1275). A drop deeper than a
-        // jump that the graph's run misses was backed down, and is backed
-        // here too (`BotView::back_drop`).
+        // A jump edge was proved by a forward run whatever its drop. A drop the graph's run misses
+        // was backed down, and is backed here too (`BotView::back_drop`).
         let backs = (dz < -BACK_DOWN_HEIGHT || view.back_drop) && !view.run_off && !view.jump;
         if backs || (view.on_ladder && dz < 0.0 && !over_top) {
             let flat = (to[0] - from[0]).hypot(to[1] - from[1]);
             let forward = crate::nav::back_move(flat, view.on_ladder);
-            // Off the head of a ladder whose fall kills, the creep faces
-            // the rungs and strafes to their middle: backed toward the
-            // foot from a few units off the line, bots slid past mp_ship's
-            // crow's nest rungs down the hatch.
+            // Off the head of a ladder whose fall kills, the creep faces the rungs and strafes to
+            // their middle: backed toward the foot from off the line, a body slides past them.
             if !view.on_ladder
                 && forward == -crate::nav::CREEP
                 && let Some((face, middle)) = view.back_face
@@ -1378,10 +1209,8 @@ impl Bot {
                 return (-crate::nav::LADDER_PITCH, yaw, forward, right);
             }
             let yaw = self.creep.hold(forward, yaw_diff(yaw + 180.0, 0.0));
-            // On the rungs only the strafe moves a body along the face, and
-            // only facing it: square into it, sliding toward the waypoint,
-            // or a floor beside the ladder is passed under its lip
-            // (mp_ship's hold ladder at z 304).
+            // On the rungs only the strafe moves a body along the face, and only square to it:
+            // slide toward the waypoint, or a floor beside the ladder is passed under its lip.
             if view.on_ladder
                 && let Some(yaw) = crate::nav::climb_yaw(view.ladder_normal.into())
             {
@@ -1392,16 +1221,13 @@ impl Bot {
         }
         self.creep.hold(127, yaw);
         if view.on_ladder && dz > vcod_common::pmove::STEPSIZE {
-            // Square into the face, strafing toward the climb's line, until
-            // level with the waypoint: a ledge beside the rungs is stepped
-            // onto facing it.
+            // Square into the face, strafing toward the climb's line until level with the waypoint:
+            // a ledge beside the rungs is stepped onto facing it.
             let yaw = crate::nav::climb_yaw(view.ladder_normal.into()).unwrap_or(yaw);
             let middle = view.ladder_middle.filter(|_| dz > STRAFE_STOP);
             let right = middle.map_or(0, |m| along_face(yaw, from, m));
-            // Far off the middle on a face slanted off the grab's normal,
-            // CoD2's and 1.7's press into the face drives a slide along it:
-            // the climb pauses while the strafe takes the body back to the
-            // middle. Held where it is (a corner, another body), it climbs on.
+            // CoD2's and 1.7's press into a face slanted off the grab's normal slides a body along
+            // it: far off the middle the climb pauses for the strafe, unless that moves nothing.
             let (s, c) = yaw.to_radians().sin_cos();
             let side = view.velocity[0] * s - view.velocity[1] * c;
             let off = middle.map_or(0.0, |m| face_off(yaw, from, m).abs());
@@ -1413,11 +1239,8 @@ impl Bot {
             if self.recentring.is_some_and(|n| n < LADDER_HELD_TICKS) {
                 return (-crate::nav::LADDER_PITCH, yaw, 0, right);
             }
-            // Released while the body still slides the other way: under a
-            // full-rate climb the strafe's accelerate adds nothing to a pace
-            // the grab carried in, and only a released key bleeds it
-            // (`pmove::ladder_move`). Held, a climber that grabbed mp_depot's
-            // ladder at (-417, 1112) running west slid off its edge.
+            // Let go while the body still slides the other way: under a full-rate climb only a
+            // released key bleeds the pace the grab carried in (`pmove::ladder_move`).
             let right = if side * f32::from(right) < 0.0 && side.abs() > 1.0 {
                 0
             } else {
@@ -1431,10 +1254,9 @@ impl Bot {
         }
     }
 
-    /// The walking view one tick on toward the path's heading `want`, at
-    /// most [`Skill::walk_turn_deg`], and the (forward, right) keys that run
-    /// the body along `want` from it ([`rekey`]'s turn), scaled so the
-    /// larger is 127: `PM_CmdScale` then gives the run's full speed.
+    /// The walking view one tick on toward the path's heading `want`, at most
+    /// [`Skill::walk_turn_deg`], and the (forward, right) keys that run the body along `want` from
+    /// it, the larger at 127: `PM_CmdScale` then gives full speed.
     fn walk_turn(&self, view: &BotView, want: f32) -> (i8, i8, f32) {
         let cur = view.view[1];
         let d = yaw_diff(want, cur);
@@ -1450,10 +1272,8 @@ impl Bot {
         (key(f), key(r), look)
     }
 
-    /// The walking view's pitch one tick on toward `want`, at most
-    /// [`PITCH_TURN_SHARE`] of [`Skill::walk_turn_deg`]: a fight's or a
-    /// ladder's pitch comes level, not in one tick. pmove flattens the
-    /// forward on the ground and in the air, so the keys stand as they are.
+    /// The walking view's pitch one tick on toward `want`, at most [`PITCH_TURN_SHARE`] of
+    /// [`Skill::walk_turn_deg`]. pmove flattens the forward, so the keys stand as they are.
     fn pitch_turn(&self, view: &BotView, want: f32) -> f32 {
         let d = yaw_diff(want, view.view[0]);
         let most = self.skill.walk_turn_deg * PITCH_TURN_SHARE;
@@ -1467,11 +1287,9 @@ impl Bot {
         self.stall_reach = 0.0;
     }
 
-    /// Whether this tick's [`Self::think`] can read [`BotView::drop_ahead`]:
-    /// only a heading picked or kept off the waypoint does ([`Self::shuns`]),
-    /// with no waypoint, on a spell, on guard, or on a stall window's last
-    /// tick with the body still in its circle. The probe is the view's
-    /// dearest part, so the server runs it only then.
+    /// Whether this tick's [`Self::think`] can read [`BotView::drop_ahead`]: a heading picked or
+    /// kept off the waypoint ([`Self::shuns`]), with no waypoint, on a spell, on guard, or on a
+    /// stall window's last tick. The view's dearest probe, run only then.
     pub(crate) fn reads_drops(&self, view: &BotView) -> bool {
         let reach = self
             .stall_reach
@@ -1482,12 +1300,9 @@ impl Bot {
             || self.objective_standing(view)
     }
 
-    /// Whether this tick's [`Self::think`] can pick a wander heading, the
-    /// one reader of [`BotView::wall_ahead`]: a tick [`Self::reads_drops`]
-    /// names, or one on guard behind a bipod or at a cover spot (taken
-    /// without asking whether a retreat holds it, which the think may
-    /// start). Eight box traces a bot, so the server feels for walls only
-    /// then.
+    /// Whether this tick's [`Self::think`] can pick a wander heading, the one reader of
+    /// [`BotView::wall_ahead`]: a tick [`Self::reads_drops`] names, or one on guard behind a bipod
+    /// or at a cover spot. Eight box traces a bot.
     pub(crate) fn reads_walls(&self, view: &BotView) -> bool {
         self.reads_drops(view)
             || view.deployed
@@ -1497,14 +1312,9 @@ impl Bot {
                 .is_some_and(|c| retreat::at_cover(view.origin, c))
     }
 
-    /// Whether this tick's [`Self::think`] can draw a guard's look
-    /// ([`Self::watch_heading`]), the one reader of
-    /// [`BotView::watch_walls`]: a guard on its post, not patrolling it, or
-    /// a retaker at its gather, with the held heading run out, or the
-    /// post's way in changed (the think draws again then). Taken whether
-    /// or not it stands there (a give-way behind a bipod or at cover still
-    /// does). With the look on, also a bot standing off a post with the
-    /// held heading run out: it watches where the enemy comes from.
+    /// Whether this tick's [`Self::think`] can draw a guard's look ([`Self::watch_heading`]), the
+    /// one reader of [`BotView::watch_walls`]: on its post or at a retake's gather, the held
+    /// heading run out or the way in changed. With the look on, off a post too.
     pub(crate) fn reads_watch_walls(&self, view: &BotView) -> bool {
         let due = self.heading_ticks == 0;
         if !due
@@ -1538,12 +1348,9 @@ impl Bot {
         p.patrol.is_some() && !view.deployed && !view.on_ladder && !view.mantle
     }
 
-    /// Whether the driver casts this tick's side rays ([`BotView::sides`]),
-    /// the one reader being [`Self::side_watch`]: with [`Bot::eyes`]' sides on, for
-    /// a walker at [`RECALL_PACE`] or more with no enemy and no recall look,
-    /// on the slot's grid of [`eyes::SIDE_EVERY`] ticks once
-    /// [`eyes::Openings::every`] have passed since the last probe
-    /// ([`eyes::Openings::due`]). Two shot traces a probe.
+    /// Whether the driver casts this tick's side rays ([`BotView::sides`]) for
+    /// [`Self::side_watch`]: a walker at [`RECALL_PACE`] or more with no enemy and no recall look,
+    /// on the slot's grid of [`eyes::SIDE_EVERY`] ticks ([`eyes::Openings::due`]). Two shot traces.
     pub(crate) fn reads_sides(&self, view: &BotView, slot: usize) -> bool {
         self.sees(eyes::Part::Sides)
             && self.walking
@@ -1557,14 +1364,9 @@ impl Bot {
             && self.openings.due(self.clock.wrapping_add(1))
     }
 
-    /// With [`Bot::push`] and [`Bot::push_aim`] on, the pre-aim spot the
-    /// driver tests this tick ([`BotView::preaim_clear`]), on the slot's
-    /// grid of [`PREAIM_EVERY`] ticks for a walker with spots and no enemy:
-    /// the held look's spot, else the first in [`BotView::preaim`] not yet
-    /// looked at this life, nor found shut in the last
-    /// [`PREAIM_SHUT_TICKS`], within the glance cap of the path. A walker is
-    /// on the ground off the rungs at [`RECALL_PACE`] or more, not held
-    /// for an entry. One shot trace.
+    /// The pre-aim spot the driver tests this tick ([`BotView::preaim_clear`]), on the slot's grid
+    /// of [`PREAIM_EVERY`] ticks for a walker with no enemy: the held look's, else the first not
+    /// yet looked at this life nor found shut of late, within the glance cap. One shot trace.
     pub(crate) fn reads_preaim(&self, view: &BotView, slot: usize) -> Option<[f32; 3]> {
         if !(self.push && self.push_aim)
             || view.preaim.is_empty()
@@ -1597,14 +1399,9 @@ impl Bot {
         yaw_diff(ty, path).abs() <= eyes::glance_cap(self.skill.fov_deg)
     }
 
-    /// Ahead of the brain, the pre-aim look ([`PreaimLook`]): a spot tested
-    /// clear ([`BotView::preaim_clear`]), not looked at this life and within
-    /// the glance cap starts one, held a hash of [`PREAIM_HOLD_TICKS`], if
-    /// the walk turns to it this think (else it is dropped, unchecked). It
-    /// ends once that runs out, the spot leaves the cap or a test finds the
-    /// line closed, and the spot is looked at for this life. A spot tested
-    /// shut with no look on it is skipped [`PREAIM_SHUT_TICKS`]. The arm
-    /// off, death or the spectator ends it.
+    /// Ahead of the brain, the pre-aim look ([`PreaimLook`]): a spot tested clear starts one, held
+    /// a hash of [`PREAIM_HOLD_TICKS`], if the walk turns to it this think. It ends once that runs
+    /// out, the spot leaves the cap or the line closes, and is looked at for this life.
     pub(super) fn track_preaim(&mut self, view: &BotView) {
         if !(self.push && self.push_aim) || !view.playing || view.dead {
             self.preaim = None;
@@ -1648,12 +1445,9 @@ impl Bot {
         }
     }
 
-    /// With [`Bot::quiet`] on in a quiet life ([`Self::draws_quiet_life`]),
-    /// an S&D attacker within [`QUIET_NEAR`] of any site, before the plant
-    /// and off its objective, while the other side hears steps
-    /// ([`BotView::enemy_hears`]): no enemy in view and no hit for
-    /// [`QUIET_CALM_MS`]. The walk crouches it there, the bomb carrier too.
-    /// A recall, seen or heard, keeps the crouch: the bot sneaks on it.
+    /// In a quiet life ([`Self::draws_quiet_life`]), an S&D attacker within [`QUIET_NEAR`] of any
+    /// site before the plant, while the other side hears steps, with no enemy in view and no hit
+    /// for [`QUIET_CALM_MS`]. A recall keeps the crouch.
     pub(crate) fn quiet_stretch(&self, view: &BotView) -> bool {
         let calm = (QUIET_CALM_MS / crate::server::FRAME_MS) as u32;
         self.quiet
@@ -1678,19 +1472,9 @@ impl Bot {
         ((d >> 40) as f32 / (1u64 << 24) as f32) < self.skill.quiet_in
     }
 
-    /// Whether the driver feels the footing this tick ([`BotView::narrow`]),
-    /// the one reader being the looks that turn a walker's keys off its
-    /// path: the recall look, a heard step's, an escort's watch, a pre-aim,
-    /// the side watch and a careful walk in, and the hand-back of any view,
-    /// which takes the path at once there. A walker on the ground, off a
-    /// mantle edge, with no enemy in view and one of them to hand; at
-    /// [`RECALL_PACE`] or more but for the walk in and a hand-back, and the
-    /// step look, the escort's watch, the pre-aim and the side watch off a
-    /// sprint leg, as their gate is. A pre-aim counts on the tick its spot
-    /// is tested ([`BotView::preaim_clear`]) and while its look is held. A
-    /// remembered spot counts once the recall look could turn to it this
-    /// tick, read before [`Self::remember`] runs it down a tick, and so does
-    /// a glance ([`Bot::glance_at`]). Up to eleven point traces.
+    /// Whether the driver feels the footing this tick ([`BotView::narrow`]): a walker on the ground
+    /// with no enemy in view and a look that turns its keys off its path, or any view's hand-back,
+    /// to hand. Up to eleven point traces.
     pub(crate) fn reads_footing(&self, view: &BotView) -> bool {
         let recall = self.recall.is_some_and(|r| {
             r.look != Some(0)
@@ -1765,10 +1549,9 @@ impl Bot {
         (cap >= eyes::WHOLE_WATCH_DEG).then(|| path + eyes::WHOLE_WATCH_DEG.copysign(off))
     }
 
-    /// A guard's look from its post: toward `look`, the objective or its
-    /// way in ([`GuardPost::watched`]), up to
-    /// [`WATCH_DEG`] either side, held as a wander heading is. One into a
-    /// wall is drawn again; after [`WATCH_DRAWS`] it is `look` itself.
+    /// A guard's look from its post: toward `look` ([`GuardPost::watched`]), up to [`WATCH_DEG`]
+    /// either side, held as a wander heading is. One into a wall is drawn again; after
+    /// [`WATCH_DRAWS`] it is `look` itself.
     fn watch_heading(&mut self, view: &BotView, look: [f32; 3]) {
         let toward = (look[1] - view.origin[1])
             .atan2(look[0] - view.origin[0])
@@ -1786,14 +1569,9 @@ impl Bot {
         self.restart_stall(view.origin);
     }
 
-    /// The yaw a patrolling guard on its post `p` turns to this tick, at
-    /// most [`Skill::walk_turn_deg`] from the view: its [`Watch`], drawn
-    /// again once it runs out or the post changes. A watch looks at the
-    /// post's way in, else its look ([`GuardPost::watched`]); a glance
-    /// at [`super::Patrol::glance`] or behind, half each where there is
-    /// another lane's look. Draws off the bot's own generator, never
-    /// writes [`Self::heading`]. A corner's step out is the same post: its
-    /// watch holds across the step.
+    /// The yaw a patrolling guard on its post `p` turns to this tick: its [`Watch`] on
+    /// [`GuardPost::watched`], or a glance at [`super::Patrol::glance`] or behind, drawn again once
+    /// it runs out or the post changes. A corner's step out is the same post.
     pub(super) fn patrol_watch(&mut self, view: &BotView, p: &GuardPost) -> f32 {
         let post = p.patrol.map_or(p.at, |x| x.post);
         let w = match self.watch.filter(|w| w.post == post && w.ticks > 0) {
@@ -1847,12 +1625,8 @@ impl Bot {
     /// A fresh wander heading, and a new stall baseline to measure it by.
     fn pick_heading(&mut self, view: &BotView) {
         self.heading = (self.rand() % 360) as f32;
-        // Turned a step at a time off a hazard or a drop, beside the
-        // heading too where it can (a heading into a wall slides along it:
-        // on mp_ship's deck one 30 degrees off the drop slid a bot off it),
-        // then off a hazard alone; boxed in by hazards, it goes anyway. A
-        // heading into a wall goes nowhere, and reads as no drop, so it
-        // comes after every open one (mp_ship's hold ladder head).
+        // Off drops and hazards, beside the heading too (a heading into a wall slides along it);
+        // then off a hazard alone; boxed in, anyway. One into a wall comes last: it goes nowhere.
         let start = self.heading;
         let turn = |ok: &dyn Fn(f32) -> bool| {
             (0..8)
@@ -1867,10 +1641,8 @@ impl Bot {
             .or_else(|| turn(&|h| !self.shuns(view, h)))
             .or_else(|| turn(&|h| !view.hazard_ahead[octant(h)]))
             .unwrap_or(start);
-        // With a drop or hazard beside it, the heading keeps to its
-        // octant's own line, the one the drop probe felt: 18 degrees off
-        // it, a spell from the top of mp_ship's crow's nest spar at (4920,
-        // 61, 1218) ran off the spar's side.
+        // Beside a drop or hazard the heading keeps to its octant's own line, the one the drop
+        // probe felt.
         self.heading = if wide(heading) {
             heading
         } else {
@@ -1880,18 +1652,15 @@ impl Bot {
         self.restart_stall(view.origin);
     }
 
-    /// A hazard, or a drop, lies along `yaw`'s octant. A drop is fine to
-    /// a cornered bot, and to one whose path drops: its waypoint lies more
-    /// than a jump below. Neither takes one that hurts, unless the path
-    /// drops as far: a back down onto a ladder is no licence to leave the
-    /// roof (mp_depot's at (-2750, -1217)).
+    /// A hazard, or a drop, lies along `yaw`'s octant. A drop is fine to a cornered bot and to one
+    /// whose waypoint lies more than a jump below; neither takes one that hurts, unless the path
+    /// drops as far.
     fn shuns(&self, view: &BotView, yaw: f32) -> bool {
         let o = octant(yaw);
         let jump = vcod_common::pmove::JUMP_HEIGHT;
         let path_drop = view.waypoint.map_or(0.0, |w| view.origin[2] - w[2]);
         let path_drops = path_drop > jump;
-        // Past `bg_fallDamageMinHeight` the fall hurts. mp_ship's 280 off
-        // the 216 floor at x 2010 took a bot's health with it.
+        // Past `bg_fallDamageMinHeight` the fall hurts.
         let hurts = crate::nav::falls().min;
         let shun = |depth: f32| {
             if path_drops {
@@ -1903,12 +1672,9 @@ impl Bot {
         view.hazard_ahead[o] || view.drop_ahead[o].is_some_and(shun)
     }
 
-    /// Whether this tick's walk is a leg a bot sprints on United Offensive
-    /// or CoD4, breath aside: the full forward key alone on the ground, eased, crept
-    /// and pushed off by nothing, no jump, drop or stop ahead, no enemy in
-    /// view unless it flees, and the straight's room ahead
-    /// (`nav::Follower::straight_run`): [`SPRINT_ROOM`] to start,
-    /// [`SPRINT_TAIL`] to carry on. The one place the decision lives.
+    /// Whether this tick's walk is a leg a UO or CoD4 bot sprints, breath aside: the full forward
+    /// key alone on the ground, no jump, drop or stop ahead, no enemy in view unless it flees, and
+    /// [`SPRINT_ROOM`] of straight ahead to start, [`SPRINT_TAIL`] to carry on.
     fn is_sprint_leg(&self, view: &BotView, s: Stride) -> bool {
         view.breath.is_some()
             && s.plain
@@ -1957,17 +1723,13 @@ const LADDER_SLIDE: f32 = 8.0;
 /// Ticks in a row a paused climb's strafe may leave the body where it is
 /// before the climb goes on off the middle.
 const LADDER_HELD_TICKS: u32 = 5;
-/// How far along the face a head climbed over from the rungs lies at most
-/// (`Bot::steer`). The graph drops a ladder's foot at most 16 off the face's
-/// middle (`nav::build::rung`) and a climber strafes to that middle
-/// (`BotView::ladder_middle`), so a head lies about 18 or less along: 30
-/// keeps 12 to spare.
+/// How far along the face a head climbed over from the rungs lies at most (`Bot::steer`): a foot
+/// stands at most 16 off the face's middle (`nav::build::rung`) and a climber strafes to that
+/// middle, so 30 leaves 12 to spare.
 const OVER_TOP_ALONG: f32 = 2.0 * vcod_common::pmove::HALF_WIDTH;
-/// A climb this near under its waypoint stops strafing: a body still
-/// moving along the face when the step-up over the top comes has the step
-/// reverted (`PM_StepSlideMove` keeps the plain slide when it got as far
-/// along the velocity), and hangs under the lip once the ladder lets go 8
-/// under its top. Two steps leave the bleed a fifth of a second.
+/// A climb this near under its waypoint stops strafing: `PM_StepSlideMove` reverts the step-up of a
+/// body still moving along the face, which then hangs under the lip. Two steps leave the bleed a
+/// fifth of a second.
 const STRAFE_STOP: f32 = 2.0 * vcod_common::pmove::STEPSIZE;
 /// Ticks a stuck bot spends on a random heading before its waypoint again.
 const UNSTICK_TICKS: u32 = 15;
@@ -2011,10 +1773,9 @@ const PITCH_TURN_SHARE: f32 = 2.0 / 3.0;
 /// A waypoint this far above the feet is up a ladder: look up, where
 /// `ladder_move` climbs at full rate.
 const CLIMB_HEIGHT: f32 = 48.0;
-/// A waypoint this far below is down a ladder or off a ledge: back onto it
-/// facing the way it came, which is the side a ladder's grab traces toward
-/// (the graph proved the edge the same way, `crate::nav`), unless a run off
-/// arrives (`BotView::run_off`).
+/// A waypoint this far below is down a ladder or off a ledge: back onto it, the side a ladder's
+/// grab traces toward, as the graph proved the edge (`crate::nav`), unless a run off arrives
+/// (`BotView::run_off`).
 pub const BACK_DOWN_HEIGHT: f32 = 64.0;
 /// The least a body closes on its waypoint in the stall window to count
 /// as moving ([`Bot::closes_in`]).
@@ -2080,11 +1841,9 @@ pub(crate) fn along_face(yaw: f32, from: [f32; 3], m: [f32; 2]) -> i8 {
     }
 }
 
-/// The forward and right keys that move the body the way `forward` and
-/// `right` did under a view at `from` (degrees), with the view at `to`,
-/// at the same speed: the larger key keeps the larger of the two given
-/// ([`full_keys`]). Turned on their circle, (127, 0) ran a diagonal at
-/// 0.71 of the speed.
+/// The forward and right keys that move the body the way `forward` and `right` did under a view at
+/// `from` (degrees), with the view at `to`, at the same speed: the larger key keeps the larger of
+/// the two given ([`full_keys`]).
 pub(crate) fn rekey(forward: i8, right: i8, from: f32, to: f32) -> (i8, i8) {
     let d = yaw_diff(from, to).to_radians();
     let (f, r) = (forward as f32, right as f32);
@@ -2108,10 +1867,9 @@ fn drop_keys(view: &BotView, to: [f32; 3]) -> (f32, i8) {
     )
 }
 
-/// (forward, right) that walk the body `d` radians counter-clockwise off
-/// the view at full speed: the larger key at 127. `PM_CmdScale` scales a
-/// move by its largest key over its length, so keys on a circle of 127 run
-/// a diagonal at as little as 0.71 of the speed.
+/// (forward, right) that walk the body `d` radians counter-clockwise off the view at full speed:
+/// the larger key at 127. `PM_CmdScale` scales a move by its largest key over its length, so a
+/// circle of 127 runs a diagonal at 0.71.
 pub(crate) fn full_keys(d: f32) -> (i8, i8) {
     let (f, r) = (d.cos(), -d.sin());
     let m = f.abs().max(r.abs());
@@ -2174,8 +1932,6 @@ mod tests {
         assert!(cmd.forward > 120 && cmd.right > 30, "{cmd:?}");
     }
 
-    /// With no path a bot wanders on a random heading; it never takes one
-    /// into a minefield, and turns off one it walks up to.
     #[test]
     fn a_wandering_bot_keeps_out_of_hazards() {
         for seed in 1..20 {
@@ -2223,9 +1979,7 @@ mod tests {
         assert_eq!(cmd.angles, [0, deg_short(90.0), 0], "level, facing +y");
     }
 
-    /// A waypoint off the walking view's heading: the view comes round at
-    /// `walk_turn_deg` a tick while the keys, full, run the body at the
-    /// waypoint all along.
+    /// At `walk_turn_deg` a tick.
     #[test]
     fn the_walking_view_comes_round_while_the_keys_keep_the_path() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2272,9 +2026,7 @@ mod tests {
         (bot, v)
     }
 
-    /// A view a fight let go comes back to the path at `walk_turn_deg` a
-    /// tick, the keys running the path all along, and the hand-back ends
-    /// once the view faces it.
+    /// The hand-back ends once the view faces the path.
     #[test]
     fn a_released_view_turns_back_at_the_walk_rate() {
         let (mut bot, mut v) = released();
@@ -2300,8 +2052,6 @@ mod tests {
         assert_eq!(ticks, (90.0 / most).ceil() as i32);
     }
 
-    /// On a jump edge the walk needs the view on its path: a released view
-    /// takes it at once.
     #[test]
     fn a_jump_edge_takes_the_path_view_at_once() {
         let (mut bot, mut v) = released();
@@ -2313,8 +2063,7 @@ mod tests {
         assert!(bot.path_view(), "the jump's view is the path's");
     }
 
-    /// A pitch a fight let go comes level at `PITCH_TURN_SHARE` of the
-    /// walking rate, the keys running the path all along.
+    /// At `PITCH_TURN_SHARE` of the walking rate.
     #[test]
     fn a_released_pitch_comes_level_at_its_rate() {
         let (mut bot, mut v) = released();
@@ -2338,8 +2087,7 @@ mod tests {
         assert_eq!(ticks, (45.0 / most).ceil() as i32);
     }
 
-    /// `handing_back` reads false while a fight holds the view and over a
-    /// death: only the walk hands a view back.
+    /// Only the walk hands a view back.
     #[test]
     fn the_hand_back_is_off_mid_fight_and_over_a_death() {
         let (mut bot, mut v) = engaged(1);
@@ -2357,7 +2105,6 @@ mod tests {
         assert!(!bot.handing_back && !bot.view_owned);
     }
 
-    /// A standing bot's pitch comes level at its rate, not in one tick.
     #[test]
     fn a_standing_pitch_comes_level_at_its_rate() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2380,8 +2127,6 @@ mod tests {
         assert_eq!(ticks, (40.0 / most).ceil() as i32);
     }
 
-    /// The guard's watch-wall probe runs only for a guard on its post: a
-    /// wander's draw never reads it.
     #[test]
     fn a_wander_draw_reads_no_watch_walls() {
         let bot = Bot::new("allies", false, 1);
@@ -2390,10 +2135,8 @@ mod tests {
         assert!(!bot.reads_watch_walls(&v));
     }
 
-    /// Only a guard still on its post draws a look off the watch walls: a
-    /// patrolling one watches ([`Bot::patrol_watch`]) and a linked one
-    /// plants or defuses, so neither probes them. One giving way behind a
-    /// bipod still stands and draws.
+    /// A patrolling one watches ([`Bot::patrol_watch`]) and a linked one plants. One giving way
+    /// behind a bipod still stands and draws.
     #[test]
     fn only_a_still_guard_on_its_post_reads_watch_walls() {
         let at = [-150.0, 60.0, 64.0];
@@ -2426,9 +2169,7 @@ mod tests {
         );
     }
 
-    /// A post's way in changes mid-hold: the think draws the watch again
-    /// that tick ([`Bot::watch_heading`]), so the driver probes the watch
-    /// walls for it though the held heading has not run out.
+    /// The held heading has not run out.
     #[test]
     fn an_approach_change_reads_the_watch_walls() {
         let at = [-150.0, 60.0, 64.0];
@@ -2446,7 +2187,6 @@ mod tests {
         assert!(bot.reads_watch_walls(&v), "a new way in");
     }
 
-    /// A standing bot turns to a new heading at `walk_turn_deg` a tick.
     #[test]
     fn a_new_standing_heading_is_turned_to() {
         let mut far = 0;
@@ -2475,8 +2215,6 @@ mod tests {
         );
     }
 
-    /// A wander's new heading is turned to at the walking rate while the
-    /// keys run the body along it from the first tick.
     #[test]
     fn a_new_wander_heading_is_walked_round_to() {
         let mut far = 0;
@@ -2513,8 +2251,7 @@ mod tests {
         );
     }
 
-    /// A guard's look drawn into a wall within [`WATCH_WALL`] is drawn
-    /// again, and boxed in by walls it takes the post's look.
+    /// Boxed in by walls it takes the post's look.
     #[test]
     fn a_watch_heading_into_a_wall_is_drawn_again() {
         let look = [500.0, 0.0, 64.0];
@@ -2537,9 +2274,8 @@ mod tests {
         assert!(redrawn > 10, "only {redrawn} of 40 first draws met a wall");
     }
 
-    /// On UO a bot sprints a long straight leg with breath to spare, at
-    /// the full key (the sprint takes no weapon scale), and stops short of
-    /// the leg's end, with an enemy in sight and once the bar runs low.
+    /// At the full key, since the sprint takes no weapon scale; not to the leg's end, with an enemy
+    /// in sight, or with the bar low.
     #[test]
     fn a_uo_bot_sprints_a_long_straight_leg() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2572,8 +2308,7 @@ mod tests {
         assert!(!sprints(&bot.think(&v)), "not onto a jump edge");
     }
 
-    /// A remembered spot past the end of a straight the bot has the breath
-    /// to sprint is run at along the path; one short of it turns the view.
+    /// One short of the leg's end turns the view.
     #[test]
     fn a_uo_bot_sprints_toward_a_spot_past_the_straight() {
         let sprints = |c: &UserCmd| c.buttons & msg::BUTTON_SPRINT_V22 != 0;
@@ -2634,9 +2369,7 @@ mod tests {
         assert!(turns_to_noise(0, late));
     }
 
-    /// A remembered spot to the side turns the view off the path, but not
-    /// on a CoD2 mantle edge: pmove offers the climb only to a view on the
-    /// wall.
+    /// pmove offers the climb only to a view on the wall.
     #[test]
     fn a_recall_look_keeps_off_a_mantle_edge() {
         let mut v = view();
@@ -2658,10 +2391,8 @@ mod tests {
         assert_eq!(think(&v).right, 0, "a mantle edge keeps the view");
     }
 
-    /// Under [`RECALL_PACE`] the keys keep the path's run: turned off it,
-    /// a back key and a strafe at retail's 0.7 and 0.8 scales left a body
-    /// against mp_ship's deck corner at (3564, 8, 352) sliding along it at
-    /// a few units a tick.
+    /// Under [`RECALL_PACE`] turned keys leave a body against a wall sliding along it at a few
+    /// units a tick.
     #[test]
     fn a_slow_body_keeps_the_path_under_a_recall() {
         let mut v = view();
@@ -2683,8 +2414,6 @@ mod tests {
         assert_ne!(think(&v).right, 0, "at a run: turned to the spot");
     }
 
-    /// Slowing onto a stop under a recall look scales the turned keys, so
-    /// the body still heads for the stop.
     #[test]
     fn a_recall_look_slows_onto_a_stop_along_the_path() {
         let mut v = view();
@@ -2716,9 +2445,7 @@ mod tests {
         );
     }
 
-    /// A light weapon's keys are cut to the graph's 190 units/s on the
-    /// ground, and left whole on the rungs, where the climb takes no
-    /// weapon scale.
+    /// The rungs take no weapon scale.
     #[test]
     fn a_light_weapon_follows_at_the_graphs_pace() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2735,10 +2462,8 @@ mod tests {
         assert_eq!(bot.think(&v).forward, 127, "on the rungs");
     }
 
-    /// Pinned at a ledge's face on a jump edge, as the graph's walk was
-    /// (two ticks moved under 2 units with the key held at the top): jump,
-    /// release the key the next tick (a held key never jumps again), then
-    /// jump again after two more pinned ticks.
+    /// After two pinned ticks; a held key never jumps again, so it jumps again only after a release
+    /// and two more.
     #[test]
     fn a_bot_jumps_a_jump_edge_and_releases_the_key() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2750,10 +2475,7 @@ mod tests {
         assert_eq!(ups, [0, 127, 0, 127]);
     }
 
-    /// Not closing on the top for one tick is no jump; the walk's second
-    /// pinned tick is. Jumping on the first, a bot in mp_depot's pit at
-    /// (-1569, 2087, 212) carried back off each landing jumped at the step
-    /// at (-1533, 2112, 239) again and again (seed 1145).
+    /// A body carried back off a landing fails to close for one tick without being pinned.
     #[test]
     fn a_bot_jumps_on_its_second_tick_not_closing_on_the_top() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2768,10 +2490,7 @@ mod tests {
         assert_eq!(ups, [0, 127]);
     }
 
-    /// Sliding along a ledge's face on the ground at a run, across the
-    /// way to the top, is no pin, as the graph's walk measures it: the bot
-    /// slides on to where it comes to rest and jumps there, where the walk
-    /// jumped.
+    /// The graph's walk measures no pin there either.
     #[test]
     fn a_bot_sliding_along_a_ledges_face_jumps_where_it_comes_to_rest() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2789,9 +2508,8 @@ mod tests {
         assert_eq!(ups, [0, 0, 0, 0, 0, 127]);
     }
 
-    /// Sliding along a face too steep to stand on, across the way to the
-    /// top, the bot is not closing on it: two such ticks start the walk's
-    /// bob, and it jumps on its next tick on the ground.
+    /// Two ticks not closing on the top start the walk's bob; it jumps on its next tick on the
+    /// ground.
     #[test]
     fn a_bot_sliding_along_a_steep_face_jumps_out_of_the_bob() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2812,9 +2530,7 @@ mod tests {
         assert_eq!(bot.think(&v).up, 127, "out of the bob");
     }
 
-    /// Set off from rest on a jump edge's foot (`nav::Follower::jump_wait`),
-    /// the body moves little on its first tick: no jump until the key has
-    /// been held against the waypoint for two ticks.
+    /// The key has to be held against the waypoint for two ticks first.
     #[test]
     fn a_bot_set_off_from_rest_is_not_pinned() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2829,8 +2545,6 @@ mod tests {
         assert_eq!(ups, [0, 0, 127]);
     }
 
-    /// On a crouched jump edge the cmd after the jump holds crouch, with
-    /// `upmove` -127, through the air, and lets it go on the ground.
     #[test]
     fn a_bot_on_a_crouched_jump_edge_crouches_in_the_air() {
         use vcod_common::net::msg::WBUTTON_CROUCH;
@@ -2861,11 +2575,8 @@ mod tests {
         assert_eq!(bot.think(&v).wbuttons & WBUTTON_CROUCH, 0, "landed");
     }
 
-    /// A jump edge whose top is more than a jump below, the body still
-    /// slowing from the last waypoint's pace: pinned only after two cmds
-    /// with the key held at the new waypoint, as the graph's walk stalled.
-    /// Read as pinned at once, a bot jumped off mp_ship's shelf at (5403,
-    /// -160, 396) where the walk ran off its lip.
+    /// The body still slows from the last waypoint's pace: pinned only after two cmds with the key
+    /// held at the new one.
     #[test]
     fn a_bot_turning_for_a_top_below_is_not_pinned() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2881,10 +2592,7 @@ mod tests {
         assert_eq!(ups, [0, 0, 127], "the third cmd against the key jumps");
     }
 
-    /// On a jump edge's foot held for the jump (`BotView::stop_on`) the body
-    /// closes on the node itself: let go 6 short, as on a leap's foot, it
-    /// came to rest 5 to 6 off it on mp_pavlov's slope, where the jump from
-    /// there fell.
+    /// 6 short, as on a leap's foot, the jump can fall.
     #[test]
     fn a_bot_held_for_a_jump_closes_on_the_foot() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2898,8 +2606,6 @@ mod tests {
         assert_eq!(bot.think(&v).forward, 0, "on the node");
     }
 
-    /// At a leap's foot the run slows and stops on it; the leap itself
-    /// jumps only at the lip.
     #[test]
     fn a_bot_stops_at_a_leaps_foot_and_leaps_at_the_lip() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2957,9 +2663,7 @@ mod tests {
         assert_eq!(bot.think(&v).forward, -127);
     }
 
-    /// A ladder whose rungs let go only past its top (CoD2's): a head a
-    /// few units under the body and far across the face is climbed on to,
-    /// where CoD1's rungs, which step off onto it, back down.
+    /// CoD1's rungs step off onto such a head, so there it backs down.
     #[test]
     fn a_far_head_over_a_ladder_that_tops_out_is_climbed_on_to() {
         let mut v = view();
@@ -2976,10 +2680,7 @@ mod tests {
         );
     }
 
-    /// The rungs hold the hands empty: an enemy seen from them, a cover spot
-    /// at hand, and a cover spot held from the foot take neither the climb's
-    /// keys nor its view. Fighting, climbers hung 90 up mp_ship's hold
-    /// ladder.
+    /// An enemy seen from them, a cover spot at hand, and one held from the foot.
     #[test]
     fn a_fight_seen_from_the_rungs_leaves_the_climb_its_keys() {
         use crate::bots::cover::{Peek, Spot};
@@ -3018,8 +2719,6 @@ mod tests {
         );
     }
 
-    /// Up a ladder the climb faces square into it, whatever the waypoint's
-    /// bearing, and strafes toward the middle of the rungs.
     #[test]
     fn a_climb_faces_the_ladder_and_strafes_to_its_middle() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3040,9 +2739,7 @@ mod tests {
         assert_eq!(bot.think(&v).right, 0, "centred");
     }
 
-    /// A strafe held under a full-rate climb never turns the pace the grab
-    /// carried in, and keeps the bleed off it: the key comes up until the
-    /// body no longer slides away from the middle.
+    /// Held under a full-rate climb, the strafe keeps the bleed off the pace the grab carried in.
     #[test]
     fn a_climber_sliding_away_from_the_middle_lets_the_strafe_go() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3059,9 +2756,7 @@ mod tests {
         assert!(bot.think(&v).right > 0, "all but still");
     }
 
-    /// CoD4 mp_creek's ladder at (-3289, 5591) is slanted off the normal a
-    /// grab took, and the climb's press slid the body off its edge: far off
-    /// the middle the climb pauses and strafes back to it. A ladder with no press climbs on.
+    /// The ladder is slanted off the normal the grab took. One with no press climbs on.
     #[test]
     fn a_climb_far_off_the_middle_of_a_pressing_ladder_pauses_to_strafe_back() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3091,10 +2786,7 @@ mod tests {
         assert_eq!(bot.think(&v).forward, 127, "no press");
     }
 
-    /// mp_railyard's four turned ladders: the grab takes the rungs' side in
-    /// a corner, 10 off the middle, and no strafe moves the body. Paused
-    /// there for good, a CoD2 bot never got up any of them. Held off the
-    /// middle, it climbs on with the strafe down.
+    /// A corner keeps the body 10 off the middle, where no strafe moves it.
     #[test]
     fn a_climb_that_cannot_strafe_to_the_middle_climbs_on() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3114,11 +2806,8 @@ mod tests {
         }
     }
 
-    /// Over a rail at the top of a ladder that tops out, the body stands up
-    /// to a jump over the head's floor across it: it climbs on over, not
-    /// back down. On mp_matmata a CoD2 bot stood on the rail 21 over the
-    /// head, backed off it and fell to the foot, again and again. A foot
-    /// across the face, far below, is still backed down to.
+    /// The body stands on the rail, up to a jump over the head's floor. A foot across the face, far
+    /// below, is still backed down to.
     #[test]
     fn a_rail_over_the_head_is_climbed_over() {
         let mut v = view();
@@ -3168,10 +2857,8 @@ mod tests {
         );
     }
 
-    /// A waypoint 50 under the feet is run at, unless the graph's run off
-    /// that drop missed: then it is backed toward, as the graph proved it
-    /// (`BotView::back_drop`). A body on the rungs told to hold presses no
-    /// key (`BotView::rungs_hold`).
+    /// A waypoint 50 under the feet whose run off missed (`BotView::back_drop`), and a body on the
+    /// rungs told to hold (`BotView::rungs_hold`).
     #[test]
     fn a_drop_the_graph_backed_down_is_backed_and_a_held_climber_presses_nothing() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3192,10 +2879,7 @@ mod tests {
         assert_eq!((cmd.forward, cmd.right), (0, 0), "holds");
     }
 
-    /// mp_ship's crow's nest: backed toward the foot from a few units off
-    /// the rungs' line, bots slid past the rungs down the hatch (seeds
-    /// 1919, 3941, 4161, 4545). Off the head of a ladder whose fall kills
-    /// the creep faces the rungs and strafes to their middle.
+    /// Backed toward the foot from off the rungs' line, the body slides past them down the hatch.
     #[test]
     fn a_creep_off_a_deadly_head_faces_the_rungs_and_strafes_to_them() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3236,8 +2920,6 @@ mod tests {
         assert_eq!(bot.think(&v).angles[1], toward, "and goes back to it after");
     }
 
-    /// A spell's heading is taken at once for the walk's own need, so its
-    /// ticks are path views; the ticks before it, on the waypoint, are not.
     #[test]
     fn a_stuck_spell_takes_its_heading_as_a_path_view() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3250,11 +2932,7 @@ mod tests {
         assert!(bot.path_view(), "the spell's heading is the path's");
     }
 
-    /// A creep onto a ladder below a lip covers under a unit a tick, short
-    /// of the 15-unit stall circle in ten: mp_depot's back down over the
-    /// 1-unit ladder at (-2750, -1217, 504) read as stuck, and the spell
-    /// walked off the roof. A creep that stops
-    /// is stuck all the same.
+    /// A creep covers under a unit a tick.
     #[test]
     fn a_creep_is_not_stuck_until_it_stops() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3273,10 +2951,7 @@ mod tests {
         assert!(stuck, "a creep held still never unsticks");
     }
 
-    /// mp_ship's crow's nest: a bot backing from the platform for the deck
-    /// 527 below pins on the hatch's rim and slides along it at under a
-    /// unit a tick before it drops through onto the rungs. That gains on
-    /// the waypoint and is no stall; backing in place is.
+    /// Under a unit a tick still gains on the waypoint; backing in place does not.
     #[test]
     fn a_back_down_sliding_along_a_rim_is_not_stuck() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3297,9 +2972,6 @@ mod tests {
         assert!(stuck, "a back down held on the rim never unsticks");
     }
 
-    /// mp_ship's crow's nest head (4964, 36, 1219): a bot that walked its
-    /// plan out to its goal there jiggles a few units about the point. That
-    /// is arrival, not a stall; the spell's heading ran it down the hatch.
     /// The same jiggle short of a plan's end is a stall.
     #[test]
     fn a_bot_jiggling_on_its_goal_is_not_stuck() {
@@ -3322,9 +2994,7 @@ mod tests {
         );
     }
 
-    /// On the rungs a head across the face just below is climbed over, a
-    /// floor on the climber's side below is backed down to
-    /// (`tests/bots.rs`, `a_bot_climbs_over_mp_ships_hold_ladder_top`).
+    /// A floor on the climber's side below is backed down to.
     #[test]
     fn a_head_across_the_face_is_climbed_over() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3339,9 +3009,7 @@ mod tests {
         assert_eq!(bot.think(&v).forward, -127);
     }
 
-    /// A head pinned at the lip just across the face is climbed over off
-    /// the middle of the rungs too, as far along as a foot dropped 16 aside
-    /// and a climber short of the middle put it.
+    /// As far along as a foot dropped 16 aside and a climber short of the middle put it.
     #[test]
     fn a_head_across_the_face_off_along_is_climbed_over() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3355,10 +3023,7 @@ mod tests {
         }
     }
 
-    /// Grabbed at a ladder's foot, a floor node off along the face a few
-    /// units below and toward the face is backed down to, not climbed for:
-    /// mp_ship's ladder at (3454, 340) held bots on its bottom rungs over
-    /// the deck at 352 for 2 s, climbing and backing a step either way.
+    /// A few units below and toward the face.
     #[test]
     fn a_floor_off_along_the_face_at_the_foot_is_backed_down_to() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3372,10 +3037,7 @@ mod tests {
         }
     }
 
-    /// A path that drops licenses a drop as deep as its own, not a fall
-    /// that hurts below it: mp_depot's bots backing down the ladder from
-    /// the roof at 508 to its foot at 326 took unstick headings off the
-    /// roof's edge to the yard at -24 and died.
+    /// The path drops to a ladder's foot, with a deeper fall off the roof beside it.
     #[test]
     fn a_path_down_licenses_no_deeper_fall() {
         let bot = Bot::new("allies", false, 1);
@@ -3391,10 +3053,7 @@ mod tests {
         assert!(!bot.shuns(&v, 180.0), "a path that drops as far");
     }
 
-    /// The server feels for drops and walls only on the ticks
-    /// [`Bot::reads_drops`] and [`Bot::reads_walls`] name: a bot fed them
-    /// every tick and one fed them only then press the same keys, stuck
-    /// on the way to a waypoint, on its spells and wandering with none.
+    /// A bot fed them every tick and one fed them only on those ticks press the same keys.
     #[test]
     fn drops_are_felt_only_when_the_brain_reads_them() {
         let mut drops = [Some(100.0); 8];
@@ -3425,9 +3084,7 @@ mod tests {
         }
     }
 
-    /// A bot pinned by a deck's edge takes its unstick heading along the
-    /// deck, never off it, and turns off a drop it walks up to. Seed 5 on
-    /// mp_ship walked one off the deck at (3288, -460, 56) to the hull.
+    /// It turns off a drop it walks up to as well.
     #[test]
     fn a_stuck_bot_unsticks_away_from_a_drop() {
         for seed in 1..20 {
@@ -3458,10 +3115,8 @@ mod tests {
         }
     }
 
-    /// A climb that bobs under a ladder's top lets go of the rungs and
-    /// stands on the head's plate in the stall window: the spell holds still
-    /// there, where a heading ran bots down mp_ship's crow's nest hatch. So
-    /// does a body in the air just off the rungs with no waypoint.
+    /// The body stands on the head's plate in the stall window, or hangs in the air just off the
+    /// rungs with no waypoint.
     #[test]
     fn a_spell_just_off_the_rungs_holds_still() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3507,8 +3162,6 @@ mod tests {
         assert!(walked);
     }
 
-    /// A body that runs 20 units out and back within the ten ticks left
-    /// the stall circle: no spell. One that never left it gets one.
     #[test]
     fn out_and_back_is_no_stall() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3527,9 +3180,7 @@ mod tests {
         }));
     }
 
-    /// A corner guard walking between its post's node and a step out 40
-    /// units off (an exact post, `posts::peek`), holding each in turn, is
-    /// never stuck: no spell, and it reaches both spots every time.
+    /// An exact post (`posts::peek`), 40 units from its step out.
     #[test]
     fn a_guard_stepping_out_and_back_is_not_stuck() {
         let mut bot = Bot::new("axis", true, 1);
@@ -3569,10 +3220,7 @@ mod tests {
         assert_eq!(reached, [5, 5], "back and out each spell");
     }
 
-    /// With the cover deal and patrol both on, a corner guard steps out
-    /// and back (`driver::guard_post`, `posts::peek`) on the same watch:
-    /// the step out is the same post, so the watch is drawn again only once
-    /// it runs out, out or back.
+    /// The step out is the same post (`driver::guard_post`, `posts::peek`).
     #[test]
     fn a_corner_guards_watch_holds_across_its_step_out() {
         use glam::Vec3;
@@ -3660,11 +3308,7 @@ mod tests {
         );
     }
 
-    /// A guard on its post with a way in (`GuardPost::approach`) watches
-    /// it, and hands the look back to its post's look the tick the way
-    /// goes; feet still, no move key sent (a game that sends keys whole
-    /// would walk it off). On patrol each watch drawn off the way looks at
-    /// it, and the watch is drawn again at the change.
+    /// The tick the way goes, with no move key, which a whole-key game would walk off on.
     #[test]
     fn a_posted_guard_watches_its_way_in_and_hands_it_back() {
         // The way in lies due west of the post, the objective due east.
@@ -3746,10 +3390,7 @@ mod tests {
         }
     }
 
-    /// On its post a patrolling guard watches the post's look, and spends
-    /// 25 to 35% of its ticks glancing at another lane's look point or
-    /// behind instead: the view only, never the walk's heading, with the
-    /// feet still and no spell.
+    /// The view only, never the walk's heading.
     #[test]
     fn a_patrolling_guard_glances_a_quarter_to_a_third_of_its_ticks() {
         let mut bot = Bot::new("axis", true, 7);
@@ -3793,8 +3434,6 @@ mod tests {
         assert!(sides > 0 && sides < glances, "both kinds of glance");
     }
 
-    /// A near miss turns a patrolling guard's view to the shooter, over
-    /// its watch or glance (`Bot::duck_watch`).
     #[test]
     fn a_near_miss_turns_a_patrolling_guard_to_the_shooter() {
         let mut bot = Bot::new("axis", true, 7);
@@ -3810,8 +3449,7 @@ mod tests {
         assert!((yaw.rem_euclid(360.0) - 90.0).abs() < 1.0, "{yaw}");
     }
 
-    /// A heard step turns a patrolling guard's watch to it, after a near
-    /// miss's look and over its own watch or glance.
+    /// After a near miss's look and over its own watch or glance.
     #[test]
     fn a_heard_step_turns_a_patrolling_guards_watch() {
         let at = [-150.0, 60.0, 64.0];
@@ -3860,9 +3498,8 @@ mod tests {
         (look, look + off)
     }
 
-    /// In the air off a drop the keys set the body down on its floor whatever
-    /// else wants them: a fight, a frag, a waypoint planned in the air behind
-    /// the body, or none. The fight still has the view.
+    /// A fight, a frag, a waypoint planned in the air behind the body, or none. The fight still has
+    /// the view.
     #[test]
     fn in_the_air_off_a_drop_the_keys_set_the_body_down() {
         let falling = |v: &mut BotView| {
@@ -3895,8 +3532,6 @@ mod tests {
         back(&bot.think(&v), "a frag");
     }
 
-    /// On the top of such a drop the body closes on the lip at the pace that
-    /// carries it to the floor over the fall, not at the run.
     #[test]
     fn a_bot_comes_to_a_drops_lip_at_the_pace_that_lands_on_its_floor() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3912,9 +3547,7 @@ mod tests {
         assert_eq!((cmd.forward, cmd.right), (45, 0));
     }
 
-    /// A run from a live frag takes such a drop at the full pace, and the
-    /// brake at the lip leaves its keys alone. In the air they are the
-    /// landing's still, as in a fight.
+    /// In the air they are the landing's still.
     #[test]
     fn a_run_from_a_frag_over_a_drop_is_not_slowed() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3932,8 +3565,6 @@ mod tests {
         assert_eq!(braked, None);
     }
 
-    /// Within the glance cap the view turns toward the step at the bot's
-    /// turn rate, and the keys still run the body up the path.
     #[test]
     fn a_walker_turns_to_a_step_and_keeps_its_path_keys() {
         let (mut bot, mut v) = walker_hears(30.0, 1);
@@ -3950,8 +3581,6 @@ mod tests {
         assert!(bot.view_owned, "the hand-back follows");
     }
 
-    /// A step past the glance cap (45 degrees at level 1, 65 at level 3) is
-    /// not looked at: the view stays on the path.
     #[test]
     fn a_walker_ignores_a_step_past_its_glance_cap() {
         for (off, level, turns) in [(50.0, 1, false), (40.0, 1, true), (60.0, 3, true)] {
@@ -3962,12 +3591,8 @@ mod tests {
         }
     }
 
-    /// On a whole-key game a step look's view stands where whole keys run
-    /// the path: exactly 45 off for a step past 22.5 off, on the path for
-    /// one nearer, none where the glance cap is under 45 (level 0). Every
-    /// key is whole, out, held and back: the forward key alone under 22.5
-    /// off, else both, which run the path at 45. The body runs north at
-    /// 9.5 units a tick, the step heard 3000 off for 20 ticks.
+    /// Exactly 45 off for a step past 22.5 off, on the path for one nearer, none where the glance
+    /// cap is under 45 (level 0). Under 22.5 off the forward key alone, else both.
     #[test]
     fn a_whole_key_step_look_keeps_the_path() {
         for (off, level, most) in [(30.0, 1, 45.0), (10.0, 1, 0.0), (30.0, 0, 0.0)] {
@@ -4004,10 +3629,9 @@ mod tests {
         }
     }
 
-    /// Thinks `ticks` times for a whole-key walker running north at 9.5
-    /// units a tick, its view following each cmd: every key is whole and
-    /// runs the body within 22.5 of the path, on it exactly where the view
-    /// stands a multiple of 45 off. The view's offsets off the path.
+    /// Thinks `ticks` times for a whole-key walker running north at 9.5 units a tick: every key is
+    /// whole and runs the body within 22.5 of the path, on it where the view stands a multiple of
+    /// 45 off. The view's offsets off the path.
     fn whole_key_walk(case: &str, bot: &mut Bot, v: &mut BotView, ticks: u32) -> Vec<f32> {
         (0..ticks)
             .map(|t| {
@@ -4032,8 +3656,7 @@ mod tests {
             .collect()
     }
 
-    /// On a whole-key game a view an owner lets go 120 off the path comes
-    /// round on whole keys: rekeyed, (127, -4) went out as a full strafe.
+    /// Rekeyed, a key of -4 goes out as a full strafe.
     #[test]
     fn a_whole_key_hand_back_keeps_the_path() {
         let mut bot = Bot::new("allies", true, 1);
@@ -4047,9 +3670,7 @@ mod tests {
         assert_eq!(offs.last(), Some(&0.0), "back on the path: {offs:?}");
     }
 
-    /// On a whole-key game the recall look's view stands a multiple of 45
-    /// off the path, the nearest to the spot (135 off for one behind on the
-    /// right), and every key on the way out and there is whole.
+    /// A multiple of 45 off the path, the nearest to the spot.
     #[test]
     fn a_whole_key_recall_look_keeps_the_path() {
         let mut bot = Bot::new("allies", true, 1);
@@ -4068,9 +3689,8 @@ mod tests {
         assert!(offs.iter().any(|o| (o + 135.0).abs() < 0.01), "{offs:?}");
     }
 
-    /// The walk's own views keep the step look off: a jump edge, a run
-    /// off, a leap's foot, the rungs, a mantle edge, a push off, an unpin
-    /// and a UO sprint leg each think as if no step were heard.
+    /// A jump edge, a run off, a leap's foot, the rungs, a mantle edge, a push off, an unpin and a
+    /// UO sprint leg.
     #[test]
     fn no_step_look_on_the_walks_own_views() {
         type Case = (&'static str, fn(&mut BotView));
@@ -4106,9 +3726,6 @@ mod tests {
         assert_eq!(bot.think(&v).right, 0, "sprinting");
     }
 
-    /// On narrow footing (`BotView::narrow`) a walker takes no step look:
-    /// it thinks as one that heard nothing. Turned keys walked a bot off
-    /// mp_ship's crow's nest rail.
     #[test]
     fn no_step_look_on_narrow_footing() {
         let (mut wide, mut v) = walker_hears(30.0, 1);
@@ -4124,9 +3741,8 @@ mod tests {
         }
     }
 
-    /// The driver feels the footing on the views where each look fires: a
-    /// heard step, a seen spot to the side, a guard's careful walk in. The
-    /// look tests set `narrow` themselves.
+    /// A heard step, a seen spot to the side, a guard's careful walk in. The look tests set
+    /// `narrow` themselves.
     #[test]
     fn reads_footing_on_each_looks_view() {
         let (bot, v) = walker_hears(30.0, 1);
@@ -4186,9 +3802,7 @@ mod tests {
         assert!(!bot.reads_footing(&v), "the pre-aim off");
     }
 
-    /// No footing is felt where every look refuses: on a mantle edge, nor
-    /// for a heard step or the side watch on a sprint leg. A seen spot
-    /// still is there: its look refuses only a spot past the leg.
+    /// A seen spot on a sprint leg still reads it: its look refuses only a spot past the leg.
     #[test]
     fn no_footing_read_where_every_look_refuses() {
         let (bot, mut v) = walker_hears(30.0, 1);
@@ -4215,7 +3829,6 @@ mod tests {
         assert!(bot.reads_footing(&v), "a seen spot on a sprint leg");
     }
 
-    /// On narrow footing a remembered spot to the side turns no view.
     #[test]
     fn no_recall_look_on_narrow_footing() {
         let mut v = view();
@@ -4237,12 +3850,9 @@ mod tests {
         assert_eq!(think(&v).right, 0, "narrow footing keeps the view");
     }
 
-    /// Walks `bot` north at 9.5 units a tick, its view following each cmd
-    /// and `set` run before each think (1-based tick), until a look turns
-    /// the view off the path on wide ground by more than the walk turns in
-    /// a tick. Then the footing turns narrow and the next think's view
-    /// takes the path at once, the forward key alone: a hand-back on
-    /// rekeyed keys drifts the body off a beam.
+    /// Walks `bot` north at 9.5 units a tick, `set` run before each think (1-based tick), until a
+    /// look turns the view off the path on wide ground. Then the footing turns narrow, and the next
+    /// think's view takes the path at once, the forward key alone.
     fn narrow_ends_the_look(
         case: &str,
         bot: &mut Bot,
@@ -4265,8 +3875,6 @@ mod tests {
         assert!(yaw_diff(look, 90.0).abs() < 0.01, "{case}: {look}");
     }
 
-    /// Every walker look started on wide ground ends at once where the
-    /// footing turns narrow, and its view comes back on the path's keys.
     #[test]
     fn narrow_footing_ends_a_look_under_way() {
         let (mut bot, mut v) = walker_hears(40.0, 1);
@@ -4312,8 +3920,6 @@ mod tests {
         narrow_ends_the_look("careful", &mut bot, &mut v, |_, _, _| {});
     }
 
-    /// A guard dead, in a seat or on the rungs keeps no watch, and one that
-    /// dies drops the watch it held.
     #[test]
     fn a_dead_or_seated_guard_does_not_glance() {
         let at = [-150.0, 60.0, 64.0];
@@ -4365,9 +3971,7 @@ mod tests {
         }
     }
 
-    /// A patrol's hop on to its next post is walked at half keys and never
-    /// read as stuck, nor is the hold on the post; off patrol the same hop
-    /// runs.
+    /// At half keys; off patrol the same hop runs.
     #[test]
     fn a_patrolling_guard_walks_its_hop_and_is_not_stuck() {
         let (from, to) = ([-150.0, -100.0, 64.0], [-150.0, 60.0, 64.0]);
@@ -4399,9 +4003,7 @@ mod tests {
         }
     }
 
-    /// A body held still by pmove's climb (`BotView::climbing`) gets no
-    /// spell: one fired mid-climb dropped the plan, and the plan from there
-    /// walked the bot back off mp_crash's ledge.
+    /// A spell mid-climb drops the plan, and the plan from there walks the bot back off the ledge.
     #[test]
     fn a_body_mid_climb_is_not_stuck() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4419,8 +4021,6 @@ mod tests {
         }));
     }
 
-    /// A climb bobbing under a ladder's top, on and off the rungs right
-    /// under its waypoint, is not stuck: no spell.
     #[test]
     fn a_climb_bobbing_under_the_top_is_not_stuck() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4441,9 +4041,7 @@ mod tests {
         }));
     }
 
-    /// Stuck spell after spell in one spot with only drops open (mp_ship's
-    /// rim at (4223, 345, 276), under a ramp), a bot is cornered and takes
-    /// a drop out.
+    /// Only drops are open round it.
     #[test]
     fn a_cornered_bot_takes_a_drop_out() {
         let mut dropped = 0;
@@ -4487,10 +4085,7 @@ mod tests {
         }
     }
 
-    /// mp_ship's hold ladder head, seed 149: walls north and east, the
-    /// shaft south. A heading into a wall reads as no drop, and the bot
-    /// stood pinned on one spell after spell; the open one west comes
-    /// first.
+    /// Walls north and east, the shaft south: a heading into a wall reads as no drop.
     #[test]
     fn a_stuck_bot_takes_a_heading_into_a_wall_last() {
         for seed in 1..20 {
@@ -4516,9 +4111,7 @@ mod tests {
         }
     }
 
-    /// On a beam along x, deep drops either side, every heading's
-    /// neighbours drop: the heading taken runs along the beam's own line,
-    /// not up to 22 degrees off it (mp_ship's crow's nest spar).
+    /// Every heading's neighbours drop, so up to 22 degrees off the line would run off it.
     #[test]
     fn a_heading_on_a_beam_keeps_to_its_line() {
         for seed in 1..40 {
@@ -4543,8 +4136,6 @@ mod tests {
         }
     }
 
-    /// A push-off jumps facing the rungs, then brakes facing the same way
-    /// until the body lands (`nav::push_off`).
     #[test]
     fn a_push_off_jumps_then_brakes_until_it_lands() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4571,8 +4162,6 @@ mod tests {
         assert_eq!(bot.think(&v).forward, 127);
     }
 
-    /// An unpinning heading is held for its ticks, then the bot heads at
-    /// the waypoint again.
     #[test]
     fn an_unpinning_heading_is_held_for_its_ticks() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4589,9 +4178,7 @@ mod tests {
         assert_eq!(bot.think(&v).angles, toward);
     }
 
-    /// Held still off the ground (mp_hurtgen's crease at (437, 2824, -97))
-    /// for [`WEDGE_TICKS`], the bot asks for a `kill`; on the ground, on
-    /// the rungs or moving, never.
+    /// For [`WEDGE_TICKS`]; never on the ground, on the rungs or moving.
     #[test]
     fn a_body_held_in_the_air_asks_for_a_kill() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4620,9 +4207,7 @@ mod tests {
         assert_eq!(ticks(&mut bot, &v), None, "one life a round");
     }
 
-    /// On a mounted gun pmove holds the body off the ground at rest
-    /// (`EF_TURRET`): a CoD2 gunner on mp_burgundy's window gun at (350,
-    /// 2285, 184) asked for a `kill` there while it fired.
+    /// pmove holds the body off the ground at rest (`EF_TURRET`).
     #[test]
     fn a_gunner_at_rest_on_its_gun_asks_for_no_kill() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4635,10 +4220,7 @@ mod tests {
         }
     }
 
-    /// A body at rest in the air sends its tick split from its
-    /// [`HELD_SPLIT_TICKS`]th tick there, the climber's cmds that free it
-    /// from mp_rocket's crease; sliding, or on
-    /// the ground, one cmd.
+    /// From its [`HELD_SPLIT_TICKS`]th tick; sliding, or on the ground, one cmd.
     #[test]
     fn a_body_held_in_the_air_splits_its_cmds() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4661,9 +4243,7 @@ mod tests {
         assert!(!bot.held(), "landed");
     }
 
-    /// Held at rest in the air, a body jumps into a climb pmove offers
-    /// (mp_citystreets' curb pin); with none
-    /// offered, or before it counts as held, no jump.
+    /// With none offered, or before it counts as held, no jump.
     #[test]
     fn a_body_held_in_the_air_jumps_into_an_offered_climb() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4679,10 +4259,7 @@ mod tests {
         assert_eq!(jumps(&mut bot, &v), Some(HELD_SPLIT_TICKS));
     }
 
-    /// mp_ship, seed 577: a bot slid off the bow roof into the gutter at
-    /// (1955, 281, 312), whose nodes lead nowhere: north is a fall of 376,
-    /// south the roof's slope it slides back down. The wander keeps off
-    /// the fall for good, so the bot asks for a kill, as in a crease.
+    /// The gutter's nodes lead nowhere, and the wander keeps off the fall for good.
     #[test]
     fn a_body_stranded_off_the_graph_asks_for_a_kill() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4702,10 +4279,7 @@ mod tests {
         assert_eq!(ticks(&mut bot, &v), None, "on the graph");
     }
 
-    /// CoD4 mp_bloc's ladder at (-2812, -4766) has its ends to itself: a
-    /// bot off the graph paced it, climbing and running off the head. On
-    /// the rungs and in the air the pit test reads no node; the count holds
-    /// there and the bot asks for its kill.
+    /// The pit test reads no node on the rungs and in the air.
     #[test]
     fn a_strand_holds_its_count_up_the_rungs() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4732,10 +4306,7 @@ mod tests {
         assert!(!kill(&mut bot, &v), "counted afresh");
     }
 
-    /// Pinned through a spell, the bot picks a new heading but the spell
-    /// still ends on time and the waypoint gets its turn. Chained spells
-    /// held one on mp_ship's hold ladder head for the rest of the run
-    /// while its waypoint lay a walk away.
+    /// Chained spells would keep the waypoint from ever getting its turn.
     #[test]
     fn a_pinned_spell_hands_back_to_the_waypoint() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4751,10 +4322,7 @@ mod tests {
         assert!(back, "spell after spell, never the waypoint");
     }
 
-    /// mp_ship's ladder at x 3792: a climb pinned under another bot takes
-    /// a spell down the rungs, then climbs back. A stall window that
-    /// straddles the turn reads the way down and the way back up as
-    /// standing still, and spell followed spell down the ladder.
+    /// Down the rungs for a spell and back up reads as standing still over one window.
     #[test]
     fn a_spell_end_starts_the_stall_window_afresh() {
         let mut bot = Bot::new("allies", false, 1);
@@ -4781,9 +4349,7 @@ mod tests {
         }
     }
 
-    /// Behind a teammate just ahead (`BotView::mate_ahead`) a bot on its
-    /// way eases its keys to half; not with an enemy in sight, a bomb down
-    /// or `Bot::squad` off.
+    /// Not with an enemy in sight, a bomb down or `Bot::squad` off.
     #[test]
     fn a_bot_walks_behind_a_teammate_just_ahead() {
         let forward = |ahead: bool, enemy: bool, bomb: bool, on: bool| {
@@ -4824,8 +4390,6 @@ mod tests {
         );
     }
 
-    /// Keys turned under a new view run the same way at the same speed:
-    /// the larger keeps the larger given.
     #[test]
     fn rekeyed_keys_keep_their_speed() {
         assert_eq!(rekey(127, 0, 0.0, 45.0), (127, 127));
@@ -4834,8 +4398,6 @@ mod tests {
         assert_eq!(rekey(0, 0, 0.0, 45.0), (0, 0));
     }
 
-    /// A live frag near, anyone's: the goal is away from it and the keys
-    /// run that way, the view still on the fight.
     #[test]
     fn a_bot_runs_from_a_live_frag() {
         let (mut bot, mut v) = engaged(3);
@@ -4848,8 +4410,7 @@ mod tests {
         assert!(yaw.abs() < 20.0, "the view stays on the enemy: {yaw}");
     }
 
-    /// With a way out of the frag's reach the run keeps to it, round a
-    /// corner and off the sights. A throw under way keeps its own buttons.
+    /// A throw under way keeps its own buttons.
     #[test]
     fn a_run_from_a_frag_keeps_to_the_way_out() {
         for throwing in [false, true] {
@@ -4875,9 +4436,7 @@ mod tests {
         }
     }
 
-    /// CoD4 sends whole keys: the ones that run nearest the way out, at most
-    /// 22.5 degrees off it. Rekeyed, a fight's view 5 degrees off the run sent
-    /// it 40 off.
+    /// At most 22.5 degrees off it, whatever the fight's view.
     #[test]
     fn a_run_from_a_frag_keeps_its_way_on_whole_keys() {
         for off in [-60.0, -5.0, 0.0, 5.0, 30.0, 100.0] {
@@ -4899,7 +4458,6 @@ mod tests {
         }
     }
 
-    /// Nor does it ease behind a teammate just ahead.
     #[test]
     fn a_run_from_a_frag_is_not_eased() {
         let forward = |frag: Option<[f32; 3]>| {
@@ -4916,10 +4474,7 @@ mod tests {
         assert!(run >= 2 * eased, "{run} from a frag, {eased} on its way");
     }
 
-    /// Outside every blast with no way out but through one the bot stands:
-    /// run straight from the nearest frag it went on into the next one's.
-    /// Inside a blast it runs whether there is a way or not. The cover spot
-    /// it held is let go as it runs along one.
+    /// Inside a blast it runs whether there is a way or not, and lets go the cover spot it held.
     #[test]
     fn a_bot_outside_every_blast_stands_with_no_way_out() {
         use crate::bots::cover::{Peek, Spot};
@@ -4940,8 +4495,7 @@ mod tests {
                 assert!(!stands || !bot.unsticking());
             }
         }
-        // Stuck on its way out, it takes no spell's heading either: one ran
-        // it 130 units back into the blast (mp_toujane, seed 139).
+        // Stuck on its way out, it takes no spell's heading either.
         for seed in 1..9 {
             let (mut bot, mut v) = engaged(seed);
             let at = glam::Vec3::new(300.0, 0.0, 64.0);
@@ -4971,9 +4525,7 @@ mod tests {
         assert!(!bot.holds_cover());
     }
 
-    /// mp_cassino, seed 1: a frag thrown away from a close enemy came back
-    /// off the wall and rolled to the thrower, who stood through the switch
-    /// back to its rifle and took the blast. The keys run from it there too.
+    /// A frag can come back off a wall.
     #[test]
     fn a_bot_switching_back_from_a_throw_runs_from_a_live_frag() {
         let (mut bot, mut v) = engaged(3);
@@ -5032,9 +4584,7 @@ mod tests {
             .collect()
     }
 
-    /// A ray 75 off the path opens to 600: the point lies 75 off, past
-    /// both caps, and the view stops at 35 degrees at level 0 and 65 at
-    /// level 3.
+    /// The point lies 75 off, past both caps: 35 degrees at level 0, 65 at level 3.
     #[test]
     fn the_watch_stays_within_the_glance_cap() {
         for (level, cap) in [(0, 35.0), (3, 65.0)] {
@@ -5047,8 +4597,6 @@ mod tests {
         }
     }
 
-    /// The watch's end hands the view back at `walk_turn_deg` a tick, the
-    /// keys on the path all along.
     #[test]
     fn the_return_is_rate_limited() {
         let (mut bot, mut v) = side_walker(1);
@@ -5067,9 +4615,7 @@ mod tests {
         }
     }
 
-    /// The keys run the path under a watch. On a whole-key game the view
-    /// stands exactly 45 off, and the keys are the forward key alone under
-    /// 22.5 off, else both at full; a level 0 bot there (cap 35) does not
+    /// On a whole-key game exactly 45 off, both keys at full; a level 0 bot there (cap 35) does not
     /// watch.
     #[test]
     fn the_keys_keep_the_path_while_watching() {
@@ -5106,11 +4652,9 @@ mod tests {
         assert!(offsets(&cmds).iter().all(|o| *o == 0.0));
     }
 
-    /// The first watch tick of a walker from [`side_walker`] whose view is
-    /// `off` degrees off the path then: the cmd, and the view one look's
-    /// turn takes toward the watch at `ty`. No preset turns the walk slower
-    /// than a look, so this walker's `walk_turn_deg` is under its
-    /// `turn_deg`: a second turn by the walk would show.
+    /// The first watch tick of a walker from [`side_walker`], its view `off` degrees off the path:
+    /// the cmd, and the view one look's turn takes toward the watch at `ty`. Its `walk_turn_deg` is
+    /// under its `turn_deg`, so a second turn by the walk would show.
     fn first_watch_tick(whole_keys: bool, side_deg: f32, off: f32, ty: f32) -> (UserCmd, f32) {
         let (mut bot, mut v) = side_walker(1);
         (v.whole_keys, v.side_deg) = (whole_keys, side_deg);
@@ -5125,8 +4669,7 @@ mod tests {
         (bot.think(&v), look)
     }
 
-    /// A whole-key watch 45 off reaches 15 off on its first tick: the
-    /// forward key alone, and the walk does not turn the view again.
+    /// It reaches 15 off on its first tick: the forward key alone.
     #[test]
     fn a_cod4_watch_under_22_5_degrees_turns_once() {
         let (cmd, look) = first_watch_tick(true, 60.0, 0.0, 90.0 + eyes::WHOLE_WATCH_DEG);
@@ -5135,9 +4678,8 @@ mod tests {
         assert_eq!((cmd.forward, cmd.right), (127, 0));
     }
 
-    /// A watch a tenth of a degree off the path, from a view 12 the other
-    /// way: rekeyed, the keys stay (127, 0), and the walk does not turn the
-    /// view again.
+    /// A tenth of a degree off the path, from a view 12 the other way: rekeyed, the keys stay (127,
+    /// 0).
     #[test]
     fn a_plain_watch_off_whole_keys_turns_once() {
         let (cmd, look) = first_watch_tick(false, 0.1, 12.0, 90.1);
@@ -5146,10 +4688,8 @@ mod tests {
         assert_eq!((cmd.forward, cmd.right), (127, 0));
     }
 
-    /// Both rays clear to their end on two probes in a row: open ground.
-    /// The watch looks toward where the enemy comes from, or the last seen
-    /// enemy before that, within the cap; with neither, nothing. Probes
-    /// there come every 20 ticks.
+    /// Both rays clear on two probes in a row; the last seen enemy comes first, and with neither
+    /// there is no watch.
     #[test]
     fn open_ground_watches_the_enemy_side() {
         let open = |_| [eyes::SIDE_RAY; 2];
@@ -5284,10 +4824,7 @@ mod tests {
         assert_eq!(probes(&bot, &v), 0, "eyes off");
     }
 
-    /// The driver's cadence over open ground, `reads_sides` ahead of each
-    /// think as the probe phase runs it: two probes 5 ticks apart find it,
-    /// then one every 20, each read against the one before, and the watch
-    /// keeps looking toward where the enemy comes from.
+    /// Two probes 5 ticks apart find it, then one every 20, each read against the one before.
     #[test]
     fn open_ground_probes_every_twenty_ticks() {
         let (mut bot, mut v) = side_walker(1);
@@ -5321,10 +4858,8 @@ mod tests {
         assert!(watched > 20, "the watch holds open ground: {watched} ticks");
     }
 
-    /// No watch starts or resumes while another look's view comes back to
-    /// the path: on CoD4 its whole keys would run the body off the path
-    /// from that view. A fight let go with the view 90 off: the bot that
-    /// sees an opening thinks as one that sees none until the view is back.
+    /// A fight let go with the view 90 off: on whole keys a watch would run the body off the path
+    /// from there.
     #[test]
     fn no_side_watch_over_another_looks_hand_back() {
         let fought = || {
@@ -5380,9 +4915,8 @@ mod tests {
         );
     }
 
-    /// A fight that takes the view from a running watch ends it: let go
-    /// far off the path, the view comes straight back at the walk's rate,
-    /// and on whole keys the body keeps within 22.5 of the path meanwhile.
+    /// Let go far off the path, the view comes back at the walk's rate, on whole keys with the body
+    /// within 22.5 of the path.
     #[test]
     fn a_fight_ends_the_watch_it_interrupts() {
         let mut far = 0.0f32;
@@ -5493,9 +5027,7 @@ mod tests {
             .collect()
     }
 
-    /// A walking escort turns its view toward its watch within the glance
-    /// cap while the keys keep the path; on a whole-key game exactly 45
-    /// degrees off, the keys whole and on the path there.
+    /// Exactly 45 degrees off.
     #[test]
     fn a_whole_key_escort_watch_keeps_the_path() {
         let (mut bot, mut v) = escort_walker(1);
@@ -5537,9 +5069,6 @@ mod tests {
         assert!(offs.iter().all(|o| *o == 0.0), "{offs:?}");
     }
 
-    /// A jump edge, a run off, a leap, a ladder, a mantle edge, a sprint leg
-    /// and narrow footing keep the escort's view on the path: each thinks as
-    /// a walker with no leader would.
     #[test]
     fn no_escort_watch_on_a_jump_edge_ladder_mantle_or_narrow_footing() {
         type Case = (&'static str, fn(&mut BotView));
@@ -5569,8 +5098,6 @@ mod tests {
         }
     }
 
-    /// Held on its point behind a still leader, the escort turns to its
-    /// watch at its walking turn rate, the keys still.
     #[test]
     fn a_holding_escort_turns_to_its_watch_at_the_walk_rate() {
         let (mut bot, mut v) = escort_walker(1);
@@ -5593,8 +5120,6 @@ mod tests {
         assert!(yaw_diff(315.0, yaw).abs() < 0.1, "{yaw}");
     }
 
-    /// A holding escort holds only while the escort is its goal: a
-    /// give-way or a heal outranks it, and it walks there.
     #[test]
     fn a_holding_escort_walks_to_a_give_way_or_a_heal() {
         let holding = || {
@@ -5662,9 +5187,6 @@ mod tests {
             .collect()
     }
 
-    /// A spot within the glance cap with a clear line turns the view to it
-    /// while the keys keep the path; a closed line or a spot past the cap
-    /// turns nothing.
     #[test]
     fn a_preaim_look_needs_a_clear_line_and_the_cap() {
         let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
@@ -5693,9 +5215,8 @@ mod tests {
         assert_eq!(bot.preaim_checked, [PREAIM_SPOT]);
     }
 
-    /// The probe runs on the slot's grid of [`PREAIM_EVERY`] ticks only,
-    /// and never with the arm or its aim off, no spot, an enemy in view, a
-    /// seat, standing, off the ground, on a ladder or held for an entry.
+    /// Never with the arm or its aim off, no spot, an enemy in view, a seat, standing, off the
+    /// ground, on a ladder or held for an entry.
     #[test]
     fn the_preaim_probe_runs_only_on_its_ticks() {
         let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
@@ -5767,9 +5288,7 @@ mod tests {
         }
     }
 
-    /// On a whole-key game the view stands exactly 45 off toward the spot,
-    /// the keys whole and on the path; a spot under 22.5 off keeps the path
-    /// view, and so does a cap under 45.
+    /// Exactly 45 off; a spot under 22.5 off and a cap under 45 keep the path view.
     #[test]
     fn a_whole_key_preaim_keeps_the_path() {
         let (mut bot, mut v) = preaim_walker(1, PREAIM_SPOT);
@@ -5808,9 +5327,6 @@ mod tests {
         assert!(bot.preaim_checked.is_empty());
     }
 
-    /// A jump edge, a run off, a leap, a ladder, a mantle edge, a sprint
-    /// leg and narrow footing keep the pushing walker's view on the path:
-    /// each thinks as a walker with no spot would.
     #[test]
     fn no_preaim_on_a_jump_edge_ladder_mantle_narrow_footing_or_sprint_leg() {
         type Case = (&'static str, fn(&mut BotView));
@@ -5843,9 +5359,7 @@ mod tests {
         }
     }
 
-    /// A spot a probe finds shut is skipped [`PREAIM_SHUT_TICKS`]: the next
-    /// probe tests the next spot, the shut one comes round again after, and
-    /// a clear second spot gets the look.
+    /// The shut one comes round again after [`PREAIM_SHUT_TICKS`].
     #[test]
     fn a_shut_spot_yields_the_probe_to_the_next() {
         let b = 70.0f32.to_radians();
@@ -5866,9 +5380,8 @@ mod tests {
         assert!(bot.preaim.is_some_and(|l| l.at == second && l.turned));
     }
 
-    /// Near the site a held pre-aim outranks the look at a heard noise,
-    /// and takes the view from one under way; a seen enemy's recall keeps
-    /// the view. Far from it (no spots) the noise's look runs.
+    /// It takes the view from a look under way; a seen enemy's recall keeps it. Far from the site
+    /// (no spots) the noise's look runs.
     #[test]
     fn a_preaim_outranks_a_heard_recall_only() {
         // 30 degrees right of the path north, the pre-aim spot's mirror.
@@ -5904,9 +5417,7 @@ mod tests {
         assert!(offs.iter().any(|o| *o < -20.0), "{offs:?}");
     }
 
-    /// A spot looked at is checked for the life: once its look ends no
-    /// probe names it again, and the next spot is looked at. Death and a
-    /// re-arm forget the checked spots.
+    /// Death and a re-arm forget the checked spots.
     #[test]
     fn a_checked_spot_is_not_looked_at_again_this_life() {
         let b = 70.0f32.to_radians();
@@ -5965,8 +5476,7 @@ mod tests {
         cmd.wbuttons & msg::WBUTTON_CROUCH != 0 && cmd.up < 0
     }
 
-    /// The stretch runs only while the other side hears steps, within 600
-    /// of any site, on the attack, in a quiet life, the bomb carried or not.
+    /// Within 600 of any site, on the attack, in a quiet life, the bomb carried or not.
     #[test]
     fn the_quiet_stretch_needs_an_enemy_that_hears() {
         let (mut bot, mut v) = quiet_walker();
@@ -5999,8 +5509,7 @@ mod tests {
         }
     }
 
-    /// An enemy in view holds the crouch off for 5 s after; so does a hit.
-    /// The bomb down and the site reached end it.
+    /// The crouch comes back 5 s after an enemy in view or a hit.
     #[test]
     fn the_quiet_move_ends_on_contact_hit_and_plant() {
         let (mut bot, mut v) = quiet_walker();
@@ -6045,9 +5554,8 @@ mod tests {
             set(&mut bot, &mut v);
             assert!(!crouched(&bot.think(&v)), "{case}");
         }
-        // A hit held 2 s, then gone: the stretch opens 5 s after it, and the
-        // crouch follows once the walker has turned back from the hit to
-        // steer.
+        // A hit held 2 s, then gone: the stretch opens 5 s after it, and the crouch follows once
+        // the walker has turned back to steer.
         let (mut bot, mut v) = quiet_walker();
         v.hurt = Some(Hurt {
             slot: 4,
@@ -6065,7 +5573,6 @@ mod tests {
         assert!((0..50).any(|_| crouched(&bot.think(&v))), "steering again");
     }
 
-    /// A recall keeps the crouch, of a sound or of an enemy seen.
     #[test]
     fn a_recall_heard_or_seen_keeps_the_quiet_stretch() {
         for seen in [false, true] {
@@ -6085,9 +5592,6 @@ mod tests {
         }
     }
 
-    /// A jump edge, a leap, a jump's foot, a mantle edge, a run off, a
-    /// ladder, a push off and a sprint leg stand the quiet walker: each
-    /// thinks as a walker with the arm off would.
     #[test]
     fn a_quiet_walker_stands_for_a_jump_edge_and_a_mantle() {
         type Case = (&'static str, fn(&mut BotView));
@@ -6116,7 +5620,6 @@ mod tests {
         }
     }
 
-    /// With the arm off, or with no enemy that hears, the walk is today's.
     #[test]
     fn quiet_off_is_todays_walk() {
         let (_, v) = quiet_walker();
@@ -6146,9 +5649,7 @@ mod tests {
         }
     }
 
-    /// Whether a life is quiet is a hash of slot and life: the bot's rng
-    /// stands where it would with the arm off, the same slot and life
-    /// draw alike, and over many lives about `quiet_in` are quiet.
+    /// The bot's rng stands where it would with the arm off.
     #[test]
     fn a_quiet_life_is_a_hash_not_a_draw() {
         let (_, v) = quiet_walker();
@@ -6392,10 +5893,9 @@ mod tests {
         turned: bool,
     }
 
-    /// A body starting 800 west of site A, run by an attacker's thinks
-    /// toward it, `quiet` its arm: a step heard `step_off` degrees off the
-    /// path (none past 90) for the stretch's first second, and with
-    /// `reload` the weapon mid-reload on every cmd.
+    /// A body starting 800 west of site A, run by an attacker's thinks toward it, `quiet` its arm:
+    /// a step heard `step_off` degrees off the path (none past 90) for the stretch's first second,
+    /// and with `reload` the weapon mid-reload on every cmd.
     fn quiet_run(body: &mut dyn QuietBody, quiet: bool, step_off: f32, reload: bool) -> QuietRun {
         let (mut bot, mut v) = quiet_walker();
         bot.quiet = quiet;
@@ -6458,9 +5958,8 @@ mod tests {
         ]
     }
 
-    /// On each engine's pmove, 400 units of the quiet stretch on dry, level
-    /// ground raise no step, at 66 units/s or more; the same stretch run
-    /// with the arm off raises steps.
+    /// 400 units on dry, level ground at 66 units/s or more; with the arm off the same stretch
+    /// raises steps.
     #[test]
     fn the_quiet_stretch_makes_no_step_on_each_engine() {
         for ((game, mut quiet), (_, mut loud)) in quiet_bodies().into_iter().zip(quiet_bodies()) {
@@ -6473,7 +5972,6 @@ mod tests {
         }
     }
 
-    /// A reload in the stretch keeps the crouch and the silence.
     #[test]
     fn a_reload_does_not_bring_the_steps_back() {
         for (game, mut body) in quiet_bodies() {
@@ -6482,9 +5980,7 @@ mod tests {
         }
     }
 
-    /// A heard step 30 off the path turns the quiet walker's view while its
-    /// keys keep the path, at the quiet pace, on a game of fractional keys
-    /// and on one of whole keys; still no step.
+    /// A step 30 off the path, on fractional and on whole keys.
     #[test]
     fn a_quiet_walker_keeps_its_path_under_a_turned_look() {
         for (game, mut body) in quiet_bodies() {
@@ -6510,8 +6006,6 @@ mod tests {
     /// North of [`still_guard`]'s post: 90 degrees off its watch.
     const NORTH: [f32; 3] = [-150.0, 900.0, 64.0];
 
-    /// A still guard turns to a contact 90 degrees off its watch at its
-    /// standing rate, on patrol or not.
     #[test]
     fn a_still_guard_turns_to_a_new_contact() {
         for patrol in [false, true] {
@@ -6532,8 +6026,7 @@ mod tests {
         }
     }
 
-    /// At level 1 the look holds 90 thinks, then the guard turns back to
-    /// its post's watch; the contact it looked at starts no second look.
+    /// 90 thinks at level 1.
     #[test]
     fn the_contact_look_holds_by_skill_then_returns() {
         let (mut bot, mut v) = still_guard(false);
@@ -6554,8 +6047,7 @@ mod tests {
         assert!(yaw_diff(v.view[1], 0.0).abs() <= WATCH_DEG as f32 + 0.01);
     }
 
-    /// The contact's spot moved past 256 units starts the look again; one
-    /// moved less keeps it.
+    /// Past 256 units; one moved less keeps it.
     #[test]
     fn a_moved_contact_restarts_the_look() {
         let (mut bot, mut v) = still_guard(false);
@@ -6575,8 +6067,7 @@ mod tests {
         assert_eq!(moved.until, first.until + 12);
     }
 
-    /// Once its look is over the same contact starts none; a contact
-    /// written anew at the same spot does.
+    /// One written anew at the same spot does.
     #[test]
     fn an_old_contact_starts_none() {
         let (mut bot, mut v) = still_guard(false);
@@ -6596,8 +6087,6 @@ mod tests {
         assert!(bot.still_looks(), "a new contact");
     }
 
-    /// A near miss's look outranks a heard step's, and both the contact
-    /// look, on patrol or not.
     #[test]
     fn a_heard_step_and_a_near_miss_outrank_the_contact_look() {
         for patrol in [false, true] {
@@ -6626,8 +6115,7 @@ mod tests {
         }
     }
 
-    /// An enemy in view starts no still look and ends one held; the
-    /// contact it ended starts none after.
+    /// The contact it ended starts none after.
     #[test]
     fn a_fighting_bot_takes_no_still_look() {
         let enemy = EnemyView {
@@ -6652,8 +6140,6 @@ mod tests {
         assert!(!bot.still_looks(), "the same contact");
     }
 
-    /// A plant or defuse under way ([`BotView::linked`]) stands the bot,
-    /// but takes no still look.
     #[test]
     fn a_linked_bot_takes_no_still_look() {
         let (mut bot, mut v) = still_guard(false);
@@ -6665,8 +6151,6 @@ mod tests {
         assert!(!bot.still_looks());
     }
 
-    /// A guard leaves the post it stands on for a live frag near: standing,
-    /// the walk pressed no key along the way out, and the run kept to it.
     #[test]
     fn a_standing_guard_runs_from_a_live_frag() {
         let (mut bot, mut v) = still_guard(false);
@@ -6683,8 +6167,7 @@ mod tests {
         }
     }
 
-    /// A guard off its post walking back to it keeps the look; one that
-    /// neither stands nor walks in ends it.
+    /// A guard off its post walking back to it keeps the look.
     #[test]
     fn a_still_look_ends_when_the_bot_stops_standing() {
         let (mut bot, mut v) = still_guard(false);
@@ -6702,8 +6185,6 @@ mod tests {
         assert!(!bot.still_looks());
     }
 
-    /// The look moves the view only: no move key, standing or on patrol,
-    /// on a game of whole keys and of fractional ones.
     #[test]
     fn a_still_look_sends_no_keys() {
         for whole in [false, true] {
@@ -6724,9 +6205,7 @@ mod tests {
         }
     }
 
-    /// Held at the start off any post, with the look on, a bot's heading
-    /// watches where the enemy comes from, and the driver probes the watch
-    /// walls for its draw.
+    /// The driver probes the watch walls for its draw.
     #[test]
     fn a_standing_bot_off_post_watches_where_the_enemy_comes_from() {
         for seed in 1..=20 {
@@ -6744,8 +6223,6 @@ mod tests {
         }
     }
 
-    /// With no `enemy_from` a standing bot off a post draws today's
-    /// heading, look on or off.
     #[test]
     fn with_no_enemy_from_a_standing_bot_keeps_todays_heading() {
         for seed in 1..=20 {
@@ -6759,9 +6236,7 @@ mod tests {
         }
     }
 
-    /// With the look off, a contact and `enemy_from` change nothing: the
-    /// cmds match a bot's with neither, on a post (on patrol or not) and
-    /// held at the start off one.
+    /// On a post, on patrol or not, and held at the start off one.
     #[test]
     fn look_off_is_todays_look() {
         for scene in 0..3 {
@@ -6788,7 +6263,6 @@ mod tests {
         }
     }
 
-    /// A recall look under way ends the still look.
     #[test]
     fn a_recall_look_ends_the_still_look() {
         let (mut bot, mut v) = still_guard(false);
@@ -6807,9 +6281,8 @@ mod tests {
         assert!(!bot.still_looks());
     }
 
-    /// The `enemy_from` draw follows the probe's decision taken at the
-    /// think's start ([`Bot::reads_watch_walls`]): a draw the probe did not
-    /// cover takes today's heading, never a watch on unprobed walls.
+    /// A draw the probe at the think's start did not cover ([`Bot::reads_watch_walls`]) takes the
+    /// plain heading, never a watch on unprobed walls.
     #[test]
     fn the_enemy_from_draw_reads_the_probes_stand() {
         for seed in 1..=10 {
@@ -6864,9 +6337,6 @@ mod tests {
         looks
     }
 
-    /// Walking to its post, a guard turns its view toward its side's
-    /// contact within the glance cap at its turn rate, and the keys keep
-    /// the path.
     #[test]
     fn a_walker_to_its_post_glances_at_the_contact() {
         let (mut bot, mut v) = walker_to_post();
@@ -6878,8 +6348,6 @@ mod tests {
         assert!(bot.still_looks());
     }
 
-    /// With no contact a walker to its post looks where the enemy comes
-    /// from.
     #[test]
     fn a_walker_looks_where_the_enemy_comes_from() {
         let (mut bot, mut v) = walker_to_post();
@@ -6888,8 +6356,6 @@ mod tests {
         assert!((looks[7] - 60.0).abs() < 1.0, "{looks:?}");
     }
 
-    /// A contact past the glance cap (45 degrees at level 1) is not looked
-    /// at: the view stays on the path.
     #[test]
     fn a_walker_glances_only_within_the_cap() {
         let (mut bot, mut v) = walker_to_post();
@@ -6898,9 +6364,7 @@ mod tests {
         assert!(looks.iter().all(|l| (l - 90.0).abs() < 0.01), "{looks:?}");
     }
 
-    /// A contact behind a walker, past its glance cap, starts no look: on
-    /// its post, after the hold a started look would have spent, the guard
-    /// turns to it.
+    /// On its post, after the hold a started look would have spent, the guard turns to it.
     #[test]
     fn a_contact_past_the_cap_is_looked_at_on_the_post() {
         let (mut bot, mut v) = walker_to_post();
@@ -6922,7 +6386,6 @@ mod tests {
         );
     }
 
-    /// A heard step's look outranks the walking contact look.
     #[test]
     fn a_heard_step_outranks_the_walking_contact_look() {
         let (mut bot, mut v) = walker_to_post();
@@ -6939,8 +6402,6 @@ mod tests {
         assert!((looks[11] - 120.0).abs() < 1.0, "{looks:?}");
     }
 
-    /// On a game of whole keys the walking look stands exactly 45 off the
-    /// path, where both keys run it.
     #[test]
     fn a_whole_key_walker_glances_45_off() {
         let (mut bot, mut v) = walker_to_post();
@@ -6955,7 +6416,6 @@ mod tests {
         assert_eq!((last.forward, last.right), eyes::whole_keys(90.0, 45.0));
     }
 
-    /// Walking to a lane's way in an attacker takes the look too.
     #[test]
     fn a_lane_walker_takes_the_walking_look() {
         let mut bot = Bot::new("allies", true, 7);
@@ -6968,8 +6428,6 @@ mod tests {
         assert!(!bot.walks_in(&v), "no lane");
     }
 
-    /// The walking contact look reads `view.narrow` itself, so the driver
-    /// probes the footing for it with the side watch off.
     #[test]
     fn the_walking_look_reads_footing_without_the_side_watch() {
         let (mut bot, v) = walker_to_post();
@@ -6984,7 +6442,6 @@ mod tests {
         assert!(!bot.reads_footing(&v), "the look off");
     }
 
-    /// A roaming walker takes no walking contact look.
     #[test]
     fn a_roaming_walker_takes_no_contact_look() {
         let mut bot = Bot::new("allies", true, 1);
@@ -6999,8 +6456,6 @@ mod tests {
         assert!(looks.iter().all(|l| (l - 90.0).abs() < 0.01), "{looks:?}");
     }
 
-    /// With the look off a walker's cmds match its cmds with no contact and
-    /// no `enemy_from`.
     #[test]
     fn walking_look_off_is_todays_walk() {
         let run = |cues: bool| {

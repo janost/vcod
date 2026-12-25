@@ -1,9 +1,7 @@
-//! Self-preservation: a bot hurt in a fight, or whose clip ran dry with no
-//! quicker sidearm, breaks contact. It walks to the nearest graph node the
-//! threat's eye cannot see ([`cover_spot`]), backing off with its aim still
-//! on the threat, reloads there and holds a while facing the way the threat
-//! was, then fights or plays on. A bot with a duty no retreat should break
-//! (a carrier, a defuser, a body holding a zone) stays.
+//! Self-preservation: a bot hurt in a fight, or whose clip ran dry with no quicker sidearm, breaks
+//! contact. It walks to the nearest node the threat's eye cannot see ([`cover_spot`]), its aim
+//! still on the threat, reloads and holds there a while. A bot with a duty no retreat should break
+//! stays.
 
 use super::*;
 use crate::nav::NavGraph;
@@ -100,23 +98,9 @@ const HEAL_HEIGHT: f32 = 200.0;
 /// A health item's way is searched along the graph this far, units.
 const HEAL_PATH: f32 = 2.0 * HEAL_REACH;
 
-/// The nearest of `packs` within [`HEAL_REACH`] across and [`HEAL_HEIGHT`]
-/// up or down of a body under [`HEAL_PCT`]; `held`, the item walked to
-/// last tick, while it still lies there within [`HEAL_PATH`] across at
-/// any height: kept to [`HEAL_REACH`] alone, an item 1200 off on
-/// mp_cassino at (1129, -936, 137), whose way left away from it, dropped
-/// out and back in each tick, and the bot paced between it and a noise
-/// the other way. With the graph `g` and two or more in reach, nearest by
-/// the graph's way ([`HEAL_PATH`]), those it does not reach after the
-/// rest by straight line. Picked afresh each tick, a bot between two items on
-/// mp_ship's hold at (4450, 700, -64), one on the floor and one on the
-/// deck over it, turned for whichever stood nearer across and paced
-/// between their ways for 10 s; and one whose way to an item climbed a
-/// stair more than [`HEAL_HEIGHT`] over it dropped the item at the top,
-/// took the drop back down for its other goal and climbed again. With the
-/// graph, an item whose goal node the body's nearest node does not reach,
-/// or only over a risky edge ([`NavGraph::reaches_safely`]), is never picked
-/// nor held.
+/// The nearest of `packs` in reach of a hurt body, by the graph's way where two are; `held`, last
+/// tick's pick, stays within [`HEAL_PATH`], or a bot between two paces. One the graph does not
+/// reach, or only over a risky edge, is no pick. No graph: straight line.
 pub(crate) fn nearest_pack(
     view: &BotView,
     packs: &[[f32; 3]],
@@ -256,10 +240,8 @@ impl Bot {
         (to.length() < AHEAD_NEAR && to.normalize_or_zero().dot(way) > AHEAD_COS).then_some(eye)
     }
 
-    /// A United Offensive `ctf` carrier with `ctf_sprint` on and the breath
-    /// to sprint, an enemy in sight not within 60 degrees of his way: he
-    /// sprints on rather than fire back. Most carriers fell to fire from
-    /// behind or the side.
+    /// A UO `ctf` carrier with `ctf_sprint` on and the breath to sprint, an enemy in sight not
+    /// within 60 degrees of his way: he sprints on rather than fire back.
     pub(super) fn flees(&self, view: &BotView) -> bool {
         let Some(UoView::Ctf(c)) = view.uo.as_ref() else {
             return false;
@@ -304,11 +286,9 @@ impl Bot {
         (!self.duty_bound(view)).then_some(Goal::To(p))
     }
 
-    /// Passes over a health item the bot cannot close on: its follower
-    /// walked out the plan to it ([`Bot::heal_walked`]) and the body came
-    /// no [`super::SHORT_GAIN`] nearer in [`super::SHORT_TICKS`]. A pack
-    /// dropped where no body fits ends a plan at the node nearest it, and
-    /// from there hurt bots walked at it into the wall for good.
+    /// Passes over a health item the follower walked out its plan to ([`Bot::heal_walked`]) where
+    /// the body came no [`super::SHORT_GAIN`] nearer in [`super::SHORT_TICKS`]: a pack can drop
+    /// where no body fits.
     pub(super) fn track_heal(&mut self, view: &BotView) {
         let walked = std::mem::take(&mut self.heal_walked);
         let Some(p) = view.survive.heal.filter(|_| walked) else {
@@ -351,12 +331,9 @@ impl Bot {
         }
     }
 
-    /// The tick's keys under a retreat, after the fight set its own:
-    /// toward the cover along the path whatever the footwork wanted, off
-    /// the sights; at the cover still, crouched and facing where the threat
-    /// was while nothing is in sight, topping the clip up. `path` is the
-    /// path's (forward, right, up, wbuttons) under the view at `path_yaw`,
-    /// `look` the (pitch, yaw) the cmd aims at; returns the look to use.
+    /// The tick's keys under a retreat, over the fight's: toward the cover along the path, off the
+    /// sights; at the cover still and crouched, facing where the threat was. `path` holds for the
+    /// view at `path_yaw`, `look` is the (pitch, yaw) aimed at; returns the look to use.
     pub(super) fn retreat_keys(
         &mut self,
         view: &BotView,
@@ -371,8 +348,7 @@ impl Bot {
         let Some(c) = view.survive.cover else {
             return look;
         };
-        // Backing off, the sights stay up on an enemy in sight; dropped, the
-        // retreating side scored fewer kills.
+        // Backing off, the sights stay up on an enemy in sight.
         if view.enemy.is_none() {
             cmd.buttons &= !msg::BUTTON_ADS;
         }
@@ -475,8 +451,7 @@ impl Bot {
         let v = &view.survive;
         let hurt = v.health * 100 < v.max_health * HURT_PCT && v.health < self.hurt_at;
         let why = if hurt {
-            // Once per wound: a bot that held its cover fights on until it
-            // is hit again.
+            // Once per wound: a bot that held its cover fights on until it is hit again.
             self.hurt_at = v.health;
             Why::Hurt
         } else if dry && !self.dry_had {
@@ -497,11 +472,9 @@ impl Bot {
     }
 }
 
-/// The nearest node along the graph from `from`, within [`COVER_REACH`],
-/// whose standing eye and chest the threat's eye at `threat` cannot see
-/// (the shot trace, props included), nearer the bot than the threat and no
-/// nearer the threat than [`COVER_MIN`]. `held`, the cover found before,
-/// stands while the threat still cannot see it.
+/// The nearest node along the graph from `from`, within [`COVER_REACH`], whose standing eye and
+/// chest the eye at `threat` cannot see, nearer the bot than the threat and [`COVER_MIN`] or more
+/// off it. `held`, the cover found before, stands while it still hides.
 pub(crate) fn cover_spot(
     g: &NavGraph,
     world: &CollisionWorld,
@@ -575,10 +548,7 @@ mod tests {
         (bot, v)
     }
 
-    /// A `ctf` carrier (`Bot::ctf_hold`) that sees an enemy ahead holds in
-    /// cover from him, its goal over the run home; one behind it runs on,
-    /// and with the rule off it runs on too. With `Bot::ctf_sprint` it
-    /// sprints from one behind.
+    /// One behind him he runs on from, or sprints with `Bot::ctf_sprint`.
     #[test]
     fn a_ctf_carrier_holds_in_cover_from_an_enemy_ahead() {
         use crate::bots::{CtfFlagView, CtfView, SiteView};
@@ -736,8 +706,6 @@ mod tests {
         assert_eq!(bot.retreating(), 1);
     }
 
-    /// The item walked to is kept while it lies in reach, nearer items or
-    /// not.
     #[test]
     fn a_hurt_bot_keeps_to_the_health_item_it_walks_to() {
         let (_, v) = hurt(1);
@@ -783,8 +751,7 @@ mod tests {
         assert_ne!(bot.goal(&v), Goal::To(pack));
     }
 
-    /// Two items in reach: the one nearer by the graph's way, not by
-    /// straight line; with one alone, or no graph, the straight line.
+    /// With one alone, or no graph, the straight line.
     #[test]
     fn a_health_item_is_picked_by_the_graphs_way() {
         let (_, mut v) = hurt(1);
@@ -808,10 +775,7 @@ mod tests {
         assert_eq!(nearest_pack(&v, &[walled], None, Some(&g)), Some(walled));
     }
 
-    /// An item only a risky drop leads to, picked or held, is no goal: hurt
-    /// bots went for one on mp_ship's stair at (3752, -286, 301) over the
-    /// dome's edge at (3616, -316, 639) and slid off it into the hold. A bot
-    /// down there already picks it.
+    /// Picked or held. A bot down there already picks it.
     #[test]
     fn a_health_item_only_a_risky_drop_leads_to_is_not_picked() {
         let (_, mut v) = hurt(1);
@@ -835,9 +799,7 @@ mod tests {
         assert_eq!(nearest_pack(&v, &[ledge], None, Some(&g)), Some(ledge));
     }
 
-    /// An item on a floor the body's node does not reach, picked or held,
-    /// is no goal: the plan ends short of it, and on mp_foy the walk at an
-    /// item on a ledge off the plan's end fell back, again and again.
+    /// Picked or held: the plan ends short of it.
     #[test]
     fn a_health_item_the_graph_does_not_reach_is_not_picked() {
         let (_, mut v) = hurt(1);
@@ -862,9 +824,7 @@ mod tests {
         assert_eq!(nearest_pack(&v, &[floor], None, Some(&g)), Some(floor));
     }
 
-    /// A pack dropped where no body fits: the plan to it walked out, the
-    /// body comes no nearer, and after `SHORT_TICKS` the bot passes it
-    /// over. One still walking its plan, or closing in, keeps it.
+    /// One still walking its plan, or closing in, keeps it.
     #[test]
     fn a_health_item_no_body_reaches_is_passed_over() {
         let (mut bot, mut v) = hurt(1);
@@ -897,8 +857,6 @@ mod tests {
         assert_eq!(bot.retreating(), 0);
     }
 
-    /// `vc_bot_retreat 0` ends a retreat under way and stops the health
-    /// detour; 1 again lets the next wound retreat.
     #[test]
     fn vc_bot_retreat_off_stops_retreats_and_detours() {
         let (mut bot, mut v) = hurt(1);
