@@ -382,8 +382,8 @@ fn cod4_retail_framed_demo_plays_and_vcod_writes_it_alike() {
     assert_eq!(table.len(), capture_table.len());
     for (i, (m, l)) in table.iter().zip(&capture_table).enumerate() {
         assert_eq!(
-            String::from_utf8_lossy(m),
-            String::from_utf8_lossy(l),
+            vcod_common::text::latin1(m),
+            vcod_common::text::latin1(l),
             "slot {i}"
         );
     }

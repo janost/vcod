@@ -237,7 +237,7 @@ fn cod4_live_splash_glows_and_the_ticker_turns() {
                     .collect::<Vec<_>>()
             };
             let north = s.gamestate().map_or(0.0, |g| {
-                String::from_utf8_lossy(g.configstring(vcod_cod4::hud::CS_NORTH_YAW))
+                g.text(vcod_cod4::hud::CS_NORTH_YAW)
                     .trim()
                     .parse::<f32>()
                     .unwrap_or(0.0)
@@ -638,7 +638,7 @@ fn cod4_live_enemy_shot_ping_holds_for_its_fire_sound() {
         });
         let gs = f.s.gamestate()?;
         let weapons = weapon_list(gs);
-        let cs = |k: u16| String::from_utf8_lossy(gs.configstring(k)).into_owned();
+        let cs = |k: u16| gs.text(k);
         crate::cod4_client::play_event_cues(
             audio,
             fs,
@@ -915,7 +915,7 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
                 let fired = c.take_fired();
                 let Some(gs) = c.gamestate() else { continue };
                 let weapons = weapon_list(gs);
-                let cs = |k: u16| String::from_utf8_lossy(gs.configstring(k)).into_owned();
+                let cs = |k: u16| gs.text(k);
                 for f in fired.iter().filter(|f| f.entity.is_none()) {
                     heard.extend(sounds.cues(f, &weapons, &cs).into_iter().map(|c| c.alias));
                 }

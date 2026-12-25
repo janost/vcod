@@ -81,13 +81,7 @@ fn log_print(
     args: &[Value],
 ) -> Result<Value, ErrorKind> {
     let mut text = super::io::render(cx, args);
-    if text.len() > 1023 {
-        let mut end = 1023;
-        while !text.is_char_boundary(end) {
-            end -= 1;
-        }
-        text.truncate(end);
-    }
+    vcod_common::text::truncate_bytes(&mut text, 1023);
     super::io::print_line(host, cx, args)?;
     crate::game::cod4::log_printf(host, text);
     Ok(Value::Undefined)
@@ -587,19 +581,14 @@ fn get_substr(
     _: Option<Target>,
     a: &[Value],
 ) -> Result<Value, ErrorKind> {
-    let s = string(cx, a.first(), "getSubStr takes a string")?
-        .as_bytes()
-        .to_vec();
-    let idx = |v: Option<&Value>, default: usize| -> Result<usize, ErrorKind> {
-        match v {
-            None => Ok(default),
-            Some(&Value::Int(i)) => Ok((i.max(0) as usize).min(s.len())),
-            _ => Err(ErrorKind::BadType("getSubStr takes int bounds")),
-        }
+    let s = string(cx, a.first(), "getSubStr takes a string")?;
+    let idx = |v: Option<&Value>, default: usize| match v {
+        None => Ok(default),
+        Some(&Value::Int(i)) => Ok(i.max(0) as usize),
+        _ => Err(ErrorKind::BadType("getSubStr takes int bounds")),
     };
-    let start = idx(a.get(1), 0)?;
-    let end = idx(a.get(2), s.len())?.max(start);
-    let text = String::from_utf8_lossy(&s[start..end]).into_owned();
+    let (start, end) = (idx(a.get(1), 0)?, idx(a.get(2), usize::MAX)?);
+    let text = vcod_common::text::byte_slice(s, start, end).to_string();
     Ok(Value::String(cx.intern_exact(&text)))
 }
 
@@ -1039,6 +1028,10 @@ pub(super) mod tests {
             assert_eq!(sub(&[abc, i(-2), i(3)]).unwrap(), "abc");
             assert_eq!(sub(&[abc, i(3), i(100)]).unwrap(), "def");
             assert_eq!(sub(&[abc, i(4), i(2)]).unwrap(), "");
+            let jorg = s(cx, "J\u{f6}rg");
+            let mut sub = |a: &[Value]| get_substr(&mut host, cx, None, a).map(|v| text(cx, v));
+            assert_eq!(sub(&[jorg, i(0), i(2)]).unwrap(), "J\u{f6}");
+            assert_eq!(sub(&[jorg, i(2)]).unwrap(), "rg");
             assert!(sub(&[abc, Value::Float(1.0)]).is_err());
 
             let (line, delims) = (s(cx, ",a,,b c,"), s(cx, ", "));

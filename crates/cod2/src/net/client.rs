@@ -167,11 +167,12 @@ impl Client {
         }
     }
 
-    /// Queue a client command (`CL_AddReliableCommand`).
+    /// Queue a client command (`CL_AddReliableCommand`), in the bytes the
+    /// server's reader keeps: they key its messages.
     pub fn add_reliable(&mut self, text: &str) {
         self.reliable_sequence += 1;
         self.reliable_commands[self.reliable_sequence as usize % MAX_RELIABLE_COMMANDS] =
-            text.bytes().collect();
+            vcod_common::text::client_command_bytes(text);
     }
 
     /// The reliable command numbered `seq`, while the ring still holds it.

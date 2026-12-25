@@ -405,8 +405,8 @@ impl Cod2Level {
 
     /// `G_GetClientState` for `slot` named `name`: its team, body model
     /// and attachments as its end frame left them.
-    pub fn client_state(&mut self, slot: usize, name: &str) -> ClientState2 {
-        let mut cs = bare_client_state(slot, name);
+    pub fn client_state(&mut self, slot: usize) -> ClientState2 {
+        let mut cs = bare_client_state(slot, self.rt.host.client_name(slot));
         cs.f[cs2!("team")] = self.rt.client_team(slot) as u32;
         cs.f[cs2!("modelindex")] = self.rt.client_model_index(slot) as u32;
         let models = cs2!(6 "attachModelIndex");

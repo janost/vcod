@@ -3016,5 +3016,13 @@ mod tests {
             s.client.reliable_command(seq + 1),
             b"userinfo \"\\name\\bc\\rate\\5000\\snaps\\20\\cl_punkbuster\\0\\cl_voice\\1\\cl_wwwDownload\\0\""
         );
+        // One byte a letter; 0x92 goes as the server's reader keeps it.
+        info.name = "J\u{f6}rg\u{92}s".into();
+        s.set_userinfo(&info);
+        let sent = s.client.reliable_command(seq + 2);
+        assert!(
+            sent.starts_with(b"userinfo \"\\name\\J\xf6rg's\\"),
+            "{sent:?}"
+        );
     }
 }

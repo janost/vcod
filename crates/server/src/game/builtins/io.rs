@@ -126,16 +126,9 @@ mod iprintln_tests {
     fn iprintln_goes_out_as_the_f_reliable_command() {
         let mut vm = vcod_gsc::Vm::new();
         let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
-        let ents = &mut host.ents;
         let (a, b, key) = vm.with_cx(|cx| {
-            let a = ents.spawn_client(cx, 0, None).expect("a client");
-            let b = ents.spawn_client(cx, 1, None).expect("a client");
-            for (id, name) in [(a, "vcod"), (b, "other")] {
-                let name = Value::String(cx.intern_exact(name));
-                if let Some(c) = ents.get_mut(id).and_then(|e| e.client.as_mut()) {
-                    c[0] = name;
-                }
-            }
+            let a = host.connect_client(cx, 0, "vcod").expect("a client");
+            let b = host.connect_client(cx, 1, "other").expect("a client");
             (a, b, cx.intern_exact("MPSCRIPT_CONNECTED"))
         });
         vm.with_cx(|cx| {
@@ -178,10 +171,7 @@ mod iprintln_tests {
                 .enumerate()
                 .map(|(slot, name)| {
                     vm.with_cx(|cx| {
-                        let id = host.ents.spawn_client(cx, slot, None).expect("a client");
-                        let name = Value::String(cx.intern_exact(name));
-                        host.ents.get_mut(id).unwrap().client.as_mut().unwrap()[0] = name;
-                        Value::Entity(id)
+                        Value::Entity(host.connect_client(cx, slot, name).expect("a client"))
                     })
                 })
                 .collect();

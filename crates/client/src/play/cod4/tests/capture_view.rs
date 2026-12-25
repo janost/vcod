@@ -516,7 +516,7 @@ fn replay_view(name: &str) -> Option<ViewCounts> {
         let fired = s.take_fired();
         let gs = s.gamestate().unwrap();
         let list = weapon_list(gs);
-        let cs = |k: u16| String::from_utf8_lossy(gs.configstring(k)).into_owned();
+        let cs = |k: u16| gs.text(k);
         let (yaw, pitch) = (scene.angles.y.to_radians(), -scene.angles.x.to_radians());
         let basis = crate::camera::basis(yaw, pitch);
         n.frames += 1;

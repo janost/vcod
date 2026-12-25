@@ -217,7 +217,8 @@ impl ClientState {
         let mut cs = ClientState::null(p);
         cs.client_num = client_num;
         cs.set(p, CsField::Team, team);
-        let mut bytes: Vec<u8> = name.bytes().take(31).collect();
+        let mut bytes = crate::text::latin1_bytes(name);
+        bytes.truncate(31);
         bytes.resize(32, 0);
         for (word, f) in bytes.as_chunks().0.iter().zip(CsField::NAME) {
             cs.set(p, f, i32::from_le_bytes(*word));
@@ -1269,6 +1270,14 @@ mod tests {
         let data = w.finish();
         let mut r = MsgReader::new(&data, &h);
         assert_eq!(r.read_string(), "a.b");
+        // The writer's side, one `.` and one of the 1023 for each char.
+        let sent = |s: &str| {
+            let mut w = MsgWriter::new(&h);
+            w.write_string(s);
+            MsgReader::new(&w.finish(), &h).read_string()
+        };
+        assert_eq!(sent("Sch\u{f6}n"), "Sch.n");
+        assert_eq!(sent(&"\u{f6}".repeat(1100)), ".".repeat(1023));
     }
 
     /// Latin-1 chars above 127 are two utf-8 bytes; the cap counts bytes read.

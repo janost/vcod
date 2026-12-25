@@ -342,15 +342,19 @@ impl Cod4Hud {
 /// 59th, after a space that falls past its 41st (the space kept), or at
 /// the text's end.
 fn message_lines(t: &str) -> Vec<String> {
-    let bytes = t.as_bytes();
     let mut lines = Vec::new();
-    let mut start = 0;
-    for (end, &b) in bytes.iter().enumerate().map(|(i, b)| (i + 1, b)) {
-        let len = end - start;
-        if len >= 59 || end == bytes.len() || (b == b' ' && len > 41) {
-            lines.push(String::from_utf8_lossy(&bytes[start..end]).into_owned());
-            start = end;
+    let (mut line, mut len) = (String::new(), 0);
+    // One char here is one of retail's bytes.
+    for c in t.chars() {
+        line.push(c);
+        len += 1;
+        if len >= 59 || (c == ' ' && len > 41) {
+            lines.push(std::mem::take(&mut line));
+            len = 0;
         }
+    }
+    if !line.is_empty() {
+        lines.push(line);
     }
     lines
 }
@@ -542,9 +546,9 @@ mod tests {
 "^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j " => ["^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^", "0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^", "9i^0j ^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ^1a^2b^3c^4d^5e^6f^7g^", "8h^9i^0j "]
 "ccccccccccccccccccccccccccccccccccccccccccccc   ddddddddddddddddddddddddddddddddddddddddddddd" => ["ccccccccccccccccccccccccccccccccccccccccccccc ", "  ddddddddddddddddddddddddddddddddddddddddddddd"]
 "cccccccccccccccccccccccccccccc dddddddddddddddddddddddddddddddddddddddd" => ["cccccccccccccccccccccccccccccc dddddddddddddddddddddddddddd", "dddddddddddd"]
-"Привет мир, это длинное сообщение Привет мир, это длинное сообщение Привет мир, это длинное сообщение " => ["Привет мир, это длинное ", "сообщение Привет мир, это ", "длинное сообщение Привет ", "мир, это длинное сообщение "]
-"日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない" => ["日本語のテキストは空白がない日本語のテ�", "�ストは空白がない日本語のテキストは空白�", "��ない日本語のテキストは空白がない"]
-"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff" => ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeä", "ffffffffff"]
+"Привет мир, это длинное сообщение Привет мир, это длинное сообщение Привет мир, это длинное сообщение " => ["Привет мир, это длинное сообщение Привет мир, ", "это длинное сообщение Привет мир, это длинное ", "сообщение "]
+"日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない" => ["日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない日本語のテキストは空白がない"]
+"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäffffffffff" => ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeäf", "fffffffff"]
 "^2Shooter^7: ^7gg, nice shot from across the whole map, really nice one" => ["^2Shooter^7: ^7gg, nice shot from across the ", "whole map, really nice one"]
 "##,
         );

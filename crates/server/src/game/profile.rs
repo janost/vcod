@@ -12,6 +12,7 @@ use crate::defs::{self, Defs};
 use crate::game::builtins::math::{CloserRounding, MathRounding};
 use crate::game::builtins::set::BuiltinSet;
 use crate::game::fields::{self, Route};
+use crate::game::netname::{DropColours, NameRules};
 use crate::game::trigger::{self, TriggerKind};
 use crate::game::vote::VoteRules;
 
@@ -104,6 +105,8 @@ pub struct HostProfile {
     /// `fast_restart`, where its `map_restart` is a full load
     /// (cod2-map-cycle.md 1).
     pub restart_command: &'static str,
+    /// `ClientCleanName`'s rules (`game::netname`).
+    pub names: NameRules,
     /// `G_Say`'s rules.
     pub say: SayRules,
     /// The combat code's rules (`game::combat`, the damage builtins).
@@ -408,6 +411,14 @@ const fn cod1(
         trigger_wire: TriggerWire::Cod1,
         entities: &crate::game::wire::COD1_ENTITY_NUMBERS,
         restart_command: "map_restart",
+        names: NameRules {
+            max: 31,
+            drop: if v1 {
+                DropColours::LowBits
+            } else {
+                DropColours::Black
+            },
+        },
         say: SayRules {
             side_status: !v1,
             dead_chat: !v1,
@@ -533,6 +544,10 @@ pub static COD2: HostProfile = HostProfile {
     trigger_wire: TriggerWire::Cod2,
     entities: &crate::game::cod2_wire::COD2_ENTITY_NUMBERS,
     restart_command: "fast_restart",
+    names: NameRules {
+        max: 31,
+        drop: DropColours::Black,
+    },
     // 1.1's say and log rules, unmeasured (cod2-gsc-diff.md 5.1).
     say: SayRules {
         side_status: false,
@@ -639,6 +654,10 @@ pub static COD4: HostProfile = HostProfile {
     trigger_wire: TriggerWire::Cod4,
     entities: &crate::game::cod2_wire::COD2_ENTITY_NUMBERS,
     restart_command: "fast_restart",
+    names: NameRules {
+        max: 15,
+        drop: DropColours::All,
+    },
     // `side_status`, `dead_chat`, `threads_on_last_dobjs` and
     // `stored_movers` are 1.5's: the host took 1.5's arms off the
     // `protocol` dvar, 6 on 1.7 as on 1.5. Unmeasured on 1.7; the say's

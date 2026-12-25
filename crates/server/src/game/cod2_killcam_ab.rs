@@ -134,7 +134,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Vec<(St
     level.begin(0);
     level.begin(1);
     let roster = |level: &mut Cod2Level| -> Vec<ClientState2> {
-        (0..2).map(|s| level.client_state(s, NAMES[s])).collect()
+        (0..2).map(|s| level.client_state(s)).collect()
     };
     let mut t = start - 1950;
     while t < start {

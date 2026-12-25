@@ -577,7 +577,7 @@ pub(crate) mod tests {
     #[test]
     fn a_new_gamestate_drops_the_last_levels_d_strings() {
         let (mut hud, mut s) = replay("play-1.7-prematch.txt", |_, _, _| {});
-        let own = String::from_utf8_lossy(s.gamestate().unwrap().configstring(11)).into_owned();
+        let own = s.gamestate().unwrap().text(11);
         hud.cs.insert(11, "last level".into());
         hud.update(&mut s, &[], 0, (1280.0, 960.0));
         assert_eq!(hud.configstring(&s, 11), "last level");

@@ -78,7 +78,7 @@ impl Cod4Session {
         if let Some(gs) = &source_client(&self.source).gamestate {
             for text in new {
                 answers.extend(self.menus.command(text, gs));
-                let t = String::from_utf8_lossy(text);
+                let t = vcod_common::text::latin1(text);
                 let mut w = t.split_whitespace();
                 let arg = |w: Option<&str>| w.and_then(|x| x.parse::<u8>().ok());
                 match w.next() {

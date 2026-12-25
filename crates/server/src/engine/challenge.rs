@@ -122,14 +122,14 @@ impl Challenges {
     }
 
     /// CoD4's `SV_GetChallenge` copies the request's hex into the open slot
-    /// for `from`, cut to [`GUID_MAX`] chars (cod4-handshake.md 15).
+    /// for `from` ([`hex_guid`], cod4-handshake.md 15).
     pub fn keep_guid(&mut self, from: SocketAddr, guid: &str) {
         if let Some(s) = self
             .slots
             .iter_mut()
             .find(|s| !s.connected && s.addr == Some(from))
         {
-            s.guid = guid.chars().take(GUID_MAX).collect();
+            s.guid = guid.to_string();
         }
     }
 
@@ -193,6 +193,19 @@ impl Challenges {
             .iter()
             .find(|s| !s.connected && s.addr == Some(from))
             .map(|s| s.challenge)
+    }
+}
+
+/// The GUID a `getchallenge` names: its first [`GUID_MAX`] characters, when
+/// they are the hex digits a client sends, else none. Retail writes any text
+/// into `games_mp.log` and `ban.txt` (cod4-handshake.md 15).
+pub fn hex_guid(sent: &str) -> String {
+    let hex = sent.chars().take(GUID_MAX);
+    let hex: String = hex.take_while(char::is_ascii_hexdigit).collect();
+    if hex.len() == GUID_MAX {
+        hex
+    } else {
+        String::new()
     }
 }
 
@@ -288,16 +301,21 @@ mod tests {
 
     #[test]
     fn the_guid_lives_in_the_slot_cut_to_32_chars() {
+        let hex = "0123456789ABCdef".repeat(2);
+        for sent in ["a;b c", "ab", "\u{f6}", "", &format!("{};", &hex[..31])] {
+            assert_eq!(hex_guid(sent), "", "{sent:?} is no GUID");
+        }
+        assert_eq!(hex_guid(&format!("{hex}\"; say")), hex);
         let mut t = table();
         t.issue(addr(1, 5), 0, || 7);
-        t.keep_guid(addr(1, 5), &"ab".repeat(500));
+        t.keep_guid(addr(1, 5), &hex_guid(&"ab".repeat(500)));
         let (i, _) = t.connect(addr(1, 5), 7, 10).unwrap();
         assert_eq!(t.guid(i), "ab".repeat(16));
         // A flood of distinct senders holds no more than the table's slots.
         for n in 0..100_000u32 {
             let from = SocketAddr::from((n.to_be_bytes(), 1));
             t.issue(from, n as i32, || 1);
-            t.keep_guid(from, &"x".repeat(1000));
+            t.keep_guid(from, &hex_guid(&"a".repeat(1000)));
         }
         assert!(t.slots.iter().all(|s| s.guid.len() <= GUID_MAX));
         assert_eq!(t.slots.len(), MAX_CHALLENGES);

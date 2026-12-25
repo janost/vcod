@@ -95,7 +95,7 @@ fn rounds(f: &mut Fight) -> (i32, i32) {
 /// A word of client 0's row in the snapshot's roster.
 fn roster(f: &mut Fight, name: &str) -> i32 {
     use vcod_cod2::net::{delta::field_index, fields::CLIENT_STATE_FIELDS};
-    f.level.client_state(0, "shooter").f[field_index(&CLIENT_STATE_FIELDS, name)] as i32
+    f.level.client_state(0).f[field_index(&CLIENT_STATE_FIELDS, name)] as i32
 }
 
 fn attached(f: &mut Fight) -> i32 {
