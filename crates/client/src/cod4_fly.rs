@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use vcod_cod4::assets::Assets;
+use vcod_cod4::assets::model::XModel;
 use vcod_cod4::install::Install;
 use vcod_cod4::map::{Map, stub_name};
 use vcod_cod4::mapworld::{LightmapImages, to_mapworld};
@@ -442,22 +443,25 @@ fn level_assets(
     let mod_assets = zones.mod_zone.as_deref();
     let mut hud = hud_assets(stock, &zones.map, mod_assets);
     laps.lap("hud assets");
-    let (models, weapons, parts) = entity_models(m, &by_priority, ents);
-    laps.lap("entity models");
-    let bodies = vcod_cod4::anim::BodySource::from_zones(&by_priority, models.clone())
-        .inspect_err(|e| log::warn!("cod4: player anims: {e:#}, players stay unposed"))
-        .ok();
-    laps.lap("player anims");
     // Under a mod the weapons come off its files (cod4-fastfile.md 13).
     let fs = src.iwds();
     let weapon_files = match fs_game {
         Some(_) => {
             let names = by_priority.iter().flat_map(|a| &a.weapons);
             let names = names.filter(|w| !w.name.starts_with(','));
-            vcod_cod4::weapon_file::load_overlay(fs, fs, names.map(|w| w.name.clone()))
+            let names = names.map(|w| w.name.clone());
+            let mut files = vcod_cod4::weapon_file::load_overlay(fs, fs, names);
+            settle_names(&mut files, &by_priority, &ents.weapons);
+            files
         }
         None => Vec::new(),
     };
+    let (models, weapons, parts) = entity_models(m, &by_priority, &weapon_files, ents);
+    laps.lap("entity models");
+    let bodies = vcod_cod4::anim::BodySource::from_zones(&by_priority, models.clone())
+        .inspect_err(|e| log::warn!("cod4: player anims: {e:#}, players stay unposed"))
+        .ok();
+    laps.lap("player anims");
     hud.overlay_weapon_files(&weapon_files);
     let (av, sound_files) = sound_and_fx(m, &by_priority, map, &zones.sound, &weapon_files)?;
     laps.lap("sound and fx");
@@ -875,7 +879,7 @@ pub fn load_bodies(game_dir: &Path, map: &str, ents: &EntityAssets) -> Result<Bo
     let path = install.zone("english", "common_mp");
     let common = walk_file(&path, WalkOptions { keep_bulk: true })?;
     let zones: [&Assets; 2] = [&walked.assets, &common.assets];
-    let (models, weapons, _) = entity_models(&mut m, &zones, ents);
+    let (models, weapons, _) = entity_models(&mut m, &zones, &[], ents);
     let src = vcod_cod4::anim::BodySource::from_zones(&zones, models.clone())?;
     Ok((models, weapons, src))
 }
@@ -938,11 +942,77 @@ pub fn load_world(game_dir: &Path, map: &str) -> Result<crate::play::cod4_predic
     Ok(w)
 }
 
-/// The first of `zones` holding a model or weapon whole, not as a stub, wins. The models' materials
-/// join the map's.
+/// A mod's `files` (cod4-fastfile.md 13) with every model, clip and effect they name spelled as the
+/// first of `zones` holding it spells it. A name no zone holds stays the zone weapon's, or nothing
+/// without one, and is logged for a weapon of `listed`. The zone's gun keeps its `hideTags`.
+fn settle_names(files: &mut [(String, TextWeapon)], zones: &[&Assets], listed: &[String]) {
+    fn held<'a>(names: impl Iterator<Item = &'a String>) -> HashMap<String, &'a str> {
+        let mut out = HashMap::new();
+        for n in names.filter(|n| !n.starts_with(',')) {
+            out.entry(n.to_ascii_lowercase()).or_insert(n.as_str());
+        }
+        out
+    }
+    let models = held(zones.iter().flat_map(|a| &a.xmodels).map(|x| &x.name));
+    let clips = held(zones.iter().flat_map(|a| &a.xanims).map(|x| &x.name));
+    let effects = held(zones.iter().flat_map(|a| &a.fx).map(|f| &f.name));
+    for (name, t) in files {
+        let stock = zones.iter().find_map(|a| zone_weapon(a, name));
+        let listed = listed.iter().any(|w| w.eq_ignore_ascii_case(name));
+        let pick = |file: &str, held: &HashMap<String, &str>, stock: Option<&String>| {
+            if let Some(n) = held.get(&file.to_ascii_lowercase()) {
+                return Some(n.to_string());
+            }
+            if listed && stock.is_none_or(|s| !s.eq_ignore_ascii_case(file)) {
+                log::warn!("cod4: weapons/mp/{name}: no zone holds {file}");
+            }
+            stock.cloned()
+        };
+        t.effects = (t.effects.iter())
+            .filter_map(|(&k, f)| {
+                let stock = stock.as_ref().and_then(|s| s.effects.get(k));
+                Some((k, pick(f, &effects, stock)?))
+            })
+            .collect();
+        t.models = (t.models.iter())
+            .filter_map(|(&k, f)| {
+                let stock = stock.as_ref().and_then(|s| s.models.get(k));
+                Some((k, pick(f, &models, stock)?))
+            })
+            .collect();
+        let gun = |t: &TextWeapon| {
+            let gun = t.model_lists.get("gunModel")?.first()?.as_ref()?;
+            Some(gun.to_ascii_lowercase())
+        };
+        let named = gun(t);
+        for (k, slots) in &mut t.model_lists {
+            for (i, slot) in slots.iter_mut().enumerate() {
+                let stock = (stock.as_ref()).and_then(|s| s.model_lists.get(k)?.get(i)?.as_ref());
+                *slot = slot.as_ref().and_then(|f| pick(f, &models, stock));
+            }
+        }
+        if let Some(stock) = stock.as_ref().filter(|_| gun(t) != named) {
+            t.hide_tags = stock.hide_tags.clone();
+        }
+        for (i, slot) in t.weapon.xanims.iter_mut().enumerate() {
+            let stock = (stock.as_ref()).and_then(|s| s.weapon.xanims.get(i)?.as_ref());
+            *slot = (slot.as_ref().filter(|f| !f.is_empty())).and_then(|f| pick(f, &clips, stock));
+        }
+    }
+}
+
+fn zone_weapon(a: &Assets, name: &str) -> Option<TextWeapon> {
+    let mut weapons = a.weapons.iter();
+    let w = weapons.find(|d| d.name.eq_ignore_ascii_case(name))?;
+    Some(TextWeapon::of_zone(a, w))
+}
+
+/// `weapon_files`, a mod's, go over the zones' weapons. The first of `zones` holding a model or
+/// weapon whole, not as a stub, wins. The models' materials join the map's.
 fn entity_models(
     m: &mut Map,
     zones: &[&Assets],
+    weapon_files: &[(String, TextWeapon)],
     ents: &EntityAssets,
 ) -> (
     HashMap<String, vcod_common::model::Model>,
@@ -954,27 +1024,28 @@ fn entity_models(
     let mut weapons = HashMap::new();
     let mut clips = HashMap::new();
     let model_name = |a: &Assets, id: vcod_cod4::assets::Id<_>| {
-        let x: &vcod_cod4::assets::model::XModel = &a.xmodels[id.index()];
+        let x: &XModel = &a.xmodels[id.index()];
         stub_name(&x.name).to_string()
     };
     for w in &ents.weapons {
-        let Some((a, def)) = zones
-            .iter()
-            .find_map(|a| Some((*a, a.weapons.iter().find(|d| &d.name == w)?)))
-        else {
-            continue;
+        let zone;
+        let file = weapon_files.iter().find(|(n, _)| n.eq_ignore_ascii_case(w));
+        let named = match file {
+            Some((_, t)) => t,
+            None => match zones.iter().find_map(|a| zone_weapon(a, w)) {
+                Some(t) => {
+                    zone = t;
+                    &zone
+                }
+                None => continue,
+            },
         };
-        let worlds: Vec<Option<String>> = def
-            .model_lists
-            .get("worldModel")
-            .map(|l| l.iter().map(|id| id.map(|id| model_name(a, id))).collect())
-            .unwrap_or_default();
+        let def = &named.weapon;
+        let worlds = named.model_lists.get("worldModel").cloned();
+        let worlds = worlds.unwrap_or_default();
         let world = worlds.first().cloned().flatten();
-        let projectile = def
-            .models
-            .get("projectileModel")
-            .map(|&id| model_name(a, id));
-        let view = view_def(m, a, def, zones, &mut clips);
+        let projectile = named.models.get("projectileModel").cloned();
+        let view = view_def(m, named, zones, &mut clips);
         let gun_clips = (def.weap_class() == WEAPCLASS_TURRET)
             .then(|| {
                 let mut anim = |n: usize| {
@@ -1142,10 +1213,7 @@ fn decode_clip(zones: &[&Assets], clips: &mut Clips, n: &str) -> Option<Clip> {
 }
 
 /// The first of `zones` holding xmodel `name` whole, not as a stub.
-fn whole_xmodel<'a>(
-    zones: &[&'a Assets],
-    name: &str,
-) -> Option<(&'a Assets, &'a vcod_cod4::assets::model::XModel)> {
+fn whole_xmodel<'a>(zones: &[&'a Assets], name: &str) -> Option<(&'a Assets, &'a XModel)> {
     zones.iter().find_map(|a| {
         let x = a.xmodels.iter().find(|x| x.name == name)?;
         Some((*a, x))
@@ -1162,7 +1230,7 @@ fn camo_swap(
 ) -> Option<Vec<(String, String)>> {
     let (ab, xb) = whole_xmodel(zones, base)?;
     let (ac, xc) = whole_xmodel(zones, camo)?;
-    let bones = |a: &Assets, x: &vcod_cod4::assets::model::XModel| -> Vec<String> {
+    let bones = |a: &Assets, x: &XModel| -> Vec<String> {
         let s = |n: &u16| vcod_cod4::anim::script_string(a, *n).to_string();
         x.bone_names.iter().map(s).collect()
     };
@@ -1205,26 +1273,16 @@ fn camo_swap(
 /// camo slot sharing slot 0's mesh swaps its materials in ([`camo_swap`]).
 fn view_def(
     m: &mut Map,
-    a: &Assets,
-    def: &vcod_cod4::assets::weapon::Weapon,
+    w: &TextWeapon,
     zones: &[&Assets],
     clips: &mut Clips,
 ) -> Option<Arc<crate::cod4_viewmodel::ViewDef>> {
     use crate::cod4_viewmodel::ViewGun;
-    let name = |id: vcod_cod4::assets::Id<vcod_cod4::assets::model::XModel>| {
-        stub_name(&a.xmodels[id.index()].name).to_string()
-    };
-    let slots: Vec<Option<String>> = def
-        .model_lists
-        .get("gunModel")?
-        .iter()
-        .map(|id| id.map(name))
-        .collect();
+    let def = &w.weapon;
+    let slots = w.model_lists.get("gunModel")?;
     let base = slots.first().cloned().flatten()?;
-    let hands = def.models.get("handModel").map(|&id| name(id));
-    let knife = def.models.get("knifeModel").map(|&id| name(id));
-    let rocket = def.models.get("rocketModel").map(|&id| name(id));
-    let hide_tags = def.hide_tags(a);
+    let model = |field: &str| w.models.get(field).cloned();
+    let hide_tags = w.hide_tags.clone();
     // A gun that hides parts is its own model in the session's map.
     let key_of = |model: &str| match hide_tags.as_slice() {
         [] => model.to_string(),
@@ -1271,29 +1329,16 @@ fn view_def(
     Some(Arc::new(crate::cod4_viewmodel::ViewDef {
         guns,
         hide_tags,
-        hands,
-        knife,
-        rocket,
+        hands: model("handModel"),
+        knife: model("knifeModel"),
+        rocket: model("rocketModel"),
         anims,
         parts,
         ads_down: anim_name(32).is_some(),
         clip_name: def.strings.get("clipName").cloned().unwrap_or_default(),
         numbers: crate::cod4_viewmodel::ViewNumbers::from_weapon(def),
-        note_sounds: note_sounds(a, def),
+        note_sounds: w.note_sounds.clone(),
     }))
-}
-
-/// `iw3mp.exe` 0x454a70, up to the first empty key.
-fn note_sounds(a: &Assets, def: &vcod_cod4::assets::weapon::Weapon) -> Vec<(String, String)> {
-    def.notetrack_sound_map()
-        .into_iter()
-        .take_while(|&(key, _)| key != 0)
-        .filter(|&(_, value)| value != 0)
-        .map(|(key, value)| {
-            let s = |i| vcod_cod4::anim::script_string(a, i).to_string();
-            (s(key).to_ascii_lowercase(), s(value))
-        })
-        .collect()
 }
 
 #[cfg(test)]
@@ -1533,6 +1578,87 @@ mod tests {
         ] {
             assert_eq!(a, b);
         }
+    }
+
+    /// cod4-fastfile.md 13: the whole weapon off `weapons/mp/<name>`, loaded with the level.
+    #[cfg(unix)]
+    #[test]
+    fn a_mods_weapon_files_give_the_models_and_the_effects() {
+        let Some(install) = vcod_cod4::testing::cod4_install() else {
+            return;
+        };
+        let root = tempfile::tempdir().unwrap();
+        for d in ["main", "zone"] {
+            std::os::unix::fs::symlink(install.root().join(d), root.path().join(d)).unwrap();
+        }
+        let game = root.path().join("mods/m");
+        std::fs::create_dir_all(&game).unwrap();
+        let own = "WEAPONFILE\\gunModel\\ViewModel_M4_mp\\gunModel2\\no_such_gun\\handModel\\\
+                   viewmodel_base_viewhands\\worldModel\\Weapon_M4_mp\\idleAnim\\viewmodel_m4_idle\\\
+                   fireAnim\\no_such_clip\\projectileModel\\projectile_rpg7\\\
+                   hideTags\\TAG_ACOG\r\ntag_none\\notetrackSoundMap\\Clip my_clip\\\
+                   viewFlashEffect\\MuzzleFlashes/saw_flash_view\\worldFlashEffect\\no_such_fx";
+        let entries = ["ak47_mp", "mine_mp"].map(|n| (format!("weapons/mp/{n}"), own));
+        let mut entries: Vec<_> = entries
+            .iter()
+            .map(|(n, t)| (&n[..], t.as_bytes()))
+            .collect();
+        entries.push(("weapons/mp/m16_mp", b"no weapon file"));
+        std::fs::write(game.join("a.iwd"), vcod_common::testing::pk3_with(&entries)).unwrap();
+        let ents = super::EntityAssets {
+            models: Vec::new(),
+            weapons: ["ak47_mp", "mine_mp", "m16_mp"].map(String::from).into(),
+        };
+        let effects = |l: &super::LevelParts, w: &str| {
+            let (sounds, _) = l.av.as_ref().unwrap();
+            sounds.weapons[w].effects.clone()
+        };
+        let level = |g| {
+            super::load(root.path(), g, "mp_crash", &ents)
+                .unwrap()
+                .level
+        };
+        let stock = level(None);
+        let stock_view = stock.weapons["ak47_mp"].view.clone().unwrap();
+        assert_eq!(
+            stock_view.guns[0].as_ref().unwrap().model,
+            "viewmodel_ak47_mp"
+        );
+        assert!(!stock.weapons.contains_key("mine_mp"), "no zone names it");
+
+        let l = level(Some("mods/m"));
+        for name in ["ak47_mp", "mine_mp"] {
+            let w = &l.weapons[name];
+            let v = w.view.as_ref().unwrap();
+            let gun = v.guns[0].as_ref().unwrap();
+            assert_eq!(gun.model, "viewmodel_m4_mp", "{name}");
+            assert_eq!(gun.key, "viewmodel_m4_mp#tag_acog,tag_none", "{name}");
+            assert_eq!(v.note_sounds, [("clip".into(), "my_clip".into())]);
+            assert_eq!(w.world.as_deref(), Some("weapon_m4_mp"), "{name}");
+            assert_eq!(w.projectile.as_deref(), Some("projectile_rpg7"), "{name}");
+            for m in [&gun.key[..], "weapon_m4_mp", "projectile_rpg7"] {
+                assert!(l.models.contains_key(m), "{name}: {m} loads with the level");
+            }
+            let effects = effects(&l, name);
+            assert_eq!(effects["viewFlashEffect"], "muzzleflashes/saw_flash_view");
+            assert!(
+                !effects.contains_key("viewShellEjectEffect"),
+                "{name} names none"
+            );
+        }
+        let world = |l, name| effects(l, name).get("worldFlashEffect").cloned();
+        assert_eq!(world(&l, "ak47_mp"), world(&stock, "ak47_mp"));
+        assert_eq!(world(&l, "mine_mp"), None);
+        // Names no zone holds: the zone weapon's, nothing without one.
+        let clip = |v: &crate::cod4_viewmodel::ViewDef| v.anims[3].as_ref().map(|c| c.name.clone());
+        let [ak, mine] = ["ak47_mp", "mine_mp"].map(|n| l.weapons[n].view.clone().unwrap());
+        let camo = |v: &crate::cod4_viewmodel::ViewDef| v.guns[1].as_ref().map(|g| g.model.clone());
+        assert_eq!(camo(&ak), camo(&stock_view));
+        assert_eq!(clip(&ak), clip(&stock_view));
+        assert_eq!(camo(&mine), None);
+        // A broken file reads as `defaultweapon_mp`'s, whose gun no zone holds.
+        let gun = |l: &super::LevelParts| l.weapons["m16_mp"].view.clone().unwrap().guns[0].clone();
+        assert_eq!(gun(&l), gun(&stock), "the zone's gun with its hideTags");
     }
 
     /// `mods/ModWarfare`, the install's stock example mod (cod4-fastfile.md 13).
