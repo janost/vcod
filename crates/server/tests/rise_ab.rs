@@ -18,8 +18,7 @@
 //! every event id its own cmds raised, and for a death the fire bit (eFlags
 //! 0x400) of the death's snapshot and the two after it.
 //!
-//! `RISE_REPORT=1` prints both sides' rows. Needs `COD_DIR`; without the
-//! paks it returns early.
+//! Needs `COD_DIR`; without the paks it returns early.
 
 use crate::common;
 use vcod_common::net::Msec;
@@ -256,21 +255,18 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str, map: &str, weapon: 
         .filter_map(|l| l.find("PROBE ").map(|i| l[i..].trim_end().to_string()))
         .collect();
     let mine = rows(&snaps, &phases(&log), p);
-    let report = std::env::var_os("RISE_REPORT").is_some();
     let mut bad = Vec::new();
     for (name, want) in &theirs {
         let got = mine.get(name);
-        if report {
-            println!("{name}\n  retail {want:?}\n  ours   {got:?}");
-        }
         if got != Some(want) {
-            bad.push(name.as_str());
+            bad.push(format!("{name}\n  retail {want:?}\n  ours   {got:?}"));
         }
     }
     assert!(theirs.len() >= 5, "{map}: the capture holds its phases");
     assert!(
         bad.is_empty(),
-        "{map}: phases off retail's: {bad:?} (RISE_REPORT=1)"
+        "{map}: phases off retail's:\n{}",
+        bad.join("\n")
     );
 }
 

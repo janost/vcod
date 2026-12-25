@@ -30,10 +30,8 @@
 //! from the takeoff, and both hold every jump row. 1.5b's and UO's carry it
 //! (`jump_peak=`), whose jump step and landing read it
 //! (cod15-movement.md 2, 5). The 1.1 fixture runs at a 1.1 install, the
-//! other two at a UO one (`main/` 1.5b's, `uo/` over it). Set
-//! `BUMP_REPORT=1` to print every snapshot's delta, and
-//! `BUMP_TRACE=<ct>` to print ours cmd by cmd into that clock. Needs
-//! `COD_DIR`; without the paks the replay returns early.
+//! other two at a UO one (`main/` 1.5b's, `uo/` over it). Needs `COD_DIR`;
+//! without the paks the replay returns early.
 
 use glam::Vec3;
 use std::collections::BTreeMap;
@@ -217,27 +215,6 @@ fn run_cmd(
         ps.jump_latched
     });
     *last_st = cmd.server_time;
-    // `BUMP_TRACE=<ct>`: print every cmd within 60 ms before that clock.
-    if let Some(at) = std::env::var("BUMP_TRACE")
-        .ok()
-        .and_then(|v| v.parse::<i32>().ok())
-        && (at - 60..=at).contains(&cmd.server_time)
-    {
-        println!(
-            "  cmd st={} up={} fwd={} origin=[{:.3},{:.3},{:.3}] vel=[{:.2},{:.2},{:.2}] ground={} kb={}",
-            cmd.server_time,
-            cmd.up,
-            cmd.forward,
-            ps.origin.x,
-            ps.origin.y,
-            ps.origin.z,
-            ps.velocity.x,
-            ps.velocity.y,
-            ps.velocity.z,
-            ps.ground_entity_num(),
-            ps.knockback_ms,
-        );
-    }
 }
 
 /// Retail's playerstate at a snapshot: origin, velocity, ground, the held
@@ -475,45 +452,6 @@ fn phases(rows: &[Row]) -> Vec<&str> {
     out
 }
 
-fn report(rows: &[Row], spot: Vec3) {
-    if std::env::var_os("BUMP_REPORT").is_none() {
-        return;
-    }
-    for (i, r) in rows.iter().enumerate() {
-        let o = r.retail.origin;
-        println!(
-            "{i:>4} {:<18} ct={} retail=[{:.3},{:.3},{:.3}] d={:.4} vel=[{:.1},{:.1},{:.1}] pm_time={} solid={} \
-             | free [{:.3},{:.3},{:.3}] dz={:.3} dxy={:.3} | rebased [{:.3},{:.3},{:.3}] dz={:.3} dxy={:.3}{}",
-            r.phase,
-            r.retail.ct,
-            o.x,
-            o.y,
-            o.z,
-            (o - spot).truncate().length(),
-            r.retail.velocity.x,
-            r.retail.velocity.y,
-            r.retail.velocity.z,
-            r.retail.pm_time,
-            r.retail.target_solid,
-            r.ours_free.x,
-            r.ours_free.y,
-            r.ours_free.z,
-            r.free.dz,
-            r.free.dxy,
-            r.ours_rebased.x,
-            r.ours_rebased.y,
-            r.ours_rebased.z,
-            r.rebased.dz,
-            r.rebased.dxy,
-            if r.rebased.ground_disagrees {
-                " ground!"
-            } else {
-                ""
-            },
-        );
-    }
-}
-
 /// Loads the map the way the slope gate does, with `dm`'s gameobject rule,
 /// for the install `case` runs on: 1.1's paks for 1.1d's capture, a UO
 /// install's `main/` (1.5's) for 1.5b's and its `uo/` over it for UO's.
@@ -671,7 +609,6 @@ fn bumps_where_retail_does(case: &Case, world: &CollisionWorld, weapons: &[Optio
     let fx = fixture(case.file);
     let rows = replay(&fx, case, world, weapons);
     assert!(rows.len() > 1000, "only {} snapshots", rows.len());
-    report(&rows, fx.spot);
     for p in phases(&rows) {
         let of = || rows.iter().filter(move |r| r.phase == p);
         println!("{p:<18} free    {}", stats(of(), |r| r.free));
@@ -727,8 +664,8 @@ fn bumps_where_retail_does(case: &Case, world: &CollisionWorld, weapons: &[Optio
     println!("rebased outside GAPS {}", stats(kept(), |r| r.rebased));
     if let Some(r) = kept().find(|r| misses(r.rebased)) {
         panic!(
-            "{}: {} ct={} misses outside GAPS: {:?}",
-            case.file, r.phase, r.retail.ct, r.rebased
+            "{}: {} ct={} misses outside GAPS: retail {:?} ours {:?}, {:?}",
+            case.file, r.phase, r.retail.ct, r.retail.origin, r.ours_rebased, r.rebased
         );
     }
 }

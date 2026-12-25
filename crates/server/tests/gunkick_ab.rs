@@ -15,9 +15,8 @@
 //! same probe gametype, replays the capture's cmds at their own times, and
 //! compares every impact in order.
 //!
-//! `GUNKICK_REPORT=1` prints both sides. Needs `COD_DIR`: the 1.1 capture
-//! runs at a 1.1 install, the 1.5 one at a 1.5 or UO install (UO's `main/`
-//! is 1.5's), the UO one at a UO install.
+//! Needs `COD_DIR`: the 1.1 capture runs at a 1.1 install, the 1.5 one at a
+//! 1.5 or UO install (UO's `main/` is 1.5's), the UO one at a UO install.
 
 use crate::common;
 
@@ -319,16 +318,11 @@ fn check(p: &'static Cod1Wire, fs: Pk3Fs, tag: &str) -> f32 {
     let cap = retail(&text);
     let ours = ours(p, fs, &cap);
     let retail = cap.impacts;
-    let report = std::env::var_os("GUNKICK_REPORT").is_some();
     let mut bad = Vec::new();
     for i in 0..retail.len().max(ours.len()) {
         let (r, o) = (retail.get(i), ours.get(i));
-        let line = format!("{tag} round {i}: retail {r:?} ours {o:?}");
-        if report {
-            println!("{line}");
-        }
         if r.is_none() || r != o {
-            bad.push(line);
+            bad.push(format!("{tag} round {i}: retail {r:?} ours {o:?}"));
         }
     }
     assert!(bad.is_empty(), "rounds off retail's:\n{}", bad.join("\n"));

@@ -367,32 +367,6 @@ fn check_on(
         .iter()
         .map(|step| step.iter().map(|s| trace_of(proto, s, s.ms)).collect())
         .collect();
-    // `COMBAT_REPORT=<label>` prints retail's and our trace of that step.
-    if let Ok(label) = std::env::var("COMBAT_REPORT") {
-        for (step, ours) in steps.iter().zip(&mine) {
-            if step.label != label {
-                continue;
-            }
-            for (side, trace) in [("retail", &step.trace), ("ours", ours)] {
-                for t in trace {
-                    println!(
-                        "{side} {kind} {label} {}ms st={:?} ct={:?} state={} anim={} torso={} seq={} frac={:?} spread={:?} delay={:?} view={:?}",
-                        t.ms,
-                        t.server_time,
-                        t.command_time,
-                        t.weaponstate,
-                        t.weap_anim,
-                        t.torso_anim,
-                        t.event_sequence,
-                        t.pos_frac,
-                        t.spread,
-                        t.weapon_delay,
-                        t.viewangles,
-                    );
-                }
-            }
-        }
-    }
     let mut bad = Vec::new();
     for ((step, ours), samples) in steps.iter().zip(&mine).zip(&replayed) {
         assert!(

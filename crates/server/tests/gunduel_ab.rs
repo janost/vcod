@@ -9,8 +9,7 @@
 //! reads the pose the round met; every frame logs each gunner's origin
 //! (docs/research/cod11-turrets.md 13.10).
 //!
-//! `GD_REPORT=1` prints every hit and grid row, worst first. Needs `COD_DIR` at a 1.1, 1.5 or UO
-//! install.
+//! Needs `COD_DIR` at a 1.1, 1.5 or UO install.
 
 use crate::common;
 
@@ -329,18 +328,6 @@ fn off3(a: [f64; 3], b: [f64; 3]) -> f64 {
     (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f64::max)
 }
 
-/// The rows past their bound, worst first, for `GD_REPORT`.
-fn report(rows: &[(f64, String)]) {
-    if std::env::var_os("GD_REPORT").is_none() {
-        return;
-    }
-    let mut rows = rows.to_vec();
-    rows.sort_by(|a, b| b.0.total_cmp(&a.0));
-    for (_, r) in rows.iter().take(200) {
-        eprintln!("{r}");
-    }
-}
-
 /// Rows a gate tolerates, each with the research section that explains it:
 /// the hit points and grid cells on `victim` from `from` to `to` ms.
 struct Gap {
@@ -369,7 +356,6 @@ fn check(fs: vcod_common::pk3::Pk3Fs, c: &Case, near: Near, gaps: &[Gap]) {
         fixed(&ours),
         "the guns, the site and the phases"
     );
-    let mut rows = Vec::new();
     let mut bad = Vec::new();
     // Each gap's worst row, which must stay past the bound.
     let mut gap_off = vec![0.0f64; gaps.len()];
@@ -416,10 +402,6 @@ fn check(fs: vcod_common::pk3::Pk3Fs, c: &Case, near: Near, gaps: &[Gap]) {
             ));
         }
         let d = off3(r.2, o.2);
-        rows.push((
-            d,
-            format!("hit {k:?}: retail {:?} ours {:?} off {d:.6}", r.2, o.2),
-        ));
         if d > near.point && !gapped(k.0, k.1, d) {
             bad.push(format!(
                 "hit {k:?}: retail {:?} ours {:?} off {d}",
@@ -445,15 +427,10 @@ fn check(fs: vcod_common::pk3::Pk3Fs, c: &Case, near: Near, gaps: &[Gap]) {
                 _ => f64::INFINITY,
             })
             .fold(0.0, f64::max);
-        rows.push((
-            d,
-            format!("grid {k:?}: retail {r:?}\n   ours {o:?} off {d:.6}"),
-        ));
         if d > near.cell && !gapped(k.0, k.1, d) {
             bad.push(format!("grid {k:?}:\n  retail {r:?}\n  ours   {o:?}"));
         }
     }
-    report(&rows);
     for (g, off) in gaps.iter().zip(&gap_off) {
         if *off <= near.point.max(near.cell) {
             bad.push(format!(

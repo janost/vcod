@@ -18,7 +18,7 @@
 //! The probe client's cmds are not on the frame grid, so how many land in
 //! one frame differs run to run: the gate compares each frame's first round
 //! and its touch lines exactly, and checks that every later line is an `f`
-//! pair. `TO_REPORT=1` prints both logs.
+//! pair.
 //!
 //! The three items fall onto the floor before the first phase, and each
 //! rests at its sweep's end plus `G_BounceItem`'s random lift, a `rand()`
@@ -164,10 +164,6 @@ fn ours(
 fn check(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, retail: &str) {
     let retail: Vec<String> = retail.lines().map(str::to_string).collect();
     let (ours, lifts) = ours(fs, proto, &rests(&retail));
-    if std::env::var_os("TO_REPORT").is_some() {
-        eprintln!("retail:\n{}\nours:\n{}", retail.join("\n"), ours.join("\n"));
-        eprintln!("lifts {lifts:?}");
-    }
     // Every item lands once, inside its patch's lift range; the log prints
     // to the hundredth, so a lift may read up to 0.005 past either end.
     let (lo, hi) = if proto.transport.version == PROTOCOL_V1.transport.version {
@@ -273,9 +269,6 @@ fn check_trigqueue(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) {
         .filter(|l| l.starts_with("PROBE"))
         .collect();
     let ours = trigqueue(fs, proto);
-    if std::env::var_os("TO_REPORT").is_some() {
-        eprintln!("ours:\n{}", ours.join("\n"));
-    }
     assert_eq!(ours, retail);
 }
 

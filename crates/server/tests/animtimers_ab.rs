@@ -12,9 +12,8 @@
 //! channel"), so a timer stamped on the wrong cmd reads off by the cmds
 //! between.
 //!
-//! `TIMERS_REPORT=1` prints every compared snapshot. Needs `COD_DIR`: the
-//! 1.1 captures run at a 1.1 install, the 1.5 one at a 1.5 or UO install,
-//! the UO one at a UO install.
+//! Needs `COD_DIR`: the 1.1 captures run at a 1.1 install, the 1.5 one at a
+//! 1.5 or UO install, the UO one at a UO install.
 
 use crate::common;
 
@@ -261,7 +260,6 @@ fn check_with(
     let text = std::fs::read_to_string(&path).expect("read the fixture");
     let cap = retail(&text);
     let ours = ours(p, fs, &cap, cvars);
-    let report = std::env::var_os("TIMERS_REPORT").is_some();
     let mut bad = Vec::new();
     let mut live = 0;
     let mut compared = 0;
@@ -281,9 +279,6 @@ fn check_with(
                 s.anims[1] & 511,
                 ours_ct[3] & 511
             );
-            if report && (r != 0 || o != 0) {
-                println!("{line}");
-            }
             if r != o && !GAPS.iter().any(|g| (g.0, g.1, g.2) == (tag, s.ct, name)) {
                 bad.push(line);
             }

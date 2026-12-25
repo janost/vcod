@@ -1578,7 +1578,8 @@ fn wire_from(snap: &Snap, weapon: u8) -> msg::PlayerState {
 /// A snapshot's predicted origin against retail's.
 struct Delta {
     ct: i32,
-    d: Vec3,
+    retail: Vec3,
+    ours: Vec3,
     ground_disagrees: bool,
     /// Moved by the server between snapshots, which no prediction follows:
     /// a spawn's or teleport's `eFlags` 0x8 flip, the probe gsc's
@@ -1630,8 +1631,7 @@ fn snap_times(text: &str) -> Vec<i32> {
 /// Each snapshot rebuilt through `from_wire` from the whole playerstate it
 /// logs and the cmds up to the next snapshot's `commandTime` run through
 /// `run_cmd`, as a predicting client does; one row per snapshot, the
-/// predicted origin against retail's. `PREDICT_TRACE=<commandTime>` prints
-/// that snapshot's prediction cmd by cmd.
+/// predicted origin against retail's.
 fn replay(
     p: &Cod1Wire,
     text: &str,
@@ -1669,9 +1669,6 @@ fn replay(
     let mut next_cmd = 0usize;
     let mut rows = Vec::new();
     let mw = MoveWorld::bare(world);
-    let trace = std::env::var("PREDICT_TRACE")
-        .ok()
-        .and_then(|v| v.parse::<i32>().ok());
     for (w, t) in snaps {
         let s_ct = ct(w);
         if s_ct <= last_ct {
@@ -1682,24 +1679,13 @@ fn replay(
             // before it.
             if cmds[next_cmd].server_time > last_ct {
                 predict::run_cmd(&mut pred, &cmds[next_cmd], &mw, weapons);
-                if trace == Some(s_ct) {
-                    let ps = &pred.ps;
-                    println!(
-                        "st {} origin {:?} z {:#x} vel {:?} ground {} maxs {:?}",
-                        cmds[next_cmd].server_time,
-                        ps.origin,
-                        ps.origin.z.to_bits(),
-                        ps.velocity,
-                        ps.on_ground,
-                        ps.maxs()
-                    );
-                }
             }
             next_cmd += 1;
         }
         rows.push(Delta {
             ct: s_ct,
-            d: pred.ps.origin - Vec3::from(w.origin(p)),
+            retail: Vec3::from(w.origin(p)),
+            ours: pred.ps.origin,
             ground_disagrees: pred.ps.on_ground
                 != (w.field_i32(p, "groundEntityNum") == ENTITYNUM_WORLD as i32),
             relocated: (eflags(w) ^ last_eflags) & 0x8 != 0
@@ -1776,7 +1762,7 @@ fn replay_retail_runs(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, server: &str, 
         assert!(rows.len() > 100, "{name}: only {} snapshots", rows.len());
         let relocated = rows.iter().filter(|r| r.relocated).count();
         let gap = |r: &Delta| REPLAY_GAPS.contains(&(name.as_str(), r.ct));
-        let is_off = |r: &Delta| !r.relocated && (r.d != Vec3::ZERO || r.ground_disagrees);
+        let is_off = |r: &Delta| !r.relocated && (r.ours != r.retail || r.ground_disagrees);
         for r in rows.iter().filter(|r| gap(r) && !is_off(r)) {
             failures.push(format!(
                 "{name}: ct {} matches; drop it from REPLAY_GAPS",
@@ -1791,8 +1777,8 @@ fn replay_retail_runs(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, server: &str, 
         );
         for r in off.iter().take(5) {
             failures.push(format!(
-                "{name}: ct {} off by {:?}, ground disagrees {}",
-                r.ct, r.d, r.ground_disagrees
+                "{name}: ct {} retail {:?} ours {:?}, ground disagrees {}",
+                r.ct, r.retail, r.ours, r.ground_disagrees
             ));
         }
     }

@@ -4,7 +4,7 @@
 //! its grown stored bounds short of the best fraction so far, meets another
 //! point than a clip of every triangle at once (combat doc 2.7.2). 1.1d,
 //! 1.5b and UO log the same rows; each test needs `COD_DIR` at its install
-//! and returns early without. `MM_REPORT=1` prints both logs.
+//! and returns early without.
 
 use crate::common;
 
@@ -45,10 +45,6 @@ fn gate(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, map: &str, fixtur
     .start(fs);
     common::run_alone(&mut sv, &mut now, 1500);
     let ours = sv.script_log().to_vec();
-    if std::env::var_os("MM_REPORT").is_some() {
-        ours.iter().for_each(|l| eprintln!("ours   {l}"));
-        fixture.lines().for_each(|l| eprintln!("retail {l}"));
-    }
     let (r, o) = (traces(fixture.lines().map(str::to_string)), traces(ours));
     assert!(r.len() >= 3, "{r:?}");
     assert_eq!(o.len(), r.len(), "{o:?}");

@@ -45,11 +45,6 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>) {
         return;
     };
     let ours = ours(fs);
-    if std::env::var_os("ISTOUCHING_REPORT").is_some() {
-        for l in &ours {
-            eprintln!("{l}");
-        }
-    }
     let retail = std::fs::read_to_string("tests/fixtures/istouching/mp_carentan-1.1.txt")
         .expect("the capture");
     assert_eq!(

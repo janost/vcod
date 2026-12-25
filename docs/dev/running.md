@@ -97,9 +97,8 @@ tools/symbolize.py symbols/vcod < vcod-error.log
 ### Every env var
 
 `env_vars_documented` (`crates/common/tests`) fails on a `VCOD_*` or
-`VC_*` name in `crates/` that this table lacks. The A/B gates' `*_REPORT`,
-`*_TRACE` and `*_DUMP` knobs are [retail.md](retail.md)'s; `bot_match`'s
-are its `KNOBS` table's.
+`VC_*` name in `crates/` that this table lacks. `bot_match`'s knobs are
+in its `KNOBS` table.
 
 | Variable | Read by | Does |
 |---|---|---|

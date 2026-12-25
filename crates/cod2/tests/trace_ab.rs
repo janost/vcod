@@ -5,7 +5,7 @@
 //! mp_carentan the full set, the other stock maps their spawn points. Each
 //! is replayed through [`ClipMap::trace`] and the solid brush models'
 //! leafs with the builtin's mask and diffed bit for bit (`docs/research/cod2-d3dbsp-format.md`, "The trace
-//! A/B"). Needs `COD2_DIR`. `TRACE_AB_REPORT=1` prints every divergence.
+//! A/B"). Needs `COD2_DIR`.
 
 use glam::Vec3;
 use vcod_cod2::collision::{CLeaf, ClipMap, ClipTrace, MASK_PLAYERSOLID};
@@ -294,7 +294,6 @@ fn clip_map_traces_match_retail() {
     let Some(fs) = testing::cod2_fs() else {
         return;
     };
-    let report = std::env::var_os("TRACE_AB_REPORT").is_some();
     let mut off = Vec::new();
     let dir = vcod_common::manifest_path!("/tests/fixtures/traces");
     let mut files: Vec<_> = std::fs::read_dir(dir)
@@ -327,11 +326,6 @@ fn clip_map_traces_match_retail() {
             t.gaps,
             t.off.len()
         );
-        if report {
-            for d in &t.off {
-                eprintln!("  {d}");
-            }
-        }
         off.extend(t.off);
     }
     assert!(

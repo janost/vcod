@@ -8,8 +8,6 @@
 //! a client was sent of both. Ours runs the probe as its gametype with one
 //! client joined. `docs/research/cod11-movers.md` section 18 reads the runs.
 //!
-//! `SINE_REPORT=1` prints every compared row.
-//!
 //! Needs `COD_DIR`; without the paks the test returns early.
 
 use crate::common;
@@ -32,10 +30,6 @@ const PROBE: &str =
 
 /// `logPrint`'s two decimals.
 const TOL: f32 = 0.011;
-
-fn report() -> bool {
-    std::env::var("SINE_REPORT").is_ok_and(|v| v == "1")
-}
 
 /// What one entity was first sent as: `eType`, `solid`, `index`,
 /// `eFlags`, then `pos` and `apos`.
@@ -127,13 +121,6 @@ fn run_ours(patch: fn(Vec<u8>) -> Vec<u8>, frames: usize) -> Option<Ours> {
             }
         }
     }
-    if report() {
-        println!(
-            "aborts {:?}\nlog head {:?}",
-            sv.script_aborts(),
-            &log[..log.len().min(4)]
-        );
-    }
     Some(Ours { log, dropped, wire })
 }
 
@@ -197,9 +184,6 @@ fn compare(retail_text: &str, ours: &Ours) -> Vec<String> {
     let mine: Vec<&str> = ours.log.iter().map(String::as_str).collect();
     let mut bad = Vec::new();
     let (r, o) = (ents(&retail), ents(&mine));
-    if report() {
-        println!("retail {r:?}\nours   {o:?}");
-    }
     if r.len() != o.len() {
         bad.push(format!("ents: retail {r:?} ours {o:?}"));
     }
@@ -212,9 +196,6 @@ fn compare(retail_text: &str, ours: &Ours) -> Vec<String> {
     let (r, o) = (frames(&retail), frames(&mine));
     for (t, rv) in &r {
         let ov = o.get(t);
-        if report() {
-            println!("{t}: retail {rv:?} ours {ov:?}");
-        }
         if ov.is_none_or(|ov| far(ov, rv)) {
             bad.push(format!("f {t}: retail {rv:?} ours {ov:?}"));
         }
@@ -304,9 +285,6 @@ fn spawned_sine_movers_swing_and_drop_the_map_like_retail() {
     // The wire run spawned one bobbing (299) and one pendulum (300); in
     // this run they are b0 (299) and p0 (302).
     let retail = retail_wire("spawned");
-    if report() {
-        println!("retail {retail:?}\nours {:?}", ours.wire);
-    }
     assert_eq!(ours.wire.get(&299), retail.get(&299), "the bobbing");
     assert_eq!(ours.wire.get(&302), retail.get(&300), "the pendulum");
 }
@@ -325,9 +303,6 @@ fn map_placed_sine_movers_read_their_keys_like_retail() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
     assert!(!ours.dropped);
     let retail = retail_wire("map");
-    if report() {
-        println!("retail {retail:?}\nours {:?}", ours.wire);
-    }
     for n in [177, 178] {
         assert_eq!(ours.wire.get(&n), retail.get(&n), "entity {n}");
     }

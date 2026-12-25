@@ -14,8 +14,7 @@
 //! ducked) and of the origin's height, each at its snapshot's time past the
 //! phase's start, and the `PROBE pos` rows likewise.
 //!
-//! `PRONECROUCH_REPORT=1` prints both sides' rows. Needs `COD_DIR`; without
-//! the paks it returns early.
+//! Needs `COD_DIR`; without the paks it returns early.
 
 use crate::common;
 
@@ -274,22 +273,15 @@ fn check(fs: fn() -> Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
         "our first phase on retail's frame"
     );
     let mine = rows(&snaps, &log);
-    let report = std::env::var_os("PRONECROUCH_REPORT").is_some();
     let mut bad = Vec::new();
     for (name, want) in &theirs {
         let got = mine.get(name);
-        if report {
-            println!("{name}\n  retail {want:?}\n  ours   {got:?}");
-        }
         if got != Some(want) {
-            bad.push(name.as_str());
+            bad.push(format!("{name}\n  retail {want:?}\n  ours   {got:?}"));
         }
     }
     assert!(theirs.len() >= 10, "the capture holds its phases");
-    assert!(
-        bad.is_empty(),
-        "phases off retail: {bad:?} (PRONECROUCH_REPORT=1)"
-    );
+    assert!(bad.is_empty(), "phases off retail:\n{}", bad.join("\n"));
 }
 
 #[test]

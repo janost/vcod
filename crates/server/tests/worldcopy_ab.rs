@@ -27,9 +27,6 @@
 //! (`ProbeHold::framed`): where a fall lands and slides rides on where its
 //! cmds split it (movers doc 21.3).
 //!
-//! `WORLDCOPY_REPORT=1` prints every compared row, `WORLDCOPY_PS=1` the
-//! client's playerstate per snapshot.
-//!
 //! Needs `COD_DIR`; without the paks the test returns early.
 
 use crate::common;
@@ -99,10 +96,6 @@ fn pack_track(text: &str) -> Vec<(i32, [f32; 3])> {
             Some((time, vectors(rest).get(1).copied().flatten()?))
         })
         .collect()
-}
-
-fn report() -> bool {
-    std::env::var("WORLDCOPY_REPORT").is_ok_and(|v| v == "1")
 }
 
 /// Every `(x, y, z)` on a line, and `None` for each `(none)`.
@@ -507,17 +500,6 @@ fn run_once(
                 }
             }
             present = Some(s.entities.keys().copied().collect());
-            if std::env::var("WORLDCOPY_PS").is_ok() {
-                println!(
-                    "PS t={} origin={:?} vel={:.0},{:.0},{:.0} ground={}",
-                    s.server_time.raw(),
-                    s.ps.origin(p),
-                    s.ps.field_f32(p, "velocity[0]"),
-                    s.ps.field_f32(p, "velocity[1]"),
-                    s.ps.field_f32(p, "velocity[2]"),
-                    s.ps.field_i32(p, "groundEntityNum"),
-                );
-            }
         }
         if offset.get().is_none()
             && has_pack
@@ -608,9 +590,6 @@ fn a_moving_world_copy_pushes_like_retail() {
     );
     // Retail's two decimals put a lift up to 0.005 out of range.
     for &(time, floor, lift) in lifts {
-        if report() {
-            println!("landing {time} floor {floor} lift {lift}");
-        }
         assert!(
             (-0.01..=MAX_LIFT + 0.01).contains(&lift),
             "the pack landed at {time} at {floor}, {lift} under retail's rest"
@@ -641,9 +620,6 @@ fn compare_phases(retail: &Phases, ours: &Phases) -> Vec<String> {
             bad.push(format!("{name}: {} samples, ours {}", r.len(), o.len()));
         }
         for (k, (rf, of)) in r.iter().zip(o).enumerate() {
-            if report() {
-                println!("{name} {k} retail {rf:?}\n{name} {k} ours   {of:?}");
-            }
             for col in 0..rf.len().max(of.len()) {
                 let (a, b) = (
                     rf.get(col).copied().flatten(),
@@ -693,9 +669,6 @@ fn a_turned_world_copy_clips_and_pushes_like_retail() {
         "the probe never finished on ours"
     );
     for &(time, floor, lift) in lifts {
-        if report() {
-            println!("landing {time} floor {floor} lift {lift}");
-        }
         assert!(
             (-0.01..=MAX_LIFT + 0.01).contains(&lift),
             "the pack landed at {time} at {floor}, {lift} under retail's rest"
@@ -708,9 +681,6 @@ fn a_turned_world_copy_clips_and_pushes_like_retail() {
     let (r, o) = (events(text.lines()), events(log.iter().map(String::as_str)));
     for i in 0..r.len().max(o.len()) {
         let (a, b) = (r.get(i), o.get(i));
-        if report() {
-            println!("retail {a:?}\nours   {b:?}");
-        }
         if a != b {
             bad.push(format!("event {i}: retail {a:?} ours {b:?}"));
         }
@@ -771,9 +741,6 @@ fn pitched_matches(
     let log = &ours.borrow().log;
     // Retail's two decimals put a lift up to 0.005 out of range.
     for &(time, floor, lift) in &ours.borrow().lifts {
-        if report() {
-            println!("landing {time} floor {floor} lift {lift}");
-        }
         assert!(
             (lifts.start() - 0.01..=lifts.end() + 0.01).contains(&lift),
             "the pack landed at {time} at {floor}, {lift} under retail's rest"
@@ -786,13 +753,6 @@ fn pitched_matches(
         precise(text.lines()),
         precise(log.iter().map(String::as_str)),
     );
-    if report() {
-        for (phase, r) in &rp {
-            for (k, (a, b)) in r.iter().zip(&op[phase]).enumerate() {
-                println!("g {phase} {k} retail {a:?}\ng {phase} {k} ours   {b:?}");
-            }
-        }
-    }
     let mut bad = compare_phases(&retail, &ours);
     // Every frame to the ten-thousandth: the lift's slide down the copy's
     // slope, the carry through the turns, the pitch's blocked frame and the
@@ -899,11 +859,6 @@ fn tilt_matches(fixture: &str, ours: Option<&'static Ours>) {
     }
     let retail = tilt_rows(text.lines());
     let ours = tilt_rows(log.iter().map(String::as_str));
-    if report() {
-        for (r, o) in retail.iter().zip(&ours) {
-            println!("retail {r:?}\nours   {o:?}");
-        }
-    }
     assert_eq!(ours.len(), retail.len(), "row count");
     let bad: Vec<String> = retail
         .iter()
@@ -982,11 +937,6 @@ fn a_sine_mover_crushes_what_it_cannot_push_like_retail() {
         .filter(|l| !l.starts_with("PROBE_ERROR"))
         .collect();
     let ours = lines(&mut log.iter().map(String::as_str));
-    if report() {
-        for (a, b) in retail.iter().zip(&ours) {
-            println!("retail {a}\nours   {b}");
-        }
-    }
     assert_eq!(ours.len(), retail.len(), "line count");
     // Replayed on retail's cmds, the corpse falls and rests where retail's
     // did (cod11-movers.md 21): every line is exact.
@@ -1013,9 +963,6 @@ fn a_spawned_brush_entity_goes_on_the_wire_like_retail() {
     for tag in ["copy", "static"] {
         let r = tagged(&retail_log, tag).and_then(|n| retail_new.get(&n));
         let o = tagged(log, tag).and_then(|n| new.get(&n));
-        if report() {
-            println!("{tag} retail {r:?} ours {o:?}");
-        }
         let (Some(r), Some(o)) = (r, o) else {
             panic!("{tag}: retail {r:?} ours {o:?}");
         };

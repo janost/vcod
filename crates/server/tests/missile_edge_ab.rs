@@ -12,7 +12,7 @@
 //! inside mp_carentan's 0x2080 kerb brush starts solid and goes off at
 //! the end of its first move on all three (11.1, 12.3).
 //!
-//! `ME_REPORT=1` prints both logs. The 1.1d tests need `COD_DIR` at a 1.1
+//! The 1.1d tests need `COD_DIR` at a 1.1
 //! install, the 1.5b rows a 1.5 or UO one, the UO ones a UO one; each
 //! returns early without.
 
@@ -244,17 +244,6 @@ fn retail(fixture: &str) -> Vec<String> {
         .collect()
 }
 
-fn report(retail: &[String], ours: &[String]) {
-    if std::env::var_os("ME_REPORT").is_some() {
-        for l in ours {
-            eprintln!("ours   {l}");
-        }
-        for l in retail {
-            eprintln!("retail {l}");
-        }
-    }
-}
-
 /// The trailing `(x, y, z)` of a PROBE line.
 fn vec_at(l: &str, from: usize) -> [f32; 3] {
     let s = &l[l[from..].find('(').unwrap() + from + 1..];
@@ -338,7 +327,6 @@ fn a_rocket_at_the_sky_is_freed_silently() {
         Vec::new(),
         vec![frame_delta(&r)],
     );
-    report(&fixture, &log);
     let o = first_rocket(&log);
     assert_eq!(o.len(), r.len(), "retail {r:?}\nours {o:?}");
     same_climb(&r, &o, r.len(), &[]);
@@ -371,7 +359,6 @@ fn a_uo_rocket_flies_on_through_the_sky() {
         Vec::new(),
         vec![frame_delta(&r)],
     );
-    report(&fixture, &log);
     let o = first_rocket(&log);
     let through = |v: &[(i32, [f32; 3])]| v.iter().position(|p| p.1[2] > 2304.0);
     assert_eq!(
@@ -448,7 +435,6 @@ fn a_rocket_hits_a_takedamage_model_directly_on_uo() {
         Script::Aim,
         20_000,
     );
-    report(&fixture, &log);
     let (r, o) = (mdamage(&fixture), mdamage(&log));
     assert_eq!(o.len(), r.len(), "retail {r:?}\nours {o:?}");
     // The contact is on the barrel's side wherever the spread put it: its
@@ -491,7 +477,6 @@ fn a_swing_damages_a_takedamage_model_on_uo() {
         Script::Melee,
         8000,
     );
-    report(&fixture, &log);
     let (r, o) = (mdamage(&fixture), mdamage(&log));
     assert_eq!(o.len(), r.len(), "retail {r:?}\nours {o:?}");
     let low = r.iter().map(|d| d.0).min().unwrap();
@@ -548,7 +533,6 @@ fn a_swing_at_nothing_raises_no_event() {
             Script::Melee,
             8000,
         );
-        report(&fixture, &log);
         assert!(!fixture.iter().any(|l| l.contains(" temp ")));
         assert!(!log.iter().any(|l| l.contains(" temp ")), "{log:?}");
     }
@@ -574,7 +558,6 @@ fn a_swing_at_the_floor_raises_the_miss() {
         Script::Melee,
         8000,
     );
-    report(&fixture, &log);
     // One line per temp entity: its first snapshot.
     let firsts = |lines: &[String]| -> Vec<String> {
         let mut seen = std::collections::BTreeSet::new();
@@ -687,7 +670,6 @@ fn a_frag_into_water_splashes() {
         };
         let fixture = retail(fixture);
         let log = harbor(fs, "fraggrenade_mp", "0", Script::Throw, Vec::new());
-        report(&fixture, &log);
         let (r, o) = (first_rocket(&fixture), first_rocket(&log));
         assert!(r.len() > 30, "{fixture:?}");
         assert!(o.len() >= 30, "ours threw nothing: {log:?}");
@@ -752,7 +734,6 @@ fn a_rocket_into_water_splashes() {
             Script::Aim,
             vec![retail_rocket_delta(&fixture)],
         );
-        report(&fixture, &log);
         let (r, o) = (first_rocket(&fixture), first_rocket(&log));
         assert!(!o.is_empty(), "ours fired nothing: {log:?}");
         for k in 0..r.len().min(o.len()).min(4) {
@@ -873,7 +854,6 @@ fn a_rocket_fired_inside_a_kerb_brush_goes_off_at_once() {
             Vec::new(),
             vec![delta],
         );
-        report(&fixture, &log);
         let (r, o) = (first_rocket(&fixture), first_rocket(&log));
         assert!(!o.is_empty(), "ours fired nothing: {log:?}");
         let at = |m: &[(i32, [f32; 3])]| {
@@ -935,7 +915,6 @@ fn a_hip_panzerfaust_pull_fires_once_the_sight_is_up() {
         Vec::new(),
         vec![delta],
     );
-    report(&fixture, &log);
     // From the snapshot the sight starts up to the one the rocket shows on.
     let rise = |lines: &[String], launch: i32| -> i32 {
         let frac = |l: &String| -> Option<(i32, f32)> {
@@ -977,7 +956,6 @@ fn a_uo_smoke_grenade_into_water_is_freed() {
         "fixtures/missiles/mp_harbor-water-smoke-uo.txt"
     ));
     let log = harbor(fs, "smokegrenade_mp", "0", Script::Throw, Vec::new());
-    report(&fixture, &log);
     let gone = |lines: &[String]| {
         let (at, num, tail) = splash(lines);
         let missile = lines
@@ -1053,7 +1031,6 @@ fn launch_angles_match_retail_on_1_1() {
             run,
             15_000,
         );
-        report(&[], &log);
         let (r, o) = (retail_launch_angles(tag), our_launch_angles(&log));
         if tag == "skyfrag" {
             assert_eq!(o, r, "{tag}");
@@ -1187,7 +1164,6 @@ fn bounce_angles_match_retail_on_1_1() {
         draws.clone(),
         Vec::new(),
     );
-    report(&[], &log);
     let ours = our_apos(&log);
     assert!(retail.len() >= 6, "five bounces on retail: {retail:?}");
     assert_eq!(

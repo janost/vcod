@@ -651,13 +651,6 @@ turning
         };
         let anims = PlayerAnims::load(&fs).expect("load the player anims");
         let m = |name: &str| anims.motion(anims.wire_of(name).unwrap()).unwrap();
-        if std::env::var("MOTION_REPORT").is_ok() {
-            for w in 0..anims.index.len() as i32 {
-                if let (Some(n), Some(mo)) = (anims.name(w), anims.motion(w)) {
-                    println!("{w} {n} {mo:?}");
-                }
-            }
-        }
         let run = m("pb_combatrun_forward_loop");
         assert!(run.looping && run.move_speed > 100, "{run:?}");
         assert_eq!(m("pb_stand_alert").move_speed, 0);

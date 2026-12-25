@@ -18,8 +18,6 @@
 //! links to a tag on an `attach`ed model, through `detach`, a second
 //! attachment and `detachAll` (movers doc 16.4).
 //!
-//! `LINKTO_REPORT=1` prints every compared row.
-//!
 //! Needs `COD_DIR`; without the paks the test returns early.
 
 use crate::common;
@@ -54,10 +52,6 @@ const TAG_ANGLE_TOL: f32 = 0.05;
 
 /// Below the logs' 0.01 step: a row's every print matches retail's.
 const PRINT_TOL: f32 = 0.005;
-
-fn report() -> bool {
-    std::env::var("LINKTO_REPORT").is_ok_and(|v| v == "1")
-}
 
 /// `(x, y, z)` as retail's `logPrint` renders a vector.
 fn vectors(line: &str) -> Vec<[f32; 3]> {
@@ -252,17 +246,10 @@ fn linked_entities_follow_their_parents_like_retail() {
     let mut bad = Vec::new();
     // The link itself moves nothing: the pose after the call is the one
     // before it.
-    for key in ["linked", "linked_pl"] {
-        let (r, o) = (&retail.once[key], &ours.once[key]);
-        let d = diff(&vectors(r), &vectors(o));
-        if report() {
-            println!("{key}: retail {r} ours {o}");
-        }
-        if d > TOL && key == "linked" {
-            bad.push(format!("{key}: retail {r} ours {o}"));
-        }
+    let (r, o) = (&retail.once["linked"], &ours.once["linked"]);
+    if diff(&vectors(r), &vectors(o)) > TOL {
+        bad.push(format!("linked: retail {r} ours {o}"));
     }
-    let mut tag_worst = 0.0f32;
     for (phase, rows) in &retail.rows {
         let o = ours
             .rows
@@ -281,9 +268,7 @@ fn linked_entities_follow_their_parents_like_retail() {
             };
             let d = match tagged {
                 Some(i) => {
-                    let t = diff(&rv[i..i + 1], &ov[i..i + 1]);
-                    tag_worst = tag_worst.max(t);
-                    if t > TAG_TOL {
+                    if diff(&rv[i..i + 1], &ov[i..i + 1]) > TAG_TOL {
                         bad.push(format!(
                             "{phase} {k} tag: retail {:?} ours {:?}",
                             rv[i], ov[i]
@@ -314,16 +299,10 @@ fn linked_entities_follow_their_parents_like_retail() {
                 }
                 None => diff(rv, ov),
             };
-            if report() {
-                println!("{phase} {k} {rk} retail {rv:?}\n{phase} {k} {rk} ours   {ov:?}");
-            }
             if d > TOL {
                 bad.push(format!("{phase} {k}: retail {rv:?} ours {ov:?}"));
             }
         }
-    }
-    if report() {
-        println!("worst tag origin {tag_worst}");
     }
     assert!(
         bad.is_empty(),
@@ -396,9 +375,6 @@ fn the_linked_model_goes_out_interpolated_at_the_frames_pose() {
         };
         seen += 1;
         let d = (pos.base - glam::Vec3::from(v[0])).abs().max_element();
-        if report() {
-            println!("wire {st} retail {:?} ours {:?}", v[0], pos.base);
-        }
         // The wire's one decimal.
         if pos.tr_type != tr_pos || apos.tr_type != tr_pos || d > 0.05 + TOL {
             bad.push(format!("{st}: retail {line}\nours {pos:?} {apos:?}"));
@@ -467,9 +443,6 @@ fn enable_link_to_turrets_tags_and_items_follow_retail() {
             } else {
                 diff(rv, ov)
             };
-            if report() {
-                println!("{phase} {k} {rk} retail {rv:?}\n{phase} {k} {rk} ours   {ov:?}");
-            }
             if d > TOL2 {
                 bad.push(format!("{phase} {k}: retail {rv:?} ours {ov:?}"));
             }
@@ -477,9 +450,6 @@ fn enable_link_to_turrets_tags_and_items_follow_retail() {
     }
     let rn = notifies(retail_text.lines(), &retail.starts);
     let on = notifies(run.log.iter().map(String::as_str), &ours.starts);
-    if report() {
-        println!("notifies retail {rn:?}\nnotifies ours   {on:?}");
-    }
     if rn != on {
         bad.push(format!("notifies: retail {rn:?} ours {on:?}"));
     }
@@ -551,9 +521,6 @@ fn the_linked_turret_and_item_go_out_like_retail() {
                 .abs()
                 .max_element()
                 .max((apos.base - glam::Vec3::from(v[2])).abs().max_element());
-            if report() {
-                println!("wire {name} {st} retail {line}\nwire {name} ours {pos:?} {apos:?}");
-            }
             if pos.tr_type != pos_type || apos.tr_type != apos_type || d > 0.11 {
                 bad.push(format!("{name} {st}: retail {line}\nours {pos:?} {apos:?}"));
             }
@@ -650,9 +617,6 @@ fn touch_multi_spends_a_trigger_like_retail() {
     let retail_text = std::fs::read_to_string(SERVER3).unwrap();
     let retail = trigwait(retail_text.lines());
     let ours = trigwait(run.log.iter().map(String::as_str));
-    if report() {
-        println!("retail {retail:#?}\nours   {ours:#?}");
-    }
     assert_eq!(retail.0, ours.0, "the triggers");
     assert_eq!(retail.1, ours.1, "isdefined and the count, per frame");
     assert_eq!(retail.2, ours.2, "the notifies");
@@ -689,9 +653,6 @@ fn a_tag_on_an_attached_model_takes_a_link_like_retail() {
             .unwrap_or_else(|| panic!("ours never ran {phase}"));
         assert_eq!(rows.len(), o.len(), "{phase}: sample count");
         for (k, ((_, rv), (_, ov))) in rows.iter().zip(o).enumerate() {
-            if report() {
-                println!("{phase} {k} retail {rv:?}\n{phase} {k} ours   {ov:?}");
-            }
             // The children sit on the hand's chain at its bind records'
             // pose, retail's to the print (movers doc 16.5): two prints differ by 0.01 or not at all.
             let origins =
@@ -792,9 +753,6 @@ fn exact_linkattach(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
             .unwrap_or_else(|| panic!("ours never ran {phase}"));
         assert_eq!(rows.len(), o.len(), "{phase}: sample count");
         for (k, (rv, ov)) in rows.iter().zip(o).enumerate() {
-            if report() {
-                println!("{phase} {k} retail {rv:?}\n{phase} {k} ours   {ov:?}");
-            }
             let same = rv
                 .iter()
                 .flatten()

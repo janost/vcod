@@ -6,9 +6,7 @@
 //! MGs, and records the events its own snapshots carry
 //! (docs/research/coduo-vehicles.md 14, `vehicle_fire_ab`).
 //!
-//! `VEHFIRE_REPORT=1` prints both sides' events and our probe's log lines,
-//! `VEHFIRE_ENTS=1` every non-body entity per snapshot. Needs `COD_DIR` at a UO
-//! install; without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 use vcod_common::net::Msec;
@@ -31,50 +29,6 @@ struct Seen {
     ev: GameEvent,
 }
 
-fn report(side: &str, seen: &[Seen]) {
-    if std::env::var_os("VEHFIRE_REPORT").is_none() {
-        return;
-    }
-    for s in seen {
-        let e = &s.ev;
-        println!(
-            "{side} t {} ev {:#x} on {} eType {} parm {} weapon {} scale {} surf {} eFlags {:#x} pos {:?}",
-            s.t,
-            e.event,
-            e.entity_num,
-            e.e_type,
-            e.parm,
-            e.weapon,
-            e.scale,
-            e.surf_type,
-            e.eflags,
-            e.pos.map(|v| v.round() as i32),
-        );
-    }
-}
-
-/// `VEHFIRE_ENTS=1`: every entity a snapshot carries but bodies, sound
-/// blends and vehicles.
-fn dump_ents(side: &str, s: &vcod_common::net::snapshot::Snapshot, p: &Cod1Wire) {
-    if std::env::var_os("VEHFIRE_ENTS").is_none() {
-        return;
-    }
-    for (n, e) in &s.entities {
-        let t = e.field_i32(p, "eType");
-        if !matches!(t, 1 | 3 | 8 | 9 | 12) {
-            eprintln!(
-                "{side} t {} ent {n} eType {t} pos {:?} tr {} {} seq {} ev {:?}",
-                s.server_time,
-                e.origin(p).map(|v| v.round() as i32),
-                e.field_i32(p, "pos.trType"),
-                e.field_i32(p, "pos.trTime"),
-                e.field_i32(p, "eventSequence"),
-                [0, 1, 2, 3].map(|k| e.field_i32(p, &format!("events[{k}]"))),
-            );
-        }
-    }
-}
-
 /// The retail capture's events in 1.1's numbering.
 fn retail(tag: &str) -> Vec<Seen> {
     let p = &PROTOCOL_V22;
@@ -86,7 +40,6 @@ fn retail(tag: &str) -> Vec<Seen> {
     let mut tracker = EventTracker::new();
     let mut out = Vec::new();
     for f in &frames {
-        dump_ents("retail", &f.snapshot, p);
         for ev in tracker.drain(&f.snapshot, p) {
             out.push(Seen {
                 t: f.snapshot.server_time.raw(),
@@ -189,18 +142,12 @@ fn ours(pitch: f32, secs: i64) -> Vec<Seen> {
                 seated_at = Some(i);
                 seat_yaw = Some(s.ps.viewangles(p)[1]);
             }
-            dump_ents("ours", s, p);
             for ev in tracker.drain(s, p) {
                 out.push(Seen {
                     t: s.server_time.raw(),
                     ev,
                 });
             }
-        }
-    }
-    if std::env::var_os("VEHFIRE_REPORT").is_some() {
-        for l in sv.script_log().iter().filter(|l| l.contains("PROBE")) {
-            print!("ours log {l}");
         }
     }
     assert!(seated_at.is_some(), "never got into the tank");
@@ -238,8 +185,6 @@ fn the_tank_shell_explodes_as_on_uo() {
     let p = &PROTOCOL_V22;
     let retail = retail("tank");
     let ours = ours_run();
-    report("retail", &retail);
-    report("ours", ours);
     let gun = vcod_server::defs::UO
         .weapon_index("panzeriv_turret_mp")
         .unwrap() as i32;

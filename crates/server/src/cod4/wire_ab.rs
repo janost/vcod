@@ -191,15 +191,6 @@ fn diffs(pairs: &[(&str, &Side, &Side)]) -> Vec<String> {
                 .collect()
         };
         let (rc, oc) = (cut(&r.commands), cut(&o.commands));
-        if std::env::var_os("COD4_WIRE_CMDS").is_some() {
-            for i in 0..rc.len().max(oc.len()) {
-                eprintln!(
-                    "{tag} {i:3} {:60} | {:?}",
-                    format!("{:?}", rc.get(i)),
-                    oc.get(i)
-                );
-            }
-        }
         for i in 0..rc.len().max(oc.len()) {
             if rc.get(i) != oc.get(i) {
                 out.push(format!(
@@ -310,19 +301,6 @@ fn a_join_on_war_matches_retail() {
     }
     let (o_spec, o_walk) = (side(&probes[1].lines), side(&probes[2].lines));
     let mut all = diffs(&[("spec", &r_spec, &o_spec), ("walker", &r_walk, &o_walk)]);
-    if std::env::var_os("COD4_WIRE_REPORT").is_some() {
-        for (tag, r, o) in [("spec", &r_spec, &o_spec), ("walker", &r_walk, &o_walk)] {
-            let first = |s: &Side| s.snaps.first().map(|f| f.server_time);
-            eprintln!(
-                "{tag} first snapshot: ours {:?} retail {:?}",
-                first(o),
-                first(r)
-            );
-        }
-        for d in &all {
-            eprintln!("{d}");
-        }
-    }
     // A row no difference matches is a gap closed: it goes.
     let unused: Vec<&str> = GAPS
         .iter()
@@ -431,7 +409,6 @@ fn walk_row(r: &Snapshot, o: &Snapshot) -> Vec<(String, u32, u32)> {
 /// of the same server time, word for word: the playerstate pmove writes
 /// and the teammate's origin and yaw. Ours never resyncs to retail, so a word off
 /// once may stay off; [`WALK_GAPS`] names each word's rows.
-/// `COD4_WALK_REPORT=1` prints every wrong row.
 #[test]
 fn the_walk_replays_on_ours_as_on_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -442,7 +419,6 @@ fn the_walk_replays_on_ours_as_on_retail() {
     let (probes, aborts) = ours(&install, &cs0);
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
     let o_walk = side(&probes[2].lines);
-    let report = std::env::var_os("COD4_WALK_REPORT").is_some();
     let mut rows = 0;
     let mut exact = 0;
     let mut close = 0;
@@ -477,21 +453,8 @@ fn the_walk_replays_on_ours_as_on_retail() {
         if float_only && err <= WALK_MAX_ERROR {
             close += 1;
         }
-        if report {
-            let words: Vec<String> = d
-                .iter()
-                .map(|(n, a, b)| format!("{n} {a:#x} vs {b:#x}"))
-                .collect();
-            eprintln!("  {}: {}", r.server_time, words.join(", "));
-        }
         for (n, a, b) in d {
-            let e = fields.entry(n).or_insert_with(|| {
-                (
-                    0,
-                    format!("first at {}: ours {a:#x} retail {b:#x}", r.server_time),
-                )
-            });
-            e.0 += 1;
+            count(&mut fields, n, r, a, b);
         }
     }
     eprintln!(
@@ -507,7 +470,7 @@ fn the_walk_replays_on_ours_as_on_retail() {
             gap.map_or("not a gap", |g| g.2)
         );
         if gap.map(|g| g.1) != Some(*count) {
-            unexplained.push(format!("{n}: {count} rows"));
+            unexplained.push(format!("{n}: {count} rows, {first}"));
         }
     }
     for g in WALK_GAPS {
@@ -519,7 +482,7 @@ fn the_walk_replays_on_ours_as_on_retail() {
     let (r_spec, o_spec) = (side(&retail("spec")), side(&probes[1].lines));
     let body = |s: &Snapshot| s.entities.iter().find(|e| e.number() == 2).copied();
     let (mut bodies, mut body_exact) = (0, 0);
-    let mut body_words: BTreeMap<String, usize> = BTreeMap::new();
+    let mut body_words: BTreeMap<String, (usize, String)> = BTreeMap::new();
     for r in r_spec
         .snaps
         .iter()
@@ -533,29 +496,18 @@ fn the_walk_replays_on_ours_as_on_retail() {
             continue;
         };
         bodies += 1;
-        let mut same = true;
-        for f in vcod_cod4::net::delta::EntityState::table(1) {
-            if a.0[f.word()] != b.0[f.word()] {
-                same = false;
-                *body_words.entry(f.name.to_string()).or_default() += 1;
-                if report && f.name == "lerp.apos.trBase[1]" {
-                    let yaw = |e: &EntityState| f32::from_bits(e.0[f.word()]);
-                    eprintln!(
-                        "  body yaw {}: ours {} retail {}",
-                        r.server_time,
-                        yaw(&a),
-                        yaw(&b)
-                    );
-                }
-            }
+        let d = entity_diff(&a, &b);
+        body_exact += usize::from(d.is_empty());
+        for (n, x, y) in d {
+            count(&mut body_words, n.into(), r, x, y);
         }
-        body_exact += usize::from(same);
     }
     // The spectator's own playerstate while it floats (stock
     // `scr_game_spectatetype` 1: `ps.speed` 0, VERIFIED live). Its cmds are
     // the in-process probe's, not the capture's, so `commandTime` is not
     // compared.
-    let (mut floats, mut float_exact) = (0, 0);
+    let mut floats = 0;
+    let mut float_off = Vec::new();
     for r in r_spec.snaps.iter().filter(|s| {
         (WALKER_SPAWN_MS..RUN_MS).contains(&s.server_time.raw()) && s.ps.get("clientNum") == Some(1)
     }) {
@@ -567,25 +519,26 @@ fn the_walk_replays_on_ours_as_on_retail() {
             .into_iter()
             .filter(|(n, _, _)| !n.starts_with("mate") && n != "commandTime")
             .collect();
-        if d.is_empty() {
-            float_exact += 1;
-        } else if report {
-            eprintln!("  spec {}: {d:x?}", r.server_time);
+        if !d.is_empty() {
+            float_off.push(format!("{}: {d:x?}", r.server_time));
         }
     }
-    eprintln!("spectator: {float_exact} of {floats} rows exact");
-    if float_exact != floats {
-        unexplained.push(format!("spectator: {} rows wrong", floats - float_exact));
+    eprintln!("spectator: {} of {floats} rows off", float_off.len());
+    if let Some(first) = float_off.first() {
+        unexplained.push(format!(
+            "spectator: {} rows, first (word, ours, retail) at {first}",
+            float_off.len()
+        ));
     }
     eprintln!("walker's body to the spectator: {body_exact} of {bodies} exact");
-    for (n, c) in &body_words {
+    for (n, (c, first)) in &body_words {
         let gap = BODY_GAPS.iter().find(|g| g.0 == n);
         eprintln!(
             "  body {n}: {c} rows ({})",
             gap.map_or("not a gap", |g| g.2)
         );
         if gap.map(|g| g.1) != Some(*c) {
-            unexplained.push(format!("body {n}: {c} rows"));
+            unexplained.push(format!("body {n}: {c} rows, {first}"));
         }
     }
     for g in BODY_GAPS {
@@ -603,6 +556,12 @@ fn the_walk_replays_on_ours_as_on_retail() {
     assert!(unexplained.is_empty(), "{}", unexplained.join("\n"));
 }
 
+/// Counts a differing word's row, with the first one's two values.
+fn count(words: &mut BTreeMap<String, (usize, String)>, n: String, r: &Snapshot, a: u32, b: u32) {
+    let first = || format!("first at {}: ours {a:#x} retail {b:#x}", r.server_time);
+    words.entry(n).or_insert_with(|| (0, first())).0 += 1;
+}
+
 /// The words of an entity's table, by name, where `a` and `b` differ.
 fn entity_diff(a: &EntityState, b: &EntityState) -> Vec<(&'static str, u32, u32)> {
     EntityState::table(b.etype())
@@ -617,7 +576,6 @@ fn entity_diff(a: &EntityState, b: &EntityState) -> Vec<(&'static str, u32, u32)
 /// event entity (`ET_GENERAL` with `EV_GRENADE_EXPLODE`) and the script's
 /// earthquake (17 + 61), each by type, word for word but the entity number
 /// (cod4-combat.md 10); what differs is [`FRAG_GAPS`].
-/// `COD4_FRAG_REPORT=1` prints every row.
 #[test]
 fn the_frag_flies_on_ours_as_on_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -628,7 +586,6 @@ fn the_frag_flies_on_ours_as_on_retail() {
     let (probes, aborts) = ours(&install, &cs0);
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
     let o_walk = side(&probes[2].lines);
-    let report = std::env::var_os("COD4_FRAG_REPORT").is_some();
     type Is = fn(&EntityState) -> bool;
     let kinds: [(&str, Is); 3] = [
         ("missile", |e| e.etype() == 4),
@@ -643,7 +600,7 @@ fn the_frag_flies_on_ours_as_on_retail() {
         }),
         ("quake", |e| e.etype() == 17 + 61),
     ];
-    let mut words: BTreeMap<String, usize> = BTreeMap::new();
+    let mut words: BTreeMap<String, (usize, String)> = BTreeMap::new();
     let mut rows: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     for r in r_walk
         .snaps
@@ -666,28 +623,14 @@ fn the_frag_flies_on_ours_as_on_retail() {
                     if d.is_empty() {
                         e.1 += 1;
                     }
-                    if report && !d.is_empty() {
-                        let f: Vec<String> = d
-                            .iter()
-                            .map(|(n, x, y)| format!("{n} {x:#x} vs {y:#x}"))
-                            .collect();
-                        eprintln!("  {kind} {}: {}", r.server_time, f.join(", "));
-                    }
-                    for (n, _, _) in d {
-                        *words.entry(format!("{kind} {n}")).or_default() += 1;
+                    for (n, x, y) in d {
+                        count(&mut words, format!("{kind} {n}"), r, x, y);
                     }
                 }
                 (a, b) => {
                     e.0 += 1;
-                    if report {
-                        eprintln!(
-                            "  {kind} {}: ours {} retail {}",
-                            r.server_time,
-                            a.is_some(),
-                            b.is_some()
-                        );
-                    }
-                    *words.entry(format!("{kind} present")).or_default() += 1;
+                    let (a, b) = (a.is_some().into(), b.is_some().into());
+                    count(&mut words, format!("{kind} present"), r, a, b);
                 }
             }
         }
@@ -696,11 +639,11 @@ fn the_frag_flies_on_ours_as_on_retail() {
         eprintln!("{k}: {exact} of {n} rows exact");
     }
     let mut unexplained = Vec::new();
-    for (n, c) in &words {
+    for (n, (c, first)) in &words {
         let gap = FRAG_GAPS.iter().find(|g| g.0 == n);
         eprintln!("  {n}: {c} rows ({})", gap.map_or("not a gap", |g| g.2));
         if gap.map(|g| g.1) != Some(*c) {
-            unexplained.push(format!("{n}: {c} rows"));
+            unexplained.push(format!("{n}: {c} rows, {first}"));
         }
     }
     for g in FRAG_GAPS {

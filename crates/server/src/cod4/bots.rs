@@ -1409,18 +1409,6 @@ mod tests {
             sv.tick_frames(now, 1);
             sv.take_outgoing();
             let level = sv.game.level.as_mut().unwrap();
-            if std::env::var("OBJ_TRACE").is_ok() && tick % 20 == 0 {
-                let o = level.objectives();
-                eprintln!("tick {tick}: {o:?}");
-                for s in 0..bots {
-                    if let Some(ps) = level.pm_state(s) {
-                        eprintln!(
-                            "  {s} at {:?} pm {} w {} ws {}",
-                            ps.origin, ps.pm_type, ps.weapon, ps.weapon_state
-                        );
-                    }
-                }
-            }
             if level.objectives().is_some_and(|o| done(&o, level)) {
                 return Some(Some(tick));
             }

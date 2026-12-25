@@ -13,8 +13,6 @@
 //! `docs/research/cod11-movers.md`, sections 11 to 14, is what the run
 //! measured.
 //!
-//! `RIDE_REPORT=1` prints every compared row.
-//!
 //! Needs `COD_DIR`; without the paks the test returns early.
 
 use crate::common;
@@ -39,10 +37,6 @@ const TOL: f32 = 0.006;
 
 /// The `RIDE` line's three decimals.
 const WIRE_TOL: f32 = 0.0006;
-
-fn report() -> bool {
-    std::env::var("RIDE_REPORT").is_ok_and(|v| v == "1")
-}
 
 /// `(x, y, z)` as retail's `logPrint` renders a vector.
 fn vectors(line: &str) -> Vec<[f32; 3]> {
@@ -322,12 +316,6 @@ fn a_brush_model_mover_carries_and_pushes_players_like_retail() {
         assert_eq!(r.frames.len(), o.frames.len(), "{name}: sample count");
         for (k, (rf, of)) in r.frames.iter().zip(&o.frames).enumerate() {
             let mover = diff(rf[1], of[1]).max(diff(rf[2], of[2]));
-            if report() {
-                println!(
-                    "{name} {k} player {:?} {:?} mover {:?} {:?}",
-                    rf[0], of[0], rf[1], of[1]
-                );
-            }
             if diff(rf[0], of[0]) > TOL {
                 bad.push(format!(
                     "{name} frame {k}: player retail {:?} ours {:?}",
@@ -353,9 +341,6 @@ fn a_brush_model_mover_carries_and_pushes_players_like_retail() {
             ) else {
                 continue;
             };
-            if report() {
-                println!("{name} {k} wire {rw:?} {ow:?}");
-            }
             if diff(*rw, *ow) > WIRE_TOL {
                 bad.push(format!("{name} snapshot {k}: retail {rw:?} ours {ow:?}"));
             }
@@ -538,9 +523,6 @@ fn a_brush_model_mover_goes_on_the_wire_like_retail() {
             .max_by_key(|(_, s)| **s)
             .map_or("", |(p, _)| p.as_str());
         let r = retail.at(t);
-        if report() {
-            println!("slab {phase} {t} retail {r:?} ours {o:?}");
-        }
         compared += 1;
         let row = match (r, o) {
             (None, None) => None,
@@ -714,9 +696,6 @@ fn a_blocked_slab_moves_on_a_frame_without_a_cmd_like_retail() {
     let mut bad = Vec::new();
     for (phase, t, player, slab) in &retail.frames {
         let o = ours.frames.iter().find(|f| f.1 == *t);
-        if report() {
-            println!("{phase} {t}: retail {player:?} {slab:?} ours {o:?}");
-        }
         let row = match o {
             Some((p, _, op, os))
                 if p == phase && diff(*player, *op).max(diff(*slab, *os)) < TOL =>
@@ -784,7 +763,7 @@ const MOVERREADS_15: &str = "tests/fixtures/movers/mp_carentan-dm-moverreads-1.5
 /// Mover script reads (movers doc 23): `.speed` and `.dmg` after a sine
 /// mover's spawn, `.origin` across a `moveGravity` started on a moving
 /// mover and `.angles` through rotates that cross 0 and 360. Server alone,
-/// every line exact. `MOVERREADS_REPORT=1` prints both sides.
+/// every line exact.
 #[test]
 fn mover_script_reads_match_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -830,7 +809,7 @@ const MOVERRAMP_15: &str = "tests/fixtures/movers/mp_carentan-dm-moverramp-1.5.t
 /// Mover segments to the float's last bit (movers doc 24): ramps on and off
 /// frame boundaries, the chain from one segment into the next, a verb on a
 /// mover mid-segment, `rotateVelocity`'s ramps. Server alone, every line
-/// exact. `MOVERREADS_REPORT=1` prints both sides.
+/// exact.
 #[test]
 fn mover_ramps_match_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -886,14 +865,6 @@ fn mover_reads(
     let ours = rows(sv.script_log().iter().map(String::as_str).collect());
     let text = std::fs::read_to_string(fixture).unwrap();
     let retail = rows(text.lines().collect());
-    if std::env::var("MOVERREADS_REPORT").is_ok_and(|v| v == "1") {
-        for (r, o) in retail.iter().zip(&ours) {
-            println!(
-                "{} retail {r}\n  ours   {o}",
-                if r == o { " " } else { "!" }
-            );
-        }
-    }
     let bad: Vec<String> = retail
         .iter()
         .zip(&ours)
@@ -1075,9 +1046,6 @@ fn a_lifted_brush_model_leaves_and_reenters_the_snapshot_like_retail() {
         (gone, back)
     };
     let ours_changes = presence_changes(&snaps);
-    if report() {
-        println!("retail {retail_snaps:?} ours {ours_changes:?}");
-    }
     let want = offsets(&retail_snaps, &retail.starts);
     assert_eq!(want, (Some(950), Some(7100)), "the fixture's own reading");
     assert_eq!(

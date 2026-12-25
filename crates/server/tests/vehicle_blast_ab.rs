@@ -12,8 +12,7 @@
 //! shooter's snapshots (`*-uo-blasttank.bin` and kin, the explodes).
 //! docs/research/coduo-vehicles.md 13.3, "A blast on a hull".
 //!
-//! `BLAST_REPORT=1` prints both sides. Needs `COD_DIR` at a UO install;
-//! without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -152,58 +151,6 @@ fn is_held(ev: &GameEvent) -> bool {
     is_explode(ev) || ev.event == EV_GRENADE_BOUNCE
 }
 
-/// `BLAST_MISSILES=1`: each missile in a snapshot, its trajectory and
-/// ground, on stderr.
-fn print_missiles(side: &str, s: &vcod_common::net::snapshot::Snapshot) {
-    if std::env::var_os("BLAST_MISSILES").is_none() {
-        return;
-    }
-    let p = &PROTOCOL_V22;
-    for (num, e) in &s.entities {
-        let i = |n: &str| e.field_i32(p, n);
-        let f = |n: &str| e.field_f32(p, n);
-        if i("eType") == 4 {
-            eprintln!(
-                "{side} {} missile {num} tr {} time {} base {:.2} {:.2} {:.2} delta {:.1} {:.1} {:.1} ground {}",
-                s.server_time.raw(),
-                i("pos.trType"),
-                i("pos.trTime"),
-                f("pos.trBase[0]"),
-                f("pos.trBase[1]"),
-                f("pos.trBase[2]"),
-                f("pos.trDelta[0]"),
-                f("pos.trDelta[1]"),
-                f("pos.trDelta[2]"),
-                i("groundEntityNum"),
-            );
-        }
-    }
-}
-
-/// `BLAST_PS=1`: the shooter's playerstate each snapshot, on stderr.
-fn print_ps(side: &str, s: &vcod_common::net::snapshot::Snapshot) {
-    if std::env::var_os("BLAST_PS").is_none() {
-        return;
-    }
-    let p = &PROTOCOL_V22;
-    let i = |n: &str| s.ps.field_i32(p, n);
-    let f = |n: &str| s.ps.field_f32(p, n);
-    eprintln!(
-        "{side} {} ps o {:.3} {:.3} {:.3} v {:.2} {:.2} {:.2} ground {} pmf {:#x} pmt {} ct {}",
-        s.server_time.raw(),
-        f("origin[0]"),
-        f("origin[1]"),
-        f("origin[2]"),
-        f("velocity[0]"),
-        f("velocity[1]"),
-        f("velocity[2]"),
-        i("groundEntityNum"),
-        i("pm_flags"),
-        i("pm_type"),
-        i("commandTime"),
-    );
-}
-
 /// The buttons of a `f "PROBE_IN ..."` command.
 fn direct_input(tokens: &[String]) -> Option<u8> {
     if tokens.first().map(String::as_str) != Some("f") {
@@ -284,8 +231,6 @@ fn ours(c: &Case) -> Option<(Vec<String>, Explodes)> {
             && s.server_time.raw() != seen_time
         {
             seen_time = s.server_time.raw();
-            print_missiles("ours  ", s);
-            print_ps("ours  ", s);
             for ev in tracker.drain(s, p) {
                 if is_held(&ev) {
                     explodes.push((s.server_time.raw(), ev));
@@ -307,8 +252,6 @@ fn retail_explodes(tag: &str) -> Explodes {
     let mut tracker = EventTracker::new();
     let mut out = Vec::new();
     for f in &frames {
-        print_missiles("retail", &f.snapshot);
-        print_ps("retail", &f.snapshot);
         for ev in tracker.drain(&f.snapshot, p) {
             if is_held(&ev) {
                 out.push((f.snapshot.server_time.raw(), ev));
@@ -393,22 +336,6 @@ fn check(c: &Case) {
     };
     let retail: Vec<String> = c.fixture.lines().map(str::to_string).collect();
     let retail_ex = retail_explodes(c.tag);
-    if std::env::var_os("BLAST_REPORT").is_some() {
-        for l in retail.iter().filter(|l| l.starts_with("PROBE")) {
-            eprintln!("retail {l}");
-        }
-        for l in log.iter().filter(|l| l.contains("PROBE")) {
-            eprintln!("ours   {}", l.trim());
-        }
-        for (side, ex) in [("retail", &retail_ex), ("ours  ", &ours_ex)] {
-            for (t, e) in ex {
-                eprintln!(
-                    "{side} t {t} ev {} parm {} surf {} scale {} weapon {} eFlags {:#x} pos {:?}",
-                    e.event, e.parm, e.surf_type, e.scale, e.weapon, e.eflags, e.pos
-                );
-            }
-        }
-    }
     let (point_near, dir_near) = match c.spread {
         true => (SPREAD_POINT_NEAR, SPREAD_DIR_NEAR),
         false => (POINT_NEAR, DIR_NEAR),

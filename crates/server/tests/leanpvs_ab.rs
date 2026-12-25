@@ -5,7 +5,7 @@
 //! direct`); the fixture keeps each change in whether his snapshots carry
 //! the target (docs/research/cod11-combat.md 3.6.1).
 //!
-//! `LPVS_REPORT=1` prints ours' changes. Needs `COD_DIR` at a 1.1 install.
+//! Needs `COD_DIR` at a 1.1 install.
 
 use crate::common;
 use vcod_common::net::Msec;
@@ -162,8 +162,5 @@ fn a_leaning_eye_culls_the_snapshot_as_on_retail() {
         })
         .collect();
     let ours = ours();
-    if std::env::var_os("LPVS_REPORT").is_some() {
-        eprintln!("retail {retail:?}\nours   {ours:?}");
-    }
     assert_eq!(ours, retail, "the target in the watcher's snapshots");
 }

@@ -10,7 +10,7 @@
 //! target at the round's lag time; then it traces the round's line, from
 //! the shooter's eye through the logged point, through the body standing
 //! there. Compared: the rewound origin and the hit
-//! location. Needs `COD2_DIR`. `ANTILAG_REPORT=1` prints every round.
+//! location. Needs `COD2_DIR`.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -204,7 +204,6 @@ fn shooter_eye(side: &super::cod2_combat_ab::Side, t: i32) -> Vec3 {
 
 /// Every round of `rounds` off retail's.
 fn rounds_off(rounds: &[Round]) -> Vec<String> {
-    let report = std::env::var_os("ANTILAG_REPORT").is_some();
     let mut wrong = Vec::new();
     for r in rounds {
         let line = format!(
@@ -216,9 +215,6 @@ fn rounds_off(rounds: &[Round]) -> Vec<String> {
             r.ours.map_or("-".to_string(), |o| o.to_string()),
             r.ours_loc
         );
-        if report {
-            eprintln!("{line}");
-        }
         let origin_off = r
             .ours
             .is_none_or(|o| (o - r.retail).abs().max_element() > ORIGIN_TOLERANCE);

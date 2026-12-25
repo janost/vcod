@@ -9,8 +9,7 @@
 //! with the driver as the attacker and the tank as the inflictor, and the
 //! splash skips what it struck (docs/research/coduo-vehicles.md 13).
 //!
-//! `SHELL_REPORT=1` prints both sides. Needs `COD_DIR` at a UO install;
-//! without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -169,23 +168,6 @@ fn a_shell_strikes_a_vehicle_as_on_uo() {
     let fixture = include_str!("fixtures/vehicles/mp_kharkov-tank-shell-uo.txt");
     let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
     let retail_ex = retail_explodes();
-    if std::env::var_os("SHELL_REPORT").is_some() {
-        for l in log.iter().filter(|l| l.contains("PROBE")) {
-            eprintln!("ours   {}", l.trim());
-        }
-        for (t, e) in &ours_ex {
-            eprintln!(
-                "ours   t {t} ev {} parm {} surf {} scale {} weapon {} eFlags {:#x} pos {:?}",
-                e.event, e.parm, e.surf_type, e.scale, e.weapon, e.eflags, e.pos
-            );
-        }
-        for (t, e) in &retail_ex {
-            eprintln!(
-                "retail t {t} ev {} parm {} surf {} scale {} weapon {} eFlags {:#x} pos {:?}",
-                e.event, e.parm, e.surf_type, e.scale, e.weapon, e.eflags, e.pos
-            );
-        }
-    }
     let order = |log: &[String]| -> Vec<String> {
         log.iter()
             .filter_map(|l| l.trim().strip_prefix("PROBE "))

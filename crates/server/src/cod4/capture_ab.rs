@@ -12,8 +12,6 @@
 //! then compares a window of both clients' snapshots with retail's: the
 //! listed playerstate words and every entity, by number, word for word.
 //! What still differs is the gate's `GAPS`. Needs `COD4_DIR`.
-//!
-//! `CAPTURE_AB_REPORT=1` prints every differing row.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
@@ -425,24 +423,10 @@ fn gap_matches(pattern: &str, row: &str) -> bool {
 }
 
 /// Fails on a script error, a row outside `gaps` ([`gap_matches`]
-/// patterns, each with why) or a gap no row matches;
-/// `CAPTURE_AB_REPORT=1` prints every row.
+/// patterns, each with why) or a gap no row matches.
 fn check(gate: &str, all: &[String], aborts: &[String], gaps: &[(&str, &str)]) {
-    let report = std::env::var_os("CAPTURE_AB_REPORT").is_some();
-    let gap = |d: &str| gaps.iter().find(|(g, _)| gap_matches(g, d));
-    let mut unexplained = Vec::new();
-    for d in all {
-        match gap(d) {
-            Some((_, why)) if report => eprintln!("  {d} (gap: {why})"),
-            Some(_) => {}
-            None => {
-                if report {
-                    eprintln!("  {d}");
-                }
-                unexplained.push(d.clone());
-            }
-        }
-    }
+    let gap = |d: &str| gaps.iter().any(|(g, _)| gap_matches(g, d));
+    let unexplained: Vec<&str> = all.iter().map(String::as_str).filter(|d| !gap(d)).collect();
     eprintln!(
         "{gate}: {} rows differ, {} outside GAPS",
         all.len(),

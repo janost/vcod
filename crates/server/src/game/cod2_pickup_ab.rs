@@ -5,7 +5,7 @@
 //! the mp40 lay, takes the mp40 (`BG_TakePlayerWeapon` empties the hand),
 //! sends `a <mp40>`, and the cmds that then name the mp40 raise it. Each
 //! snapshot's cmds run before its frame, as its `commandTime` says.
-//! Needs `COD2_DIR`. `PICKUP_REPORT=1` prints every snapshot's diff.
+//! Needs `COD2_DIR`.
 
 use std::rc::Rc;
 
@@ -209,7 +209,6 @@ fn replay() -> Option<Replayed> {
         ..c.cmds[ci]
     };
     level.run_frame(first.time);
-    let report = std::env::var_os("PICKUP_REPORT").is_some();
     let mut diffs = Vec::new();
     let mut sent = Vec::new();
     let mut dropped_at = None;
@@ -275,18 +274,6 @@ fn replay() -> Option<Replayed> {
                 ));
             }
         }
-        if report {
-            eprintln!(
-                "{} weapon {} st {} anim {:x} | retail {} st {} anim {:x}",
-                snap.time,
-                i(&ours, "weapon"),
-                i(&ours, "weaponstate"),
-                i(&ours, "weapAnim"),
-                i(retail, "weapon"),
-                i(retail, "weaponstate"),
-                i(retail, "weapAnim"),
-            );
-        }
         if snap.dropped.is_some() && dropped_at.is_none() {
             let kar = level.rt.host.weapon_index("kar98k_mp").unwrap() as u8;
             let id = level
@@ -298,11 +285,6 @@ fn replay() -> Option<Replayed> {
                 .find(|(_, s)| s.index == kar && !s.taken)
                 .map(|(id, _)| id);
             dropped_at = id.map(|id| Vec3::from(level.rt.entity_origin_of(id).unwrap()));
-        }
-    }
-    if report {
-        for d in &diffs {
-            eprintln!("{d}");
         }
     }
     Some((diffs, sent, dropped_at))

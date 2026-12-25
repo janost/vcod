@@ -18,8 +18,6 @@
 //! third: a helicopter with no goal and its gun on a still body;
 //! `helicopter_yaw_matches_retail` a fourth: goal yaws and `setLookAtEnt`.
 //! Needs `COD4_DIR`.
-//!
-//! `HARDPOINT_AB_REPORT=1` prints both runs' rows.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
@@ -82,16 +80,6 @@ fn value(e: &EntityState, name: &str) -> Option<f32> {
     } else {
         w as f32
     })
-}
-
-/// An entity's non-zero fields by its type's table.
-fn nonzero(e: &EntityState) -> String {
-    EntityState::table(e.etype())
-        .iter()
-        .filter(|f| e.0[f.word()] != 0)
-        .map(|f| format!("{}={:#x}", f.name, e.0[f.word()]))
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 /// Each vehicle of the run by its spawn order within its type (planes 0
@@ -180,21 +168,12 @@ fn ours(
 /// The largest difference of each [`FIELDS`] field between retail's
 /// vehicles and ours at the same time past spawn, the rows ours lacks and
 /// every row whose words differ.
-fn compare(rt: &Tracks, ot: &Tracks, report: bool) -> (Vec<String>, Vec<String>) {
+fn compare(rt: &Tracks, ot: &Tracks) -> (Vec<String>, Vec<String>) {
     assert_eq!(
         rt.keys().collect::<Vec<_>>(),
         ot.keys().collect::<Vec<_>>(),
         "the vehicles"
     );
-    if report {
-        for (key, rows) in rt {
-            for (tag, rows) in [("retail", rows), ("ours", &ot[key])] {
-                for (t, e) in rows.iter().filter(|(t, _)| [0, 50, 3000].contains(t)) {
-                    eprintln!("{tag} {key:?} +{t}: {}", nonzero(e));
-                }
-            }
-        }
-    }
     let mut worst: BTreeMap<&str, (f32, String)> = BTreeMap::new();
     let mut missing = Vec::new();
     let mut unexplained = Vec::new();
@@ -219,9 +198,6 @@ fn compare(rt: &Tracks, ot: &Tracks, report: bool) -> (Vec<String>, Vec<String>)
                     (a - b).abs()
                 }
                 .max(f32::MIN_POSITIVE);
-                if report {
-                    eprintln!("{key:?} +{t} {name}: retail {a} ours {b}");
-                }
                 unexplained.push(format!("{key:?} +{t} {name}: retail {a} ours {b}"));
                 let w = worst.entry(name).or_insert((0.0, String::new()));
                 if d > w.0 {
@@ -246,8 +222,7 @@ fn hardpoint_flights_match_retail() {
     let r = side(&retail("hardpoint"));
     let (o, aborts) = ours(&install, &r, &GSC, SEED);
     assert!(aborts.is_empty(), "{aborts:?}");
-    let report = std::env::var_os("HARDPOINT_AB_REPORT").is_some();
-    let (missing, unexplained) = compare(&tracks(&r), &tracks(&o), report);
+    let (missing, unexplained) = compare(&tracks(&r), &tracks(&o));
     assert!(missing.is_empty(), "{missing:?}");
     assert!(unexplained.is_empty(), "{}", unexplained.join("\n"));
 }
@@ -277,14 +252,13 @@ fn helicopter_idle_matches_retail() {
     let r = side(&retail("heli-idle"));
     let (o, aborts) = ours(&install, &r, &IDLE_GSC, SEED);
     assert!(aborts.is_empty(), "{aborts:?}");
-    let report = std::env::var_os("HARDPOINT_AB_REPORT").is_some();
     let (rt, ot) = (tracks(&r), tracks(&o));
     assert!(
         rt.get(&(ET_HELICOPTER, 0))
             .is_some_and(|rows| rows.len() > 100),
         "the capture's helicopter"
     );
-    let (missing, unexplained) = compare(&rt, &ot, report);
+    let (missing, unexplained) = compare(&rt, &ot);
     assert!(missing.is_empty(), "{missing:?}");
     assert!(unexplained.is_empty(), "{}", unexplained.join("\n"));
 }
@@ -311,14 +285,13 @@ fn helicopter_yaw_matches_retail() {
     let r = side(&retail("heli-yaw"));
     let (o, aborts) = ours(&install, &r, &YAW_GSC, SEED);
     assert!(aborts.is_empty(), "{aborts:?}");
-    let report = std::env::var_os("HARDPOINT_AB_REPORT").is_some();
     let (rt, ot) = (tracks(&r), tracks(&o));
     assert!(
         rt.get(&(ET_HELICOPTER, 0))
             .is_some_and(|rows| rows.len() > 700),
         "the capture's helicopter"
     );
-    let (missing, unexplained) = compare(&rt, &ot, report);
+    let (missing, unexplained) = compare(&rt, &ot);
     assert!(missing.is_empty(), "{missing:?}");
     assert!(unexplained.is_empty(), "{}", unexplained.join("\n"));
 }
@@ -378,11 +351,7 @@ fn helicopter_collision_and_pose_match_retail() {
         ol.iter().map(|l| &l.0).collect::<Vec<_>>(),
         "the lines"
     );
-    let report = std::env::var_os("HARDPOINT_AB_REPORT").is_some();
     for ((words, a), (_, b)) in rl.iter().zip(&ol) {
-        if report {
-            eprintln!("{words:?}: retail {a:?} ours {b:?}");
-        }
         assert_eq!(a.len(), b.len(), "{words:?} {a:?} {b:?}");
         // The time and the count are exact; the posed places within the
         // print's last digit, the descent's last place within its float

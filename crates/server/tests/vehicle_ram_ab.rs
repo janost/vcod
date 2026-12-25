@@ -14,9 +14,7 @@
 //! turn in the entity pass, so the model, numbered after it, follows it in
 //! the same frame (coduo-vehicles.md 12, "The think's turn").
 //!
-//! `RAM_REPORT=1` prints both sides' poses, `RAM_DUMP=<path>` writes ours'
-//! PROBE lines. Needs `COD_DIR` at a UO install; without one it returns
-//! early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -177,19 +175,7 @@ fn a_jeep_driven_into_a_tank_shoves_it_as_on_uo() {
     };
     let fixture = include_str!("fixtures/vehicles/mp_kharkov-jeep-ram-uo.txt");
     let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
-    let (ra, oa) = (poses(&retail, "a"), poses(&log, "a"));
     let (rb, ob) = (poses(&retail, "b"), poses(&log, "b"));
-    if let Some(path) = std::env::var_os("RAM_DUMP") {
-        std::fs::write(path, log.join("\n")).expect("write RAM_DUMP");
-    }
-    if std::env::var_os("RAM_REPORT").is_some() {
-        for (r, o) in ra.iter().zip(&oa).step_by(5) {
-            eprintln!("a retail {:?} ours {:?}", r, o);
-        }
-        for (r, o) in rb.iter().zip(&ob).step_by(5) {
-            eprintln!("b retail {:?} ours {:?}", r, o);
-        }
-    }
     let end = |v: &[(i32, [f32; 3], [f32; 3])]| v.last().copied().expect("poses");
     // The tank parked, then shoved: how far it went.
     let moved = |v: &[(i32, [f32; 3], [f32; 3])]| {

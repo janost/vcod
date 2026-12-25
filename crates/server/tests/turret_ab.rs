@@ -2424,9 +2424,6 @@ fn gungrid_gate(
     };
     replay(&mut rig, &cap);
     let log = rig.sv.script_log();
-    if let Some(path) = std::env::var_os("GUNGRID_DUMP") {
-        std::fs::write(path, log.join("\n")).expect("write GUNGRID_DUMP");
-    }
     let rows = gungrid_rows(&cap, script.lines(), log.iter().map(String::as_str));
     assert!(
         script.contains("PROBE gungrid ") && log.iter().any(|l| l.contains("PROBE gungrid ")),

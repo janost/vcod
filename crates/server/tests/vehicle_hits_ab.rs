@@ -7,8 +7,7 @@
 //! stops the rounds, a jeep takes each through `Scr_Vehicle_DamageScale`
 //! truncated, a tank none.
 //!
-//! `HITS_REPORT=1` prints both logs. Needs `COD_DIR` at a UO install;
-//! without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -152,20 +151,7 @@ fn compare(fixture: &str, ours: &[String]) {
         .filter(|l| l.starts_with("PROBE"))
         .map(str::to_string)
         .collect();
-    if std::env::var("HITS_REPORT").is_ok_and(|v| v == "all") {
-        for l in ours {
-            eprintln!("log    {}", l.trim());
-        }
-    }
     let ours = probe_lines(ours);
-    if std::env::var("HITS_REPORT").is_ok() {
-        for l in &ours {
-            eprintln!("ours   {l}");
-        }
-        for l in &retail {
-            eprintln!("retail {l}");
-        }
-    }
     let (re, rf) = first_trace(&retail);
     let (oe, of) = first_trace(&ours);
     assert_eq!(oe, re, "what bulletTrace stopped on");

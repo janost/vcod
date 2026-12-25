@@ -8,8 +8,6 @@
 //! the same offset from its phase's start. `docs/research/cod11-movers.md`,
 //! section 12, is what the run measured.
 //!
-//! `PUSH_REPORT=1` prints every compared row.
-//!
 //! Needs `COD_DIR`; without the paks the test returns early.
 
 use crate::common;
@@ -54,10 +52,6 @@ const YAW_RESIDUAL_PER_FRAME: f32 = 0.022;
 /// How far `a` may sit from retail at retail level time `t`.
 fn rider_tol(t: i32, push_y: i32) -> f32 {
     TOL + YAW_RESIDUAL_PER_FRAME * ((t - push_y).max(0) / FRAME_MS as i32) as f32
-}
-
-fn report() -> bool {
-    std::env::var("PUSH_REPORT").is_ok_and(|v| v == "1")
 }
 
 /// `(x, y, z)` as retail's `logPrint` renders a vector.
@@ -116,18 +110,6 @@ fn ride_up<'a>(mut lines: impl Iterator<Item = &'a str>) -> i32 {
 
 fn diff(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f32::max)
-}
-
-/// The worst miss per column, across and up: what the tolerances rest on.
-#[derive(Default)]
-struct Worst(BTreeMap<String, (f32, f32)>);
-
-impl Worst {
-    fn see(&mut self, column: &str, a: [f32; 3], b: [f32; 3]) {
-        let w = self.0.entry(column.to_string()).or_default();
-        w.0 = w.0.max((a[0] - b[0]).abs()).max((a[1] - b[1]).abs());
-        w.1 = w.1.max((a[2] - b[2]).abs());
-    }
 }
 
 /// An item entity as one snapshot carried it: its ground and `pos.trBase`.
@@ -194,11 +176,6 @@ fn a_brush_model_mover_pushes_and_carries_items_like_retail() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    if report() {
-        for l in &ours.log {
-            println!("ours {l}");
-        }
-    }
     assert!(
         ours.log.iter().any(|l| l.contains("PROBE done")),
         "the probe never finished on ours"
@@ -219,7 +196,6 @@ fn a_brush_model_mover_pushes_and_carries_items_like_retail() {
         bm(&mut retail_text.lines())
     );
     let mut bad = Vec::new();
-    let mut worst = Worst::default();
     for (name, r) in &retail {
         let o = ours_phases
             .get(name)
@@ -228,12 +204,6 @@ fn a_brush_model_mover_pushes_and_carries_items_like_retail() {
         for (k, (rf, of)) in r.frames.iter().zip(&o.frames).enumerate() {
             let t = r.start.unwrap() + k as i32 * FRAME_MS as i32;
             for (what, i) in [("a", 0), ("b", 1), ("c", 2), ("mover", 3)] {
-                if report() {
-                    println!("{name} {k} {what} retail {:?} ours {:?}", rf[i], of[i]);
-                }
-                if i != 0 {
-                    worst.see(what, rf[i], of[i]);
-                }
                 let ok = match i {
                     0 => diff(rf[i], of[i]) <= rider_tol(t, push_y),
                     _ => within(rf[i], of[i], i != 3),
@@ -277,12 +247,6 @@ fn a_brush_model_mover_pushes_and_carries_items_like_retail() {
             continue;
         };
         compared += 1;
-        if report() {
-            println!("wire {num} t={t} retail {ground} {base:?} ours {og} {ob:?}");
-        }
-        if num != probe_items[0] {
-            worst.see("wire", base, *ob);
-        }
         let ok = if num == probe_items[0] {
             diff(*ob, base) <= rider_tol(t, push_y)
         } else {
@@ -295,11 +259,6 @@ fn a_brush_model_mover_pushes_and_carries_items_like_retail() {
         }
     }
     assert!(compared > 300, "only {compared} item snapshots compared");
-    if report() {
-        for (column, (across, up)) in &worst.0 {
-            println!("worst {column}: across {across} up {up}");
-        }
-    }
     assert!(
         bad.is_empty(),
         "{} rows differ:\n{}",

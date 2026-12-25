@@ -11,8 +11,7 @@
 //! grid and log them with the body's origin, which splits the pose from
 //! the boxes.
 //!
-//! `LH_REPORT=1` prints both logs and each phase's median cell. Needs
-//! `COD_DIR` at a 1.1, 1.5 or UO install.
+//! Needs `COD_DIR` at a 1.1, 1.5 or UO install.
 
 use crate::common;
 
@@ -103,7 +102,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     let pb = common::cmds_inputs(c.fixture, "target");
     // The shooter's `a` select.
     let mut selected: Option<u8> = None;
-    let mut spawned: Vec<&str> = Vec::new();
     let frame = Duration::from_millis(common::FRAME_MS as u64);
     let live = |cl: &NetClient<common::ClientEnd>| {
         cl.snapshots()
@@ -157,24 +155,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
                 now,
                 0x2001,
             ));
-        }
-        if std::env::var_os("LH_REPORT").is_some() {
-            for (name, cl) in [("shooter", ca.as_ref()), ("target", Some(&cb))] {
-                if let Some(cl) = cl
-                    && live(cl)
-                    && !spawned.contains(&name)
-                {
-                    spawned.push(name);
-                    let s = cl.snapshots().newest().unwrap();
-                    let p = cl.protocol();
-                    eprintln!(
-                        "{name} live at {} origin {:?} view {:?}",
-                        s.server_time,
-                        s.ps.origin(p),
-                        s.ps.viewangles(p)
-                    );
-                }
-            }
         }
         let sa = ca.as_mut().and_then(|ca| take(ca, &mut ha, &pa, selected));
         let sb = take(&mut cb, &mut hb, &pb, None);
@@ -365,40 +345,10 @@ fn dirs(lines: &[String]) -> BTreeMap<String, [f32; 3]> {
     out
 }
 
-fn report(retail: &[String], ours: &[String]) {
-    if std::env::var_os("LH_REPORT").is_some() {
-        eprintln!("retail:\n{}\nours:\n{}", retail.join("\n"), ours.join("\n"));
-    }
-}
-
-/// Each phase's median cell distance from retail's, for `LH_REPORT`.
-fn report_cells(
-    rg: &BTreeMap<(String, String, String), Vec<Option<f32>>>,
-    og: &BTreeMap<(String, String, String), Vec<Option<f32>>>,
-) {
-    if std::env::var_os("LH_REPORT").is_none() {
-        return;
-    }
-    let mut per: BTreeMap<&str, Vec<f32>> = BTreeMap::new();
-    for (k, r) in rg {
-        let d = per.entry(&k.0).or_default();
-        for (r, o) in r.iter().zip(&og[k]) {
-            if let (Some(r), Some(o)) = (r, o) {
-                d.push((r - o).abs());
-            }
-        }
-    }
-    for (phase, mut d) in per {
-        d.sort_by(f32::total_cmp);
-        eprintln!("{phase:16} median cell {:.4}", d[d.len() / 2]);
-    }
-}
-
 fn check(fs: vcod_common::pk3::Pk3Fs, c: &Case) {
     let retail = probe_lines(c.fixture.lines());
     let ours = ours(fs, c);
     let ours = probe_lines(ours.iter().map(String::as_str));
-    report(&retail, &ours);
     let site = |l: &[String]| l.iter().find(|l| l.starts_with("PROBE site")).cloned();
     let strip = |s: Option<String>| s.map(|s| s.splitn(4, ' ').nth(3).unwrap().to_string());
     assert_eq!(strip(site(&retail)), strip(site(&ours)), "the pair site");
@@ -432,7 +382,6 @@ fn check(fs: vcod_common::pk3::Pk3Fs, c: &Case) {
         og.keys().collect::<Vec<_>>(),
         "the grid rows"
     );
-    report_cells(&rg, &og);
     for (k, r) in &rg {
         let o = &og[k];
         let off = r.iter().zip(o).any(|(r, o)| match (r, o) {

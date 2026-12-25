@@ -18,9 +18,8 @@
 //! 1.5's and UO's spawn think lies the held prone down along it
 //! (cod15-movement.md 4.2, "The spawn's lie-down").
 //!
-//! `PB_REPORT=1` prints both logs, `PB_TRACE=1` our snapshots,
-//! `PB_FIXTURE=<path>` runs a `probe_rays` gate against another capture. The tests need `COD_DIR` at the install
-//! each names and return early without.
+//! The tests need `COD_DIR` at the install each names and return early
+//! without.
 
 use crate::common;
 
@@ -134,22 +133,6 @@ fn ours(
             body = ["fTorsoHeight", "fTorsoPitch", "fWaistPitch"]
                 .map(|n| f32::from_bits(s.ps.field_i32(cl.protocol(), n) as u32));
             dir = f32::from_bits(s.ps.field_i32(cl.protocol(), "proneDirection") as u32);
-            if std::env::var_os("PB_TRACE").is_some() {
-                let i = |n: &str| s.ps.field_i32(cl.protocol(), n);
-                eprintln!(
-                    "SNAP t={} ct={} pm_time={} lerp={} target={} pm_flags={:#x} view={} dir={dir} body={body:?} z={} legs={} torso={}",
-                    s.server_time,
-                    i("commandTime"),
-                    i("pm_time"),
-                    i("viewHeightLerpTime"),
-                    i("viewHeightTarget"),
-                    i("pm_flags"),
-                    s.ps.viewangles(cl.protocol())[1],
-                    f32::from_bits(i("origin[2]") as u32),
-                    i("legsAnim"),
-                    i("torsoAnim"),
-                );
-            }
         }
         if sv.script_log().iter().any(|l| l.starts_with("PROBE done")) {
             break;
@@ -241,10 +224,6 @@ fn check_spawn(
             ((rd - dir + 180.0).rem_euclid(360.0) - 180.0).abs() <= BODY_NEAR,
             "{spot}: retail's proneDirection {rd}, ours {dir}"
         );
-    }
-    if std::env::var_os("PB_REPORT").is_some() {
-        ours.iter().for_each(|l| eprintln!("ours {l}"));
-        retail.iter().for_each(|l| eprintln!("retail {l}"));
     }
     let rb = retail_body(fixture);
     assert!(
@@ -525,10 +504,6 @@ fn check_rays(
     fixture: &str,
     tol: f32,
 ) {
-    let read = std::env::var("PB_FIXTURE")
-        .ok()
-        .map(|p| std::fs::read_to_string(p).unwrap());
-    let fixture = read.as_deref().unwrap_or(fixture);
     let retail: Vec<String> = fixture
         .lines()
         .filter(|l| l.starts_with("PROBE"))
@@ -538,7 +513,6 @@ fn check_rays(
     let (rf, of) = (ray_frames(&retail), ray_frames(&ours));
     assert_eq!(rf.len(), 2, "{retail:?}");
     assert_eq!(of.len(), rf.len(), "{ours:?}");
-    let report = std::env::var_os("PB_REPORT").is_some();
     let mut off = Vec::new();
     for (f, (r, o)) in rf.iter().zip(&of).enumerate() {
         let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() <= tol);
@@ -576,10 +550,6 @@ fn check_rays(
                 ));
             }
         }
-    }
-    if report {
-        ours.iter().for_each(|l| eprintln!("ours {l}"));
-        off.iter().for_each(|l| eprintln!("{l}"));
     }
     assert!(
         off.is_empty(),

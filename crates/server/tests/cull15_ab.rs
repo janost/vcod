@@ -10,9 +10,9 @@
 //! and exponential fog brings everything back
 //! (docs/research/cod15-protocol-diff.md 15).
 //!
-//! Per step the gate compares every change of the entity list the viewer
-//! was sent, timed from the step's line. `CULL15_REPORT=1` prints both
-//! sides. Needs `COD_DIR` at a 1.5 install; on any other it returns early.
+//! Per step the gate compares every change of the entity list the viewer was
+//! sent, timed from the step's line. Needs `COD_DIR` at a 1.5 install; on any
+//! other it returns early.
 
 use crate::common;
 use vcod_common::net::Msec;
@@ -149,22 +149,13 @@ fn the_15_cull_matches_retail_step_for_step() {
         "steps"
     );
     let (r, o) = (by_step(&rs, &rsn), by_step(&os, &osn));
-    let report = std::env::var_os("CULL15_REPORT").is_some();
-    if report {
-        for name in &names {
-            for (side, run) in [("retail", &r[*name]), ("ours", &o[*name])] {
-                for (dt, e) in run {
-                    println!(
-                        "{name} {side} +{dt}: {}",
-                        e.iter().cloned().collect::<Vec<_>>().join(" ")
-                    );
-                }
-            }
-        }
-    }
     for name in names {
         let (r, o) = (&r[name], &o[name]);
-        assert_eq!(r.len(), o.len(), "{name}: lists in the step");
+        assert_eq!(
+            r.len(),
+            o.len(),
+            "{name}: lists in the step: retail {r:?}, ours {o:?}"
+        );
         for ((rt, a), (ot, b)) in r.iter().zip(o) {
             assert!(
                 a == b,

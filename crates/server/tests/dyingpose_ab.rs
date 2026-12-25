@@ -8,11 +8,8 @@
 //! body"). `client-probes/probe_corpseblast` kills him with his own frag,
 //! in the entity pass, for the corpse's 0x800 clock (5.2).
 //!
-//! `DP_REPORT=1` prints our log, `DP_TRACE=1` our snapshots, `DP_SEED=<n>`
-//! runs another server seed (another death clip), `DP_RETAIL=1` prints the
-//! retail capture's death frames. The 1.1 gates need `COD_DIR` at a 1.1
-//! install, the 1.5 ones at a 1.5 or UO install (its `main/`), the UO ones
-//! at a UO install.
+//! The 1.1 gates need `COD_DIR` at a 1.1 install, the 1.5 ones at a 1.5 or UO
+//! install (its `main/`), the UO ones at a UO install.
 
 use crate::common;
 
@@ -89,20 +86,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, seed: u64) -> (Vec<String>, Option<EntitySt
                 join.on_server_command(&tokens, &mut cl, now);
             }
         }
-        if std::env::var_os("DP_TRACE").is_some()
-            && let Some(s) = cl.snapshots().newest()
-        {
-            let i = |n: &str| s.ps.field_i32(cl.protocol(), n);
-            eprintln!(
-                "SNAP t={} pm_type={} legs={} torso={} view={:?} eflags={:#x}",
-                s.server_time.raw(),
-                i("pm_type"),
-                i("legsAnim"),
-                i("torsoAnim"),
-                s.ps.viewangles(cl.protocol()),
-                i("eFlags"),
-            );
-        }
         if let Some(s) = cl.snapshots().newest()
             && last_snap != Some(s.server_time.raw())
         {
@@ -155,9 +138,6 @@ fn check_timers(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, seed: u64)
             .map(|&(ct, l, t)| (ct + l, ct + t))
             .collect()
     };
-    if std::env::var_os("DP_REPORT").is_some() {
-        eprintln!("retail {retail:?}\nours {ours:?}");
-    }
     let (r0, o0) = (retail[0], ours[0]);
     assert_eq!((o0.1, o0.2), (r0.1, r0.2), "the death snapshot's timers");
     let (re, oe) = (ends(&retail), ends(&ours));
@@ -217,11 +197,7 @@ fn retail_log(fixture: &str) -> Vec<String> {
 /// Every frame's bones within [`POSE_NEAR`] of retail's `fixture`.
 fn check_pose(fs: vcod_common::pk3::Pk3Fs, fixture: &str, seed: u64) {
     let retail = retail_log(fixture);
-    let seed = std::env::var("DP_SEED").map_or(seed, |v| v.parse().unwrap());
     let (ours, _, _) = ours(fs, seed);
-    if std::env::var_os("DP_REPORT").is_some() {
-        ours.iter().for_each(|l| eprintln!("ours {l}"));
-    }
     let (rf, of) = (pose(&retail), pose(&ours));
     assert_eq!(of.len(), rf.len(), "{ours:?}");
     let mut misses = Vec::new();
@@ -244,34 +220,6 @@ fn retail_corpse(p: &Cod1Wire, tag: &str) -> EntityState {
         &format!("net/gamestate-{tag}.bin"),
         &format!("net/snapshots-{tag}.bin"),
     );
-    if std::env::var_os("DP_RETAIL").is_some() {
-        let mut last = None;
-        for f in &frames {
-            let s = &f.snapshot;
-            let i = |n: &str| s.ps.field_i32(p, n);
-            let now = (
-                i("pm_type"),
-                i("legsAnim"),
-                i("torsoAnim"),
-                i("eFlags"),
-                i("legsTimer"),
-                i("torsoTimer"),
-            );
-            if last != Some(now) {
-                eprintln!(
-                    "RETAIL t={} pm_type={} legs={} torso={} eflags={:#x} timers={} {}",
-                    s.server_time.raw(),
-                    now.0,
-                    now.1,
-                    now.2,
-                    now.3,
-                    now.4,
-                    now.5
-                );
-                last = Some(now);
-            }
-        }
-    }
     frames
         .into_iter()
         .find_map(|f| f.snapshot.entities.get(&64).cloned())
@@ -294,13 +242,6 @@ fn check_corpse(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, seed: u64)
         .collect();
     fields.extend(ring.iter().map(String::as_str));
     for name in fields {
-        if std::env::var_os("DP_REPORT").is_some() {
-            eprintln!(
-                "{name}: retail {} ours {}",
-                retail.field_i32(p, name),
-                corpse.field_i32(p, name)
-            );
-        }
         assert_eq!(
             corpse.field_i32(p, name),
             retail.field_i32(p, name),
@@ -502,10 +443,6 @@ fn check_blast(fs: vcod_common::pk3::Pk3Fs, p: &Cod1Wire, tag: &str, fixture: &s
     );
     let retail = corpse_clock(p, frames.iter().map(|f| &f.snapshot));
     let (log, ours) = ours_blast(fs);
-    if std::env::var_os("DP_REPORT").is_some() {
-        log.iter().for_each(|l| eprintln!("ours {l}"));
-        eprintln!("retail {retail:?} ours {ours:?}");
-    }
     // `PROBE killed <time> <n> <mod>`: the callback's clock is the frame
     // the corpse first rides.
     let killed = |log: &[String]| -> i32 {

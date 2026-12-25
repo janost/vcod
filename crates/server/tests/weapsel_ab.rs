@@ -37,10 +37,6 @@ const FIXTURE: &str = "tests/fixtures/playerstate/mp_carentan-dm-weapsel-raise.t
 /// and a ruling in the research doc.
 const GAPS: &[&str] = &[];
 
-fn report() -> bool {
-    std::env::var("WEAPSEL_REPORT").is_ok_and(|v| v == "1")
-}
-
 fn kv(rest: &str) -> std::collections::BTreeMap<&str, &str> {
     rest.split_whitespace()
         .filter_map(|t| t.split_once('='))
@@ -354,21 +350,7 @@ fn the_weapon_selection_matches_retail_on_mp_carentan() {
     let cap = parse(&text);
     let ours = replay(&mut rig, &cap);
     assert_eq!(rig.sv.script_aborts(), Vec::<String>::new());
-    if report() {
-        for (side, s) in [("retail", &cap.retail), ("ours", &ours)] {
-            for (t, what, time) in transitions(s) {
-                println!("{side} t={t} {what} {time:?}");
-            }
-        }
-    }
-    let rows = diff(&cap.retail, &ours);
-    let (gapped, real): (Vec<String>, Vec<String>) = rows
-        .into_iter()
-        .partition(|r| GAPS.iter().any(|g| r.contains(g)));
-    if report() {
-        for r in &gapped {
-            println!("gap: {r}");
-        }
-    }
-    assert!(real.is_empty(), "{}", real.join("\n"));
+    let mut rows = diff(&cap.retail, &ours);
+    rows.retain(|r| !GAPS.iter().any(|g| r.contains(g)));
+    assert!(rows.is_empty(), "{}", rows.join("\n"));
 }

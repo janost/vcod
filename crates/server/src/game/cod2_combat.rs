@@ -1004,27 +1004,6 @@ impl Cod2Level {
         Some(rig.skeleton.model_map(0).iter().map(|&i| mats[i]).collect())
     }
 
-    /// `slot`'s bones as [`Self::body_pose`] poses them, in the model's
-    /// frame, beside the bind pose's.
-    #[cfg(test)]
-    pub(super) fn body_bones(&mut self, slot: usize) -> Vec<(String, Vec3, Vec3)> {
-        let origin = self.players[slot].as_ref().unwrap().ps.origin;
-        let Some(f) = self.body_frame(slot, origin) else {
-            return Vec::new();
-        };
-        let Some((rig, pose, _)) = self.body_pose_at(slot, f, true) else {
-            return Vec::new();
-        };
-        let bind = vcod_common::skeleton::PoseBuffer::new(&rig.skeleton);
-        let (w, b) = (mat_worlds(&pose), bind.bone_worlds(&rig.skeleton));
-        rig.skeleton
-            .bones()
-            .iter()
-            .enumerate()
-            .map(|(i, bone)| (bone.name.clone(), w[i].0, b[i].0))
-            .collect()
-    }
-
     /// The entity with no client a segment meets before `limit`
     /// ([`entity_hit`]); `skip`'s own entity is passed.
     fn entity_contact(

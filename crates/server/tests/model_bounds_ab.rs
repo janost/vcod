@@ -7,7 +7,6 @@
 //! the cow, whose bounds are all 0, never does (docs/research/cod11-combat.md
 //! 2.7). The 1.1d test needs `COD_DIR` at a 1.1 install, the 1.5b and UO
 //! ones at a UO install (its `main/` is 1.5's); each returns early without.
-//! `MB_REPORT=1` prints both logs.
 
 use crate::common;
 
@@ -45,11 +44,6 @@ fn traces(lines: &[String]) -> Vec<(String, bool, f32)> {
 
 fn compare(fixture: &str, log: Vec<String>) {
     let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
-    if std::env::var_os("MB_REPORT").is_some() {
-        for l in &log {
-            eprintln!("ours   {l}");
-        }
-    }
     let (r, o) = (traces(&retail), traces(&log));
     assert_eq!(r.len(), 138);
     assert_eq!(o.len(), r.len(), "{log:?}");

@@ -57,10 +57,6 @@ const FIRST_FG42: [f32; 2] = [468.0, -822.0];
 /// row it excuses and a ruling in the research doc's section 13.
 const GAPS: &[&str] = &[];
 
-fn report() -> bool {
-    std::env::var("PICKUP_REPORT").is_ok_and(|v| v == "1")
-}
-
 fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"))
 }
@@ -727,19 +723,9 @@ fn diff_snapshots(cap: &Capture, ours: &[Sample], rows: &mut Vec<String>) {
     }
 }
 
-fn finish(rows: Vec<String>) {
-    let (gapped, real): (Vec<String>, Vec<String>) = rows
-        .into_iter()
-        .partition(|r| GAPS.iter().any(|g| r.contains(g)));
-    if report() {
-        for r in &gapped {
-            println!("gap: {r}");
-        }
-        for r in &real {
-            println!("{r}");
-        }
-    }
-    assert!(real.is_empty(), "{}", real.join("\n"));
+fn finish(mut rows: Vec<String>) {
+    rows.retain(|r| !GAPS.iter().any(|g| r.contains(g)));
+    assert!(rows.is_empty(), "{}", rows.join("\n"));
 }
 
 #[test]
@@ -757,10 +743,6 @@ fn the_pickups_match_retail_on_mp_carentan() {
         let within = |s: &&Sample| (*a..=*b).contains(&s.t);
         let retail = summarize(cap.retail.iter().filter(within));
         let mine = summarize(ours.iter().filter(within));
-        if report() {
-            println!("[{name}] {a}..{b} retail {retail:?}");
-            println!("[{name}] {a}..{b} ours   {mine:?}");
-        }
         diff_phase(name, &retail, &mine, &mut rows);
     }
     diff_snapshots(&cap, &ours, &mut rows);
@@ -894,9 +876,6 @@ fn the_engine_notifies_match_retail_on_mp_carentan() {
                 .chain(log.iter().map(|(_, l)| l.as_str())),
         ),
     );
-    if report() {
-        println!("other: retail {ro:?} ours {oo:?}");
-    }
     if ro != oo {
         rows.push(format!("other: retail {ro:?} ours {oo:?}"));
     }
@@ -919,10 +898,6 @@ fn the_engine_notifies_match_retail_on_mp_carentan() {
     for (name, _, _) in &cap.phases {
         let empty = BTreeSet::new();
         let (a, b) = (r.get(name).unwrap_or(&empty), o.get(name).unwrap_or(&empty));
-        if report() {
-            println!("[{name}] retail {a:?}");
-            println!("[{name}] ours   {b:?}");
-        }
         for k in a.difference(b) {
             rows.push(format!("[{name}] gsc retail only: {k}"));
         }

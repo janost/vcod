@@ -6,12 +6,12 @@
 //! logs `PROBE spawned` and, a `wait 0.05` past its "spawned" notify,
 //! `PROBE placed`.
 //!
-//! Per spawn the gate compares the pick's `getTime()` with the first
-//! playing snapshot (`pm_type` 0) after a non-playing one, and the placing
-//! with the pick. Retail's client side is the probe's `--save-scripted`
-//! capture (`menuclock-first*.txt`), its log `menuclock-log*.txt`.
-//! `MC_REPORT=1` prints both summaries. Each test runs at its own
-//! install's `COD_DIR`: 1.1, 1.5 (a UO install's `main/` counts) or UO.
+//! Per spawn the gate compares the pick's `getTime()` with the first playing
+//! snapshot (`pm_type` 0) after a non-playing one, and the placing with the
+//! pick. Retail's client side is the probe's `--save-scripted` capture
+//! (`menuclock-first*.txt`), its log `menuclock-log*.txt`. Each test runs at
+//! its own install's `COD_DIR`: 1.1, 1.5 (a UO install's `main/` counts) or
+//! UO.
 
 use crate::common;
 
@@ -123,9 +123,6 @@ fn check(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, log: &str, captu
     let retail = summary(&log, &retail_plays(capture));
     let (our_log, plays) = ours(fs, proto);
     let ours = summary(&our_log, &plays);
-    if std::env::var_os("MC_REPORT").is_some() {
-        eprintln!("retail: {retail:#?}\nours: {ours:#?}");
-    }
     assert_eq!(retail.len(), 6, "retail's three spawns: {retail:#?}");
     assert_eq!(ours, retail, "our log:\n{}", our_log.join("\n"));
 }
