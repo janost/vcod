@@ -100,7 +100,8 @@ impl App {
         // What the mode draws on the 2D layer; the console goes on top.
         let mut hud_quads: Vec<hud::HudQuad> = Vec::new();
         if let Some(l) = &mut self.cod4_loading {
-            hud_quads.extend(l.quads(r.screen_size(), elapsed.as_millis() as i32));
+            let hud = self.session.cod4_front_hud();
+            hud_quads.extend(l.quads(hud, r.screen_size(), elapsed.as_millis() as i32));
         }
         let tick = Tick {
             now,
@@ -128,7 +129,6 @@ impl App {
             Mode::Online { .. } => {
                 self.online_frame(&tick, &mut hud_quads, &mut fatal, &mut demo_over)
             }
-            Mode::Walk { .. } => self.walk_frame(&tick, &mut hud_quads),
         };
         // A drop or a failed load ends the session, not the program:
         // retail falls back to its console and menus.
@@ -183,7 +183,7 @@ impl App {
             frame_digest::view(&frame, vm.as_ref(), !self.session.live());
         }
         if self.shot.is_some() {
-            r.request_capture(screenshot::pre_gamma(self.game, overbright));
+            r.request_capture(screenshot::pre_gamma(self.fs.game(), overbright));
         }
         let t0 = Instant::now();
         r.render(frame, vm);
@@ -197,7 +197,7 @@ impl App {
                 Some(cap) => {
                     let dir = self.gamedir();
                     let map = self.world.as_ref().map(|w| w.name.as_str());
-                    self.shooter.run(self.game, &dir, map, &req, &cap)
+                    self.shooter.run(self.fs.game(), &dir, map, &req, &cap)
                 }
                 None => vec!["^1ERROR: cannot take screenshot".into()],
             };
@@ -318,7 +318,7 @@ impl App {
         r.set_swap_interval(self.shell.cvar_f32("r_swapInterval") as i32 != 0);
         // CoD4's Model Detail sets the rigid pair (iw3mp.exe
         // 0x62a29c; cod4-front-end.md 9); vcod has one LOD scale.
-        let (lod_scale, lod_bias) = if self.game == vcod_common::game::Game::Cod4 {
+        let (lod_scale, lod_bias) = if self.fs.game() == vcod_common::game::Game::Cod4 {
             ("r_lodScaleRigid", "r_lodBiasRigid")
         } else {
             ("r_lodscale", "r_lodbias")
@@ -327,7 +327,7 @@ impl App {
             self.shell.cvar_f32(lod_scale),
             self.shell.cvar_f32(lod_bias),
         );
-        let cod1 = self.game == vcod_common::game::Game::Cod1;
+        let cod1 = self.fs.game() == vcod_common::game::Game::Cod1;
         let f = |n: &str| self.shell.cvar_f32(n);
         r.set_zfar(if cod1 { f("r_zfar") } else { 0.0 });
         r.set_lod_force(if cod1 {
@@ -349,7 +349,7 @@ impl App {
         // CoD4's views project at `r_aspectRatio`'s aspect, the
         // value its last `vid_restart` latched, and its 2D layer
         // places by the same `vidConfig` (camera::Cod4Screen)
-        r.set_view_aspect((self.game == vcod_common::game::Game::Cod4).then(|| {
+        r.set_view_aspect((self.fs.game() == vcod_common::game::Game::Cod4).then(|| {
             let (w, h) = r.screen_size();
             let setting = self.shell.cvar("r_aspectRatio").unwrap_or_default();
             let screen = camera::Cod4Screen::of(
@@ -496,393 +496,6 @@ impl App {
             cull,
         }
         .run(cam, view, fly_fov, hud_quads, &mut self.fx_ms)
-    }
-
-    pub(crate) fn walk_frame(
-        &mut self,
-        tick: &Tick,
-        hud_quads: &mut Vec<hud::HudQuad>,
-    ) -> (renderer::Frame, Option<renderer::VmDraw>) {
-        let Tick {
-            dt,
-            time,
-            cull,
-            aspect,
-            ..
-        } = *tick;
-        let Some(r) = &mut self.renderer else {
-            unreachable!()
-        };
-        let Mode::Walk {
-            world,
-            ps,
-            input,
-            keys,
-            view_weapon,
-            configstrings,
-            weapon_slot,
-            reserve,
-            switch_to,
-            rigs,
-            fire_held,
-            ads_held,
-            ..
-        } = &mut self.mode
-        else {
-            unreachable!()
-        };
-        // Before this frame's fire event spawns, or the
-        // [now-dt, now] integration would move the new tracer
-        // ahead of its muzzle.
-        let fx_t0 = Instant::now();
-        self.fx.step(dt, time, Some(&*world));
-        let chained = self.fx.spawn_chained(&self.fs, time);
-        frame_digest::clocked(|| self.audio.play_fx(&self.fs, chained));
-
-        if let Some(slot) = switch_to.take()
-            && slot != *weapon_slot
-            && slot < WALK_LOADOUT.len()
-        {
-            let name = WALK_LOADOUT[slot];
-            let t0 = Instant::now();
-            match rigs.load(&self.fs, name, None) {
-                Some((models, vw)) => {
-                    let t1 = Instant::now();
-                    r.set_viewmodel(&self.fs, &models);
-                    log::debug!(
-                        "switch to {name}: rig {:.2} ms, upload {:.2} ms",
-                        (t1 - t0).as_secs_f64() * 1e3,
-                        t1.elapsed().as_secs_f64() * 1e3
-                    );
-                    *reserve = vw.as_ref().map_or(0, |w| w.def.start_ammo);
-                    self.viewmodel = models;
-                    *view_weapon = vw;
-                    *weapon_slot = slot;
-                }
-                None => log::warn!(
-                    "weapon {name} failed to load; keeping {}",
-                    WALK_LOADOUT[*weapon_slot]
-                ),
-            }
-        }
-
-        *ads_held = offline_binds::walk(keys, input);
-        *fire_held = keys.held(play::input::Action::Attack);
-        let mw = MoveWorld::bare(world);
-        for ev in pmove::pmove(ps, input, &mw, dt, &[]) {
-            let ev = net::events::GameEvent {
-                event: ev.event,
-                parm: 0,
-                // playerState-ring form: no entity, rides the listener
-                entity_num: u32::MAX,
-                client_num: -1,
-                weapon: 0,
-                surf_type: 0,
-                pos: ps.origin.to_array(),
-                dir: [0.0; 3],
-                scale: 0,
-                other_entity_num: u32::MAX,
-                attacker_entity_num: -1,
-                e_type: 0,
-                eflags: 0,
-            };
-            // A refused stance moves the kept one, as retail's `cl_stance`.
-            if let Some(s) = play::events::forced_stance(&ev, -1, keys.held_stance().is_some()) {
-                keys.stance = s;
-            }
-            self.audio.on_game_event(
-                &self.fs,
-                &ev,
-                configstrings,
-                &HashMap::new(),
-                &HashMap::new(),
-            );
-        }
-        let v = ps.view();
-        let (eye_forward, eye_right, eye_up) = camera::basis(v.yaw, v.pitch);
-        self.audio
-            .set_listener(v.eye, eye_forward, eye_right, eye_up, u32::MAX);
-        let (bone_sets, fov, gun_pose, scope_quads, scoped) =
-            self.walk_weapon(tick, &v, eye_forward);
-        let Some(r) = &mut self.renderer else {
-            unreachable!()
-        };
-        let Mode::Walk {
-            ps,
-            view_weapon,
-            configstrings,
-            weapon_slot,
-            reserve,
-            fire_edge,
-            reload_edge,
-            ..
-        } = &mut self.mode
-        else {
-            unreachable!()
-        };
-        *fire_edge = false;
-        *reload_edge = false;
-
-        *hud_quads = scope_quads;
-        self.audio.step(&HashMap::new(), &HashMap::new(), None);
-        r.set_fx_quads(
-            &self.fs,
-            self.fx.build_quads(v.eye, eye_right, eye_up, time),
-            time,
-        );
-        let clouds = self.fx.clouds(v.eye, eye_right, eye_up, time);
-        let map = self.session.map_name();
-        r.set_fx_clouds(&self.fs, map, &clouds, time);
-        r.set_marks(
-            &self.fs,
-            &self.fx.take_marks(time),
-            &[],
-            time,
-            self.shell.cvar_f32("cg_marks") != 0.0,
-        );
-        r.set_fx_lights(&self.fx.lights(v.eye, time));
-        r.set_fog(
-            net::FogParams::parse(
-                configstrings
-                    .get(net::protocol::CS_FOG_V1)
-                    .map(String::as_str)
-                    .unwrap_or(""),
-            ),
-            time as f32,
-        );
-        self.fx_ms = fx_t0.elapsed().as_secs_f32() * 1000.0;
-        (
-            renderer::Frame {
-                view_proj: camera::view_proj_from(v.eye, v.yaw, v.pitch, 0.0, fov, aspect),
-                eye: v.eye,
-                fwd: camera::basis(v.yaw, v.pitch).0,
-                up: camera::up_hint(v.yaw, v.pitch, 0.0),
-                time,
-                fov_x: fov,
-                cull,
-                hud_lines: vec![format!(
-                    "[{}] {} {} / {}",
-                    *weapon_slot + 1,
-                    WALK_LOADOUT[*weapon_slot],
-                    view_weapon.as_ref().map_or(0, |w| w.state.ammo()),
-                    reserve
-                )],
-            },
-            (!scoped).then(|| renderer::VmDraw {
-                transform: play::view::pose_transform(gun_pose),
-                light_origin: ps.origin + Vec3::Z * ps.view_height(),
-                fov_x: fov,
-                bone_sets,
-            }),
-        )
-    }
-
-    /// The walk mode's view weapon: its state, pose, sway, scope and cues.
-    pub(crate) fn walk_weapon(
-        &mut self,
-        tick: &Tick,
-        v: &pmove::ViewParams,
-        eye_forward: Vec3,
-    ) -> (
-        Vec<Vec<glam::Mat4>>,
-        f32,
-        hud::scope::GunPose,
-        Vec<hud::HudQuad>,
-        bool,
-    ) {
-        let Tick {
-            dt,
-            time,
-            aspect,
-            widescreen,
-            ..
-        } = *tick;
-        let Some(r) = &mut self.renderer else {
-            unreachable!()
-        };
-        let Mode::Walk {
-            world,
-            ps,
-            view_weapon,
-            configstrings,
-            weapon_slot,
-            reserve,
-            fire_edge,
-            fire_held,
-            reload_edge,
-            ads_held,
-            gun_aim,
-            ..
-        } = &mut self.mode
-        else {
-            unreachable!()
-        };
-        let mut bone_sets = Vec::new();
-        let mut fov = camera::view_fov_x(camera::DEFAULT_FOV_DEG, aspect, widescreen);
-        let mut gun_pose = hud::scope::GunPose::default();
-        let mut scope_quads = Vec::new();
-        let mut scoped = false;
-        if let Some(w) = view_weapon {
-            let out = w.state.update(
-                dt,
-                weapon::WeaponInput {
-                    fire: *fire_edge,
-                    fire_held: *fire_held,
-                    ads: *ads_held,
-                    reload: *reload_edge,
-                },
-            );
-            let frame = w
-                .anims
-                .get(&out.anim)
-                .map_or(0.0, |(anim, _)| anim.frame_pos(out.anim_time, out.looping));
-            w.pose(out.ads_frac, *ads_held, out.anim, frame);
-            // two models, hands then gun, in set_viewmodel order
-            bone_sets = (0..2)
-                .map(|m| w.pose.skin_matrices(&w.skeleton, m))
-                .collect();
-            fov = weapon::view_fov_x(
-                cg_fov(&self.shell),
-                Some(&w.def),
-                out.ads_frac,
-                *ads_held,
-                false,
-                false,
-            );
-            fov = camera::view_fov_x(fov, aspect, widescreen);
-            // The walk sight runs outside pmove, so the gun's
-            // sway reads its fraction off a copy.
-            let mut sighted = **ps;
-            sighted.weapon_pos_frac = out.ads_frac;
-            gun_pose = gun_aim
-                .step(
-                    Some(&w.def),
-                    &sighted,
-                    (time * 1000.0) as i32,
-                    Default::default(),
-                )
-                .unwrap_or_default();
-            if hud::scope::overlay_frac(&w.def, out.ads_frac, *ads_held).is_some() {
-                let screen = r.screen_size();
-                let fovs = (fov, camera::fov_y(fov, aspect));
-                let at = hud::scope::gun_point(gun_pose.angles, fovs, screen);
-                let layout = hud::scope::Layout::of(net::protocol::install_protocol(&self.fs));
-                hud::scope::build(&w.def, layout, at, screen, &mut scope_quads);
-                // The gun hides under it, as online.
-                scoped = true;
-            }
-            if let Some(cue) = out.cue {
-                if matches!(
-                    cue,
-                    weapon::WeaponCue::Reload | weapon::WeaponCue::ReloadFromEmpty
-                ) {
-                    let need = w.def.clip_size.saturating_sub(w.state.ammo());
-                    *reserve -= need.min(*reserve);
-                }
-                self.audio.on_game_event(
-                    &self.fs,
-                    &net::events::GameEvent {
-                        event: match cue {
-                            weapon::WeaponCue::Fire => fx::registry::EV_FIRE_WEAPON,
-                            weapon::WeaponCue::LastShot => fx::registry::EV_FIRE_WEAPON_LASTSHOT,
-                            weapon::WeaponCue::Rechamber => fx::registry::EV_RECHAMBER_WEAPON,
-                            weapon::WeaponCue::Reload => fx::registry::EV_RELOAD,
-                            weapon::WeaponCue::ReloadFromEmpty => {
-                                fx::registry::EV_RELOAD_FROM_EMPTY
-                            }
-                            weapon::WeaponCue::Raise => fx::registry::EV_RAISE_WEAPON,
-                        },
-                        parm: 0,
-                        entity_num: u32::MAX,
-                        client_num: -1,
-                        // 1-based CS7 index of the active loadout slot
-                        weapon: *weapon_slot as i32 + 1,
-                        surf_type: 0,
-                        pos: ps.origin.to_array(),
-                        dir: [0.0; 3],
-                        scale: 0,
-                        other_entity_num: u32::MAX,
-                        attacker_entity_num: -1,
-                        e_type: 0,
-                        eflags: 0,
-                    },
-                    configstrings,
-                    &HashMap::new(),
-                    &HashMap::new(),
-                );
-            }
-            if out.fired {
-                /// Q3/CoD bullet trace length.
-                const FIRE_RANGE: f32 = 8192.0;
-                // a point trace against solids only: playerclip-only
-                // geometry stops movement but not bullets
-                let tr = world.shot_trace(v.eye, v.eye + eye_forward * FIRE_RANGE);
-                // A muzzle inside solid returns no normal, which
-                // would build a NaN quad that never leaves the ring.
-                if tr.fraction < 1.0 && !tr.startsolid {
-                    // Same csv resolution as a server-driven hit:
-                    // surfType rides the surface flags' bits 20-24.
-                    let mut muzzles = HashMap::new();
-                    muzzles.insert(
-                        u32::MAX,
-                        (v.eye + eye_forward * 16.0 - Vec3::Z * 2.0, eye_forward),
-                    );
-                    let ctx = fx::registry::ResolveCtx {
-                        brass: &HashMap::new(),
-                        weapons: &[],
-                        eject_brass: false,
-                        configstrings: &[],
-                        cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-                        blood: true,
-                        muzzles: &muzzles,
-                        shot_fallbacks: &HashMap::new(),
-                        weapon_flash: &HashMap::new(),
-                        view_flash: None,
-                        view_body: None,
-                    };
-                    let ev = net::events::GameEvent {
-                        event: fx::registry::EV_BULLET_HIT_SMALL,
-                        parm: net::events::dir_to_byte(tr.normal.to_array()),
-                        entity_num: u32::MAX,
-                        client_num: -1,
-                        weapon: *weapon_slot as i32 + 1,
-                        surf_type: collision::sound_material(tr.surface_flags),
-                        pos: tr.endpos.to_array(),
-                        dir: [0.0; 3],
-                        scale: 0,
-                        other_entity_num: u32::MAX,
-                        attacker_entity_num: -1,
-                        e_type: 0,
-                        eflags: 0,
-                    };
-                    for r in fx::registry::resolve(&ev, &ctx) {
-                        match r {
-                            fx::registry::Resolved::Spawn { path, at, .. } => {
-                                let sounds = self.fx.spawn(&self.fs, &path, at, time);
-                                self.audio.play_fx(&self.fs, sounds);
-                            }
-                            fx::registry::Resolved::Tracer {
-                                muzzle,
-                                impact,
-                                flesh,
-                                heavy,
-                                roll,
-                            } => {
-                                self.fx.spawn_tracer(
-                                    (muzzle, impact),
-                                    flesh,
-                                    (heavy, roll),
-                                    time,
-                                    dt,
-                                );
-                            }
-                            _ => {}
-                        }
-                    }
-                }
-            }
-        }
-        (bone_sets, fov, gun_pose, scope_quads, scoped)
     }
 
     /// The 2D layer over the mode's: the demo line, the menus, the console.

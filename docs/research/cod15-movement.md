@@ -56,7 +56,7 @@ snapshot's decoded playerstate logged. They show, each VERIFIED from the logs:
 - Prone entry on 1.5 sets 0x2000 with `pm_time` 1800 (less the cmd).
 
 `...-turns-1.1.txt` and `...-turns-1.5.txt`: `turns_script`
-(`--probe-turns`) from the same placement facing world yaw 90: a crawl
+(`--probe-turns`, in the client at commit 33aed57a1) from the same placement facing world yaw 90: a crawl
 back until the legs near the kerb, quarter turns each way, a crawl with
 the view swinging, a turn past the yaw cap, then a run, lean runs, a lean
 strafe, a sighted walk and a leaning crouch walk. VERIFIED: 1.5 reads

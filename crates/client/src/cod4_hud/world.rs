@@ -237,13 +237,30 @@ impl Cod4Hud {
         *self.damage.icons()
     }
 
+    /// Whether the view last drawn is under a flashbang's shock (0x53d080)
+    /// and under its weapon's sight overlay (0x53d0d0).
+    pub(super) fn flashed_and_scoped(&self, s: &Cod4Session, now: i32) -> (bool, bool) {
+        let scoped = s.drawn_view.is_some_and(|ps| {
+            let held = |l: &Loaded| {
+                let list = crate::play::cod4::weapon_list(s.gamestate()?);
+                let i = (ps.view_weapon() as usize).checked_sub(1)?;
+                let def = l.weapon_hud.get(list.get(i)?)?;
+                Some(crate::cod4_crosshair::overlay_up(&ps, def))
+            };
+            let l = self.loaded.as_ref().and_then(|l| l.as_ref());
+            l.and_then(|l| held(l)) == Some(true)
+        });
+        let (parms, start, duration) = crate::play::cod4_shock::of_session(s);
+        let flashed = crate::play::cod4_shock::flashbanged(parms.as_ref(), start, duration, now);
+        (flashed, scoped)
+    }
+
     /// The hit direction icons (`cod4_damage`) around the screen's centre
     /// for a view at `yaw`, at drawn time `now`; none under a sight's
     /// overlay or a shellshock's screen blend, or before the zones load.
     pub(crate) fn damage_icons(
         &self,
         s: &Cod4Session,
-        ps: &crate::cod4_viewmodel::ViewPs,
         size: (f32, f32),
         now: i32,
         yaw: f32,
@@ -254,16 +271,7 @@ impl Cod4Hud {
         let Some(tex) = image_of(l, crate::cod4_damage::HIT_DIRECTION) else {
             return Vec::new();
         };
-        let scoped = s
-            .gamestate()
-            .map(crate::play::cod4::weapon_list)
-            .and_then(|list| {
-                let i = (ps.view_weapon() as usize).checked_sub(1)?;
-                l.weapon_hud.get(list.get(i)?)
-            })
-            .is_some_and(|def| crate::cod4_crosshair::overlay_up(ps, def));
-        let (parms, start, duration) = crate::play::cod4_shock::of_session(s);
-        let flashed = crate::play::cod4_shock::flashbanged(parms.as_ref(), start, duration, now);
+        let (flashed, scoped) = self.flashed_and_scoped(s, now);
         let sp = ScreenPlacement::cod4(size.0, size.1);
         self.damage
             .icon_quads(&sp, now, yaw, scoped || flashed, &tex)

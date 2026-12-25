@@ -67,7 +67,7 @@ fn ours(
 /// [`ours`] with `+set`s ahead of the load and, when `message` is given,
 /// the map's worldspawn carrying that `message` key. With `after_map` the
 /// sets run again after the load, ahead of the frames, as `vcod-server`
-/// runs a `--set` placed after the map (`Server::push_set`).
+/// runs a `--set` placed after the map (`Engine::set_again`).
 fn ours_with(
     map: &str,
     gametype: &str,
@@ -94,9 +94,7 @@ fn ours_with(
     sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
     sv.load_scripts(fs).expect("load the scripts");
     if after_map {
-        for (k, v) in sets {
-            sv.push_set(k, v);
-        }
+        sv.set_again(sets);
     }
     sv.drain_console(start);
     for i in 1..=frames {

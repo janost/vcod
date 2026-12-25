@@ -118,7 +118,7 @@ vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype
 
 | Flag | Does |
 |---|---|
-| `--port <n>` | UDP port, default 28960. Binds every interface, or the address in `--set net_ip=<ip>`. |
+| `--port <n>` | UDP port, default 28960; `--set net_port=<n>` does the same, and two that differ are refused. Binds every interface, or the address in `--set net_ip=<ip>`. |
 | `--hostname <name>` | `sv_hostname`, default `vcod`. |
 | `--max-clients <n>` | `sv_maxclients`, default 8, 1 to 64. Bots count: more `--bots` than slots is refused. |
 | `--gametype <gt>` | The script under `maps/mp/gametypes/`. Default `dm` (CoD4 `war`). A name the install has no script for ends the start with the list it has. |
@@ -131,8 +131,9 @@ vcod-server <map> [--port 28960] [--hostname vcod] [--max-clients 8] [--gametype
 | `--vanilla` | See [Install and game](#install-and-game). |
 | `--no-console` | Don't read stdin ([below](#stdin-console)). |
 
-A flag the game does not read is refused at start, as are a bad
-`--set`, more bots than slots and a port in use, all before the level
+A flag the game does not read is refused at start, as are a `--set`
+without a value or whose name is not one word, more bots than slots, a
+port in use and a map the install does not have, all before the level
 loads: `--vanilla` is CoD1 and UO only, `--mod-dir` and
 `--gametype-script` are not read on CoD4, `--script-dir` is CoD4 only,
 `--client-log` is CoD1 and UO only.
@@ -148,7 +149,14 @@ console or rcon, so set `rconPassword` before you need rcon.
 Each `--set` is applied once, before the scripts load. One written after
 the map (`vcod-server mp_carentan --set ...`) runs again once the level
 is up, as retail's `+map x +set ...` does, so it outranks a script's
-load-time `setCvar`. A later level never puts it back.
+load-time `setCvar`. A later level never puts it back. Upper and lower
+case in a name do not matter.
+
+The server warns once the level is up of each `--set` that does nothing:
+a name that no cvar, stock config or script has, with the nearest one that
+exists (`g_pasword`: `g_password`), and a cvar that vcod keeps for queries
+and does not act on. A `set` of the latter from the console or rcon gets
+the same line.
 
 Common ones:
 
@@ -624,7 +632,7 @@ Client:
   at the top left, and Esc's Mute Players menu mutes a player for the
   session. `VCOD_VOICE_INPUT=tone` sends a test tone (below).
 - `vcod <map>` flies a map.
-- A flag that CoD2 does not read (`--walk`, `--list`, `--vanilla`) is
+- A flag that CoD2 does not read (`--list`, `--vanilla`) is
   refused at start.
 
 Server (`vcod-server <map> --game cod2`, or a CoD2 install):
@@ -715,10 +723,8 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
 
 ## Debug and developer modes
 
-- `vcod <map> --walk` (CoD1): an early offline walk mode on the binds,
-  as in a game: move, stance, jump, lean, fire, sight and reload.
-  `weaponslot N` (1-4 by default) picks loadout weapon N of 7 and the
-  weapon cycle (the wheel) steps through them.
+- To walk a map alone, run `vcod-server <map>` and `vcod --connect
+  127.0.0.1`, or use Start New Server.
 - `vcod --net-probe <host[:port]>` is a headless client that joins, prints a
   line a second and writes captures. `vcod --help` documents its modes
   under "Probe flags"; each needs `--net-probe`.

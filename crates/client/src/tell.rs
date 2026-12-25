@@ -33,7 +33,7 @@ impl App {
         };
         let shown = match &self.mode {
             // No menu and no message window: the console has it.
-            Mode::Fly(_) | Mode::Walk { .. } => true,
+            Mode::Fly(_) => true,
             _ if self.joining() => false,
             _ if self.in_game() && !self.ui.players_menu() => self.message_line(&text),
             _ => match self.session.cod4_front_mut() {
@@ -75,7 +75,7 @@ mod tests {
     use super::*;
     use crate::cod2_client::Cod2Client;
     use crate::session::Session;
-    use crate::tests::{app_in_game, bare_app_on};
+    use crate::tests::{app_in_game, bare_app, bare_app_on};
     use vcod_common::game::Game;
     use winit::keyboard::KeyCode;
 
@@ -94,7 +94,7 @@ mod tests {
         ];
         for (game, fs) in fs {
             let Some(fs) = fs else { continue };
-            let mut app = bare_app_on(game, fs);
+            let mut app = bare_app_on(fs);
             if game == Game::Cod2 {
                 app.session = Session::Cod2(Box::new(Cod2Client::new(None)));
             }
@@ -137,7 +137,7 @@ mod tests {
         let Some((front, _, _players)) = crate::cod4_front::tests::front() else {
             return;
         };
-        let mut app = bare_app_on(Game::Cod4, vcod_common::pk3::Pk3Fs::empty());
+        let mut app = bare_app(Game::Cod4);
         app.session = Session::Cod4Menu(Box::new(front));
         app.load_cod4_profile("gone");
         app.show_told();

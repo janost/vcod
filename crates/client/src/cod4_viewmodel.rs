@@ -15,7 +15,7 @@
 //! Hand and Double Tap speed the clips they start (cod4-client-view.md
 //! 4.7).
 
-use glam::{Quat, Vec3};
+use glam::{Mat3, Quat, Vec3};
 use std::collections::HashMap;
 use std::sync::Arc;
 use vcod_cod4::xanimcalc::Parts;
@@ -92,8 +92,10 @@ pub struct ViewPs {
     pub view_height_current: f32,
     pub leanf: f32,
     pub viewmodel_index: u32,
-    /// Pitch, yaw, roll.
+    /// `ps.viewangles`, which the gun hangs on: pitch, yaw, roll.
     pub angles: Vec3,
+    /// The camera's, which it draws in (cod4-client-view.md 17).
+    pub drawn_angles: Vec3,
     pub ammoclip: [i32; 128],
     /// `weaponmodels[]`: each weapon's `gunModel[]` slot, the camo
     /// `giveWeapon` gave it.
@@ -152,6 +154,7 @@ impl Default for ViewPs {
             leanf: 0.0,
             viewmodel_index: 0,
             angles: Vec3::ZERO,
+            drawn_angles: Vec3::ZERO,
             ammoclip: [0; 128],
             weapon_models: [0; 128],
             aim_spread_scale: 0.0,
@@ -1023,7 +1026,7 @@ fn lean_offset(ps: &ViewPs) -> [f32; 3] {
 /// 14), turned into the view's frame.
 fn landing_dip(ps: &ViewPs) -> [f32; 3] {
     let dip = crate::play::cod4_kick::gun_dip(ps.land);
-    let (s, c) = ps.angles.x.to_radians().sin_cos();
+    let (s, c) = ps.drawn_angles.x.to_radians().sin_cos();
     [-s * dip, 0.0 * dip, c * dip]
 }
 
@@ -1337,14 +1340,24 @@ impl Cod4View {
             self.gun.to_ads = true;
         }
         let (offset, angles) = self.gun.place(ps, n, frame_ms);
+        // The gun turns off `ps.viewangles` (0x457256), its place off the
+        // drawn view's axis (0x4551f0).
+        let axes = |a: [f32; 3]| {
+            Mat3::from_cols_array_2d(&vcod_common::pmove::aim::angles_to_axis_msvc(a))
+        };
+        let turned = axes(ps.drawn_angles.to_array()).transpose()
+            * axes(ps.angles.to_array())
+            * axes(angles);
         // `CalculateWeaponPosition_SaveOffsetAngles`: the gun
         // axis's angles become `cg.gunPitch` and `gunYaw` only while a
         // non-overlay sight is up or coming up.
         if n.aim_down_sight && ps.pos_frac != 0.0 && !n.overlay_reticle {
-            out.gun_dir = Some(vcod_common::pmove::aim::angles_to_axis_msvc(angles)[0]);
+            out.gun_dir = Some(turned.x_axis.to_array());
         }
-        let transform =
-            crate::play::view::gun_transform(crate::play::view::view_from_ful(offset), angles);
+        let transform = crate::play::view::axis_transform(
+            crate::play::view::view_from_ful(offset),
+            [turned.x_axis, turned.y_axis, turned.z_axis],
+        );
         let tag = |name: &str| {
             let b = rig.skeleton.bone_index(name)?;
             let (p, q) = *worlds.get(b)?;
@@ -2006,13 +2019,15 @@ mod tests {
                     300..310 => 0.37,
                     _ => 0.0,
                 };
+                let angles = Vec3::new((t * 0.05).sin() * 30.0, t * 1.7 - 180.0, 0.0);
                 let mut ps = ViewPs {
                     pm_type: 0,
                     pos_frac: frac,
                     bob_cycle: (i as u32 * 7) & 0xff,
                     xyspeed: (t * 0.9).min(190.0) * if (200..220).contains(&i) { 0.0 } else { 1.0 },
                     speed: 190.0,
-                    angles: Vec3::new((t * 0.05).sin() * 30.0, t * 1.7 - 180.0, 0.0),
+                    angles,
+                    drawn_angles: angles,
                     ..Default::default()
                 };
                 if (140..170).contains(&i) {

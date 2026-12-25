@@ -150,7 +150,9 @@ impl App {
             allow_download(&self.shell),
             self.fs.vanilla(),
         );
-        *phase = Phase::Loading { loader };
+        *phase = Phase::Loading {
+            loader: Box::new(loader),
+        };
         self.set_title(format!("{} — loading {map}", version_tag()));
         Ok(map)
     }
@@ -790,7 +792,7 @@ mod tests {
         let data = w.finish().unwrap();
         let net = net::NetClient::play_demo(net::UdpTransport::none(), Instant::now(), p, data);
         let fs = Pk3Fs::empty();
-        let mut app = crate::tests::bare_app_on(vcod_common::game::Game::Cod1, fs);
+        let mut app = crate::tests::bare_app_on(fs);
         app.mode = online_mode(net, None, None);
         app
     }

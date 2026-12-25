@@ -113,7 +113,7 @@ GAMETYPE=${GAMETYPE:-dm} BOTS=${BOTS:-12} PORT=${PORT:-28970}
 mkdir -p "$OUT"
 [[ $SESSION == 1 ]] || ip link set lo up
 "$BIN/vcod-server" "${GARGS[@]}" --game-dir "$DIR" --port "$PORT" \
-	--gametype "$GAMETYPE" --max-clients $((BOTS + 2)) --bots "$BOTS" --bots-shoot ${SERVER_ARGS:-} "$MAP" \
+	--gametype "$GAMETYPE" --max-clients $((BOTS + 2)) --bots "$BOTS" ${SERVER_ARGS:-} "$MAP" \
 	> "$OUT/server.log" 2>&1 &
 spid=$!
 for _ in $(seq 1200); do
