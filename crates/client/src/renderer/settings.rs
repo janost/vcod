@@ -44,6 +44,8 @@ impl Renderer {
         if w == 0 || h == 0 {
             return;
         }
+        let max = self.device.limits().max_texture_dimension_2d;
+        let (w, h) = (w.min(max), h.min(max));
         self.config.width = w;
         self.config.height = h;
         if let Target::Surface(s) = &self.target {

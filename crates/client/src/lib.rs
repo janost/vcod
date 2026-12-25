@@ -5440,7 +5440,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::game_fs() else {
             return;
         };
-        let Some((r, _errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+        let Some((r, _errors)) = Renderer::headless(&fs, false, 1) else {
             return;
         };
         let (mut app, _server) = app_in_game();

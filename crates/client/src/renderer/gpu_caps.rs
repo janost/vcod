@@ -1,7 +1,9 @@
 //! What the card must offer: the bindless features, the downlevel flag and
-//! the limits the image buckets and the storage tables need. Every device
-//! builder (the window's, the headless one's, the test devices) asks for
-//! the same set through [`required_features`] and `renderer::device_limits`.
+//! the limits the image buckets and the storage tables need. The
+//! window's device, the headless one's and the tests' come from
+//! [`open_device`].
+
+use anyhow::Context;
 
 /// Most image buckets (`texture_2d_array`s) the tables group binds.
 pub(crate) const MAX_BUCKETS: u32 = 1024;
@@ -16,6 +18,52 @@ pub(crate) fn required_features() -> wgpu::Features {
         | wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING
         | wgpu::Features::PARTIALLY_BOUND_BINDING_ARRAY
         | wgpu::Features::INDIRECT_FIRST_INSTANCE
+}
+
+/// The limits every renderer device asks for, the window's and the
+/// headless one's alike: wgpu's defaults with the adapter's own where a
+/// map or a window outgrows them.
+pub(super) fn device_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
+    let a = adapter.limits();
+    wgpu::Limits {
+        // One stage-params UBO must stay reachable through dynamic offsets,
+        // past the default 64 KiB uniform binding window.
+        max_uniform_buffer_binding_size: a.max_uniform_buffer_binding_size,
+        // A CoD4 map's reflection probes, six layers each.
+        max_texture_array_layers: a.max_texture_array_layers,
+        // A CoD4 map's static models baked at every LOD: mp_creek's
+        // vertices are 393 MB, past the default 256 MB.
+        max_buffer_size: a.max_buffer_size,
+        // A window over several screens.
+        max_texture_dimension_2d: a.max_texture_dimension_2d,
+        // The CoD4 lit world pass binds 17 images, past WebGPU's 16.
+        max_sampled_textures_per_shader_stage: a.max_sampled_textures_per_shader_stage,
+        // The image buckets and the probe cubes, one binding array each.
+        max_binding_array_elements_per_shader_stage: MAX_BUCKETS + MAX_PROBES,
+        // The storage tables the multi-draw records read.
+        max_storage_buffers_per_shader_stage: MIN_STORAGE_BUFFERS,
+        ..Default::default()
+    }
+}
+
+/// A device with what the renderer needs and what its timers and early depth
+/// test take where the adapter has it.
+pub(crate) fn open_device(
+    adapter: &wgpu::Adapter,
+    label: &str,
+) -> anyhow::Result<(wgpu::Device, wgpu::Queue)> {
+    let wanted = wgpu::Features::TIMESTAMP_QUERY
+        | crate::frame_prof::extra_features()
+        | crate::frame_prof::frag_features()
+        | crate::frame_prof::group_features()
+        | wgpu::Features::SHADER_EARLY_DEPTH_TEST;
+    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some(label),
+        required_features: required_features() | (adapter.features() & wanted),
+        required_limits: device_limits(adapter),
+        ..Default::default()
+    }))
+    .context("failed to create the wgpu device")
 }
 
 /// `Ok` when `adapter` offers every required feature, the indirect

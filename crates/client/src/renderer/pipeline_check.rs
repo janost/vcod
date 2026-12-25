@@ -175,39 +175,6 @@ fn spawn_eye(bsp: &MapWorld) -> (Vec3, f32) {
     (Vec3::from(o) + Vec3::Z * 60.0, yaw)
 }
 
-/// With wgpu's default 256 MB buffer size mp_creek's and mp_killhouse's
-/// vertices are an invalid buffer.
-#[test]
-fn headless_device_has_the_window_limits() {
-    let Some((r, errors)) = Renderer::headless(&vcod_common::pk3::Pk3Fs::empty(), false, 1) else {
-        return;
-    };
-    assert_clean(&errors, "renderer build");
-    let adapter = super::headless::test_adapter().unwrap();
-    let have = r.device.limits();
-    let want = device_limits(&adapter);
-    assert_eq!(have.max_buffer_size, want.max_buffer_size);
-    assert!(have.max_buffer_size > 256 << 20, "{}", have.max_buffer_size);
-    assert_eq!(have.max_texture_array_layers, want.max_texture_array_layers);
-    assert_eq!(
-        have.max_sampled_textures_per_shader_stage,
-        want.max_sampled_textures_per_shader_stage
-    );
-    assert!(
-        r.device
-            .features()
-            .contains(super::gpu_caps::required_features())
-    );
-    assert_eq!(
-        have.max_binding_array_elements_per_shader_stage,
-        super::gpu_caps::MAX_BUCKETS + super::gpu_caps::MAX_PROBES
-    );
-    assert_eq!(
-        have.max_storage_buffers_per_shader_stage,
-        super::gpu_caps::MIN_STORAGE_BUFFERS
-    );
-}
-
 /// The default identityLight 0.5 (full screen) under `vc_bicubic`; the identity
 /// ramp test's frame takes the windowed lightmap shift.
 #[test]

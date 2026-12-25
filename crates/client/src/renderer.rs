@@ -597,30 +597,6 @@ pub struct Renderer {
     gpu_groups: Option<crate::frame_prof::GpuGroups>,
 }
 
-/// The limits every renderer device asks for, the window's and the
-/// headless one's alike: wgpu's defaults with the adapter's own where a
-/// map outgrows them.
-pub(crate) fn device_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
-    let a = adapter.limits();
-    wgpu::Limits {
-        // One stage-params UBO must stay reachable through dynamic offsets,
-        // past the default 64 KiB uniform binding window.
-        max_uniform_buffer_binding_size: a.max_uniform_buffer_binding_size,
-        // A CoD4 map's reflection probes, six layers each.
-        max_texture_array_layers: a.max_texture_array_layers,
-        // A CoD4 map's static models baked at every LOD: mp_creek's
-        // vertices are 393 MB, past the default 256 MB.
-        max_buffer_size: a.max_buffer_size,
-        // The CoD4 lit world pass binds 17 images, past WebGPU's 16.
-        max_sampled_textures_per_shader_stage: a.max_sampled_textures_per_shader_stage,
-        // The image buckets and the probe cubes, one binding array each.
-        max_binding_array_elements_per_shader_stage: gpu_caps::MAX_BUCKETS + gpu_caps::MAX_PROBES,
-        // The storage tables the multi-draw records read.
-        max_storage_buffers_per_shader_stage: gpu_caps::MIN_STORAGE_BUFFERS,
-        ..Default::default()
-    }
-}
-
 impl Renderer {
     /// `hdr` is `vc_hdr`: the world draws into a float target.
     pub fn new(
@@ -663,24 +639,7 @@ impl Renderer {
 
         gpu_caps::check_adapter(&adapter).map_err(anyhow::Error::msg)?;
 
-        // Timestamps feed the F3 `ssao` line's GPU times where the adapter has them.
-        let timestamps = adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY);
-        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("vcod device"),
-            required_features: gpu_caps::required_features()
-                | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
-                | (adapter.features() & crate::frame_prof::extra_features())
-                | (adapter.features() & crate::frame_prof::frag_features())
-                | (adapter.features() & crate::frame_prof::group_features())
-                | (adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST),
-            required_limits: device_limits(&adapter),
-            experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            memory_hints: wgpu::MemoryHints::Performance,
-            trace: wgpu::Trace::Off,
-            default_queue: wgpu::QueueDescriptor::default(),
-        }))
-        .context("failed to create the wgpu device")?;
-
+        let (device, queue) = gpu_caps::open_device(&adapter, "vcod device")?;
         let faults = gpu_fault::GpuFaults::watch(&device);
 
         let caps = surface.get_capabilities(&adapter);
@@ -695,14 +654,15 @@ impl Renderer {
                 .find(|f| f.has_srgb_suffix())
                 .unwrap_or(caps.formats[0])
         };
+        let max = device.limits().max_texture_dimension_2d;
         let config = wgpu::SurfaceConfiguration {
             // read back for `screenshot` where the surface allows it
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT
                 | (caps.usages & wgpu::TextureUsages::COPY_SRC),
             format,
             color_space: wgpu::SurfaceColorSpace::Auto,
-            width,
-            height,
+            width: width.min(max),
+            height: height.min(max),
             present_mode: wgpu::PresentMode::AutoVsync,
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
@@ -735,7 +695,6 @@ impl Renderer {
             faults,
             Target::Surface(surface),
             config,
-            timestamps,
             fs,
             hdr,
             textures,
@@ -751,7 +710,6 @@ impl Renderer {
         faults: Arc<gpu_fault::GpuFaults>,
         target: Target,
         config: wgpu::SurfaceConfiguration,
-        timestamps: bool,
         fs: &dyn AssetSource,
         hdr: bool,
         textures: TextureSettings,
@@ -762,6 +720,8 @@ impl Renderer {
         let mut tables = tables::Tables::new(&device, &queue);
         let msaa_view = create_msaa_view(&device, world_format, width, height, samples);
         let depth_view = create_depth_view(&device, width, height, samples);
+        // For the F3 `ssao` line's GPU times.
+        let timestamps = device.features().contains(wgpu::Features::TIMESTAMP_QUERY);
         let ssao = crate::ssao::SsaoPass::new(
             &device,
             &queue,

@@ -44,27 +44,17 @@ fn skip(why: &str) {
     eprintln!("{why}: skipped");
 }
 
-/// The device `desc` asks of `adapter`; one it refuses is a [`skip`].
-fn device_of(
-    adapter: &wgpu::Adapter,
-    desc: &wgpu::DeviceDescriptor,
-) -> Option<(wgpu::Device, wgpu::Queue)> {
-    pollster::block_on(adapter.request_device(desc))
-        .map_err(|e| skip(&format!("the adapter gives no device: {e}")))
+/// [`super::gpu_caps::open_device`]; an adapter that refuses is a [`skip`].
+fn open(adapter: &wgpu::Adapter) -> Option<(wgpu::Device, wgpu::Queue)> {
+    super::gpu_caps::open_device(adapter, "headless device")
+        .map_err(|e| skip(&format!("the adapter gives no device: {e:#}")))
         .ok()
 }
 
-/// A device off [`test_adapter`] with the renderer's required features and
-/// limits.
+/// A device off [`test_adapter`], as the renderer opens it.
 #[cfg(test)]
 pub(crate) fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let adapter = test_adapter()?;
-    let desc = wgpu::DeviceDescriptor {
-        required_features: super::gpu_caps::required_features(),
-        required_limits: super::device_limits(&adapter),
-        ..Default::default()
-    };
-    device_of(&adapter, &desc)
+    open(&test_adapter()?)
 }
 
 impl Renderer {
@@ -77,19 +67,7 @@ impl Renderer {
         samples: u32,
         size: (u32, u32),
     ) -> Option<(Renderer, Errors)> {
-        let adapter = test_adapter()?;
-        let desc = wgpu::DeviceDescriptor {
-            label: Some("pipeline check device"),
-            required_features: super::gpu_caps::required_features()
-                | (adapter.features() & wgpu::Features::TIMESTAMP_QUERY)
-                | (adapter.features() & crate::frame_prof::extra_features())
-                | (adapter.features() & crate::frame_prof::frag_features())
-                | (adapter.features() & crate::frame_prof::group_features())
-                | (adapter.features() & wgpu::Features::SHADER_EARLY_DEPTH_TEST),
-            required_limits: super::device_limits(&adapter),
-            ..Default::default()
-        };
-        let gpu = device_of(&adapter, &desc)?;
+        let gpu = open(&test_adapter()?)?;
         Some(Self::headless_on(gpu, fs, hdr, samples, size))
     }
 
@@ -101,7 +79,6 @@ impl Renderer {
         samples: u32,
         (width, height): (u32, u32),
     ) -> (Renderer, Errors) {
-        let timestamps = device.features().contains(wgpu::Features::TIMESTAMP_QUERY);
         let faults = gpu_fault::GpuFaults::watch(&device);
         // the caller reads every error off its own list
         let errors = Errors::default();
@@ -136,7 +113,6 @@ impl Renderer {
             faults,
             Target::Offscreen(target),
             config,
-            timestamps,
             fs,
             hdr,
             TextureSettings::default(),
@@ -246,6 +222,22 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_window_as_wide_as_the_card_takes_draws_and_a_wider_one_is_cut() {
+        let Some(adapter) = test_adapter() else {
+            return;
+        };
+        let max = adapter.limits().max_texture_dimension_2d;
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (max, 64)) else {
+            return;
+        };
+        r.resize(max + 1, 64);
+        frame(&mut r);
+        assert_eq!(r.screen_size(), (max as f32, 64.0));
+        assert_eq!(*errors.lock().unwrap(), Vec::<String>::new());
+    }
+
     /// The headless list of errors gives way to the window's handler.
     #[test]
     fn what_the_card_has_no_room_for_is_an_error_and_no_panic() {
@@ -261,13 +253,11 @@ mod tests {
             required_features: super::super::gpu_caps::required_features(),
             required_limits: wgpu::Limits {
                 max_buffer_size: max,
-                ..super::super::device_limits(&adapter)
+                ..super::super::gpu_caps::device_limits(&adapter)
             },
             ..Default::default()
         };
-        let Some(gpu) = device_of(&adapter, &desc) else {
-            return;
-        };
+        let gpu = pollster::block_on(adapter.request_device(&desc)).unwrap();
         let (mut r, _) = Renderer::headless_on(gpu, &fs, false, 1, (64, 64));
         r.faults = GpuFaults::watch(&r.device);
         let e = r.load_world(&bsp, &fs).unwrap_err().to_string();
