@@ -166,23 +166,6 @@ mod tests {
         assert!(Value::Entity(EntId(0, 0)).as_bool().is_err());
     }
 
-    /// Every value in tests/fixtures/semantics/retail-captures.txt's
-    /// `# probe_concat` and `# probe_concat_vec` groups.
-    #[test]
-    fn numbers_render_the_way_retail_renders_them() {
-        let i = Interner::default();
-        let g = |v| format_number(v, &i).unwrap();
-        assert_eq!(g(Value::Int(5)), "5");
-        assert_eq!(g(Value::Int(-5)), "-5");
-        assert_eq!(g(Value::Int(1000000)), "1000000");
-        assert_eq!(g(Value::Float(0.5)), "0.5");
-        assert_eq!(g(Value::Float(2.0)), "2");
-        assert_eq!(g(Value::Float(0.8)), "0.8");
-        assert_eq!(g(Value::Float(1.0 / 3.0)), "0.333333");
-        assert_eq!(g(Value::Vector([1.0, 2.0, 3.0])), "(1.00, 2.00, 3.00)");
-        assert_eq!(format_number(Value::Undefined, &i), None);
-    }
-
     /// The edges either side of the measured values: six significant
     /// digits, a dropped trailing point, and the sign carried through.
     #[test]

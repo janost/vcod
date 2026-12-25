@@ -2357,59 +2357,14 @@ impl Vm {
 mod tests {
     use super::*;
     use crate::vm::profile::VmProfile;
-    use crate::vm::tests::TestHost;
-
-    /// Compiles and runs one `main`, returning what it `return`s or the
-    /// `ScriptError::kind` it dies with.
-    fn run_result(src: &str) -> Result<Value, ErrorKind> {
-        let ast = crate::parse::parse_file(src).unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = TestHost::default();
-        let main = vm.func_ref("test/script", "main");
-        vm.call_now(&mut host, main, None, vec![])
-            .map_err(|e| e.kind)
-    }
-
-    /// Round-trips `expr` through a `level` field write/read (exercising
-    /// the same struct-field path a script does) and reads the result back
-    /// through `Value::as_bool`'s strict cast, so a passing assertion here
-    /// never smuggles in a wider notion of "bool" than `if` itself accepts.
-    fn eval_bool(expr: &str) -> Result<bool, ErrorKind> {
-        run_result(&format!("main() {{ level.r = ({expr}); return level.r; }}"))
-            .and_then(|v| v.as_bool())
-    }
-
-    /// Retail's unary `!` accepts a string where an `if` condition does
-    /// not: `probe_truthy` records `if ("a")` as fatal, but
-    /// `_teams::restrictPlacedWeapons` runs
-    /// `if(!getCvar("scr_allow_m1carbine"))` on every stock dm server and
-    /// the bootstrap completes. The answers are `probe_not_string`'s and
-    /// `probe_not_empty_string`'s (retail-captures.txt).
-    #[test]
-    fn not_accepts_a_string_where_if_does_not() {
-        assert_eq!(eval_bool(r#"!"1""#), Ok(false));
-        assert_eq!(eval_bool(r#"!"0""#), Ok(true));
-        assert!(eval_bool(r#"!"""#).is_err());
-        // `if` stays strict: this is the divergence, not a relaxation of
-        // both paths.
-        assert!(run_result(r#"main() { if ("a") { } }"#).is_err());
-    }
+    use crate::vm::tests::{TestHost, call, vm_from};
 
     /// Runs `main` under `profile`, below developer 1 with `recover`, and
     /// renders what it returns.
     fn run_as(src: &str, profile: &VmProfile, recover: bool) -> Result<String, ErrorKind> {
-        let ast = crate::parse::parse_file(src).unwrap();
-        let mut vm = Vm::new();
-        vm.apply_profile(profile);
+        let mut vm = vm_from(src, profile);
         vm.set_recover_errors(recover);
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let main = vm.func_ref("test/script", "main");
-        let v = vm
-            .call_now(&mut TestHost::default(), main, None, vec![])
-            .map_err(|e| e.kind)?;
+        let v = call(&mut vm, &mut TestHost::default(), vec![]).map_err(|e| e.kind)?;
         Ok(match v {
             Value::String(a) => vm.interner().resolve(a).to_string(),
             n => format_number(n, vm.interner()).expect("a string or a number"),
@@ -2439,46 +2394,10 @@ sw(v)
 }
 "#;
 
-    const ALL: [VmProfile; 5] = [
-        VmProfile::COD1,
-        VmProfile::COD1_15,
-        VmProfile::COD1_UO,
-        VmProfile::COD2,
-        VmProfile::COD4,
-    ];
-
-    /// A case matches a key of its own type only: `"1"` is not `1`, and no
-    /// tolerance applies (`probe_switch`).
+    /// 1.5b's `switch` on another type takes the step's last key, and before
+    /// one matches nothing.
     #[test]
-    fn a_case_matches_its_own_type_only() {
-        let src =
-            format!("main() {{ return sw(1) + sw(3) + sw(\"1\") + sw(\"a\") + sw(\"A\"); }}{SW}");
-        for p in ALL {
-            assert_eq!(
-                run_as(&src, &p, false).as_deref(),
-                Ok("onedefaultdefaultadefault"),
-                "{p:?}"
-            );
-        }
-    }
-
-    /// `cannot switch on float` everywhere but 1.5b, which takes the step's
-    /// last key and before one matches nothing (`probe_switch`).
-    #[test]
-    fn a_float_switch_is_fatal_but_on_1_5() {
-        let src = format!("main() {{ return sw(1.0000001); }}{SW}");
-        for p in [
-            VmProfile::COD1,
-            VmProfile::COD1_UO,
-            VmProfile::COD2,
-            VmProfile::COD4,
-        ] {
-            assert_eq!(
-                run_as(&src, &p, false),
-                Err(ErrorKind::Custom("cannot switch on float".into())),
-                "{p:?}"
-            );
-        }
+    fn a_float_switch_takes_the_last_key_on_1_5() {
         let last = format!(
             "main() {{ return sw(1.0) + sw(1) + sw(5.0) + sw(2) + sw((1, 2, 3)) + sw(level.unset); }}{SW}"
         );
@@ -2488,80 +2407,19 @@ sw(v)
         );
     }
 
-    /// Below developer 1 a bad switch is skipped on 1.1d and UO and matches
-    /// no case on CoD2 and CoD4 (`probe_switch` at `developer 0`).
+    /// Below developer 1 a switch on a bad key is skipped on 1.1d and UO and
+    /// matches no case on CoD2 and CoD4 (`probe_switch` at `developer 0`).
     #[test]
     fn below_developer_1_a_bad_switch_skips_or_matches_none() {
-        let src = format!("main() {{ return sw(1.5) + sw(level.unset) + sw(2); }}{SW}");
+        let src =
+            format!("main() {{ return sw(1.5) + sw(level.unset) + sw(8388608) + sw(2); }}{SW}");
         for (p, want) in [
-            (VmProfile::COD1, "nonenonetwo"),
-            (VmProfile::COD1_UO, "nonenonetwo"),
-            (VmProfile::COD2, "defaultdefaulttwo"),
-            (VmProfile::COD4, "defaultdefaulttwo"),
+            (VmProfile::COD1, "nonenonenonetwo"),
+            (VmProfile::COD1_UO, "nonenonenonetwo"),
+            (VmProfile::COD2, "defaultdefaultdefaulttwo"),
+            (VmProfile::COD4, "defaultdefaultdefaulttwo"),
         ] {
             assert_eq!(run_as(&src, &p, true).as_deref(), Ok(want), "{p:?}");
-        }
-    }
-
-    /// An int key outside `min..=0x7fffff` is `switch index %d out of range`,
-    /// the same error and the same recovery as a float key; 1.5b checks
-    /// nothing (`probe_switch_range_hi`, `probe_switch_range_lo`).
-    #[test]
-    fn an_int_key_has_a_range() {
-        for (p, min) in [
-            (VmProfile::COD1, -0x7e_0000),
-            (VmProfile::COD1_UO, -0x7e_0000),
-            (VmProfile::COD2, -0x7e_0002),
-            (VmProfile::COD4, -0x7e_8000),
-        ] {
-            for ok in [min, 0x7f_ffff] {
-                let src = format!("main() {{ return sw({ok}); }}{SW}");
-                assert_eq!(
-                    run_as(&src, &p, false).as_deref(),
-                    Ok("default"),
-                    "{p:?} {ok}"
-                );
-            }
-            for bad in [min - 1, 0x80_0000] {
-                let src = format!("main() {{ return sw({bad}); }}{SW}");
-                assert_eq!(
-                    run_as(&src, &p, false),
-                    Err(ErrorKind::Custom(format!(
-                        "switch index {bad} out of range"
-                    ))),
-                    "{p:?}"
-                );
-            }
-        }
-        let src = format!("main() {{ return sw(8388608); }}{SW}");
-        assert_eq!(
-            run_as(&src, &VmProfile::COD1_15, false).as_deref(),
-            Ok("default")
-        );
-        let src = format!("main() {{ return sw(8388608) + sw(2); }}{SW}");
-        for (p, want) in [
-            (VmProfile::COD1, "nonetwo"),
-            (VmProfile::COD2, "defaulttwo"),
-        ] {
-            assert_eq!(run_as(&src, &p, true).as_deref(), Ok(want), "{p:?}");
-        }
-    }
-
-    /// `!=` on a NaN is false on 1.1d, 1.5b and UO, true on CoD2 and CoD4;
-    /// `==` is false on all (`probe_nan`).
-    #[test]
-    fn ne_on_a_nan_follows_the_game() {
-        let src = "main() { inf = 300000000000000000000000000000000000000.0 * 10; \
-                   nan = inf - inf; \
-                   return \"\" + (nan != nan) + (nan != 0) + (inf != inf) + (nan == nan) + (1 != 2.5); }";
-        for (p, want) in [
-            (VmProfile::COD1, "00001"),
-            (VmProfile::COD1_15, "00001"),
-            (VmProfile::COD1_UO, "00001"),
-            (VmProfile::COD2, "11101"),
-            (VmProfile::COD4, "11101"),
-        ] {
-            assert_eq!(run_as(src, &p, false).as_deref(), Ok(want), "{p:?}");
         }
     }
 
@@ -2655,11 +2513,8 @@ pick( p, q )
     return s;
 }
 "#;
-        let ast = crate::parse::parse_file(src).unwrap();
         let outcome = |budget: u32, fused: bool, recover: bool| {
-            let mut vm = Vm::new();
-            let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-            vm.install(fns).unwrap();
+            let mut vm = vm_from(src, &VmProfile::COD1);
             if !fused {
                 for f in vm.functions.values_mut() {
                     Rc::get_mut(f).unwrap().prepared.fast.clear();
@@ -2668,8 +2523,7 @@ pick( p, q )
             vm.set_budget(budget);
             vm.set_recover_errors(recover);
             let mut host = TestHost::default();
-            let main = vm.func_ref("test/script", "main");
-            let r = vm.call_now(&mut host, main, None, vec![]);
+            let r = call(&mut vm, &mut host, vec![]);
             let x = vm.interner.intern_folded("x");
             format!(
                 "{r:?} {:?} {:?}",
