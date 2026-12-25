@@ -152,25 +152,25 @@ impl Cod4Server {
         // A round restart (`savePersist`) registers no dvar, so a latched
         // `sv_maxclients` waits through it.
         let persist = (self.game.level.as_ref()).is_some_and(|l| l.rt.host.save_persist);
-        let changed = !(cvars.get("g_gametype")).eq_ignore_ascii_case(&self.game.cfg.gametype)
-            || cvars.modified("sv_maxclients")
+        let waits = !(cvars.get("g_gametype")).eq_ignore_ascii_case(&self.game.cfg.gametype)
             || !persist
                 && (cvars.latched("sv_maxclients"))
                     .is_some_and(|v| v != cvars.get("sv_maxclients"));
+        let in_place = fast && !cvars.modified("sv_maxclients") && self.game.level.is_some();
         let (Some(zones), Some(install)) = (self.game.zones4.clone(), self.game.install.clone())
         else {
             let map = self.game.cfg.map.clone();
             return self.spawn_server(&map);
         };
-        if !fast || changed || self.game.level.is_none() {
+        if in_place && self.core.restarted_this_frame() {
+            return Ok(());
+        }
+        if !in_place || waits {
             if let Some(level) = self.game.level.as_mut() {
                 level.rt.host.save_persist = false;
             }
             let map = self.game.cfg.map.clone();
             return self.spawn_server(&map);
-        }
-        if self.game.start_frame == Some(self.core.sv_time_ms) {
-            return Ok(());
         }
         let to: Vec<_> = self
             .core
@@ -203,7 +203,6 @@ impl Cod4Server {
         drop(old);
         self.game.snap_flags ^= SNAPFLAG_SERVERCOUNT;
         self.game.server_id = crate::engine::conn::restart_server_id(self.game.server_id);
-        self.game.start_frame = Some(self.core.sv_time_ms);
         let (map, gametype) = (self.game.cfg.map.clone(), self.game.cfg.gametype.clone());
         let seed = self.game_seed();
         self.game.cvars = cvars;
@@ -241,6 +240,7 @@ impl Cod4Server {
             level.rt.host.test_clients.svs_time_ms = self.core.sv_time_ms;
             level.run_frame(self.core.sv_time_ms);
         }
+        self.core.restarted();
         level.restart_archive();
         for e in level.rt.aborts() {
             log::warn!("cod4 script: {e}");

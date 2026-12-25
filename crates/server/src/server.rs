@@ -460,7 +460,6 @@ impl Server {
             level_cvars: None,
             gametype_seen: None,
             gametype_copy: None,
-            last_spawn_tick: None,
             fatal: None,
             test_client_counter: 0,
             udp_slots: 0,

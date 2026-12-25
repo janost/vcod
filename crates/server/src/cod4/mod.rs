@@ -147,9 +147,6 @@ pub struct Cod4Game {
     /// The level's zones, which a `fast_restart` runs the scripts over
     /// again.
     zones4: Option<std::rc::Rc<crate::game::cod4::Cod4Zones>>,
-    /// `sv.start_frameTime`: the frame the level last spawned or restarted
-    /// on; a second restart in it does nothing (cod4-map-cycle.md 2).
-    start_frame: Option<i32>,
     /// `svs.tempBans`: the GUIDs `tempBanClient` kicked, vcod's address
     /// guid beside each (`oob::address_guid`), and when.
     temp_bans: Vec<(String, Option<String>, i32)>,
@@ -632,7 +629,6 @@ impl Cod4Server {
                 install: None,
                 common: Vec::new(),
                 zones4: None,
-                start_frame: None,
                 temp_bans: Vec::new(),
                 net_now: None,
                 game_seed: None,
@@ -723,7 +719,6 @@ impl Cod4Server {
         self.game.cfg.gametype = self.game.cvars.get("g_gametype").to_string();
         self.game.server_id = conn::spawn_server_id(self.game.server_id);
         self.game.snap_flags ^= SNAPFLAG_SERVERCOUNT;
-        self.game.start_frame = Some(self.core.sv_time_ms);
         self.game.zones4 = None;
         let server_id = self.game.server_id.to_string();
         self.game.cvars.set("sv_serverid", &server_id);
@@ -817,6 +812,7 @@ impl Cod4Server {
             self.core.sv_time_ms += SPAWN_FRAME_MS;
             level.run_frame(self.core.sv_time_ms);
         }
+        self.core.restarted();
         level.restart_archive();
         level.rt.host.configstrings.take_writes();
         level.rt.host.client_commands.take_stamped();

@@ -133,6 +133,9 @@ impl Cod2Server {
             let map = self.game.cfg.map.clone();
             return self.spawn_server(&map);
         }
+        if self.core.restarted_this_frame() {
+            return Ok(());
+        }
         let persist = level.save_persist();
         let carry = level.take_carry(true);
         let rigs = level.carried_rigs(self.game.fs.as_ref());
@@ -413,6 +416,7 @@ impl Cod2Server {
             level.rt.script_lag_ms += super::SPAWN_FRAME_MS - super::FRAME_MS;
             level.run_frame(self.core.sv_time_ms);
         }
+        self.core.restarted();
         drop(p);
         laps.lap("spawn frames");
         laps.finish();

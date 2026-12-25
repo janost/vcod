@@ -485,6 +485,9 @@ fn cod4_the_console_latches_until_the_spawn() {
     let id = sv.server_id();
     console(&mut sv, "sv_maxclients 1");
     console(&mut sv, "fast_restart");
+    assert_eq!(sv.server_id(), id, "right behind the spawn");
+    run_ms(&mut sv, &mut probes, &mut now, 50);
+    console(&mut sv, "fast_restart");
     assert_eq!(sv.server_id() & 0xf0, (id & 0xf0) + 0x10);
     assert_eq!((sv.core.clients.len(), sv.cvar("sv_maxclients")), (2, "2"));
 
@@ -494,8 +497,10 @@ fn cod4_the_console_latches_until_the_spawn() {
     console(&mut sv, "sv_maxclients 12");
     let level = sv.game.level.as_mut().unwrap();
     level.rt.host.save_persist = true;
-    sv.game.start_frame = None;
     let id = sv.server_id();
+    run_ms(&mut sv, &mut probes, &mut now, 50);
+    // Another in the same frame would drop `game[]` and `pers[]`.
+    console(&mut sv, "fast_restart");
     console(&mut sv, "fast_restart");
     assert_eq!(sv.server_id(), id + 1);
     assert_eq!(sv.core.clients.len(), 2);

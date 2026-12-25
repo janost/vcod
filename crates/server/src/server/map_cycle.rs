@@ -195,7 +195,7 @@ impl Server {
         // Step 24 proper: configstring 0 again, for a serverinfo cvar set in
         // the level's init.
         self.flush_serverinfo();
-        self.game.last_spawn_tick = Some(self.svs_time_ms());
+        self.core.restarted();
         log::info!(
             "map {map} ({}), serverId {:#04x}, {} clients kept",
             self.game.cfg.gametype,
@@ -256,7 +256,7 @@ impl Server {
         self.adopt_script_gametype();
         // Step 1: a second restart in one frame, or one straight after a
         // spawn, is a no-op. 1.5 and UO test it after step 3 (doc 5.5.1).
-        let same_frame = self.game.last_spawn_tick == Some(self.svs_time_ms());
+        let same_frame = self.core.restarted_this_frame();
         if same_frame && !self.v15() {
             return Ok(());
         }
@@ -484,7 +484,7 @@ impl Server {
             }
         }
         drop(reenter);
-        self.game.last_spawn_tick = Some(self.svs_time_ms());
+        self.core.restarted();
         log::info!(
             "map_restart {} ({}), serverId {:#04x}, {} clients kept",
             self.game.cfg.map,
@@ -1389,7 +1389,7 @@ mod tests {
             sv.force_gametype("bogus");
             let rt = sv.game.module.script.as_mut().unwrap();
             rt.host.save_persist = true;
-            sv.game.last_spawn_tick = None;
+            sv.tick(now + Duration::from_millis(50));
             sv.map_restart().expect("the restart failed");
             assert_eq!(sv.live_gametype(), "dm", "{build}");
         }

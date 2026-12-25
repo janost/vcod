@@ -492,7 +492,7 @@ fn a_tdm_time_limit_ends_in_the_next_map_of_the_rotation() {
 }
 
 /// `savePersist` 1 and no gamestate; both clients and two bots keep their team
-/// through `pers[]`.
+/// through `pers[]`, an admin's `fast_restart` in the same frame or not.
 #[test]
 fn an_sd_match_start_restarts_in_place_with_n() {
     let Some(mut rig) = Rig::new("mp_toujane", "sd", &[]) else {
@@ -502,7 +502,15 @@ fn an_sd_match_start_restarts_in_place_with_n() {
     rig.run(4.0);
     rig.assert_playing("joined");
     let id = rig.sv.server_id();
-    rig.run(12.0);
+    let mut both = 0;
+    for _ in 0..12 * 20 {
+        rig.run(0.05);
+        if rig.sv.core.console.iter().any(|l| l == "fast_restart") {
+            rig.sv.push_console("fast_restart");
+            both += 1;
+        }
+    }
+    assert_eq!(both, 1, "the script's own restart");
     let log = &rig.players[0].log;
     assert!(log.iter().any(|l| l == "n"), "{log:#?}");
     assert!(!log.iter().any(|l| l == "B"));
@@ -1064,6 +1072,7 @@ fn a_gametype_with_no_script_or_a_broken_one_loads_dm() {
     cfg.gametype = "tdm".into();
     let mut sv = Cod2Server::new(cfg, 7, Instant::now());
     sv.load(Some(fs)).unwrap();
+    sv.tick_frames(Instant::now(), 1);
     // The console's set latches; the restart takes it.
     sv.push_console("g_gametype bogus");
     sv.push_console("fast_restart");
@@ -1121,6 +1130,7 @@ fn a_cod2_rotation_goes_past_bad_entries() {
         ),
         ("gametype broken map mp_carentan", "mp_toujane", "tdm"),
     ] {
+        sv.tick_frames(now, 1);
         let id = sv.server_id();
         sv.set_cvar("sv_mapRotation", rotation);
         sv.set_cvar("sv_mapRotationCurrent", "");
