@@ -1722,7 +1722,9 @@ the first physics event after its map load, at `fixedtime` 17. The four
 takes are `crates/cod4/tests/fixtures/phys/` (its README: the recipes, the
 line format and each take's summary). A fifth, the copy paper box of
 2026-11-27, and a sixth, a frag on wood of 2026-11-28, are
-`cod4-effects.md` 9.1.1.4's; two more are 3.6.9's.
+`cod4-effects.md` 9.1.1.4's; two more are 3.6.9's. The contacts each
+collide and pass got, dumped with them, are in the files at commit
+3d5a0e8a4 only.
 Addresses are `iw3mp.exe`'s (3.6).
 
 Where the dump reads, and the layout it rests on:
