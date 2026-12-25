@@ -494,7 +494,8 @@ Measured at 24 to 32 bots:
   (every sweep traced both ways, 1.1, UO and CoD2 maps, ours).
 - The bots' wall feelers and drop probes run only on the ticks that read
   them (`Bot::reads_walls`, `Bot::reads_drops`).
-- Snapshots are not the cost, about 0.07 ms a client.
+- A client's snapshots cost about 0.07 ms a tick on CoD1 1.1 and CoD2,
+  measured with 8 spectators. VERIFIED (the runs, ours). UO was not measured.
 
 ## 11. 32 bots, the same decisions
 
