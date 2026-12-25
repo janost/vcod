@@ -1707,7 +1707,7 @@ messages after the join, 50 ms a message) give 7600, which fits its settle to
 
 VERIFIED, live (retail UO 1.51b,
 2026-10-21, `probe_legs` with a `--save-legs` client that also logs the join's
-snapshots and cmds as `!psnap` and `!pcmd`; recipe in each header):
+snapshots as `!psnap`, kept to 10 past the spawn; recipe in each header):
 
 | Fixture | Spawn point |
 |---|---|
