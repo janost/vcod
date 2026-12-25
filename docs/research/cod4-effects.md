@@ -185,16 +185,8 @@ negative or past the amplitude, only when the amplitude is set
   is INFERRED (`FX_SpawnLoopingElems`), as is that an update
   longer than 128 ms starts its spawns late (its
   `FX_LimitStabilizeTimeForElemDef_Recurse` arm).
-- vcod splits an effect with looping elements into its one-shot
-  elements and one effect a looping element (`cod4_fx::parts`):
-  `Cod4Effects::start` plays the first and keeps a looper per looping
-  element, which `run_loops` spawns once an interval for its whole
-  count, skipping on a catch-up past 128 ms the spawns whose delay and
-  life are already over. The gate
-  `cod4_fx::tests::a_looping_element_spawns_once_an_interval` holds the
-  schedule. An effect another effect's runner starts goes through the
-  fx system's chains, where a looping element still spawns its first
-  eight intervals at once.
+- vcod differs for an effect another effect's runner starts: a looping element
+  of it spawns its first eight intervals at once.
 
 - An element spawns only from a camera inside its `spawnRange`:
   `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90) culls it when the camera's
@@ -571,14 +563,6 @@ frames, the last (20766, 153 ms in, past the 145 ms looping life) still
 spawning its due two, sequences 28 and 29, the count's last. VERIFIED
 (the take, its `frame` and `fxbody` lines).
 
-vcod (`fx_phys::looping_spawns`, `Cod4Physics::run_loops`): sequence 0
-with the effect, then each frame's due spawns at their grid times before
-world 1 runs, the loop dropped once past its looping life;
-`FX_SpawnElem`'s refusal on both paths. A looping physics element spawned
-no body before. `cod4_physics::a_looping_physics_element_spawns_on_its_interval_until_its_count`
-runs `explosions/grenadeexp_wood`'s: 1 body with the effect, 4 after a
-17 ms frame, 30 by its end. VERIFIED (the test, ours).
-
 ##### 9.1.1.2 The effect's frame, 0x561100
 
 `FX_SpawnEffect` keeps the axis its caller hands it as `AxisToQuat`'s
@@ -723,13 +707,6 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   `tag_flash`, and `CG_EjectWeaponBrass` the shell eject bolted to its
   `tag_brass`: the view model's for the drawn player's own entity, the
   world weapon's for anyone else's. INFERRED.
-- vcod takes the tags off the posed body (`play::cod4_players`,
-  `WeaponTags`): the held weapon hangs off `tag_weapon_right`, and its
-  `tag_flash` and `tag_brass` are the rig's bones, in the world through
-  the body's transform. The fire event plays on this frame's pose
-  (`Cod4Client::pump` plays the frame's events after it poses the bodies
-  and the view weapon), on the tag's own axes (`SpawnAt::Oriented`). A body the frame did not pose (the own view, no
-  rig) flashes 56 units over its origin and ejects nothing.
 - The drawn first-person view's own shots (its playerstate's ring, or
   its own entity's) play the weapon's `viewFlashEffect` on the view
   model's `tag_flash` and `viewShellEjectEffect` (or
@@ -788,13 +765,8 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   `dust_wind_spiral`, 13 `hallway_smoke_light`, fires, smoke banks and
   dust), each of the eight names an effect that loops for ever, and no
   sounds. VERIFIED (the gate `fx_census::mp_crash_places_its_createfx_ambience`).
-- vcod starts them on the first frame at their delay on the snapshot's
-  clock, so they come up settled: mp_crash's 36 keep 80 looping
-  elements running, about 535 particles and 6 fire lights alive, the
-  drawn sprites within 400 units of the placed origins. VERIFIED (the
-  gate `cod4_fx::tests::mp_crash_ambience_runs_for_ever`). The fire
-  lights respawn every millisecond (interval 1, life 1 ms), as the zone
-  says. VERIFIED (`common_mp`'s `fire/firelp_small_pm`).
+- The fire lights respawn every millisecond (interval 1, life 1 ms). VERIFIED
+  (`common_mp`'s `fire/firelp_small_pm`).
 - Fly mode (`vcod <map> --game cod4`, no server) runs the same
   ambience through `cod4_fly::FlyAv`: started on the first frame as on a
   level time of 60 s (vcod's choice, so it stands settled as a joining
@@ -838,15 +810,6 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   0x457fde, 0x458011 and 0x4580a2). vcod tests the same; a test of
   `end + 64` plays a whizby to an eye just past the hit, which retail
   never does.
-- vcod traces each bullet shot (`impactType` 1 to 4) against the clip
-  map's brushes, terrain and static models (`cod4_fx::client_bullet`):
-  the drawn view's own (its playerstate's ring or its client's entity)
-  from the drawn eye along the view, another player's from its posed
-  `tag_flash` along its angles. The spectator capture's 18
-  shots strike at about 660 units, 15 on plaster and 3 on dirt
-  (`impacts/large_plaster_1`, `bullet_large_plaster`); the kill target
-  hears two of the shooter's rounds go by. VERIFIED (the gate
-  `play::cod4::tests::capture_bullets::client_side_bullets_strike_the_world`).
 - The tracer: `cg_tracerchance` 0.2, `cg_firstPersonTracerChance` 0.5,
   `cg_tracerwidth` 4, `cg_tracerSpeed` 7500, `cg_tracerlength` 160,
   `cg_tracerScale` 1, `cg_tracerScaleMinDist` 5000,
@@ -953,13 +916,9 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   one; with no far side found the next contact plays when it is 30 units
   on. INFERRED (the penetration walk, `BulletTrace`,
   `BG_AdvanceTrace`).
-- vcod runs it on the world alone, as its first trace
-  (`cod4_fx::client_bullet`, `BulletHit::pierced`); the effects and
-  sounds follow each contact (`bullet_plays`, `cod4_audio::bullet_cues`).
-  The terrain's triangles meet a trace front to back only
-  (cod4-collision.md 3), so a round into the ground passes it and meets
-  the caulk floor under the map, which plays `bullet_large_default` and
-  no effect.
+- The terrain's triangles meet a trace front to back only (cod4-collision.md
+  3), so a round into the ground passes it and meets the caulk floor under the
+  map, which plays `bullet_large_default` and no effect.
 - The spectator capture's 18 M16 rounds: one passes a plaster wall and
   plays `impacts/large_plaster_1_exit` and `bullet_large_exit_plaster`
   on its far side, then the wood beyond. Live on vcod-server, our M16
@@ -1062,17 +1021,6 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   (the code). The flesh hit and the blood are the server's
   `EV_BULLET_HIT` with `surfType` 7 off `finishPlayerDamage`
   (`cod4-combat.md`), sent to all but the victim.
-- vcod: `vcod_cod4::bullet` holds the spread and the disc for both
-  sides (`Bullet_Fire` on vcod-server, `cod4_fx::client_bullets` on the
-  client). The own fire event carries `cod4_fx::Aim::own` off the
-  predicted playerstate and last frame's `aimSpreadScale`; another's
-  `Aim::other` off his legs anim's movetype bits
-  (`vcod_cod4::pmove::anim::movetype_mask`, `LegsPose`) and speed. A
-  session with no anim set (no `BodySource`) reads his `eFlags` stance
-  instead, never sighted. The rounds meet
-  the last scene's solid entities but our own (`Cod4Session::shot_solids`,
-  the prediction's boxes and brush models); a round stopped by a player
-  draws no impact, sound or exit there, another's no tracer or whizby.
 - The seed is the time of the cmd whose step raised the fire event
   (`Predicted::event_times`), not the frame's last cmd: vcod steps a
   provisional frame cmd past the sent ones, which the server never runs.
@@ -1163,27 +1111,6 @@ Addresses are `iw3mp.exe` 1.7.
   0x70b438) along the client info's angles (+0x3e4, the same angles the
   rounds then leave along) (0x456799..0x4567eb). VERIFIED (the code).
   The flag's tests are cod4-client-view.md 16.
-- vcod: a gun's fire event takes `cod4_fx::Aim::turret` (the weapon's
-  `player_spread`, our `commandTime`); the effects skip the tracers of
-  the gun we man; `Cod4Effects::tracers` rolls the own shot once and
-  another's round on each contact. Live on vcod-server (`war`,
-  mp_backlot, the crouch SAW 393 manned, view held): 20 client rounds
-  for the server's 21 (the last still on the wire), two of one snapshot
-  sharing a seed, each 0.5 degrees of `playerSpread` off `tag_flash`'s
-  axis by its seed's disc point within 0.01 degrees, the axis 0.006
-  degrees off the server's view, no tracer. VERIFIED (the gate
-  `cod4_client::saw_tests::cod4_live_saw_gunner_view`). Our
-  demolitions shotgun on mp_crash: every pellet within 0.05 degrees of
-  the server's, 8 tracers or none a shot. VERIFIED (the gate
-  `play::cod4::tests::live_rounds::cod4_live_own_shotgun_pellets_share_one_tracer_roll`).
-- vcod: under `cg.renderingThirdPerson` (`cg_thirdPerson` or a dead
-  playerstate, cod4-client-view.md 16) the own shot's tracer starts 30
-  along the rounds' axis from the shot's eye (`cod4_fx::client_bullets`,
-  `OwnView::third_person`), else at the view weapon's `tag_flash`. Every
-  own round of the kill capture's shooter on mp_crash, drawn again in
-  third person, keeps its start and end and starts its tracer 30 from
-  the eye within 15 degrees of its way. VERIFIED (the gate
-  `play::cod4::tests::capture_bullets::own_shots_strike_mark_and_trace`).
 
 ### 12.4 The server's rounds (`sv_clientSideBullets` 0)
 
@@ -1287,26 +1214,9 @@ Addresses are `iw3mp.exe` 1.7.
   (`play-1.7-saw-gunner.txt`, cod4-gsc.md 9.2.1), is replayed by
   `cod4::capture_ab::cod4_mounted_saw_ab`, every impact entity both
   probes see word for word. VERIFIED (the gate).
-- vcod's client: `cod4_fx::client_side_bullets` reads the systeminfo;
-  `cod4_fx::frame_rounds` runs no client-side round under 0, and
-  `cod4_fx::server_round` gives every bullet hit event its muzzle, end
-  and, under 0 and short of an exit, its leg from `lerp.u`;
-  `Cod4Client::sound_and_fx_with` rolls its tracer
-  (`Cod4Effects::server_tracer`), plays its whizby and hands the leg to
-  the dynamic entities and the launched parts. A posed shooter without a
-  `tag_flash` gives his state's origin, a client's raised 11 prone, 40
-  crouched, else 60 (`muzzle_of`; `server_rounds_leave_the_shooters_muzzle`).
-  The gate `play::cod4::tests::capture_bullets::server_side_bullets_carry_every_round`
-  replays both captures with the shooter posed: no client-side round,
-  270 server rounds a client, 90 of them exits with no leg, every leg out
-  of the origin, no prop struck, the target hearing each of the 90 that
-  went on past him and none that stopped short, the shooter none of his
-  own; under 1 the kill target runs the rounds and no event pushes.
-  VERIFIED (the gates, ours). The tracer test and whizby run under 1 too,
-  on the server's flesh hits. Left out: under 1 the exit arm's own run of
-  0x458790 when the entity `groundEntityNum` names is a player; the
-  server leaves it 0, so that is entity 0 (VERIFIED, the captures'
-  zeros).
+- vcod leaves out, under 1, the exit arm's own run of 0x458790 when the entity
+  `groundEntityNum` names is a player: the server leaves it 0, so that is
+  entity 0 (VERIFIED, the captures' zeros).
 - Recipe: in `unshare -rnm` with the hosts file and tmpfs of
   cod4-handshake.md 7, `cod4_lnxded +set sv_clientSideBullets 0 +set
   g_gametype war +set sv_pure 0 +devmap mp_crash` on a loopback port; 35
@@ -1383,18 +1293,6 @@ material names a state for. VERIFIED (bytecode):
   `zfeather` token, the feature mask 1 (cod4-front-end.md 9.2, Specular
   Map). VERIFIED (the instructions, 0x6191bc-0x6191c8, and the table at
   0x6b1698). The plain `effect*` set has neither fade. INFERRED.
-- vcod: `vcod_cod4::materials::compile` gives a `zfeather` set
-  `Material::feather` (`featherParms.x`) and `feather_view_depth`; the fx
-  pass draws its quads with `FX_VERT_FEATHER_W`, reading the scene's
-  linear depth copy, taken at the frame's split after the opaque
-  entities and the gun, which 1.7's `floatZ` holds
-  (cod4-client-perf.md 20); CoD2's copy goes before the first model. With
-  `r_zFeather` 0 the quads carry no feather. The world and static
-  model `zfeather` sets draw through `cod4_worldfx` (cod4-world.md 9.5).
-  `cod4_live_sight_blurs_and_smoke_feathers` stands
-  `gfx_smk_white_atlas` half in mp_crash's ground on the live path and
-  checks the feathered sprite sits nearer the frame without it than the
-  hard one. VERIFIED (the test, ours).
 
 ## 15. Emitted effects
 
@@ -1428,18 +1326,6 @@ material names a state for. VERIFIED (bytecode):
   copy matches its emitted effect's one-shot count here
   (`impacts/brickimpact_em2`: 1 one-shot, the copy 1). VERIFIED (the
   scratch walk).
-- vcod: an element carrying `effectEmitted` gets
-  `efx::Emitter::cod4_emit`, and `fx::sim`'s `Emit4` walks each step's
-  move as above (world space, a bolted element through its tag's frame),
-  pushing the plays on the chains, which `main`'s frame starts after the
-  step. The CoD2 `Emitter` cursor (`emitfx`, `density`) stays off for a
-  CoD4 element. The emission copies are skipped and no longer count as a
-  gap. Gates: `fx::sim::tests::a_cod4_element_emits_every_emit_distance_it_moves`,
-  `cod4_fx::tests::brick_hit_chunks_emit_their_dust_along_their_flight`,
-  and the live `cod4_live_hardpoints_draw_smoke_and_sound`, where
-  vcod-server's helicopter crash debris plays `fire/fire_smoke_trail_m`
-  (241 plays in one run). VERIFIED (the tests, ours). Whether the dust
-  and smoke look as retail's is pending a human's look.
 
 ## 16. Trails
 
@@ -1501,36 +1387,12 @@ material names a state for. VERIFIED (bytecode):
   whole past 20, so the crossed sheets read as a tube, never a flat
   sheet. A trail vertex's normal is `normal[0] * left + normal[1] * up`
   of its section. INFERRED (`FX_GenTrail_VertsForSegment`).
-- vcod: `cod4_fx::trail_falloff` reads a falloff set's three constants
-  into `TrailDef::falloff`, and `Trail::quads` applies the shader's
-  factor to each quad at its centre, off the mean of its four corners'
-  normals (an `FxQuad` has one colour). Without it the RPG's trail draws
-  its four cuts whole from every side, as wide flat sheets.
-  Gates: `fx::cod4_trail::tests::a_falloff_ribbon_fades_edge_on`, and
-  `rpg_trail_drops_a_section_every_split_distance_on_its_tag`, whose
-  side view has its flat cut at alpha 0 and its upright one drawn.
-  VERIFIED (the tests, ours). The look is pending a human's eye.
+- vcod applies the factor once per quad, at its centre, since an `FxQuad` has
+  one colour. Trap: without it the RPG's trail draws its four cuts whole from
+  every side, as wide flat sheets.
 - `CG_Missile` plays the weapon's `projTrailEffect` bolted to the
   missile's `tag_fx` once an entity (the trail flag, cleared by
   `CG_ResetEntity`). INFERRED.
-- vcod: a trail element converts as one play (count 1, its delay moved
-  to the sections) whose `efx::Emitter::cod4_trail` makes the fx system
-  run an `fx::cod4_trail::Trail` on the effect's tag; an effect on no tag
-  never moves and draws no trail. `Trail::advance` drops the sections as
-  above off the tag's pose each step, and `Trail::quads` adds the quads,
-  one colour each (the two sections' mean: `FxQuad` carries no vertex
-  colours), to the frame's fx quads. A looping trail no longer gets a
-  `Looper`. `Cod4Client::effects_frame` plays a drawn missile's
-  `projTrailEffect` on its model's `tag_fx` once a missile entity.
-  Gates: `fx::cod4_trail::tests::a_moving_trail_drops_a_section_every_split_distance`,
-  `cod4_fx::tests::rpg_trail_drops_a_section_every_split_distance_on_its_tag`
-  (the RPG's trail on a tag flying 1003 units a second: 12 sections,
-  eight quads a segment, `u` 100/128 a section, gone 8 s after the tag),
-  and the live `cod4_live_hardpoints_draw_smoke_and_sound`, where our
-  M16's launcher grenade, fired on vcod-server, draws
-  `smoke/smoke_geotrail_m203`'s quads (8 at most in a frame: the grenade
-  bursts some 400 units out, a section or two at a 250 split). VERIFIED
-  (the tests, ours). The look is pending a human's eye.
 - The airstrike's jets draw no trail in vcod: `playPlaneFx` runs
   `playFxOnTag` in the frame `spawnPlane` made the plane, so the events
   ride the plane's entering snapshot, and `CG_ResetEntity`'s
@@ -1597,35 +1459,12 @@ that bends a copy of the frame behind it.
   is off. INFERRED (`RB_Draw3DInternal`,
   `R_SetupMaterial`).
 
-vcod: `vcod_cod4::materials::compile` keeps an effect set's stage and
-gives it `Material::distortion`; `cod4_fx` no longer leaves such an
-element out. The fx pass flags its quads `FX_VERT_DISTORT` (the scale in
-the vertex's feather and size) and draws them through
-`fs_distort` over `crate::scene_copy`, the colour resolved at the
-frame's split (after the opaque and decal draws), and the soft
-particles' linear depth as `floatZ`. The tangent is the quad's u axis
-off the screen derivatives, the normal faces the eye, and the clip z is
-`FEATHER_K (w - 4)`; D3D9's half texel offset in `lookupOffset` is left
-out. `r_distortion` 0 draws none. The world set
-`wc_distortion_scale_zfeather` (mp_overgrown's `wc/office_brickglass`)
-draws over the same copy (cod4-world.md 9.5). To see it, `sv_cheats 1`
-and `setviewpos -525 77 -116 -90 -5` on mp_overgrown face the window of
-glass bricks from inside the building, on the floor (eye 60 units over
-it), `r_distortion 0` against 1 moving about 50000 of 245760 pixels.
-`setviewpos -406 -95 -108 163 -53`, the spot given before, is 68 units
-over the floor and looks 53 degrees up: the player drops 8 units and
-sees a sliver of the same window from below (4556 pixels). VERIFIED (our lavapipe frames;
-`cod4_live_overgrown_glass_spot_shows_the_bricks` sends the command on
-the live session). Not done: vcod's split
-copies the unlit opaque surfaces too, which retail draws in the emissive pass
-after its copy; the fx tangent is INFERRED (the sprite's own frame is
-not read). `cod4_live_grenade_haze_bends_the_scene` throws a frag on
-the live path and checks its explode's haze bends the frame against
-`r_distortion` 0. VERIFIED (the test, ours). Cost: `tools/cod4_perf.sh`
-on mp_crash's `war` (the spectator spot, 30 s, lavapipe, 1280x772, 4x
-MSAA) read GPU scene 227 ms with `r_distortion` 1 and 249 ms with 0, the
-same triangles: the copy and its draws sit inside the run-to-run noise
-there (the bots move). VERIFIED (our runs); a real GPU is not measured.
+vcod differs in two ways: its split copies the unlit opaque surfaces too,
+which retail draws in the emissive pass after its copy, and it leaves out
+D3D9's half texel offset in `lookupOffset`. The fx tangent is INFERRED (the
+sprite's own frame is not read). To see the world set, `sv_cheats 1` and
+`setviewpos -525 77 -116 -90 -5` on mp_overgrown face the window of glass
+bricks from inside the building.
 
 ## 18. What 1.7 culls and fades, from one view
 
@@ -1682,12 +1521,8 @@ read off iw3mp.exe:
   callers (0x4038af, 0x42de13, 0x42e09d) lie outside the effect spawn
   and draw code, so it fades nothing an effect draws. INFERRED.
 
-vcod runs the range test, the frustum test
-(`fx::sim::Frustum`, set each frame by `Cod4Client::pump` from the eye
-and the last drawn view's fov and aspect; CoD2's frame sets none) and
-the distance fade (`fx::cod2::Live::distance_fade` on the quad's and
-the cloud's alpha, from `vcod_cod2::efx::Primitive::fade_ranges`); not
-the sixth plane, nor the 1/256 every unfaded element loses.
+vcod runs the range test, the frustum test and the distance fade, not the
+sixth plane, nor the 1/256 every unfaded element loses.
 
 At the sedan spot (`--example fx_ranges -- mp_crash -279 1396 233 -15
 28` at commit `e4203eef5`, cg_fov 65 at 16:9; VERIFIED, the zone and the

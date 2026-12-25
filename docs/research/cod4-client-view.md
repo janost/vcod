@@ -262,17 +262,10 @@ pending a human's look.
   technique's bytecode, disassembled with `tools/re/d3d9dis.py`).
   Drawn with the model's coordinates instead, the opaque DXT1 dot map
   tiled three white dots over a black lens. VERIFIED (a live session).
-- vcod's `viewmodel.wgsl` draws the dot as the shaders do but without
-  the detail map (one texture a stage), and blends (SrcAlpha,
-  InvSrcAlpha) with the colour divided by its alpha, so the dot's faint
-  rim reads dimmer red than retail's premultiplied blend. The glass
-  (`mc/mtl_weapon_reflex_lens`, `mc_unlit`, (SrcAlpha, InvSrcAlpha) with
-  alpha `> 0`) draws its colour map's alpha. Every material of the 529
-  weapon models (guns, world models, hands, knives) compiles to its lit
-  state's blend, alpha test, cull and depth write. VERIFIED
-  (`weapon_view`). The ACOG reticle's (One, InvSrcAlpha) draws as is:
-  its shader writes its colour as is and its colour map is
-  premultiplied (cod4-effects.md 13).
+- vcod's `viewmodel.wgsl` draws the dot without the detail map (one texture a
+  stage), and blends (SrcAlpha, InvSrcAlpha) with the colour divided by its
+  alpha, so the dot's faint rim reads dimmer red than retail's premultiplied
+  blend.
 
 ### 4.6 The scope hides the gun
 
@@ -295,14 +288,8 @@ pending a human's look.
   carry both keys with both fractions 0.05, so the gun goes once the
   lerp passes 0.9505. The M16 carries neither. VERIFIED (`common_mp.ff`,
   `cod4_viewmodel`'s `a_scoped_rifle_hides_its_gun_under_the_overlay`).
-- vcod hides the gun the same way. Drawn under the overlay, its scope
-  model (lens and tube) fills the overlay's clear centre a few units from
-  the eye, under the view model's depth of field: on mp_crash 0 of 4096
-  centre pixels matched the bare view, mean brightness 46 against 152.
-  With the gun hidden, 3899 of 4096 match, 150 against 152 (the rest is
-  the reticle's lines). VERIFIED
-  (`renderer::cod4_scope_live::cod4_live_sniper_scope_shows_the_world_through_its_centre`,
-  lavapipe, the stock Sniper class's M40A3 on vcod-server).
+- Trap: drawn under the overlay, the gun's scope model (lens and tube) fills
+  the overlay's clear centre a few units from the eye.
 - The ADS depth of field stays on under the scope (section 12):
   `CG_UpdateAdsDof` has no overlay test. INFERRED.
 
@@ -535,92 +522,25 @@ weapon scales (`cod4_fly::load` builds them for a watched session).
 
 ### 5.2 What vcod does
 
-- The cmds. Retail stamps a cmd with `cl.serverTime` every frame, at
-  most 5 s past the newest snapshot (cod4-netfields.md 13). vcod's live
-  cmds do too (`Cod4Session::cmd_time`), one a frame on a new
-  millisecond, and go out every 33 ms after the frame's prediction with
-  its origin. The probe's, in every capture, went out every 33 to 100 ms
-  stamped with the newest snapshot's time plus its age, which leads the
-  drawn time by about a snapshot interval; a capture's prediction keeps
-  that clock (its offset off the session's ms slewed a ms a snapshot, as
-  `CL_AdjustTimeDelta` slews, so arrival jitter does not step it). The
-  prediction replays the cmds sent by then (a capture's: its client's,
-  by their stamps) and puts the frame's own cmd on top, stamped at the
-  clock with the keys and view of the cmd that covers the moment (live,
-  the last built, which is the frame's). The frame's cmd is not kept: the
-  next frame builds its own off the same kept cmds, so a step it takes
-  is counted once, its change from last frame's. INFERRED (vcod's
-  design; retail keeps every frame's cmd).
-- The rules are the dvar mirror's (`CS_CODINFO` names, the values 128 on;
-  cod4-pmove.md 12), each name the mirror leaves out at its default; the
-  held weapon's scales come from the zones' `WeaponDef`s by the level's
-  weapon list.
-- The eye is the predicted origin plus the predicted `viewHeightCurrent`
-  (pmove's lerp), plus the correction left, less the step's ease; the
-  view's angles are pmove's `viewangles`; the view weapon and its bob read
-  the predicted state (section 4.3).
-- The weapon half runs in the replay with the level's weapon defs
-  (`Cod4World::level_defs`: the zones' `WeaponDef`s by the level's
-  weapon list, each ammo and clip slot the first earlier weapon's of its
-  name and the alt linked, as the server registers them), not for a
-  spectator, as vcod-server's think leaves it out; the view weapon reads
-  the predicted `weapon`, `weaponstate`, `weapAnim`, `weaponTime`,
-  `weapFlags`, `fWeaponPosFrac` and clip (section 5.4 for its events).
-- The trace (`cod4_predict::Solids`) is the clip map's, then each
-  snapshot entity: a packed `solid` read back as section 5.1 reads it and
-  clipped as its capsule through `movetrace::clip_body_kept`, the call
-  vcod-server makes for a client's body (`game::cod4::clip`); a brush
-  model through `ClipMap::trace_model` at its angles. Stepped cmd by cmd
-  on mp_crash into a body 26 to the side of the walker's line, a body
-  packed to read as the server's box gives vcod-server's origin on every
-  cmd; the real packing keeps the walker within 1.1 of the server's
-  path, all of it after the bodies meet. VERIFIED (the test
-  `play::cod4::tests::capture_view::predicted_walk_into_a_body_follows_the_server`).
-  Before, bodies clipped as boxes.
-- Left out: item pickup prediction, movers carrying the body
+- The cmds. Retail stamps a cmd with `cl.serverTime` every frame, at most 5 s
+  past the newest snapshot (cod4-netfields.md 13), and keeps every frame's
+  cmd. vcod's live cmds are stamped the same, but go out every 33 ms, and the
+  frame's own cmd on top of the replay is not kept: the next frame builds its
+  own off the same kept cmds. INFERRED (vcod's design).
+- A capture's cmds came every 33 to 100 ms stamped with the newest snapshot's
+  time plus its age, which leads the drawn time by about a snapshot interval,
+  so a capture's prediction keeps that clock.
+- Not predicted: item pickups, movers carrying the body
   (`CG_AdjustPositionForMover`) and the ADS view error.
 
 ### 5.3 What the gate measures
 
-`walk_capture_predicts_its_own_body` plays `walk` at 60 and 144 frames a
-second, unpredicted and predicted; the cuts' gate plays the kill pair
-predicted. VERIFIED (the gates):
-
-| | largest level eye step, unpredicted / predicted | largest eye step |
-|---|---|---|
-| `walk`, 60 Hz | 6.57 / 3.40 | 6.61 / 4.36 |
-| `walk`, 144 Hz | 2.98 / 1.48 | 3.11 / 1.96 |
-
-A run at 190 units a second covers 3.17 a 60 Hz frame and 1.32 a 144 Hz
-one; the frame's cmd is stamped in whole ms, 6 to 8 at 144 Hz. The
-largest steps left are a jump's takeoff (about 250 units a second up).
-The two 100 ms beats of section 3 are gone; the eye still cuts only at
-the two spawns.
-
-| capture | snapshots corrected | largest correction | past 0.1 |
-|---|---|---|---|
-| `walk` | 21 | 0.0129 | 0 |
-| `kill-shooter` | 0 | 0 | 0 |
-| `kill-target` | 2 | 3.169 | 2 |
-| `fly` | 113 | 0.0004 | 0 |
-| `touch-walker`, 60 Hz | 23 | 2.056 | 6 |
-| `touch-walker`, 144 Hz | 77 | 2.058 | 7 |
-
-VERIFIED (the gates' counts). The target's two misses are its first
-hit's snapshots (`damageEvent` 1): the server's knockback, which the
-client cannot predict. VERIFIED (the misses' `damageEvent`). The rest
-are the last bits of `cod4-pmove.md` 13.2's float model.
-
-`touch_capture_predicts_the_walker_against_the_target` plays the touch
-capture's walker (cod4-pmove.md 15.3), which walks into the target,
-strafes along it and walks in again 26 to the side. With bodies clipped
-as boxes it missed 26 snapshots at either rate, by up to 20.0. With the
-capsule it misses 6 or 7, by up to 2.06. A capsule read at the server's
-bounds instead missed none (largest 0.0002), so what is left is the unit
-the client's capsule sits inside the server's (5.1). VERIFIED (the
-gate's counts, the bounds swapped in a trial run).
-
-That the predicted view looks right on screen is pending a human's look.
+What is left between the prediction and the snapshots has three sources. The
+first hit's knockback (`damageEvent` 1), which the client cannot predict,
+misses by 3.169 units on `kill-target`. The unit the client's capsule sits
+inside the server's (5.1) misses by up to 2.06 on the walker who touches a
+body. The rest are the last bits of `cod4-pmove.md` 13.2's float model, under
+0.02. VERIFIED (vcod measurement).
 
 ### 5.4 The predicted events
 
@@ -648,19 +568,10 @@ That the predicted view looks right on screen is pending a human's look.
   one (0x445fa0, called at 0x44de91), so 0x446170 compares equal
   sequences. A toggled teleport bit alone does not. VERIFIED (the
   disassembly).
-- vcod: `cod4_predict::new_events` is that test, on the wire's 8-bit
-  sequence (pinned by `new_events_picks_new_and_corrected_slots`), between
-  rings of one client and spawn (`Ring::owner`), and for the snapshots'
-  playerstate too (`a_new_view_starts_from_the_ring_it_finds`);
-  `Cod4Session::scene` fires the predicted ring's new events
-  with the predicted origin and weapon, and `walk_snapshot` leaves a
-  playerstate the scene predicts alone. One ring state carries over
-  between the two, so an own view that stops or starts predicting (a
-  spawn, the killcam) fires nothing twice. A predicted view with no ring yet (no
-  scene since the gamestate) starts from the snapshot's (cod4-effects.md
-  12.2). The window runs the scene
-  before it plays the frame's events (`Cod4Client::pump`), so they play
-  off this frame's eye and view weapon tags. INFERRED (vcod's design).
+- vcod carries one ring state over between the predicted and the snapshot's
+  playerstate, so an own view that stops or starts predicting (a spawn, the
+  killcam) fires nothing twice (cod4-effects.md 12.2). INFERRED (vcod's
+  design).
 - Replayed at 60 frames a second, the predicted own events against the
   snapshots' ring read straight: equal for the kill shooter (29
   `EV_FIRE_WEAPON`, the last shot, the reload's four) and the walk (18
@@ -677,16 +588,11 @@ That the predicted view looks right on screen is pending a human's look.
   turns every frame. Playing a demo (`cg.demoType` set) it predicts
   nothing: `CG_InterpolatePlayerState` lerps the two snapshots'
   `viewangles` and `delta_angles` the short way round. INFERRED (`CG_PredictPlayerState`, `CG_InterpolatePlayerState`).
-- vcod replays a capture as live (section 5), and a capture's cmds come
-  16 to 100 ms apart; a frame's own cmd taking the next cmd's view turns
-  the view in those steps. So the frame's cmd eases its
-  angles from the cmd before it to the next by the frame's time between
-  them, each the short way round in shorts (`play::cod4::scene::eased_cmd`). A
-  gap over 250 ms, or a turn faster than 0.36 degrees a ms (a scripted
-  view, or the probe making up a `delta_angles` change: the shooter's
-  65 to 155 degree snaps one 19 ms cmd apart), is taken at once. This is
-  replay-only smoothing; retail has no counterpart. INFERRED (vcod's
-  design).
+- vcod replays a capture as live (section 5), and a capture's cmds come 16 to
+  100 ms apart, so a frame's cmd eases its angles between the two cmds around
+  it (`play::cod4::scene::eased_cmd`). A gap over 250 ms, or a turn faster
+  than 0.36 degrees a ms (a scripted view), is taken at once. This is
+  replay-only smoothing; retail has no counterpart.
 - The walk capture at 60 Hz turns on 183 frames instead of 92, its
   largest yaw step a frame outside the cuts 0.27 degrees instead of 1.29.
   VERIFIED (the gate `capture_view_turns_every_frame`). A followed view
@@ -765,18 +671,8 @@ the sensitivity toward 1 by it and divides both caps by it. INFERRED (the
 call graph, the string reference and the stores at 0x79e818 and
 0xc84f90/94).
 
-vcod (`play::cod4_shock`, the renderer's `set_cod4_shock`,
-`AudioSystem::set_cod4_shellshock`) runs those formulas on the newest
-snapshot at the render time. Its own engine fades are a straight lerp
-of the mix by the fade's share, its 33 channel volumes land on vcod's
-eleven channels by name (`auto`, `menu`, `weapon`, `voice`, `item`,
-`body`, `local`, `music`, `announcer`, `shellshock`, `auto2d`), the
-saved still and the blur's age are on the wall clock, and the
-prediction slows the walk under a record that sets `bg_shock_movement`
-as the server does (cod4-combat.md 10.8). The unit gates
-`cod4_shock::tests` hold the screen, sound and mouse curves. A
-by-eye check of the white-out and a by-ear one of the tinnitus are
-pending.
+vcod's engine fades are a straight lerp of the mix by the fade's share, and
+the 33 channel volumes land on its eleven channels by name.
 
 ## 9. The action slots
 
@@ -965,13 +861,6 @@ cod4-effects.md and cod4-sound.md.
 - The sounds riding an entity follow it into the mixer's step
   (`Cod4Client::entity_positions`): a drawn model's drawn origin,
   anything else's newest `trBase`.
-- Gates: `cod4_vehicles::tests::retail_hardpoint_capture_draws_and_poses_the_vehicles`
-  (the retail capture: models, rotors, tags) and
-  `cod4_live_hardpoints_draw_smoke_and_sound` (vcod-server's stock
-  helicopter and airstrike through the live client: drawn models, an
-  offscreen frame with the helicopter in it, stages 2, 1 and 0 smoking,
-  the crash's and the airstrike's effects and sounds). VERIFIED (the
-  tests, ours).
 - The helicopter's compass entry is `cod4_radar`'s (cod4-hud.md 15.7).
   Left out: the wash's and smoke's lighting and the rotor blur's look,
   which a human checks.
@@ -1049,17 +938,9 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
     `(1.4 or 3.6 * 480 / height / nearBlur) ^ r_dof_bias`, the lerp
     scale `(-1/s, -1/(m-s), -1/(1-m), 1/(1-m))` and bias `(1, m/(m-s),
     1/(1-m), -m/(1-m))`.
-- vcod draws the chain over the resolved world before the film and the
-  glow, as `RB_ProcessPostEffects` orders them, at the
-  bias's default. Its `floatZ` is the frame's depth: under the view
-  model's slice of the depth range (0..0.2) it reads the gun's depth off
-  its own planes, negated, so a world surface nearer than 5 units reads
-  as the gun. `cod4_live_sight_blurs_and_smoke_feathers` joins
-  vcod-server's war on mp_crash, turns to an open view, sights and
-  checks the pump hands the renderer no depth of field at the hip and a
-  used one up the sight (near 1 .. 246.7 there), and that the frame
-  differs from the one drawn with `r_dof_enable` 0. VERIFIED (the test,
-  ours).
+- `floatZ` under the view model's slice of the depth range (0..0.2) reads the
+  gun's depth off its own planes, negated, so in vcod a world surface nearer
+  than 5 units reads as the gun.
 - Left out: the aim assist targets' ranges, the killcam's hold
   (`CG_KillCamEntityEnabled`), `r_dof_tweak` and its dvars, the
   traced entities. The look is pending a hand check.
@@ -1099,21 +980,10 @@ What the cgame does for our own view while we man a gun (`eFlags`
   and the fire sound is the player's; the client-side round
   (`DrawBulletImpacts`' `ET_MG42` arm) leaves `tag_flash` along the tag
   with the file's `playerSpread`.
-- vcod (`cod4_client`): the drawn pitch is normalized to -180..180 before
-  the camera takes it. The predicted gunner's view comes out of
-  `PM_UpdateViewAngles`' turret arc in 0..360 (`AngleNormalize360`,
-  cod4-pmove.md), so 15 up read 345; the camera's own pitch clamp held
-  that at 89 down, and the next mouse turn, measured off the camera,
-  pushed the cmd's view by the difference: pushing the mouse up past
-  the arc made the view jump up and down. VERIFIED (ours,
-  `cod4_live_saw_gunner_view`).
-- vcod poses our own gun off the drawn view, puts the eye on its
-  `tag_player` posed so, jitters the view as above, and hands the gun's
-  `tag_flash` to the effects as the view's flash tag, so the flash and
-  the tracer leave the barrel in front of the eye (with no tag to ride
-  the flash plays 56 over the gun's origin, the smoke over the head), and
-  an `EV_FIRE_WEAPON_MG42` draws a client-side round. VERIFIED (ours, the
-  test).
+- Trap: the predicted gunner's view comes out of `PM_UpdateViewAngles`' turret
+  arc in 0..360 (`AngleNormalize360`, cod4-pmove.md), so 15 up reads 345. A
+  camera that clamps its pitch before it is normalized to -180..180 holds that
+  at 89 down, and the view jumps when the mouse pushes past the arc.
 - The map zone's `weapon_saw_mg_setup` (mp_backlot, mp_carentan) names
   `,mc/mtl_weapon_saw`, a stub; the material whole, its
   `mc_l_sm_r0c0s0` techset and `weapon_saw_col`, is in `common_mp`.
@@ -1202,13 +1072,8 @@ damage kick), each a client joined to vcod-server's `war` on mp_crash.
   snapshot's), so the cmd the next step builds carries the stepped kick,
   as retail's `CL_Input` reads the last `CG_DrawActive`'s. INFERRED
   (`CG_DrawActiveFrame` order).
-- The gate fires the M16's burst with the view at 0, 0: the kick moves
-  the view over 0.1 degrees (the M16's hip pitch range is -30..60 a
-  second, so it may go down as well as up), the server's `viewangles` of
-  each probed cmd equal the client's own view of that cmd (cmd angles
-  over `delta_angles`) to 0.01, the server's view moves as far, and the
-  kick and the drawn view are back at 0, 0 within 2.5 s. VERIFIED (the
-  gate, ours).
+- The M16's hip pitch range is -30..60 a second, so a kick may go down as well
+  as up.
 - Left out: the CRT `rand` is shared with every other caller, so the
   draws are vcod's own sequence (INFERRED); `offsetAngles` (the
   vehicle's, 0x79e760) is 0.
@@ -1299,12 +1164,8 @@ jump and a drop off a roof (the eye and the gun dip).
   (`weapon_view::a_destructible_sedans_parts_keep_one_glass_pair`, the
   zone; `play::cod4` `retail_sedans_draw_with_their_hidden_parts`, the
   capture).
-- vcod: `Drawn::part_bits` is the newer snapshot's `partBits`;
-  `Cod4Client::handle` uploads a model once for each set of hidden parts
-  that takes a surface off it (`cod4_fly::Parts`, each entity model's
-  surfaces' bits off `vcod_cod4::anim::model_parts`). Without it every
-  sedan draws both glass pairs over each other, inside and out
-  (cod4-client-perf.md 15).
+- Trap: without `partBits` every sedan draws both glass pairs over each other,
+  inside and out (cod4-client-perf.md 15).
 
 ## 16. The third-person view
 
@@ -1426,36 +1287,8 @@ INFERRED (their arguments and use).
 
 ### 16.5 vcod
 
-- The dvars are registered as 1.7's (`Shell::register_cod4_options`),
-  read each frame and held to their limits (`cod4_third_person::Dvars`).
-  VERIFIED (the test
-  `console::shell::tests::cod4_third_person_dvars_are_cheat_protected`).
-- `Cod4Session::scene` sets `Scene::third_person` under `cg_thirdPerson`
-  or `pm_type` 7 and up; the eye is then the drawn origin plus the view
-  height alone, and `cod4_third_person::camera` places the camera as
-  16.3, its traces `cod4_predict::Solids` (the clip map and the
-  snapshot's solids) under mask 0x811. The camera's steps are tested
-  one by one (`play::cod4_third_person::tests`).
-- The drawn playerstate's body is `vcod_cod4::pmove::wire::player_entity`
-  of it (the predicted one where the prediction ran), the server's
-  `BG_PlayerStateToEntityState`, at the drawn origin and view angles,
-  added after the solids so no trace meets it; not for a spectator nor
-  with `eFlags` 0x20 or 0x20000. The view weapon, the damage kick and a
-  gunner's jitter are dropped; our own shots flash and eject on the
-  body's gun; a gunner's camera backs off his `tag_player` raised by the
-  view height.
-- The walk capture on mp_crash at 60 frames a second, `cg_thirdPerson`
-  1: 2428 frames, each with the drawn body at the eye less the view
-  height and a camera no farther than 120 from 8 over the eye; 1252 at
-  the full range, 1176 nearer, mostly where the walker idles with a
-  wall 4 behind the camera's box. VERIFIED (the test
-  `play::cod4::tests::capture_view::walk_capture_draws_its_own_body_in_third_person`).
-  The kill capture's target, `cg_thirdPerson` 0: 120 dead frames in
-  third person facing yaw 245, no own body drawn, first person again in
-  the killcam. VERIFIED (the test
-  `play::cod4::tests::capture_view::kill_capture_dies_into_the_third_person_view`).
-- Left out: the vehicle-seat and entity-killcam arms of 16.2. The look
-  is pending a hand check.
+`cod4_third_person::camera` is 16.3. The vehicle-seat and entity-killcam arms
+of 16.2 are left out.
 
 ## 17. The first-person view's offset
 

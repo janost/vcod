@@ -2,7 +2,7 @@
 //! bots and a master before it and after it.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -12,6 +12,7 @@ use crate::cod2::{Cod2Config, Cod2Game, Cod2Server};
 use crate::cod4::test_harness::Probe;
 use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
 use crate::server::{Cod1Game, Server, ServerConfig};
+use vcod_common::net::configstring::ConfigstringJoin;
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 use vcod_common::net::{NetClient, NetEvent, Transport};
 
@@ -25,13 +26,18 @@ const LIMIT_MS: i32 = 0x7000_0000;
 const REASON: &str = "EXE_SERVERRESTARTTIMEWRAP";
 
 /// A game's client, in process.
-trait Player: Sized {
+pub(super) trait Player: Sized {
     type Game: GameModule;
-    fn join(sv: &mut Engine<Self::Game>, now: Instant) -> Self;
-    fn send(&mut self, sv: &mut Engine<Self::Game>, now: Instant);
+    fn join(sv: &mut Engine<Self::Game>, from: SocketAddr, now: Instant) -> Self;
+    /// Queues a reliable command for the next message.
+    fn command(&mut self, text: &str);
+    /// His next message, with a cmd newer than the last once he is in the
+    /// world, and what else his client has to send.
+    fn packets(&mut self, sv_time: i32, now: Instant) -> Vec<Vec<u8>>;
     fn receive(&mut self, pkt: &[u8], sv_time: i32, now: Instant);
     /// The newest snapshot's `serverTime`.
     fn snapshot(&self) -> Option<i32>;
+    fn configstring(&self, i: usize) -> String;
     /// Why the server ended the connection, once it has.
     fn dropped(&self) -> Option<String>;
 }
@@ -46,7 +52,9 @@ struct Rig<P: Player> {
 impl<P: Player> Rig<P> {
     /// A turn of the binary's loop.
     fn frame(&mut self) {
-        self.player.send(&mut self.sv, self.now);
+        for pkt in self.player.packets(self.sv.core.sv_time_ms, self.now) {
+            self.sv.handle_packet(ADDR, &pkt, self.now);
+        }
         self.now += Duration::from_millis(50);
         self.sv.exec_console(self.now);
         self.sv.tick_frames(self.now, 1);
@@ -83,7 +91,7 @@ impl<P: Player> Rig<P> {
 fn restarts_at_the_limit<P: Player>(mut sv: Engine<P::Game>) {
     sv.set_master_resolver(|_| Some(MASTER));
     let now = Instant::now();
-    let player = P::join(&mut sv, now);
+    let player = P::join(&mut sv, ADDR, now);
     let mut rig = Rig {
         sv,
         now,
@@ -122,7 +130,7 @@ fn restarts_at_the_limit<P: Player>(mut sv: Engine<P::Game>) {
     rig.to_master.clear();
     rig.frame();
     assert!(P::Game::level_up(&rig.sv), "the map is loaded again");
-    rig.player = P::join(&mut rig.sv, rig.now);
+    rig.player = P::join(&mut rig.sv, ADDR, rig.now);
     rig.play("after the restart");
     assert!(rig.player.snapshot().unwrap() < 20_000);
     assert_eq!(rig.clients(), 3, "the player and the bots again");
@@ -136,7 +144,7 @@ fn restarts_at_the_limit<P: Player>(mut sv: Engine<P::Game>) {
 }
 
 #[derive(Clone, Default)]
-struct Queues(Rc<RefCell<[VecDeque<Vec<u8>>; 2]>>);
+pub(super) struct Queues(Rc<RefCell<[VecDeque<Vec<u8>>; 2]>>);
 
 impl Transport for Queues {
     fn try_recv(&mut self, buf: &mut [u8]) -> Option<usize> {
@@ -152,9 +160,10 @@ impl Transport for Queues {
     }
 }
 
-struct Cod1Player {
+pub(super) struct Cod1Player {
     cl: NetClient<Queues>,
     queues: Queues,
+    cmd_time: i32,
     said: String,
     dropped: Option<String>,
 }
@@ -175,26 +184,28 @@ impl Cod1Player {
 impl Player for Cod1Player {
     type Game = Cod1Game;
 
-    fn join(sv: &mut Server, now: Instant) -> Self {
+    fn join(sv: &mut Server, _: SocketAddr, now: Instant) -> Self {
         let queues = Queues::default();
         let wire = Cod1Game::wire(sv);
         Cod1Player {
             cl: NetClient::start_with_protocol(queues.clone(), now, 0x2001, wire),
             queues,
+            cmd_time: 0,
             said: String::new(),
             dropped: None,
         }
     }
-    fn send(&mut self, sv: &mut Server, now: Instant) {
+    fn command(&mut self, text: &str) {
+        self.cl.send_reliable(text);
+    }
+    fn packets(&mut self, _: i32, now: Instant) -> Vec<Vec<u8>> {
         self.pump(now);
+        self.cmd_time = next_cmd(self.cmd_time, self.snapshot());
         self.cl.send_cmds(&[UserCmd {
-            server_time: self.snapshot().map_or(0, |t| t + 50),
+            server_time: self.cmd_time,
             ..NULL_USERCMD
         }]);
-        let pkts = std::mem::take(&mut self.queues.0.borrow_mut()[1]);
-        for p in pkts {
-            sv.handle_packet(ADDR, &p, now);
-        }
+        std::mem::take(&mut self.queues.0.borrow_mut()[1]).into()
     }
     fn receive(&mut self, pkt: &[u8], _: i32, now: Instant) {
         self.queues.0.borrow_mut()[0].push_back(pkt.to_vec());
@@ -203,35 +214,67 @@ impl Player for Cod1Player {
     fn snapshot(&self) -> Option<i32> {
         Some(self.cl.snapshots().newest()?.server_time.raw())
     }
+    fn configstring(&self, i: usize) -> String {
+        self.cl.configstring(i).to_string()
+    }
     fn dropped(&self) -> Option<String> {
         self.dropped.clone()
     }
 }
 
-struct Cod2Player(vcod_cod2::net::Client);
+/// The time of a client's next cmd, his last one's and his newest snapshot's
+/// given.
+fn next_cmd(last: i32, snapshot: Option<i32>) -> i32 {
+    snapshot.map_or(0, |t| (t + 50).max(last + 1))
+}
+
+pub(super) struct Cod2Player {
+    cl: vcod_cod2::net::Client,
+    cmd_time: i32,
+    join: ConfigstringJoin,
+    changed: HashMap<usize, String>,
+}
 
 impl Player for Cod2Player {
     type Game = Cod2Game;
 
-    fn join(sv: &mut Cod2Server, now: Instant) -> Self {
-        Cod2Player(crate::cod2::tests::connect(sv, now))
+    fn join(sv: &mut Cod2Server, from: SocketAddr, now: Instant) -> Self {
+        Cod2Player {
+            cl: crate::cod2::tests::connect_from(sv, from, now),
+            cmd_time: 0,
+            join: Default::default(),
+            changed: Default::default(),
+        }
     }
-    fn send(&mut self, sv: &mut Cod2Server, now: Instant) {
-        let cmd = (self.0.parser.gamestate.is_some())
-            .then(|| self.0.idle_cmd(self.snapshot().map_or(0, |t| t + 50)));
-        let pkt = self.0.build_packet(cmd.as_slice()).unwrap();
-        sv.handle_packet(ADDR, &pkt, now);
+    fn command(&mut self, text: &str) {
+        self.cl.add_reliable(text);
+    }
+    fn packets(&mut self, _: i32, _: Instant) -> Vec<Vec<u8>> {
+        self.cmd_time = next_cmd(self.cmd_time, self.snapshot());
+        let cmd = (self.cl.parser.gamestate.is_some()).then(|| self.cl.idle_cmd(self.cmd_time));
+        vec![self.cl.build_packet(cmd.as_slice()).unwrap()]
     }
     fn receive(&mut self, pkt: &[u8], _: i32, _: Instant) {
-        if !pkt.starts_with(&[0xff; 4]) {
-            self.0.receive(pkt).unwrap();
+        if pkt.starts_with(&[0xff; 4]) {
+            return;
+        }
+        let read = self.cl.receive(pkt).unwrap();
+        for (_, text) in read.map_or_else(Vec::new, |r| r.commands) {
+            let text = self.join.feed(&text);
+            self.changed
+                .extend(text.map(|(i, t)| (i, vcod_common::text::latin1(&t))));
         }
     }
     fn snapshot(&self) -> Option<i32> {
-        Some(self.0.parser.snapshot()?.server_time.raw())
+        Some(self.cl.parser.snapshot()?.server_time.raw())
+    }
+    fn configstring(&self, i: usize) -> String {
+        let sent = || Some(self.cl.parser.gamestate.as_ref()?.configstring(i as u16));
+        let changed = self.changed.get(&i).cloned();
+        changed.unwrap_or_else(|| sent().unwrap_or_default().to_string())
     }
     fn dropped(&self) -> Option<String> {
-        let p = &self.0.parser;
+        let p = &self.cl.parser;
         let last = p.server_command(p.server_command_sequence);
         last.starts_with(b"w ")
             .then(|| String::from_utf8_lossy(last).into_owned())
@@ -241,20 +284,26 @@ impl Player for Cod2Player {
 impl Player for Probe {
     type Game = Cod4Game;
 
-    fn join(sv: &mut Cod4Server, now: Instant) -> Self {
-        let mut p = Probe::new("clock", 0, ADDR.port(), 0, &[]);
+    fn join(sv: &mut Cod4Server, from: SocketAddr, now: Instant) -> Self {
+        let mut p = Probe::new("clock", 0, from.port(), 0, &[]);
+        p.addr = from;
         Probe::join(&mut p, sv, now);
         p
     }
-    fn send(&mut self, sv: &mut Cod4Server, now: Instant) {
-        let pkt = self.packet(sv.core.sv_time_ms);
-        sv.handle_packet(ADDR, &pkt, now);
+    fn command(&mut self, text: &str) {
+        assert!(Probe::command(self, text), "no gamestate yet");
+    }
+    fn packets(&mut self, sv_time: i32, _: Instant) -> Vec<Vec<u8>> {
+        vec![self.packet(sv_time)]
     }
     fn receive(&mut self, pkt: &[u8], sv_time: i32, _: Instant) {
         Probe::receive(self, sv_time, pkt);
     }
     fn snapshot(&self) -> Option<i32> {
         Some(self.snapshots().last()?.server_time.raw())
+    }
+    fn configstring(&self, i: usize) -> String {
+        Probe::configstring(self, i as u16)
     }
     fn dropped(&self) -> Option<String> {
         let last = self.server_commands().pop()?;

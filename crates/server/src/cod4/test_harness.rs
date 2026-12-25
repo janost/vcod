@@ -15,6 +15,7 @@ use vcod_cod4::net::clmsg::{CmdBaseSide, CmdWire, compress_ops};
 use vcod_cod4::net::conn::apply_configstrings;
 use vcod_cod4::net::parse::{Client as Parser, Op, Snapshot};
 use vcod_common::net::netchan::{Netchan, scramble_client_ops};
+use vcod_common::text::client_command_bytes;
 
 use super::*;
 
@@ -64,7 +65,7 @@ pub(super) fn retail(name: &str) -> Vec<Line> {
 /// server's own calls instead of a socket.
 pub(crate) struct Probe {
     name: &'static str,
-    pub(super) addr: SocketAddr,
+    pub(crate) addr: SocketAddr,
     pub(super) qport: u16,
     pub(super) challenge: i32,
     chan: Netchan,
@@ -207,7 +208,7 @@ impl Probe {
     }
 
     /// Configstring `i` as its gamestate and the `d`s since hold it.
-    pub(super) fn configstring(&self, i: u16) -> String {
+    pub(crate) fn configstring(&self, i: u16) -> String {
         self.parser
             .gamestate
             .as_ref()
@@ -411,12 +412,13 @@ impl Probe {
 
     /// Queues a reliable client command now, `{sid}` the gamestate's
     /// `sv_serverid`; false before the gamestate.
-    pub(super) fn command(&mut self, text: &str) -> bool {
+    pub(crate) fn command(&mut self, text: &str) -> bool {
         let Some(gs) = &self.parser.gamestate else {
             return false;
         };
         let sid = gs.systeminfo("sv_serverid").unwrap_or_default();
-        self.commands.push(text.replace("{sid}", &sid).into_bytes());
+        self.commands
+            .push(client_command_bytes(&text.replace("{sid}", &sid)));
         true
     }
 

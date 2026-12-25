@@ -239,12 +239,8 @@ Mac decompile). VERIFIED: 1.5 (CoDMP.exe
 `cl_freelook` at the same two points with the same branches (their
 decompilations).
 
-vcod: `play::input::MouseAccum` keeps the two slots and `App::mouse_frame`
-takes them once a frame. `MouseLook::moves` splits the motion, and
-`PlayInput` adds the move counts to the next cmd built (vcod builds cmds on
-its own clock, not one a frame). `-mlook` and `centerview` level the pitch
-over the newest snapshot's `delta_angles`; a CoD2 or CoD4 session's camera
-holds the view with them added, so its pitch goes to 0.
+vcod builds cmds on its own clock, not one a frame, so the move counts go to
+the next cmd built.
 
 VERIFIED, cgame: the fov function (0x30032e20) ends by storing `fov_x /
 cg_fov` (0x30032fe2, into 0x3020b5f4), and the frame passes it to trap 0x55
@@ -350,15 +346,9 @@ message (0x15ce888) and prints it with `%s` (0x568b34). VERIFIED. INFERRED
 off the branch order: nothing on that path tests the state or the sender,
 so a reply prints whether the client is connected or not.
 
-vcod: `console::rcon` builds the packet and reads a `print` back. While
-the connection is past `connectResponse` it goes out on the connection's
-socket (`NetClient::send_oob`) and the reply comes back as a
-`NetEvent::Print`, which `NetClient` raises for a `print` in any state.
-Otherwise it goes to `rconAddress` from a socket of its own, which the
-main loop polls for `print` packets in every mode, the main menu
-included. A `rconAddress` that does not resolve sends nothing, where
-retail's `NET_StringToAdr` leaves a bad address that sends nothing either
-(INFERRED from Q3's `NET_SendPacket`, which drops `NA_BAD`); vcod says so.
+vcod tells the player when `rconAddress` does not resolve. Retail's
+`NET_StringToAdr` leaves a bad address that sends nothing (INFERRED from Q3's
+`NET_SendPacket`, which drops `NA_BAD`).
 
 CoD2 1.3 and CoD4 1.7 have neither cvar nor the not-connected string:
 their `CL_Rcon_f` logs in (`rcon login`, `rcon host`). VERIFIED
@@ -374,16 +364,11 @@ install kept `r_aaSamples 4` after the default became retail's 1
 `r_vc_depthprepass 0` from the opt-in builds (cod2-client-perf.md 12; that
 cvar is no longer archived).
 
-vcod writes `vc_cfgVersion`, an archived cvar of its own, into the
-config (`console::shell::CONFIG_VERSION`). A config whose first line is
-vcod's header and that has no stamp reads as stamp 0; any other file,
-1.7's `config_mp.cfg` included, reads as this build's and nothing in it
-is reset. Once the config ran and the late cvars registered
-(`r_aaSamples`, CoD2's and CoD4's options), `Shell::upgrade_config`
-puts each `STALE_DEFAULTS` row past the stamp back to the cvar's current
-default when the cvar holds that row's old value, then writes the config
-with the new stamp. A value the player picked stays, as does one set again
-after the upgrade.
+vcod archives a cvar of its own, `vc_cfgVersion`. When a config of vcod's has
+an older stamp or none, `Shell::upgrade_config` puts each `STALE_DEFAULTS` row
+past that stamp back to the current default, if the cvar still holds the row's
+old value. A value the player picked stays, and any other game's config is
+left alone.
 
 | Stamp | Cvar | Old vcod default | Games | Now |
 |---|---|---|---|---|
@@ -488,12 +473,6 @@ the held case reads the same either way.
 CoD2 1.3 and CoD4 1.7 keep the same handlers (`cod2-protocol.md` 4,
 `cod4-pmove.md` 8).
 
-vcod: `play::input::stance_press` is the table above for every game,
-`PlayInput::build` the cmd. Not modelled: `cl_goStandJumpTime` above 0,
-the share of the frame a key was held (a held key sends the full 127),
-the `0x87a148` term for a noclip, UFO or spectator body, and the writes to
-`cl_stanceTemp`: vcod's forced-stance gate reads the cvar or a held key.
-
 ## 10. `exec` and the command buffer
 
 `Cbuf_Execute` (`0x428300`) takes one command at a time off the front of
@@ -526,12 +505,8 @@ config holding `exec inner.cfg` and lines after it, the file's commands
 run before the rest, and a nested `exec` the same way. INFERRED from the
 two functions above.
 
-vcod: `Shell::execute` stops at an `exec` and hands the commands after it
-back as `Effect::Then`, which the app runs once the file has
-(`App::apply`). A config read at start-up or as a profile's runs its
-`exec` lines in place through `Shell::exec_config`'s reader. vcod caps the
-nesting at `EXEC_DEPTH` (8); retail has no depth cap, only the buffer's
-`Cbuf_InsertText overflowed` (`0x564a2c`).
+vcod caps the nesting at `EXEC_DEPTH` (8); retail has no depth cap, only the
+buffer's `Cbuf_InsertText overflowed` (`0x564a2c`).
 
 ## 11. Comments, quotes and numbers
 

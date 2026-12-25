@@ -195,12 +195,10 @@ not yet confirmed on 1.7.
   attachment's tag inside the frame, so the `d` for a new tag
   (`tag_inhand` for the bomb, `tag_stowed_back` for a stowed RPG) goes
   out ahead of the first snapshot that names it. INFERRED.
-- vcod-server flushes the roster's tag writes before the messages.
-  Built after the frame's configstring flush, the client saw
-  `attachTagIndex` one snapshot before its string and grafted
-  `prop_suitcase_bomb` and `weapon_rpg*_stow` by their root
-  (`tag_weapon`) for that frame (the map sweep's 15 pairs). VERIFIED
-  (`cod4_live_a_new_attachment_tag_arrives_with_its_snapshot`).
+- Trap: tag writes built after the frame's configstring flush let the client
+  see `attachTagIndex` one snapshot before its string, and it grafts
+  `prop_suitcase_bomb` and `weapon_rpg*_stow` by their root (`tag_weapon`) for
+  that frame.
 - 1.7's `ClientEndFrame` (`cod4_lnxded` 0x80a68b8) runs that update
   inlined (the six-slot loop at 0x80a69db, the tag lookup at 0x80a6a4d)
   ahead of its session checks (0x80a6b0d, 0x80a6b20), so a spectating or
@@ -628,8 +626,6 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   runs in the build's own frame and sets it again before
   `Phys_RunToTime` (10.7). VERIFIED (the instruction order, and the
   gate's first step).
-- vcod's `vcod_cod4::ragdoll` runs the def on the ODE port as 1.7 runs
-  it: the slots' states, the build, world 2's steps and the pose (10.7).
 - `play::cod4_players` takes a slot the first frame a corpse reads a
   ragdoll type with `ragdoll_enable` on and feeds it the death anim's
   pose every frame (10.7, 10.7.2). The Options page's Ragdoll row sets
@@ -693,23 +689,9 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   (0xcc789f4) are read by nothing in iw3mp.exe but their registrations
   (0x5ba5c5, 0x5ba612): a bullet does not push a ragdoll on 1.7.
   VERIFIED (every reference to the two globals).
-- vcod: `cod4_players::explosion_of` builds the push off a fired event
-  (the weapon's `explosionRadius`, `cod4_audio::WeaponAv`, or the
-  script words) and `Cod4Players::explode` hands it to the pool
-  (`Ragdolls::explode`): a held ragdoll is rebuilt first (10.7), and
-  each body's share goes in as `Phys_ObjAddForce` puts it, times `1000 /
-  msecStep` of the last post step (0x5a5900) at the jittered centre, the
-  body woken; its jitter
-  draws run the same LCG. VERIFIED (ours against the instructions).
-  vcod-server sends
-  `physicsExplosionSphere` and `physicsExplosionCylinder` (event 57 and
-  58, the outer radius as the parm, inner and magnitude in `lerp.u`
-  words 0 and 1). Gates: `ragdoll::tests::pool::a_blast_wakes_a_held_figure_and_throws_it`,
-  `cod4::hardpoint_tests::physics_launch_and_the_explosion_sphere_go_out`
-  and the live `cod4_live_corpses_ragdoll_onto_the_floor`, which ends on a
-  frag bursting beside a body that lies: the explode reaches it and
-  throws it. VERIFIED (ours). How a thrown body looks is
-  pending a hand check.
+- vcod adds each body's share as `Phys_ObjAddForce` does, times `1000 /
+  msecStep` of the last post step (0x5a5900) at the jittered centre, after it
+  rebuilds a held ragdoll (10.7).
 
 ### 10.2 The joints' limits, the damping and the sleep rule
 
@@ -1452,13 +1434,12 @@ position-based solver of 10 and 10.2 on 2026-11-26. Labels per claim.
   poses, so a slot snapshots the pose fed the frame before: a frame
   later than 1.7's, as far apart. vcod's.
 
-**The gate** (`ragdoll_ab`, `COD4_DIR`; the stock def, mp_crash's clip
-map, the base pose of `body_mp_usmc_assault`, whose def bone lengths
-every MP body shares). Two takes (10.5): `kill-mp_crash-1.7.txt`, which
-slept, and `kill-mp_crash-1.7-maxlife.txt`, which ran to
-`ragdoll_max_life` and carries the bone lines, the entity at the build
-and the skeleton (10.7.2); it is built under its entity on its own body
-and head, the slept take at the origin. VERIFIED (the runs, ours):
+**The gate** (`ragdoll_ab`; the stock def, mp_crash's clip map, the base pose
+of `body_mp_usmc_assault`, whose def bone lengths every MP body shares). Two
+takes (10.5): `kill-mp_crash-1.7.txt`, which slept, built at the origin, and
+`kill-mp_crash-1.7-maxlife.txt`, which ran to `ragdoll_max_life` and carries
+the bone lines, the entity at the build and the skeleton (10.7.2), built under
+its entity on its own body and head. VERIFIED (the runs, ours):
 
 | | slept | max life |
 |---|---|---|
@@ -1609,12 +1590,6 @@ hook and calls `PhysWorld::run_to_time` for world 2.
   (cod4-gsc.md 3.6). vcod's.
 - **0x5a2320's cut** moved with it into `ode::collide::reduce`, which the
   near callback calls for every world. vcod's.
-- **Gates**: `ragdoll_ab` (unchanged), and the unit tests
-  `ode::tests::each_worlds_msec_step_follows_its_awake_count`,
-  `the_drag_arm_is_worlds_zero_and_ones_and_the_damping_world_twos`,
-  `a_push_lands_as_a_force_over_one_step_at_its_point` and
-  `a_bullet_through_the_centre_pushes_without_spin`. VERIFIED (the runs,
-  ours).
 
 ### 10.7.2 The base pose under the entity, and the bones the ragdoll does not set
 
@@ -1698,22 +1673,9 @@ two dumps).
   the player respawned on frame 607 (`scr_player_forcerespawn` 1) and
   the renderer stopped posing the corpse once the view left it; the
   committed take sets it to 0. VERIFIED (the captures).
-- **vcod** (2026-11-27). `play::cod4_players` feeds the corpse's death
-  anim pose every frame, not only until the slot simulates, and
-  `Ragdolls::feed` sets each bone the slot does not set under the slot's
-  pose with the fed locals at once, so the frame's anim is the frame's
-  draw. Until then the client froze those bones at the build's locals:
-  `j_ball_ri` would be drawn 26.8 degrees off retail's once its anim
-  ended. The pose is the anim's only; its skins stay undrawn
-  (cod4-client-perf.md 31). vcod's.
-- **Gates.** `ragdoll_ab::the_unset_bones_take_the_frames_locals_under_the_ragdoll`
-  builds the take under its entity, steps it as retail stepped it, feeds
-  each drawn frame's skeleton as the DObj and holds every unset bone
-  under its parent within 1e-3 units and 1e-3 degrees of retail's that
-  frame (measured 1.2e-4, 2e-5); it also holds retail's 20 frames and
-  26.8 degrees. `ragdoll::tests::pool::an_unset_bone_takes_the_locals_fed_that_frame`
-  holds the feed's at once. VERIFIED (the runs, ours). How a corpse's
-  feet, coat, hands and head look as it falls is pending a human's look.
+- Trap: a bone the slot does not set takes the locals the anim feeds that
+  frame, while the slot simulates too. Frozen at the build's locals,
+  `j_ball_ri` draws 26.8 degrees off retail's once its anim has ended.
 
 ## 11. The anim sampler
 
@@ -1762,13 +1724,9 @@ two dumps).
   280 player trees in `fixtures/skel/player-anim-gdb.txt` match, the x87
   stack as an `f64` (`skel_ab`, `vcod_cod4::xanimcalc`). VERIFIED (the
   test).
-- vcod-server's tree for a body is `root` over `main` over the legs and
-  torso nodes at their weights, each over its clips at their node times
-  and weights (`playerpose::player_leaves`), the shape every dumped tree
-  has. VERIFIED (gdb). Its hit poses take these locals
-  (`combat::Pose4`); CoD1's sampler had normalized each key and the
-  blend, which left the thrown back frag's bounce off a head box ulps off
-  retail's (cod4-combat.md 15.1). VERIFIED (the gate).
+- The server's tree for a body is `root` over `main` over the legs and torso
+  nodes at their weights, each over its clips at their node times and weights,
+  the shape every dumped tree has. VERIFIED (gdb).
 - `iw3mp.exe` runs the same sampler: `DObjCalcAnim` at 0x5875f0, the
   walk at 0x5872c0 (a leaf at 0x586b20; the clip sums under 256 frames at
   0x587c70, past it at 0x588e30, at node time 1 at 0x585500; the key
@@ -1890,15 +1848,10 @@ two dumps).
   0.99999988 (0x70b610) for a step, then at 1 (0x582328..0x582366). A
   node is finished (0x583b20) with no info, a time that wrapped, a time of
   1 or a loop in the last step. VERIFIED (the instructions).
-- vcod steps the tree so (`vcod_cod4::xanimtree::FlatTree`), one per
-  weapon kept while another is out, and samples it through
-  `xanimcalc::calc` and `skel::player_mats_sampled` in the client's
-  arithmetic (`cod4_viewmodel`). VERIFIED (the tests:
-  `the_m16s_tree_blends_its_main_clip_and_its_sight`, the `xanimtree` unit
-  tests). INFERRED: the infos under the root in node order (the walk's sums
-  follow it), and a blended restart's new info taking the old one's place
-  with the old after it (0x582700 unread). A bone no leaf reaches takes the
-  bind local of vcod's model, not its `XModelQuat` shorts times 1/32767 as
+- INFERRED: the infos under the root in node order (the walk's sums follow
+  it), and a blended restart's new info taking the old one's place with the
+  old after it (0x582700 unread). In vcod a bone no leaf reaches takes the
+  bind local of its own model, not its `XModelQuat` shorts times 1/32767 as
   `DObjCalcAnim` gives it; that the drawn words match `iw3mp.exe`'s is
   INFERRED (no client dump).
 - The M16's ADS up and down clips key `tag_ads` alone, which none of its

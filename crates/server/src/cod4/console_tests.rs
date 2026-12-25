@@ -252,13 +252,6 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
     let again = connect_again(&mut sv, &mut p, now);
     assert_eq!(again, "connectResponse ", "kicked, not banned");
     assert_eq!(console(&mut sv, "banClient 2"), "2:far EXE_PLAYERKICKED\n");
-    for want in [
-        "error\n\u{15}You are permanently banned from this server",
-        "error\nEXE_BAD_CHALLENGE",
-    ] {
-        let again = connect_again(&mut sv, &mut p, now);
-        assert_eq!(again, want, "the banned address on its old challenge");
-    }
     assert!(sv.core.bans.lists_guid(&addr_guid));
     let mut back = Probe::new("far", 2, 28991, 0, &[]);
     back.addr = std::net::SocketAddr::from((ip, 28991));
@@ -630,38 +623,6 @@ fn cod4_exec_reads_fastfiles_then_the_disk() {
         console(&mut sv, "exec hardcore_settings"),
         "execing hardcore_settings.cfg from fastfile\n"
     );
-}
-
-/// `sv_minPing` and `sv_maxPing` hold an off-LAN connect only: the
-/// in-process challenge ping is 0, under a `sv_minPing` of 100
-/// (`SV_DirectConnect`, 0x8171847).
-#[test]
-fn cod4_min_ping_refuses_only_off_the_lan() {
-    let (mut sv, mut probes, now) = bare_joined(2);
-    sv.set_cvar("sv_minPing", "100");
-    let connect = |p: &mut Probe, sv: &mut Cod4Server| {
-        let challenge = format!("getchallenge 0 \"{}\"", vcod_cod4::net::conn::KEY_HASH);
-        let reply = p.oob(sv, challenge.as_bytes(), now);
-        let text = String::from_utf8_lossy(&reply[0][4..]).into_owned();
-        let c: i32 = text.split_whitespace().nth(1).unwrap().parse().unwrap();
-        let line = format!(
-            "connect \"\\name\\far\\protocol\\6\\challenge\\{c}\\qport\\{}\"",
-            p.qport
-        );
-        let replies = p.oob(sv, line.as_bytes(), now);
-        String::from_utf8_lossy(&replies[0][4..]).into_owned()
-    };
-    // 203.0.113.0/24 is no private range and none of the host's.
-    probes[0].addr = std::net::SocketAddr::from(([203, 0, 113, 7], 28970));
-    assert_eq!(
-        connect(&mut probes[0], &mut sv),
-        "error\nEXE_ERR_HIGH_PING_ONLY"
-    );
-    // A qport of its own: under the live client's, another challenge is
-    // refused while he is heard from (vcod's guard, cod4-handshake.md 9).
-    probes[0].addr = std::net::SocketAddr::from(([127, 0, 0, 1], 28970));
-    probes[0].qport = 4970;
-    assert!(connect(&mut probes[0], &mut sv).starts_with("connectResponse"));
 }
 
 /// Past its gamestate an off-LAN client still out of the world is next due

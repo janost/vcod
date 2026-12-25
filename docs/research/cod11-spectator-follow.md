@@ -490,16 +490,6 @@ value over 100 set back to 100 (0x408ec8..0x408ee9). `0x1d` is the subtitle wind
 empty on 1.1 MP. vcod draws neither: the minicon is off at the defaults
 (`con_minicon` 0, `developer` 0).
 
-vcod: `hud::spectator` draws both lines through `Hud::build` with the
-board down, off the newest snapshot's playerstate in vcod's `pm_flags`
-layout. The 1.5 and UO decoders keep the permissions for it:
-`flags::PMF_MAY_FREE`, and `flags::PMF_MAY_CYCLE` off a follow, where a
-follow without `PMF_FORCED_FOLLOW` may cycle (`cod15-protocol-diff.md` 5).
-Tests: `the_1_1_key_lines_follow_its_view_bits`,
-`the_1_5_and_uo_key_lines_follow_the_permissions`,
-`the_spectator_key_lines_draw_under_no_board`. The client registers
-`cg_descriptiveText` `1`, archived.
-
 ### 11.3 The client: the follower's playerstate
 
 VERIFIED (the instructions), `CG_PredictPlayerState` (1.1 `0x300294f0`,
@@ -534,13 +524,8 @@ playerstate (`push 0x3020715c` at `0x30033dff`), and the function at
 (`0x30032b58`, `cod11-combat.md` 15.5), loads its address at `0x30032b06`. So a
 follower's view weapon sways off the target's view lerped frame by frame.
 
-vcod built the follower's gun sway, the view's damage kick and walk bob and
-the view weapon's playerstate from the newest snapshot as it came, so the
-sway saw the target's turn in one step per snapshot. It now takes
-`play::view::interpolated_ps` over the drawn pair at the render clock
-whenever no replay runs (a follow or a demo); test
-`a_followed_playerstate_lerps_retails_fields`. The spectator's own mouse
-never reached it: with no replay the gun steps off the snapshot alone.
+Trap: on the newest snapshot as it came, the sway sees the target's turn in
+one step per snapshot.
 
 ## 12. The killcam
 

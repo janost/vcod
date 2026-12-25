@@ -589,15 +589,11 @@ mod tests {
         assert_eq!(c.queue_server_command("v c3 2"), Queued::Replaced);
     }
 
-    /// A quote or newline could invent a `statusResponse` player line, an
-    /// ESC would reach the terminal through the log lines.
     #[test]
-    fn a_name_cannot_forge_a_status_line_or_an_escape_sequence() {
+    fn a_name_keeps_31_characters_and_none_reads_unnamed() {
         let mut c = active();
         let long = "x".repeat(64);
         for (sent, name) in [
-            ("ab\"\n0 0 \"admin", "ab0 0 admin"),
-            ("\u{1b}[2Jgone", "[2Jgone"),
             ("\"\"", "UnnamedPlayer"),
             ("", "UnnamedPlayer"),
             (long.as_str(), &long[..31]),

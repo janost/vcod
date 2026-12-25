@@ -822,69 +822,6 @@ mod tests {
         );
     }
 
-    /// A reliableAcknowledge a ring behind (here `i32::MIN`) takes every
-    /// command as acknowledged and drops the message, its sequence kept
-    /// within the window; one past what was sent is let through, as
-    /// retail's signed test lets it.
-    #[test]
-    fn a_reliable_acknowledge_a_ring_behind_is_clamped() {
-        let now = Instant::now();
-        let mut sv = Server::new(cfg(), now);
-        let mut nc = connected(&mut sv, addr(5), now);
-        let huff = Huffman::new();
-        let mut w = MsgWriter::new(&huff);
-        w.write_bits(CLC_EOF, 2);
-        let ops = w.into_ops();
-        for i in 0..3 {
-            sv.send_server_command(0, &format!("v c{i} 1"));
-        }
-        let link = |sv: &Server| {
-            let c = sv.core.clients[0].as_ref().unwrap();
-            (c.link.reliable_ack, c.link.netchan.reliable_sequence as i32)
-        };
-        let (ack, seq) = link(&sv);
-        assert!(ack < seq);
-
-        let incoming = |sv: &Server| {
-            sv.core.clients[0]
-                .as_ref()
-                .unwrap()
-                .link
-                .netchan
-                .incoming_sequence
-        };
-        // serverId 0 asks for a gamestate; only the ack makes this inadmissible.
-        let pkt = nc.build_out(0, 0, i32::MIN, &ops, &huff).unwrap();
-        sv.handle_packet(addr(5), &pkt, now);
-        assert!(sv.take_outgoing().is_empty(), "bogus ack got a reply");
-        assert_eq!(link(&sv), (seq, seq));
-        assert_eq!(incoming(&sv), nc.outgoing_sequence - 1, "sequence kept");
-
-        // One past the window is dropped with its sequence.
-        let before = incoming(&sv);
-        nc.outgoing_sequence += crate::engine::slot::CLAMP_SEQUENCE_WINDOW;
-        let pkt = nc.build_out(0, 0, i32::MIN, &ops, &huff).unwrap();
-        sv.handle_packet(addr(5), &pkt, now);
-        assert_eq!(incoming(&sv), before);
-
-        // messageAcknowledge names a message we sent; we have sent none.
-        let pkt = nc.build_out(0, 1, 0, &ops, &huff).unwrap();
-        sv.handle_packet(addr(5), &pkt, now);
-        assert!(
-            sv.take_outgoing().is_empty(),
-            "messageAcknowledge ahead of us got a reply"
-        );
-
-        let pkt = nc.build_out(0, 0, seq + 5, &ops, &huff).unwrap();
-        sv.handle_packet(addr(5), &pkt, now);
-        assert!(
-            !sv.take_outgoing().is_empty(),
-            "no gamestate for an ack ahead of us"
-        );
-        assert_eq!(link(&sv).0, seq + 5);
-        assert_eq!(sv.client_count(), 1);
-    }
-
     #[test]
     fn a_gap_in_the_client_command_sequence_drops_the_client() {
         let now = Instant::now();
@@ -1082,28 +1019,6 @@ mod tests {
                 "seq=3 ok=1 text=score 1"
             ]
         );
-    }
-
-    /// Fifty `donedl` in one message build one gamestate: a second one
-    /// while the gamestate is still the last message sent is a flood.
-    #[test]
-    fn a_donedl_flood_sends_one_gamestate() {
-        let now = Instant::now();
-        let mut sv = Server::new(cfg(), now);
-        let mut nc = active(&mut sv, now);
-        let seq = |sv: &Server| {
-            let c = sv.core.clients[0].as_ref().unwrap();
-            (c.link.netchan.outgoing_sequence, c.gamestate_message_num)
-        };
-        let mut t = now;
-        while seq(&sv).0 as i64 == seq(&sv).1 + 1 {
-            t += Duration::from_millis(50);
-            sv.tick(t);
-        }
-        sv.take_outgoing();
-        let (before, _) = seq(&sv);
-        pipelined(&mut sv, &mut nc, &["donedl"; 50], t);
-        assert_eq!(seq(&sv), (before + 1, i64::from(before)));
     }
 
     /// A message with more commands than twice the client's ring is a
@@ -1491,66 +1406,6 @@ mod tests {
             s1.ps.origin(&PROTOCOL_V1),
             "a stale cmd must not move the sim"
         );
-    }
-
-    /// More cmds than a tick may replay arrive back to back; the queue stays
-    /// bounded and snapshotting carries on.
-    #[test]
-    fn flood_is_bounded() {
-        let now = Instant::now();
-        let mut sv = Server::new(cfg(), now);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            prop_areas: None,
-        });
-        let mut nc = begun(&mut sv, now);
-        let mut ring = SnapshotRing::new();
-        let mut chain = MoveChain::new(sv.core.checksum_feed);
-        let _ = latest_snapshot(&mut sv, &mut nc, &mut ring, now);
-
-        let cmds: Vec<UserCmd> = (0..100)
-            .map(|i| UserCmd {
-                server_time: i * 20,
-                forward: 127,
-                ..Default::default()
-            })
-            .collect();
-        for chunk in cmds.chunks(MAX_PACKET_USERCMDS as usize) {
-            let ack = nc.incoming_sequence as i32;
-            sv.handle_packet(
-                addr(5),
-                &nc.build_out(0x10, ack, 0, &chain.ops(ack, chunk), &Huffman::new())
-                    .unwrap(),
-                now,
-            );
-        }
-        let s = latest_snapshot(
-            &mut sv,
-            &mut nc,
-            &mut ring,
-            now + std::time::Duration::from_millis(50),
-        );
-        assert!(s.valid);
-        assert!(
-            sv.core.clients[0].as_ref().unwrap().pending.len() <= 2,
-            "flood left {} cmds queued",
-            sv.core.clients[0].as_ref().unwrap().pending.len()
-        );
-        let s2 = latest_snapshot(
-            &mut sv,
-            &mut nc,
-            &mut ring,
-            now + std::time::Duration::from_millis(100),
-        );
-        assert!(s2.valid, "snapshots must continue");
     }
 
     /// `mr` is flood-exempt; a client queues no more of them for the move

@@ -310,81 +310,42 @@ What stays 50 whatever the dvar:
 
 ### 8.3 What vcod does with it
 
-`Cod4Server::frame_ms` reads the dvar each frame (out of the domain it
-reads 20, and the console refuses such a value with retail's text), and
-`GameModule::frame_step_ms` and `wall_frame_ms` step `svs.time` and the
-frame loop's slot by it. The level keeps `sv_fps`, `level.previousTime`
-and `level.frametime` (`Cod4Level::set_sv_fps`, `previous_time`,
-`frame_time`), and from them:
-
-| What | Reads |
-|---|---|
-| The VM's `wait` | frames of `1000 / sv_fps` (`Vm::set_frame_ms`), set at the load from the dvar |
-| The antilag's age floor, its walk, its archive | `1000 / sv_fps`, frames back by `age * sv_fps / 1000`, one second of frames |
-| The killcam's look back | ten seconds of frames |
-| The bodies' anim swing and controllers | `level.frametime` |
-| A missile's bounce and land time | `level.previousTime` |
-| A smoke grenade's retry | `nextthink` 50 |
-| A mounted gun's fire timer | 50 a frame |
-| A helicopter's think | every 50 ms of level time, 0.05 s a think |
+vcod's level keeps `sv_fps`, `level.previousTime` and `level.frametime`
+(`Cod4Level::set_sv_fps`), and refuses an `sv_fps` out of the domain. Not
+everything follows the frame: a smoke grenade's retry and a mounted gun's fire
+timer are 50 fixed, as retail's.
 
 The helicopter's think (0x809fbd6) sets `nextthink = level.time + 50`
-(0x80a03bb) and reads no `level.frametime` (none of the seven loads lies
-in it or the missile and vehicle-AI code before 0x80a4838), so its move
-is a fixed step a think. INFERRED. That `Helicopter_Think` and
-`VEH_UpdateMoveToGoal` step 0.05 under that think is INFERRED too, not
-yet confirmed on 1.7. vcod's
-helicopter thinks on the first frame 50 ms past its last
-(`Heli::next_think`), 0.05 s a think: every frame at 20, every other one
-at 40. The `level.frametime` readers at 0x80d113f..0x80d1a97 belong to
-the ground vehicles (`G_VehEntHandler_Think`), which no stock
-MP map spawns. INFERRED.
+(0x80a03bb) and reads no `level.frametime` (none of the seven loads lies in it
+or the missile and vehicle-AI code before 0x80a4838), so its move is a fixed
+step a think. INFERRED. That `Helicopter_Think` and `VEH_UpdateMoveToGoal`
+step 0.05 under that think is INFERRED too, not yet confirmed on 1.7. The
+`level.frametime` readers at 0x80d113f..0x80d1a97 belong to the ground
+vehicles (`G_VehEntHandler_Think`), which no stock MP map spawns. INFERRED.
 
-The bots' brain, its timers and the nav graph's walks were built on a 50
-ms tick, which retail has no counterpart of. An `SV_Frame` runs a think
-for each 50 ms of level time its frame covers, each on its own clock
-(`Cod4Bots::think_times`): one a frame at 20, one every other frame at
-40, two a frame at 10, so a bot's cmds stay the 50 ms its walks were
-proved with. `bot_match GAME=cod4` (mp_crash `war`, 6 bots, seeds 1 and
-2, 300 s of level time) printed the same at 20 before and after; at 10,
-where before each frame gave one 100 ms cmd:
+vcod's bots think once for each 50 ms of level time a frame covers
+(`Cod4Bots::think_times`), whatever `sv_fps` says: the nav graph's walks were
+proved with 50 ms cmds.
 
-| sv_fps 10 | kills | hits | rounds | throws | mantles | walked u/s |
-|---|---|---|---|---|---|---|
-| one think a frame | 33, 35 | 129, 133 | 490, 408 | 13, 15 | 27, 39 | 82, 83 |
-| a think each 50 ms | 43, 34 | 154, 127 | 645, 488 | 19, 21 | 25, 55 | 87, 97 |
-
-At 20 the same seeds give 39, 56 kills and walk 73, 101 u/s.
-
-The first snapshot after the gamestate goes out in two fragments, and
-the next message waits out the rate on the last one, `rate_msec(len,
-sv_maxRate 5000)` (section 4): retail's last fragment was 700 bytes,
-149 ms, so the next snapshot came 175 after the first at 40 (fragments
-at 33400 and 33425, then 33575) and 198 at 30. VERIFIED live (the
-fragment sizes and times). vcod's was 755 bytes, 158 ms, so 200 at 40.
-Field by field, against the capture's first snapshot (VERIFIED live):
+The first snapshot after the gamestate goes out in two fragments, and the next
+message waits out the rate on the last one, `rate_msec(len, sv_maxRate 5000)`
+(section 4): the last fragment was 700 bytes, 149 ms, so the next snapshot
+came 175 after the first at 40 (fragments at 33400 and 33425, then 33575) and
+198 at 30. VERIFIED live (the fragment sizes and times). In the capture's
+first snapshot (VERIFIED live):
 
 - The team menu's spectator reads `moveSpeedScaleMultiplier` 1:
   `ClientEndFrame` copies the session's into the playerstate for every
-  session, not only a player's. vcod writes it at the end frame's head.
+  session, not only a player's.
 - The connect's `v ui_3dwaypointtext "1"` and `v ui_deathicontext "1"`
   (`_menus.gsc`'s `onPlayerConnect`, on `connecting` after the callback's
-  `waittillframeend`) went out ahead of the gamestate, whose command
-  sequence reads 2: the probe's seven stats packets were answered 4 to 9
-  ms apart, so two frames (27 and 48 ms, each a 9-byte message) ran
-  between the connect and the gamestate. vcod answered all seven within
-  2 ms, the gamestate went before any frame, and the two commands rode
-  the first snapshot instead: about 60 bytes, the rest of the 55. Where a
-  frame runs during the stats, as in `play::cod4`'s
-  `cod4_live_first_snapshot_as_retail`, vcod's gamestate reads 2 and its
-  first snapshot is retail's word for word but `commandTime`. INFERRED
-  (the order is the packet timing, not a rule).
+  `waittillframeend`) went out ahead of the gamestate, whose command sequence
+  reads 2: the probe's seven stats packets were answered 4 to 9 ms apart, so
+  two frames (27 and 48 ms, each a 9-byte message) ran between the connect and
+  the gamestate. With no frame in between the two commands ride the first
+  snapshot. INFERRED (the order is the packet timing, not a rule).
 
 Off the LAN, `sv_fps` and `snaps` together set the rate (section 12).
-
-`play::cod4`'s `cod4_live_sv_fps_40_frames_and_waits_as_retail` replays
-`play-1.7-svfps40.txt` through the client and joins vcod-server at
-`sv_fps` 40 the same way: both read steps of 25 and the 2500 ms wait.
 
 ## 9. What a tick costs, and what vcod keeps because of it
 

@@ -548,12 +548,8 @@ The client sends 0x2000 bytes in seven `stats` packets
 ### 10.2 The stats file
 
 vcod keeps its own stats file,
-`players/profiles/<profile>/[<fs_game>/]vcod_mpdata`, the 0x2000-byte
-block stored plain (`play::cod4_profile`): read at each join under the
-`fs_game` the server's `connectResponse` names (cod4-front-end.md 6), sent in
-the `stats` packets, written back two seconds after the server's `N`
-commands change it and at the disconnect. Retail's `mpdata` is neither
-read nor written.
+`players/profiles/<profile>/[<fs_game>/]vcod_mpdata`, the 0x2000-byte block
+stored plain. Retail's `mpdata` is neither read nor written.
 
 - Retail's `N <index> <value>` (`CG_ServerCommand`'s arm at `iw3mp.exe`
   0x44c42d) reads both words with `atoi` and stores through 0x579c70 into
@@ -690,39 +686,10 @@ playerstate's and its time equals `commandTime` (section 3). VERIFIED
   found prints `Unable find origin sent, delta not going to work`
   (0x6e2bd8) and copies those five fields off the base (0x50728c..
   0x5072fa). VERIFIED (the instructions and the strings).
-- vcod: the ring is `Client::archive` (`ArchiveRing::at_or_before`,
-  `fill_unsent`), and `Client::parse` fills a bit-0 playerstate off it
-  (`a_playerstate_sent_without_origin_takes_the_archive_row`); a
-  demo's archive records write it, so a retail demo whose recorder
-  took bit-0 snapshots plays his predicted origins, as 1.7 plays them
-  (INFERRED: no such demo is here). A live session stamps its cmds
-  `cl.serverTime` with the cap (`Cod4Session::cmd_time`), predicts to
-  that time, and its scene sends the due packet after the prediction
-  with the predicted row (`Cod4Session::archive_row`, `send_packet`),
-  which `Conn::send` writes into the move and adds to the ring. A
-  packet no scene sent goes out at the next step with the far origin
-  at time 0. vcod's client makes no cmd on a millisecond it already
-  stamped, where 1.7 makes one the server then skips; either way the
-  server thinks the same cmds. vcod-server leaves origin out as
-  0x813f586 does (section 3).
-- vcod's in-process clients: a row with no prediction behind it is
-  the newest snapshot's origin, velocity, `bobCycle` and `movementDir`,
-  its view the newest cmd's angles over `delta_angles`, at the newest
-  cmd's time (`Archive::unpredicted`, the live client's own when it
-  predicts nothing). `bot_match`'s CoD4 observer sends and files it, so
-  its playerstates go without origin while it stands. VERIFIED (release,
-  `GAME=cod4 NETDIGEST=600 TICKS=6000`, mp_crash `war`, master
-  37fc04040 then this, 2026-11-23): the matches play the same (seed 1
-  49 kills, 181 hits; seed 2 39 kills, 163 hits, both runs) and only
-  the observer's datagrams change: `net` seed 1 8d980153d0bde743 →
-  6a136093f2e819fb, seed 2 f3eb2a13b4fa8fb2 → a64d95f215e39b91; over
-  seed 1's first 600 ticks its 518 datagrams fall from 49885 bytes to
-  41912, the first at tick 95 (68 → 52). The test harness's `Probe`
-  sends it only with `echo_origin`
-  (`a_still_client_echoing_its_origin_gets_playerstates_without_it`):
-  its A/B twins replay captures whose client sent the far origin, and
-  `cod4_probe` keeps sending that, since a playerstate without bit 0
-  leaves a capture no way to read its velocity and view.
+- vcod's client makes no cmd on a millisecond it already stamped, where 1.7
+  makes one the server then skips; either way the server thinks the same cmds.
+- Trap: the capture probes keep sending the far origin, since a playerstate
+  without bit 0 leaves a capture no way to read its velocity and view.
 - A spawn's think puts `commandTime` at the level's time, which runs
   ahead of `cl.serverTime`, so the cmds of the first 100 to 150 ms
   after a spawn fall under it and the server skips them, a press with
@@ -806,17 +773,6 @@ server reads the repeats.
   (`cod4x18_dedrun` 0x112820, named by its symbols) skips the same two
   at 0x112a42..0x112a50 before `SV_ClientThink` (0x112a5e). VERIFIED
   (the instructions). So each repeated cmd runs once.
-- vcod: `Conn::send` keeps the ring (`CmdRing`: the newest 128 cmds,
-  the count made, a row per sequence) and writes each move off it on
-  both dialects; a gamestate clears it. `Cod4Session::set_packet_dup`
-  takes the console's `cl_packetdup` (default 1, clamped to 0..5).
-  vcod-server's `user_move` skips as `SV_UserMove` does. Tests:
-  `each_packet_resends_the_cmds_of_the_last_packet_dup_packets` (the
-  count, the order, the cap, both headers) and
-  `cod4_live_airstrike_confirm_survives_a_lost_packet` (the first
-  packet carrying the location confirm dropped at the server, the
-  selection still ends; at `cl_packetdup` 0 the map stays up). VERIFIED
-  (the tests).
 - vcod: the send rate and the move op follow 1.7 since 14.1 and 14.2, the
   first cmd's base since 14.5.
 
@@ -879,19 +835,8 @@ server reads the repeats.
   one, a packet goes a second after the last, the first at once after
   the stats; while downloading 50 ms after the last and the LAN test
   besides. VERIFIED (the instructions above).
-- vcod: `Conn::ready_to_send` (`SendClock`): in the world is state 8
-  (`ConnState::Active`, 14.3); `requeststats` and `statResponse` clear
-  `last_sent`; the rows' times sit in `CmdRing`, which a gamestate
-  clears; the LAN test is `vcod_common::net::lan::is_lan_cod2` on the
-  server's address at the join, against the host's interfaces rather
-  than its hostname's addresses (`lan.rs`). The live frame
-  (`play::cod4::cmd`), the gamestate wait and the download loop
-  (`play::cod4::join`) send only when it says so, on 1.7 and CoD4x 21;
-  `cl_maxpackets` comes from the console each frame, clamped to 15..100.
-  Tests: `a_lan_server_gets_every_frame_and_one_off_it_cl_maxpackets`,
-  `a_conn_paces_its_packets_by_the_server_and_its_state`,
-  `cod2_lan_is_the_private_blocks_and_the_hosts_slash_24`. VERIFIED (the
-  tests).
+- vcod's LAN test takes the host's interfaces, not its hostname's addresses
+  (`lan.rs`).
 - vcod departs: vcod's own frame asks, not the cgame's draw. CoD4x 21's
   client gate is taken as 1.7's (its client binary was not read).
   INFERRED (the code). The three packets, the stats and the download
@@ -930,12 +875,6 @@ server reads the repeats.
   test above reads its `+0xc` as a byte (0x4640f0). VERIFIED (the
   instructions). That type 0 is a bool is INFERRED (the byte read;
   `cl_stanceHoldTime` beside it passes 5 with the int 300).
-- vcod: the console registers `cl_nodelta` "0" with no flags on a CoD4
-  install (`COD4_OPTION_DVARS`) and `Cod4Session::set_packet_rates`
-  hands it to `Conn::set_nodelta` each frame; set, every move is
-  `clc_moveNoDelta`. Test:
-  `the_delta_move_needs_the_snapshot_in_the_newest_message`. VERIFIED (the
-  test).
 
 ### 14.3 The states: stats, the load, the cgame up
 
@@ -1030,27 +969,6 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   sends two packets at once; `donedl` waits for the next, a second on,
   since state 5 without a download takes the 1000 ms arm. VERIFIED (the
   instructions above).
-- vcod: `Conn` holds `ConnState` (5, 6, 7, and 8 and 9 as one).
-  `connectResponse` and `requeststats` start 6 (`begin_stats`);
-  `check_for_resend` runs at the end of each `poll` and in the join's
-  stats loop (a look each 10 ms), one packet by 0x46ae60's pick; a
-  `statResponse` is read in 6 only; `send` writes nothing in 6. A
-  gamestate puts it in 7, where `ready_to_send` says no as in 6;
-  `Cod4Session::step` calls `Conn::cgame_up` first, which in 7 goes to 8,
-  queues the `cp` and sends the three packets (14.3.1), and the window
-  loads the level between the step that reads a gamestate and the next. That step drops its due
-  packet and cmds; cmds are made only from 8 (`live_frame`).
-  `loadingnewmap` and `requeststats` are ignored while
-  `Conn::set_downloading` holds; the join's download loop sets it while a
-  file is in flight (and with it state 5), sends two packets on
-  `DownloadEvent::Flush`, takes the console's `cl_maxpackets`
-  (`Fetch::max_packets`) and asks the gate every 10 ms. Tests:
-  `a_map_change_sends_one_stats_packet_at_a_time_and_nothing_else`,
-  `the_next_stats_packet_is_a_new_one_then_the_oldest`,
-  `the_cgame_up_sends_three_packets_with_the_cp`,
-  `a_conn_paces_its_packets_by_the_server_and_its_state`,
-  `an_iwd_off_its_listed_checksum_is_removed` (the `Flush`). VERIFIED
-  (the tests).
 - Live: vcod's `--net-probe` against `cod4_lnxded` on loopback
   (`tools/cod4x_capture.sh` with `rcon_password` set, `map mp_backlot`
   over rcon 15 s into the join). After `requeststats` the stats went one
@@ -1078,16 +996,6 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   that reaches the third arm queues its own `cp`, the one `donedl` brings
   included, and a gamestate whose files `CL_InitDownloads` starts to
   fetch (0x46ad95, 14.3) queues none. VERIFIED (the instructions above).
-- vcod: `Conn::cgame_up` queues the `cp` (`send_pure_checksums`) before
-  its three packets, only in state 7; a gamestate only clears `cl` and
-  puts the connection in 7 (`new_gamestate`). The join's download loop
-  holds 5 while a file is in flight, so that gamestate's `cgame_up` does
-  nothing; the gamestate after `donedl` (or CoD4x's `XAsk::Done`) is
-  answered at the session's first step. Test:
-  `a_gamestate_whose_files_download_sends_no_cp`. VERIFIED (the test).
-  The two CoD4x live gates (`cod4x_live_join_spawns_and_leaves`,
-  `cod4x_live_download_fetches_the_mods_files`, cod4x-protocol.md 18.5)
-  pass with it. VERIFIED live.
 - **The headless probe.** `--net-probe` runs the window's order each
   16 ms step: `take_map_change` (`App::cod4_level`), then
   `Cod4Session::step`, then `Cod4Session::scene`, which sends the due
@@ -1238,27 +1146,6 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   takes it into the world with 0 as its last thought, and the server
   thinks no cmd until the level's first snapshot starts the client's
   clock. VERIFIED (the instructions above).
-- vcod: a gamestate clears `Conn::last_cmd` with the ring, and the
-  session's view, its kick (`Cod4Kick`, INFERRED to be the floats 0x40
-  past the view), `delta_angles` and the cmd's weapon and offhand
-  (`Cod4Input::new_gamestate`, which also makes the level's first own
-  playerstate a respawn). `Cod4Session::live_frame` makes a cmd each
-  frame from state 8 at `cmd_time()`, 0 until the level's first
-  snapshot; the cmd, its melee charge and the location selector read the
-  level's snapshot (`level_snapshot`), as do `held_primaries`,
-  `action_slot`, `own_client`, `own_team`, `players` and the perf drive's aim.
-  Prediction skips a cmd at or before the predicted `commandTime`, as
-  the server skips it, and takes as `oldcmd` the first cmd of the
-  snapshot's stamp. Nothing in vcod's cmd path assumes the stamp only
-  rises; `ServerClock`'s first snapshot re-pegs as retail's does. vcod-server's `user_move` takes a primed client's
-  first cmd as its `last_cmd_time` before `enter_world`, and refuses a
-  cmd only past 20000 ms ahead. Tests:
-  `cod4_live_map_change_after_a_silence_enters_the_world` (the cmds
-  before the level's first snapshot are stamped 0; no cmd the server
-  thinks runs a frame past its time) and
-  `a_primed_clients_first_cmd_is_its_last_thought`,
-  `a_repeated_stamp_runs_once` and `the_old_cmd_is_the_first_of_its_stamp`.
-  VERIFIED (the tests).
 - vcod departs: retail's prediction of a repeated stamp was not read;
   that `CG_PredictPlayerState` skips it as Q3's does is INFERRED.
 
@@ -1289,14 +1176,9 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   instructions). So the next move acknowledges the message before, and
   goes as `clc_move` when that one carried `cl.snap` (14.2); nothing sets
   `demowaiting`. VERIFIED (the instructions above).
-- vcod: `Client::parse_snapshot` fails with `Illegible` for a base its
-  ring lacks or whose entities or clients sit more than 0x780 behind its
-  counts (`RingSlot`, which a gamestate clears), and `Conn::poll` rolls
-  both acknowledges back; the newest snapshot stays the last one read.
-  Test: `a_base_past_the_parse_rings_reach_is_illegible`. VERIFIED (the
-  test). vcod counts a snapshot's entities and clients once it is read
-  whole; retail counts each as it goes, so a message that overflows
-  mid-list moves retail's counts and not vcod's. INFERRED (the code).
+- vcod counts a snapshot's entities and clients once it is read whole; retail
+  counts each as it goes, so a message that overflows mid-list moves retail's
+  counts and not vcod's. INFERRED (the code).
 - **The server's base.** `SV_WriteSnapshotToClient` (`cod4_lnxded`
   0x8179c62) deltas off the client's +0x8 (`deltaMessage`, which
   `SV_UserMove` sets from the move's acknowledge) only when it is above
@@ -1357,19 +1239,8 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   a field the cmd holds at the snapshot's value reads as the server's.
   VERIFIED (the instructions above). A gamestate clears `cl` (section 14),
   so the first move after it deltas off a zero playerstate.
-- vcod: `clmsg::default_usercmd` builds both, the rounding by
-  `CmdBaseSide`. `Conn` keeps the base of the newest snapshot read
-  (`take_ops`), clears it at a gamestate and writes each move's cmds the
-  fewest bits off it (`CmdWire::natural`). vcod-server reads a message's
-  first cmd off its own playerstate for the slot, the zero cmd while the
-  slot has none. The capture walk (`capture::Session`) reads a client
-  message off the base of the newest snapshot the capture showed before
-  it. Tests: `the_default_usercmd_reads_the_playerstate`,
-  `the_first_cmd_deltas_off_the_snapshots_playerstate`,
-  `a_cod4_first_cmd_reads_off_the_servers_playerstate` (a crouching
-  player's cmd held at his snapshot sends only its time and the server
-  keeps him crouched; read off the zero cmd it stood him up). VERIFIED (the
-  tests).
+- Trap: read off the zero cmd instead, a crouching player's cmd that sends
+  only its time stands him up.
 - Live: vcod's `--net-probe --team allies` against `cod4_lnxded` on
   loopback (`tools/cod4x_capture.sh`, mp_crash, 30 s), the capture read
   through `play_dump --moves`: all 3626 cmds went on the branch that sends
