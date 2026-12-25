@@ -2446,9 +2446,9 @@ the `damage` notify alone, counting their own health per part.
   (0x82199a4, pushed at 0x80b19c2); the `damage` notify with nine
   arguments (`Scr_Notify` at 0x80b18be: damage, attacker, direction,
   point, means of death, model, tag, part, damage flags); while health
-  stays above 0 the handler's pain (table 0x826cd54), else health held at
+  stays above 0 the handler's pain (table 0x826cef4), else health held at
   -999 at worst (0x80b19e2), `death` notified with the attacker
-  (0x80b1a0d), the handler's die (0x826cd58, called at 0x80b1a66). VERIFIED
+  (0x80b1a0d), the handler's die (0x826cef8, called at 0x80b1a66). VERIFIED
   (the instructions). Model, tag and part are the struck attachment's and
   bone's names, empty for the body. INFERRED (the damage notify).
 - `G_RadiusDamage` takes every entity with `takedamage` in its box:

@@ -453,7 +453,7 @@ strings:
 A read of what the field pass left on the entity goes through
 `bsp::field_value` or `bsp::entity_blocks` (keys folded, last copy):
 `spawnflags`, `model`, `origin`, UO's `teamname` at `ent+0x1e8` in
-`SP_trigger_damage` (0x86f59), CoD2's round-trigger `wait` (read by no
+`SP_trigger_damage` (0x76f59), CoD2's round-trigger `wait` (read by no
 `G_SpawnFloat` in cod2_lnxded). INFERRED for `spawnflags` and `model`, which
 spawn functions read off the entity in the Q3 lineage. The client's and the
 bots' readers of entity fields (spawn points, turrets, rubble, cover) take
