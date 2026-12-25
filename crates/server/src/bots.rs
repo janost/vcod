@@ -821,6 +821,9 @@ pub struct Bot {
     lmg_rest: u32,
     /// Ticks in sight of an enemy with no round fired at him.
     futile: u32,
+    /// The enemy in sight, and the ticks since the last round at him that
+    /// the gun was free to fire ([`Bot::throw_spot`]).
+    gun_failed: Option<(usize, u32)>,
     /// The enemy given up on for a while past [`FUTILE_TICKS`]
     /// ([`Bot::ignores`]).
     ignored: Option<(usize, u32)>,
@@ -1070,6 +1073,7 @@ impl Bot {
             lmg_tries: 0,
             lmg_rest: 0,
             futile: 0,
+            gun_failed: None,
             ignored: None,
             lmg_linger: 0,
             throw_away: None,

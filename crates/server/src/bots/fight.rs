@@ -95,6 +95,19 @@ impl Bot {
             }
             _ => self.futile = 0,
         }
+        self.gun_failed = view.enemy.map(|e| {
+            let last = self.gun_failed.filter(|(slot, _)| *slot == e.slot);
+            let ticks = last.map_or(0, |(_, ticks)| ticks);
+            let cycling = self.fire_cooldown > 0 || (view.busy_ms != 0 && view.clip > 0);
+            let ticks = if cmd.buttons & msg::BUTTON_ATTACK != 0 {
+                0
+            } else if cycling {
+                ticks
+            } else {
+                ticks + 1
+            };
+            (e.slot, ticks)
+        });
     }
 
     /// Whether the server leaves the enemy in `slot` out of this bot's

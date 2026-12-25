@@ -287,8 +287,9 @@ Each tick a bot does the first of these that applies:
   seconds: a guard turns its watch, a walker its view. Walking, crouching
   and prone are silent, and teammates' steps turn no bot. On CoD4, whose
   move keys go whole, a walker looks along its path or 45 off it.
-- It throws frags at an enemy behind cover or one just lost, runs from a
-  live frag near it by the shortest way out of its reach, and waits out of
+- It throws frags at an enemy behind cover or one just lost. One in the
+  open gets the gun: the pause while a bolt cycles draws no frag. It runs
+  from a live frag near it by the shortest way out of its reach, and waits out of
   its reach for one on its way, its own included while it is in the air.
   It notices another's frag in front of it or close by, and from then on
   remembers it where it last saw it, until that one goes off or is over 528
