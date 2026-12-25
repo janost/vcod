@@ -146,6 +146,11 @@ What vcod draws over a watched CoD4 session and where each piece comes from: fon
 - **Talking column**: `voice_on` (0x6ccf08) or `voice_off` (0x6cd234), loaded at 0x448edd and 0x448ec9 (cod4-voice.md). VERIFIED (the strings and pushes).
 - vcod: `cod4_scoreboard::layout`, `Cod4Hud::scoreboard_key`. Gate `play::cod4::tests::live_hud::cod4_live_a_long_board_scrolls_by_the_wheel` (vcod-server's war with 20 bots: the board opens with the headers on own banner's line and the down arrow, a wheel notch scrolls three lines, one back returns to the same board, the ping graph adds its bars).
 
+### 7.2 A board too long for its command
+
+- `DeathmatchScoreboardMessage` (`cod4_lnxded` 0x80aef64) joins at most 64 rows of ` %i %i %i %i %i %i %i` while they stay within 0x578 (1400) bytes (0x80aefa7), and its count is the rows joined. `SV_AddServerCommand` (0x81769b2) stores a command through 0x813e142, which keeps 1023 bytes of it and warns about a longer one. `CG_ParseScores` (`iw3mp.exe` 0x44a350) reads a missing argument as "" and so as 0. VERIFIED (the instructions of all three). A row of a player with some score is 20 to 25 bytes, so from about 45 players on retail's own board loses its last rows and draws client 0 with zeros in their place. INFERRED (the three rules together; no capture has that many players).
+- vcod-server stops at the last row the 1023 bytes hold and counts those (`game::scoreboard::cod4_text`): the rows retail's cut leaves whole, without the false ones. By choice.
+
 ## 8. Key names in hudelem text
 
 - **Find.** `ReplaceDirective` (`iw3mp.exe` 0x4380d0) finds `[{` (0x6c8d14) then `}]` (0x6c8d18) with `strstr` (0x438109, 0x438128) and returns 0 when either is missing or the directive between them is empty (0x438117, 0x438142), leaving the rest of the text alone. VERIFIED (the branches). The binding replaces the whole `[{...}]`, and the search goes on past it. INFERRED (the length arithmetic at 0x4381a7).
