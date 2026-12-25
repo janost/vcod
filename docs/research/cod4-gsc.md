@@ -220,9 +220,19 @@ called builtin without a handler; `LEFT_OUT` is empty. VERIFIED (the test).
   the player and the best other.
 - INFERRED: `kick(n)` queues `tempBanClient n` (`GScr_KickPlayer`);
   `detonate([attacker])` explodes a grenade on the next missile pass;
-  `damageConeTrace` / `sightConeTrace` count `CanDamage`'s five body
-  points in clear sight (non-client: origin only); `physicsTrace` /
-  `playerPhysicsTrace` stop a point or the player box at the map.
+  `physicsTrace` / `playerPhysicsTrace` stop a point or the player box at
+  the map.
+- `ent damageConeTrace(origin, passed)` and `sightConeTrace` return
+  `CanDamage` (0x80b1f60, called at 0x80c5cfc) of the receiver: inflictor
+  argument 1, `origin` argument 0, cone cosine 1.0, no cone direction, the
+  mask below (0x80c5cae..0x80c5d04). So the lines and the score are a
+  blast's (cod4-combat.md 13): script models, grenades and helicopters the
+  mask meets stop them, and a script model's or a grenade's contents
+  (0x2080, 0x2100) meet `damageConeTrace`'s 0x802011, not
+  `sightConeTrace`'s 0x801. With one argument the read of the second is a
+  script error (0x80c5cb5 tests the count for 0 only, 0x815fab4). VERIFIED
+  (the instructions). `_weapons.gsc` `claymoreDetonation` asks `player
+  damageConeTrace(self.origin, self) > 0`. VERIFIED (the rawfile).
 - Trace masks (loaded immediates): 0x802011 (`damageConeTrace`, 0x80c5d3a)
   and 0x801 (`sightConeTrace`, 0x80c5d28) into the body at 0x80c5c80;
   0x820011 (`physicsTrace` 0x80be7e0, `playerPhysicsTrace` 0x80c1e98, box
@@ -1159,7 +1169,10 @@ vcod, INFERRED (the code):
   collision (`cod4_trace::locational4`). A player's capsule reads surface
   flags 0, `default`; the surface 1.7's capsule arm copies from its trace
   work (0x811bbda, 0x811deea) is unread, and the probe prints none.
-- Sight, cone traces and `physicsTrace` meet a body as its link box.
+- Sight traces and `physicsTrace` meet a body as its link box.
+- The cone traces run a blast's lines (3.1); a receiver with no box of
+  vcod's (`entity_damage::blast_box`) is aimed at by a point's link box at
+  its origin.
 - `getTagOrigin` / `getTagAngles` on a playing body read its posed bone,
   attachments included (`G_DObjGetWorldTagPos`), placed at the body's
   origin and yaw at the call and its controls eased once a frame
