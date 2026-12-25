@@ -837,29 +837,6 @@ play, they are in no gate.
   every match, and `bot_vehicles` an `edge_flips` column: the ticks a tank
   driver in contact switched between a turn in place and a drive. No
   script reads them yet.
-- `bot_match` (CoD1 and UO) prints a `<map> seed N: shells foot F short S
-  near R wide W hit H own O other X kills K wrecks T silent S long L` line
-  every match: the main gun shells tank drivers fired at an enemy on foot (an enemy tank's
-  gunner and a jeep's riders count as on foot, a tank's driver does not);
-  those that burst short of him by more than the splash's radius, within
-  the radius of him, and the rest (past or wide of him, off the map); those
-  of `near` that struck him or could hurt him with no cover between; those
-  of `foot` that burst within the radius of the firing hull's middle; the
-  shells at a hull or a base; the enemies the main guns killed; and the
-  tanks gone from the level. He is measured where he stands as the shell
-  bursts, or where he last stood alive when it killed him. `silent` is the
-  longest a driver held his tank for a shot with no shell sent, in ticks,
-  and `long` the holds over ten seconds. Both count the stock script's 15 s
-  capture of a tank too (`tank_capture_think`), when the driver can do
-  nothing. Count the same build with `REDRAW=1`
-  before trusting a small set: over 16 `bas` matches (mp_foy and mp_kursk,
-  seeds 1-8) the tanks lost went from 65 to 29 on the redraw alone.
-- `bot_match` (CoD1 and UO) prints a `<map> seed N: rockets fired F hits H
-  wrecks W own O base B` line every match: the rockets bots on foot fired at
-  a vehicle, the times any rocket damaged one and those that killed it, the
-  bodies killed by their own rocket, and the health the `bas` bases lost to
-  rockets and shells. Hits, wrecks and own count the rockets fired at a base
-  too, so a match can print more hits than it fired.
 - A bot behaviour change reports its before and after on the same seeds,
   map and gametype.
 - `cargo run --release -p vcod-server --example ship_stalls` is the stall
