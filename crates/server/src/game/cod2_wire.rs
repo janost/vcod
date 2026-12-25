@@ -24,13 +24,8 @@ use super::entity::HudState;
 use super::fields::{Route, route_hud_cod2};
 use super::host::GameHost;
 
-/// What `game::wire` builds a CoD2 entity in (cod2-protocol.md 14.1): a
-/// script model, script brush model, `script_origin` and brush mover 6
-/// (CoD2 has no 1.1 `ET_MOVER`), a turret 9, a looped effect 8; `eFlags`
-/// 0x2 the teleport bit, 0x20 `EF_NODRAW`, 0x40 the gun's firing bit
-/// (12.1, 12.4); an item's 0, as every retail item carries; the ring's
-/// events through [`event_to_cod2`] (15.2); the movers' accelerations 7 and
-/// 8, not 1.1's 9 and 10 (12.2, [`tr_type_to_cod2`]).
+/// What `game::wire` builds a CoD2 entity in (cod2-protocol.md 12, 14.1): CoD2 has no 1.1
+/// `ET_MOVER`, so a brush mover is a 6 like the script models, and an item's `eFlags` are 0.
 pub static COD2_ENTITY_NUMBERS: super::wire::EntityNumbers = super::wire::EntityNumbers {
     et_item: c2ev::ET_ITEM,
     et_mover: c2ev::ET_SCRIPTMOVER,
@@ -49,12 +44,8 @@ pub static COD2_ENTITY_NUMBERS: super::wire::EntityNumbers = super::wire::Entity
 /// `G_ExplodeMissile` sets it (0x810d970).
 const EF_NODRAW: i32 = 0x20;
 
-/// A `trType` in vcod's (1.1's) numbering as CoD2's `BG_EvaluateTrajectory`
-/// (0x80df5d4) numbers it: 1.1's two low gravities are gone, so gravity
-/// paused, accelerate and decelerate move from 8, 9 and 10 to 6, 7 and 8.
-/// CoD2's own move setup stores the accelerations as 7 and 8
-/// (`ScriptMover_Move` 0x81193a8 through 0x8118c4a), and a client meeting
-/// a type past 8 drops (`Com_Error(1, ..)`).
+/// A 1.1 `trType` as CoD2's `BG_EvaluateTrajectory` (0x80df5d4) numbers it: gravity paused,
+/// accelerate and decelerate are 6, 7 and 8, not 8, 9 and 10. A client drops on a type past 8.
 pub fn tr_type_to_cod2(t: i32) -> i32 {
     use vcod_common::net::trajectory as v1tr;
     match t {
@@ -73,10 +64,8 @@ const TR_LINEAR_STOP: i32 = 3;
 const SMOOTH_DURATION_MS: i32 = 50;
 
 impl Cod2Level {
-    /// `slot`'s playerstate as its snapshot carries it: pmove's fields
-    /// (`PlayerState::to_wire`), the slot, the weapons and ammo the
-    /// script gave, the health in `stats`, and the HUD elements
-    /// `HudElem_UpdateClient` copies in for `team`.
+    /// `slot`'s playerstate as its snapshot carries it: pmove's fields, the weapons and ammo the
+    /// script gave, the health in `stats`, and `team`'s HUD elements.
     pub fn wire_playerstate(&self, slot: usize, team: i32) -> Option<PlayerState2> {
         let p = self.players.get(slot)?.as_ref()?;
         let voted = self
@@ -88,10 +77,8 @@ impl Cod2Level {
             .copied()
             .unwrap_or(false);
         let own_ef = if voted { super::cod2_cmds::EF_VOTED } else { 0 };
-        // A follower is sent its target's playerstate with the follow
-        // flags, its own vote bit and its own non-archived HUD elements
-        // (`SpectatorClientEndFrame`, `HudElem_UpdateClient(.., 2)`).
-        // A killcam's copy is the archived record (`SV_GetArchivedClientInfo`).
+        // A follower is sent its target's playerstate with the follow flags, its own vote bit and
+        // its own non-archived HUD elements.
         if let Some(f) = p.follow.filter(|f| {
             f.target != slot
                 && (p.follow_copy.is_some()
@@ -134,7 +121,7 @@ impl Cod2Level {
         set(ps!("weapon"), u32::from(weapons.current));
         set(ps!("weapons[0]"), weapons.held as u32);
         set(ps!("weapons[1]"), (weapons.held >> 32) as u32);
-        // Four slot bytes a word (`ps+0x554`), INFERRED from the layout.
+        // Four slot bytes a word (`ps+0x554`), read off the layout.
         let pack = |s: &[u8]| s.iter().rev().fold(0u32, |a, &b| a << 8 | u32::from(b));
         set(
             ps!("weaponslots[0]"),
@@ -158,10 +145,8 @@ impl Cod2Level {
         set(ps!("shellshockIndex"), shock[0] as u32);
         set(ps!("shellshockTime"), shock[1] as u32);
         set(ps!("shellshockDuration"), shock[2] as u32);
-        // `ClientEndFrame`'s use pass (0x8121bc6, the gunner's hint above)
-        // runs in its playing arm only: a spectator keeps `ClientSpawn`'s
-        // zeroed `cursorHintString` (cod2-protocol.md 15.6). A dead body's
-        // pass resets it to -1 (cod2-turrets.md 14).
+        // The use pass runs in the playing arm only: a spectator keeps `ClientSpawn`'s 0
+        // (cod2-protocol.md 15.6). A dead body's pass resets it to -1 (cod2-turrets.md 14).
         if (pm_type::SPECTATOR..=pm_type::INTERMISSION).contains(&p.ps.pm_type) {
             set(ps!("cursorHintString"), 0);
         }
@@ -191,12 +176,8 @@ impl Cod2Level {
                 *to = i32::from(from);
             }
         }
-        // `ClientEndFrame` copies the entity's health into `stats[0]`
-        // (0x80f7516, VERIFIED); max health in `stats[2]` is 1.1's layout,
-        // INFERRED. `stats[3]` and `stats[4]` are the crosshair scan's
-        // client and health, -1 (63 in six bits) and 0 for none
-        // (cod2-hud.md 19.6); `stats[5]` is `ClientSpawn`'s count
-        // (0x80f910e keeps it across its memset and adds one, 15.6).
+        // `stats[3]` and `[4]` are the crosshair scan's client and health (cod2-hud.md 19.6), `[5]`
+        // is `ClientSpawn`'s count (cod2-protocol.md 15.6). Max health in `[2]` is 1.1's layout.
         let v = self.rt.client_vitals(slot);
         if p.ps.pm_type < pm_type::SPECTATOR {
             w.stats[0] = v.health;
@@ -220,19 +201,15 @@ impl Cod2Level {
         Some(w)
     }
 
-    /// The body `slot` puts in other clients' snapshots: `ClientEndFrame`'s
-    /// `g_smoothClients` arm (0x80f56f8, the default), in vcod's
-    /// `EntityState` over [`PROTOCOL_118`]'s table so the snapshot cull
-    /// reads it. `None` for a client not playing, which links no body.
+    /// The body `slot` puts in other clients' snapshots (0x80f56f8, `g_smoothClients`), over
+    /// [`PROTOCOL_118`]'s table so the snapshot cull reads it. `None` for a client not playing.
     pub fn player_entity(&self, slot: usize) -> Option<EntityState> {
         if !self.playing(slot) {
             return None;
         }
         let mut e = self.body_entity(slot)?;
-        // `.headicon` and `.headiconteam` write the entity's own words
-        // (`ClientScr_SetHeadIcon` 0x80f81d4 into `s+0x94`, the team into
-        // `s+0x98`), which the playerstate copy leaves alone
-        // (cod2-protocol.md 15.6).
+        // `.headicon` and `.headiconteam` write the entity's own words (0x80f81d4), which the
+        // playerstate copy leaves alone (cod2-protocol.md 15.8).
         let (icon, team) = self.rt.host.head_icon(slot);
         e.fields[es!("iHeadIcon")] = icon;
         e.fields[es!("iHeadIconTeam")] = team;
@@ -257,12 +234,8 @@ impl Cod2Level {
         seti(es!("pos.trTime"), ps.command_time);
         seti(es!("pos.trDuration"), SMOOTH_DURATION_MS);
         seti(es!("apos.trType"), TR_INTERPOLATE);
-        // The snap (`param_3` 1) truncates both bases to whole units
-        // toward zero: each `fistp` runs under the control word with 0xc00
-        // or-ed in (0x80dfd2b, 0x80dfdc3). VERIFIED, the disassembly and
-        // the hitpose capture's strafing target (1929.65 goes out 1929).
-        // Through the integer, so -0.95 goes out +0 (`fild` of 0), as the
-        // sd capture's spawn at z -0.953 did (cod2-protocol.md 15.7).
+        // The snap truncates toward zero through the integer (0x80dfd2b), so -0.95 goes out as +0
+        // (cod2-protocol.md 15.7).
         let snap = |v: f32| v as i32 as f32;
         for k in 0..3 {
             seti(es!(3 "pos.trBase")[k], snap(ps.origin[k]).to_bits() as i32);
@@ -291,8 +264,7 @@ impl Cod2Level {
         seti(es!("clientNum"), slot as i32);
         seti(es!("groundEntityNum"), ps.ground_entity_num & 0xffff);
         seti(es!("leanf"), ps.leanf.to_bits() as i32);
-        // `BG_PlayerStateToEntityState` (0x80dfcc2) copies the anims pmove
-        // and the death picked, toggles and all. VERIFIED, the stores.
+        // The anims pmove and the death picked, toggles and all (0x80dfcc2).
         seti(es!("legsAnim"), ps.legs_anim);
         seti(es!("torsoAnim"), ps.torso_anim);
         let weapon = self
@@ -310,8 +282,7 @@ impl Cod2Level {
             seti(es!("fTorsoPitch"), ps.prone_valid[1].to_bits() as i32);
             seti(es!("fWaistPitch"), ps.prone_valid[2].to_bits() as i32);
         }
-        // The entity's own ring, which `ClientEndFrame` feeds from the
-        // playerstate's less the events kept for the client's own ears
+        // The playerstate's ring less the events kept for the client's own ears
         // (`BodyEvents::copy_from`).
         let ring = &self.players.get(slot)?.as_ref()?.body_events;
         seti(es!("eventSequence"), ring.sequence & 0xff);
@@ -328,10 +299,8 @@ impl Cod2Level {
     pub fn world_entities(&mut self, svs: i32) -> BTreeMap<u32, (EntityState, bool)> {
         let level = self;
         level.rt.expire_broadcast_times(svs);
-        // `hide` (`ScrCmd_Hide` 0x8112130) sets every client's bit in
-        // `r.clientMask`, which keeps the entity out of every snapshot; its
-        // `EF_NODRAW` (0x8109f5c) still rides the baseline
-        // (cod2-protocol.md 15.6).
+        // `hide` (0x8112130) keeps the entity out of every snapshot; its `EF_NODRAW` still rides
+        // the baseline (cod2-protocol.md 15.8).
         let mut out: BTreeMap<u32, (EntityState, bool)> = level
             .rt
             .packet_entities(PROTOCOL_118.as_cod1_shim())
@@ -350,9 +319,7 @@ impl Cod2Level {
                 out.insert(slot as u32, (e, false));
             }
         }
-        // The corpses, the temp entities (a broadcast one past the cull,
-        // the rest by PVS and by their scope, `Cod2Level::snapshot_entities`)
-        // and the missiles, which are `SVF_BROADCAST`.
+        // The missiles are `SVF_BROADCAST`; a temp entity goes by its scope and the PVS.
         out.extend(
             level
                 .rt
@@ -394,15 +361,9 @@ impl Cod2Level {
         cs
     }
 
-    /// What `SV_BuildClientSnapshot` (inlined in `SV_SendClientSnapshot`, Mac 0x195f84) sends `slot` of
-    /// `world` (the frame's entities, each with its broadcast flag): every
-    /// entity but the one `ps.clientNum` names whose link reaches the PVS
-    /// of the eye in `ps`, areas connected (`crate::world::in_snapshot`'s
-    /// 1.5 rule; INFERRED for CoD2), renumbered for the wire. A client
-    /// whose `archivetime` finds an archived frame is sent that frame's
-    /// entities instead, their times shifted by its age, and that frame's
-    /// roster (the second half, `None` for the live one); the lookup's
-    /// trim is written back into `archivetime` (cod2-killcam.md 4).
+    /// What `SV_BuildClientSnapshot` (Mac 0x195f84; cod2-killcam.md 4) sends `slot` of `world`,
+    /// culled by 1.5's rule. A client whose `archivetime` finds an archived frame gets that frame's
+    /// entities and roster, the second half; the lookup's trim goes back into `archivetime`.
     pub fn snapshot_entities(
         &mut self,
         live: &[Culled],
@@ -449,10 +410,9 @@ impl Cod2Level {
         }
     }
 
-    /// The world entities a snapshot cull reads, in world order: each
-    /// in CoD2's numbers with its broadcast flag and, unless broadcast,
-    /// its link at `time`. A snapshot round prepares the live world once
-    /// for every client.
+    /// The world entities a snapshot cull reads, each with its broadcast flag and, unless
+    /// broadcast, its link at `time`. A snapshot round prepares the live world once for every
+    /// client.
     pub fn prepare_cull<'a>(
         &self,
         ents: impl Iterator<Item = (u32, &'a EntityState, bool)>,
@@ -500,13 +460,9 @@ impl Cod2Level {
             .collect()
     }
 
-    /// `SV_ArchiveSnapshot` (Mac 0x194da8) while `setarchive` is on: the
-    /// frame's entities and roster as the snapshots read them, and the
-    /// own view of every client `GetFollowPlayerState` answers for (in
-    /// the world with `pm_flags` 0x800000), its current HUD half cleared.
-    /// `SV_Frame` archives after every `G_RunFrame` and after the
-    /// snapshots (cod2-killcam.md 2). `world` is `None` while only bots are
-    /// connected.
+    /// `SV_ArchiveSnapshot` (Mac 0x194da8; cod2-killcam.md 2) while `setarchive` is on: the frame's
+    /// entities, its roster and the view of every client `GetFollowPlayerState` answers for.
+    /// `world` is `None` while only bots are connected.
     pub fn archive_frame(
         &mut self,
         world: Option<&std::collections::BTreeMap<u32, (EntityState, bool)>>,
@@ -576,22 +532,16 @@ pub fn bare_client_state(slot: usize, name: &str) -> ClientState2 {
 /// `TEAM_SPECTATOR` in a client state's `team`.
 const TEAM_SPECTATOR: u32 = 3;
 
-/// `SV_LinkEntity`'s packed box (0x809c63a) for a solid or body: `maxs.x`,
-/// `1 - mins.z` and `32 + maxs.z`, each clamped to 1..255, VERIFIED (a
-/// standing player reads 0x66010f live, cod2-protocol.md 15.6). Against
-/// 1.1 the middle byte is `1 - mins.z`, not `-mins.z`.
+/// `SV_LinkEntity`'s packed box (0x809c63a): the middle byte is `1 - mins.z`, not 1.1's `-mins.z`
+/// (cod2-protocol.md 15.6).
 fn pack_solid(mins: glam::Vec3, maxs: glam::Vec3) -> i32 {
     let b = |v: f32| (v as i32).clamp(1, 255);
     b(32.0 + maxs.z) << 16 | b(1.0 - mins.z) << 8 | b(maxs.x)
 }
 
-/// An entity of [`Cod2Level::world_entities`] as CoD2's wire sends it.
-/// Every number in it is already CoD2's ([`COD2_ENTITY_NUMBERS`], the
-/// bodies, the missiles, [`temp_entity`]), and vcod's `EntityState` over
-/// [`PROTOCOL_118`]'s table is the same table, so this is a copy. `None`
-/// for an `eType` CoD2's client has no arm for: past `ET_TURRET` below
-/// `ET_EVENTS` (`CG_ProcessEntity`'s `Bad entity type`, 13), or an event
-/// past its table.
+/// An entity of [`Cod2Level::world_entities`] as CoD2's wire sends it: a copy, since every number
+/// in it is already CoD2's. `None` for an `eType` past `ET_TURRET` below `ET_EVENTS`, or an event
+/// past its table (`Bad entity type`).
 pub fn to_cod2_entity(es: &EntityState) -> Option<EntityState2> {
     let mut out = EntityState2::null(es.number);
     for (to, from) in out.f.iter_mut().zip(&es.fields) {
@@ -621,10 +571,8 @@ pub struct Culled {
     link: Option<(vcod_common::mapworld::LinkClusters, [f32; 3], [f32; 3])>,
 }
 
-/// Where a CoD2 entity links, in its own numbers, and its clusters: a
-/// script mover (1.1's brush movers are one too) at its trajectories
-/// evaluated at `time` (CoD2's `BG_EvaluateTrajectory`), anything else at
-/// its `trBase`s; a brush model's bounds, else its spawn's box by `eType`
+/// Where a CoD2 entity links, and its clusters: a script mover at its trajectories at `time`,
+/// anything else at its `trBase`s, with a brush model's bounds or its spawn's box
 /// (`game::wire::link_box_of`).
 fn link(
     vis: &vcod_common::mapworld::Visibility,
@@ -654,12 +602,8 @@ fn link(
     crate::world::link_at(vis, o, a, bmodel, super::wire::link_box_of(class))
 }
 
-/// An event in vcod's 1.1 numbering as CoD2's table numbers it
-/// (`vcod_cod2::net::events`): the per-surface blocks and 139..143 sit at
-/// the same numbers in both, the small and large bullet hits follow
-/// cod2-efx.md 6.2, and every other event goes by its `EV_*` name
-/// (cod2-protocol.md 15.2). `None` for one CoD2 has no event for, which
-/// is not sent.
+/// A 1.1 event as CoD2's table numbers it (cod2-protocol.md 15.2; the bullet hits cod2-efx.md 6.2).
+/// `None` for one CoD2 has no event for, which is not sent.
 pub fn event_to_cod2(event: i32) -> Option<i32> {
     use vcod_cod2::net::events as c2;
     use vcod_common::net::event_ids as v1;
@@ -798,10 +742,8 @@ fn hud_cells() -> &'static [Option<usize>; 14] {
     })
 }
 
-/// `HudElem_UpdateClient` (0x8104882): the element pool walked from slot
-/// 0, a team element kept for its team, an owned one for its owner, each
-/// copied into the archived or the current array by its `archived` flag,
-/// 31 a side. INFERRED, the walk and the filter.
+/// `HudElem_UpdateClient` (0x8104882): the pool walked from slot 0, each element `team` or the
+/// client may see into the archived or the current array, 31 a side.
 pub fn hud_elems(
     host: &GameHost,
     slot: usize,
@@ -824,12 +766,9 @@ pub fn hud_elems(
     (archived, current)
 }
 
-/// vcod's element type (1.1's `he_type_t`) as CoD2 numbers it: the
-/// player name, map name and game type strings take 3..5, so the shader
-/// is 6 and the four timers and two clocks 7..12 (`HECmd_SetShader`
-/// 0x8104022 stores 6, `HECmd_SetTimer` .. `HECmd_SetTenthsTimerUp` pass
-/// 7..10 to 0x8104124, `HECmd_SetClock` and `HECmd_SetClockUp` 11 and 12
-/// to 0x81041d8). A CoD2-only type (`setWaypoint`'s 13) is already CoD2's.
+/// 1.1's `he_type_t` as CoD2 numbers it: three name strings take 3..5, so the shader is 6 and the
+/// timers and clocks 7..12 (`HECmd_SetShader` 0x8104022, the timers through 0x8104124, the clocks
+/// 0x81041d8). `setWaypoint`'s 13 is already CoD2's.
 pub(crate) fn cod2_elem_type(t: i32) -> i32 {
     match t {
         3 => 6,
@@ -1016,9 +955,6 @@ mod tests {
         }
     }
 
-    /// The object table builds a CoD2 entity in CoD2's numbers: a hidden
-    /// script model is `eType` 6 with `EF_NODRAW` 0x20, and its ring takes
-    /// CoD2's events, one CoD2 lacks going out as none with its parm.
     #[test]
     fn a_cod2_entity_is_built_in_cod2s_numbers() {
         use vcod_common::net::event_ids as ev;
@@ -1049,8 +985,7 @@ mod tests {
         assert_eq!((c.i32("events[1]"), c.i32("eventParms[1]")), (0, 0));
     }
 
-    /// The movers' accelerations go out as CoD2's 7 and 8, which its own
-    /// move setup stores (0x8118c4a); 1.1's 9 and 10 drop a CoD2 client.
+    /// 1.1's 9 and 10 drop a CoD2 client.
     #[test]
     fn tr_types_take_cod2s_numbers() {
         use vcod_common::net::trajectory as v1tr;
@@ -1062,9 +997,7 @@ mod tests {
         }
     }
 
-    /// A CoD2 `moveTo` with an acceleration and a deceleration goes out
-    /// with `pos.trType` 7, then 3 (`TR_LINEAR_STOP`), then 8, as CoD2's
-    /// `ScriptMover_Move` stores them (0x8118c4a).
+    /// `ScriptMover_Move`'s types (0x8118c4a).
     #[test]
     fn a_cod2_mover_ramps_in_cod2s_tr_types() {
         use vcod_gsc::{Host, Value};
@@ -1109,8 +1042,6 @@ mod tests {
         assert_eq!(cod2_elem_type(13), 13);
     }
 
-    /// The wire takes a built entity whole, `eFlags` above its 24 bits
-    /// included, and refuses an `eType` CoD2's client has no arm for.
     #[test]
     fn a_built_entity_goes_out_whole() {
         let p = PROTOCOL_118.as_cod1_shim();

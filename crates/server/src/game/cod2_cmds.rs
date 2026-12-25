@@ -22,9 +22,8 @@ pub const FL_STABLE_MISSILE: u32 = 0x2_0000;
 /// `ent->flags`: the bits above go.
 pub const FL_SPAWN: u32 = 0x1000;
 
-/// `pm_flags` `SpectatorClientEndFrame` writes on a follow copy (Mac
-/// 0x1a2bc6): 0x400000 the follow, 0x1000000 one the client may leave,
-/// 0x2000000 free flight allowed. VERIFIED, the stores.
+/// `pm_flags` `SpectatorClientEndFrame` writes on a follow copy (Mac 0x1a2bc6): the follow, one the
+/// client may leave, free flight allowed.
 const PMF_FOLLOW: u32 = 0x40_0000;
 const PMF_MAY_LEAVE: u32 = 0x100_0000;
 const PMF_FREELOOK: u32 = 0x200_0000;
@@ -67,10 +66,8 @@ fn vtos(v: [f32; 3]) -> String {
 }
 
 impl Cod2Level {
-    /// `ClientCommand` (Mac 0x1a7684, lnxded 0x8100e62) for the commands
-    /// after `kill`, and `give` .. `ufo` before it; `argv` is the whole
-    /// command. Anything unknown is answered
-    /// `GAME_UNKNOWNCLIENTCOMMAND`. VERIFIED, the compare chain.
+    /// `ClientCommand` (0x8100e62, Mac 0x1a7684) for the commands after `kill`, and `give` .. `ufo`
+    /// before it; `argv` is the whole command.
     pub fn client_command(&mut self, slot: usize, argv: &[String]) -> CmdOut {
         let cmd = argv.first().map_or("", String::as_str);
         let lower = cmd.to_ascii_lowercase();
@@ -198,10 +195,8 @@ impl Cod2Level {
             .collect()
     }
 
-    /// `Cmd_SetViewpos_f` (lnxded 0x8100b88): `sv_cheats` only, no alive
-    /// test; four arguments, the eye at x y z looking along yaw.
-    /// `TeleportPlayer` (0x810a708) lifts the origin 1, flips the teleport
-    /// bit and turns the view. VERIFIED.
+    /// `Cmd_SetViewpos_f` (0x8100b88): `sv_cheats` only, no alive test. `TeleportPlayer`
+    /// (0x810a708) lifts the origin 1 and flips the teleport bit.
     fn set_viewpos(&mut self, slot: usize, argv: &[String]) -> CmdOut {
         if !self.cheats() {
             return CmdOut::reply(slot, "e \"GAME_CHEATSNOTENABLED\"".into());
@@ -237,11 +232,8 @@ impl Cod2Level {
         (count, argv.get(1..).unwrap_or(&[]).join(" "))
     }
 
-    /// `Cmd_Give_f` (Mac 0x1a6ac0, lnxded 0x80fe588): `all`, `health`
-    /// (to the maximum, or by the count), `weapons`, `ammo` (998 of each
-    /// weapon's with a full clip, or the count onto the weapon in hand),
-    /// `allammo <n>`, or an item or weapon by name. VERIFIED, the branch
-    /// order.
+    /// `Cmd_Give_f` (0x80fe588, Mac 0x1a6ac0), its arms in retail's order. `ammo` is 998 of each
+    /// weapon's with a full clip, or the count onto the weapon in hand.
     fn give(&mut self, slot: usize, argv: &[String]) -> CmdOut {
         if let Err(e) = self.cheats_ok(slot) {
             return e;
@@ -301,11 +293,9 @@ impl Cod2Level {
         CmdOut::default()
     }
 
-    /// `give weapons` (0x80fe588): both slot weapons taken, then every
-    /// registered weapon in index order through `G_GivePlayerWeapon`, a
-    /// slot weapon (`weaponSlot` 1 or 2, 0x80ebeb6) only past the old
-    /// second slot's index and while a slot is free (0x80ebef2), then the
-    /// slot weapons from 1 again while one is. VERIFIED, the loops.
+    /// `give weapons` (0x80fe588): both slot weapons taken, then every weapon in index order, a
+    /// slot weapon (`weaponSlot` 1 or 2) only past the old second slot's index and while a slot is
+    /// free, then the slot weapons from 1 again.
     fn give_all_weapons(&mut self, slot: usize) {
         let weapons = self.rt.host.weapons.clone();
         let n = self.rt.host.cod2().weapons.len();
@@ -339,13 +329,9 @@ impl Cod2Level {
         }
     }
 
-    /// `G_GivePlayerWeapon` (Mac 0x1c930a, lnxded 0x8120b26): nothing for
-    /// a weapon held or one of `weaponClass` turret or non-player (7, 8);
-    /// an `item` (9, the binoculars) only held; an offhand weapon held and
-    /// through the offhand arm ([`super::builtins::cod2::give_offhand`]);
-    /// any other held with its `altWeapon` modes, a slot weapon in the
-    /// first empty of the two slots. VERIFIED, the branches and the class
-    /// table (0x8186a20).
+    /// `G_GivePlayerWeapon` (0x8120b26, Mac 0x1c930a) by the class table (0x8186a20): nothing for
+    /// turret or non-player, an `item` (the binoculars) only held, an offhand weapon through
+    /// [`super::builtins::cod2::give_offhand`], any other with its `altWeapon` modes.
     fn give_player_weapon(&mut self, slot: usize, i: usize) {
         let weapons = self.rt.host.weapons.clone();
         let Some(def) = weapons.get(i) else {
@@ -378,10 +364,8 @@ impl Cod2Level {
         }
     }
 
-    /// `Add_Ammo` (Mac 0x1b0e30): `count` into the reserve, a clip-only
-    /// weapon given first (`G_GivePlayerWeapon`), the clip filled from the
-    /// reserve when `fill_clip` or clip-only, both capped, then the shared
-    /// cap. VERIFIED, and the arithmetic is 1.1's (`pickup::add_ammo`).
+    /// `Add_Ammo` (Mac 0x1b0e30): 1.1's arithmetic (`pickup::add_ammo`), a clip-only weapon given
+    /// first.
     fn add_ammo(&mut self, slot: usize, weapon: usize, count: i32, fill_clip: bool) {
         let weapons = self.rt.host.weapons.clone();
         if weapons.get(weapon).is_some_and(|d| d.clip_only) {
@@ -394,11 +378,9 @@ impl Cod2Level {
         super::item::write_back(host, slot, &before, &after);
     }
 
-    /// `Cmd_Take_f` (Mac 0x1a701a, lnxded 0x80fe9ca): `all`, `health`
-    /// (to 1, or by the count down to 1), `weapons` (every weapon and its
-    /// rounds, the hand emptied), `ammo` (every round, or the count off
-    /// the weapon in hand, the clip taking what the reserve lacks), and
-    /// `allammo <n>`. VERIFIED.
+    /// `Cmd_Take_f` (0x80fe9ca, Mac 0x1a701a). `health` goes to 1, or by the count down to 1;
+    /// `ammo` is every round, or the count off the weapon in hand, the clip taking what the reserve
+    /// lacks.
     fn take(&mut self, slot: usize, argv: &[String]) -> CmdOut {
         if let Err(e) = self.cheats_ok(slot) {
             return e;
@@ -491,11 +473,9 @@ impl Cod2Level {
         }))
     }
 
-    /// Whether `slot` may follow `target`: `SV_GetArchivedClientInfo` at no
-    /// delay (Mac 0x195a06) wants the target in the world with `pm_flags`
-    /// 0x800000, the mark `ClientEndFrame` leaves on a playing client
-    /// (`GetFollowPlayerState`), and `G_ClientCanSpectateTeam` its team.
-    /// VERIFIED.
+    /// Whether `slot` may follow `target`: `SV_GetArchivedClientInfo` at no delay (Mac 0x195a06)
+    /// wants `pm_flags` 0x800000, which `ClientEndFrame` leaves on a playing client, and
+    /// `G_ClientCanSpectateTeam` its team.
     fn followable(&mut self, mask: u8, target: usize) -> bool {
         let active = self
             .rt
@@ -513,10 +493,9 @@ impl Cod2Level {
         active && playing && crate::follow::can_spectate(mask, self.rt.client_team(target))
     }
 
-    /// `Cmd_FollowCycle_f` (Mac 0x1a53b8, lnxded 0x80ff4ac): a spectator
-    /// not forced onto anyone steps from the client it follows (slot 0
-    /// for none) by `dir`, wrapping at `sv_maxclients`, to the first it
-    /// may follow, the start tried last. VERIFIED.
+    /// `Cmd_FollowCycle_f` (0x80ff4ac, Mac 0x1a53b8): steps from the client followed (slot 0 for
+    /// none) by `dir` to the first `slot` may follow, the start tried last. Nothing for a spectator
+    /// forced onto someone.
     pub fn follow_cycle(&mut self, slot: usize, dir: i32) -> bool {
         let Some((forced, mask)) = self.spectator_session(slot) else {
             return false;
@@ -542,10 +521,9 @@ impl Cod2Level {
         true
     }
 
-    /// `SpectatorThink`'s buttons (Mac 0x1a2a08): melee pressed or let go
-    /// stops a follow the client may leave, attack's press cycles forward
-    /// and the sight button's back. True when the spectator flies this cmd,
-    /// false while it follows. VERIFIED.
+    /// `SpectatorThink`'s buttons (Mac 0x1a2a08): melee pressed or let go stops a follow the client
+    /// may leave, attack cycles forward, the sight button back. True when the spectator flies this
+    /// cmd.
     pub fn spectator_buttons(&mut self, slot: usize, buttons: i32, old: i32) -> bool {
         let Some((forced, mask)) = self.spectator_session(slot) else {
             return true;
@@ -570,11 +548,9 @@ impl Cod2Level {
             .is_none_or(|p| p.follow.is_none())
     }
 
-    /// `StopFollowing` (Mac 0x1a686c, lnxded 0x80ff252): the follow
-    /// dropped; a spectator the last end frame put on a copy is left 40
-    /// behind and 10 above the followed eye, swept with an 8-unit capsule,
-    /// looking 15 lower. VERIFIED (`-40`, `10`, `15` read off the
-    /// constants).
+    /// `StopFollowing` (0x80ff252, Mac 0x1a686c): a spectator the last end frame put on a copy is
+    /// left 40 behind and 10 above the followed eye, swept with an 8-unit capsule, looking 15
+    /// lower.
     pub fn stop_following(&mut self, slot: usize) {
         let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
             return;
@@ -610,15 +586,9 @@ impl Cod2Level {
         self.rt.set_client_origin(slot, origin.to_array());
     }
 
-    /// `SpectatorClientEndFrame` (Mac 0x1a2bc6): a forced follow takes
-    /// the script's client out of the archive `archivetime -
-    /// psoffsettime` back, the age 50 ms younger each time it finds
-    /// nothing down to 0, where the live client answers; one that never
-    /// does writes -1 to `spectatorclient`. With free flight refused a
-    /// spectator not following cycles forward; a follow whose target
-    /// answers at `archivetime + psoffsettime` copies it (the wire half is
-    /// [`Self::wire_playerstate`]), any other stops. VERIFIED, the stores
-    /// (cod2-killcam.md 3).
+    /// `SpectatorClientEndFrame` (Mac 0x1a2bc6; cod2-killcam.md 3): a forced follow asks the
+    /// archive with an age 50 ms younger each time it finds nothing, down to 0; one that never
+    /// answers writes -1 to `spectatorclient`. The wire half is [`Self::wire_playerstate`].
     pub fn spectator_end_frame(&mut self, slot: usize) {
         let Some((forced, mask)) = self.spectator_session(slot) else {
             if let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) {
@@ -680,10 +650,8 @@ impl Cod2Level {
         self.stop_following(slot);
     }
 
-    /// `SV_GetArchivedClientInfo` (Mac 0x195a06) for `target` at `age`, as
-    /// `slot` asks it: the archived record with its team, or with no archived
-    /// frame and an age of 0 or less the live client if it is active and
-    /// playing (`None` inside for a live copy).
+    /// `SV_GetArchivedClientInfo` (Mac 0x195a06) for `target` at `age`, as `slot` asks it: the
+    /// archived record with its team, or with an age of 0 or less the live client, `None` inside.
     fn client_info(
         &mut self,
         slot: usize,
@@ -721,10 +689,9 @@ impl Cod2Level {
         }
     }
 
-    /// The follow copy's flags (`SpectatorClientEndFrame`): `pm_flags`
-    /// 0x800000 off and 0x400000 on; a forced follow clears 0x1000000 and
-    /// 0x2000000, any other sets 0x1000000 and 0x2000000 only with free
-    /// flight allowed; `eFlags` 0x100000 the spectator's own. VERIFIED.
+    /// The follow copy's flags (`SpectatorClientEndFrame`): a forced follow clears 0x1000000 and
+    /// 0x2000000, any other sets 0x1000000, and 0x2000000 only with free flight allowed; `eFlags`
+    /// 0x100000 is the spectator's own.
     pub fn follow_flags(
         pm_flags: u32,
         e_flags: u32,
@@ -848,8 +815,6 @@ mod tests {
         }
     }
 
-    /// `give weapons` fills the class's rifle in slot 1 and its pistol in
-    /// slot 2 with the next two slot weapons.
     #[test]
     fn give_weapons_fills_the_two_slots_past_the_old_second() {
         let Some((mut level, _)) = level() else {
@@ -862,13 +827,8 @@ mod tests {
         assert_given_weapons(&level, second, &|_| false);
     }
 
-    /// `give all` (0x80fe588): the maximum health, `give weapons`' set, then
-    /// `Add_Ammo(998, fill)` on every weapon in index order: each held
-    /// one's clip full from its reserve and the reserve at `maxAmmo`. A
-    /// grenade past the first of its `sharedAmmoCap` overflows the cap
-    /// with its full clip and is taken again (`Add_Ammo` Mac 0x1b0e30), so
-    /// one frag and one smoke stay. The spawn's grenade stays the offhand,
-    /// as it holds rounds.
+    /// 0x80fe588. A grenade past the first of its `sharedAmmoCap` overflows the cap with its full
+    /// clip and is taken again (`Add_Ammo` Mac 0x1b0e30), so one frag and one smoke stay.
     #[test]
     fn give_all_fills_health_weapons_and_ammo() {
         let Some((mut level, _)) = level() else {
@@ -903,8 +863,7 @@ mod tests {
         }
     }
 
-    /// `printentities` prints a line a slot, and only under `sv_cheats`
-    /// (retail for anybody).
+    /// Retail prints them for anybody.
     #[test]
     fn printentities_prints_nothing_without_cheats() {
         let Some((mut level, _)) = level() else {
@@ -923,8 +882,7 @@ mod tests {
         );
     }
 
-    /// The cheats behind `sv_cheats`, as retail answered them live
-    /// (cod2-protocol.md 3.4.2).
+    /// Retail's live answers (cod2-protocol.md 3.4.2).
     #[test]
     fn the_cheats_answer_as_retail() {
         let Some((mut level, mut now)) = level() else {
@@ -981,8 +939,6 @@ mod tests {
         assert_eq!(v.health, v.max_health);
     }
 
-    /// A spectator's `follownext` lands on the one player, and its
-    /// snapshot carries that player's playerstate under the follow flags.
     #[test]
     fn a_spectator_follows_the_player() {
         let Some((mut level, now)) = level() else {
@@ -1011,9 +967,7 @@ mod tests {
         assert_eq!(f("clientNum"), 1);
     }
 
-    /// A follower's cmds still reach `useButtonPressed`, the stock
-    /// killcam's skip key: `+activate` held, or tapped and let go inside
-    /// one frame (the latch), reads 1 until the end frame.
+    /// The stock killcam's skip key polls it.
     #[test]
     fn a_follower_s_use_reaches_use_button_pressed() {
         let Some((mut level, mut now)) = level() else {
@@ -1050,8 +1004,6 @@ mod tests {
         assert!(use_held(&level), "a follower's cmd no newer than the last");
     }
 
-    /// `G_RunFrame`'s objective pass reaches the wire: a current record
-    /// goes out whole, one for the other team as its state 0 alone.
     #[test]
     fn objectives_reach_the_playerstate() {
         let Some((mut level, now)) = level() else {
@@ -1086,8 +1038,6 @@ mod tests {
         assert_eq!(vtos([1.9, -2.7, 300.0]), "(1 -2 300)");
     }
 
-    /// The three `pm_flags` shapes `SpectatorClientEndFrame` leaves on a
-    /// copy of a playing client's 0x800000.
     #[test]
     fn the_follow_copy_flags() {
         let playing = 0x80_0000 | 0x1;

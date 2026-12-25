@@ -1,11 +1,6 @@
-//! Retail's drop ring (`vcod-cod2`'s `dropring/*.txt`,
-//! docs/research/cod2-combat.md 6.3.1) replayed through `Cod2Level` under
-//! the same `probe_dropring.gsc`: a client drops mp40s from spots along y,
-//! and each drop logs which earlier drops `isDefined` still finds. Each
-//! capture's `+set`s come from its `made by:` line. Ours must log the same
-//! `g_maxDroppedWeapons` reads and the same survivors, and its frame of each
-//! drop must hold the drops retail's snapshot of that frame held.
-//! Needs `COD2_DIR`.
+//! Retail's drop ring (`vcod-cod2`'s `dropring/*.txt`, cod2-combat.md 6.3.1) replayed through
+//! `Cod2Level` under the same `probe_dropring.gsc`: each drop logs which earlier drops `isDefined`
+//! still finds.
 
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -257,9 +252,7 @@ fn gate(text: &str) {
     assert!(d.is_empty(), "{} diffs:\n{}", d.len(), d.join("\n"));
 }
 
-/// `g_maxDroppedWeapons 2`: the third drop frees the second, the farther
-/// from the client, the fourth the first; each eviction is out of the
-/// snapshot of the frame that made the new drop.
+/// The third drop frees the second, the farther from the client, the fourth the first.
 #[test]
 fn retail_drop_ring_eviction_replays_on_the_cod2_server() {
     let c = parse(CAP2);
@@ -274,15 +267,12 @@ fn retail_drop_ring_eviction_replays_on_the_cod2_server() {
     gate(CAP2);
 }
 
-/// A command-line `+set` off 1..32 is clamped at the registration: 0 reads
-/// back 1, 33 reads back 32.
 #[test]
 fn a_command_line_drop_ring_size_off_the_domain_is_clamped() {
     gate(CMD0);
     gate(CMD33);
 }
 
-/// A script's `setCvar` off 1..32 is refused and the ring keeps 2.
 #[test]
 fn a_script_drop_ring_size_off_the_domain_is_refused() {
     gate(SET0);

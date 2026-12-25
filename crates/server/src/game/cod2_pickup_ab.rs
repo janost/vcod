@@ -1,11 +1,6 @@
-//! Retail's use-key weapon swap (`vcod-cod2`'s `pickup/carentan-swap.txt`,
-//! docs/research/cod2-combat.md 6.3) replayed through `Cod2Level` under
-//! the same `probe_pickup.gsc`: a kar98k in hand and a thompson in the
-//! other slot, an mp40 hanging ahead. The use press drops the kar98k where
-//! the mp40 lay, takes the mp40 (`BG_TakePlayerWeapon` empties the hand),
-//! sends `a <mp40>`, and the cmds that then name the mp40 raise it. Each
-//! snapshot's cmds run before its frame, as its `commandTime` says.
-//! Needs `COD2_DIR`.
+//! Retail's use-key weapon swap (`vcod-cod2`'s `pickup/carentan-swap.txt`, cod2-combat.md 6.3)
+//! replayed through `Cod2Level`: a kar98k in hand, a thompson in the other slot, an mp40 hanging
+//! ahead.
 
 use std::rc::Rc;
 
@@ -257,9 +252,8 @@ fn replay() -> Option<Replayed> {
                 i(retail, "weapAnim")
             ));
         }
-        // The swapped weapons' rounds: the kar98k's go with it, the mp40's
-        // clip fills. The mp40's reserve is a `rand()` draw between
-        // `dropAmmoMin` and `dropAmmoMax`, which no replay repeats.
+        // The mp40's reserve is a `rand()` draw between `dropAmmoMin` and `dropAmmoMax`, which no
+        // replay repeats.
         for w in ["kar98k_mp", "mp40_mp"] {
             let k = level.rt.host.weapon_index(w).unwrap();
             let d = level.rt.host.weapons.get(k).unwrap();
@@ -290,10 +284,6 @@ fn replay() -> Option<Replayed> {
     Some((diffs, sent, dropped_at))
 }
 
-/// The swap on the wire as retail's: the hand empties on the press, the
-/// `a` names the mp40, the mp40 rises (`weaponstate` 1, `weapAnim` 10)
-/// on the cmds that ask for it and fires; the kar98k lies where the mp40
-/// hung.
 #[test]
 fn retail_use_key_swap_replays_on_the_cod2_server() {
     let Some((diffs, sent, dropped_at)) = replay() else {

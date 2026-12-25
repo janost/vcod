@@ -21,10 +21,9 @@ pub use crate::engine::archive::MAX_FRAMES;
 /// `sv_fps`, which turns an age into frames.
 const SV_FPS: i32 = 1000 / crate::cod2::FRAME_MS;
 
-/// One client's view as `GetFollowPlayerState` (0x1a28d2) answers it: the
-/// playerstate with its current HUD half cleared (the memset of
-/// `ps+0x7a8`, 0xf80 bytes). The archived HUD half is shared between
-/// frames while it holds still.
+/// One client's view as `GetFollowPlayerState` (0x1a28d2) answers it: the playerstate with its
+/// current HUD half (`ps+0x7a8`) cleared. The archived HUD half is shared between frames while it
+/// holds still.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ArchivedPs {
     f: [u32; PS_FIELDS],
@@ -133,20 +132,15 @@ impl Cod2Archive {
         self.ring.frame(index)
     }
 
-    /// Both lookups' arithmetic for a positive age with the archive on:
-    /// the frame `sv_fps * age / 1000` back, clamped to the last
-    /// [`MAX_FRAMES`] and to the first frame with the age rewritten to
-    /// match, then the first kept frame from there; none sets the age to 0.
-    /// VERIFIED, the stores in 0x195a06 and 0x195f84.
-    /// `reader` as [`FrameRing::lookup`]'s.
+    /// The frame `sv_fps * age / 1000` back (0x195a06, 0x195f84), clamped to the last
+    /// [`MAX_FRAMES`] and to the first frame with the age rewritten to match, then the first kept
+    /// frame from there; none sets the age to 0. `reader` as [`FrameRing::lookup`]'s.
     pub fn lookup(&self, age_ms: &mut i32, reader: bool) -> Option<i32> {
         self.ring.lookup(age_ms, SV_FPS, reader)
     }
 
-    /// `SV_GetArchivedClientInfo` (0x195a06) for `client` at `age_ms`,
-    /// `on` the archive flag and `now` `svs.time`. A frame found answers
-    /// for the client or fails, with no live fallback; only an age of 0
-    /// or less falls back to the live client. VERIFIED.
+    /// `SV_GetArchivedClientInfo` (0x195a06) for `client` at `age_ms`, `on` the archive flag and
+    /// `now` `svs.time`. Only an age of 0 or less falls back to the live client.
     pub fn client_info(
         &self,
         on: bool,
@@ -216,19 +210,9 @@ fn words_origin(f: &[u32; PS_FIELDS]) -> glam::Vec3 {
     glam::Vec3::from_array(ORIGIN.map(|i| f32::from_bits(f[i])))
 }
 
-/// `SV_GetClientPositionAtTime` (lnxded 0x8099dac): where a client stood
-/// at `time`, `now` being `svs.time`. `origin_at` is
-/// `SV_GetArchivedClientInfo` for an age, which it may rewrite. The older
-/// bracket starts two frames past the age `now` snapped to a frame puts
-/// `time` at and walks older, the newer one frame past and walks newer,
-/// ten tries each; the two are lerped by `time % frame` over the ages
-/// between them, and one alone answers as it is (cod2-combat.md 2.3).
-/// With the archive off only an age walked down to 0 finds anything,
-/// the live origin: no rewind.
-/// Two brackets found at one age divide by 0 on retail's x87 and answer
-/// NaN; vcod answers [`Rewind::Nowhere`] (cod2-combat.md 2.3.3).
-/// `frame` is `1000 / sv_fps`: CoD2's 50, CoD4's dvar (1.7's walk at
-/// 0x81798be divides by it too, cod4-server-frame.md 8).
+/// `SV_GetClientPositionAtTime` (0x8099dac; cod2-combat.md 2.3): lerps the archived origins around
+/// `time`; two brackets at one age divide by 0 on retail and give [`Rewind::Nowhere`] (2.3.3).
+/// `frame` is `1000 / sv_fps`, CoD2's 50.
 pub fn position_at_time(
     now: i32,
     time: i32,
@@ -313,8 +297,8 @@ const HUD_TIMES: [usize; 4] = [
     vcod_cod2::field!(HUDELEM_FIELDS, "time"),
 ];
 
-/// 0x195a06's shift: `shift` added to each non-zero time, `deltaTime`
-/// whatever it held, and a fade start past `now` held at `now`. VERIFIED.
+/// 0x195a06's shift: `shift` added to each non-zero time and to `deltaTime` whatever it held, a
+/// fade start past `now` held at `now`.
 pub fn shift_ps(ps: &mut PlayerState2, shift: i32, now: i32) {
     for i in PS_TIMES {
         if ps.f[i] != 0 {
@@ -336,9 +320,8 @@ pub fn shift_ps(ps: &mut PlayerState2, shift: i32, now: i32) {
     }
 }
 
-/// The entity times an archived snapshot moves forward when non-zero:
-/// `pos.trTime`, `apos.trTime`, `time`, `time2` (`+0x10`, `+0x34`,
-/// `+0x54`, `+0x58`, Mac 0x195f84). VERIFIED.
+/// The entity times an archived snapshot moves forward when non-zero (Mac 0x195f84): `pos.trTime`,
+/// `apos.trTime`, `time`, `time2`.
 pub fn shift_entity(e: &mut vcod_cod2::net::EntityState2, shift: i32) {
     use vcod_cod2::net::fields::ENTITY_STATE_FIELDS;
     for i in [
@@ -377,9 +360,7 @@ mod tests {
         a
     }
 
-    /// The stock killcam's 9 s, less a -8 `psoffsettime`, is 180 frames
-    /// back, shifted by the 9000 ms the record is old on the next frame
-    /// (the one not archived yet).
+    /// 9000 ms less a -8 `psoffsettime` is 180 frames; the next frame is not archived yet.
     #[test]
     fn a_killcam_age_reads_the_record_nine_seconds_back() {
         let a = archive(400);
@@ -416,9 +397,7 @@ mod tests {
         assert!(long.frame(2000 - MAX_FRAMES).is_none());
     }
 
-    /// The antilag's lookup: with the archive on, a time between two
-    /// frames lerps them (a frame's own time reads the frame before); off, it finds only the live origin, and from
-    /// nine frames back nothing at all.
+    /// A frame's own time reads the frame before.
     #[test]
     fn the_rewind_reads_the_archive_and_without_it_the_live_origin() {
         let mut a = Cod2Archive::default();
@@ -460,9 +439,7 @@ mod tests {
         assert_eq!(at(false, 1000 - 449), Some(live));
         assert_eq!(at(false, 1000 - 450), None);
     }
-    /// Too few frames for the lag, or none since the archive came on: the
-    /// two brackets land on one age, retail's 0 / 0. From `back + 2`
-    /// frames on the lerp has two ages to divide by.
+    /// Both brackets land on one age, retail's 0 / 0.
     #[test]
     fn a_rewind_past_the_archive_start_places_no_one() {
         let at = |frames: i32| {

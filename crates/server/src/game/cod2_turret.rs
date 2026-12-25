@@ -20,11 +20,10 @@ use super::turret::{TurretRecord, TurretStance};
 
 /// `ENTITYNUM_NONE`.
 const NONE: u32 = 1023;
-/// One server frame of the gun's cooldown and loop timers (lnxded
-/// 0x810b850, 0x810b926: `-0x32`). VERIFIED.
+/// The gun's cooldown and loop timers run in frames (0x810b850, 0x810b926).
 const FRAME_MS: i32 = 50;
-/// The placement's trace: from the eye height down to 60 under the placed
-/// origin (rodata 0x815ac4c), mask 0x2810011 (lnxded 0x810aa50). VERIFIED.
+/// The placement's trace: from the eye height down to 60 under the placed origin, mask 0x2810011
+/// (0x810aa50).
 const PLACE_DROP: f32 = 60.0;
 
 pub use crate::game::turret::GunInfo;
@@ -89,9 +88,8 @@ pub struct Turrets {
     clips: HashMap<String, Option<Arc<XAnim>>>,
 }
 
-/// `G_GetHintStringIndex` (lnxded 0x8112432): the slot of the 32
-/// hint-string configstrings holding `name`, or the first empty one,
-/// written; -1 when they are full. VERIFIED.
+/// `G_GetHintStringIndex` (0x8112432): the slot holding `name`, or the first empty one, written; -1
+/// when all 32 are full.
 fn hint_string_index(cs: &mut crate::configstrings::ConfigStrings, name: &str) -> i32 {
     let base = vcod_cod2::net::protocol::PROTOCOL_118.cs.hint_strings;
     for i in 0..32 {
@@ -176,11 +174,9 @@ impl Cod2Level {
             )
     }
 
-    /// `turret_use` (lnxded 0x810c3de): both busy bytes 1, the gun owned,
-    /// the view locked to it, the mount spot and stance kept, the gun's
-    /// stance in `eFlags` 0x300, the barrel put where the player looks
-    /// inside the arcs, and the view clamp centred on the arcs. No view is
-    /// set. VERIFIED, the stores.
+    /// `turret_use` (0x810c3de): the gun is owned, the mount spot and stance kept, the barrel put
+    /// where the player looks inside the arcs, and the view clamp centred on the arcs. No view is
+    /// set.
     pub(super) fn mount_turret(&mut self, slot: usize, id: EntId) {
         let Some((_, angles)) = self.gun_pose(id) else {
             return;
@@ -224,10 +220,8 @@ impl Cod2Level {
         }
     }
 
-    /// `ClientEndFrame`'s turret work for every client, in slot order: the
-    /// cursor hint (`Player_UpdateCursorHints`, lnxded 0x8121bc6), then for a playing
-    /// gunner `turret_think_client` (0x810bb0a). Runs after the frame's
-    /// `pm_flags` 0x800000 is set.
+    /// `ClientEndFrame`'s turret work for every client, in slot order: the cursor hint, then
+    /// `turret_think_client` (0x810bb0a). Runs after the frame's `pm_flags` 0x800000 is set.
     pub fn turret_end_frame(&mut self) {
         // A gun the script freed under its gunner (`G_FreeTurret`): the
         // record half ran in `GameHost::free_entity`.
@@ -241,9 +235,8 @@ impl Cod2Level {
                 self.release_gunner(slot, origin, stance);
             }
         }
-        // A gunner gone lets the gun go (the entity's free calls
-        // `G_ClientStopUsingTurret`, lnxded 0x80f910e); a spawn releases
-        // before its placement (`Cod2Level::run_frame`).
+        // A gunner gone lets the gun go (0x80f910e); a spawn releases before its placement
+        // (`Cod2Level::run_frame`).
         let stale: Vec<EntId> = (self.rt.host.turrets.iter())
             .filter_map(|(id, r)| {
                 let p = self.players.get(r.owner?).and_then(Option::as_ref);
@@ -281,13 +274,9 @@ impl Cod2Level {
         }
     }
 
-    /// The mounted frame (lnxded 0x810b850): the aim (0x810b6ce), the body
-    /// put on the gun (0x810aa50), `viewlocked` 1, the firing bit cleared,
-    /// the cooldown down a frame, and at 0 with the attack held on the
-    /// frame's last cmd a round (0x810b7e0): the loop timer at three
-    /// `fireTime`s, the bullet, `EV_FIRE_WEAPON_MG42` on the gun with the
-    /// gunner's number and `viewlocked` 2. VERIFIED, the stores and their
-    /// order.
+    /// The mounted frame (0x810b850): the body on the gun, the cooldown down a frame, and at 0 with
+    /// the attack held a round (0x810b7e0): `EV_FIRE_WEAPON_MG42` on the gun with the gunner's
+    /// number, `viewlocked` 2, the loop timer at three `fireTime`s.
     fn manned_frame(&mut self, slot: usize, id: EntId) {
         let Some((origin, angles)) = self.gun_pose(id) else {
             return;
@@ -331,10 +320,8 @@ impl Cod2Level {
         p.gunner.viewlocked = 2;
         rec.firing = true;
         let view = p.ps.view_angles;
-        // `G_Damage` reads the weapon off the inflictor, the gunner, whose
-        // `s.weapon` is the weapon in his hands (lnxded 0x8101b40): its
-        // `loc*` multipliers and its name reach the damage callback. The
-        // turret's file has no `loc*` keys, all 0 (section 11). VERIFIED.
+        // `G_Damage` reads the weapon in the gunner's hands (0x8101b40): its `loc*` multipliers and
+        // name reach the callback. The turret's file has no `loc*` keys (section 11).
         let held = p.ws.weapon;
         let tags = rec.tags;
         let angles2 = rec.angles2;
@@ -342,9 +329,8 @@ impl Cod2Level {
         let Some(tags) = tags else {
             return;
         };
-        // `Turret_FillWeaponParms` (0x810a880): the eye is the gun's
-        // `tag_player` (`G_GetPlayerViewOrigin`'s gunner arm, 0x80f8916),
-        // the muzzle that far along the view as `tag_flash` is from it.
+        // `Turret_FillWeaponParms` (0x810a880): the muzzle is as far along the view from the gun's
+        // `tag_player` as `tag_flash` is from it.
         let muzzle = Vec3::from(super::turret::muzzle(
             &tags,
             origin,
@@ -370,11 +356,9 @@ impl Cod2Level {
         }
     }
 
-    /// 0x810aa50: the gunner's anim group blended by the barrel's yaw and
-    /// the body's height (`vcod_common::turretpose::place_gunner`), hung
-    /// off `tag_weapon`, then a trace from the eye's height to 60 under it
-    /// sets the body's height. Skipped with no tags, no anims or a group
-    /// that will not load, as retail skips a missing `tag_weapon`.
+    /// 0x810aa50: the gunner's anim group (`vcod_common::turretpose::place_gunner`), then a trace
+    /// from the eye's height sets the body's height. Skipped with no tags, no anims or a group that
+    /// will not load.
     fn place_gunner(
         &mut self,
         slot: usize,
@@ -395,9 +379,8 @@ impl Cod2Level {
         let Some(anims) = self.combat.player_anims() else {
             return;
         };
-        // The legs anim pmove's script picked (`mounted mg42`, its `firing`
-        // clause), the client info's copy 0x810aa50 reads; `place_gunner`
-        // refuses one that is not a `turretanim` group.
+        // The client info's copy, which 0x810aa50 reads; `place_gunner` refuses a legs anim that is
+        // no `turretanim` group.
         let legs = p.ps.legs_anim;
         let clips = &mut self.turrets.clips;
         let placed = vcod_common::turretpose::place_gunner(
@@ -438,9 +421,8 @@ impl Cod2Level {
         self.rt.set_client_yaw(slot, g.yaw());
     }
 
-    /// The gun's loop sound (lnxded 0x810b926): its alias while the loop
-    /// timer runs, a frame off the timer each call, and the stop alias
-    /// with the loop cut on the frame it runs out. VERIFIED.
+    /// The gun's loop sound (0x810b926): its alias while the loop timer runs, and the stop alias on
+    /// the frame it runs out.
     fn gun_loop_sound(&mut self, id: EntId) {
         let host = &mut self.rt.host;
         let Some(rec) = host.turrets.get_mut(&id) else {
@@ -467,11 +449,8 @@ impl Cod2Level {
         }
     }
 
-    /// `G_ClientStopUsingTurret` (lnxded 0x810b9a4): the loop cut, the
-    /// stance the gunner mounted from as `EV_STANCE_FORCE_*` on him,
-    /// `TeleportPlayer` back to the mount spot facing his entity's angles,
-    /// the gun's stance and the view lock cleared, both busy bytes 0 and
-    /// the gun free. VERIFIED, the stores.
+    /// `G_ClientStopUsingTurret` (0x810b9a4): the gunner gets the stance he mounted from back as
+    /// `EV_STANCE_FORCE_*` and is teleported to the mount spot, facing his entity's angles.
     pub fn stop_using_turret(&mut self, id: EntId) {
         let Some(rec) = self.rt.host.turrets.get_mut(&id) else {
             return;
@@ -511,9 +490,8 @@ impl Cod2Level {
             };
             p.ps.add_event(e, 0);
         }
-        // `TeleportPlayer` (0x810a708): a unit up, the teleport bit, the
-        // view at the entity's angles, which each think leaves at (0, the
-        // view's yaw, 0).
+        // `TeleportPlayer` (0x810a708). Each think leaves the entity's angles at (0, the view's
+        // yaw, 0).
         p.ps.origin = Vec3::from(origin) + Vec3::Z;
         p.ps.e_flags ^= vcod_cod2::net::flags::EF_TELEPORT_BIT as u32;
         let view = [0.0, p.ps.view_angles[1], 0.0];
@@ -527,8 +505,8 @@ impl Cod2Level {
     }
 }
 
-/// The aim's barrel (lnxded 0x810b6ce, and `turret_use`'s copy): the view
-/// off the gun's angles, each axis clamped to its arc, no roll. VERIFIED.
+/// The aim's barrel (0x810b6ce): the view off the gun's angles, each axis clamped to its arc, no
+/// roll.
 fn aim_barrel(rec: &mut TurretRecord, ps: &PlayerState, angles: [f32; 3]) {
     let ranges = [rec.pitch_range, rec.yaw_range];
     for i in 0..2 {
@@ -557,7 +535,6 @@ fn normalize360(a: f32) -> f32 {
 mod tests {
     use super::*;
 
-    /// A gun angle of 1e30 or an infinity folds at once (SEC-080).
     #[test]
     fn a_hostile_angle_folds_at_once() {
         for a in [1e30f32, -1e30, f32::INFINITY, f32::NEG_INFINITY] {

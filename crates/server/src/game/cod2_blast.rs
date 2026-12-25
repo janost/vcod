@@ -47,13 +47,9 @@ pub struct Blockers {
     pub statics: Option<std::rc::Rc<vcod_common::collision::CollisionWorld>>,
 }
 
-/// The one clear-test both walks take, passing `ignore` (the victim). A
-/// `CanDamage` probe is `G_LocationalTracePassed` (lnxded 0x810a622, into
-/// `SV_TracePassed` 0x809dbbe with the locational and static model flags
-/// set) under [`MASK_BLAST`]: the world's clip, the static models, then the
-/// brush and script model entities ([`super::cod2_combat::entity_hit`]).
-/// The tenth's capsule trace meets the world's clip alone. Every trace
-/// passes on a host with no clip map. cod2-combat.md 7.
+/// The clear-test both walks take, passing `ignore`, the victim (cod2-combat.md 7). A `CanDamage`
+/// probe is `G_LocationalTracePassed` (0x810a622) under [`MASK_BLAST`]; the tenth's capsule trace
+/// meets the world's clip alone. Every trace passes on a host with no clip map.
 pub fn passed(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -125,9 +121,7 @@ impl BlastBody {
 /// One candidate of the walk: where `G_RadiusDamage` measures it from.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Victim {
-    /// `r.currentOrigin`.
     pub origin: Vec3,
-    /// The link's `absmin`/`absmax`.
     pub absmin: Vec3,
     pub absmax: Vec3,
     /// `r.bmodel`: measured by its box, not its origin.
@@ -152,20 +146,16 @@ pub fn stored_length(v: Vec3) -> f32 {
     f64::from(sq).sqrt() as f32
 }
 
-/// `G_RadiusDamage`'s damage at `dist` (lnxded 0x8102553): `(inner -
-/// outer) * (1 - dist / radius) + outer` on the stack, stored as a float,
-/// times `mult` (`CanDamage`'s share, or the tenth), truncated (`fistp`
-/// under `| 0xc00`, 0x810262d and 0x810280d).
+/// `G_RadiusDamage`'s damage at `dist` (0x8102553): the falloff kept on the x87 stack and stored as
+/// a float, times `mult` (`CanDamage`'s share, or the tenth), truncated.
 pub fn blast_damage(inner: f32, outer: f32, radius: f32, dist: f32, mult: f32) -> i32 {
     let f = 1.0 - f64::from(dist) / f64::from(radius);
     let damage = ((f64::from(inner) - f64::from(outer)) * f + f64::from(outer)) as f32;
     (f64::from(damage) * f64::from(mult)) as i32
 }
 
-/// What one victim takes: the damage `G_Damage` is handed
-/// ([`blast_damage`]), and the direction, the victim's origin less the
-/// blast raised 24 (rodata 0x326470). `None` past the radius, or shielded
-/// with no tenth.
+/// What one victim takes: the damage and the direction, the victim's origin less the blast raised
+/// 24. `None` past the radius, or shielded with no tenth.
 pub fn victim_damage(
     clear: &mut Clear,
     v: &Victim,
@@ -199,9 +189,8 @@ pub fn victim_damage(
     let mult = if share > 0.0 {
         share
     } else {
-        // A shielded victim takes a tenth (rodata 0x326388) when the
-        // capsule trace to its box's centre is cut short and that centre is
-        // within a fifth of the radius (0x3262dc).
+        // A shielded victim takes a tenth when the capsule trace to its box's centre is cut short
+        // and that centre is within a fifth of the radius.
         let centre = match &v.client {
             Some(b) => b.origin + (b.mins + b.maxs) * 0.5,
             None => (v.absmin + v.absmax) * 0.5,
@@ -217,10 +206,9 @@ pub fn victim_damage(
     Some((damage, dir))
 }
 
-/// `CanDamage`'s client arm: five probes from the blast to the middle of
-/// eye and feet and four points 15 either side across the line to the
-/// blast, half the eye's height up and down; none 0, one to three `n / 3`,
-/// four or five 1.
+/// `CanDamage`'s client arm: the middle of eye and feet and four points 15 either side across the
+/// line to the blast, half the eye's height up and down. One to three clear give `n / 3`, four or
+/// five 1.
 pub fn client_share(clear: &mut Clear, b: &BlastBody, at: Vec3) -> f32 {
     let centre = (b.eye + b.origin) * 0.5;
     let half = (b.eye.z - b.origin.z) * 0.5;
@@ -310,12 +298,9 @@ pub fn entity_victims(
     out
 }
 
-/// `G_Damage`'s arm for an entity with no client on every entity a blast
-/// at `at` reaches but `ignore` (`G_RadiusDamage`'s seventh argument):
-/// `health`, `damage` and `death` notifies. The attacker is `attacker`,
-/// the world when `None`. `engine` (a missile's blast, outside any
-/// builtin) queues the notifies on `GameHost::engine_notifies` instead of
-/// raising them on `cx`.
+/// `G_Damage` on every entity with no client a blast at `at` reaches but `ignore`. No `attacker` is
+/// the world. `engine`, a missile's blast outside any builtin, queues the notifies on
+/// `GameHost::engine_notifies` instead of raising them on `cx`.
 pub fn damage_entities(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -358,22 +343,9 @@ pub fn damage_entities(
     }
 }
 
-/// `radiusDamage(origin, range, maxDamage, minDamage)` on CoD2
-/// (`GScr_RadiusDamage`, Mac 0x19947a; cod2-combat.md 7): `G_RadiusDamage`
-/// with no inflictor, the world (entity 1022) as the attacker and
-/// `MOD_EXPLOSIVE` (14), under the level's `setPlayerIgnoreRadiusDamage`
-/// flag for the walk only. Each playing client the blast reaches gets
-/// `CodeCallback_PlayerDamage` with an undefined inflictor, the world,
-/// `DFLAG_RADIUS`, weapon and hit location `"none"` and a `timeOffset` of
-/// 0, its damage times the hit-location table's `none` row. Every entity
-/// with `takedamage` takes `G_Damage`'s entity arm.
-///
-/// Retail walks the area tree once and runs each victim's callback before
-/// measuring the next; vcod measures every victim first, the clients in
-/// slot order ahead of the entities, then starts the callbacks in that
-/// order (each runs to its first `wait` before the builtin returns), which
-/// differs only when a callback moves another victim (the doc's open
-/// item).
+/// `radiusDamage(origin, range, maxDamage, minDamage)` on CoD2 (Mac 0x19947a; cod2-combat.md 7),
+/// under the level's `setPlayerIgnoreRadiusDamage` flag for the walk only. All victims are measured
+/// before the first callback runs; retail alternates.
 pub fn radius_damage(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -443,11 +415,8 @@ pub fn radius_damage(
 }
 
 impl super::cod2::Cod2Level {
-    /// `G_Damage` on an entity with no client (Mac 0x1c4272): nothing
-    /// without `takedamage`; else the damage, at least 1, comes off its
-    /// `health` with the `damage` notify (damage, attacker), and `death` at
-    /// 0 or below; a `trigger_damage` fires off it. `attacker` is a client
-    /// slot.
+    /// `G_Damage` on an entity with no client (Mac 0x1c4272): at least 1 off its `health`; a
+    /// `trigger_damage` fires off it. `attacker` is a client slot.
     pub fn entity_damage(
         &mut self,
         id: EntId,
@@ -519,8 +488,6 @@ mod tests {
         b.victim()
     }
 
-    /// The damage falls from the inner to the outer linearly with the
-    /// distance, rounded; nothing at or past the radius.
     #[test]
     fn the_blast_falls_off_and_stops_at_the_radius() {
         let at = Vec3::ZERO;
@@ -541,8 +508,6 @@ mod tests {
         );
     }
 
-    /// A body nothing reaches takes a tenth only when it stands within a
-    /// fifth of the radius of a blast whose centre trace is cut short.
     #[test]
     fn a_shielded_body_takes_a_tenth_up_close() {
         let at = Vec3::ZERO;
@@ -557,7 +522,6 @@ mod tests {
         assert!(victim_damage(&mut shut, &far, at, 300.0, 100.0, 300.0).is_none());
     }
 
-    /// A brush model is measured from the nearest point of its box.
     #[test]
     fn a_brush_is_measured_by_its_box() {
         let v = Victim {

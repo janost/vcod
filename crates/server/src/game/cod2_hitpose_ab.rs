@@ -1,15 +1,7 @@
-//! The CoD2 hit pose A/B: retail's rounds on a posed body, replayed on
-//! vcod's. The capture in `crates/cod2/tests/fixtures/hitpose/` (recipe in
-//! its header) is a shooter holding a ppsh's trigger while
-//! `probe_hitpose.gsc` sweeps his view over a target that stands, crouches,
-//! lies prone and strafes, taken under gdb: each round's
-//! `SV_PointTraceToEntity` line, `DObjTraceline` fraction and bones are in
-//! `crates/cod2/tests/fixtures/trace/poses.txt`. Each `PROBE damage` line
-//! gives a round's point and hit location at a frame's time; the gate puts
-//! the target's playerstate where retail's snapshot of that frame has it,
-//! runs the frame, and traces the round's dumped line through vcod's posed
-//! body. Compared: the hit location, the fraction and the bones, word for
-//! word. Needs `COD2_DIR`.
+//! Retail's rounds on a posed body, replayed on vcod's: the shooter sweeps a target that stands,
+//! crouches, lies prone and strafes (`crates/cod2/tests/fixtures/hitpose/`, taken under gdb; the
+//! dumped lines are `fixtures/trace/poses.txt`). Compared word for word: the hit location, the
+//! fraction and the bones.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -179,10 +171,9 @@ fn replay(
     out
 }
 
-/// Runs `side`'s (slot 0's) cmds past `done` in the packets sent by
-/// `sent`, a `packet()` before each. Retail runs a packet's cmds together,
-/// so a round falls between two of the target's packets, never inside one
-/// (cod2-combat.md 9.5).
+/// Runs `side`'s (slot 0's) cmds past `done` in the packets sent by `sent`, a `packet()` before
+/// each. Retail runs a packet's cmds together, so a round falls between two packets, never inside
+/// one (cod2-combat.md 9.5).
 pub(super) fn run_packets(
     level: &mut Cod2Level,
     side: &super::cod2_combat_ab::Side,
@@ -264,16 +255,8 @@ const TAGS: [&str; 8] = [
 /// reaches 0.011 (cod2-combat.md 9.3, "The knocked body").
 const TAG_TOLERANCE: f32 = 0.015;
 
-/// The knocked body's bones, frame by frame: `combat/hit-tags` is
-/// `hit-smg`'s burst with `probe_tags 1` (recipe in its header), whose
-/// `PROBE tags` lines log eight of the target's bones each frame through
-/// linked script_origins. A line at a frame's time holds the bones the
-/// frame before posed in its entity pass, after that frame's cmds and
-/// before its end frame (cod2-combat.md 9.3, "The knocked body"). The
-/// gate puts the target's playerstate where retail's snapshot of each
-/// frame has it, so its body reads retail's anims and `pos.trBase`, poses
-/// it as that entity pass would and runs the frame. Compared: each bone
-/// less the body's origin.
+/// `combat/hit-tags`: a `PROBE tags` line holds the bones the frame before posed in its entity
+/// pass, after that frame's cmds and before its end frame (cod2-combat.md 9.3, "The knocked body").
 #[test]
 fn retail_bones_follow_a_knocked_body() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {

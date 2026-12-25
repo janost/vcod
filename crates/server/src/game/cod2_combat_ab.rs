@@ -1,29 +1,7 @@
-//! The CoD2 combat A/B: each two-client retail capture in
-//! `crates/cod2/tests/fixtures/combat/` (a shooter's `<name>.txt` beside
-//! its target's `<name>-b.txt`, made by `tools/run_probe_cod2.sh` with
-//! `GT=combat SECOND=still`, the recipe in each file's header) replayed on
-//! `Cod2Level` under the same `probe_combat.gsc` and the capture's cvars.
-//!
-//! Each client begins in the frame of its first snapshot as a player and
-//! takes that snapshot's playerstate, and again at the first snapshot the
-//! two share; from its first on each frame runs, per client, the cmds
-//! retail had run by that snapshot (its `commandTime`), then `G_RunFrame`.
-//! Only rows from the shared snapshot on are compared. What is
-//! compared: the gametype's `PROBE damage` and `PROBE killed` lines (the
-//! callback's damage, flags, means of death, weapon, hit location and
-//! health, the point and the direction within [`VEC_TOLERANCE`]), the
-//! target's health and damage feedback words per snapshot, the shooter's
-//! weapon words and rounds per snapshot, the event entities the shooter
-//! saw (type, parm, the entities named, the origin), and every missile's
-//! trajectory. A difference must be named in [`GAPS`] with its section
-//! of docs/research/cod2-combat.md. Needs `COD2_DIR`.
-//!
-//! A capture made with `RAND_TRACE=1` carries retail's every `srand()` and
-//! `rand()` (`tools/re/cod2_rand_trace.c`): the replay takes `G_InitGame`'s
-//! seed and the draws before its start off it, and compares the level time
-//! of each later draw with vcod's (the `rand draws` check).
-//! `COMBAT_MISSILES=<name>` prints that capture's missiles frame by frame,
-//! ours over retail's; `COMBAT_ONLY=<name>` replays that capture alone.
+//! Two-client retail captures (`crates/cod2/tests/fixtures/combat/`, the recipes in their headers)
+//! replayed on `Cod2Level`: cod2-combat.md 9. A difference must be named in [`GAPS`].
+//! `COMBAT_ONLY=<name>` replays one capture, `COMBAT_MISSILES=<name>` prints its missiles frame by
+//! frame.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -39,18 +17,8 @@ use crate::game::cod2::Cod2Level;
 static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod2/tests/fixtures/combat");
 
-/// The captures, each a shooter's `<name>.txt` and its target's
-/// `<name>-b.txt`: kar98k rounds at the head and legs at 220 units, a
-/// sighted thompson burst there and one at 1340 that meets a static model,
-/// a killing head shot, a frag at the target's feet, a turret's burst,
-/// thompson bursts at the hip from 110 at a target no round knocks
-/// (standing, after a jump, backing off, crouched; traced), and
-/// panzerschreck rockets: into a wall, two into the sky with melee swings
-/// after (past the script's draws, under `setStableMissile`), one into a
-/// static model with the target behind it, one into the target's body; and
-/// kar98k swings that meet the target through a corner trace, the floor and
-/// a script model (cod2-combat.md 9.7). The last five and the turret's and
-/// the far thompson's are traced.
+/// Each a shooter's `<name>.txt` and its target's `<name>-b.txt`; the header of each says what it
+/// shows (cod2-combat.md 9.7).
 const CAPTURES: &[&str] = &[
     "hit-head",
     "hit-legs",
@@ -72,10 +40,9 @@ const CAPTURES: &[&str] = &[
 /// counts are exact. Each reason names its section of cod2-combat.md.
 const GAPS: &[(&str, &str, usize, &str)] = &[];
 
-/// The glibc seed each capture's server drew from (`G_InitGame`'s
-/// `srand(Sys_MillisecondsRaw())`, which `Rand_Init` seeds `holdrand`
-/// with too) and the glibc draws it made before the replay's first:
-/// (capture, seed, skip), found by search (cod2-combat.md 9.6, 9.7).
+/// (capture, seed, skip): the glibc seed of `G_InitGame`'s `srand`, which `Rand_Init` seeds
+/// `holdrand` with too, and the draws made before the replay's first, found by search
+/// (cod2-combat.md 9.6, 9.7).
 const SEEDS: &[(&str, u32, usize)] = &[
     ("hit-smg", 1_679_727_541, 5),
     ("hit-rocket-wall", 3_500_459_442, 5),
@@ -86,7 +53,6 @@ const SEEDS: &[(&str, u32, usize)] = &[
 /// coordinate past 1000.
 const VEC_TOLERANCE: f32 = 0.02;
 
-/// The target's words compared each snapshot.
 const TARGET_WORDS: &[&str] = &[
     "pm_type",
     "damageEvent",
@@ -102,7 +68,6 @@ const TARGET_WORDS: &[&str] = &[
     "velocity[2]",
 ];
 
-/// The shooter's words compared each snapshot.
 const SHOOTER_WORDS: &[&str] = &[
     "weapon",
     "weaponstate",
@@ -203,11 +168,9 @@ impl Side {
         self.snaps.iter().find(|s| s.time == time)
     }
 
-    /// The playerstate the end frame at `time` ran with: its snapshot's,
-    /// or for a frame with none the next one's. `SV_Frame` runs every frame
-    /// due back to back and sends one snapshot after the last, so a frame
-    /// whose snapshot is missing read no packet before the next
-    /// (cod2-player-anims.md 7). `None` before the first snapshot.
+    /// The playerstate the end frame at `time` ran with. A frame with no snapshot read no packet
+    /// before the next one, so it takes that one's (cod2-player-anims.md 7). `None` before the
+    /// first snapshot.
     pub(super) fn ran_at(&self, time: i32) -> Option<&Snap> {
         if self.snaps.first()?.time > time {
             return None;
@@ -597,12 +560,8 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Found {
         .find(|s| target.side.at(s.time).is_some_and(playing))
         .map(|s| s.time)
         .expect("no snapshot time both share");
-    // Each client begins in the frame of its first snapshot as a player
-    // (retail's `begin` runs between frames and the script spawns in the
-    // next, so that snapshot's `commandTime` is its own time), takes that
-    // snapshot's playerstate, then runs its own cmds: the target plays two
-    // seconds before the shooter spawns, and its legs clip started then
-    // (cod2-combat.md 9.5; 9.7).
+    // The spawn's snapshot carries its own `commandTime`. The target plays two seconds before the
+    // shooter spawns, and its legs clip started then (cod2-combat.md 9.5, 9.7).
     let sides = [&target.side, &shooter.side];
     let first = |side: &Side| {
         side.snaps
@@ -789,9 +748,8 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Found {
                 }
             }
         }
-        // A missile once it went off (`G_ExplodeMissile` 0x810d970): its
-        // `eFlags` read whole, as the delta's change and zero bits carry
-        // what sits above the field's 24 (cod2-protocol.md 5.2).
+        // Its `eFlags` read whole: the delta's change and zero bits carry what sits above the
+        // field's 24 (cod2-protocol.md 5.2).
         let retail_spent: Vec<_> = rs.ents.values().filter(|e| is_spent(e)).collect();
         let our_spent: Vec<_> = ours_e.values().filter(|e| is_spent(e)).collect();
         if retail_spent.len() != our_spent.len() {

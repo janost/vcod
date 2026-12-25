@@ -1,8 +1,5 @@
-//! CoD2's stock `dm` and `tdm` load on mp_toujane and run their bootstrap
-//! (`main`, the map's `main`, `CodeCallback_StartGameType`) to its first
-//! wait: every call compiles against cod2_lnxded's tables and no thread
-//! dies, then ten seconds of an empty server run clean (cod2-gsc-diff.md
-//! 5). Needs `COD2_DIR`; without it the test passes.
+//! CoD2's stock `dm` and `tdm` load on mp_toujane and run their bootstrap to its first wait with no
+//! unknown call and no dead thread, then ten seconds of an empty server (cod2-gsc-diff.md 5).
 
 use std::rc::Rc;
 
@@ -231,11 +228,8 @@ fn uncommented(text: &str) -> String {
     out
 }
 
-/// Every stock CoD2 map's script under `dm`, run three seconds: `main`,
-/// its `_fx` script's `loadFx`, `loopfx` and `exploderfx` and `_load`'s
-/// lanterns, with no thread dying and no builtin unanswered, and one
-/// `ET_FX` entity for each `loopfx` line in the `_fx` script (each map's
-/// own counts printed). Needs `COD2_DIR`.
+/// Each map's `_fx` script waits, so three seconds are run; one `ET_FX` entity for each of its
+/// `loopfx` lines.
 #[test]
 fn cod2_stock_map_fx_scripts_run() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -297,9 +291,8 @@ fn cod2_stock_map_fx_scripts_run() {
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default();
         let loops = uncommented(&script).matches("_fx::loopfx(").count();
-        // `soundfx`'s `ent = level thread createfx_showOrigin(..)` reads the
-        // struct the thread returned before it suspended (cod2-gsc-diff.md
-        // 3.5), so no stock level script aborts there.
+        // `soundfx`'s `ent = level thread createfx_showOrigin(..)` reads the struct the thread
+        // returned before it suspended (cod2-gsc-diff.md 3.5).
         let aborts = rt.aborts();
         let left = rt.unimplemented_builtins();
         eprintln!(

@@ -45,11 +45,8 @@ fn truthy(v: Value) -> bool {
 }
 
 impl ScriptRuntime {
-    /// CoD2's `sd.gsc`: the `bombzone` triggers (`trigger_use_touch`) the
-    /// level's `bombmode` keeps (`bombzones`, 1433-1551: `script_bombmode_
-    /// original`, `_single` or `_dual`), A before B by `script_label`, and
-    /// once `level.bombplanted` the `bombtrigger` (another
-    /// `trigger_use_touch`, moved onto the bomb at 1754).
+    /// CoD2's `sd.gsc`: the `bombzone` triggers the level's `bombmode` keeps, A before B by
+    /// `script_label`, and once `level.bombplanted` the `bombtrigger`, moved onto the bomb.
     pub fn cod2_sd_objectives(&mut self) -> SdObjectives {
         self.with_host(|host, cx| {
             let Target::Struct(level) = cx.level() else {
@@ -106,13 +103,9 @@ impl ScriptRuntime {
         })
     }
 
-    /// CoD2's `ctf.gsc` (`initFlags`, `flag`, 1025-1170): each flag is its
-    /// own `trigger_radius`, `allied_flag` then `axis_flag`, that stands at
-    /// `home_origin` while `atbase`, lies where its carrier fell after
-    /// `dropFlag`, and is sent 10000 down while carried (`pickupFlag`); the
-    /// carrier is the player whose `.flag` it is. A touch by the other side
-    /// takes it, by its own side returns it; a carrier captures at his own
-    /// flag at home, so a flag's goal is the other flag's home trigger.
+    /// CoD2's `ctf.gsc`: each flag is its own `trigger_radius`, sent 10000 down while carried; the
+    /// carrier is the player whose `.flag` it is. He captures at his own flag at home, so a flag's
+    /// goal is the other flag's home trigger.
     pub fn cod2_ctf_objectives(&mut self, clients: usize) -> Option<UoObjectives> {
         let client_ents: Vec<(usize, EntId)> = (0..clients)
             .filter_map(|slot| Some((slot, self.client_entity(slot)?)))

@@ -64,12 +64,9 @@ impl crate::game::use_list::Scored for UseEntry {
     }
 }
 
-/// The hint walk of `Player_UpdateCursorHints` off a gun (Mac 0x1ccebe):
-/// the first entry that hints wins. A weapon item hints `weapon + 4` with
-/// no string unless it is a grenade or one the player holds (`held`); a
-/// gun hints when `turret` names its hint and string (usable); a trigger
-/// of another team or claimed by another client is passed over, else its
-/// cursor hint and string win, and a hint of 0 ends the walk with none.
+/// The hint walk of `Player_UpdateCursorHints` off a gun (Mac 0x1ccebe): the first entry that hints
+/// wins. A weapon item hints `weapon + 4` unless `held`; `turret` names a usable gun's hint; a
+/// trigger's hint of 0 ends the walk with none.
 pub fn first_hint(
     list: &[UseEntry],
     team: i32,
@@ -114,13 +111,9 @@ pub fn first_hint(
 }
 
 impl Cod2Level {
-    /// `Player_GetUseList` (lnxded 0x8121494): the entities with contents
-    /// 0x200000 in the box about the eye, in the area walk's order; a
-    /// `trigger_use_touch` the player's capsule meets scores -256, anything
-    /// else in reach by [`score`], an ungrabbable item 10000 behind; sorted,
-    /// the ungrabbable cut, each left but a touch trigger traced to from
-    /// the eye (a gun at its `tag_aim`) and a blocked one 10000 behind and
-    /// cut; sorted again.
+    /// `Player_GetUseList` (0x8121494): what is in the box about the eye, best [`score`] first,
+    /// everything but a touch trigger traced to from the eye (a gun at its `tag_aim`). An
+    /// ungrabbable item and a blocked entry are cut.
     pub fn use_list(&mut self, slot: usize) -> Vec<UseEntry> {
         let Some(p) = self.players.get(slot).and_then(Option::as_ref) else {
             return Vec::new();
@@ -193,9 +186,8 @@ impl Cod2Level {
                     }
                     kind
                 } else {
-                    // INFERRED: no other entity a CoD2 level links with
-                    // contents 0x200000 comes between (retail ends the
-                    // hint walk on an `eType` 0 one).
+                    // Retail ends the hint walk on an `eType` 0 entity; that none with contents
+                    // 0x200000 comes between is not measured.
                     continue;
                 };
                 let Some((mut s, dist)) = crate::game::use_list::score(eye, forward, centre, REACH)
@@ -235,8 +227,7 @@ impl Cod2Level {
                 )
             })
             .count();
-        // INFERRED: the world and the brush models stop the sight trace,
-        // not the static models.
+        // That the static models do not stop the sight trace is not measured.
         let collision = &self.world.collision;
         crate::game::use_list::sort_and_cut(&mut list, ungrabbable, |e| {
             !matches!(e.kind, UseKind::Trigger { touch: true, .. })
@@ -248,10 +239,9 @@ impl Cod2Level {
         list
     }
 
-    /// `Player_UpdateCursorHints` (Mac 0x1ccebe, lnxded 0x8121bc6), from
-    /// `ClientEndFrame`: reset, then for a living player off weapon states
-    /// 17..22 either the use list's [`first_hint`] (off a gun, not
-    /// mantling) or a gunner's drop hint (`Player_SetTurretDropHint`).
+    /// `Player_UpdateCursorHints` (0x8121bc6, Mac 0x1ccebe), from `ClientEndFrame`: for a living
+    /// player off weapon states 17..22 the use list's [`first_hint`], or a gunner's drop hint
+    /// (`Player_SetTurretDropHint`).
     pub fn update_cursor_hints(&mut self, slot: usize) {
         let Some(p) = self.players[slot].as_ref() else {
             return;
@@ -294,14 +284,9 @@ impl Cod2Level {
         (g.hint, g.hint_string, g.hint_ent) = hint;
     }
 
-    /// `Player_UpdateActivate` (Mac 0x1cc628, lnxded 0x8121314), last in
-    /// `ClientThink_real`. `pm_flags` 0x8 (the reload request) is cleared;
-    /// off weapon states 17..22: with a target pending, `+usereload`
-    /// released asks for a reload instead; a press of 0x28 clears the
-    /// target and either asks a gunner's release (busy byte 2) or takes
-    /// the hint's entity with the press time; with a target and 0x28 held
-    /// once `g_useholdtime` has run, the target is used. A `+usereload`
-    /// press with no target and nothing activated asks for a reload.
+    /// `Player_UpdateActivate` (0x8121314, Mac 0x1cc628), last in `ClientThink_real`: a press of
+    /// 0x28 takes the hint's entity, used once `g_useholdtime` has run, or asks a gunner's release.
+    /// A `+usereload` with nothing to use asks for a reload (`pm_flags` 0x8).
     pub fn update_activate(&mut self, slot: usize, cmd: &UserCmd2, oldcmd: &UserCmd2) {
         let level_time = self.level_time();
         let hold_ms = match self.rt.host.cvars.get("g_useholdtime") {
@@ -349,11 +334,9 @@ impl Cod2Level {
         }
     }
 
-    /// `Player_UpdateActivate`'s use of the target (lnxded 0x8121054,
-    /// `Player_UseEntity`): an item is notified `touch` with the player and
-    /// touched with `touched` 0 (the swap); a gun only when
-    /// `G_IsTurretUsable`, and anything else, is notified `trigger` with the
-    /// player and its use callback runs (`turret_use` for a gun).
+    /// `Player_UseEntity` (0x8121054): an item is notified `touch` with the player and swapped for;
+    /// anything else is notified `trigger` with him and its use callback runs, a gun only when
+    /// `G_IsTurretUsable`.
     fn use_entity(&mut self, slot: usize, id: EntId) {
         let Some(client) = self.rt.client_entity(slot) else {
             return;
@@ -408,8 +391,6 @@ mod tests {
         }
     }
 
-    /// The score: straight ahead at 64 scores 64, a `trigger_use` beside
-    /// it 256 less; behind, 256 more; past 128 nothing.
     #[test]
     fn the_use_list_scores_direction_and_distance() {
         let f = Vec3::X;
@@ -429,9 +410,6 @@ mod tests {
         assert_eq!(ids, [3, 1, 2]);
     }
 
-    /// The hint walk's order: a held weapon, an unusable gun and another
-    /// team's trigger are passed over; the first that hints wins, whatever
-    /// its kind; a trigger with hint 0 ends the walk with no hint.
     #[test]
     fn the_cursor_hint_takes_the_first_entry_that_hints() {
         let held = |w: u8| w != 5;
@@ -488,11 +466,8 @@ mod tests {
         assert_eq!(first_hint(&ended, 2, 0, held, usable), NO_HINT);
     }
 
-    /// The recipe of cod2-gsc-diff.md 5.3's retail check: a player 40
-    /// behind a gun, facing along it, and an mp40 30 ahead of him (or
-    /// behind) at eye height. Ahead, the item scores first and hints
-    /// `weapon + 4` with no string, and the use press takes it, leaving the
-    /// gun's hint; behind, the gun hints and the press mounts it.
+    /// The recipe of cod2-gsc-diff.md 5.3's retail check, the mp40 30 ahead of the player or behind
+    /// him.
     #[test]
     fn an_item_and_a_gun_share_one_use_list() {
         for side in [1.0f32, -1.0] {
@@ -555,9 +530,7 @@ mod tests {
         }
     }
 
-    /// A `+usereload` tap with nothing to use asks for a reload
-    /// (`pm_flags` 0x8), which the next cmd's `PM_Weapon` takes; `+activate`
-    /// asks nothing.
+    /// `pm_flags` 0x8, which the next cmd's `PM_Weapon` takes.
     #[test]
     fn a_usereload_tap_with_nothing_to_use_reloads() {
         let Some(mut f) = crate::game::cod2_fight::fight() else {

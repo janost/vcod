@@ -1,21 +1,7 @@
-//! The CoD2 killcam A/B: retail's captures in
-//! `crates/cod2/tests/fixtures/killcam/`, each a pair (the shooter's
-//! `<name>.txt`, the target's `<name>-b.txt`; the recipe in each header)
-//! replayed on `Cod2Level` under the same `probe_killcam.gsc`, the replay
-//! as `cod2_combat_ab`'s. `killcam` is the plain kill; in `killerdies`
-//! the killer drops his helmet, suicides inside the replayed span and
-//! respawns. Each frame archives after the snapshot, as `SV_Frame` does.
-//!
-//! Compared: both clients' `eFlags` at the script's first spawn; per
-//! snapshot of the target its own words while alive or dead, inside the
-//! killcam the copy's (`pm_type`, `pm_flags`, `deltaTime`,
-//! `commandTime`, view, origin, `eFlags`, the event ring), on the frame
-//! it ends and the seven after it the dead spawn's, which clients and
-//! bodies (numbers below 72) the killcam's snapshots carry, and every
-//! snapshot's roster where the capture logged one; per snapshot of the
-//! shooter its own words (its death and respawn); and the gametype's
-//! PROBE lines. A difference must be named in [`GAPS`] with its section
-//! of docs/research/cod2-killcam.md. Needs `COD2_DIR`.
+//! Retail's killcams (`crates/cod2/tests/fixtures/killcam/`, a shooter's `<name>.txt` and the
+//! target's `<name>-b.txt`) replayed on `Cod2Level` as `cod2_combat_ab`'s. Each frame archives
+//! after the snapshot, as `SV_Frame` does. A difference must be named in [`GAPS`] with its section
+//! of cod2-killcam.md.
 
 use std::rc::Rc;
 
@@ -343,9 +329,7 @@ fn retail_killcam_replays_on_cod2_level() {
     gate("killcam");
 }
 
-/// The killer drops his helmet, dies and respawns while the target's
-/// killcam replays him: the copy follows the dead killer, the snapshots
-/// carry the archived roster, the respawn clears his event ring.
+/// The killer drops his helmet, suicides inside the replayed span and respawns.
 #[test]
 fn retail_killcam_of_a_dead_killer_replays_on_cod2_level() {
     gate("killerdies");
