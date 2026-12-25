@@ -323,9 +323,11 @@ order is 1.1's on both, `CL_AdjustAngles`, `CL_CmdButtons`, `CL_KeyMove`,
 - VERIFIED (the instructions), the rate's scale on CoD4: 0x450510 stores
   `tan(fov_x / 2) / 0.6370702` (the double at 0x70b538, tan 32.5 degrees,
   so half of `cg_fov`'s default 65) into 0x79d6d4, and 0x42f7f0 multiplies
-  it by the shellshock's scale. So a wider `cg_fov` turns faster and a
-  sight slower, and a mounted gun's 55 slows the mouse through the fov
-  alone.
+  it by the shellshock's scale. `fov_x` is `CG_GetViewFov`'s (0x4503a0) as
+  it stands: the aspect ratio (0x74a918) widens only the drawn half
+  tangents (0x450551..0x450567), so the scale is 1 at 65 in any window. So
+  a wider `cg_fov` turns faster and a sight slower, and a mounted gun's 55
+  slows the mouse through the fov alone.
 - VERIFIED (the instructions): `-mlook` (CoD2 0x18957e, CoD4 0x462690)
   clears the key and, while `cl_freelook` is 0, sets the view's pitch to
   `-delta_angles[PITCH]`, which is level. CoD4 does it, and clears the key,
