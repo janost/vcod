@@ -1,11 +1,14 @@
-//	Who the S&D charge's blast reaches. Runs sd as the gametype, and once four
-//	clients are playing puts each on a fixed spot round the charge the
+//	Who the S&D charge's blast reaches. Runs sd as the gametype, and once
+//	four clients are playing puts each on a fixed spot round the charge the
 //	committed plant capture's getPlant gave, on mp_carentan's flak88 beside
-//	bombzone_A. Four radiusDamage calls at a flat 20 come first, with the bomb
-//	model standing; then the tail of sd.gsc's plant success branch from the
-//	charge's spawn on, and the stock bomb_countdown runs out. Each client's
-//	health and sessionstate are logged before the fuse and the frame after it;
-//	sd's own D;/K; records carry the damage. Recipe: README.md.
+//	bombzone_A. Four radiusDamage calls at a flat 20 come first, with the
+//	bomb model standing; then the tail of sd.gsc's plant success branch from
+//	the charge's spawn on, and the stock bomb_countdown runs out. Each
+//	client's health and sessionstate are logged before the fuse and the frame
+//	after it; sd's own D;/K; records carry the damage. Run: PROBE_SECS=110,
+//	mp_carentan. 6 s later four clients 2 s apart, --probe-secs 100 and
+//	--probe-team allies, axis, allies, axis. The rows are in cod11-combat.md
+//	14.4.
 
 main()
 {

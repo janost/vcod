@@ -2,6 +2,9 @@
 // 25): the first level adds a test client past sv_reconnectlimit and calls
 // map_restart(false); the second logs what the connect callback saw and
 // which players the level holds, then adds another.
+//
+// Run: PROBE_SECS=25, mp_pavlov, no client. Only a whole server can replay
+// it (crates/server/tests/testclient.rs).
 
 main()
 {

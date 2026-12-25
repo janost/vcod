@@ -428,7 +428,7 @@ The two builds leave cracks along facet seams in different places. VERIFIED, ret
 
 The same segment moved 0.1 up stops on 1.5b and passes on 1.1d. VERIFIED, the probe's 24 offsets around the round: 1.5b passes 0.03 above and below it and up to 0.3 to its left (from 0.5 to 2 left it passes patch 136 and stops on the brush behind at x 1376.12), and stops 0.1 and more above or below; 1.1d passes only 0.03 to the right and 0.1 above. INFERRED: each build leaves a thin crack along patch 136's row seam at z 18, in a different place.
 
-VERIFIED, the same probe's 790 segments through mp_carentan's patches (`client-probes/probe_patchseams`, fixture `crates/common/tests/fixtures/patch/mp_carentan-seams.txt`): 1.5b answers differently from 1.1d on 583 of them, and UO 1.51b answers as 1.5b on all 790.
+VERIFIED, the same probe's 790 segments through mp_carentan's patches (fixture `crates/common/tests/fixtures/patch/mp_carentan-seams.txt`): 1.5b answers differently from 1.1d on 583 of them, and UO 1.51b answers as 1.5b on all 790.
 
 VERIFIED, 1.5b's brush clip (0x80590d6, the capsule arm a bullet takes, as 1.1d's 0x8054e90 does) stores what 1.1d's keeps: each side's `d1` and `d2` (0x8059166, 0x8059193 on the axial sides; 0x805947c, 0x80594a0 on the others), `d1 - d2` (0x80591af, 0x80592a4), `d1 - 0.125` (0x80591fa), the enter fraction before the leave test reads it back (0x8059215, 0x8059218) and the leave fraction (0x80592bf); the pushed-out distance (0x805933d) and the shifted start and end (0x8059391..0x80593eb) are floats in both builds.
 

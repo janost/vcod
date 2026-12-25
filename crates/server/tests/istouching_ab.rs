@@ -1,8 +1,8 @@
 //! `isTouching` against a standing, crouched, prone and dead player,
 //! against retail 1.1d, 1.5b and UO 1.51b (`client-probes/
 //! probe_istouching.gsc` on mp_carentan, `tools/run_probe.sh`,
-//! 2026-10-21; captures in `fixtures/istouching/`, recipe in the client
-//! probes' README). The partner is the map's trigger_hurt brush, swept
+//! 2026-10-21; captures in `fixtures/istouching/`, recipe in the
+//! script's header). The partner is the map's trigger_hurt brush, swept
 //! past the player's box face by face (cod11-gsc-object-model.md 22.3).
 //!
 //! Each test needs `COD_DIR` at its install; otherwise it returns early.

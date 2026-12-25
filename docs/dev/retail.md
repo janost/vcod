@@ -25,46 +25,17 @@ them on vcod.
   `RAND_TRACE=1` preloads `tools/re/cod2_rand_trace.c` (built with `gcc
   -m32`) and appends every `srand()` and `rand()` the server made to the
   capture: the seed and the draws a replay pins (`cod2-combat.md` 9.6).
-- `tools/run_probe_cod2_gsc.sh <probe.gsc> [map]` is `run_probe.sh` for
-  CoD2: it installs a gametype, boots `cod2_lnxded` inside `unshare -rn`
-  with no client and prints its `PROBE` lines (`cod2-gsc-diff.md` 7).
-  `RCON='<cmd>|<cmd>'` sends those console commands over rcon once the
-  probe is done (`tools/rcon_lines.py`) and prints the replies after the
-  `PROBE` lines; a `sleep:<s>` item waits, for a command that reloads the
-  map, and an `oob:<packet>` item sends a connectionless packet
-  (`oob:getstatus`). `CLIENT='<cmd>'` starts a client in the namespace
-  ahead of the rcon commands (`spectate 127.0.0.1:$PORT --secs <n>`) and
-  prints the server commands it got last, as `C <ms> <text>`
-  (`cod2-protocol.md` 15.4.1.5). The server archives its dvars to `config_mp_server.cfg` in
-  `COD2_HOME` and reads them back on the next run (`sv_maxclients`,
-  `sv_hostname`), so a capture that sets one wants a fresh `COD2_HOME`. A long `SRV` can lose the `+map`, and the server never
-  loads a level: an 834-byte command line did, a 749-byte one loaded.
-- `tools/run_probe_cod4_gsc.sh <probe.gsc> [map]` is the same for CoD4 1.7
-  (`mp_crash` by default). It reads `COD4_DIR` and `COD4_LNXDED_DIR` (the
-  directory holding `cod4_lnxded` and its two libraries), installs the probe
-  as `maps/mp/gametypes/war.gsc` in an `fs_game` iwd under `COD4_HOME`
-  (default `tmp/cod4-gsc`) and links the install's `main/` and `zone/` into a
-  scratch basepath. A CoD1 probe runs unchanged: the runner drops its
-  `SetupCallbacks()` line and sets `level.script`. `DEVELOPER` and
-  `PRE_MAP_ARGS='+set developer 0'` set the cvar (it must come before the
-  map); a runtime error shows as `PROBE_FATAL` only at `developer 1`, below
-  it the engine logs a stack trace and runs on. `PROBE_UNTIL`, `PORT` (28975),
-  `SECS`, `RCON` (password `probe`) and `CLIENT` work as for CoD2. `CLIENT`
-  takes `cod4_probe` by absolute path (the server's shell runs in its
-  tree), its `server command <n>: <text>` lines printed as `C <n> <text>`,
-  and needs `DEVELOPER=0`: at 1 the server refuses every connect
-  (`cod4-handshake.md` 1, 2.1). `GDB_PY=<absolute path>` runs the server under
-  gdb with that script; `tools/re/cod4_trace_gdb.py` logs each
-  `physicsTrace`, `playerPhysicsTrace` and `bulletTrace` with its `trace_t`,
-  the kernel arm that wrote its fraction last and what the builtin returns
-  (cod4-collision.md 3.4, 3.4.1). 1.7 has no stance builtin:
-  `tools/re/cod4_body_stance_gdb.py` holds a test client crouched or prone
-  on a `PROBE body stance` log line (cod4-collision.md 3.4.1.7), and presses
-  its melee or attack key on a `PROBE body press` line (3.4.1.8); with
-  `CLONE_ANIMS=1` it also logs `level.time`, each struck clone's anims and
-  a clone's first moves (3.4.1.8.1). Without
-  it a test client's cmd is random: it turns, walks and may fire
-  (`sv_botsPressAttackBtn`).
+- `tools/run_probe_cod2_gsc.sh <probe.gsc> [map]` and
+  `tools/run_probe_cod4_gsc.sh <probe.gsc> [map]` are `run_probe.sh` for CoD2
+  and CoD4: they boot the server inside `unshare -rn` with no client and print
+  the `PROBE` lines. Their headers have the variables: console commands over
+  rcon (`RCON`), a client started in the namespace (`CLIENT`), a gdb script
+  (`GDB_PY`), and what a run trips over. A CoD1 probe runs unchanged on CoD4.
+- CoD4 1.7 has no stance builtin, and a test client's cmd is random: it turns,
+  walks and may fire (`sv_botsPressAttackBtn`).
+  `tools/re/cod4_body_stance_gdb.py` holds its stance or presses its keys on a
+  `PROBE body` line; `tools/re/cod4_trace_gdb.py` logs each trace builtin
+  (cod4-collision.md 3.4).
 - Run the retail CoD2 and CoD4 Linux servers only inside `unshare -rn`.
   A new namespace's loopback is down: run `ip link set lo up` inside it
   before a probe client joins `127.0.0.1`.
@@ -195,81 +166,16 @@ COD_DIR=<1.1 install> COD_UO_DIR=<stock 1.5 main/ + uo/ tree> \
 - `python3 -m unittest discover -s tools/capture/retail-client` tests
   `analyze.py`'s readers (`tools/lint_tools.sh` runs it).
 
-### Kick: usercmd angles around a shot (1.1)
+Each step's probe header says what it sets up, `analyze.py <step>` prints the
+verdict and exits 1 when the capture cannot answer. `hint` runs on 1.1 and UO,
+`fdc` on UO, the others on 1.1.
 
-`probe_rc_kick` spawns the client with the m1 carbine, view level; ten
-single hip shots, mouse untouched. Measures which usercmd first carries
-the view kick relative to the cmd that fired, and the kick's shape cmd by
-cmd (`cod11-combat.md` 15.7, "The frame a shot kicks": the kick the cgame
-steps in the frame it predicts the shot rides the next frame's cmd, so
-offset 1). `analyze.py kick` prints each shot's cmd-by-cmd pitch and yaw
-change from the cmd before it and the first-change offsets.
-
-Fixture: `analyze.py kick-fixture client.log <capture name>` prints it,
-per shot whose view comes back (a mouse count inside the kick drops it)
-the `cmd` lines from 3 before the `ran` line's `st` (its `ev=159`) to 20
-after the angles settle, deduplicated as `analyze.cmd_stream` does (a
-packet repeats its predecessor's cmds). The 2026-11-24 take is
-`crates/client/tests/fixtures/kick-1.1-retail-client.txt`; its gate,
-`play::view::tests::the_retail_clients_kick_rides_its_cmds`, drives
-`play::input::PlayInput` and `OnlineView`'s recoil at the cmds' `st`
-steps and fires on the shot's cmd, and compares pitch, yaw and roll per
-cmd exactly, fitting the yaw draw and the view's rest under a short,
-which never reach the wire (`cod11-combat.md` 15.7.1).
-
-### Intermission: hudelems at pm_type 5 (1.1)
-
-`probe_rc_intermission` draws a level hudelem (magenta) and a client one
-(green) outside the scoreboard's frame, then `rc_phase intermission` runs
-dm's `spawnIntermission`. Three shots alive, three at intermission.
-`analyze.py intermission` checks the snapshots' `pm_type` per phase and
-samples both boxes on each shot; the alive shots prove the sampling. It
-measures whether the 2D pass at `pm_type` 5 (`cod11-hud-protocol.md` 9.1)
-draws either kind of hudelem.
-
-Fixture: the verdict per box with the `snap` lines that carried the
-elements (`hud=`), so a HUD test builds that frame and asserts the
-elements drawn or not; the shots stay in `tmp/`. The 2026-11-24 capture's
-is `crates/client/tests/fixtures/retail-client-intermission.txt`: neither
-box at intermission (`cod11-hud-protocol.md` 9.1).
-
-### Cursor hint width (1.1 and UO)
-
-`probe_rc_hint` holds the client looking at a floor spot, owning the m1
-carbine (`wideListIcon` 1) and the colt (0) with no reserve ammo, and puts
-one hidden suspended weapon item there per phase: `none`,
-`unowned_wide` (kar98k), `owned_wide` (carbine), `unowned_narrow` (luger),
-`owned_narrow` (colt). The playerstate's hint (`snap ... hint=`) is what
-the client draws whatever it shows of the item. `analyze.py hint` reads
-the icon's left edge in the icon's rows under the hint text, left of where
-the gun reaches: the first of 10 units of columns holding a lit grey pixel
-the `none` shot lacks. A plain diff against `none` reads 1.1's grass, which
-moves between shots, and the item lying in view. Narrow is 300, wide 280,
-each plus the art's clear edge (`cod11-hud-protocol.md` 9.12). Measures
-whether the owned (ammo icon) range draws wide too.
-
-Fixture: the hint value and the edge per phase; a HUD test asserts the
-icon rect for that hint and weapon table. The 2026-11-24 capture's is
-`crates/client/tests/fixtures/retail-client-hint.txt`: wide only for the
-unowned kar98k, on 1.1 and UO.
-
-### fdc cadence (UO)
-
-`probe_rc_flame` makes the first client (the retail one) the victim and a
-second, vcod's `--probe-uo-weapon direct` client the wizard starts, the
-flamethrower, pulsing 0.2 s of every 0.5 s, 100 units off; nobody takes
-damage. 50 s of `fdc` client commands (`ccmd ... text=fdc`) with their
-arrival (`w=`) and whether the flood window dropped them (`ok=0`), and the
-`wbuttons` 0x1 flag on every `cmd` (`coduo-diff.md` 19.3, "The flame
-report"). `analyze.py fdc` prints the arrival gaps.
-
-Fixture: `analyze.py fdc-fixture CLIENT_LOG` cuts the victim's frames from
-the first raised flag to the last `fdc`: each cmd's `serverTime` step, its
-`wb` 0x1 and the frames whose packet carried an `fdc`
-(`crates/client/tests/fixtures/uo_fdc_retail.txt`). The client test
-`the_report_replays_a_retail_clients_flag_and_fdc_frames` runs
-`FlameSystem::report` on that clock with fire in reach on the flagged
-frames and expects the same flag and `fdc` frames (`coduo-diff.md` 19.3.1).
+| Step, probe | Measures | Fixture (`crates/client/tests/fixtures/`), made by |
+|---|---|---|
+| `kick`, `probe_rc_kick`: ten hip shots, the mouse untouched | which usercmd carries the view kick, and its shape (`cod11-combat.md` 15.7.1) | `kick-1.1-retail-client.txt`, `analyze.py kick-fixture client.log <capture name>` |
+| `intermission`, `probe_rc_intermission` | which hudelems the client draws at `pm_type` 5 (`cod11-hud-protocol.md` 9.1) | `retail-client-intermission.txt`, by hand off `analyze.py intermission` |
+| `hint`, `probe_rc_hint` | how wide the cursor hint's icon is for an owned and an unowned weapon (`cod11-hud-protocol.md` 9.12) | `retail-client-hint.txt`, by hand off `analyze.py hint` |
+| `fdc`, `probe_rc_flame`: 50 s, a vcod client as the flamethrower | the flame report's cadence (`coduo-diff.md` 19.3) | `uo_fdc_retail.txt`, `analyze.py fdc-fixture client.log` |
 
 ## The CoD4 Windows client
 
@@ -318,161 +224,65 @@ host:
   server runs it on `+devmap`. Under `fs_game` the console log and
   `games_mp.log` land in the mod's directory.
 
+The three gdb drivers below run the client's own player or script from the
+first frame in the game. Each one's header has the command and its variables.
+What has cost runs:
+
+- The loopback join times out during the map load on a loaded machine
+  (`EXE_TIMEDOUT`, back at the menu). Put `+set sv_timeout 600 +set cl_timeout
+  600 +set cl_connectTimeout 600 +set sv_connectTimeout 600` before `+devmap`,
+  1800 at a load average past 70, and run one client at a time: two timed out
+  all the same.
+- A fresh `COD4_WINE_DIR` starts its profile on `dm`. The map then restarts as
+  `war` after the connect, and the join times out in the reload: put `+set
+  g_gametype war` before `+devmap`.
+- `setviewpos x y z yaw` takes the eye's position, not the feet's, and sets the
+  pitch to 0. A player in `noclip` cannot fire. Without `+set
+  scr_game_playerwaittime 1 +set scr_game_matchstarttime 1` the round is still
+  in its prematch at frame 700, and the weapon does not fire.
+- A run takes 5 to 10 minutes, and a blocked line costs one: trace from the eye
+  to the target with `vcod_cod4::collision::ClipMap` first.
+
 ### A ragdoll from spawn to rest
 
-`tools/re/cod4_ragdoll_gdb.py` drives the client's own player to a death
-and dumps world 2 per step (`cod4-player-anims.md` 10.5):
+`tools/re/cod4_ragdoll_gdb.py` drives the player to a death and dumps world 2
+per step until the slot goes idle (`cod4-player-anims.md` 10.5);
+`cod4_ragdoll_summary.py` reads the dump. The format and the committed takes:
+`crates/cod4/tests/fixtures/README.md`.
 
-```
-COD4_DIR=<1.7 install> RAGDOLL_OUT=$PWD/tmp/ragdoll.txt \
-    GDB_PY=$PWD/tools/re/cod4_ragdoll_gdb.py \
-    tools/cod4_wine/run.sh +devmap mp_crash +set fixedtime 17
-python3 -I tools/re/cod4_ragdoll_summary.py tmp/ragdoll.txt [another dump]
-```
-
-- From the first frame `cl_ingame` reads 1 it writes console commands into
-  the command buffer by frame count: the team and class menus' answers, a
-  `setviewpos` (`RAGDOLL_POS`), and `kill`. The corpse turns ragdoll
-  `delayStartRagdoll`'s wait later (`cod4-combat.md` 5.1).
-- It logs each body as the slot builds it and each world 2 step after it,
-  until the slot goes idle or `RAGDOLL_STEPS` pass, then detaches: with
-  `SHOTS=1` the grab shows the body at rest. About 5 minutes.
-- The first ragdoll after the map load is the one to keep: each map load's
-  `Phys_Init` resets the solver's seed to 0x89abcdef, and the dump's
-  `world` line shows it.
-- The death is at a known frame, not a known pose: the corpse's start pose
-  and velocities change from run to run, so a fixture holds the start
-  state with the steps.
-- Each body's line is followed by a `bone` line: its length, its mass and
-  the two pose snapshots the build read, what `ragdoll_ab` builds the
-  port off. One run on a loaded machine timed its loopback connection
-  out during the map load (`EXE_TIMEDOUT`, back at the menu); the rerun
-  with `+set sv_timeout 600 +set cl_timeout 600 +set cl_connectTimeout
-  600` before `+devmap` went through.
-- `RAGDOLL_SKEL=1` also logs the corpse's DObj (its models' bone names),
-  its entity at the build and its whole skeleton after each frame's
-  last pose, from the frame its ragdoll is made (`cod4-player-anims.md`
-  10.7.2). Add `+set scr_player_forcerespawn 0` before `+devmap`: with
-  the default 1 the player respawned 2 s after the kill, the view left
-  the corpse and the renderer stopped posing it, so the last pose of
-  each later frame was the ragdoll's own partial one (30 bones of 116).
-  The skeleton breakpoints arm once the corpse's DObj is known, as every
-  DObj's pose stops at them. The first run, with them armed from the
-  start, timed its loopback connection out during the map load; the
-  rerun armed them late and added `+set sv_connectTimeout 600`.
-- `RAGDOLL_TRACES=1` also logs each trace the ragdolls and the physics
-  sweep run while the dump runs, its arguments and the `trace_t` it
-  filled (`trace` lines), and the tunnel test's bone traces from the
-  build on (step 0): before 2026-11-28 the driver logged from the first
-  body, after them. A corpse killed standing on the ground sweeps
-  without a hit; `RAGDOLL_POS="207 2291 1500 0"` drops it from 1200 up,
-  and its sweeps meet the ground on steps 87 to 93. Killed facing -x 16
-  units from a wall at +y (`980 -270 182 180`), its build pose reaches
-  the wall's foot and one bone trace hits (the bone take). The build
-  pose's joints lie 4 to 37 units to the player's right, from 16 behind to
-  34 ahead (cod4-gsc.md 3.6.9's slope try): pick the spot with
-  `ClipMap::trace_client` first.
-- A fresh `COD4_WINE_DIR` starts its profile on `dm`: the first run on
-  mp_carentan restarted the map as `war` after the connect, and the
-  loopback connection timed out in the reload. Put `+set g_gametype war`
-  before `+devmap`.
-- The format and the committed takes: `crates/cod4/tests/fixtures/README.md`.
+- Keep the first ragdoll after a map load: each load's `Phys_Init` resets the
+  solver's seed to 0x89abcdef, which the dump's `world` line shows.
+- The death is at a known frame, not at a known pose: the corpse's start pose
+  and velocities change from run to run, so a fixture holds the start state
+  with the steps.
+- With `RAGDOLL_TRACES=1` a corpse killed standing on the ground sweeps without
+  a hit. `RAGDOLL_POS="207 2291 1500 0"` drops it from 1200 up, and its sweeps
+  meet the ground on steps 87 to 93. For a bone trace that hits, kill it by a
+  wall: the build pose's joints lie 4 to 37 units to the player's right, from
+  16 behind to 34 ahead (`980 -270 182 180`, the bone take).
 
 ### Worlds 0 and 1 from the first push to rest
 
-`tools/re/cod4_phys_gdb.py` is the ragdoll driver's twin for the other
-two ODE worlds: 0 (the map's dynents) and 1 (launched parts and FX
-models), `cod4-gsc.md` 3.6.2. One run, one world, one scenario:
+`tools/re/cod4_phys_gdb.py` is the ragdoll driver's twin for the other two ODE
+worlds, 0 (the map's dynents) and 1 (launched parts and FX models),
+`cod4-gsc.md` 3.6.2: one run, one world, one scenario. `cod4_phys_summary.py`
+reads and trims the dump. The format, each take's variables and the full
+argument line: `crates/cod4/tests/fixtures/phys/README.md`.
 
-```
-COD4_DIR=<1.7 install> PHYS_OUT=$PWD/tmp/phys.txt PHYS_WORLD=0 \
-    PHYS_SCENARIO=round PHYS_POS="1035 816.1 198.7 90" PHYS_PITCH=46.4 \
-    GDB_PY=$PWD/tools/re/cod4_phys_gdb.py \
-    tools/cod4_wine/run.sh +set sv_timeout 600 +set cl_timeout 600 \
-    +set cl_connectTimeout 600 +set sv_connectTimeout 600 \
-    +set scr_game_playerwaittime 1 +set scr_game_matchstarttime 1 \
-    +devmap mp_crash +set fixedtime 17
-python3 -I tools/re/cod4_phys_summary.py tmp/phys.txt [--trim OUT]
-```
-
-- The driver joins a team as `specops_mp,0` (the MP5: one round a frame),
-  turns `god` on, puts the eye at `PHYS_POS` with `setviewpos`, adds
-  `PHYS_PITCH` to the view's pitch by writing `cl.viewangles`
-  (0xc84fd8), and at `PHYS_AT` (frame 700) fires one round (`round`),
-  `PHYS_FIRE` frames of them (`burst`) or throws a frag held 30 frames
-  (`frag`).
-- `setviewpos x y z yaw` takes the eye's position, not the feet's, and
-  sets the pitch to 0. A player in `noclip` cannot fire: the first takes
-  floated with it and their rounds never reached `DynEntCl_EntityImpactEvent`
-  (the driver's `# frame F round leg` line). Without the two
-  `scr_game_*` dvars the round is still in its prematch at frame 700 and
-  the weapon does not fire.
-- `sv_connectTimeout` 600 as well: at its default 45 the loopback join
-  timed out during the map load on a loaded machine. Two clients at once
-  on one machine timed out even with it; run one at a time. At a load
-  average past 70 one client timed out at 600 too; the four at 1800 held
-  (the copy paper take).
-- Pick a spot with `vcod_cod4::collision::ClipMap::trace` from the eye
-  to the prop's centre before a run: a run costs 5 to 10 minutes here,
-  and a blocked line costs a run.
-- It dumps from the first body of the world to `PHYS_QUIET` (30) steps
-  with every body asleep or gone, or `PHYS_STEPS` (600). The contact
-  breakpoints log only the steps in `PHYS_CONTACTS` (default 1-40),
-  counted from the first body or, with `PHYS_CONTACTS_FROM=launch` (any
-  creator the `made` lines name), from that creator's first body.
-  A world 0 body is destroyed the step after it sleeps, so its lines stop
-  there. `PHYS_CONTACT_IDS` keeps only the named bodies' contact lines.
-- `PHYS_PLACE="ID=W,...;..."` puts a body at a pose of its own before its
-  first step: 19 hex words (position, quaternion with w first, the
-  rotation's three rows of four), its velocities and accumulators zeroed
-  and its geoms marked moved. The scenario only wakes it, so a prop drops
-  where retail never puts one (the shards take: two barrel shards over a
-  step edge). `part_edges`' drops give the words.
-- `PHYS_TRACES=1` logs each after-frame sweep (the `CM_Trace` call at
-  0x5a6aea) and the `trace_t` it filled, as the ragdoll driver's
-  `RAGDOLL_TRACES`. A shard put flat over a terrain ridge's edge falls
-  straight onto it, and the sweep that catches it ends on the client's
-  edge kernel; `ragdoll_ab::sweeps_as_retails` replays the lines (the
-  edges take, the fixture README).
-- A long take's body lines thin out with `cod4_phys_summary.py --every
-  K`: every Kth step, and each body's first and first asleep step.
-- Every effect started from frame `PHYS_FX_FROM` (default `PHYS_AT`)
-  gets a `# frame F fx NAME` line, and a run whose world has no body
-  `PHYS_GIVEUP` (600) frames past the action ends there. A frag held 30
-  frames explodes about 230 frames past its release. On mp_crossfire's
-  upper floor at (5752, -1226, 160), wood by the clip map though drawn
-  as tiles, no effect started in the 600 frames past the throw; the
-  wood take's mp_backlot floor did (the fixture README).
-- The format and the committed takes: `crates/cod4/tests/fixtures/phys/README.md`.
+- A world 0 body is destroyed the step after it sleeps, so its lines stop
+  there.
+- `part_edges`' drops give the words of a `PHYS_PLACE` pose.
+- A frag held 30 frames explodes about 230 frames past its release. On
+  mp_crossfire's upper floor at (5752, -1226, 160), wood by the clip map though
+  drawn as tiles, it started no effect.
 
 ### A script trace on the client's own server
 
-`iw3mp.exe`'s listen server runs the game's scripts in the client, so a
-probe's `playerPhysicsTrace` runs the client's `CM_Trace` (0x4f4d30,
-cod4-collision.md 3.6). `tools/re/cod4_trace_client_gdb.py` is
-`cod4_trace_gdb.py`'s twin there:
-
-```
-COD4_DIR=<1.7 install> TRACE_OUT=$PWD/tmp/traces.txt TRACE_N=400 \
-    GDB_PY=$PWD/tools/re/cod4_trace_client_gdb.py \
-    PROBE_GSC=crates/cod4/tests/fixtures/gsc/border_take_client/probe.gsc \
-    tools/cod4_wine/run.sh +set sv_timeout 600 +set cl_timeout 600 \
-    +set cl_connectTimeout 600 +set sv_connectTimeout 600 \
-    +set g_gametype war +devmap mp_crash
-```
-
-- The map loads and the probe runs before gdb is attached: the first
-  tries logged nothing while `games_mp.log` read `PROBE done`. The
-  script waits for `cl_ingame`, writes `map_restart` into the command
-  buffer on the 30th frame in the game, and the probe runs again under
-  the watch.
-- Each call is one line, the arm the last store that changed the
-  fraction lies in. gdb reports a write watchpoint only when the value
-  changes, so a 0 stored over a 0 names no arm; `TRACE_WRITES=1` also
-  logs each change of the normal's x, which names the arm that ended a
-  sweep within reach.
-- About 6 minutes for 400 sweeps on a loaded machine, the map load
-  included.
+`iw3mp.exe`'s listen server runs the game's scripts in the client, so a probe's
+`playerPhysicsTrace` runs the client's `CM_Trace` (0x4f4d30, cod4-collision.md
+3.6). `tools/re/cod4_trace_client_gdb.py` logs each call, a line with the arm
+that ended it, on a `PROBE_GSC` probe with one `playerPhysicsTrace(start, end)`
+a line. About 6 minutes for 400 sweeps.
 
 ## The CoD1 Windows clients
 
@@ -646,7 +456,7 @@ captures in `crates/common/tests/fixtures/net/`.
 | `*-portals-11.bin`, `*-portals-15.bin`, `*-portals-uo.bin` | a `--probe-uo-weapon direct` client under `client-probes/probe_portals` on mp_carentan with four submodels' entities replaced by `crates/server/tests/fixtures/portals/mp_carentan-portals.ent` and its leafs split into two areas, on 1.1d, 1.5b and UO; recipe in the headers of `crates/server/tests/fixtures/portals/mp_carentan-dm-portals*.txt` (`cod11-movers.md` 26.11) |
 | `*-dyingpose.bin`, `*-dyingpose-1.5.bin`, `*-dyingpose-uo.bin` | a `--probe-team axis --probe-yaw 90` client under `client-probes/probe_dyingpose` on mp_carentan, on 1.1d, 1.5b and UO; recipe in the headers of `crates/server/tests/fixtures/dyingpose/mp_carentan-dm{,-1.5,-uo}.txt` (`cod11-combat.md` 5.2, 16.4) |
 | `*-corpseblast.bin`, `*-corpseblast-1.5.bin`, `*-corpseblast-uo.bin` | a `--probe-team axis --probe-uo-weapon throw` client under `client-probes/probe_corpseblast` on mp_carentan, on 1.1d, 1.5b and UO; recipe in the headers of `crates/server/tests/fixtures/dyingpose/mp_carentan-dm-corpseblast*.txt` (`cod11-combat.md` 5.2) |
-| `*-follow-stance.bin`, `*-follow-stance-uo.bin` | a `--probe-follow --save-snapshots` spectator (client 1) following a `--probe-fall --probe-fall-prone 90` client 0 under `client-probes/probe_pronedrop` (`+set probe_teleport 1`) on mp_carentan, on 1.1d and UO (`cod11-mantle.md`, "The forced-stance events"; the probe's recipe in `client-probes/README.md`) |
+| `*-follow-stance.bin`, `*-follow-stance-uo.bin` | a `--probe-follow --save-snapshots` spectator (client 1) following a `--probe-fall --probe-fall-prone 90` client 0 under `client-probes/probe_pronedrop` (`+set probe_teleport 1`) on mp_carentan, on 1.1d and UO (`cod11-mantle.md`, "The forced-stance events"; the probe's recipe in its header) |
 | `*-skyrocket.bin`, `*-skyfrag.bin` | `client-probes/probe_skyshot`'s sky part on 1.1d mp_carentan by the recipe in the gsc's header: `+set probe_weapon panzerfaust_mp` with `--probe-uo-weapon aim` for the rocket, `fraggrenade_mp` with `throw` for the frag (`cod11-combat.md` 13.6) |
 | `*-uo-blasttank.bin`, `*-uo-fragtank.bin`, `*-uo-blastjeep.bin`, `*-uo-fragjeep.bin` | the `--probe-uo-weapon direct` shooter under `client-probes/probe_vehblast`, a bazooka or a frag on an empty Panzer IV on mp_cassino or Willys on mp_peaks; recipe in the headers of `crates/server/tests/fixtures/vehicles/{mp_cassino-blast-tank,mp_peaks-blast-jeep}-{rocket,frag}-uo.txt` (`coduo-vehicles.md` 13) |
 | `*-uo-mine.bin` | the watcher beside a `--probe-fall` victim under `client-probes/probe_minefield` (`+set probe_field 1`) on UO mp_pavlov; recipe in the header of `crates/server/tests/fixtures/triggers/mp_pavlov-uo-mine-victim.txt` |

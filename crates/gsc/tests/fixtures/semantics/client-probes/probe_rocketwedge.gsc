@@ -1,9 +1,10 @@
-//	Whether a body comes to rest in the air at mp_rocket's spot (9499.24,
-//	1955.04, 280.29), where a bot held for 387 ticks. probe_wedge's shape: under probe_teleport 1 it respawns every
-//	allied player at each trial spot, at rest, 3 s apart, and logs the
-//	origin every frame for 2 s. Run by tools/run_probe.sh with a
-//	--probe-fall --probe-team allies client (standing still, or walking at
-//	a yaw with --probe-fall-walk).
+//	Whether a body comes to rest in the air at mp_rocket's crease (9499.24,
+//	1955.04, 280.29). probe_wedge's shape: under probe_teleport 1 it respawns
+//	every allied player at each trial spot, at rest, 3 s apart, and logs the
+//	origin every frame for 2 s. Run: PROBE_SECS=40 PROBE_UNTIL='PROBE done',
+//	mp_rocket +set probe_teleport 1. 9 s later --probe-team allies
+//	--probe-fall [--probe-fall-walk <yaw>] --probe-secs 30.
+//	cod11-player-clip.md 14 reads the runs.
 
 main()
 {

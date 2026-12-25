@@ -50,7 +50,7 @@ fn manifest_dir_is_read_at_run_time() {
     assert!(
         bad.is_empty(),
         "use vcod_common::{{manifest_dir!, manifest_path!, manifest_const!}} (crates/common/src/manifest.rs) \
-         instead of the compile-time CARGO_MANIFEST_DIR in {bad:?}; tmp/mg/rewrite-manifest-dir.py converts them"
+         instead of the compile-time CARGO_MANIFEST_DIR in {bad:?}"
     );
 }
 

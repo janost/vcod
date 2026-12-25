@@ -4,7 +4,7 @@
 //	(probe_ride's slab), stands both players on the ground in its path,
 //	setorigin first one then the other, then pushes them with one-frame and
 //	two-frame movey's and blasts after each. Every frame of a push logs both
-//	origins. Recipe: README.md.
+//	origins. Recipe: the fixture's header.
 
 main()
 {

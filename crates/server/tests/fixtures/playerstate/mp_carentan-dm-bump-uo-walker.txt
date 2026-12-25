@@ -5,7 +5,7 @@
 # client-probes/probe_bump under tools/run_probe.sh with +set probe_teleport 1 puts
 # the target (axis, --probe-bump-target) on the spot and the walker (allies, this
 # probe) 200 units behind it along -x, both facing +x. The recipe is in
-# crates/gsc/tests/fixtures/semantics/client-probes/README.md, probe_bump.
+# crates/gsc/tests/fixtures/semantics/client-probes/probe_bump.gsc.
 # Bump script, once per target stance (stand, crouch, prone), each started once the
 # target's solid top byte has read the stance for 1000 ms: headon walks forward 2000 ms;
 # back* walks back to the start mark 200 behind the target; glance-line moves

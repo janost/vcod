@@ -18,6 +18,9 @@
 //
 //	An attacker is `player`, `world` or a classname. crates/server/tests/
 //	dmgtrig_ab.rs holds retail's lines.
+//
+//	Run: SECS=75, 6 s later the client, --probe-secs 62.
+//	GDB_PY=tools/re/gdb_trigger_walk.py prints each walk's segment.
 
 main()
 {

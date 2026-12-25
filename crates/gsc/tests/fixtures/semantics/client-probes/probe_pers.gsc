@@ -3,15 +3,8 @@
 //	`.name` filled in, and what does reading an index off a field that really
 //	is undefined do.
 //
-//	NOT part of the A/B run. Every other probe is a gametype script that
-//	measures from `main`, which tools/capture_probes.sh can capture because the
-//	server needs no client to run it. This one measures from inside
-//	Callback_PlayerConnect, so it needs a client to connect before it logs
-//	anything at all; run_probe.sh boots the server alone and would capture an
-//	empty section. Hence this directory rather than the one beside it, which
-//	is what capture_probes.sh globs and what semantics_ab.rs pairs against
-//	retail-captures.txt. See this directory's README.md for the run recipe and
-//	the measurement it produced.
+//	Retail's answers are in docs/research/cod11-gsc-object-model.md 5,
+//	"Client fields". Run: mp_pavlov; one client, --probe-secs 12.
 //
 //	The last group is deliberately last: reading an index off an undefined
 //	field is fatal on retail and takes the whole server down with it.

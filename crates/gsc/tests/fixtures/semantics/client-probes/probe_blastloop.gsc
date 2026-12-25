@@ -1,11 +1,12 @@
-//	What one radiusDamage does between its victims, and who it reaches.
-//	Four clients, sd rules. The damage callback is wrapped to log every
-//	victim in the order the engine calls it. First the player-ignore flag
-//	across two blasts. Then two lethal blasts down a line, each with a
-//	100-health player in front and a 1000-health one behind: once with the
-//	lower slot in front, once with the higher. Each is followed by a second
-//	blast in the same frame and a third a frame later, which ask whether the
-//	player the first one killed is still a candidate. Recipe: README.md.
+//	What one radiusDamage does between its victims, and who it reaches. Four
+//	clients, sd rules. The damage callback is wrapped to log every victim in
+//	the order the engine calls it. First the player-ignore flag across two
+//	blasts. Then two lethal blasts down a line, each with a 100-health player
+//	in front and a 1000-health one behind: once with the lower slot in front,
+//	once with the higher. Each is followed by a second blast in the same
+//	frame and a third a frame later, which ask whether the player the first
+//	one killed is still a candidate. Run: probe_bomb's, with PROBE_SECS=75
+//	and --probe-secs 65. The rows are in cod11-combat.md 14.5.
 
 main()
 {

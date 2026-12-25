@@ -1,9 +1,8 @@
 # Retail iw3mp.exe 1.7 (the Windows client under Wine) on mp_crash (war), its
 # listen server, 2026-11-29: the 400 playerPhysicsTrace sweeps of
-# tests/fixtures/gsc/border_take/probe.gsc, the server's border take
+# the server's border take
 # (border-take-mp_crash-1.7.txt) run through the client's CM_Trace
 # (0x4f4d30), logged and laid out as border-take-mp_crash-1.7-client.txt,
-# with PROBE_GSC=crates/cod4/tests/fixtures/gsc/border_take/probe.gsc
 # (cod4-collision.md 3.6).
 b brush 44b2c000 c4f1c000 43930000 44b2c000 c4f1c000 434c0000 3f2a4fa5 00000000 00000000 3f800000 00010000 08030200 000440a0 44b2c000 c4f1c000 436a2000 4f3ba2
 b face 43580000 c49e4000 438e0000 43580000 c4944000 438e0000 3e9f3333 00000000 bf800000 80000000 00000000 00000001 00500000 43580000 c49b2400 438e0000 4f0b23

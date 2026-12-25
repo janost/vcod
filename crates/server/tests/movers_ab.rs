@@ -1,11 +1,9 @@
 //! The mover integrator against the retail capture, frame for frame.
 //!
 //! The evidence is `tests/fixtures/movers/mp_pavlov-dm-movers.txt`, the
-//! server half of the paired run described in
-//! `crates/gsc/tests/fixtures/semantics/client-probes/README.md`: retail's
-//! own `getorigin()` and `.angles`, once per server frame, through each of
-//! the ten scriptent verbs. `docs/research/cod11-movers.md` is what it
-//! measured.
+//! server half of the paired run its header describes: retail's own
+//! `getorigin()` and `.angles`, once per server frame, through each of the
+//! ten scriptent verbs. `docs/research/cod11-movers.md` is what it measured.
 //!
 //! The walk is not replayed and no map is loaded. Each phase is set up here
 //! the way `probe_mover.gsc` set it up: a `script_origin` at
