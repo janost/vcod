@@ -9,6 +9,7 @@
 //! so which leaf comes first decides some answers
 //! (docs/research/bsp-ibsp59-format.md, "The leaf walk").
 
+use crate::bounds::Bounds;
 use crate::mapworld::{MapWorld, Partition};
 use crate::treecheck::spend;
 
@@ -40,8 +41,7 @@ struct TreeNode {
 #[derive(Clone, Copy, Debug)]
 pub struct Listing {
     pub item: Item,
-    pub lo: [f32; 3],
-    pub hi: [f32; 3],
+    pub bounds: Bounds,
 }
 
 /// Model 0's BSP tree and what each leaf lists, brushes first.
@@ -53,6 +53,9 @@ pub struct LeafWalk {
     /// Per leaf, how many of its items are brushes.
     brush_counts: Vec<u32>,
     items: Vec<Listing>,
+    /// Per node and per leaf, the box round everything listed under it.
+    node_bounds: Vec<Bounds>,
+    leaf_bounds: Vec<Bounds>,
 }
 
 /// [`LeafWalk::listed`]'s answer, indexed as lump 24's terrain and patches.
@@ -120,15 +123,48 @@ impl LeafWalk {
             .into_iter()
             .map(|item| {
                 let (lo, hi) = bounds(item);
-                Listing { item, lo, hi }
+                let bounds = Bounds::new(lo.into(), hi.into());
+                Listing { item, bounds }
             })
             .collect();
-        Some(LeafWalk {
+        Some(Self::boxed(nodes, leaves, brush_counts, items))
+    }
+
+    /// The tree with each node's and leaf's box.
+    fn boxed(
+        nodes: Vec<TreeNode>,
+        leaves: Vec<(u32, u32)>,
+        brush_counts: Vec<u32>,
+        items: Vec<Listing>,
+    ) -> Self {
+        let leaf_bounds: Vec<Bounds> = leaves
+            .iter()
+            .map(|&(first, count)| {
+                items[first as usize..][..count as usize]
+                    .iter()
+                    .fold(Bounds::NONE, |b, l| b.union(&l.bounds))
+            })
+            .collect();
+        let mut node_bounds = vec![Bounds::NONE; nodes.len()];
+        // Each node under the root once, its children before it.
+        fn fill(nodes: &[TreeNode], leaves: &[Bounds], out: &mut [Bounds], num: i32) -> Bounds {
+            if num < 0 {
+                return leaves[(-(num + 1)) as usize];
+            }
+            let [a, b] = nodes[num as usize].children;
+            let b = fill(nodes, leaves, out, a).union(&fill(nodes, leaves, out, b));
+            out[num as usize] = b;
+            b
+        }
+        fill(&nodes, &leaf_bounds, &mut node_bounds, 0);
+        LeafWalk {
             nodes,
             leaves,
             brush_counts,
             items,
-        })
+            node_bounds,
+            leaf_bounds,
+        }
     }
 
     /// Per lump-24 terrain partition and patch of `bsp`, whether some leaf
@@ -228,54 +264,64 @@ impl LeafWalk {
     /// `CM_TraceThroughTree` does. `visit` clips a leaf entered at a
     /// fraction and returns the trace's fraction after it; as retail's,
     /// the walk drops any node or leaf entered at or past that fraction.
+    /// It also passes by a node or leaf that lists nothing in `swept`, the
+    /// box of the trace cut at a fraction.
     pub fn visit(
         &self,
         start: [f32; 3],
         end: [f32; 3],
         extents: [f32; 3],
         point: bool,
-        mut fraction: f32,
-        mut visit: impl FnMut(u32, f32) -> f32,
+        fraction: f32,
+        swept: impl Fn(f32) -> Bounds,
+        visit: impl FnMut(u32, f32, &Bounds) -> f32,
     ) {
-        let mut stack = WalkStack::new((0i32, 0.0f32, 1.0f32, start, end));
-        while let Some((mut num, p1f, p2f, p1, p2)) = stack.pop() {
-            if fraction <= p1f {
-                continue;
+        let mut cx = Visit {
+            extents,
+            point,
+            fraction,
+            bounds: swept(fraction),
+            swept,
+            visit,
+        };
+        self.descend(0, (0.0, start), (1.0, end), &mut cx);
+    }
+
+    /// [`Self::visit`] under node `num`, for the part of the segment from
+    /// `(p1f, p1)` to `(p2f, p2)`, each a fraction and its point.
+    fn descend(
+        &self,
+        mut num: i32,
+        (mut p1f, mut p1): (f32, [f32; 3]),
+        (p2f, p2): (f32, [f32; 3]),
+        cx: &mut Visit<impl Fn(f32) -> Bounds, impl FnMut(u32, f32, &Bounds) -> f32>,
+    ) {
+        loop {
+            if cx.fraction <= p1f {
+                return;
             }
-            // An axial node the sweep stays on one side of passes it
-            // straight to that child, without the stack.
-            let node = loop {
-                if num < 0 {
-                    break None;
-                }
-                let node = &self.nodes[num as usize];
-                if node.kind < 3 {
-                    let k = node.kind as usize;
-                    let d = f64::from(node.dist);
-                    let (t1, t2) = (f64::from(p1[k]) - d, f64::from(p2[k]) - d);
-                    let offset = f64::from(extents[k]);
-                    if t1 >= offset + 1.0 && t2 >= offset + 1.0 {
-                        num = node.children[0];
-                        continue;
-                    }
-                    if t1 < -offset - 1.0 && t2 < -offset - 1.0 {
-                        num = node.children[1];
-                        continue;
+            if num < 0 {
+                let leaf = (-(num + 1)) as u32;
+                if self.leaf_bounds[leaf as usize].meets(&cx.bounds) {
+                    let after = (cx.visit)(leaf, p1f, &cx.bounds);
+                    if after != cx.fraction {
+                        cx.fraction = after;
+                        cx.bounds = (cx.swept)(after);
                     }
                 }
-                break Some(node);
-            };
-            let Some(node) = node else {
-                fraction = visit((-(num + 1)) as u32, p1f);
-                continue;
-            };
+                return;
+            }
+            if !self.node_bounds[num as usize].meets(&cx.bounds) {
+                return;
+            }
+            let node = &self.nodes[num as usize];
             let d = f64::from(node.dist);
             let (t1, t2, offset) = if node.kind < 3 {
                 let k = node.kind as usize;
                 (
                     f64::from(p1[k]) - d,
                     f64::from(p2[k]) - d,
-                    f64::from(extents[k]),
+                    f64::from(cx.extents[k]),
                 )
             } else {
                 let dot = |p: [f32; 3]| {
@@ -286,15 +332,15 @@ impl LeafWalk {
                 (
                     dot(p1) - d,
                     dot(p2) - d,
-                    if point { 0.0 } else { NON_AXIAL_OFFSET },
+                    if cx.point { 0.0 } else { NON_AXIAL_OFFSET },
                 )
             };
             if t1 >= offset + 1.0 && t2 >= offset + 1.0 {
-                stack.push((node.children[0], p1f, p2f, p1, p2));
+                num = node.children[0];
                 continue;
             }
             if t1 < -offset - 1.0 && t2 < -offset - 1.0 {
-                stack.push((node.children[1], p1f, p2f, p1, p2));
+                num = node.children[1];
                 continue;
             }
             let (side, frac, frac2) = if t1 < t2 {
@@ -322,11 +368,10 @@ impl LeafWalk {
                 });
                 (at, mid)
             };
-            let (midf, mid) = cut(frac);
-            let (midf2, mid2) = cut(frac2);
-            // The far side goes on first, so the near side is walked first.
-            stack.push((node.children[side ^ 1], midf2, p2f, mid2, p2));
-            stack.push((node.children[side], p1f, midf, p1, mid));
+            let (mid, mid2) = (cut(frac), cut(frac2));
+            self.descend(node.children[side], (p1f, p1), mid, cx);
+            (p1f, p1) = mid2;
+            num = node.children[side ^ 1];
         }
     }
 
@@ -340,12 +385,31 @@ impl LeafWalk {
         point: bool,
     ) -> Vec<Entered> {
         let mut out = Vec::new();
-        self.visit(start, end, extents, point, 1.0, |leaf, from| {
-            out.push(Entered { leaf, from });
-            1.0
-        });
+        self.visit(
+            start,
+            end,
+            extents,
+            point,
+            1.0,
+            |_| Bounds::ALL,
+            |leaf, from, _| {
+                out.push(Entered { leaf, from });
+                1.0
+            },
+        );
         out
     }
+}
+
+/// [`LeafWalk::visit`]'s fixed inputs and where its trace is.
+struct Visit<S, V> {
+    extents: [f32; 3],
+    point: bool,
+    fraction: f32,
+    /// `swept` at `fraction`.
+    bounds: Bounds,
+    swept: S,
+    visit: V,
 }
 
 /// A tree walk's node stack: on the stack up to 64 frames, which
@@ -393,17 +457,13 @@ mod tests {
 
     /// One plane at x = 0, its front leaf 0 and its back leaf 1.
     fn split() -> LeafWalk {
-        LeafWalk {
-            nodes: vec![TreeNode {
-                normal: [1.0, 0.0, 0.0],
-                dist: 0.0,
-                kind: 0,
-                children: [-1, -2],
-            }],
-            leaves: vec![(0, 0), (0, 0)],
-            brush_counts: vec![0, 0],
-            items: vec![],
-        }
+        let node = TreeNode {
+            normal: [1.0, 0.0, 0.0],
+            dist: 0.0,
+            kind: 0,
+            children: [-1, -2],
+        };
+        LeafWalk::boxed(vec![node], vec![(0, 0), (0, 0)], vec![0, 0], vec![])
     }
 
     #[test]
