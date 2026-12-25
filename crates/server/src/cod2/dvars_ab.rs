@@ -439,9 +439,9 @@ fn run_client(
         let pkt = if cl.parser.gamestate.is_some() {
             let base = cl.parser.snapshot().map_or(0, |s| s.server_time.raw());
             let cmd = cl.idle_cmd(base + super::FRAME_MS);
-            cl.build_packet(&[cmd]).unwrap()
+            cl.build_packets(&[cmd]).unwrap().concat()
         } else {
-            cl.build_packet(&[]).unwrap()
+            cl.build_packets(&[]).unwrap().concat()
         };
         sv.handle_packet(super::tests::addr(), &pkt, *t);
         *t += Duration::from_millis(50);

@@ -79,12 +79,11 @@ impl Server {
             }
             return;
         };
-        let Some(c) = self.core.clients[slot].as_ref() else {
-            return;
-        };
+        let c = self.core.clients[slot].as_mut().unwrap();
         let Some(m) = c.link.netchan.process_in(pkt) else {
             return;
         };
+        let c = self.core.clients[slot].as_ref().unwrap();
         // messageAcknowledge names a message we sent, so it is below
         // outgoing_sequence; retail only rejects a negative one.
         if m.message_ack < 0 || m.message_ack >= c.link.netchan.outgoing_sequence as i32 {
@@ -795,7 +794,8 @@ mod tests {
         w.write_bits(CLC_EOF, 2);
         let pkt = nc
             .build_out(i32::from(sv.game.server_id), 0, 0, &w.into_ops(), &huff)
-            .unwrap();
+            .unwrap()
+            .concat();
         sv.handle_packet(addr(5), &pkt, now);
 
         assert_eq!(sv.client_count(), 0);
@@ -839,7 +839,8 @@ mod tests {
             let ops = move_ops(sv.core.checksum_feed, ack, NULL_USERCMD);
             let pkt = nc
                 .build_out(i32::from(sv.game.server_id), ack, 0, &ops, &huff)
-                .unwrap();
+                .unwrap()
+                .concat();
             sv.handle_packet(addr(5), &pkt, now);
         }
         sv
@@ -944,7 +945,8 @@ mod tests {
                 &w.into_ops(),
                 &huff,
             )
-            .unwrap();
+            .unwrap()
+            .concat();
         sv.handle_packet(addr(5), &pkt, now);
     }
 
@@ -1162,7 +1164,7 @@ mod tests {
         );
         sv.handle_packet(
             addr(5),
-            &nc.build_out(0x10, ack, 0, &ops, &huff).unwrap(),
+            &nc.build_out(0x10, ack, 0, &ops, &huff).unwrap().concat(),
             now,
         );
         let flying = latest_snapshot(&mut sv, &mut nc, &mut ring, later);
@@ -1182,7 +1184,7 @@ mod tests {
         );
         sv.handle_packet(
             addr(5),
-            &nc.build_out(0x10, ack, 0, &ops, &huff).unwrap(),
+            &nc.build_out(0x10, ack, 0, &ops, &huff).unwrap().concat(),
             later,
         );
         let after = latest_snapshot(
@@ -1247,7 +1249,8 @@ mod tests {
                 &move_ops_cmds(sv.core.checksum_feed, ack, &cmds),
                 &Huffman::new(),
             )
-            .unwrap(),
+            .unwrap()
+            .concat(),
             now,
         );
         let s2 = latest_snapshot(&mut sv, &mut nc, &mut ring, t1);
@@ -1303,7 +1306,8 @@ mod tests {
                 ),
                 &Huffman::new(),
             )
-            .unwrap(),
+            .unwrap()
+            .concat(),
             now,
         );
         let s1 = latest_snapshot(&mut sv, &mut nc, &mut ring, tick_at);
@@ -1331,7 +1335,8 @@ mod tests {
                 ),
                 &Huffman::new(),
             )
-            .unwrap(),
+            .unwrap()
+            .concat(),
             now,
         );
         tick_at += std::time::Duration::from_millis(50);
@@ -1575,7 +1580,10 @@ mod tests {
                 ..Default::default()
             };
             let ops = chain.ops(ack, &[cmd]);
-            let pkt = nc.build_out(0x10, ack, 0, &ops, &Huffman::new()).unwrap();
+            let pkt = nc
+                .build_out(0x10, ack, 0, &ops, &Huffman::new())
+                .unwrap()
+                .concat();
             sv.handle_packet(addr(5), &pkt, t);
             t += std::time::Duration::from_millis(50);
             sv.core.sv_time_ms = st;
@@ -1632,7 +1640,10 @@ mod tests {
                     ..Default::default()
                 };
                 let ops = chain.ops(ack, &[cmd]);
-                let pkt = nc.build_out(0x10, ack, 0, &ops, &Huffman::new()).unwrap();
+                let pkt = nc
+                    .build_out(0x10, ack, 0, &ops, &Huffman::new())
+                    .unwrap()
+                    .concat();
                 sv.handle_packet(addr(5), &pkt, t);
                 t += std::time::Duration::from_millis(50);
                 sv.core.sv_time_ms = st;
@@ -1690,7 +1701,8 @@ mod tests {
                 ),
                 &Huffman::new(),
             )
-            .unwrap(),
+            .unwrap()
+            .concat(),
             now,
         );
         let t1 = now + std::time::Duration::from_millis(50);
@@ -1710,7 +1722,8 @@ mod tests {
         sv.handle_packet(
             addr(5),
             &nc.build_out(0x10, ack, 0, &chain.ops(ack, &releases), &Huffman::new())
-                .unwrap(),
+                .unwrap()
+                .concat(),
             t1,
         );
         // A clock the burst's last cmd is within 200 ms of: the earliest
@@ -1773,7 +1786,8 @@ mod tests {
                 ),
                 &Huffman::new(),
             )
-            .unwrap(),
+            .unwrap()
+            .concat(),
             now,
         );
         let t1 = now + std::time::Duration::from_millis(50);
@@ -1790,7 +1804,8 @@ mod tests {
         sv.handle_packet(
             addr(5),
             &nc.build_out(0x10, ack, 0, &garbled_move_ops(), &Huffman::new())
-                .unwrap(),
+                .unwrap()
+                .concat(),
             t1,
         );
         let ack = nc.incoming_sequence as i32;
@@ -1803,7 +1818,8 @@ mod tests {
                 &move_ops_omit_angles(sv.core.checksum_feed, ack, 520, 20),
                 &Huffman::new(),
             )
-            .unwrap(),
+            .unwrap()
+            .concat(),
             t1,
         );
         let s2 = latest_snapshot(
@@ -1841,7 +1857,10 @@ mod tests {
         inject::arm(inject::Site::ClientPacket);
         let huff = Huffman::new();
         let ack = nc.incoming_sequence as i32;
-        let pkt = nc.build_out(0x10, ack, 0, &ack_ops(), &huff).unwrap();
+        let pkt = nc
+            .build_out(0x10, ack, 0, &ack_ops(), &huff)
+            .unwrap()
+            .concat();
         sv.handle_packet(low, &pkt, t);
         assert_eq!(sv.client_count(), 1);
         assert!(sv.game.zombies[0].is_some(), "slot 0 dropped");
