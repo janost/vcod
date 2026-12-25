@@ -6,6 +6,7 @@
 use vcod_cod4::pmove::weapon::WeaponDef;
 use vcod_gsc::{ArrayKey, Cx, EntId, Host, Target, Value};
 
+use crate::game::combat::Attacker;
 use crate::game::host::GameHost;
 use crate::game::script::{Bounds, TEAM_ALLIES, TEAM_AXIS};
 use crate::game::trigger::entity_abs_bounds;
@@ -22,6 +23,16 @@ impl Cod4Level {
     /// level still keeps, as `(attacker, victim, hit location)`.
     pub fn hits_since(&self, from: usize) -> impl Iterator<Item = &(usize, usize, u8)> {
         self.combat.hits.since(from)
+    }
+
+    /// The client behind an attacker: a helicopter's is its owner.
+    pub fn attacking_client(&self, by: Attacker) -> Option<usize> {
+        match by {
+            Attacker::Entity(id) => (self.rt.host.cod4().helis.iter())
+                .find(|h| h.id == id)
+                .map(|h| h.owner),
+            by => by.client(),
+        }
     }
 
     /// How many hits the level has scored: the cursor for [`Self::hits_since`].

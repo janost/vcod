@@ -28,6 +28,7 @@ use super::{
 };
 use crate::game::cod4::bot_feed::{BombGame, Cod4Objectives, Zone};
 use crate::game::cod4::level::Cod4Level;
+use crate::game::combat::Attacker;
 use crate::game::script::{Bounds, TEAM_ALLIES, TEAM_AXIS};
 use crate::nav::cod4::{FALLS, GRAPH_RULES, LIP, bot_world, brush_key, cmd_angle, mantle_probe};
 use crate::nav::{NavGraph, NavJob};
@@ -945,7 +946,7 @@ impl Cod4Bots {
         };
         let flying = |m: &crate::game::cod4::missile::Missile4| Flying {
             id: m.id,
-            owner: m.owner,
+            owner: m.owner.and_then(|o| level.attacking_client(o)),
             weapon: m.weapon,
             at: m.origin,
         };
@@ -1210,7 +1211,7 @@ impl Cod4Bots {
                     id: m.id,
                     at: m.origin,
                     blast: d.explosion_radius as f32,
-                    known: m.owner == Some(slot),
+                    known: m.owner == Some(Attacker::Client(slot)),
                 },
             )
         });

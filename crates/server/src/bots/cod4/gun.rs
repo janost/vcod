@@ -20,6 +20,7 @@ use crate::bots::gun::{
 };
 use crate::game::cod2_turret::GunInfo;
 use crate::game::cod4::level::Cod4Level;
+use crate::game::combat::Attacker;
 
 /// How far from the spot behind a gun a bot walks straight to it.
 const GUN_REACH: f32 = 400.0;
@@ -492,6 +493,7 @@ impl Cod4Bots {
         let missile = (level.rt.host.cod4().missiles.iter()).find(|m| m.id.0 as i32 == hint)?;
         let thrower = missile
             .owner
+            .and_then(Attacker::client)
             .filter(|&o| {
                 o != slot
                     && !crate::bots::same_team(teams.get(slot).copied(), teams.get(o).copied())

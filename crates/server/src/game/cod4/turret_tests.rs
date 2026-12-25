@@ -492,7 +492,32 @@ fn helicopter(level: &mut Cod4Level, owner: usize, at: Vec3, angles: Vec3) -> En
     id
 }
 
-/// 0x809dd74.
+/// Open air 450 from `aim` with a clear line to it.
+fn clear_spot(level: &mut Cod4Level, aim: Vec3) -> Vec3 {
+    let spot = (0..64).find_map(|k| {
+        let yaw = (k % 16) as f32 * 22.5_f32.to_radians();
+        let up = Vec3::Z * (40.0 + 60.0 * (k / 16) as f32);
+        let from = aim + Vec3::new(yaw.cos(), yaw.sin(), 0.0) * 450.0 + up;
+        (level.shot_trace_for_test(from, aim).fraction >= 1.0).then_some(from)
+    });
+    spot.expect("no open ground round the player")
+}
+
+/// `heli_think`'s fields, which the stock callbacks read off the attacker.
+fn call_in(level: &mut Cod4Level, heli: EntId, owner: usize) {
+    let caller = Value::Entity(level.rt.client_entity(owner).unwrap());
+    let team = level.rt.client_field(owner, "sessionteam").unwrap();
+    level.rt.with_host(|h, cx| {
+        let team = Value::String(cx.intern_exact(&team));
+        for (name, v) in [("team", team), ("owner", caller)] {
+            let field = cx.intern_folded(name);
+            h.set_field(cx, heli, field, v).unwrap();
+        }
+    });
+    (level.rt).set_level_field_for_test("chopper", Value::Entity(heli));
+}
+
+/// `Bullet_Fire` at 0x809dd74, `Weapon_RocketLauncher_Fire` at 0x809de60.
 #[test]
 fn a_car_stands_in_the_helicopters_line() {
     let Some(mut run) = Run::backlot(2) else {
@@ -501,44 +526,111 @@ fn a_car_stands_in_the_helicopters_line() {
     let [owner, victim] = run.slots[..] else {
         panic!("two bots");
     };
-    let mut hurt = Vec::new();
-    for car in [false, true] {
-        run.level().heal_for_test(victim);
+    let (mut hurt, mut cars) = (Vec::new(), Vec::new());
+    for (target, car, rocket) in [
+        (victim, false, false),
+        (victim, true, false),
+        (owner, false, false),
+        (victim, false, true),
+        (owner, false, true),
+    ] {
+        run.level().heal_for_test(target);
         run.tick();
         let level = run.level();
-        let chest = level.pm_state(victim).unwrap().origin + Vec3::Z * 40.0;
-        let spot = (0..64).find_map(|k| {
-            let yaw = (k % 16) as f32 * 22.5_f32.to_radians();
-            let up = Vec3::Z * (40.0 + 60.0 * (k / 16) as f32);
-            let from = chest + Vec3::new(yaw.cos(), yaw.sin(), 0.0) * 450.0 + up;
-            (level.shot_trace_for_test(from, chest).fraction >= 1.0).then_some(from)
-        });
-        let from = spot.expect("no open ground round the player");
-        let nose = crate::game::builtins::math::vectoangles((chest - from).to_array());
+        // A rocket at the feet bursts beside a body it would pass.
+        let up = if rocket { 4.0 } else { 40.0 };
+        let aim = level.pm_state(target).unwrap().origin + Vec3::Z * up;
+        let from = clear_spot(level, aim);
+        let nose = crate::game::builtins::math::vectoangles((aim - from).to_array());
         let heli = helicopter(level, owner, from, Vec3::from(nose));
+        call_in(level, heli, owner);
         let car = car.then(|| {
-            let at = from.lerp(chest, 0.5) - Vec3::Z * 30.0;
+            let at = from.lerp(aim, 0.5) - Vec3::Z * 30.0;
             let id = level.script_model_for_test(at, Vec3::Y * (nose[1] + 90.0), CAR);
             level.open_to_damage_for_test(id, 100_000);
             id
         });
-        let before = level.rt.client_vitals(victim).health;
+        if rocket {
+            let ffar =
+                (level.rt).with_host(|_, cx| Value::String(cx.intern_exact("cobra_FFAR_mp")));
+            call_builtin(level, "setvehweapon", Some(heli), vec![ffar]);
+        }
+        let before = level.rt.client_vitals(target).health;
         call_builtin(level, "fireweapon", Some(heli), Vec::new());
         let queued = level.rt.host.engine_notifies.len();
         level.run_vehicles();
-        let told = (level.rt.host.engine_notifies[queued..].iter())
+        let told: Vec<Value> = (level.rt.host.engine_notifies[queued..].iter())
             .filter(|(e, name, _)| Some(*e) == car && *name == "damage")
-            .count();
-        hurt.push((before - level.rt.client_vitals(victim).health, told));
+            .map(|(_, _, args)| args[1])
+            .collect();
+        if rocket {
+            assert_eq!(level.rt.host.cod4().missiles.len(), 1, "a rocket flies");
+            for _ in 0..40 {
+                run.tick();
+            }
+            assert!(run.level().rt.host.cod4().missiles.is_empty(), "it burst");
+        }
+        let level = run.level();
+        hurt.push(before - level.rt.client_vitals(target).health);
+        cars.push(told == car.map(|_| Value::Entity(heli)).as_slice());
         level.rt.host.free_entity(heli);
         run.tick();
     }
-    let [open, behind] = hurt[..] else {
+    let [open, behind, own, rocket, own_rocket] = hurt[..] else {
         unreachable!()
     };
-    assert!(open.0 > 0, "a player in the open: {hurt:?}");
-    assert_eq!(behind.1, 1, "the car's damage notify: {hurt:?}");
-    assert!(behind.0 < open.0, "a player behind the car: {hurt:?}");
+    assert!(open > 0, "a player in the open: {hurt:?}");
+    assert!(behind < open, "a player behind the car: {hurt:?}");
+    assert!(rocket > 0, "a rocket at a player: {hurt:?}");
+    assert_eq!((own, own_rocket), (0, 0), "the owner in war: {hurt:?}");
+    assert_eq!(cars, [true; 5], "the car's damage names the helicopter");
+}
+
+/// `Callback_PlayerKilled` turns the vehicle into its `.owner`; the killcam rides the vehicle.
+#[test]
+fn a_helicopters_kill_is_its_owners() {
+    let Some(mut run) = Run::backlot(2) else {
+        return;
+    };
+    let [owner, victim] = run.slots[..] else {
+        panic!("two bots");
+    };
+    let level = run.level();
+    let chest = level.pm_state(victim).unwrap().origin + Vec3::Z * 40.0;
+    let from = clear_spot(level, chest);
+    let nose = crate::game::builtins::math::vectoangles((chest - from).to_array());
+    let heli = helicopter(level, owner, from, Vec3::from(nose));
+    call_in(level, heli, owner);
+    level.rt.host.clients[victim].vitals.health = 1;
+    let scored = level.hit_count();
+    call_builtin(level, "fireweapon", Some(heli), Vec::new());
+    level.run_vehicles();
+    let hits: Vec<(usize, usize)> = level.hits_since(scored).map(|h| (h.0, h.1)).collect();
+    assert_eq!(
+        hits,
+        [(owner, victim)],
+        "whom the bots take for the shooter"
+    );
+    let obituaries: Vec<(u32, i32)> = (level.rt.temp_entities())
+        .filter(|(_, te)| te.event == super::combat::ev::OBITUARY)
+        .map(|(_, te)| (te.other, te.attacker))
+        .collect();
+    assert_eq!(obituaries, [(victim as u32, owner as i32)]);
+    let kills = level.rt.client_field(owner, "kills");
+    assert_eq!(kills.as_deref(), Some("1"));
+    let mut cam = (None, None);
+    for _ in 0..100 {
+        run.tick();
+        let rt = &mut run.level().rt;
+        cam = (
+            rt.client_field(victim, "spectatorclient"),
+            rt.client_field(victim, "killcamentity"),
+        );
+        if cam.0.as_deref() != Some("-1") {
+            break;
+        }
+    }
+    assert_eq!(cam, (Some(owner.to_string()), Some(heli.0.to_string())));
 }
 
 /// Two manned frames of a gdb log of `G_PlayerTurretPositionAndBlend` on retail (cod4-gsc.md

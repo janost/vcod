@@ -5,7 +5,7 @@
 //! the impacts it raises (cod4-effects.md 12.4). 1.7's calls are at
 //! `cod4_lnxded` 0x808a9aa..0x808aefa.
 
-use crate::game::combat::Parties;
+use crate::game::combat::Attacker;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -91,43 +91,41 @@ struct Params {
 /// Who fires a round (`Bullet_Fire`'s first and fourth arguments).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Shooter {
-    /// The client the damage is charged to: a helicopter's owner.
-    pub attacker: usize,
-    /// The client whose own body takes nothing from the round and whose
-    /// perks and team count; `None` for a helicopter, whose owner is hit
-    /// (0x808a007..0x808a00d).
-    pub body: Option<usize>,
+    /// The damage's inflictor and attacker: the client, a turret's gunner
+    /// or the helicopter (cod4-gsc.md 3.2).
+    pub attacker: Attacker,
     /// The entity the server's impacts name: the client's, the turret it
     /// mans (0x808a127..0x808a12c) or the helicopter.
     pub entity: u32,
-    /// The inflictor the damage callback is told, a helicopter.
-    pub inflictor: Option<vcod_gsc::EntId>,
 }
 
 impl Shooter {
     /// `slot`'s own round, or one of the turret `entity` it mans.
     pub fn player(slot: usize, entity: u32) -> Self {
         Shooter {
-            attacker: slot,
-            body: Some(slot),
+            attacker: Attacker::Client(slot),
             entity,
-            inflictor: None,
         }
     }
 
-    /// The helicopter `id`'s round, called in by `owner`.
-    pub fn heli(owner: usize, id: vcod_gsc::EntId) -> Self {
+    /// The helicopter `id`'s round.
+    pub fn heli(id: vcod_gsc::EntId) -> Self {
         Shooter {
-            attacker: owner,
-            body: None,
+            attacker: Attacker::Entity(id),
             entity: id.0,
-            inflictor: Some(id),
         }
+    }
+
+    /// The client whose own body takes nothing from the round and whose
+    /// perks and team count; `None` for a helicopter, whose owner is hit
+    /// (0x808a007..0x808a00d).
+    fn body(&self) -> Option<usize> {
+        self.attacker.client()
     }
 
     /// The entity the first leg passes.
     fn pass(&self) -> u32 {
-        self.body.map_or(self.entity, |s| s as u32)
+        self.body().map_or(self.entity, |s| s as u32)
     }
 }
 
@@ -186,7 +184,9 @@ impl Cod4Level {
                 .map_or(0.0, |row| row[surface]),
             _ => 0.0,
         };
-        let perks = by.body.map_or(0, |s| self.rt.host.cod4().clients[s].perks);
+        let perks = by
+            .body()
+            .map_or(0, |s| self.rt.host.cod4().clients[s].perks);
         if perks & PERK_BULLET_PENETRATION != 0 {
             let m = crate::game::builtins::cvar::atof(
                 self.rt.host.cvars.get("perk_bulletPenetrationMultiplier"),
@@ -475,16 +475,12 @@ impl Cod4Level {
             }
             return false;
         }
-        let Some(victim) = h.client.filter(|&v| Some(v) != by.body) else {
+        let Some(victim) = h.client.filter(|&v| Some(v) != by.body()) else {
             return false;
         };
-        let who = Parties {
-            victim,
-            attacker: by.attacker,
-        };
         self.damage_client(
-            who,
-            by.inflictor,
+            victim,
+            by.attacker,
             d,
             damage,
             dflags,
@@ -585,7 +581,7 @@ impl Cod4Level {
                 advance(bp, &hit, PAST_SURFACE)
             } else {
                 match hit.client {
-                    Some(body) if bp.shooter.body == Some(body) => advance(bp, &hit, 0.0),
+                    Some(body) if bp.shooter.body() == Some(body) => advance(bp, &hit, 0.0),
                     Some(body) if self.rifle_round_passes(bp.shooter, body, d) => {
                         bp.mult *= 0.5;
                         advance(bp, &hit, 0.0)
@@ -613,7 +609,7 @@ impl Cod4Level {
             crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("scr_friendlyfire")) != 0;
         friendly_fire
             || !by
-                .body
+                .body()
                 .is_some_and(|s| self.rt.with_host(|h, cx| h.same_team(cx, s, body)))
     }
 

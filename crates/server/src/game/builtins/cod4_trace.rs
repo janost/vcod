@@ -14,7 +14,7 @@ use vcod_gsc::{ArrayKey, Cx, ErrorKind, Value};
 
 use super::{Builtin, Recv, Ret};
 use crate::game::cod4::clip::Cod4Clip;
-use crate::game::combat::Pass;
+use crate::game::combat::{Attacker, Pass};
 use crate::game::host::GameHost;
 
 pub const NAMES: &[(&str, Builtin)] = &[
@@ -75,7 +75,7 @@ pub(crate) fn locational4(
 pub(crate) fn owner_num(host: &GameHost, n: u32) -> Option<u32> {
     let c4 = host.cod4();
     if let Some(m) = c4.missiles.iter().find(|m| m.id.0 == n) {
-        return m.launcher.map(|v| v.0).or(m.owner.map(|s| s as u32));
+        return m.owner.and_then(Attacker::number);
     }
     c4.trace_bodies.iter().find(|b| b.entity == n)?.owner
 }

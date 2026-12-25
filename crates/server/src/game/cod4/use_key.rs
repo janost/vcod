@@ -9,6 +9,7 @@ use vcod_gsc::{EntId, Host, Value};
 use super::combat::{EV_ITEM_PICKUP, Item4};
 use super::level::{Cod4Level, PsExt, ps};
 use super::missile::TR_STATIONARY;
+use crate::game::combat::Attacker;
 use crate::game::trigger::TriggerKind;
 
 const USE_BUTTONS: u32 = crate::game::use_list::USE_BUTTONS as u32;
@@ -529,7 +530,7 @@ impl Cod4Level {
         if !frag(w % 128) || left == 0 {
             return;
         }
-        let owner = owner.map_or(1022, |s| s as u32);
+        let owner = owner.and_then(Attacker::number).unwrap_or(1022);
         let Some(client) = self.rt.client_entity(slot) else {
             return;
         };

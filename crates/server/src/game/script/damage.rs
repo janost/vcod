@@ -366,7 +366,7 @@ impl ScriptRuntime {
     pub fn attacker_entity(&self, attacker: Attacker) -> Option<EntId> {
         match attacker {
             Attacker::Client(slot) => self.client_entity(slot),
-            Attacker::Entity(id) => self.host.vehicles.live.contains_key(&id).then_some(id),
+            Attacker::Entity(id) => self.host.ents.get(id).is_some().then_some(id),
             Attacker::Unspawned => self.host.ents.handle(0),
             Attacker::World => None,
         }

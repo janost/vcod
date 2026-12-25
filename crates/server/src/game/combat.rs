@@ -338,7 +338,7 @@ pub enum Attacker {
     /// A client's slot.
     Client(usize),
     /// An entity with no client: a UO vehicle, which its shell's fuse blast
-    /// is charged to.
+    /// is charged to, or a CoD4 helicopter.
     Entity(EntId),
     /// No client and not NULL: a slot `G_FreeEntity` memset, or
     /// `g_entities[1023]`, which nothing spawns. Its `s.number` reads 0, so
@@ -357,7 +357,16 @@ impl Attacker {
         }
     }
 
-    /// A CoD2 or CoD4 attacker slot, where an ownerless missile charges
+    /// The number of a client or an entity.
+    pub fn number(self) -> Option<u32> {
+        match self {
+            Attacker::Client(slot) => Some(slot as u32),
+            Attacker::Entity(id) => Some(id.0),
+            Attacker::Unspawned | Attacker::World => None,
+        }
+    }
+
+    /// A CoD2 attacker slot, where an ownerless missile charges
     /// `ENTITYNUM_NONE`: NULL for that, else the client.
     pub fn of_slot(slot: usize) -> Option<Attacker> {
         (slot != ENTITYNUM_NONE as usize).then_some(Attacker::Client(slot))

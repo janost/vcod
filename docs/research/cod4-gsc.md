@@ -459,10 +459,9 @@ On ours (`game::cod4::vehicle`):
   argument's client) and goes through walls and bodies as any round.
   INFERRED (those reads). `G_Damage` is told the first argument for both the
   inflictor and the attacker (0x808a29c..0x808a2a7), the vehicle. VERIFIED
-  (the instructions). vcod: `bullet::Shooter::heli`, which names the owner
-  the attacker. On a vehicle with an `r.ownerNum` (+0x154, 0x809dc41), one
-  barrel and a target position instead of an entity (+0x27c 0x3ff), the
-  round turns toward the position by up to the weapon's `aimPadding`
+  (the instructions). vcod: `bullet::Shooter::heli`. On a vehicle with an
+  `r.ownerNum` (+0x154, 0x809dc41), one barrel and a target position
+  instead of an entity (+0x27c 0x3ff), the round turns toward the position by up to the weapon's `aimPadding`
   (+0x40c, 10 on `cobra_20mm_mp`) in pitch and yaw (0x809df2a..0x809e09c).
   VERIFIED (the instructions, the zone). No script sets a helicopter's
   owner word (cod4-collision.md 3.4.1.4), so vcod leaves the turn out.
@@ -475,6 +474,29 @@ On ours (`game::cod4::vehicle`):
   VERIFIED (the disassembly). vcod reads the posed tag (`heli_tag`) and
   uses `Heli4::vel`; `getTagOrigin` on a helicopter reads it too.
   INFERRED (the code).
+- Whom `G_Damage` is told as the attacker of the rest. VERIFIED (the
+  instructions, the rawfiles), each item:
+  - A helicopter's rocket: the helicopter. `Weapon_RocketLauncher_Fire`
+    hands its first argument, the vehicle (0x809de5d), to `G_FireRocket`
+    (0x80a2edb), which makes it `r.ownerNum` and `parent` (+0x154 at
+    0x8096e2f, +0x198 at 0x8096e44). A struck entity's damage reads
+    `r.ownerNum` (0x8095334, passed at 0x80953b4), the splash and
+    `projectile_impact` read `parent` (0x809568f, 0x8095741, 0x80957a4), a
+    fuse's splash too (0x8093c96). vcod: `Missile4::owner`. The move
+    passes `r.ownerNum` (cod4-collision.md 3.4.1.3), so the rocket meets the
+    caller's body. INFERRED.
+  - A mounted gun's round: the gunner, inflictor too. `Bullet_Fire`'s first
+    argument (0x80b81d9) is the entity of the gun's `r.ownerNum` (0x80b79f3,
+    0x80b80ac), its fourth the gun. A projectile turret names itself (0x80b8810).
+  - The airstrike: its caller, the bomb the inflictor. `_hardpoints.gsc`
+    (`callStrike_bombEffect`, `losRadiusDamage`) and `_weapons::damageEnt`
+    run `level.callbackPlayerDamage` themselves, with no `G_Damage`.
+- What the stock script does with a helicopter as attacker: in a team game
+  `Callback_PlayerDamage` drops its hits on its own team, the owner's too;
+  in `dm` it has no exception for the owner, whom only `_helicopter.gsc`'s
+  target choice spares. `Callback_PlayerKilled` puts its `.owner` in its
+  place before the obituary, the score and the killcam. VERIFIED (the
+  rawfiles).
 - Collision: `r.contents` 0x2080 and `svFlags` 4, so a locational trace
   meets the model's collision (`DObjGeomTraceline` over `collSurfs`).
   INFERRED (`SV_ClipMoveToEntity`). `XModelTraceLineAnimated` (0x81c61bc,

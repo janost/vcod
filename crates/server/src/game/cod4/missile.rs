@@ -3,7 +3,7 @@
 //! (cod4-gsc.md 9.3). Left out: water (`missileWaterMaxDepth`, the splash), glass, Javelin's climb,
 //! the actors' grenade danger, and the notify a stuck grenade sends each client near it.
 
-use crate::game::combat::Parties;
+use crate::game::combat::Attacker;
 use glam::Vec3;
 use vcod_cod4::es_word;
 use vcod_cod4::net::delta::EntityState;
@@ -147,14 +147,15 @@ fn mad(a: Vec3, s: f64, b: Vec3) -> Vec3 {
     )
 }
 
-/// One grenade in flight or at rest: its script entity, the thrower's
-/// slot and the entity state the wire carries.
+/// One grenade in flight or at rest: its script entity, its owner and the
+/// entity state the wire carries.
 #[derive(Clone, Debug)]
 pub struct Missile4 {
     pub id: EntId,
     pub weapon: u32,
-    /// `r.ownerNum` and `parent`: the thrower's slot.
-    pub owner: Option<usize>,
+    /// `r.ownerNum` and `parent`, which its move passes and its damage is
+    /// charged to: the thrower or the helicopter (cod4-gsc.md 3.2).
+    pub owner: Option<Attacker>,
     pub pos: Traj,
     pub apos: Traj,
     pub origin: Vec3,
@@ -180,8 +181,6 @@ pub struct Missile4 {
     /// trajectory step (0x8095928), and its hit and splash read
     /// `MOD_PROJECTILE` and `MOD_PROJECTILE_SPLASH`.
     pub rocket: bool,
-    /// The vehicle that fired it (`r.ownerNum`), which its move passes.
-    pub launcher: Option<EntId>,
     /// The entity's own flags (+0x180): [`FL_WOBBLING`], [`FL_STEADY`].
     pub flags: u32,
     /// `missile.time` (+0x1b4): ms from `pos.trTime` to the next wobble.
@@ -209,9 +208,7 @@ pub const MAX_ATTRACTORS: usize = 32;
 
 /// What fires a rocket ([`Cod4Level::g_fire_rocket`]).
 pub struct RocketShot {
-    pub owner: Option<usize>,
-    pub launcher: Option<EntId>,
-    pub client: bool,
+    pub owner: Attacker,
     pub team: String,
     pub start: Vec3,
     pub dir: Vec3,
@@ -238,7 +235,7 @@ impl Missile4 {
     fn fresh(
         id: EntId,
         weapon: u32,
-        owner: Option<usize>,
+        owner: Option<Attacker>,
         start: Vec3,
         now: i32,
         team: String,
@@ -271,7 +268,6 @@ impl Missile4 {
             free_at: None,
             team,
             rocket: false,
-            launcher: None,
             flags: 0,
             wait: 0.0,
             curve: Vec3::ZERO,
@@ -442,9 +438,7 @@ impl Cod4Level {
             return;
         };
         let shot = RocketShot {
-            owner: Some(slot),
-            launcher: None,
-            client: true,
+            owner: Attacker::Client(slot),
             team,
             start,
             dir,
@@ -502,13 +496,13 @@ impl Cod4Level {
         // 0x80970af) flies `TR_INTERPOLATE`; the rest fly straight.
         let self_stepped = accelerates || curve.is_some() || guided;
         // Only a client's rocket hides at launch: a helicopter's shows at once.
-        let hidden = if shot.client { no_draw_ms(speed) } else { 0 };
+        let hidden = shot.owner.client().map_or(0, |_| no_draw_ms(speed));
         let steady = if d.destabilization_rate_time == 0.0 {
             FL_STEADY
         } else {
             0
         };
-        let base = Missile4::fresh(id, weapon, shot.owner, shot.start, now, shot.team);
+        let base = Missile4::fresh(id, weapon, Some(shot.owner), shot.start, now, shot.team);
         let mut m = Missile4 {
             pos: Traj {
                 tr_type: if self_stepped {
@@ -528,7 +522,6 @@ impl Cod4Level {
                 as f32,
             curve: curve.unwrap_or(base.curve),
             rocket: true,
-            launcher: shot.launcher,
             target: shot.target,
             target_offset: shot.target_offset,
             ..base
@@ -579,7 +572,7 @@ impl Cod4Level {
             .client_field(slot, "sessionteam")
             .unwrap_or_default();
         let facing = vectoangles(vel);
-        let mut m = Missile4::fresh(id, weapon, Some(slot), start, now, team);
+        let mut m = Missile4::fresh(id, weapon, Some(Attacker::Client(slot)), start, now, team);
         m.pos.tr_type = TR_GRAVITY;
         m.pos.delta = whole(vel);
         m.launch_time = now + no_draw_ms(vel.length());
@@ -731,7 +724,7 @@ impl Cod4Level {
         // `detonate`: `G_ExplodeMissile` with the new parent, if any.
         for (id, parent) in std::mem::take(&mut self.rt.host.cod4_mut().detonations) {
             if let (Some(i), Some(owner)) = (self.missile_index(id), parent) {
-                self.rt.host.cod4_mut().missiles[i].owner = owner;
+                self.rt.host.cod4_mut().missiles[i].owner = owner.map(Attacker::Client);
             }
             self.explode_missile(id);
         }
@@ -788,7 +781,8 @@ impl Cod4Level {
     /// `r.ownerNum`, then the other grenades by their model's collision, all but those its owner
     /// threw (cod4-collision.md 3.4.1.4).
     fn run_trace(&mut self, m: &Missile4, start: Vec3, end: Vec3) -> Hit {
-        let mut hit = self.missile_trace(start, end, m.owner, MASK_GRENADE);
+        let thrower = m.owner.and_then(Attacker::client);
+        let mut hit = self.missile_trace(start, end, thrower, MASK_GRENADE);
         let pass = crate::game::builtins::cod4_trace::owner_num(&self.rt.host, m.id.0);
         let grenades = super::entity_damage::grenade_boxes(&mut self.rt.host, MASK_GRENADE);
         // A start in solid already reads fraction 0 (`missile_trace`).
@@ -900,7 +894,8 @@ impl Cod4Level {
     /// and where the step stops.
     fn step_trace(&mut self, m: &Missile4, goal: Vec3) -> (Hit, Vec3) {
         let mut hit = self.run_trace(m, m.origin, goal);
-        if let Some(h) = self.heli_trace(m.origin, goal, hit.fraction, m.launcher, MASK_GRENADE) {
+        let launcher = m.owner.and_then(|o| self.rt.attacker_entity(o));
+        if let Some(h) = self.heli_trace(m.origin, goal, hit.fraction, launcher, MASK_GRENADE) {
             hit = Hit {
                 fraction: h.fraction,
                 normal: h.normal,
@@ -1210,10 +1205,8 @@ impl Cod4Level {
         let (id, at) = (m.id, m.origin);
         self.through_callbacks(m, |lvl| {
             lvl.damage_from(
-                Parties {
-                    victim,
-                    attacker: owner,
-                },
+                victim,
+                owner,
                 Some(id),
                 d,
                 d.damage,
@@ -1266,7 +1259,7 @@ impl Cod4Level {
 
     /// An impact's burst: a struck helicopter takes the weapon's `damage` first. The event rides
     /// the missile, which stops at `endpos`, hides and is freed 300 ms on; an armed one's splash
-    /// follows, then `projectile_impact` on its thrower.
+    /// follows, then `projectile_impact` on its owner.
     fn impact_burst(
         &mut self,
         mut m: Missile4,
@@ -1321,7 +1314,7 @@ impl Cod4Level {
         {
             let blast = Blast4::of(d, endpos, id, cone_cos(d), dir);
             self.radius_damage(&blast, Some(tr.entity), owner, d, load.splash);
-            if let Some(thrower) = self.rt.client_entity(owner) {
+            if let Some(parent) = self.rt.attacker_entity(owner) {
                 let args = self.rt.with_host(|_, cx| {
                     vec![
                         Value::String(cx.intern_exact(&d.name)),
@@ -1332,7 +1325,7 @@ impl Cod4Level {
                 self.rt
                     .host
                     .engine_notifies
-                    .push((thrower, "projectile_impact", args));
+                    .push((parent, "projectile_impact", args));
             }
         }
         if load.kind == PROJEXP_FLASHBANG {
@@ -1490,11 +1483,11 @@ impl Cod4Level {
     /// `G_FlashbangBlast` (10.8): each player within `explosionRadius` whom one `CanDamage` line
     /// under 0x801 reaches is notified `flashbang` with how near and how squarely he faces it, the
     /// thrower and his team. Slot order here; retail walks its area list.
-    fn flashbang_blast(&mut self, at: Vec3, d: &WeaponDef, owner: Option<usize>, team: &str) {
+    fn flashbang_blast(&mut self, at: Vec3, d: &WeaponDef, owner: Option<Attacker>, team: &str) {
         let full = (d.explosion_radius_min as f32).max(1.0);
         let reach = (d.explosion_radius as f32).max(full);
         let thrower = owner
-            .and_then(|o| self.rt.client_entity(o))
+            .and_then(|o| self.rt.attacker_entity(o))
             .map_or(Value::Undefined, Value::Entity);
         for slot in 0..self.players.len() {
             if !self.rt.client_vitals(slot).takedamage {
@@ -1537,13 +1530,13 @@ impl Cod4Level {
         }
     }
 
-    /// `G_RadiusDamage` (0x80b2f8c, 10.3) of weapon `d` thrown by `attacker` over
+    /// `G_RadiusDamage` (0x80b2f8c, 10.3) of `attacker`'s weapon `d` over
     /// [`radius::victims`] but `ignore`, the entity it struck or the bursting grenade.
     pub(super) fn radius_damage(
         &mut self,
         blast: &Blast4,
         ignore: Option<u32>,
-        attacker: usize,
+        attacker: Attacker,
         d: &WeaponDef,
         mod_: &'static str,
     ) {
@@ -1562,12 +1555,19 @@ impl Cod4Level {
                         continue;
                     };
                     self.combat.splashes.push((slot, damage));
-                    let who = Parties {
-                        victim: slot,
-                        attacker,
-                    };
                     let (inflictor, at) = (blast.inflictor, blast.origin);
-                    self.damage_from(who, inflictor, d, damage, RADIUS_DFLAGS, mod_, push, at, 0);
+                    self.damage_from(
+                        slot,
+                        attacker,
+                        inflictor,
+                        d,
+                        damage,
+                        RADIUS_DFLAGS,
+                        mod_,
+                        push,
+                        at,
+                        0,
+                    );
                 }
                 Victim::Heli(id) => {
                     let Some((damage, push)) =
@@ -2131,7 +2131,14 @@ impl Missile4 {
         origin: Vec3,
         angles: Vec3,
     ) -> Self {
-        let mut m = Self::fresh(id, weapon, Some(owner), origin, 0, String::new());
+        let mut m = Self::fresh(
+            id,
+            weapon,
+            Some(Attacker::Client(owner)),
+            origin,
+            0,
+            String::new(),
+        );
         m.angles = angles;
         m
     }
