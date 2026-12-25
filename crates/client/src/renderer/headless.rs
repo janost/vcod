@@ -324,7 +324,10 @@ mod tests {
             let list: Vec<String> = iwds.iter().map(i32::to_string).collect();
             let at = crate::cod4_fly::ServerPath {
                 fs_game: Some(fs_game.into()),
-                iwds: vcod_cod4::net::pure::IwdLists::of(&format!("\\sv_iwds\\{}", list.join(" "))),
+                iwds: vcod_common::pk3::ServerPaks::of(
+                    &format!("\\sv_iwds\\{}", list.join(" ")),
+                    vcod_common::game::Game::Cod4,
+                ),
             };
             crate::cod4_fly::open_level_fs(root.path(), &at, None).unwrap()
         };

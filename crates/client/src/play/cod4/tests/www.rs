@@ -4,6 +4,7 @@
 use vcod_cod4::net::download::DownloadProgress;
 
 use super::*;
+use crate::harness::link_dirs;
 use crate::play::cod4_menus::Join as MenuJoin;
 
 /// A loopback HTTP server over `root` on `port` (0: any): a file under `pad` goes out a byte
@@ -102,16 +103,6 @@ fn live_www(
     live_www_into(home.path(), 0, sets, deny, pad)
 }
 
-/// `root`'s stock directories, the install's own.
-fn link_stock(install: &vcod_cod4::install::Install, root: &std::path::Path) {
-    for d in ["main", "zone"] {
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(install.root().join(d), root.join(d)).unwrap();
-        #[cfg(windows)]
-        std::os::windows::fs::symlink_dir(install.root().join(d), root.join(d)).unwrap();
-    }
-}
-
 /// The client's install is at `home`; the iwd's `vcod/f.bin` is its `version`th.
 fn live_www_into(
     home: &std::path::Path,
@@ -123,7 +114,7 @@ fn live_www_into(
     use vcod_server::cod4::{Cod4Config, Cod4Server};
     let install = vcod_cod4::testing::cod4_install()?;
     let base = tempfile::tempdir().unwrap();
-    link_stock(&install, base.path());
+    link_dirs(install.root(), base.path(), &["main", "zone"]);
     let game = base.path().join("mods/test");
     std::fs::create_dir_all(&game).unwrap();
     let stock = vcod_common::pk3::Pk3Fs::open_iwd_layers(&install.root().join("main"), &[])
@@ -286,7 +277,7 @@ fn cod4_live_an_updated_mod_iwd_wins_over_the_old_one() {
         return;
     };
     let home = tempfile::tempdir().unwrap();
-    link_stock(&install, home.path());
+    link_dirs(install.root(), home.path(), &["main", "zone"]);
     for version in [0, 1] {
         let w = live_www_into(home.path(), version, &[], &[], &[]).unwrap();
         assert!(w.spawned.is_some(), "{:?}", w.refused);

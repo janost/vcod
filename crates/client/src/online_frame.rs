@@ -164,7 +164,7 @@ impl App {
                 .map_err(|e| net::JoinError::download(remote, format!("{e:#}")).into()),
             loading::Action::Reopen => {
                 let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
-                self.reopen_search_path(self.fs_game.clone(), self.fs_pure.clone())?;
+                self.reopen_search_path(self.fs_game.clone(), self.fs_lists.clone())?;
                 // `CL_DownloadsComplete`'s `FS_Restart`.
                 self.fs.restart_fake_checksum();
                 self.fs_feed = feed;
@@ -294,31 +294,31 @@ impl App {
         }
     }
 
-    /// The search path of a gamestate's `fs_game` and pure list (docs/research/cod11-front-end.md,
+    /// The search path of a gamestate's `fs_game` and pak lists (docs/research/cod11-front-end.md,
     /// section 16). A demo's systeminfo sets neither (CoDMP.exe 0x415eb0).
     fn gamestate_search_path(&mut self) -> Result<()> {
         let Mode::Online { net, .. } = &self.mode else {
             return Ok(());
         };
         let feed = net.gamestate().map_or(0, |g| g.checksum_feed);
-        let (game, pure) = if net.is_demo() {
-            (self.fs_game.clone(), self.fs_pure.clone())
+        let (game, lists) = if net.is_demo() {
+            (self.fs_game.clone(), self.fs_lists.clone())
         } else {
             (
                 self.fs_game_cvar(),
-                net::download::pure_paks(net.configstring(1)),
+                ServerPaks::of(net.configstring(1), self.fs.game()),
             )
         };
         let game_moved = game != self.fs_game;
-        let pure_moved = pure != self.fs_pure;
-        let new_pure = pure.is_some() && pure_moved;
-        if game_moved || pure_moved {
+        let pure = lists.pure().is_some();
+        let new_pure = pure && lists.pure() != self.fs_lists.pure();
+        if game_moved || !self.fs.reads_same_under(&lists) {
             log::info!(
                 "fs_game {}{}: restarting the search path",
                 game.as_deref().unwrap_or("(none)"),
-                if pure.is_some() { ", pure server" } else { "" },
+                if pure { ", pure server" } else { "" },
             );
-            self.reopen_search_path(game, pure)?;
+            self.reopen_search_path(game, lists)?;
             restart_ui(
                 &mut self.ui,
                 &mut self.shell,
@@ -326,6 +326,8 @@ impl App {
                 &self.game_dir,
                 &self.mod_dir,
             );
+        } else {
+            self.fs_lists = lists;
         }
         // The fake checksum's clears (cod11-server-handshake.md, "Loose files"; CoDMP.exe
         // 0x416258..0x416273 for 1.1).
@@ -767,6 +769,99 @@ mod tests {
         let mut app = crate::tests::bare_app_on(fs);
         app.mode = online_mode(net, None, None);
         app
+    }
+
+    /// The updated file lands beside the old pak. A join the lists change nothing for keeps the
+    /// search path, and with it the overlay.
+    #[test]
+    fn an_updated_pak_wins_over_the_old_one_at_the_join() {
+        use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6};
+        use vcod_common::testing::pk3_with;
+        for (p, base, stock) in [
+            (&PROTOCOL_V1, "main", "pak0"),
+            (&PROTOCOL_V6, "main", "pak0"),
+            (&PROTOCOL_V22, "uo", "pakuo00"),
+        ] {
+            let write = |root: &std::path::Path, name: &str, file: &str, text: &str| {
+                std::fs::create_dir_all(root.join(base)).unwrap();
+                let pak = root.join(base).join(format!("{name}.pk3"));
+                std::fs::write(pak, pk3_with(&[(file, text.as_bytes())])).unwrap();
+            };
+            let home = tempfile::tempdir().unwrap();
+            write(home.path(), stock, "maps/mp/mp_x.bsp", "");
+            let fs = Pk3Fs::open(&home.path().join(base)).unwrap();
+            let mut app = crate::tests::bare_app_on(fs);
+            (app.game_dir, app.mod_dir) = (home.path().to_path_buf(), base.into());
+            for (version, reopens) in [("0", true), ("1", true), ("1", false), ("0", true)] {
+                let served = tempfile::tempdir().unwrap();
+                write(served.path(), stock, "maps/mp/mp_x.bsp", "");
+                write(served.path(), "zzz_mod", "vcod/f.txt", version);
+                app.fs.overlay("kept", Vec::new());
+                join_until_loaded(&mut app, p, &served.path().join(base));
+                let case = format!("{} version {version}", p.transport.short_version);
+                let read = app.fs.read("vcod/f.txt");
+                assert_eq!(read.as_deref(), Some(version.as_bytes()), "{case}");
+                assert_eq!(app.fs.contains("kept"), !reopens, "{case}: reopened");
+            }
+        }
+    }
+
+    /// Joins a vcod-server of `p` over the paks of `dir`, up to where `app` would load the map.
+    fn join_until_loaded(app: &mut App, p: &'static Cod1Wire, dir: &std::path::Path) {
+        let mut now = Instant::now();
+        let cfg = vcod_server::ServerConfig {
+            map: "mp_x".into(),
+            hostname: "paks".into(),
+            max_clients: 4,
+            gametype: "dm".into(),
+            test_entities: 0,
+            trace: false,
+            bots: 0,
+            bots_shoot: false,
+        };
+        let mut sv = vcod_server::Server::new(cfg, now);
+        sv.set_protocol(p);
+        sv.test_mount_paks(std::rc::Rc::new(Pk3Fs::open(dir).unwrap()));
+        let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        sock.set_nonblocking(true).unwrap();
+        let addr = sock.local_addr().unwrap().to_string();
+        let net = net::NetClient::connect(&addr).unwrap();
+        app.mode = online_mode(net, None, None);
+        let mut buf = [0u8; 4096];
+        for _ in 0..2000 {
+            now += std::time::Duration::from_millis(50);
+            while let Ok((n, from)) = sock.recv_from(&mut buf) {
+                sv.handle_packet(from, &buf[..n], now);
+            }
+            sv.tick(now);
+            for (to, packet) in sv.take_outgoing() {
+                sock.send_to(&packet, to).unwrap();
+            }
+            let Mode::Online { net, .. } = &mut app.mode else {
+                unreachable!()
+            };
+            let events = net.pump_at(now);
+            if events.contains(&net::NetEvent::GamestateReady) {
+                app.gamestate_search_path().unwrap();
+                if app.starts_load() {
+                    app.begin_load().unwrap();
+                    continue;
+                }
+            }
+            let Mode::Online {
+                net,
+                phase: Phase::Loading { loader },
+                ..
+            } = &mut app.mode
+            else {
+                continue;
+            };
+            match loader.step(&events, net.download_progress(), true, now) {
+                loading::Action::Ready => return,
+                action => app.load_step("mp_x", action).unwrap(),
+            }
+        }
+        panic!("{}: the map never came to load", p.transport.short_version);
     }
 
     fn tick() -> Tick {

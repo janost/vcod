@@ -5,9 +5,9 @@
 use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
 use vcod_common::game_dir::{find_ci, main_dir, resolve_dir};
-use vcod_common::pk3::Pk3Fs;
+use vcod_common::pk3::{Pk3Fs, ServerPaks};
 
-use crate::net::pure::IwdLists;
+use crate::net::pure::iwd_checksum;
 
 /// The environment variable that names a CoD4 1.7 install.
 pub const ENV: &str = "COD4_DIR";
@@ -24,7 +24,7 @@ pub struct Install {
     /// search path under an `fs_game`.
     map: Option<String>,
     /// The joined server's iwd lists.
-    iwds: IwdLists,
+    iwds: ServerPaks,
     /// The `zone/<language>/` the install holds ([`zone_language`]).
     language: String,
 }
@@ -74,7 +74,7 @@ impl Install {
             zone,
             fs_game: None,
             map: None,
-            iwds: IwdLists::default(),
+            iwds: ServerPaks::default(),
         })
     }
 
@@ -96,7 +96,7 @@ impl Install {
 
     /// This install as a server's iwd lists narrow its search path
     /// ([`Self::open_iwds`]).
-    pub fn with_iwds(mut self, lists: &IwdLists) -> Self {
+    pub fn with_iwds(mut self, lists: &ServerPaks) -> Self {
         self.iwds = lists.clone();
         self
     }
@@ -217,7 +217,8 @@ impl Install {
     /// every iwd, but of a mod's iwd and its updated copies the server's.
     pub fn open_iwds(&self) -> Result<Pk3Fs> {
         let dirs = self.iwd_dirs();
-        Pk3Fs::open_iwd_layers_on(&dirs[0], &dirs[1..], self.iwds.as_paks())
+        let checksum = |crcs: &[u32]| iwd_checksum(crcs, 0);
+        Pk3Fs::open_iwd_layers_on(&dirs[0], &dirs[1..], &self.iwds, Some(checksum))
     }
 
     pub fn root(&self) -> &Path {

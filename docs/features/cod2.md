@@ -43,7 +43,9 @@ rects placed by their screen alignment
   returns to the menu with retail's message. Redirects and paks are
   checked as CoD1's.
 - Reads loose files beside the iwds, each directory's under its own iwds,
-  as 1.3 does on an unpure server ([cod2-iwi-iwd.md](../research/cod2-iwi-iwd.md) 1).
+  as 1.3 does ([cod2-iwi-iwd.md](../research/cod2-iwi-iwd.md) 1). On a pure
+  server (the default) it reads only the iwds the server lists and, loose,
+  only `.cfg` and `.menu` files. An updated iwd wins over its older copy.
 - Shows the server's script menus (server info, team, weapon, Esc's
   `ingame`, mute and vote) for the player to answer. `--team` and
   `--weapon` answer them on their own. They cannot touch the player

@@ -2,17 +2,14 @@
 //! (docs/research/cod2-protocol.md 11): without it the first `clc_move`
 //! drops the client with `EXE_CANNOTVALIDATEPURECLIENT`.
 
-use vcod_common::net::info_value_for_key;
+use vcod_common::net::download::checksum_list;
 pub use vcod_common::pak_checksum::{iwd_cp_command as cp_command, verify_iwd_cp as verify_cp};
 use vcod_common::pk3::Pk3Fs;
 
 /// `sv_iwds`: the unkeyed checksums of the server's non-localized iwds,
 /// `None` when the server is not pure (the list is empty or absent).
 pub fn loaded_iwds(systeminfo: &str) -> Option<Vec<i32>> {
-    let sums: Vec<i32> = info_value_for_key(systeminfo, "sv_iwds")?
-        .split_whitespace()
-        .map(|t| t.parse::<i64>().map_or(0, |n| n as i32))
-        .collect();
+    let sums = checksum_list(systeminfo, "sv_iwds");
     (!sums.is_empty()).then_some(sums)
 }
 

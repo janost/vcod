@@ -136,7 +136,7 @@ pub fn swap_fs(fs: &mut Pk3Fs, new: Pk3Fs, r: Option<&mut crate::renderer::Rende
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ServerPath {
     pub fs_game: Option<String>,
-    pub iwds: vcod_cod4::net::pure::IwdLists,
+    pub iwds: vcod_common::pk3::ServerPaks,
 }
 
 impl ServerPath {
@@ -1298,7 +1298,8 @@ mod tests {
     /// Not off the player's own iwd in the mod's directory.
     #[test]
     fn weapon_files_read_through_the_servers_iwd_list() {
-        use vcod_cod4::net::pure::{IwdLists, iwd_checksum};
+        use vcod_cod4::net::pure::iwd_checksum;
+        use vcod_common::{game::Game, pk3::ServerPaks};
         let root = tempfile::tempdir().unwrap();
         let (main, game) = (root.path().join("main"), root.path().join("mods/m"));
         for d in [&main, &game, &root.path().join("zone")] {
@@ -1314,7 +1315,7 @@ mod tests {
         let stock = write(main.join("iw_00.iwd"), "stock");
         let server = write(game.join("a.iwd"), "server");
         write(game.join("z_own.iwd"), "own");
-        let sound = |iwds: IwdLists| {
+        let sound = |iwds: ServerPaks| {
             let at = super::ServerPath {
                 fs_game: Some("mods/m".into()),
                 iwds,
@@ -1324,8 +1325,8 @@ mod tests {
             let files = vcod_cod4::weapon_file::load_overlay(src.iwds(), src.iwds(), []);
             crate::cod4_audio::weapons_from(&[], &files)["ak47_mp"].sounds["fireSound"].clone()
         };
-        assert_eq!(sound(IwdLists::default()), "own");
-        let list = IwdLists::of(&format!("\\sv_iwds\\{stock} {server}"));
+        assert_eq!(sound(ServerPaks::default()), "own");
+        let list = ServerPaks::of(&format!("\\sv_iwds\\{stock} {server}"), Game::Cod4);
         assert_eq!(sound(list), "server");
     }
 

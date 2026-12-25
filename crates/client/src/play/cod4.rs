@@ -682,9 +682,10 @@ impl Cod4Session {
     }
 
     /// None for a demo, whose server is gone: it plays off the iwds there are.
-    fn iwd_lists(&self) -> vcod_cod4::net::pure::IwdLists {
+    fn iwd_lists(&self) -> vcod_common::pk3::ServerPaks {
+        use vcod_common::{game::Game, pk3::ServerPaks};
         match self.gamestate() {
-            Some(gs) if !self.is_demo() => vcod_cod4::net::pure::IwdLists::of(&gs.text(1)),
+            Some(gs) if !self.is_demo() => ServerPaks::of(&gs.text(1), Game::Cod4),
             _ => Default::default(),
         }
     }

@@ -119,7 +119,7 @@ use winit::window::{CursorGrabMode, Window, WindowId};
 
 use vcod_common::mapworld::{self, MapWorld};
 use vcod_common::movetrace::MoveWorld;
-use vcod_common::pk3::Pk3Fs;
+use vcod_common::pk3::{Pk3Fs, ServerPaks};
 use vcod_common::{bsp, collision, mesh, model, net, pmove, props, weapon};
 
 use camera::FlyCamera;
@@ -2030,7 +2030,7 @@ fn allow_download(shell: &console::shell::Shell) -> bool {
 fn reopen_fs(
     base: &std::path::Path,
     game: Option<&std::path::Path>,
-    pure: Option<&[i32]>,
+    lists: &ServerPaks,
     fs: &mut Pk3Fs,
     shell: &console::shell::Shell,
     localized: &mut vcod_common::localize::Localized,
@@ -2041,8 +2041,8 @@ fn reopen_fs(
 ) -> Result<()> {
     use vcod_common::game::Game;
     let new = match fs.game() {
-        Game::Cod1 => Pk3Fs::open_search(base, game, pure, fs.vanilla())?,
-        Game::Cod2 => Pk3Fs::open_iwd(base, game)?,
+        Game::Cod1 => Pk3Fs::open_search(base, game, Some(lists), fs.vanilla())?,
+        Game::Cod2 => Pk3Fs::open_iwd_on(base, game, lists)?,
         Game::Cod4 => Pk3Fs::open_iwd_layers(base, &Vec::from_iter(game.map(Into::into)))?,
     };
     new.keep_fake_checksum(fs);
@@ -2254,8 +2254,8 @@ struct App {
     /// The `fs_game` the search path was last opened with, layered over `mod_dir`; it follows the
     /// cvar ([`App::fs_game_cvar`]).
     fs_game: Option<String>,
-    /// A pure server's `sv_paks`: only paks with these checksums load.
-    fs_pure: Option<Vec<i32>>,
+    /// The joined server's pak lists, which the search path is opened under.
+    fs_lists: ServerPaks,
     /// `fs_checksumFeed`: the gamestate feed of the last `FS_Restart`.
     fs_feed: i32,
     connect_addr: Option<String>,
@@ -2407,7 +2407,7 @@ impl App {
             game_dir: args.game_dir.clone(),
             mod_dir: args.mod_dir.clone(),
             fs_game: None,
-            fs_pure: None,
+            fs_lists: ServerPaks::default(),
             fs_feed: 0,
             connect_addr: args.connect.clone(),
             team: args.team.clone(),
@@ -3351,7 +3351,7 @@ impl App {
         // A Mods pick the listen server refused takes effect now
         // (`FS_Restart` on a modified `fs_game`, 0x40fd66).
         if !matches!(self.mode, Mode::Online { .. }) {
-            self.switch_fs_game(self.fs_game_cvar());
+            self.switch_fs_game(self.fs_game_cvar(), self.fs_lists.clone());
         }
         check_language(&mut self.shell, &self.fs);
         // `cl_language` is latched: a new one takes effect here
@@ -3942,11 +3942,11 @@ impl App {
         self.enter_menu(reason.as_deref().map(|r| (r, notice)));
     }
 
-    /// Off a server's pure list. `CL_Disconnect` leaves the `fs_game` cvar, so a server's mod stays
+    /// Off a server's pak lists. `CL_Disconnect` leaves the `fs_game` cvar, so a server's mod stays
     /// until a systeminfo or the Mods menu names another (docs/research/cod11-front-end.md, section
     /// 16).
     fn leave_fs_game(&mut self) {
-        self.switch_fs_game(self.fs_game_cvar());
+        self.switch_fs_game(self.fs_game_cvar(), ServerPaks::default());
     }
 
     /// `cl_avidemo`'s fixed frame step, queueing its silent shot
@@ -3995,17 +3995,15 @@ impl App {
         net::download::mod_dir(self.shell.cvar("fs_game").unwrap_or(""), &self.mod_dir)
     }
 
-    /// The search path opened again under the pure list `pure`, and all that was read off the old
-    /// one dropped or read again ([`reopen_fs`]). The fake checksum, the menus and the map are the
+    /// The search path opened again under a server's `lists`, and all that was read off the old one
+    /// dropped or read again ([`reopen_fs`]). The fake checksum, the menus and the map are the
     /// caller's.
-    fn reopen_search_path(&mut self, game: Option<String>, pure: Option<Vec<i32>>) -> Result<()> {
-        self.fs_game = game;
-        self.fs_pure = pure;
-        let (base, game) = search_dirs(&self.game_dir, &self.mod_dir, &self.fs_game);
+    fn reopen_search_path(&mut self, game: Option<String>, lists: ServerPaks) -> Result<()> {
+        let (base, game_dir) = search_dirs(&self.game_dir, &self.mod_dir, &game);
         reopen_fs(
             &base,
-            game.as_deref(),
-            self.fs_pure.as_deref(),
+            game_dir.as_deref(),
+            &lists,
             &mut self.fs,
             &self.shell,
             &mut self.localized,
@@ -4014,6 +4012,8 @@ impl App {
             &mut self.fx,
             &mut self.quick_chat,
         )?;
+        self.fs_game = game;
+        self.fs_lists = lists;
         if let Some(r) = &mut self.renderer {
             r.reopen(&self.fs);
         }
@@ -4023,17 +4023,17 @@ impl App {
         Ok(())
     }
 
-    /// Reopens the search path over `game` (no pure list) and rebuilds the front end off it.
-    /// Nothing happens when that is the search path already.
-    fn switch_fs_game(&mut self, game: Option<String>) {
-        let pure = self.fs_pure.take();
-        if self.fs_game == game && pure.is_none() {
+    /// Reopens the search path over `game` under `lists` and rebuilds the front end off it. Nothing
+    /// happens when that is the search path already.
+    fn switch_fs_game(&mut self, game: Option<String>, lists: ServerPaks) {
+        if self.fs_game == game && self.fs.reads_same_under(&lists) {
+            self.fs_lists = lists;
             return;
         }
         // `vid_restart` restarts on a modified `fs_game`; a disconnect
-        // leaving the pure list does not.
+        // leaving the lists does not.
         let restart = self.fs_game != game;
-        match self.reopen_search_path(game, None) {
+        match self.reopen_search_path(game, lists) {
             Ok(()) => {
                 if restart {
                     self.fs.restart_fake_checksum();
@@ -4100,12 +4100,12 @@ impl App {
         }
         self.vid_restart_stop_sounds();
         if !matches!(self.mode, Mode::Online { .. }) {
-            self.switch_fs_game(game);
+            self.switch_fs_game(game, self.fs_lists.clone());
             self.enter_menu(None);
             return;
         }
         if game != self.fs_game {
-            if let Err(e) = self.reopen_search_path(game, self.fs_pure.clone()) {
+            if let Err(e) = self.reopen_search_path(game, self.fs_lists.clone()) {
                 self.disconnect(Some(unopened(&e)));
                 return;
             }
@@ -5499,7 +5499,7 @@ mod tests {
             reopen_fs(
                 dir,
                 None,
-                None,
+                &ServerPaks::default(),
                 fs,
                 &console::shell::Shell::new(),
                 &mut self.localized,

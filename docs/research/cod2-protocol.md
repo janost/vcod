@@ -2023,8 +2023,8 @@ folder below the install root.
 The client hands `sv_iwds` and `sv_iwdNames` to `FS_PureServerSetLoadedIwds`
 (Mac 0x4706a, Linux 0x8065d9a), which keeps the pairs (a count mismatch is
 `iwd sum/name mismatch`) and prints `Connected to a pure server.` VERIFIED.
-That the client then reads only iwds on that list is INFERRED (1.1's lineage;
-the list is what `FS_CompareIwds` checks against).
+The client then reads only iwds on that list and the localized ones.
+VERIFIED (cod2-iwi-iwd.md 1).
 
 What the load reads that flags an iwd, against vcod's (VERIFIED live, both
 maps of 15, `cod2::wire_ab`):
