@@ -4525,13 +4525,10 @@ pub(super) mod tests {
             (0.0, -89.0, 5),
         ] {
             let (y, p) = (f32::to_radians(yaw), f32::to_radians(pitch));
-            let vp = crate::camera::view_proj_from(glam::Vec3::ZERO, y, p, 0.0, 90.0, 1.0);
-            let cam = camera_group(
-                &device,
-                &queue,
-                &camera,
-                &camera_bytes(vp, glam::Vec3::ZERO, None),
-            );
+            // off the box at the origin: the box has to follow the eye
+            let eye = glam::Vec3::splat(1.0e5);
+            let vp = crate::camera::view_proj_from(eye, y, p, 0.0, 90.0, 1.0);
+            let cam = camera_group(&device, &queue, &camera, &camera_bytes(vp, eye, None));
             let px = centre_texel(&device, &queue, |pass| {
                 pass.set_pipeline(&pipeline);
                 pass.set_bind_group(0, &cam, &[]);
