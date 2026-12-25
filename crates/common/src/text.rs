@@ -123,6 +123,104 @@ pub fn cmd_tokenize(game: Game, s: &str) -> Vec<String> {
     tokens
 }
 
+/// `src` with its `//` and `/* */` comments out, whichever opens first, as
+/// `Com_Parse` skips them (cod_lnxded 0x808170c). Newlines stay, so a scan by
+/// line still lines up.
+pub fn strip_comments(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut rest = src;
+    while let Some(i) = rest.find("//").into_iter().chain(rest.find("/*")).min() {
+        out.push_str(&rest[..i]);
+        // From the second byte, as an opening `*` may close the comment.
+        let body = &rest[i + 1..];
+        let close = if body.starts_with('/') { "\n" } else { "*/" };
+        let end = body.find(close).unwrap_or(body.len());
+        out.extend(body[..end].chars().filter(|&c| c == '\n'));
+        rest = &body[end..];
+        rest = rest.strip_prefix("*/").unwrap_or(rest);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `COM_Parse`'s tokens with the line each starts on: whitespace, `//` and
+/// `/* */` comments skipped, a quoted string one token.
+fn tokens(text: &str) -> Vec<(usize, String)> {
+    let b = text.as_bytes();
+    let mut out = Vec::new();
+    let (mut i, mut line) = (0, 0);
+    while i < b.len() {
+        let c = b[i];
+        if c == b'\n' {
+            line += 1;
+            i += 1;
+        } else if c.is_ascii_whitespace() || c < b' ' {
+            i += 1;
+        } else if b[i..].starts_with(b"//") {
+            while i < b.len() && b[i] != b'\n' {
+                i += 1;
+            }
+        } else if b[i..].starts_with(b"/*") {
+            i += 2;
+            while i < b.len() && !b[i..].starts_with(b"*/") {
+                line += usize::from(b[i] == b'\n');
+                i += 1;
+            }
+            i += 2;
+        } else if c == b'"' {
+            let start = i + 1;
+            i = start;
+            while i < b.len() && b[i] != b'"' && b[i] != b'\n' {
+                i += 1;
+            }
+            out.push((line, text[start..i.min(b.len())].to_string()));
+            i += usize::from(i < b.len() && b[i] == b'"');
+        } else {
+            let start = i;
+            while i < b.len() && b[i] > b' ' {
+                i += 1;
+            }
+            out.push((line, text[start..i].to_string()));
+        }
+    }
+    out
+}
+
+/// The cvar file loader, CoDMP.exe 0x438eb0 (`.sun`, `.shock`) and CoD2's
+/// `Com_LoadDvarsFromBuffer`: a line's first token names a cvar, the next is
+/// its value. The values in `names`' order, or the names the file left out.
+pub fn parse_named(
+    text: &str,
+    file: &str,
+    names: &[&'static str],
+) -> Result<Vec<String>, Vec<&'static str>> {
+    let mut values: Vec<Option<String>> = vec![None; names.len()];
+    let toks = tokens(text);
+    let mut i = 0;
+    while i < toks.len() {
+        let (line, name) = &toks[i];
+        let value = toks.get(i + 1).filter(|(l, _)| l == line);
+        match names.iter().position(|n| n.eq_ignore_ascii_case(name)) {
+            Some(k) => values[k] = Some(value.map_or(String::new(), |(_, v)| v.clone())),
+            None => log::warn!("unknown cvar '{name}' in file '{file}'"),
+        }
+        i += 1;
+        while i < toks.len() && toks[i].0 == *line {
+            i += 1;
+        }
+    }
+    let missing: Vec<&str> = names
+        .iter()
+        .zip(&values)
+        .filter(|(_, v)| v.is_none())
+        .map(|(n, _)| *n)
+        .collect();
+    if !missing.is_empty() {
+        return Err(missing);
+    }
+    Ok(values.into_iter().map(Option::unwrap_or_default).collect())
+}
+
 /// How many letters to insert, drop or change to get from `a` to `b`,
 /// ASCII case folded.
 pub fn edit_distance(a: &str, b: &str) -> usize {
