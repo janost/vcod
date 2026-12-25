@@ -245,11 +245,6 @@ section 8's `getorigin()`, and on the playerstate's clock: `movez(48, 2)`
 called at 11250 put the rider at z -20.675 on the 11300 snapshot (one frame
 of 24 u/s) while script read the slab at z 0.
 
-vcod: `CollisionWorld::set_model_pose` places a submodel's brushes by origin
-and angles; traces skip a posed model in the BVH and clip its moved planes
-after. `crate::game::mover` poses a mover's model at the level time each
-frame.
-
 ## 12. `G_MoverPush`: riders, pushes and a blocked mover
 
 VERIFIED, the push function `0x550f0` (`G_MoverPush` by its shape; no symbol):
@@ -406,15 +401,8 @@ VERIFIED, off the capture:
 | Verb on a moving entity | `moveto((0, 0, 0), 1)` at 42250 during the stalled descent replaced it: new `trBase` z 30 is the old trajectory at the call's level time, `trDelta` z -32 is what `getorigin()` read a frame earlier. Section 14 and "A blocked mover" tell the two apart |
 | Residual yaw | After `rotateyaw(2, 1)` and `rotateyaw(-2, 1)`, `apos.trBase` reads `-0.0` and a pushed player drifts +x 0.021 a frame: the push turns about the world origin by about 0.0005 degrees a frame |
 
-vcod: `mover::run_one` unlinks a moving mover, lists `G_MoverPush`'s box with
-`AreaTree::entities_in_box` into `Step::listed` and relinks it.
-`crate::push::push` runs on the mover's turn in the entity pass (combat doc
-14.7), after the frame's script: it keeps listed players and items in list
-order, unlinks them all, pushes and relinks each in turn (the jitter and
-keep-in-place fallback for a player, linked unsnapped at the spot), links
-them all again, and on a player that fits nowhere walks its records back,
-relinks those, leaves the rest unlinked and stalls the mover. A player listed
-after the one being pushed is out of the tree and blocks nothing, as retail.
+A player listed after the one being pushed is out of the tree and blocks
+nothing.
 
 - A player moves from `ps.origin`. VERIFIED, vcod measurement against the
   ride fixture: pushing from the truncated link origin lost retail's fraction
@@ -480,16 +468,6 @@ link each frame and the same `amove` recurs every moving frame: the ride
 capture's 0.021 a frame. Otherwise (the -10 pair's -0.00244) the first moving
 frame takes it all: `linkto_ab`'s 0.1 units at radius 2470.
 
-vcod: `mover::run_one` keeps `.angles` as `r.currentAngles`, takes the push's
-`amove` off it, snaps it (`mover::snap_angles`) and quantizes it when a
-rotate ends. The verbs start a stationary rotate from it and snap it in their
-link; a link reads it, not the trajectory. Linear trajectories evaluate as the
-x87 does, `delta * dt + base` rounded once (`Trajectory::evaluate_kept`). VERIFIED,
-vcod measurement: `ride_ab.rs`'s
-`a_rotated_brush_model_keeps_retails_quantized_angles` matches every capture
-row to the digit; the ride push and the linkto children match to 0.05 and
-0.02 with no gap.
-
 VERIFIED, the 1.5b and UO game modules: `Reached_ScriptMover` calls
 `AngleNormalize180`, `AngleNormalize360`, `AngleNormalize180` as 1.1d's does.
 VERIFIED, 1.5b's `BG_EvaluateTrajectory` stores a linear trajectory's `dt` to
@@ -524,10 +502,7 @@ VERIFIED, 1.1d `ClientThink_real`'s tail writes `ent+0x140..0x148` after its
 link (cod11-gametypes-re-bel.md 8.6). INFERRED: a playing client's `.angles`
 reads the unsnapped write after every cmd.
 
-vcod: `GameHost::link_entity_at` snaps the `angles` field of every non-client
-entity it links or unlinks; `ride_ab.rs`'s
-`every_link_snaps_angles_like_retail` matches every line of the probe. A
-client's link does not snap.
+A client's link does not snap.
 
 ### 12.3 A blocked mover
 
@@ -586,17 +561,8 @@ every snapshot, including two landing in one loop pass: logging only the newer
 lost 25 of 240 between lift and done, and a replay reads a lost snapshot's
 frame as one with no cmd.
 
-vcod: the move verbs write the start into `origin` and link
-(`builtins::mover::linked`, `mover::verb_linked`); a blocked push leaves the
-blocker unlinked. `ride_ab.rs`'s
-`a_blocked_slab_moves_on_a_frame_without_a_cmd_like_retail` replays the crush
-capture's cmds (`ProbeHold::framed`, cmd-less frames included) on a client
-that joins so its lift starts on retail's frame, and holds every frame of
-every phase, the fall after the teleport too, to two decimals. VERIFIED, vcod
-measurement 2026-10-20: all 240 frames match. In the 2026-10-20 ride capture
-(section 11) every `crush` frame had a cmd and the slab holds at 72 for all 75
-stalled samples, as on ours; `ride_ab.rs`'s wire gate matches the slab's
-trajectory with no tolerance on `trTime`.
+In the 2026-10-20 ride capture (section 11) every `crush` frame had a cmd and
+the slab holds at 72 for all 75 stalled samples.
 
 ### 12.4 The box test
 
@@ -617,12 +583,6 @@ INFERRED: Q3's `G_MoverPush` test; boxes that only touch miss. INFERRED: both
 are link boxes grown a unit a side (`SV_LinkEntity`, `Link::boxed` in
 `crates/server/src/area.rs`), so the test never drops an entity the pusher's
 brushes overlap; it only saves traces.
-
-vcod: `mover::push_boxes` keeps the moved box on `Step::moved_box`;
-`crate::push` runs the test off each listed entity's last link box between the
-ground test and the trace, players and items alike.
-`push::tests::the_box_test_drops_a_box_that_only_touches` pins the
-comparisons; forcing the test to drop everything fails `push_order_ab`.
 
 ### 12.5 The candidate trace
 
@@ -657,12 +617,6 @@ so `cod_lnxded` decides what it names:
   two unowned entities never pass each other. The pass entity's owner
   itself still clips.
 
-vcod: `push::first_named` walks under `combat::Pass`'s rule with the
-owners vcod links under the push masks, a seated client's vehicle and a
-driven UO vehicle's driver (`push::Owners`); a missile's and a turret's
-contents miss the masks. `push::tests::the_candidate_trace_passes_what_the_pass_owner_owns`
-pins it.
-
 INFERRED: a position test is named by the world when the box starts in it,
 else by the first entity in walk order whose clip contains the box; later ones
 tie at 0. A listed player sunk into the floor, or overlapped by a player the
@@ -692,17 +646,9 @@ VERIFIED, same capture: a stall on a move's last frame holds the move.
 `G_MoverTeam`'s `reached` call (0x558a0..0x558e9) follows the push and a
 blocked push returns before it, so the end is retried every frame.
 
-vcod: `push::names_pusher` is the trace:
-`CollisionWorld::world_box_position_test` (model 0's brushes against the box,
-its terrain and patches by the capsule position tests), then
-`AreaTree::trace_order` (retail's walk), with the pusher, a submodel, a world
-copy or a vehicle's collmap clipped through `pusher_box_trace` and anything
-else as its link box less the unit. A box touching another's face counts as
-inside (INFERRED, Q3's `CM_TestBoxInBrush`). It reads `ps.origin`, which
-`ClientThink_real` writes back to `r.currentOrigin` past the touch pass
-(0x405c7). `mover::run_one` keeps the plans as they stood before a frame
-retired a segment; `mover::stall` restores them and takes back the notifies
-they owed.
+A box touching another's face counts as inside (INFERRED, Q3's
+`CM_TestBoxInBrush`). The trace reads `ps.origin`, which `ClientThink_real`
+writes back to `r.currentOrigin` past the touch pass (0x405c7).
 
 INFERRED, off the listing (section 12.3) and the capture: the
 sinking is the blocked push's unlink. The player it could not place stays out
@@ -711,16 +657,9 @@ free of him for one `Pmove`, and the next cmd of either is stuck inside the
 other again. Which one sinks, and how often, depends on the order the two
 clients' packets reach the server.
 
-vcod: the packet pass clips each `Pmove` against the clients linked in the
-area tree (`Server::replay_moves`), so a player a blocked push left unlinked
-is out of every other client's move until his own cmd relinks him.
-`crates/server/tests/push_candidate_ab.rs` replays the capture: both clients
-join so their first snapshots fall on retail's, send the captured cmds on
-retail's side of each frame (`ProbeHold::framed`), one packet a cmd, ordered
-by their `w=` stamps. Every row matches: level times, slab, all three
-coordinates of every player, the street's `setOrigin` rests (section 21) and
-the stalled pairs' sinking. Clipping against every playing client instead
-keeps both pairs at -30 and fails eight rows.
+A player a blocked push left unlinked is out of every other client's move
+until his own cmd relinks him. Trap: a move clipped against every playing
+client instead keeps both pairs at -30.
 
 VERIFIED, the same recipe on retail 1.5b and UO 1.51b, 2026-10-20:
 `mp_carentan-dm-pushcand-1.5.txt` and `-uo.txt` (PROBE lines, both clients'
@@ -769,16 +708,6 @@ The push fails and the slab stalls every frame, as 1.1's stacked pair does.
 Rest spots: 1.5b stacked slot 2 (-190.04, 2449.83, -31.88), half slot 2
 (-182.08, 2430.91); UO slot 1 (-181.90, 2437.40, -32.00), slot 2 (-182.08,
 2431.90).
-
-vcod: ours stalls on the same frames for the same reason.
-`push::tests::on_15_and_uo_a_body_whose_box_is_under_the_slab_stalls_it`
-checks each fact above off both captures' rest spots: one of each pair has his
-box in the slab and his capsule clear, `try_push` with no other body linked
-finds him no spot, and the lone player is carried 8. `push_candidate_ab`
-replays both captures and draws each push's jitter from glibc `rand()` under
-the seed recovered off the `RIDE` lines (`Server::pin_stuck_rand`, player-clip
-doc 13.4). Every row matches. Before `StuckInClient` took 1.5's scan the pairs
-stayed stacked on ours and 48 rows failed.
 
 ### 12.6 `TR_SINE` and the crush arm
 
@@ -836,12 +765,8 @@ parent where it is this frame and turns the offset, held in the parent's
 frame, by the parent's axis. The capture's parent had zero angles at the link,
 so it cannot tell a parent-frame offset from a world one.
 
-vcod: the re-anchor runs on the client's turn in the entity pass, after its
-parent's (`ScriptRuntime::run_entity_pass`, `PassStop::Client`), reads
-`ScriptRuntime::link_anchor` (the mover's plan at the level time) and relinks
-the client, as `G_RunClient` (0x40660) does through `G_SetFixedLink`
-(0x406d9) and `trap_LinkEntity` (0x40713). `linkTo` stores the offset in the
-parent's frame.
+`G_RunClient` (0x40660) re-anchors through `G_SetFixedLink` (0x406d9) and
+`trap_LinkEntity` (0x40713), after the parent's turn.
 
 ## 14. The brush model on the wire, and the client's half
 
@@ -889,13 +814,6 @@ trajectory at the call's level time, the velocity is taken from
 not where the segment ran out (z -2). The first run's moveto (section 12) is
 the same rule with the slab 2 units higher.
 
-vcod: `crate::game::wire` sends a `script_brushmodel` as `eType` 8, `solid`
-`0xffffff`, `index` its `*N`, `eFlags` `0x100` while hidden, and drops it on
-`delete()`. `Movers::wire` hands the plans over advanced to the level time.
-`crate::world` culls a brush model by its inline model's bounds (a cube of
-their radius once its angles are non-zero, `SV_LinkEntity`'s `r.bmodel` arm).
-`ride_ab.rs` diffs the slab's entity per snapshot against the capture.
-
 VERIFIED, a fourth capture, 2026-10-06:
 `crates/server/tests/fixtures/movers/mp_carentan-dm-cull.txt`, from
 `client-probes/probe_cull.gsc` and a `--probe-ride` client on the attackers'
@@ -907,14 +825,6 @@ it the whole lift and dropped it the whole descent. INFERRED, off that and
 `G_MoverPush` relinking the pusher at its moved pose every moving frame
 (section 12, `0x553ae`): the snapshot cull reads the clusters of the box the
 mover was last linked with, at its trajectory at the level time.
-
-vcod evaluates an `eType` 8 entity's `pos` and `apos` at the frame's level
-time for the cull (`crate::world::entity_visible`). VERIFIED, vcod
-measurement, same probe and client against ours: the slab left the snapshot
-950 ms into the lift and came back 7100 ms into the descent, as on retail; `ride_ab.rs`'s
-`a_lifted_brush_model_leaves_and_reenters_the_snapshot_like_retail` replays
-the probe with one allied client and holds both offsets and every `PROBE f`
-origin to the capture's.
 
 ### 14.1 The client
 
@@ -938,13 +848,6 @@ INFERRED, off the ref entity at `0x3001b76d` naming the inline model: the
 renderer draws a moved brush model's own BSP surfaces, lightmap indices and
 all, so it keeps the lighting baked where it was compiled. Not read in
 `CoDMP.exe`.
-
-vcod: `entities::resolve_visual` takes a `0xffffff` entity's `index` as its
-inline model and skips one with `eFlags` `0x100`. A brush model at the zero
-pose draws with the world; one that has moved draws its own soups through the
-world's pipelines and lightmaps under a `model` matrix of its interpolated
-pose; one with no entity in the snapshot draws nowhere
-(`Renderer::set_submodels`). With no server, every one draws at spawn.
 
 VERIFIED, a census of mp_powcamp, mp_chateau, mp_depot and mp_harbor (lump 27
 against the cells' lists): no submodel soup sits in any cell's AABB tree
@@ -1071,18 +974,11 @@ INFERRED: `cg.oldTime` is the time last frame drew at, not the predicted
 view's: the turn runs to the newest cmd of last frame, which retail stamps
 with `cl.serverTime`.
 
-vcod (`play::predict::Predictor::predict`, `Replay::run`) runs the same add
-inside the replay, before the first cmd past last frame's `commandTime`,
-reached exactly, with the ground at that point, turned to last frame's
-`cg.time` (`Predictor::set_time`, fed the client's server time every frame;
-test `a_turning_mover_turns_the_predicted_yaw`). Until 2026-11-16 it turned
-to the clock its predicted origin is sampled at, which runs up to two cmds
-(16 ms) behind the newest cmd, so the turn came short by up to 16 ms of the
-mover's angular speed. vcod keeps its replay across frames and runs only new cmds,
-which on a turning ground would keep each cmd's own frame's turn; so a frame
-with a new cmd whose cached state holds or would take a turn replays from the
-snapshot, as retail does every frame. A frame with no new cmd keeps last
-frame's state and turn; retail builds a cmd every frame and never meets one.
+vcod builds no cmd on some frames and keeps its replay across frames, where
+retail replays from the snapshot every frame. So a frame with a new cmd whose
+cached state holds or would take a turn replays from the snapshot, or each cmd
+would keep its own frame's turn.
+
 INFERRED, off the `eFlags` test and section 14's wire: a `notSolid()`ed brush
 model still in the snapshot is clipped by retail's prediction, as are the four
 exploder brush models `_load.gsc` hides and `notSolid()`s (mp_depot `*1`,
@@ -1143,21 +1039,7 @@ copies the whole of `nextState` over `currentState` (`0x3002f857`). Both
 evaluations then read the new state. No distance is compared: any other
 entity lerps however far it went.
 
-vcod: `entities::lerp_pos_angles` makes the same choice on the older
-snapshot's state (`LerpFrom::current`, the reset with it), evaluates both
-states as `0x3001d090` does and carries through `SnapshotMovers::carry`.
 Section 15 measures the link itself.
-
-vcod: `vcod_common::pmove::movers::SnapshotMovers` is that solid list and
-carry. The client unlinks every submodel at map load; each prediction links
-and poses the snapshot's brush models at its `serverTime`, naming each by its
-entity so a ground trace reads it. The replay's newest origin and the drawn
-origin are carried by the ground mover, and the correction compares both
-sides carried to the old `commandTime`. `predict_ab.rs`'s
-`predictor_rides_retail_movers` predicts the ride capture's rider from each
-snapshot to the next against retail's next playerstate: exact to 0.05 through
-every carried phase, 4.3 units out through the two yaw phases, as retail's own
-prediction is.
 
 ## 15. `linkTo` on script entities
 
@@ -1769,10 +1651,6 @@ combat doc 5.2 measured clearing 250 ms after the body is made; with it the
 anim blends in over `lf+0x18` from wherever its node stood. INFERRED: a body
 seen within its first 250 ms falls; one seen later (a late joiner, a body
 coming into view) is already down.
-
-vcod: `vcod_common::animclock::ChannelClock` per channel, stepped in
-`ClientSim::commit_pose` with the level time and slot; the server's hit rig and
-tag pose read its layers.
 
 ### 15.8 The drawn body's clip
 
@@ -2450,13 +2328,6 @@ bone, and `attach` and `detachAll` (0x662bc, 0x68022) run the same pass.
 INFERRED: in `att_second` the pass looks the bone up again and finds the first
 model's.
 
-vcod: a non-client parent's tag resolves in the grafted rig of its model and
-attachments (`link::model_bone`, `hitrig::HitRigs::bone`), which also finds an
-attachment's root bone under its own name; `attach`, `detach` and `detachAll`
-run `link::model_changed`. `linkto_ab.rs`'s
-`a_tag_on_an_attached_model_takes_a_link_like_retail`: every row matches
-retail's print (next section).
-
 ### 16.5 The tag on 1.5 and UO
 
 Evidence: `probe_linkattach` with `probe_exact 1` (every vector printed as
@@ -2515,12 +2386,8 @@ print, where the normalized bind pose left 113 rows a print step off (up to
 quantized bind rotation. Its build's arithmetic is not read; on 1.1 vcod
 composes the tag with the parent in `f32` as before.
 
-vcod: `link::model_bone_stored` (CoD1 hosts), and on 1.5b and UO
-`Frame::within_stored`, `Frame::relative_to_stored` and
-`Frame::angles_stored` in the link and `run_one`. A client parent's tag
-takes the same chain (`link::client_bone_stored`). Not ported: vehicle
-seat and gun tags (`vehicle::seat::posed`) and a turret's tags
-(`turretpose`) still pose through `glam`. No exact capture covers them.
+vcod does not port this for vehicle seat and gun tags and a turret's tags,
+which still pose through `glam`. No exact capture covers them.
 
 ### 16.6 An item unlinked in mid-air
 
@@ -2553,16 +2420,6 @@ them where the unlink did. INFERRED: retail's do too, as the wire's
 per-snapshot `trTime` reads. `crate::game::item::run_flight` is the arm
 (`Ran::Nudged`); `crate::game::item::run_items` produces the same rows and
 wire.
-
-vcod: `crate::game::link::enable` is `enableLinkTo` (link bit
-`link::has_link_bit`); the touch pass never spends an enabled
-`trigger_multiple` (section 17). `linkTo` takes a turret; the record reads the
-gun's own pose, so barrel and gunner follow, and `TurretRecord::angle_set`
-keeps `apos.trType` 0 after the unlink. `link::model_changed`, from the
-`setModel` builtin on a non-client, is `G_UpdateTagInfoOfChildren`.
-`crates/server/tests/linkto_ab.rs` replays the probe: every row matches to
-0.06 (the player stood 0.04 higher on ours), the notify frames match, and the
-turret's and mid-air item's wire types and bases match per snapshot.
 
 ## 17. `Touch_Multi`'s `wait`: a free, never a gate
 
@@ -2619,15 +2476,6 @@ offsets 0 and 50 at `level.time` = offset 0, so `nextthink` is offset 100 and
 from `G_RunFrame` at 0x50955), after the frame's timed waits had read the
 trigger as defined: `G_RunFrame` calls `Scr_SetTime` (0x5070c) ahead of the
 entity loop.
-
-vcod: `crate::game::trigger::Triggers::fire` returns `Fire::Spent` for the
-touch that spends a `trigger_multiple` with `wait` not above 0 or any
-`trigger_once`; the touch pass schedules the free `SPENT_FREE_MS` out.
-`crate::game::spawn` stores 500 for a `trigger_multiple` with no `wait` key
-and -1000 for every `trigger_once`. Nothing reads `random`.
-`crates/server/tests/linkto_ab.rs` (`touch_multi_spends_a_trigger_like_retail`)
-replays the capture on the same patched lump: entity numbers, every frame's
-`isdefined` and count, and the notify frames match.
 
 ## 18. `func_bobbing` and `func_pendulum`
 
@@ -2731,19 +2579,10 @@ the master flatline still goes out and the process idles as after
 `killserver` (handshake doc, "Shutdown"). The message reaches the console with
 a 0x15 byte ahead of it.
 
-vcod: `crate::game::mover::spawn_sine` is both spawn functions plus
-`InitMover`, called from the map load and the `spawn` builtin; it links the
-entity with the model's bounds and contents -1 and gives it a mover row whose
-plans are the two trajectories. `mover::run_one` writes `origin` and the raw
-`angles` back each frame like any mover; `mover::reached` sets
-`GameHost::game_error` when a group is due at mover state 0, on the mover's
-turn or after its push. The entity pass stops there and `Server::drop_level`
-logs the error and shuts the level down with no final message. A `useBy` runs
-the mover through `Use_BinaryMover`'s legs instead, which stops a bobbing at
-the world origin (`cod11-combat.md` 5.9). A script-spawned mover's clip is a
-moving copy of the world's (section 19) that pushes like any brush model
-(section 20) and crushes what it cannot place (section 21); a map-placed one
-moves and pushes like a script brush model.
+A `useBy` runs the mover through `Use_BinaryMover`'s legs instead, which stops
+a bobbing at the world origin (`cod11-combat.md` 5.9). A script-spawned
+mover's clip is a moving copy of the world's (section 19) that pushes like any
+brush model (section 20) and crushes what it cannot place (section 21).
 
 VERIFIED, the same probe: a script-spawned entity's unwritten `spawnflags`
 reads 0, as `Scr_GetGenericField` reads an int straight off the zeroed
@@ -2786,18 +2625,6 @@ world's hit (Q3's `SV_ClipMoveToEntities` replaces only on a nearer fraction
 or allsolid). No stock map holds a brush entity without a `*N` model or with
 `*0`.
 
-vcod: `CollisionWorld::set_world_copy` holds one copy per entity (origin,
-angles, `r.contents`), clipped after the world and the posed submodels in
-every trace, the sweep turned into the copy's frame and the box kept axial
-there (Q3's approximation for a rotated box), merged by the rule above;
-`entity_num` names the copy's entity and `point_contents` reads the copies. A
-capsule's sphere offset is turned into the copy's frame for its brushes
-(section 21). `GameHost::link_entity_at` places the copy of a brush entity
-with no `*N` (or `*0`) at every link, `set_link_contents` follows
-`solid`/`notSolid`, `delete` and `free_entity` take it out, and a map load
-clears them all. `bulletTrace` returns the brush entity a trace stopped on.
-`spawnclip_ab.rs` replays the capture line for line.
-
 Section 20 measures the copy on the wire, as a pusher and in the client's
 prediction.
 
@@ -2837,12 +2664,6 @@ and nothing else writes it. INFERRED: an `index` 0 brush model draws through
 handle 0, which draws no world; vcod draws nothing for one
 (`entities::resolve_visual`).
 
-vcod: `crate::game::wire` sends a `script_brushmodel` with no `*N` with
-`index` 0, and a `func_static` (`mover::spawn_static`) as `eType` 5 like the
-sine movers. `worldcopy_ab.rs`'s
-`a_spawned_brush_entity_goes_on_the_wire_like_retail` compares both entry
-lines.
-
 ### The push
 
 VERIFIED, off the capture:
@@ -2874,21 +2695,11 @@ inside the copy's floor. And `G_TryPushingEntity`'s trace is `trap_Trace`'s box
 against brushes: with a capsule the player met the obstacle 8 units of travel
 later and jittered once where retail jittered twice.
 
-vcod: `mover::clip_step` hands a world copy's move to the push as
-`Pusher::Copy`; `CollisionWorld::pusher_box_trace` tests a body against the
-copy alone, `box_trace_except` passes through it, and `box_position_test` is
-the spot test (boxes against brushes, capsule position tests against terrain
-and patches), asked by both the player's and the item's fit. A copy whose
-entity is `notSolid` pushes nothing, as a non-solid submodel.
-`worldcopy_ab.rs`'s `a_moving_world_copy_pushes_like_retail` replays the
-capture frame for frame. VERIFIED, the capture: every landing of the pack rests
-it a fresh `G_BounceItem` lift (`docs/research/cod11-items.md` 14.2), up to
-half a unit, over a floor ours finds to the hundredth (-23.875 on the street,
-8.125 on the copy); ours cannot replay retail's `rand()`, so the gate lands the
-pack with retail's lift and holds each lift to the range. Replayed on the
-client's own cmds every frame matches to the hundredth; one 50 ms cmd a frame
-left the player 0.11 higher the frame after the first lift (a frame in the
-air), the cmd split of section 21.
+VERIFIED, the capture: every landing of the pack rests it a fresh
+`G_BounceItem` lift (`docs/research/cod11-items.md` 14.2), up to half a unit,
+over the floor (-23.875 on the street, 8.125 on the copy). One 50 ms cmd a
+frame instead of the client's own leaves the player 0.11 higher the frame
+after the first lift (vcod measurement), the cmd split of section 21.
 
 ### The client
 
@@ -2897,13 +2708,6 @@ calls syscall 0x21 with `es.index` untested, and tests no contents mask on
 that arm. INFERRED: `CM_InlineModel(0)` is the world's model, so retail's
 prediction clips an `index` 0 brush model as a copy of the whole world at its
 trajectory, whatever the mask, as the server does.
-
-vcod: `pmove::movers::SnapshotMovers` keeps an `index` 0 brush model and
-places it as a world copy (contents -1) at the prediction time.
-`predict_ab.rs`'s `predictor_rides_a_retail_world_copy` predicts the capture's
-rider from each snapshot to the next against retail's next playerstate: exact
-to 0.05 on every snapshot both stand on the copy with no jitter between (82);
-all 82 miss without the copy.
 
 Section 21 measures a turned copy and the `TR_SINE` crush.
 
@@ -2943,8 +2747,7 @@ roll reaches; against its terrain it tilts with the model. VERIFIED, section 22
 ("A rolled submodel's non-axial side"): against a rolled model's non-axial
 side the capsule sits where the mirrored offset puts it, not upright.
 
-vcod: `WorldCopy::sphere` turns the offset and `clip_brush_capsule` takes it;
-terrain and patches keep the upright one.
+Terrain and patches keep the upright offset.
 
 ### 21.2 Push
 
@@ -3094,14 +2897,6 @@ turning the origin, the margin holds 0.059 every frame and the push carries
 on. VERIFIED, vcod measurement in the `-worldcopy3` replay from retail's rest:
 ours is blocked at frame 15 and jitters (-4, +4).
 
-vcod: `CollisionWorld::clip_copy` turns `start + mid` and `end + mid` into the
-copy's frame and traces from there less `mid` (`mid` the box's centre); every
-trace against a copy goes through it, pmove's and the spot test's alike.
-`worldcopy_ab.rs`'s `a_pitched_copy_blocks_its_rider_like_retail` resyncs
-ours' player to the `PROBE g` rest before the pitch and holds the carry to
-0.0003 and the block to its frame. The jitter's fall that follows is the slide
-above.
-
 VERIFIED, vcod measurement against the crush capture: `G_MoverPush`'s
 candidate test against a world copy is a box against its brushes, as against a
 submodel (section 12). With a capsule ours listed the player under the sloped
@@ -3136,14 +2931,6 @@ VERIFIED, the capture:
   notified `trigger` with the world (1022), after the caller moved on, the
   second spawned first; the moved one's copy is gone from the next trace.
 - A second blast there and one on the street reach neither, unlinked.
-
-vcod: `spawn_static` gives spawnflags 2 or 4 `health` 9999, and either or a
-`health` key `takedamage`, marked on the mover row.
-`GameHost::blast_entities` lists a linked one with its brush model's box,
-`Blast::entity_damage` measures it by box distance (`r.bmodel`, combat doc
-14.1) with its own clip passed through by `CanDamage`'s traces, and
-`GameHost::damage_nonclient` takes the `use` arm: `"trigger"` and
-`mover::use_static`. `Static_Pain` is never reached.
 
 ### 21.7 The sine crush
 
@@ -3182,14 +2969,9 @@ skipped on that flag (`test $0x4,%esi` at `0x43952`). With the knockback's
 120 ms `pm_time` running, `PM_CheckLadderMove` returns before it drops the
 ground (`0x336f6`) and the corpse would stay at -7.78 for those cmds.
 
-vcod: `crate::push::push` returns the players a sine mover could not place
-instead of stalling it; `ScriptRuntime::push_mover` hands each `G_Damage`
-through `deliver_world_hit` before the end-of-period test, and the mover moves
-on. `deliver_world_hit` passes the callback point and direction undefined.
-Trap: a defined zero pair makes the gametype keep the knockback, and the corpse
-holds at -7.78 for one frame and sinks 0.13 on an 18 ms cmd a frame late.
-`a_sine_mover_crushes_what_it_cannot_push_like_retail` replays the capture's
-cmds (dead included) and holds every line exact.
+Trap: the callback's point and direction are undefined. A defined zero pair
+makes the gametype keep the knockback, and the corpse holds at -7.78 for one
+frame and sinks 0.13 on an 18 ms cmd a frame late.
 
 ## 22. A turned submodel is traced in its own frame
 
@@ -3231,14 +3013,6 @@ frame every row matches. The landing height after each `setOrigin` (0.125 to
 ground trace's quarter unit: the 2026-10-12 capture logged no cmds and missed
 by up to 0.25; the 2026-10-20 recapture, replayed on its cmds (section 21),
 matches every `PROBE g` row to six digits.
-
-vcod: `CollisionWorld::clip_turned_model` takes every trace against a posed
-model whose angles are not all zero: `start + mid` and `end + mid` into the
-model's frame, a box clipped axial there, a capsule through the brush arm
-`clip_brush_capsule` with sphere offset `(f.z, -l.z, u.z) * offset`, the
-normal turned back. A pose that only moved keeps the brushes' planes moved into
-the world. `worldcopy_ab.rs`'s
-`a_turned_submodel_tests_its_neighbour_like_retail` replays the capture.
 
 ### 22.1 A capsule against a pitched or rolled submodel
 
@@ -3307,15 +3081,6 @@ by up to half a thousandth. VERIFIED, vcod measurement: with the clip at
 `r.currentAngles` alone, the second capture's `slope` slid 0.0078 short from
 its second frame on ground; with the dots kept as well it matched exactly.
 
-vcod: `clip_brush_capsule` takes the axial sides' half extents off the sphere
-offset it is handed. `ModelPose::to_local` and `WorldCopy::to_local` keep each
-dot unrounded until the store. `mover::run_one` poses a brush model's clip at
-the angles `Reached_ScriptMover` writes back. `worldcopy_ab.rs`'s
-`a_capsule_lands_on_a_pitched_and_a_rolled_submodel_like_retail` (second
-capture) and `a_capsule_lands_on_a_tilted_submodel_like_retail_again` (third,
-`PROBE r` lines included) replay each with its cmds: every row matches to the
-ten-thousandth, no separate tolerance for the tilted faces.
-
 ### 22.2 A rolled submodel's non-axial side
 
 The slab above has only axial sides, which take `|sphere offset| + radius` and
@@ -3364,12 +3129,8 @@ the normal back into the world (0x8056c4d..0x8056d10) is the turn's
 transpose, not Quake III's `CreateRotationMatrix` of the negated angles;
 keeping its dots unrounded moved no row.
 
-vcod: `x87::rotation_matrix` builds the turn for a posed submodel
-(`CollisionWorld::model_pose`) and a world copy (`set_world_copy`).
-`worldcopy_ab.rs`'s
-`a_capsule_lands_on_a_rolled_submodels_non_axial_side_like_retail` replays the
-capture with its cmds; every row matches to the ten-thousandth. With `+l.z` in
-the sphere offset the poses rest 3.2, 6.2 and 3.6 units higher than retail's.
+With `+l.z` in the sphere offset the poses rest 3.2, 6.2 and 3.6 units higher
+than retail's (vcod measurement).
 
 #### 22.2.1 On 1.5b and United Offensive
 
@@ -3440,18 +3201,7 @@ INFERRED: the two differ only in a zero's sign. VERIFIED, `G_SetFixedLink`
 parent's angles (0x66577), and `StopFollowing` (0x46a28) calls `AngleVectors`
 (0x46a84).
 
-vcod: `x87::angle_vectors`, `x87::angles_to_axis` (the `vec3_origin - right`
-left) and `x87::rotation_matrix` (the negated right) are the only server-side
-turn: a posed submodel and a world copy, `push::carried`, a linked client's
-offset (`run_client_link`, the `linkTo` offset builtin),
-`link::Frame::from_pose`, the turret muzzle and rest sweep, the stored body
-frame, the damage kick, the follow stop spot and the UO vehicle code. The
-game-module callers (`pmove::aim::angles_to_axis`, `spawn::angles_to_axis`)
-take the stored rounding too. VERIFIED, vcod measurement: rounding every
-product to a float instead moves no row of `movers_ab`, `push_ab`,
-`push_candidate_ab`, `push_order_ab`, `worldcopy_ab`, `ride_ab`, `sine_ab`,
-`linkto_ab`, `turret_ab`, `scriptmodel_ab` or the vehicle gates at the 1.1 and
-UO installs. pmove's own turns are below.
+No capture tells this rounding from one that rounds every product to a float.
 
 ##### 22.2.1.2 The stack's precision
 
@@ -3471,12 +3221,6 @@ often where the two terms nearly cancel and the component lies near 0. The
 radians product, a float times a double, can part the same way; no angle in
 10^6 did. INFERRED: an `f64` sine rounded to a float can differ from the
 x87's 64-bit `fsincos` rounded to one at a like rate; not measured.
-
-vcod: `x87::F80` takes those steps at 64 bits. `angle_vectors_of_radians`
-and `radians` keep the `f64` result unless a float midpoint lies within its
-error bound, and only then take the 64-bit steps
-(`the_fast_path_agrees_with_the_f80_steps`), so the common case costs what
-it did. The sines stay `f64` ones.
 
 ##### 22.2.1.1 pmove's turns
 
@@ -3539,17 +3283,6 @@ the last bit on 6052 of the 65536 shorts
 products then agree. A roll (the lean's, the gun's tilt in the aim block) also
 parts them by the stored `sr * sp`.
 
-vcod: `x87::angle_vectors_of_radians` takes the sim's radians (the Linux
-builds' own, `cmd::apply_view`), `x87::angle_vectors_msvc` is the cgames'
-body, and `x87::angle_vectors_in` picks by `Arith`. `pmove::view_vectors`
-(`PmoveSingle`'s, through the fly, walk and ladder moves), `check_prone`, the
-UO mount probe and `aim::add_lean` turn by the move world's `Arith`, so the
-client predictor (`Arith::Msvc`) takes the cgame's rounding;
-`PlayerState::view` and `combat::muzzle_point_in` take the rules' server.
-`aim::angles_to_axis` (the aim block) and `aim::add_muzzle_bob` are the
-servers'; the client draws through `aim::angles_to_axis_msvc` and
-`aim::eye_bob`, the cgame's.
-
 VERIFIED, vcod measurement at the 1.1 and UO installs, against float products,
 Rust's `to_radians` and float sines of float radians (the lean, the prone
 sweep, the mount probe): of `predict_ab`, `moves_ab`, `moveshot_ab`,
@@ -3603,14 +3336,6 @@ on), kept on the stack on 1.1d (`fsub` then `fsts`, the stack copy used,
 0x8091a10..0x8091a28). The world trace's end point is `CM_BoxTrace`'s
 (`collision::cm_endpos`), whose delta runs between the shifted points.
 
-vcod: `CollisionWorld::trace` takes `sv_trace_endpos` when a posed model, a
-world copy or a model instance lowered the world's fraction. VERIFIED, vcod
-measurement: with it every row of both new captures and both gdb runs
-matches, and the 1.1d gates in `worldcopy_ab.rs` still match.
-`worldcopy_ab.rs`'s
-`a_capsule_lands_on_a_rolled_submodels_non_axial_side_like_retail_on_1_5` and
-`_on_uo` replay the captures.
-
 ## 23. Mover script reads: `.speed`, `.dmg`, `movegravity`, `.angles`
 
 Evidence: one capture on retail 1.1d, mp_carentan, no client, 2026-10-20:
@@ -3661,12 +3386,6 @@ x87 stack. The axis verbs and `rotatevelocity` take their delta as given.
 **`rotatevelocity`'s ramps are optional.** VERIFIED, the capture (a
 two-argument call ran) and game.mp 0x60e4d: accel and decel are read only when
 there are more than two and three arguments, as on every other verb.
-
-vcod: `builtins::mover::rotate_to` folds the target; `rotate_velocity` takes
-two arguments; `mover::run_one` writes a moving group's `prev + (eval - prev)`
-unless its segment ended that frame; the plan's `finish` stops a
-`movegravity` at the frame's evaluation; `mover::bg_evaluate` takes every
-arm through `Trajectory::evaluate_kept` (`evaluate_stored` on 1.5 and UO).
 
 **1.5b and UO.** VERIFIED, two captures off the same probe on mp_carentan,
 2026-10-20: retail 1.5b's and UO 1.51b's are identical line for line to each
@@ -3783,13 +3502,8 @@ the cruise's `cruiseEnd - accelEnd` and `1000 / trDuration` (0x630ea,
 on a running `rotatevelocity` each read straight after the call the running
 segment's value at `level.time`, a frame past the row before.
 
-vcod: `game::mover::Plan` holds the setup's fields (`Segs`);
-`Plan::start_toward` and `Plan::start_velocity` are the two setups,
-`Plan::step` the helper, one step a frame; `Trajectory::ramp_kept` and
-`ramp_stored` the ramp arms; `Ramp::check` the argument errors. VERIFIED, vcod measurement
-2026-11-14: the replay failed on the old model (segments chained at their
-own end, `rotatevelocity` scaled to `v * T`, durations rounded, overrunning
-ramps trimmed); on the port every row of the three captures matches.
+Trap: segments chained at their own end, `rotatevelocity` scaled to `v * T`,
+rounded durations and trimmed ramps each miss rows of the captures.
 
 
 ## 25. Team slaves
@@ -3825,11 +3539,6 @@ marks every later member of a `teamname` a slave, `flags & 4` (1.1d
   master's `G_MoverTeam` moves a slave only by the slave's own
   trajectory, which script cannot set, so its part is a zero move; only a
   `func_door` team (`MatchTeam`, `Think_MatchTeam`) gives slaves one.
-
-vcod: the verbs return on a slave after their class gate
-(`builtins::mover::slave`), and the entity pass skips a slave `script_*`
-entity or mover, its think included (`game::teams::idle_slave`).
-`game::teams_ab` holds both to the three captures.
 
 The slave unlink of `G_RunMover`'s arm and the door family are section
 26's.

@@ -1118,17 +1118,8 @@ view out and back, UO's `hipSpreadTurnAdd` opened the cone, and the
 first sample of the new UO `advance` read 172.12 where retail's read
 0.00 (VERIFIED, gate).
 
-**As implemented.** `crates/common/src/pmove/weapon.rs` carries all of the
-above: `update_ads_flag` the flag, `ads_pm_flags` the `0x20`/`0x80` pair for
-the wire, `advance_ads` the ramp, and `fire` the `adsFire` `weaponDelay`
-override. Three divergences, each deliberate. `pm_flags 0x400` is not
-modelled, since it is unnamed (section 10). The dead clear lives in
-`pmove::dead_move` rather than in the flag update, because no pmove step runs
-for a dead player at all, which leaves the fraction frozen where the death
-found it rather than ramping it down. And `pml.groundPlane` is read as
-`ps.on_ground`, the nearest thing vcod's mover carries. `advance_ads` runs first in `pm_weapon`, ahead of
-the grenade and the timers, as 0x39143 does, so the reload window and the
-`adsFire` force read the timers the frame starts with.
+vcod runs no pmove step for a dead player, so the fraction stays where the
+death found it instead of ramping down.
 
 #### The prone move key
 
@@ -1170,12 +1161,6 @@ call at 0x2808f, UO 0x2d67b with its call at 0x2d72c).
   the deploy driver's breakdown again, its `LMG_BREAKDOWN` restarting the
   torso), and a press 100 ms into the binoculars' raise takes state 12
   to 13.
-
-vcod: `weapon::prone_move_key` from `cmd::player_step`, ahead of the view
-and of `pmove`, reading `PlayerState::last_cmd_moves` (the raw previous
-cmd, as `last_cmd_ads`). `moves_ab` replays all four captures; before the
-port the 1.1d one missed 10 fields (the sight, the origin, the weapon
-state and timers) on 1 to 3 snapshots each, and UO's lmg one 10 fields.
 
 ---
 
@@ -1317,18 +1302,8 @@ clauses. VERIFIED, live since: the both capture (cod11-movers.md 15.8)
 covers the first and the jump captures (15.8.2) the second, on 1.1d, 1.5b
 and UO.
 
-**As implemented.** `pmove::weapon`'s `pullback`, `grenade_hold`,
-`melee_check` and `melee_finish`, with the two-arm `pickup` and the short
-`putaway` branch beside them, and `spectate.rs::play_event` for the two
-paragraphs above it, whose landing branch clears the torso of the selection
-before it plays it. `ClientSim::update_anims` runs after each cmd's move
-(`cod1_think.rs`, `client_think`) in 1.1d's order on all three builds; the
-1.5b and UO order is not modelled, and no capture separates them. `crates/server/tests/playerstate_combat_ab.rs`'s
-`the_grenade_and_melee_channels_match_retail_on_mp_carentan` replays the
-whole capture, from the spot the capture's own header
-records: where a blast lands, and so who it hurts, is the map's business.
-Every capture's `legsAnim` is compared sample for sample, the toggle
-included (`legs_misses`).
+vcod runs `ClientSim::update_anims` in 1.1d's order, after each cmd's move, on
+all three builds. No capture separates 1.5b's and UO's order.
 
 ## 2. `Bullet_Fire_Extended`: spread, the trace, and what a bullet does
 
@@ -1369,8 +1344,7 @@ the same `G_AddLean` call (`0x6958f`) and the same three truncations
 (`0x6959e`, `0x695c6`, `0x695ee`). INFERRED, off the addresses: the same
 order.
 
-**As implemented.** `combat::muzzle_point`, shared by the shot, the swing and
-the throw (11.3), truncates the leaned eye per component.
+`combat::muzzle_point` ports it for the shot, the swing and the throw (11.3).
 
 **Measured, the leaned muzzle.** `mp_carentan-tdm-lean.txt` (`--save-lean`,
 1.1d, axis, `kar98k_sniper_mp`): seven scoped shots standing
@@ -1664,14 +1638,7 @@ called only from the crosshair at `0x30016be6` with the time off
 being `cg.snap` (`cod11-sound-system.md` section 3), so the crosshair reads
 the leg against the snapshot the client interpolates from.
 
-**As implemented.** `pmove::weapon::hip_spread_min` ports the function over
-a `SpreadStance` (the three flags, the eye and the leg, timed against the
-caller's clock), reusing the leg-length pick `pmove::view_height_adjust`
-runs on. The server takes the stance at the cmd that raised the shot,
-against the tick's clock, and `spread_deg` reads it; the crosshair reads
-the predicted playerstate, or the snapshot's fields when not predicting,
-against the serverTime of the snapshot the render clock interpolates from.
-No committed capture separates it: none records a shot's impact beside a
+No capture separates the two arms: none records a shot's impact beside a
 stance change.
 
 `PM_AdjustAimSpreadScale` `0x385e8` (dll `0x30011050`) is what moves
@@ -1795,12 +1762,6 @@ body's cone open where the move term alone would leave it a frame short.
 VERIFIED, vcod measurement (`moves_ab.rs`): the one
 `aimSpreadScale` miss of each moves capture, the prone press while running,
 closes with it (`pmove::weapon::open_cone_on_prone_move`).
-
-**As implemented.** `pmove::weapon::adjust_aim_spread_scale`, called first of
-all in `pmove` so it keeps retail's position ahead of the view update and the
-flags. The turn term is written as the product the divide and the multiply
-reduce to, which is the same number and does not divide by a zero-length
-frame. A weapon index with no file behind it takes the `decay == 0` arm.
 
 ### 2.2 The cone
 
@@ -2060,22 +2021,9 @@ a world 174 behind the target in the hit's own snapshot beside the flesh copy,
 the first at (1925 -413 -119) behind a flesh hit at (1122 -376 -91). The turret
 capture shows the same behind its target (`cod11-turrets.md` 12.5).
 
-**As implemented.** `combat::Bullet` (`crates/server/src/game/combat.rs`)
-holds the recursion's arguments and `Bullet::leg` runs one call of at most 13:
-a player hit becomes a hit at the leg's damage through its multiplier, and a
-`rifleBullet` round goes on from the hit point along the same line with that
-player passed and the damage halved, and any round goes on past glass from
-the nudged point, until a leg meets any other surface (its impact), nothing,
-or a halving to 0.
-VERIFIED, the same probe run against ours (`vcod-server mp_carentan
---gametype-script .../probe_passthru.gsc --set probe_teleport=1`): at 39550
-the front player took 67 at `head` and the back one 33 at `head` in one frame,
-with a world 174 behind them; the turret gate's two world impacts behind its
-target read retail's (1248 1308) and (1248 1312) to the unit
-(`cod11-turrets.md` 13). VERIFIED, retail's 33600 frame: the flesh 174s
-took entities 176 and 178 and the wall 174 took 180, so a leg's callback
-(and the flesh copy `finishPlayerDamage` raises) runs before the next leg is
-traced.
+VERIFIED, retail's 33600 frame: the flesh 174s took entities 176 and 178 and
+the wall 174 took 180, so a leg's callback (and the flesh copy
+`finishPlayerDamage` raises) runs before the next leg is traced.
 
 A leg returns what it did as an ordered list of impacts and hits, and the
 server applies it before it asks for the next leg: an impact goes on the
@@ -2126,24 +2074,11 @@ INFERRED: a pane passes rounds and stays.
 The contents word of a hit on a brush entity is the entity's `r.contents`,
 -1 for a door: a round passes every door (cod11-movers.md 26.9).
 
-vcod follows step 3: `CollisionWorld::shot_contents` reads the contents word
-off the prim a trace stopped on (a submodel's off its entity's link), glass brushes (contents 0x10 without SOLID)
-enter the clip, and `Bullet::leg` goes on past one from the nudged point.
-VERIFIED, the same probe against ours: the target took 180 at `head` and 107
-at `torso_upper` through the pane, the pane's 173 numbered below the flesh
-one. Traces report the struck side's surface flags (a brush-material read
-gives the pane `surfType` 9 where retail's caulk face reads 0). VERIFIED,
-vcod, the probe rerun in process after the per-side change
-(`tests/combat.rs`, `a_round_through_the_depot_pane_hits_like_retail`):
-eight level taps from the shooter's spot each put a 173 on the pane's face
-at x -763 with `surfType` 0; the three that reached the target hit `head`
-for 180, `iDFlags` 0, `MOD_PISTOL_BULLET`, as retail's log reads, the flesh
-173 numbered above the pane's in the same snapshot. One difference remains: a round meeting glass at
-under 0.125 of its normal is not nudged, so each later leg starts where the
-last stopped and meets the pane again at fraction 0 until the depth runs out:
-13 impacts on the pane and nothing behind it. INFERRED from step 3 and Q3's
-`CM_TraceThroughBrush`, whose `SURFACE_CLIP_EPSILON` leaves `endpos` 0.125 in
-front of the plane; no capture has a grazing shot.
+INFERRED from step 3 and Q3's `CM_TraceThroughBrush`, whose
+`SURFACE_CLIP_EPSILON` leaves `endpos` 0.125 in front of the plane: a round
+that meets glass at under 0.125 of its normal is not nudged, so each later leg
+meets the pane again at fraction 0 until the depth runs out, 13 impacts on the
+pane and nothing behind it. No capture has a grazing shot.
 
 **Damage does not fall off with distance.** VERIFIED: nothing in
 `Bullet_Fire_Extended`, `Bullet_Fire` or `FireWeapon` reads the trace fraction
@@ -2194,15 +2129,11 @@ without gdb read 1375 too, so that run's shooter stood off (1368, 2608) by
 a fraction (INFERRED, off the muzzle's truncated origin). Ours matches the
 new capture exactly; `FLOOR_POS_GAP` is gone.
 
-**As implemented.** `melee_fire` (`crates/server/src/game/combat.rs`) shares
-`trace_attack` with `bullet_fire`, so the two cannot disagree about a
-player's box or its bones. Two divergences, both deliberate. The hit event's
-`eventParm` is `DirToByte(-forward)`: the bone trace answers no surface
-normal where retail's returns the bone's own, and 1.14's capture reads 115
-for a hit against a forward of +y, which is that swing reversed and tilted.
-And both events go to every client rather than to the PVS, since `TempEntity`
-carries no scope between the two and a 64-unit reach puts every witness in
-the PVS anyway.
+vcod differs in two places on purpose. Its hit event's `eventParm` is
+`DirToByte(-forward)`, since its bone trace answers no surface normal; 1.14's
+capture reads 115 for a hit against a forward of +y, which is that swing
+reversed and tilted. And both events go to every client, not to the PVS: a
+64-unit reach puts every witness in the PVS anyway.
 
 ### 2.6 `Bullet_Endpos`
 
@@ -2264,12 +2195,6 @@ dedicated server `trap_SurfaceTypeToName` lands in the null renderer's
 stub, which returns `"default"` whatever it is asked (`cod_lnxded`
 0x806dbc8, VERIFIED decompile; INFERRED that the trap reaches it, off the
 capture).
-
-vcod: the builtin writes the five keys, with the miss arm's `normal` and
-`"none"` as above and a hit's `surfacetype` `"default"`. With
-`hitCharacters` a living body whose bones the segment scores stops it
-(section 3) and names its entity; on United Offensive a vehicle's posed
-hull stops it too (`coduo-vehicles.md` 13).
 
 VERIFIED: `SP_script_model` (`0x60ff4`) writes `r.contents` (`ent+0x118`)
 0x2080 (`0x61010`), ORs 4 into `r.svFlags` (`ent+0xf4`, `0x61020`) and calls
@@ -2343,18 +2268,8 @@ into `svFlags` (`+0xf8`, `0x705ea`) and writes 0x2080 into `contents`
 (`+0x120`, `0x705f6`), so the same holds there, except that UO's
 `setTakeDamage` gives a script model `takedamage` (`coduo-diff.md` 22).
 
-vcod: the `bulletTrace` builtin, every bullet, swing, turret round, UO
-artillery aim and missile step clip every live `script_model` whose xmodel
-has collision, loaded once per model name, with the segment moved into the
-entity's frame (`GameHost::shot_models`), beside a United Offensive
-vehicle's hull, the same xmodel arm walking each collision surface in its
-posed bone's frame (`coduo-vehicles.md` 13). `CanDamage` clips the same
-set (14.4). A round on a script model draws its impact and ends; it runs
-`G_Damage` only on a UO model `setTakeDamage` armed. A swing's miss names
-the model as `otherEntityNum`. A deleted model leaves the set at once,
-with its unlink (`game.mp.i386.so` 0x5da81; the slot's reuse waits), not
-when the slot frees. `scriptmodel_ab` replays both
-probe parts (the trace on 1.1d and UO, the rounds on UO).
+A deleted model leaves the set at once, with its unlink (`game.mp.i386.so`
+0x5da81; the slot's reuse waits), not when the slot frees.
 
 **The whole-model bounds reject.** VERIFIED, decompile: the bounds the
 entity clip tests come from the DObj's first model (DObj `+0x1c`), whose
@@ -2388,13 +2303,6 @@ inside the cube). No trace stops on `cow_dead2` at any yaw. The three
 servers log the same rows; 1.5b and UO match each other to the digit and
 1.1d one fraction in its last digit.
 
-vcod: `PlacedModel::bounds` holds the descriptor's bounds
-(`GameHost::model_bounds_of`, the cache the area tree links a script model
-with) for a script model and a UO vehicle, and `PlacedModel::clip` runs
-`collision::segment_misses_box` on them about the origin before any
-triangle. `model_bounds_ab` replays the probe on 1.1d, 1.5b and UO, every
-row to 1e-5.
-
 The client has no counterpart. VERIFIED, `cgame_mp_x86.dll` 1.1:
 `CG_ClipMoveToEntities` (0x30028df0) has two callers, the point trace
 (0x30029040, syscall 0x26) and the capsule trace (0x300290b0, syscall 0x28),
@@ -2424,11 +2332,6 @@ wall (12.4), and goes off at its rest 3.5 s on. With a barrel stood 32
 units from a resting frag, between it and both players (at 96 and about
 190 units), the blast reaches neither; the same frag in the open hits the
 two for 88 and 7.
-
-vcod: `scriptmodel_ab` replays all three on ours. The rounds and the
-shelter matched as they stood; the barrel bounce matches every frame to
-0.01. The second throw in the grenade part, the barrel gone, struck the
-player behind, which is what 12.4's "The bounce off a player" is about.
 
 VERIFIED, retail `bulletTrace` along the same segments on 1.1d and 1.5b
 (`client-probes/probe_patchseams`): the two servers stop a
@@ -2497,17 +2400,6 @@ Panzer's rear plates at 0.249905 and 0.281139 (at once: 0.136806 and
 The two controls a model (one surface in the way) and every segment with
 the model deleted (the world alone, fraction 1) agree on all three.
 
-vcod: `props::bind_collision_surfs` gives a script model's triangles their
-surfaces at the bind of their bones, and `PlacedModel::clip` runs
-`collision::clip_model_surfs` on them, the clip a posed UO vehicle takes,
-for `bulletTrace`, rounds, swings, missiles and `CanDamage` alike.
-`scriptmodel_ab::a_script_model_clips_surface_by_surface{,_on_15,_on_uo}`
-replay the part, each fraction within 5e-4 and each hit's normal and
-position within 0.015; ours read 0.115893 on the Kübelwagen's segment 2
-before. The surface bounds are the stored ones as the loader grows them
-(`xmodel-v14-format.md` 2.1). The static models (`misc_model`) take the
-same `0x80c203c`, and vcod walks them the same way (2.7.2).
-
 ### 2.7.2 A static model's surfaces
 
 VERIFIED (the instructions), 1.1d `cod_lnxded`: the static model clip
@@ -2562,22 +2454,11 @@ thousandth of a square unit, stops the round at 0.432496 where a clip that
 drops such triangles reads 0.659788. The controls, drops onto a boxcar, a
 flatcar, the truck and a staff car, agree either way.
 
-vcod: `props::Placed::static_models` keeps each model's surfaces once, in
-its frame at the bind of their bones (`bind_collision_surfs`), and each
-placement is one BVH prim (`Prim::Static`) in a subtree the world's walk
-never enters. `CollisionWorld::clip_statics` runs after the world's walk
-and before the entities: each placement the segment reaches, nearest
-first, takes it through the inverse of its scaled axis and walks its
-surfaces through `clip_model_surfs`' gate, and a hit's normal goes back
-through the inverse's transpose. `miscmodel_ab` replays the probe on 1.1d,
-1.5b and UO, each fraction within 2e-5. Two orders differ from retail's,
-neither measured: the placements come in the BVH's order, not the static
-tree's, which only a hit within one placement's back-off of another's
-could tell; and the pass starts from the fraction the world's walk leaves,
-which is a spawn-placed submodel's where one is nearer than the world,
-where retail's starts from the world's. CoD2 keeps a clip of each placed
-triangle on its own (`StaticModels::loose`): its static walk is not
-read.
+vcod's order differs from retail's in two ways, neither measured: the
+placements come in its BVH's order, not the static tree's, and the pass starts
+from the fraction left by the world and its spawn-placed submodels, not the
+world's alone. CoD2's static walk is not read; vcod clips each placed triangle
+on its own there (`StaticModels::loose`).
 
 ---
 
@@ -2814,14 +2695,6 @@ sequence apart from addresses and struct offsets in each pair:
   `-spawn` capture's wound, whose script logs no point. No fixture shows
   the difference.
 
-vcod: `bonetrace::bone_trace_in` under `Arith::Stored` (the frame, the
-matrix, the slab), `DobjStamps::axis_stored` (`x87::angles_to_axis` of
-the player's `r.currentAngles`),
-`combat::trace_point` for a round, a swing, a missile and a
-`bulletTrace` that stops on a body. The
-bone's quaternion and origin come from the engine's own pose (next
-section).
-
 VERIFIED, vcod measurement (`scriptmodel_ab`, the prone captures): before
 the port a frag's first strike on a prone body on mp_carentan landed 4
 float steps off retail's z on both 1.5b captures and on UO
@@ -2962,13 +2835,11 @@ quaternion and origin.
   node holds `pb_stand_alert` (anim 122, tree node 60 in vcod's parse of
   `animtrees/multiplayer.atr`) at weight 1 and `pb_combatrun_forward_loop`
   (anim 94, node 92) at 0.001.
-- vcod measurement, the walk's order: summed stand_alert first, 34 of the
-  kill's records sit a float step off retail's; run first, all match. So
-  a node's children are walked in anim index order, not in the atr's.
+- A node's children are walked in anim index order, not in the atr's (vcod
+  measurement): summed stand_alert first, 34 of the kill's records sit a float
+  step off retail's; run first, all match.
 - VERIFIED, 1.5b: a log of the sampler's calls (1.5b 0x80c47de) on its
   own knockback kill takes the run before the idle.
-- vcod measurement: vcod's stored walk in that order gives every record
-  of that 1.5b dump, and its stored build every matrix (`skel11_ab`).
 - VERIFIED, the build (0x80c337c): the first pass composes each
   quaternion, its record times its parent's or for a control bone the
   other way, each component's four products and three sums on the stack
@@ -2990,16 +2861,6 @@ quaternion and origin.
   (0x80c4ad0..0x80c4bce) keeps `(p - plane) * sign`, `d1 - d2`, each `d1
   / (d1 - d2)` and both bounds, the exit starting at the stored fraction,
   and rounds the entry once into the result (0x80c4c4f).
-
-vcod: `skeleton::build_kept` (the build), `PoseBuffer::new_in` with
-`Arith::Kept` (the sampler and walk), `animclock::Play::kept`,
-`playerpose::layer_clips` (the anim index order), and
-`bonetrace::bone_trace_in` under `Arith::Kept` with `into_frame_kept`.
-`skel11_ab` holds the records of five calls off their clips' times and
-weights and the build off retail's records, every word, and 1.5b's
-stored walk and build on its kill. VERIFIED, vcod measurement: with them
-`turret_ab`'s 1.1d `-hitgrid` knockback kill and both hits of
-`-hitbody2` are retail's bits (cod11-turrets.md 13.6).
 
 #### 3.1.4 The clip's float time
 
@@ -3051,13 +2912,8 @@ every run, and the owner test is what keeps it away. vcod's one step per
 frame is retail's for a player. Open: an entity whose DObj names an
 owner (`G_DObjUpdate` passes `G_GetGameId`) does split.
 
-vcod: `animclock::Play` keeps the node time beside the seconds, stepped
-in whole 50 ms frames with the sum in `f64` and stored as `f32`
-(`Play::step`), `Layer::time` hands it out, and the server's pose on all
-three servers samples at `time * numframes` (`PoseInputs::node_time`).
-A clip under a node with children (whose frequency the clock does not
-hold) stays on the seconds. 1.1d steps the same way with its wrap kept
-(next section, "The pose on 1.1").
+In vcod a clip under a node with children stays on the seconds: its clock does
+not hold that node's frequency.
 
 A leaf under a plain node keeps its own time. VERIFIED, UO
 `coduo_lnxded` 0x80bd884: a node with children whose flags (`+0xc`) carry
@@ -3084,23 +2940,12 @@ arm). The UO seats' groups (`vehicleJeepDriverIdle` and kin) are
 included, are sync (VERIFIED, `animtrees/multiplayer.atr` in
 `pakuo00.pk3`).
 
-vcod: `PlayerAnims::leaf_motion` holds the frequency of each leaf under
-a plain `complete` group, `playerpose::SeatRamp` starts a
-`animclock::LeafTime` at 0 for a leaf set from no weight and keeps it
-while the leaf keeps weight, and the server's 1.5 and UO pose samples a
-seat leaf at it (`PoseInputs::leaf_times`). A sync group's leaves sample
-the group's own time: an MG42 gunner's at the weighted mean frequency
-(cod11-turrets.md 13.9); the tank gunner's seat stays on the seconds. VERIFIED,
-vcod measurement: `vehicle_ab`'s jeep driver bones move by
-at most 0.01 on 8 of 2170 samples, and no UO vehicle or turret gate
-changes: every stock seat leaf is a single frame (`c_mp_jeep_driver_turnL`,
-`_turnR`, `c_mp_jeep_gunner_idle`, the MG42 aim leaves), a two-frame clip
-that clamps on its first step (`c_mp_jeep_driver_idle`) or
-`c_mp_jeep_driver_drivingA` (30 frames, looping), whose node the legs
-clock already started at 0 when the leaf was allocated.
-VERIFIED, vcod measurement: `pronepose_ab`'s 1.5b mp_brecourt rays, the
-origin and the eight marks are retail's bits; the 1.5b mp_carentan prone rest stays one step off, as it was
-on seconds (next section).
+Every stock seat leaf is a single frame (`c_mp_jeep_driver_turnL`, `_turnR`,
+`c_mp_jeep_gunner_idle`, the MG42 aim leaves), a two-frame clip that clamps on
+its first step (`c_mp_jeep_driver_idle`) or `c_mp_jeep_driver_drivingA` (30
+frames, looping), whose node starts at 0 with the legs clock. A sync group's
+leaves sample the group's own time: an MG42 gunner's at the weighted mean
+frequency (cod11-turrets.md 13.9).
 
 #### 3.1.5 The setter on a weighted node
 
@@ -3139,11 +2984,6 @@ So on 1.5b and UO a legs anim whose node still has weight (a clip
 blending out and set again, or the same anim re-toggled) keeps playing
 from its own time. A still clip there gets no phase in either case. A
 weighted torso node restarts at 0, even for a movement clip.
-
-vcod: `animclock::ChannelClock::set` under the windowed (1.5/UO) setter
-keeps a fading clip's `Play` when the legs, or a fresh corpse's death,
-take it back. A torso one restarts at 0, and only a node no fading entry
-holds gets the phase (`a_weighted_node_keeps_its_time_on_15`).
 
 The two channels never share a node on stock content. VERIFIED,
 `BG_PlayAnim` (1.1d game.mp 0x2c338, UO 0x1bfb9): a `both` line writes
@@ -3303,16 +3143,10 @@ so a headless probe cannot see it.
 
 ### 3.4 As implemented
 
-vcod runs the same trace. `vcod_common::bonetrace::bone_trace` walks the posed
-skeleton's per-bone boxes in each bone's own frame and ranks candidates by the
-weapon's priority map, with `bestPriority` starting at 2, ties going to the
-nearer hit and a start-solid returning at once;
-`crates/server/src/game/combat.rs` picks `riflePriorityMap` or
-`bulletPriorityMap` off `rifleBullet`, keeps the link box as the broad phase
-only, and takes the first candidate whose bones the segment actually scores.
-1.5b's and UO's trace stores every float variable where 1.1d's keeps
-them; vcod's trace keeps them on every patch. The stores move an entry
-by about 3e-5 units (`cod11-turrets.md` 13.5).
+`vcod_common::bonetrace::bone_trace` ports the trace;
+`crates/server/src/game/combat.rs` picks the priority map off `rifleBullet`.
+1.5b's and UO's trace stores every float variable where 1.1d's keeps them,
+which moves an entry by about 3e-5 units (`cod11-turrets.md` 13.5).
 
 The victim is posed per shot, not per frame, through
 `playerpose::pose_player` (`crates/server/src/game/combat.rs`) over the same
@@ -3789,16 +3623,6 @@ zeroes the trajectory's delta and stores them into `r.currentAngles`
 (`+0x140..0x148`). INFERRED: a script write of a player's `angles` turns
 the traced body until his next cmd as `setPlayerAngles` does.
 
-vcod: a CoD1 player's `r.currentAngles` live in his
-`combat::DobjStamps`, which his script `angles` field reads and writes
-(`GameHost::get_field`, `write_field`): the cmd's `set_client_yaw`, the
-spawn, `setPlayerAngles`, a turret mount and a script write all land
-there, and every trace and tag poses the body in `DobjStamps::frame` (all
-three angles; `HitBody` carries no turn of its own). VERIFIED,
-vcod measurement: every grid cell of the six captures sits within 0.0001
-median of retail's, and with the read order every round of the `-turn`
-captures matches, with no gap.
-
 **One ease a build.** VERIFIED, game.mp.uo (coduo-vehicles.md 13.7, "The
 glide back"): each skeleton build that finds a bone unbuilt under the
 current stamp runs the controller hook, which steps every control 18
@@ -4027,12 +3851,6 @@ float step off retail's in each component; with the two builds' rounding
 every `turret_ab` capture's target velocity is retail's to the bit on all
 three servers.
 
-**As implemented.** `finishPlayerDamage` normalizes `vDir` with
-`x87::normalize` on 1.1 and `x87::normalize2_stored` on 1.5 and UO;
-`ClientSim::take_damage` (`crates/server/src/spectate.rs`) adds the velocity
-and starts the timer; what the timer does in pmove is 16.1's last
-paragraph.
-
 **Impact feedback**, `0x43a5b` onward. VERIFIED: the offsets, immediates,
 event numbers and call targets named in the list below. INFERRED: the
 ordering, and every "with", "when" and "otherwise" in it, which are branch
@@ -4074,12 +3892,6 @@ in the victim's. INFERRED from the callback being the only site: a hit the
 gametype's `Callback_PlayerDamage` refuses before calling
 `finishPlayerDamage`, a teammate's with friendly fire off, raises no impact
 at all, since `Bullet_Fire_Extended` raises none on a client (2.4 step 2).
-
-**As implemented.** `finish_player_damage`
-(`crates/server/src/game/builtins/combat.rs`) raises the pair through
-`combat::flesh_impacts` on a `weaponType bullet` weapon, and `bullet_fire`
-raises no impact on a player.
-`self->flags & 1` is not modelled.
 
 **Health, and the order**, `0x43b7e` onward. VERIFIED: the offsets,
 immediates, event numbers and call targets named in the list below.
@@ -4262,13 +4074,7 @@ of `sessionState` against 3, 2 and 1 pick the arm, and only the 1 arm
 stores 6 (7 linked) with the same `svFlags` and `takedamage` writes, so UO
 keeps a playing suicide at `pm_type` 0 too. VERIFIED live on UO since (below).
 
-vcod: the end frame keys the dead arm on the session, not the health
-(`ClientSim::session`, set in the end-frame loop;
-`a_suicide_that_stays_playing_keeps_pm_type_0`,
-`crates/server/tests/suicide_playing.rs`): only
-`playing` keeps the body on the wire with contents, `dead` alone writes
-`pm_type` 6, and a sim no script client backs keeps the health rule. The
-death's own relink as a corpse (step 13) clears `solid` until the body's
+The death's own relink as a corpse (step 13) clears `solid` until the body's
 next link, so the suicide's frame goes out with `solid` 0.
 
 VERIFIED live, 2026-11-14, `probe_suicide` with `probe_suicide_near 1`
@@ -4419,28 +4225,10 @@ subsequent death reuses its slot, which is the eight-body behaviour the
 project already observed live (`docs/dev/traps.md`, "Combat and items", "The
 body queue is eight entities").
 
-**As implemented** (`crates/server/src/game/bodies.rs` and the `cloneplayer`
-builtin in `crates/server/src/game/builtins/client.rs`). The clone is written
-onto an empty entity state rather than a copy of the player's, and it carries
-the table's `eType`, `clientNum`, `legsAnim`, `torsoAnim`, `eFlags` (the
-entity's word less `EF_DEAD` and `EF_ADS`, which is `ps->eFlags`) with the
-slot's toggled bit 8 and the `0x800` marker, `groundEntityNum`, `pos.trType`,
-`pos.trTime`, `pos.trBase`, `pos.trDelta` and `apos.trBase`, and is then
-settled in place the way 5.3 describes, since there is no per-frame item
-physics to settle it a frame later. The 250 ms think that clears `0x800` runs
-in `ScriptRuntime::run_frame`, beside the object table's own thinks. What is
-left out of the settle is the ground-plane re-orientation and the NODROP
-free.
-
-Where the state comes from is a two-step arrangement retail does not need.
-A builtin cannot reach a client's sim, so `Server::replay_moves` mirrors each
-player's entity state onto `HostClient::entity_state` before the script
-frame, and `cloneplayer` copies the slot's entry. That copy is one step stale
-by construction: the gametype clones the player before the death animation is
-raised. So the queue records which client each body was born from, and
-`Server::snapshots_begin` re-reads a body born this frame from that client's
-sim once, at the snapshot build, after the frame's sim ops have been applied.
-A body born on an earlier frame is never re-read.
+Trap: vcod's `cloneplayer` copies a mirror of the player's entity state that is
+one step stale, since the gametype clones him before the death animation is
+raised. `Server::snapshots_begin` re-reads a body born this frame from his sim
+once, at the snapshot build.
 
 **The corpse as a script entity.** VERIFIED, `game.mp.i386.so`:
 `cloneplayer` (0x4450c) ends in `GScr_AddEntity(body)` (0x446d1), so the
@@ -4466,34 +4254,24 @@ carried `eventSequence` 1, `eFlags` 0x818 and yaw 90 on both, its ring
 `[172, 0, 0, 0]` parm 4 on 1.5b and `[177, 0, 0, 0]` parm 70 on UO, in
 the wire's own numbering.
 
-Ours: `cloneplayer` returns `ObjectTable::spawn_body`'s entity at the body's
-number; the snapshot build writes that entity's ring into the queue's state
-(`ScriptRuntime::body_entities`), `playSound` on it broadcasts it as on any
-entity, and a `delete` frees the queue's slot (`BodyQueue::free`).
-`dyingpose_ab::a_sound_played_on_a_corpse_rides_its_ring` compares the ring,
-`eFlags` and yaw with the capture's.
-
-**As implemented**, `dropItem` (same file). VERIFIED that retail's
-`PlayerCmd_dropItem` (`.so` 0x43684) resolves the name through
-`BG_GetWeaponIndexForName` and calls `Drop_Weapon` (0x4dd40), which takes the
-weapon off the player with `BG_TakePlayerWeapon` and hands the entity to
-`LaunchItem` (0x4db98). VERIFIED that `LaunchItem` stores `+0x4 = 3`
-(`ET_ITEM`), ORs 0x10 into the entity state's `eFlags` byte at 0x4dc93 (the
-`eFlags` 16 the placed-weapon traces carry), stores `pos.trType` 5 and
-`pos.trTime = level.time`, and arms `DroppedItemClearOwner` at `level.time +
-1000`. VERIFIED that `LaunchItem` stores 0x10 into `+0x17c` at 0x4dd24 and
-that `Touch_Item` tests that bit at 0x4d9ad and 0x4da0e; `+0x17c` is not the
-wire `eFlags`. INFERRED, from CoDExtended's `gentity_t` layout, that `+0x17c`
-is the gentity `flags` field and 0x10 its dropped-item bit. VERIFIED that
-`DroppedItemClearOwner` (0x4efb4) only writes 0x3fe into `s.clientNum`, and
-that the two `0x7530` immediates in `.text` sit in `Cmd_CallVote_f` and
-`fire_rocket`. INFERRED from `GetFreeCueSpot` (0x4da44) and `G_RunItem`
-(0x4eb18): a drop lives until it is picked up, until a drop made while
-all 32 ring slots are held evicts it from slot 0, which in play is the
-slot evicted every time, or until it lands in `CONTENTS_NODROP`
+**`dropItem`.** VERIFIED that retail's `PlayerCmd_dropItem` (`.so` 0x43684)
+resolves the name through `BG_GetWeaponIndexForName` and calls `Drop_Weapon`
+(0x4dd40), which takes the weapon off the player with `BG_TakePlayerWeapon`
+and hands the entity to `LaunchItem` (0x4db98). VERIFIED that `LaunchItem`
+stores `+0x4 = 3` (`ET_ITEM`), ORs 0x10 into the entity state's `eFlags` byte
+at 0x4dc93 (the `eFlags` 16 the placed-weapon traces carry), stores
+`pos.trType` 5 and `pos.trTime = level.time`, and arms `DroppedItemClearOwner`
+at `level.time + 1000`. VERIFIED that `LaunchItem` stores 0x10 into `+0x17c`
+at 0x4dd24 and that `Touch_Item` tests that bit at 0x4d9ad and 0x4da0e;
+`+0x17c` is not the wire `eFlags`. INFERRED, from CoDExtended's `gentity_t`
+layout, that `+0x17c` is the gentity `flags` field and 0x10 its dropped-item
+bit. VERIFIED that `DroppedItemClearOwner` (0x4efb4) only writes 0x3fe into
+`s.clientNum`, and that the two `0x7530` immediates in `.text` sit in
+`Cmd_CallVote_f` and `fire_rocket`. INFERRED from `GetFreeCueSpot` (0x4da44)
+and `G_RunItem` (0x4eb18): a drop lives until it is picked up, until a drop
+made while all 32 ring slots are held evicts it from slot 0, which in play is
+the slot evicted every time, or until it lands in `CONTENTS_NODROP`
 (`docs/research/cod11-items.md`, section 8).
-
-What vcod does with a drop is in `docs/research/cod11-items.md`, section 13.
 
 ### 5.3 The corpse runs item physics, and settles
 
@@ -4629,14 +4407,6 @@ the compares.
 still carries it; it is the end-of-frame pass that hides it, which is why the
 capture reads one more frame with the entity, the kill's, and then none.
 
-As implemented: `Server::snapshots_begin` builds no entity for a client whose
-sim is dead, the same filter that already drops spectators. The corpse's
-newborn re-read (5.2) takes its state straight off the sim, since the dead
-client has no entity in that list any more. Before this, a retail client was
-sent a dead player standing in its death pose under the corpse until the
-respawn, and `--probe-sweep`'s live-target gate saw a target to shoot for the
-whole dead wait.
-
 The flag is set by the dead player's own end frame, so a player killed after
 it, by a higher slot's turret round in that slot's turn, is still sent on the
 kill snapshot, as its end frame copied it: VERIFIED, the `-victim` turret
@@ -4711,31 +4481,13 @@ a snapped origin would put it at (1216, 1296, 33). No capture holds a
 `trigger_hurt` or falling death with a drop, or the origin of any death's
 weapon drop.
 
-**As implemented.** A client's `origin` field on the host is the
-`r.currentOrigin` mirror. `Server::replay_moves` writes the mover's
-truncated origin into it before the cmd's shots and its trigger pass, and
-writes `ps.origin` back after the trigger pass, ahead of the item pass and
-the use key; `ScriptRuntime::touch_triggers_at` and `trigger::touched` take
-`ps.origin` for the touch. The same write is what a killing shot's dead yaw
-now reads of the shooter: VERIFIED, `player_die`'s two `vectoyaw` arms
-subtract `self+0x134..0x13c` from `ent+0x134..0x13c` of the inflictor or
-attacker (`0x49c40..0x49c5e`, `0x49c74..0x49c98`). INFERRED: 5.1 step 11
-takes the attacker's snapped origin when the attacker is inside its own cmd.
-Both drops read the `origin` field (`drop_cooking_grenade` in
-`crates/server/src/game/builtins/combat.rs`, and `item::launch_weapon`; the
-mirrored entity state's `trBase` is `ps.origin`, unsnapped on the
-`trigger_hurt` path). Pinned by `a_player_killed_mid_cook_drops_a_live_grenade`
-(`crates/server/tests/combat.rs`), which stands the player off the unit grid
-and holds the `kill` drop to the unsnapped origin plus 40, and
-`a_trigger_hurt_death_drops_and_clones_at_the_snapped_origin`
-(`crates/server/src/server/frame.rs`), which holds a `trigger_hurt` death's
-grenade, weapon and corpse to the truncated one. `cloneplayer` places the body
-at the `origin` field, as retail's `G_SetOrigin(body, self->r.currentOrigin)`
-(5.2) does, so a `trigger_hurt` corpse lies at the truncated origin and a
-bullet's at the unsnapped one. Fall damage (`fall_damage`, `deliver_fall` in
-`crates/server/src/server/cod1_think.rs`) and the weapon drop's tag sweep
-(`item::launch_weapon`, `cod11-items.md` 11) are modelled; no capture checks
-either against a snapped origin.
+VERIFIED, `player_die`'s two `vectoyaw` arms subtract `self+0x134..0x13c` from
+`ent+0x134..0x13c` of the inflictor or attacker (`0x49c40..0x49c5e`,
+`0x49c74..0x49c98`). INFERRED: 5.1 step 11 takes the attacker's snapped origin
+when the attacker is inside its own cmd. `G_SetOrigin(body,
+self->r.currentOrigin)` (5.2) puts a `trigger_hurt` corpse at the truncated
+origin and a bullet's at the unsnapped one. No capture checks fall damage or
+the weapon drop's tag sweep against a snapped origin.
 
 ### 5.6 A spawn leaves `health` alone
 
@@ -4755,11 +4507,6 @@ half a second later; given 41 and spawned with `sessionstate` `"playing"`
 through a bare `self spawn(origin, angles)`, it read 41 with `maxhealth` 100,
 and 41 half a second later. `probe_blastloop`'s dead slot read -20 as a
 spectator (14.5's rows).
-
-**As implemented.** The `spawn` player method
-(`crates/server/src/game/builtins/entity.rs`) writes no health; it clears
-the host's `dead` mark, `player_die`'s `die` pointer coming back. The same
-probe against `vcod-server` read 37, 37, 41 and 41.
 
 ### 5.7 A corpse's slide: `PM_DeadMove`
 
@@ -4786,15 +4533,8 @@ knockback (4.5). Per server frame after the blast, slot 0 read x -226.00,
 1 kept moving to frame 9 and held at `(-311.49, 2338.51)`, 60.1 units.
 INFERRED: the difference between the two is the 20 a frame.
 
-**As implemented.** `vcod_common::pmove::dead_move` calls `dead_friction`
-after its first ground trace. The same probe against `vcod-server`, both
-before the change and after: the corpse slid 56.4 and 21.8 units, the live
-player 58.9 and 54.7. The probe clients send a cmd every 16 ms plus their
-own loop time on either server, so the cmd count is the client's; the
-residual 3 units are within what one run of each measures, which this pair
-of runs does not settle. `pm_type` 7, a dead player still
-linked, takes `0x34220` and does not move at all: vcod runs
-`dead_linked_move` for it (`cod11-player-clip.md` 1.1 has the capture).
+`pm_type` 7, a dead player still linked, takes `0x34220` and does not move at
+all (`cod11-player-clip.md` 1.1 has the capture).
 
 Where a corpse comes to rest also depends on its client's cmd rate.
 VERIFIED, `client-probes/probe_pronecrouch` on 1.1d, 1.5b and UO
@@ -4863,12 +4603,6 @@ lifted height.
   on x and y a frame from the drop on and falls faster than the replay.
   The fixture is a run playing by 2400. What the spawn frame's drop
   carries is not read.
-
-**As implemented.** `ScriptRuntime::deliver_world_hit` passes the callback
-undefined vectors. The cmd loop (`Cod1Module`'s think, `cod1_think.rs`)
-puts the snapped origin back on the host after a fall's callback mirrored
-the sim's, unless a `setOrigin` in it moved the player. `crates/server/tests/hurtfall_ab.rs` replays each
-capture's cmds on vcod-server and holds every `PROBE` line exact.
 
 ### 5.9 The hurt's cadence, its flags and its sound
 
@@ -5095,45 +4829,10 @@ UO's `game.mp.uo.i386.so`).
   segfaults inside the call, after `PROBE use turret` and before the
   notify's waiter logs.
 
-**As implemented.** `Triggers::arm_hurt` takes the cadence and the once
-flag off the `spawnflags` field at each touch, the touch pass reads `dmg`
-there too, and the hurt plays its alias on a PVS temp entity at the
-toucher's `origin` field before the damage (`ScriptRuntime::add_sound_at`).
-`trigger::spawn_scripted_hurt` is the script spawn's `SP_trigger_hurt`, and
-both spawns write `dmg` 5 over a 0 (`default_hurt_dmg`).
-`Triggers::register_hurt` leaves a `START_OFF` hurt without its touch
-and keeps its `life`; the `useby` builtin notifies and runs
-`Triggers::use_hurt`, which toggles the touch and returns the free time
-`ThinkFn::HurtLife` runs to. `GameHost::store_field` refuses a script
-write of a read-only field with retail's error, which vcod's VM recovers
-from on UO as on 1.1d: UO's abort is a crash vcod keeps out on purpose.
-The touch pass tests a model-0 trigger's box (the client's) by a position
-test against its world copy's clip (`Pusher::Copy`, mask -1). The `useby`
-builtin then runs `trigger::use_multi` (the wait arm, or the spend and the
-free 100 ms on), `damage_trigger::use_trigger`, `mover::toggle_static`,
-`mover::use_binary`, `turret::use_by` or `item::misc_spawner_use` by what
-the entity is. `mover::use_binary` is `Use_BinaryMover` at `pos1` and
-`pos2` on a sine mover's `Binary` state, `mover::reached` its
-`Reached_BinaryMover` legs and `ReturnToPos1` (pos then apos, the
-`G_Error` on any other state kept), and `set_mover_state` its
-`SetMoverState`; the start and stop sounds (alias 0) and the area portal
-are not modelled, nor a use during a leg. `turret::use_by` runs
-`turret_use`'s record half on the spot from the host's mirrors (origin,
-stance, `HostClient::aim`), writes the player's `angles` and queues
-`SimOp::Mount` for the sim half; a user that is no player notifies alone,
-where retail segfaults, a crash vcod keeps out on purpose.
-`item::spawn_misc_spawner` gives a map spawner with a `spawnitem` its use,
-`item::misc_spawner_use` arms `ThinkFn::MiscSpawner` 100 ms on, and the
-entity pass runs `item::misc_spawner_think`'s `Drop_Item` on its turn. A
-script `spawn` of a `trigger_multiple` or
-`trigger_once` is `trigger::spawn_scripted_multi`, a world copy with
-`wait` 500 or -1000. `crates/server/tests/hurtfall_ab.rs` replays the
-thirty-six captures (on UO's write, the lines before the abort; the
-spawner's climbs pinned to the draws its frames read back to, its
-landings rested where retail's did; the 1.5b write capture is a rerun on
-port 34770, as an earlier take drifted 0.16 sideways in its first 50 ms of
-fall). No stock
-MP map gives a hurt spawnflag 1 or a `life` key (VERIFIED, entity lumps).
+vcod keeps two of these crashes out on purpose: UO's abort on a script write
+of a read-only field is a script error, as on 1.1d, and a `useBy` on a gun
+with a user that is no player only notifies. No stock MP map gives a hurt
+spawnflag 1 or a `life` key (VERIFIED, entity lumps).
 
 ---
 
@@ -5205,17 +4904,8 @@ knockback z 0.1 wrote `damagePitch` 255. vcod:
 `a_blast_from_below_writes_the_capture_s_pitch_byte` pins the grenade line
 (Q3's sign is the trap).
 
-**As implemented** (`ClientSim::take_damage` and `end_frame`,
-`crates/server/src/spectate.rs`): steps 2 to 5 and 7 to 13 as listed,
-the angles through the same `vectoangles` port as the `vectorToAngles`
-builtin (`game::builtins::math::vectoangles`), scaled in double, with
-step 1 read as the sim's `dead` flag, which the killing hit sets before the
-end-frame runs. Step 6's view kick is kept on the sim (`DamageKick`, the
-`client+0x2270`/`+0x2274` pair) and played out by the aim block (15); nothing
-on the wire carries it. `EV_PAIN` is raised whatever the stance: nothing above names
-`EV_CROUCH_PAIN` (188), so no crouch rule is modelled. Step 5's
-`aimSpreadScale` add lands on the same playerstate field 2.1 moves and the
-wire carries.
+Nothing above names `EV_CROUCH_PAIN` (188): `EV_PAIN` is raised whatever the
+stance.
 
 ---
 
@@ -5789,16 +5479,6 @@ probe's held forward bobs on and off the rungs, and each bob holsters and
 raises the rifle again: retail's. Retail holds `weapAnim` 0x200 for the
 whole climb with the byte 5 (no toggle flips with empty hands on a ladder).
 
-vcod: `PlayInput` keeps 9.8's selection and sends it whatever `ps.weapon`
-reads (`empty_hands_keep_asking_for_the_weapon_held_before`); every vcod
-sender carries the byte (the play client, bots' `armed`, the A/B replays'
-logged bytes, the net probe's echo); pmove reads a 0 as retail does (1.8);
-a climber is re-armed only by the byte, through the putaway's short branch
-and the pickup on the same frame. `begin_change` keeps the idle toggle still
-on a ladder (`a_climber_with_nothing_in_hand_raises_nothing` checks
-`weapAnim` every frame). `ClientSim::to_wire` sends `PMF_LADDER`
-(`a_climber_is_sent_pmf_ladder`).
-
 VERIFIED, the climb rate: retail climbs the hold ladder at a level view at
 59.4 units/s (64.5 at 9450 ms to 578.0 at 18100 ms), `pm_ladderScale` 0.5 x
 upscale 0.625 x 190. VERIFIED, `game.mp.i386.so` `PM_LadderMove`
@@ -5950,15 +5630,8 @@ first dry pull at 29150 carries `EV_NOAMMO` (`weaponstate` 3, `weaponTime`
 618, `weapAnim` 0), the selection goes to the colt, and the colt raises at
 30500.
 
-vcod: `play::input::PlayInput` (the selection, `a`, the out-of-ammo switch
-off the predicted ps, `PlayInput::predict_held`,
-`out_of_ammo_reads_the_predicted_ammo`; `alt_weapon` and `weapon_command`,
-pinned by `weapalt_selects_the_alt_mode` and
-`the_weapon_command_takes_a_name_or_a_number`). The server's
-`switchToWeapon` sends `a` and returns the bool, writing no playerstate (a
-putaway started on the server is undone by the client's unchanged byte); a
-bot, which has no cgame, moves its own byte (`Bot::observe`). `weapsel_ab`
-pins the sequence, the putaway's parm 0 and the dry pull (1.8, 1.5 step 2).
+vcod's `switchToWeapon` sends `a` and writes no playerstate: the client's
+unchanged byte would undo a putaway started on the server.
 
 ### 9.9 The select-fire switch
 
@@ -6257,23 +5930,6 @@ throw's missile first reaches the wire on the snapshot at `serverTime`
 1202300 and `trBase` (1449, 3399, 37). The thrower's feet read
 (1443.8, 3394.7, -23.9) and (1449.0, 3399.2, -23.9) on those snapshots and
 its velocity is zero, which is why both deltas are whole (11.3).
-
-**As implemented.** `Server::replay_moves` takes the grenade's fire event
-off the cmd like a shot's and `Server::throw`, beside `fire`, runs
-`throw_velocity` on the thrower's sim as that cmd left it, before the cmd's
-touch pass, and spawns the missile stamped with the frame before the one
-being built; the missile pass in `tick` then flies it on the new frame's
-clock, as it does every other missile. A thrower killed by a later cmd of the
-same tick has thrown already. `combat::muzzle_point` truncates the origin
-before adding the eye height and lean (2.1), which moves every shot and
-swing as well as the throw. Pinned by
-`a_throw_s_first_frame_matches_retail_s_capture`
-(`crates/server/tests/combat.rs`), which puts a thrower where each of the
-capture's two throws stood and holds `trTime`, `trBase` exactly and
-`trDelta` to within two units of it, and
-`a_throw_leaves_from_its_own_cmd_not_the_tick_s_last`
-(`crates/server/src/server/frame.rs`), a run queued behind the release in the
-same tick.
 
 ---
 
@@ -6672,12 +6328,10 @@ first frag strikes him 1.47 further along its flight than ours (snapshot
   at 0.677248, and its snap starts solid (fraction 0, normal 0, the
   start-solid byte `+47` set), so its bounce reads no face (ground 1023).
   The 876 run rests at (1659.00, 804.80, -83.72), ours' spot.
-- vcod measurement: `throw_velocity` reads ours' `projectileSpeed` 960
-  times the forward's y as 876.009 before `fire_grenade` truncates it; the
-  aim (24.145542, 90) is the aim block's, off the short grid. Given
-  retail's (0, 875, -272) instead, ours matches every snapshot of an 875
-  run (`mp_brecourt-scriptmodel-prone-rest-875.txt`) to the bit. INFERRED: the throw sits 0.009 over a truncation, so
-  whether a run leaves at 875 or 876 rides the thrower's aim.
+- vcod measurement: at the aim (24.145542, 90) the `projectileSpeed` 960 times
+  the forward's y is 876.009 before `fire_grenade` truncates it. INFERRED: the
+  throw sits 0.009 over a truncation, so whether a run leaves at 875 or 876
+  rides the thrower's aim.
 
 `scriptmodel_ab::a_frag_rests_on_a_prone_players_back_on_a_grade_like_retail`
 replays the 876 retake (`mp_brecourt-scriptmodel-prone-rest-gear.txt`):
@@ -6741,27 +6395,16 @@ offset.
   0.00797872 a frame. At the steps of 23050 and 23100 it reads 0x3e8c41b3
   (0.273939) and 0x3e90577d (0.281917). The second frag's move trace at
   23050 strikes entity 0 at fraction 0x3cdf5614, hit location 14.
-- vcod measurement: ours posed that strike at node time 0.3297899, six
-  frames ahead. The gate's harness (`scriptmodel_ab::ours_pair_in`)
-  rejoins the target when his first playing frame misses the capture's,
-  and it read that frame only for the prone part. The grenade part's
-  target played 300 ms early: at 8550 against the `-cmds` capture's 8850,
-  and at 8450 against the retake's 8750. Rejoined on the capture's frame,
-  ours poses the strike at 0.28191748, retail's 23100 value. Both
-  captures' frags then match every missile snapshot to the bit (base,
-  `trType` and ground), with no row left open. INFERRED: so the trace
-  reads the node time of the frame's step that has already run.
+- vcod measurement: the strike posed at node time 0.28191748, retail's 23100
+  value, gives retail's fraction. INFERRED: so the trace reads the node time
+  of the frame's step that has already run.
 - VERIFIED, `PROBE body`: the retake's target wears
   `playerbody_german_fallschirmjagergrey`, head `basehead_axis_b_02` and
   `gear_german_load3_falshrm`. vcod measurement: ours draws these at
   script seed 236 (`scriptmodel_ab::body_seed`).
 
-vcod: the move trace (`game::missile`) runs `combat::trace_bodies_faced`
-on every live body but the owner's while it passes, with the bone trace's
-struck face as the normal (`bonetrace::BoneHit::normal`, the entry face's
-axis turned by the bone and the body); the link box as the contact stops a
-missile 25 units short of retail's strike. `scriptmodel_ab`'s grenade gate holds every frame of the
-throw to 0.1.
+Trap: with the link box as the contact, a missile stops 25 units short of
+retail's strike.
 
 ### 12.5 The point trace against terrain
 
@@ -6796,17 +6439,11 @@ third point (0x80520e6-0x805213e), `dist` the first point's dot with the
 stored normal (0x80650c5). United Offensive's point clip
 (coduo-vehicles.md 12) rounds each of those steps to a float.
 
-vcod: `Terrain::point_clip` is 0x8052894 in `f64`, which an exact
-64-bit-mantissa emulation of the routine matched on every terrain trace of
-the mp_brecourt run below (`the_point_clip_rounds_only_the_fraction_it_stores`
-pins one case). Trap: clipping terrain as a static model triangle (a normal
-recomputed from the corners, distances off a corner) lands about 20 float
-steps off in the fraction. VERIFIED, live (retail 1.1d, mp_brecourt, fixture
-`mp_brecourt-scriptmodel-prone.txt`): the prone part's second frag
-bounces down the field's terrain and rolls to rest on it; ours lands every
-contact on retail's snapshot with retail's `groundEntityNum`, every
-`trBase` retail's to the bit (below; `a_frag_rolls_down_terrain_like_retail`
-compares the bits).
+`Terrain::point_clip` is 0x8052894 in `f64`. Trap: clipping terrain as a
+static model triangle (a normal recomputed from the corners, distances off a
+corner) lands about 20 float steps off in the fraction. VERIFIED, live (retail
+1.1d, mp_brecourt, fixture `mp_brecourt-scriptmodel-prone.txt`): the prone
+part's second frag bounces down the field's terrain and rolls to rest on it.
 
 **The x87 arithmetic of the bounce and the arc (1.1d).** Read in the
 disassembly of `game.mp.i386.so` 1.1d. VERIFIED: none of the steps below stores an
@@ -6838,14 +6475,9 @@ named stores round to a float.
 - VERIFIED: The 0.001 move test (0x54034) reads `VectorNormalize`'s length off the
   stack.
 
-vcod: `Trajectory::evaluate_kept`, `missile::delta_at` and
-`missile::bounce_kept` port these in `f64`; `delta_at`'s stored arm
-takes `dt` as `secs_stored` does, the ms never a float first. VERIFIED:
-`BG_EvaluateTrajectory`'s
-`TR_LINEAR` arm (0x2c640) keeps `dt` and each `base + delta * dt` on the
-stack the same way, so `evaluate_kept` covers a line too (a rocket's
-`pos`, a grenade's `apos`). They run under 1.1's rules
-only (`Missile::kept`).
+VERIFIED: `BG_EvaluateTrajectory`'s `TR_LINEAR` arm (0x2c640) keeps `dt` and
+each `base + delta * dt` on the stack the same way, so a line (a rocket's
+`pos`, a grenade's `apos`) follows the same rule.
 
 **The arithmetic on 1.5 and UO.** Read in the disassembly of 1.5b's
 `game.mp.i386.so` and UO's `game.mp.uo.i386.so` with
@@ -6916,16 +6548,9 @@ the UO brecourt capture, the carentan prone captures) still lands a few
 float steps off in `z`: the bone trace's own stores, which vcod does not
 port (`cod11-turrets.md` 13.5).
 
-vcod: `Trajectory::evaluate_stored`, `missile::delta_at` and
-`Missile::bounce` port these under 1.5's and UO's rules (`!Missile::kept`).
-`scriptmodel_ab`'s `a_frag_rolls_up_terrain_like_retail_on_15` and
-`_on_uo` compare the bits, and `game::missile`'s
-`uo_frags_roll_on_brecourts_terrain_like_retail` and
-`a_uo_frag_slides_down_hurtgens_terrain_like_retail` replay the three UO
-flights above. The replay starts at the launch's wire state, not at a
-thrower: the spot part's thrower lands where his cmds' timing puts him,
-so retail's muzzle point moves by up to a unit and a half between runs on
-a grade.
+The spot part's thrower lands where his cmds' timing puts him, so retail's
+muzzle point moves by up to a unit and a half between runs on a grade: a
+replay starts at the launch's wire state, not at a thrower.
 
 A held pitch of exactly 30 puts the throw's `trDelta.z` on a whole unit,
 and which side of it the throw lands on rides the cmd that releases.
@@ -6981,19 +6606,9 @@ there with 1022. The same capture's throws leave from z 36.148 where
 1.1's leave from 37.0 on the same spot: 1.1 truncates the muzzle point and
 1.5 does not (2.1.1).
 
-vcod: `Missile::falls`, set for 1.5 and UO, runs the test through the
-missile's own trace (`a_frag_left_hanging_falls_on_15_and_uo_only`). Ours'
-1.5 throw now leaves from 1.5's muzzle (2.1); this capture's thrower's
-feet sat at a height ours' never settles at, so its throw leaves 0.25
-off ours', and the same gate holds its strike and rest on the target
-within 0.3. `mp_carentan-scriptmodel-throw-1.5.txt` replays the prone part
-(`a_frag_leaves_15s_untruncated_muzzle`), and
-`mp_carentan-scriptmodel-prone-rest-1.5.txt`, which logs the target's
-prone body too, holds the rest on him: retail's frag strikes his back at
-(1455.86, 2695.97, -10.67) and rests on it at (1469.11, 2713.16, -16.47);
-vcod's within 0.12 of each (`a_frag_rests_on_a_prone_players_back_on_15`).
-The ground snap onto the world only (12.2) and the airborne prone body
-(cod15-movement.md 4) are what put it there.
+VERIFIED, `mp_carentan-scriptmodel-prone-rest-1.5.txt`, which logs the
+target's prone body too: retail's frag strikes his back at (1455.86, 2695.97,
+-10.67) and rests on it at (1469.11, 2713.16, -16.47).
 
 ### 12.7 `G_MissileLandAngles`: the angles a contact leaves
 
@@ -7070,16 +6685,9 @@ constants but one (below).
   every snapshot. INFERRED: the two evaluates differ by far less than a
   65536th, so UO's wire cannot separate them.
 
-vcod: `Missile::land_angles` (`crates/server/src/game/missile.rs`), its
-draws off the level's `rand()` (`Draws`, map-cycle doc 4.8.1). Retail's
-`rand()` sequence is not reproducible, so a gate pins the draws a capture shows
-(`Server::pin_missile_draws`): `missile_edge_ab`'s
-`bounce_angles_match_retail_on_1_1` replays the sky frag with its tumble
-and five factors pinned, and every `apos` ours sends matches retail's bit
-for bit (wrapping all three angles, keeping the throw's pitch rate or
-resting at pitch 0 are the traps). On UO
-`game::missile`'s roll replays (12.5) pin each contact's draw the same way
-and compare `apos` through the wire's 65536ths.
+Traps: wrapping all three angles, keeping the throw's pitch rate, resting at
+pitch 0. Retail's `rand()` sequence is not reproducible, so a replay has to
+pin the draws a capture shows.
 
 ---
 
@@ -7367,11 +6975,6 @@ concussion entity 301; the first went back to the free list on the +350
 pass (the temp entity rule of 14.7.3) and the second on the
 +700 one (`Concussive_think` passes `+0x274` on +600 and frees on +700).
 
-vcod: `builtins::fx::grenade_explosion_effect` raises the temp entity through
-`GameHost::add_temp_entity` and calls `GameHost::spawn_concussive`.
-`grenade_explosion_effect_takes_a_temp_and_a_concussion_number`
-(`crates/server/src/game/script/tests.rs`) is the probe's table.
-
 ### 13.6 The panzerfaust: `Weapon_RocketLauncher_Fire` and `fire_rocket`
 
 Addresses are `game.mp.i386.so` (1.1d), read with
@@ -7491,18 +7094,6 @@ The first probe run, from a spawn facing a wall 80 units off, put the
 explode (179, parm 143, `surfType` 21) on the very snapshot that carried
 the fire, and the shooter took 18 of his own splash (187); that capture
 was not kept.
-
-**vcod.** `Server::replay_moves` turns a `projectile` weapon's fire event
-into `Attack::Rocket`; `Server::launch` aims it with `combat::aim_end`,
-pushes the shooter and calls `Missiles::fire_rocket`, which builds 1.1's
-rocket (or UO's under protocol 22). The contact runs through
-`Missile::impact`: 179, or 180 off a body, the blast at the contact and the
-direct hit as `MOD_PROJECTILE`. Pinned by
-`a_panzerfaust_launches_a_rocket_that_explodes_where_it_strikes` and
-`a_rocket_that_strikes_a_player_hits_him_directly`
-(`crates/server/tests/combat.rs`), and on the client by
-`the_panzer_capture_s_explode_draws_the_rocket_row`
-(`crates/client/src/fx/registry.rs`). Its water splash is 12.1's.
 
 VERIFIED, `game.mp.uo.i386.so`: UO's `fire_rocket` (0x5fc74) stores
 `trType` 2 (0x5fde6) and a 15000 ms think, `Weapon_RocketLauncher_Fire`
@@ -7640,13 +7231,6 @@ frame holds it. VERIFIED: UO's `G_ExplodeMissile` ORs `eFlags` 0x80
 decompile read: UO's `G_MissileImpact` sets 0x100000 on a vehicle hit and
 no such bit.
 
-vcod: `Missiles::set_origin` (from `GameHost::set_field`) is the
-`G_SetOrigin`; the explode flag rides `Missile::fused`, set by the fuse
-alone; `fireTurret` fires inside the thread. Pinned by
-`crates/server/tests/vehicle_fuse_ab.rs`, every probe line and both
-explodes exact (times past the placement and the first seat, the shells
-named by their order: ours numbers temp entities apart).
-
 VERIFIED, UO: the `r.ownerNum` copy from `+0x330` (0x5e2db..0x5e2f3) runs
 ahead of the explode's two traces, which pass the missile (`*param_1`)
 under mask 0x11 (0x5e519 down, 0x5e745 the 10 up; 0x5e616 is the water
@@ -7693,16 +7277,8 @@ fall (`cod11-player-clip.md` 8.8). 1.1's `G_MissileImpact` hands the missile
 as the inflictor whatever the owner. vcod: a UO disowned shell's direct
 hit goes to `deliver_hits` with no inflictor and weapon `"none"`.
 
-vcod: `Missiles::free_owner_refs`, called from `ClientDisconnect`, makes the
-missile's owner `None`; the explode's `Explosion::owner` then skips the
-blast walk and `ScriptRuntime::deliver_hits` hands a direct hit an undefined
-attacker. A UO vehicle's shell is owned by the vehicle in retail
-(`fire_rocket`'s `self`), so it keeps its driver in vcod. Pinned by
-`a_frag_whose_thrower_left_charges_no_one` (`crates/server/tests/combat.rs`),
-`a_leaver_s_grenade_loses_its_owner_and_a_vehicle_s_shell_does_not`,
-`a_shell_whose_vehicle_was_freed_charges_no_one`,
-`a_barrage_whose_caller_left_hangs_shells_nobody_owns` and
-`a_hit_with_no_inflictor_and_no_attacker_reaches_the_callback_undefined`.
+A UO vehicle's shell is owned by the vehicle (`fire_rocket`'s `self`), so it
+keeps its owner when the driver leaves.
 
 ### 13.8 A free set on a missile
 
@@ -7964,42 +7540,22 @@ takes a third or two thirds of the falloff damage, and three of five clear
 points is already full damage. INFERRED: nothing on the bullet path consults
 any of this, which 4.6 already said.
 
-**As implemented.** `crate::game::combat`'s `Blast` and `can_damage`, with
-`Cod1Module::run_frame_cod1` walking each of the frame's explosions where it delivers
-damage, so a grenade damages on the frame it goes off, and the
-`radiusDamage` builtin (`builtins/combat.rs`) walking the same `Blast` for a
-script's own; both walks are 14.5's. The builtin takes the box and the eye
-off `HostClient::height` and `eye_offset`, mirrored from the sim after the
-tick's cmds (`a_script_s_blast_measures_a_player_in_his_stance`). The
-divergences left are listed in `cod11-gsc-language.md`'s `radiusDamage`
-entry. Every victim is measured
-and probed at its unsnapped origin, and the second chance's midpoint is
-taken at `BlastVictim::link_origin`: `ClientSim::link_origin` for a
-grenade's blast, the truncated origin unless the client is linked or its last
-link was a `setOrigin` or `TeleportPlayer` with no cmd since, and for the
-builtin's the same value mirrored onto `HostClient::link_origin`, which
-the `setOrigin` builtin moves to its own unsnapped origin at once. Pinned by
-`a_set_origin_links_unsnapped_until_the_next_cmd`
-(`crates/server/src/spectate.rs`). INFERRED, off `TeleportPlayer`'s
-`r.currentOrigin` store ahead of its link (turrets doc 8): a release links
-unsnapped the same way. The falloff is computed at
-double precision because f32 loses a point of damage at the round ratios a
-script picks -- `50 + (1 - 100/300) * 1950` truncates to 1349 in f32 and 1350
-in f64. 1.5b and UO then store it as a float, and every build measures the
-distance off a stored gap (14.9).
-`crates/server/tests/combat.rs`'s two blast tests are the end-to-end gate, and
-the grenade capture's first version (in git at `c52e9606`) pinned the
-number a third time. VERIFIED: its `throw_down` pain frame reads
-`aimSpreadScale` 94.00 off a counter that was 0. INFERRED: section 6's step
-5 adds `damage * 100 / maxHealth` there, so retail charged 94, which is what
-the falloff gives at the 78 units the replay measured between the blast and
-the thrower. VERIFIED: the later takes' thrower takes no damage, so they
+INFERRED, off `TeleportPlayer`'s `r.currentOrigin` store ahead of its link
+(turrets doc 8): a release links unsnapped as a `setOrigin` does.
+
+Trap: the falloff needs double precision. `50 + (1 - 100/300) * 1950`
+truncates to 1349 in f32 and 1350 in f64. 1.5b and UO then store it as a float
+(14.9).
+
+VERIFIED, the grenade capture's first version (in git at `c52e9606`): its
+`throw_down` pain frame reads `aimSpreadScale` 94.00 off a counter that was 0.
+INFERRED: section 6's step 5 adds `damage * 100 / maxHealth` there, so retail
+charged 94, which is what the falloff gives at the 78 units between the blast
+and the thrower. VERIFIED: the later takes' thrower takes no damage, so they
 carry no such frame. VERIFIED, live (retail 1.1d, 2026-11-27,
-`playerstate/mp_carentan-tdm-grenade-knock.txt`, the first capture's spawn
-and yaw 90 forced by the recipe in its header): `throw_down`'s pain frame
-(260400) reads `aimSpreadScale` 94.00 again, its ring `EV_PAIN` (187);
-ours reads 94.00 on the same sample
-(`playerstate_combat_ab::the_grenade_channels_match_retail_with_the_thrower_knocked_down`).
+`playerstate/mp_carentan-tdm-grenade-knock.txt`, the first capture's spawn and
+yaw 90 forced by the recipe in its header): `throw_down`'s pain frame (260400)
+reads `aimSpreadScale` 94.00 again, its ring `EV_PAIN` (187).
 
 ### 14.4 What stops a blast, measured
 
@@ -8086,21 +7642,8 @@ two of five probes clear; 6 is `(int)(20 / 3)`, one; none is zero clear
 with the second chance out of reach at 130 units. VERIFIED: the corpse rows
 read 20.
 
-vcod: `can_damage` traces each probe from the probe to the blast, against
-the collision world, every live script model (`GameHost::placed_script_models`,
-the set `bulletTrace` clips) and every other live, playing client's posed
-body (`HitBody`, through the same `trace_bodies` a bullet uses), posed at
-the tick's clock; the second chance traces the world alone with mask 0x11 and
-no static models. A grenade's blast takes its bodies from the sims; the
-`radiusDamage` builtin takes the pose `Server` mirrors onto the host before
-the script frame (`HostClient::body`) at the script `origin` of each
-client, so a `setOrigin` earlier in the frame moves the body.
-The replay column above holds at every anim phase the test pose was tried
-at but one: at yaw 135 one of nine phases reads 6 where retail read none,
-since the body's yaw and its pose decide which probes the bones cross.
-VERIFIED, the same probe against `vcod-server`: client 1 took
-13 shielded, 20 unshielded, 13 on each of the eight yaw rows, whose `angles`
-all read 0 there too, and 20 behind the corpse.
+The body's yaw and its pose decide which probes the bones cross: replayed at
+nine anim phases, the yaw 135 row reads 6 in one of them.
 
 ### 14.5 One victim at a time, and who is still a victim
 
@@ -8199,36 +7742,6 @@ logged its first victim (slot 2, 99, 66 and 66 damage) and no other.
 INFERRED: a grenade's walk measures each victim on its turn as the builtin's
 does, which is the one `G_RadiusDamage` both reach (14.1).
 
-**As implemented.** `Vitals::takedamage` on the host, written by the end
-frame from `sessionstate`, by the `spawn` builtin and by `GameHost::die`;
-`ScriptRuntime::deliver_hits` and `deliver_world_hit` drop a hit on a victim
-without it, `G_Damage`'s first test. `finish_player_damage` takes health off
-a dead client and clamps it at -999 without a second death. Both walks take
-the client entities whose link box meets the blast's box, test each for
-`takedamage` on its turn, measure it, and run its callback before the next:
-the builtin through a `Cx::spawn_then` per victim whose
-`Host::spawn_returned` takes the next turn (`builtins::combat::blast_step`),
-the grenade pass (`Cod1Module::run_frame_cod1`) by measuring each candidate on its turn and
-delivering its hit before the next. A client killed
-earlier in the walk, or anywhere earlier in the frame, is left out of the
-bodies that stop a probe. `a_blast_walks_its_victims_one_callback_at_a_time`
-(`crates/server/src/game/builtins/combat.rs`) replays the rows above in
-both slot orders; the same probe against `vcod-server` read every line-1 row
-as retail did, and since the walk took the area tree's order (14.7) and
-the player set down inside the flak88 clip stays there (mantle doc, "A
-start inside a solid") every line-2 row too. A grenade blast reads victims
-and bodies off the sims, except a client whose link a callback of the walk
-moved (`setOrigin`, `HostClient::link_origin`), which it measures and stands at
-that link with the sim's box. `probe_blastmove` against `vcod-server` read
-every builtin row above as retail did;
-`a_callback_reaches_the_rest_of_its_walk`
-(`crates/server/src/game/builtins/combat.rs`) replays them, and
-`a_grenade_walk_meets_a_victim_where_an_earlier_callback_moved_it`
-(`crates/server/tests/combat.rs`) the grenade case (the trap: reaching the
-parked victim at the spot it left). The probe's grenade half measures the
-walk's link order; 14.7.1, has that run
-on both servers.
-
 ### 14.6 Turrets, and the other entities with `takedamage`
 
 VERIFIED, the stores to `gentity+0x171` listed in 14.5 by function:
@@ -8289,24 +7802,9 @@ moved on, and the later notify's waiter runs first, the newest-first resume
 order (`cod11-gsc-language.md` 9). Where the turret falls in the walk
 relative to slot 1 is not visible here, since its notifies are deferred.
 
-**As implemented.** `GameHost::blast_entities` lists the turrets with
-`G_SpawnTurret`'s box, `Blast::entity_damage` measures one
-(`crates/server/src/game/combat.rs`), and `GameHost::damage_entity` is the
-entity arm of `G_Damage`: health, `"damage"`, and `"death"` at or below 0.
-Both walks take the turrets where the area tree lists them among the
-clients (14.7): the `radiusDamage` builtin with the world as the attacker
-and its notifies raised through the builtin's `Cx`, a grenade with its
-thrower. The map load
-gives a turret 100 `health` when its key left 0. The same probe against
-`vcod-server` read the table above row for row, and
-`a_blast_damages_a_turret_and_notifies_it`
-(`crates/server/src/game/builtins/combat.rs`) replays it. A `func_static`
-with `takedamage` is listed too, measured by brush-model distance
-(`r.bmodel`), and takes `G_Damage`'s `eType` 5 arm, a `"trigger"` notify and
-`Use_Static`, never `health` (`cod11-movers.md` 21). A `trigger_damage` is
-listed too, measured off its brush model's box (14.8). A door with
-`takedamage` is listed off its link's box and opens at `moverState` 0
-(`cod11-movers.md` 26.9).
+The walk also reaches a `func_static` with `takedamage` (`cod11-movers.md`
+21), a `trigger_damage` (14.8) and a door with `takedamage` (`cod11-movers.md`
+26.9).
 
 A bullet never reaches a turret. VERIFIED: `G_SpawnTurret` writes
 `r.contents` `0x200004` and is the only writer of that value in the module;
@@ -8496,13 +7994,6 @@ where the last frame left them: the thrower's first grenade bounced off slot
 (0, -120.5, -10.1), an eighth of the throw, where retail's flew on at 960
 (`--save-grenade` captures of both, kept out of the fixtures).
 
-vcod: `Cod1Module::run_frame_cod1` runs the entity pass (below) after
-`ScriptRuntime::run_threads` and every client write the frame's threads
-queued (spawns, `setOrigin`s, `linkTo` re-anchors, mover pushes), then
-applies what the walks' callbacks queued.
-`a_grenade_walk_meets_this_frame_s_script_links_first`
-(`crates/server/tests/combat.rs`) is the two-client form of the probe.
-
 **One entity pass.** VERIFIED, `game.mp.i386.so`, the call sites in
 `G_RunFrame` (0x50478): `Scr_SetTime` at 0x5070c; past it a loop at
 0x50912..0x50975 that compares its counter with `level.num_entities` (0x50927,
@@ -8544,19 +8035,6 @@ VERIFIED, the same log: every `MOD_FALLING` callback (inside a cmd, ahead of
 the pass split by kind read 0 for all 40 in every walk; with the one pass,
 9/31, 17/23 and 17/23 split as retail's, at grenades 170, 179 and 180 (ours
 hands out free numbers in another order).
-
-vcod: `ScriptRuntime::run_entity_pass` is the loop: a temp entity's free
-(below), a missile (`Missiles::run_one`), a link (`link::run_linked`), a
-mover (`mover::run_one`), an item (`item::run_item`), then the entity's
-think (`GameHost::run_entity_think`) and an unmanned turret's
-(`GameHost::run_turret_think`); the body queue's think on its numbers
-64..71; and on a linked client's number, after its parent's turn, the
-`G_RunClient` re-anchor and relink. Each entity runs once a frame, its link
-parent first. The loop returns at each turn that needs the client sims (a
-blast, a mover's push, a linked client), which `Cod1Module::run_frame_cod1` handles before
-calling it again from the same place.
-`a_blast_meets_the_links_below_its_grenade_s_number_only`
-(`crates/server/tests/combat.rs`) is the probe's two-client form.
 
 #### 14.7.2 The pass runs after the threads
 
@@ -8619,19 +8097,6 @@ grenade 243. vcod had kept temp entities in a block of its own at 958..1021,
 one frame each, spawned no concussion entity, and gave the three 170, 179
 and 180; with both ported, `probe_blastlink` against `vcod-server` reads
 170, 180 and 243 and the 9/31, 17/23, 17/23 splits retail read.
-
-vcod: `ObjectTable::spawn` and `free` are the free list.
-`GameHost::add_temp_entity` takes a number from `spawn` for each event, the
-snapshot build sends every live temp entity at its number each frame, and
-`GameHost::run_temp_entity` frees it on its turn of the pass.
-`GameHost::spawn_concussive` is 13.2's concussion entity, spawned after each
-blast walk and by `grenadeExplosionEffect` (13.5), and freed by
-`ThinkFn::Concussive`.
-`a_temp_entity_takes_a_spawn_number_and_frees_it_past_300_ms` and
-`a_delete_s_free_runs_after_the_threads_of_its_frame`
-(`crates/server/src/game/script/tests.rs`) are the probe's two halves; against
-`vcod-server` it reads line for line as retail does, times included
-(`cod11-gsc-language.md`, "The script clock").
 
 **Other callers.** VERIFIED: `trap_EntitiesInBox` is also called by
 `G_TouchTriggers` (`0x3f925`, mask `0x405c0008`), `G_GetActivateEnt`
@@ -8759,45 +8224,8 @@ run again by the next one, comes once a frame (`cod11-gsc-language.md`,
 (`crates/server/tests/fixtures/touchorder/mp_pavlov.txt`): every frame of a
 phase repeats the first's `t`, `mt` and `pt` lines after its first `f` pair.
 
-**As implemented.** `crate::area::AreaTree` is the tree above, port for
-port: the lazy split on the region handed in, the one-level push-down, the
-512 floor, the 0x400 pool, the freeing unlink, the keep-your-place relink
-and the walk. `GameHost::area` holds it; `AreaTree::for_map` builds it at a
-map load from inline model 0 and `vcod_common::props::area_bounds` (the
-static models' boxes, as `0x80c241c` takes them), and a `map_restart`
-carries it with every entity unlinked. Every link goes through
-`AreaTree::link`. A client's: after each cmd's shots and before its touch
-pass (`Server::replay_moves`, contents as the sim's end frame left them, 0
-for a spectator, none at intermission), `self spawn` and `setOrigin` as an
-unlink and a link, `GameHost::die` as `player_die`'s unlink and corpse
-link, an unlink at a disconnect. Every other entity's through
-`GameHost::link_entity`, off the `LinkShape` (`r.contents`, `r.mins`,
-`r.maxs` and the box rule) its spawn function set: a turret at its spawn;
-a trigger's two links at the map load (`trigger::link`); a
-`script_brushmodel`'s two and a `script_model`'s one at the map load or a
-script `spawn`; an item at `G_SpawnItem`, `LaunchItem`, its taking and its
-respawn; any `origin` write on an entity with no client
-(`Host::set_field`, which is how `Scr_SetOrigin`, an item's flight and its
-drop to the floor link); a mover once a frame while it moves, at its clip
-pose, as an unlink and a link (`mover::run_one`, `G_MoverPush`'s 0x55315 and
-0x553ae); what a push lists, as `G_MoverPush` relinks it
-(`crate::push::push`, cod11-movers.md 12). `notSolid`/`solid` on a `script_brushmodel` write the contents
-without a link (`AreaTree::set_contents`), as `trigger_hurt` and
-`trigger_use` do at their spawn; a delete and a free unlink. The walks:
-both blast walks take their candidates from `entities_in_box` over the
-blast's box and keep the clients and turrets, in the tree's order (the
-`radiusDamage` builtin's `builtins::combat::blast_candidates` and the
-grenade pass in `Cod1Module::run_frame_cod1`); the touch pass (`trigger::touched`, run by
-`ScriptRuntime::touch_triggers_at` per cmd) walks it with mask 0x405c0008
-and touches items and triggers in that one order, each with the two
-`"touch"` notifies first. `probe_blastorder` against `vcod-server` read every `cb` row
-above in retail's order, and `probe_blastloop`'s `same_frame_high` now runs
-3 then 2. `probe_touchorder` against `vcod-server` takes e in the ammo run,
-as retail does, where the entity-number order took d.
-`the_tree_replays_probe_blastorder_on_mp_carentan`
-(`crates/server/src/area.rs`) and
-`radiusdamage_walks_its_victims_in_the_area_trees_order`
-(`crates/server/src/game/builtins/combat.rs`) replay the blast table.
+`crate::area::AreaTree` is the tree above. A mover is unlinked and linked once
+a frame while it moves (`G_MoverPush`, 0x55315 and 0x553ae).
 
 The other walks and links:
 
@@ -9186,24 +8614,6 @@ stream every other game draw takes (`G_TriggerDamage`'s call at
 instructions). No stock trigger sets `random`, so only the draw's place
 in the stream shows.
 
-**As implemented.** `crate::game::damage_trigger`: `spec_of` (the spawn's
-keys), `responds`, `activate`, `damaged` (`pain`/`die`, from
-`GameHost::damage_nonclient`) and `sweep` (both walks; the sight trace is
-`collision::sight_meets_brush` on the trigger's brushes, 14.8.1, or the
-segment against its box without them).
-`GameHost::blast_entities` lists every linked `trigger_damage` with its
-brush model's box. `spawn_scripted` is a script `spawn`'s: model 0's box,
-linked as a world copy (`CollisionWorld::set_world_copy`, contents
-0x405c0008, which no trace mask but the walks' -1 meets), measured from
-that box's centre with its own copy passed, and walked by
-`CollisionWorld::copy_sight_trace` (14.8.1). A round's legs and a swing raise
-`Effect::TriggerSweep` ahead of their hits; the missile pass sweeps a
-grenade's move with its `explosionInnerDamage`; UO's shell impact
-tests its contact point. A blast's notifies on an entity raised in the entity pass go through
-`engine_notifies` (the pass's other notifies' path), so they wake with
-the trigger round rather than in the next frame's packet pass.
-`enableGrenadeTouchDamage` / `disableGrenadeTouchDamage` set the bit.
-
 #### 14.8.1 The sight trace takes no clip epsilon
 
 VERIFIED, `client-probes/probe_dmgspawnshot.gsc` with `probe_fine` on
@@ -9372,14 +8782,7 @@ picks the target there falls through the seam where the four facets meet
 to the terrain at z -8 (the stored build's cracks, bsp-ibsp59-format.md,
 "Patch collision on 1.5 and UO"), hence the move off it.
 
-vcod: `PatchCollide::sight_point` is 0x804e640's test on the trace arm's
-table, and `collision::sight_patch` runs it, behind the bounds test, for
-every patch a `TraceInput::sight` walk reaches (`CollisionWorld::copy_sight_trace`).
-`dmgtrig_ab::a_round_on_a_world_copys_patch_matches_retail{,_uo}` hold the
-lines; before, ours took the trace's patch clip and fired nothing at 1/16
-up. vcod's sight walk is the trace's, kept to a yes or no: every prim it
-skips lies past a hit it already has. The capsule arm of 0x804ef34 is not
-ported: no caller sight-traces a box.
+vcod does not port the capsule arm of 0x804ef34: no caller sight-traces a box.
 
 ### 14.9 The distance and the falloff, rounded per build
 
@@ -9411,15 +8814,8 @@ a whole number. A rocket's 100 to 10 over 256 at 76.8 units is 72.999999
 kept and 73.0 stored, so 1.1d would charge 72 and 1.5b and UO 73
 (INFERRED, the arithmetic, not a capture).
 
-vcod: `CombatRules::blast_rounding` holds `Kept` for 1.1 and `Stored` for
-1.5 and UO, and `Blast::rounded` takes it at both callers (the frame's
-explosions and the `radiusDamage` builtin). `Blast` measures the stored
-gap through `builtins::math::stored_gap_length`, the `distance` builtin's
-sum and root, and stores the falloff on `Stored`. CoD2 and CoD4 pass
-`None` and keep an f32 length and an f64 falloff, unmeasured.
-`combat::tests::a_stored_falloff_truncates_from_the_float` holds the
-76.8-unit case, and `rocket_group_ab` holds UO's charges against a live
-blast.
+CoD2's and CoD4's rounding here is not measured; vcod keeps an f32 length and
+an f64 falloff for both.
 
 ---
 
@@ -9531,12 +8927,8 @@ one that pulled the trigger.
   ahead of the frame: a long frame takes in the cmds sent while it runs.
   `probe_tapwait 1` taps a frame later; in that run every round on all
   three servers reads the exact angles.
-- vcod: `leanhit_ab`'s `-press` gates replay each cmd's logged input on the
-  frame its snapshot's `ct=` names (`ProbeHold::ran`, 3.6), both clients on
-  retail's frames: every round of the 1.1d, 1.5b and UO runs leaves within
-  2e-5 of retail's direction and every fall row matches. The `-cmds`
-  captures are reruns with `probe_tapwait 1` (an earlier take tapped in the
-  grid's frame and logged no input by cmd).
+- The `-cmds` captures are reruns with `probe_tapwait 1`: an earlier take
+  tapped in the grid's frame and logged no input by cmd.
 - The 1.5b first round's lag (vcod measurement, the
   `-press-1.5` replay with the shooter's sway state logged per cmd). The
   shooter holds the sight from his first cmd (12450, `in=10:16`), but
@@ -9774,17 +9166,9 @@ normalize rounded. With the truncation the same eight shots read within
 0.004 degrees of the model on both axes, the largest residual being 0.004
 on a yaw of -0.212 against -0.208.
 
-**As implemented.** `crates/common/src/pmove/aim.rs` is the block: the
-sway, the weapon angles with the four helpers that can be non-zero on a
-server, the view angles, and the composition; `ClientSim::update_aim`
-(`crates/server/src/spectate.rs`) runs it once per cmd on the whole cmd
-length before the 66 ms chop, off the view the previous cmd left, and keeps
-the state and the damage kick (`end_frame` now computes section 6's step 6
-angles as well as the bytes); `Attack::Shot`, `Swing` and `Throw` carry the
-aim, and `bullet_fire`, `melee_fire` and `throw_velocity` fire along it.
-Left out on purpose: the gun-kick spring on 1.1 (zero on its server; 1.5
-and UO kick it, `cod15-movement.md` 6), `eFlags 0xc000`
-(no mounted MG), and the shellshock scale (client-side).
+`crates/common/src/pmove/aim.rs` is the block. vcod's server leaves out what
+is zero or unseen there: the gun-kick spring on 1.1 (1.5 and UO kick it,
+`cod15-movement.md` 6), `eFlags 0xc000` and the shellshock scale.
 
 ### 15.7 The fire recoil: the view kick and the gun kick
 
@@ -9963,26 +9347,15 @@ degrees at 48 ms and the centre at 257 ms).
 
 A retail client's cmds around its own shots are measured in 15.7.1.
 
-**As implemented.** `crates/client/src/play/recoil.rs` holds the view kick,
-the fire draw and the RNG, and steps both kicks, the spring being
-`vcod_common::pmove::aim::GunKick`, once per drawn frame from
-`OnlineView::step_recoil`, by the step of the cgame time (`cl.serverTime`,
-the clock the cmds carry, as `cg.frametime` is: cgame 0x300339dc, 15.7.1); `PlayInput::cmd_angles` adds the kick to the cmd and
-the drawn view. VERIFIED, `CL_FinishMove` (CoDMP.exe 0x40b6b7..0x40b711):
-per axis two floats summed on the x87 stack (0x143a9a0..0x143a9a8 and
-0x143a994..0x143a99c), times 65536/360 (0x568f68), one `_ftol` (0x538be0)
-and `& 0xffff`. INFERRED, off `CL_CreateCmd` saving 0x143a9a0 and 0x143a9a4
-before `CL_AdjustAngles` (0x40b723..0x40b738): the first block is
-`cl.viewangles`, the second the kick. vcod truncates the view's units, the
-mouse's rest and the kick's units summed, once. The gun kick turns the viewmodel about the
-eye and reaches the scope through `AimInput::gun_kick`; a 1.1 server
-passes zero, a 1.5 or UO one its own spring (`cod15-movement.md` 6). The drawn view takes its roll from the cmd angles plus
-`delta_angles` (`own_view` in `crates/client/src/lib.rs`), as the
-predicted `viewangles[2]`; a mounted gun's view keeps roll 0.
-`OnlineView::track_spawn` clears the kick on a new `(clientNum, stats[5])`
-off the newest snapshot, `OnlineView::new_gamestate` at each map load, and
-a frame with no drawable playerstate (dead, or not in the world) clears it
-too, which retail does not; nothing is drawn or aimed in those frames.
+The step is the cgame time's (`cg.frametime`, cgame 0x300339dc, 15.7.1).
+VERIFIED, `CL_FinishMove` (CoDMP.exe 0x40b6b7..0x40b711): per axis two floats
+summed on the x87 stack (0x143a9a0..0x143a9a8 and 0x143a994..0x143a99c), times
+65536/360 (0x568f68), one `_ftol` (0x538be0) and `& 0xffff`. INFERRED, off
+`CL_CreateCmd` saving 0x143a9a0 and 0x143a9a4 before `CL_AdjustAngles`
+(0x40b723..0x40b738): the first block is `cl.viewangles`, the second the kick.
+
+vcod clears the kick on a frame with no drawable playerstate, which retail
+does not; nothing is drawn or aimed in those frames.
 
 
 #### 15.7.1 Measured: a retail client's cmds around a hip shot
@@ -10271,24 +9644,6 @@ four to six frames after a change rather than stepping, so the pitch the
 controllers bend the spine by is smoothed between end frames; 16.3 reads
 where.
 
-Ours does the same: each gunner's rounds are traced inside its own turn,
-right after its `commit_pose`, meeting a lower slot's new pose and a higher
-slot's last-frame one (pinned by
-`a_round_meets_the_torso_easing_after_a_pitch_flip`,
-`crates/server/tests/turret_ab.rs`; a stance change's clip comes in at
-weight 0, so it reads the same from either slot,
-`a_stance_change_blends_in_whatever_the_slot_order`, movers doc 15; the same `probe_pose` run against
-`vcod-server` switched hit location at k+1 with the target in slot 1 and at
-k0 with it in slot 0), and delivered there by
-`fly_gun_round` (`crates/server/src/server/sim_ops.rs`), leg by leg: the
-callback, the weapon and sim ops it queued, the vitals mirror, and every body
-refreshed for the next leg and the later slots' aim traces. Once the round is
-over a higher victim's end frame runs again, for one feedback on all the
-round dealt him, or the dead arm if it killed him (pinned by
-`a_gun_round_that_strikes_a_player_twice_gives_him_one_feedback` and
-`a_gun_round_whose_second_strike_kills_gives_no_feedback`). A victim below
-the gunner takes its feedback on the next frame.
-
 - A higher-slot gunner the round kills is dead on its own turn, so
   `turret_think_client` releases instead of firing (0x5236b, turrets doc 8)
   and a held trigger raises no shot that frame; pinned by
@@ -10324,13 +9679,6 @@ victim's `self.origin` at its spawn point, 3500 units from the hit, on a
 round that met it in the frame after the gametype's `setOrigin`: the
 teleport's op had not reached the host's copy, which it now does
 (`apply_sim_op`). The second run logged none.
-
-Pinned by `a_bullet_deaths_frame_is_retails`, which holds the victim's death
-frame to the capture's line on health, `pm_type`, the event ring and its
-parms, the damage feedback and `torsoAnim`, and
-`a_player_killed_earlier_in_the_frame_stops_no_later_round`
-(`crates/server/tests/combat.rs`), and
-`a_damage_knockback_slides_free_of_friction` (`vcod_common::pmove`).
 
 ### 16.3 The torso pitch eases after the view
 
@@ -10421,20 +9769,7 @@ some flips of either run first step 1.3 to 1.7 the other way, which ours
 also does on some flips: the neck and head take what the torso has not yet,
 and where the round lands then depends on the gunner's scatter.
 
-Ours: `vcod_common::playerpose::{BodyAngles, Controllers,
-apply_controllers}` (16.4), run by `ClientSim::commit_pose` (a 50 ms step
-per end frame) and by the client
-per drawn player per rendered frame, off the `apos` pitch the server now
-sends whole and truncated. `a_round_meets_the_torso_easing_after_a_pitch_flip`
-(`crates/server/tests/turret_ab.rs`) replays the capture's view and flips
-and holds ours inside retail's per-frame spread, within 0.6 units, on every
-frame of both directions and both slots. vcod measurement (2026-11-16): the
-two frames the gate used to skip, a body at or a step short of the full
-`0.6 * 85` (the higher slot's flip-frame row back to 0, the lower slot's last
-row to 85), which ours' round had mostly missed, now take 3 and 4 hits a
-column at -7.40 and -7.30, inside retail's -7.80..9.16 and -8.19..-4.81 with
-the slack. Which change since moved them is not run down. The table's ours
-rows are that run's means.
+The table's "ours" rows are the means of one run (2026-11-16).
 
 ### 16.4 The yaw and lean halves, and `tag_origin`
 
@@ -10590,20 +9925,11 @@ poses it one frame late. The fallback descent, with no placement, reads the
 view pitch down positive (`descend_aim`; `-viewangles[0]` picks the `15up`
 row for a gunner looking down).
 
-Ours: `vcod_common::playerpose::{BodyAngles::step, update_conditions}`
-for the updater and its conditions. `Controllers::new` and
-`apply_controllers` do the split and the local tag. The anim record is
-`AnimScript::anim_records`. `ClientSim::commit_pose` sets the movetype from
-its own pmove selection, then steps and updates. The client steps
-per drawn player per rendered frame, off the lerped `apos`, `angles2[1]`,
-`eFlags` and the legs anim's record. A dying body runs them too (below,
-"The dying body"). `fTorsoHeight`,
-`fTorsoPitch` and `fWaistPitch` come from `BG_CheckProneValid`'s ground
-samples and reach the entity through `BG_PlayerStateToEntityState`
-(0x2ce55..0x2cea3), scaled by the eye's leg, only when prone
-(cod11-mantle.md, "The ground samples"); ours sends them and poses its hit
-bodies with the entity's copy. Player `eFlags` 0x400, which narrows the
-torso clamp to 45, is 16.5.
+`fTorsoHeight`, `fTorsoPitch` and `fWaistPitch` come from
+`BG_CheckProneValid`'s ground samples and reach the entity through
+`BG_PlayerStateToEntityState` (0x2ce55..0x2cea3), scaled by the eye's leg,
+only when prone (cod11-mantle.md, "The ground samples"). Player `eFlags`
+0x400, which narrows the torso clamp to 45, is 16.5.
 
 #### 16.4.1 The dying body
 
@@ -10709,18 +10035,6 @@ module raises `PAIN` (0): a surviving hit sets no anim and no timer, and
 `DEATH` (1) is raised only from `player_die` (1.1d 0x49b85, 1.5b 0x46f5d,
 UO 0x4fb93).
 
-Ours: `BodyPose::target_controllers` runs on a dead body, eased under 1.5
-and UO like any other; `dyingpose_ab::a_dying_body_poses_like_{retail,15,uo}`
-hold every bone of all 60 frames within 0.015 of retail's (the logs'
-rounding). `AnimState::timers` writes `legsTimer` and `torsoTimer` off each
-event's hold, `take_damage` stamps the death's on the client's last cmd
-(`dyingpose_ab::a_death_runs_its_timers_down_like_*`, and inside the
-packet pass `kill_cmds_ab::a_kills_death_timers_match_*_by_its_cmds`, which
-fail with the frame clock), a surviving hit returns before the anim, and
-`combat.rs::a_shot_takes_health_and_a_second_one_kills` holds a hit's and a
-bullet death's timers on ours, `a_shot_sets_the_victims_timers_as_retail_does`
-on the capture. `xanim::duration_ms` truncates in extended precision.
-
 ### 16.5 `eFlags` 0x400, the trigger held
 
 VERIFIED, `game.mp.i386.so`, `PmoveSingle` (0x33dfc): byte `ps+0x82` ORed
@@ -10751,12 +10065,9 @@ with `weaponstate` 3). The tdm hit target capture's line 80 is one of these
 (turrets doc 12.4). Turrets doc 12.4's gunner reads 0xC418 on every held
 frame and 0xC018 once the trigger is up, which this rule gives too.
 
-vcod: `spectate::attack_flag` per cmd in `ClientSim::step` (any `pm_type`
-but the intermission, `PMF_RESPAWNED` clear), on `ClientSim::attacking`;
-`eflags()` ORs it with the gunner's own `firing`. A dead body (`pm_type` 6)
-passes the `pm_type` test, so its first cmd, which still holds the weapon,
-can set the bit; the dead arm then zeroes the weapon and the next cmd
-clears it.
+A dead body (`pm_type` 6) passes the `pm_type` test, so its first cmd, which
+still holds the weapon, can set the bit; the dead arm then zeroes the weapon
+and the next cmd clears it.
 
 VERIFIED live: `client-probes/probe_rise` on
 `tools/run_probe.sh mp_carentan` with a `--probe-uo-weapon direct
@@ -10816,13 +10127,8 @@ INFERRED: the kick's pitch tips the view along the hit and its roll across
 it; it is never added to a cmd, so it moves the picture and not the aim
 (the server keeps its own copy, section 6 step 7 and 8, for the aim block).
 
-vcod: `pmove::aim::view_angles`, which the server's aim block and the play
-camera share. `Hud::view_kick` feeds a new `damageEvent` into the gun's
-tracker first, then evaluates on the playerstate the HUD draws (the replay
-at its `commandTime`, a followed player's snapshot at the render clock),
-and the camera adds the result before the lean offset, skipping the
-intermission. A followed player's view kicks too: `CG_OffsetFirstPersonView`
-runs on whichever playerstate is drawn.
+A followed player's view kicks too: `CG_OffsetFirstPersonView` runs on
+whichever playerstate is drawn.
 
 ### 17.2 The earthquake
 
@@ -10900,13 +10206,6 @@ last frame left it, since `CG_CalcViewValues` has not run yet, and a full
 table compares against each slot's `+0x1c` as the last shake (or the
 slot's own start) stored it.
 
-vcod: `play::quake`, owned by `play::view::OnlineView`. The frame collects
-the snapshot's and the prediction's events before it builds the view and
-starts each quake there, at the render clock and the event body's drawn
-origin; `Quakes` keeps the last shake's eye and each slot's stored
-strength for `start`. The camera adds the shake after the turret override.
-The server's `earthquake` builtin is `game::builtins::fx::earthquake`.
-
 VERIFIED, the phase's `rand()`: `0x3004b189` is the cgame's own statically
 linked msvcrt `rand`, `holdrand * 214013 + 2531011` (`0x343fd`, `0x269ec3`)
 kept at `+0x14` of the thread's CRT data (`_getptd`, `0x3004d711`), 15 bits
@@ -10916,11 +10215,9 @@ module, and `_getptd` creates the thread's data with `+0x14` = 1
 INFERRED: each map load and `vid_restart` frees and reloads the DLL, so a
 cgame starts at `holdrand` 1.
 
-vcod: `Quakes::default` starts the LCG at 1 and `OnlineView::restart_cgame`
-builds a new one. Difference: the cgame's other 33 `rand()` callers
-(effects, brass and the rest) draw from the same state on retail, so the
-phase after the first frame follows everything the cgame drew; vcod's
-LCG serves the phase alone.
+Difference: the cgame's other 33 `rand()` callers (effects, brass and the
+rest) draw from the same state on retail, so the phase after the first frame
+follows everything the cgame drew; vcod's LCG serves the phase alone.
 
 ### 17.3 The lean in the viewmodel
 
@@ -10942,9 +10239,6 @@ GetLeanFraction(leanf) * -2.0` (`0x30012c01`-`0x30012c37`), the game's
 first term in 15.2, and `0x300371f0` composes the gun's axis from those
 angles and the view's (`0x30037480`-`0x300374aa`). INFERRED: the gun rolls
 2 degrees against the lean at full lean, sighted or not.
-
-vcod: `play::view::lean_offset` in `OnlineView::frame`'s position; the
-roll comes with the rest of the gun's angles (17.4).
 
 ### 17.4 The view weapon's pose
 
@@ -11067,14 +10361,6 @@ vieworg) * fWeaponPosFrac` into `0x3020cb88`-`0x3020cb90` for an
 `aimDownSight` weapon with the fraction non-zero, zero otherwise. 17.5
 has the landing term between the two.
 
-vcod: `pmove::aim::GunMove` is `0x300362c0` (`PlayerState::speed`, the
-wire's `ps->speed`, as in the tilt; no `cg_gun_*` cvars). `hud::scope::GunAim`
-steps the sway, the angles and the movement term once a frame, called by
-`Hud::step_gun` after the view is final and before the view weapon is
-posed (not on pm_type 4 or 5, dead or on a mounted gun; vcod has no
-`cg_thirdPerson`), and returns a `GunPose`; `OnlineView::frame` adds the lean, the landing's quarter and
-draws the model with `AnglesToAxis(angles)` as its axes in the view's
-frame. The scope overlay centres on the same step's angles.
 `OnlineView::draw_gun` carries `cg_drawGun`.
 
 ### 17.5 The landing dip
@@ -11106,12 +10392,6 @@ change * dt / 150`, under 450 (`0x30069684`) `vieworg[2] += change * (1 -
 to the origin's world z. INFERRED: the eye sinks by the change over 150
 ms and comes back over 300, and the gun sinks a quarter as much again,
 along world up.
-
-vcod: `play::view::land_change`, `OnlineView::land` off the frame's event
-pass (17.2) for events whose `client_num` is the drawn playerstate's, and
-`OnlineView::land_dip` on the camera before the lean, skipped at the
-intermission; `OnlineView::frame` adds a quarter of the dip along world
-up in the view's frame.
 
 ### 17.6 The view axis through the pole
 

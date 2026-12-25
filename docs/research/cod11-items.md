@@ -1093,15 +1093,11 @@ the script fixture: the census loop's `PROBE item 170` line, from a thread
 also started before the watchers, follows the 34750 `trigger` and `touch`
 lines. INFERRED: the same order.
 
-vcod delivers the item pass's notifies at the top of the script frame, on the
-frame's clock, and runs their waiters in the first round of the trigger
-queue, before the entity thinks, the movers and the frame's `wait` pass
-(`ScriptRuntime::run_threads`); any other thread due on the script clock runs
-there with them. Run in thread age instead, the gate reads the teleport at
-31350 and the ammo pickup at 31400. VERIFIED, `G_RunFrame`
-0x50540..0x50653: retail's queue drain and its `Scr_RunCurrentThreads` come
-before the entity loop and before `Scr_SetTime` walks the clock
-(`cod11-gsc-language.md`, "Engine notifies and the trigger queue").
+VERIFIED, `G_RunFrame` 0x50540..0x50653: the queue drain and its
+`Scr_RunCurrentThreads` come before the entity loop and before `Scr_SetTime`
+walks the clock (`cod11-gsc-language.md`, "Engine notifies and the trigger
+queue"). Trap: run in thread age instead, the teleport comes at 31350 and the
+ammo pickup at 31400.
 
 ### 13.2 A pickup reaches the playerstate inside its cmd
 
@@ -1817,15 +1813,6 @@ once, then 309.
 - INFERRED: a stock map gives no item a `teamname`, so stock play never
   reaches the branch.
 
-vcod: `game::teams::respawn_pick` is the branch, its draw a pinned one first
-(`Server::pin_item_draws`); `game::item::respawn_item` the body on the pick,
-both for the respawn think and for `useBy` (`game::item::use_item`, an item
-that was not dropped). A pick that is no item takes the hide cleared, the
-event and `nextthink` 0, not the link; a pick of a freed slot does nothing.
-`G_Error` here ends the thread pass (`ErrorKind::GameError`) and the frame
-drops the level. VERIFIED, `game::teams_ab` with retail's draws pinned:
-every `PROBE` line and every pick of the three captures is retail's.
-
 ### 14.9 `FinishSpawningItem`
 
 VERIFIED, `FinishSpawningItem` (1.1d 0x4e284), the think `G_SpawnItem`
@@ -1873,13 +1860,8 @@ the gametype's first frame:
 - VERIFIED, UO mp_kursk: the panzerschreck (entity 102) is freed on that
   frame; mp_rhinevalley's satchels drop off the second trace to z 1513.12.
 
-vcod: CoD1's `G_SpawnItem` at the load attaches the item, unlinked and off
-the wire, with `ThinkFn::FinishSpawningItem` 200 ms on;
-`spawn::finish_spawning_item` is the think, run in the item's `G_RunItem`
-as `RespawnItem` is. The free on two solid starts keeps the slot counted by
-`G_FindTeams`, which ran at the load, so the chain loses the member as
-retail's does (14.8). VERIFIED, `game::teams_ab`: every `PROBE` line of the
-six captures is retail's. CoD2 and CoD4 keep the inline drop.
+An item freed on two solid starts was counted by `G_FindTeams`, which ran at
+the load, so its chain loses the member (14.8).
 
 ### 14.10 The respawn draw's sign
 

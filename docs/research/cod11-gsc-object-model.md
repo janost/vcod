@@ -417,16 +417,12 @@ script can read an unnamed one, so nothing else tells them apart.
   them the same way; the `G_SpawnString` walk (0x80f415e) `strcmp`s from 0 and
   returns the first.
 
-vcod applies a block's pairs in lump order (`bsp::entity_block_pairs`,
-`spawn_entities_from_string`), as do the CoD2 struct pass and UO's
-`spawnDuplicate` (`spawn_from_vars`). Trap: a `HashMap`'s order changes per
-process. On UO's mp_cassino `script_origin` "auto9" (entity 414, `"origin"`
-then `"angles" "0 2.50448e-006 0"`) the `origin` write's link snapped a yaw
-already set when `angles` came first, and the baseline left `apos.trBase[1]`
-out. Applied in lump order the yaw stays unsnapped and goes out as a sent 0,
-byte for byte the retail UO 1.51b gamestate's baseline
-(`fixtures/net/gamestate-uo.bin`). VERIFIED by
-`uo_cassinos_auto9_baseline_matches_retail`.
+Trap: the order shows on the wire. On UO's mp_cassino `script_origin` "auto9"
+(entity 414, `"origin"` then `"angles" "0 2.50448e-006 0"`) the `origin`
+write's link snaps a yaw already set when `angles` comes first, and the
+baseline then leaves `apos.trBase[1]` out. In lump order the yaw stays
+unsnapped and goes out as a sent 0, as in the retail UO 1.51b gamestate
+(`fixtures/net/gamestate-uo.bin`, VERIFIED).
 
 vcod's lookups follow the two rules. A spawn function's own read goes through
 `bsp::spawn_string` (`strcmp`, first copy). VERIFIED, the calls and their key
@@ -658,10 +654,8 @@ logs 2 on all three, where a float running sum would drop both ones and
 log 0; `(1, 2, 3)` against `(4, -5, 6)` logs 12 and `(0.5, 0.25, 2)`
 against `(3, 8, 0.125)` 3.75.
 
-vcod: `builtins::math::vector_dot`, bound by name for every game
-(`semantics_ents::probe_vectordot_matches_retail`). It sums in `f64`,
-whose products of two floats are exact; the 80-bit stack can differ from
-it only by a double rounding (INFERRED).
+vcod sums in `f64`, whose products of two floats are exact; the 80-bit stack
+can differ from it only by a double rounding (INFERRED).
 
 ### 9.2 `lengthSquared` and `closer`
 
@@ -711,13 +705,7 @@ farther and 0 for a tie. The rounding lines split the builds:
 stored as a float is 2^24, under the unrounded 2^24 + 0.25. On 1.5b and UO
 `closer_diff_rounds` is 1: the difference 2^24 + 1 rounds to 2^24 first.
 
-vcod: `builtins::math::length_squared` and `builtins::math::closer`,
-bound by name for CoD1 and CoD2 (CoD4 keeps its own `lengthSquared`); the
-profile's `CloserRounding` picks 1.1d's, 1.5b's (and UO's and CoD2's) or
-CoD4's rounding. Each sums in `f64`, which can differ from the 80-bit
-stack only by a double rounding (INFERRED). `semantics_ents`'s
-`probe_closer_matches_retail` and `probe_closer_matches_retail_uo` replay
-the capture; CoD4's rounding rests on the instructions alone.
+CoD4's rounding rests on the instructions alone. vcod sums in `f64` as in 9.1.
 
 ### 9.3 The other math builtins
 
@@ -818,13 +806,8 @@ Retail's `==` on two numbers holds within a tolerance: `1e-16 == 0`,
 `1e-16 > 0` is 1 (VERIFIED, live, a scratch probe on 1.1d, 2026-11-26).
 `probe_math` tests zero by order for that reason. The rule, per game: 9.3.1.
 
-vcod: `builtins::math`, bound by name for CoD1 and CoD2. The profile's
-`MathRounding` picks 1.1d's (`Kept`), 1.5b's and UO's (`Stored`),
-CoD2's (`Cod2`, cod2-gsc-diff.md 7), or a float at every step for CoD4
-(`Float`, unverified against its binary). `x87::F80` carries 1.1d's stack, and `F80::fsin` and
-`F80::fcos` reduce by the 66-bit pi. `semantics_ents`'s
-`probe_math_matches_retail` and `probe_math_matches_retail_uo` replay the
-capture.
+CoD4's rounding of these is not verified against its binary; vcod stores a
+float at every step there.
 
 #### 9.3.1 `==` and `!=` on two numbers
 
@@ -1019,20 +1002,6 @@ an 80-bit one does not, so 1.1d's difference is not a double.
   | `nan_ne_zero`, `nan_ne_one` | `nan != 0`, `nan != 1.5` | 0, 0 | 1, 1 |
   | `nan_gt_zero`, `nan_lt_zero` | `nan > 0`, `nan < 0` | 0, 0 | 0, 0 |
   | `inf_eq_inf`, `inf_ne_inf` | `inf == inf`, `!=` | 0, 0 | 0, 1 |
-
-vcod: `values_equal` and `floats_equal` (`crates/gsc/src/vm/interp.rs`)
-under `VmProfile::number_eq`: `NumberEq::Kept` for 1.1, `Stored` for
-1.5, UO, CoD2 and CoD4. `Kept` gets the 80-bit rounding exact off an f64
-TwoSum. `VmProfile::nan_ne` makes `!=` true on a NaN difference for CoD2
-and CoD4 alone (`nan_difference`). A `switch` compiles to
-`Op::SwitchKey`, which passes an int or a string and follows
-`VmProfile::switch_other` for the rest (`SwitchOther::ErrorSkips` for 1.1
-and UO, `LastKey` for 1.5, `ErrorNoMatch` for CoD2 and CoD4), then an
-`Op::CaseEq` per label, same type and value. The compiler refuses a label
-but an int or string literal. vcod does not check the int key's range.
-`semantics_ab` replays the 1.1d captures (`probe_eq_tol`, `probe_switch`,
-`probe_nan` and the two label probes), `probe_eq_tol_matches_retail_stored`
-and `probe_switch_and_nan_match_retail_per_game` the other builds'.
 
 ## 10. `getEntArray` returns ascending entity number
 
@@ -1973,24 +1942,13 @@ clip setter stores into the playerstate inside the call
 (`client+0x20c+4*clip`, 0x444f4, above): retail's loadout lands on the spawned
 playerstate in call order.
 
-vcod's weapon builtins queue a `WeaponOp` for the sim, and the sim's
-playerstate is reset in the frame's spawn pass (`Server::game_frame`, after
-the script threads). Any pass that drains the queue between the threads and
-the spawn pass (a vehicle round's callbacks in `vehicle_fire`, which applies
-every slot's ops) or before the frame (a cmd callback's
-`apply_callback_ops`) lands the loadout on the old life's playerstate. Trap:
-a spawn pass that empties the ammo arrays then wipes it, every weapon at 0
-rounds. VERIFIED (measured, ours, UO `tdm` on mp_cassino, `bot_match` seed 2,
-10 bots, a temporary log in `vehicle_fire`): 12 vehicle rounds were delivered
-with a spawn queued, two at 88 250 and 121 450 ms, the sniper's dry spawns at
-ticks 1758 and 2422.
+Trap: vcod queues the loadout as weapon ops and resets the playerstate in the
+frame's spawn pass. Any pass that drains the queue before the spawn pass (a
+vehicle round's callbacks, a cmd callback) lands the loadout on the old life's
+playerstate, and the spawn then wipes it: every weapon at 0 rounds.
 
-So the `spawn` builtin queues `WeaponOp::TakeAll` in call order as the
-memset's emptying, and the spawn pass keeps `ps.ammo` and `ps.ammoclip`; the
-loadout survives whichever pass applies it. VERIFIED (measured, ours):
-`server::frame::tests::a_loadout_applied_before_the_spawn_pass_survives_it`
-spawns and gives a frag inside a damage callback; the frag's clip reads 3 (0
-without the change).
+So vcod's `spawn` builtin queues `WeaponOp::TakeAll` in call order as the
+memset's emptying, and the spawn pass keeps `ps.ammo` and `ps.ammoclip`.
 
 ### `setViewmodel` reaches `ps.viewmodelIndex`
 
@@ -2256,12 +2214,10 @@ points at 0x59eb8. In `game.mp.i386.so`:
   after the click, measures the player against the minefield's brushes, as
   the touch pass does.
 
-vcod: `trigger::entity_contact` tests the touch pass's box against the
-trigger's brushes. Trap: two boxes overlap where the brushes do not. On
-`mp_hurtgen`, whose minefield `*2` is an L of axial brushes, a bot that clipped
-the corner at (5888, -64) and walked on along the brush's edge was still inside
-`*2`'s box and died up to 200 units from the mines: all four `mp_hurtgen`
-deaths over 96 seeds of `ship_stalls`.
+Trap: two boxes overlap where the brushes do not. On `mp_hurtgen`, whose
+minefield `*2` is an L of axial brushes, a player who clips the corner at
+(5888, -64) and walks on along the brush's edge is still inside `*2`'s box up
+to 200 units from the mines.
 
 The capsule variant, `game.mp.i386.so` and `cod_lnxded` (1.1d):
 
@@ -2295,13 +2251,9 @@ The capsule variant, `game.mp.i386.so` and `cod_lnxded` (1.1d):
   neither side a brush model, a client's `istouching` of another client is
   capsule against capsule.
 
-vcod tests a client's side as a capsule against a trigger's brushes
-(`trigger::capsule_contacts_hulls`) and a client against a client as capsule
-against capsule (`trigger::capsules_overlap`). Two other non-brush sides stay
-a box overlap once the argument's contents pass (below), which matches retail for a capsule against a box (all axial
-sides). VERIFIED, a grep of the stock paks' `maps/MP` scripts: their
-`istouching` calls are a player against a trigger (`sd.gsc`, `re.gsc`,
-`_minefields.gsc`), never player against player.
+VERIFIED, a grep of the stock paks' `maps/MP` scripts: their `istouching`
+calls are a player against a trigger (`sd.gsc`, `re.gsc`, `_minefields.gsc`),
+never player against player.
 
 The capsule pair, `cod_lnxded` (1.1d):
 
@@ -2605,19 +2557,12 @@ began once that client dropped. INFERRED, off that and the second trace's mask
 and classname compare: a live body between eye and trigger stops the fire;
 this capture's probe teleports the planter away for that reason.
 
-vcod: `trigger::aim_trace` takes the world with the second mask's world bits
-(0x802001) and the static models, the lookat the segment enters first, then
-every other live, playing client's body (`HostClient::body`, refreshed
-from the sims just before the pass, so a `setOrigin` or re-anchor that frame
-moves it) through the `trace_bodies` a bullet and a blast use, with the aimer
-as pass entity and the held weapon's priority map. A body whose bones the
-segment scores short of the lookat's entry answers no lookat. Not modelled:
-script models, which the second mask's 0x2000 meets through their 0x2080
-contents (`docs/research/cod11-combat.md` 2.7). VERIFIED, stock `sd.gsc`: the
-planted charge is one, and the plant moves `bombtrigger` to its origin; whether
-its mesh reaches past the trigger's box toward an aimer is not measured. No
-retail run with a body stepping in and out of the line exists beyond the
-earlier run above.
+The second mask's 0x2000 meets script models through their 0x2080 contents,
+not only the world its 0x802001 bits take (`docs/research/cod11-combat.md`
+2.7). VERIFIED, stock `sd.gsc`: the planted charge is one, and the plant moves
+`bombtrigger` to its origin; whether its mesh reaches past the trigger's box
+toward an aimer is not measured. No retail run with a body stepping in and out
+of the line exists beyond the earlier run above.
 
 ### 23.2 `linkTo`, `unlink`, `enableLinkTo`
 
@@ -2753,12 +2698,6 @@ VERIFIED, the plant fixture's `[phase hold1]`: the release frame 85800 reads
 177 and the first decayed velocity. INFERRED: a frame's cmds see the `pm_type`
 the previous frame's `G_RunClient` left, so the unlinking frame's run the
 linked arm and the ground reappears on the next.
-
-vcod: `pmove::pmove` takes the linked arm on `PlayerState::linked`, which
-`ClientSim::step` sets from the link record before each cmd; the arm clears the
-ground and runs the view, sight flags, stance, timers and weapon, and
-`update_anims` holds the legs, the strafe condition and the ground edges while
-it is set.
 
 VERIFIED, the plant fixture's `[phase hold2]`: `pm_type` reads 1 on all 100
 snapshots from the `linkTo` at 86800 to 91750 and 0 on the snapshot before. It
@@ -3187,18 +3126,11 @@ tags at `+0x2f2` (script string ids, shorts).
   `probe_attach_badtag`: index 1 of a one-attachment entity dies with
   `bad index`.
 
-vcod (`crates/server/src/game/builtins/attach.rs`): the list is the compacted
-slot array, `attach` checks the pair and the count in retail's order, `detach`
-is one builtin for all three protocols, and `client_attachments`
-(`game/script/clients.rs`) indexes a playing or dead client's tags each frame from
-`ClientEndFrame`'s pass (`server/cod1_frame.rs`), so the `d` is queued ahead of
-the frame's snapshots. Trap: indexing them in the snapshot build, after the
-frame's writes went out, sends the first snapshot naming a new tag a message
-ahead of its string; UO's ctf flag icon (`TAG_HELMETSIDE`), whose root bone
-has no name, was then grafted as a new root for a frame
-(`two_clients::an_attachments_tag_reaches_the_client_before_its_snapshot`).
-`crates/server/tests/semantics_ents.rs` `probe_attach_matches_retail` replays
-the six probes.
+Trap: `client_attachments` has to index the tags from `ClientEndFrame`'s pass,
+ahead of the frame's snapshots. Indexed in the snapshot build, the first
+snapshot that names a new tag leaves a message ahead of its string, and UO's
+ctf flag icon (`TAG_HELMETSIDE`), whose root bone has no name, is grafted as a
+new root for a frame.
 
 ## 25. `addTestClient`
 
@@ -3238,12 +3170,6 @@ what it returns, or nothing. The engine half is `SV_AddTestClient`
 - VERIFIED, pak5: no stock MP script calls it; `addBotClients` is commented
   out in every stock gametype (dm, tdm, sd, re).
 
-vcod (`builtins/client.rs` `add_test_client`): the host connects the slot and
-runs the callback inside the call, queues the `begin` notify, and
-`Server::install_test_client` gives the slot an active `Client` with no
-netchan and no bot brain. The counter lives in `Server` and survives a map
-change.
-
 VERIFIED live, `probe_tcrestart` on retail 1.1d mp_pavlov (2026-11-14,
 `testclient.rs`'s `a_test_client_rejoins_after_a_map_restart_as_on_retail`,
 which ours matches line for line): a test client added at 5050 is `bot0`
@@ -3280,10 +3206,6 @@ A slot a UDP client once held, by a binary read (2026-11-16):
   the port-0 bot matches only a slot no client ever took. With every slot
   held once by a UDP client (one may still be in it), the first bot is
   taken inside the first 3 s too.
-
-vcod: `Cod1Game::udp_slots` marks each slot a UDP connect took, which
-`addTestClient` reads; `the_first_test_client_is_refused_only_beside_a_never_used_slot`
-(`server/connectionless.rs`) runs both cases on a two-slot server.
 
 ## Open, and worth a probe
 

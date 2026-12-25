@@ -489,10 +489,6 @@ runs of `probe_pushcand` (`cod11-movers.md` 12, "The candidate trace"): with
 a spectator connected, two players `setOrigin`ed onto one spot are shoved
 apart on the next end frame, both velocities 190 long.
 
-vcod: `game::stuck::stuck_in_client` takes `StuckRules::V1_1` on protocol
-1 and `StuckRules::V1_5` on 1.5 and UO; `StuckView::seated` is the vehicle
-skip.
-
 ### 6.3 Overlap
 
 INFERRED, from the compares: an inclusive overlap of the two absolute boxes
@@ -1042,15 +1038,6 @@ every frame. The body moves `0.5 * g * t^2` along the grade per cmd, about
 velocity. The landing's height is a few thousandths of a unit, under the 4
 units any landing event needs. A dead move that stops the body instead
 leaves it 3 units up the grade.
-
-vcod: `pmove::dead_move` runs the same order: ground trace, the dead
-friction, the ladder check's drop of the ground (skipped under a running
-`pm_time`), the air move, the closing trace and its crash land.
-`pmove::air_move` opens with `friction`, as `PM_AirMove` does; off the
-ground only its sub-unit stop and the water term apply. VERIFIED, vcod:
-`fall_ab` replays the run's cmd timeline and matches every `FALL` row past
-the second drop to the printed thousandth, the slide included, and the two
-older runs' corpse `after` lines.
 
 VERIFIED, the run's cmd log: the client's clock stepped back once, sending
 54757 and then 54750, and the server drops the second (`SV_UserMove`'s
@@ -1902,19 +1889,10 @@ player's trace in the same frame, and `ClientThink_real`'s `G_TouchTriggers`
 and its write back to `r.currentOrigin` (combat doc 5.5) read the moved
 origin.
 
-vcod: a callback inside a cmd (a fall, a shot's or a swing's hit, a `kill`,
-the touch pass) lands what it queued for every client on that client's sim
-and body at once (`Cod1Module::land_queued_ops`); before that only the
-victim's or the mover's own ops landed, and another client's waited for the
-script frame. What was queued before the tick's cmds still waits for the
-script frame's pass. The touch pass, its write back and the mount read the sim's
-origin after the callbacks. `dmgmove_ab.rs` replays each capture's cmds in
-retail's order and holds every line from each drop to the frame after the
-landing exactly. vcod measurement: without the landing for other clients
-four 1.5 trials read the host at the moved z 1.0 or short of retail's fall;
-without the touch pass's read the second 1.1 `self_out` read the faller at
-his landing spot. Frames after that ride the end frame's push, a `rand()`
-draw (6.4), and are not held.
+Trap: what a callback inside a cmd queued for any client has to land on that
+client at once, not only for the victim or the mover, and the touch pass has
+to read the origin after the callbacks. The frames after the landing ride the
+end frame's push, a `rand()` draw (6.4), so a replay cannot hold them.
 
 ## 14. Creases and wedges, measured on retail 1.1d
 

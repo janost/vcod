@@ -413,15 +413,7 @@ facets (one row).
 the velocity scale"): a prone move past the entry gate that no longer fits
 goes back to where it started.
 
-vcod: `pmove::check_prone` is the function; `update_stance` (going prone),
-`update_prone_view` (the swing), `update_prone_pitch` (airborne) and
-`step_slide_move` (the verify and its revert) call it with the callers'
-flags, and `PlayerState::prone_body` holds the three outputs.
-`PlayerState::entity_prone_body` is the entity's copy, which the server
-sends and poses its hit bodies with; the playerstate fields go out as they
-are and `predict::from_wire` reads them back. Not modelled: the debug
-drawing under `g_debugProneCheck`. `PM_UpdatePronePitch`'s refusal is
-"Prone Blocked".
+`PM_UpdatePronePitch`'s refusal is "Prone Blocked".
 
 ### The body swing and the yaw cap, `PM_UpdateViewAngles` (0x32d7c)
 
@@ -853,11 +845,6 @@ in the street and from the mid ceiling's crouch alike, where 1.1d's read
 0x40001 and 0x40003: the jump penalty's 0x2000 is on, and the prone fit
 clears the crouch latch 0x2 that 1.1d keeps under prone. `rise_ab`'s 1.5 and UO tests hold ours to every phase.
 
-vcod: `pmove::update_stance` is the arms above and `update_prone_pitch` the
-airborne one; `PmInput::stance_held` is `wbuttons` 0x2; `ClientSim::step`
-raises the spectator's 140. The playing client sets its wanted stance off
-its own client's 140-142 (`play::events::forced_stance`).
-
 `cl_stanceTemp`. VERIFIED: CoDMP.exe registers it at 0x4120e6 and the
 cgame's cvar table at file offset 0x74f60, both with default "0" and flags
 0x100 (`CVAR_TEMP`); the string appears once in each module and not at all
@@ -1066,19 +1053,9 @@ reads 27 at 81094 after a step, then climbs to 70 and 98 at 81135 and 81193
 and falls through 86, 75, 66, 52 and 41, where the blended wish slides from
 116 at the leg's start toward 27.
 
-vcod: `pmove::view_height_adjust` ports the function without the offset
-term, `PlayerState::effective_stance` the stance test, `view_lerp_frac` 0x308cc and
-`stance_speed_scale` the blend; `pmove::weapon::hip_spread_min` reads the
-same legs for the hip cone (`cod11-combat.md` 2.1). `PlayerState::view_lerp_ms` is `cmd.serverTime
-- viewHeightLerpTime`; the server and the predictor turn it into the wire
-stamp. The prone captures do not record the three lerp fields, so the gate
-carries our own leg across each rebase and holds the eye to retail's `vh`
-instead. VERIFIED, vcod measurement (`playerstate_slope_ab.rs` with
-`SLOPE_REPORT=1`, rebased): the street's max dxy 0.429 (2.736 without the
-port), p99 0.048, no row past a unit; the mound 0.522, none past a unit;
-the eye matches retail's printed `vh` on all 2851 prone rows.
-
-### What the prone crawl capture measured
+The prone captures do not record the three lerp fields, so no gate compares
+them; the eye itself matches retail's printed `vh` on all 2851 prone rows
+(vcod measurement).
 
 `--save-slope --probe-prone <uphill yaw>` against
 `tools/run_probe.sh client-probes/probe_prone mp_carentan +set probe_teleport 1
@@ -1368,19 +1345,8 @@ the same way. At the foot, on the ground with the ladder flag still set,
 the view sweeps 160 off with nothing pushed. The wire carries
 `vLadderVec` (0,-1,0 there) on all three.
 
-vcod: `pmove::cap_ladder_yaw`, ahead of the prone arm in both the move
-and the linked arm, under `BgCvars::ladder_yawcap`, the cvar's integer:
-vcod-server's own `bg_ladder_yawcap` (`GameHost::bg_cvars`), the
-predictor's off the 140/204 mirror, where the 1.1 and UO cgames register
-it too (its name at `cgame_mp_x86.dll` 0x3006400c, UO
-`uo_cgame_mp_x86.dll` 0x30078d84; VERIFIED). 0 lifts the cap. The push goes through `view_yaw_correction`
-as the prone cap's does. vcod-server sends `vLadderVec` and the predictor
-reads it and the ladder flag back (`predict::from_wire`), so the client
-caps where the server does and its airborne ladder probe runs along
-`-vLadderVec`, as retail's does. `tests/ladder_yawcap_ab.rs` replays the
-three captures through `cmd::player_step`: `delta_angles[1]`, the view
-yaw and the origin match at every snapshot, rebased and free-running per
-phase.
+The 1.1 and UO cgames register the cvar too (its name at `cgame_mp_x86.dll`
+0x3006400c, UO `uo_cgame_mp_x86.dll` 0x30078d84; VERIFIED). 0 lifts the cap.
 
 Bots: a push-off jumps facing the face, which the jump reflects straight
 out; facing out from the face, 180 off the rungs, the
@@ -1577,16 +1543,10 @@ unmoved with `velocity.z` zeroed, and the step's gate returns, so it holds
 its origin frame after frame, which is the capture. The up trace that
 would have found room above the brush never runs.
 
-vcod: `correct_all_solid` in `crates/common/src/pmove/ground.rs` is
-`PM_CorrectAllSolid`, called from `ground_trace` on an allsolid trace, and
-`step_slide_move` keeps retail's gate and revert for a start in solid (it
-does not step out). `a_player_set_down_inside_a_brush_stays_there` pins
-both arms, and `probe_blastloop` against `vcod-server` reads -31.00 for
-that player. `ground_trace` runs from 0.25 above the origin to 0.25 below
-it. INFERRED: no retail player rests exactly on a face (a spawn sits 0.125
-up, a slide stops 0.125 short), so a test that sets a box down exactly on a
-face starts solid and is nudged; such tests set the player 0.125 up, as a
-spawn does (`a_rebuild_mid_stand_up_from_prone_keeps_the_eye_lerp`).
+INFERRED: no retail player rests exactly on a face (a spawn sits 0.125 up, a
+slide stops 0.125 short). Trap: a test that sets a box down exactly on a face
+starts solid and is nudged; it has to set the player 0.125 up, as a spawn
+does.
 
 ### A start in solid on the ground trace
 
@@ -1657,17 +1617,11 @@ of its plane list. INFERRED: on a steep plane the fall is clipped onto the
 plane before the move and the plane is one of the slide's planes from the
 start, Q3's "slide along the steep plane"; neither depends on `walking`.
 
-vcod: `PM_AirMove`'s clip and `PM_SlideMove` read `groundPlane`, not
-`walking`. VERIFIED, vcod measurement (`turret_ab.rs` with
-`TURRET_REPORT=1`): every strafe and refused row of the gate matches, the
-landing event included. Reading `walking` for both, with no air clip,
-runs ahead of retail along the face's direction (y) from the landing at
-39950, 0.29 growing to 1.1 where the refused phase rests (retail (1678.6,
-1952.4), ours (1678.61, 1953.50)), and raises landing event 29 where
-retail raised 6 (fixture line 1526). The same change moved the 25 ms
-route's rebased p95 dxy in `playerstate_slope_ab.rs` from 0.004 to 0.001
-and the prone mound's free run from median 0.176, max 19.79 to 0.163,
-19.49; `bump_ab.rs` and the other statistics did not move.
+Trap: `PM_AirMove`'s clip and `PM_SlideMove` read `groundPlane`. Reading
+`walking` for both runs ahead of retail along the face's direction (y) from
+the landing at 39950, 1.1 units by the refused phase's rest (retail's (1678.6,
+1952.4)), and raises landing event 29 where retail raised 6 (fixture line
+1526).
 
 ### The step's arithmetic
 
@@ -1693,12 +1647,7 @@ VERIFIED, `objdump` of both:
   (0x355cd-0x355f9); 1.5b stores `peak - z` (0x2a3a3) and takes the
   double `sqrt` of `(left + left) * gravity` (0x2a3d4-0x2a3f5).
 
-vcod: `pmove::step_slide` under the server's `Arith::Kept` and
-`Arith::Stored`; the Windows cgames' rounding is not read and keeps the
-float steps. VERIFIED, vcod measurement 2026-11-14: the moves, ladder,
-bump, slope, spawn view, fall, predict, ride and stuck gates at the 1.1 and
-UO installs read the same with and without it, so no capture yet tells the
-roundings apart.
+No capture tells the two roundings apart, and the Windows cgames' is not read.
 
 ### The slide's same-plane test
 
@@ -1795,12 +1744,6 @@ diagonal edge there, so it drops where retail did (the `run4` capture,
 `commandTime` 285441, `EV_STEP_VIEW` -7 at x 1656-1661); a box's corner
 holds the diagonal until the centre is 21.2 past the straight edge, x 1650.
 
-vcod: `collision/clip.rs` sweeps every brush as that capsule, `Capsule::of` on
-the trace box, with its planes pushed out by the radius, Q3's sphere arm of
-`CM_TraceThroughBrush`; the terrain, the patches and the static models each
-take the shape retail gives them, below. A zero box is still a point, so
-the bullet sweep is unchanged.
-
 What the replay measured, rebased on retail's state at every snapshot
 (`playerstate_slope_ab.rs`, the two committed captures, 1463 and 1469
 snapshots). VERIFIED, with the capsule and the three rules below: the 8 ms
@@ -1877,17 +1820,11 @@ maps: brush content bit 0x10 is glass (`glass@brokenwindow`,
 stop at a window pane and a `misc_model` lamp's glass surface (contents
 0x10) stops a player's bullet, not a player.
 
-vcod: `props::static_models` hands every placement with collision to the
-world, its surfaces walked one at a time (`cod11-combat.md` 2.7.2);
-`CollisionWorld::shot_trace` and `missile_trace` clip them by the bare
-segment with those epsilons and masks after the world, `box_trace` never
-does. Glass brushes, whose words carry no SOLID
-bit, enter the clip beside the SOLID and PLAYERCLIP ones, and a world-model
-render soup lying on a pane's faces does not: mp_depot draws a pane's outer
-face with a lump-0 entry whose contents are 0x1, where the brush's own word
-is 0x8000010, and retail's round goes on through it
-(`cod11-combat.md` 2.4). The bounce parm a prop carries is the surface's
-own (21 on the crate stack), which `missile_ab` compares.
+A world-model render soup lying on a pane's faces does not enter the clip:
+mp_depot draws a pane's outer face with a lump-0 entry whose contents are 0x1,
+where the brush's own word is 0x8000010, and retail's round goes on through it
+(`cod11-combat.md` 2.4). The bounce parm a prop carries is the surface's own
+(21 on the crate stack).
 
 ### Terrain is a swept sphere, a patch is a facet
 
@@ -1942,18 +1879,10 @@ patch is one facet whose expanded top bevel holds the sphere at the full
 kerb height 12.9 units past the edge, and its expanded side plane is what
 the walking sphere hit at x 1057, where retail's step-up happened.
 
-vcod: `CollisionWorld::build` takes the terrain triangles from lumps 24-26
-(wound `cross(c - a, b - a)` out, Q3's `PlaneFromPoints`) and clips them
-with the sphere sweep above (`crates/common/src/terrain.rs`, "The terrain
-clip's arithmetic" below), and builds each
-patch record into `CM_GeneratePatchCollide`'s facet grid, CoD's variant
-(`crates/common/src/patch.rs`, `bsp-ibsp59-format.md`, "Patch collision").
-No render soup collides: a brush face's or a decal's soup is no collision
-on retail (`cod11-player-clip.md` 12, the walk capture's corner). CoD keeps
-a flat patch's middle points, so the 3x3 kerb wall is four facets, not the
-one the previous paragraph's Q3 reading has; each is bevelled the same way.
-The `startsolid` a terrain touch reads is kept, since retail's stance and
-prone checks read the same flag off the same trace.
+No render soup collides: a brush face's or a decal's soup is no collision on
+retail (`cod11-player-clip.md` 12, the walk capture's corner). CoD keeps a
+flat patch's middle points, so the 3x3 kerb wall is four facets, not the one
+the previous paragraph's Q3 reading has; each is bevelled the same way.
 
 ### The terrain clip's arithmetic
 
@@ -2056,21 +1985,10 @@ equals its end moves by the shift's rounding. `SV_Trace` (0x80916f4)
 replaces it only when an entity cut the fraction, then with `start +
 (end - start) * fraction` rounded once (0x8091a06-0x8091a51).
 
-vcod: `terrain.rs` builds the records and runs the capsule clip in this
-order, `f64` for every stack value; `collision.rs` holds a partition as
-one BVH prim, clips brushes in the order above (`clip_brush_capsule`),
-then everything else, stops at fraction 0, and computes the end point as
-`CM_BoxTrace` does (`cm_endpos`). The leaf order inside each pass is the
-BVH's, not the BSP's. The brush pass walks the tree and logs the leaves it
-enters; the second pass replays that list, which holds every leaf it would
-reach in the same order, since its fraction is never larger. Two rejects
-skip work no clip would turn into a contact: a terrain triangle whose
-corners' box is past the sweep's reach by the sphere's radius and a unit,
-and a patch facet whose six axial planes (its bevels) keep the sweep out
-by the same margin. Neither is retail's; tests hold each to the answer
-without it (`the_leaf_replay_matches_a_second_walk_on_mp_pavlov`,
-`the_bounds_reject_never_changes_a_clip`,
-`the_facet_box_reject_never_changes_a_trace`).
+vcod differs in two ways that change no answer. The leaf order inside each
+pass is its BVH's, not the BSP's. And two rejects of its own skip a terrain
+triangle or a patch facet whose bounds the sweep misses by more than its
+reach.
 
 ### A trace that does not move
 
@@ -2124,20 +2042,12 @@ masked. INFERRED, off the branch shapes of both builds: in the deep arm an
 unordered compare of the far end's barycentrics reads inside, one of the
 near end's reads outside.
 
-vcod: `Terrain::position_test`, which `CollisionWorld::clip_terrain` runs
-for a capsule trace whose start is its end; the sweep's `d_s - d_e <= 0`
-skip would let no zero-length capsule read `startsolid` in terrain. Under
-`Arith::Stored` it stores where 1.5b does and reads `edges_v22` and the
-triangles' v22 planes (`the_two_builds_part_at_a_slanted_rim`). INFERRED,
-off the port: on a flat square's diagonal 1.5b's planes put the axis a hair
-outside both triangles (`u` -1.4e-7) and the deep arm tests no edge, so a
-capsule sunk through the face there reads clear on 1.5b and UO and inside on
-1.1d (`a_capsule_sunk_into_the_face_is_inside`).
-VERIFIED, vcod measurement against
-`crates/server/tests/fixtures/movers/mp_carentan-dm-worldcopy.txt`: a
-world copy's terrain floor rising under a player and a health pack moves
-both on retail's frame with the test, a frame late without it
-(`docs/research/cod11-movers.md` 20).
+INFERRED, off vcod's port: on a flat square's diagonal 1.5b's planes put the
+axis a hair outside both triangles (`u` -1.4e-7) and the deep arm tests no
+edge, so a capsule sunk through the face there reads clear on 1.5b and UO and
+inside on 1.1d. Without this test a world copy's terrain floor that rises
+under a player or a health pack moves them a frame late (vcod measurement,
+`docs/research/cod11-movers.md` 20).
 
 ### A submodel's brushes are its entity's
 
@@ -2185,13 +2095,9 @@ mp_depot `*1`, mp_powcamp `*3` and `*9`, mp_rocket `*3` -- and none carries
 `exploderchunk`. INFERRED: those four are the entities that arm unlinks,
 and every other `script_brushmodel` keeps its brushes.
 
-vcod: `BrushPlanes` carries its model, `CollisionWorld::set_model_linked`
-drops a model's brushes out of every trace, the `delete`, `solid` and
-`notSolid` builtins call it for an entity whose `model` is a `*N`, and
-`playerstate_slope_ab.rs` applies the `_gameobjects` rule itself since the
-replay runs no script. mp_depot's `*1` is both an exploder and a
-`bombzone`, so under every gametype but `sd` it is unlinked twice over: by
-`_load.gsc`'s `notsolid()` and by `_gameobjects::main`'s `delete()`.
+mp_depot's `*1` is both an exploder and a `bombzone`, so under every gametype
+but `sd` it is unlinked twice over: by `_load.gsc`'s `notsolid()` and by
+`_gameobjects::main`'s `delete()`.
 
 ### The step event and the velocity scale
 
@@ -2436,10 +2342,6 @@ What each of the four does:
   0x100 into `pm_flags` (0x300b4) and scale the velocity (0x300ba-0x300d1).
   INFERRED, off that `jne`: slick ground takes no landing stun.
 
-vcod models all four arms in `pmove/` (`ground.rs`'s `on_slick`, reading `SURF_SLICK`
-off the ground trace's `surface_flags`): friction, accel and gravity in the
-walk, and the stun's skip in `crash_land`.
-
 VERIFIED, read out of lump 0 of each map: no material of the fourteen
 `maps/mp` maps in 1.5's `pak[0-9].pk3` (the twelve of 1.1's plus mp_bocage
 and mp_neuville), of mp_stalingrad or mp_tigertown, or of any single-player
@@ -2572,12 +2474,6 @@ cod_lnxded 0x80d229c). VERIFIED against the motion capture: `run_back` at
 44 per axis and `strafe_right` at 50, 52 are 224 * 0.4 * 0.7 and 224 * 0.4
 * 0.8 with `leanf` stuck at -1 from the earlier lean poses, and `crouch_run`
 at 40, 42 is 224 * 0.4 * 0.65.
-
-vcod: `pmove::wish` and `pmove::wish_air` (and `cmd_scale`, which the
-ladder shares, on `PmInput::up`) port the two, with
-`PlayerState::walking` as the flag and `WeaponDef::move_speed_scale` as the
-weapon factor, and `stance_speed_scale` as the stance block, and
-`SCALE_SHELLSHOCK` on `PmInput::shellshock` as the `wbuttons` 0x4 factor.
 
 ## Water
 
@@ -2736,17 +2632,9 @@ VERIFIED, symbols and calls in `game.mp.i386.so` (file addresses):
   (0x300333b0) at 0x30033d9b. INFERRED, off that order: the lean moves the
   eye along the kicked and bobbed yaw, never the shaken one.
 
-vcod: `pmove::update_lean` is the function above, `pmove::aim::add_lean`
-is `AddLeanToPosition` with 16 and 20 in each build's rounding
-(`cod11-movers.md` 22, "pmove's turns"), and `PlayerState::view`,
-`combat::muzzle_point`, `ClientSim::eye_origin` and the playing client's
-camera all apply it, and none rolls the view. The camera passes the
-predicted lean and its yaw after the damage kick and sight bob
-(`Hud::view_kick`), before the quake (`crates/client/src/live_frame.rs`). Its
-cmds tick at 8 ms where retail builds one a frame (`play::cmds::CMD_MS`),
-so a frame between two cmds draws the mouse's newer yaw over the last
-cmd's lean. The viewmodel's own lean
-offset and roll are `cod11-combat.md` 17.3.
+vcod's cmds tick at 8 ms where retail builds one a frame, so a frame between
+two cmds draws the mouse's newer yaw over the last cmd's lean. The viewmodel's
+own lean offset and roll are `cod11-combat.md` 17.3.
 
 ## Tunables
 

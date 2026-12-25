@@ -272,12 +272,6 @@ paks). The cells follow the UI module, not the menu's column count, on
 retail; vcod picks by the count, which differs only for a mod's nine-column
 list on 1.1 or six on 1.5. INFERRED.
 
-vcod keeps the layout on the browser (`Browser::columns`) and derives it
-from the loaded list box whenever the UI takes a browser
-(`Ui::set_browser`): at start with the favourites cache, and when a UI
-restart carries the old lists over. A browser built without it drew a
-nine-column list in 1.1's six, shifted a column right (issue #3).
-
 ## 5. Master query
 
 - `RefreshServers` with source 1 (Internet) runs `globalservers 0 %s full
@@ -531,11 +525,8 @@ nine-column list in 1.1's six, shifted a column right (issue #3).
   fields, colour codes kept. INFERRED (the field layout, section 8).
 - 1.5's and UO's compare add a tie chain and the alphanumeric name compare
   (`cod15-protocol-diff.md` 11).
-- vcod: `Browser::rows` sorts with `compare_v1`/`compare_v5` under
-  `Browser::sort_key` and `sort_dir`, `ServerSort` through
-  `Browser::server_sort`. Its sort is stable, so entries that compare equal
-  keep the list's order where retail's insertion and qsort put them at their
-  probes.
+- vcod's sort is stable: entries that compare equal keep the list's order,
+  where retail's insertion and qsort put them at their probes.
 
 ## 7. Local servers (`localservers`)
 
@@ -565,10 +556,6 @@ nine-column list in 1.1's six, shifted a column right (issue #3).
   VERIFIED. The next `CL_UpdateVisiblePings` sends it a `getinfo` of its
   own, whose answer brings the info and the ping. INFERRED (the ping -1
   is what that loop picks).
-- vcod: a Local refresh broadcasts the eight packets and lists every
-  address that answers (cap 128) with no info, pings each with its own
-  `getinfo` and lists it on that answer, as retail does. It waits while
-  nobody answered, as `UI_DoServerRefresh` does.
 
 ### 7.1 Pings
 
@@ -677,21 +664,11 @@ nine-column list in 1.1's six, shifted a column right (issue #3).
   Each also prints the localized text with `%s\n` (`0x4002ede4`). VERIFIED:
   the strings and their pushes. INFERRED: the order of the checks.
   `fav_message_popmenu` shows `ui_favorite_message`.
-- vcod reads the favourites block at start and writes it back after every
-  add and delete and at the end of a Favorites refresh, keeping every other
-  byte of an existing file. It reads the Internet block at start too, each
-  entry showing its saved row while its ping is above 0, and writes it at
-  the end of an Internet refresh: the rows and pings as they stand, 0 for a
-  server that timed out, -1 for one never answered. Retail writes the whole
-  file at UI shutdown instead. On 1.1 the master's addresses past the
-  2048 entries go into an overflow list (up to `0x800`), read from the
-  third block at start and written to it with the Internet list; an
-  Internet entry that timed out takes the list's last address on the next
-  ping pass, as `CL_UpdateVisiblePings` does. With no file it writes a 412688-byte one with
-  empty Internet and address lists. An entry vcod cannot address (IPX,
-  loopback) is kept as read. A reply's hostname, map, counts and ping go
-  into the entry, as `CL_SetServerInfo` updates every list holding the
-  address (INFERRED from Q3).
+- Retail writes the whole file at UI shutdown. vcod writes the favourites
+  block after every add and delete and at the end of a Favorites refresh, and
+  the Internet block at the end of an Internet refresh, and keeps every other
+  byte of an existing file. An entry it cannot address (IPX, loopback) stays
+  as read.
 
 ### 8.1 The other games' caches
 
@@ -730,18 +707,10 @@ nine-column list in 1.1's six, shifted a column right (issue #3).
   `CL_SetServerInfo`'s stores from `0x4b332d`). VERIFIED. Its shorts at
   `+0x24`..`+0x28` hold other fields than 1.5's (the reset writes -1 to
   `+0x28`). INFERRED.
-- vcod (`net::server_cache::Layout`) reads and writes each game's own
-  file and shape, beside the install's executables. It reads a file only
-  when it passes that game's loader, and writes only over one it read:
-  a file of another shape or one it cannot read stays untouched and the
-  favourites stay in memory. A new file goes in whole (written aside,
-  then renamed). The later games' favourites are written back as read,
-  a new one with `LAN_AddServer`'s fields only, at most 127 so the
-  loader takes the file. A 1.1-shaped `servercache.dat` on 1.5 or CoD2
-  (vcod wrote 1.1's shape for every game before) gives its favourites to
-  a file of the game's own shape. Before this, UO's favourites went into
-  that `servercache.dat`, 1.5's name, not `uoservercache.dat`; they stay
-  there.
+- vcod writes only over a file that passes that game's loader, and keeps at
+  most 127 favourites so that the loader takes the file. A 1.1-shaped
+  `servercache.dat` on 1.5 or CoD2, which older vcod builds wrote for every
+  game, gives its favourites to a file of the game's own shape.
 
 ## 9. Password popup
 
@@ -757,8 +726,6 @@ nine-column list in 1.1's six, shifted a column right (issue #3).
   `NetClient` with no password and with `wrong` was dropped with
   `GAME_INVALIDPASSWORD` (`game_mp_x86.dll` string `0x5b780`); with
   `secret` it got the gamestate and went active. VERIFIED by capture.
-- vcod-server reports `pswrd` and checks `g_password` as retail does
-  (`cod11-server-handshake.md`, "`g_password`").
 
 ## 10. Server info popup
 
@@ -801,8 +768,6 @@ nine-column list in 1.1's six, shifted a column right (issue #3).
   `ui_favoriteAddress` (`maxchars 30`). OK runs `uiScript CreateFavorite`,
   closes the popup and opens `fav_message_popmenu`. VERIFIED
   (`ui_mp/createfavorite.menu`).
-- vcod's popups use the options screens' edit field and yes/no item
-  (section 14).
 
 ## 12. vcod's front end
 
@@ -2049,11 +2014,6 @@ candidates".
   `x + w / 3` and `x + 2w / 3` (the third at `0x4002ff88`), limit 36, the
   row 10 lower each time, stopping once the row passes `y + h - 11`.
   VERIFIED. On the stock rect that is 35 rows, 105 names. INFERRED.
-- vcod draws the same lines (`frontend::paint::gl_info_lines`) off its GPU:
-  the driver's name as the vendor, its version string and the adapter's
-  name as version and renderer, the surface format's and the depth
-  format's bits, stencil 0, and the adapter's wgpu features as the
-  extensions. The credits page opens as any menu.
 
 ## 15. The error popup's text
 
@@ -2100,14 +2060,10 @@ there:
   stamp at `0x15ce868`. What writes the stamp: handshake doc, "Out-of-band
   `disconnect`".
 
-vcod: `NetClient` emits `Dropped` with the reason in that form (`w <arg>`
-becomes `EXE_SERVERDISCONNECTREASON\x14<arg>`), and the client runs
-`Localized::message` over every reason before the popup, so its own English
-reasons pass through. It honours an OOB `disconnect` under the same 3 s
-guard. Where a message mixes a known key with an unknown one, vcod shows
-the known part translated; retail shows the whole raw. vcod-server sends
-`EXE_SERVER_IS_DIFFERENT_VER 1.1` with a space, not `\x15`, so that reason
-shows unlocalized.
+vcod differs in two places. Where a message mixes a known key with an unknown
+one, vcod shows the known part translated; retail shows the whole raw. And
+vcod-server sends `EXE_SERVER_IS_DIFFERENT_VER 1.1` with a space, not `\x15`,
+so that reason shows unlocalized.
 
 ## 16. Modded servers
 
@@ -2326,9 +2282,6 @@ Sources: `ui_mp/mods.menu` and `ui_mp/main.menu` in `pak0.pk3`,
   blocks written (`FS_Write` `0x42a560`) and acked with `nextdl`; at its
   end (`0x416516`, close and rename) `CL_DownloadsComplete` runs a second
   `FS_Restart` on whatever `fs_game` holds then. INFERRED.
-- vcod: a pick in a game keeps the connection and its download, reopens
-  the search path and the front end, and starts no cgame half before the
-  game is live ("vcod" below), as retail.
 
 ### 17.4 The cgame restart
 
@@ -3489,9 +3442,6 @@ Sources: `ui_mp_x86.dll` 1.1 and `CoDMP.exe` 1.1, read with `objdump`
   `UI_FONT_NORMAL` or nothing, so the stock menus draw as before; CoD2's
   `ui_mp` front end too. UO's `hud.menu` uses 1 and 2 (the cgame's
   vehicle keys, coduo-diff.md). VERIFIED (the paks).
-- vcod: `UiItem::text_font`; the front end's `Painter` measures and draws
-  an item's text in the font `ui_font` picks for its handle and scale
-  (`Size::from(&UiItem)`), in both games.
 
 ### 20.10 Borders
 
@@ -3536,9 +3486,6 @@ Sources: `ui_mp_x86.dll` 1.1 and `CoDMP.exe` 1.1, read with `objdump`
 - Stock menus use types 0 and 1 (1.1 `pak0.pk3`; `UI_BUTTON_BORDER` is 1);
   the one `border 4` sits in `ui_mp/multi.menu` inside a comment. 1.5 and
   UO add `UI_TAB_BORDER`, also 1. VERIFIED (the paks).
-- vcod: `Painter::window` draws `border_pieces`: types 1 to 3 as above,
-  4 on CoD1 only. A full border's sides now run the whole height as
-  retail's do, where vcod drew them between the top and bottom.
 
 ### 20.11 The menu's own window
 
@@ -3556,10 +3503,9 @@ Sources: `ui_mp_x86.dll` 1.1 and `CoDMP.exe` 1.1, read with `objdump`
   `border 1`, `bordercolor .5 .5 .5 .5`) and `vid_restart.menu`'s popups
   (1.1, 1.5: `backcolor 0 0 0 0.5`, `bordercolor 1 1 1 .5`); every other
   stock menu window has a zero alpha or style 0. VERIFIED (the paks).
-- vcod: `UiMenu::window` holds those keywords and `menu_window` paints it
-  under the items. The fullscreen background is not drawn: no stock
-  fullscreen menu names one, and the items' backdrops cover the default
-  shader handle 0 would draw. INFERRED (the stock files).
+- vcod does not draw the fullscreen background: no stock fullscreen menu names
+  one, and the items' backdrops cover the default shader handle 0 would draw.
+  INFERRED (the stock files).
 
 ### 20.12 The focus pulse
 
@@ -3607,13 +3553,6 @@ Sources: `ui_mp_x86.dll` 1.1 and `CoDMP.exe` 1.1, read with `objdump`
   (`0x53f32d`, `0x5416ce`, style at `+0x290`) have the same cases.
   VERIFIED (asm). Every stock style 1 item has its text commented out
   but `cdkey.menu`'s `demo_only` line. VERIFIED (the paks).
-- vcod: `paint::pulse` over `Ui::real_time`, milliseconds since the UI's
-  first frame (`Ui::frame`), for the label, the value, the slider's bar
-  and thumb and the edit cursor; `options::State::bind_item` keeps
-  `g_bindItem`; `paint::text_color` blinks style 1. Under
-  `VCOD_FRAME_DIGEST` the clock is the drawn `serverTime`
-  (`Ui::set_digest_clock`), so a replay repeats it. The phase differs from retail's
-  `realTime`, which counts from the engine's start. INFERRED.
 
 ## 21. Video modes, fullscreen and wide windows
 
@@ -3747,15 +3686,8 @@ builds, UO `uo_cgame_mp_x86.dll` and `uo_ui_mp_x86.dll`.
   but every stock `joinserver.menu` (1.1 `pak0`, 1.5 `pak8`, `paka`) keeps
   the item inside `/* */` (section 4). VERIFIED (the files).
 
-vcod draws the script menus' `text_motd` as any cvar text item
-(`Ui::label`, `Item_Text_AutoWrapped_Paint`'s wrap), off
-`ClientCvars::all`, refreshed every frame a menu is up, so a live
-`scr_motd` change reaches an open 1.5 or UO serverinfo menu once the
-gametype's loop re-copies it. vcod has no retail connect screen and sends
-no `getmotd`, so it draws neither the Activision motd nor `cl_motdString`.
-Tests: `the_team_menu_shows_scr_motd_on_1_1` and
-`the_serverinfo_menu_shows_ui_motd_on_1_5_and_uo`
-(`crates/client/src/frontend/stack.rs`), on the retail captures.
+vcod has no retail connect screen and sends no `getmotd`, so it draws neither
+the Activision motd nor `cl_motdString`.
 
 ## 23. The CD key menu
 
@@ -3793,12 +3725,9 @@ Tests: `the_team_menu_shows_scr_motd_on_1_1` and
   give this file to ANYONE.\r\n` and the Activision line. VERIFIED
   (decompile, strings). 1.5's binary has no such comment strings
   (VERIFIED, bytes); INFERRED: it keeps the key in the registry.
-- vcod (`frontend::Ui::verify_cdkey`, `net::cdkey`): the same fields and
-  check; a valid key serves the session's authorizations ahead of
-  `VCOD_CDKEY` and `codkey`, and 1.1 writes `main/codkey` as above. CoD2's
-  `ui_mp/cdkey.menu` (`iw_06.iwd`) runs through the same code: its exe
-  holds the same loop (`CoD2MP_s.exe` file offset 0xb3b44, VERIFIED
-  bytes; INFERRED the same function) and vcod writes no registry.
+- CoD2's `ui_mp/cdkey.menu` (`iw_06.iwd`) works alike: its exe holds the same
+  loop (`CoD2MP_s.exe` file offset 0xb3b44, VERIFIED bytes; INFERRED the same
+  function). vcod writes no registry.
 
 ## 24. The menu precompiler
 
@@ -3834,13 +3763,10 @@ a function-like define or a conditional (a census of every `.menu`, `.txt`
 and `.h` under `ui`, 2026-11-17); CoD2's `ui/menudefinition.h` ends its
 defines with `//` comments. Every stock `.menu` of 1.1, UO and CoD2 (191 with 1.1, 199 with UO) gives the same tokens through `menu_precomp` as through the object-define expander it replaced (a one-off census, 2026-11-17).
 
-vcod: `vcod_common::menu_precomp` expands the text before
-`menu::tokenize`. Unlike botlib it does not split punctuation into tokens,
-so the menu grammar still reads whitespace-separated words; `$evalint`,
-`$evalfloat`, `#pragma` and the `__LINE__` family are not read. Retail
-stops the file at an error (`#error`, a call with the wrong argument
-count); vcod warns and goes on. vcod bounds a hostile file: the output stops at 4 MiB,
-a file runs at most 256 `#include`s, and an `#if` expression nested past 64
-levels reads 0 (`menu_precomp::MAX_OUTPUT`, `MAX_INCLUDES`,
-`MAX_EXPR_DEPTH`). Stock menus come nowhere near any of them.
+vcod differs on purpose. `vcod_common::menu_precomp` does not split
+punctuation into tokens and does not read `$evalint`, `$evalfloat`, `#pragma`
+and the `__LINE__` family. Retail stops the file at an error (`#error`, a call
+with the wrong argument count); vcod warns and goes on. It bounds a hostile
+file (`MAX_OUTPUT`, `MAX_INCLUDES`, `MAX_EXPR_DEPTH`), far above any stock
+menu.
 

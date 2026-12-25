@@ -713,15 +713,9 @@ which needs both the table and the item registry to outlive the restart.
 That is the Q3 lineage's shape too: `SV_SpawnServer` clears
 `sv.configstrings` and `SV_MapRestart_f` does not.
 
-As implemented: `map_restart` overlays the static slots (0, 1 and the
-constants) onto the outgoing table instead of replacing it, the host's range
-allocators are seeded from the table it is handed (`Allocators::seeded`),
-and `Carry` carries the `Items` registry across a restart whether or not
-the level asked to persist (engine state, not script state).
-`map_restart(false)` frees `game[]` and the script precaches again, into the
-same slots. `tests/roundrestart_ab.rs`'s slot-set comparison holds it. Trap:
-without the overlay vcod re-sent the move-in aliases after every restart and
-wrote `d 8`, `d 384` and `d 1245` on the first kill after one.
+Trap: a restart that replaces the static slots (0, 1 and the constants)
+instead of overlaying them re-sends the move-in aliases every time, and writes
+`d 8`, `d 384` and `d 1245` on the first kill after it.
 
 ### 4.7 The first snapshot after a restart
 
@@ -1014,22 +1008,8 @@ pick draws nothing. 1.5b and UO add the fire recoil
 UO's tracer roll and vehicle guns (`coduo-diff.md` 21.3) and the barrage's
 `crandom`s (`coduo-diff.md` 21.2), each VERIFIED in its doc.
 
-**As implemented.** `engine::core::LibcRand` is a handle on one stream:
-CoD1's `Server` makes it glibc's (`vcod_common::rng::GlibcRand`) with
-`srand(seed)` at construction, and every CoD1 level's load hands the same
-stream to its `GameHost` (`Carry::rand`) and calls `srand(level seed)`
-on it, 4.8's seed. The checksum feed and the challenges (`Server::rand`),
-the spread, the melee, the recoil, the anim picks and the stuck push (the
-frame's `Lend::rng`) and the host's draws (`GameHost::rng`: pickups,
-teams, drops, `multi_wait`, tracers, vehicle guns, the barrage, and
-`Missiles`' bounces through `share_rand`) all step it. CoD2's and CoD4's
-engines keep vcod's xorshift through the same type
-(`LibcRand::xorshift`), their draws unchanged. Every animscript event
-vcod raises draws one, `AnimScript::select_event_random` included for the
-one-line clauses (land, jump, the weapon events, the breakdown), with an
-unforced jump drawing before the hold test. `trigger_multiple`'s touch
-and `use` arm `multi_wait` with its draw when `nextthink` is 0; vcod reads
-no `random` key, so the delay is `wait` alone (no stock map sets one).
+On CoD1 `engine::core::LibcRand` is this one stream; CoD2's and CoD4's engines
+keep vcod's xorshift through the same type.
 
 An event's pick is taken in `update_anims` right after its cmd's move,
 ahead of that cmd's spread, as retail's is inside the cmd's pmove (combat
@@ -1294,9 +1274,9 @@ the scoreboard, since `ExitLevel` works once a level (section 2).
   cod11-movers.md 18). The stock 1.1 `server.cfg` (`pak0.pk3`) ends its
   rotation in `gametype re map ship`, and the paks hold `maps/ship.bsp` but
   no `maps/mp/ship.bsp`. VERIFIED (the files).
-- vcod's walk (`engine::rotation::next_map`) reads on past a map
-  `GameModule::map_exists` does not find, one pass at most; then
-  `sv_mapRotation names no map this server has` and a `map_restart`.
+- vcod's walk (`engine::rotation::next_map`) reads on past a map it does not
+  find, one pass at most; then `sv_mapRotation names no map this server has`
+  and a `map_restart`.
 - A load refused ahead of the teardown (a map file that does not read, no
   map script, on CoD1 a static model at scale 0) keeps the level. One that
   fails past it (a script that does not compile) leaves none.
@@ -1468,15 +1448,8 @@ after each load. VERIFIED (live capture):
 | after `map_restart(0)` | `ShutdownGame:`, `InitGame` with `g_gametype\dm`, `"dm"` | load 3 of the probe, in place | the same as 1.5b |
 | after `exitLevel(1)` onto mp_harbor | not reached | load 4 logs `g_gametype probe_restartgt game 1`, no latch | the same as 1.5b |
 
-As implemented: `Server::map_restart` (`crates/server/src/server/map_cycle.rs`)
-calls `drop_pending_gametype` under `savePersist` on 1.5 and UO, which
-puts the loaded gametype (`level_cvars`) back into `cfg.gametype` and the
-`set` list, and tests step 1's same frame after the escalation there;
-`spawn_server` calls it after lifting the persistence. A restart keeps the
-level's own `sv_maxclients`, so a `set` of it stays pending; which
-`g_gametype` it loads is 5.5.2's.
-`a_persisting_restart_drops_a_pending_gametype_on_15_and_uo` runs the
-probe's sequence on each install.
+A restart keeps the level's own `sv_maxclients`, so a `set` of it stays
+pending; which `g_gametype` it loads is 5.5.2's.
 
 ### 5.5.2 A script's `g_gametype`, the case of a gametype, and the game's copy
 
@@ -1547,11 +1520,9 @@ its owed game frames in a burst inside one `SV_Frame`, the appended
 burst refresh the copy first. Which gametype loads rides the host's timing;
 a step in a burst's last frame reloads the old one on every build.
 
-vcod splits by version, off the table above. 1.1 loads the game's copy (the
-old gametype, 1.1d's 8 of 8). 1.5 and UO load the table's value, the new
-gametype, which retail did in 6 of 8 runs: their burst frames refresh the
-copy before the restart in the usual timing, and the other 2 are a
-host-timing outcome vcod does not model.
+vcod splits by version. 1.1 loads the game's copy, the old gametype. 1.5 and
+UO load the table's value, the new one, which retail did in 6 of 8 runs; the
+other 2 are a host-timing outcome vcod does not model.
 
 Live, 2026-11-30, `client-probes/probe_scriptgt` on mp_pavlov (UO
 mp_cassino), stock paks, each mode one run per build (recipe in its
@@ -2154,14 +2125,8 @@ CoD4 1.7 (`cod4-server-gaps.md`, "games_mp.log").
   `InitGame:` without `scr_friendlyfire` and `scr_killcam` on the first
   level and with them on the next two. VERIFIED live.
 
-vcod: the game queues each line with `level.time` (`GameHost::log_printf`)
-and each engine writes them after each frame through
-`engine::gamelog::LevelLog`, opened at its level load under
-`<fs_homepath>/<fs_game or the base game>`. On the runs above vcod-server
-wrote the same lines in the same order (1.1: `sv_hostname` aside; the
-probe's own lines a second earlier, its join being faster). Its CoD2 first
-level's `InitGame:` lists `scr_friendlyfire` and `scr_killcam`, which
-retail's gametype adds to the serverinfo only after the line.
+Difference: on CoD2's first level vcod's `InitGame:` lists `scr_friendlyfire`
+and `scr_killcam`.
 
 ## 10. Stock maps carry no path nodes
 

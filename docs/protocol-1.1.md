@@ -230,8 +230,6 @@ Q3's caps, in 1.1d and UO alike (VERIFIED decompile, `cod_lnxded` 0x80908b0, `co
 - The link keeps the first 16 clusters among the listed leafs, repeats included (`MAX_ENT_CLUSTERS`, the 0x10 break). When it stops on the 16th it stores the last leaf's cluster as `lastCluster`, else 0.
 - The snapshot test (UO 0x8096b97) tries the 16 against the viewer's PVS row. With none seen and `lastCluster` non-zero it scans cluster numbers from the 16th up to `lastCluster`: stopping on a seen cluster below `lastCluster` sends the entity, stopping on `lastCluster` itself hides it, running past it sends it. So an entity past 16 clusters is hidden only when `lastCluster` is the first seen number of the range.
 
-vcod: `mapworld::Visibility::link_clusters` and `link_visible` (`crates/common/src/mapworld.rs`).
-
 The walk's side test is Q3's x87 `BoxOnPlaneSide`, which objdump reads where Ghidra does not: `cod_lnxded` 1.1d 0x80c8634, 1.5b 0x80d5f94, `coduo_lnxded` 0x80cb294. VERIFIED, the instructions: it jumps on the plane's sign bits (`+0x11`, a table of eight arms) to sum the box's two corners along the normal on the x87 stack, compares the first against `dist` (`+0xc`) and adds 1 unless it is below, then adds 2 when the second is below (0x80c87e9..0x80c8802). There is no axial case, and the leaf walk calls it on every node with no type check (1.1d 0x8053e1d, 0x8054006, 0x80541a6; 1.5b 0x805760a; UO 0x805743e). The sign bits are set for a normal component below 0 (1.1d's plane loader, 0x804af70..0x804af8c, and `SetPlaneSignbits` 0x8067204). INFERRED, off those: the farthest corner at or past the plane puts the box in front and the nearest strictly short of it puts it behind, an axial plane included. A box whose high side lies on an axial plane is on both sides, where Q3's C version (`p->dist >= emaxs` gives the back only) is not. vcod's `mapworld::box_on_plane_side` takes the sums in f64.
 
 1.5 and United Offensive add a broadcast time and a fog cull to this test (`docs/research/cod15-protocol-diff.md` 15).
@@ -365,8 +363,6 @@ Areas:
 - An entity's two areas are the first area its link's leafs carry and the last other one (UO `SV_LinkEntity` `0x8099dee`).
 - Every stock 1.1 MP map's leafs carry area -1 or 0. UO's mp_berlin, mp_ponyri, mp_rhinevalley and mp_uo_stanjel and 1.5's mp_bocage have small leaf groups in areas 1 to 7 (VERIFIED, lump 21). VERIFIED, lumps 21 and 28 of every MP map in the UO install and 1.5's `main/` (`crates/common/tests/area_census.rs`, 2026-11-15): none of those leaf groups shares a cluster with an area-0 leaf, and no PVS row joins one of their clusters to an area-0 cluster in either direction (mp_berlin's area 1 is one leaf in cluster 721, whose row sees only itself). INFERRED, off rule 6 above: on a stock map the area test sends nothing the PVS test does not, since an entity linked only in a small area's leafs is out of every area-0 eye's PVS anyway, and one whose box also reaches an area-0 leaf carries area 0 in its pair; only a broadcast entity (rule 5) skips both. So no stock spot can measure the area test apart from the PVS's.
 
-vcod-server ports both tests (`world::Viewer`, `mapworld::LinkClusters::areas`) and the floods (`Visibility::areas_connected`, `adjust_area_portal`).
-
 #### What links an entity, out of the game module
 
 `game.mp.i386.so` keeps its symbols, so the callers can be counted. VERIFIED: `trap_LinkEntity` (`0x63a40`, engine syscall `0x32`) has 65 call sites in 51 named functions.
@@ -438,8 +434,6 @@ Retail does not send a server command when it is issued. `SV_AddServerCommand` (
   - So an unsent `d <n>` or `v <name>` is replaced by a later one for the same index or name, an unsent `t`, `b` or `a` by any later one, and anything by the same text. A command already carried by a message (`reliableSent`, raised by the snapshot writer at `0x808f917` and `0x808faf8`) never is.
   - VERIFIED live, the same probe. One frame of `setClientCvar("sq_a", 1)`, `("sq_a", 2)`, `("sq_b", 1)`, `("sq_c", 1)`, two `iprintln("sq dup")`, two `closeMenu()`, `("sq_d", 1)`, `iprintln("sq between")`, `("sq_d", 2)` arrived as `v sq_a "2"`, `v sq_b "1"`, `v sq_c "1"`, `f "sq dup"` twice, one `u`, `f "sq between"`, `v sq_d "2"`. `("sq_a", 3)` and `("sq_a", 4)` half a second apart both arrived.
 - **Overflow.** VERIFIED: `0x808b7ea` compares `reliableAcknowledge` with `reliableSequence - 65`. On equality it prints the queue (`===== pending server commands =====`), calls `0x8087880` with `EXE_SERVERCOMMANDOVERFLOW` (`0x80d58c2`) and stores `w "EXE_SERVERCOMMANDOVERFLOW"` (`0x80d58dc`) in the slot. VERIFIED: `0x8087880` writes its argument to `client_t + 0x8` when the state is not 1 and that field is still 0. INFERRED: a drop deferred to later in the frame, so the client is dropped once a 65th unacked command would overwrite the oldest, and its last message carries the notice. vcod drops at once (`Queued::Overflow` in `send_server_command`), through the same zombie path as any drop, so the notice still rides the zombie's messages.
-
-vcod's server queues the same way and flushes the queue with each snapshot and gamestate.
 
 ### map_restart and sv_serverid
 
@@ -605,8 +599,6 @@ Which array an element lands in, and which client gets it, `HudElem_UpdateClient
 
 The count is the leading run of records with a non-zero `type` in the array being written, capped at 31 (0x807cd8e), and the reader clears every element past the count (`bzero` at 0x807d0e9) instead of keeping it from the base. VERIFIED. A destroyed element leaves the screen by the array being rebuilt from the top and the count dropping. Per element the writer picks the index of the last field that differs from the base, 0 when none does, so an unchanged element still costs its 5 bits and one clear change bit (0x807ce85). VERIFIED. The block's single gate is one `memcmp` over both arrays at once, which are contiguous (0x1b20 bytes from `ps+0x5A8`, 0x807e233). VERIFIED.
 
-**As implemented.** `crates/common/src/net/msg.rs` decodes block 5 into `PsArrays::hud_archived` and `hud_current`, each a `Vec<HudElem>` of 28 raw field values in the wire order above, and re-encodes it with the same gate, count and last-changed rules. `crates/server/src/game/wire.rs`'s `hud_elems` is the filter `HudElem_UpdateClient` runs, over `crate::game::entity::HudState` plus the element's script fields. The `fadeOverTime`, `scaleOverTime` and `moveOverTime` methods (`crates/server/src/game/builtins/hud.rs`) fill entries 20..25 and 28..33.
-
 ##### A decoded frame
 
 Message 4 of `crates/common/tests/fixtures/net/snapshots.bin` (uncompressed, `mp_carentan`, a lone spectator who never joined a team) carries 42 primitives, the same 42 as every uncompressed frame in both committed captures. VERIFIED. In order:
@@ -751,7 +743,7 @@ The `from` cmd the first usercmd of a message decodes against is not the last cm
 
 What that costs a client that chains from its own last sent cmd, measured 2026-09-05 with `--net-probe --save-ads` against retail: the sight release went out once as a full-branch cmd and lowered the fraction for one step (`1.0` to `0.96`). Every compact cmd after it, carrying no upper button bits, took the base's `0x10` off the still non-zero fraction and raised the sight again. With the full branch forced on every cmd the fraction ramped to 0 over the weapon's `adsTransOutTime` exactly. VERIFIED, both runs. vcod's writer therefore always sends the full branch with the absolute serverTime (`write_delta_usercmd`, `crates/common/src/net/msg.rs`).
 
-vcod's server still decodes against the last cmd it received (`parse_move`, `crates/server/src/server/client_msg.rs`). That matches retail's base whenever the playerstate says what the last cmd asked for, which is every case measured: a retail client that holds or releases the sight, changes stance or leans sends the full branch until its predicted state catches up, and by then the stored cmd and the state agree. It would not agree after a state the server changed on its own, such as a `delta_angles` rewrite outside a spawn (`setPlayerAngles`) or a stance the script forced.
+vcod's server decodes against the last cmd it received (`parse_move`). The two bases agree in every case measured, but would differ after a state the server changed on its own, such as a `delta_angles` rewrite outside a spawn (`setPlayerAngles`) or a stance the script forced.
 
 The same loop validates the weapon byte: after each decode it calls game export 14 with `cmd.weapon` (`0x80870f8`) and, when that returns 0, overwrites the byte with `ps.weapon` (`0x8087104`-`0x808710a`). VERIFIED, the call and the store; what export 14 tests is not read.
 
@@ -848,8 +840,6 @@ The vcod client predicts on the same rule. Each frame it rebuilds the sim player
 - In `CG_PredictPlayerState` (cgame `0x300294f0`) a correction counts only when its length exceeds the float at `0x3006953c`, 0.1 (the compare at `0x300297ed`). VERIFIED, the constant and the compare.
 - What is left of the old error is scaled by `(cg_errordecay - (cg.time - errorTime)) / cg_errordecay`, floored at 0, the new correction added on, and `errorTime` set to the dword at `0x3020714c` (the store at `0x300298ea`), the one after `cg.time`'s `0x30207148`, which is `cg.oldTime`. INFERRED, the scaling off control flow and the two names off Q3's `cg_t` order.
 - The view (`0x300333b0`) adds the error times the same factor and drops it once the factor leaves (0, 1). INFERRED off control flow. So the ease starts a frame in, not at full strength.
-
-vcod does the same with local ms in place of `cg.time`; the clock below keeps the two within a couple of ms. The equivalence gate is `crates/server/tests/predict_ab.rs`: it steps the server's `ClientSim` and the predictor side by side through the wire codec and compares the fields prediction draws from.
 
 ## Spectator
 
@@ -1030,8 +1020,6 @@ VERIFIED, those runs. The debug server's ticks took 3.5-6 ms (`--trace`) and its
 `CL_ReadyToSendPacket` (CoDMP.exe `0x40b940`) sends a packet every frame when `0x464be0` passes the server address, and otherwise one per `1000 / cl_maxpackets` ms. `cl_maxpackets` is clamped to 15..100, default `"30"`, archived. VERIFIED, the clamp strings at `0x568564`/`0x568550` and the registration in `CL_Init` (`0x411e60`). `0x464be0` is `Sys_IsLANAddress`: it passes loopback, `127.0.0.1` and addresses matching the table at `0x8e3c78`, the host's interfaces. INFERRED off control flow and Q3's function.
 
 Cmds are still built every frame. A packet carries every cmd since the one sent `cl_packetdup` packets before the last (`CL_WritePacket`, `0x40ba50`: `cl.cmdNumber - outPackets[(outgoingSequence - cl_packetdup - 1) & 31].p_cmdNumber`, at most 32 with the `MAX_PACKET_USERCMDS` print). `cl_packetdup` is clamped to 0..5, default `"1"`, archived. VERIFIED. So one lost packet loses nothing, and two in a row lose the first one's new cmds.
-
-vcod's client does the same (`crates/client/src/play/cmds.rs`, `CmdRing`), with `Sys_IsLANAddress`'s class match against the host's interface addresses (`vcod_common::net::lan`), as its server does.
 
 ### Simulating a bad link
 
