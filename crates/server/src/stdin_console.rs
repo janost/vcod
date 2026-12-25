@@ -1,10 +1,8 @@
-//! The dedicated server's stdin console, as `Sys_ConsoleInput` reads it on
-//! all three retail Linux servers: each line typed or piped in goes into the
-//! console queue (`Cbuf_AddText`) and runs at the next `Cbuf_Execute` with
-//! the console's full privilege, through the dispatch rcon uses. EOF stops
-//! the reading, never the server. On a terminal CoD1 edits the line
-//! itself (`tty_console`). Retail's reads and their addresses:
-//! cod11-server-handshake.md, "The stdin console".
+//! The dedicated server's stdin console (`Sys_ConsoleInput`;
+//! cod11-server-handshake.md, "The stdin console"): each line goes into the
+//! console queue and runs at the next `Cbuf_Execute`, through the dispatch rcon
+//! uses. EOF stops the reading, never the server. On a terminal CoD1 edits the
+//! line itself (`tty_console`).
 
 #![allow(unsafe_code)]
 
@@ -15,7 +13,6 @@ use std::time::Duration;
 
 /// What a reader thread hands the frame loop.
 pub enum Input {
-    /// A line to run.
     Line(String),
     /// The tty console's tab: the names to complete against, answered on
     /// the frame loop's thread, which owns them.
@@ -81,10 +78,9 @@ impl StdinConsole {
         names.recv().unwrap()
     }
 
-    /// Queues every line read since the last call, as `Com_EventLoop`'s
-    /// `SE_CONSOLE` case does: on the frame loop's thread, ahead of the
-    /// frame's `drain_console`. A tab's request for names is answered
-    /// here too.
+    /// Queues every line read since the last call, ahead of the frame's
+    /// `drain_console` (`Com_EventLoop`'s `SE_CONSOLE`). A tab's request for
+    /// names is answered here too.
     pub fn queue<G: GameModule>(&self, e: &mut Engine<G>) {
         for input in self.lines.try_iter() {
             match input {
@@ -97,10 +93,9 @@ impl StdinConsole {
     }
 }
 
-/// Sends each non-blank line of `input` without its line ending, until EOF
-/// or until the frame loop is gone. A read error (`EIO` for a background
-/// process reading its terminal) waits a second and tries again, as retail
-/// polls stdin every frame whatever the last read returned.
+/// Sends each non-blank line of `input` without its line ending, until EOF or
+/// until the frame loop is gone. A read error (`EIO` for a background process)
+/// waits a second and tries again.
 fn read_lines(mut input: impl BufRead, tx: &Sender<Input>) {
     let mut buf = Vec::new();
     loop {
@@ -173,8 +168,7 @@ mod tests {
         assert_eq!(got, ["status", "quit"]);
     }
 
-    /// One command a line, CR LF or LF, blank lines dropped, a last line
-    /// without its newline kept.
+    /// CR LF or LF, blank lines dropped, a last line without its newline kept.
     #[test]
     fn each_line_is_one_command() {
         assert_eq!(
@@ -183,9 +177,7 @@ mod tests {
         );
     }
 
-    /// A pipe, which is no terminal: what a service manager or `nohup`
-    /// hands the server. Its lines arrive, and its EOF ends the reading
-    /// while the server keeps going.
+    /// What a service manager or `nohup` hands the server.
     #[test]
     fn a_pipe_s_lines_arrive_and_its_eof_stops_only_the_reading() {
         let (r, mut w) = std::io::pipe().unwrap();

@@ -1,10 +1,5 @@
-// CoD2's sky (docs/research/cod2-materials.md 9, "Sky"): the sky material's
-// cube colour map sampled along the direction from the eye, unfogged. Drawn
-// on the farbox geometry (sky.rs), whose vertices are that direction; the
-// colour leaves scaled by identityLight, as the scene target holds it, and
-// alpha 0 as sky.hlsl writes it: the glow's setup reads that as sky
-// (crate::cod2_glow).
-// tex_samplers.wgsl is appended.
+// CoD2's sky (docs/research/cod2-materials.md 9, "Sky"), unfogged. Alpha 0, as
+// sky.hlsl writes it: the glow's setup reads that as sky (crate::cod2_glow).
 
 struct Camera {
     view_proj: mat4x4<f32>,

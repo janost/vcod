@@ -53,15 +53,8 @@ impl ScriptRuntime {
         }
     }
 
-    /// `Cmd_MenuResponse_f` (0x486d8): notify the client's entity with the
-    /// menu's **name** and the response. The name, not the index the client
-    /// sent: retail reads configstring `CsRange::Menu.start + index` back
-    /// and passes that string, which is why `dm.gsc` can both compare it
-    /// against `game["menu_team"]` and hand it straight back to `openMenu`.
-    ///
-    /// The event name folds, the response does not: one is an event name,
-    /// the other a string value the script compares against `"allies"` and
-    /// weapon names.
+    /// `Cmd_MenuResponse_f` (0x486d8): notifies the client with the menu's name, not the index he
+    /// sent, and the answer. The event name folds; the answer is a string value and does not.
     pub fn menu_response(&mut self, slot: usize, menu: &MenuRef, response: &str) {
         let Some(id) = self.client_entity(slot) else {
             return;
@@ -117,10 +110,8 @@ impl ScriptRuntime {
         true
     }
 
-    /// An engine notify on client `slot`'s entity with string arguments,
-    /// for the ones a game module raises outside a builtin (CoD2's
-    /// binocular and vote notifies, `crate::game::cod2`). Its waiters run in
-    /// the next thread pass.
+    /// For an engine notify raised outside a builtin (CoD2's binocular and vote notifies). Its
+    /// waiters run in the next thread pass.
     pub fn notify_client(&mut self, slot: usize, event: &str, args: &[&str]) {
         let Some(id) = self.client_entity(slot) else {
             return;
@@ -207,14 +198,9 @@ impl ScriptRuntime {
         })
     }
 
-    /// CoD2's votes under `g_oldVoting` 0 (default 1): `Cmd_CallVote_f`
-    /// (cod2_lnxded 0x80ffbb2) refuses under `g_allowVote` 0 or on a `;` in
-    /// its three arguments (vcod also on a control byte) and otherwise
-    /// notifies `call_vote` with them;
-    /// `Cmd_Vote_f` (0x8100960) notifies `vote` with "yes" when the first
-    /// letter is `y` or the second `Y` or `1` (Q3's test, as read), else
-    /// "no". VERIFIED, both functions and the dvar defaults. `None` where
-    /// the engine's own vote runs.
+    /// CoD2's votes under `g_oldVoting` 0, handed to the script: `Cmd_CallVote_f` (cod2_lnxded
+    /// 0x80ffbb2), refused on a `;` (vcod also on a control byte), and `Cmd_Vote_f` (0x8100960),
+    /// whose yes test is Q3's. `None` where the engine's vote runs.
     fn cod2_script_vote(
         &mut self,
         slot: usize,
@@ -352,10 +338,8 @@ impl ScriptRuntime {
         self.host.client_events.push(ev);
     }
 
-    /// Writes a client's simulated origin onto its script entity. The sim
-    /// owns a player's position and the script reads it: with `spawn` as the
-    /// only writer, `positionWouldTelefrag` would test where each client last
-    /// spawned rather than where it now stands.
+    /// The sim's origin onto the script entity: `positionWouldTelefrag` reads where the client
+    /// stands, not where it last spawned.
     pub fn set_client_origin(&mut self, slot: usize, origin: [f32; 3]) {
         self.host.vehicles.lifted.remove(&slot);
         self.host.vehicles.stale_seated.remove(&slot);
@@ -423,22 +407,12 @@ impl ScriptRuntime {
         self.set_vec_field(ent, "angles", [0.0, yaw, 0.0]);
     }
 
-    /// A client's body model as the roster's `modelindex`: the model number
-    /// `configstring 268 + modelindex` resolves
-    /// (`docs/research/clientstate-wire-format.md`). 0 when the client has no
-    /// model yet, which is what a client still on the menus has.
-    ///
-    /// The model itself comes from the stock character scripts:
-    /// `character/mp_american_airborne01.gsc` does
-    /// `self setModel("xmodel/playerbody_american_airborne")`, called through
-    /// `_teams::model()` on spawn.
+    /// The body model as `clientState.modelindex` (clientstate-wire-format.md), 0 without one.
     pub fn client_model_index(&mut self, slot: usize) -> i32 {
         let Some(name) = self.client_field(slot, "model") else {
             return 0;
         };
-        // A client that has never had `setModel` reads model configstring
-        // 0, "", which must not match the first unused model slot: retail
-        // sends 0 for a spectator who never spawned.
+        // Before any `setModel` retail sends 0; "" must not match the first unused model slot.
         if name.is_empty() {
             return 0;
         }
@@ -453,16 +427,8 @@ impl ScriptRuntime {
             .map_or(0, |i| (i + 1) as i32)
     }
 
-    /// A client's team as the roster carries it: `clientState.team`, the
-    /// 2-bit field the client colours names and picks friend from foe with.
-    /// Script owns it through `.sessionteam`, which `_teams.gsc` sets on a
-    /// menu join and `dm.gsc` clears back to `"none"` on every spawn; the
-    /// four names and the values they map to are in
-    /// `docs/research/clientstate-wire-format.md`.
-    ///
-    /// A client whose `.sessionteam` is unset reads `TEAM_SPECTATOR`, which
-    /// is what retail leaves in the field between `ClientConnect` and the
-    /// first script write.
+    /// `clientState.team` off `.sessionteam` (clientstate-wire-format.md). Unset reads
+    /// `TEAM_SPECTATOR`, as retail's connect leaves it.
     pub fn client_team(&mut self, slot: usize) -> i32 {
         match self.client_field(slot, "sessionteam").as_deref() {
             Some("none") => TEAM_NONE,
@@ -557,9 +523,7 @@ impl ScriptRuntime {
         }
     }
 
-    /// `ClientEndFrame`'s own `ClientSpawn` (0x40f82): the memset takes the
-    /// weapons and the ammo with the rest of the playerstate, and the
-    /// entity is at the new spot. Unlike the `spawn` builtin it leaves the
+    /// `ClientEndFrame`'s own `ClientSpawn` (0x40f82). Unlike the `spawn` builtin it leaves the
     /// health, which the dead end of a killcam reads 0 on.
     pub fn engine_client_spawn(&mut self, slot: usize, origin: [f32; 3], yaw_deg: f32) {
         if let Some(c) = self.host.clients.get_mut(slot) {
@@ -590,18 +554,9 @@ impl ScriptRuntime {
         }
     }
 
-    /// A client's attachments as the roster carries them: up to six
-    /// `(attachModelIndex, attachTagIndex)` pairs, the model resolving through
-    /// `configstring 268 + index` and the tag through `108 + index`
-    /// (`docs/research/clientstate-wire-format.md`). A head and a helmet are
-    /// attachments, not part of the body: the stock character script does
-    /// `attachFromArray(xmodelalias\head_allied::main())` and
-    /// `self attach(self.hatModel)`, so a client sent none is headless.
-    /// The tag takes its configstring here, not at `attach`: `ClientEndFrame`'s
-    /// own-body arm calls `G_TagIndex` on each (1.1 0x413f6, UO
-    /// `G_UpdateClientInfo` 0x52c81), so only a playing or dead client
-    /// allocates one (docs/research/cod11-gsc-object-model.md, "attach and
-    /// detach").
+    /// Up to six `(attachModelIndex, attachTagIndex)` pairs for the roster. The tag takes its
+    /// configstring here, not at `attach`, and only for a playing or dead client (1.1 0x413f6, UO
+    /// 0x52c81; object model doc, "attach and detach").
     pub fn client_attachments(&mut self, slot: usize) -> Vec<(i32, i32)> {
         let Some(ent) = self.client_entity(slot) else {
             return Vec::new();
@@ -617,10 +572,8 @@ impl ScriptRuntime {
                     .collect()
             })
         };
-        // 1.7's `ClientEndFrame` (0x80a68b8) runs its inlined
-        // `G_UpdateClientInfo` ahead of the session checks, as CoD2's
-        // (0x80f7516) calls 0x80f72f8, so every connected client's tags
-        // take their index (cod4-player-anims.md 5, cod2-player-anims.md 1).
+        // CoD2 (0x80f7516) and 1.7 (0x80a68b8) index every connected client's tags, ahead of the
+        // session checks (cod2-player-anims.md 1, cod4-player-anims.md 5).
         let own_body = matches!(
             self.host.profile.game,
             vcod_common::game::Game::Cod4 | vcod_common::game::Game::Cod2
@@ -670,10 +623,7 @@ impl ScriptRuntime {
         out
     }
 
-    /// The models a client wears, by name rather than by configstring index:
-    /// what the locational trace poses. The body is `.model` and the head and
-    /// helmet are attachments, the same pair `client_model_index` and
-    /// `client_attachments` put on the roster.
+    /// The models a client wears, by name: what the locational trace poses.
     pub fn client_assembly(&mut self, slot: usize) -> Option<crate::game::hitrig::Assembly> {
         let ent = self.client_entity(slot)?;
         let host = &mut self.host;
@@ -702,11 +652,9 @@ impl ScriptRuntime {
             .map(|_| id)
     }
 
-    /// `SV_DropClient`'s `ClientDisconnect`, run inside the drop as retail
-    /// runs it, not queued for the next frame's packet pass. The events the
-    /// netcode queued ahead of it go first, in order, so a slot's `Connect`
-    /// never lands after its own drop. The threads its notifies woke wait
-    /// for the next frame's first pass.
+    /// `SV_DropClient`'s `ClientDisconnect`, run inside the drop. The queued events go first, so a
+    /// slot's `Connect` never lands after its own drop; the threads its notifies woke wait for the
+    /// next frame.
     pub fn client_disconnect(&mut self, slot: usize) {
         for ev in std::mem::take(&mut self.host.client_events) {
             self.dispatch_client_event(ev);
@@ -714,12 +662,9 @@ impl ScriptRuntime {
         self.dispatch_client_event(ClientEvent::Disconnect(slot));
     }
 
-    /// `SV_SpawnServer`'s client pass (docs/research/cod11-map-cycle.md,
-    /// section 3 step 22): the incoming level's `ClientConnect` for a client
-    /// that is already on the netchan. The object table is the new level's,
-    /// so this is a first connect as far as script is concerned. It runs
-    /// rather than queues, because retail runs it inside the spawn, after the
-    /// settle frames of step 20.
+    /// `SV_SpawnServer`'s client pass (map-cycle doc 3, step 22): the new level's `ClientConnect`
+    /// for a client already on the netchan. Run, not queued: retail runs it inside the spawn, after
+    /// the settle frames.
     pub fn reconnect_client(&mut self, slot: usize, name: String) {
         self.dispatch_client_event(ClientEvent::Connect { slot, name });
     }
@@ -810,20 +755,15 @@ impl ScriptRuntime {
                     log::warn!("client {slot}: begin with no entity, connect never ran");
                     return;
                 };
-                // `ClientBegin` (1.1d 0x42f88): `CalculateRanks`, then the
-                // notify, whose waiters run in the next frame's thread pass
-                // on its clock (cod11-server-handshake.md, "When the game
-                // hears a drop").
+                // `ClientBegin` (1.1d 0x42f88): the notify's waiters run in the next frame's thread
+                // pass (cod11-server-handshake.md, "When the game hears a drop").
                 self.host.ranks_dirty = true;
                 let event = self.vm.with_cx(|cx| cx.intern_folded(BEGIN_NOTIFY));
                 self.vm.notify(id, event, &[]);
             }
             ClientEvent::Disconnect(slot) => {
-                // `ClientDisconnect` opens with `menuresponse` ("-1",
-                // "disconnect") on the player (1.1d 0x42ad9, 1.5b 0x4cf5f,
-                // UO 0x55433). Its waiters run on the next frame's clock;
-                // the player's own die with it below
-                // (cod11-server-handshake.md, "When the game hears a drop").
+                // `menuresponse` ("-1", "disconnect") (1.1d 0x42ad9, 1.5b 0x4cf5f, UO 0x55433). Its
+                // waiters run on the next frame; the player's own die below.
                 if let Some(id) = self.client_entity(slot) {
                     let (event, menu, response) = self.vm.with_cx(|cx| {
                         (
@@ -850,25 +790,19 @@ impl ScriptRuntime {
                 self.host.vehicles.drop_seat_ops(slot);
                 self.host.vehicles.riders.remove(&slot);
                 self.host.vehicles.overheated_gunners.retain(|&g| g != slot);
-                // Whatever the last level boundary lifted for this slot dies
-                // with the client that owned it: the next occupant of the
-                // slot is a stranger and must not connect into its `pers[]`.
+                // A carry a level boundary lifted dies with the client: the slot's next occupant
+                // must not connect into its `pers[]`.
                 if let Some(c) = self.host.pers_carry.get_mut(slot) {
                     *c = None;
                 }
-                // The client's own HUD elements go before the callback, as
-                // in retail's `ClientDisconnect` (cod11-hud-protocol.md, "A
-                // client's elements die with it"): the thread that would
-                // `destroy` them is killed below, and the next client into
-                // the slot has the owner's number.
+                // Before the callback, as retail (cod11-hud-protocol.md, "A client's elements die
+                // with it"): the slot's next client has the owner's number.
                 self.host.ents.free_client_hud_elems(slot);
                 // The callback runs first: it reads `self`, and freeing the
                 // slot ahead of it would hand it a dead entity.
                 if let Some(id) = self.client_entity(slot) {
                     self.start_callback("CodeCallback_PlayerDisconnect", id);
-                    // Whatever was still running on the player dies with
-                    // it: a dead player's `waitRespawnButton` polled a
-                    // freed entity otherwise (`Vm::kill_threads_of`).
+                    // A dead player's `waitRespawnButton` polled a freed entity otherwise.
                     self.vm.kill_threads_of(Target::Entity(id));
                 }
                 // `G_FreeEntity` on the player (turrets doc 8): a gun it

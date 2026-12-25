@@ -1,10 +1,7 @@
-//! 1.5's `say_squad` between squad members against retail 1.5b
-//! (`fixtures/chat/mp_carentan-squad-1.5.txt`, recipe in its header):
-//! `client-probes/probe_squad` puts four clients on sides and in squads,
-//! three of them say, and each client must get retail's `h`/`i` lines
-//! (cod15-protocol-diff.md 13). The fixture's `!log` lines are the
-//! `games_mp.log` format `game::say`'s unit tests pin. Needs `COD_DIR` at a
-//! 1.5 install; returns early otherwise.
+//! 1.5's `say_squad` against retail 1.5b (`client-probes/probe_squad`,
+//! cod15-protocol-diff.md 13): four clients on sides and in squads, three of
+//! them say, and each must get retail's `h`/`i` lines. The fixture's `!log`
+//! lines are the `games_mp.log` format `game::say`'s unit tests pin.
 
 use crate::common;
 

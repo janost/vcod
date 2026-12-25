@@ -3655,7 +3655,8 @@ ours handed the struck player the blast point 4 units off the face.
   trace. INFERRED (disassembly) of `game.mp.uo.i386.so`:
   - a hit whose surface has `SURF_NOIMPACT` (`surfaceFlags & 4`, 0x7ac3f)
     or whose entity has a client (`ent+0x160`, 0x7ac50; `ClientThink`
-    reads `client` there, 0x41d3e) skips the world impact for 0x7ad40,
+    reads `client` there, 0x41d3e) skips the world impact (0x7ac57) for
+    0x7ad40,
     which rolls when the pass entity is the attacker (`param_1 ==
     param_2`) or the entity has a client (0x7ad40-0x7ad54);
   - a miss (fraction not under 1, 0x7aa76-0x7aa86) rolls only when the

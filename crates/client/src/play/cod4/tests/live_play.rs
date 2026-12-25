@@ -5,10 +5,7 @@ use vcod_cod4::net::conn::angle2short;
 
 use super::*;
 
-/// A joined client crouched with `gocrouch`, then sprinting: the
-/// server's forced stand (`EV_STANCE_FORCE_STAND`) becomes the
-/// stance keys' state, so the body stays up after the sprint instead
-/// of crouching again a cmd later (cod4-pmove.md 8).
+/// The server's `EV_STANCE_FORCE_STAND` becomes the stance keys' state (cod4-pmove.md 8).
 #[test]
 fn cod4_live_sprint_out_of_a_crouch_stays_standing() {
     use crate::console::shell::Effect;
@@ -60,8 +57,7 @@ fn cod4_live_sprint_out_of_a_crouch_stays_standing() {
     assert_eq!(after & (pmf::DUCKED | pmf::PRONE), 0, "pm_flags {after:#x}");
 }
 
-/// On an Old School server (`jump_height` 64 off the mirror) the client's
-/// jump goes where the server's does: no prediction is taken back.
+/// `jump_height` is 64 off the mirror.
 #[test]
 fn cod4_live_an_old_school_jump_is_predicted() {
     use crate::play::input::Action;
@@ -101,12 +97,8 @@ fn cod4_live_an_old_school_jump_is_predicted() {
     assert_eq!(stats.missed, 0, "{stats:?}");
 }
 
-/// The client's cheat dvars follow the server's `sv_cheats` through
-/// the systeminfo, as `CL_SystemInfoChanged` (iw3mp.exe 0x473ab0)
-/// sets it: set at the server's start, `fx_draw` and `r_glow` take a
-/// 0; the server's `sv_cheats 0`, as `map` writes it (the console may
-/// not), reaches the client as `d 1`, locks them and puts them back; 1
-/// unlocks them again (cod4-client-perf.md 20).
+/// `CL_SystemInfoChanged` (iw3mp.exe 0x473ab0, cod4-client-perf.md 20). `map` may write
+/// `sv_cheats`, the console may not.
 #[test]
 fn cod4_live_cheat_dvars_follow_the_servers_sv_cheats() {
     use crate::console::shell::{Effect, Shell};
@@ -159,13 +151,8 @@ fn cod4_live_cheat_dvars_follow_the_servers_sv_cheats() {
     );
 }
 
-/// mp_backlot's crouch SAW (entity 393, yaw 0, arcs 45 and -15..30)
-/// through a joined client, as the retail capture plays it
-/// (cod4-gsc.md 9.2): behind it the hint names it, a use press mans it
-/// (`eFlags` 0x200, the view locked to it), the held trigger fires a
-/// round a frame off the gun (`EV_FIRE_WEAPON_MG42`, its firing bit,
-/// `viewlocked` 2), a look past its arc leaves the barrel on the arc,
-/// and a second press lets go (`EV_STANCE_FORCE_STAND`, the lock off).
+/// mp_backlot's crouch SAW (entity 393, yaw 0, arcs 45 and -15..30), as the retail capture plays it
+/// (cod4-gsc.md 9.2).
 #[test]
 fn cod4_live_saw_mounts_fires_clamps_and_lets_go() {
     use crate::play::input::Action;
@@ -314,10 +301,8 @@ fn cod4_live_saw_mounts_fires_clamps_and_lets_go() {
     assert!(seen.contains(&45.0) && seen.contains(&-45.0), "{seen:?}");
 }
 
-/// Another player on a gun, through a joined client: the server still
-/// sends his held weapon, and his drawn body leaves it out
-/// (`BG_UpdatePlayerDObj`, cod4-player-anims.md 5), so the gun is the
-/// only one in his hands. Off the gun the same body holds it.
+/// The server still sends his held weapon; `BG_UpdatePlayerDObj` leaves it out
+/// (cod4-player-anims.md 5).
 #[test]
 fn cod4_live_a_gunner_holds_no_weapon_of_his_own() {
     const GUN: u32 = 393;
@@ -365,11 +350,7 @@ fn cod4_live_a_gunner_holds_no_weapon_of_his_own() {
     assert_eq!(drawn, None, "the gunner draws his own weapon {sent}");
 }
 
-/// A live frag at our feet through a joined client (cod4-gsc.md 9.3):
-/// the hint names it with its fuse's time left, the frag key takes it
-/// (`EV_SWITCH_OFFHAND`, then `EV_AMMO_PICKUP`, the owner named, the
-/// hand's `grenadeTimeLeft` the fuse's), and the throw puts a new
-/// grenade in the world while the frag count stays.
+/// cod4-gsc.md 9.3: the hand's `grenadeTimeLeft` is the fuse's, and the frag count stays.
 #[test]
 fn cod4_live_frag_at_the_feet_is_thrown_back() {
     use crate::play::input::Action;
@@ -457,12 +438,8 @@ fn cod4_live_frag_at_the_feet_is_thrown_back() {
     assert_eq!(before, after, "a throw back spends no frag");
 }
 
-/// A live frag at our feet through a joined client (cod4-hud.md 20):
-/// the server's hint pass puts it under `cursorHint`, and the HUD's
-/// `cursorhints` item draws `PLATFORM_THROWBACKGRENADE` with the frag
-/// key in place of its `&&1` and the frag's `hudIcon` to its right,
-/// over the screen's centre, the grenade indicator's throw back icon
-/// over the crosshair; once the blast has killed us no hint draws.
+/// cod4-hud.md 20: `PLATFORM_THROWBACKGRENADE` with the frag key in place of its `&&1`; no hint
+/// draws once the blast has killed us.
 #[test]
 fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
     const WIDE: (f32, f32) = (2560.0, 1440.0);
@@ -543,10 +520,8 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
     else {
         return;
     };
-    // At 1440p the hint's font is not the 640 grid's: the text still
-    // ends where its icon starts, as retail measures it with the font
-    // it draws (cod4-hud.md 20). The last glyph's image and shadow
-    // reach about 3 px past its advance; the grid's width ran 5.5.
+    // At 1440p the hint's font is not the 640 grid's; retail measures the text with the font it
+    // draws (cod4-hud.md 20). The last glyph's image and shadow reach about 3 px past its advance.
     let icon_tex = icon_tex.expect("the frag icon's image");
     let icon = wide
         .iter()
@@ -570,9 +545,8 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
         "text ends at {text_end}, icon starts at {}",
         icon.verts[0][0]
     );
-    // The grenade indicator (cod4-hud.md 21): the pointer, then the
-    // throw back icon, the frag ahead of a view at yaw 0, so above the
-    // centre of the 1280x960 window by `IconOffset` 50 grid units.
+    // cod4-hud.md 21: at yaw 0 the frag is ahead, so the icon is above the centre by `IconOffset`
+    // 50 grid units.
     let [(_, _), (icon, tex)] = &indicators[..] else {
         panic!("indicators {indicators:?}");
     };
@@ -605,8 +579,7 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
     assert!(gone, "the hint outlived the frag");
 }
 
-/// One frame of a live kick test: the step, the scene (which steps
-/// the kicks), the fired events dropped; the scene.
+/// The scene steps the kicks; the fired events are dropped.
 pub(super) fn kick_frame(s: &mut Cod4Session, t0: Instant) -> Option<Scene> {
     s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
     s.take_commands();
@@ -616,12 +589,8 @@ pub(super) fn kick_frame(s: &mut Cod4Session, t0: Instant) -> Option<Scene> {
     scene
 }
 
-/// A trigger pull through a joined client on vcod-server
-/// (cod4-client-view.md 14): the M16's burst kicks the view
-/// (`CG_KickAngles`) and the kick rides the cmds' angles, so the
-/// server's view of each cmd is the client's drawn one, kick and all,
-/// roll too (1.7's cmd loop converts all three angles, 0x463aa9), and
-/// both come back to the mouse's view once the kick has centred.
+/// cod4-client-view.md 14: the server's view of each cmd is the drawn one, kick and all, roll too
+/// (0x463aa9).
 #[test]
 fn cod4_live_recoil_rides_the_cmd_and_the_server_takes_it() {
     use crate::play::input::Action;
@@ -703,12 +672,8 @@ fn cod4_live_recoil_rides_the_cmd_and_the_server_takes_it() {
     assert!(rest < 0.01, "the view {rest} off the mouse's");
 }
 
-/// A joined client's moves carry its predicted origin at `cl.serverTime`,
-/// the time its cmds are stamped: the server finds it within 0.1 of the
-/// body it ran at that `commandTime` and leaves origin and velocity out
-/// of most snapshots, standing and walking, and the client puts its
-/// archive row in their place (cod4-netfields.md 13). Before, the moves
-/// carried 1e6 at time 0 and every snapshot sent them.
+/// The moves carry the predicted origin at `cl.serverTime`; the client puts its archive row in
+/// place of the origin left out (cod4-netfields.md 13).
 #[test]
 fn cod4_live_a_predicted_walk_lets_the_server_leave_origin_out() {
     use crate::play::input::Action;
@@ -776,9 +741,7 @@ fn cod4_live_a_predicted_walk_lets_the_server_leave_origin_out() {
     assert!(still.iter().chain(&walk).filter(|x| x.0).all(|x| x.2));
 }
 
-/// A standing jump through a joined client: the landing's
-/// `EV_LANDING_*` dips the eye by its parm over 150 ms and brings it
-/// back by 450, and the view weapon's `ViewPs` carries the dip.
+/// Down over 150 ms, back by 450.
 #[test]
 fn cod4_live_landing_dips_the_eye_and_the_gun() {
     use crate::play::input::Action;

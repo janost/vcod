@@ -1,10 +1,6 @@
 
-// CoD2's particle clouds (renderer::fx_cloud), appended to fx.wgsl:
-// lib/particle_cloud.hlsl with the outdoor variant's test. Each flake of
-// the shared buffer sits at its point of the cloud's cube under the
-// cloud's world matrix, and its corner moves off it in the view's right
-// and up plane by `(uv - 0.5)` through particleCloudMatrix
-// (docs/research/cod2-materials.md 9.14).
+// CoD2's particle clouds (renderer::fx_cloud, cod2-materials.md 9.14), appended
+// to fx.wgsl: a corner moves off its flake's point through particleCloudMatrix.
 
 struct CloudParams {
     // the outdoor map's box: worldOutdoorLookupMatrix is

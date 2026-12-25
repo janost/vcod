@@ -1,9 +1,6 @@
-//! Fighting from cover. In a fight the server
-//! looks for a graph node near the bot that hides its crouched body from the
-//! threat's eye while standing up from it, or leaning out crouched with
-//! retail's lean keys, still has a line to the threat ([`find`]). The brain
-//! walks there, fights from the peek and drops back behind the cover while it
-//! reloads or rechambers ([`Bot::cover_keys`]).
+//! Fighting from cover: a graph node near the bot that hides its crouched body from the threat's
+//! eye while standing up from it, or leaning out crouched, still has a line to the threat
+//! ([`find`]). The brain walks there and fights from the peek ([`Bot::cover_keys`]).
 
 use super::skill::{Lerp, by_level};
 use super::{Bot, BotView, EnemyView, ObjTarget, aim_angles, yaw_diff};
@@ -275,8 +272,7 @@ impl Default for Cover {
 impl Cover {
     /// A new life: no peek to repeat.
     pub(super) fn end_life(&mut self) {
-        // Kept over a death, the spot was walked to in a straight line
-        // from the next spawn.
+        // Kept over a death, the spot would be walked to from the next spawn.
         self.let_go();
         self.last_peek = None;
     }
@@ -373,10 +369,9 @@ impl Bot {
         self.cover_keys(view, yaw, cmd);
     }
 
-    /// With nothing in sight, a held spot keeps the body there for
-    /// [`WAIT_TICKS`] (a wary bot's own draw, [`WARY`]), peeking where the
-    /// threat was. The view's (pitch, yaw), or `None` once the hold is let
-    /// go.
+    /// With nothing in sight, a held spot keeps the body there for [`WAIT_TICKS`] (a wary bot's own
+    /// draw, [`WARY`]), peeking where the threat was. The view's (pitch, yaw), or `None` once the
+    /// hold is let go.
     pub(super) fn cover_unseen(&mut self, view: &BotView, cmd: &mut UserCmd) -> Option<[f32; 2]> {
         let mut h = self.cover.hold?;
         h.unseen += 1;
@@ -395,11 +390,9 @@ impl Bot {
         Some(look)
     }
 
-    /// The keys at a held spot: walk to it, then hold still, peeking while
-    /// the weapon is ready and behind the cover while it is busy. A wary
-    /// bot ducking back may move to the neighbouring spot ([`Wary::shift`]),
-    /// and about to peek again from the spot and pose of its last peek
-    /// takes the spot's other pose.
+    /// Walk to the held spot, then peek while the weapon is ready and hide while it is busy. A wary
+    /// bot ducking back may move to the neighbouring spot ([`Wary::shift`]), and takes the spot's
+    /// other pose rather than peek the same way twice.
     fn cover_keys(&mut self, view: &BotView, yaw: f32, cmd: &mut UserCmd) {
         let Some(mut h) = self.cover.hold else {
             return;
@@ -493,7 +486,6 @@ mod tests {
         });
     }
 
-    /// A tall wall's edge a standing lean would see round is no spot.
     #[test]
     fn a_tall_walls_edge_is_no_cover() {
         // Facing +x, the wall stops 9 units left (+y) of the line.
@@ -524,9 +516,8 @@ mod tests {
 
     #[test]
     fn a_low_wall_farther_out_is_taken_past_a_tall_walls_edge() {
-        // A row of nodes along +y: a tall wall in front of the first two,
-        // ending 5 units left of the second, and a low wall in front of
-        // the fourth.
+        // A row of nodes along +y: a tall wall before the first two, ending 5 units left of the
+        // second, and a low wall before the fourth.
         let nodes: Vec<Vec3> = (0..5)
             .map(|i| Vec3::new(0.0, 40.0 * i as f32, 0.0))
             .collect();
@@ -626,8 +617,7 @@ mod tests {
         assert!(!bot.holds_cover());
     }
 
-    /// A spot held at a death is let go: the next life neither walks back
-    /// to it nor has it checked again for the next threat.
+    /// The next life neither walks back to it nor has it checked again for the next threat.
     #[test]
     fn a_spot_held_at_a_death_is_let_go() {
         let (mut bot, mut v) = at_cover(Peek::Stand);
@@ -644,8 +634,7 @@ mod tests {
         assert_eq!(bot.held_spot(), None);
     }
 
-    /// A wary bot's peeks alternate between the spot's two ways out, and
-    /// it lets the spot go inside its drawn hold.
+    /// It lets the spot go inside its drawn hold.
     #[test]
     fn a_wary_bot_peeks_each_way_by_turns() {
         let (mut bot, mut v) = at_cover(Peek::Stand);
@@ -747,10 +736,8 @@ mod tests {
         assert!(!bot.holds_cover());
     }
 
-    /// A held spot keeps the keys off the path, so standing on it is no
-    /// stall: no spell, and the follower is not told the edge under way
-    /// held the body. Told so twice, mp_ship's pocket at (5660, -335, 204)
-    /// lost its one way out for 10 s.
+    /// The keys are off the path: no spell, and the follower is not told that the edge under way
+    /// held the body.
     #[test]
     fn a_held_spot_is_no_stall() {
         let (mut bot, mut v) = at_cover(Peek::Stand);
@@ -769,11 +756,7 @@ mod tests {
         }
     }
 
-    /// A teammate held up behind the bot (`give_way`): the bot lets go of
-    /// its spot and walks to the give way's, fighting on and standing, and
-    /// holds still there; out of sight of the threat it lets the spot go
-    /// too. Held on their spots, fighters on mp_ship's hold stairs kept a
-    /// queue behind them for 12 s.
+    /// It walks there fighting on and standing; out of sight of the threat it lets the spot go too.
     #[test]
     fn a_bot_giving_way_leaves_its_spot_for_the_give_ways() {
         let (mut bot, mut v) = at_cover(Peek::Stand);

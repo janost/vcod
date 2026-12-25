@@ -1,33 +1,10 @@
-//! A script-spawned brush entity, a copy of the world's clip where it
-//! stands, on the wire and as a pusher, against the retail capture.
-//!
-//! Two fixtures from one retail run (the first one's header carries the
-//! recipe): `movers/mp_carentan-dm-worldcopy.txt` is the server's
-//! `games_mp.log` under `client-probes/probe_worldcopy.gsc`, one `PROBE f`
-//! line per server frame of a phase (the player, the health pack and the
-//! copy); `-worldcopy-wire.txt` is the `--probe-ride` client's half. Ours
-//! runs the same probe with one allied client standing still.
-//! `docs/research/cod11-movers.md` 20 reads both. Each pack landing's
-//! random lift (items doc 14.2) is retail's, held to the lift's range, so
-//! the pack is compared to the same tolerance as the rest.
-//!
-//! Three more captures, each header with its recipe, movers doc 21:
-//! `-worldcopy2.txt` turns a copy under the player and blasts three
-//! `func_static`s, `-worldcopy3.txt` reruns its turns with the player
-//! printed to the ten-thousandth (`-1.5.txt` and `-uo.txt` on 1.5b and
-//! UO), and `-sinecrush.txt` crushes the player
-//! under a `func_bobbing`. `mp_harbor-dm-turnedslab.txt` stands the player
-//! beside a turned submodel as it lifts. `mp_harbor-dm-tiltslab*.txt` and
-//! `mp_depot-dm-rollramp.txt` drop him onto a pitched or rolled submodel,
-//! the latter onto a non-axial side (movers doc 22); `-tiltslab-1.5.txt`,
-//! `-tiltslab-uo.txt`, `-rollramp-1.5.txt` and `-rollramp-uo.txt` are both
-//! on 1.5b and UO.
-//!
-//! Each capture holds its client's cmds (`CMDS` lines), and ours replays them
-//! (`ProbeHold::framed`): where a fall lands and slides rides on where its
-//! cmds split it (movers doc 21.3).
-//!
-//! Needs `COD_DIR`; without the paks the test returns early.
+//! A script-spawned brush entity, a copy of the world's clip where it stands,
+//! on the wire and as a pusher against retail (cod11-movers.md 20 to 22):
+//! `client-probes/probe_worldcopy*`, and `probe_sinecrush`, `probe_tiltslab`,
+//! `probe_rollramp` and kin for crushing, turned and tilted submodels, some on
+//! 1.5b and UO too. Ours replays each capture's `CMDS` (`ProbeHold::framed`):
+//! where a fall lands and slides rides on where its cmds split it (21.3). A
+//! pack landing's random lift is retail's, held to its range (items doc 14.2).
 
 use crate::common;
 
@@ -70,8 +47,7 @@ const PROBE_CRUSH: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_sinecrush.gsc");
 
 /// Both logs print two decimals, so the same float can land a print step
-/// apart. Measured 2026-11-18 at 1.1 and UO: 0.01 over every frame row, 0
-/// on the spawned copies.
+/// apart.
 const TOL: f32 = 0.02;
 
 /// How long before its first snapshot a capture's client starts joining.
@@ -360,12 +336,9 @@ fn run_ours_on(
     run_once(fs()?, map, name, probe, fixture, probe_rate, late, &known)
 }
 
-/// Runs `probe` on `map` on ours with one allied client standing still, to `PROBE
-/// done` or the level's drop. `fixture` is the retail capture whose pack
-/// lifts it borrows, when it has a pack, and whose client's cmds it replays,
-/// when it logs them. `late_ms` starts the client that much earlier.
-/// `known` is a first pass's lift for each landing by ours' level time.
-/// `probe_rate` sends the probe client's three cmds a frame instead of one.
+/// Runs `probe` on `map` with one allied client, to `PROBE done` or the level's drop, on
+/// `fixture`'s cmds and pack lifts where it has them. `late_ms` starts the client earlier;
+/// `known` is a first pass's lift for each landing; `probe_rate` sends three cmds a frame.
 fn run_once(
     fs: Pk3Fs,
     map: &str,
@@ -383,16 +356,8 @@ fn run_once(
         ..common::Boot::new(map, name)
     }
     .start(fs);
-    // Each landing's lift is a fresh `rand()` draw, which ours cannot
-    // replay. Before the samples start, a landing where the pack rests takes
-    // the lift up to retail's first rest. After, a landing takes the lift up
-    // to retail's rest a frame later (a thread reads the last frame's entity
-    // pass), the clocks lined up on the first `rest` sample, and the pack is
-    // raised to that rest after the frame: a mover that carried it in the
-    // frame put it off by its step. That corrected lift is the draw, which
-    // a second pass (`known`) gives the landing itself, so the frame's push
-    // tests the pack where retail's stood. Each lift is kept for the test to
-    // hold to the lift's range.
+    // Each landing's lift is a `rand()` draw: ours takes the pack up to retail's rest after
+    // the frame, and a second pass (`known`) gives the landing that lift itself.
     let retail_text = std::fs::read_to_string(fixture).unwrap();
     let track = Rc::new(pack_track(&retail_text));
     let rest = track.first().map_or([0.0; 3], |s| s.1);
@@ -429,9 +394,8 @@ fn run_once(
     let mut corrected = false;
     let mut landings = BTreeMap::new();
     let mut pack = None;
-    // A capture that logs its client's cmds (`CMDS` lines) is replayed on
-    // them: the client joins so its first snapshot falls on retail's, and
-    // each cmd runs on retail's side of a frame (`ProbeHold::framed`).
+    // The client joins so that its first snapshot falls on retail's, and each
+    // cmd runs on retail's side of a frame (`ProbeHold::framed`).
     let mut hold = common::ProbeHold {
         base: Some([0.0; 3]),
         framed: true,
@@ -548,12 +512,9 @@ fn run_once(
     })
 }
 
-/// One frame of the probe client's cmds, one every 16 or 17 ms, each with
-/// `send_frame`'s stamp and `delta_angles` rebase. A corpse falls a cmd's
-/// gravity on every cmd and keeps the sink of the first that ends above the
-/// floor, which a 50 ms cmd never does; a fall onto a slope slides down it
-/// only from a cmd that starts within the ground trace's reach, which a
-/// 50 ms cmd rarely does (cod11-movers.md 21).
+/// One frame of the probe client's cmds, one every 16 or 17 ms. A corpse's sink
+/// and a slide down a slope both start from a cmd that ends or begins just over
+/// the floor, which a 50 ms cmd rarely does (cod11-movers.md 21).
 fn send_at_probe_rate(cl: &mut NetClient<ClientEnd>) {
     let now = cl.server_clock_ms();
     let input = holding(cl);
@@ -693,18 +654,15 @@ fn a_turned_world_copy_clips_and_pushes_like_retail() {
     );
 }
 
-/// `probe_worldcopy3` to the ten-thousandth on the client's own cmds: the
-/// first lift's fall slides down the copy's slope as far as retail's, the
-/// turns carry the player with retail's rounding, the turned centre
-/// (`CM_TransformedBoxTrace`) blocks the carried spot on the frame retail's
-/// does and the jitter lands where retail's did (cod11-movers.md 21).
+/// To the ten-thousandth (cod11-movers.md 21): the slide down the copy's slope, the turns'
+/// rounding and the frame the turned centre (`CM_TransformedBoxTrace`) blocks.
 #[test]
 fn a_pitched_copy_blocks_its_rider_like_retail() {
     pitched_matches(SERVER3, ours3(), 0.0..=MAX_LIFT);
 }
 
-/// The same on 1.5b and UO, whose `G_TryPushingEntity` stores each step of
-/// the carry (cod11-movers.md 21.4).
+/// `G_TryPushingEntity` stores each step of the carry there (cod11-movers.md
+/// 21.4).
 #[test]
 fn a_pitched_copy_blocks_its_rider_like_retail_on_15() {
     pitched_matches(
@@ -754,9 +712,6 @@ fn pitched_matches(
         precise(log.iter().map(String::as_str)),
     );
     let mut bad = compare_phases(&retail, &ours);
-    // Every frame to the ten-thousandth: the lift's slide down the copy's
-    // slope, the carry through the turns, the pitch's blocked frame and the
-    // jitter's fall.
     for (phase, r) in &rp {
         if r.len() != op.get(phase).map_or(0, Vec::len) {
             bad.push(format!(
@@ -780,11 +735,8 @@ fn pitched_matches(
     );
 }
 
-/// A turned submodel tests a body beside it with a box axial in the
-/// model's frame (`CM_TransformedBoxTrace`, cod11-movers.md 22): lifted 2
-/// with the player 18 to 25 from its 45-degree face, retail's slab moves
-/// and the player is never pushed, where a box axial in the world's would
-/// reach the face to 23.2.
+/// With a box axial in the model's frame (`CM_TransformedBoxTrace`, cod11-movers.md 22):
+/// the slab moves past the player, whom a box axial in the world's would reach.
 #[test]
 fn a_turned_submodel_tests_its_neighbour_like_retail() {
     let Some(Ours { log, .. }) = ours_slab() else {
@@ -877,25 +829,21 @@ fn tilt_matches(fixture: &str, ours: Option<&'static Ours>) {
     );
 }
 
-/// With retail's cmds replayed every fall lands on retail's frame and
-/// place, and every rest on the tilted faces slides as far: the pose is the
-/// quantized `r.currentAngles` `Reached_ScriptMover` leaves (movers doc 22).
+/// The pose is the quantized `r.currentAngles` that `Reached_ScriptMover`
+/// leaves (movers doc 22).
 #[test]
 fn a_capsule_lands_on_a_tilted_submodel_like_retail() {
     tilt_matches(TILT_RIDE, ours_tilt_ride());
 }
 
-/// `probe_rollramp`'s capture: a player dropped onto a rolled submodel's
-/// non-axial side, where the turned sphere offset's `-l.z` sign picks the
-/// sphere (movers doc 22.2).
+/// The turned sphere offset's `-l.z` sign picks the sphere (movers doc 22.2).
 #[test]
 fn a_capsule_lands_on_a_rolled_submodels_non_axial_side_like_retail() {
     tilt_matches(ROLL, ours_roll());
 }
 
-/// The rolled ramp on retail 1.5b: its engine's `AngleVectors` rounds the
-/// turn as 1.1d's does, and a trace the ramp cuts short ends where
-/// `SV_Trace` puts it, its delta stored (movers doc 22.2.1).
+/// 1.5b's `AngleVectors` rounds the turn as 1.1d's does, and a trace the ramp
+/// cuts short ends where `SV_Trace` puts it (movers doc 22.2.1).
 #[test]
 fn a_capsule_lands_on_a_rolled_submodels_non_axial_side_like_retail_on_1_5() {
     tilt_matches(ROLL_15, ours_roll_15());
@@ -907,8 +855,8 @@ fn a_capsule_lands_on_a_rolled_submodels_non_axial_side_like_retail_on_uo() {
     tilt_matches(ROLL_UO, ours_roll_uo());
 }
 
-/// The same capture on retail 1.5b: its `Reached_ScriptMover` truncates the
-/// angles as 1.1d's does (movers doc 22).
+/// Its `Reached_ScriptMover` truncates the angles as 1.1d's does (movers doc
+/// 22).
 #[test]
 fn a_capsule_lands_on_a_tilted_submodel_like_retail_on_1_5() {
     tilt_matches(TILT_15, ours_tilt_15());

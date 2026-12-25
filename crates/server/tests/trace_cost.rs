@@ -1,13 +1,8 @@
-//! What a bot's line-of-sight trace costs on each game family's stock map:
-//! 2000 `shot_trace` calls at about 500, 1500 and 3000 units between seeded
-//! random nav nodes (eye height), printed as ns a trace and the share that
-//! ran clear. A timing, not a gate: it asserts only that it found pairs.
-//!
-//! One map per family: 1.1 mp_carentan (`COD_DIR` at 1.1), UO mp_rhinevalley
-//! (`COD_DIR` at a UO install), CoD2 mp_toujane (`COD2_DIR`) and CoD4
-//! mp_crash (`COD4_DIR`). Each family returns early without its install.
-//! Ignored for its cost and its noise: run it alone, in release, with
-//! `cargo test -p vcod-server --release --test server trace_cost -- --ignored --nocapture`.
+//! What a bot's line-of-sight trace costs on one stock map a game: 2000
+//! `shot_trace` calls between seeded random nav nodes, as ns a trace and the
+//! share that ran clear. A timing, not a gate: run it alone, in release, with
+//! `cargo test -p vcod-server --release --test server trace_cost -- --ignored
+//! --nocapture`.
 
 use glam::Vec3;
 use std::hint::black_box;

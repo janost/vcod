@@ -409,7 +409,7 @@ constants; the algebra between them is INFERRED.
     `overlayReticle` (+0x438), the angles are
     `AxisToAngles(AnglesToAxis(weapon) * AnglesToAxis(view + offsets))`
     (0x818e910, 0x818effc, 0x81951fe), else view plus offsets; pitch and
-    yaw stored at 0x80a6159.
+    yaw stored at 0x80a6159 and 0x80a6162.
   - The view is the last cmd's: `Pmove` runs after (0x80a6171). VERIFIED
     (the call order).
 - INFERRED, unconfirmed instruction by instruction:
@@ -658,8 +658,8 @@ gates).
   `otherEntityNum`, the weapon, scale 1 for hit location 2, the victim's
   bit set in its excluded-client mask (0x80acb07..0x80acb80); then 0x2a,
   or 0x2b with `rifleBullet` (+0x4e0), with the victim's client number and
-  every client bit but his excluded (0x80acb87..0x80acbfd). VERIFIED (the
-  instructions).
+  every client bit but his excluded (0x80acb87..0x80acbfd, the arm out at
+  0x80acc04). VERIFIED (the instructions).
 - Entity flag 1 ends the hit after the knockback (0x80ac714); flag 2 holds
   a killing damage to health less 1 (0x80aca05). VERIFIED (the
   instructions). vcod sets neither flag and has neither arm.
@@ -678,7 +678,8 @@ gates).
 - The order inside `finishPlayerDamage`, every write to the client's
   playerstate (gclient+0) made in the call: the knockback onto
   `ps.velocity` (+0x28) and, with no `pm_time` (+0x18) running, `pm_time`
-  and `PMF_TIME_KNOCKBACK` (0x80aca21..0x80acacf); the flesh events; the
+  and `PMF_TIME_KNOCKBACK` (0x80aca21..0x80acacf, the velocity stored by
+  0x80aca9b); the flesh events; the
   blood (`damage_blood` +0x30ac, `damage_from` +0x30b0); `damageTimer`
   (+0xa0) up by the damage times `player_dmgtimer_timePerPoint`, capped
   at `player_dmgtimer_maxTime` (dvar pointers 0x827b030, 0x827b034,
@@ -738,7 +739,8 @@ gates).
 - Last Stand (`perks` 0x80): a killing hit sets `client->lastStand`
   (gclient+0x317c) and `lastStandTime` = `level.time` + 500
   (0x80acc2a..0x80acc49) instead of dying. INFERRED (the branch at
-  0x80acc2a). It runs `CodeCallback_PlayerLastStand` through 0x80c293a,
+  0x80acc2a). It runs `CodeCallback_PlayerLastStand` through 0x80c293a
+  (called at 0x80acc90),
   which pushes nine arguments like the killed callback's pusher at
   0x80c2a64, but `deathAnimDuration` 0 where that one passes its own
   (0x80c2970 against 0x80c2a9a). VERIFIED (the instructions). No damage
@@ -915,7 +917,8 @@ client's 0x94.
   0x4000000 (0x80a8630), and the shot mask 0x2806831 carries 0x4000, so
   a round meets a corpse until its fresh bit goes. VERIFIED (the stores
   and the mask). `SV_ClipMoveToEntity`'s locational arm (0x817de77)
-  takes the clone (`svFlags` 2, 0x80ad11a) by its DObj; with none yet it
+  takes the clone (`svFlags` 2, 0x80ad11a) by its DObj, posed in the arm at
+  0x817e169; with none yet it
   sweeps the box's `CM_TempBoxModel` (0x817e0dc), a capsule. VERIFIED
   (gdb at 0x817de9f: no DObj in the kill's frame, one from the next).
   `G_RunCorpseAnimate` builds it: `BG_UpdatePlayerDObj` (0x80ba1c3) off
@@ -1188,7 +1191,9 @@ prone and killcam runs. VERIFIED (the gates).
 - `AxisToAngles` (0x81951fe): pitch and yaw are the forward's
   `vectoangles` (0x8191a72: yaw `180 / pi * atan2(y, x)` stored, then 360
   or 0 added; pitch `-180 / pi * atan2(z, |xy|)` the same way, the flat
-  length unrounded). The roll turns the left back by the negated yaw and
+  length unrounded; `fcmovnb` picks the 0 for an angle not below it, yaw
+  0x8191ae5 and pitch 0x8191b2a, added at 0x8191b31 and 0x8191b36, so a -0
+  comes back +0). The roll turns the left back by the negated yaw and
   pitch (`sinf`, `cosf` of the radians stored as floats; `a = x cos - y
   sin` and `b = x sin + y cos` stored, the pitch's turn kept) and is
   `-180 / pi * atan2(d, sqrt(b^2 + c^2))` (the float -180 at 0x820decc),
@@ -1424,10 +1429,11 @@ without the shift, none with it. vcod: `level::shift_archived`;
 (gclient +0x2f74 less +0x3070, 0x80a4a68..0x80a4a74), into a local copy.
 That call turns the age into whole frames, `age * sv_fps / 1000`
 (0x8179604..0x8179618), takes the archived frame that many back from the
-next one (at most 1200 back, 0x817961e), walks forward to the first frame
-still held (0x8178d0e), and finds the client in it; a client absent or
+next one (0x817961c; at most 1200 back, 0x817961e), walks forward to the first
+frame still held (0x8178d0e), and finds the client in it; a client absent or
 without a playerstate fails (0x81796f1..0x817977c). On a failure the
-caller lowers `archivetime` itself by 50 and asks again, and at 0 ends
+caller lowers `archivetime` itself by 50, not below 0, and asks again
+(0x80a4ac5..0x80a4aec), and at 0 ends
 the killcam: `spectatorclient`, `killcamentity` and +0x3074 go -1
 (0x80a4ac5..0x80a4b05). So the trim written back is `archivetime` stepped
 down 50 at a time, never the frame's age. VERIFIED (the instructions).
@@ -1661,8 +1667,9 @@ Arithmetic, VERIFIED (the disassembly):
 
 - `BG_EvaluateTrajectory` (0x80536ba), `BG_EvaluateTrajectoryDelta`
   (0x8053124): time is the float 0.001 (0x8209640) times the ms; every
-  axis `delta t + base` kept on the stack; gravity's `-400 t t`
-  (0x820aab0) added to the kept z; the delta's `-800 t` (0x820aaac).
+  axis `delta t + base` kept on the stack; `TR_LINEAR_STOP` (0x80536f5) takes
+  `min(time, trTime + trDuration) - trTime`, never below 0; gravity's
+  `-400 t t` (0x820aab0) added to the kept z; the delta's `-800 t` (0x820aaac).
 - `BounceMissile` (0x80946ba): `hitTime` is `(int)` of the stored float
   `(time - previousTime) * fraction`. The dot's first two terms are stored
   as floats, the last kept; the reflection scale is `-2.0` times the kept
@@ -1677,7 +1684,8 @@ Arithmetic, VERIFIED (the disassembly):
   `G_irand` (0x80cb522) divides the wrapped 32-bit product by
   `(int)0x80000000`, so `G_irand(0, 2)` is 0 except for a draw of 2^30,
   and the spin turns backwards on both axes. `MissileLandAngles`
-  (0x80930d4) draws `rand() & 0x7f` less 63 and `G_random` (0x80ca2ee,
+  (0x80930d4; called with 0 at 0x8094862 for a bounce, with 1 at 0x8094c6e
+  for the rest) draws `rand() & 0x7f` less 63 and `G_random` (0x80ca2ee,
   `rand() / 2^31`). The walk capture's spin, -296.36 and -102.30 degrees/s,
   is in range and backwards. VERIFIED live.
 - The step's stop is `r.currentOrigin + (goal - r.currentOrigin)
@@ -1745,20 +1753,21 @@ VERIFIED (the zones, the take). `timedDetonation` is false,
 - The stick: `G_SetOrigin` (0x80ca218), then the angles. `stickiness` 0
   lies down through `MissileLandAngles` (0x8094c60); 3 keeps the tumble's
   yaw at the contact, lays the pitch with `PitchForYawOnNormal`
-  (0x8195be0) and zeroes the roll (0x8094c8c..0x8094cdb); 1 and 2 take the
+  (0x8195be0) and zeroes the roll (0x8094c8c..0x8094cdb; its axes' dots run
+  to 0x8094d3a and join the roll below); 1 and 2 take the
   tumble's forward (`AngleVectors`, 0x818ea3a) less its part along n, the
   dot kept and each component stored (0x8194824), through `vectoangles`
   (0x8191a72). The roll is then `atan2(right . n, up . n)` of those
   angles' axes, each dot kept and passed as a double, times 180 over the
   double pi (0x8094a6f..0x8094abc). VERIFIED (the instructions).
-- `G_SetAngle` (0x80ca276), the surface normal (+0x1c0) and, for a weapon
-  without `timedDetonation` (+0x5ac), `nextthink` 0 (0x8094aef..0x8094afc):
-  a stuck C4 waits for its detonator. Each client within the weapon's
-  `explosionRadius` (+0x554, squared) then gets a three-argument
-  `Scr_Notify` (0x8094b22..0x8094be6). VERIFIED (the instructions). vcod
-  sends none of those notifies; no `waittill` in common_mp's `maps/mp`
-  scripts waits on a grenade notify but `grenade_fire` and
-  `grenade_pullback`. INFERRED (the dump).
+- `G_SetAngle` (0x80ca276, called at 0x8094ac9), the surface normal (+0x1c0)
+  and, for a weapon without `timedDetonation` (+0x5ac), `nextthink` 0
+  (0x8094aef..0x8094afc): a stuck C4 waits for its detonator. Each client
+  within the weapon's `explosionRadius` (+0x554, squared) then gets a
+  three-argument `Scr_Notify` (0x8094b22..0x8094be6). VERIFIED (the
+  instructions). vcod sends none of those notifies; no `waittill` in
+  common_mp's `maps/mp` scripts waits on a grenade notify but `grenade_fire`
+  and `grenade_pullback`. INFERRED (the dump).
 
 Two facts the take turned up on the throw:
 
@@ -1833,15 +1842,15 @@ claymore at 18350).
 (0x80b65fe, 0x80b66be), and a change from `gclient_s` +0x3174 notifies
 `begin_firing` (the name at 0x82175b5, its id at 0x836f0b2) or
 `end_firing` (0x82175fa, 0x836f0cc) with no argument
-(0x80b660f..0x80b6637, 0x80b648b..0x80b64a3). VERIFIED (the instructions).
-`_battlechatter_mp.gsc` `claymoreTracking` waits on `begin_firing` and,
-the claymore in hand, plays `<team>_inform_plant_claymore` through
-`playSoundToTeam(alias, team, self)`, an `EV_SOUND_ALIAS` temp entity for
-the thrower's team but him. VERIFIED (the rawfile). With no teammate no
-client receives it, yet it takes the entity number below the claymore: a
-`getEntArray` dump at `grenade_fire` lists `tempEntity` 315 and `grenade`
-316, and on the second throw 320 and 321. VERIFIED (a retail run of the
-probe gsc with the dump added).
+(the ids read from 0x80b65e9; 0x80b660f..0x80b6637, 0x80b648b..0x80b64a3).
+VERIFIED (the instructions). `_battlechatter_mp.gsc` `claymoreTracking` waits
+on `begin_firing` and, the claymore in hand, plays
+`<team>_inform_plant_claymore` through `playSoundToTeam(alias, team, self)`, an
+`EV_SOUND_ALIAS` temp entity for the thrower's team but him. VERIFIED (the
+rawfile). With no teammate no client receives it, yet it takes the entity
+number below the claymore: a `getEntArray` dump at `grenade_fire` lists
+`tempEntity` 315 and `grenade` 316, and on the second throw 320 and 321.
+VERIFIED (a retail run of the probe gsc with the dump added).
 
 The take (`play-1.7-claymore-{target,shooter}.txt`, recipe in their headers
 and on `capture_ab`'s `CLAYMORE`): the shooter at (200, 2310) throws north
@@ -1872,13 +1881,13 @@ VERIFIED (the instructions):
 - Night vision: bit 6 of ps +0x10 (`weapFlags` 0x40, 0x80b64c1..0x80b64c6)
   against +0x3175 notifies `night_vision_on` (the name at 0x821793a, its id
   at 0x836f174, set at 0x80a40ee) or `night_vision_off` (0x821794a,
-  0x836f176, set at 0x80a4100).
-- Sprint: the byte 0x8056026 returns for the playerstate, `lastSprintStart`
-  (ps +0x5c0) nonzero and greater, signed, than `lastSprintEnd` (+0x5c4)
-  (0x805602c..0x8056040), against +0x3176 notifies `sprint_begin`
-  (0x8217c27, 0x836f1e4, set at 0x80a44de) or `sprint_end` (0x8217c34,
-  0x836f1e6, set at 0x80a44f0). That 0x8056026 is `PM_IsSprinting` is
-  INFERRED.
+  0x836f176, set at 0x80a4100); the new bit is stored at 0x80b64f9.
+- Sprint (from 0x80b64ff): the byte 0x8056026 returns for the playerstate,
+  `lastSprintStart` (ps +0x5c0) nonzero and greater, signed, than
+  `lastSprintEnd` (+0x5c4) (0x805602c..0x8056040), against +0x3176 notifies
+  `sprint_begin` (0x8217c27, 0x836f1e4, set at 0x80a44de) or `sprint_end`
+  (0x8217c34, 0x836f1e6, set at 0x80a44f0). That 0x8056026 is `PM_IsSprinting`
+  is INFERRED.
 
 `ClientSpawn`'s memset of the whole client (0x80a7cc9, 0x3184 bytes) zeroes
 `lastWeapon` (+0x3170) and the three bytes, keeping only the session
@@ -2235,8 +2244,9 @@ not precached`, 0x821eda8); `floor(duration * 1000 + 0.5)`, refused above
 writes `ps.shellshockIndex`, `shellshockTime` (`level.time`),
 `shellshockDuration` (gclient +0x62c..+0x634); on an entity with health >
 0 sets `pm_flags` 0x10000 (`PMF_SHELLSHOCKED`) and runs anim event 0x14
-(`ANIM_ET_SHELLSHOCK`). `GScr_StopShellShock` (0x80c49cc) zeroes the three
-and clears the flag. VERIFIED (the disassembly).
+(`ANIM_ET_SHELLSHOCK`; 0x80c4bab..0x80c4bcc, the last two arguments 0 and 1).
+`GScr_StopShellShock` (0x80c49cc) zeroes the three and clears the flag.
+VERIFIED (the disassembly).
 
 - The event's stock clauses (`playeranim.script`'s `shellshock` block)
   play `torso pb_stand_shellshock duration 5000 blendtime 50` moving, idle
@@ -2292,7 +2302,7 @@ under `unshare -rnm`):
 | `SV_GetChallenge` (0x816f394) | `(rand() << 16) ^ rand() ^ svs.time`, a new challenge only | each `getchallenge` |
 | `BG_AnimScriptEvent` (0x8050280) | `rand() % numCommands` whenever a clause with commands matched | pmove's events (fire 2, jump 3, land 5, ...), `player_die`'s death |
 | `BG_WeaponFireRecoil` (0x80609fc) off the fire event's callback (0x80a47b4, events 26, 27 and 38) | four `rand() / 2^31`: the gun's two kicks and the view's two | after the fire's anim draw |
-| `Drop_Item`'s launch (0x80915b3) | three `crandom`s: z by `g_dropUpSpeedRand`, then x and y by `g_dropHorzSpeedRand` | after the death anim's draw |
+| `Drop_Item`'s launch (0x80915b3, 0x80915da, 0x80915f9) | three `crandom`s: z by `g_dropUpSpeedRand`, then x and y by `g_dropHorzSpeedRand` | after the death anim's draw |
 | `G_InitGrenadeMovement`, `MissileLandAngles` (10.2) | the spin's four, one a bounce | the throw, each bounce |
 
 The traces follow the table: the walk run made 17 at the spawn, the
@@ -2332,8 +2342,8 @@ bounce's spin reads it to the bit. VERIFIED (the disassembly, the gate).
   (0x84bbd78); means of death from argument 5, else 14 (`MOD_EXPLOSIVE`);
   weapon from argument 6, else -1. VERIFIED (the disassembly). It copies
   the word `setPlayerIgnoreRadiusDamage` sets (0x83724a4) into the one
-  `G_RadiusDamage` reads (0x83724a0), calls `G_RadiusDamage` (0x80b2f8c)
-  with the inflictor also as `ignore`, cone cosine 1.0 and no cone
+  `G_RadiusDamage` reads (0x83724a0; 0x80bdb34), calls `G_RadiusDamage`
+  (0x80b2f8c) with the inflictor also as `ignore`, cone cosine 1.0 and no cone
   direction, and zeroes the word after (0x80bdb2f..0x80bdb82). VERIFIED
   (the instructions). vcod: `game::cod4::radius::radius_damage`, the
   walk a missile's burst runs (10.10.1). Trap:
@@ -2457,11 +2467,11 @@ the `damage` notify alone, counting their own health per part.
   (0x82199a4, pushed at 0x80b19c2); the `damage` notify with nine
   arguments (`Scr_Notify` at 0x80b18be: damage, attacker, direction,
   point, means of death, model, tag, part, damage flags); while health
-  stays above 0 the handler's pain (table 0x826cd54), else health held at
+  stays above 0 the handler's pain (table 0x826cef4), else health held at
   -999 at worst (0x80b19e2), `death` notified with the attacker
-  (0x80b1a0d), the handler's die (0x826cd58). VERIFIED (the instructions).
-  Model, tag and part are the struck attachment's and bone's names, empty
-  for the body. INFERRED (the damage notify).
+  (0x80b1a0d), the handler's die (0x826cef8, called at 0x80b1a66). VERIFIED
+  (the instructions). Model, tag and part are the struck attachment's and
+  bone's names, empty for the body. INFERRED (the damage notify).
 - `G_RadiusDamage` takes every entity with `takedamage` in its box:
   distance to the origin (a brush model's to its bounds), `CanDamage`'s
   five traces to a script model's physics bounds at its origin, unturned
@@ -2661,9 +2671,9 @@ What the captures fixed on ours:
 - `finishPlayerDamage` (0x80ac58e) sets `flinchYawAnim` (ps+0xa8) from the
   blow's `vectoyaw` less the view yaw's whole degrees, both in 0..360: 0
   from 315 or under 45, 2 to 135, 1 to 225, 3 to 315, 0 with no direction
-  (0x80ac7b5..0x80ac85a, 0x80acdbd..0x80ace25, rodata 0x8218dc0..0x8218dc8
-  and 0x820dec0). VERIFIED (the instructions). The killcam run's kill
-  reads 3, the prone hit 1. VERIFIED live.
+  (the arm at 0x80acad4; 0x80ac7b5..0x80ac85a, 0x80acdbd..0x80ace25, rodata
+  0x8218dc0..0x8218dc8 and 0x820dec0). VERIFIED (the instructions). The killcam
+  run's kill reads 3, the prone hit 1. VERIFIED live.
 - `player_die` writes `stats[1]` (ps+0x14c, the dead yaw): `(int)vectoyaw`
   toward the attacker, for a death by one's own hand toward an inflictor
   of another, else the body's own yaw (0x80b1cf5..0x80b1d52,
@@ -2678,8 +2688,9 @@ What the captures fixed on ours:
   `takeWeapon` (0x80abbfe), `takeAllWeapons` (0x80abb5c) and
   `Drop_Weapon` (0x809182d, 0x8091885): the bit; the clip; the reserve
   down to what the weapons left keep (its shared cap, a clip-only
-  weapon's clip, else the other held users' `maxAmmo` summed, 0 for none);
-  then each held alt down the chain with its ammo and clip; the current
+  weapon's clip, else the other held users' `maxAmmo` summed, 0 for none;
+  0x8062145..0x8062246); then each held alt down the chain with its ammo and
+  clip (from 0x806224b); the current
   weapon 0 when it was the one. VERIFIED (the instructions). The dead
   target's `weapons[0]` reads 0x800 after `dropWeaponForDeath`, the M16's
   `gl_m16_mp` gone with it. VERIFIED live.

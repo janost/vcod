@@ -59,20 +59,15 @@ fn disconnect_frees_the_slot_and_a_fresh_connect_gets_one() {
     step(&mut sv, &q, &mut cl, now);
     assert_eq!(sv.client_count(), 0);
 
-    // The slot is a zombie sending the drop notice to this same socket; the
-    // connect takes it back, and the new client ignores those frames until
-    // its `connectResponse`.
+    // The slot is a zombie that sends the drop notice to this same socket: the
+    // new client ignores it until its `connectResponse`.
     let cl2 = connect(&mut sv, &q, &mut now);
     assert_eq!(cl2.state(), NetState::Active);
     assert_eq!(sv.client_count(), 1);
 }
 
-/// A client that disconnects before its first usercmd is a zombie that was
-/// never active: `SV_WriteSnapshotToClient` (0x808dee0) ors in
-/// `SNAPFLAG_NOT_ACTIVE`, and the slot goes `sv_zombietime` (2 s) past the
-/// drop's packet. Retail, `--probe-edge zombie` on loopback (protocol doc,
-/// `snapFlags`): 40 messages 50 ms apart, each `w "EXE_DISCONNECTED"` and a
-/// snapshot with `snapFlags` 6, no delta and a null playerstate.
+/// `SV_WriteSnapshotToClient` (0x808dee0) ors in `SNAPFLAG_NOT_ACTIVE`; the slot goes
+/// `sv_zombietime` (2 s) past the drop's packet (protocol-1.1.md, `snapFlags`).
 #[test]
 fn a_never_active_zombie_is_sent_not_active_snapshots_for_two_seconds() {
     let q = Rc::new(RefCell::new(Queues::default()));
@@ -99,9 +94,8 @@ fn a_never_active_zombie_is_sent_not_active_snapshots_for_two_seconds() {
     assert_eq!(sv.client_count(), 0);
 }
 
-/// Once the client acks a frame, later frames delta against it; when acks
-/// stop for longer than the ring, the server falls back to uncompressed and
-/// recovers when they resume.
+/// A silence longer than the ring falls back to uncompressed; the deltas resume
+/// with the acks.
 #[test]
 fn frames_delta_against_the_acked_base_and_fall_back_when_acks_stop() {
     let q = Rc::new(RefCell::new(Queues::default()));
@@ -114,15 +108,8 @@ fn frames_delta_against_the_acked_base_and_fall_back_when_acks_stop() {
     let mut seen_delta = false;
     let mut seen_uncompressed_during_silence = false;
     let mut seen_delta_after_recovery = false;
-    // A single mid-stream lost reply, well before the long ack silence below.
-    // The client's ack the tick after this jumps straight past the sequence
-    // it never received, so the base the server picks must line up with the
-    // packet's real netchan sequence rather than any renumbering of its own:
-    // a uniform off-by-one between the two cancels on every other frame in
-    // this test, but not across this gap. See `step_dropping_reply`.
-    // Keep this inside 0..40 (acking) and away from the acking/silence
-    // boundary at 40 and the loop's end at 80; ticks 38-40 and 78-79 are dead
-    // zones where the test silently stops catching what it names.
+    // One lost reply: the server's base must be the packet's netchan sequence, not a count of its
+    // own. Stay inside 0..38: near the switches at 40 and 80 the test catches nothing.
     const DROPPED_REPLY_TICK: i32 = 10;
 
     for tick in 0..80 {
@@ -169,13 +156,8 @@ fn frames_delta_against_the_acked_base_and_fall_back_when_acks_stop() {
     );
 }
 
-/// Scripted entities end to end, asserted against the client's own parsed
-/// ring: they appear at their gamestate numbers, entity 32's trajectory
-/// restarts (the only field `TestEntities::at` actually varies with time)
-/// between two frames while the client is acking, so the delta writer must
-/// re-encode it against the base-frame entity, and the cycling entity
-/// disappears (the removal bit) and returns (a re-add through the baseline
-/// path).
+/// Entity 32's trajectory restarts between two acked frames (a delta), and the
+/// cycling entity goes (the removal bit) and returns through its baseline.
 #[test]
 fn scripted_entities_move_cycle_out_and_return() {
     let q = Rc::new(RefCell::new(Queues::default()));
@@ -241,20 +223,8 @@ fn scripted_entities_move_cycle_out_and_return() {
     );
 }
 
-/// A userinfo rename after entering the game changes an existing roster
-/// entry in place. None of the other snapshot tests touch this: a lone
-/// client whose name never changes always compares equal to its own base, so
-/// the roster's delta-against-a-base-entry arm (an entry present on both
-/// sides that actually differs) is otherwise never taken.
-///
-/// The second rename matters as much as the first: "vcod" -> "robertson"
-/// fills `name[4]` and `name[8]` (the name packs 4 bytes per netfield), then
-/// "robertson" -> "abcd" clears them again. A base that only ever compares
-/// against null cannot tell "always zero" from "just cleared", so shrinking
-/// the name is what actually exercises a wrong base: a single short-to-short
-/// rename (e.g. "vcod" -> "bob") never leaves the null-compared and
-/// true-base-compared writers disagreeing, since both names live entirely in
-/// `name[0]`, which is non-zero either way.
+/// The name packs 4 bytes a field: growing then shrinking it sets `name[4]` and `name[8]`
+/// and clears them, which a base compared only against null cannot tell from always zero.
 #[test]
 fn a_renamed_client_deltas_against_its_roster_base() {
     let q = Rc::new(RefCell::new(Queues::default()));
@@ -325,9 +295,8 @@ fn last_frame_valid(cl: &NetClient<ClientEnd>) -> bool {
     cl.snapshots().get(cl.incoming_sequence()).is_some()
 }
 
-/// A client reads a server command's `%` as `.` (protocol-1.1.md,
-/// divergence 14) and keys its moves on that copy, so the server's ring
-/// keys on the same: the yaw a move carries after the ack lands.
+/// A client reads a server command's `%` as `.` and keys its moves on that copy
+/// (protocol-1.1.md, divergence 14), so the server's ring does too.
 #[test]
 fn a_move_after_a_percent_server_command_decodes() {
     let q = Rc::new(RefCell::new(Queues::default()));
@@ -358,9 +327,7 @@ fn a_move_after_a_percent_server_command_decodes() {
     assert!((s.ps.viewangles(&PROTOCOL_V1)[1] - 90.0).abs() < 0.1);
 }
 
-/// A reliable command keeps the byte the wire carried: a 0x92 inside a
-/// UTF-8 char goes out as `.`, which is what the server keys its messages
-/// on, so the client decodes them on `.` too.
+/// A 0x92 inside a UTF-8 char goes out as `.`, and both sides key on that byte.
 #[test]
 fn messages_after_a_command_with_byte_0x92_decode() {
     let q = Rc::new(RefCell::new(Queues::default()));
@@ -379,9 +346,7 @@ fn messages_after_a_command_with_byte_0x92_decode() {
     }
 }
 
-/// A snapshot the client cannot parse is never a base: its next move goes
-/// out as `clc_moveNoDelta` (cod11-demos.md 4), the server answers with a
-/// full frame and the deltas resume from there.
+/// It goes out as `clc_moveNoDelta` (cod11-demos.md 4).
 #[test]
 fn a_lost_frame_is_followed_by_a_no_delta_move_and_a_full_frame() {
     let q = Rc::new(RefCell::new(Queues::default()));
@@ -457,13 +422,8 @@ fn run_for(
     events
 }
 
-/// `client-probes/probe_svinfoquote` on retail 1.1d, 1.5b and UO 1.51b,
-/// mp_carentan, 2026-10-20, one plain `--net-probe` client and getinfo /
-/// getstatus over a socket (`fixtures/handshake/svinfo-quote.txt`): the cvar keeps
-/// `"`, `;` and `\`, the serverinfo drops all three, and a value with
-/// nothing left drops its key from configstring 0 and from both replies.
-/// All three servers sent the same. cod11-server-handshake.md, "The
-/// challenge key".
+/// cod11-server-handshake.md, "The challenge key" (`client-probes/probe_svinfoquote`): the cvar
+/// keeps `"`, `;` and `\`, the serverinfo drops them, and a value left empty drops its key.
 #[test]
 fn a_quote_in_a_serverinfo_value_is_stripped_like_retail() {
     let Some(mut sv) = probe_server("probe_svinfoquote") else {
@@ -548,15 +508,8 @@ fn a_quote_in_a_serverinfo_value_is_stripped_like_retail() {
     );
 }
 
-/// `client-probes/probe_primedprint` on retail 1.1d, 1.5b and UO 1.51b,
-/// mp_carentan, 2026-10-20, one plain `--net-probe` client behind a relay
-/// that dropped its sequenced packets for 3 s after the gamestate
-/// (`fixtures/handshake/primed-print.txt`). Every print sent while the client was
-/// connected or primed, its own or the broadcast, never arrived; every
-/// client cvar did, the first inside the gamestate message and the rest
-/// with the first snapshot, then the print sent at `begin`. All three
-/// servers sent the same. docs/protocol-1.1.md, "The server command
-/// queue".
+/// protocol-1.1.md, "The server command queue"
+/// (`client-probes/probe_primedprint`, `fixtures/handshake/primed-print.txt`).
 #[test]
 fn prints_sent_while_primed_are_dropped_and_cvars_kept() {
     let Some(mut sv) = probe_server("probe_primedprint") else {

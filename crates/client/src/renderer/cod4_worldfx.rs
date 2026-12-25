@@ -1,15 +1,9 @@
-//! CoD4's world and static model surfaces that read the frame's copies
-//! (`crate::scene_copy`, `crate::soft_particles`): the `zfeather` effect
-//! sets, whose depth feather and near fade read the scene's view depth
-//! (cod4-effects.md 14), and the world's distortion set
-//! (`wc/office_brickglass`), which bends the colour copy (17). Both draw
-//! past the frame's split, the only place the copies are this frame's:
-//! a feathered stage before it draws as its plain pipeline, a distortion
-//! one not at all, as retail skips a technique that needs the copy
-//! without one (`R_SetupMaterial`). The pipelines are the stage
-//! pipelines' layout plus group 3, `SceneCopy::world_bind_group`; they are
-//! built at a world's load for the keys its batches use, once a renderer
-//! ([`WorldFxKeep`]).
+//! CoD4's world surfaces that read the frame's copies: the `zfeather` sets
+//! (cod4-effects.md 14) and the distortion set (17). The copies are this
+//! frame's only past the split: before it a feathered stage draws plain and a
+//! distortion one not at all, as retail without the copy (`R_SetupMaterial`).
+//! The pipelines add group 3, `SceneCopy::world_bind_group`, to the stage
+//! layout.
 
 use super::{DEPTH_FORMAT, Material, StageVariant, scene_pipeline, stage_variant_state};
 use crate::renderer::gpu_util;
@@ -115,7 +109,6 @@ impl WorldFxKeep {
     }
 }
 
-/// The pipeline of one key.
 fn make(
     device: &wgpu::Device,
     shader: &wgpu::ShaderModule,

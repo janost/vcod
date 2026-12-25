@@ -46,9 +46,7 @@ pub const MPH: f32 = 17.6;
 /// (`VEH_InitPhysics`, 0x809d13a).
 const MAX_TILT_VEL: f32 = 45.0;
 
-/// The vehicle file's fields the helicopter reads (`vehicles/<name>`, a
-/// rawfile of `common_mp`; `cobra_mp` reads `turretRotRate` 80, spans 120,
-/// 120, 25 up, 120 down, `accel` 20 and every `*Damage` key 1, VERIFIED).
+/// The vehicle file's fields the helicopter reads (`vehicles/<name>`, a rawfile of `common_mp`).
 /// The defaults are `cobra_mp`'s.
 #[derive(Clone, Copy, Debug)]
 pub struct VehInfo {
@@ -135,11 +133,9 @@ impl VehInfo {
         None
     }
 
-    /// `G_VehImmuneToDamage`: whether a hit of this means of
-    /// death (and damage flags, 2 armor piercing) passes the vehicle by; a
-    /// grenade's blast reads the heavy key for a `heavy` explosion;
-    /// `MOD_EXPLOSIVE` always hurts and anything else (melee, impact,
-    /// crush) never does.
+    /// `G_VehImmuneToDamage`: a grenade's blast reads the heavy key for a `heavy` explosion;
+    /// `MOD_EXPLOSIVE` always hurts, and melee, impact or crush never do. `dflags` 2 is armor
+    /// piercing.
     pub fn immune(&self, mod_: &str, dflags: i32, heavy: bool) -> bool {
         match mod_ {
             "MOD_PISTOL_BULLET" | "MOD_RIFLE_BULLET" => {
@@ -155,7 +151,6 @@ impl VehInfo {
     }
 }
 
-/// Where `setTurretTargetEnt` or `setTurretTargetVec` points the gun.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TurretTarget {
     Ent(EntId, Vec3),
@@ -272,17 +267,9 @@ const NONE: u32 = 1023;
 /// point of the model's space at the base pose to its posed place.
 pub(crate) type BoneMove = (Quat, Vec3);
 
-/// The helicopter's DObj skeleton as 1.7 builds it (`vcod_cod4::skel`,
-/// cod4-gsc.md 3.2.5): the model's base locals, then the
-/// controller's three tags (handler 23's, `cod4_lnxded` 0x80bab1e, on every
-/// pose: `tag_body` at (bodyPitch, 0, bodyRoll), `tag_turret` at (0, gunYaw,
-/// 0), `tag_barrel` at (gunPitch, 0, 0)), each a local whose slot takes the
-/// angles' quat and no shift (0x81abb2a, 0x81b00de), so the set angles
-/// stand in for the bone's own base turn: on the cobra `tag_barrel` sits
-/// 7.3 degrees nose up at the base pose, and retail's `tag_flash` points
-/// along the gun's pitch (`play-1.7-heli-collide.txt`). A helicopter
-/// leaves its body angles 0 (`VEH_InitEntity` 0x809c6d6, and the
-/// captures). Then composed. `names` are the model's bones in order.
+/// The helicopter's DObj skeleton (`vcod_cod4::skel`; cod4-gsc.md 3.2.5): the base locals, then the
+/// controller's three tags (0x80bab1e), whose set angles replace the bone's own base turn. A
+/// helicopter leaves its body angles 0. `names` are the model's bones in order.
 pub(crate) fn heli_mats(
     skel: &vcod_cod4::skel::SkelModel,
     names: &[String],
@@ -381,13 +368,9 @@ pub(crate) fn heli_tag(c4: &Cod4HostState, h: &Heli4, tag: &str) -> Option<(Vec3
     Some((heli_world_pos(h, m.trans), h.quat() * q))
 }
 
-/// What `VEH_UpdateAim` aims from and in (cod4-gsc.md 3.2.4):
-/// `tag_barrel`'s place ([`heli_world_pos`]) and the angles of bone 0's
-/// matrix (`G_DObjGetWorldTagMatrix` 0x80cbe9a: the bone's weighted
-/// matrix, [`vcod_cod4::skel::AnimMat::axis`], times the body's axis, then
-/// [`super::item::axis_to_angles`]): the vehicle's flash-tag slot (+0x320) is never
-/// written, so it names bone 0. `None` without a `tag_barrel`, when the
-/// aim does not run (0x80a004c).
+/// What `VEH_UpdateAim` aims from and in (cod4-gsc.md 3.2.4): `tag_barrel`'s place and the angles
+/// of bone 0's matrix, since the flash-tag slot (+0x320) is never written. `None` without a
+/// `tag_barrel`, when the aim does not run (0x80a004c).
 fn heli_aim_from(c4: &Cod4HostState, h: &Heli4) -> Option<(Vec3, Vec3)> {
     let barrel = c4
         .model_bones
@@ -408,14 +391,9 @@ fn heli_aim_from(c4: &Cod4HostState, h: &Heli4) -> Option<(Vec3, Vec3)> {
     Some((place, super::item::axis_to_angles(world[0], world[1])))
 }
 
-/// The first helicopter but those in `skip` whose model collision the segment
-/// meets before `limit`: `SV_ClipMoveToEntity`'s `svFlags & 4` arm,
-/// `DObjGeomTraceline` over the model's `collSurfs` under `mask`
-/// (`r.contents` 0x2080, `VEH_InitEntity`, INFERRED). A surface whose bone
-/// the skeleton moved off its `baseMat` ([`bone_moves`]) takes the segment
-/// back into the base pose's space (`XModelTraceLineAnimated`,
-/// 0x81c63e8..0x81c671b); the rest trace it as it is (the base pose
-/// compare, 0x81c6298). The server runs no rotor anim.
+/// The first helicopter but those in `skip` whose model collision the segment meets before `limit`:
+/// `DObjGeomTraceline` over the `collSurfs` under `mask`, posed by [`bone_moves`]. The server runs
+/// no rotor anim.
 pub(crate) fn heli_trace(
     host: &crate::game::host::GameHost,
     start: Vec3,
@@ -471,14 +449,9 @@ pub(crate) fn heli_trace(
     best
 }
 
-/// `G_Damage` on a helicopter: unless the vehicle file makes it immune to
-/// the means of death (`G_VehImmuneToDamage`; `heavy` a heavy explosion's
-/// weapon), at least 1 off its `health`, then `damage` with (damage,
-/// attacker, direction, point, means of death, model, tag, part, damage
-/// flags), the last three empty strings, and `death` once health is gone:
-/// the notifies, in order. No hit location multiplier applies to an
-/// entity. `Helicopter_Pain`'s jolt scales by the file's `maxBodyPitch` and
-/// `maxBodyRoll`, 0 on `cobra_mp`, so it moves nothing and is left out.
+/// `G_Damage` on a helicopter: at least 1 off its `health`; returns the notifies, in order. No hit
+/// location multiplier applies to an entity. `Helicopter_Pain`'s jolt is left out: it scales by
+/// `maxBodyPitch` and `maxBodyRoll`, 0 on `cobra_mp`.
 pub(crate) fn heli_damage(
     host: &mut crate::game::host::GameHost,
     cx: &mut vcod_gsc::Cx,
@@ -524,14 +497,9 @@ pub(crate) fn heli_damage(
     out
 }
 
-/// `XModelTraceLine` over `surfs` posed by `pose` ([`bone_moves`]), the
-/// segment in the model's space: a surface whose bone moved takes the
-/// segment back into the base pose's space (`XModelTraceLineAnimated`,
-/// 0x81c63e8..0x81c671b), the rest trace it as it is (the bind pose
-/// compare, 0x81c6298). Whether any surface was met, `tr` holding the
-/// nearest. Its normal is the triangle's own, in the base pose's space
-/// even on a moved bone: the hit stores the plane's normal as it is
-/// (0x81c6940..0x81c6954).
+/// `XModelTraceLine` over `surfs` posed by `pose` ([`bone_moves`]), in the model's space: a surface
+/// whose bone moved takes the segment back into the base pose's space (0x81c63e8). Its normal stays
+/// in that space even so (0x81c6940).
 fn trace_posed(
     surfs: &[vcod_cod4::assets::model::XModelCollSurf],
     pose: &[Option<BoneMove>],
@@ -555,10 +523,8 @@ fn trace_posed(
     met
 }
 
-/// Where a point riding a body goes when the body moves from (`from`,
-/// `from_angles`) to (`to`, `to_angles`): kept in the body's frame
-/// (`cod4_lnxded` 0x809c462: the offset through the old axis transposed
-/// times the new, added to the new origin), its turn with it.
+/// Where a point riding a body goes when the body moves from (`from`, `from_angles`) to (`to`,
+/// `to_angles`), its turn with it (0x809c462).
 fn carried(
     (from, from_angles): (Vec3, Vec3),
     (to, to_angles): (Vec3, Vec3),
@@ -589,17 +555,14 @@ const DEG2RAD: f64 = 0.017_453_292_519_943_295;
 /// The float `1 / 360` of 1.7's inlined angle normalisers (0x8209630).
 const INV_360: f32 = 0.002_777_777_8;
 
-/// `AngleNormalize180` with the turns kept on the stack:
-/// `(x - floor(x + 0.5)) * 360`, `x` the angle times [`INV_360`].
+/// `AngleNormalize180` with the turns kept on the x87 stack.
 fn norm180_kept(a: f64) -> f32 {
     let x = a * d(INV_360);
     ((x - (x + 0.5).floor()) * 360.0) as f32
 }
 
-/// `AnglesToAxis` (`cod4_lnxded` 0x818e910): forward, left, up. Each
-/// angle times [`DEG2RAD`] stored as a float through `sinf` and `cosf`;
-/// forward's products stored as floats, left's and up's sums of products
-/// kept until one store.
+/// `AnglesToAxis` (0x818e910): forward, left, up. Through `sinf` and `cosf`; forward's products are
+/// stored as floats, left's and up's sums kept until one store.
 fn axis4(a: Vec3) -> [Vec3; 3] {
     let sc = |deg: f32| {
         let r = (d(deg) * DEG2RAD) as f32;
@@ -639,10 +602,8 @@ fn angle_sub4(a: f32, b: f32) -> f32 {
     norm180_kept(d(a) - d(b))
 }
 
-/// The turret's angle step (`cod4_lnxded` 0x8194154): `tgt` brought
-/// within 180 of `cur` by whole turns, then `cur` toward it by `rate`
-/// a think unless the gap is within a thousandth or the step would pass
-/// it (then the target itself), normalised on the stack.
+/// The turret's angle step (0x8194154): `cur` toward `tgt` by `rate` a think, the target itself
+/// when the gap is within a thousandth or the step would pass it, normalised on the x87 stack.
 fn track4(tgt: f32, cur: f32, rate: f32) -> f32 {
     let (mut a, b) = (d(vcod_common::fguard::near(tgt, cur)), d(cur));
     while a - b > 180.0 {
@@ -678,11 +639,9 @@ pub struct Pace {
     pub decel: f32,
 }
 
-/// The yaw's turn: its top rate and the rates up to it and back down
-/// (degrees a second), the share of the stopping arc it may run past,
-/// and the slow-down to a fifth once it swung past the goal yaw, held
-/// while the wanted yaw stays `slow_for`. `VEH_InitPhysics` (0x809d13a)
-/// starts it at 90, 25, 15 and 0.1.
+/// The yaw's turn, rates in degrees a second; the overshoot is a share of the stopping arc, and
+/// past the goal yaw the turn slows to a fifth. `VEH_InitPhysics` (0x809d13a) starts it at 90, 25,
+/// 15 and 0.1.
 #[derive(Clone, Copy, Debug)]
 pub struct YawTurn {
     pub top: f32,
@@ -783,13 +742,9 @@ impl Heli4 {
         angles_quat(self.link_angles.to_array())
     }
 
-    /// One think's flight (cod4-gsc.md 3.2): with no goal the no-goal
-    /// think, else `VEH_UpdateMoveToGoal` (0x809e38a, `flight`) toward the
-    /// goal, or while hovering the goal plus the wander, which the vehicle
-    /// think draws anew once the body is within a quarter of the hover
-    /// radius of it (0x80a06e8..0x80a0762). Returns the notifies in the
-    /// order they go out. `rand` is the level's `G_rand`; `look` the
-    /// [`Self::look_at`] entity's origin.
+    /// One think's flight (cod4-gsc.md 3.2): `VEH_UpdateMoveToGoal` (0x809e38a) toward the goal, or
+    /// while hovering the goal plus the wander. Returns the notifies in the order they go out.
+    /// `rand` is the level's `G_rand`; `look` the [`Self::look_at`] entity's origin.
     pub fn think(
         &mut self,
         rand: &mut vcod_common::rng::GlibcRand,
@@ -820,26 +775,15 @@ impl Heli4 {
         notes
     }
 
-    /// The no-goal think (`cod4_lnxded` 0x808ba22, run in place of
-    /// `VEH_UpdateMoveToGoal` while flag 2 is clear, 0x80a048f..0x80a04a0):
-    /// 1.7's player-helicopter step with its four stick bytes zeroed
-    /// (0x808ba6a..0x808ba76). Only a goal sets flag 2 and nothing clears
-    /// it, so it runs from rest, where it keeps the place, levels pitch and
-    /// roll to +0 (the tilt's spring at rest, plus the hover jitter's +0)
-    /// and normalises the yaw on the stack (0x808c719..0x808c798;
-    /// cod4-gsc.md 3.2.3).
+    /// The no-goal think (0x808ba22; cod4-gsc.md 3.2.3), run until the first goal, so from rest: it
+    /// keeps the place, levels pitch and roll to +0 and normalises the yaw.
     fn hold(&mut self) {
         self.angles = Vec3::new(0.0, super::missile::normalize180(self.link_angles.y), 0.0);
     }
 
-    /// `VEH_UpdateAim`'s turret (`cod4_lnxded` 0x809ff9b..0x80a038c): the
-    /// target's direction from `barrel` (the posed `tag_barrel`) in the
-    /// axis of `frame` (bone 0's posed angles), and each gun angle tracked to
-    /// it at `turretRotRate` (0x8194154), held inside the file's spans.
-    /// Returns the notifies: `turret_rotate_stopped` two thinks after the
-    /// gun last turned far, then `turret_on_target` once both angles were
-    /// within a degree of it, else `turret_not_on_target`; the caller adds
-    /// the sight notify after it (cod4-gsc.md 3.2.4).
+    /// `VEH_UpdateAim`'s turret (0x809ff9b; cod4-gsc.md 3.2.4): each gun angle tracked to the
+    /// target at `turretRotRate` inside the file's spans. Returns the notifies; the caller adds the
+    /// sight notify after `turret_on_target`.
     pub fn aim(&mut self, barrel: Vec3, frame: Vec3, target: Vec3) -> Vec<&'static str> {
         let dir = normalize4(target, barrel);
         let toward = axis4(super::item::vectoangles(dir));
@@ -930,10 +874,8 @@ impl Heli4 {
 }
 
 impl Cod4Level {
-    /// The vehicle pass of `G_RunFrame`: the frame's `fireWeapon` rounds,
-    /// then each helicopter's think by entity number (flight, the host
-    /// entity's place, the turret), its notifies on the next frame's
-    /// threads.
+    /// The vehicle pass of `G_RunFrame`: the frame's `fireWeapon` rounds, then each helicopter's
+    /// think by entity number. Its notifies run on the next frame's threads.
     pub(super) fn run_vehicles(&mut self) {
         let shots = std::mem::take(&mut self.rt.host.cod4_mut().vehicle_shots);
         for s in shots {
@@ -1012,10 +954,8 @@ impl Cod4Level {
                 .into_iter()
                 .map(|n| (n, Vec::new()))
                 .collect();
-            // A think that moved or turned the body sets and links it
-            // (0x809c1dc): `G_SetAngle` writes `apos.trBase` and
-            // `r.currentAngles`, and the link snaps the latter alone
-            // (`mover::snap_angles4`). Unchanged angles snap to themselves.
+            // `G_SetAngle` writes `apos.trBase` and `r.currentAngles`, and the link snaps the
+            // latter alone (0x809c1dc). Unchanged angles snap to themselves.
             h.link_angles = crate::game::mover::snap_angles4(h.angles);
             if let Some(n) = self.heli_collision(&h, from) {
                 let arg = Value::Vector(n.to_array());
@@ -1030,10 +970,8 @@ impl Cod4Level {
             match (target, heli_aim_from(self.rt.host.cod4(), &h)) {
                 (Some(t), Some((barrel, frame))) => {
                     let aimed = h.aim(barrel, frame, t);
-                    // On target at an entity, the sight trace from the
-                    // barrel (`SV_SightTrace` under 0x801, 0x80a0398,
-                    // passing the helicopter and the target; no body bit in
-                    // the mask, so passing the helicopter alone is enough).
+                    // `SV_SightTrace` under 0x801 (0x80a0398) has no body bit, so passing the
+                    // helicopter alone is enough.
                     let seen = aimed.last() == Some(&"turret_on_target")
                         && matches!(h.target, Some(TurretTarget::Ent(..)))
                         && crate::game::builtins::cod4_trace::trace4(
@@ -1082,16 +1020,9 @@ impl Cod4Level {
         }
     }
 
-    /// The vehicle think's move trace (`cod4_lnxded` 0x80a04aa..0x80a05e3):
-    /// with a goal set (flag 2, 0x809fd13), a helicopter that moved sweeps
-    /// its box from the last think's place to the new one under 0x2081,
-    /// passing itself (`G_TraceCapsule`, 0x80b408a). The box is the DObj's
-    /// radius on every axis (`DObjGetBounds`, set by `VEH_InitEntity`
-    /// 0x809c725); one wider than tall would get its top raised to its
-    /// width (0x80a0549..0x80a055c), which a cube never does. A contact with
-    /// the world (hit id 1022, 0x80a05ad) returns the trace's normal, which
-    /// the think notifies as `script_vehicle_collision` (0x80a05c0..0x80a05de).
-    /// The flight goes on through it.
+    /// The vehicle think's move trace (0x80a04aa): with a goal set, the box, the DObj's radius on
+    /// every axis (0x809c725), swept from the last think's place under 0x2081. Only a contact with
+    /// the world counts, and the flight goes on through it.
     fn heli_collision(&self, h: &Heli4, from: Vec3) -> Option<Vec3> {
         if !h.moving || h.origin == from {
             return None;
@@ -1122,14 +1053,9 @@ impl Cod4Level {
         (t.fraction < 1.0 && t.entity_num == WORLD).then_some(t.normal)
     }
 
-    /// The vehicle think's touch pass (`cod4_lnxded` 0x809fd20..0x809ff85)
-    /// as a helicopter meets it: of the missiles in its swept box only one
-    /// resting on it (`groundEntityNum`, 0x809fe98) whose weapon sticks to
-    /// all (`stickiness` 1, 0x80a046a) and that is linked to nothing (+0x218,
-    /// 0x80a0400) rides along, once the body moved or turned by 0.001
-    /// squared (0x80a0427..0x80a0456; [`carried`]). The other missiles'
-    /// touch needs `r.bmodel` (0x809fea4), which a helicopter's xmodel
-    /// never sets, and its own touch slot is empty (handler 23, 0x826cd40).
+    /// The vehicle think's touch pass (0x809fd20) as a helicopter meets it: a missile resting on it
+    /// whose weapon sticks to all (`stickiness` 1) and that is linked to nothing rides along
+    /// ([`carried`]). The others' touch needs `r.bmodel`, which a helicopter's xmodel never sets.
     fn carry_riders(&mut self, h: &Heli4, before: (Vec3, Vec3)) {
         let (from, from_angles) = before;
         let turned = Vec3::from_array(std::array::from_fn(|k| {
@@ -1169,7 +1095,6 @@ impl Cod4Level {
         }
     }
 
-    /// [`heli_trace`] on this level.
     pub(super) fn heli_trace(
         &self,
         start: Vec3,
@@ -1232,10 +1157,9 @@ impl Cod4Level {
         heli_tag(self.rt.host.cod4(), h, tag).map(|(_, q)| q)
     }
 
-    /// `CMD_VEH_FireWeapon`'s round: a bullet weapon traced from the tag
-    /// along the turret down the path of a player's round, its damage the
-    /// owner's with the helicopter the inflictor; a
-    /// projectile flies straight from the tag at the target (or ahead).
+    /// `CMD_VEH_FireWeapon`'s round: a bullet traced from the tag along the turret, the owner's
+    /// damage with the helicopter as inflictor; a projectile flies straight from the tag at the
+    /// target, or ahead.
     fn vehicle_fire(&mut self, s: &VehShot) {
         let Some(h) = self
             .rt
@@ -1261,10 +1185,8 @@ impl Cod4Level {
             .unwrap_or(h.origin);
         let now = self.level_time();
         if let Some(m) = s.missile {
-            // `CMD_VEH_FireWeapon` (0x809d9e2): the rocket leaves along the
-            // tag's axes (`G_DObjGetWorldTagMatrix`, here the bind pose
-            // turned by the body) at the weapon's `adsSpread`, with the
-            // body's velocity, steering at the target when it has one.
+            // `CMD_VEH_FireWeapon` (0x809d9e2): along the tag's axes at the weapon's `adsSpread`,
+            // with the body's velocity.
             let axis = s
                 .tag
                 .as_deref()
@@ -1377,11 +1299,8 @@ mod tests {
         vcod_common::rng::GlibcRand::new(1)
     }
 
-    /// A stop goal is reached inside the hover radius under 2 mph; the
-    /// hover then flies to wander points off the goal, new ones as it
-    /// reaches each, and the body pitches nose down speeding up and up
-    /// braking. 1.7's `G_flrand` draws in `(2 min - max, min]`, so each
-    /// wander lies 30 to 90 down every axis (less half the last).
+    /// 1.7's `G_flrand` draws in `(2 min - max, min]`, so each wander lies 30 to 90 down every
+    /// axis, less half the last.
     #[test]
     fn a_stop_goal_hovers_round_the_goal() {
         let mut h = heli();
@@ -1431,8 +1350,6 @@ mod tests {
         );
     }
 
-    /// A turn rolls the body into it: a goal off to the left (+y) rolls
-    /// it one way, to the right the other.
     #[test]
     fn a_turn_rolls_the_body() {
         let roll = |y: f32| {
@@ -1528,9 +1445,7 @@ mod tests {
         Vec3::from(mats[b].trans)
     }
 
-    /// The controller turns the turret's chain about `tag_turret` and the
-    /// barrel's about `tag_barrel`; the body's bones stay put. A barrel
-    /// tilted at the base pose levels at gun pitch 0.
+    /// A barrel tilted at the base pose levels at gun pitch 0.
     #[test]
     fn the_controller_turns_the_turret_and_barrel_chains() {
         let (skel, names) = gun_skel();
@@ -1553,10 +1468,7 @@ mod tests {
         assert!(at(&level, 4).distance(Vec3::new(150.0, 0.0, 0.0)) < 1e-3);
     }
 
-    /// A wall on the turret joint at x 110 facing back, 20 square: at rest
-    /// a ray along x meets it; with the turret yawed 90 it stands at y 10,
-    /// where a ray along y meets it and the first misses. The contact's
-    /// normal stays the base pose's, as 1.7's does.
+    /// The contact's normal stays the base pose's, as 1.7's does.
     #[test]
     fn a_turned_turrets_surface_traces_where_it_was_turned() {
         let (skel, names) = gun_skel();
@@ -1588,9 +1500,6 @@ mod tests {
         assert!(n.distance(Vec3::NEG_X) < 1e-5, "{n}");
     }
 
-    /// A rider keeps its place and turn in the body's frame: 64 ahead of a
-    /// body that moves 100 along x and turns 90 left ends 64 to its left
-    /// of the new origin, turned with it.
     #[test]
     fn a_rider_turns_and_moves_with_the_body() {
         let (at, angles) = carried(

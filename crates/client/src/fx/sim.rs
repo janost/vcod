@@ -15,27 +15,23 @@ use vcod_common::fguard;
 use vcod_common::pmove::aim::angles_to_axis_msvc;
 
 pub const MAX_PARTICLES: usize = 2048;
-/// How many effects deep a chain of `playfx`, `emitfx`, `impactfx` and
-/// `deathfx` may run. Retail has no guard but its 1800-slot pool; the
-/// stock chains go 5 deep at most, and `fx/explosions/moltov_hit.efx`
-/// replays itself on impact (grammar doc R10).
+/// How many effects deep a chain may run. Retail has no guard but its 1800-slot
+/// pool; stock chains go 5 deep, and `fx/explosions/moltov_hit.efx` replays
+/// itself on impact (grammar doc R10).
 pub const MAX_CHAIN_DEPTH: u8 = 8;
-/// Elements (particles, chained effects, marks) one top-level spawn and the
-/// chains it plays at once may create. Retail's bound is its 1800-slot
-/// pool; this one only stops a hostile fan-out (`FxRunner { count 2048
-/// playfx itself }` is 2048^depth plays).
+/// Elements one top-level spawn and the chains it plays at once may create:
+/// `FxRunner { count 2048 playfx itself }` is 2048^depth plays.
 const MAX_SPAWN_BUDGET: usize = 4 * MAX_PARTICLES;
-/// Most chained effects and most marks waiting to fall due; past it the
-/// oldest go.
+/// Most chained effects and most marks waiting to fall due; past it the oldest
+/// go.
 const MAX_PENDING: usize = 4 * MAX_PARTICLES;
 /// `CEmitter::Update` walks its path in 12 ms steps (CoDMP.exe 0x48fd10).
 const EMIT_STEP_MS: i64 = 12;
 /// `RE_AddLightToScene`'s queue (0x4e9b00): later lights in a frame drop.
 pub const MAX_SCENE_LIGHTS: usize = 32;
 
-// Bullet tracers are hardcoded in the retail client, not an `.efx`:
-// CG_Tracer @ cgame_mp_x86.dll 0x30039590, CG_DrawTracer @ 0x300390c0.
-// Cvar table and segment setup: grammar doc R8. Addresses below are cgame VAs.
+// Bullet tracers are hardcoded in the retail client: `CG_Tracer` 0x30039590,
+// `CG_DrawTracer` 0x300390c0 (grammar doc R8). Addresses below are cgame VAs.
 
 /// `cg_tracerchance` default, cvar row @ 0x30074e54.
 const TRACER_CHANCE: f32 = 0.4;
@@ -45,21 +41,18 @@ const TRACER_WIDTH: f32 = 0.8;
 const TRACER_SPEED: f32 = 4500.0;
 /// `cg_tracerlength` default, cvar row @ 0x30074e84. The full streak length.
 const TRACER_LENGTH: f32 = 160.0;
-/// United Offensive's `cg_tracerchancelmg`, `cg_tracerlengthlmg` and
-/// `cg_tracerwidthlmg` defaults (uo cgame vmCvars 0x30455900, 0x304506e0,
-/// 0x304407c0): an lmg, hmg or umg round's tracer, its local entity flagged
-/// 0x20 (0x300482f8, read at 0x3002ab06).
+/// United Offensive's `cg_tracer*lmg` defaults, for an lmg, hmg or umg round
+/// (uo cgame vmCvars 0x30455900, 0x304506e0, 0x304407c0; coduo-diff.md 19.2).
 const TRACER_CHANCE_HEAVY: f32 = 0.7;
 const TRACER_LENGTH_HEAVY: f32 = 220.0;
 const TRACER_WIDTH_HEAVY: f32 = 1.6;
-/// United Offensive's `cg_tracernightscale` default (vmCvar 0x3048c380):
-/// the draw (0x30048460) widens every tracer by it while `sv_night` is set
-/// (0x3004853d).
+/// United Offensive's `cg_tracernightscale` default (vmCvar 0x3048c380): widens
+/// every tracer while `sv_night` is set (0x3004853d).
 const TRACER_NIGHT_SCALE: f32 = 5.0;
-/// Flesh branch only: shorter shots draw nothing (`ds:0x30069524` at 0x30039370).
+/// Flesh branch only: shorter shots draw nothing (0x30039370).
 const TRACER_FLESH_MIN_DIST: f32 = 100.0;
-/// Flesh branch only: the segment's near end is drawn from
-/// `[50, dist - 10)` (`ds:0x3006958c`, `ds:0x30069590` at 0x300393a0).
+/// Flesh branch only: the segment's near end is drawn from `[50, dist - 10)`
+/// (0x300393a0).
 const TRACER_FLESH_NEAR: f32 = 50.0;
 const TRACER_FLESH_SPREAD_CUT: f32 = 60.0;
 /// Registered in CG_RegisterGraphics @ 0x30020da0.
@@ -183,8 +176,6 @@ enum Behavior {
 
 /// `OrientedParticle` and `Cylinder` draw as camera-facing sprites. `Line`'s
 /// `origin2` is not parsed, so it stretches along velocity like `Tail`.
-/// `Sound` is handled by [`spawn_sound_cues`]. An `Emitter` flies its
-/// model and plays its `emitfx` along the way.
 fn classify(kind: &Kind) -> Behavior {
     match kind {
         // CoD2's `Cloud` lives as a sprite does and draws through
@@ -286,10 +277,8 @@ struct Emit {
     variance: f32,
 }
 
-/// A CoD4 element's `effectEmitted` cursor (docs/research/cod4-effects.md
-/// 15): the effect plays at points spaced `gap + spread * rand` apart along
-/// the element's path, each step's move walked from where the last one
-/// ended.
+/// A CoD4 element's `effectEmitted` cursor (docs/research/cod4-effects.md 15):
+/// plays `gap + spread * rand` apart along the element's path.
 struct Emit4 {
     fx: String,
     /// The spacing's fixed part: the element's `emitDist` draw plus
@@ -427,8 +416,7 @@ fn spin_msec(elapsed: f32, life: f32, at_rest: u8) -> f32 {
     }
 }
 
-/// `atRestFraction` of an element come to rest `elapsed` ms into a
-/// `life` ms life (iw3mp.exe 0x4a3e90 and its caller's truncating store).
+/// iw3mp.exe 0x4a3e90 and its caller's truncating store.
 fn at_rest_fraction(elapsed: f32, life: f32) -> u8 {
     fguard::clamp((elapsed * 255.0 / life - 0.25).ceil(), 0.0, 255.0) as u8
 }
@@ -446,10 +434,9 @@ fn perpendicular(v: Vec3) -> Vec3 {
     d.normalize_or_zero()
 }
 
-/// 0x4a5d30's run bits 0xc0 frame on `dir` (forward, left, up): forward
-/// along it, `(1, 0, 0)` for none. A sphere offset's up is
-/// [`perpendicular`] to it and left is up x forward; any other's left is
-/// z (y within 0.999 of z) x forward, normalized, and up forward x left.
+/// The frame of 0x4a5d30's run bits 0xc0 on `dir` (forward, left, up), `(1, 0,
+/// 0)` for no direction. A sphere offset's up is [`perpendicular`] to it; any
+/// other's left is z x forward, or y x forward within 0.999 of z.
 fn offset_frame(dir: Vec3, sphere: bool) -> [Vec3; 3] {
     let f = dir.try_normalize().unwrap_or(Vec3::X);
     if sphere {
@@ -509,7 +496,6 @@ fn sample_curve(rng: &mut Rng, c: &efx::Curve) -> (f32, f32) {
     if c.linear { (a, b) } else { (a, a) }
 }
 
-/// [`sample_curve`] for the `rgb` curve.
 fn sample_curve_v3(rng: &mut Rng, c: &efx::CurveV3) -> (Vec3, Vec3) {
     let a = sample_r3(rng, c.start);
     let b = sample_r3(rng, c.end);
@@ -534,10 +520,7 @@ fn spawn_pos(at: SpawnAt) -> Vec3 {
 }
 
 /// The effect axis a direction plays on: `MakeNormalVectors` (CoDMP.exe
-/// 0x42e1b0), which syscall 0xe4 (0x4a1800) runs on the forward before
-/// `PlayEffect` (docs/research/efx-grammar.md R11). The right vector is the
-/// forward's components rotated, `(z, -x, y)`, with the forward projected
-/// out, and up is right x forward.
+/// 0x42e1b0), run by syscall 0xe4 (docs/research/efx-grammar.md R11).
 fn tangent_basis(axis: Vec3) -> (Vec3, Vec3, Vec3) {
     let r = Vec3::new(axis.z, -axis.x, axis.y);
     let right = (r - axis * r.dot(axis)).normalize_or_zero();
@@ -739,9 +722,8 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         }
         return;
     }
-    // The effect runner skips an element when the effect is played past
-    // its `cullrange` from the view, and never tests it again (CoDMP.exe
-    // 0x493a1f, grammar doc R9).
+    // An element past its `cullrange` at the play is skipped for good
+    // (CoDMP.exe 0x493a1f, grammar doc R9).
     if em.cullrange > 0.0
         && let Some(view) = cx.view
         && (cx.cull_from.unwrap_or(spawn_pos(at)) - view).length() > em.cullrange
@@ -770,9 +752,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
     {
         return;
     }
-    // `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90): a `frustumCull` element
-    // spawns only when a sphere of `spawnFrustumCullRadius` round the
-    // effect's origin meets the camera's frustum (cod4-effects.md 18).
+    // `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90; cod4-effects.md 18).
     if let Some(el) = &em.cod2
         && el.prim.has_spawn(vcod_cod2::efx::spawn::FRUSTUM_CULL)
         && let Some(f) = &cx.frustum
@@ -783,10 +763,8 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
     // Clamped so a malformed count (1e9) does not spin the loop before
     // push_capped evicts.
     let count = (sample_r1(rng, em.count).round().max(0.0) as usize).min(MAX_PARTICLES);
-    // `evenDistribution` spreads the delays from 0 over the range's width
-    // by the spawn's index instead of drawing them: CoD1's runner
-    // (CoDMP.exe 0x493a6b..0x493ae8, grammar doc R6), CoD2's
-    // FxScheduler::PlayEffect.
+    // `evenDistribution` spreads the delays from 0 by the spawn's index
+    // (CoDMP.exe 0x493a6b, grammar doc R6; CoD2's FxScheduler::PlayEffect).
     let span = match &em.cod2 {
         Some(el) => el
             .prim
@@ -849,9 +827,8 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
 
         let mut vel = sample_r3(rng, em.velocity);
         let mut accel = sample_r3(rng, em.accel);
-        // Emitter-frame vectors rotate onto `dir`/`normal` unless the
-        // absoluteVel/absoluteAccel spawnFlags (not flags) keep them
-        // world-space (grammar doc R6).
+        // The absoluteVel and absoluteAccel spawnFlags (not flags) keep a
+        // vector world-space (grammar doc R6).
         let frame = spawn_frame(at);
         if let Some((x, y, z)) = frame {
             if em.flags & attr::ABSOLUTE_VEL == 0 {
@@ -1080,16 +1057,13 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
     }
 }
 
-/// The next `emitfx` spacing: `density` plus `variance` times a draw in
-/// [-1, 1) (0x4902a9; `CEmitter`'s constructor draws the first the same way).
+/// 0x4902a9; `CEmitter`'s constructor draws the first the same way.
 fn emit_spacing(rng: &mut Rng, density: f32, variance: f32) -> f32 {
     density + variance * (2.0 * rng.next_f32() - 1.0)
 }
 
-/// What a `Decal` element hands `CG_ImpactMark` (CoDMP.exe 0x496896): a
-/// shader from its list, the start `rgb`, `alpha` and `size` (the radius),
-/// `rotation`, `life`, along the surface normal, alpha fading. Decals carry
-/// no `origin` or `velocity` in the corpus.
+/// What a `Decal` element hands `CG_ImpactMark` (CoDMP.exe 0x496896); its
+/// `size` is the radius.
 fn decal_request(rng: &mut Rng, em: &Emitter, at: SpawnAt, life: f32) -> MarkRequest {
     let dir = match at {
         SpawnAt::Surface { normal, .. } => normal,
@@ -1159,7 +1133,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
         }
         if let Some(gravity) = p.repose.take() {
             // Posed on the tag as it stands now; a tag that no longer poses
-            // spawns nothing (INFERRED, 0x493f40's call of 0x49e8d0).
+            // spawns nothing (0x493f40, by its call of 0x49e8d0).
             let Some(f) = p.bolt.take().and_then(|id| cx.bolts.get(&id).copied()) else {
                 return false;
             };
@@ -1281,9 +1255,8 @@ fn emit4_along(e: &mut Emit4, end: Vec3, rng: &mut Rng) -> Vec<(Vec3, Vec3)> {
     if len == 0.0 || widest <= 0.0 {
         return Vec::new();
     }
-    // Distances along the move; the carried units put the walk's origin
-    // behind the move's start. vcod caps a step's plays against a
-    // near-zero spacing.
+    // The carried units put the walk's origin behind the move's start. vcod
+    // caps a step's plays against a near-zero spacing.
     let owed = f32::from(e.owed) / 256.0 * widest;
     let (gap, spread) = (e.gap, e.spread);
     let marks: Vec<f32> = std::iter::successors(Some(-owed), |&d| {
@@ -1298,10 +1271,9 @@ fn emit4_along(e: &mut Emit4, end: Vec3, rng: &mut Rng) -> Vec<(Vec3, Vec3)> {
     marks.into_iter().map(|d| (from + dir * d, dir)).collect()
 }
 
-/// `Die` (CoDMP.exe 0x48dda0): a `deathfx` plays at the particle along a
-/// random direction, unless an `impactKills` hit ended it. The pool clears
-/// that bit before it retires an expired particle (0x49f1e0), so only a
-/// hit skips the effect; vcod drops a hit particle in [`update_origin`].
+/// `Die` (CoDMP.exe 0x48dda0): a `deathfx` plays along a random direction,
+/// unless an `impactKills` hit ended the particle ([`update_origin`] drops
+/// those).
 fn death_chain(
     p: &Particle,
     frame: Option<BoltFrame>,
@@ -1329,13 +1301,9 @@ fn death_chain(
     });
 }
 
-/// `CEmitter::Update`'s `emitFx` loop (CoDMP.exe 0x48fcd4..0x4902ef): walk
-/// the cursor's path in 12 ms steps up to `now_ms`; once a step lands
-/// `spacing` or more from the last play, a Newton step on the squared
-/// distance (`3` at 0x5690c8, `0.25` at 0x568ed0, `1000` at 0x569090)
-/// pulls the time back to where the distance is `spacing`, no earlier
-/// than the step before. The effect plays there, the cursor moves to it
-/// and a new spacing is drawn. Returns the play positions.
+/// `CEmitter::Update`'s `emitFx` loop (CoDMP.exe 0x48fcd4..0x4902ef; grammar
+/// doc R10): walks the path in 12 ms steps up to `now_ms`, with one Newton step
+/// back to `spacing` per play. Returns the play positions.
 fn emit_along(e: &mut Emit, accel: Vec3, now_ms: i64, rng: &mut Rng) -> Vec<Vec3> {
     let mut out = Vec::new();
     let at = |e: &Emit, ms: i64| {
@@ -1379,15 +1347,9 @@ fn emit_along(e: &mut Emit, accel: Vec3, now_ms: i64, rng: &mut Rng) -> Vec<Vec3
     out
 }
 
-/// `CParticle::UpdateOrigin` (CoDMP.exe 0x48df20, grammar doc R9): the
-/// velocity takes the frame's acceleration first, then the position moves
-/// on the new velocity plus half the acceleration. A physics particle
-/// traces that move against solid brushes; a hit plays its impact effect,
-/// kills an `impactKills` particle, or reflects the velocity scaled by
-/// `bounce` and parks the particle at the hit. False when it dies. A
-/// bolted particle moves in `frame`, its tag's pose this frame, and traces
-/// both ends posed on it; it reflects off the normal taken into the frame
-/// (0x48dfa3..0x48e0b1, 0x48e1a5, R10).
+/// `CParticle::UpdateOrigin` (CoDMP.exe 0x48df20, grammar doc R9): velocity first, then
+/// position. False when the particle dies. A bolted one moves in `frame`, its tag's pose:
+/// it traces both ends posed on it and reflects in it (0x48dfa3, 0x48e1a5, R10).
 fn update_origin(
     p: &mut Particle,
     frame: Option<BoltFrame>,
@@ -1600,10 +1562,8 @@ fn push_quads(
         if p.is_light || p.debris.is_some() || !live(p, now) || is_cloud(p) {
             continue;
         }
-        // An element with no `shaders` list draws retail's shader handle 0,
-        // `<default>`, at its size; every stock one is zero-sized (grammar
-        // doc R4, "An element with no shaders"). A CoD2 element without a
-        // material draws nothing.
+        // An element with no `shaders` list draws retail's `<default>`; every stock one
+        // is zero-sized (grammar doc R4). CoD2's without a material draws nothing.
         let default;
         let shader = match (&*p.shader, &p.cod2) {
             ("", Some(_)) => continue,
@@ -1650,11 +1610,8 @@ fn push_quads(
     }
 }
 
-/// Retail's moving tracer: `CG_SpawnTracer` @ 0x30038f30 starts a linear
-/// trajectory at the muzzle, `CG_AddLocalEntities` @ 0x300201b0 draws
-/// `[p, p + length*dir]` off it (0x3001ffe0) until it expires, so the tail
-/// leaves the muzzle. Lifetime in seconds: the tail's travel to
-/// `impact - length*dir`, truncated to whole ms.
+/// Seconds: the tail's travel to `impact - length*dir`, truncated to whole ms
+/// (`CG_SpawnTracer` 0x30038f30, grammar doc R8).
 fn moving_tracer_life(muzzle: Vec3, impact: Vec3, len: f32) -> f32 {
     let dir = (impact - muzzle).normalize_or_zero();
     let travel = (impact - dir * len - muzzle).length();
@@ -1793,15 +1750,14 @@ impl FxSystem {
         }
     }
 
-    /// The effects played since the last call whose CoD4 physics model
-    /// elements the caller spawns as bodies (`Emitter::cod4_phys`).
+    /// The effects played since the last call whose physics models the caller
+    /// spawns as bodies (`Emitter::cod4_phys`).
     pub fn take_phys_plays(&mut self) -> Vec<PhysPlay> {
         std::mem::take(&mut self.phys_plays)
     }
 
-    /// A CoD2 or CoD4 tracer from `muzzle` to `hit` (`CG_SpawnTracer`
-    /// under `rules`, [`cod2_tracer::COD2`] or [`cod2_tracer::COD4`]),
-    /// spawned at `now` less `back_ms`; the caller rolled its chance.
+    /// A CoD2 or CoD4 tracer (`CG_SpawnTracer` under `rules`), spawned at `now`
+    /// less `back_ms`; the caller rolled its chance.
     pub fn spawn_local_tracer(
         &mut self,
         rules: cod2_tracer::Rules,
@@ -1843,10 +1799,8 @@ impl FxSystem {
         if self.cache.contains_key(path) {
             return;
         }
-        // Registration keeps a name up to its first `.` and reads it back as
-        // `.efx` (0x492eb0, efx-grammar.md R9), which United Offensive's
-        // `worldFlashEffect fx/weapon/muzzleflash/mf_kar98.efx.efx` needs
-        // (`efx::chained_path`, in `Effect`'s find).
+        // Registration cuts a name at its first `.` and reads `.efx` (0x492eb0,
+        // efx-grammar.md R9): UO names `mf_kar98.efx.efx`.
         let effect = match efx::Effect::find(fs, path) {
             Ok(e) => Some(e),
             Err(err) => {
@@ -1859,11 +1813,9 @@ impl FxSystem {
         self.cache.insert(path.to_string(), effect);
     }
 
-    /// Parses `paths` and every effect they chain to (impact, emitted,
-    /// death and runner effects) now, as a level's registration does,
-    /// so no first play reads a file in its frame. Returns the shaders
-    /// they draw: `Decal` elements' mark materials, then every other
-    /// element's sprites.
+    /// Parses `paths` and every effect they chain to, so no first play reads a
+    /// file in its frame. Returns the shaders they draw: `Decal` elements'
+    /// marks, then the others' sprites.
     pub fn preload<'a>(
         &mut self,
         fs: &dyn AssetSource,
@@ -1900,13 +1852,8 @@ impl FxSystem {
         (marks, sprites)
     }
 
-    /// CoD1's [`Self::preload`]: parses `paths` and every effect they chain
-    /// to (`playfx`, `emitfx`, `impactfx`, `deathfx`, read as
-    /// [`efx::chained_path`] names them) now, and returns the shaders their elements
-    /// draw: `Decal` elements' mark shaders, then every other's. A CoD1
-    /// level reads its effects this way with the gamestate, not in an
-    /// effect's first frame (cod11-client-soak.md). The third set is the
-    /// xmodels their `Model` elements throw (brass, debris).
+    /// CoD1's [`Self::preload`], with the gamestate (cod11-client-soak.md). The
+    /// third set is the xmodels their `Model` elements throw (brass, debris).
     pub fn preload_cod1<'a>(
         &mut self,
         fs: &dyn AssetSource,
@@ -1995,7 +1942,7 @@ impl FxSystem {
     }
 
     /// The camera this frame's spawns are culled against. Drops the last
-    /// frustum: a caller that culls by one sets it after this.
+    /// frustum: set that after this.
     pub fn set_view(&mut self, pos: Vec3) {
         self.view = Some(pos);
         self.frustum = None;
@@ -2007,7 +1954,6 @@ impl FxSystem {
         self.frustum = Some(frustum);
     }
 
-    /// The camera [`Self::set_view`] last set.
     #[cfg(test)]
     pub fn view(&self) -> Option<Vec3> {
         self.view
@@ -2036,9 +1982,8 @@ impl FxSystem {
         );
     }
 
-    /// The `playFxOnTag` tags a live element, a pending chain or a CoD4
-    /// trail rides, which the caller poses for [`Self::set_tag_bolts`] each
-    /// frame.
+    /// The `playFxOnTag` tags something still rides, which the caller poses for
+    /// [`Self::set_tag_bolts`] each frame.
     pub fn tag_bolts(&self) -> HashSet<TagBolt> {
         let particles = self.particles.iter().filter_map(|p| p.bolt);
         let chains = self.chains.iter().filter_map(|c| c.bolt);
@@ -2059,9 +2004,8 @@ impl FxSystem {
             .collect()
     }
 
-    /// `CG_PlayFxOnTag` (cgame 0x3001db80): the effect on the tag's pose
-    /// through syscall 0xe5, bolted to it. Only its `relative` elements
-    /// follow the tag after this frame (`PlayEffect` 0x493870, R10).
+    /// `CG_PlayFxOnTag` (cgame 0x3001db80): only the effect's `relative`
+    /// elements follow the tag after this frame (`PlayEffect` 0x493870, R10).
     pub fn spawn_on_tag(
         &mut self,
         fs: &dyn AssetSource,
@@ -2073,10 +2017,8 @@ impl FxSystem {
         self.spawn_on_tag_from(fs, path, tag, pose, now, None)
     }
 
-    /// [`Self::spawn_on_tag`] with `cullrange` measured from `cull_from`,
-    /// the origin CoD1's cgame hands syscall 0xe5 (the entity's
-    /// `lerpOrigin`, `CG_PlayFxOnTag` 0x3001db80), where the tag's pose
-    /// replaces it for the spawn (`PlayEffect` 0x493870).
+    /// [`Self::spawn_on_tag`] with `cullrange` measured from `cull_from`, the
+    /// entity's `lerpOrigin` in CoD1's cgame, not from the tag (R10).
     pub fn spawn_on_tag_from(
         &mut self,
         fs: &dyn AssetSource,
@@ -2113,10 +2055,9 @@ impl FxSystem {
         self.spawn_marked(fs, path, at, None, now, true)
     }
 
-    /// [`Self::spawn`] on the tag `bolt` (a [`Self::set_bolts`] key) when
-    /// it is set; with `marks` false its `Decal` elements, and those of
-    /// the effects it starts at once, place nothing, as
-    /// `EV_ROCKET_EXPLODE_NOMARKS` has the cgame refuse them.
+    /// [`Self::spawn`] on the tag `bolt` (a [`Self::set_bolts`] key) when set.
+    /// Without `marks` its `Decal` elements and those it starts at once place
+    /// nothing (`EV_ROCKET_EXPLODE_NOMARKS`).
     pub fn spawn_marked(
         &mut self,
         fs: &dyn AssetSource,
@@ -2129,10 +2070,9 @@ impl FxSystem {
         self.spawn_marked_from(fs, path, at, bolt, now, marks, None)
     }
 
-    /// [`Self::spawn_marked`] with `cullrange` measured from `cull_from`:
-    /// CoD1's muzzle flash hands syscall 0xe5 the shooter's `lerpOrigin`
-    /// or the view weapon's origin (cgame 0x30036cf0), its brass the view
-    /// weapon's last `tag_brass` (0x30038a30).
+    /// [`Self::spawn_marked`] with `cullrange` measured from `cull_from`: the
+    /// shooter's `lerpOrigin` or the view weapon's origin for a flash (cgame
+    /// 0x30036cf0), its last `tag_brass` for brass (0x30038a30).
     pub fn spawn_marked_from(
         &mut self,
         fs: &dyn AssetSource,
@@ -2219,8 +2159,8 @@ impl FxSystem {
                     continue;
                 }
                 if em.kind == Kind::CameraShake && em.cod2.is_some() {
-                    // `FX_AddCameraShake` (Mac 0x59fec) hands the cgame
-                    // origin, intensity and radius; not drawn yet.
+                    // CoD2's own `FxHelper::CameraShake` (Mac 0xab0b0) is a
+                    // bare return.
                     log::debug!("fx {path}: CoD2 CameraShake at {:?}", spawn_pos(at));
                     continue;
                 }
@@ -2286,15 +2226,9 @@ impl FxSystem {
         sounds
     }
 
-    /// One tracer from `muzzle` towards `impact`, per the retail client's
-    /// hardcoded tracer (grammar doc R8). `flesh` is `surfType == 7`, which
-    /// retail draws as a one-frame segment instead of a moving streak.
-    /// `heavy` is a United Offensive lmg, hmg or umg round, whose chance,
-    /// length and width are the `*lmg` cvars'; `roll` false skips the
-    /// chance (a server-rolled tracer). `frame_dt` is the frame's length in
-    /// seconds, for the spawn back-date. False when the chance roll, the
-    /// flesh distance gate or United Offensive's length gate
-    /// ([`TracerRules`]) drops the shot.
+    /// One tracer from `muzzle` towards `impact` (grammar doc R8). `heavy` is a
+    /// United Offensive lmg, hmg or umg round, `roll` false a server-rolled
+    /// tracer. False when the chance or a length gate drops it.
     pub fn spawn_tracer(
         &mut self,
         (muzzle, impact): (Vec3, Vec3),
@@ -2572,10 +2506,9 @@ impl FxSystem {
         candidates.into_iter().map(|(_, l)| l).collect()
     }
 
-    /// The `Decal` elements due by `now`. Their `cullrange` was tested
-    /// at spawn. One delayed on a tag is posed on the tag as it stands now;
-    /// with the tag gone it places nothing, as a delayed particle spawns
-    /// nothing.
+    /// The `Decal` elements due by `now`; `cullrange` was tested at spawn. One
+    /// delayed on a tag lands where the tag stands now, and nowhere with the
+    /// tag gone.
     pub fn take_marks(&mut self, now: f64) -> Vec<MarkRequest> {
         let mut out = Vec::new();
         let bolts = &self.bolts;
@@ -2653,8 +2586,7 @@ mod tests {
         s
     }
 
-    /// The fx clock is f64: 11 h in, a particle ages by the
-    /// 7 ms frame as it does 10 s in, where f32 seconds held 3.9 ms steps.
+    /// 11 h in, where f32 seconds step 3.9 ms.
     #[test]
     fn a_particle_ages_alike_hours_into_the_clock() {
         let sizes = |base: f64| {
@@ -2683,9 +2615,8 @@ mod tests {
         s.step(0.5, 0.5, None);
         let q = s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.5);
         assert_eq!(q.len(), 1);
-        // Retail's order: v = (10, 0, -50) first, then x = 10*0.5 = 5,
-        // z = -50*0.5 - 0.5*100*0.25 = -37.5. The quad center is the mean
-        // of its verts.
+        // v = (10, 0, -50) first, then x = 10*0.5 = 5, z = -50*0.5 -
+        // 0.5*100*0.25 = -37.5
         let c = quad_center(&q[0]);
         assert!(
             (c.x - 5.0).abs() < 1e-3 && (c.z + 37.5).abs() < 1e-3,
@@ -2699,10 +2630,7 @@ mod tests {
         assert!(s.build_quads(Vec3::ZERO, Vec3::X, Vec3::Z, 1.1).is_empty());
     }
 
-    /// `useAlpha` keeps the alpha curve in the vertex alpha and the rgb
-    /// curve whole; without it the clamped alpha scales the rgb and the
-    /// alpha is opaque (CoDMP.exe 0x48e7d0). `grenade2.efx`'s flash rgb,
-    /// white going to (0.76, 0.44, 0.24), half-way through its life.
+    /// CoDMP.exe 0x48e7d0, on `grenade2.efx`'s flash half-way through its life.
     #[test]
     fn use_alpha_picks_where_the_alpha_curve_goes() {
         let mut e = still_particle();
@@ -2892,9 +2820,7 @@ mod tests {
         assert_eq!(s.take_marks(0.0).len(), 1);
     }
 
-    /// `CG_MapRestart` frees every live effect: a particle in flight and a
-    /// decal not yet handed to the mark pool both go, so no mark from the
-    /// last round lands in the new one.
+    /// `CG_MapRestart` frees every live effect.
     #[test]
     fn a_map_restart_drops_particles_and_pending_decals() {
         let mut decal = simple_emitter();
@@ -2972,7 +2898,6 @@ mod tests {
         assert_eq!(xs, vec![5.0, 20.0, 50.0]);
     }
 
-    /// Retail's scene queue keeps the first 32 lights added, near or far.
     #[test]
     fn lights_keep_the_first_32_spawned() {
         let mut e = simple_emitter();
@@ -2994,9 +2919,7 @@ mod tests {
         assert_eq!(lights[0].pos[0], 1000.0 - 31.0);
     }
 
-    /// Syscall 0xe4's `MakeNormalVectors` and 0xe3's fixed axis: a forward
-    /// along +x gets right -y and up +z, and no direction plays forward up,
-    /// right +x, up +y.
+    /// Syscalls 0xe4 (`MakeNormalVectors`) and 0xe3.
     #[test]
     fn spawn_frames_are_retails_axes() {
         let (f, r, u) = tangent_basis(Vec3::X);
@@ -3149,10 +3072,8 @@ mod tests {
         assert!((min + 8.0).abs() < 1e-4, "{ys:?}");
     }
 
-    /// `fx/muzzleflashes/heavy.efx` carries a `Particle` with `length 12 ->
-    /// 275`; retail evaluates `length` for tails only (grammar doc R3), so
-    /// the sprite stays `2 * size` square instead of trailing back down the
-    /// barrel.
+    /// `fx/muzzleflashes/heavy.efx`; retail evaluates `length` for tails only
+    /// (grammar doc R3).
     #[test]
     fn length_curve_on_a_particle_does_not_stretch_it() {
         let mut e = simple_emitter();
@@ -3288,9 +3209,7 @@ mod tests {
         );
     }
 
-    /// United Offensive draws no moving streak for a shot shorter than the
-    /// tracer (0x300482ff), and under `sv_night` every tracer is five
-    /// times as wide; the flesh segment keeps its own gate.
+    /// 0x300482ff; the flesh segment keeps its own gate.
     #[test]
     fn uo_tracers_need_their_length_and_widen_at_night() {
         let mut s = FxSystem::new();
@@ -3513,10 +3432,6 @@ mod tests {
         }
     }
 
-    /// The level preload reads every effect the stock events and weapons
-    /// play, and what they chain to: spawning each of them afterwards, and
-    /// stepping until their chains ran, reads no file (an empty search
-    /// path would cache a miss).
     #[test]
     fn a_preloaded_level_plays_its_effects_without_reading_a_file() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3612,7 +3527,7 @@ mod tests {
         assert!(c.z > 0.0 && c.z < 1.0, "{c:?}");
     }
 
-    /// Retail tests `cullrange` once, when the effect plays (0x493a1f).
+    /// 0x493a1f.
     #[test]
     fn cullrange_is_tested_at_spawn_only_and_zero_never_culls() {
         let far = SpawnAt::Point {
@@ -3635,9 +3550,7 @@ mod tests {
         assert_eq!(s.build_quads(Vec3::ZERO, Vec3::X, Vec3::Z, 0.0).len(), 1);
     }
 
-    /// `FX_CullSphere` against `FX_SetNextUpdateCamera`'s planes: a
-    /// sphere is culled once it lies wholly behind the eye's forward plane
-    /// or a side.
+    /// `FX_CullSphere` and `FX_SetNextUpdateCamera`.
     #[test]
     fn frustum_culls_a_sphere_wholly_outside_one_plane() {
         // along +x, 90 degrees each way
@@ -3682,11 +3595,8 @@ mod tests {
         a.iter().zip(&b).all(|(a, b)| a.distance(*b) < 1e-4)
     }
 
-    /// `FX_DrawElem_Model`'s axes (iw3mp.exe 0x497cc0, cod4-effects.md
-    /// 9.1): the spawn angles plus the angular velocity times the elapsed
-    /// ms, in the world's axes under run bits 0 and in the effect's
-    /// under 0x40 and 0x80, scaled; a degree a ms of `angularVelocity` is
-    /// a degree a ms, not CoD1's per 100 ms.
+    /// iw3mp.exe 0x497cc0 (cod4-effects.md 9.1). `angularVelocity` is per ms,
+    /// not CoD1's per 100 ms.
     #[test]
     fn a_cod4_model_turns_by_its_angular_velocity_in_its_frame() {
         use efx::Cod4ModelFrame;
@@ -3719,9 +3629,7 @@ mod tests {
         }
     }
 
-    /// An element whose position holds over an update comes to rest
-    /// (iw3mp.exe 0x4a4b51..0x4a4bb2) and its turn slows to a stop over the
-    /// next 300 ms, 150 ms of turn past the rest (0x497c40).
+    /// iw3mp.exe 0x4a4b51, 0x497c40.
     #[test]
     fn a_resting_cod4_model_slows_to_a_stop_over_300_ms() {
         let at = SpawnAt::Oriented {
@@ -3746,9 +3654,7 @@ mod tests {
         assert_eq!(spin_msec(700.0, 1000.0, 255), 700.0);
     }
 
-    /// Run bits 0xc0's frame: forward along the offset, a sphere's up off
-    /// `PerpendicularVector` (0x55fed0), any other's left off z or, near
-    /// z, y (0x4a5e55..0x4a5eac); orthonormal and right-handed either way.
+    /// `PerpendicularVector` 0x55fed0, 0x4a5e55.
     #[test]
     fn a_cod4_offset_frame_is_built_on_the_offset() {
         for (dir, sphere) in [
@@ -3987,7 +3893,7 @@ mod tests {
         assert_eq!(s.counts().0, 0);
     }
 
-    /// `fx/explosions/moltov_hit.efx` replays itself; vcod stops the chain.
+    /// `fx/explosions/moltov_hit.efx` replays itself.
     #[test]
     fn a_self_playing_effect_stops_at_the_chain_depth() {
         let mut s = sys_with_files(&[("fx/loop.efx", vec![runner("fx/loop"), still_particle()])]);
@@ -4001,8 +3907,7 @@ mod tests {
         assert!(s.chains.is_empty());
     }
 
-    /// A runner playing itself 2048 times would be 2048^9 plays; the spawn
-    /// budget ends it, and what is left waiting stays under the cap.
+    /// A runner playing itself 2048 times would be 2048^9 plays.
     #[test]
     fn a_wide_self_playing_runner_stops_at_the_spawn_budget() {
         let mut r = runner("fx/loop");
@@ -4028,10 +3933,8 @@ mod tests {
         assert_eq!(s.chains.len(), MAX_PENDING);
     }
 
-    /// An `Emitter` flying 200 u/s with `density 10` plays its `emitfx`
-    /// about every 10 units: the 12 ms walk passes 10 units at 60 ms and
-    /// the Newton step pulls the play back to 51 ms (10.2 units). The
-    /// second play at 102 ms comes out of the 100 ms frame.
+    /// At 200 u/s the 12 ms walk passes 10 units at 60 ms and the Newton step
+    /// pulls the play back to 51 ms.
     #[test]
     #[allow(clippy::field_reassign_with_default)]
     fn emitter_plays_its_emitfx_every_density_units_along_its_path() {
@@ -4067,9 +3970,7 @@ mod tests {
         assert!((plays[1].1 - Vec3::new(20.4, 0.0, 0.0)).length() < 1e-3);
     }
 
-    /// A CoD4 sprite carrying `effectEmitted` (no `Emitter` needed) flying
-    /// 200 u/s plays it every `emitDist` (10) units it moved, along the
-    /// move, the spacing carried from step to step (cod4-effects.md 15).
+    /// cod4-effects.md 15.
     #[test]
     #[allow(clippy::field_reassign_with_default)]
     fn a_cod4_element_emits_every_emit_distance_it_moves() {
@@ -4150,8 +4051,6 @@ mod tests {
         assert!(s.chains.is_empty());
     }
 
-    /// A `relative` element of an effect played on a tag rides it; the
-    /// others stay where they spawned.
     #[test]
     fn relative_elements_ride_their_tag_and_die_with_it() {
         let mut rel = still_particle();
@@ -4183,10 +4082,8 @@ mod tests {
         assert_eq!(s.counts().0, 1);
     }
 
-    /// A flash spawns on its muzzle's whole pose (PlayEffect with a bolt,
-    /// 0x493912..0x49397d): a gun rolled a quarter turn puts an element
-    /// offset along the tag's left above the barrel, and a `relative` one
-    /// turns back with the tag.
+    /// PlayEffect with a bolt (0x493912): on a gun rolled a quarter turn, an
+    /// offset along the tag's left stands above the barrel.
     #[test]
     fn a_muzzle_flash_spawns_on_its_tags_whole_pose() {
         let mut rel = still_particle();
@@ -4223,8 +4120,7 @@ mod tests {
         assert!((c[1] - Vec3::new(10.0, 5.0, 0.0)).length() < 1e-4, "{c:?}");
     }
 
-    /// A bolted physics particle traces its move posed on the tag, so it
-    /// stops on the floor instead of falling through (0x48dfa3..0x48e0b1).
+    /// 0x48dfa3.
     #[test]
     fn a_bolted_physics_particle_traces_its_move() {
         let world = vcod_common::collision::test_world(&[]);
@@ -4251,9 +4147,7 @@ mod tests {
         assert!(c[0].z > 0.0 && c[0].z < 1.0, "{c:?}");
     }
 
-    /// CoD1's `evenDistribution` sets the `i`th spawn's delay to `i` times
-    /// the range's width over the count, from 0, not `delay`'s low end
-    /// (0x493a6b..0x493ae8).
+    /// 0x493a6b.
     #[test]
     fn cod1_even_distribution_spreads_the_delays_from_zero() {
         let mut e = still_particle();
@@ -4270,9 +4164,7 @@ mod tests {
         assert_eq!(due, [0.0, 50.0, 100.0, 150.0]);
     }
 
-    /// `playFxOnTag` plays on the tag's own axis (syscall 0xe5); its
-    /// `relative` elements ride the tag while the caller poses it and die
-    /// once it stops, and the rest stay where they spawned.
+    /// Syscall 0xe5.
     #[test]
     fn an_effect_on_a_tag_plays_on_its_axis_and_rides_it() {
         let mut rel = still_particle();
@@ -4315,9 +4207,7 @@ mod tests {
         assert!(s.tag_bolts().is_empty());
     }
 
-    /// A delayed element of an effect on a tag spawns on the tag as it
-    /// stands when it falls due (0x493f40), not where the play found it;
-    /// one whose tag no longer poses spawns nothing.
+    /// 0x493f40.
     #[test]
     fn a_delayed_element_on_a_tag_spawns_at_the_tag_when_due() {
         let mut late = still_particle();
@@ -4356,9 +4246,6 @@ mod tests {
         assert_eq!(s.counts().0, 0);
     }
 
-    /// A delayed CoD4 element with `effectEmitted` that falls due on a
-    /// moved tag starts its walk where it was posed: a still one plays
-    /// nothing on its first step.
     #[test]
     fn a_delayed_emitting_element_on_a_tag_walks_from_where_it_was_posed() {
         let mut late = still_particle();
@@ -4389,8 +4276,6 @@ mod tests {
         assert!(s.chains.is_empty(), "{:?}", s.chains.len());
     }
 
-    /// A `relative` element whose tag stops posing plays its deathfx where
-    /// it last stood in the world, not at its tag-local position.
     #[test]
     fn a_relative_elements_deathfx_plays_where_it_last_stood() {
         let mut rel = still_particle();
@@ -4426,9 +4311,7 @@ mod tests {
         assert!((at - Vec3::new(0.0, 105.0, 0.0)).length() < 1e-4, "{at:?}");
     }
 
-    /// A delayed `Decal` of an effect on a tag is posed on the tag as it
-    /// stands when it falls due, as every element 0x493f40 hands the
-    /// spawner after posing the bolt; with the tag gone it places nothing.
+    /// 0x493f40 poses the bolt before the spawner runs.
     #[test]
     fn a_delayed_decal_on_a_tag_lands_where_the_tag_is_when_due() {
         let mut decal = simple_emitter();
@@ -4466,9 +4349,7 @@ mod tests {
         assert!(s.take_marks(0.2).is_empty());
     }
 
-    /// `PlayEffect` measures `cullrange` from the origin it was handed
-    /// (0x4939e5), the entity's `lerpOrigin` for `playFxOnTag`, not from
-    /// the tag's pose the elements spawn at.
+    /// `PlayEffect` 0x4939e5.
     #[test]
     fn cullrange_on_a_tag_measures_from_the_origin_handed_in() {
         let mut e = still_particle();
@@ -4501,8 +4382,6 @@ mod tests {
         assert_eq!(s.counts().0, 1);
     }
 
-    /// `grenade2.efx`'s `FxRunner` plays `fx/impacts/blast_flash2` at
-    /// once, and its `Emitter` plays `radstones1sml` along its path.
     #[test]
     fn retail_grenade_runs_its_playfx_and_emitfx() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -4536,9 +4415,7 @@ mod tests {
         assert!(emitted > 0);
     }
 
-    /// A `nonUniformScale` sprite spans `size` across the view and `size2`
-    /// up it, each on its own curve (CoDMP.exe 0x5101d0); without the flag
-    /// the sprite is square on `size` whatever `size2` says (0x49f360).
+    /// CoDMP.exe 0x5101d0; without the flag `size2` is not read (0x49f360).
     #[test]
     fn a_non_uniform_sprite_takes_size2_up_the_view() {
         let mut e = still_particle();
@@ -4563,8 +4440,7 @@ mod tests {
         assert!((w - 3.0).abs() < 1e-4 && (h - 62.0).abs() < 1e-3, "{w} {h}");
     }
 
-    /// A UO `CameraShake` element plays nothing on screen and hands its
-    /// shake over: `intensity` times 0.05, `life` ms, `radius`.
+    /// `intensity` times 0.05, `life` ms, `radius`.
     #[test]
     fn a_camera_shake_element_becomes_a_shake() {
         let mut fs = Pk3Fs::empty();

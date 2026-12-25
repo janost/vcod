@@ -1,21 +1,10 @@
-//! The weapon machine under the client's weapon selection, against the
-//! retail `--probe-weapsel` capture (its header carries the recipe):
-//! `client-probes/probe_weapsel.gsc` switches by script, empties the rifle
-//! and hands over a thompson, and the client answers with its weapon byte,
-//! dry pulls and two `weapalt`s. What it measured is in
-//! `docs/research/cod11-combat.md`, 9.8 and 9.9.
-//!
-//! Ours runs the same gsc probe as its gametype and replays the capture's
-//! cmds from the first `a` on, verbatim with retail's stamps, retail's clock
-//! shifted onto ours at that command: everything after it is the script's
-//! own fixed waits and the client's answers. Each retail snapshot is a frame
-//! of ours, run after the cmds up to that snapshot's `commandTime`. Each
-//! side is reduced to its transitions (`weapon`, `weaponstate`, the
-//! `weapAnim` index, the slot words, and the ring's events with their
-//! parms) and the two lists are matched in order on the same snapshot. A
-//! state's entry also carries its `weaponTime`, which must match too.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The weapon machine under the client's weapon selection against retail's
+//! `client-probes/probe_weapsel` run (cod11-combat.md 9.8, 9.9): script
+//! switches, an emptied rifle, dry pulls and two `weapalt`s. Ours replays the
+//! capture's cmds from the first `a` on, retail's clock shifted onto ours
+//! there. Each side is reduced to its transitions (`weapon`, `weaponstate` with
+//! its `weaponTime`, `weapAnim`, the slot words, the ring's events), matched in
+//! order on the same snapshot.
 
 use crate::common;
 
@@ -232,12 +221,9 @@ impl Rig {
     }
 }
 
-/// Idles until our first `a`, then replays the capture on retail's clock
-/// moved onto ours there: each retail snapshot is one frame of ours, run
-/// after every cmd up to the `commandTime` retail's snapshot of that frame
-/// reports, each cmd with retail's own stamp moved by the same shift.
-/// Returns our samples in retail's time, the one that carried the `a`
-/// first.
+/// Idles until our first `a`, then replays the capture on retail's clock moved onto ours
+/// there: a frame a retail snapshot, run after the cmds up to its `commandTime`. Our
+/// samples in retail's time, the one that carried the `a` first.
 fn replay(rig: &mut Rig, cap: &Capture) -> Vec<Sample> {
     let frame = Duration::from_millis(FRAME_MS as u64);
     let mut first = None;

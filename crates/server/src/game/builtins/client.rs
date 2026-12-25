@@ -1,17 +1,6 @@
-//! The per-player builtins (`NAMES`): the server commands a join sends
-//! (`setClientCvar`, the menus), the weapon and ammo calls, the spawn-point
-//! test `_spawnlogic` filters candidates with, the view, movement and input
-//! queries, shellshock, chat, `cloneplayer`, `addTestClient` and 1.5's auto
-//! demo and screenshot calls.
-//!
-//! `setClientCvar` and `openMenu` write no game state: each renders one
-//! reliable command and queues it on `GameHost::client_commands`, which
-//! `Server` drains after `run_frame`. A builtin cannot reach the netchan,
-//! and must not reenter the VM, so queueing is the only route out. Both wire
-//! formats are measured, not inferred: the `v %s "%s"` and `t %i` format
-//! strings are in `game.mp.i386.so`, and
-//! `docs/research/cod11-hud-protocol.md` section 0.1 carries the live
-//! capture of a stock dm join that produced them.
+//! The per-player builtins (`NAMES`). A builtin cannot reach the netchan and must not reenter the
+//! VM, so a command queues on `GameHost::client_commands`, which `Server` drains after `run_frame`.
+//! Formats: cod11-hud-protocol.md 0.1.
 
 use crate::configstrings::{CsRange, script_menu_index};
 use crate::game::builtins::entity::entity_receiver;
@@ -68,17 +57,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("addtestclient", add_test_client),
 ];
 
-/// `addTestClient()` (game.mp 0x5f6e8 over cod_lnxded `SV_AddTestClient`
-/// 0x808753c): the first free slot connects as `bot<n>`, its connect callback
-/// runs inside the call and its `begin` notify lands once the calling
-/// thread's step returns (docs/research/cod11-gsc-object-model.md,
-/// "addTestClient"). `undefined` with no free slot, and for the counter's
-/// first bot inside `sv_reconnectlimit` of the start while a slot no UDP
-/// client ever took is left: its address, port 0, matches a never-used
-/// slot's zero address in `SV_DirectConnect`'s reconnect check, and never a
-/// UDP client's.
-/// On 1.1 the client sends no cmds, so nothing ever thinks for it; CoD2's
-/// thinks on a random cmd each frame (`Cod2Level::test_client_cmd`).
+/// `addTestClient()` (game.mp 0x5f6e8, cod_lnxded `SV_AddTestClient` 0x808753c; object model doc,
+/// "addTestClient"). `undefined` with no free slot, and for the first bot inside
+/// `sv_reconnectlimit` of the start: its zero address matches a never-used slot.
 pub fn add_test_client(host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
     // The fresh `gclient_t` below is CoD2's client state.
     let enters_world = host.profile.test_client_enters_world;
@@ -148,10 +129,8 @@ pub fn add_test_client(host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[V
     Ok(Value::Entity(id))
 }
 
-/// 1.5's `self getGuid()` (game.mp 0x4110b): `trap_GetGuid`, the guid the
-/// engine took from the client's challenge (cod_lnxded 1.5b 0x808a1d0),
-/// which only the CD key authorize server fills. vcod authorizes nobody,
-/// so it is 0, what the 1.5b server logs for a LAN client ("guid 0").
+/// 1.5's `self getGuid()` (game.mp 0x4110b, cod_lnxded 1.5b 0x808a1d0). Only the CD key authorize
+/// server fills the guid, which vcod never asks, so it is 0.
 pub fn get_guid(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     client_receiver(host, recv)?;
     if !args.is_empty() {
@@ -177,10 +156,9 @@ pub fn enable_weapon(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Val
     Ok(Value::Undefined)
 }
 
-/// 1.5's `self allowSpectateTeam(team, allowed)` (game.mp 0x40f93): clears
-/// (allowed) or sets (refused) the team's bit in the client's spectate mask,
-/// `none` 1, `axis` 2, `allies` 4, `freelook` 0x10, the bits
-/// `G_ClientCanSpectateTeam` (0x3a36d) tests by `1 << team`.
+/// 1.5's `self allowSpectateTeam(team, allowed)` (game.mp 0x40f93): a set bit refuses the team.
+/// `none` 1, `axis` 2, `allies` 4, `freelook` 0x10, as `G_ClientCanSpectateTeam` (0x3a36d) tests
+/// them.
 pub fn allow_spectate_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let bit = match args.first() {
@@ -213,10 +191,8 @@ pub fn allow_spectate_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &
     Ok(Value::Undefined)
 }
 
-/// 1.5's `autoDemoStart`, `autoDemoStop` and `autoScreenshot` (game.mp
-/// 0x411bb, 0x41295, 0x4136f): with `g_autodemo` (`g_autoscreenshot` for
-/// the last) non-zero, the reliable `C`, `D` or `E` and a 1 back; otherwise
-/// nothing and no return value.
+/// 1.5's `autoDemoStart`, `autoDemoStop` and `autoScreenshot` (game.mp 0x411bb, 0x41295, 0x4136f):
+/// the reliable `C`, `D` or `E` and a 1 back, or nothing with the cvar at zero.
 fn auto_capture(host: &mut GameHost, recv: Recv, args: &[Value], cvar: &str, command: &str) -> Ret {
     let slot = client_receiver(host, recv)?;
     if !args.is_empty() {
@@ -241,28 +217,16 @@ pub fn auto_screenshot(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Va
     auto_capture(host, recv, args, "g_autoscreenshot", "E")
 }
 
-/// `self useButtonPressed()`: whether the client's last usercmd held the
-/// use button, which every stock `respawn()` loop polls. `Server` mirrors
-/// the buttons onto the host before the frame.
-///
-/// Retail stores each cmd's buttons on the client (`ClientThink_real`
-/// 0x40129) and the builtin tests that word (0x44ed2), so a frame with
-/// several cmds answers with its last one, not an OR
-/// (docs/research/cod11-gsc-object-model.md, 23.5). The touch pass reads
-/// each cmd's own bits, so a tick replaying [use, no-use] fires the trigger on
-/// the first cmd while this answers 0. The two agree on the cmd the frame ends
-/// on, as retail's do: the notified thread runs at the next script frame, when
-/// `client+0x21e8` holds the frame's last cmd.
+/// `self useButtonPressed()` (0x44ed2): the last cmd's use bit, not an OR over the frame (object
+/// model doc 23.5).
 pub fn use_button_pressed(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let held = host.clients[slot].buttons & vcod_common::net::msg::BUTTON_USE != 0;
     Ok(Value::Int(i32::from(held)))
 }
 
-/// `self setOrigin(origin)`, a player method only (0x43480): the origin one
-/// unit above the argument, relinked, the teleport bit flipped, velocity kept
-/// (docs/research/cod11-gsc-object-model.md, 23.2). The script's copy moves
-/// now so a read later this frame sees it; the sim's is queued.
+/// `self setOrigin(origin)`, a player method (0x43480; object model doc 23.2). The script's copy
+/// moves now so a read later this frame sees it; the sim's is queued.
 pub fn set_player_origin(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(&Value::Vector([x, y, z])) = args.first() else {
@@ -271,9 +235,8 @@ pub fn set_player_origin(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[V
     let origin = [x, y, z + 1.0];
     let field = cx.intern_folded("origin");
     host.set_field(cx, entity_receiver(recv)?, field, Value::Vector(origin))?;
-    // An unlink, then a link with the contents the entity holds (0x53480):
-    // the player goes to the head of its node's list even when it lands in
-    // the node it left (combat doc 14.7).
+    // The unlink puts the player at the head of its node's list even when it lands in the node it
+    // left (combat doc 14.7).
     let contents = host.area.contents(slot as u32);
     host.area.unlink(slot as u32);
     let playing = !host.clients[slot].vitals.dead;
@@ -297,11 +260,8 @@ pub fn set_player_origin(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[V
     Ok(Value::Undefined)
 }
 
-/// `self setPlayerAngles(angles)`, a player method (0x44df0): a straight
-/// `SetClientViewAngle` call. The script's `angles`, `r.currentAngles`,
-/// moves now to what the prone arm leaves (0x4209f), and the DObj stands
-/// in them until the next cmd; the sim's view is queued with the script's,
-/// which the sim holds the same.
+/// `self setPlayerAngles(angles)`, a player method (0x44df0) over `SetClientViewAngle`. The
+/// script's `angles` moves now to what the prone arm leaves (0x4209f); the sim's view is queued.
 pub fn set_player_angles(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(&Value::Vector(angles)) = args.first() else {
@@ -337,12 +297,8 @@ pub fn is_looking_at(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Valu
     Ok(Value::Int(i32::from(looking)))
 }
 
-/// `self getCurrentWeapon()` (`PlayerCmd_getCurrentWeapon`): the name of the
-/// weapon in `ps.weapon`, or `"none"` when the slot holds nothing. Every
-/// stock death path reads it to name the weapon the corpse drops.
-///
-/// A player on a ladder reports `"none"`: the holster writes 0 into
-/// `ps.weapon`, and 0 is what retail reads back here too.
+/// `self getCurrentWeapon()` (`PlayerCmd_getCurrentWeapon`). `"none"` on a ladder too: the holster
+/// writes 0 into `ps.weapon`.
 pub fn get_current_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let index = host.clients[slot].weapons.current as usize;
@@ -350,18 +306,9 @@ pub fn get_current_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &
     Ok(Value::String(cx.intern_exact(name)))
 }
 
-/// `self cloneplayer()` (`.so` 0x4450c): the corpse the gametype leaves
-/// behind, into the next body-queue slot
-/// (`docs/research/cod11-combat.md` section 5.2). The state copied is the
-/// mirror `Server::replay_moves` wrote for this client before the script
-/// frame, and the queue re-reads it from the sim once more at the snapshot
-/// build, so a death animation raised after this call still reaches the wire.
-/// The body stands on the player's `origin` field, `r.currentOrigin`, which
-/// is snapped when the death runs inside the victim's own cmd (5.5).
-///
-/// Returns the body's entity (`GScr_AddEntity` at 0x446d1): a `playSound`
-/// on it rides the corpse's own ring, which the queue's state takes at the
-/// snapshot build, and a `delete` takes it off the wire.
+/// `self cloneplayer()` (0x4450c; combat doc 5.2): the corpse into the next body-queue slot, at the
+/// player's `origin` field. The queue re-reads the state from the sim at the snapshot build, so a
+/// death animation raised after this call still reaches the wire.
 pub fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(mut state) = host.clients[slot].entity_state.clone() else {
@@ -387,17 +334,9 @@ pub fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value
     Ok(Value::Entity(host.ents.spawn_body(cx, number)))
 }
 
-/// `self dropItem(name [, tag])` (`.so` 0x43684): a weapon name goes to
-/// `Drop_Weapon` with `tag`, `"tag_weapon_right"` by default (`.rodata`
-/// 0x731d4); the weapon is taken, its rounds ride the item, and a
-/// `clipOnly` weapon with an empty clip or a weapon not held leaves nothing.
-/// Any other name goes through `BG_FindItem` to `Drop_Item`, which launches
-/// the item with nothing taken off the player
-/// (docs/research/cod11-items.md section 8). Returns the item, as
-/// `GScr_AddEntity` (0x4375b) hands it back, or undefined when nothing
-/// dropped or `BG_FindItem` found nothing, which is how `"none"` (what
-/// `getCurrentWeapon` reports for `ps.weapon` 0, and stock `dm.gsc:531`
-/// passes on every death with no guard) and a misspelt name both end.
+/// `self dropItem(name [, tag])` (0x43684; items doc 8): `Drop_Weapon`, or `Drop_Item` for a name
+/// that is no weapon. Undefined when nothing dropped; `"none"`, a holstered player's weapon, drops
+/// nothing.
 pub fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(Value::String(name)) = args.first() else {
@@ -429,10 +368,8 @@ pub fn drop_item(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -
     Ok(Value::Entity(id))
 }
 
-/// `self sayAll(message [, args...])` (0x45884): the message packed by
-/// `Scr_ConstructMessageString` behind a `\x14`, so the client localizes it,
-/// and said through `G_Say` as the receiver's own `say`
-/// (docs/research/cod11-chat.md).
+/// `self sayAll(message [, args...])` (0x45884; cod11-chat.md): the leading `\x14` makes the client
+/// localize the message.
 pub fn say_all(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     script_say(host, cx, recv, args, SayMode::All)
 }
@@ -452,10 +389,8 @@ fn script_say(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], mode
     Ok(Value::Undefined)
 }
 
-/// `self pingPlayer()` (`PlayerCmd_pingPlayer` 0x450a4, CoD2 0x80fad52,
-/// CoD4 0x80a8810): an `eFlags` bit for 3 s, the chat flash a teammate's
-/// compass shows (docs/research/cod11-hud-protocol.md, "Compass
-/// friendlies"). Each level's end frame writes its own bit.
+/// `self pingPlayer()` (`PlayerCmd_pingPlayer` 0x450a4, CoD2 0x80fad52, CoD4 0x80a8810): the flash
+/// on a teammate's compass, 3 s. Each level's end frame writes its own `eFlags` bit.
 pub fn ping_player(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let until = host.level_time_ms + 3000;
@@ -480,20 +415,15 @@ pub fn allow_complaint(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Va
     Ok(Value::Undefined)
 }
 
-/// `self closeMenu()` (`.so` 0x45574): the reliable command `u`, with no
-/// argument: the whole format string at 0x73204 is the one letter. The
-/// client's handler is `0x3002de60`, "close script menus"
-/// (`docs/research/cod11-hud-protocol.md` section 0).
+/// `self closeMenu()` (0x45574): the reliable command `u`, no argument (cod11-hud-protocol.md 0).
 pub fn close_menu(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
     host.client_commands.push(slot, "u".to_string());
     Ok(Value::Undefined)
 }
 
-/// `self freezeControls(bool)` (0x456ec): the player check, `Scr_GetBool`,
-/// and a store to `client+0x21e0` that nothing reads, so in 1.1 MP it freezes
-/// nothing, as a live run confirms (docs/research/cod11-mantle.md,
-/// "`pm_flags` 0x4000").
+/// `self freezeControls(bool)` (0x456ec): retail stores the bool where nothing reads it, so in 1.1
+/// MP it freezes nothing (cod11-mantle.md, "`pm_flags` 0x4000").
 pub fn freeze_controls(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     client_receiver(host, recv)?;
     let Some(v) = args.first() else {
@@ -510,22 +440,15 @@ fn model_index_base(host: &GameHost) -> usize {
     host.allocators.layout().models()
 }
 
-/// The receiver every builtin here but `positionWouldTelefrag` needs: an
-/// entity with a `gclient_t`, which is retail's own `entity %i is not a
-/// player` check (0x44703, 0x45413). The client's slot is its entity number,
-/// and that is what a reliable command is addressed to.
+/// The receiver of a player method, by retail's `entity %i is not a player` check. The slot is the
+/// entity number.
 pub(crate) fn client_receiver(host: &GameHost, recv: Recv) -> Result<ClientSlot, ErrorKind> {
     ClientSlot::of_entity(&host.ents, entity_receiver(recv)?)
         .ok_or(ErrorKind::BadType("that entity is not a player"))
 }
 
-/// `self setClientCvar(name, value [, args...])`: the reliable command
-/// `v <name> "<value>"` (0x446e0, format string `v %s "%s"`). The name is
-/// never quoted and the value always is, so retail rewrites a `"` inside the
-/// value as `'` (0x447b2) rather than letting it close the argument early. A
-/// localized value takes the `Scr_GetType == 2` branch (0x44750) into
-/// `Scr_ConstructMessageString` (0x44765), which is what packs the
-/// substitution arguments after it (`super::message`).
+/// `self setClientCvar(name, value [, args...])` (0x446e0): the reliable command `v <name>
+/// "<value>"`. A `"` inside the value goes out as `'` (0x447b2), or it would close the argument.
 pub fn set_client_cvar(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
     let (Some(Value::String(name)), Some(&value)) = (args.first(), args.get(1)) else {
@@ -546,11 +469,8 @@ pub fn set_client_cvar(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Val
     Ok(Value::Undefined)
 }
 
-/// `self openMenu(menu)`: the reliable command `t <index>` (0x453f4, format
-/// string `t %i`), where the index is the menu's slot within
-/// `CsRange::Menu`, resolved by name through `GScr_GetScriptMenuIndex`. The
-/// menu name itself never goes on the wire. Returns 1, as retail does for a
-/// connected client (`Scr_AddInt(1)`, 0x45496).
+/// `self openMenu(menu)` (0x453f4): the reliable command `t <index>`, the menu's slot within
+/// `CsRange::Menu`. Returns 1, as retail does for a connected client.
 pub fn open_menu(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     send_menu(host, cx, recv, args, "")
 }
@@ -573,15 +493,8 @@ fn send_menu(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], tail:
     Ok(Value::Int(1))
 }
 
-/// The weapon name argument every weapon builtin takes, resolved to its
-/// 1-based configstring 7 index.
-///
-/// Divergence, deliberate: retail narrows `BG_GetWeaponIndexForName`'s result
-/// with `movzbl` and uses it with no zero check, so a name no weapon file
-/// backs looks like it sets bit 0 and carries on (object model doc, section
-/// 20). That reading is control flow, not a measurement, so this raises
-/// instead of reproducing an inferred behaviour. The cost is that a typo kills
-/// the calling thread where retail may keep it alive.
+/// The weapon name argument as its 1-based configstring 7 index. An unknown name is an error here;
+/// retail uses index 0 unchecked (object model doc 20, not measured).
 fn weapon_argument(
     host: &mut GameHost,
     cx: &Cx,
@@ -597,11 +510,8 @@ fn weapon_argument(
     Ok((name, index))
 }
 
-/// `BG_GivePlayerWeapon`'s `RegisterItem(weapon, 1)` (0x36a38): a weapon
-/// the player does not hold yet is registered, which past
-/// `level.initializing` is a script error unless it was precached. A
-/// turret or non-player class is never given, so never registered
-/// ([`never_given`]).
+/// `BG_GivePlayerWeapon`'s `RegisterItem(weapon, 1)` (0x36a38): past `level.initializing` a weapon
+/// the player does not hold yet is a script error unless it was precached.
 fn register_given(
     host: &mut GameHost,
     slot: usize,
@@ -614,10 +524,8 @@ fn register_given(
     host.register_item(name)
 }
 
-/// CoD1's `BG_GivePlayerWeapon` returns 0 ahead of its `RegisterItem` for a
-/// `weaponClass turret` or `non-player` weapon (1.1d 0x36a69, 1.5b 0x2c250,
-/// UO 0x31d7a; cod11-items.md 5): `giveWeapon` and `setWeaponSlotWeapon`
-/// hold nothing and register nothing for it.
+/// CoD1's `BG_GivePlayerWeapon` gives and registers nothing for a `weaponClass turret` or
+/// `non-player` weapon (1.1d 0x36a69, 1.5b 0x2c250, UO 0x31d7a; items doc 5).
 fn never_given(host: &GameHost, index: usize) -> bool {
     host.profile.weapons == crate::game::profile::WeaponNumbering::Fixed
         && host
@@ -626,16 +534,9 @@ fn never_given(host: &GameHost, index: usize) -> bool {
             .is_some_and(|d| matches!(d.weapon_class.as_str(), "turret" | "non-player"))
 }
 
-/// `self giveWeapon(name)` (`PlayerCmd_giveWeapon` 0x43020): hold the weapon,
-/// fill the slot its weapon file's `weaponSlot` names, and load it with a
-/// full clip and its `startAmmo` in reserve. Object model doc, section 20;
-/// the ammo pair is RTCW's `Add_Ammo` shape, and every stock loadout calls
-/// `giveMaxAmmo` right after, which is where the reserve the spawn capture
-/// carries comes from.
-///
-/// Retail's `Can not give player weapon without having an empty weapon slot`
-/// error is not reproduced: whether re-giving a held weapon counts as an
-/// occupied slot is unmeasured, and a wrong guess kills the spawning thread.
+/// `self giveWeapon(name)` (`PlayerCmd_giveWeapon` 0x43020; object model doc 20): a full clip and
+/// `startAmmo` in reserve. Retail's `without having an empty weapon slot` error is left out:
+/// whether a held weapon counts as an occupied slot is not measured.
 pub fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let (name, index) = weapon_argument(host, cx, args)?;
@@ -661,11 +562,8 @@ pub fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
     Ok(Value::Undefined)
 }
 
-/// `self giveMaxAmmo(name)` (`PlayerCmd_giveMaxAmmo` 0x43134): the weapon's
-/// `maxAmmo` in reserve and a full clip. Object model doc, section 20; the
-/// numbers are the retail spawn capture's, `clip=3:7,6:3,10:15
-/// ammo=3:56,10:400` for the stock allies loadout
-/// (`crates/server/src/weapons.rs`, `the_first_index_handed_out_is_one`).
+/// `self giveMaxAmmo(name)` (`PlayerCmd_giveMaxAmmo` 0x43134; object model doc 20): `maxAmmo` in
+/// reserve and a full clip.
 pub fn give_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let (_, index) = weapon_argument(host, cx, args)?;
@@ -691,9 +589,7 @@ pub fn give_max_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value
         return Ok(Value::Undefined);
     }
     if let Some(def) = weapons.get(index) {
-        // A `clipOnly` weapon has no reserve: the frag's file reads
-        // `clipOnly 1` with `maxAmmo 3`, and retail's spawn line carries
-        // `clip=6:3` with no `ammo` entry for index 6 (combat doc, 9.2).
+        // A `clipOnly` weapon has no reserve (combat doc 9.2).
         if !def.clip_only {
             host.weapon_op(slot, WeaponOp::SetAmmo(def.ammo_index, def.max_ammo as i16));
         }
@@ -719,11 +615,8 @@ pub fn set_spawn_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
     Ok(Value::Undefined)
 }
 
-/// `self switchToWeapon(name)` (`PlayerCmd_switchToWeapon`, player method 5,
-/// 0x44c34): for a carried weapon, `a <index>` to the client, whose cgame
-/// selects it and asks for it in its cmds, and 1; for any other, 0 (combat
-/// doc, 9.8). The playerstate is the client's to change; a bot answers the
-/// `a` as a cgame would (`Bot::observe`).
+/// `self switchToWeapon(name)` (`PlayerCmd_switchToWeapon` 0x44c34; combat doc 9.8): `a <index>` to
+/// the client, whose cmds then ask for the weapon. 1 for a carried weapon, else 0.
 pub fn switch_to_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let to = client_receiver(host, recv)?;
     let slot = to.index();
@@ -735,12 +628,8 @@ pub fn switch_to_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
     Ok(Value::Int(1))
 }
 
-/// `self takeWeapon(name)` (`PlayerCmd_takeWeapon`, 1.1 game.mp 0x4493c, 1.5
-/// 0x3d749): the weapon's reserve and clip emptied and the weapon dropped
-/// with its `altWeapon` modes, whether or not it was held; `ps.weapon` is
-/// left for the weapon machine to put away. A name with no index is
-/// retail's weapon 0, which holds nothing. 1.5's `_teams::givePistol` calls
-/// it on every spawn.
+/// `self takeWeapon(name)` (`PlayerCmd_takeWeapon`, 1.1 game.mp 0x4493c, 1.5 0x3d749): the ammo
+/// goes whether or not the weapon was held; `ps.weapon` is left for the weapon machine to put away.
 pub fn take_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(Value::String(name)) = args.first() else {
@@ -769,10 +658,8 @@ pub fn take_all_weapons(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[
     Ok(Value::Undefined)
 }
 
-/// `self getWeaponSlotWeapon(slot)` (player method 32, 0x43cf4): the name of
-/// the weapon standing in that slot, `"none"` for an empty one. The inverse
-/// of the `weaponSlot` key a weapon file carries (object model doc, section
-/// 20).
+/// `self getWeaponSlotWeapon(slot)` (0x43cf4; object model doc 20): the weapon's name, `"none"` for
+/// an empty slot.
 pub fn get_weapon_slot_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let client = client_receiver(host, recv)?.index();
     let slot = slot_argument(cx, args)?;
@@ -781,19 +668,9 @@ pub fn get_weapon_slot_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args
     Ok(Value::String(cx.intern_exact(&name)))
 }
 
-/// `self setWeaponSlotWeapon(slot, name)` (player method 33, 0x43df4): the
-/// weapon given and put in the slot the caller names rather than the one its
-/// own file names. CoD1 gives no rounds: past `BG_GivePlayerWeapon` the
-/// method returns, so the clip and reserve stay what the weapon's clip and
-/// ammo indices held (empty after a spawn), and stock script sets both after
-/// it (coduo-diff.md 22.3, "Battle rank"). CoD2's gives its `startAmmo`.
-///
-/// `"none"` is not a weapon name but weapon index 0, which empties the slot:
-/// retail compares the argument against `"none"` ahead of its name lookup
-/// (0x43ebd), and stock script feeds `getWeaponSlotWeapon`'s own `"none"`
-/// straight back in: `sd.gsc`'s `spawnPlayer` re-gives the `pers["weapon2"]`
-/// `endRound` stashed, which is `"none"` for a player carrying one primary.
-/// Either way whatever stood in the slot is taken first (0x43f6b).
+/// `self setWeaponSlotWeapon(slot, name)` (0x43df4): the weapon into the named slot, without rounds
+/// on CoD1 (coduo-diff.md 22.3), with `startAmmo` on CoD2. `"none"` empties the slot; stock script
+/// passes `getWeaponSlotWeapon`'s own answer back in.
 pub fn set_weapon_slot_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let client = client_receiver(host, recv)?.index();
     let slot = slot_argument(cx, args)?;
@@ -824,10 +701,9 @@ pub fn set_weapon_slot_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args
     Ok(Value::Undefined)
 }
 
-/// CoD2's `PlayerCmd_SetWeaponSlotWeapon` (Mac 0x1c0a08) past the give:
-/// `startAmmo` less the reserve already held, through [`cod2_add_ammo`],
-/// the clip filled for a weapon not held before. A launcher with
-/// `startAmmo` 0 comes out empty and reloads (cod2-combat.md 9.7).
+/// CoD2's `PlayerCmd_SetWeaponSlotWeapon` (Mac 0x1c0a08) past the give: `startAmmo` less the
+/// reserve already held. A launcher with `startAmmo` 0 comes out empty and reloads (cod2-combat.md
+/// 9.7).
 fn cod2_start_ammo(
     host: &mut GameHost,
     client: usize,
@@ -847,10 +723,9 @@ fn cod2_start_ammo(
     }
 }
 
-/// CoD2's `Add_Ammo` (Mac 0x1b0e30): `add` rounds into the reserve; with
-/// `fill`, or for a `clipOnly` weapon, what the clip lacks moves out of the
-/// reserve (a `clipOnly` reserve then empties and its clip is capped at
-/// `clipSize`); the reserve is capped at `maxAmmo`.
+/// CoD2's `Add_Ammo` (Mac 0x1b0e30): `add` rounds into the reserve; with `fill`, or for a
+/// `clipOnly` weapon, what the clip lacks moves out of the reserve. The reserve is capped at
+/// `maxAmmo`.
 fn cod2_add_ammo(
     host: &mut GameHost,
     client: usize,
@@ -877,15 +752,9 @@ fn cod2_add_ammo(
     host.weapon_op(client, WeaponOp::SetAmmo(ai, r(ammo)));
 }
 
-/// `self setWeaponSlotAmmo(slot, rounds)` (player method 35, 0x44130): the
-/// reserve of whatever weapon occupies the slot. Ammo is indexed by the
-/// weapon's ammo *name*, not by the weapon, so two weapons sharing a name
-/// share the reserve (docs/protocol-1.1.md, "How `ammo[]` and `ammoclip[]`
-/// are indexed"). An empty slot names no weapon and so writes nothing. A
-/// clip-only weapon's reserve is its clip (0x4420f); the count is floored at
-/// 0 and capped at `BG_GetAmmoTypeMax` (0x44294), or the clip size on the
-/// clip-only arm, so `sd.gsc`'s 999 lands as the file's `maxAmmo`
-/// (object model doc, "The six slot accessors").
+/// `self setWeaponSlotAmmo(slot, rounds)` (0x44130; object model doc, "The six slot accessors"):
+/// the reserve, or the clip of a clip-only weapon, clamped to its maximum. Weapons that share an
+/// ammo name share the reserve.
 pub fn set_weapon_slot_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let (client, slot, rounds) = slot_and_rounds(host, cx, recv, args)?;
     let index = host.clients[client].weapons.slots[slot] as usize;
@@ -900,12 +769,8 @@ pub fn set_weapon_slot_ammo(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: 
     Ok(Value::Undefined)
 }
 
-/// `self setWeaponSlotClipAmmo(slot, rounds)` (player method 37, 0x443e4):
-/// the same for the clip, which has its own name table and its own index
-/// space. Floored at 0 (0x444d7) and capped at `BG_GetAmmoClipSize`
-/// (0x444ed): `sd.gsc` writes 999 and retail's capture reads the kar98k at
-/// 5, and a clip past its size never reads "not full", which is what
-/// refused every rifle reload under `sd`.
+/// `self setWeaponSlotClipAmmo(slot, rounds)` (0x443e4): the clip, clamped to `BG_GetAmmoClipSize`.
+/// Stock script writes 999, and a clip past its size would refuse every reload.
 pub fn set_weapon_slot_clip_ammo(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -944,11 +809,8 @@ fn slot_and_rounds(
     Ok((client, slot, rounds))
 }
 
-/// The slot-name argument the three slot builtins take, as its index in
-/// [`crate::weapons::SLOT_NAMES`]. `"none"` is index 0 and names no slot a
-/// weapon can stand in, so it is refused with every other unknown name, the
-/// way retail's `Unknown weaponslot name %s` is (object model doc, section
-/// 20).
+/// The slot-name argument as its index in [`crate::weapons::SLOT_NAMES`]. `"none"`, index 0, is
+/// refused like an unknown name (object model doc 20).
 fn slot_argument(cx: &Cx, args: &[Value]) -> Result<usize, ErrorKind> {
     let Some(Value::String(name)) = args.first() else {
         return Err(ErrorKind::BadType("that builtin takes a weapon slot name"));
@@ -961,12 +823,9 @@ fn slot_argument(cx: &Cx, args: &[Value]) -> Result<usize, ErrorKind> {
         .ok_or(ErrorKind::BadType("no such weapon slot"))
 }
 
-/// `positionWouldTelefrag(origin)` (free function 96, 0x5a834): the player
-/// bounding box at `origin` against the area tree, mask 0x2000000, and 1 for
-/// the first entity it lists that is a client with `pm_type` below 6
-/// (0x5a8f4..0x5a8fc). The tree holds a client's link as its last cmd, spawn
-/// or `setOrigin` made it; a spectator and a dead player are not in it with
-/// that contents bit (object model doc 20, combat doc 14.7).
+/// `positionWouldTelefrag(origin)` (0x5a834; object model doc 20): the player box at `origin`
+/// against the area tree's client links, not the `origin` fields. A spectator and a dead player are
+/// not in it (combat doc 14.7).
 pub fn position_would_telefrag(
     host: &mut GameHost,
     _cx: &mut Cx,
@@ -1004,10 +863,8 @@ pub fn position_would_telefrag(
     Ok(Value::Int(hit.into()))
 }
 
-/// `self setViewmodel(name)` (player method 17, 0x4512c): the name becomes a
-/// model configstring index through `G_ModelIndex` and is kept on the
-/// `gclient_t`, from where `ClientEndFrame` copies it into
-/// `ps.viewmodelIndex`. Object model doc, section 20.
+/// `self setViewmodel(name)` (0x4512c; object model doc 20): kept as a model configstring index,
+/// from where `ClientEndFrame` copies it into `ps.viewmodelIndex`.
 pub fn set_view_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(Value::String(name)) = args.first() else {
@@ -1029,13 +886,9 @@ pub fn set_view_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Valu
     Ok(Value::Undefined)
 }
 
-/// `self shellShock(name, duration)` (entity method 28, 0x5bb44): the
-/// 1-based slot of `name` among the 15 shellshock configstrings, the level
-/// time and the duration in ms go into `ps.shellshockIndex`, `Time` and
-/// `Duration` (gclient +0x3dc..+0x3e4). The scan is `strcasecmp` over every
-/// slot, empty ones too, and has no `level.initializing` gate: a name not
-/// there is an error at any time (docs/research/cod11-gsc-language.md 9,
-/// "Indexing past the first wait").
+/// `self shellShock(name, duration)` (0x5bb44; language doc 9): the 1-based slot of `name` among
+/// the shellshock configstrings. An unknown name is an error at any time: the scan has no
+/// `level.initializing` gate.
 pub fn shell_shock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let [Value::String(a), duration] = args else {
@@ -1085,10 +938,8 @@ pub fn stop_shell_shock(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[V
     Ok(Value::Undefined)
 }
 
-/// `self getViewmodel()` (player method 18, 0x451b4): the stored index back
-/// through `G_ModelName`, so what comes out is the configstring's text, not
-/// whatever string was passed in. A client with no viewmodel yet reads as the
-/// empty string; retail's `G_ModelName(0)` is unmeasured.
+/// `self getViewmodel()` (0x451b4): the configstring's text. Without a viewmodel it is empty;
+/// retail's `G_ModelName(0)` is not measured.
 pub fn get_view_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let name = match host.clients[slot].viewmodel {
@@ -1104,8 +955,7 @@ mod tests {
     use super::*;
     use crate::game::commands::one;
 
-    /// The slot setters clamp the script's int as an int: 40000 is the
-    /// cap, not a 16-bit -25536 floored to 0 (BUG-113).
+    /// 40000 clamps as an int; as 16 bits it would be -25536 and floor to 0.
     #[test]
     fn a_round_count_past_i16_clamps_to_the_cap() {
         assert_eq!(clamp_rounds(40000, 999), 999);
@@ -1120,9 +970,6 @@ mod tests {
     use crate::game::testing::fixture;
     use vcod_gsc::EntId;
 
-    /// A builtin's ammo op lands on the host's mirror at once, so a pickup
-    /// or a `dropItem` later in the same frame reads it; the sim still gets
-    /// the op to apply after the frame.
     #[test]
     fn a_weapon_op_updates_the_ammo_mirror_in_the_same_frame() {
         use crate::game::host::AmmoArrays;
@@ -1141,10 +988,7 @@ mod tests {
         host.set_field(cx, id, field, Value::Vector(at)).unwrap();
     }
 
-    /// A player's `angles` are his `r.currentAngles`, the turn a trace or a
-    /// tag poses his body in, pitch and roll too: a script write
-    /// (`Scr_SetAngles` 0x5c660 into `G_SetAngle`) and `setPlayerAngles`
-    /// move it (cod11-combat.md 3.7).
+    /// Retail: `Scr_SetAngles` (0x5c660) into `G_SetAngle` (combat doc 3.7).
     #[test]
     fn a_players_angles_are_the_turn_his_body_is_posed_in() {
         let (mut vm, mut host) = fixture();
@@ -1164,11 +1008,6 @@ mod tests {
         });
     }
 
-    /// `setViewmodel` stores a model configstring index, not the name: the
-    /// first allocation lands in `CsRange::Model`'s first slot, which is
-    /// index 1, and `getViewmodel` reads the configstring's text back rather
-    /// than echoing what was passed in. `ps.viewmodelIndex` is that index
-    /// (object model doc, section 20).
     #[test]
     fn set_viewmodel_stores_a_model_index_and_reads_the_name_back() {
         let (mut vm, mut host) = fixture();
@@ -1188,11 +1027,7 @@ mod tests {
         });
     }
 
-    /// `shellshock` finds the name in any case and writes the 1-based slot,
-    /// the level time and the rounded milliseconds; `""` matches the first
-    /// empty slot, past 60 s and below 0 are the duration error, a name not
-    /// precached is the error at any time, and `stopShellShock` zeroes all
-    /// three (docs/research/cod11-gsc-language.md 9).
+    /// Language doc 9.
     #[test]
     fn shellshock_writes_the_three_fields_and_refuses_as_retail() {
         let (mut vm, mut host) = fixture();
@@ -1234,8 +1069,6 @@ mod tests {
         });
     }
 
-    /// Retail keeps both under the player method table, so an entity with no
-    /// `gclient_t` raises rather than growing a viewmodel of its own.
     #[test]
     fn set_viewmodel_refuses_a_non_client() {
         let (mut vm, mut host) = fixture();
@@ -1248,8 +1081,6 @@ mod tests {
         });
     }
 
-    /// `isOnGround` answers the host's mirror of `ps.on_ground`, and refuses
-    /// a receiver with no `gclient_t` the way every other client builtin does.
     #[test]
     fn is_on_ground_reads_the_host_mirror_and_refuses_a_non_client() {
         let (mut vm, mut host) = fixture();
@@ -1273,9 +1104,6 @@ mod tests {
         });
     }
 
-    /// `isLookingAt` answers the host's mirror of the last aim trace against
-    /// the entity asked about, 0 for any other argument, and refuses a
-    /// receiver with no `gclient_t`.
     #[test]
     fn is_looking_at_reads_the_host_mirror_of_the_aim_trace() {
         let (mut vm, mut host) = fixture();
@@ -1299,26 +1127,7 @@ mod tests {
         });
     }
 
-    /// A spawn origin overlapping a live player is refused; one clear of every
-    /// player is allowed. The stage gate has a single client and can never tell
-    /// these apart, which is why this test exists rather than relying on it.
-    ///
-    /// The receiver `b` deliberately stands 512 units away from every origin
-    /// asked about, and the player that occupies them is `a`. An
-    /// implementation that consulted only the receiver would answer 0 to all
-    /// four questions and fail here; one that walks every client answers the
-    /// first two 1 and the last two 0. Putting both players on the same spot
-    /// would let receiver-only pass, which is the whole failure mode this test
-    /// exists to catch.
-    ///
-    /// The two near cases pin the box rather than just its existence: the
-    /// player box is 30 units across and 70 tall (`pmove::HALF_WIDTH`,
-    /// `Stance::height`) and the link grows it a unit, so two boxes 31 apart
-    /// on one axis still touch and two 40 apart do not.
-    ///
-    /// The answer comes off the tree's links, not the entities' `origin`
-    /// fields: a client set down without a link is not there, and one whose
-    /// `pm_type` reads 6 or more is skipped (0x6a89f).
+    /// The link decides, not the `origin` field; boxes 31 apart touch, 40 apart do not.
     #[test]
     fn a_spawn_point_inside_another_player_would_telefrag() {
         let (mut vm, mut host) = fixture();
@@ -1349,9 +1158,7 @@ mod tests {
         });
     }
 
-    /// Only a client counts. A map entity sitting on the spawn point is not a
-    /// player, so it must not refuse it: retail's test is `ent->client`
-    /// non-null, not "something is there".
+    /// Retail tests `ent->client`.
     #[test]
     fn a_map_entity_on_the_spot_does_not_telefrag() {
         let (mut vm, mut host) = fixture();
@@ -1366,10 +1173,7 @@ mod tests {
         });
     }
 
-    /// The three weapon builtins, in the order `spawnPlayer` calls them, and
-    /// the wire words they leave behind. `setSpawnWeapon` only takes a weapon
-    /// the player already holds, which is retail's `COM_BitCheck` guard, so
-    /// asking for one that was never given leaves `ps.weapon` where it was.
+    /// `setSpawnWeapon` takes only a held weapon, retail's `COM_BitCheck` guard.
     #[test]
     fn the_spawn_loadout_builds_the_captured_weapon_words() {
         let (mut vm, mut host) = fixture();
@@ -1398,10 +1202,7 @@ mod tests {
         });
     }
 
-    /// The two wire formats, against the verbatim capture in
-    /// `docs/research/cod11-hud-protocol.md` section 0.1: the cvar value is
-    /// quoted and its name is not, and the menu travels as its
-    /// configstring slot rather than by name.
+    /// The lines captured in cod11-hud-protocol.md 0.1.
     #[test]
     fn the_join_commands_render_the_way_retail_sent_them() {
         let (mut vm, mut host) = fixture();
@@ -1444,8 +1245,7 @@ mod tests {
         });
     }
 
-    /// `openMenuNoMouse` sends the slot with a third argument, `t %i 1`
-    /// (0x454b4), which the cgame reads as the no-mouse popup.
+    /// `t %i 1` (0x454b4).
     #[test]
     fn open_menu_no_mouse_sends_the_slot_and_a_one() {
         let (mut vm, mut host) = fixture();
@@ -1461,11 +1261,7 @@ mod tests {
         });
     }
 
-    /// A localized value takes its substitution arguments with it, which is
-    /// what names the winner in the map-end banner: retail's capture reads
-    /// `v cg_objectiveText "MPSCRIPT_WINS\x15vcod^7"` for
-    /// `setClientCvar("cg_objectiveText", &"MPSCRIPT_WINS", playername)`
-    /// (`tests/fixtures/netchan/mp_carentan-dm-mapchange.txt`).
+    /// From `tests/fixtures/netchan/mp_carentan-dm-mapchange.txt`.
     #[test]
     fn a_localized_value_carries_its_substitution_arguments() {
         let (mut vm, mut host) = fixture();
@@ -1490,11 +1286,7 @@ mod tests {
         });
     }
 
-    /// The value is the only quoted argument on the line, so a `"` inside it
-    /// would close the argument where it stands and leave the rest of the
-    /// value as trailing tokens. Retail rewrites each one to `'` (0x447b2);
-    /// this is the one behaviour of `setClientCvar` no capture shows, since
-    /// no stock call passes a quote.
+    /// 0x447b2; no capture shows it, since no stock call passes a quote.
     #[test]
     fn a_quote_in_a_cvar_value_cannot_close_its_own_argument() {
         let (mut vm, mut host) = fixture();
@@ -1510,9 +1302,7 @@ mod tests {
         });
     }
 
-    /// A menu nobody precached has no slot to send, which is retail's
-    /// `Menu '%s' was not precached` script error (0x5c78b), and a
-    /// non-client entity is not addressable at all.
+    /// Retail's `Menu '%s' was not precached`.
     #[test]
     fn an_unprecached_menu_and_a_non_client_receiver_are_errors() {
         let (mut vm, mut host) = fixture();
@@ -1530,9 +1320,6 @@ mod tests {
         });
     }
 
-    /// The weapon name comes out of the host's own `HostClient::weapons`, and a
-    /// slot holding nothing reads `"none"`, which is what a player on a
-    /// ladder reports, the holster having written 0 into `ps.weapon`.
     #[test]
     fn getcurrentweapon_names_what_the_client_holds() {
         let (mut vm, mut host) = fixture();
@@ -1552,9 +1339,7 @@ mod tests {
         });
     }
 
-    /// `closeMenu` queues the bare `u` the retail builtin sends (`.so`
-    /// 0x45574, format string 0x73204), and refuses a receiver with no
-    /// `gclient_t` the way every other player method here does.
+    /// Format string 0x73204.
     #[test]
     fn closemenu_queues_the_bare_u_command() {
         let (mut vm, mut host) = fixture();
@@ -1567,10 +1352,6 @@ mod tests {
         });
     }
 
-    /// `Drop_Weapon` through `LaunchItem`: the carbine leaves the player's
-    /// hands with its rounds, in the air with no ground yet, names its
-    /// dropper in `clientNum` for 1000 ms, takes a ring slot, and comes back
-    /// as the builtin's return value.
     #[test]
     fn dropitem_drops_the_weapon_with_its_rounds_and_the_owner_lockout() {
         let (mut vm, mut host) = fixture();
@@ -1618,8 +1399,6 @@ mod tests {
         assert_eq!(host.ents.get(id).unwrap().item.unwrap().owner, None);
     }
 
-    /// `Drop_Weapon` on a weapon the player does not hold: no item, no ammo
-    /// op, and the player's weapons as they were.
     #[test]
     fn dropitem_of_a_weapon_not_held_drops_nothing() {
         let (mut vm, mut host) = fixture();
@@ -1640,8 +1419,6 @@ mod tests {
         assert_eq!(host.clients[0].weapons, held);
     }
 
-    /// A `bg_itemlist` row that is no weapon goes to `Drop_Item`: launched
-    /// with nothing taken off the player and no spin.
     #[test]
     fn dropitem_of_health_launches_it_without_a_spin() {
         let (mut vm, mut host) = fixture();
@@ -1666,8 +1443,6 @@ mod tests {
         assert_eq!(host.clients[0].weapons, held);
     }
 
-    /// `"none"` is what `getCurrentWeapon` reports for a holstered player,
-    /// and it drops nothing at all: no entity, no ammo op, no error.
     #[test]
     fn dropitem_none_drops_nothing_and_does_not_raise() {
         let (mut vm, mut host) = fixture();
@@ -1683,11 +1458,8 @@ mod tests {
         });
     }
 
-    /// Why that no-op matters: stock `dm.gsc:531` is
-    /// `self dropItem(self getcurrentweapon());` with no guard, so a player
-    /// killed while holstered hands `"none"` in. Raising there killed the
-    /// callback thread before its `cloneplayer`, `wait` and `respawn()`, and
-    /// the player stayed dead for the rest of the map.
+    /// Stock `dm.gsc` runs `self dropItem(self getcurrentweapon());` with no guard; an error there
+    /// kills the thread before its `respawn()`.
     #[test]
     fn a_killed_callback_that_drops_none_runs_past_it() {
         use crate::game::combat::Hit;
@@ -1735,9 +1507,6 @@ mod tests {
         assert_eq!(rt.client_field(0, "buried").as_deref(), Some("yes"));
     }
 
-    /// `cloneplayer` copies the mirror `Server::replay_moves` wrote into the
-    /// body queue's next slot. A client with no mirror (connected but never
-    /// in the world) clones nothing.
     #[test]
     fn cloneplayer_pushes_the_mirrored_state_into_the_body_queue() {
         let p = &vcod_common::net::protocol::PROTOCOL_V1;
@@ -1776,8 +1545,7 @@ mod tests {
         });
     }
 
-    /// The corpse of each CoD1 game is in that game's own field table, 60
-    /// entity fields on UO and 59 before it.
+    /// 60 entity fields on UO, 59 before it.
     #[test]
     fn cloneplayer_builds_the_corpse_in_the_host_s_field_table() {
         use crate::game::profile;
@@ -1799,10 +1567,7 @@ mod tests {
         }
     }
 
-    /// A host with the shipped weapon files mounted: the slot builtins
-    /// resolve a slot to the weapon standing in it, and the ops they push
-    /// carry the ammo and clip indexes the table hands out. `None` without
-    /// the paks, where no weapon file fills a slot at all.
+    /// A host with the shipped weapon files mounted, `None` without the paks.
     fn armed_fixture() -> Option<(vcod_gsc::Vm, GameHost)> {
         let fs = std::rc::Rc::new(vcod_common::testing::game_fs()?);
         let (vm, mut host) = fixture();
@@ -1811,10 +1576,6 @@ mod tests {
         Some((vm, host))
     }
 
-    /// `BG_GivePlayerWeapon` registers what it gives: past
-    /// `level.initializing` a weapon nobody precached is `RegisterItem`'s
-    /// script error and is not given, while one already registered (or
-    /// already held) goes through.
     #[test]
     fn giving_an_unregistered_weapon_past_initialization_is_an_error() {
         let (mut vm, mut host) = fixture();
@@ -1842,9 +1603,6 @@ mod tests {
         });
     }
 
-    /// `BG_GivePlayerWeapon` returns before its `RegisterItem` for a turret
-    /// class weapon: past `level.initializing` an unprecached
-    /// `mg42_bipod_stand_mp` is no error, and nothing is held.
     #[test]
     fn a_turret_class_weapon_is_never_given() {
         let Some((mut vm, mut host)) = armed_fixture() else {
@@ -1889,11 +1647,6 @@ mod tests {
         sim
     }
 
-    /// The four slot builtins against the stock loadout: a slot names the
-    /// weapon whose file put it there, an empty one names `"none"`, and the
-    /// two setters address that weapon's own ammo and clip index rather than
-    /// its weapon number. A name the slot table does not have is an error,
-    /// the way retail's `Unknown weaponslot name %s` is.
     #[test]
     fn the_slot_builtins_read_and_load_the_weapon_in_a_slot() {
         let Some((mut vm, mut host)) = armed_fixture() else {
@@ -1941,11 +1694,6 @@ mod tests {
         });
     }
 
-    /// `setWeaponSlotWeapon` is what precedes both setters in stock script
-    /// (`sd.gsc` 540-543): it gives the weapon and puts it in the named slot,
-    /// so the `switchToWeapon` on the line after it has something to switch
-    /// to. It gives no rounds: retail's method ends at `BG_GivePlayerWeapon`
-    /// (UO's rank-3 binoculars come out 0:0, coduo-diff.md 22).
     #[test]
     fn setweaponslotweapon_gives_the_weapon_without_rounds() {
         let Some((mut vm, mut host)) = armed_fixture() else {
@@ -1984,11 +1732,7 @@ mod tests {
         assert_eq!(host.client_weapon_ops, vec![]);
     }
 
-    /// `"none"` is weapon index 0, not an unknown weapon: the slot empties
-    /// and whatever stood in it is dropped. `sd.gsc`'s `spawnPlayer` re-gives
-    /// the `pers["weapon2"]` `endRound` stashed, which reads `"none"` for a
-    /// player carrying one primary, and an error there kills the whole spawn
-    /// (object model doc, section 20).
+    /// `sd.gsc`'s `spawnPlayer` passes a stashed `"none"` for a player with one primary.
     #[test]
     fn setweaponslotweapon_takes_the_slot_and_none_leaves_it_empty() {
         let Some((mut vm, mut host)) = armed_fixture() else {
@@ -2015,9 +1759,6 @@ mod tests {
         });
     }
 
-    /// `takeAllWeapons` empties the host's copy, which is what the mirror
-    /// puts in `ps.weapons` and `ps.weaponslots` the next frame, and pushes
-    /// the op that empties the sim's ammo and clip arrays.
     #[test]
     fn takeallweapons_empties_the_host_copy_and_the_sims_arrays() {
         let Some((mut vm, mut host)) = armed_fixture() else {
@@ -2046,11 +1787,7 @@ mod tests {
         assert_eq!(sim.ps.ammoclip, [0; vcod_common::pmove::weapon::NUM_AMMO]);
     }
 
-    /// `switchToWeapon` sends the client `a <colt>` and queues nothing for
-    /// the sim: the cmds that then name the colt put the carbine away and
-    /// raise the colt, `ps.weapon` reading it only from the raise on. The
-    /// host's own copy is left alone: the mirror would otherwise force the
-    /// target weapon in ahead of the putaway.
+    /// The host's own copy stays: the mirror would force the target weapon in ahead of the putaway.
     #[test]
     fn switchtoweapon_goes_through_the_putaway_and_the_raise() {
         use vcod_common::pmove::weapon::{EV_PUTAWAY_WEAPON, EV_RAISE_WEAPON};
@@ -2108,10 +1845,7 @@ mod tests {
         assert_eq!(sim.ps.weapon, colt as u8);
     }
 
-    /// `setPlayerAngles` reaches the sim as a queued op (the one `Server`
-    /// applies with `ClientSim::set_view_angle`), and the script's own
-    /// `angles` moves at once, as `SetClientViewAngle` writes
-    /// `r.currentAngles` (0x4209f).
+    /// `SetClientViewAngle` writes `r.currentAngles` (0x4209f).
     #[test]
     fn setplayerangles_queues_the_view_for_the_sim() {
         use crate::game::host::ClientEvent;
@@ -2154,9 +1888,7 @@ mod tests {
         assert_eq!(sim.view_angles(), [10.0, 90.0, 0.0]);
     }
 
-    /// On a prone player `SetClientViewAngle` stores the angles its prone
-    /// arm held, not the script's, in `r.currentAngles` (1.1 0x4209f), so
-    /// the thread reads them back held; the sim holds its view the same.
+    /// 1.1 0x4209f.
     #[test]
     fn setplayerangles_on_a_prone_player_reads_back_held() {
         use crate::game::host::ClientEvent;
@@ -2204,11 +1936,7 @@ mod tests {
         assert_eq!(sim.view_angles(), held);
     }
 
-    /// `SetClientViewAngle` reads the live playerstate's prone flag and
-    /// cone (1.1 0x41e30), so a `spawn` earlier in the same thread, whose
-    /// `ClientSpawn` stands the body up, leaves the next `setPlayerAngles`
-    /// unheld. `spawn` is the only builtin that moves the cone, and it
-    /// rewrites the host's mirror from its own think.
+    /// `SetClientViewAngle` reads the live prone flag and cone (1.1 0x41e30).
     #[test]
     fn setplayerangles_after_a_spawn_in_the_same_thread_reads_the_new_stance() {
         use crate::game::host::ClientEvent;
@@ -2244,8 +1972,6 @@ mod tests {
         assert!((read("pitch") - 60.0).abs() < 1e-3);
     }
 
-    /// `freezeControls` checks its receiver, reads its bool and stores it
-    /// where nothing reads it, so a frozen player moves on.
     #[test]
     fn freezecontrols_takes_a_bool_and_freezes_nothing() {
         use crate::game::host::ClientEvent;
@@ -2272,8 +1998,6 @@ mod tests {
         assert!(rt.host.client_sim_ops.is_empty());
     }
 
-    /// 1.5's `allowSpectateTeam` sets a refused team's bit and clears an
-    /// allowed one's, `G_ClientCanSpectateTeam`'s `1 << team` layout.
     #[test]
     fn allow_spectate_team_keeps_the_refused_bits() {
         let (mut vm, mut host) = fixture();
@@ -2294,8 +2018,6 @@ mod tests {
         });
     }
 
-    /// `getGuid` is the authorize server's guid, 0 with none; the autodemo
-    /// trio sends its command and returns 1 only under its cvar.
     #[test]
     fn the_15_client_builtins() {
         let (mut vm, mut host) = fixture();

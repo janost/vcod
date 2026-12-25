@@ -8,8 +8,7 @@ use vcod_common::game::Game;
 use vcod_common::text::cmd_tokenize;
 use vcod_gsc::Cx;
 
-/// The modes `G_Say` takes as its third argument. `Squad` is 1.5's
-/// `say_squad`.
+/// The modes `G_Say` takes; `Squad` is 1.5's `say_squad`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SayMode {
     All,
@@ -74,9 +73,8 @@ impl GameHost {
             m => m,
         };
         let name = clean_name(self.client_name(speaker));
-        // CoD4's `G_Say` (0x80ae962) logs a plain or team line before it
-        // sends anything (`say;` 0x821957d, `sayteam;` 0x821958e); a tell
-        // writes none (VERIFIED live, games_mp.log).
+        // CoD4's `G_Say` (0x80ae962) logs a plain or team line before it sends anything; a tell
+        // writes none.
         let word = match mode {
             SayMode::All => "say",
             SayMode::Team => "sayteam",
@@ -96,16 +94,13 @@ impl GameHost {
             // with the cleaned name (cod11-chat.md).
             self.log_printf(format!("{word}: {name}: {logged}\n"));
         } else {
-            // 1.5's, UO's and CoD2 1.3's `%s;%d;%d;%s;%s` (cod2_lnxded
-            // 0x110f1e): the GUID, 0 with no authorize, the slot, the
-            // cleaned name, the text (cod11-map-cycle.md 9).
+            // The GUID, 0 with no authorize, the slot, the cleaned name, the text (map-cycle doc 9;
+            // cod2_lnxded 0x110f1e).
             self.log_printf(format!("{word};0;{speaker};{name};{logged}\n"));
         }
         let speaker_playing = self.playing(cx, speaker);
-        // CoD4 colours the name by the recipient's side instead: `^8` on the
-        // speaker's team, `^9` off it (the walk capture's teammate reads
-        // `^8walker`, the spectator `^9walker`, VERIFIED live); the line is
-        // built with `^8` and recoloured per recipient below.
+        // CoD4 colours the name by the recipient's side: `^8` on the speaker's team, `^9` off it,
+        // recoloured per recipient below.
         let cod4 = self.profile.game == vcod_common::game::Game::Cod4;
         let status = if team == "spectator" {
             "\u{15}(\u{14}GAME_SPECTATOR\u{15})".to_string()
@@ -240,10 +235,8 @@ pub(crate) fn clean_name(name: &str) -> String {
     out
 }
 
-/// A client command's arguments joined the way `Cmd_Say_f` (0x47050) joins
-/// `argv[1..]`: tokenized, one space between, capped at 0x3fe bytes. `None`
-/// with no argument at all, which `Cmd_Say_f` ignores; `say ""` says nothing
-/// out loud but still goes out.
+/// A client command's arguments joined as `Cmd_Say_f` (0x47050) joins `argv[1..]`, capped at 0x3fe
+/// bytes. `None` with no argument at all; `say ""` still goes out.
 pub fn concat_args(game: Game, args: &str) -> Option<String> {
     let tokens = cmd_tokenize(game, args);
     if tokens.is_empty() {
@@ -306,7 +299,7 @@ mod tests {
         vm.with_cx(|cx| host.say(cx, slot, None, mode, text));
     }
 
-    /// The lines the retail captures in docs/research/cod11-chat.md hold.
+    /// cod11-chat.md.
     #[test]
     fn a_say_reaches_everyone_and_a_team_say_its_side() {
         let mut vm = vcod_gsc::Vm::new();
@@ -325,7 +318,6 @@ mod tests {
         );
     }
 
-    /// Retail keeps 149 bytes of a line, one a letter in any code page.
     #[test]
     fn a_say_keeps_149_letters_whatever_they_are() {
         let mut vm = vcod_gsc::Vm::new();
@@ -363,9 +355,7 @@ mod tests {
         );
     }
 
-    /// `G_Say`'s log line: 1.1's `say: %s: %s` and `sayteam: %s: %s` with
-    /// the cleaned name (the retail 1.1d run, cod11-map-cycle.md 9); 1.5's
-    /// `say;%d;%d;%s;%s` with GUID 0 and the slot; a tell writes none here.
+    /// The retail 1.1d run (map-cycle doc 9).
     #[test]
     fn a_say_logs_the_patch_s_line() {
         let mut vm = vcod_gsc::Vm::new();
@@ -389,8 +379,6 @@ mod tests {
         );
     }
 
-    /// A quoted say keeps its control bytes in the chat line but writes one
-    /// log record: LF, CR and ESC are spaces there.
     #[test]
     fn a_quoted_say_with_lf_cr_and_esc_logs_one_line() {
         let mut vm = vcod_gsc::Vm::new();
@@ -414,9 +402,7 @@ mod tests {
         }
     }
 
-    /// 1.5b's line for a playing axis speaker, from the live capture
-    /// (cod15-protocol-diff.md, section 13): the side's colour ahead of the
-    /// name.
+    /// From the live capture (cod15-protocol-diff.md 13).
     #[test]
     fn a_15_say_colours_the_side() {
         let mut vm = vcod_gsc::Vm::new();
@@ -435,10 +421,8 @@ mod tests {
         assert_eq!(std::mem::take(&mut host.client_commands), [(one(1), team)]);
     }
 
-    /// A speaker in a squad (`sessionsquad`, 1.5b 0x3b515) says to his
-    /// squad on his side only, as an `h` line with the squad after the side
-    /// (`G_Say` 0x42dc9, format 0x787d0; `InSameSquad` 0x69987). On 1.1 the
-    /// field is a plain script variable.
+    /// 1.5b `sessionsquad` 0x3b515, `G_Say` 0x42dc9, `InSameSquad` 0x69987. On 1.1 the field is a
+    /// plain script variable.
     #[test]
     fn a_15_squad_say_reaches_the_squad_on_the_side() {
         let mut vm = vcod_gsc::Vm::new();
@@ -476,8 +460,6 @@ mod tests {
         });
     }
 
-    /// 1.5 reads death off the session state, and `g_deadChat` lets the dead
-    /// reach the living.
     #[test]
     fn a_15_dead_speaker_and_dead_chat() {
         let mut vm = vcod_gsc::Vm::new();
@@ -508,8 +490,7 @@ mod tests {
         assert_eq!(host.client_commands.len(), 1);
     }
 
-    /// What retail 1.1d, 1.5b and UO 1.51b put on the chat line for a
-    /// client's `say` (cod11-chat.md, section 1).
+    /// cod11-chat.md 1.
     #[test]
     fn say_text_loses_comments_as_retail_did() {
         let cases = [

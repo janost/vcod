@@ -220,8 +220,7 @@ fn a_server_without_downloads_refuses_with_retails_key() {
     assert!(!home.path().join("mods/test/z_test.iwd").exists());
 }
 
-/// An `.iwd` that is no zip is left out of the pure lists; the level still
-/// loads.
+/// The level still loads.
 #[test]
 fn an_unreadable_iwd_is_left_out_of_the_pure_lists() {
     let main = tempfile::tempdir().unwrap();

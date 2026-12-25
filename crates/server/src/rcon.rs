@@ -26,10 +26,9 @@ const MAX_LINE: usize = 0x400;
 pub const NO_PASSWORD: &str = "No rconpassword set on the server.\n";
 pub const BAD_PASSWORD: &str = "Bad rconpassword.\n";
 
-/// CoD2 1.3's and CoD4 1.7's refusals (`cod2_lnxded` 0x8097188,
-/// `cod4_lnxded` 0x8232838, 0x8232878, 0x82327ee): the server's password is
-/// `rcon_password`, and the client logs in (cod2-protocol.md 1.6,
-/// cod4-handshake.md 14.2).
+/// CoD2's and CoD4's refusals (`cod2_lnxded` 0x8097188, `cod4_lnxded`
+/// 0x8232838, 0x8232878, 0x82327ee; cod2-protocol.md 1.6, cod4-handshake.md
+/// 14.2).
 pub const LOGIN_NO_PASSWORD: &str =
     "The server must set 'rcon_password' for clients to use 'rcon'.\n";
 pub const LOGIN_NOT_LOGGED_IN: &str =

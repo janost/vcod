@@ -1,10 +1,6 @@
-//! A CoD2 player's HUD: the stock `ui_mp/hud.menu` owner draws the 1.3
-//! cgame paints for a playing client (`CG_OwnerDraw`, Mac 0x18cc30), the
-//! crosshair (`CG_DrawCrosshair`, Mac 0x1d0784) with a scope's overlay
-//! (`CG_DrawWeapReticle`), and the red damage flash and damage direction
-//! icons (`CG_Draw2D`, Mac 0x1d114a). Each item's rect, alignment, colour,
-//! text scale and background come from the menu; what an owner draw reads
-//! is the newest playerstate. docs/research/cod2-hud.md has the facts.
+//! A CoD2 player's HUD (docs/research/cod2-hud.md): the stock `ui_mp/hud.menu` owner draws
+//! (`CG_OwnerDraw`, Mac 0x18cc30), the crosshair (`CG_DrawCrosshair`, Mac 0x1d0784) and the damage
+//! flash and direction icons (`CG_Draw2D`, Mac 0x1d114a).
 
 use std::sync::Arc;
 use vcod_common::fguard;
@@ -60,8 +56,7 @@ mod od {
     pub const TALKER4: i32 = 270;
 }
 
-/// What voice chat shows this frame (`crate::voice`, cod2-voice.md 5): the
-/// local talk icon, the talking clients by number, the muted ones as bits.
+/// cod2-voice.md 5: the local talk icon, the talking clients by number, the muted ones as bits.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct VoiceShown {
     /// `UI_AMITALKING`'s test ([`crate::voice::cod2_own_talking`]).
@@ -73,8 +68,7 @@ pub struct VoiceShown {
 }
 
 impl VoiceShown {
-    /// The scoreboard's voice icon for `client` (`CG_DrawClientScore`, Mac
-    /// 0x1c51b2): `voice_off` muted, else `voice_on` talking, else none.
+    /// `CG_DrawClientScore` (Mac 0x1c51b2): `voice_off` muted, else `voice_on` talking.
     pub fn board_icon(&self, client: u32) -> Option<&'static str> {
         if client < 64 && self.muted >> client & 1 != 0 {
             Some("voice_off")
@@ -102,17 +96,14 @@ const OBJST_CURRENT: u32 = 4;
 const ENTITYNUM_NONE: i32 = 0x3ff;
 /// Configstring 11, the map's `northyaw` (`CG_NorthDirectionChanged`).
 const CS_NORTH_YAW: usize = 11;
-/// `cg_hudCompassSize`, `cg_hudCompassMaxRange`, `cg_hudCompassMinRange`,
-/// `cg_hudCompassMinRadius`, `cg_hudObjectiveMaxRange`,
-/// `cg_hudObjectiveMinAlpha` at their defaults.
+/// The compass and objective cvars at their defaults.
 const COMPASS_SIZE: f32 = 1.0;
 const COMPASS_MAX_RANGE: f32 = 1500.0;
 const COMPASS_MIN_RANGE: f32 = 0.0;
 const COMPASS_MIN_RADIUS: f32 = 0.0;
 const OBJECTIVE_MAX_RANGE: f32 = 2048.0;
 const OBJECTIVE_MIN_ALPHA: f32 = 1.0;
-/// The compass pointers' radius at full range, grid units
-/// (`CG_ApplyCompassPointerRadiusScale`'s 43.75).
+/// At full range, grid units (`CG_ApplyCompassPointerRadiusScale`'s 43.75).
 const COMPASS_RADIUS: f32 = 43.75;
 /// `hud_fade_stance`: the stance icon goes 1.7 s after a stance change.
 const STANCE_SHOW_MS: i32 = 1700;
@@ -145,8 +136,8 @@ const PULSE_END_MS: i32 = 700;
 /// `pulseMags`, one per pulse of the overlay.
 const PULSE_MAGS: [f32; 4] = [1.0, 0.8, 0.6, 0.3];
 
-/// One `hud.menu` owner draw item, its rect already offset by its menu's
-/// and its alignment the menu's when it gives none.
+/// One owner draw item, its rect already offset by its menu's and its alignment the menu's when it
+/// gives none.
 #[derive(Clone, Debug, PartialEq)]
 struct Item {
     ownerdraw: i32,
@@ -188,8 +179,7 @@ fn load_items(fs: &dyn AssetSource) -> Vec<Item> {
         .collect()
 }
 
-/// What the HUD reads of one weapon: its file and the level's ammo and clip
-/// slots (`BG_SetupAmmoIndexes`, Mac 0x7a4e4; `BG_SetupClipIndexes`).
+/// `BG_SetupAmmoIndexes` (Mac 0x7a4e4) and `BG_SetupClipIndexes` give the slots.
 struct Weap {
     def: WeaponDef,
     params: WeaponParams,
@@ -322,8 +312,8 @@ fn vectoyaw(x: f32, y: f32) -> f32 {
     }
 }
 
-/// `CG_PulseLowHealthOverlay` (Mac 0x18b2ae)'s state: the overlay pulses
-/// four times after the health drops under `hud_healthOverlay_pulseStart`.
+/// `CG_PulseLowHealthOverlay` (Mac 0x18b2ae): four pulses after the health drops under
+/// `hud_healthOverlay_pulseStart`.
 #[derive(Default)]
 struct Pulse {
     last_frac: f32,
@@ -338,9 +328,8 @@ struct Pulse {
 }
 
 impl Pulse {
-    /// `CG_ResetLowHealthOverlay` (Mac 0x18a650), from `CG_Respawn`: no
-    /// pulse running, the end phase's alpha (`hud_healthOverlay_phaseEnd_
-    /// toAlpha` 0) held, and the health read as full.
+    /// `CG_ResetLowHealthOverlay` (Mac 0x18a650), from `CG_Respawn`: the end phase's alpha
+    /// (`hud_healthOverlay_phaseEnd_toAlpha` 0) held, the health read as full.
     fn reset(&mut self) {
         self.active = false;
         self.alpha_to = 0.0;
@@ -397,7 +386,7 @@ impl Pulse {
         }
     }
 
-    /// The overlay's alpha at `now` (`CG_OwnerDraw` 0x6d).
+    /// `CG_OwnerDraw` 0x6d.
     fn alpha(&self, now: i32) -> f32 {
         let t = (now - self.phase_start).max(0);
         if self.phase_ms < 1 || self.phase_ms <= t {
@@ -424,8 +413,8 @@ struct DamageIcon {
     yaw: f32,
 }
 
-/// `CG_UpdateCompassOrientation` (Mac 0x1a1bbc): the face's angle
-/// (`cg + 0x2c5b0`), its speed (`0x2c5b4`) and the clock (`0x2c5a8`).
+/// `CG_UpdateCompassOrientation` (Mac 0x1a1bbc): `cg + 0x2c5b0` (the face's angle), `0x2c5b4` (its
+/// speed), `0x2c5a8` (the clock).
 #[derive(Clone, Copy, Debug, Default)]
 struct CompassSpring {
     last: i32,
@@ -434,8 +423,7 @@ struct CompassSpring {
 }
 
 impl CompassSpring {
-    /// Springs toward `target` in 5 ms steps; a clock gone back or 500 ms
-    /// unseen snaps to it.
+    /// In 5 ms steps; a clock gone back or 500 ms unseen snaps to `target`.
     fn step(&mut self, target: f32, now: i32) -> f32 {
         let mut dt = now.wrapping_sub(self.last);
         if now < self.last || dt as f32 > 500.0 {
@@ -493,8 +481,8 @@ impl CompassSpring {
     }
 }
 
-/// A client's compass ping (`cg + 0x2c5d0 + n * 0x1c`): the end of his
-/// last shot's ping, whether he is an enemy, and where he fired from.
+/// `cg + 0x2c5d0 + n * 0x1c`: the end of his last shot's ping, whether he is an enemy, and where he
+/// fired from.
 #[derive(Clone, Copy, Debug, Default)]
 struct Ping {
     until: i32,
@@ -519,8 +507,8 @@ pub struct HudInput<'a> {
     /// `cg_drawCrosshair`: off, the held weapon's reticle goes; the scope's
     /// overlay and a mounted gun's reticle stay (`CoD2MP_s.exe` 0x4c9617).
     pub draw_crosshair: bool,
-    /// `cg_hudStanceHintPrints` on: a command's bound keys as the hints
-    /// print them, `None` when it has none. `None` while the dvar is 0.
+    /// A command's bound keys as the hints print them, `None` when it has none. `None` while
+    /// `cg_hudStanceHintPrints` is 0.
     pub stance_keys: Option<&'a KeyLookup>,
     /// `cg_hintFadeTime`, ms: a cursor hint's life past its last frame.
     pub hint_fade_ms: i32,
@@ -528,11 +516,8 @@ pub struct HudInput<'a> {
     pub voice: &'a VoiceShown,
 }
 
-/// One row of the talker list (`UI_OwnerDraw` 267..270, Mac 0x1536b2):
-/// `voice_on` in the item's rect, then the talker's cleaned name
-/// (`UI_BuildPlayerList`) 2 past its right edge at the item's text scale,
-/// centred on its height. A talker the player list lacks gets the icon
-/// alone (retail reads the row before the list's first, INFERRED).
+/// `UI_OwnerDraw` 267..270 (Mac 0x1536b2, cod2-voice.md 5): `voice_on` in the item's rect, the
+/// talker's name 2 past it. A talker the player list lacks gets the icon alone.
 fn talker(item: &Item, frame: &Frame, client: u32, cx: &Ctx, out: &mut Vec<HudQuad>) {
     let [x, y, w, h] = item.rect;
     cx.pic(item.rect, item.align, item.fore, "voice_on", out);
@@ -554,10 +539,8 @@ fn talker(item: &Item, frame: &Frame, client: u32, cx: &Ctx, out: &mut Vec<HudQu
     );
 }
 
-/// `CG_DrawPlayerStance`'s hint commands (Mac 0x36de80, 0x36de20,
-/// 0x36ddc0, `C_180`..`C_182`): by the stance held (standing, crouched,
-/// prone), for the stand, crouch and prone lines, the commands tried in
-/// order for one with a key.
+/// `CG_DrawPlayerStance`'s hint commands (Mac 0x36de80, 0x36de20, 0x36ddc0) by the stance held, for
+/// the stand, crouch and prone lines: the first with a key prints.
 const STANCE_HINT_COMMANDS: [[&[&str]; 3]; 3] = [
     [
         &[],
@@ -581,7 +564,6 @@ const STANCE_HINT_COMMANDS: [[&[&str]; 3]; 3] = [
         &[],
     ],
 ];
-/// Every command a stance hint names, once.
 pub fn stance_hint_commands() -> impl Iterator<Item = &'static str> {
     let mut all: Vec<&'static str> = STANCE_HINT_COMMANDS
         .iter()
@@ -606,7 +588,7 @@ pub struct PlayerHud {
     weapons: Weapons,
     /// `(pm_flags & 3, when it last changed)`.
     stance: Option<(i32, i32)>,
-    /// `(weapon, when it was selected)`, the name's clock.
+    /// When the weapon was selected is the name's clock.
     weapon_shown: Option<(i32, i32)>,
     pulse: Pulse,
     last_damage_event: Option<i32>,
@@ -746,9 +728,8 @@ impl<'a> Ctx<'a> {
         f.max_height as f32 * f.glyph_scale * scale
     }
 
-    /// `UI_DrawText`: `s` with its baseline at grid `(x, y)` under `align`
-    /// in `style` (an owner draw's is its item's `textstyle`, which
-    /// `Item_OwnerDraw_Paint` hands on, CoD2MP_s.exe 0x5417d4).
+    /// `UI_DrawText`: the baseline at grid `(x, y)` under `align`; an owner draw's `style` is its
+    /// item's `textstyle` (`Item_OwnerDraw_Paint`, CoD2MP_s.exe 0x5417d4).
     fn text(
         &self,
         s: &str,
@@ -773,9 +754,8 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// What `CG_DrawCrosshair` (Mac 0x1d0784) draws: `alpha` is
-/// `cg_crosshairAlpha` (1) times what `CG_DrawWeapReticle` (0x1d0320)
-/// hands back, `1 -` its overlay's alpha (cod2-hud.md 10).
+/// `CG_DrawCrosshair` (Mac 0x1d0784, cod2-hud.md 10): `alpha` is `cg_crosshairAlpha` (1) times `1
+/// -` the scope overlay's (0x1d0320).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct CrosshairParts {
     alpha: f32,
@@ -786,9 +766,8 @@ struct CrosshairParts {
 }
 
 impl CrosshairParts {
-    /// At sight fraction `pos` under a scope's overlay alpha `overlay`,
-    /// `scale` the crosshair's shrink past the sight's crosshair fraction
-    /// (1 short of it). `None` draws nothing.
+    /// `pos` is the sight fraction, `overlay` a scope's alpha, `scale` the crosshair's shrink past
+    /// the sight's crosshair fraction (1 short of it).
     fn of(pos: f32, overlay: Option<f32>, draw_gun: bool, scale: f32) -> Option<Self> {
         let alpha = 1.0 - overlay.unwrap_or(0.0);
         if alpha < 0.01 || (pos == 1.0 && draw_gun) {
@@ -812,7 +791,7 @@ impl PlayerHud {
         self.items = None;
     }
 
-    /// The HUD for `frame` on a `w` x `h` window at cgame time `now`.
+    /// On a `w` x `h` window at cgame time `now`.
     pub fn build(
         &mut self,
         frame: &Frame,
@@ -841,9 +820,7 @@ impl PlayerHud {
         self.items = Some(items);
     }
 
-    /// `CG_Draw2D`'s line for a free spectator (`pm_type` 4, Mac
-    /// 0x1d114a): `CGAME_SPECTATOR` centred 27 over the bottom, font 4 at
-    /// 0.5, before the hudelems.
+    /// `CG_Draw2D`'s line for a free spectator (`pm_type` 4, Mac 0x1d114a), before the hudelems.
     pub fn spectator(
         &self,
         frame: &Frame,
@@ -861,9 +838,8 @@ impl PlayerHud {
         cx.text(s, x, -27.0, [7, 3], 0.5, [1.0; 4], 3, out);
     }
 
-    /// `CG_DrawCrosshairNames`' line (Mac 0x1cddb4): `s` in font 0 at
-    /// 1/3, aligned (0, 0), at `cg_drawCrosshairNamesPosX` and 16 under
-    /// `cg_drawCrosshairNamesPosY`, style 3 (CoD2MP_s.exe 0x4c99c8).
+    /// `CG_DrawCrosshairNames`' line (Mac 0x1cddb4, CoD2MP_s.exe 0x4c99c8) at
+    /// `cg_drawCrosshairNamesPosX` and 16 under `cg_drawCrosshairNamesPosY`.
     pub fn crosshair_name(
         &self,
         s: &str,
@@ -887,15 +863,9 @@ impl PlayerHud {
         );
     }
 
-    /// What `CG_Draw2D` draws once the board is not up:
-    /// `CG_DrawSpectatorMessage` (Mac 0x1cfeba), the follow keys a
-    /// spectator's `pm_flags` 0x1000000 (next and previous) and 0x2000000
-    /// (stop) allow at x 240 from `436 - 2 * UI_TextHeight` down, font 0
-    /// at 0.20833 (`cg_descriptiveText` 1), then `CG_DrawFollow` (Mac
-    /// 0x1ced8a): with `pm_flags` 0x400000 outside the killcam, `following`
-    /// and the followed name centred at y 40 and 65, font 0 at 1/3.
-    /// `keys` are the bound keys of `+attack`, `toggleads` (else
-    /// `+speed`) and `+melee` (else `+melee_breath`), empty when unbound.
+    /// The spectator's follow keys (`CG_DrawSpectatorMessage`, Mac 0x1cfeba), then `following` and
+    /// the name outside the killcam (`CG_DrawFollow`, Mac 0x1ced8a). `keys` are the bound keys of
+    /// `+attack`, `toggleads` and `+melee`, empty when unbound.
     pub fn follow(
         &self,
         frame: &Frame,
@@ -947,8 +917,7 @@ impl PlayerHud {
         }
     }
 
-    /// What `CG_Draw2D` paints after the HUD menus and the hudelems: the
-    /// red damage flash, then the damage direction icons.
+    /// What `CG_Draw2D` paints after the HUD menus and the hudelems.
     pub fn build_late(
         &mut self,
         frame: &Frame,
@@ -985,14 +954,9 @@ impl PlayerHud {
         self.kick
     }
 
-    /// `CG_FireWeapon`'s compass ping (Mac 0x1d823c into
-    /// `CG_CompassAddWeaponPingInfo`, 0x18f060): a player other than the
-    /// local one, on any team but spectator, pings where he fired; an
-    /// enemy (anyone in a free-for-all) keeps his spot. A turret's
-    /// `EV_FIRE_WEAPON_MG42` pings its gunner, the event's parm, for 50 ms
-    /// at the turret (`CG_EntityEvent` 175, Mac 0x1e4650): only when the
-    /// gunner is a player in the snapshot and the event's entity is not
-    /// the local client.
+    /// Fire pings on the compass (`CG_FireWeapon`, Mac 0x1d823c, `CG_CompassAddWeaponPingInfo`,
+    /// 0x18f060): an enemy's keeps his spot; an MG42 pings its gunner, the event's parm, for 50 ms
+    /// at the turret (0x1e4650).
     pub fn on_events(&mut self, events: &[Event2], frame: &Frame, now: i32) {
         use vcod_cod2::net::events::{
             EV_FIRE_WEAPON, EV_FIRE_WEAPON_LASTSHOT, EV_FIRE_WEAPON_MG42,
@@ -1013,8 +977,8 @@ impl PlayerHud {
                 && ev.etype == 1
                 && !ev.from_ps
             {
-                // INFERRED: the ping lasts as long as the fire sound
-                // `CG_PlaySoundAlias` returns; vcod starts the fade at once.
+                // Not measured: the ping lasts as long as the fire sound `CG_PlaySoundAlias`
+                // returns; vcod starts the fade at once.
                 (ev.entity as i32, now)
             } else {
                 continue;
@@ -1052,11 +1016,9 @@ impl PlayerHud {
         self.weapons.get(w)
     }
 
-    /// `CG_DrawWeapReticle` (Mac 0x1d0320): the weapon's
-    /// `adsOverlayShader` past the zoom fraction at its alpha, centred,
-    /// whole when wider than 320 or taller than 240, else as four mirrored
-    /// quarters; `CG_DrawFrameOverlay` (0x1cdbf2) fills the screen round it
-    /// with the texture's edge.
+    /// `CG_DrawWeapReticle` (Mac 0x1d0320): the overlay centred, whole when wider than 320 or
+    /// taller than 240, else as four mirrored quarters; `CG_DrawFrameOverlay` (0x1cdbf2) fills the
+    /// screen round it with the texture's edge.
     fn scope_overlay(&self, weap: &Weap, ps: &PlayerView, cx: &Ctx, out: &mut Vec<HudQuad>) {
         let def = SightDef::of(&weap.def);
         let Some(a) =
@@ -1108,9 +1070,7 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])`
-    /// changes: the stance and weapon clocks restart, the eight damage
-    /// icons clear and the low-health overlay resets.
+    /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])` changes.
     fn reset_for_spawn(&mut self, spawn: (i32, i32), stance: i32, now: i32) {
         if self.spawn.replace(spawn) == Some(spawn) {
             return;
@@ -1125,8 +1085,7 @@ impl PlayerHud {
         self.pulse.reset();
     }
 
-    /// The clocks the HUD fades on: a stance change, a weapon switch, the
-    /// health pulse and the damage icons.
+    /// The clocks the HUD fades on.
     fn track(&mut self, frame: &Frame, now: i32, input: &HudInput) {
         let ps = &frame.snap.ps;
         self.reset_for_spawn(
@@ -1135,9 +1094,8 @@ impl PlayerHud {
             now,
         );
         let stance = ps.pm_flags & (PMF_PRONE | PMF_CROUCH);
-        // INFERRED: a refused stance change came off a stance key, which
-        // `CG_CheckTimedMenus` (Mac 0x1ce0ae) answers by showing the
-        // stance menu; the playerstate carries the refusal, not the key.
+        // A refused stance change came off a stance key, which `CG_CheckTimedMenus` (Mac 0x1ce0ae)
+        // answers with the stance menu; the playerstate carries the refusal, not the key.
         let refused = ps.pm_flags & PMF_REFUSED != 0;
         if self.stance.is_none_or(|(s, _)| s != stance) || (refused && !self.refused) {
             self.stance = Some((stance, now));
@@ -1154,9 +1112,8 @@ impl PlayerHud {
             self.stance_hint_at = now;
         }
         self.hint_stance = held;
-        // `CG_DrawCompassFriendlies` (Mac 0x18f13e): a live teammate whose
-        // `eFlags` carry 0x400000 (talking) starts a 3 s flash once the
-        // last one is over.
+        // `CG_DrawCompassFriendlies` (Mac 0x18f13e): a teammate's `eFlags` 0x400000 (talking)
+        // starts a 3 s flash once the last one is over.
         if let Some(team) = team_of(frame, ps.client_num).filter(|&t| t != 0 && t != 3) {
             self.chat_until.resize(64, 0);
             for e in &frame.snap.entities {
@@ -1172,8 +1129,7 @@ impl PlayerHud {
                 }
             }
         }
-        // `CG_DrawCursorhint` (Mac 0x18a7a6): a hint in the playerstate is
-        // latched with the time, so it outlives the playerstate's by
+        // `CG_DrawCursorhint` (Mac 0x18a7a6): a hint outlives the playerstate's by
         // `cg_hintFadeTime`, its last 100 ms fading.
         let hint = ps.raw.i32_at(ps!("cursorHint"));
         if hint != 0 {
@@ -1221,8 +1177,7 @@ impl PlayerHud {
         }
     }
 
-    /// The counter's clip and reserve for `frame` (-1 for a part not
-    /// drawn), what the probe prints. `None` without a weapon.
+    /// What the probe prints: -1 for a part not drawn, `None` without a weapon.
     pub fn counter(
         &mut self,
         frame: &Frame,
@@ -1250,8 +1205,7 @@ impl PlayerHud {
         Some((clip, reserve(ps, weap)))
     }
 
-    /// The weapon the counter and name show: the selection while the
-    /// playerstate holds it, else the playerstate's weapon.
+    /// The selection while the playerstate holds it, else the playerstate's weapon.
     fn shown_weapon(&self, ps: &PlayerView, input: &HudInput) -> i32 {
         let sel = i32::from(input.selected);
         if sel != 0 && holds(ps, sel) {
@@ -1305,9 +1259,8 @@ impl PlayerHud {
                     "stance_stand"
                 };
                 cx.pic(item.rect, al, rgba(item.fore, a), m, out);
-                // With the hint prints on, `stance_flash` in
-                // `cg_hudStanceFlash` (white) over the icon for 1 s after a
-                // change, from 0.8.
+                // `stance_flash` in `cg_hudStanceFlash` over the icon for 1 s after a change, from
+                // 0.8.
                 if input.stance_keys.is_some() && now < self.stance_hint_at + 1000 {
                     let f = (self.stance_hint_at - now + 1000) as f32 / 1000.0 * 0.8;
                     cx.pic(
@@ -1318,9 +1271,8 @@ impl PlayerHud {
                         out,
                     );
                 }
-                // `CG_DrawPlayerStance`: `CGAME_PRONE_BLOCKED` centred at
-                // `cg_hudProneY`, pulsing `|sin|` one and a half times over
-                // its 1.5 s.
+                // `CGAME_PRONE_BLOCKED` at `cg_hudProneY`, pulsing `|sin|` one and a half times
+                // over its 1.5 s.
                 if now < self.prone_blocked_until {
                     let s = cx
                         .loc
@@ -1462,10 +1414,8 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_DrawPlayerAmmoValue` (Mac 0x18c440): the clip at the rect's left,
-    /// the reserve right-aligned, a `|` between; a clip-only weapon (a
-    /// grenade) shows its count centred. A low clip pulses red over the
-    /// clip, a low reserve draws red.
+    /// `CG_DrawPlayerAmmoValue` (Mac 0x18c440): a clip-only weapon (a grenade) shows its count
+    /// centred.
     fn ammo_value(
         &self,
         item: &Item,
@@ -1537,9 +1487,8 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_DrawOffHandIcon`, `-Ammo` and `-Name` (Mac 0x1b4f62, 0x1b5332,
-    /// 0x1b4c6c) for offhand `class` (1 frag, 2 smoke). Nothing once dead
-    /// or for a class not held.
+    /// `CG_DrawOffHandIcon`, `-Ammo` and `-Name` (Mac 0x1b4f62, 0x1b5332, 0x1b4c6c); `class` is 1
+    /// frag, 2 smoke.
     fn offhand(
         &self,
         item: &Item,
@@ -1595,12 +1544,8 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_DrawPlayerStance`'s hint prints under `cg_hudStanceHintPrints`
-    /// (Mac 0x18bbbc): for 3 s after a stance change, beside the icon, a
-    /// line for each other stance with a bound command
-    /// ([`STANCE_HINT_COMMANDS`]), its first bound command's keys in
-    /// `PLATFORM_STANCEHINT_*`; whole for 2 s, then fading, never above
-    /// the icon's `fade`. The lines are centred on the icon, 1.5 apart.
+    /// `CG_DrawPlayerStance`'s hint prints (Mac 0x18bbbc) beside the icon, 3 s after a change, a
+    /// line for each other stance with a bound command. They never draw above the icon's `fade`.
     fn stance_hints(
         &self,
         item: &Item,
@@ -1662,9 +1607,8 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_DrawCursorhint` (Mac 0x18a7a6) at `cg_cursorHints` 4: a use
-    /// trigger's string (`&&1` its key) left of `hint_usable`, the health
-    /// and pickup hints, or a weapon on the ground's icon.
+    /// `CG_DrawCursorhint` (Mac 0x18a7a6) at `cg_cursorHints` 4: a use trigger's string (`&&1` its
+    /// key), the health and pickup hints, or a weapon on the ground's icon.
     fn cursor_hint(
         &self,
         item: &Item,
@@ -1753,8 +1697,7 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_OwnerDraw` 0x56: an icon toward each `"current"` objective, out
-    /// to the compass's rim at `cg_hudCompassMaxRange`.
+    /// `CG_OwnerDraw` 0x56: out to the compass's rim at `cg_hudCompassMaxRange`.
     fn compass_pointers(&self, item: &Item, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
         let ps = &frame.snap.ps;
         let [x, y, w, h] = item.rect;
@@ -1816,12 +1759,8 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_DrawCompassFriendlies` (Mac 0x18f13e): each live teammate in the
-    /// snapshot as `objective_friendly`, turned to his facing, with
-    /// `compassping_friendlyfiring` over him while his ping lasts (alone at
-    /// full alpha); then every enemy's ping as an unturned
-    /// `compassping_enemyfiring` where he fired. No teammates in a
-    /// free-for-all, nothing for a spectator.
+    /// Teammates and fire pings on the compass (`CG_DrawCompassFriendlies`, Mac 0x18f13e). No
+    /// teammates in a free-for-all, nothing for a spectator.
     fn compass_friends(&self, item: &Item, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
         let ps = &frame.snap.ps;
         let Some(team) = team_of(frame, ps.client_num) else {
@@ -1869,9 +1808,8 @@ impl PlayerHud {
             let (dx, dy) = (p.x - eye[0], p.y - eye[1]);
             let rect = place(dx, dy, (dx * dx + dy * dy).sqrt());
             let turn = angle_normalize_360(yaw - ang.y);
-            // The chat flash blinks: drawn unturned as
-            // `objective_friendly_chat` while the time left mod 500 is 250 or more,
-            // in place of his icon and ping.
+            // The chat flash blinks: `objective_friendly_chat` unturned while the time left mod 500
+            // is 250 or more, in place of his icon and ping.
             let chat = self.chat_until.get(e.number as usize).copied().unwrap_or(0);
             if now < chat && (chat - now) % 500 >= 250 {
                 cx.pic(rect, item.align, item.fore, "objective_friendly_chat", out);
@@ -1898,13 +1836,8 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_DrawCrosshair` (Mac 0x1d0784): `reticleCenter` at the centre and
-    /// four `reticleSide` pieces out at the weapon's spread, shrinking as
-    /// the sight comes up and fading as a scope's overlay does; none while
-    /// raising, dropping or reloading, nor with the sight all the way up
-    /// unless `cg_drawGun` is off. Off, past the sight's crosshair fraction
-    /// a second `reticleCenter` grows at the centre as the first shrinks,
-    /// alone at the top of the sight (cod2-hud.md 10).
+    /// `CG_DrawCrosshair` (Mac 0x1d0784, cod2-hud.md 10): the crosshair at the weapon's spread,
+    /// fading under a scope. With `cg_drawGun` off it stays up through the sight.
     fn crosshair(&self, frame: &Frame, cx: &Ctx, input: &HudInput, out: &mut Vec<HudQuad>) {
         let ps = &frame.snap.ps;
         if ps.eflags & EF_TURRET != 0 {
@@ -1995,11 +1928,8 @@ impl PlayerHud {
         }
     }
 
-    /// `CG_DrawTurretCrossHair` (Mac 0x1cf59c), `CG_DrawCrosshair`'s arm
-    /// for a gunner with a `viewlocked_entNum`: the gun's weapon's
-    /// `reticleCenter`, `reticleCenterSize` square at the centre, green
-    /// on a friendly, at `cg_crosshairAlpha` (1). `cg_drawTurretCrosshair`
-    /// is 1. VERIFIED (cod2-turrets.md 12).
+    /// `CG_DrawTurretCrossHair` (Mac 0x1cf59c, cod2-turrets.md 12): the gun's weapon's
+    /// `reticleCenter`, green on a friendly. `cg_drawTurretCrosshair` is 1.
     fn turret_crosshair(&self, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
         let ps = &frame.snap.ps;
         let gun = ps.raw.i32_at(ps!("viewlocked_entNum"));
@@ -2032,8 +1962,7 @@ impl PlayerHud {
         );
     }
 
-    /// `CG_Draw2D`'s `hit_direction` quads: below the centre turned toward
-    /// the damage, whole for half their time, then fading.
+    /// `CG_Draw2D`'s `hit_direction` quads: whole for half their time, then fading.
     fn damage_icons(&self, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
         // `cg_hudDamageIconInScope` 0: hidden while a scope overlay shows.
         let ps = &frame.snap.ps;
@@ -2080,8 +2009,7 @@ fn health_frac(ps: &PlayerView) -> f32 {
     fguard::clamp(hp as f32 / max as f32, 0.0, 1.0)
 }
 
-/// A pointer's distance out of the compass's radius: 0 at
-/// `cg_hudCompassMinRange`, 1 at the max range and past it.
+/// 0 at `cg_hudCompassMinRange`, 1 at the max range and past it.
 fn radius_frac(dist: f32) -> f32 {
     let d = fguard::clamp(dist, COMPASS_MIN_RANGE, COMPASS_MAX_RANGE);
     COMPASS_MIN_RADIUS
@@ -2114,8 +2042,6 @@ mod tests {
     use vcod_cod2::net::fields::CLIENT_STATE_FIELDS;
     use vcod_common::net::Msec;
 
-    /// A mod's weapon list can hand out clip and ammo slots past the
-    /// wire's 64; the HUD reads 0 there.
     #[test]
     fn a_slot_past_the_wire_arrays_reads_zero() {
         let def = weapon::parse("w", b"WEAPONFILE\\clipSize\\30\\maxAmmo\\90", &[])
@@ -2182,10 +2108,8 @@ mod tests {
         assert_eq!(hud.pulse.alpha(1600), 0.0, "full health stays clear");
     }
 
-    /// The crosshair shows through the sight and hides once it is all the
-    /// way up; a scope's overlay fades it. With `cg_drawGun 0` it stays
-    /// up, a second centre growing past the crosshair fraction, alone at
-    /// the top.
+    /// With `cg_drawGun 0` it stays up, a second centre growing past the crosshair fraction, alone
+    /// at the top.
     #[test]
     fn the_crosshair_hides_at_the_sight_unless_the_gun_does() {
         let parts = |alpha, crosshair, extra| {
@@ -2239,7 +2163,6 @@ mod tests {
         ps.f[field_index(&PLAYER_STATE_FIELDS, name)] = v;
     }
 
-    /// Configstrings with `entries` set.
     fn configstrings(entries: &[(u16, &str)]) -> ConfigStrings {
         let mut gs = Gamestate2 {
             server_command_sequence: 0,
@@ -2254,8 +2177,8 @@ mod tests {
         ConfigStrings::from_gamestate(&gs)
     }
 
-    /// A snapshot at `t` with players `0..teams.len()` on those teams and
-    /// a live player entity for each but the viewer, client 0.
+    /// Players `0..teams.len()` on those teams and a live player entity for each but the viewer,
+    /// client 0.
     fn snap(ps: &PlayerState2, t: i32, teams: &[u32]) -> SnapshotView {
         let team = field_index(&CLIENT_STATE_FIELDS, "team");
         let clients = (0..teams.len() as u32)
@@ -2323,8 +2246,7 @@ mod tests {
         }
     }
 
-    /// Draws `f` under a 640 by 480 context at `now` over the test fonts,
-    /// shadows left out.
+    /// Over the test fonts on a 640 by 480 context, shadows left out.
     fn draw(now: i32, f: impl FnOnce(&Ctx, &mut Vec<HudQuad>)) -> Vec<HudQuad> {
         let fonts = crate::hud::hudelem::tests::test_fonts();
         let loc = Localized::default();
@@ -2357,10 +2279,7 @@ mod tests {
         ps
     }
 
-    /// `CG_UpdateCompassOrientation` steps the spring 5 ms at a time, so
-    /// one long frame lands where many short ones do; the face springs
-    /// toward its target, settles on it, and snaps there when the clock
-    /// runs back or more than 500 ms went unseen.
+    /// `CG_UpdateCompassOrientation`: one long frame lands where many short ones do.
     #[test]
     fn the_compass_spring_steps_5ms_at_a_time_and_snaps_past_500ms() {
         let start = CompassSpring {
@@ -2404,9 +2323,7 @@ mod tests {
         );
     }
 
-    /// The reserve is low at a fifth of `maxAmmo`, the clip at a third of
-    /// its size; a clip-only weapon's reserve is its clip and its clip is
-    /// never low.
+    /// A clip-only weapon's reserve is its clip, and its clip is never low.
     #[test]
     fn low_ammo_is_a_fifth_of_max_and_low_clip_a_third_of_the_clip() {
         let w = rifle("");
@@ -2420,10 +2337,7 @@ mod tests {
         assert!(!low_clip(&view(1, 0), &pistol));
     }
 
-    /// `CG_DrawPlayerAmmoValue`: the clip, a bar and the reserve; a low
-    /// clip draws a second copy in the warning red at the 800 ms pulse's
-    /// alpha, a low reserve draws the reserve and the bar red; a clip-only
-    /// weapon shows its reserve alone.
+    /// `CG_DrawPlayerAmmoValue`: a low clip draws a second copy in red at the 800 ms pulse's alpha.
     #[test]
     fn the_ammo_counter_reddens_what_runs_low() {
         let mut hud = PlayerHud::default();
@@ -2455,8 +2369,7 @@ mod tests {
         assert_eq!(shown(&hud, 25, 90, 200).len(), 3, "the reserve alone");
     }
 
-    /// `cg_drawCrosshair` 0 drops the held weapon's reticle, not the scope's
-    /// overlay (`CoD2MP_s.exe` 0x4c9617).
+    /// `CoD2MP_s.exe` 0x4c9617.
     #[test]
     fn the_crosshair_cvar_drops_the_reticle_alone() {
         let mut hud = PlayerHud::default();
@@ -2483,9 +2396,7 @@ mod tests {
         assert!(shown(1.0, false).iter().any(|t| t.contains("scope")));
     }
 
-    /// A cursor hint in the playerstate is latched with its time and
-    /// `cg_hintFadeTime`: drawn whole until the last 100 ms of that span
-    /// past its last frame, then fading out.
+    /// Whole until the last 100 ms of `cg_hintFadeTime`, then fading.
     #[test]
     fn a_cursor_hint_outlives_the_playerstate_by_the_fade_time() {
         let cs = configstrings(&[(0x4fe, "Open")]);
@@ -2518,9 +2429,7 @@ mod tests {
         assert_eq!(icon(1300), None);
     }
 
-    /// `CG_DrawPlayerStance`'s hints: none with the prints off; after a
-    /// stance change a line per other stance with a bound command, whole
-    /// for 2 s and gone at 3 s, never above the icon's fade.
+    /// Whole for 2 s and gone at 3 s, never above the icon's fade.
     #[test]
     fn stance_hints_show_for_three_seconds_after_a_stance_change() {
         let cs = configstrings(&[]);
@@ -2566,10 +2475,7 @@ mod tests {
         }
     }
 
-    /// `CG_CompassAddWeaponPingInfo`: an enemy's shot pings where he fired
-    /// and fades over 2 s; a teammate's keeps no spot; a spectator, the
-    /// viewer and the viewer's own shots ping nothing. A turret pings its
-    /// gunner for 50 ms.
+    /// `CG_CompassAddWeaponPingInfo`: a turret pings its gunner for 50 ms.
     #[test]
     fn fire_pings_latch_an_enemys_spot_and_fade_over_two_seconds() {
         use vcod_cod2::net::events::{EV_FIRE_WEAPON, EV_FIRE_WEAPON_MG42};
@@ -2617,8 +2523,7 @@ mod tests {
         assert_eq!(enemy(3001), None);
     }
 
-    /// `CG_DamageFeedback` puts a new damage icon in the slot that started
-    /// longest ago, timed from the snapshot.
+    /// `CG_DamageFeedback`, timed from the snapshot.
     #[test]
     fn a_new_damage_icon_takes_the_oldest_slot() {
         let cs = configstrings(&[]);
@@ -2646,8 +2551,6 @@ mod tests {
         assert_eq!(hud.damage[3].ms, DAMAGE_ICON_MS);
     }
 
-    /// The stock `hud.menu` gives the owner draws this module paints, with
-    /// the rects and alignments the cgame reads.
     #[test]
     fn stock_hud_menu_owner_draws() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

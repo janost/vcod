@@ -1,24 +1,9 @@
-//! `linkTo` on script entities against the retail capture.
-//!
-//! `movers/mp_carentan-dm-linkto.txt` is the server's `games_mp.log` under
-//! `client-probes/probe_linkto.gsc` (the header carries the recipe), one
-//! `PROBE f`/`g`/`h` line per server frame of a phase; `-linkto-wire.txt` is
-//! the client's view of the linked script_model, entity 171 on retail. Ours
-//! runs the same probe as its gametype with one client joined, and both are
-//! compared phase by phase, each sample at the same offset from its phase's
-//! start. `docs/research/cod11-movers.md` section 15 is what the run
-//! measured.
-//!
-//! `-linkto2.txt` and `-linkto2-wire.txt` are the same for
-//! `client-probes/probe_linkto2.gsc`: `enableLinkTo` on a trigger, a linked
-//! turret, a tag parent's model change and items unlinked in mid-air
-//! (movers doc section 16).
-//!
-//! `-linkattach.txt` is `client-probes/probe_linkattach.gsc` with no client:
-//! links to a tag on an `attach`ed model, through `detach`, a second
-//! attachment and `detachAll` (movers doc 16.4).
-//!
-//! Needs `COD_DIR`; without the paks the test returns early.
+//! `linkTo` on script entities against retail's: `client-probes/probe_linkto`
+//! (cod11-movers.md 15), `probe_linkto2` (triggers, a turret, a tag parent's
+//! model change, items in mid-air; 16) and `probe_linkattach` (tags on attached
+//! models; 16.4). Compared phase by phase, each sample at the same offset from
+//! its phase's start; the `-wire` captures are a client's view of the linked
+//! entities.
 
 use crate::common;
 
@@ -38,15 +23,12 @@ const WIRE: &str = "tests/fixtures/movers/mp_carentan-dm-linkto-wire.txt";
 /// Float formatting.
 const TOL: f32 = 0.02;
 
-/// How far a child on a player's bone may sit from retail's: ours reads 0.01
-/// at worst once the client joins after the probe's watcher wakes, as
-/// retail's did, and the bones the link frame asked for early keep that pose
+/// How far a child on a player's bone may sit from retail's: 0.01 at worst with
+/// the client joined after the probe's watcher wakes, as retail's did
 /// (cod11-movers.md 15).
 const TAG_TOL: f32 = 0.03;
 
-/// How far a bone-linked child's angles may sit from retail's, in degrees:
-/// the hand's and the head's read within 0.01 on every frame, the body's
-/// swing after `setPlayerAngles` and the link frame's mixed pose included
+/// The same for its angles, in degrees: within 0.01 on every frame
 /// (cod11-movers.md 15).
 const TAG_ANGLE_TOL: f32 = 0.05;
 
@@ -257,10 +239,8 @@ fn linked_entities_follow_their_parents_like_retail() {
             .unwrap_or_else(|| panic!("ours never ran {phase}"));
         assert_eq!(rows.len(), o.len(), "{phase}: sample count");
         for (k, ((rk, rv), (_, ov))) in rows.iter().zip(o).enumerate() {
-            // The player phases: a child on a tag rides a bone of the posed
-            // body, so its origin is held to `TAG_TOL` and its angles
-            // to `TAG_ANGLE_TOL`; the entity-frame links are held to the
-            // print step.
+            // A child on a tag rides a bone of the posed body; the entity-frame
+            // links are held to the print step.
             let tagged = match (phase.starts_with("pl_"), rk.as_str()) {
                 (true, "f") => Some(4),
                 (true, "h") => Some(0),
@@ -274,9 +254,8 @@ fn linked_entities_follow_their_parents_like_retail() {
                             rv[i], ov[i]
                         ));
                     }
-                    // The tag's angles, which through `pl_turn` are the legs
-                    // swinging round and back (179, 270, 45, 22 ...; combat
-                    // doc 16.4).
+                    // Through `pl_turn` these are the legs swinging round and
+                    // back (combat doc 16.4).
                     for c in 0..3 {
                         let off = (rv[i + 1][c] - ov[i + 1][c] + 540.0).rem_euclid(360.0) - 180.0;
                         if off.abs() > TAG_ANGLE_TOL {
@@ -312,8 +291,7 @@ fn linked_entities_follow_their_parents_like_retail() {
     );
 }
 
-/// The cycle at the end is fatal on both, with retail's message: a failed
-/// link on a model-less parent names the model, not the cycle.
+/// A failed link on a model-less parent names the model, not the cycle.
 #[test]
 fn a_link_cycle_on_script_origins_dies_like_retail() {
     let Some(run) = ours() else {
@@ -332,9 +310,7 @@ fn a_link_cycle_on_script_origins_dies_like_retail() {
     );
 }
 
-/// The linked script_model's own entity, snapshot by snapshot: both groups
-/// `TR_INTERPOLATE` at the pose the link computed on that frame, a frame
-/// ahead of what script reads.
+/// Both groups `TR_INTERPOLATE`, a frame ahead of what script reads.
 #[test]
 fn the_linked_model_goes_out_interpolated_at_the_frames_pose() {
     let Some(run) = ours() else {
@@ -417,8 +393,6 @@ fn notifies<'a>(
     out
 }
 
-/// enableLinkTo's trigger, the linked turret, the tag parent's model changes
-/// and the unlinked items, row by row against retail.
 #[test]
 fn enable_link_to_turrets_tags_and_items_follow_retail() {
     let Some(run) = ours2() else {
@@ -468,8 +442,7 @@ fn enable_link_to_turrets_tags_and_items_follow_retail() {
     );
 }
 
-/// The turret and the item linked in mid-air on the wire: `TR_INTERPOLATE`
-/// on both groups while linked, and what each goes out as once unlinked.
+/// `TR_INTERPOLATE` on both groups while linked.
 #[test]
 fn the_linked_turret_and_item_go_out_like_retail() {
     let Some(run) = ours2() else {
@@ -593,10 +566,8 @@ fn trigwait<'a>(lines: impl Iterator<Item = &'a str> + Clone) -> TrigWait {
     (fs, ds, notifies(lines, &starts))
 }
 
-/// `Touch_Multi`'s `wait` against retail: a positive one never gates the
-/// notify, one not above 0 (and every trigger_once) spends the trigger on
-/// its first touch and frees it 100 ms on, and an `enableLinkTo` trigger is
-/// never spent (movers doc 17).
+/// Movers doc 17: a positive `wait` never gates the notify; one not above 0 (and every
+/// trigger_once) spends the trigger on its first touch, unless it took `enableLinkTo`.
 #[test]
 fn touch_multi_spends_a_trigger_like_retail() {
     static RUN: std::sync::OnceLock<Option<Ours>> = std::sync::OnceLock::new();
@@ -631,10 +602,8 @@ fn touch_multi_spends_a_trigger_like_retail() {
 
 const SERVER4: &str = "tests/fixtures/movers/mp_carentan-dm-linkattach.txt";
 
-/// A tag on an attached model takes a link, a second attachment keeps it, a
-/// detach drops it where the child stands, an attachment's own root bone
-/// resolves to the tag it hangs on, and with nothing attached the link dies
-/// with retail's message (movers doc 16.4).
+/// Movers doc 16.4. An attachment's own root bone resolves to the tag it hangs
+/// on.
 #[test]
 fn a_tag_on_an_attached_model_takes_a_link_like_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -737,10 +706,9 @@ fn exact_rows<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<String, Vec<
     out
 }
 
-/// [`a_tag_on_an_attached_model_takes_a_link_like_retail`] on 1.5b or UO,
-/// every float to retail's bit: the tag's matrix off the DObj's records
-/// through the engines' skeleton build and `G_CalcTagParentAxis`
-/// (cod11-movers.md 16.5).
+/// [`a_tag_on_an_attached_model_takes_a_link_like_retail`] on 1.5b or UO, every
+/// float to the bit: the tag's matrix off the DObj's records and
+/// `G_CalcTagParentAxis` (cod11-movers.md 16.5).
 fn exact_linkattach(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
     let Some(fs) = fs else { return };
     let sv = run_linkattach(fs, true);

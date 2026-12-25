@@ -59,7 +59,6 @@ pub fn by_level<T: Lerp>(table: &[T; 4], level: f32) -> T {
     T::lerp(table[lo], table[hi], t)
 }
 
-/// The dither seed of one bot: a hash of its slot and name.
 pub fn dither_seed(slot: usize, name: &str) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325 ^ slot as u64;
     for b in name.bytes() {
@@ -97,12 +96,9 @@ impl Skill {
         Skill::at(f32::from(level), 0)
     }
 
-    /// The skill at `level` on the dial, clamped to 0 to 3. Floats blend
-    /// linearly between the two presets around it; whole-number fields
-    /// blend, then round down or up by a draw from `who` and the field's
-    /// place, up with the chance of the fraction. `who` is per bot
-    /// ([`dither_seed`]) and the draw is made once, here, so bots of one
-    /// level differ slightly and an integer level ignores it.
+    /// The skill at `level` on the dial. Floats blend linearly between the two presets around it;
+    /// whole-number fields blend, then round by a draw from `who` ([`dither_seed`]) and the field's
+    /// place, up with the chance of the fraction, so bots of one level differ slightly.
     pub fn at(level: f32, who: u64) -> Skill {
         let (level, lo, hi, t) = bracket(level);
         let (a, b) = (Skill::preset(lo as u8), Skill::preset(hi as u8));
@@ -256,7 +252,6 @@ mod tests {
         }
     }
 
-    /// The presets by value, so a change to one shows here.
     #[test]
     fn the_presets_hold_their_values() {
         let (l0, l3) = (Skill::level(0), Skill::level(3));
@@ -325,8 +320,7 @@ mod tests {
         assert!(seen.len() > 1);
     }
 
-    /// `quiet_in` came last and as a float: the first three dithered
-    /// fields draw as they did before it, pinned at master's values.
+    /// The first three dithered fields draw as they did before it.
     #[test]
     fn quiet_in_is_added_last() {
         let got: Vec<(u32, u32, u32)> = [0, 7, 0xdead_beef]

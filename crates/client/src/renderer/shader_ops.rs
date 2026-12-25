@@ -1,11 +1,8 @@
-//! Counts the operations a WGSL entry point runs along one material's path
-//! (cod4-client-perf.md 26), to set beside the instruction slots of
-//! retail's compiled technique for the same material (`tools/re/d3d9dis.py
-//! --count`). A path is the source with its uniform switches written in as
-//! literals ([`Path::subs`]); the walk follows naga's IR from the entry,
-//! inlines every call with its arguments, takes only the branch a known
-//! condition picks, runs a counted loop its count of times and skips what
-//! folds to a constant. `SHADER_OPS=1` prints the table.
+//! Counts the operations a WGSL entry point runs along one material's path,
+//! against retail's compiled technique (cod4-client-perf.md 26,
+//! `tools/re/d3d9dis.py --count`): naga's IR with the uniform switches written
+//! in ([`Path::subs`]), calls inlined, known branches taken, constants folded.
+//! `SHADER_OPS=1` prints the table.
 
 use std::collections::HashMap;
 use wgpu::naga;
@@ -411,11 +408,9 @@ pub(super) fn count(src: &str, path: &Path) -> Ops {
     w.ops
 }
 
-/// The world's uniform switches on a CoD4 path: the material's flags,
-/// sampler clamps and alpha test, the light kind (`Sun::src_col.w`: -1
-/// none, 0 the sun, 1 omni, 2 spot), exp fog, `r_specular` 1, the sun
-/// shadow map drawn, every image mipmapped (`flags.w`, and the
-/// `textureNumLevels` test of the paths that still ask it).
+/// The world's uniform switches on a CoD4 path. `light` is `Sun::src_col.w` (-1
+/// none, 0 the sun, 1 omni, 2 spot); the frame has exp fog, `r_specular` 1, the
+/// sun shadow map and every image mipmapped.
 fn world_subs(flags: u32, light: &str) -> Vec<(&'static str, String)> {
     vec![
         ("mat_flags.x", format!("{flags}u")),
@@ -508,7 +503,6 @@ fn split_subs(flags: u32, light: &str) -> Vec<(&'static str, String)> {
     ]
 }
 
-/// `entry` counted through the world shader under `subs`.
 fn world_count(entry: &str, subs: &[(&'static str, String)]) -> Ops {
     let subs: Vec<(&str, &str)> = subs.iter().map(|(a, b)| (*a, b.as_str())).collect();
     count(
@@ -530,10 +524,9 @@ fn split_path(flags: u32, light: &str) -> Vec<(&'static str, String)> {
     subs
 }
 
-/// Per path: what it runs ([`split_path`]); the whole fragment stage one
-/// unsplit pipeline compiles, every uniform unknown; and the split
-/// pipeline's, its `LIT_*` constants known and the frame's switches
-/// (`r_specular`, fog mode, the sun shadow map drawn, `flags.w`) not.
+/// Per path: the work its uniforms leave ([`split_path`]), the whole unsplit
+/// stage, and the split pipeline's with its `LIT_*` constants known and the
+/// frame's switches not.
 fn world_table() -> Vec<(String, Ops)> {
     let mut rows = Vec::new();
     for entry in ["fs_main", "fs_cod4_model"] {
@@ -556,10 +549,8 @@ fn world_table() -> Vec<(String, Ops)> {
     rows
 }
 
-/// An entity's CoD4 `lp_*` stage through dynamic_model.wgsl
-/// (cod2_model.wgsl's `cod4_model`): the probe and specular switches, the
-/// normal map, the sun with its shadow map (or `light` 2, a spot), exp
-/// fog on the forward distance (only CoD2's is radial).
+/// An entity's CoD4 `lp_*` stage through dynamic_model.wgsl, exp fog on the
+/// forward distance, as only CoD2's is radial.
 fn entity_rows() -> Vec<(String, Ops)> {
     let mut rows = Vec::new();
     for (label, light) in [
@@ -787,9 +778,8 @@ fn cod2_shader_ops() {
     }
 }
 
-/// A split pipeline runs the path its constants name and no other arm:
-/// with the frame's switches fixed it does the work the unsplit shader
-/// does with the material's uniforms written in, and branches no more.
+/// With the frame's switches fixed it does the work the unsplit shader does
+/// with the material's uniforms written in.
 #[test]
 fn split_pipelines_run_their_path_alone() {
     for &(label, entry, flags, light) in WORLD_PATHS {

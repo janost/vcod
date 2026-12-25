@@ -59,7 +59,6 @@ mod tests {
         assert_eq!(ClientSlot::new(64, 1000), None);
     }
 
-    /// A script entity's number is no slot, nor is a freed client's.
     #[test]
     fn of_entity_takes_only_a_client() {
         let (mut vm, mut host) = crate::game::testing_world_fixture();
@@ -74,8 +73,7 @@ mod tests {
         });
     }
 
-    /// A bare slot past the engine's clients queues nothing: CoD1's send
-    /// indexes its client table by it.
+    /// CoD1's send indexes its client table by it.
     #[test]
     fn command_to_drops_a_slot_past_the_engine_clients() {
         let (_vm, mut host) = crate::game::testing::fixture();

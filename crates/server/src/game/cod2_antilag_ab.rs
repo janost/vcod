@@ -1,16 +1,6 @@
-//! The CoD2 antilag A/B: retail's rewound victims replayed on vcod. Each
-//! capture in `crates/cod2/tests/fixtures/antilag/` (recipe in its header)
-//! is a shooter whose cmd clock runs 100 ms behind, holding a ppsh's
-//! trigger while `probe_antilag.gsc` sweeps his view over a strafing
-//! target, the frame archive on. Each `PROBE damage` line ends with the
-//! target's `origin` as the damage callback reads it: where
-//! `G_AntiLagRewindClientPos` put him for the shot. The gate puts the
-//! target's playerstate where retail's snapshot of each frame has it,
-//! archives the frame, and at each round asks vcod's rewind for the
-//! target at the round's lag time; then it traces the round's line, from
-//! the shooter's eye through the logged point, through the body standing
-//! there. Compared: the rewound origin and the hit
-//! location. Needs `COD2_DIR`.
+//! Retail's rewound victims replayed on vcod: `crates/cod2/tests/fixtures/antilag/`, whose headers
+//! hold the recipe. A round's damage line ends with the target's `origin` as
+//! `G_AntiLagRewindClientPos` put him; the gate compares the rewound origin and the hit location.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -42,7 +32,6 @@ struct Round {
     bones: Vec<Mat>,
 }
 
-/// The vectors in a log line, in order.
 fn vectors(line: &str) -> Vec<Vec3> {
     line.split('(')
         .skip(1)
@@ -159,9 +148,8 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<Round> {
         archive(&mut level, t);
         for (_, retail, point, _, loc, lag) in rounds.iter().filter(|r| r.0 == t) {
             let ours = level.rewound_origin(0, *lag).and_then(|r| r.at());
-            // The target's packets sent by the one carrying the shot's
-            // cmd, whole, then the shooter's: each resets the skeleton
-            // cache. The shooter's clock runs 100 ms behind the target's.
+            // Each packet resets the skeleton cache. The shooter's clock runs 100 ms behind the
+            // target's.
             let sent = shooter.side.sent_at(*lag) + 100;
             super::cod2_hitpose_ab::run_packets(&mut level, &target.side, &mut done, sent);
             level.packet();
@@ -186,10 +174,8 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<Round> {
     out
 }
 
-/// A round's line, 64 units each way of its logged `point`, from the
-/// shooter's `eye` through it. The log's direction is the view's forward
-/// (`G_Damage`'s `dir`, cod2-combat.md 2.4), which the spread turns the
-/// round off (2.3), so a line along it meets other boxes than the round's.
+/// A round's line, 64 units each way of its logged `point`. The log's own direction is the view's
+/// forward (cod2-combat.md 2.4), which the spread turns the round off (2.3).
 fn round_line(eye: Vec3, point: Vec3) -> (Vec3, Vec3) {
     let u = (point.as_dvec3() - eye.as_dvec3()).normalize().as_vec3();
     (point - u * 64.0, point + u * 64.0)
@@ -314,17 +300,12 @@ pub(super) fn dumped_traces(dump: &str) -> HashMap<i32, Vec<DumpedTrace>> {
     out
 }
 
-/// The captures taken under gdb, each with its trace dump
-/// (`crates/cod2/tests/fixtures/trace/`, the headers the recipes):
-/// `antilag-gdb` under `tools/re/cod2_trace_gdb.py`, `antilag-slow` under
-/// `tools/re/cod2_gdb_all.py`, whose breakpoints slow the server enough
-/// that it runs frames back to back with no snapshot between
-/// (cod2-player-anims.md 7).
+/// The captures taken under gdb, each with its trace dump in `crates/cod2/tests/fixtures/trace/`.
+/// `antilag-slow`'s breakpoints slow the server enough that it runs frames back to back with no
+/// snapshot between (cod2-player-anims.md 7).
 const GDB_CAPTURES: [&str; 2] = ["antilag-gdb", "antilag-slow"];
 
-/// Each capture taken under gdb: every round strikes retail's bone, and the
-/// body each round's trace built is the one retail's `DObjTraceline` read,
-/// bone for bone, word for word.
+/// Retail's `DObjTraceline` bones, word for word.
 #[test]
 fn retail_rewinds_and_bones_match_vcods_under_gdb() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {

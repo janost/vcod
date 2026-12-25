@@ -1,60 +1,12 @@
-//! A walking player's bones against the retail capture.
-//!
-//! `movers/mp_carentan-dm-legs.txt` is the server's `games_mp.log` under
-//! `client-probes/probe_legs.gsc`: from level time 25000 on, the player's
-//! origin and four script_origins linked to its feet, right hand and head,
-//! one `PROBE f`/`h` pair per server frame. `-legs-client.txt` is the
-//! `--save-legs` client's half: every usercmd it sent and every snapshot's
-//! `serverTime` and `commandTime`. Ours runs the same gametype with one
-//! client that holds still until the placement, then sends retail's cmds
-//! verbatim, each ahead of the frame whose snapshot first acknowledged it,
-//! so both servers walk the same body on the same level times. The run,
-//! stop, backpedal, strafes, diagonals and crouch walk exercise the legs
-//! clip's rate and its first phase (`docs/research/cod11-movers.md` 15, "A
-//! moving body's clip").
-//!
-//! `movers/mp_carentan-dm-torso.txt` and `-legs-client-torso.txt` are the
-//! same placement under `client-probes/probe_torso.gsc` with fourteen tags
-//! from the pelvis up through both arms to the weapon tag, while the client
-//! fires, reloads and aims standing, running, strafing and crouched: the
-//! torso clips over the legs (cod11-movers.md 15.7.5).
-//!
-//! `-legs-1.5.txt` / `-legs-client-1.5.txt` and `-legs-uo.txt` /
-//! `-legs-client-uo.txt` are the walk on retail 1.5b and UO, which start
-//! the run at their own spread phase (cod11-movers.md 15.7.2); ours spawns where retail's probe did ([`SPAWN_15`]).
-//! `-legs-stopgo-1.5.txt` and `-legs-stopgo-uo.txt` (client halves
-//! `-legs-client-stopgo-*.txt`) stop and go inside the legs blends, so the
-//! run comes back while it still has weight and keeps its time
-//! (cod11-combat.md 3.1.5).
-//!
-//! `-legs-uo-settle.txt` and `-legs-uo-spawn720.txt` (client halves
-//! `-legs-client-uo-*.txt`) are the UO walk again with the join logged
-//! too, the second on the spawn point the first UO walk drew: their spawn
-//! idle is set on a snapshot the capture shows (cod11-movers.md 15.7.7).
-//!
-//! `movers/mp_carentan-dm-both-drop.txt` and `-legs-client-both-drop.txt`
-//! are the torso capture's tags under `client-probes/probe_both.gsc` while
-//! the client throws the frag and fires the colt aimed: the animscript's
-//! `both` lines (cod11-movers.md 15.8), with `probe_drop 1`, a `dropItem`
-//! start every frame (cod11-items.md 14.1.1); `-both-drop-1.5.txt` and
-//! `-both-drop-uo.txt` (client halves `-legs-client-both-drop-*.txt`) are
-//! that walk on 1.5b and UO (14.1.2). `-both-handoff.txt` and
-//! `-both-runthrow.txt` (client halves `-legs-client-both-*.txt`) are two
-//! more 1.1d takes, without the drops, whose third throw ends another way
-//! (cod11-movers.md 15.8.1). `-jump.txt` and
-//! `-legs-client-jump.txt` are the same tags while the client jumps on the
-//! run with the frag, the colt and empty hands (15.8.2); `-jump-1.5.txt`
-//! and `-jump-uo.txt` (client halves `-legs-client-jump-*.txt`) are that
-//! walk on 1.5b and UO.
-//!
-//! `-legs-client-torso-1.5.txt` and `-torso-uo.txt` are the torso walk's
-//! client half on 1.5b and UO, compared for the anim selection alone: there
-//! `PM_Footsteps` runs ahead of `PM_Weapon` (player-model-anim-system.md,
-//! "The speed it compares").
-//!
-//! Needs `COD_DIR`; without the paks the test returns early. The 1.1 walks
-//! run at a 1.1 install, the 1.5 one at a 1.5 or UO install and the UO one at a
-//! UO install.
+//! A walking, firing, throwing or jumping body's bones against retail's, frame
+//! by frame: `client-probes/probe_legs`, `probe_torso` and `probe_both` on
+//! 1.1d, 1.5b and UO (cod11-movers.md 15). Each pair is the server's log and
+//! the `--save-legs` client's half; the recipes stand in the headers of
+//! `movers/`. Ours runs the same gametype and sends retail's cmds, each ahead
+//! of the frame whose snapshot first acknowledged it. 1.5's and UO's torso
+//! walks are compared for the anim selection alone, since `PM_Footsteps` runs
+//! ahead of `PM_Weapon` there (player-model-anim-system.md, "The speed it
+//! compares").
 
 use crate::common;
 
@@ -91,13 +43,9 @@ const STOPGO_CLIENT_UO: &str = "tests/fixtures/movers/mp_carentan-dm-legs-client
 /// The player's origin, to `logPrint`'s hundredth.
 const ORIGIN_TOL: f32 = 0.02;
 
-/// A bone's origin and its turn, in degrees, off retail's on a body whose
-/// legs clip has played alone for a while: the run, backpedal, strafes,
-/// diagonals, crouch walk and the spawn idle before them, rate and phase
-/// both. Ours reads 0.01 and 0.09 at worst on 1.1, with the keys rebuilt as
-/// the engine does (xanim-v14-format.md, "Rotation keys as the engine
-/// rebuilds them") and the tags built off its records (cod11-movers.md
-/// 15.8.1).
+/// Units of a bone's origin and degrees of its turn off retail's, on a body
+/// whose legs clip has played alone for a while: rate and phase both. Ours
+/// reads 0.01 and 0.09 at worst on 1.1.
 const STEADY_TOL: f32 = 0.05;
 const STEADY_TURN: f32 = 0.2;
 
@@ -110,10 +58,9 @@ const BLEND_TURN: f32 = 0.3;
 /// The longest blend the setter gives (cod11-movers.md 15).
 const BLEND_MS: i32 = 250;
 
-/// The level time retail's spawn set the idle, which plays from there
-/// untouched until the run: the bones fit it to 0.11 degrees, and the
-/// client's netchan sequence (389 at 25000) puts its join a few frames
-/// before (cod11-movers.md 15.7.6).
+/// The level time retail's spawn set the idle, untouched until the run: the
+/// bones fit it to 0.11 degrees, and the client's netchan sequence (389 at
+/// 25000) puts its join a few frames before (cod11-movers.md 15.7.6).
 const RETAIL_IDLE_MS: i32 = 5750;
 
 /// The torso capture's [`RETAIL_IDLE_MS`], 37 snapshots (1850 ms) later
@@ -121,12 +68,9 @@ const RETAIL_IDLE_MS: i32 = 5750;
 /// is 389. The settle reads 0.08 degrees off there, 11 at 7500 and 7700.
 const TORSO_IDLE_MS: i32 = 7600;
 
-/// The netchan message whose snapshot first shows a 1.5b or UO walk's
-/// spawn idle, one snapshot a frame since the gamestate: 5 in the
-/// `-legs-uo-settle` and `-legs-uo-spawn720` captures, which log the join.
-/// A capture that starts at the placement dates its idle from the
-/// placement's message; the 1.5b walks and the UO walk fit only on 5, the
-/// UO stop-and-go only on 6 ([`STOPGO_SPAWN_MSG_UO`]; cod11-movers.md 15.7.7).
+/// The netchan message whose snapshot first shows a 1.5b or UO walk's spawn idle, one snapshot a
+/// frame since the gamestate: read off the two captures that log the join. The other walks fit
+/// only on it, the UO stop-and-go on [`STOPGO_SPAWN_MSG_UO`] (cod11-movers.md 15.7.7).
 const SPAWN_MSG: i32 = 5;
 const STOPGO_SPAWN_MSG_UO: i32 = 6;
 
@@ -150,10 +94,9 @@ const SPAWN_UO_SETTLE: [f32; 2] = [426.0, 2158.0];
 const STOPGO_SPAWN_15: [f32; 2] = [144.0, 1808.0];
 const STOPGO_SPAWN_UO: [f32; 2] = [776.0, 3488.0];
 
-/// Ours' first snapshot showing the idle comes 800 ms after the client
-/// starts connecting on a fresh server (900 on 1.5 and 1050 on UO, whose
-/// gametypes open `serverinfo_<gametype>` before the team menu), so the
-/// client starts this many frames in for an idle set at `idle_ms`.
+/// The frames the client waits before it connects, for an idle set at
+/// `idle_ms`: ours shows the idle 800 ms after the connect, 900 on 1.5 and 1050
+/// on UO, whose gametypes open `serverinfo_<gametype>` first.
 fn join_frames(idle_ms: i32, proto: &Cod1Wire) -> u32 {
     let join_ms = match proto.transport.version {
         v if v == PROTOCOL_V1.transport.version => 800,
@@ -260,7 +203,7 @@ struct Snap {
     legs: i32,
     dir: i32,
     torso: i32,
-    /// `legsTimer`, which captures from 2026-11-28 log.
+    /// `legsTimer`, which older captures do not log.
     legs_timer: Option<i32>,
 }
 
@@ -384,9 +327,8 @@ fn ours_placed(
         .into_iter()
         .find(|(o, _)| (o[0] - spawn[0]).abs() < 1.0 && (o[1] - spawn[1]).abs() < 1.0)
         .expect("retail's spawn point");
-    // The point as the gametype's `placeSpawnpoint` dropped it, where
-    // retail's spawn stood (cod11-gsc-object-model.md 16.2); from the
-    // lump's origin ours' body fell onto it and set its idle late.
+    // The point as `placeSpawnpoint` dropped it (cod11-gsc-object-model.md
+    // 16.2): from the lump's origin the body would fall and set its idle late.
     let pin = (placed_spawn(&fs, spawn).unwrap_or(origin), angles);
     run_ours(fs, gametype, script, client, idle_ms, Some(pin), cvars)
 }
@@ -450,10 +392,8 @@ fn run_ours(
     let mut walk = walk(&std::fs::read_to_string(client).unwrap());
     let first = walk.snaps.first().expect("a snapshot");
     let (placed, placed_ct) = (first.t, first.ct);
-    // The probe sent a cmd at the placement's own time, before it saw the
-    // placement, and captures before 2026-10-21 did not log it (its cmds
-    // end each frame on the frame's time): the fall from the placement runs
-    // from retail's commandTime through it (cod11-movers.md 15.7.3).
+    // The probe sent a cmd at the placement's own time that older captures did not log: the
+    // fall runs from retail's commandTime through it (cod11-movers.md 15.7.3).
     if let Some(&(c, world)) = walk.cmds.first()
         && c.server_time > placed
     {
@@ -608,8 +548,8 @@ fn a_walking_body_is_posed_like_retail() {
     check_walk(run, SERVER, CLIENT);
 }
 
-/// The 1.5b walk (`-legs-1.5.txt`): the run out of the settle idle starts
-/// at 1.5's spread phase (cod11-movers.md 15.7.2).
+/// The run out of the settle idle starts at 1.5's spread phase (cod11-movers.md
+/// 15.7.2).
 #[test]
 fn a_walking_body_is_posed_like_retail_on_15() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
@@ -629,9 +569,8 @@ fn a_walking_body_is_posed_like_retail_on_uo() {
     check_walk(&run, SERVER_UO, CLIENT_UO);
 }
 
-/// The UO walk whose client half logs its join (`-legs-uo-settle.txt`):
-/// the spawn's idle is set on a snapshot the capture shows, so the settle
-/// has no unknown phase.
+/// The spawn's idle is set on a snapshot the capture shows, so the settle has
+/// no unknown phase.
 #[test]
 fn a_body_settling_from_a_logged_spawn_is_posed_like_retail_on_uo() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -675,9 +614,8 @@ fn check_stop_and_go(
         bad.len(),
         bad.join("\n")
     );
-    // The setter before cod11-combat.md 3.1's "The setter on a weighted
-    // node" restarts the run each go takes back: those rows, and only
-    // rows after the settle, must part from retail's.
+    // The setter without cod11-combat.md 3.1's "The setter on a weighted node":
+    // rows after the settle, and only those, must part from retail's.
     vcod_common::animclock::restart_weighted_nodes(true);
     let old = ours_walk(fs(), client, spawn, spawn_msg);
     vcod_common::animclock::restart_weighted_nodes(false);
@@ -805,13 +743,9 @@ fn walk_rows(run: &Ours, server: &str, client: &str) -> (usize, Vec<String>) {
     (compared, bad)
 }
 
-/// The cgame's copy of the clock (`cgame_mp_x86.dll` 0x30003be0) on
-/// retail's own snapshots of the walk: a body drawn every `draw_ms`, each
-/// snapshot arriving [`LEAD_MS`] before the drawn clock reaches its
-/// `serverTime`, starts its clips and blends on the drawn clock and measures
-/// its rate whenever the newest snapshot moves. Returns how many drawn
-/// frames were compared and how far, at worst, a foot sat off where the end
-/// frame's clock puts it `LEAD_MS` later; `None` without the paks.
+/// The cgame's copy of the clock (`cgame_mp_x86.dll` 0x30003be0) on retail's snapshots,
+/// drawn every `draw_ms`, each snapshot [`LEAD_MS`] early. Returns the drawn frames
+/// compared and how far, at worst, a foot sat off the end frame's `LEAD_MS` later.
 fn drawn_feet(draw_ms: i32) -> Option<(usize, (f32, String))> {
     use vcod_common::animclock::Flavour::V1_1;
     use vcod_common::animclock::{ChannelClock, Seen, Times, update_body};
@@ -933,9 +867,8 @@ fn drawn_feet(draw_ms: i32) -> Option<(usize, (f32, String))> {
 /// snapshot arrives: one snapshot interval, as `cg.nextSnap` runs.
 const LEAD_MS: i32 = 50;
 
-/// Drawn on a cadence that meets every arrival, the cgame's clock is the end
-/// frame's run a snapshot early: the setter, the rate and the blend all land
-/// on the same clip times (cod11-movers.md 15.8).
+/// On a cadence that meets every arrival the setter, the rate and the blend
+/// land on the same clip times (cod11-movers.md 15.8).
 #[test]
 fn a_drawn_body_runs_the_end_frame_clips_a_snapshot_early() {
     let Some((compared, worst)) = drawn_feet(10) else {
@@ -946,10 +879,8 @@ fn a_drawn_body_runs_the_end_frame_clips_a_snapshot_early() {
     assert!(worst.0 < 0.01, "feet {worst:?} off the end frame's");
 }
 
-/// On a cadence that misses the arrivals each change lands on the first
-/// drawn frame past it, up to 7 ms late. A steady clip then reads under 1.9
-/// units off, a strafe-to-strafe blend 2.9 at worst while it runs, and
-/// nothing piles up over the walk.
+/// Each change lands on the first drawn frame past the arrival, up to 7 ms
+/// late; nothing piles up over the walk.
 #[test]
 fn a_drawn_body_off_the_arrivals_stays_within_a_frame_of_clip() {
     let Some((compared, worst)) = drawn_feet(7) else {
@@ -970,10 +901,9 @@ const TORSO_GSC: &str =
 const BOTH_GSC: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_both.gsc");
 
-/// The torso walk's anim selection on 1.5b or UO, snapshot by
-/// snapshot: the legs, the movement direction and the torso, each without
-/// its toggle bit, and `legsTimer` where the capture logs it. Returns how
-/// many snapshots ours sent of retail's.
+/// The anim selection on 1.5b or UO, snapshot by snapshot: legs, movement
+/// direction and torso without their toggle bits, and `legsTimer` where logged.
+/// Returns how many of retail's snapshots ours sent.
 fn check_torso_selection(fs: vcod_common::pk3::Pk3Fs, client: &str) -> usize {
     let walk = walk(&std::fs::read_to_string(client).unwrap());
     let idle_ms = retail_idle_ms(&walk, SPAWN_MSG);
@@ -1011,9 +941,8 @@ fn check_torso_selection(fs: vcod_common::pk3::Pk3Fs, client: &str) -> usize {
     compared
 }
 
-/// The first shot of a moving step on 1.5b writes no fire anim: the
-/// footsteps ran first, so the event reads the moving movetype, whose
-/// clauses are empty (1.5b 0x28889, 0x2888e).
+/// The first shot of a moving step writes no fire anim: the footsteps ran first, so the
+/// event reads the moving movetype, whose clauses are empty (1.5b 0x28889, 0x2888e).
 #[test]
 fn a_body_firing_on_the_move_selects_retails_anims_on_15() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
@@ -1022,8 +951,7 @@ fn a_body_firing_on_the_move_selects_retails_anims_on_15() {
     assert!(check_torso_selection(fs, TORSO_CLIENT_15) > 500);
 }
 
-/// [`a_body_firing_on_the_move_selects_retails_anims_on_15`] on UO
-/// (0x2e04e, 0x2e053).
+/// UO 0x2e04e, 0x2e053.
 #[test]
 fn a_body_firing_on_the_move_selects_retails_anims_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1032,9 +960,7 @@ fn a_body_firing_on_the_move_selects_retails_anims_on_uo() {
     assert!(check_torso_selection(fs, TORSO_CLIENT_UO) > 500);
 }
 
-/// Fire, reload and aim on the move: the anim selection on every snapshot
-/// and fourteen bones from the pelvis to the weapon tag on every frame
-/// (cod11-movers.md 15.7.5).
+/// Fourteen bones from the pelvis to the weapon tag (cod11-movers.md 15.7.5).
 #[test]
 fn a_body_firing_and_reloading_on_the_move_is_posed_like_retail() {
     let Some(run) = ours_torso() else {
@@ -1044,10 +970,9 @@ fn a_body_firing_and_reloading_on_the_move_is_posed_like_retail() {
     check_torso_pose(run, TORSO_SERVER, TORSO_CLIENT, 500);
 }
 
-/// A 1.1d take beside `probe_both` whose join is logged: the selection,
-/// `legsTimer` and the fourteen tags on every frame against ours' replay.
-/// `take` names the pair `mp_carentan-dm-<take>.txt` and
-/// `-legs-client-<take>.txt`.
+/// A 1.1d take whose join is logged, `mp_carentan-dm-<take>.txt` with
+/// `-legs-client-<take>.txt`: the selection, `legsTimer` and the fourteen tags
+/// on every frame.
 fn check_probe_both_take(take: &str) {
     run_probe_both_take(take, &[]);
 }
@@ -1067,11 +992,8 @@ fn run_probe_both_take(take: &str, cvars: &[(&str, &str)]) -> Option<(Ours, Stri
     Some((run, server))
 }
 
-/// Two more takes of the both walk: the third throw's legs give way to the
-/// grenade's run clip for one snapshot and then to the empty hands' (three
-/// nodes at once), or the throw lands on the run as its `torso` line. Two
-/// clips at near-equal weights pose as the engine's sampler sums them,
-/// each clip's keys lerped unnormalized (cod11-movers.md 15.8.1).
+/// The third throw's legs give way to a run clip, three nodes at once: two clips at near-equal
+/// weights sum with each clip's keys lerped unnormalized (cod11-movers.md 15.8.1).
 #[test]
 fn a_throw_handing_its_legs_to_a_run_is_posed_like_retail() {
     for take in ["both-handoff", "both-runthrow"] {
@@ -1079,16 +1001,13 @@ fn a_throw_handing_its_legs_to_a_run_is_posed_like_retail() {
     }
 }
 
-/// A running jump with the frag, the colt and empty hands: the `jump`
-/// event's run `both` clauses, whose takeoffs blend in over their line's
-/// `blendtime` 100 and the landings over 50 (cod11-movers.md 15.8.2).
+/// The takeoffs blend in over their line's `blendtime` 100, the landings over
+/// 50 (cod11-movers.md 15.8.2).
 #[test]
 fn a_body_jumping_on_the_run_is_posed_like_retail() {
     check_probe_both_take("jump");
 }
 
-/// [`a_body_jumping_on_the_run_is_posed_like_retail`] on 1.5b
-/// (`-jump-1.5.txt`), ours spawned on retail's spawn point.
 #[test]
 fn a_body_jumping_on_the_run_is_posed_like_retail_on_15() {
     check_placed_both_take(vcod_common::testing::game_fs_15(), "jump-1.5");
@@ -1133,11 +1052,9 @@ fn run_placed_both_take(
     (run, server)
 }
 
-/// A drop's start off retail's, each component: ours reads 0.0001 at worst
-/// off the engine's records, where off the slerped clips the throws' blends
-/// read up to 0.0037 on 1.1d and 0.52 on 1.5b, and a `torso` node ramp off
-/// its whole blend time 0.0064 as the frag's torso clip blends in
-/// (cod11-items.md 14.1.1, 14.1.2, 14.1.3).
+/// Units a drop's start may be off retail's, each component: 0.0001 at worst
+/// off the engine's records; slerped clips read up to 0.0037 on 1.1d and 0.52
+/// on 1.5b (cod11-items.md 14.1).
 const DROP_TOL: f32 = 0.0005;
 
 /// `probe_both`'s `PROBE d` lines: each frame's drop start off the player's
@@ -1153,8 +1070,8 @@ fn drops<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<i32, [f32; 3]> {
         .collect()
 }
 
-/// The throws and the aimed shots play `both` lines, which pose under `legs`
-/// alone (cod11-movers.md 15.8); the drops are cod11-items.md 14.1.1's.
+/// The throws and aimed shots play `both` lines, which pose under `legs` alone
+/// (cod11-movers.md 15.8; cod11-items.md 14.1.1).
 #[test]
 fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does() {
     let Some((run, server)) = run_probe_both_take("both-drop", &[("probe_drop", "1")]) else {
@@ -1163,9 +1080,7 @@ fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does() {
     check_drops(&run, &server);
 }
 
-/// [`a_weapon_dropped_off_a_blending_body_starts_where_retails_does`] on
-/// 1.5b (`-both-drop-1.5.txt`), ours spawned on retail's spawn point: the
-/// tag off 1.5b's stored records (cod11-items.md 14.1.2).
+/// The tag comes off 1.5b's stored records (cod11-items.md 14.1.2).
 #[test]
 fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does_on_15() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
@@ -1175,8 +1090,6 @@ fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does_on_15() {
     check_drops(&run, &server);
 }
 
-/// [`a_weapon_dropped_off_a_blending_body_starts_where_retails_does_on_15`]
-/// on UO (`-both-drop-uo.txt`).
 #[test]
 fn a_weapon_dropped_off_a_blending_body_starts_where_retails_does_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {

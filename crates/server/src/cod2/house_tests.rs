@@ -336,10 +336,8 @@ impl Peer {
 const OFF_LAN: [u8; 4] = [198, 51, 100, 2];
 const LAN: [u8; 4] = [127, 0, 0, 1];
 
-/// An off-LAN client is sent a snapshot every `snaps` interval, and a
-/// fragmented message a fragment at a time, each waiting what the bytes
-/// left take at its rate, rounded up to a frame: 350 ms at rate 5000, as
-/// retail's capture shows (cod2-protocol.md 17.2).
+/// cod2-protocol.md 17.2: a fragment waits what the bytes left take at its
+/// rate, rounded up to a frame, 350 ms at rate 5000.
 #[test]
 fn an_off_lan_client_is_paced_by_its_rate_and_snaps() {
     let mut h = Harness::new(4, &[]);
@@ -372,9 +370,8 @@ fn an_off_lan_client_is_paced_by_its_rate_and_snaps() {
     );
 }
 
-/// A dropped client turns zombie: on the LAN it is sent a message every
-/// frame, the first carrying its `w`, until `sv_zombietime` (2 s) after its
-/// last packet; off the LAN one a second. Retail's: 40 and 2 (17.3).
+/// A message every frame on the LAN, one a second off it: retail's 40 and 2 in
+/// 2 s (cod2-protocol.md 17.3).
 #[test]
 fn a_zombie_is_sent_its_reason_until_sv_zombietime() {
     for (ip, want) in [(LAN, 40), (OFF_LAN, 2)] {
@@ -405,9 +402,8 @@ fn base_with_iwd() -> (tempfile::TempDir, Vec<u8>) {
     (dir, bytes)
 }
 
-/// `download` over UDP: block 0 carries the size, a block a message at
-/// rate 25000, `nextdl` acks, the empty block ends it, `donedl` brings the
-/// gamestate again; the file lands whole (17.5).
+/// cod2-protocol.md 17.5: `nextdl` acks, the empty block ends it, `donedl`
+/// brings the gamestate again.
 #[test]
 fn an_iwd_downloads_over_udp_and_the_gamestate_follows() {
     let (base, bytes) = base_with_iwd();
@@ -442,11 +438,8 @@ fn an_iwd_downloads_over_udp_and_the_gamestate_follows() {
     assert_eq!(h.sv.client_count(), 1);
 }
 
-/// A LAN client at `dedicated 1` (rate 99999, `snaps 20`) takes three
-/// blocks a message, and the message's fragments go one a frame, as
-/// retail's `SV_SendClientMessages` sends them: the transfer is held to a
-/// 1300-byte fragment each 50 ms frame, about 26 KB/s, whatever the
-/// window allows (17.5).
+/// cod2-protocol.md 17.5: a message's fragments go one a frame, so about 26
+/// KB/s whatever the window allows.
 #[test]
 fn a_lan_download_moves_a_fragment_a_frame() {
     let (base, bytes) = base_with_iwd();
@@ -529,9 +522,8 @@ fn download_refusals_match_retail() {
     }
 }
 
-/// `sv_wwwDownload` with a client's `cl_wwwDownload`: the redirect first
-/// (base URL, size, the disconnected flag), then after `wwwdl fail` the
-/// gamestate and the file over UDP (17.5).
+/// `sv_wwwDownload` with `cl_wwwDownload`, then `wwwdl fail` (cod2-protocol.md
+/// 17.5).
 #[test]
 fn a_www_redirect_falls_back_to_udp_after_fail() {
     let (base, bytes) = base_with_iwd();
@@ -577,8 +569,7 @@ fn a_www_redirect_falls_back_to_udp_after_fail() {
     assert_eq!(p.finished, vec![dest.path().join("main/zzz_test.iwd")]);
 }
 
-/// vcod's `sv_master2`, which retail CoD2 lacks: it beats beside the
-/// default master, on the CoD2 port.
+/// vcod's own: retail CoD2 has no `sv_master2`.
 #[test]
 fn sv_master2_beats_beside_the_default_master() {
     let mut h = Harness::new(4, &[]);
@@ -606,10 +597,8 @@ fn sv_master2_beats_beside_the_default_master() {
     );
 }
 
-/// `SV_MasterHeartbeat`'s status arm (0x8096ed6): under `dedicated 2` the
-/// master gets a `statusResponse` every 600 s whose `challenge` is the last
-/// line's first argument, the command line's map at startup (17.6). It
-/// waits a second behind the heartbeat, the master's one packet a second.
+/// 0x8096ed6 (cod2-protocol.md 17.6): its `challenge` is the last line's first argument. It
+/// waits a second behind the heartbeat, vcod's one packet a second.
 #[test]
 fn the_master_gets_a_status_every_ten_minutes() {
     let mut h = Harness::new(4, &[]);
@@ -667,9 +656,7 @@ fn connect_again(h: &mut Harness, peer: &Peer) -> Vec<String> {
     h.replies(peer.from)
 }
 
-/// `banUser`, `ban.txt` and `unbanUser` (17.7): an off-LAN client's guid
-/// is banned, kicked and refused retail's way until unbanned; a LAN one
-/// has guid 0 and cannot be banned.
+/// cod2-protocol.md 17.7: a LAN client has guid 0 and cannot be banned.
 #[test]
 fn ban_txt_refuses_a_banned_guid_until_unbanned() {
     const OFF: [u8; 4] = [198, 51, 100, 2];
@@ -716,8 +703,8 @@ fn ban_txt_refuses_a_banned_guid_until_unbanned() {
     assert_eq!(challenge_reply(&mut h, OFF), ["challengeResponse N"]);
 }
 
-/// `kick` is `SV_TempBan_f` (17.7): the guid is refused for
-/// `sv_kickBanTime` seconds; `onlykick` and `clientkick` only kick.
+/// `SV_TempBan_f` (cod2-protocol.md 17.7); `onlykick` and `clientkick` only
+/// kick.
 #[test]
 fn kick_bans_a_guid_for_sv_kick_ban_time() {
     const OFF: [u8; 4] = [198, 51, 100, 3];

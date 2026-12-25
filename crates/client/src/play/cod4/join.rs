@@ -25,8 +25,7 @@ pub struct Connect<'a> {
     pub join: MenuJoin,
     /// `None` fetches nothing and lets missing files be.
     pub downloads: Option<Fetch<'a>>,
-    /// The stats the stats packets carry and the file the server's `N`s go
-    /// back to; `None` loads the player's own.
+    /// The stats and the file the server's `N`s go back to; `None` loads the player's own.
     pub(crate) profile: Option<(
         super::cod4_profile::ProfileStats,
         vcod_cod4::net::stats::Stats,
@@ -47,14 +46,9 @@ impl<'a> Connect<'a> {
 }
 
 impl Cod4Session {
-    /// Joins `addr` as `c` says and waits for its gamestate, up to 30 s of
-    /// silence (the `cp` goes once the cgame is up, `Conn::cgame_up`). With
-    /// [`Connect::downloads`] the files the server references that the
-    /// install lacks are fetched into it (over HTTP when the server
-    /// redirects and `cl_wwwDownload` is on) and the gamestate `donedl`
-    /// brings waited for, or with downloads off the join refused as retail's
-    /// `CL_InitDownloads` refuses it (cod4-handshake.md 11). A disconnected
-    /// HTTP fetch (`sv_wwwDlDisconnected`) joins again once it lands.
+    /// Joins `addr` and waits for its gamestate and, with [`Connect::downloads`], the files the
+    /// install lacks; with downloads off a missing file refuses the join (cod4-handshake.md 11). A
+    /// disconnected HTTP fetch (`sv_wwwDlDisconnected`) joins again once it lands.
     pub fn connect(addr: SocketAddr, c: Connect<'_>) -> Result<Cod4Session> {
         let Connect {
             mut info,
@@ -123,9 +117,8 @@ impl Cod4Session {
         Err(JoinError::FilesChanging.into())
     }
 
-    /// `connect` to `addr` as `join` says and its first gamestate, with
-    /// voice. No `cp` goes here: a join a disconnected fetch leaves sends
-    /// none.
+    /// The connect and its first gamestate. No `cp` goes here: a join a disconnected fetch leaves
+    /// sends none.
     fn join_conn(addr: SocketAddr, join: Join) -> Result<Conn> {
         let mut conn = Conn::join(
             addr,
@@ -147,11 +140,9 @@ impl Cod4Session {
     }
 }
 
-/// A qport for one connect and its reconnects, as `Netchan_Init`'s random
-/// one is the process's: two clients on one host are two clients, and a
-/// CoD4x server takes a reconnect on it for the slot it dropped
-/// (cod4x-protocol.md 7.2.8). Under 0x8000, as retail's stats lookup misses
-/// a larger one (it read none on a live server).
+/// One qport for a connect and its reconnects: a CoD4x server takes a reconnect on it for the slot
+/// it dropped (cod4x-protocol.md 7.2.8). Under 0x8000, as retail's stats lookup misses a larger
+/// one.
 fn new_qport() -> u16 {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -168,14 +159,11 @@ pub struct Fetch<'a> {
     /// `cl_wwwDownload`: sent in the userinfo, and a redirect fetched over
     /// HTTP.
     pub www: bool,
-    /// Told the file in flight while a download runs, and `None` once
-    /// the downloads end, for the connect screen.
+    /// `None` once the downloads end, for the connect screen.
     pub progress: Option<&'a mut dyn FnMut(Option<DownloadProgress>)>,
-    /// Esc on the connect screen: set, the join's next read fails
-    /// (`conn::Cancelled`).
+    /// Esc on the connect screen: once set the join's next read fails (`conn::Cancelled`).
     pub cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
-    /// The connect screen's `print` lines and stages
-    /// (`vcod_cod4::net::conn::JoinNote`).
+    /// The connect screen's `print` lines and stages.
     pub notes: Option<vcod_cod4::net::conn::Notes>,
     /// `cl_maxpackets`, which paces a download off the LAN.
     pub max_packets: i32,
@@ -189,19 +177,9 @@ impl Fetch<'_> {
     }
 }
 
-/// `CL_InitDownloads` (iw3mp.exe 0x46ac60) on each gamestate of a live
-/// join, as `CL_ParseGamestate` runs it (0x47423e): the referenced files
-/// `fetch.root` lacks (`net::download::missing_in`), each fetched over
-/// `svc_download` (CoD4x: the side channel) or the HTTP redirect with no
-/// usercmds sent meanwhile, then `donedl` and the compare again on the
-/// gamestate it brings. A
-/// refusal ends the join with its reason; with `allow` off a missing file
-/// ends it as retail's `EXE_...`-less text does (0x6d0910). Retail fetches
-/// a file that still differs after its download again on every
-/// gamestate; vcod ends the join on the second ask (`fetched` holds what
-/// this connect landed, across the joins of a disconnected fetch). `None` when a disconnected HTTP fetch landed and
-/// the caller joins again. A join that ends here sends `disconnect`, as
-/// `CL_Disconnect` does on a drop, so the server frees the slot.
+/// `CL_InitDownloads` (iw3mp.exe 0x46ac60) until no referenced file is missing. `None`: a
+/// disconnected HTTP fetch landed, join again. An error sends `disconnect`, so the server frees the
+/// slot; so does a file that still differs after its download, which retail asks for forever.
 fn fetch_missing(
     mut conn: Conn,
     fetch: &mut Fetch,
@@ -217,8 +195,7 @@ fn fetch_missing(
     }
 }
 
-/// [`fetch_missing`]'s rounds: `false` when a disconnected HTTP fetch
-/// landed.
+/// `false` when a disconnected HTTP fetch landed.
 fn fetch_rounds(
     conn: &mut Conn,
     fetch: &mut Fetch,
@@ -252,9 +229,8 @@ fn fetch_rounds(
     }
 }
 
-/// `CL_NextDownload` through the list, then `donedl` and the gamestate it
-/// brings (or nothing asked for); each file that lands goes in `fetched`.
-/// `false` when a disconnected HTTP fetch landed: join again.
+/// `CL_NextDownload` through the list, then `donedl` and the gamestate it brings. `false` when a
+/// disconnected HTTP fetch landed.
 fn download_round(
     conn: &mut Conn,
     fetch: &mut Fetch,
@@ -296,8 +272,7 @@ fn download_round(
                 }
                 DownloadEvent::Finished(name, p, size) => {
                     log::info!("cod4: downloaded {}", p.display());
-                    // The file whole, though a fast fetch can land before
-                    // a look ever saw it (or saw its size).
+                    // A fast fetch can land before a look ever saw it (or saw its size).
                     shown = None;
                     fetch.report(Some(DownloadProgress {
                         file: name.clone(),
@@ -312,9 +287,8 @@ fn download_round(
                 }
                 DownloadEvent::Reconnect => {
                     fetch.report(None);
-                    // CoD4x: op 6 reaches the server, which drops the
-                    // client, before the `disconnect` (cod4x-protocol.md
-                    // 7.2.8).
+                    // CoD4x: op 6 reaches the server, which drops the client, before the
+                    // `disconnect` (7.2.8).
                     let until = clock_now() + Duration::from_secs(3);
                     while !conn.side_idle() && clock_now() < until {
                         if conn
@@ -385,14 +359,9 @@ fn download_round(
     }
 }
 
-/// `vcod --game cod4 --net-probe ADDR [--team T [--class C]]`: joins a
-/// server headless for `secs` through the same session steps as the
-/// window, in its order (`App::cod4_level`, then `Cod4Client::pump`): the
-/// map change, the step (`cp`, the menus answered, a cmd a frame, events),
-/// then the scene, which sends the frame's packet. A line a second, and
-/// the menus opened, the map changes and the spawn as they come.
-/// With `install`, the files the server references that it lacks are
-/// downloaded into it first.
+/// `vcod --game cod4 --net-probe ADDR [--team T [--class C]]`: joins headless for `secs` through
+/// the window's session steps, in its order (`App::cod4_level`, then `Cod4Client::pump`), a line a
+/// second. With `install`, missing files are downloaded into it first.
 pub fn probe(
     addr: SocketAddr,
     secs: u64,
@@ -479,16 +448,14 @@ pub fn probe(
     Ok(())
 }
 
-/// `n` or `B`, which a `fast_restart` queues every client in place of a
-/// gamestate (cod4-map-cycle.md 2): the cgame runs `CG_MapRestart`.
+/// `n` or `B`, which a `fast_restart` queues in place of a gamestate (cod4-map-cycle.md 2).
 pub(super) fn is_map_restart(text: &[u8]) -> bool {
     matches!(text.split(|&b| b == b' ').next(), Some(b"n" | b"B"))
 }
 
-/// `CL_CGameNeedsServerCommand`'s `w` (`iw3mp.exe` 0x45b1d9): the server
-/// dropped us, `w "<reason>"` (`CL_DisconnectError`), or with no reason
-/// `EXE_SERVER_DISCONNECTED`; a `PB` third argument is PunkBuster's kick,
-/// its reason the same. `None` for any other command.
+/// `CL_CGameNeedsServerCommand`'s `w` (`iw3mp.exe` 0x45b1d9): `w "<reason>"`, or
+/// `EXE_SERVER_DISCONNECTED` with none; a `PB` third argument is PunkBuster's kick. `None` for any
+/// other command.
 pub(super) fn drop_reason(text: &[u8]) -> Option<String> {
     let text = vcod_common::text::latin1(text);
     let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &text);
@@ -502,10 +469,9 @@ pub(super) fn drop_reason(text: &[u8]) -> Option<String> {
     })
 }
 
-/// A drop's reason ([`Cod4Session::take_dropped`]) in the install's own
-/// words: an `EXE_*` key translated, `EXE_SERVERDISCONNECTREASON` with
-/// its `&&1` the translated reason after the `\x15` (`CL_DisconnectError`,
-/// `iw3mp.exe` 0x46b4e0); a key the strings lack stays as it is.
+/// A drop's reason in the install's own words: an `EXE_*` key translated,
+/// `EXE_SERVERDISCONNECTREASON` with its `&&1` filled (`CL_DisconnectError`, `iw3mp.exe` 0x46b4e0);
+/// a key the strings lack stays as it is.
 pub fn localize_drop(why: &str, install: &std::path::Path) -> String {
     let strings = vcod_cod4::install::Install::at(install)
         .and_then(|i| i.code_strings("english").ok())
@@ -517,9 +483,8 @@ pub fn localize_drop(why: &str, install: &std::path::Path) -> String {
     }
 }
 
-/// A failed join's `EXE_*` reason ([`JoinError`]) in the
-/// install's own words, from `localized_code_post_gfx_mp`, its arguments
-/// in ([`localize_message`]); any other error as it came.
+/// A failed join's `EXE_*` reason ([`JoinError`]) in the install's own words
+/// (`localized_code_post_gfx_mp`); any other error as it came.
 pub fn localize_refusal(e: anyhow::Error, install: &std::path::Path) -> anyhow::Error {
     let Some(why) = e.downcast_ref::<JoinError>().map(ToString::to_string) else {
         return e;
@@ -535,12 +500,9 @@ pub fn localize_refusal(e: anyhow::Error, install: &std::path::Path) -> anyhow::
     }
 }
 
-/// `SEH_LocalizeTextMessage`
-/// (cod4-front-end.md 7): tokens split by 0x14 (the next one localized,
-/// as the first is) and 0x15 (the next one as it stands); each token
-/// after the first fills the text's next `&&n` in turn, or goes on its
-/// end when none is left. `None` when a localized token has no string,
-/// where CoD2's `Localized::message` keeps the token and also escapes `%s`.
+/// `SEH_LocalizeTextMessage` (cod4-front-end.md 7): 0x14 before a token to localize, 0x15 before
+/// one to keep. `None` when a localized token has no string, where CoD2's `Localized::message`
+/// keeps the token and also escapes `%s`.
 pub fn localize_message(msg: &str, get: impl Fn(&str) -> Option<String>) -> Option<String> {
     let mut out = String::new();
     let mut next = 1;
@@ -574,9 +536,7 @@ pub fn localize_message(msg: &str, get: impl Fn(&str) -> Option<String>) -> Opti
     Some(out)
 }
 
-/// `demo`'s missing file (`timedemo 1` looks for `demos/1.dm_1`) reads
-/// in the install's words with the path in, not as its key
-/// (cod4-demos.md 1).
+/// `timedemo 1` looks for `demos/1.dm_1` (cod4-demos.md 1).
 #[cfg(test)]
 #[test]
 fn a_missing_demo_reads_localized() {
@@ -587,9 +547,7 @@ fn a_missing_demo_reads_localized() {
     assert!(t.contains("demos/1.dm_1") && !t.contains("EXE_"), "{t}");
 }
 
-/// A refusal's argument fills its `&&1` (`EXE_SERVER_IS_DIFFERENT_VER`
-/// with its 0x15 version, cod4-handshake.md), and a plain key reads as
-/// its string.
+/// `EXE_SERVER_IS_DIFFERENT_VER` with its 0x15 version (cod4-handshake.md).
 #[cfg(test)]
 #[test]
 fn a_refusal_fills_its_arguments_in() {

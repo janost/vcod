@@ -1,9 +1,7 @@
-//! Client-side prediction: the newest snapshot's playerstate with every cmd
-//! the server has not run yet replayed on top through the server's own step
-//! (`vcod_common::pmove::predict`), and retail's `cg_errordecay` easing out
-//! what a new snapshot corrects. The snapshot's brush models are clipped
-//! where they stood at its time, and a mover the player stands on carries
-//! the drawn origin on from there (`vcod_common::pmove::movers`).
+//! Client-side prediction: every cmd the server has not run yet replayed on the newest snapshot's
+//! playerstate through the server's own step (`vcod_common::pmove::predict`). Brush models are
+//! clipped where they stood at the snapshot's time, and a mover the player stands on carries the
+//! drawn origin on from there (`vcod_common::pmove::movers`).
 
 use super::cmds::{CMD_MS, CmdRing};
 use glam::Vec3;
@@ -19,11 +17,10 @@ use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict::{self, Predicted};
 use vcod_common::weapon::WeaponDef;
 
-/// `cg_errordecay`: how long a correction takes to ease out, the default
-/// in all three games (CoD2: `Dvar_RegisterFloat("cg_errordecay", 100.0`).
+/// `cg_errordecay`'s default in all the games.
 pub const ERROR_DECAY_MS: f64 = 100.0;
-/// A correction no longer than this is not eased (`CG_PredictPlayerState`'s
-/// 0.1 at cgame 0x3006953c; CoD2's at Mac 0x326388).
+/// `CG_PredictPlayerState`'s 0.1 (cgame 0x3006953c; CoD2's at Mac 0x326388): a shorter correction
+/// is not eased.
 pub const MISS_EPSILON: f32 = 0.1;
 /// A correction longer than this is drawn at once.
 const SNAP_DISTANCE: f32 = 256.0;
@@ -33,9 +30,8 @@ use vcod_common::net::flags::ET_PLAYER;
 /// A brush submodel's `solid`; `SnapshotMovers` clips those.
 use vcod_common::net::flags::SOLID_BMODEL;
 
-/// `ANGLE2SHORT` as `CG_PredictPlayerState` stores it: degrees times
-/// 182.04445 (cgame 0x30069380) on the x87 stack, truncated by `_ftol`
-/// and masked to 16 bits.
+/// `ANGLE2SHORT` as `CG_PredictPlayerState` computes it: times 182.04445 (cgame 0x30069380) on the
+/// x87 stack, truncated by `_ftol`.
 fn angle_to_short(deg: f32) -> i32 {
     (f64::from(deg) * f64::from(65536.0f32 / 360.0)) as i32 & 0xffff
 }
@@ -53,8 +49,7 @@ pub struct PredictedView {
     pub pred: Predicted,
 }
 
-/// The replay drawn last frame, and the snapshot playerstate, bodies and
-/// brush models it started from.
+/// The replay drawn last frame, and what it started from.
 struct Replay {
     snap: msg::PlayerState,
     bodies: Vec<Body>,
@@ -66,13 +61,13 @@ struct Replay {
     /// `(commandTime, origin, view height)` after each of the last few cmds
     /// run, oldest first; the camera samples between them.
     results: VecDeque<(i32, Vec3, f32)>,
-    /// A ground mover's turn went into `pred.delta_angles`, so the cmds run
-    /// so far hold one frame's turn and the next frame replays them.
+    /// A ground mover's turn went into `pred.delta_angles`: the cmds hold one frame's turn, so the
+    /// next frame replays them.
     turned: bool,
 }
 
-/// Last frame's `commandTime` and `cg.oldTime`: where retail's replay
-/// turns the yaw with the ground mover, and the time it turns to.
+/// Last frame's `commandTime` and `cg.oldTime`: where the replay turns the yaw with the ground
+/// mover, and the time it turns to.
 type TurnAt = Option<(i32, i32)>;
 
 /// Enough results to cover the render clock's window of two cmds behind the
@@ -109,9 +104,8 @@ impl Replay {
             .push_back((self.pred.command_time, ps.origin, ps.view_height()));
     }
 
-    /// Puts `old`'s results from before this replay's `commandTime` ahead of
-    /// its own, moved by the correction at that time, so the render clock
-    /// can still sit behind a snapshot that acked the cmds it is drawing.
+    /// Puts `old`'s results ahead of this replay's own, moved by the correction, so the render
+    /// clock can still sit behind a snapshot that acked the cmds it is drawing.
     fn carry_older(&mut self, old: &Replay) {
         let (t, origin, height) = self.results[0];
         let (old_origin, old_height) = old.sample(f64::from(t));
@@ -161,9 +155,8 @@ impl Replay {
         angle_to_short(movers.carry_yaw(ground, *at, to))
     }
 
-    /// Whether running this frame's cmds on the cached state would skip
-    /// what retail's full replay does: the cached cmds hold a turn, or the
-    /// next one would take one.
+    /// Whether the cached state cannot stand in for retail's full replay: its cmds hold a turn, or
+    /// the next one would take one.
     fn needs_replay(&self, ring: &CmdRing, turn_at: TurnAt) -> bool {
         let Some((old_cmd, old_t)) = turn_at else {
             return self.turned;
@@ -172,10 +165,9 @@ impl Replay {
         new_cmd && (self.turned || (self.pred.command_time == old_cmd && self.turn(old_t) != 0))
     }
 
-    /// Runs every cmd past `pred.command_time`, oldest first, calling
-    /// `after` after each; returns how many ran. Before the first cmd past
-    /// `turn_at`'s `commandTime`, reached exactly, the yaw turns with the
-    /// ground mover there (cgame 0x3002970d..0x30029757).
+    /// Runs every cmd past `pred.command_time`, oldest first; returns how many ran. Before the
+    /// first cmd past `turn_at`'s `commandTime`, reached exactly, the yaw turns with the ground
+    /// mover there (cgame 0x3002970d..0x30029757).
     fn run(
         &mut self,
         ring: &CmdRing,
@@ -217,61 +209,53 @@ pub struct Predictor {
     /// Replays whose cmd history did not reach back to the snapshot's
     /// `commandTime`.
     pub misses: u64,
-    /// Last frame's predicted `commandTime` and origin, uncorrected and
-    /// carried to that `commandTime` by its ground mover.
+    /// Last frame's predicted `commandTime` and origin, uncorrected and carried there by its ground
+    /// mover.
     last: Option<(i32, Vec3)>,
     /// The teleport bit of the snapshot last predicted from.
     teleport: Option<bool>,
     error: Vec3,
-    /// Local ms the error eases from: the frame before the one it was last
-    /// added on, retail's `cg.oldTime`.
+    /// The frame before the one the error was last added on, retail's `cg.oldTime`: the error eases
+    /// from there.
     error_ms: f64,
     /// The last predicted frame's local ms.
     frame_ms: Option<f64>,
-    /// The error still drawn on the last frame, `None` when it was not
-    /// predicted.
+    /// The error still drawn on the last frame.
     drawn_error: Option<f32>,
     /// The longest correction since `log_ms`, logged once a second.
     max_correction: f32,
     log_ms: f64,
-    /// Kept while the snapshot and the bodies are unchanged, so a frame runs
-    /// only the cmds built since the last one. vcod's own shortcut: retail
-    /// replays every cmd every frame, and this is exact only while the clip
-    /// is static.
+    /// Kept while the snapshot and the bodies are unchanged, so a frame runs only the new cmds.
+    /// vcod's own shortcut: retail replays every cmd every frame, and this is exact only while the
+    /// clip is static.
     replay: Option<Replay>,
     /// `cg.oldTime` and `cg.time`, as [`Predictor::set_time`] last set them.
     cg_time: Option<(i32, i32)>,
-    /// The render clock in cmd-time ms: advanced by local frame time only,
-    /// so a snapshot or the server clock's re-anchor never moves it, and
-    /// held within two cmds behind the newest. With the local ms it was
-    /// last advanced at.
+    /// The render clock in cmd-time ms, and the local ms it was last advanced at. Only local frame
+    /// time advances it, so a snapshot or the server clock's re-anchor never moves it; it is held
+    /// within two cmds behind the newest.
     drawn: Option<(f64, f64)>,
-    /// The systeminfo fall bounds every replay lands with; the caller keeps
-    /// them current.
+    /// The systeminfo fall bounds; the caller keeps them current.
     pub fall_heights: vcod_common::pmove::FallHeights,
-    /// The cgame's movement cvars every replay runs under; the caller keeps
-    /// them current.
+    /// The cgame's movement cvars; the caller keeps them current.
     pub bg: vcod_common::pmove::BgCvars,
-    /// In a UO vehicle seat, the vehicle's angles the view's arcs are
-    /// measured from (`pm` +0x3c); the caller keeps them current.
+    /// The UO vehicle's angles a seat's view arcs are measured from (`pm` +0x3c); the caller keeps
+    /// them current.
     pub seat_angles: [f32; 3],
-    /// A UO snapshot's vehicles (`eType` 12) and where each was drawn last
-    /// frame (`lerpOrigin`), which [`vehicle_push_off`] pushes a body off;
+    /// A UO snapshot's vehicles (`eType` 12) and where each was drawn last frame (`lerpOrigin`);
     /// the caller keeps them current.
     pub vehicles: Vec<(u32, Vec3)>,
     #[cfg(test)]
     cmds_run: usize,
-    /// Snapshots whose correction was not zero, and those past
-    /// `MISS_EPSILON`: the replays' misprediction counts.
+    /// Snapshots whose correction was not zero, and those past `MISS_EPSILON`.
     #[cfg(test)]
     pub(crate) corrections: (usize, usize),
 }
 
 impl Predictor {
-    /// `ps` is the newest snapshot's playerstate, ours, `bodies` what it
-    /// clips against besides the map ([`solid_bodies`]), and `movers` its
-    /// brush models with its serverTime; `None` when its `pm_type` is not one
-    /// the client predicts, or before the first cmd.
+    /// `bodies` is what `ps` clips against besides the map ([`solid_bodies`]), `movers` the
+    /// snapshot's brush models with its serverTime. `None` for a `pm_type` the client does not
+    /// predict, or before the first cmd.
     pub fn predict(
         &mut self,
         p: &Cod1Wire,
@@ -297,12 +281,8 @@ impl Predictor {
             self.log_ms = now_ms;
         }
         let turn_at = self.turn_at();
-        // Brought up to this frame's cmds first even when a new snapshot
-        // replaces it: that one carries its older results over. Retail
-        // replays from the snapshot every frame, the cmds up to last
-        // frame's `commandTime` with the snapshot's yaw and the newer ones
-        // turned by the ground mover; on a turning mover the cache cannot
-        // stand in for that, so the frame replays.
+        // Brought up to this frame's cmds first even when a new snapshot replaces it: that one
+        // carries its older results over. On a turning mover the frame replays in full.
         let mut stale = false;
         if let Some(r) = &mut self.replay {
             stale = r.needs_replay(ring, turn_at) || r.vehicles != self.vehicles;
@@ -346,10 +326,9 @@ impl Predictor {
         })
     }
 
-    /// The frame's `cg.time`, the client's server time it draws at, set
-    /// every frame before [`Self::predict`]. `CG_DrawActiveFrame` (cgame 1.1
-    /// 0x300339a1..0x300339f6) moves last frame's into `cg.oldTime` first
-    /// and, when the time ran back, sets `cg.oldTime` to it as well.
+    /// The frame's `cg.time`, set before [`Self::predict`]. `CG_DrawActiveFrame` (cgame 1.1
+    /// 0x300339a1..0x300339f6) moves last frame's into `cg.oldTime` first; when the time ran back
+    /// both take the new one.
     pub fn set_time(&mut self, time: i32) {
         let old = match self.cg_time {
             Some((_, last)) if time >= last => last,
@@ -364,9 +343,8 @@ impl Predictor {
         Some((self.last?.0, self.cg_time?.0))
     }
 
-    /// A new snapshot or moved bodies: rebuild from the snapshot, replay every
-    /// cmd past its `commandTime`, and ease out what it corrected. False
-    /// without a cmd.
+    /// Rebuilds from the snapshot, replays every cmd past its `commandTime`, and eases out what it
+    /// corrected. False without a cmd.
     fn replay_snapshot(
         &mut self,
         p: &Cod1Wire,
@@ -409,10 +387,8 @@ impl Predictor {
             r.carry_older(old);
         }
 
-        // Last frame's prediction against this one's at the same cmd, both
-        // carried to that cmd by their own snapshot's mover: the correction
-        // the snapshot brought, and nothing for the ride itself (Q3's miss
-        // test in `CG_PredictPlayerState`, cgame 0x3002972d).
+        // The correction the snapshot brought: both predictions at the same cmd, each carried there
+        // by its own snapshot's mover, so the ride itself counts nothing (cgame 0x3002972d).
         let last = self.last;
         let carried = |pred: &Predicted| {
             let (m, at) = movers;
@@ -459,8 +435,7 @@ impl Predictor {
         }
     }
 
-    /// The correction drawn on the last frame, in units; `None` when that
-    /// frame was not predicted.
+    /// In units; `None` when the last frame was not predicted.
     pub fn drawn_error(&self) -> Option<f32> {
         self.drawn_error
     }
@@ -490,10 +465,8 @@ impl Predictor {
     }
 }
 
-/// CoD2's and CoD4's prediction error (`cg.predictedError`), eased out
-/// over [`ERROR_DECAY_MS`] from `cg.predictedErrorTime`
-/// (cod4-client-view.md 5.1). CoD1's predictor clamps its decay to 0..=1
-/// and snaps past [`SNAP_DISTANCE`] instead.
+/// CoD2's and CoD4's `cg.predictedError` (cod4-client-view.md 5.1). CoD1's predictor clamps its
+/// decay to 0..=1 and snaps past [`SNAP_DISTANCE`] instead.
 #[derive(Default)]
 pub struct Correction {
     pub error: Vec3,
@@ -502,10 +475,9 @@ pub struct Correction {
 }
 
 impl Correction {
-    /// Last frame's prediction moved by `delta` at this frame's
-    /// `now_ms`: past [`MISS_EPSILON`] what is still drawn of the error
-    /// takes it on and eases from `cg.oldTime` (`old_ms`), so the frame
-    /// that finds it already draws part of it. True for a miss.
+    /// Past [`MISS_EPSILON`] what is still drawn of the error takes `delta` on and eases from
+    /// `cg.oldTime` (`old_ms`), so the frame that finds it already draws part of it. True for a
+    /// miss.
     pub fn note(&mut self, delta: Vec3, now_ms: f64, old_ms: Option<f64>) -> bool {
         let missed = delta.length() > MISS_EPSILON;
         if missed {
@@ -515,7 +487,6 @@ impl Correction {
         missed
     }
 
-    /// The error still drawn at `now_ms`.
     pub fn drawn(&self, now_ms: f64) -> Vec3 {
         self.error * self.decay(now_ms)
     }
@@ -528,8 +499,7 @@ impl Correction {
     }
 }
 
-/// `oldVelocity` after each replayed cmd, by cmd time, oldest first: the
-/// next replay starts from the one at the snapshot's `commandTime`.
+/// By cmd time, oldest first: the next replay starts from the one at the snapshot's `commandTime`.
 #[derive(Default)]
 pub struct OldVelocity(std::collections::VecDeque<(i32, [f32; 2])>);
 
@@ -557,14 +527,9 @@ impl OldVelocity {
     }
 }
 
-/// UO's `CG_PredictPlayerState` ahead of each cmd's `Pmove` (cgame
-/// 0x30035dba..0x30035f87, coduo-vehicles.md 7.1): a body whose box starts
-/// inside a vehicle gets out of it. The vehicle leaves the clip for this cmd
-/// (returned) while the body is slower than 1 or moves away from it (the
-/// flat dot past 0.8); one slower than 1 and not prone is also pushed off
-/// at 200 along the flat direction from the vehicle's drawn origin, with a
-/// 200 ms damage timer. The game's own push (`ClientThink_real`, 11.6) skips
-/// a seated body and runs a moving vehicle's strike; this one does neither.
+/// UO's push out of a vehicle ahead of each cmd (cgame 0x30035dba..0x30035f87, coduo-vehicles.md
+/// 7.1): the vehicle leaves the clip for this cmd (returned), and a body at rest and not prone is
+/// pushed off at 200 with a 200 ms damage timer.
 fn vehicle_push_off(
     pred: &mut Predicted,
     world: &MoveWorld,
@@ -612,9 +577,8 @@ fn vehicle_push_off(
     Some(entity)
 }
 
-/// The cgame's `VectorNormalize2` (0x30049920): the squared length and the
-/// length each stored as a float, the unit `v` times `1 / length`; a zero
-/// length gives zero. With the length.
+/// The cgame's `VectorNormalize2` (0x30049920): the squared length and the length are each stored
+/// as a float; a zero length gives zero. Also returns the length.
 fn normalize_cg(v: Vec3) -> (Vec3, f32) {
     let d = |a: f32| f64::from(a) * f64::from(a);
     let len = f64::from((d(v.x) + d(v.y) + d(v.z)) as f32).sqrt() as f32;
@@ -624,10 +588,8 @@ fn normalize_cg(v: Vec3) -> (Vec3, f32) {
     (v * (1.0 / f64::from(len)) as f32, len)
 }
 
-/// The snapshot's solid entities as the predictor clips them, retail's
-/// `CG_BuildSolidList` and `CG_ClipMoveToEntities`
-/// (`docs/research/cod11-player-clip.md`). `lerped` is where each was drawn,
-/// else its `trBase` stands in.
+/// `CG_BuildSolidList` and `CG_ClipMoveToEntities` (`docs/research/cod11-player-clip.md`). `lerped`
+/// is where each entity was drawn, else its `trBase` stands in.
 pub fn solid_bodies(
     p: &Cod1Wire,
     entities: &BTreeMap<u32, msg::EntityState>,
@@ -725,8 +687,6 @@ mod tests {
         assert_eq!(run(CmdRing::default()), (None, 1));
     }
 
-    /// An unchanged snapshot runs only the cmd built since the last frame,
-    /// and lands where a full replay does.
     #[test]
     fn an_unchanged_snapshot_runs_only_the_new_cmd() {
         let world = test_world(&[]);
@@ -833,9 +793,6 @@ mod tests {
         );
     }
 
-    /// A body that moved since the last frame replays from the snapshot, as
-    /// a fresh predictor would, rather than keeping cmds run against the old
-    /// pose.
     #[test]
     fn a_moved_body_replays_the_kept_cmds() {
         let world = test_world(&[]);
@@ -862,10 +819,8 @@ mod tests {
         assert!(moved.pred.ps.origin.x > 45.0, "{}", moved.pred.ps.origin.x);
     }
 
-    /// A player standing on a brush model that `movez(48, 2)` lifts from
-    /// 1000, resting 0.125 over its top as pmove leaves him: the drawn
-    /// origin rises with it between snapshots, and the next snapshot, which
-    /// the server carried 1.2 units up, corrects nothing.
+    /// `movez(48, 2)` from 1000, the player resting 0.125 over its top; the server carried the next
+    /// snapshot 1.2 units up.
     #[test]
     fn a_rider_is_carried_and_the_next_snapshot_corrects_nothing() {
         let world = vcod_common::collision::submodel_test_world(
@@ -927,11 +882,8 @@ mod tests {
         assert!((next.origin.z - 17.277).abs() < 1e-3, "{}", next.origin.z);
     }
 
-    /// On a brush model turning 90 degrees a second, the second frame's
-    /// new cmd runs with the yaw turned by what the mover turned from the
-    /// snapshot to `cg.oldTime`, the first frame's `cg.time`, after a replay
-    /// from the snapshot; the first frame, with no frame before it, does not
-    /// turn (cgame 0x3002972d).
+    /// 90 degrees a second. The turn is the mover's from the snapshot to `cg.oldTime`; a first
+    /// frame has none (cgame 0x3002972d).
     #[test]
     fn a_turning_mover_turns_the_predicted_yaw() {
         let world = vcod_common::collision::submodel_test_world(
@@ -965,8 +917,7 @@ mod tests {
         // The drawn origin's clock sits behind the newest cmd; the turn does
         // not run to it.
         assert!(pr.drawn.unwrap().0 < 1048.0);
-        // The new cmd replays every cmd from the snapshot, the newest turned
-        // by what the wheel turned up to last frame's `cg.time`.
+        // The newest cmd is turned by what the wheel turned up to last frame's `cg.time`.
         let runs = pr.cmds_run;
         let r = ring((1008..=1056).step_by(8), false);
         pr.set_time(1058);
@@ -986,8 +937,7 @@ mod tests {
         assert_eq!(pr.cmds_run, runs);
     }
 
-    /// `cg.oldTime` is last frame's `cg.time`, or this frame's when the time
-    /// ran back (cgame 1.1 0x300339a1..0x300339f6).
+    /// cgame 1.1 0x300339a1..0x300339f6.
     #[test]
     fn old_time_is_last_frames_time() {
         let mut pr = Predictor::default();
@@ -999,8 +949,7 @@ mod tests {
         assert_eq!(pr.cg_time, Some((1010, 1010)));
     }
 
-    /// A free-flying spectator is predicted as retail's cgame predicts one:
-    /// it flies off its cmds with no gravity and through a player's body.
+    /// No gravity either.
     #[test]
     fn spectator_flies_through_bodies() {
         let world = test_world(&[]);
@@ -1025,8 +974,7 @@ mod tests {
         assert_eq!(v.pred.ps.origin.z, 100.0);
     }
 
-    /// A linked corpse (`pm_type` 7) is predicted through the linked arm:
-    /// no fall, no slide, the eye sinking (cod11-player-clip.md 1.1).
+    /// `pm_type` 7 (cod11-player-clip.md 1.1).
     #[test]
     fn a_linked_corpse_is_predicted_and_holds_still() {
         let world = test_world(&[]);
@@ -1044,8 +992,7 @@ mod tests {
         assert!(v.pred.ps.view_height() < 60.0);
     }
 
-    /// Retail's cgame predicts its own corpse: one killed running slides on
-    /// to a stop and its eye sinks, whatever the cmds hold.
+    /// Killed running, it slides on to a stop and its eye sinks.
     #[test]
     fn a_corpse_is_predicted() {
         let world = test_world(&[]);
@@ -1062,8 +1009,7 @@ mod tests {
         assert!(v.pred.ps.view_height() < 60.0);
     }
 
-    /// Two frames on idle cmds: the first on a snapshot at x 0, the second
-    /// on a newer one that puts the player at `x`, with the teleport bit
+    /// Two frames on idle cmds: the second snapshot puts the player at `x`, with the teleport bit
     /// flipped or not. Returns the second frame's drawn and predicted x.
     fn corrected(x: f32, flip: bool) -> (f32, f32) {
         let world = test_world(&[]);
@@ -1119,10 +1065,8 @@ mod tests {
         assert_eq!(at(&mut pr, 500.0), 10.0);
     }
 
-    /// Frames at `hz` local fps, `CmdClock` building running cmds off a
-    /// server clock that tracks local time minus `server_lag(frame)`, one
-    /// unchanged snapshot, a resent copy of it from `resend_at` on. Returns
-    /// the drawn x per frame.
+    /// Frames at `hz` local fps on one unchanged snapshot, resent from `resend_at` on; the server
+    /// clock tracks local time minus `server_lag(frame)`. Returns the drawn x per frame.
     fn walk(
         hz: f64,
         frames: usize,
@@ -1155,8 +1099,7 @@ mod tests {
             .collect()
     }
 
-    /// At 60 Hz the cmd clock lands 2 or 3 cmds a frame; the render clock
-    /// still moves the camera the same distance every frame.
+    /// The cmd clock lands 2 or 3 cmds a frame.
     #[test]
     fn sixty_hz_moves_evenly() {
         let xs = walk(60.0, 120, |_| 0, usize::MAX);
@@ -1168,18 +1111,14 @@ mod tests {
         assert!(hi - lo < 0.01, "{lo}..{hi}: {steps:?}");
     }
 
-    /// Above the cmd rate the camera still moves every frame.
     #[test]
     fn one_forty_four_hz_never_repeats_or_goes_back() {
         let xs = walk(144.0, 300, |_| 0, usize::MAX);
         assert!(xs[20..].windows(2).all(|w| w[1] > w[0]), "{xs:?}");
     }
 
-    /// The server clock steps back 30 ms at frame 20, as it does when a
-    /// snapshot re-anchors it, and a new snapshot arrives there too. No cmd
-    /// is built for a few frames, so the camera holds at the newest result,
-    /// and the render clock, which runs on local time only, never steps it
-    /// back or restarts the ease.
+    /// 30 ms back at frame 20, with a new snapshot: no cmd is built for a few frames, and the
+    /// camera holds.
     #[test]
     fn a_server_clock_re_anchor_does_not_move_the_render_clock() {
         let lag = |k: usize| if k >= 20 { 30 } else { 0 };
@@ -1217,8 +1156,7 @@ mod tests {
         w
     }
 
-    /// A forward run at `hz` local fps with a snapshot every 50 ms that
-    /// acks all but the newest `unacked` cmds, taken off a reference run of
+    /// A snapshot every 50 ms acks all but the newest `unacked` cmds, taken off a reference run of
     /// the same cmds. Returns the drawn x per frame.
     fn walk_acked(hz: f64, frames: usize, unacked: usize) -> Vec<f32> {
         let world = test_world(&[]);
@@ -1260,9 +1198,7 @@ mod tests {
             .fold((f32::MAX, f32::MIN), |(lo, hi), d| (lo.min(d), hi.max(d)))
     }
 
-    /// A snapshot that acks the newest cmd, or all but one, puts its
-    /// `commandTime` inside the render clock's window; the camera still
-    /// moves evenly across it.
+    /// The snapshot acks the newest cmd, or all but one.
     #[test]
     fn a_snapshot_inside_the_render_window_does_not_jump() {
         for unacked in [0, 1, 3] {
@@ -1277,10 +1213,9 @@ mod tests {
         }
     }
 
-    /// A UO body standing in a jeep's collmap (`x` 20 of its 32, an eighth
-    /// above the floor) at 5000, moving `vel`: where 320 ms of idle cmds
-    /// against the jeep drawn at the origin (or with no vehicle list) leave
-    /// it, and the push-off's first cmd, with the vehicle it unlinked.
+    /// A UO body standing in a jeep's collmap, moving `vel`, over 320 ms of idle cmds, with or
+    /// without the vehicle listed. Returns where it ends, and the push-off's first cmd with the
+    /// vehicle it unlinked.
     fn in_a_jeep(vel: Vec3, prone: bool, listed: bool) -> (Vec3, Predicted, Option<u32>) {
         use vcod_common::collision::submodel_test_world;
         use vcod_common::net::flags::ET_VEHICLE_V22;
@@ -1329,9 +1264,6 @@ mod tests {
         (v.pred.ps.origin, first, unlinked)
     }
 
-    /// UO's predictor pushes a body standing in a vehicle off it at 200
-    /// along the flat line from the vehicle's drawn origin, and it walks
-    /// clear; without the push the vehicle holds it where it stood.
     #[test]
     fn a_body_standing_in_a_vehicle_is_pushed_off_it() {
         let (at, first, unlinked) = in_a_jeep(Vec3::ZERO, false, true);
@@ -1349,9 +1281,8 @@ mod tests {
         assert_eq!(at.x, 20.0);
     }
 
-    /// A prone body is let through but not pushed, one walking out goes at
-    /// its own speed, and one walking further in is held: the cmd ends it at
-    /// rest, and the next pushes it off.
+    /// A prone body is let through but not pushed; one walking further in is held, and pushed off
+    /// once at rest.
     #[test]
     fn a_vehicle_lets_a_body_out_only_away_from_it() {
         let (_, first, unlinked) = in_a_jeep(Vec3::ZERO, true, true);

@@ -1,11 +1,7 @@
-//! Per-phase wall time of a server tick, for finding a slow tick's cause:
-//! [`enable`] on the thread that ticks, a [`phase`] guard around each part
-//! (nested parts name themselves `outer/inner`, so an outer phase's time
-//! includes its inner ones), then [`take`] after the tick for its phases
-//! in first-finished order. The soak and `bot_match` print the breakdown of
-//! every tick past their threshold (cod4-server-frame.md 9).
-//!
-//! Off (no thread enabled) a phase costs one relaxed load and a branch.
+//! Per-phase wall time of a server tick: [`enable`] on the thread that ticks, a
+//! [`phase`] guard around each part (an `outer/inner` part is in its outer's
+//! time too), then [`take`] after the tick (cod4-server-frame.md 9). Off, a
+//! phase costs one relaxed load and a branch.
 
 #![allow(unsafe_code)]
 
@@ -33,10 +29,9 @@ pub fn enable() {
     ON.store(true, Ordering::Relaxed);
 }
 
-/// [`enable`], with every phase (on any thread) counting the
-/// instructions its thread retired in it instead of its wall time: a
-/// `Duration` of 1 ns is one instruction. On a loaded machine the count
-/// moves far less than the time.
+/// [`enable`], with every phase counting the instructions its thread retired
+/// instead of its wall time: a `Duration` of 1 ns is one. On a loaded machine
+/// the count moves far less.
 pub fn enable_insns() {
     INSNS.store(true, Ordering::Relaxed);
     enable();
@@ -74,12 +69,9 @@ pub fn format(phases: &[PhaseTime], min_ms: f32) -> String {
         .join(", ")
 }
 
-/// This thread's scheduler and fault counters (Linux's
-/// `/proc/thread-self`): time on a CPU and waiting on a run queue, in ns
-/// (`schedstat`), minor and major page faults (`stat`), and voluntary
-/// context switches (`status`). A slow tick's wall time less run and
-/// queued is time the thread slept: on a lock, a page fault waiting on
-/// the address space's lock or a read, a file write. `None` off Linux.
+/// This thread's scheduler and fault counters off `/proc/thread-self`: on a CPU and queued
+/// in ns (`schedstat`), page faults (`stat`), voluntary switches (`status`). A tick's wall
+/// time less the first two is time the thread slept. `None` off Linux.
 #[derive(Clone, Copy)]
 pub struct Sched {
     run_ns: u64,
@@ -91,11 +83,9 @@ pub struct Sched {
     insns: Option<u64>,
 }
 
-/// The user-space instructions the calling thread has retired since its
-/// first call, off a `perf_event_open` counter (Linux, where
-/// `perf_event_paranoid` lets a process count itself); `None` where there
-/// is none. A count moves little with the load of a shared machine, where
-/// time on a CPU moves with its neighbours' (cod4-server-frame.md 9).
+/// The user-space instructions the calling thread has retired since its first
+/// call, off a `perf_event_open` counter; `None` where there is none
+/// (cod4-server-frame.md 9).
 pub fn instructions() -> Option<u64> {
     #[cfg(target_os = "linux")]
     {
@@ -115,10 +105,9 @@ pub fn instructions() -> Option<u64> {
     None
 }
 
-/// A counting `perf_event_open` for the calling thread's user-space
-/// instructions: `PERF_TYPE_HARDWARE` (0), `PERF_COUNT_HW_INSTRUCTIONS`
-/// (1), the version-0 attribute (64 bytes) with `exclude_kernel` and
-/// `exclude_hv` (flag bits 5 and 6). -1 when the kernel refuses.
+/// A counting `perf_event_open` for the calling thread's user-space instructions:
+/// `PERF_TYPE_HARDWARE` (0), `PERF_COUNT_HW_INSTRUCTIONS` (1), the version-0 attribute (64
+/// bytes), `exclude_kernel` and `exclude_hv` (bits 5 and 6). -1 when refused.
 #[cfg(target_os = "linux")]
 fn open_instructions() -> i32 {
     let mut attr = [0u64; 8];
@@ -219,12 +208,9 @@ pub fn split(before: Option<Sched>, wall_ms: f32) -> String {
     Split::since(before, wall_ms).map_or_else(|| "no schedstat".into(), |s| s.to_string())
 }
 
-/// A sampler for what a slow tick waits on (Linux): while [`Watch::begin`]
-/// is in force, another thread reads the ticking thread's kernel wait
-/// channel (`/proc/self/task/<tid>/wchan`) every millisecond, and the
-/// syscall every other thread of the process is in
-/// (`/proc/self/task/*/syscall`), so a tick that slept names the kernel
-/// function it slept in and what the rest of the process did meanwhile.
+/// A sampler for what a slow tick waits on (Linux): while [`Watch::begin`] is
+/// in force another thread reads the ticking thread's `wchan` and every other
+/// thread's `syscall` each millisecond.
 pub struct Watch {
     busy: std::sync::Arc<AtomicBool>,
     samples: std::sync::Arc<std::sync::Mutex<std::collections::BTreeMap<String, u32>>>,

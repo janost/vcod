@@ -1,8 +1,6 @@
 //! A CoD4 level's fog and vision sets on the renderer (`vcod_cod4::look`,
-//! docs/research/cod4-world.md 11): a session follows configstrings 9,
-//! 824 and 825 on the cgame's clock, the night set drawn while the view
-//! looks through night vision; fly mode takes the map's art script's
-//! `setExpFog` and the vision set the game type names after the prematch.
+//! docs/research/cod4-world.md 11): a session follows configstrings 9, 824 and 825 on the cgame's
+//! clock, fly mode the map's art script.
 
 use std::collections::HashMap;
 use vcod_cod4::look::{
@@ -28,9 +26,7 @@ pub struct Cod4Look {
 }
 
 impl Cod4Look {
-    /// `visions` from `common_mp` and the map's zone, by name. The client
-    /// starts on `default` (the default vision) until a configstring
-    /// names another.
+    /// By name, from `common_mp` and the map's zone. The client starts on `default`.
     pub fn new(visions: HashMap<String, Vision>) -> Cod4Look {
         let mut l = Cod4Look {
             visions,
@@ -40,8 +36,8 @@ impl Cod4Look {
         l
     }
 
-    /// Fly mode on `map`: the script's fog, and the map's own vision set
-    /// as the game type sets it once the prematch ends.
+    /// The script's fog, and the map's own vision set as the game type sets it once the prematch
+    /// ends.
     pub fn fly(visions: HashMap<String, Vision>, map: &str, fog: Option<ExpFog>) -> Cod4Look {
         let mut l = Cod4Look::new(visions);
         l.blend.set(l.vision(map), 0, 0);
@@ -49,8 +45,8 @@ impl Cod4Look {
         l
     }
 
-    /// A set by name; a name with no file draws `default`, as retail's raw
-    /// file read falls back (cod4-world.md 11.2).
+    /// A name with no file draws `default`, as retail's raw file read falls back (cod4-world.md
+    /// 11.2).
     fn vision(&self, name: &str) -> Vision {
         let name = name.to_ascii_lowercase();
         self.visions
@@ -66,9 +62,8 @@ impl Cod4Look {
         self.fog_cs = None;
     }
 
-    /// A session's configstrings at cgame time `now_ms`: the fog to
-    /// fade to when configstring 9 changed (`Some(None)` clears it), and
-    /// a new naked vision set's blend started.
+    /// The fog to fade to when configstring 9 changed (`Some(None)` clears it), and a new naked
+    /// vision set's blend started.
     pub fn configstrings(
         &mut self,
         cs: impl Fn(u16) -> String,
@@ -113,10 +108,8 @@ impl Cod4Look {
         })
     }
 
-    /// What the renderer draws at `now_ms`: the film tweak's constants
-    /// and the glow (cod4-world.md 11.3, 11.4) of the naked set, or with
-    /// `night` (the view looks through night vision, [`night_vision`]) of
-    /// the night set, neither while no night set was named
+    /// The film tweak's constants and the glow (cod4-world.md 11.3, 11.4) of the naked set, or with
+    /// `night` of the night set; neither while no night set was named
     /// (`CG_VisionSetApplyToRefdef`).
     pub fn at(&self, now_ms: i32, night: bool) -> LevelLook {
         let v = if night {
@@ -144,10 +137,8 @@ impl Cod4Look {
     }
 }
 
-/// `CG_LookingThroughNightVision` on the drawn playerstate: its
-/// `weapFlags` night vision bit (0x40), false while `disable_effects`
-/// (`nightVisionDisableEffects`) is set. Its wear and remove states (25,
-/// 26) are left out: 1.7 MP never enters them (cod4-hud.md 25).
+/// `CG_LookingThroughNightVision`: `weapFlags` 0x40, off under `nightVisionDisableEffects`. Its
+/// wear and remove states (25, 26) are left out: 1.7 MP never enters them (cod4-hud.md 25).
 pub fn night_vision(weap_flags: u32, disable_effects: bool) -> bool {
     weap_flags & 0x40 != 0 && !disable_effects
 }
@@ -175,8 +166,7 @@ mod tests {
         ])
     }
 
-    /// The prematch capture's order: `"mpintro" 0` at the join, then
-    /// `"mp_crash" 2000` at the prematch's end, the fog once.
+    /// `"mpintro" 0` at the join, then `"mp_crash" 2000` at the prematch's end.
     #[test]
     fn the_prematch_greys_then_eases_to_the_map() {
         let mut l = Cod4Look::new(sets());
@@ -217,10 +207,7 @@ mod tests {
         assert_eq!((off.density, off.fade_ms), (0.0, 1000));
     }
 
-    /// A set that turns the glow on hands its level-0 intensity and
-    /// radius to the renderer; the night set draws only with night vision
-    /// on and after configstring 825 named one, as retail's
-    /// `"default_night" 1000` does.
+    /// Retail sends `"default_night" 1000` in configstring 825.
     #[test]
     fn the_glow_and_the_night_set() {
         let mut sets = sets();
@@ -262,9 +249,7 @@ mod tests {
         assert!(!night_vision(0x40, true));
     }
 
-    /// The retail prematch capture (cod4-hud.md 13) through the session:
-    /// the fog of configstring 9 from the gamestate, `mpintro` at the join
-    /// and the 2 s ease to `mp_crash` when the prematch ends.
+    /// The retail prematch capture (cod4-hud.md 13).
     #[test]
     fn the_prematch_capture_names_the_fog_and_both_sets() {
         let path = vcod_common::manifest_path!("/../cod4/tests/fixtures/net/play-1.7-prematch.txt");

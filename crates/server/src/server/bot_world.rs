@@ -38,15 +38,9 @@ fn mid((lo, hi): script::Bounds) -> [f32; 3] {
     std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5)
 }
 
-/// Whether a retrieval pickup whose trigger's middle is `c` lies buried in
-/// the world's solid (`ReObjView::buried`), and the sides from which a
-/// standing eye sees the middle (`ReObjView::sides`): the side's point
-/// reaches the middle at its height, a standing box fits on the floor
-/// under it (but under the middle, which is tapped from anywhere near),
-/// and the use pick's trace from the eye over that floor reaches the
-/// middle too (`item::activate_ent`'s mask, items doc 2.1). A floor under a sheet of ground
-/// (`nav::under_ground`) is none: a middle over one with no side left is
-/// buried too.
+/// Whether a retrieval pickup whose trigger's middle is `c` is buried (`ReObjView::buried`), and
+/// the sides from which a standing eye sees it (`ReObjView::sides`): the box fits on the floor
+/// there, one not under a sheet of ground, and the use pick's trace reaches it.
 fn pickup_reach(w: &vcod_common::collision::CollisionWorld, c: [f32; 3]) -> (bool, u16) {
     use vcod_common::collision::{CONTENTS_GLASS, CONTENTS_SOLID};
     use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND, VIEW_STAND};
@@ -134,12 +128,9 @@ impl Server {
             && links == self.game.module.nav_links
     }
 
-    /// Rebuilds the navigation graph over the brushes the script has linked
-    /// and unlinked since it was built, once they have held still for
-    /// [`NAV_RELINK_MS`]: United Offensive's `bas.gsc` deletes a base's
-    /// walls when its health runs out (`BaseAssault_base_think`, the
-    /// `script_idnumber` brushes), which opens the way to the charge. The
-    /// bots keep the old graph until the new one lands.
+    /// Rebuilds the navigation graph once the script's brush links have held
+    /// still for [`NAV_RELINK_MS`] (`bas.gsc` deletes a breached base's walls).
+    /// The bots keep the old graph until the new one lands.
     pub(super) fn relink_nav(&mut self, links: u32) {
         let Some(w) = self
             .game
@@ -173,31 +164,9 @@ impl Server {
         }
     }
 
-    /// [`crate::bots::BotView::lob`] for the body in `slot` throwing grenade
-    /// `weapon` at `target`: of the throws from 10 degrees down to 85 up,
-    /// every 5, the one whose frag, flown by the missile code to its burst
-    /// (`Missiles::predict_flight`), goes off nearest `target`, within
-    /// [`crate::bots::LOB_MISS`]. The aim as (pitch, yaw), wire degrees.
-    /// A frag leaves at `projectileSpeed` whatever the pitch, so the pitch
-    /// alone sets where it comes down: lobbed 5 to 40 degrees over the
-    /// line, frags flew on to a median 1.8 times the range and went off a
-    /// median 490 units from where they went. A throw
-    /// whose early arc meets a body is not taken: a UO frag bounces off one
-    /// at full speed. With friendly fire on, None while a live teammate,
-    /// where he stands or where his pace takes him, is within the frag's
-    /// `explosionRadius` of `target` or of where it may go off. The flight
-    /// meets a `bas` base's models as the world (`bot_lob_models`).
-    ///
-    /// A held room's frag ([`crate::bots::Bot::room_frag`], `room`) goes in
-    /// by its stair: it is also tried along the
-    /// way the bot walks (`toward`), every throw is flown, bounces and all,
-    /// it may go off anywhere in the room ([`crate::bots::ROOM_MISS`] off
-    /// the charge, [`crate::bots::ROOM_DEPTH`] up or down), and a point of
-    /// its flight inside the radius is clear when `CanDamage` finds no line
-    /// from it to the thrower.
-    ///
-    /// Each bot's flights are kept while it and the world hold bit for bit
-    /// ([`super::lob_memo`]): a fight asks again every tick.
+    /// [`crate::bots::BotView::lob`]: the aim (pitch, yaw, wire degrees) of the throw from `slot`
+    /// that goes off nearest `target`, clear of the thrower and, with friendly fire on, of
+    /// teammates. `room` goes in off the walls, also along `toward`. Flights are kept.
     pub(super) fn lob_probe(
         &self,
         slot: usize,
@@ -246,13 +215,8 @@ impl Server {
         let range = to.truncate().length();
         let yaw = to.y.atan2(to.x).to_degrees();
         let bodies = self.live_boxes(slot, |_, _| true, crate::bots::LOB_BODY_GROW);
-        // When it goes off: a 1.1 or 1.5 fuse runs in full from the
-        // release; a UO cook burns `COOK_MEAN_MS` of it in the hand on the
-        // mean and up to `COOK_MOST_MS`, so a burst near the thrower is
-        // looked for from that much short of the full fuse on. On
-        // mp_cassino a UO stick grenade lobbed at an enemy 550 off met a
-        // wall, came back and went off 340 from the wounded thrower, whose
-        // run from it fell short of the 350 radius (seed 19).
+        // A UO cook burns `COOK_MEAN_MS` in the hand on the mean,
+        // `COOK_MOST_MS` at most: clear from that much short of the fuse on.
         let fuse = vcod_common::weapon::stored_ms(def.fuse_time);
         let (burst_ms, earliest) = if def.cook_off_hold {
             (
@@ -287,10 +251,8 @@ impl Server {
         );
         let mut kept = memo.throws(world, models, slot, key);
         let late = |(i, _): &(usize, &glam::Vec3)| (*i as i32 + 1) * FRAME_MS >= earliest;
-        // Where a throw along `aim` goes off, and whether it stays clear of
-        // the thrower and the teammates from `earliest` on, wherever a cook
-        // that long or short leaves the burst; None when the flight is cut
-        // short (out of the world, or onto the sky).
+        // Where a throw along `aim` goes off, and whether it stays clear from `earliest`
+        // on; None when the flight is cut short (out of the world, or onto the sky).
         let fly = |kept: &mut super::lob_memo::Kept, aim: [f32; 2]| {
             let t = kept.throw(aim);
             let flight = t.flight.get_or_insert_with(|| {
@@ -343,9 +305,8 @@ impl Server {
         });
         for aim in throws {
             let (origin, velocity) = crate::game::missile::throw_velocity(&sim.ps, aim, def);
-            // Where the arc comes down to the target's height with nothing
-            // in its way: only a throw that lands near the range is flown,
-            // but for a room's, which goes in off the walls.
+            // Only a throw that comes down near the range is flown, but for a
+            // room's, which goes in off the walls.
             let disc = velocity.z * velocity.z - 4.0 * half_g * (target.z - origin.z);
             if !room && disc < 0.0 {
                 continue;
@@ -385,9 +346,7 @@ impl Server {
             let Some(miss) = miss(burst) else {
                 continue;
             };
-            // The release may be `LOB_SLACK` off the probed pitch: a frag
-            // let go half a degree under a lob the probe flew clear struck
-            // something 110 units out and went off 220 behind its thrower.
+            // The release may be `LOB_SLACK` off the probed pitch.
             let slack = [-LOB_SLACK, LOB_SLACK];
             if !slack
                 .iter()
@@ -402,10 +361,9 @@ impl Server {
         best.map(|(aim, _)| aim)
     }
 
-    /// The rocket launchers lying about, on a `bas` level only: what a bot
-    /// breaches a base with; and the bullet
-    /// weapons, what a bot with nothing left to fire takes up. Each with a
-    /// round in its clip or its reserve.
+    /// On a `bas` level only: the rocket launchers lying about, and the bullet
+    /// weapons for a bot with nothing left to fire, each with a round in its
+    /// clip or reserve.
     pub(super) fn bot_launchers(
         &mut self,
         uo: Option<&script::UoObjectives>,
@@ -429,12 +387,9 @@ impl Server {
         (launchers, guns)
     }
 
-    /// Where a rocket from `slot`'s muzzle is aimed to burst within
-    /// [`crate::bots::BREACH_NEAR`] of a base at `at`, between
-    /// [`crate::bots::BREACH_MIN`] and [`crate::bots::BREACH_RANGE`] off:
-    /// the base's origin, or a point under it on the floor it sits on. A
-    /// script model links as a point, so a rocket aimed at the origin flies
-    /// through it and bursts on what lies behind.
+    /// [`breach_aim`] from `slot`'s muzzle at the base at `at`; `None` while
+    /// another player's box crosses the line. A script model links as a point:
+    /// a rocket aimed at the origin flies through it.
     pub(super) fn breach_shot(
         &self,
         slot: usize,
@@ -445,17 +400,14 @@ impl Server {
         let world = &self.game.world.as_ref()?.collision;
         let muzzle = crate::game::combat::muzzle_point(&sim.ps);
         let spot = breach_aim(world, models, muzzle, at.into())?;
-        // A body on the way bursts the rocket there, on the shooter as
-        // often as not: no shot while any other player's box crosses the
-        // line.
+        // A body on the way bursts the rocket there, often on the shooter.
         let bodies = self.live_boxes(slot, |_, _| true, 0.0);
         (!crate::bots::friend_in_line(muzzle, spot.into(), &bodies)).then_some(spot)
     }
 
-    /// A tank driver's view of a `bas` base at `at`: where its shell is
-    /// aimed to burst on the base from the muzzle as it stands
-    /// ([`shell_aim`]), and whether a shell fired now along the gun's line
-    /// does, with no other body on foot across that line.
+    /// A tank driver's view of a `bas` base at `at`: where its shell is aimed
+    /// ([`shell_aim`]), and whether one fired now along the gun's line bursts
+    /// on the base with no other body on foot across it.
     pub(super) fn shell_view(
         &self,
         slot: usize,
@@ -501,10 +453,9 @@ impl Server {
             .collect()
     }
 
-    /// Up to one graph node in each of [`BREACH_SECTORS`] sectors round a
-    /// base, [`crate::bots::BREACH_MIN`] to [`BREACH_STAND_FAR`] off, from
-    /// whose standing eye [`breach_aim`] finds a shot: where a bot with a
-    /// rocket walks to. Empty until the graph is up.
+    /// Up to one graph node in each of [`BREACH_SECTORS`] sectors round a base,
+    /// [`crate::bots::BREACH_MIN`] to [`BREACH_STAND_FAR`] off, from whose
+    /// standing eye [`breach_aim`] finds a shot. Empty until the graph is up.
     pub(super) fn breach_stands(
         &mut self,
         at: [f32; 3],
@@ -537,13 +488,8 @@ impl Server {
             .iter()
             .max_by(|a, b| a.1.cmp(b.1).then(b.0.cmp(a.0)))
             .map(|(c, _)| *c);
-        // Each sector's node of least score, the first in graph order on a
-        // tie, among those with a shot: the candidates go by sector, score
-        // and order, and each sector takes the first whose `breach_aim`
-        // finds one, so the traces stop there. Tracing every node in range
-        // held a `bas` tick 240-290 ms after each rebuild; the sectors now
-        // search on threads of their own (`first_passes`, map-cycle doc
-        // 4.9).
+        // Each sector takes its first candidate by score, then graph order,
+        // with a shot, searched on threads (map-cycle doc 4.9).
         let mut candidates: Vec<(usize, f32, usize)> = Vec::new();
         for (i, n) in g.nodes.iter().enumerate() {
             let d = n.truncate().distance(base.truncate());
@@ -609,11 +555,7 @@ impl Server {
                 })
             })
             .fold(0u64, |m, i| m | 1 << i);
-        // The one in hand first: with two launchers carried, the other
-        // read as the rocket and the one in hand fired at players. Else
-        // any loaded one: an empty bazooka carried beside a loaded
-        // panzerschreck read as no rocket, and the bot traded launcher
-        // after launcher away fetching more (mp_foy, seed 15).
+        // The one in hand first, else any loaded one.
         let is_launcher = |w: u8| {
             weapons
                 .get(w as usize)
@@ -773,15 +715,13 @@ impl Server {
         Some(view)
     }
 
-    /// The level running is `sd`.
     fn level_is_sd(&self) -> bool {
         (self.game.level_cvars.as_ref()).is_some_and(|(g, _)| g == "sd")
     }
 
     /// The S&D objectives for this frame's bot views, on an `sd` level only:
-    /// the attacking and defending team values and the view with a
-    /// placeholder role. Read fresh every frame, since a `map_restart`
-    /// respawns the zones under new handles.
+    /// the two sides' team values and the view with a placeholder role. Read
+    /// every frame: a `map_restart` respawns the zones under new handles.
     pub(super) fn bot_sd(&mut self) -> Option<(i32, i32, crate::bots::SdView)> {
         if self
             .game
@@ -843,8 +783,8 @@ impl Server {
         }
     }
 
-    /// United Offensive's `ctf`, `dom`, `hq` and `bas` state for this
-    /// frame's bot views, on such a level only. Test-facing too.
+    /// United Offensive's `ctf`, `dom`, `hq` and `bas` state for this frame's
+    /// bot views, on such a level only.
     pub fn bot_uo(&mut self) -> Option<script::UoObjectives> {
         let gametype = self.game.level_cvars.as_ref()?.0.clone();
         let clients = self.core.clients.len();
@@ -1109,11 +1049,9 @@ impl Server {
         Some((team(&o.attackers), team(&o.defenders), objectives))
     }
 
-    /// Where a bot stands in a zone (a bombzone, a retrieval goal): the
-    /// graph node inside the bounds nearest their middle, from the
-    /// component holding the most nodes so a bot anywhere can reach it,
-    /// else the nearest such node to the middle. Cached per zone; the zones
-    /// keep their bounds across rounds.
+    /// Where a bot stands in a zone: the graph node inside the bounds nearest
+    /// their middle, out of the largest component so that any bot can reach it,
+    /// else the nearest such node. Cached per zone.
     pub(super) fn site_stand(&mut self, mins: [f32; 3], maxs: [f32; 3]) -> [f32; 3] {
         let mid = [
             (mins[0] + maxs[0]) * 0.5,
@@ -1138,14 +1076,9 @@ impl Server {
         p
     }
 
-    /// The live, playing client on another team with a clear eye line that
-    /// the bot in `slot` fights: the one who hit it within
-    /// [`crate::bots::HURT_MS`], else the target it tracks while in sight,
-    /// unless a new one in the sight cone stands nearer than
-    /// [`crate::bots::RETARGET_RATIO`] of its range, else the nearest in
-    /// the cone ([`crate::bots::Skill::fov_deg`]). Team rules: axis and
-    /// allies only fight each other; everyone else is fair game to everyone
-    /// (`dm` carries no teams).
+    /// The enemy with a clear eye line that the bot in `slot` fights: the one who hit it within
+    /// [`crate::bots::HURT_MS`], else its target while in sight, unless one shows nearer than
+    /// [`crate::bots::RETARGET_RATIO`] of its range, else the nearest in the cone.
     pub(super) fn bot_enemy(&self, slot: usize, teams: &[i32]) -> Option<crate::bots::EnemyView> {
         if !self.game.module.bot_admin.shoot {
             return None;
@@ -1226,13 +1159,9 @@ impl Server {
         })
     }
 
-    /// [`crate::bots::BotView::friend_in_line`] for the body in `slot`
-    /// shooting at `target`: its live axis or allies teammates' boxes this
-    /// tick (the enemy is cached, the friends are not); and when one is in
-    /// the line and `step` asks for it, [`crate::bots::BotView::sidestep`],
-    /// a graph node near whose eye clears it: `held`, the spot and pick time
-    /// the bot is already walking to, while it still clears and is not yet
-    /// reached.
+    /// [`crate::bots::BotView::friend_in_line`] for the body in `slot` shooting at `target`, on
+    /// its teammates' boxes this tick; and with `step` [`crate::bots::BotView::sidestep`], a node
+    /// whose eye clears the line: `held`, where it already walks, while that clears.
     pub(super) fn bot_friend_in_line(
         &self,
         slot: usize,
@@ -1382,10 +1311,8 @@ impl crate::bots::driver::BotWorld for Server {
 
     fn take_noises(&mut self) -> Vec<crate::bots::Noise> {
         let mut noises = std::mem::take(&mut self.game.module.driver.noises);
-        // A script's `radiusDamage` (the S&D bomb, an exploder) is nobody's,
-        // unless it names a client its attacker: a UO tank's death blast is
-        // the rocket's shooter's, who hunted it into the wreck's second
-        // blast otherwise.
+        // A script's `radiusDamage` is nobody's unless it names a client its
+        // attacker, as a UO tank's death blast does the shooter.
         if let Some(rt) = self.game.module.script.as_mut() {
             noises.extend(
                 rt.take_blast_noises()
@@ -1495,9 +1422,8 @@ impl crate::bots::driver::BotWorld for Server {
         if fresh.iter().any(|(_, text)| *text == "B") {
             bot.rearm();
         }
-        // The menu a `t` opens is the one its configstring names: UO's
-        // stock scripts send the weapon menu's `t` ahead of the
-        // `g_scriptMainMenu` that names it, so the bot is told first.
+        // The menu a `t` opens is the one its configstring names: UO's scripts send the `t`
+        // ahead of the `g_scriptMainMenu`, so the bot is told first.
         let menus = self.game.proto.cs.bounds(configstrings::CsRange::Menu).0;
         let named: Vec<(i32, String)> = fresh
             .iter()
@@ -1972,9 +1898,8 @@ impl crate::bots::driver::BotWorld for Server {
     }
 
     fn enter(&mut self, slot: usize) {
-        // The entering cmd carries the tick's clock: entry sets the
-        // client's cmd base to it, so the first simulated cmd steps a
-        // sane 50 ms.
+        // Entry bases the client's cmds on the entering one: on the tick's
+        // clock the first simulated cmd steps 50 ms.
         self.user_move(
             slot,
             vec![UserCmd {
@@ -1996,10 +1921,8 @@ mod tests {
     use super::*;
     use crate::bots::LOB_MISS;
 
-    /// An objective dropped just south of a thin wall, as on mp_pavlov: the sides past the wall (north-east,
-    /// north, north-west) see no middle, nor do the east and west ones, where
-    /// a standing box would overlap it; one inside a brush is
-    /// buried.
+    /// A wall just north of it, as on mp_pavlov: the east and west sides
+    /// overlap it with a standing box. One inside a brush is buried.
     #[test]
     fn a_pickup_is_seen_from_the_sides_on_its_side_of_a_wall() {
         use vcod_common::collision::{CONTENTS_SOLID, synthetic_world};
@@ -2020,10 +1943,8 @@ mod tests {
         assert_eq!(pickup_reach(&world, [216.0, 0.0, 16.0]), (true, 0));
     }
 
-    /// mp_pavlov's documents dropped into the crack at a slope's foot under
-    /// the overhang by (-8593, 10120): the floor under the middle and under
-    /// its southern sides is the base under the terrain, and every eye on
-    /// the ground ends on the world short of the middle.
+    /// The floor under it is the base under the terrain, and every eye on the
+    /// ground ends on the world short of the middle.
     #[test]
     fn a_pickup_over_the_grounds_underside_is_buried() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -2095,9 +2016,8 @@ mod tests {
         flight[(fuse / FRAME_MS) as usize - 1]
     }
 
-    /// A lob at an enemy on open ground 500 units off goes off within
-    /// `LOB_MISS` of him; with friendly fire on, a teammate 100 to his side,
-    /// inside the frag's radius, holds it, and with it off it flies again.
+    /// 500 units off, the teammate 100 to the side; with friendly fire off it
+    /// flies again.
     #[test]
     fn a_lob_goes_off_by_its_target_and_spares_a_teammate_beside_it() {
         let Some(mut sv) = tdm_pair() else {
@@ -2148,9 +2068,8 @@ mod tests {
         );
     }
 
-    /// A probe asked again from where the bot stands answers as a fresh
-    /// one, plain or a room's, and keeps two asks' throws at most; a round
-    /// restart, a new level and the bot's leaving drop what it kept.
+    /// Two asks' throws are kept at most; a round restart, a new level and the
+    /// bot's leaving drop them.
     #[test]
     fn a_kept_lob_answers_as_a_fresh_one_until_the_round_or_level_ends() {
         let Some(mut sv) = tdm_pair() else {

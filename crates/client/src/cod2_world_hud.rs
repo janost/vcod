@@ -1,9 +1,6 @@
-//! CoD2's sprites in the world, drawn over the scene before the 2D HUD:
-//! the script's waypoint hudelems (`setWaypoint`, type 13:
-//! `CG_Draw3dHudElems`, Mac 0x1e1ade) and the icons over players' heads
-//! (`CG_DrawPlayerSprites`, Mac 0x1cef3e). Their materials test no depth,
-//! so each is a camera-facing quad projected onto the screen
-//! (cod2-hud.md 19).
+//! CoD2's sprites in the world (cod2-hud.md 19): the waypoint hudelems (`CG_Draw3dHudElems`, Mac
+//! 0x1e1ade) and the icons over players' heads (`CG_DrawPlayerSprites`, Mac 0x1cef3e). Their
+//! materials test no depth, so each is projected onto the screen under the 2D HUD.
 
 use std::collections::HashMap;
 use vcod_common::fguard;
@@ -31,16 +28,12 @@ const EF_TALK: i32 = 0x200000;
 /// (Mac 0x326658 21, 0x326654 82).
 const ABOVE_HEAD: f32 = 21.0;
 const ABOVE_ORIGIN: f32 = 82.0;
-/// Every icon's radius is its size dvar plus 10 (Mac 0x32626c); the
-/// second sprite stacks 16 plus `cg_scriptIconSize` over a head icon
-/// (0x326260), the talk balloon 5 lower (0x32628c). The size dvars
-/// (`cg_scriptIconSize`, `cg_voiceIconSize`, `cg_connectionIconSize`)
-/// default to 0.
+/// Every icon's radius is its size dvar (default 0) plus 10 (Mac 0x32626c); the second sprite
+/// stacks 16 over a head icon (0x326260), the talk balloon 5 lower (0x32628c).
 const ICON_RADIUS: f32 = 10.0;
 const STACK: f32 = 16.0;
 const TALK_DROP: f32 = 5.0;
-/// `cg_headIconMinScreenRadius`'s default: a head icon is at least this
-/// much of the screen's height in radius.
+/// `cg_headIconMinScreenRadius`'s default, a fraction of the screen's height.
 const MIN_SCREEN_RADIUS: f32 = 0.02;
 /// A constant-size sprite's radius is its size times this, a fraction of
 /// the screen's height (Mac 0x326648).
@@ -64,8 +57,7 @@ pub struct WorldView {
 pub(crate) enum Size {
     /// World units, at least `min` of the screen's height on screen.
     World { radius: f32, min: f32 },
-    /// A fraction of the screen's height whatever the distance, the
-    /// sprite raised by its own world radius (flags 0x3000).
+    /// A fraction of the screen's height whatever the distance (flags 0x3000).
     Constant(f32),
 }
 
@@ -115,7 +107,6 @@ impl WorldView {
     }
 }
 
-/// The waypoints and the head icons for `frame` at cgame time `now`;
 /// `heads` is the drawn bodies' `j_head` by entity.
 pub fn build(
     frame: &Frame,
@@ -129,11 +120,8 @@ pub fn build(
     out
 }
 
-/// `CG_Draw3dHudElems`: the archived then the current elements, sorted as
-/// the 2D ones are; each waypoint with an alpha and a material is a white
-/// sprite at `(x, y, z)` its height across, scaled from `fromHeight` over
-/// `scaleTime`; a `value` above 0 (`setWaypoint(true)`) keeps it one
-/// size on screen.
+/// `CG_Draw3dHudElems`: the archived then the current elements, sorted as the 2D ones are. A sprite
+/// is its height across; a `value` above 0 (`setWaypoint(true)`) keeps it one size on screen.
 fn waypoints(frame: &Frame, view: &WorldView, now: i32, out: &mut Vec<HudQuad>) {
     let ps = &frame.snap.ps.raw;
     let mut elems: Vec<HudElem> = ps
@@ -171,12 +159,8 @@ fn waypoints(frame: &Frame, view: &WorldView, now: i32, out: &mut Vec<HudQuad>) 
     }
 }
 
-/// `CG_PlayerSprites` for every player entity: the script's head icon,
-/// shown to everyone, a spectator or the icon's team, then over it the
-/// killcam's mark on the local client's body, else the disconnected icon,
-/// else for a teammate or a spectator the talk balloon. The voice chat
-/// icon is left out: nothing in the cgame sets its timer (cod2-hud.md
-/// 19.2).
+/// `CG_PlayerSprites` for every player entity. The voice chat icon is left out: nothing in the
+/// cgame sets its timer (cod2-hud.md 19.2).
 fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: &mut Vec<HudQuad>) {
     let ps = &frame.snap.ps;
     let team_of = |client: i32| {
@@ -304,8 +288,7 @@ mod tests {
         );
     }
 
-    /// In the killcam the local client's own body carries the "you" mark,
-    /// constant size, over whatever head icon.
+    /// Constant size, over whatever head icon.
     #[test]
     fn the_killcam_marks_the_local_clients_body() {
         use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};

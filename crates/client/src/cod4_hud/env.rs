@@ -1,5 +1,4 @@
-//! What the HUD menus' expressions read ([`HudEnv`]): dvars, configstrings,
-//! the game type's strings, key bindings, and the action slots.
+//! What the HUD menus' expressions read ([`HudEnv`]), and the action slots.
 
 use std::collections::HashMap;
 use vcod_common::net::Msec;
@@ -14,11 +13,8 @@ use crate::console::shell::Shell;
 use crate::play::cod4::Cod4Session;
 
 impl Cod4Hud {
-    /// What the menus' cgame calls read off the newest snapshot and the
-    /// last `score` reply (cod4-hud.md 12.2): the board, the killcam,
-    /// death, spectating, intermission, the clip, night vision, the team
-    /// scores and the player's own row. The HUD's fades read 1: vcod
-    /// fades none of the three (`hud_fade_*` 0, never).
+    /// What the menus' cgame calls read (cod4-hud.md 12.2). The HUD's fades read 1: vcod fades none
+    /// of the three (`hud_fade_*` 0, never).
     pub(crate) fn menu_game(&self, s: &Cod4Session, now: i32) -> vcod_cod4::menuexp::GameView {
         use vcod_cod4::menuexp::{GameView, ScoreRow};
         let mut g = GameView {
@@ -69,9 +65,8 @@ impl Cod4Hud {
         g
     }
 
-    /// The HUD menus' expression context: the session's menus' with the
-    /// HUD's dvars (the configstring mirror, then `v`), our team off the
-    /// snapshot and the cgame state of [`Self::menu_game`].
+    /// The session's menus' context with the HUD's dvars (the configstring mirror, then `v`), our
+    /// team and [`Self::menu_game`].
     pub(super) fn env<'a>(&'a self, s: &'a Cod4Session, now: i32, shell: &'a Shell) -> HudEnv<'a> {
         let intermission = s
             .client()
@@ -88,8 +83,7 @@ impl Cod4Hud {
         }
     }
 
-    /// Menu `name`'s `visible when`, as the HUD's context reads it; `None`
-    /// before the zones load.
+    /// `None` before the zones load.
     pub(super) fn menu_visible(&self, l: &Loaded, name: &str, env: &HudEnv) -> Option<bool> {
         let layout = l.script_menus.get(name)?.layout.as_ref()?;
         if layout.visible.is_empty() {
@@ -98,8 +92,7 @@ impl Cod4Hud {
         Some(vcod_cod4::menuexp::truth(&layout.visible, env))
     }
 
-    /// A server message's text (`SEH_LocalizeTextMessage`); its key as
-    /// itself before the strings are loaded.
+    /// `SEH_LocalizeTextMessage`; the key as itself before the strings are loaded.
     pub(super) fn message(&self, text: &str) -> String {
         match self.localized() {
             Some(l) => l.message(text),
@@ -107,9 +100,8 @@ impl Cod4Hud {
         }
     }
 
-    /// `GetKeyBindingLocalizedString` (`iw3mp.exe` 0x552460): the one or
-    /// two keys bound to `cmd` by their `KEY_*` names, two joined by
-    /// `KEY_OR`, else `KEY_UNBOUND` (0x4380a8).
+    /// `GetKeyBindingLocalizedString` (`iw3mp.exe` 0x552460): the one or two keys bound to `cmd`,
+    /// else `KEY_UNBOUND` (0x4380a8).
     pub(super) fn key_binding(&self, shell: &Shell, cmd: &str) -> String {
         let empty = Localized::default();
         let loc = self.localized().unwrap_or(&empty);
@@ -126,8 +118,7 @@ impl Cod4Hud {
         }
     }
 
-    /// [`Self::configstring`] as stored, without a copy: for a compare
-    /// with ASCII, as a changed one's bytes are UTF-8.
+    /// Without a copy, for a compare with ASCII: a changed one's bytes are UTF-8.
     fn configstring_bytes<'a>(&'a self, s: &'a Cod4Session, i: u16) -> &'a [u8] {
         match self.cs.get(&i) {
             Some(v) => v.as_bytes(),
@@ -135,10 +126,9 @@ impl Cod4Hud {
         }
     }
 
-    /// A server dvar: the configstrings' mirror (names at
-    /// `CS_CODINFO`..=147, each value 128 slots on), else a `v` command's.
-    /// The HUD's menus ask some fifty a frame, so the names are compared
-    /// where they lie (cod4-client-perf.md 33).
+    /// The configstrings' mirror (names at `CS_CODINFO`..=147, each value 128 slots on), else a `v`
+    /// command's. The menus ask some fifty a frame: compare without copying (cod4-client-perf.md
+    /// 33).
     pub(super) fn server_dvar(&self, s: &Cod4Session, name: &str) -> Option<String> {
         (h::CS_CODINFO..h::CS_CODINFO_VALUE)
             .find(|&i| {
@@ -149,11 +139,9 @@ impl Cod4Hud {
             .or_else(|| self.dvars.get(name).cloned())
     }
 
-    /// What the menus' `gameType()`, `gameTypeName()` and
-    /// `gameTypeDescription()` read: serverinfo's `g_gametype`, its
-    /// display name translated (the name itself for a game type the zones
-    /// do not list, `UI_GetGameTypeDisplayName`) and `cg_objectiveText`
-    /// localized (`CG_GetGametypeDescription`, cod4-hud.md 12.2).
+    /// `gameType()`, `gameTypeName()` and `gameTypeDescription()` (cod4-hud.md 12.2): `g_gametype`,
+    /// its display name (the name itself for a game type the zones do not list) and
+    /// `cg_objectiveText` localized.
     pub(crate) fn gametype_strings(&self, s: &Cod4Session) -> (String, String, String) {
         let info = self.configstring(s, 0);
         let parts: Vec<&str> = info.split('\\').collect();
@@ -180,15 +168,13 @@ impl Cod4Hud {
         (gametype, name, objective)
     }
 
-    /// `ui_hud_hardcore`, which the prematch sets (cod4-hud.md 13): the
-    /// `compass_old` and `weaponinfo` menus' `visible when` read it 0.
+    /// `ui_hud_hardcore`, which the prematch sets (cod4-hud.md 13).
     pub(super) fn hardcore(&self, s: &Cod4Session) -> bool {
         self.server_dvar(s, "ui_hud_hardcore")
             .is_some_and(|v| vcod_cod4::menuexp::atoi(&v) != 0)
     }
 
-    /// The configstrings' dvar mirror by lowercased name, for the script
-    /// menus.
+    /// By lowercased name, for the script menus.
     pub(crate) fn mirrored_dvars(&self, s: &Cod4Session) -> HashMap<String, String> {
         (h::CS_CODINFO..h::CS_CODINFO_VALUE)
             .filter_map(|i| {
@@ -202,8 +188,7 @@ impl Cod4Hud {
     }
 }
 
-/// One action slot as `CG_ActionSlotIsUsable` and the slot's active
-/// test read it.
+/// As `CG_ActionSlotIsUsable` and the slot's active test read it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct ActionSlot {
     usable: bool,
@@ -213,10 +198,9 @@ pub(super) struct ActionSlot {
     pub(super) night_vision: bool,
 }
 
-/// Action slot `k` (0..4) of the drawn playerstate: a weapon slot is
-/// usable while its weapon is held and active while selected; an alt
-/// slot while the selection or a held primary has an alt mode; a night
-/// vision slot always, active while the goggles are on.
+/// `k` is 0..4. A weapon slot is active while selected; an alt slot is usable while the selection
+/// or a held primary has an alt mode; a night vision slot always is, active while the goggles are
+/// on.
 pub(super) fn action_slot(s: &Cod4Session, snap: &Snapshot, k: usize) -> ActionSlot {
     use crate::play::cod4_input::{holds, slot_kind};
     let ps = &snap.ps;
@@ -260,8 +244,7 @@ pub(super) struct HudEnv<'a> {
     pub(super) game: vcod_cod4::menuexp::GameView,
     pub(super) team: i32,
     pub(super) shell: &'a Shell,
-    /// The UI's `scoreboard` menu is up: `+scores` held or the
-    /// intermission (cod4-hud.md 23).
+    /// `+scores` held or the intermission (cod4-hud.md 23).
     board_menu: bool,
 }
 
@@ -286,8 +269,7 @@ impl vcod_cod4::menuexp::Env for HudEnv<'_> {
     fn game(&self) -> Option<&vcod_cod4::menuexp::GameView> {
         Some(&self.game)
     }
-    /// `UI_GetKeyBindingLocalizedStringSingle`: the first key's `KEY_*`
-    /// text, `KEY_UNBOUND`'s with none.
+    /// `UI_GetKeyBindingLocalizedStringSingle`: `KEY_UNBOUND`'s text with no key.
     fn key_binding(&self, cmd: &str) -> String {
         let empty = Localized::default();
         let loc = self.hud.localized().unwrap_or(&empty);
@@ -324,8 +306,8 @@ mod tests {
     use super::super::tests::{replay, replay_in};
     use super::super::weapon_info::{DPAD_MENU, NVG_ICON, OwnerDraw};
 
-    /// The `dpad` draws slot 1's goggles, slot 3's launcher with its rounds
-    /// and their keys. Under a sniper's scope it goes, and the compass too.
+    /// Slot 1's goggles and slot 3's launcher with its rounds. Under a sniper's scope the `dpad`
+    /// goes, and the compass too.
     #[test]
     fn walk_capture_draws_the_action_slots() {
         if vcod_cod4::testing::cod4_install().is_none() {
@@ -390,8 +372,7 @@ mod tests {
         );
     }
 
-    /// The killcam's respawn line names the `+activate` key: vcod's
-    /// default bind, F (cod4-hud.md 8).
+    /// vcod's default bind, F (cod4-hud.md 8).
     #[test]
     fn kill_capture_names_the_activate_key() {
         let shell = Shell::new();

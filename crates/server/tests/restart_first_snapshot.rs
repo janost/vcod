@@ -1,12 +1,7 @@
-//! The first snapshot after a `map_restart`, against retail's live runs
-//! (docs/research/cod11-map-cycle.md, 4.7): the settle frames move the
-//! clock 300 ms with no snapshot, the frames the restart's own run time
-//! owes then run back to back in one `SV_Frame`, and only the last of them
-//! is sent. Retail's first snapshot read the last one before plus 300 plus
-//! 50 a frame owed, and its `commandTime` the first frame after the
-//! settle, plus 350, in every run.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The first snapshot after a `map_restart` (cod11-map-cycle.md 4.7): the
+//! settle frames move the clock 300 ms with no snapshot, the frames the restart
+//! owes run back to back, and only the last is sent. So it reads the last one
+//! before plus 300 plus 50 a frame owed, and its `commandTime` plus 350.
 
 use crate::common;
 

@@ -5,16 +5,13 @@ use super::*;
 impl Server {
     pub(super) const FALLBACK_SPAWN: ([f32; 3], f32) = ([0.0, 0.0, 64.0], 0.0);
 
-    /// `SV_ClientEnterWorld` for a spectator: park the sim, start
-    /// snapping. `entering` is the usercmd that brought the client in, which
-    /// is `None` on the paths that have none, as ioq3's is null there; its
-    /// angles are what the spawn's `delta_angles` subtract.
+    /// `SV_ClientEnterWorld` for a spectator. `entering` is the usercmd that
+    /// brought the client in, `None` on the paths without one; the spawn's
+    /// `delta_angles` subtract its angles.
     pub(super) fn enter_world(&mut self, slot: usize, entering: Option<&UserCmd>) {
         let svs_ms = self.svs_time_ms();
-        // Under a game module the client stays where `ClientConnect`'s
-        // zeroing left it, origin and `delta_angles` 0, until a script
-        // spawns it (cod11-gametypes-re-bel.md 8.3). Without one nothing
-        // ever would, so it stands at the map's spawn.
+        // Under a game module the client stays at `ClientConnect`'s zeros until a script spawns it
+        // (cod11-gametypes-re-bel.md 8.3). Without one it stands at the map's spawn.
         let (spawn, cmd_angles) = if self.game.module.script.is_some() {
             (([0.0; 3], 0.0), [0; 3])
         } else {
@@ -50,21 +47,15 @@ impl Server {
         // its game module's one pmove does.
         sim.ps.rules = vcod_common::pmove::MoveRules::for_protocol(self.game.proto);
         c.sim = Some(sim);
-        // The entering cmd is not simulated: retail's execute loop skips
-        // every cmd at or before `lastUsercmd`, which entry has just set to
-        // it. The clock is the client's own, held to the window
-        // `replay_moves` holds every cmd to, so a handshake cmd stamped far
-        // ahead cannot leave `commandTime` past every cmd that follows. With
-        // no entering cmd, one frame back, so the first cmd's dt is a sane
-        // 50 ms rather than the whole age of the client's clock.
+        // The entering cmd is not simulated. Its clock is held as every cmd's
+        // is; with none, one frame back, so that the first dt is 50 ms.
         c.last_processed_st = entering.map_or(self.core.sv_time_ms.wrapping_sub(FRAME_MS), |c| {
             crate::game::hold_cmd_time(c.server_time, self.core.sv_time_ms)
         });
         c.last_usercmd_st = entering.map_or(c.last_processed_st, |c| c.server_time);
         log::info!("client {slot} {:?} begin (spectator)", c.name);
-        // `ClientBegin`: the notify that releases the connect callback's
-        // `waittill("begin")`. The event queues rather than fires here, so it
-        // is drained after the `Connect` that armed the wait.
+        // `ClientBegin` releases the connect callback's `waittill("begin")`: queued, so
+        // that it is drained after the `Connect` that armed the wait.
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.push_client_event(ClientEvent::Begin(slot));
         }
@@ -80,15 +71,13 @@ impl Server {
     pub(super) fn frame_head(&mut self, now: Instant, frames: u32) -> bool {
         crate::tick_trace::step!("Cbuf_Execute");
         self.drain_console(now);
-        // `Com_Quit_f` exits inside the command; nothing after it runs. A
-        // killed server runs no frame (`SV_Frame` returns while
-        // `sv_running` is 0).
+        // `Com_Quit_f` exits inside the command, and `SV_Frame` returns while
+        // `sv_running` is 0.
         if self.core.quit || self.game.killed {
             return false;
         }
-        // Wall gap between ticks: sv_time advances FRAME_MS a frame, so a
-        // gap far off it means the frames the client interpolates between
-        // are not arriving at the rate their timestamps claim.
+        // Wall gap between ticks: sv_time advances FRAME_MS a frame, so a gap far off it
+        // means frames arrive at another rate than their stamps claim.
         let wall_ms = self
             .game
             .last_tick
@@ -116,12 +105,9 @@ impl Server {
         }
     }
 
-    /// How far this frame moves the game clock. 1.1's `SV_Frame` steps
-    /// it a whole frame whatever `timescale` says; 1.5b's (0x80942a1)
-    /// steps `svs.time` a frame and the game clock by `Com_ModifyMsec`
-    /// (0x80716b2) of it, which truncates the scaled frame, bumps a
-    /// non-zero result under 1 to 1 and lets 0 stand. A negative
-    /// `timescale` is set to 0 first (cod15-protocol-diff.md, section 12).
+    /// How far this frame moves the game clock: a whole frame on 1.1; 1.5b
+    /// (0x80942a1) scales it by `timescale` in `Com_ModifyMsec` (0x80716b2),
+    /// truncated, at least 1 unless it is 0 (cod15-protocol-diff.md 12).
     pub(super) fn game_step_ms(&mut self) -> i32 {
         if !self.v15() {
             return FRAME_MS;
@@ -157,10 +143,9 @@ impl Server {
         step
     }
 
-    /// One game frame past its clock and its moves (`moved`, by slot, which
-    /// left the world at this frame before script or anyone's snapshot reads
-    /// it): the script frame and the entity pass, and what they queued for
-    /// the wire. False when a `G_Error` dropped the level mid-frame.
+    /// One game frame past its clock and its moves (`moved`, by slot): the
+    /// script frame, the entity pass, and what they queued for the wire. False
+    /// when a `G_Error` dropped the level.
     pub(super) fn game_frame(&mut self, moved: &[MoveSummary]) -> bool {
         self.update_game_cvars();
         let svs_ms = self.svs_time_ms();
@@ -188,13 +173,8 @@ impl Server {
         }
         let mut _p = crate::tick_profile::phase("frame/configstrings");
         if let Some(rt) = self.game.module.script.as_mut() {
-            // The script owns the table while it runs and allocates into it
-            // from any thread, so the server re-reads it rather than trusting
-            // the copy `load_scripts` took. A whole-table copy per frame is
-            // cheap next to a snapshot, and there is no single write choke
-            // point on the host's table to hang a dirty flag off. The cvar
-            // mirror gets the same treatment: a thread past a `wait` can
-            // still call `setCvar`.
+            // The script owns the table while it runs: read it back each frame,
+            // the cvar mirror too.
             self.core.configstrings = rt.configstrings().to_vec();
             if let Err(e) = rt.cvars().write_mirror(&mut self.core.configstrings) {
                 log::warn!("rebuilding the cvar mirror: {e:?}");
@@ -205,10 +185,8 @@ impl Server {
         // `trap_SendConsoleCommand`'s `EXEC_APPEND`: what a builtin queued
         // this frame runs at the top of the next tick, never mid-frame.
         self.core.console.extend(console_lines);
-        // Retail sends each `d` at its `SV_SetConfigstring` and each command
-        // at its `SV_GameSendServerCommand`, so a slot the script allocated
-        // is named before anything points at it, and one allocated after a
-        // command goes out after it (gametypes doc 7.6).
+        // In write order, as retail sends each `d` and each command: a slot is
+        // named before anything points at it (gametypes doc 7.6).
         crate::tick_trace::step!("SV_SetConfigstring broadcast");
         _p = crate::tick_profile::phase("frame/commands");
         let writes = self
@@ -219,11 +197,8 @@ impl Server {
             .map(|rt| rt.host.configstrings.take_writes_stamped())
             .unwrap_or_default();
         self.send_frame_writes(writes, client_commands);
-        // `G_RunFrame`'s inlined drain (map-cycle doc, 6.3): a frame that
-        // moved a score pushes the scoreboard to every client in
-        // intermission, and no frame pushes one otherwise. The map-change
-        // capture carries no `b` its probe did not ask for, so a timer here
-        // would be a command retail never sends.
+        // `G_RunFrame`'s inlined drain (map-cycle doc 6.3): only a frame that
+        // moved a score pushes the scoreboard to the clients in intermission.
         if ranks_dirty {
             let watching: Vec<usize> = self
                 .core
@@ -291,10 +266,8 @@ impl Server {
         self.game.module.weapon_changes.clear();
     }
 
-    /// `SV_ExecuteClientMessage` for every packet since the last tick, in
-    /// arrival order, each cmd a `ClientThink_real`
-    /// ([`Cod1Module::client_think_cod1`]). Returns what each slot
-    /// replayed.
+    /// `SV_ExecuteClientMessage` for every packet since the last tick
+    /// ([`Cod1Module::client_think_cod1`]). Returns what each slot replayed.
     pub(super) fn replay_moves(&mut self) -> Vec<MoveSummary> {
         let svs = self.svs_time_ms();
         let (game, mut eng) = self.split(svs);
@@ -308,10 +281,8 @@ mod tests {
     use crate::server::tests::*;
     use vcod_common::net::trajectory::Trajectory;
 
-    /// `probe_startclock` on retail: the script clock starts on the load's
-    /// `level.time`, the settle frames walk it 100 ms at a time, and a thread
-    /// due at a frame's `level.time` runs the frame after
-    /// (docs/research/cod11-gsc-language.md, "The script clock").
+    /// cod11-gsc-language.md, "The script clock": the settle frames walk it 100 ms at a
+    /// time, and a thread due at a frame's `level.time` runs the frame after.
     #[test]
     fn the_script_clock_matches_probe_startclock() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -372,11 +343,8 @@ mod tests {
         );
     }
 
-    /// Off the LAN a primed client gets a bare message a second apart, and
-    /// entering the world makes it due at once (0x80877d8 sets
-    /// `nextSnapshotTime` to `svs.time`): live, retail answered the entering
-    /// cmd 15 ms later (cod11-server-handshake.md, "Clients not in the
-    /// world").
+    /// Off the LAN a primed client's messages come a second apart; 0x80877d8 sets
+    /// `nextSnapshotTime` to `svs.time` (cod11-server-handshake.md, "Clients not in the world").
     #[test]
     fn entering_the_world_cuts_the_primed_keepalive_short() {
         let huff = Huffman::new();
@@ -413,11 +381,8 @@ mod tests {
         );
     }
 
-    /// `ps.commandTime` must name a usercmd we actually simulated, never a
-    /// later moment. A client replays every cmd past commandTime, so claiming
-    /// to have simulated further than we have silently drops that slice of
-    /// its input on every frame and its prediction judders (retail trace,
-    /// 2026-08-28: commandTime ran 11-24 ms ahead on 100% of frames).
+    /// A client replays every cmd past `commandTime`: a later stamp drops that
+    /// slice of its input every frame.
     #[test]
     fn command_time_never_runs_ahead_of_the_last_simulated_cmd() {
         let now = Instant::now();
@@ -538,11 +503,8 @@ mod tests {
         }
     }
 
-    /// A `clipOnly` weapon's last round takes it before that cmd's touch
-    /// pass, as retail's `PM_Weapon` does ahead of `G_TouchTriggers`
-    /// (combat doc 1.5 step 9): a grab on the same cmd must not see the frag
-    /// as held and top it up. Read straight after `replay_moves`, which is
-    /// where the touch pass ends and before the script frame.
+    /// `PM_Weapon` runs ahead of `G_TouchTriggers` (combat doc 1.5 step 9): a grab on the
+    /// same cmd must not top up a frag still held. Read straight after `replay_moves`.
     #[test]
     fn the_last_frag_is_taken_before_that_cmd_s_touch() {
         let Some((mut sv, st, frag)) = last_frag_in_hand("main() {}") else {
@@ -572,9 +534,8 @@ mod tests {
         panic!("the frag was never thrown");
     }
 
-    /// `FireWeapon` spawns the grenade inside the release cmd (combat doc,
-    /// 11.4): a run queued behind the release in the same tick leaves the
-    /// missile where the release stood, stamped with the frame before.
+    /// `FireWeapon` spawns the grenade inside the release cmd (combat doc
+    /// 11.4), stamped with the frame before.
     #[test]
     fn a_throw_leaves_from_its_own_cmd_not_the_tick_s_last() {
         let Some((mut sv, st, frag)) = last_frag_in_hand("main() {}") else {
@@ -635,11 +596,8 @@ mod tests {
         );
     }
 
-    /// A `trigger_hurt` death runs `player_die` inside the victim's own
-    /// `G_TouchTriggers`, where `r.currentOrigin` is the snapped
-    /// `s.pos.trBase` (combat doc 5.5): the live grenade and the weapon the
-    /// killed callback drops both leave from whole units, truncated toward
-    /// zero.
+    /// `player_die` runs inside the victim's own `G_TouchTriggers`, where
+    /// `r.currentOrigin` is the snapped `s.pos.trBase` (combat doc 5.5).
     #[test]
     fn a_trigger_hurt_death_drops_and_clones_at_the_snapped_origin() {
         use vcod_common::net::msg::BUTTON_ATTACK;
@@ -726,8 +684,8 @@ mod tests {
         assert_eq!([at[0], at[1]], [snapped.x, snapped.y]);
     }
 
-    /// Over a wall 30 high the blast finds a standing player's two top
-    /// probes and none of a crouched or prone one's (combat doc 14.3).
+    /// Over a wall 30 high it finds a standing player's two top probes and none
+    /// of a crouched or prone one's (combat doc 14.3).
     #[test]
     fn a_script_s_blast_measures_a_player_in_his_stance() {
         use vcod_common::net::msg::{WBUTTON_CROUCH, WBUTTON_PRONE};
@@ -789,8 +747,7 @@ mod tests {
         assert_eq!(taken(WBUTTON_PRONE).as_deref(), Some("0"), "prone");
     }
 
-    /// The frag a killed thrower drops is another's like any: behind a bot's
-    /// back, 250 off, it is nothing to the bot. In front of it, it is noticed.
+    /// Behind the bot's back, 250 off, it is nothing to him.
     #[test]
     fn a_dropped_frag_is_known_only_once_noticed() {
         use vcod_common::net::msg::BUTTON_ATTACK;
@@ -836,12 +793,8 @@ mod tests {
         assert!(matches!(frags(180.0)[..], [f] if !f.known), "in front");
     }
 
-    /// A spawn and its loadout whose weapon ops something applies ahead of
-    /// the frame's spawn pass (here the move pass, after the damage
-    /// callback; on UO a vehicle round's callbacks) keep the loadout: the
-    /// spawn's emptying of the ammo is queued with them, in call order, and
-    /// the spawn pass leaves the arrays alone (cod11-gsc-object-model.md 20,
-    /// "The spawn's memset and the weapon op queue").
+    /// The emptying of the ammo is queued with the weapon ops, in call order
+    /// (cod11-gsc-object-model.md 20, "The spawn's memset and the weapon op queue").
     #[test]
     fn a_loadout_applied_before_the_spawn_pass_survives_it() {
         let rt = crate::game::script::ScriptRuntime::for_test_at(
@@ -905,8 +858,7 @@ mod tests {
         assert_eq!(sim(&sv).ps.ammoclip[def.clip_index], full, "emptied");
     }
 
-    /// The take happens once, at the cmd's touch: a frag the script gives
-    /// back in the frame it was thrown stays held.
+    /// The take happens once, at the cmd's touch.
     #[test]
     fn a_frag_given_back_in_the_frame_it_was_thrown_stays_held() {
         // The clients never spawn, so they are still G_InitGentity's "noclass".
@@ -948,10 +900,8 @@ mod tests {
         panic!("the script never saw the grenade");
     }
 
-    /// A use key on the cmd whose move finished a switch grabs with the new
-    /// `ps.weapon` in hand: both primaries are full, so the swap drops the
-    /// weapon being held, and with the colt the tick started on it would
-    /// have dropped the carbine from the primary slot instead (section 5).
+    /// The use key comes on the cmd whose move finished the switch, with both
+    /// primaries full.
     #[test]
     fn a_grab_on_the_switch_cmd_swaps_out_the_new_weapon() {
         use vcod_common::net::msg::BUTTON_USE;
@@ -1038,12 +988,8 @@ mod tests {
         assert_eq!(dropped, vec![thompson]);
     }
 
-    /// `Touch_Item` writes the playerstate inside the toucher's cmd (items
-    /// doc, 13.2): a walk-over ammo grab is in the sim, and its 148 on the ring,
-    /// before the cmd behind it fires, with no hit needed to land it there.
-    /// Read straight after `replay_moves`, ahead of the script frame.
     /// `ClientEndFrame` stores `g_speed` in a 1.1 player's `ps.speed`
-    /// (game.mp 0x41100): the body runs at it and the wire carries it.
+    /// (0x41100), and the wire carries it.
     #[test]
     fn a_player_runs_at_g_speed() {
         let now = Instant::now();
@@ -1090,9 +1036,8 @@ mod tests {
         assert_eq!(w.field_i32(&PROTOCOL_V1, "speed"), 250);
     }
 
-    /// Past `MAX_CMDS_PER_TICK` a flood keeps its newest cmd, which covers
-    /// the dropped span once: 50 one-ms cmds a tick for 2 s run no farther
-    /// than 25 two-ms ones, and `commandTime` ends each tick on the newest.
+    /// Past `MAX_CMDS_PER_TICK` only the newest cmd runs and covers the dropped
+    /// span once.
     #[test]
     fn a_cmd_flood_runs_no_faster_than_real_time() {
         let run = |per_tick: i32| {
@@ -1156,10 +1101,8 @@ mod tests {
         assert!(flood <= honest + 1.0, "flood {flood} against {honest}");
     }
 
-    /// `ClientEndFrame` stores `(int)g_gravity` in a player's `ps.gravity`
-    /// (game.mp 0x410aa): a jump climbs as high and stays up `sqrt 2` times
-    /// as long at 400, and the wire carries it (cod15-movement.md,
-    /// "ps.gravity").
+    /// `ClientEndFrame` stores `(int)g_gravity` in `ps.gravity` (0x410aa;
+    /// cod15-movement.md, "ps.gravity"): at 400 a jump stays up `sqrt 2` times as long.
     #[test]
     fn a_player_jumps_at_g_gravity() {
         let airtime = |gravity: &str| {
@@ -1293,11 +1236,8 @@ mod tests {
         );
     }
 
-    /// `getPlant` reads a planter's `self.angles` for the direction of its
-    /// first trace, and `ClientThink_real` writes a player's after every cmd:
-    /// the view's yaw with pitch and roll 0
-    /// (docs/research/cod11-gsc-object-model.md 23.6). The spawn's yaw is not
-    /// what it reads once the client has turned.
+    /// `ClientThink_real` writes the view's yaw with pitch and roll 0 after
+    /// every cmd (cod11-gsc-object-model.md 23.6); `getPlant` reads it.
     #[test]
     fn a_player_s_angles_field_carries_its_view_yaw() {
         let now = Instant::now();
@@ -1333,20 +1273,8 @@ mod tests {
         assert_eq!(rt.field_str(ent, "angles"), "(0.00, 135.00, 0.00)");
     }
 
-    /// The gap `_minefields.gsc` puts between the warning click and the
-    /// blast, measured on our clock. The stock script (pak5.pk3,
-    /// `maps/MP/_minefields.gsc`) is `playsound("minefield_click");
-    /// wait(.5); wait(randomFloat(.5));` and then an `istouching` re-check,
-    /// so retail's gap is 500 to 1000 ms by construction and every draw has
-    /// to land in it. A `wait` wakes on the first frame past its deadline,
-    /// which is what buys the extra frame at the top.
-    ///
-    /// The draws also have to differ: a `randomFloat` stuck at one value
-    /// would sit inside that window and pass everything else here.
-    ///
-    /// Six draws on our clock read 550, 700, 850, 750, 800, 850 ms, which is
-    /// what settles the open question of whether ours detonates sooner than
-    /// retail: it does not, and neither `wait` nor `randomFloat` is short.
+    /// Stock `_minefields.gsc` waits .5 and then `randomFloat(.5)`; a `wait`
+    /// wakes on the first frame past its deadline. The draws must differ too.
     #[test]
     fn the_minefield_kill_delay_is_half_to_one_second() {
         let now = Instant::now();
@@ -1406,15 +1334,8 @@ mod tests {
         );
     }
 
-    /// Entry takes its `delta_angles` from the cmd that entered the world,
-    /// not from zero. `SV_ClientEnterWorld` stores `cmds[0]` in
-    /// `lastUsercmd`, and `ClientSpawn` reads it back through
-    /// `trap_GetUsercmd` into `pers.cmd` on the line before
-    /// `SetClientViewAngle` subtracts it (RTCW-MP `g_client.c`, `sv_game.c`).
-    /// A client that was already looking somewhere when it entered keeps that
-    /// view; zeroing the pair snaps it, and the move basis rotates with it.
-    /// Every other entry in the suite enters with zero angles, so this is the
-    /// only thing holding the argument in place.
+    /// `ClientSpawn` reads `lastUsercmd` back ahead of `SetClientViewAngle`: a
+    /// client that looked somewhere when it entered keeps that view.
     #[test]
     fn entry_takes_delta_angles_from_the_entering_cmd() {
         let now = Instant::now();
@@ -1510,10 +1431,8 @@ mod tests {
         assert!(sv.quit_requested());
     }
 
-    /// UO pushes a `statusResponse` to its master each 600 s beside the
-    /// 180 s heartbeat, its `challenge` the last tokenized line's argument
-    /// (coduo-diff.md 25); 1.1 never does. The first waits out the
-    /// heartbeat's second, in which the master's own `getinfo` lands.
+    /// A `statusResponse` with the last tokenized line's argument as `challenge`
+    /// (coduo-diff.md 25); 1.1 never sends one. The first waits out the heartbeat's second.
     #[test]
     fn uo_pushes_a_status_to_the_master_every_ten_minutes() {
         // The svs times of the statuses `master` got over `frames` frames.

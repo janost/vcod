@@ -1,15 +1,9 @@
-//! Area portals against retail: mp_carentan with the stock blocks of four
-//! submodels replaced by `fixtures/portals/mp_carentan-portals.ent` and
-//! every open leaf under node 616's front child moved to area 1
-//! (`tools/bsp_split_areas.py`), under `client-probes/probe_portals` with one
-//! `--probe-uo-weapon direct` client, on 1.1d, 1.5b and UO
-//! (`fixtures/portals/mp_carentan-dm-portals*.txt`, recipes in their
-//! headers). Two doors stand over the split; the client is sent the
-//! far area's marker only while a door holds the portal open, and the
-//! doors' frames and every mover's snapshot entry and exit must be
-//! retail's (cod11-movers.md 26.11). `DOORS_REPORT`, `DOORS_WIRE` and
-//! `DOORS_DUMP` work as in `doors_ab`. Needs `COD_DIR` at the capture's
-//! install; without it the test returns early.
+//! Area portals against 1.1d, 1.5b and UO: mp_carentan split into two areas
+//! (`tools/bsp_split_areas.py`) with two doors over the split, under
+//! `client-probes/probe_portals` (cod11-movers.md 26.11). The client is sent
+//! the far area's marker only while a door holds the portal open; the doors'
+//! frames and every mover's snapshot entry and exit are compared.
+//! `DOORS_REPORT`, `DOORS_WIRE` and `DOORS_DUMP` work as in `doors_ab`.
 
 use crate::doors_ab::check_probe;
 use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};

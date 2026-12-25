@@ -1,18 +1,8 @@
-//! Our ladder mover against retail's. The fixture is `--probe-ladder 90
-//! --save-ladder` against `client-probes/probe_ladder` under
-//! `tools/run_probe.sh mp_ship` (1.1d; the `-1.5` and `-uo` captures under
-//! `COD_VERSION=1.5` and `uo`, replayed under their own `MoveRules`): every
-//! usercmd and every snapshot while the player climbs the hold ladder at several pitches, backs down, strafes,
-//! lets go of each key and climbs off the top onto the deck. The replay runs
-//! the same cmds through `pmove` on our collision world, the `bump_ab.rs`
-//! shape: free-running per phase and rebased on retail's playerstate at
-//! every snapshot, diffing the origin and velocity at every snapshot's
-//! `commandTime`.
-//!
-//! The older captures log no `vLadderVec`, so a rebased run on the rungs takes the
-//! normal the probe faced, square into the rungs. Needs `COD_DIR`;
-//! without the paks the replay returns early, save the taped one at the
-//! end (docs/dev/testing.md, "Trace tapes").
+//! Our ladder mover against 1.1d's, 1.5b's and UO's: `--probe-ladder 90
+//! --save-ladder` against `client-probes/probe_ladder` on mp_ship. The same
+//! cmds run through `pmove`, free per phase and rebased on retail's playerstate
+//! at every snapshot. Older captures log no `vLadderVec`: a rebased run on the
+//! rungs takes the normal the probe faced, square into them.
 
 use glam::Vec3;
 use std::collections::BTreeMap;
@@ -384,11 +374,8 @@ fn check(name: &str, rows: &[Row]) {
     }
 }
 
-/// Runs without the paks: each patch's hold ladder capture climbs at 59.375
-/// units/s with a level view, `pm_ladderScale` 0.5 x upscale 0.625 x 190,
-/// and at the clamp's 95 looking up and down (docs/research/cod11-mantle.md,
-/// "Ladders"). The wire velocity is the frame's end `SnapVector`, so 59.375
-/// reads 59.
+/// 59.375 units/s level, `pm_ladderScale` 0.5 x upscale 0.625 x 190, and 95 at the clamp
+/// (cod11-mantle.md, "Ladders"). The wire velocity is `SnapVector`'s, so 59.375 reads 59.
 #[test]
 fn retail_climbs_at_the_level_and_clamped_rates() {
     for name in [FIXTURES[0].0, FIXTURES[3].0, FIXTURES[4].0] {
@@ -415,14 +402,8 @@ fn retail_climbs_at_the_level_and_clamped_rates() {
     }
 }
 
-/// The `--save-ladder grab` captures (`mp_ship-dm-ladder-grab-*.txt`): set
-/// down 23 units left of the hold ladder's foot at (4308, -94, 57) facing
-/// away, turned to yaw 60 and walked into the rungs. The view's 8-unit trace
-/// meets them a cmd or two before a trace along their normal does, so 1.5b
-/// and UO send `vLadderVec` without the ladder flag for those snapshots
-/// (14082, 13982), where 1.1d grabs on the first walking cmd
-/// (cod15-movement.md 2). Every snapshot replays from retail's the one
-/// before, `vLadderVec` included, and matches to the bit.
+/// The 8-unit view trace meets the rungs before the trace along their normal: `vLadderVec` comes
+/// without the ladder flag for a few snapshots, where 1.1d grabs at once (cod15-movement.md 2).
 #[test]
 fn a_15_grab_waits_for_the_trace_along_the_normal() {
     let Some((world, weapons)) = load() else {
@@ -500,10 +481,8 @@ fn summary(rows: &[Row]) -> Vec<String> {
         .collect()
 }
 
-/// The 1.1 hold ladder capture replayed off its trace tape with no install
-/// (docs/dev/testing.md, "Trace tapes"): every row must be the one the live
-/// gate gave when the tape was recorded, and pass its check.
-/// `RECORD_TAPES=1` with `COD_DIR` at the 1.1 install records it first.
+/// Off its trace tape (docs/dev/testing.md, "Trace tapes"), which
+/// `RECORD_TAPES=1` with `COD_DIR` at 1.1 records.
 #[test]
 fn the_taped_ladder_climbs_without_the_paks() {
     let (name, yaw, rules) = FIXTURES[0];

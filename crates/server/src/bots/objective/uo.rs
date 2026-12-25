@@ -2,10 +2,9 @@
 
 use super::*;
 
-/// The other side's standing base a tank's driver breaches with its gun
-/// before any other part of `bas`: one it has a shot at, else the nearest,
-/// driven to. `None` off a tank's gun or with none standing. The takers'
-/// deal leaves the bot out on the same test.
+/// The other side's standing base a tank's driver breaches before any other part of `bas`: one it
+/// has a shot at, else the nearest. `None` off a tank's gun or with none standing. The takers' deal
+/// leaves the bot out on the same test.
 pub(crate) fn tank_base<'a>(view: &BotView, b: &'a BasView) -> Option<&'a BasBaseView> {
     view.seat.filter(|s| s.sight.is_some())?;
     let standing = || b.bases.iter().filter(|x| !x.ours && !x.breached);
@@ -51,18 +50,16 @@ impl Bot {
                     if !self.ctf_carry {
                         return Some(ObjTarget::Occupy(c.theirs.goal));
                     }
-                    // Our flag lying near: the carrier's touch returns it
-                    // too. Else wait on a post near the goal, in cover
-                    // from its ways in, while the rest bring it back.
+                    // Our flag lying near: the carrier's touch returns it too. Else wait on a post
+                    // near the goal while the rest bring it back.
                     if let Some(d) = c.ours.dropped
                         && (c.alone
                             || dist_sq(view.origin, d.stand) < CTF_RETURN_NEAR * CTF_RETURN_NEAR)
                     {
                         return Some(ObjTarget::Deliver(d.stand));
                     }
-                    // Alone there is no rest: after their carrier where
-                    // he was seen, else between his goal and ours, where
-                    // a lone one hunting us comes.
+                    // Alone there is no rest: after their carrier where he was seen, else between
+                    // his goal and ours.
                     if c.alone {
                         return Some(match c.hunt {
                             Some(at) => ObjTarget::Chase(at),
@@ -161,15 +158,8 @@ impl Bot {
                         aim: t.shot,
                     });
                 }
-                // A charge on one of ours: every defender goes for it, and
-                // an attacker near it. One that does not shoot only from
-                // near: the planter cannot stop it, and a side's defuser
-                // back from across the map in time for every plant left
-                // two lone bases standing for good (seeds 17 and 19).
-                // Not one that goes off before a defuse could finish, nor
-                // one whose hold under way cannot: the defuser held use
-                // inside the blast to the end (seed 5). A second to settle
-                // the view on the trigger.
+                // A charge on one of ours: every shooting defender goes, others only from near. Not
+                // one that blows before the hold could end; a second to settle the view.
                 let fits = |x: &BasBaseView, c: BombView| {
                     let need = if self.obj.held > 0 {
                         BAS_DEFUSE_TICKS.saturating_sub(self.obj.held) as f32 / 20.0
@@ -179,11 +169,8 @@ impl Bot {
                     };
                     x.blows_in.is_none_or(|s| s > need)
                 };
-                // Under the takers' deal, a plant under way at a bare base
-                // of theirs goes on when the deal turns to a defuse: the
-                // dealt planter's rank may pick another base. Without the
-                // deal a planter's rank picks the one it plants. A
-                // launcher's tap holds 1 at most.
+                // Under the takers' deal a plant under way goes on when the deal turns to a defuse:
+                // the planter's rank may pick another base. A launcher's tap holds 1 at most.
                 if self.deals_bas()
                     && self.obj.held > 1
                     && let Some(c) = (theirs.iter())
@@ -197,9 +184,8 @@ impl Bot {
                         ticks: BAS_PLANT_TICKS,
                     });
                 }
-                // The takers' deal ([`Bot::deals_bas`]) at a charge of ours:
-                // its taker defuses it as any defuser would, and a post
-                // holds its room once past the dry fetch.
+                // The takers' deal at a charge of ours: its taker defuses it, and a post holds its
+                // room once past the dry fetch.
                 let part = view.take_part;
                 if let Some(TakePart::Taker(i)) = part
                     && let Some(x) = b.bases.get(i).filter(|x| x.ours && x.planted)
@@ -233,11 +219,8 @@ impl Bot {
                         ticks: BAS_DEFUSE_TICKS,
                     });
                 }
-                // Nothing left to fire: the nearest weapon lying within
-                // `DRY_FETCH`, before the `kill` (`DRY_TICKS`). A planter
-                // that ran dry in its charge's room killed itself, and the
-                // charge was defused (seeds 1 and 7).
-                // With a rocket left, a gun only, and from nearer.
+                // Nothing left to fire: the nearest weapon within `DRY_FETCH`, before the `kill`
+                // (`DRY_TICKS`). With a rocket left, a gun only, and from nearer.
                 let dry = Self::dry(view);
                 let reach = if dry { DRY_FETCH } else { ARMS_FETCH };
                 if (dry || self.unarmed(view))
@@ -264,21 +247,11 @@ impl Bot {
                 if let Some(at) = defuse_post {
                     return Some(guard(at));
                 }
-                // A defender that shoots keeps its side's bases: the charge
-                // room of a breached one, the one way a plant comes, else
-                // the one under fire, else one by rank. Sent to attack while
-                // none was breached, both sides shelled each other's empty
-                // bases from opposite ends of the map and seldom met. One that does not shoot stops
-                // no plant there, and defused each charge the moment it was
-                // down for good: it attacks too, and defuses what it passes
-                // near.
+                // A shooting defender holds its side's breached room, else the base under fire,
+                // else one by rank. One that does not shoot stops no plant there: it attacks too.
                 let open: Vec<&&BasBaseView> = mine.iter().filter(|x| x.breached).collect();
-                // A charge of ours ticking: a defender that shoots joins
-                // its planter in holding its room. One on one, the
-                // defender in the room won most fights and defused. So does
-                // one whose side has breached the other side's last base,
-                // charged or not: it came from its own base after the
-                // planter had died and the charge was defused (seed 23).
+                // It joins its planter in the charge's room while one ticks, or once the other
+                // side's last base is breached.
                 let backing = theirs
                     .iter()
                     .find(|x| x.planted && x.charge.is_some())
@@ -299,18 +272,15 @@ impl Bot {
                     };
                     return (!keep.is_empty()).then(|| guard(keep[(rank / 2) % keep.len()].at));
                 }
-                // Without shooting, a side's two bots split over the other
-                // side's bases: on one, its lone defender ran back and
-                // defused every plant (seed 7's 67 defuses).
+                // Without shooting, a side's bots split over the other side's bases: on one, its
+                // lone defender defuses every plant.
                 let pick = if self.shoot { rank / 2 } else { rank };
                 let t = match backing {
                     Some(x) if defends => x,
                     _ => theirs[(pick + self.deaths as usize) % theirs.len()],
                 };
-                // The deal at a bare base of theirs: its taker plants it. A
-                // post holds its room, unless the pick is a charge of ours
-                // (its room, then out of the blast) or a rocket breaches a
-                // standing one.
+                // The deal at a bare base of theirs: its taker plants, a post holds its room,
+                // unless the pick is a charge of ours or a rocket breaches a standing one.
                 match part {
                     Some(TakePart::Taker(i)) => {
                         if let Some(x) =
@@ -359,10 +329,8 @@ impl Bot {
                         stand: self.breach_stand(&mine, t),
                         aim: t.shot,
                     },
-                    // Without one, a launcher lying about first: the one
-                    // the walk to the stand bends least for, not the
-                    // nearest, often by the bot's own bases. Those in a standing base,
-                    // ours or theirs, lie behind its walls.
+                    // A launcher lying about first: the one the walk to the stand bends least for.
+                    // Those in a standing base, ours or theirs, lie behind its walls.
                     _ => {
                         let to = self.breach_stand(&mine, t).unwrap_or(t.at);
                         let way =

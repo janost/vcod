@@ -1,19 +1,9 @@
-//! The CoD4 view weapon, renderer-free: the hands and gun the drawn
-//! playerstate holds, their tree's goal weights set off `weapAnim` and
-//! `fWeaponPosFrac` as the 1.7 cgame's `WeaponRunXModelAnims` sets them,
-//! the tree sampled and the skeleton composed as `iw3mp.exe` does
-//! (cod4-player-anims.md 12), and the gun's place off the view (lean, the
-//! move offsets, idle drift, bob and sway) as `CG_AddViewWeapon` computes
-//! it. docs/research/cod4-client-view.md 4.
+//! The CoD4 view weapon, renderer-free (docs/research/cod4-client-view.md 4): the hands and gun the
+//! drawn playerstate holds, their tree stepped, sampled and composed as `iw3mp.exe` does
+//! (cod4-player-anims.md 12), and the gun's place off the view.
 //!
-//! [`ViewDef`] is what a zone gives a weapon (built at load, the zones
-//! dropped after); [`Cod4View`] holds the rigs and the state the frames
-//! step. The damage kick, the gun recoil and the landing dip come in on
-//! [`ViewPs`] (`play::cod4_kick`). The gun is the `gunModel[]` slot
-//! `weaponmodels[]` names (the camo), its `hideTags` surfaces left out;
-//! the launcher's rocket and the melee's knife graft on, and Sleight of
-//! Hand and Double Tap speed the clips they start (cod4-client-view.md
-//! 4.7).
+//! [`ViewDef`] is what a zone gives a weapon (built at load, the zones dropped after); [`Cod4View`]
+//! holds the rigs and the state the frames step.
 
 use glam::{Mat3, Quat, Vec3};
 use std::collections::HashMap;
@@ -31,10 +21,6 @@ use crate::play::cod4_players::WeaponTags;
 use crate::renderer::VmDraw;
 use crate::viewmodel::ViewModels;
 
-// `pm_type`s: a spectator and the intermission draw no view weapon
-// (`CG_AddViewWeapon`), from `PM_DEAD` on its anims reset
-// (`CG_UpdateViewWeaponAnim`). On a turret (`EF_TURRET`) there is no view
-// weapon.
 use vcod_cod4::net::flags::{
     EF_CROUCH, EF_PRONE, EF_TURRET, PM_DEAD, PM_INTERMISSION, PM_SPECTATOR,
 };
@@ -43,8 +29,8 @@ pub(crate) const PMF_SIGHT: u32 = 0x10;
 const PMF_SPRINT: u32 = 0x8000;
 /// `weapFlags`: the off hand's weapon is out (`BG_GetViewmodelWeaponIndex`).
 const WF_OFFHAND: u32 = 2;
-/// `weaponstate` reloading. The cgame's night vision states (25, 26) are
-/// left out: 1.7 MP never enters them (cod4-combat.md 10.2.3.1).
+/// The cgame's night vision states (25, 26) are left out: 1.7 MP never enters them (cod4-combat.md
+/// 10.2.3.1).
 const WEAPON_RELOADING: u32 = 7;
 /// `weapAnim`'s restart toggle.
 const ANIM_TOGGLEBIT: u32 = 0x200;
@@ -69,9 +55,8 @@ const BOB_DUCKED: [f32; 2] = [0.0075, 0.0075];
 const BOB_PRONE: [f32; 2] = [0.02, 0.005];
 const BOB_SPRINTING: [f32; 2] = [0.02, 0.014];
 
-/// The drawn playerstate's fields the view weapon reads: the newer
-/// snapshot's, `fWeaponPosFrac`, the velocity and `leanf` lerped as
-/// `CG_InterpolatePlayerState` lerps them, the view angles the scene's.
+/// The newer snapshot's fields, `fWeaponPosFrac`, the velocity and `leanf` lerped as
+/// `CG_InterpolatePlayerState` lerps them; the view angles are the scene's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewPs {
     pub client_num: u32,
@@ -100,35 +85,27 @@ pub struct ViewPs {
     /// `weaponmodels[]`: each weapon's `gunModel[]` slot, the camo
     /// `giveWeapon` gave it.
     pub weapon_models: [u8; 128],
-    /// What the crosshair reads (`cod4_crosshair`): `aimSpreadScale`
-    /// (0..255), `perks`, `grenadeTimeLeft`, `spreadOverride` and its
-    /// state.
+    /// `aimSpreadScale` is 0..255.
     pub aim_spread_scale: f32,
     pub perks: u32,
     pub grenade_time_left: i32,
     pub spread_override: i32,
     pub spread_override_state: i32,
-    /// The feet (`ps.origin`) and `otherFlags` (2 following, 4 our own
-    /// view): what the grenade indicator measures from (cod4-hud.md 21).
+    /// The feet, and `otherFlags` (2 following, 4 our own view).
     pub origin: Vec3,
     pub other_flags: u32,
-    /// The gun spring's pitch and yaw, the landing (`landChange`, ms
-    /// since), and the damage kick with its ms since the hit
-    /// (`play::cod4_kick`, cod4-client-view.md 14).
+    /// The gun spring's pitch and yaw, the landing (`landChange`, ms since), and the damage kick
+    /// with its ms since the hit (cod4-client-view.md 14).
     pub gun_kick: [f32; 2],
     pub land: (f32, i32),
     pub damage: Option<(crate::play::cod4_kick::DamageKick, i32)>,
-    /// `viewlocked` and `viewlocked_entNum`: the turret a gunner is
-    /// locked to (1023 none).
+    /// The turret a gunner is locked to (1023 none).
     pub viewlocked: u32,
     pub viewlocked_ent: u32,
-    /// The gun's forward in the view's frame (forward, left, up) while a
-    /// sight's lerp turns it off the view, the frame's view weapon's
-    /// (`CalculateWeaponPosition_SaveOffsetAngles`); `None`
-    /// when `cg.gunPitch` and `gunYaw` are the view's.
+    /// The gun's forward in the view's frame (forward, left, up) while a sight's lerp turns it off
+    /// the view (`CalculateWeaponPosition_SaveOffsetAngles`); `None` when it points along the view.
     pub gun_dir: Option<[f32; 3]>,
-    /// How long the crosshair has been on the player it names, as of its
-    /// last sighting (`cod4_crosshair::CrosshairTarget::seen`), ms.
+    /// How long the crosshair has been on the player it names, as of its last sighting, ms.
     pub name_seen: i32,
 }
 
@@ -192,24 +169,21 @@ impl ViewPs {
         self.weapon_models.get(w).map_or(0, |&m| usize::from(m))
     }
 
-    /// The rocket test (`iw3mp.exe` 0x4548b0) for a launcher with a
-    /// `rocketModel`: a round in the clip (`clip`, `ps.weapon`'s), or a
-    /// reload past `reloadShowRocketTime` (cod4-client-view.md 4.7).
+    /// `iw3mp.exe` 0x4548b0: a round in `ps.weapon`'s clip, or a reload past `reloadShowRocketTime`
+    /// (cod4-client-view.md 4.7).
     fn shows_rocket(&self, n: &ViewNumbers, clip: Option<i32>) -> bool {
         let reloading = (WEAPON_RELOADING..=11).contains(&self.weaponstate);
         clip.is_some_and(|c| c != 0)
             || reloading && n.reload_time - self.weapon_time > n.reload_show_rocket_time
     }
 
-    /// `CG_AddViewWeapon`'s test: a body's own view, not a spectator's,
-    /// the intermission's or a turret gunner's.
+    /// Not a spectator's, the intermission's or a turret gunner's (`CG_AddViewWeapon`).
     pub fn draws_gun(&self) -> bool {
         !matches!(self.pm_type, PM_SPECTATOR | PM_INTERMISSION) && self.eflags & EF_TURRET == 0
     }
 }
 
-/// `WeaponDef`'s fields the view weapon reads (`Weapon`'s accessors,
-/// cod4-client-view.md 4.1).
+/// `WeaponDef`'s fields the view weapon reads (cod4-client-view.md 4.1).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ViewNumbers {
     pub aim_down_sight: bool,
@@ -290,9 +264,8 @@ impl ViewNumbers {
 /// One `gunModel[]` slot of a weapon's view (cod4-client-view.md 4.7).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewGun {
-    /// The key in the session's models: the xmodel's name, with `#` and
-    /// the `hideTags` appended when it hides parts. A camo whose geometry
-    /// is slot 0's draws slot 0's model, `swap` naming its materials.
+    /// The xmodel's name, with `#` and the `hideTags` appended when it hides parts. A camo whose
+    /// geometry is slot 0's draws slot 0's model, `swap` naming its materials.
     pub key: String,
     /// The slot's own xmodel name.
     pub model: String,
@@ -300,8 +273,7 @@ pub struct ViewGun {
     pub swap: Vec<(String, String)>,
 }
 
-/// What a zone gives one weapon's view: the gun and hands models (in the
-/// session's models by name), the 33 clips by node and the numbers.
+/// What a zone gives one weapon's view: models by name, the 33 clips by node and the numbers.
 pub struct ViewDef {
     /// `gunModel[0..16]`, `None` where a slot is empty; slot 0 is set.
     pub guns: Vec<Option<ViewGun>>,
@@ -310,22 +282,19 @@ pub struct ViewDef {
     pub hands: Option<String>,
     /// `knifeModel`, grafted at `tag_knife_attach` while a melee plays.
     pub knife: Option<String>,
-    /// `rocketModel`, grafted at `tag_clip` while the launcher holds a
-    /// round ([`ViewPs::shows_rocket`]).
+    /// `rocketModel`, grafted at `tag_clip` while the launcher holds a round.
     pub rocket: Option<String>,
     /// Node `n`'s clip; an empty view anim plays idle's
     /// (`CG_CreateWeaponViewModelXAnim`). `None` where no zone holds it.
     pub anims: Vec<Option<Arc<XAnim>>>,
     /// The same clips as 1.7's sampler reads them.
     pub parts: Vec<Option<Arc<Parts>>>,
-    /// The weapon names an ADS down anim (`WeaponDef` +0xd0), which a
-    /// weapon with no sight still holds at its end.
+    /// `WeaponDef` +0xd0, which a weapon with no sight still holds at its end.
     pub ads_down: bool,
     pub clip_name: String,
     pub numbers: ViewNumbers,
-    /// `notetrackSoundMap` (`WeaponDef` +232 keys, +264 values, 16 script
-    /// strings each): a view clip's notetrack, lower case, and the alias
-    /// it plays (the notetrack sound step, `iw3mp.exe` 0x454a70).
+    /// `notetrackSoundMap` (`WeaponDef` +232 keys, +264 values): a view clip's notetrack, lower
+    /// case, and the alias it plays (`iw3mp.exe` 0x454a70).
     pub note_sounds: Vec<(String, String)>,
 }
 
@@ -342,9 +311,8 @@ impl ViewDef {
     }
 }
 
-/// One weapon's hands and gun grafted at `tag_weapon` (the rocket at
-/// `tag_clip` while loaded, the knife at `tag_knife_attach` during a
-/// melee), each node's clip bound to the skeleton and its rate.
+/// One weapon's hands and gun grafted at `tag_weapon` (the rocket at `tag_clip`, the knife at
+/// `tag_knife_attach`), each node's clip bound to the skeleton and its rate.
 struct Rig {
     models: ViewModels,
     skeleton: skeleton::Skeleton,
@@ -401,10 +369,8 @@ impl Rig {
         self.clips.get(n)?.as_ref()
     }
 
-    /// The locals `DObjCalcAnim` (iw3mp.exe 0x5875f0) leaves off `tree`,
-    /// composed (`DObjCalcSkel`) into the bones' places and turns, all in
-    /// the client's arithmetic. A bone no leaf reaches keeps its bind
-    /// local.
+    /// The locals `DObjCalcAnim` (iw3mp.exe 0x5875f0) leaves off `tree`, composed in the client's
+    /// arithmetic. A bone no leaf reaches keeps its bind local.
     fn worlds(&self, tree: &FlatTree) -> Vec<(Vec3, Quat)> {
         let root = tree.tree(|n| {
             let parts = self.def.parts.get(n)?.as_deref()?;
@@ -429,9 +395,8 @@ impl Rig {
 }
 
 impl ViewDef {
-    /// Node `n`'s rate before the perks (`iw3mp.exe` 0x4539d0): the clip's
-    /// length in whole ms over its `g_animRateOffsets` time, 0 for a time of
-    /// 0, 1 for a node with no time.
+    /// Before the perks (`iw3mp.exe` 0x4539d0): the clip's length in whole ms over its
+    /// `g_animRateOffsets` time, 0 for a time of 0, 1 for a node with no time.
     fn rate(&self, n: usize) -> f32 {
         match self.numbers.anim_ms.get(n).copied().flatten() {
             None => 1.0,
@@ -459,9 +424,8 @@ impl ViewDef {
     }
 }
 
-/// `WeaponRunXModelAnims`' switch:
-/// the node a `weapAnim` (toggle bit off) starts; `None` for 0 and 1,
-/// which wait for the running clip and then idle.
+/// `WeaponRunXModelAnims`' switch: the node a `weapAnim` (toggle bit off) starts; `None` for 0 and
+/// 1, which wait for the running clip.
 pub fn anim_node(weap_anim: u32) -> Option<usize> {
     Some(match weap_anim & !ANIM_TOGGLEBIT {
         0 | 1 => return None,
@@ -531,10 +495,8 @@ const PERK_RELOAD_MULTIPLIER: f32 = 0.5;
 const PERK_RATE_MULTIPLIER: f32 = 0.75;
 const WEAPON_RECHAMBERING: u32 = 6;
 
-/// What the rate of a node starting now is divided by (`iw3mp.exe`
-/// 0x453a40): `perk_weapReloadMultiplier` in a reload state (7..=11) under
-/// Sleight of Hand, `perk_weapRateMultiplier` while rechambering under
-/// Double Tap, else 1 (cod4-client-view.md 4.7).
+/// `iw3mp.exe` 0x453a40 (cod4-client-view.md 4.7): Sleight of Hand in a reload state (7..=11),
+/// Double Tap while rechambering, else 1.
 fn perk_divisor(ps: &ViewPs) -> f32 {
     match ps.weaponstate {
         7..=11 if ps.perks & PERK_FAST_RELOAD != 0 => PERK_RELOAD_MULTIPLIER,
@@ -543,10 +505,9 @@ fn perk_divisor(ps: &ViewPs) -> f32 {
     }
 }
 
-/// One weapon's view tree as the cgame keeps it in the weapon's info
-/// (`iw3mp.exe` 0x748658): its leaves' clocks and weights, the `weapAnim`
-/// last acted on (info +0x28, `None` for the -1 a wait leaves), the main
-/// node last started.
+/// One weapon's view tree as the cgame keeps it (`iw3mp.exe` 0x748658): its leaves' clocks and
+/// weights, the `weapAnim` last acted on (`None` for the -1 a wait leaves), the main node last
+/// started.
 struct ViewTree {
     def: Arc<ViewDef>,
     tree: FlatTree,
@@ -555,9 +516,8 @@ struct ViewTree {
 }
 
 impl ViewTree {
-    /// `CG_RegisterWeapon`'s tree (0x4543ce..0x454498): idle at weight 1
-    /// and rate 1, ADS down at weight 1 held at its end when the weapon
-    /// names one; `prev` zeroed with the info.
+    /// `CG_RegisterWeapon` (0x4543ce..0x454498): idle at weight 1 and rate 1, ADS down at weight 1
+    /// held at its end when the weapon names one.
     fn new(def: Arc<ViewDef>) -> ViewTree {
         let mut tree = FlatTree::default();
         tree.set_goal_weight(IDLE, 1.0, 0.0, 1.0, false);
@@ -573,9 +533,8 @@ impl ViewTree {
         }
     }
 
-    /// The view node start (0x453a40): `node` toward weight 1 over
-    /// `crossfade` seconds at its rate over the perks', restarted; every
-    /// other main node toward 0 at rate 1.
+    /// 0x453a40: `node` restarts toward weight 1 over `crossfade` seconds; every other main node
+    /// goes toward 0 at rate 1.
     fn start(&mut self, node: usize, crossfade: f32, ps: &ViewPs) {
         let divisor = perk_divisor(ps);
         let mut rate = self.def.rate(node);
@@ -596,9 +555,8 @@ impl ViewTree {
         };
     }
 
-    /// `PlayADSAnim` (0x453b30): ADS up (`up`) or down toward weight 1 over
-    /// 0.1 s and the other toward 0, neither running on its own; up held at
-    /// `frac`, down at `1 - frac`.
+    /// `PlayADSAnim` (0x453b30): neither clip runs on its own, up held at `frac`, down at `1 -
+    /// frac`.
     fn play_ads(&mut self, frac: f32, up: bool) {
         let w = |on: bool| if on { 1.0 } else { 0.0 };
         self.tree.set_goal_weight(ADS_UP, w(up), 0.1, 0.0, false);
@@ -607,12 +565,9 @@ impl ViewTree {
         self.tree.set_time(ADS_DOWN, (1.0 - f64::from(frac)) as f32);
     }
 
-    /// `WeaponRunXModelAnims` (0x453c70) for `weapon`, `last` the weapon it
-    /// last ran for (0x79e6b0): the sight's weights, then, once `weapAnim`
-    /// or the weapon changed, the node its switch names. A 0 or 1 waits
-    /// while any main node has not finished, a 1 cutting in over 0.5 s, then
-    /// starts idle, or empty idle with the clip at 0. Returns whether it
-    /// acted (and `last` moves).
+    /// `WeaponRunXModelAnims` (0x453c70), `last` the weapon it last ran for (0x79e6b0). A 0 or 1
+    /// waits while any main node has not finished, a 1 cutting in over 0.5 s, then starts idle.
+    /// Returns whether it acted (and `last` moves).
     fn run(&mut self, ps: &ViewPs, clip_empty: bool, weapon: u32, last: Option<u32>) -> bool {
         let n = &self.def.numbers;
         if n.aim_down_sight {
@@ -646,8 +601,7 @@ impl ViewTree {
         true
     }
 
-    /// The frame's step (0x583bf0, `dt` the frame's ms times the float
-    /// 0.001): the main node's seconds before and after it.
+    /// The frame's step (0x583bf0): the main node's seconds before and after it.
     fn step(&mut self, frame_ms: i32) -> (f32, f32) {
         let dt = (f64::from(frame_ms) * f64::from(0.001f32)) as f32;
         let def = self.def.clone();
@@ -672,9 +626,8 @@ impl ViewTree {
     }
 }
 
-/// The notetracks of `clip` whose time falls in `[from, to)` seconds, in
-/// order, a looping clip's in every cycle; `end` is the clip's own
-/// (the notetrack step, `iw3mp.exe` 0x454ae0, skips it).
+/// The notetracks of `clip` in `[from, to)` seconds, a looping clip's in every cycle; `end` is the
+/// clip's own, which `iw3mp.exe` 0x454ae0 skips.
 pub(crate) fn notes_crossed(clip: &XAnim, from: f32, to: f32) -> Vec<&str> {
     let period = clip.duration();
     if to <= from || clip.framerate <= 0.0 {
@@ -696,11 +649,8 @@ pub(crate) fn notes_crossed(clip: &XAnim, from: f32, to: f32) -> Vec<&str> {
     out
 }
 
-/// The gun's place off the view as the frames carry it: the eased move
-/// offset and turn, the idle drift's scale and clock, the sway
-/// (cod4-client-view.md 4.3). The routine names on the placement code below
-/// are 4.3's INFERRED ones with no iw3mp.exe address; only the bob's
-/// constants are pinned (0x41b0d0), the others are unverified against it.
+/// The gun's place off the view as the frames carry it (cod4-client-view.md 4.3, which says what is
+/// verified).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct GunState {
     /// Forward, left, up.
@@ -715,8 +665,7 @@ struct GunState {
     to_ads: bool,
 }
 
-/// The gun's lag behind the view's turn: the view it last saw, the
-/// left and up offset and the pitch and yaw it trails by.
+/// The view it last saw, the left and up offset and the pitch and yaw the gun trails by.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Sway {
     view: [f32; 3],
@@ -724,9 +673,7 @@ struct Sway {
     tilt: [f32; 2],
 }
 
-/// The fastest the move offset and the move turn ease, per ms: 0.1 a
-/// second for the offset, a hair under it for the turn. Unverified against
-/// iw3mp.exe.
+/// The least the move offset and the move turn ease, per ms.
 const OFFSET_MIN_PER_MS: f32 = 0.1 * 0.001;
 const TURN_MIN_PER_MS: f32 = 0.0001;
 
@@ -750,9 +697,8 @@ fn approach(cur: f32, goal: f32, step: f32) -> f32 {
     }
 }
 
-/// `DiffTrack`: `cur` closes `rate` of the gap a second, landing on
-/// `goal` within 0.001 or when the step would overshoot. No address; the
-/// 0.001 is unverified against iw3mp.exe.
+/// `DiffTrack`: `cur` closes `rate` of the gap a second, landing on `goal` within 0.001 or when the
+/// step would overshoot.
 fn track(goal: f32, cur: f32, rate: f32, dt: f32) -> f32 {
     let gap = goal - cur;
     let step = rate * gap * dt;
@@ -776,9 +722,8 @@ fn track_angle(goal: f32, cur: f32, rate: f32, dt: f32) -> f32 {
     (turns - (turns + 0.5).floor()) * 360.0
 }
 
-/// How much of the move offset and turn shows: all on the hip, fading
-/// out over the sight's first half (the half is unverified against
-/// iw3mp.exe).
+/// How much of the move offset and turn shows: all on the hip, fading out over the sight's first
+/// half.
 fn hip_share(frac: f32) -> f32 {
     if frac == 0.0 {
         1.0
@@ -823,9 +768,7 @@ impl ViewPs {
     }
 }
 
-/// The bob's (vertical, horizontal) at `phase` and `speed`: the stance's
-/// `bg_bobAmplitude*` times the speed, at most 10 each
-/// (`BG_GetVerticalBobFactor`, `BG_GetHorizontalBobFactor`).
+/// (vertical, horizontal): the stance's `bg_bobAmplitude*` times the speed, at most 10 each.
 fn bob_wave(ps: &ViewPs, phase: f32, speed: f32) -> (f32, f32) {
     let amp = if ps.view_height_target == 11 {
         BOB_PRONE
@@ -841,10 +784,8 @@ fn bob_wave(ps: &ViewPs, phase: f32, speed: f32) -> (f32, f32) {
     (lift * 0.75 * v, phase.sin() * h)
 }
 
-/// The bob as (pitch, yaw, roll), cod4-client-view.md 4.3
-/// (`BG_CalculateWeaponPosition_BobOffset`, iw3mp.exe 0x41b0d0): the
-/// roll trails the cycle and runs at 1.5 times the speed, and only its
-/// dips show.
+/// The bob as (pitch, yaw, roll) (iw3mp.exe 0x41b0d0): the roll trails the cycle and runs at 1.5
+/// times the speed, and only its dips show.
 fn bob_turn(ps: &ViewPs, n: &ViewNumbers) -> [f32; 3] {
     use std::f32::consts::{FRAC_PI_4, PI, TAU};
     let phase = ps.bob_cycle as f32 / 255.0 * PI * 2.0 + TAU + FRAC_PI_4;
@@ -864,10 +805,8 @@ fn bob_turn(ps: &ViewPs, n: &ViewNumbers) -> [f32; 3] {
 }
 
 impl Sway {
-    /// `BG_CalculateWeaponPosition_Sway`: the view's turn since the last
-    /// frame, per 60th of a second and capped, tracked into the lag and
-    /// the tilt. Frozen under a scope's overlay and on a 0 ms frame. No
-    /// address; the per-60th scale is unverified against iw3mp.exe.
+    /// `BG_CalculateWeaponPosition_Sway`: the view's turn since the last frame, per 60th of a
+    /// second. Frozen under a scope's overlay and on a 0 ms frame.
     fn step(&mut self, ps: &ViewPs, n: &ViewNumbers, frame_ms: i32) {
         let frac = ps.pos_frac;
         let scoped = n.aim_down_sight && n.overlay_reticle && frac > 0.0;
@@ -897,10 +836,7 @@ impl Sway {
 }
 
 impl GunState {
-    /// One frame of the gun's place off the eye: the offset (forward,
-    /// left, up) and the angles (pitch, yaw, roll), cod4-client-view.md
-    /// 4.3 (the weapon position step, `BG_CalculateWeaponAngles`, INFERRED,
-    /// no address). The lean roll's -2 is unverified against iw3mp.exe.
+    /// The offset (forward, left, up) and the angles (pitch, yaw, roll) off the eye.
     fn place(&mut self, ps: &ViewPs, n: &ViewNumbers, frame_ms: i32) -> (Vec3, [f32; 3]) {
         self.sway.step(ps, n, frame_ms);
         let slot = stance_slot(ps);
@@ -973,12 +909,9 @@ impl GunState {
         (Vec3::from(offset), angles)
     }
 
-    /// `BG_CalculateWeaponPosition_IdleAngles`: the slow drift as (pitch,
-    /// yaw, roll), its size the hip's or lerped to the sight's, its scale
-    /// easing to the stance's factor at 0.5 a second (held under a
-    /// scope's overlay), its clock running at the idle speed. No address;
-    /// the default size 80 and the three waves are unverified against
-    /// iw3mp.exe.
+    /// `BG_CalculateWeaponPosition_IdleAngles` as (pitch, yaw, roll): its scale eases to the
+    /// stance's factor at 0.5 a second (held under a scope's overlay), its clock runs at the idle
+    /// speed.
     fn idle_drift(&mut self, ps: &ViewPs, n: &ViewNumbers, slot: usize, frame_ms: i32) -> [f32; 3] {
         let frac = ps.pos_frac;
         let [ads_amount, hip_amount] = n.idle_amount;
@@ -1005,8 +938,7 @@ impl GunState {
     }
 }
 
-/// Each of `cur` eased toward `goal`: `rate` of the gap a second, at
-/// least `min_per_ms` a ms, never past it.
+/// `rate` of the gap a second, at least `min_per_ms` a ms, never past `goal`.
 fn ease3(cur: &mut [f32; 3], goal: [f32; 3], rate: f32, min_per_ms: f32, frame_ms: i32) {
     let ms = frame_ms as f32;
     for (c, g) in cur.iter_mut().zip(goal) {
@@ -1015,8 +947,7 @@ fn ease3(cur: &mut [f32; 3], goal: [f32; 3], rate: f32, min_per_ms: f32, frame_m
     }
 }
 
-/// The lean's shift: along the rolled view's right, gone as the sight
-/// comes up (cod4-client-view.md 4.3, INFERRED, the 1.6 included).
+/// Along the rolled view's right, gone as the sight comes up.
 fn lean_offset(ps: &ViewPs) -> [f32; 3] {
     if ps.leanf == 0.0 || ps.pos_frac >= 1.0 {
         return [0.0; 3];
@@ -1027,19 +958,15 @@ fn lean_offset(ps: &ViewPs) -> [f32; 3] {
     [0.0 * dist, -c * dist, -s * dist]
 }
 
-/// The landing's dip on the world's up (iw3mp.exe 0x455500, cod4-client-view.md
-/// 14), turned into the view's frame.
+/// On the world's up (iw3mp.exe 0x455500, cod4-client-view.md 14), turned into the view's frame.
 fn landing_dip(ps: &ViewPs) -> [f32; 3] {
     let dip = crate::play::cod4_kick::gun_dip(ps.land);
     let (s, c) = ps.drawn_angles.x.to_radians().sin_cos();
     [-s * dip, 0.0 * dip, c * dip]
 }
 
-/// `CG_GetViewFov`: `cg_fov`, the
-/// sight's zoom eased in over the last `adsZoomInFrac` of the raise
-/// (out over `adsZoomOutFrac` of the drop), 90 at the intermission, 55
-/// on a turret, times `cg_fovScale`, at least `cg_fovMin`
-/// (cod4-client-view.md 4.3, INFERRED, no address).
+/// `CG_GetViewFov` (cod4-client-view.md 4.3): 90 at the intermission, 55 on a turret, times
+/// `cg_fovScale`, at least `cg_fovMin`.
 pub fn view_fov(ps: &ViewPs, n: Option<&ViewNumbers>, to_ads: bool) -> f32 {
     let mut fov = CG_FOV;
     if ps.pm_type == PM_INTERMISSION {
@@ -1067,8 +994,7 @@ pub fn view_fov(ps: &ViewPs, n: Option<&ViewNumbers>, to_ads: bool) -> f32 {
     (fov * CG_FOV_SCALE).max(CG_FOV_MIN)
 }
 
-/// The widest fov [`view_fov`] gives `ps` and `n` at any sight fraction,
-/// either way the sight moves.
+/// At any sight fraction, either way the sight moves.
 pub fn widest_view_fov(ps: &ViewPs, n: Option<&ViewNumbers>) -> f32 {
     let fov = match ps.pm_type == PM_INTERMISSION {
         true => 90.0,
@@ -1079,8 +1005,7 @@ pub fn widest_view_fov(ps: &ViewPs, n: Option<&ViewNumbers>) -> f32 {
     (fov * CG_FOV_SCALE).max(CG_FOV_MIN)
 }
 
-/// A rig's key: the weapon, the hands, the `gunModel[]` slot drawn, and
-/// whether the rocket and the knife are on.
+/// The weapon, the hands, the `gunModel[]` slot drawn, and whether the rocket and the knife are on.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct RigKey {
     weapon: String,
@@ -1090,15 +1015,12 @@ struct RigKey {
     knife: bool,
 }
 
-/// One frame's view weapon: the frame for the renderer, the fov, and the
-/// gun's `tag_flash` and `tag_brass` in view space (X right, Y up, -Z
-/// forward).
+/// The gun's `tag_flash` and `tag_brass` are in view space (X right, Y up, -Z forward).
 pub struct Cod4ViewFrame {
     pub frame: Option<ViewFrame>,
     pub fov: f32,
     pub tags: WeaponTags,
-    /// The aliases the main clip's notetracks mapped this frame, played
-    /// as client sounds.
+    /// The aliases the main clip's notetracks mapped this frame.
     pub sounds: Vec<String>,
     /// [`ViewPs::gun_dir`] for the crosshair.
     pub gun_dir: Option<[f32; 3]>,
@@ -1123,8 +1045,8 @@ pub struct Cod4View {
 }
 
 impl Cod4View {
-    /// A frame the caller does not draw (third person): the models it
-    /// handed over wait for the next drawn frame, as a scope's do.
+    /// A frame the caller does not draw (third person): its models wait for the next drawn frame,
+    /// as a scope's do.
     pub fn undrawn(&mut self, out: Cod4ViewFrame) {
         if let Some(m) = out.frame.and_then(|f| f.models) {
             self.pending_models = Some(m);
@@ -1139,16 +1061,13 @@ impl Cod4View {
         Some((k.weapon.as_str(), self.trees.get(&w)?.anim))
     }
 
-    /// Drops the drawn rig and the trees (a free spectator, a new
-    /// renderer); a new map takes a new [`Cod4View`].
+    /// For a free spectator or a new renderer; a new map takes a new [`Cod4View`].
     pub fn clear(&mut self) {
         self.current = None;
         self.trees.clear();
         self.last_weapon = None;
     }
 
-    /// Keeps a gun whose model was missing, as a frame that asked for it
-    /// does.
     #[cfg(test)]
     pub(crate) fn miss_for_test(&mut self) {
         let key = RigKey {
@@ -1207,10 +1126,8 @@ impl Cod4View {
             .clone()
     }
 
-    /// Steps and poses the view weapon `ps` holds at render time
-    /// `time_ms`; `list` is the gamestate's weapon list, `hands_cs` names
-    /// `CS_MODELS + viewmodelIndex`. The frame is `None` when no gun
-    /// draws (a spectator, a turret, no weapon or no rig).
+    /// `list` is the gamestate's weapon list, `hands_cs` names `CS_MODELS + viewmodelIndex`. The
+    /// frame is `None` when no gun draws.
     pub fn frame(
         &mut self,
         ps: &ViewPs,
@@ -1333,9 +1250,7 @@ impl Cod4View {
         }
         let worlds = rig.worlds(&tree.tree);
         let frac = clamp(ps.pos_frac, 0.0, 1.0);
-        // `CG_AddViewWeapon` (`iw3mp.exe` 0x457010): no gun while the
-        // sight's overlay is in (`CG_GetWeapReticleZoom`, 0x430120, called
-        // at 0x45707b before the lerp's direction updates); the pose, the
+        // No gun while the sight's overlay is in (`iw3mp.exe` 0x457010, 0x45707b); the pose, the
         // tags and the notetracks still step.
         let hidden = reticle_zoom(ps.pos_frac, n, self.gun.to_ads).is_some();
         // `CalculateWeaponPostion_PositionToADS`.
@@ -1353,9 +1268,8 @@ impl Cod4View {
         let turned = axes(ps.drawn_angles.to_array()).transpose()
             * axes(ps.angles.to_array())
             * axes(angles);
-        // `CalculateWeaponPosition_SaveOffsetAngles`: the gun
-        // axis's angles become `cg.gunPitch` and `gunYaw` only while a
-        // non-overlay sight is up or coming up.
+        // `cg.gunPitch` and `gunYaw` leave the view only while a non-overlay sight is up or coming
+        // up.
         if n.aim_down_sight && ps.pos_frac != 0.0 && !n.overlay_reticle {
             out.gun_dir = Some(turned.x_axis.to_array());
         }
@@ -1409,10 +1323,8 @@ fn swapped(gun: &Model, swap: &[(String, String)]) -> Model {
     g
 }
 
-/// `CG_GetWeapReticleZoom` (`iw3mp.exe` 0x430120): how far a weapon with
-/// a sight overlay has zoomed in, off the sight's lerp past
-/// `1 - adsZoomInFrac` (`adsZoomOutFrac` going down); `None` at 0.01
-/// or less, or without an overlay.
+/// `CG_GetWeapReticleZoom` (`iw3mp.exe` 0x430120), off the sight's lerp past `1 - adsZoomInFrac`
+/// (`adsZoomOutFrac` going down); `None` at 0.01 or less, or without an overlay.
 pub fn reticle_zoom(pos_frac: f32, n: &ViewNumbers, to_ads: bool) -> Option<f32> {
     if (!n.overlay_material && !n.overlay_reticle) || pos_frac == 0.0 {
         return None;
@@ -1429,8 +1341,7 @@ pub fn reticle_zoom(pos_frac: f32, n: &ViewNumbers, to_ads: bool) -> Option<f32>
     (zoom > 0.01).then_some(zoom)
 }
 
-/// A view-space tag (X right, Y up, -Z forward) in the world, for an eye
-/// at `eye` looking along `basis` (`camera::basis`: forward, right, up).
+/// `basis` is `camera::basis`' forward, right, up; view space is X right, Y up, -Z forward.
 pub fn tag_to_world(
     (pos, q): (Vec3, Quat),
     eye: Vec3,
@@ -1446,8 +1357,7 @@ mod tests {
 
     type Bodies = (HashMap<String, Model>, HashMap<String, WeaponModels>);
 
-    /// mp_crash's models and weapon models for every weapon the tests here
-    /// draw, loaded once. `None` without an install.
+    /// mp_crash's models and weapon models for every weapon the tests here draw, loaded once.
     fn bodies() -> Option<&'static Bodies> {
         static BODIES: std::sync::OnceLock<Option<Bodies>> = std::sync::OnceLock::new();
         BODIES
@@ -1476,8 +1386,6 @@ mod tests {
             .as_ref()
     }
 
-    /// A third-person frame's new models wait for the first drawn frame,
-    /// as a scope-hidden frame's do (BUG-118).
     #[test]
     fn an_undrawn_frames_models_wait_for_the_next_drawn_one() {
         let models: ViewModels = Arc::from(Vec::new());
@@ -1501,8 +1409,7 @@ mod tests {
         assert!(v.pending_models.is_some());
     }
 
-    /// A weapon's negative or NaN `swayMaxAngle`, a huge sway scale and a
-    /// view of 1e30 step the sway without a panic or a hang (SEC-019).
+    /// Negative, NaN, huge, and a view of 1e30.
     #[test]
     fn hostile_sway_numbers_step() {
         let n = ViewNumbers {
@@ -1530,9 +1437,7 @@ mod tests {
         }
     }
 
-    /// The sight's fov eases in over the raise's last `adsZoomInFrac`,
-    /// out over the drop's last `adsZoomOutFrac`, and floors at
-    /// `cg_fovMin`.
+    /// It floors at `cg_fovMin`.
     #[test]
     fn the_sight_zooms_over_its_last_fraction() {
         let n = ViewNumbers {
@@ -1559,9 +1464,7 @@ mod tests {
         assert_eq!(view_fov(&turret, Some(&n), true), 55.0);
     }
 
-    /// The table off `WeaponRunXModelAnims`: a shot's fire, the last
-    /// round's, the ADS fire, a reload, the raise; the toggle bit
-    /// ignored, 0 and 1 waiting on the running clip.
+    /// The toggle bit is ignored; 0 and 1 wait on the running clip.
     #[test]
     fn weap_anim_names_its_node() {
         assert_eq!(anim_node(0), None);
@@ -1598,10 +1501,8 @@ mod tests {
         );
     }
 
-    /// The M16's reload (node 9, 2 s of `reloadTime`) sounds its clip out
-    /// and in off its notetracks, frames 12 and 37 of its 60; under Sleight
-    /// of Hand (`perks` 4) a reload started in a reload state runs twice as
-    /// fast (`perk_weapReloadMultiplier` 0.5). Vacuous without `COD4_DIR`.
+    /// Node 9, 2 s of `reloadTime`: frames 12 and 37 of its 60; twice as fast under Sleight of Hand
+    /// (`perks` 4).
     #[test]
     fn an_m16_reload_sounds_its_clip_out_and_in_off_its_notetracks() {
         let Some((models, weapons)) = bodies() else {
@@ -1641,8 +1542,6 @@ mod tests {
         }
     }
 
-    /// The perks' divisors: Sleight of Hand in each reload state, Double
-    /// Tap while rechambering, neither elsewhere nor without the perk.
     #[test]
     fn the_perks_divide_the_rates_of_the_states_they_speed() {
         let ps = |weaponstate, perks| ViewPs {
@@ -1660,18 +1559,14 @@ mod tests {
         assert_eq!(perk_divisor(&ps(7, 0)), 1.0);
     }
 
-    /// The gun materials of the frame's handed models, `None` on a frame
-    /// that hands none.
+    /// `None` on a frame that hands none.
     fn gun_materials(f: &Cod4ViewFrame) -> Option<Vec<String>> {
         let m = f.frame.as_ref()?.models.as_ref()?;
         Some(m[1].lods[0].materials.clone())
     }
 
-    /// `weaponmodels[]` picks the `gunModel[]` slot: the AK-47's gold
-    /// (6) and Blue Tiger (3) draw slot 0's mesh with their own
-    /// materials, the reload running on through the change; the MP5's
-    /// camo keeps its `hideTags` (no ACOG); an empty slot draws slot 0.
-    /// Vacuous without `COD4_DIR`.
+    /// The AK-47's gold (6) and Blue Tiger (3) draw slot 0's mesh; the MP5's camo keeps its
+    /// `hideTags`; an empty slot draws slot 0.
     #[test]
     fn a_camo_draws_its_slots_materials() {
         let Some((models, weapons)) = bodies() else {
@@ -1727,11 +1622,7 @@ mod tests {
         assert!(!mp5.iter().any(|m| m.contains("acog")), "{mp5:?}");
     }
 
-    /// The M16's tree as the cgame steps it (cod4-player-anims.md 12): at
-    /// the hip idle and ADS down both at weight 1, ADS down held at its end,
-    /// and the drawn bones the walk over both; the sight going up eases
-    /// ADS up in over 0.1 s as ADS down eases out, each held at the sight's
-    /// fraction. Vacuous without `COD4_DIR`.
+    /// cod4-player-anims.md 12: ADS up eases in over 0.1 s as ADS down eases out.
     #[test]
     fn the_m16s_tree_blends_its_main_clip_and_its_sight() {
         let Some((models, weapons)) = bodies() else {
@@ -1755,10 +1646,8 @@ mod tests {
         let both = rig.worlds(tree);
         let bones = f.frame.unwrap().draw.bone_sets;
         assert_eq!(bones[0], rig.skeleton.skin_matrices(&both, 0));
-        // The sight's clips key `tag_ads` alone, which no main clip keys, so
-        // the root's divide leaves each bone its own clip's: at the hip ADS
-        // down's end holds `tag_ads` at rest, up its end carries the rig
-        // about 5 units.
+        // The sight's clips key `tag_ads` alone, which no main clip keys: up its end carries the
+        // rig about 5 units.
         let def = &rig.def;
         let keys = |n: usize| &def.parts[n].as_ref().unwrap().bones;
         assert_eq!(keys(ADS_UP), &["tag_ads"]);
@@ -1794,9 +1683,7 @@ mod tests {
         assert_eq!(w(tree, ADS_DOWN), None);
     }
 
-    /// The RPG draws `viewmodel_rpg7_rocket` at the gun's `tag_clip` with
-    /// a round in its clip, none once fired, and again a reload's
-    /// `reloadShowRocketTime` (100 ms) in. Vacuous without `COD4_DIR`.
+    /// A reload shows the rocket again at its `reloadShowRocketTime` (100 ms).
     #[test]
     fn the_launcher_draws_its_rocket_while_loaded() {
         let Some((models, weapons)) = bodies() else {
@@ -1831,10 +1718,8 @@ mod tests {
         assert!(gun.bones.iter().any(|b| b.name == "tag_clip"));
     }
 
-    /// The sniper rifles' guns hide once their overlay zooms in past
-    /// 0.01 (`CG_AddViewWeapon`, cod4-client-view.md 4.6), up the sight
-    /// and down it, their models handed over with the next drawn frame;
-    /// the M16's sight never hides it. Vacuous without `COD4_DIR`.
+    /// cod4-client-view.md 4.6; the models are handed over with the next drawn frame. The M16's
+    /// sight hides nothing.
     #[test]
     fn a_scoped_rifle_hides_its_gun_under_the_overlay() {
         let Some((models, weapons)) = bodies() else {
@@ -1904,10 +1789,7 @@ mod tests {
         }
     }
 
-    /// The plain MP5's gun hides the ACOG and reflex sight its model
-    /// carries (its `hideTags`), and a melee's two anims graft the knife
-    /// at `tag_knife_attach` and play the knife clips, the gun coming back
-    /// once `weapAnim` does. Vacuous without `COD4_DIR`.
+    /// `hideTags` leave the MP5's sights out; a melee grafts the knife and drops it again.
     #[test]
     fn hidden_tags_and_the_melee_knife() {
         let Some((models, weapons)) = bodies() else {
@@ -1937,10 +1819,8 @@ mod tests {
         assert_eq!(drawn(&mut view, &ps, 100), None, "the same rig");
         ps.weap_anim = 0;
         assert_eq!(drawn(&mut view, &ps, 150), Some(2), "the knife goes");
-        // The swing's clip keeps running until it ends: a step past its end
-        // holds it just short of 1, the next at 1, and the frame after
-        // that reads it finished and plays idle (the switch runs before
-        // the step, 0x456fd2).
+        // A step past the clip's end holds it just short of 1, and only the frame after 1 reads it
+        // finished: the switch runs before the step (0x456fd2).
         assert_eq!(view.anim().unwrap().1.node, 7);
         assert_eq!(drawn(&mut view, &ps, 1000), None);
         assert_eq!(drawn(&mut view, &ps, 1016), None);
@@ -1949,8 +1829,6 @@ mod tests {
         assert_eq!(view.anim().unwrap().1.node, IDLE);
     }
 
-    /// A tag straight ahead of the eye in view space lands ahead along
-    /// the view in the world.
     #[test]
     fn view_tags_land_along_the_view() {
         let basis = crate::camera::basis(0.7, -0.3);
@@ -1961,12 +1839,7 @@ mod tests {
         assert!((q * Vec3::NEG_Z).dot(basis.0) > 0.9999);
     }
 
-    /// The gun's offset and angles over a scripted run: walking, turning,
-    /// the sight up and down, a sprint, the crouch and prone offsets, a
-    /// lean, a landing, a hit, the gun spring and a reload, on a hip
-    /// rifle, a sighted rifle and a scoped one. Pinned bit for bit off the
-    /// build that first drew the view weapon, repinned when the night
-    /// vision states (frames 350..370) went.
+    /// On a hip rifle, a sighted rifle and a scoped one; pinned off vcod's own output.
     #[test]
     fn the_gun_place_holds_over_a_scripted_run() {
         let base = ViewNumbers {

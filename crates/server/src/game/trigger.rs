@@ -21,10 +21,8 @@ pub enum TriggerKind {
     /// Fired by what damages it, never touched: `Activate_trigger_damage`
     /// (`crate::game::damage_trigger`), its keys in [`Trigger::spec`].
     Damage,
-    /// United Offensive's `trigger_mount`, a map's or `spawnTriggerMount`'s:
-    /// an LMG deploys on it, crouched with spawnflag 1, and a touch notifies
-    /// `"trigger"` every time (`Touch_trigger_mount` is `G_Trigger`,
-    /// docs/research/coduo-movement.md 11).
+    /// United Offensive's `trigger_mount` (coduo-movement.md 11): an LMG deploys on it, crouched
+    /// with spawnflag 1, and a touch notifies `"trigger"` every time.
     Mount {
         crouch: bool,
     },
@@ -59,23 +57,17 @@ impl TriggerShape {
     }
 }
 
-/// One trigger.
 #[derive(Clone, Copy, Debug)]
 pub struct Trigger {
     pub kind: TriggerKind,
     pub shape: TriggerShape,
-    /// The `wait` key in milliseconds on a `trigger_multiple` (default 500)
-    /// or `trigger_once` (always -1000), which only decides whether the first
-    /// touch spends the trigger (movers doc 17). On a `Hurt`, the touch
-    /// cadence [`Triggers::arm_hurt`] puts here off its spawnflags. 0 on
-    /// the other kinds.
+    /// `wait` in ms, which only decides whether the first touch spends the trigger (movers doc 17):
+    /// default 500, always -1000 on a `trigger_once`. On a `Hurt` its touch cadence.
     pub wait_ms: i32,
     /// Level-clock time a `Hurt` may fire again.
     pub next_fire_ms: i32,
-    /// A `trigger_multiple` or `trigger_once` whose `wait` was not above 0
-    /// has fired: `Touch_Multi` cleared its touch function and its free is
-    /// scheduled. A `Hurt` has no touch function: spawned `START_OFF`
-    /// (spawnflag 1), hurt once under 0x20, or toggled off by `hurt_use`.
+    /// The touch function is cleared: a `Touch_Multi` with no positive `wait` has fired, or a
+    /// `Hurt` is `START_OFF`, hurt once under 0x20, or was toggled off by `hurt_use`.
     pub spent: bool,
     /// A `Hurt`'s `life` key in seconds (`ent+0x274`, 0 when none), which
     /// `hurt_use` turns into a free.
@@ -104,13 +96,8 @@ pub struct Trigger {
     pub claimer: Option<u16>,
 }
 
-/// CoD2's round triggers (cod2_lnxded `SP_trigger_radius` 0x811c6e0,
-/// `SP_trigger_disk` 0x811c880, VERIFIED): `r.mins`/`r.maxs` are
-/// `(-r, -r, 0)..(r, r, height)` with `r.svFlags` 0x21, or for a disk
-/// `(-(r + 64), .., -100000)..(r + 64, .., 100000)` with 0x41. The touch
-/// test inside the box is the horizontal distance to the axis, which the
-/// two flags select (INFERRED: the flag bits, not the contact code, are
-/// read).
+/// CoD2's round triggers (`SP_trigger_radius` 0x811c6e0, `SP_trigger_disk` 0x811c880;
+/// cod2-gsc-diff.md 5.2): a vertical cylinder, tested by the horizontal distance to its axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Round {
     pub radius: f32,
@@ -144,9 +131,7 @@ pub struct DamageSpec {
     pub grenade_touch: bool,
 }
 
-// `EntId` orders by entity number first, and entity numbers are handed out
-// in spawn order, so `iter()` walks a map's triggers in the order they were
-// loaded in.
+// `EntId` orders by entity number, so `iter()` walks a map's triggers in load order.
 #[derive(Default)]
 pub struct Triggers {
     rows: BTreeMap<EntId, Trigger>,
@@ -157,10 +142,8 @@ pub const CONTENTS_TRIGGER: i32 = 0x4000_0000;
 /// `trap_EntitiesInBox`' mask in `G_TouchTriggers` (0x3f918), and the
 /// contents `trigger_hurt` and `trigger_damage` take (0x64f6c, 0x653cd).
 pub const CONTENTS_TOUCH_MASK: i32 = 0x405c_0008;
-/// A `trigger_mount`'s contents: 0x4000, or 0x400000 for a crouched one,
-/// over `SP_trigger_mount_no_brush`'s 0x401c0008 for a script's box
-/// (game.mp.uo 0x77754) or over `InitTrigger`'s 0x40000000 for a map's
-/// brush (`SP_trigger_mount` 0x776d5).
+/// A `trigger_mount`'s contents over `SP_trigger_mount_no_brush`'s for a script's box (game.mp.uo
+/// 0x77754) or `InitTrigger`'s for a map's brush (`SP_trigger_mount` 0x776d5).
 pub fn mount_contents(crouch: bool, brush: bool) -> i32 {
     let base = if brush { CONTENTS_TRIGGER } else { 0x401c_0008 };
     base | if crouch { 0x40_0000 } else { 0x4000 }
@@ -182,10 +165,8 @@ const HURT_ONCE: i32 = 0x20;
 const HURT_INTERVAL_MS: i32 = 100;
 const HURT_SLOW_INTERVAL_MS: i32 = 1000;
 
-/// `HINT_ACTIVATE`, slot 2 of `hintStrings`: what `SP_trigger_use` (0x5742c)
-/// stores as a `trigger_use`'s cursor hint when the map gives no
-/// `cursorhint` key, and no stock map does
-/// (docs/research/cod11-gsc-object-model.md, the `serverCursorHint` section).
+/// `HINT_ACTIVATE`: what `SP_trigger_use` (0x5742c) stores without a `cursorhint` key, which no
+/// stock map has (object model doc 20, `serverCursorHint`).
 pub const HINT_ACTIVATE: i32 = 2;
 
 /// The mod `hurt_touch` damages with (the same doc section).
@@ -227,7 +208,6 @@ impl Triggers {
         }
     }
 
-    /// A `trigger_damage` with its keys.
     pub fn register_damage(&mut self, id: EntId, shape: TriggerShape, spec: DamageSpec) {
         self.register(id, TriggerKind::Damage, shape, 0);
         if let Some(t) = self.rows.get_mut(&id) {
@@ -235,15 +215,9 @@ impl Triggers {
         }
     }
 
-    /// A `trigger_hurt` with its sound alias and `life` key
-    /// (`SP_trigger_hurt`, 0x64ef8), touchable unless its spawnflags hold
-    /// `START_OFF` (1). Its damage, cadence and flags are not kept here:
-    /// `hurt_touch` (0x64dc4) reads the entity's `dmg` and `spawnflags` at
-    /// every touch ([`Triggers::arm_hurt`], cod11-combat.md 5.9).
-    ///
-    /// Not modelled, and docs/research/cod11-gsc-object-model.md 8.1 says
-    /// why: `hurt_touch` tests a byte on the *toucher* before its timestamp,
-    /// so ours hurts a dead player where retail may not.
+    /// `SP_trigger_hurt` (0x64ef8). `hurt_touch` (0x64dc4) reads the entity's `dmg` and
+    /// `spawnflags` at every touch, so they are not kept here ([`Triggers::arm_hurt`], combat doc
+    /// 5.9).
     pub fn register_hurt(
         &mut self,
         id: EntId,
@@ -260,10 +234,9 @@ impl Triggers {
         }
     }
 
-    /// `hurt_use` (1.1d 0x65b94, 1.5b 0x7a605, UO 0x868da): toggles the
-    /// hurt's touch function and, under a non-zero `life`, returns the
-    /// level time past which `hurt_think` frees it. `None` for anything
-    /// that is not a `Hurt`.
+    /// `hurt_use` (1.1d 0x65b94, 1.5b 0x7a605, UO 0x868da): toggles the hurt's touch and, under a
+    /// non-zero `life`, returns the level time past which `hurt_think` frees it. `None` for
+    /// anything that is not a `Hurt`.
     pub fn use_hurt(&mut self, id: EntId, now_ms: i32) -> Option<Option<f32>> {
         let t = self
             .rows
@@ -273,10 +246,8 @@ impl Triggers {
         Some((t.life != 0.0).then_some(now_ms as f32 + t.life * 1000.0))
     }
 
-    /// `hurt_touch`'s read of the trigger's `spawnflags` ahead of
-    /// [`Triggers::fire`]: the cadence, slow (0x10) or not, and the once
-    /// flag (0x20). Returns the damage flags the touch hurts with,
-    /// `DFLAG_NO_PROTECTION` under 0x8.
+    /// `hurt_touch`'s read of `spawnflags` ahead of [`Triggers::fire`]: the cadence, slow under
+    /// 0x10, and the once flag, 0x20. Returns the damage flags, `DFLAG_NO_PROTECTION` under 0x8.
     pub fn arm_hurt(&mut self, id: EntId, spawnflags: i32) -> i32 {
         if let Some(t) = self.rows.get_mut(&id) {
             t.hurt_flags = spawnflags;
@@ -317,13 +288,9 @@ impl Triggers {
         self.rows.is_empty()
     }
 
-    /// Whether a touch fires the `"trigger"` notify, and whether it was the
-    /// last one. `Touch_Multi` (0x65a18) notifies on every touch and only
-    /// then looks at `wait`: above 0 it arms a think nothing reads, not
-    /// above 0 it clears the touch function and frees the entity 100 ms on,
-    /// and a trigger whose think is `enableLinkTo`'s (`linked`) skips both
-    /// (movers doc 17). A `Hurt` keeps `hurt_touch`'s timestamp gate. A
-    /// lookat fires every time it is aimed at (`G_Trigger` gates nothing).
+    /// Whether a touch fires the notify, and whether it was the last. `Touch_Multi`'s (0x65a18)
+    /// `wait` never gates the notify, and a trigger `linked` by `enableLinkTo` is never spent
+    /// (movers doc 17). Only a `Hurt` has an interval.
     pub fn fire(&mut self, id: EntId, now_ms: i32, linked: bool) -> Fire {
         let Some(t) = self.rows.get_mut(&id) else {
             return Fire::Refused;
@@ -383,11 +350,8 @@ pub const SPENT_FREE_MS: i32 = 100;
 pub const MULTIPLE_DEFAULT_WAIT_MS: i32 = 500;
 pub const ONCE_WAIT_MS: i32 = -1000;
 
-/// `SP_trigger_hurt` for a script `spawn("trigger_hurt", origin,
-/// spawnflags)`: no `model` key, so the brush-model setter links inline
-/// model 0, a copy of the whole world at the origin, as a scripted
-/// `trigger_damage` does (cod11-combat.md 14.8); no spawn keys, so the
-/// default alias and `dmg` 5 (cod11-combat.md 5.9).
+/// `SP_trigger_hurt` for a script `spawn`: no `model` key, so its brush is inline model 0, a copy
+/// of the whole world at the origin (combat doc 14.8), and the default alias and `dmg` 5 (5.9).
 pub fn spawn_scripted_hurt(host: &mut GameHost, cx: &mut Cx, id: EntId, spawnflags: i32) {
     let (mins, maxs) = host.model_bounds.first().copied().unwrap_or_default();
     let shape = TriggerShape {
@@ -402,10 +366,8 @@ pub fn spawn_scripted_hurt(host: &mut GameHost, cx: &mut Cx, id: EntId, spawnfla
     link(host, cx, id, spawnflags);
 }
 
-/// `SP_trigger_multiple` and `SP_trigger_once` for a script `spawn`: no
-/// keys, so `wait` 0.5 (a `trigger_once` always -1), and no `model`, so
-/// inline model 0, a copy of the world at the origin, as
-/// [`spawn_scripted_hurt`] links (cod11-combat.md 5.9.3).
+/// `SP_trigger_multiple` and `SP_trigger_once` for a script `spawn` (combat doc 5.9.3): `wait` 0.5,
+/// always -1 for a `trigger_once`, and inline model 0 as [`spawn_scripted_hurt`]'s.
 pub fn spawn_scripted_multi(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -428,11 +390,8 @@ pub fn spawn_scripted_multi(
     link(host, cx, id, spawnflags);
 }
 
-/// The `wait` arm `Touch_Multi` and `Use_Multi` share (1.1d
-/// 0x65ad1..0x65b28): `multi_wait` at `level.time + (wait + random *
-/// crandom) * 1000`, the `crandom` one `rand()` (map-cycle doc 4.8.1).
-/// vcod reads no `random` key (no stock map sets one, movers doc 17), so
-/// the draw only takes its place in the stream.
+/// The `wait` arm `Touch_Multi` and `Use_Multi` share (1.1d 0x65ad1). Takes one `rand()` for the
+/// `random` key vcod does not read, so the stream stays in step (map-cycle doc 4.8.1).
 pub fn arm_multi_wait(host: &mut GameHost, id: EntId, wait_ms: i32) {
     let _ = host.rand_int();
     let at = host.level_time_ms + wait_ms;
@@ -440,12 +399,8 @@ pub fn arm_multi_wait(host: &mut GameHost, id: EntId, wait_ms: i32) {
         .schedule(id, crate::game::entity::ThinkFn::MultiWait, at);
 }
 
-/// `Use_Multi` (1.1d 0x6594c, 1.5b 0x7a2f2, UO 0x865c7), `Touch_Multi`'s
-/// arm without the notify: unless the trigger's think is `enableLinkTo`'s or
-/// already armed, a `wait` above 0 arms `multi_wait` (which gates nothing),
-/// and any other spends the trigger and frees it 100 ms on
-/// (cod11-movers.md 17). Returns false for anything not a
-/// `trigger_multiple` or `trigger_once`.
+/// `Use_Multi` (1.1d 0x6594c, 1.5b 0x7a2f2, UO 0x865c7), `Touch_Multi`'s arm without the notify
+/// (movers doc 17). False for anything not a `trigger_multiple` or `trigger_once`.
 pub fn use_multi(host: &mut GameHost, id: EntId) -> bool {
     let Some(t) = host
         .triggers
@@ -472,8 +427,7 @@ pub fn use_multi(host: &mut GameHost, id: EntId) -> bool {
     true
 }
 
-/// `G_SoundAliasIndex` of a `trigger_hurt`'s `sound`, counted from
-/// `CS_SOUNDS`; 0 (no sound) when the range is full.
+/// `G_SoundAliasIndex` of a `trigger_hurt`'s `sound`; 0 (no sound) when the range is full.
 pub fn hurt_sound_index(host: &mut GameHost, alias: &str) -> i32 {
     use crate::configstrings::CsRange;
     match host
@@ -512,10 +466,8 @@ pub fn kind_of(classname: &str) -> Option<TriggerKind> {
     })
 }
 
-/// [`kind_of`] under CoD2's spawn table: its `trigger_use_touch` runs
-/// `SP_trigger_use`'s function (cod2_lnxded 0x8110052 and 0x811003e both
-/// call 0x810fe50, VERIFIED), and its two round triggers are
-/// [`Triggers::register_round`]'s.
+/// [`kind_of`] under CoD2's spawn table: its `trigger_use_touch` runs `SP_trigger_use`'s function
+/// (0x810fe50), and its two round triggers are [`Triggers::register_round`]'s.
 pub fn kind_of_cod2(classname: &str) -> Option<TriggerKind> {
     match classname {
         "trigger_use_touch" => Some(TriggerKind::Use),
@@ -544,19 +496,13 @@ pub fn abs_bounds(origin: [f32; 3], t: &Trigger) -> ([f32; 3], [f32; 3]) {
     offset_bounds(origin, t.shape.mins, t.shape.maxs)
 }
 
-/// The player's own clip box, which is what a touch's exact
-/// `trap_EntityContact` test measures against and not what the broad phase
-/// queries (docs/research/cod11-gsc-object-model.md section 22). Half-width 15
-/// and 0..70 standing: `playerMins`/`playerMaxs` as `G_SetPlayerSize` writes
-/// them off `g_bounds_width` and `g_bounds_height_standing` before any script
-/// runs (cod11-gsc-object-model.md 16.2), what `placeSpawnpoint` traces too.
+/// The standing player box the exact contact test measures against (object model doc 16.2, 22), not
+/// the broad phase's.
 pub const PLAYER_MINS: [f32; 3] = [-15.0, -15.0, 0.0];
 pub const PLAYER_MAXS: [f32; 3] = [15.0, 15.0, vcod_common::pmove::HEIGHT_STAND];
 
-/// An entity's absolute box: a registered trigger's submodel box around its
-/// current origin, a client's player box as its last cmd's stance left it
-/// (`GameHost::client_box`), and a point box for everything else, which is
-/// what an unset `r.mins`/`r.maxs` gives retail.
+/// An entity's absolute box: a trigger's submodel box around its current origin, a client's stance
+/// box, and a point for everything else, as retail's unset `r.mins`/`r.maxs` give.
 pub fn entity_abs_bounds(host: &mut GameHost, cx: &mut Cx, id: EntId) -> ([f32; 3], [f32; 3]) {
     let origin = cx.intern_folded("origin");
     abs_bounds_with_atom(host, cx, id, origin)
@@ -584,13 +530,8 @@ fn abs_bounds_with_atom(
 /// (docs/research/cod11-gsc-object-model.md section 22).
 pub(crate) const TOUCH_BOX: [f32; 3] = [40.0, 40.0, 52.0];
 
-/// `box_contacts_hulls` for the capsule retail makes of a box when the
-/// boxed entity carries `SVF_CAPSULE` (0x200, every client): radius the
-/// smaller of the half width and half height, spheres `half.z - radius`
-/// above and below the centre. An axial side sees the capsule as its box;
-/// an angled one sees the nearer sphere pushed out by the radius
-/// (docs/research/cod11-gsc-object-model.md 22.2), so a player's corner
-/// reaches 21 into a 45-degree wall where its capsule reaches 15.
+/// `box_contacts_hulls` for the capsule retail makes of a client's box (`SVF_CAPSULE`; object model
+/// doc 22.2): a corner reaches 15 into a 45-degree wall, not 21.
 pub(crate) fn capsule_contacts_hulls(
     centre: Vec3,
     half: Vec3,
@@ -607,28 +548,9 @@ pub(crate) fn capsule_contacts_hulls(
     })
 }
 
-/// Everything client `slot` standing at `origin` touches, in the order
-/// `G_TouchTriggers` (0x3f88c) meets it: the `trap_EntitiesInBox` walk of the
-/// area tree around the origin with mask 0x405c0008 (combat doc 14.7), then
-/// per entity its own test. An item (`eType` 3) is touched by
-/// `BG_PlayerTouchesItem`'s proximity box (`pickup::touches`); anything else
-/// by `trap_EntityContact`, the client's own clip box against the trigger's
-/// *brushes* (docs/research/cod11-gsc-object-model.md section 22). The clip
-/// box is `r.mins`/`r.maxs`, which `ClientThink_real` copies from pmove's
-/// stance box ahead of the pass (22.3): 70, 50 or 30 high. Neither box
-/// contains the other (the candidate reaches 52 below the feet and a
-/// standing clip box 70 above them), so both have to hold.
-///
-/// Only an entity with a touch function is touched (0x3f9cd): a
-/// `trigger_damage` sets none, and a `trigger_lookat` or `trigger_use` has
-/// contents outside the mask (22.1).
-///
-/// `origin` is `ps.origin`, which both of `G_TouchTriggers`' boxes are built
-/// on, not the client's `origin` field, which holds the snapped
-/// `r.currentOrigin` while the pass runs (combat doc 5.5).
-///
-/// A trigger whose model has no brushes decoded (script-registered, or a map
-/// loaded without a BSP) keeps the box as its exact test.
+/// What client `slot` touches at `origin`, `ps.origin`, in the area tree's order (`G_TouchTriggers`
+/// 0x3f88c; object model doc 22): both the candidate box and the item's own box, or the clip box
+/// against the trigger's brushes. A trigger with no brushes keeps its box.
 pub fn touched(host: &mut GameHost, cx: &mut Cx, slot: usize, origin: [f32; 3]) -> Vec<EntId> {
     let origin_atom = cx.intern_folded("origin");
     let candidate = offset_bounds(
@@ -701,9 +623,7 @@ pub fn contacts(
     if let Some(round) = t.round {
         return round.contacts(t_origin, exact.0, exact.1);
     }
-    // A script-spawned trigger's inline model 0 is a copy of the
-    // world at its origin: the box's position test against that
-    // copy's clip, under `trap_EntityContact`'s -1 (combat doc 5.9).
+    // The world's clip at the trigger's origin (combat doc 5.9).
     if t.shape.model == Some(0)
         && let Some(w) = host.world.as_ref()
     {
@@ -734,13 +654,9 @@ pub fn contacts(
     }
 }
 
-/// A trigger's links (combat doc 14.7, `game.mp.i386.so`), off its row: the
-/// brush-model setter's with contents -1 (`cod_lnxded` 0x8089544), then the
-/// spawn function's contents, with a link of their own except on
-/// `trigger_hurt` (0x64f6c) and `trigger_use` (0x5745a), which write theirs
-/// after the last link. A `trigger_multiple` or `trigger_once` with
-/// `spawnflags & 8` takes no 0x40000000 (0x64d66), so with no other flag it
-/// leaves the tree.
+/// A trigger's links as its spawn function makes them (combat doc 14.7): `trigger_hurt` and
+/// `trigger_use` write their contents after the last one. A `trigger_multiple` or `trigger_once`
+/// with `spawnflags & 8` takes no 0x40000000 (0x64d66).
 pub fn link(host: &mut GameHost, cx: &mut Cx, id: EntId, spawnflags: i32) {
     use crate::game::entity::{LinkKind, LinkShape};
     let Some(t) = host.triggers.get(id).copied() else {
@@ -776,11 +692,9 @@ pub fn link(host: &mut GameHost, cx: &mut Cx, id: EntId, spawnflags: i32) {
     }
 }
 
-/// The boxes [`vcod_common::movetrace::MoveWorld`]'s point contents add on
-/// the server: every linked trigger whose contents hold a mount bit, a
-/// `trigger_mount` unless a `setContents` moved one, as its own box.
-/// `SV_PointContents` tests a brush trigger's brushes, vcod its box; no
-/// stock map places a brush `trigger_mount` (coduo-movement.md 11).
+/// The boxes the server adds to pmove's point contents: every linked trigger with a mount bit.
+/// `SV_PointContents` tests a brush trigger's brushes, vcod its box; no stock map places a brush
+/// `trigger_mount` (coduo-movement.md 11).
 pub fn mount_boxes(host: &mut GameHost, cx: &mut Cx) -> Vec<vcod_common::movetrace::ContentsBox> {
     let hmg = vcod_common::pmove::CONTENTS_HMG;
     let origin_atom = cx.intern_folded("origin");
@@ -802,13 +716,9 @@ pub fn mount_boxes(host: &mut GameHost, cx: &mut Cx) -> Vec<vcod_common::movetra
         .collect()
 }
 
-/// `G_CheckForCursorHints`' LMG probe (game.mp.uo 0x67b2f): `point`, 15
-/// ahead of the feet along the view's yaw and 1 up, meets mount contents
-/// (`trap_PointContents` under 0x404000, the world's and `boxes`'), or
-/// `G_CheckPointInsideTriggerMount` (0x7780f) finds a `trigger_mount` whose
-/// linked box comes within 0.1 of it. `Some` of `serverCursorHintVal` for
-/// hint 7: 0 off the contents, the trigger's spawnflag 1 off the second
-/// test, which only a point in the link's one-unit margin reaches.
+/// `G_CheckForCursorHints`' LMG probe (game.mp.uo 0x57b2f): `point` in mount contents, else within
+/// 0.1 of a `trigger_mount`'s box (`G_CheckPointInsideTriggerMount` 0x7780f). `Some` is hint 7's
+/// `serverCursorHintVal`.
 pub fn lmg_mount(
     host: &GameHost,
     boxes: &[vcod_common::movetrace::ContentsBox],
@@ -879,20 +789,9 @@ pub fn segment_enters_hulls(
         .min_by(|a, b| a.total_cmp(b))
 }
 
-/// The lookat trigger the client's aim ray enters first, if nothing
-/// `G_CheckForPreventFriendlyFire`'s two traces meet stops it sooner: the
-/// world, and any live body but the aimer's own (`pass`), posed at `now_ms`
-/// and ranked through `riflePriorityMap` when `rifle`
-/// (docs/research/cod11-gsc-object-model.md 23.1). `aim` is `[pitch, yaw]`
-/// in wire degrees, the pair `ClientSim::aim_angles` returns. A lookat with
-/// brushes is entered through them, one without through its box. The bodies
-/// are `HostClient::body`.
-///
-/// Not modelled: script models (0x2080, which the second mask's 0x2000
-/// meets). Also unmeasured: retail's traces end on whatever entity they hit
-/// first, so an intervening non-lookat trigger brush may stop it on the
-/// wrong classname; ours skips every other kind and reaches the lookat
-/// behind it.
+/// The first lookat on the aim ray, if neither the world nor a live body but `pass` stops it sooner
+/// (object model doc 23.1). `aim` is `[pitch, yaw]` in wire degrees. Script models are not tested,
+/// and every other trigger kind is skipped.
 pub fn aim_trace(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -996,11 +895,8 @@ pub fn lookat_on(host: &mut GameHost, cx: &mut Cx, start: Vec3, end: Vec3) -> Op
 /// `trigger_lookat` bit (0x20000000) and BODY taken out: the world half of it.
 const AIM_WORLD_MASK: u32 = 0x0080_2001;
 
-/// `isTouching` (0x59eb8): the box of whichever side is no brush model
-/// against the other's brushes through `trap_EntityContact`, or through
-/// `trap_EntityContactCapsule` when that side is a client, a box overlap
-/// when both are brush models (docs/research/cod11-gsc-object-model.md
-/// 22.2). Only a trigger with decoded brushes counts as a brush model here.
+/// `isTouching` (0x59eb8; object model doc 22.2). Only a trigger with decoded brushes counts as a
+/// brush model here.
 pub fn entity_contact(host: &mut GameHost, cx: &mut Cx, a: EntId, b: EntId) -> bool {
     let origin_atom = cx.intern_folded("origin");
     let hulls_of = |host: &GameHost, id: EntId| {
@@ -1018,10 +914,8 @@ pub fn entity_contact(host: &mut GameHost, cx: &mut Cx, a: EntId, b: EntId) -> b
             if ma.is_some() {
                 return boxes_overlap(ba, bb);
             }
-            // The argument's temp box or capsule model carries its
-            // `r.contents`, which the contact's mask of -1 must meet: a
-            // `script_origin` or a dead client is never touched (22.2). A
-            // brush model's inline model has its brushes' own contents.
+            // The argument's temp model carries its `r.contents`, which the mask of -1 must meet: a
+            // `script_origin` or a dead client is never touched (object model doc 22.2).
             let bmodel = host
                 .ents
                 .get(b)
@@ -1053,12 +947,8 @@ pub fn entity_contact(host: &mut GameHost, cx: &mut Cx, a: EntId, b: EntId) -> b
     )
 }
 
-/// `CM_TestCapsuleInCapsule` (`cod_lnxded` 0x805475c): the capsules made of
-/// two absolute boxes, each of radius `min(half x, half z)` with its sphere
-/// centres `half z - radius` above and below the box centre, overlap when any
-/// pair of sphere centres sits nearer than the two radii or the centres' z
-/// gap is within both offsets and their xy gap nearer than the radii
-/// (docs/research/cod11-gsc-object-model.md 22.2).
+/// `CM_TestCapsuleInCapsule` (`cod_lnxded` 0x805475c; object model doc 22.2) on the capsules made
+/// of two absolute boxes.
 pub fn capsules_overlap(a: ([f32; 3], [f32; 3]), b: ([f32; 3], [f32; 3])) -> bool {
     let shape = |(lo, hi): ([f32; 3], [f32; 3])| {
         let (lo, hi) = (Vec3::from_array(lo), Vec3::from_array(hi));
@@ -1097,8 +987,7 @@ pub fn boxes_overlap(a: ([f32; 3], [f32; 3]), b: ([f32; 3], [f32; 3])) -> bool {
 mod tests {
     use super::*;
 
-    /// `G_SetPlayerSize` on the registered defaults, which are cheat
-    /// protected on all three servers (cod11-gsc-object-model.md 16.2).
+    /// Object model doc 16.2.
     #[test]
     fn the_player_box_is_g_set_player_size_on_the_cvar_defaults() {
         for proto in [1, 6, 22] {
@@ -1114,8 +1003,7 @@ mod tests {
         }
     }
 
-    /// The six trigger classnames in the `spawns` table map to kinds; nothing
-    /// else does (docs/research/cod11-gsc-object-model.md section 8).
+    /// Object model doc 8.
     #[test]
     fn the_spawns_tables_trigger_classnames_map_to_kinds() {
         assert_eq!(kind_of("trigger_multiple"), Some(TriggerKind::Multiple));
@@ -1128,11 +1016,7 @@ mod tests {
         assert_eq!(kind_of("misc_mg42"), None);
     }
 
-    /// Bounds are the submodel's, taken around the entity's *current* origin:
-    /// `sd.gsc` relocates its defuse trigger with `bombtrigger.origin =
-    /// level.bombmodel.origin`, so a cached absolute box would be wrong from
-    /// `hurt_touch`'s cadence and once flag, read off the spawnflags at each
-    /// touch (cod11-combat.md 5.9).
+    /// Combat doc 5.9.
     #[test]
     fn a_hurt_rearms_off_its_spawnflags() {
         let mut t = Triggers::default();
@@ -1155,8 +1039,7 @@ mod tests {
         assert!(t.fire(id, 5000, false).fired());
     }
 
-    /// `START_OFF` leaves the touch unset until `hurt_use` toggles it, and a
-    /// `life` arms the free at the use (cod11-combat.md 5.9).
+    /// Combat doc 5.9.
     #[test]
     fn a_start_off_hurt_waits_for_its_use() {
         let mut t = Triggers::default();
@@ -1178,7 +1061,7 @@ mod tests {
         assert_eq!(t.use_hurt(other, 0), None);
     }
 
-    /// the plant onward.
+    /// `sd.gsc` moves its defuse trigger to the bomb.
     #[test]
     fn abs_bounds_follow_the_origin() {
         let t = Trigger {
@@ -1203,8 +1086,6 @@ mod tests {
         );
     }
 
-    /// A registered trigger is found by id and a removed one is gone: the
-    /// plant deletes both bombzones and a stale row would keep firing.
     #[test]
     fn register_and_remove() {
         let mut ts = Triggers::default();
@@ -1223,9 +1104,7 @@ mod tests {
         assert!(ts.is_empty());
     }
 
-    /// A trigger has to clear both boxes: one 65 units up is inside the
-    /// client's clip box and outside the candidate box, one 30 down is the
-    /// other way round, and retail touches neither.
+    /// 65 up is inside the clip box only, 30 down inside the candidate box only.
     #[test]
     fn a_touch_needs_both_the_candidate_box_and_the_clip_box() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -1251,9 +1130,7 @@ mod tests {
         });
     }
 
-    /// The touch pass's clip box is the stance box the cmd's pmove left in
-    /// `r.maxs` (gsc object model doc 22.3): a trigger whose bottom sits 40
-    /// up is touched standing (70) and crouched (50), not prone (30).
+    /// 70, 50 and 30 high (object model doc 22.3).
     #[test]
     fn the_touch_pass_clip_box_follows_the_stance() {
         use vcod_common::pmove::Stance;
@@ -1282,9 +1159,7 @@ mod tests {
         });
     }
 
-    /// A `trigger_lookat` sharing a box with a `trigger_multiple` is not
-    /// touched: retail's broad-phase contents mask has its bit clear
-    /// (docs/research/cod11-gsc-object-model.md 22.1).
+    /// Object model doc 22.1.
     #[test]
     fn a_lookat_trigger_is_not_touched_where_a_multiple_is() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -1305,10 +1180,7 @@ mod tests {
         });
     }
 
-    /// `Touch_Multi`'s `wait` never gates the notify: above 0 every touch
-    /// fires, not above 0 (and on every `trigger_once`) the first touch fires
-    /// and spends the trigger, and an `enableLinkTo` trigger is never spent
-    /// (movers doc 17, probe_trigwait).
+    /// Movers doc 17, `probe_trigwait`.
     #[test]
     fn wait_spends_a_trigger_and_never_gates_its_notify() {
         let mut ts = Triggers::default();
@@ -1329,10 +1201,6 @@ mod tests {
         }
     }
 
-    /// The two spellings of the hurt mod agree. `MOD_TRIGGER_HURT` is the
-    /// string `deliver_world_hit` passes and `MOD_NAMES[23]` is what
-    /// `mod_index` looks it up in; a drift between them makes every
-    /// `trigger_hurt` death an unnamed mod.
     #[test]
     fn the_hurt_mod_name_matches_the_means_of_death_table() {
         assert_eq!(crate::game::combat::MOD_NAMES[23], MOD_TRIGGER_HURT);
@@ -1341,10 +1209,8 @@ mod tests {
     /// A trigger's own box for the test to register, with its model's
     /// brushes under it.
     fn place_wedge(host: &mut GameHost, cx: &mut Cx) -> EntId {
-        // A 256 x 256 x 128 brush cut by `x + y <= 256`: the half of its
-        // bounding box past that diagonal holds no brush at all, which is the
-        // shape of mp_pavlov's minefield wedges and where the reported death
-        // happened.
+        // A brush cut by `x + y <= 256`, the shape of mp_pavlov's minefield wedges: half of its
+        // bounding box holds no brush.
         let diagonal = Vec3::new(1.0, 1.0, 0.0).normalize();
         host.model_bounds = vec![
             ([0.0; 3], [0.0; 3]),
@@ -1382,11 +1248,7 @@ mod tests {
         zone
     }
 
-    /// The exact stage is a brush contact, not a bounds overlap: a player
-    /// standing in the bulge of a wedge's bounding box touches nothing, and
-    /// one inside the brush touches it. That difference is a minefield
-    /// killing a player meters clear of the mines
-    /// (docs/research/cod11-gsc-object-model.md section 22).
+    /// Object model doc 22.
     #[test]
     fn a_wedge_is_touched_by_its_brush_and_not_by_the_bulge_of_its_box() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -1405,9 +1267,6 @@ mod tests {
         });
     }
 
-    /// The same asymmetry against real geometry: one of mp_pavlov's shaped
-    /// `minefield` submodels, whose bounding box reaches well past its
-    /// brushes. Needs `COD_DIR`; without the paks it returns early.
     #[test]
     fn a_shaped_minefield_model_on_mp_pavlov_leaves_its_bounding_box_hollow() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1427,9 +1286,8 @@ mod tests {
         );
         let (mins, maxs) = (bsp.models[MODEL].mins, bsp.models[MODEL].maxs);
 
-        // Two stations sampled over the model's own box at its floor: one
-        // whose clip box meets a brush and one whose clip box meets only the
-        // box. The second existing at all is the bug.
+        // Two stations over the model's own box: one whose clip box meets a brush, one whose meets
+        // only the box.
         let half = Vec3::new(15.0, 15.0, 35.0);
         let mut inside = None;
         let mut bulge = None;
@@ -1483,8 +1341,6 @@ mod tests {
         });
     }
 
-    /// A segment through a hull enters it at the near face, and one that
-    /// passes beside it enters nothing.
     #[test]
     fn a_lookat_hull_on_the_ray_is_found_and_a_box_beside_it_is_not() {
         let hull = BrushHull {
@@ -1536,10 +1392,7 @@ mod tests {
         );
     }
 
-    /// The aim trace answers the nearest `trigger_lookat` on the ray and
-    /// nothing else: a `trigger_multiple` in front of it is not a lookat,
-    /// and a lookat further down the ray loses to the nearer one
-    /// (docs/research/cod11-gsc-object-model.md 23.1).
+    /// Object model doc 23.1.
     #[test]
     fn the_aim_trace_returns_the_nearest_lookat_and_skips_other_kinds() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -1568,8 +1421,6 @@ mod tests {
         });
     }
 
-    /// A world brush between the eye and a lookat stops the aim trace short
-    /// of it; the same trace with the brush gone reaches it.
     #[test]
     fn a_world_brush_between_eye_and_lookat_blocks_the_aim_trace() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -1612,9 +1463,6 @@ mod tests {
         });
     }
 
-    /// A lookat with brushes under it is entered through the brushes, not
-    /// its box: the wedge's bulge is hollow to the aim the way it is to a
-    /// touch.
     #[test]
     fn the_aim_trace_enters_a_lookat_through_its_brushes() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -1644,11 +1492,7 @@ mod tests {
         });
     }
 
-    /// What each spawn leaves in the area tree (combat doc 14.7): a
-    /// `trigger_hurt` keeps the place its contents -1 link gave it and is
-    /// walked under its own contents, a `trigger_use` is out of the touch
-    /// mask and in the use key's, a taken item leaves, an origin write moves an entity, and a
-    /// free unlinks it.
+    /// Combat doc 14.7.
     #[test]
     fn spawns_and_origin_writes_link_as_retail_does() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -1691,9 +1535,7 @@ mod tests {
         });
     }
 
-    /// `Use_Multi` on a positive `wait` arms `multi_wait` with one `rand()`
-    /// drawn for its `crandom` (movers doc 17, map-cycle doc 4.8.1), and an
-    /// armed trigger draws nothing.
+    /// Movers doc 17, map-cycle doc 4.8.1.
     #[test]
     fn a_multiple_s_wait_arm_draws_once() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -1714,8 +1556,6 @@ mod tests {
         assert!(host.rng == after_one, "an armed trigger draws nothing");
     }
 
-    /// `delete()` takes the row with the entity. `sd.gsc` deletes both
-    /// bombzones the instant a plant completes.
     #[test]
     fn freeing_an_entity_drops_its_trigger_row() {
         let (mut vm, mut host) = crate::game::testing::fixture();

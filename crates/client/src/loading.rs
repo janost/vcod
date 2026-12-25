@@ -1,5 +1,5 @@
-//! Download-and-load state machine for one map. Pure: the caller pumps the
-//! net client, feeds the events in, and performs the returned `Action`.
+//! Download-and-load state machine for one map: the caller pumps the net
+//! client, feeds the events in and performs the returned `Action`.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -33,10 +33,9 @@ pub enum Action {
 
 /// A download with no progress for this long fails. vcod's own value.
 const STALL: Duration = Duration::from_secs(30);
-/// Referenced paks fetched per map once the map resolves. All of them are
-/// wanted, not just the one that carries the .bsp, and retail fetches them
-/// all; the cap only bounds what a server can make the client pull in one
-/// connect. Until the map resolves the loader keeps going down the list.
+/// Referenced paks fetched per map once the map resolves, which bounds what a
+/// server can make the client pull. Until then the loader keeps going down the
+/// list.
 const MAX_CANDIDATES: usize = 8;
 
 enum State {
@@ -100,11 +99,9 @@ impl MapLoader {
         MapLoader { systeminfo, ..self }
     }
 
-    /// Whether a gamestate that just came, naming `map` under
-    /// `systeminfo`, needs a load of its own: it is for another level (the
-    /// server rotated while the paks downloaded) and no download is in
-    /// flight. Retail runs `CL_InitDownloads` on every gamestate
-    /// (cod11-front-end.md 17).
+    /// Whether a gamestate naming `map` needs a load of its own: it is for
+    /// another level, and no download is in flight. Retail runs
+    /// `CL_InitDownloads` on every gamestate (cod11-front-end.md 17).
     pub fn other_level(&self, map: &str, systeminfo: &str) -> bool {
         !matches!(self.state, State::Downloading { .. } | State::Reopening)
             && (map != self.map || systeminfo != self.systeminfo)
@@ -128,9 +125,8 @@ impl MapLoader {
         }
         match self.state {
             State::Resolve => {
-                // Every referenced pak the client lacks, not just the one that
-                // resolves the map: the mod pak holds the skins, models and
-                // sounds the map's own pak does not.
+                // Not only the pak that resolves the map: a mod's pak holds the
+                // skins, models and sounds the map's own does not.
                 if let Some((remote, dest)) = self
                     .candidates
                     .get(self.next)
@@ -194,7 +190,7 @@ impl MapLoader {
                 }))
             }
             State::Reopening => {
-                // the caller reopened before this step; decide on the new fs
+                // the caller reopened before this step
                 self.state = State::Resolve;
                 self.step(&[], None, map_resolves, now)
             }
@@ -295,8 +291,6 @@ mod tests {
         );
     }
 
-    /// The mod pak is referenced but holds no .bsp, so the map resolves from
-    /// the first pak; the rest must still be fetched.
     #[test]
     fn a_resolvable_map_still_pulls_the_remaining_paks() {
         let t0 = Instant::now();
@@ -322,7 +316,6 @@ mod tests {
         assert_eq!(l.step(&[], None, true, t0), Action::FinishDownloads);
     }
 
-    /// The cap stops the downloads once the map resolves, never before.
     #[test]
     fn the_cap_waits_for_the_map() {
         let t0 = Instant::now();
@@ -369,9 +362,7 @@ mod tests {
         ));
     }
 
-    /// The gamestate after `donedl` names the level it is for: the same
-    /// one goes on to the load, another map or pak list starts over, and a
-    /// gamestate during a download (a www reconnect's) waits for it.
+    /// A gamestate during a download is a www reconnect's.
     #[test]
     fn a_gamestate_for_another_level_starts_the_load_over() {
         let t0 = Instant::now();

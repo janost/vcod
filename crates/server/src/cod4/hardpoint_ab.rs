@@ -1,23 +1,10 @@
-//! `cod4_hardpoint_ab`: the hardpoint flight capture
-//! (`play-1.7-hardpoint.txt`) on ours. Retail ran `cod4_lnxded` 1.7 under
-//! `+set fs_game mods/vcodhp +devmap mp_crash`, `war`, with the probe gsc
-//! `crates/cod4/tests/fixtures/gsc/hardpoint_flight/maps/mp/mp_crash_fx.gsc`
-//! packed in the mod's iwd (retail reads a mod's scripts first), and one
-//! `cod4_probe` joining axis and idling (`--team axis --script idle --name
-//! owner --qport 4021 --secs 75`, sv_pure 0). A second after the probe
-//! spawns the gsc flies two planes (`spawnPlane` and `moveTo`) and a
-//! helicopter (`spawnHelicopter` and the `CMD_VEH_*` methods) on fixed
-//! paths with no script random draw. Ours loads the same file over the
-//! zones' (`Cod4Server::set_script_overrides`), the probe joins in process
-//! on retail's level clock as `wire_ab`'s do, and each plane's and the
-//! helicopter's wire state is compared with retail's at the same time past
-//! its spawn, word for word (docs/research/cod4-gsc.md 3.2).
-//! `helicopter_collision_and_pose_match_retail` replays a second
-//! capture the same way: the posed tags, a trace through the turned gun
-//! and the move trace's notifies; `helicopter_idle_matches_retail` a
-//! third: a helicopter with no goal and its gun on a still body;
-//! `helicopter_yaw_matches_retail` a fourth: goal yaws and `setLookAtEnt`.
-//! Needs `COD4_DIR`.
+//! The hardpoint flight captures (`play-1.7-hardpoint.txt`,
+//! `play-1.7-heli-*.txt`; cod4-gsc.md 3.2) on ours: the probe gsc under
+//! `crates/cod4/tests/fixtures/gsc/` flies planes and helicopters on fixed
+//! paths with no script random draw. Ours loads the same file over the zones'
+//! (`Cod4Server::set_script_overrides`), the probe joins in process on retail's
+//! level clock, and each vehicle's wire state is compared at the same time past
+//! its spawn, word for word.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
@@ -231,19 +218,8 @@ fn hardpoint_flights_match_retail() {
 static IDLE_GSC: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/heli_idle");
 
-/// `cod4_hardpoint_ab`'s idle capture (`play-1.7-heli-idle.txt`): retail
-/// 1.7 under `+set fs_game mods/vcodidle +devmap mp_crash`, `war`, sv_pure
-/// 0, the gsc `crates/cod4/tests/fixtures/gsc/heli_idle/maps/mp/
-/// mp_crash_fx.gsc` packed in the mod's iwd, one `cod4_probe` (`--team axis
-/// --script idle --name owner --qport 4021 --secs 30`) under `unshare -rnm`.
-/// A cobra spawns pitched 8, yawed 250 and rolled -6 with no goal for 4 s
-/// while its gun tracks a point ahead and below, then one behind; then it
-/// flies a pass-through goal. Until the goal every word matches retail's:
-/// the no-goal think (0x808ba22), the link's snap of its yaw, the skeleton
-/// and the turret (`VEH_UpdateAim`) on a body that holds still
-/// (cod4-gsc.md 3.2). Past it the flight and the gun match too. No
-/// random draw reaches it (no hover radius, no stop), so the seed is the
-/// flight capture's.
+/// The no-goal think (0x808ba22), the link's snap of its yaw and `VEH_UpdateAim` on a body
+/// that holds still, then a pass-through goal (cod4-gsc.md 3.2).
 #[test]
 fn helicopter_idle_matches_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -267,16 +243,8 @@ fn helicopter_idle_matches_retail() {
 static YAW_GSC: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/heli_yaw");
 
-/// `cod4_hardpoint_ab`'s yaw capture (`play-1.7-heli-yaw.txt`): retail 1.7
-/// under gdb (the run `flight`'s `yaw-gdb.txt` records), `+set fs_game
-/// mods/vcodyaw +devmap mp_crash`, `war`, sv_pure 0, the gsc
-/// `crates/cod4/tests/fixtures/gsc/heli_yaw/maps/mp/mp_crash_fx.gsc` packed
-/// in the mod's iwd, one `cod4_probe` (`--team axis --script idle --name
-/// owner --qport 4021`) under `unshare -rnm`, cut 4 s after the
-/// helicopter's delete. Goal yaws on a stop and in the hover, a target yaw,
-/// then `setLookAtEnt` on a script_origin while hovering and flying
-/// (cod4-gsc.md 3.2). No hover radius, so no random draw: the seed is the
-/// flight capture's.
+/// Goal yaws on a stop and in the hover, a target yaw, then `setLookAtEnt`
+/// while hovering and flying (cod4-gsc.md 3.2).
 #[test]
 fn helicopter_yaw_matches_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -321,21 +289,8 @@ fn probe_lines(s: &Side) -> Vec<(Vec<String>, Vec<f32>)> {
         .collect()
 }
 
-/// `cod4_hardpoint_ab`'s collision capture (`play-1.7-heli-collide.txt`):
-/// retail 1.7 under `+set fs_game mods/vcodcoll +devmap mp_crash`, `war`,
-/// sv_pure 0, the gsc `crates/cod4/tests/fixtures/gsc/heli_collide/maps/mp/
-/// mp_crash_fx.gsc` packed in the mod's iwd, one `cod4_probe` (`--team axis
-/// --script idle --name owner --qport 4021 --secs 45`) under `unshare -rnm`.
-/// A cobra holds over the first loop node with its gun turned on a point
-/// off its left side, then flies straight down into the ground. Ours
-/// prints the same lines: the posed `tag_barrel` and `tag_flash` and a
-/// bullet trace down through their middle (its point and the struck
-/// triangle's normal, which 1.7 leaves in the bind pose's space), then the
-/// think's `script_vehicle_collision` notifies (the first three, their
-/// normals and places, and the count by 16 s) at the same times. No
-/// random draw reaches them (hover radius 0), so the seed is the flight
-/// capture's. The posed places part by the printed thousandth, the
-/// descent's last place by its float model (cod4-gsc.md 3.2).
+/// The posed gun tags, a trace through them (its normal is left in the bind pose's space)
+/// and the think's `script_vehicle_collision` notifies (cod4-gsc.md 3.2).
 #[test]
 fn helicopter_collision_and_pose_match_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -353,9 +308,8 @@ fn helicopter_collision_and_pose_match_retail() {
     );
     for ((words, a), (_, b)) in rl.iter().zip(&ol) {
         assert_eq!(a.len(), b.len(), "{words:?} {a:?} {b:?}");
-        // The time and the count are exact; the posed places within the
-        // print's last digit, the descent's last place within its float
-        // model.
+        // The time and the count are exact, the posed places within the print's
+        // last digit, the descent's last within its float model.
         let tol = match words.first().map(String::as_str) {
             Some("tags" | "trace") => 0.002,
             Some("count") => 0.2,

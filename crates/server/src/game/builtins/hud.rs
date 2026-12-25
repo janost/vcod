@@ -1,15 +1,7 @@
-//! HUD element builtins: the three allocators and the methods that write the
-//! half of a `g_hudelems` record no script field reaches
-//! (`crate::game::entity::HudState`). Which client is sent which element is
-//! `crate::game::wire::hud_elems`; the wire side is
-//! docs/research/cod11-hud-protocol.md section 5.
-//!
-//! A HUD element is a script object with its own field table
-//! (docs/research/cod11-gsc-object-model.md sections 3 and 9), so field
-//! access on the value `newHudElem` returns already works: `host.rs` routes
-//! by entity number and `ObjectTable` keeps the HUD range in its own vector.
-//!
-//! Still missing from the method table: `reset`. No stock gametype calls it.
+//! HUD element builtins: the allocators and the methods that write what no script field of a
+//! `g_hudelems` record reaches (`crate::game::entity::HudState`). The wire side is
+//! cod11-hud-protocol.md 5, the field table object model doc 3 and 9. Not there: `reset`, which no
+//! stock gametype calls.
 
 use super::args::{as_float, as_int};
 use crate::game::builtins::entity::entity_receiver;
@@ -66,11 +58,8 @@ pub(crate) fn hud_receiver(host: &GameHost, recv: Recv) -> Result<EntId, ErrorKi
     Ok(id)
 }
 
-/// `newHudElem()` (`game.mp.i386.so` 0x4b184, `functions[77]`): the first
-/// free `g_hudelems` record, owned by no client (retail writes `0x3ff`,
-/// `ENTITYNUM_NONE`, into the record's owner field at 0x4b249), so every
-/// client is sent it. Faithful, down to failing rather than returning when
-/// the pool is full; `ObjectTable::spawn_hud_elem` carries the defaults.
+/// `newHudElem()` (0x4b184): the first free record, owned by `ENTITYNUM_NONE`, so every client is
+/// sent it. An error with the pool full, as on retail.
 pub fn new_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
     Ok(Value::Entity(host.ents.spawn_hud_elem_for(
         cx,
@@ -78,11 +67,8 @@ pub fn new_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Valu
     )?))
 }
 
-/// `newClientHudElem(player)` (`GScr_NewClientHudElem` 0x4b298): the same
-/// record `newHudElem` takes, except that the owner field at +0x70 gets the
-/// player's entity number instead of `0x3ff`, so the element is drawn for
-/// that client alone. Retail's `not a client` param error (0x746f1) is the
-/// receiver check here.
+/// `newClientHudElem(player)` (`GScr_NewClientHudElem` 0x4b298): the owner is the player's entity
+/// number, so he alone is sent it.
 pub fn new_client_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::Entity(id)) = args.first() else {
         return Err(ErrorKind::BadType("newClientHudElem takes a player"));
@@ -98,13 +84,9 @@ pub fn new_client_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: 
     Ok(Value::Entity(elem))
 }
 
-/// `newTeamHudElem(team)` (`GScr_NewTeamHudElem` 0x4b3d0): owned by every
-/// client the way `newHudElem`'s is, but drawn only for the clients whose
-/// `clientState.team` matches the record's team field at +0x74. The three
-/// names it takes and the numbers it stores (0x4b3ed, 0x4b400, 0x4b41d) are
-/// the three `.sessionteam` assigns bar `none`
-/// (docs/research/clientstate-wire-format.md, "`team`"), so a `none` client
-/// (which is every player under `dm`) matches no team element.
+/// `newTeamHudElem(team)` (`GScr_NewTeamHudElem` 0x4b3d0): for the clients whose `clientState.team`
+/// matches (clientstate-wire-format.md, "`team`"). A `none` client, every player under `dm`,
+/// matches no team.
 pub fn new_team_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(a)) = args.first() else {
         return Err(ErrorKind::BadType("newTeamHudElem takes a team name"));
@@ -122,12 +104,8 @@ pub fn new_team_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[
     Ok(Value::Entity(elem))
 }
 
-/// `<hudelem> setText(text)` (0x4c590, hudelem method 0): the string an
-/// element draws, stored at +0x68 as the index `G_LocalizedStringIndex`
-/// answers, under element type 1. It shares the prologue every payload
-/// method has, clearing the block the other types use. A localized literal
-/// is accepted the way `precacheString` accepts one: `respawn()` passes
-/// `&"MPSCRIPT_PRESS_ACTIVATE_TO_RESPAWN"`.
+/// `<hudelem> setText(text)` (0x4c590): element type 1 with the `G_LocalizedStringIndex`. Like
+/// every payload method it clears what the other types use.
 pub fn set_text(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [Value::String(a) | Value::Localized(a)] = args else {
@@ -162,10 +140,8 @@ pub fn set_value(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) 
     Ok(Value::Undefined)
 }
 
-/// `<hudelem> setShader(name[, width, height])` (0x4b5b0, method 1): type
-/// 3 with the material index `G_ShaderIndex` answers at +0x38 and the size
-/// at +0x30/+0x34. Retail takes one parameter or three (0x4b5c3); with one
-/// the size is 0 (0x4b609).
+/// `<hudelem> setShader(name[, width, height])` (0x4b5b0): element type 3 with the `G_ShaderIndex`.
+/// One parameter or three; with one the size is 0 (0x4b609).
 pub fn set_shader(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     // UO's (0x52779) takes the texture coordinates too, 1.0 when absent.
@@ -205,11 +181,8 @@ pub fn set_shader(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
     Ok(Value::Undefined)
 }
 
-/// `<hudelem> destroy()` (0x4c9d0, hudelem method 13): frees the record.
-/// `ObjectTable::free` takes the HUD path for a number in that range, which
-/// is retail's `HudElem_Free` rather than `G_FreeEntity`. Retail's free
-/// zeroes the record's type, which is what drops it out of the count the
-/// next snapshot carries; the record going away here is the same fact.
+/// `<hudelem> destroy()` (0x4c9d0): `ObjectTable::free` takes a number in the HUD range down
+/// retail's `HudElem_Free` path, not `G_FreeEntity`'s.
 pub fn destroy(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     host.free_entity(id);
@@ -230,21 +203,14 @@ pub(crate) fn with_hud(
     Ok(())
 }
 
-/// `<hudelem> setTimer(seconds)` (0x4b8e4, hudelem method 2): a countdown
-/// clock. Retail takes exactly one parameter, converts it to milliseconds
-/// with the x87 rounding mode set to round up (0x4b942, so 0.0005 s is
-/// 1 ms), rejects anything not greater than zero, and stores the absolute
-/// `level.time + ms` at +0x5c (0x4b9ef) under element type 4. The clock
-/// `startGame` puts on screen is this.
+/// `<hudelem> setTimer(seconds)` (0x4b8e4): a countdown to an absolute time. The ms round up
+/// (0x4b942, so 0.0005 s is 1 ms), and a time not above zero is an error.
 pub fn set_timer(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     set_any_timer(host, recv, args, elem_type::TIMER_DOWN, true)
 }
 
-/// `setTimerUp` (0x4ba04, method 3): the same clock counting up. The one
-/// timer with no `> 0` check: its listing runs from the round-up straight to
-/// the stores, so `bel.gsc`'s `setTimerUp(0)` starts a clock at zero where
-/// the other three would raise `time %g should be > 0`
-/// (docs/research/cod11-gametypes-re-bel.md 5).
+/// `setTimerUp` (0x4ba04): the one timer with no `> 0` check, so `bel.gsc`'s `setTimerUp(0)` starts
+/// a clock at zero (cod11-gametypes-re-bel.md 5).
 pub fn set_timer_up(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     set_any_timer(host, recv, args, elem_type::TIMER_UP, false)
 }
@@ -283,14 +249,8 @@ fn set_any_timer(host: &mut GameHost, recv: Recv, args: &[Value], ty: i32, posit
     Ok(Value::Undefined)
 }
 
-/// `<hudelem> setClock(time, duration, shader[, width, height])` (1.1
-/// 0x4c644, UO 0x52c95, hudelem method 6): a stopwatch face. UO's shared
-/// body (0x529c5) takes three or five parameters, rounds both times up to
-/// ms, refuses a time not above zero (except `setClockUp`) and a duration
-/// not above zero, indexes the shader as `setShader` does, refuses a
-/// negative size, clears the payload and stores type 8, the absolute end at
-/// +0x5c, the duration at +0x60, the shader and the size. UO's
-/// `_util_mp_gmi::InitClock` and `bas`'s base stopwatches draw one.
+/// `<hudelem> setClock(time, duration, shader[, width, height])` (1.1 0x4c644, UO 0x52c95, shared
+/// body 0x529c5): a stopwatch face, element type 8. Both times round up to ms.
 pub fn set_clock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     set_any_clock(host, cx, recv, args, elem_type::CLOCK_DOWN)
 }
@@ -348,10 +308,8 @@ fn set_any_clock(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], t
     Ok(Value::Undefined)
 }
 
-/// The time argument all three tweens share: seconds to milliseconds,
-/// rounded to the nearest ms (`time * 1000.0 + 0.5` truncated toward zero,
-/// not the timers' round-up), refusing anything outside `0 < seconds <= 60`
-/// (docs/research/cod11-gsc-object-model.md 23.4).
+/// Seconds to the nearest ms, not the timers' round-up; outside `0 < seconds <= 60` is an error
+/// (object model doc 23.4).
 fn tween_ms(v: Value) -> Result<i32, ErrorKind> {
     let seconds = match v {
         Value::Int(i) => i as f32,
@@ -366,11 +324,8 @@ fn tween_ms(v: Value) -> Result<i32, ErrorKind> {
     Ok((seconds * 1000.0 + 0.5) as i32)
 }
 
-/// `<hudelem> scaleOverTime(time, width, height)` (0x4bd34, method 10):
-/// stamps `scaleStartTime`/`scaleTime`, snapshots the live size into
-/// `fromWidth`/`fromHeight`, then writes the new size
-/// (docs/research/cod11-gsc-object-model.md 23.4). It does not tag the
-/// element or touch its shader; a script calls it right after `setShader`.
+/// `<hudelem> scaleOverTime(time, width, height)` (0x4bd34; object model doc 23.4): the live size
+/// becomes the `from` size, then the new one is written.
 pub fn scale_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [t, w, h] = args else {
@@ -395,10 +350,8 @@ pub fn scale_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Va
     Ok(Value::Undefined)
 }
 
-/// `<hudelem> fadeOverTime(time)` (0x4c720, method 9): stamps
-/// `fadeStartTime`/`fadeTime`, snapshots the live `color` slot into
-/// `fromColor`, and takes no target of its own: the script writes the new
-/// `color` afterwards.
+/// `<hudelem> fadeOverTime(time)` (0x4c720): takes no target. The live `color` becomes `fromColor`,
+/// and the script writes the new one afterwards.
 pub fn fade_over_time(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     let [t] = args else {
@@ -442,8 +395,6 @@ mod tests {
     use crate::game::testing::fixture;
     use vcod_gsc::{Host, Target};
 
-    /// A HUD element is numbered in its own range and is not a gentity, so
-    /// it must not show up in `getEntArray`'s walk.
     #[test]
     fn a_new_hud_elem_is_numbered_above_the_gentities() {
         let (mut vm, mut host) = fixture();
@@ -456,9 +407,6 @@ mod tests {
         });
     }
 
-    /// The fields `startGame` writes on the clock round-trip through the HUD
-    /// field table, and `fontscale` starts at retail's 1.0 rather than
-    /// undefined.
     #[test]
     fn a_hud_elems_fields_route_to_the_hud_table() {
         let (mut vm, mut host) = fixture();
@@ -480,8 +428,6 @@ mod tests {
         });
     }
 
-    /// `setTimer` is a hudelem method: retail's dispatch never offers it to a
-    /// gentity, and a time of zero is the error it raises.
     #[test]
     fn setclock_stores_the_end_the_face_and_the_shader() {
         let (mut vm, mut host) = fixture();
@@ -536,8 +482,7 @@ mod tests {
         });
     }
 
-    /// `setTimerUp` alone takes a zero: `bel.gsc`'s alive clock starts with
-    /// `setTimerUp(0)`, which retail runs without an error.
+    /// `bel.gsc`'s alive clock starts with `setTimerUp(0)`.
     #[test]
     fn settimerup_takes_a_zero_and_the_tenths_timers_do_not() {
         let (mut vm, mut host) = fixture();
@@ -561,8 +506,6 @@ mod tests {
         }
     }
 
-    /// The three allocators differ in exactly two record fields, and those
-    /// two are what `wire::hud_elems` filters on.
     #[test]
     fn the_three_allocators_differ_in_owner_and_team() {
         let (mut vm, mut host) = fixture();
@@ -584,9 +527,6 @@ mod tests {
         });
     }
 
-    /// Each payload method tags the record and clears what the last one
-    /// wrote: an element that was a timer and becomes text carries no stale
-    /// deadline, which is the block retail clears in every one of them.
     #[test]
     fn a_payload_method_tags_the_record_and_clears_the_last_one() {
         let (mut vm, mut host) = fixture();
@@ -620,9 +560,7 @@ mod tests {
         });
     }
 
-    /// Retail refuses a time above 60 s and rounds to the nearest ms rather
-    /// than up (docs/research/cod11-gsc-object-model.md 23.4): 61 s is a
-    /// param error and a time too small to round up still converts.
+    /// Object model doc 23.4.
     #[test]
     fn tween_ms_refuses_past_60_seconds_and_rounds_to_nearest() {
         assert!(tween_ms(Value::Float(61.0)).is_err());
@@ -636,10 +574,7 @@ mod tests {
         }
     }
 
-    /// The plant bar's shape (docs/research/cod11-gsc-object-model.md 23.4,
-    /// the mp_carentan-sd-plant-attacker fixture): `setShader` then
-    /// `scaleOverTime` snapshots the size it interrupts and stamps the
-    /// clock, and a non-positive time is the param error retail raises.
+    /// The mp_carentan-sd-plant-attacker fixture (object model doc 23.4).
     #[test]
     fn scale_over_time_snapshots_the_size_and_stamps_the_clock() {
         let (mut vm, mut host) = fixture();
@@ -672,9 +607,7 @@ mod tests {
         });
     }
 
-    /// `fadeOverTime` and `moveOverTime` take no target of their own: they
-    /// snapshot the script-visible `color`/`x`/`y` slots a script writes
-    /// separately (docs/research/cod11-gsc-object-model.md 23.4).
+    /// Object model doc 23.4.
     #[test]
     fn fade_and_move_over_time_snapshot_colour_and_position() {
         let (mut vm, mut host) = fixture();
@@ -702,9 +635,6 @@ mod tests {
         });
     }
 
-    /// `newClientHudElem` takes a player and nothing else: retail's own
-    /// `not a client` param error is the check. What it hands back is a HUD
-    /// element like `newHudElem`'s, and `destroy` gives the record back.
     #[test]
     fn a_client_hud_elem_needs_a_player_and_destroy_frees_it() {
         let (mut vm, mut host) = fixture();

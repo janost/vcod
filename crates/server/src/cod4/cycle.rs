@@ -1,8 +1,7 @@
-//! The map cycle of a running CoD4 1.7 server (docs/research/
-//! cod4-map-cycle.md): `map` and `devmap` (`SV_Map_f`), `map_restart`
-//! and `fast_restart` (`SV_MapRestart` 0x816c306), `map_rotate` over
-//! `sv_mapRotation` (`SV_MapRotate_f` 0x816dae2, the script's
-//! `exitLevel`) and the spawn they end in (`SV_SpawnServer` 0x81748da).
+//! The map cycle of a running CoD4 1.7 server (cod4-map-cycle.md): `map` and
+//! `devmap` (`SV_Map_f`), `map_restart` and `fast_restart` (`SV_MapRestart`
+//! 0x816c306), `map_rotate` (`SV_MapRotate_f` 0x816dae2) and the spawn they end
+//! in (`SV_SpawnServer` 0x81748da).
 
 use super::{Cod4Server, LoadedMap, SNAPFLAG_SERVERCOUNT, SPAWN_FRAME_MS, SPAWN_FRAMES, State};
 use crate::rcon::Redirect;
@@ -15,17 +14,9 @@ use vcod_cod4::net::stats::Stats;
 const SPAWN_SLEEP_MS: u64 = 250;
 
 impl Cod4Server {
-    /// `SV_SpawnServer` over the running server: `loadingnewmap\n<map>\n
-    /// <gametype>` to every client past `CS_CONNECTED` (0x81751f0), on the
-    /// socket at once, then a 250 ms wait, the
-    /// level's `savePersist` carried, the table emptied, a new checksum
-    /// feed, the load, then every client back to `CS_CONNECTED` through
-    /// `ClientConnect`, its stats asked for again with `requeststats`
-    /// (0x8174ee7). Each gets the gamestate once its seven stats packets
-    /// are in.
-    ///
-    /// Unlike retail the map's zone is read first, so a bad one is an error
-    /// with the running level still up.
+    /// `SV_SpawnServer` over the running server (cod4-map-cycle.md 1): `loadingnewmap` to
+    /// every client past `CS_CONNECTED` (0x81751f0), the load, every client back to it
+    /// (0x8174ee7). The zone is read first, so a bad one leaves the level up.
     pub(super) fn spawn_server(&mut self, map: &str) -> anyhow::Result<()> {
         let zone = (self.game.install.as_ref())
             .map(|install| self.read_map(install, map))
@@ -87,8 +78,7 @@ impl Cod4Server {
             self.send_oob(addr, &line);
         }
         // `NET_Sleep(250)` past the loop, with or without a client to tell
-        // (0x817525a). The lines go out first, as `NET_OutOfBandPrint`
-        // writes the socket (0x813d066).
+        // (0x817525a). The lines go out first (0x813d066).
         if let Some(net) = self.game.net_now.as_mut() {
             for (to, pkt) in self.core.outbox.drain(..) {
                 (net.send)(to, &pkt);
@@ -153,17 +143,9 @@ impl Cod4Server {
         cvars.set("g_gametype", &gametype);
     }
 
-    /// `SV_MapRestart(1)`, `fast_restart` and the script's `map_restart`:
-    /// with the gametype unchanged the level restarts in place (0x816c3cf),
-    /// once a frame (0x816c3dc): `fastrestart` to every client past
-    /// `CS_ZOMBIE`, the snapshot bit and `sv_serverid`'s low nibble
-    /// stepped, the scripts run again over the kept configstrings, three
-    /// 100 ms frames, then per client `n` (`savePersist`) or `B`,
-    /// `ClientConnect` and, for one in the world, `ClientBegin`. No
-    /// gamestate: the restart's configstrings go out as `d` ahead of the
-    /// `B`, the new id as `d 1` on the next frame. A changed gametype or
-    /// `sv_maxclients`, or `fast` false (`map_restart`), spawns the map again
-    /// with `savePersist` dropped (cod4-map-cycle.md 2).
+    /// `SV_MapRestart(1)` (cod4-map-cycle.md 2): in place once a frame (0x816c3cf, 0x816c3dc), no
+    /// gamestate; the writes as `d`, then `B` or `n`, then the new id as `d 1`. A changed gametype
+    /// or `sv_maxclients`, or `fast` false, spawns the map again with `savePersist` dropped.
     pub(super) fn map_restart(&mut self, fast: bool) -> anyhow::Result<()> {
         self.set_gametype();
         let cvars = self.game.cvars();
@@ -301,18 +283,15 @@ impl Cod4Server {
                 }
             }
         }
-        // Neither configstring 0 nor 1 is written here: the new
-        // `sv_serverid` (flag 8) reaches 1 at the next frame's head
-        // (cod4-handshake.md 2.1).
+        // The new `sv_serverid` (flag 8) reaches configstring 1 at the next
+        // frame's head (cod4-handshake.md 2.1).
         log::info!("cod4: {map} {gametype} restarted");
         Ok(())
     }
 
-    /// `map_rotate` (`SV_MapRotate_f` 0x816dae2): the rotation's
-    /// gametype into `g_gametype` (dropping `savePersist` when it
-    /// changes), then its map spawned and `sv_cheats` 0 as `map` does, else a
-    /// `fast_restart`. The walk and its lines are CoD2's
-    /// (`crate::engine::rotation`), the strings 1.7's own.
+    /// `map_rotate` (`SV_MapRotate_f` 0x816dae2): the rotation's gametype (dropping
+    /// `savePersist` when it changes), then its map spawned and `sv_cheats` 0, else a
+    /// `fast_restart`. The walk is `crate::engine::rotation`'s.
     pub(super) fn map_rotate(&mut self, out: &mut Redirect) -> anyhow::Result<()> {
         use crate::engine::rotation::{End, Keywords, Words, next_map};
         let rotation = self.game.cvars().get("sv_mapRotation").to_string();

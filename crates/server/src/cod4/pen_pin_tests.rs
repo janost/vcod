@@ -1,9 +1,7 @@
 //! Pins for the penetration loop, the melee and the damage playerstate on
-//! mp_crash `war`, in process: two allies and an axis shooter placed by
-//! `setviewpos` around the room whose north wall is a metal plate
-//! (cod4-combat.md 3.1), rounds and swings fired straight through the
-//! level, and what each victim lost and carries afterwards. Needs
-//! `COD4_DIR`.
+//! mp_crash: two allies and an axis shooter around the room whose north wall is
+//! a metal plate (cod4-combat.md 3.1), rounds and swings fired straight through
+//! the level, and what each victim lost.
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -184,10 +182,8 @@ const IN_ROOM: [f32; 3] = [207.0, 2250.0, 296.0];
 const A_SPOT: [f32; 3] = [207.0, 2380.0, 292.0];
 const B_SPOT: [f32; 3] = [207.0, 2500.0, 285.0];
 
-/// A painful landing takes its percent of max health through
-/// `ClientEvents`' landing arm (cod4-combat.md 16): B, at 100 of 100,
-/// loses 40 to a landing of 40, nothing to one of 0, and dies to one of
-/// 100 (1.1 of max health). Before the arm he lost nothing.
+/// cod4-combat.md 16: 40 of 100 for a landing of 40, nothing for 0, death (1.1
+/// of max health) for 100.
 #[test]
 fn a_painful_landing_takes_its_share_of_max_health() {
     let Some(mut t) = Trio::new(&[("scr_player_maxhealth", "100")]) else {
@@ -205,15 +201,8 @@ fn a_painful_landing_takes_its_share_of_max_health() {
     assert!(health(level) <= 0, "health {}", health(level));
 }
 
-/// A fall end to end (cod4-combat.md 16): B set 200 over the open ground
-/// west of the town (floor 264.125, nothing over it for 260) falls under
-/// his own cmds, lands with `EV_LANDING_PAIN_*` (a drop between 1.7's
-/// `bg_fallDamageMinHeight` 128 and `MaxHeight` 300) and loses what
-/// [`fall_damage`] makes of its percent. Over the yard by the plate the
-/// same 200 starts the box in a playerclip brush, where the body stays
-/// put as `PM_SlideMove` leaves an all-solid one.
-///
-/// [`fall_damage`]: crate::game::cod4::combat::fall_damage
+/// cod4-combat.md 16: over open ground, between `bg_fallDamageMinHeight` 128
+/// and `MaxHeight` 300. By the plate the drop starts in a playerclip brush.
 #[test]
 fn a_drop_of_200_takes_its_share_of_max_health() {
     let Some(mut t) = Trio::new(&[("scr_player_maxhealth", "100")]) else {
@@ -251,9 +240,8 @@ fn a_drop_of_200_takes_its_share_of_max_health() {
     );
 }
 
-/// Rounds north along x 207 through the plate, A's body, B's body and
-/// the yard's far concrete wall, and the variants: perks, weapons,
-/// penetration off, a leg begun past the plate.
+/// North along x 207, with perks, weapons, penetration off and a leg begun past
+/// the plate.
 #[test]
 fn rounds_through_the_plate_and_two_bodies() {
     let Some(mut t) = Trio::new(&[("scr_player_maxhealth", "100")]) else {
@@ -404,10 +392,8 @@ off team: lost [0, 0, 0] hits [(1, 0, 5)]
 off no teams: lost [40, 20, 0] hits [(2, 0, 5), (2, 1, 5)]
 ";
 
-/// Melee swings from the room: a body ahead, off to the side, behind, the
-/// plate alone in reach, nothing in reach. The contacts are 1.7's
-/// arithmetic, the ends and the point kept until one store (cod4-combat.md
-/// 10.4); "reach 2322" and "turned" moved an ulp when they took it.
+/// cod4-combat.md 10.4: 1.7's arithmetic keeps the ends and the point until one
+/// store.
 #[test]
 fn melee_swings_hit_miss_and_pass_behind() {
     let Some(mut t) = Trio::new(&[]) else {
@@ -503,9 +489,8 @@ plate: lost [0, 0, 0] hits [] te 36 parm 1 other 1022 weapon 27 at [206.99998, 2
 nothing: lost [0, 0, 0] hits [] events [37, 37, 37, 37] parms [0, 0, 0, 0]
 ";
 
-/// The playerstate half of a hit and the end frame's feedback on A, for
-/// each stance, a knockback-proof `eFlags`, a running `pm_time`, no
-/// knockback, a kill, no direction, and `g_knockback` off its default.
+/// With a knockback-proof `eFlags`, a running `pm_time`, no knockback, a kill,
+/// no direction, and `g_knockback` off its default.
 #[test]
 fn damage_playerstate_by_stance_and_flags() {
     let Some(mut t) = Trio::new(&[]) else {
@@ -634,10 +619,8 @@ down dir: vel [0, -16.800001, -22.4] pm_time 50 pm_flags 0x100 timer 750 duratio
 fatal: vel [28.800001, 38.4, 0] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 7 weapon 0 health 0 | count 0 pitch 37 yaw 192 event 14 spread 0
 ";
 
-/// `damageTimer` follows `player_dmgtimer_timePerPoint` and `_maxTime`,
-/// each hit's product truncated and the sum capped at the maximum's whole
-/// part, and a kill on a linked body (`pm_type` 1) leaves 8
-/// (cod4-combat.md 4).
+/// `player_dmgtimer_timePerPoint` and `_maxTime`: each product truncated, the sum capped; a
+/// kill on a linked body (`pm_type` 1) leaves 8 (cod4-combat.md 4).
 #[test]
 fn damage_reads_the_dmgtimer_dvars_and_links_the_dead() {
     let Some(mut t) = Trio::new(&[]) else {
@@ -702,8 +685,7 @@ fn damage_reads_the_dmgtimer_dvars_and_links_the_dead() {
     );
 }
 
-/// A blow along yaw -1.2 from 0.7 degrees below packs as 255 both, the
-/// bytes' none, and the level still has its direction for the bots.
+/// Yaw -1.2 from 0.7 degrees below packs as 255 both; the bots still read it.
 #[test]
 fn a_direction_that_packs_as_none_keeps_its_direction() {
     let Some(mut t) = Trio::new(&[]) else {

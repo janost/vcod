@@ -1,10 +1,7 @@
-//! An int spawn key whose value spells no number, against retail UO
-//! 1.51b: mp_foy's base walls carry `"script_idnumber" "foo"`, which reads
-//! 0 (`client-probes/probe_spawnint.gsc`, `COD_VERSION=uo
-//! tools/run_probe.sh client-probes/probe_spawnint mp_foy`, 2026-10-15). `bas.gsc` deletes a breached base's
-//! walls only on `isdefined` of it.
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! An int spawn key whose value spells no number reads 0 on UO
+//! (`client-probes/probe_spawnint` on mp_foy, whose base walls carry
+//! `"script_idnumber" "foo"`): `bas.gsc` deletes a breached base's walls only
+//! on `isdefined` of it.
 
 use crate::common;
 

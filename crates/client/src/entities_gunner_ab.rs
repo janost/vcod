@@ -1,9 +1,6 @@
-//! The client's own gunner placement (0x300279b0, cod11-turrets.md 14.7)
-//! against the server's on the ownline sweep (`probe_ownline.gsc`,
-//! `crates/server/tests/ownline_ab.rs`): vcod-server in process runs the
-//! capture's gunner on its clock and cmd times, a spectator beside the gun
-//! watches him, and each snapshot the spectator gets is drawn at its own
-//! server time. Needs `COD_DIR` at a 1.1 install; otherwise it returns early.
+//! The client's own gunner placement (0x300279b0, cod11-turrets.md 14.7) against the server's on
+//! the ownline sweep (`probe_ownline.gsc`, `crates/server/tests/ownline_ab.rs`): a spectator beside
+//! the gun watches the gunner, and each of his snapshots is drawn at its own server time.
 
 use super::*;
 use std::cell::RefCell;
@@ -34,8 +31,7 @@ fn direct_buttons(tokens: &[String]) -> Option<u8> {
     t.next()?.parse().ok()
 }
 
-/// One drawn frame of the mounted gunner: the server's origin (the
-/// snapshot's), the client's placement off the legs clock and the same at
+/// The server's origin (the snapshot's), the client's placement off the legs clock and the same at
 /// frame 0.
 struct Drawn {
     t: i32,
@@ -44,11 +40,9 @@ struct Drawn {
     at_frame_0: Vec3,
 }
 
-/// The ownline gate's run of `name` (`ownline_ab::ours`: the gunner joined
-/// `PLACED_MS` before the capture's `PROBE player` time, his cmds on its
-/// `gunner CMDS` times), with a spectator connected once he is placed and
-/// held over the gun; every mounted gunner the spectator's snapshots carry,
-/// drawn as `build_instances` places him.
+/// The ownline gate's run of `name`, the gunner joined `PLACED_MS` before the capture's `PROBE
+/// player` time, with a spectator held over the gun: every mounted gunner his snapshots carry, as
+/// `build_instances` places him.
 fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
     const PLACED_MS: i64 = 800;
     let text = capture(name);
@@ -240,9 +234,8 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
             if ent.field_i32(p, "eType") != ET_PLAYER {
                 continue;
             }
-            // The server's own origin in: the drawn one, off the snapped
-            // `pos.trBase`, stands the body up to a unit higher and moves
-            // the row blend with it.
+            // Off the snapped `pos.trBase` the body stands up to a unit higher and the row blend
+            // moves with it.
             let pos = own.get(&t).copied().unwrap_or(Vec3::NAN);
             let before = clocks.get(&num).copied();
             let seconds = || gunner_legs_seconds(before, &anims, rules, ent, p, at, frametime_ms);
@@ -270,10 +263,8 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
     out
 }
 
-/// The firing sweep: the drawn gunner stands where vcod-server places him
-/// (which `ownline_ab` holds to retail's on every frame) to a float step at
-/// 2048, his leaves read at the legs clock's time; read at frame 0, the
-/// `fire_30left` leaves' second root key puts frames off.
+/// To a float step at 2048. Read at frame 0, the `fire_30left` leaves' second root key puts frames
+/// off.
 #[test]
 fn a_drawn_firing_gunner_stands_where_the_server_places_him() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {

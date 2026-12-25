@@ -50,9 +50,7 @@ pub struct ItemState {
 pub const DROP_RING: usize = 32;
 pub const OWNER_LOCKOUT_MS: i32 = 1000;
 pub const FREE_AFTER_PICKUP_MS: i32 = 100;
-/// `EV_ITEM_RESPAWN`, which `RespawnItem` puts on the item (0x4ed0f).
 pub use vcod_common::net::event_ids::EV_ITEM_RESPAWN;
-/// `s.eFlags` bit the hide mirrors into (section 14).
 pub use vcod_common::net::flags::EF_NODRAW;
 /// `Drop_Weapon`'s and `Drop_Item`'s horizontal launch speed (0x74d4c,
 /// 0x74e5c); the vertical one is `200 + 50 * crandom()`.
@@ -86,19 +84,9 @@ impl Default for DropRing {
 }
 
 impl DropRing {
-    /// Puts `new` in the first of the ring's first `cap` slots whose item is
-    /// gone; with all of them live, in the slot whose holder `far` scores
-    /// highest (the first on a tie), returning the entity it evicts. 1.1d's
-    /// ring is 32 slots whose score counts only intermission clients, so it
-    /// evicts slot 0 every time (section 8); 1.5b's, UO's and CoD2's is
-    /// `g_maxDroppedWeapons` slots scored by the squared distance to the
-    /// nearest playing client (coduo-diff.md 12.1, cod2-combat.md 6.3).
-    ///
-    /// `by_number` is 1.1d's ring, which holds entity numbers and tests only
-    /// `inuse`: a number another entity took since still holds its slot,
-    /// and the eviction frees that entity. 1.5b's, UO's and CoD2's
-    /// `G_FreeEntityRefs` clears a slot when its entity is freed, so there a
-    /// reused number is never held (items doc 8).
+    /// Takes the first free of the first `cap` slots, or evicts the one `far` scores highest.
+    /// `by_number`: 1.1d's ring holds numbers and tests only `inuse`, so a reused number keeps its
+    /// slot (items doc 8; coduo-diff.md 12.1, cod2-combat.md 6.3).
     pub fn claim(
         &mut self,
         ents: &crate::game::entity::ObjectTable,
@@ -183,10 +171,8 @@ pub fn attach(host: &mut GameHost, id: EntId, index: usize) {
     }
 }
 
-/// `G_SpawnItem` outside the map load (section 9): what a script `spawn` of a
-/// `bg_itemlist` classname makes. Linked in place; unless `spawnflags & 1`
-/// it gets `groundEntityNum` `ENTITYNUM_NONE`, which `G_RunItem` drops under
-/// gravity from the frame's own run, and a weapon takes 90 degrees of roll.
+/// `G_SpawnItem` outside the map load (items doc 9), linked in place. Unless `spawnflags & 1` it
+/// falls from this frame's `G_RunItem`; a weapon takes 90 degrees of roll.
 pub fn spawn_in_place(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, spawnflags: i32) {
     attach(host, id, index);
     let suspended = spawnflags & 1 != 0;
@@ -213,11 +199,8 @@ pub fn bounds(weapon: bool) -> (Vec3, Vec3) {
     }
 }
 
-/// `rand() / 2^31` as each module divides it, the draw every item constant
-/// multiplies: 1.1d multiplies by -2^-31 (0x74d50, 0x74e50), a uniform in
-/// (-1, 0]; 1.5b and UO divide by +2^31 (game15 0x8a0ec, game.mp.uo
-/// 0xb056c), [0, 1) (items doc 14.2). Exact in f64, as on the x87 stack;
-/// a pinned draw (`Server::pin_item_draws`) goes first.
+/// `rand() / 2^31` as each module divides it: 1.1d by -2^31, a uniform in (-1, 0]; 1.5b and UO [0,
+/// 1) (items doc 14.2). Exact in f64. A pinned draw (`Server::pin_item_draws`) goes first.
 fn unit_draw(host: &mut GameHost) -> f64 {
     let r = match host.item_draw_pins.pop_front() {
         Some(r) => r,
@@ -233,11 +216,9 @@ fn unit_draw(host: &mut GameHost) -> f64 {
     }
 }
 
-/// The module's `crandom()` as compiled, `2 * unit_draw() - 1`: on 1.1d it
-/// reads (-3, -1] rather than Q3's (-1, 1), so a launch climbs at 50 to 150
-/// units a second and every spin runs negative (section 8); on 1.5b and UO
-/// it reads [-1, 1). Every caller keeps it on the stack through its
-/// constants and rounds to a float once (items doc 14.7).
+/// `2 * unit_draw() - 1` as compiled: (-3, -1] on 1.1d, not Q3's (-1, 1), so every spin runs
+/// negative. Every caller keeps it on the x87 stack through its constants and rounds to a float
+/// once (items doc 14.7).
 pub fn crandom(host: &mut GameHost) -> f64 {
     2.0 * unit_draw(host) - 1.0
 }
@@ -262,13 +243,9 @@ pub enum Ran {
     NoDrop,
 }
 
-/// `G_RunItem` (0x4eb18) and `G_BounceItem` (0x4e858) for an item whose
-/// `pos` is flying: sweep from `origin` to where the arc is at `now_ms`,
-/// then free, nudge or land. Every item's `physicsBounce` is 0 (stored by
-/// `G_SpawnItem` at 0x4e6d7, never by `LaunchItem`), so a contact keeps no
-/// velocity: a floor stops it and a wall drops it straight down. `lift` is
-/// drawn only on a landing (`landing_lift`) above the sweep's end, and is
-/// handed that end.
+/// `G_RunItem` (0x4eb18) and `G_BounceItem` (0x4e858) for a flying item. Every item's
+/// `physicsBounce` is 0, so a floor stops it and a wall drops it straight down. `lift` is drawn
+/// only on a landing and is handed the sweep's end.
 pub fn run_flight(
     world: &CollisionWorld,
     pos: &mut Trajectory,
@@ -323,12 +300,8 @@ fn stationary(at: Vec3) -> Trajectory {
     }
 }
 
-/// For tests with no entity pass: [`run_item`] over every item, as the
-/// `G_RunEntity` pass runs it (0x502bc): the hide mirrored into
-/// `eFlags`, `G_RunItem`'s flight, then the respawn think. Runs after the
-/// frame's script threads, as retail's entity loop does: a thread that reads
-/// a flying item's `origin` reads the last frame's, and an item a thread
-/// spawns starts falling on the frame it was spawned in (section 14).
+/// [`run_item`] over every item, for tests with no entity pass. It runs after the frame's script
+/// threads, as retail's entity loop does.
 #[cfg(test)]
 pub fn run_items(host: &mut GameHost, cx: &mut Cx, now_ms: i32) {
     let ids: Vec<EntId> = host
@@ -444,14 +417,9 @@ pub fn run_item(host: &mut GameHost, cx: &mut Cx, id: EntId, now_ms: i32) -> boo
     true
 }
 
-/// `RespawnItem` (1.1d 0x4ec7c), the think a taken item comes back on, and
-/// `Use_Item` (0x4efc8; 1.5b's and UO's call `RespawnItem`), every placed
-/// item's `use`: the team pick (`teams::respawn_pick`), then on what it
-/// picked `r.contents` 0x407c0008, the hide and `SVF_NOCLIENT` cleared, a
-/// link, `EV_ITEM_RESPAWN` and `nextthink` 0. A pick that is no item gets
-/// the hide, the event and the think cleared, not the link (items doc
-/// 14.8). The team branch's `G_Error` lands in `game_error`; returns false
-/// then.
+/// `RespawnItem` (1.1d 0x4ec7c; items doc 14.8), a taken item's think and every placed item's `use`
+/// (`Use_Item` 0x4efc8). A pick that is no item gets the hide, the event and the think cleared, not
+/// the link. False on the team branch's `G_Error`, which lands in `game_error`.
 pub fn respawn_item(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
     use crate::game::teams::{BAD_TEAMMASTER, Pick, respawn_pick};
     let target = match respawn_pick(host, cx, id) {
@@ -506,12 +474,9 @@ pub fn push_body(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<crate::p
     })
 }
 
-/// What a push did to an item, written back and relinked. A pushed item gets
-/// the spot as its `origin` and its `s.pos.trBase` (0x54b84), and its ground,
-/// unless it stood on the mover, is `ENTITYNUM_NONE`, which the next
-/// `run_items` drops it from; one left in place takes `ENTITYNUM_NONE` too,
-/// and one that fits nowhere is only relinked (docs/research/cod11-movers.md,
-/// section 12).
+/// What a push did to an item, written back and relinked (movers doc 12). A pushed item loses its
+/// ground unless it stood on the mover, and the next `run_items` drops it; one that fits nowhere is
+/// only relinked.
 pub fn place_pushed(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -602,11 +567,9 @@ pub fn write_back(host: &mut GameHost, slot: usize, before: &Inventory, after: &
 pub enum DropAt {
     /// `dropItem`'s: launched off the dropper, from `tag` on its model.
     Thrown { tag: String },
-    /// A swap's drop: `Drop_Weapon` with no tag, launched off the player,
-    /// then put at rest where the item it was swapped for lay, which
-    /// `Pickup_Weapon`'s `G_SetOrigin` makes it. UO does that only for a
-    /// dropped item (`from_drop`); off a placed one it puts the drop on the
-    /// floor under its launch, or leaves it flying (coduo-diff.md 12.1).
+    /// `Drop_Weapon` with no tag, then put at rest where the item it was swapped for lay. UO does
+    /// that only for a dropped item (`from_drop`); off a placed one the drop goes on the floor
+    /// under its launch, or flies on (coduo-diff.md 12.1).
     Swap {
         origin: [f32; 3],
         angles: [f32; 3],
@@ -617,10 +580,9 @@ pub enum DropAt {
 /// How far below its launch UO's swap looks for a floor (0xa02d8).
 const SWAP_FLOOR_DROP: f32 = 256.0;
 
-/// `LaunchItem` (0x4db98): a new item of row `index` at `origin`, flying at
-/// `velocity` under gravity from this frame, locked to `owner` for
-/// [`OWNER_LOCKOUT_MS`], and in the drop ring. Its angles are zero. An
-/// owner that is no client (a `misc_spawner`) locks out no one: `None`.
+/// `LaunchItem` (0x4db98): a new item at `origin`, flying at `velocity` from this frame, locked to
+/// `owner` for [`OWNER_LOCKOUT_MS`], and in the drop ring. An owner that is no client (a
+/// `misc_spawner`) is `None`.
 pub(crate) fn launch(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -632,8 +594,8 @@ pub(crate) fn launch(
     let weapon_rows = host.profile.items.weapon_rows;
     let name = match crate::items::item_name(host.defs, index) {
         Some(n) => n.to_string(),
-        // CoD2's rows are its weapon list (`G_GetItemClassname`, INFERRED
-        // `weapon_` and the name).
+        // CoD2's rows are its weapon list; that the classname is `weapon_` and the name is not
+        // measured.
         None if weapon_rows => host.weapon_name(index).unwrap_or_default(),
         None => String::new(),
     };
@@ -728,10 +690,9 @@ fn hold_drop(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     }
 }
 
-/// `r.currentOrigin` of every client the ring's score counts: connected
-/// (`client+0x4520`, 1.5b `+0x20e8`, CoD2 `+0x26c4`, is 2) and
-/// `sessionstate` playing. CoD2's is the origin its last think stored;
-/// CoD1's the one at its last link.
+/// `r.currentOrigin` of every client the ring's score counts: connected (`client+0x4520`, 1.5b
+/// `+0x20e8`, CoD2 `+0x26c4`, is 2) and playing. CoD2's is the origin its last think stored, CoD1's
+/// the one at its last link.
 fn playing_origins(host: &mut GameHost, cx: &mut Cx) -> Vec<Vec3> {
     let atom = cx.intern_folded("sessionstate");
     let mut out = Vec::new();
@@ -783,10 +744,9 @@ fn launch_off(
     launch(host, cx, index, origin, velocity, Some(slot as u8))
 }
 
-/// `SP_misc_spawner` (1.1d 0x53498, 1.5b 0x5393d, UO 0x5d2af) for a map
-/// block: with a `spawnitem` it installs `misc_spawner_use` and links;
-/// without one it prints its warning and leaves the entity unlinked with
-/// no `use`, which is every script `spawn` of one (cod11-combat.md 5.9).
+/// `SP_misc_spawner` (1.1d 0x53498, 1.5b 0x5393d, UO 0x5d2af; combat doc 5.9) for a map block.
+/// Without a `spawnitem`, as for every script `spawn` of one, it warns and leaves the entity
+/// unlinked with no `use`.
 pub fn spawn_misc_spawner(host: &mut GameHost, cx: &mut Cx, id: EntId, classname: &str) {
     if classname != "misc_spawner" {
         return;
@@ -813,12 +773,9 @@ pub fn misc_spawner_use(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
     true
 }
 
-/// `misc_spawner_think` (1.1d 0x533fc, 1.5b 0x5385c, UO 0x5d1ce):
-/// `Drop_Item(ent, BG_FindItem(spawnitem), 0, 0)` (1.1d 0x4ed30), the
-/// launch [`launch_off`] gives a player's drop but off the spawner's
-/// `r.currentOrigin` along its yaw, with no owner a client could be. The
-/// origin's lift, half the box (0x4ede8), is 0 on a point entity. A name
-/// `BG_FindItem` misses drops nothing.
+/// `misc_spawner_think` (1.1d 0x533fc, 1.5b 0x5385c, UO 0x5d1ce): `Drop_Item` (1.1d 0x4ed30) off
+/// the spawner's `r.currentOrigin` along its yaw, with no owner. A name `BG_FindItem` misses drops
+/// nothing.
 pub fn misc_spawner_think(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let field = cx.intern_folded("spawnitem");
     let Value::String(name) = host.get_field(cx, id, field) else {
@@ -850,14 +807,9 @@ pub fn drop_item(
     launch_off(host, cx, slot, index)
 }
 
-/// `Drop_Weapon` (0x4dd40) for a weapon `crate::game::pickup::drop_weapon`
-/// took off `slot`: the item, its counts, and where it starts.
-///
-/// A thrown drop starts at `tag` on the dropper's posed model when the model
-/// has it, swept there from the box's centre (`G_DObjGetWorldTagMatrix`,
-/// 0x4e0bb); otherwise at the launch's mid-height. Either way its angles are
-/// the dropper's own `angles`, not the tag's (`G_SetAngle` at 0x4e1e7 is
-/// handed `ent+0x140`), and it spins at `SPIN * crandom()`.
+/// `Drop_Weapon` (0x4dd40) for a weapon `crate::game::pickup::drop_weapon` took off `slot`. A
+/// thrown drop starts at `tag` on the dropper's posed model, else at the launch's mid-height; its
+/// angles are the dropper's own, not the tag's (0x4e1e7).
 pub fn launch_weapon(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -873,10 +825,8 @@ pub fn launch_weapon(
                 .handle(slot as u32)
                 .ok_or(ErrorKind::BadType("no such player"))?;
             if host.profile.items.tag_drops {
-                // CoD2's start waits for the body's pose; its angles are
-                // the player's (`G_SetAngle(item, player+0x144)`; the
-                // tag's axis and the 90 of roll land in a local nothing
-                // reads) and its spin is `cod2_items::spin`.
+                // CoD2's start waits for the body's pose; its angles are the player's and its spin
+                // `cod2_items::spin`.
                 host.as_cod2_mut()
                     .ok_or_else(|| crate::game::host::wrong_game("dropitem"))?
                     .tag_drops
@@ -987,12 +937,9 @@ fn finish_drop(
     Ok(id)
 }
 
-/// Where a thrown drop starts: `tag` on the dropper's model, posed as its
-/// last end frame left it at its `angles` yaw, swept from the box's centre
-/// with the item's box so it never starts inside a wall. On CoD1 the tag is
-/// the engine's sampler sum at the entity's own origin, which a `setOrigin`
-/// in the same thread has already moved (`link::world_tag_origin`, items doc
-/// 14.1.1, 14.1.2). `None` without the model, the animtree or the paks.
+/// Where a thrown drop starts: `tag` on the posed dropper, swept from the box's centre with the
+/// item's box so it never starts inside a wall. A `setOrigin` in the same thread has already moved
+/// it on CoD1 (items doc 14.1.1, 14.1.2).
 fn tag_start(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -1042,13 +989,9 @@ const ACTIVATE_BOX: [f32; 3] = [192.0, 192.0, 96.0];
 /// Its contents mask: items, turrets and `trigger_use` all carry 0x200000.
 const CONTENTS_ACTIVATE: i32 = 0x20_0000;
 
-/// `G_GetActivateEnt`'s choice (section 2.1): the best-scoring grabbable
-/// item, usable turret or `trigger_use` in reach whose centre the muzzle can see past the
-/// world. Retail scores an ungrabbable item 10000 behind and cuts it off the
-/// list; an unusable turret is scored the same way here, but retail traces
-/// first and only then steps its use/hint loop past a turret
-/// `G_IsTurretUsable` refuses, so a refused turret there still spends a
-/// trace ours never takes (turrets doc 13).
+/// `G_GetActivateEnt` (items doc 2.1): the best usable entity in reach that the muzzle sees past
+/// the world. A turret `G_IsTurretUsable` refuses is cut before the trace here, after it on retail
+/// (turrets doc 13).
 pub fn activate_ent(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -1067,9 +1010,8 @@ pub fn activate_ent(
         .map_or([0.0; 3], |c| host.vec_field(cx, c, "origin").to_array());
     let grenade_ms = host.clients.get(slot).map(|c| c.grenade_ms).unwrap_or(0);
     let on_ground = host.clients.get(slot).map(|c| c.on_ground).unwrap_or(false);
-    // The walk over `muzzle ± (192, 192, 96)` under mask 0x200000, in the
-    // tree's order (0x4f224..0x4f237), which the stable score sort keeps
-    // for ties; the centre is the link's `(absmin + absmax) * 0.5`.
+    // In the tree's order (0x4f224), which the stable score sort keeps for ties. The centre is the
+    // link's box's.
     let lo = std::array::from_fn(|i| muzzle[i] - ACTIVATE_BOX[i]);
     let hi = std::array::from_fn(|i| muzzle[i] + ACTIVATE_BOX[i]);
     let walk = host.area.entities_in_box(lo, hi, CONTENTS_ACTIVATE);
@@ -1146,12 +1088,9 @@ pub fn activate_ent(
     }
 }
 
-/// The C library's `qsort` as glibc runs it on a short list: a top-down
-/// merge sort that takes from the left run while `le(left, right)`.
-/// `G_GetActivateEnt`'s comparator (0x50f88) truncates the score difference
-/// to an int, so two scores under 1.0 apart compare equal and keep their
-/// walk order, though such a comparator is not a total order (items doc
-/// 2.1).
+/// glibc's `qsort` on a short list: a merge sort that takes from the left run while `le(left,
+/// right)`. The comparator (0x50f88) truncates the score difference, so scores under 1.0 apart keep
+/// their walk order (items doc 2.1).
 pub(crate) fn msort<T: Clone>(v: &mut [T], le: impl Fn(&T, &T) -> bool + Copy) {
     if v.len() <= 1 {
         return;
@@ -1222,9 +1161,8 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     }
     if let Some(line) = out.log {
         log::debug!("script: {line}");
-        // 1.1's `Weapon: %i %s` as is; 1.5's, UO's and CoD2's
-        // `Weapon;%d;%d;%s;%s` and `Item;...` with the GUID (0), the slot,
-        // the cleaned name and the item (cod11-map-cycle.md 9).
+        // 1.1's line as is; the others' `Weapon;%d;%d;%s;%s` and `Item;...` with the GUID (0), the
+        // slot, the cleaned name and the item (map-cycle doc 9).
         let text = if host.logs_1_1() {
             line.clone()
         } else {
@@ -1300,16 +1238,13 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     }
 }
 
-/// The respawn think's deadline `secs` after `now`.
 fn respawn_at(now: i32, secs: i32) -> i32 {
     now.saturating_add(secs.saturating_mul(1000))
 }
 
-/// `Touch_Item`'s respawn (section 7): the pickup function's value, which is
-/// `g_weaponRespawn` for a `spawnflags & 8` weapon and -1 for any other
-/// weapon and for health; a non-zero `wait` replaces it, a non-zero `random`
-/// adds `crandom() * random` with a floor of 1. `None` for no respawn,
-/// which a `wait` of -1 is too.
+/// `Touch_Item`'s respawn (items doc 7): `g_weaponRespawn` for a `spawnflags & 8` weapon, else -1;
+/// a non-zero `wait` replaces it, a non-zero `random` adds `crandom() * random`, at least 1. `None`
+/// for no respawn.
 fn respawn_secs(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize) -> Option<i32> {
     use crate::game::pickup::{ItemKind, item_kind};
     let mut field = |name: &str| {
@@ -1348,8 +1283,7 @@ mod tests {
     use super::*;
     use crate::game::testing::fixture;
 
-    /// `G_BounceItem`'s lift: 1.1d's `rand() * -2^-31` keeps it in (0, 0.5],
-    /// 1.5b's and UO's `rand() / 2^31` in [0.5, 1) (items doc 14.2).
+    /// Items doc 14.2.
     #[test]
     fn the_landing_lift_reads_each_patchs_range() {
         use crate::game::profile::{COD1_11, COD1_15, COD1_UO};
@@ -1366,8 +1300,6 @@ mod tests {
         }
     }
 
-    /// A launch of an item nobody registered past level init is the
-    /// script error, and leaves no entity behind (BUG-112).
     #[test]
     fn an_unregistered_launch_leaves_no_entity() {
         let (mut vm, mut host) = fixture();
@@ -1379,8 +1311,7 @@ mod tests {
         assert_eq!(host.ents.iter_inuse().count(), before);
     }
 
-    /// `LaunchItem`'s `G_DObjUpdate` gives a drop an object though no script
-    /// was handed it.
+    /// `LaunchItem`'s `G_DObjUpdate` gives it one.
     #[test]
     fn a_launched_item_has_an_object() {
         let (mut vm, mut host) = fixture();
@@ -1391,8 +1322,6 @@ mod tests {
         assert!(vm.heap().reached(id));
     }
 
-    /// A map's `wait` past i32 milliseconds neither overflows nor comes
-    /// due at once (BUG-137).
     #[test]
     fn a_huge_respawn_wait_is_far_off() {
         assert_eq!(respawn_at(5000, 20), 25_000);
@@ -1400,8 +1329,6 @@ mod tests {
         assert!(respawn_at(i32::MAX - 10, 1) > 0);
     }
 
-    /// The use key's sort: scores under 1.0 apart compare equal and the
-    /// merge keeps the left run's first, so 5.0 still goes ahead of 4.5.
     #[test]
     fn the_activate_sort_ties_scores_under_a_unit_apart() {
         let mut v = vec![('a', 5.0_f32), ('b', 4.5), ('c', 3.0)];
@@ -1409,8 +1336,6 @@ mod tests {
         assert_eq!(v.iter().map(|x| x.0).collect::<String>(), "cab");
     }
 
-    /// `GetFreeCueSpot` with every slot held evicts slot 0, and a slot whose
-    /// item is gone is reused before anything is evicted.
     #[test]
     fn the_thirty_third_drop_evicts_slot_zero() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1431,11 +1356,7 @@ mod tests {
         assert_eq!(ring.claim(&ents, false, next, DROP_RING, &|_| 0.0), None);
     }
 
-    /// 1.5b and UO: a full ring whose slot-0 drop the script deleted. The
-    /// next drop takes that slot, and the entity that reused the deleted
-    /// number is never the one evicted (`G_FreeEntityRefs` cleared the slot
-    /// at the free). The drop after that finds the ring full again and
-    /// evicts slot 0 once more, the newest drop.
+    /// `G_FreeEntityRefs` cleared the slot at the free.
     #[test]
     fn a_deleted_drop_frees_its_ring_slot_and_a_reused_number_is_never_evicted() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1456,10 +1377,7 @@ mod tests {
         assert_eq!(ring.claim(&ents, false, b, DROP_RING, &|_| 0.0), Some(a));
     }
 
-    /// UO and 1.5b: a full ring of `g_maxDroppedWeapons` evicts the drop
-    /// farthest from the playing client, never the one at his feet, which
-    /// 1.1's slot-0 rule freed on the next drop anywhere (coduo-diff.md
-    /// 12.1).
+    /// 1.1's slot-0 rule frees the one at his feet (coduo-diff.md 12.1).
     #[test]
     fn a_full_uo_ring_evicts_the_drop_farthest_from_the_players() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1488,9 +1406,7 @@ mod tests {
         }
     }
 
-    /// CoD2: the ring is `g_maxDroppedWeapons` (16 unset) drops, and the
-    /// seventeenth frees the one farthest from where the playing client's
-    /// think left him at once, not at the next frame (cod2-combat.md 6.3).
+    /// The ring is 16 drops unset (cod2-combat.md 6.3).
     #[test]
     fn a_full_cod2_ring_frees_the_drop_farthest_from_the_players_at_once() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1527,9 +1443,7 @@ mod tests {
         }
     }
 
-    /// 1.1d: the ring holds numbers and `GetFreeCueSpot` tests only `inuse`
-    /// (0x4da8c), so a deleted slot-0 drop whose number another entity
-    /// took still holds the slot, and the next drop evicts that entity.
+    /// `GetFreeCueSpot` tests only `inuse` (0x4da8c).
     #[test]
     fn on_1_1_a_reused_ring_number_is_held_and_evicted() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1548,8 +1462,7 @@ mod tests {
         assert_eq!(ring.claim(&ents, true, a, DROP_RING, &|_| 0.0), Some(reuse));
     }
 
-    /// A placed fg42 carries its item index, on the wire as `index` with
-    /// `clientNum` 254; once taken it leaves every snapshot.
+    /// `clientNum` 254 is a placed item's.
     #[test]
     fn a_placed_item_is_on_the_wire_until_it_is_taken() {
         let (mut vm, mut host) = fixture();
@@ -1573,12 +1486,7 @@ mod tests {
         assert!(!ents.contains_key(&id.0));
     }
 
-    /// A thrown drop carries its dropper in `clientNum` until the lockout
-    /// clears and flies on the wire: gravity from the drop's frame at 150
-    /// along the dropper's yaw, climbing at 50 to 150, spinning backwards on
-    /// all three axes, `groundEntityNum` 0. A swap's drop sits where the item
-    /// it replaced lay, stationary, `groundEntityNum` 0 too
-    /// (docs/research/cod11-items.md 12.6, 14).
+    /// Items doc 12.6, 14.
     #[test]
     fn a_thrown_drop_flies_and_names_its_dropper_until_the_lockout_clears() {
         let (mut vm, mut host) = fixture();
@@ -1677,9 +1585,6 @@ mod tests {
         })
     }
 
-    /// A thrown carbine comes down on the floor ahead of the dropper, its box
-    /// resting on it with up to half a unit of lift, lying along the drop's
-    /// yaw with a weapon's 90 degrees of roll and the world as its ground.
     #[test]
     fn a_thrown_drop_lands_ahead_facing_the_droppers_yaw_with_the_weapon_roll() {
         let (mut vm, mut host) = floor_host(vcod_common::collision::test_world(&[]));
@@ -1720,8 +1625,6 @@ mod tests {
         assert!(i.apos.is_none());
     }
 
-    /// A wall in the arc stops the drop dead: it is moved a unit off the wall
-    /// and falls straight down from there, from rest.
     #[test]
     fn a_wall_drops_the_item_straight_down() {
         let wall = (Vec3::new(64.0, -512.0, 0.0), Vec3::new(80.0, 512.0, 512.0));
@@ -1778,9 +1681,7 @@ mod tests {
         assert_eq!(origin.x, x);
     }
 
-    /// An item whose contact point is inside a nodrop brush is freed there;
-    /// one that only flies through one is not, since the test runs only on
-    /// a contact.
+    /// The nodrop test runs only on a contact.
     #[test]
     fn a_landing_inside_nodrop_frees_the_item() {
         use vcod_common::collision::{CONTENTS_NODROP, CONTENTS_SOLID, synthetic_world};
@@ -1828,9 +1729,7 @@ mod tests {
         ));
     }
 
-    /// A script `hide()` sets the `flags` 0x1000 a pickup sets, which
-    /// `G_RunEntity` mirrors into `eFlags` 0x100 on an item too; `show()`
-    /// clears it. A retail client skips drawing such an item.
+    /// `G_RunEntity` mirrors `flags` 0x1000 into `eFlags` 0x100.
     #[test]
     fn a_hidden_item_goes_out_with_nodraw() {
         use crate::game::builtins::entity::{hide, show};
@@ -1864,10 +1763,7 @@ mod tests {
         assert_eq!(sent(Some(true), 1100), 16);
     }
 
-    /// A spawnflags-8 weapon comes back `g_weaponrespawn` seconds after it is
-    /// taken, with `EV_ITEM_RESPAWN` on its own ring and `eFlags` 0x100 on
-    /// the frame it returns; a health pack with `random` 0.5 comes back
-    /// after the one-second floor; a plain one stays taken.
+    /// The health pack's `random` 0.5 has a one-second floor.
     #[test]
     fn a_taken_item_respawns_on_its_flags_and_fields() {
         let (mut vm, mut host) = fixture();

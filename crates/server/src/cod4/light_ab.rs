@@ -1,8 +1,6 @@
-//! The map's `light` entities against retail's gamestates:
-//! `handshake-1.7-cargoship.txt` and `handshake-1.7-broadcast.txt`
-//! (`crates/cod4/tests/fixtures/net/`) carry the baselines of the
-//! `ET_PRIMARY_LIGHT`s `SP_light` kept (cod4-world.md 3.5.2.1): their
-//! numbers, poses, light and seed. Needs `COD4_DIR`.
+//! The baselines of the `ET_PRIMARY_LIGHT`s `SP_light` kept (cod4-world.md
+//! 3.5.2.1) against retail's gamestates `handshake-1.7-cargoship.txt` and
+//! `handshake-1.7-broadcast.txt`: numbers, poses, light and seed.
 
 use vcod_cod4::light_entity::ET_PRIMARY_LIGHT;
 use vcod_cod4::net::capture;

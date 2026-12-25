@@ -1,7 +1,5 @@
-//! 1.5's match timeout banner (cgame 1.5 0x300195c0, drawn right after the
-//! vote): "Paused", the seconds left, and the timeout message, centred on
-//! the screen while configstring 1628 holds a time
-//! (docs/research/cod15-protocol-diff.md, "Match timeout").
+//! 1.5's match timeout banner (cgame 1.5 0x300195c0), while configstring 1628
+//! holds a time (docs/research/cod15-protocol-diff.md, "Match timeout").
 
 use super::HudQuad;
 use super::font::{self, Slot, TextStyle, UiFonts};
@@ -9,30 +7,27 @@ use super::hudelem::Virtual;
 use super::player::menu_text_rgba;
 use vcod_common::localize::Localized;
 
-/// Font 0 at half scale.
+/// Font 0.
 const SCALE: f32 = 0.5;
 
 #[derive(Default)]
 pub struct MatchTimeout {
-    /// Local ms the timeout ends at; `None` when none runs.
+    /// Local ms.
     end_ms: Option<i32>,
-    /// Read off a gamestate, whose time is stale: no countdown.
+    /// A gamestate's time is stale: no countdown.
     from_gamestate: bool,
-    /// The raw configstrings last read, to tell a change.
+    /// The raw configstrings last read.
     seen: Option<(String, String)>,
 }
 
 impl MatchTimeout {
-    /// A new gamestate: the next [`Self::update`] reads the configstrings
-    /// as `CG_Init` does (0x30024290).
+    /// `CG_Init` (0x30024290).
     pub fn on_gamestate(&mut self) {
         self.seen = None;
     }
 
-    /// Follows configstrings 1628 and 1629 (United Offensive's 1909 and
-    /// 1910), `slot` the first of the pair (`CsLayout::match_timeout`). A
-    /// value is the ms left as of its arrival, which
-    /// `CG_ConfigStringModified` (0x3002db40) adds to `trap_Milliseconds`;
+    /// `slot` is the first of the pair (`CsLayout::match_timeout`). A value is
+    /// the ms left as of its arrival (`CG_ConfigStringModified` 0x3002db40);
     /// one read off the gamestate shows no count.
     pub fn update(&mut self, configstrings: &[String], slot: Option<usize>, now_ms: i32) {
         let cs = |i: Option<usize>| {
@@ -46,7 +41,7 @@ impl MatchTimeout {
             self.seen = Some((time, text));
             return;
         }
-        // `atol`: leading digits, 0 for none.
+        // `atol`
         let digits: String = time
             .trim_start()
             .chars()
@@ -60,7 +55,6 @@ impl MatchTimeout {
         self.seen = Some((time, text));
     }
 
-    /// The banner's text: `"%s: %i \n%s"`, or `"%s\n%s"` off a gamestate.
     pub fn text(&self, loc: &Localized, now_ms: i32) -> Option<String> {
         let end = self.end_ms?;
         let paused = loc.get("CGAME_PAUSED").unwrap_or("CGAME_PAUSED");
@@ -73,11 +67,9 @@ impl MatchTimeout {
         })
     }
 
-    /// Centred on the 640x480 screen in white, in style 6, line by line
-    /// under the first. One `R_DrawText` call (trap 0x36) draws the whole
-    /// string: its size comes off the int traps 0x34 and 0x35, and each `\n`
-    /// starts a line at the same x, `scale` times the font's line height
-    /// lower (cod15-protocol-diff.md, "Match timeout").
+    /// One `R_DrawText` call draws the whole string in style 6: its size comes
+    /// off the int traps, and each `
+    /// ` starts a line at the same x (cod15-protocol-diff.md, "Match timeout").
     pub fn build(
         &self,
         fonts: &UiFonts,
@@ -164,9 +156,6 @@ mod tests {
         );
     }
 
-    /// Style 6: each glyph's shadow two virtual units off, black at the
-    /// glyph's alpha; the second line starts at the first's x, a line
-    /// height lower.
     #[test]
     fn the_banner_draws_in_style_6() {
         let Some(fs) = vcod_common::testing::game_fs() else {

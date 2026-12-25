@@ -237,8 +237,9 @@ and an indexable `pers` at connect.
 ```
 
 `color` and `alpha` share offset 28, one packed RGBA word. VERIFIED, the
-getters: `color`'s (0x4c1ac) reads bytes +0x1c, +0x1d, +0x1e into a vector,
-`alpha`'s (0x4c27c) reads +0x1f, each scaled by 1/255 (`0x74ac0`, `0x74acc`).
+getters: `color`'s (0x4c1ac) reads bytes +0x1c, +0x1d, +0x1e into a vector
+(from 0x4c1b5), `alpha`'s (0x4c27c) reads +0x1f (0x4c285), each scaled by
+1/255 (`0x74ac0`, `0x74acc`).
 VERIFIED: both setters clamp to 0..1, multiply by 255.0 and add 0.5 with the
 x87 mode set to truncate (0x4b082, 0x4c240), so a lane is
 `(int)(clamp(v) * 255 + 0.5)`. VERIFIED: `GScr_NewHudElem` seeds the word to
@@ -271,6 +272,15 @@ into +0x68.
 VERIFIED: `archived` (0x4c43c, +0x78) is seeded to 1 by `GScr_NewHudElem`
 (0x4b1fc). It picks which of the playerstate's two HUD arrays the record is
 copied into (`docs/research/cod11-hud-protocol.md` section 5).
+
+VERIFIED: the setters of `color` (0x4b03c) and `alpha` (0x4c1fc) write byte
+lanes of the one packed word at +0x1c.
+
+INFERRED, from stock `sd.gsc` running on retail: a float written into an int
+field is converted, not refused. The plant writes `320 - level.barsize / 2.0`
+into `x`. The rounding is not measured, since that value is 176.0; vcod
+truncates toward zero, as the language's other conversions do. A probe that
+writes 1.7 into an int field and reads it back would settle it.
 
 The rest of the record (type tag at +0x0, `setShader`'s size and material
 index, the timers' deadline, `setValue`'s number, `setText`'s string index,
@@ -443,7 +453,7 @@ strings:
 A read of what the field pass left on the entity goes through
 `bsp::field_value` or `bsp::entity_blocks` (keys folded, last copy):
 `spawnflags`, `model`, `origin`, UO's `teamname` at `ent+0x1e8` in
-`SP_trigger_damage` (0x86f59), CoD2's round-trigger `wait` (read by no
+`SP_trigger_damage` (0x76f59), CoD2's round-trigger `wait` (read by no
 `G_SpawnFloat` in cod2_lnxded). INFERRED for `spawnflags` and `model`, which
 spawn functions read off the entity in the Q3 lineage. The client's and the
 bots' readers of entity fields (spawn points, turrets, rubble, cover) take
@@ -593,6 +603,11 @@ lookup's loop bound. Against 1.1 by name, 1.5 removes nothing and adds:
 | functions | `spawnturret`, `precacheturret`, `prof_begin`, `prof_end` |
 | player methods | `saysquad`, `disableweapon`, `enableweapon`, `allowspectateteam`, `getguid`, `autodemostart`, `autodemostop`, `autoscreenshot` |
 | entity methods | `getattachignorecollision`, `getstance`, `setrightarc`, `setleftarc`, `settoparc`, `setbottomarc` |
+
+VERIFIED, 1.1d `cod_lnxded`: a call to a name the tables lack is
+`unknown (builtin) function '%s'` (0x80d6a40) or `unknown (builtin) method
+'%s'` (0x80d6a60), raised by the call emitters 0x8094be4 and 0x8095154. It is a
+compile error, which drops the level (0x809bb04 calls `Com_Error` with 1).
 
 VERIFIED, same dump: the `spawns` table (section 8) sits at 1.5b 0x84580 with
 1.1's 27 classnames, and at UO 0xae800 with 32.
@@ -749,8 +764,8 @@ builds round (VERIFIED (the instructions), `tools/re/annotate_func.py`):
   `VectorNormalize` and drops its length: 1.1d 0x3d8d8 stores the length
   and multiplies by its unrounded reciprocal, 1.5b 0x32f73 and UO 0x3a1c3
   store the squares' sum, the length and the reciprocal each as a float
-  (`fstp` at 0x32fb3, 0x32fc1, 0x32fe3). A zero vector is left as it went
-  in.
+  (`fstp` at 0x32fb3, 0x32fc1, 0x32fe3; UO's sum at 0x3a203). A zero vector is
+  left as it went in.
 - `vectorToAngles` is `vectoangles` (1.1d 0x3de94, 1.5b 0x33b9d, UO
   0x3aded); 1.1d's uses `fpatan`, the others libm's `atan2`, and all three
   store the flat length and each angle as a float.
@@ -762,7 +777,8 @@ builds round (VERIFIED (the instructions), `tools/re/annotate_func.py`):
   as a double for libm's `sin` and `cos` (UO 0x6b57f, 0x6b5c9).
 - `tan` stores the radians as a float and takes `fsincos` of it, the
   sine and cosine stored as floats (1.1d 0x5e68a, UO's through 0x6f0f7),
-  then divides.
+  then divides. A cosine of 0 raises `divide by 0` first (1.1d 0x774f4, at
+  0x5e6a9).
 - `asin`, `acos` and `atan` are `fpatan` on 1.1d (`asin` of `x` over
   `sqrt(1 - x*x)`, stored as a double, 0x5e737..0x5e739) and libm's
   `asin`, `acos` and `atan` on 1.5b and UO. The radians are stored as a
@@ -1344,12 +1360,14 @@ measured against a running retail server (16.1).
 | `placeSpawnpoint` | entity methods 37 | 0x5bedc | VERIFIED: three calls to `trap_TraceCapsule` (0x5bf72, 0x5bfb8, 0x5bff4, `R_386_PC32` relocations), each passing `playerMins` and `playerMaxs` (`R_386_32` relocations onto 0x7dce8 and 0x7dcf4, whose `.data` reads (-15, -15, 0) and (15, 15, 72) before `G_SetPlayerSize` writes the 70 height over it, 16.2), contents mask 0x2810011 and the entity's own number; the constants 128 (0x5bf45) and 262144 (0x5bf91). INFERRED: the first sweeps that capsule from the origin up 128, the second from the first's endpoint down 262144, the entity moves to the third's endpoint (16.3), the second trace's result word at results+0x28 goes into `gentity_t+0x7c` (further inferred to be the ground entity), and the third, zero-length at that endpoint, prints `WARNING: Spawn point entity %i is in solid at (%i, %i, %i)` when it starts solid | all three traces as the same capsule under the same mask (`CollisionWorld::box_trace`), and the move; nothing stored for `gentity_t+0x7c` (our trace carries no entity identity). 16.1 is the measurement |
 | `setClientNameMode` | functions 89 | 0x5f208 | INFERRED: matches the argument against `auto_change` and `manual_change`, stores 0 or 1 in `level+0x210`, `Scr_Error("Unknown mode")` otherwise. VERIFIED, data reads: the two constants are `scr_const+0xfc`/`+0xfe`, named by `GScr_LoadConsts` 0x58550; the relocation table has exactly four `level+0x210` sites, this function's pair, `ClientUserinfoChanged` (0x421eb) and the name-change path at 0x5ba99 | section 27 |
 | `newHudElem` | functions 77 | 0x4b184 | INFERRED: first free `g_hudelems` record, zeroed but for `fontscale` 1.0 (0x4b19b), packed white `color` (0x4b1d9), `archived` 1 (0x4b1fc) and owner `0x3ff` (0x4b249); `Scr_Error("out of hudelems")` when full | allocation, pool size, failure and all four defaults |
-| `<hudelem> setTimer` | hudelem methods 2 | 0x4b8e4 | INFERRED: exactly one parameter, seconds to ms with the x87 rounding mode set to round-up (0x4b942), rejects a result not above zero, zeroes +0x30..+0x48 and +0x60/+0x64/+0x68, then writes type 4 at +0x0 and the end time `level.time + ms` at +0x5c | faithful, the clear included |
+| `<hudelem> setTimer` | hudelem methods 2 | 0x4b8e4 | INFERRED: exactly one parameter, seconds to ms with the x87 rounding mode set to round-up (0x4b942), rejects a result not above zero, zeroes +0x30..+0x48 and +0x60/+0x64/+0x68, then writes type 4 at +0x0 and the end time `level.time + ms` at +0x5c (0x4b9ef) | faithful, the clear included |
 
 The record is a tagged union keyed by the type word at +0x0; 0 is a free
 record, so a fresh element is type 1. `setText` (0x4c590), `setValue`
 (0x4c684), `setShader` (0x4b5b0), the four timers and the two clocks share one
-prologue that zeroes the same block, then each writes its type and payload:
+prologue that zeroes the same block (in `setText` +0x64 at 0x4c5af, then
++0x30..+0x48, +0x5c, +0x60 and +0x68 at 0x4c5bc..0x4c616), then each writes
+its type and payload:
 
 | Type | Payload |
 |---|---|
@@ -1364,6 +1382,9 @@ None of those offsets is in `HUD_FIELDS`, so script reads none back; `label`
 
 `newClientHudElem` (0x4b298) and `newTeamHudElem` (0x4b3d0) allocate from the
 same pool and write one filter field each, owner at +0x70, team at +0x74.
+VERIFIED (the instructions): an entity without a client is the param error
+`not a client` (0x746f1, at 0x4b2ba), and the team is 2 for `allies`
+(0x4b3ed), 1 for `axis` (0x4b400) and 3 for `spectator` (0x4b41d).
 Which client each reaches, and on what wire, is
 `docs/research/cod11-hud-protocol.md` section 5.
 
@@ -1897,10 +1918,10 @@ a zero result is a `Scr_ParamError` carrying `"Unknown weaponslot name %s.
 Valid weaponslots are ..."` (0x73220) at 0x43ea6.
 
 VERIFIED: the weapon argument is compared against `"none"` (0x731c0) with
-`Q_stricmp` at 0x43ec3; a match stores weapon index 0 at 0x43ecf and jumps to
-0x43f6b, past `BG_GetWeaponIndexForName` (0x43ee4), its `Scr_ParamError`, and
-the slot check at 0x43f26 that refuses a weapon whose file names a different
-`weaponSlot`.
+`Q_stricmp` at 0x43ec3 (its arguments from 0x43ebd); a match stores weapon
+index 0 at 0x43ecf and jumps to 0x43f6b, past `BG_GetWeaponIndexForName`
+(0x43ee4), its `Scr_ParamError`, and the slot check at 0x43f26 that refuses a
+weapon whose file names a different `weaponSlot`.
 
 VERIFIED: at 0x43f6b the slot's byte is read from `client+0x314` and handed to
 `BG_TakePlayerWeapon` (0x36b78) when non-zero (0x43f7e); `BG_GivePlayerWeapon`
@@ -2561,6 +2582,10 @@ not only the world its 0x802001 bits take (`docs/research/cod11-combat.md`
 `bombtrigger` to its origin; whether its mesh reaches past the trigger's box
 toward an aimer is not measured. No retail run with a body stepping in and out
 of the line exists beyond the earlier run above.
+
+Not measured: whether a trigger brush of another kind on the line stops
+retail's trace, which ends on the first entity it meets. vcod skips every other
+kind and reaches the lookat behind it, and it does not test script models.
 
 ### 23.2 `linkTo`, `unlink`, `enableLinkTo`
 

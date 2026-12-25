@@ -1,16 +1,7 @@
-//! The builtins one game version answers. Retail compiles a
-//! call to a name its tables lack as `unknown (builtin) function '%s'` or
-//! `unknown (builtin) method '%s'` (1.1d `cod_lnxded` strings 0x80d6a40 and
-//! 0x80d6a60, raised by the call emitters 0x8094be4 and 0x8095154), a script
-//! compile error that drops the level (0x809bb04 calls `Com_Error` with 1):
-//! VERIFIED, read off the binary. So a version's set is its retail tables,
-//! each name carrying vcod's implementation where there is one, and
-//! `ScriptRuntime::load_from` refuses a closure that calls outside them.
-//!
-//! The name lists are `tools/re/dump_builtins.py` over the three game modules
-//! (cod11-gsc-object-model.md section 9 has the addresses): VERIFIED. 1.5b
-//! drops no 1.1d name and UO 1.51b none of 1.5b's, so each later list holds
-//! only what that version adds.
+//! The builtins one game version answers, from `tools/re/dump_builtins.py` over the game modules
+//! (object model doc 9). A call to a name retail's tables lack is a script compile error that drops
+//! the level, so `ScriptRuntime::load_from` refuses such a closure. No version drops a name of the
+//! one before it: each later list holds only what that version adds.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -22,10 +13,8 @@ use vcod_gsc::bytecode::Op;
 
 use super::Builtin;
 
-/// One version's builtins by folded name: whether retail lists it as a free
-/// function, as a method (any of the per-class tables), and vcod's handler.
-/// A name retail lists that vcod has no handler for compiles and fails when
-/// a thread reaches it, as before.
+/// One version's builtins by folded name: function, method (any of the per-class tables) and vcod's
+/// handler. A listed name without a handler compiles and fails when a thread reaches it.
 pub struct BuiltinSet {
     /// The game whose tables bound the handlers: they run only on a host
     /// holding that game's state (`GameHost::builtin`).
@@ -47,7 +36,6 @@ impl BuiltinSet {
         (crate::game::profile::HostProfile::cod1(proto).builtins)()
     }
 
-    /// 1.1's set.
     pub fn v11() -> &'static BuiltinSet {
         static V1: OnceLock<BuiltinSet> = OnceLock::new();
         V1.get_or_init(|| Self::build(Game::Cod1, &[FUNCTIONS_11], &[METHODS_11]))
@@ -919,11 +907,6 @@ mod tests {
     use super::*;
     use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 
-    /// Every handler of each version's set, called once with no arguments
-    /// through the VM on a fresh host of that version, as a function and as
-    /// a method on a connected player, answers with a value or an error,
-    /// never a panic: a game's own handlers find its state, the shared ones
-    /// reach none they lack.
     #[test]
     fn every_builtin_answers_on_its_own_games_host() {
         use crate::game::profile::{COD1_11, COD1_15, COD1_UO, COD2, COD4};
@@ -970,8 +953,6 @@ mod tests {
         }
     }
 
-    /// A host whose profile names another game's builtins runs none of
-    /// them: CoD2's `setstablemissile` on a CoD4 host is an error.
     #[test]
     fn another_games_set_runs_nothing_on_a_host() {
         use vcod_gsc::Host;
@@ -990,8 +971,6 @@ mod tests {
         });
     }
 
-    /// CoD4's `addTestClient` is its own: `undefined`, where the shared
-    /// handler reached CoD2's host state and panicked (BUG-064).
     #[test]
     fn cod4_add_test_client_answers_undefined() {
         let add = BuiltinSet::cod4().get("addtestclient").unwrap();
@@ -1019,8 +998,6 @@ mod tests {
         }
     }
 
-    /// Every handler answers a name some version lists, so UO's set, which
-    /// holds them all, reaches every one.
     #[test]
     fn every_handler_is_a_retail_name() {
         let uo = BuiltinSet::of(&PROTOCOL_V22);
@@ -1051,8 +1028,7 @@ mod tests {
         assert!(!v1.knows("delete", false) && v1.knows("delete", true));
     }
 
-    /// cod2_lnxded's 145 functions and 148 methods, and the four 1.1 names
-    /// it drops (cod2-gsc-diff.md 1.2).
+    /// cod2-gsc-diff.md 1.2.
     #[test]
     fn cod2_lists_its_own_tables() {
         let c = BuiltinSet::cod2();
@@ -1076,9 +1052,7 @@ mod tests {
         }
     }
 
-    /// cod4_lnxded's 205 function rows (204 names: `weaponfiretime` is
-    /// listed twice) and five method tables' 230 names; a CoD4 handler
-    /// answers only CoD4's set.
+    /// `weaponfiretime` is listed twice.
     #[test]
     fn cod4_lists_its_own_tables() {
         let c = BuiltinSet::cod4();
@@ -1099,8 +1073,6 @@ mod tests {
         }
     }
 
-    /// CoD2's stock MP gametype and map scripts compile under
-    /// `Dialect::Cod2` against its set. Needs `COD2_DIR`.
     #[test]
     fn cod2_stock_scripts_call_only_cod2_builtins() {
         let Some(vm) = stock_cod2_scripts() else {
@@ -1114,10 +1086,6 @@ mod tests {
         assert!(v1.iter().any(|n| n == "function 'issplitscreen'"), "{v1:?}");
     }
 
-    /// Every stock gametype and map script compiles under its own version's
-    /// set: what retail's compiler accepts, ours must. Runs on the install
-    /// `COD_DIR` names (1.1 or 1.5's `main/`) and, where it has one, on
-    /// UO's `uo/`; passes vacuously without one.
     #[test]
     fn stock_scripts_call_only_their_versions_builtins() {
         use crate::game::script::PakScripts;

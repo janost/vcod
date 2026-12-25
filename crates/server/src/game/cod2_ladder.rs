@@ -1,10 +1,5 @@
-//! Retail's ladder climb on mp_toujane (`vcod-cod2`'s `moves/ladder.txt`,
-//! docs/research/cod2-movement.md 11) replayed through `Cod2Level`'s own
-//! `client_think`: the body takes the ladder, climbs it, hangs, strafes,
-//! climbs down, pushes off and climbs over the top where retail's did,
-//! and the gun goes down on the rungs and up off them as retail's did
-//! (docs/research/cod2-combat.md 1.7). Needs `COD2_DIR`; without it the
-//! tests pass.
+//! Retail's ladder climb on mp_toujane (`vcod-cod2`'s `moves/ladder.txt`, cod2-movement.md 11)
+//! replayed through `Cod2Level`'s own `client_think`; the gun: cod2-combat.md 1.7.
 
 use std::rc::Rc;
 
@@ -229,10 +224,7 @@ fn climb_armed(attack: bool) -> Option<Armed> {
     Some(out)
 }
 
-/// The gun goes down as the body takes the ladder (`EV_PUTAWAY_WEAPON`,
-/// then `EV_RAISE_WEAPON` onto the empty hands, as the `ladder` capture's
-/// snapshots carry them), the hands stay empty on the rungs, and the rifle
-/// comes back up, with no event, as the body leaves.
+/// The `ladder` capture's events; the raise after it sends none.
 #[test]
 fn the_ladder_holsters_the_gun_and_raises_it_after() {
     let Some(a) = climb_armed(false) else {
@@ -257,10 +249,8 @@ fn the_ladder_holsters_the_gun_and_raises_it_after() {
     assert_eq!(a.end.1, state::READY);
 }
 
-/// The attack held on the rungs fires nothing. A semi-automatic's held
-/// trigger keeps the drop's `weaponTime` at 1 (cod2-combat.md 1.7), so the
-/// hands never empty, and the drop ends back on the rifle once the body
-/// leaves and the trigger is let go.
+/// A semi-automatic's held trigger keeps the drop's `weaponTime` at 1, so the hands never empty
+/// (cod2-combat.md 1.7).
 #[test]
 fn nothing_fires_on_the_ladder() {
     let Some(a) = climb_armed(true) else {

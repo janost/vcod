@@ -19,13 +19,9 @@ pub struct TeamLinks {
 /// The classname `G_FindTeams` compares against `scr_const+0x3a`.
 const TRAMCAR: &str = "func_tramcar";
 
-/// `G_FindTeams`, right after the spawn pass: over entities 1 up to
-/// `level.num_entities`, one in use with a `teamname` and no slave bit is a
-/// master, unless it is a `func_tramcar` without spawnflags 8; only a
-/// tramcar master is its own `teammaster`. Every later entity with the same
-/// string (case-sensitive) goes in behind the master, so a chain runs
-/// master, last, ..., first; a tramcar slave is unlinked. Returns the
-/// masters and the masters plus slaves, the banner's two counts.
+/// `G_FindTeams`, right after the spawn pass. A master is an entity with a `teamname` and no slave
+/// bit, but a `func_tramcar` only with spawnflags 8; later ones go in right behind it, so a chain
+/// runs master, last, ..., first. Returns the masters and the masters plus slaves.
 pub fn find_teams(host: &mut GameHost, cx: &mut Cx) -> (u32, u32) {
     let team_atom = cx.intern_folded("teamname");
     let class_atom = cx.intern_folded("classname");
@@ -120,13 +116,9 @@ fn unlink(host: &mut GameHost, id: EntId) {
     }
 }
 
-/// `G_RunMover`'s slave arm (1.1d 0x57630..0x57664): an `eType` 5 or 8
-/// entity (`InitMover`'s, or a `script_*` one's, `InitScriptMover`) that
-/// is a team slave runs neither `G_MoverTeam` nor `G_RunThink`, so a
-/// `delete()`'s free never comes (cod11-movers.md 25). A linked
-/// `func_rotating` slave unlinks first, so its master's push links it and
-/// its own turn takes it out again (movers doc 26); a `func_tramcar` has no
-/// spawn function and never gets here.
+/// `G_RunMover`'s slave arm (1.1d 0x57630; movers doc 25, 26): a team slave runs no think, so a
+/// `delete()`'s free never comes. A linked `func_rotating` slave unlinks: its master's push links
+/// it and its own turn takes it out again.
 pub fn idle_slave(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
     if !host.ents.get(id).is_some_and(|e| e.team.slave) {
         return false;

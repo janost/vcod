@@ -1,11 +1,6 @@
-//! The CoD4 profile's stats across runs: the active profile's
-//! `players/profiles/<profile>/[<fs_game>/]vcod_mpdata`, the stats block
-//! stored plain, read at the join, sent in the `stats` packets, and
-//! written back once the server's `N` commands have changed it and at
-//! the disconnect, as `CL_Disconnect` uploads them (`iw3mp.exe` 0x4698bc).
-//! The front end reads the same file for its menus' `stat()` and writes
-//! their `statset`s back. Retail's own `mpdata` beside it is never read or
-//! written.
+//! The CoD4 profile's stats block in `players/profiles/<profile>/[<fs_game>/]vcod_mpdata`, written
+//! back once the server's `N` commands have changed it and at the disconnect, as `CL_Disconnect`
+//! uploads them (`iw3mp.exe` 0x4698bc). Retail's own `mpdata` beside it is never read or written.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -37,7 +32,7 @@ pub struct ProfileStats {
     changed_at: Option<Instant>,
     /// Writes failed since the last one that worked: only the first warns.
     failures: u32,
-    /// The file was there: no `LiveStorage_StatsInit` for this profile.
+    /// No `LiveStorage_StatsInit` for this profile.
     found: bool,
     /// The file is there and could not be read: nothing is written.
     read_only: bool,
@@ -46,8 +41,8 @@ pub struct ProfileStats {
     bad: bool,
 }
 
-/// `bytes` as a stats block; `Err` says what is wrong with them. 1.7 too
-/// starts fresh on a `stat 299` other than `stat_version` 10 (0x579ac9).
+/// `Err` says what is wrong with the bytes. 1.7 too starts fresh on a `stat 299` other than
+/// `stat_version` 10 (0x579ac9).
 fn parse(bytes: Vec<u8>) -> Result<Stats, &'static str> {
     let block = <[u8; STATS_BYTES]>::try_from(bytes).map_err(|_| "wrong length")?;
     let stats = Stats(Box::new(block));
@@ -61,26 +56,22 @@ fn parse(bytes: Vec<u8>) -> Result<Stats, &'static str> {
 }
 
 impl ProfileStats {
-    /// The active profile's stats under [`set_context`]'s root: the file's,
-    /// else a fresh profile's. A file that is no stats block ([`parse`]) is
-    /// kept as `vcod_mpdata.bad`, one that cannot be read is left alone.
-    /// `None` with no context or no active profile.
+    /// The active profile's stats: the file's, else a fresh profile's. A file that is no stats
+    /// block ([`parse`]) is kept as `vcod_mpdata.bad`, one that cannot be read is left alone.
     pub fn load() -> Option<(ProfileStats, Stats)> {
         let (root, fs_game) = CONTEXT.lock().unwrap().clone()?;
         Self::load_from(&root, &fs_game)
     }
 
-    /// [`Self::load`] under `root` and `fs_game`; `None` too for an
-    /// `fs_game` that would leave the profile's directory.
+    /// `None` too for an `fs_game` that would leave the profile's directory.
     pub(crate) fn load_from(root: &Path, fs_game: &str) -> Option<(ProfileStats, Stats)> {
         let name = super::cod4_menus::front::active_profile(root)?;
         let dir = super::cod4_menus::front::profile_dir(root, &name)?;
         Self::at(dir, fs_game)
     }
 
-    /// The stats of the profile in `dir` under `fs_game`: what a server's
-    /// `connectResponse <fs_game>` loads before the stats go out
-    /// (cod4-front-end.md 6).
+    /// What a server's `connectResponse <fs_game>` loads before the stats go out (cod4-front-end.md
+    /// 6).
     pub(crate) fn in_dir(dir: &Path, fs_game: &str) -> Option<(ProfileStats, Stats)> {
         Self::at(dir.to_path_buf(), fs_game)
     }
@@ -147,8 +138,7 @@ impl ProfileStats {
         self.found
     }
 
-    /// `stats` as the session holds them now: written once they have
-    /// settled past a change, or at once with `now` (the disconnect). A
+    /// Written once `stats` have settled past a change, or at once with `now` (the disconnect). A
     /// failed write waits the settle time again before the next try.
     pub fn save(&mut self, stats: &Stats, now: bool) {
         if self.read_only || stats.0[4..] == self.saved.0[4..] || !self.dir.is_dir() {
@@ -194,8 +184,6 @@ impl ProfileStats {
 mod tests {
     use super::*;
 
-    /// A profile with no file joins on a fresh block; a change is written
-    /// once settled (or at the disconnect) and read back by the next run.
     #[test]
     fn a_profiles_stats_outlive_the_run() {
         let root = tempfile::tempdir().unwrap();
@@ -235,9 +223,7 @@ mod tests {
         }
     }
 
-    /// A file that is there but cannot be read (here a directory, as a
-    /// sharing violation would be) is left alone for the session, also once
-    /// it reads again.
+    /// A directory stands in for a sharing violation.
     #[test]
     fn stats_that_cannot_be_read_are_never_overwritten() {
         let root = tempfile::tempdir().unwrap();
@@ -257,8 +243,6 @@ mod tests {
         assert_eq!(std::fs::read(&file).unwrap(), b"rank 55");
     }
 
-    /// A write that fails is tried again only once the settle time has
-    /// passed again, not on every frame.
     #[test]
     fn a_failed_write_waits_the_settle_time() {
         let root = tempfile::tempdir().unwrap();
@@ -277,8 +261,7 @@ mod tests {
         assert_eq!(p.failures, 1);
     }
 
-    /// A mod's stats sit in the profile's `<fs_game>/`; an `fs_game` that
-    /// climbs out, is rooted or names a drive loads no file to write.
+    /// An `fs_game` that climbs out, is rooted or names a drive.
     #[test]
     fn a_server_fs_game_cannot_move_the_stats_file() {
         let root = tempfile::tempdir().unwrap();

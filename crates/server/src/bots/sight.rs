@@ -24,12 +24,9 @@ pub(crate) fn wreck_near(wrecks: &[[f32; 3]], p: [f32; 3]) -> Option<[f32; 3]> {
 const FRAG_SEEN_DEG: f32 = 60.0;
 const FRAG_HEARD: f32 = 150.0;
 
-/// Whether a bot whose eye is at `eye`, looking along `yaw` (degrees),
-/// notices someone else's live frag at `frag`: in a clear line (`clear`)
-/// and in front, or close enough to hear it land. Run from wherever it lay,
-/// no frag ever went off near a bot (0 kills of 718 throws over the
-/// `tdm` table's 16 matches); CoD 1 draws no grenade
-/// indicator.
+/// Whether a bot whose eye is at `eye`, looking along `yaw` (degrees), notices someone else's live
+/// frag at `frag`: in a clear line (`clear`) and in front, or close enough to hear it land. CoD1
+/// draws no grenade indicator.
 pub(crate) fn notices_frag(
     eye: glam::Vec3,
     yaw: f32,
@@ -40,10 +37,9 @@ pub(crate) fn notices_frag(
     let ahead = yaw_diff(to.y.atan2(to.x).to_degrees(), yaw).abs() < FRAG_SEEN_DEG;
     (ahead || to.length() < FRAG_HEARD) && clear(eye, frag)
 }
-/// How far a bot hears gunfire and a blast, units. The stock aliases carry
-/// `dist_max` 7800 for every rifle and gun `_fire` and 6000 for
-/// `grenade_explode_*` (`soundaliases/iw_sound.csv`), which covers most of a
-/// map; these keep the same ratio at a range that leaves bots roaming.
+/// How far a bot hears gunfire and a blast, units: about a quarter of the stock aliases' `dist_max`
+/// (7800 for a rifle's or gun's `_fire`, 6000 for `grenade_explode_*`,
+/// `soundaliases/iw_sound.csv`), which covers most of a map.
 pub(crate) const HEAR_GUNFIRE: f32 = 2000.0;
 pub(crate) const HEAR_BLAST: f32 = 1500.0;
 /// How far a bot hears a step and a sprinted one, units: the stock step
@@ -102,11 +98,9 @@ pub(crate) fn frag_near<'a>(
         .map(Into::into)
 }
 
-/// What the client in `slot` raised since `heard`'s last read of its event
-/// ring (`events` at `eventSequence` `seq`), in one scan against one
-/// cursor: whether it fired (a shot one of `fire`), and the step `step`
-/// names among the events, `Some(true)` if any was sprinted. The read is
-/// kept, so each event is heard once.
+/// What the client in `slot` raised since `heard`'s last read of its event ring (`events` at
+/// `eventSequence` `seq`): whether it fired (one of `fire`), and the step `step` names,
+/// `Some(true)` if any was sprinted. The read is kept, so each event is heard once.
 pub(crate) fn read_ring<E: PartialEq>(
     heard: &mut std::collections::HashMap<usize, i32>,
     slot: usize,
@@ -145,14 +139,9 @@ pub(crate) fn line_pass(line: ([f32; 3], [f32; 3]), chest: glam::Vec3) -> Option
     (t > 0.0 && t < 1.0).then_some(d)
 }
 
-/// The gunfire the client in `source` makes, chest high on its body at
-/// `origin` with its eye `view_height` over it, its line out along `view`
-/// (wire degrees) to [`SHOT_REACH`]. CoD2 and CoD4 hand the bots no
-/// round's end, so a line that passes within twice [`NEAR_MISS`] of one of
-/// `chests` is cut where `stop`, a shot trace's fraction, says the world
-/// stops a round, as CoD1's ends where its round stopped: a shot a wall
-/// takes is no near miss. Any other line goes untraced, as no near miss
-/// reads it.
+/// The gunfire of the client in `source`, chest high on its body, its line out along `view` (wire
+/// degrees). Within twice [`NEAR_MISS`] of one of `chests` the line is cut where `stop`, a shot
+/// trace's fraction, ends a round: one a wall takes is no near miss. Any other goes untraced.
 pub(crate) fn gunfire(
     source: usize,
     origin: [f32; 3],
@@ -220,11 +209,9 @@ pub(crate) fn step_error(slot: usize, tick: i32, level: f32) -> f32 {
     (2.0 * u - 1.0) * super::skill::by_level(&STEP_ERROR_DEG, level)
 }
 
-/// The step `listener`, its feet at `at` and its eye `eye_height` over
-/// them, hears among `steps` on `tick`: the nearest within its range
-/// scaled by `skill`'s hearing, made by a client not on its side
-/// (`teams`) and not itself, turned about the feet by [`step_error`] and
-/// set level at the eye. `steps` hold playing clients' steps only.
+/// The step `listener`, its feet at `at`, hears among the playing clients' `steps` on `tick`: the
+/// nearest within its range scaled by `skill`'s hearing, not its own side's (`teams`), turned about
+/// the feet by [`step_error`] and set level at the eye.
 pub(crate) fn heard_step(
     steps: &[Noise],
     listener: usize,
@@ -258,10 +245,9 @@ pub(crate) fn heard_step(
 /// came along.
 pub(crate) type HitFelt = (usize, i32, [f32; 3]);
 
-/// A bot's hit off its `damageEvent` latch (the event last read and the
-/// hit it gave): an `event` other than the last is a hit by `attacker`,
-/// the client last named with the time he hit, if that was under a second
-/// before `now`, along `dir` (zero for none).
+/// A bot's hit off its `damageEvent` `latch`: a new `event` is a hit by `attacker`, the client last
+/// named with the time he hit, if that was under a second before `now`, along `dir` (zero for
+/// none).
 pub(crate) fn feel_hit<E: PartialEq>(
     latch: &mut (E, Option<HitFelt>),
     event: E,
@@ -299,10 +285,8 @@ pub(crate) fn hurt_of(
 /// A lost enemy is remembered this far along its last velocity, seconds.
 const MEMORY_LEAD_S: f32 = 0.5;
 
-/// A tracked target in sight is kept over a new one unless the new one
-/// stands nearer than this share of its range: picked nearest-first every
-/// refresh, a bot between two enemies at like range swapped targets, and
-/// paid a fresh reaction and full aim error, at each swap.
+/// A tracked target in sight is kept over a new one unless the new one stands nearer than this
+/// share of its range: each swap costs a fresh reaction and full aim error.
 pub(crate) const RETARGET_RATIO: f32 = 0.6;
 
 /// Whether `at` lies inside the sight cone `fov` degrees across about the
@@ -322,11 +306,9 @@ fn view_forward(view: [f32; 3]) -> glam::Vec3 {
     )
 }
 
-/// A fight's switch to a newcomer ([`pick_enemy`]): the thinks the
-/// tracked target has been held, whether each candidate lies in the
-/// central view ([`eyes::CENTRAL_DEG`]), in the candidates' order, and the
-/// enemies in sight when the target was taken, a bit a slot
-/// ([`EnemyView::beside`]): those are never newcomers.
+/// A fight's switch to a newcomer ([`pick_enemy`]): the thinks the tracked target has been held,
+/// whether each candidate lies in the central view, in their order, and the enemies in sight when
+/// the target was taken ([`EnemyView::beside`]), never newcomers.
 #[derive(Clone, Copy)]
 pub(crate) struct Switch<'a> {
     pub held: u32,
@@ -339,15 +321,9 @@ fn slot_bit(slot: usize) -> u64 {
     1u64.checked_shl(slot as u32).unwrap_or(0)
 }
 
-/// The enemy a bot fights from `order`, the candidates' (squared range,
-/// slot) nearest first; `sighted(i)` traces the `i`th and gives its view
-/// when the eye line reaches it. The `attacker` of a fresh hit in sight
-/// comes first, then, while a `tracked` target is in sight, a new one
-/// nearer than [`RETARGET_RATIO`] of its range. With `switch`, that
-/// target, held [`eyes::SWITCH_HOLD_TICKS`], gives way next to the
-/// nearest newcomer (an enemy not in sight when it was taken) in the
-/// central view inside [`eyes::SWITCH_RATIO`] of its range. Then the
-/// tracked one, then the nearest.
+/// The enemy a bot fights from `order`, (squared range, slot) nearest first, of those `sighted`:
+/// the `attacker`; one under [`RETARGET_RATIO`] of the `tracked` target's range; with `switch`, a
+/// newcomer in the central view under [`eyes::SWITCH_RATIO`] of it; the tracked one; the nearest.
 pub(crate) fn pick_enemy(
     order: &[(f32, usize)],
     attacker: Option<usize>,
@@ -390,19 +366,15 @@ pub(crate) fn pick_enemy(
         .or(held.map(|(_, e)| e))
 }
 
-/// The point a bot aims at on a body standing at `origin` with its eye
-/// `eye_height` over it: two thirds of the way up to the eye, 40 on a
-/// standing body, 26.7 crouched, 7.3 prone, so a crouched or prone enemy
-/// is not shot over.
+/// The point a bot aims at on a body at `origin` with its eye `eye_height` over it: two thirds of
+/// the way up to the eye, 40 standing, 26.7 crouched, 7.3 prone.
 pub(crate) fn chest(origin: [f32; 3], eye_height: f32) -> [f32; 3] {
     [origin[0], origin[1], origin[2] + eye_height * (2.0 / 3.0)]
 }
 
-/// Where a bot aims at an enemy whose chest is `chest` and eye `eye`, given
-/// whether the line from its own eye reaches a point: the chest, or over a
-/// wall that covers the chest but not the eye, the head; `None` when the
-/// line reaches neither. Aimed at a chest behind cover, every round goes
-/// into the cover.
+/// Where a bot aims at an enemy whose chest is `chest` and eye `eye`, by whether the line from its
+/// own eye reaches a point: the chest, or over a wall that covers the chest but not the eye, the
+/// head; `None` when the line reaches neither.
 pub(crate) fn aim_point(
     chest: [f32; 3],
     eye: [f32; 3],
@@ -468,11 +440,9 @@ pub(crate) struct Eyes {
 const EYES_SALT: u32 = 0x6579_6500;
 
 impl Eyes {
-    /// The eyes of `bot` in `slot` at `now`, its body moving at `velocity`
-    /// (units/s): with awareness on and [`Bot::eyes`]' spotting or switch
-    /// part, else none, and every enemy in the cone is spotted.
-    /// Awareness, because only an aware bot names its target as tracked
-    /// ([`tracked_and_fov`]): an unaware one would roll for its own target.
+    /// The eyes of `bot` in `slot` at `now`, its body moving at `velocity` (units/s); `None` spots
+    /// every enemy in the cone. Aware bots only: an unaware one names no target as tracked
+    /// ([`tracked_and_fov`]) and would roll for its own.
     pub(crate) fn of(bot: Option<&Bot>, slot: usize, now: i32, velocity: [f32; 3]) -> Option<Eyes> {
         use eyes::Part;
         let on = |b: &&Bot| b.aware && (b.sees(Part::Spot) || b.sees(Part::Switch));
@@ -528,10 +498,9 @@ pub(crate) fn same_team(a: Option<i32>, b: Option<i32>) -> bool {
     a.is_some_and(|a| (a == TEAM_AXIS || a == TEAM_ALLIES) && Some(a) == b)
 }
 
-/// An enemy in range and in the cone (or known) as [`sight_enemy`] lines
-/// them up: its squared range, its eye, its chest's degrees off the view
-/// (0 with the looker's eyes off), its view aimed at the chest, and how
-/// the looker's eyes took it (none when they skip it).
+/// An enemy in range and in the cone (or known) as [`sight_enemy`] lines them up: its squared
+/// range, its eye, its chest's degrees off the view (0 with the looker's eyes off), its view aimed
+/// at the chest, and how the looker's eyes took it.
 struct InView {
     range_sq: f32,
     eye: glam::Vec3,
@@ -540,17 +509,9 @@ struct InView {
     eyes: Option<eyes::Candidate>,
 }
 
-/// The enemy in sight `me` fights of `foes` ([`pick_enemy`]): those within
-/// [`SHOOT_RANGE`], the tracked one and the attacker wherever they stand
-/// and the rest inside the sight cone, nearest first and by slot on a tie,
-/// each aimed at where `clear` says the eye line reaches ([`aim_point`]).
-/// With `me.eyes` spotting, one of the rest is a candidate only when spotted on this
-/// refresh ([`eyes::spot`], before its trace), and the one picked carries
-/// its reaction stretch ([`eyes::slow`]); a 360-degree view skips both.
-/// With `me.eyes` holding a target ([`Eyes::held`]), the fight may switch
-/// to a newcomer in the central view ([`Switch`]). With the switch on, a
-/// new target carries the other enemies in sight as it is picked
-/// ([`EnemyView::beside`]), each traced once more.
+/// The enemy in sight `me` fights of `foes` ([`pick_enemy`]): those within [`SHOOT_RANGE`] inside
+/// the cone, the tracked one and the attacker wherever they stand, each aimed at where `clear`
+/// reaches ([`aim_point`]). With `me.eyes` a new one must be spotted first.
 pub(crate) fn sight_enemy(
     me: &Looker,
     foes: impl IntoIterator<Item = Seen>,
@@ -654,11 +615,9 @@ const SIDESTEP_HOLD_MS: i32 = 3000;
 /// is still blocked from there.
 const SIDESTEP_REACHED: f32 = 16.0;
 
-/// The sidestep a bot at `at` keeps walking to: `held`, the spot and the
-/// sv_time it was picked, while it is not yet reached, not
-/// [`SIDESTEP_HOLD_MS`] old and `clear` still passes it. Picked afresh
-/// every tick, the nearest spot moves with the body and a moving
-/// teammate's line, and the bot jitters between spots.
+/// The sidestep a bot at `at` keeps walking to: `held`, the spot and the sv_time it was picked,
+/// while not reached, not [`SIDESTEP_HOLD_MS`] old and `clear` still passes it. Picked afresh every
+/// tick, the bot jitters between spots.
 pub(crate) fn held_sidestep(
     held: Option<([f32; 3], i32)>,
     now_ms: i32,
@@ -691,10 +650,9 @@ pub(crate) fn friend_in_line(
         .any(|(lo, hi)| crate::game::combat::ray_box(eye, target, *lo - m, *hi + m).is_some())
 }
 
-/// Whether any of `friends` (origins) stands within `radius` of a shell's
-/// path from `from` to `to`: wherever along it the shell bursts, its splash
-/// reaches him. `G_RadiusDamage` measures a client from the blast to his
-/// origin (combat doc 14.1).
+/// Whether any of `friends` (origins) stands within `radius` of a shell's path from `from` to `to`:
+/// wherever along it the shell bursts, its splash reaches him. `G_RadiusDamage` measures a client
+/// from the blast to his origin (combat doc 14.1).
 pub(crate) fn friend_in_splash(
     from: glam::Vec3,
     to: glam::Vec3,
@@ -712,12 +670,9 @@ pub(crate) fn friend_in_splash(
     })
 }
 
-/// The gunfire or blast `listener` hears loudest from `at`: the one nearest
-/// relative to its range scaled by `hearing` ([`Skill::hearing`]), first
-/// in recorded order on a tie. A step is never one. Teammates' fights count
-/// too: a friend shooting means an enemy close to him. The server leaves
-/// out those its teammates nearer the noise answer instead
-/// (`team::answers`).
+/// The gunfire or blast `listener` hears loudest from `at`: the nearest relative to its range
+/// scaled by `hearing` ([`Skill::hearing`]), the first on a tie; never a step. Teammates' fights
+/// count too: a friend shooting means an enemy close to him.
 pub(crate) fn loudest(
     noises: &[Noise],
     listener: usize,
@@ -750,9 +705,7 @@ pub(super) struct Recall {
     pub(super) look: Option<u32>,
 }
 
-/// The ticks a walk's look at one remembered or heard spot lasts, least
-/// and most (2 to 4 s). Held for the whole memory, the view rested on a
-/// spot through walls for up to 15 s.
+/// The ticks a walk's look at one remembered or heard spot lasts, least and most (2 to 4 s).
 pub(super) const RECALL_LOOK_TICKS: (u32, u32) = (40, 80);
 
 /// A walker's look round at a heard fight it does not go to
@@ -800,9 +753,7 @@ impl Bot {
                 }))
     }
 
-    /// Gives up a heard fight the bot gets nowhere toward
-    /// ([`HEADWAY_TICKS`]). Held for as long as it shoots, it kept a bot
-    /// pressed against a step on mp_ship at (5201, 4, 414) for 17 s.
+    /// Gives up a heard fight the bot gets nowhere toward ([`HEADWAY_TICKS`]).
     pub(super) fn track_headway(&mut self, view: &BotView) {
         let Some(r) = (self.recall).filter(|r| !r.seen && self.goal(view) == Goal::To(r.at)) else {
             self.headway = None;
@@ -822,14 +773,9 @@ impl Bot {
         }
     }
 
-    /// A noise at `at` from a fight that does not take the heard spot
-    /// `held`: nearer the bot than that, or behind it on the way there, it
-    /// draws the walk's look for [`GLANCE_TICKS`]. With the look left on the
-    /// way, bots died to shots from behind a sixth more often. Within
-    /// [`SAME_FIGHT`] of the spot the bot stands between the two: there the
-    /// look goes to whichever shot last, at once ([`Bot::remember`] ends it
-    /// at the held fight's next shot). Held to its glance there, it was shot
-    /// from the fight it walked to instead.
+    /// A noise at `at` from another fight than the held spot `held`, nearer the bot than it or
+    /// behind it: it draws the walk's look for [`GLANCE_TICKS`]. Within [`SAME_FIGHT`] of the held
+    /// spot the bot stands between the two, and the look goes to whichever shot last, at once.
     fn glance_at(&mut self, at: [f32; 3], held: [f32; 3], view: &BotView) {
         let o = view.origin;
         let behind = (at[0] - o[0]) * (held[0] - o[0]) + (at[1] - o[1]) * (held[1] - o[1]) < 0.0;
@@ -867,14 +813,9 @@ impl Bot {
             .map(|g| g.at)
     }
 
-    /// Gives up a remembered or heard spot the bot cannot close on: its
-    /// follower walked out the plan to it ([`Bot::walked_to`]) and the body
-    /// came no [`super::SHORT_GAIN`] nearer in [`super::SHORT_TICKS`]. The
-    /// spot is passed over for [`super::SHUN_TICKS`], a noise heard there
-    /// again included. A tank's shells struck a wall 272 units over the
-    /// floor of mp_cassino's (2950, -2892), the plan to each blast ended on
-    /// that floor, and a bot pressed the wall under it for 12 s, every shell
-    /// renewing the spot.
+    /// Gives up a remembered or heard spot the follower walked out its plan to ([`Bot::walked_to`])
+    /// where the body came no [`super::SHORT_GAIN`] nearer in [`super::SHORT_TICKS`]. It is passed
+    /// over for [`super::SHUN_TICKS`], a noise heard there again included.
     pub(super) fn track_recall(&mut self, view: &BotView) {
         let spot = self.recall.map(|r| r.at).or(view.noise);
         let Some(p) = spot.filter(|p| self.walked_to == Some(*p)) else {
@@ -895,12 +836,9 @@ impl Bot {
         }
     }
 
-    /// A driver whose route ran out on its goal, or found none from a node
-    /// on it, is as near as the hull goes: a remembered or heard spot that
-    /// goal looks at counts as looked at, and is passed over as one the
-    /// walk gave up on ([`Bot::track_recall`]). Kept, the hull sat idle
-    /// 80 to 180 units off it, out of [`arrived`]'s reach, until a roam's
-    /// swap reset the idle wait.
+    /// A driver whose route ran out on its goal, or found none from a node on it, is as near as the
+    /// hull goes: a remembered or heard spot that goal looks at counts as looked at, and is passed
+    /// over ([`Bot::track_recall`]).
     pub(super) fn hull_at_recall(&mut self, view: &BotView) {
         if let Goal::To(p) = self.goal(view)
             && self.recall_goal(view) == Some(p)
@@ -911,15 +849,9 @@ impl Bot {
         }
     }
 
-    /// Keeps [`Bot::recall`] current: a visible enemy is remembered where it
-    /// is headed; out of sight the memory runs down and is dropped on
-    /// arrival or inside a burning hull's reach; a noise replaces anything
-    /// but a seen enemy's spot or a heard one it does not retune
-    /// ([`Bot::retunes`]), which draws a glance ([`Bot::glance_at`]), and
-    /// one inside a hull's reach is not kept.
-    /// Kept, a hull's first blast was a point goal the hull's reach holds
-    /// the bot short of ([`Bot::goal`]) for the noise's whole memory, 9 s
-    /// on mp_cassino at (4377, -1450, 144).
+    /// Keeps [`Bot::recall`] current: a visible enemy where it is headed; out of sight it runs down
+    /// and drops on arrival. A noise replaces a heard spot it retunes ([`Bot::retunes`]), else
+    /// draws a glance. None is kept inside a burning hull's reach, short of which the bot is held.
     pub(super) fn remember(&mut self, view: &BotView) {
         if let Some(e) = view.enemy {
             #[cfg(any(test, feature = "testing"))]
@@ -967,9 +899,8 @@ impl Bot {
                 self.glance_at(at, r.at, view);
                 return;
             }
-            // Its own fight's shots renew a spot this near, and turn the
-            // look, but do not move it: two men 361 apart, one on either
-            // side, sent a bot to and fro on mp_toujane's ledge for 7 s.
+            // Its own fight's shots renew a spot this near and turn the look, but do not move it:
+            // two men either side of the bot would send it to and fro.
             let near = |a, b| dist_sq(a, b) < SAME_FIGHT * SAME_FIGHT;
             if near(at, r.at) && near(view.origin, r.at) {
                 to = r.at;
@@ -985,15 +916,9 @@ impl Bot {
         });
     }
 
-    /// Whether a noise at `at` takes the place of the heard spot `r`: one
-    /// from the same fight, one well nearer the bot ([`RETARGET_RATIO`], as
-    /// a new enemy must be), one from the side a hit just came from, or any
-    /// once `r` has gone [`QUIET_TICKS`] without a noise of its own fight.
-    /// Kept to the newest, two fights shooting in turns flipped the goal: a
-    /// bot's at a ledge on mp_toujane 40 times in 12 s, a climber's on the
-    /// rungs, and a tank driver's every tick or two on mp_cassino. Freed by
-    /// a hit for any noise, a bot shot from behind turned back to the fight
-    /// ahead at each of its shots.
+    /// Whether a noise at `at` replaces the heard spot `r`: the same fight, one well nearer the bot
+    /// ([`RETARGET_RATIO`]), one from the side of a fresh hit, or any once `r` went [`QUIET_TICKS`]
+    /// without its own. Else two fights shooting in turns flip the goal.
     fn retunes(&self, r: Recall, at: [f32; 3], view: &BotView) -> bool {
         self.skill.noise_ticks.saturating_sub(r.ticks) >= QUIET_TICKS
             || dist_sq(at, r.at) < SAME_FIGHT * SAME_FIGHT
@@ -1014,10 +939,8 @@ fn hit_from(view: &BotView, at: [f32; 3]) -> bool {
     })
 }
 
-/// Ticks a heard spot holds against another fight's noise after its own was
-/// last the noise the bot was given ([`loudest`], one a tick), 2 s. A fight
-/// that goes on under a louder one, or that two nearer teammates answer,
-/// runs them out too.
+/// Ticks a heard spot holds against another fight's noise after its own was last the noise the bot
+/// was given ([`loudest`], one a tick), 2 s.
 const QUIET_TICKS: u32 = 40;
 
 /// Noises this near a heard spot are its fight: they move the spot.
@@ -1050,8 +973,7 @@ mod tests {
         (bot, v)
     }
 
-    /// The walk's look at a lost enemy's spot aims at his eye there, level
-    /// with the bot's own, not 2 degrees down at the chest.
+    /// Level with the bot's own, not 2 degrees down at the chest.
     #[test]
     fn the_recall_look_aims_at_the_eye() {
         let (mut bot, v) = ran_on();
@@ -1063,8 +985,7 @@ mod tests {
         assert_ne!(cmd.right, 0, "the keys keep the path");
     }
 
-    /// The look at the spot lasts its draw of 40 to 80 ticks; the memory,
-    /// 100 at level 1, outlives it.
+    /// 40 to 80 ticks; the memory is 100 at level 1.
     #[test]
     fn the_recall_look_ends_after_its_draw() {
         for seed in 1..=10u64 {
@@ -1105,8 +1026,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Roam, "never forgotten");
     }
 
-    /// A wary bot heads for the server's vantage over the spot, and gives
-    /// the spot up before its memory of it runs out.
+    /// It gives the spot up before its memory of it runs out.
     #[test]
     fn a_wary_bot_hunts_from_the_vantage_and_gives_up_sooner() {
         let (mut bot, mut v) = lost([500.0, 0.0, 104.0], [0.0; 3]);
@@ -1126,9 +1046,8 @@ mod tests {
         assert!(bot.recall.is_some(), "the spot is still remembered");
     }
 
-    /// A driver who lost a seen enemy drives for the enemy's spot, not a
-    /// vantage 160 to 480 off it: the route swung between the two each time
-    /// the enemy came back in sight.
+    /// A vantage lies 160 to 480 off, and the route would swing each time the enemy came back in
+    /// sight.
     #[test]
     fn a_driver_hunts_the_spot_itself_not_a_vantage() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1181,11 +1100,8 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([0.0, 900.0, 104.0]));
     }
 
-    /// Two fights' shots taking turns do not flip the heard spot, on foot,
-    /// on the rungs or at the wheel: a bot between two on mp_toujane turned
-    /// round at a ledge 40 times in 12 s. The held fight's own shots move
-    /// the spot, one well nearer takes it, and any other only once the held
-    /// one is quiet.
+    /// On foot, on the rungs or at the wheel. The held fight's own shots move the spot, one well
+    /// nearer takes it, and any other only once the held one is quiet.
     #[test]
     fn a_heard_fight_holds_against_another_ones_shots() {
         let on_foot = view();
@@ -1224,10 +1140,8 @@ mod tests {
         }
     }
 
-    /// Shot from behind on its way to a held fight 1000 ahead, by a man 650
-    /// off whom it does not see, a bot turns back for his shots and keeps to
-    /// them, though the fight ahead goes on and he is not under 0.6 of its
-    /// distance. Unhurt, it keeps to the fight ahead.
+    /// The man behind, 650 off, is not seen and not under 0.6 of the held fight's 1000. Unhurt, it
+    /// keeps to the fight ahead.
     #[test]
     fn a_hit_from_behind_frees_a_held_heard_spot() {
         let (ahead, behind) = ([1000.0, 0.0, 104.0], [-650.0, 0.0, 104.0]);
@@ -1256,9 +1170,7 @@ mod tests {
         }
     }
 
-    /// Held to a fight 1000 ahead, a walker looks round at another one
-    /// behind it for a second or two, its keys on the path and its goal the
-    /// fight ahead, and back to the path. A farther one ahead gets no look.
+    /// Its keys stay on the path and its goal the fight ahead. A farther one ahead gets no look.
     #[test]
     fn a_walker_glances_at_a_fight_behind_and_walks_on() {
         let ahead = [1000.0, 0.0, 124.0];
@@ -1298,8 +1210,6 @@ mod tests {
         }
     }
 
-    /// A bot that looks back at a noise sees an enemy to its side and loses
-    /// him: the look goes to where he was, not on to the noise.
     #[test]
     fn a_seen_enemy_ends_a_glance() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1338,8 +1248,7 @@ mod tests {
         assert!(yaw_diff(v.view[1], 60.0).abs() < 1.0, "{}", v.view[1]);
     }
 
-    /// No look back on a jump or a run off an edge: its turned keys break
-    /// the edge the walk proved.
+    /// Its turned keys would break the edge the walk proved.
     #[test]
     fn a_glance_waits_out_a_jump_edge() {
         for (jump, run_off) in [(false, false), (true, false), (false, true)] {
@@ -1365,7 +1274,6 @@ mod tests {
         }
     }
 
-    /// A fight given up is heard again from the man in it who hits the bot.
     #[test]
     fn a_hit_from_a_given_up_fight_is_heard() {
         let mut bot = Bot::new("allies", false, 1);
@@ -1384,9 +1292,7 @@ mod tests {
         assert_eq!(bot.recall.map(|r| r.at), Some(fight));
     }
 
-    /// Near its heard spot a bot stands between that fight and one behind
-    /// it: the view goes to whichever shot last, at once each time, the
-    /// goal unmoved.
+    /// At once each time, the goal unmoved.
     #[test]
     fn near_its_heard_spot_the_look_goes_to_the_last_shot() {
         let (ahead, behind) = ([300.0, 0.0, 124.0], [-500.0, 0.0, 124.0]);
@@ -1414,10 +1320,7 @@ mod tests {
         }
     }
 
-    /// Within 400 of its spot a bot keeps to it while the fight shoots on
-    /// from either side of it: past it, the shots on its other side turned a
-    /// bot round and round on mp_toujane's ledge. Farther off the spot moves
-    /// with the fight.
+    /// Within 400 of it. Farther off the spot moves with the fight.
     #[test]
     fn a_near_heard_spot_stays_while_its_fight_moves() {
         let mut bot = Bot::new("allies", false, 1);
@@ -1441,10 +1344,7 @@ mod tests {
         assert_eq!(bot.recall.unwrap().ticks, bot.skill.noise_ticks, "renewed");
     }
 
-    /// A heard fight the bot gets nowhere toward is given up, though its
-    /// shots move the spot all the while, and passed over for 10 s; another
-    /// fight is not. On mp_ship a bot pressed a step at (5201, 4, 414) for
-    /// 17 s with its heard spot held.
+    /// Though its shots move the spot all the while; another fight is not.
     #[test]
     fn a_heard_fight_without_headway_is_given_up() {
         let mut bot = Bot::new("allies", false, 1);
@@ -1468,8 +1368,6 @@ mod tests {
         panic!("never given up, or never heard again: {quit:?}");
     }
 
-    /// A bot held to a heard fight still turns on an enemy it sees, and
-    /// goes after him, not the noise, once he is lost.
     #[test]
     fn a_held_heard_spot_gives_way_to_a_seen_enemy() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1493,10 +1391,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To(foe));
     }
 
-    /// A heard spot whose plan the follower
-    /// walked out, the body coming no nearer it, is given up after
-    /// `SHORT_TICKS`, and the same noise heard again does not bring it
-    /// back. One still walking its plan keeps it.
+    /// The same noise heard again does not bring it back. One still walking its plan keeps it.
     #[test]
     fn a_heard_spot_no_body_reaches_is_given_up() {
         let mut bot = Bot::new("allies", false, 1);
@@ -1551,8 +1446,6 @@ mod tests {
         assert_eq!(heard(&[near_blast, far_shot]), Some(far_shot.at));
     }
 
-    /// A sidestep is held until reached, blocked or stale, so a teammate
-    /// moving across the line does not swing the bot between spots.
     #[test]
     fn a_sidestep_is_held_until_reached_or_blocked() {
         let spot = [64.0, 0.0, 0.0];
@@ -1670,8 +1563,7 @@ mod tests {
         assert_eq!(pick.map(|e| e.slot), Some(1), "unseen, it gives way");
     }
 
-    /// A central newcomer at 1.4 times the held target's range does not take
-    /// the fight from an enemy off the central view at 0.3 times it.
+    /// At 1.4 times the held target's range, against 0.3 times it.
     #[test]
     fn a_much_nearer_enemy_beats_a_farther_central_newcomer() {
         let order = [
@@ -1690,8 +1582,7 @@ mod tests {
         assert_eq!(pick.map(|e| e.slot), Some(1));
     }
 
-    /// The tracked slot 1 and slot 2 trade the nearer place by 5% each
-    /// think: the target changes at most once a hold.
+    /// The two trade the nearer place by 5% each think: at most one change a hold.
     #[test]
     fn two_like_targets_do_not_flip_each_refresh() {
         let (mut tracked, mut since) = (1, 0);
@@ -1722,8 +1613,6 @@ mod tests {
         );
     }
 
-    /// With the switch off a target is kept unless the new one stands
-    /// under [`RETARGET_RATIO`] of its range.
     #[test]
     fn switch_off_is_todays_pick() {
         for share in [0.3, 0.5, 0.59, 0.61, 0.8, 1.2, 2.0] {
@@ -1747,10 +1636,9 @@ mod tests {
         }
     }
 
-    /// The slot an eyes-on bot at the origin facing +x fights on each of
-    /// `thinks` thinks, `foes(t)` in view on think `t`, with a sight
-    /// refresh a think as the server runs it: `sight_enemy`, then `track`.
-    /// Spotting is off, so every enemy in the cone is in sight.
+    /// The slot an eyes-on bot at the origin facing +x fights on each of `thinks` thinks, `foes(t)`
+    /// in view on think `t`, a sight refresh a think. Spotting is off, so every enemy in the cone
+    /// is in sight.
     fn fight_picks(thinks: u32, foes: impl Fn(u32) -> Vec<Seen>) -> Vec<Option<usize>> {
         let mut bot = Bot {
             eyes: true,
@@ -1781,9 +1669,7 @@ mod tests {
             .collect()
     }
 
-    /// Two enemies in the central view from the start, trading the nearer
-    /// place by 5% each think: neither is a newcomer, the fight stays on
-    /// the first one taken.
+    /// Trading the nearer place by 5% each think: neither is a newcomer.
     #[test]
     fn two_like_enemies_seen_together_never_trade_the_fight() {
         let picks = fight_picks(200, |t| {
@@ -1798,9 +1684,7 @@ mod tests {
         assert!(picks.iter().all(|p| *p == picks[0]), "{picks:?}");
     }
 
-    /// One walking into the central view after the target is taken takes
-    /// the fight once the hold runs out; the old target, in sight when it
-    /// was taken, never takes it back.
+    /// The old target, in sight when it was taken, never takes it back.
     #[test]
     fn a_newcomer_takes_the_fight_once() {
         let picks = fight_picks(120, |t| {
@@ -1817,8 +1701,7 @@ mod tests {
         assert!(picks[first..].iter().all(|p| *p == Some(2)), "{picks:?}");
     }
 
-    /// Each central newcomer in the switch's reach is traced once: the
-    /// switch skips the ones the retarget before it found out of sight.
+    /// The switch skips the ones the retarget before it found out of sight.
     #[test]
     fn a_switch_traces_each_newcomer_once() {
         let order = [
@@ -1842,8 +1725,7 @@ mod tests {
         assert_eq!(*traced.borrow(), [2, 1, 3]);
     }
 
-    /// Out of range or behind is not seen unless it just hit the bot; two
-    /// at one range go by slot, whatever order the game lists them in.
+    /// Out of range or behind it is seen only once it just hit the bot.
     #[test]
     fn the_sight_pick_takes_the_nearest_in_the_cone_by_slot_on_a_tie() {
         let seen = |slot, x: f32, y: f32| Seen {
@@ -1880,8 +1762,7 @@ mod tests {
         );
     }
 
-    /// A shot is heard once, off the events past the last read; a ring
-    /// that ran more than 4 past it is read from its oldest.
+    /// A ring that ran more than 4 past the last read is read from its oldest.
     #[test]
     fn gunfire_is_heard_once_off_the_ring_past_the_last_read() {
         let mut heard = std::collections::HashMap::new();
@@ -1898,9 +1779,7 @@ mod tests {
         assert!(fired(&mut heard, 20, &[8, 0, 0, 0]));
     }
 
-    /// Three steps and a shot in one tick's ring: one scan hears the shot
-    /// and the steps, the second read neither. A sprinted step among them
-    /// makes the step a sprint.
+    /// A sprinted step among them makes the step a sprint.
     #[test]
     fn a_tick_with_fire_and_steps_reads_both_once() {
         use vcod_cod2::pmove::{ev, weapon::ev as wev};
@@ -1951,10 +1830,8 @@ mod tests {
         assert!(steps_heard(&[step([100.0, 0.0, 0.0], 4, false)], 1).is_some());
     }
 
-    /// Its own step is never heard. A spectator's or a dead body's never
-    /// reaches the list: the driver keeps only playing clients' steps
-    /// (`driver::pass`), so a step from one with no side is an enemy's in
-    /// `dm`.
+    /// A spectator's or a dead body's never reaches the list (`driver::pass`), so a step from one
+    /// with no side is an enemy's in `dm`.
     #[test]
     fn own_and_spectator_steps_are_not_heard() {
         assert_eq!(steps_heard(&[step([10.0, 0.0, 0.0], 1, true)], 1), None);
@@ -1970,8 +1847,7 @@ mod tests {
         assert!((glam::Vec2::new(p[0], p[1]).length() - 200.0).abs() < 0.01);
     }
 
-    /// Level 0 hears a step to 225 (300 at 0.75), a sprinted one to 337.5;
-    /// gunfire and blasts are no steps.
+    /// Level 0 hears a step to 225 (300 at 0.75), a sprinted one to 337.5.
     #[test]
     fn a_step_beyond_hearing_is_not_heard() {
         assert_eq!(steps_heard(&[step([240.0, 0.0, 0.0], 4, false)], 0), None);
@@ -1981,9 +1857,7 @@ mod tests {
         assert_eq!(steps_heard(&[blast(4, [100.0, 0.0, 0.0])], 1), None);
     }
 
-    /// The point heard is level at the eye, the step's distance off along a
-    /// bearing that errs by skill: about 30 degrees either way at level 0,
-    /// 6 at level 3, between them at a decimal level.
+    /// About 30 degrees either way at level 0, 6 at level 3, between them at a decimal level.
     #[test]
     fn the_heard_bearing_errs_by_skill() {
         let spread = |level: f32| {
@@ -2008,8 +1882,6 @@ mod tests {
         assert!((glam::Vec2::new(p[0], p[1]).length() - 200.0).abs() < 0.01);
     }
 
-    /// A step is never the noise a bot goes to, a team answer or a shot's
-    /// line, whatever its range.
     #[test]
     fn a_step_is_never_view_noise_a_goal_or_an_answer() {
         let s = step([100.0, 0.0, 0.0], 4, true);
@@ -2024,8 +1896,7 @@ mod tests {
         assert!(bot.recall_goal(&v).is_none() && bot.recall.is_none());
     }
 
-    /// A new `damageEvent` is a hit by the attacker named under a second
-    /// before; the same event read again keeps the hit until `HURT_MS`.
+    /// The attacker counts when named under a second before.
     #[test]
     fn a_hit_is_felt_off_a_new_damage_event_for_hurt_ms() {
         let dir = || Some(glam::Vec3::X);
@@ -2058,8 +1929,7 @@ mod tests {
         assert!(!in_sight_cone(eye, [80.0, 0.0, 0.0], ahead, 120.0));
     }
 
-    /// A wall 50 high between a level bot and a standing enemy covers the
-    /// chest (40) but not the eye (60): the bot aims at the head.
+    /// The wall covers the chest (40) but not the eye (60).
     #[test]
     fn a_chest_behind_cover_is_aimed_over() {
         let (chest, eye) = ([500.0, 0.0, 40.0], [500.0, 0.0, 60.0]);
@@ -2069,8 +1939,6 @@ mod tests {
         assert_eq!(aim_point(chest, eye, |_| false), None);
     }
 
-    /// Another's frag is noticed in front in a clear line, or close by;
-    /// one behind or out of the line goes unnoticed.
     #[test]
     fn a_frag_is_noticed_in_front_or_close() {
         let eye = glam::Vec3::new(0.0, 0.0, 60.0);
@@ -2087,8 +1955,7 @@ mod tests {
         );
     }
 
-    /// With `roll` off a moving looker's eyes read still: a far target
-    /// ahead is spotted at once, where with it on the chance applies.
+    /// With `roll` off a far target ahead is spotted at once; with it on the chance applies.
     #[test]
     fn roll_off_eyes_read_no_pace() {
         let ahead = eyes::Candidate {
@@ -2143,9 +2010,7 @@ mod tests {
         }
     }
 
-    /// A bot runs from a frag it noticed until that one has gone off, from
-    /// where it last saw it: it never learns where one rolls out of sight,
-    /// nor of one it did not notice.
+    /// It never learns where one rolls out of sight, nor of one it did not notice.
     #[test]
     fn a_noticed_frag_is_remembered_where_it_was_last_seen() {
         let (mut bot, mut v) = (Bot::new("allies", true, 1), view());
@@ -2168,9 +2033,8 @@ mod tests {
         assert!(!matches!(goal, Goal::Clear(_)), "gone off: {goal:?}");
     }
 
-    /// The memory of a frag ends out of the bot's reach, with its life and
-    /// out of the play, and holds the nearest few. Its own it knew of as it
-    /// threw it, and that one's roll no better than another's.
+    /// Out of the bot's reach, with its life and out of the play. Its own it knew of as it threw
+    /// it, and that one's roll no better than another's.
     #[test]
     fn a_remembered_frag_is_forgotten() {
         let (mut bot, mut v) = (Bot::new("allies", true, 1), view());
@@ -2212,9 +2076,7 @@ mod tests {
         assert_eq!(bot.frags(), [own(900.0)]);
     }
 
-    /// A shell's path 1000 east with a 200 splash (`t34_turret_mp`)
-    /// reaches a teammate whose origin stands inside it along the way or
-    /// round its end, above as beside, and none at the radius or past it.
+    /// A 200 splash (`t34_turret_mp`), above as beside, and none at the radius.
     #[test]
     fn a_teammate_within_the_splash_of_the_shell_path_is_in_it() {
         use glam::Vec3;

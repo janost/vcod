@@ -7,11 +7,9 @@ use super::*;
 /// `CsRange::Menu`'s 32 slots.
 const MAX_MENUS: i64 = 31;
 
-/// UO's `Cmd_FlameDamageClient_f` (game.mp.uo 0x4ee2c) on `fdc`'s
-/// arguments: exactly one, read into a 4-byte buffer (so its first three
-/// characters) and `atoi`'d, then kept when it lies in `0..=maxclients`
-/// (`level+0x1e4`, `g_maxclients`). A bad one leaves the last report alone
-/// (coduo-diff.md 21).
+/// UO's `Cmd_FlameDamageClient_f` (0x4ee2c) on `fdc`'s one argument: `atoi` of
+/// its first three characters (a 4-byte buffer), kept in `0..=maxclients`. A
+/// bad one leaves the last report alone (coduo-diff.md 21).
 fn fdc_inflictor(args: &str, max_clients: usize) -> Option<u32> {
     let mut words = args.split_whitespace();
     let (Some(word), None) = (words.next(), words.next()) else {
@@ -23,16 +21,9 @@ fn fdc_inflictor(args: &str, max_clients: usize) -> Option<u32> {
         .filter(|&n| n as usize <= max_clients)
 }
 
-/// `Cmd_MenuResponse_f` (0x486d8) on `mr <serverId> <menuIndex> <response>`,
-/// tokenized as `Cmd_TokenizeString` does (quotes group). The menu and the
-/// response the `menuresponse` notify carries, or `None` for a stale
-/// serverId, the one shape retail drops (gsc language doc 6):
-///
-/// - any argument count but four is the menu `""` and the response `"bad"`,
-///   which is what a client's `mr <index> noop` and `mr <index> bad` reach;
-/// - an index `strtol` reads past 31 (unsigned, so a negative one too) names
-///   the menu by its own text;
-/// - otherwise the menu is the slot's configstring, empty if unset.
+/// `Cmd_MenuResponse_f` (0x486d8) on `mr <serverId> <menuIndex> <response>`: the notify's menu and
+/// response, `None` for a stale serverId (gsc language doc 6). Any other argument count is menu
+/// `""` and response `"bad"`; an index past 31 names the menu by its own text.
 pub(crate) fn parse_menu_response(cmd: &str, server_id: i32) -> Option<(MenuRef, String)> {
     let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod1, cmd);
     let [_, sid, index, response] = args.as_slice() else {
@@ -66,11 +57,9 @@ fn strtol(s: &str) -> i64 {
 }
 
 impl Server {
-    /// The netchan half of `SV_PacketEvent`, then `SV_ExecuteClientMessage`.
-    /// The slot changes only once the message has passed every check the
-    /// plain header and the op stream allow (`Client::accept`), so a packet
-    /// forged with the client's ip and qport cannot stall it behind a huge
-    /// sequence, redirect its replies or keep a dead slot alive.
+    /// The netchan half of `SV_PacketEvent`, then `SV_ExecuteClientMessage`. The slot
+    /// changes only once the message has passed every check (`Client::accept`): a forged
+    /// packet cannot stall it, redirect its replies or keep it alive.
     pub(super) fn handle_client_packet(&mut self, from: SocketAddr, pkt: &[u8], now: Instant) {
         let sv_time_ms = self.svs_time_ms();
         if pkt.len() < 6 {
@@ -105,10 +94,8 @@ impl Server {
             );
             return;
         }
-        // A ring behind takes every command as acknowledged and drops the
-        // message, its sequence kept (CoDMP.exe 0x45ac4a..0x45ac65,
-        // docs/protocol-1.1.md, "Message headers"); one past what we sent
-        // passes.
+        // A ring behind takes every command as acknowledged and drops the message, its
+        // sequence kept (CoDMP.exe 0x45ac4a..0x45ac65, protocol-1.1.md, "Message headers").
         if c.link.reliable_ack_behind(m.reliable_ack) {
             log::debug!(
                 "client {slot}: reliableAcknowledge {} out of range",
@@ -125,11 +112,8 @@ impl Server {
         if m.server_id != self.game.server_id {
             let c = self.core.clients[slot].as_mut().unwrap();
             if m.server_id & 0xf0 != self.game.server_id & 0xf0 {
-                // A map change from the client's view (a fresh client, serverId
-                // 0, looks the same). Resend the gamestate once its ack is past
-                // the last one. Until snapshots exist the gamestate is our only
-                // message, so a lost one never advances the ack and the client
-                // falls to its own timeout.
+                // A map change from the client's view; a fresh client's serverId 0 looks
+                // the same. Send the gamestate again once its ack is past the last one.
                 if i64::from(m.message_ack) > c.gamestate_message_num {
                     c.accept(&m, now, sv_time_ms);
                     self.send_gamestate(slot);
@@ -199,13 +183,9 @@ impl Server {
         }
     }
 
-    /// `SV_ExecuteClientMessage`'s op walk, read to the end before any op is
-    /// applied. `None` when the stream does not decode: an overflow anywhere,
-    /// a bad usercmd count or more commands than `ServerNetchan::max_commands`,
-    /// which is what a forged block looks like once the scramble key is
-    /// wrong. On success the new delta base comes back
-    /// with the ops: the last cmd decoded, for the next move message to
-    /// chain from.
+    /// `SV_ExecuteClientMessage`'s op walk, read to the end before any op is applied;
+    /// `None` when the stream does not decode, as a forged block does not. With the ops
+    /// comes the next message's delta base, the last cmd decoded.
     fn parse_client_ops(
         &self,
         c: &Client,
@@ -294,12 +274,8 @@ impl Server {
         let (word, args) = trimmed
             .split_once(char::is_whitespace)
             .unwrap_or((trimmed, ""));
-        // `sv_floodProtect`, which the systeminfo advertises as 1. The three
-        // exemptions are prefix compares with the space, so a bare `score`
-        // is not one of them and opens the window like any other command;
-        // that is what dropped every other `kill` the round-restart probe
-        // sent within 800 ms of its own `score`. Engine commands run either
-        // way, only the game's dispatch is skipped.
+        // `sv_floodProtect`: prefix compares with the space, so a bare `score`
+        // opens the window. Engine commands run either way.
         let exempt = ["team ", "score ", "mr "]
             .iter()
             .any(|p| trimmed.starts_with(p));
@@ -417,8 +393,7 @@ impl Server {
                     return false;
                 };
                 // 1.5b's redirect clears the name it sent (0x808b81e), so its
-                // `chkfail` warning prints ''; UO's keeps it
-                // (cod15-protocol-diff.md 14).
+                // warning prints ''; UO's keeps it (cod15-protocol-diff.md 14).
                 let name = match &c.download {
                     Some(d) if uo => d.name.as_str(),
                     _ => "",
@@ -497,12 +472,8 @@ impl Server {
                 let text = self.scoreboard();
                 self.send_server_command(slot, &text);
             }
-            // `Cmd_Kill_f`: the same death `self suicide()` gives, asked for
-            // by the client. The retail hit capture's death half is this
-            // command (combat doc, section 8). `SV_ExecuteClientMessage`
-            // (0x80872ec) runs a packet's client commands ahead of its
-            // usercmds, so the move pass runs it ahead of the cmds that came
-            // with it (combat doc, 9.2).
+            // `Cmd_Kill_f`: `SV_ExecuteClientMessage` (0x80872ec) runs a packet's client
+            // commands ahead of its usercmds, so the move pass does too (combat doc 9.2).
             "kill" => {
                 let packet = self.game.packet_seq;
                 if let Some(c) = self.core.clients[slot].as_mut()
@@ -519,10 +490,8 @@ impl Server {
             // `Cmd_CallVote_f` and `Cmd_Vote_f`, past `ClientCommand`'s
             // intermission return (docs/research/cod11-votes.md).
             "callvote" | "vote" => self.vote_command(slot, trimmed),
-            // `Cmd_NextVehSlot_f` / `Cmd_PrevVehSlot_f` (game.mp.uo 0x4ed9b,
-            // 0x4ede1): a living rider changes seats, in the move pass
-            // after the cmds of every earlier packet, so the seat's
-            // `SetClientViewAngle` bases `delta_angles` on the last of them.
+            // `Cmd_NextVehSlot_f` and `Cmd_PrevVehSlot_f` (UO 0x4ed9b, 0x4ede1), after every
+            // earlier packet's cmds: `SetClientViewAngle` bases `delta_angles` on the last.
             "nextvehslot" | "prevvehslot" if self.game.proto.is_uo() => {
                 let packet = self.game.packet_seq;
                 let back = word == "prevvehslot";
@@ -541,12 +510,8 @@ impl Server {
                     None => log::debug!("client {slot}: bad fdc {args:?}"),
                 }
             }
-            // `Cmd_MenuResponse_f`: the client answering a menu `openMenu`
-            // opened, or giving one up (`noop`, `bad`). Unlike the entry
-            // notify this fires straight through: nothing is armed by it,
-            // and a notify no thread is parked on is simply lost, which is
-            // what retail does too. It runs in the move pass, in packet
-            // order with `kill` (`client-probes/probe_threadorder`).
+            // `Cmd_MenuResponse_f`, in the move pass in packet order with
+            // `kill`. A notify no thread waits on is lost, as on retail.
             "mr" => {
                 if let Some((menu, response)) =
                     parse_menu_response(trimmed, i32::from(self.game.server_id))
@@ -573,9 +538,8 @@ impl Server {
         let Some(c) = self.core.clients[slot].as_mut() else {
             return;
         };
-        // The first usercmd after a gamestate is what puts a client in the
-        // world; `begin` is not a CoD client command. docs/protocol-1.1.md,
-        // "Entering the world".
+        // The first usercmd after a gamestate enters the world
+        // (protocol-1.1.md, "Entering the world").
         if c.state == ClientState::Primed {
             let first = cmds[0];
             self.enter_world(slot, Some(&first));
@@ -622,9 +586,8 @@ impl Server {
         scoreboard(&self.core.clients, self.game.module.script.as_mut())
     }
 
-    /// `Cmd_MatchTimeout_f` or `Cmd_MatchTimein_f`, inside the packet as
-    /// retail runs it: the configstrings go out as `trap_SetConfigstring`
-    /// sends them, ahead of the `e` lines, and the `timescale` write
+    /// `Cmd_MatchTimeout_f` or `Cmd_MatchTimein_f`, inside the packet: the
+    /// configstrings go out ahead of the `e` lines, and the `timescale` write
     /// reaches the cvar mirror at the next frame's flush.
     pub(super) fn match_timeout(&mut self, slot: usize, timein: bool) {
         let intermission = self.core.clients[slot]
@@ -728,10 +691,9 @@ impl Server {
         }
     }
 
-    /// `Cmd_Tell_f`'s log line ahead of its two `G_Say`s: 1.1's `tell: %s
-    /// to %s: %s` (0x47210), 1.5's and UO's `tell;%d;%d;%s;%d;%d;%s;%s`
-    /// (each side's GUID, 0 with no authorize, slot and name), the names
-    /// as sent (cod11-map-cycle.md 9).
+    /// `Cmd_Tell_f`'s log line ahead of its two `G_Say`s: 1.1's `tell: %s to
+    /// %s: %s` (0x47210), 1.5's and UO's `tell;%d;%d;%s;%d;%d;%s;%s` (each
+    /// side's GUID, slot and name; cod11-map-cycle.md 9).
     fn log_tell(&mut self, slot: usize, to: usize, text: &str) {
         let name = |s: usize| -> String {
             self.core
@@ -772,9 +734,8 @@ mod tests {
     use super::*;
     use crate::server::tests::*;
 
-    /// `Cmd_FlameDamageClient_f`'s reading (game.mp.uo 0x4ee2c): `atoi` of
-    /// the first three characters, kept in `0..=maxclients`, one argument
-    /// only.
+    /// `atoi` of the first three characters, kept in `0..=maxclients`, one
+    /// argument only (UO 0x4ee2c).
     #[test]
     fn an_fdc_argument_reads_as_retail_reads_it() {
         assert_eq!(fdc_inflictor("3", 20), Some(3));
@@ -792,10 +753,8 @@ mod tests {
         assert_eq!(fdc_inflictor("1 2", 20), None);
     }
 
-    /// Every shape `client-probes/probe_menuresponse` sent retail 1.1d, and
-    /// what its `menuresponse` carried (gsc language doc 6). The response
-    /// comes back verbatim: the gametype compares it against `"allies"` and
-    /// weapon names.
+    /// `client-probes/probe_menuresponse` (gsc language doc 6). The response
+    /// comes back verbatim: the gametype compares it.
     #[test]
     fn mr_answers_each_shape_as_retail() {
         let idx = |i| Some((MenuRef::Index(i), "hello".to_string()));
@@ -909,11 +868,8 @@ mod tests {
         assert_eq!(pure_server_after(reset).client_count(), 0);
     }
 
-    /// `SV_ExecuteClientMessage`'s unpure drop (cod_lnxded 0x80874a8): a
-    /// client still loading is sent an active snapshot at once, so it
-    /// leaves `CA_PRIMED` (`CL_FirstSnapshot` skips `SNAPFLAG_NOT_ACTIVE`),
-    /// and its zombie's `w` follows in active snapshots too. Retail, on
-    /// `--probe-edge unpure` (handshake doc, "The unpure drop").
+    /// The unpure drop (0x80874a8; handshake doc, "The unpure drop"): `CL_FirstSnapshot`
+    /// skips `SNAPFLAG_NOT_ACTIVE`, so the zombie's `w` follows in active snapshots.
     #[test]
     fn an_unpure_client_still_loading_is_sent_an_active_snapshot_before_its_w() {
         let now = Instant::now();
@@ -992,9 +948,7 @@ mod tests {
         sv.handle_packet(addr(5), &pkt, now);
     }
 
-    /// `--client-log` records each new client command with whether the
-    /// flood window kept it from the game: `fdc` opens the window, `score `
-    /// is exempt.
+    /// `fdc` opens the window, `score ` is exempt.
     #[test]
     fn the_client_log_records_commands_and_the_flood_drop() {
         let now = Instant::now();
@@ -1021,8 +975,7 @@ mod tests {
         );
     }
 
-    /// A message with more commands than twice the client's ring is a
-    /// forgery: none of it runs.
+    /// More than twice the client's ring is a forgery.
     #[test]
     fn a_message_past_the_command_cap_runs_nothing() {
         let now = Instant::now();
@@ -1041,8 +994,7 @@ mod tests {
         assert_eq!(last(&sv), 128);
     }
 
-    /// Score requests pipelined faster than a snapshot goes out leave one
-    /// scoreboard queued: each `b` replaces the unsent one before it.
+    /// Each `b` replaces the unsent one before it.
     #[test]
     fn pipelined_score_requests_leave_one_scoreboard() {
         let now = Instant::now();
@@ -1064,9 +1016,8 @@ mod tests {
         );
     }
 
-    /// A client that stops acking is dropped once one more command would
-    /// overwrite the oldest unacked slot, with retail's reason, the notice
-    /// last; the slot then takes a fresh connect.
+    /// With retail's reason, the notice last; the slot then takes a fresh
+    /// connect.
     #[test]
     fn a_full_ring_of_unacked_commands_drops_the_client() {
         let now = Instant::now();
@@ -1135,17 +1086,9 @@ mod tests {
         assert_eq!((cs[5].as_str(), cs[6].as_str()), ("3", "-9999"));
     }
 
-    /// clc_move carrying one cmd whose pitch and yaw ride change bit 0
-    /// (omitted, unchanged from the server's stored cmd), what a retail client
-    /// sends when the mouse did not move this packet. Forward/right stay
-    /// announced; each serverTime is absolute so the test isolates the angle
-    /// base from the serverTime base. `n` cmds, 20 ms apart from `st`: one is
-    /// enough to prove the field decodes, but a probe of *which* base it
-    /// decoded against needs the resulting velocity to actually get there:
-    /// `pmove::spectator_move`'s `accelerate` blends toward the wishdir
-    /// rather than snapping to it, so a single cmd's movement is still mostly
-    /// the previous leg's residual velocity. A burst gives the (correct or
-    /// wrongly-reset) wishdir enough simulated time to dominate.
+    /// `n` cmds 20 ms apart from `st`, forward held, pitch and yaw omitted
+    /// (change bit 0). `accelerate` blends toward the wishdir, so only a burst
+    /// shows which stored base the angles decode against.
     fn move_ops_omit_angles(checksum_feed: i32, message_ack: i32, st: i32, n: i32) -> Vec<u8> {
         let huff = Huffman::new();
         let key = checksum_feed ^ message_ack ^ com_hash_key("", 32);
@@ -1181,10 +1124,7 @@ mod tests {
         w.into_ops()
     }
 
-    /// Entry is the first usercmd after the gamestate, so every later usercmd
-    /// runs past a client that is already in the world; re-entering one would
-    /// park its sim back at the spawn mid-flight. The `Primed` guard is all
-    /// that stops it.
+    /// The `Primed` guard: entering again would park the sim at the spawn.
     #[test]
     fn a_later_move_leaves_a_flying_client_where_it_is() {
         let now = Instant::now();
@@ -1206,9 +1146,8 @@ mod tests {
         let p = &PROTOCOL_V1;
         latest_snapshot(&mut sv, &mut nc, &mut ring, now);
 
-        // Two messages, so the base has to chain across them the way the
-        // client's does; `begun` entered on a null cmd, which is where a
-        // fresh chain starts.
+        // Two messages: the base has to chain across them. `begun` entered on a
+        // null cmd, where a fresh chain starts.
         let mut chain = MoveChain::new(sv.core.checksum_feed);
         let later = now + std::time::Duration::from_millis(50);
         let huff = Huffman::new();
@@ -1260,9 +1199,7 @@ mod tests {
         );
     }
 
-    /// A block whose mouse turns mid-flight: per-cmd replay must cover both
-    /// headings. The old last-cmd-only step integrated once at yaw 90 and
-    /// never moved along +X.
+    /// The mouse turns in the middle of the block.
     #[test]
     fn turning_cmds_integrate_per_cmd() {
         let now = Instant::now();
@@ -1328,8 +1265,6 @@ mod tests {
         );
     }
 
-    /// A cmd from before the processed clock is stale: skipped whole, no
-    /// motion, no panic.
     #[test]
     fn stale_cmds_are_skipped() {
         let now = Instant::now();
@@ -1408,8 +1343,7 @@ mod tests {
         );
     }
 
-    /// `mr` is flood-exempt; a client queues no more of them for the move
-    /// pass than its share of a frame.
+    /// `mr` is flood-exempt: only a frame's share is queued for the move pass.
     #[test]
     fn menu_response_flood_is_bounded() {
         let now = Instant::now();
@@ -1431,9 +1365,8 @@ mod tests {
         );
     }
 
-    /// The script strings one address may add in a level go with it: a
-    /// player who takes the slot from another address has his own, the one
-    /// who spent them has none after a reconnect.
+    /// A player who takes the slot from another address has his own; the one
+    /// who spent it has none after a reconnect.
     #[test]
     fn a_spent_string_budget_stays_with_its_address() {
         let mut now = Instant::now();
@@ -1500,8 +1433,8 @@ mod tests {
         }
     }
 
-    /// cod11-gsc-object-model.md 27: `manual_change` holds the game's name,
-    /// the engine's follows at once.
+    /// cod11-gsc-object-model.md 27: `manual_change` holds the game's name, the
+    /// engine's follows at once.
     #[test]
     fn a_rename_reaches_the_script_the_scoreboard_and_the_chat() {
         use crate::game::builtins::cvar::ClientNameMode;
@@ -1552,8 +1485,7 @@ mod tests {
         }
     }
 
-    /// `score ` is flood-exempt: however many of them come in a frame, one
-    /// scoreboard is built. One a frame later gets its own.
+    /// `score ` is flood-exempt.
     #[test]
     fn a_score_flood_builds_one_scoreboard_a_frame() {
         let mut now = Instant::now();
@@ -1573,8 +1505,7 @@ mod tests {
         assert_eq!(built() - before, 2);
     }
 
-    /// A client that never sends a move is held to the flood window too;
-    /// its `cp` does not open it.
+    /// Its `cp` does not open the window.
     #[test]
     fn a_loading_client_says_one_line_a_window() {
         let now = Instant::now();
@@ -1604,10 +1535,7 @@ mod tests {
         assert_eq!(heard(&sv) - before, 1);
     }
 
-    /// A protocol 6 server moves its client by 1.5's rules and says so on
-    /// the wire: a jump arms the penalty, `pm_flags` 0x2000 with its
-    /// `pm_time` (cod15-movement.md, "The jump penalty"). A 1.1 server's
-    /// jump carries neither.
+    /// UO: a held sprint sets its flag and tires the player.
     #[test]
     fn protocol_22_sprints_and_tires_on_the_wire() {
         use vcod_common::net::flags::PMF_SPRINT_V22;
@@ -1722,8 +1650,8 @@ mod tests {
         }
     }
 
-    /// Press then release, end to end: the release must decode up=0 against
-    /// the server's stored base, or the sim replays the jump forever.
+    /// The release must decode up=0 against the stored base, or the sim replays
+    /// the jump forever.
     #[test]
     fn released_upmove_stops_the_climb() {
         let now = Instant::now();
@@ -1770,10 +1698,8 @@ mod tests {
         let vz = s1.ps.field_f32(p, "velocity[2]");
         assert!(vz > 100.0, "holding up must climb, vz {vz}");
 
-        // A burst of release frames: friction alone has to bring the climb
-        // back to rest. Spectator friction drops speed * 5 * frametime, a
-        // geometric decay with no stop-speed floor, over 32 frames (the wire
-        // per-message cap).
+        // Spectator friction drops speed * 5 * frametime with no stop-speed
+        // floor: 32 frames, the wire's cap a message.
         let releases: Vec<UserCmd> = (0..32)
             .map(|i| UserCmd {
                 server_time: 550 + i * 50,
@@ -1797,19 +1723,16 @@ mod tests {
             t1 + std::time::Duration::from_millis(50),
         );
         let vz = s2.ps.field_f32(p, "velocity[2]");
-        // `PM_Friction` stops at speed 1 and zeroes only xy, so the climb
-        // rests just under 1 u/s, as retail's idle spectator read 0.9565565
-        // (docs/protocol-1.1.md, "Spectator").
+        // `PM_Friction` stops at speed 1 and zeroes only xy, so the climb rests
+        // just under 1 u/s (protocol-1.1.md, "Spectator").
         assert!(
             vz > 0.0 && vz < 1.0,
             "released upmove must decay to rest, vz {vz}"
         );
     }
 
-    /// A move message that fails to decode is discarded whole: the next good
-    /// one still chains from the last successfully decoded cmd, not
-    /// `NULL_USERCMD`. The burst omits its angles, so it decodes against the
-    /// stored last cmd, with a garbled packet spliced in first.
+    /// The next good one chains from the last cmd decoded: the burst omits its
+    /// angles.
     #[test]
     fn a_garbled_message_does_not_poison_the_base() {
         let now = Instant::now();
@@ -1902,9 +1825,8 @@ mod tests {
         );
     }
 
-    /// A panic in one client's packet drops that client, not the server
-    /// (`engine::contain`): the next frame runs, the zombie gets its drop
-    /// and the other client its snapshot.
+    /// `engine::contain`: the zombie gets its drop and the other client its
+    /// snapshot.
     #[test]
     fn a_panicking_packet_drops_only_its_client() {
         use crate::engine::contain::{self, inject};

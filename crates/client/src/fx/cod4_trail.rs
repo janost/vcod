@@ -29,10 +29,9 @@ pub struct TrailDef {
     pub falloff: Option<Falloff>,
 }
 
-/// An `*_falloff` set's vertex shader (`vertcol_simple_fog_fo_dtex`,
-/// cod4-effects.md 16): `f = saturate(dot(view, normal)^2 * parms[0] +
-/// parms[1])` scales the vertex alpha, and the colour by
-/// `lerp(end, begin, f)`, so a sheet seen edge-on fades out.
+/// An `*_falloff` set (cod4-effects.md 16): `f = saturate(dot(view, normal)^2 *
+/// parms[0] + parms[1])` scales the alpha, and the colour by `lerp(end, begin,
+/// f)`, so a sheet seen edge-on fades out.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Falloff {
     /// `falloffParms.zw`.
@@ -159,11 +158,9 @@ impl Trail {
         self.dropped += 1;
     }
 
-    /// Moves the trail to `pose` at `now`; `None` means the effect's tag
-    /// is gone and the trail stops growing. Each multiple of `splitDist`
-    /// the travel passes (the move's own end excluded) drops a section at
-    /// the pose and time interpolated there. Spent sections then leave,
-    /// except the newest spent one, which the tail still reaches back to.
+    /// `None` stops the trail's growth: the effect's tag is gone. Each multiple of
+    /// `splitDist` drops a section at the pose and time interpolated there. Spent
+    /// sections leave but the newest, which the tail still reaches back to.
     pub(crate) fn advance(&mut self, pose: Option<Pose>, now: f64, rng: &mut Rng) {
         match pose {
             Some(pose) if !self.ended => self.travel(pose, now, rng),
@@ -201,11 +198,9 @@ impl Trail {
         self.ended && self.sections.iter().all(|s| s.is_spent(now))
     }
 
-    /// The cross-sections drawn at `now`, in drop order. A section still
-    /// in its delay draws nothing. The trail's very first section starts
-    /// transparent. A live section that follows a spent one gets a point
-    /// ahead of it where the spent one's neighbour runs out of life, which
-    /// carries the spent one's size and colour.
+    /// The cross-sections drawn at `now`, in drop order. The very first starts
+    /// transparent. A live one after a spent one gets a point ahead of it where
+    /// the spent one runs out of life.
     fn cuts(&self, now: f64, repeat: f32, u_shift: f32) -> Vec<Cut> {
         let mut cuts = Vec::with_capacity(self.sections.len() + 1);
         let mut behind: Option<(Cut, f32)> = None;
@@ -229,10 +224,9 @@ impl Trail {
         cuts
     }
 
-    /// The trail's quads at `now`, seen from `eye`: for each index pair of
-    /// the cut, one quad per neighbouring pair of drawn sections. `u` runs
-    /// along the trail (distance over `repeatDist`, wrapped to the first
-    /// section, scrolled by `scrollTimeMsec`), `v` is the vertex's own.
+    /// One quad per index pair of the cut and neighbouring pair of drawn
+    /// sections. `u` runs along the trail (distance over `repeatDist`, scrolled
+    /// by `scrollTimeMsec`), `v` is the vertex's own.
     pub(crate) fn quads(&self, now: f64, eye: Vec3, out: &mut Vec<FxQuad>) {
         let def = &self.def.def;
         if def.verts.is_empty() || def.inds.len() < 2 || self.shader.is_empty() {
@@ -370,8 +364,7 @@ mod tests {
         }
     }
 
-    /// `smoke_geotrail_rpg`'s `gfx_smoke_trail02_godray` falloff: a flat
-    /// ribbon seen from above draws whole, seen edge-on not at all.
+    /// `smoke_geotrail_rpg`'s `gfx_smoke_trail02_godray`.
     #[test]
     fn a_falloff_ribbon_fades_edge_on() {
         let el = Arc::new(Element {
@@ -403,8 +396,6 @@ mod tests {
         assert_eq!(alpha(Vec3::new(55.0, 1000.0, 0.0)), 0.0, "edge-on");
     }
 
-    /// A trail on an effect moving 100 units drops a section every
-    /// `splitDist` (10) and draws a quad between each neighbouring pair.
     #[test]
     fn a_moving_trail_drops_a_section_every_split_distance() {
         let el = Arc::new(Element {

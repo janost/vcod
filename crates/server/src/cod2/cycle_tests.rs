@@ -1,9 +1,6 @@
-//! The map cycle in process (cod2-map-cycle.md): two vcod CoD2 clients
-//! join, then the console's `fast_restart`, `map_restart`, `map` and
-//! `map_rotate`, a `tdm` time limit through the intermission to the next
-//! map, and an `sd` round's `map_restart(true)`. Each client follows
-//! with the commands and gamestates retail's capture shows (section 2).
-//! Needs `COD2_DIR`.
+//! The map cycle in process (cod2-map-cycle.md): two vcod CoD2 clients follow
+//! the console's four level commands, a `tdm` time limit to the next map and an
+//! `sd` round's `map_restart(true)`.
 
 use std::net::SocketAddr;
 use std::rc::Rc;
@@ -386,12 +383,8 @@ fn a_cod2_rename_reaches_every_reader_or_none() {
     }
 }
 
-/// The console's four level commands on dm, as retail's capture runs
-/// them: `fast_restart` sends `B` with no gamestate and the new id as
-/// `d 1` after it; `map_restart`, `map` and `map_rotate` send the OOB
-/// `loadingnewmap` and a gamestate under an id 16 higher. The ids walk
-/// 16, 17, 33, 49, 65 as retail's did, and both clients play again after
-/// each.
+/// `fast_restart` sends `B` and the new id as `d 1`; the others `loadingnewmap`
+/// and a gamestate under an id 16 higher. The ids walk as retail's did.
 #[test]
 fn the_console_cycles_the_level_and_the_clients_follow() {
     let Some(mut rig) = Rig::new("mp_toujane", "dm", &[]) else {
@@ -462,9 +455,7 @@ fn the_console_cycles_the_level_and_the_clients_follow() {
     }
 }
 
-/// `tdm` with a half-minute time limit: `endMap` puts both clients in the
-/// intermission, `exitLevel(false)` runs `map_rotate` 10 s later, and the
-/// rotation's next map loads with both clients back in it.
+/// `endMap`, the intermission, `exitLevel(false)` 10 s later, `map_rotate`.
 #[test]
 fn a_tdm_time_limit_ends_in_the_next_map_of_the_rotation() {
     let Some(mut rig) = Rig::new(
@@ -500,10 +491,8 @@ fn a_tdm_time_limit_ends_in_the_next_map_of_the_rotation() {
     assert!(log.iter().any(|l| l == "oob loadingnewmap mp_carentan dm"));
 }
 
-/// `sd`: once both teams have a player the match starts with a
-/// `map_restart(true)`, which goes out as `n` (`savePersist` 1) with no
-/// gamestate; both clients and two bots keep their team through `pers[]`
-/// and play the round.
+/// `savePersist` 1 and no gamestate; both clients and two bots keep their team
+/// through `pers[]`.
 #[test]
 fn an_sd_match_start_restarts_in_place_with_n() {
     let Some(mut rig) = Rig::new("mp_toujane", "sd", &[]) else {
@@ -532,11 +521,8 @@ fn an_sd_match_start_restarts_in_place_with_n() {
     );
 }
 
-/// `sd`'s bomb on mp_toujane: the attacker stands in a bomb zone
-/// (`trigger_use_touch`, `setTeamForTrigger` the attackers) holding use,
-/// plants in five seconds (`level.bombplanted`), the defender holds use
-/// at the bomb for ten and defuses it, and the round ends in the next
-/// `map_restart(true)`, an `n`.
+/// `trigger_use_touch` with `setTeamForTrigger`: five seconds to plant, ten to
+/// defuse, and the round ends in a `map_restart(true)`.
 #[test]
 fn an_sd_bomb_is_planted_and_defused() {
     let Some(mut rig) = Rig::new("mp_toujane", "sd", &[]) else {
@@ -588,9 +574,6 @@ fn an_sd_bomb_is_planted_and_defused() {
     assert_eq!(after, restarts + 1, "the round's restart");
 }
 
-/// `ctf` on mp_toujane: the allied player walks onto the axis flag
-/// (`axis_flag`'s trigger) and takes it, carries it home onto
-/// `allied_flag` and scores the capture: allies 1, axis 0.
 #[test]
 fn a_ctf_flag_is_taken_carried_and_captured() {
     let Some(mut rig) = Rig::new("mp_toujane", "ctf", &[]) else {
@@ -616,8 +599,7 @@ fn a_ctf_flag_is_taken_carried_and_captured() {
     assert_eq!(rig.team_scores(), [0, 1]);
 }
 
-/// `hq` on mp_toujane: 15 s after both teams exist a radio shows; the
-/// allied player stands at it until it is captured and the allies score.
+/// It shows 15 s after both teams exist.
 #[test]
 fn an_hq_radio_is_captured_and_scores() {
     let Some(mut rig) = Rig::new("mp_toujane", "hq", &[]) else {
@@ -647,8 +629,7 @@ fn an_hq_radio_is_captured_and_scores() {
     assert!(rig.team_scores()[1] > 0, "{:?}", rig.team_scores());
 }
 
-/// `--gametype-script`: a gametype off disk runs in place of the paks'
-/// (`Cod2Config::gametype_script`), as on CoD1, and again after a map
+/// `--gametype-script` (`Cod2Config::gametype_script`), and again after a map
 /// change.
 #[test]
 fn a_gametype_script_from_disk_runs() {
@@ -705,8 +686,7 @@ fn scripted(body: &str, set: &[(&str, &str)]) -> Option<(Cod2Server, Instant)> {
     Some((sv, now))
 }
 
-/// A map vote mod's way to the next map: the script sets
-/// `sv_mapRotationCurrent` and `exitLevel` runs it, not `sv_mapRotation`.
+/// `sv_mapRotationCurrent`, not `sv_mapRotation`.
 #[test]
 fn a_script_picks_the_next_map_through_the_rotation() {
     let Some((sv, _)) = scripted(
@@ -722,8 +702,7 @@ fn a_script_picks_the_next_map_through_the_rotation() {
     assert_eq!(sv.cvar("sv_mapRotationCurrent"), "");
 }
 
-/// The engine reads the dvars a script sets: `g_password` refuses the next
-/// connect and `sv_hostname` names the server in both info replies.
+/// `g_password` for the next connect, `sv_hostname` in both info replies.
 #[test]
 fn the_engine_reads_the_dvars_a_script_sets() {
     let Some((mut sv, now)) = scripted(
@@ -749,9 +728,8 @@ fn the_engine_reads_the_dvars_a_script_sets() {
     assert!(reply.contains("INVALIDPASSWORD"), "{reply}");
 }
 
-/// Under `fs_game mods/t` the level runs the mod's scripts, the pure lists
-/// name its iwds, one no file was read from too, and each referenced name is
-/// a file a download finds. Without it nothing names the mod.
+/// Under `fs_game mods/t`: one no file was read from is on the pure lists too,
+/// and each referenced name is a file a download finds.
 #[test]
 fn a_mod_folder_s_iwds_run_on_the_server_and_are_offered() {
     let Some(stock) = vcod_common::testing::cod2_fs() else {
@@ -816,10 +794,7 @@ fn a_mod_folder_s_iwds_run_on_the_server_and_are_offered() {
     assert!(referenced.iter().all(|n| n.starts_with("main/")));
 }
 
-/// A `map_restart` or a `fast_restart` takes the level's map parts instead
-/// of reading them again, and still references the iwds a fresh load
-/// does; another map reads its own ahead of the teardown, and references
-/// what it does as a server's first.
+/// Another map reads its own ahead of the teardown.
 #[test]
 fn a_reload_of_the_map_reuses_its_parts_and_references_the_same_iwds() {
     let Some(mut rig) = Rig::new("mp_toujane", "dm", &[]) else {
@@ -842,11 +817,8 @@ fn a_reload_of_the_map_reuses_its_parts_and_references_the_same_iwds() {
     assert_eq!(rig.sv.game.iwds.referenced, alone.sv.game.iwds.referenced);
 }
 
-/// A map change resumes the gametype's compile from the last level's
-/// instead of compiling it again, and lands where compiling afresh does:
-/// the compile a first load of the map makes, and the configstrings and
-/// baselines of the same map change with nothing carried. A changed
-/// gametype script is compiled afresh.
+/// The configstrings and baselines too. A changed gametype script is compiled
+/// afresh.
 #[test]
 fn a_map_change_resumes_the_gametype_compile_where_a_fresh_one_lands() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -930,10 +902,8 @@ fn heads(log: &[String], first: usize, n: usize) -> Vec<String> {
         .collect()
 }
 
-/// A restart's burst in retail's order (cod2-map-cycle.md 2): the
-/// configstrings `G_InitGame` wrote, the fog among them though its value
-/// is the old one, then the level's own `H 0` / `G 0` on sd, then `B` or
-/// `n`, then `d 1` ahead of the connect callbacks' commands. No `d 7`.
+/// cod2-map-cycle.md 2: the fog goes out though its value is the old one, then the level's
+/// own commands, `B` or `n`, and `d 1` ahead of the connect callbacks'. No `d 7`.
 #[test]
 fn a_restart_sends_retail_s_burst_in_write_order() {
     let Some(mut rig) = Rig::new("mp_toujane", "dm", &[]) else {
@@ -968,8 +938,7 @@ fn a_restart_sends_retail_s_burst_in_write_order() {
     );
 }
 
-/// The tdm intermission's configstrings 5 and 6 follow the commands the
-/// level end sent before it, as on retail (cod2-map-cycle.md 2).
+/// cod2-map-cycle.md 2.
 #[test]
 fn the_intermission_scores_follow_the_level_end_s_lines() {
     let Some(mut rig) = Rig::new("mp_toujane", "tdm", &[("scr_tdm_timelimit", "0.25")]) else {
@@ -983,8 +952,7 @@ fn the_intermission_scores_follow_the_level_end_s_lines() {
     assert!(limit < tie && tie < d5 && d5 < d6, "{log:#?}");
 }
 
-/// `SV_SpawnServer`'s `loadingnewmap` leaves through the socket before the
-/// load, then the loop sleeps 250 ms (0x8093520).
+/// 0x8093520: 250 ms.
 #[test]
 fn a_map_change_sends_loadingnewmap_then_sleeps() {
     use std::cell::RefCell;
@@ -1018,10 +986,7 @@ fn a_map_change_sends_loadingnewmap_then_sleeps() {
     );
 }
 
-/// Bots join with the humans and play again after each of the console's
-/// level commands and a passed `callvote map`: every new level reopens
-/// the stock menus under the indices the last one used, and a bot that
-/// remembered them as answered stayed a spectator.
+/// Every new level reopens the stock menus under the indices the last one used.
 #[test]
 fn bots_play_again_after_every_level_change() {
     let Some(mut rig) = Rig::new("mp_toujane", "tdm", &[]) else {
@@ -1057,12 +1022,8 @@ fn bots_play_again_after_every_level_change() {
     rig.bots_playing(&bots, "callvote map");
 }
 
-/// A passed `callvote map` on a full server while both clients take 15 s
-/// to load the new map. A client loading sends no acknowledge, and the 50
-/// bots' reconnect prints pile up in its ring past the 128 slots. Retail
-/// queues a client not `CS_ACTIVE` only its type 1 commands
-/// (`SV_AddServerCommand` 0x8094750, cod2-protocol.md 3.4), so neither is
-/// dropped with `EXE_SERVERCOMMANDOVERFLOW` and both play on the new map.
+/// A loading client acknowledges nothing: only type 1 commands are queued for one not `CS_ACTIVE`
+/// (`SV_AddServerCommand` 0x8094750, cod2-protocol.md 3.4), so the bots' prints do not pile up.
 #[test]
 fn a_voted_map_change_keeps_a_slow_loading_client() {
     let Some(mut rig) = Rig::with_slots("mp_toujane", "tdm", &[], 52) else {
@@ -1091,10 +1052,8 @@ fn a_voted_map_change_keeps_a_slow_loading_client() {
     rig.assert_playing("callvote map");
 }
 
-/// A gametype with no script reads `dm` at the next load
-/// (`SV_SetGametype`, cod2-protocol.md 15.4.1.3): a `fast_restart` keeps
-/// the running script, a `map_restart` loads `dm`. One whose script fails
-/// to compile after the teardown gives way to the last one that ran.
+/// `SV_SetGametype` (cod2-protocol.md 15.4.1.3). A broken one gives way to the
+/// last one that ran.
 #[test]
 fn a_gametype_with_no_script_or_a_broken_one_loads_dm() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1130,9 +1089,8 @@ fn a_gametype_with_no_script_or_a_broken_one_loads_dm() {
     assert!(sv.fatal().is_none());
 }
 
-/// A rotation goes past bad entries, its client and the dvars kept; one of
-/// only bad ones ends on the map that ran, and with none left the client is
-/// told and the log closed (cod11-map-cycle.md 5.4.1).
+/// One of only bad ones ends on the map that ran; with none left the client is
+/// told (cod11-map-cycle.md 5.4.1).
 #[test]
 fn a_cod2_rotation_goes_past_bad_entries() {
     let Some(mut fs) = vcod_common::testing::cod2_fs() else {
@@ -1195,9 +1153,8 @@ fn a_cod2_rotation_goes_past_bad_entries() {
     assert!(last.ends_with("ShutdownGame:"), "{log}");
 }
 
-/// A player in the world when no map is left reads the server's reason: the
-/// tick that follows the failed load runs no frame, whose configstrings
-/// would overflow his command ring and drop him for that.
+/// The tick after the failed load runs no frame, or its configstrings would
+/// overflow his ring and drop him for that.
 #[test]
 fn a_cod2_player_reads_why_the_server_ended() {
     let Some(mut rig) = Rig::new("mp_toujane", "dm", &[]) else {

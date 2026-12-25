@@ -1,15 +1,8 @@
-//! `cod4_planefx_ab`: the jets' tag effects and a dead player's cursor
-//! hint (`play-1.7-planefx.txt`) on ours. Retail ran `cod4_lnxded` 1.7
-//! under `+set fs_game mods/vcodprobe +map mp_crash`, `war`, sv_pure 0,
-//! with the probe gsc
-//! `crates/cod4/tests/fixtures/gsc/plane_fx/maps/mp/mp_crash_fx.gsc` loose
-//! in the mod's homepath, and one `cod4_probe` (`--team allies --class
-//! assault_mp,0 --script idle --name owner --secs 25`). A second after the
-//! probe spawns the gsc spawns a jet with the stock `playPlaneFx`'s four
-//! `playFxOnTag`s in its spawn frame and, a frame later, one whose four
-//! come half a second on; then the probe drops his gun at his feet and
-//! suicides with its hint up (cod4-client-view.md 11.1, cod4-hud.md 20).
-//! Needs `COD4_DIR`.
+//! The jets' tag effects and a dead player's cursor hint
+//! (`play-1.7-planefx.txt`; cod4-client-view.md 11.1, cod4-hud.md 20): one jet
+//! with the stock `playPlaneFx`'s four `playFxOnTag`s in its spawn frame, one
+//! whose four come half a second on, and the probe who drops his gun and
+//! suicides with its hint up.
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -133,11 +126,8 @@ fn ours(install: &vcod_cod4::install::Install, r: &Side) -> (Side, Vec<String>) 
     (side(&probe.lines), aborts)
 }
 
-/// Retail's jets enter with their spawn frame's four `EV_PLAY_FX_ON_TAG`s
-/// already on the ring (which 1.7's `CG_ResetEntity` takes as played), the
-/// late jet with none until its four come; ours send the same. The dead
-/// owner's `cursorHint` reads 0 from his death's snapshot while its string
-/// and entity stay until the respawn, on both.
+/// `EV_PLAY_FX_ON_TAG`s on the ring at a jet's first snapshot count as played
+/// (`CG_ResetEntity`). The dead owner's hint reads 0 at once, its string and entity stay.
 #[test]
 fn jets_tag_effects_and_the_dead_hint_match_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {

@@ -26,25 +26,11 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("suicide", suicide),
 ];
 
-/// `EV_OBITUARY`, the killfeed event
-/// (`docs/research/cod11-events-and-fx.md` section 1).
 use vcod_common::net::event_ids::EV_OBITUARY;
 
-/// `self finishPlayerDamage(eInflictor, eAttacker, iDamage, iDFlags,
-/// sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc)` (`.so` 0x4376c), where a
-/// player's damage lands (combat doc, section 4.5): the health comes off the
-/// host's vitals here, and everything the sim does with it (knockback,
-/// the feedback fields, `EV_PAIN` or `EV_DEATH`) goes out as one `SimOp`.
-/// A killing hit runs `player_die` (5.1): a grenade still cooking is dropped
-/// live, and the callback into
-/// `CodeCallback_PlayerKilled` is spawned so it runs before this builtin's
-/// caller continues, which is what lets the stock damage callback read
-/// `self.sessionstate` on its next line and find it `"dead"`. The follower
-/// walk runs when that callback returns ([`GameHost::player_die_walk`]).
-///
-/// A bullet weapon's hit raises its two flesh impacts here and nowhere else,
-/// so a hit the script refuses (friendly fire off) shows none. The 250 clamp
-/// and `pm_time` of 4.5's knockback are the sim's.
+/// `self finishPlayerDamage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon,
+/// vPoint, vDir, sHitLoc)` (0x4376c; combat doc 4.5). A killing hit's killed callback runs before
+/// the caller's next line, which reads `self.sessionstate`.
 pub fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let [
@@ -118,9 +104,8 @@ pub fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: 
     };
     let dead_yaw = dead_yaw(host, cx, slot, inflictor_ent, attacker_ent);
     let v = &mut host.clients[slot].vitals;
-    // A client `player_die` already ran on (a blast that reaches it before
-    // its end frame, 14.5) loses health as any other, clamped at -999
-    // (0x43c5c), and dies no second time: `player_die` cleared `die`.
+    // `player_die` cleared `die`: a dead client loses health down to -999 (0x43c5c) and dies no
+    // second time (combat doc 14.5).
     let fatal = !v.dead && v.health - damage <= 0;
     v.health = (v.health - damage).max(-999);
     if fatal {
@@ -141,13 +126,8 @@ pub fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: 
     if fatal {
         drop_cooking_grenade(host, cx, slot);
         let weapon = gun_credit(host, cx, attacker_slot, *weapon).unwrap_or(*weapon);
-        // Both start as `g_entities[ENTITYNUM_WORLD]` (0x43778) and only an
-        // entity argument replaces them, so a fall's death names the world
-        // twice (player-clip doc 8.10). An entity inflictor is replaced by
-        // the attacker argument, `Scr_GetEntity(1)` (0x43827), so a
-        // grenade's kill names the thrower twice (combat doc 4.4). What
-        // retail does with an entity inflictor and no attacker entity is
-        // not read; the world stands in.
+        // No entity argument is the world, and an entity inflictor is replaced by the attacker
+        // (0x43827; combat doc 4.4). With no attacker entity either, retail is not read.
         let world = Value::Entity(host.ents.world(cx));
         let attacker = match attacker {
             Value::Entity(_) => *attacker,
@@ -205,15 +185,8 @@ const DEATH_DROP_LIFT: f32 = 40.0;
 /// The speed the three draws are scaled by (combat doc, 11.3).
 const DEATH_DROP_SPEED: f32 = 160.0;
 
-/// Combat doc, 5.1 step 5: a player killed with a grenade cooking drops it
-/// live from `r.currentOrigin` with z raised, on whatever fuse was left. The
-/// velocity is 11.3's arithmetic over three `rand()` draws, whose negative
-/// constant puts x and y in (-480, -160] and z in (-160, 0]; the skew is
-/// retail's and is not a random direction.
-///
-/// The origin is the player's `origin` field, `r.currentOrigin`: snapped
-/// inside the dying player's own cmd, the unsnapped `ps.origin` everywhere
-/// else (5.5). The fuse is the one `Server::replay_moves` mirrored.
+/// Combat doc 5.1 step 5: the grenade drops live from the `origin` field, z raised, on the fuse
+/// left. The velocity is 11.3's: x and y in (-480, -160], z in (-160, 0], retail's own skew.
 fn drop_cooking_grenade(host: &mut GameHost, cx: &mut Cx, slot: usize) {
     let fuse = host.clients.get(slot).map(|c| c.grenade_ms).unwrap_or(0);
     if fuse == 0 {
@@ -269,11 +242,8 @@ fn drop_cooking_grenade(host: &mut GameHost, cx: &mut Cx, slot: usize) {
     );
 }
 
-/// `obituary(victim, attacker, weapon, meansOfDeath)` (`.so` 0x5a750): one
-/// broadcast temp entity, encoded as `docs/research/cod11-hud-protocol.md`
-/// sections 1 and 2 read it off the builtin. UO's (0x6a819) does nothing
-/// under `sv_obituary 0` (its `g_obituary` vmCvar, INFERRED from the cvar
-/// table's strings).
+/// `obituary(victim, attacker, weapon, meansOfDeath)` (0x5a750; cod11-hud-protocol.md 1, 2). UO's
+/// (0x6a819) does nothing under `sv_obituary 0`.
 pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     if host.profile.combat.obituary_cvar && super::cvar::atoi(host.cvars.get("sv_obituary")) == 0 {
         return Ok(Value::Undefined);
@@ -330,11 +300,9 @@ pub fn obituary(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
     Ok(Value::Undefined)
 }
 
-/// `player_die`'s `stats[1]` (combat doc 5.1 item 11, 1.1d 0x49c2c..
-/// 0x49d01): `vectoyaw` toward the attacker unless he is the victim, else
-/// toward the inflictor unless that is the victim, else the victim's own
-/// `angles` yaw, truncated. `None` is the world, which stands at the
-/// origin.
+/// `player_die`'s `stats[1]` (0x49c2c; combat doc 5.1 item 11): the yaw toward the attacker unless
+/// he is the victim, else toward the inflictor, else the victim's own. `None` is the world, which
+/// stands at the origin.
 pub(crate) fn dead_yaw(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -360,19 +328,9 @@ pub(crate) fn dead_yaw(
     super::math::vectoyaw(d) as i32
 }
 
-/// The three effects a suicide has, for the two callers that need them: the
-/// `suicide` builtin and `Cmd_Kill_f`. Writes the vitals, queues the sim's
-/// `Damaged` op and returns `CodeCallback_PlayerKilled`'s arguments, the two
-/// CoD2 adds among them,
-/// leaving only the invocation to the caller: a builtin spawns the thread
-/// so it runs before its own next instruction, while the client command has
-/// nothing waiting on it and starts one.
-///
-/// `None` for a client that is already dead. The sim's damage is zero and the
-/// knockback off, so the sim raises `EV_DEATH` and nothing else. The
-/// callback gets what both retail callers hand `player_die`: the victim as
-/// inflictor and attacker, damage 100000, weapon 0 (`"none"`), no direction
-/// and hit location 0 (5.1), so the dead yaw is his own `angles` yaw.
+/// What `suicide()` and `Cmd_Kill_f` share: the vitals and the sim's op, without knockback. Returns
+/// the killed callback's arguments (combat doc 5.1), `None` for a dead client; the caller runs the
+/// callback.
 pub fn suicide_effects(host: &mut GameHost, cx: &mut Cx, slot: usize) -> Option<Vec<Value>> {
     if host.clients.get(slot).map(|c| &c.vitals)?.dead {
         return None;
@@ -410,11 +368,8 @@ pub fn suicide_effects(host: &mut GameHost, cx: &mut Cx, slot: usize) -> Option<
     })
 }
 
-/// `self suicide()` (`.so` 0x45358): the kill a player asks for. Retail
-/// routes it through the same `player_die` every other death takes; here the
-/// health comes off the vitals directly and the death callback is spawned
-/// with `MOD_SUICIDE`, the same shape `finish_player_damage` uses for a
-/// killing hit, follower walk included.
+/// `self suicide()` (0x45358): the killed callback runs before the caller's next line, as in
+/// [`finish_player_damage`].
 pub fn suicide(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let Some(args) = suicide_effects(host, cx, slot) else {
@@ -426,11 +381,8 @@ pub fn suicide(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) ->
     Ok(Value::Undefined)
 }
 
-/// `player_die`'s `Scr_Notify(self, "death", attacker)` ahead of
-/// `Scr_PlayerKilled` (1.1 0x49a81, UO 0x4f9fe): what a stock
-/// `self waittill("death")` (UO's rank icon, `_rank_gmi::RankHudDestroy`)
-/// wakes on. Queued, so it lands once the calling thread's step returns,
-/// after the killed callback's first run where retail raises it before.
+/// `player_die`'s `Scr_Notify(self, "death", attacker)` (1.1 0x49a81, UO 0x4f9fe). Queued, so it
+/// lands after the killed callback's first run, where retail raises it before.
 fn notify_death(cx: &mut Cx, victim: Recv, attacker: Value) {
     if let Some(victim) = victim {
         let death = cx.intern_folded("death");
@@ -438,29 +390,11 @@ fn notify_death(cx: &mut Cx, victim: Recv, attacker: Value) {
     }
 }
 
-/// `radiusDamage(origin, range, maxDamage, minDamage)` (`functions[72]`,
-/// `.so` 0x5eef4): the blast a script sets off, with the world as the
-/// attacker and `MOD_EXPLOSIVE` as the means of death.
-///
-/// The damage itself is [`crate::game::combat::Blast`], the same
-/// `G_RadiusDamage` a grenade's blast goes through (combat doc, 14.1). The
-/// builtin copies `setPlayerIgnoreRadiusDamage`'s flag into the word the
-/// walk tests and zeroes that word when the walk ends (14.2); the flag
-/// itself stays set.
-///
-/// The walk is retail's (14.5): the candidates are the client entities in
-/// the blast's box when it goes off, each is tested for `takedamage` and
-/// measured when its turn comes, and its `CodeCallback_PlayerDamage` runs to
-/// its first `wait` before the next candidate is measured. Each callback is
-/// a `spawn_then` whose return ([`blast_step`]) takes the next turn, so the
-/// whole walk still ends before the calling thread's next line.
-///
-/// The position each victim is measured at is its `origin` field, the copy
-/// `Server` mirrors from the sim every frame, with its box and eye.
+/// `radiusDamage(origin, range, maxDamage, minDamage)` (0x5eef4; combat doc 14). The walk takes one
+/// victim at a time: its damage callback is a `spawn_then` whose return ([`blast_step`]) measures
+/// the next, and the walk ends before the caller's next line.
 pub fn radius_damage(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    // Retail reads its four arguments by index (`Scr_GetVector(0)` and
-    // `Scr_GetFloat(1)` to `(3)`), so anything past them is ignored rather
-    // than refused.
+    // Retail reads its arguments by index, so extra ones are ignored.
     let [Value::Vector(origin), radius, max_damage, min_damage, ..] = args else {
         return Err(ErrorKind::BadType(
             "radiusDamage takes an origin, a range, a max damage and a min damage",
@@ -478,10 +412,8 @@ pub fn radius_damage(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Valu
     )
     .rounded(host.profile.combat.blast_rounding)
     .at_entity_mid_clears(host.profile.combat.blast_at_entity_mid_clears);
-    // United Offensive's builtin (0x6c229) takes an attacker and an
-    // inflictor after the four, by count (`Scr_GetNumParam`): the attacker
-    // the world when absent, the inflictor NULL (coduo-vehicles.md 11.2).
-    // CoD4's is `game::cod4::radius::radius_damage`.
+    // UO's (0x6c229) takes an attacker, the world when absent, and an inflictor, NULL when absent
+    // (coduo-vehicles.md 11.2).
     let uo = host.profile.combat.radius_damage_attacker_args;
     let entity = |v: Option<&Value>| match v {
         Some(Value::Entity(e)) if uo => Some(*e),
@@ -605,10 +537,8 @@ pub fn blast_step(host: &mut GameHost, cx: &mut Cx) {
             continue;
         };
         let (mod_, none) = (cx.intern_exact("MOD_EXPLOSIVE"), cx.intern_exact("none"));
-        // The inflictor is NULL and the attacker `g_entities[ENTITYNUM_WORLD]`
-        // (combat doc, 14.2), so the callbacks get `undefined` and the world,
-        // unless UO's call named them. The weapon is the inflictor's, else
-        // the attacker's (`G_DamageClient` 0x4fd4b).
+        // No inflictor, and the world as the attacker, unless UO's call named them (combat doc
+        // 14.2). The weapon is the inflictor's, else the attacker's (`G_DamageClient` 0x4fd4b).
         let world_ent = host.ents.world(cx);
         let walk = host.blasts.last().expect("the walk this turn came from");
         let (attacker, inflictor) = (walk.attacker, walk.inflictor);
@@ -671,11 +601,8 @@ fn blast_bodies(host: &mut GameHost, cx: &mut Cx) -> Vec<crate::game::combat::Hi
     bodies
 }
 
-/// A turret's or a `func_static`'s turn in the walk: measured where it now
-/// stands, damaged through `G_Damage`'s entity arm with the world as the
-/// attacker, and no callback to wait for, so the walk goes straight on. The notifies wake
-/// their waiters after the builtin returns, as retail's did
-/// (`probe_victims`, combat doc 14.6).
+/// A turret's or a `func_static`'s turn: no callback to wait for, so the walk goes straight on. The
+/// notifies wake their waiters after the builtin returns (combat doc 14.6).
 fn blast_entity(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let Some(victim) = host.blast_entities(cx).into_iter().find(|v| v.id == id) else {
         return;
@@ -731,18 +658,8 @@ pub fn set_player_ignore_radius_damage(
     Ok(Value::Undefined)
 }
 
-/// `bulletTrace(start, end, hitCharacters, ignoreEnt)`, the corpus's own
-/// arity (`bulletTrace(loc, (loc-(0,0,5000)), false, undefined)`,
-/// `bullettrace(nGunPos, nPlayerPos, 1, eMG42)`). `hitCharacters` lets a
-/// living body's bones stop the trace; `ignoreEnt` is passed.
-///
-/// The result is a `Value::Array`, not a struct: `LoadIndex`/`StoreIndex`
-/// (`vcod_gsc::interp`) are what the corpus indexes a bullet trace result
-/// with (`["position"]` 31 call sites, `["fraction"]` 13, `["entity"]` 8,
-/// `["surfacetype"]` 3 in the extracted corpus), and array keys intern
-/// exactly, not folded, matching how any other string index does.
-///
-/// The five keys and what each arm writes: docs/research/cod11-combat.md 2.7.
+/// `bulletTrace(start, end, hitCharacters, ignoreEnt)`: an array with five string keys (combat doc
+/// 2.7). Array keys intern exactly, not folded.
 pub fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (
         Some(Value::Vector(from)),
@@ -773,9 +690,8 @@ pub fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value
     let (hit, point) = bullet_hit(host, cx, start, end, hit_characters.as_bool()?, ignore);
     cx.set_index(arr, fraction, Value::Float(hit.map_or(1.0, |h| h.0)));
     cx.set_index(arr, position, Value::Vector(point.to_array()));
-    // A hit's `surfacetype` is `trap_SurfaceTypeToName`'s, on a
-    // dedicated server the null renderer's `"default"` whatever the
-    // surface (`cod_lnxded` 0x806dbc8; the probe_surfside capture).
+    // On a dedicated server the null renderer names every surface `"default"` (`cod_lnxded`
+    // 0x806dbc8).
     let ent = hit
         .and_then(|h| h.2)
         .map_or(Value::Undefined, Value::Entity);
@@ -814,10 +730,9 @@ pub(crate) fn bullet_hit(
     bullet_entities(host, cx, (start, end), hit_characters, ignore, world)
 }
 
-/// Whether [`bullet_hit`]'s segment meets nothing. Without
-/// `hit_characters`, a segment the world stops skips the entity pass,
-/// which could only shorten it; the pass's model lookups still run, as
-/// their loads and touches are the pass's ([`GameHost::touch_shot_models`]).
+/// Whether [`bullet_hit`]'s segment meets nothing. A segment the world stops skips the entity pass,
+/// but not the pass's model lookups: their loads and touches count
+/// ([`GameHost::touch_shot_models`]).
 pub(crate) fn bullet_passed(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -888,12 +803,9 @@ fn bullet_entities(
     (hit, point)
 }
 
-/// The body a `bulletTrace` segment scores a bone of closer than `limit`,
-/// passing `ignore` and a body seated in a vehicle it drives: slot and
-/// fraction. A body counts while its link carries `CONTENTS_BODY`, the
-/// trace's mask, not while it has health: a `suicide()` that stays
-/// `playing` is a corpse from `player_die`'s relink and a body again once
-/// its end frame links it (combat doc 5.1.2; `ClientSim::hit_body`).
+/// The body whose bone a `bulletTrace` segment meets before `limit`: slot and fraction. It counts
+/// by its link's `CONTENTS_BODY`, not by health (combat doc 5.1.2), and passes a body seated in a
+/// vehicle it drives.
 fn body_hit(
     host: &mut GameHost,
     start: Vec3,
@@ -921,9 +833,8 @@ fn body_hit(
             anims,
             rigs: &mut host.hit_rigs,
             arith: vcod_common::patch::Arith::for_protocol(host.defs.proto),
-            // A thread runs ahead of the frame's anim update and traces the
-            // pose the DObjs were last advanced to: on 1.1d the first pass,
-            // on 1.5 and UO their one (combat doc 3.6, cod11-turrets.md 13.7).
+            // A thread runs ahead of the frame's anim update, so it traces the pose the DObjs were
+            // last advanced to (combat doc 3.6, turrets doc 13.7).
             now_ms: host.dobj_time_ms,
             posed: Some(&mut host.dobj_posed),
         }),
@@ -1037,11 +948,7 @@ mod tests {
         mine() { radiusDamage((0,0,0), 300, 2000, 50); }
     "#;
 
-    /// A blast a script sets off names the world as the attacker, and the
-    /// world is an *entity*: retail hands `g_entities[ENTITYNUM_WORLD]` over,
-    /// so `getEntityNumber` answers 1022, `isPlayer(attacker)` answers false
-    /// and the death runs on. Passing `undefined` instead aborted `sd.gsc`'s
-    /// killed callback at line 782 on every bomb kill.
+    /// As `undefined`, the attacker aborted `sd.gsc`'s killed callback on every bomb kill.
     #[test]
     fn a_world_blast_names_the_world_entity_as_the_attacker() {
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, WORLD_BLAST);
@@ -1072,8 +979,7 @@ mod tests {
         assert!(rt.client_vitals(0).dead, "2000 damage at zero range kills");
     }
 
-    /// `player_die`'s drop goes through UO's `fire_grenade`, which reads the
-    /// explosion type and `takeDamage` off the weapon (coduo-diff.md 21.1).
+    /// coduo-diff.md 21.1.
     #[test]
     fn a_uo_death_drops_the_grenade_its_weapon_file_describes() {
         use crate::weapons::WeaponTable;
@@ -1127,11 +1033,7 @@ mod tests {
         by_him() { self finishPlayerDamage(level.him, level.him, 500, 0, "MOD_RIFLE_BULLET", "none", self.origin, (1, 0, 0), "none"); }
     "#;
 
-    /// `player_die`'s three arms for `stats[1]` (combat doc 5.1 item 11):
-    /// toward the attacker unless he is the victim, then toward the
-    /// inflictor `finishPlayerDamage` handed over (the attacker again for
-    /// an entity inflictor, the world otherwise), then the victim's own
-    /// `angles` yaw. The world stands at the origin.
+    /// Combat doc 5.1 item 11. The world stands at the origin.
     #[test]
     fn a_death_faces_what_player_die_reads() {
         let yaw_after = |thread: &str| {
@@ -1189,9 +1091,7 @@ mod tests {
         }
     "#;
 
-    /// `player_die`'s replacement (turrets doc 11, 12.6): a kill by a
-    /// mounted gunner names the gun's weapon to the killed callback, while
-    /// the damage callback still sees the gunner's own.
+    /// Turrets doc 11, 12.6.
     #[test]
     fn a_gunners_kill_is_credited_to_the_gun() {
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, WEAPON_CALLBACKS);
@@ -1235,10 +1135,6 @@ mod tests {
         );
     }
 
-    /// A killing `finishPlayerDamage` starts `CodeCallback_PlayerKilled`
-    /// before it returns, so a script reading `self.sessionstate` on the
-    /// next line sees what the callback wrote. Whole path through the VM:
-    /// the test script defines the two callbacks, the host delivers one hit.
     #[test]
     fn a_fatal_finishplayerdamage_runs_the_killed_callback_first() {
         let mut rt = two_clients();
@@ -1278,10 +1174,7 @@ mod tests {
         assert!(rt.host.client_sim_ops.is_empty());
     }
 
-    /// A surviving hit takes the health off, queues its op and starts no
-    /// killed callback. A hit on a player already dead, before its end frame
-    /// clears `takedamage`, takes health below zero and kills no second
-    /// time (combat doc, 14.5); after it, nothing reaches the player.
+    /// Combat doc 14.5.
     #[test]
     fn a_surviving_hit_takes_health_and_a_dead_player_only_until_its_end_frame() {
         let mut rt = two_clients();
@@ -1327,7 +1220,6 @@ mod tests {
         assert_eq!(rt.client_vitals(0).health, -999);
     }
 
-    /// Every `radiusDamage` is a noise the bots hear, whoever it hurt.
     #[test]
     fn radiusdamage_is_heard() {
         const SCRIPT: &str = r#"
@@ -1348,9 +1240,7 @@ mod tests {
         assert!(rt.take_blast_noises().is_empty(), "heard twice");
     }
 
-    /// A UO `radiusDamage` naming a client its attacker is that client's
-    /// noise, which he does not hear (a tank's death blast is its
-    /// killer's); one naming another entity is nobody's.
+    /// A tank's death blast is its killer's noise.
     #[test]
     fn a_uo_radiusdamage_is_its_attacking_clients_noise() {
         const SCRIPT: &str = r#"
@@ -1373,14 +1263,7 @@ mod tests {
         );
     }
 
-    /// `radiusDamage` runs `CodeCallback_PlayerDamage` on every live client
-    /// inside the radius, inline, before the calling thread's next line:
-    /// the near client takes the falloff's damage and dies of it, the one
-    /// 1000 units out takes nothing, and the flags the script is handed
-    /// carry `DFLAG_RADIUS`. The attacker is the world entity.
-    ///
-    /// The second blast is the dead check: a second later the dead client's
-    /// end frame has cleared `takedamage`, so its callback ran once.
+    /// The second blast is the dead check: the end frame between them cleared `takedamage`.
     #[test]
     fn radiusdamage_damages_every_live_client_inside_the_radius() {
         const SCRIPT: &str = r#"
@@ -1451,13 +1334,7 @@ mod tests {
         assert!(!rt.client_vitals(1).dead);
     }
 
-    /// A live player standing between a scripted blast and another player
-    /// shields it (combat doc, 14.4): its body is where script last put it,
-    /// so a blocker `setOrigin`ed onto the line in the same frame as the
-    /// blast stops every probe, and the victim behind it, inside the radius
-    /// but past the second chance's reach, takes nothing. Moved off the line
-    /// on the next frame, it lets the full falloff through. With no paks the
-    /// body is its link box.
+    /// Combat doc 14.4: past the second chance's reach. Without paks the body is its link box.
     #[test]
     fn a_body_in_the_line_shields_a_scripted_blast() {
         const SCRIPT: &str = r#"
@@ -1539,16 +1416,8 @@ mod tests {
         assert_eq!(rt.client_field(0, "hits").as_deref(), Some("1"));
     }
 
-    /// `probe_blastloop`'s rows on retail (combat doc, 14.5, 14.7). Both
-    /// stand across one split and link in slot order, so the walk takes
-    /// slot 1 first. A 100-health player in front of a 1000-health one, a
-    /// lethal flat 200: with the front one walked first it dies before the
-    /// back one is measured and its corpse shields nothing, so the back one
-    /// takes 200; with the back one walked first the live front body stops
-    /// every probe and it takes nothing. The death relinks the dead one to
-    /// the head of the list, so a second blast in the same frame takes it
-    /// first, and still reaches it, its health going below zero; after its
-    /// end frame nothing does.
+    /// `probe_blastloop` on retail (combat doc 14.5, 14.7). The death relinks the dead one to the
+    /// head of the list, so a second blast in the frame takes it first.
     #[test]
     fn a_blast_walks_its_victims_one_callback_at_a_time() {
         const SCRIPT: &str = r#"
@@ -1627,13 +1496,7 @@ mod tests {
         }
     }
 
-    /// `probe_blastmove` on retail (combat doc 14.5): what the first
-    /// victim's callback does reaches the rest of the same walk. A victim it
-    /// sets down out of range is passed by; one it pulls into range from
-    /// outside the blast's box was never listed; `setPlayerIgnoreRadiusDamage`
-    /// set inside it spares nobody the walk already started on, and the next
-    /// blast reaches nobody; a nested blast runs its whole walk inside the
-    /// callback.
+    /// `probe_blastmove` on retail (combat doc 14.5).
     #[test]
     fn a_callback_reaches_the_rest_of_its_walk() {
         const SCRIPT: &str = r#"
@@ -1738,10 +1601,8 @@ mod tests {
         assert_eq!(nested[2], "done", "{log}");
     }
 
-    /// `probe_blastorder` on retail (combat doc 14.7): four players set down
-    /// round mp_carentan's second split by `setOrigin`, then moved one at a
-    /// time, a flat blast after each. The walk is the area tree's, each
-    /// `setOrigin` putting its player at the head of the node it lands in.
+    /// `probe_blastorder` on retail (combat doc 14.7): four players round mp_carentan's second
+    /// split.
     #[test]
     fn radiusdamage_walks_its_victims_in_the_area_trees_order() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1815,9 +1676,7 @@ mod tests {
         assert_eq!(rt.level_field_str("log"), "|1032|0132|2013|2031");
     }
 
-    /// `probe_victims`' `fpd` rows (combat doc, 4.4): an entity inflictor
-    /// reaches the killed callback as the attacker argument, and none at
-    /// all as the world.
+    /// `probe_victims`' `fpd` rows (combat doc 4.4).
     #[test]
     fn a_kill_names_the_attacker_as_its_inflictor() {
         const SCRIPT: &str = r#"
@@ -1856,11 +1715,7 @@ mod tests {
         assert_eq!(rt.level_field_str("log"), " 1:1 1022:0");
     }
 
-    /// `probe_victims`' turret rows (combat doc, 14.6): three flat 60s take
-    /// a turret from 100 to 40, -20 and -80, each raising `"damage"` with
-    /// the world as the attacker, and every one at or below 0 `"death"` as
-    /// well. Neither waiter runs before the builtin's caller goes on, and
-    /// `"death"`'s, queued last, runs first.
+    /// `probe_victims`' turret rows (combat doc 14.6): `"death"`, queued last, runs first.
     #[test]
     fn a_blast_damages_a_turret_and_notifies_it() {
         const SCRIPT: &str = r#"
@@ -1914,10 +1769,7 @@ mod tests {
         );
     }
 
-    /// `setPlayerIgnoreRadiusDamage` (combat doc, 14.2) is a level flag the
-    /// `radiusDamage` builtin alone reads: with it set the same blast that
-    /// killed the near client above damages nobody, and clearing it lets the
-    /// next one through.
+    /// Combat doc 14.2.
     #[test]
     fn an_ignoring_level_takes_no_client_damage() {
         const SCRIPT: &str = r#"
@@ -1964,11 +1816,6 @@ mod tests {
         assert_eq!(rt.client_field(0, "took").as_deref(), Some("1350"));
     }
 
-    /// `bulletTrace` runs a real trace against the collision world when the
-    /// server has one, and reports a clean miss when it does not: there is
-    /// no map in a unit test, so `fraction` is 1 and `position` is the end
-    /// point. The result is indexed as an array, matching how the corpus
-    /// reads it back.
     #[test]
     fn bullettrace_with_no_world_reports_a_clean_miss() {
         let (mut vm, mut host) = fixture();
@@ -1986,8 +1833,7 @@ mod tests {
         });
     }
 
-    /// `["normal"]` on a miss is the segment's own direction, normalised,
-    /// and `["surfacetype"]` is `"none"` (0x5ad50..0x5adb3).
+    /// 0x5ad50..0x5adb3.
     #[test]
     fn bullettrace_miss_carries_the_segment_direction_as_its_normal() {
         let (mut vm, mut host) = fixture();
@@ -2008,10 +1854,6 @@ mod tests {
         });
     }
 
-    /// With a real collision world, a trace straight down through the test
-    /// floor (`vcod_common::collision::test_world`, top at z=0) stops short
-    /// of the end point: `fraction < 1`, `["normal"]` is the floor's and
-    /// `["surfacetype"]` the dedicated server's `"default"`.
     #[test]
     fn bullettrace_with_a_world_hits_real_geometry() {
         let (mut vm, mut host) = fixture();
@@ -2049,9 +1891,6 @@ mod tests {
         });
     }
 
-    /// A linked `script_model` stops a `bulletTrace` on its xmodel's
-    /// collision, placed at the entity's origin and angles, and the result
-    /// names it; the same entity as `ignoreEnt` lets the trace through.
     #[test]
     fn bullettrace_clips_a_script_model_s_collision() {
         let (mut vm, mut host) = fixture();
@@ -2129,8 +1968,6 @@ mod tests {
         assert!(models[0].takes_damage);
     }
 
-    /// The killfeed's two namespaces: an ordinary means of death sends the
-    /// weapon's configstring 7 index, a flagged one sends `0x80 | mod`.
     #[test]
     fn obituary_encodes_a_weapon_index_or_a_flagged_mod() {
         let (mut vm, mut host) = fixture();
@@ -2170,9 +2007,7 @@ mod tests {
         });
     }
 
-    /// An attacker that is not a player is `ENTITYNUM_WORLD`: the client
-    /// draws the victim alone. Retail takes the same branch for anything
-    /// whose script type is not a player entity.
+    /// Retail tests the entity's script type.
     #[test]
     fn a_non_player_attacker_is_entitynum_world() {
         let (mut vm, mut host) = fixture();
@@ -2188,13 +2023,7 @@ mod tests {
         });
     }
 
-    /// `suicide` is a death with no attacker but the player itself: the
-    /// vitals go to zero, the sim gets a fatal `Damaged` with no damage and
-    /// no knockback, and `CodeCallback_PlayerKilled` runs before the calling
-    /// thread continues: the same ordering a fatal `finishPlayerDamage`
-    /// gets. The callback sees `player_die`'s arguments from the builtin's
-    /// call (0x453e5): damage 100000, `MOD_SUICIDE`, weapon 0 as `"none"`,
-    /// no direction and hit location `"none"`, whatever the player holds.
+    /// The arguments of the builtin's `player_die` call (0x453e5).
     #[test]
     fn suicide_kills_the_player_and_runs_the_killed_callback() {
         const SCRIPT: &str = r#"

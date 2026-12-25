@@ -1,17 +1,10 @@
 //! `VCOD_SOAK=<path>`: the CoD1 (1.1, 1.5, UO) client soak's player
-//! (docs/research/cod11-client-soak.md). A joined client plays as a
-//! person would through `main`'s whole frame: it wanders (forward, a new
-//! heading every few seconds or when held up, a jump when stuck), fires
-//! in bursts, aims down the sight, reloads, crouches and goes prone now
-//! and then, switches weapons, taps use (a UO vehicle's seat), opens the
-//! scoreboard for 1.5 s every 15 to 30 s and the Esc menu for 2 s every
-//! 25 to 45 s, and taps fire while dead. It writes one line per event to
-//! `<path>`, each stamped with `frame_prof`'s frame number so
-//! `tools/cod1_soak.py` can join it with `VCOD_FRAME_PROFILE`'s stages:
-//! the level (map and gametype) and the resident set at its start and
-//! every 5 s, spawns, deaths, the first in-game frame of a level, what the
-//! player did, and audio misses. `tools/cod1_soak.sh` runs it beside a
-//! vcod-server with six shooting bots.
+//! (docs/research/cod11-client-soak.md): a joined client plays as a person would through
+//! `App::redraw_frame`.
+//!
+//! It writes one line per event to `<path>`, stamped with `frame_prof`'s frame number so that
+//! `tools/cod1_soak.py` can join it with `VCOD_FRAME_PROFILE`'s stages. `tools/cod1_soak.sh` runs
+//! it beside a vcod-server with six shooting bots.
 
 use std::io::Write as _;
 use vcod_common::fguard;
@@ -123,9 +116,8 @@ impl Soak {
         let _ = writeln!(self.out, "{} {what}", crate::frame_prof::frame());
     }
 
-    /// The frame's input, decided before the cmds are built. `ps` is the
-    /// newest snapshot's playerstate, `serverinfo` configstring 0, `feet`
-    /// the drawn origin, `menu_up` whether a menu holds the keys.
+    /// Runs before the cmds are built. `feet` is the drawn origin, `menu_up` whether a menu holds
+    /// the keys.
     pub fn act(
         &mut self,
         input: &mut PlayInput,
@@ -305,7 +297,6 @@ impl Soak {
         std::mem::take(&mut self.asks)
     }
 
-    /// The frame's end: the audio misses since the last.
     pub fn end_frame(&mut self, audio_misses: u64) {
         if audio_misses > self.audio_misses {
             let line = format!("audio_miss {}", audio_misses - self.audio_misses);
@@ -314,7 +305,6 @@ impl Soak {
         self.audio_misses = audio_misses;
     }
 
-    /// At exit.
     pub fn flush(&mut self) {
         let _ = self.out.flush();
     }

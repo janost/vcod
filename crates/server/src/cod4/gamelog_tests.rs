@@ -1,8 +1,6 @@
-//! `games_mp.log`, `g_inactivity` and the console commands 1.7 has
-//! beside the kicks (cod4-server-gaps.md), on two in-process clients on
-//! mp_crash `war` (`vote_tests::two_playing_with`), measured against the
-//! retail run in that doc. Needs `COD4_DIR` but for the commands, which a
-//! server with no level answers.
+//! `games_mp.log`, `g_inactivity` and the console commands 1.7 has beside the
+//! kicks, on two in-process clients on mp_crash `war`, against the retail run
+//! in cod4-server-gaps.md.
 
 use super::test_harness::bare_joined;
 use super::vote_tests::{run_ms, two_playing_with};
@@ -32,10 +30,8 @@ fn unstamped(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The log the retail run wrote, line for line past the stamps: the
-/// separator and `InitGame` with configstring 0's pairs, the stock
-/// scripts' `J;` lines, `G_Say`'s `say;` and `sayteam;`, `Q;` as the
-/// clients go, then `ShutdownGame:` and the separator at `killserver`.
+/// Line for line past the stamps, from `InitGame` with configstring 0's pairs
+/// to `ShutdownGame:` at `killserver`.
 #[test]
 fn cod4_games_mp_log_carries_the_engine_and_script_lines() {
     let tmp = tempfile::tempdir().unwrap();
@@ -89,9 +85,8 @@ fn cod4_games_mp_log_carries_the_engine_and_script_lines() {
     assert!(probes[0].oob(&mut sv, b"getinfo x", now).is_empty());
 }
 
-/// `g_inactivity 12`: each idle player is warned 10 s before the deadline
-/// its spawn set and dropped at it; a spectator is never timed (the
-/// retail run's shape, cod4-server-gaps.md 5).
+/// `g_inactivity 12`: 10 s before the deadline its spawn set; a spectator is
+/// never timed (cod4-server-gaps.md 5).
 #[test]
 fn cod4_idle_players_are_warned_then_dropped() {
     let Some((mut sv, mut probes, mut now)) = two_playing_with(&[("g_inactivity", "12")]) else {
@@ -137,8 +132,7 @@ fn cod4_idle_players_are_warned_then_dropped() {
     assert_eq!(session, Some(crate::follow::SessionState::Spectator));
 }
 
-/// `dumpuser`, `kick` (which bans briefly) against `onlykick`, the dvar
-/// commands and `cmdlist`, as the retail run printed them.
+/// `kick` bans briefly, `onlykick` does not.
 #[test]
 fn cod4_console_dumpuser_kick_and_dvar_commands() {
     let (mut sv, mut probes, mut now) = bare_joined(2);

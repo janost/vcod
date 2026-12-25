@@ -1,200 +1,12 @@
-//! Seeded bot-vs-bot matches: the one measuring stick for bot changes. Each map and seed runs one
-//! match with the bots' fire on until the map ends (`exitLevel`) or
-//! `TICKS` run out, and reads the script's `logPrint` lines: kills,
-//! deaths, damage, the time from a bot's first hit on a victim to the
-//! kill, objective actions (`A;`: plants, defuses, pickups, captures),
-//! wins (`W;`: a round's in `sd`, `re` and UO's `bas`, the match's
-//! elsewhere; a restart with no `W;` since the last counts a `draw`) and the
-//! team scores. Each bot-tick adds its life, its wounds (health first
-//! under 50 in a fight this life) and those it died of within 5 s, the
-//! retreats it starts (hurt, dry), and the ticks it holds a cover spot and
-//! leans, the grenades it throws and the clip it starts each fight on
-//! (grenade kills come off the `K;` lines), and its aim: rounds fired (a
-//! bullet gun's clip drops), bullet hits off the `D;`/`K;` lines, and the
-//! time from acquiring a target with none tracked to the first round at
-//! it. It also counts the bot-ticks 12 s within 150 units, as
-//! `ship_stalls` does, split into `held` (holding still on purpose,
-//! `BotBody::holds`, on any tick of the 12 s) and `stalled` (the rest),
-//! and apart from them `gated`, the same windows by the bot gates' rule
-//! (an engaged or crew-holding tick left out of the window), and the
-//! edges the followers gave up on, with those by another body
-//! (`edges`, `by a body`: `Server::bot_edge_stalls`), and the mean time
-//! from a round's start (the match's, or the last `W;` line) to its first
-//! `A;` line (`to objective`),
-//! how close
-//! a team keeps: each playing bot-tick's distance to its nearest teammate
-//! and whether two or more stand within 400 units, the hits bots answer
-//! with fire at the attacker within 1 s and the deaths to a killer the
-//! bot never targeted. A fight is a bot's ticks on one target with gaps
-//! under 1 s; it counts how fights end (target down, the bot down, broken
-//! off) and the re-engagements: the same bot on the same target again
-//! within 10 s of a fight broken off with both alive.
-//! Run, with `COD_DIR=<install>`:
-//! `cargo run --release -p vcod-server --example bot_match -- [seed...]
-//! [KEY=VALUE...]`. Every knob, its default and what it does is in
-//! [`KNOBS`], the one list: a `KEY=VALUE` argument wins over the
-//! environment, an unknown key or a bad value stops the run with the
-//! table, and the first line of output names every knob given. Seeds
-//! default to 1..=8 (1..=4 on CoD2 and CoD4). A CoD1 map without the
-//! gametype's spawns, whose script aborts the level, is skipped with a line
-//! on stderr.
-//!
-//! `VEHICLES=0|1` sets `vc_bot_vehicles` for every CoD1 match (UO): run it
-//! twice for the off/on comparison `bot_vehicles` prints per seed. That
-//! example stays for its own columns and the baselines taken with it.
-//!
-//! `AXIS_SKILL=` / `ALLIES_SKILL=` add the bots per side at those
-//! `vc_bot_skill` levels, half each (dm: `SKILLS=a,b,...`, one bot per
-//! entry); without them `BOTS` join by balance at `vc_bot_skill`. An arm
-//! (`COVER=` to `BASTAKE=`) takes `all`, `none`, `axis`, `allies` or `alt`
-//! (axis on odd seeds, allies on even, so the map's own asymmetry cancels);
-//! `dm` has no sides, so there an odd slot takes axis's arm and an even one
-//! allies'. `ESCORT=` to `NEAROUT=` turn on rules that are off by default;
-//! `POSTS=`, `DUCK=`, `PATROL=`, `STEPS=`, `EYES=`, `FOLLOW=`, `QUIET=`,
-//! `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=`, `ROAM=` and `BASTAKE=` are on
-//! unless set to `none`.
-//! `PUSH=`'s parts `PUSH_ENTRY=0` and `PUSH_AIM=0` turn its held entry or
-//! its pre-aim off alone. `EYES=`'s parts `EYES_SPOT`, `EYES_ROLL`, `EYES_SIDES`,
-//! `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH` (`0` or `1`) set that part
-//! alone where given and leave each bot's own where not, with `EYES=` given
-//! or not ([`eyes_parts`]).
-//! On CoD2 and CoD4 any one-sided arm keys the `sight`, `lockstep` and
-//! `sd` lines by arm (its one-sided features joined by `+`, else
-//! `control`) instead of by team.
-//! With an arm one-sided the totals add a row per arm, named by the
-//! one-sided features on for it.
-//!
-//! `DIGEST=1` (any game) prints a line per match, `digest <map>
-//! <gametype> seed <s> ticks <n> <hex>`: a running FNV-1a 64 over each
-//! bot's last run cmd and its origin, velocity, health and weapon, folded
-//! after every tick in slot order. `DIGEST=<N>` adds `digest@<tick>` lines
-//! every N ticks, so two runs' first differing line names the window where
-//! a bot first did something else. It only reads: the other lines match a
-//! run without it.
-//!
-//! `NETDIGEST=<N>` joins one observer client (a spectator that never picks
-//! a team, at a non-LAN address so rates and `snaps` pace it) before the
-//! first tick and folds every datagram the server sends each tick, to
-//! anyone, in send order (address, length, bytes), into a second FNV-1a
-//! 64 printed as `net@<tick>` every N ticks and `net <map> <gametype> seed
-//! <s> ticks <n> <hex>` per match. The observer is a client, so it changes
-//! the match: compare `NETDIGEST` runs only with `NETDIGEST` runs. CoD2's
-//! challenge is salted with the wall clock, which keys every netchan byte;
-//! under `NETDIGEST` the CoD2 server salts it with the frame clock
-//! (`Cod2Server::test_frame_clock`). Every game masks its challenges under
-//! a per-process key; `NETDIGEST` pins it to the seed
-//! (`Engine::test_pin_challenges`). CoD4's observer is an in-process 1.7
-//! client (`cod4::Spectator4`), its datagrams the server's own.
-//! `NETDUMP=<dir>` writes the datagrams themselves, a line each
-//! (`<tick> <to> <len> <hex>`), to
-//! `<dir>/<game>_<map>_<gametype>_s<seed>.net`, to find the bytes behind a
-//! `net@` window that parted.
-//!
-//! `OBSERVERS=<N>` joins N more such spectators, each at its own address,
-//! whose datagrams no digest folds: a server with N human clients to build
-//! snapshots for. They change the match as the `NETDIGEST` one does. On
-//! CoD4 they are in-process 1.7 clients (`cod4::Spectator4`). With
-//! `OBSERVERS_PLAY=1` (CoD1 and CoD4) they answer the team and weapon
-//! menus and walk a canned circle, firing every other second: clients
-//! in the world, whose snapshots carry the entities they see.
-//!
-//! `VCOD_TICK_TRACE=<dir>` writes each match's tick step log
-//! (`vcod_server::tick_trace`) to `<dir>/<game>_<map>_<gametype>_s<seed>.trace`,
-//! `<game>` `11`, `uo`, `cod2` or `cod4`.
-//!
-//! `GAME=cod2` runs CoD2 matches instead (`COD2_DIR=<install>`, maps
-//! `mp_toujane` by default, `GAMETYPE=` any stock one, `dm` by default,
-//! `SET=` cvars before the load): the bots of
-//! `vcod-server --game cod2 --bots N` (`bots::cod2`), with
-//! kills, deaths, suicides, falls with each one's `fall` spot as on CoD1,
-//! hits, rounds fired and the 12 s stalls split as above (held:
-//! `BotBody::holds`' engaged, cover, retreat or objective, frozen by the
-//! script, or on a mounted gun, on any tick of the window; `STALLS=1` prints
-//! every 20th stalled bot-tick to stderr as CoD4's does; for CoD1 where
-//! each stalled window begins), plus the cover-hold and lean ticks, the
-//! retreats, the smoke grenades thrown and the hits answered within 1 s,
-//! and the wins as CoD1's (`W;`, and a restart with none a `draw`).
-//! The mounted guns' mounts, seconds manned and kills (`GUNS=0`:
-//! bots leave the guns alone).
-//! `SKILLS=` (one level a bot, in join order) or `AXIS_SKILL=` /
-//! `ALLIES_SKILL=` set the levels; the totals split kills, hits, rounds,
-//! sighted rounds and time-to-kill by weapon class and by skill, and count
-//! the guns bots picked up. The feature arms and `UO` are CoD1's only.
-//! `SPIKE_MS=<ms>` prints every tick past it with its phases, as CoD4's;
-//! `RESTART=<n>` runs a console `map_restart` every `n` ticks, so every
-//! bot spawns in one frame (the spawn wave, cod4-server-frame.md 9). Both
-//! work on CoD1 too.
-//!
-//! `GAME=cod4` runs CoD4 1.7 matches (`COD4_DIR=<install>`, maps
-//! `mp_crash` by default, `GAMETYPE=` any stock one, `war` by default,
-//! `SET=` cvars before the load): the bots of `vcod-server --game cod4
-//! --bots N` (`bots::cod4`), with kills, deaths, suicides
-//! (by means of death, `suicide means`), the `MOD_FALLING` ones among them
-//! as falls with each one's `fall` spot as on CoD1, hits, rounds fired,
-//! the 12 s stalls split as CoD2's, ladder ticks, the frag throws and
-//! mantles, the frags' hits and kills on other players (`frags`), the
-//! levels run past the first (`restarts`, a round's `fast_restart`;
-//! `spawns`, a map loaded by the match's end and rotation; the maps in
-//! order), the objectives' actions read off the
-//! scripts each tick (bomb `pickup`, `plant`, `defuse`, `explode`, zone
-//! `capture`), the wins (each level that reached `postgame`, won by the
-//! side whose team score rose more over the level, else a `draw`; no
-//! stock script logs `W;`), and every distinct script error the levels raised
-//! (`ScriptRuntime::aborts`) with its count, per match and summed.
-//! `LEAVE=<tick>,...` drops the lowest scoring bot at each of those ticks
-//! (`removebot 1`), a client leaving mid-match; `OBJ=0` keeps the bots off
-//! the objectives (`Cod4Bots::objectives`). `SPIKE_MS=<ms>` prints every
-//! tick past it with its phases (`vcod_server::tick_profile`).
-//!
-//! Each match prints a `{map} seed {n} {key}: sight ...` line a key (on CoD1
-//! and UO the looker's arm, on CoD2 and CoD4 its team): the lookers
-//! pre-aimed when a line between two opposing bots opens after 60 quiet
-//! ticks, who spots first against who stands still, the ticks to aim, and
-//! the missed sights (`Onsets`). A `{key}: sight near in range pre-aimed P%
-//! of N out of range P% of M` line splits its `near` onsets by whether the
-//! enemy stood within the farthest a step carries to the looker
-//! (`step_reach`). `SIGHTS=0` turns both off. A `{key}: lockstep P%
-//! of N side S` line follows: the share of a bot's goal changes that two or
-//! more teammates make to the same goal within 0.5 s (`Lockstep`). A
-//! `{team}: lockstep-team P% of N side S` line per team (`axis`, `allies`)
-//! counts the same changes by team, for a run keyed by arm alone (1.1 and UO,
-//! `control` for both teams). It reads
-//! each brain's state, which costs a second pass of the goal logic in
-//! `head/bots`: `LOCKSTEP=0` turns both off (the CPU runs).
-//!
-//! Every `sd` match prints, per key, an `sd attack` and an `sd defend` line
-//! (the role off `game["attackers"]` at each round's end), the counter
-//! lines `sd plant-guard`, `sd push` and `sd step-looks` (the attacking
-//! key) and `sd retake` and `sd planted-alive` (the defending key), and
-//! under `SIGHTS` an `sd bomb-line` line ([`SdRoles`], [`SdCounts`]). The
-//! counters that read a brain's `why` need `LOCKSTEP` on.
-//!
-//! The respawn modes print one line a team ([`Respawn`]), keyed as the
-//! `sd` lines on CoD2 and CoD4 and, on CoD1 and UO, by the looker's arm
-//! with one one-sided, else by team:
-//! `tdm ticks T roam R first-contact F deaths D` (`tdm`, `war`: playing
-//! bot-ticks, those whose brain state reads `roam`, the median ms from a
-//! spawn to the first tick fighting; the brain's state is read on these
-//! gametypes whatever `LOCKSTEP` says), `zone held H of Z takers K of T
-//! deaths D` (`dom`, `hq`, `koth`; then a `zone captures X wait W` line
-//! a team: its captures and the live-zone ticks it waited for them, each
-//! from the zone last not being its own), `ctf carry C of T captures X home H
-//! deaths D` (then a `ctf drops D picked P wait W escorted E` line a team: its carries
-//! ended short of a capture, those picked up again before the flag went
-//! home, the ticks the flag lay out before each, and the carry ticks with
-//! a playing teammate within 500 u of the carrier), `sab plants P blown B defuses X carrier-deaths Q deaths D`
-//! (then a `sab escort E near N of T carry C escorted A to-plant W` line a
-//! team: its bot-ticks dealt as the carrier's escort and those within 500 u
-//! of him (both 0, as no deal reaches `sab`), of its playing bot-ticks, its
-//! ticks carrying the bomb, those with a playing teammate within 500 u, and
-//! the ticks from each plant's pickup to it)
-//! and `bas breached B killed K plants P defuses X deaths D` (then a `bas
-//! room open O near N cover C ticking T near M cover K takers X of P` line
-//! a team: the ticks a base of the other side lay breached with no charge,
-//! its playing bot-ticks within 500 u of that base's charge spot, and the
-//! ticks with two or more of them there; the same for a charge ticking on
-//! one of its own bases; its bot-ticks dealt a taker's part, of its
-//! playing bot-ticks).
+//! Seeded bot matches in every game, the one measuring tool for bot changes: each map and seed plays
+//! until its level ends or `TICKS` run out. The item that prints a line says what it counts.
+//! `cargo run --release -p vcod-server --example bot_match -- [seed...] [KEY=VALUE...]`, with
+//! `COD_DIR`, `COD2_DIR` or `COD4_DIR` set for the `GAME`. An argument beats the environment, and a
+//! wrong key prints every knob ([`KNOBS`]). `docs/dev/testing.md`, Bots, has the uses.
+//! `DIGEST` only reads: the other lines match a run without it. `NETDIGEST` and `OBSERVERS` add
+//! clients, which changes the match, so compare such runs only with each other.
+//! A one-sided arm keys the lines by arm, not by team. `dm` has no sides, so there an odd slot takes
+//! axis's arm and an even one allies'.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::net::SocketAddr;
@@ -207,14 +19,11 @@ const TICK_MS: u64 = 50;
 /// A carrier's death this near a goal (or his pickup) counts as there.
 const NEAR_GOAL: f32 = 600.0;
 
-/// What a knob's value may be.
 #[derive(Clone, Copy)]
 enum Kind {
-    /// A whole number.
     Count,
     /// Whole numbers, comma separated.
     Counts,
-    /// A number, fractions allowed.
     Ms,
     /// A `vc_bot_skill` level: a decimal in 0 to 3.
     Level,
@@ -225,17 +34,13 @@ enum Kind {
     /// An arm: `all`, `none`, `axis`, `allies` or `alt`; `0` and `1` where a
     /// game reads it as off or on.
     Arm,
-    /// One of these words.
     Pick(&'static [&'static str]),
     /// Names in `bots::trial::TRIALS`, comma separated.
     Trials,
-    /// A name, a list, a path.
     Text,
 }
 
-/// Every knob bot_match reads: name, default, kind, what it does. A
-/// `KEY=VALUE` argument wins over the environment, and an unknown key or a
-/// bad value stops the run before it starts.
+/// Every knob bot_match reads: name, default, kind, what it does.
 const KNOBS: &[(&str, &str, Kind, &str)] = &[
     (
         "GAME",
@@ -548,7 +353,6 @@ const KNOBS: &[(&str, &str, Kind, &str)] = &[
     ),
 ];
 
-/// The command line: the `KEY=VALUE` knobs and the seeds.
 struct Args {
     given: HashMap<String, String>,
     seeds: Vec<u64>,
@@ -556,7 +360,6 @@ struct Args {
 
 static ARGS: std::sync::OnceLock<Args> = std::sync::OnceLock::new();
 
-/// Whether `v` is a value `kind` takes.
 fn valid(kind: Kind, v: &str) -> bool {
     let count = |s: &str| s.trim().parse::<u64>().is_ok();
     let level = |s: &str| {
@@ -578,7 +381,6 @@ fn valid(kind: Kind, v: &str) -> bool {
     }
 }
 
-/// The knob table, for an error.
 fn knob_table() -> String {
     let mut out = String::from("knobs (KEY=VALUE beside the seeds, or in the environment):\n");
     for (name, default, _, help) in KNOBS {
@@ -587,8 +389,7 @@ fn knob_table() -> String {
     out
 }
 
-/// Reads the command line and checks every knob given, as an argument or
-/// in the environment; prints the given ones as the run's first line.
+/// Fails on an unknown key or a bad value, given as an argument or in the environment.
 fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     let mut given = HashMap::new();
     let mut seeds = Vec::new();
@@ -617,7 +418,6 @@ fn parse_args(argv: impl Iterator<Item = String>) -> Result<Args, String> {
     Ok(Args { given, seeds })
 }
 
-/// The parsed command line; exits with the knob table on a bad one.
 fn args() -> &'static Args {
     ARGS.get_or_init(|| {
         parse_args(std::env::args().skip(1)).unwrap_or_else(|e| {
@@ -627,8 +427,7 @@ fn args() -> &'static Args {
     })
 }
 
-/// Knob `k`, an argument first, then the environment. `k` must be in
-/// [`KNOBS`]: a read the table lacks is the tool drifting from its list.
+/// Panics on a knob [`KNOBS`] lacks, so the table stays whole.
 fn knob(k: &str) -> Result<String, std::env::VarError> {
     assert!(
         KNOBS.iter().any(|n| n.0 == k),
@@ -642,14 +441,12 @@ fn knob(k: &str) -> Result<String, std::env::VarError> {
         .or_else(|_| std::env::var(k))
 }
 
-/// The seeds the command line names.
 fn seeds() -> Vec<u64> {
     args().seeds.clone()
 }
 
-/// Runs a match with its bots' pass on the match's own thread when matches
-/// run side by side: helper threads that spin take the other matches' cores
-/// and change no digest. `VCOD_BOT_THREADS` wins.
+/// Runs the bots' pass on the match's own thread when matches run side by side: helper threads that
+/// spin take the other matches' cores. `VCOD_BOT_THREADS` wins.
 fn bot_threads<R>(side_by_side: bool, run: impl FnOnce() -> R) -> R {
     if side_by_side && std::env::var_os("VCOD_BOT_THREADS").is_none() {
         vcod_server::bots::with_threads(1, run)
@@ -658,7 +455,6 @@ fn bot_threads<R>(side_by_side: bool, run: impl FnOnce() -> R) -> R {
     }
 }
 
-/// The run's first line: every knob given and its value.
 fn print_knobs() {
     let set: Vec<String> = KNOBS
         .iter()
@@ -680,13 +476,12 @@ const IN_ROOM: f32 = 500.0;
 
 const WINDOW: usize = 240;
 const RADIUS: f32 = 150.0;
-/// A bot-tick is packed with this many teammates or more within
-/// `PACK_RANGE` of it.
+/// A bot-tick is packed with this many teammates or more within `PACK_RANGE`.
 const PACK: usize = 2;
 const PACK_RANGE: f32 = 400.0;
 
-/// Which side a feature is on for (`COVER=`, `RETREAT=`, `TEAMPLAY=`,
-/// `AWARE=`, `FOOTWORK=`, `WARY=`, `AIM=`).
+/// Which side a feature is on for. `alt` is axis on an odd seed and allies on an even one, so a
+/// map's own asymmetry cancels.
 #[derive(Clone, Copy, PartialEq)]
 enum Arm {
     All,
@@ -701,7 +496,6 @@ impl Arm {
         Arm::read(k, crate::knob(k).ok().as_deref())
     }
 
-    /// `k`'s arm off the value `v` given for it, `all` while unset.
     fn read(k: &str, v: Option<&str>) -> Arm {
         match v.unwrap_or("all") {
             "all" => Arm::All,
@@ -713,8 +507,7 @@ impl Arm {
         }
     }
 
-    /// An arm off by default as its knob gives it, `1` and `0` as `all` and
-    /// `none`; `None` while it is unset, which leaves every bot's default.
+    /// `None` while the knob is unset, which leaves every bot's default.
     fn given(v: Option<&str>) -> Option<Arm> {
         Some(match v? {
             "1" | "all" => Arm::All,
@@ -726,8 +519,6 @@ impl Arm {
         })
     }
 
-    /// Whether the feature is on for `team` ("axis", "allies", "none") in
-    /// `seed`'s match.
     fn on(self, team: &str, seed: u64) -> bool {
         match self {
             Arm::All => true,
@@ -749,18 +540,14 @@ struct Opts {
     gametype: String,
     bots: usize,
     ticks: usize,
-    /// `LEVELS=`: the `exitLevel`s a match runs through before it stops.
+    /// The `exitLevel`s a match runs through before it stops.
     levels: u32,
     uo: bool,
     set: Vec<(String, String)>,
     /// Console lines run once the level is up (the per-side `addbot`s).
     console: Vec<String>,
     verbose: bool,
-    /// cover, retreat, team play, awareness, footwork, wariness, squad,
-    /// aim, tactics, converge, lanes, far, cues, travel, carry, escort,
-    /// route, hold, sprint, watch, close, nearout, posts, duck, patrol,
-    /// steps, eyes, follow, retake, plant, push, quiet, roam, domtake,
-    /// bastake.
+    /// In [`FEATURES`]' order.
     arms: [Arm; 35],
 }
 
@@ -777,8 +564,7 @@ const ARMS: [&str; 35] = [
     "PLANT", "PUSH", "QUIET", "ROAM", "DOMTAKE", "BASTAKE",
 ];
 
-/// The side a client's arms follow: its team, or in `dm` its slot's
-/// parity (odd plays axis's arm).
+/// The side a client's arms follow. `dm` has none: an odd slot plays axis's arm.
 fn arm_side(num: &str, team: &str, dm: bool) -> &'static str {
     match (dm, team) {
         (true, _) => match num.parse::<usize>() {
@@ -793,14 +579,11 @@ fn arm_side(num: &str, team: &str, dm: bool) -> &'static str {
 }
 
 impl Opts {
-    /// The one-sided features on for `team`, the arm its tallies land in.
     fn arm(&self, team: &str, seed: u64) -> String {
         arm_key(FEATURES.into_iter().zip(self.arms), team, seed)
     }
 
-    /// A [`Respawn`] line's key: [`Self::arm`] with an arm one-sided, else
-    /// the team, as [`MatchArms::key`], so a run with no arm keeps its
-    /// teams apart.
+    /// The arm with one one-sided, else the team, so a run with no arm keeps its teams apart.
     fn team_key(&self, team: &str, seed: u64) -> String {
         if self.arms.iter().any(|a| a.one_sided()) {
             self.arm(team, seed)
@@ -810,8 +593,7 @@ impl Opts {
     }
 }
 
-/// The arm key of a client on `side` in `seed`'s match: the one-sided
-/// features of `arms` on for it, joined by `+`, else `control`.
+/// The one-sided features of `arms` on for a client on `side`, joined by `+`, else `control`.
 fn arm_key(arms: impl IntoIterator<Item = (&'static str, Arm)>, side: &str, seed: u64) -> String {
     let on: Vec<&str> = (arms.into_iter())
         .filter(|(_, a)| a.one_sided() && a.on(side, seed))
@@ -838,7 +620,7 @@ struct Tally {
     /// Bot-ticks played and the lives they made up.
     life_ticks: u64,
     lives: u32,
-    /// Wounds, and those died of within 5 s.
+    /// Lives whose health fell under 50 in a fight, and those over within 5 s of it.
     wounds: u32,
     wound_deaths: u32,
     /// Retreats started hurt and dry.
@@ -847,10 +629,8 @@ struct Tally {
     /// Bot-ticks holding a cover spot, and leaning.
     hold: u64,
     lean: u64,
-    /// Hits a bot took from an enemy (one per attacker until answered or
-    /// 1 s on), those whose attacker it targeted within 1 s, and those it
-    /// answered within 1 s with its trigger down and that attacker its
-    /// target.
+    /// Hits a bot took from an enemy (one per attacker until answered or 1 s on), those whose
+    /// attacker it targeted within 1 s, and those it answered with fire at him within 1 s.
     hits_taken: u32,
     turned: u32,
     answered: u32,
@@ -858,9 +638,8 @@ struct Tally {
     /// targeted this life.
     killed: u32,
     blindsided: u32,
-    /// Bot-ticks playing with a teammate playing, the sum of their
-    /// distances to the nearest one, and those with [`PACK`] or more
-    /// teammates inside [`PACK_RANGE`].
+    /// Bot-ticks with a teammate playing, the sum of their distances to the nearest one, and those
+    /// with [`PACK`] or more inside [`PACK_RANGE`].
     mate_ticks: u64,
     mate_dist: f64,
     packed: u64,
@@ -878,11 +657,9 @@ struct Tally {
 /// A walking view turned more than this in one tick has snapped.
 const SNAP_DEG: f32 = 30.0;
 
-/// Grenades and the clip a fight starts on: throws, the hits and kills
-/// their blasts made on others (`MOD_GRENADE_SPLASH`), the throwers they
-/// killed (`own`) and the teammates (`team`), engagements started with a
-/// bullet weapon in hand and the clip fractions they started on, summed;
-/// last, the throws into a held `bas` room (`room`).
+/// Hits and kills on others are by blast (`MOD_GRENADE_SPLASH`); `own_frags` killed the thrower,
+/// `team_frags` a teammate. `clip_sum` adds the clip fraction each engagement with a bullet weapon
+/// started on; `room_throws` went into a held `bas` room.
 #[derive(Default, Clone)]
 struct Kit {
     throws: u32,
@@ -921,8 +698,6 @@ impl Kit {
         )
     }
 
-    /// One bot-tick: the throws since `life`'s last count, and an
-    /// engagement on the tick tracking starts.
     fn step(life: &mut Life, body: Option<&vcod_server::bots::BotBody>) -> Kit {
         let mut k = Kit::default();
         let throws = body.map_or(life.throws, |b| b.throws);
@@ -944,9 +719,8 @@ impl Kit {
     }
 }
 
-/// The aim columns: rounds fired, bullet hits,
-/// targets acquired with none tracked, and the ms from each to its first
-/// round and its first bullet hit at that target.
+/// The times run from a target acquired with none tracked to the first round and the first bullet
+/// hit at it.
 #[derive(Default, Clone)]
 struct Aim {
     shots: u64,
@@ -1002,16 +776,12 @@ const LOW_LOOK_DEG: f32 = 30.0;
 /// spawn or a round's restart, whose new view is no snap.
 const VIEW_TELEPORT: f32 = 128.0;
 
-/// The view line on every engine, `{map} seed {n}: view snaps S per
-/// bot-minute low-look P% path S1 other S2`: a live bot's ticks, those
-/// whose view snapped since its live tick before ([`VIEW_SNAP_YAW`],
-/// [`VIEW_SNAP_PITCH`]), and those that looked low ([`LOW_LOOK_DEG`]). The
-/// snaps split into those on a tick whose view the walk needed on its path
-/// (`BotBody::path_view`) and the others. A death, a spell off the field
-/// or a teleport ([`VIEW_TELEPORT`]) starts the bot's view afresh.
+/// The view line: a live bot's ticks, those whose view snapped since its live tick before, split by
+/// whether the walk needed the view (`BotBody::path_view`), and those that looked low. A death, a
+/// spell off the field or a teleport starts it afresh.
 #[derive(Default, Clone)]
 struct View {
-    /// Each live bot's view angles and origin on its last tick.
+    /// View angles and origin of each live bot's last tick.
     last: HashMap<usize, ([f32; 3], [f32; 3])>,
     ticks: u64,
     snaps: u64,
@@ -1019,9 +789,7 @@ struct View {
     low: u64,
 }
 
-/// One live tick for [`View::step`]: the view angles (degrees, pitch down
-/// positive), the origin, and whether the bot tracks a target, is on a
-/// ladder and has the path's view (`BotBody::path_view`).
+/// Angles in degrees, pitch down positive; `path` is `BotBody::path_view`.
 #[derive(Clone, Copy)]
 struct ViewTick {
     angles: [f32; 3],
@@ -1037,7 +805,7 @@ fn signed_deg(a: f32) -> f32 {
 }
 
 impl View {
-    /// One tick of the bot in `slot`, `None` while it does not play.
+    /// `live` is `None` while the bot does not play.
     fn step(&mut self, slot: usize, live: Option<ViewTick>) {
         let Some(ViewTick {
             angles,
@@ -1076,14 +844,11 @@ impl View {
     }
 }
 
-/// `LOCKSTEP=0` turns the [`Lockstep`] tally off, and with it the brain
-/// state it reads (`Bot::why`).
 fn lockstep() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| knob("LOCKSTEP").as_deref() != Ok("0"))
 }
 
-/// `SIGHTS=0` turns the sight onset tally ([`Onsets`]) off.
 fn sights() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| knob("SIGHTS").as_deref() != Ok("0"))
@@ -1111,7 +876,6 @@ const MISSED_TICKS: u32 = 40;
 /// stays open.
 const AIM_TICKS: u32 = 100;
 
-/// A CoD2 or CoD4 client's side for [`Onsets`]: `axis`, `allies`, else `none`.
 fn sight_team(team: &str) -> &str {
     match team {
         "axis" | "allies" => team,
@@ -1119,13 +883,9 @@ fn sight_team(team: &str) -> &str {
     }
 }
 
-/// Sets a brain's flag for an arm.
 type SetFlag = fn(&mut vcod_server::bots::Bot, bool);
 
-/// The arms set only when given, and the brain flag each sets in every
-/// game. `ESCORT=` is off by default,
-/// `EYES=`, `FOLLOW=`, `QUIET=`, `RETAKE=`, `PLANT=`, `PUSH=`, `DOMTAKE=`,
-/// `ROAM=` and `BASTAKE=` on.
+/// The arms set only when given, in every game. Unset, `ESCORT` is off and the others are on.
 const OFF_ARMS: [(&str, SetFlag); 10] = [
     ("ESCORT", |b, on| b.ctf_escort = on),
     ("EYES", |b, on| b.eyes = on),
@@ -1139,7 +899,7 @@ const OFF_ARMS: [(&str, SetFlag); 10] = [
     ("BASTAKE", |b, on| b.bas_take = on),
 ];
 
-/// The other arms, with the brain flag each sets on CoD1.
+/// The other arms, with the brain flag each sets on CoD1 and UO.
 const COD1_ARMS: [(&str, SetFlag); 25] = [
     ("COVER", |b, on| b.cover.enabled = on),
     ("RETREAT", |b, on| b.set_retreat(on)),
@@ -1168,14 +928,12 @@ const COD1_ARMS: [(&str, SetFlag); 25] = [
     ("STEPS", |b, on| b.steps = on),
 ];
 
-/// `PUSH=`'s parts as `value` gives them: the held entry and the pre-aim,
-/// each on unless `0`.
 fn push_parts(value: impl Fn(&str) -> Option<String>) -> (bool, bool) {
     let on = |k: &str| value(k).as_deref() != Some("0");
     (on("PUSH_ENTRY"), on("PUSH_AIM"))
 }
 
-/// `EYES=`'s part knobs, in `Part`'s order (`Bot::eyes_parts`).
+/// In `Part`'s order (`Bot::eyes_parts`).
 const EYES_PARTS: [&str; 6] = [
     "EYES_SPOT",
     "EYES_ROLL",
@@ -1185,26 +943,20 @@ const EYES_PARTS: [&str; 6] = [
     "EYES_SWITCH",
 ];
 
-/// `EYES=`'s parts as `value` gives them: `Some` only where a knob is
-/// given, on unless `0`, so an unset part keeps the bot's own.
+/// An unset part keeps the bot's own.
 fn eyes_parts(value: impl Fn(&str) -> Option<String>) -> [Option<bool>; 6] {
     EYES_PARTS.map(|k| value(k).map(|v| v != "0"))
 }
 
-/// What a CoD2 or CoD4 match reads of the arm knobs, once: the one-sided
-/// arms its lines key by, the arms set only when given ([`OFF_ARMS`]),
-/// `PUSH=`'s parts and `EYES=`'s.
+/// What a CoD2 or CoD4 match reads of the arm knobs, once.
 struct MatchArms {
     one_sided: Vec<(&'static str, Arm)>,
     off: Vec<(Arm, SetFlag)>,
-    /// [`push_parts`].
     push_parts: (bool, bool),
-    /// [`eyes_parts`].
     eyes_parts: [Option<bool>; 6],
 }
 
 impl MatchArms {
-    /// The arms off the knob values `value` gives (`None` for unset).
     fn read(value: impl Fn(&str) -> Option<String>) -> Self {
         let given = |k: &str| Arm::given(value(k).as_deref());
         MatchArms {
@@ -1220,9 +972,7 @@ impl MatchArms {
         }
     }
 
-    /// The tally key of the client in `slot` on `team`: with an arm
-    /// one-sided, its arm as CoD1 keys its lines ([`Opts::arm`]), else its
-    /// team, as those engines' `obj` lines are keyed, or `dm` off one.
+    /// The arm as [`Opts::arm`] with one one-sided, else the team, `dm` off one.
     fn key(&self, slot: usize, team: &str, dm: bool, seed: u64) -> String {
         if self.one_sided.is_empty() {
             return match sight_team(team) {
@@ -1234,9 +984,8 @@ impl MatchArms {
         arm_key(self.one_sided.iter().copied(), side, seed)
     }
 
-    /// The arms given on `bots`, each bot by its side (its team, in `dm`
-    /// its slot). An unset arm leaves every bot's default. `PUSH=`'s parts
-    /// and the `EYES=` parts given apply with or without an arm.
+    /// An unset arm leaves every bot's default. The parts of `PUSH` and `EYES` apply without their
+    /// arm too.
     fn apply<'a>(
         &self,
         bots: impl Iterator<Item = (&'a usize, &'a mut vcod_server::bots::Bot)>,
@@ -1260,32 +1009,26 @@ impl MatchArms {
     }
 }
 
-/// The farthest an enemy's step carries to a bot of `hearing`
-/// (`Skill::hearing`), units: a sprinted step's.
+/// A sprinted step carries the farthest; units, for a bot of `hearing` (`Skill::hearing`).
 fn step_reach(hearing: f32) -> f32 {
     vcod_server::bots::HEAR_SPRINT * hearing
 }
 
-/// Within [`OBJ_NEAR`] of the objective's `point`.
 fn near_objective(at: [f32; 3], point: Option<[f32; 3]>) -> bool {
     point.is_some_and(|p| glam::Vec3::from(at).distance(glam::Vec3::from(p)) < OBJ_NEAR)
 }
 
-/// One live bot's tick for [`Onsets`].
 struct SightBot {
     slot: usize,
-    /// `axis`, `allies` or `none`: two bots on the same side but `none` are
-    /// no pair.
+    /// `axis`, `allies` or `none`; two bots of one side but `none` are no pair.
     team: String,
-    /// The tally key: the looker's arm.
     key: String,
     origin: [f32; 3],
-    /// Its eye and chest, the points the sight trace runs between.
+    /// The points the sight trace runs between.
     eye: [f32; 3],
     chest: [f32; 3],
-    /// Its view angles in degrees, pitch down positive.
+    /// Degrees, pitch down positive.
     view: [f32; 3],
-    /// Within [`OBJ_NEAR`] of its objective's point.
     near_obj: bool,
     /// The farthest an enemy's step carries to it ([`step_reach`]).
     reach: f32,
@@ -1296,7 +1039,7 @@ struct SightBot {
     aimed: bool,
 }
 
-/// One tally key's counts, printed as the `sight` line.
+/// One tally key's `sight` lines.
 #[derive(Default, Clone)]
 struct SightLine {
     /// Lookers at an onset, those pre-aimed, and the same near their
@@ -1314,9 +1057,8 @@ struct SightLine {
     spots: u64,
     stiller_first: u64,
     ties: u64,
-    /// Ticks from an onset to each side's first aimed tick. A median over the
-    /// onsets whose bot aimed before its line shut or [`AIM_TICKS`] passed:
-    /// a slower reaction is not counted, so the median reads low.
+    /// Ticks from an onset to each side's first aimed tick. An aim after the line shut or
+    /// [`AIM_TICKS`] passed is not counted, so the median reads low.
     delay_stiller: Vec<u32>,
     delay_mover: Vec<u32>,
     /// Onsets within [`MISSED_RANGE`], by looker, and those missed.
@@ -1349,7 +1091,6 @@ impl SightLine {
         )
     }
 
-    /// The `near` share split by hearing range: in and out of it.
     fn range_line(&self) -> String {
         let pct = |n: u64, of: u64| 100.0 * n as f64 / of.max(1) as f64;
         let (out_looks, out_pre) = (self.near_looks - self.in_looks, self.near_pre - self.in_pre);
@@ -1363,7 +1104,6 @@ impl SightLine {
     }
 }
 
-/// How an onset's missed-sight check stands.
 #[derive(Clone, Copy, PartialEq)]
 enum Missing {
     /// Not within range, or settled.
@@ -1371,15 +1111,13 @@ enum Missing {
     Watching,
 }
 
-/// An onset's pending reads.
 #[derive(Clone)]
 struct Episode {
     start: u32,
-    /// The side the lower mean speed puts still, as a slot.
+    /// The slot with the lower mean speed.
     stiller: Option<usize>,
     spot_open: bool,
-    /// Whether each bot has aimed at the other since the onset, lower slot
-    /// first; its delay is recorded on the first such tick.
+    /// By slot, the lower first; a delay is recorded on the first aimed tick.
     aimed: [bool; 2],
     missing: Missing,
 }
@@ -1393,14 +1131,9 @@ struct Pair {
     episode: Option<Episode>,
 }
 
-/// The sight onset tally on one engine: when a line between two opposing
-/// bots opens after a quiet spell, who is already looking, who spots first
-/// (the stiller or the mover), how long each takes to aim, and the onsets
-/// nobody answers. One [`SightLine`] a key (the looker's arm); an onset's
-/// pair reads go to the key of the stiller (a tie or no stiller: the lower
-/// slot), its aim delays to each bot's own, the rest to each looker's. A
-/// pair's missed sight counts for both lookers, so across an `alt` run's
-/// arms the `missed` shares are equal: compare them between runs.
+/// When a line between two opposing bots opens after a quiet spell. The pair's reads go to the
+/// stiller's key (a tie: the lower slot's), the others to each looker's own. A missed sight counts
+/// for both, so an `alt` run's arms share one `missed`: compare it between runs.
 #[derive(Default, Clone)]
 struct Onsets {
     lines: BTreeMap<String, SightLine>,
@@ -1411,7 +1144,6 @@ struct Onsets {
 }
 
 impl Onsets {
-    /// The `sight` line of each key.
     fn print(&self, map: &str, seed: u64) {
         for (k, l) in &self.lines {
             println!("{map} seed {seed} {k}: {}", l.line());
@@ -1419,7 +1151,7 @@ impl Onsets {
         }
     }
 
-    /// Mean speed (units a second) over the trail's steps.
+    /// Units a second over the trail.
     fn speed(&self, slot: usize) -> f32 {
         let t = &self.trail[&slot];
         let path: f32 = t
@@ -1430,8 +1162,7 @@ impl Onsets {
         path / (t.len().saturating_sub(1).max(1) as f32 * TICK_MS as f32 / 1000.0)
     }
 
-    /// One tick: every live bot (`bots`), and `line(from, to)`, whether
-    /// `from`'s sight reaches `to`, asked every [`SIGHT_EVERY`] ticks.
+    /// `line(from, to)`, whether `from`'s sight reaches `to`, is asked every [`SIGHT_EVERY`] ticks.
     fn step(&mut self, tick: usize, bots: &[SightBot], mut line: impl FnMut(usize, usize) -> bool) {
         let now = tick as u32;
         let slots: HashSet<usize> = bots.iter().map(|b| b.slot).collect();
@@ -1497,11 +1228,10 @@ impl Onsets {
             || b.target == Some(a.slot)
             || a.recall == Some(b.slot)
             || b.recall == Some(a.slot);
-        // The pending reads of the onset under way.
         if let Some(mut e) = p.episode.take() {
             let age = now - e.start;
             let alive = open != Some(false) && age <= AIM_TICKS;
-            // A line shut before the 40 ticks are up is no missed sight.
+            // A line shut before [`MISSED_TICKS`] is no missed sight.
             if alive {
                 self.read(&mut e, now, a, b);
                 p.episode = Some(e);
@@ -1523,7 +1253,6 @@ impl Onsets {
         self.pairs.insert(key, p);
     }
 
-    /// An onset at `now`: the lookers' pre-aim and the stiller.
     fn onset(&mut self, now: u32, a: &SightBot, b: &SightBot, dist: f32) -> Episode {
         for (me, to) in [(a, b), (b, a)] {
             let l = self.lines.entry(me.key.clone()).or_default();
@@ -1558,12 +1287,9 @@ impl Onsets {
         }
     }
 
-    /// One tick of an onset's reads: the first holder of the other, the
-    /// first aimed ticks, and the missed check.
     fn read(&mut self, e: &mut Episode, now: u32, a: &SightBot, b: &SightBot) {
         let age = now - e.start;
         let holds = [a.target == Some(b.slot), b.target == Some(a.slot)];
-        // The first sight counts only within SPOT_TICKS of the onset.
         if e.spot_open && age > SPOT_TICKS {
             e.spot_open = false;
         }
@@ -1610,8 +1336,7 @@ impl Onsets {
     }
 }
 
-/// Degrees between `me`'s view forward and the line from its eye to `to`'s
-/// chest; none when the two meet.
+/// Degrees from `me`'s view forward to `to`'s chest.
 fn off_view(me: &SightBot, to: &SightBot) -> Option<f32> {
     let [pitch, yaw, _] = me.view.map(f32::to_radians);
     let forward = glam::Vec3::new(
@@ -1624,33 +1349,24 @@ fn off_view(me: &SightBot, to: &SightBot) -> Option<f32> {
         .map(|w| fguard::clamp(forward.dot(w), -1.0, 1.0).acos().to_degrees())
 }
 
-/// Whether `me`'s view forward is within [`PRE_AIM_DEG`] of the line from
-/// its eye to `to`'s chest.
 fn pre_aimed(me: &SightBot, to: &SightBot) -> bool {
     off_view(me, to).is_some_and(|d| d <= PRE_AIM_DEG)
 }
 
-/// Ticks around a goal change within which a teammate's change to the same
-/// label makes it lockstep (0.5 s).
+/// Ticks around a goal change within which a teammate's change to the same label makes it lockstep.
 const LOCKSTEP_TICKS: u32 = 10;
 /// Ticks after a spawn in which a change is not counted.
 const LOCKSTEP_SPAWN: u32 = 40;
 
-/// A live bot's tick for [`Lockstep`]: its `why()` label as the still split
-/// reads it.
 struct LockBot {
     slot: usize,
     team: String,
-    /// The tally key: the bot's arm.
     key: String,
     why: &'static str,
-    /// Dealt a `ctf` carrier's escort: its goal moves with the carrier's
-    /// by design, so its changes are not tallied.
+    /// Its goal moves with the `ctf` carrier's by design, so its changes are not tallied.
     escort: bool,
 }
 
-/// The label a change is counted under: a post, a corner peek or a step
-/// back is `post`.
 fn fold_label(why: &'static str) -> &'static str {
     if why.starts_with("post") || why.contains("corner") {
         "post"
@@ -1659,7 +1375,7 @@ fn fold_label(why: &'static str) -> &'static str {
     }
 }
 
-/// Whether `label` is a goal, not a reaction to a shared stimulus.
+/// A goal, not a reaction to a shared stimulus.
 fn is_goal(label: &str) -> bool {
     !(label.starts_with("enemy")
         || matches!(
@@ -1668,7 +1384,6 @@ fn is_goal(label: &str) -> bool {
         ))
 }
 
-/// One goal change, counted by [`Lockstep`].
 #[derive(Clone)]
 struct LockChange {
     tick: u32,
@@ -1678,24 +1393,17 @@ struct LockChange {
     label: &'static str,
 }
 
-/// How often teammates change goal together: a bot's change to a goal
-/// label counts as lockstep when two or more teammates also changed to it
-/// within [`LOCKSTEP_TICKS`]. Changes in a bot's first [`LOCKSTEP_SPAWN`]
-/// ticks are not counted, nor are they partners; nor is a bot's while it
-/// escorts a `ctf` carrier. One line per key, with the
-/// mean team size: it sets the share chance alone would give. A second set of
-/// lines tallies the same changes per team (`lockstep-team`), so a run keyed
-/// by arm alone (1.1 and UO, `control` for both teams) still compares team
-/// for team.
+/// A bot's change to a goal is lockstep when two or more teammates changed to it within
+/// [`LOCKSTEP_TICKS`]. The line's mean team size sets the share chance alone would give.
+/// `lockstep-team` tallies by team, for a run keyed by arm alone.
 #[derive(Default, Clone)]
 struct Lockstep {
-    /// Each present bot's last folded label and the tick it appeared.
+    /// By slot: the last folded label, and the tick the bot appeared.
     last: HashMap<usize, (&'static str, u32)>,
     changes: Vec<LockChange>,
     /// Per key: the sum of live team sizes over its (tick, team) groups, and
     /// their count.
     sizes: BTreeMap<String, (u64, u64)>,
-    /// [`Self::sizes`] per team.
     team_sizes: BTreeMap<String, (u64, u64)>,
 }
 
@@ -1736,7 +1444,6 @@ impl Lockstep {
         self.tally(|c| &c.key)
     }
 
-    /// [`Self::counts`] per team.
     fn team_counts(&self) -> BTreeMap<&str, [u64; 2]> {
         self.tally(|c| &c.team)
     }
@@ -1763,8 +1470,6 @@ impl Lockstep {
         out
     }
 
-    /// The `lockstep` line of each key, then the `lockstep-team` line of
-    /// each team (same fields, keyed `axis` or `allies`).
     fn print(&self, map: &str, seed: u64) {
         for (word, sizes, counts) in [
             ("lockstep", &self.sizes, self.counts()),
@@ -1795,7 +1500,6 @@ const SD_FIRST_IN: f32 = 300.0;
 const SD_LINE_EVERY: usize = 10;
 const SD_LINE_FAR: f32 = 400.0;
 
-/// A playing client's tick in an `sd` round, for [`SdRoles`].
 #[derive(Clone, Debug)]
 struct SdBody {
     slot: usize,
@@ -1812,7 +1516,6 @@ struct SdBody {
     went: bool,
 }
 
-/// `axis` or `allies` off a team name, else `None`.
 fn sd_side(team: &str) -> Option<&'static str> {
     match team {
         "axis" => Some("axis"),
@@ -1829,8 +1532,7 @@ fn sd_dist(a: [f32; 3], b: [f32; 3]) -> f32 {
     glam::Vec3::from(a).distance(glam::Vec3::from(b))
 }
 
-/// The counter lines of a key: the retake's as defender, the plant guard's,
-/// the push's and the step looks' as attacker.
+/// A key's counter lines: the retake's and `planted-alive` as defender, the others as attacker.
 #[derive(Default, Clone, Debug)]
 struct SdCounts {
     /// Rounds the key attacked.
@@ -1890,35 +1592,37 @@ impl SdCounts {
     }
 }
 
-/// A key's `sd attack` line.
 #[derive(Default, Clone, Debug)]
 struct SdAttack {
     rounds: u32,
     won: u32,
     plants: u32,
+    /// Attackers killed held at a site before the plant.
     planter_deaths: u32,
+    /// Suicides too, and every death of a round with no plant.
     deaths_before_plant: u32,
     planted_won: u32,
-    /// `heard-steps`: [`SdRoles::heard`].
+    /// [`SdRoles::heard`].
     heard_steps: u32,
-    /// `sd bomb-line`: samples, and those with a line.
+    /// `sd bomb-line`, under `SIGHTS`: samples with a bomb down, and those where an attacker
+    /// [`SD_LINE_FAR`] or farther off has a line to it.
     line: [u32; 2],
 }
 
-/// A key's `sd defend` line.
 #[derive(Default, Clone, Debug)]
 struct SdDefend {
     rounds: u32,
     won: u32,
     defuses: u32,
+    /// Defenders killed held at the bomb.
     defuser_deaths: u32,
     planted: u32,
     planted_won: u32,
-    /// Per planted round a defender reached, the ms from the plant.
+    /// Per planted round, the ms from the plant to the first living defender within
+    /// [`SD_FIRST_IN`].
     first_in_ms: Vec<u64>,
 }
 
-/// One slot's state in the round under way.
 #[derive(Default, Clone, Debug)]
 struct SdSlot {
     team: &'static str,
@@ -1930,13 +1634,11 @@ struct SdSlot {
     near: bool,
     staged: bool,
     gathered: bool,
-    /// Its `why` turned `gather` before its side's retake go, and has not
-    /// turned `retake` since nor seen the go: a death counts as a gather
-    /// death whatever the last label.
+    /// Its `why` turned `gather`, and neither its side's retake go nor `retake` came since: a death
+    /// counts as a gather death.
     gathering: bool,
 }
 
-/// The round under way.
 #[derive(Default, Clone, Debug)]
 struct SdRound {
     /// The last frame's `game["attackers"]`: at the round's end, its
@@ -1962,20 +1664,8 @@ struct SdRound {
     slots: HashMap<usize, SdSlot>,
 }
 
-/// The `sd` measures by role. A round runs from one restart to the next;
-/// it counts with a win line, or as a draw where the caller says one
-/// ended (CoD1's [`Rounds`], CoD4's postgame), and its lines go to the
-/// key of the team the script names attacker at its end and to the
-/// other's as defender. `deaths-before-plant` counts the attackers' deaths
-/// before the plant's tick (every one with no plant), suicides too;
-/// `planter-deaths` attackers killed held at a site before the plant;
-/// `defuser-deaths` defenders killed held at the bomb; `planted-won A of
-/// B` the planted rounds won; `first-in` the median ms from the plant to
-/// the first living defender within [`SD_FIRST_IN`] of the bomb;
-/// `heard-steps` the attackers' steps an enemy bot heard within
-/// [`SD_SITE_NEAR`] of a site before the plant ([`Self::heard`]). Under
-/// `SIGHTS`, every [`SD_LINE_EVERY`] ticks with a bomb down, whether a
-/// living attacker [`SD_LINE_FAR`] or farther from it has a line to it.
+/// A round runs from one restart to the next and counts with a win line or a draw. Its lines go to
+/// the key of the team the script names attacker at its end, and to the other's as defender.
 #[derive(Default, Clone)]
 struct SdRoles {
     bomb_line: bool,
@@ -1993,8 +1683,7 @@ impl SdRoles {
         }
     }
 
-    /// One tick, after its log lines: the probe (`None` off `sd`), each
-    /// client on a side, and the eye-to-point line (`test_line_to`).
+    /// After the tick's log lines. `line_to` is the eye-to-point line (`test_line_to`).
     fn step(
         &mut self,
         tick: usize,
@@ -2021,7 +1710,7 @@ impl SdRoles {
             r.sites.clone_from(&p.sites);
         }
         r.retake_frags = r.retake_frags.max(p.retake_frags);
-        // Once a planted round: the attackers' deal found no bomb-line post.
+        // Once a planted round.
         if p.bomb.is_some() && p.bomb_line == Some(false) {
             r.counts.no_bomb_line = 1;
         }
@@ -2088,10 +1777,8 @@ impl SdRoles {
         }
     }
 
-    /// The steps (source, where) enemy bots heard this tick
-    /// (`test_heard_steps`), after [`Self::step`]: an attacker's within
-    /// [`SD_SITE_NEAR`] of a site before the plant counts, the last stretch
-    /// `QUIET` keeps silent.
+    /// The steps (source, where) enemy bots heard this tick, after [`Self::step`]: an attacker's
+    /// within [`SD_SITE_NEAR`] of a site before the plant counts.
     fn heard(&mut self, steps: &[(usize, [f32; 3])]) {
         let r = &mut self.round;
         let Some(att) = r.attackers.filter(|_| r.plant.is_none()) else {
@@ -2106,8 +1793,8 @@ impl SdRoles {
         }
     }
 
-    /// A `K;` line's victim, before this tick's [`Self::step`]: read
-    /// against the last tick's holds and labels.
+    /// Before this tick's [`Self::step`], so a victim is read against the last tick's holds and
+    /// labels.
     fn died(&mut self, slot: usize) {
         let r = &mut self.round;
         let (Some(s), Some(att)) = (r.slots.get(&slot), r.attackers) else {
@@ -2125,19 +1812,15 @@ impl SdRoles {
         }
     }
 
-    /// The bomb was defused.
     fn defused(&mut self) {
         self.round.defused = true;
     }
 
-    /// The round's win line: `team` won it.
     fn won(&mut self, team: &str) {
         self.round.winner = sd_side(team);
     }
 
-    /// A restart or a load: the round under way counts if it was won, or
-    /// ended in a draw (`draw`), its lines keyed by `key` of a team; the
-    /// next starts.
+    /// The round under way counts if it was won or ended in a draw (`draw`); the next starts.
     fn restart(&mut self, draw: bool, key: impl Fn(&str) -> String) {
         let r = std::mem::take(&mut self.round);
         let Some(att) = r.attackers.filter(|_| draw || r.winner.is_some()) else {
@@ -2184,8 +1867,6 @@ impl SdRoles {
         }
     }
 
-    /// The match's `sd` lines: per key, its attack line and counters, then
-    /// its defend line and the retake's.
     fn lines(&self, map: &str, seed: u64) -> Vec<String> {
         let mut out = Vec::new();
         for (k, a) in &self.attack {
@@ -2230,7 +1911,6 @@ impl SdRoles {
     }
 }
 
-/// A means of death a bullet deals: what a hit counts.
 fn bullet(mod_: &str) -> bool {
     matches!(
         mod_,
@@ -2271,7 +1951,6 @@ impl Tally {
         self.fights.add(&o.fights);
     }
 
-    /// The walking view's line.
     fn walk(&self) -> String {
         format!(
             "walking ticks {:7} turn mean {:5.2} deg snaps over {SNAP_DEG:.0} deg {:6} ({:5.2}%)",
@@ -2282,7 +1961,6 @@ impl Tally {
         )
     }
 
-    /// The per-bot-tick line under [`Tally::line`].
     fn survive(&self) -> String {
         format!(
             "life {:5.1} s wounds {:4} dead in 5 s {:3.0}% retreats hurt {:4} dry {:4} cover hold {:6} lean {:6} mate {:4.0} packed {:4.1}% turned {:3.0}% answered {:3.0}% of {:5} blindsided {:3.0}% of {:4}",
@@ -2327,17 +2005,9 @@ impl Tally {
     }
 }
 
-/// `TICKSTATS=1` (any game): each tick's wall time and its
-/// `vcod_server::tick_profile` phases, printed per match to stderr as
-/// `tickstats <map> <gametype> seed <s>: ticks N p50 p90 p99 max` and a
-/// line per phase (mean, p50, p99 and max ms a tick, longest mean first). Tick 0,
-/// which waits on the nav graph, is left out. Run with `JOBS=1`: matches
-/// beside each other share the CPUs. `TICKSTATS=insns` counts each phase's
-/// user-space instructions instead (`tick_profile::enable_insns`), printed
-/// in the same columns as millions, and a tick as the sum of its top-level
-/// phases: the number to compare on a loaded machine. `TICKDUMP=<dir>`
-/// also writes every counted tick to `<map>_<gametype>_s<seed>.tsv`
-/// there: the tick, its total and each phase, a column each.
+/// `TICKSTATS=1`: each tick's wall time and its `tick_profile` phases, to stderr, tick 0 (the nav
+/// graph's wait) left out; run with `JOBS=1`. `TICKSTATS=insns` counts user-space instructions, in
+/// millions, for a loaded machine. `TICKDUMP=<dir>` writes every tick, a column a phase.
 #[derive(Default)]
 struct TickStats {
     insns: bool,
@@ -2402,7 +2072,6 @@ impl TickStats {
             .unwrap_or(0.0)
     }
 
-    /// [`Self::print`]'s `TICKDUMP` file.
     fn dump(&self, path: &std::path::Path) {
         use std::io::Write;
         let mut f = std::io::BufWriter::new(std::fs::File::create(path).expect("TICKDUMP"));
@@ -2416,10 +2085,9 @@ impl TickStats {
         }
     }
 
-    /// The match's lines, under one stderr lock: matches beside each other
-    /// never interleave them, so a reader can take a block by its header.
-    /// `routes` is how the loop took the routes the workers walked ahead
-    /// (`bots::ROUTE_PLANS`), all 0 with `VCOD_BOT_THREADS=1`.
+    /// One stderr lock, so matches beside each other never interleave their lines. `routes` is how
+    /// the loop took the routes the workers walked ahead (`bots::ROUTE_PLANS`), all 0 with
+    /// `VCOD_BOT_THREADS=1`.
     fn print(&self, map: &str, gametype: &str, seed: u64, routes: [u32; 6]) {
         use std::io::Write;
         let n = self.ms.len();
@@ -2476,10 +2144,9 @@ impl TickStats {
     }
 }
 
-/// `DIGEST=`: a running FNV-1a 64 over every bot's last run cmd and body,
-/// folded after each tick in slot order. `1`
-/// prints the match's final value; `N` above 1 also prints it every `N`
-/// ticks, so a diff of two runs names the first window that parted.
+/// A running FNV-1a 64 over every bot's last run cmd and body, in slot order. `DIGEST=1` prints the
+/// match's final value, `N` above 1 also one every `N` ticks, so a diff of two runs names the first
+/// window that parted.
 #[derive(Default, Clone)]
 struct Digest {
     /// `digest` or `net`: the lines' first word.
@@ -2495,7 +2162,6 @@ impl Digest {
         Self::from_var("DIGEST", "digest")
     }
 
-    /// `NETDIGEST=`'s: the datagrams sent.
     fn net_from_env() -> Option<Digest> {
         Self::from_var("NETDIGEST", "net")
     }
@@ -2523,14 +2189,14 @@ impl Digest {
         }
     }
 
-    /// Floats by their bits: a last-bit change shows.
+    /// By bits, so a last-bit change shows.
     fn f32s(&mut self, v: &[f32]) {
         for x in v {
             self.bytes(&x.to_bits().to_le_bytes());
         }
     }
 
-    /// Closes tick `n` (1-based).
+    /// `n` is 1-based.
     fn end_tick(&mut self, n: usize) {
         if self.every > 1 && n.is_multiple_of(self.every) {
             self.windows.push((n, self.hash));
@@ -2548,7 +2214,6 @@ impl Digest {
         );
     }
 
-    /// One tick's datagrams, in send order, then the tick closed.
     fn datagrams(&mut self, sent: &[(SocketAddr, Vec<u8>)], tick: usize) {
         for (to, p) in sent {
             self.bytes(to.to_string().as_bytes());
@@ -2558,8 +2223,8 @@ impl Digest {
         self.end_tick(tick + 1);
     }
 
-    /// One CoD1 tick: each bot slot, then its last run cmd, origin,
-    /// velocity, health and weapon (or a 0 byte with no body).
+    /// Each bot slot, then its last run cmd, origin, velocity, health and weapon, or a 0 byte with
+    /// no body.
     fn cod1(&mut self, sv: &vcod_server::Server, tick: usize) {
         for slot in sv.bot_slots() {
             self.bytes(&(slot as u32).to_le_bytes());
@@ -2580,8 +2245,7 @@ impl Digest {
         self.end_tick(tick + 1);
     }
 
-    /// One CoD2 tick, as [`Digest::cod1`] over `slots` sorted: the
-    /// player's `oldcmd` (the last cmd that ran) and playerstate.
+    /// As [`Digest::cod1`], off the player's `oldcmd` (the last cmd that ran) and playerstate.
     fn cod2(&mut self, sv: &vcod_server::cod2::Cod2Server, slots: &[usize], tick: usize) {
         let mut slots = slots.to_vec();
         slots.sort_unstable();
@@ -2607,8 +2271,6 @@ impl Digest {
         self.end_tick(tick + 1);
     }
 
-    /// One CoD4 tick, as [`Digest::cod2`]: the player's `oldcmd` and
-    /// playerstate.
     fn cod4(
         &mut self,
         level: &vcod_server::game::cod4::level::Cod4Level,
@@ -2648,7 +2310,6 @@ const OBSERVER: SocketAddr = SocketAddr::new(
     28961,
 );
 
-/// The two queues between [`Observer`]'s client and the server.
 #[derive(Default)]
 struct Pipe {
     to_server: VecDeque<Vec<u8>>,
@@ -2668,9 +2329,8 @@ impl vcod_common::net::Transport for PipeEnd {
     }
 }
 
-/// A CoD1 spectator client that joins and stays in the team menu,
-/// acknowledging every snapshot; under [`play_from_env`] it answers the
-/// menus and walks instead ([`Play`]).
+/// A client that joins and stays in the team menu, acknowledging every snapshot, or plays
+/// ([`Play`]).
 struct Observer {
     pipe: Rc<std::cell::RefCell<Pipe>>,
     cl: vcod_common::net::NetClient<PipeEnd>,
@@ -2678,10 +2338,8 @@ struct Observer {
     play: Option<Play>,
 }
 
-/// An `OBSERVERS_PLAY=1` client's menus: `autoassign` on the team menu,
-/// the team's bolt rifle on the weapon menu, then a canned walk: forward
-/// along a yaw that turns a degree a tick, the attack held every other
-/// second, so it fires and respawns.
+/// An `OBSERVERS_PLAY=1` client: `autoassign`, the team's bolt rifle, then a walk whose yaw turns a
+/// degree a tick, the attack held every other second, so it fires and respawns.
 #[derive(Default)]
 struct Play {
     main_menu: String,
@@ -2689,19 +2347,15 @@ struct Play {
     ticks: i32,
 }
 
-/// `OBSERVERS=`' count, 0 without it.
 fn observers_from_env() -> usize {
     crate::knob("OBSERVERS").map_or(0, |v| v.parse().expect("OBSERVERS"))
 }
 
-/// `OBSERVERS_PLAY=1`: the `OBSERVERS` clients join a team and walk, so the
-/// server builds them snapshots in the world.
 fn play_from_env() -> bool {
     crate::knob("OBSERVERS_PLAY").as_deref() == Ok("1")
 }
 
-/// The `i`th observer's address and qport: [`OBSERVER`] and 4660 for the
-/// first, the next host and qport for each after it.
+/// [`OBSERVER`] and qport 4660 for the first, the next host and qport for each after it.
 fn observer_addr(i: usize) -> (SocketAddr, u16) {
     let mut a = OBSERVER;
     a.set_ip(std::net::IpAddr::V4(std::net::Ipv4Addr::new(
@@ -2731,7 +2385,6 @@ impl Observer {
         }
     }
 
-    /// [`Self::new`], a [`Play`] client.
     fn player(
         proto: &'static vcod_common::net::protocol::Cod1Wire,
         now: Instant,
@@ -2743,7 +2396,6 @@ impl Observer {
         }
     }
 
-    /// The client's packets since the last tick, into the server.
     fn deliver(&mut self, sv: &mut vcod_server::Server, now: Instant) {
         let pending: Vec<Vec<u8>> = self.pipe.borrow_mut().to_server.drain(..).collect();
         for p in pending {
@@ -2751,7 +2403,6 @@ impl Observer {
         }
     }
 
-    /// The tick's datagrams to the client, then its frame.
     fn receive(&mut self, sent: &[(SocketAddr, Vec<u8>)], now: Instant) {
         for (to, p) in sent {
             if *to == self.addr {
@@ -2768,7 +2419,6 @@ impl Observer {
 }
 
 impl Play {
-    /// The menus' answers, then this tick's cmd.
     fn step(
         &mut self,
         cl: &mut vcod_common::net::NetClient<PipeEnd>,
@@ -2828,7 +2478,6 @@ impl Play {
     }
 }
 
-/// `NETDUMP=<dir>`: this match's datagrams file.
 fn net_dump(
     game: &str,
     map: &str,
@@ -2842,7 +2491,6 @@ fn net_dump(
     ))
 }
 
-/// One tick's datagrams into a [`net_dump`] file.
 fn dump_datagrams(
     w: &mut Option<std::io::BufWriter<std::fs::File>>,
     sent: &[(SocketAddr, Vec<u8>)],
@@ -2856,7 +2504,6 @@ fn dump_datagrams(
     }
 }
 
-/// `VCOD_TICK_TRACE=<dir>`: this match's step log, on this thread.
 fn install_trace(game: &str, map: &str, gametype: &str, seed: u64) {
     if let Ok(dir) = crate::knob("VCOD_TICK_TRACE") {
         let path =
@@ -2865,7 +2512,6 @@ fn install_trace(game: &str, map: &str, gametype: &str, seed: u64) {
     }
 }
 
-/// `STILL_BY=1`: print each side's still split by brain state.
 fn still_by() -> bool {
     knob("STILL_BY").as_deref() == Ok("1")
 }
@@ -2880,9 +2526,8 @@ const TRAIL_TICKS: usize = 120;
 const STILL_RADIUS: f32 = 32.0;
 /// An enemy arrives at a point inside this of it (`posts::APPROACH_AT`).
 const ARRIVE_AT: f32 = 400.0;
-/// An arrival is through a way in when it crossed the ring the ways in lie
-/// on (they sit past [`ARRIVE_AT`], by the objective's reach) within this
-/// of one.
+/// An arrival is through a way in when it crossed the ring the ways in lie on, past [`ARRIVE_AT`],
+/// within this of one.
 const WAY_NEAR: f32 = 200.0;
 /// Bot-ticks in a minute (50 ms frames).
 const TICKS_PER_MIN: f64 = 1200.0;
@@ -2898,15 +2543,12 @@ type ObjInfo = (
     Vec<[f32; 3]>,
 );
 
-/// One playing bot's tick for [`ObjSpread`]: slot, team, feet, its
-/// objective's point, the share of that objective's ways in that see it,
-/// on a held cover spot.
 struct ObjSample {
     slot: usize,
     team: String,
     at: [f32; 3],
     point: Option<[f32; 3]>,
-    /// Head or chest, and chest alone.
+    /// The share of its objective's ways in that see its head or chest, and its chest alone.
     exposure: Option<[f32; 2]>,
     cover: bool,
     /// The point it guards, a guard only (`Bot::guard_point`).
@@ -2917,15 +2559,9 @@ struct ObjSample {
     why: &'static str,
 }
 
-/// The playing bot-ticks near their objective:
-/// with a teammate playing, the sum of the nearest one's distance and
-/// those with [`PACK`] or more inside [`PACK_RANGE`]; those standing still
-/// ([`STILL_RADIUS`] over [`STILL_TICKS`]); the share of the objective's
-/// ways in that see the body (`BotView::exposure`), head or chest and
-/// chest alone, over the ticks with a sample; those on a cover spot; the distance walked per minute near the
-/// point; the share of enemy arrivals within [`ARRIVE_AT`] of a guarded
-/// point that crossed the ring of its ways in near one ([`WAY_NEAR`]), on
-/// the guards' side.
+/// The playing bot-ticks near their objective: `packed` with [`PACK`] teammates inside
+/// [`PACK_RANGE`], `still` over [`STILL_TICKS`], `exposure` the share of its ways in that see head
+/// or chest (`BotView::exposure`).
 #[derive(Default, Clone)]
 struct ObjSpread {
     ticks: u64,
@@ -2942,7 +2578,8 @@ struct ObjSpread {
     /// walked in them.
     walk_ticks: u64,
     walked: f64,
-    /// Enemy arrivals at a point this side guards, and those through a way in.
+    /// Enemy arrivals within [`ARRIVE_AT`] of a point this side guards, and those through a way in
+    /// ([`WAY_NEAR`]).
     arrivals: u64,
     recalled: u64,
     /// Guards' bot-ticks anywhere and their summed distance from the point
@@ -2991,10 +2628,8 @@ impl ObjSpread {
         }
     }
 
-    /// One tick of the guards' tally into `out` by team: `posts` holds
-    /// each playing bot's team and the node of the post it stands on
-    /// (`Server::bot_held_post`), `on_post` last tick's guards: one of
-    /// them among the `dead` now died off its post.
+    /// `posts` holds each playing bot's team and the node of the post it stands on, `on_post` last
+    /// tick's guards: one of them among the `dead` died off its post.
     fn feed_guards(
         out: &mut BTreeMap<String, ObjSpread>,
         posts: &[(usize, String, Option<[f32; 3]>)],
@@ -3024,8 +2659,7 @@ impl ObjSpread {
         }
     }
 
-    /// One tick of every playing bot into `out` by team; `trail` keeps
-    /// each one's feet over the last [`TRAIL_TICKS`].
+    /// `trail` keeps each bot's feet over the last [`TRAIL_TICKS`].
     fn feed(
         out: &mut BTreeMap<String, ObjSpread>,
         samples: &[ObjSample],
@@ -3040,11 +2674,9 @@ impl ObjSpread {
             }
         }
         let dist = |a: [f32; 3], b: [f32; 3]| glam::Vec3::from(a).distance(glam::Vec3::from(b));
-        // Last tick's feet, when it was playing then too.
         let prev = |s: usize| trail[&s].iter().rev().nth(1).copied();
-        // Each enemy arriving inside ARRIVE_AT of a point a side guards: it
-        // counts as recalled when it crossed the ring its ways in lie on
-        // within WAY_NEAR of one.
+        // An enemy arriving inside ARRIVE_AT of a guarded point is recalled when it crossed the
+        // ring of the ways in within WAY_NEAR of one.
         let mut done: Vec<(usize, [u32; 3])> = Vec::new();
         for (g, p) in samples.iter().filter_map(|g| Some((g, g.guard?))) {
             let ways: Vec<[f32; 3]> = samples
@@ -3117,7 +2749,6 @@ impl ObjSpread {
         }
     }
 
-    /// Units walked per minute near the objective, per bot.
     fn walked_per_min(&self) -> f64 {
         self.walked / self.walk_ticks.max(1) as f64 * TICKS_PER_MIN
     }
@@ -3140,7 +2771,7 @@ impl ObjSpread {
         )
     }
 
-    /// `STILL_BY`'s line: `state ticks/still` per brain state, `;` apart.
+    /// `state ticks/still` per brain state.
     fn still_by_line(&self) -> String {
         let parts: Vec<String> = (self.still_by.iter())
             .map(|(k, v)| format!("{k} {}/{}", v[0], v[1]))
@@ -3148,7 +2779,6 @@ impl ObjSpread {
         format!("still by {}", parts.join("; "))
     }
 
-    /// `STILL_BY`'s guard line ([`Self::feed_guards`]).
     fn guards_line(&self) -> String {
         let [on, shared, close, deaths] = self.guards;
         format!("guards on post {on} shared {shared} close {close} deaths {deaths}")
@@ -3171,8 +2801,6 @@ impl Falls {
             .extend(start.or(died).map(|at| (at, start.is_some())));
     }
 
-    /// One line a fall: where it began (`start`), or where the body died
-    /// when that is not on record (`death`).
     fn print(&self, map: &str, seed: u64) {
         for ([x, y, z], start) in &self.spots {
             let kind = if *start { "start" } else { "death" };
@@ -3203,15 +2831,15 @@ struct Match {
     by_team: BTreeMap<String, Tally>,
     by_skill: BTreeMap<String, Tally>,
     by_arm: BTreeMap<String, Tally>,
-    /// Wins and actions by arm, keyed as `wins` and `actions` are.
     arm_wins: BTreeMap<String, u32>,
     arm_actions: BTreeMap<String, u32>,
     actions: BTreeMap<String, u32>,
-    /// 12 s stall ticks with no hold, and those holding on purpose.
+    /// Bot-ticks a [`WINDOW`] within [`RADIUS`]: with no hold in it, and held on purpose
+    /// (`BotBody::holds`).
     stalled: u32,
     held: u32,
-    /// 12 s stall ticks by the bot gates' rule: a tick engaged or holding
-    /// a hull for crew is left out of the window, not counted as a hold.
+    /// The same by the bot gates' rule: a tick engaged or holding a hull for crew is left out of
+    /// the window, not counted as a hold.
     gated: u32,
     /// Bot-ticks with a target in sight behind a teammate in the line, the
     /// bipod up; `blocked_down` the same with it down.
@@ -3223,13 +2851,11 @@ struct Match {
     /// Per round with an objective action, the ticks from the round's
     /// start (the match's, or the last `W;` line) to its first `A;` line.
     to_objective: Vec<usize>,
-    /// Near the objective, by team ([`ObjSpread`]).
     obj: BTreeMap<String, ObjSpread>,
     log: Vec<String>,
     falls: Falls,
-    /// Each driven hull's contact clock reaching `LEAVE_CONTACT_MS`, where
-    /// its riders get out: a tank's (`true`) or a four-wheel's, and the hull's
-    /// origin then.
+    /// Where each driven hull stood when its contact clock reached `LEAVE_CONTACT_MS` and its
+    /// riders got out; `true` for a tank.
     clocks: Vec<(bool, [f32; 3])>,
     /// Tank drivers' flips between a turn in place and a drive in contact
     /// (`BotBody::edge_flips`), summed over the bots at the match's end.
@@ -3237,18 +2863,14 @@ struct Match {
     view: View,
     onsets: Onsets,
     lockstep: Lockstep,
-    /// `sd`'s round measures by role.
     sd: Option<SdRoles>,
-    /// The respawn modes' lines.
     respawn: Option<Respawn>,
     dm: bool,
     digest: Option<Digest>,
 }
 
-/// Round ends read off the level's restarts. The round-based scripts of
-/// CoD1, United Offensive and CoD2 log no `W;` for a draw, so a restart past the map's first
-/// with no `W;` since the last ended a round nobody won. The first restart
-/// starts the match.
+/// Round ends read off the level's restarts. CoD1's, UO's and CoD2's scripts log no `W;` for a
+/// draw: a restart past the map's first with no `W;` since the last ended a round nobody won.
 #[derive(Default)]
 struct Rounds {
     /// Restarts since the map loaded.
@@ -3258,9 +2880,8 @@ struct Rounds {
 }
 
 impl Rounds {
-    /// A new `sv_serverid`: whether it is a restart ending a drawn round. A
-    /// restart moves only the low nibble, a load the high one too
-    /// (`console::next_restart_id`, `next_map_id`).
+    /// Whether a new `sv_serverid` is a restart ending a drawn round. A restart moves only the low
+    /// nibble, a load the high one too (`console::next_restart_id`, `next_map_id`).
     fn new_id(&mut self, old: i32, new: i32) -> bool {
         let draw = if old >> 4 == new >> 4 {
             self.restarts += 1;
@@ -3283,7 +2904,6 @@ fn team_index(team: &str) -> Option<usize> {
     }
 }
 
-/// [`team_index`] of a script team number.
 fn team_number_index(team: i32) -> Option<usize> {
     match team {
         vcod_server::game::script::TEAM_AXIS => Some(0),
@@ -3292,8 +2912,7 @@ fn team_number_index(team: i32) -> Option<usize> {
     }
 }
 
-/// One bot's tick for the respawn tallies: its team ([`team_index`]),
-/// whether it plays, its brain state (`Bot::why`) and where it stands.
+/// `team` is a [`team_index`], `why` is `Bot::why`.
 struct RespawnBot {
     slot: usize,
     team: usize,
@@ -3302,16 +2921,14 @@ struct RespawnBot {
     at: [f32; 3],
 }
 
-/// `tdm` and `war`, per team: the playing bot-ticks, those whose brain
-/// state reads `roam` (the idle-roam share), and per life with contact
-/// the ms from its first playing tick to its first with the state
-/// `enemy`.
+/// `tdm` and `war`, per team: the playing bot-ticks, those whose brain state reads `roam`, and per
+/// life with contact the ms from its first playing tick to its first `enemy`.
 #[derive(Default, Clone)]
 struct RoamTally {
     ticks: [u64; 2],
     roam: [u64; 2],
     contact_ms: [Vec<u32>; 2],
-    /// Each playing bot's life: its first tick, `None` once it had contact.
+    /// By slot: the life's first tick, `None` once it had contact.
     lives: HashMap<usize, Option<usize>>,
 }
 
@@ -3330,7 +2947,6 @@ impl RoamTally {
         }
     }
 
-    /// The team's median first contact, ms; `-` with none.
     fn first_contact(&self, team: usize) -> String {
         match self.contact_ms[team].as_slice() {
             [] => "-".into(),
@@ -3339,8 +2955,7 @@ impl RoamTally {
     }
 }
 
-/// CoD4 `sab`'s bomb as one tick holds it: its carrier, the team that
-/// planted it ([`team_index`]), and whether its timer ran out.
+/// `planted_by` is a [`team_index`]; `exploded` once the timer ran out.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct SabState {
     carrier: Option<usize>,
@@ -3358,11 +2973,9 @@ impl SabState {
     }
 }
 
-/// The objective modes' tallies off [`vcod_server::bots::ObjProbe`] (and
-/// [`SabState`]) each tick, per team ([`team_index`]).
+/// By [`team_index`], off [`vcod_server::bots::ObjProbe`] and [`SabState`] each tick.
 #[derive(Default, Clone)]
 struct ObjHeld {
-    /// Ticks stepped.
     ticks: u64,
     /// `dom`, `hq`, `koth`: live-zone ticks, those each team owned; the
     /// playing bot-ticks and those dealt a taker.
@@ -3386,10 +2999,9 @@ struct ObjHeld {
     captures: [u32; 2],
     carried: [bool; 2],
     scores: [i32; 2],
-    /// `ctf`: each team's carries of the other flag that ended short of a
-    /// capture, those it picked up again before the flag went home, and
-    /// the ticks the flag lay out before each pickup; the drop under way
-    /// (`None` without).
+    /// `ctf`: each team's carries of the other flag that ended short of a capture, those picked up
+    /// again before the flag went home, the ticks it lay out before each pickup, and the drop under
+    /// way.
     drops: [u32; 2],
     repicks: [u32; 2],
     repick_wait: [u64; 2],
@@ -3403,20 +3015,17 @@ struct ObjHeld {
     breached: [u32; 2],
     killed: [u32; 2],
     carrier_deaths: [u32; 2],
-    /// `sab`, by the carrier's team: escort bot-ticks (`taker`) with the
-    /// carrier within [`ESCORTED`], ticks it carried the bomb and those
-    /// with a playing teammate within [`ESCORTED`], and the ticks from
-    /// each plant's pickup to it; the pickup tick under way.
+    /// `sab`, by the carrier's team: escort bot-ticks with him within [`ESCORTED`], ticks he
+    /// carried and those with a playing teammate that near, the ticks from each plant's pickup to
+    /// it, and the pickup under way.
     escort_near: [u64; 2],
     bomb_carry: [u64; 2],
     carry_escorted: [u64; 2],
     to_plant: [u64; 2],
     picked: [Option<u64>; 2],
-    /// `bas`, by the team at the charge: ticks a base of the other side
-    /// lay breached with no charge on it, the team's playing bot-ticks
-    /// within [`IN_ROOM`] of its charge spot, and the ticks with two or
-    /// more of them there (the plant covered); then the same for a charge
-    /// ticking on one of the team's own bases (the defuse covered).
+    /// `bas`, by the team at the charge: ticks a base of the other side lay breached and bare, the
+    /// team's bot-ticks within [`IN_ROOM`] of its charge spot, ticks with two or more there; then
+    /// the same for a charge on one of its own bases.
     bas_open: [u64; 2],
     open_near: [u64; 2],
     open_cover: [u64; 2],
@@ -3529,9 +3138,8 @@ impl ObjHeld {
         self.bases = now.to_vec();
     }
 
-    /// Each base breached and bare, and each charge ticking, with the
-    /// playing bots of the team at it within [`IN_ROOM`] of its charge
-    /// spot: the other team's at a bare one, its own team's at a charge.
+    /// The playing bots within [`IN_ROOM`] of a charge spot: the other team's at a bare base, its
+    /// own team's at a ticking charge.
     fn step_rooms(
         &mut self,
         bases: &[(i32, bool, bool, bool)],
@@ -3605,7 +3213,6 @@ impl ObjHeld {
             (Some(t), None) => self.defuses[1 - t] += 1,
             _ => {}
         }
-        // The carrier fell: no longer playing, the bomb not planted.
         if let Some(c) = was.carrier.filter(|&c| now.carrier != Some(c))
             && now.planted_by.is_none()
             && let Some(b) = bots.iter().find(|b| b.slot == c && !b.playing)
@@ -3614,8 +3221,7 @@ impl ObjHeld {
         }
     }
 
-    /// A new level: the bomb and the bases start afresh, and no carry
-    /// spans it.
+    /// No carry spans a level.
     fn restart(&mut self) {
         self.sab = None;
         self.picked = [None; 2];
@@ -3626,9 +3232,7 @@ impl ObjHeld {
     }
 }
 
-/// The respawn modes' measure lines (`tdm`, `war`, `dom`, `hq`, `koth`,
-/// `ctf`, `sab`, `bas`), one per team a match: [`RoamTally`] or
-/// [`ObjHeld`], and each team's deaths, suicides counted.
+/// The respawn modes' lines, one per team a match; `deaths` counts suicides too.
 #[derive(Clone)]
 struct Respawn {
     gametype: &'static str,
@@ -3656,12 +3260,10 @@ impl Respawn {
         })
     }
 
-    /// A new level ([`ObjHeld::restart`]).
     fn restart(&mut self) {
         self.obj.restart();
     }
 
-    /// A `K;` line's victim on `team`, a suicide too.
     fn died(&mut self, team: &str) {
         if let Some(t) = team_index(team) {
             self.deaths[t] += 1;
@@ -3683,9 +3285,6 @@ impl Respawn {
         }
     }
 
-    /// Each team's line, `key` naming its tally key; the zone modes add
-    /// each team's captures after them, `ctf` each team's drops, `sab`
-    /// each team's escort and carry, `bas` each team's bodies at a charge.
     fn lines(&self, map: &str, seed: u64, key: impl Fn(&str) -> String) -> Vec<String> {
         let (r, o) = (&self.roam, &self.obj);
         let mut out: Vec<String> = ["axis", "allies"]
@@ -3968,7 +3567,6 @@ fn main() {
     summarize("total", &results.iter().collect::<Vec<_>>());
 }
 
-/// Totals over `results`: per team, skill and arm, wins, scores, actions.
 fn summarize(what: &str, results: &[&Match]) {
     let mut by_team: BTreeMap<String, Tally> = BTreeMap::new();
     let mut by_skill: BTreeMap<String, Tally> = BTreeMap::new();
@@ -4051,7 +3649,6 @@ fn summarize(what: &str, results: &[&Match]) {
     );
 }
 
-/// The mean seconds to a round's first objective action, and the rounds.
 fn to_objective(ticks: &[usize]) -> String {
     let mean = ticks.iter().sum::<usize>() as f64 / ticks.len().max(1) as f64;
     format!(
@@ -4061,16 +3658,13 @@ fn to_objective(ticks: &[usize]) -> String {
     )
 }
 
-/// A bot's path end, whether it is on an unstick heading and its
-/// navigation state, one tick of a stall window.
+/// Its path's end, whether it is on an unstick heading, and its navigation state.
 type PlanTick = (Option<[f32; 3]>, bool, Option<vcod_server::bots::BotState>);
 
-/// How near a body stands to a stalled bot's window start to go on its
-/// stall line's `bodies`.
+/// The bodies this near a stalled window's start go on its stall line.
 const STATE_BODIES: f32 = 300.0;
 
-/// The bodies within [`STATE_BODIES`] of `at` but `slot`'s, from one tick's
-/// `(slot, origin, team)`: `mate:x,y,z/foe:x,y,z`, `-` for none.
+/// `mate:x,y,z/foe:x,y,z` without `slot`'s own, or `-` for none.
 fn bodies_near(all: &[(usize, [f32; 3], i32)], slot: usize, at: [f32; 3], dm: bool) -> String {
     let team = all.iter().find(|b| b.0 == slot).map(|b| b.2);
     let near: Vec<String> = all
@@ -4099,8 +3693,7 @@ fn bodies_near(all: &[(usize, [f32; 3], i32)], slot: usize, at: [f32; 3], dm: bo
     }
 }
 
-/// The playing bot nearest `at` but `slot`, for a stall line: where it
-/// stands, how far off, and whether it is on `slot`'s team.
+/// Where it stands, how far off, and whether it is on `slot`'s team.
 fn nearest_bot(
     sv: &mut vcod_server::Server,
     slot: usize,
@@ -4124,7 +3717,7 @@ fn nearest_bot(
     Some((p.map(|x| x.round()), d.round(), side))
 }
 
-/// One seeded match; `None` without game data.
+/// `None` without game data, or for a level the gametype script aborted.
 fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     let fs = if o.uo {
         vcod_common::testing::uo_fs()
@@ -4153,7 +3746,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     }
     // `test_seed_rng` sets the low bit: 2 and 3 would replay one match.
     sv.test_seed_rng(seed * 2 + 1);
-    // `REDRAW=1`: the bots' draws come off a differently seeded stream, the control row.
     if crate::knob("REDRAW").as_deref() == Ok("1") {
         sv.test_seed_bots((seed * 2 + 1) ^ 0x2545_f491_4f6c_dd1d);
     }
@@ -4214,15 +3806,11 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     let mut dump = net_dump(game, map, &o.gametype, seed);
     let mut seen = 0;
     let mut level = sv.server_id();
-    // The tick the round began and whether it has had an `A;` line yet.
     let (mut round_start, mut acted) = (0, false);
     // (attacker, victim) -> tick of the attacker's first hit this life.
     let mut first_hit: HashMap<(String, String), usize> = HashMap::new();
-    // `re` carriers by client num, from their `re_pickup` to their capture,
-    // death or the round's end, and the tick of the pickup: a death counts
-    // `<team>:re_carrier_down` and a `re_down_<s>` bucket by seconds carried.
-    // `re_died_near_goal` counts deaths within `NEAR_GOAL` of a goal,
-    // `re_died_near_pickup` within it of where he took it.
+    // `re` carriers by client num, until a capture, a death or the round's end: the pickup's tick,
+    // where he took it and his team.
     let mut carriers: HashMap<String, (usize, [f32; 3], String)> = HashMap::new();
     // `rounds.over` between a round's `W;` and the restart: a pickup then,
     // after the round, counts as `re_late_pickup` and starts no carry.
@@ -4238,7 +3826,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     let mut gate: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
     let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
     let mut on_post: HashMap<usize, String> = HashMap::new();
-    // `STALLS=1`: where each stalled window begins, to stderr.
     let stall_log = crate::knob("STALLS").as_deref() == Ok("1");
     let mut stalled_now: HashSet<usize> = HashSet::new();
     let mut bots: HashMap<usize, Life> = HashMap::new();
@@ -4250,14 +3837,12 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     let mut clocked: HashSet<u32> = HashSet::new();
     let mut react = React::default();
     let mut stats = TickStats::from_env();
-    // The arms given: an unset one leaves every bot's default.
     let arms: Vec<(Arm, SetFlag)> = (COD1_ARMS.into_iter().chain(OFF_ARMS))
         .filter(|(k, _)| knob(k).is_ok())
         .map(|(k, set)| (Arm::parse(k), set))
         .collect();
     let push = push_parts(|k| knob(k).ok());
     let eyes = eyes_parts(|k| knob(k).ok());
-    // `SPIKE_MS=<ms>` and `RESTART=<n>`, as CoD2's.
     let spike_ms: Option<f32> = crate::knob("SPIKE_MS").ok().and_then(|v| v.parse().ok());
     if spike_ms.is_some() {
         vcod_server::tick_profile::enable();
@@ -4304,9 +3889,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             );
         }
         m.ticks = tick + 1;
-        // A clock counts once a spell, when it reaches the riders' exit with
-        // a driver in the seat now or a tick ago: the exit may have emptied
-        // the seat this tick.
+        // A clock counts once a spell, when it reaches the riders' exit with a driver in the seat
+        // now or a tick ago: the exit may have emptied it this tick.
         let contacts = sv.test_vehicle_contacts();
         for c in &contacts {
             let num = c.spot.num;
@@ -4379,9 +3963,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 m.log.push(format!("t{tick} {}", l.trim_end()));
             }
             match f[0] {
-                // victim num, team, name, attacker num, team, name, weapon,
-                // damage, means of death, hit location; UO adds a guid
-                // before each num.
+                // victim num, team, name, attacker num, team, name, weapon, damage, means of death,
+                // hit location; UO adds a guid before each num.
                 "D" if f.len() >= 11 => {
                     let g = usize::from(f.len() >= 13);
                     let (vnum, anum, ateam) = (f[1 + g], f[4 + 2 * g], f[5 + 2 * g]);
@@ -4426,9 +4009,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     let g = usize::from(f.len() >= 13);
                     let (vnum, vteam) = (f[1 + g], f[2 + g]);
                     let (anum, ateam) = (f[4 + 2 * g], f[5 + 2 * g]);
-                    // Stock UO `bas.gsc` logs an enemy kill with the killer's
-                    // number in the victim's place, the victim's team and
-                    // name kept.
+                    // Stock UO `bas.gsc` logs an enemy kill with the killer's number in the
+                    // victim's place, the victim's team and name kept.
                     let named = (vnum == anum && vteam != ateam)
                         .then(|| bot_named(&sv, f[3 + g]))
                         .flatten();
@@ -4632,9 +4214,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                     m.win_ticks.push(tick);
                     (round_start, acted) = (tick, false);
                 }
-                // `exitLevel`'s own line; it has zeroed the team scores.
-                // Under `LEVELS` the script's `map_rotate` loads the next
-                // level (the same map with no `sv_mapRotation`).
+                // `exitLevel`'s own line; it has zeroed the team scores. Under `LEVELS` the
+                // script's `map_rotate` loads the next level.
                 "ExitLevel: executed" => {
                     m.levels += 1;
                     if m.levels >= o.levels {
@@ -4757,8 +4338,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 sd.heard(&sv.test_heard_steps());
             }
         }
-        // Each playing bot's distance to its nearest playing teammate, and
-        // how many stand inside PACK_RANGE.
         let playing: Vec<(usize, [f32; 3])> = sv
             .bot_slots()
             .into_iter()
@@ -4916,7 +4495,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                             }
                         }
                         let unstuck = p.iter().filter(|e| e.1).count();
-                        // The window's start: its state and the bodies near.
                         let state = p[0].2.as_ref().map_or("-".into(), |s| s.to_string());
                         let near_start =
                             bodies_near(&bodies[bodies.len() - WINDOW], slot, first, m.dm);
@@ -4967,8 +4545,7 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     Some(m)
 }
 
-/// The tallies a client's line lands in: its team's, its skill's and its
-/// arm's.
+/// Its team's, its skill's and its arm's.
 fn tally<'a>(
     m: &'a mut Match,
     o: &Opts,
@@ -4991,7 +4568,7 @@ fn tally<'a>(
     )
 }
 
-/// A bot's team as the log names it ("none" in `dm` or off a team).
+/// As the log names it: `none` in `dm` or off a team.
 fn team_name(sv: &mut vcod_server::Server, slot: usize, dm: bool) -> &'static str {
     match sv.bot_team(slot) {
         _ if dm => "none",
@@ -5001,7 +4578,6 @@ fn team_name(sv: &mut vcod_server::Server, slot: usize, dm: bool) -> &'static st
     }
 }
 
-/// The client number of the bot that joined as `name`.
 fn bot_named(sv: &vcod_server::Server, name: &str) -> Option<String> {
     sv.bot_slots()
         .into_iter()
@@ -5009,7 +4585,6 @@ fn bot_named(sv: &vcod_server::Server, name: &str) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// One bot's running life, wound and retreat state between ticks.
 #[derive(Default)]
 struct Life {
     alive: u64,
@@ -5033,7 +4608,6 @@ struct Life {
 }
 
 impl Life {
-    /// Adds one tick of `body` (and its cover hold and lean) to `t`.
     fn step(
         &mut self,
         body: Option<&vcod_server::bots::BotBody>,
@@ -5135,8 +4709,7 @@ impl Life {
     }
 }
 
-/// A bullet hit (`hit` 1) by bot `anum` on `vnum`: the ms since it
-/// acquired `vnum`, if this is the first since.
+/// The ms since bot `anum` acquired `vnum`, for its first bullet hit (`hit` 1) since.
 fn sight_to_hit(bots: &mut HashMap<usize, Life>, anum: &str, vnum: &str, hit: u64) -> Option<u64> {
     let (a, v) = (anum.parse::<usize>().ok()?, vnum.parse::<usize>().ok()?);
     let life = bots.get_mut(&a).filter(|_| hit > 0)?;
@@ -5145,10 +4718,8 @@ fn sight_to_hit(bots: &mut HashMap<usize, Life>, anum: &str, vnum: &str, hit: u6
     Some(n * TICK_MS)
 }
 
-/// The per-bot `vc_bot_skill` levels the `SKILLS=` / `AXIS_SKILL=` /
-/// `ALLIES_SKILL=` knobs ask for on CoD2 and CoD4, for `n` bots in join
-/// order: `SKILLS` cycles; else by team (`add_bots` alternates allies and
-/// axis; `dm` has none); `None` leaves `vc_bot_skill`'s.
+/// The `vc_bot_skill` levels of `n` CoD2 or CoD4 bots in join order: `SKILLS` cycles, else each
+/// team's (`add_bots` alternates allies and axis; `dm` has none). `None` leaves `vc_bot_skill`'s.
 fn skill_plan(n: usize, gametype: &str) -> Vec<Option<f32>> {
     let level = |k: &str| {
         crate::knob(k)
@@ -5178,16 +4749,13 @@ fn skill_plan(n: usize, gametype: &str) -> Vec<Option<f32>> {
         .collect()
 }
 
-/// The `vc_bot_skill` level a bot plays at, as text.
 fn skill_of(sv: &vcod_server::Server, slot: usize) -> String {
     sv.bot_skill(slot).map_or("-".into(), |l| l.to_string())
 }
 
-/// Ticks a hit's answer is waited for: 1 s.
 const ANSWER_TICKS: usize = (1000 / TICK_MS) as usize;
 
-/// How bots answer hits and whom they had in their sights when killed
-/// (`turned`, `answered`, `blindsided`).
+/// The `turned`, `answered` and `blindsided` counts of a [`Tally`].
 #[derive(Default)]
 struct React {
     /// (victim, attacker) -> tick of the hit still waiting on an answer,
@@ -5199,9 +4767,8 @@ struct React {
 }
 
 impl React {
-    /// One tick's bodies, read before its log lines: on a tick after the
-    /// hit's, the attacker as target turns, the trigger down besides
-    /// answers. `add` credits a slot's tallies.
+    /// Read before the tick's log lines, so an answer comes on a tick after its hit. `add` credits
+    /// a slot's tallies.
     fn watch(
         &mut self,
         sv: &mut vcod_server::Server,
@@ -5241,8 +4808,7 @@ impl React {
         self.pending.retain(|_, (t, _)| tick - *t < ANSWER_TICKS);
     }
 
-    /// A hit on `victim` by `attacker` at `tick`; `count(1)` when it opens
-    /// a window (the victim is a bot with none open on that attacker).
+    /// `count(1)` when the hit opens a window: the victim is a bot with none open on that attacker.
     fn hit(&mut self, victim: &str, attacker: &str, tick: usize, count: impl FnOnce(u32)) {
         let (Ok(v), Ok(a)) = (victim.parse(), attacker.parse()) else {
             return;
@@ -5254,8 +4820,7 @@ impl React {
         count(1);
     }
 
-    /// A bot `victim` killed by enemy `killer`: whether it never targeted
-    /// him this life; `None` when the victim is no bot.
+    /// Whether bot `victim` never targeted its killer this life; `None` when it is no bot.
     fn killed(&mut self, victim: &str, killer: &str) -> Option<bool> {
         let (Ok(v), Ok(k)) = (victim.parse::<usize>(), killer.parse::<usize>()) else {
             return None;
@@ -5266,19 +4831,15 @@ impl React {
     }
 }
 
-/// Gap in a fight's tracking that ends it: 1 s.
+/// A gap in the tracking this long ends a fight.
 const FIGHT_GAP: usize = (1000 / TICK_MS) as usize;
-/// A fight on the same target this soon after one broken off is a
-/// re-engagement: 10 s.
+/// A fight on the target of one broken off this short a time ago is a re-engagement.
 const REENGAGE_TICKS: usize = (10_000 / TICK_MS) as usize;
-/// A fight this long or longer is long: 10 s.
 const LONG_FIGHT: usize = (10_000 / TICK_MS) as usize;
 
-/// Fights: a bot's ticks with `BotBody::target`
-/// on one slot, gaps under [`FIGHT_GAP`] (another target in between
-/// included). Each ends with the target down (dead or off the field), the
-/// bot down, or broken off (the gap) with both alive. A re-engagement is a
-/// fight on the target of one broken off within [`REENGAGE_TICKS`].
+/// A bot's ticks with `BotBody::target` on one slot, gaps under [`FIGHT_GAP`] (another target in
+/// between too) included. A fight ends with the target down (dead or off the field), the bot down,
+/// or broken off with both alive.
 #[derive(Default, Clone)]
 struct Fights {
     fights: u32,
@@ -5321,7 +4882,6 @@ impl Fights {
         )
     }
 
-    /// One bot-tick: the fights that ended or started on it.
     fn step(
         life: &mut FightLife,
         body: Option<&vcod_server::bots::BotBody>,
@@ -5365,7 +4925,6 @@ impl Fights {
     }
 }
 
-/// `GAME=cod2`: CoD2 matches through `vcod_server::cod2::Cod2Server`.
 mod cod2 {
     use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
     use std::rc::Rc;
@@ -5375,8 +4934,7 @@ mod cod2 {
 
     use super::{Digest, RADIUS, TICK_MS, WINDOW, install_trace};
 
-    /// `NETDIGEST`'s CoD2 observer ([`super::Observer`]): challenge,
-    /// connect, then a packet a tick, its `cp` once the gamestate is in.
+    /// Challenge, connect, then a packet a tick, its `cp` once the gamestate is in.
     #[derive(Default)]
     enum Observer2 {
         #[default]
@@ -5389,8 +4947,6 @@ mod cod2 {
         },
     }
 
-    /// An [`Observer2`] at the `i`th observer's address
-    /// ([`super::observer_addr`]).
     struct Spectator2 {
         state: Observer2,
         addr: std::net::SocketAddr,
@@ -5424,7 +4980,6 @@ mod cod2 {
     }
 
     impl Observer2 {
-        /// The packets due to the server.
         fn packets(&mut self, qport: u16) -> Vec<Vec<u8>> {
             use vcod_cod2::net::oob;
             match self {
@@ -5516,7 +5071,7 @@ mod cod2 {
         stalled: u64,
         held: u64,
         ladder: u64,
-        /// Units walked by every bot, over every tick it played.
+        /// Units, over every tick a bot played.
         travelled: f64,
         /// The script's `A;` actions (`bomb_plant`, `bomb_defuse`).
         actions: BTreeMap<String, u32>,
@@ -5525,9 +5080,7 @@ mod cod2 {
         wins: BTreeMap<String, u32>,
         /// The team scores at the end, [axis, allies].
         scores: [i32; 2],
-        /// Offhand grenades the bots threw.
         throws: u32,
-        /// Mantles the bots started.
         mantles: u32,
         /// Mounts of a gun, the ticks spent on one, and kills off one.
         mounts: u32,
@@ -5538,7 +5091,6 @@ mod cod2 {
         lean: u64,
         /// Retreats started (`Bot::retreating` from 0 to 1 or 2).
         retreats: u32,
-        /// Smoke grenades the bots threw.
         smokes: u32,
         /// Hits on a bot by an enemy (one per attacker until answered or
         /// 1 s passes), and those the bot fired back at him within 1 s.
@@ -5547,28 +5099,23 @@ mod cod2 {
         /// By weapon class ([`class_of`]) and by skill level.
         classes: BTreeMap<&'static str, Arms>,
         skills: BTreeMap<String, Arms>,
-        /// By weapon name.
         weapons: BTreeMap<String, Arms>,
         /// Each bot's spawn kit chosen, by primary name.
         picks: BTreeMap<String, u32>,
         /// Weapons a living bot came to hold that it did not spawn with.
         pickups: u32,
-        /// Near the objective, by team ([`super::ObjSpread`]).
         obj: BTreeMap<String, super::ObjSpread>,
         view: super::View,
         onsets: super::Onsets,
         lockstep: super::Lockstep,
-        /// `sd`'s round measures by role.
         sd: Option<super::SdRoles>,
-        /// The respawn modes' lines.
         respawn: Option<super::Respawn>,
         log: Vec<String>,
         digest: Option<Digest>,
     }
 
-    /// One row of the weapon class or skill split: kills, deaths, hits,
-    /// rounds fired and those fired with the sight fully up, and each
-    /// kill's time from the killer's first hit on the victim, ms.
+    /// `sighted` rounds were fired with the sight fully up; `ttk_ms` runs from the killer's first
+    /// hit on the victim to the kill.
     #[derive(Default, Clone)]
     struct Arms {
         kills: u32,
@@ -5870,8 +5417,6 @@ mod cod2 {
         }
         sv.load(Some(fs.clone())).expect("load the level");
         let slots = sv.add_bots(bots);
-        // `SKILLS=a,b,...` one level a bot in join order, else
-        // `AXIS_SKILL=` / `ALLIES_SKILL=` by team, else `vc_bot_skill`'s.
         let plan = super::skill_plan(slots.len(), gametype);
         let mut level_of: HashMap<usize, String> = HashMap::new();
         if let Some(b) = sv.bots_mut() {
@@ -5914,7 +5459,7 @@ mod cod2 {
             sv.test_frame_clock();
             sv.test_pin_challenges(seed);
         }
-        // `STALLS=1`: every 20th tick of a stalled sample to stderr.
+        // Every 20th tick of a stalled sample goes to stderr.
         let stall_log = crate::knob("STALLS").as_deref() == Ok("1");
         let mut seen = 0;
         let mut grounded: HashMap<usize, [f32; 3]> = HashMap::new();
@@ -5927,13 +5472,10 @@ mod cod2 {
         // (victim, attacker) -> the tick of the hit still to answer.
         let mut pending: HashMap<(usize, usize), usize> = HashMap::new();
         let mut stats = super::TickStats::from_env();
-        // `SPIKE_MS=<ms>`: each tick past it to stderr with its phases.
         let spike_ms: Option<f32> = crate::knob("SPIKE_MS").ok().and_then(|v| v.parse().ok());
         if spike_ms.is_some() {
             vcod_server::tick_profile::enable();
         }
-        // `RESTART=<n>`: a console `map_restart` every `n` ticks, each a
-        // spawn wave of every bot at once.
         let restart: usize = crate::knob("RESTART")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -5942,14 +5484,6 @@ mod cod2 {
         let mut rounds = super::Rounds::default();
         for tick in 0..ticks {
             now += Duration::from_millis(TICK_MS);
-            // `TACTICS=0` (or `none`): every bot guards from the first spot in reach
-            // (`Bot::tactics`); `CONVERGE=0`: no S&D defender leaves its
-            // site for one under attack (`Bot::converge`); `LANES=0`: every
-            // bot walks straight to its objective (`Bot::lanes`); `FAR=0`,
-            // `CUES=0`, `TRAVEL=0` turn off the far, cues and travel rules,
-            // `CARRY=0` the carry rule; `ESCORT=1`, `ROUTE=1`, `HOLD=1`,
-            // `SPRINT=1` turn on the escort rules, `WATCH=1`, `CLOSE=1`,
-            // `NEAROUT=1` the watch rules, off by default.
             if let Some(b) = sv.bots_mut() {
                 let off = |k: &str| matches!(crate::knob(k).as_deref(), Ok("0" | "none"));
                 let arms = [
@@ -5986,8 +5520,6 @@ mod cod2 {
                     bot.ctf_near = tried[5];
                 }
             }
-            // `POSTS=`: the cover deal, on unless set; an arm as on CoD1,
-            // read per bot off its team (in `dm` its slot).
             if let (Ok(v), Some(b)) = (crate::knob("POSTS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -5999,7 +5531,6 @@ mod cod2 {
                     bot.posts = arm.on(side, seed);
                 }
             }
-            // `PATROL=`: patrol, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("PATROL"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -6011,7 +5542,6 @@ mod cod2 {
                     bot.patrol = arm.on(side, seed);
                 }
             }
-            // `DUCK=`: the near-miss reaction, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("DUCK"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -6023,8 +5553,6 @@ mod cod2 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=`: the heard step's look, on unless set; an arm as
-            // `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("STEPS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -6036,9 +5564,6 @@ mod cod2 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `DOMTAKE=` and `BASTAKE=`, set only when given; arms
-            // as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -6115,8 +5640,7 @@ mod cod2 {
                     g.edges_where(|k| k.mantle).count()
                 );
             }
-            // Per bot: holding still on purpose (`BotBody::holds` less the
-            // seats and bipods CoD2 has none of), on a cover spot, its
+            // Per bot: holding still on purpose (CoD2 has no seats or bipods), on a cover spot, its
             // retreat, and the target it fired at this tick.
             let state: HashMap<usize, (bool, bool, u8, Option<usize>)> = sv
                 .bots_mut()
@@ -6180,8 +5704,6 @@ mod cod2 {
                 }
                 tick - *at < 20
             });
-            // Per bot: its objective's point, the share of its ways in that see it, on
-            // a cover spot (`ObjSpread`).
             let escorts = sv.bots_mut().map(|g| g.ctf_escorts()).unwrap_or_default();
             let objinfo: HashMap<usize, super::ObjInfo> = sv
                 .bots_mut()
@@ -6330,7 +5852,6 @@ mod cod2 {
                 }
                 let life = lives.entry(slot).or_default();
                 *life += 1;
-                // A gun come to hand past the spawn's kit.
                 let guns = (1..64u32)
                     .filter(|&w| p.ws.held >> w & 1 == 1)
                     .filter(|&w| {
@@ -6392,9 +5913,8 @@ mod cod2 {
                 if p.ps.pm_flags & vcod_cod2::pmove::pmf::LADDER != 0 {
                     m.ladder += 1;
                 }
-                // A body the script froze (`freezeControls`, a round's end)
-                // holds still by the rules, not by a stall; so does a gunner
-                // on a mounted gun, as CoD1's deployed body does.
+                // A body the script froze (`freezeControls`, a round's end) or a gunner on a
+                // mounted gun holds still on purpose, not by a stall.
                 let frozen = p.ps.pm_flags & vcod_cod2::pmove::pmf::FROZEN != 0;
                 h.push_back((at, holds || frozen || on_gun));
                 if h.len() > WINDOW {
@@ -6622,7 +6142,6 @@ mod cod2 {
     }
 }
 
-/// `GAME=cod4`: CoD4 1.7 matches through `vcod_server::cod4::Cod4Server`.
 mod cod4 {
     use std::collections::{BTreeMap, HashMap, VecDeque};
     use std::time::{Duration, Instant};
@@ -6634,11 +6153,9 @@ mod cod4 {
 
     use super::{Digest, RADIUS, TICK_MS, WINDOW, install_trace};
 
-    /// `OBSERVERS`' CoD4 client: the join `vcod_cod4::net::conn` makes
-    /// (challenge, connect, the seven stats packets, `cp` per gamestate),
-    /// over the server's own calls instead of a socket, then a message a
-    /// tick acknowledging what came. With `play` it answers the team and
-    /// class menus (`war`'s indices) and walks a canned circle.
+    /// `OBSERVERS`' CoD4 client: the join `vcod_cod4::net::conn` makes, over the server's own calls
+    /// instead of a socket, then a message a tick acknowledging what came. With `play` it answers
+    /// the team and class menus (`war`'s indices) and walks a circle.
     struct Spectator4 {
         addr: std::net::SocketAddr,
         qport: u16,
@@ -6727,8 +6244,7 @@ mod cod4 {
             );
         }
 
-        /// This tick's message: the unacked commands and a cmd once the
-        /// gamestate is in.
+        /// The unacked commands, and a cmd once the gamestate is in.
         fn deliver(&mut self, sv: &mut Cod4Server, now: Instant) {
             use vcod_cod4::net::clmsg::{self, ClOp, CmdWire, UserCmd};
             if std::mem::take(&mut self.stats_due) {
@@ -6769,10 +6285,8 @@ mod cod4 {
                 ..self.last_cmd
             };
             self.last_cmd = cmd;
-            // A 1.7 client predicting nothing: the newest snapshot's
-            // origin at the cmd's time, filed in its archive, which a
-            // still one's playerstates go out without
-            // (cod4-netfields.md 13).
+            // A 1.7 client predicting nothing sends the newest snapshot's origin at the cmd's time,
+            // filed in its archive (cod4-netfields.md 13).
             let (origin, origin_time) = match self.parser.snapshots.last() {
                 Some(s) => {
                     let row = vcod_cod4::net::demo::Archive::unpredicted(
@@ -6802,8 +6316,7 @@ mod cod4 {
             sv.handle_packet(self.addr, &pkt, now);
         }
 
-        /// The tick's datagrams to it: the netchan, the parse, a `cp` per
-        /// gamestate and the menu answers.
+        /// The netchan, the parse, a `cp` per gamestate and the menu answers.
         fn receive(&mut self, sent: &[(std::net::SocketAddr, Vec<u8>)]) {
             use vcod_cod4::net::parse::Op;
             for (to, d) in sent {
@@ -6879,8 +6392,7 @@ mod cod4 {
         deaths: u32,
         /// Deaths with no other player the killer: suicides and falls.
         suicides: u32,
-        /// Of the suicides, the deaths to `MOD_FALLING`; and every suicide's
-        /// means of death.
+        /// Of the suicides, the deaths to `MOD_FALLING`, and every one's means of death.
         falls: super::Falls,
         suicide_means: BTreeMap<String, u32>,
         hits: u32,
@@ -6891,16 +6403,13 @@ mod cod4 {
         held: u64,
         ladder: u64,
         travelled: f64,
-        /// Frag throws let go, mantles started.
         throws: u32,
         mantles: u32,
-        /// `frag_grenade_mp`'s `D;` and `K;` lines on another player (a
-        /// teammate too under `scr_team_fftype` 1 or 3), and its `K;` lines
-        /// alone. A frag thrown back counts here but not in `throws`.
+        /// `frag_grenade_mp`'s `D;` and `K;` lines on another player, a teammate too, and its `K;`
+        /// lines alone. A frag thrown back counts here but not in `throws`.
         frag_hits: u32,
         frag_kills: u32,
-        /// Guns manned and live frags thrown back (`GUNS=0` and
-        /// `THROWBACK=0` keep the bots off both).
+        /// Guns manned and live frags thrown back.
         mounts: u32,
         throw_backs: u32,
         /// Levels run past the first: `fast_restart`s (a round's end, the
@@ -6909,16 +6418,14 @@ mod cod4 {
         restarts: u32,
         spawns: u32,
         maps: Vec<String>,
-        /// The script's `A;` actions; on CoD4, whose `logString` writes
-        /// nothing, the objectives' changes read off the scripts each tick
-        /// ([`objective_actions`]).
+        /// The objectives' changes read off the scripts each tick ([`objective_actions`]): CoD4's
+        /// `logString` writes nothing.
         actions: BTreeMap<String, u32>,
-        /// Rounds won by team, and `draw`s, read off the team scores
-        /// ([`round_winner`]): the stock scripts log no `W;`.
+        /// By team, and `draw`s, off the team scores ([`round_winner`]): the stock scripts log no
+        /// `W;`.
         wins: BTreeMap<String, u32>,
-        /// `sd` rounds won by the attackers and by the defenders:
-        /// `game["attackers"]` at the round's end, as `sd.gsc` swaps the
-        /// sides every `scr_sd_roundswitch` rounds.
+        /// By the attackers and by the defenders of the round's end: `sd.gsc` swaps the sides every
+        /// `scr_sd_roundswitch` rounds.
         sd_wins: [u32; 2],
         /// Every distinct script error (`ScriptRuntime::aborts`) and how
         /// often it came.
@@ -6928,27 +6435,22 @@ mod cod4 {
         /// A line per level run: how it began, its ticks, the bot-ticks
         /// playing, the kills, whether its match ended.
         levels: Vec<String>,
-        /// Near the objective, by team ([`super::ObjSpread`]).
         obj: BTreeMap<String, super::ObjSpread>,
         view: super::View,
         onsets: super::Onsets,
         lockstep: super::Lockstep,
-        /// `sd`'s round measures by role.
         sd: Option<super::SdRoles>,
-        /// The respawn modes' lines.
         respawn: Option<super::Respawn>,
         log: Vec<String>,
         digest: Option<Digest>,
         net: Option<Digest>,
     }
 
-    /// The frag the bots throw, by its `D;` and `K;` lines' weapon.
     const FRAG: &str = "frag_grenade_mp";
 
     impl Cod4Match {
-        /// A death no other player dealt, by `means`: a `MOD_FALLING` one is
-        /// also a fall, spotted at `start` (the victim's last footing), else
-        /// where it `died`.
+        /// A `MOD_FALLING` death is also a fall, spotted at `start` (the victim's last footing),
+        /// else where it `died`.
         fn suicide(&mut self, means: &str, start: Option<[f32; 3]>, died: Option<[f32; 3]>) {
             self.suicides += 1;
             *self.suicide_means.entry(means.to_string()).or_default() += 1;
@@ -7127,9 +6629,8 @@ mod cod4 {
         }
     }
 
-    /// A round's winner off the team scores, [axis, allies], when it ended
-    /// against those it started on: the side whose score rose more
-    /// (`sd_endGame` adds the round's 1), `draw` when neither rose more.
+    /// The side whose score rose more over the round (`sd_endGame` adds its 1), [axis, allies];
+    /// `draw` when neither rose more.
     pub(super) fn round_winner(base: [i32; 2], end: [i32; 2]) -> &'static str {
         let [axis, allies] = [end[0] - base[0], end[1] - base[1]];
         match axis.cmp(&allies) {
@@ -7139,10 +6640,8 @@ mod cod4 {
         }
     }
 
-    /// What changed between two ticks' objective states, counted into
-    /// `actions`: a bomb taken (`pickup`), planted, defused or blown up
-    /// (`explode`, the bomb's timer run out), a zone taken by a team
-    /// (`capture`).
+    /// What changed between two ticks' objective states, counted into `actions`: a bomb taken
+    /// (`pickup`), planted, defused or blown up (`explode`), a zone taken by a team (`capture`).
     fn objective_actions(
         was: Option<&Cod4Objectives>,
         now: Option<&Cod4Objectives>,
@@ -7247,7 +6746,7 @@ mod cod4 {
             }
         }
         let mut last_obj = None;
-        // `STALLS=1`: every 20th tick of a stalled sample to stderr.
+        // Every 20th tick of a stalled sample goes to stderr.
         let stall_log = crate::knob("STALLS").as_deref() == Ok("1");
         let mut m = Cod4Match {
             map: map.to_string(),
@@ -7262,8 +6761,6 @@ mod cod4 {
         install_trace("cod4", map, gametype, seed);
         let arms = crate::MatchArms::read(|k| crate::knob(k).ok());
         let mut dump = super::net_dump("cod4", map, gametype, seed);
-        // `SPIKE_MS=<ms>`: each tick past it to stderr with its phases
-        // (`vcod_server::tick_profile`).
         let spike_ms: Option<f32> = crate::knob("SPIKE_MS").ok().and_then(|v| v.parse().ok());
         if spike_ms.is_some() {
             vcod_server::tick_profile::enable();
@@ -7276,15 +6773,13 @@ mod cod4 {
         let mut trail: HashMap<usize, VecDeque<[f32; 3]>> = HashMap::new();
         let mut last: HashMap<usize, ([f32; 3], u32, i32)> = HashMap::new();
         let mut mantling: HashMap<usize, bool> = HashMap::new();
-        // Each live bot's last origin on the ground or a ladder: a lethal
-        // fall's start.
+        // Last origin on the ground or a ladder: where a lethal fall began.
         let mut grounded: HashMap<usize, [f32; 3]> = HashMap::new();
         // The level under way: how it began, its first tick, its playing
         // bot-ticks and kills, whether its match ended.
         let mut lv = ("start", 0usize, 0u64, 0u32, None::<usize>);
-        // The team scores the level under way started on (`game[]` carries
-        // them over a round's `fast_restart`), and those it showed once it
-        // reached `postgame`.
+        // The team scores the level under way started on (`game[]` carries them over a
+        // `fast_restart`), and those it showed at `postgame`.
         let mut round_base = [0i32; 2];
         let mut round_end: Option<[i32; 2]> = None;
         // `sd`: the round's attackers, read with its end.
@@ -7324,14 +6819,6 @@ mod cod4 {
         };
         for tick in 0..ticks {
             now += Duration::from_millis(TICK_MS);
-            // `TACTICS=0` (or `none`): every bot guards from the first spot in reach
-            // (`Bot::tactics`); `CONVERGE=0`: no S&D defender leaves its
-            // site for one under attack (`Bot::converge`); `LANES=0`: every
-            // bot walks straight to its objective (`Bot::lanes`); `FAR=0`,
-            // `CUES=0`, `TRAVEL=0` turn off the far, cues and travel rules,
-            // `CARRY=0` the carry rule; `ESCORT=1`, `ROUTE=1`, `HOLD=1`,
-            // `SPRINT=1` turn on the escort rules, `WATCH=1`, `CLOSE=1`,
-            // `NEAROUT=1` the watch rules, off by default.
             if let Some(b) = sv.bots_mut() {
                 let off = |k: &str| matches!(crate::knob(k).as_deref(), Ok("0" | "none"));
                 let arms = [
@@ -7368,8 +6855,6 @@ mod cod4 {
                     bot.ctf_near = tried[5];
                 }
             }
-            // `POSTS=`: the cover deal, on unless set; an arm as on CoD1,
-            // read per bot off its team (in `dm` its slot).
             if let (Ok(v), Some(b)) = (crate::knob("POSTS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -7381,7 +6866,6 @@ mod cod4 {
                     bot.posts = arm.on(side, seed);
                 }
             }
-            // `PATROL=`: patrol, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("PATROL"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -7393,7 +6877,6 @@ mod cod4 {
                     bot.patrol = arm.on(side, seed);
                 }
             }
-            // `DUCK=`: the near-miss reaction, on unless set; an arm as `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("DUCK"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -7405,8 +6888,6 @@ mod cod4 {
                     bot.duck = arm.on(side, seed);
                 }
             }
-            // `STEPS=`: the heard step's look, on unless set; an arm as
-            // `POSTS=`.
             if let (Ok(v), Some(b)) = (crate::knob("STEPS"), sv.bots_mut()) {
                 let arm = match v.as_str() {
                     "1" => crate::Arm::All,
@@ -7418,9 +6899,6 @@ mod cod4 {
                     bot.steps = arm.on(side, seed);
                 }
             }
-            // `EYES=`, `FOLLOW=`, `RETAKE=`, `PLANT=`, `PUSH=`, `QUIET=`,
-            // `ROAM=`, `DOMTAKE=` and `BASTAKE=`, set only when given; arms
-            // as `POSTS=`.
             if let Some(b) = sv.bots_mut() {
                 arms.apply(b.bots_mut().iter_mut(), gametype == "dm", seed);
             }
@@ -7502,11 +6980,6 @@ mod cod4 {
                 sd.defused();
             }
             last_obj = obj;
-            // Per bot: holding still on purpose (a fight, cover, a retreat,
-            // its objective, as CoD2's), and the team it asked for (the
-            // `K;` lines leave the teams empty, `_globallogic.gsc`).
-            // Per bot: its objective's point, the share of its ways in that see it, on
-            // a cover spot (`ObjSpread`).
             let escorts = sv.bots_mut().map(|g| g.ctf_escorts()).unwrap_or_default();
             let objinfo: HashMap<usize, super::ObjInfo> = sv
                 .bots_mut()
@@ -7527,6 +7000,8 @@ mod cod4 {
                         .collect()
                 })
                 .unwrap_or_default();
+            // Per bot: holding still on purpose, and the team it asked for: the `K;` lines leave
+            // the teams empty (`_globallogic.gsc`).
             let state: HashMap<usize, (bool, String, bool, bool)> = sv
                 .bots_mut()
                 .map(|b| {
@@ -7883,9 +7358,8 @@ mod cod4 {
 
     #[cfg(test)]
     mod tests {
-        /// A `MOD_FALLING` death counts as a suicide and a fall, spotted at
-        /// the last footing or else where the body lies; any other means
-        /// is a suicide alone. Each is tallied by its means.
+        /// Any other means is a suicide alone. Spotted at the last footing, or else where the body
+        /// lies.
         #[test]
         fn a_cod4_fall_counts_as_a_fall_with_its_spot() {
             let mut m = super::Cod4Match::default();
@@ -7916,9 +7390,8 @@ mod tests {
         parse_args(args.iter().map(|s| s.to_string()))
     }
 
-    /// A turn over 30 degrees of yaw or 20 of pitch in a live tick is a
-    /// snap, across the wrap too; a respawn or a teleport starts afresh, and a low look
-    /// counts only with no target and off a ladder.
+    /// Over 30 degrees of yaw or 20 of pitch, across the wrap too; a respawn or a teleport starts
+    /// afresh, and a low look counts only with no target and off a ladder.
     #[test]
     fn snaps_count_a_30_degree_tick() {
         let mut v = super::View::default();
@@ -8043,11 +7516,7 @@ mod tests {
         assert_eq!(round_winner([0, 0], [40, 40]), "draw", "a tied war");
     }
 
-    /// `STEPS=`, `EYES=`, `FOLLOW=` and `QUIET=` are on unless set (a new
-    /// brain hears steps, spots by angle, size and motion, follows and walks
-    /// in quietly). Given, CoD2's and CoD4's
-    /// bots take `EYES=` and `FOLLOW=` by side: `alt` takes axis on an odd
-    /// seed, and an even slot is allies' in `dm`.
+    /// `alt` takes axis on an odd seed, and an even slot is allies' in `dm`.
     #[test]
     fn steps_eyes_and_follow_turn_their_arms_on() {
         use super::{ARMS, Arm, FEATURES, KNOBS, MatchArms};
@@ -8104,10 +7573,8 @@ mod tests {
         assert_eq!(follows(&b), [false; 2]);
     }
 
-    /// CoD2's and CoD4's `sight` keys equal CoD1's arm keys (`Opts::arm`
-    /// over its arms read as `Arm::parse` reads them) with `STEPS=`, `EYES=` or
-    /// both one-sided, and with another arm one-sided beside them; with
-    /// none one-sided they are the team.
+    /// With `STEPS=`, `EYES=` or both one-sided and another arm beside them; with none one-sided
+    /// they are the team.
     #[test]
     fn every_engine_keys_sight_lines_alike() {
         use super::{ARMS, Arm, FEATURES, MatchArms, arm_key, arm_side};
@@ -8141,7 +7608,6 @@ mod tests {
         let keys = MatchArms::read(|k| (k == "STEPS").then(|| "all".into()));
         assert_eq!(keys.key(1, "axis", false, 1), "axis");
         assert_eq!(keys.key(1, "x", true, 1), "dm");
-        // The strings the alt runs read.
         let alt = MatchArms::read(|k| ["STEPS", "EYES"].contains(&k).then(|| "alt".into()));
         assert_eq!(alt.key(1, "axis", false, 1), "steps+eyes");
         assert_eq!(alt.key(2, "allies", false, 1), "control");
@@ -8892,10 +8358,8 @@ mod sd_roles {
         assert_eq!(run([400.0, 0.0, 0.0], true, false), None, "SIGHTS=0");
     }
 
-    /// The S&D arms parse as arms. `RETAKE=`, `PLANT=` and `PUSH=` are on
-    /// unless set (a new brain retakes, covers a plant and pushes), as is
-    /// `QUIET=`; `none` turns an on arm off on CoD2 and CoD4, and a
-    /// `PUSH=` part's `0` its part with `PUSH=` unset.
+    /// `none` turns an on arm off on CoD2 and CoD4, and a `PUSH=` part's `0` its part with `PUSH=`
+    /// unset.
     #[test]
     fn the_sd_arms_parse_and_take_their_defaults() {
         use super::{ARMS, FEATURES, KNOBS, MatchArms, parse_args};
@@ -8936,7 +8400,6 @@ mod sd_roles {
         assert_eq!(flags(&b[&1]), (false, false, false, true));
     }
 
-    /// A planted round whose deal found no bomb-line post counts once.
     #[test]
     fn no_bomb_line_counts_once_a_planted_round() {
         let mut r = SdRoles::new(false);
@@ -9485,8 +8948,7 @@ mod respawn {
         assert_eq!(r.deaths, [3, 1]);
     }
 
-    /// The plan's arms parse as any arm; `DOMTAKE=`, `ROAM=` and `BASTAKE=`
-    /// are on unless set to `none`.
+    /// `DOMTAKE=`, `ROAM=` and `BASTAKE=` are on unless set to `none`.
     #[test]
     fn the_new_arms_parse_and_take_their_defaults() {
         use super::{ARMS, FEATURES, KNOBS, parse_args};
@@ -9506,8 +8968,6 @@ mod respawn {
         assert_eq!(arms.key(1, "allies", false, 1), "control");
         let arms = super::MatchArms::read(|k| (k == "DOMTAKE").then(|| "all".into()));
         assert_eq!(arms.key(1, "axis", false, 1), "axis");
-        // `DOMTAKE=`, `ROAM=` and `BASTAKE=` on unless set; `none` turns
-        // each off.
         use vcod_server::bots::Bot;
         let mut b = std::collections::BTreeMap::from([(1, Bot::new("axis", true, 1))]);
         assert!(
@@ -9641,9 +9101,8 @@ mod respawn {
             takers: vec![3],
             ..Default::default()
         };
-        // Axis slot 1 picks the bomb up on the second tick with slot 3 its
-        // escort beside him, walks on with the escort fallen behind, and
-        // plants on the fourth; allied slot 2 stands by the carrier.
+        // Axis slot 1 picks the bomb up on the second tick with slot 3 beside him, walks on with
+        // slot 3 fallen behind, and plants on the fourth; allied slot 2 stands by him.
         for (s, escort_x, probe) in [
             (sab(None, None), 300.0, None),
             (sab(Some(1), None), 300.0, Some(&escort)),

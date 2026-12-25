@@ -4,13 +4,8 @@
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
-/// A live frag 240 units off our side through a joined client
-/// (cod4-hud.md 19): its blast leaves us under `pulseStart`, so the
-/// `low health` menu's overlay pulses in over the whole screen, and a
-/// `hit_direction` icon takes the blast's yaw, drawn on the frag's side
-/// of the centre for its 2 s and gone after. The stock
-/// `shellshockOnDamage` shocks us with `frag_grenade_mp` for 0.5 s, a
-/// blurred screen blend, under which 1.7 draws no icon (0x42c6f3).
+/// A frag 240 units off (cod4-hud.md 19). `shellshockOnDamage` shocks us for 0.5 s, a blurred
+/// screen blend, under which 1.7 draws no icon (0x42c6f3).
 #[test]
 fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
     let sets = [
@@ -32,10 +27,8 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                 clk_sleep(Duration::from_millis(16));
                 now
             };
-            // Past the stock spawn protection: a grenade within 250 of
-            // the spawn point hurts nobody for 3.5 s from the spawn
-            // (`Callback_PlayerDamage`, `lastSpawnTime + 3500`), and the
-            // spawn's snapshot is no earlier than `lastSpawnTime`.
+            // Past the stock spawn protection: a grenade near the spawn point hurts nobody for 3.5
+            // s (`Callback_PlayerDamage`, `lastSpawnTime + 3500`).
             let spawned_at = s.client().snapshots.last().unwrap().server_time;
             let level = |s: &Cod4Session| {
                 s.client()
@@ -47,10 +40,8 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             while since(t0) < end || level(s) < (spawned_at + 3600).raw() {
                 frame(&mut hud, s);
             }
-            // The frag 240 units off along the first yaw with open,
-            // level floor that far (the spawn's own surroundings decide no
-            // more whether the blast reaches us), and the view a quarter
-            // turn right of it, so the blast comes from the left.
+            // The first yaw with open, level floor for 240 units; the view turns a quarter right of
+            // it, so the blast comes from the left.
             let f = |n: &str| ps_f32(&s.client().snapshots.last().unwrap().ps, n);
             let feet = Vec3::new(f("origin[0]"), f("origin[1]"), f("origin[2]"));
             let clip = &s.world().unwrap().clip;
@@ -74,8 +65,8 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             tx.send(Ctl::DropFrag(at, 50)).unwrap();
             let (mut alpha, mut overlay, mut health) = (0.0f32, false, 100);
             let (mut icons, mut gone) = (Vec::new(), false);
-            // A frame with a live slot under the shock's blend, and whether
-            // any such frame drew an icon, or left the menus' `flashbanged()` 0.
+            // Whether a frame with a live slot under the shock's blend came, and whether one drew
+            // an icon or left the menus' `flashbanged()` 0.
             let mut shocked = (false, false, false);
             // The view's damage kick (cod4-client-view.md 14): its peak
             // and its last value.
@@ -147,17 +138,13 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
         panic!("icons {icons:?}");
     };
     assert_eq!(n, 1);
-    // The frag lay at yaw `side` from us, so the blast came along the
-    // opposite way (`damageYaw` is the push's way), 10 degrees of
-    // jitter either way.
+    // `damageYaw` is the push's way, 10 degrees of jitter either way.
     let off = (yaw - (side + 180.0)).rem_euclid(360.0);
     assert!(
         off.min(360.0 - off) <= 10.0,
         "icon yaw {yaw}, frag at {side}"
     );
-    // Facing a quarter turn right of it, the icon turns from below
-    // the centre to its left,
-    // the frag's side, `cg_hudDamageIconOffset` 128 grid units out.
+    // The icon sits on the frag's side, `cg_hudDamageIconOffset` 128 grid units out.
     let xs = verts.map(|v| v[0]);
     assert!(
         xs.iter().all(|&x| x < 640.0 - 128.0 * 2.0 + 30.0),
@@ -166,11 +153,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
     assert!(gone, "the icon outlived its 2 s");
 }
 
-/// The stock first-spawn splash on vcod-server's `war`
-/// (`_hud_message.gsc`'s `notifyTitle`, `glowColor` (0.3, 0.6, 0.3),
-/// `glowAlpha` 1) draws with its glow: four additive quads a glyph in
-/// the glow's colour times 0.1 (cod4-hud.md 22). Once the compass
-/// shows, its tickertape slides with the view: facing south its S runs 0.25 to
+/// `_hud_message.gsc`'s `notifyTitle` (cod4-hud.md 22). Facing south the tape's S runs 0.25 to
 /// 0.75, and an eighth of a turn left moves it an eighth down.
 #[test]
 fn cod4_live_splash_glows_and_the_ticker_turns() {
@@ -186,10 +169,8 @@ fn cod4_live_splash_glows_and_the_ticker_turns() {
             hud.load(&install.root().join("main"), "mp_crash");
             let shell = crate::console::shell::Shell::new();
             let size = (1280.0, 960.0);
-            // The glowing text's colour and when its first letter is out
-            // (`fx_birth_time` plus a letter's time): the newest snapshot
-            // runs ahead of the drawn time, so the elem may be seen a
-            // frame or more before its typewriter shows a letter.
+            // The newest snapshot runs ahead of the drawn time, so the elem may be seen before its
+            // typewriter (`fx_birth_time`) shows a letter.
             let (mut glow, mut quads) = (None::<([u8; 4], i32)>, Vec::new());
             let end = since(t0) + Duration::from_millis(6000);
             while since(t0) < end && quads.is_empty() {
@@ -264,9 +245,7 @@ fn cod4_live_splash_glows_and_the_ticker_turns() {
             assert!((got - g * 0.1).abs() < 1e-6, "{:?}", q.rgba);
         }
     }
-    // One span each; the left edge's S is the centre less 0.25, the
-    // centre `-(yaw - north) / 360`: 0.5 facing south, 0.375 an eighth
-    // left of it.
+    // The left edge's S is the centre less 0.25, the centre `-(yaw - north) / 360`.
     let (&[a], &[b]) = (&at0[..], &at90[..]) else {
         panic!("tape {at0:?} {at90:?}");
     };
@@ -276,12 +255,7 @@ fn cod4_live_splash_glows_and_the_ticker_turns() {
     );
 }
 
-/// [`live_war_pair`]: the stock
-/// `_hardpoints::giveHardpointItem("radar_mp")` puts the UAV on action
-/// slot 4 and the `dpad` menu draws its icon; the slot's key selects
-/// it, the stock `hardpointItemWaiter` calls the UAV in
-/// (`setTeamRadar`, `ps.radarEnabled`), the sweep's line crosses the
-/// compass and the compass draws the enemy's ping (cod4-hud.md 15).
+/// The stock `giveHardpointItem("radar_mp")` and `hardpointItemWaiter` (cod4-hud.md 15).
 #[test]
 fn cod4_live_uav_hardpoint_shows_on_the_dpad_and_pings_the_enemy() {
     #[derive(Default)]
@@ -373,11 +347,7 @@ fn cod4_live_uav_hardpoint_shows_on_the_dpad_and_pings_the_enemy() {
     );
 }
 
-/// Two clients on vcod-server's war, both on allies: the teammate's
-/// stock `pingPlayer` (the quick messages' call) sets his `eFlags`
-/// 0x400000 for 3 s and our compass flashes `objective_friendly_chat`
-/// over his arrow; then he dies, his body leaves our snapshots and our
-/// compass keeps his arrow where he fell for 1.5 s
+/// The stock `pingPlayer` sets `eFlags` 0x400000 for 3 s; a fallen friend's arrow stays 1.5 s
 /// (`iw3mp.exe` 0x429880, cod4-hud.md 15.9).
 #[test]
 fn cod4_live_compass_flashes_a_pinged_friend_and_keeps_him_when_he_falls() {
@@ -469,12 +439,8 @@ fn cod4_live_compass_flashes_a_pinged_friend_and_keeps_him_when_he_falls() {
     );
 }
 
-/// [`live_war_pair`]: the enemy kills us through the stock damage
-/// callback (`gsc/killcam`), and war's `giveTeamScore` sends `G 10`.
-/// The bar menus' `team( score )` reads it at once, with no `score`
-/// reply: `cg.teamScores` takes `G` and `H` as well as `b`. Read off
-/// `b` alone, the top `scorebar` said "Tied 0 - 0" through a match
-/// until Tab asked for the board (cod4-hud.md 23).
+/// War's `giveTeamScore` sends `G 10`, with no `score` reply: `cg.teamScores` takes `G` and `H` as
+/// well as `b` (cod4-hud.md 23).
 #[test]
 fn cod4_live_a_kill_moves_the_team_scores_without_the_board() {
     static GSC: vcod_common::manifest::ManifestPath =
@@ -504,11 +470,7 @@ fn cod4_live_a_kill_moves_the_team_scores_without_the_board() {
     assert!(bars.iter().any(|t| t.trim() == "10"), "{bars:?}");
 }
 
-/// [`live_war_pair`] with both on allies: the teammate dies
-/// (`suicide`), and the stock `_deathicons::addDeathIcon` raises a
-/// `headicon_dead` waypoint at the clone's `origin` plus 54, which we
-/// draw over his corpse once turned to it. A corpse whose `origin` read `(0, 0, 0)` put
-/// it in the middle of the map on every death (cod4-hud.md 16.4).
+/// The stock `addDeathIcon` puts the waypoint at the clone's `origin` plus 54 (cod4-hud.md 16.4).
 #[test]
 fn cod4_live_a_teammates_death_icon_sits_over_his_corpse() {
     static GSC: vcod_common::manifest::ManifestPath =
@@ -592,12 +554,7 @@ fn cod4_live_a_teammates_death_icon_sits_over_his_corpse() {
     assert!(drawn, "the icon at {icon} is not drawn as a world sprite");
 }
 
-/// [`live_war_pair`]: the enemy fires one M16 round; our session's
-/// events play through a headless mixer as the client plays them
-/// (`cod4_client::play_event_cues`), and the shot's
-/// `compassping_enemyfiring` holds full alpha for the fire sound's
-/// length before its 2 s fade, where a 0 ms hold fades at once
-/// (`CG_CompassAddWeaponPingInfo`, cod4-hud.md 15.9).
+/// `CG_CompassAddWeaponPingInfo` (cod4-hud.md 15.9): a 0 ms hold would fade at once.
 #[test]
 fn cod4_live_enemy_shot_ping_holds_for_its_fire_sound() {
     use crate::audio::{AudioOpts, AudioSystem};
@@ -708,13 +665,7 @@ fn cod4_live_enemy_shot_ping_holds_for_its_fire_sound() {
     assert!((150..5000).contains(&held), "held {held} ms");
 }
 
-/// [`live_war_pair`]: the enemy fires his M16 (unsilenced) with no UAV
-/// up and our compass flashes `compassping_enemyfiring` where he
-/// stands, never the sweep's ping; then he calls in the stock
-/// helicopter (`triggerHardpoint("helicopter_mp")`) and our compass
-/// draws the enemy's `compass_objpoint_helicopter_busy`
-/// (`CG_CompassAddWeaponPingInfo` and the vehicles' draw,
-/// cod4-hud.md 15.7).
+/// cod4-hud.md 15.7. No UAV is up, so the sweep's ping must not show.
 #[test]
 fn cod4_live_compass_flashes_the_enemys_shots_and_draws_his_helicopter() {
     use crate::play::input::Action;
@@ -778,24 +729,15 @@ fn cod4_live_compass_flashes_the_enemys_shots_and_draws_his_helicopter() {
     let (firing, swept, heli, flash) = out.expect("no helicopter on the compass in 120 s");
     println!("firing {firing:?} sweep pings {swept} helicopter {heli} flash {flash:?}");
     assert!(firing.is_some(), "no shot flashed on the compass");
-    // The enemies' draw shows the radar ping too at
-    // `1 - cg.time / 4000` with no sweep yet: only in a level's
-    // first 4 s.
+    // With no sweep yet the enemies' draw shows the radar ping at `1 - cg.time / 4000`.
     assert!(swept < 10, "{swept} sweep pings with no UAV up");
     if let Some(flash) = flash {
         assert!((heli / flash - 40.0 / 18.75).abs() < 0.01, "{heli} {flash}");
     }
 }
 
-/// Two clients on vcod-server's war: us on allies with the stock
-/// `offline_class2_mp` (Bomb Squad, UAV Jammer, Dead Silence:
-/// `mp/offline_classTable.csv`), an enemy on axis with Assault, both
-/// walking. Our steps play the quiet `qstep_*_plr_*` set and the
-/// enemy's own the plain one, each off the client state's perks; the
-/// stock `_weapons::claymoreDetectionTrigger("axis")` laid where we
-/// stand makes the stock `showHeadIcon` raise our `waypoint_bombsquad`
-/// waypoint, which draws in the world ahead once we back off
-/// (cod4-hud.md 16, cod4-sound.md 4).
+/// Us with the stock `offline_class2_mp` (Bomb Squad, UAV Jammer, Dead Silence); the stock
+/// `claymoreDetectionTrigger("axis")` laid where we stand (cod4-hud.md 16, cod4-sound.md 4).
 #[test]
 fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
     use crate::play::input::Action;
@@ -826,9 +768,8 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
     let root = install.root().to_path_buf();
     let clock = sim::Clock::new();
     let client = sim::spawn(&clock, move || {
-        // The sounds and the HUD before the level's clock runs: a
-        // loaded machine takes long enough over them to spawn us past
-        // the grace period, where the class change waits a respawn.
+        // Loaded before the level's clock runs: on a slow machine it would spawn us past the grace
+        // period, where the class change waits a respawn.
         let ((mut sounds, _), _) = crate::cod4_fly::load_av(&root, "mp_crash").unwrap();
         let mut hud = crate::cod4_hud::Cod4Hud::default();
         hud.load(&main, "mp_crash");
@@ -884,11 +825,8 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
             if up {
                 up_at.get_or_insert(level);
             }
-            // The class menu's response for the offline class, inside
-            // the grace period: `menuClass` gives the loadout at once.
-            // Not before the spawn's Assault icons drew (or a second
-            // of the server's clock went by without them): a loaded
-            // machine can spawn us past the prematch, unfrozen at once.
+            // Inside the grace period `menuClass` gives the loadout at once. Not before the spawn's
+            // Assault icons drew, or a second went by without them.
             let icons_seen = shown == [true; 2] || up_at.is_some_and(|t| level > t + 1000);
             if up && !chose && icons_seen {
                 chose = true;
@@ -1006,14 +944,8 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
     );
 }
 
-/// vcod-server's `war` with twenty bots and us on allies, the board
-/// held: past one screen of rows it opens at the top with the column
-/// headers on the first banner's line and the scroll bar's down
-/// arrow, a wheel notch moves it `cg_scoreboardScrollStep` lines down
-/// (headers on their own line, the up arrow) and a notch up brings it
-/// back (`CG_DrawScoreboard_ScoresList`, `Scoreboard_HandleInput`,
-/// cod4-hud.md 7.1). `cg_scoreboardPingGraph 1` typed at the console
-/// adds each row's bars.
+/// Twenty bots, past one screen of rows (`CG_DrawScoreboard_ScoresList`, `Scoreboard_HandleInput`,
+/// cod4-hud.md 7.1).
 #[test]
 fn cod4_live_a_long_board_scrolls_by_the_wheel() {
     use crate::cod4_scoreboard::Piece;
@@ -1086,8 +1018,7 @@ fn cod4_live_a_long_board_scrolls_by_the_wheel() {
             let down = board(&hud, &s, &shell);
             assert!(hud.scoreboard_key("MWHEELUP", 3));
             let up = board(&hud, &s, &shell);
-            // Typed bare, as on 1.7, where the cgame registers it: an
-            // unregistered name went to the server as a command.
+            // Typed bare: an unregistered name would go to the server as a command.
             let typed = shell.execute("cg_scoreboardPingGraph 1");
             assert!(
                 !typed

@@ -1,11 +1,5 @@
-//! The hardpoint vehicles as the cgame draws them, and the tags of any
-//! drawn model an effect is bolted to (cod4-client-view.md 11).
-//!
-//! A helicopter (`ET_HELICOPTER`) is posed from its rotor clip and its
-//! body and gun controllers, puts its damage stage's smoke on its engines
-//! and its rotor wash on the ground under it (`CG_VehProcessEntity`).
-//! A jet (`ET_PLANE`) and every other model draw in their bind pose; an
-//! `EV_PLAY_FX_ON_TAG` on any of them rides the named tag.
+//! The hardpoint vehicles as the cgame draws them (`CG_VehProcessEntity`, cod4-client-view.md 11),
+//! the mounted guns, and the tags of any drawn model an effect is bolted to.
 
 use glam::{Mat4, Quat, Vec3};
 use std::collections::{HashMap, HashSet};
@@ -18,20 +12,17 @@ use vcod_common::xanim::XAnim;
 use crate::fx::sim::{SpawnAt, TagBolt, TagPose};
 use crate::play::cod4::VehicleView;
 
-/// A model tag's fx bolt slot is this plus the bone's index in its model
-/// (`cod4_fx::slot` keeps the weapons' below it).
+/// A model tag's fx bolt slot is this plus the bone's index; the weapons' slots stay below it
+/// (`cod4_fx::slot`).
 pub const TAG_SLOT_BASE: i32 = 16;
 
-/// The rotor clip's goal weight, blend time and rate, set once on the
-/// helicopter's anim tree (`CG_PreProcess_GetDObj`, iw3mp.exe 0x435288:
-/// `eType` 12, then 1.0, 0.2 at 0x70b198 and 1.5 at 0x70b4e0).
+/// The rotor clip's goal weight, blend time and rate (`CG_PreProcess_GetDObj`, iw3mp.exe 0x435288;
+/// 0.2 at 0x70b198, 1.5 at 0x70b4e0).
 const ROTOR_BLEND_S: f32 = 0.2;
 const ROTOR_RATE: f32 = 1.5;
 
-/// The damage stages' smoke (the vehicle effects step, iw3mp.exe 0x44f72d): stage
-/// 0 fire and 1 black smoke on `tag_engine_left`, 2 white smoke on
-/// `tag_engine_right`, 3 none; the names `CG_RegisterGraphics` registers
-/// at 0x43f0ae..0x43f0f8.
+/// The damage stages' smoke and its tag (iw3mp.exe 0x44f72d; the names registered at
+/// 0x43f0ae..0x43f0f8): 0 fire, 1 black, 2 white, 3 none.
 fn stage_smoke(stage: u32) -> Option<(&'static str, &'static str)> {
     Some(match stage {
         0 => ("fire/fire_smoke_trail_L", "tag_engine_left"),
@@ -65,32 +56,28 @@ struct Rig {
 /// (the float at 0x6b72dc, pushed at iw3mp.exe 0x432dc8).
 const GUN_BLEND_MS: i32 = 100;
 
-/// What a gun's pose takes from its weapon: its idle and fire clips, the
-/// one it should play and the render time.
+/// The gun's idle and fire clips, the one it should play and the render time.
 pub(crate) struct GunAnims<'a> {
     pub clips: &'a [Arc<XAnim>; 2],
     pub goal: usize,
     pub render_ms: i32,
 }
 
-/// One drawn model this frame: where it stands and its bones' poses in
-/// its own space.
+/// Where a drawn model stands and its bones' poses in its own space.
 struct Placed {
     model: String,
     transform: Mat4,
     worlds: Vec<(Vec3, Quat)>,
 }
 
-/// A helicopter's effect clocks (`vehicleEffects`' `nextDustFx` and
-/// `nextSmokeFx`), in ms on the fx clock.
+/// `nextDustFx` and `nextSmokeFx`, ms on the fx clock.
 #[derive(Default)]
 struct HeliClock {
     dust: f64,
     smoke: f64,
 }
 
-/// One of the cgame's own effects: the name, where, and the tag it
-/// rides.
+/// The effect's name, where, and the tag it rides.
 pub(crate) type VehicleFx = (&'static str, SpawnAt, Option<TagBolt>);
 
 #[derive(Default)]
@@ -104,9 +91,8 @@ pub(crate) struct Cod4Vehicles {
     /// Helicopters drawn this frame: number, origin, damage stage.
     helis: Vec<(u32, Vec3, u32)>,
     clocks: HashMap<u32, HeliClock>,
-    /// Each gun's anim (`CG_mg42_PreControllers`): 0 for the weapon's
-    /// idle (anim 1) or 1 for its fire (anim 2), blended over
-    /// [`GUN_BLEND_MS`].
+    /// 0 for the weapon's idle (anim 1) or 1 for its fire (anim 2), blended over [`GUN_BLEND_MS`]
+    /// (`CG_mg42_PreControllers`).
     pub(crate) guns: HashMap<u32, crate::turret::GunClock<usize>>,
     /// Tags an effect rides, posed while their entity draws.
     bolts: HashSet<TagBolt>,
@@ -132,11 +118,8 @@ impl Cod4Vehicles {
         self.helis.clear();
     }
 
-    /// Places entity `number`'s `model` at `transform` (origin and
-    /// angles) and returns its skin matrices when it is posed: a
-    /// helicopter's rotors turn from its first frame on `render_ms` and
-    /// its controllers take `vehicle`; anything else draws its bind pose
-    /// (`None`).
+    /// Returns the skin matrices of a helicopter, whose rotors turn from its first frame on
+    /// `render_ms` and whose controllers take `vehicle`; `None` for a model in its bind pose.
     pub(crate) fn place(
         &mut self,
         number: u32,
@@ -201,12 +184,9 @@ impl Cod4Vehicles {
         Some(skins)
     }
 
-    /// A mounted gun posed by its weapon's anim (`anims`, retail's
-    /// `CG_mg42_PreControllers`: the goal set at full weight over 0.1 s)
-    /// and then `turret_controller`:
-    /// `tag_aim` and `tag_aim_animated` turned by the barrel's pitch and
-    /// yaw, `tag_flash` by the third angle, each as a local tag; its tags
-    /// kept for the effects and the gunner's eye.
+    /// `CG_mg42_PreControllers`, then `turret_controller`: `tag_aim` and `tag_aim_animated` turn by
+    /// the barrel's pitch and yaw, `tag_flash` by the third angle. The gun's tags are kept for the
+    /// effects and the gunner's eye.
     pub(crate) fn place_turret(
         &mut self,
         number: u32,
@@ -264,8 +244,7 @@ impl Cod4Vehicles {
         Some(skins)
     }
 
-    /// The frame's placements done: a helicopter, a clock or a bolt whose
-    /// entity no longer draws is forgotten.
+    /// Forgets a helicopter, a clock or a bolt whose entity no longer draws.
     pub(crate) fn end(&mut self) {
         let placed = &self.placed;
         self.born.retain(|n, _| placed.contains_key(n));
@@ -282,8 +261,7 @@ impl Cod4Vehicles {
         })
     }
 
-    /// Entity `number`'s `tag` this frame, by name (case-blind, as the
-    /// engine's script strings are), as an fx bolt and its world pose.
+    /// Case-blind, as the engine's script strings are.
     pub(crate) fn tag(&self, number: u32, tag: &str) -> Option<(TagBolt, TagPose)> {
         let p = self.placed.get(&number)?;
         let rig = self.rigs.get(&p.model)?;
@@ -299,15 +277,13 @@ impl Cod4Vehicles {
         Some((bolt, pose_of(p, bone)))
     }
 
-    /// [`Self::tag`], kept posing for the effects on it while its entity
-    /// draws (`FX_PlayBoltedEffect`).
+    /// [`Self::tag`], kept posing while its entity draws (`FX_PlayBoltedEffect`).
     pub(crate) fn bolt(&mut self, number: u32, tag: &str) -> Option<(TagBolt, TagPose)> {
         let (b, pose) = self.tag(number, tag)?;
         self.bolts.insert(b);
         Some((b, pose))
     }
 
-    /// The bolted tags' poses this frame.
     pub(crate) fn tags(&self) -> HashMap<TagBolt, TagPose> {
         self.bolts
             .iter()
@@ -319,11 +295,9 @@ impl Cod4Vehicles {
             .collect()
     }
 
-    /// The vehicle effects step's helicopter arm (iw3mp.exe 0x44f568) at `now_ms`
-    /// on the fx clock: the wash where a trace 1200 down from the body
-    /// meets the clip map, again 50 to 150 ms later as it climbs from 350
-    /// to 1200 above it (1 s when it meets nothing), and the stage's
-    /// smoke on its engine tag every 50 ms.
+    /// iw3mp.exe 0x44f568, `now_ms` on the fx clock: the wash where a trace 1200 down meets the
+    /// clip map, again 50 to 150 ms later by height (1 s when it meets nothing), and the stage's
+    /// smoke every 50 ms.
     pub(crate) fn heli_fx(
         &mut self,
         now_ms: f64,
@@ -386,8 +360,7 @@ impl Cod4Vehicles {
         self.placed.iter().map(|(&n, p)| (n, p.model.as_str()))
     }
 
-    /// The entities drawn this frame and where, for the sounds riding
-    /// them.
+    /// For the sounds riding the entities.
     pub(crate) fn origins(&self) -> impl Iterator<Item = (u32, Vec3)> + '_ {
         self.placed
             .iter()
@@ -445,23 +418,19 @@ mod tests {
         smoke: usize,
         wash: usize,
         effects: HashSet<String>,
-        /// The entities' loop sounds the client asked the mixer for, and
-        /// the aliases the mixer held.
+        /// The loop sounds the client asked the mixer for, and the aliases the mixer held.
         loops: HashSet<String>,
         sounds: HashSet<String>,
-        /// The looping voices but the map's ambient the mixer still played
-        /// 25 s after the strike, the helicopter and the jets long gone.
+        /// The looping voices but the map's ambient the mixer still played 25 s after the strike.
         stuck: Vec<String>,
         errors: Vec<String>,
-        /// The most trail quads one frame drew while our launcher's grenade
-        /// flew.
+        /// The most trail quads one frame drew while our launcher's grenade flew.
         gl_trail_quads: usize,
         /// The crash debris's emissions (`fire/fire_smoke_trail_m`).
         emits: usize,
     }
 
-    /// The angle about the body's up between `main_rotor_jnt` and
-    /// `tag_body`, degrees.
+    /// About the body's up between `main_rotor_jnt` and `tag_body`, degrees.
     fn rotor_angle(v: &Cod4Vehicles, n: u32) -> Option<f32> {
         let (_, rotor) = v.tag(n, "main_rotor_jnt")?;
         let (_, body) = v.tag(n, "tag_body")?;
@@ -469,12 +438,8 @@ mod tests {
         Some(a.to_degrees())
     }
 
-    /// Retail 1.7's helicopter and planes (`play-1.7-hardpoint.txt`, a
-    /// probe gametype flying two planes and a helicopter, cod4-gsc.md
-    /// 3.2) replayed through the session: the helicopter draws the model
-    /// its `un2` names and the planes theirs, and posed through
-    /// [`Cod4Vehicles`] with the zones' rotor clip the helicopter's rotors
-    /// turn and its engine tags pose. Needs `COD4_DIR`.
+    /// `play-1.7-hardpoint.txt`: a probe gametype flies two planes and a helicopter (cod4-gsc.md
+    /// 3.2).
     #[test]
     fn retail_hardpoint_capture_draws_and_poses_the_vehicles() {
         use crate::play::cod4::Visual;
@@ -554,21 +519,8 @@ mod tests {
         assert!(ahead > 50.0 && up < 0.0 && along > 0.7, "{flash:?}");
     }
 
-    /// vcod-server's war on mp_crash with us joined on allies, played
-    /// through `Cod4Client::pump` as `main` runs a frame (the session's
-    /// map, models, clips, sounds and effects off `cod4_fly::load`, a
-    /// headless renderer, a silent mixer, the fx system). The stock
-    /// helicopter we call, cvar'd to fall apart on its own, draws its
-    /// model posed with turning rotors (an offscreen frame aimed at it
-    /// differs from one without the models; `VCOD_C4_SHOTS=<dir>` writes
-    /// both), asks for its loop sound, washes the ground under it, smokes
-    /// white, black and on fire through stages 2, 1 and 0, and its crash
-    /// plays the script's explosions, trails and sounds. Then the
-    /// airstrike's jets draw their model, their loops, the sonic boom, the
-    /// bombs' `playFxOnTag` and the impacts play, and 25 s on the mixer,
-    /// its loops kept as a device keeps them, plays no loop but the map's
-    /// ambient (the dying loop's secondary once rang forever). Needs `COD4_DIR` and an
-    /// adapter with BC textures (lavapipe will do).
+    /// The stock helicopter, set to fall apart on its own, then the airstrike.
+    /// `VCOD_C4_SHOTS=<dir>` writes the frames. Needs an adapter.
     #[test]
     fn cod4_live_hardpoints_draw_smoke_and_sound() {
         use vcod_server::cod4::{Cod4Config, Cod4Server};
@@ -590,9 +542,8 @@ mod tests {
         );
         sv.set_cvar("scr_game_playerwaittime", "1");
         sv.set_cvar("scr_game_matchstarttime", "1");
-        // The stock helicopter falls apart on its own: no armour, light
-        // smoke at once, heavy at 8 of 10, 5 more each second in heavy
-        // smoke (2.5 in light) until past 10 it crashes (`heli_health`).
+        // `heli_health`: no armour, light smoke at once, heavy at 8 of 10, 5 more each second in
+        // heavy smoke (2.5 in light) until past 10 it crashes.
         for (k, v) in [
             ("scr_heli_maxhealth", "10"),
             ("scr_heli_armor", "0"),
@@ -689,7 +640,6 @@ mod tests {
         );
     }
 
-    /// The client's half of [`cod4_live_hardpoints_draw_smoke_and_sound`];
     /// `None` without an adapter.
     fn play(
         root: &std::path::Path,
@@ -747,8 +697,7 @@ mod tests {
         // When the helicopter first drew, its rotor angle then, and when
         // the airstrike went to the server.
         let (mut heli_at, mut rotor0, mut struck) = (None, None, None);
-        // The launcher first: its grenade's `projTrailEffect` on its
-        // `tag_fx`; then the helicopter.
+        // The launcher first: its grenade's `projTrailEffect` on its `tag_fx`; then the helicopter.
         let (mut gl_weapon, mut gl_fired, mut heli_called) = (None::<u32>, None::<f64>, false);
         let trail_quads = |fx: &crate::fx::sim::FxSystem, time: f64| {
             fx.build_quads(Vec3::ZERO, Vec3::Y, Vec3::Z, time)
@@ -786,7 +735,7 @@ mod tests {
                 .iter()
                 .filter(|p| **p == emitted)
                 .count();
-            // `main`'s frame starts them after the step.
+            // The app's frame starts them after the step.
             fx.spawn_chained(&fs, time);
             if !heli_called {
                 let ps = c.session.client().snapshots.last().map(|s| s.ps.clone());

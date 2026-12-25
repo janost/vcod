@@ -23,10 +23,9 @@ const SHORT_PER_DEG: f32 = 65536.0 / 360.0;
 /// 1.5's 64 read their upper words 0; coduo-diff.md 12).
 const MAX_HELD: usize = 128;
 
-/// Degrees of view per mouse count, `CL_MouseMove` (CoDMP.exe 0x40b240;
-/// docs/research/cod11-console.md, section 5), and where the motion goes:
-/// `cl_freelook` 0 turns the vertical motion into `forwardmove` unless
-/// `+mlook` is held, `+strafe` the horizontal one into `rightmove`.
+/// `CL_MouseMove` (CoDMP.exe 0x40b240; docs/research/cod11-console.md, section 5): `cl_freelook` 0
+/// turns the vertical motion into `forwardmove` unless `+mlook` is held, `+strafe` the horizontal
+/// one into `rightmove`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MouseLook {
     pub sensitivity: f32,
@@ -59,9 +58,8 @@ impl Default for MouseLook {
     }
 }
 
-/// One frame's mouse motion as `CL_MouseMove` spends it: the turn in
-/// degrees `[pitch, yaw]` and the counts added to the cmd's `forwardmove`
-/// and `rightmove`.
+/// The turn in degrees `[pitch, yaw]` and the counts added to the cmd's `forwardmove` and
+/// `rightmove`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MouseMove {
     pub turn: [f32; 2],
@@ -70,9 +68,8 @@ pub struct MouseMove {
 }
 
 impl MouseLook {
-    /// The motion scaled by the rate: `(sensitivity + cl_mouseAccel *
-    /// |motion| / frame_msec) * zoom` on both axes (0x40b2ee..0x40b341), or
-    /// on a mounted gun 2.5 on yaw and 2 on pitch with no sensitivity.
+    /// `(sensitivity + cl_mouseAccel * |motion| / frame_msec) * zoom` on both axes
+    /// (0x40b2ee..0x40b341), or on a mounted gun 2.5 on yaw and 2 on pitch with no sensitivity.
     fn scaled(&self, dx: f32, dy: f32, zoom: f32, mounted: bool) -> (f32, f32) {
         if mounted {
             (dx * 2.5, dy * 2.0)
@@ -90,19 +87,16 @@ impl MouseLook {
         }
     }
 
-    /// `[pitch, yaw]` degrees for a motion of `(dx, dy)` counts: pitch
-    /// down-positive, yaw left-positive, as the view angles run. `zoom` is
+    /// `[pitch, yaw]`: pitch down-positive, yaw left-positive, as the view angles run. `zoom` is
     /// cgame's sensitivity scale, the view's fov over `cg_fov`.
     pub fn degrees(&self, dx: f32, dy: f32, zoom: f32, mounted: bool) -> [f32; 2] {
         let (mx, my) = self.scaled(dx, dy, zoom, mounted);
         [my * self.m_pitch, -mx * self.m_yaw]
     }
 
-    /// The whole of `CL_MouseMove`: `+strafe` (`strafe`) sends the
-    /// horizontal motion to `rightmove` through `m_side`, and without
-    /// `cl_freelook` or `+mlook` (`mlook`), or under `+strafe`, the
-    /// vertical motion goes off `forwardmove` through `m_forward`, each
-    /// truncated (`_ftol`, 0x538be0).
+    /// `CL_MouseMove`: under `strafe` the horizontal motion goes to `rightmove` through `m_side`,
+    /// and without `cl_freelook` or `mlook`, or under `strafe`, the vertical one to `forwardmove`
+    /// through `m_forward`, each truncated (`_ftol`, 0x538be0).
     pub fn moves(
         &self,
         dx: f32,
@@ -147,10 +141,8 @@ impl Default for AngleSpeeds {
     }
 }
 
-/// `CL_MouseEvent`'s two motion slots and `CL_MouseMove`'s read of them
-/// (CoDMP.exe 0x40b240): a frame takes its own slot, or with `m_filter`
-/// the mean of its slot and the last frame's, then flips to the other slot
-/// and clears it.
+/// `CL_MouseEvent`'s two motion slots (CoDMP.exe 0x40b240): a frame takes its own slot, or with
+/// `m_filter` the mean of its slot and the last frame's.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MouseAccum {
     dx: [f32; 2],
@@ -186,8 +178,7 @@ impl MouseAccum {
     }
 }
 
-/// A retail default bind. `Slot(n)` is a number key, `n` the weapon slot it
-/// requests.
+/// `Slot(n)` is a number key, `n` the weapon slot it requests.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
     Forward,
@@ -232,16 +223,13 @@ pub enum Action {
     /// `+strafe` (0x40a8c0): the mouse's horizontal motion strafes, and
     /// so do `+left` and `+right`.
     Strafe,
-    /// `+left`, `+right`, `+lookup` and `+lookdown` (0x40a7a0, 0x40a7c0,
-    /// 0x40a820, 0x40a840): turn the view at `cl_yawspeed` and
-    /// `cl_pitchspeed` ([`PlayInput::adjust_angles`]).
+    /// Turn the view at `cl_yawspeed` and `cl_pitchspeed` (0x40a7a0, 0x40a7c0, 0x40a820, 0x40a840;
+    /// [`PlayInput::adjust_angles`]).
     TurnLeft,
     TurnRight,
     LookUp,
     LookDown,
-    /// CoD2's own binds (`play::cod2_input`): `+frag`, `+smoke`,
-    /// `+binoculars`, `+holdbreath`, `+melee_breath`, `+usereload`, and the
-    /// impulses `toggleads` and `leaveads`. CoD1 ignores them.
+    /// CoD2's own binds (`play::cod2_input`); CoD1 ignores them.
     Frag,
     Smoke,
     Binoculars,
@@ -253,9 +241,8 @@ pub enum Action {
     /// CoD4's `+actionslot <n>` (1..=4): the playerstate's
     /// `actionSlotType[n - 1]` says what it does (`play::cod4_input`).
     UseSlot(usize),
-    /// CoD4's `+breath_sprint` (hold breath and sprint, one key) and
-    /// `+toggleads_throw` (the press flips the sight toggle, the hold is
-    /// the throw key); `play::cod4_input`.
+    /// CoD4's `+breath_sprint` (hold breath and sprint, one key) and `+toggleads_throw` (the press
+    /// flips the sight toggle, the hold is the throw key).
     BreathSprint,
     ToggleAdsThrow,
     /// CoD2's and CoD4's `+talk`: push to talk, which only voice chat
@@ -282,9 +269,8 @@ pub enum StancePress {
     Nothing,
 }
 
-/// The stance binds' presses, alike in CoD1 1.1, 1.5, UO, CoD2 and CoD4
-/// (docs/research/cod11-console.md 9). `held` is `+prone` or `+movedown`
-/// down, which stops every change to the kept stance; `+gostand` still
+/// The stance binds' presses, alike in every game (docs/research/cod11-console.md 9). `held` is
+/// `+prone` or `+movedown` down, which stops every change to the kept stance; `+gostand` still
 /// jumps standing.
 pub fn stance_press(action: Action, stance: Stance, held: bool) -> StancePress {
     use Stance::{Crouch, Prone, Stand};
@@ -312,8 +298,7 @@ pub fn stance_press(action: Action, stance: Stance, held: bool) -> StancePress {
     }
 }
 
-/// The stance a held `+prone` (first) or `+movedown` puts the cmd in, if
-/// either is down.
+/// `+prone` wins over `+movedown`.
 pub fn held_stance(down: &HashSet<Action>) -> Option<Stance> {
     if down.contains(&Action::HoldProne) {
         Some(Stance::Prone)
@@ -324,8 +309,7 @@ pub fn held_stance(down: &HashSet<Action>) -> Option<Stance> {
     }
 }
 
-/// The buttons a held stance, the jump and the sight toggle set, in one
-/// game's layout.
+/// One game's button layout.
 pub struct StanceBits<B> {
     /// `+prone` or `+movedown` held.
     pub held: B,
@@ -335,10 +319,7 @@ pub struct StanceBits<B> {
     pub ads: B,
 }
 
-/// The key state CoD2's and CoD4's inputs share (`play::cod2_input`,
-/// `play::cod4_input`): the held keys, `cl_stance`, the sight toggle, the
-/// selection and the offhand, and the spawn `S` the selection was last
-/// reset for. Each game keeps its bits and its extras.
+/// The key state CoD2's and CoD4's inputs share. `S` is the spawn the selection was last reset for.
 pub struct KeyState<S> {
     down: HashSet<Action>,
     pub stance: Stance,
@@ -349,7 +330,6 @@ pub struct KeyState<S> {
     jump_by: HashSet<Action>,
     /// `cg_weaponSelect`, the weapon every cmd asks for.
     pub selected: u8,
-    /// The equipped offhand.
     pub offhand: u8,
     spawn: Option<S>,
 }
@@ -369,13 +349,12 @@ impl<S> Default for KeyState<S> {
 }
 
 impl<S: Copy + PartialEq> KeyState<S> {
-    /// Whether `action`'s key is held.
     pub fn held(&self, action: Action) -> bool {
         self.down.contains(&action)
     }
 
-    /// A `+button` bind's edge: a fresh `+gostand` or `+moveup` press
-    /// steps the stance. Whether the key was already down.
+    /// A fresh `+gostand` or `+moveup` press steps the stance. Returns whether the key was already
+    /// down.
     pub fn key(&mut self, action: Action, pressed: bool) -> bool {
         let was = self.down.contains(&action);
         if pressed {
@@ -402,8 +381,7 @@ impl<S: Copy + PartialEq> KeyState<S> {
         }
     }
 
-    /// The stance and sight one-shots (`toggleads`, `leaveads`). False for
-    /// any other.
+    /// False for any other action.
     pub fn stance_or_sight(&mut self, action: Action) -> bool {
         match action {
             Action::Crouch
@@ -438,8 +416,8 @@ impl<S: Copy + PartialEq> KeyState<S> {
         }
     }
 
-    /// `CG_NextWeapon_f` / `CG_PrevWeapon_f` over `weapons`: the next or
-    /// previous after the selection, the first when it is none of them.
+    /// `CG_NextWeapon_f` / `CG_PrevWeapon_f` over `weapons`: the first when the selection is none
+    /// of them.
     pub fn cycle(&mut self, weapons: &[u8], forward: bool) {
         let n = weapons.len();
         if n == 0 {
@@ -453,10 +431,8 @@ impl<S: Copy + PartialEq> KeyState<S> {
         self.select(weapons[next]);
     }
 
-    /// `CG_Respawn` on a new `spawn`: the selection takes the spawn
-    /// `weapon` and `offhand`, the body stands and the sight drops. Else a
-    /// selection the playerstate no longer holds (`holds_selected`) falls
-    /// back to its weapon.
+    /// `CG_Respawn` on a new `spawn`; else a selection the playerstate no longer holds
+    /// (`holds_selected`) falls back to its weapon.
     pub fn respawn(&mut self, spawn: S, weapon: u8, offhand: u8, holds_selected: bool) {
         if self.spawn.replace(spawn) != Some(spawn) {
             self.selected = weapon;
@@ -478,7 +454,6 @@ impl<S: Copy + PartialEq> KeyState<S> {
         (self.selected, self.offhand)
     }
 
-    /// The bits of the keys `table` holds.
     pub fn held_bits<B: Copy + Default + std::ops::BitOrAssign>(&self, table: &[(Action, B)]) -> B {
         let mut b = B::default();
         for &(a, bits) in table {
@@ -489,9 +464,8 @@ impl<S: Copy + PartialEq> KeyState<S> {
         b
     }
 
-    /// The held stance (else `cl_stance`), the jump for a body of
-    /// `pm_type` (a noclip, UFO or spectator jumps on a held `+gostand` or
-    /// `+moveup`) and the sight toggle against `+speed_throw`, as `bits`.
+    /// The held stance (else `cl_stance`), the jump (a noclip, UFO or spectator `pm_type` jumps on
+    /// a held key) and the sight toggle against `+speed_throw`.
     pub fn stance_and_jump_bits<B: Copy + Default + std::ops::BitOrAssign>(
         &self,
         pm_type: i32,
@@ -530,30 +504,23 @@ impl<S: Copy + PartialEq> KeyState<S> {
     }
 }
 
-/// The bit of the newest playerstate a cmd and the weapon selection read:
-/// the weapon held, the eight weapon slots (`weaponslots[0]`/`weaponslots[4]`
-/// unpacked little-endian, the inverse of
-/// `vcod_common::pmove::weapon::pack_slots`), what is carried and loaded,
-/// and whose view and spawn it is. Not the stance: `cl_stance` never reads
-/// the playerstate's. The default (nothing held, no view) stands in before
-/// the first snapshot.
+/// What a cmd and the weapon selection read of the newest playerstate. Not the stance: `cl_stance`
+/// never reads the playerstate's. The default stands in before the first snapshot.
 #[derive(Clone, Default)]
 pub struct Held {
     pub weapon: u8,
     pub slots: [u8; 8],
-    /// `ps.weapons`: bit `n` while weapon `n` is carried, two words on 1.1
-    /// and 1.5 and four on UO, whose `BG_PlayerHasWeapon` (uo cgame
-    /// 0x30047370) tests bit `n & 31` of word `n >> 5` for up to 128.
+    /// `ps.weapons`: bit `n` while weapon `n` is carried, two words on 1.1 and 1.5 and four on UO
+    /// (`BG_PlayerHasWeapon`, uo cgame 0x30047370).
     pub owned: u128,
     /// Bit `n` while weapon `n` has a round in its clip or reserve,
     /// `ammo[ammoIndex] + ammoclip[clipIndex] != 0` (cgame 0x300381b0).
     pub loaded: u128,
-    /// Configstring 7's `altWeapon` links, index = weapon number, 0 none
-    /// (the def's `+0x2fc`). Its length less one is the weapon count.
+    /// Configstring 7's `altWeapon` links by weapon number, 0 none (the def's `+0x2fc`). Its length
+    /// less one is the weapon count.
     pub alt: Vec<u8>,
-    /// `pm_flags` 0x40000: the client looks out of its own live body, the
-    /// gate on every weapon bind (0x30037f90..0x300382f0) and the cycle.
-    /// Retail reads `cg.snap`'s ([`Held::cg_snap`]).
+    /// `pm_flags` 0x40000: our own live body's view, the gate on every weapon bind
+    /// (0x30037f90..0x300382f0). Retail reads `cg.snap`'s ([`Held::cg_snap`]).
     pub own_view: bool,
     /// `(clientNum, stats[5])`: a new value is a respawn or a new followed
     /// client (0x300300b8). `None` before the first snapshot.
@@ -566,10 +533,8 @@ pub struct Held {
     /// United Offensive's seven weapon slots (`satchel` 6, `binocular` 7),
     /// against 1.1's and 1.5's five (cod11-hud-protocol.md, "Weapon slots").
     pub uo_slots: bool,
-    /// In a UO seat whose rider may not fire his own weapon: `weaponslot`
-    /// refuses (uo cgame 0x3004776c, `BG_AllowPlayerWeaponAtVehiclePos`
-    /// inlined). The seat bit is the predicted `eFlags`, whose base is the
-    /// newest snapshot; `vehType` and `vehPos` are `cg.snap`'s
+    /// A UO seat whose rider may not fire his own weapon: `weaponslot` refuses (uo cgame
+    /// 0x3004776c). The seat bit is the predicted `eFlags`; `vehType` and `vehPos` are `cg.snap`'s
     /// ([`Held::cg_snap`]).
     pub seat_refuses_slot: bool,
     /// The same test for `weapalt` (0x30047429), which reads the predicted
@@ -624,20 +589,16 @@ impl Held {
         }
     }
 
-    /// The fields the weapon binds read off `cg.snap`, the older snapshot
-    /// of the drawn pair, where the rest of `Held` is the newest one's:
-    /// the own-view bit (1.1 0x3003830c, UO 0x30047792) and `weaponslot`'s
-    /// `vehType` and `vehPos` (UO 0x30047778). The two differ for a
-    /// snapshot at a mount, a seat change or the start of a follow.
+    /// The fields the weapon binds read off `cg.snap`, the older of the drawn pair, not the newest:
+    /// the own-view bit (1.1 0x3003830c, UO 0x30047792) and `weaponslot`'s `vehType` and `vehPos`
+    /// (UO 0x30047778).
     pub fn cg_snap(&mut self, newest: &PlayerState, snap: &PlayerState, p: &Cod1Wire) {
         self.own_view = snap.get(p, PsField::PmFlags) & PMF_OWN_VIEW != 0;
         self.seat_refuses_slot = seat_refuses(p, newest, snap);
     }
 
-    /// The weapon, slots, carried and loaded bits off the predicted
-    /// playerstate, which the out-of-ammo switch reads (cgame 0x300381b0
-    /// reads `0x3020715c`, the predicted ps, not the snapshot's). pmove
-    /// carries 64 weapon bits; UO's upper two words stay the snapshot's,
+    /// The bits off the predicted playerstate, which the out-of-ammo switch reads (cgame 0x300381b0
+    /// reads `0x3020715c`). pmove carries 64 weapon bits; UO's upper two words stay the snapshot's,
     /// which no move changes.
     pub fn predicted(
         &mut self,
@@ -684,10 +645,9 @@ impl Held {
         u8::try_from(self.alt.len().saturating_sub(1)).unwrap_or(u8::MAX)
     }
 
-    /// The cgame's slot lookup with the alt chain followed (0x3000f5c0): the
-    /// slot (1..=5, UO 1..=7) holding `w` or a weapon `w`'s `altWeapon` links lead to,
-    /// 0 for none or for a weapon not carried. Stock files leave
-    /// `slotStackable` 0, so only the slot bytes are read.
+    /// 0x3000f5c0: the slot holding `w` or a weapon `w`'s `altWeapon` links lead to, 0 for none or
+    /// for a weapon not carried. Stock files leave `slotStackable` 0, so only the slot bytes are
+    /// read.
     fn slot_of(&self, w: u8) -> usize {
         if !self.owns(w) {
             return 0;
@@ -716,9 +676,8 @@ pub enum AltWeapon {
     Refused,
 }
 
-/// The `cl_run` cvar. The ads bit is set when it equals the `+speed` key's
-/// state (CoDMP.exe 0x40aefb), so 1, the default, aims while the key is held
-/// and 0 while it is not: retail's `toggle cl_run` is its ads toggle.
+/// The ads bit is set when `cl_run` equals the `+speed` key's state (CoDMP.exe 0x40aefb): 1, the
+/// default, aims while the key is held, 0 while it is not.
 #[derive(Clone, Copy, Debug)]
 pub struct ClRun(pub i32);
 
@@ -728,21 +687,16 @@ impl Default for ClRun {
     }
 }
 
-/// Accumulates held keys, mouse motion and the weapon selection between
-/// `build` calls, and turns them into one [`UserCmd`] per call.
+/// Held keys, mouse motion and the weapon selection between `build` calls.
 #[derive(Default)]
 pub struct PlayInput {
     down: HashSet<Action>,
-    /// `cl_stance`, the stance the client keeps. Only the binds, the
-    /// respawn reset, the forced-stance events and the server's `v
-    /// cl_stance` write it, never the playerstate (cod11-console.md 9). A
-    /// held `+prone` or `+movedown` overrides it in the cmd.
+    /// `cl_stance`: only the binds, the respawn reset, the forced-stance events and the server's `v
+    /// cl_stance` write it, never the playerstate (cod11-console.md 9). A held `+prone` or
+    /// `+movedown` overrides it in the cmd.
     wanted_stance: Stance,
-    /// Retail's `cg_weaponSelect` (`0x301cbb0c`), the weapon every cmd
-    /// asks for. Only a respawn, a bind, the `a` command, a pickup out of
-    /// nothing selected and the out-of-ammo switch move it; the playerstate
-    /// never does, so the ladder's empty hands and a mounted gun keep it
-    /// (docs/research/cod11-combat.md, 9.8).
+    /// Retail's `cg_weaponSelect` (`0x301cbb0c`). The playerstate never moves it, so the ladder's
+    /// empty hands and a mounted gun keep it (docs/research/cod11-combat.md, 9.8).
     selected: u8,
     /// The `Held::spawn` the selection was last reset for; `None` until the
     /// first snapshot of a gamestate.
@@ -755,11 +709,9 @@ pub struct PlayInput {
     /// The held `+gostand` / `+moveup` keys that pressed the jump, which
     /// they do only standing (CoDMP.exe 0x40ad40, 0x40a670).
     jump_by: HashSet<Action>,
-    /// Raw view angles, ANGLE2SHORT units, accumulated from mouse counts;
-    /// pitch (index 0) down-positive, yaw (index 1) as `FlyCamera`'s own
-    /// sign. Index 2 (roll) is unused. Unclamped: retail's server clamps
-    /// pitch at 16000 short units, and the drawn view clamps the same way
-    /// (`own_view` in lib.rs).
+    /// Raw view angles, ANGLE2SHORT units; pitch (index 0) down-positive, yaw (index 1) as
+    /// `FlyCamera`'s own sign, index 2 unused. Unclamped: retail's server clamps pitch at 16000
+    /// short units, and so does the drawn view.
     raw_angles: [i32; 3],
     /// The sub-unit rest of the mouse motion per axis [pitch, yaw], carried
     /// so slow motion still turns.
@@ -798,9 +750,8 @@ impl PlayInput {
         }
     }
 
-    /// `+prone` or `+movedown` is down: the stance binds and the
-    /// forced-stance events leave `cl_stance` alone (`cl_stanceTemp` 1,
-    /// docs/research/cod11-console.md 9).
+    /// While set the stance binds and the forced-stance events leave `cl_stance` alone
+    /// (`cl_stanceTemp` 1, docs/research/cod11-console.md 9).
     pub fn stance_held(&self) -> bool {
         held_stance(&self.down).is_some()
     }
@@ -854,13 +805,9 @@ impl PlayInput {
         self.mouse_axes[1] += m.side;
     }
 
-    /// `CL_AdjustAngles` (CoDMP.exe 0x40ade0), first in every cmd: the turn
-    /// keys at `frame_ms` (`cls.frametime`) times 0.001, times
-    /// `cl_anglespeedkey` while `+speed` is held. `+left` and `+right` turn
-    /// the yaw at `cl_yawspeed` unless `+strafe` is held, `+lookup` and
-    /// `+lookdown` the pitch at `cl_pitchspeed`, degrees a second. A key
-    /// counts its whole frame; retail's `CL_KeyState` weighs the part of it
-    /// the key was down. The shellshock cap is the mouse's alone.
+    /// `CL_AdjustAngles` (CoDMP.exe 0x40ade0), first in every cmd, at `frame_ms` (`cls.frametime`).
+    /// A key counts its whole frame; retail's `CL_KeyState` weighs the part of it the key was down.
+    /// The shellshock cap is the mouse's alone.
     pub fn adjust_angles(&mut self, frame_ms: i32, speeds: AngleSpeeds) {
         let ads = self.down.contains(&Action::Ads);
         let mut speed = frame_ms as f32;
@@ -897,15 +844,13 @@ impl PlayInput {
         self.mouse_rest[0] = 0.0;
     }
 
-    /// The selection, `cg_weaponSelect`: the weapon every cmd asks for, and
-    /// the one the HUD names and counts the ammo of.
+    /// `cg_weaponSelect`, also the weapon the HUD names and counts the ammo of.
     pub fn selected(&self) -> u8 {
         self.selected
     }
 
-    /// Takes the newest playerstate. A new `(clientNum, stats[5])` is the
-    /// cgame's respawn reset (0x30028a70): the selection becomes the
-    /// playerstate's weapon, `cl_run` goes back to 1 and `cl_stance` to 0.
+    /// A new `(clientNum, stats[5])` is the cgame's respawn reset (0x30028a70): the playerstate's
+    /// weapon, `cl_run` 1 and `cl_stance` 0.
     pub fn sync(&mut self, held: &Held) {
         if let Some(spawn) = held.spawn
             && self.spawn.replace(spawn) != Some(spawn)
@@ -923,15 +868,13 @@ impl PlayInput {
         self.spawn = None;
     }
 
-    /// `CG_MapRestart` sets `cg.mapRestart` (0x30207154), which takes the
-    /// next snapshot through the same reset whatever its spawn count
-    /// (0x30030009).
+    /// `cg.mapRestart` (0x30207154) takes the next snapshot through the respawn reset whatever its
+    /// spawn count (0x30030009).
     pub fn map_restart(&mut self) {
         self.spawn = None;
     }
 
-    /// Whether a select or a respawn reset `cl_run` to 1 since the last call:
-    /// the caller writes the cvar, which the cgame sets through the engine.
+    /// Whether `cl_run` went back to 1 since the last call: the caller writes the cvar.
     pub fn take_run_reset(&mut self) -> bool {
         std::mem::take(&mut self.run_reset)
     }
@@ -947,12 +890,9 @@ impl PlayInput {
         self.run_reset |= !alt_mode;
     }
 
-    /// The gates a weapon bind runs before it stamps the weapon name and
-    /// before `cg_weaponCycleDelay` (`weaponslot` 0x300382f0, the cycle
-    /// 0x30038040, `weapalt` 0x30037f90; UO 0x30047750, 0x300474c0,
-    /// 0x30047400): our own view, and for `weaponslot` and `weapalt` a UO
-    /// seat that fires the rider's weapon, for `weapalt` no mounted gun. A
-    /// select these pass stamps even when the slot or the mode is empty.
+    /// The gates before a weapon bind stamps the weapon name and before `cg_weaponCycleDelay`
+    /// (`weaponslot` 0x300382f0, the cycle 0x30038040, `weapalt` 0x30037f90; UO 0x30047750,
+    /// 0x300474c0, 0x30047400). A select these pass stamps even when the slot or the mode is empty.
     pub fn select_allowed(&self, action: Action) -> bool {
         let h = &self.held;
         h.own_view
@@ -981,9 +921,8 @@ impl PlayInput {
         AltWeapon::Selected
     }
 
-    /// `weapon <name|number>` (0x30038130): the weapon `index` resolves the
-    /// name to, else the number, selected unchecked like `a`; a 0 does
-    /// nothing. Off our own view it is refused. Returns whether it selected.
+    /// `weapon <name|number>` (0x30038130), selected unchecked like `a`; a 0 does nothing. Returns
+    /// whether it selected.
     pub fn weapon_command(&mut self, arg: &str, index: impl Fn(&str) -> Option<u8>) -> bool {
         if !self.held.own_view {
             return false;
@@ -1000,9 +939,8 @@ impl PlayInput {
         true
     }
 
-    /// The server's `a <weapon>` (0x3002e139): selects it unchecked, a value
-    /// past the weapon count or below 0 reading 0, as the frame's clamp
-    /// leaves it (0x30033e3e..0x30033e94).
+    /// The server's `a <weapon>` (0x3002e139), unchecked; a value past the weapon count or below 0
+    /// reads 0 (0x30033e3e..0x30033e94).
     pub fn server_select(&mut self, arg: &str) {
         let w = arg.trim().parse::<i64>().unwrap_or(0);
         let w = u8::try_from(w)
@@ -1012,18 +950,16 @@ impl PlayInput {
         self.select(w);
     }
 
-    /// A weapon item picked up by the view's own body (`CG_ItemPickup`,
-    /// 0x3001da80): it becomes the selection only while nothing is selected,
-    /// and leaves `cl_run` alone.
+    /// `CG_ItemPickup` (0x3001da80): it becomes the selection only while nothing is selected, and
+    /// leaves `cl_run` alone.
     pub fn picked_up(&mut self, weapon: u8) {
         if self.selected == 0 {
             self.selected = weapon;
         }
     }
 
-    /// The predicted playerstate's weapons over the newest snapshot's, for
-    /// [`PlayInput::out_of_ammo`] (see [`Held::predicted`]). The next
-    /// [`PlayInput::sync`] puts the snapshot's back.
+    /// For [`PlayInput::out_of_ammo`] (see [`Held::predicted`]). The next [`PlayInput::sync`] puts
+    /// the snapshot's back.
     pub fn predict_held(
         &mut self,
         ps: &vcod_common::pmove::PlayerState,
@@ -1032,9 +968,8 @@ impl PlayInput {
         self.held.predicted(ps, weapons);
     }
 
-    /// `EV_NOAMMO` or `EV_DROPWEAPON` on the view's own body (0x300381b0):
-    /// with the held weapon in a slot, the first slot from 1 whose weapon has
-    /// a round left, else the cycle forward over loaded weapons.
+    /// 0x300381b0: with the held weapon in a slot, the first slot from 1 whose weapon has a round
+    /// left, else the cycle forward over loaded weapons.
     pub fn out_of_ammo(&mut self) {
         let h = &self.held;
         if h.slot_of(h.weapon) != 0
@@ -1049,8 +984,7 @@ impl PlayInput {
         self.cycle(true, true);
     }
 
-    /// `weaponslot` (0x300382f0): the slot's weapon, when it holds one the
-    /// player carries. Slot 0 and one past the protocol's last do nothing.
+    /// `weaponslot` (0x300382f0). Slot 0 and one past the protocol's last do nothing.
     fn weapon_slot(&mut self, n: usize) {
         let h = &self.held;
         if !self.select_allowed(Action::Slot(n)) || !h.slot_range().contains(&n) {
@@ -1062,8 +996,8 @@ impl PlayInput {
         }
     }
 
-    /// `weapnext` (`forward`) and `weapprev` (0x30038040, 0x300380b0), and
-    /// the out-of-ammo fallback with `need_ammo`: the cycle 0x30038570.
+    /// `weapnext` (`forward`) and `weapprev` (0x30038040, 0x300380b0), and the out-of-ammo fallback
+    /// with `need_ammo`: 0x30038570.
     fn cycle(&mut self, forward: bool, need_ammo: bool) {
         if !self.held.own_view {
             return;
@@ -1087,11 +1021,9 @@ impl PlayInput {
         }
     }
 
-    /// The angles a cmd carries: `CL_FinishMove` (CoDMP.exe `0x40b6b7`)
-    /// sends `ANGLE2SHORT(cl.viewangles + kick)`, the sum times 65536/360
-    /// on the x87 stack and truncated once (`_ftol`), so the server aims the
-    /// shot where the kicked view points (combat doc, 15.7). The view here
-    /// is the whole units plus the mouse's rest.
+    /// `CL_FinishMove` (CoDMP.exe `0x40b6b7`): `ANGLE2SHORT(cl.viewangles + kick)`, the sum
+    /// truncated once (`_ftol`), so the server aims the shot where the kicked view points (combat
+    /// doc, 15.7).
     pub fn cmd_angles(&self) -> [i32; 3] {
         std::array::from_fn(|i| {
             let rest = self.mouse_rest.get(i).copied().unwrap_or(0.0);
@@ -1107,9 +1039,8 @@ impl PlayInput {
 
         let axis = |pos: bool, neg: bool| (pos as i32 - neg as i32) as i8 * 127;
 
-        // `CL_KeyMove` (CoDMP.exe 0x40ae90): the held key's stance with
-        // `wbuttons` 0x2, else `cl_stance`; the jump's 127 and a stance's
-        // -127 add (0x40afc2..0x40b010).
+        // `CL_KeyMove` (CoDMP.exe 0x40ae90): the jump's 127 and a stance's -127 add
+        // (0x40afc2..0x40b010).
         let mut wbuttons = 0u8;
         let mut up = if self.jump_by.is_empty() { 0 } else { 127 };
         if key_stance.is_some() {
@@ -1199,20 +1130,16 @@ impl PlayInput {
     }
 }
 
-/// `CL_CmdButtons`' talk bit (CoDMP.exe 0x40b600, 1.5 0x40c130, UO
-/// 0x40c700): any key catcher up (the console, a menu, the chat line) with
-/// `cl_bypassMouseInput` 0, so the quick message menus, which set it to 1,
-/// never send it (docs/research/cod11-console.md, "The talk button").
+/// `CL_CmdButtons`' talk bit (CoDMP.exe 0x40b600, 1.5 0x40c130, UO 0x40c700): the quick message
+/// menus set `cl_bypassMouseInput` 1 and never send it (docs/research/cod11-console.md, "The talk
+/// button").
 pub fn talking(console: bool, menus: bool, chat: bool, bypass_mouse: i32) -> bool {
     (console || menus || chat) && bypass_mouse == 0
 }
 
-/// The cycle's pick (cgame 0x30038570), from the selection `from`. With
-/// `from` in a slot: the slots past it toward the last (`forward`) or toward 1,
-/// then the carried weapons in no slot, then the first slot from the end the
-/// walk started at. With `from` in none: the weapon numbers from it,
-/// wrapping, skipping its own alt modes and every slotted weapon, then the
-/// first slot, then the weapons in none. `need_ammo` skips the empty ones.
+/// 0x30038570, from the selection `from`: the slots past it, the carried weapons in no slot, then
+/// the first slot from the end the walk started at. With `from` in no slot: the weapon numbers from
+/// it, wrapping, less its own alt modes, then the slots. `need_ammo` skips the empty ones.
 fn cycle_pick(h: &Held, from: u8, forward: bool, need_ammo: bool) -> Option<u8> {
     let dir: i32 = if forward { 1 } else { -1 };
     let first_slot = || {
@@ -1287,9 +1214,8 @@ fn cycle_pick(h: &Held, from: u8, forward: bool, need_ammo: bool) -> Option<u8> 
 mod tests {
     use super::*;
 
-    /// Slot 1 holds 10, slot 3 holds 3, slot 4 holds 6; 11 is 10's alt
-    /// mode, 20 a carried weapon in no slot. Everything is loaded, from our
-    /// own view, on spawn 1, out of 32 weapons.
+    /// Slot 1 holds 10, slot 3 holds 3, slot 4 holds 6; 11 is 10's alt mode, 20 a carried weapon in
+    /// no slot. Everything is loaded.
     fn held(weapon: u8) -> Held {
         let mut alt = vec![0; 33];
         alt[10] = 11;
@@ -1311,8 +1237,7 @@ mod tests {
         }
     }
 
-    /// A hostile configstring 7 naming a weapon twice gives 1->2, 2->1,
-    /// 3->1: walks from 3 loop without passing it, and end.
+    /// 1->2, 2->1, 3->1.
     #[test]
     fn alt_walks_end_on_a_loop_that_skips_the_start() {
         let mut h = held(3);
@@ -1340,11 +1265,7 @@ mod tests {
         assert_ne!(i.build(8, &uo).buttons & msg::BUTTON_SPRINT_V22, 0);
     }
 
-    /// In a UO seat the stock keys are the vehicle's controls
-    /// (coduo-vehicles.md 2): forward and the strafe keys drive and steer,
-    /// `+gostand` holds `upmove` (a tank's hull to the view), the trigger
-    /// fires the main gun, `+melee` the alternate gun, `+activate` gets out.
-    /// The seated capture's cmds carry the same bytes.
+    /// coduo-vehicles.md 2: the seated capture's cmds carry the same bytes.
     #[test]
     fn a_seat_drives_with_the_stock_keys() {
         let mut i = synced(10);
@@ -1366,8 +1287,6 @@ mod tests {
         );
     }
 
-    /// `trap_SetViewAngles` puts the cmd's view where it is asked to be,
-    /// over whatever `delta_angles` hold.
     #[test]
     fn set_view_lands_the_cmd_on_the_view() {
         let mut i = synced(10);
@@ -1380,8 +1299,7 @@ mod tests {
         assert!((view(1) - 45.0).abs() < 0.01, "{}", view(1));
     }
 
-    /// `held(10)`'s spawn off a playerstate whose `eFlags` show the body
-    /// crouched.
+    /// `eFlags` show the body crouched.
     fn crouched_echo() -> Held {
         let p = &vcod_common::net::protocol::PROTOCOL_V1;
         let mut ps = PlayerState::null(p);
@@ -1406,8 +1324,7 @@ mod tests {
         i.key(a, false);
     }
 
-    /// `cg_weaponSelect` is the client's: a slot key moves it and the
-    /// playerstate never does (cgame 0x300382f0, 0x30033ede).
+    /// cgame 0x300382f0, 0x30033ede.
     #[test]
     fn a_slot_key_selects_and_the_playerstate_does_not_move_it() {
         let mut i = synced(10);
@@ -1418,8 +1335,7 @@ mod tests {
         assert_eq!(i.build(124, &held(10)).weapon, 3);
     }
 
-    /// 0x30028a70: a new `(clientNum, stats[5])` or a new gamestate takes
-    /// the playerstate's weapon; nothing before the first snapshot does.
+    /// 0x30028a70; before the first snapshot nothing resets.
     #[test]
     fn a_respawn_or_a_map_load_takes_the_playerstate_weapon() {
         let mut i = synced(10);
@@ -1442,8 +1358,7 @@ mod tests {
         assert_eq!(i.build(132, &followed).weapon, 3);
     }
 
-    /// Following or spectating, the binds do nothing (the `pm_flags`
-    /// 0x40000 gate at 0x30038079 and its siblings).
+    /// The `pm_flags` 0x40000 gate at 0x30038079 and its siblings.
     #[test]
     fn binds_need_our_own_view() {
         let follower = Held {
@@ -1458,10 +1373,7 @@ mod tests {
         assert_eq!(i.build(100, &follower).weapon, 10);
     }
 
-    /// UO's `satchel` and `binocular` slots (6, 7) answer `weaponslot` and
-    /// sit in the cycle (uo cgame 0x30047750, 0x300479d8); on 1.1 slot 6 is
-    /// past the table and does nothing, and the cycle wraps at 5. In a seat
-    /// that does not fire the rider's weapon UO refuses the slot.
+    /// uo cgame 0x30047750, 0x300479d8. On 1.1 slot 6 is past the table and the cycle wraps at 5.
     #[test]
     fn uo_has_seven_slots() {
         let five = Held {
@@ -1505,9 +1417,7 @@ mod tests {
         assert_eq!(pick(&seated, Action::Slot(3)), 10);
     }
 
-    /// `CG_ItemPickup` (0x3001da80) selects a weapon item only while the
-    /// selection is 0, not while the hands are empty: a climber picking up
-    /// a gun keeps asking for the rifle it climbed with.
+    /// 0x3001da80. Empty hands are not 0: a climber keeps asking for the rifle it climbed with.
     #[test]
     fn a_pickup_selects_only_out_of_nothing() {
         let mut i = synced(10);
@@ -1523,8 +1433,7 @@ mod tests {
         assert!(!i.take_run_reset(), "a pickup leaves cl_run alone");
     }
 
-    /// 0x300381b0, off `EV_NOAMMO` or `EV_DROPWEAPON`: the first slot from
-    /// 1 whose weapon has a round, so the last frag thrown raises the rifle.
+    /// 0x300381b0: the last frag thrown raises the rifle.
     #[test]
     fn running_dry_selects_the_first_loaded_slot() {
         let mut i = synced(10);
@@ -1546,8 +1455,7 @@ mod tests {
         assert_eq!(i.selected(), 10);
     }
 
-    /// Empty hands are in no slot, so the switch runs the cycle forward
-    /// over loaded weapons (0x300381b0's fallback, 0x30038570(1, 1)).
+    /// Empty hands are in no slot (0x300381b0's fallback, 0x30038570(1, 1)).
     #[test]
     fn running_dry_with_empty_hands_cycles_from_the_selection() {
         let mut i = synced(10);
@@ -1561,8 +1469,7 @@ mod tests {
         assert_eq!(i.selected(), 6);
     }
 
-    /// `a <n>` (0x3002e139) selects unchecked; out of range reads 0
-    /// (0x30033e3e).
+    /// 0x3002e139; out of range reads 0 (0x30033e3e).
     #[test]
     fn the_server_a_command_selects() {
         let mut i = synced(10);
@@ -1574,8 +1481,7 @@ mod tests {
         assert_eq!(i.selected(), 0);
     }
 
-    /// The select (0x30037f20) resets `cl_run` to 1 unless it is a mode
-    /// switch on the same gun.
+    /// 0x30037f20.
     #[test]
     fn a_select_resets_cl_run_unless_it_is_the_alt_mode() {
         let mut i = synced(10);
@@ -1588,9 +1494,8 @@ mod tests {
         assert!(i.take_run_reset());
     }
 
-    /// The select keeps `cl_run` when the new weapon is the old selection's
-    /// `altWeapon` (0x30037f3e compares the new weapon against the old
-    /// def's `+0x2fc`), so a one-way chain resets it going back.
+    /// 0x30037f3e compares the new weapon against the old def's `+0x2fc`: a one-way chain resets it
+    /// going back.
     #[test]
     fn the_cl_run_rule_reads_the_old_selections_alt() {
         let mut h = held(10);
@@ -1604,8 +1509,7 @@ mod tests {
         assert!(i.take_run_reset(), "10 is not 11's alt");
     }
 
-    /// `weapalt` (0x30037f90) selects the selection's `altWeapon` when it is
-    /// carried, says so when there is none, and refuses on a mounted gun.
+    /// 0x30037f90.
     #[test]
     fn weapalt_selects_the_alt_mode() {
         let mut i = synced(10);
@@ -1632,8 +1536,7 @@ mod tests {
         assert_eq!(i.selected(), 10);
     }
 
-    /// UO's `weapalt` (0x30047429) refuses in a seat that does not fire the
-    /// rider's weapon, as `weaponslot` does; the jeep passenger switches.
+    /// 0x30047429; the jeep passenger switches.
     #[test]
     fn uo_weapalt_refuses_in_a_seat() {
         let mut h = held(10);
@@ -1647,9 +1550,7 @@ mod tests {
         assert_eq!(i.alt_weapon(), AltWeapon::Selected);
     }
 
-    /// The gates that run before a bind stamps the weapon name: off our own
-    /// view nothing passes, a refusing seat stops `weaponslot` and `weapalt`
-    /// but not the cycle, and an empty or out-of-range slot still passes.
+    /// An empty or out-of-range slot still passes.
     #[test]
     fn select_gates_run_before_the_stamp() {
         let binds = [
@@ -1675,9 +1576,7 @@ mod tests {
         assert_eq!(passed, [false, false, false, true, true, false]);
     }
 
-    /// The own-view bit and `weaponslot`'s seat come off `cg.snap`, the
-    /// older of the drawn pair (1.1 0x3003830c, UO 0x30047778..0x30047792):
-    /// a snapshot after the newest turns the bit on, the binds still refuse.
+    /// 1.1 0x3003830c, UO 0x30047778..0x30047792.
     #[test]
     fn the_own_view_and_the_slot_seat_read_cg_snap() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -1709,8 +1608,7 @@ mod tests {
         assert!(!h.seat_refuses_slot);
     }
 
-    /// `weapon` (0x30038130) takes a name, else a number, unchecked against
-    /// what is carried; 0 and junk do nothing.
+    /// 0x30038130: unchecked against what is carried.
     #[test]
     fn the_weapon_command_takes_a_name_or_a_number() {
         let index = |n: &str| (n == "colt_mp").then_some(3);
@@ -1728,8 +1626,7 @@ mod tests {
         assert!(!i.weapon_command("6", index));
     }
 
-    /// The out-of-ammo switch reads the predicted playerstate's ammo when
-    /// the caller hands it over (0x300381b0 reads `0x3020715c`).
+    /// 0x300381b0 reads `0x3020715c`.
     #[test]
     fn out_of_ammo_reads_the_predicted_ammo() {
         let mut defs: Vec<Option<WeaponDef>> = vec![None; 33];
@@ -1745,17 +1642,15 @@ mod tests {
         ps.weapon = 10;
         ps.weapons_held = i.held.owned as u64;
         ps.weapon_slots = i.held.slots;
-        // The snapshot still reads slot 1 loaded; the prediction has it dry
-        // and the pistol empty, so the frag in slot 4 is the first with a
-        // round.
+        // The snapshot still reads slot 1 loaded; in the prediction the frag in slot 4 is the first
+        // with a round.
         ps.ammoclip[6] = 1;
         i.predict_held(&ps, &defs);
         i.out_of_ammo();
         assert_eq!(i.selected(), 6);
     }
 
-    /// From an alt mode the slot is its base weapon's, and the walk over
-    /// weapons in no slot skips alt modes (0x3000f5c0 follows the chain).
+    /// 0x3000f5c0.
     #[test]
     fn the_cycle_follows_alt_modes_to_their_slot() {
         let mut i = synced(11);
@@ -1766,8 +1661,7 @@ mod tests {
         assert_eq!(i.selected(), 10, "not 11");
     }
 
-    /// Past slot 5 the walk takes the carried weapons in no slot, then wraps
-    /// to the first slot (0x30038430, 0x300383b0).
+    /// 0x30038430, 0x300383b0.
     #[test]
     fn the_cycle_takes_unslotted_weapons_before_wrapping() {
         let with_20 = Held {
@@ -1784,8 +1678,7 @@ mod tests {
         assert_eq!(i.selected(), 10);
     }
 
-    /// The cycle drops a selection no longer carried when it finds nothing
-    /// else (0x300387d3).
+    /// 0x300387d3.
     #[test]
     fn the_cycle_drops_a_selection_no_longer_carried() {
         let mut i = synced(10);
@@ -1819,9 +1712,7 @@ mod tests {
         assert_eq!(i.build(116, &held(10)).weapon, 10);
     }
 
-    /// The ladder takes `ps.weapon` to 0 and gives nothing back on its own:
-    /// retail's pickup raises whatever the cmd names, so the cmd keeps the
-    /// rifle the player climbed with.
+    /// The ladder takes `ps.weapon` to 0 and retail's pickup raises whatever the cmd names.
     #[test]
     fn empty_hands_keep_asking_for_the_weapon_held_before() {
         let mut i = PlayInput::default();
@@ -1904,8 +1795,7 @@ mod tests {
 
     const STANCE_BITS: u8 = msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE | msg::WBUTTON_STANCE_HELD;
 
-    /// A held `+movedown` crouches with 0x2 and -127 for as long as it is
-    /// down, and its release goes back to the kept stance.
+    /// 0x2 and -127.
     #[test]
     fn held_movedown_crouches_until_released() {
         let mut i = synced(10);
@@ -1925,8 +1815,6 @@ mod tests {
         assert_eq!(c.up, 0);
     }
 
-    /// `+prone` wins over `+movedown`, and neither moves `cl_stance`: the
-    /// stance binds do nothing while one is held.
     #[test]
     fn held_prone_overrides_and_freezes_the_kept_stance() {
         let mut i = synced(10);
@@ -1952,8 +1840,7 @@ mod tests {
         assert_eq!(c.wbuttons & STANCE_BITS, msg::WBUTTON_CROUCH);
     }
 
-    /// `togglecrouch` crouches with no 0x2, as `gocrouch` does, and a
-    /// second press stands.
+    /// No 0x2, as `gocrouch`.
     #[test]
     fn togglecrouch_crouches_then_stands() {
         let mut i = synced(10);
@@ -2002,7 +1889,6 @@ mod tests {
         assert_eq!(stance_press(Action::MoveUp, Stand, true), Nothing);
     }
 
-    /// `+moveup` standing jumps until its own release.
     #[test]
     fn moveup_jumps_standing() {
         let mut i = synced(10);
@@ -2012,8 +1898,6 @@ mod tests {
         assert_eq!(i.build(108, &held(10)).up, 0);
     }
 
-    /// Under a shellshock's caps a frame's turn is its summed motion held
-    /// inside the cap, so a swing past it and back nets nothing.
     #[test]
     fn a_key_catcher_talks_unless_the_mouse_is_bypassed() {
         assert!(!talking(false, false, false, 0));
@@ -2040,6 +1924,7 @@ mod tests {
         assert_eq!(i.build(16, &held).buttons & msg::BUTTON_TALK, 0);
     }
 
+    /// A swing past the cap and back nets nothing.
     #[test]
     fn shellshock_caps_a_frames_turn() {
         let mut i = PlayInput::default();
@@ -2060,8 +1945,7 @@ mod tests {
         );
     }
 
-    /// A pak's shellshock caps of -1 and 1e39 and its sensitivity of 1e38
-    /// leave the mouse working once the shock is over.
+    /// -1, 1e39 and 1e38.
     #[test]
     fn hostile_shock_values_neither_panic_nor_stick() {
         use crate::play::shock::{CVARS, ShockParams};
@@ -2092,8 +1976,7 @@ mod tests {
         assert_ne!(yaw, 0);
     }
 
-    /// The kick rides the cmd on top of the mouse's angles and leaves the
-    /// mouse's own untouched, so the view returns as the kick centres.
+    /// The mouse's own angles stay, so the view returns as the kick centres.
     #[test]
     fn the_view_kick_rides_the_cmd_angles() {
         let mut i = PlayInput::default();
@@ -2107,8 +1990,8 @@ mod tests {
         assert_eq!(i.build(200, &held(10)).angles, base);
     }
 
-    /// A kick under half a unit against a view half a unit the other way:
-    /// retail truncates the sum once, a unit below the view's own units.
+    /// The kick is under half a unit, the view half a unit the other way: the sum lands a unit
+    /// below the view's own units.
     #[test]
     fn the_kick_truncates_with_the_view() {
         let mut i = PlayInput::default();
@@ -2123,8 +2006,7 @@ mod tests {
 
     #[test]
     fn slow_mouse_motion_accumulates() {
-        // 0.01 counts is a third of a short unit, which truncated per event
-        // to nothing.
+        // 0.01 counts is a third of a short unit.
         let mut i = PlayInput::default();
         let look = MouseLook::default();
         for _ in 0..1000 {
@@ -2158,8 +2040,7 @@ mod tests {
         );
     }
 
-    /// `cl_mouseAccel` (0x40b2ee..0x40b341): the sensitivity grows by the
-    /// accel times the motion's length per ms of the frame.
+    /// 0x40b2ee..0x40b341.
     #[test]
     fn mouse_accel_adds_the_motion_rate() {
         let look = MouseLook {
@@ -2175,9 +2056,7 @@ mod tests {
         assert!((mounted + 30.0 * 2.5 * 0.022).abs() < 1e-4, "{mounted}");
     }
 
-    /// `CL_AdjustAngles` (0x40ade0): `+left` turns at `cl_yawspeed`
-    /// degrees a second, `+speed` times `cl_anglespeedkey`, `+lookdown`
-    /// at `cl_pitchspeed`; under `+strafe` `+right` strafes instead.
+    /// `CL_AdjustAngles` (0x40ade0).
     #[test]
     fn the_turn_keys_turn_at_cl_yawspeed() {
         let speeds = AngleSpeeds::default();
@@ -2213,8 +2092,6 @@ mod tests {
         assert_eq!(i.build(150, &held(10)).right, 0);
     }
 
-    /// `m_filter` 1 spends the mean of this frame's motion and the last
-    /// frame's; 0 only this frame's.
     #[test]
     fn m_filter_averages_two_frames() {
         let mut m = MouseAccum::default();
@@ -2227,9 +2104,7 @@ mod tests {
         assert_eq!(m.take(false), (3.0, 1.0));
     }
 
-    /// `cl_freelook` 0 drives `forwardmove` off the vertical motion until
-    /// `+mlook`; `+strafe` sends the horizontal one to `rightmove`; both
-    /// truncate and clamp to a byte over the keys' 127.
+    /// Both truncate, and clamp to a byte over the keys' 127.
     #[test]
     fn freelook_off_moves_and_strafe_slides() {
         let look = MouseLook {
@@ -2252,7 +2127,6 @@ mod tests {
         assert_eq!(i.build(150, &held(10)).forward, -127, "spent once");
     }
 
-    /// `-mlook` under `cl_freelook` 0 levels the view over `delta_angles`.
     #[test]
     fn center_view_levels_the_pitch() {
         let mut i = synced(10);
@@ -2328,10 +2202,8 @@ mod tests {
         assert_eq!(i.build(100, &held(10)).weapon, 6);
     }
 
-    /// The playerstate's stance lags the keys by a round trip; `cl_stance`
-    /// follows the keys alone (cod11-console.md 9), so a crouch then a stand
-    /// inside one round trip keeps sending the stand while the crouch's echo
-    /// arrives.
+    /// A crouch then a stand inside one round trip: the crouch's echo arrives while the stand is
+    /// sent (cod11-console.md 9).
     #[test]
     fn a_lagging_snapshot_stance_does_not_override_the_keys() {
         let mut i = synced(10);
@@ -2353,9 +2225,7 @@ mod tests {
         assert_eq!(c.wbuttons & msg::WBUTTON_CROUCH, 0);
     }
 
-    /// 0x30028a70 writes `cl_stance 0`: a crouch asked for while dead does
-    /// not carry into the next life, and `cg.mapRestart` takes the same
-    /// spawn through the reset.
+    /// 0x30028a70 writes `cl_stance 0`; `cg.mapRestart` takes the same spawn through the reset.
     #[test]
     fn a_respawn_or_a_restart_stands_and_reselects() {
         let mut i = synced(10);
@@ -2383,8 +2253,7 @@ mod tests {
         );
     }
 
-    /// A refused prone: the server's stance never moved, so only the event
-    /// takes the client off the key it keeps asking with.
+    /// A refused prone: the server's stance never moved.
     #[test]
     fn a_forced_stance_replaces_the_wanted_one() {
         let mut i = synced(10);
@@ -2437,8 +2306,7 @@ mod tests {
         assert_eq!(h.spawn, Some((2, 7)));
     }
 
-    /// UO's four weapon words: a mod's weapon 100 is carried, loaded and
-    /// selectable by number, and a prediction keeps it.
+    /// A mod's weapon 100; a prediction keeps it.
     #[test]
     fn uo_carries_weapons_past_64() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;

@@ -104,9 +104,8 @@ impl Server {
                     };
                     let info = host.vehicles.info_of(v);
                     let spot = spot_of(id, v, info);
-                    // The one the bot walks to stays listed past the reach:
-                    // a walk that set off away from it dropped it at 900,
-                    // the goal swung back, and it was picked again.
+                    // The one the bot walks to stays listed past the reach, or
+                    // its goal would swing between two.
                     let walked_to = targets.contains(&(*slot, id.0));
                     // Nor one with no node near: no walk gets a waypoint to
                     // it, and none drives off it. Read after the reach test.
@@ -144,9 +143,8 @@ impl Server {
         for (slot, view) in views.iter_mut() {
             view.armor = self.armor_view(*slot, view, &crewed, teams, &models);
         }
-        // A tank's shell bursts on what it meets first: the gun holds for
-        // one that would not reach an enemy on foot, and with friendly fire
-        // on for one whose splash takes a teammate.
+        // The gun holds for a shell that would not reach an enemy on foot and,
+        // with friendly fire on, for one whose splash takes a teammate.
         for (slot, view) in views.iter_mut() {
             let (slot, enemy) = (*slot, view.enemy);
             let Some(seat) = view.seat.as_mut() else {
@@ -207,11 +205,9 @@ impl Server {
             .collect()
     }
 
-    /// [`crate::bots::BotView::armor`]: the nearest vehicle an enemy rides
-    /// in, in a clear line from the eye, for a bot on foot with a loaded
-    /// launcher (past a rocket's splash, inside its range) or one driving a
-    /// tank (inside the gun's range), and whether the tank's shell fired
-    /// now meets it ([`shell_on_hull`]).
+    /// [`crate::bots::BotView::armor`]: the nearest vehicle an enemy rides in, in a clear
+    /// line from the eye, for a bot on foot with a loaded launcher or one driving a tank,
+    /// and whether the tank's shell fired now meets it ([`shell_on_hull`]).
     fn armor_view(
         &self,
         slot: usize,
@@ -264,10 +260,8 @@ impl Server {
                 })
             })
             .min_by(|a, b| a.0.total_cmp(&b.0))?;
-        // Along the view and the hip cone round it as a shot this cmd
-        // would spread (`Bot::think_armor` fires from the hip), nothing
-        // within the rocket's splash of the muzzle; and the same once the
-        // cone has settled, his walk alone keeping it open.
+        // Along the view and the hip cone round it nothing within the rocket's
+        // splash of the muzzle; and the same once the cone has settled.
         let (muzzle_clear, rest_clear) = match (launcher, world) {
             (Some(def), Some(w)) => {
                 let clear = |spread| {
@@ -365,10 +359,8 @@ impl Server {
     }
 
     /// Whether a teammate outside the hull stands within the splash of the
-    /// shell's `path`, out to where it bursts, else to the target. Along
-    /// the way, not only at its end: a shell grazing a slope a degree lower
-    /// burst 185 units out, by a teammate the traced line passed over
-    /// (mp_berlin).
+    /// shell's `path`, all the way out to its burst: a shell can graze a slope
+    /// the traced line passes over.
     fn friend_in_shell_splash(&self, slot: usize, path: &ShellPath, teams: &[i32]) -> bool {
         let mine = team_of(teams, slot);
         if mine != script::TEAM_AXIS && mine != script::TEAM_ALLIES {
@@ -390,7 +382,7 @@ impl Server {
         near(path.muzzle, end) || near(path.target, path.target)
     }
 
-    /// Test-facing: the kind of the live vehicle `num` (`info::KIND_*`).
+    /// The kind of the live vehicle `num` (`info::KIND_*`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_vehicle_kind(&self, num: u32) -> Option<i32> {
         let host = &self.game.module.script.as_ref()?.host;
@@ -398,8 +390,7 @@ impl Server {
         Some(host.vehicles.info_of(v).kind)
     }
 
-    /// Test-facing: vehicles the seven-second stuck kill destroyed this
-    /// level.
+    /// Vehicles the seven-second stuck kill destroyed this level.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_stuck_kills(&self) -> u32 {
         self.game
@@ -409,9 +400,9 @@ impl Server {
             .map_or(0, |rt| rt.host.vehicles.stuck_kills)
     }
 
-    /// Test-facing: a blast of `damage` on vehicle `num` from itself, as
-    /// the stock self-destruct's `doDamage` (`_tankdrive_gmi.gsc`); false
-    /// when `num` is no live vehicle.
+    /// A blast of `damage` on vehicle `num` from itself, as the stock
+    /// self-destruct's `doDamage` (`_tankdrive_gmi.gsc`); false when `num` is
+    /// no live vehicle.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_damage_vehicle(&mut self, num: u32, damage: i32) -> bool {
         let Some(rt) = self.game.module.script.as_mut() else {
@@ -432,9 +423,9 @@ impl Server {
         true
     }
 
-    /// Test-facing: stands vehicle `num` at `origin` facing `yaw` degrees,
-    /// as its spawn does: its next think settles it on its wheels. False
-    /// when `num` is no live vehicle.
+    /// Stands vehicle `num` at `origin` facing `yaw` degrees, as its spawn
+    /// does: its next think settles it on its wheels. False when `num` is no
+    /// live vehicle.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_place_vehicle(&mut self, num: u32, origin: [f32; 3], yaw: f32) -> bool {
         use crate::game::vehicle::{Pose, physics::Physics, pose_collmap};
@@ -453,7 +444,7 @@ impl Server {
         true
     }
 
-    /// Test-facing: from now on, keep each vehicle step's record.
+    /// From now on, keep each vehicle step's record.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_log_vehicle_thinks(&mut self) {
         if let Some(rt) = self.game.module.script.as_mut() {
@@ -461,7 +452,7 @@ impl Server {
         }
     }
 
-    /// Test-facing: the steps logged since [`Self::test_log_vehicle_thinks`].
+    /// The steps logged since [`Self::test_log_vehicle_thinks`].
     #[cfg(any(test, feature = "testing"))]
     pub fn test_vehicle_thinks(&self) -> Vec<crate::game::vehicle::ThinkLog> {
         self.game
@@ -472,19 +463,19 @@ impl Server {
             .unwrap_or_default()
     }
 
-    /// Test-facing: where the bots read a burning hull, by entity number.
+    /// Where the bots read a burning hull, by entity number.
     pub fn test_wrecks(&self) -> Vec<[f32; 3]> {
         self.game.module.bot_parked.wrecks()
     }
 
-    /// Test-facing: the vehicle the bot in `slot` walks to board.
+    /// The vehicle the bot in `slot` walks to board.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_vehicle_target(&self, slot: usize) -> Option<u32> {
         self.game.module.driver.bots.get(&slot)?.vehicle_target()
     }
 
-    /// Test-facing: each live vehicle in pool order with its contact clock
-    /// as its riders read it ([`SeatView::contact_ms`]).
+    /// Each live vehicle in pool order with its contact clock as its riders
+    /// read it ([`SeatView::contact_ms`]).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_vehicle_contacts(&self) -> Vec<VehicleContact> {
         let Some(rt) = self.game.module.script.as_ref() else {
@@ -505,7 +496,7 @@ impl Server {
             .collect()
     }
 
-    /// Test-facing: each live vehicle in pool order, as a bot would see it.
+    /// Each live vehicle in pool order, as a bot would see it.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_vehicles(&self) -> Vec<VehicleSpot> {
         let Some(rt) = self.game.module.script.as_ref() else {
@@ -544,9 +535,8 @@ struct HullSize {
     /// Half the box's narrower side ([`half_width`]).
     half: f32,
     /// Half its length as its collision probes reach: the farther of
-    /// `collisionFrontDist` and `collisionBackDist`, plus the probe box's
-    /// 24 (`physics` `PROBES`; coduo-vehicles.md 12). A Panzer IV's is
-    /// 136, a jeep's 84.
+    /// `collisionFrontDist` and `collisionBackDist` plus the probe box's 24
+    /// (`physics` `PROBES`; coduo-vehicles.md 12).
     long: f32,
 }
 
@@ -592,9 +582,8 @@ fn seat_view(
     let info = host.vehicles.info_of(v);
     let tank = info.kind == KIND_TANK;
     let yaw = v.pose.angles[1];
-    // The turret's yaw is off the hull and the gunner's off the turret, both
-    // in the hull's own frame (coduo-vehicles.md 2): on a slope their sum
-    // with the hull's yaw is not where the gun points.
+    // The turret's yaw is off the hull and the gunner's off the turret, both in the hull's
+    // own frame (coduo-vehicles.md 2): on a slope they do not add to its yaw.
     let [pitch, turret, gunner_pitch] = v.phys.angles2;
     let gun_yaw = match seat {
         1 if tank => Some(v.phys.world_yaw(pitch, turret)),
@@ -655,11 +644,9 @@ fn hull_met(spot: &VehicleSpot, fraction: f32, end: [f32; 3]) -> bool {
             && up < spot.maxs[2] + ARMOR_REACH
 }
 
-/// Whether a shell from the tank gun `gun` (its own hull `own`) strikes
-/// the hull `spot` before anything else, or bursts on the world within
-/// [`ARMOR_REACH`] of its box. A line the driver's eye had over a wall
-/// flew the shell over the hull it aimed at, into a wall 800 units past
-/// it, on mp_cassino.
+/// Whether a shell from the tank gun `gun` (its own hull `own`) strikes the hull `spot`
+/// before anything else, or bursts on the world within [`ARMOR_REACH`] of its box. The
+/// driver's eye can have a line over a wall that the gun has not.
 fn shell_on_hull(
     world: &CollisionWorld,
     models: &[crate::game::combat::PlacedModel],
@@ -705,11 +692,9 @@ struct ShellFoe {
     ride: Option<u32>,
 }
 
-/// Whether a shell's blast at `at` could hurt `foe`: within `radius` of his
-/// feet, with a line to him past the world and `models`
-/// ([`crate::game::combat::can_damage`]). The hull he rides is no cover, the
-/// blast hurting it too. Left out: the bodies between, and the tenth a
-/// covered man still takes close by (`Blast::hit`).
+/// Whether a shell's blast at `at` could hurt `foe`: within `radius` of his feet, with a
+/// line to him past the world and `models` ([`crate::game::combat::can_damage`]). The hull
+/// he rides is no cover. Left out: the bodies between, and `Blast::hit`'s tenth.
 fn blast_hurts(
     world: Option<&CollisionWorld>,
     models: &[crate::game::combat::PlacedModel],
@@ -872,10 +857,9 @@ const WARM_LOOKUPS: usize = 16_384;
 const FIT_SHARE: f32 = 0.75;
 const FIT_LIFT: f32 = 18.0;
 const FIT_HEIGHT: f32 = 48.0;
-/// What entering a node costs, in grid steps, where a box of the hull's
-/// full half width does not fit, or one of its half length
-/// ([`HullSize`]): a route keeps to open ground, where the hull's long
-/// ends turn clear of the walls.
+/// What entering a node costs, in grid steps, where a box of the hull's full
+/// half width or half length does not fit ([`HullSize`]): a route keeps to
+/// ground where the hull can turn.
 const TIGHT_STEPS: f32 = 2.0;
 const NARROW_STEPS: f32 = 1.0;
 /// What entering a node costs, in grid steps, where the hull's side would
@@ -946,12 +930,9 @@ impl BotDrives {
     }
 }
 
-/// Fit tests by node point and box half width, kept across graph
-/// rebuilds: a rebuild follows a script brush link change, and a fit
-/// reads only what its box meets, so only the fits whose box meets where a
-/// relinked or moved submodel clipped before or clips now are dropped. A
-/// `bas` restart relinks the walls, the graph is rebuilt, and every driver
-/// plans again at once (cod11-map-cycle.md 4.9).
+/// Fit tests by node point and box half width, kept across graph rebuilds. A
+/// fit reads only what its box meets, so only those a relinked or moved
+/// submodel can change are dropped (cod11-map-cycle.md 4.9).
 #[derive(Default)]
 struct HullFits {
     fit: FitCache,
@@ -981,10 +962,9 @@ struct HullFits {
 }
 
 impl HullFits {
-    /// Drops the fits a submodel linked, unlinked or moved since the last
-    /// call can change; all of them on a new map. A change that drops no
-    /// fit keeps the link epoch, unless the background pass's worker tests
-    /// on a copy taken before it.
+    /// Drops the fits a submodel linked, unlinked or moved since the last call
+    /// can change; all of them on a new map. A change that drops none keeps the
+    /// link epoch, unless the worker tests on an older copy.
     fn relink(&mut self, collision: &CollisionWorld) {
         let linked: Vec<bool> = (0..collision.model_count())
             .map(|m| collision.model_linked(m))
@@ -1026,13 +1006,9 @@ impl HullFits {
 }
 
 impl HullFits {
-    /// The warm pass of a server whose graph lands in the background, which
-    /// no tick may wait on: a tick looks up [`WARM_LOOKUPS`] fits of `keys`
-    /// from node `warm` on and sends the missing ones to a thread that
-    /// tests them over a copy of the collision, and files the answers that
-    /// came back. A relink or a new graph drops the thread and its answers
-    /// still out, and the pass starts over. Until it ends a plan runs the
-    /// tests it finds missing itself.
+    /// The warm pass off the tick: looks up [`WARM_LOOKUPS`] fits of `keys` a tick from
+    /// node `warm` on, has a thread test the missing ones over a copy of the collision and
+    /// files its answers. A relink or a new graph starts it over.
     fn warm_off_tick(
         &mut self,
         g: &std::sync::Arc<crate::nav::NavGraph>,
@@ -1230,10 +1206,9 @@ impl BotDrives {
 }
 
 impl Server {
-    /// The point a bot driving a vehicle steers at toward `goal`, along a
-    /// route over the graph's nodes its hull fits on (no ladder, jump or
-    /// step-high edge); `None` with nothing to drive to, `seat.short` set
-    /// when that is a route run out short of the goal.
+    /// The point a bot driving a vehicle steers at toward `goal`, along a route
+    /// over the nodes its hull fits on; `None` with nothing to drive to.
+    /// `seat.short` is set when the route ran out short of the goal.
     pub(super) fn drive_waypoint(
         &mut self,
         slot: usize,
@@ -1330,17 +1305,9 @@ impl Server {
         Some(ahead.into())
     }
 
-    /// Fills the hull fit cache for every node and every live vehicle's
-    /// box: when the graph lands, after a link change, and when a vehicle
-    /// of a new size spawns. Where the graph is built on the tick it is all
-    /// at once, on the bots' threads, and a driver's plan then never runs a
-    /// test itself: a plan into fits never
-    /// taken ran up to 21k tests, 96 ms, in one tick (cod11-map-cycle.md
-    /// 4.9). Taking a fit early changes no answer a plan reads
-    /// (cod4-server-frame.md 15.4). A server whose graph lands in the
-    /// background fills it off the tick over ticks instead
-    /// ([`HullFits::warm_off_tick`]), and its plans run the tests they find
-    /// missing until that pass ends.
+    /// Fills the hull fit cache for every node and every live vehicle's box, at once where
+    /// the graph is built on the tick, else off it ([`HullFits::warm_off_tick`]). Taking a
+    /// fit early changes no answer a plan reads (cod4-server-frame.md 15.4).
     pub(super) fn warm_hull_fits(&mut self) {
         let background = self.game.module.driver.nav_background;
         let (Some(g), Some(world), Some(rt)) = (
@@ -1476,17 +1443,9 @@ impl Server {
 /// cheap one; nothing iterates the map where its order shows.
 type FitCache = vcod_gsc::fxhash::FxHashMap<([u32; 3], u32), bool>;
 
-/// A* from the node nearest `at` to the node nearest `want` (for a roam a
-/// random far node with room to turn the hull, [`roam_node`] off the
-/// hull's `yaw`) over the nodes
-/// `hull` fits on, through `fit`, a node
-/// with no room for the full width or the length, or within reach of one
-/// of `others` (an origin and its reach across), costing more to enter.
-/// A goal out of reach routes to the reached node nearest it. A hull with
-/// no room to turn round where it stands sets off ahead when a route that
-/// does reaches the goal. A roam keeps to the nodes with room for the full
-/// width as far as they go, and a route short of its goal ends where that
-/// room does ([`keep_to_room`]).
+/// A* over the nodes `hull` fits on from `at` to `want` (or a [`roam_node`]), dearer where it is
+/// tight or within reach of one of `others`. A goal out of reach routes to the reached node
+/// nearest it, and a route short of its goal ends where the room does ([`keep_to_room`]).
 fn plan_route(
     g: &crate::nav::NavGraph,
     collision: &vcod_common::collision::CollisionWorld,
@@ -1511,9 +1470,8 @@ fn plan_route(
         // map's edge, the next roam turned it round against the walls.
         None => roam_node(g, at, yaw, rng, |n| test(n, long))?,
     };
-    // Where the hull's length has no room, the route leaves ahead of it if
-    // any does: one that set off behind turned the hull in place against
-    // the walls.
+    // Where the hull's length has no room to turn, the route leaves ahead of it
+    // if any does.
     let facing = glam::Vec2::from_angle(yaw.to_radians());
     let behind = |q: glam::Vec3| {
         let off = (q - at).truncate();
@@ -1527,9 +1485,7 @@ fn plan_route(
             .filter(|p| p.last() == Some(&to));
         ahead.or_else(|| search(g, from, to, &mut test, hull, others, roomy, |_| false))
     };
-    // A tank sent down a lane on a roam, or toward a spot past it, met the
-    // walls at the lane's first bend and turned round between them
-    // (mp_cassino's lane by (2850, -550)).
+    // A roam, or a route short of its goal, stays where the full width fits.
     if want.is_none() {
         return plan(true).or_else(|| plan(false));
     }
@@ -1570,9 +1526,8 @@ fn search(
     let [r, wide, long] = hull.radii();
     let tight = TIGHT_STEPS * g.spacing;
     let narrow = NARROW_STEPS * g.spacing;
-    // By x, so a node reads only the hulls whose reach (a unit over, for
-    // rounding) spans its x; then the rise and each axis before the
-    // length, which is never under either axis's run.
+    // By x, so a node reads only the hulls whose reach spans its x; the length
+    // comes last, never under either axis's run.
     let mut others = others.to_vec();
     others.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
     let span = others.iter().fold(0.0f32, |s, o| s.max(o.1)) + 1.0;
@@ -1677,9 +1632,8 @@ fn search(
 }
 
 /// Whether a route (`None` none found) leaves the hull at `at` more than
-/// [`PASS`] short of `want`: run out at its last node, or, found none, at
-/// the node it stands by. A failed plan read as never short held a driver
-/// idle where no node a hull fits on comes nearer.
+/// [`PASS`] short of `want`: run out at its last node, or, found none, at the
+/// node it stands by.
 fn ends_short(
     g: &crate::nav::NavGraph,
     path: Option<&[u32]>,
@@ -1691,10 +1645,9 @@ fn ends_short(
         .is_some_and(|n| g.nodes[n as usize].distance(glam::Vec3::from(want)) > PASS)
 }
 
-/// A roam's goal: a node at least [`ROAM_MIN`] off `at` that `fits`, drawn
-/// at random, on the first [`ROAM_AHEAD_DRAWS`] draws only ahead of a hull
-/// facing `yaw` (degrees). Drawn anywhere, a roam redrawn where the last
-/// one ended turned a tank round in a lane it had no room to turn in.
+/// A roam's goal: a node at least [`ROAM_MIN`] off `at` that `fits`, drawn at
+/// random, on the first [`ROAM_AHEAD_DRAWS`] draws only ahead of a hull facing
+/// `yaw` (degrees), which may have no room to turn round.
 fn roam_node(
     g: &crate::nav::NavGraph,
     at: glam::Vec3,
@@ -1711,12 +1664,9 @@ fn roam_node(
     })
 }
 
-/// The route node from `next` on that the hull is to steer by: the one
-/// nearest it (`away`) within a look-ahead's run along the route (`step`
-/// between two nodes). A hull off its route nearer a later node than the
-/// next has gone past those between, wider than [`PASS`]: kept, the
-/// look-ahead took one of them behind it as the waypoint once it was
-/// [`LOOK_AHEAD`] off, and a tank turned round in a lane too short for it.
+/// The route node from `next` on that the hull steers by: the one nearest it
+/// (`away`) within a look-ahead's run along the route (`step` between two
+/// nodes), since a hull off its route has gone past the ones between.
 fn gone_past(
     path: &[u32],
     next: usize,
@@ -1755,10 +1705,7 @@ const PARK_REACH: f32 = 192.0;
 /// What a parked vehicle may drift off the pose it parked in, in units and
 /// degrees, and still be parked.
 const PARK_SLACK: f32 = 1.0;
-/// How far a parked vehicle may move before the nodes it covered are let
-/// go: a tank at mp_cassino's stair foot at (440, -1088, 13) parked again
-/// a few units off three times, and each move let the stair go for a
-/// second (seed 1).
+/// How far a parked vehicle may move before the nodes it covered are let go.
 const PARK_SHOVE: f32 = 48.0;
 
 /// One live vehicle's pose, the ticks it has held it within
@@ -1836,10 +1783,8 @@ impl ParkedVehicles {
 }
 
 impl Server {
-    /// Updates [`ParkedVehicles`] for this tick's vehicle poses. The graph
-    /// is built without the vehicles; one standing over its nodes covers
-    /// them, and a bot walking that way wedged between mp_cassino's stair
-    /// at (426, -958, 60) and a Panzer IV's rear (seed 23).
+    /// Updates [`ParkedVehicles`] for this tick's vehicle poses: the graph is
+    /// built without the vehicles.
     pub(super) fn park_vehicles(&mut self) {
         let (Some(g), Some(world), Some(rt)) = (
             self.game.module.driver.nav.as_ref(),
@@ -1876,10 +1821,9 @@ struct LiveHull {
 }
 
 impl ParkedVehicles {
-    /// One tick of the live vehicles on graph `g` (`graph` its generation): a
-    /// pose held [`PARK_TICKS`] covers the nodes its collmap blocks, a move
-    /// past [`PARK_SHOVE`] lets them go, and a dead linked hull burns where
-    /// it died.
+    /// One tick of the live vehicles on graph `g` (`graph` its generation): a pose held
+    /// [`PARK_TICKS`] covers the nodes its collmap blocks, a move past [`PARK_SHOVE`] lets
+    /// them go, and a dead linked hull burns where it died.
     fn update(
         &mut self,
         g: &crate::nav::NavGraph,
@@ -1972,9 +1916,7 @@ mod tests {
     use super::*;
     use crate::nav::NavGraph;
 
-    /// A tank's shell meets an enemy hull (here a world box in its place)
-    /// along a level line; pitched 4 degrees up it flies over it into the
-    /// wall behind, and a high wall between takes a level one.
+    /// Here a world box stands in for the hull, with a wall behind it.
     #[test]
     fn a_shell_over_the_hull_or_into_a_wall_is_not_on_it() {
         let spot = VehicleSpot {
@@ -2040,9 +1982,7 @@ mod tests {
         (Vec3::new(x, -512.0, 0.0), Vec3::new(x + 16.0, 512.0, high))
     }
 
-    /// A tank's shell at an enemy on foot goes when it bursts within its
-    /// splash of him or strikes him on its way, and not when it meets a
-    /// wall well short of him or flies past him.
+    /// Within its splash of him or on its way, not at a wall well short of him.
     #[test]
     fn a_shell_hurts_an_enemy_on_foot_in_its_splash_or_its_way() {
         let foe = Vec3::new(1000.0, 0.0, 0.0);
@@ -2062,9 +2002,8 @@ mod tests {
         assert!(!shell_hurts(&[], 0.0, aside), "past him");
     }
 
-    /// A shell into the wall a man stands behind, his head over it, takes
-    /// nothing off him however near it bursts; one into the ground as near
-    /// to him in the open does.
+    /// His head stands over it; a shell into open ground as near to him does
+    /// hurt.
     #[test]
     fn a_shell_into_a_mans_cover_does_not_hurt_him() {
         let foe = Vec3::new(1000.0, 0.0, 0.0);
@@ -2145,13 +2084,11 @@ mod tests {
         path
     }
 
-    /// A route, or the node a hull stands by when none was found, ends
-    /// short of a goal more than `PASS` off it.
+    /// The nearest node within a look-ahead's run is its next.
     #[test]
     fn a_hull_beside_its_route_steers_by_the_node_it_has_come_level_with() {
-        // Seed 444's route along y -1292 to -1348, the hull driven east
-        // 100 to 160 south of it, by the nodes the look-ahead would
-        // otherwise turn it back to.
+        // The hull is driven past nodes the look-ahead would otherwise turn it
+        // back to.
         let nodes: [[f32; 2]; 6] = [
             [960.0, -1292.0],
             [1008.0, -1292.0],
@@ -2183,8 +2120,7 @@ mod tests {
         assert_eq!(gone_past(&path, 0, away, step), 0);
     }
 
-    /// A hull in a lane its length does not turn in leaves ahead, round a
-    /// ring, for a goal behind it; with room it turns back for it.
+    /// Round a ring, for a goal behind it; with room it turns back.
     #[test]
     fn a_hull_with_no_room_to_turn_sets_off_ahead() {
         // A ring of lanes one node wide round a block, the grid's rim.
@@ -2244,9 +2180,7 @@ mod tests {
         assert!(behind > 0);
     }
 
-    /// A roam ends on a node with room to turn the hull round, the box of
-    /// its half length: ended in a lane or a pocket, the next roam turned
-    /// the hull round against its walls.
+    /// Room for the box of its half length.
     #[test]
     fn a_roam_ends_where_the_hull_has_room_to_turn() {
         // A row 2832 long; past x 1500 a lane 120 wide, room for the hull's
@@ -2301,9 +2235,8 @@ mod tests {
         assert!(ends_short(&g, Some(&[0, 1]), at, far), "ends 144 off");
     }
 
-    /// A goal no route reaches is planned for again only when the plan's
-    /// inputs move or the headway runs out; a roam that found none draws
-    /// again the next tick.
+    /// Until the inputs move or the headway runs out; a roam that found none
+    /// draws again the next tick.
     #[test]
     fn a_failed_plan_stands_while_its_inputs_do() {
         let failed = PlanInputs {
@@ -2340,11 +2273,8 @@ mod tests {
         assert_eq!(plans(None, None), 101);
     }
 
-    /// A pillar 40 wide on the middle of a 5 x 3 grid's first row, 48
-    /// apart: a hull whose fit radius clears the gaps beside it drives
-    /// past it, a wider one goes round by the next row, and a goal on the
-    /// far side of a wall no hull fits round is driven to the node nearest
-    /// it.
+    /// A pillar on the middle of a grid's first row: a hull that clears the gaps drives past it, a
+    /// wider one takes the next row, and a goal no route reaches is driven to the node nearest it.
     #[test]
     fn a_route_keeps_to_the_nodes_its_hull_fits_on() {
         let g = grid(5, 3, 48.0);
@@ -2366,8 +2296,7 @@ mod tests {
         assert_eq!(short.last(), Some(&1), "{short:?}");
     }
 
-    /// The plan takes plain edges within a step: a jump edge, a leap edge
-    /// and one up to a node more than a step high are no road for a hull.
+    /// It takes plain edges within a step only.
     #[test]
     fn a_route_takes_no_jump_leap_or_step_high_edge() {
         let world = test_world(&[]);
@@ -2389,9 +2318,8 @@ mod tests {
         assert_eq!(plan(&g, &world, 10.0, 0, 3), [0, 1, 2, 3]);
     }
 
-    /// Round a pillar on a 5 x 3 grid's middle row, 64 apart, the two
-    /// ways are as long; the one by a post too near for the hull's full
-    /// width costs more, and the route takes the other.
+    /// Two ways as long: the one by a post too near for the full width costs
+    /// more.
     #[test]
     fn a_route_keeps_off_a_node_with_no_room_for_the_full_width() {
         let g = grid(5, 3, 64.0);
@@ -2411,8 +2339,6 @@ mod tests {
         assert!(p.contains(&2) && !p.contains(&12), "{p:?}");
     }
 
-    /// A goal the hull reaches neither way: the route stops where the room
-    /// for its full width ends, not down the lane toward it.
     #[test]
     fn a_route_short_of_its_goal_stops_where_the_room_ends() {
         let g = grid(9, 5, 48.0);
@@ -2430,8 +2356,7 @@ mod tests {
         assert_eq!((last.x, last.y), (144.0, 96.0), "{p:?}");
     }
 
-    /// A hull in a lane drives out of it and stops at the next one; one
-    /// standing at a lane's mouth has nowhere to go.
+    /// One standing at a lane's mouth has nowhere to go.
     #[test]
     fn a_cut_route_leaves_the_lane_it_starts_in() {
         let path: Vec<u32> = (0..8).collect();
@@ -2440,8 +2365,6 @@ mod tests {
         assert_eq!(keep_to_room(path, |n| n == 0), None);
     }
 
-    /// A roam keeps to the room for the full width, short of a lane that
-    /// would take it through.
     #[test]
     fn a_roam_keeps_to_the_room_for_the_full_width() {
         let g = grid(30, 5, 48.0);
@@ -2475,8 +2398,7 @@ mod tests {
         );
     }
 
-    /// A route goes round the nodes another vehicle's box reaches, and
-    /// through them when that is the only way.
+    /// Through them when that is the only way.
     #[test]
     fn a_route_keeps_off_another_vehicle() {
         // A grid pitch apart, as the graph's spacing: the tank's reach
@@ -2492,8 +2414,8 @@ mod tests {
         assert_eq!(plan_among(&g, &world, 10.0, 0, 4, &tank), [0, 1, 2, 3, 4]);
     }
 
-    /// A link change drops only the fits whose box (2 wider) meets where a
-    /// toggled submodel clips; a different model count drops them all.
+    /// Those whose box (2 wider) meets where it clips; a different model count
+    /// drops them all.
     #[test]
     fn a_relink_drops_the_fits_a_toggled_model_can_change() {
         let door = ([200.0, -8.0, 0.0], [216.0, 8.0, 96.0]);
@@ -2521,9 +2443,8 @@ mod tests {
         assert_eq!(left, [0.0, 260.0]);
     }
 
-    /// A submodel placed by an entity origin clips there, not where its
-    /// lump-27 bounds sit about 0: its unlink drops the fits at the origin.
-    /// A pose drops those where it clipped and where it clips now.
+    /// An entity's origin places it, not its lump-27 bounds. A pose drops the
+    /// fits where it clipped and where it clips now.
     #[test]
     fn an_unlinked_or_posed_model_drops_the_fits_at_its_world_place() {
         let world = submodel_test_world(
@@ -2560,9 +2481,7 @@ mod tests {
         assert_eq!(kept(&fits), [0.0]);
     }
 
-    /// The background pass files the answers a test gives for every node
-    /// and key, over ticks, and a relink partway starts it over: the
-    /// door's fits are the unlinked world's.
+    /// Over ticks, and a relink partway starts it over.
     #[test]
     fn the_background_pass_fills_every_fit_off_the_tick() {
         let door = ([88.0, -8.0, 0.0], [104.0, 8.0, 96.0]);
@@ -2599,8 +2518,7 @@ mod tests {
         assert!(fits.worker.is_none());
     }
 
-    /// A worker that died ends the background pass for its graph: no new
-    /// thread, no copy of the collision, until the graph changes.
+    /// No new thread and no copy of the collision until the graph changes.
     #[test]
     fn a_dead_fit_thread_ends_the_background_pass() {
         let world = submodel_test_world("", &[]);
@@ -2627,10 +2545,8 @@ mod tests {
         assert!(fits.worker.is_some());
     }
 
-    /// A seat's gun is read along the world yaw it points at, however its
-    /// hull is tilted. The turret's yaw is kept in the hull's own frame, and
-    /// added to the hull's it read up to 5 degrees off on a slope: a tank's
-    /// driver kept his trigger off an enemy his shell would have hit.
+    /// The turret's yaw is in the hull's own frame: added to the hull's it
+    /// reads up to 5 degrees off on a slope.
     #[test]
     fn a_seats_gun_reads_true_on_a_slope() {
         use crate::game::vehicle::{Vehicle, info, physics};
@@ -2713,9 +2629,7 @@ mod tests {
         }
     }
 
-    /// A hull covers the nodes its collmap blocks once it has held its
-    /// pose a second, keeps them through a shove of less than 48 and lets
-    /// them go past it or when it leaves the level.
+    /// Once held a second; a shove of less than 48 keeps them.
     #[test]
     fn a_parked_hull_blocks_its_nodes_until_it_moves_off() {
         let g = grid(9, 3, 32.0);
@@ -2755,9 +2669,8 @@ mod tests {
         assert!(parked.blocked.is_empty() && parked.each.is_empty());
     }
 
-    /// A burning hull's nodes: all of them for a bot outside its reach,
-    /// for one inside only those [`WRECK_DEEPER`] nearer it than he is, and
-    /// none once the hull lives again under its handle.
+    /// All of them for a bot outside its reach, for one inside only those [`WRECK_DEEPER`]
+    /// nearer it than he is, none once it lives again under its handle.
     #[test]
     fn a_wreck_is_planned_round_by_where_the_bot_stands() {
         let g = grid(30, 1, 32.0);
@@ -2798,9 +2711,8 @@ mod tests {
         }
     }
 
-    /// The driver's crowd strips: a teammate ahead within the reach (more
-    /// with speed), behind, within a corner's turn; never himself, an
-    /// enemy, one far above, or anyone in a team-less game.
+    /// Ahead within a reach that grows with speed, behind, and within a corner's turn;
+    /// never an enemy, one far above, or anyone in a team-less game.
     #[test]
     fn the_crowd_reads_teammates_ahead_behind_and_beside() {
         let (axis, allies) = (script::TEAM_AXIS, script::TEAM_ALLIES);
@@ -2826,9 +2738,7 @@ mod tests {
         assert_eq!(dm, Crowd::default());
     }
 
-    /// A shot line toward the hull's middle meets it clear through, or
-    /// stopped within 24 of its box and its height; short of that it met
-    /// the world.
+    /// Clear through, or stopped within 24 of its box and its height.
     #[test]
     fn a_shot_line_meets_the_hull_at_its_box() {
         let t = tank_at([0.0, 0.0, 0.0], 0.0);

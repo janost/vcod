@@ -24,13 +24,9 @@ pub struct LiveTemp {
     pub te: TempEntity,
 }
 
-/// Who a temp entity is sent to. Retail spells this in `r.svFlags`:
-/// `SVF_BROADCAST` (8) sends to everyone regardless of PVS, and the
-/// single-client flags send to or withhold from one
-/// (`docs/protocol-1.1.md`, "Which entities a client is sent"). The two
-/// single-client arms name a client number, which the snapshot compares with
-/// its own `ps.clientNum`, not with the slot it is written for
-/// (`docs/research/cod11-events-and-fx.md` section 2).
+/// Who a temp entity is sent to, retail's `r.svFlags` (protocol doc, "Which entities a client is
+/// sent"). The two single-client arms name a client number, which the snapshot compares with its
+/// own `ps.clientNum`, not with the slot it is written for (cod11-events-and-fx.md 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     Broadcast,
@@ -132,10 +128,8 @@ pub fn build(te: &TempEntity, number: u32, p: &Cod1Wire) -> EntityState {
     e
 }
 
-/// Whether a snapshot whose `ps.clientNum` is `client_num` may carry this
-/// temp entity at all. A `Broadcast` one still skips the PVS cull; the other
-/// three are culled like any other entity once this says yes
-/// (`crate::server`).
+/// Whether a snapshot whose `ps.clientNum` is `client_num` may carry this temp entity at all. Only
+/// a `Broadcast` one then skips the PVS cull.
 pub fn visible_to(te: &TempEntity, client_num: usize) -> bool {
     te.scope.admits(client_num)
 }
@@ -201,8 +195,7 @@ mod tests {
         assert_eq!(e.origin(p), [1.0, 2.0, 3.0]);
     }
 
-    /// A bullet's impact point reaches the wire whole, each axis toward
-    /// zero: the turret capture's rounds read (1648, 1492, -31).
+    /// The turret capture's rounds read (1648, 1492, -31).
     #[test]
     fn the_origin_is_truncated_toward_zero() {
         let te = TempEntity {

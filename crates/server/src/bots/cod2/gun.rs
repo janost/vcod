@@ -1,11 +1,7 @@
-//! CoD2 bots on the mounted guns (cod2-turrets.md 17). Retail has no
-//! bots and vcod's CoD1 brain mans no gun, so the rule is vcod's own: in
-//! `dm` and `tdm` a bot that sees an enemy in a free gun's arc, past
-//! [`MIN_RANGE`] from it, with a clear walk to the spot behind it, walks
-//! there and taps use once the cursor hint names the gun. On the gun it
-//! turns the barrel onto the nearest enemy in the arc it can see and holds
-//! the trigger once on target; [`IDLE_RELEASE_MS`] without one, it taps
-//! use again and lets go.
+//! CoD2 bots on the mounted guns (cod2-turrets.md 17), a rule of vcod's own: in `dm` and `tdm` a
+//! bot that sees an enemy in a free gun's arc, past [`MIN_RANGE`] from it, walks to the spot behind
+//! it and taps use once the cursor hint names it. It fires at the nearest enemy in the arc it can
+//! see and lets go after [`IDLE_RELEASE_MS`] without one.
 
 use glam::Vec3;
 use vcod_cod2::pmove::ef;
@@ -42,7 +38,6 @@ pub(super) struct GunTask {
     seen: i32,
     /// The last cmd held use: a press is its rising edge.
     pressed: bool,
-    /// On the gun, not walking to it.
     manning: bool,
 }
 
@@ -191,10 +186,7 @@ impl Cod2Bots {
 mod tests {
     use super::*;
 
-    /// A bot pinned behind a free gun on mp_toujane `dm`, with a foe that
-    /// cannot shoot pinned in the gun's arc 400 ahead, mounts it and hits
-    /// the foe; with the foe moved out of the arc it lets go within
-    /// [`IDLE_RELEASE_MS`] and a second. Needs `COD2_DIR`.
+    /// The foe, who cannot shoot, stands in the arc 400 ahead, then out of it.
     #[test]
     fn a_bot_mans_a_free_gun_and_lets_go_with_no_foe_in_its_arc() {
         use crate::bots::cod2::rig::Cod2Rig;

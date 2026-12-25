@@ -1,12 +1,6 @@
-//! CoD4 1.7's shellshock on the client (docs/research/cod4-client-view.md
-//! 8): the drawn snapshot's `shellshockIndex`, `shellshockTime` and
-//! `shellshockDuration` name a configstring (1954 + the index) whose
-//! `shock/<name>.shock` record (`vcod_cod4::shock`) drives the frame as
-//! `CG_UpdateShellShock` and the shellshock blend do:
-//! the screen blend (a
-//! flashbang's white-out over a still of its first frame, a blur's last
-//! frame over this one), the camera's kick, the mouse's caps and
-//! sensitivity, and the sound mix with its tinnitus loop and end.
+//! CoD4 1.7's shellshock on the client (docs/research/cod4-client-view.md 8): the drawn snapshot's
+//! `shellshockIndex` names a configstring (1954 + the index) whose `shock/<name>.shock` record
+//! drives the screen blend, the camera's kick, the mouse and the sound mix.
 
 use vcod_cod4::shock::{ScreenType, ShockParms};
 use vcod_common::fguard;
@@ -21,14 +15,12 @@ pub enum Screen {
     Blur { decay_ms: i32 },
     /// The first frame of a flash: captured, nothing drawn.
     Save,
-    /// `RB_BlendSavedScreenFlashedCmd`: the still times `grab` plus
-    /// `white`, added to the frame (`shell_shock_flashed`, blend One One);
+    /// `RB_BlendSavedScreenFlashedCmd`: the still times `grab` plus `white`, added to the frame;
     /// both the bytes the vertex colour carries.
     Flash { white: f32, grab: f32 },
 }
 
-/// The mouse half: the sensitivity's scale and the turn caps, degrees a
-/// second (0 for none).
+/// The sensitivity's scale and the turn caps, degrees a second (0 for none).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Look {
     pub sensitivity: f32,
@@ -44,10 +36,8 @@ impl Look {
     };
 }
 
-/// The sound half: how far into the shock's mix (`k`, 0 none to 1 full:
-/// the engine's fade toward `SND_SetChannelVolumes` and
-/// `SND_SetEnvironmentEffects`), the record it mixes, the blended loop and
-/// a one-shot.
+/// `k` is how far into the shock's mix, 0 none to 1 full: the engine's fade toward
+/// `SND_SetChannelVolumes` and `SND_SetEnvironmentEffects`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Sound {
     /// By `audio::alias::Channel` index, each `1 + (v - 1) * k`.
@@ -112,9 +102,7 @@ const CHANNELS: [&str; 11] = [
     "auto2d",
 ];
 
-/// The newest snapshot's shock: the record its `shellshockIndex` names
-/// (configstring 1954 + the index) out of the session's world, its
-/// `shellshockTime` and `shellshockDuration`.
+/// The newest snapshot's shock: its record, `shellshockTime` and `shellshockDuration`.
 pub(crate) fn of_session(s: &super::cod4::Cod4Session) -> (Option<ShockParms>, i32, i32) {
     let snap = s.client().snapshots.last();
     let u = |n: &str| snap.and_then(|s| s.ps.get(n)).unwrap_or(0);
@@ -133,9 +121,8 @@ pub(crate) fn of_session(s: &super::cod4::Cod4Session) -> (Option<ShockParms>, i
     (parms, start, duration)
 }
 
-/// `CG_Flashbanged` (`iw3mp.exe` 0x42c6f3, inlined in
-/// `CG_DrawDamageDirectionIndicators`): a shock still running at `now`
-/// whose record blends the screen (cod4-hud.md 19).
+/// `CG_Flashbanged` (`iw3mp.exe` 0x42c6f3): a shock still running at `now` whose record blends the
+/// screen (cod4-hud.md 19).
 pub(crate) fn flashbanged(parms: Option<&ShockParms>, start: i32, duration: i32, now: i32) -> bool {
     start.wrapping_sub(now).wrapping_add(duration) > 0
         && parms.is_some_and(|p| p.screen != ScreenType::None)
@@ -150,8 +137,7 @@ pub struct Cod4Shock {
     end_played_at: Option<i32>,
 }
 
-/// Where a frame sits in a shock: client time `now` against a shock that
-/// started at `start` and runs `duration` ms.
+/// Client time `now` against a shock from `start` for `duration` ms.
 #[derive(Clone, Copy)]
 struct Span {
     start: i32,
@@ -172,9 +158,8 @@ impl Span {
     }
 }
 
-/// A linear ramp over `span` ms: 0 at `ms <= 0`, 1 at `ms >= span`. Every
-/// fade in the shock (screen, mix, loop, mouse) is one of these, read off
-/// the time left or, for the mix's fade-in, the time spent.
+/// 0 at `ms <= 0`, 1 at `ms >= span`. The fades read the time left, the mix's fade-in the time
+/// spent.
 fn ramp(ms: i32, span: i32) -> f32 {
     if ms <= 0 {
         0.0
@@ -185,8 +170,7 @@ fn ramp(ms: i32, span: i32) -> f32 {
     }
 }
 
-/// `value` reached `share` of the way from 1: how the mix scales a channel
-/// and the mouse eases its sensitivity back.
+/// `value` reached `share` of the way from 1.
 fn toward(value: f32, share: f32) -> f32 {
     value * share + (1.0 - share)
 }
@@ -206,11 +190,9 @@ fn colour_byte(f: f32) -> f32 {
 const GENERIC_ABORT: &str = "shellshock_end_abort";
 
 impl Cod4Shock {
-    /// The frame at client time `now` for a shock of `parms` that started
-    /// at `start` and lasts `duration` ms (`start` 0, or no record: none).
-    /// A shock runs from a nonzero start once `now` reaches it (the gate
-    /// at `iw3mp.exe` 0x44d020); otherwise the shock ends, its still and
-    /// any end sound dropped.
+    /// The frame at client time `now`; `start` 0, or no record, is no shock. One runs once `now`
+    /// reaches its start (the gate at `iw3mp.exe` 0x44d020); past the end its still and any end
+    /// sound are dropped.
     pub fn frame(
         &mut self,
         parms: Option<&ShockParms>,
@@ -240,9 +222,7 @@ impl Cod4Shock {
         }
     }
 
-    /// The screen blend (cod4-client-view.md 8; `iw3mp.exe` 0x44ca00
-    /// flashed, 0x44c8d0 blurred). Nothing draws once the shock is over or
-    /// for a record with no blend, and the still goes with it.
+    /// `iw3mp.exe` 0x44ca00 flashed, 0x44c8d0 blurred (cod4-client-view.md 8).
     fn blend(&mut self, p: &ShockParms, span: Span) -> Screen {
         let left = span.left();
         if span.duration <= 0 || left <= 0 || p.screen == ScreenType::None {
@@ -268,8 +248,7 @@ impl Cod4Shock {
         }
     }
 
-    /// The sound mix, the loop and its end (cod4-client-view.md 8;
-    /// `iw3mp.exe` 0x44cbc0).
+    /// `iw3mp.exe` 0x44cbc0 (cod4-client-view.md 8).
     fn mix(&mut self, p: &ShockParms, span: Span) -> Sound {
         if !p.sound {
             return Sound::idle(self.drop_end());
@@ -324,8 +303,7 @@ impl Cod4Shock {
     }
 }
 
-/// The camera (`iw3mp.exe` 0x44cf10): 1.1's kick over the same table, its
-/// radius eased out over the last 3 s.
+/// `iw3mp.exe` 0x44cf10: 1.1's kick over the same table, its radius eased out over the last 3 s.
 fn kick(p: &ShockParms, span: Span) -> [f32; 2] {
     let k = crate::play::shock::ShockParams {
         kick_rate: p.kick_rate,
@@ -335,9 +313,8 @@ fn kick(p: &ShockParms, span: Span) -> [f32; 2] {
     crate::play::shock::view_kick(&k, span.elapsed(), span.duration)
 }
 
-/// The mouse (`iw3mp.exe` 0x44ce30): the record's sensitivity scale and
-/// turn caps while `lookControl_fadeTime` or more is left, each eased
-/// back to none over that time.
+/// `iw3mp.exe` 0x44ce30: held while `lookControl_fadeTime` or more is left, then eased back to
+/// none.
 fn look(p: &ShockParms, span: Span) -> Look {
     let left = span.left();
     if !p.look || left <= 0 {
@@ -351,8 +328,7 @@ fn look(p: &ShockParms, span: Span) -> Look {
     }
 }
 
-/// A snapshot's 32-bit shock time at the ends of an i32 wraps as retail's
-/// does: no overflow before the parms check or in the span (BUG-122).
+/// The times wrap as retail's do.
 #[cfg(test)]
 #[test]
 fn shock_times_at_the_i32_edges_do_not_overflow() {
@@ -388,10 +364,7 @@ mod tests {
         )
     }
 
-    /// A 6 s flashbang: the first frame saves the still, then the screen
-    /// is white with the still at full until 3.5 s before the end, the
-    /// white eases out over those 3.5 s and the still over the last one;
-    /// past the end nothing draws.
+    /// A 6 s flashbang; the white eases out over the last 3.5 s, the still over the last one.
     #[test]
     fn a_flashbang_whites_out_then_fades_to_the_still() {
         let p = flash();
@@ -419,10 +392,7 @@ mod tests {
         assert_eq!(s.frame(Some(&p), 8000, 2000, 8000).screen, Screen::Save);
     }
 
-    /// The flashbang's tinnitus loops from the start; 2 s past the shock
-    /// (`soundLoopEndDelay`) its end plays once while the loop blends
-    /// toward its silent twin over 2 s more. The weapon channel sits at a
-    /// tenth while the mix is in, fading in over 250 ms.
+    /// `soundLoopEndDelay` is 2 s; the end plays once while the loop blends toward its silent twin.
     #[test]
     fn the_flashbangs_tinnitus_loops_then_ends() {
         let p = flash();
@@ -447,8 +417,7 @@ mod tests {
         assert_ne!(s.frame(Some(&p), 1000, 6000, 2000).kick, [0.0, 0.0]);
     }
 
-    /// The concussion's record caps the turn at 35 a second and scales the
-    /// mouse by a tenth, both easing back over its last 2 s.
+    /// The concussion's record: 35 degrees a second, both easing back over its last 2 s.
     #[test]
     fn the_concussion_caps_the_turn() {
         let p = ShockParms::from_text(
@@ -517,9 +486,6 @@ mod tests {
     }
 }
 
-/// The stock records and the aliases they name, in the zones (`COD4_DIR`;
-/// vacuous without it): `flashbang` whites out and leaves the walk alone,
-/// `concussion_grenade_mp` slows it and caps the turn.
 #[cfg(test)]
 #[test]
 fn the_zones_hold_the_flashbang_and_concussion_records() {

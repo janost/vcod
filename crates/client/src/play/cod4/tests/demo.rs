@@ -4,11 +4,8 @@
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
-/// `record` against vcod-server's `war` with four shooting bots,
-/// watched as a spectator, then `demo` of the file in process
-/// (cod4-demos.md 6): the demo opens on the live table, holds every
-/// snapshot the session saw from its first full frame on, state for
-/// state, fires the same events off them, and ends on the trailer.
+/// Four shooting bots, watched as a spectator (cod4-demos.md 6): every snapshot from the session's
+/// first full frame on, state for state.
 #[test]
 fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
     use vcod_server::cod4::{Cod4Config, Cod4Server};
@@ -48,8 +45,7 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
         while since(t0) < Duration::from_secs(16) {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             s.take_commands();
-            // Past the match start's `d`s (the `*_1mc_boost` slots at
-            // 3 s): one landing while the record waits for its full
+            // Past the match start's `d`s (at 3 s): one landing while the record waits for its full
             // frame never reaches the file (cod4-demos.md 4).
             if started.is_none() && since(t0) > Duration::from_secs(4) {
                 // A name that leaves `demos/` opens nothing.
@@ -177,8 +173,7 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
     assert_eq!(a, b);
 }
 
-/// A demo file as `iw3mp.exe` writes one (cod4-demos.md 2, 3, 8),
-/// byte by byte off the binary's writes and apart from
+/// Written byte by byte off the binary (cod4-demos.md 2, 3, 8), apart from
 /// [`vcod_cod4::net::demo::Recording`].
 #[derive(Default)]
 struct RetailDemo(Vec<u8>);
@@ -231,14 +226,9 @@ impl std::io::Write for Sink {
     }
 }
 
-/// A retail capture's server messages written as a demo twice, by
-/// [`RetailDemo`] and by vcod's `Recording`. The record starts as the
-/// gamestate lands: retail's `record` waits for its first snapshot,
-/// but the capture's client never asked for the full frame a later
-/// start waits for. A row from each snapshot's playerstate goes in
-/// after each message, as `CL_WritePacket` adds one between them.
-/// Returns both files and the table the capture's client ends on, its
-/// `d` commands applied as a live client applies them.
+/// A retail capture's server messages written by [`RetailDemo`] and by vcod's `Recording`, a row
+/// from each snapshot's playerstate after each message, as `CL_WritePacket` adds one. Returns both
+/// files and the capture client's closing table.
 fn capture_demo(name: &str) -> (Vec<u8>, Vec<u8>, Vec<Vec<u8>>) {
     use vcod_cod4::net::capture::{self, Item, Session};
     use vcod_cod4::net::demo::{ARCHIVE_ROWS, Archive, ArchiveRing, Recording};
@@ -329,13 +319,8 @@ fn capture_demo(name: &str) -> (Vec<u8>, Vec<u8>, Vec<Vec<u8>>) {
     (retail.0, vcod, table)
 }
 
-/// Retail to vcod and back (cod4-demos.md 8): a retail spectator
-/// capture written in retail's framing plays in vcod's `demo`, every
-/// record read, every message parsed, the capture's snapshots state for
-/// state from the first on, its events and its closing table, `d`s
-/// applied; and
-/// vcod's recorder, fed the same messages and rows, writes the same
-/// file byte for byte.
+/// cod4-demos.md 8: a retail spectator capture in retail's framing; vcod's recorder, fed the same
+/// messages and rows, writes it byte for byte.
 #[test]
 fn cod4_retail_framed_demo_plays_and_vcod_writes_it_alike() {
     let name = "play-1.7-spec.txt";
@@ -405,9 +390,7 @@ fn cod4_retail_framed_demo_plays_and_vcod_writes_it_alike() {
     assert_eq!(a, b);
 }
 
-/// `CL_ReadDemoMessage` reads a message acknowledging more than 128
-/// behind `reliableSequence` (0 on playback) and never parses it
-/// (`iw3mp.exe` 0x46907c): -129 is skipped, -128 parsed.
+/// `iw3mp.exe` 0x46907c; `reliableSequence` stays 0 on playback.
 #[test]
 fn a_demo_message_acknowledging_behind_the_ring_is_skipped() {
     use std::collections::BTreeMap;
@@ -438,11 +421,8 @@ fn a_demo_message_acknowledging_behind_the_ring_is_skipped() {
     assert_eq!(d.demo_counts(), Some((3, 1)), "records read, parse errors");
 }
 
-/// A gamestate inside the demo primes its clock again, as
-/// `CL_InitCGame`'s `CA_PRIMED` (`iw3mp.exe` 0x45c023) ends
-/// `CL_SetCGameTime`'s read loop (0x45c627): the next frame reads one
-/// record and its snapshot seeds the clock, where the old clock would
-/// wait four seconds to reach it.
+/// `CL_InitCGame`'s `CA_PRIMED` (`iw3mp.exe` 0x45c023) ends `CL_SetCGameTime`'s read loop
+/// (0x45c627). The old clock would wait four seconds to reach the new snapshot.
 #[test]
 fn a_gamestate_inside_a_demo_primes_its_clock_again() {
     use std::collections::BTreeMap;
@@ -492,10 +472,7 @@ fn a_gamestate_inside_a_demo_primes_its_clock_again() {
     assert_eq!(d.gamestates, 2);
 }
 
-/// `timedemo`'s csv (`iw3mp.exe` 0x45c350): named for the gamestate's
-/// map and `r_mode`, opened on the first timed frame, a
-/// `<frames counted>,<ms since the last>` row each frame after it, whole
-/// once the demo ends; a plain `demo` writes none.
+/// `iw3mp.exe` 0x45c350.
 #[test]
 fn cod4_timedemo_writes_a_row_a_frame_after_the_first() {
     use std::collections::BTreeMap;
@@ -576,8 +553,6 @@ fn cod4_timedemo_writes_a_row_a_frame_after_the_first() {
     assert!(counted >= 4, "{counted}");
 }
 
-/// A demo sheds its old snapshots as a live session does and plays the
-/// same events to its end.
 #[test]
 fn cod4_demo_sheds_old_snapshots_and_plays_on() {
     let (retail, _, _) = capture_demo("play-1.7-spec.txt");
@@ -615,10 +590,7 @@ fn cod4_demo_sheds_old_snapshots_and_plays_on() {
     assert_eq!(shed, all);
 }
 
-/// A player records himself running back and forth on mp_crash and
-/// turning, predicted as the app plays, and the demo plays back at
-/// 144 frames a second: his eye moves and his view turns nearly every
-/// frame, where they stood still between snapshots (cod4-demos.md 5).
+/// Played back at 144 frames a second (cod4-demos.md 5).
 #[test]
 fn cod4_live_recorded_run_plays_back_smoothly() {
     use crate::play::input::Action;
@@ -726,8 +698,7 @@ fn cod4_live_recorded_run_plays_back_smoothly() {
     );
     assert!(steps.len() > 500, "{} frames", steps.len());
     assert!(turn > 0.1, "the view never turned: {turn}");
-    // A frame or two a second stand still at a wall or where the run
-    // turns back; a stepped view stood still six frames in seven.
+    // A frame or two a second stand still at a wall or where the run turns back.
     assert!(turn_still * 20 < steps.len(), "{turn_still} still turns");
     assert!(run_still * 5 < steps.len(), "{run_still} still eyes");
 }

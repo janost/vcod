@@ -12,9 +12,8 @@ use crate::fx::sim::FxQuad;
 pub(super) const SIZE: (u32, u32) = (320, 240);
 
 impl Renderer {
-    /// [`Renderer::new`] without a window: the same device features, limits
-    /// and build, drawing into an offscreen target of the swapchain's
-    /// format. `None` without an adapter that has BC textures.
+    /// [`Renderer::new`] without a window, drawing into an offscreen target.
+    /// `None` without an adapter that has BC textures.
     pub(crate) fn headless(
         fs: &dyn AssetSource,
         hdr: bool,

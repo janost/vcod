@@ -1,22 +1,8 @@
-//! The server's gun-kick spring against retail's: three captures of
-//! `--save-slope --probe-autofire --probe-weapon thompson_mp` from
-//! `client-probes/probe_prone`'s street placement on mp_carentan, the
-//! thompson held from the hip, held down the sight, then tapped, at a wall
-//! about 1090 units out (`mp_carentan-dm-slope-8ms-gunkick-{1.1,1.5,uo}.txt`).
-//! Each server ran a thompson file with [`EDITS`] applied: no spread, so a
-//! round leaves along the aim block's direction, and the gun-kick ranges
-//! pinned, so the spring's draw is the same on every server whatever its
-//! `rand()` returns.
-//!
-//! On 1.5b and UO each sighted round climbs the wall: `G_PlayerEvent` kicks
-//! the spring off every fire event and the next cmd's aim block adds it
-//! down the sight. 1.1d's never kicks it, and its rounds stay on one spot
-//! (docs/research/cod15-movement.md 6, cod11-combat.md 15.2). Ours runs the
-//! same probe gametype, replays the capture's cmds at their own times, and
-//! compares every impact in order.
-//!
-//! Needs `COD_DIR`: the 1.1 capture runs at a 1.1 install, the 1.5 one at a
-//! 1.5 or UO install (UO's `main/` is 1.5's), the UO one at a UO install.
+//! The server's gun-kick spring against 1.1d, 1.5b and UO, impact by impact: a
+//! thompson held from the hip, held down the sight, then tapped. The weapon
+//! file runs with [`EDITS`]: no spread, and the kick ranges pinned, so every
+//! `rand()` gives the same draw. 1.5b and UO climb the wall, 1.1d never kicks
+//! the spring (cod15-movement.md 6, cod11-combat.md 15.2).
 
 use crate::common;
 
@@ -171,7 +157,6 @@ fn retail(text: &str) -> Capture {
     }
 }
 
-/// The bullet impacts on one of our snapshots.
 fn our_impacts(p: &Cod1Wire, s: &vcod_common::net::snapshot::Snapshot) -> Vec<(u32, [i32; 3])> {
     s.entities
         .iter()
@@ -192,12 +177,9 @@ fn our_impacts(p: &Cod1Wire, s: &vcod_common::net::snapshot::Snapshot) -> Vec<(u
         .collect()
 }
 
-/// The probe on ours: joined allies with the edited thompson, placed by the
-/// gametype and moved onto the origin retail's first snapshot read, held
-/// until ours' clock reaches that snapshot,
-/// then each frame the cmds retail's snapshot of that frame had
-/// acknowledged, at their own times: the sight's idle sway runs on the
-/// level time, so both servers aim on the same one.
+/// The probe on ours, placed where retail's first snapshot read and held until
+/// our clock reaches it, then retail's cmds at their own times: the sight's
+/// idle sway runs on the level time.
 fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, cap: &Capture) -> Vec<Vec3> {
     let path = format!("weapons/mp/{WEAPON}");
     let stock = fs.read(&path).expect("the stock thompson");
@@ -252,9 +234,8 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, cap: &Capture) -> Vec<Vec3> {
         }
     }
     assert!(placed_at.is_some(), "the probe never placed the client");
-    // Where the drop onto the street settles rides the cmd clock of the fall
-    // (y 1929.94 to 1930.12 over the UO captures from this spot), and the
-    // capture holds no cmds from before it settled: stand where retail's did.
+    // Where the drop settles rides the cmd clock of the fall, and the capture
+    // has no cmds from before it: stand where retail's did.
     sv.place_client(0, cap.origin, 90.0);
 
     let delta = |cl: &vcod_common::net::NetClient<common::ClientEnd>| {
@@ -371,11 +352,9 @@ fn file_key(stock: &[u8], key: &str) -> f32 {
         .unwrap_or_else(|| panic!("no {key}"))
 }
 
-/// A fire cmd's anim `rand()` (`PM_Weapon` inside `Pmove`, cod15-movement.md
-/// 6.1) is the stream's first draw; `BG_WeaponFireRecoil`'s view kick takes
-/// the next two and the gun kick the two after. The spring's speeds after the
-/// cmd read which draws it got. No capture gates the order: retail seeds
-/// libc off the clock.
+/// `rand()`'s order in a fire cmd: the anim (`PM_Weapon`, cod15-movement.md
+/// 6.1), then two for `BG_WeaponFireRecoil`'s view kick, then two for the gun
+/// kick. No capture gates it: retail seeds libc off the clock.
 fn fire_cmd_draw_order(p: &'static Cod1Wire, fs: Option<Pk3Fs>) {
     let Some(fs) = fs else { return };
     const SEED: u64 = 7;

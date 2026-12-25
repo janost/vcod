@@ -108,7 +108,6 @@ fn precache_vehicle(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value
     Ok(Value::Undefined)
 }
 
-/// `getNumVehicles()`: the live vehicles.
 fn get_num_vehicles(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, _args: &[Value]) -> Ret {
     Ok(Value::Int(host.vehicles.live.len() as i32))
 }
@@ -152,10 +151,8 @@ const WHEELS: [&str; 6] = [
     "middle_right",
 ];
 
-/// `getWheelSurface(name)` (0x8e7c1): the surface type the wheel's last
-/// suspension trace stored (`rec+0x158`), `"none"` for 0. A dedicated
-/// server's `trap_SurfaceTypeToName` answers `"default"` for any other
-/// (coduo-vehicles.md 17).
+/// `getWheelSurface(name)` (0x8e7c1; coduo-vehicles.md 17): off the wheel's last suspension trace
+/// (`rec+0x158`), `"none"` for 0. A dedicated server names any other `"default"`.
 fn get_wheel_surface(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = vehicle(host, recv)?;
     // `Scr_GetConstString(0)` reads the name ahead of the kind test; a
@@ -291,10 +288,9 @@ fn clear_turret_target(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[V
     Ok(Value::Undefined)
 }
 
-/// The three fire methods (`CMD_VEH_FireTurret` 0x8ee02,
-/// `CMD_VEH_FireAltTurret` 0x8f57e, `G_VEH_FireGunner` 0x8fc7a): a shell
-/// gun spawns its shell inside the call; a bullet gun queues the shot for
-/// the server, which traces it against the bodies.
+/// `CMD_VEH_FireTurret` (0x8ee02), `CMD_VEH_FireAltTurret` (0x8f57e), `G_VEH_FireGunner` (0x8fc7a):
+/// a shell spawns inside the call; a bullet is queued for the server, which traces it against the
+/// bodies.
 fn fire(host: &mut GameHost, cx: &mut Cx, recv: Recv, gun: Gun) -> Ret {
     let id = living_vehicle(host, cx, recv)?;
     if crate::game::vehicle::fire::fires_shell(host, id, gun) {
@@ -368,10 +364,8 @@ fn verify_position(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]
     Ok(Value::Int(i32::from(clear)))
 }
 
-/// `clearVehiclePosition()` (0x6950e): whatever stands in the vehicle's box
-/// (mask 0x4000100: corpses and dropped items) is deleted as `delete()`
-/// does it: notified `death` with itself, unlinked and freed 100 ms on (a
-/// dead player's corpse link is only notified).
+/// `clearVehiclePosition()` (0x6950e): the corpses and dropped items in the vehicle's box (mask
+/// 0x4000100) go as by `delete()`; a dead player's corpse link is only notified.
 fn clear_vehicle_position(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     for e in crate::game::vehicle::clutter_in_box(host, cx, id) {
@@ -380,11 +374,8 @@ fn clear_vehicle_position(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &
     Ok(Value::Undefined)
 }
 
-/// `GScr_GetVehicleNodeIndex` (0x9836c): a node is a class-2 object, and
-/// only `getVehicleNode`, `getVehicleNodeArray` and `getAllVehicleNodes`
-/// (0x984d2..0x98726) make one. UO MP registers none of the three, so an
-/// entity is never a node and anything else is not an entity
-/// (coduo-vehicles.md 17).
+/// `GScr_GetVehicleNodeIndex` (0x9836c; coduo-vehicles.md 17). UO MP registers none of the builtins
+/// that make a node, so an entity is never one.
 fn vehicle_node(args: &[Value], i: usize) -> ErrorKind {
     match args.get(i) {
         Some(Value::Entity(_)) => ErrorKind::Custom("Not a vehicle node".into()),
@@ -522,8 +513,7 @@ mod tests {
         }
     }
 
-    /// `verifyPosition`'s box on a hull 140 square and 100 high: 160.8 to
-    /// each side, 32 below it and 168 above (coduo-vehicles.md 16).
+    /// 160.8 to each side, 32 below and 168 above (coduo-vehicles.md 16).
     #[test]
     fn a_vehicle_s_spot_is_free_once_nobody_stands_in_the_padded_box() {
         const BODY: i32 = 0x2000000;
@@ -558,9 +548,7 @@ mod tests {
         });
     }
 
-    /// The path methods' order (coduo-vehicles.md 17): `attachPath` and
-    /// `setSwitchNode` read the node before the use test, `setWaitNode`
-    /// and the speeds test use first; a driven vehicle tells them apart.
+    /// coduo-vehicles.md 17; a driven vehicle tells the orders apart.
     #[test]
     fn the_path_methods_raise_in_retail_s_order() {
         let (mut vm, mut host) = uo();
@@ -616,8 +604,6 @@ mod tests {
         });
     }
 
-    /// `joltBody`'s speed fraction is held to 0..1 and its deceleration to
-    /// 0 or more, in mph; a good jolt queues for the step.
     #[test]
     fn jolt_body_checks_its_fraction_and_deceleration() {
         let (mut vm, mut host) = uo();
@@ -647,7 +633,6 @@ mod tests {
         });
     }
 
-    /// `makeVehicleUnusable` is refused while a driver sits in seat 1.
     #[test]
     fn a_driven_vehicle_cannot_be_made_unusable() {
         let (mut vm, mut host) = uo();

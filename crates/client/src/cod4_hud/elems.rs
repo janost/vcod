@@ -14,10 +14,7 @@ use crate::hud::{HudQuad, font};
 use crate::play::cod4::{Cod4Session, client_name};
 
 impl Cod4Hud {
-    /// One pass of `CG_Draw2dHudElems`: the elements
-    /// of that pass by `sort`, text through the
-    /// label and the text or value, materials by their configstring's
-    /// image. Waypoints (in the world) are left out.
+    /// One pass of `CG_Draw2dHudElems`, by `sort`. Waypoints (in the world) are left out.
     pub(super) fn draw_elems(
         &self,
         l: &Loaded,
@@ -86,8 +83,7 @@ impl Cod4Hud {
         }
     }
 
-    /// `GetHudElemInfo`'s label and text, `None` for a kind drawn
-    /// otherwise.
+    /// `None` for a kind drawn otherwise.
     pub(crate) fn elem_text(
         &self,
         s: &Cod4Session,
@@ -140,10 +136,8 @@ impl Cod4Hud {
     }
 }
 
-/// How far into a hudelem tween `now` is, 0..=1, or `None` when there is
-/// none or it is over (the element then shows its end value). A tween
-/// is a pair of fields, a start time and a length in ms; `fadeOverTime`,
-/// `scaleOverTime` and `moveOverTime` each write one (cod4-hud.md 5).
+/// How far into a tween `now` is, 0..=1; `None` when there is none or it is over, and the element
+/// shows its end value. `start` and `length` are ms (cod4-hud.md 5).
 fn tween(start: i32, length: i32, now: i32) -> Option<f32> {
     let into = now - start;
     (length > 0 && into < length).then(|| (into.max(0) as f32 / length as f32).min(1.0))
@@ -157,17 +151,14 @@ fn tweened<const N: usize>(from: [f32; N], to: [f32; N], frac: Option<f32>) -> [
     }
 }
 
-/// The element's colour: `fromColor` to `color` over `fadeTime` from
-/// `fadeStartTime`, each byte over 255. INFERRED (cod4-hud.md 5).
+/// `fromColor` to `color` over `fadeTime` (cod4-hud.md 5), each byte over 255.
 pub(super) fn colour(to: [u8; 4], from: [u8; 4], start: i32, time: i32, now: i32) -> [f32; 4] {
     let unit = |c: [u8; 4]| c.map(|b| f32::from(b) / 255.0);
     tweened(unit(from), unit(to), tween(start, time, now))
 }
 
-/// A material's or a waypoint's drawn width and height: `fromWidth`,
-/// `fromHeight` to `width`, `height` over `scaleTime` from
-/// `scaleStartTime` (`scaleOverTime`, the stock progress bar's fill), in
-/// virtual units. INFERRED (cod4-hud.md 5).
+/// `fromWidth`, `fromHeight` to `width`, `height` over `scaleTime` (cod4-hud.md 5), in virtual
+/// units.
 pub(super) fn material_size(e: &HudElem, now: i32) -> (f32, f32) {
     let size = |w: i32, h: i32| [w as f32, h as f32];
     let [w, h] = tweened(
@@ -178,9 +169,8 @@ pub(super) fn material_size(e: &HudElem, now: i32) -> (f32, f32) {
     (w, h)
 }
 
-/// A timer's ms at `now`: an up timer's since `time`, a down timer's
-/// left until it, rounded up to the unit it shows (a second, a tenth);
-/// never below 0.
+/// An up timer's ms since `time`, a down timer's left until it, rounded up to the unit it shows (a
+/// second, a tenth); never below 0.
 fn elem_time(e: &HudElem, now: i32) -> i32 {
     let unit = match e.kind {
         h::kind::TIMER_DOWN => 1000,
@@ -210,8 +200,7 @@ fn roll(seed: &mut i32) -> i32 {
     (*seed / 0x1_0000) & 0x7fff
 }
 
-/// A scrambled letter: a cell off `cell_seed` for an odd `pick`, else the
-/// one `letter` picks.
+/// A cell off `cell_seed` for an odd `pick`, else the one `letter` picks.
 fn scrambled(pick: i32, letter: i32, mut cell_seed: i32, alpha: f32) -> Letter {
     let odd = pick & 1 != 0;
     Letter {
@@ -224,9 +213,8 @@ fn scrambled(pick: i32, letter: i32, mut cell_seed: i32, alpha: f32) -> Letter {
     }
 }
 
-/// What each letter of `text` draws under `setPulseFX`, `None` one that is
-/// gone (`iw3mp.exe` 0x613b30 and 0x613c40, cod4-hud.md 5.2): typed in to a
-/// scrambled last one, then taken apart in a random order.
+/// `setPulseFX` (`iw3mp.exe` 0x613b30 and 0x613c40, cod4-hud.md 5.2): `None` for a letter that is
+/// gone.
 fn pulse(e: &HudElem, text: &[char], now: i32, alpha: f32) -> Vec<Option<Letter>> {
     let birth = e.fx_birth_time.min(now);
     let t = now.saturating_sub(birth);
@@ -282,8 +270,8 @@ fn pulse(e: &HudElem, text: &[char], now: i32, alpha: f32) -> Vec<Option<Letter>
         .collect()
 }
 
-/// Lays out `text` at `at` by [`pulse`], a scrambled letter centred on the
-/// place of the one it stands for, `cells` the decode material's image.
+/// A scrambled letter is centred on the place of the one it stands for; `cells` is the decode
+/// material's image.
 fn pulse_text(
     f: &font::Font,
     e: &HudElem,
@@ -348,8 +336,7 @@ mod tests {
 
     use super::super::tests::replay;
 
-    /// `setPulseFX`: a letter per `fxLetterTime`, the last scrambled, then
-    /// what 1.7's 0x613b30 and 0x613c40 leave of the text in the decay.
+    /// 0x613b30, 0x613c40.
     #[test]
     fn pulse_fx_types_the_letters_in_then_takes_them_apart() {
         let e = HudElem {
@@ -405,8 +392,7 @@ mod tests {
         }
     }
 
-    /// The hudelem tweens at a few times: `fadeOverTime`'s colour,
-    /// `scaleOverTime`'s material and waypoint sizes, and the timers' ms.
+    /// `fadeOverTime`, `scaleOverTime` and the timers.
     #[test]
     fn hudelem_tweens_over_time() {
         let e = HudElem {
@@ -453,11 +439,8 @@ mod tests {
         assert_eq!(ms(h::kind::CLOCK_DOWN, 5300), 300);
     }
 
-    /// Retail's prematch (cod4-hud.md 13): `matchStartTimer`'s text and
-    /// down timer, in the objective font at the centre, "Waiting for
-    /// teams to be ready..." over the 15 s wait, then "Match begins in:"
-    /// over the 5 s count, both gone at 19800; both `hideWhenInMenu`, so
-    /// a menu up takes their glyphs off the screen.
+    /// cod4-hud.md 13: 15 s of "Waiting for teams to be ready...", then 5 s of "Match begins in:",
+    /// both gone at 19800 and both `hideWhenInMenu`.
     #[test]
     fn prematch_capture_draws_the_wait_text_and_the_countdown() {
         let shell = Shell::new();
@@ -520,9 +503,8 @@ mod tests {
         assert_eq!(span("0:09").0, wait.0);
         assert!(span("0:05").1 > begins.0 && span("0:01").1 == begins.1);
         assert_eq!(seen.len(), 11, "{seen:?}");
-        // The wait line's glyphs and its timer's (31 + 4 letters, a shadow
-        // each) leave with a menu up, and the spawn's other
-        // `hideWhenInMenu` elements with them.
+        // The wait line's glyphs and its timer's (31 + 4 letters, a shadow each), and the spawn's
+        // other `hideWhenInMenu` elements.
         assert!(hidden.is_some_and(|n| n >= 2 * (31 + 4)), "{hidden:?}");
         assert!(
             (19_700..20_000).contains(&before) && after > before,

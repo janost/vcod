@@ -119,13 +119,9 @@ impl VehicleInfo {
         self.maxs.map(|v| v * 0.5)
     }
 
-    /// `ParseConfigStringToStruct` over one file's info string, the header
-    /// already stripped, then the scalings. An error on a bad `type`, which
-    /// is retail's `Com_Error`, or, vcod's own, on numbers that would panic
-    /// or hang the drive step, where retail misbehaves: one past
-    /// [`MAX_MAGNITUDE`] or not finite, a negative one the step takes as a
-    /// size, a box whose mins pass its maxs, or no `maxSpeed` on a kind that
-    /// drives. Stock files are all inside these (coduo-vehicles.md 10.1).
+    /// `ParseConfigStringToStruct` over one file's info string, then the scalings
+    /// (coduo-vehicles.md 10.1). A bad `type` is retail's `Com_Error`; vcod also refuses numbers
+    /// that would panic or hang the drive step, which no stock file has.
     pub fn parse(name: &str, body: &str) -> Result<VehicleInfo, String> {
         let kv = info_pairs(body);
         let get = |k: &str| {
@@ -226,10 +222,8 @@ pub struct VehicleInfos {
 }
 
 impl VehicleInfos {
-    /// The files under `vehicles/` in search order (newest pak first, each
-    /// pak's own entry order, a name seen before skipped), at most 64.
-    /// A file that fails the header, size, `type` or number check is
-    /// skipped where retail stops the level.
+    /// The files under `vehicles/` in search order (newest pak first, a name seen before skipped),
+    /// at most 64. A file that fails a check is skipped where retail stops the level.
     pub fn load(fs: &Pk3Fs) -> VehicleInfos {
         let mut list = Vec::new();
         for name in fs
@@ -298,10 +292,6 @@ mod tests {
 
     const PANZER: &str = r"\type\tank\steerWheels\0\texureScroll\1\quadBarrel\0\bulletDamage\0\grenadeDamage\1\projectileDamage\1\hasGunner\1\numPassengers\0\texureScrollScale\5.5\maxSpeed\15\accel\12.55\rotRate\50\rotAccel\70\maxBodyPitch\5\maxBodyRoll\5\collisionDamage\100\collisionSpeed\15\suspensionTravel\7\useHintString\GMI_VEHICLE_PANZERIV_HINT\turretWeapon\PanzerIV_turret_mp\turretAltWeapon\mg34_tank_mp\turretHorizSpanLeft\180\turretHorizSpanRight\180\turretVertSpanUp\30\turretVertSpanDown\15\turretRotRate\30\turretGunnerWeapon\mg42_turret_mp\turretGunnerHorizSpanLeft\180\turretGunnerHorizSpanRight\180\turretGunnerVertSpanUp\50\turretGunnerVertSpanDown\30\turretGunnerRotRate\360\lowIdleSnd\panzerIV_idle_low\highIdleSnd\panzerIV_idle_high\lowEngineSnd\panzerIV_engine_low\highEngineSnd\panzerIV_engine_high\turretSpinSnd\panzerIV_turret_spin\turretStopSnd\panzerIV_turret_stop\impactSnd\vehicle_impact\engineSndSpeed\10\dmgScaleFront\33\dmgScaleSide\50\dmgScaleBehind\100\dmgScaleBullet\100\dmgScaleUnder\200\minsX\-70\minsY\-70\minsZ\0\maxsX\70\maxsY\70\maxsZ\120\accelFwdRollDegrees\2.5\accelSideRollDegrees\2.5\accelSpringTension\1.2\stepsize\42\collisionFrontDist\105\collisionBackDist\112";
 
-    /// The files that broke the drive step are skipped: a negative turn
-    /// rate, a negative box the dismount sizes its search with, a span that
-    /// sent the turret's angle fold past 2^33, and no `maxSpeed`, which a
-    /// bump divides by.
     #[test]
     fn a_file_the_drive_step_cannot_take_is_refused() {
         for (key, bad) in [
@@ -339,9 +329,8 @@ mod tests {
         assert_eq!(i.use_hint_string, "GMI_VEHICLE_PANZERIV_HINT");
     }
 
-    /// The UO install's 39 files in retail's order: `pakuo07` first, then
-    /// `pakuo03` less its `_mp` copies, then `main/pak0`
-    /// (docs/research/coduo-vehicles.md 10.1).
+    /// `pakuo07` first, then `pakuo03` less its `_mp` copies, then `main/pak0` (coduo-vehicles.md
+    /// 10.1).
     #[test]
     fn the_uo_install_lists_retails_files_in_retails_order() {
         let Some(fs) = vcod_common::testing::uo_fs() else {

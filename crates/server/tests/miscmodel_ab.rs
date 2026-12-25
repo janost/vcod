@@ -1,10 +1,7 @@
-//! Static models (`misc_model`) in a `bulletTrace`'s way, ours against
-//! retail's. `client-probes/probe_miscmodel` traces segments that run into
-//! one placement where a surface-by-surface clip, each surface culled by
-//! its grown stored bounds short of the best fraction so far, meets another
-//! point than a clip of every triangle at once (combat doc 2.7.2). 1.1d,
-//! 1.5b and UO log the same rows; each test needs `COD_DIR` at its install
-//! and returns early without.
+//! Static models (`misc_model`) in a `bulletTrace`'s way
+//! (`client-probes/probe_miscmodel`, combat doc 2.7.2): retail clips surface by
+//! surface, each culled by its grown stored bounds short of the best fraction
+//! so far, which meets another point than a clip of every triangle at once.
 
 use crate::common;
 
@@ -62,8 +59,7 @@ fn gate(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire, map: &str
 const DEPOT: &str = include_str!("fixtures/miscmodel/mp_depot-miscmodel.txt");
 const CHATEAU: &str = include_str!("fixtures/miscmodel/mp_chateau-miscmodel.txt");
 
-/// mp_depot's boxcars, flatcars and cage lights and mp_chateau's truck on
-/// 1.1d.
+/// 1.1d, mp_depot and mp_chateau.
 #[test]
 fn a_static_model_clips_surface_by_surface() {
     for (map, fixture) in [("mp_depot", DEPOT), ("mp_chateau", CHATEAU)] {

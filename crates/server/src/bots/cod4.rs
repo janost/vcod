@@ -1,30 +1,9 @@
-//! CoD4 bots: vcod's CoD1 brain ([`Bot`]) and graph ([`crate::nav`])
-//! driving clients of a [`Cod4Level`] (docs/bots.md, "CoD4"), the way
-//! [`super::cod2`] drives CoD2's.
-//!
-//! The graph floods the map's clip map (the shared
-//! [`vcod_common::collision::WorldClip`] hook, [`bot_world`]) with walks
-//! under 1.5's movement rules, as CoD2's does, and adds the mantles 1.7's
-//! own pmove climbs ([`mantle_probe`], `Edge::mantle`). The brain
-//! reads a [`BotView`] filled from the 1.7 playerstate and the level's
-//! weapon defs, its weapons renumbered into the brain's 63 ([`Arms`]); its
-//! CoD1 usercmd is rewritten into 1.7's button bits ([`to_cmd4`], the frag
-//! onto the offhand key by [`BotCmd::throw_frag`]) and run through the level's
-//! `ClientThink`, so the body moves by CoD4's pmove. The stock menus are
-//! answered as a client's buttons answer them (`_menus.gsc`): the team
-//! menu with the bot's team, the class menu (`changeclass_marines`,
-//! `changeclass_opfor`) through `changeclass` with a stock class
-//! ([`CLASSES`]). The stock objective scripts' state
-//! ([`Cod4Level::objectives`]) is dealt out as CoD1's S&D view (`sd`, `sab`,
-//! the bomb a [`KeyBomb`]) and United Offensive's domination view (`dom`,
-//! `koth`), so the shared brain plants, defuses and holds zones through the
-//! use key and its feet. A script's `switchToWeapon`
-//! (`a <weapon>`, the briefcase of a plant or defuse) is asked for in the
-//! cmd's weapon byte until it lands, as a client's cgame selects it.
-//!
-//! The tick is the shared driver's (`bots::driver::step`, through
-//! `Cod4Server`'s `BotWorld` in `cod4/bots.rs`); its route goes without
-//! the driver's yields and CoD1 pmove probes, as CoD2's.
+//! CoD4's side of the bots (docs/bots.md, "CoD4"): a [`BotView`] off the 1.7 playerstate and weapon
+//! defs, the weapons renumbered into the brain's 63 ([`Arms`]), the brain's cmd in 1.7's bits
+//! ([`to_cmd4`]), the stock objective scripts dealt out as CoD1's S&D and UO's domination views,
+//! and mounted guns ([`gun`]). The driver calls it through `Cod4Server`'s `BotWorld`
+//! (`cod4/bots.rs`). The graph floods the clip map with walks under 1.5's movement rules and adds
+//! the mantles 1.7's own pmove climbs ([`mantle_probe`]).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
@@ -70,10 +49,9 @@ pub const CLASSES: [&str; 5] = [
 /// hands.
 const BRAIN_WEAPONS: usize = 63;
 
-/// One bot's weapons as its brain numbers them: brain weapon `i + 1` is
-/// CoD4 weapon `self.0[i]`. 1.7 numbers its weapons past 64 (every
-/// attachment is a weapon of its own); a weapon keeps its number for the
-/// bot's life, so the brain's picks hold across ticks.
+/// One bot's weapons as its brain numbers them: brain weapon `i + 1` is CoD4 weapon `self.0[i]`,
+/// since 1.7 numbers its weapons past 64. A weapon keeps its number for the bot's life, so the
+/// brain's picks hold across ticks.
 #[derive(Clone, Debug, Default)]
 pub struct Arms(Vec<u32>);
 
@@ -103,12 +81,9 @@ impl Arms {
     }
 }
 
-/// How long a bot takes to enter the world on a fresh level. A client
-/// loads the map first; a bot at once would spawn before `_spawnlogic`'s
-/// `spawnPerFrameUpdate` has reached every spawn point (one a frame), and
-/// koth's `getSpawnpoint_NearTeam` then compares an unset
-/// `numPlayersAtLastUpdate`, a runtime error that ends retail's level
-/// (cod4-gsc.md 8). 3 s covers 60 spawn points.
+/// How long a bot takes to enter the world on a fresh level, as a client's load does: `_spawnlogic`
+/// reaches one spawn point a frame, and before it has been round all of them koth's spawn pick ends
+/// the level with a runtime error (cod4-gsc.md 8). 3 s covers 60.
 pub(crate) const BOT_LOAD_MS: i32 = 3000;
 
 /// The CoD4 server's bots: the shared state ([`GameBots`]) and what
@@ -165,8 +140,7 @@ pub struct Cod4Own {
     /// Each bot's script switch under way (`a <weapon>`): the weapon and
     /// the ticks left to ask for it.
     switches: HashMap<usize, (u32, u8)>,
-    /// Whether the bots play the objectives; `bot_match`'s `OBJ=0` turns it
-    /// off for a before and after.
+    /// Whether the bots play the objectives; `bot_match`'s `OBJ=0` turns it off.
     pub objectives: bool,
     /// Whether bots man the mounted guns and throw live frags back
     /// ([`gun`]); `bot_match`'s `GUNS=0` and `THROWBACK=0` turn them off.
@@ -218,14 +192,9 @@ struct Sent {
     passed: Vec<usize>,
 }
 
-/// Team `t`'s playing bot sent to the bomb at `at`: the one already sent
-/// while it lives and comes [`FETCH_CLOSING`] nearer within
-/// [`FETCH_STALL_TICKS`], as a `bas` launcher fetch does; else the nearest
-/// not passed over, or the nearest with all passed over. Kept: a ledge's
-/// way up can lead away from the bomb, and two bots the nearest by turns
-/// traded the fetch or the defuse every few ticks under it for a minute
-/// (mp_overgrown). Given up: a body that walks into a wall would hold the
-/// part until the bomb went home.
+/// Team `t`'s bot sent to the bomb at `at`: kept while it lives and comes [`FETCH_CLOSING`] nearer
+/// within [`FETCH_STALL_TICKS`], else the nearest not passed over. A way up can lead away from the
+/// bomb: dealt anew each tick, two bots trade the part under a ledge.
 fn sent_to(
     k: &mut Sent,
     at: [f32; 3],
@@ -301,10 +270,9 @@ impl OwnBots for Cod4Own {
         }
     }
 
-    /// The hits, events heard and weapon numbers of the old level go; the
-    /// classes picked, the gun counts and `bot_match`'s `OBJ`, `GUNS` and
-    /// `THROWBACK` stay, and on the same map the world, rechecked against
-    /// the first frame's brush entities.
+    /// The hits, events heard and weapon numbers of the old level go; the classes picked, the gun
+    /// counts and `bot_match`'s switches stay, and on the same map the world, rechecked against the
+    /// first frame's brush entities.
     fn new_level(&mut self, same_map: bool) {
         let mut fresh = Cod4Own::new();
         fresh.on_level = self.on_level.take();
@@ -387,13 +355,9 @@ impl Cod4Bots {
         self.own.rejoins.insert(slot, Rejoin { at, left, back });
     }
 
-    /// The team menu answers due now ([`Self::rejoin`]), as `(slot,
-    /// answer)`: `spectator` once the menu loop is past the bot's last yell
-    /// ([`super::yell::Gate::holds_menus`], `wait` ms), then the way back
-    /// once `level` has it spectating. One that came free or died before it
-    /// left drops out ([`Self::still_stuck`]). The stock menu thread waits
-    /// on one `menuresponse` at a time, so two answers in one frame lose the
-    /// second.
+    /// The team menu answers due now ([`Self::rejoin`]), as `(slot, answer)`: `spectator` once the
+    /// menu loop is past the bot's last yell (`wait` ms), then the way back once it spectates. The
+    /// menu thread waits on one `menuresponse` at a time: two answers in one frame lose the second.
     pub(crate) fn take_rejoins(
         &mut self,
         level: &mut Cod4Level,
@@ -421,11 +385,9 @@ impl Cod4Bots {
         due
     }
 
-    /// Whether the bot in `slot`, stuck at `at` before, still is: alive, and
-    /// within [`WEDGE_SLACK`] of it or stranded where it is now (a pit holds
-    /// a bot that walks about in it). `None` elsewhere in the air or on a
-    /// ladder, where [`NavGraph::pit`] reads no floor, so the bot may yet
-    /// land in its pit.
+    /// Whether the bot in `slot`, stuck at `at` before, still is: alive, and within [`WEDGE_SLACK`]
+    /// of it or stranded where it is now. `None` elsewhere in the air or on a ladder, where
+    /// [`NavGraph::pit`] reads no floor: the bot may yet land in its pit.
     fn still_stuck(&self, level: &Cod4Level, slot: usize, at: Vec3) -> Option<bool> {
         let alive = self.playing(level, slot);
         let Some(ps) = level.pm_state(slot).filter(|_| alive) else {
@@ -446,13 +408,9 @@ impl Cod4Bots {
         g.dead_end(origin) || g.pit(origin, &w.spawn_points)
     }
 
-    /// The level times the bots think at in the `SV_Frame` whose frames
-    /// run on from `level` by `frame` each: one every [`BOT_TICK_MS`] of
-    /// level time, before the next frame's. At `sv_fps` 20 that is one, at
-    /// `level`, every frame (a catch-up's too); at 40 one every other
-    /// frame; at 10 two a frame, so a bot moves 100 ms of cmds in its
-    /// 100 ms. A bot clock behind the level (a catch-up) or far ahead (a
-    /// clock that went back) starts over at `level`.
+    /// The level times the bots think at in the `SV_Frame` whose frames run on from `level` by
+    /// `frame` each: one every [`BOT_TICK_MS`], so none, one or two a frame. A bot clock behind the
+    /// level (a catch-up) or far ahead (a clock that went back) starts over at `level`.
     pub fn think_times(&mut self, level: i32, frame: i32) -> Vec<i32> {
         let mut next = match self.own.next_think {
             Some(n) if n >= level && n - level <= BOT_TICK_MS => n,
@@ -467,11 +425,9 @@ impl Cod4Bots {
         out
     }
 
-    /// The level the bots now stand on, `server_id` and `map`: on another
-    /// one every brain forgets the menus it answered and what the old level
-    /// left (paths, enemies, hits, events heard, weapon numbers); a new map
-    /// drops the graph and the world too, for the next tick to build, and
-    /// the same map keeps them while its brush entities stand the same.
+    /// The level the bots now stand on, `server_id` and `map`: another one rearms every brain and
+    /// drops what the old level left; a new map drops the graph and the world too, which the same
+    /// map keeps while its brush entities stand the same.
     pub fn on_level(&mut self, server_id: i32, map: &str) {
         let same_map = self.own.on_level.as_ref().is_some_and(|(_, m)| m == map);
         if self
@@ -524,10 +480,8 @@ impl Cod4Bots {
         clip: Option<&Arc<ClipMap>>,
         entities: &[Vec<(String, String)>],
     ) {
-        // Once the level has run a frame: its gametype has deleted the
-        // other gametypes' objects by then and `brushes` holds what stands.
-        // Another gametype on the same map can leave other ones standing:
-        // the carried world and graph go.
+        // Once the level has run a frame, `brushes` holds what its gametype left standing. Another
+        // gametype on the map can leave other ones: the carried world and graph go.
         if self.own.recheck_brushes && level.level_time() > 0 {
             self.own.recheck_brushes = false;
             if brush_key(level.brushes()) != self.own.brush_key {
@@ -597,9 +551,8 @@ impl Cod4Bots {
         self.read_stance_events();
     }
 
-    /// [`forced_crouch`] for each bot (`CL_SetStance`): standing on a sill
-    /// after the crouched climb onto it, a bot wedged under the lintel for
-    /// the rest of the match.
+    /// [`forced_crouch`] for each bot (`CL_SetStance`): one that stands on a sill after the
+    /// crouched climb onto it wedges under the lintel.
     fn read_stance_events(&mut self) {
         use vcod_cod4::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS, PmWorld, ev};
         let clip = self.own.world.as_ref().map(|w| w.1.clone());
@@ -650,11 +603,9 @@ impl Cod4Bots {
         self.own.pass.inbox = inbox;
     }
 
-    /// The `t` menus the bot in `slot` was sent, named off their
-    /// configstrings (`menus`, from the menu block's first slot), and the
-    /// `mr` answers into `replies`: a team menu goes to the brain, which
-    /// answers its team, a class menu gets the bot's class through
-    /// `changeclass`, as the menu's buttons send it.
+    /// The `t` menus the bot in `slot` was sent, named off their configstrings (`menus`, from the
+    /// menu block's first slot), and the `mr` answers into `replies`: the brain answers a team
+    /// menu, `changeclass` a class menu, as the menu's buttons do.
     pub(crate) fn read_commands(
         &mut self,
         slot: usize,
@@ -738,11 +689,9 @@ impl Cod4Bots {
         self.own.hits_read = level.hit_count();
     }
 
-    /// [`BotView::hurt`] for the bot in `slot`: a `damageEvent` new since
-    /// the last tick is a hit, by the client the level last scored a hit on
-    /// it for, along the direction it came (`Cod4Level::hit_dir`; zero for
-    /// none); reported for [`super::HURT_MS`] while the attacker still
-    /// plays.
+    /// [`BotView::hurt`] for the bot in `slot`: a new `damageEvent` is a hit, by the client the
+    /// level last scored one on it for, along the direction it came (`Cod4Level::hit_dir`; zero for
+    /// none); reported for [`super::HURT_MS`] while the attacker still plays.
     fn hurt(&mut self, level: &Cod4Level, slot: usize) -> Option<super::Hurt> {
         let now = self.own.pass.now;
         let w = level.wire_state(slot)?;
@@ -814,10 +763,9 @@ impl Cod4Bots {
         super::sight_enemy(&looker, foes, |to| self.shot_clear(w, my_eye, to.into()))
     }
 
-    /// Whether the bot in `from` has a line to the chest or eye of the
-    /// client in `to` that [`Self::enemy`] would aim along: the same points
-    /// and trace, destructible cars included, with no cone and no range. It
-    /// reads the last tick's playerstates and blockers.
+    /// Whether the bot in `from` has a line to the chest or eye of the client in `to` that
+    /// [`Self::enemy`] would aim along, with no cone and no range, over the last tick's
+    /// playerstates and blockers.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sight_line(&self, from: usize, to: usize) -> bool {
         let (states, blockers) = &self.own.last_pass;
@@ -846,11 +794,9 @@ impl Cod4Bots {
         Self::clear_of(blockers, &world.collision, eye(me), point.into())
     }
 
-    /// The `sd` round as `sd.gsc` holds it, as [`Self::deal_bomb`] reads
-    /// it; `None` off `sd`.
-    /// It fills the stand memo (`BotDriver::sites`) as the bots' own read
-    /// does. That is safe while a stand depends on the graph and the box
-    /// alone: the memo stores none until the graph lands.
+    /// The `sd` round as `sd.gsc` holds it; `None` off `sd`. It fills the stand memo
+    /// (`BotDriver::sites`) as the bots' own read does, which is safe while a stand depends on the
+    /// graph and the box alone.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sd_probe(&mut self, level: &mut Cod4Level) -> Option<super::SdProbe> {
         if level.rt.cvars().get("g_gametype") != "sd" {
@@ -915,10 +861,9 @@ impl Cod4Bots {
             .fold(world, f32::min)
     }
 
-    /// Whether a round from `from` reaches `to`: the world's shot trace
-    /// and no destructible car's collision triangle between
-    /// (`Pass::blockers`), the parts `hidePart` took away (a broken
-    /// window) skipped as a round skips them (cod4-combat.md 13.1).
+    /// Whether a round from `from` reaches `to`: the world's shot trace and no destructible car's
+    /// collision triangle between (`Pass::blockers`), a part `hidePart` took away skipped
+    /// (cod4-combat.md 13.1).
     pub(super) fn shot_clear(
         &self,
         w: &vcod_common::collision::CollisionWorld,
@@ -942,11 +887,9 @@ impl Cod4Bots {
             })
     }
 
-    /// The frame's noises since the last tick: each playing client's new
-    /// fire events chest high as gunfire, its new steps ([`step_event`]) at
-    /// its feet as one step while the server has a bot, and each burst since as
-    /// a blast ([`blasts`]), as CoD2's and the CoD1 driver gather them.
-    /// Each ring is read once, both kinds in one scan.
+    /// The frame's noises since the last tick: each client's fire events chest high, its steps
+    /// ([`step_event`]) at its feet as one while the server has a bot, and each burst as a blast
+    /// ([`blasts`]). Each ring is read once.
     pub(crate) fn listen(&mut self, level: &Cod4Level) -> Vec<super::Noise> {
         let has_bots = self.driver.has_bots();
         let mut noises = Vec::new();
@@ -1023,10 +966,9 @@ impl Cod4Bots {
         noises
     }
 
-    /// A client playing in the world: `pm_type` normal or linked, alive,
-    /// and its own body (`POF_PLAYER`): a spectator following another
-    /// client is sent that client's playerstate whole, `pm_type` and
-    /// origin with it.
+    /// A client playing in the world: `pm_type` normal or linked, alive, and its own body
+    /// (`POF_PLAYER`): a spectator following another client is sent that client's playerstate
+    /// whole.
     pub(crate) fn playing(&self, level: &Cod4Level, slot: usize) -> bool {
         self.ps(slot).is_some_and(|ps| {
             matches!(ps.pm_type, pm_type::NORMAL | pm_type::NORMAL_LINKED)
@@ -1200,9 +1142,8 @@ impl Cod4Bots {
                 .map(|b| arms.weapon(b))
                 .and_then(def)
                 .is_some_and(|d| d.cook_off_hold),
-            // 1.7's pin-out wait is state 18 (`GRENADE_HELD`): the pin's
-            // timer moves to it (0x8063c2a), and the throw goes through 17
-            // (`GRENADE_THROW`, 0x8064b81).
+            // 1.7's pin-out wait is state 18 (`GRENADE_HELD`: the pin's timer moves to it,
+            // 0x8063c2a), and the throw goes through 17 (`GRENADE_THROW`, 0x8064b81).
             grenade_ready: ps.weapon_state == weap::state::GRENADE_HELD,
             grenade_leaving: ps.weapon_state == weap::state::GRENADE_THROW,
             frag_near: super::frag_near(ps.origin, &frags, super::FLEE_REACH),
@@ -1281,10 +1222,9 @@ impl Cod4Bots {
         })
     }
 
-    /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` (the
-    /// brain's number) at `target`, flown by [`super::lob`], its traces
-    /// added to `traces`. With friendly fire on, none onto a playing
-    /// teammate's `explosionRadius`.
+    /// [`BotView::lob`] for the bot in `slot` throwing frag `weapon` (the brain's number) at
+    /// `target` ([`super::lob`]), its traces added to `traces`. With friendly fire on, none onto a
+    /// playing teammate's `explosionRadius`.
     pub(crate) fn lob_probe(
         &self,
         level: &Cod4Level,
@@ -1434,7 +1374,6 @@ pub(crate) fn step_event(e: u32) -> Option<bool> {
     }
 }
 
-/// The other side of `team`.
 fn other(team: i32) -> i32 {
     match team {
         TEAM_AXIS => TEAM_ALLIES,
@@ -1483,14 +1422,9 @@ impl Cod4Bots {
         }
     }
 
-    /// `sd` and `sab` as CoD1's S&D view (`Server`'s `BotWorld::deal`): a team attacks the zones it plants at
-    /// while it carries the bomb or may take it lying, and defends its own
-    /// otherwise; once the bomb is down its planters guard it and the other
-    /// side's bot nearest it defuses. The bomb is a key object
-    /// ([`KeyBomb`]): only its carrier plants, the team's playing bot
-    /// nearest it lying walks into it, the rest guard the zone they would
-    /// plant at. The fetcher and the defuser keep their part while the
-    /// bomb stays put, they live and they come nearer it ([`sent_to`]).
+    /// `sd` and `sab` as CoD1's S&D view: a team attacks the zones it plants at while it carries
+    /// the bomb or may take it lying, and defends its own otherwise. Only the bomb's carrier plants
+    /// ([`KeyBomb`]). One bot a side is sent to it lying, and to defuse it ([`sent_to`]).
     fn deal_bomb(
         &mut self,
         g: &BombGame,
@@ -1612,10 +1546,9 @@ impl Cod4Bots {
         }
     }
 
-    /// `dom`'s flags and `koth`'s radio as United Offensive's domination
-    /// view (`Server::bot_uo_view`): a zone not up yet reads as held, so
-    /// the bots wait round it. The rank is the bot's place among its team's
-    /// bots by slot. `koth` marks the view [`DomView::koth`].
+    /// `dom`'s flags and `koth`'s radio as UO's domination view: a zone not up yet reads as held,
+    /// so the bots wait round it. The rank is the bot's place among its team's bots by slot. `koth`
+    /// marks the view [`DomView::koth`].
     fn deal_zones(
         &mut self,
         zones: &[Zone],
@@ -1624,12 +1557,8 @@ impl Cod4Bots {
         views: &mut [(usize, BotView)],
     ) {
         let team = |slot: usize| teams.get(slot).copied().unwrap_or(0);
-        // A zone counts a body only while its box meets the trigger
-        // (`_gameobjects.gsc` `triggerTouchThink`'s `isTouching`): the
-        // feet stand on a floor inside it, not a storey under it with the
-        // head poking in. mp_crash's radio trigger at (524, 1288, 332)
-        // spans z 271..393 over a stair whose nodes at 201..209 the brain
-        // read as in it, and nobody ever touched it.
+        // The script counts a body whose box meets the trigger (`_gameobjects.gsc`, `isTouching`):
+        // raise the floor by a body, so feet a storey below do not count.
         let floor = |(lo, hi): Bounds| -> Bounds { ([lo[0], lo[1], lo[2] + STAND_HEIGHT], hi) };
         let sites: Vec<(SiteView, Zone)> = zones
             .iter()
@@ -1659,10 +1588,9 @@ impl Cod4Bots {
     }
 }
 
-/// A grenade's trace through `world` (the clip and the standing brushes)
-/// and `clip`'s static models under `MASK_GRENADE`, no body: the world
-/// `G_RunMissile`'s trace meets (`Cod4Level::missile_trace`), which the lob
-/// probe flies its frags on.
+/// A grenade's trace through `world` (the clip and the standing brushes) and `clip`'s static models
+/// under `MASK_GRENADE`, no body: the world `G_RunMissile`'s trace meets
+/// (`Cod4Level::missile_trace`).
 pub(crate) fn frag_trace<'a>(
     world: &'a World,
     clip: &'a ClipMap,
@@ -1717,9 +1645,8 @@ pub(crate) fn frag_lob(ps: &PlayerState, def: &WeaponDef, bodies: Vec<(Vec3, Vec
     }
 }
 
-/// The step the graph's walks move by: CoD1's pmove under
-/// [`GRAPH_RULES`], or a [`Cod4Walk`] with `VC_NAV_COD4=1`. Measured and
-/// left off: over six seeds of the 210-pair census it stalls 3% more.
+/// The step the graph's walks move by: CoD1's pmove under [`GRAPH_RULES`], or a [`Cod4Walk`] with
+/// `VC_NAV_COD4=1`, off by default since bots stalled more on that graph.
 pub fn walk_step(
     clip: Arc<ClipMap>,
     rules: vcod_cod4::pmove::Rules,
@@ -1731,10 +1658,8 @@ pub fn walk_step(
     Some(Arc::new(Cod4Walk::new(clip, rules, map_brushes(entities))))
 }
 
-/// The map's `script_brushmodel`s where they stand at load, as the level
-/// links them: a body's pmove clips them. mp_cargoship's `pipe_shootable`
-/// (`*76` at (1300, 61, 104)) caps the jump up the deck's step at (1313,
-/// 36, 80) that the clip map alone lets through.
+/// The map's `script_brushmodel`s where they stand at load, as the level links them: they clip a
+/// body, and the clip map alone lets it through.
 pub fn map_brushes(entities: &[Vec<(String, String)>]) -> Vec<crate::game::cod4::clip::Brush4> {
     fn get<'a>(e: &'a [(String, String)], k: &str) -> Option<&'a str> {
         e.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str())
@@ -1761,13 +1686,9 @@ pub fn map_brushes(entities: &[Vec<(String, String)>]) -> Vec<crate::game::cod4:
         .collect()
 }
 
-/// The nav walks' bodies under 1.7's pmove ([`crate::nav::WalkStep`]):
-/// each walk's CoD1 body is the read of a CoD4 body stepped over the
-/// level's clip map and `rules`, its cmd through [`to_cmd4`], as
-/// `ClientThink` steps a bot's. Under CoD1's pmove the graph held jumps
-/// onto mp_killhouse's crates 37 up and mp_cargoship's deck 28 up that a
-/// CoD4 body falls back from. Off by default
-/// ([`walk_step`], 12.10).
+/// The nav walks' bodies under 1.7's pmove ([`crate::nav::WalkStep`]): each walk's CoD1 body is the
+/// read of a CoD4 body stepped as `ClientThink` steps a bot's. CoD1's pmove lands jumps a CoD4 body
+/// falls back from. Off by default ([`walk_step`]).
 pub struct Cod4Walk {
     clip: Arc<ClipMap>,
     rules: vcod_cod4::pmove::Rules,
@@ -1885,14 +1806,9 @@ const SPRINT_OFF: u32 = button::ATTACK
     | button::LEAN_LEFT
     | button::LEAN_RIGHT;
 
-/// 1.7's sprint key off the brain's ask in `c` ([`BUTTONS`]), `held_last`
-/// the last cmd's key; returns whether it is down. A sprint runs on once
-/// its key comes up and ends on a fresh press (cod4-pmove.md 11.1), so the
-/// key is held to start one, up while it runs, and pressed to end it, a
-/// tick after the start's at the soonest. The ask holds with the forward
-/// key alone: keys go whole, so any strafe runs at full beside it. A strafe
-/// on the tick after the start, with no press to end the sprint, drops the
-/// forward key instead, which ends it under `player_sprintForwardMinimum`.
+/// 1.7's sprint key off the brain's ask in `c` ([`BUTTONS`]), `held_last` the last cmd's key;
+/// returns whether it is down. 1.7 starts a sprint on a press, keeps it with the key up and ends it
+/// on the next press (cod4-pmove.md 11.1). The ask holds with the forward key alone.
 pub(crate) fn sprint_key(c: &mut UserCmd4, ps: &PlayerState, held_last: bool) -> bool {
     let ask = c.buttons & button::SPRINT != 0
         && c.forwardmove == 127
@@ -1939,12 +1855,9 @@ fn gun_busy(ps: &PlayerState, held: Option<&WeaponDef>) -> i32 {
     }
 }
 
-/// 1.7's bits for the CoD1 keys (`vcod_cod4::pmove::button`): the attack,
-/// melee, use and sight to 0x1, 0x4, 0x8 and 0x800; the reload, the leans
-/// and the two stances to 0x10, 0x40/0x80 and 0x100/0x200; a jump is
-/// 0x400, UO's sprint key `PM_UpdateSprint`'s 0x2 (cod4-pmove.md 11; the
-/// press and release are [`sprint_key`]'s). The use key is `ClientThink`'s
-/// 0x28 read, the reload `PM_Weapon_CheckForReload`'s.
+/// 1.7's bits for the CoD1 keys (`vcod_cod4::pmove::button`). UO's sprint key goes to
+/// `PM_UpdateSprint`'s 0x2 (cod4-pmove.md 11), worked into a press and release by [`sprint_key`].
+/// Use is `ClientThink`'s 0x28 read, reload `PM_Weapon_CheckForReload`'s.
 const BUTTONS: Buttons = Buttons {
     attack: button::ATTACK,
     melee: button::MELEE,
@@ -2005,13 +1918,9 @@ struct Flying {
 /// 10.3).
 const SPENT: u32 = 0x20;
 
-/// The blasts not heard yet, as CoD2's and CoD1's bots hear them, each as
-/// its thrower's: a burst (`bursts`, entity, weapon, point) laid to the
-/// missile of its weapon nearest it that was in flight at the last read
-/// (`was`) and is gone now, a fuse's burst leaving no thrower of its own;
-/// and a missile spent on impact (`missiles`, each with whether it is). Only
-/// weapons `loud` names are heard; `heard` keeps what was heard of what is
-/// still up.
+/// The blasts not heard yet. A fuse's burst (`bursts`: entity, weapon, point) has no owner: it goes
+/// to the nearest missile of its weapon that flew at the last read (`was`) and is gone now. A
+/// missile spent on impact is heard too. `loud` names the weapons, `heard` what was heard.
 fn blasts(
     was: &[Flying],
     missiles: &[(Flying, bool)],
@@ -2085,8 +1994,7 @@ mod tests {
         (0..g.nodes.len() as u32).find(|&n| g.nodes[n as usize].distance(at) < within)
     }
 
-    /// The brain's aim goes out as 1.7 rounds it off the float delta;
-    /// truncated shorts less the truncated delta send 2366 for each.
+    /// Truncated shorts less the truncated delta send 2366 for each.
     #[test]
     fn a_brain_cmd_angle_rounds_as_1_7_does() {
         let d = [0.0, 90.0, 0.0];
@@ -2098,9 +2006,8 @@ mod tests {
         assert_eq!(crate::bots::cmd_angles(&v, [13.0, 103.0]), [2367, 2367, 0]);
     }
 
-    /// 1.7 adds the half and truncates toward zero, so -45 (-8192.0002
-    /// shorts) goes out as -8191, where a round and CoD2 1.3's truncation
-    /// both send -8192.
+    /// 1.7 adds the half and truncates toward zero: -45 (-8192.0002 shorts) goes out as -8191,
+    /// where a round and CoD2 1.3's truncation both send -8192.
     #[test]
     fn a_mantle_walk_yaw_goes_out_as_1_7_sends_it() {
         assert_eq!(cmd_short(-45.0), 0xe001);
@@ -2112,9 +2019,7 @@ mod tests {
     }
     use vcod_common::net::msg;
 
-    /// A fuse's burst is its vanished frag's thrower's, heard once; a
-    /// spent impact is heard where it struck; smoke and an unseen
-    /// missile's burst are not.
+    /// A spent impact is heard where it struck; smoke and an unseen missile's burst are not heard.
     #[test]
     fn a_blast_is_heard_once_as_its_thrower_s() {
         let fly = |id, owner, weapon, x| Flying {
@@ -2168,9 +2073,7 @@ mod tests {
         assert_eq!(crouched.buttons, button::CROUCH);
     }
 
-    /// One think a [`BOT_TICK_MS`] of level time: every frame at sv_fps
-    /// 20, every other at 40, two a frame at 10; a clock that went back or
-    /// fell behind starts over at the level's time.
+    /// Every frame at sv_fps 20, every other at 40, two a frame at 10.
     #[test]
     fn bots_think_every_50_ms_of_level_time() {
         let mut b = Cod4Bots::new(false);
@@ -2186,9 +2089,7 @@ mod tests {
         assert_eq!(at(9000, 50), [9000], "a catch-up past the bots");
     }
 
-    /// A new level rearms every brain and drops what the old one left; the
-    /// same map keeps the world it built, another drops it; the admin's
-    /// settings and the class picks carry over either way.
+    /// The admin's settings and the class picks carry over either way.
     #[test]
     fn a_new_level_rearms_the_brains_and_keeps_the_map_only_when_it_stays() {
         let mut b = Cod4Bots::new(true);
@@ -2227,10 +2128,8 @@ mod tests {
         assert_eq!((arms.brain(0), arms.weapon(0), arms.weapon(9)), (0, 0, 0));
     }
 
-    /// mp_crash's ledge at (745, 964, 174): the climb a walk facing 315
-    /// finds off (676, 964, 174) is not offered to a body run at its
-    /// landing, so the probe drops it; the climb east over the radio room's
-    /// sill off (-536, 1952, 254) is offered both ways and kept.
+    /// The climb a walk facing 315 finds is not offered to a body run at its landing; the climb
+    /// over the sill is offered both ways.
     #[test]
     fn a_mantle_edge_is_kept_only_when_facing_its_landing_climbs_it() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2254,11 +2153,8 @@ mod tests {
         );
     }
 
-    /// mp_shipment's graph is two floods that never meet: the yard the
-    /// spawns stand in (1771 nodes) and, larger, the out-of-bounds grounds
-    /// round it, flooded from a ladder's ends at (62, 927, 192). The
-    /// `koth` radio's stand comes from the spawns' part, inside the
-    /// trigger, not 560 units off behind the yard's south wall.
+    /// Two floods never meet: the yard the spawns stand in and, larger, the out-of-bounds grounds
+    /// round it, flooded from a ladder's ends.
     #[test]
     fn a_zone_stand_comes_from_the_floor_the_spawns_flood() {
         let Some((_, _, g)) = graph("mp_shipment") else {
@@ -2272,16 +2168,8 @@ mod tests {
         );
     }
 
-    /// mp_bloc's `koth` radio room opens east by one door off every
-    /// lattice line, and its spawns' flood never entered it: the stand
-    /// fell 27 units west of the trigger, outside the room's wall. The
-    /// graph floods on from the radio's trigger, so the stand is inside
-    /// it and a spawn walks there and back.
-    ///
-    /// The map's pool at (160, -5540, -24) is reached only down off a
-    /// mantle's top and left only by a mantle over its rim: probed once,
-    /// before the flood off the tops had found the pool's floor, the
-    /// graph held it as a pocket with no way out.
+    /// The room's one door lies off every lattice line. The pool is reached only down off a
+    /// mantle's top and left only by a mantle over its rim.
     #[test]
     fn mp_blocs_radio_room_holds_its_stand_and_its_pool_has_a_way_out() {
         let Some((_, world, g)) = graph("mp_bloc") else {
@@ -2306,11 +2194,8 @@ mod tests {
         assert!(g.reaches(pool, site) && g.reaches(site, pool));
     }
 
-    /// mp_carentan's curb at (881, 1880): a terrain partition's border 8.3
-    /// units high, its top 26 under the player capsule's centre, below
-    /// the straight part. 1.7 meets it with the lower sphere (0x811626a);
-    /// without that arm a bot walked into the terrain, all solid, and
-    /// stood there for the rest of an `sab` match.
+    /// A partition's border 8.3 units high, below the straight part of the capsule: 1.7 meets it
+    /// with the lower sphere (0x811626a).
     #[test]
     fn a_sideways_capsule_meets_a_low_terrain_border_with_its_sphere() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2330,11 +2215,7 @@ mod tests {
         assert!(!held.startsolid, "{stop}");
     }
 
-    /// mp_crash's ledge at (745, 964, 174) again: its probe climbs off
-    /// (704, 964, 174) facing 315 and lands at (788, 953, 140), in the
-    /// column of the node at (800, 964, 139) the edge ends at. A bot run
-    /// at that node is never offered the climb; run at the landing the
-    /// graph keeps, it climbs.
+    /// Run at the node the edge ends at, the bot is never offered the climb.
     #[test]
     fn a_mantle_edge_keeps_the_landing_its_probe_climbed_to() {
         let Some((clip, _, g)) = graph("mp_crash") else {
@@ -2358,12 +2239,8 @@ mod tests {
         assert!(mantle_walk(&clip, rules, from, facing(g.nodes[b as usize])).is_none());
     }
 
-    /// mp_killhouse's crate tops at z 60: the graph's leaps from there up
-    /// 37 to (1310, 2557, 97) need a jump at the lip, which a CoD4 bot never
-    /// reads (`BotWorld::PMOVE_PROBES` off), so it walked off the crate
-    /// to the floor at 28 and back. Its graph has no leap: the edges a
-    /// bot's own jump does not land go, and one it lands aimed beside the
-    /// top stays a plain jump.
+    /// The leaps off the crate tops need a jump at the lip, which a CoD4 bot never reads
+    /// (`BotWorld::PMOVE_PROBES` off).
     #[test]
     fn a_cod4_graph_keeps_no_leap_its_bots_cannot_jump() {
         let Some((_, _, g)) = graph("mp_killhouse") else {
@@ -2382,11 +2259,7 @@ mod tests {
         let kept = node(Vec3::new(1242.0, 2496.0, 60.0));
         assert!(g.has(kept, top, |k| k.jump && k.aim.is_some()));
     }
-    /// mp_crash's roof at (64, -643, 313): `link_back` proved jumps 158
-    /// across to (160, -518, 304), past the 128 a follower reads as off its
-    /// path, so a bot planned one, dropped it at its foot and planned it
-    /// again for the rest of a `koth` match. The graph keeps no edge but a
-    /// mantle that long, and the roof keeps its drops.
+    /// `link_back` proves jumps 158 across, past the 128 a follower reads as off its path.
     #[test]
     fn a_cod4_graph_keeps_no_edge_its_follower_drops() {
         let Some((_, _, g)) = graph("mp_crash") else {
@@ -2410,11 +2283,8 @@ mod tests {
         assert!(g.next(roof).any(|b| g.nodes[b as usize].z < 280.0));
     }
 
-    /// mp_cargoship's `pipe_shootable` (`*76` at (1300, 61, 104)) caps the
-    /// jump up the deck's step from (1345, 36, 52) to (1313, 36, 80): over
-    /// the clip map alone the graph keeps it and live bots rose to 91 and
-    /// fell back for a whole match. With the brush entities in the bots'
-    /// world it goes.
+    /// `pipe_shootable` (`*76`) caps the jump up the deck's step, which the clip map alone lets
+    /// through.
     #[test]
     fn a_cod4_graph_clips_the_brush_entities_its_bots_clip() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2440,10 +2310,8 @@ mod tests {
         assert!(!step(&graph(pipe)));
     }
 
-    /// A walk's body in the air on mp_cargoship's `pipe_shootable` (`*76`),
-    /// on its facet at (1340, 61, 114) too steep to stand on: the step's
-    /// pmove clips the pipe, so the slope read under the body must trace
-    /// it too, or the body reads as falling where it slides.
+    /// The slope read under the body must trace the pipe too, or the body reads as falling where it
+    /// slides.
     #[test]
     fn a_cod4_walk_slides_on_the_brush_entity_its_pmove_clips() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -2478,10 +2346,8 @@ mod tests {
         assert!(!ps.on_ground && ps.sliding(), "{}", ps.origin);
     }
 
-    /// mp_overgrown's gully at (400, -4440, -205): its east wall is a band
-    /// too steep to stand on, climbed only by a run straight from the node
-    /// at the graph's pace. The graph keeps no walk up it, and the gully
-    /// still reaches the top by the gentler way.
+    /// Only a run straight from the node at the graph's pace climbs the band; the gully still
+    /// reaches the top by the gentler way.
     #[test]
     fn a_cod4_graph_keeps_no_walk_up_mp_overgrowns_steep_band() {
         let Some((_, _, g)) = graph("mp_overgrown") else {
@@ -2549,9 +2415,7 @@ mod tests {
         v
     }
 
-    /// A long straight run with the meter full holds the sprint key, and
-    /// 1.7's pmove starts the sprint on it; the key comes up while the
-    /// sprint runs on, the forward key alone beside it.
+    /// The key comes up while the sprint runs on, the forward key alone beside it.
     #[test]
     fn a_cod4_bot_sends_the_sprint_button_on_a_long_run() {
         let mut bot = crate::bots::Bot::new("allies", false, 1);
@@ -2592,9 +2456,8 @@ mod tests {
         assert_eq!(ps.pm_flags & pmf::SPRINTING, 0, "no sprint with the strafe");
     }
 
-    /// No sprint is asked for crouched, on the sights, mid-reload or with
-    /// under `player_sprintMinTime` left on the meter, and a crouch key
-    /// keeps the key up; the meter refills a ms a ms.
+    /// Crouched, on the sights, mid-reload or with under `player_sprintMinTime` left on the meter,
+    /// which refills a ms a ms.
     #[test]
     fn a_cod4_bot_does_not_sprint_crouched_aiming_or_with_an_empty_meter() {
         let rules = vcod_cod4::pmove::Rules::default();
@@ -2645,9 +2508,7 @@ mod tests {
         assert_eq!(c.buttons & button::SPRINT, 0);
     }
 
-    /// A sprinting bot that sees an enemy lets the ask go, and the key is
-    /// pressed to end the sprint; the lowered gun reads busy for its way
-    /// out, so the trigger waits for it.
+    /// The lowered gun reads busy for its way out, so the trigger waits for it.
     #[test]
     fn a_cod4_bot_releases_the_sprint_on_sight_of_an_enemy() {
         let (mut bot, mut v) = crate::bots::tests::engaged(1);
@@ -2685,9 +2546,7 @@ mod tests {
         assert_eq!(gun_busy(&ps, Some(&def)), 0);
     }
 
-    /// A walker on a straight north under a side watch, its keys whole:
-    /// the view stands 45 off the path, and 1.7's pmove keeps the body
-    /// within 8 units of the path's line through the watch and its return.
+    /// The view stands 45 off the path under the side watch, its keys whole.
     #[test]
     fn a_cod4_walker_watching_stays_on_its_path() {
         let mut bot = crate::bots::Bot::new("allies", true, 1);
@@ -2773,10 +2632,7 @@ mod tests {
             .collect()
     }
 
-    /// The bot sent to take the bomb lying, and the one sent to defuse it
-    /// down, keeps its part while the bomb stays put and he lives, though
-    /// his way up leads him farther off than a teammate; dead, the nearest
-    /// takes it over.
+    /// His way up leads him farther off than a teammate; dead, the nearest takes the part over.
     #[test]
     fn the_bomb_s_fetcher_and_defuser_keep_their_part_while_they_live() {
         for g in bomb_games(BOMB_AT) {
@@ -2795,9 +2651,7 @@ mod tests {
         }
     }
 
-    /// A bot sent to the bomb that comes no nearer for the `bas` fetch's
-    /// ticks gives the part up to the nearest teammate, and is passed over
-    /// at that spot while another can go; one that closes in keeps it.
+    /// For the `bas` fetch's ticks; it is passed over at that spot while another can go.
     #[test]
     fn a_bot_sent_to_the_bomb_that_comes_no_nearer_gives_it_up() {
         for g in bomb_games(BOMB_AT) {
@@ -2835,10 +2689,7 @@ mod tests {
         assert_eq!(sent_bots(b, g, 1, [900.0, 1150.0], [false; 2]), [1]);
     }
 
-    /// The sent part, its stall count and the passed-over list last only
-    /// while the bomb lies or stays down at one spot in one round. A new
-    /// spot, a new round, or the bomb taken, defused or gone starts afresh,
-    /// so the nearest is sent again.
+    /// A new spot, a new round, or the bomb taken, defused or gone.
     #[test]
     fn the_bomb_s_sent_part_starts_afresh_at_a_new_spot_round_or_bomb() {
         let moved = bomb_games([1010.0, 0.0, 160.0]);
@@ -2864,8 +2715,6 @@ mod tests {
         }
     }
 
-    /// A slot that leaves takes its part and its pass with it: the bot who
-    /// joins in it starts with neither.
     #[test]
     fn a_slot_that_leaves_takes_its_sent_part_and_its_pass_with_it() {
         for g in bomb_games(BOMB_AT) {

@@ -1,8 +1,5 @@
-//! CoD4 1.7's damage feedback on the 2D layer, off the snapshots'
-//! playerstates: the `low health` menu's pulsing `overlay_low_health`
-//! (owner draw 112, `iw3mp.exe` 0x442e70) and the `hit_direction` icons
-//! turned toward each hit (0x42c6e0). Addresses and defaults:
-//! docs/research/cod4-hud.md 19.
+//! CoD4 1.7's damage feedback on the 2D layer (docs/research/cod4-hud.md 19): the pulsing
+//! `overlay_low_health` (`iw3mp.exe` 0x442e70) and the `hit_direction` icons (0x42c6e0).
 
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
@@ -35,8 +32,7 @@ const NO_DIRECTION: (u32, u32) = (255, 255);
 
 use vcod_cod4::net::flags::PM_DEAD;
 
-/// A straight ease of the overlay's alpha from `from` to `to` over `ms`
-/// from `start`.
+/// A straight ease of the overlay's alpha; `ms` from `start`.
 #[derive(Clone, Copy, Debug, Default)]
 struct Ease {
     from: f32,
@@ -69,9 +65,8 @@ impl Ease {
     }
 }
 
-/// The low-health overlay's throb (0x442c20, state at `cg` +
-/// 0x50334..0x50354): under [`PULSE_START`] it beats four times, each in
-/// three legs, then rests.
+/// The low-health overlay's throb (0x442c20, state at `cg` + 0x50334..0x50354): under
+/// [`PULSE_START`] four beats, each in three legs, then rest.
 #[derive(Clone, Copy, Debug, Default)]
 struct Throb {
     ease: Ease,
@@ -85,8 +80,7 @@ struct Throb {
 }
 
 impl Throb {
-    /// The respawn's reset (0x44610a): not beating, resting at 0 with the
-    /// health read as full; the ease's start and source survive it.
+    /// The respawn's reset (0x44610a); the ease's start and source survive it.
     fn reset(&mut self) {
         *self = Throb {
             ease: Ease {
@@ -100,8 +94,7 @@ impl Throb {
         };
     }
 
-    /// One frame at `health` (0..1): a fall under the start begins the
-    /// beats again; once the running leg ends the next one starts.
+    /// `health` is 0..1; a fall under the start begins the beats again.
     fn step(&mut self, health: f32, now: i32) {
         let low = health < PULSE_START;
         if low && health < self.last_health {
@@ -135,8 +128,8 @@ impl Throb {
     }
 }
 
-/// One of the eight hit direction slots (`iw3mp.exe` 0x79e6b8): when, for how
-/// long, and the hit's yaw in the world.
+/// One of the eight slots (`iw3mp.exe` 0x79e6b8): when, for how long, and the hit's yaw in the
+/// world.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Icon {
     pub start: i32,
@@ -170,8 +163,7 @@ pub(crate) struct Cod4Damage {
 }
 
 impl Cod4Damage {
-    /// Takes in the snapshots newer than the last taken, in order, and
-    /// steps the overlay's throb at cg time `now`.
+    /// Takes in the snapshots newer than the last taken and steps the throb at cg time `now`.
     pub(crate) fn update(&mut self, snaps: &[Snapshot], now: i32, view: [f32; 2]) {
         self.view = view;
         let after = self.seen.map_or(i32::MIN, |s| s.server_time);
@@ -190,9 +182,8 @@ impl Cod4Damage {
         }
     }
 
-    /// One snapshot: a respawn on the first or on a new spawn, else a hit
-    /// on a new `damageEvent` with a `damageCount` (`CG_DamageFeedback`,
-    /// 0x445d00).
+    /// A respawn on the first snapshot or on a new spawn, else a hit on a new `damageEvent` with a
+    /// `damageCount` (`CG_DamageFeedback`, 0x445d00).
     fn take(&mut self, snap: &Snapshot) {
         let ps = &snap.ps;
         let word = |n: &str| ps.get(n).unwrap_or(0);
@@ -254,7 +245,7 @@ impl Cod4Damage {
         &self.icons
     }
 
-    /// The low-health overlay's alpha at `now`, 0 while the health reads 0.
+    /// 0 while the health reads 0.
     pub(crate) fn overlay_alpha(&self, now: i32) -> f32 {
         if self.health == 0.0 {
             0.0
@@ -263,11 +254,9 @@ impl Cod4Damage {
         }
     }
 
-    /// The hit direction icons at `now`: each live slot a quad
-    /// [`ICON_OFFSET`] below the screen's centre, swung about the centre
-    /// by the view's yaw less the hit's, whole for the first half of its
-    /// time, then fading out. None while `hidden` (a sight's overlay up,
-    /// or a shellshock's screen blend).
+    /// Each live slot a quad [`ICON_OFFSET`] below the screen's centre, swung by the view's yaw
+    /// less the hit's: whole for the first half of its time, then fading. None while `hidden` (a
+    /// sight's overlay up, or a shellshock's screen blend).
     pub(crate) fn icon_quads(
         &self,
         sp: &ScreenPlacement,
@@ -309,8 +298,8 @@ impl Cod4Damage {
     }
 }
 
-/// A real-pixel offset `[x, y]` from `centre` turned by `[sin, cos]` as
-/// the 640x480 grid would turn it, `[sx, sy]` the grid's scales.
+/// `[x, y]` are real pixels off `centre`, turned as the 640x480 grid (scales `[sx, sy]`) would turn
+/// them.
 fn turn_on_grid(
     centre: [f32; 2],
     [x, y]: [f32; 2],
@@ -338,9 +327,7 @@ fn health_frac(snap: &Snapshot) -> f32 {
 mod tests {
     use super::*;
 
-    /// Under 0.55 the overlay beats in at full, eases to 0.7 and 0.6 of
-    /// it, and with no new hurt takes the next, weaker beat once the regen
-    /// pause allows; over it the last leg runs out to 0.
+    /// cod4-hud.md 19.
     #[test]
     fn the_throb_runs_its_legs_and_ends_at_rest() {
         let mut p = Throb::default();

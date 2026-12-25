@@ -1,10 +1,6 @@
-//! Bots in United Offensive vehicles: walking up to one and boarding it
-//! with the use key, driving it along the navigation graph's waypoints,
-//! laying its guns, and getting out. Every input is a key a client sends
-//! from a seat (docs/research/coduo-vehicles.md 1, 2): the use press
-//! boards and exits, `forwardmove` and `rightmove` drive, the view lays the
-//! seat's gun and `buttons` 0x1 fires it. The server half, what the seat
-//! and the vehicles near the bot look like, is
+//! Bots in United Offensive vehicles. Every input is a key a client sends from a seat
+//! (coduo-vehicles.md 1, 2): the use press boards and exits, `forwardmove` and `rightmove` drive,
+//! the view lays the seat's gun and `buttons` 0x1 fires it. The server half is
 //! `server/bot_vehicles.rs`.
 
 use super::walk::STRAND_TICKS;
@@ -21,9 +17,8 @@ const OBJECTIVE_FAR: f32 = 1500.0;
 /// The use press goes in this near the hull, and the walk stops this near.
 const PRESS_REACH: f32 = 90.0;
 const STAND_OFF: f32 = 30.0;
-/// How much nearer another vehicle within reach must be to replace one
-/// walked to past the reach. With none, a bot between two at the reach's
-/// edge swapped them each time its walk to one set off away from it.
+/// How much nearer another vehicle within reach must be to replace one walked to past the reach:
+/// with none, a bot between two swaps them each time its walk sets off away from one.
 const SWITCH_MARGIN: f32 = 128.0;
 /// Ticks a walk to one vehicle may take, and the presses at its side,
 /// before the bot gives it up.
@@ -34,12 +29,9 @@ const REST_TICKS: u32 = 600;
 /// Ticks after an exit: a ride that ended short of its goal is not taken
 /// again at once from where it left the bot.
 const RIDDEN_TICKS: u32 = 1200;
-/// Stranded ticks on foot from a stranded bot's pick of a vehicle as its way
-/// out to the next: its presses and the strand wait, so in a pen that holds
-/// the `kill`, where the bot may, comes before a second try. Not every tick:
-/// a tank left rolling is read as a pen only once it has parked, and with
-/// those ticks counted the bot boarded again first, ride after ride. A ride
-/// that makes [`PROGRESS`] all but clears it.
+/// Stranded ticks on foot from a stranded bot's pick of a vehicle as its way out to the next: its
+/// presses plus the strand wait, so that the `kill` comes before a second try. A ride that makes
+/// [`PROGRESS`] all but clears it.
 const WAY_OUT_REST: u32 = PRESS_TICKS + STRAND_TICKS;
 /// A ride ends after this long, so the bot gets back to the objective.
 const RIDE_TICKS: u32 = 1800;
@@ -52,21 +44,18 @@ const EXIT_FRAMES: i32 = 4;
 /// A rider with nobody to shoot gets out of a vehicle nobody drives this
 /// soon: the driver gave it up.
 const UNDRIVEN_TICKS: u32 = 40;
-/// A driven vehicle the open throttle took under `STALL_DIST` in
-/// `STALL_TICKS` is stalling (30 units/s): the bot backs off for
-/// `REVERSE_TICKS`, and past `STALLS` back-offs with no ground made it gets
-/// out. Ground made over the window, not the speed: a hull bouncing off
-/// what it is wedged on reads 40 units/s one tick and -30 the next.
+/// A driven vehicle the open throttle took under `STALL_DIST` in `STALL_TICKS` is stalling: the bot
+/// backs off for `REVERSE_TICKS`, and past `STALLS` back-offs with no ground made it gets out.
+/// Ground made, not the speed: a wedged hull bounces.
 const STALL_SPEED: f32 = 30.0;
 const STALL_TICKS: u32 = 30;
 const STALL_DIST: f32 = 45.0;
 /// A tank turning in place stalls when the window turned it less than this,
 /// degrees: wedged between walls, its hull shrugs a few degrees each way.
 const STALL_TURN: f32 = 15.0;
-/// The hull's unbroken contact (`SeatView::contact_ms`) past which the
-/// driver backs off, counted from where its last back-off ended, and past
-/// which every rider gets out: seven seconds of it destroy the vehicle, and
-/// its riders with it.
+/// The hull's unbroken contact (`SeatView::contact_ms`) past which the driver backs off, counted
+/// from where his last back-off ended, and past which every rider gets out: seven seconds of it
+/// destroy the vehicle and its riders.
 const BACK_OFF_CONTACT_MS: i32 = 2500;
 pub const LEAVE_CONTACT_MS: i32 = 5000;
 const REVERSE_TICKS: u32 = 30;
@@ -77,9 +66,9 @@ const PROGRESS: f32 = 300.0;
 const PROGRESS_TICKS: u32 = 160;
 /// A route's last point this near the hull is reached.
 const PASSED: f32 = 48.0;
-/// The steer holds off inside this much heading error; a tank turns in
-/// place past `TURN_IN_PLACE` and drives on only within `TURN_IN_PLACE_END`,
-/// so a wall bouncing its nose across one edge does not flip its keys.
+/// The steer holds off inside this much heading error; a tank turns in place past `TURN_IN_PLACE`
+/// and drives on only within `TURN_IN_PLACE_END`, so a wall bouncing its nose across one edge does
+/// not flip its keys.
 const STEER_SLACK: f32 = 6.0;
 const TURN_IN_PLACE: f32 = 50.0;
 const TURN_IN_PLACE_END: f32 = 30.0;
@@ -91,19 +80,16 @@ const BACK_TURN_END: f32 = 45.0;
 const CREW_WAIT_TICKS: u32 = 200;
 /// A seat's gun fires once laid this near the enemy in yaw, within range.
 const LAID_DEG: f32 = 4.0;
-/// A tank's driver holds this long at most for enemies with no shell sent,
-/// however many he laid the gun on in it: then he takes a `bas` base in
-/// shot, or drives on. A base has as long to itself, and then he gets out:
-/// its line will not come.
+/// A tank's driver holds this long at most for enemies with no shell sent, however many he laid the
+/// gun on in it: then he takes a `bas` base in shot, or drives on. A base has as long to itself,
+/// and then he gets out.
 pub(crate) const SHELL_WAIT_TICKS: u32 = 200;
 pub(crate) const GUN_RANGE: f32 = 3000.0;
 /// A driver held by a teammate in its way this long backs off, when the
 /// way back is clear.
 const BLOCKED_TICKS: u32 = 40;
-/// A rider moves to the empty driver's seat with `prevvehslot` at most
-/// once in this many ticks, past the 1750 ms `G_VEH_CycleSlot` holds
-/// between changes, and tries this many times a seat before he gives the
-/// wheel up.
+/// A rider moves to the empty driver's seat with `prevvehslot` at most once in this many ticks,
+/// past the 1750 ms `G_VEH_CycleSlot` holds between changes, and tries this many times a seat.
 const CYCLE_TICKS: u32 = 40;
 const CYCLE_TRIES: u32 = 3;
 /// A four-wheel's driver runs an enemy on foot this near over, within this
@@ -118,10 +104,8 @@ const RUN_OVER_LEAD_SPEED: f32 = 150.0;
 const ROCKET_LAID_DEG: f32 = 2.0;
 pub(crate) const ROCKET_MIN: f32 = super::BREACH_CLEAR;
 pub(crate) const ROCKET_RANGE: f32 = super::BREACH_RANGE;
-/// How far past its own splash the muzzle's cone has to be clear
-/// ([`ArmorView::muzzle_clear`]): the splash is measured to the shooter's
-/// box, which reaches a half width (15) round the muzzle, and this is
-/// twice that, rounded up.
+/// How far past its own splash the muzzle's cone has to be clear ([`ArmorView::muzzle_clear`]):
+/// twice the half width (15) the shooter's box reaches round the muzzle, rounded up.
 pub(crate) const ROCKET_CLEAR_MARGIN: f32 = 32.0;
 /// A hull's [`SeatAim::key`]: its entity number past every client slot.
 const HULL_KEY: u32 = 64;
@@ -275,11 +259,8 @@ impl ArmorView {
     }
 }
 
-/// Where to aim at a body at `at` moving at `vel` (its horizontal part)
-/// from `from`, for a round at `speed` units/s: ahead by the round's
-/// flight. A bullet (`speed` 0) aims at the body. Neither the view's lag
-/// nor a shell's fall is led: neither scored better on mp_cassino, and
-/// the fall's lift scored worse.
+/// Where to aim at a body at `at` moving at `vel` (its horizontal part) from `from`, for a round at
+/// `speed` units/s: ahead by the round's flight. A bullet (`speed` 0) aims at the body.
 pub(crate) fn lead(from: [f32; 3], at: [f32; 3], vel: [f32; 3], speed: f32) -> [f32; 3] {
     if speed <= 0.0 {
         return at;
@@ -336,10 +317,8 @@ pub(crate) struct Rider {
     fighting: bool,
     /// The driver holds this tick for a teammate walking up to board.
     crew_wait: bool,
-    /// Ticks a tank's driver has laid his gun on an enemy, and on a `bas`
-    /// base, with no shell sent. A change of target starts neither again, and
-    /// neither takes time from the other: with one clock for both he got out
-    /// in front of an enemy who came while the gun lay on a base.
+    /// Ticks a tank's driver has laid his gun on an enemy, and on a `bas` base, with no shell sent.
+    /// Two clocks: a change of target starts neither again, and neither takes time from the other.
     silent: u32,
     base_silent: u32,
     /// Stall bookkeeping: ticks stalling, back-off ticks left and the way
@@ -383,12 +362,10 @@ pub(crate) struct Rider {
     /// Rockets fired on foot at an enemy vehicle, for the gates; and the
     /// last tick's trigger, which a launcher wants released between shots.
     pub(crate) rockets: u32,
-    /// Ticks a tank's driver held the gun on an enemy, a hull or on foot,
-    /// with no shell's line on him, for the measurement.
+    /// Ticks a tank's driver held the gun on an enemy with no shell's line on him, for `bot_match`.
     pub(crate) shell_held: u32,
-    /// A tank driver's flips between a turn in place and a drive while in
-    /// contact, for the measurement, and the last tick's keys in contact
-    /// (a turn in place) when that tick reached the choice.
+    /// A tank driver's flips between a turn in place and a drive while in contact, for `bot_match`,
+    /// and the last tick's keys in contact (a turn in place) when that tick reached the choice.
     pub(crate) edge_flips: u32,
     edge_turn: Option<bool>,
     rocket_tap: bool,
@@ -440,9 +417,8 @@ impl Bot {
                 self.rider.target = None;
                 self.rider.progress_from = seat.origin;
             }
-            // Out of the pocket: on foot from here, and free to ride out of
-            // the next one at once. Two ticks, not none: the first on foot
-            // still reads the pen the ride left.
+            // Out of the pocket: on foot from here. Two ticks, not none: the first on foot still
+            // reads the pen the ride left.
             if self.rider.way_out
                 && super::dist_sq(seat.origin, self.rider.progress_from) > PROGRESS * PROGRESS
             {
@@ -501,12 +477,9 @@ impl Bot {
         self.rider.edge_flips
     }
 
-    /// On foot with a loaded launcher and an enemy-crewed vehicle in its
-    /// line, nearer than any other enemy (or carrying him): the launcher
-    /// comes out, the feet stop, the view lays on the hull's lead and a
-    /// rocket goes once it rests there. The view to hold, `None` with no
-    /// such fight. `path_yaw` is the view the walk's keys in `cmd` were
-    /// set for.
+    /// On foot with a loaded launcher and an enemy-crewed vehicle in its line, nearer than any
+    /// other enemy (or carrying him): the feet stop and a rocket goes once the view rests on the
+    /// hull's lead. The view to hold, or `None`. `path_yaw` is the view of the keys in `cmd`.
     pub(crate) fn think_armor(
         &mut self,
         view: &BotView,
@@ -537,13 +510,8 @@ impl Bot {
         ];
         let (pitch, yaw) = aim_angles(view, lead(eye, a.centre, a.velocity, a.shot_speed));
         let aim = self.turn_toward(view, [pitch, yaw]);
-        // A wall, a prop or a hull in the cone by the muzzle takes the
-        // rocket's splash back on the shooter: on mp_foy a bot fired at an
-        // enemy vehicle 1300 off and died of its own rocket (seed 7). No round
-        // then, nor behind a teammate, and the feet keep the walk, which may
-        // carry the line clear. Where only the walk's own wide cone meets
-        // something (level ground), they rest until it has settled, which it
-        // does not in the air.
+        // No round with something in the splash by the muzzle or a teammate in the line; the feet
+        // walk on. Where only the walk's own wide cone meets something, they rest until it settles.
         let settles = a.muzzle_clear || a.rest_clear && view.on_ground;
         if settles && !a.friend_in_line {
             (cmd.forward, cmd.right) = (0, 0);
@@ -656,11 +624,9 @@ impl Bot {
         self.rider.boarded
     }
 
-    /// The vehicle a stranded bot at `view` gets into, the nearest in the
-    /// press's reach: a rider let out between a parked hull and a wall, or
-    /// two hulls, has no walk out, and a one-life round no `kill`. Picked
-    /// whatever the rest after a ride and the way to the objective, kept
-    /// while the strand read lapses, and once in [`WAY_OUT_REST`].
+    /// The vehicle a stranded bot gets into, the nearest in the press's reach: shut in between
+    /// hulls and walls it has no walk out. Picked whatever the rest after a ride and the way to the
+    /// objective, kept while the strand read lapses, and once in [`WAY_OUT_REST`].
     fn way_out(&mut self, view: &BotView) -> Option<VehicleSpot> {
         let r = &mut self.rider;
         if !r.way_out {
@@ -802,8 +768,7 @@ impl Bot {
 
     /// One tick in a seat: drive, lay the gun, or get out.
     fn think_seat(&mut self, view: &BotView, seat: SeatView, mut cmd: UserCmd) -> UserCmd {
-        // A capture under way: nothing the keys do counts until it ends.
-        // Read as a stall, it got the driver out before the hull was his.
+        // A capture under way: nothing the keys do counts until it ends, nor reads as a stall.
         if seat.capturing && !self.rider.leaving {
             let r = &mut self.rider;
             (r.idle, r.stall, r.unmade) = (0, 0, 0);
@@ -816,9 +781,8 @@ impl Bot {
         // The view stays where it is unless a gun or the walk-in turns it.
         let mut aim = [view.view[0], view.view[1]];
         let in_range = |p: [f32; 3]| super::dist_sq(seat.origin, p) < GUN_RANGE * GUN_RANGE;
-        // A `bas` base the gun has a shot at: for a driver with nobody to
-        // shoot, or with nothing sent at them in his ten seconds. With a
-        // base in shot his goal is where he stands, and he would get out.
+        // A `bas` base in shot, for a driver with nobody to shoot or none he sent a shell at in his
+        // ten seconds: with a base in shot he has nowhere to drive.
         let base = seat
             .sight
             .filter(|_| seat.seat == 1)
@@ -878,10 +842,7 @@ impl Bot {
         } else {
             self.rider.idle += 1;
         }
-        // A rider gives up a ride that makes no headway as its driver does:
-        // a gunner who waited for the driver to leave first, then out the
-        // undriven seat's wait, sat 10 s in a hull shuffling round one spot
-        // and walked off it past the 12 s stall gate (seed 45).
+        // A rider gives up a ride that makes no headway as its driver does, not after him.
         if seat.seat > 1 {
             let r = &mut self.rider;
             if super::dist_sq(seat.origin, r.progress_from) > PROGRESS * PROGRESS {
@@ -893,10 +854,8 @@ impl Bot {
             }
         }
         let headless = seat.seat > 1 && self.rider.unmade > PROGRESS_TICKS;
-        // A seat's gun leads a moving target by its round's flight; a
-        // passenger's own weapon aims as on foot. A tank's main gun aims
-        // from the chase camera, as onto a base: its shell bends toward
-        // where that view meets the world.
+        // A seat's gun leads a moving target by its round's flight. A tank's main gun aims from the
+        // chase camera: its shell bends toward where that view meets the world.
         let sight = seat.sight.filter(|_| seat.seat == 1);
         let eye = [
             view.origin[0],
@@ -935,9 +894,8 @@ impl Bot {
                 }
             }
         } else if let Some((g, (spot, laid))) = shell {
-            // The view from the chase camera onto the base: the shell
-            // bends toward where it meets the world (coduo-vehicles.md 13),
-            // and goes when the server finds its line on the base.
+            // The view from the chase camera onto the base: the shell bends toward where it meets
+            // the world (coduo-vehicles.md 13).
             aim = angles_from(g.eye, spot);
             // A base is no player: the shell goes with shooting off, as
             // a breach rocket does.
@@ -962,13 +920,8 @@ impl Bot {
         // A hull that has struck something for seconds on end, driven or
         // sliding, is about to destroy itself and everyone in it.
         let wedged = seat.contact_ms >= LEAVE_CONTACT_MS;
-        // A rider whose driver's seat stands empty moves to it: a tank's
-        // holds the main gun as well as the wheel, and a jeep's gunner
-        // with nobody to shoot drives on. `prevvehslot` steps down to the
-        // nearest free seat. Not with under a
-        // change's wait of the ride's headway window left: the window
-        // carries into the seat, and a gunner 8 s in a hull that made none
-        // took the wheel and got out after the change's 1.5 s.
+        // A rider moves to an empty driver's seat with `prevvehslot`, the nearest free one down.
+        // Not when the ride's headway window, which carries over, ends within a change's wait.
         let r = &mut self.rider;
         let wheel = seat.seat > 1
             && !seat.driven
@@ -985,8 +938,8 @@ impl Bot {
             r.cycle_wait = CYCLE_TICKS;
         }
         let abandoned = seat.seat > 1 && !seat.driven && self.rider.idle > UNDRIVEN_TICKS && !wheel;
-        // A ride ends on its clock, but not while the gun breaches a base:
-        // 35 shells take one, three seconds apart.
+        // A ride ends on its clock, but not while the gun breaches a base: 35 shells take one,
+        // three seconds apart.
         let done = self.rider.seated > RIDE_TICKS && shell.is_none()
             || self.rider.base_silent > SHELL_WAIT_TICKS
             || self.rider.idle > IDLE_TICKS
@@ -999,11 +952,8 @@ impl Bot {
             cmd.forward = 0;
             cmd.right = 0;
             cmd.buttons &= !msg::BUTTON_ATTACK;
-            // Each seat presses on its own frames, one in `EXIT_FRAMES`:
-            // two riders out of one tank on one frame lose the second's
-            // `deactivated` to stock `_tankdrive_gmi::deactivated`'s loop,
-            // whose old HUD thread then reads the destroyed fire icons
-            // (seed 15).
+            // Two riders out on one frame break stock `_tankdrive_gmi::deactivated`'s loop, whose
+            // old HUD thread reads destroyed icons: each seat presses on its own frames.
             let frame = seat.level_ms / super::FRAME_MS;
             self.rider.pressed =
                 frame.rem_euclid(EXIT_FRAMES) == (seat.seat as i32 - 1) % EXIT_FRAMES;
@@ -1033,9 +983,7 @@ impl Bot {
         r.crew_wait = crew;
         let hold = seat.tank && r.fighting || crew;
         let Some(to) = to.filter(|_| !hold) else {
-            // Short of a goal the hull cannot reach, the driver gets out
-            // at once and walks on: idle, it sat 5 s at the route's end
-            // first.
+            // Short of a goal the hull cannot reach, the driver gets out at once and walks on.
             if !hold && to.is_none() && seat.short {
                 r.leaving = true;
             }
@@ -1045,9 +993,8 @@ impl Bot {
             r.stall = 0;
             r.wall_ticks = 0;
             r.idle = if hold { 0 } else { r.idle + 1 };
-            // Ground made counts from where a hold left the hull: from an
-            // older spot, the way back across it after a fight read as
-            // headway and a tank dithered 12 s round one place (seed 25).
+            // Ground made counts from where a hold left the hull, or the way back across an older
+            // spot reads as headway.
             if hold {
                 r.progress_from = seat.origin;
             }
@@ -1103,9 +1050,8 @@ impl Bot {
             .atan2(to[0] - seat.origin[0])
             .to_degrees();
         let off = yaw_diff(want, seat.yaw);
-        // A four-wheel does not turn in place: with the waypoint far behind
-        // it backs round on the opposite lock rather than sweep a wide circle
-        // into what stands beside it.
+        // A four-wheel does not turn in place: with the waypoint far behind it backs round on the
+        // opposite lock rather than sweep a wide circle.
         r.backing = !seat.tank
             && seat.room_behind
             && off.abs() > if r.backing { BACK_TURN_END } else { BACK_TURN };
@@ -1175,14 +1121,11 @@ impl Bot {
         // the hold's count runs down rather than starting over.
         r.blocked = r.blocked.saturating_sub(1);
         let keyed = cmd.forward != 0 || cmd.right != 0;
-        // A window is judged by the keys it opened under: a tank that
-        // pivoted most of it and drove the last tick read as stalled on
-        // ground, and one that drove and then pivoted on its turn.
+        // A window is judged by the keys it opened under: a tank that pivots and then drives off
+        // has made no ground yet.
         let pivot = cmd.forward == 0;
-        // A turn in place out of contact is judged from where the hull
-        // stopped rolling: braking from a drive or a back-off and spinning
-        // its turn round took most of a window opened at speed, and an open
-        // turn read as blocked.
+        // A turn in place out of contact is judged from where the hull stopped rolling: braking
+        // from a drive takes most of a window opened at speed.
         let rolling = pivot && seat.speed.abs() >= STALL_SPEED && seat.contact_ms == 0;
         if !keyed || r.stall == 0 || pivot != r.stall_pivot || rolling {
             r.stall_from = seat.origin;
@@ -1199,8 +1142,8 @@ impl Bot {
                 yaw_diff(seat.yaw, r.stall_yaw).abs() < STALL_TURN
             }
         };
-        // A tank in contact is judged over its contact ticks whatever the
-        // keys: a key flip at `TURN_IN_PLACE` restarted both other windows.
+        // A tank in contact is judged over its contact ticks whatever the keys: a flip at
+        // `TURN_IN_PLACE` restarts both other windows.
         let walled = seat.tank && keyed && seat.contact_ms > 0;
         if r.wall_ticks == 0 {
             r.wall_from = seat.origin;
@@ -1212,13 +1155,11 @@ impl Bot {
             yaw_diff(seat.yaw, r.wall_yaw).abs() < STALL_TURN
                 && super::dist_sq(seat.origin, r.wall_from) < STALL_DIST * STALL_DIST
         };
-        // The contact back-off counts the contact since the last back-off
-        // ended: one that ends still grinding gets its turn tried and judged
-        // again, where it backed off again at once.
+        // The contact back-off counts from where the last one ended: one that ends still grinding
+        // gets its turn tried again.
         let pressed = seat.contact_ms - r.backed_contact >= BACK_OFF_CONTACT_MS;
-        // A turn blocked again after a back-off that made no ground, in
-        // contact all along: the hull is wedged front and back, and its
-        // riders sat on to the 5 s of contact that gets them out.
+        // A turn blocked again after a back-off that made no ground, in contact all along: the hull
+        // is wedged front and back.
         if pivot && (wedged || stalled) && r.backed_nowhere {
             r.leaving = true;
         }
@@ -1239,10 +1180,9 @@ impl Bot {
     }
 }
 
-/// A four-wheel's driver with an enemy on foot in sight within
-/// [`RUN_OVER_RANGE`] and [`RUN_OVER_ARC`] of the bonnet steers at him,
-/// ahead by the time the hull takes to reach him, off the route: the
-/// point to drive at.
+/// A four-wheel's driver steers off the route at an enemy on foot within [`RUN_OVER_RANGE`] and
+/// [`RUN_OVER_ARC`] of the bonnet, ahead by the time the hull takes to reach him: the point to
+/// drive at.
 fn run_over(view: &BotView, seat: SeatView) -> Option<[f32; 3]> {
     let e = view.enemy.filter(|_| !seat.tank)?;
     let d = (e.origin[0] - seat.origin[0]).hypot(e.origin[1] - seat.origin[1]);
@@ -1290,8 +1230,7 @@ pub(crate) fn angles_from(from: [f32; 3], at: [f32; 3]) -> [f32; 2] {
 mod tests {
     use super::*;
 
-    /// Getting out keeps the gates' rockets-at-armor count, as a death
-    /// does (BUG-106).
+    /// As a death does.
     #[test]
     fn getting_out_keeps_the_rocket_count() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1349,9 +1288,7 @@ mod tests {
         })
     }
 
-    /// A bot just out of a ride keeps off vehicles, but not once it is
-    /// stranded beside one: it gets back in. One past its reach is no way
-    /// out, nor any inside a burning hull's reach, whose blast takes it too,
+    /// Never one past its reach, nor one inside a burning hull's reach, whose blast takes it too,
     /// one that starts to burn while the bot boards included.
     #[test]
     fn a_stranded_bot_boards_the_vehicle_beside_it() {
@@ -1374,10 +1311,7 @@ mod tests {
         assert!(!presses(&mut bot, &v), "a hull burns while it boards");
     }
 
-    /// With its objective near a bot boards nothing, but stranded it gets
-    /// into the vehicle beside it, and goes on boarding while the strand
-    /// read lapses for a few ticks, as it does when a hull parks or moves
-    /// off.
+    /// The strand read lapses for a few ticks when a hull parks or moves off.
     #[test]
     fn a_stranded_bot_near_its_objective_boards_all_the_same() {
         let mut bot = Bot::new("allies", true, 1);
@@ -1395,10 +1329,8 @@ mod tests {
         assert!(presses(&mut bot, &v), "dropped as the strand read lapsed");
     }
 
-    /// A stranded bot whose way out by vehicle failed, not let in or let
-    /// out stranded again, gets its `kill` before it tries a second one:
-    /// also where the pen is read only once the hull it left has rolled to
-    /// a stop. Not let in costs it none of its rest after a ride.
+    /// Not let in, or let out stranded again, the pen read only once the hull it left has rolled to
+    /// a stop.
     #[test]
     fn a_way_out_that_fails_still_ends_in_the_kill() {
         let mut v = crate::bots::tests::view();
@@ -1436,8 +1368,6 @@ mod tests {
         }
     }
 
-    /// The ride a stranded bot takes as its way out roams, whatever its
-    /// objective, and ends once it has made ground.
     #[test]
     fn a_way_out_drives_anywhere_and_ends_once_clear() {
         let mut bot = Bot::new("allies", false, 1);
@@ -1460,8 +1390,7 @@ mod tests {
         assert!(gets_out(seat));
     }
 
-    /// A ride out that made ground leaves no wait for the next: shut in
-    /// again in the same life, the bot boards at once.
+    /// Shut in again in the same life, it boards at once.
     #[test]
     fn a_way_out_that_worked_leaves_no_wait() {
         let mut bot = Bot::new("allies", false, 1);
@@ -1488,8 +1417,6 @@ mod tests {
         assert!(presses(&mut bot, &v), "the wait of a ride that worked");
     }
 
-    /// A vehicle walked to past the pick's reach is kept, until another
-    /// comes within the reach.
     #[test]
     fn a_vehicle_in_reach_wins_over_one_walked_to_past_it() {
         let spot = |num, x| VehicleSpot {
@@ -1514,10 +1441,7 @@ mod tests {
         assert_eq!(target(vec![spot(7, 700.0), spot(8, 600.0)]), Some(8));
     }
 
-    /// Two vehicles about [`SEEK_RANGE`] off on either side: the one walked
-    /// to is kept as the walk's detour takes it just past the reach. On UO
-    /// mp_berlin a bot between two swapped them every 8 ticks and paced
-    /// one spot for 12 s.
+    /// The walk's detour takes it just past the reach of the one walked to.
     #[test]
     fn a_vehicle_walked_to_is_kept_over_one_barely_nearer() {
         let spot = |num, x| VehicleSpot {
@@ -1541,9 +1465,7 @@ mod tests {
         assert_eq!(target(vec![spot(7, 1005.0), spot(8, -870.0)]), Some(8));
     }
 
-    /// A seat gun's new target waits out the reaction delay, then the miss
-    /// starts at `error_start` and decays to `error_floor`, as on foot; the
-    /// same target out of sight past `forget_ticks` is a new one.
+    /// The same target out of sight past `forget_ticks` is a new one.
     #[test]
     fn a_seat_gun_reacts_and_settles_by_the_skill() {
         let mut bot = Bot::new("allies", true, 1);

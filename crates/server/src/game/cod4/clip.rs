@@ -10,10 +10,9 @@ use glam::Vec3;
 use vcod_cod4::collision::ClipMap;
 use vcod_cod4::pmove::{self, PmWorld, Tr};
 
-/// A client's body as `SV_LinkEntity` links it: feet origin and the box
-/// its last move left (`r.mins`, `r.maxs`); or a mantle's blockage, a box
-/// of `CONTENTS_PLAYERCLIP` its owner passes (`SV_Trace` skips an entity
-/// whose `r.ownerNum` is the pass entity).
+/// A client's body as `SV_LinkEntity` links it, feet origin and the box its last move left; or a
+/// mantle's blockage, which its owner passes (`SV_Trace` skips an entity whose `r.ownerNum` is the
+/// pass entity).
 #[derive(Clone, Copy, Debug)]
 pub struct Body4 {
     pub entity: u32,
@@ -41,9 +40,8 @@ impl PmWorld for Cod4Clip<'_> {
         if t.fraction == 0.0 {
             return t;
         }
-        // `SV_Trace` also passes a body sharing the pass entity's owner: only a
-        // mantle block has an owner, met by pmove alone, whose client has none
-        // (cod4-collision.md 3.4.1.3).
+        // `SV_Trace` also passes a body sharing the pass entity's owner, but only a mantle block
+        // has one, and only pmove meets it (cod4-collision.md 3.4.1.3).
         let clips =
             |b: &&Body4| b.entity != pass && b.owner != Some(pass) && mask & b.contents != 0;
         for b in self.bodies.iter().filter(clips) {
@@ -90,10 +88,8 @@ impl PmWorld for Cod4Clip<'_> {
     }
 }
 
-/// The engine's `CollisionWorld` over a CoD4 clip map, what the shared
-/// script traces (`placeSpawnPoint`, `bulletTrace` and kin) read: no BSP of
-/// its own, every query through the clip map
-/// (`CollisionWorld::set_world_clip`).
+/// A `CollisionWorld` for the shared script traces: no BSP of its own, every query goes through the
+/// clip map (`CollisionWorld::set_world_clip`).
 pub fn level_world(clip: Arc<ClipMap>) -> Rc<crate::world::World> {
     let map = vcod_common::mapworld::MapWorld::default();
     let mut collision = vcod_common::collision::CollisionWorld::build(&map, &[]);
@@ -204,8 +200,6 @@ mod tests {
         )
     }
 
-    /// A sweep that starts inside a brush entity and leaves it still stops
-    /// on the world wall behind it, and keeps the start in solid.
     #[test]
     fn leaving_a_brush_entity_still_stops_on_the_wall_behind_it() {
         let clip = wall_and_block();
@@ -230,9 +224,6 @@ mod tests {
         assert!(t.startsolid);
     }
 
-    /// A client's body stops a sweep short of the wall behind it unless it
-    /// is the sweep's own; a mantle block stops everyone but its owner and
-    /// itself (`Body4::owner`).
     #[test]
     fn a_body_stops_a_sweep_but_for_its_own_and_its_climber() {
         use vcod_cod4::collision::CONTENTS_BODY;

@@ -1,17 +1,5 @@
-//! The ten `scriptent` mover verbs (`docs/research/cod11-gsc-object-model.md`
-//! section 9). Each one builds a plan in `crate::game::mover`, which is both
-//! the simulation and the wire format; nothing is integrated here.
-//!
-//! Every unit and every curve comes from `docs/research/cod11-movers.md`,
-//! measured against retail: the time argument is seconds, the axis verbs take
-//! deltas and the target verbs absolutes, `accel` and `decel` are seconds of
-//! ramp on a trapezoidal velocity profile, `moveGravity`'s vector is an
-//! initial velocity and `rotateVelocity`'s an angular velocity in degrees per
-//! second.
-//!
-//! Real call sites from the extracted stock corpus fix the signatures:
-//! `self moveGravity((x, y, z), 12)` and
-//! `self rotateVelocity((250,250,250), 1, 0, 0)`.
+//! The ten `scriptent` mover verbs (object model doc 9). Each builds a plan in
+//! `crate::game::mover`; nothing is integrated here. Units and curves: cod11-movers.md.
 
 use super::args::{as_float, as_vector};
 use crate::game::builtins::entity::entity_receiver;
@@ -40,11 +28,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
 /// (movers doc, section 1), which cost the probe that measured it a run.
 const MOVABLE: [&str; 3] = ["script_brushmodel", "script_model", "script_origin"];
 
-/// The receiver, checked against retail's class gate, and the `(duration,
-/// accel, decel)` triple every verb but `moveGravity` ends with. `first` is
-/// how many arguments come before the duration.
-///
-/// [`ramped`] adds the triple's checks, which `moveGravity` (0x60590) skips.
+/// The receiver past the class gate, and the `(duration, accel, decel)` triple every verb but
+/// `moveGravity` ends with; `first` is the duration's index. [`ramped`] adds the triple's checks.
 fn call(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -62,7 +47,6 @@ fn call(
     Ok((id, Ramp::new(secs, accel, decel)))
 }
 
-/// The receiver past retail's class gate.
 fn movable(host: &mut GameHost, cx: &mut Cx, recv: Recv) -> Result<EntId, ErrorKind> {
     let id = entity_receiver(recv)?;
     let classname = {
@@ -110,10 +94,9 @@ fn ramped(
     Ok((id, m))
 }
 
-/// Every verb ends in `trap_LinkEntity`, whose snap rounds a component of
-/// `r.currentAngles` (`.angles`) within a thousandth of an integer
-/// (the profile's `link_snap`); a rotate first sets them to its start, a move
-/// `r.currentOrigin` to its (`origin`, `Some` for a move verb).
+/// Every verb ends in `trap_LinkEntity`, whose snap rounds a component of `.angles` within a
+/// thousandth of an integer (`link_snap`). A rotate sets the angles to its start first, a move the
+/// `origin`.
 fn linked(host: &mut GameHost, cx: &mut Cx, id: EntId, origin: Option<Vec3>, angles: Vec3) {
     if let Some(o) = origin {
         let atom = cx.intern_folded("origin");
@@ -316,11 +299,7 @@ mod tests {
         e
     }
 
-    /// The retail trace, replayed frame for frame. `moveto((600,0,100), 1)`
-    /// called at level time 1050 read the start origin again at 1100, walked
-    /// x in 25-unit steps from 1150, and raised `movedone` at 2100 with the
-    /// origin at 600: one frame behind the trajectory throughout
-    /// (docs/research/cod11-movers.md, sections 2, 4 and 8).
+    /// A retail trace: script reads one frame behind the trajectory (movers doc 2, 4, 8).
     #[test]
     fn moveto_reproduces_the_retail_per_frame_trace() {
         let (mut vm, mut host) = fixture();
@@ -361,8 +340,6 @@ mod tests {
         });
     }
 
-    /// A script `.origin` write after a finished `moveTo` stands: the next
-    /// passes read it and the wire carries it (BUG-074).
     #[test]
     fn an_origin_write_after_a_move_stands() {
         let (mut vm, mut host) = fixture();
@@ -390,8 +367,6 @@ mod tests {
         });
     }
 
-    /// `rotateTo` to an angle no turn at a time reaches still ends within
-    /// half a turn, and one in reach ends where it says.
     #[test]
     fn rotateto_a_huge_angle_returns() {
         let (mut vm, mut host) = fixture();
@@ -411,9 +386,6 @@ mod tests {
         });
     }
 
-    /// `movex` is a delta and `rotateyaw` is one too: a second call runs the
-    /// yaw from 90 to 180 rather than staying at 90, which is the case the
-    /// retail probe had to call twice to see.
     #[test]
     fn the_axis_verbs_take_deltas() {
         let (mut vm, mut host) = fixture();
@@ -437,8 +409,6 @@ mod tests {
         });
     }
 
-    /// Retail's class gate: a mover verb on anything else is an error, not a
-    /// no-op. Both stock call shapes still go through.
     #[test]
     fn a_mover_verb_is_refused_on_anything_but_the_three_classes() {
         let (mut vm, mut host) = fixture();

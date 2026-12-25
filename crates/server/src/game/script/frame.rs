@@ -2,8 +2,6 @@
 
 use super::*;
 
-/// Where `G_RunFrame`'s entity loop stands this frame
-/// ([`ScriptRuntime::run_entity_pass`]).
 pub struct EntityPass {
     next: u32,
     /// Every entity that has had its `G_RunEntity` this frame (0x502cb).
@@ -30,10 +28,8 @@ pub enum PassStop {
 }
 
 impl ScriptRuntime {
-    /// One server frame of script with no clients to trace a missile
-    /// against: [`ScriptRuntime::run_threads`], then the whole entity pass.
-    /// The blasts it sets off go unwalked and its movers push no one;
-    /// `Cod1Module::run_frame_cod1` runs the halves itself.
+    /// [`ScriptRuntime::run_threads`], then the whole entity pass, with no clients: blasts go
+    /// unwalked and movers push no one. `Cod1Module::run_frame_cod1` runs the halves itself.
     pub fn run_frame(&mut self, now_ms: i32) {
         let p = crate::tick_profile::phase("scripts/threads");
         self.run_threads(now_ms);
@@ -64,22 +60,8 @@ impl ScriptRuntime {
     /// `G_RunFrame` up to its entity loop: the packet pass, `level.time`,
     /// the touch, item and mover notifies, and the thread pass.
     pub fn run_threads(&mut self, now_ms: i32) {
-        // The packet pass, on the clock the netcode raised its events with:
-        // retail runs `ClientBegin`, `ClientCommand` and `ClientDisconnect`
-        // from `SV_ExecuteClientMessage` (map-cycle doc, 4.4), before
-        // `G_RunFrame` advances `level.time`. A callback runs to its first
-        // suspend inside its event; what it or a command woke, and a `wait 0`
-        // it took, run in this frame's first pass below, picked with the
-        // threads due on the clock (`client-probes/probe_threadorder`,
-        // cod11-gsc-language.md, "The packet pass"). That is what parks
-        // `sd.gsc`'s connect callback on its `waittill("menuresponse")`
-        // before the `openMenu` it just queued can be answered; one frame
-        // later and the answer notifies nothing and the client never leaves
-        // the team menu.
-        //
-        // Client events in the order the netcode raised them: a `Begin`
-        // drained ahead of its own `Connect` finds no thread parked on the
-        // notify and strands the client silently.
+        // The packet pass, on the last frame's clock, in the order the netcode raised the events: a
+        // `Begin` ahead of its `Connect` wakes nobody (language doc, "The packet pass").
         let mut _p = crate::tick_profile::phase("threads/client events");
         for ev in std::mem::take(&mut self.host.client_events) {
             self.dispatch_client_event(ev);
@@ -91,11 +73,8 @@ impl ScriptRuntime {
         self.host.clear_dobj_stamps();
         self.host.level_time_ms = now_ms;
         self.host.ents.set_clock(now_ms);
-        // The notifies retail raises where they happen: the last entity
-        // pass's movers and the cmds' touches, use key and item takes. They
-        // only wake their waiters, which run in the first round below with
-        // the trigger queue's (docs/research/cod11-gsc-language.md, "Engine
-        // notifies and the trigger queue").
+        // The notifies the last entity pass and the cmds raised. Their waiters run in the first
+        // round below (language doc, "Engine notifies and the trigger queue").
         for (id, event, args) in std::mem::take(&mut self.host.engine_notifies) {
             if self.host.ents.get(id).is_some() {
                 let event = self.vm.with_cx(|cx| cx.intern_folded(event));
@@ -105,9 +84,8 @@ impl ScriptRuntime {
         _p = crate::tick_profile::phase("threads/triggers");
         self.trigger_rounds();
         _p = crate::tick_profile::phase("threads/vm");
-        // 1.1's second thread pass follows `G_DObjUpdateServerTime`; 1.5's
-        // and UO's one pass runs before `G_XAnimUpdate` (1.5b 0x50821,
-        // 0x50840; UO 0x59e4d, 0x59e6c), on the last frame's DObjs.
+        // 1.1's second thread pass follows `G_DObjUpdateServerTime`; 1.5's and UO's one pass runs
+        // before `G_XAnimUpdate` (1.5b 0x50821, UO 0x59e4d), on the last frame's DObjs.
         if !self.host.profile.threads_on_last_dobjs {
             self.host.dobj_time_ms = now_ms;
         }
@@ -123,16 +101,9 @@ impl ScriptRuntime {
         self.vm.run_woken(&mut self.host);
     }
 
-    /// `G_RunFrame`'s trigger queue (0x50540..0x50665), on the clock of the
-    /// frame after the touch: retail's plant bar carries the
-    /// `scaleStartTime` of the first snapshot it is on
-    /// (docs/research/cod11-gsc-object-model.md 23.1). Each round notifies
-    /// `"trigger"` once per entity, in queue order with a sent entry
-    /// swapped for the last, keeps a repeat for the next round, and runs
-    /// `Scr_RunCurrentThreads` (0x50653); the rounds go on while an entry
-    /// was kept. An entry whose entity or activator is gone is dropped.
-    /// What a round's threads queue joins the queue, and is dropped with it
-    /// once a round keeps nothing (0x50665).
+    /// `G_RunFrame`'s trigger queue (0x50540; object model doc 23.1): each round notifies an entity
+    /// once and keeps a repeat for the next. The rounds end when one keeps nothing, and what is
+    /// queued by then is dropped (0x50665).
     fn trigger_rounds(&mut self) {
         let event = self.vm.with_cx(|cx| cx.intern_folded("trigger"));
         loop {
@@ -172,13 +143,9 @@ impl ScriptRuntime {
         }
     }
 
-    /// `G_RunFrame`'s entity loop (0x50930..0x50975): `G_RunEntity` once per
-    /// in-use entity by number, its link parent first, so items, links,
-    /// movers, missiles, thinks and linked clients interleave the way
-    /// retail's do (combat doc 14.7). Returns at each turn that needs the
-    /// client sims ([`PassStop`]), which the caller handles before calling
-    /// again; `None` once the loop is past the last entity. An entity spawned
-    /// on the way runs this frame when its number is still ahead of the loop.
+    /// `G_RunFrame`'s entity loop (0x50930; combat doc 14.7): once per entity by number, its link
+    /// parent first. Returns at each turn that needs the client sims ([`PassStop`]) and `None` past
+    /// the last. An entity spawned on the way runs this frame when its number is still ahead.
     pub fn run_entity_pass(
         &mut self,
         pass: &mut EntityPass,
@@ -235,10 +202,8 @@ impl ScriptRuntime {
         None
     }
 
-    /// One `G_RunEntity` (0x502bc): a temp entity's free once its event has
-    /// aged out (0x502f9..0x5031d), then the first arm the entity takes: a
-    /// missile (0x50375), a link (0x50392, and `G_RunMover`'s 0x57623), a
-    /// mover (0x5040e) or an item (0x503f5), and its think after.
+    /// One `G_RunEntity` (0x502bc): a temp entity's free, then the first arm it takes, missile,
+    /// link, mover or item, and its think after.
     fn run_entity(
         &mut self,
         ran: &HashSet<EntId>,
@@ -248,9 +213,8 @@ impl ScriptRuntime {
         now_ms: i32,
     ) -> Option<PassStop> {
         use crate::game::missile::Turn;
-        // A vehicle's turn is its think (`G_RunThink`): an undriven one's
-        // 50 ms step runs here, by entity number among the rest
-        // (coduo-vehicles.md 12, "The think's turn").
+        // An undriven vehicle's 50 ms step runs here, by entity number (coduo-vehicles.md 12, "The
+        // think's turn").
         if self.host.vehicles.live.contains_key(&id) {
             // A think script set (a `delete`'s free) replaces the
             // vehicle's own.
@@ -296,9 +260,8 @@ impl ScriptRuntime {
         let turn = host
             .missiles
             .run_one(id, world, sims, &models, bones.as_mut(), now_ms);
-        // `G_GrenadeTouchTriggerDamage` over the move, after its link and
-        // ahead of the fuse's think, charged to the grenade with its
-        // `explosionInnerDamage` (combat doc 12.2, 14.8).
+        // `G_GrenadeTouchTriggerDamage` over the move: after its link, ahead of the fuse's think
+        // (combat doc 12.2, 14.8).
         if let Some((from, weapon)) = grenade
             && matches!(turn, Some(Turn::Flew | Turn::Exploded(_)))
             && let Some(to) = host.missiles.origin_of(id)

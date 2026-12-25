@@ -1,26 +1,12 @@
-//! `StuckInClient`'s push against the retail overlap captures. Retail's side
-//! is read straight off `--save-bump --capture-tag overlap*` (the walker's
-//! playerstate and the target's entity per snapshot) and the target's own
-//! playerstate lines its probe printed into the gsc log; ours is the same
-//! placements on the real server. Both are held to the same properties:
-//!
-//! - the first snapshot after an overlap carries `pm_time` in (250, 300]
-//!   and `pm_flags` 0x100 on both players;
-//! - a pushed player moves at 190; with both still both are pushed, with one
-//!   walking the still one takes 0;
-//! - the higher slot writes last, so its direction is the separation plus a
-//!   jitter in [1, 3) per axis, and the lower slot's is the opposite;
-//! - the target's wire `solid` reads 0 on the snapshot after each push and
-//!   its packed value otherwise;
-//! - a spectator in slot 0 means no push at all on 1.1; 1.5's scan passes
-//!   over him, and the 1.5 rig replays the push's `rand()` from retail's
-//!   seed.
-//!
-//! The pure test also runs our `stuck_in_client` on every snapshot of the
-//! bump capture, at retail's own positions, and it fires exactly where
-//! retail's did. `STUCK_REPORT=1` prints the first frames of each overlap,
-//! ours and retail's. The server half needs `COD_DIR`, at a 1.1 install
-//! for the 1.1 captures and a 1.5 one for `-15`; the rest runs anywhere.
+//! `StuckInClient`'s push against the retail overlap captures (`--save-bump
+//! --capture-tag overlap*`; cod11-player-clip.md 6.4, 13.4). Both sides are
+//! held to the same properties: `pm_time` in (250, 300] and `pm_flags` 0x100 on
+//! both players on the first snapshot after an overlap; a push at 190, none for
+//! the still one when the other walks; the higher slot writes last, so its
+//! direction is the separation plus a jitter in [1, 3) an axis and the lower
+//! slot's the opposite; the target's `solid` 0 on the snapshot after a push; no
+//! push on 1.1 with a spectator in slot 0. `STUCK_REPORT=1` prints both sides'
+//! first frames.
 
 use crate::common;
 
@@ -66,8 +52,6 @@ struct Frame {
     target: Option<Seen>,
     target_solid: i32,
 }
-
-// ------------------------------------------------------------------ retail
 
 fn kv(rest: &str) -> BTreeMap<&str, &str> {
     rest.split_whitespace()
@@ -134,8 +118,6 @@ fn overlaps(tag: &str) -> Vec<i32> {
         .map(|rest| rest.split_whitespace().next().unwrap().parse().unwrap())
         .collect()
 }
-
-// -------------------------------------------------------------- properties
 
 /// The negated jitter's range per axis: 1.1d's `-1 - rand() / 2^30`, and
 /// 1.5b's and UO's `2 rand() / 2^31 - 1` (cod11-player-clip.md 13.4).
@@ -294,11 +276,8 @@ fn retail_does_not_push_beside_a_spectator_in_slot_0() {
     }
 }
 
-/// 1.5b skips a slot without the own-view flag where 1.1d's scan ends, so
-/// a spectator in slot 0 leaves the push on, and its jitter draws from
-/// [-1, 1): the first push's direction from a zero separation, (-0.702,
-/// 0.712) on the walker, is one 1.1d's cannot draw (cod11-player-clip.md
-/// 13.4).
+/// 1.5b skips a slot without the own-view flag where 1.1d's scan ends, and draws its jitter
+/// from [-1, 1): 1.1d cannot draw this first direction (cod11-player-clip.md 13.4).
 #[test]
 fn retail_15_pushes_beside_a_spectator_in_slot_0() {
     let frames = retail_frames("overlap-spectator-15");
@@ -316,13 +295,8 @@ fn retail_15_pushes_beside_a_spectator_in_slot_0() {
     assert!(!in_jitter_band(first.walker.vel.normalize(), sep, BAND_11));
 }
 
-/// Our `StuckInClient` at every snapshot of the bump capture, with retail's
-/// positions: the target at the header's spot in the stance its `solid`
-/// last read, the walker where its playerstate says. It fires where retail
-/// pushed and nowhere else, which is the inclusive box test on z and the
-/// capsule radius test on the floor plane: a jump that comes down over a
-/// crouched or prone head is stuck, one held at the side of a standing
-/// player is not.
+/// Retail's positions: the inclusive box test on z and the capsule radius on the floor plane, so a
+/// jump that comes down over a crouched head is stuck and one at a standing player's side is not.
 #[test]
 fn our_stuck_test_fires_where_retail_pushed_in_the_bump_capture() {
     let text = fixture("mp_carentan-dm-bump-walker.txt");
@@ -385,8 +359,6 @@ fn our_stuck_test_fires_where_retail_pushed_in_the_bump_capture() {
     assert_eq!(pushed, [70633, 97483]);
     assert_eq!(fired, pushed);
 }
-
-// --------------------------------------------------------------------- ours
 
 type Client = NetClient<ClientEnd>;
 
@@ -525,9 +497,8 @@ fn joined(fs: Pk3Fs, seed: Option<(u32, usize)>, spectator: bool) -> Rig {
     ];
     for _ in 0..600 {
         let cmds = vec![Some(NULL_USERCMD); rig.peers.len()];
-        // Once the pair is in, the walker's packets go ahead of the
-        // target's, so the target answers and spawns first
-        // (`common::join_pair_stamped`). The spectator sends no answer.
+        // The walker's packets go ahead of the target's, so the target answers and spawns
+        // first (`common::join_pair_stamped`). The spectator sends no answer.
         let entered = rig.peers[first..]
             .iter()
             .all(|p| p.cl.state() == vcod_common::net::NetState::Active);
@@ -569,11 +540,9 @@ fn facing(rig: &Rig, i: usize, yaw: f32) -> UserCmd {
     }
 }
 
-/// Puts the pair on retail's spots and lets both settle, runs the walker
-/// forward for `run` frames when asked, then `setorigin`s the target onto
-/// the walker a unit up, the way `probe_bump.gsc` does: queued for the next
-/// frame's script pass, after that frame's moves and before its end frame.
-/// Records the 40 frames from that one on.
+/// Puts the pair on retail's spots, runs the walker for `run` frames, then
+/// `setorigin`s the target onto him a unit up, queued for the next frame's
+/// script pass as `probe_bump` does. Records the 40 frames from that one on.
 fn overlap_on_ours(
     fs: Pk3Fs,
     seed: Option<(u32, usize)>,
@@ -613,9 +582,7 @@ fn overlap_on_ours(
     let mut frames = Vec::new();
     for k in 0..40 {
         if k == 0 {
-            // Where the walker stands once this frame's cmd has run: a run
-            // at full speed on flat ground covers its velocity times the
-            // frame.
+            // Where the walker stands once this frame's cmd has run.
             let w = rig.peers[wi].seen();
             let at = w.origin + (w.vel * 0.05).extend(1.0);
             rig.sv.test_script_set_origin(tn, at.into());
@@ -700,12 +667,8 @@ fn push_vels(frames: &[Frame]) -> Vec<Vec2> {
         .collect()
 }
 
-/// 1.5b's scan passes over the spectator in slot 0, so the still pair is
-/// pushed apart beside him, on retail's draws: the first push, from the
-/// script's placement, to the bit, and as many push frames as retail's.
-/// The second push's positions ride each client's cmd clock (retail's
-/// walker ran 60 Hz cmds, its target's are not logged), so its direction
-/// is held to the band only.
+/// The first push to the bit, on retail's draws. The second's positions ride each client's cmd
+/// clock, and the target's cmds are not logged, so its direction is held to the band only.
 #[test]
 fn ours_15_pushes_the_still_pair_beside_a_spectator_in_slot_0() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
@@ -721,10 +684,8 @@ fn ours_15_pushes_the_still_pair_beside_a_spectator_in_slot_0() {
     assert_eq!(ours[0], retail[0], "the first push's velocity");
 }
 
-/// The walking overlap beside the spectator on 1.5b: only the walker is
-/// pushed, as many frames as retail's. The walk starts on our own spot, not
-/// where retail's first push left the pair, so the draws past the still
-/// overlap's eight give other directions.
+/// The walk starts on our own spot, not where retail's first push left the
+/// pair, so the later draws give other directions.
 #[test]
 fn ours_15_pushes_only_the_walker_beside_a_spectator_in_slot_0() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
@@ -742,8 +703,6 @@ fn ours_15_pushes_only_the_walker_beside_a_spectator_in_slot_0() {
         "push frames, ours against retail"
     );
 }
-
-// ---------------------------------------------------------------- the wall
 
 const WALL: &str = "mp_carentan-dm-bump-overlap-wall-walker.txt";
 
@@ -795,14 +754,8 @@ fn wall_capture() -> (Vec<UserCmd>, Vec<WallSnap>) {
     (cmds, snaps)
 }
 
-/// `StuckInClient`'s push into a wall (cod11-player-clip.md 10.4): the
-/// walker, pushed at 190 into the +y wall beside it, slides along it under
-/// 0x100, and pushed again into the corner it walked into, stops dead.
-/// Each snapshot pair the push did not write between is replayed through
-/// our pmove from retail's state, cmd for cmd, and the origin, velocity and
-/// timer compared with the next snapshot. The push direction is
-/// `rand()`'s, so this half replays pmove only; the push itself is the
-/// gates above. Needs `COD_DIR` at a 1.1 install.
+/// Each snapshot pair without a push between is replayed through our pmove (cod11-player-clip.md
+/// 10.4). The push's direction is `rand()`'s: the gates above hold it.
 #[test]
 fn a_pushed_player_slides_along_a_wall_as_retail_does() {
     use vcod_common::collision::CollisionWorld;

@@ -1,9 +1,6 @@
-//! The client's frame clock, retail's `cls.realtime`: the wall clock, except
-//! that a `cl_avidemo` frame moves it a fixed step however long the frame
-//! took to draw and write (`crate::screenshot::avidemo`). Behind the
-//! wall clock (or ahead of it) once an avidemo has run; the gap stays when
-//! it stops, so the clock never jumps. The main thread's frame, its demo
-//! clocks and the CoD2 and CoD4 sessions read it.
+//! The client's frame clock, retail's `cls.realtime`: the wall clock, except that a `cl_avidemo`
+//! frame moves it a fixed step. The gap to the wall stays when avidemo stops, so the clock never
+//! jumps.
 
 use std::cell::Cell;
 use std::time::{Duration, Instant};
@@ -43,8 +40,7 @@ pub fn now() -> Instant {
     s.held.unwrap_or_else(|| shift(Instant::now(), s.skew_ns))
 }
 
-/// Starts a frame at `wall`: the clock moves `step` past the last frame
-/// under `cl_avidemo`, else with the wall. Returns the frame's time.
+/// Under `cl_avidemo` the clock moves `step` past the last frame.
 pub fn tick(wall: Instant, step: Option<Duration>) -> Instant {
     STATE.with(|c| {
         let mut s = c.get();

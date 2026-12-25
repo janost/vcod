@@ -1,14 +1,8 @@
-//! The killcam's rule against the retail tdm hit capture, which caught one:
-//! the shooter killed the target and the target's next nine seconds are the
-//! shooter's, replayed (docs/research/cod11-spectator-follow.md, section 12).
-//! The rule read off it is the same on both sides: the replay starts 2000 ms
-//! after the kill, its age is `delay + 7` seconds trimmed to the first frame
-//! the killer was archived with a view of its own, it ends that age after it
-//! started, and the end is a dead spawn where the replay left off. Retail's
-//! numbers come out of the two committed fixtures; ours out of the same
-//! schedule on our server.
-//!
-//! Needs `COD_DIR` for our half; the retail half reads only the fixtures.
+//! The killcam's schedule against the retail tdm hit capture
+//! (cod11-spectator-follow.md 12): it starts 2000 ms after the kill, its age is
+//! `delay + 7` seconds trimmed to the first frame the killer was archived with
+//! a view of his own, it ends that age later, and the end is a dead spawn where
+//! the replay left off.
 
 use crate::common;
 
@@ -74,10 +68,9 @@ struct Killcam {
     age: i32,
 }
 
-/// The retail capture's killcam. The target probe traces each snapshot whose
-/// watched fields moved, and the replay is the stretch where the dead target
-/// reads a live `pm_type` 0 before it is dead again. Its age is the offset at
-/// which every replayed origin lies on the shooter's own trail.
+/// The replay is the stretch where the dead target reads a live `pm_type` 0.
+/// Its age is the offset at which every replayed origin lies on the shooter's
+/// own trail.
 fn retail() -> (Killcam, Trace, Trace) {
     let target = read(TARGET);
     let traces: Vec<Trace> = target.lines().filter_map(Trace::parse).collect();
@@ -130,10 +123,8 @@ fn retail() -> (Killcam, Trace, Trace) {
     (k, last, Trace(traces[end].0.clone()))
 }
 
-/// Retail's numbers, which the rule has to reproduce: the replay 2000 ms
-/// after the kill, an age of 8650 where 9000 was asked, the end that age
-/// after the start, and the dead spawn a bare playerstate where the replay
-/// left the shooter, its teleport bit the replay's flipped.
+/// An age of 8650 where 9000 was asked, and the dead spawn's teleport bit the
+/// replay's flipped.
 #[test]
 fn the_retail_capture_reads_as_the_rule() {
     let (k, last, spawn) = retail();
@@ -172,9 +163,8 @@ fn the_retail_capture_reads_as_the_rule() {
     assert_eq!(served(obituaries[1]) - served(obituaries[0]), k.age);
 }
 
-/// Our server on retail's schedule: the target joins, the shooter joins
-/// later, and the shooter's killing round lands `RETAIL_SPAWN_TO_KILL_MS`
-/// after its first archived frame.
+/// The killing round lands `RETAIL_SPAWN_TO_KILL_MS` after the shooter's first
+/// archived frame.
 #[test]
 fn ours_trims_and_ends_the_killcam_as_retail_does() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -184,8 +174,7 @@ fn ours_trims_and_ends_the_killcam_as_retail_does() {
     let p = &PROTOCOL_V1;
     let (mut sv, mut now) = common::Boot {
         cvars: &[("scr_friendlyfire", "1")],
-        // Two allied tdm points with 40 clear units along +x from the
-        // shooter's: the script's own pick draws off a clock-seeded `holdrand`
+        // The script's own spawn pick draws off a clock-seeded `holdrand`
         // (map-cycle doc 4.8).
         prep: Some(&|sv: &mut vcod_server::Server| {
             common::pin_spawns_at(
@@ -210,9 +199,8 @@ fn ours_trims_and_ends_the_killcam_as_retail_does() {
         Join::new("allies", "m1carbine_mp"),
     );
 
-    // Both connect; the target answers its menus at once and the shooter
-    // holds its answers ten seconds, so the level's archive is older than
-    // the shooter's first view by more than the killcam asks for.
+    // The shooter holds his answers ten seconds, so the level's archive is
+    // older than his first view by more than the killcam asks for.
     let mut held: Vec<NetEvent> = Vec::new();
     let mut shooter_view = None;
     for frame in 0..800 {

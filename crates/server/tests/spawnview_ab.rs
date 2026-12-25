@@ -1,11 +1,7 @@
-//! What a script reads off a player straight after `spawn`, ours against
-//! retail's. `client-probes/probe_spawnview` spawns the client on
-//! mp_carentan's first deathmatch spot at several heights and angles, then
-//! as a spectator and an intermission camera; the fixtures are its
-//! `games_mp.log` on 1.1d, 1.5b and UO 1.51b (cod11-gametypes-re-bel.md 8.5).
-//!
-//! The tests need `COD_DIR` at the install each names and return early
-//! without.
+//! What a script reads off a player straight after `spawn` against 1.1d, 1.5b
+//! and UO: `client-probes/probe_spawnview` spawns him at several heights and
+//! angles, then as a spectator and an intermission camera
+//! (cod11-gametypes-re-bel.md 8.5).
 
 use crate::common;
 

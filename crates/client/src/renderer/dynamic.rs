@@ -44,11 +44,9 @@ pub(super) struct EntDraw {
     pub(super) gun: bool,
 }
 
-/// The live entities' and the viewmodel's `(instance, surface, material)`
-/// in instance order, in one list sorted as retail's key does: the
-/// material's sort, its place among the model shaders (`EntSkin::order`,
-/// the sorted index), then the entity number. The gun is added after the packet entities, so on one material
-/// it draws after them (docs/research/cod11-shader-scripts.md, §5).
+/// `(instance, surface, material)` sorted as retail's key does: the material's
+/// sort, its place among the model shaders, then the entity number; the gun
+/// goes after the packet entities (docs/research/cod11-shader-scripts.md, §5).
 pub(super) fn sorted_ent_draws<'a>(
     ents: impl Iterator<Item = (u32, u32, &'a EntSkin)>,
     gun: impl Iterator<Item = (u32, u32, &'a EntSkin)>,
@@ -98,10 +96,8 @@ pub(super) fn merge_draws(
     }
 }
 
-/// Every instance's entity draws sorted as [`sorted_ent_draws`] sorts
-/// them, kept from frame to frame: the instances that lead in last frame's
-/// models keep their draws, and only those after them sort again. A map's
-/// held dynamic entities lead the list (cod4-client-perf.md 41).
+/// [`sorted_ent_draws`] kept from frame to frame: only the instances past the
+/// first changed model sort again (cod4-client-perf.md 41).
 #[derive(Default)]
 pub(super) struct EntSorted {
     /// Per instance, its `DynamicPass::models` index.
@@ -168,9 +164,8 @@ pub(crate) fn ent_record(
     }
 }
 
-/// The stages one surface draws over `instances` under `depth` (the
-/// prepass takes the first alone), in order, each with its records: one
-/// per instance, in instance order.
+/// The stages one surface draws under `depth` (the prepass takes the first
+/// alone), each with one record per instance.
 pub(super) fn stage_records(
     skin: &EntSkin,
     image: Handle,
@@ -220,13 +215,9 @@ impl RecordSink for Vec<EntRecord> {
     }
 }
 
-/// One entity surface's stage draws, back to back as retail's stage
-/// iterator draws them, over `indices` (the surface's own, or a run of its
-/// neighbours' from [`ent_run`]) and `instances` (one, or a run of one
-/// model's from [`ent_instances`]) from `base_vertex`: per stage `depth`
-/// takes ([`stage_records`]), its index in the skin and one [`Args`] over
-/// the records it pushed into `records`, one per instance. A stage whose
-/// records do not fit is left out. `image` is the surface's skin image.
+/// One surface's stage draws, back to back as retail's stage iterator draws
+/// them: per stage `depth` takes, its index in the skin and one [`Args`]. A
+/// stage whose records do not fit is left out.
 pub(super) fn ent_stage_args(
     records: &mut impl RecordSink,
     skin: &EntSkin,
@@ -261,9 +252,8 @@ pub(super) struct EntJoin {
 }
 
 /// The draw entity item `items[k]` opens in the scene pass: the surfaces
-/// [`ent_run`] joins and, with `joins`, over the instances
-/// [`ent_instances`] repeats them on. `surfaces` and `skins` are the
-/// item's model's; `model_of` is an instance's model.
+/// [`ent_run`] joins and, with `joins`, the instances [`ent_instances`] repeats
+/// them on.
 pub(super) fn ent_join(
     items: &[SortedItem],
     k: usize,
@@ -298,16 +288,12 @@ pub(super) fn ent_join(
     }
 }
 
-/// What a depth prepass draw of one surface reads beside its geometry and
-/// instance ([`prepass_reads`]); a join draws with its first surface's.
+/// What a prepass draw reads beside geometry: the first stage's cull bit, and
+/// for a `floatZ` alpha test the stage row and image.
 pub(super) type PrepassReads = (bool, Option<(u32, u32)>);
 
-/// [`PrepassReads`] of a surface on `skin` whose skin image is `image`:
-/// its first stage's cull bit (`cull_of` a stage pipeline's) and, under
-/// [`Depth::FloatZ`] where the stage alpha tests (`fs_floatz`), the
-/// record's stage row and image. The depth-only pipeline has no fragment
-/// stage, and `fs_floatz` reads neither without the test, so there the
-/// cull bit is all.
+/// [`PrepassReads`] of a surface; without the alpha test `fs_floatz` reads
+/// neither row nor image.
 pub(super) fn prepass_reads(
     skin: &EntSkin,
     image: Handle,
@@ -324,12 +310,9 @@ pub(super) fn prepass_reads(
     (cull_of(st.pipeline), cut)
 }
 
-/// The depth prepass's draw at `surfs[k]` (`(instance, surface)` entries,
-/// sorted when `joins`): with `joins`, the instance's next rigid surfaces
-/// whose indices follow on and whose `reads` (a surface's
-/// [`prepass_reads`]) match join it, and [`prepass_instances`] repeats
-/// them over the next instances. `surfaces` and `skins` are the
-/// instance's model's; `model_of` is an instance's model.
+/// The prepass's draw at `surfs[k]`: with `joins` (then `surfs` is sorted), the
+/// instance's next rigid surfaces with matching `reads`, whose indices follow
+/// on, repeated over the next instances of the model.
 pub(super) fn prepass_join(
     surfs: &[(u32, u32)],
     k: usize,
@@ -441,13 +424,9 @@ pub(super) fn draw_vm_stages(
     }
 }
 
-/// How many of `items` from `k` on draw as one: the entity surface at `k`
-/// and each next item that is the same instance's next surface on the
-/// same one-stage skin and bind group, its indices following on. One draw
-/// over their joined range rasterizes the same triangles in the same
-/// order. `stops` are the item indices something else happens before
-/// (a split, a depth copy), which a run never crosses.
-/// `surfaces` and `skins` are the model's, by surface.
+/// How many of `items` from `k` draw as one: the instance's next surfaces on
+/// the same one-stage skin and bind group whose indices follow on. A run never
+/// crosses a `stops` index, where a split or a depth copy goes.
 pub(super) fn ent_run(
     items: &[SortedItem],
     k: usize,
@@ -487,12 +466,9 @@ pub(super) fn ent_run(
     n
 }
 
-/// How many instances the run of `n` items at `k` ([`ent_run`]) draws
-/// over as one instanced draw: it and each next `n` items that repeat it
-/// on the next instance of the same model, no stop among them. The draw
-/// rasterizes instance by instance, so in the same order as one draw
-/// each. Only a one-stage skin repeats: a second stage would draw after
-/// every instance's first. `model_of` is an instance's model.
+/// How many instances repeat the run of `n` items at `k`, no stop among them.
+/// One-stage skins only: a second stage would draw after every instance's
+/// first.
 pub(super) fn ent_instances(
     items: &[SortedItem],
     (k, n): (usize, usize),
@@ -532,10 +508,8 @@ pub(super) fn ent_instances(
     r
 }
 
-/// The depth prepass's [`ent_instances`]: how many instances the draw
-/// of `surfs[k..k + n]` (one instance's surfaces, `(instance, surface)`)
-/// takes, it and each next `n` entries that repeat it on the next
-/// instance of the same model.
+/// [`ent_instances`] for the depth prepass, over one instance's `surfs[k..k +
+/// n]`.
 pub(super) fn prepass_instances(
     surfs: &[(u32, u32)],
     (k, n): (usize, usize),
@@ -571,10 +545,9 @@ pub(super) struct VmSurface {
     /// In the geometry pool's index buffer.
     pub(super) first_index: u32,
     pub(super) index_count: u32,
-    /// In the geometry pool's vertex buffer. A model whose vertices all
-    /// fit u16 indices has its indices rebased and every `base_vertex` its
-    /// rows' first, so neighbouring surfaces on one skin draw as one range
-    /// ([`ent_run`]); a bigger one keeps each surface's indices unrebased.
+    /// In the geometry pool. The model's first row when all its vertices fit
+    /// u16 indices, so neighbouring surfaces on one skin draw as one range
+    /// ([`ent_run`]); else each surface's own.
     pub(super) base_vertex: i32,
     /// Its skin's index among the model's distinct skins, into
     /// `VmModel::skin_images` where they are filled.
@@ -586,26 +559,21 @@ pub(super) struct VmSurface {
 
 #[derive(Clone)]
 pub(super) struct VmModel {
-    /// Its rows in `DynamicPass::pool`, which its surfaces' offsets include.
     pub(super) at: PoolRange,
-    /// A view model part's rows as they went into the pool, to put back
-    /// after a map unload resets it ([`Self::realloc`]); `None` on a
-    /// dynamic model's LOD, which goes with the map.
+    /// A view model part's rows, to put back after a map unload resets the pool
+    /// ([`Self::realloc`]).
     pub(super) mesh: Option<Rc<VmMesh>>,
-    /// One image per distinct skin in the tables' buckets, which the
-    /// entity records name. Empty on a view model part, whose images are a
-    /// map's (`VmPass::images`).
+    /// Empty on a view model part, whose images are a map's (`VmPass::images`).
     pub(super) skin_images: Vec<Handle>,
     pub(super) surfaces: Vec<VmSurface>,
-    /// Per surface, its skin's name: the key of its material.
     pub(super) skins: Vec<String>,
-    /// The view model's own bone matrices; a dynamic model's LODs pose
-    /// through the shared `DynamicPass::bone_buf` and carry none.
+    /// A view model part's; dynamic models pose through
+    /// `DynamicPass::bone_buf`.
     pub(super) bones: Option<VmBones>,
 }
 
-/// A view model part's vertices and indices as [`upload_vm_model`] wrote
-/// them, its surfaces' offsets less its [`PoolRange`].
+/// A view model part's vertices and indices, its surfaces' offsets less its
+/// [`PoolRange`].
 pub(super) struct VmMesh {
     verts: Vec<VmVert>,
     indices: Vec<u16>,
@@ -648,31 +616,26 @@ pub(super) struct VmBones {
     pub(super) bg: wgpu::BindGroup,
 }
 
-/// Built up front so the shader is validated at startup even with no viewmodel set.
 pub(super) struct VmPass {
     pub(super) uniform_layout: wgpu::BindGroupLayout,
     pub(super) uniform_buf: wgpu::Buffer,
     pub(super) uniform_bg: wgpu::BindGroup,
     pub(super) bone_layout: wgpu::BindGroupLayout,
     pub(super) models: Vec<Rc<VmModel>>,
-    /// Per model, per surface, its material; empty until resolved against
-    /// this map's entity materials.
+    /// Per model, per surface; empty until resolved against this map's entity
+    /// materials.
     pub(super) skins: Vec<Vec<Rc<EntSkin>>>,
-    /// Per model, per surface, its skin image, resolved with `skins`.
+    /// Per model, per surface, resolved with `skins`.
     pub(super) images: Vec<Vec<Handle>>,
-    /// The skins' images in the tables' buckets, by name, uploaded once a
-    /// map: the buckets forget them at [`Renderer::unload_world`], which
-    /// the drawn `models` outlive.
+    /// By name, uploaded once a map: the buckets forget them at
+    /// [`Renderer::unload_world`], which the drawn `models` outlive.
     pub(super) skin_images: HashMap<String, Handle>,
-    /// Every viewmodel part uploaded since the last map unload, and the
-    /// drawn ones it wrote back, keyed by [`vm_cache_key`], so a weapon
-    /// switch back to a gun (and every gun's shared hands) skips the
-    /// upload. Only one viewmodel draws at a time,
-    /// so parts can share their bone buffer.
+    /// Parts uploaded since the last map unload, by [`vm_cache_key`], so a
+    /// switch back to a gun skips the upload. Only one view model draws at a
+    /// time, so parts can share their bone buffer.
     pub(super) cache: HashMap<String, Rc<VmModel>>,
-    /// Parts uploaded inside `set_viewmodel`, the draw's own first uses:
-    /// none once a level's view weapons are preloaded (cod2-client-perf.md,
-    /// "The view weapon's first draw").
+    /// Parts uploaded inside `set_viewmodel`: none once a level's view weapons
+    /// are preloaded (cod2-client-perf.md, "The view weapon's first draw").
     pub(super) first_uses: usize,
 }
 
@@ -886,12 +849,9 @@ impl Cod4EntityLight {
         )
     }
 
-    /// The frame's set and block per `(origin, box)` ([`Self::sets`],
-    /// [`Self::blocks`]), set `i` naming block `i`. A pair looked up last
-    /// frame reuses that lookup, and one in the same place its set and
-    /// block, so a held scene runs and packs none. Returns the sets that
-    /// may differ from last frame's: those outside it, up to the shorter
-    /// list's end, hold the same bytes.
+    /// The frame's set and block per `(origin, box)`, set `i` naming block `i`.
+    /// A pair looked up last frame reuses that lookup. Returns the sets that
+    /// may differ from last frame's.
     pub(super) fn frame_sets(
         &mut self,
         origins: &[(glam::Vec3, [glam::Vec3; 2])],
@@ -950,12 +910,10 @@ impl Cod4EntityLight {
         changed
     }
 
-    /// The last [`Self::frame_sets`]' sets.
     pub(super) fn sets(&self) -> &[GpuLightSet] {
         &self.sets
     }
 
-    /// The last [`Self::frame_sets`]' blocks, by set.
     pub(super) fn blocks(&self) -> &[[[u8; 4]; 64]] {
         &self.blocks
     }
@@ -1007,8 +965,7 @@ fn write_all() -> bool {
     *ON.get_or_init(|| std::env::var("VCOD_WRITE_ALL").is_ok_and(|v| v == "1"))
 }
 
-/// What a write of `new` over `old` covers: [`changed_span_within`], or
-/// all of `new` under [`write_all`].
+/// [`changed_span_within`], or all of `new` under [`write_all`].
 pub(crate) fn write_span<T: bytemuck::Pod>(
     old: &[T],
     new: &[T],
@@ -1106,71 +1063,54 @@ impl std::hash::Hasher for BitsHasher {
 /// A map keyed by float bits, hashed by [`BitsHasher`].
 pub(super) type BitsMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<BitsHasher>>;
 
-/// Live snapshot entities: xmodels uploaded once with bind pose baked in,
-/// drawn with per-instance transforms streamed through `Tables::instances`.
+/// Live snapshot entities: xmodels uploaded once with the bind pose baked in,
+/// their transforms streamed through `Tables::instances`.
 pub(super) struct DynamicPass {
     pub(super) bone_layout: wgpu::BindGroupLayout,
-    /// Identity block first, then each skinned instance's bone set. Sized
-    /// for every instance at the cap.
+    /// The identity block, then each skinned instance's bones; sized for every
+    /// instance at the cap.
     pub(super) bone_buf: wgpu::Buffer,
     pub(super) bone_bg: wgpu::BindGroup,
-    /// Indexed by [`ModelHandle`]: each model's LOD table; grows until
-    /// [`Renderer::unload_world`] clears it.
+    /// Indexed by [`ModelHandle`].
     pub(super) handles: Vec<DynHandle>,
-    /// Bumped by each [`Renderer::unload_world`], so the old map's handles
-    /// no longer index `handles`.
+    /// Bumped by each [`Renderer::unload_world`], so the old map's handles no
+    /// longer index `handles`.
     pub(super) epoch: u32,
-    /// One per uploaded LOD and per hidden-part view of one; never shrinks.
+    /// One per uploaded LOD and per hidden-part view of one.
     pub(super) models: Vec<DynModel>,
-    /// LODs whose buffers and skins went to the GPU.
     pub(super) uploads: usize,
-    /// This frame's instances before the LOD pick, from `set_dynamic_models`.
+    /// This frame's instances before the LOD pick.
     pub(super) placed: Vec<Placed>,
-    /// `(models index, packed instance)` after the LOD pick; position here
-    /// is the row in `Tables::instances`.
+    /// `(models index, packed instance)`; position here is the row in
+    /// `Tables::instances`.
     pub(super) instances: Vec<(usize, InstanceRaw)>,
-    /// Per entry of `instances`, its `Placed::src`.
     pub(super) instance_src: Vec<usize>,
-    /// Last pick: instances per LOD, instances past their last LOD, and the
-    /// triangles drawn.
     pub(super) lod_counts: LodCounts,
-    /// Written to `bone_buf` in [`Renderer::render`].
     pub(super) bone_mats: Vec<[f32; 16]>,
     /// Per instance, its index in `placed`.
     pub(super) instance_placed: Vec<usize>,
-    /// Per entry of `placed`, its posed boxes, kept while its model and
-    /// transform hold.
     pub(super) placed_boxes: PlacedBoxes,
-    /// The instances' entity draws in draw order, before the view cull.
+    /// In draw order, before the view cull.
     pub(super) ent_sorted: EntSorted,
-    /// `EntityMaterials::order_epoch` `ent_sorted` was sorted under.
+    /// The `EntityMaterials::order_epoch` `ent_sorted` was sorted under.
     pub(super) ent_sorted_epoch: u32,
     /// Per instance, where its lights are picked.
     pub(super) light_origins: Vec<glam::Vec3>,
-    /// CoD4: each instance's posed world box (mins, maxs), as
-    /// `light_origins`.
+    /// CoD4: each instance's posed world box (mins, maxs).
     pub(super) light_boxes: Vec<(glam::Vec3, glam::Vec3)>,
-    /// One `GpuLightSet` per distinct lighting origin this frame.
+    /// One per distinct lighting origin this frame.
     pub(super) light_buf: wgpu::Buffer,
-    /// What `light_buf` and `bone_buf` hold.
     pub(super) light_written: Written<GpuLightSet>,
     pub(super) bone_written: Written<[f32; 16]>,
-    /// The map's light grid; `None` with no map.
+    /// `None` with no map.
     pub(super) lighting: Option<StaticLighting>,
-    /// A CoD2 map's light grid, which lights its models in place of
-    /// `lighting`.
+    /// A CoD2 map's, used in place of `lighting`.
     pub(super) cod2_light: Option<crate::cod2_light::Cod2Lighting>,
-    /// A CoD4 map's light grid lookup and sun, which light its entities
-    /// and view model through their own model lighting blocks
-    /// (cod4-world.md 3.3).
+    /// A CoD4 map's, for its entities and view model (cod4-world.md 3.3).
     pub(super) cod4_light: Option<Cod4EntityLight>,
     pub(super) materials: EntityMaterials,
-    /// Each skin's image in the tables' buckets, uploaded once a map for
-    /// every LOD and model that binds it; [`Renderer::unload_world`]
-    /// clears it.
+    /// Each skin's image in the tables' buckets, by name, uploaded once a map.
     pub(super) skin_images: HashMap<String, Handle>,
-    /// Every dynamic model LOD's and view model part's vertices and
-    /// indices; [`Renderer::unload_world`] resets it.
     pub(super) pool: GeometryPool,
 }
 
@@ -1209,13 +1149,12 @@ pub(super) struct Placed {
     pub(super) shader_time: Option<f32>,
 }
 
-/// Per entry of `DynamicPass::placed`, its posed world box ([`posed_box`],
-/// CoD4 only) and its view box ([`instance_seen`]), with the model and
-/// transform they were posed from. An unskinned entry whose two hold
-/// keeps its boxes: they read no other instance's bones.
+/// Per entry of `DynamicPass::placed`, its posed world box (CoD4 only) and view
+/// box. An unskinned entry whose model and transform hold keeps them: they read
+/// no other instance's bones.
 #[derive(Default)]
 pub(super) struct PlacedBoxes {
-    /// Whether `light` was posed (a CoD4 map).
+    /// Whether `light` was posed.
     cod4: bool,
     boxes: Vec<PlacedBox>,
 }
@@ -1224,7 +1163,6 @@ struct PlacedBox {
     handle: usize,
     transform: [u32; 16],
     light: Option<(glam::Vec3, glam::Vec3)>,
-    /// Grown as [`instance_seen`] grows it.
     view: Option<(glam::Vec3, glam::Vec3)>,
 }
 
@@ -1405,10 +1343,9 @@ impl Renderer {
         self.model_images.clear();
     }
 
-    /// `models` uploaded as [`Self::upload_dynamic_model`] uploads each,
-    /// in order, with their skins' entity pipelines built and their images
-    /// decoded (and on CoD1 mipped) on every core first: a level's
-    /// prewarm (cod4-client-perf.md 34.4).
+    /// A level's prewarm: [`Self::upload_dynamic_model`] for each in order,
+    /// pipelines built and images decoded on every core first
+    /// (cod4-client-perf.md 34.4).
     pub fn upload_dynamic_models(
         &mut self,
         fs: &Pk3Fs,
@@ -1454,11 +1391,9 @@ impl Renderer {
         out
     }
 
-    /// `skins` decoded on every core ahead of a batch of uploads: CoD2's
-    /// and CoD4's colour, normal and specular maps into
-    /// [`Self::model_images`], CoD1's skin images decoded and mipped into
-    /// [`Self::prepared_skins`], up to [`assets::DECODED_BUDGET`] bytes of
-    /// them: the rest decode as they upload ([`Self::skin_image`]).
+    /// Decodes `skins` on every core ahead of a batch, up to
+    /// [`assets::DECODED_BUDGET`] bytes; the rest decode as they upload
+    /// ([`Self::skin_image`]).
     pub(super) fn prepare_skins(&mut self, fs: &Pk3Fs, skins: &[String]) {
         if fs.game().uses_iwds() {
             self.prefetch_skins(fs, skins.iter());
@@ -1534,10 +1469,8 @@ impl Renderer {
         Some(model)
     }
 
-    /// A view model skin's image in the tables' buckets, uploaded once a
-    /// map ([`VmPass::skin_images`]). A new layer each upload, as
-    /// [`Self::upload_skin`]'s: a reopen's re-upload must not find the old
-    /// search path's texels.
+    /// A view model skin's image, uploaded once a map ([`VmPass::skin_images`])
+    /// into a new layer, as [`Self::upload_skin`]'s.
     fn vm_skin_image(&mut self, fs: &Pk3Fs, skin: &str) -> Handle {
         if let Some(&h) = self.vm_pass.skin_images.get(skin) {
             return h;
@@ -1587,11 +1520,9 @@ impl Renderer {
         })
     }
 
-    /// `h`, uploaded from `model`, drawn without the LOD 0 surfaces whose
-    /// `keep` entry (by index into `model`'s LOD 0 surfaces) is false: a
-    /// new handle onto the same pool rows, skins and materials, so nothing
-    /// is uploaded (cod4-client-perf.md 18). Its other LODs are `h`'s.
-    /// `None` when `h` is stale or nothing is kept.
+    /// `h` without the LOD 0 surfaces `keep` clears, on the same rows, skins
+    /// and materials: uploads nothing (cod4-client-perf.md 18). `None` when `h`
+    /// is stale or nothing is kept.
     pub fn dynamic_model_hiding(
         &mut self,
         h: ModelHandle,
@@ -1651,10 +1582,8 @@ impl Renderer {
     ) -> Option<usize> {
         let gamma = self.image_gamma;
         let iwds = fs.game().uses_iwds();
-        // Stages bind their images by path: a skin image only a
-        // `$texturename` stage or the fallback reads uploads, the others
-        // bind white. Built in surface order, as the upload's loop
-        // below reads them, so each skin's load order holds.
+        // Only an image a `$texturename` stage or the fallback reads uploads;
+        // the others bind white.
         for skin in drawn_skins(std::iter::once((surfaces, materials))) {
             if self.dynamic.skin_images.contains_key(&skin) {
                 continue;
@@ -1731,10 +1660,8 @@ impl Renderer {
         Some(self.dynamic.models.len() - 1)
     }
 
-    /// A model skin's image uploaded for an entity: its layer in the
-    /// tables' buckets. Each call takes a new layer:
-    /// `DynamicPass::skin_images` dedups by name, and a reopen's re-upload
-    /// must not find the old search path's texels.
+    /// Each call takes a new layer: `DynamicPass::skin_images` dedups by name,
+    /// and a reopen's re-upload must not find the old search path's texels.
     fn upload_skin(&mut self, fs: &Pk3Fs, skin: &str) -> Handle {
         let (img, levels) = self.skin_image(fs, skin);
         #[cfg(any(test, feature = "testing"))]
@@ -1814,13 +1741,9 @@ impl Renderer {
         self.dynamic.bone_mats = bone_mats;
     }
 
-    /// Picks each placed instance's LOD from the view; one past its last LOD
-    /// is not drawn (docs/research/xmodel-v14-format.md, "LOD selection").
-    /// Entities carry no refEntity scale, as the cgame leaves it; an effect's
-    /// debris model carries its size (xmodel-v14-format.md 5.3.2). `time` is the frame's unwrapped
-    /// clock, which an instance's own `shader_time` is taken against: the
-    /// offset slides a stage uv whose phase is the unwrapped time's, and
-    /// [`gpu_time`]'s wrap is a whole number of every shader cycle.
+    /// One past its last LOD is not drawn (docs/research/xmodel-v14-format.md, "LOD
+    /// selection"). `time` is the unwrapped clock, which an instance's `shader_time` is
+    /// taken against: [`gpu_time`]'s wrap is a whole number of every shader cycle.
     pub(super) fn pick_dynamic_lods(&mut self, eye: glam::Vec3, view: &model::LodView, time: f32) {
         let d = &mut self.dynamic;
         d.instances.clear();
@@ -1869,9 +1792,8 @@ impl Renderer {
     pub(super) fn write_entity_lights(&mut self) -> usize {
         let d = &mut self.dynamic;
         if let Some(c4) = &mut d.cod4_light {
-            // CoD4: a lit model's set is its own block, one per distinct
-            // lighting origin as `R_AllocModelLighting`'s cache keeps, over
-            // the box its instances span (a scene entity's)
+            // one block per distinct lighting origin, as `R_AllocModelLighting`'s cache
+            // keeps, over the box its instances span
             let n = d.instances.len();
             let mut origins: Vec<(glam::Vec3, [glam::Vec3; 2])> = Vec::with_capacity(n);
             let mut seen: BitsMap<[u32; 3], u32> =
@@ -1950,8 +1872,7 @@ impl Renderer {
     }
 }
 
-/// The viewmodel's uniform, skin and bone layouts and buffers; its
-/// pipelines are the entity materials' `EntPass::View` ones, built with the
+/// The pipelines are the entity materials' `EntPass::View` ones, built with the
 /// dynamic pass.
 pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass {
     let [s0, s1, s2, s3, s4, s5, s6, s7] = TexSamplers::layout_entries();
@@ -2038,7 +1959,6 @@ pub(super) fn bone_boxes(model: &model::Model) -> Vec<(u8, glam::Vec3, glam::Vec
     bone_boxes_of(model.lods.first().into_iter().flat_map(|l| &l.surfaces))
 }
 
-/// [`bone_boxes`] over `surfaces`' vertices.
 pub(super) fn bone_boxes_of<'a>(
     surfaces: impl Iterator<Item = &'a model::Surface>,
 ) -> Vec<(u8, glam::Vec3, glam::Vec3)> {
@@ -2091,12 +2011,9 @@ pub(super) fn posed_box_of(
     out
 }
 
-/// Whether instance `k` can reach the view `frustum` cuts: its posed box
-/// over every LOD (`DynHandle::view_boxes`), grown by a unit and a
-/// hundredth of its reach from the instance's origin (a skinned vertex
-/// whose weights sum short of 1 is pulled toward it), meets the frustum.
-/// An instance with a stage whose vertex shader moves its vertices (a
-/// deform, a flag) or without a box is always seen.
+/// Whether instance `k`'s posed box meets the view frustum, grown by a
+/// hundredth of its reach for weights that sum short of 1. One whose vertex
+/// shader moves its vertices, or without a box, is always seen.
 pub(super) fn instance_seen(
     d: &DynamicPass,
     k: usize,
@@ -2116,10 +2033,9 @@ pub(super) fn instance_seen(
     }
 }
 
-/// Group 0 is the camera, group 1 the tables (records, stages, instances
-/// and images), group 2 the bone storage buffer. The entity materials also
-/// build the viewmodel's pipelines over `vm`'s layouts; the uploaded
-/// models' skin groups are built against its skin layout.
+/// Group 0 is the camera, 1 the tables (records, stages, instances and images),
+/// 2 the bone storage buffer. The entity materials build the view model's
+/// pipelines over `vm`'s layouts.
 pub(super) fn create_dynamic_pass(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -2129,10 +2045,8 @@ pub(super) fn create_dynamic_pass(
     vm: &VmPass,
     textures: TextureSettings,
 ) -> DynamicPass {
-    // Worst case: every skinned instance at the bone cap, plus the identity block.
     let storage = gpu_util::storage_ro;
-    // Binding 1 holds the frame's light sets; a CoD2 probe-lit surface
-    // reads its set in the fragment stage.
+    // A CoD2 probe-lit surface reads its light set in the fragment stage.
     let bone_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("dynamic bone layout"),
         entries: &[
@@ -2215,13 +2129,9 @@ pub(super) fn vm_uniform(model: glam::Mat4, fov_x: f32, aspect: f32) -> [f32; 32
 /// [`upload_vm_model`]'s skin binder.
 pub(super) type BindSkin<'a> = &'a mut dyn FnMut(&str) -> Handle;
 
-/// Its vertices and indices go into `pool`; `None` when nothing is
-/// drawable. `bind_skin` gives a skin name's bucket handle, called
-/// once per skin the upload binds, in surface order; `None` (a view model
-/// part) binds none. `bones` makes the view model's own bone buffer and
-/// keeps the mesh ([`VmModel::realloc`]). A
-/// surface whose skin `sprite` names goes up encoded for
-/// `dynamic_model.wgsl`'s sprite step ([`encode_entity_sprite`]).
+/// `None` when nothing is drawable. `bind_skin` runs once per skin in surface
+/// order; without it (a view model part) none binds. `bones` makes the part's
+/// own bone buffer and keeps the mesh ([`VmModel::realloc`]).
 pub(super) fn upload_vm_model(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     pool: &mut GeometryPool,
@@ -2309,15 +2219,9 @@ pub(super) fn upload_vm_model(
     })
 }
 
-/// An entity surface under `autosprite` or `autosprite2`, encoded in model
-/// space as the world's soups are (`vcod_common::deform`): the centre or
-/// end midpoint in `pos`, the stamp corner in `uv`, autosprite2's axis in
-/// `normal`, the half-width or signed half end-length in `tangent[0]`.
-/// Retail runs the deform on the entity's posed tess with the view's axes
-/// brought into the entity's frame (CoDMP.exe 0x514080, 0x514330 through
-/// 0x514010); `dynamic_model.wgsl` adds the world-space view axes after the
-/// pose, the same corners. Autosprite's quad takes its first vertex's bones,
-/// as its centre is that vertex's quad.
+/// Encoded as the world's sprites (`vcod_common::deform`). Retail deforms the
+/// posed tess (CoDMP.exe 0x514080, 0x514330); `dynamic_model.wgsl` adds the
+/// view axes after the pose, for the same corners.
 pub(super) fn encode_entity_sprite(
     skin: &str,
     sprite: Sprite,
@@ -2395,17 +2299,15 @@ pub(super) fn lights_world(mode: i32) -> bool {
     mode == 1
 }
 
-/// Only `r_dynamiclight` 0 zeroes the light count the model light pick
-/// reads, so 2 ("Models Only") still lights entities (0x4e9cb0; the
-/// split between the two counts is INFERRED, light grid doc).
+/// 2 ("Models Only") still lights entities (0x4e9cb0; the split between the two
+/// light counts is not measured).
 pub(super) fn lights_models(mode: i32) -> bool {
     mode != 0
 }
 
-/// The frame's scene lights in retail's queue order: the cgame's own
-/// (`constantLight`, the projectiles') then the effects', a light at or
-/// below zero intensity never queued, capped at the queue's 32
-/// (0x4e9b00; cod11-shader-scripts.md 3.1.4).
+/// Retail's queue order: the cgame's lights, then the effects', none at or
+/// below zero intensity, capped at 32 (0x4e9b00; cod11-shader-scripts.md
+/// 3.1.4).
 pub(super) fn queued_scene_lights(fx: &[SceneLight], entity: &[SceneLight]) -> Vec<SceneLight> {
     entity
         .iter()
@@ -2450,10 +2352,7 @@ mod light_tests {
         }
     }
 
-    /// An entity's autosprite quad uploads as the world's: its centre, the
-    /// stamp corners and indices, the half-width in `tangent[0]` (0.707 of
-    /// the corner distance, 0x5691cc), and one bone set, so the posed
-    /// corners face the view as `autosprite_corner` puts them.
+    /// The half-width is 0.707 of the corner distance (0x5691cc).
     #[test]
     fn an_entity_autosprite_quad_uploads_encoded() {
         let mut v: Vec<VmVert> = [[-8., 0., -8.], [8., 0., -8.], [8., 0., 8.], [-8., 0., 8.]]
@@ -2486,9 +2385,6 @@ mod light_tests {
         assert!((c - glam::Vec3::new(-r, 0.0, r)).length() < 1e-4);
     }
 
-    /// autosprite2 keeps the ribbon's indices and moves each end onto its
-    /// midpoint, the axis in the normal and the signed half end in
-    /// `tangent[0]`; an odd autosprite surface stays as it is.
     #[test]
     fn an_entity_autosprite2_ribbon_uploads_encoded() {
         let mut v: Vec<VmVert> = [[0., 0., -2.], [100., 0., -2.], [100., 0., 2.], [0., 0., 2.]]
@@ -2532,10 +2428,6 @@ mod light_tests {
         (o, [o - glam::Vec3::Z * z, o + glam::Vec3::ONE])
     }
 
-    /// A held scene looks nothing up; an origin or box that moved, or one
-    /// new, is looked up alone, and every set and block is the one a fresh
-    /// lookup gives in its place. The changed range covers each set that
-    /// moved.
     #[test]
     fn cod4_lookups_hold_while_their_origin_and_box_do() {
         let (mut c4, n) = counting();
@@ -2578,7 +2470,6 @@ mod light_tests {
         check(&c4, &many, 1.0);
     }
 
-    /// Only the hint is compared; what lies past the old end is new.
     #[test]
     fn changed_span_within_compares_the_hint_alone() {
         let old = [1u32, 2, 3, 4];

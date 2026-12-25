@@ -1,7 +1,5 @@
-//! The playing client's own events, played off the prediction and not again
-//! off the snapshot that confirms them: retail cgame's predictable events,
-//! deduped per sequence and event the way Q3's
-//! `CG_CheckChangedPredictableEvents` does.
+//! The playing client's own events, played off the prediction and not again off the snapshot that
+//! confirms them, as Q3's `CG_CheckChangedPredictableEvents` does.
 
 use vcod_common::net::events::{EVENT_RING, EventTracker, GameEvent};
 use vcod_common::net::protocol::Cod1Wire;
@@ -23,8 +21,7 @@ fn ahead(seq: i32, from: i32) -> i32 {
 pub struct PredictedEvents {
     /// One past the newest sequence played, `None` while not predicting.
     played_to: Option<i32>,
-    /// `(seq, event)` played, at `seq % REMEMBERED`. `None`: nothing played
-    /// at that slot since tracking started.
+    /// `(seq, event)` played, at `seq % REMEMBERED`.
     played: [Option<(i32, i32)>; REMEMBERED],
 }
 
@@ -34,8 +31,8 @@ impl PredictedEvents {
         *self = PredictedEvents::default();
     }
 
-    /// Starts tracking at the snapshot drain's own mark, so what it has not
-    /// played yet plays here, once. A no-op while tracking.
+    /// At the snapshot drain's own mark, so that what it has not played yet plays here, once. A
+    /// no-op while tracking.
     pub fn start_after(&mut self, drained: Option<i32>) {
         if self.played_to.is_none() {
             self.played_to = drained.map(|s| s & 0xff);
@@ -50,9 +47,8 @@ impl PredictedEvents {
         self.played[seq as usize % REMEMBERED] = Some((seq, event));
     }
 
-    /// `(seq, event, parm)` to play off the predicted ring, oldest first:
-    /// slots past the mark, and slots under it whose event is not the one
-    /// played there (a replay on a new snapshot changed it).
+    /// `(seq, event, parm)` off the predicted ring, oldest first: slots past the mark, and slots
+    /// under it whose event is not the one played there.
     pub fn take_predicted(
         &mut self,
         pred_seq: i32,
@@ -88,13 +84,9 @@ impl PredictedEvents {
         out
     }
 
-    /// Whether a snapshot's playerstate-ring `event` at `seq` still has to
-    /// play: false for the copy of one played at that sequence, and for
-    /// one [`REMEMBERED`] or more behind the prediction, which retail's
-    /// `CG_CheckChangedPredictableEvents` (cgame 0x30028c8e) no longer
-    /// compares. Recording that one would overwrite a newer sequence's
-    /// slot, and the newer one would play again when the snapshot catches
-    /// up: a UO winded sprint puts five fatigue events in one snapshot.
+    /// False for the copy of an event played at `seq`, and for one [`REMEMBERED`] or more behind
+    /// the prediction (`CG_CheckChangedPredictableEvents`, cgame 0x30028c8e): recording that one
+    /// would overwrite a newer sequence's slot, which would play again.
     pub fn filter_snapshot(&mut self, seq: i32, event: i32) -> bool {
         let seq = seq & 0xff;
         let behind = self.played_to.map(|mark| ahead(seq, mark));
@@ -113,13 +105,9 @@ impl PredictedEvents {
     }
 }
 
-/// One frame's events in play order: the new slots of our predicted ring,
-/// then the newest snapshot's events less the copies of slots the
-/// prediction played. `own`: the playerstate is ours, not a followed
-/// player's; `predicting`: ours, of a `pm_type` the client predicts;
-/// `predicted`: this frame's prediction, when it ran. The frame we reach a
-/// state the client does not predict still skips the copies, then tracking
-/// stops.
+/// The new slots of our predicted ring, then the newest snapshot's events less the copies the
+/// prediction played. `own` is no followed player's state. The frame we reach a state the client
+/// does not predict still skips the copies, then tracking stops.
 pub fn frame_events(
     tracked: &mut PredictedEvents,
     tracker: &mut EventTracker,
@@ -154,10 +142,8 @@ pub fn frame_events(
     evs
 }
 
-/// How many times this frame's events kick the view: `CG_FireWeapon` kicks
-/// only for the view's own body (`0x30038bc8`), off the playerstate events
-/// `CG_PredictPlayerState` (or a follow's snapshot transition) runs before
-/// `CG_KickAngles` steps it (0x30033d58).
+/// `CG_FireWeapon` kicks only for the view's own body (`0x30038bc8`), off the playerstate events
+/// that run before `CG_KickAngles` steps the kick (0x30033d58).
 pub fn view_kicks(evs: &[GameEvent], ps_client: i32) -> usize {
     evs.iter()
         .filter(|ev| ev.entity_num == u32::MAX || ev.entity_num == ps_client as u32)
@@ -165,17 +151,13 @@ pub fn view_kicks(evs: &[GameEvent], ps_client: i32) -> usize {
         .sum()
 }
 
-/// Whether a playerstate or entity event rides the body the view rides.
 fn on_view_body(ev: &GameEvent, view_body: Option<u32>) -> bool {
     view_body.is_some_and(|b| ev.entity_num == u32::MAX || ev.entity_num == b)
 }
 
-/// The weapon an own pickup event names: `CG_ItemPickup` (cgame 0x3001da80)
-/// is reached from the three pickup events on the body the view rides (call
-/// at 0x3001e0ff) and acts on a weapon row only, items 1..=`max_weapons`
-/// (64, UO 128), configstring 7's weapons
-/// (docs/research/cod11-gsc-object-model.md, section 15).
-/// `PlayInput::picked_up` decides whether it becomes the selection.
+/// `CG_ItemPickup` (cgame 0x3001da80, called at 0x3001e0ff) acts on a weapon row only, items
+/// 1..=`max_weapons` (docs/research/cod11-gsc-object-model.md, section 15). `PlayInput::picked_up`
+/// decides whether it becomes the selection.
 pub fn picked_up_weapon(ev: &GameEvent, view_body: Option<u32>, p: &Cod1Wire) -> Option<u8> {
     use vcod_common::net::event_ids::{EV_AMMO_PICKUP, EV_ITEM_PICKUP, EV_ITEM_PICKUP_QUIET};
     let pickup = matches!(
@@ -186,18 +168,15 @@ pub fn picked_up_weapon(ev: &GameEvent, view_body: Option<u32>, p: &Cod1Wire) ->
     (pickup && on_view_body(ev, view_body) && weapon).then_some(ev.parm as u8)
 }
 
-/// `EV_NOAMMO` (149) and `EV_DROPWEAPON` (196) on the body the view rides
-/// run the out-of-ammo switch 0x300381b0 (arms 0x3001e1d4 and 0x3001e1f9,
-/// gate 0x3001e21b, jump 0x3001e241), `PlayInput::out_of_ammo`.
+/// `EV_NOAMMO` (149) and `EV_DROPWEAPON` (196) run the out-of-ammo switch 0x300381b0 (arms
+/// 0x3001e1d4 and 0x3001e1f9, gate 0x3001e21b, jump 0x3001e241).
 pub fn runs_out_of_ammo(ev: &GameEvent, view_body: Option<u32>) -> bool {
     use vcod_common::net::event_ids::{EV_DROPWEAPON, EV_NOAMMO};
     matches!(ev.event, EV_NOAMMO | EV_DROPWEAPON) && on_view_body(ev, view_body)
 }
 
-/// The stance an `EV_STANCE_FORCE_*` puts the client in: retail cgame's
-/// handler (0x3001df6d) sets `cl_stance` to 0, 1 or 2 for an event of its
-/// own client while `cl_stanceTemp` is 0 (`stance_temp` false), and ignores
-/// another client's.
+/// The `cl_stance` an `EV_STANCE_FORCE_*` of its own client writes (cgame 0x3001df6d) while
+/// `cl_stanceTemp` is 0 (`stance_temp` false).
 pub fn forced_stance(ev: &GameEvent, own_client: i32, stance_temp: bool) -> Option<Stance> {
     use vcod_common::net::event_ids::{
         EV_STANCE_FORCE_CROUCH, EV_STANCE_FORCE_PRONE, EV_STANCE_FORCE_STAND,
@@ -213,10 +192,8 @@ pub fn forced_stance(ev: &GameEvent, own_client: i32, stance_temp: bool) -> Opti
     }
 }
 
-/// A predicted ring event in the form the snapshot drain gives the
-/// playerstate ring's (`EventTracker::drain`): a player body's, with the
-/// mount and seat bits of its `eFlags`, which UO's fire loop reads
-/// (`audio::cues::fire_loop`).
+/// A predicted ring event as `EventTracker::drain` gives the playerstate ring's, with the mount and
+/// seat bits of its `eFlags`, which UO's fire loop reads (`audio::cues::fire_loop`).
 pub fn game_event(pred: &Predicted, client_num: i32, event: i32, parm: i32) -> GameEvent {
     use vcod_common::net::flags::{
         EF_IN_VEHICLE_V22, EF_MOUNTED_DUCK, EF_MOUNTED_PRONE, EF_MOUNTED_STAND, ET_PLAYER,
@@ -322,8 +299,7 @@ mod tests {
         assert!(!runs_out_of_ammo(&event(RELOAD, 0, 3), me));
     }
 
-    /// Retail cgame's `cl_stance` write (0x3001df6d): our own client's
-    /// forced-stance events set the stance, another client's do nothing.
+    /// 0x3001df6d.
     #[test]
     fn a_forced_stance_event_sets_our_stance() {
         use vcod_common::net::event_ids::{
@@ -365,13 +341,8 @@ mod tests {
         assert_eq!(forced_stance(&ev(EV_STANCE_FORCE_CROUCH, 2), 2, true), None);
     }
 
-    /// Retail 1.1d and UO 1.51b (`net/snapshots-follow-stance{,-uo}.bin`,
-    /// 2026-11-14): a spectator (client 1) following client 0 through
-    /// `probe_pronedrop`'s lifts reads the followed body's airborne 141s
-    /// (UO's 143), and on 1.1d its 140 too, in its own playerstate's ring, under
-    /// the followed `clientNum`. The cgame's arm takes them as another
-    /// client's and leaves `cl_stance` alone (cod11-mantle.md, "The
-    /// forced-stance events").
+    /// `net/snapshots-follow-stance{,-uo}.bin`: the followed body's 141s (UO 143) come in the
+    /// follower's own ring (cod11-mantle.md, "The forced-stance events").
     #[test]
     fn a_follower_keeps_its_stance_through_the_followed_bodys_events() {
         use vcod_common::net::event_ids::{
@@ -458,9 +429,6 @@ mod tests {
         assert!([-2, -1, 0].into_iter().all(|s| !e.filter_snapshot(s, FIRE)));
     }
 
-    /// After a hitch the drain carries sequences more than a ring below the
-    /// mark: the ones the prediction played are skipped, the one it could not
-    /// reach plays, and nothing resets.
     #[test]
     fn a_hitch_skips_what_was_played_and_plays_the_rest() {
         let mut e = tracking(10);
@@ -477,10 +445,8 @@ mod tests {
         assert!(e.take_predicted(16, ring, [0; 4]).is_empty());
     }
 
-    /// A snapshot that lags the prediction by a remembered window or more
-    /// neither plays nor records: recording seq 68 over seq 84's slot made
-    /// 84's shot play again once the snapshots caught up (the loopback
-    /// gate's UO lossy link, where a winded sprint floods the ring).
+    /// 68 and 84 share a slot: recording 68 would make 84's shot play again. A UO winded sprint
+    /// puts five fatigue events in one snapshot.
     #[test]
     fn a_snapshot_a_window_behind_is_skipped_and_not_recorded() {
         let mut e = tracking(64);
@@ -492,8 +458,7 @@ mod tests {
         assert!(!e.filter_snapshot(84, FIRE), "played by the prediction");
     }
 
-    /// A respawn restarts the ring at 0 (docs/dev/traps.md, "Wire and
-    /// netcode"): the prediction resets the mark, or the new life's events are all swallowed.
+    /// docs/dev/traps.md, "Wire and netcode".
     #[test]
     fn sequence_going_back_resets() {
         let mut e = tracking(0);
@@ -509,8 +474,6 @@ mod tests {
         assert!(e.take_predicted(10, [FIRE; 4], [0; 4]).is_empty());
     }
 
-    /// A pain event the client cannot predict passes, and the replay that
-    /// carries it forward from that snapshot does not play it again.
     #[test]
     fn server_only_events_still_play() {
         let mut e = tracking(0);
@@ -526,8 +489,6 @@ mod tests {
         );
     }
 
-    /// The server put a pickup where the prediction put a fire: the pickup
-    /// plays, off either path, once.
     #[test]
     fn a_server_event_under_a_predicted_one_plays() {
         let mut e = tracking(0);
@@ -545,11 +506,8 @@ mod tests {
         assert!(!e.filter_snapshot(1, PICKUP));
     }
 
-    /// A UO shot confirmed by its snapshot plays once. The replay restarts
-    /// from the snapshot's ring, which UO numbers its own way (its
-    /// `EV_FIRE_WEAPON` is 163, 1.1's `EV_EJECT_BRASS`); read raw, the slot
-    /// looked changed, played as a brass, and the snapshot's own copy of
-    /// the fire then played a second shot, sound, flash and kick.
+    /// UO numbers the ring its own way (its `EV_FIRE_WEAPON` 163 is 1.1's `EV_EJECT_BRASS`): read
+    /// raw, the slot looks changed.
     #[test]
     fn a_uo_snapshot_confirming_a_shot_plays_nothing_more() {
         use vcod_common::net::event_ids::event_v1_to_v22;
@@ -574,9 +532,7 @@ mod tests {
         assert!(!e.filter_snapshot(0, FIRE));
     }
 
-    /// A prediction running well ahead of the drained snapshot, as automatic
-    /// fire and footsteps do at a few hundred ms of round trip: every copy
-    /// the snapshots bring back is still remembered and skipped.
+    /// Automatic fire and footsteps at a few hundred ms of round trip.
     #[test]
     fn twelve_ahead_every_copy_is_skipped_once() {
         let mut e = tracking(0);

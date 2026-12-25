@@ -1,10 +1,7 @@
-//! Votes against the retail captures in `fixtures/votes/`: three clients
-//! (axis, allies, spectator) send the captures' `callvote` and `vote`
-//! commands at the same seconds, and each must get the same `e` lines, `n`s
-//! and vote configstring changes (15..18, UO's 16..19) in the same order
-//! (docs/research/cod11-votes.md). The 1.1d run needs `COD_DIR` at a 1.1
-//! install, the 1.5b run at a 1.5 one, the UO run at a UO one; each
-//! returns early otherwise.
+//! Votes against 1.1d, 1.5b and UO (`fixtures/votes/`, cod11-votes.md): three
+//! clients send the captures' `callvote` and `vote` commands at the same
+//! seconds, and each must get the same `e` lines, `n`s and vote configstring
+//! changes in the same order.
 
 use crate::common;
 
@@ -132,13 +129,8 @@ fn run(fixture: &str, proto: &'static Cod1Wire, cvars: &[(&str, &str)], order: [
                 }
             }
         }
-        // Once all three are in and until the pair has joined, the packets
-        // go in the reverse of `order`, so the clients answer and spawn in
-        // `order` (`common::join_pair_stamped`). After that the packets
-        // keep `order`, so two clients' votes in one frame arrive in it, and
-        // the clients a vote's restart sends back through the menus spawn
-        // in the reverse, which no compared line reads (with every frame
-        // reversed the lines are the same).
+        // Until the pair has joined, the reverse of `order`: the clients spawn in `order`
+        // (`common::join_pair_stamped`). After that two votes in one frame must arrive in it.
         let mut packets: Vec<usize> = order[..live].to_vec();
         if joined.is_none() && cl.iter().all(|c| c.state() == NetState::Active) {
             packets.reverse();

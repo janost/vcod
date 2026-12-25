@@ -10,10 +10,8 @@ pub struct Effect {
     pub emitters: Vec<Emitter>,
 }
 
-/// The effect at `path` as the fx system plays it: read at
-/// [`chained_path`], then parsed in the source game's dialect (a CoD2
-/// install's through [`crate::fx::cod2::load`]). Built through
-/// [`Asset::find`], uncached: `FxSystem` keeps its own cache.
+/// In the source game's dialect, a CoD2 install's through
+/// [`crate::fx::cod2::load`]. Uncached: `FxSystem` keeps its own cache.
 impl Asset for Effect {
     const KIND: AssetKind = AssetKind::Effect;
 
@@ -123,8 +121,8 @@ impl From<vcod_cod2::efx::Kind> for Kind {
     }
 }
 
-/// CoD1's top-level `flags` tokens (grammar doc 3) as CoD2's attribute
-/// bits; `expensivePhysics` is parsed and ignored (R9).
+/// CoD1's top-level `flags` tokens (grammar doc 3) as CoD2's attribute bits.
+/// Retail parses and ignores `expensivePhysics` (R9).
 const FLAG_BITS: [(&str, u32); 11] = [
     ("useAlpha", attr::USE_ALPHA),
     ("emitFx", attr::EMIT_FX),
@@ -139,9 +137,9 @@ const FLAG_BITS: [(&str, u32); 11] = [
     ("expensivePhysics", 0),
 ];
 
-/// CoD1's `spawnFlags` tokens (grammar doc 3): (name, attribute bits,
-/// spawn bits) in CoD2's layout, whose `absoluteVel` and `absoluteAccel`
-/// are attribute bits too. `rgbComponentInterpolation` sets none.
+/// CoD1's `spawnFlags` tokens (grammar doc 3): name, attribute bits, spawn
+/// bits. In CoD2's layout `absoluteVel` and `absoluteAccel` are attribute bits
+/// too.
 const SPAWN_BITS: [(&str, u32, u32); 10] = [
     ("orgOnCylinder", 0, spawn::ORG_ON_CYLINDER),
     ("axisFromSphere", 0, spawn::AXIS_FROM_SPHERE),
@@ -155,7 +153,6 @@ const SPAWN_BITS: [(&str, u32, u32); 10] = [
     ("affectedByWind", attr::AFFECTED_BY_WIND, 0),
 ];
 
-/// The attribute bits [`SPAWN_BITS`] sets.
 const SPAWN_ATTR: u32 = attr::ABSOLUTE_VEL | attr::ABSOLUTE_VEL2 | attr::AFFECTED_BY_WIND;
 
 #[derive(Clone, Debug)]
@@ -183,23 +180,22 @@ pub struct Emitter {
     /// degrees per 100 ms (grammar doc R9).
     pub angle: R3,
     pub angle_delta: R3,
-    /// Restitution. Its handler also turns on `usePhysics` (R7, R9), so
-    /// `Some` means physics whatever `flags` says.
+    /// Restitution. `Some` means physics whatever `flags` says (R7, R9).
     pub bounce: Option<R1>,
     /// United Offensive's `CameraShake` strength. Retail parses it into
     /// `bounce`'s slot (CoDUOMP.exe 0x4ac0c0); stock files write `bounce`
     /// first, so this one wins.
     pub intensity: Option<R1>,
-    /// `Emitter` debris models, `xmodel/...` paths.
+    /// `Emitter` debris, `xmodel/...` paths.
     pub models: Vec<String>,
-    /// Effects a physics particle plays where it hits; like `bounce`, the
-    /// list turns on `usePhysics` and `impactFx` (R9).
+    /// Effects a physics particle plays where it hits; the list turns on
+    /// `usePhysics` and `impactFx` (R9).
     pub impact_fx: Vec<String>,
-    /// `Emitter` only: effects it plays every `density` units along its
-    /// path; the list turns on `emitFx` (grammar doc R10).
+    /// `Emitter` only: effects it plays every `density` units along its path;
+    /// the list turns on `emitFx` (R10).
     pub emit_fx: Vec<String>,
-    /// Effects an element plays where its life runs out; the list turns on
-    /// `deathFx` (R10).
+    /// Effects played where the life runs out; the list turns on `deathFx`
+    /// (R10).
     pub death_fx: Vec<String>,
     /// `FxRunner` only: the effects it starts (R10).
     pub play_fx: Vec<String>,
@@ -221,23 +217,20 @@ pub struct Emitter {
     pub shaders: Vec<std::sync::Arc<str>>,
     pub sounds: Vec<String>,
     pub unknown_keys: Vec<String>,
-    /// A CoD2 element: the primitive its channels are evaluated from
-    /// (`fx::cod2`); `None` for every CoD1 file.
+    /// A CoD2 element's channels (`fx::cod2`); `None` for a CoD1 file.
     pub cod2: Option<std::sync::Arc<crate::fx::cod2::Element>>,
-    /// A CoD4 element's `effectEmitted` spacing: any element type plays
-    /// [`Self::emit_fx`] along the path it moved (`FX_ProcessEmitting`,
-    /// docs/research/cod4-effects.md 15); `None` for CoD1 and CoD2.
+    /// A CoD4 element's `effectEmitted` spacing: any type plays
+    /// [`Self::emit_fx`] along the path it moved (docs/research/cod4-effects.md
+    /// 15).
     pub cod4_emit: Option<Cod4Emit>,
-    /// A CoD4 trail element (type 3): its cross-section and life, drawn by
-    /// `fx::cod4_trail` on a moving effect (cod4-effects.md 16).
+    /// A CoD4 trail element (type 3; cod4-effects.md 16).
     pub cod4_trail: Option<crate::fx::cod4_trail::TrailDef>,
     /// A CoD4 model element (type 5): the frame its angles turn in
-    /// (`FX_DrawElem_Model`'s axes, cod4-effects.md 9.1); `None` for CoD1
-    /// and CoD2.
+    /// (cod4-effects.md 9.1).
     pub cod4_model: Option<Cod4ModelFrame>,
-    /// A CoD4 physics model element (flag 0x8000000): the fx system plays
-    /// it as a world 1 body through [`crate::fx::sim::FxSystem::take_phys_plays`]
-    /// and spawns no particle for it (cod4-effects.md 9.1.1).
+    /// A CoD4 physics model element (flag 0x8000000): played as a body through
+    /// [`crate::fx::sim::FxSystem::take_phys_plays`], it spawns no particle
+    /// (cod4-effects.md 9.1.1).
     pub cod4_phys: bool,
 }
 
@@ -346,17 +339,15 @@ impl Default for Emitter {
     }
 }
 
-/// Token with its 1-based source line.
 #[derive(Clone, Copy)]
 struct Tok<'a> {
     line: usize,
     text: &'a str,
 }
 
-/// `{ } [ ]` are split out as standalone tokens even when not
-/// whitespace-isolated. `//` comment lines are dropped: two retail files
-/// (`fx/atmosphere/rockets_altocloud.efx`, `fx/atmosphere/missile_skyflash.efx`)
-/// carry one, which the grammar doc does not mention.
+/// `{ } [ ]` are tokens without whitespace round them too. Drops `//` lines:
+/// two retail files (`fx/atmosphere/rockets_altocloud.efx`,
+/// `missile_skyflash.efx`) carry one.
 fn tokenize(text: &str) -> Vec<Tok<'_>> {
     let mut toks = Vec::new();
     for (i, raw_line) in text.split('\n').enumerate() {
@@ -570,9 +561,9 @@ fn parse_curve_body(p: &mut Cursor, em: &mut Emitter) -> Result<CurveRaw, String
     }
 }
 
-/// `missing_default` fills either endpoint the file omits. The engine shares
-/// one default per curve between `start` and `end` (grammar doc R7), so a
-/// `linear` curve with no `end` ramps to the default, not to `start`.
+/// The engine shares one default per curve between `start` and `end` (grammar
+/// doc R7), so a `linear` curve with no `end` ramps to the default, not to
+/// `start`.
 fn curve_from_raw(raw: CurveRaw, missing_default: f32, line: usize) -> Result<Curve, String> {
     let fallback = R1 {
         a: missing_default,
@@ -876,8 +867,7 @@ Tail
         assert!(parse("FxRunner\n{\n\tdelay\t1e30\n}\n").is_ok());
     }
 
-    /// `fx/impacts/blast_flash2.efx`'s flash: `nonUniformScale 1` and its
-    /// `size2` curve are kept.
+    /// `fx/impacts/blast_flash2.efx`'s flash.
     #[test]
     fn non_uniform_scale_keeps_size2() {
         let text = "Particle\n{\n\tnonUniformScale\t\t1\n\tsize2\n\t{\n\t\tstart\t\t\t122\n\t\tend\t\t\t\t2\n\t\tflags\t\t\tlinear\n\t}\n}\n";

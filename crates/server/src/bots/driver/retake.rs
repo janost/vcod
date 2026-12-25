@@ -1,12 +1,8 @@
-//! The S&D retake (`Bot::retake`). On the first tick a side's defenders
-//! see the bomb down, [`retake_in`] fixes the round's retake: up to two
-//! ways in off the survey of the bomb's guard ring, the retakers split over
-//! them, a gather node behind each off the attackers' path to the bomb and
-//! out of sight of it and of the posts attackers hold round the bomb, and
-//! the defuser. The retakers gather while the fuse allows, go in
-//! staggered, and the defuser goes second. One retaker per way throws a
-//! frag from its gather before its go. With fewer than [`MIN_ALIVE`]
-//! defenders alive at the fix, the side plays as with the arm off.
+//! The S&D retake (`Bot::retake`). On the first tick a side's defenders see the bomb down,
+//! [`retake_in`] fixes the round's retake: up to two ways in, the retakers split over them, a
+//! gather node behind each out of the attackers' sight, and the defuser. They gather while the fuse
+//! allows and go in staggered, the defuser second; one per way throws a frag before its go. Fewer
+//! than [`MIN_ALIVE`] defenders play without a retake.
 
 use std::collections::BTreeMap;
 use vcod_common::fguard;
@@ -75,10 +71,9 @@ const FRAG_LEAD_MS: i32 = 4000;
 /// it down ([`fix`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Retake {
-    /// The round (`sv_serverid`) it was fixed in, and where the bomb lay
-    /// then. A bomb that moves after keeps the retake: CoD4's planted
-    /// model goes back to its home 50 ms on when it lands in a minefield
-    /// or a `trigger_hurt`, its defuse trigger staying.
+    /// The round (`sv_serverid`) it was fixed in, and where the bomb lay then. A bomb that moves
+    /// after keeps the retake: CoD4's planted model goes back to its home 50 ms on when it lands in
+    /// a minefield or a `trigger_hurt`.
     round: i32,
     bomb: [f32; 3],
     /// The tick it was fixed, ms.
@@ -106,8 +101,8 @@ pub(crate) struct Retake {
 struct Retaker {
     slot: usize,
     way: usize,
-    /// Nearer the bomb than its way's gather node: plays as before, but as
-    /// the defuser it holds at [`Self::hold`] until it goes.
+    /// Nearer the bomb than its way's gather node: it goes in alone, but as the defuser it holds at
+    /// [`Self::hold`] until it goes.
     inside: bool,
     /// It turns to its gather from this, ms.
     turn: i32,
@@ -244,11 +239,9 @@ pub(super) struct RetakeMap<'a> {
     pub clear: &'a dyn Fn(Vec3, Vec3) -> bool,
 }
 
-/// A guard ring as a fix reads it, off the lists `deal_posts` shares
-/// (`posts::Posts::survey`, `posts::Posts::outer`), where attackers
-/// guarding a planted bomb stand: its ways in, a standing eye over each
-/// post round it, and over each outpost on its ways in with the point
-/// down its lane it watches.
+/// A guard ring as a fix reads it, where attackers guarding a planted bomb stand
+/// (`posts::Posts::survey`, `posts::Posts::outer`): its ways in, a standing eye over each post
+/// round it, and over each outpost with the point down its lane it watches.
 #[derive(Default)]
 pub(super) struct RetakeRing {
     pub ways: Vec<Vec3>,
@@ -256,14 +249,9 @@ pub(super) struct RetakeRing {
     pub lanes: Vec<(Vec3, Vec3)>,
 }
 
-/// Each side's retake over `views`: fixed on the first tick its defenders
-/// see a bomb down with a bot of [`Bot::retake`] among them, stepped every
-/// tick after, and cleared once no bomb shows, the round changes or no
-/// such bot is left. Fixed with under [`MIN_ALIVE`] of the side alive, it
-/// holds nobody for the round. While its defuser lives, it overwrites
-/// [`super::super::SdView::lead`] on the side's views. `escort` is a slot
-/// answering a "Follow me", no retaker. A thrower's frag ([`frag_point`])
-/// is dealt as [`RetakeView::frag`].
+/// Each side's retake over `views`: fixed on the first tick its defenders see a bomb down, stepped
+/// every tick after, and cleared once no bomb shows, the round changes or no bot of [`Bot::retake`]
+/// is left. Its defuser overwrites [`super::super::SdView::lead`]. `escort` slots are no retakers.
 pub(super) fn retake_in(
     kept: &mut [Option<Retake>; 2],
     t: &RetakeTick,
@@ -363,8 +351,7 @@ pub(super) fn retake_in(
 }
 
 impl Retake {
-    /// A retake of `bomb` fixed at `t.now` that holds nobody: the side
-    /// plays as before.
+    /// A retake of `bomb` fixed at `t.now` that holds nobody.
     fn none(t: &RetakeTick, bomb: BombView) -> Retake {
         Retake {
             round: t.round,
@@ -383,16 +370,9 @@ impl Retake {
     }
 }
 
-/// The side's retake of `bomb` fixed at `t.now`, over its `living`
-/// retakers (slot, feet), with the bomb's `(time left, defuse)` ms and the
-/// attackers' spawns' mean `from`. Each way's thrower is its gathering
-/// retaker nearest its gather node by path, the defuser aside, that is
-/// `armed` with a frag. A gather node is hidden: no clear line to it from
-/// a standing eye over the attackers' path or over the ring's posts, nor
-/// from one over an outpost within [`LANE_CONE_DEG`] of its lane's look
-/// ([`RetakeRing`]). That is a shot trace an eye ([`thin`]) per node the
-/// search tries, once a fix. Without a graph or a retaker it holds nobody,
-/// and the side plays as before.
+/// The side's retake of `bomb` fixed at `t.now`, over its `living` retakers (slot, feet), with the
+/// bomb's `(time left, defuse)` ms and the attackers' spawns' mean `from`. A gather node has no
+/// line to an eye over the attackers' path, the ring's posts or an outpost that looks its way.
 fn fix(
     t: &RetakeTick,
     bomb: BombView,
@@ -503,8 +483,8 @@ fn fix(
         }
     }
     for way in 0..k.ways.len() {
-        // The nearest gets there soonest: the lowest slot died on the way
-        // or came in after the go in two of three dealt frags.
+        // The nearest gets there soonest: any other mostly dies on the way or comes in after the
+        // go.
         let thrower = (k.retakers.iter())
             .filter(|r| r.way == way && k.gathers(r) && armed.contains(&r.slot))
             // The defuser can start its walk in before its go.
@@ -519,10 +499,9 @@ fn fix(
     k
 }
 
-/// Where the side's frags go at this tick: the freshest `Seen`, `Heard` or
-/// `Hurt` contact under [`CONTACT_MS`] old in the defuser's board read
-/// within [`FRAG_NEAR`] of the bomb, else the side's latest death that
-/// near since the plant. `None` while no living thrower still has its frag to throw.
+/// Where the side's frags go: the freshest `Seen`, `Heard` or `Hurt` contact under [`CONTACT_MS`]
+/// old in the defuser's board read within [`FRAG_NEAR`] of the bomb, else the side's latest death
+/// that near since the plant. `None` with no thrower left.
 fn frag_point(
     k: &Retake,
     t: &RetakeTick,
@@ -559,11 +538,9 @@ fn frag_point(
     contact.or_else(fallen).map(Vec3::from)
 }
 
-/// The throwers' part of a tick at `now`, after [`step`], with the side's
-/// frag `point`: a frag let go counts; at the side's go a thrower away from
-/// its gather drops its frag, and any other's go waits while its frag is
-/// in the hand or still dealt and in range, at most [`FRAG_HOLD_MS`] past
-/// the side's go and never past the latest go.
+/// The throwers' part of a tick at `now`, after [`step`]: at the side's go a thrower away from its
+/// gather drops its frag, and any other's go waits while its frag is in the hand or still dealt, at
+/// most [`FRAG_HOLD_MS`] past the side's go and never past the latest go.
 fn step_frags(
     k: &mut Retake,
     now: i32,
@@ -601,10 +578,8 @@ fn step_frags(
     }
 }
 
-/// One tick of `k` at `now`, `feet` a living retaker's (`None` once dead,
-/// gone or escorting): a dead defuser's part goes to the living retaker
-/// nearest the bomb, arrivals at the gathers count, the side's go comes,
-/// and the defuser's own go.
+/// One tick of `k` at `now`, `feet` a living retaker's (`None` once dead, gone or escorting). A
+/// dead defuser's part goes to the living retaker nearest the bomb.
 fn step(k: &mut Retake, now: i32, feet: &dyn Fn(usize) -> Option<Vec3>) {
     if k.retakers.is_empty() {
         return;
@@ -666,11 +641,9 @@ fn step(k: &mut Retake, now: i32, feet: &dyn Fn(usize) -> Option<Vec3>) {
     k.defusing = entrant || alone || drawn || late;
 }
 
-/// Way 1 and way 2 of the bomb at `bomb` out of its `ways` in, for
-/// retakers at `feet` with `fresh` board contacts: way 1 the cheapest by
-/// the retakers' mean straight distance, [`CONTACT_COST`] more with a fresh
-/// contact near it; way 2 the cheapest at least [`TWO_WAYS_DEG`] from it
-/// round the bomb. A lone retaker takes way 1 alone.
+/// Way 1 of the bomb at `bomb` is the cheapest of its `ways` by the retakers' mean straight
+/// distance, [`CONTACT_COST`] more with a `fresh` contact near it; way 2 the cheapest at least
+/// [`TWO_WAYS_DEG`] from it round the bomb. A lone retaker takes way 1 alone.
 fn pick_ways(ways: &[Vec3], bomb: Vec3, feet: &[Vec3], fresh: &[Vec3]) -> Vec<Vec3> {
     let cost = |w: Vec3| {
         let mean = feet.iter().map(|f| f.distance(w)).sum::<f32>() / feet.len().max(1) as f32;
@@ -721,12 +694,9 @@ fn split(ways: &[Vec3], feet: &[Vec3]) -> Vec<usize> {
     way
 }
 
-/// The gather node of a way at `way` for retakers about `from`: along the
-/// graph's path from `from` to the way node, walked back from the way
-/// node, the first node at least [`GATHER_MIN`] path units back with no
-/// clear line from a standing eye over it to one over the way node, nor to
-/// the bomb's `aim`, and `hidden` from the attackers ([`fix`]). The search
-/// stops [`GATHER_BACK`] back.
+/// The gather node of a way at `way` for retakers about `from`: along the graph's path, the first
+/// node [`GATHER_MIN`] to [`GATHER_BACK`] path units back from the way node with no clear line to
+/// an eye over it or to the bomb's `aim`, and `hidden` from the attackers.
 fn gather_node(
     g: &NavGraph,
     clear: &dyn Fn(Vec3, Vec3) -> bool,

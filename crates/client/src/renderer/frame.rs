@@ -21,10 +21,8 @@ pub(super) fn cull_key(
     )
 }
 
-/// The frame's MSAA colour and depth. With SSAO the frame is two passes
-/// split after the last opaque or decal draw (`ssao_split`): the first
-/// keeps its MSAA colour for the SSAO multiply, the second loads it and
-/// resolves.
+/// The frame's MSAA colour and depth. After a split (`ssao_split`) the second
+/// pass loads them and resolves.
 pub(super) struct SceneTargets<'a> {
     pub(super) msaa: &'a wgpu::TextureView,
     pub(super) depth: &'a wgpu::TextureView,
@@ -36,7 +34,6 @@ pub(super) struct SceneTargets<'a> {
     pub(super) flare_queries: Option<&'a wgpu::QuerySet>,
     /// The depth prepass laid the depth down: the first pass loads it.
     pub(super) depth_cleared: bool,
-    /// [`Renderer::samples`].
     pub(super) samples: u32,
 }
 
@@ -151,9 +148,8 @@ impl Renderer {
         ssao_on: bool,
         shadow_on: bool,
     ) -> FramePlan {
-        // Linear fog clears to the fog colour (docs/protocol-1.1.md,
-        // configstring 12);
-        // otherwise the fixed steel blue stands in until the sky draws.
+        // Linear fog clears to its colour (docs/protocol-1.1.md, configstring
+        // 12); else a fixed blue until the sky draws.
         let clear = if self.level.fog.set && self.level.fog.live.linear {
             wgpu::Color {
                 r: self.level.fog.live.color[0] as f64,
@@ -215,14 +211,8 @@ impl Renderer {
             self.shafts
                 .resize(&self.device, src, &self.depth_view, w, h);
         }
-        // An identity ramp leaves the gamma pass a copy, which 1.7 never
-        // makes (its ramp is the device's): the post pass and the 2D then
-        // draw straight into the swapchain (cod4-client-perf.md 30). It
-        // needs the swapchain in the scene's format and opaque (the 2D
-        // blends write alpha the gamma pass sets to 1), and nothing that
-        // samples or copies the gamma scene: without the post pass the
-        // glow, blur, bloom and shafts work in it (`scene_direct` below),
-        // and a shellshock captures it.
+        // No gamma pass at an identity ramp (cod4-client-perf.md 30). The
+        // swapchain must be opaque, as the 2D blends write alpha.
         let swap_direct = self.swap_direct
             && self.gamma.identity()
             && self.config.format == SCENE_FORMAT
@@ -252,12 +242,8 @@ impl Renderer {
                     self.identity_light,
                 )
             });
-        // A CoD1 or UO frame at an identity ramp (windowed, `r_gamma` 1)
-        // with no post pass resolves the scene and draws the 2D straight
-        // into the swapchain, as retail's ramp is the device's
-        // (cod11-client-perf.md 4): only while nothing reads the gamma
-        // scene (bloom, shafts, CoD2's glow and blur) or draws into the
-        // split's scene (vc_ssao, vc_shadows).
+        // The same for a CoD1 or UO frame without a post pass (cod11-client-perf.md 4),
+        // while nothing reads the gamma scene or draws into the split's.
         let scene_direct = swap_direct
             && !post
             && !bloom
@@ -266,11 +252,8 @@ impl Renderer {
             && !shadow_on
             && self.world_fx.is_none()
             && self.world.as_ref().is_none_or(|w| w.cod2.is_none());
-        // only worth the split when an fx run that reads the depth
-        // copy draws after it: every run under vc_softParticles, a
-        // feathered one always, a CoD4 distortion one under
-        // r_distortion, which reads the colour copy too
-        // (`resolvedPostSun`)
+        // Split only when a run that reads the depth or colour copy
+        // (`resolvedPostSun`) draws after it.
         let soft_all = self.soft.on();
         // and a world feathered or distortion stage (`cod4_worldfx`)
         let (world_feather, world_distort) = self
@@ -293,26 +276,15 @@ impl Renderer {
                     .runs
                     .iter()
                     .any(|r| r.sort > SORT_DECAL && (soft_all || r.feather));
-        // CoD2's feather reads a depth without the entities (floatZ,
-        // cod2-materials.md 9.5): its copy goes before the first one.
-        // CoD4's `floatZ` holds them (cod4-client-perf.md 20), so a
-        // CoD4 feather copies at the split and keeps them in the
-        // prepass.
+        // CoD2's feather reads a depth without the entities (cod2-materials.md 9.5), so
+        // its copy goes before the first one. CoD4's holds them (cod4-client-perf.md 20).
         let feathered = self.fx.runs.iter().any(|r| r.feather && !r.view_depth);
-        // `r_vc_depthprepass` (cod4-client-perf.md 12): the opaque lit
-        // world draws and the entities' opaque first stages lay their
-        // depth down in a pass of their own, then draw their colour
-        // under EQUAL in place. Every other draw keeps its state, so
-        // the frame comes out the same. The entities stay out while a
-        // feather's depth copy must hold the world alone.
+        // `r_vc_depthprepass` (cod4-client-perf.md 12). The entities stay out
+        // while a feather's depth copy must hold the world alone.
         let prepass_on = self.depth_prepass && self.world.is_some();
         let ent_prepass = prepass_on && !feathered;
-        // A CoD4 frame a feather reads writes `floatZ` in the prepass,
-        // as 1.7's does (cod4-client-perf.md 35), and keeps no split or
-        // copy for it. One sample only: the copy reads sample 0 of an
-        // MSAA depth, which a fragment's write does not give. With
-        // `r_zFeather` 0 and the distortion alone the frame is as
-        // before.
+        // `floatZ` from the prepass (cod4-client-perf.md 35). One sample only: the copy
+        // reads sample 0 of an MSAA depth, which a fragment's write does not give.
         let feather_on = self.cod4_options.zfeather
             && (world_feather
                 || self
@@ -407,11 +379,9 @@ impl Renderer {
         }
     }
 
-    /// The visible set and the prop flags that go with it. A placement whose
-    /// model failed to load has zero bounds and is never drawn or counted.
-    /// `lod` is CoD4's rigid LOD ramp, `(scale, bias)`
-    /// ([`vcod_common::mapworld::cod4_lod_ramp`]): each static model keeps
-    /// the soups of the LOD it picks, none past its `cullDist`.
+    /// A placement whose model failed to load has zero bounds and is never
+    /// drawn or counted. `lod` is CoD4's `(scale, bias)`
+    /// ([`vcod_common::mapworld::cod4_lod_ramp`]).
     pub(super) fn cull(
         world: &WorldGpu,
         eye: glam::Vec3,
@@ -499,8 +469,8 @@ impl Renderer {
         if let Some(g) = &mut gpu_groups {
             g.begin_frame();
         }
-        // The profile's opaque and split stamps go at the split, the blend's
-        // at the post pass; a frame without one writes them later, together.
+        // A frame without a split or a post pass writes their stamps later,
+        // together.
         let (mut split_stamped, mut post_stamped) = (false, false);
         if let Some(g) = &self.prof_gpu {
             g.stamp(prof_slot, &mut encoder, 0);
@@ -557,10 +527,8 @@ impl Renderer {
                 );
             }
             self.gamma_skipped = plan.gamma_direct || plan.scene_direct;
-            // The world's draws across the world and every moved brush
-            // model, by their place in the sorted shader list; on one
-            // shader a moved model, an entity in retail's key, draws before
-            // the world (entity 0x3fe, shader doc 5).
+            // On one shader a moved brush model, an entity in retail's key,
+            // draws before the world (entity 0x3fe, shader doc 5).
             let mut world_list: Vec<WorldItem> = Vec::new();
             if let Some(world) = &self.world {
                 for (set, (_, frame_draws, _)) in self.world_sets(world).enumerate() {
@@ -576,9 +544,7 @@ impl Renderer {
             }
             // stable: a batch keeps its stage order
             world_list.sort_by_key(|w| (w.rank, w.set.wrapping_sub(1)));
-            // the world draws the prepass laid down untested, which draw
-            // their colour under EQUAL: a `floatZ` prepass takes only 1.7's
-            // set
+            // a `floatZ` prepass takes only 1.7's set
             let world_equal = |world: &WorldGpu, kind: DrawRef| {
                 plan.prepass_on
                     && takes_prepass(world, kind)
@@ -599,10 +565,6 @@ impl Renderer {
                 receivers_on_prepass,
                 &mut gpu_groups,
             );
-            // With SSAO or vc_shadows the frame is two passes split after
-            // the last opaque or decal draw (`ssao_split`): the first keeps
-            // its MSAA colour for the shadow mask and the SSAO multiply, the
-            // second loads it and resolves.
             let targets = SceneTargets {
                 samples: self.samples,
                 msaa: &self.msaa_view,
@@ -638,14 +600,8 @@ impl Renderer {
             );
             pass.set_bind_group(0, &self.camera_bg, &[]);
             self.draw_sky(&mut pass, &frame);
-            // One list, as retail's draw list keys every surface (shader doc
-            // 5): the world's draws, the entity and viewmodel surfaces and
-            // the fx runs merged by material sort, the world first on a
-            // tie, then the models, then the fx. The gun keeps its
-            // depth-hack range (renderfx 0x8c: the front fifth), so what
-            // draws after it behind it fails the depth test. The flat list
-            // mixes pipeline layouts; rebind only on change. An fx run
-            // whose texture failed to resolve is skipped.
+            // One list by material sort (shader doc 5). The gun keeps its depth range
+            // (renderfx 0x8c, the front fifth), which hides later draws behind it.
             let (vw, vh) = (self.config.width as f32, self.config.height as f32);
             #[cfg(test)]
             let ent_draws = {
@@ -715,8 +671,7 @@ impl Renderer {
             // where the loop below may end a pass, so no entity draw joins
             // across one
             let ent_stops = [copy_at, split_at];
-            // whether this frame's depth and colour copies are taken by item
-            // `k` ([`Self::emit_world_draw`])
+            // whether this frame's copies are taken by item `k`
             let fx_ready = |k: usize| {
                 (
                     plan.soft_on
@@ -725,8 +680,8 @@ impl Renderer {
                     plan.distort_on && split_at.is_some_and(|at| k >= at),
                 )
             };
-            // whether fx run `r` at item `k` draws on the soft pipelines,
-            // reading the depth copy: only after the split is it this frame's
+            // whether run `r` at item `k` reads the depth copy, which is this
+            // frame's only after the split
             let fx_soft = |r: &FxRun, k: usize| {
                 plan.soft_on
                     && (plan.soft_all || r.feather)
@@ -868,8 +823,7 @@ impl Renderer {
                     f.switch(&mut pass, Some(kind));
                 }
                 // CoD4's world stretches stamp once, under their first item's
-                // group (cod4-client-perf.md 25.3, 31); a CoD2 one stamps
-                // where its group changes
+                // group (cod4-client-perf.md 25.3, 31)
                 let in_stretch = world_item && matches!(emit, Emit::World(_));
                 if gpu_groups.is_some() && !(in_stretch && self.dynamic.cod4_light.is_some()) {
                     let g = self.draw_group(item, &world_list, &ent_draws, |fi| {
@@ -1001,9 +955,8 @@ impl Renderer {
                             continue;
                         };
                         if fx.runs[fi].distort {
-                            // after the split only, where the copies are
-                            // this frame's (retail skips the draw without
-                            // r_distortion: `R_SetupMaterial`)
+                            // the copies are this frame's only after the split; retail
+                            // skips the draw without them too (`R_SetupMaterial`)
                             if !plan.distort_on || split_at.is_none_or(|at| k < at) {
                                 continue;
                             }
@@ -1132,11 +1085,8 @@ impl Renderer {
             }
             pass.set_bind_group(0, &self.camera_bg, &[]);
 
-            // The world is resolved: add the shafts, blur it, add the glow
-            // (and a CoD2 menu's blur) into the resolved world, run the post pass into the gamma
-            // scene when it is on, and draw the HUD there single-sampled, so
-            // the HUD never blooms, shafts or takes the grade and the MSAA
-            // target is never reloaded.
+            // The HUD draws after the post chain, so it never blooms, shafts or
+            // takes the grade, and the MSAA target is never reloaded.
             if plan.after {
                 drop(pass);
                 if let Some(g) = &self.prof_gpu {
@@ -1341,16 +1291,13 @@ impl Renderer {
         }
     }
 
-    /// The frame's uniforms: the Camera block, the waters, SSAO's and each
-    /// moved brush model's camera, the farbox's eye. Returns the camera
-    /// block (the last moved model's pose in its model matrix), the moved
-    /// models' poses and whether SSAO draws.
+    /// Returns the camera block (the last moved model's pose in its model
+    /// matrix), the moved models' poses and whether SSAO draws.
     fn upload_frame_uniforms(
         &mut self,
         frame: &Frame,
     ) -> ([f32; CAMERA_FLOATS], Vec<glam::Mat4>, bool) {
-        // `proj` (64) + `time_pad` (16) + eye/fog tail (48) + view forward
-        // (16), matching Camera in the WGSL modules.
+        // Matches Camera in the WGSL modules.
         self.level.fog.advance(frame.time as f32);
         let mut camera = [0.0f32; CAMERA_FLOATS];
         camera[..16].copy_from_slice(&frame.view_proj.to_cols_array());
@@ -1647,9 +1594,8 @@ impl Renderer {
                 );
                 world.frame_draws = frame_draws;
             }
-            // A moved brush model's soups follow the world's in the index
-            // buffer, each set ordered on its own and drawn under its own
-            // camera.
+            // Moved brush models' soups follow the world's, each set ordered on
+            // its own.
             let mut moved_draws = std::mem::take(&mut world.moved_draws);
             moved_draws.clear();
             for &(m, _) in &world.moved {
@@ -1681,9 +1627,8 @@ impl Renderer {
                 moved_draws.push((draws, order));
             }
             world.moved_draws = moved_draws;
-            // The dlight pass: per light, the visible soups it reaches
-            // whose batch takes dlights, then each moved brush model's
-            // with the light carried into the model's frame (0x4b59f0).
+            // Per light, the soups it reaches, the moved brush models' with the
+            // light in the model's frame (0x4b59f0).
             world.dlight_runs.clear();
             world.dlight_indices.clear();
             let scene =
@@ -1893,11 +1838,9 @@ impl Renderer {
         }
     }
 
-    /// Empties the entity records and grows the table to what `ent_draws`
-    /// and `casters` can push this frame: each draw's stages in the scene
-    /// pass and an entity's first in the depth prepass, which the view
-    /// model skips, then the shadow casters' ([`FrameCasters::records`]).
-    /// The stage rows a load pushed grow their table too.
+    /// Empties the entity records and grows their table to this frame's bound:
+    /// the scene pass, the depth prepass and the shadow casters
+    /// ([`FrameCasters::records`]).
     fn reserve_ent_records(&mut self, ent_draws: &[EntDraw], casters: &FrameCasters) {
         let d = &self.dynamic;
         let bound: usize = ent_draws
@@ -1918,11 +1861,8 @@ impl Renderer {
         self.tables.stages.reserve_rows(&self.device);
     }
 
-    /// Empties the frame's draw args and grows them to what the runs can
-    /// push: each gathered lit world draw of every set, each entity
-    /// surface's stages once in the scene pass and once (its first stage)
-    /// in the depth prepass, and the shadow casters' draws
-    /// ([`FrameCasters::draws`]).
+    /// Empties the frame's draw args and grows them to this frame's bound, as
+    /// [`Self::reserve_ent_records`] does.
     fn reserve_frame_draws(&mut self, ent_draws: &[EntDraw], casters: &FrameCasters) {
         let world: usize = self
             .world
@@ -2135,10 +2075,8 @@ impl Renderer {
         Some((surface_tex, view))
     }
 
-    /// The shadow passes before the scene: `vc_shadows`' maps, CoD2's
-    /// cookies (and their receivers unless they draw over the prepass) and
-    /// CoD4's sun shadow. Returns whether `vc_shadows` drew and whether the
-    /// receivers wait for the prepass.
+    /// Returns whether `vc_shadows` drew and whether CoD2's cookie receivers
+    /// wait for the prepass.
     fn encode_shadow_passes(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -2176,10 +2114,8 @@ impl Renderer {
     /// The sky into the scene pass, first: the farbox, the sun disc and
     /// the dome.
     fn draw_sky(&self, pass: &mut wgpu::RenderPass<'_>, frame: &Frame) {
-        // The sky draws first so every world draw overwrites it; the box
-        // and dome both ignore depth (cleared 1.0) and write none. CoD
-        // keeps the sky visible under linear fog (VERIFIED live on
-        // mp_ship, unlike RTCW's drawsky=false).
+        // The sky draws first, ignores depth and writes none. CoD keeps it
+        // under linear fog, unlike RTCW's drawsky=false.
         if let (Some(world), Some(sky)) = (&self.world, &self.level.sky) {
             if let Some(farbox) = &sky.farbox {
                 pass.set_pipeline(&farbox.pipeline);
@@ -2336,10 +2272,9 @@ impl Renderer {
         }
     }
 
-    /// The passes after the scene pass, on the resolved world: CoD4's depth
-    /// of field, the shafts, the glow and blur, bloom and the post pass.
-    /// Returns the 2D's pass: into the swapchain (`view`) past an identity
-    /// ramp, else the gamma scene.
+    /// The passes after the scene pass, on the resolved world. Returns the 2D's
+    /// pass: into the swapchain (`view`) past an identity ramp, else the gamma
+    /// scene.
     fn encode_post_chain<'e>(
         &mut self,
         encoder: &'e mut wgpu::CommandEncoder,

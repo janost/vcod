@@ -1,9 +1,5 @@
-//! A waypoint hudelem with an offscreen material (`setWaypoint(true,
-//! material)`), drawn in the 2D hudelem pass as 1.7 draws it (`iw3mp.exe`
-//! 0x439a40..0x439c50): its icon where the point lands on screen, held
-//! inside the padded, round-cornered edge when the point is off it, with
-//! `hud_offscreenobjectivepointer` beside it pointing out
-//! (docs/research/cod4-hud.md 16.3).
+//! A waypoint hudelem with an offscreen material in the 2D hudelem pass (`iw3mp.exe`
+//! 0x439a40..0x439c50, docs/research/cod4-hud.md 16.3).
 
 use crate::hud::HudQuad;
 use glam::{Vec2, Vec3};
@@ -45,9 +41,8 @@ pub(crate) struct Eye {
 }
 
 impl Eye {
-    /// The pixel a world point lands on (`iw3mp.exe` 0x439320). One behind
-    /// the eye has no pixel; it gives its sideways direction instead,
-    /// grown past the window so the edge clamp catches it.
+    /// `iw3mp.exe` 0x439320. A point behind the eye gives its sideways direction, grown past the
+    /// window so the edge clamp catches it.
     fn screen(&self, at: Vec3) -> Vec2 {
         let d = at - self.origin;
         let depth = d.dot(self.forward);
@@ -60,17 +55,14 @@ impl Eye {
         past_the_window(-across, size)
     }
 
-    /// The pixel a world point lands on, `None` behind the eye
-    /// (`iw3mp.exe` 0x42d6d0, the overhead names' projection).
+    /// `None` behind the eye (`iw3mp.exe` 0x42d6d0, the overhead names' projection).
     pub(crate) fn project(&self, at: Vec3) -> Option<Vec2> {
         ((at - self.origin).dot(self.forward) >= 0.0).then(|| self.screen(at))
     }
 }
 
-/// A behind-the-eye direction `v` pushed off a `size` window: an axis
-/// under 0.001 (the float at 0x70b278) reads 0.001, both under it point
-/// straight down two windows, and `v` is multiplied by the width until
-/// its x clears it, then by the height until its y does.
+/// Pushes a behind-the-eye direction `v` off a `size` window: an axis under 0.001 (the float at
+/// 0x70b278) reads 0.001, both under it point straight down two windows.
 fn past_the_window(v: Vec2, size: Vec2) -> Vec2 {
     const TINY: f32 = 0.001;
     let tiny = v.abs().cmplt(Vec2::splat(TINY));
@@ -86,13 +78,9 @@ fn past_the_window(v: Vec2, size: Vec2) -> Vec2 {
     v
 }
 
-/// Holds a pixel inside a `size` window less `pad` (left, right, top,
-/// bottom) with corners rounded by `radius` (`waypointOffscreenRoundedCorners`
-/// on; the clamp at 0x439510, which reads the corner dvars at 0x43966e
-/// and 0x439681). Off a side the point slides along the line to the
-/// window's centre until it meets that side, x's first; past a corner's
-/// arc, onto the arc. Returns the held point and, when it moved, the unit
-/// way out to where it was and how far.
+/// Holds a pixel inside `size` less `pad` (left, right, top, bottom), the corners rounded
+/// (0x439510, 0x43966e, 0x439681): it slides toward the window's centre, x's side first. Returns
+/// the held point and, when it moved, the unit way out and how far.
 fn onto_edge(p: Vec2, size: [f32; 2], pad: [f32; 4], radius: f32) -> (Vec2, Option<(Vec2, f32)>) {
     let half = Vec2::from(size) * 0.5;
     let lo = Vec2::new(pad[0], pad[2]) - half;
@@ -125,8 +113,7 @@ fn onto_edge(p: Vec2, size: [f32; 2], pad: [f32; 4], radius: f32) -> (Vec2, Opti
     )
 }
 
-/// A size factor that runs from 1 at `start` down to `smallest` at
-/// `start + length`.
+/// From 1 at `start` down to `smallest` at `start + length`.
 struct Shrink {
     start: f32,
     length: f32,
@@ -154,8 +141,7 @@ const DISTANCE_SHRINK: Shrink = Shrink {
     smallest: dvar::DIST_SCALE_SMALLEST,
 };
 
-/// One offscreen-capable waypoint at world point `at`, its icon's texture
-/// and `pointer`'s, in colour `rgba`, pushed onto `out` pointer first.
+/// Pointer first.
 pub(crate) fn quads(
     eye: &Eye,
     at: Vec3,
@@ -194,8 +180,7 @@ pub(crate) fn quads(
     out.push(turned(spot, icon_size, 0.0, rgba, icon));
 }
 
-/// A `size` quad centred on `centre`, turned `angle` radians clockwise,
-/// corners in [`HudQuad`]'s ring order.
+/// `angle` in radians clockwise, the corners in [`HudQuad`]'s ring order.
 fn turned(centre: Vec2, size: Vec2, angle: f32, rgba: [f32; 4], tex: &str) -> HudQuad {
     let (sin, cos) = angle.sin_cos();
     let across = Vec2::new(cos, sin) * (size.x * 0.5);
@@ -254,8 +239,7 @@ mod tests {
         }
     }
 
-    /// Where `screen` puts a point ahead, behind, and straight behind or
-    /// nearly so (the 0.001 stand-in and the push past the window).
+    /// Straight behind or nearly so, the 0.001 stand-in and the push past the window.
     #[test]
     fn cod4_waypoints_project_points() {
         let e = eye();
@@ -278,9 +262,7 @@ mod tests {
         }
     }
 
-    /// The edge clamp on a 1280x960 window with doubled default pads: a
-    /// corner point onto the rounded corner, a side point onto the side,
-    /// points inside left alone.
+    /// A 1280x960 window with doubled default pads.
     #[test]
     fn cod4_waypoints_clamp_to_the_padded_edge() {
         let size = [1280.0, 960.0];
@@ -323,7 +305,6 @@ mod tests {
         }
     }
 
-    /// `distance_scale` from 1 inside 1000 units to 0.8 past 3000.
     #[test]
     fn cod4_waypoints_shrink_with_distance() {
         for (d, want) in [
@@ -338,8 +319,6 @@ mod tests {
         }
     }
 
-    /// The quads drawn for a point on screen near and far, off each edge,
-    /// off a corner and behind: the icon's corners and the pointer's.
     #[test]
     fn cod4_waypoints_draw_icons_and_pointers() {
         const ICON: &str = "icon";
@@ -484,9 +463,8 @@ mod tests {
         }
     }
 
-    /// The pointer fades in over its threshold: a point clamped 30 pixels
-    /// down onto the top edge (72 pixels in: half the pointer's 24 and its
-    /// 60) draws it at half the colour's alpha.
+    /// A point clamped 30 pixels down onto the top edge (72 pixels in: half the pointer's 24 and
+    /// its 60) draws at half alpha.
     #[test]
     fn cod4_waypoints_fade_the_pointer_near_the_edge() {
         let mut out = Vec::new();

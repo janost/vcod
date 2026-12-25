@@ -21,7 +21,7 @@ pub struct StuckView {
     pub vel_xy: Vec2,
     pub speed: f32,
     /// UO's `EF_IN_VEHICLE`: a seated player is no partner (game.mp.uo
-    /// 0x5258c).
+    /// 0x4258c).
     pub seated: bool,
 }
 
@@ -50,11 +50,9 @@ fn jitter(rules: StuckRules, rand: &mut impl FnMut() -> u32) -> f64 {
     }
 }
 
-/// The push direction: the separation plus the jitter, summed on the x87
-/// stack and stored, then each module's `VectorNormalize2D`. 1.1d's keeps
-/// the squared length, the reciprocal and the products on the stack and
-/// stores only the length; 1.5b's and UO's store the squared length and
-/// the reciprocal as floats (player-clip doc 13.4).
+/// The separation plus the jitter, summed on the x87 stack and stored, then `VectorNormalize2D`:
+/// 1.1d's keeps all but the length on the stack, 1.5b's and UO's store the squared length and the
+/// reciprocal as floats (player-clip doc 13.4).
 fn push_dir(rules: StuckRules, d: Vec2, jx: f64, jy: f64) -> Vec2 {
     let x = (d.x as f64 + jx) as f32;
     let y = (d.y as f64 + jy) as f32;
@@ -175,13 +173,9 @@ pub struct Cod2StuckView {
     pub speed: f32,
 }
 
-/// CoD2's `StuckInClient` (lnxded 0x80f6e9e) for `me`, slots in order:
-/// the first other playing client with health whose grown box meets
-/// `me`'s inclusively and whose origin lies within the two `maxs[0]` in
-/// x/y is pushed along the separation plus a `G_crandom()` an axis
-/// (normalized), `me` the other way, each at `eject`
-/// (`g_playerCollisionEjectSpeed`) when its x/y velocity is not 0, both at
-/// their `ps.speed` when neither moves (cod2-turrets.md 14.2).
+/// CoD2's `StuckInClient` (0x80f6e9e; cod2-turrets.md 14.2) for `me`: the first overlapping player
+/// is pushed along the separation plus a `G_crandom()` an axis, `me` the other way, each at `eject`
+/// when it moves, both at `ps.speed` when neither does.
 pub fn stuck_in_client_cod2(
     me: usize,
     views: &[Option<Cod2StuckView>],
@@ -357,9 +351,8 @@ mod tests {
         rounded: bool,
     }
 
-    /// Replays a capture's push frames on glibc's `rand()` from `seed`
-    /// after `skip` draws: per frame the lower slot scans and draws, then
-    /// the higher one, whose push both velocities keep.
+    /// Replays a capture's push frames on glibc's `rand()` from `seed` after `skip` draws: per
+    /// frame the lower slot scans and draws, then the higher one, whose push both velocities keep.
     fn replay(rules: StuckRules, seed: u32, skip: usize, lo_slot: usize, frames: &[CapturedPush]) {
         let mut g = vcod_common::rng::GlibcRand::new(seed);
         for _ in 0..skip {
@@ -402,10 +395,7 @@ mod tests {
         }
     }
 
-    /// 1.1d's push velocities in `mp_carentan-dm-bump-overlap-*` (target
-    /// slot 0, walker slot 1), to the bit, off `srand(631)` past six
-    /// draws: both still, then pushed, then the walker walking into a
-    /// still target four frames running (player-clip doc 13.4).
+    /// `mp_carentan-dm-bump-overlap-*`: target slot 0, walker slot 1 (player-clip doc 13.4).
     #[test]
     fn the_11_overlap_capture_replays_from_its_seed() {
         let still = |hi: [f32; 3], hi_vel: [f32; 2]| CapturedPush {
@@ -444,10 +434,8 @@ mod tests {
         replay(StuckRules::V1_1, 631, 6, 0, &frames);
     }
 
-    /// The `RIDE` pushes of `mp_carentan-dm-pushcand-1.5.txt` and `-uo.txt`
-    /// (a spectator in slot 0, `p1` and `p2` in 1 and 2), off `srand(428)`
-    /// and `srand(439)` past eight draws each: the stacked pair, its next
-    /// frame (origins printed to three decimals) and the half pair.
+    /// The `RIDE` pushes of `mp_carentan-dm-pushcand-1.5.txt` and `-uo.txt`, a spectator in slot 0.
+    /// Origins are printed to three decimals.
     #[test]
     fn the_15_and_uo_pushcand_captures_replay_from_their_seeds() {
         let push = |lo: [f32; 3], hi: [f32; 3], vel: [f32; 2], rounded: bool| CapturedPush {
@@ -496,11 +484,9 @@ mod tests {
         );
     }
 
-    /// 1.5b's pushes in `mp_carentan-dm-bump-overlap-spectator-15-*` (a
-    /// spectator in slot 0, the target in 1, the walker in 2), to the bit:
-    /// both still, pushed again a frame later, then the walker walking into
-    /// the still target four frames running. Origins are the walker's
-    /// snapshots and the target's own `BUMPT` lines.
+    /// 1.5b's pushes in `mp_carentan-dm-bump-overlap-spectator-15-*` (a spectator in slot 0, the
+    /// target in 1, the walker in 2). Origins are the walker's snapshots and the target's own
+    /// `BUMPT` lines.
     fn overlap_spectator_15() -> [CapturedPush; 6] {
         let still = [932.0, -376.0, -151.875];
         let target = [1139.3832, -419.7399, -151.8062];
@@ -544,8 +530,7 @@ mod tests {
         replay(StuckRules::V1_5, 1252, 8, 1, &overlap_spectator_15());
     }
 
-    /// The draw's ends against the binaries' constants: 1.1d's `-1 -
-    /// r/2^30` spans (-3, -1], 1.5b's `2r/2^31 - 1` [-1, 1).
+    /// 1.1d's `-1 - r/2^30`, 1.5b's `2r/2^31 - 1`.
     #[test]
     fn the_jitter_spans_each_modules_band() {
         let j = |rules, r: u32| jitter(rules, &mut || r);
@@ -570,9 +555,7 @@ mod tests {
         }
     }
 
-    /// CoD2's push: the eject speed for a mover, `ps.speed` for both when
-    /// neither moves, apart along the separation; out of reach or a
-    /// non-body partner, nothing (lnxded 0x80f6e9e).
+    /// 0x80f6e9e.
     #[test]
     fn cod2_pushes_overlapping_players_apart_at_the_eject_speed() {
         const MID: u32 = 1 << 30;

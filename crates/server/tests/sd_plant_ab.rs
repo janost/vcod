@@ -1,23 +1,10 @@
-//! The S&D plant, defuse and lookat against the retail captures.
-//!
-//! Three fixtures from one retail run (their headers carry the recipe):
-//! `mp_carentan-sd-plant-attacker.txt` and `-sd-defuse-defender.txt` are the
-//! two clients' sides, one `!cmd` per usercmd sent and one `!trace` per
-//! snapshot; `triggers/mp_carentan-sd-lookat.txt` is the server's own
-//! `games_mp.log` under `client-probes/probe_lookat.gsc`, which ours runs as
-//! its gametype too. The measurements are written up in
-//! `docs/research/cod11-gsc-object-model.md`, 23.1 to 23.4.
-//!
-//! The replay hands ours the same absolute view retail had. A capture cmd's
-//! `angles` are wire words relative to retail's `delta_angles`, which the
-//! fixture does not carry, so the offset is calibrated off the first cmd and
-//! the trace that followed it and then tracked through retail's pitch clamp:
-//! `PM_UpdateViewAngles` caps the view at 16000 short units (87.9 degrees)
-//! by pushing `delta_angles[0]`, and the sweep's `pitch +30` and `+45`
-//! stations both saturate there (object-model doc, 23.1). Our own
-//! `NetClient::send_frame` subtracts our snapshot's `delta_angles` again.
-//!
-//! Needs `COD_DIR`; without the paks both tests return early.
+//! The S&D plant, defuse and lookat against two clients' captures and the log
+//! of `client-probes/probe_lookat` (cod11-gsc-object-model.md 23.1 to 23.4).
+//! The replay hands ours the same absolute view: a capture cmd's `angles` are
+//! relative to retail's `delta_angles`, which the fixture does not carry, so
+//! the offset is calibrated off the first cmd and tracked through
+//! `PM_UpdateViewAngles`' pitch clamp, which pushes `delta_angles[0]` at 16000
+//! short units (87.9 degrees).
 
 use crate::common;
 
@@ -82,8 +69,6 @@ fn yaw_diff(a: f32, b: f32) -> f32 {
 fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
-
-// ------------------------------------------------------------------ the rig
 
 struct Rig {
     sv: Server,
@@ -159,9 +144,8 @@ fn rig() -> Option<Rig> {
     let fs = vcod_common::testing::game_fs_11()?;
     let fs = Rc::new(fs);
     let (mut sv, mut now) = common::Boot {
-        // As retail's run: after the plant the probe unlinks the planter and
-        // puts it on its spawn, off the defender's sightline. Its other two
-        // teleports land before the rig places the clients itself.
+        // After the plant the probe puts the planter on its spawn, off the
+        // defender's sightline.
         cvars: &[("probe_teleport", "1")],
         script: Some(&read(PROBE_SRC)),
         ..common::Boot::new(MAP, "probe_lookat")
@@ -194,8 +178,6 @@ fn rig() -> Option<Rig> {
     assert_ne!(rig.sv.server_id(), id_before, "the match never restarted");
     Some(rig)
 }
-
-// --------------------------------------------------------------- the replay
 
 /// One of our snapshots during a replay, at `ms` from the window's first cmd,
 /// with the lookat fires and `isLookingAt` answers the frame logged.
@@ -244,12 +226,9 @@ fn window_base(cmds: &[(i32, UserCmd)]) -> i32 {
     st - st.rem_euclid(FRAME_MS as i32)
 }
 
-/// Replays `cmds` into `slot`'s client from `window_base` to `end`, two cmds
-/// per frame on the 25 ms grid (a slot with no capture cmd holding the
-/// last), sampling the client's newest snapshot after every frame. A cmd
-/// goes into the frame retail ran it in, the first one stamped after its
-/// `st`: the defender's view cmd at `st` 94850 is on retail's 94900
-/// snapshot, not its 94850 one, and the planter's use at 86766 on 86800.
+/// Replays `cmds` into `slot`'s client from `window_base` to `end`, two a frame
+/// on the 25 ms grid, sampling its newest snapshot after every frame. A cmd
+/// goes into the frame retail ran it in, the first one stamped after its `st`.
 fn replay(
     rig: &mut Rig,
     slot: usize,
@@ -336,8 +315,6 @@ fn paired(ours: &[Ours], rel: i64) -> &Ours {
     &ours[i]
 }
 
-// ----------------------------------------------------------------- the diff
-
 /// The probe's two flags off a HUD array: a 64x64 shader element is the
 /// plant/defuse icon, a shader element with a running `scaleTime` the bar.
 fn icon_and_bar(elems: &[HudElem]) -> (bool, bool) {
@@ -376,12 +353,9 @@ fn shader_elems_ours(rig: &Rig, archived: &[HudElem], current: &[HudElem]) -> Ve
     out
 }
 
-/// The same off a trace's `hud=` column
-/// (`type:shader:w:h:fromW:fromH:scaleStart:scaleTime:x:y` per element).
-/// The column is the archived array followed by the current one: the
-/// committed fixtures concatenate the two with no separator (their headers'
-/// "unarchived" is the probe's old label for it), and the probe now
-/// writes `archived|current` with `-` for an empty half. Both parse here.
+/// The same off a trace's `hud=` column (`type:shader:w:h:fromW:fromH:scaleStart:scaleTime:x:y` an
+/// element): the archived array, then the current one. Older fixtures join the two with no
+/// separator, newer ones write `archived|current` with `-` for an empty half.
 fn shader_elems_retail(cs: &BTreeMap<usize, String>, hud: &str) -> Vec<String> {
     let mut out: Vec<String> = hud
         .split(|c: char| c.is_whitespace() || c == '|')
@@ -574,9 +548,8 @@ fn diff_phase(diff: &mut Diff, rig: &Rig, fx: &SdFixture, phase: &str, ours: &[O
     for t in &ph.traces {
         let rel = i64::from(t.server_time - t0);
         let o = paired(ours, rel);
-        // A script teleport (the probe's post-plant `setOrigin` back to the
-        // spawn) lands on an absolute spot, so ours has to stand there on
-        // the same frame and not the one before.
+        // The probe's `setOrigin` back to the spawn has to land on the same
+        // frame, not the one before.
         if last.is_some_and(|l| dist(l, t.origin) > TELEPORT) {
             let before = paired(ours, rel - FRAME_MS);
             let landed = ours
@@ -608,11 +581,9 @@ fn diff_phase(diff: &mut Diff, rig: &Rig, fx: &SdFixture, phase: &str, ours: &[O
     }
 }
 
-/// The plant: the attacker's `hold1` from the station, then, from where
-/// retail's own client had slid to by the time it pressed again, the end of
-/// `hold1`, `release` and `hold2`. Returns the rig with the charge down. `with_abort` false
-/// skips `hold1`, so a gate that only needs a charge down is not hostage to
-/// whatever the abort's aftermath does on ours.
+/// The plant: `hold1` from the station, then, from where retail's client had
+/// slid to, the end of `hold1`, `release` and `hold2`. Returns the rig with the
+/// charge down. `with_abort` false skips `hold1`.
 fn plant(rig: &mut Rig, attacker: &SdFixture, with_abort: bool) -> Diff {
     let cs = retail_cs();
     let mut diff = Diff {
@@ -640,9 +611,8 @@ fn plant(rig: &mut Rig, attacker: &SdFixture, with_abort: bool) -> Diff {
         diff_phase(&mut diff, rig, attacker, "hold1", &ours, window_base(&cmds));
     }
 
-    // release and hold2 from retail's own hold2 origin and view, led in by
-    // hold1's last three frames of use so ours runs the release frame's cmds
-    // linked, as retail did (its `groundEntityNum` reads 1023 there).
+    // Led in by hold1's last three frames of use, so that ours runs the release
+    // frame's cmds linked, as retail did.
     let cmds = cmds_in(
         attacker,
         release.traces[0].server_time - 3 * FRAME_MS as i32,
@@ -651,11 +621,8 @@ fn plant(rig: &mut Rig, attacker: &SdFixture, with_abort: bool) -> Diff {
     let traces: Vec<&SdTrace> = release.traces.iter().chain(hold2.traces.iter()).collect();
     let delta = calibrate(&cmds, &traces);
     let start = &hold2.traces[0];
-    // `place_client` is a respawn retail never did: `become_player` resets
-    // `pm_type`, flips the teleport bit, drops the link and clears the event
-    // ring. It stays because retail's client slid about 30 units into its
-    // link, so absolute origins differ; the anchor-drift check, which starts
-    // from retail's hold2 spot, is what makes the positions comparable.
+    // `place_client` is a respawn retail never did. Retail's client slid about
+    // 30 units into its link, so only the anchor drift is comparable.
     rig.place(0, start.origin, start.viewangles);
     let ours = replay(
         rig,
@@ -847,10 +814,8 @@ const CHARGE: [f32; 3] = [-176.8, 2473.1, -22.956871];
 const OPEN_STATION: [f32; 3] = [-196.0, 2455.0, -22.0];
 const FLAK_STATION: [f32; 3] = [-112.0, 2446.0, -22.0];
 
-/// The charge left alone: when the fuse runs out, `bomb_countdown`'s
-/// `playfx` reaches the wire as the bomb effect's event, and its
-/// `radiusDamage` hurts neither player, since the flak88 script models the
-/// charge sits on stop every `CanDamage` trace.
+/// `bomb_countdown`'s `playfx` is the bomb effect's event. The flak88's models
+/// stop every `CanDamage` trace of its `radiusDamage`.
 #[test]
 fn the_charge_blows_on_the_wire_and_its_flak_shields_the_blast() {
     let Some(mut rig) = rig() else {

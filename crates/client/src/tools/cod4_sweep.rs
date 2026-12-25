@@ -1,37 +1,10 @@
-//! Every stock CoD4 1.7 MP map under every stock gametype, end to end:
-//! per map, vcod-server loads it on a thread of the process with six
-//! shooting bots and `sv_mapRotation` naming the map once per gametype
-//! (`war` first, `war` again last), and one in-process client joins
-//! through the stock menus and plays it through [`Cod4Client::pump`] (the
-//! live path: session, prediction, HUD, events, sounds and effects) into
-//! a headless renderer. Each gametype runs to its 30 s time limit,
-//! intermission and `map_rotate`.
-//!
-//! Per (map, gametype) it records: whether the level loaded, every
-//! script error (`file::func:line`, counted), whether the match ended
-//! (`game["state"]` `postgame`) and the server rotated on its own, the
-//! bots' stalled bot-ticks (bot_match's rule: 12 s inside 150 units and
-//! not holding on purpose), whether the client spawned, the client's and
-//! the server's own warnings, and a panic. Writes `summary.md` (the
-//! table, then every distinct error and warning ranked by count) and
-//! `warnings.txt` under `VCOD_SWEEP_OUT` (default `tmp/cod4-map-sweep`).
-//!
-//! With `COD4_DIR=...` set:
-//! `cargo run -p vcod --features testing --example client_tools -- cod4_map_sweep`
-//! (it installs the process's logger). Under
-//! lavapipe set `VK_DRIVER_FILES`, `WGPU_BACKEND=vulkan`,
-//! `GALLIVM_PERF=nopt`; without an adapter the client steps its session
-//! only. `VCOD_SWEEP_MAPS=mp_a,mp_b`, `VCOD_SWEEP_GAMETYPES=war,dm`,
-//! `VCOD_SWEEP_JOBS` (maps at once, 3; one map a process keeps a run near 3 GB), `VCOD_SWEEP_LEVEL_SECS` (the
-//! wall seconds a level gets before the sweep forces `map_rotate`, 180:
-//! the 30 s limit and a `sab` overtime).
-//! Each job is a server thread, a client thread and the renderer's; keep
-//! the whole run inside eight cores with `taskset -c 0-7`, which also
-//! caps the nav build's workers (`available_parallelism`).
-//!
-//! The client rig is `play/cod4_sweep.rs`, whose `cod4_live_*` gates
-//! run on it in the suite on `run_held`'s clock (docs/dev/testing.md,
-//! CoD4 live tests).
+//! The CoD4 map sweep and the soaks' harness: per map, an in-process
+//! vcod-server with six shooting bots rotates through the gametypes (the first
+//! one again last) while one client plays it into a headless renderer
+//! (docs/dev/testing.md, "CoD4 map sweep", "Soaks"). A level that does not end
+//! is forced on after `VCOD_SWEEP_LEVEL_SECS` (180). `VCOD_SWEEP_JOBS` maps run
+//! at once (3); one map a process keeps a run near 3 GB, inside eight cores
+//! under `taskset -c 0-7`.
 
 #![allow(unsafe_code)]
 
@@ -86,9 +59,8 @@ impl log::Log for Collect {
     fn flush(&self) {}
 }
 
-/// A debug or info line the soak files as a note. A server command's
-/// echo names its strings (`mc_mission_fail`), a game log line its
-/// players, not a problem.
+/// A server command's echo names its strings (`mc_mission_fail`) and a game log
+/// line its players: neither is a problem.
 fn names_a_problem(line: &str) -> bool {
     let l = line.to_ascii_lowercase();
     // A server command's echo, a chat line, or a count of none.
@@ -139,7 +111,6 @@ pub(crate) struct Pair {
     pub(crate) soak: SoakPair,
 }
 
-/// What the soak adds to a pair.
 #[derive(Default, Clone)]
 pub(crate) struct SoakPair {
     /// The debug lines that name a problem ([`names_a_problem`]).
@@ -184,9 +155,8 @@ pub(crate) struct SoakPair {
 /// A frame or tick past this is a stall a player sees.
 pub(crate) const STALL_MS: f32 = 100.0;
 
-/// The process's start, which the tick and frame lines past
-/// `VCOD_SOAK_TICK_LOG_MS` stamp, so a server tick lines up with the
-/// client frame beside it.
+/// Stamps the lines past `VCOD_SOAK_TICK_LOG_MS`, so a server tick lines up
+/// with the client frame beside it.
 static RUN_START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
 
 /// `VCOD_SOAK_CLIENT_LOG_MS`: each client frame whose CPU side or render
@@ -252,9 +222,8 @@ pub(crate) fn heap_mb() -> u64 {
     0
 }
 
-/// A jemalloc heap profile (`prof.dump`) when the process runs under
-/// `LD_PRELOAD` jemalloc with `MALLOC_CONF=prof:true`; nothing otherwise.
-/// The soak takes one at each level's load, for `jeprof --base`.
+/// A jemalloc heap profile (`prof.dump`) under `LD_PRELOAD` jemalloc with
+/// `MALLOC_CONF=prof:true`, one at each level's load, for `jeprof --base`.
 fn jemalloc_dump() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
@@ -334,10 +303,8 @@ pub(crate) fn env_num(key: &str, default: u64) -> u64 {
         .unwrap_or(default)
 }
 
-/// What a level gets past its time limit before the run forces it on: the
-/// prematch and a `sab` overtime, which runs 90 s of unplanted time and
-/// stops its clock for each plant's 45 s bomb timer (`sab.gsc`'s
-/// `onOvertime`; cod4-map-sweep.md 6).
+/// What a level gets past its time limit: the prematch and a full `sab`
+/// overtime (cod4-map-sweep.md 6).
 const PAST_LIMIT_SECS: u64 = 150;
 
 /// See the module doc.
@@ -352,18 +319,9 @@ pub fn cod4_map_sweep() {
     run(&game, opts, &STOCK_GAMETYPES, "cod4-map-sweep");
 }
 
-/// The soak: the sweep's server and client, with the client playing as a
-/// player would (`play_soak`) through `main`'s whole frame, render and HUD
-/// included, for `VCOD_SOAK_MINUTES` (3) a level under war, dm, sd, koth
-/// and sab. On top of the sweep's columns it counts what the player did
-/// and every wgpu validation error, problem debug line (unknown alias,
-/// missing tag, menu item not found), audio miss, stalled frame and
-/// server tick past 100 ms (each to the log with its phases, as is every
-/// tick past `VCOD_SOAK_TICK_LOG_MS`; `VCOD_SOAK_TICK_WATCH=1` adds what
-/// it slept on, `VCOD_SOAK_CLIENT_LOG_MS` logs the client's slow frames
-/// beside them), and the resident set over each level. Writes
-/// `soak.md` under `VCOD_SWEEP_OUT` (default `tmp/cod4-soak`).
-/// `tools/cod4_soak.sh` runs it a map a process.
+/// The soak (docs/dev/testing.md, "Soaks"): the sweep's server and client, the
+/// client playing through a copy of `App::cod2_frame`. Writes `soak.md` under
+/// `VCOD_SWEEP_OUT` (default `tmp/cod4-soak`).
 pub fn cod4_soak() {
     let Some(game) = Cod4::new() else {
         return;
@@ -401,12 +359,10 @@ pub(crate) fn soak(game: &dyn Game, gametypes: &[&str], out_dir: &str) {
 /// A game the sweep and the soak run: its stock maps, its server loaded
 /// with the bots in, and its client's side.
 pub(crate) trait Game: Sync {
-    /// The stock MP maps.
     fn stock_maps(&self) -> Vec<String>;
     /// The server on `map` under `gametypes[0]`, every gametype in
-    /// `sv_mapRotation` once (the first again last) at the run's time
-    /// limit, loaded, [`BOTS`] shooting bots in and their graph built:
-    /// the server and the bots' slots.
+    /// `sv_mapRotation` once (the first again last), its [`BOTS`] in and their
+    /// graph built, and the bots' slots.
     fn start(
         &self,
         map: &str,
@@ -615,9 +571,8 @@ fn run_map(game: &dyn Game, map: &str, gametypes: &[String], opts: Opts) -> BTre
         }
         _ => {}
     }
-    // The log's lines, by thread and the pair under way when the line was
-    // filed: lines carry no pair, so `serve` files its pair change as a
-    // marker line.
+    // Log lines carry no pair, so `serve` files its pair change as a marker
+    // line.
     let (sv_name, cl_name) = (format!("sweep-sv-{map}"), format!("sweep-cl-{map}"));
     let mut log = LOG.lock().unwrap();
     let mut gametype = String::new();
@@ -653,10 +608,9 @@ fn run_map(game: &dyn Game, map: &str, gametypes: &[String], opts: Opts) -> BTre
     pairs
 }
 
-/// Files a marker line the log split reads: the server thread's pair
-/// changed to `gametype`, from the log's line `at` on (the end without
-/// one). A level's load logs before the sweep sees it loaded: its lines
-/// (a spawn in solid) belong to the new pair, not the last.
+/// A marker line for the log split: the server thread's pair changed to
+/// `gametype`, from the log's line `at` on. A level logs its load before the
+/// sweep sees it loaded: those lines belong to the new pair.
 fn mark(map: &str, gametype: &str, at: Option<usize>) {
     CURRENT
         .lock()
@@ -693,10 +647,8 @@ fn serve(
         }
         Err(e) => std::panic::resume_unwind(e),
     };
-    // The level's first frames build the bots' graph on this thread
-    // (`wait_for_graph`) and read no packet meanwhile; mp_shipment's build
-    // runs past the 30 s a client's challenge waits. The client gets the
-    // address once the graph has landed.
+    // The first frames build the bots' graph on this thread and read no packet,
+    // past the 30 s a client's challenge waits, so the client joins after it.
     let built_by = Instant::now() + Duration::from_secs(600);
     while sv.graph().is_none() && Instant::now() < built_by {
         sv.tick(Instant::now());
@@ -707,9 +659,8 @@ fn serve(
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_nonblocking(true).unwrap();
     addr_tx.send(sock.local_addr().unwrap()).unwrap();
-    // A map change's `loadingnewmap` goes out ahead of the load, which
-    // holds this thread for seconds; the client reads it and stops playing
-    // the old level, as against the binary.
+    // `loadingnewmap` goes out ahead of the load, which holds this thread for
+    // seconds (cod4-map-sweep.md 7).
     let out = sock.try_clone().unwrap();
     sv.set_net_now(vcod_server::cod2::NetNow {
         send: Box::new(move |to, pkt| {
@@ -1120,7 +1071,7 @@ fn play(root: &Path, map: &str, addr: std::net::SocketAddr, shared: &Shared) -> 
     let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
     let start = Instant::now();
     let mut last = start;
-    // The gametype the client's gamestate names, and when its menu went up.
+    // When the menu went up.
     let mut menu_since: Option<Instant> = None;
     while !shared.done.load(Ordering::Relaxed) {
         let now = Instant::now();
@@ -1400,10 +1351,9 @@ impl Player {
     }
 }
 
-/// The soak's client: [`Player`] decides the frame's input, then the
-/// frame runs as `main`'s CoD4 arm does (`Session::pump`, `scene`,
-/// `draw_view`, `ViewTail`, the HUD quads), `render` at most `render_hz`
-/// times a second. Each frame's CPU side, the render apart, is timed.
+/// [`Player`] decides the frame's input, then the frame runs as
+/// `App::cod2_frame` does, rendered at most `render_hz` times a second. Each
+/// frame's CPU side, the render apart, is timed.
 fn play_soak(
     root: &Path,
     map: &str,
@@ -1425,8 +1375,7 @@ fn play_soak(
     let Some((mut r, errors)) = renderer else {
         anyhow::bail!("the soak draws: no adapter (set VK_DRIVER_FILES for lavapipe)");
     };
-    // `VCOD_FRAME_PROFILE=<path>` profiles the frames by stage as `main`
-    // does (`tools/cod4_perf.py`), one map a run.
+    // `VCOD_FRAME_PROFILE=<path>` profiles the frames by stage, one map a run.
     crate::frame_prof::init();
     let mut sess = crate::session::Session::Cod4(Box::new(c));
     let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
@@ -1468,7 +1417,6 @@ fn play_soak(
         let mut frame = SoakPair::default();
         me.act(c, &mut cam, time as f32, graph.as_deref(), &mut frame);
         let warm = warm_counts(&r);
-        // `main`'s `Mode::Cod2` arm, which a CoD4 session runs.
         let t0 = Instant::now();
         let mut hud_quads = Vec::new();
         let mut vm = None;

@@ -342,10 +342,12 @@ It is in the engine.
   step 22's effect on each surviving client.
 - 3.1's negative is kept by the caller set, not a gate inside one function:
   `send_configstring_update` sends whatever it is handed,
-  `broadcast_configstring_changes` is the per-frame half and skips a client
-  with no gamestate to patch yet, and the spawn re-syncs the copy that half
-  diffs against after its settle frames. The map path puts no `d` on the
-  wire.
+  `broadcast_configstring_changes`, which a client's message runs (a frame's
+  writes go through `send_frame_writes`), skips a client with no gamestate to
+  patch yet, and the spawn re-syncs the copy it diffs against after its settle
+  frames. The map path puts no `d` on the
+  wire. Not measured: what retail's own broadcast does with a client below
+  `CS_PRIMED`; its gate is on `sv.state`, not on the client's.
 - `crates/server/src/console.rs` owns step 16's serverId nibble arithmetic
   (`next_map_id`), shared with 4 step 5 (`next_restart_id`).
 - Step 21 runs on every load, the first map's included
@@ -1987,7 +1989,10 @@ keeps its retail fact and its pin; the sixth bullet is still open.
   adds the winner's name and colour code. `builtins::message::construct`
   packs the substitution arguments as `Scr_ConstructMessageString`
   (`game.mp.i386.so` `0x594d0`) does, a player entity through the `%s^7` at
-  `0x767d9`.
+  `0x767d9`. VERIFIED (the instructions): it opens with its "after a key"
+  flag set (`0x594dc`), so a message that opens with a number gets a leading
+  `\x15`; a part with letters joins as another message, any other part as an
+  argument of the key before it (`0x5985c`).
 - Closed. VERIFIED, the `dm` run: the life after the restart carried
   `eFlags` 24, the intermission's word, where retail's carries 16 against
   the intermission's 24. VERIFIED, from the three committed captures read

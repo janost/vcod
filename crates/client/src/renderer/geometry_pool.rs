@@ -45,10 +45,9 @@ fn buffer(device: &wgpu::Device, index: bool, size: u64) -> wgpu::Buffer {
     })
 }
 
-/// `buf` (holding `len` of `cap` rows of `size` bytes) grown to hold `need`
-/// rows: to twice its size or `need`, whichever is larger, within the
-/// device's buffer limit. The old rows move by a GPU copy on its own
-/// submit, ahead of any `write_buffer` into the new buffer.
+/// `buf` (`len` of `cap` rows used) grown to hold `need` rows, at least
+/// doubled, within the device's buffer limit. The old rows move by a GPU copy
+/// on its own submit, ahead of any `write_buffer` into the new buffer.
 fn grow(
     (device, queue): (&wgpu::Device, &wgpu::Queue),
     (buf, cap): (&mut wgpu::Buffer, &mut u32),
@@ -71,7 +70,6 @@ fn grow(
 }
 
 impl GeometryPool {
-    /// A pool with room for `verts` vertices and `indices` indices.
     pub fn new(device: &wgpu::Device, verts: u32, indices: u32) -> Self {
         let vcap = verts.max(1);
         let icap = indices.max(2).next_multiple_of(2);
@@ -85,9 +83,8 @@ impl GeometryPool {
         }
     }
 
-    /// Grows the buffers ahead of a batch of allocs of `verts` vertices
-    /// and `indices` indices in all, so the batch copies the old rows at
-    /// most once.
+    /// Grows the buffers ahead of a batch of allocs, so the batch copies the
+    /// old rows at most once.
     pub fn reserve(
         &mut self,
         device: &wgpu::Device,
@@ -194,7 +191,6 @@ mod tests {
         }
     }
 
-    /// `n` bytes of `from` from `at`.
     fn read(
         device: &wgpu::Device,
         queue: &wgpu::Queue,

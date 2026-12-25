@@ -1,8 +1,6 @@
-//! `physicsLaunch`ed parts on the client: `CG_CalcEntityPhysicsPositions`
-//! (iw3mp.exe 0x434e50). The server sends a launched part's launch once
-//! and never moves it; each client flies it itself in physics world 1
-//! (`vcod_cod4::ode::phys`, cod4-gsc.md 3.6). The FX system's physics
-//! model elements fly in the same world (`vcod_cod4::fx_phys`,
+//! `physicsLaunch`ed parts on the client: `CG_CalcEntityPhysicsPositions` (iw3mp.exe 0x434e50,
+//! cod4-gsc.md 3.6). The server sends a part's launch once and never moves it; each client flies it
+//! in physics world 1, as the FX system's physics model elements (`vcod_cod4::fx_phys`,
 //! cod4-effects.md 9.1.1).
 
 use std::collections::HashMap;
@@ -35,17 +33,15 @@ const MAX_LOOPS: usize = 128;
 /// [`Cod4World::parts`].
 type Models = HashMap<String, Arc<PhysModel>>;
 
-/// One launched entity: its launch time and model, and its body in world
-/// 1 with the preset's `bulletForceScale`, `None` when it was seen too
-/// late, its model has no preset or the body pool was spent.
+/// One launched entity. The body is `None` when it was seen too late, its model has no preset or
+/// the body pool was spent.
 struct Part {
     launched: i32,
     model: String,
     body: Option<(BodyId, f32)>,
 }
 
-/// A physics model element in flight: its body, its visual's model, its
-/// def (element `elem` of `effect`), its seed, start and life, ms.
+/// A physics model element in flight (element `elem` of `effect`); times in ms.
 struct FxBody {
     body: BodyId,
     model: String,
@@ -56,8 +52,7 @@ struct FxBody {
     life: i32,
 }
 
-/// An effect with looping physics model elements still looping: where and
-/// when it started, its seed, and the end of its last update, ms.
+/// An effect with looping physics model elements; times in ms.
 struct FxLoop {
     effect: Arc<PhysEffect>,
     frame: EffectFrame,
@@ -66,9 +61,6 @@ struct FxLoop {
     last: i32,
 }
 
-/// Every launched part a session has seen, by entity number, the FX
-/// system's physics model elements and their looping effects, and physics
-/// world 1, which steps their bodies.
 pub struct Cod4Physics {
     parts: HashMap<u32, Part>,
     fx: Vec<FxBody>,
@@ -80,8 +72,7 @@ pub struct Cod4Physics {
     pub pw: PhysWorld,
     /// Whether world 1's clock runs ([`PhysWorld::set_time`]).
     started: bool,
-    /// The impact sounds world 1's steps played since the owner last took
-    /// them.
+    /// The impact sounds world 1's steps played since the owner last took them.
     pub impacts: Vec<Impact>,
 }
 
@@ -105,9 +96,8 @@ fn vec3(e: &EntityState, name: &str) -> Vec3 {
     Vec3::from_array(std::array::from_fn(|k| ent_f32(e, &format!("{name}[{k}]"))))
 }
 
-/// Whether `e` is a part `CG_CalcEntityPhysicsPositions` flies: its
-/// position `TR_PHYSICS`, drawn (`eFlags` 0x20 clear, 0x434e60), and not a
-/// brush model (0x434e6d).
+/// Its position `TR_PHYSICS`, drawn (`eFlags` 0x20 clear, 0x434e60), and not a brush model
+/// (0x434e6d).
 pub fn launched(e: &EntityState) -> bool {
     ent_u32(e, "lerp.pos.trType") == TR_PHYSICS
         && ent_u32(e, "lerp.eFlags") & 0x20 == 0
@@ -122,9 +112,8 @@ impl Cod4Physics {
         }
     }
 
-    /// World 1 run to `time` (`Phys_RunToTime` at 0x5fa373), the CRT's
-    /// `rand` stream lent to it. Run once a frame before the parts are
-    /// placed.
+    /// World 1 run to `time` (`Phys_RunToTime` at 0x5fa373), the CRT's `rand` stream lent to it.
+    /// Once a frame, before the parts are placed.
     pub fn advance(&mut self, world: &Cod4World, time: i32, rand: &mut MsvcRand) {
         self.start(time);
         self.budget = MAX_SPAWN_BUDGET;
@@ -152,12 +141,9 @@ impl Cod4Physics {
         n
     }
 
-    /// `effect` played at `frame` at `now` (`FX_SpawnEffect` into
-    /// `FX_SpawnElem`, cod4-effects.md 9.1.1): its seed off the CRT's
-    /// `rand()`, or its start under flag 0x1000; sequence 0 of each looping
-    /// physics element (0x4a33b0 at 0x4a144a), then each one-shot one's
-    /// instances (0x4a3220 at 0x4a1471). An effect with looping ones and a
-    /// `msecLoopingLife` keeps looping ([`Self::run_loops`]).
+    /// `FX_SpawnEffect` into `FX_SpawnElem` (cod4-effects.md 9.1.1): the seed is off the CRT's
+    /// `rand()`, or the start under flag 0x1000; each looping element's sequence 0 (0x4a33b0), then
+    /// the one-shot ones (0x4a3220).
     pub fn play_fx(
         &mut self,
         models: &Models,
@@ -200,10 +186,8 @@ impl Cod4Physics {
         }
     }
 
-    /// The looping effects' updates to `time` (0x4a4e80): each looping
-    /// physics element's spawns over the update (0x4a32a0 into 0x4a30e0),
-    /// then the loop ends once `time` is past its start by more than
-    /// `msecLoopingLife` (0x4a4ece..0x4a4edf). Run once a frame.
+    /// 0x4a4e80, once a frame: each looping physics element's spawns, then the loop ends once
+    /// `time` is past its start by more than `msecLoopingLife`.
     pub fn run_loops(&mut self, models: &Models, time: i32) {
         let mut loops = std::mem::take(&mut self.loops);
         loops.retain_mut(|l| {
@@ -226,13 +210,9 @@ impl Cod4Physics {
         self.loops = loops;
     }
 
-    /// `FX_SpawnElem` (0x4a25b0) of physics element `elem` of `effect`,
-    /// the `sequence`th spawned at `msec`, with the FX system's clock at
-    /// `now`: refused when its life is past by then and it names no other
-    /// effect (0x4a26e3..0x4a2710), else made as a world 1 body with its
-    /// visual's model and preset (0x4a1ff0). One the pool has no room for,
-    /// or whose model has no preset, is dropped, as retail frees the
-    /// element.
+    /// `FX_SpawnElem` (0x4a25b0): refused when its life is past at `now` and it names no other
+    /// effect (0x4a26e3..0x4a2710). An element the pool has no room for, or whose model has no
+    /// preset, is dropped, as retail frees it.
     fn spawn_elem(
         &mut self,
         models: &Models,
@@ -269,9 +249,8 @@ impl Cod4Physics {
         });
     }
 
-    /// The physics model elements drawn at `time`: each at its body's
-    /// interpolated pose (0x498340), its axes scaled by the element's
-    /// scale then (0x498399).
+    /// Each at its body's interpolated pose (0x498340), its axes scaled by the element's scale then
+    /// (0x498399).
     pub fn fx_models(&self, time: i32) -> Vec<crate::fx::sim::FxModel> {
         self.fx
             .iter()
@@ -290,13 +269,8 @@ impl Cod4Physics {
             .collect()
     }
 
-    /// Where launched part `e`, drawn as `model`, is at `time`: its body
-    /// made on the first frame within [`LATE_MS`] of the launch and pushed
-    /// by `Phys_ObjBulletImpact` off `pos.trDelta` (the contact) and
-    /// `apos.trDelta` (the force), drawn at its interpolated state as
-    /// world 1 last stepped it ([`Self::advance`]). A new launch or model
-    /// on the entity destroys the old body (0x4351c7). `None` draws the
-    /// part at its `trBase`s.
+    /// The body is made on the first frame within [`LATE_MS`] of the launch; a new launch or model
+    /// on the entity destroys it (0x4351c7). `None` draws the part at its `trBase`s.
     pub fn place(
         &mut self,
         e: &EntityState,
@@ -333,10 +307,8 @@ impl Cod4Physics {
         Some((origin, Vec3::from(quat_angles(rot))))
     }
 
-    /// `CG_CreatePhysicsObject` (0x434c70): `Phys_ObjCreate` at the
-    /// entity's `trBase`s with the model's collision, then the launch's
-    /// push at world 1's `msecStep` (the `push 0x1` into 0x5a5a20 at
-    /// 0x434dda).
+    /// `CG_CreatePhysicsObject` (0x434c70): `Phys_ObjCreate` at the entity's `trBase`s, then the
+    /// launch's push at world 1's `msecStep` (0x5a5a20 at 0x434dda).
     fn make(&mut self, e: &EntityState, m: &PhysModel, time: i32) -> Option<BodyId> {
         self.start(time);
         let axes =
@@ -359,13 +331,9 @@ impl Cod4Physics {
         Some(id)
     }
 
-    /// A client-side round's first contact `at` on entity `n`, along
-    /// `dir`: a part that flies takes `Phys_ObjBulletImpact` at `force`
-    /// (`dynEnt_bulletForce`) and its preset's `bulletForceScale`
-    /// (0x48df10, from the round's walk at 0x455b92). Retail names world
-    /// 0 for the part's world 1 (0x48e043): the push is a force at world
-    /// 0's `msecStep`, `msec0`, spent over world 1's next step. Whether one
-    /// took it.
+    /// `Phys_ObjBulletImpact` of a client-side round (0x48df10) at `dynEnt_bulletForce` times the
+    /// preset's `bulletForceScale`. Retail names world 0 for the part's world 1 (0x48e043): a force
+    /// at world 0's `msecStep`, `msec0`, spent over world 1's next step.
     pub fn shoot(&mut self, n: u32, at: Vec3, dir: Vec3, force: f32, msec0: i32) -> bool {
         let Some((id, scale)) = self.parts.get(&n).and_then(|p| p.body) else {
             return false;
@@ -437,8 +405,6 @@ mod tests {
         })
     }
 
-    /// A zone's count of `i32::MAX` and its looping elements by the
-    /// thousand stop at the frame's budget.
     #[test]
     fn a_hostile_count_ends_at_the_frames_budget() {
         let none = Models::new();
@@ -461,10 +427,7 @@ mod tests {
         assert_eq!(p.budget, 0);
     }
 
-    /// mp_bog's watermelon's `destroyFx` played at its pose: its six
-    /// chunks fly as world 1 bodies drawn at their poses, fall, and free
-    /// their bodies when their lives (10 to 15 s) run out; a pool with
-    /// room for two makes two. Returns at once without an install.
+    /// mp_bog's watermelon's `destroyFx`: six chunks with lives of 10 to 15 s.
     #[test]
     fn a_watermelons_chunks_fly_as_world_1_bodies_until_their_lives_end() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -504,10 +467,8 @@ mod tests {
         assert_eq!(full.fx_models(1000).len(), 2);
     }
 
-    /// A frag's `explosions/grenadeexp_wood` (common_mp): its looping
-    /// physics element, every 5 ms up to 30, spawns sequence 0 with the
-    /// effect, then each frame's due ones, and stops at its count past its
-    /// 145 ms looping life. Returns at once without an install.
+    /// A frag's `explosions/grenadeexp_wood` (common_mp): an element every 5 ms up to 30, over a
+    /// 145 ms looping life.
     #[test]
     fn a_looping_physics_element_spawns_on_its_interval_until_its_count() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {

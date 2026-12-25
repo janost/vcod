@@ -1,13 +1,8 @@
-//! A soak of the damage path on [`Cod4Server`]: two `cod4_probe`-shaped
-//! clients (`target` allies in slot 0, `shooter` axis in slot 1) on
-//! mp_crash `war` under `sv_cheats` run one transition after another
-//! (bullet kills both ways, `kill`, every stock class, a team swap,
-//! autoassign, spectator and back, a cooked grenade, a melee kill, a
-//! firefight, a suicide during the other's killcam, a disconnect and a new
-//! join), and after each one each fires at the other's head and the victim
-//! must lose health; the cmds come a 120 ms link behind the server's
-//! clock, so every shot rewinds the bodies
-//! (docs/research/cod4-combat.md 10.7). Needs `COD4_DIR`.
+//! A soak of the damage path on [`Cod4Server`]: two probe-shaped clients on
+//! mp_crash `war` run one transition of [`PLAN`] after another, and after each
+//! one each fires at the other's head and the victim must lose health. The cmds
+//! come a 120 ms link behind the server's clock, so every shot rewinds the
+//! bodies (cod4-combat.md 10.7).
 
 use std::time::{Duration, Instant};
 
@@ -454,10 +449,9 @@ impl Soak {
     }
 }
 
-/// [`PLAN`]'s steps, the two playing on with the remaining cvars set, and
-/// a round each way that hurts after each; the soak's log on failure.
-/// Returns the `sv_serverid` of every level the two played on, in order:
-/// a map change or a restart answers the team and class menus again.
+/// [`PLAN`]'s steps, then the two play on with the remaining cvars set, and a
+/// round each way that hurts after each step. Returns the `sv_serverid` of
+/// every level the two played on, in order.
 fn soak(plan: &'static [Act], cvars: &[(&str, &str)], lag_ms: i32) -> Vec<i32> {
     soak_run(plan, cvars, lag_ms).levels
 }
@@ -646,13 +640,8 @@ fn soak_run(plan: &'static [Act], cvars: &[(&str, &str)], lag_ms: i32) -> SoakRu
     run
 }
 
-/// A ranked match's end (`sv_pure 1`, `level.rankedMatch`): `endGame`
-/// runs `setXenonRanks` and its `sendRanks` (empty on the PC build), both
-/// clients go to the intermission, which the client draws as the
-/// scoreboard (`pm_type` 5), `exitLevel(false)` runs `map_rotate`, which
-/// spawns the rotation's next map, a new gamestate for both
-/// (cod4-combat.md 10.7, cod4-map-cycle.md 1, 3), and damage works there,
-/// with no script error on any level.
+/// `level.rankedMatch`: `setXenonRanks` and `sendRanks`, the intermission (`pm_type` 5),
+/// then `exitLevel(false)`'s `map_rotate` (cod4-combat.md 10.7, cod4-map-cycle.md 1, 3).
 #[test]
 fn cod4_ranked_match_ends_with_the_scoreboard_and_rotates() {
     let run = soak_run(
@@ -710,10 +699,8 @@ fn local_sounds(cmds: &[String]) -> Vec<String> {
     out
 }
 
-/// An unranked match's end, the rotation naming no map (over
-/// `server_map.cfg`'s):
-/// `map_rotate` falls back to `fast_restart`, the level restarted in place
-/// under `B` (cod4-map-cycle.md 2).
+/// The rotation names no map, so `map_rotate` falls back to a `fast_restart`
+/// (cod4-map-cycle.md 2).
 #[test]
 fn cod4_damage_survives_the_time_limit_restarted() {
     let levels = soak(
@@ -731,10 +718,7 @@ fn cod4_damage_survives_the_time_limit_restarted() {
     assert_eq!(levels[1], crate::engine::conn::restart_server_id(levels[0]));
 }
 
-/// Every transition of [`PLAN`], then a round each way that hurts, with
-/// each client's cmds a link behind the server's clock, so every shot
-/// rewinds the bodies (`g_antilag`). `combat_ab` and `capture_ab` fire with
-/// none.
+/// `g_antilag` on every shot; `combat_ab` and `capture_ab` fire with no lag.
 #[test]
 fn cod4_damage_survives_every_transition_on_a_lagged_link() {
     let run = soak_run(PLAN, &[], 120);
@@ -752,9 +736,7 @@ fn cod4_damage_survives_every_transition_on_a_lagged_link() {
     );
 }
 
-/// One side leaves for the spectators past the forfeit's 20 s and comes
-/// back: no forfeit ends the match (`updateGameEvents` forfeits only a
-/// ranked match).
+/// Past the forfeit's 20 s: `updateGameEvents` forfeits only a ranked match.
 #[test]
 fn cod4_damage_survives_a_long_spectate() {
     soak(
@@ -769,10 +751,8 @@ fn cod4_damage_survives_a_long_spectate() {
     );
 }
 
-/// On every stock map both teams' bodies pose their head boxes once they
-/// play, and each class's: the hit boxes a shot or a knife needs. No
-/// script fails on the way: every spawn point the frame update walks reads
-/// as one (`SOAK_MAPS` narrows the list).
+/// And each class's: the hit boxes a shot or a knife needs. `SOAK_MAPS` narrows
+/// the list.
 #[test]
 #[ignore = "every stock map: COD4_DIR, ~7 min with the release build"]
 fn cod4_every_map_poses_both_teams() {

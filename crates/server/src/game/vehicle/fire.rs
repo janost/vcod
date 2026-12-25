@@ -28,7 +28,6 @@ const NUDGE_YAW: f32 = 2.0;
 const MAIN_JOLT: f32 = 0.75;
 /// The MG loops' hold after each round (`rec+0x2e4`, `0x2f0`).
 const LOOP_HOLD_MS: i32 = 200;
-/// The barrel test drops `CONTENTS_BODY` from the clipmask.
 use vcod_common::clipmap::CONTENTS_BODY;
 /// Event parm bit 7: the server drew neither impact nor tracer, the client
 /// traces the round itself.
@@ -56,12 +55,8 @@ pub struct Shot {
     pub barrel: Vec3,
 }
 
-/// The bend toward the driver's aim point as the fire calls run it
-/// (`CMD_VEH_FireTurret` 0x8f0fe..0x8f2ae, the alt gun's alike):
-/// `aim - muzzle` stored and `VectorNormalize`d, both directions through
-/// `vectoangles`, their `AnglesSubtract` clamped to `NUDGE_PITCH` and
-/// `NUDGE_YAW`, the barrel's angles less that through `AnglesSubtract`
-/// again (roll 0), and `AngleVectors`' forward of the result.
+/// The bend toward the driver's aim point as the fire calls run it (`CMD_VEH_FireTurret` 0x8f0fe):
+/// the barrel's angles less its difference to the aim, clamped to `NUDGE_PITCH` and `NUDGE_YAW`.
 fn bend(barrel: Vec3, muzzle: Vec3, aim: [f32; 3]) -> Vec3 {
     let want = vcod_common::x87::normalize_stored(Vec3::from(aim) - muzzle);
     let have = vectoangles(barrel.to_array());
@@ -84,15 +79,9 @@ pub struct Aim {
     pub barrel_blocked: bool,
 }
 
-/// The driver's reader's aim point (0x86c57, `rec+0x28c`): from the chase
-/// camera (the gunsight when `sighted`) 10240 along `view`, stopped by a
-/// locational trace under 0x2091, which meets no vehicle and no body.
-/// Before that trace a `trap_Trace` runs from `tag_barrel` to `tag_flash`
-/// under the vehicle's clipmask less `CONTENTS_BODY`, passing the vehicle;
-/// when it meets anything the reader sets `rec+0x270` and keeps the far
-/// point untraced (0x870e9..0x87192). Retail's think stores both after the
-/// frame's threads ran, so a gsc `setPlayerAngles` on the driver turns the
-/// aim.
+/// The driver's aim point (0x86c57): 10240 along `view` from the chase camera (the gunsight when
+/// `sighted`), stopped by the world. With the barrel in a wall `rec+0x270` is set and the far point
+/// stays untraced (0x870e9).
 pub fn aim_point(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -169,11 +158,8 @@ fn line(host: &mut GameHost, cx: &mut Cx, id: EntId, gun: Gun) -> Option<Line> {
     }
     let barrel_tag = posed.tag("tag_barrel");
     let barrel = barrel_tag.map_or(dir, |(_, r)| r * Vec3::X);
-    // With the barrel blocked every gun fires from its flash pulled back
-    // along the round by the barrel's length (`rec+0x26c`, `tag_flash` to
-    // `tag_barrel` as `Scr_Vehicle_Init` posed them; both ride the barrel,
-    // so the current pose measures the same), ahead of the spread
-    // (0x8f33c, 0x8fa79, 0x8ffaf).
+    // With the barrel blocked every gun fires from its flash pulled back by the barrel's length,
+    // ahead of the spread (0x8f33c, 0x8fa79, 0x8ffaf).
     let muzzle = match (barrel_blocked, barrel_tag, posed.tag("tag_flash")) {
         (true, Some((b, _)), Some((f, _))) => muzzle - dir * f.distance(b),
         _ => muzzle,
@@ -186,10 +172,9 @@ fn line(host: &mut GameHost, cx: &mut Cx, id: EntId, gun: Gun) -> Option<Line> {
     })
 }
 
-/// The muzzle a main-gun shell would leave from now and its direction (a
-/// shell has no spread), and where the driver's chase camera sits: what a
-/// bot in the driver's seat lays the gun with. `None` without a turret
-/// gun or its tags.
+/// The muzzle a main-gun shell would leave from now and its direction, and where the driver's chase
+/// camera sits: what a bot in the driver's seat lays the gun with. `None` without a turret gun or
+/// its tags.
 pub fn main_gun_sight(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -228,9 +213,8 @@ pub fn prepare(host: &mut GameHost, cx: &mut Cx, id: EntId, gun: Gun) -> Option<
     // (`axis[1]`) as the spread's right, its up, then the muzzle.
     let frame = [dir, rot * Vec3::Y, rot * Vec3::Z];
     let (dir, end) = if projectile {
-        // `Weapon_Artillery_Fire(vehicle, 0, frame)` (0x7b594): the rocket's
-        // spread point 16 out at spread 0, `gunrandom` drawn all the same,
-        // then normalized; `fire_rocket` normalizes it again.
+        // `Weapon_Artillery_Fire` (0x7b594) draws `gunrandom` at spread 0 all the same, and
+        // `fire_rocket` normalizes the direction again.
         let draw = gun_random(&mut host.rng);
         (rocket_dir(&frame, 0.0, draw, Arith::Stored), muzzle)
     } else {
@@ -274,11 +258,8 @@ pub fn fires_shell(host: &GameHost, id: EntId, gun: Gun) -> bool {
         .is_some_and(|d| d.weapon_type == "projectile")
 }
 
-/// `Weapon_Artillery_Fire`'s `fire_rocket` inside the fire call, as
-/// `CMD_VEH_FireTurret` runs it: the shell exists, with its number and
-/// `classname`, before the calling thread's next instruction
-/// (docs/research/cod11-combat.md 13.7). The driver is credited through
-/// the vehicle.
+/// `Weapon_Artillery_Fire`'s `fire_rocket` inside the fire call: the shell has its number and
+/// `classname` before the calling thread's next instruction (combat doc 13.7).
 pub fn launch_shell(host: &mut GameHost, cx: &mut Cx, shot: &Shot) {
     let Some(def) = host.weapons.get(shot.weapon).cloned() else {
         return;
@@ -308,10 +289,9 @@ pub fn launch_shell(host: &mut GameHost, cx: &mut Cx, shot: &Shot) {
     landed(host, shot, false);
 }
 
-/// What the fire call leaves on the vehicle once its round is out: the gun
-/// in `s.weapon`, the fire event on its own ring (163 main, 164 alt, 165
-/// gunner; a bullet's parm the weapon with bit 7 unless it struck a
-/// player, a shell's 0), the gun's timer, an MG's heat and loop hold.
+/// What the fire call leaves on the vehicle: the gun in `s.weapon`, its timer, an MG's heat and the
+/// fire event (163 main, 164 alt, 165 gunner), whose parm is a bullet's weapon, with bit 7 unless
+/// it struck a player, or a shell's 0.
 pub fn landed(host: &mut GameHost, shot: &Shot, struck_player: bool) {
     let Some(v) = host.vehicles.live.get_mut(&shot.vehicle) else {
         return;
@@ -355,12 +335,8 @@ pub fn landed(host: &mut GameHost, shot: &Shot, struck_player: bool) {
 mod tests {
     use super::*;
 
-    /// mp_kharkov's Panzer IV under `probe_vehicle_shell`, read under gdb
-    /// on retail UO 1.51b (coduo-vehicles.md 13.1, "The shell's bits"): the
-    /// flash tag's forward and origin, the driver's aim point, the bend's
-    /// angles, the bent forward, `Weapon_Artillery_Fire`'s spread point 16
-    /// out for each of the three shells' `gunrandom` pairs, and the
-    /// `trDelta` `fire_rocket` truncates at 10000.
+    /// mp_kharkov's Panzer IV under `probe_vehicle_shell`, read under gdb on retail UO 1.51b
+    /// (coduo-vehicles.md 13.1, "The shell's bits").
     #[test]
     fn a_uo_tank_shell_leaves_on_retails_bits() {
         let v = |h: [u32; 3]| Vec3::from_array(h.map(f32::from_bits));

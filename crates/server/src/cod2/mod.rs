@@ -1,37 +1,7 @@
-//! The engine side of a CoD2 1.3 server (protocol 118): the
-//! connectionless exchange, the netchan, the gamestate and the delta
-//! snapshots, written from docs/research/cod2-protocol.md and checked
-//! against the retail session it records (`vcod_cod2::net::write`'s
-//! tests).
-//!
-//! The server is `Engine<Cod2Game>`: `engine::tick` and `engine::packet`
-//! run [`Cod2Game`]'s hooks. The game behind it is [`Cod2Level`], driven in
-//! `SV_Frame`'s order (cod2-protocol.md 14.1): `ClientConnect` on `connect`, `ClientBegin` on
-//! the first `clc_move`, `ClientThink` per cmd as its packet arrives, the
-//! client commands (`ClientCommand`, the votes), then each frame `G_RunFrame` and the
-//! snapshots: every client's playerstate and HUD off the level, the
-//! object table's entities and the playing clients' bodies culled by the
-//! map's PVS, the roster, and the server commands and configstrings the
-//! script queued. Without game data (`load(None)`) the engine flies bare
-//! spectators at the origin.
-//!
-//! The map cycle (`map`, `map_restart`, `fast_restart`, `map_rotate`) is
-//! `cycle.rs` (docs/research/cod2-map-cycle.md).
-//!
-//! Housekeeping (timeouts and zombies, private slots, `g_password`, ping
-//! limits, downloads, the heartbeat) is `house.rs` (cod2-protocol.md 17);
-//! the rate, pacing, ping and LAN test are `crate::engine::link`, shared
-//! with CoD1's server.
-//!
-//! Voice chat's relay is `voice.rs` (docs/research/cod2-voice.md).
-//!
-//! Not here: PunkBuster, the authorize server. The heartbeat and the
-//! 10-minute status go to cod.pm's CoD2 list, only at `dedicated 2`
-//! (cod2-protocol.md 17.6).
-//!
-//! Shots, damage, deaths and missiles are the level's
-//! (`game::cod2_combat`); this side sends their corpses, temp entities
-//! and missiles.
+//! The engine side of a CoD2 1.3 server (protocol 118; cod2-protocol.md):
+//! `Engine<Cod2Game>`, whose level is [`Cod2Level`]. Without game data
+//! (`load(None)`) it flies bare spectators at the origin. Not here: PunkBuster
+//! and the authorize server.
 
 mod bots;
 mod cycle;
@@ -167,10 +137,8 @@ pub struct Cod2Game {
     net_now: Option<NetNow>,
     /// `games_mp.log` while a level runs with `g_log` set.
     game_log: crate::engine::gamelog::LevelLog,
-    /// `SV_Cmd_Argv(1)` of the last line tokenized (a connectionless
-    /// packet, a client command, a console line, `SVC_Status`'s own iwd
-    /// list): the `challenge` the master's status carries
-    /// (cod2-protocol.md 17.6).
+    /// `SV_Cmd_Argv(1)` of the last line tokenized, whatever it was: the
+    /// `challenge` the master's status carries (cod2-protocol.md 17.6).
     argv1: String,
     /// `SV_Shutdown` ran: no level, no packet read, no frame run until a
     /// console `map`.
@@ -227,15 +195,8 @@ type Cod2Snapshots = Option<(
     Vec<crate::game::cod2_wire::Culled>,
 )>;
 
-/// CoD2's `SV_Frame` (cod2_lnxded 0x80969b0, cod2-protocol.md 14.1): the
-/// serverinfo and systeminfo dvars' changes as configstrings 0 and 1 and the
-/// mirror's block (a `fast_restart`'s `d 1` after its `B`, before the
-/// connect callbacks' commands, cod2-map-cycle.md 2), the bots (0x8096952),
-/// `SV_CalcPings` (0x80963c8), the frames owed, each `G_RunFrame`
-/// (0x810a13a) through its `ClientEndFrame`s to `CheckVote`, the archive
-/// between frames (0x809b016); then `SV_CheckTimeouts` (0x809657e, which
-/// frees the zombies), `SV_SendClientMessages` (0x809bcce), the last frame's
-/// archive (Mac 0x15bf3c) and `SV_MasterHeartbeat` (0x8096ed6).
+/// CoD2's `SV_Frame` (cod2_lnxded 0x80969b0) in the order of cod2-protocol.md
+/// 14.1.
 impl crate::engine::GameModule for Cod2Game {
     type Client = Client;
     type Wire = vcod_cod2::net::Cod2Wire;
@@ -646,10 +607,9 @@ impl Cod2Server {
         self.game.cvars().get(name)
     }
 
-    /// `SV_SpawnServer`: the map, its collision, the script bootstrap and
-    /// three 100 ms frames, the baselines, then the pure lists over what
-    /// the load read. `fs` `None` runs a bare server: no world, no script,
-    /// the spectators float at the origin.
+    /// `SV_SpawnServer`: the map, its collision, the script bootstrap and three
+    /// 100 ms frames, the baselines, then the pure lists over what the load
+    /// read. `fs` `None` runs a bare server.
     pub fn load(&mut self, fs: Option<Rc<Pk3Fs>>) -> anyhow::Result<()> {
         self.game.fs = fs.clone();
         self.set_gametype();
@@ -699,9 +659,8 @@ impl Cod2Server {
         }
         fs.clear_references();
         fs.set_surfs_unflagged(true);
-        // `SV_SpawnServer` loads the sound aliases before the game
-        // (`Com_LoadSoundAliases` 0x80ad0aa): every `soundaliases/*.csv`
-        // is read, which flags its iwd (cod2-protocol.md 11.3).
+        // `SV_SpawnServer` loads the sound aliases first (`Com_LoadSoundAliases` 0x80ad0aa):
+        // reading every `soundaliases/*.csv` flags its iwd (cod2-protocol.md 11.3).
         for name in fs.list_prefix("soundaliases/") {
             if name.ends_with(".csv") {
                 fs.touch(&name);
@@ -783,10 +742,9 @@ impl Cod2Server {
             .shutdown(lines, at, crate::engine::gamelog::SHUTDOWN);
     }
 
-    /// Configstrings 0 and 1: `Dvar_InfoString(0x404)` and
-    /// `Dvar_InfoString_Big(8)` (cod2-protocol.md 6, 9, 11.3), and the dvar
-    /// mirror (142..237, 238..333), written at a spawn over a cleared table,
-    /// which clears their modified bits (0x8093486..0x8093514).
+    /// Configstrings 0 and 1 and the dvar mirror (142..237, 238..333), written
+    /// at a spawn over a cleared table, which clears their modified bits
+    /// (0x8093486..0x8093514; cod2-protocol.md 6, 9, 11.3).
     fn write_engine_configstrings(&mut self) {
         use crate::cvars::flag;
         self.core.configstrings[0] = self.serverinfo();
@@ -805,11 +763,9 @@ impl Cod2Server {
         live.take_modified_flags(flag::ANY_SERVERINFO | flag::SYSTEMINFO | flag::MIRRORED);
     }
 
-    /// `SV_Frame`'s head (0x8096d16..0x8096da3): configstring 0 again when
-    /// a write changed a serverinfo dvar (4, or a script's 0x400), 1 when
-    /// a systeminfo one (8), the mirror when a mirrored one (0x100) since
-    /// the last frame, each sent at once and only where it changed
-    /// (cod2-protocol.md 15.4.1.5, 15.4.1.7).
+    /// `SV_Frame`'s head (0x8096d16..0x8096da3): configstrings 0 and 1 and the mirror again
+    /// when a write changed a dvar flagged 4 (or a script's 0x400), 8 or 0x100 since the
+    /// last frame (cod2-protocol.md 15.4.1.5, 15.4.1.7).
     fn refresh_info_configstrings(&mut self) {
         use crate::cvars::flag;
         if self
@@ -840,10 +796,9 @@ impl Cod2Server {
         self.game.cvars().get("sv_pure") != "0"
     }
 
-    /// `Dvar_InfoString(0x404)` over the live dvars: `getstatus`, the
-    /// console's `serverinfo` and configstring 0, sorted as `Dvar`'s list is
-    /// (case folded). A script's `setCvar(name, value, true)` adds its dvar
-    /// (cod2-protocol.md 15.4.1.5).
+    /// `Dvar_InfoString(0x404)` over the live dvars, sorted case folded:
+    /// `getstatus`, `serverinfo` and configstring 0. A script's `setCvar(name,
+    /// value, true)` adds its dvar (cod2-protocol.md 15.4.1.5).
     fn serverinfo(&self) -> String {
         use crate::cvars::flag;
         // A `fast_restart` that took a latched `g_gametype` keeps the old
@@ -928,9 +883,9 @@ impl Cod2Server {
         self.core.sv_time_ms
     }
 
-    /// Test-facing: every level's `G_InitGame` seeds `srand` and the
-    /// script's draws with `seed`, as retail's took its wall clock's
-    /// milliseconds (cod2-combat.md 9.6).
+    /// Every level's `G_InitGame` seeds `srand` and the script's draws with
+    /// `seed`, as retail's took its wall clock's milliseconds (cod2-combat.md
+    /// 9.6).
     pub fn pin_game_seed(&mut self, seed: u32) {
         self.game.game_seed = Some(seed);
     }
@@ -1025,19 +980,16 @@ impl Cod2Server {
         }
         let c = self.core.clients[slot].as_mut().unwrap();
         conn::commit(c, from, &m);
-        // A zombie's packets go through the netchan and nothing else: its
-        // `lastPacketTime` stands, so it is freed `sv_zombietime` after the
-        // last one before the drop.
+        // A zombie's `lastPacketTime` stands: it is freed `sv_zombietime` after
+        // the last packet before the drop.
         if c.state == State::Zombie {
             return;
         }
         c.extra.last_heard = now;
         c.link.last_packet_ms = svs;
         if stale {
-            // `SV_ExecuteClientMessage` (0x809114e): an id of this spawn
-            // from before a `fast_restart` only lets a primed client in;
-            // any other stale id gets the gamestate again once the client
-            // has acknowledged past the last one (cod2-map-cycle.md 1).
+            // `SV_ExecuteClientMessage` (0x809114e): an id from before a `fast_restart`
+            // lets a primed client in, any other stale one gets the gamestate again.
             if restarted {
                 c.state = State::Active;
                 if let Some(level) = self.game.level.as_mut() {
@@ -1083,14 +1035,9 @@ impl Cod2Server {
         }
     }
 
-    /// Whether a message of the running level reads to its end: its
-    /// commands (at most `ServerNetchan::max_commands`), then `clc_EOF`, or a
-    /// move whose cmds all read. Retail
-    /// runs each op as it reads it; vcod reads the whole block before the
-    /// netchan takes the message, as CoD1's server does, so a forged or
-    /// garbled one runs nothing. A move's cmds read the same off any base
-    /// (the key alone steers the bits), so the commands ahead of it, which
-    /// may move the playerstate, need not run first.
+    /// Whether a message of the running level reads to its end: checked before
+    /// the netchan takes it, as CoD1's server does, so a forged or garbled one
+    /// runs nothing. A move's cmds read the same off any base.
     fn reads_to_end(&self, slot: usize, m: &ClientMessage, ops: &[u8]) -> bool {
         let mut r = MsgReader::from_plain(ops.to_vec());
         let max = self.core.clients[slot]
@@ -1164,11 +1111,8 @@ impl Cod2Server {
         let Some(cmd) = args.first() else {
             return true;
         };
-        // `SV_ClientCommand`'s flood rule (lnxded 0x8090bac): past the
-        // first, a command other than `team `, `score ` and `mr ` inside
-        // 800 ms of the last reaches no game while `sv_floodProtect` is on,
-        // and each pushes the window on. VERIFIED.
-        // `svs.time`, the frame clock.
+        // `SV_ClientCommand`'s flood rule (0x8090bac): inside 800 ms of the last one a command
+        // other than `team `, `score ` and `mr ` reaches no game, and each pushes the window on.
         let now = self.core.sv_time_ms;
         let flood = self.game.cvars().get("sv_floodProtect") != "0";
         let c = self.core.clients[slot].as_mut().unwrap();
@@ -1180,9 +1124,8 @@ impl Cod2Server {
         if !exempt {
             c.link.next_reliable_ms = now + crate::engine::commands::FLOOD_WINDOW_MS;
         }
-        // `SV_ExecuteClientCommand` (lnxded 0x8090b14): the engine's `ucmds`
-        // (the table at 0x817d9e0), matched case for case, then the game's
-        // `ClientCommand` for anything else. VERIFIED.
+        // `SV_ExecuteClientCommand` (0x8090b14): the engine's `ucmds`
+        // (0x817d9e0), matched case for case, then the game's `ClientCommand`.
         match cmd.as_str() {
             "cp" => {
                 let argv: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -1288,10 +1231,9 @@ impl Cod2Server {
         }
     }
 
-    /// `ClientCommand` (Mac 0x1a7684): `say`, `say_team` and `score`
-    /// always; at the intermission nothing else; then `mr`, `kill`, the
-    /// votes and the rest (`Cod2Level::client_command`), in retail's
-    /// compare order (cod2-protocol.md 3.4.1).
+    /// `ClientCommand` (Mac 0x1a7684) in retail's compare order: at the
+    /// intermission only `say`, `say_team` and `score` (cod2-protocol.md
+    /// 3.4.1).
     fn game_command(&mut self, slot: usize, args: &[String], text: &str) {
         let svs = self.core.sv_time_ms;
         let addr = self.core.clients[slot].as_ref().map(|c| c.link.addr.ip());
@@ -1383,18 +1325,15 @@ impl Cod2Server {
         if r.is_overflowed() {
             return;
         }
-        // `svs.time` steps a frame at a time, so a loopback client that
-        // answers inside the frame reads 0, as retail's does (live,
-        // cod2-protocol.md 3.4.1).
+        // `svs.time` steps a frame at a time: a client that answers inside the
+        // frame reads 0 (cod2-protocol.md 3.4.1).
         let now = self.core.sv_time_ms;
         let c = self.core.clients[slot].as_mut().unwrap();
         if message_ack >= 0 {
             c.link.ping_ring[message_ack as usize % PACKET_BACKUP].1 = now;
         }
-        // `SV_UserMove` (0x8090e34): the client enters the world on its
-        // first move, before the pure check. `SV_ClientEnterWorld(cl,
-        // &cmds[0])`: the first cmd is the last thought, whatever the last
-        // level's was (cod2-protocol.md 4.4).
+        // `SV_UserMove` (0x8090e34): the client enters the world on its first move, before
+        // the pure check, with `cmds[0]` as the last thought (cod2-protocol.md 4.4).
         if c.state == State::Primed {
             c.last_cmd_time = cmds[0].server_time;
             c.state = State::Active;
@@ -1465,11 +1404,9 @@ impl Cod2Server {
         self.transmit_gamestate(slot, w.into_ops());
     }
 
-    /// `SV_DropClient` (0x808f02e): the game lets go of the slot, which
-    /// turns `CS_ZOMBIE`; everyone else in the world reads the reason as
-    /// `e` (a localized one behind `\x14`, a plain disconnect not at all)
-    /// and the slot's `J`, the client its `w`, carried by the zombie's next
-    /// messages (17.3). A bot's slot is free at once.
+    /// `SV_DropClient` (0x808f02e; cod2-protocol.md 17.3): the slot turns `CS_ZOMBIE` and carries
+    /// the client's `w`; everyone else reads the reason as `e` (a localized one behind `\x14`, a
+    /// plain disconnect not at all) and the slot's `J`. A bot's slot is free at once.
     fn drop_client(&mut self, slot: usize, reason: &str) {
         let Some(c) = self.core.clients.get_mut(slot).and_then(Option::as_mut) else {
             return;
@@ -1575,11 +1512,9 @@ impl Cod2Server {
         }
     }
 
-    /// `SV_CheckTimeouts` (0x809657e): a zombie silent `sv_zombietime` is
-    /// freed; anyone else silent `sv_timeout` is dropped on the sixth such
-    /// frame and freed at once, with no zombie turn (17.3). A slot no
-    /// netchan message came for yet is held to `slot::NO_NETCHAN_TIMEOUT_S`
-    /// (vcod's).
+    /// `SV_CheckTimeouts` (0x809657e; cod2-protocol.md 17.3): a zombie silent `sv_zombietime` is
+    /// freed, anyone else dropped on the sixth frame past `sv_timeout`, with no zombie turn. A
+    /// slot without one netchan message is held to `slot::NO_NETCHAN_TIMEOUT_S`, vcod's.
     fn check_timeouts(&mut self) {
         let svs = self.core.sv_time_ms;
         let timeout_s = self.int("sv_timeout");
@@ -1874,13 +1809,9 @@ impl Cod2Server {
     }
 }
 
-/// Whether a command is type 0, read off its letter: every caller of
-/// `SV_SendServerCommand` (0x8094a10) and the game's
-/// `SV_GameSendServerCommand` (0x80917aa) pushes the type beside the
-/// letter it formats, one type a letter (cod2-protocol.md 3.4). Type 0 are
-/// the game messages `c`, `e`, `f`, `g` and the `iPrintLn` whose letter a
-/// player argument cost it (0x8110a60), the chat lines `h`, `i`, the
-/// local sound `s`, the team scores `G`, `H` and the menu notify `I`.
+/// Whether a command is type 0, by letter (cod2-protocol.md 3.4): the game messages `c`,
+/// `e`, `f`, `g`, the `iPrintLn` whose letter a player argument cost it (0x8110a60), the
+/// chat lines `h`, `i`, the local sound `s`, the scores `G`, `H` and the menu notify `I`.
 fn ignorable(text: &str) -> bool {
     matches!(
         text.as_bytes().first(),

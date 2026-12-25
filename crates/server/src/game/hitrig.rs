@@ -9,10 +9,8 @@ use vcod_common::model;
 use vcod_common::skeleton::Skeleton;
 use vcod_common::xanim::{self, XAnim};
 
-/// The models a client wears: the body, then each attachment with the tag it
-/// grafts at. Mirrored off the script host with the roster, since a head and
-/// a helmet are attachments the character script asks for and not part of
-/// the body.
+/// The models a client wears: the body, then each attachment with the tag it grafts at. A head and
+/// a helmet are attachments.
 #[derive(Clone, Default, PartialEq, Eq, Debug)]
 pub struct Assembly {
     pub body: String,
@@ -42,9 +40,8 @@ impl Assembly {
     }
 }
 
-/// A player's DObj across `G_UpdateClientInfo`s: the models and the
-/// ignoreCollision bits it was built with, which hold until a rebuild
-/// (1.5b `BG_UpdatePlayerDObj` 0x1afc9, UO 0x1f556;
+/// A player's DObj across `G_UpdateClientInfo`s: the models and the ignoreCollision bits it was
+/// built with hold until a rebuild (1.5b `BG_UpdatePlayerDObj` 0x1afc9, UO 0x1f556;
 /// cod15-protocol-diff.md, `getAttachIgnoreCollision`).
 #[derive(Clone, Default, Debug)]
 pub struct PlayerDObj {
@@ -62,13 +59,9 @@ pub struct PlayerDObj {
 }
 
 impl PlayerDObj {
-    /// One `G_UpdateClientInfo` (the end frame's, and on UO every
-    /// `G_DObjUpdate`'s): `now` is what the entity wears, `weapon` its
-    /// weapon for the DObj, `torso` its `torsoAnim`. A changed name frees
-    /// the DObj; a free one, a weapon other than the built one or a set flag
-    /// rebuilds it, reading the bits as they are. Then `BG_PlayerAnimation`:
-    /// a new torso anim other than 0, toggle bit aside, sets the flag for the
-    /// next update (`BG_SetNewAnimation`, 1.5b 0x1908f, UO 0x1d201).
+    /// One `G_UpdateClientInfo`: a changed name frees the DObj; a free one, another weapon or a set
+    /// flag rebuilds it, reading the bits as they are. A new torso anim sets the flag for the next
+    /// update (`BG_SetNewAnimation`, 1.5b 0x1908f, UO 0x1d201).
     pub fn update(&mut self, now: &Assembly, weapon: i32, torso: i32) -> &Rc<Assembly> {
         let changed = now.body != self.names.body
             || now
@@ -131,10 +124,9 @@ impl HitRigs {
         built
     }
 
-    /// A bone of the assembly's rig by name, case-blind, as
-    /// `DObjGetBoneIndex` finds it: the first of that name, else an
-    /// attachment's own root bone, which the rig merged into the bone the
-    /// attachment hangs on (cod11-movers.md 16.4).
+    /// A bone of the assembly's rig by name, case-blind (`DObjGetBoneIndex`): the first of that
+    /// name, else an attachment's own root bone, which the rig merged into the bone it hangs on
+    /// (movers doc 16.4).
     pub fn bone(
         &mut self,
         fs: &dyn AssetSource,
@@ -252,9 +244,7 @@ mod tests {
         assert_ne!(a.key(), d.key());
     }
 
-    /// Retail 1.5b (`client-probes/probe_ignorecoll`): the same models
-    /// with other bits keep the built bits until a weapon change or a new
-    /// torso anim; a changed model takes them at once.
+    /// Retail 1.5b, `client-probes/probe_ignorecoll`.
     #[test]
     fn a_player_dobj_keeps_its_bits_until_a_rebuild() {
         let wear = |h: &str, bits| Assembly {
@@ -277,9 +267,7 @@ mod tests {
         assert_eq!(bits(wear("h2", 2), 5, 7), 2);
     }
 
-    /// An emptied slot clears its names without a rebuild: the detached
-    /// model stays in the DObj until one. UO's detachAll and attach each
-    /// update, so a re-attach of the same models rebuilds there.
+    /// UO's detachAll and attach each update, so a re-attach of the same models rebuilds there.
     #[test]
     fn a_detach_alone_keeps_the_built_models() {
         let mut d = PlayerDObj::default();
@@ -306,8 +294,6 @@ mod tests {
         assert_eq!(model_name("playerbody_x"), "playerbody_x");
     }
 
-    /// The stock player assembly grafts to one skeleton whose head and helmet
-    /// bones carry the boxes the body's own do not.
     #[test]
     fn the_stock_assembly_has_a_hittable_head() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -339,8 +325,6 @@ mod tests {
         assert_eq!(of("tag_weapon_right"), (false, 18)); // gun, and no box
     }
 
-    /// An attachment flagged `ignoreCollision` hangs on the skeleton without
-    /// its boxes: the head ignored, the head bone takes no hit.
     #[test]
     fn an_ignored_attachment_brings_no_boxes() {
         let Some(fs) = vcod_common::testing::game_fs() else {

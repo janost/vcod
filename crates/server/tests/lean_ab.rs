@@ -1,17 +1,9 @@
-//! The leaned muzzle against the retail capture `mp_carentan-tdm-lean.txt`:
-//! scoped kar98k_sniper_mp shots at a wall about 400 units out, level,
-//! leaning left, leaning right and crouched leaning left, replayed through
-//! our server from the spot the capture's header records.
-//!
-//! The scoped sniper rifle has `adsSpread 0`, so a round leaves the muzzle
-//! along the view plus the idle sway (combat doc 15). Taking the swayed ray
-//! through the unleaned eye, what is left of the impact across that ray is
-//! the muzzle's offset from the eye: the lean, through `G_AddLean` and the
-//! truncation `FireWeapon` puts on it (combat doc 2.1). That offset, and
-//! `leanf` at the shot, are compared shot for shot; the distance along the
-//! ray is not, since it is the wall's and the sway's.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The leaned muzzle against retail's `mp_carentan-tdm-lean.txt`: scoped shots
+//! at a wall, level, leaning each way and crouched leaning. With `adsSpread 0`
+//! a round leaves along the view plus the idle sway (combat doc 15), so the
+//! impact's offset across the swayed ray is the muzzle's from the eye:
+//! `G_AddLean` and `FireWeapon`'s truncation (2.1). That offset and `leanf` are
+//! compared shot for shot.
 
 use crate::common;
 
@@ -22,11 +14,7 @@ use vcod_common::net::events::ET_EVENTS;
 use vcod_common::net::protocol::PROTOCOL_V1;
 use vcod_common::net::trajectory::Trajectory;
 
-/// How far our muzzle offset may sit from retail's: none, measured
-/// 2026-11-14. Each step opens on retail's level clock, so both sides
-/// sway alike and every round strikes retail's whole-unit impact. Before
-/// that ours ran about 13.7 s behind and the offsets, each taken out at its
-/// side's own clock through this file's sway model, read 1.03 apart.
+/// Each step opens on retail's level clock, so both sides sway alike.
 const OFFSET_TOL: f32 = 0.0;
 /// How long after a tap step opens our replay's round leaves: the tap's
 /// cmd runs in the step's first frame and its event rides that frame's
@@ -152,11 +140,8 @@ fn a_leaning_scoped_shot_leaves_from_retails_muzzle() {
     let mut steps = parse_fixture(&text, held as u8);
     let retail = retail_shots(&text);
     assert_eq!(retail.len(), 7, "the capture's seven shots");
-    // Each fire step opens where its round leaves on retail's level clock.
-    // Each step opens on retail's level clock, so the sway matches: where
-    // retail's first trace did, and a tap step a frame before its round
-    // left, since retail's tap missed the step's first frame once (the
-    // probe's first snapshot came 16 ms into `scope_right_1`).
+    // On retail's level clock, so the sway matches: a fire step where retail's first trace was, a
+    // tap step a frame before its round, since retail's tap missed the step's first frame once.
     let mut shots = retail.iter();
     for step in &mut steps {
         step.open_at = if step.pulses > 0 {
@@ -215,10 +200,8 @@ fn settle(samples: impl Iterator<Item = (i64, f32)>) -> Option<(i64, f32)> {
     Some((if first == 0 { 0 } else { all[first].0 }, last))
 }
 
-/// The lean ramp: `PM_UpdateLean` moves `leanf` toward the held side about
-/// 0.14 a frame and back to the centre about 0.18, and a crouched lean stops
-/// at half. Each ramp step of the capture has to settle on retail's value
-/// within two frames of retail's time.
+/// `PM_UpdateLean`: about 0.14 a frame toward the held side and 0.18 back; a crouched lean
+/// stops at half. Each step settles within two frames of retail's.
 #[test]
 fn the_lean_ramps_and_settles_like_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {

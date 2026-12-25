@@ -79,13 +79,9 @@ impl Vote {
         self.seen = Some(cs);
     }
 
-    /// The two lines while a vote runs: `"%s(%i):%s"` over `CGAME_VOTE`,
-    /// the whole seconds left and the vote string, then `"%s(%s):%i,
-    /// %s(%s):%i"` over `CGAME_YES`, its key, the count, `CGAME_NO`, its
-    /// key, the count, or `"%s:%i, %s:%i"` once `voted`. `now` is the
-    /// clock `end` is on: the drawn server time on 1.1, local ms otherwise.
-    /// `key` names the key bound to a command, `None` while unbound, which
-    /// shows the command itself.
+    /// The two lines while a vote runs; the counts lose their keys once `voted`. `now` is
+    /// the clock `end` is on: the drawn server time on 1.1, local ms otherwise. `key`
+    /// names a command's key, an unbound one shows the command.
     pub fn lines(
         &self,
         loc: &Localized,
@@ -280,8 +276,6 @@ mod tests {
         assert!(v.lines(&loc, 20000, false, &unbound).is_none());
     }
 
-    /// 1.5's `30000` runs from its arrival on the local clock; a gamestate
-    /// read neither counts as a change nor owes the sound.
     #[test]
     fn a_15_vote_counts_from_its_arrival() {
         let loc = Localized::default();
@@ -307,7 +301,6 @@ mod tests {
         assert!(v.modified);
     }
 
-    /// A prompt names the offender for 20 s; an outcome line stays 10 s.
     #[test]
     fn a_complaint_prompt_names_the_offender() {
         let loc = Localized::default();

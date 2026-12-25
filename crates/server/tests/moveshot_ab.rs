@@ -1,22 +1,10 @@
-//! Shots whose muzzle moves, ours against retail's: captures of
-//! `--save-slope --probe-moveshot` beside `client-probes/probe_moveshot` on
-//! mp_carentan (`mp_carentan-dm-slope-8ms-moveshot-<part>-<tag>.txt`).
-//! `walk` fires a thompson strafing, running, crouched, sighted and
-//! leaning, so 1.5's and UO's `CalcMuzzlePoint` adds the walk bob and the
-//! lean to every round; `bipod` (UO) fires an mg30cal from the bipod short
-//! of a wall, the view swung off it, so the muzzle trace stops on the wall,
-//! then prone off the bipod (docs/research/cod11-combat.md 2.1); `bipodpoint`
-//! puts a bare `setContents(1)` script model in the trace's way. Each
-//! server ran the weapon with `common::STEADY_WEAPON` applied: no spread and no gun kick,
-//! so a round leaves along the view from the muzzle and its impact on the
-//! wall 1090 units out reads the muzzle across the view.
-//!
-//! Ours runs the same probe gametype, replays the capture's cmds at their own
-//! times (gunkick_ab.rs's replay) and compares every impact in order, on
-//! retail's whole unit, and every snapshot's `bobCycle`. A capture that logs
-//! the wait (`!wsnap`, `!wcmd`) has the placement's fall replayed on its cmds
-//! and the rest compared to the bit. The 1.5 capture runs at a 1.5 install,
-//! the UO ones at a UO install.
+//! Shots whose muzzle moves, impact by impact against 1.5b and UO
+//! (`client-probes/probe_moveshot`, cod11-combat.md 2.1). `walk` adds the walk
+//! bob and the lean (`CalcMuzzlePoint`), `bipod` stops the muzzle trace on a
+//! wall, `bipodpoint` on a bare `setContents(1)` model. With
+//! `common::STEADY_WEAPON`, no spread and no kick, an impact on the wall reads
+//! the muzzle across the view. Ours replays the capture's cmds at their own
+//! times and compares every snapshot's `bobCycle` too.
 
 use crate::common;
 
@@ -32,11 +20,7 @@ use vcod_common::pk3::Pk3Fs;
 const MAP: &str = "mp_carentan";
 const PROBE: &str = "probe_moveshot";
 
-/// Rounds of ours that may land off retail's unit: part,
-/// tag, round and why. Empty since the captures log the wait's cmds and
-/// the placement's velocity: the street placement's fall then rests on
-/// retail's bits and every round lands on retail's unit (cod11-combat.md
-/// 2.1.1.2).
+/// Rounds of ours that may land off retail's unit: part, tag, round and why.
 const GAPS: &[(&str, &str, usize, &str)] = &[];
 
 /// One part of the probe: its `probe_spot`, the weapon and where the
@@ -222,7 +206,6 @@ fn retail(text: &str) -> Capture {
     }
 }
 
-/// The bullet impacts on one of our snapshots.
 fn our_impacts(p: &Cod1Wire, s: &vcod_common::net::snapshot::Snapshot) -> Vec<(u32, [i32; 3])> {
     s.entities
         .iter()
@@ -243,11 +226,9 @@ fn our_impacts(p: &Cod1Wire, s: &vcod_common::net::snapshot::Snapshot) -> Vec<(u
         .collect()
 }
 
-/// The probe on ours: joined allies with the part's steadied weapon, placed by the
-/// gametype, held until ours' clock reaches the capture's first snapshot,
-/// then each frame the cmds retail's snapshot of that frame had
-/// acknowledged, at their own times: the sight's idle sway runs on the
-/// level time, so both servers aim on the same one.
+/// The probe on ours, held until our clock reaches the capture's first
+/// snapshot, then retail's cmds at their own times: the sight's idle sway runs
+/// on the level time.
 fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<Vec3>, Vec<State>) {
     common::steady_weapon(&mut fs, part.weapon);
     let src = format!("../gsc/tests/fixtures/semantics/client-probes/{PROBE}.gsc");
@@ -280,9 +261,8 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<
             }
         }
     };
-    // The net probe's cmds while it waits, idle at world yaw 0: one every
-    // `--probe-cmd-ms` (8 here) from its first snapshot on, so the fall
-    // after the placement steps as retail's did.
+    // The probe's idle cmds while it waits, one every `--probe-cmd-ms`, so the
+    // fall after the placement steps as retail's did.
     let idle = |cl: &mut vcod_common::net::NetClient<common::ClientEnd>, lag: i32| {
         let Some(s) = cl.snapshots().newest() else {
             cl.send_frame(&UserCmd {
@@ -303,12 +283,8 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<
             .collect();
         cl.send_cmds(&batch);
     };
-    // Until the gametype has put the body on the spot, and a second more,
-    // as retail's capture opens. A capture that logged the wait has the
-    // fall from the placement run on its cmds: ours' clock less `shift` is
-    // retail's, and each frame runs the cmds up to the `commandTime`
-    // retail's snapshot of it reports. Until then the idle cmds stop at the
-    // newest snapshot's time, so none past ours' placement ran before it.
+    // Until the placement and a second more. With the wait logged the fall runs on its cmds, and
+    // the idle cmds before it stop at the newest snapshot's time: none may run past the placement.
     let retail_place = cap
         .wait_snaps
         .iter()
@@ -364,9 +340,8 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<
             let o = s.ps.origin(p);
             if (o[0] - part.at[0]).abs() < 1.0 && (o[1] - part.at[1]).abs() < 1.0 {
                 shift = Some((s.server_time - r.0).raw());
-                // The placement shares the spawn's frame and keeps what
-                // the cmds run at the spawn point left: retail's, from its
-                // snapshot (cod11-combat.md 2.1.1.2).
+                // The placement keeps the velocity the cmds at the spawn point
+                // left: retail's (cod11-combat.md 2.1.1.2).
                 sv.test_set_client_velocity(0, r.3);
             }
         }
@@ -444,9 +419,8 @@ fn check(p: &'static Cod1Wire, fs: Option<Pk3Fs>, part: Part, tag: &str) {
     let (ours, our_states) = ours(p, fs, part, &cap);
     let retail = cap.impacts;
     let mut bad = Vec::new();
-    // Where the placement's fall left the body, at the script's first
-    // snapshot: retail's to the bit once the capture logs the wait's cmds
-    // (cod11-combat.md 2.1.1.2).
+    // Where the placement's fall left the body: to the bit once the capture
+    // logs the wait's cmds (cod11-combat.md 2.1.1.2).
     if !cap.wait_snaps.is_empty() {
         let r = cap.states.first().expect("a snapshot");
         match our_states.iter().find(|o| o.0 == r.0) {
@@ -459,9 +433,8 @@ fn check(p: &'static Cod1Wire, fs: Option<Pk3Fs>, part: Part, tag: &str) {
             )),
         }
     }
-    // The walk bob rides every moving round, so its phase matches retail's
-    // on every snapshot both sides sent, a lean-strafe's start included
-    // (coduo-movement.md 16).
+    // The walk bob rides every moving round: its phase on every snapshot both
+    // sides sent (coduo-movement.md 16).
     for r in &cap.states {
         if let Some(o) = our_states.iter().find(|o| o.0 == r.0)
             && o.2 != r.2
@@ -499,17 +472,15 @@ fn a_uo_moving_and_leaning_muzzle_lands_as_on_retail() {
     check(&PROTOCOL_V22, vcod_common::testing::uo_fs(), WALK, "uo");
 }
 
-/// United Offensive's mg30cal from the bipod short of the wall: the muzzle
-/// trace stops on it, so a round with the view 30 degrees off the bipod
-/// leaves from 13 units further forward than the eye.
+/// The view stands 30 degrees off the bipod, so the round leaves 13 units
+/// further forward than the eye.
 #[test]
 fn a_uo_bipod_muzzle_stops_on_the_wall_as_on_retail() {
     check(&PROTOCOL_V22, vcod_common::testing::uo_fs(), BIPOD, "uo");
 }
 
-/// The same bipod with a script model's point in the muzzle trace's way:
-/// retail's `trap_Trace` (mask 0x11) stops on it 0.125 short, so the
-/// muzzle sits at x 1979.875 (cod11-combat.md 2.1).
+/// `trap_Trace` (mask 0x11) stops 0.125 short of the model's point
+/// (cod11-combat.md 2.1).
 #[test]
 fn a_uo_bipod_muzzle_stops_on_a_script_model_as_on_retail() {
     check(

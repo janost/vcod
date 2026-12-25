@@ -1,12 +1,8 @@
-//! `--probe-flame`: a United Offensive flamethrower victim. Runs the play
-//! client's flame chunks and report (`fx::flame`) off every snapshot, with
-//! each firing body's nozzle at its held weapon's posed `tag_flash`, which
-//! the draw path's scene build poses on a windowless renderer as the play
-//! client's frame does (its eye along its view when no adapter is there),
-//! holds `wbuttons` 0x1 while the report does and sends the `fdc` it names.
-//! Prints every `fdc`, every flag change and every health change; pairs
-//! with `client-probes/probe_flame` (recipe in
-//! docs/research/coduo-diff.md 19.3, "The flame report"). Writes no fixture.
+//! `--probe-flame`: a United Offensive flamethrower victim
+//! (docs/research/coduo-diff.md 19.3). Runs the play client's flame chunks and
+//! report (`fx::flame`) off every snapshot, each nozzle at its weapon's
+//! `tag_flash`, posed on a windowless renderer, or at the body's eye without an
+//! adapter.
 
 use std::collections::HashMap;
 use std::time::Instant;

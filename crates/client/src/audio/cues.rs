@@ -1,10 +1,7 @@
-//! `GameEvent` to sound-cue resolution
-//! (docs/research/cod11-sound-system.md, sections 6-8). Pure; everything
-//! comes in through [`CueCtx`].
-//!
-//! As in retail: no `_default` alias fallback (section 7) and no own-entity
-//! special case (section 5). The alias row owns the channel, so a [`Cue`]
-//! never carries one.
+//! `GameEvent` to sound-cue resolution (docs/research/cod11-sound-system.md,
+//! sections 6-8). As in retail: no `_default` alias fallback (section 7) and no
+//! own-entity special case (section 5). The alias row owns the channel, so a
+//! [`Cue`] has none.
 
 use std::collections::HashMap;
 
@@ -14,22 +11,19 @@ use crate::fx::registry::*;
 use vcod_common::net::events::GameEvent;
 use vcod_common::weapon::WeaponSounds;
 
-/// First of the 256 sound-alias configstrings (section 9). `EV_SOUND_ALIAS`
-/// `eventParm` indexes it; 0 means no alias.
 pub use vcod_common::net::protocol::CS_SOUNDS_V1;
 
-/// Entity number for the map ambient, so no cue can end it (retail uses
-/// reserved stream slots instead, section 2). Outside 0..1024 and distinct
-/// from the `u32::MAX` sentinel [`ps_entity`] returns.
+/// The map ambient's entity number, so no cue can end it (retail has reserved
+/// stream slots, section 2). Outside 0..1024 and not the `u32::MAX`
+/// [`ps_entity`] returns.
 pub const AMBIENT_ENTITY: u32 = 0xFFFF_FFFE;
 
-/// Entity number for `musicPlay`'s track, retail's reserved stream slot
-/// 0x20 (research doc, section 10).
+/// `musicPlay`'s track: retail's reserved stream slot 0x20 (research doc,
+/// section 10).
 pub const MUSIC_ENTITY: u32 = 0xFFFF_FFFD;
 
-/// CoD2's second ambient stream slot, where a crossfade starts the next
-/// track while the old one fades out on [`AMBIENT_ENTITY`] (or the other
-/// way round; `SND_PlayAmbientAlias`, Mac 0x4c806).
+/// CoD2's second ambient slot, for the crossfade with [`AMBIENT_ENTITY`]
+/// (`SND_PlayAmbientAlias`, Mac 0x4c806).
 pub const AMBIENT_ENTITY_2: u32 = 0xFFFF_FFFC;
 
 /// Entity whose playerState we ride; `u32::MAX` when there is none, which
@@ -51,7 +45,7 @@ pub const WHIZBY_SETBACK: f32 = 16.0;
 
 /// Alias-name surface suffixes in `surfType` order (section 7a). Index 22 is
 /// the csv's `asphault`, not the engine's `asphalt`, on purpose: retail asks
-/// for a name no csv row has and is silent there. `canvas` is not a surface.
+/// for a name no row has and is silent there.
 const ALIAS_SURFACES: [&str; 23] = [
     "default", "bark", "brick", "carpet", "cloth", "concrete", "dirt", "flesh", "foliage", "glass",
     "grass", "gravel", "ice", "metal", "mud", "paper", "plaster", "rock", "sand", "snow", "water",
@@ -65,9 +59,8 @@ pub enum Source {
     Point(Vec3),
     /// `pos` is the position at fire time.
     Entity { num: u32, pos: Vec3 },
-    /// Started at `pos`, a tag on entity `num`, and carried with the entity
-    /// at that offset from where it was drawn (`FUN_0044c040` keeps the
-    /// start as an entity-space offset, section 3).
+    /// Started at `pos`, a tag on entity `num`, and carried with it at that
+    /// offset (CoDMP.exe 0x44c040, section 3).
     Tag { num: u32, pos: Vec3 },
 }
 
@@ -148,9 +141,8 @@ fn entity_source(ev: &GameEvent, ctx: &CueCtx) -> Source {
 }
 
 /// `CG_FireWeapon`'s sound origin (1.1 0x30038b70, 1.5 0x3003a2a0, UO
-/// 0x30047d20): another entity's world `tag_flash`, the ridden body's
-/// viewmodel `tag_flash` (the muzzle map keys the view's under both
-/// `u32::MAX` and the ridden number), else the entity's position.
+/// 0x30047d20): the shooter's `tag_flash`, the viewmodel's for the ridden body,
+/// else the entity's position.
 fn fire_source(ev: &GameEvent, ctx: &CueCtx) -> Source {
     let own = ev.entity_num == u32::MAX || ev.entity_num == ctx.ps_entity;
     match ctx.muzzles.get(&ev.entity_num) {
@@ -166,8 +158,7 @@ fn weapon<'a>(ctx: &'a CueCtx, index: i32) -> Option<&'a WeaponSounds> {
     ctx.weapon_sounds.get(&index).and_then(Option::as_ref)
 }
 
-/// `CG_BulletWhizby` (`cgame 0x30038dc0`, section 6). Emitter position, or
-/// `None` when the shot passes too far or misses the end margins.
+/// `CG_BulletWhizby` (cgame 0x30038dc0, section 6).
 fn whizby_point(start: Vec3, impact: Vec3, listener: Vec3) -> Option<Vec3> {
     whizby(
         start,
@@ -179,11 +170,9 @@ fn whizby_point(start: Vec3, impact: Vec3, listener: Vec3) -> Option<Vec3> {
     )
 }
 
-/// The whizby test all three games run: where a round from `start` to
-/// `end` is heard passing `listener`, `None` unless the listener's foot on
-/// the shot is `margin` from both ends and within `radius` of the line.
-/// The sound sits `setback` back up the line from that point. Each game's
-/// numbers and addresses live at its caller.
+/// The whizby test of all three games: the listener's foot on the shot must be
+/// `margin` from both ends and within `radius` of the line. The sound sits
+/// `setback` back up the line from it.
 pub fn whizby(
     start: Vec3,
     end: Vec3,
@@ -216,9 +205,9 @@ pub fn fires_weapon(event: i32) -> bool {
     )
 }
 
-/// The weapon and sounds of the fire loop `ev` arms: UO's `CG_FireWeapon`
-/// on a weapon with a `loopFireSound` (uo cgame 0x30047d20), run only for
-/// a player body off a turret and out of a vehicle (0x30045ca0).
+/// The fire loop `ev` arms: UO's `CG_FireWeapon` on a weapon with a
+/// `loopFireSound` (uo cgame 0x30047d20), for a player body off a turret and
+/// out of a vehicle (0x30045ca0).
 pub fn fire_loop<'a>(
     ev: &GameEvent,
     uo: bool,
@@ -409,10 +398,8 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
             }
         }
 
-        // impacts, sections 6, 7a and 7c. The whizby test runs for every
-        // surface, flesh included, from the shooter's (`otherEntityNum`)
-        // muzzle; no muzzle yet means no whizby. The client-hit pair is the
-        // victim's copy of a flesh hit and reads the same alias tables.
+        // sections 6, 7a and 7c. The whizby runs for every surface, from the shooter's
+        // muzzle. The client-hit pair is the victim's copy of a flesh hit.
         EV_BULLET_HIT_SMALL
         | EV_BULLET_HIT_LARGE
         | EV_BULLET_HIT_CLIENT_SMALL
@@ -648,9 +635,8 @@ mod tests {
         assert!(matches!(cues[0].source, Source::Entity { num: 5, pos } if pos == EV_POS));
     }
 
-    /// `CG_FireWeapon` starts the sound at the shooter's world `tag_flash`
-    /// (1.1 0x30038c9d, 1.5 0x3003a2a0), the ridden body's at its
-    /// viewmodel's (0x30038c55), on the ridden entity either way.
+    /// 1.1 0x30038c9d, 1.5 0x3003a2a0; the ridden body's at its viewmodel's
+    /// (0x30038c55), on the ridden entity either way.
     #[test]
     fn fire_starts_at_the_shooters_flash_tag() {
         let cs = vec![];
@@ -1018,7 +1004,6 @@ mod tests {
         assert!(cues.iter().any(|q| q.alias == "whizby"));
     }
 
-    /// A body with no muzzle tag whizzes from its stance point, as
     /// `CG_Tracer` hands `CG_BulletWhizby` `CG_CalcMuzzlePoint`'s result.
     #[test]
     fn whizby_starts_at_a_tagless_bodys_stance_point() {
@@ -1212,10 +1197,8 @@ mod uo_capture_gates {
         e.event & vcod_common::net::event_ids::EV_FOREIGN != 0
     }
 
-    /// The barrage: a `shell_flash` per launch, a `barrage_incoming` per
-    /// warning, an `artillery_explode_<surface>` per shell, and the
-    /// binoculars' sight raising and dropping (160, 161) silent, as their
-    /// weapon file names no `deploySound`.
+    /// The binoculars' sight (160, 161) is silent: their weapon file names no
+    /// `deploySound`.
     #[test]
     fn the_uo_artillery_capture_plays_the_barrage() {
         let a = aliases("uo-arty", uo_only);
@@ -1235,9 +1218,8 @@ mod uo_capture_gates {
         );
     }
 
-    /// A shell on a hull sounds off the struck surface, metal, not a
-    /// vehicle column: the alias table is 23 surfaces a row (uo cgame
-    /// 0x3044bc30), and the tank's shell names no `projExplosionSound`.
+    /// The alias table is 23 surfaces a row (uo cgame 0x3044bc30), with no
+    /// vehicle column.
     #[test]
     fn the_uo_shellveh_capture_explodes_on_the_metal_alias() {
         let a = aliases("uo-shellveh", |e| {
@@ -1246,8 +1228,7 @@ mod uo_capture_gates {
         assert_eq!(a, HashMap::from([("tank_explode_metal".to_string(), 3)]));
     }
 
-    /// The smoke grenade pops on its own `projExplosionSound` alone (type
-    /// 1 has no alias row) and bounces on `grenade_bounce_<surface>`.
+    /// Type 1 has no alias row.
     #[test]
     fn the_uo_smoke_capture_plays_the_pop_and_the_bounces() {
         let a = aliases("uo-smoke", |e| {
@@ -1262,8 +1243,6 @@ mod uo_capture_gates {
         );
     }
 
-    /// The bipod: the mg34's deploy and breakdown aliases, once each past
-    /// the follow's replay of the ring.
     #[test]
     fn the_uo_mg_capture_deploys_and_breaks_down() {
         let a = aliases("uo-mg", uo_only);
@@ -1271,9 +1250,7 @@ mod uo_capture_gates {
         assert_eq!(a["weap_mg34_undeploy"], 1, "{a:?}");
     }
 
-    /// The tank: its main gun fires `panzerIV_fire`, its MGs (whose
-    /// `fireSound` is blank) nothing, the overheat
-    /// `mg_overheat_vehicle`; the jeep's .50 `weap_50cal_box_fire`.
+    /// The MGs' `fireSound` is blank.
     #[test]
     fn the_uo_vehicle_captures_play_the_guns_and_the_overheat() {
         let vehicle = |e: &GameEvent| e.e_type == vcod_common::net::flags::ET_VEHICLE_V22;

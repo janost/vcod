@@ -15,11 +15,9 @@ use vcod_common::net::protocol::CsLayout;
 #[cfg(test)]
 pub use vcod_common::net::protocol::{CS_LOCALIZED_V1, CS_SHADERS_V1};
 
-/// Retail's 640x480 virtual screen, scaled to fit the window and centred,
-/// so a wider window pillarboxes it to 4:3 and a narrower one letterboxes
-/// it. `spread` is how far an edge-anchored element may move past the box
-/// (`Virtual::at`): the pillarbox's width, or 0 with `vc_widescreen 0`
-/// (docs/research/cod11-hud-protocol.md, "vcod: wide windows").
+/// Retail's 640x480 virtual screen, scaled to fit the window and centred. `spread` is how
+/// far an edge-anchored element may move past the box: the pillarbox's width, 0 with
+/// `vc_widescreen 0` (docs/research/cod11-hud-protocol.md, "vcod: wide windows").
 #[derive(Clone, Copy, Debug)]
 pub struct Virtual {
     pub scale: f32,
@@ -484,10 +482,8 @@ fn fade_color(e: &HudElem, now: i32) -> [f32; 4] {
     std::array::from_fn(|i| lerp_over(from[i], to[i], now, start, time))
 }
 
-/// A localized-string configstring as text: its table entry, or the bare
-/// key when the table lacks it, through the `[{command}]` pass
-/// (`hud::bind_keys`, the cgame's "hudelem string"); an empty configstring
-/// reads empty.
+/// A localized-string configstring through the `[{command}]` pass
+/// (`hud::bind_keys`); a key the table lacks shows bare.
 fn localized(
     loc: &Localized,
     bound: &dyn Fn(&str) -> Option<String>,
@@ -632,7 +628,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// [`test_font`] in all six places.
     pub(crate) fn test_fonts() -> UiFonts {
         UiFonts {
             small: test_font(),
@@ -866,8 +861,7 @@ pub(crate) mod tests {
         assert!(run(&[e, e], &cs, 0, (640.0, 480.0)).is_empty());
     }
 
-    /// Server times at the i32 limits wrap as retail's ints do instead of
-    /// overflowing (SEC-100).
+    /// Retail's ints wrap.
     #[test]
     fn timers_and_tweens_wrap_at_the_i32_limits() {
         assert_eq!(timer_ms(4, i32::MAX, i32::MIN), 998);
@@ -993,8 +987,6 @@ pub(crate) mod tests {
         assert_eq!(merge_label("Score: %s", ""), "Score: %s");
     }
 
-    /// The grid on a 21:9 window: scaled by the height, centred, and an
-    /// edge element moved by the pillarbox's width; boxed, none moves.
     #[test]
     fn a_wide_window_centres_the_grid_and_anchors_the_edges() {
         let v = Virtual::new((2520.0, 1080.0));
@@ -1027,7 +1019,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// A span keeps to the third its middle is in.
     #[test]
     fn a_span_anchors_by_its_middle_third() {
         assert_eq!(Anchor::of_span(6.0, 120.0), Anchor::Left);
@@ -1040,9 +1031,6 @@ pub(crate) mod tests {
         assert_eq!(Anchor::of_span(0.0, 640.0), Anchor::Centre);
     }
 
-    /// A full-screen shader (a killcam bar, a fade) covers the window; a
-    /// script's clock at 520 keeps to the right edge, its progress bar to
-    /// the middle.
     #[test]
     fn hud_elems_stretch_full_width_and_keep_to_their_edge() {
         let cs = cs_with(&[(CS_SHADERS_V1 + 1, "black"), (CS_LOCALIZED_V1 + 1, "9")]);

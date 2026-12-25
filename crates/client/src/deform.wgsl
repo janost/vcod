@@ -1,12 +1,5 @@
-// deformVertexes, appended to every module that draws a shader stage
-// (world, shadow cutouts, entities, viewmodel). The module defines the
-// drawn stage's accessors `deform_kind(i)`, `deform_wave(i)` and
-// `deform_ext(i)`: record `i`'s kind, `deform` and `deform_ext`
-// (renderer::StageParams; deform_stage.wgsl over a `stage` uniform,
-// deform_record.wgsl over the drawn record's row), and
-// noise.wgsl rides along. Retail runs a shader's records in script order
-// on the same vertices (CoDMP.exe 0x5149b0), so each reads the position
-// and normal the one before it left.
+// deformVertexes, appended to every module that draws a shader stage. Retail runs a
+// shader's records in script order on the same vertices (CoDMP.exe 0x5149b0).
 
 // renderer::DEFORM_*, retail's deform numbers; a renderer test holds them
 const DEFORM_WAVE: u32 = 1u;
@@ -15,8 +8,8 @@ const DEFORM_FLAP_T: u32 = 3u;
 const DEFORM_NORMAL: u32 = 4u;
 const DEFORM_BULGE: u32 = 6u;
 const DEFORM_MOVE: u32 = 7u;
-// renderer::DEFORM_FORM_SHIFT: a wave's or flap's form rides the kind's
-// upper bits (renderer::deform_form), 0 for sin
+// renderer::DEFORM_FORM_SHIFT: a wave's or flap's form rides the kind's upper
+// bits, 0 for sin
 const DEFORM_FORM_SHIFT: u32 = 8u;
 const FORM_SQUARE: u32 = 1u;
 const FORM_TRIANGLE: u32 = 2u;
@@ -24,9 +17,8 @@ const FORM_SAWTOOTH: u32 = 3u;
 const FORM_INVERSE_SAWTOOTH: u32 = 4u;
 const FORM_NOISE: u32 = 5u;
 
-// Entry `i & 1023` of retail's 1024-entry function tables (tr_init's build,
-// material::build_*_table): the sin table spans 360 degrees over 1023
-// entries, so entry 256 is sin(90.088 deg).
+// Entry `i & 1023` of retail's function tables: the sin table spans 360 degrees
+// over 1023 entries, so entry 256 is sin(90.088 deg).
 fn table_entry(form: u32, idx: i32) -> f32 {
     let i = idx & 1023;
     let f = f32(i);
@@ -60,10 +52,8 @@ fn deform_vertex(pos: vec3<f32>, normal: vec3<f32>, uv: vec2<f32>, dt: f32) -> D
         let d = deform_wave(i);
         let e = deform_ext(i);
         if (k == DEFORM_WAVE || k == DEFORM_FLAP_S || k == DEFORM_FLAP_T) {
-            // wave (0x513570): travelling along +x+y+z, along the normal,
-            // through the form's table at fistp's nearest-even index;
-            // flap (0x5136e0) scales it by the base s or t. A noise form
-            // finds no table (0x5133d0) and holds its base.
+            // wave (0x513570): along the normal, at fistp's nearest-even table index;
+            // flap (0x5136e0) scales it by s or t. Noise (0x5133d0) holds its base.
             let at = i32(round((d.z + e.x * dt + (p.x + p.y + p.z) * d.w) * 1024.0));
             var scale = d.x;
             if (form != FORM_NOISE) {

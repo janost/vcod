@@ -1,28 +1,10 @@
-//! `G_MoverPush`'s candidate trace against the retail capture
-//! `movers/mp_carentan-dm-pushcand.txt` (its header carries the recipe):
-//! `client-probes/probe_pushcand.gsc` runs the slab into one player standing
-//! clear, two stacked on one spot, two overlapping by half a box and one
-//! sunk into the floor. The trace is a full `trap_Trace` that must name the
-//! pusher, so the world or another player met first keeps a player off the
-//! list and the slab passes through him (docs/research/cod11-movers.md 12.5). A spectator joins first, as on retail, which
-//! keeps `StuckInClient` off and the stacked pair stacked. Where the slab
-//! names itself first a pair it cannot place stalls it on every frame,
-//! the last frame of its move included (section 12, "A blocked mover").
-//!
-//! Both allied clients replay the capture's cmds (`ProbeHold::framed`), one
-//! packet a cmd, the two clients' packets in the order their sends' wall
-//! clocks (the `CMDS` lines' `w=`) put them:
-//! where a `setOrigin` drop rests rides the cmd split (movers doc 21), and
-//! which of a stalled pair moves first, while the blocked push leaves the
-//! other out of the tree, rides the packet order.
-//!
-//! The same recipe on 1.5b (`-1.5.txt`) and UO (`-uo.txt`): there the
-//! spectator does not keep `StuckInClient` off, so the stacked and half
-//! pairs are shoved apart before the slab moves (movers doc 12.5). Which way rides retail's `rand()`, so ours draws each
-//! push's jitter from glibc's `rand()` under the seed recovered off the
-//! capture's `RIDE` lines (`Server::pin_stuck_rand`, player-clip doc 13.4).
-//!
-//! Needs `COD_DIR`; without the paks the test returns early.
+//! `G_MoverPush` lists a player only when its trace names the pusher
+//! (`client-probes/probe_pushcand`, cod11-movers.md 12.5). Both clients replay
+//! the capture's cmds, one packet a cmd, in the order of the sends' wall clocks
+//! (`CMDS`' `w=`): which of a stalled pair moves first depends on it. A
+//! spectator joins first, which on 1.1 keeps `StuckInClient` off; on 1.5b and
+//! UO ours draws each push's jitter from the seed recovered off the capture
+//! (`Server::pin_stuck_rand`, player-clip doc 13.4).
 
 use crate::common;
 

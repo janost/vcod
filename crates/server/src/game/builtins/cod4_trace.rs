@@ -32,7 +32,6 @@ const MASK_SIGHT: u32 = 0x280_1803;
 /// stays in [`MASK_BULLET`] without `hitCharacters`, so the bullet traces
 /// meet a corpse either way (cod4-collision.md 3.4.1.7).
 const CONTENTS_CLONE: u32 = 0x400_4000;
-/// `ENTITYNUM_NONE` and `ENTITYNUM_WORLD`.
 const NONE: u32 = 1023;
 const WORLD: u32 = 1022;
 
@@ -56,13 +55,8 @@ pub(crate) fn trace4(
     trace4_with(host, start, end, mins, maxs, pass, mask, bodies)
 }
 
-/// `G_LocationalTrace` (0x80b4020) for a point as the script's bullet
-/// traces run it, with no priority map (0x80c6660): [`trace4`], then the
-/// script models', the grenades' and the helicopters' model collision.
-/// `SV_ClipMoveToEntity` poses a body (`svFlags` 2) and walks its hit boxes
-/// only under a priority map (0x817de86..0x817de8f), so a player meets the
-/// trace as its capsule and eases no controls (cod4-combat.md 3.3). Its pass
-/// record also passes what shares the pass entity's owner.
+/// `G_LocationalTrace` (0x80b4020) for a point as a script's trace runs it, with no priority map: a
+/// player meets it as his capsule, not his hit boxes, and eases no controls (cod4-combat.md 3.3).
 pub(crate) fn locational4(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -86,14 +80,9 @@ pub(crate) fn owner_num(host: &GameHost, n: u32) -> Option<u32> {
     c4.trace_bodies.iter().find(|b| b.entity == n)?.owner
 }
 
-/// [`locational4`] skipping what `pass` skips: `SV_Trace`'s record
-/// (0x817dd03..0x817dd56) or, with `sight`, `SV_TracePassed`'s pass
-/// (0x817d6e5..0x817d70b), which keeps the pass entity's owner out of it.
-/// A model-less script model is a box of no size: `SV_Trace` sweeps it as
-/// `CM_Trace`'s temp box capsule, `SV_TracePassed` through the sight test
-/// ([`vcod_cod4::collision::sight_meets_point`]), which stops it as a hit
-/// at fraction 0 (cod4-collision.md 3.4.1.6). `SV_TracePassed` meets a body
-/// through the same test ([`sight_body`]).
+/// [`locational4`] skipping what `pass` skips; `sight` is `SV_TracePassed`'s pass, which keeps the
+/// pass entity's owner out of it. A model-less script model is a box of no size, which the two
+/// traces meet differently (cod4-collision.md 3.4.1.6).
 fn locational_passing(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -114,9 +103,7 @@ fn locational_passing(
             mask,
             &[],
         )?;
-        // `SV_TracePassed` returns 0 on the world's verdict before it walks
-        // an entity (0x817d139..0x817d140), and nothing after it could
-        // clear the line again.
+        // `SV_TracePassed` returns on the world's verdict before it walks an entity (0x817d139).
         if t.fraction < 1.0 || t.startsolid {
             return Some(t);
         }
@@ -206,13 +193,9 @@ fn locational_passing(
     Some(t)
 }
 
-/// The first body `SV_TracePassed`'s clip (0x817d6ac) stops the point
-/// sweep on, but what `pass` skips. A client's `svFlags` 2 with no priority
-/// map (`bulletTracePassed`, `CanDamage`, 0x80b3f06) or no locational flag
-/// (`sightTracePassed` through `SV_SightTrace` 0x817cf14) sends it to the
-/// temp box arm (0x817d7c4..0x817d7dc), its capsule through the sight kernel
-/// ([`vcod_cod4::collision::sight_meets_capsule`], cod4-collision.md 3.4.1.7).
-/// A clone (svFlags 2) takes the same arm.
+/// The first body `SV_TracePassed`'s clip (0x817d6ac) stops the point sweep on, clones included:
+/// its capsule through the sight kernel ([`vcod_cod4::collision::sight_meets_capsule`],
+/// cod4-collision.md 3.4.1.7).
 fn sight_body(host: &GameHost, start: Vec3, end: Vec3, pass: Pass, mask: u32) -> Option<u32> {
     let clones = clones(host, mask);
     let meets = |b: &&crate::game::cod4::clip::Body4| {
@@ -242,7 +225,6 @@ fn clones(host: &GameHost, mask: u32) -> Vec<crate::game::cod4::clip::Body4> {
     host.bodies.corpses().map(body).collect()
 }
 
-/// [`trace4`] over `bodies`.
 fn trace4_with(
     host: &GameHost,
     start: Vec3,
@@ -296,10 +278,8 @@ struct Query {
 }
 
 impl Query {
-    /// `(start, end, hitCharacters, ignoreEnt)` as all three read them
-    /// (`cod4_lnxded` 0x80c6603..0x80c6655, 0x80bee9b, 0x80c01a1): a false
-    /// `hitCharacters` takes `CONTENTS_BODY` off `mask`, and an
-    /// `ignoreEnt` that is no entity passes `ENTITYNUM_NONE`.
+    /// `(start, end, hitCharacters, ignoreEnt)`: a false `hitCharacters` takes `CONTENTS_BODY` off
+    /// `mask`, and an `ignoreEnt` that is no entity passes `ENTITYNUM_NONE`.
     fn read(a: &[Value], mask: u32) -> Result<Query, ErrorKind> {
         const USAGE: &str = "takes start, end, hitCharacters and ignoreEnt";
         let point = |i: usize| match a.get(i) {
@@ -346,13 +326,9 @@ fn clear(t: &Tr) -> Value {
     Value::Int(i32::from(t.fraction >= 1.0 && !t.startsolid))
 }
 
-/// `bulletTrace(start, end, hitCharacters, ignoreEnt)` (0x80c65fa): an
-/// array of `fraction`, `position` (`start + (end - start) fraction`,
-/// rounded once, 0x80c66a2..0x80c66cf), `entity` (undefined for the world
-/// or nothing, 0x80c66f6), `normal` and `surfacetype`, keyed in that
-/// order. A hit (fraction under 1, 0x80c6743) gives the struck plane and
-/// its surface's name off `surfaceFlags` bits 20..24 (0x80c6806); a miss
-/// gives [`miss_normal`] and `none`.
+/// `bulletTrace(start, end, hitCharacters, ignoreEnt)` (0x80c65fa): the keys go in in retail's
+/// order. `position` is `start + (end - start) fraction` rounded once (0x80c66a2); a miss gives
+/// [`miss_normal`] and `none`.
 fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     let q = Query::read(a, MASK_BULLET)?;
     let t = q.locational(host, cx);
@@ -485,9 +461,6 @@ mod tests {
         assert_eq!(t.fraction, 1.0);
     }
 
-    /// `bulletTrace`'s array, keyed as 0x80c65fa adds them: a miss reads
-    /// the segment's direction and `none`, a hit the struck plane and a
-    /// named surface; the world's entity reads undefined either way.
     #[test]
     fn bullet_trace_fills_its_array_for_a_miss_and_a_hit() {
         let Some(mut rt) = level() else {
@@ -550,15 +523,12 @@ mod tests {
     /// The bullet take's probe, `maps/mp/gametypes/war.gsc` under it.
     static PROBE: vcod_common::manifest::ManifestPath =
         vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/bullet_trace");
-    /// The pass probe (cod4-collision.md 3.4.1.2).
     static PASS_PROBE: vcod_common::manifest::ManifestPath =
         vcod_common::manifest_const!("/../cod4/tests/fixtures/gsc/bullet_trace_pass");
 
     use crate::game::cod4::level::probe_level;
 
-    /// The pass probe's rows as retail 1.7 logged them (cod4-collision.md
-    /// 3.4.1.2): a script model is passed as the pass entity alone, never
-    /// by its script `owner` or the entity it is linked to.
+    /// cod4-collision.md 3.4.1.2.
     #[test]
     fn bullet_trace_passes_a_script_model_as_retail() {
         const RETAIL: &str = "PROBE pass none 1 0.758677
@@ -586,12 +556,7 @@ PROBE pass done";
         assert_eq!(ours.join("\n"), RETAIL);
     }
 
-    /// The owner pass take (cod4-collision.md 3.4.1.3): two C4s, then two
-    /// claymores, that one player threw. `bulletTrace` passes a C4 passing
-    /// the other C4, which shares its owner, or the thrower, and meets it
-    /// passing another player; `bulletTracePassed` meets it passing the
-    /// other C4; the thrower is met passing his C4; no trace meets a
-    /// claymore.
+    /// cod4-collision.md 3.4.1.3: two C4s, then two claymores, that one player threw.
     #[test]
     fn a_trace_passes_what_shares_the_pass_entitys_owner_as_retail() {
         const TAKE: &str =
@@ -736,11 +701,8 @@ PROBE pass done";
         );
     }
 
-    /// Retail's 400 `bulletTrace` calls on mp_crash (cod4-collision.md
-    /// 3.4.1): each array's fraction, position and normal to the bit and its
-    /// surface type, two of them on a script model's collision (3.4.1.1).
-    /// glam's `lerp` parted from retail's position on 218,
-    /// `normalize_or_zero` from its miss normal on 77 of the 107 misses.
+    /// 400 calls on mp_crash (cod4-collision.md 3.4.1), two of them on a script model's collision
+    /// (3.4.1.1).
     #[test]
     fn bullet_trace_returns_retails_position_and_normal() {
         const TAKE: &str =
@@ -831,11 +793,8 @@ PROBE pass done";
         );
     }
 
-    /// One row of a body take (cod4-collision.md 3.4.1.7), the line `s` to
-    /// `e` off `o`, against the take's words for `name`: `bulletTracePassed`
-    /// and `sightTracePassed` with `hitCharacters` 1, `bulletTrace`'s
-    /// fraction (within `tolerance`), then `bulletTracePassed` with 0. What
-    /// parts, if anything.
+    /// One row of a body take (cod4-collision.md 3.4.1.7), the line `s` to `e` off `o`, against the
+    /// take's words for `name`. What parts, if anything.
     fn body_row(
         host: &mut GameHost,
         cx: &mut Cx,
@@ -873,11 +832,7 @@ PROBE pass done";
             .then(|| format!("{name}: {passed} {sight} {fraction} {off}"))
     }
 
-    /// The passed-trace body take (cod4-collision.md 3.4.1.7): a standing
-    /// test client on retail mp_crash and lines by its capsule. Both passed
-    /// traces meet it through the sight kernel, blocked along any line aimed
-    /// at it that ends within its box grown by 1; `bulletTrace` meets it
-    /// through the trace kernel, only where the line reaches it.
+    /// cod4-collision.md 3.4.1.7: a standing test client on retail mp_crash.
     #[test]
     fn passed_traces_meet_a_body_as_retail() {
         const GSC: &str = include_str!(
@@ -911,12 +866,8 @@ PROBE pass done";
         });
     }
 
-    /// The poses take (cod4-collision.md 3.4.1.7): the test client standing,
-    /// crouched and prone, each its box as the take's `box` lines give it,
-    /// met as the standing one is; dead, met by nothing; and its clone
-    /// (contents 0x4004000), which `bulletTracePassed` meets through the
-    /// sight kernel with or without `hitCharacters`, `bulletTrace` as a
-    /// capsule and `sightTracePassed` not at all.
+    /// cod4-collision.md 3.4.1.7: the test client crouched, prone and dead, and its clone (contents
+    /// 0x4004000).
     #[test]
     fn passed_traces_meet_posed_bodies_and_clones_as_retail() {
         const GSC: &str = include_str!(

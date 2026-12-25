@@ -32,8 +32,8 @@ use vcod_common::net::flags::{EF_FIRING, EF_TALK};
 // friendlies").
 use vcod_common::net::flags::{EF_FRIEND_PING, EF_PING};
 
-/// A player entity's `eFlags` and `pos.trDuration`, transcribed from the
-/// retail two-probe capture rather than derived.
+/// A player entity's `eFlags` and `pos.trDuration`, off the retail two-probe
+/// capture.
 const PLAYER_EFLAGS: i32 = 16;
 const PLAYER_TR_DURATION: i32 = 50;
 
@@ -41,11 +41,9 @@ const PLAYER_TR_DURATION: i32 = 50;
 /// think runs the client up to it (0x42a48).
 const SPAWN_THINK_MS: f32 = 100.0;
 
-/// What `linkTo` left on a client: the parent it follows, the gap it stood
-/// at when it linked and the velocity it had then. `Server` re-applies all
-/// three every tick, which is `G_RunClient`'s own re-anchor; retail's
-/// velocity holds its pre-link value under the link (object-model doc,
-/// 23.2).
+/// What `linkTo` left on a client: the parent, the gap to it and the velocity
+/// at the link, which retail holds under it (object-model doc 23.2). `Server`
+/// applies all three every tick.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Link {
     pub parent: vcod_gsc::EntId,
@@ -70,10 +68,8 @@ fn seat_conditions(seat: Option<Seat>) -> (Option<String>, Option<String>, Optio
         5 => "flak88",
         _ => "jeep",
     };
-    // Slot 4 takes `vehMotion` as it stands, and its value table opens on
-    // `** UNUSED **` (game.mp.uo .data 0xa92a0): a first boarding's cmds
-    // before the end frame sets the motion match no `vehicle_motion`
-    // clause (coduo-vehicles.md 11.4).
+    // Slot 4's value table opens on `** UNUSED **`: a first boarding's cmds before the end
+    // frame sets the motion match no `vehicle_motion` clause (coduo-vehicles.md 11.4).
     let motion = match s.motion {
         1 => Some("idle"),
         2 => Some("forward"),
@@ -87,10 +83,9 @@ fn seat_conditions(seat: Option<Seat>) -> (Option<String>, Option<String>, Optio
     )
 }
 
-/// A seated rider's playerstate half: the vehicle's number
-/// (`viewlocked_entNum`), `vehPos`, `vehType`, `vehMotion`, the hull's
-/// angles pmove clamps the view about, and the hull-view bit (UO
-/// `eFlags` 0x200000).
+/// A seated rider's playerstate half: `viewlocked_entNum`, `vehPos`, `vehType`,
+/// `vehMotion`, the hull's angles pmove clamps the view about, and the
+/// hull-view bit (UO `eFlags` 0x200000).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seat {
     pub vehicle: u32,
@@ -149,12 +144,8 @@ const NO_CURSOR_HINT_STRING: i32 = 0xff;
 const NO_TEAMMATE: i32 = 63;
 
 /// `ANGLE2SHORT(spawn_angle) - cmd.angles`, RTCW's `SetClientViewAngle`
-/// (docs/protocol-1.1.md, "View angles"). `cmd_angles` is the
-/// client's last-known angles at the moment of this spawn. Only a fresh
-/// connect's are zero; a client spawned by the script has been sending cmds
-/// since it entered the world, and without the subtraction its spawn would
-/// force-turn the view to the spawn yaw plus whatever it was already
-/// looking at.
+/// (protocol-1.1.md, "View angles"). `cmd_angles` are the client's last ones:
+/// only a fresh connect's are zero.
 fn spawn_delta_angles(yaw_deg: f32, cmd_angles: [i32; 3]) -> [i32; 3] {
     [
         -cmd_angles[0],
@@ -189,11 +180,8 @@ pub struct EndFrame {
     pub client_num: i32,
 }
 
-/// What [`ClientSim::vehicle_overlap`] found: a body inside a vehicle's
-/// hull, whether the vehicle sits out the cmd's pmove, the run-over a
-/// moving one dealt, and whether the body lies prone, which takes
-/// `VEH_PlayerDamage`'s 10 points every cmd (coduo-vehicles.md 11.6), all
-/// at `at`, the body's origin ahead of the pmove.
+/// What [`ClientSim::vehicle_overlap`] found of a body inside a vehicle's hull
+/// (coduo-vehicles.md 11.6), all at `at`, the body's origin ahead of the pmove.
 #[derive(Clone, Copy, Debug)]
 pub struct VehicleOverlap {
     pub entity: u32,
@@ -210,9 +198,8 @@ pub type TurretLegs = (
     Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
 );
 
-/// Events a player's body never carries: the -1 terminated list the event
-/// copy skips (1.1d and 1.5b `iSingleClientEvents`, UO's in its own
-/// numbering), which the cgame plays only for the client they belong to
+/// The events the event copy skips, played only for the client they belong to:
+/// 1.1d's and 1.5b's `iSingleClientEvents`, UO's in its own numbering
 /// (cod11-events-and-fx.md 2.1).
 const PS_ONLY_EVENTS: [i32; 6] = [
     EV_STANCE_FORCE_STAND,
@@ -267,16 +254,12 @@ pub struct ClientSim {
     /// by both `step` and the connected client itself.
     /// docs/protocol-1.1.md, "View angles".
     delta_angles: [i32; 3],
-    /// `ps.viewangles`, the sum of the two above, kept because the wire
-    /// carries it for a player and nothing else in the sim stores the roll.
-    /// Frozen for a dead or intermission client, both of which return before
-    /// the view update the way retail's own `PM_UpdateViewAngles` is skipped.
+    /// `ps.viewangles`: the sum of the two above with the roll. A dead or
+    /// intermission client's holds, since both return before
+    /// `PM_UpdateViewAngles`.
     view_angles: [f32; 3],
     /// `serverTime` the running eye-height lerp started at, cleared when it
-    /// settles. Retail stamps it and the client runs the lerp from it, so a
-    /// zero here makes the client's prediction snap to the target and then be
-    /// dragged back once a snapshot. Invisible to a settled capture, which is
-    /// why the motion gate cannot pin it (docs/protocol-1.1.md, "The
+    /// settles. The client runs the lerp from it (protocol-1.1.md, "The
     /// view-height lerp").
     view_lerp_start: Option<i32>,
     /// The animation channels, driven by `update_anims` after each frame's
@@ -285,10 +268,8 @@ pub struct ClientSim {
     /// Whether the sim was off the ground last frame, so `update_anims` can
     /// raise `jump` and `land` on the edges rather than every frame.
     was_airborne: bool,
-    /// The animscript's `strafing` condition, which is state rather than a
-    /// reading of this frame's cmd: retail updates it only when the cmd asks
-    /// for movement and leaves it alone when both axes are zero
-    /// (`game.mp.i386.so` 0x32504).
+    /// The animscript's `strafing` condition: only a cmd that asks for movement
+    /// changes it (`game.mp.i386.so` 0x32504).
     strafing: Option<vcod_common::animscript::Side>,
     /// The movetype `update_anims` last selected by: pmove's write of the
     /// record's `movetype` condition, which the end frame's angle updater
@@ -307,12 +288,9 @@ pub struct ClientSim {
     /// A 1.5 or UO gunner's turret rows and leaves as the anim info carries
     /// them from frame to frame (cod11-turrets.md 13.9).
     gunner_tree: vcod_common::turretpose::GunnerTree,
-    /// The takeoff anim a move raised since the last `update_anims`, and the
-    /// hold-clock time its timer was set on: the cmd's serverTime, or its
-    /// start when the move's `PM_DropTimers` ran it down
-    /// ([`pmove::Takeoff`]), and the `movetype` the last pmove's
-    /// `PM_Footsteps` left, which every arm that raises one runs ahead of.
-    /// A tick that ran several moves keeps the last.
+    /// The last takeoff a move raised since `update_anims`, the hold-clock time
+    /// its timer was set on ([`pmove::Takeoff`]) and the `movetype` the last
+    /// pmove's `PM_Footsteps` left.
     jumped: Option<(pmove::Takeoff, i32, vcod_common::animscript::Movetype)>,
     /// What each cmd since the last `update_anims` did to the torso outside
     /// the weapon events, with the cmd's serverTime: a prone flip's clear
@@ -332,19 +310,16 @@ pub struct ClientSim {
     pub max_health: i32,
     /// Killed and not yet respawned: no entity, no feedback, no anims.
     pub dead: bool,
-    /// `ps.pm_type > 5` as the last end frame wrote it off `dead`
-    /// (`ClientEndFrame` 0x41079): the wire's `PM_DEAD` and what the cmds
-    /// read, so the cmds a death lands ahead of still run the live move
-    /// (`docs/research/cod11-combat.md` 9.2).
+    /// `ps.pm_type > 5` as the last end frame wrote it (`ClientEndFrame`
+    /// 0x41079): the cmds a death lands ahead of still run the live move
+    /// (cod11-combat.md 9.2).
     pm_dead: bool,
     /// `player_die`'s 30-unit `r.maxs[2]`, which holds until the next cmd's
     /// think copies `pm.maxs` over it ([`ClientSim::box_height`]).
     died_box: bool,
-    /// The script's `sessionstate` as the frame's end frame found it;
-    /// `None` with no script client behind the sim, where `dead` stands
-    /// in. `ClientEndFrame` keys its arms on the session, not the health,
-    /// so a `suicide()` that leaves `playing` keeps `pm_type` 0 and stays
-    /// on the wire (docs/research/cod11-combat.md 5.1.2).
+    /// The script's `sessionstate` at the frame's end frame, which keys its
+    /// arms on it and not on the health (cod11-combat.md 5.1.2). `None` with no
+    /// script client, where `dead` stands in.
     pub session: Option<crate::follow::SessionState>,
     /// The last move ran the dead arm, whose `PM_CheckDuck` targets
     /// `deadViewHeight`.
@@ -378,10 +353,9 @@ pub struct ClientSim {
     /// The last link was a `setOrigin`'s or `TeleportPlayer`'s, at the
     /// unsnapped `ps.origin`; the next cmd's link clears it.
     linked_unsnapped: bool,
-    /// Out of a seat since this client's last `G_RunClient` or end frame:
-    /// `pm_type` stays 1 (7 dead) until one of them writes it again, so the
-    /// cmds left in an exit's frame run linked and move nothing
-    /// (docs/research/coduo-vehicles.md 11.2).
+    /// Out of a seat since the last `G_RunClient` or end frame: `pm_type` stays
+    /// 1 (7 dead), so the cmds left in an exit's frame move nothing
+    /// (coduo-vehicles.md 11.2).
     unseated: bool,
     /// `ps.serverCursorHint`, written every frame by the end-of-frame pass
     /// (`ScriptRuntime::cursor_hint_pass`).
@@ -397,10 +371,9 @@ pub struct ClientSim {
     pub head_icon_team: i32,
     damage: DamageAccum,
     feedback: DamageFeedback,
-    /// The last hit another client dealt this life: his slot, the
-    /// `sv_time` it landed and the damage direction (from him toward this
-    /// body; zero when it carried none). Read by the bots
-    /// (`bots::Hurt`), never sent.
+    /// The last hit another client dealt this life: his slot, the `sv_time` and
+    /// the direction from him to this body (zero without one). Read by the bots
+    /// (`bots::Hurt`).
     pub last_hit: Option<(usize, i32, [f32; 3])>,
     /// `ps.stats[1]`, the yaw toward the killer (combat doc, 5.1, item 11).
     dead_yaw: i32,
@@ -427,10 +400,9 @@ pub struct ClientSim {
     /// `EF_TELEPORT_BIT`'s current state, flipped by every spawn of any
     /// mode (docs/research/cod11-map-cycle.md, 8.2).
     teleport_bit: bool,
-    /// `ps.stats[5]`, the spawn counter retail's `ClientSpawn` carries across
-    /// its own memset (docs/protocol-1.1.md, "Block 1"). A byte on the wire,
-    /// so it wraps; every spawn of either mode bumps it, which puts the lone
-    /// spectator's capture at 1.
+    /// `ps.stats[5]`, the spawn counter `ClientSpawn` carries across its memset
+    /// (protocol-1.1.md, "Block 1"). A byte on the wire; every spawn of any
+    /// mode bumps it.
     spawn_count: u8,
     /// `ps.viewlocked` (0 free, 1 on a turret, 2 on a frame the turret
     /// fired), `ps.viewlocked_entNum` (the turret; 0 after a spawn,
@@ -502,10 +474,9 @@ pub struct ClientSim {
     /// clips the spawn set advance in that frame's anim update, a frame ahead
     /// of 1.1's and 1.5's (cod11-turrets.md 13.7). The next end frame takes it.
     pub dobj_ahead: bool,
-    /// `aimSpreadScale / 255` as the last `ClientEndFrame` stored it
-    /// (1.1d `client+0x2240` 0x410f1, UO `client+0x4698`): what a shot's
-    /// cone reads, so a hip shot's own `hipSpreadFireAdd` widens only the
-    /// next one (combat doc 2.1).
+    /// `aimSpreadScale / 255` as the last `ClientEndFrame` stored it (1.1d
+    /// 0x410f1): what a shot's cone reads, so a hip shot's `hipSpreadFireAdd`
+    /// widens only the next one (combat doc 2.1).
     pub spread_frac: f32,
     /// 1.5's and UO's `ci+0x4a4` / `ci+0x4c0`: until when a crouch or
     /// prone change stretches every blend (`animclock::update_body`).
@@ -589,17 +560,13 @@ pub struct AnimInputs<'a> {
     pub weapon: &'a str,
     pub weapon_class: &'a str,
     /// The weapon and class the continuous selection reads, where not
-    /// `weapon`'s: 1.5's and UO's `PM_Footsteps` selects before `PM_Weapon`'s
-    /// pickup moves the conditions to a new weapon, so by the one the cmd
-    /// started with (cod11-movers.md 15.8.2).
+    /// `weapon`'s: 1.5's and UO's `PM_Footsteps` selects before `PM_Weapon`
+    /// picks up a new weapon (cod11-movers.md 15.8.2).
     pub selects_by: Option<(&'a str, &'a str)>,
 }
 
-/// The `weapons` condition's name: weapon 0 (no name) is `none`, which
-/// the file's `weapons none` clauses select. VERIFIED, live (1.1d,
-/// 1.5b, UO 1.51b): an unarmed prone body plays `pb_prone_aim_pistol`
-/// and an unarmed crouch `pb_crouch_alert_unarmed`
-/// (player-model-anim-system.md, "Unarmed").
+/// The `weapons` condition's name: weapon 0 is `none`, which the file's
+/// `weapons none` clauses select (player-model-anim-system.md, "Unarmed").
 fn condition_weapon(weapon: &str) -> String {
     if weapon.is_empty() {
         "none".to_string()
@@ -608,10 +575,8 @@ fn condition_weapon(weapon: &str) -> String {
     }
 }
 
-/// The `EVENTS` block a weapon event raises, or `None` for one the script has
-/// nothing for. Retail's `PM_Weapon` raises `BG_AnimScriptEvent` where it
-/// enters the state (docs/research/cod11-combat.md, sections 1.5, 1.7, 1.8
-/// and 1.10); the block's clauses are what pick the anim.
+/// The `EVENTS` block a weapon event raises, `None` for one the script has
+/// nothing for (`BG_AnimScriptEvent`; cod11-combat.md 1.5, 1.7, 1.8, 1.10).
 fn weapon_anim_event(event: i32) -> Option<&'static str> {
     use vcod_common::net::event_ids::{EV_UO_BREAKDOWN_WEAPON, EV_UO_DEPLOY_WEAPON};
     use vcod_common::pmove::weapon::{
@@ -652,16 +617,13 @@ enum TorsoCmd {
 }
 
 /// Horizontal speed below which the animscript sees an idle player, whatever
-/// the input. A player pressed into geometry keeps a few units a second and
-/// retail's capture animates it standing; the value sits between that
-/// capture's 8 u/s blocked run and its 13 u/s prone crawl
-/// (`crates/server/tests/playerstate_motion_ab.rs`).
+/// the input: between the capture's 8 u/s run into geometry, which stands, and
+/// its 13 u/s prone crawl.
 pub const ANIM_IDLE_SPEED: f32 = 10.0;
 
-/// Horizontal speed at or under which a crouched or prone body with no move
-/// key held reselects its idle over the move clip (`PM_Footsteps` 0x3282a,
-/// rodata 0x70c48; player-model-anim-system.md, "How retail picks the
-/// movetype").
+/// Horizontal speed at or under which a crouched or prone body with no move key
+/// held reselects its idle (`PM_Footsteps` 0x3282a;
+/// player-model-anim-system.md, "How retail picks the movetype").
 pub const ANIM_STOP_SPEED: f32 = 120.0;
 
 impl ClientSim {
@@ -670,11 +632,9 @@ impl ClientSim {
         self.pm_type == PmType::Normal && !self.dead
     }
 
-    /// A client entering the world: the spectator fly
-    /// ([`pmove::spectator_move`]), angles straight off the latest cmd.
-    /// `cmd_angles` are the angles of the usercmd that brought the client in
-    /// (`SV_ClientEnterWorld`'s `cmds[0]`, zero when there is none), so
-    /// the view it already had survives entry instead of snapping.
+    /// A client entering the world as a flying spectator. `cmd_angles` are
+    /// those of the cmd that brought it in (`SV_ClientEnterWorld`'s `cmds[0]`,
+    /// else zero), so its view survives the entry.
     pub fn spectator(origin: [f32; 3], yaw_deg: f32, cmd_angles: [i32; 3]) -> Self {
         let view = view_angles(cmd_angles, spawn_delta_angles(yaw_deg, cmd_angles));
         let mut ps = pmove::PlayerState::spawn(Vec3::from(origin), yaw_deg);
@@ -740,9 +700,8 @@ impl ClientSim {
             last_hit: None,
             dead_yaw: 0,
             pain_after_ms: 0,
-            // Clear, the way `ClientConnect`'s memset leaves `ps.eFlags`:
-            // the connect's own `spawnSpectator` is the flip that puts the
-            // first spectator frame at 24 and the life after it back at 16.
+            // Clear, as `ClientConnect`'s memset leaves it: the connect's own
+            // `spawnSpectator` flips it.
             teleport_bit: false,
             // The constructor is the connect, before any spawn: the script's
             // own `spawnSpectator` is what takes it to the capture's 1.
@@ -785,11 +744,9 @@ impl ClientSim {
         }
     }
 
-    /// The mode change `spawnPlayer()` makes: the same sim, restarted at the
-    /// spawn point the script chose. `cmd_angles` is the client's last-known
-    /// cmd angles going into the spawn: a spectator can have turned freely
-    /// before answering the weapon menu, unlike a fresh connect, so the
-    /// caller must supply the real value rather than assume zero.
+    /// `spawnPlayer()`: the same sim, restarted at the spawn point the script
+    /// chose. `cmd_angles` are the client's last ones: a spectator can have
+    /// turned before he answered the menu.
     pub fn become_player(&mut self, origin: [f32; 3], yaw_deg: f32, cmd_angles: [i32; 3]) {
         self.respawn(PmType::Normal, origin, yaw_deg, cmd_angles);
         self.spawn_think(None);
@@ -801,20 +758,15 @@ impl ClientSim {
     pub fn become_spectator(&mut self, origin: [f32; 3], yaw_deg: f32, cmd_angles: [i32; 3]) {
         self.respawn(PmType::Spectator, origin, yaw_deg, cmd_angles);
         self.spawn_think(None);
-        // As the intermission camera below: the spectator arm copies no
-        // health either, so a player parked as a spectator after a death
-        // reads 0 where its entity still holds 100 (the retail round-restart
-        // target reads `pm_type=4 health=0` on every such frame).
+        // The spectator arm copies no health: a spectator reads 0 where its
+        // entity still holds 100.
         self.health = 0;
         self.max_health = 0;
     }
 
-    /// `ClientEndFrame`'s spawn arm (0x40f82): a playing or dead client whose
-    /// playerstate is still a follow's copy is spawned at the copy's feet and
-    /// yaw. The copy's `eFlags` are what the spawn flips the teleport bit of,
-    /// and a dead one's own end frame takes the dead arm, so it is a dead
-    /// player with no contents (the stock killcam's return to `dead`), whose
-    /// eye the spawn's own think starts dropping in `world`.
+    /// `ClientEndFrame`'s spawn arm (0x40f82): a client whose playerstate is still a follow's copy
+    /// is spawned at the copy's feet and yaw. The spawn flips the copy's teleport bit; a dead one
+    /// has no contents, and its eye starts to drop in the spawn's think.
     pub fn spawn_from_copy(
         &mut self,
         copied: &crate::follow::Copied,
@@ -839,10 +791,8 @@ impl ClientSim {
         self.teleport_bit
     }
 
-    /// The third mode, through the same `self spawn(origin, angles)`:
-    /// `spawnIntermission()` parks the client at the map's intermission
-    /// point for the level's last ten seconds (map-cycle doc, section 6).
-    /// `now_ms` is the spawn's frame.
+    /// `spawnIntermission()` parks the client at the map's intermission point
+    /// (map-cycle doc 6). `now_ms` is the spawn's frame.
     pub fn become_intermission(
         &mut self,
         origin: [f32; 3],
@@ -853,19 +803,15 @@ impl ClientSim {
         self.respawn(PmType::Intermission, origin, yaw_deg, cmd_angles);
         self.frozen_command_time = Some(now_ms.wrapping_sub(SPAWN_THINK_MS as i32));
         self.spawn_think(None);
-        // `ClientSpawn` zeroes the whole `gclient_t` and `ClientEndFrame`'s
-        // intermission arm never copies `ent->health` back into the
-        // playerstate, so the capture's `pm_type=5` traces read health 0
-        // where the same client read 100 a frame earlier. `Server`'s vitals
-        // mirror leaves an intermission sim alone for the same reason.
+        // `ClientSpawn` zeroes the `gclient_t`, and the intermission arm never copies the
+        // health back. `Server`'s vitals mirror leaves such a sim alone.
         self.health = 0;
         self.max_health = 0;
     }
 
-    /// Whether the sim is something the other clients are sent an entity
-    /// for. Retail links neither spectator nor intermission client and sets
-    /// `SVF_NOCLIENT` on a dead one every frame (combat doc, 5.4;
-    /// map-cycle doc, 6.2).
+    /// Whether the other clients are sent an entity for it: retail links no
+    /// spectator and no intermission client, and a dead one is `SVF_NOCLIENT`
+    /// (combat doc 5.4; map-cycle doc 6.2).
     pub fn linked(&self) -> bool {
         self.pm_type == PmType::Normal && !self.hidden()
     }
@@ -890,11 +836,9 @@ impl ClientSim {
         }
     }
 
-    /// The height of `r.maxs`, which the touch pass and `isTouching` read:
-    /// `player_die` writes 30 (1.1d 0x49d6d, 1.5b 0x470d5, UO 0x4fd0b) until
-    /// the next cmd's think, a dead think copies `PM_CheckDuck`'s dead arm,
-    /// `ps.maxs`, the standing 70 (1.1d 0x317f6, 1.5b 0x2352c, UO 0x2807e),
-    /// and a live one the stance box (cod11-gsc-object-model.md 22.3).
+    /// The height of `r.maxs`, which the touch pass and `isTouching` read: 30
+    /// from `player_die` to the next cmd's think, the standing 70 after a dead
+    /// think, a live one's stance box (cod11-gsc-object-model.md 22.3).
     pub fn box_height(&self) -> f32 {
         if self.died_box {
             crate::game::host::PLAYER_DIE_HEIGHT
@@ -905,11 +849,9 @@ impl ClientSim {
         }
     }
 
-    /// `ps.groundEntityNum != ENTITYNUM_NONE`, which is what
-    /// `PlayerCmd_isOnGround` answers off. The linked arm writes
-    /// `ENTITYNUM_NONE`, so `isOnGround` is false under a link from the first
-    /// frame whose cmds ran linked (docs/research/cod11-gsc-object-model.md,
-    /// 23.2 and 23.5).
+    /// `ps.groundEntityNum != ENTITYNUM_NONE`, what `isOnGround` answers. False
+    /// under a link from the first frame whose cmds ran linked
+    /// (cod11-gsc-object-model.md 23.2, 23.5).
     pub fn on_ground(&self) -> bool {
         self.ps.on_ground
     }
@@ -952,29 +894,19 @@ impl ClientSim {
             _ => old.max_speed as f32,
         };
         ps.gravity = old.gravity as f32;
-        // `ClientSpawn`'s memset leaves `groundEntityNum` 0, not 0x3ff, and
-        // `PM_CheckDuck` runs ahead of the ground trace (1.5 0x28814,
-        // 0x28819): the think's first step takes 1.5's prone press, which
-        // it drops for a body in the air (0x237d6). 1.1's think has no keys.
+        // The memset leaves `groundEntityNum` 0, not 0x3ff, and `PM_CheckDuck` runs ahead
+        // of the ground trace: the think's first step takes 1.5's prone press (0x237d6).
         ps.on_ground = rules.v15();
-        // What the memset clears, and the connect's values say so: the aim
-        // block's state, the anims a respawned player does not resume, the
-        // damage fields (combat doc 8.4) and the dead yaw, `G_EntUnlink`'s
-        // link (object-model doc 23.2), the seat's `vehType` and `vehMotion`
-        // (coduo-vehicles.md 11.7), the cursor hint, which only a playing
-        // client's end frame writes again, `viewlocked_entNum` 0 (turrets
-        // doc 12.7), the compass, the empty ring at sequence 0 (combat doc
-        // 9.2), the follow, to which the spawn writes -1 after (0x4282c),
-        // and the turret rows, whose DObj a spawn's `G_DObjUpdate` rebuilds.
+        // Every other field is cleared by the memset (combat doc 8.4 and 9.2,
+        // object-model doc 23.2, turrets doc 12.7, coduo-vehicles.md 11.7).
         *self = ClientSim {
             ps,
             pm_type: mode,
             // `SetClientViewAngle`'s view for the think's aim block.
             spawn_view: [0.0, yaw_deg, 0.0],
             spawn_count: old.spawn_count.wrapping_add(1),
-            // Every spawn consumes a flip, a spectator's and the intermission
-            // camera's included: retail's capture reads 16 on a respawn's
-            // spectator frame and 24 on the next one (map-cycle doc, 8.2).
+            // Every spawn flips it, a spectator's and the intermission camera's
+            // included (map-cycle doc 8.2).
             teleport_bit: !old.teleport_bit,
             respawned: true,
             // `G_SetClientContents`, then the spawn's link below.
@@ -1011,8 +943,7 @@ impl ClientSim {
             dobj_ahead: old.dobj_ahead,
             ring_before_pain: old.ring_before_pain,
             end_frame_entity: old.end_frame_entity,
-            // Kept as they always were; whether the memset takes them is
-            // unmeasured (QUAL-044).
+            // Whether the memset takes these is not measured.
             view_lerp_start: old.view_lerp_start,
             movetype: old.movetype,
             footsteps_movetype: old.footsteps_movetype,
@@ -1029,12 +960,9 @@ impl ClientSim {
         self.relink();
     }
 
-    /// `ClientSpawn`'s closing `ClientThink_real` (0x42a82): a cmd with no
-    /// buttons 100 ms past the `commandTime` the spawn set (0x42a6f), which
-    /// the caller moves up to the frame's clock. The intermission arm runs no
-    /// pmove and a dead one keeps the flag, so only a live or spectating spawn
-    /// loses `PMF_RESPAWNED` here; a dead one's eye drops those 100 ms. The
-    /// live arm's 100 ms of pmove is [`Self::spawn_move`].
+    /// `ClientSpawn`'s closing `ClientThink_real` (0x42a82), 100 ms on. The intermission
+    /// arm runs no pmove and a dead one keeps the flag, so only a live or spectating spawn
+    /// loses `PMF_RESPAWNED`. The live arm's pmove is [`Self::spawn_move`].
     fn spawn_think(&mut self, world: Option<MoveWorld<'_>>) {
         // The spawn's own `ClientEndFrame` (0x42a75) ahead of the think: its
         // playing and dead arm gives the client its own view at once.
@@ -1055,17 +983,9 @@ impl ClientSim {
         }
     }
 
-    /// United Offensive's `ClientThink_real` ahead of `Pmove` (game.mp.uo
-    /// 0x415e4..0x419c3, coduo-vehicles.md 11.6): a client on foot whose box
-    /// starts inside a vehicle (`eType` 12) gets out of it. The vehicle is
-    /// unlinked for this cmd's pmove while the client is slower than 1 or
-    /// moves away from it (the flat dot of the two directions past 0.8);
-    /// one slower than 1 and not prone is also pushed off it, by a moving
-    /// vehicle's `VEH_PlayerCollision` (its run-over damage and sound are
-    /// the caller's, [`VehicleOverlap::struck`]) or at 200 along the flat
-    /// direction from a resting one's origin, with a 200 ms damage timer.
-    /// `vehicle` gives a vehicle entity's `r.currentOrigin` and world
-    /// velocity.
+    /// UO's `ClientThink_real` ahead of `Pmove` (0x415e4..0x419c3, coduo-vehicles.md 11.6): a
+    /// client on foot whose box starts inside a vehicle gets out of it. `vehicle` gives a
+    /// vehicle's `r.currentOrigin` and velocity; a strike's damage and sound are the caller's.
     pub fn vehicle_overlap(
         &mut self,
         world: MoveWorld<'_>,
@@ -1138,12 +1058,9 @@ impl ClientSim {
         Some(out)
     }
 
-    /// The live and spectating arms of the spawn's own think, which
-    /// `spawn_think` leaves to a caller with a world: 100 ms of pmove up to
-    /// `now_ms` on [`Self::spawn_cmd`]. It is what puts the standing idle on
-    /// a player's spawn frame (combat doc, 9.2). The client's own angles stay
-    /// what `set_view_angle` rebases on. Returns what the move touched, for
-    /// the think's `ClientImpacts`.
+    /// The live and spectating arms of the spawn's think: 100 ms of pmove up to `now_ms` on
+    /// [`Self::spawn_cmd`], which puts the standing idle on the spawn frame (combat doc
+    /// 9.2). Returns what it touched, for `ClientImpacts`.
     pub fn spawn_move(&mut self, world: MoveWorld<'_>, cmd: &UserCmd) -> Vec<u32> {
         if self.pm_type == PmType::Intermission || self.pm_dead {
             return Vec::new();
@@ -1174,22 +1091,16 @@ impl ClientSim {
         world: Option<MoveWorld<'_>>,
     ) -> (UserCmd, Vec<u32>) {
         let think = self.spawn_cmd(last, now_ms);
-        // The think's aim block runs ahead of its `Pmove`, on the spawn's
-        // own view and the memset's weapon 0, so the sway's last view is
-        // the spawn's yaw when the loadout's first cmd turns off it (combat
-        // doc 15.3, "The spawn's view").
+        // The think's aim block runs ahead of its `Pmove`, on the spawn's own
+        // view and weapon 0 (combat doc 15.3, "The spawn's view").
         self.aim_on(self.spawn_view, SPAWN_THINK_MS as i32, now_ms, &[]);
         let touched = world.map_or_else(Vec::new, |w| self.spawn_move(w, &think));
         (think, touched)
     }
 
-    /// The cmd the spawn's think runs, stamped `now_ms`. 1.1's is zeroed,
-    /// with angles the negated `delta_angles` (`ClientSpawn` 0x42a2f..0x42a69),
-    /// so the spawn frame's `viewangles` read 0. 1.5's and UO's is the
-    /// client's last cmd (`trap_GetUsercmd`, 1.5b 0x3cce6, UO 0x45162), keys
-    /// and stance included, at the spawn's view: a client holding prone lies
-    /// down along the spawn's yaw (cod15-movement.md 4.2, "The spawn's
-    /// lie-down").
+    /// The cmd the spawn's think runs, stamped `now_ms`: zeroed on 1.1, its angles the
+    /// negated `delta_angles` (0x42a2f..0x42a69); the client's last one, keys and stance
+    /// included, at the spawn's view on 1.5 and UO (cod15-movement.md 4.2).
     pub fn spawn_cmd(&self, last: &UserCmd, now_ms: i32) -> UserCmd {
         if self.ps.rules.v15() {
             UserCmd {
@@ -1222,14 +1133,12 @@ impl ClientSim {
             self.dead = true;
             self.contents = CONTENTS_CORPSE;
             // `ps.viewangles` takes the entity's angles (combat doc 5.1 step
-            // 12), which every cmd leaves (0, view yaw, 0): the corpse's
-            // view loses its pitch, a seated rider's too.
+            // 12): the corpse's view loses its pitch.
             self.view_angles = [0.0, self.view_angles[1], 0.0];
             self.ps.pitch = 0.0;
             self.died_box = true;
-            // `player_die`'s relink (combat doc 5.1 step 13): `solid` 0
-            // until the next link, even for a body whose session stays
-            // `playing`.
+            // `player_die`'s relink (combat doc 5.1 step 13): `solid` 0 until
+            // the next link.
             self.relink();
         }
     }
@@ -1255,10 +1164,9 @@ impl ClientSim {
         })
     }
 
-    /// The wire word for any mode: the base, the per-spawn teleport bit, the
-    /// mounted-gun bits and the gun's firing bit. The stance bits ride on a live player's
-    /// playerstate copy only, which is where the motion capture measured
-    /// them.
+    /// The wire word: the base, the teleport bit, the mounted-gun bits and the
+    /// gun's firing bit. The stance bits ride on a live player's playerstate
+    /// copy only.
     fn eflags(&self) -> i32 {
         use crate::game::turret::TurretStance;
         let mounted = match self.mounted_on {
@@ -1297,10 +1205,9 @@ impl ClientSim {
             }
     }
 
-    /// `VEH_LinkPlayer`'s player half (game.mp.uo 0x8998d): `SetClientOrigin`
-    /// at the seat tag (+1 z, the teleport bit), `SetClientViewAngle` at the
-    /// view tag, the seat bits on, the view locked on the vehicle, the
-    /// sight flag off.
+    /// `VEH_LinkPlayer`'s player half (UO 0x8998d): the origin at the seat tag
+    /// (+1 z, the teleport bit), the view at the view tag and locked on the
+    /// vehicle, the seat bits on, the sight flag off.
     pub fn enter_seat(&mut self, seat: Seat, origin: [f32; 3], view: [f32; 3]) {
         self.ps.origin = Vec3::from(origin) + Vec3::Z;
         self.teleport_bit = !self.teleport_bit;
@@ -1372,11 +1279,9 @@ impl ClientSim {
         self.ps.entity_prone_body(lerp_time, command_time)
     }
 
-    /// The entity's `eFlags`: `BG_PlayerStateToEntityState` copies
-    /// `ps.eFlags` whole (0x2cd8b), then sets 0x1 on `pm_type > 5`
-    /// (0x2cda6) and 0x200 on the sight flag, `pm_flags` 0x20 (0x2cdb6).
-    /// That copy also wipes `ClientEndFrame`'s quiet-client 0x1000, so a
-    /// lagging client never carries it (handshake doc, "A quiet client").
+    /// The entity's `eFlags`: `BG_PlayerStateToEntityState` copies `ps.eFlags` whole
+    /// (0x2cd8b), then sets 0x1 on `pm_type > 5` (0x2cda6) and 0x200 on `pm_flags` 0x20
+    /// (0x2cdb6). That wipes the quiet-client 0x1000 (handshake doc, "A quiet client").
     fn entity_eflags(&self) -> i32 {
         let dead = if self.wire_pm_type() > PM_INTERMISSION {
             EF_DEAD
@@ -1391,14 +1296,9 @@ impl ClientSim {
         self.ps_eflags() | dead | ads
     }
 
-    /// `SpectatorThink`'s button half (`game.mp.i386.so` 0x3fab8) for one
-    /// cmd whose buttons are `buttons`, after the previous cmd's `prev`:
-    /// either edge of the sight bit ends a free follow, an attack press cycles
-    /// forward and otherwise a melee press backward. `forced` is the script's
-    /// `spectatorclient`; a forced follow neither ends nor cycles here.
-    /// `no_spectate` is 1.5's `allowSpectateTeam` mask: without free flight
-    /// the sight edge keeps the follow and the spectator does not fly
-    /// (1.5 game.mp 0x389eb).
+    /// `SpectatorThink`'s buttons (0x3fab8) for one cmd after `prev`: a sight edge ends a free
+    /// follow, attack cycles forward, else melee backward. A `forced` follow does neither.
+    /// `no_spectate` (1.5's mask) keeps the follow on the sight edge (1.5 0x389eb).
     pub fn spectator_think(
         &mut self,
         forced: i32,
@@ -1437,11 +1337,9 @@ impl ClientSim {
         }
     }
 
-    /// `StopFollowing` (0x46a28): the follow is dropped, and a spectator
-    /// whose last frame was a copy is left behind and above the followed
-    /// eye, looking where it looked pitched down 15 (`follow::stop_spot`),
-    /// with the copy's velocity and the rest of the copy under its own
-    /// fields ([`SPECTATOR_OWNED`]).
+    /// `StopFollowing` (0x46a28): a spectator whose last frame was a copy is left behind
+    /// and above the followed eye (`follow::stop_spot`), with the copy's velocity and the
+    /// rest of the copy under its own fields ([`SPECTATOR_OWNED`]).
     pub fn stop_following(&mut self, collision: Option<&vcod_common::collision::CollisionWorld>) {
         if let (true, Some(c)) = (self.follow.on, self.follow.copied) {
             let (spot, angles) = crate::follow::stop_spot(collision, c.eye, c.angles);
@@ -1481,10 +1379,9 @@ impl ClientSim {
         self.linked_unsnapped = true;
     }
 
-    /// `SetClientViewAngle` (0x41e30): the view becomes `angles` (degrees,
-    /// wire convention), held to the prone cone first on a prone player
-    /// (`pmove::prone_view_angle`), and `delta_angles` is rewritten so the
-    /// last cmd's angles land on it.
+    /// `SetClientViewAngle` (0x41e30): the view becomes `angles` (degrees, wire
+    /// convention), held to a prone player's cone, and `delta_angles` follows
+    /// so that the last cmd's angles land on it.
     pub fn set_view_angle(&mut self, angles: [f32; 3]) {
         let angles = vcod_common::pmove::prone_view_angle(&self.ps, angles);
         for (i, a) in angles.iter().enumerate() {
@@ -1495,10 +1392,9 @@ impl ClientSim {
         self.ps.pitch = -angles[0].to_radians();
     }
 
-    /// `TeleportPlayer` (0x51380, turrets doc 8 and 12.7). A playing client
-    /// raises `EV_PLAYER_TELEPORT_OUT` at the old origin and `_IN` at the
-    /// destination, returned for the caller to queue since the host owns the
-    /// temp entities; `client_num` is this client's slot, which both carry.
+    /// `TeleportPlayer` (0x51380, turrets doc 8 and 12.7). Returns
+    /// `EV_PLAYER_TELEPORT_OUT` at the old origin and `_IN` at the new one for
+    /// the caller to queue; `client_num` is the slot both carry.
     pub fn teleport_player(
         &mut self,
         client_num: usize,
@@ -1545,10 +1441,9 @@ impl ClientSim {
         self.pain_after_ms = until_ms;
     }
 
-    /// A cmd `ClientThink_real` drops as stale (its clock not past
-    /// `commandTime`): `ClientThink` (game.mp.uo 0x51d13) has already
-    /// rotated it into `pers.cmd` and the one before into `pers.oldcmd`,
-    /// which the next cmd's turn spread reads (cod11-combat.md 2.1).
+    /// A cmd `ClientThink_real` drops as stale: `ClientThink` (UO 0x51d13) has
+    /// already moved it into `pers.cmd` and `pers.oldcmd`, which the next cmd's
+    /// turn spread reads (cod11-combat.md 2.1).
     pub fn stale_cmd(&mut self, cmd: &UserCmd) {
         self.last_cmd_angles = cmd.angles;
         cmd::keep_cmd(&mut self.ps, cmd);
@@ -1570,17 +1465,14 @@ impl ClientSim {
         // intermission) raises none, whatever the last live one left.
         self.ps.prone_flip_clears_torso = false;
         self.ps.breakdown_continue = false;
-        // `PmoveSingle` clears the bit on every cmd and sets it again ahead
-        // of the move and the weapon, off the state the cmd starts from. Its
-        // only `pm_type` test is against 5, so a dead body's first cmd, which
-        // still holds the weapon, can set it.
+        // `PmoveSingle` sets the bit off the state the cmd starts from, and its only `pm_type`
+        // test is against 5: a dead body's first cmd, which still holds the weapon, can set it.
         self.attacking = self.pm_type != PmType::Intermission
             && !self.respawned
             && attack_flag(&self.ps, cmd.buttons, weapons);
         self.talking = self.pm_type != PmType::Intermission && cmd.buttons & msg::BUTTON_TALK != 0;
-        // A dead player's view is frozen and its body falls and slides;
-        // nothing it presses reaches the mover or the weapon (combat doc,
-        // 1.12 and 6, the `pm_type > 5` returns).
+        // A dead player's view is frozen; his body falls and slides (combat doc
+        // 1.12 and 6).
         if self.pm_dead {
             self.died_box = false;
             // `pm_type` 7 takes the linked arm (`cmd::dead_step`).
@@ -1604,10 +1496,8 @@ impl ClientSim {
             self.relink();
             return Vec::new();
         }
-        // `ClientThink_real`'s `sessionstate` 3 arm jumps to the function's
-        // exit past the view angles and the mover alike (map-cycle doc,
-        // 6.2), so the camera holds the origin and the view the spawn gave
-        // it however the client leans on its keyboard.
+        // `ClientThink_real` leaves past the view angles and the mover alike
+        // (map-cycle doc 6.2).
         if self.pm_type == PmType::Intermission {
             return Vec::new();
         }
@@ -1615,10 +1505,8 @@ impl ClientSim {
         match (self.pm_type, world) {
             // Taken by the early return above.
             (PmType::Intermission, _) => {}
-            // `(Normal, None)` is the two cases where a player has no world:
-            // a unit test that mounts no map, and a server whose world failed
-            // to load, which `Server::FALLBACK_SPAWN` keeps running. Both fly
-            // as a spectator does, so a player on a failed load noclips.
+            // `(Normal, None)`: a player with no world flies as a spectator
+            // does.
             (PmType::Spectator, _) | (PmType::Normal, None) => {
                 if let Some(r) = &mut self.residue {
                     r.moved = true;
@@ -1637,10 +1525,8 @@ impl ClientSim {
             }
             (PmType::Normal, Some(w)) => {
                 self.dead_eye = false;
-                // The cmds see the link the last frame's script left, so the
-                // linking frame's run free and the unlinking frame's linked
-                // (object-model doc, 23.2). A seat is `pm_type` 1 too, which
-                // keeps its cone off the airborne rate (coduo-vehicles.md 3).
+                // The linking frame's cmds run free, the unlinking frame's linked
+                // (object-model doc 23.2). A seat is `pm_type` 1 too (coduo-vehicles.md 3).
                 self.ps.linked = self.link_to.is_some() || self.seat.is_some() || self.unseated;
                 self.ps.seat = self.seat.map(|s| pmove::VehicleSeat {
                     kind: s.kind,
@@ -1680,41 +1566,23 @@ impl ClientSim {
     }
 
     /// The movetype `PM_Footsteps` (1.1 0x322c8, 1.5 0x24ae8, UO 0x297e4)
-    /// selects by off the state the moves left and the cmd behind them.
-    ///
-    /// Retail's shape, read out of the selection function at `game.mp.i386.so`
-    /// 0x322c8: below 10 units/s of horizontal speed the player is idle
-    /// whatever it asked for, above it the movetype is the stance crossed with
-    /// the backpedal latch and the walk bit (docs/research/player-model-anim-system.md,
-    /// "How retail picks the movetype").
+    /// selects off the state the moves left and the cmd behind them
+    /// (player-model-anim-system.md, "How retail picks the movetype").
     fn footsteps_movetype_of(&self, cmd: &UserCmd) -> vcod_common::animscript::Movetype {
         use vcod_common::animscript::Movetype;
         let linked_idle = self.ps.linked && self.ps.rules.v15();
-        // Retail's compare is `xyspeed < 10.0`, so the constant itself is
-        // moving.
-        // What the footsteps read, before the clamp and the snap.
+        // Retail's compare is `xyspeed < 10.0`, on what the footsteps read,
+        // before the clamp and the snap.
         let xyspeed = self.ps.footsteps_xyspeed;
         let moving = xyspeed >= ANIM_IDLE_SPEED;
         let stopping = cmd.forward == 0 && cmd.right == 0 && xyspeed <= ANIM_STOP_SPEED;
         let back = self.ps.backwards_run;
-        // `pm_flags` 0x80, the ADS walk, read once at 0x32499 (1.5 adds a
-        // lean, 0x24e6f; UO does not, 0x29ba4): the arms below pass the
-        // `walk` family for it (player-model-anim-system.md, "Walk against
-        // run").
+        // `pm_flags` 0x80, the ADS walk (0x32499; 1.5 adds a lean, 0x24e6f): it picks the
+        // `walk` family (player-model-anim-system.md, "Walk against run").
         let walk =
             self.ps.walking || self.ps.rules == pmove::MoveRules::V1_5 && self.ps.lean != 0.0;
-        // The stance crossed with the backpedal latch, every frame. CoD 1 has
-        // no walk key, so retail's walk bit is never set and the `walk*`
-        // blocks are unreachable; the prone arm never reads that bit at all
-        // (@0x326f1), which is why prone moves through `walkprone`.
-        // 1.5's and UO's `PM_Footsteps` take the stance off the stepped eye
-        // target (`PM_GetEffectiveStance`, called at 1.5 0x24c46), so a
-        // lie-down plays the crouch through its first leg. 1.1's (0x322c8)
-        // picks the move clips off its inline effective stance
-        // (0x32340..0x3239a) but the idles off `viewHeightLerpTarget` alone
-        // (0x324c8, 0x3284b), so its lie-down idles crouched for the first
-        // leg too (player-model-anim-system.md, "How retail picks the
-        // movetype").
+        // 1.5 and UO take the stance off the stepped eye target for both; 1.1 moves off its
+        // effective stance and idles off `viewHeightLerpTarget` (0x324c8, 0x3284b; same section).
         let (stance, idle_stance) = match self.ps.rules {
             pmove::MoveRules::V1_1 => {
                 let t = self.ps.view_lerp_target;
@@ -1738,12 +1606,8 @@ impl ClientSim {
             pmove::Stance::Stand => Movetype::Idle,
         };
         let movetype = match (stance, moving, back) {
-            // Retail's 0x322c8 takes the stance straight off `eFlags & 0xC000`
-            // for a mounted player, ahead of both the ladder flag and the
-            // speed test: a stand gun always plays `idle` however the
-            // gunner's residual velocity from before the mount reads
-            // (turrets doc, section 10).
-            // 1.1's mounted arm reads `pm_flags` 0x1 and 0x2 (0x3230a).
+            // A mounted player's stance comes off `eFlags & 0xC000` ahead of the ladder flag and
+            // the speed test, on 1.1 off `pm_flags` 0x1 and 0x2 (0x3230a; turrets doc 10).
             _ if self.mounted_on.is_some() || linked_idle => match self.ps.rules {
                 pmove::MoveRules::V1_1 => match self.ps.stance {
                     pmove::Stance::Prone => Movetype::IdleProne,
@@ -1757,9 +1621,8 @@ impl ClientSim {
             _ if self.ps.on_ladder && self.ps.velocity.z >= 0.0 => Movetype::ClimbUp,
             _ if self.ps.on_ladder => Movetype::ClimbDown,
             (_, false, _) => idle,
-            // Retail selects the move clip and then, with no move key and
-            // the body slowing under 120, the idle over it; standing takes
-            // that idle only when the move clip found no clause.
+            // A body slowing under 120 with no move key: the idle over the move
+            // clip. Standing only where the move clip found no clause.
             _ if stopping && idle != Movetype::Idle => idle,
             (pmove::Stance::Prone, true, true) => Movetype::WalkProneBk,
             (pmove::Stance::Prone, true, false) => Movetype::WalkProne,
@@ -1781,12 +1644,9 @@ impl ClientSim {
         }
     }
 
-    /// Whether the moves just run reach `PM_Footsteps`' selection, which
-    /// writes the `movetype` condition: off the ground it returns first
-    /// unless climbing, mounted or seated, and 1.1's linked arm never calls
-    /// it (`update_anims`). 1.5's and UO's also go on for an airborne body
-    /// whose eye target is not its flags' stance (1.5 0x24e51), so a
-    /// lie-down pressed mid-fall selects on its first cmd.
+    /// Whether the moves just run reach `PM_Footsteps`' selection: not off the ground,
+    /// unless climbing, mounted or seated. 1.5 and UO also select for an airborne body
+    /// whose eye target is not its flags' stance (1.5 0x24e51).
     fn footsteps_select(&self) -> bool {
         let linked = self.ps.linked;
         let v15 = self.ps.rules.v15();
@@ -1799,12 +1659,9 @@ impl ClientSim {
                     || v15 && self.ps.effective_stance() != self.ps.stance)
     }
 
-    /// After one pmove of `cmd`: the `movetype` condition its `PM_Footsteps`
-    /// left. Returns the movetype a weapon event the same pmove raised
-    /// selects by: 1.1's `PmoveSingle` calls `PM_Weapon` (0x34331) ahead of
-    /// `PM_Footsteps` (0x34336), so its events read the last pmove's; 1.5's
-    /// main arm calls the footsteps first (0x28889, then `PM_Weapon` at
-    /// 0x2888e), and so does UO's (0x2e04e, 0x2e053).
+    /// After one pmove of `cmd`: the `movetype` its `PM_Footsteps` left. Returns the one a
+    /// weapon event of the same pmove selects by: 1.1 runs `PM_Weapon` first (0x34331), so
+    /// its events read the last pmove's; 1.5 and UO the footsteps (0x28889, 0x2e04e).
     pub fn note_footsteps(&mut self, cmd: &UserCmd) -> vcod_common::animscript::Movetype {
         let before = self.footsteps_movetype;
         if self.pm_type == PmType::Normal && !self.dead && self.footsteps_select() {
@@ -1826,20 +1683,9 @@ impl ClientSim {
         }
     }
 
-    /// Picks the animation from the state a cmd's move just produced.
-    /// Called after each cmd's move, as retail's `PM_Footsteps` runs
-    /// inside each `PmoveSingle` (combat doc 1.14). Off the ground nothing is
-    /// selected at all. The usercmd reaches the selection only through two
-    /// latches, `pm_flags` 0x40 in pmove and the `strafing` condition here
-    /// ([`Self::footsteps_movetype_of`]). Each weapon event carries the
-    /// movetype its pmove selected it by ([`Self::note_footsteps`]).
-    ///
-    /// A spectator animates nothing; it is sent to nobody and its own
-    /// playerstate carries zeros in the capture.
-    /// `hold_ms` is the clock the anim timers run on, the cmd's
-    /// `serverTime`, and each event carries the `serverTime` of the cmd
-    /// that raised it: retail sets and runs down `torsoTimer` and
-    /// `legsTimer` inside each cmd's pmove (`BG_PlayAnim`, 1.1d 0x3c338).
+    /// Picks the anims after each cmd's move (combat doc 1.14); a spectator has none.
+    /// `hold_ms` is the cmd's `serverTime`, the clock `torsoTimer` and `legsTimer` run on,
+    /// and each event carries its cmd's (`BG_PlayAnim`, 1.1d 0x3c338).
     pub fn update_anims(
         &mut self,
         inputs: &AnimInputs,
@@ -1849,23 +1695,16 @@ impl ClientSim {
         rng: &mut crate::engine::core::LibcRand,
     ) {
         use vcod_common::animscript::{Conditions, Side};
-        // A dead body keeps the death anim `take_damage` chose: retail's
-        // selection returns on `pm_type > 5`, and only the corpse clone reads
-        // the channels after that.
+        // Retail's selection returns on `pm_type > 5`: the body keeps the death
+        // anim `take_damage` chose.
         if self.pm_type != PmType::Normal || self.dead {
             return;
         }
-        // The linked arm never calls the selection (0x322c8), so a linked
-        // player's legs, strafe and ground edges hold; its weapon events
-        // still play (object-model doc, 23.2). 1.5 and UO select the
-        // stance's idle for one, airborne or not (`PM_Footsteps` 1.5
-        // 0x24ae8, UO 0x297e4: `pm_type == 1` skips the airborne return and
-        // takes the idle arm), which is how a rider leaves a seat standing
-        // (coduo-vehicles.md 11.2).
+        // 1.1's linked arm never calls the selection (object-model doc 23.2). 1.5 and UO select
+        // the stance's idle: a rider leaves a seat standing (coduo-vehicles.md 11.2).
         let linked = self.ps.linked;
-        // Retail's condition 8 (@0x32504): any forward component clears the
-        // strafe, diagonals included; a cmd that is sideways only sets the
-        // side; a cmd asking for neither leaves the condition as it was.
+        // Condition 8 (0x32504): any forward component clears the strafe,
+        // sideways only sets the side, neither leaves it.
         if linked {
             // held
         } else if cmd.forward != 0 {
@@ -1884,18 +1723,15 @@ impl ClientSim {
             movetype,
             weapon: condition_weapon(inputs.weapon),
             weapon_class: inputs.weapon_class.to_ascii_lowercase(),
-            // The gated flag, not the raw bit: retail feeds
-            // `BG_UpdateConditionValue` slot 7 `pm_flags & 0x20`
-            // (combat doc, 1.13).
+            // Slot 7 is `pm_flags & 0x20`, the gated flag, not the raw bit
+            // (combat doc 1.13).
             ads: self.ps.ads_active,
             strafing: self.strafing,
             mounted: seat_mounted.or_else(|| self.mounted_on.map(|_| "mg42".to_string())),
             vehicle,
             vehicle_motion,
-            // The turret never runs the weapon state machine, so a mounted
-            // gunner's `firing` clause reads the cmd's raw attack bit instead
-            // of `weaponstate` (turrets doc 10, condition slot 0x2a454's
-            // neighbour).
+            // The turret never runs the weapon state machine: a gunner's
+            // `firing` reads the cmd's raw attack bit (turrets doc 10).
             firing: if self.mounted_on.is_some() || self.seat.is_some() {
                 cmd.buttons & msg::BUTTON_ATTACK != 0
             } else {
@@ -1904,15 +1740,8 @@ impl ClientSim {
         };
         let resolve = |name: &str| inputs.anims.wire_of(name);
         let length = |name: &str| inputs.anims.length_ms(name);
-        // The two ground edges, before the continuous state: an event anim
-        // holds the channel, so raising it first is what keeps the restart
-        // toggle flipping once per landing rather than twice.
-        //
-        // The takeoff is raised by pmove ([`pmove::Takeoff`]: the jump, the
-        // kickoff off the ground, a step off a drop past 64) and not by
-        // becoming airborne: retail's own mp_pavlov capture backs off a
-        // ledge at `run_back` and reads the run loop while airborne, so a
-        // short fall and a mounted ladder animate whatever they were doing.
+        // Before the continuous state: an event holds the channel, so the restart toggle flips
+        // once a landing. The takeoff is pmove's ([`pmove::Takeoff`]); a fall raises none.
         let jumped = std::mem::take(&mut self.jumped);
         let land_anim = std::mem::take(&mut self.land_anim);
         let script = &inputs.anims.script;
@@ -1921,9 +1750,8 @@ impl ClientSim {
         let mut rand = || rng.rand();
         match (self.ps.on_ground, self.was_airborne) {
             _ if linked => {}
-            // `PM_CrashLand` raises the land anim only on a fast landing and
-            // only with `legsTimer` 0 (cod11-sound-system.md, "Landing"): the
-            // one-unit drop off a turret release plays none.
+            // `PM_CrashLand` raises it only on a fast landing with `legsTimer`
+            // 0 (cod11-sound-system.md, "Landing").
             (true, true)
                 if let Some(at) = land_anim
                     && !self.anim.legs_held(at) =>
@@ -1947,12 +1775,8 @@ impl ClientSim {
             }
             _ => {}
         }
-        // The weapon channel: retail's `PM_Weapon` raises a script event on
-        // entering a state, and the `EVENTS` block's own clauses pick the
-        // torso index by stance, weapon and class
-        // (docs/research/player-model-anim-system.md, "The weapon channel").
-        // A cmd's prone flip clear and breakdown continue run ahead of its
-        // weapon events, and every cmd's ahead of the next one's.
+        // `PM_Weapon`'s script events (player-model-anim-system.md, "The weapon channel").
+        // A cmd's prone flip clear and breakdown continue run ahead of them.
         let mut torso_cmds = std::mem::take(&mut self.torso_cmds).into_iter().peekable();
         for &(e, at, movetype) in events {
             while let Some((t, c)) = torso_cmds.next_if(|&(t, _)| t <= at) {
@@ -1979,12 +1803,8 @@ impl ClientSim {
         for (t, c) in torso_cmds {
             self.torso_cmd(c, (now_ms, t), &conditions, inputs, &mut rand);
         }
-        // Nothing is selected while off the ground: retail returns before
-        // the selection unless the ladder flag is set (@0x323a2), which is
-        // what gives a climber its `climbup`/`climbdown`, so a jump owns
-        // the legs until the landing. A mounted player is also off the
-        // ground (`ps.mounted` clears `on_ground` in pmove) but the 0x322c8
-        // mounted arm runs ahead of that early-out (turrets doc, section 10).
+        // Off the ground only a climber, past the early return (0x323a2), and a gunner,
+        // ahead of it (turrets doc 10), select: a jump owns the legs until the landing.
         let mut continuous_torso = false;
         if self.footsteps_select() {
             let conditions = match inputs.selects_by {
@@ -1996,11 +1816,8 @@ impl ClientSim {
                 None => conditions,
             };
             let mut sel = script.select("combat", &conditions);
-            // Retail leaves `torsoAnim` 0 in every settled pose of both
-            // captures, although the clauses reached here are `both`. That 0
-            // is a write: it is what a weapon event's anim gives the channel
-            // back to when it runs out. A `torso` line is written as itself:
-            // UO's jeep passenger reads `c_mp_torso_stand_alert` (coduo-vehicles.md 13).
+            // A settled pose's `torsoAnim` is 0 although its clauses are `both`: a weapon event
+            // gives the channel back to it. A `torso` line writes (coduo-vehicles.md 13).
             sel.torso = sel.torso.filter(|a| !a.both);
             continuous_torso = sel.torso.is_some();
             self.anim.set(&sel, now_ms, hold_ms, resolve);
@@ -2015,12 +1832,9 @@ impl ClientSim {
         }
     }
 
-    /// One [`TorsoCmd`] at `at` on the hold clock. The breakdown continue
-    /// restarts the torso only where its clause's anim differs from the one
-    /// playing; on the same anim it sets the timer again when the clip
-    /// loops (`BG_PlayAnim`'s flag 0x80, UO game.mp 0x1c122; no stock
-    /// `LMG_BREAKDOWN` clause reaches it, player-model-anim-system.md,
-    /// "The takeoff and the landing").
+    /// One [`TorsoCmd`] at `at` on the hold clock. The breakdown continue restarts the
+    /// torso only on another anim than the one playing; on the same one it sets the timer
+    /// again when the clip loops (`BG_PlayAnim`'s flag 0x80, UO 0x1c122).
     fn torso_cmd(
         &mut self,
         c: TorsoCmd,
@@ -2056,18 +1870,9 @@ impl ClientSim {
         }
     }
 
-    /// One event clause on the two channels. A `both` clause is the whole
-    /// body: retail puts the anim on the legs and restarts the torso on no
-    /// anim at all, which is the same 0 every settled pose reads. The
-    /// capture's grenade throws are the evidence: `legsAnim` 575, index 63,
-    /// with a bare toggle flip on the torso.
-    ///
-    /// The both capture adds the crouched throw and `fireweapon`'s pistol-ADS
-    /// clause (cod11-movers.md 15.8), the jump captures `jump`'s two run
-    /// clauses on 1.1d, 1.5b and UO (15.8.2).
-    /// The landing is the one clause measured to break it: its `weaponclass
-    /// pistol AND grenade` arm is a `both` one and writes the legs alone,
-    /// and its caller clears the torso of the selection before it gets here.
+    /// One event clause on the two channels: a `both` clause plays on the legs
+    /// and restarts the torso on 0 (cod11-movers.md 15.8). The landing's `both`
+    /// arm writes the legs alone; its caller clears the torso first.
     fn play_event(
         anim: &mut vcod_common::animscript::AnimState,
         sel: &vcod_common::animscript::Selection,
@@ -2087,16 +1892,9 @@ impl ClientSim {
         anim.event(sel, now_ms, hold_ms, resolve, length);
     }
 
-    /// The sim's half of `finishPlayerDamage` (combat doc, 4.5): the
-    /// knockback, the frame's damage accumulated for `end_frame`, and on a
-    /// killing hit what `player_die` does to the playerstate (5.1):
-    /// `EV_DEATH` with parm 0, the dead yaw into `stats[1]`, the death anim.
-    /// The health itself is the host's and arrives through the mirror.
-    /// `rng` is the process's `rand()`: the death clause lists several
-    /// anims, and retail picks among them with one draw.
-    /// `now_ms` is the frame clock the death clip's phase starts on,
-    /// `cmd_ms` the client's last processed cmd's serverTime, which its
-    /// timers count from (combat doc 16.4.1).
+    /// The sim's half of `finishPlayerDamage` (combat doc 4.5) and, on a killing hit, of
+    /// `player_die` (5.1). The health is the host's. `now_ms` starts the death clip, `cmd_ms`, the
+    /// last cmd's serverTime, its timers (16.4.1); `rng` is the process's `rand()`.
     pub fn take_damage(
         &mut self,
         op: &SimOp,
@@ -2117,9 +1915,8 @@ impl ClientSim {
         };
         let dir = Vec3::from(dir);
         let has_dir = dir.length_squared() > 0.0;
-        // The conditions are the ones the last pmove left
-        // (`BG_UpdateConditionValue`), its walk under ADS included. No stock
-        // `DEATH` clause reads `ads` or `firing`.
+        // The conditions the last pmove left (`BG_UpdateConditionValue`), its
+        // walk under ADS included.
         let conditions = anims.map(|inputs| vcod_common::animscript::Conditions {
             movetype: self.footsteps_movetype,
             weapon: condition_weapon(inputs.weapon),
@@ -2142,9 +1939,8 @@ impl ClientSim {
                 let kvel = dir * units;
                 let x = self.ps.velocity.x;
                 self.ps.velocity += kvel;
-                // 1.1d keeps x's product on the stack into its add
-                // (0x439e7..0x439fb); 1.5b and UO store it (cod11-combat.md
-                // 4.5).
+                // 1.1d keeps x's product on the stack into its add (0x439e7..0x439fb), 1.5b
+                // and UO store it (cod11-combat.md 4.5).
                 if self.ps.rules == pmove::MoveRules::V1_1 {
                     let s = f64::from(units);
                     self.ps.velocity.x = (f64::from(x) + f64::from(dir.x) * s) as f32;
@@ -2160,25 +1956,18 @@ impl ClientSim {
         self.damage.from = has_dir.then_some(dir);
         if !fatal {
             // No `pain` animscript event: no server game module raises one
-            // (combat doc 16.4), and the hit frame keeps `legsAnim` 634,
-            // `torsoAnim` 0 and both timers in the captures (8.4, 3.4). The
-            // stock clause would put `pb_crouch_pain_holdStomach` on a
-            // standing player for 1.35 s, doubling it under the next shot.
+            // (combat doc 16.4).
             return;
         }
         self.die();
-        // The cook went with the drop: retail's `fire_grenade` clears
-        // `grenadeTimeLeft` on the thrower, and the retail death frame reads
-        // 0 (combat doc, 11.1 and 5.1 step 5).
+        // `fire_grenade` clears `grenadeTimeLeft` on the thrower (combat doc
+        // 11.1 and 5.1 step 5).
         self.ps.grenade_time_left_ms = 0;
         self.add_event(EV_DEATH, 0);
         // 5.1 item 11, which the host worked out off the entities.
         self.dead_yaw = dead_yaw;
-        // The death anim on the legs, and the torso restarted on 0: both
-        // retail deaths read `torsoAnim` 512 beside the death `legsAnim`
-        // (combat doc, 8.1 and 8.4). Nothing selects for this sim again
-        // (`update_anims` returns on a dead one), so the drawn index is what
-        // the corpse clone carries.
+        // The torso restarts on 0 (combat doc 8.1, 8.4). Nothing selects for
+        // this sim again: the drawn index is what the corpse clone carries.
         if let (Some(inputs), Some(c)) = (anims, &conditions) {
             let mut sel = inputs
                 .anims
@@ -2209,17 +1998,12 @@ impl ClientSim {
         self.damage.from = from.map(Vec3::from);
     }
 
-    /// `P_DamageFeedback` (combat doc, section 6), once per frame after the
-    /// ops: the frame's damage becomes `damageCount`, its direction the two
-    /// angle bytes, `damageEvent` counts up, `EV_PAIN` carries the health
-    /// left. A dead player's feedback never runs, so the killing hit leaves
-    /// all four fields as the last surviving hit left them (8.4).
+    /// `P_DamageFeedback` (combat doc 6), once per frame after the ops. It
+    /// never runs for a dead player: the four fields stay as the last surviving
+    /// hit left them (8.4).
     pub fn end_frame(&mut self, now_ms: i32) {
-        // `ClientEndFrame` writes `pm_type` (0x41079) and `ps.speed`
-        // (0x41100) ahead of its `P_DamageFeedback` call (0x41128). The
-        // write reads the link alone (UO 0x52f59: 1 or 7 linked, 0 or 6
-        // not), so a rider the vehicle think put out runs the next frame's
-        // cmds unlinked (coduo-vehicles.md 11.2).
+        // Retail writes `pm_type` (0x41079) and `ps.speed` (0x41100) ahead of `P_DamageFeedback`
+        // (0x41128), off the link alone (UO 0x52f59; coduo-vehicles.md 11.2).
         self.pm_dead = self.dead_arm();
         self.unseated = false;
         if self.pm_type == PmType::Normal {
@@ -2271,11 +2055,9 @@ impl ClientSim {
         self.ps.origin.into()
     }
 
-    /// `r.currentOrigin` at the last link, which `r.absmin` and `r.absmax`
-    /// are built off: `ClientThink_real` links at the snapped origin, and a
-    /// linked client's `G_RunClient` relinks at the anchored one, and a
-    /// `setOrigin` or `TeleportPlayer` with no cmd since links unsnapped
-    /// (combat doc, 14.3).
+    /// `r.currentOrigin` at the last link: snapped by `ClientThink_real`,
+    /// anchored by a linked client's `G_RunClient`, unsnapped after a
+    /// `setOrigin` or `TeleportPlayer` with no cmd since (combat doc 14.3).
     pub fn link_origin(&self) -> Vec3 {
         if self.link_to.is_some() || self.linked_unsnapped {
             self.ps.origin
@@ -2313,11 +2095,8 @@ impl ClientSim {
     }
 
     /// This client's body as a locational trace meets it, `None` unless its
-    /// contents hold `CONTENTS_BODY`, the trace's mask: the link where its
-    /// last cmd left it, posed the way its last end frame did
-    /// (`docs/research/cod11-combat.md` 16.1). A `suicide()` that stays
-    /// `playing` is a corpse until its next end frame and a body again
-    /// after (5.1, "A suicide that stays playing").
+    /// contents hold `CONTENTS_BODY`: linked where its last cmd left it, posed
+    /// as its last end frame did (cod11-combat.md 16.1, 5.1).
     pub fn hit_body(&self, slot: usize) -> Option<crate::game::combat::HitBody> {
         if self.contents & CONTENTS_BODY == 0 {
             return None;
@@ -2343,11 +2122,9 @@ impl ClientSim {
         })
     }
 
-    /// `BG_PlayerStateToEntityState`'s copy of what the controllers' hook
-    /// reads off the entity: whether and where he rides, and his weapon.
-    /// `ClientThink_real` runs it after each cmd's move (game.mp.uo
-    /// 0x40c91), `SetClientOrigin` (0x44210) and `ClientEndFrame` too
-    /// (coduo-vehicles.md 13.7, "The weapon-swap frame").
+    /// `BG_PlayerStateToEntityState`'s copy of what the controllers' hook reads: whether
+    /// and where he rides, and his weapon. After each cmd's move, `SetClientOrigin` and
+    /// `ClientEndFrame` (coduo-vehicles.md 13.7, "The weapon-swap frame").
     pub fn write_entity(&mut self) {
         self.take_body_parm();
         self.copy_body_events();
@@ -2396,14 +2173,9 @@ impl ClientSim {
         self.ci_seat_angles = angles;
     }
 
-    /// The turret placement's leaf blend at level time `now_ms`, `None`
-    /// off a `turretanim` anim and at the release, which keeps the group as
-    /// the one left: the legs pose by its leaves, and its sync
-    /// group steps at the mean frequency their weights give from the next
-    /// frame on (cod11-turrets.md 13.9). The rows are the carried weights
-    /// (`gunner_tree`) the placement leaves, which the pose reads at once,
-    /// until the next end frame's step: 1.1d's placement (game.mp
-    /// 0x515a8) runs UO's strict clears and two passes.
+    /// The turret placement's leaf blend at `now_ms`, `None` off a `turretanim`
+    /// anim and at the release. The rows are the weights (`gunner_tree`) the
+    /// pose reads until the next end frame's step (cod11-turrets.md 13.9).
     pub fn set_gunner_blend(
         &mut self,
         placed: Option<&vcod_common::turretpose::GunnerPlacement>,
@@ -2428,9 +2200,8 @@ impl ClientSim {
                 self.pose.turret_leaves.clone_from(&self.gunner_leaves);
                 self.pose.turret_left.clone_from(&self.gunner_left);
             }
-            // The release: the group fades out under the next legs anim on
-            // the rows it carried, which the DObj keeps (13.9, "The
-            // dismount").
+            // The release: the group fades out under the next legs anim on the
+            // rows it carried (13.9, "The dismount").
             None => {
                 if self.gunner_leaves.is_some() {
                     self.gunner_left = self.gunner_leaves.take();
@@ -2447,13 +2218,9 @@ impl ClientSim {
         }
     }
 
-    /// The weight step of 1.1d's `G_DObjUpdateServerTime` (0x80bb130) and
-    /// of 1.5's and UO's `G_XAnimUpdate` (UO game.mp 0x69983), after the
-    /// frame's thread passes and before any end frame: the goals the last
-    /// placement set land on the rows, so a lower slot's round meets them
-    /// before this gunner's own end frame places him again
-    /// (cod11-turrets.md 13.9, 13.10). Returns the turret group and the one
-    /// left, as the pose now holds them, when he has either.
+    /// The weight step of `G_DObjUpdateServerTime` (1.1d 0x80bb130) and `G_XAnimUpdate` (UO
+    /// 0x69983), after the thread passes and before any end frame: a lower slot's round meets the
+    /// new weights (cod11-turrets.md 13.9, 13.10). Returns the turret group and the one left.
     pub fn land_gunner_goals(&mut self) -> Option<TurretLegs> {
         let dt = (f64::from(0.001f32) * f64::from(crate::server::FRAME_MS)) as f32;
         self.gunner_tree.step(dt);
@@ -2474,11 +2241,9 @@ impl ClientSim {
         }
     }
 
-    /// One `G_UpdateClientInfo` on the models `now`: the end frame's, and on
-    /// UO each `G_DObjUpdate`'s (0x87df9) a script's `setModel`, `attach`
-    /// or `detach` ran. Its weapon is the entity's, 0 for a rider barred
-    /// from one: 1.5b `eFlags & 0xc000` (0x1afc9), UO `& 0x106000` off
-    /// `BG_AllowPlayerWeaponAtVehiclePos` (0x1f556).
+    /// One `G_UpdateClientInfo` on the models `now`: the end frame's, and on UO each
+    /// `G_DObjUpdate`'s (0x87df9). Its weapon is the entity's, 0 for a rider barred from
+    /// one: 1.5b `eFlags & 0xc000` (0x1afc9), UO `& 0x106000` (0x1f556).
     pub fn update_dobj(
         &mut self,
         now: &crate::game::hitrig::Assembly,
@@ -2502,12 +2267,9 @@ impl ClientSim {
         }
     }
 
-    /// `ClientEndFrame`'s `BG_UpdatePlayerDObj` and `BG_PlayerAnimation`:
-    /// the models, the two anim indices with the phase each started at, and
-    /// the record the controllers read, its swings stepped over
-    /// `frametime_ms` at `bg_swingSpeed` (`docs/research/cod11-combat.md`
-    /// 16.3, 16.4). `anims`
-    /// gives the legs anim's record; without it no anim is a strafe one.
+    /// `ClientEndFrame`'s `BG_UpdatePlayerDObj` and `BG_PlayerAnimation`: the models, the
+    /// two anims with their start phase, and the controllers' swings over `frametime_ms`
+    /// (cod11-combat.md 16.3, 16.4). Without `anims` no anim is a strafe one.
     pub fn commit_pose(
         &mut self,
         frame: EndFrame,
@@ -2524,9 +2286,8 @@ impl ClientSim {
         } = frame;
         let legs = self.anim.legs();
         let torso = self.anim.torso();
-        // The DObj's clocks, fed the entity's snapped `pos.trBase` (combat
-        // doc 14.3); without the anim records every clip plays at rate 1
-        // from where the channel took it.
+        // The DObj's clocks, fed the snapped `pos.trBase` (combat doc 14.3).
+        // Without the anim records every clip plays at rate 1.
         let (mut legs_clock, mut torso_clock) = (self.pose.legs_clock, self.pose.torso_clock);
         // The legs nodes still weighted after the frame's step: the seat
         // leaves under one at 0 stand still (`SeatRamp::fade_held`).
@@ -2613,9 +2374,8 @@ impl ClientSim {
             ci_seat_angles: [0.0; 3],
         };
         self.write_entity();
-        // The end frame only sets the targets: the hook eases toward them
-        // on each skeleton build that follows (`combat::DobjStamps`;
-        // docs/research/coduo-vehicles.md 14, "The controllers").
+        // The end frame only sets the targets: each skeleton build after it eases toward
+        // them (`combat::DobjStamps`; coduo-vehicles.md 14, "The controllers").
         if vcod_common::playerpose::Controllers::eased(self.ps.rules) {
             self.pose.eased = Some(eased.unwrap_or_default());
         }
@@ -2654,10 +2414,9 @@ impl ClientSim {
         self.view_angles
     }
 
-    /// `ClientThink_real`'s aim block, once per cmd ahead of its moves
-    /// (`pmove::aim`): reads the view the previous cmd left and the state
-    /// the moves have not yet touched, the way retail runs it before
-    /// `Pmove`. `msec` is the cmd's whole length, which retail caps at 200.
+    /// `ClientThink_real`'s aim block (`pmove::aim`), once per cmd ahead of its
+    /// moves: the view the previous cmd left. `msec` is the cmd's whole length,
+    /// capped at 200.
     pub fn update_aim(&mut self, msec: i32, now_ms: i32, weapons: &[Option<WeaponDef>]) {
         self.aim_on(self.view_angles, msec, now_ms, weapons);
     }
@@ -2689,12 +2448,9 @@ impl ClientSim {
         self.gun_offset = [wrap(self.aim[0] - view[0]), wrap(self.aim[1] - view[1])];
     }
 
-    /// `G_PlayerEvent`'s fire arm on a 1.5 or UO server (1.5b 0x3b2e4, UO
-    /// 0x435cc): `BG_WeaponFireRecoil` (1.5b 0x3246c, UO 0x396bc) draws the
-    /// view kick, which the server drops, then the gun kick, which it adds
-    /// to the spring's speeds: four `rand()`s, `rand` a draw in
-    /// `0..=0x7fff_ffff`. The ranges are the sight's when the fraction is
-    /// above 0 (cod15-movement.md 6). Nothing on 1.1.
+    /// `G_PlayerEvent`'s fire arm (1.5b 0x3b2e4, UO 0x435cc): four `rand()`s in `0..=0x7fff_ffff`,
+    /// two for the view kick, which the server drops, then two for the gun kick. The ranges are
+    /// the sight's when its fraction is above 0 (cod15-movement.md 6). Nothing on 1.1.
     pub fn fire_recoil(&mut self, weapons: &[Option<WeaponDef>], mut rand: impl FnMut() -> i32) {
         if !self.ps.rules.v15() {
             return;
@@ -2736,28 +2492,15 @@ impl ClientSim {
         self.aim
     }
 
-    /// The point a snapshot is built from: the eye. `SV_BuildClientSnapshot`
-    /// adds the playerstate's view height to `origin[2]` (0x808f288) and
-    /// `AddLeanToPosition` with the lean (0x808f2d4) before it looks the leaf
-    /// up, so a client is tested from where it sees.
+    /// The point a snapshot is built from: the eye with its lean
+    /// (`SV_BuildClientSnapshot` 0x808f288, 0x808f2d4).
     pub fn eye_origin(&self) -> [f32; 3] {
         self.ps.view().eye.into()
     }
 
-    /// What other clients are sent about this one. Retail sends a client no
-    /// entity for itself (the playerstate carries it), so this is only ever
-    /// built for somebody else (`docs/protocol-1.1.md`, "Which entities a
-    /// client is sent"). The body model is not here either: it rides the
-    /// `clientState` roster's `modelindex`.
-    ///
-    /// Measured against a retail capture of one probe watching another
-    /// (`crates/server/tests/fixtures/entities/mp_carentan-dm-players.txt`).
-    /// A moving player travels as a trajectory, not as a point: `pos.trType`
-    /// 3 with a delta and a 50 ms duration, so the receiving client carries
-    /// the motion between snapshots instead of stepping to each one.
-    ///
-    /// The body's own ring rides here: it is how another client hears this
-    /// one's shots and footsteps.
+    /// What other clients are sent about this one: a client is sent no entity
+    /// for itself (protocol-1.1.md, "Which entities a client is sent"). The
+    /// body model rides the `clientState` roster's `modelindex`.
     pub fn to_entity(&self, p: &Cod1Wire, slot: usize, command_time: i32) -> msg::EntityState {
         let mut e = msg::EntityState::null(p);
         e.number = slot as u32;
@@ -2791,9 +2534,7 @@ impl ClientSim {
         }
         set(EsField::EventParm, self.body_parm);
         set(EsField::GroundEntityNum, self.ps.ground_entity_num() as i32);
-        // The lean the other client draws, the same -1..1 the playerstate
-        // carries. Without it a leaning player stands straight to everyone
-        // else.
+        // The same -1..1 the playerstate carries.
         set(EsField::Leanf, self.ps.lean.to_bits() as i32);
         // How the prone body bends over the ground (mantle doc, "The ground
         // samples").
@@ -2802,17 +2543,13 @@ impl ClientSim {
         set(EsField::FTorsoPitch, body.torso_pitch.to_bits() as i32);
         set(EsField::FWaistPitch, body.waist_pitch.to_bits() as i32);
         set(EsField::PosTrType, trajectory::TR_LINEAR_STOP);
-        // The time the position was simulated at, not the frame's: retail's
-        // capture has trTime 2 to 18 ms behind the snapshot's serverTime,
-        // which is the last usercmd's clock. Sending the frame time makes the
-        // receiving client extrapolate from a base in its own future, and a
-        // player standing still on a slope shivers.
+        // The last usercmd's clock, not the frame's: a base in its own future
+        // makes the receiving client shiver a player who stands on a slope.
         set(EsField::PosTrTime, command_time);
         set(EsField::PosTrDuration, PLAYER_TR_DURATION);
         set(EsField::AposTrType, trajectory::TR_INTERPOLATE);
-        // The origin truncated to whole units: both writers snap `trBase`
-        // under a 0xc00 control word on all three servers
-        // (docs/research/coduo-vehicles.md 15.2, "The player's trBase").
+        // Whole units: both writers snap `trBase` under a 0xc00 control word
+        // (coduo-vehicles.md 15.2, "The player's trBase").
         for axis in 0..3 {
             set(
                 EsField::POS_TR_BASE[axis],
@@ -2823,26 +2560,21 @@ impl ClientSim {
                 self.ps.velocity[axis].to_bits() as i32,
             );
         }
-        // A rider: `G_PlayerVehiclePositionAndBlend` ends on the plain
-        // `BG_PlayerStateToEntityState` (game.mp.uo 0x20a35), `pos.trType`
-        // 1 over the extrapolated write's time, duration and delta
-        // (docs/research/coduo-vehicles.md 11.4).
+        // `G_PlayerVehiclePositionAndBlend` ends on the plain `BG_PlayerStateToEntityState` (UO
+        // 0x20a35): `pos.trType` 1 over the extrapolated write's fields (coduo-vehicles.md 11.4).
         if self.seat.is_some() {
             set(EsField::PosTrType, trajectory::TR_INTERPOLATE);
         }
-        // `ps.viewangles` whole, truncated to degrees the way
-        // `BG_PlayerStateToEntityState` snaps it (0x2ccb4..0x2cd41): the
-        // drawing client turns the body by the yaw and eases the spine after
-        // the pitch (combat doc 16.3).
+        // `ps.viewangles` whole, truncated to degrees (`BG_PlayerStateToEntityState`
+        // 0x2ccb4..0x2cd41): the drawing client eases the spine after the pitch (combat doc 16.3).
         for (axis, a) in self.view_angles.iter().enumerate() {
             set(
                 EsField::APOS_TR_BASE[axis],
                 (*a as i32 as f32).to_bits() as i32,
             );
         }
-        // The legs' heading off the view, retail's `ps.movementDir` verbatim
-        // (`BG_PlayerStateToEntityStateExtrapolate` @0x2d06d). Without it a
-        // strafing player runs sideways with its legs pointing forward.
+        // `ps.movementDir`, the legs' heading off the view
+        // (`BG_PlayerStateToEntityStateExtrapolate` 0x2d06d).
         set(
             EsField::Angles2_1,
             (self.ps.movement_dir as f32).to_bits() as i32,
@@ -2866,13 +2598,9 @@ impl ClientSim {
             });
     }
 
-    /// The wire playerstate. Fields the two modes disagree about are measured
-    /// on both sides: the spectator's from the retail capture in
-    /// `crates/common/tests/fixtures/net/snapshots.bin`, whose zeros
-    /// `parses_captured_snapshot_run` pins, the player's from
-    /// `crates/server/tests/fixtures/playerstate/*.txt`, which the
-    /// `playerstate_ab` gate diffs against. `commandTime` mirrors the last
-    /// processed cmd's server time.
+    /// The wire playerstate; `command_time` is the last processed cmd's server time. The
+    /// spectator's fields are measured on `crates/common/tests/fixtures/net/snapshots.bin`,
+    /// the player's on what `playerstate_ab` compares.
     pub fn to_wire(&self, p: &Cod1Wire, client_num: i32, command_time: i32) -> msg::PlayerState {
         let player = self.pm_type == PmType::Normal;
         let mut w = msg::PlayerState::null(p);
@@ -2894,11 +2622,8 @@ impl ClientSim {
             PsField::Gravity,
             if player { self.ps.gravity as i32 } else { 0 },
         );
-        // The footstep phase, which a spectator's step pushes on too. The
-        // predictor rebuilds from this on every wire round-trip
-        // (`vcod_common::pmove::predict::from_wire`), so a stale 0 here
-        // restarts the phase and shifts its footstep events onto other cmds
-        // than the ones that raised them server-side.
+        // A spectator's step pushes it on too. The predictor rebuilds from it on every round-trip
+        // (`predict::from_wire`): a stale 0 would move its footstep events onto other cmds.
         set(PsField::BobCycle, i32::from(self.ps.bob_cycle));
         if player {
             // Retail leaves all three at zero for a spectator.
@@ -2907,8 +2632,7 @@ impl ClientSim {
                 self.ps.view_height().to_bits() as i32,
             );
             // `PM_CheckDuck` (cgame 0x30009de0) targets `deadViewHeight` for
-            // `pm_type >= 6`; the client re-derives it, so this only keeps the
-            // wire honest.
+            // `pm_type >= 6`; the client derives it again.
             let target = if self.dead_eye {
                 pmove::VIEW_DEAD
             } else {
@@ -2923,12 +2647,8 @@ impl ClientSim {
             };
             set(PsField::ViewHeightTarget, target as i32);
             set(PsField::GroundEntityNum, self.ps.ground_entity_num() as i32);
-            // All three come out of one `ClientEndFrame` block a spectator
-            // never reaches. Its guards are `sessionstate` playing,
-            // `ps.clientNum == self` and, for the hint, `health > 0`. This
-            // arm tests `Normal` alone, which a dead player still is; whether
-            // a follow or a death should peel any of the three off here is
-            // unchecked.
+            // One `ClientEndFrame` block writes all three. Not measured:
+            // whether a death or a follow drops any of them here.
             let stance_pmflags = if self.ps.ducked { PMF_DUCKED } else { 0 }
                 | if self.ps.stance == pmove::Stance::Prone {
                     PMF_PRONE
@@ -3012,9 +2732,8 @@ impl ClientSim {
             set(PsField::PmTime, self.ps.knockback_ms as i32);
             set(PsField::JumpTime, self.jump_time);
             set(PsField::FJumpPeak, self.ps.jump_origin_z.to_bits() as i32);
-            // The client predicts its own eye lerp; without these it restarts
-            // from our value every snapshot and the view shakes for as long
-            // as the lerp lasts.
+            // The client predicts its own eye lerp: without these it restarts
+            // from our value every snapshot.
             set(
                 PsField::ViewHeightLerpTarget,
                 self.ps.view_lerp_target as i32,
@@ -3058,9 +2777,8 @@ impl ClientSim {
             set(PsField::FTorsoHeight, body.torso_height.to_bits() as i32);
             set(PsField::FTorsoPitch, body.torso_pitch.to_bits() as i32);
             set(PsField::FWaistPitch, body.waist_pitch.to_bits() as i32);
-            // 8 bits on the wire, so a leftward angle travels as its
-            // unsigned byte; `angles2[1]` on the entity carries the signed
-            // value as a float.
+            // 8 bits: a leftward angle travels as its unsigned byte.
+            // `angles2[1]` on the entity is signed.
             set(PsField::MovementDir, self.ps.movement_dir & 0xff);
             set(
                 PsField::ViewHeightLerpDown,
@@ -3081,11 +2799,8 @@ impl ClientSim {
             set(PsField::ViewmodelIndex, self.viewmodel_index);
             set(PsField::LegsAnim, self.anim.legs());
             set(PsField::TorsoAnim, self.anim.torso());
-            // Both are netfields the client predicts from, so a constant
-            // here fights its own prediction once a snapshot: the ADS lerp
-            // restarts and the spread reads a stale scale. Both come out of
-            // the shared pmove code the client predicts with (combat doc,
-            // 1.13 and 2.1).
+            // The client predicts from both, out of the same pmove code (combat
+            // doc 1.13, 2.1).
             set(
                 PsField::FWeaponPosFrac,
                 self.ps.weapon_pos_frac.to_bits() as i32,
@@ -3098,8 +2813,7 @@ impl ClientSim {
         if !player && self.respawned {
             set(PsField::PmFlags, PMF_RESPAWNED);
         }
-        // The spawn's standing eye, which the intermission's think never
-        // moves: retail's 1.1d `probe_states` capture reads 60 and 60
+        // The spawn's standing eye, which the intermission's think never moves
         // (cod11-player-clip.md 1.1).
         if self.pm_type == PmType::Intermission {
             set(
@@ -3123,10 +2837,8 @@ impl ClientSim {
             set(PsField::VehPos, seat.pos);
         }
         set(PsField::Gunfx, i32::from(self.gunfx));
-        // What the client holds; both layouts are in the object model doc,
-        // section 20. The sim owns all of it: the script host's copy is
-        // mirrored into `ps` every frame, and the weapon machine writes
-        // `ps.weapon` itself through a switch.
+        // What the client holds (object-model doc 20). The script host's copy is mirrored into
+        // `ps` every frame, and the weapon machine writes `ps.weapon` itself through a switch.
         set(PsField::Weapons0, self.ps.weapons_held as u32 as i32);
         set(
             PsField::Weapons1,
@@ -3150,11 +2862,8 @@ impl ClientSim {
             PsField::Weaponrechamber1,
             (self.ps.weapon_rechamber >> 32) as u32 as i32,
         );
-        // Mode-independent: both captures agree on all of these. The box is
-        // the standing one whatever the stance: retail transmits `maxs[2]`
-        // 70 while crouched and prone too, and the mover derives its own
-        // collision box from the stance rather than from these
-        // (`crates/server/tests/playerstate_motion_ab.rs`).
+        // The standing box whatever the stance: retail sends `maxs[2]` 70 while crouched
+        // and prone too, and the mover derives its own box from the stance.
         let (mins, maxs) = (
             self.ps.mins(),
             Vec3::new(
@@ -3197,25 +2906,20 @@ impl ClientSim {
         // The last winded breath: a predictor rebuilt without it breathes on
         // every snapshot (coduo-movement.md 4).
         set(PsField::IFatigueSoundTime, self.ps.fatigue_sound_time);
-        // Dynamic.
         for i in 0..3 {
             set(PsField::ORIGIN[i], self.ps.origin[i].to_bits() as i32);
             set(PsField::VELOCITY[i], self.ps.velocity[i].to_bits() as i32);
         }
-        // Every mode's: `PM_UpdateViewAngles` writes it for a `pm_type`
-        // below 5, and a spawn's `SetClientViewAngle` is all the
-        // intermission camera and a dead player keep (docs/protocol-1.1.md,
-        // "View angles").
+        // Every mode's: `PM_UpdateViewAngles` below `pm_type` 5, else the
+        // spawn's `SetClientViewAngle` (protocol-1.1.md, "View angles").
         for i in 0..3 {
             set(PsField::VIEWANGLES[i], self.view_angles[i].to_bits() as i32);
             set(PsField::DELTA_ANGLES[i], self.delta_angles[i]);
         }
         // The event ring both this and the entity carry.
         self.ring.write_player(p, &mut w);
-        // The two ammo arrays are not netfields: they travel in the
-        // playerstate's array blocks (docs/protocol-1.1.md, "How `ammo[]` and
-        // `ammoclip[]` are indexed"), so they are written last, once the
-        // field setter's borrow is over.
+        // The ammo arrays are no netfields: they travel in the array blocks
+        // (protocol-1.1.md, "How `ammo[]` and `ammoclip[]` are indexed").
         for (i, (ammo, clip)) in self.ps.ammo.iter().zip(&self.ps.ammoclip).enumerate() {
             w.set_ammo(i, *ammo);
             w.set_clip(i, *clip);
@@ -3225,9 +2929,8 @@ impl ClientSim {
         w.set_health(self.health);
         w.set_max_health(self.max_health);
         w.arrays.stats[1] = self.dead_yaw;
-        // `stats[3]` is six raw bits, so "nobody" travels as 63. vcod's CoD1
-        // runs no `TeamplayInfoMessage` (protocol-1.1.md, "Block 1"), so it
-        // always names nobody.
+        // `stats[3]` is six raw bits, 63 for nobody: vcod's CoD1 runs no
+        // `TeamplayInfoMessage` (protocol-1.1.md, "Block 1").
         w.arrays.stats[3] = NO_TEAMMATE;
         w.arrays.stats[5] = i32::from(self.spawn_count);
         match &self.residue {
@@ -3238,10 +2941,9 @@ impl ClientSim {
 }
 
 impl Residue {
-    /// The copy with `own`'s [`SPECTATOR_OWNED`] fields written over it, its
-    /// `pm_type` and `speed` once a cmd has flown, its `pm_flags` less the
-    /// follow and ADS bits (0x46bb1), and its `eFlags` with the mount bits
-    /// cleared (0x46b8c) and the teleport bit the sim flips.
+    /// The copy with `own`'s [`SPECTATOR_OWNED`] fields over it, its `pm_type` and `speed`
+    /// once a cmd has flown, its `pm_flags` less the follow and ADS bits (0x46bb1), its
+    /// `eFlags` less the mount bits (0x46b8c) and with the teleport bit the sim flips.
     fn under(&self, own: msg::PlayerState, p: &Cod1Wire) -> msg::PlayerState {
         let mut w = self.wire.clone();
         let pm_flags = w.get(p, PsField::PmFlags);
@@ -3266,9 +2968,8 @@ impl Residue {
     }
 }
 
-/// `PmoveSingle`'s `eFlags` 0x400 (game.mp.i386.so 0x33fa0..0x33fdf): the
-/// attack bit without the talk bit, `weaponstate` ready or firing, and
-/// `PM_WeaponAmmoAvailable` (0x3abe8), the clip the held weapon loads from.
+/// `PmoveSingle`'s `eFlags` 0x400 (0x33fa0..0x33fdf): the attack bit without the talk bit,
+/// `weaponstate` ready or firing, and a loaded clip (`PM_WeaponAmmoAvailable`, 0x3abe8).
 /// The caller adds the `pm_type` and `PMF_RESPAWNED` gates.
 pub fn attack_flag(ps: &pmove::PlayerState, buttons: u8, weapons: &[Option<WeaponDef>]) -> bool {
     use vcod_common::pmove::weapon::{WEAPON_FIRING, WEAPON_READY};
@@ -3295,8 +2996,7 @@ mod tests {
     use vcod_common::net::msg::NULL_USERCMD;
     use vcod_common::net::protocol::{ENTITYNUM_NONE, PROTOCOL_V1};
 
-    /// A stopped follow's copy is rebuilt on every protocol; UO lacks
-    /// `gunfx`, and the lookup used to panic there.
+    /// UO's playerstate has no `gunfx`.
     #[test]
     fn a_stopped_follow_rebuilds_on_every_protocol() {
         for p in Cod1Wire::ALL {
@@ -3317,9 +3017,7 @@ mod tests {
         }
     }
 
-    /// The spawn's think runs the aim block on the spawn's own yaw, 180 as
-    /// given where the cmd's view reads -180, so the sway's last view is it
-    /// (combat doc 15.3.1).
+    /// 180 as given, where the cmd's view reads -180 (combat doc 15.3.1).
     #[test]
     fn the_spawn_think_aims_along_the_spawns_yaw() {
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
@@ -3329,9 +3027,8 @@ mod tests {
         assert_eq!(sim.aim, [0.0, 180.0]);
     }
 
-    /// A jump's clock and origin travel as `jumpTime` and `fJumpPeak`, and
-    /// the predictor reads the 500 ms cooldown back off them
-    /// (docs/research/cod11-mantle.md, "Jumps").
+    /// `jumpTime` and `fJumpPeak`, off which the predictor reads the 500 ms
+    /// cooldown (cod11-mantle.md, "Jumps").
     #[test]
     fn a_jump_puts_its_clock_and_origin_on_the_wire() {
         let p = &PROTOCOL_V1;
@@ -3364,18 +3061,15 @@ mod tests {
         assert!(back.ps.jump_latched);
     }
 
-    /// The intermission camera (map-cycle doc 6.2, and the `pm_type=5`
-    /// traces in `tests/fixtures/netchan/mp_carentan-dm-mapchange.txt`):
-    /// `pm_type` 5, a spectator's `eFlags`, health 0, an origin nothing the
-    /// client presses moves, and no entity for anyone else.
+    /// Map-cycle doc 6.2: a spectator's `eFlags`, health 0, and no entity for
+    /// anyone else.
     #[test]
     fn an_intermission_client_is_frozen_unlinked_and_at_pm_type_five() {
         let p = &PROTOCOL_V1;
         let world = vcod_common::collision::test_world(&[]);
         let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        // The connect's own `spawnSpectator`, which every stock gametype runs
-        // before the first player spawn: it is the first `EF_TELEPORT_BIT`
-        // flip and the life after it reads 16 because of it.
+        // The connect's own `spawnSpectator` is the first `EF_TELEPORT_BIT`
+        // flip.
         sim.become_spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
         sim.health = 100;
@@ -3405,8 +3099,7 @@ mod tests {
         // since: the retail intermission run reads 59950 at 60050 to 60150.
         assert_eq!(w.field_i32(p, "commandTime"), 59950);
         // The spawn's view, whatever the cmds turned: `PM_UpdateViewAngles`
-        // returns at `pm_type` 5, and the map-change capture reads 0, 90 on
-        // every intermission frame.
+        // returns at `pm_type` 5.
         let view: Vec<f32> = (0..3)
             .map(|i| f32::from_bits(w.field_i32(p, &format!("viewangles[{i}]")) as u32))
             .collect();
@@ -3416,10 +3109,8 @@ mod tests {
         assert_eq!(w.field_i32(p, "eventSequence"), 0);
     }
 
-    /// The tank capture's exit (`mp_cassino-tdm-slope-8ms-tank-drive-uo.txt`,
-    /// msg 483): the use cmd's frame ends with the rider on the spot and the
-    /// 200 pop unspent, the cmds after the exit run under `pm_type` 1; the
-    /// rise starts on the next frame's first cmd, past `G_RunClient`.
+    /// The cmds after the exit run under `pm_type` 1, and the rise starts on
+    /// the next frame's first cmd, past `G_RunClient` (coduo-vehicles.md 11.2).
     #[test]
     fn the_cmds_left_in_an_exits_frame_move_nothing() {
         let world = vcod_common::collision::test_world(&[]);
@@ -3460,8 +3151,7 @@ mod tests {
         assert_eq!(sim.ps.velocity.z, 187.0);
     }
 
-    /// A climber's `pm_flags` carry the ladder bit, as retail's 0x40010 on
-    /// the rungs (docs/research/cod11-combat.md, 9.7).
+    /// Retail's 0x40010 on the rungs (cod11-combat.md 9.7).
     #[test]
     fn a_climber_is_sent_pmf_ladder() {
         let p = &PROTOCOL_V1;
@@ -3472,11 +3162,8 @@ mod tests {
         assert_eq!(pm_flags, PMF_OWN_VIEW | PMF_LADDER);
     }
 
-    /// `PMF_RESPAWNED` (`pm_flags` 0x800): every spawn sets it, and the
-    /// spawn's own null cmd clears it again wherever `PmoveSingle` runs with
-    /// `pm_type` 5 or below. So a live or spectating spawn never shows it, a
-    /// dead spawn (the killcam's end, retail's 0x40800) and the intermission
-    /// camera keep it, and the next spawn's think takes it off.
+    /// `pm_flags` 0x800: every spawn sets it, and the spawn's own null cmd
+    /// clears it wherever `PmoveSingle` runs with `pm_type` 5 or below.
     #[test]
     fn only_a_dead_spawn_and_the_intermission_camera_keep_pmf_respawned() {
         let p = &PROTOCOL_V1;
@@ -3533,10 +3220,8 @@ mod tests {
         }
     }
 
-    /// One frame of the anim machine with the state set by hand, for the
-    /// clauses the retail capture cannot reach: it was taken with one rifle,
-    /// never held two axes at once and never strafed crouched. Names rather
-    /// than indices: `animtree.rs` is what pins the index order.
+    /// For the clauses the retail capture cannot reach: one rifle, no
+    /// diagonals, no crouched strafe. `animtree.rs` pins the index order.
     #[test]
     fn the_conditions_pick_the_clause_the_script_names() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3640,9 +3325,8 @@ mod tests {
         }
     }
 
-    /// `BG_AnimScriptEvent` draws one `rand()` for every event whose clause
-    /// matched, a one-line clause included, and the continuous pick draws
-    /// none (map-cycle doc 4.8.1).
+    /// `BG_AnimScriptEvent` draws for a one-line clause too (map-cycle doc
+    /// 4.8.1).
     #[test]
     fn every_anim_event_draws_one_rand_and_the_idle_none() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3676,9 +3360,8 @@ mod tests {
         assert!(rng == want, "the fire's one line drew nothing");
     }
 
-    /// Retail selects nothing while off the ground (@0x323a2), so the takeoff
-    /// anim stays until the landing rather than falling back to the standing
-    /// idle when the jump event's 5 ms duration runs out.
+    /// Retail selects nothing off the ground (0x323a2), though the jump event's
+    /// hold runs out.
     #[test]
     fn a_jump_owns_the_legs_until_the_landing() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3726,9 +3409,7 @@ mod tests {
         assert_eq!(anims.name(sim.anim.legs()), Some("pb_standjump_land"));
     }
 
-    /// A landing slower than `LAND_ANIM_SPEED`, the one-unit drop a turret
-    /// release ends in, plays no land anim: the retail turret capture keeps
-    /// `pb_stand_alert` through it (`tests/turret_ab.rs`).
+    /// Below `LAND_ANIM_SPEED`: the one-unit drop a turret release ends in.
     #[test]
     fn a_slow_landing_plays_no_land_anim() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3753,8 +3434,7 @@ mod tests {
         assert_eq!(sim.anim.legs(), before, "no land anim, no toggle flip");
     }
 
-    /// The land anim's timer half: a fast landing while the last land anim
-    /// still holds the legs (`legsTimer` running) raises no second one.
+    /// `legsTimer` still runs.
     #[test]
     fn a_landing_inside_the_last_land_anim_plays_none() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3791,10 +3471,8 @@ mod tests {
         );
     }
 
-    /// Leaving the ground is not jumping. Retail's own mp_pavlov capture backs
-    /// off a ledge at `run_back` and reads the run loop (index 93) while
-    /// airborne, so a fall keeps whatever the legs were doing; raising the
-    /// takeoff on the edge would freeze the standing jump for the whole fall.
+    /// Leaving the ground is not jumping: retail reads the run loop while
+    /// airborne.
     #[test]
     fn running_off_a_ledge_keeps_the_run_loop() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3834,9 +3512,8 @@ mod tests {
         }
     }
 
-    /// A climber is off the ground and still animates: retail's ladder flag
-    /// bypasses the airborne early-out, and the two climb blocks are the only
-    /// thing that reads the climb direction. Mounting is not a jump either.
+    /// The ladder flag passes the airborne early return. Mounting is not a
+    /// jump.
     #[test]
     fn a_ladder_climbs_rather_than_freezing() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3866,9 +3543,8 @@ mod tests {
         assert_eq!(anims.name(sim.anim.legs()), Some("pb_climbdown"));
     }
 
-    /// 1.1's `PM_Footsteps` idles off `viewHeightLerpTarget` (0x324c8) and
-    /// moves off the effective stance (0x32340): a lie-down from standing
-    /// idles crouched through the eye's first leg and crawls if it moves.
+    /// `PM_Footsteps` idles off `viewHeightLerpTarget` (0x324c8) and moves off
+    /// the effective stance (0x32340).
     #[test]
     fn a_11_lie_down_idles_crouched_through_the_first_leg() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3903,10 +3579,7 @@ mod tests {
         assert_eq!(sim.movetype, vcod_common::animscript::Movetype::IdleProne);
     }
 
-    /// The backpedal latch picks the event as well as the movetype: retail's
-    /// `jumpbk` block gates its first clause on the crouched and prone
-    /// movetypes, which is the only place the two events differ for a
-    /// rifleman.
+    /// `jumpbk`'s first clause is gated on the crouched and prone movetypes.
     #[test]
     fn a_backwards_crouched_jump_raises_jumpbk() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3950,9 +3623,7 @@ mod tests {
         );
     }
 
-    /// Retail updates the strafe condition only from a cmd that asks for
-    /// movement: a cmd asking for neither axis leaves it alone, so a player
-    /// coasting out of a strafe keeps strafing (@0x32504).
+    /// 0x32504: a player who coasts out of a strafe keeps strafing.
     #[test]
     fn a_cmd_asking_for_nothing_leaves_the_strafe_condition_alone() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3991,9 +3662,8 @@ mod tests {
         );
     }
 
-    /// A prone view past the 85-degree cone is pushed back by `delta_angles`,
-    /// which is how retail enforces it (`PM_UpdateViewAngles` 0x331c8), and
-    /// the body's own yaw goes out in `proneDirection`.
+    /// Past 85 degrees (`PM_UpdateViewAngles` 0x331c8); the body's yaw goes out
+    /// in `proneDirection`.
     #[test]
     fn a_prone_view_past_the_cap_pushes_delta_angles() {
         let p = &PROTOCOL_V1;
@@ -4029,10 +3699,8 @@ mod tests {
         );
     }
 
-    /// The eye-height lerp is stamped with the serverTime it started at and
-    /// cleared when it settles, which is retail's own bookkeeping: a settled
-    /// capture reads 0 either way, so only a trace through the transition
-    /// shows it (docs/protocol-1.1.md, "The view-height lerp").
+    /// Cleared when it settles, so only a trace through the transition shows it
+    /// (protocol-1.1.md, "The view-height lerp").
     #[test]
     fn the_view_height_lerp_carries_the_time_it_started() {
         let p = &PROTOCOL_V1;
@@ -4090,16 +3758,12 @@ mod tests {
             .unwrap_or_else(|e| panic!("{field} is {value:?}, not an i32: {e}"))
     }
 
-    /// The player half of `to_wire`, against that capture. The gate cannot
-    /// reach this branch until a client can answer the team menu and spawn,
-    /// so until then this is what pins the values.
     #[test]
     fn a_standing_player_carries_the_captured_values() {
         let p = &PROTOCOL_V1;
         let mut sim = ClientSim::spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        // The connect's own `spawnSpectator`, which every stock gametype runs
-        // before the first player spawn: it is the first `EF_TELEPORT_BIT`
-        // flip and the life after it reads 16 because of it.
+        // The connect's own `spawnSpectator` is the first `EF_TELEPORT_BIT`
+        // flip.
         sim.become_spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
         sim.become_player([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
         // The capture is of a player standing still on the floor.
@@ -4145,9 +3809,7 @@ mod tests {
         assert_eq!(w.field_i32(p, "bobCycle"), 0);
     }
 
-    /// `from_wire` rebuilds the predictor's footstep phase from this field
-    /// (`vcod_common::pmove::predict::from_wire`), so a value `step` left on
-    /// `ps.bob_cycle` has to survive the round trip unchanged.
+    /// `predict::from_wire` rebuilds the footstep phase from this field.
     #[test]
     fn bob_cycle_reaches_the_wire_for_a_player() {
         let p = &PROTOCOL_V1;
@@ -4158,9 +3820,8 @@ mod tests {
         assert_eq!(w.field_i32(p, "bobCycle"), i32::from(sim.ps.bob_cycle));
     }
 
-    /// `step` reads cmd angles in the wire's positive-down convention and
-    /// stores the sim's positive-up one; a spawn yaw of 0 keeps
-    /// `delta_angles` at zero so the cmd angle passes straight through.
+    /// Cmd angles are positive down, the sim's positive up. A spawn yaw of 0
+    /// keeps `delta_angles` zero.
     #[test]
     fn step_applies_the_camera_pitch_convention() {
         let mut sim = ClientSim::spectator([0.0; 3], 0.0, NULL_USERCMD.angles);
@@ -4186,8 +3847,6 @@ mod tests {
         assert_eq!(sim.cursor_hint, 0);
     }
 
-    /// With no world a player still simulates rather than panicking, because
-    /// every unit test here mounts no map.
     #[test]
     fn a_player_without_a_world_still_steps() {
         let mut sim = ClientSim::spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
@@ -4199,24 +3858,7 @@ mod tests {
         sim.step(&cmd, 0.05, None, &[]);
     }
 
-    /// The spectator half of the three-part edit: a sim spawned facing 90
-    /// degrees reports that yaw to a client whose cmd angles are zero,
-    /// because the offset lives in `delta_angles` and the client adds it
-    /// back; `step` must add it back the same way to keep simulating at the
-    /// spawn yaw once a real cmd arrives. A partial edit fails this: dropping
-    /// the delta write reports 0, and reverting `step` alone snaps the
-    /// simulated yaw back to the cmd's raw 0 rather than 90. `16_384` is
-    /// `ANGLE2SHORT(90)`, the same value the committed capture fixture
-    /// carries (`crates/common/src/net/msg.rs:1826`). Pitch (`[0]`) is
-    /// asserted on both fields too, a strict superset of the deleted
-    /// `delta_angles_stay_zero`: only the yaw is spawn-dependent, so a
-    /// `spawn_delta_angles` that put the yaw in the wrong slot must fail here
-    /// as well.
-    ///
-    /// A spectator's `viewangles` is the same sum a player's is:
-    /// `PM_UpdateViewAngles` takes its normal arm below `pm_type` 5
-    /// (docs/protocol-1.1.md, "View angles"); the player half is
-    /// [`a_players_viewangles_carry_the_summed_view`].
+    /// `ANGLE2SHORT(90)` is 16384. protocol-1.1.md, "View angles".
     #[test]
     fn delta_angles_carry_the_spawn_yaw_into_a_spectators_viewangles() {
         let p = &PROTOCOL_V1;
@@ -4234,38 +3876,14 @@ mod tests {
         sim.step(&cmd(0, 0, 0), 0.05, None, &[]);
         assert_eq!(sim.ps.yaw.to_degrees(), 90.0);
         assert_eq!(yaw(&sim), 90.0);
-        // A client that subtracts the delta, as every vcod probe does, sends
-        // -16384 for a view of 0 and reads 0 back: the two spectator
-        // captures' zeros beside `delta_angles[1]` 16384.
+        // A client that subtracts the delta, as every vcod probe does, reads 0
+        // back.
         sim.step(&cmd(0, 0, -16_384 & 0xffff), 0.05, None, &[]);
         assert_eq!(yaw(&sim), 0.0);
     }
 
-    /// The player half: a spawned client's `viewangles` is on the wire and is
-    /// `SHORT2ANGLE(cmd.angles + delta_angles)` per axis, retail's
-    /// `PM_UpdateViewAngles`.
-    ///
-    /// The numbers here are this test's own: `become_player` at 225 degrees
-    /// puts 40960 in `delta_angles[1]`, and a cmd yaw of 0 makes the sum
-    /// -135.0, chosen so the two are not the same word and a write that
-    /// echoed the delta instead of summing would fail. The relation they
-    /// check is the retail one, measured off the `--save-ads` capture taken
-    /// on `mp_carentan` under `tdm` with `kar98k_sniper_mp`, which reads
-    /// `delta_angles[1]` 24576 and `viewangles[1]` -45.0 on every one of its
-    /// 355 `!trace` lines; that capture is compared field for field by
-    /// `playerstate_combat_ab`'s `the_scoped_sight_and_view_match_retail_on_mp_carentan`,
-    /// and docs/protocol-1.1.md, "View angles", carries the derivation.
-    ///
-    /// The relation holds in every other retail player capture too, including
-    /// the two whose `viewangles` reads 0: there the probe subtracts
-    /// `delta_angles` when it builds each cmd, so the sum is zero and the
-    /// field is not evidence of an unwritten one (`playerstate_ab.rs`,
-    /// `check_spawn_shape`).
-    ///
-    /// A turn is asserted too, off the motion captures: those read the spawn
-    /// yaw at every held pose and the spawn yaw plus the cmd's 60 degrees at
-    /// `turn_left`/`turn_right`, so a write that pinned the spawn angle
-    /// rather than summing would pass the first assert and fail this one.
+    /// `SHORT2ANGLE(cmd.angles + delta_angles)` per axis (protocol-1.1.md, "View angles").
+    /// At 225 degrees the delta (40960) and the sum (-135) are not the same word.
     #[test]
     fn a_players_viewangles_carry_the_summed_view() {
         let p = &PROTOCOL_V1;
@@ -4280,10 +3898,8 @@ mod tests {
         assert_eq!(view(&ps, 0), 0.0);
         assert_eq!(view(&ps, 2), 0.0);
 
-        // Spawned facing 225 and turning 45 to the right: -135 + 45. The
-        // angles are the shorts that land on a whole degree (8192 is 45 and
-        // 4096 is 22.5) since ANGLE2SHORT truncates and a 60 would leave the
-        // assert chasing the rounding rather than the sum.
+        // -135 + 45, on a short that lands on a whole degree: `ANGLE2SHORT`
+        // truncates.
         sim.step(&cmd(0, 0, 8192), 0.05, None, &[]);
         assert_eq!(view(&sim.to_wire(p, 0, 0), 1), -90.0);
         // Pitch travels on its own axis, positive down the way the wire reads
@@ -4297,9 +3913,8 @@ mod tests {
     /// The retail hit (combat doc, 8.4): the shooter at (1810, 2109.5), the
     /// target at (1800, 2696), a level carbine round to the head.
     fn hit_op(damage: i32, fatal: bool) -> SimOp {
-        // A hair upward, as the capture's knockback (velocity z 0.1): its
-        // `damagePitch` 255 is `vectoangles`' pitch just short of 360, which
-        // a perfectly level shot would read as 0.
+        // A hair upward, as the capture's: a level shot's `damagePitch` would
+        // read 0, not 255.
         let dir = Vec3::new(-10.0, 586.5, 0.5).normalize();
         SimOp::Damaged {
             damage,
@@ -4313,11 +3928,8 @@ mod tests {
         }
     }
 
-    /// A linked client's cmds run retail's linked arm: the frame the link
-    /// lands on still reads the ground its free cmds left, every frame after
-    /// reads `ENTITYNUM_NONE` on the wire and false to `isOnGround`, and a
-    /// held walk moves nothing and raises no footstep (object-model doc,
-    /// 23.2 and 23.5).
+    /// Object-model doc 23.2 and 23.5: the frame the link lands on still reads
+    /// the ground its free cmds left.
     #[test]
     fn a_linked_client_runs_the_linked_arm_at_pm_type_1() {
         let p = &PROTOCOL_V1;
@@ -4368,10 +3980,8 @@ mod tests {
         assert_eq!(sim.link_to, None);
     }
 
-    /// UO's fatigue clock survives the round trip to a predictor: without
-    /// `iFatigueSoundTime` a winded body breathes on every rebuild, and the
-    /// client plays the shot that breath displaced twice
-    /// (docs/research/coduo-movement.md 15).
+    /// Without `iFatigueSoundTime` a winded body breathes on every rebuild
+    /// (coduo-movement.md 15).
     #[test]
     fn to_wire_carries_the_uo_fatigue_clock() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -4386,8 +3996,7 @@ mod tests {
         assert_eq!(pred.ps.fatigue_sound_time, 21_460);
     }
 
-    /// `to_wire` carries the knockback timer as `pm_time` plus `pm_flags`
-    /// 0x100 (plan-phase read 3), and clears both once the timer is free.
+    /// `pm_time` plus `pm_flags` 0x100, both cleared once the timer is free.
     #[test]
     fn to_wire_carries_the_knockback_timer() {
         let p = &PROTOCOL_V1;
@@ -4429,10 +4038,8 @@ mod tests {
         sim
     }
 
-    /// The feedback's pitch byte is `vectoangles`', down positive and
-    /// wrapped: a frag going off under the target (cod11-combat.md 6:
-    /// knockback -86.9, -0.6, 14.0) reads `damageYaw` 128 and `damagePitch`
-    /// 249, about 9 degrees up. Q3's sign read 6.
+    /// `vectoangles`' pitch, down positive and wrapped (cod11-combat.md 6): 249
+    /// for about 9 degrees up.
     #[test]
     fn a_blast_from_below_writes_the_capture_s_pitch_byte() {
         let p = &PROTOCOL_V1;
@@ -4454,8 +4061,8 @@ mod tests {
         assert_eq!(w.field_i32(p, "damagePitch"), 249);
     }
 
-    /// `g_knockback` scales the push: 0 leaves the velocity alone, the
-    /// stock 1000 is the measured push, 2000 doubles it (BUG-143).
+    /// 0 leaves the velocity alone, the stock 1000 is the measured push, 2000
+    /// doubles it.
     #[test]
     fn g_knockback_scales_the_push() {
         let push = |g: f32| {
@@ -4470,9 +4077,8 @@ mod tests {
         assert!((push(2000.0) - stock * 2.0).length() < 1e-3);
     }
 
-    /// One surviving hit writes the four feedback fields, the pain event
-    /// and the knockback the capture measured; a second within 700 ms
-    /// counts but raises no second `EV_PAIN`; one after does.
+    /// A second hit within 700 ms counts but raises no second `EV_PAIN`; one
+    /// after does.
     #[test]
     fn a_hit_writes_the_feedback_the_capture_measured() {
         let p = &PROTOCOL_V1;
@@ -4523,9 +4129,8 @@ mod tests {
         assert_eq!(w.field_i32(p, "damageYaw"), 64);
     }
 
-    /// A killing hit is `player_die`'s CORPSE write at once, so the body
-    /// stops blocking before the end frame zeroes it: a turret's kill lands
-    /// after that frame's end-frame pass.
+    /// At once, before the end frame zeroes it: a turret's kill lands after
+    /// that frame's end-frame pass.
     #[test]
     fn a_killing_hit_leaves_a_corpse_no_mover_clips() {
         use vcod_common::collision::MASK_PLAYERSOLID;
@@ -4541,10 +4146,8 @@ mod tests {
         assert_eq!(sim.body(3), None);
     }
 
-    /// The killing hit: `EV_DEATH` with parm 0, `pm_type` 6, the dead yaw
-    /// toward the attacker in `stats[1]`, and the feedback left as the last
-    /// surviving hit wrote it (combat doc, 8.4). Then the body: no input
-    /// moves it, and the eye drops 9 units a frame to `deadViewHeight`.
+    /// Combat doc 8.4. The feedback stays as the last surviving hit wrote it,
+    /// and the eye drops 9 units a frame to `deadViewHeight`.
     #[test]
     fn a_fatal_hit_kills_freezes_the_feedback_and_drops_the_eye() {
         let p = &PROTOCOL_V1;
@@ -4640,9 +4243,8 @@ mod tests {
         assert_eq!(w.field_i32(p, "events[0]"), 0);
     }
 
-    /// The death clause goes by the last pmove's `movetype`, not by the
-    /// speed: `walk` has none, so a player shot while he walks under ADS dies
-    /// a standing death, and one shot running a running death.
+    /// The death clause goes by the last pmove's `movetype`, not by the speed,
+    /// and `walk` has no clause.
     #[test]
     fn a_walk_under_ads_dies_a_standing_death_and_a_run_a_running_one() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -4708,9 +4310,8 @@ mod tests {
         assert_eq!(sim.view_angles()[1], 90.0);
     }
 
-    /// `SetClientViewAngle`'s prone arm (0x41e30): a prone player is
-    /// handed a view no further than 45 degrees off his body, placed on the
-    /// shorts grid, and `delta_angles` follows the held view.
+    /// `SetClientViewAngle`'s prone arm (0x41e30): within 45 degrees of his
+    /// body, on the shorts grid.
     #[test]
     fn set_view_angle_holds_a_prone_player_inside_the_cone() {
         let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
@@ -4723,8 +4324,6 @@ mod tests {
         assert_eq!(sim.view_angles()[1], 10012.0 * (360.0 / 65536.0));
     }
 
-    /// `step` keeps the cmd's angles, so the view `set_view_angle` wrote is
-    /// what the next cmd carrying the same angles derives.
     #[test]
     fn a_forced_view_survives_the_next_cmd() {
         let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
@@ -4759,9 +4358,8 @@ mod tests {
         assert_eq!(sim.to_wire(p, 0, 0).field_i32(p, "eFlags") & 0xC000, 0x4000);
     }
 
-    /// A rider's entity goes out as retail's capture has it
-    /// (`snapshots-uo-jeep.bin`): `pos.trType` 1 at the origin truncated,
-    /// `apos.trType` 1 (docs/research/coduo-vehicles.md 11.4).
+    /// `pos.trType` 1 at the truncated origin, `apos.trType` 1
+    /// (coduo-vehicles.md 11.4).
     #[test]
     fn a_rider_travels_as_an_interpolated_point() {
         let p = &PROTOCOL_V1;
@@ -4787,9 +4385,7 @@ mod tests {
         assert_eq!(e.field_i32(p, "pos.trType"), trajectory::TR_LINEAR_STOP);
     }
 
-    /// A player on foot goes out at his origin truncated toward zero, as
-    /// every retail capture has it (docs/protocol-1.1.md, "A player's
-    /// `pos.trBase` is whole units").
+    /// protocol-1.1.md, "A player's `pos.trBase` is whole units".
     #[test]
     fn a_player_entity_carries_whole_units() {
         let p = &PROTOCOL_V1;
@@ -4800,10 +4396,8 @@ mod tests {
         assert_eq!(base, [-4156.0, 118.0, -80.0]);
     }
 
-    /// The body's ring is its own: the copy skips the six events the cgame
-    /// plays only for their own client, and its count runs on across a
-    /// spawn while the playerstate's starts over (cod11-events-and-fx.md
-    /// 2.1).
+    /// The body's own ring runs on across a spawn, where the playerstate's
+    /// starts over (cod11-events-and-fx.md 2.1).
     #[test]
     fn a_body_never_carries_the_playerstate_only_events() {
         use vcod_common::net::event_ids::*;
@@ -4853,11 +4447,8 @@ mod tests {
         assert_eq!(slots[(after & 3) as usize], (EV_FOOTSTEP_WALK_BASE, 0));
     }
 
-    /// The body's `eventParm` takes one event's parm per copy, from a mark
-    /// of its own held at most 4 behind, the playerstate-only events
-    /// included, and 0 once caught up (cod11-events-and-fx.md 2.1.1).
-    /// Retail's sd-far capture has `EV_PAIN`'s percent there on the frame
-    /// the end frame adds it.
+    /// From a mark of its own held at most 4 behind, and 0 once caught up
+    /// (cod11-events-and-fx.md 2.1.1).
     #[test]
     fn a_body_carries_one_event_parm_per_copy() {
         use vcod_common::net::event_ids::*;
@@ -4882,9 +4473,8 @@ mod tests {
         assert_eq!(parms, [3, 4, 5, 6, 0], "4 behind at most");
     }
 
-    /// Both copies count as retail's ints: 256 events between two copies
-    /// (a script's `playSound` loop on a player) wrap the wire's eight bits
-    /// but still copy 256 slot reads, 3 in 4 of them here.
+    /// 256 events between two copies wrap the wire's eight bits, but both
+    /// copies count as retail's ints: 256 slot reads.
     #[test]
     fn a_body_copies_past_256_events_between_copies() {
         use vcod_common::net::event_ids::*;
@@ -4902,8 +4492,7 @@ mod tests {
         assert_eq!(e.field_i32(p, "eventParm"), 1);
     }
 
-    /// A refused prone press reaches the wire as `pm_flags` 0x8000, which
-    /// the client's "Prone Blocked" notice reads.
+    /// The client's "Prone Blocked" notice reads it.
     #[test]
     fn a_refused_prone_writes_pm_flags_0x8000() {
         let p = &PROTOCOL_V1;
@@ -4915,9 +4504,8 @@ mod tests {
         assert_eq!(pm_flags(&sim) & PMF_PRONE_BLOCKED, PMF_PRONE_BLOCKED);
     }
 
-    /// `BG_PlayerStateToEntityState` copies `ps.eFlags` whole, stance bits
-    /// included, and adds 0x200 for the sight flag on the entity alone
-    /// (combat doc 16.4): the drawing client's torso yaw reads both.
+    /// `BG_PlayerStateToEntityState` (combat doc 16.4): the drawing client's
+    /// torso yaw reads both.
     #[test]
     fn the_entity_carries_the_stance_bits_and_the_sight_flag() {
         let p = &PROTOCOL_V1;
@@ -4930,10 +4518,8 @@ mod tests {
         assert_eq!(sim.to_wire(p, 0, 0).field_i32(p, "eFlags") & 0x200, 0);
     }
 
-    /// UO's bipod deploy is the sight flag on an LMG, so the deploy frame's
-    /// entity carries the flag's bit, UO's 0x100 (`BG_PlayerStateToEntityState`,
-    /// game.mp.uo 0x2cd8b; the mg capture's 160 on entity 1 reads 0x230 in
-    /// 1.1's layout).
+    /// UO's bipod deploy is the sight flag on an LMG: its 0x100 on the entity
+    /// (UO 0x2cd8b).
     #[test]
     fn a_uo_deploy_frame_carries_the_sight_bit_on_the_entity() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -4952,8 +4538,7 @@ mod tests {
         assert_eq!(vcod_common::net::flags::eflags_v1_to_v22(e) & 0x100, 0x100);
     }
 
-    /// `PmoveSingle`'s 0x400 (combat doc 16.5): the attack bit with the
-    /// weapon ready or firing and a loaded clip, never with the talk bit.
+    /// `PmoveSingle`'s 0x400 (combat doc 16.5), never with the talk bit.
     #[test]
     fn the_fire_bit_needs_the_trigger_a_ready_weapon_and_a_clip() {
         use vcod_common::pmove::weapon::{WEAPON_FIRING, WEAPON_READY, WEAPON_RELOADING};
@@ -4983,9 +4568,8 @@ mod tests {
         assert!(!attack_flag(&ps, attack, &weapons));
     }
 
-    /// `PmoveSingle`'s only `pm_type` test for the bit is against 5, so a
-    /// dead body's first cmd, which still holds the weapon, sets it; the
-    /// dead arm takes the weapon away, and the next cmd clears it.
+    /// The only `pm_type` test is against 5. The dead arm takes the weapon
+    /// away, and the next cmd clears the bit.
     #[test]
     fn a_dead_body_s_first_cmd_keeps_the_fire_bit() {
         use vcod_common::pmove::weapon::WEAPON_READY;
@@ -5014,8 +4598,7 @@ mod tests {
         assert!(!sim.attacking);
     }
 
-    /// A body killed on the cmd that flipped its prone queues no torso cmd
-    /// on the dead cmds that follow (BUG-024: one a cmd until respawn).
+    /// Killed on the cmd that flipped its prone.
     #[test]
     fn a_dead_body_queues_no_torso_cmd() {
         let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
@@ -5031,8 +4614,7 @@ mod tests {
         assert!(sim.torso_cmds.is_empty());
     }
 
-    /// The bit rides the entity and the playerstate both, off the last cmd
-    /// of the frame.
+    /// On the entity and the playerstate, off the last cmd of the frame.
     #[test]
     fn a_held_trigger_sets_the_fire_bit_on_the_wire() {
         let p = &PROTOCOL_V1;
@@ -5051,8 +4633,7 @@ mod tests {
         assert_eq!(sim.to_wire(p, 0, 0).field_i32(p, "eFlags") & EF_FIRING, 0);
     }
 
-    /// The talk bit sets `eFlags` 0x40000 for the cmd and stops the body
-    /// (the talk captures read 262168 while it is held, cod15-movement.md 5).
+    /// `eFlags` 0x40000 (cod15-movement.md 5).
     #[test]
     fn a_talking_cmd_sets_the_talk_bit_and_moves_nothing() {
         let p = &PROTOCOL_V1;
@@ -5073,8 +4654,7 @@ mod tests {
         assert_eq!(sim.to_wire(p, 0, 0).field_i32(p, "eFlags") & EF_TALK, 0);
     }
 
-    /// `ClientSpawn`'s memset: the capture's first trace, a fresh spawn,
-    /// reads `viewlocked_entNum` 0 (turrets doc, 12.7).
+    /// `ClientSpawn`'s memset: `viewlocked_entNum` 0 (turrets doc 12.7).
     #[test]
     fn a_respawn_clears_the_mount() {
         let p = &PROTOCOL_V1;
@@ -5096,8 +4676,7 @@ mod tests {
         assert_eq!(sim.to_entity(p, 3, 0).field_i32(p, "otherEntityNum"), 0);
     }
 
-    /// `setOrigin` links at the unsnapped origin, and that link holds until
-    /// the next cmd relinks at the snapped one (combat doc 14.3).
+    /// Combat doc 14.3.
     #[test]
     fn a_set_origin_links_unsnapped_until_the_next_cmd() {
         let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
@@ -5109,10 +4688,8 @@ mod tests {
         assert_eq!(sim.link_origin(), sim.ps.origin.trunc());
     }
 
-    /// `TeleportPlayer` (turrets doc, section 8 and 12.7): 200 at the old
-    /// origin and 199 at the destination on temp entities naming the
-    /// client, the origin a unit above the destination, the bit flipped and
-    /// the view set.
+    /// Turrets doc 8 and 12.7: 200 at the old origin, 199 at the new one, a
+    /// unit above the destination.
     #[test]
     fn teleport_player_raises_out_and_in_and_flips_the_bit() {
         use crate::game::temp_entity::Scope;
@@ -5141,8 +4718,7 @@ mod tests {
         assert_eq!(sim.ps.origin.z, 1.0);
     }
 
-    /// A server whose map failed to load still flies its spectators, with no
-    /// collision world to stop them.
+    /// A server whose map failed to load still flies its spectators.
     #[test]
     fn step_flies_without_a_collision_world() {
         let mut sim = ClientSim::spectator([1.0, 2.0, 3.0], 0.0, NULL_USERCMD.angles);
@@ -5162,11 +4738,8 @@ mod tests {
         );
     }
 
-    /// Retail's spectator on mp_carentan dm, flying +x from the intermission
-    /// spot (`tools/offlan_capture.sh`, 2026-10-12): it steps 8.125 onto a
-    /// window sill with `EV_STEP_VIEW` 136 and `bobCycle` 12, and stops
-    /// against the caulk behind the shutters at 1019.875 with a velocity of
-    /// (0, 0, -0) (docs/protocol-1.1.md, "Spectator").
+    /// `EV_STEP_VIEW` 136 on the sill, then the caulk behind the shutters stops
+    /// it at 1019.875 (protocol-1.1.md, "Spectator").
     #[test]
     fn a_spectator_steps_onto_the_sill_retail_s_did() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -5416,10 +4989,8 @@ mod tests {
         }
     }
 
-    /// `ClientSpawn`'s memset, field by field: each field a spawn keeps reads
-    /// as it was, each it clears reads as the connect's constructor left it,
-    /// and the rest as the spawn writes them. The destructure names every
-    /// field, so a new one fails to compile here until it is sorted.
+    /// `ClientSpawn`'s memset, field by field. The destructure names every
+    /// field, so a new one fails to compile until it is sorted.
     #[test]
     fn a_spawn_clears_what_the_memset_clears_and_keeps_the_rest() {
         let (origin, yaw, cmd_angles) = ([10.0, 20.0, 30.0], 90.0, [100, 200, 0]);

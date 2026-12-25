@@ -1,18 +1,9 @@
-//! `func_door`, `func_door_rotating` and `func_rotating` against retail:
-//! mp_carentan with the stock blocks of six submodels replaced by
-//! `fixtures/doors/mp_carentan-doors.ent`, under
-//! `client-probes/probe_doors` with one `--probe-uo-weapon direct` client,
-//! on 1.1d, 1.5b and UO (`fixtures/doors/mp_carentan-dm-doors*.txt`,
-//! recipes in their headers). Every frame's door origins and angles, the
-//! client's origin, the use key's `"trigger"`, the crush damage and the
-//! rotating slave's turn must be retail's, and so must what the client is
-//! sent of each mover off the capture pair `net/*-doors-<v>.bin`: when it
-//! enters and leaves the snapshot, its sound events, `loopSound` and
-//! `constantLight` (cod11-movers.md 26). The replay spawns the client on
-//! the capture's spawn point.
-//!
-//! Needs `COD_DIR` at the capture's install; without it the test returns
-//! early.
+//! `func_door`, `func_door_rotating` and `func_rotating` against 1.1d, 1.5b and
+//! UO: mp_carentan with six submodels replaced by
+//! `fixtures/doors/mp_carentan-doors.ent`, under `client-probes/probe_doors`.
+//! Compared every frame: the doors' origins and angles, the client's origin,
+//! the `"trigger"`s, the crush damage, and what the client is sent of each
+//! mover (cod11-movers.md 26).
 
 use crate::common;
 use std::collections::BTreeMap;
@@ -152,13 +143,9 @@ fn doors_run_as_on_retail_uo() {
     );
 }
 
-/// What the client is sent of each mover past the clients, one line per
-/// change: `W <time> <number> in <eventSequence> <loopSound>
-/// <constantLight>` when it enters the snapshot, `out` when it leaves,
-/// `ev <event> <parm>` for each event its ring took while sent, and
-/// `loop` and `light` when they change; and `W <time> hit <event>
-/// <surfType>` for each bullet impact's temp entity as it first comes
-/// (the round on door_h: one on the door, one on the wall behind it).
+/// What the client is sent of each mover, a line a change: `W <time> <number> in
+/// <eventSequence> <loopSound> <constantLight>` or `out`, `ev <event> <parm>`, `loop`,
+/// `light`, and `W <time> hit <event> <surfType>` for each bullet impact's first snapshot.
 pub fn wire_lines<'a>(
     p: &Cod1Wire,
     frames: impl IntoIterator<Item = (i32, &'a BTreeMap<u32, EntityState>)>,

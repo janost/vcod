@@ -1,15 +1,8 @@
-//! The prematch period against retail: `play-1.7-prematch.txt`
-//! (`crates/cod4/tests/fixtures/net/`, recipe in its header) is one
-//! `cod4_probe` (`--team allies --class assault_mp,0 --script idle`)
-//! joining a fresh retail `cod4_lnxded` 1.7 `war` level on mp_crash 3 s
-//! after the server started, so its first snapshot falls inside
-//! `_globallogic::matchStartTimer`: "Waiting for teams" over a 15 s timer,
-//! then "Match begins in" over 5 s from 14800, both gone at 19800
-//! (cod4-hud.md 5.1). The same probe joins [`Cod4Server`] in process on
-//! retail's level clock; every HUD element of every snapshot both sent at
-//! one server time is diffed (`test_harness::hud_diffs`), and the server
-//! commands it read, in order (the prematch's `ui_hud_hardcore` among
-//! them). Needs `COD4_DIR`.
+//! The prematch period against `play-1.7-prematch.txt` (cod4-hud.md 5.1): the
+//! same probe joins [`Cod4Server`] in process on retail's level clock, and
+//! every HUD element of every snapshot both sent at one server time
+//! (`test_harness::hud_diffs`) and the server commands it read, in order, are
+//! compared.
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -46,9 +39,8 @@ fn the_prematch_hud_matches_retail() {
     pins[0].push_back(Some((origin, [0.0, yaw, 0.0])));
     sv.game.level.as_mut().unwrap().rt.host.spawn_pins =
         Some(std::rc::Rc::new(std::cell::RefCell::new(pins)));
-    // `cod4_probe`'s rule: the team a second past the first snapshot, the
-    // class 1.5 s after; 2550 lands the class on the frame retail's did,
-    // so the spawn falls on its twin's.
+    // `cod4_probe`'s rule: the team a second past the first snapshot, the class
+    // 1.5 s after. 2550 lands the class on the frame retail's did.
     let mut p = Probe::new(
         "pre",
         0,

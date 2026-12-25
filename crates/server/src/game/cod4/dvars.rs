@@ -409,8 +409,6 @@ pub fn register(cvars: &mut Cvars) {
 mod tests {
     use super::*;
 
-    /// Every dvar pmove reads is registered, at the value and in the domain
-    /// `Rules` has.
     #[test]
     fn the_registered_defaults_are_the_rules() {
         use vcod_cod4::pmove::Rules;
@@ -437,8 +435,7 @@ mod tests {
         }
     }
 
-    /// A script's write holds until the next level's registration, which
-    /// puts a cheat protected dvar back while `sv_cheats` is 0.
+    /// The registration puts it back while `sv_cheats` is 0.
     #[test]
     fn a_level_puts_the_cheat_dvars_back() {
         for (cheats, kept) in [("0", "39"), ("1", "64")] {

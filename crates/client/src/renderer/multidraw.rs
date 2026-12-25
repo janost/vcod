@@ -4,7 +4,6 @@
 /// One indexed draw's arguments, 20 bytes, as the indirect buffer holds them.
 pub type Args = wgpu::util::DrawIndexedIndirectArgs;
 
-/// Bytes of one [`Args`] in the buffer.
 const ARGS_BYTES: u64 = size_of::<Args>() as u64;
 
 /// The frame's indirect args. Callers [`Self::reserve`] before encoding;
@@ -46,8 +45,7 @@ impl FrameDraws {
         true
     }
 
-    /// Appends `a` and returns its index, or `None` past the reserve (the
-    /// caller skips the draw).
+    /// The index of `a`, or `None` past the reserve: the caller skips the draw.
     pub fn push(&mut self, a: Args) -> Option<u32> {
         if self.args.len() as u32 >= self.cap {
             self.skipped += 1;
@@ -115,10 +113,8 @@ pub struct GeomBuf<'a> {
     pub format: wgpu::IndexFormat,
 }
 
-/// The buffers of each [`Geometry`] a pass section draws from, borrowed per
-/// [`RunEncoder::draw`] call so the encoder holds no lifetime and a section
-/// that switches worlds passes the new ones. A geometry's buffers stay the
-/// same between [`RunEncoder::break_run`]s.
+/// Borrowed per [`RunEncoder::draw`] call, so the encoder holds no lifetime. A
+/// geometry's buffers stay the same between [`RunEncoder::break_run`]s.
 #[derive(Clone, Copy, Default)]
 pub struct GeometryBufs<'a> {
     pub world: Option<GeomBuf<'a>>,
@@ -163,31 +159,26 @@ pub enum TraceOp {
     },
 }
 
-/// Turns a pass's draws into runs: draws pushed back to back under an
-/// equal [`RunKey`] go as one multi-draw. A run that opens sets the pipeline and, when the geometry
-/// differs from the last bound, binds its buffers; direct draws bind theirs
-/// through [`Self::bind`]. [`Self::flush`] issues the open run. A caller that
-/// draws directly (it may rebind buffers), ends the pass or stamps the
-/// profiler calls [`Self::break_run`] first.
+/// Draws pushed back to back under an equal [`RunKey`] go as one multi-draw.
+/// Call [`Self::break_run`] before a direct draw, a pass end or a profiler
+/// stamp.
 #[derive(Default)]
 pub struct RunEncoder {
     /// The open run: its key, first arg and arg count.
     open: Option<(RunKey, u32, u32)>,
     /// The geometry whose buffers the pass has bound.
     bound: Option<Geometry>,
-    /// What the runs issued: one multi-draw per flush, a pipeline per run
-    /// opened, a draw of its [`DrawKind`] per [`Args`]. The caller adds it
-    /// to the frame's at the pass end.
+    /// One multi-draw per flush, a pipeline per run opened, a draw of its
+    /// [`DrawKind`] per [`Args`].
     pub census: PassCensus,
     #[cfg(test)]
     pub trace: Vec<TraceOp>,
 }
 
 impl RunEncoder {
-    /// Draws `a` under `key`, counted as `kind`. A key change, or an arg
-    /// not next to the run's last, flushes the open run first (under the
-    /// old geometry), then sets the pipeline and binds the new geometry. A
-    /// push past the reserve, or a geometry `geo` lacks, skips the draw.
+    /// Draws `a` under `key`, counted as `kind`. A key change, or an arg not
+    /// next to the run's last, flushes the open run first. A push past the
+    /// reserve, or a geometry `geo` lacks, skips the draw.
     pub fn draw(
         &mut self,
         pass: &mut wgpu::RenderPass,
@@ -273,9 +264,8 @@ impl RunEncoder {
         self.trace.push(TraceOp::Dlights { batch, draws });
     }
 
-    /// Flushes before a direct draw, a pass end or a profiler stamp. The
-    /// pipeline and buffers are unknown after them, so the next draw sets
-    /// both.
+    /// The pipeline and buffers are unknown after a direct draw or a pass end,
+    /// so the next draw sets both.
     pub fn break_run(&mut self, pass: &mut wgpu::RenderPass, draws: &FrameDraws) {
         self.flush(pass, draws);
         self.bound = None;
@@ -284,10 +274,8 @@ impl RunEncoder {
     }
 }
 
-/// What a shadow caster pass draws through: the tables group (its images,
-/// records and instances), and the frame's entity records and indirect
-/// args, both reserved before encoding (`Renderer::reserve_ent_records`,
-/// `reserve_frame_draws`).
+/// What a shadow caster pass draws through. The records and args are reserved
+/// before encoding (`Renderer::reserve_ent_records`, `reserve_frame_draws`).
 pub struct CastFrame<'a> {
     pub tables: &'a wgpu::BindGroup,
     pub records: &'a std::cell::RefCell<super::tables::Table<super::tables::EntRecord>>,
@@ -321,7 +309,6 @@ impl CastFrame<'_> {
         self.draw(pass, (enc, geo), key, a);
     }
 
-    /// Draws `a` under `key` as a caster draw.
     pub fn draw(
         &self,
         pass: &mut wgpu::RenderPass,
@@ -479,10 +466,6 @@ mod tests {
         assert!(pollster::block_on(scope.pop()).is_none());
     }
 
-    /// A real pass over two geometries (u16 and u32 indices) and two
-    /// pipelines: the trace follows the split, a geometry binds when a run
-    /// opens on it and again after a break, a push past the reserve skips,
-    /// a direct draw sits between runs, and no validation error.
     #[test]
     fn encoder_follows_the_split_in_a_real_pass() {
         use wgpu::util::DeviceExt;

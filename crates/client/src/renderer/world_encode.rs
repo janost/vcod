@@ -72,7 +72,6 @@ impl WorldGpu {
         }
     }
 
-    /// Stage params slot `slot`'s dynamic offset into `stage_params_buf`.
     pub(super) fn stage_offset(&self, slot: u32) -> u32 {
         u32::try_from(u64::from(slot) * self.stage_params_stride)
             .expect("stage params slot offset fits a dynamic offset")
@@ -80,10 +79,8 @@ impl WorldGpu {
 }
 
 impl Renderer {
-    /// The profile's GPU group of the main pass's `item` (`frame_prof::Group`):
-    /// a world draw on a static model's lit set is `Smodel`; `soft` says
-    /// whether an fx run reads the depth copy. A CoD4 stretch of world items
-    /// stamps only its first item's (cod4-client-perf.md 25.3).
+    /// The profile's GPU group of the main pass's `item`; `soft` says whether
+    /// an fx run reads the depth copy.
     pub(super) fn draw_group(
         &self,
         item: SortedItem,
@@ -311,13 +308,9 @@ impl Renderer {
         });
     }
 
-    /// The scene pass's world items `items` (each a `SortedItem::World`)
-    /// into `sink`, the lit ones into `enc`'s runs, from what `at` left
-    /// bound, or from nothing: then the open run (an entity one) ends and
-    /// the world's buffers bind first. Returns
-    /// what the last draw left bound; the last run stays open. `fx_ready`
-    /// is [`Self::emit_world_draw`]'s; `equal` picks the draws the depth
-    /// prepass laid down, whose colour draws under EQUAL.
+    /// The lit items go into `enc`'s runs, from what `at` left bound; without
+    /// it the open run ends first. Returns what the last draw left bound; the
+    /// last run stays open. `equal` picks the draws the prepass laid down.
     pub(super) fn encode_world_items(
         &self,
         sink: &mut wgpu::RenderPass<'_>,
@@ -346,9 +339,8 @@ impl Renderer {
                 .nth(set)
                 .expect("collected from these sets");
             let fd = &frame_draws[i as usize];
-            // a direct draw reads its set's camera; a lit draw reads its
-            // pose from its record, so any set's camera serves it and a
-            // moved model ends no run
+            // a direct draw reads its set's camera; a lit draw takes its pose
+            // from its record, so any set's camera serves it
             let bind_cam = |sink: &mut wgpu::RenderPass<'_>,
                             enc: &mut RunEncoder,
                             draws: &FrameDraws,
@@ -409,18 +401,9 @@ impl Renderer {
         &runs[lo..hi]
     }
 
-    /// The depth prepass's world draws joined. A pass that only writes the
-    /// nearest depth (LessEqual, no colour) leaves every sample at its
-    /// nearest fragment whatever the draw order, so per set, sidedness and
-    /// flag wave (the one material switch `vs_main`'s position reads) the
-    /// gathered ranges go in index order and ranges that touch draw as
-    /// one; batches of one material sit side by side in the gathered
-    /// buffer. With `floatz` the draws [`takes_floatz`] accepts write
-    /// `floatZ` too; an alpha-tested one reads its material's colour map,
-    /// so its ranges join only within the material. Each join is one
-    /// [`Args`] of `enc`'s runs, which split only where the pipeline does;
-    /// a lit draw's pose is its record's, so one camera serves every set.
-    /// Returns the draws.
+    /// The prepass's world draws: ranges that touch and share a set, sidedness,
+    /// wave and, with `floatz`, a cut material draw as one, in index order.
+    /// LessEqual depth alone does not depend on the order. Returns the draws.
     pub(super) fn encode_prepass_world_joined(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -517,18 +500,9 @@ impl Renderer {
         n
     }
 
-    /// `r_vc_depthprepass`' depth-only draws: every world draw
-    /// [`takes_prepass`] accepts across the world's sets and, with `ents`,
-    /// every non-gun entity surface whose skin [`ent_takes_prepass`].
-    /// Its own pass, with no colour target; the scene's first pass loads
-    /// the depth it leaves. With `floatz` (a CoD4 frame a feather reads,
-    /// cod4-client-perf.md 35) it takes 1.7's set instead, the draws whose
-    /// material has a `build floatz` technique and prepass key 0 to 2
-    /// ([`takes_floatz`], alpha-tested ones among them), and every draw
-    /// writes the view depth into the feather's R32F target, as 1.7's
-    /// prepass writes `floatZ` (`R_DepthPrepassCallback`, iw3mp.exe
-    /// 0x658f40). The world's and the entities' draws go as multi-draw
-    /// runs.
+    /// `r_vc_depthprepass` (cod4-client-perf.md 12). With `floatz` it takes 1.7's set
+    /// ([`takes_floatz`]) and writes the view depth too, as `R_DepthPrepassCallback`
+    /// (iw3mp.exe 0x658f40; cod4-client-perf.md 35). Returns the draws.
     pub(super) fn encode_depth_prepass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -722,12 +696,9 @@ impl Renderer {
         n
     }
 
-    /// The scene pass's entity surface items `items[from..end]` (no gun) as
-    /// `enc`'s runs, each [`ent_join`] one draw (never across `stops`).
-    /// Unless `bound`, the open run (a world one) ends and the camera,
-    /// tables and bone groups bind first; the runs bind the geometry pool.
-    /// `equal` picks the skins whose first stage the depth prepass laid
-    /// down, drawn under EQUAL. Returns the item after the last drawn.
+    /// The entity surface items `items[from..end]` (no gun) as `enc`'s runs, each
+    /// [`ent_join`] one draw. Unless `bound`, the open run ends and the camera, tables
+    /// and bone groups bind first. Returns the item after the last drawn.
     pub(super) fn encode_ent_items(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -788,10 +759,8 @@ impl Renderer {
         j
     }
 
-    /// The dlight runs of the batches and the lights of the mark runs
-    /// `items` drew, after them in their order: the lights `vc_shadows`
-    /// holds back for its mask (a vcod extra). Returns the mark light
-    /// draws.
+    /// The dlight runs `vc_shadows` holds back for its mask, after the items'
+    /// batches and in their order. Returns the mark light draws.
     pub(super) fn emit_held_dlights(
         &self,
         sink: &mut wgpu::RenderPass<'_>,
@@ -838,11 +807,9 @@ impl Renderer {
         mark_draws
     }
 
-    /// The dlight runs of `set`'s `batch`: per light, each of its
-    /// material's dlight stages over the triangles the light reaches
-    /// (`dlight.rs`), under the set's camera, which the caller has bound.
-    /// Leaves the dlight pipelines, groups 1 to 3, vertex slot 1 and the
-    /// dlight indices bound; returns its draws.
+    /// The dlight runs of `set`'s `batch`, under the set's camera, which the
+    /// caller has bound. Leaves the dlight pipelines, groups 1 to 3, vertex
+    /// slot 1 and the dlight indices bound; returns its draws.
     pub(super) fn emit_batch_dlights(
         &self,
         sink: &mut wgpu::RenderPass<'_>,

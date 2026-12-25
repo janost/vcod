@@ -67,10 +67,8 @@ pub(super) enum FxBlend {
     Opaque,
 }
 
-/// One draw of an fx material: a stage's image (the anim frame at the
-/// frame's shader time), blend, `FX_VERT_*` bits and texture matrix. The
-/// fx pass draws a run's quads once per stage, stage by stage, as retail's
-/// stage loop does (0x500b30).
+/// One draw of an fx material's stage. The fx pass draws a run's quads once per
+/// stage, stage by stage, as retail's stage loop (0x500b30).
 pub(super) struct FxStageDraw<'a> {
     pub(super) image: &'a str,
     pub(super) blend: FxBlend,
@@ -83,16 +81,9 @@ pub(super) struct FxStageDraw<'a> {
     pub(super) depth_always: bool,
 }
 
-/// The stages the fx pass draws for a material, in order. Retail's base loop
-/// (0x500b30) draws every stage not flagged `perLight` (vcod parks those in
-/// `Material::dlight`), each through 0x5008a0 with its own colours
-/// (0x4ffa60), texture coordinates (0x500400), image (0x4fe0e0) and state
-/// (0x4d57b0). Bundle 1 is not drawn: a `$lightmap` there is the white
-/// image under a registered material's lightmap index -4 (0x4f3699). A stage
-/// whose bundle 0 is not an image file draws nothing here. A stage wraps
-/// its image unless the bundle says `clamp` (image flags 0x10, 0x20;
-/// 0x4ec6e9). A material without a script draws its name as the image,
-/// straight alpha and clamped, as the pass always drew it.
+/// The stages the fx pass draws, in order: all but the `perLight` ones (0x500b30). Bundle
+/// 1 is not drawn, as a `$lightmap` there is the white image (0x4f3699). Without a
+/// script: the name as the image, straight alpha, clamped.
 pub(super) fn fx_stage_draws<'a>(
     shader: Option<&'a Material>,
     name: &'a str,
@@ -175,12 +166,9 @@ pub(super) fn fx_stage_images<'a>(
     out
 }
 
-/// The feather scale a stage's quads carry: the material's
-/// `featherParms.x` when the stage's blend reads the source alpha the
-/// feather fades (z_feather.hlsl scales only `color.a`;
-/// cod2-materials.md 9.5), else 0. `r_zFeather` 0 (`zfeather` false)
-/// draws a CoD4 set as its plain remap, with no feather at all
-/// (cod4-effects.md 14).
+/// The feather scale of a stage's quads: `featherParms.x` when its blend reads
+/// the source alpha, the one channel z_feather.hlsl scales (cod2-materials.md
+/// 9.5), else 0. `r_zFeather` 0 turns a CoD4 set's off (cod4-effects.md 14).
 pub(super) fn fx_feather(sh: Option<&Material>, draw: &FxStageDraw, zfeather: bool) -> f32 {
     let Some(fp) = sh
         .filter(|sh| zfeather || !sh.feather_view_depth)
@@ -196,11 +184,9 @@ pub(super) fn fx_feather(sh: Option<&Material>, draw: &FxStageDraw, zfeather: bo
     if reads_alpha { fp.max(0.0) } else { 0.0 }
 }
 
-/// How the fx pass draws one stage: its blend and its `FX_VERT_*` bits.
-/// Retail fogs a stage unless the shader is `nofog` (0x4fbc71), towards
-/// black when it blends onto `GL_ONE` (0x4d2ad0); the colour that reaches
-/// the blend is texture times the gen's colour under `GL_MODULATE`, so a
-/// `GL_SRC_ALPHA` source reads the texture's alpha.
+/// Retail fogs a stage unless the shader is `nofog` (0x4fbc71), towards black
+/// when it blends onto `GL_ONE` (0x4d2ad0). A `GL_SRC_ALPHA` source reads the
+/// texture's alpha, which `GL_MODULATE` leaves in the colour that blends.
 pub(super) fn fx_stage_draw(sh: &Material, st: &Stage) -> (FxBlend, u32) {
     use BlendFactor as F;
     let mut flags = if sh.nofog { FX_VERT_NOFOG } else { 0 };
@@ -227,17 +213,9 @@ pub(super) fn fx_stage_draw(sh: &Material, st: &Stage) -> (FxBlend, u32) {
     (blend, flags)
 }
 
-/// A stage's vertex colour for a sprite whose own colour is `v` (the efx
-/// `rgb` and `alpha` curves, CoDMP.exe 0x48e640, 0x48e7d0), as 0x4ffa60
-/// computes it: `identity` is white and `identityLighting` identityLight
-/// flat, both opaque, whatever the sprite's colour; `vertex` takes the
-/// sprite's colour times identityLight, `exactVertex` as it is; `const` and
-/// `wave` ignore it. The parser gives `rgbGen vertex` and `exactVertex`
-/// `alphaGen vertex` (0x4f8d4f), so their stages fade with the sprite, and
-/// alphaGen identity is opaque elsewhere (0x4ffa60's alpha case 0, which
-/// leaves `rgbGen vertex`'s copied alpha at identityLight 1). A
-/// stage blending `GL_ONE GL_ONE` reads no source alpha; `fs_additive`
-/// scales by it, so it gets 1.
+/// A stage's vertex colour for a sprite coloured `v` (0x4ffa60). `rgbGen
+/// vertex` and `exactVertex` imply `alphaGen vertex` (0x4f8d4f). `GL_ONE
+/// GL_ONE` reads no source alpha, but `fs_additive` scales by it: 1.
 pub(super) fn fx_stage_rgba(
     stage: Option<&Stage>,
     v: [f32; 4],
@@ -308,9 +286,8 @@ pub(super) fn fx_blend_state(blend: FxBlend) -> Option<wgpu::BlendState> {
     }
 }
 
-/// World-space fx quads. One pipeline per [`FxBlend`], and the same five
-/// with the `vc_softParticles` fade. One draw call per stage of each
-/// contiguous same-shader run.
+/// World-space fx quads: one draw call per stage of each contiguous same-shader
+/// run.
 pub(super) struct FxPass {
     /// Indexed by `FxBlend as usize`.
     pub(super) pipelines: [wgpu::RenderPipeline; 5],
@@ -344,14 +321,12 @@ pub(super) struct FxRun {
     pub(super) sort: f32,
     /// Its quads carry a feather, so it reads the scene depth copy.
     pub(super) feather: bool,
-    /// CoD4's feather (`feather_view_depth`): 1.7's `floatZ` holds the
-    /// models and the view weapon, so its copy waits for the split
-    /// (cod4-client-perf.md 20); CoD2's goes before the first model.
+    /// CoD4's feather: 1.7's `floatZ` holds the models, so its copy waits for
+    /// the split (cod4-client-perf.md 20); CoD2's goes before the first model.
     pub(super) view_depth: bool,
-    /// A CoD4 distortion run (`FX_VERT_DISTORT`): drawn through
-    /// `FxPass::distort_pipeline` over the scene copy, after the split.
+    /// A CoD4 distortion run, drawn over the scene copy after the split.
     pub(super) distort: bool,
-    /// A run of CoD2 clouds (`fx_cloud`): its instances, and no quads.
+    /// A run of CoD2 clouds has instances and no quads.
     pub(super) cloud: Option<std::ops::Range<u32>>,
     /// Drawn through `FxPass::always_pipelines`.
     pub(super) depth_always: bool,
@@ -424,14 +399,11 @@ impl Renderer {
         self.fx.textures.len()
     }
 
-    /// Quads in draw order (already back-to-front); `time` is the client's
-    /// clock in seconds ([`ShaderClock`]) (tcMod, animMap, wave gens). Unseen images resolve
-    /// lazily; an unresolvable one warns once and is cached as `None`. Each
-    /// run draws once per stage (`fx_stage_draws`).
+    /// Quads back to front; `time` in seconds ([`ShaderClock`]). An image that
+    /// does not resolve warns once and is cached as `None`.
     pub fn set_fx_quads(&mut self, fs: &dyn AssetSource, quads: Vec<FxQuad>, time: f64) {
         let time = ShaderClock(time);
-        // build_quads is capped by construction; the vertex buffer is sized
-        // exactly, so truncate anyway.
+        // the vertex buffer is sized for the cap
         let quads = if quads.len() > MAX_FX_QUADS {
             if !std::mem::replace(&mut self.fx_cap_warned, true) {
                 log::warn!(
@@ -444,12 +416,8 @@ impl Renderer {
             &quads[..]
         };
 
-        // Retail's draw list keys an effect's polygons by material sort
-        // first (shader doc 5); within a sort they keep the sim's
-        // back-to-front order. An fx material without a script is
-        // implicit, straight alpha, and sorts as a blend.
-        // One sort lookup per run of a shader, keyed before the (stable)
-        // sort, not two hash lookups per comparison.
+        // By material sort first, as retail's draw list (shader doc 5), back to
+        // front within one. One lookup per run of a shader.
         let mut sorts: HashMap<&str, f32> = HashMap::new();
         let mut last: Option<(&str, f32)> = None;
         let mut order: Vec<(f32, &FxQuad)> = Vec::with_capacity(quads.len());
@@ -540,7 +508,7 @@ impl Renderer {
     }
 
     /// The frame's scene lights (at most `MAX_SCENE_LIGHTS`), nearest the
-    /// camera first, for the entity and prop picks and the dlight pass.
+    /// camera first.
     pub fn set_fx_lights(&mut self, lights: &[FxLight]) {
         self.level.scene_lights = entity_light::scene_lights(lights);
     }
@@ -739,12 +707,9 @@ pub(super) fn create_fx_pass(
     }
 }
 
-/// What a quad's vertex colour is scaled by on its way into the
-/// framebuffer, from the material's first stage: the lit gens (`vertex`,
-/// `identityLighting`, `constLighting`, `wave`) take `identityLight`,
-/// `identity`, `exactVertex` and `const` none. A material with no script is
-/// implicit 2D or fx, `rgbGen vertex` (0x4fc440 case -4); see
-/// docs/research/cod11-gamma.md, section 5.
+/// What a quad's vertex colour is scaled by: `identityLight` for a lit gen in
+/// the first stage and for a material without a script, `rgbGen vertex`
+/// (0x4fc440 case -4; docs/research/cod11-gamma.md, section 5).
 pub(super) fn colour_scale(shader: Option<&Material>, identity_light: f32) -> f32 {
     match shader
         .and_then(|sh| sh.stages.first())
@@ -755,11 +720,9 @@ pub(super) fn colour_scale(shader: Option<&Material>, identity_light: f32) -> f3
     }
 }
 
-/// Resolves an fx or HUD shader name to a loadable texture path through
-/// the shader scripts' image map and `assets::resolve_bundle_image`.
-/// `load_path_image` never fails (a missing file becomes the default
-/// image), so unresolvable names must be caught here or they draw
-/// default-image quads.
+/// An fx or HUD shader name's texture path. `load_path_image` never fails, so a
+/// name that does not resolve must be caught here or it draws default-image
+/// quads.
 pub(super) fn resolve_fx_path(
     shader_images: &HashMap<String, String>,
     fs: &dyn AssetSource,
@@ -772,10 +735,9 @@ pub(super) fn resolve_fx_path(
     assets::resolve_bundle_image(fs, path)
 }
 
-/// How an effect's image loads. The efx `shaders` field registers through
-/// `RE_RegisterShader` (refexport 0x4fca80, lightmap index -4), so an
-/// effect image is mipmapped and takes `r_picmip` unless its shader says
-/// `nomipmaps` / `nopicmip` (docs/research/cod11-front-end.md, section 14).
+/// An effect image registers through `RE_RegisterShader` (refexport 0x4fca80):
+/// mipmapped, under `r_picmip`, unless its shader says `nomipmaps` or
+/// `nopicmip` (docs/research/cod11-front-end.md, section 14).
 pub(super) struct FxImage<'a> {
     pub(super) gamma: Option<&'a [u8; 256]>,
     pub(super) picmip: u32,
@@ -783,9 +745,7 @@ pub(super) struct FxImage<'a> {
     pub(super) mipmap: bool,
 }
 
-/// `upload_levels` handles both RGBA sprites and BC `.dds` mip chains (many
-/// effect textures are DXT5). Unresolvable names warn once; the caller
-/// caches the `None`.
+/// A name that does not resolve warns once; the caller caches the `None`.
 pub(super) fn resolve_fx_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,

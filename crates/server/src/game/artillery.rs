@@ -130,7 +130,6 @@ impl Barrage {
     }
 }
 
-/// The temp entity one [`Out`] raises.
 pub fn temp_entity(out: &Out, explosion_type: i32) -> crate::game::temp_entity::TempEntity {
     let (event, at) = match out {
         Out::Launch(at) => (EV_UO_PROJECTILE_LAUNCH, at),
@@ -175,10 +174,7 @@ mod tests {
         }
     }
 
-    /// The capture's shape: the first launch 250 ms past the cmd's level
-    /// time, the first incoming `projectileDelay` past it, 15 of each, the
-    /// launches about twice as dense as the incomings, every incoming
-    /// inside `projectileRadius` at the strike's height, then the free.
+    /// The capture's shape; the launches come about twice as dense as the incomings.
     #[test]
     fn a_barrage_launches_and_drops_fifteen_shells() {
         let at = Vec3::new(3071.0, -2176.0, 0.0);

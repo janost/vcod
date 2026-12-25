@@ -1,13 +1,11 @@
-//! The live tests' harness: a client thread and an in-process server
-//! on one `sim` clock (`run_held`, `serve`), and the slots that cap how
-//! many live servers run at once (`live_slot`). The tools (`crate::tools`)
-//! share only the clock reads, which are the wall's outside a test.
+//! The live tests' harness: a client thread and an in-process server on one
+//! `sim` clock (`run_held`, `serve`), and the cap on live servers at once
+//! (`live_slot`). The tools (`crate::tools`) share only the clock reads.
 
 use std::time::{Duration, Instant};
 
-/// How many live CoD4 servers this test binary runs at once: each holds
-/// a loaded map, a client and its session, up to 0.8 GB at the peak
-/// (docs/dev/testing.md, "CoD4 live tests"). `VCOD_LIVE_SLOTS` sets it.
+/// How many live CoD4 servers this binary runs at once, each up to 0.8 GB at
+/// the peak (docs/dev/testing.md, "CoD4 live tests").
 #[cfg(test)]
 fn live_slots() -> usize {
     static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
@@ -34,10 +32,8 @@ thread_local! {
 #[cfg(test)]
 pub(crate) struct LiveSlot(bool);
 
-/// Waits for a free slot before a test builds a live server, so a run
-/// on every core holds at most [`live_slots`] maps whatever its
-/// `--test-threads`. Taken before the sim clock starts: a wait inside
-/// one would trip its stall asserts.
+/// Waits for a free slot before a test builds a live server. Take it before the
+/// sim clock starts: a wait inside one would trip its stall asserts.
 #[cfg(test)]
 pub(crate) fn live_slot() -> LiveSlot {
     if HOLDS.get() {
@@ -103,7 +99,6 @@ pub(crate) fn since(t: Instant) -> Duration {
 pub(crate) trait Held {
     /// Ahead of a turn's packets.
     fn turn(&mut self) {}
-    /// One server frame at `at`.
     fn frame(&mut self, at: Instant);
     fn frame_ms(&self) -> u64;
     fn handle_packet(&mut self, from: std::net::SocketAddr, pkt: &[u8], now: Instant);
@@ -164,13 +159,9 @@ impl Held for vcod_server::cod2::Cod2Server {
     }
 }
 
-/// An in-process server's loop under `client`, on `clock`: each turn
-/// reads the packets the client sent (stamped with the time it sent
-/// them), runs every frame ([`Held::frame_ms`]) due by the clock and
-/// sends what they queued. `tick` runs ahead of each frame, at its
-/// time, between the packets' cmds and the frame (it may move the next
-/// frame's time); once it returns false the server goes quiet for
-/// good: nothing read, run or sent.
+/// An in-process server's loop under `client`: each turn reads the packets sent (stamped
+/// with their send time), runs every frame due by `clock` and sends its packets. `tick`
+/// runs ahead of each frame; once it returns false the server goes quiet for good.
 #[cfg(test)]
 pub(crate) fn serve<S: Held, T>(
     sv: &mut S,
@@ -222,10 +213,8 @@ pub(crate) fn serve_until<S: Held>(
     }
 }
 
-/// `client` against `sv` on one fresh [`sim`] clock, through
-/// [`serve`]: its frames, the server's frames and every packet between
-/// them land on the same times run to run whatever the wall does.
-/// `tick` is [`serve`]'s.
+/// `client` against `sv` on one fresh [`sim`] clock: frames and packets land on
+/// the same times run to run whatever the wall does. `tick` is [`serve`]'s.
 #[cfg(test)]
 pub(crate) fn run_held<S: Held, T: Send + 'static>(
     sv: &mut S,
@@ -241,17 +230,9 @@ pub(crate) fn run_held<S: Held, T: Send + 'static>(
     handle.join().unwrap()
 }
 
-/// The clock a live test's client thread and its in-process server
-/// share, so the test runs as fast as both compute instead of in real
-/// time. Only the client moves it, with every sleep ([`clk_sleep`]),
-/// and each sleep waits until [`serve`] has read every packet sent
-/// before and run every server frame due by then; the session's own
-/// clock reads it ([`clock_now`]), so the two run in lockstep however
-/// slow a frame is or however long the client computes between
-/// sleeps (an asset load). The join waits and times out on it too, a
-/// frame a wait (`conn::set_thread_clock`), so a client wait that
-/// does not sleep on it never ends: [`Clock::turn`] fails one that
-/// leaves the clock still for [`STALL`].
+/// The clock a live test's client and server share. Only the client's sleeps
+/// ([`clk_sleep`]) move it, and each waits until [`serve`] has caught up, so the two run
+/// in lockstep. A client wait that does not sleep on it fails after [`STALL`].
 #[cfg(test)]
 pub(crate) mod sim {
     use std::cell::RefCell;
@@ -265,7 +246,6 @@ pub(crate) mod sim {
     pub(crate) struct Clock(Arc<(Mutex<State>, Condvar)>);
 
     struct State {
-        /// The clock.
         now: Instant,
         /// What the server has run up to.
         served: Instant,
@@ -333,7 +313,6 @@ pub(crate) mod sim {
         }
     }
 
-    /// A client thread on `clock`.
     pub(crate) fn spawn<T: Send + 'static>(
         clock: &Clock,
         f: impl FnOnce() -> T + Send + 'static,

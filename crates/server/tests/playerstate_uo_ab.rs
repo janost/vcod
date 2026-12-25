@@ -1,11 +1,6 @@
-//! The playerstate a protocol 22 server spawns a player into, diffed field
-//! by field against the retail United Offensive 1.51b capture
-//! `fixtures/playerstate/mp_cassino-dm-uo.txt` (`--save-playerstate
-//! --capture-tag uo` beside `COD_VERSION=uo tools/run_server.sh`; the header
-//! names the join). UO's 114 fields include the sprint and fatigue ones
-//! (docs/research/coduo-diff.md 4, 20).
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! The playerstate a protocol 22 server spawns a player into, field by field
+//! against the UO 1.51b capture `playerstate/mp_cassino-dm-uo.txt`; its header
+//! names the join (coduo-diff.md 4, 20).
 
 use crate::common;
 
@@ -104,9 +99,8 @@ fn a_spawned_uo_player_matches_retail() {
         diffs.join("\n")
     );
 
-    // The spawn is one of the map's DM spawn points, dropped to the floor by
-    // `placeSpawnpoint` (which may nudge it under a unit sideways out of a
-    // wall, as -688 -1160's is here).
+    // `placeSpawnpoint` may nudge the point under a unit sideways out of a
+    // wall.
     let origin = ours.origin(p);
     let spawns: Vec<[f32; 3]> = vcod_common::bsp::entity_blocks(&bsp.entities)
         .iter()

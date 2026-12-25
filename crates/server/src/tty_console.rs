@@ -1,10 +1,7 @@
-//! CoD1's tty console: the line editor `Sys_ConsoleInput` runs when stdin
-//! is a terminal and `ttycon` is on (Q3 1.32's, in 1.1d, 1.5b and UO
-//! 1.51b alike). Raw mode, its own echo, a 32-line history on the arrow
-//! keys and tab completion over command and cvar names; each log record
-//! takes the line down and puts it back (`Sys_Print`'s `tty_Hide` and
-//! `tty_Show`). CoD2 1.3 and CoD4 1.7 force `ttycon` off. Addresses and
-//! the quirks kept: cod11-server-handshake.md, "The stdin console".
+//! CoD1's tty console: the line editor `Sys_ConsoleInput` runs when stdin is a
+//! terminal and `ttycon` is on (cod11-server-handshake.md, "The stdin
+//! console"): raw mode, a 32-line history, tab completion; each log record
+//! takes the line down and puts it back. CoD2 and CoD4 force `ttycon` off.
 
 #![allow(unsafe_code)]
 
@@ -151,13 +148,9 @@ impl Editor {
         out.extend_from_slice(&self.line);
     }
 
-    /// `Field_CompleteCommand` (cod_lnxded 0x806d43c) on the line, with
-    /// the tty's cleanup after it: the first token against `names`
-    /// (commands, then cvars, as `Cmd_CommandCompletion` and
-    /// `Cvar_CommandCompletion` walk them). One match is completed with
-    /// a space; several cut the line to the longest prefix they share and
-    /// come back as the lines to print (`]` and the line, then each match
-    /// indented four).
+    /// `Field_CompleteCommand` (0x806d43c): the first token against `names`. One match is
+    /// completed with a space; several cut the line to their longest shared prefix and come
+    /// back as the lines to print (`]` and the line, then each match indented four).
     pub fn complete(&mut self, names: &[String]) -> Vec<String> {
         let text = String::from_utf8_lossy(&self.line).into_owned();
         // No name holds a quote, so CoD1's rule serves every game.
@@ -266,10 +259,9 @@ mod term {
         unsafe { libc::isatty(0) == 1 }
     }
 
-    /// `Sys_ConsoleInputInit`'s tty branch (cod_lnxded 0x80c57ec): raw mode
-    /// on fd 0 and the reader thread, which sends each entered line and
-    /// asks for the names a tab completes against through `tx`. The old
-    /// settings come back at exit, from `atexit`, or on [`restore`].
+    /// `Sys_ConsoleInputInit`'s tty branch (0x80c57ec): raw mode on fd 0 and the reader
+    /// thread, which sends each entered line and asks for a tab's names through `tx`. The
+    /// old settings come back at exit or on [`restore`].
     pub fn start(tx: Sender<Input>) -> std::io::Result<()> {
         // SAFETY: `termios` is plain data; `tcgetattr` fills it.
         let mut tc: libc::termios = unsafe { std::mem::zeroed() };
@@ -397,9 +389,7 @@ mod term {
     }
 
     /// stderr for the log while the tty console runs: the line comes down
-    /// before each record and goes back after it, as `Sys_Print`
-    /// (cod_lnxded 0x80c6478) wraps its `fputs` in `tty_Hide` and
-    /// `tty_Show`.
+    /// before each record and goes back after it (`Sys_Print` 0x80c6478).
     pub struct LogStderr;
 
     impl Write for LogStderr {
@@ -452,8 +442,7 @@ mod tests {
         assert_eq!(ed.line(), "");
     }
 
-    /// DEL, BS and NUL (the zero `tty_erase`) all erase; an empty line
-    /// takes no backspace.
+    /// The zero is `tty_erase`. An empty line takes no backspace.
     #[test]
     fn erase_keys() {
         let mut ed = Editor::default();
@@ -518,8 +507,7 @@ mod tests {
         assert_eq!(ed.line(), "l8");
     }
 
-    /// Up and Down flush what follows them in the read; Left and Right do
-    /// nothing and keep it.
+    /// Left and Right do nothing and keep the rest of the read.
     #[test]
     fn arrows_flush_or_pass() {
         let mut ed = Editor::default();
@@ -530,9 +518,8 @@ mod tests {
         assert_eq!(ed.line(), "abc");
     }
 
-    /// Any other control byte, or a byte past 127, takes the next one
-    /// with it and drops the rest of the read; cut at the read's end it
-    /// takes nothing more.
+    /// Or a byte past 127: it takes the next one with it, unless the read ends
+    /// there.
     #[test]
     fn other_control_bytes_drop_the_read() {
         let mut ed = Editor::default();

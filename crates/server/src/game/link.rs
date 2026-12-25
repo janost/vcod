@@ -1,14 +1,6 @@
-//! `linkTo` on everything that is not a client: the link record, the
-//! per-frame re-anchor and the release. A client's own link pins its
-//! playerstate and lives on the sim (`crate::spectate::Link`).
-//!
-//! `docs/research/cod11-movers.md` section 15 is the measurement. In short:
-//! a link stores the child's pose in the parent's frame (or a tag's); the
-//! entity pass after the threads (`G_GeneralLink`) re-applies it off the
-//! parent each frame, in entity-number order with the parent run first, one
-//! level deep; script reads the result a frame later, the wire carries it
-//! as `TR_INTERPOLATE` on the frame it was computed. Section 16 adds
-//! `enableLinkTo`, turrets and a tag parent's model change.
+//! `linkTo` on everything that is not a client: the link record, the re-anchor of each frame and
+//! the release (cod11-movers.md 15, 16). A client's own link pins its playerstate and lives on the
+//! sim (`crate::spectate::Link`).
 
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
@@ -82,14 +74,9 @@ impl Frame {
         }
     }
 
-    /// [`Frame::relative_to`] as CoD1's `G_CalcTagAxis` rounds it (1.1d
-    /// 0x663d4, UO 0x78982, 1.5b 0x6c27f): `MatrixInverseOrthogonal43` (1.1d
-    /// 0x3e1a4, UO 0x3c6ec) transposes the parent and turns its negated
-    /// origin through the transpose, each component's sum rounded once
-    /// (`MatrixTransformVector`, 1.1d 0x3e220, UO 0x3cd97), then
-    /// [`Frame::within_stored`]. The child's origin comes back a hair off
-    /// zero, so a gun linked at its own origin rides an ulp off it
-    /// (cod11-movers.md 16).
+    /// [`Frame::relative_to`] as CoD1's `G_CalcTagAxis` rounds it (1.1d 0x663d4, UO 0x78982, 1.5b
+    /// 0x6c27f; movers doc 16): the child's origin comes back a hair off zero, so a gun linked at
+    /// its own origin rides an ulp off it.
     pub fn relative_to_stored(&self, parent: &Frame) -> Frame {
         let [a0, a1, a2] = parent.axis.map(|a| a.as_dvec3());
         let axis = [0, 1, 2].map(|k| Vec3::new(a0[k] as f32, a1[k] as f32, a2[k] as f32));
@@ -107,11 +94,8 @@ impl Frame {
         axis_to_angles(self.axis.map(|v| v.to_array()))
     }
 
-    /// [`Frame::angles`] as 1.5b's and UO's `AxisToAngles` runs it (UO
-    /// 0x3e350, 1.5b 0x37100): pitch and yaw `vectoangles` of the forward;
-    /// the left turned back by `-yaw` then `-pitch`, each angle's radians
-    /// `(float)(-a * pi / 180)`, its `fsincos` and each component stored; the roll `vectosignedpitch` of that (UO 0x3ad1d) and its
-    /// sign by the turned left's y (cod11-movers.md 16.5).
+    /// [`Frame::angles`] as 1.5b's and UO's `AxisToAngles` runs it (UO 0x3e350, 1.5b 0x37100;
+    /// movers doc 16.5): each angle's radians, `fsincos` and component stored.
     pub fn angles_stored(&self) -> [f32; 3] {
         let st = |x: f64| x as f32;
         let [fwd, left, _] = self.axis;
@@ -233,10 +217,9 @@ fn vector(host: &mut GameHost, cx: &mut Cx, id: EntId, name: &str) -> [f32; 3] {
     host.vec_field(cx, id, name).to_array()
 }
 
-/// A bone of the client's posed body in the body's own frame: the model
-/// turns by its `r.currentAngles` about the feet (`crate::game::item::tag_start`'s pose),
-/// and `tag_origin`'s local tag turns the body from there by the legs' yaw
-/// off the view (`docs/research/cod11-combat.md` 16.4).
+/// A bone of the client's posed body in the body's own frame: the model turns by its
+/// `r.currentAngles` about the feet, and `tag_origin`'s local tag turns the body from there by the
+/// legs' yaw off the view (combat doc 16.4).
 pub fn client_bone(host: &mut GameHost, slot: usize, tag: &str) -> Option<(Vec3, Quat)> {
     let body = host.clients.get(slot).map(|c| &c.dobj)?.clone()?;
     let anims = host.anims.clone()?;
@@ -284,12 +267,9 @@ fn chain_pose(
     ))
 }
 
-/// [`client_bone`] in the model's own frame as the engine's skeleton build
-/// leaves it off the records its sampler summed: 1.5b's and UO's
-/// (`PoseBuffer::stored_worlds`) when `stored`, else 1.1d's
-/// (`PoseBuffer::kept_worlds`). Its origin and its matrix's axes, each bone
-/// of the chain from the build that first posed it; `None` where the pose
-/// kept no engine records.
+/// [`client_bone`] in the model's own frame as the engine's skeleton build leaves it, 1.5b's and
+/// UO's when `stored`, else 1.1d's: each bone of the chain from the build that first posed it.
+/// `None` where the pose kept no engine records.
 fn client_bone_built(
     host: &mut GameHost,
     slot: usize,
@@ -313,12 +293,8 @@ fn client_bone_built(
     Some((b.origin, b.axes))
 }
 
-/// `G_DObjGetWorldTagMatrix` (1.1d 0x6746c, 1.5b 0x6c973, UO 0x791a0) on
-/// a CoD1 client: `tag` off the engine's sum and build
-/// ([`client_bone_built`]) placed at the entity's `r.currentOrigin` and
-/// `r.currentAngles`, its `origin` and `angles` fields. 1.5b's and UO's
-/// `DObjSkel2MatrixMultiply43` rounds each element's sum once
-/// ([`Frame::within_stored`]). `None` off CoD1, for a non-client, or where
+/// `G_DObjGetWorldTagMatrix` (1.1d 0x6746c, 1.5b 0x6c973, UO 0x791a0) on a CoD1 client: `tag`
+/// placed at the entity's `origin` and `angles` fields. `None` off CoD1, for a non-client, or where
 /// the pose kept no engine records.
 pub fn world_tag_origin(host: &mut GameHost, cx: &mut Cx, id: EntId, tag: &str) -> Option<Vec3> {
     if !cod1(host) {
@@ -417,12 +393,8 @@ fn model_bone(
     Some(vcod_common::skeleton::PoseBuffer::new(&skel).bone_world(&skel, bone))
 }
 
-/// [`model_bone`] as 1.5b's and UO's skeleton build leaves it
-/// (`PoseBuffer::stored_worlds` over the bind [`Record`]s a DObj with no
-/// anim tree holds): its origin and its matrix's axes in model space. 1.1d's
-/// tags match it to the print too (cod11-movers.md 16.5).
-///
-/// [`Record`]: vcod_common::skeleton::Record
+/// [`model_bone`] as 1.5b's and UO's skeleton build leaves it: its origin and its matrix's axes in
+/// model space. 1.1d's tags match it to the print too (movers doc 16.5).
 fn model_bone_stored(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -438,10 +410,8 @@ fn model_bone_stored(
     Some((b.origin, b.axes))
 }
 
-/// [`model_bone`] on CoD4: the zones' bind-pose tags
-/// (`Cod4HostState::model_tags`), the body's first, then each `attach`ed
-/// model's placed at the body tag it hangs on, as the DObj lists them
-/// (cod4-gsc.md 9.4). The pk3 rigs know no CoD4 model.
+/// [`model_bone`] on CoD4 (cod4-gsc.md 9.4): the zones' bind-pose tags, the body's first, then each
+/// `attach`ed model's placed at the body tag it hangs on. The pk3 rigs know no CoD4 model.
 pub(crate) fn cod4_model_tag(
     host: &GameHost,
     cx: &mut Cx,
@@ -611,11 +581,9 @@ fn field_frame(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Frame {
     )
 }
 
-/// `self linkTo(parent [, tag [, originOffset, anglesOffset]])` on an entity
-/// that is not a client (`G_EntLinkTo` 0x68034, `G_EntLinkToWithOffset`
-/// 0x68074). `offset` is the four-argument form's pair; without it the
-/// child keeps the pose it has, held in the parent's frame. A failed link
-/// leaves the child unlinked: the helper's `G_EntUnlink` comes first.
+/// `self linkTo(parent [, tag [, originOffset, anglesOffset]])` (`G_EntLinkTo` 0x68034,
+/// `G_EntLinkToWithOffset` 0x68074). Without `offset` the child keeps the pose it has. A failed
+/// link leaves the child unlinked: the `G_EntUnlink` comes first.
 pub fn link(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -655,9 +623,7 @@ pub fn link(
             rel,
         },
     );
-    // A verb's plan does not survive the link: `G_RunMover` takes the link
-    // arm instead of `G_MoverTeam` (0x57616) and the unlink stops the
-    // trajectory, so the notify never comes (movers doc, 15).
+    // A verb's plan does not survive the link, so its notify never comes (0x57616; movers doc 15).
     host.movers.forget(child);
     if let Some(i) = host.ents.get_mut(child).and_then(|e| e.item.as_mut()) {
         i.pos = None;
@@ -681,15 +647,9 @@ fn angle_set(host: &mut GameHost, id: EntId) {
     }
 }
 
-/// `G_UpdateTagInfoOfChildren` (0x68294), which `G_DObjUpdate` runs after
-/// `setModel`, `attach`, `detach` and `detachAll` on an entity that is not
-/// a client: a child on a tag is unlinked where it stands when the
-/// parent's new models have no such bone, or there is no model at all. A child on the entity's own frame keeps its link.
-/// A bone the new model has is looked up again on every pass, so a kept
-/// link needs nothing more here.
-///
-/// On a client 1.1d's and 1.5b's return; UO's runs `G_UpdateClientInfo`
-/// (0x87df9), which `GameHost::dobj_updates` queues for the sim.
+/// `G_UpdateTagInfoOfChildren` (0x68294): a child on a tag the parent's new models lack is unlinked
+/// where it stands; one on the entity's own frame keeps its link. On a client only UO runs
+/// `G_UpdateClientInfo` (0x77df9), which `GameHost::dobj_updates` queues.
 pub fn model_changed(host: &mut GameHost, cx: &mut Cx, parent: EntId) {
     if let Some(slot) = client_slot(host, parent) {
         if host.profile.model_change_updates_client
@@ -748,19 +708,14 @@ pub fn has_link_bit(host: &GameHost, id: EntId, classname: &str) -> bool {
         )
 }
 
-/// Whether `id`'s parent has had its turn in the entity pass under way,
-/// `ran` holding every entity that has: the `fresh` of [`run_linked`]. The
-/// pass runs a child's parent first but not the parent's parent, so a chain
-/// whose parents number above their children lags a frame per level
-/// (0x50939..0x50955; movers doc 15).
+/// Whether `id`'s parent has had its turn in the entity pass under way, the `fresh` of
+/// [`run_linked`]. The pass runs a child's parent first but not the parent's parent, so such a
+/// chain lags a frame per level (0x50939; movers doc 15).
 pub fn fresh(host: &GameHost, ran: &HashSet<EntId>, id: EntId) -> bool {
     host.links.get(id).is_some_and(|l| ran.contains(&l.parent))
 }
 
-/// The entity pass's link arm alone, for tests with no `ScriptRuntime`:
-/// the same walk as `ScriptRuntime::run_entities` (ascending by number,
-/// each child's parent first), each turn through [`run_linked`] and
-/// [`fresh`].
+/// The link arm of `ScriptRuntime::run_entity_pass` alone, for tests with no `ScriptRuntime`.
 #[cfg(test)]
 pub fn run(host: &mut GameHost, cx: &mut Cx) {
     prune(host);
@@ -815,11 +770,9 @@ pub fn run_linked(host: &mut GameHost, cx: &mut Cx, id: EntId, fresh: bool) -> b
     true
 }
 
-/// One `G_GeneralLink` (0x68530): `G_SetFixedLink`'s mode 0, the origin and
-/// angles written, both trajectories `TR_INTERPOLATE`, a relink. `fresh`
-/// says whether the parent has run this frame: a mover parent that has is
-/// on its trajectory at the level time, `G_MoverTeam`'s clock, and one that
-/// has not is still where script reads it.
+/// One `G_GeneralLink` (0x68530): both trajectories `TR_INTERPOLATE`, and a relink. A mover parent
+/// that has run (`fresh`) is on its trajectory at the level time; one that has not is still where
+/// script reads it.
 fn run_one(host: &mut GameHost, cx: &mut Cx, links: &Links, id: EntId, fresh: bool, level_ms: i32) {
     let Some(link) = links.rows.get(&id) else {
         return;
@@ -913,9 +866,6 @@ mod tests {
         (0..3).all(|i| (a[i] - b[i]).abs() < 1e-3)
     }
 
-    /// The child keeps its pose in the parent's frame: a parent that moves
-    /// and turns carries it round, the pass writes the new pose, and an
-    /// unlink leaves it where it is.
     #[test]
     fn a_child_rides_its_parents_frame_until_unlinked() {
         let (mut vm, mut host): (Vm, GameHost) = fixture();
@@ -963,8 +913,6 @@ mod tests {
         });
     }
 
-    /// The receiver gate and the cycle, in retail's words: a model-less
-    /// parent names the model, not the cycle.
     #[test]
     fn link_refuses_what_retail_refuses() {
         let (mut vm, mut host): (Vm, GameHost) = fixture();
@@ -999,9 +947,6 @@ mod tests {
         });
     }
 
-    /// `enableLinkTo` opens a trigger to `linkTo` once; an entity that has
-    /// the bit already, or a think on anything but a `trigger_multiple`,
-    /// is refused in retail's words.
     #[test]
     fn enable_link_to_opens_a_trigger_once() {
         let (mut vm, mut host): (Vm, GameHost) = fixture();
@@ -1041,8 +986,7 @@ mod tests {
         });
     }
 
-    /// A parent above its child in number runs first; a grandparent above
-    /// both does not, and the chain reads it a frame late (movers doc, 15).
+    /// Movers doc 15.
     #[test]
     fn a_chain_lags_a_frame_where_the_grandparent_numbers_high() {
         use crate::game::mover::Ramp;
@@ -1084,11 +1028,8 @@ mod tests {
         });
     }
 
-    /// A CoD4 parent's tag is the zones' bind-pose tag (`model_tags`), the
-    /// body model's or an attached one's on the body tag it hangs on: the
-    /// destructible sedans' `play_sound_on_tag` links a sound to
-    /// `tag_glass_back_d` on the body and a door's `tag_glass_left_front`
-    /// rides the door attached at `tag_door_left_front`.
+    /// The destructible sedans link a sound to `tag_glass_back_d` on the body;
+    /// `tag_glass_left_front` is on a door attached at `tag_door_left_front`.
     #[test]
     fn a_cod4_link_finds_the_zone_tags_of_the_body_and_its_attachments() {
         let mut host = GameHost::new(&crate::game::profile::COD4, vec![String::new(); 2048]);

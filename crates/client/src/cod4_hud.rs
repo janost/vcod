@@ -1,12 +1,5 @@
-//! A watched CoD4 session's 2D layer: the playerstate's hudelems, the game
-//! message window (obituaries as kill lines, `iPrintLn`), the bold game
-//! messages (`iPrintLnBold`), the chat ring, the obituary's centre print
-//! and the last score list (docs/research/cod4-hud.md). Fonts, images,
-//! strings and window placements are the zones' (`vcod_cod4::hud`), loaded
-//! on first use beside the map's.
-//!
-//! [`Cod4Hud::update`] reads what the session brought (server commands,
-//! obituary events), [`Cod4Hud::build`] draws it on the snapshot's clock.
+//! A watched CoD4 session's 2D layer (docs/research/cod4-hud.md). [`Cod4Hud::update`] takes in what
+//! the session brought, [`Cod4Hud::build`] draws it on the snapshot's clock.
 
 mod menus;
 
@@ -60,9 +53,8 @@ use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE, EV_OBITUARY, Fired
 /// score list shows (`iw3mp.exe` 0x42d0ef).
 const CHAT_POS: [f32; 2] = [5.0, 204.0];
 const CHAT_POS_SCORES: [f32; 2] = [5.0, 110.0];
-/// `con_gameMsgWindowNMsgTime` and `LineCount` per window (`iw3mp.exe`
-/// 0x6bdc7c, 0x6bdc8c), fade in 0.25 s (0.75 s for window 2), fade out
-/// 0.5 s (0.01 s for window 1).
+/// Per window (`iw3mp.exe` 0x6bdc7c, 0x6bdc8c); fade in 0.25 s (0.75 s for window 2), fade out 0.5
+/// s (0.01 s for window 1).
 const MSG_MS: [i32; 4] = [5000, 8000, 5000, 5000];
 const MSG_LINES: [usize; 4] = [4, 5, 7, 5];
 const FADE_IN_MS: [i32; 4] = [250, 250, 750, 250];
@@ -84,9 +76,8 @@ const CS_GAME_END_TIME: u16 = 11;
 const EF_VOTED: u32 = 0x10_0000;
 /// `eFlags`: on a turret.
 const EF_TURRET_ACTIVE: u32 = 0x2_0000;
-/// An `ET_PLAYER`'s `eFlags` 0x400000 and the playerstate's 0x800000:
-/// `pingPlayer`'s flash on the body and on `iCompassPlayerInfo`'s player
-/// (`iw3mp.exe` 0x429717, 0x429856).
+/// `eFlags` on the body and the playerstate's on `iCompassPlayerInfo`'s player: `pingPlayer`'s
+/// flash (`iw3mp.exe` 0x429717, 0x429856).
 const EF_PING: u32 = 0x40_0000;
 const EF_COMPASS_PING: u32 = 0x80_0000;
 
@@ -145,12 +136,10 @@ pub(crate) struct Cod4Hud {
     loaded: Option<Option<Box<Loaded>>>,
     /// The search path `loaded` was loaded under.
     at: ServerPath,
-    /// The map whose zone `loaded` holds; `None` for the front end's or
-    /// the connect screen's.
+    /// `None` for the front end's or the connect screen's zones.
     zones_map: Option<String>,
-    /// Configstrings `d` changed since the gamestate, and the session's
-    /// gamestate count they were read under (a capture's gamestate takes
-    /// no `d`, so the HUD keeps them).
+    /// Configstrings `d` changed since the gamestate, and the session's gamestate count they were
+    /// read under (a capture's gamestate takes no `d`).
     cs: HashMap<u16, String>,
     level_gamestates: u32,
     /// The server's `v` dvars.
@@ -176,17 +165,13 @@ pub(crate) struct Cod4Hud {
     score_fade_at: Option<i32>,
     /// `cg.scoresRequestTime`: the last `score` asked for.
     scores_asked: Option<i32>,
-    /// `cg.scoresTop`, 0 until the next draw centres it; the draw sets it
-    /// (centring on our row), so it lives in a cell.
+    /// `cg.scoresTop`, 0 until the next draw centres it; the draw sets it, so it lives in a cell.
     scores_top: std::cell::Cell<i32>,
-    /// What the last draw left for the scroll keys: `scoresOffBottom` and
-    /// the board's total lines.
+    /// `scoresOffBottom` and the board's total lines, for the scroll keys.
     scores_off_bottom: std::cell::Cell<(bool, i32)>,
     /// The chat field `chatmodepublic` / `chatmodeteam` opened.
     pub(crate) chat_field: Option<crate::hud::ChatField>,
-    /// The `s` (true) and `k` (false) commands since the last
-    /// [`Self::take_local_sounds`], each as the alias its slot named when
-    /// it came.
+    /// The `s` (true) and `k` (false) commands, each as the alias its slot named when it came.
     local_sounds: Vec<(String, bool)>,
     /// The compass's enemy pings (cod4-hud.md 15).
     radar: crate::cod4_radar::Radar,
@@ -200,8 +185,7 @@ pub(crate) struct Cod4Hud {
     invalid_cmd: Option<(u8, i32)>,
     /// The cursor hint's fade (cod4-hud.md 20).
     hint: hints::CursorHint,
-    /// vcod's own lines for the game message window
-    /// (`App::tell_player`), pushed by the next [`Self::update`].
+    /// vcod's own lines for the game message window (`App::tell_player`).
     pub(crate) notices: Vec<String>,
 }
 
@@ -216,15 +200,12 @@ impl Cod4Hud {
         self.team_chats_only = !chat::takes(false, shell.cvar("cg_teamChatsOnly"));
     }
 
-    /// The `playLocalSound` and `stopLocalSound` aliases the server sent
-    /// since the last call, in order; true starts one.
+    /// Since the last call, in order; true starts an alias, false stops it.
     pub(crate) fn take_local_sounds(&mut self) -> Vec<(String, bool)> {
         std::mem::take(&mut self.local_sounds)
     }
 
-    /// A new gamestate restarts the cgame (`CL_ParseGamestate`): the last
-    /// level's `d` strings, scores, message windows, centre print, compass
-    /// pings, damage overlay and hints go.
+    /// `CL_ParseGamestate` restarts the cgame: what the last level left on the HUD goes.
     fn new_level(&mut self) {
         self.cs.clear();
         self.scores = None;
@@ -237,8 +218,7 @@ impl Cod4Hud {
         self.hint = Default::default();
     }
 
-    /// Takes in the session's new server commands and this step's fired
-    /// events at server time `now`; `size` is the window's.
+    /// `now` is the server time; `size` is the window's.
     pub(crate) fn update(
         &mut self,
         s: &mut Cod4Session,
@@ -349,19 +329,15 @@ impl Cod4Hud {
     }
 }
 
-/// `cg.inKillCam`: the drawn playerstate is an archived one
-/// (`ps.deltaTime` set, `CG_TransitionKillcam`).
+/// `CG_TransitionKillcam`: `ps.deltaTime` is set.
 fn in_killcam(snap: &Snapshot) -> bool {
     snap.ps.word(vcod_cod4::ps_word!("deltaTime")) != 0
 }
 
-/// `PM_DEAD` and up hide `HE_FLAG_HIDE_WHEN_DEAD` elements;
-/// `PM_SPECTATOR` and up draw no weapon HUD.
 use vcod_cod4::net::flags::{PM_DEAD, PM_SPECTATOR};
 
 impl Cod4Hud {
-    /// The HUD at server time `now` on a `size` window, empty until the
-    /// fonts load or a snapshot arrives.
+    /// At server time `now`; empty until the fonts load or a snapshot arrives.
     pub(crate) fn build(
         &self,
         s: &Cod4Session,
@@ -400,9 +376,7 @@ impl Cod4Hud {
             }
             return out;
         }
-        // `cg.inKillCam`: the snapshot carries `ps.deltaTime`
-        // (`CG_TransitionKillcam`); the `killcam` menu draws
-        // under everything (cod4-hud.md 11).
+        // Under everything else (cod4-hud.md 11).
         if in_killcam(snap) {
             self.draw_killcam(l, &sp, &mut out);
         }
@@ -414,9 +388,8 @@ impl Cod4Hud {
             .filter(|e| !(in_menu && e.flags & h::HE_FLAG_HIDE_WHEN_IN_MENU != 0))
             .collect();
         self.draw_elems(l, s, &elems, false, &sp, now, shell, &mut out);
-        // Each HUD menu's `visible when` (cod4-hud.md 15): the compass
-        // also in hardcore while our team's UAV is up; `ui_hud_hardcore`
-        // alone when a menu's expression does not evaluate.
+        // cod4-hud.md 15: the compass draws also in hardcore while our team's UAV is up;
+        // `ui_hud_hardcore` alone when a menu's expression does not evaluate.
         let hardcore = self.hardcore(s);
         let env = self.env(s, now, shell);
         let shown = |m: &str| self.menu_visible(l, m, &env).unwrap_or(!hardcore);
@@ -486,9 +459,8 @@ impl Cod4Hud {
     }
 }
 
-/// A material's colour map (`materialIndex`'s or a kill icon's) as the
-/// HUD's texture name; `white`, whose image is the engine's `$white`, as
-/// the HUD's own white.
+/// A material's colour map as the HUD's texture name; `white`, whose image is the engine's
+/// `$white`, is the HUD's own white.
 fn image_of(l: &Loaded, material: &str) -> Option<String> {
     if material.eq_ignore_ascii_case("white") {
         return Some("white".into());
@@ -512,9 +484,8 @@ pub(crate) fn quad(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    //! The HUD half of the CoD4 replay gate: the committed captures through
-    //! the session's steps and [`Cod4Hud::update`] at 60 frames a second,
-    //! as `cod4_client` runs them; with `COD4_DIR` the HUD is built too.
+    //! The HUD half of the CoD4 replay gate: the committed captures at 60 frames a second; with
+    //! `COD4_DIR` the HUD is built too.
 
     use super::*;
 
@@ -534,8 +505,7 @@ pub(crate) mod tests {
         replay_in(name, false, build)
     }
 
-    /// [`replay`], with mp_crash's world loaded when `world` is set (the
-    /// level's weapon defs, which the alt mode's action slot reads).
+    /// `world` loads mp_crash's (the level's weapon defs, which the alt mode's action slot reads).
     pub(super) fn replay_in(
         name: &str,
         world: bool,
@@ -572,8 +542,6 @@ pub(crate) mod tests {
         (hud, s)
     }
 
-    /// A `d` of the last level masks the gamestate only until a new
-    /// gamestate comes: then the HUD reads the new table.
     #[test]
     fn a_new_gamestate_drops_the_last_levels_d_strings() {
         let (mut hud, mut s) = replay("play-1.7-prematch.txt", |_, _, _| {});
@@ -586,9 +554,7 @@ pub(crate) mod tests {
         assert_eq!(hud.configstring(&s, 11), own);
     }
 
-    /// Retail's prematch sends the leader dialog as `s <index>` right
-    /// after the `d` naming its alias: each plays as the alias of its
-    /// slot when it came.
+    /// Each `s <index>` follows the `d` naming its alias.
     #[test]
     fn prematch_leader_dialog_plays_as_local_sounds() {
         let (mut hud, _) = replay("play-1.7-prematch.txt", |_, _, _| {});

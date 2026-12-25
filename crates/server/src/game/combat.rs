@@ -57,10 +57,7 @@ pub const MOD_NAMES: [&str; 25] = [
 /// (hud protocol doc section 2, "Which deaths get the `0x80` flag").
 pub const MOD_FLAGGED: [i32; 7] = [7, 8, 16, 17, 19, 21, 22];
 
-/// The enum value of a `MOD_*` name, or `None` for a name the table has no
-/// row for. Script string values intern exactly, not folded
-/// (`docs/research/cod11-gsc-language.md`), and every stock call site spells
-/// the name the way the table does.
+/// Atoms intern exactly, not folded; every stock call site spells the name the way the table does.
 pub fn mod_index(name: &str) -> Option<i32> {
     MOD_NAMES.iter().position(|n| *n == name).map(|i| i as i32)
 }
@@ -226,14 +223,9 @@ pub fn body_frame(angles: [f32; 3]) -> Quat {
     Quat::from_euler(glam::EulerRot::ZYX, y, p, r)
 }
 
-/// One client's skeleton under the current stamp (`GameHost::dobj_posed`)
-/// and his `r.currentAngles`:
-/// when each bone was first posed and by which build. Each build that finds
-/// a bone missing runs the DObj's controller hook, which on 1.5 and UO eases
-/// the controls one more step from where the last build left them, in this
-/// stamp or an earlier one; a stamp nothing builds in eases nothing
-/// (docs/research/coduo-vehicles.md 13.7, "The glide back"; cod11-movers.md
-/// 15).
+/// One client's skeleton under the current stamp and his `r.currentAngles`. Each build that finds a
+/// bone missing runs the controller hook, which on 1.5 and UO eases the controls one more step from
+/// the last build's (coduo-vehicles.md 13.7, "The glide back"; movers doc 15).
 #[derive(Clone, Default, Debug)]
 pub struct DobjStamps {
     /// Each bone's posing time and build.
@@ -243,15 +235,9 @@ pub struct DobjStamps {
     /// The controls the last build eased to (the record's `+0x408` block),
     /// kept across stamps: the next build eases on from them.
     record: Option<vcod_common::playerpose::Controllers>,
-    /// The player's `r.currentAngles`, degrees: what places his DObj for a
-    /// trace or a tag (cod11-combat.md 3.7) and what his script `angles`
-    /// field reads and writes (`GameHost::get_field`). Each cmd writes
-    /// `(0, view yaw, 0)` (`ClientThink_real` 0x405e2); `SetClientViewAngle`
-    /// (0x4209f: `setPlayerAngles`, a turret mount) and `Scr_SetAngles`
-    /// (0x5c660) write all three, held until his next cmd. A UO rider's end
-    /// frame turns them to the seat tag (game.mp.uo 0x9048f), but his next
-    /// cmd writes them back (0x41c74..0x41ca7) before another client's
-    /// round meets him.
+    /// `r.currentAngles`, degrees: what places his DObj for a trace or a tag (combat doc 3.7) and
+    /// what his script `angles` reads and writes. Each cmd writes `(0, view yaw, 0)` (0x405e2);
+    /// `SetClientViewAngle` (0x4209f) and `Scr_SetAngles` (0x5c660) write all three.
     angles: [f32; 3],
 }
 
@@ -305,7 +291,6 @@ impl DobjStamps {
             .collect()
     }
 
-    /// `pose`'s inputs at `now_ms` with the controls of `build`.
     pub fn inputs<'a>(
         &self,
         pose: &'a BodyPose,
@@ -452,11 +437,8 @@ pub struct EntityHit {
     pub dir: [f32; 3],
 }
 
-/// What a swing or one leg of a round ([`Bullet::leg`]) did, in retail's
-/// order: `Bullet_Fire_Extended` raises a leg's impact ahead of its
-/// `G_Damage` (combat doc 2.4) and `Weapon_Melee` its event (2.5), so a
-/// caller applies these in sequence and the callback's temp entities number
-/// after them.
+/// What a swing or one leg of a round ([`Bullet::leg`]) did, in retail's order (combat doc 2.4,
+/// 2.5): a caller applies these in sequence, so the callback's temp entities number after them.
 #[derive(Default)]
 pub struct ShotResult {
     pub effects: Vec<Effect>,
@@ -491,17 +473,11 @@ impl ShotResult {
 }
 
 use vcod_common::net::event_ids::EV_BULLET_HIT_CLIENT_LARGE;
-/// `EV_BULLET_HIT_CLIENT_SMALL` / `EV_BULLET_HIT_CLIENT_LARGE`, the victim's
-/// copy of a flesh hit (`docs/research/cod11-events-and-fx.md` section 2).
 use vcod_common::net::event_ids::EV_BULLET_HIT_CLIENT_SMALL;
 use vcod_common::net::event_ids::EV_BULLET_HIT_LARGE;
-/// `EV_BULLET_HIT_SMALL` / `EV_BULLET_HIT_LARGE`
-/// (`docs/research/cod11-events-and-fx.md` section 1).
 use vcod_common::net::event_ids::EV_BULLET_HIT_SMALL;
-/// The flesh `surfType` `finishPlayerDamage` hardcodes (combat doc, 4.5).
+/// The flesh `surfType` (combat doc 4.5).
 const SURF_FLESH: i32 = 7;
-/// A bullet raises no impact on the sky bit (combat doc, 2.3); melee tests
-/// `SURF_NOIMPACT`.
 use vcod_common::clipmap::{SURF_NOIMPACT, SURF_SKY};
 /// How far a bullet travels on 1.1 and 1.5: `muzzle + forward * 8192`
 /// (combat doc, 2.2).
@@ -525,13 +501,9 @@ pub fn aim_radians(aim: [f32; 2]) -> (f32, f32) {
     (aim[1].to_radians(), -aim[0].to_radians())
 }
 
-/// The cone's half-angle in degrees for this shot (combat doc, 2.1): the
-/// hip minimum `stance` gives blended toward `hipSpreadMax` by
-/// the last end frame's `aimSpreadScale` (`ClientSim::spread_frac`), or the
-/// same blend from `adsSpread` off a settled sight.
-/// `ads` is `fWeaponPosFrac == 1.0`, the exact compare retail's two arms
-/// split on, and not the usercmd's sight bit: the sight is up for the whole
-/// of a transition and the cone is the hip one until it lands.
+/// The cone's half-angle in degrees (combat doc 2.1): the hip minimum blended toward
+/// `hipSpreadMax`, or the same blend from `adsSpread` off a settled sight. `ads` is `fWeaponPosFrac
+/// == 1.0`, not the usercmd's sight bit: the hip cone holds until the sight lands.
 fn spread_deg(def: &WeaponDef, sim: &ClientSim, ads: bool, stance: &SpreadStance) -> f32 {
     let scale = sim.spread_frac;
     let min = if ads {
@@ -590,10 +562,8 @@ pub(crate) fn ray_box(start: Vec3, end: Vec3, lo: Vec3, hi: Vec3) -> Option<f32>
     Some(t0)
 }
 
-/// The means of death and the damage flags a bullet carries, off the weapon
-/// file's `rifleBullet` (combat doc, 2.4). The stock bolt-actions spell it
-/// `0`, so a kar98k, an enfield or a mosin logs `MOD_PISTOL_BULLET` however
-/// little that reads like a rifle.
+/// A bullet's means of death and damage flags, off the weapon file's `rifleBullet` (combat doc
+/// 2.4). The stock bolt-actions spell it `0`, so a kar98k logs `MOD_PISTOL_BULLET`.
 fn bullet_mod(rifle_bullet: bool) -> (&'static str, i32) {
     if rifle_bullet {
         ("MOD_RIFLE_BULLET", DFLAG_PASSTHRU)
@@ -602,21 +572,15 @@ fn bullet_mod(rifle_bullet: bool) -> (&'static str, i32) {
     }
 }
 
-/// Where a shot, a swing or a throw starts: the origin truncated toward zero
-/// (`ClientEvents` reads the snapped `s.pos.trBase`), then the eye height and
-/// lean, then each component truncated again (combat doc 2.1). 1.5 and UO
-/// start from the unsnapped origin, add the walk bob, never truncate and
-/// keep the point 8 over the feet ([`muzzle_point_in`]).
+/// Where a shot, a swing or a throw starts (combat doc 2.1): 1.1 truncates the origin toward zero,
+/// adds the eye and the lean, and truncates again; 1.5 and UO never truncate ([`muzzle_point_in`]).
 pub fn muzzle_point(ps: &PlayerState) -> Vec3 {
     muzzle_point_in(ps, None)
 }
 
-/// [`muzzle_point`] with what UO's deployed LMG traces its muzzle against:
-/// the world and the box entities [`MuzzleWorld`] holds. On 1.5 and UO it
-/// is `CalcMuzzlePoint` (1.5 game 0x7e91f, UO 0x7b8ea): `ps.origin` plus
-/// the eye (UO: 28 in a vehicle seat), then, unless on a turret, UO's
-/// bipod trace, the walk bob, the lean and a floor 8 over the feet (combat
-/// doc 2.1, "United Offensive and 1.5").
+/// [`muzzle_point`] with what UO's deployed LMG traces its muzzle against. On 1.5 and UO it is
+/// `CalcMuzzlePoint` (1.5 0x7e91f, UO 0x7b8ea; combat doc 2.1, "United Offensive and 1.5"), kept 8
+/// over the feet.
 pub fn muzzle_point_in(ps: &PlayerState, world: Option<MuzzleWorld<'_>>) -> Vec3 {
     if !ps.rules.v15() {
         // `G_AddLean`, the offset `PlayerState::view` adds, on the snapped
@@ -664,11 +628,9 @@ pub struct MuzzleWorld<'a> {
 /// The mask of UO's bipod muzzle trace (game.mp.uo 0x7ba74).
 pub const BIPOD_MUZZLE_MASK: i32 = 0x11;
 
-/// UO's `CalcMuzzlePoint` arm for an LMG on its bipod (`weaponClass` 3 with
-/// pm_flags 0x20, 0x7b9b6..0x7bae2): an 8-unit box (.data 0xae93c) traced
-/// from the muzzle 19 forward along `proneDirection` under mask 0x11 with
-/// the shooter passed (`trap_Trace` 0x7bab0), the muzzle moved to where
-/// it stops unless it is all solid.
+/// UO's `CalcMuzzlePoint` arm for an LMG on its bipod (0x7b9b6): an 8-unit box traced from the
+/// muzzle 19 forward along `proneDirection` under mask 0x11, the muzzle moved to where it stops
+/// unless it is all solid.
 fn bipod_muzzle(ps: &PlayerState, world: Option<MuzzleWorld<'_>>, muzzle: Vec3) -> Vec3 {
     let Some(w) = world else {
         return muzzle;
@@ -682,18 +644,9 @@ fn bipod_muzzle(ps: &PlayerState, world: Option<MuzzleWorld<'_>>, muzzle: Vec3) 
     if tr.allsolid { muzzle } else { tr.endpos }
 }
 
-/// A player's shot: from the eye along the view with spread, against the
-/// world and every live player's box, and then against the bones of whoever
-/// the box test found (combat doc, sections 2 and 3). `sims` is every client
-/// with a sim, the shooter among them, `None` without him; `ads` is whether
-/// the shot left a settled sight; `stance` is what the hip minimum is read
-/// off; `aim` is the pitch and yaw the cmd's aim block left
-/// (`ClientSim::aim_angles`, combat doc 15), which down a sight is the
-/// swayed gun rather than the view; `weapon_name` is what the callback is
-/// told (`BG_GetInfoForWeapon(weapon)->name`). Damage is `weaponDef.damage`
-/// through the hit-location table with no distance term (2.4), halved at
-/// each player a rifle round passes through (2.4, step 5). `muzzle_boxes`
-/// is what a UO bipod's muzzle trace meets besides `world`.
+/// A player's shot from the eye with spread (combat doc 2, 3); `None` when the shooter has no sim.
+/// `ads`: the sight is fully up. `aim`: `ClientSim::aim_angles`, down a sight the swayed gun.
+/// `muzzle_boxes`: what a UO bipod's muzzle trace meets besides `world`.
 pub fn bullet_fire<'a>(
     shooter: usize,
     def: &WeaponDef,
@@ -734,10 +687,8 @@ pub fn bullet_fire<'a>(
     })
 }
 
-/// `CalcMuzzlePoints` and `BG_Bullet_Endpos`: the muzzle, the aim's forward
-/// and where a round with the weapon's spread ends, `range` out.
-/// `world` is what a UO LMG on its bipod traces its muzzle against; no
-/// rocket or strike is fired from one.
+/// `CalcMuzzlePoints` and `BG_Bullet_Endpos`: the muzzle, the aim's forward and where a round with
+/// the weapon's spread ends, `range` out. `world` is for a UO LMG on its bipod.
 pub fn aim_end(
     me: &ClientSim,
     def: &WeaponDef,
@@ -796,11 +747,9 @@ fn arith_of(me: &ClientSim) -> Arith {
     }
 }
 
-/// `AngleVectors` of the aim block's pitch and yaw with no roll: forward,
-/// right and up. Each angle rounded to float radians, its `fsincos` stored
-/// (UO 0x3b068, 0x3f464); with the roll 0 every component is one product
-/// or one sine, so the three servers agree. `right.z` is `-sin(roll) *
-/// cos(pitch)`, a negative zero.
+/// `AngleVectors` of the aim's pitch and yaw with no roll: forward, right and up. With the roll 0
+/// every component is one product or one sine, so the three servers agree. `right.z` is a negative
+/// zero.
 pub fn aim_frame(aim: [f32; 2]) -> [Vec3; 3] {
     let sin_cos = |deg: f32| {
         let rad = f64::from((f64::from(deg) * (std::f64::consts::PI / 180.0)) as f32);
@@ -815,14 +764,9 @@ pub fn aim_frame(aim: [f32; 2]) -> [Vec3; 3] {
     ]
 }
 
-/// `base + forward * reach + right * x * k + up * y * k`, `k` the spread's
-/// `tan` times `reach` and `(x, y)` the `gunrandom` draw: `BG_Bullet_Endpos`
-/// (1.1d inline in `Bullet_Fire` 0x690dc, UO 0x3011c) with `base` the
-/// muzzle, the rocket's direction before its normalize with `base` 0, a UO
-/// vehicle gun's with the flash tag's frame. 1.1d keeps everything past the
-/// tangent's float on the x87 stack and rounds each component once; 1.5b
-/// and UO store `k`, the two offsets and each component after every add
-/// (combat doc 2.2).
+/// `BG_Bullet_Endpos` (UO 0x3011c; 1.1d inline in `Bullet_Fire` 0x690dc): `base + forward * reach`
+/// plus the `gunrandom` draw. 1.1d rounds each component once; 1.5b and UO store `k`, the two
+/// offsets and each component after every add (combat doc 2.2).
 pub(crate) fn spread_point(
     frame: &[Vec3; 3],
     base: Vec3,
@@ -859,12 +803,9 @@ fn bullet_end(muzzle: Vec3, forward: Vec3, range: f32) -> Vec3 {
     (muzzle.as_dvec3() + forward.as_dvec3() * f64::from(range)).as_vec3()
 }
 
-/// A turret's round (turrets doc 6.3): `Bullet_Fire` with no spread from the
-/// muzzle the gun worked out, along `dir`. The callback is told the gunner's
-/// carried weapon and names the gunner as the inflictor (turrets doc 13).
-/// `pass` is the trace's pass entity: the gunner on a turret, the vehicle
-/// for a UO vehicle's gun, whose riders it then passes too; `falloff` a UO
-/// weapon's `Damage_Falloff`.
+/// A turret's round (turrets doc 6.3, 13), without spread. The callback is told the gunner's
+/// carried weapon and names him as the inflictor. `pass` is the gunner, or for a UO vehicle's gun
+/// the vehicle, whose riders it then passes too.
 pub fn bullet_fire_from(
     shooter: usize,
     pass: Pass,
@@ -918,14 +859,9 @@ pub fn bullet_fire_to(
     }
 }
 
-/// `SV_ClipMoveToEntity`'s pass rule (`coduo_lnxded` 0x809a72a): with a
-/// pass entity, a trace skips it, whatever it owns (`r.ownerNum`), and
-/// whatever its own owner owns. A seated UO rider's owner is his vehicle
-/// and a driven vehicle's its driver, so a vehicle's round passes its
-/// riders, and a rider's passes the others in his seat's vehicle but not
-/// the vehicle itself (docs/research/coduo-vehicles.md 13). CoD4 1.7's
-/// `SV_Trace` runs the same three tests, its `SV_TracePassed` the first two
-/// (`owner` `None`; cod4-collision.md 3.4.1.3).
+/// `SV_ClipMoveToEntity`'s pass rule (`coduo_lnxded` 0x809a72a; coduo-vehicles.md 13): a trace
+/// skips its pass entity, what that owns, and what its owner owns. CoD4's `SV_TracePassed` has no
+/// owner test (cod4-collision.md 3.4.1.3).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pass {
     pub ent: u32,
@@ -934,7 +870,6 @@ pub struct Pass {
 }
 
 impl Pass {
-    /// Client `slot` as the pass entity, owned by the vehicle it sits in.
     pub fn client(slot: usize, sims: &[(usize, &ClientSim)]) -> Pass {
         let owner = sims
             .iter()
@@ -946,17 +881,13 @@ impl Pass {
         }
     }
 
-    /// Whether the trace skips entity `ent`, owned by `owner`.
     pub fn skips(&self, ent: u32, owner: Option<u32>) -> bool {
         ent == self.ent || owner.is_some_and(|o| o == self.ent || Some(o) == self.owner)
     }
 }
 
-/// United Offensive's `Damage_Falloff` (game.mp.uo 0x7a7f8) off the weapon
-/// file's `minDamagePercent`, `damageInnerRadius` and `damageOuterRadius`
-/// (weaponDef +0x210..0x218): whole to the inner radius, `minDamagePercent`
-/// of it past the outer, a straight line between
-/// (docs/research/coduo-diff.md 21).
+/// United Offensive's `Damage_Falloff` (game.mp.uo 0x7a7f8; coduo-diff.md 21): whole to the inner
+/// radius, `minDamagePercent` of it past the outer, a straight line between.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Falloff {
     pub min_percent: i32,
@@ -973,10 +904,9 @@ impl Falloff {
         }
     }
 
-    /// The damage a round carries `dist` units from where its leg started,
-    /// truncated as `Bullet_Fire_Extended` stores it (an `fistp` under a
-    /// 0xc00 control word, 0x7b10b). Each x87 step is stored to an f32
-    /// where the binary stores one.
+    /// The damage a round carries `dist` units from where its leg started, truncated as
+    /// `Bullet_Fire_Extended` stores it (0x7b10b). Each x87 step is stored to an f32 where the
+    /// binary stores one.
     pub fn damage(&self, dist: f32, damage: i32) -> i32 {
         let d = f64::from(damage as f32);
         let min = f64::from(self.min_percent as f32);
@@ -994,11 +924,9 @@ impl Falloff {
     }
 }
 
-/// A round in flight: `Bullet_Fire_Extended`'s arguments for its next leg.
-/// [`Self::leg`] traces one, and the caller runs what it did, the damage
-/// callback included, before it asks for the next: a player one leg killed
-/// is a corpse to the legs behind it (combat doc 2.4, "A round and its own
-/// shooter").
+/// A round in flight. [`Self::leg`] traces one leg, and the caller runs what it did, the damage
+/// callback included, before it asks for the next: a player one leg killed is a corpse to the legs
+/// behind it (combat doc 2.4).
 pub struct Bullet<'a> {
     shooter: usize,
     /// The next leg's pass entity: the shooter's, then the last player struck.
@@ -1017,10 +945,9 @@ pub struct Bullet<'a> {
     legs: u8,
 }
 
-/// A UO player's round (`Bullet_Fire_Extended`, game.mp.uo 0x7a920): the
-/// world impact carries the weapon and the round's reflection as a byte dir
-/// in `es.scale`, where 1.1's sends both 0, and a round that meets a player
-/// or nothing may draw `EV_BULLET_TRACER` from the muzzle.
+/// A UO player's round (`Bullet_Fire_Extended`, game.mp.uo 0x7a920): the world impact carries the
+/// weapon and the round's reflection in `es.scale`, and a round that meets a player or nothing may
+/// draw `EV_BULLET_TRACER`.
 #[derive(Clone, Copy, Debug)]
 pub struct UoRound {
     pub weapon: i32,
@@ -1042,18 +969,9 @@ impl Bullet<'_> {
         self.legs == 0
     }
 
-    /// The next leg of a round that has not [`Self::ended`]: one call of
-    /// `Bullet_Fire_Extended` (combat doc, 2.3 and 2.4). A player hit carries
-    /// `damage` through the location multiplier; a rifle round then goes on
-    /// from the hit point with that player as the pass entity and `damage /
-    /// 2`, its own shooter no longer passed. Any round goes on through glass
-    /// at the same damage, after the pane's own impact. It ends on any other
-    /// surface, on nothing, on a halving that leaves no damage, or after 13
-    /// legs. A UO round's damage first takes its weapon's falloff over the
-    /// leg, and its halving halves that (game.mp.uo 0x7a920); a UO model it
-    /// meets (a vehicle) takes `G_Damage` and stops it. A UO player's round
-    /// rolls its tracer off `rng` on each leg that may draw one
-    /// (coduo-diff.md 21).
+    /// One call of `Bullet_Fire_Extended` (combat doc 2.3, 2.4; UO coduo-diff.md 21): a rifle round
+    /// goes on through a player at half damage, any round through glass at full. It ends on any
+    /// other surface, on nothing, or after 13 legs.
     pub fn leg(
         &mut self,
         sims: &[(usize, &ClientSim)],
@@ -1105,9 +1023,8 @@ impl Bullet<'_> {
                 })
             })
         };
-        // A surface with no impact draws the tracer instead, on a leg from
-        // the shooter only (0x7ac3f-0x7ac57, then 0x7ad40); so does a miss
-        // (0x7ae38). A player hit draws one on any leg.
+        // A surface with no impact and a miss draw the tracer on a leg from the shooter only
+        // (0x7ac3f, 0x7ae38), a player hit on any leg.
         let from_shooter = pass.ent == shooter as u32;
         // A UO round draws its impact only on a leg whose pass entity is the
         // shooter (game.mp.uo 0x7aa77): not past a player it went through.
@@ -1193,9 +1110,8 @@ impl Bullet<'_> {
                     out.effects
                         .push(impact(point, normal, sound_material(surface_flags)));
                 }
-                // The entity's own contents (a vehicle's 0xa00000, a script
-                // model's 0x2080) are the trace's, never glass: the round
-                // ends here, and `G_Damage` runs only on `takedamage` (2.4).
+                // The entity's own contents are the trace's, never glass: the round ends here
+                // (combat doc 2.4).
                 let dealt = leg_damage(point);
                 if takes_damage && dealt > 0 {
                     out.effects.push(Effect::EntityHit(EntityHit {
@@ -1219,10 +1135,8 @@ impl Bullet<'_> {
                     out.effects
                         .push(impact(t.endpos, t.normal, sound_material(t.surface_flags)));
                 }
-                // Glass (2.4, step 3): on at full damage past the pane, with
-                // no nudge at a grazing angle. A brush entity's contents are
-                // its `r.contents`, -1 for a door, so a round goes on past one
-                // and never reaches its `G_Damage` (movers doc 26.9).
+                // Glass (combat doc 2.4, step 3). A door's contents are -1, so a round goes on past
+                // one and never reaches its `G_Damage` (movers doc 26.9).
                 let glass = world.is_some_and(|w| w.shot_contents(&t) & CONTENTS_GLASS != 0);
                 if glass {
                     let dir = (end - start).normalize();
@@ -1266,11 +1180,9 @@ impl Bullet<'_> {
     }
 }
 
-/// The pair `finishPlayerDamage` raises at `point` for a hit with a
-/// `weaponType` bullet weapon (combat doc 4.5): the plain flesh impact for
-/// every snapshot but the victim's (`svFlags` 0x2000) and the client one for
-/// the victim's alone (0x800). `dir` is the callback's `vDir` normalized, or
-/// zero; `attacker` is `otherEntityNum`, the world when no entity was passed.
+/// The pair `finishPlayerDamage` raises at `point` for a bullet's hit (combat doc 4.5): the plain
+/// impact for everyone but the victim, the client one for him alone. `dir` is the callback's `vDir`
+/// normalized, or zero; no `attacker` is the world.
 pub fn flesh_impacts(
     point: [f32; 3],
     dir: [f32; 3],
@@ -1342,7 +1254,6 @@ enum Traced {
 }
 
 impl Traced {
-    /// Where the trace from `start` to `end` stopped.
     fn endpos(&self, start: Vec3, end: Vec3) -> Vec3 {
         match self {
             Traced::Player { point, .. } => *point,
@@ -1355,14 +1266,9 @@ impl Traced {
     }
 }
 
-/// A live player's body as a locational trace meets it (combat doc, section
-/// 3): the link box is the broad phase and the posed bones are the hit. Only a
-/// playing client has one: its contents are BODY, the bit the bullet and the
-/// blast masks both carry, where a corpse's CORPSE and a dead or spectating
-/// client's 0 meet neither.
-/// The link half (origin, box) is what the body's last cmd left, the pose
-/// half what its last end frame did (section 16.1). Its turn is the
-/// player's `r.currentAngles`, which `DobjStamps` holds.
+/// A live player as a locational trace meets him (combat doc 3): the box of his last cmd, the bones
+/// of his last end frame (16.1). Only a playing client has one: a corpse's contents meet neither
+/// mask.
 #[derive(Clone, Debug)]
 pub struct HitBody {
     pub slot: usize,
@@ -1406,10 +1312,9 @@ pub struct BodyPose {
     pub seat_ramp: vcod_common::playerpose::SeatRamp,
     /// `bg.frametime` at the end frame, each ease's step.
     pub ease_ms: i32,
-    /// The entity fields the controllers' hook reads off `s` as the
-    /// client's last `BG_PlayerStateToEntityState` wrote them, which runs
-    /// after each cmd's move and in `SetClientOrigin` as well as in the end
-    /// frame (docs/research/coduo-vehicles.md 13.7, "The weapon-swap frame").
+    /// The entity fields the controllers' hook reads as the last `BG_PlayerStateToEntityState`
+    /// wrote them, which runs after each cmd's move too (coduo-vehicles.md 13.7, "The weapon-swap
+    /// frame").
     pub es: HookEs,
     /// The record's seat angles (`+0x3f4`): the last seat tag an end frame
     /// placed the rider by, kept past an exit, zero from the connect.
@@ -1424,10 +1329,8 @@ pub struct HookEs {
     /// `(kind, seat)`, `None` on foot.
     pub seat: Option<(i32, i32)>,
     pub weapon: i32,
-    /// `s.eFlags`, which 1.1d's hook tests for the mount (0xc000), the
-    /// crouch, prone and death bits (`BG_Player_DoControllers` 0x2b804,
-    /// 0x2b92d, 0x2b9f5, 0x2ba2d); `None` until a cmd or the end frame
-    /// writes it, when the end frame's copy in `input` stands.
+    /// `s.eFlags`, which 1.1d's hook tests (`BG_Player_DoControllers` 0x2b804); `None` until a cmd
+    /// or the end frame writes it, when the end frame's copy in `input` stands.
     pub eflags: Option<i32>,
 }
 
@@ -1479,15 +1382,9 @@ impl BodyPose {
         }
     }
 
-    /// The controls the hook aims at now: a rider's off his seat, anyone
-    /// else's off the swings; `None` for a mounted one under 1.1. A dead body
-    /// runs them too, its `tag_origin` turned by the legs' world yaw on top
-    /// of the body's frame (combat doc 16.4.1). Whether he
-    /// rides, where and armed or not, and the `eFlags` the hook tests (a
-    /// turret's use frame reads him mounted), come off the entity as his
-    /// last cmd left it, the angles off the record as the end frame wrote it
-    /// (coduo-vehicles.md 13.7, "The weapon-swap frame"; cod11-turrets.md
-    /// 13.9.5.3).
+    /// The controls the hook aims at now; `None` for a mounted player under 1.1. The seat and the
+    /// `eFlags` come off the entity as his last cmd left it, the angles off the record as the end
+    /// frame wrote it (coduo-vehicles.md 13.7, "The weapon-swap frame"; turrets doc 13.9.5.3).
     pub fn target_controllers(&self) -> Option<vcod_common::playerpose::Controllers> {
         use vcod_common::playerpose::{BodySeat, Controllers};
         match self.es.seat {
@@ -1584,11 +1481,8 @@ fn trace_attack(
     }
 }
 
-/// A locational trace's end point on a body or model at `fraction` of
-/// `start..end`. `SV_ClipMoveToEntity` (1.1d 0x8091352, 1.5b 0x8099b18,
-/// UO 0x809ab10) rounds each `start + (end - start) * fraction` once off
-/// the x87 stack: `trap_LocationalTrace` is a point trace, which skips
-/// the box path's stored move (cod11-combat.md 3.1).
+/// A locational trace's end point (`SV_ClipMoveToEntity`, 1.1d 0x8091352, 1.5b 0x8099b18, UO
+/// 0x809ab10): `start + (end - start) * fraction` rounded once off the x87 stack (combat doc 3.1).
 pub fn trace_point(start: Vec3, end: Vec3, fraction: f32, arith: Arith) -> Vec3 {
     match arith {
         Arith::Stored | Arith::Kept => {
@@ -1615,10 +1509,9 @@ fn box_normal(p: Vec3, lo: Vec3, hi: Vec3) -> Vec3 {
     best.1
 }
 
-/// `Weapon_ArtilleryStrike_Fire`'s locational trace (game.mp.uo 0x7b758,
-/// mask 0x2802031 with `bulletPriorityMap`): where the aim from `muzzle` to
-/// `end` stops, on the world, a live body or a shootable grenade, and
-/// whether it struck a sky face. `None` when it met nothing.
+/// `Weapon_ArtilleryStrike_Fire`'s trace (game.mp.uo 0x7b758, mask 0x2802031): where the aim stops,
+/// on the world, a live body or a shootable grenade, and whether it struck a sky face. `None` when
+/// it met nothing.
 pub fn strike_point(
     muzzle: Vec3,
     end: Vec3,
@@ -1655,12 +1548,9 @@ pub fn strike_point(
 const BODY_BROAD_MINS: Vec3 = Vec3::new(-64.0, -64.0, -32.0);
 const BODY_BROAD_MAXS: Vec3 = Vec3::new(64.0, 64.0, 72.0);
 
-/// The body a segment scores nearer than `limit`, skipping `pass`: slot,
-/// fraction along `start..end` and hit location. The broad box only picks
-/// the candidates: retail's locational trace then has to score a bone, and
-/// a ray can cross the box and meet none (combat doc, section 3). The
-/// nearest bone any candidate scores is the answer. With no rig to pose,
-/// the link box is the hit.
+/// The nearest bone a segment scores before `limit`, skipping `pass`: slot, fraction and hit
+/// location. The box only picks the candidates: a ray can cross it and meet no bone (combat doc 3).
+/// With no rig to pose, the box is the hit.
 pub fn trace_bodies(
     start: Vec3,
     end: Vec3,
@@ -1764,7 +1654,7 @@ pub fn trace_bodies_faced(
         let p = crate::tick_profile::phase("trace/pose");
         let pose = stamped_pose(&skel, body, anims, rigs, *fs, *now_ms, stamps);
         drop(p);
-        // Into the body's own frame: its `tag_origin` sits at the feet.
+        // `tag_origin` sits at the feet.
         let (ls, le) = match arith {
             Arith::Stored => (
                 into_frame_stored(start, &axis_stored, body.origin),
@@ -1780,9 +1670,8 @@ pub fn trace_bodies_faced(
                 (inv * (start - body.origin), inv * (end - body.origin))
             }
         };
-        // A bone past `limit` lies behind what the trace already met: the
-        // box can open in front of a hull or wall the bones stand behind
-        // (docs/research/coduo-vehicles.md 13, "The silhouette").
+        // The box can open in front of a hull or wall the bones stand behind (coduo-vehicles.md 13,
+        // "The silhouette").
         let Some(hit) = bone_trace_in(&skel, &pose, ls, le, priority, limit, arith)
             .filter(|h| h.fraction < limit)
         else {
@@ -1831,10 +1720,8 @@ fn stamped_pose(
     stamped_bones(skel, &body.pose, anims, rigs, fs, stamps, &all, now_ms)
 }
 
-/// `want`'s bones posed under `stamps`: each stamped (`DobjStamps::stamp`)
-/// and posed at its first stamp's time and build, one `pose_player` per
-/// distinct stamp, merged into one buffer. A bone outside `want` reads the
-/// earliest stamp's pose.
+/// `want`'s bones posed under `stamps`: each at its first stamp's time and build, merged into one
+/// buffer. A bone outside `want` reads the earliest stamp's pose.
 pub fn stamped_bones(
     skel: &vcod_common::skeleton::Skeleton,
     pose: &BodyPose,
@@ -1865,22 +1752,14 @@ pub fn stamped_bones(
     out.expect("want names a bone")
 }
 
-/// The two a swing spawns a temp entity for
-/// (`docs/research/cod11-events-and-fx.md` section 1).
 pub use vcod_common::net::event_ids::EV_MELEE_HIT;
 pub use vcod_common::net::event_ids::EV_MELEE_MISS;
 /// `Weapon_Melee`'s reach, `.rodata 0x79c00` (combat doc, 2.5).
 pub const MELEE_RANGE: f32 = 64.0;
 
-/// `Weapon_Melee` (combat doc, 2.5): a 64-unit trace along the view with the
-/// bullet mask and `bulletPriorityMap` whatever the weapon, a hit or miss
-/// temp entity carrying the swinger's weapon (the hit's parm is
-/// `DirToByte(-forward)`, the miss's the surface normal), and on a
-/// player a `MOD_MELEE` hit for `meleeDamage + rand()%5`. The hit-location
-/// multiplier is `G_Damage`'s, the same one a bullet goes through (4.2):
-/// retail's melee capture read 81 and 79 off a 50-damage swing at `head`.
-/// `damageable` are the brush entities with `takedamage`, whose brushes a
-/// swing stops on with no glass test (a door's, movers doc 26.9).
+/// `Weapon_Melee` (combat doc 2.5): 64 units along the view with `bulletPriorityMap` whatever the
+/// weapon. `damageable`: the brush entities with `takedamage`, whose brushes a swing stops on with
+/// no glass test (movers doc 26.9).
 #[expect(clippy::too_many_arguments)]
 pub fn melee_fire(
     attacker: usize,
@@ -1944,9 +1823,8 @@ pub fn melee_fire(
                 effects: vec![
                     Effect::Impact(TempEntity {
                         event: EV_MELEE_HIT,
-                        // The bone trace answers no normal. Retail's is the
-                        // bone's own, which the melee capture reads as the swing
-                        // reversed and tilted: parm 115 against a forward of +y.
+                        // Retail's normal is the bone's own, which the melee capture reads as the
+                        // swing reversed and tilted.
                         parm: dir_to_byte((-forward).into()),
                         surf_type: SURF_FLESH,
                         other: slot as u32,
@@ -1995,10 +1873,8 @@ pub fn melee_fire(
         };
         match traced {
             Traced::Player { .. } => unreachable!("returned above"),
-            // `G_Damage` on anything with `takedamage`: a UO script model
-            // `setTakeDamage` opened (a vehicle's hull takes it too, and
-            // `MOD_MELEE` is one no vehicle is hurt by). A 1.1 script model
-            // has no `takedamage`.
+            // A UO script model `setTakeDamage` opened; `MOD_MELEE` hurts no vehicle, and a 1.1
+            // script model has no `takedamage`.
             Traced::Model {
                 id,
                 fraction,
@@ -2161,12 +2037,9 @@ impl BlastVictim {
     }
 }
 
-/// `CanDamage`'s client arm (combat doc, 14.3): five traces at the body
-/// centre and at the corners of a 30-unit-wide, body-tall rectangle held
-/// broadside to the blast. None clear is 0, four or five is 1, anything
-/// between is `count / 3`. Each is a locational trace from the probe to the
-/// blast with the victim as its pass entity, so `models` and every other
-/// body in `bodies` stop it as the world does (14.4).
+/// `CanDamage`'s client arm (combat doc 14.3): the body centre and the corners of a 30-unit-wide,
+/// body-tall rectangle broadside to the blast; one to three clear give `count / 3`, four or five 1.
+/// The victim is the pass entity; `models` and the other `bodies` stop a trace (14.4).
 pub fn can_damage(
     at: Vec3,
     v: &BlastVictim,
@@ -2219,7 +2092,6 @@ pub fn can_damage(
 #[derive(Clone)]
 pub struct EntityVictim {
     pub id: EntId,
-    /// `r.currentOrigin`.
     pub origin: Vec3,
     pub mins: Vec3,
     pub maxs: Vec3,
@@ -2227,10 +2099,8 @@ pub struct EntityVictim {
     /// than its origin, and `CanDamage`'s traces pass through it, the
     /// entity being their pass entity.
     pub brush: Option<vcod_common::collision::Pusher>,
-    /// A UO vehicle (`ent+0x164`, its record) with its last link's
-    /// `r.absmin`/`r.absmax`: the distance is to that box drawn in by
-    /// three quarters of `mins`/`maxs`, and `CanDamage` probes about its
-    /// middle.
+    /// A UO vehicle's last link, `r.absmin`/`r.absmax`: the distance is to that box drawn in by
+    /// three quarters of `mins`/`maxs`, and `CanDamage` probes about its middle.
     pub vehicle_link: Option<(Vec3, Vec3)>,
 }
 
@@ -2256,10 +2126,8 @@ impl EntityVictim {
         }
     }
 
-    /// `G_RadiusDamage`'s distance vector (14.1): origin to origin, or for a
-    /// brush model the gap to `r.absmin`/`r.absmax` on each axis, 0 inside.
-    /// A UO vehicle's box is `r.absmin - 0.75 r.mins` to `r.absmax - 0.75
-    /// r.maxs` (`G_RadiusDamage`, game.mp.uo 0x5098b; coduo-vehicles.md 13).
+    /// `G_RadiusDamage`'s distance vector (combat doc 14.1; UO 0x5098b, coduo-vehicles.md 13):
+    /// origin to origin, or for a box the gap on each axis, 0 inside.
     fn gap(&self, at: Vec3) -> Vec3 {
         if self.brush.is_none() {
             return self.origin - at;
@@ -2275,12 +2143,9 @@ impl EntityVictim {
     }
 }
 
-/// `CanDamage`'s arm for an entity with no client (combat doc, 14.3): the
-/// box midpoint and four points 15 units off it on x and y, all or nothing.
-/// The pass entity is the victim: a turret's contents share no bit with the
-/// mask and it is no body, and a brush model's own clip is passed through.
-/// With `mid_clears` (UO's) a blast within `dist² < 1e-5` of the midpoint
-/// clears before any probe.
+/// `CanDamage` for an entity with no client (combat doc 14.3): the box midpoint and four points 15
+/// off it on x and y, all or nothing. With `mid_clears` (UO's) a blast on the midpoint clears
+/// before any probe.
 fn can_damage_entity(
     at: Vec3,
     v: &EntityVictim,
@@ -2323,13 +2188,9 @@ fn can_damage_entity(
     if clear { 1.0 } else { 0.0 }
 }
 
-/// One `G_RadiusDamage` call (combat doc, 14.1). Retail collects its
-/// candidates once, then runs each victim's damage callback inside the walk,
-/// so whatever a callback does (a kill above all, whose corpse stops
-/// shielding) is what the next candidate is measured against (14.5). The
-/// caller owns that loop: it asks [`Blast::reaches`] once per candidate at
-/// the start, then [`Blast::hit`] per candidate with the bodies and the
-/// victim as they stand now, and delivers each hit before the next.
+/// One `G_RadiusDamage` call (combat doc 14.1). The caller asks [`Blast::reaches`] once per
+/// candidate at the start, then [`Blast::hit`] one by one, and runs each victim's callback before
+/// it asks for the next (14.5).
 pub struct Blast {
     pub at: Vec3,
     /// Raised to 1 the way retail raises it.
@@ -2385,8 +2246,7 @@ impl Blast {
         Blast { mid_clears, ..self }
     }
 
-    /// The length of the gap from the blast, stored per axis as every
-    /// build stores it (14.9).
+    /// The length of the gap, stored per axis as every build stores it (combat doc 14.9).
     fn distance(&self, gap: Vec3) -> f32 {
         match self.rounding {
             Some(r) => crate::game::builtins::math::stored_gap_length(r, gap),
@@ -2464,10 +2324,8 @@ impl Blast {
         Some((points * SECOND_CHANCE_SHARE as f64) as i32)
     }
 
-    /// What the blast charges an entity with no client, before `G_Damage`
-    /// raises a charge of 0 to 1 (4.2). As [`Blast::hit`] otherwise:
-    /// measured origin to origin (a brush model to its box), every live body
-    /// stops a probe.
+    /// What the blast charges an entity with no client, before `G_Damage` raises a charge of 0 to 1
+    /// (combat doc 4.2).
     pub fn entity_damage(
         &self,
         v: &EntityVictim,
@@ -2483,17 +2341,9 @@ impl Blast {
         self.charge(points, fraction, v.mid(), world)
     }
 
-    /// The falloff from `inner` at the blast to `outer` at the radius,
-    /// scaled by `CanDamage`'s fraction and truncated the way `G_Damage`
-    /// truncates. A victim with no line of sight at all still takes the
-    /// second chance's tenth when the trace to its box midpoint, taken at
-    /// `link_origin`, was blocked and that midpoint is inside
-    /// `radius * 0.2`. Distance is origin to origin, which is what retail
-    /// measures for anything that is not a brush model. `models` and
-    /// `bodies` stop `CanDamage`'s traces and not the second chance's.
-    /// Without a `world` nothing is traced and every victim inside the
-    /// radius takes the falloff whole, which is what a unit test wants and
-    /// what a host with no map has.
+    /// The charge on a client, `None` out of reach or sight. A shielded victim takes a tenth when
+    /// the trace to its box midpoint, taken at `link_origin`, was blocked within `radius * 0.2`;
+    /// `models` and `bodies` do not stop that trace. Without a `world` nothing is traced.
     pub fn hit(
         &self,
         v: &BlastVictim,
@@ -2582,11 +2432,7 @@ mod tests {
         ps
     }
 
-    /// The prone frag strike on mp_carentan, read under gdb on 1.5b
-    /// (cod11-combat.md 3.1.6): a body
-    /// `setPlayerAngles` turned to (0, 225, 0) traces in `AnglesToAxis`'s
-    /// rounding, forward x `0xbf3504f4`, and the hit point rounds `start +
-    /// (end - start) * fraction` once, z `0xc12aabc1`.
+    /// The prone frag strike on mp_carentan, read under gdb on 1.5b (combat doc 3.1.6).
     #[test]
     fn a_strike_on_a_turned_body_lands_on_retails_bits() {
         let b = |h: u32| f32::from_bits(h);
@@ -2603,9 +2449,7 @@ mod tests {
         );
     }
 
-    /// 1.1d's end point keeps the difference and the product on the x87
-    /// stack too (0x8091352): ours' replay of the turret `-spawn` capture's
-    /// wound, whose z an `f32` product rounds a step low.
+    /// 0x8091352; the turret `-spawn` capture's wound, whose z an `f32` product rounds a step low.
     #[test]
     fn a_1_1_hit_point_rounds_once() {
         let b = |h: [u32; 3]| Vec3::from_array(h.map(f32::from_bits));
@@ -2617,9 +2461,7 @@ mod tests {
         assert_eq!(p.z.to_bits(), 0x41b6cd59);
     }
 
-    /// UO's `BG_Bullet_Endpos` (0x3011c) runs a round 10000 out, the product
-    /// unrounded: a turret round's muzzle, forward and the end the engine
-    /// traced, read under gdb on retail UO 1.51b (turrets doc 13.8).
+    /// A turret round read under gdb on retail UO 1.51b (turrets doc 13.8).
     #[test]
     fn a_uo_round_ends_on_retails_bits() {
         let b = |h: [u32; 3]| Vec3::from_array(h.map(f32::from_bits));
@@ -2634,12 +2476,8 @@ mod tests {
         );
     }
 
-    /// UO bazooka rounds read under gdb on retail UO 1.51b (combat doc
-    /// 13.6): the aim block's angles, the frame `AngleVectors` gave, the
-    /// spread and `gunrandom`'s pair, the spread point 16 out after each
-    /// store, its normalize, and the `trDelta` `fire_rocket` truncates off
-    /// it at 2800. The first is `probe_uofx`'s hip shot along (0, 0), the
-    /// other two `probe_skyshot`'s 80 degrees up.
+    /// Read under gdb on retail UO 1.51b (combat doc 13.6): `probe_uofx`'s hip shot, then two of
+    /// `probe_skyshot`'s 80 degrees up.
     #[test]
     fn a_uo_rocket_leaves_on_retails_bits() {
         let bits = |v: Vec3| v.to_array().map(f32::to_bits);
@@ -2711,8 +2549,7 @@ mod tests {
         }
     }
 
-    /// UO kar98k rounds from the hip, read under gdb on retail UO 1.51b
-    /// (`probe_uofx`): `BG_Bullet_Endpos`'s stored `k` and end point.
+    /// Read under gdb on retail UO 1.51b (`probe_uofx`).
     #[test]
     fn a_uo_rounds_spread_lands_on_retails_bits() {
         let v = |h: [u32; 3]| Vec3::from_array(h.map(f32::from_bits));
@@ -2739,10 +2576,7 @@ mod tests {
         }
     }
 
-    /// A 1.1d panzerfaust round read under gdb on the retail server
-    /// (`probe_panzer`, combat doc 13.6): the spread, `gunrandom`'s pair,
-    /// the tangent's float, the frame, the point 16 out kept on the x87
-    /// stack, the twice-normalized direction and `trDelta` at 2800.
+    /// Read under gdb on the retail 1.1d server (`probe_panzer`, combat doc 13.6).
     #[test]
     fn a_11_rocket_leaves_on_retails_bits() {
         let v = |h: [u32; 3]| Vec3::from_array(h.map(f32::from_bits));
@@ -2769,11 +2603,8 @@ mod tests {
         );
     }
 
-    /// 1.1d kar98k rounds read under gdb on the retail server
-    /// (`--save-combat`, combat doc 2.2): `FireWeapon`'s inline end point,
-    /// kept on the x87 stack and rounded once per component, for three
-    /// standing hip rounds, a crouched and a prone one, each at a spread
-    /// scale of 0.
+    /// Read under gdb on the retail 1.1d server (`--save-combat`, combat doc 2.2): standing,
+    /// crouched and prone rounds, each at a spread scale of 0.
     #[test]
     fn an_11_rounds_spread_lands_on_retails_bits() {
         let v = |h: [u32; 3]| Vec3::from_array(h.map(f32::from_bits));
@@ -2833,9 +2664,7 @@ mod tests {
         }
     }
 
-    /// Each build eases the controls a step on from the last build's, in
-    /// its stamp or an earlier one, and a bone the first build posed keeps
-    /// the first's (coduo-vehicles.md 13.7, "The glide back"; movers doc 15).
+    /// coduo-vehicles.md 13.7, "The glide back"; movers doc 15.
     #[test]
     fn each_build_eases_the_controls_once_more() {
         use vcod_common::playerpose::Controllers;
@@ -2877,9 +2706,7 @@ mod tests {
         assert_eq!(stamps.record(), None);
     }
 
-    /// 1.1d truncates the origin and the point; 1.5b and UO take the
-    /// unsnapped origin plus the eye (the 1.5b throw capture's 36.1252 over
-    /// feet at -23.8748).
+    /// The 1.5b throw capture reads 36.1252 over feet at -23.8748.
     #[test]
     fn the_muzzle_truncates_on_11_only() {
         let o = Vec3::new(1368.034, 2608.136, -23.8748);
@@ -2892,9 +2719,7 @@ mod tests {
         }
     }
 
-    /// 1.5's walk bob rides the muzzle: at bob cycle 0 a standing run of
-    /// 200 lifts it `(sin 4pi + 0.2 sin(pi/2 + 8pi)) * 0.75 * 1.4`. On a
-    /// turret it does not, and a dip past the feet stops 8 over them.
+    /// `(sin 4pi + 0.2 sin(pi/2 + 8pi)) * 0.75 * 1.4` at bob cycle 0 and a run of 200.
     #[test]
     fn the_15_muzzle_bobs_and_stays_over_the_feet() {
         let mut ps = ps_on(MoveRules::V1_5, Vec3::ZERO);
@@ -2911,7 +2736,6 @@ mod tests {
         assert_eq!(muzzle_point(&ps).z, MUZZLE_FLOOR);
     }
 
-    /// UO's muzzle sits 28 over a seated rider's origin, whatever his eye.
     #[test]
     fn a_uo_rider_fires_from_28_up() {
         let mut ps = ps_on(MoveRules::Uo, Vec3::new(0.0, 0.0, 100.0));
@@ -2977,9 +2801,7 @@ mod tests {
         assert!(!MOD_FLAGGED.contains(&mod_index("MOD_TRIGGER_HURT").unwrap()));
     }
 
-    /// `rifleBullet` picks the means of death, and the stock files put the
-    /// bolt-actions and every smg on `MOD_PISTOL_BULLET`: a kar98k torso hit
-    /// logging one is retail behaviour, not a misread weapon.
+    /// A kar98k torso hit logging `MOD_PISTOL_BULLET` is retail behaviour.
     #[test]
     fn the_stock_weapons_means_of_death_is_the_files_rifle_bullet() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -3025,8 +2847,7 @@ mod tests {
         );
     }
 
-    /// The paks' own table: the head multiplier that turns a 45-damage
-    /// carbine into the 67 the retail capture measured (combat doc, 8.4).
+    /// The retail capture's 45-damage carbine takes 67 at the head (combat doc 8.4).
     #[test]
     fn the_shipped_table_gives_the_head_one_and_a_half() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3148,9 +2969,7 @@ mod tests {
         )
     }
 
-    /// A strike called on a live body lands on the body, not the wall
-    /// behind it (`Weapon_ArtilleryStrike_Fire`'s mask 0x2802031 carries
-    /// `CONTENTS_BODY`); the caller's own body is the pass entity.
+    /// `Weapon_ArtilleryStrike_Fire`'s mask 0x2802031 carries `CONTENTS_BODY`.
     #[test]
     fn a_strike_on_a_body_stops_at_the_body() {
         let world = vcod_common::collision::test_world(&[(
@@ -3179,9 +2998,6 @@ mod tests {
         assert!((at.x - 185.0).abs() < 1.0, "the body's box: {at}");
     }
 
-    /// A round stops on a shootable grenade's box short of the wall, raises
-    /// its impact there with surface 0 and reports it struck; the grenade's
-    /// thrower, while its traces still pass it, shoots straight through.
     #[test]
     fn a_round_stops_on_a_satchel_its_shooter_does_not_own() {
         let world = vcod_common::collision::test_world(&[(
@@ -3253,9 +3069,7 @@ mod tests {
         }
     }
 
-    /// The one measured hit location there is (combat doc, 8.4): a level shot
-    /// from eye height at a standing player 100 units away read `head` on
-    /// retail, so the bone trace has to read it too.
+    /// The one measured hit location (combat doc 8.4), from 100 units away.
     #[test]
     fn a_level_eye_height_shot_reads_head_through_the_bone_trace() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3323,10 +3137,7 @@ mod tests {
         assert_eq!(hit.damage, 67, "45 through the head multiplier");
     }
 
-    /// A body is posed off its last end frame, not off the cmds since (combat
-    /// doc, 16.1): one that ended the frame crouched and has stood up since
-    /// has the standing link box and still the crouched bones, so a level
-    /// round at standing head height crosses the box and scores nothing.
+    /// Combat doc 16.1.
     #[test]
     fn a_body_stood_up_since_its_end_frame_is_still_posed_crouched() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3390,10 +3201,8 @@ mod tests {
         );
     }
 
-    /// A hull or wall the trace met between the link box's face and the
-    /// bones stops the round: a bone past `limit` scores nothing. Retail's
-    /// jeep gunner took no round on the feet the hull's bed hides; ours did
-    /// (docs/research/coduo-vehicles.md 13, "The silhouette").
+    /// coduo-vehicles.md 13, "The silhouette": retail's jeep gunner takes no round on the feet the
+    /// hull's bed hides.
     #[test]
     fn a_bone_behind_what_the_trace_met_scores_nothing() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3484,10 +3293,6 @@ mod tests {
         assert!(te.origin[2].abs() < 0.2, "on the floor, {:?}", te.origin);
     }
 
-    /// A UO hull between the gun and a player stops the round on itself:
-    /// the vehicle takes the hit (the shot's forward, the leg's point) and
-    /// the player behind it nothing; a vehicle's own round passes it and
-    /// its riders, which it owns.
     #[test]
     fn a_hull_stops_a_round_and_takes_it() {
         use vcod_common::collision::ModelTri;
@@ -3573,9 +3378,7 @@ mod tests {
         );
     }
 
-    /// A 1.1 script model (no `takedamage`) stops a round on its mesh with
-    /// the surface's impact and no damage, and the player behind is
-    /// unhurt; a swing that meets it names it (combat doc, 2.4, 2.5, 2.7).
+    /// Combat doc 2.4, 2.5, 2.7.
     #[test]
     fn a_script_model_stops_a_round_and_takes_nothing() {
         use vcod_common::collision::ModelTri;
@@ -3665,8 +3468,7 @@ mod tests {
         );
     }
 
-    /// `Damage_Falloff` over the thompson's 1000..5000 at 35%: whole inside,
-    /// a straight line between, 35% past, truncated.
+    /// The thompson's radii and percentage.
     #[test]
     fn a_uo_round_falls_off_with_its_legs_length() {
         let f = Falloff {
@@ -3681,9 +3483,7 @@ mod tests {
         assert_eq!(f.damage(6000.0, 50), 17);
     }
 
-    /// A turret round (turrets doc 6.3): no spread, from the muzzle the gun
-    /// computed along the gunner's view, carrying the gun's damage and the
-    /// rifle means of death.
+    /// Turrets doc 6.3.
     #[test]
     fn a_turret_round_leaves_its_muzzle_along_the_view_and_names_the_gun() {
         let world = vcod_common::collision::test_world(&[]);
@@ -3727,17 +3527,14 @@ mod tests {
         );
     }
 
-    /// `G_Damage` multiplies on the x87 stack and truncates (combat doc 4.2):
-    /// the turret capture's 53 is 60 * 0.9f there, where a float product
-    /// rounds to 54 first (turrets doc 12.6).
+    /// The turret capture's 53 is 60 * 0.9f on the x87 stack; a float product rounds to 54 (combat
+    /// doc 4.2, turrets doc 12.6).
     #[test]
     fn the_hit_location_product_truncates_at_extended_precision() {
         assert_eq!(located_damage(60, 0.9), 53);
         assert_eq!(located_damage(45, 1.5), 67);
     }
 
-    /// The trace picks the nearer of the world and a player: a wall between
-    /// the two stops the bullet, and a dead player is not in the way.
     #[test]
     fn a_wall_shields_and_a_corpse_does_not_block() {
         let a = new_for_test([0.0, 0.0, 0.0], 0.0);
@@ -3775,10 +3572,7 @@ mod tests {
         );
     }
 
-    /// A UO round rolls its tracer on every leg that may draw one
-    /// (coduo-diff.md 21): through B into C both player hits draw, each from
-    /// its own leg's start, and the miss past B draws none, its pass entity
-    /// being B. A miss from the shooter draws one to the round's end.
+    /// coduo-diff.md 21.
     #[test]
     fn a_uo_round_rolls_its_tracer_on_each_leg() {
         let a = new_for_test([0.0, 0.0, 0.0], 0.0);
@@ -3842,10 +3636,7 @@ mod tests {
         assert!(got[0].1 > 1000.0, "{got:?}");
     }
 
-    /// Combat doc 2.4, step 5: a rifle round goes on from the hit point past
-    /// the player it hit, at half its damage, into the next player and then
-    /// the wall behind; a pistol round stops on the first player, and so
-    /// does a rifle round whose halving leaves nothing.
+    /// Combat doc 2.4, step 5.
     #[test]
     fn a_rifle_round_passes_through_a_player_at_half_damage_and_a_pistol_round_stops() {
         let a = new_for_test([0.0, 0.0, 0.0], 0.0);
@@ -3891,10 +3682,7 @@ mod tests {
         assert!(r.impacts().next().is_none());
     }
 
-    /// Combat doc 2.4, step 3: any round raises the pane's impact and goes on
-    /// through glass at full damage; one meeting it at under 0.125 of the
-    /// normal is not nudged, meets the pane again at every leg and ends
-    /// there when the depth runs out.
+    /// Combat doc 2.4, step 3; a pane met at under 0.125 of the normal is met again at every leg.
     #[test]
     fn a_round_goes_on_through_glass_at_full_damage() {
         let world = vcod_common::collision::synthetic_world(
@@ -3958,10 +3746,7 @@ mod tests {
         );
     }
 
-    /// Combat doc 4.5: the plain copy carries the direction twice and goes
-    /// to everyone but the victim, the client copy carries the victim's
-    /// number and no direction and goes to the victim alone; `rifleBullet`
-    /// picks the large pair.
+    /// Combat doc 4.5.
     #[test]
     fn a_flesh_hit_is_a_plain_copy_for_others_and_a_client_copy_for_the_victim() {
         let [plain, client] = flesh_impacts([85.5, 0.0, 40.0], [1.0, 0.0, 0.0], false, 3, 1);
@@ -3999,10 +3784,7 @@ mod tests {
         WeaponDef::from_map(&m)
     }
 
-    /// `Weapon_Melee` reaches 64 units and no further (combat doc, 2.5): the
-    /// hit event names the victim, the miss names the world, and both go to
-    /// everyone. No rig here, so the location is `none` and the damage is the
-    /// raw `meleeDamage + rand()%5`.
+    /// Combat doc 2.5. No rig here, so the location is `none`.
     #[test]
     fn a_swing_reaches_64_units_and_names_its_victim() {
         let world = vcod_common::collision::test_world(&[]);
@@ -4052,12 +3834,7 @@ mod tests {
         );
     }
 
-    /// `Weapon_Melee` runs `G_Damage` on whatever it meets with `takedamage`
-    /// (2.5): retail UO's `setTakeDamage` barrel in
-    /// `client-probes/probe_takedamage` takes `meleeDamage + rand()%5` as
-    /// `MOD_MELEE` beside the miss event naming it; one without
-    /// `takedamage` takes only the event. A shootable grenade's box is
-    /// struck as a round strikes it.
+    /// Retail UO's `setTakeDamage` barrel in `client-probes/probe_takedamage` (combat doc 2.5).
     #[test]
     fn a_swing_damages_what_takes_damage() {
         use vcod_common::collision::ModelTri;
@@ -4137,9 +3914,7 @@ mod tests {
         assert_eq!((te.event, te.other), (EV_MELEE_MISS, 150));
     }
 
-    /// A melee hit goes through the same `located_damage` as a bullet
-    /// (combat doc 4.2, turrets doc 12.6): a 0.9 location multiplier
-    /// truncates at extended precision, not at `f32`.
+    /// Turrets doc 12.6.
     #[test]
     fn a_melee_hit_at_a_09_location_truncates_like_a_bullet() {
         let world = vcod_common::collision::test_world(&[]);
@@ -4182,11 +3957,8 @@ mod tests {
         }
     }
 
-    /// `G_RadiusDamage`'s falloff (combat doc, 14.1) on the frag's own
-    /// numbers, truncated the way retail truncates: 120 at the blast, 5 at
-    /// the radius, nothing past it. The 137-unit entry is the retail pair
-    /// capture, where a blast at (1329, 3297, -22) left a target standing at
-    /// (1192, 3296, -23.9) with health 26 and `damageCount` 74.
+    /// The frag's numbers (combat doc 14.1); 137 units is the retail pair capture, which left the
+    /// target health 26.
     #[test]
     fn radius_damage_falls_from_inner_to_outer() {
         let v = [
@@ -4233,10 +4005,7 @@ mod tests {
         assert_eq!(at137.point, [0.0; 3]);
     }
 
-    /// 1.5b and UO store the falloff as a float before `CanDamage`'s
-    /// fraction scales it, 1.1d keeps it on the stack (combat doc 14.9). A
-    /// rocket's 100..10 over 256 at 76.8 units is 72.999999 kept and 73.0
-    /// stored.
+    /// Combat doc 14.9: 72.999999 kept, 73.0 stored.
     #[test]
     fn a_stored_falloff_truncates_from_the_float() {
         let v = [blast_victim(1, 76.8)];
@@ -4260,10 +4029,7 @@ mod tests {
         assert_eq!(damage(Some(MathRounding::Stored)), 73);
     }
 
-    /// UO's `CanDamage` clears an entity with no client before its probes
-    /// when the blast sits on the box midpoint (combat doc 14.3); 1.1d's and
-    /// 1.5b's probe. A model sunk into the floor, its midpoint inside the
-    /// brush, has every probe blocked.
+    /// Combat doc 14.3.
     #[test]
     fn a_blast_at_an_entitys_midpoint_clears_on_uo_only() {
         let v = EntityVictim {
@@ -4289,10 +4055,7 @@ mod tests {
         assert_eq!(damage(mid + Vec3::X * 0.01, true), Some(9));
     }
 
-    /// `CanDamage` (combat doc, 14.3) counts clear traces: five in the open,
-    /// two through a waist-high wall, none through a full one. The fraction
-    /// scales the falloff, and a victim with no line of sight at all takes
-    /// only the second chance's tenth, and only inside `radius * 0.2`.
+    /// Combat doc 14.3.
     #[test]
     fn line_of_sight_scales_the_blast_and_the_second_chance_arm_is_a_tenth() {
         let at = Vec3::new(0.0, 0.0, 8.0);
@@ -4343,10 +4106,8 @@ mod tests {
         // Behind the same wall but past `radius * 0.2`: nothing at all.
         assert!(blast(&far, &wall).is_empty());
 
-        // The second chance's midpoint comes off the box the last link
-        // built, at the snapped origin: at x 64.9 the midpoint is 69.46 from
-        // the blast at the link's x 64 and 70.29 at the feet, so only the
-        // link puts it inside the 70 units `radius * 0.2` reaches.
+        // At x 64.9 the midpoint is 69.46 from the blast at the link's x 64 and 70.29 at the feet;
+        // `radius * 0.2` reaches 70.
         let edge = blast_victim(3, 64.9);
         let snapped = blast(&edge, &wall);
         assert_eq!(snapped.len(), 1);
@@ -4359,17 +4120,13 @@ mod tests {
         assert!(blast(&unsnapped, &wall).is_empty());
     }
 
-    /// A script model shields a blast the way the world does, since
-    /// `CanDamage` traces it on retail (combat doc, 14.4), but it does not
-    /// block the second chance's plain trace: a victim hidden behind one
-    /// close in takes nothing, where a world wall there gives a tenth.
+    /// Combat doc 14.4: a world wall there gives a tenth.
     #[test]
     fn a_script_model_shields_a_blast_and_leaves_no_second_chance() {
         use vcod_common::collision::ModelTri;
         let at = Vec3::new(0.0, 0.0, 8.0);
         let near = blast_victim(1, 50.0);
-        // One quad at x 24, 128 across and 128 tall, facing the victim: the
-        // clip is one-sided and `CanDamage` traces from the victim's probes
+        // Facing the victim: the clip is one-sided and `CanDamage` traces from the victim's probes
         // toward the blast.
         let (a, b, c, d) = (
             Vec3::new(0.0, -64.0, 0.0),
@@ -4419,8 +4176,6 @@ mod tests {
         );
     }
 
-    /// A rig with no bones poses empty under the host's stamps instead of
-    /// panicking on the first trace near it.
     #[test]
     fn a_boneless_rig_poses_empty_under_stamps() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -4453,9 +4208,7 @@ mod tests {
         }
     }
 
-    /// `CanDamage` traces with the victim as its pass entity, so another
-    /// player's body in the line stops a probe and the victim's own does not
-    /// (combat doc, 14.4). With no rig to pose, the link box is the hit.
+    /// Combat doc 14.4.
     #[test]
     fn another_body_in_the_line_stops_the_probes_and_the_victims_own_does_not() {
         let at = Vec3::new(0.0, 0.0, 8.0);
@@ -4467,12 +4220,8 @@ mod tests {
         assert_eq!(can_damage(at, &far, &open, &[], &front, None), 0.0);
     }
 
-    /// `client-probes/probe_blastbody` on the retail server (combat doc,
-    /// 14.4): a 20-damage `radiusDamage` at 130 units, with an allied
-    /// carbine player standing 70 units down the same line at each yaw its
-    /// `angles` read back, and with its corpse there instead. The back
-    /// player's origin drifts between rows under the blasts' knockback, which
-    /// is what takes the last two yaw-0 rows from 13 to 6.
+    /// `client-probes/probe_blastbody` on the retail server (combat doc 14.4): the back player
+    /// drifts under the blasts' knockback, which takes the last two yaw-0 rows from 13 to 6.
     #[test]
     fn a_body_in_the_line_shields_a_blast_the_way_the_retail_probe_measured() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {

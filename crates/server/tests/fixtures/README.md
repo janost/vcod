@@ -16,7 +16,7 @@ more; the whole takes are in git at 3d5a0e8a4.
 |---|---|---|
 | `chat` | 1.5b, `client-probes/probe_squad` with `--probe-say` clients | `squad_ab` |
 | `cod2` | CoD2 out-of-band answers and connects, in `unshare -rn` (`cod2-protocol.md` 17.1); `probe_math`, the math builtins' rounding, `tools/run_probe_cod2_gsc.sh` (`cod2-gsc-diff.md` 7) | `src/cod2/tests.rs`, `src/cod2/house_tests.rs`, `src/game/cod2_combat_ab.rs`, `src/game/cod2_turret_ab.rs`, `semantics_ents.rs` |
-| `cod2-wire` | CoD2: a spectator and a joiner per map and gametype, `crates/cod2/examples/spectate.rs --save`; binary, recipe in the gate's module comment | `src/cod2/wire_ab.rs` |
+| `cod2-wire` | CoD2: a spectator and a joiner per map and gametype, `crates/cod2/examples/spectate.rs --save`; binary, recipe below | `src/cod2/wire_ab.rs` |
 | `configstrings` | 1.1d, 1.5b and UO configstring tables at gamestate, `--save-configstrings` | `configstrings_ab`, `configstrings_15_ab`, `configstrings_uo_ab` and the pmove gates that read the tables |
 | `doors` | 1.1d, 1.5b and UO, `client-probes/probe_doors`; `mp_carentan-doors.ent` is a hand-written entity block the recipe splices into mp_carentan | `doors_ab` |
 | `dyingpose` | 1.1d, 1.5b and UO, `client-probes/probe_dyingpose` and `probe_corpseblast` | `dyingpose_ab` |
@@ -54,4 +54,24 @@ more; the whole takes are in git at 3d5a0e8a4.
 | `usage` | 1.1d, `client-probes/probe_usage`, `scriptUsage` over rcon | `src/server.rs` tests |
 | `vehicles` | UO vehicle probes (`probe_vehicle_armor`, `probe_vehicle_hits`, `probe_vehblast`, `--probe-vehicle`) | `vehicle_ab`, `vehicle_armor_ab`, `vehicle_blast_ab`, `vehicle_hits_ab`, `vehicle_shell_ab`, `vehicle_fuse_ab` and the other `vehicle_*` gates |
 | `votes` | 1.1d, 1.5b and UO, `--probe-say` callvotes | `votes_ab` |
-| `cod2-mp_toujane-mapfx.bin` | CoD2 on mp_toujane with one `crates/cod2/examples/spectate.rs` client; binary, recipe on `MAPFX_FIXTURE` | `src/cod2/tests.rs` |
+| `cod2-mp_toujane-mapfx.bin` | CoD2 on mp_toujane with one `crates/cod2/examples/spectate.rs` client; binary, recipe below | `src/cod2/tests.rs` |
+
+## The binary CoD2 captures
+
+Retail `cod2_lnxded` 1.3 and its clients inside one `unshare -rn`, on
+loopback.
+
+- `cod2-wire/<map>[-<tag>]-{spec,join}.bin`: two clients of one session
+  (`sv_pure 1`, `developer 1`, `sv_maxclients 8`). `-spec` is
+  `examples/spectate.rs --secs 12 --save .. --save-messages 120`, started
+  12 s after the server; `-join` the same with `--join --name joiner`, 3 s
+  later, which answers the team menu `autoassign` and the weapon menu with
+  the rifle. `GAMETYPES` in `src/cod2/wire_ab.rs` lists the gametype and
+  kill runs.
+- `cod2-mp_toujane-mapfx.bin`: one spectator, 12 s after the server,
+  `COD2_DIR=<install> examples/spectate.rs 127.0.0.1:28970 --secs 5 --save
+  ... --save-messages 30`. The server's line: `+set fs_basepath <install>
+  +set net_ip 127.0.0.1 +set net_port 28970 +set dedicated 1 +set
+  sv_punkbuster 0 +set developer 1 +set sv_maxclients 8 +set sv_pure 1
+  +map mp_toujane`. The spectator's one client command is its `cp`, which
+  keys the server's later messages.

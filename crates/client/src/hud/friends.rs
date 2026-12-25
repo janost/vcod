@@ -8,7 +8,6 @@ use super::hudelem::Virtual;
 use super::player::{COMPASS_CENTRE, COMPASS_RADIUS, compass_offset};
 
 pub use vcod_common::net::flags::EF_FRIEND_PING as PS_EF_FRIEND_PING;
-/// An `ET_PLAYER` entity's `eFlags` bit `pingPlayer` sets.
 pub use vcod_common::net::flags::EF_PING;
 
 /// A teammate seen this frame.

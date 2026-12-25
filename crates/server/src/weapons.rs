@@ -1,8 +1,6 @@
-//! The weapon half of a player's state: which weapons a client holds, which
-//! one sits in each weapon slot, and which one it spawned holding. The stock
-//! spawn builtins (`giveWeapon`, `setSpawnWeapon`) write it and
-//! `ClientSim::to_wire` renders it into `ps.weapons`, `ps.weaponslots` and
-//! `ps.weapon`.
+//! The weapons a client holds, which one sits in each weapon slot, and which
+//! one it spawned holding: written by the script builtins, sent as
+//! `ps.weapons`, `ps.weaponslots` and `ps.weapon`.
 
 use vcod_common::asset_source::AssetSource;
 use vcod_common::pmove::weapon;
@@ -38,12 +36,9 @@ impl PlayerWeapons {
         }
     }
 
-    /// `BG_TakePlayerWeapon` (`game.mp.i386.so` 0x36b78): the weapon is
-    /// dropped and every slot it stood in goes empty. One the player does not
-    /// hold is a no-op, which is what makes taking an empty slot's `0` one.
-    /// Retail's search for another held weapon of the same `weaponSlot` to
-    /// move in behind it is not modelled: no stock loadout gives two of one
-    /// slot.
+    /// `BG_TakePlayerWeapon` (0x36b78): the weapon is dropped and every slot it
+    /// stood in goes empty; one not held is a no-op. Not modelled: retail's
+    /// search for another held weapon of the same slot to move in behind it.
     pub fn take(&mut self, index: usize) {
         if !self.holds(index) {
             return;
@@ -114,11 +109,8 @@ impl PlayerWeapons {
     }
 }
 
-/// Every weapon file in configstring 7 ([`crate::defs::Defs::weapons`]),
-/// parsed once at map load and indexed the way the wire is (`bg_numItems`
-/// entries, 0 unused, 1.. the CS 7 order). The animscript reads
-/// [`WeaponTable::class`] every frame, so parsing happens once here rather
-/// than per-frame.
+/// Every weapon file in configstring 7 ([`crate::defs::Defs::weapons`]), parsed
+/// once at map load and indexed as on the wire: 0 unused, 1.. the CS 7 order.
 pub struct WeaponTable {
     defs: Vec<Option<WeaponDef>>,
     list: &'static crate::defs::Defs,
@@ -178,11 +170,8 @@ impl WeaponTable {
             list: &crate::defs::COD2,
             ..WeaponTable::from_defs(defs)
         };
-        // CoD2's `BG_SetupAmmoIndexes` / `BG_SetupClipIndexes`: slot 0 is
-        // the empty name, so a weapon with no clip shares it, and the
-        // match is case-sensitive (`vcod_cod2::weapon::clip_indices`;
-        // mp_carentan's axis clips at 12, 14 and 15 live,
-        // cod2-protocol.md 15.6).
+        // CoD2's `BG_SetupAmmoIndexes` and `BG_SetupClipIndexes`: slot 0 is the empty name, so
+        // clipless weapons share it, and the match is case-sensitive (cod2-protocol.md 15.6).
         let present: Vec<usize> = (0..table.defs.len())
             .filter(|&i| table.defs[i].is_some())
             .collect();
@@ -251,9 +240,8 @@ mod tests {
     use super::*;
     use crate::defs::V1;
 
-    /// An `altWeapon` cycle past index 63, where `give` holds nothing, ends
-    /// the walk (BUG-044: `give_chain` looped forever); a chain below 64
-    /// gives every mode up to one already held.
+    /// `give` holds nothing past index 63. A chain below 64 gives every mode up
+    /// to one already held.
     #[test]
     fn give_chain_ends_on_an_alt_cycle_past_63() {
         let def = |alt_index| {
@@ -280,11 +268,8 @@ mod tests {
         assert_eq!(w.held, 1 << 1);
     }
 
-    /// The wire words the `playerstate_ab` captures pin, decoded from
-    /// `crates/server/tests/fixtures/playerstate/mp_carentan-dm.txt`: an
-    /// americans join holds `colt_mp` (4), `fraggrenade_mp` (8) and
-    /// `m1carbine_mp` (12), and the slot bytes put the carbine in `primary`
-    /// and the colt in `pistol`.
+    /// `colt_mp` (4), `fraggrenade_mp` (8) and `m1carbine_mp` (12), the carbine
+    /// in `primary` and the colt in `pistol`.
     #[test]
     fn the_wire_words_match_the_retail_capture() {
         let mut w = PlayerWeapons::default();
@@ -298,8 +283,7 @@ mod tests {
         assert_eq!(w.current, 12);
     }
 
-    /// The russian branch of the same capture: `luger_mp` (11),
-    /// `rgd-33russianfrag_mp` (27) and `mosin_nagant_mp` (18).
+    /// `luger_mp` (11), `rgd-33russianfrag_mp` (27) and `mosin_nagant_mp` (18).
     #[test]
     fn the_other_nationality_matches_too() {
         let mut w = PlayerWeapons::default();
@@ -310,9 +294,7 @@ mod tests {
         assert_eq!(w.slot_words(), [184553984, 27]);
     }
 
-    /// A weapon with no slot is still held: nothing but the slot byte depends
-    /// on the weapon file, so a host with no paks mounted still reports the
-    /// right `ps.weapons`.
+    /// Only the slot byte depends on the weapon file.
     #[test]
     fn a_weapon_with_no_slot_is_still_held() {
         let mut w = PlayerWeapons::default();
@@ -321,8 +303,7 @@ mod tests {
         assert_eq!(w.slots, [0; NUM_SLOTS]);
     }
 
-    /// The `weaponclass` condition in `mp/playeranim.script` is this field.
-    /// Values read straight out of the shipped weapon files, through the table.
+    /// `mp/playeranim.script`'s `weaponclass` condition reads this field.
     #[test]
     fn a_weapon_file_names_its_class() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -342,19 +323,14 @@ mod tests {
         );
     }
 
-    /// A host with no paks mounted still runs; every condition that reads the
-    /// class simply fails to match.
+    /// Every condition that reads the class fails to match.
     #[test]
     fn a_weapon_class_needs_no_paks_to_be_asked_for() {
         let t = WeaponTable::empty();
         assert_eq!(t.class(V1.weapon_index("m1carbine_mp").unwrap()), "");
     }
 
-    /// The index the first distinct name gets is 1, and slot 0 goes unused:
-    /// the retail hit capture's spawn line puts the stock allies loadout at
-    /// `clip=3:7,6:3,10:15 ammo=3:56,10:400`, one above where a 0-based walk
-    /// lands them. The line is read out of the fixture rather than copied, so
-    /// a retaken capture moves the expectation with it.
+    /// Slot 0 goes unused. Read out of the retail hit capture's spawn line.
     #[test]
     fn the_first_index_handed_out_is_one() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -402,8 +378,7 @@ mod tests {
         assert_eq!(at(&ammo, 10), Some(def("m1carbine_mp").max_ammo as i32));
     }
 
-    /// Both stock frags name the one `grenades` cap, so they share an index;
-    /// a rifle has none. And a weapon's slot is its file's `weaponSlot`.
+    /// Both stock frags name the one `grenades` cap; a rifle has none.
     #[test]
     fn the_shared_cap_and_the_slot_come_off_the_table() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -424,9 +399,8 @@ mod tests {
         assert_eq!(t.slot(0), 0);
     }
 
-    /// The ammo/clip index rule (docs/protocol-1.1.md, "How `ammo[]` and
-    /// `ammoclip[]` are indexed"): walk `WEAPON_LIST` in order, lowercase
-    /// each def's ammo/clip name, and hand out the next free slot on a miss.
+    /// protocol-1.1.md, "How `ammo[]` and `ammoclip[]` are indexed": in
+    /// `WEAPON_LIST` order, by lowercased name.
     #[test]
     fn the_table_indexes_by_configstring_7() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -449,9 +423,7 @@ mod tests {
             t.get(colt).unwrap().clip_index
         );
 
-        // bar_mp and bar_slow_mp share `ammoName BAR` (case differs from the
-        // lowercased table key) in the shipped weapon files, so they share
-        // an ammo index; every other weapon-def field still parses per file.
+        // Both files name `BAR`, in another case.
         let bar = t.get(V1.weapon_index("bar_mp").unwrap()).unwrap();
         let bar_slow = t.get(V1.weapon_index("bar_slow_mp").unwrap()).unwrap();
         assert_eq!(bar.ammo_index, bar_slow.ammo_index);

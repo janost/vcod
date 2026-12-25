@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// The team a capture joins when `--probe-team` names none; the stage gates
-/// were all taken with a client joining allies through the real menu.
+/// The stage gates were all taken with a client joining allies.
 const DEFAULT_JOIN_TEAM: &str = "allies";
 
 /// How long after the weapon answer the capture is taken, so the spawn has
@@ -21,10 +20,7 @@ pub(super) struct JoinProbe {
     main_menu: String,
     /// Menu indices already answered, so a reopened menu is not answered twice.
     pub(super) answered: Vec<i32>,
-    /// What the weapon menu is answered with when `--probe-weapon` names one,
-    /// instead of the nationality's default rifle. The stock menu accepts any
-    /// weapon `_teams::restrict` allows for it, which under the default
-    /// `scr_allow_*` cvars includes the two scoped rifles.
+    /// `--probe-weapon`'s answer to the weapon menu.
     weapon_pick: Option<String>,
     pub(super) weapon: String,
     /// When the weapon answer went out.
@@ -91,19 +87,16 @@ impl JoinProbe {
         }
     }
 
-    /// A reopened menu carries the indices the last one used, so a probe that
-    /// keeps them never answers it and never spawns again. Clearing them is
-    /// all a map restart needs: the retail dm capture reoffers the team menu
-    /// under index 0 after one, while sd, whose `pers[]` survives, reoffers
-    /// no menu at all and this is inert.
+    /// A reopened menu carries the old indices, so a probe that keeps them
+    /// never answers it. On `sd`, whose `pers[]` survives a restart, no menu
+    /// reopens and this does nothing.
     pub(super) fn reopen_menus(&mut self) {
         self.main_menu.clear();
         self.answered.clear();
     }
 
-    /// A new gamestate reruns retail's `ClientConnect` as well, and also puts
-    /// the client back on the menus, so the weapon answer is no longer a
-    /// spawn this run has settled on.
+    /// A new gamestate reruns `ClientConnect` too, so the last weapon answer is
+    /// no spawn this run has settled on.
     pub(super) fn rearm(&mut self) {
         self.reopen_menus();
         self.answered_weapon = None;
@@ -116,12 +109,9 @@ impl JoinProbe {
     }
 }
 
-/// The team menu takes a team; the weapon menu takes a weapon `_teams::restrict`
-/// allows for that menu's nationality, which is why one weapon literal cannot
-/// serve both gate maps. All four are on under the stock `scr_allow_*` defaults.
-/// `weapon` overrides the default rifle with whatever `--probe-weapon` named;
-/// the server refuses one the menu's nationality does not allow and reopens
-/// the menu, which the probe never answers twice, so a wrong pick never spawns.
+/// The weapon menu takes a weapon `_teams::restrict` allows for its nationality, so one
+/// literal cannot serve both gate maps. The server reopens the menu for one it refuses
+/// and the probe answers once: a wrong pick never spawns.
 fn menu_reply<'a>(menu: &str, team: &'a str, weapon: Option<&'a str>) -> Option<&'a str> {
     if menu.starts_with("team_") {
         return Some(team);
@@ -147,11 +137,8 @@ fn menu_reply<'a>(menu: &str, team: &'a str, weapon: Option<&'a str>) -> Option<
 mod tests {
     use super::*;
 
-    /// A map change and a dm map restart both rerun retail's `ClientConnect`
-    /// and offer the team menu again, under the indices the last one used.
-    /// Without the re-arm the probe skips them and never spawns again; a join
-    /// left "settled" across a gamestate would have the capture reading the
-    /// new map's menu as a spawn.
+    /// Both rerun retail's `ClientConnect` and offer the team menu again under
+    /// the old indices.
     #[test]
     fn a_restart_and_a_gamestate_reopen_the_menus() {
         let t0 = Instant::now();

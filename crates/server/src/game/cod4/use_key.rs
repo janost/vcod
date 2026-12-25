@@ -1,11 +1,6 @@
-//! CoD4's use key (`Player_GetUseList`): the triggers the stock game
-//! objects stand on (`trigger_use_touch`: the `sd` and `sab` bomb zones
-//! and defuse triggers), plain `trigger_use` and dropped weapons,
-//! mounted guns and live frags (`super::turret`, the throw back),
-//! and the touch pass the proximity ones need (`dom`'s flags, `koth`'s
-//! radio, the carried bombs' pickup triggers), and a player's `linkTo`.
-//! docs/research/cod4-gsc.md 9 has the evidence; names and order are
-//! INFERRED.
+//! CoD4's use key (`Player_GetUseList`; cod4-gsc.md 9): use triggers, dropped weapons, mounted guns
+//! (`super::turret`) and the throw back of a live frag, the touch pass the proximity triggers need,
+//! and a player's `linkTo`.
 
 use glam::Vec3;
 use vcod_cod4::net::delta::ENTITYNUM_NONE;
@@ -25,10 +20,8 @@ use vcod_cod4::pmove::{PLAYER_MAXS, PLAYER_MINS};
 /// 512 and half the angle weight, `cod4_lnxded` 0x80d3655..0x80d36c4).
 const MISSILE_OFFSET: f32 = 512.0;
 const TURRET_OFFSET: f32 = 128.0;
-/// `player_throwbackInnerRadius`, `player_throwbackOuterRadius` and
-/// `player_MGUseRadius`'s defaults (`cod4_lnxded` 0x80b5343, 0x80b537c,
-/// 0x80b53b5: 90, 160, 128), and `bg_maxGrenadeIndicatorSpeed`'s (the
-/// mirror's 20).
+/// The defaults of `player_throwbackInnerRadius` (0x80b5343), `player_throwbackOuterRadius`
+/// (0x80b537c), `player_MGUseRadius` (0x80b53b5) and `bg_maxGrenadeIndicatorSpeed`.
 const THROWBACK_INNER: f32 = 90.0;
 const THROWBACK_OUTER: f32 = 160.0;
 const MG_USE_RADIUS: f32 = 128.0;
@@ -109,16 +102,9 @@ impl Cod4Level {
         }
     }
 
-    /// `Player_GetUseList` (inlined in `Player_UpdateCursorHints`,
-    /// `cod4_lnxded` 0x80d2c30): the entities with contents 0x200000 in the
-    /// box about the eye, a `trigger_use_touch` the player's box meets at
-    /// -256, a `trigger_use` or a dropped weapon whose middle lies within
-    /// 128 of the eye at `(1 - (dot + 1) / 2) * 256` plus the distance, a
-    /// `trigger_use` 256 under that, an item the player may not take 10000
-    /// over it and cut; sorted, each left but a touch trigger traced to
-    /// from the eye (mask 0x11) and a blocked one 10000 over and cut, sorted
-    /// again; a missile within the throw back's reach and a gun within
-    /// `player_MGUseRadius` are listed too. docs/research/cod4-gsc.md 9.1.
+    /// `Player_GetUseList` (inlined in `Player_UpdateCursorHints`, 0x80d2c30; cod4-gsc.md 9.1):
+    /// what the player could use, best score first, everything but a touch trigger traced to from
+    /// the eye. An item he may not take and a blocked entry are cut.
     fn use_list(&mut self, slot: usize) -> Vec<UseEntry> {
         let Some(ps) = self.pm_state(slot) else {
             return Vec::new();
@@ -202,10 +188,7 @@ impl Cod4Level {
             .filter(|i| i.resting() && (i.base - eye).abs().cmple(AREA_BOX).all())
             .map(|i| (i.id, i.weapon, i.base))
             .collect();
-        // A frag near the player's feet, or the one already under the
-        // hint, moving slower than the grenade indicator's speed, within
-        // the throw back's reach of the eye. Only a frag carries the use
-        // bit the walk asks for (contents 0x200000, cod4-gsc.md 9.3).
+        // Only a frag carries the use bit the walk asks for (contents 0x200000, cod4-gsc.md 9.3).
         let feet = ps.origin;
         let missiles: Vec<(EntId, u32, i32, Vec3)> = (self.rt.host.cod4().missiles.iter())
             .filter(|m| {
@@ -263,11 +246,9 @@ impl Cod4Level {
         list
     }
 
-    /// `BG_CanItemBeGrabbed` (0x805301e) on a use (`touched` 0): not with
-    /// weapons disabled (`weapFlags` 0x80), not the player's own drop
-    /// (the item's `clientNum`), not under `pm_flags` 0x100000, and a
-    /// weapon (or its alt) the player does not hold, a flash or smoke
-    /// grenade only where the secondary offhand takes it (0x8052ecc).
+    /// `BG_CanItemBeGrabbed` (0x805301e) on a use: not with weapons disabled (`weapFlags` 0x80),
+    /// not the player's own drop, not under `pm_flags` 0x100000, and only a weapon he does not
+    /// hold.
     fn item_grabbable(
         &self,
         slot: usize,
@@ -309,18 +290,9 @@ impl Cod4Level {
         Some(g.origin + crate::game::spawn::transform(tags.aim, &axis))
     }
 
-    /// `Player_UpdateCursorHints`, run in `ClientEndFrame` (its `eType`
-    /// switch at `cod4_lnxded` 0x80d33dc). Each frame clears `cursorHint`
-    /// and, unless a throw back is under way, its time left. The dead get
-    /// nothing more; a gunner gets his gun's drop hint
-    /// (`Player_SetTurretDropHint`); a mantle, a sprint, an offhand state,
-    /// the prematch freeze or an empty use list leave the hint cleared, and
-    /// Last Stand clears its entity too. Otherwise the use list is walked
-    /// in order and the first entry that offers a hint wins
-    /// ([`Self::entry_hint`]). Its entity is what the next use press
-    /// (`Player_ActivateCmd`) or frag press
-    /// ([`Self::attempt_live_grenade_pickup`])
-    /// takes. cod4-gsc.md 9.1-9.3; the pins are `turret_tests`.
+    /// `Player_UpdateCursorHints` (0x80d2c30; cod4-gsc.md 9.1-9.3), run in `ClientEndFrame`: the
+    /// first use-list entry that offers a hint wins ([`Self::entry_hint`]). Its entity is what the
+    /// next use press or frag press ([`Self::attempt_live_grenade_pickup`]) takes.
     pub(super) fn update_cursor_hints(&mut self, slot: usize) {
         let Some(p) = self.players[slot].as_mut() else {
             return;
@@ -366,15 +338,9 @@ impl Cod4Level {
         }
     }
 
-    /// What one use-list entry offers, `None` to walk on. A trigger closed
-    /// to the player's team or claimed by another is passed over, any
-    /// other ends the walk with its own hint and string (no string without
-    /// a hint; a hint of 0 shows nothing). A dropped weapon offers its
-    /// number plus 4 when [`Self::item_hints`] lets it, a live grenade
-    /// always offers its weapon plus 4 and its fuse's time left, a gun its
-    /// hint when usable ([`Self::turret_hint`]). The SAW capture's 12, 0,
-    /// 393 and the throw back's 44 are VERIFIED live (cod4-gsc.md 9.2,
-    /// 9.3).
+    /// What one use-list entry offers, `None` to walk on (cod4-gsc.md 9.2, 9.3): a trigger closed
+    /// to the player's team or claimed by another is passed over, any other ends the walk. A
+    /// weapon's hint is its number plus 4.
     fn entry_hint(
         &mut self,
         slot: usize,
@@ -430,11 +396,9 @@ impl Cod4Level {
         }
     }
 
-    /// Whether a dropped weapon `w` shows its hint (the item arm's checks at
-    /// `cod4_lnxded` 0x80d3523..0x80d355c, cod4-gsc.md 9.1): never one the
-    /// player holds; otherwise only a primary or alt-mode item is refused,
-    /// and only to a player holding two primaries with neither kind in
-    /// hand. A weapon with no def reads as a primary.
+    /// Whether a dropped weapon `w` shows its hint (0x80d3523; cod4-gsc.md 9.1). Beyond the held
+    /// ones only a primary or alt-mode item is refused, to a player holding two primaries with
+    /// neither kind in hand. A weapon with no def reads as a primary.
     fn item_hints(&self, ps: &vcod_cod4::pmove::PlayerState, w: u32) -> bool {
         if ps.has_weapon(w) {
             return false;
@@ -455,14 +419,9 @@ impl Cod4Level {
         primaries < 2
     }
 
-    /// `Player_UpdateActivate`, last in `ClientThink_real` for a
-    /// player in the world. A press of 0x28 (`latched_buttons`,
-    /// `Player_ActivateCmd`) drops the held target; on a gun it asks for
-    /// the release (`active` 2, which the end frame's
-    /// `turret_think_client` carries out); off a mantle, a sprint and the
-    /// offhand states it takes the end frame's cursor hint's entity with
-    /// the press time. While 0x28 is held and `g_useholdtime` has run since,
-    /// the target is used ([`Self::use_entity`]) and dropped.
+    /// `Player_UpdateActivate`, last in `ClientThink_real`: a press of 0x28 takes the entity of the
+    /// end frame's cursor hint, or on a gun asks for the release (`active` 2). Held for
+    /// `g_useholdtime`, the target is used ([`Self::use_entity`]).
     pub(super) fn update_activate(&mut self, slot: usize, buttons: u32, old: u32) {
         let now = self.level_time();
         let hold_ms = crate::game::builtins::cvar::atoi(self.rt.host.cvars.get("g_useholdtime"));
@@ -507,13 +466,9 @@ impl Cod4Level {
         }
     }
 
-    /// `Player_UseEntity`: an item is notified `touch` with the
-    /// player and taken ([`Self::swap_weapon`]), then notified `trigger`
-    /// with the player and the weapon it dropped, the pair
-    /// `_weapons.gsc`'s `watchPickup` waits for (VERIFIED, the stock
-    /// script); a gun is mounted if still usable
-    /// ([`Self::use_turret`]); anything else is notified `trigger` with the
-    /// player.
+    /// `Player_UseEntity`: an item is notified `touch` with the player and taken, then `trigger`
+    /// with him and the weapon it dropped, the pair `_weapons.gsc`'s `watchPickup` waits for.
+    /// Anything but a gun gets `trigger` with the player.
     fn use_entity(&mut self, slot: usize, id: EntId) {
         let Some(client) = self.rt.client_entity(slot) else {
             return;
@@ -544,20 +499,9 @@ impl Cod4Level {
         }
     }
 
-    /// The live grenade pickup, inlined in `ClientEvents`' (0x80a581e)
-    /// `EV_SWITCH_OFFHAND` arm (`cod4_lnxded` 0x80a59c6..0x80a5aa5): with
-    /// an entity under the hint (`cursorHintEntIndex` not 0), the event's
-    /// weapon a frag (`offhandClass` 1 at def+0x144), the entity a missile
-    /// (`eType` 4) of a frag, and `throwBackGrenadeTimeLeft` set, the
-    /// thrower becomes `throwBackGrenadeOwner` (its parent, 1022 for none)
-    /// and the fuse's time left the hand's `grenadeTimeLeft`; then its touch
-    /// (`Touch_Item_Auto` with `touched` 0). VERIFIED (the instructions).
-    /// The touch takes the live frag (the grab test always grabs
-    /// one), puts `EV_AMMO_PICKUP` on the player, notifies `trigger` on the
-    /// grenade with the player and frees it (`death`), INFERRED.
-    /// The offhand half then throws it back with that fuse: pmove spends no
-    /// ammo on a throw back and [`Cod4Level::fire_grenade`] arms the new
-    /// grenade off `grenadeTimeLeft` (cod4-combat.md 10, cod4-gsc.md 9.3).
+    /// The live grenade pickup in `ClientEvents`' `EV_SWITCH_OFFHAND` arm (0x80a59c6; cod4-gsc.md
+    /// 9.3): the thrower becomes `throwBackGrenadeOwner` and the fuse's time left the hand's
+    /// `grenadeTimeLeft`. The offhand half then throws it back with that fuse, at no ammo.
     pub(super) fn attempt_live_grenade_pickup(&mut self, slot: usize, weapon: u32) {
         const OFFHAND_FRAG: i32 = 1;
         const EV_AMMO_PICKUP: u32 = 10;
@@ -608,17 +552,9 @@ impl Cod4Level {
         self.free_missile(id);
     }
 
-    /// `Touch_Item` (`cod4_lnxded` 0x8091ffc) with `touched` 0 on a dropped
-    /// weapon the player may take (cod4-gsc.md 9.1.2). A primary taken with
-    /// two primaries held swaps for the primary in hand (an alt mode's
-    /// parent): `Drop_Weapon` launches it, then it is set at rest where the
-    /// item lay ([`Self::place_swapped`]); with none in hand to give up
-    /// nothing is taken. The item's weapon is given on its camo, its clip
-    /// set and its stock added (`Add_Ammo`); the given-up gun's stock that
-    /// a weapon still held shares goes back to the taker. Then
-    /// `EV_ITEM_PICKUP` with the weapon, `a <weapon>` and the item freed.
-    /// `None` for nothing taken, else the item dropped in the swap, if one
-    /// was.
+    /// `Touch_Item` (0x8091ffc; cod4-gsc.md 9.1.2) on a dropped weapon with the use key. With two
+    /// primaries held it swaps for the one in hand, or takes nothing with none in hand. `None` for
+    /// nothing taken, else the item dropped in the swap, if one was.
     fn swap_weapon(&mut self, slot: usize, id: EntId) -> Option<Option<EntId>> {
         let it = self
             .rt
@@ -634,9 +570,8 @@ impl Cod4Level {
         if !self.item_grabbable(slot, &ps, id, it.weapon) {
             return None;
         }
-        // `Weapon;<guid>;<num>;<name>;<weapon>` (0x8215e35, 0x8092183): the
-        // log line of a weapon the player does not hold, taken. INFERRED
-        // (the branch past the held-weapon bit test at 0x80920b9).
+        // `Weapon;<guid>;<num>;<name>;<weapon>` (0x8215e35): the log line of a weapon the player
+        // does not hold, taken.
         if let Some(d) = self.rt.host.cod4().table.get(w) {
             let weapon = d.name.clone();
             let (who, guid) = crate::game::cod4::log_client(&self.rt.host, slot);
@@ -736,10 +671,9 @@ impl Cod4Level {
         Some(dropped)
     }
 
-    /// `Drop_Weapon(ent, held, weaponmodels[held], 0)` (0x8091642) for a
-    /// swap: the held gun's item launched as `LaunchItem` launches one (its
-    /// three `crandom`s drawn, its two ammo slots off the taker's), the gun
-    /// taken; then [`Self::place_swapped`] on `taken`'s spot.
+    /// `Drop_Weapon(ent, held, weaponmodels[held], 0)` (0x8091642) for a swap: launched as
+    /// `LaunchItem` does, its three `crandom`s drawn, then [`Self::place_swapped`] on `taken`'s
+    /// spot.
     fn drop_for_swap(&mut self, slot: usize, held: usize, taken: &Item4) -> Option<EntId> {
         let launched = self.rt.with_host(|host, cx| {
             crate::game::builtins::cod4_combat::launch_weapon(
@@ -778,11 +712,9 @@ impl Cod4Level {
         Some(d)
     }
 
-    /// Where `Touch_Item` sets the given-up gun (0x809285b..0x8092a2a): a
-    /// trace of the item's box 2 up from the taken item's origin
-    /// (0x820964c), then back down to it, the end each time `start + (end -
-    /// start) * fraction` on the x87 stack; the origin itself when the
-    /// first starts all in solid.
+    /// Where `Touch_Item` sets the given-up gun (0x809285b): the item's box traced 2 up from the
+    /// taken item's origin and back down to it, each end kept on the x87 stack; the origin itself
+    /// when the first trace is all solid.
     fn place_swapped(&self, taken: &Item4) -> Vec3 {
         use super::item::{ITEM_MAXS, ITEM_MINS, MASK_ITEM};
         let o = taken.origin;
@@ -826,12 +758,9 @@ impl Cod4Level {
         }
     }
 
-    /// A player's `linkTo` and `unlink` onto its playerstate
-    /// (`G_EntLinkTo`, `G_EntUnlink`): the link held for the end
-    /// frames ([`super::level::Player4::linked`]), `pm_type` 1 (8 dead)
-    /// while linked, which pmove holds where it stands, and back to 0 (7).
-    /// The stock scripts link a player only to a use trigger that stands
-    /// still (`useHoldThink`), so the body is not carried along.
+    /// `G_EntLinkTo` and `G_EntUnlink` onto the playerstate: `pm_type` 1 (8 dead) while linked,
+    /// back to 0 (7). Stock scripts link a player only to a use trigger that stands still, so the
+    /// body is not carried along.
     pub(super) fn apply_link_ops(&mut self) {
         use crate::game::host::LinkOp;
         use vcod_cod4::pmove::pm_type::{DEAD, DEAD_LINKED, NORMAL, NORMAL_LINKED};

@@ -1,14 +1,8 @@
-//! The bots' pass on worker threads moves every bot as the ticking thread
-//! alone does (docs/dev/server-tick.md, "The bots' threads"): one seeded
-//! match run serial and on four threads gives the same cmds and bodies
-//! every tick, on CoD1 (1.1, or UO at a UO install), CoD2 and CoD4 (and
-//! CoD4's end-frame poses, also taken on the workers). Each
-//! needs its install and returns early without it.
-//!
-//! One match an engine, of a gametype with objectives: the threads are the
-//! shared driver's, and a team match's thinking is all in it. Another
-//! gametype earns its two matches only with a deal of its own between the
-//! bots, as `bas` does.
+//! The bots' pass on worker threads moves every bot as the ticking thread alone
+//! does (docs/dev/server-tick.md, "The bots' threads"): one seeded match serial
+//! and on four threads gives the same cmds and bodies every tick. One match an
+//! engine, of a gametype with objectives; another gametype earns its two
+//! matches only with a deal of its own between the bots, as `bas` does.
 
 use crate::common;
 use std::rc::Rc;
@@ -181,8 +175,7 @@ fn cod1_match(
     (hashes, sv.test_route_plans())
 }
 
-/// 1.1: eight bots on mp_carentan `sd` (the objective roles, posts and hot
-/// sites) until 5 s past the plant. Needs `COD_DIR` at 1.1.
+/// Until 5 s past the plant.
 #[test]
 fn cod1_bots_move_alike_on_threads() {
     if vcod_common::testing::game_fs_11().is_none() {
@@ -194,8 +187,7 @@ fn cod1_bots_move_alike_on_threads() {
     });
 }
 
-/// UO: eight bots on mp_cassino `ctf`, vehicles and all, until 5 s past the
-/// first kill. Needs `COD_DIR` at a UO install.
+/// Vehicles and all, until 5 s past the first kill.
 #[test]
 fn uo_bots_move_alike_on_threads() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -207,10 +199,8 @@ fn uo_bots_move_alike_on_threads() {
     });
 }
 
-/// UO: ten bots on mp_ponyri `bas`, its bases breached from the start, until
-/// 20 s past the first charge: the plants are dealt, then the other side's
-/// defuse. Of eight, none holds a post by then. mp_ponyri's graph builds
-/// quickest of the five `bas` maps. Needs `COD_DIR` at a UO install.
+/// Until 20 s past the first charge: the plants are dealt, then the other
+/// side's defuse. Of eight bots none holds a post by then.
 #[test]
 #[ignore = "builds mp_ponyri's UO bas graph and plays two matches on it, over 20 s; run with --ignored and COD_DIR at a UO install"]
 fn uo_bas_bots_move_alike_on_threads() {
@@ -223,8 +213,7 @@ fn uo_bas_bots_move_alike_on_threads() {
     });
 }
 
-/// CoD2: ten bots on mp_toujane `sd` until 5 s past the plant. Needs
-/// `COD2_DIR`.
+/// Until 5 s past the plant.
 #[test]
 fn cod2_bots_move_alike_on_threads() {
     vcod_server::nav::testing::keep_graphs();
@@ -287,8 +276,7 @@ fn cod2_match() -> (Vec<u64>, [u32; 6]) {
     }
 }
 
-/// CoD4: ten bots on mp_crash `dom` until 20 s past the first flag, three
-/// takers a flag. Needs `COD4_DIR`.
+/// Until 20 s past the first flag, three takers a flag.
 #[test]
 fn cod4_dom_bots_move_alike_on_threads() {
     vcod_server::nav::testing::keep_graphs();

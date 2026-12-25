@@ -15,14 +15,9 @@ fn archived_motion(ps: &msg::PlayerState, p: &Cod1Wire) -> ([f32; 3], bool) {
     (velocity, teleport)
 }
 
-/// `ClientEndFrame`'s follow half for one slot, in slot order: a playing or
-/// dead client takes the own-view bit a follow copies, or is spawned where a
-/// copy still in its playerstate left it, and a spectator runs
-/// `SpectatorClientEndFrame` (0x40760). A forced follow's copy is taken
-/// `archivetime` back, retried 50 ms younger each time it fails down to a
-/// live one, and the age it settled on is written back; a forced follow that
-/// finds nothing writes -1 back into `spectatorclient`, and so does a follow
-/// that finds nothing to copy, which is `StopFollowing`.
+/// `ClientEndFrame`'s follow half for one slot, in slot order (`SpectatorClientEndFrame`
+/// 0x40760). A forced follow's copy is `archivetime` old, retried 50 ms younger until one
+/// is found; the age, or -1 in `spectatorclient` for a failed follow, is written back.
 pub(super) fn follow_end_frame(
     clients: &mut [Option<Client>],
     proto: &Cod1Wire,
@@ -45,9 +40,8 @@ pub(super) fn follow_end_frame(
             let c = clients[slot].as_mut().unwrap();
             let cmd_angles = c.last_cmd.angles;
             let sim = c.sim.as_mut().unwrap();
-            // The copy is still the playerstate, whose `clientNum` is not
-            // this client's: `ClientSpawn` at its feet and yaw (0x40f82),
-            // whose own think runs the client up to the frame's clock.
+            // The playerstate is still a copy, its `clientNum` another
+            // client's: `ClientSpawn` at its feet and yaw (0x40f82).
             if let (true, Some(copied)) = (sim.follow.on, sim.follow.copied) {
                 let playing = session.state == follow::SessionState::Playing;
                 let world = collision.map(vcod_common::movetrace::MoveWorld::bare);
@@ -70,9 +64,8 @@ pub(super) fn follow_end_frame(
         follow::SessionState::Spectator => {}
     }
     sim_mut(clients, slot).own_view = false;
-    // 1.5's `allowSpectateTeam` rules (1.5 game.mp 0x39edd): a follow of a
-    // team the mask refuses fails, and without free flight a spectator
-    // following nobody cycles onto someone. A 1.1 script never sets the mask.
+    // 1.5's `allowSpectateTeam` (0x39edd): a follow of a team the mask refuses fails, and
+    // without free flight a spectator following nobody cycles onto someone.
     let mask = session.no_spectate;
     let teams: Vec<i32> = if mask == 0 {
         Vec::new()
@@ -225,8 +218,7 @@ mod tests {
     use super::*;
     use crate::server::tests::*;
 
-    /// An archived follow copy is read in the field table it was written
-    /// in: on UO `velocity[2]` is not `proneDirection`'s index (BUG-136).
+    /// On UO `velocity[2]` is not `proneDirection`'s index.
     #[test]
     fn an_archived_copy_reads_its_own_protocols_fields() {
         use vcod_common::net::protocol::{PROTOCOL_V6, PROTOCOL_V22};
@@ -246,10 +238,9 @@ mod tests {
         }
     }
 
-    /// A spectator in slot 0 on a real netchan and two players put straight
-    /// into slots 1 and 2 with no socket, under a script that does nothing
-    /// but give every client an entity. The players' `sessionstate` is set
-    /// to playing by hand, which is what makes them followable.
+    /// A spectator in slot 0 on a real netchan and two players put into slots 1
+    /// and 2 with no socket, their `sessionstate` set to playing by hand, which
+    /// makes them followable.
     struct FollowRig {
         sv: Server,
         nc: Netchan,
@@ -443,10 +434,8 @@ mod tests {
         )
     }
 
-    /// 1.5's spectator bits on the wire: a free spectator may cycle
-    /// (0x40000, as every spectator frame of the 1.5b capture reads), a free
-    /// follow may cycle and fly (0x40000 | 0x80000), and a playing client's
-    /// own view is 0x20000.
+    /// A free spectator 0x40000 (may cycle), a free follow 0x40000 | 0x80000
+    /// (cycle and fly), a playing client's own view 0x20000.
     #[test]
     fn protocol_6_sends_15s_spectator_bits() {
         let mut rig = v6_rig();
@@ -461,9 +450,8 @@ mod tests {
         assert_eq!(ps_i32(&s, "speed"), 190);
     }
 
-    /// Free flight refused (`allowSpectateTeam("freelook", false)`): a
-    /// spectator following nobody is cycled onto a player, the sight edge
-    /// no longer lets go, and the follow loses 0x80000.
+    /// `allowSpectateTeam("freelook", false)`: the sight edge no longer lets
+    /// go, and the follow loses 0x80000.
     #[test]
     fn protocol_6_without_freelook_the_spectator_follows() {
         let mut rig = v6_rig();
@@ -480,8 +468,7 @@ mod tests {
         assert_eq!(ps_i32(&s, "clientNum"), 1);
     }
 
-    /// A team the mask refuses is skipped by the cycle; with every team
-    /// refused the spectator stays free and may not cycle.
+    /// With every team refused the spectator stays free and may not cycle.
     #[test]
     fn protocol_6_refused_teams_are_not_followed() {
         let mut rig = v6_rig();
@@ -498,10 +485,8 @@ mod tests {
         assert_eq!(ps_i32(&s, "pm_flags") & 0x1f0000, 0);
     }
 
-    /// 1.5b's match timeout (cod15-protocol-diff.md, section 12): the
-    /// game clock and every snapshot's `serverTime` stand from the frame
-    /// after the call while snapshots keep coming, until the recovery runs
-    /// out on `svs.time`; then the clock moves on from where it stood.
+    /// cod15-protocol-diff.md 12: `serverTime` stands from the frame after the
+    /// call until the recovery runs out on `svs.time`.
     #[test]
     fn protocol_6_match_timeout_holds_the_game_clock() {
         let mut rig = v6_rig();
@@ -558,11 +543,8 @@ mod tests {
         assert_eq!(rig.sv.core.run.paused_ms, frozen * FRAME_MS);
     }
 
-    /// Retail's run (docs/research/cod11-spectator-follow.md): an attack
-    /// press from free flight lands on the first playing slot after 0, and
-    /// the frame is that client's playerstate with the own-view bit swapped
-    /// for the follow bit. The followed client's own entity is not sent,
-    /// the other one still is.
+    /// The frame is his playerstate with the own-view bit swapped for the
+    /// follow bit, and his own entity is not sent (cod11-spectator-follow.md).
     #[test]
     fn attack_rides_the_next_playing_client_with_its_playerstate() {
         let mut rig = FollowRig::new();
@@ -592,8 +574,7 @@ mod tests {
         assert_eq!(ps_i32(&rig.step(msg::BUTTON_ATTACK), "clientNum"), 2);
     }
 
-    /// The sight bit's press ends the follow, and the spectator is left
-    /// where `StopFollowing` puts it off the followed eye.
+    /// `StopFollowing`.
     #[test]
     fn a_sight_press_ends_a_free_follow_behind_the_eye() {
         let mut rig = FollowRig::new();
@@ -613,9 +594,8 @@ mod tests {
         assert_eq!(ps_i32(&rig.step(0), "clientNum"), 0);
     }
 
-    /// The single-client scope is tested against the frame's
-    /// `ps.clientNum`, so the follower of a hit client is sent that client's
-    /// own 176 and not the 174 everyone else gets.
+    /// The single-client scope is tested against the frame's `ps.clientNum`:
+    /// 176, not the 174 of everyone else.
     #[test]
     fn a_follower_is_sent_the_followed_clients_own_flesh_impact() {
         use crate::game::temp_entity::{Scope, TempEntity};
@@ -647,9 +627,7 @@ mod tests {
         assert!(!events.contains(&174), "{events:?}");
     }
 
-    /// A dead client keeps its own-view bit, so the follow stays on the
-    /// body; the frame it goes spectator it has lost the bit and the
-    /// follower is let go behind the dead eye (the retail sd run).
+    /// He keeps his own-view bit when dead and loses it as a spectator.
     #[test]
     fn a_dead_client_is_still_followed_and_a_spectating_one_lets_go() {
         let mut rig = FollowRig::new();
@@ -675,12 +653,8 @@ mod tests {
         );
     }
 
-    /// `player_die`'s walk (combat doc, 5.1 step 9) off a `suicide` inside
-    /// the script frame: the spectator following the victim is sent the
-    /// scoreboard the moment the killed callback returns, behind what that
-    /// callback queued and ahead of what a thread started after the kill
-    /// queues, with the rows as the callback left them. A death of a client
-    /// it does not follow sends it nothing.
+    /// `player_die`'s walk (combat doc 5.1 step 9): behind what the killed
+    /// callback queued and ahead of what a later thread queues.
     #[test]
     fn a_script_death_sends_its_followers_the_scoreboard_when_the_callback_returns() {
         let rt = crate::game::script::ScriptRuntime::for_test_at(
@@ -737,8 +711,7 @@ mod tests {
         assert_eq!(row[1], 7, "the row reads the callback's score: {texts:?}");
     }
 
-    /// `ClientDisconnect` moves every follower of the leaving client on to
-    /// the next one, and lets it go when there is none.
+    /// To the next one, or free when there is none.
     #[test]
     fn a_dropped_client_passes_its_followers_on() {
         let mut rig = FollowRig::new();
@@ -752,8 +725,7 @@ mod tests {
         assert_eq!(ps_i32(&s, "pm_flags") & 0x10000, 0);
     }
 
-    /// 1.5's and UO's `ClientDisconnect` stops a follower outright, with
-    /// another client still there to cycle to (1.5b 0x4cf5f, UO 0x55433).
+    /// With another client still there to cycle to (1.5b 0x4cf5f, UO 0x55433).
     #[test]
     fn a_dropped_client_stops_its_followers_on_1_5() {
         let rt = crate::game::script::ScriptRuntime::for_test("main() {}");
@@ -764,8 +736,7 @@ mod tests {
         assert_eq!(ps_i32(&s, "clientNum"), 0);
     }
 
-    /// The hold on a cmd's clock saturates at the bounds of `i32`: its
-    /// `serverTime` is the client's word.
+    /// Its `serverTime` is the client's word: the hold must saturate.
     #[test]
     fn a_cmds_clock_is_held_near_i32_max() {
         assert_eq!(
@@ -780,9 +751,7 @@ mod tests {
         assert_eq!(crate::game::hold_cmd_time(9000, 5000), 5200);
     }
 
-    /// A script's `spectatorclient` is a forced follow: both bits on the
-    /// frame, the buttons do nothing to it, and one naming a slot with
-    /// nothing to follow is written back to -1.
+    /// The buttons do nothing to it.
     #[test]
     fn a_forced_follow_carries_both_bits_and_an_empty_slot_is_cleared() {
         let mut rig = FollowRig::new();
@@ -804,8 +773,7 @@ mod tests {
         );
     }
 
-    /// Under a 1.5 spectate mask a forced follow past the slot count finds
-    /// nothing and is written back to -1 (BUG-020: it indexed the team list).
+    /// Under a 1.5 spectate mask.
     #[test]
     fn protocol_6_a_forced_follow_past_the_slots_is_cleared() {
         let mut rig = v6_rig();
@@ -820,9 +788,7 @@ mod tests {
         );
     }
 
-    /// With no archive (no `setarchive(true)`) a killcam's age finds no
-    /// frame, the retry lowers it to 0 and the copy is the live one; the 0 is
-    /// what the stock `archivetime <= delay` check reads back.
+    /// The 0 is what the stock `archivetime <= delay` check reads back.
     #[test]
     fn with_the_archive_off_a_killcam_follows_live_and_reads_back_zero() {
         let mut rig = FollowRig::new();
@@ -855,10 +821,8 @@ mod tests {
         trail
     }
 
-    /// The killcam proper: the forced follow's copy is the followed client
-    /// as the archive had it `archivetime` ago, its `deltaTime` the age, and
-    /// the entity list is that frame's too, times shifted (0x808ef7c,
-    /// 0x808f130).
+    /// Its `deltaTime` is the age, and the entity list is that frame's too,
+    /// times shifted (0x808ef7c, 0x808f130).
     #[test]
     fn a_killcam_replays_the_followed_client_from_archivetime_ago() {
         let mut rig = FollowRig::new();
@@ -908,8 +872,7 @@ mod tests {
         );
     }
 
-    /// A stock killcam asks for nine seconds; a level younger than that
-    /// trims the age to what it has, which is what the script reads back.
+    /// The level is younger than the nine seconds asked for.
     #[test]
     fn a_young_archive_trims_the_age_the_script_reads_back() {
         let mut rig = FollowRig::new();
@@ -927,9 +890,7 @@ mod tests {
         );
     }
 
-    /// With only bots connected a frame keeps its clients' views and no
-    /// entity. The bots' own killcams reach all of it; one of a client that
-    /// came later reaches back to where it came.
+    /// With only bots connected a frame keeps its clients' views and no entity.
     #[test]
     fn frames_nobody_could_read_are_archived_empty_and_never_shown() {
         let mut rig = FollowRig::new();
@@ -975,9 +936,7 @@ mod tests {
         assert_eq!(s.clients.len(), 3);
     }
 
-    /// A frame where the followed client had no view of its own (it was
-    /// spectating) fails, and the age is lowered 50 ms at a time until one
-    /// answers (0x407c1..0x40859).
+    /// 50 ms at a time (0x407c1..0x40859).
     #[test]
     fn a_killcam_steps_younger_past_frames_the_followed_client_is_missing_from() {
         let mut rig = FollowRig::new();
@@ -1000,9 +959,8 @@ mod tests {
         assert!((450..=550).contains(&age), "{age}");
     }
 
-    /// sd's killcam ends without the move back to `dead`: `spectatorclient`
-    /// -1 and `archivetime` 0 leave the follow on the same client, live and
-    /// no longer forced (the retail sd run, spectator-follow doc section 12).
+    /// sd's killcam ends without the move back to `dead` (spectator-follow doc
+    /// 12).
     #[test]
     fn a_killcam_left_as_a_spectator_follows_the_same_client_live() {
         let mut rig = FollowRig::new();
@@ -1024,9 +982,7 @@ mod tests {
         assert_eq!(s.ps.origin(&PROTOCOL_V1), [-50.0, -50.0, 0.0]);
     }
 
-    /// A spectator with an `archivetime` and nobody to follow (sd's bomb
-    /// camera) keeps its own view and is sent the archived frame's entities
-    /// (0x808f130 reads the age for every client).
+    /// sd's bomb camera: 0x808f130 reads the age for every client.
     #[test]
     fn an_archivetime_without_a_follow_replays_only_the_entities() {
         let mut rig = FollowRig::new();
@@ -1057,9 +1013,7 @@ mod tests {
         frame.entities.keys().copied().collect()
     }
 
-    /// One round serves a client that replays an old frame and one that is
-    /// live, each off its own frame's links: player 2 crossed from one half
-    /// of the map to the other in between.
+    /// Player 2 crossed the map in between.
     #[test]
     fn a_replay_and_a_live_view_in_one_round_cull_by_their_own_frame() {
         let rt = crate::game::script::ScriptRuntime::for_test("main() {}");
@@ -1083,8 +1037,6 @@ mod tests {
         assert_eq!(last_sent(&rig, 1), [0u32; 0], "live beside it");
     }
 
-    /// An entity deleted and another spawned at its number in one frame is
-    /// culled where the new one stands.
     #[test]
     fn an_entity_spawned_at_a_freed_number_is_culled_at_its_own_place() {
         let mut rig = halves(crate::game::script::ScriptRuntime::for_test(
@@ -1122,10 +1074,8 @@ mod tests {
         assert_eq!(seen, [true; 2]);
     }
 
-    /// The stock killcam's end: `spectatorclient` -1, `archivetime` 0 and
-    /// `sessionstate` `dead` with the replay still in the playerstate is
-    /// `ClientEndFrame`'s `ClientSpawn` arm, which leaves a dead client where
-    /// the copy stood.
+    /// `spectatorclient` -1, `archivetime` 0 and `sessionstate` `dead`:
+    /// `ClientEndFrame`'s `ClientSpawn` arm.
     #[test]
     fn the_killcam_s_end_spawns_a_dead_client_where_the_copy_stood() {
         let mut rig = FollowRig::new();
@@ -1155,9 +1105,8 @@ mod tests {
         assert_eq!(ps_i32(&s, "pm_type"), 6);
     }
 
-    /// Script moving a free follower to `playing` with no spawn of its own:
-    /// `ClientEndFrame` finds the copy still in the playerstate and spawns
-    /// the client there, alive (spectator-follow doc, 12.7).
+    /// `ClientEndFrame` finds the copy still in the playerstate
+    /// (spectator-follow doc 12.7).
     #[test]
     fn a_follower_script_puts_in_play_is_spawned_where_the_copy_stood() {
         let mut rig = FollowRig::new();
@@ -1174,11 +1123,8 @@ mod tests {
         assert_eq!(ps_i32(&s, "pm_type"), 0);
     }
 
-    /// `StopFollowing` (0x46a28) writes the spot, the view, `clientNum` and
-    /// a handful of weapon fields, and never the velocity; the rest of the
-    /// copy stays in the spectator's playerstate until something writes it
-    /// (the retail dm run: `health` 100 and `weapon` 9 on every free frame
-    /// after the sight press).
+    /// `StopFollowing` (0x46a28) writes the spot, the view, `clientNum` and a
+    /// few weapon fields, never the velocity.
     #[test]
     fn a_stopped_follow_keeps_the_rest_of_the_copy() {
         let mut rig = FollowRig::new();
@@ -1193,10 +1139,8 @@ mod tests {
         let stop = rig.step(msg::BUTTON_ADS);
         assert_eq!(ps_i32(&stop, "clientNum"), 0);
         assert_eq!(ps_i32(&stop, "pm_type"), 4);
-        // `StopFollowing` takes 0x10020 off the copy's flags and leaves the
-        // rest (0x46bb1), and `SetClientViewAngle` pitches the view down 15,
-        // which the stop cmd's own `PM_UpdateViewAngles` keeps: retail's stop
-        // frame read pitch 15.
+        // It takes 0x10020 off the flags (0x46bb1), and the stop cmd's own
+        // `PM_UpdateViewAngles` keeps the view pitched down 15.
         assert_eq!(ps_i32(&stop, "pm_flags"), 0x2);
         let pitch = stop.ps.field_f32(&PROTOCOL_V1, "viewangles[0]");
         assert!((pitch - 15.0).abs() < 0.01, "{pitch}");
@@ -1215,10 +1159,7 @@ mod tests {
         }
     }
 
-    /// The same stop from the end frame, the followed client gone
-    /// spectator: until the follower's next cmd runs `SpectatorThink`'s
-    /// free-flight arm the frame keeps the copy's `pm_type` (the retail sd
-    /// run: 6, then 4).
+    /// Until his next cmd runs `SpectatorThink`'s free-flight arm.
     #[test]
     fn an_end_frame_stop_keeps_the_copy_s_pm_type_until_the_next_cmd() {
         let mut rig = FollowRig::new();
@@ -1238,11 +1179,8 @@ mod tests {
         assert_eq!(ps_i32(&rig.step(0), "pm_type"), 4);
     }
 
-    /// `G_RunFrame`'s end-frame loop runs in slot order, so a follower
-    /// numbered below its target copies it before the target's own
-    /// `ClientEndFrame` has run: what that end frame writes reaches the
-    /// follower a frame late. The retail dm run: the death frame read
-    /// `health` 0 and `pm_type` 0 in slot 0 and 6 in slot 2.
+    /// `G_RunFrame`'s end frames run in slot order: the copy is taken before
+    /// the target's own `ClientEndFrame`.
     #[test]
     fn a_follower_below_its_target_reads_the_end_frame_s_fields_a_frame_late() {
         let mut rig = FollowRig::new();
@@ -1257,9 +1195,8 @@ mod tests {
         assert_eq!(ps_i32(&rig.step(0), "pm_type"), 6);
     }
 
-    /// `P_DamageFeedback` puts `EV_PAIN` on the ring inside the target's own
-    /// end frame, so a follower below it copies the ring without it and sees
-    /// the pain a frame late (spectator-follow doc, 5).
+    /// `P_DamageFeedback` runs inside the target's own end frame
+    /// (spectator-follow doc 5).
     #[test]
     fn a_follower_below_its_target_sees_its_pain_a_frame_late() {
         let mut rig = FollowRig::new();
@@ -1289,11 +1226,8 @@ mod tests {
         assert_eq!(ps_i32(&s, &format!("eventParms[{}]", seq & 3)), 67);
     }
 
-    /// `ClientSpawn` runs the spawned client's own `ClientEndFrame`
-    /// (0x42a75), whose playing arm sets the own-view bit, so a follower
-    /// numbered below it copies the new life on the spawn's frame rather
-    /// than finding nothing and letting go (the retail dm run: slot 0 read
-    /// slot 1's respawn frame).
+    /// `ClientSpawn` runs the client's own `ClientEndFrame` (0x42a75), so the
+    /// copy is there on the spawn's frame.
     #[test]
     fn a_follower_below_its_target_rides_the_target_s_respawn() {
         let mut rig = FollowRig::new();
@@ -1320,9 +1254,7 @@ mod tests {
         rig
     }
 
-    /// A UO client that dies and overflows its command ring in one frame is
-    /// gone before that frame's snapshot, which still holds its corpse: the
-    /// others read it in UO's field table.
+    /// The others read it in UO's field table.
     #[test]
     fn a_uo_client_dead_and_dropped_in_one_frame_leaves_a_corpse_others_can_read() {
         let mut rig = uo_rig_with_corpses(
@@ -1350,8 +1282,7 @@ mod tests {
         assert!(!s.entities.contains_key(&1));
     }
 
-    /// The corpse of a client dropped before the snapshot takes the state it
-    /// died in, off its zombie: `cloneplayer` copied the frame before.
+    /// Off its zombie: `cloneplayer` copied the frame before.
     #[test]
     fn a_dropped_client_s_corpse_has_the_state_it_died_in() {
         use vcod_common::net::flags::EF_CROUCH;

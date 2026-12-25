@@ -21,10 +21,9 @@ pub(super) struct DomeLayer {
     pub(super) stages: Vec<DomeStage>,
 }
 
-/// The farbox cube. Absent from [`SkyRender`] when the env art is missing:
-/// RTCW-MP gates the whole box on `outerbox[0]` having loaded
-/// (RB_StageIteratorSky tr_sky.c :994, cod11-shader-scripts.md 6) and draws
-/// nothing otherwise; unverified against retail.
+/// The farbox cube. RTCW-MP draws no box unless `outerbox[0]` loaded
+/// (RB_StageIteratorSky tr_sky.c :994, cod11-shader-scripts.md 6); not measured
+/// against retail.
 pub(super) struct SkyBox {
     pub(super) pipeline: wgpu::RenderPipeline,
     pub(super) vertex_buf: wgpu::Buffer,
@@ -37,10 +36,8 @@ pub(super) struct SkyBox {
     pub(super) cube: Option<wgpu::TextureView>,
 }
 
-/// The map's active sky: the farbox cube plus optional cloud dome. Built at
-/// load, drawn FIRST every frame with depth-always / write-off / cull-off so
-/// the world overdraws it everywhere geometry exists (retail draws at depth
-/// range 1.0 before everything; same net effect).
+/// Drawn first every frame with depth-always and write-off, so the world
+/// overdraws it; retail draws it at depth range 1.0 before everything.
 pub(super) struct SkyRender {
     /// Chosen block name, for the F3 overlay and the load log.
     pub(super) name: String,
@@ -231,9 +228,8 @@ pub(super) fn build_sun_sprite(
         bind_group_layouts: &[Some(camera_layout), Some(&tex_layout)],
         immediate_size: 0,
     });
-    // Additive like the corpus glow blocks (`blendFunc GL_ONE GL_ONE` with
-    // the texture's alpha folded into rgb by fs_sun); depth-always so the
-    // disc draws behind everything.
+    // Additive as `blendFunc GL_ONE GL_ONE`, the texture's alpha folded into
+    // rgb by fs_sun; depth-always, so the disc draws behind everything.
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sun sprite pipeline"),
         layout: Some(&layout),

@@ -1,5 +1,5 @@
-//! The game messages: obituaries and kill lines, the chat, the message
-//! windows, the centre print, the say line, the vote and the killcam's text.
+//! The game messages: kill lines, chat, message windows, centre print, say line, vote and the
+//! killcam's text.
 
 use vcod_cod4::hud::MessageWindow;
 use vcod_cod4::net::delta::EntityState;
@@ -22,10 +22,9 @@ use crate::hud::font::{self, Font};
 use crate::play::cod4::{Cod4Session, client_name, ent_u32};
 
 impl Cod4Hud {
-    /// `CG_Obituary`: a kill line in
-    /// game message window 0, `^8` for the team of `own`, our client, and
-    /// `^9` for the other, and a centre print for the drawn player's kill
-    /// or death; nothing in the killcam (`ps.deltaTime` set).
+    /// `CG_Obituary`: a kill line, `^8` for the team of `own`, our client, and `^9` for the other,
+    /// and a centre print for the drawn player's kill or death; nothing in the killcam
+    /// (`ps.deltaTime` set).
     pub(super) fn obituary(&mut self, snap: &Snapshot, e: &EntityState, own: u32, now: i32) {
         let victim = ent_u32(e, "otherEntityNum");
         let attacker = ent_u32(e, "attackerEntityNum");
@@ -77,8 +76,7 @@ impl Cod4Hud {
         }
     }
 
-    /// An `iPrintLn` (window 0) or `iPrintLnBold` (1), a [`Line`] for each
-    /// it wraps to: `cg_gameMessageWidth` in font 0 and
+    /// `window` 0 is `iPrintLn`, 1 `iPrintLnBold`: `cg_gameMessageWidth` in font 0,
     /// `cg_gameBoldMessageWidth` in font 4 (`iw3mp.exe` 0x43dda0, 0x43de00).
     pub(super) fn push_message(&mut self, window: usize, t: &str, now: i32, size: (f32, f32)) {
         let t = self.message(t);
@@ -96,8 +94,8 @@ impl Cod4Hud {
         }
     }
 
-    /// The obituary's icon: a means of death (`eventParm & 0x80`) picks one
-    /// of the `killicon*` materials, else the weapon's `killIcon`.
+    /// A means of death (`parm & 0x80`) picks one of the `killicon*` materials, else the weapon's
+    /// `killIcon`.
     fn kill_icon(&self, parm: u32) -> Piece {
         let icon = |m: &str, w: f32| Piece::Icon {
             material: m.to_string(),
@@ -138,8 +136,8 @@ impl Cod4Hud {
     }
 }
 
-/// The obituary's centre print before localization (`iw3mp.exe` 0x435819):
-/// the other player's name alone, or for a teammate `&&2`, his word, first.
+/// `iw3mp.exe` 0x435819, before localization: the other player's name alone, or for a teammate
+/// `&&2`, his word, first.
 fn obituary_print(key: &str, name: &str, teammate: bool) -> String {
     if teammate {
         format!("{key}\u{15}^1&&2^7 {name}^7\u{14}CGAME_TEAMMATE")
@@ -155,8 +153,7 @@ pub(super) fn push_line(lines: &mut Vec<Line>, pieces: Vec<Piece>, at: i32, keep
     }
 }
 
-/// The chat's, the say field's and the vote's letters, grid units: smaller
-/// on a window over 768 lines (`iw3mp.exe` 0x42d121, 0x45cb00, 0x42ed76).
+/// In grid units: smaller on a window over 768 lines (`iw3mp.exe` 0x42d121, 0x45cb00, 0x42ed76).
 fn font_size(sp: &ScreenPlacement) -> f32 {
     if sp.real_size[1] > 768.0 { 10.0 } else { 16.0 }
 }
@@ -164,9 +161,7 @@ fn font_size(sp: &ScreenPlacement) -> f32 {
 /// `cg_hudSayPosition`'s default (5, 180).
 const SAY_POS: (f32, f32) = (5.0, 180.0);
 
-/// `Con_DrawSay`: `EXE_SAY: ` or `EXE_SAYTEAM: ` and the typed
-/// line with its cursor, white, font 0 at [`font_size`], its top 24 under
-/// `cg_hudSayPosition`.
+/// `Con_DrawSay`: white, font 0 at [`font_size`], its top 24 under `cg_hudSayPosition`.
 pub(super) fn draw_say(
     l: &Loaded,
     field: &crate::hud::ChatField,
@@ -188,14 +183,8 @@ pub(super) fn draw_say(
 }
 
 impl Cod4Hud {
-    /// `CG_DrawVote` (`iw3mp.exe` 0x42ed50), while configstring 13 names
-    /// a vote of this server (`%d %d`, its end and `sv_serverid`; 15 and
-    /// 16 the counts, 14 the localized text; `CG_ConfigStringModified`,
-    /// 0x44afd0): at `cg_hudVotePosition` (5, 220) two lines a font size
-    /// apart, size 10 over a 768-line window, else 16, scale size / 48,
-    /// `CGAME_VOTE(<seconds left>):<text>` and the tallies, each with the
-    /// key bound to `vote yes` or `vote no` (the command itself when none
-    /// is) until the player voted (`eFlags` 0x100000). cod4-hud.md 14.
+    /// `CG_DrawVote` (`iw3mp.exe` 0x42ed50, cod4-hud.md 14): the running vote's two lines, with the
+    /// bound keys until the player voted (`eFlags` 0x100000).
     pub(super) fn draw_vote(
         &self,
         l: &Loaded,
@@ -245,8 +234,8 @@ impl Cod4Hud {
         }
     }
 
-    /// The running vote's end in server time, when configstring 13 names
-    /// one of this server's (`sv_serverid` in the system info).
+    /// In server time, when configstring 13 names a vote of this server (`sv_serverid` in the
+    /// system info).
     fn vote_end(&self, s: &Cod4Session) -> Option<i32> {
         let cs = self.configstring(s, CS_VOTE_TIME);
         let mut w = cs.split_whitespace().map(vcod_common::text::atoi);
@@ -256,8 +245,7 @@ impl Cod4Hud {
         (end != 0 && id == ours).then_some(end)
     }
 
-    /// The obituary's centre print for `cg_centertime`, 150 under the
-    /// screen's middle.
+    /// 150 under the screen's middle, for `cg_centertime`.
     pub(super) fn draw_center(
         &self,
         l: &Loaded,
@@ -280,9 +268,7 @@ impl Cod4Hud {
         text(f, line, x, y, px * sp.virtual_to_real[1], [1.0; 4], out);
     }
 
-    /// The `killcam` menu: its letterbox bars, the `white` material in
-    /// their colour, and its title centred on the item's x at its
-    /// baseline (cod4-hud.md 11).
+    /// Its letterbox bars and its title (cod4-hud.md 11).
     pub(super) fn draw_killcam(&self, l: &Loaded, sp: &ScreenPlacement, out: &mut Vec<HudQuad>) {
         for it in &l.killcam {
             let [x, y, w, h] = it.rect.rect;
@@ -308,10 +294,8 @@ impl Cod4Hud {
         }
     }
 
-    /// A game message window (`gamemessages` 0, `boldgamemessages` 1) at
-    /// its menu item's rect: lines that have lived less than the window's
-    /// message time, fading in and out, growing up from the rect in mode
-    /// 1 and down in mode 0.
+    /// `gamemessages` 0, `boldgamemessages` 1, at the menu item's rect: the lines grow up from it
+    /// in mode 1 and down in mode 0.
     pub(super) fn draw_window(
         &self,
         l: &Loaded,
@@ -346,8 +330,7 @@ impl Cod4Hud {
         }
     }
 
-    /// One message line on the window's grid line `y`, its pieces left to
-    /// right; an icon is font heights wide and tall, centred on the text.
+    /// `y` is a grid line; an icon is font heights wide and tall, centred on the text.
     fn draw_line(
         &self,
         f: &Font,
@@ -432,9 +415,7 @@ mod tests {
     use super::super::CHAT_POS;
     use super::super::tests::{replay, replay_on};
 
-    /// A vote of this server's (configstring 13's second number is
-    /// `sv_serverid`) draws its two lines until its end; one naming
-    /// another server id draws nothing.
+    /// Configstring 13's second number is `sv_serverid`; one naming another server draws nothing.
     #[test]
     fn cod4_vote_draws_while_it_runs() {
         if vcod_cod4::testing::cod4_install().is_none() {
@@ -514,10 +495,7 @@ mod tests {
         }
     }
 
-    /// The target's killcam draws the `killcam` menu over the killer's
-    /// view: both letterbox bars and the 7 letters of `KILLCAM` on every
-    /// frame of it, never outside; the script's tenths timer counts down
-    /// beside it (cod4-hud.md 11).
+    /// cod4-hud.md 11: over the killer's view, on every frame of the killcam and never outside.
     #[test]
     fn kill_capture_draws_the_killcam_letterbox_title_and_timer() {
         let (mut frames, mut drawn, mut outside) = (0, 0, 0);
@@ -572,10 +550,7 @@ mod tests {
         );
     }
 
-    /// The obituary reaches the screen: the kill line's M16 icon draws
-    /// for the message window's 5 s and the centre print's letters, 150
-    /// under the middle, for `cg_centertime`'s, both from the death on,
-    /// on into the killcam, which starts 2 s on (cod4-hud.md 3).
+    /// cod4-hud.md 3: from the death on, into the killcam, which starts 2 s on.
     #[test]
     fn kill_capture_draws_the_obituary_line_and_centre_print() {
         let (mut icon, mut centre) = (Vec::new(), Vec::new());

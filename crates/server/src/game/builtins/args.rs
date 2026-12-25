@@ -69,7 +69,6 @@ pub fn string<'a>(
     }
 }
 
-/// A string or a localized string argument.
 pub fn string_or_localized<'a>(
     cx: &'a Cx,
     v: Option<&Value>,

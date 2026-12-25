@@ -3,11 +3,9 @@
 use super::*;
 
 impl ScriptRuntime {
-    /// `G_MoverPush` over the players in `sims` and the items `step`
-    /// listed (`crate::push::push_with`); a blocked push holds the mover a frame.
-    /// A player a sine mover crushes takes `G_Damage(player, mover, mover,
-    /// NULL, NULL, 99999, 0, MOD_CRUSH)` (game.mp 0x55617) before the
-    /// mover's end-of-period test.
+    /// `G_MoverPush` over the players and the listed items; a blocked push holds the mover a frame.
+    /// A player a sine mover crushes takes 99999 `MOD_CRUSH` (game.mp 0x55617) before the mover's
+    /// end-of-period test.
     pub fn push_mover(
         &mut self,
         step: &crate::game::mover::Step,
@@ -36,12 +34,9 @@ impl ScriptRuntime {
             .with_cx(|cx| crate::game::mover::reached(host, cx, step.ent));
     }
 
-    /// `G_MoverTeam` (0x55684) for a moving team master: `first`, its own
-    /// push, then each part evaluated and pushed in chain order, all under one
-    /// pushed list. A block puts back every entity pushed so far, holds every
-    /// part a frame (`mover::stall_team`) and calls the master's `blocked`
-    /// with the player who stopped it; otherwise every part's `reached`
-    /// runs, then the master's think.
+    /// `G_MoverTeam` (0x55684) for a moving team master: the parts push in chain order under one
+    /// pushed list. A block puts everything back, holds every part a frame and calls the master's
+    /// `blocked`; else every part's `reached` runs, then the master's think.
     pub fn team_move(
         &mut self,
         master: EntId,
@@ -117,11 +112,9 @@ impl ScriptRuntime {
         self.vm.with_cx(|cx| door::reverse(host, cx, master));
     }
 
-    /// Where a link parent is this frame, origin and angles, `None` once it
-    /// has been freed. `G_RunFrame` runs a linked entity's parent ahead of it
-    /// (0x50939-0x50955), so a mover parent is read on its own clock, the
-    /// level time, a frame ahead of the `.origin` script reads
-    /// (docs/research/cod11-movers.md, section 13).
+    /// Where a link parent is this frame, `None` once freed. Retail runs the parent ahead of its
+    /// child (0x50939), so a mover parent is read at the level time, a frame ahead of the `.origin`
+    /// script reads (movers doc 13).
     pub fn link_anchor(&mut self, id: EntId) -> Option<([f32; 3], [f32; 3])> {
         let origin = self.entity_origin_of(id)?;
         let host = &mut self.host;

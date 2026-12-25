@@ -49,17 +49,9 @@ impl ScriptRuntime {
         }
     }
 
-    /// `Scr_PlayerDamage` (combat doc, section 4.4) for every hit this
-    /// frame's attacks made: `CodeCallback_PlayerDamage` on the victim's
-    /// entity with the nine arguments. The inflictor is the attacker himself
-    /// unless the hit names one, which a blast does: there the missile that
-    /// went off is handed over, still alive for as long as its explode event
-    /// rides the wire. A hit on a slot with no entity, or from one, is
-    /// dropped: there is nobody to call and nobody to name. A NULL attacker
-    /// (`None`) is a missile's whose thrower left, delivered with an
-    /// undefined attacker (and on UO an undefined inflictor). So is one on a
-    /// victim without `takedamage`, `G_Damage`'s first test (4.2 step 1),
-    /// and one a vehicle seat shuts out ([`crate::game::vehicle::Vehicles::occupant_damage`]).
+    /// `Scr_PlayerDamage` (combat doc 4.4) for each hit. Dropped: a victim without `takedamage` or
+    /// an entity, an attacker slot without one, a rider his seat shields. A `None` attacker, a
+    /// missile's whose thrower left, goes out undefined.
     pub fn deliver_hits(&mut self, hits: Vec<crate::game::combat::Hit>) {
         for mut hit in hits {
             if !self.client_vitals(hit.victim).takedamage {
@@ -68,10 +60,8 @@ impl ScriptRuntime {
             let Some(victim) = self.client_entity(hit.victim) else {
                 continue;
             };
-            // A missile whose thrower left hands `G_Damage` a NULL attacker,
-            // which `Scr_PlayerDamage` passes as undefined (combat doc 13.7).
-            // UO's drops the inflictor too, which `GScr_AddEntity` pushes as
-            // undefined.
+            // A missile whose thrower left passes a NULL attacker as undefined; UO passes the
+            // inflictor undefined too (combat doc 13.7).
             let (attacker, inflictor) = match (
                 hit.attacker.and_then(|a| self.attacker_entity(a)),
                 hit.inflictor,
@@ -129,10 +119,8 @@ impl ScriptRuntime {
         });
     }
 
-    /// A round's `G_Damage` on an entity with no client (combat doc 2.4,
-    /// step 4): a UO vehicle's branch ([`crate::game::vehicle::vehicle_damage`])
-    /// with the shot's forward as the direction, any other entity's generic
-    /// arm. The notifies wake their waiters with the frame's threads.
+    /// A round's `G_Damage` on an entity with no client (combat doc 2.4, step 4). The notifies wake
+    /// their waiters with the frame's threads.
     pub fn deliver_entity_hit(&mut self, hit: &crate::game::combat::EntityHit) {
         let id = hit.target;
         if self.host.ents.get(id).is_none() {
@@ -176,10 +164,8 @@ impl ScriptRuntime {
         self.vehicle_deaths();
     }
 
-    /// `Scr_Vehicle_Die` for every vehicle death queued outside a builtin
-    /// (a round in a cmd, a blast in the entity pass, a collision in the
-    /// think): each rider's probe callback runs to its first `wait` before
-    /// the next rider's ([`crate::game::vehicle::die`]).
+    /// `Scr_Vehicle_Die` for every vehicle death queued outside a builtin. Each rider's callback
+    /// runs to its first `wait` before the next rider's ([`crate::game::vehicle::die`]).
     pub fn vehicle_deaths(&mut self) {
         loop {
             let host = &mut self.host;
@@ -202,13 +188,9 @@ impl ScriptRuntime {
         }
     }
 
-    /// Damage whose attacker is not a player. `hurt_touch` (0x64dc4) hands
-    /// `G_Damage` the trigger entity for both the inflictor and the attacker
-    /// and zero for the point and the direction, which the immediates it
-    /// pushes show directly (VERIFIED), and `Scr_PlayerDamage` passes a null
-    /// point or direction as undefined; the stock callback tests
-    /// `isPlayer(attacker)`, so a non-player attacker is a shape the corpus
-    /// already handles. A blocked mover's crush is the same call.
+    /// Damage from an entity that is no player, `hurt_touch` (0x64dc4) or a blocked mover's crush:
+    /// it is inflictor and attacker, with no point or direction, which reach the callback undefined
+    /// (combat doc 4.4).
     pub fn deliver_world_hit(
         &mut self,
         victim_slot: usize,
@@ -267,13 +249,9 @@ impl ScriptRuntime {
         });
     }
 
-    /// Damage from `[inflictor, attacker]`, neither a player:
-    /// [`Self::deliver_world_hit`]'s shape with a weapon, a point and a
-    /// direction, as a driverless vehicle's `VEH_PlayerDamage` passes them
-    /// (a zero direction, coduo-vehicles.md 11.6). `None` reaches the
-    /// callback undefined (`Scr_PlayerDamage`, game.mp 0x5ca18), and an
-    /// undefined direction makes the stock gametypes add
-    /// `DAMAGE_NO_KNOCKBACK` (cod11-movers.md 21.7).
+    /// [`Self::deliver_world_hit`] with a weapon, a point and a direction, for a driverless vehicle
+    /// (coduo-vehicles.md 11.6). `None` in `[inflictor, attacker]` reaches the callback undefined;
+    /// an undefined direction means no knockback (movers doc 21.7).
     pub fn deliver_unowned_hit(
         &mut self,
         victim_slot: usize,
@@ -319,10 +297,8 @@ impl ScriptRuntime {
         self.player_damage(victim, args.into_args());
     }
 
-    /// `ClientEvents`' fall damage (player-clip doc 8.8): `G_Damage` with no
-    /// inflictor, attacker, direction or point, means `MOD_FALLING` and hit
-    /// location 0, which the damage callback reads as four undefined
-    /// arguments, weapon `"none"` and hit location `"none"` (8.10).
+    /// `ClientEvents`' fall damage (player-clip doc 8.8, 8.10): four undefined arguments, weapon
+    /// and hit location `"none"`.
     pub fn deliver_fall(&mut self, victim_slot: usize, damage: i32) {
         let Some(victim) = self.client_entity(victim_slot) else {
             return;
@@ -344,12 +320,8 @@ impl ScriptRuntime {
         self.player_damage(victim, args.into_args());
     }
 
-    /// `Cmd_Kill_f`: the `kill` client command, which is the `suicide` builtin
-    /// reached from outside the VM. Same three effects (the vitals, the
-    /// `Damaged` op the sim reads, and `CodeCallback_PlayerKilled` with
-    /// `MOD_SUICIDE`), but started as a thread rather than spawned, since
-    /// nothing is waiting on it. A dead or spectating client is ignored, the
-    /// way the builtin ignores a dead one. Returns whether the kill ran.
+    /// `Cmd_Kill_f`: the `suicide` builtin's effects, with the callback started as a thread since
+    /// nothing waits on it. False for a dead or spectating client.
     pub fn kill_client(&mut self, slot: usize) -> bool {
         let Some(id) = self.client_entity(slot) else {
             return false;
@@ -389,10 +361,8 @@ impl ScriptRuntime {
         true
     }
 
-    /// The entity `Scr_AddEntity` pushes for a damage's attacker: the
-    /// slot's client, a live UO vehicle (a shell's fuse blast), or entity 0
-    /// for [`Attacker::Unspawned`] (combat doc 13.7). `None` for the world,
-    /// which a caller names itself.
+    /// The entity `Scr_AddEntity` pushes for an attacker, entity 0 for [`Attacker::Unspawned`]
+    /// (combat doc 13.7). `None` for the world, which a caller names itself.
     pub fn attacker_entity(&self, attacker: Attacker) -> Option<EntId> {
         match attacker {
             Attacker::Client(slot) => self.client_entity(slot),
@@ -402,11 +372,8 @@ impl ScriptRuntime {
         }
     }
 
-    /// A blast's owner as `G_Damage` is handed it: a slot with no client
-    /// left (a UO vehicle shell keeps its driver's `+0x330` after he left)
-    /// is the freed entity there, whose number reads 0
-    /// ([`Attacker::Unspawned`], combat doc 13.7). A live vehicle, a
-    /// shell's fuse blast, stays.
+    /// A blast's owner as `G_Damage` gets it: a slot with no client left is the freed entity there,
+    /// whose number reads 0 ([`Attacker::Unspawned`], combat doc 13.7).
     pub fn charged_owner(&self, owner: Option<Attacker>) -> Option<Attacker> {
         owner.map(|a| match self.attacker_entity(a) {
             Some(_) => a,
@@ -414,10 +381,8 @@ impl ScriptRuntime {
         })
     }
 
-    /// `GameHost::damage_entity` for a grenade's blast, `attacker` the
-    /// thrower's slot; a thrower with no entity left reads as the world,
-    /// `G_Damage`'s stand-in (combat doc, 4.2). The waiters run with the
-    /// frame's threads.
+    /// `GameHost::damage_entity` for a grenade's blast. A thrower with no entity left reads as the
+    /// world (combat doc 4.2). The waiters run with the frame's threads.
     pub fn damage_entity(
         &mut self,
         victim: &crate::game::combat::EntityVictim,
@@ -455,9 +420,8 @@ impl ScriptRuntime {
         let attacker = self.attacker_entity(attacker);
         let host = &mut self.host;
         let notifies = self.vm.with_cx(|cx| {
-            // `G_RadiusDamage` hands over `r.currentOrigin` less the blast,
-            // lifted 24, and `G_Damage` normalizes it (game.mp.uo 0x5098b,
-            // 0x4fedb).
+            // `G_RadiusDamage`'s direction: `r.currentOrigin` less the blast, lifted 24 (game.mp.uo
+            // 0x5098b).
             let origin = host.vec_field(cx, id, "origin").to_array();
             let dir = (glam::Vec3::from(origin) - glam::Vec3::from(at) + glam::Vec3::Z * 24.0)
                 .normalize_or_zero()

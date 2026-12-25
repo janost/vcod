@@ -12,8 +12,7 @@ use crate::spectate::ClientSim;
 use glam::Vec3;
 use vcod_common::fguard;
 use vcod_common::text::{atof, atoi};
-// The stance events: `cod11-events-and-fx.md`. ENTITYNUM_NONE is
-// `viewlocked_entNum` after a release (turrets doc 12.7).
+
 use vcod_common::net::event_ids::{
     EV_STANCE_FORCE_CROUCH, EV_STANCE_FORCE_PRONE, EV_STANCE_FORCE_STAND,
 };
@@ -59,7 +58,6 @@ impl ScriptRuntime {
 }
 
 impl GameHost {
-    /// The gun `slot` mans, if any.
     pub fn manned_gun(&self, slot: usize) -> Option<EntId> {
         self.turrets
             .iter()
@@ -137,10 +135,9 @@ pub struct TurretRecord {
     /// The gun's model, lowercased, no `xmodel/`: CoD4 poses its zone
     /// skeleton by name.
     pub model: String,
-    /// The `level.time` of `turret_think_init`, while it is still to run:
-    /// a map gun spawns with its barrel at 0 and starts its walk home only
-    /// on the frames after that think (protocol doc, "A turret's
-    /// `angles2[0]` is where its barrel came to rest").
+    /// The `level.time` of `turret_think_init`, while it is still to run: a map gun's barrel starts
+    /// its walk home only after that think (protocol doc, "A turret's `angles2[0]` is where its
+    /// barrel came to rest").
     pub init_at: Option<i32>,
     /// `G_SetAngle` has run on the gun since its spawn (an unlink does,
     /// movers doc 16), which leaves `apos.trType` 0 for good in place of the
@@ -168,10 +165,8 @@ pub struct TurretTags {
     pub weapon: Vec3,
 }
 
-/// A [`GunSkel`] shared by the record's clones: equal when it is the same
-/// load.
-///
-/// [`GunSkel`]: vcod_common::turretpose::GunSkel
+/// A [`GunSkel`](vcod_common::turretpose::GunSkel) shared by the record's clones: equal when it is
+/// the same load.
 #[derive(Clone, Debug)]
 pub struct GunRig(pub std::rc::Rc<vcod_common::turretpose::GunSkel>);
 
@@ -202,10 +197,7 @@ impl TurretTags {
 }
 
 impl TurretDef {
-    /// Parses a `weapons/mp/*` text blob (`vcod_common::xmodel::parse_weapon`'s
-    /// backslash-delimited key/value pairs). `None` when the file is not a
-    /// turret's (`weaponClass` other than `turret`), which is every ordinary
-    /// carried weapon.
+    /// Parses a `weapons/mp/*` file. `None` for one that is not a turret's (`weaponClass`).
     pub fn parse(text: &str) -> Option<TurretDef> {
         let kv = vcod_common::xmodel::parse_weapon(text);
         // `ParseConfigStringToStruct`'s readers (combat doc 0.1): floats
@@ -260,10 +252,9 @@ pub struct TurretKeys {
 }
 
 impl TurretRecord {
-    /// `G_SpawnTurret`'s arc arithmetic (0x52e0e..0x52edc): each key falls
-    /// back to the weapon file's arc when the map did not set it, and each
-    /// range is widened to include 0 rather than clamped to it, so a
-    /// negative arc still leaves the rest position inside range.
+    /// `G_SpawnTurret`'s arc arithmetic (0x52e0e): a key the map did not set falls back to the
+    /// weapon file's arc, and each range is widened to include 0, so a negative arc still leaves
+    /// the rest position inside range.
     pub fn new(weapon: &str, def: TurretDef, keys: TurretKeys, rest_pitch: f32) -> TurretRecord {
         // `parse::<f32>` takes `inf` and `nan`, no arc a retail map holds.
         let arc = |key: Option<f32>, file: f32| fguard::finite(key.unwrap_or(file));
@@ -302,10 +293,8 @@ impl TurretRecord {
 }
 
 impl TurretRecord {
-    /// What 1.5's and UO's aim (game.mp 1.5 0x620d3) puts in `leanf` and
-    /// `origin2[0..3]`: the pitch and yaw highs, then the lows, which their
-    /// cgame holds the gunner's view inside (turrets doc 14.3). `None` on
-    /// 1.1, which sends none, and before the first aim.
+    /// What 1.5's and UO's aim (1.5 0x620d3) puts in `leanf` and `origin2[0..3]`: the pitch and yaw
+    /// highs, then the lows (turrets doc 14.3). `None` on 1.1 and before the first aim.
     pub fn wire_arcs(&self, p: &Cod1Wire) -> Option<[f32; 4]> {
         (self.aimed && !p.is_v1()).then_some([
             self.pitch_range[1],
@@ -316,10 +305,8 @@ impl TurretRecord {
     }
 }
 
-/// `G_IsTurretUsable` (0x5314c) with 0x52880's arc test (turrets doc 4.2):
-/// nobody on the gun, no frag in hand, on the ground, and the player inside
-/// the cone about the yaw arc's centre as seen from the gun, horizontally.
-/// Retail's `takedamage` gate always passes: nothing clears it on a turret.
+/// `G_IsTurretUsable` (0x5314c) with 0x52880's arc test (turrets doc 4.2). Retail's `takedamage`
+/// gate always passes: nothing clears it on a turret.
 pub fn usable(
     rec: &TurretRecord,
     turret_origin: [f32; 3],
@@ -378,12 +365,9 @@ pub fn mount(
     ]
 }
 
-/// `turret_use` (1.1d 0x52a9c, 1.5b 0x62fcc) as a gun's `useBy` calls it:
-/// no reach, arc or busy test, the record half now and the player half
-/// queued for his sim, his `angles` (`SetClientViewAngle`'s
-/// `r.currentAngles`) at the clamped view at once. `turret_use` writes
-/// through `other->client`, so a user that is no player segfaults all
-/// three retail servers; vcod notifies alone there (cod11-combat.md 5.9.3). Returns false for anything not a turret.
+/// `turret_use` (1.1d 0x52a9c, 1.5b 0x62fcc) as a gun's `useBy` calls it: no reach, arc or busy
+/// test (combat doc 5.9.3). A user who is no player crashes retail; here only the notify goes out.
+/// False for anything not a turret.
 pub fn use_by(
     host: &mut crate::game::host::GameHost,
     cx: &mut vcod_gsc::Cx,
@@ -485,10 +469,9 @@ impl AimRule {
         self != AimRule::Uo
     }
 
-    /// The angles the fire's `AngleVectors` reads: 1.1's the gunner's view
-    /// (0x51488), 1.5's and UO's the barrel's `angles2` plus the gun's
-    /// angles, each sum a float, roll 0 (1.5b 0x51193, UO 0x5a99a; turrets
-    /// doc 13.8).
+    /// The angles the fire's `AngleVectors` reads: 1.1's the gunner's view (0x51488), 1.5's and
+    /// UO's the barrel's `angles2` plus the gun's angles, each sum a float (1.5b 0x51193, UO
+    /// 0x5a99a; turrets doc 13.8).
     pub fn fire_angles(self, view: [f32; 3], angles2: [f32; 3], gun: [f32; 3]) -> [f32; 3] {
         match self {
             AimRule::V1 => view,
@@ -497,10 +480,8 @@ impl AimRule {
     }
 }
 
-/// The manned aim (turrets doc 6.2, 14.3): each barrel axis follows the
-/// view relative to the gun, clamped to its arc, then on 1.1 limited to 15
-/// degrees from where it was. Returns the view 1.1 forces when a clamp or
-/// the limit bit; 1.5 and UO never force one.
+/// The manned aim (turrets doc 6.2, 14.3): the view relative to the gun, clamped to the arcs, on
+/// 1.1 also to 15 degrees a frame. Returns the view 1.1 forces when a clamp or the limit bit.
 pub fn aim(
     rec: &mut TurretRecord,
     rule: AimRule,
@@ -570,11 +551,9 @@ pub fn fire_tick(rec: &mut TurretRecord, attack_held: bool) -> bool {
     true
 }
 
-/// United Offensive's `turret_think` heat block (game.mp.uo 0x5c1f2), every
-/// frame on every gun, manned or not, ahead of its gunner's end frame:
-/// at full heat the latch sets and `EV_OVERHEATING` goes out; the latch
-/// clears once the heat is down to half; each frame takes `cooldownRate`
-/// off. Returns whether the gun raised the event this frame.
+/// United Offensive's `turret_think` heat block (0x5c1f2), every frame on every gun, ahead of its
+/// gunner's end frame: the latch sets at full heat and clears at half. Returns whether the gun
+/// raised `EV_OVERHEATING` this frame.
 pub fn heat_tick(rec: &mut TurretRecord) -> bool {
     let mut raised = false;
     if rec.heat >= 1.0 {
@@ -592,12 +571,9 @@ pub fn heat_tick(rec: &mut TurretRecord) -> bool {
     raised
 }
 
-/// `turret_think_client`'s loop-sound block (turrets doc 6.4), after
-/// [`fire_tick`] on the same frame: the `loopSound` to write and whether the
-/// stop alias plays now. With no stop alias the loop stays on through the
-/// frame the timer runs out, as retail's `je` past the clear leaves it.
-/// `frozen` is 1.5's match timeout (0x523fd), which stops the loop with the
-/// stop alias on every frame the timer still runs.
+/// The `loopSound` to write and whether the stop alias plays now (turrets doc 6.4), after
+/// [`fire_tick`]. Without a stop alias the loop lasts one frame longer, as on retail. `frozen` is
+/// 1.5's match timeout (0x523fd).
 pub fn loop_tick(rec: &mut TurretRecord, loop_index: i32, frozen: bool) -> (i32, bool) {
     if rec.loop_left_ms <= 0 {
         return (0, false);
@@ -612,11 +588,8 @@ pub fn loop_tick(rec: &mut TurretRecord, loop_index: i32, frozen: bool) -> (i32,
     (0, true)
 }
 
-/// 0x51488's muzzle (turrets doc 6.3): `tag_player` in the world, moved
-/// along `forward` by `tag_flash`'s distance from it. `turret_controller`
-/// turns `tag_aim` and `tag_aim_animated` by the barrel, so `tag_player`
-/// swings about the first and `tag_flash` about the second, and the reach
-/// moves with the aim (turrets doc 13.8).
+/// 0x51488's muzzle (turrets doc 6.3): `tag_player` moved along `forward` by `tag_flash`'s distance
+/// from it. The two swing about different bones, so the reach moves with the aim (13.8).
 pub fn muzzle(
     tags: &TurretTags,
     turret_origin: [f32; 3],
@@ -637,14 +610,9 @@ pub fn muzzle(
     (player + Vec3::from(forward) * reach).into()
 }
 
-/// 1.5b's and UO's muzzle (1.5b `game.mp` 0x510d5.., UO 0x5a8b0..):
-/// `tag_flash` and `tag_player` off the gun's own skeleton
-/// ([`GunSkel::flash_and_player`]), the reach `VectorNormalize`'s length,
-/// the squared sum and its root each stored as a float (1.5b 0x32fb3,
-/// UO 0x3a203), and each component of `player + forward * reach` rounded
-/// once (turrets doc 13.8).
-///
-/// [`GunSkel::flash_and_player`]: vcod_common::turretpose::GunSkel::flash_and_player
+/// 1.5b's and UO's muzzle (1.5b 0x510d5, UO 0x5a8b0; turrets doc 13.8), both tags off the gun's own
+/// skeleton: the squared reach and its root each stored as a float, and each component of the sum
+/// rounded once.
 pub fn muzzle_stored(
     gun: &GunRig,
     turret_origin: [f32; 3],
@@ -686,10 +654,9 @@ pub fn lift_onto_floor(
     at
 }
 
-/// The record half of `G_ClientStopUsingTurret` (0x53054, turrets doc 8):
-/// the gun is free and its loop timer spent. Returns the gunner's slot and
-/// the spot and stance it mounted from, `None` for a gun nobody mans. The
-/// caller writes the gun's `loopSound` 0.
+/// The record half of `G_ClientStopUsingTurret` (0x53054; turrets doc 8). Returns the gunner's slot
+/// and the spot and stance he mounted from, `None` for a gun nobody mans. The caller writes the
+/// gun's `loopSound` 0.
 pub fn release(rec: &mut TurretRecord) -> Option<(usize, [f32; 3], Option<Stance>)> {
     let slot = rec.owner.take()?;
     rec.busy = 0;
@@ -699,10 +666,9 @@ pub fn release(rec: &mut TurretRecord) -> Option<(usize, [f32; 3], Option<Stance
     Some((slot, rec.mount_origin, rec.mount_stance.take()))
 }
 
-/// The player half: the stance event for the saved stance, `TeleportPlayer`
-/// back to the mount spot facing the current view, and the lock let go.
-/// Returns `TeleportPlayer`'s temp entities for the caller to queue. The
-/// stance itself is the client's to restore off the event (12.7).
+/// The player half: the saved stance's event, `TeleportPlayer` back to the mount spot, and the lock
+/// let go. Returns the temp entities to queue. The client restores the stance off the event
+/// (turrets doc 12.7).
 pub fn release_sim(
     sim: &mut ClientSim,
     slot: usize,
@@ -733,11 +699,9 @@ pub fn release_sim(
 /// An unmanned barrel's turn per frame, 200 degrees a second (turrets doc 9).
 const SLEW_STEP: f32 = 10.0;
 
-/// `turret_think`'s 0x524cc (turrets doc 9): an unmanned barrel steps toward
-/// (rest pitch, 0), each axis capped at 10 degrees on its own; the pitch is
-/// then capped again against where it started, the refused part carried in
-/// `angles2[2]`. The stock gun never sets the record flags that retarget the
-/// second cap, so they are left out.
+/// `turret_think`'s 0x524cc (turrets doc 9): an unmanned barrel steps toward (rest pitch, 0), 10
+/// degrees an axis; the pitch is capped again against where it started, the refused part carried in
+/// `angles2[2]`.
 pub fn slew_home(rec: &mut TurretRecord) {
     let entry = rec.angles2[0];
     rec.angles2[0] += rec.angles2[2];
@@ -764,10 +728,8 @@ pub struct TurretShot {
 }
 
 impl TurretShot {
-    /// The round's trace pass entity: `Bullet_Fire` hands the gun to
-    /// `Bullet_Fire_Extended` as its first argument (1.1d 0x691b3, 1.5b
-    /// 0x6dfeb, UO 0x7a90f), owned by the gunner while manned (`turret_use`
-    /// 0x52ac4). The gunner's own body is not passed (cod11-turrets.md 6.3).
+    /// The round's pass entity is the gun (`Bullet_Fire`, 1.1d 0x691b3, 1.5b 0x6dfeb, UO 0x7a90f),
+    /// owned by the gunner while manned. The gunner's own body is not passed (turrets doc 6.3).
     pub fn pass(&self) -> crate::game::combat::Pass {
         crate::game::combat::Pass {
             ent: self.gun,
@@ -776,10 +738,8 @@ impl TurretShot {
     }
 }
 
-/// A turret change the host made that the sim has to follow, since the host
-/// holds the record and the server the sim. A mount is queued by
-/// `ScriptRuntime::item_pass` and applied right after it; a release by
-/// `GameHost::free_entity` on a manned gun, applied in `ClientEndFrame`.
+/// A turret change the host made that the sim has to follow. `ScriptRuntime::item_pass` queues a
+/// mount, applied right after it; `GameHost::free_entity` a release, applied in `ClientEndFrame`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TurretOp {
     Mount {
@@ -842,9 +802,7 @@ mod tests {
         assert!(d.rifle_bullet);
     }
 
-    /// The turret file reads as the C loader does (combat doc 0.1): name
-    /// tables and keys in any case, the first value under a key, `atoi`
-    /// for an int field and `atof` for a float one.
+    /// Combat doc 0.1.
     #[test]
     fn a_turret_file_reads_as_the_c_loader_reads_it() {
         let d = TurretDef::parse(concat!(
@@ -875,8 +833,6 @@ mod tests {
         assert_eq!(r.angles2, [-63.0, 0.0, 0.0]);
     }
 
-    /// A map's arc of 1e30, an infinity or a NaN, and a gun or view angle
-    /// as large, build a record a player uses and mounts at once (SEC-080).
     #[test]
     fn hostile_arcs_and_angles_mount() {
         for bad in [1e30f32, -1e30, f32::INFINITY, f32::NAN] {
@@ -918,8 +874,7 @@ mod tests {
         )
     }
 
-    /// 1.5 and UO send the arcs from the first aim on, 1.1 never
-    /// (`*-15-turret.bin`: 0 until the first gunner, then 40, 45, -40, -45).
+    /// `*-15-turret.bin`: 0 until the first gunner, then 40, 45, -40, -45.
     #[test]
     fn a_1_5_gun_sends_its_arcs_from_its_first_aim() {
         use vcod_common::net::protocol::{PROTOCOL_V6, PROTOCOL_V22};
@@ -1038,8 +993,7 @@ mod tests {
         assert_eq!(forced, [0.0, 244.0, 0.0]);
     }
 
-    /// 1.5's 0x620d3 and UO's 0x6b950 clamp to the arcs and stop there:
-    /// the barrel jumps the whole way and the view is never forced.
+    /// 1.5 0x620d3, UO 0x6b950.
     #[test]
     fn a_1_5_or_uo_barrel_jumps_to_the_clamped_view() {
         for rule in [AimRule::V15, AimRule::Uo] {
@@ -1058,8 +1012,7 @@ mod tests {
         }
     }
 
-    /// UO's `turret_use` and aim write only `viewlocked_entNum`
-    /// (`snapshots-uo-turret.bin` rides the gun with `viewlocked` 0).
+    /// `snapshots-uo-turret.bin` rides the gun with `viewlocked` 0.
     #[test]
     fn a_uo_mount_leaves_viewlocked_alone() {
         use vcod_common::net::protocol::{PROTOCOL_V6, PROTOCOL_V22};
@@ -1124,9 +1077,7 @@ mod tests {
         assert_eq!(out, vec![(9, false), (9, false), (9, false), (0, false)]);
     }
 
-    /// UO's fire aims along the barrel, not the gunner's view: `angles2`
-    /// plus the gun's angles, read under gdb on retail UO 1.51b with the
-    /// forward `AngleVectors` gave (turrets doc 13.8).
+    /// Read under gdb on retail UO 1.51b (turrets doc 13.8).
     #[test]
     fn a_uo_round_leaves_along_the_barrel() {
         let a2 = [f32::from_bits(0x3f967800), f32::from_bits(0xbeecc000), 0.0];
@@ -1164,8 +1115,7 @@ mod tests {
         assert!((m[2] - (20.9 + reach)).abs() < 0.01, "{m:?}");
     }
 
-    /// `|tag_flash - tag_player|` on retail UO's gun at one gdb aim
-    /// (turrets doc 13.8): 53.80326, where the bind pose reads 53.80957.
+    /// Retail UO at one gdb aim (turrets doc 13.8); the bind pose reads 53.80957.
     #[test]
     fn the_muzzle_reach_moves_with_the_barrel() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1182,10 +1132,8 @@ mod tests {
         assert!((reach([9.997559, 30.002686, 0.0]) - 53.80326).abs() < 2e-5);
     }
 
-    /// Retail's muzzle on every aim of the gun dumps
-    /// (`vcod-common`'s `fixtures/skel11/mp_carentan-turret-gun-*-gdb.txt`,
-    /// identical on 1.5b and UO): the gun's angles2, then the forward and
-    /// muzzle the fire stored, the gun at (1712, 1830, 8) facing 229.
+    /// The gun dumps (`vcod-common`'s `fixtures/skel11/mp_carentan-turret-gun-*-gdb.txt`),
+    /// identical on 1.5b and UO.
     #[test]
     fn the_muzzle_lands_on_retail_s_bits_off_the_gun_skeleton() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1255,8 +1203,7 @@ mod tests {
         assert!(release(&mut r).is_none(), "releasing twice is a no-op");
     }
 
-    /// The sim half (turrets doc 8 and 12.7): the stance event on the ring,
-    /// back to the mount spot a unit up, 200 and 199, the lock let go.
+    /// Turrets doc 8, 12.7.
     #[test]
     fn release_sim_puts_the_gunner_back_and_unlocks_the_view() {
         let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
@@ -1316,8 +1263,7 @@ mod tests {
         assert_eq!(r.angles2, [-63.0, 0.0, 0.0]);
     }
 
-    /// The crouch remount's slew in the capture (turrets doc 12.8): each
-    /// axis capped on its own, yaw done on a 1.6 step while pitch takes 10.
+    /// Turrets doc 12.8.
     #[test]
     fn the_captured_slew_replays() {
         let mut r = rec();
@@ -1342,10 +1288,8 @@ mod tests {
         }
     }
 
-    /// Every mounted snapshot of the retail capture (turrets doc 12.2): its
-    /// gun's `angles2` through [`tag_weapon_local`], `place_gunner` and the
-    /// trace down onto mp_carentan's own collision, against the origin
-    /// retail sent. `(line, legsAnim, angles2, origin)` per snapshot.
+    /// Turrets doc 12.2: `(line, legsAnim, angles2, origin)` per snapshot, on mp_carentan's own
+    /// collision.
     #[test]
     fn every_captured_gunner_origin_replays() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1428,10 +1372,7 @@ mod tests {
         );
     }
 
-    /// The same replay on UO's capture (`mp_carentan-dm-turret-uo.txt`):
-    /// every snapshot the gunner sat the gun on a turret anim, his origin
-    /// off ours' `place_gunner` and trace down against retail's, printed to
-    /// a tenth.
+    /// `mp_carentan-dm-turret-uo.txt`, printed to a tenth.
     #[test]
     fn every_captured_uo_gunner_origin_replays() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1513,8 +1454,7 @@ mod tests {
         assert_eq!((d.left_arc, d.top_arc, d.fire_time_ms), (45.0, 40.0, 50));
     }
 
-    /// UO's turret files carry the falloff keys its rounds take
-    /// (coduo-diff.md 21): whole to 8000 units, 35% past 10000.
+    /// coduo-diff.md 21.
     #[test]
     fn a_uo_turret_round_falls_off_past_8000() {
         let Some(fs) = vcod_common::testing::uo_fs() else {

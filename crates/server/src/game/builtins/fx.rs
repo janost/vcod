@@ -24,11 +24,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("earthquake", earthquake),
 ];
 
-/// `loadFX(path)`: intern the effect path into the effect configstring
-/// range and hand back its effect id, which is what `level._effect[...]`
-/// stores and `playFX` takes back. A new effect past the script's first
-/// wait is retail's script error (`G_EffectIndex` 0x65fa4 under a clear
-/// `level.initializing`); one already loaded, in any case, is found.
+/// `loadFX(path)`: the effect id. Past the script's first wait a new effect is a script error
+/// (`G_EffectIndex` 0x65fa4 with `level.initializing` clear); one already loaded, in any case, is
+/// found.
 pub fn load_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::String(path)) = args.first() else {
         return Err(ErrorKind::BadType("loadFX takes an effect path"));
@@ -41,12 +39,8 @@ pub fn load_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) ->
     Ok(Value::Int(id))
 }
 
-/// `playFX(fx, origin[, forward])` (`.so` 0x5b148): a global call, no
-/// receiver. A `G_TempEntity` at `origin` carrying `EV_PLAY_FX` with the
-/// effect id in `eventParm`, or with a forward vector `EV_PLAY_FX_DIR` and
-/// its `DirToByte` in `scale` (`docs/research/cod11-events-and-fx.md`,
-/// section 2). The effect's own `Sound` block is what the client plays,
-/// so without this event a scripted explosion is silent as well as unseen.
+/// `playFX(fx, origin[, forward])` (0x5b148; cod11-events-and-fx.md 2): `EV_PLAY_FX`, or with a
+/// forward `EV_PLAY_FX_DIR` and its `DirToByte` in `scale`.
 pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (Some(Value::Int(id)), Some(Value::Vector(origin)), 2..=3) =
         (args.first(), args.get(1), args.len())
@@ -89,11 +83,8 @@ pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) ->
     Ok(Value::Undefined)
 }
 
-/// `earthquake(scale, duration, source, radius)` (`.so` 0x5f3d8): an
-/// `EV_EARTHQUAKE` temp entity at `source` carrying the scale, the
-/// duration in ms (`duration * 1000 + 0.5`, truncated) and the radius,
-/// which the client shakes its view by (`play::quake`). Nothing is
-/// checked; the client drops a scale that is not positive.
+/// `earthquake(scale, duration, source, radius)` (0x5f3d8): the duration in ms, `duration * 1000 +
+/// 0.5` truncated. Nothing is checked; the client drops a scale that is not positive.
 pub fn earthquake(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let num = |i: usize| {
         super::args::float(
@@ -129,11 +120,8 @@ pub fn earthquake(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value])
     Ok(Value::Undefined)
 }
 
-/// `grenadeExplosionEffect(origin)` (`.so` 0x5aea4, combat doc 13.4): an
-/// `EV_GRENADE_EXPLODE` temp entity a unit above `origin` with an up
-/// `eventParm` and the surface 16 units under `origin`, then
-/// `Concussive_fx`'s entity (0x54840), each a number off `G_Spawn`. No stock
-/// script calls it.
+/// `grenadeExplosionEffect(origin)` (0x5aea4; combat doc 13.4): the event a unit above `origin`,
+/// then `Concussive_fx`'s entity (0x54840), each a number off `G_Spawn`.
 pub fn grenade_explosion_effect(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -176,11 +164,9 @@ pub fn grenade_explosion_effect(
     Ok(Value::Undefined)
 }
 
-/// `playFxOnTag(fx, entity, tag)` (`.so` 0x5b280), a global call: the
-/// effect id must be 1..63, the entity must have a model carrying the tag
-/// and the tag no `"`. `"%02d%s"` of the id and the tag goes into the
-/// configstrings from 844 and `G_AddEvent` puts `EV_PLAY_FX_ON_TAG` with
-/// that index on the entity (0x5b3b0), its playerstate's ring for a client.
+/// `playFxOnTag(fx, entity, tag)` (0x5b280), a function, not a method: `"%02d%s"` of the id and the
+/// tag goes into the configstrings from 844, `EV_PLAY_FX_ON_TAG` with that index onto the entity's
+/// ring, its playerstate's for a client.
 pub fn play_fx_on_tag(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let [Value::Int(fx), Value::Entity(ent), Value::String(tag)] = args else {
         return Err(ErrorKind::BadType(
@@ -238,12 +224,8 @@ pub struct LoopedFx {
     pub up: i32,
 }
 
-/// `playLoopedFx(fx, delay, origin[, cull[, forward]])` (`.so` 0x5b3c0):
-/// a `G_Spawn` turned `ET_FX` (0x5b536) and `SVF_BROADCAST` (0x5b53d),
-/// `G_SetOrigin` at `origin`, the fields of [`LoopedFx`], linked, and
-/// handed back. The delay goes to ms as `delay * 1000 + 0.5` truncated
-/// (the 1000.0 and 0.5 at rodata 0x77cc4/0x77cc8). A zero forward is an
-/// error; nothing checks the delay.
+/// `playLoopedFx(fx, delay, origin[, cull[, forward]])` (0x5b3c0). The delay is `delay * 1000 +
+/// 0.5` truncated, in ms, and nothing checks it; a zero forward is an error.
 pub fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "USAGE: playLoopedFx <effect id from loadFx> <repeat delay> <vector position of effect> <optional cull distance (0 = never cull)> <optional forward vector>";
     let float = |v: Option<&Value>| super::args::float(v, USAGE);
@@ -306,9 +288,7 @@ mod tests {
     use super::*;
     use crate::game::testing::fixture;
 
-    /// `loadFX` interns the effect path into the effect configstring range
-    /// and hands back its effect id, the offset from 780 that `G_EffectIndex`
-    /// returns and `EV_PLAY_FX` carries, not the configstring number.
+    /// The id is the offset from 780, not the configstring number.
     #[test]
     fn loadfx_allocates_an_effect_configstring_and_returns_its_id() {
         let (mut vm, mut host) = fixture();
@@ -324,9 +304,7 @@ mod tests {
         });
     }
 
-    /// Past `level.initializing` (probe_loadfx_wait on retail) a loaded
-    /// effect is still found, in any case, and a new one is the
-    /// `not precached` error with nothing allocated.
+    /// The order of retail's `probe_loadfx_wait`.
     #[test]
     fn loadfx_after_the_first_wait_finds_only_loaded_effects() {
         let (mut vm, mut host) = fixture();
@@ -350,9 +328,6 @@ mod tests {
         });
     }
 
-    /// `playFX` is a temp entity at the origin: `EV_PLAY_FX` with the id in
-    /// `eventParm`, or with a forward vector `EV_PLAY_FX_DIR` and the
-    /// vector's `DirToByte` in `scale`. A zero forward is retail's error.
     #[test]
     fn playfx_raises_the_effect_event_at_the_origin() {
         let (mut vm, mut host) = fixture();
@@ -375,9 +350,6 @@ mod tests {
         assert_eq!((dir.event, dir.parm, dir.scale), (EV_PLAY_FX_DIR, 3, up));
     }
 
-    /// `earthquake` is a temp entity at the source carrying the scale, the
-    /// duration rounded to whole ms and the radius, and its wire state puts
-    /// them in `angles2[0]`, `time` (UO: `angles2[2]`) and `angles2[1]`.
     #[test]
     fn earthquake_raises_its_event_with_the_three_fields() {
         let (mut vm, mut host) = fixture();
@@ -406,9 +378,7 @@ mod tests {
         assert_eq!(es.field_f32(p, "angles2[0]"), 0.3);
         assert_eq!(es.field_i32(p, "time"), 3);
         assert_eq!(es.field_f32(p, "angles2[1]"), 850.0);
-        // UO's carries the duration as a float in `angles2[2]`, as the
-        // retail tank death's `earthquake(0.25, 3, ...)` arrives with
-        // 3000.0 there and `time` 0 (`*-uo-wreck.bin`).
+        // UO carries the duration as a float in `angles2[2]`, `time` 0 (`*-uo-wreck.bin`).
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
         let es = crate::game::temp_entity::build(te, 70, p);
         assert_eq!(es.field_f32(p, "angles2[2]"), 3.0);
@@ -416,10 +386,6 @@ mod tests {
         assert_eq!(es.field_f32(p, "angles2[1]"), 850.0);
     }
 
-    /// `playLoopedFx` hands back an `ET_FX` entity carrying the id in
-    /// `scale`, the normalized forward in `origin2` and the cull and the
-    /// whole-ms period in `angles2`, sent to every client. A zero forward
-    /// and a missing origin are errors.
     #[test]
     fn playloopedfx_spawns_a_broadcast_fx_entity() {
         let (mut vm, mut host) = fixture();
@@ -466,10 +432,6 @@ mod tests {
         assert_eq!(es.field_f32(p, "angles2[1]"), 1235.0);
     }
 
-    /// `playFxOnTag(fx, ent, tag)` is a function, not a method: it interns
-    /// `"%02d%s"` into the configstrings from 844 and puts the index on the
-    /// entity's own ring as `EV_PLAY_FX_ON_TAG`. A bad id, a model-less
-    /// entity and a quote in the tag are errors.
     #[test]
     fn playfxontag_rides_the_entitys_event_ring() {
         let (mut vm, mut host) = fixture();

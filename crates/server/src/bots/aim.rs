@@ -1,11 +1,7 @@
-//! The aim a bot's hand puts on its target: a flick
-//! with a bell-shaped speed that lands short or past and a smaller one
-//! after it, a slow drift in place of a jitter, a trail behind a crossing
-//! target read a beat late, recoil pulled back late and in part, and a
-//! point on the upper body drawn per engagement.
-//!
-//! [`Hand`] holds one engagement's state; `Bot::engage` drives it. All
-//! draws come off the bot's own generator, so a seeded match replays.
+//! The aim as a hand makes it: flicks that land off and are corrected, a slow drift, a late trail
+//! behind a crossing target, a late and partial recoil pull, and a point on the upper body drawn
+//! per engagement. [`Hand`] holds one engagement's state; `Bot::engage` drives it. All draws come
+//! off the bot's own generator.
 
 use super::{EnemyView, PITCH_MOST, Skill, yaw_diff};
 use vcod_common::fguard;
@@ -22,8 +18,8 @@ const FLICK_MIN_DEG: f32 = 1.5;
 const PURSUIT: f32 = 0.5;
 /// A flick lands this share of its angle short, on the mean.
 const FLICK_SHORT: f32 = 0.04;
-/// A flick wider than these, degrees, takes at least 2 and 3 ticks:
-/// landed in one, it read as the crosshair jumping onto the target.
+/// A flick wider than these, degrees, takes at least 2 and 3 ticks: landed in one, it reads as the
+/// crosshair jumping onto the target.
 const FLICK_TWO_DEG: f32 = 8.0;
 const FLICK_THREE_DEG: f32 = 20.0;
 /// The view read off a flick's course by more than this, degrees (a
@@ -99,9 +95,8 @@ fn len(v: [f32; 2]) -> f32 {
 }
 
 impl Hand {
-    /// A fresh engagement on `e`, drawn off the generator with the bot's
-    /// `error_floor`. `draw` off, nothing is drawn (the old aim's arm,
-    /// whose draws must not move).
+    /// A fresh engagement on `e`, drawn off the generator with the bot's `error_floor`. `draw` off,
+    /// nothing is drawn.
     pub(super) fn new(e: &EnemyView, draw: Option<(&mut u64, f32)>) -> Hand {
         let (dir, point) = match draw {
             Some((rng, floor)) => {
@@ -112,8 +107,7 @@ impl Hand {
             }
             None => ([0.0, 1.0], [0.0; 2]),
         };
-        // Started at the first error in a random direction, as the old
-        // aim's first tick was.
+        // Started at the first error in a random direction.
         let raw = dir.map(|d| d / drift_norm());
         Hand {
             seen: [(e.origin, e.velocity); SEEN],
@@ -132,11 +126,9 @@ impl Hand {
         self.seen[0] = (e.origin, e.velocity);
     }
 
-    /// Where the bot puts the target from `eye`: seen twice `track_lag`
-    /// late and led on by half that along the velocity it had then, so a
-    /// crossing target is trailed by his speed times `track_lag` and the
-    /// aim runs as far past the spot where he turns. Plus this
-    /// engagement's point on the body.
+    /// Where the bot puts the target from `eye`: seen twice `track_lag` late and led on by half
+    /// that along the velocity it had then, so a crossing target is trailed and a turn overshot.
+    /// Plus this engagement's point on the body.
     pub(super) fn perceived(&self, eye: [f32; 3], track_lag: f32) -> [f32; 3] {
         let k = fguard::clamp(2.0 * track_lag / 0.05, 0.0, (SEEN - 1) as f32);
         let (i, f) = (k.floor() as usize, k.fract());
@@ -153,8 +145,7 @@ impl Hand {
         ]
     }
 
-    /// The drift one tick on: (pitch, yaw) in units of the error, 1 on the
-    /// mean as the old aim's miss always was, changing smoothly.
+    /// The drift one tick on: (pitch, yaw) in units of the error, 1 on the mean, changing smoothly.
     pub(super) fn drift(&mut self, rng: &mut u64) -> [f32; 2] {
         let a = drift_pole();
         let s = (1.0 - a * a).sqrt() * std::f32::consts::FRAC_1_SQRT_2;
@@ -166,13 +157,9 @@ impl Hand {
         self.drift.map(|d| d * drift_norm())
     }
 
-    /// The (pitch, yaw) the hand takes the view to this tick, on its way
-    /// to `want`. `view` is where the view is; `clock` the bot's tick
-    /// count, so a want older than last tick is not trusted. Off by more
-    /// than [`FLICK_MIN_DEG`] the hand flicks: on the minimum-jerk curve,
-    /// `turn_deg` a tick on the mean (1.875 times that at its peak), to a
-    /// landing off by [`Skill::flick_spread`] of the angle; then flicks
-    /// again or closes the rest smoothly.
+    /// The (pitch, yaw) the hand takes `view` to this tick on its way to `want`; `clock` tells a
+    /// want of last tick from a stale one. Past [`FLICK_MIN_DEG`] it flicks on the minimum-jerk
+    /// curve, `turn_deg` a tick on the mean (1.875 times that at its peak), then closes the rest.
     pub(super) fn steer(
         &mut self,
         view: [f32; 2],
@@ -220,11 +207,9 @@ impl Hand {
     }
 }
 
-/// A flick from offset `from` toward none: lands [`FLICK_SHORT`] short on
-/// the mean, spread by `flick_spread` of the angle along it and half that
-/// across, in as many ticks as `turn_deg` a tick needs, and no fewer than
-/// [`FLICK_TWO_DEG`] and [`FLICK_THREE_DEG`] ask: one for a small flick, a
-/// bell-shaped run of ticks over it.
+/// A flick from offset `from` toward none: it lands [`FLICK_SHORT`] short on the mean, spread by
+/// `flick_spread` of the angle along it and half that across, in the ticks `turn_deg` needs and no
+/// fewer than [`FLICK_TWO_DEG`] and [`FLICK_THREE_DEG`] ask.
 fn plan(from: [f32; 2], skill: &Skill, rng: &mut u64) -> Flick {
     let a = len(from);
     let u = [from[0] / a, from[1] / a];
@@ -254,10 +239,9 @@ fn drift_pole() -> f32 {
     (-1.0 / DRIFT_TICKS).exp()
 }
 
-/// Scales the twice-filtered drift to a mean length of 1: two equal
-/// one-pole stages of pole `a` over unit noise leave `(1 - a) * sqrt(1 +
-/// a^2) / (1 - a^2)` of its root mean square, and a 2D normal's mean
-/// length is `sqrt(pi) / 2` of that.
+/// Scales the twice-filtered drift to a mean length of 1: two one-pole stages of pole `a` over unit
+/// noise leave `(1 - a) * sqrt(1 + a^2) / (1 - a^2)` of its root mean square, a 2D normal's mean
+/// length `sqrt(pi) / 2` of that.
 fn drift_norm() -> f32 {
     let a = drift_pole();
     (1.0 + a) / (1.0 + a * a).sqrt() * 2.0 / std::f32::consts::PI.sqrt()
@@ -274,8 +258,6 @@ pub(super) fn pulled(kept: &[[f32; 2]; RECOIL_KEEP], skill: &Skill) -> [f32; 2] 
 mod tests {
     use super::*;
 
-    /// The top 64 draws round to 1.0 as f32; the pair stays finite
-    /// (BUG-105).
     #[test]
     fn the_top_draw_gives_a_finite_pair() {
         for a in [0x7fff_ffff, 0x7fff_ffc0, 0] {
@@ -295,9 +277,7 @@ mod tests {
         }
     }
 
-    /// A large turn: the speed rises and falls (one peak, no step past
-    /// 1.875 `turn_deg`), lands off the want, then corrects and settles
-    /// on it.
+    /// One peak and no step past 1.875 `turn_deg`.
     #[test]
     fn a_flick_is_bell_shaped_lands_off_and_corrects() {
         let skill = Skill::default();
@@ -331,8 +311,7 @@ mod tests {
         assert!(landed_off > 30, "only {landed_off} of 40 flicks landed off");
     }
 
-    /// A 45-degree flick at level 3, whose 30 a tick would land it on its
-    /// second tick, lands on its third, rising and falling on the way.
+    /// At level 3 its 30 a tick would land it on the second.
     #[test]
     fn a_wide_flick_takes_three_ticks() {
         let skill = Skill::level(3);
@@ -351,7 +330,6 @@ mod tests {
         }
     }
 
-    /// A 5-degree flick keeps the plan `turn_deg` alone makes: one tick.
     #[test]
     fn a_small_flick_keeps_its_plan() {
         for level in 0..=3 {
@@ -365,8 +343,6 @@ mod tests {
         }
     }
 
-    /// The offset off the target changes a little a tick: never a jump
-    /// to a new direction, as the old 4-8 tick resample made.
     #[test]
     fn the_drift_moves_smoothly() {
         let mut hand = Hand::new(&e([0.0; 3], [0.0; 3]), Some((&mut 7, 4.0)));
@@ -385,9 +361,7 @@ mod tests {
         assert!(most < 0.45, "a tick moved the drift {most}");
     }
 
-    /// A target crossing at a steady 190 is aimed behind it, by its
-    /// speed times `track_lag`; on a reversed strafe the aim runs on past
-    /// where it turned before it comes back.
+    /// Trailed by its speed times `track_lag`.
     #[test]
     fn a_crossing_target_is_trailed_and_a_reversal_overshot() {
         let lag = Skill::default().track_lag;
@@ -421,8 +395,6 @@ mod tests {
         assert!(hand.perceived(eye, lag)[1] > pos[1], "trails the new way");
     }
 
-    /// Recoil comes back late and in part: the share of the offset
-    /// `recoil_ticks` ago.
     #[test]
     fn recoil_is_pulled_back_late_and_in_part() {
         let skill = Skill::default();

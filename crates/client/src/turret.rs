@@ -1,12 +1,10 @@
-//! A mounted gun on the client: the controller that turns its model by the
-//! entity's `angles2`, which of its two anims plays, and the first-person eye
-//! a gunner sees from. `cgame_mp_x86.dll` (1.1), docs/research/cod11-turrets.md
-//! section 14; UO's view and barrel (uo cgame 0x30041550, 0x3001e9f0),
-//! coduo-diff.md 19.5, "The turret view".
+//! A mounted gun on the client: the controller that turns its model by
+//! `angles2`, its two anims and the gunner's first-person eye
+//! (docs/research/cod11-turrets.md section 14; UO's view and barrel,
+//! coduo-diff.md 19.5, "The turret view").
 
 use glam::Vec3;
 use vcod_common::fguard;
-/// On a playerstate: riding a mounted gun, one bit pair per gun stance.
 pub use vcod_common::net::flags::EF_MOUNTED;
 use vcod_common::net::msg::EsField;
 use vcod_common::pmove::aim::angle_subtract;
@@ -14,18 +12,14 @@ pub use vcod_common::rng::MsvcRand;
 use vcod_common::skeleton::{PoseBuffer, Skeleton};
 use vcod_common::turretpose::angles_quat;
 
-/// On a turret entity: the server fired it this frame (turrets doc 6.3).
 use vcod_common::net::flags::EF_FIRING;
-/// `eType` of a `misc_mg42` / `misc_turret`.
 pub use vcod_common::net::flags::ET_TURRET;
 const ENTITYNUM_NONE: i32 = vcod_common::net::protocol::ENTITYNUM_NONE as i32;
 /// The 0.1 s the controller hands its goal-weight call.
 pub const ANIM_BLEND_MS: i32 = 100;
 
-/// A mounted gun's crossfade between its idle and fire clips, in all three
-/// games: the goal clip `A`, when it started, and the clip it left. The
-/// left clip plays at weight 1 under the goal, which fades in over the
-/// blend.
+/// A mounted gun's crossfade between its idle and fire clips. The left clip
+/// plays at weight 1 under the goal, which fades in over the blend.
 #[derive(Clone, Copy, Debug)]
 pub struct GunClock<A> {
     pub goal: A,
@@ -72,10 +66,9 @@ pub enum GunAnim {
     Fire = 2,
 }
 
-/// 0x3001b110's pick: the gun the view rides in first person always idles,
-/// any other plays its fire anim while the server flags a shot. UO's
-/// (0x3001e9f0) also idles an overheated gun, `animMovetype` not 0; 1.1
-/// passes 0.
+/// 0x3001b110's pick: the gun the view rides in first person always idles. UO's
+/// (0x3001e9f0) idles an overheated gun too, `animMovetype` not 0; 1.1 passes
+/// 0.
 pub fn gun_anim(ridden: bool, eflags: i32, anim_movetype: i32) -> GunAnim {
     if !ridden && eflags & EF_FIRING != 0 && anim_movetype == 0 {
         GunAnim::Fire
@@ -84,10 +77,9 @@ pub fn gun_anim(ridden: bool, eflags: i32, anim_movetype: i32) -> GunAnim {
     }
 }
 
-/// The turret a playerstate rides, by the fields 0x30033220 tests. UO's
-/// cgame never reads `viewlocked` (0x30041550, 0x3001e9f0, the reticle's
-/// 0x30019ba0 caller), which its server leaves 0 on a gunner, and 1.5's
-/// gun controller (0x3001c2b0) does not either: `any_lock` skips the test.
+/// The turret a playerstate rides (0x30033220). UO's cgame and 1.5's gun
+/// controller (0x3001c2b0) never read `viewlocked`, which UO's server leaves 0
+/// on a gunner: `any_lock` skips the test.
 pub fn ridden(eflags: i32, viewlocked: i32, viewlocked_ent: i32, any_lock: bool) -> Option<u32> {
     if eflags & EF_MOUNTED == 0
         || (viewlocked == 0 && !any_lock)
@@ -103,9 +95,9 @@ pub fn barrel(a: [f32; 3], b: [f32; 3], f: f32) -> [f32; 3] {
     std::array::from_fn(|i| crate::camera::lerp_angle(a[i], b[i], f))
 }
 
-/// The controller: `tag_aim` and `tag_aim_animated` turned by the barrel's
-/// pitch and yaw, `tag_flash` pitched by `angles2[2]`, each in the bone's
-/// own frame on top of whatever the anim left there.
+/// `tag_aim` and `tag_aim_animated` turned by the barrel's pitch and yaw,
+/// `tag_flash` pitched by `angles2[2]`, each in the bone's own frame on top of
+/// the anim.
 pub fn apply_controller(pose: &mut PoseBuffer, skel: &Skeleton, barrel: [f32; 3]) {
     let aim = angles_quat([barrel[0], barrel[1], 0.0]);
     let flash = angles_quat([barrel[2], 0.0, 0.0]);
@@ -120,31 +112,29 @@ pub fn apply_controller(pose: &mut PoseBuffer, skel: &Skeleton, barrel: [f32; 3]
     }
 }
 
-/// Where a gunner looks from (0x30033220): `tag_player` in the world, along
-/// the gun's base angles plus the barrel's, shaken on a frame that fired.
-/// On 1.5 (1.5 cgame 0x300348c0) and UO (0x30041550) along the view held
-/// inside the gun's arcs, jittered on a frame that fired; UO's eye is
-/// pulled back then too.
+/// Where a gunner looks from: at `tag_player`, on 1.1 (0x30033220) along the
+/// gun, shaken on a frame that fired; on 1.5 (0x300348c0) and UO (0x30041550)
+/// along the view held inside the gun's arcs, jittered on such a frame.
 #[derive(Clone, Copy, Debug)]
 pub struct TurretEye {
     pub pos: Vec3,
     /// Pitch, yaw, roll in degrees.
     pub angles: [f32; 3],
-    /// UO: `tag_player`'s forward, left and up, which the caller's turn
-    /// sway moves the eye along ([`sway_offset`]).
+    /// UO: `tag_player`'s forward, left and up, for the turn sway
+    /// ([`sway_offset`]).
     pub axis: Option<[Vec3; 3]>,
     /// 1.5 and UO: the arcs or the jitter moved the view, so the client's
-    /// angles go there (trap 0xf2, UO's 0xf7), pitch and yaw degrees, kick
-    /// not taken off.
+    /// angles go there (trap 0xf2, UO's 0xf7), pitch and yaw degrees, kick not
+    /// taken off.
     pub snap: Option<[f32; 2]>,
     /// The damage kick and the sight bob go on top ([`TurretEye::kicked`]):
     /// 1.1 and 1.5, not UO.
     pub kicks: bool,
 }
 
-/// The gun's arcs about its drawn angles, as UO's turret entity carries
-/// them: `[pitch, yaw]` lows in `origin2[1]`, `origin2[2]` and highs in
-/// `leanf`, `origin2[0]`, each lerped as an angle (0x300415e6..0x3004163f).
+/// The gun's arcs about its drawn angles as UO's turret entity carries them,
+/// `[pitch, yaw]`: lows in `origin2[1]`, `origin2[2]`, highs in `leanf`,
+/// `origin2[0]` (0x300415e6).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct UoArcs {
     pub min: [f32; 2],
@@ -185,13 +175,9 @@ impl UoArcs {
     }
 }
 
-/// UO's eye on a ridden gun (0x30041550) before the turn sway: `tag_player`
-/// at `tag` (origin and forward, left, up), the view `view` held inside the
-/// arcs. `shake` is the firing phase ([`crate::play::seat::shake_phase`])
-/// when `cg.snap`'s playerstate fires and the gun has not overheated: the
-/// eye backs half a unit at most along the tag, and pitch and yaw each take
-/// `2 * rand() / 32768 - 1` of `jitter` (`vertViewJitter`,
-/// `horizViewJitter`), pitch drawn first.
+/// UO's eye on a ridden gun (0x30041550) before the turn sway. With `shake`,
+/// the firing phase, it backs half a unit at most along the tag, and pitch,
+/// then yaw, each take `2 * rand() / 32768 - 1` of `jitter`.
 pub fn uo_eye(
     tag: (Vec3, [Vec3; 3]),
     view: [f32; 3],
@@ -221,12 +207,9 @@ pub fn uo_eye(
     }
 }
 
-/// 1.5's eye on a ridden gun (1.5 cgame 0x300348c0): `tag_player` at `eye`,
-/// the view held inside the arcs as UO's is, then on a `viewlocked` 2 frame
-/// pitch and yaw each take `2 * rand() / 32768 - 1` of `jitter`
-/// (`vertViewJitter`, `horizViewJitter`), pitch drawn first. The jittered
-/// view is what trap 0xf2 hands back, so a firing gunner's own view walks.
-/// No pull-back, no turn sway.
+/// 1.5's eye on a ridden gun (1.5 cgame 0x300348c0): no pull-back and no turn
+/// sway, the jitter as UO's, on a `viewlocked` 2 frame. The jittered view goes
+/// back to the client, so a firing gunner's own view walks.
 pub fn v15_eye(
     eye: Vec3,
     view: [f32; 3],
@@ -258,11 +241,9 @@ pub fn sway_offset(axis: [Vec3; 3], o: [f32; 3]) -> Vec3 {
 }
 
 impl TurretEye {
-    /// `CG_OffsetFirstPersonView`'s damage kick and sight bob (`kick`, wire
-    /// pitch, yaw, roll), which 1.1 and 1.5 add on top of the gun's view
-    /// (cgame 0x30032ae0 after 0x30033220; 1.5 0x30034180 after
-    /// 0x300348c0). UO's kick and bob (0x30015a10, 0x30015b50) refuse a
-    /// mounted gun, so a UO eye keeps its angles.
+    /// The damage kick and sight bob, which 1.1 and 1.5 add on top of the gun's
+    /// view (cgame 0x30032ae0; 1.5 0x30034180). UO's (0x30015a10, 0x30015b50)
+    /// refuse a mounted gun.
     pub fn kicked(mut self, kick: [f32; 3]) -> TurretEye {
         if self.kicks {
             for (a, k) in self.angles.iter_mut().zip(kick) {
@@ -332,8 +313,6 @@ mod tests {
         UoArcs::lerp(at, at, 0.5)
     }
 
-    /// A 1.5 or UO server's huge or infinite gun angle folds at once and
-    /// still lands inside the arcs (BUG-008).
     #[test]
     fn a_hostile_base_angle_folds_inside_the_arcs() {
         let arcs = capture_arcs();
@@ -407,9 +386,7 @@ mod tests {
         assert_eq!(v15.kicked(kick).angles, [12.5, -131.0, -1.0]);
     }
 
-    /// 1.5's view (1.5 cgame 0x300348c0) is held inside the arcs as UO's
-    /// is, at the tag itself; a `viewlocked` 2 frame jitters it by the
-    /// stock `mg42_bipod_*_mp`'s 0.15 and hands the jittered view back.
+    /// 1.5 cgame 0x300348c0; 0.15 is the stock `mg42_bipod_*_mp`'s.
     #[test]
     fn a_1_5_gunner_is_held_inside_the_arcs_and_jitters_on_a_shot() {
         let arcs = capture_arcs();
@@ -500,8 +477,6 @@ mod tests {
         }
     }
 
-    /// The controller turns `tag_player` and `tag_flash` about `tag_aim` the
-    /// way the server's `tag_weapon_local` and `muzzle` read the bind pose.
     #[test]
     fn the_controller_swings_the_tags_about_tag_aim() {
         let Some(fs) = vcod_common::testing::game_fs() else {

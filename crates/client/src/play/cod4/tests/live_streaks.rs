@@ -3,19 +3,7 @@
 
 use super::*;
 
-/// [`live_war_pair`]: the stock `giveHardpointItem("airstrike_mp")`,
-/// its action slot pressed, and the stock `useAirstrike`'s
-/// `beginLocationSelection` sets `ps.locationSelectionInfo`: the HUD
-/// draws `fullscreenmap` (the minimap, its border, the selector's
-/// material under the cursor), the mouse moves the cursor and not the
-/// view, and the `+attack` press's 0x10000 confirms it, which ends the
-/// selection (cod4-hud.md 15.8).
-/// [`live_war_pair`]: the assault class's M16 grenade launcher, its
-/// action slot pressed and its trigger pulled, puts a `gl_m16_mp`
-/// grenade in our snapshots on a gravity arc along the view, which
-/// bursts (`EV_GRENADE_EXPLODE`) past its 375-unit arming distance. A
-/// grenade that wobbled like a rocket hung 120 ahead of the eye and
-/// never burst (cod4-combat.md 10.3).
+/// cod4-combat.md 10.3: a gravity arc along the view, a burst past the 375-unit arming distance.
 #[test]
 fn cod4_live_grenade_launcher_fires_along_the_view() {
     use crate::play::input::Action;
@@ -46,11 +34,8 @@ fn cod4_live_grenade_launcher_fires_along_the_view() {
             return None;
         }
         if seen.pressed_at.is_none() {
-            // Level along a yaw with 600 units open under the grenade's
-            // mask (`G_InitGrenadeEntity`'s 0x2806891, missile clip
-            // too), the static models and the solid entities, so it
-            // arms before it meets anything: one that met something
-            // inside its 375 went dud, whichever way the spawn faced.
+            // 600 units open under the grenade's mask (`G_InitGrenadeEntity`'s 0x2806891): one that
+            // meets something inside its 375 goes dud.
             let clip = &crash_world()?.clip;
             // The server's eye: the scene's may still be the spawn's
             // camera move.
@@ -146,6 +131,8 @@ fn cod4_live_grenade_launcher_fires_along_the_view() {
     assert!((burst - base).dot(out.forward) > 375.0, "{out:?}");
 }
 
+/// The stock `useAirstrike`'s `beginLocationSelection` (cod4-hud.md 15.8); the `+attack` press's
+/// 0x10000 confirms.
 #[test]
 fn cod4_live_airstrike_picks_its_spot_on_the_full_map() {
     use crate::play::input::Action;
@@ -234,18 +221,15 @@ fn cod4_live_airstrike_picks_its_spot_on_the_full_map() {
     );
 }
 
-/// `+attack` on the location selector `up` ms of our snapshots' server
-/// time after it came up: a 100 ms press from 150 ms on, again every
-/// 200 ms while it stays up. The confirm rides one cmd of one packet,
-/// which a loaded machine's loopback can drop; a player clicks again.
+/// `+attack` on the location selector `up` ms of server time after it came up: again every 200 ms
+/// while it stays up, as a loaded machine's loopback can drop the one packet that carries the
+/// confirm.
 fn selector_attack(up: i32) -> bool {
     up >= 150 && (up - 150) % 200 < 100
 }
 
-/// The airstrike's confirm with the first packet carrying it lost on
-/// the way: the next packet carries its cmd again (`cl_packetdup` 1,
-/// cod4-netfields.md 14) and the selection still ends. With
-/// `cl_packetdup` 0 the confirm is gone and the map stays up.
+/// The next packet carries the lost one's cmd again (`cl_packetdup` 1, cod4-netfields.md 14); with
+/// `cl_packetdup` 0 the confirm is gone.
 #[test]
 fn cod4_live_airstrike_confirm_survives_a_lost_packet() {
     use crate::play::cod4::cmd::BUTTON_CONFIRM_LOCATION;
@@ -336,12 +320,8 @@ struct Streak {
     pub(super) called: bool,
 }
 
-/// The killcam on vcod-server, live: the enemy kills us through the
-/// stock damage callback (`gsc/killcam`), the stock killcam follows
-/// him. `CG_DrawDisconnect` never fires on it, as the server moves the
-/// archived `commandTime` up to the frame's (cod4-combat.md 7), and
-/// the use key skips it (`waitSkipKillcamButton` polls
-/// `useButtonPressed`).
+/// The server moves the archived `commandTime` up to the frame's (cod4-combat.md 7);
+/// `waitSkipKillcamButton` polls `useButtonPressed`.
 #[test]
 fn cod4_live_killcam_draws_no_interrupt_and_the_use_key_skips_it() {
     use crate::play::input::Action;
@@ -397,9 +377,7 @@ fn cod4_live_killcam_draws_no_interrupt_and_the_use_key_skips_it() {
     assert!(end - pressed <= 500, "the use key skipped it: {kc:?}");
 }
 
-/// The stock primary progress bar, live: `updateBar( 0, 0.5 )` sets
-/// the fill a unit wide and `scaleOverTime`s it to full in 2 s (the HQ
-/// capture's bar). Our fill grows with it, never full from the start.
+/// `updateBar( 0, 0.5 )` sets the fill a unit wide and `scaleOverTime`s it to full in 2 s.
 #[test]
 fn cod4_live_progress_bar_fills_over_its_scale_time() {
     static GSC: vcod_common::manifest::ManifestPath =
@@ -436,13 +414,9 @@ fn cod4_live_progress_bar_fills_over_its_scale_time() {
     assert!(mid > 0.25 * full && mid < 0.9 * full, "{w:?}");
 }
 
-/// [`live_war_pair_in`] under `streak_kill`'s probe gsc (no killcam,
-/// `scr_game_forceuav` 1): we kill the enemy `kills` times in a row
-/// through the stock damage callback, so the stock
-/// `Callback_PlayerKilled` counts the streak and
-/// `giveHardpointItemForStreak` hands out `weapon`. Then the `dpad`'s
-/// icon, its key, the airstrike's selector and its confirm, until our
-/// compass draws the `kind` vehicle as ours (cod4-hud.md 15).
+/// Under `streak_kill`'s probe gsc we kill the enemy `kills` times in a row through the stock
+/// damage callback, take `weapon` and call it in until our compass draws the `kind` vehicle as ours
+/// (cod4-hud.md 15).
 fn streak_run(kills: u32, weapon: &'static str, kind: &'static str) -> Option<Streak> {
     use crate::play::input::Action;
     static GSC: vcod_common::manifest::ManifestPath =
@@ -505,8 +479,8 @@ fn streak_run(kills: u32, weapon: &'static str, kind: &'static str) -> Option<St
 /// One earn of [`airstrike_twice`].
 #[derive(Debug, Default)]
 struct Earn {
-    /// The `dpad` drew the airstrike, action slot 4 selected it, the
-    /// selector came up and went down on the confirm.
+    /// The `dpad` drew it, action slot 4 selected it, the selector came up and went down on the
+    /// confirm.
     pub(super) icon: bool,
     pub(super) pressed: bool,
     confirmed: bool,
@@ -518,14 +492,9 @@ struct Earn {
     loops_after: Vec<String>,
 }
 
-/// [`live_war_pair_in`] under `streak_kill`'s probe gsc: twice, our
-/// own M16 kills the enemy three times in a row (each time set down
-/// before us, the kill landing inside one of our cmds as a real one
-/// does), the `dpad` draws the airstrike, its key opens the selector,
-/// the confirm sends the planes, the enemy stands where they aim, and
-/// 20 s on the strike's loop sounds are gone. Between the two the
-/// enemy kills us, which ends our streak. The HUD's texts and the
-/// local sounds come back beside.
+/// Twice under `streak_kill`'s probe gsc: three kills of our own M16 earn the airstrike, the enemy
+/// stands where it aims, and the enemy's kill ends our streak in between. Returns the earns, the
+/// HUD's texts and the local sounds.
 fn airstrike_twice() -> Option<(Vec<Earn>, std::collections::BTreeSet<String>, Vec<String>)> {
     use crate::play::input::Action;
     static GSC: vcod_common::manifest::ManifestPath =
@@ -628,8 +597,7 @@ fn airstrike_twice() -> Option<(Vec<Earn>, std::collections::BTreeSet<String>, V
                 let respawned = t - at > Duration::from_secs(3) && enemy_up;
                 if earn.icon && respawned && !earn.pressed && f.s.action_slot(4) {
                     earn.pressed = true;
-                    // The strike's path and spray are the stock
-                    // script's draws: the same ones on every run.
+                    // The strike's path and spray are the stock script's draws.
                     f.tx.send((0, "", "srand", SRAND)).ok();
                 }
                 if f.s.selecting_location() != 0 {
@@ -693,11 +661,7 @@ fn airstrike_twice() -> Option<(Vec<Earn>, std::collections::BTreeSet<String>, V
     Some(out.expect("the two airstrikes did not play out in 120 s"))
 }
 
-/// [`airstrike_twice`]: each earn draws on the `dpad`, its key
-/// opens the selector, the strike kills the enemy standing under it
-/// and its jets' loops end; the splash reads "3 Kill Streak!" and
-/// names the slot's key, and the promotion's splash plays
-/// `mp_level_up`.
+/// The splash reads "3 Kill Streak!" and names the slot's key; the promotion's plays `mp_level_up`.
 #[test]
 fn cod4_live_three_kills_earn_the_airstrike_and_call_it_in() {
     let Some((earns, texts, sounds)) = airstrike_twice() else {
@@ -727,8 +691,7 @@ fn cod4_live_three_kills_earn_the_airstrike_and_call_it_in() {
     assert!(sounds.iter().any(|s| s == "mp_level_up"), "{sounds:?}");
 }
 
-/// [`streak_run`]: the fifth earns the helicopter over the unused
-/// airstrike, the `dpad` draws it and its key calls it in.
+/// The airstrike is unused.
 #[test]
 fn cod4_live_five_kills_earn_the_helicopter_and_call_it_in() {
     let Some(out) = streak_run(5, "helicopter_mp", "helicopter") else {
@@ -761,13 +724,8 @@ struct OneLife {
     pub(super) died: bool,
 }
 
-/// [`streak_run`]'s kills in one life: the third earns the airstrike,
-/// which we call in from the selector and stand clear of; the fifth
-/// earns the helicopter, whose key raises the radio, calls it in and
-/// puts the M16 back. The stock `hardpointItemWaiter` once died with
-/// the airstrike's `stop_location_selection`, an `endon` its returned
-/// `selectAirstrikeLocation` had left on the thread, so the radio stuck
-/// in hand until the next life (cod4-gsc.md 4.2).
+/// The airstrike's `selectAirstrikeLocation` returns with its `endon` for `stop_location_selection`
+/// gone, so the stock `hardpointItemWaiter` lives on (cod4-gsc.md 4.2).
 #[test]
 fn cod4_live_airstrike_then_helicopter_in_one_life() {
     use crate::play::input::Action;
@@ -819,9 +777,8 @@ fn cod4_live_airstrike_then_helicopter_in_one_life() {
             seen.heli_pressed = Some(f.level);
         }
         let pressed = seen.heli_pressed?;
-        // The drawn playerstate: the server's `weapon_change` waiter takes
-        // the radio in the frame it comes up, so no snapshot carries it
-        // (cod4-combat.md 10.2.3.1); our prediction does.
+        // The server's `weapon_change` waiter takes the radio in the frame it comes up, so no
+        // snapshot carries it (cod4-combat.md 10.2.3.1); our prediction does.
         let weapon = f.view.weapon as usize;
         let name =
             f.s.level_defs

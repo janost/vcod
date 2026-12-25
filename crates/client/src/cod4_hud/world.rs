@@ -1,5 +1,4 @@
-//! The quads over the world view: the crosshair, overhead names, the low
-//! health overlay, damage direction icons and offscreen waypoints.
+//! The quads over the world view.
 
 use vcod_cod4::hud::{self as h, HudElem};
 
@@ -17,8 +16,7 @@ use crate::play::cod4::{Cod4Session, client_name};
 const NIGHT_VISION_OVERLAY: &str = "nightvision_overlay_goggles";
 
 impl Cod4Hud {
-    /// Weapon `weapon`'s `enemyCrosshairRange` off the zones' defs; 0
-    /// before they load or for no weapon.
+    /// 0 before the zones load or for no weapon.
     pub(crate) fn enemy_crosshair_range(&self, s: &Cod4Session, weapon: u32) -> f32 {
         let (Some(Some(l)), Some(gs)) = (&self.loaded, s.gamestate()) else {
             return 0.0;
@@ -31,11 +29,8 @@ impl Cod4Hud {
             .map_or(0.0, |d| d.reticle.enemy_range)
     }
 
-    /// The crosshair and a sight's overlay (`cod4_crosshair`) off the
-    /// drawn playerstate `ps` at a fov whose half tangents are `tan`
-    /// (x, y); a gunner's off the turret he is locked to; nothing until
-    /// the zones load, for a dead body or a spectator, or under a script
-    /// menu (cod4-hud.md 17).
+    /// Off the drawn playerstate `ps` (cod4-hud.md 17); `tan` holds the fov's half tangents (x, y).
+    /// A gunner's comes off the turret he is locked to.
     pub(crate) fn crosshair(
         &self,
         s: &Cod4Session,
@@ -111,12 +106,8 @@ impl Cod4Hud {
         [0; 3].map(|_| c.next().unwrap_or(1.0))
     }
 
-    /// The names over heads (`cod4_names::quads`) of `names`, projected
-    /// through the drawn view `eye`: each its client's name
-    /// (`CL_GetClientName`) in his colour relative to us
-    /// (`CG_RelativeTeamColor`) with his rank's icon and level off
-    /// `mp/rankIconTable.csv` and `mp/rankTable.csv`; nothing before the
-    /// zones load (cod4-hud.md 17.1).
+    /// cod4-hud.md 17.1: his colour is relative to us (`CG_RelativeTeamColor`), his rank's icon and
+    /// level off `mp/rankIconTable.csv` and `mp/rankTable.csv`.
     pub(crate) fn overhead_names(
         &self,
         s: &Cod4Session,
@@ -158,10 +149,8 @@ impl Cod4Hud {
         out
     }
 
-    /// `CG_DrawNightVisionOverlay` (`iw3mp.exe` 0x4303a0): while the drawn
-    /// playerstate `ps` looks through the goggles, `nightvision_overlay_goggles`
-    /// in white over the whole window; not in the spectator or intermission
-    /// arm of the 2D draw (cod4-hud.md 25).
+    /// `CG_DrawNightVisionOverlay` (`iw3mp.exe` 0x4303a0, cod4-hud.md 25): not in the spectator or
+    /// intermission arm of the 2D draw.
     pub(crate) fn night_vision_overlay(
         &self,
         ps: &crate::cod4_viewmodel::ViewPs,
@@ -184,9 +173,7 @@ impl Cod4Hud {
         Some(quad(x, y, w, h, [1.0; 4], tex, false))
     }
 
-    /// The `low health` menu's owner draw 112: its background material
-    /// over its rect in its colour, at the pulse's alpha
-    /// (`CG_DrawPlayerLowHealthOverlay`, 0x442e70).
+    /// `CG_DrawPlayerLowHealthOverlay` (0x442e70), owner draw 112, at the pulse's alpha.
     pub(super) fn draw_low_health(
         &self,
         l: &Loaded,
@@ -220,7 +207,7 @@ impl Cod4Hud {
         }
     }
 
-    /// The low-health overlay's alpha at `now`, what the live gate reads.
+    /// What the live gate reads.
     #[cfg(test)]
     pub(crate) fn low_health_alpha(&self, now: i32) -> f32 {
         self.damage.overlay_alpha(now)
@@ -237,8 +224,8 @@ impl Cod4Hud {
         *self.damage.icons()
     }
 
-    /// Whether the view last drawn is under a flashbang's shock (0x53d080)
-    /// and under its weapon's sight overlay (0x53d0d0).
+    /// The view last drawn: under a flashbang's shock (0x53d080), under its weapon's sight overlay
+    /// (0x53d0d0).
     pub(super) fn flashed_and_scoped(&self, s: &Cod4Session, now: i32) -> (bool, bool) {
         let scoped = s.drawn_view.is_some_and(|ps| {
             let held = |l: &Loaded| {
@@ -255,9 +242,7 @@ impl Cod4Hud {
         (flashed, scoped)
     }
 
-    /// The hit direction icons (`cod4_damage`) around the screen's centre
-    /// for a view at `yaw`, at drawn time `now`; none under a sight's
-    /// overlay or a shellshock's screen blend, or before the zones load.
+    /// None under a sight's overlay or a shellshock's screen blend.
     pub(crate) fn damage_icons(
         &self,
         s: &Cod4Session,
@@ -277,13 +262,9 @@ impl Cod4Hud {
             .icon_quads(&sp, now, yaw, scoped || flashed, &tex)
     }
 
-    /// The waypoint hudelems in the world (`CG_AddDrawSurfsFor3dHudElems`,
-    /// each one `iw3mp.exe` 0x43a190..0x43a2b4): an element of kind 13
-    /// with an alpha, no offscreen material and a material is a sprite at
-    /// `(x, y, z)` in its lerped colour, its height (scaled from
-    /// `fromHeight` over `scaleTime`) as its world radius, or with a
-    /// `value` above 0 that height times 0.0043 of the screen
-    /// (cod4-hud.md 16). Bomb Squad's `waypoint_bombsquad` icons are these.
+    /// `CG_AddDrawSurfsFor3dHudElems` (each one `iw3mp.exe` 0x43a190..0x43a2b4, cod4-hud.md 16):
+    /// the waypoints without an offscreen material. A sprite's world radius is its height, or with
+    /// a `value` above 0 that height times 0.0043 of the screen.
     pub(crate) fn world_quads(
         &self,
         s: &Cod4Session,
@@ -329,11 +310,9 @@ impl Cod4Hud {
         out
     }
 
-    /// The waypoints with an offscreen material, in the 2D pass
-    /// (`iw3mp.exe` 0x439a40, `cod4_waypoints`): each at its
-    /// target entity when it names one in the snapshot (a player raised
-    /// by his stance), else at its own point; none for our own entity
-    /// (cod4-hud.md 16.3).
+    /// The waypoints with an offscreen material, in the 2D pass (`iw3mp.exe` 0x439a40, cod4-hud.md
+    /// 16.3), each at its target entity when the snapshot has it (a player raised by his stance);
+    /// none for our own entity.
     pub(crate) fn offscreen_waypoints(
         &self,
         s: &Cod4Session,
@@ -394,9 +373,7 @@ impl Cod4Hud {
 mod tests {
     use super::*;
 
-    /// The night vision capture through the session: the goggles overlay
-    /// covers the window in white exactly while the drawn view has
-    /// `weapFlags` 0x40, and is gone for a spectator (`COD4_DIR`).
+    /// `weapFlags` 0x40.
     #[test]
     fn the_goggles_overlay_covers_the_window_while_worn() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {

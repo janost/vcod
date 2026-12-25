@@ -1,7 +1,5 @@
-//! Script HUD elements on the wire: what dm's bootstrap puts on every
-//! client's screen, and what a death puts on the dead client's alone.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! Script HUD elements on the wire: what dm's bootstrap puts on every client's
+//! screen, and what a death puts on the dead client's alone.
 
 use crate::common;
 
@@ -35,11 +33,8 @@ fn server_with(gametype: &str) -> Option<vcod_server::Server> {
     Some(sv)
 }
 
-/// `startGame`'s round clock: `newHudElem` with no owner, so every client is
-/// sent it, and `archived` left at the allocator's 1, so it rides the first
-/// of the two arrays. The fields are dm.gsc's own (`x` 320, `y` 460, both
-/// alignments centred, the `bigfixed` font) and the retail connect-time
-/// frame in `docs/protocol-1.1.md` carries exactly these.
+/// `newHudElem` has no owner, so every client is sent it, and `archived` stays 1: the first
+/// of the two arrays (the retail connect frame in protocol-1.1.md).
 #[test]
 fn the_round_clock_reaches_a_fresh_client() {
     let mut now = Instant::now();
@@ -82,10 +77,8 @@ fn the_round_clock_reaches_a_fresh_client() {
     );
 }
 
-/// `waitRespawnButton`: the killed client is sent the "press activate"
-/// element and the killer is sent nothing, because `newClientHudElem(self)`
-/// owns it to one client. `archived false` puts it in the second array, and
-/// `setText` puts a localized-string index on the wire, not a string.
+/// `newClientHudElem(self)` with `archived false`: the second array. `setText`
+/// puts a localized-string index on the wire.
 #[test]
 fn only_the_killed_client_is_sent_the_respawn_text() {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, UserCmd};
@@ -180,10 +173,8 @@ fn only_the_killed_client_is_sent_the_respawn_text() {
         }
     }
     assert_eq!(cb.snapshots().newest().unwrap().ps.health(), 0, "B is dead");
-    // `Callback_PlayerKilled` waits 2 s and threads the killcam, whose five
-    // elements (two bars, the title, the skip text and the timer) are B's
-    // alone; once the replay runs out it threads `respawn()`, and
-    // `waitRespawnButton` opens with a `wait 0` of its own before the text.
+    // 2 s after the kill the killcam's five elements are B's alone; after the
+    // replay `waitRespawnButton` has a `wait 0` of its own before the text.
     let mut killcam_seen = false;
     for _ in 0..260 {
         ca.send_frame(&crate::common::echo_weapon(&ca, &ads));
@@ -264,12 +255,8 @@ fn only_the_killed_client_is_sent_the_respawn_text() {
     );
 }
 
-/// A client that leaves while dead takes its respawn text with it: the
-/// disconnect kills the thread that would `destroy` it, and retail's
-/// `HudElem_ClientDisconnect` frees every element the client owns
-/// (docs/research/cod11-hud-protocol.md, "A client's elements die with it").
-/// The next client into the slot has the same entity number, so a leftover
-/// would be drawn on its screen.
+/// `HudElem_ClientDisconnect` (cod11-hud-protocol.md, "A client's elements die with it"):
+/// the next client in the slot has the same entity number and would be sent a leftover.
 #[test]
 fn a_disconnect_frees_the_clients_own_elements() {
     use vcod_common::net::NetClient;
@@ -352,10 +339,8 @@ fn a_disconnect_frees_the_clients_own_elements() {
     assert_eq!(sc.ps.arrays.hud_archived.len(), 1, "C lost the round clock");
 }
 
-/// `_gameobjects::main` turns mp_carentan's two bombzones into objectives:
-/// `objective_add(0, "current", ...)` and `objective_add(1, ...)`, neither
-/// scoped to a team, so both reach a client of either side with its icon
-/// index and its origin (docs/research/cod11-gsc-object-model.md 23.3).
+/// `_gameobjects::main`'s `objective_add` names no team, so both reach either
+/// side (cod11-gsc-object-model.md 23.3).
 #[test]
 fn two_sd_clients_are_sent_both_bombzone_objectives() {
     let mut now = Instant::now();

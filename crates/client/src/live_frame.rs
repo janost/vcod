@@ -196,8 +196,7 @@ impl App {
             let w = s.entities.get(&num)?.get(p, EsField::Weapon);
             usize::try_from(w).ok()
         });
-        // UO's barrel icon turns with the ridden
-        // vehicle's `tag_turret` (uo cgame 0x30031e20).
+        // uo cgame 0x30031e20.
         let vehicle_turret_yaw = newest
             .filter(|s| s.ps.get(p, PsField::EFlags) & net::flags::EF_IN_VEHICLE_V22 != 0)
             .and_then(|s| {
@@ -348,9 +347,8 @@ impl App {
     }
 }
 
-/// The playerstate a view with no replay draws from, a follower's or a
-/// demo's: the pair at `render_time` through
-/// `play::view::interpolated_ps`, else the newest snapshot's.
+/// A follower's or a demo's playerstate (`play::view::interpolated_ps`), else the newest
+/// snapshot's.
 fn snapshot_view_ps(
     p: &net::protocol::Cod1Wire,
     net: &net::NetClient<net::UdpTransport>,
@@ -387,23 +385,18 @@ impl Viewer {
     fn of(net: &net::NetClient<net::UdpTransport>) -> Viewer {
         let p = net.protocol();
         let client_num = net.gamestate().map_or(-1, |g| g.client_num);
-        // While following, ps.clientNum is the followed
-        // client's (docs/research/cod11-events-and-fx.md,
-        // section 7); the camera sits inside that body, so
-        // skip it instead of ours.
+        // A follower's camera sits in the followed body (docs/research/cod11-events-and-fx.md,
+        // section 7): skip that one.
         let ps_client = net
             .snapshots()
             .newest()
             .map_or(-1, |s| s.ps.get(p, PsField::ClientNum));
-        // A demo draws its recorder as a followed
-        // player, off the snapshots
-        // (`CG_InterpolatePlayerState` under
+        // A demo draws its recorder as a followed player (`CG_InterpolatePlayerState` under
         // `cg.demoPlayback`).
         let demo = net.is_demo();
         let following = ps_client >= 0 && (ps_client != client_num || demo);
-        // Intermission (5) and dead (6, 7) take no view
-        // from the cmd (Q3 `PM_UpdateViewAngles`), so
-        // those draw the snapshot's view, as following does.
+        // Intermission (5) and dead (6, 7) take no view from the cmd (Q3 `PM_UpdateViewAngles`), so
+        // those draw the snapshot's.
         let pm_type = net
             .snapshots()
             .newest()
@@ -444,13 +437,11 @@ struct Posed {
     view_lean: f32,
     feet_z: Option<f32>,
     render_time: Option<i32>,
-    /// The intermission view's roll, the snapshots' `viewangles[2]`
-    /// (radians).
+    /// The snapshots' `viewangles[2]`, radians.
     intermission_roll: f32,
 }
 
-/// The App fields the live frame's steps use, borrowed apart from the
-/// mode and the renderer and named as App names them.
+/// The App fields the live frame's steps use, borrowed apart from the mode and the renderer.
 struct LiveCx<'a> {
     fs: &'a Pk3Fs,
     shell: &'a console::shell::Shell,
@@ -536,13 +527,10 @@ impl LiveCx<'_> {
             );
             let t0 = Instant::now();
             prof.next(frame_prof::Stage::Pose);
-            // Last frame's drawn bodies, for the gunner's
-            // trace down.
+            // Last frame's, for the gunner's trace down.
             let bodies = play::predict::solid_bodies(p, &b.entities, client_num as u32, drawn_pos);
             scene.swing_speed = self.shell.cvar_f32("bg_swingSpeed");
-            // The view a ridden UO gun turns with: ours
-            // off the cmd, a followed one's off the
-            // snapshots.
+            // Ours off the cmd, a followed one's off the snapshots.
             scene.view = Some(if snapshot_view {
                 let (va, vb) = (a.ps.viewangles(p), b.ps.viewangles(p));
                 std::array::from_fn(|i| camera::lerp_angle(va[i], vb[i], f))
@@ -551,11 +539,8 @@ impl LiveCx<'_> {
                 let (y, pt, r) = own_view(input.cmd_angles(), delta);
                 [-pt.to_degrees(), y.to_degrees(), r.to_degrees()]
             });
-            // The ridden body draws in a UO seat the view
-            // leaves (cgame 0x3003392b), and is posed
-            // undrawn otherwise. It is not in the snapshot,
-            // so it is built from the playerstate, as
-            // `cg.predictedPlayerEntity` is.
+            // In a UO seat the view leaves, the ridden body draws (cgame 0x3003392b). It is not in
+            // the snapshot, so it is built from the playerstate, as `cg.predictedPlayerEntity` is.
             let seat_body = b.ps.get(p, PsField::PmType) != 5
                 && play::seat::of_snapshot(p, b)
                     .is_some_and(|(seat, ..)| play::seat::own_body_drawn(seat, *seat_frac));
@@ -789,12 +774,8 @@ impl LiveCx<'_> {
             r.set_viewmodel(self.fs, &models);
             *self.viewmodel = models;
         }
-        // `CG_TransitionPlayerState` feeds a hit ahead of
-        // the snapshot's events and the view, mounted
-        // or not (hud doc "Damage direction"): off the
-        // prediction's newest playerstate, or a followed
-        // player's at `cg.snap`'s transition, stamped
-        // with `cg.snap`'s time either way.
+        // Ahead of the events and the view (`CG_TransitionPlayerState`), stamped with `cg.snap`'s
+        // time (hud doc "Damage direction").
         if let (Some(hud), Some(newest)) = (&mut self.hud, net.snapshots().newest()) {
             let own = pmove::predict::on_foot(pm_type) && predicted.is_some();
             let cg_snap = render_time
@@ -808,15 +789,11 @@ impl LiveCx<'_> {
                 cg_snap.server_time.raw(),
             );
         }
-        // Retail runs a snapshot's events in
-        // `CG_ProcessSnapshots`, ahead of the view
-        // (cgame 0x30033c14, 0x30033d9b): a quake or a
-        // landing moves the frame it arrives on.
+        // Before the view: a quake or a landing moves the frame it arrives on (cgame 0x30033c14,
+        // 0x30033d9b).
         prof.next(frame_prof::Stage::Events);
         let mut evs = Vec::new();
         if let Some(newest) = net.snapshots().newest() {
-            // Our own ring plays off the prediction, and
-            // the snapshot's copy of it is skipped.
             let own = ps_client == client_num && !demo;
             evs = play::events::frame_events(
                 predicted_events,
@@ -902,10 +879,8 @@ impl LiveCx<'_> {
         // Next frame's cmds carry this kick, as
         // `CL_FinishMove` reads last frame's syscall 0x56.
         input.kick = view.view_kick();
-        // `CG_CalcViewValues` draws the predicted
-        // `viewangles[2]`, the kick's roll included; its
-        // intermission arm the snapshot's, and returns before
-        // the seat and the gun (uo cgame 0x30041a75).
+        // The kick's roll is in the predicted `viewangles[2]`. The intermission arm takes the
+        // snapshot's and returns before the seat and the gun (uo cgame 0x30041a75).
         let intermission = pm_type == 5;
         let mut view_roll = intermission_roll;
         if !snapshot_view {
@@ -918,9 +893,8 @@ impl LiveCx<'_> {
             };
             (cam.yaw, cam.pitch, view_roll) = own_view(input.cmd_angles(), delta);
         }
-        // `CG_OffsetFirstPersonView` (cgame 0x30032b58)
-        // first adds the damage kick and the sight's
-        // bob; the intermission arm skips it.
+        // `CG_OffsetFirstPersonView` (cgame 0x30032b58) first adds the damage kick and the sight's
+        // bob.
         let mut damage_kick = [0.0; 3];
         if pm_type != 5
             && let (Some(hud), Some(s)) = (&mut self.hud, net.snapshots().newest())
@@ -937,9 +911,7 @@ impl LiveCx<'_> {
             cam.pitch -= kp.to_radians();
             cam.yaw += ky.to_radians();
             view_roll += kr.to_radians();
-            // Then the walk bob, whose amplitudes a 1.5
-            // server sets through the 140/204 mirror
-            // (cod15-movement.md 6).
+            // Then the walk bob, whose amplitudes a 1.5 server sets (cod15-movement.md 6).
             hud.bob = if pmove::MoveRules::for_protocol(p).v15() {
                 pmove::BobCvars::from_cvars(|c| join.cvars.get(c, net.configstrings(), self.shell))
             } else {
@@ -952,10 +924,8 @@ impl LiveCx<'_> {
             ];
             cam.pos += hud.eye_bob(p, ps, replay, render_time.unwrap_or(0), kicked);
         }
-        // Then the landing's dip (0x30032ca1), and it
-        // ends on `AddLeanToPosition` (cgame
-        // 0x30032dda): a lean moves the eye and rolls
-        // nothing.
+        // The landing's dip (0x30032ca1), then `AddLeanToPosition` (cgame 0x30032dda): a lean moves
+        // the eye and rolls nothing.
         if pm_type != 5
             && let Some(now) = render_time
         {
@@ -1019,9 +989,7 @@ impl LiveCx<'_> {
                 seat_turn.reset();
             }
             let origin = entity_pos.get(&num).copied().unwrap_or(cam.pos);
-            // The gunner's sway off a `thompson_MP` copy of
-            // the predicted playerstate, and its shake off
-            // `cg.snap`'s (coduo-vehicles.md 5).
+            // coduo-vehicles.md 5.
             let mut gunner = play::seat::GunnerEye::default();
             if seat.pos == 2
                 && let Some(now) = render_time
@@ -1077,12 +1045,8 @@ impl LiveCx<'_> {
         } else {
             seat_turn.reset();
         }
-        // On a mounted gun the view rides the gun's
-        // `tag_player` and barrel, not the cmd's angles
-        // (docs/research/cod11-turrets.md section 14).
-        // 1.5's and UO's (1.5 cgame 0x300348c0, uo
-        // 0x30041550) hold the view inside the gun's
-        // arcs; UO's sways the eye.
+        // On a mounted gun the view rides its `tag_player` and barrel, not the cmd's angles
+        // (cod11-turrets.md section 14; 1.5 cgame 0x300348c0, uo 0x30041550).
         if let Some(eye) = turret_eye
             .filter(|_| !intermission)
             .map(|e| e.kicked(damage_kick))
@@ -1123,9 +1087,8 @@ impl LiveCx<'_> {
             cam.yaw += sy.to_radians();
             view_roll += sr.to_radians();
         }
-        // The shellshock off `cg.snap`'s playerstate
-        // (cgame 0x3002f7d0, 0x3002e900); its kick
-        // turns the view after the quake (0x30033dbd).
+        // The shellshock off `cg.snap`'s playerstate (cgame 0x3002f7d0, 0x3002e900); its kick turns
+        // the view after the quake (0x30033dbd).
         let shock = match render_time {
             Some(now) => {
                 if let Some(args) = view.shock_command.take() {
@@ -1232,9 +1195,8 @@ impl LiveCx<'_> {
             skip_num,
             ..
         } = viewer;
-        // `0x300371f0` poses the view weapon off the
-        // finished view, the gun's aim stepped once for
-        // it and the scope (combat doc 17.4).
+        // `0x300371f0` poses the view weapon off the finished view; the gun's aim steps once for it
+        // and the scope (combat doc 17.4).
         let local_player = ps_client == client_num && pmove::predict::on_foot(pm_type);
         if let Some(hud) = &mut self.hud {
             hud.set_shock_left(shock.left_ms);
@@ -1310,11 +1272,8 @@ impl LiveCx<'_> {
             muzzles.insert(u32::MAX, (muzzle_pos, muzzle_dir));
             muzzle_poses.insert(u32::MAX, muzzle_pose);
         }
-        // Bullet hits carry the shooter's number in
-        // `other_entity_num`, and the body the camera rides
-        // (ours, or the followed player's) is excluded from
-        // the muzzle map, so key the view muzzle under it too
-        // for the whizby; its tracer is `view_body`'s call.
+        // Bullet hits name the shooter in `other_entity_num`, and the ridden body is not in the
+        // muzzle map: it needs a muzzle too, for the whizby.
         if let Ok(num) = u32::try_from(skip_num) {
             muzzles.insert(num, (muzzle_pos, muzzle_dir));
             muzzle_poses.insert(num, muzzle_pose);
@@ -1329,9 +1288,8 @@ impl LiveCx<'_> {
             }
         }
 
-        // Step before this frame's events spawn, or the
-        // [now-dt, now] integration would move particles born
-        // at `now` (a tracer would start ahead of its muzzle).
+        // Step before this frame's events spawn, or their particles would move at once and a tracer
+        // start ahead of its muzzle.
         let fx_t0 = Instant::now();
         prof.next(frame_prof::Stage::FxStep);
         self.fx.set_view(cam.pos);
@@ -1343,9 +1301,7 @@ impl LiveCx<'_> {
             })
             .collect();
         self.fx.set_bolts(&bolts);
-        // The `playFxOnTag` tags a live effect rides,
-        // posed as drawn (CoDMP.exe 0x49e8d0, a bolt
-        // posed once a frame).
+        // The `playFxOnTag` tags a live effect rides, as drawn (CoDMP.exe 0x49e8d0).
         let tag_poses = self
             .fx
             .tag_bolts()
@@ -1361,9 +1317,8 @@ impl LiveCx<'_> {
         let chained = self.fx.spawn_chained(self.fs, time);
         // Placed by the wall-clock step (the brass).
         frame_digest::clocked(|| self.audio.play_fx(self.fs, chained));
-        // UO's wheel dust (uo cgame 0x30020540): the
-        // world under each wheel, mask 0x211, then
-        // every other vehicle's collmap where drawn.
+        // UO's wheel dust (uo cgame 0x30020540): the world under each wheel, then every other
+        // vehicle's collmap where drawn.
         fx::vehicle_trails::place_collmaps(world, vehicle_wheels);
         let trails = vehicle_trails.frame(
             self.shell.cvar_f32("cg_vehicletrails") as i32 != 0,
@@ -1396,7 +1351,6 @@ impl LiveCx<'_> {
         (local_player, fov, cam_forward, cam_right, cam_up, fx_t0)
     }
 
-    /// The tracers' rules, then each event: its round, the HUD's share, the stance and the weapon, its sound and effects.
     #[expect(clippy::too_many_arguments)]
     fn events(
         &mut self,
@@ -1458,16 +1412,13 @@ impl LiveCx<'_> {
                 view_flash: vm.is_some().then_some(weapons.as_slice()),
                 view_body: fx::registry::view_body(newest.ps.get(p, PsField::PmFlags), ps_client),
             };
-            // A client-traced round's hit joins the
-            // queue after its fire event, with the
-            // tracer's tag as its shooter's muzzle.
+            // A client-traced round's hit joins the queue after its fire event, with the tracer's
+            // tag as its muzzle.
             let mut evs: std::collections::VecDeque<_> =
                 evs.into_iter().map(|e| (e, None)).collect();
             let bodies =
                 play::predict::solid_bodies(p, &newest.entities, client_num as u32, entity_pos);
-            // Brush models and vehicles' collmaps where
-            // the newest snapshot has them, as the
-            // cgame's entity clip meets them.
+            // Where the newest snapshot has them, as the cgame's entity clip meets them.
             let movers = pmove::movers::SnapshotMovers::from_entities(p, &newest.entities);
             movers.place(world, newest.server_time.raw());
             let round_trace = |s: Vec3, e: Vec3, skip: u32| {
@@ -1607,11 +1558,8 @@ impl LiveCx<'_> {
                             bolt,
                             brass,
                         } => {
-                            // `cullrange` from the origin the
-                            // cgame hands syscall 0xe5: the
-                            // view weapon's last `tag_brass`
-                            // for a case, the shooter's
-                            // `lerpOrigin` for a flash.
+                            // `cullrange` counts from the case's last `tag_brass` or the shooter's
+                            // `lerpOrigin` (syscall 0xe5).
                             let cull_from = if brass {
                                 Some(self.fx.view_brass())
                             } else {
@@ -1629,9 +1577,7 @@ impl LiveCx<'_> {
                             tag,
                             slot,
                         } => {
-                            // The playerState ring's
-                            // events are the view
-                            // body's, posed undrawn.
+                            // The playerstate ring's events are the view body's, posed undrawn.
                             let entity = match entity {
                                 u32::MAX => ps_client as u32,
                                 n => n,
@@ -1698,9 +1644,8 @@ impl LiveCx<'_> {
     ) {
         let Tick { dt, time, .. } = *tick;
         let Viewer { p, .. } = viewer;
-        // A UO effect's `CameraShake` feeds the same
-        // shake core as an earthquake (uo cgame
-        // vmMain 16, 0x3002b0e0).
+        // A UO effect's `CameraShake` shakes as an earthquake does (uo cgame vmMain 16,
+        // 0x3002b0e0).
         for sh in self.fx.take_shakes() {
             if let Some(now) = render_time {
                 view.start_quake(
@@ -1717,11 +1662,8 @@ impl LiveCx<'_> {
         }
 
         prof.next(frame_prof::Stage::Sound);
-        // `es.loopSound` (docs/research/cod11-sound-system.md,
-        // section 9) and each missile's `projectileSound`
-        // (section 8), reconciled once per snapshot. An entity
-        // that left the snapshot is absent from the map, which
-        // is what stops its loop.
+        // Reconciled once a snapshot; an entity that left it is absent, which stops its loop
+        // (cod11-sound-system.md, sections 8 and 9).
         if let Some(newest) = newest
             && *last_loop_snap != Some(newest.message_num)
         {
@@ -1831,10 +1773,8 @@ impl LiveCx<'_> {
             ps_client,
             ..
         } = viewer;
-        // `cg.snap`'s own player and solid bodies, the
-        // older of the drawn pair (coduo-diff.md 19):
-        // the chunks clip them and the report tests
-        // the player.
+        // `cg.snap`'s player and solid bodies (coduo-diff.md 19): the chunks clip them and the
+        // report tests the player.
         let (victim, bodies) = if p.is_uo() {
             let snap = render_time
                 .and_then(|t| net.snapshots().two_for_time(t))
@@ -1918,9 +1858,8 @@ impl LiveCx<'_> {
             fdc = report.fdc;
         }
         let mut fx_quads = self.fx.build_quads(cam.pos, cam_right, cam_up, time);
-        // The cgame halves the flame's colour under `r_fullscreen` and
-        // `r_overbrightbits`; vcod has no `r_overbrightbits`, its
-        // renderer taking retail's default 1 (coduo-diff.md 19.3.5).
+        // The cgame halves the flame's colour under `r_fullscreen` and `r_overbrightbits`, which
+        // vcod's renderer takes at retail's default 1 (coduo-diff.md 19.3.5).
         let view = fx::flame::SpriteView {
             eye: cam.pos,
             forward: cam_forward,

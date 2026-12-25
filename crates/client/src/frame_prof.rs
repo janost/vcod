@@ -1,18 +1,10 @@
-//! `VCOD_FRAME_PROFILE=<path>`: CPU milliseconds per frame by stage and GPU
-//! milliseconds per pass group, for `tools/cod4_perf.sh`. Off, every call is
-//! one atomic load.
+//! `VCOD_FRAME_PROFILE=<path>`: CPU ms per frame by stage and GPU ms per pass group, for
+//! `tools/cod4_perf.py`. Stages are exclusive spans. Off, every call is one atomic load.
 //!
-//! The file opens with `# stages <names>`, `# counts <names>`, `# gpu
-//! <names>` and `# epoch <unix secs>` (frame 0's start), then a line per
-//! drawn frame, `f <frame> <wall ms> <stage ms...> <count...>` (a `# size`
-//! line before the first and at a resize), and a line per frame whose
-//! timestamps came back, `g <frame> <pass ms...>` (read a few frames late),
-//! and where the adapter counts them a `p <frame> <fragments...>` line of
-//! the main pass's fragment shader invocations by draw kind ([`FragStats`],
-//! `# frags <names>`), and a `q <frame> <ms...>` line of the finer GPU
-//! groups inside and between the passes ([`GpuGroups`], `# groups
-//! <names>`). Stages are exclusive spans: a frame's time
-//! outside every span is `wall - sum`. `tools/cod4_perf.py` summarizes.
+//! Lines: `f <frame> <wall ms> <stage ms...> <count...>`, and a few frames late `g <frame> <pass
+//! ms...>`, `p <frame> <fragments...>` ([`FragStats`]) and `q <frame> <ms...>` ([`GpuGroups`]). `#
+//! stages`, `# counts`, `# gpu`, `# frags` and `# groups` name the columns; `# epoch` is frame 0's
+//! start in unix seconds.
 
 use std::io::Write;
 use std::sync::Mutex;
@@ -58,10 +50,8 @@ pub enum Stage {
     Build,
     /// The surface texture acquired (blocks on the swap chain).
     Acquire,
-    /// Command encoding.
     Encode,
-    /// `CommandEncoder::finish`: wgpu validates, tracks and records into
-    /// the driver every command encoding queued (wgpu 30 defers it).
+    /// `CommandEncoder::finish`: wgpu 30 validates, tracks and records into the driver only here.
     Finish,
     /// Queue submit and present.
     Submit,
@@ -80,40 +70,32 @@ pub enum Count {
     Draws,
     /// Dynamic model instances handed to the renderer.
     Models,
-    /// Live particles.
     Particles,
     /// World triangles gathered by the cull.
     Tris,
-    /// Visible soups.
     Soups,
-    /// Entity surface draws issued, a run of one instance's surfaces on
-    /// one skin counted once.
+    /// A run of one instance's surfaces on one skin counts once.
     EntDraws,
     /// Depth prepass draws (`r_vc_depthprepass`), world and entity.
     Prepass,
-    /// CoD2 shadow cookie draws: casters into the atlas and receivers
-    /// into the dynamic shadow.
+    /// Casters into the atlas and receivers into the dynamic shadow.
     CookieDraws,
-    /// 1 on a frame whose entities stayed out of the depth prepass
-    /// because a feathered effect draws (cod4-client-perf.md 19). Since
-    /// section 20 a CoD4 feather keeps them in, so only CoD2 counts it.
+    /// 1 when entities stayed out of the CoD2 depth prepass because a feathered effect draws.
     Feathered,
     /// Pipelines set in the depth prepass and the main scene pass.
     Pipelines,
     /// Bind groups set in the depth prepass and the main scene pass.
     BindGroups,
-    /// `multi_draw_indexed_indirect` calls in the depth prepass and the
-    /// main scene pass: the lit world's and the entities' runs.
+    /// `multi_draw_indexed_indirect` calls in the depth prepass and the main scene pass.
     MultiDraws,
-    /// Draw calls in the depth prepass and the main scene pass, each draw
-    /// of a multi-draw counted (cod4-client-perf.md 38).
+    /// In the depth prepass and the main scene pass, each draw of a multi-draw counted
+    /// (cod4-client-perf.md 38).
     Calls,
     /// Draw calls in CoD4's sun and spot shadow passes.
     ShadowDraws,
     /// The HUD's draw calls (its texture runs).
     HudDraws,
-    /// Entity draw calls in the depth prepass and the main scene pass,
-    /// the viewmodel's left out.
+    /// In the depth prepass and the main scene pass, without the viewmodel's.
     EntCalls,
     /// Draws skipped because the frame's indirect args or entity records
     /// were past their reserve.
@@ -141,10 +123,9 @@ const COUNT_NAMES: [&str; COUNTS] = [
     "skippeddraws",
 ];
 
-/// The GPU pass groups the renderer stamps, in file order.
-/// `opaque` through `post` were one `scene` group: the main pass up to the
-/// split, the split's work (shadow mask, SSAO, depth and scene copies), the
-/// main pass after it (blends, effects), then the post passes and the HUD.
+/// The GPU pass groups the renderer stamps, in file order: the main pass up to the split, the
+/// split's work (shadow mask, SSAO, copies), the main pass after it, then the post passes and the
+/// HUD.
 pub const GPU_NAMES: [&str; 8] = [
     "vcshadow",
     "cookies",
@@ -249,7 +230,7 @@ impl Drop for Span {
 }
 
 impl State {
-    /// Charges the running stage up to now and runs `stage` from here.
+    /// Charges the running stage up to now.
     fn switch(&mut self, stage: Option<usize>) {
         let now = Instant::now();
         if let Some((i, t)) = self.running {
@@ -320,8 +301,7 @@ pub fn gpu(frame: u64, ms: &[f32]) {
     }
 }
 
-/// Notes a console line run at this frame (`--exec-after`) as `# exec
-/// <frame> <line>`, so `cod4_perf.py --sweep` can cut the frames into
+/// `--exec-after`'s `# exec <frame> <line>`, by which `cod4_perf.py --sweep` cuts the frames into
 /// passes.
 pub fn exec(line: &str) {
     if let Some(s) = STATE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
@@ -336,8 +316,8 @@ pub fn flush() {
     }
 }
 
-/// The renderer's per-frame GPU stamps: a ring of query sets so a frame's
-/// readback never waits on the GPU. Stamp `i` sits after pass group `i - 1`.
+/// A ring of query sets, so that a frame's readback never waits on the GPU. Stamp `i` sits after
+/// pass group `i - 1`.
 pub struct GpuStamps {
     ring: Vec<Slot>,
     next: usize,
@@ -354,8 +334,7 @@ struct Slot {
 const STAMPS: u32 = GPU_NAMES.len() as u32 + 1;
 
 impl GpuStamps {
-    /// Needs `TIMESTAMP_QUERY_INSIDE_ENCODERS`; `None` without it or with
-    /// the profile off.
+    /// `None` without `TIMESTAMP_QUERY_INSIDE_ENCODERS` or with the profile off.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<GpuStamps> {
         let need =
             wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
@@ -432,8 +411,7 @@ impl GpuStamps {
     }
 }
 
-/// The device features the GPU stamps need beyond the renderer's own:
-/// none with the profile off, so a normal run asks for nothing new.
+/// None with the profile off, so a normal run asks for nothing new.
 pub fn extra_features() -> wgpu::Features {
     if on() {
         wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS
@@ -442,8 +420,7 @@ pub fn extra_features() -> wgpu::Features {
     }
 }
 
-/// Notes the frame's size and MSAA samples as a `# size WxH samples N`
-/// line when either changes (a resize, a `vid_restart`).
+/// `# size WxH samples N`, when either changes.
 pub fn size(w: u32, h: u32, samples: u32) {
     if !on() {
         return;
@@ -480,11 +457,8 @@ pub const FRAG_NAMES: [&str; 8] = [
     "world", "ents", "gun", "marks", "fx", "fxsoft", "dlight", "props",
 ];
 
-/// `VCOD_FRAG_STATS` set, or the profile on: the renderer counts the
-/// fragment shader invocations of the main pass by [`Frag`] (a pipeline
-/// statistics query per run of one kind), a pixel's worth of overdraw per
-/// fragment whatever the MSAA. The profile gets a `p <frame> <count...>`
-/// line per frame read back ([`FRAG_NAMES`] order).
+/// `VCOD_FRAG_STATS` set, or the profile on: the main pass's fragment shader invocations are
+/// counted by [`Frag`], a pixel's worth of overdraw per fragment whatever the MSAA.
 pub fn frag_stats_on() -> bool {
     static ENV: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     on() || *ENV.get_or_init(|| std::env::var_os("VCOD_FRAG_STATS").is_some())
@@ -509,8 +483,7 @@ struct FragSlot {
     kinds: Vec<Frag>,
 }
 
-/// The main pass's fragment counts by [`Frag`], read back a few frames
-/// late through a ring of query sets as [`GpuStamps`] are.
+/// Read back a few frames late through a ring of query sets, as [`GpuStamps`] are.
 pub struct FragStats {
     ring: Vec<FragSlot>,
     next: usize,
@@ -578,8 +551,7 @@ impl FragStats {
         self.open != kind && self.slot.is_some()
     }
 
-    /// The draws from here on are `kind`'s (`None`: uncounted). Call with
-    /// `None` before the pass ends.
+    /// `None`: uncounted. Call with `None` before the pass ends.
     pub fn switch(&mut self, pass: &mut wgpu::RenderPass, kind: Option<Frag>) {
         if self.open == kind {
             return;
@@ -641,16 +613,13 @@ impl FragStats {
     }
 }
 
-/// What a stretch of GPU work between two [`GpuGroups`] stamps was: the
-/// main pass's draws by kind (world surfaces, the static models' lit
-/// sets, entity surfaces, the view weapon, ...), and the passes between
-/// and after it, each on its own.
+/// What a stretch of GPU work between two [`GpuGroups`] stamps was: the main pass's draws by kind,
+/// and each pass between and after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     /// The depth prepass (`r_vc_depthprepass`).
     Prepass,
-    /// CoD2's shadow cookie receivers drawn over the world's prepass
-    /// (`Renderer::encode_cookie_receivers`).
+    /// CoD2's shadow cookie receivers drawn over the world's prepass.
     Receivers,
     /// The main pass's clear and the sky.
     Sky,
@@ -728,14 +697,9 @@ struct GroupSlot {
     kinds: Vec<Option<Group>>,
 }
 
-/// GPU ms per [`Group`]: a timestamp wherever the work changes group,
-/// in the encoder between passes and inside the main pass (needs
-/// `TIMESTAMP_QUERY_INSIDE_PASSES`), the span to the next stamp charged
-/// to the group it opened. Vulkan writes them at the bottom of the pipe,
-/// so a group's time is when its last work finished past the last
-/// group's: overlapping draws land in the later one. On with the profile
-/// where the adapter has the features, unless `VCOD_GPU_GROUPS=0`; read
-/// back a few frames late through a ring as [`GpuStamps`] are.
+/// GPU ms per [`Group`]: a timestamp wherever the work changes group, in and between the passes.
+/// Vulkan writes them at the bottom of the pipe, so overlapping draws land in the later group. Read
+/// back late, as [`GpuStamps`] are.
 pub struct GpuGroups {
     ring: Vec<GroupSlot>,
     next: usize,
@@ -756,8 +720,7 @@ pub fn group_features() -> wgpu::Features {
 }
 
 impl GpuGroups {
-    /// `None` with the profile off, `VCOD_GPU_GROUPS=0` or without the
-    /// features.
+    /// `None` with the profile off, `VCOD_GPU_GROUPS=0` or without `TIMESTAMP_QUERY_INSIDE_PASSES`.
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<GpuGroups> {
         let need = group_features();
         if need.is_empty() || !device.features().contains(need) {
@@ -803,8 +766,8 @@ impl GpuGroups {
         self.open = None;
     }
 
-    /// The next stamp's index when `group` changes what is open; the
-    /// last stamp is kept for the closing `None`.
+    /// `None` when `group` changes nothing that is open; the last stamp is kept for the closing
+    /// `None`.
     fn take(&mut self, group: Option<Group>) -> Option<(usize, u32)> {
         if self.open == group {
             return None;

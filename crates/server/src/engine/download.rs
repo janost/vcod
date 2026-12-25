@@ -1,11 +1,9 @@
 //! Serving a file to a client, as the three games' `SV_WriteDownloadToClient`
 //! do alike (cod_lnxded 0x8086290, cod2_lnxded 0x808fdc2, cod4_lnxded
-//! 0x816f774): 0x800-byte blocks into an 8-block window resent after
-//! 1000 ms without an ack, the `nextdl` and `retransdl` handlers, and the
-//! `wwwdl` ladder after a www redirect (`SV_WWWDownload`, UO 0x808c298,
-//! CoD2 0x808f97c, CoD4 0x8170ffa). What each game writes on its first
-//! call for a name (refusals, redirect, their order) stays with the game:
-//! `crate::download` (CoD1), `cod2/house.rs`, `cod4/download.rs`.
+//! 0x816f774): 0x800-byte blocks in an 8-block window resent after 1000 ms
+//! without an ack, `nextdl`, `retransdl`, and `wwwdl` after a redirect
+//! (`SV_WWWDownload`, UO 0x808c298, CoD2 0x808f97c, CoD4 0x8170ffa). A game's
+//! first write for a name (refusals, redirect, their order) is its own.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::marker::PhantomData;
@@ -46,9 +44,8 @@ trait Source: Read + Seek + Send {}
 impl<T: Read + Seek + Send> Source for T {}
 
 /// A file a transfer serves: its length and the open handle each 0x800-byte
-/// block is read from as it goes out, so a transfer holds one handle and
-/// never the file's bytes. Block `i` is bytes `i * 0x800 ..`, and the block
-/// past the last byte is the empty one that ends a transfer.
+/// block is read from as it goes out. The block past the last byte is the empty
+/// one that ends a transfer.
 pub struct DownloadFile {
     src: Box<dyn Source>,
     len: u64,
@@ -378,10 +375,9 @@ impl<G: DownloadWire> Download<G> {
         }
     }
 
-    /// The refusals both games test on a first write, in this order:
-    /// `sv_allowDownload` off (`_PURE` with `sv_pure`), a stock iwd
-    /// (`FS_iwIwd(name, "main")`), a file that does not open or is empty.
-    /// The file, or `None` with the refusal written and the name cleared.
+    /// The refusals both games test on a first write, in this order: `sv_allowDownload` off
+    /// (`_PURE` with `sv_pure`), a stock iwd, a file that does not open or is empty. `None`
+    /// with the refusal written and the name cleared.
     pub(crate) fn open_checked(
         &mut self,
         w: &mut MsgWriter,
@@ -522,8 +518,6 @@ mod tests {
         assert_eq!(blocks(w)[0].0, 0, "retransdl rewinds to the due block");
     }
 
-    /// A window sent just before the server clock wraps goes again a
-    /// second later, past the wrap.
     #[test]
     fn the_resend_clock_wraps() {
         let huff = Huffman::new();

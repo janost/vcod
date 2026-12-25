@@ -23,15 +23,9 @@ fn unit(v: Vec3) -> Option<Vec3> {
     (len != 0.0).then(|| v * (1.0 / len))
 }
 
-/// `playFx(fx, origin[, forward[, up]])` (`Scr_PlayFX` 0x81150a4): a
-/// `G_TempEntity` at `origin` raising `EV_PLAY_FX` (194) with the id's low
-/// byte in `eventParm` and the effect's angles in `apos.trBase`: (-90, 0,
-/// 0), straight up, without a forward; `vectoangles(forward)` with one;
-/// `AxisToAngles` of forward, `up x forward` and up with both, the up made
-/// square to the forward when the two are less than 0.9999 apart
-/// (0x3f7fbe77) and refused when within 0.001 (0x3a83126f) of parallel.
-/// VERIFIED. The event goes out in vcod's 1.1 numbering and the angles in
-/// the temp entity's `origin2` ([`TempEntity::origin2`]).
+/// `playFx(fx, origin[, forward[, up]])` (`Scr_PlayFX` 0x81150a4). Without a forward the angles are
+/// (-90, 0, 0), straight up. The event goes out in vcod's 1.1 numbering, the angles in
+/// [`TempEntity::origin2`].
 pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "Incorrect number of parameters";
     if !(2..=4).contains(&args.len()) {
@@ -88,12 +82,8 @@ pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) ->
     Ok(Value::Undefined)
 }
 
-/// `AxisToAngles` (0x80a9558): pitch and yaw are `vectoangles` of the
-/// forward; the left vector turned by minus the yaw about z and minus the
-/// pitch about y gives the roll: its pitch (`-atan2(z, |xy|)` in degrees,
-/// the -180.0 at 0x814d0a0) negated, or pushed past 180 when the turned
-/// left's y is negative (the 180.0 and -180.0 at 0x814d210). VERIFIED for the
-/// steps; the sines in double stored as floats.
+/// `AxisToAngles` (0x80a9558): sines in double stored as floats, and the roll pushed past 180 when
+/// the turned left's y is negative.
 fn axis_to_angles(axis: [Vec3; 3]) -> [f32; 3] {
     let [pitch, yaw, _] = vectoangles(axis[0].to_array());
     let sin_cos = |deg: f32| {
@@ -122,14 +112,9 @@ fn axis_to_angles(axis: [Vec3; 3]) -> [f32; 3] {
     [pitch, yaw, roll]
 }
 
-/// `playLoopedFx(fx, delay, origin[, cull[, forward[, up]]])`
-/// (`Scr_PlayLoopedFX` 0x8115466): CoD1's `ET_FX` entity (`eType` 8,
-/// `svFlags` 8) with an optional up vector, whose `DirToByte` goes in
-/// `eventParm`; the effect id's low byte in `scale`, the forward in
-/// `origin2`, the cull in `angles2[0]` and the delay in `angles2[1]` as
-/// `floor(delay * 1000 + 0.5)` ms (0x81185e6, the 1000.0 at 0x815c9e0 and
-/// the 0.5 at 0x815e188), which must come to at least 1. A zero forward
-/// or up is an error. VERIFIED.
+/// `playLoopedFx(fx, delay, origin[, cull[, forward[, up]]])` (`Scr_PlayLoopedFX` 0x8115466):
+/// CoD1's `ET_FX` entity plus an up vector. The delay is `floor(delay * 1000 + 0.5)` ms (0x81185e6)
+/// and must come to at least 1.
 pub fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     const USAGE: &str = "USAGE: playLoopedFx <effect id from loadFx> <repeat delay> <vector position of effect> <optional cull distance (0 = never cull)> <optional forward vector> <optional up vector>";
     if !(3..=6).contains(&args.len()) {
@@ -179,7 +164,6 @@ pub fn play_looped_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Val
 mod tests {
     use super::*;
 
-    /// `AxisToAngles` undoes `AnglesToAxis`, roll included.
     #[test]
     fn axis_to_angles_reads_back_a_turned_axis() {
         for angles in [[10.0, 90.0, 30.0], [-20.0, 200.0, -45.0], [0.0, 0.0, 0.0]] {
@@ -192,11 +176,6 @@ mod tests {
         }
     }
 
-    /// CoD2's `playFx` raises `EV_PLAY_FX` with the id in `eventParm` and
-    /// angles in `apos.trBase` on CoD2's wire: straight up without a
-    /// forward, the forward's angles with one, a rolled axis with an up.
-    /// A zero forward, an up along the forward and a fifth argument are
-    /// errors.
     #[test]
     fn playfx_puts_its_angles_in_apos() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -233,9 +212,6 @@ mod tests {
         assert!((rolled[2] - 45.0).abs() < 1e-3, "{rolled:?}");
     }
 
-    /// CoD2's `playLoopedFx` takes a sixth argument, the up, whose
-    /// `DirToByte` goes in `eventParm`; a delay under half a ms is an
-    /// error, and the delay rounds to whole ms.
     #[test]
     fn playloopedfx_carries_the_up_in_eventparm() {
         let (mut vm, mut host) = crate::game::testing::fixture();

@@ -6,10 +6,9 @@ use super::*;
 /// The `script_struct` pair CoD2's engine binds (cod2_lnxded 0x811041e).
 const COD2_STRUCT: &str = "codescripts/struct";
 
-/// Reads `.gsc` off the asset source as raw files. `Loader` hands `read`
-/// a canonical path (lowercase, forward slashes, no extension; see
-/// `vcod_gsc::canonical`); the pak stores e.g. `maps/MP/_load.gsc`, and
-/// the source's lookup is case-blind, so appending `.gsc` is the only work.
+/// Reads `.gsc` off the asset source. `Loader` hands `read` a canonical path
+/// (`vcod_gsc::canonical`) and the source's lookup is case-blind, so appending `.gsc` is the only
+/// work.
 pub(crate) struct PakScripts {
     fs: Rc<dyn AssetSource>,
     /// One canonical path answered from memory instead of the paks, for a
@@ -36,10 +35,8 @@ impl ScriptSource for PakScripts {
     }
 }
 
-/// What `savePersist` preserves across a level boundary
-/// (docs/research/cod11-map-cycle.md section 1): the `game[]` table and one
-/// `pers[]` per client slot. Both empty on a first load and on a boundary
-/// the outgoing level did not ask to persist.
+/// What `savePersist` keeps over a level boundary: `game[]` and one `pers[]` per client slot
+/// (map-cycle doc 1).
 #[derive(Default)]
 pub struct Carry {
     pub game: Option<vcod_gsc::GameCarry>,
@@ -62,15 +59,11 @@ pub struct Carry {
     /// The last level's gametype closure, compiled, which a load of any
     /// map under the same gametype reuses while its files read the same.
     pub gametype: Option<Rc<GametypeScripts>>,
-    /// `G_InitGame`'s `Rand_Init` seed for the script's draws, a new one
-    /// every level, restarts included (map-cycle doc 4.8); `None` (a test
-    /// building a runtime by hand) takes [`crate::game::host::RNG_SEED`].
-    /// CoD2's `srand` takes it as well.
+    /// `G_InitGame`'s `Rand_Init` seed, a new one every level, restarts included (map-cycle doc
+    /// 4.8); `None` takes [`crate::game::host::RNG_SEED`]. CoD2's `srand` takes it as well.
     pub seed: Option<u64>,
-    /// The engine's `rand()` for a CoD1 level and `G_InitGame`'s
-    /// `srand(randomSeed)` seed: the host draws on it once reseeded
-    /// (map-cycle doc 4.8.1). `None` keeps a host-local xorshift from
-    /// `seed`.
+    /// The engine's `rand()` for a CoD1 level and `G_InitGame`'s `srand(randomSeed)` seed
+    /// (map-cycle doc 4.8.1). `None` keeps a host-local xorshift from `seed`.
     pub rand: Option<(crate::engine::core::LibcRand, u64)>,
     /// A test's replay of another server's spawn picks
     /// ([`crate::game::host::SpawnPins`]), handed to every level.
@@ -99,11 +92,8 @@ pub struct CompiledScripts {
     pub(super) gametype: Rc<GametypeScripts>,
 }
 
-/// The gametype's closure, compiled first on every load and the same
-/// whatever the map: a map change resumes the compile from here instead
-/// of starting over, once every file it read still reads the same
-/// (`LoaderState::current`). Retail compiles every load; the resumed
-/// compile is the one a fresh compile would have reached.
+/// The gametype's closure, compiled first on every load. A map change resumes the compile from here
+/// while every file it read still reads the same (`LoaderState::current`).
 pub struct GametypeScripts {
     gametype_entry: String,
     /// The builtin set the compile resolved calls against, one per game
@@ -189,11 +179,9 @@ impl LevelMap {
 }
 
 impl ScriptRuntime {
-    /// Loads the gametype and map script closures, spawns the map's entities
-    /// and runs the bootstrap. `map` and `gametype` are bare names, e.g.
-    /// "mp_pavlov" and "dm". `configstrings` and `cvars` seed the host;
-    /// `world`, once the caller has one, lets `bulletTrace` trace against the
-    /// real map geometry, and `weapons` is what the weapon builtins read.
+    /// Loads the gametype and map closures, spawns the map's entities and runs the bootstrap. `map`
+    /// and `gametype` are bare names, e.g. "mp_pavlov" and "dm". `world` lets `bulletTrace` trace
+    /// the real map.
     pub fn load(
         fs: Rc<Pk3Fs>,
         map: &str,
@@ -219,10 +207,8 @@ impl ScriptRuntime {
         )
     }
 
-    /// `load` with the script source supplied. `fs` still resolves the map's
-    /// BSP, so `source` only decides where `.gsc` text comes from: a test
-    /// overlays one file on the paks and gets the real bootstrap rather than
-    /// a hand-written copy of it that a change here would not reach.
+    /// `load` with the script source supplied. `fs` still resolves the map's BSP, so a test can
+    /// overlay one file on the paks and run the real bootstrap.
     pub fn load_from(
         source: Box<dyn ScriptSource>,
         fs: Rc<Pk3Fs>,
@@ -251,10 +237,8 @@ impl ScriptRuntime {
         )
     }
 
-    /// A CoD2 level: `world` is the map's `.d3dbsp` as a [`MapWorld`]
-    /// (`vcod_cod2::world`), whose entity string the spawn pass reads, and
-    /// the scripts compile under `Dialect::Cod2` against CoD2's builtin
-    /// tables, on the host's CoD2 profile (`crate::game::profile::COD2`).
+    /// A CoD2 level: `world` is the map's `.d3dbsp`, whose entity string the spawn pass reads. The
+    /// scripts compile under `Dialect::Cod2` on `crate::game::profile::COD2`.
     pub fn load_cod2(
         source: Box<dyn ScriptSource>,
         fs: Rc<Pk3Fs>,
@@ -306,10 +290,8 @@ impl ScriptRuntime {
         )
     }
 
-    /// [`ScriptRuntime::load_cod2_in`] with what the last level handed on
-    /// (`take_carry`): `game[]` and `pers[]` under `savePersist`, the
-    /// compiled closures on a restart of the same map. Its map and area
-    /// tree are rebuilt off `world`.
+    /// [`ScriptRuntime::load_cod2_in`] with the last level's `take_carry`: `game[]` and `pers[]`
+    /// under `savePersist`, the closures on a restart of the same map.
     pub fn load_cod2_carry(
         source: Box<dyn ScriptSource>,
         fs: Rc<Pk3Fs>,
@@ -415,10 +397,7 @@ impl ScriptRuntime {
                         && std::ptr::eq(g.set, set)
                         && g.loader.current(source.as_ref())
                 });
-                // One `Loader`, not two: its `loaded` set dedupes the files
-                // both closures share, and `Vm::install` rejects a duplicate
-                // `FuncRef`, so a second `Loader` would fail on the first
-                // shared file.
+                // One `Loader` for both closures: `Vm::install` rejects a file a second time.
                 let (mut vm, mut loader, gametype) = match resumed {
                     Some(g) => {
                         let mut loader = Loader::resume(source, dialect, g.loader.clone());
@@ -455,9 +434,8 @@ impl ScriptRuntime {
                         .load(&mut vm, COD2_STRUCT)
                         .map_err(|e| anyhow::anyhow!("loading {COD2_STRUCT}: {e:?}"))?;
                 }
-                // Retail's compiler refuses a call outside its version's
-                // tables: a script compile error, which drops the level
-                // (`builtins::set`).
+                // Retail's compiler refuses a call outside its version's tables, which drops the
+                // level (`builtins::set`).
                 let unknown = set.unknown_calls(&vm);
                 if !unknown.is_empty() {
                     anyhow::bail!(
@@ -465,9 +443,8 @@ impl ScriptRuntime {
                         unknown.join(", ")
                     );
                 }
-                // A name retail lists that vcod does not answer yet must not
-                // stop the map serving: a thread that reaches one dies, the
-                // rest of the script runs. List them once here.
+                // A name retail lists that vcod does not answer kills only the thread that reaches
+                // it, so list them once here.
                 let missing = set.unimplemented_calls(&vm);
                 if !missing.is_empty() {
                     log::info!(
@@ -489,8 +466,7 @@ impl ScriptRuntime {
         };
         drop(compile);
         vm.apply_profile(&profile.vm);
-        // `game[]` before anything runs: the gametype's `main` reads it in
-        // its first statements (map-cycle doc, section 1). After the
+        // The gametype's `main` reads `game[]` in its first statements (map-cycle doc 1). After the
         // compile, so a cached closure and a fresh one intern alike.
         if let Some(game) = carry.game.as_ref() {
             vm.install_game(game);
@@ -503,9 +479,8 @@ impl ScriptRuntime {
         if profile.vm.frame_waits {
             vm.set_frame_ms(crate::game::cod4::frame_ms(&host.cvars));
         }
-        // `Scr_Init` takes `developer` at the load (coduo_lnxded 0x80714f1):
-        // below 1 a runtime error does not end its thread, and
-        // `scriptUsage` has no sources (cod_lnxded 0x81613b0).
+        // `Scr_Init` takes `developer` at the load (coduo_lnxded 0x80714f1): below 1 a runtime
+        // error does not end its thread, and `scriptUsage` has no sources (cod_lnxded 0x81613b0).
         let developer = host
             .cvars
             .get("developer")
@@ -579,11 +554,8 @@ impl ScriptRuntime {
             }
         }
 
-        // `_load.gsc::main`, in mp_pavlov's own closure, calls `getEntArray`
-        // in its first statements, so the object table must hold every map
-        // entity before `main` runs: the entity lump goes in first, then the
-        // pre-scan (which only reads the loader, not the table), and only
-        // then does `main` start.
+        // The map's entities go in before `main` runs: `_load.gsc` asks for them in its first
+        // statements.
         let (level_map, area) = match (carry.map, carry.area) {
             (Some(level_map), Some(mut area)) => {
                 area.unlink_all();
@@ -619,9 +591,8 @@ impl ScriptRuntime {
         host.model_bounds = level_map.model_bounds.clone();
         host.model_brushes = level_map.model_brushes.clone();
         host.area = area;
-        // `G_SetupWeaponDef` (0x8120d74), at the head of `G_InitGame`
-        // (0x8109096): `defaultweapon_mp` is weapon 1, and its world model
-        // the first model (cod2-protocol.md 15.3).
+        // `G_SetupWeaponDef` (0x8120d74): `defaultweapon_mp` is weapon 1 and its world model the
+        // first model (cod2-protocol.md 15.3).
         if profile.weapons == WeaponNumbering::Registered {
             crate::game::builtins::cod2::register_weapon(&mut host, "defaultweapon_mp");
         }
@@ -664,22 +635,9 @@ impl ScriptRuntime {
         Ok(rt)
     }
 
-    /// The gametype's `main`, then the map's, then
-    /// `CodeCallback_StartGameType`, whose own header in `_callbacksetup.gsc`
-    /// reads "Called by code after the level's main script function has run".
-    ///
-    /// The order of the two `main`s is `probe_bootstrap`'s measurement, not an
-    /// inference: `mp_pavlov.gsc` sets `game["allies"] = "russian"`, and the
-    /// probe reads that key back as undefined from the gametype's `main` and
-    /// as "russian" from `Callback_StartGameType`.
-    ///
-    /// `start_thread`, not `call_now`: retail runs these as script threads,
-    /// and `call_now` turns any `wait` into `SuspendedInImmediateCall`.
-    /// `start_thread` steps the new thread to its first suspend before
-    /// returning, which the same probe measured, so the tables are complete
-    /// when `load` returns.
-    ///
-    /// All three run under `level.initializing` (`GameHost::initializing`).
+    /// The gametype's `main`, the map's, then `CodeCallback_StartGameType`, as `probe_bootstrap`
+    /// measured the order. Started as threads, not `call_now`, where a `wait` is an error; each
+    /// runs to its first suspend, so the tables are complete when `load` returns.
     fn start_bootstrap(&mut self) -> anyhow::Result<()> {
         self.host.initializing = true;
         // Both run with `level` as `self` (cod11-gsc-language.md, "Why:
@@ -691,9 +649,7 @@ impl ScriptRuntime {
         let entry = self.entry.clone();
         self.start(&entry, "main", level)?;
 
-        // `CodeCallback_StartGameType` is defined in `_callbacksetup`, not in
-        // the gametype script; it guards on `level.gametypestarted` and then
-        // calls `level.callbackStartGameType`.
+        // Defined in `_callbacksetup`; it calls `level.callbackStartGameType`.
         self.start(CALLBACK_SETUP, "CodeCallback_StartGameType", None)?;
         self.host.initializing = false;
         if self.host.profile.weapons == WeaponNumbering::Registered {
@@ -702,11 +658,8 @@ impl ScriptRuntime {
         Ok(())
     }
 
-    /// Starts one entry point as a thread with `recv` as its `self`, checking
-    /// it is installed first. `Vm::start_thread` panics on a `FuncRef` that is
-    /// not, and `--gametype` is user input, so a gametype script that loads
-    /// but defines no `main` (or never pulls in `_callbacksetup`) has to fail
-    /// the way a missing file does: an error `main.rs` exits on, not a panic.
+    /// Starts one entry point as a thread on `recv`. `Vm::start_thread` panics on a missing
+    /// function and `--gametype` is user input, so a script without `main` is an error here.
     pub(super) fn start(
         &mut self,
         path: &str,

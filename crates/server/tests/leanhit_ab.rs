@@ -1,17 +1,8 @@
-//! A leaning target's hit pose and a leaning shooter's rounds, ours against
-//! retail 1.1d's. `client-probes/probe_leanhit` holds an allies shooter and
-//! an axis target 256 units apart and drives both clients' stance, lean and
-//! trigger through `PROBE_IN` lines (`--probe-uo-weapon direct`). Each
-//! phase it crosses the target with a grid of `bulletTrace`s, whose cells
-//! read the posed body (docs/research/cod11-combat.md 3, 16.4), then the
-//! sighted springfield fires once from the shooter's eye, leaned in the
-//! last three phases (2.1); the damage callback logs where it struck.
-//!
-//! `probe_bones 1` captures also link a mark to eleven bones before each
-//! grid and log them with the body's origin, which splits the pose from
-//! the boxes.
-//!
-//! Needs `COD_DIR` at a 1.1, 1.5 or UO install.
+//! A leaning target's hit pose and a leaning shooter's rounds against retail's
+//! (`client-probes/probe_leanhit`; cod11-combat.md 2.1, 3, 16.4). Each phase
+//! crosses the target with a grid of `bulletTrace`s, which reads the posed
+//! body, then the springfield fires once from the eye. `probe_bones 1` captures
+//! log eleven bones before each grid, which splits the pose from the boxes.
 
 use crate::common;
 
@@ -43,19 +34,16 @@ const DIR_NEAR: f32 = 0.0000003;
 /// One retail capture of the probe and the join times its recipe gave.
 struct Case {
     fixture: &'static str,
-    /// Server time before ours' target connects, and how long after it the
-    /// shooter does, set so ours' target spawns and takes each stance on
-    /// retail's frames: his idle clip runs on the level time and his slot,
-    /// and the setup's prone and stand wait for the shooter.
+    /// Server time before our target connects, and the shooter's delay after
+    /// it, so that the target spawns and takes each stance on retail's frames:
+    /// his idle clip runs on the level time and his slot.
     join_ms: i64,
     late_ms: i64,
 }
 
-/// The level's `holdrand` seed, whose draws dress the target before the pin.
-/// Draws a set other than the pin's (`load3`, head `a_01`), as retail's
-/// clock seed all but surely did: the pin's changed gear slot rebuilds
-/// 1.5b's DObj, which takes the pin's cleared ignoreCollision bits
-/// (cod15-protocol-diff.md, `getAttachIgnoreCollision`).
+/// The level's `holdrand` seed. Its draws must dress the target in another set than the
+/// pin's: the pin's changed gear slot rebuilds 1.5b's DObj, which takes the pin's cleared
+/// ignoreCollision bits (cod15-protocol-diff.md, `getAttachIgnoreCollision`).
 const SEED_NOT_PINNED: u32 = 12;
 
 /// The `-cmds` capture's join times: its header's target snapshot less
@@ -242,10 +230,9 @@ fn probe_lines<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
-/// Each `PROBE bone` and `PROBE body` row's offset off the target's spot,
-/// keyed `(phase, tag, frame)`, the body's under the tag `origin` and the
-/// shooter's `PROBE eye` off his under `eye`, the frame
-/// counted from the phase's first row of that tag.
+/// Each `PROBE bone` and `PROBE body` row's offset off the target's spot by `(phase, tag,
+/// frame)`, the frame counted from the phase's first row of that tag; the body under
+/// `origin`, the shooter's eye off his own spot under `eye`.
 fn bone_rows(lines: &[String]) -> BTreeMap<(String, String, usize), [f32; 3]> {
     let mut out = BTreeMap::new();
     let mut seen: BTreeMap<(String, String), usize> = BTreeMap::new();
@@ -421,13 +408,9 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, c: &Case) {
     assert!(bad.is_empty(), "off retail's:\n{}", bad.join("\n"));
 }
 
-/// The `-cmds` and `-press` captures, runs of one recipe: `probe_fall 1` and
-/// `probe_tapwait 1`, both clients' cmd times and input changes, and each
-/// snapshot's `commandTime` (`ct=`). The replay runs each cmd on the side of
-/// a frame retail ran it on and presses on the logged inputs
-/// (`ProbeHold::ran`). The 1.1d `-cmds` run's `ct=` was joined from its
-/// `VEH ... ps` lines; its rounds carry the spawn's yaw lag, a 65536th
-/// (cod11-combat.md 15.3.1).
+/// The `-cmds` and `-press` captures log both clients' cmd times and inputs and each snapshot's
+/// `ct=`: the replay runs each cmd on retail's side of a frame (`ProbeHold::ran`). The 1.1d
+/// `-cmds` rounds carry the spawn's yaw lag, a 65536th (cod11-combat.md 15.3.1).
 fn cmds_case(fixture: &'static str, join_ms: i64, late_ms: i64) -> Case {
     Case {
         fixture,
@@ -445,11 +428,9 @@ fn a_dropped_body_lands_and_poses_as_on_retail_on_its_cmds() {
     );
 }
 
-/// The `-press` captures' join times, as the `-cmds` ones'. Every round
-/// leaves within [`DIR_NEAR`] of retail's direction: whether the cmd that
-/// fires aims along the view the hold's `setPlayerAngles` left or along
-/// the one a cmd after it quantized rides which side of the frame each
-/// cmd ran on (docs/research/cod11-combat.md 15.1).
+/// The `-press` captures' join times. Every round leaves within [`DIR_NEAR`] of retail's:
+/// whether it aims along `setPlayerAngles`' view or the one quantized a cmd later rides
+/// which side of the frame each cmd ran on (cod11-combat.md 15.1).
 const PRESS_JOIN_11: i64 = 9150;
 const PRESS_LATE_11: i64 = 3100;
 const PRESS_JOIN_15: i64 = 9450;
@@ -499,8 +480,7 @@ const ONCE_LATE_15: i64 = 3800;
 const ONCE_JOIN_UO: i64 = 9150;
 const ONCE_LATE_UO: i64 = 4600;
 
-/// `probe_turn 1`: the hold sets the turn every frame, and the replay sends both clients'
-/// cmds in the order retail read them (docs/research/cod11-combat.md 3.7).
+/// `probe_turn 1` sets the turn every frame (cod11-combat.md 3.7).
 #[test]
 fn a_body_stands_in_the_angles_setplayerangles_gave_it_until_his_next_cmd() {
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turn.txt");
@@ -528,15 +508,8 @@ fn a_body_stands_in_the_angles_setplayerangles_gave_it_until_his_next_cmd_on_uo(
     );
 }
 
-/// `probe_turnonce 1`: the turn is set for 0.2 s only, so the round, the
-/// first thing to pose the target since, meets him upright. On 1.5 and UO
-/// each skeleton build eases his controls one step from where the last
-/// build left them, and the round's packet is a build of its own: the
-/// round reads one step past the last phase's second grid, the grid two,
-/// not the settled turn (cod11-movers.md 15). Eased once an end frame
-/// instead, the `t_down2` round lands 12 units off retail's; not eased by
-/// the round, every round misses by 2 to 20.
-/// 1.1d sets its controls outright, so its rounds read the settled turn.
+/// `probe_turnonce 1`: on 1.5 and UO each skeleton build eases the controls one
+/// step, and the round's packet is a build of its own (cod11-movers.md 15).
 #[test]
 fn a_round_poses_a_turned_body_at_its_turn() {
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turnonce.txt");

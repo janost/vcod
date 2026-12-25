@@ -861,9 +861,10 @@ VERIFIED live.
 `level.initializing`). It takes the weapons in both slots
 (`BG_TakePlayerWeapon` on ps+0x555, then ps+0x556), keeping the second's
 index; walks every registered weapon from 1 to `BG_GetNumWeapons` and gives
-(`G_GivePlayerWeapon`) each that `BG_DoesWeaponRequireSlot` (Mac 0x7a640:
-`weaponSlot` 1 or 2) rejects, and a slot weapon only past the kept index while
-`BG_IsAnyEmptyPrimaryWeaponSlot` (Mac 0x7a026: ps+0x555 or ps+0x556 is 0)
+(`G_GivePlayerWeapon`) each that `BG_DoesWeaponRequireSlot` (Mac 0x7a640,
+lnxded 0x80ebeb6: `weaponSlot` 1 or 2) rejects, and a slot weapon only past the
+kept index while `BG_IsAnyEmptyPrimaryWeaponSlot` (Mac 0x7a026, lnxded
+0x80ebef2: ps+0x555 or ps+0x556 is 0)
 holds; then walks again from 1 giving slot weapons while a slot is empty.
 VERIFIED. `G_GivePlayerWeapon` (Mac 0x1c930a, lnxded 0x8120b26) does nothing
 for a weapon held or of `weaponClass` 7 or 8 (`turret`, `non-player`); else it
@@ -1314,11 +1315,11 @@ INFERRED.
 The stock `ingame` buttons send `scriptMenuResponse` without closing it
 (`iw_06.iwd` `ingame.menu`; Leave Game alone runs `close ingame`). VERIFIED,
 the files. `_menus.gsc` answers each with `closeMenu()`, `closeInGameMenu()`,
-`openMenu(...)`: `u`, `K` (`PlayerCmd_CloseInGameMenu`, 0x80fbed2, `"%c"` with
-0x4b), `t <index>`. VERIFIED. The cgame's `K` arm runs `CL_CloseInGameMenu`
-(0x17afbe): with no fullscreen menu shown and active type 2,
-`UI_CloseFocusedMenu` (0x1518ae) closes every menu, which lets the `t` in. `u`
-(`CG_CloseScriptMenu`, 0x1e23ce) closes the same way only under type 9 and
+`openMenu(...)`: `u`, `K` (`PlayerCmd_CloseInGameMenu`, 0x80fbed2, `"%c"`
+(0x8157ff6) with 0x4b), `t <index>`. VERIFIED. The cgame's `K` arm runs
+`CL_CloseInGameMenu` (0x17afbe): with no fullscreen menu shown and active type
+2, `UI_CloseFocusedMenu` (0x1518ae) closes every menu, which lets the `t` in.
+`u` (`CG_CloseScriptMenu`, 0x1e23ce) closes the same way only under type 9 and
 drops the waiting `t`. VERIFIED.
 
 Live, the probe's `VCOD_PROBE_INGAME=<response>` sent `mr 16 0 <response>` 17
@@ -2773,7 +2774,9 @@ own, and a missile's CoD2's from the start (`Cod2Level::missile_entities`).
   `level.initializing` is INFERRED. Stock `_weapons.gsc` takes every nation's
   pistol and grenade from a spawning player (`takeWeapon("colt_mp")` and kin);
   registering on lookup would add them at the first spawn and resend
-  configstring 7.
+  configstring 7. 0x80ebc24 loads the weapon file and appends it
+  (0x80eb8bc), so the index is the order of first use. VERIFIED. That the
+  directory in `weapons/%s/%s` (0x810f518) is `mp` is INFERRED.
 - `G_RegisterWeapon` (0x8107216): the item's flag, the hint strings at
   def+0x56c and +0x570 through `G_GetHintStringIndex`, `G_ModelIndex` of the
   world model at def+0x1b4 (`xmodel/defaultweapon` swapped in for one that

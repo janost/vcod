@@ -1,8 +1,6 @@
-//! The effects a CoD2 connection plays: the visual, table-driven events
-//! `play::cod2_events::EventTracker` found, played as `CG_EntityEvent`
-//! plays them, `ET_FX` entities replayed on their timers, and the weapons'
-//! muzzle flashes and brass on their tags (docs/research/cod2-efx.md 6).
-//! The sounds of the same events are `play::cod2_sound`'s.
+//! The effects a CoD2 connection plays: `play::cod2_events::EventTracker`'s events as
+//! `CG_EntityEvent` plays them, `ET_FX` entities on their timers, and the weapons' muzzle flashes
+//! and brass on their tags (docs/research/cod2-efx.md 6).
 
 use crate::fx::cod2_tracer;
 use crate::fx::sim::{FxSystem, Rng, SpawnAt, TagBolt, TagPose};
@@ -17,7 +15,6 @@ use vcod_cod2::net::{ConfigStrings, EntityView, Frame, SnapshotView};
 use vcod_cod2::{es, ps};
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
 
-/// One effect to play.
 #[derive(Clone, Debug)]
 pub struct FxPlay {
     pub play: Play,
@@ -25,37 +22,32 @@ pub struct FxPlay {
     pub why: String,
 }
 
-/// What an [`FxPlay`] spawns.
 #[derive(Clone, Debug)]
 pub enum Play {
     /// `fx/...`, as the effect configstring or table names it.
     Effect { path: String, at: SpawnAt },
-    /// A bullet tracer (`CG_SpawnTracer`, `fx::cod2_tracer`), its chance
-    /// already rolled; `back_ms` its back-date.
+    /// `CG_SpawnTracer`, its chance already rolled; `back_ms` its back-date.
     Tracer {
         muzzle: Vec3,
         hit: Vec3,
         back_ms: i32,
     },
-    /// An effect on a drawn body's tag (`FX_PlayEntityEffect`, Mac
-    /// 0x60d14): spawned on the tag's pose, its `relative` elements riding
+    /// `FX_PlayEntityEffect` (Mac 0x60d14): spawned on the tag's pose, its `relative` elements ride
     /// the tag after.
     OnTag {
         path: String,
         bolt: TagBolt,
         pose: TagPose,
     },
-    /// An effect on the view weapon's tag (`weapon` its CS 7 index), which
-    /// the client spawns once the frame has placed the gun
-    /// (`cod2_client::Cod2Client::view`).
+    /// On the view weapon's tag (`weapon` its CS 7 index): the client spawns it once the frame has
+    /// placed the gun.
     View {
         path: String,
         tag: ViewTag,
         weapon: i32,
     },
-    /// The playerstate's shot flags the predicted player entity's flash
-    /// (`cent + 0x1e2` of `cg + 0x2826c`); the client holds it until it
-    /// next places the view weapon (`cod2_client::Cod2Client::view`).
+    /// The predicted player entity's flash (`cent + 0x1e2` of `cg + 0x2826c`), held until the
+    /// client next places the view weapon.
     ViewFlash,
 }
 
@@ -85,8 +77,7 @@ pub fn view_bolt(weapon: i32) -> u32 {
     0x400 + weapon.max(0) as u32
 }
 
-/// A drawn body's `tag_flash` and `tag_brass` in the world, the poses its
-/// world flash and brass spawn on (`FX_GetBoneOrientation`, Mac 0x59230).
+/// A drawn body's `tag_flash` and `tag_brass` in the world (`FX_GetBoneOrientation`, Mac 0x59230).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BodyTags {
     pub flash: Option<TagPose>,
@@ -96,10 +87,8 @@ pub struct BodyTags {
 /// What the frame's draw and dvars hand the effects.
 #[derive(Clone, Copy)]
 pub struct FxScene<'a> {
-    /// Each drawn body's and gun's world `tag_flash`, where its tracers
-    /// start.
+    /// Each drawn body's and gun's world `tag_flash`.
     pub muzzles: &'a HashMap<u32, Vec3>,
-    /// Each drawn body's tags ([`BodyTags`]).
     pub tags: &'a HashMap<u32, BodyTags>,
     /// `cg_brass`: off, `CG_EjectWeaponBrass` (Mac 0x1d80ba) returns at once.
     pub brass: bool,
@@ -170,17 +159,16 @@ const GRENADE_BOUNCE: usize = 8;
 const GRENADE_EXPLODE: usize = 9;
 const ROCKET_EXPLODE: usize = 10;
 
-/// `CG_RegisterImpactEffects` (Mac 0x1e7dde): the effect per impact kind
-/// and surface, `None` for a blank cell.
+/// The effect per impact kind and surface, `None` for a blank cell (`CG_RegisterImpactEffects`, Mac
+/// 0x1e7dde).
 #[derive(Clone, Debug, Default)]
 pub struct ImpactTable {
     rows: Vec<[Option<String>; 23]>,
 }
 
-/// Every `.csv` directly in `fx/`, then in `fx/maps/<map>/` (`map` a map
-/// name, `""` for none), each directory's files by name, a later row
-/// overriding an earlier (`CG_RegisterImpactEffectsForDir`, Mac 0x1e7a9e).
-/// Built through [`Asset::find`], uncached: [`Cod2Fx`] keeps the table.
+/// Every `.csv` directly in `fx/`, then in `fx/maps/<map>/`, by name, a later row overriding an
+/// earlier (`CG_RegisterImpactEffectsForDir`, Mac 0x1e7a9e). Built through [`Asset::find`],
+/// uncached: [`Cod2Fx`] keeps the table.
 impl Asset for ImpactTable {
     const KIND: AssetKind = AssetKind::Cod2ImpactEffects;
 
@@ -210,13 +198,11 @@ impl Asset for ImpactTable {
 }
 
 impl ImpactTable {
-    /// [`Asset::find`]'s table for `map`.
     pub fn load(fs: &dyn AssetSource, map: Option<&str>) -> ImpactTable {
         ImpactTable::find(fs, map.unwrap_or("")).unwrap_or_default()
     }
 
-    /// One file's rows: `kind,surface,effect`; `#` lines and unknown names
-    /// are skipped.
+    /// Rows are `kind,surface,effect`; `#` lines and unknown names are skipped.
     pub fn read_csv(&mut self, text: &str) {
         for line in text.lines() {
             let mut cols = line.split(',').map(|c| c.trim().trim_matches('"'));
@@ -249,9 +235,7 @@ fn byte_to_dir(b: i32) -> Vec3 {
     Vec3::from_array(vcod_common::net::events::byte_to_dir(b))
 }
 
-/// What a weapon file gives the effects: its flashes, shell ejects and
-/// explosion, `CG_RegisterWeapon`'s (Mac 0x1d85cc) `cg_weapons` slots
-/// +0xc0, +0xc4, +0x15c, +0x160 and +0x164.
+/// `CG_RegisterWeapon`'s (Mac 0x1d85cc) `cg_weapons` slots +0xc0, +0xc4, +0x15c, +0x160 and +0x164.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct WeaponFx {
     /// `viewFlashEffect`, what a held view flash plays on the gun placed.
@@ -287,9 +271,7 @@ fn fx_of(weapons: &LevelWeapons, index: i32) -> WeaponFx {
         .map_or_else(WeaponFx::default, |w| w.fx.clone())
 }
 
-/// A CoD2 connection's effect state: the `ET_FX` timers and the impact
-/// table; the weapons' effects come off the session's
-/// [`LevelWeapons`]. A new gamestate starts it over.
+/// The `ET_FX` timers and the impact table. A new gamestate starts them over.
 #[derive(Default)]
 pub struct Cod2Fx {
     /// `cent + 0x210`: the last play of each `ET_FX` entity.
@@ -301,16 +283,14 @@ pub struct Cod2Fx {
     rng: Option<Rng>,
     /// The last frame's render time, for `cg.frametime`.
     last_ms: Option<i32>,
-    /// The entities whose shot flagged a flash no draw has played yet
-    /// (`cent + 0x1e2`, set by `CG_FireWeapon`, Mac 0x1d823c).
+    /// Entities whose shot flagged a flash no draw has played yet (`cent + 0x1e2`, set by
+    /// `CG_FireWeapon`, Mac 0x1d823c).
     flashes: HashSet<u32>,
 }
 
 impl Cod2Fx {
-    /// This frame's plays: `events` (the snapshot that became current,
-    /// `Cod2Session::take_events`) and the `ET_FX` entities due at the
-    /// render time, culled from `view`. Without `fs` the table-driven
-    /// events play nothing.
+    /// `events` are the current snapshot's; the `ET_FX` entities due at the render time are culled
+    /// from `view`. Without `fs` the table-driven events play nothing.
     pub fn frame(
         &mut self,
         frame: &Frame,
@@ -347,13 +327,9 @@ impl Cod2Fx {
         out
     }
 
-    /// Every effect a level registers at its gamestate: `CG_RegisterGraphics`
-    /// (Mac 0x14374a) takes configstring effects 1 to 63 up to the first
-    /// empty one, `fx/props/american_smoke_grenade.efx`, the impact table
-    /// (`CG_RegisterImpactEffects`) and `fx/impacts/flesh_hit_noblood.efx`;
-    /// `CG_RegisterWeapon` (0x1d85cc) each CS 7 weapon's flash, shell eject
-    /// and explosion effects (cod2-client-perf.md, "The soak"). Loads the
-    /// impact table and the weapon files on the way.
+    /// Every effect a level registers at its gamestate: `CG_RegisterGraphics` (Mac 0x14374a,
+    /// configstring effects up to the first empty one) and `CG_RegisterWeapon` (0x1d85cc) for each
+    /// CS 7 weapon (cod2-client-perf.md, "The soak").
     pub fn level_effects(
         &mut self,
         cs: &ConfigStrings,
@@ -395,16 +371,9 @@ impl Cod2Fx {
         out
     }
 
-    /// A shot's muzzle flash and brass, and `EV_EJECT_BRASS`'s brass
-    /// (cod2-efx.md 6.8). `CG_FireWeapon` (Mac 0x1d823c), on any weapon
-    /// but 0, flags the shooter's flash for `CG_AddPlayerWeapon` (Mac
-    /// 0x1d9c8e) to play when it next adds the gun: the playerstate's
-    /// events [`Play::ViewFlash`], another player's held for
-    /// [`Self::held_flashes`], a gunner's (`eFlags` 0x300) too. A turret's
-    /// own shot plays its flash at once on its `tag_flash`: the view flash
-    /// on the gun the playerstate is locked on, else the world flash. It
-    /// then ejects brass once per call (the quad barrel events call it
-    /// twice) unless the weapon is `boltAction`.
+    /// `CG_FireWeapon` (Mac 0x1d823c, cod2-efx.md 6.8) flags the shooter's flash, which plays when
+    /// the gun is next added; a turret's plays at once. Brass follows unless the weapon is
+    /// `boltAction`.
     fn weapon_fx(
         &mut self,
         e: &Event2,
@@ -466,12 +435,8 @@ impl Cod2Fx {
         }
     }
 
-    /// `CG_AddPlayerWeapon`'s world arm (Mac 0x1d9c8e) over the held flags:
-    /// a body `CG_Player` (0x1e6834) drew this frame armed (a weapon,
-    /// `eFlags & 0x300` clear) clears its flag and plays its weapon's
-    /// `worldFlashEffect` on its `tag_flash`. A body not drawn (dead, no
-    /// draw, out of the snapshot, or the first-person body's own entity)
-    /// holds it to its next draw, and a gunner's to his dismount.
+    /// `CG_AddPlayerWeapon`'s world arm (Mac 0x1d9c8e): a body drawn armed plays its held flash on
+    /// its `tag_flash`. One not drawn holds it to its next draw, a gunner to his dismount.
     fn held_flashes(
         &mut self,
         snap: &SnapshotView,
@@ -509,11 +474,8 @@ impl Cod2Fx {
         }
     }
 
-    /// `CG_EjectWeaponBrass` (Mac 0x1d80ba): under `cg_brass`, for an
-    /// entity that is no temp event and holds a weapon, the weapon's
-    /// last-shot eject on `EV_FIRE_WEAPON_LASTSHOT`, else its shell eject,
-    /// on the view weapon's `tag_brass` for the first-person body, else on
-    /// the shooter's.
+    /// `CG_EjectWeaponBrass` (Mac 0x1d80ba), under `cg_brass`: the last-shot eject on
+    /// `EV_FIRE_WEAPON_LASTSHOT`, else the shell eject. A temp event ejects none.
     fn brass(
         &mut self,
         e: &Event2,
@@ -640,11 +602,9 @@ impl Cod2Fx {
         }
     }
 
-    /// The tracer `CG_BulletHitEvent` (Mac 0x1db1f4) and
-    /// `CG_BulletHitClientEvent` (0x1d9b78) spawn after the hit: from the
-    /// shooter's muzzle (`otherEntityNum`, `CG_CalcMuzzlePoint` on
-    /// `tag_flash`) to the hit, never for the first-person body's own
-    /// rounds, else with `cg_tracerchance` (cod2-efx.md 6.7).
+    /// `CG_BulletHitEvent` (Mac 0x1db1f4) and `CG_BulletHitClientEvent` (0x1d9b78): from the
+    /// shooter's muzzle to the hit with `cg_tracerchance`, never for the first-person body's own
+    /// rounds (cod2-efx.md 6.7).
     fn tracer(
         &mut self,
         e: &Event2,
@@ -665,10 +625,8 @@ impl Cod2Fx {
             return;
         }
         let shooter = e.other_entity;
-        // A body or a gun drawn this frame starts at its tag (a turret
-        // round's world impact names the gun, so its tracer leaves the
-        // barrel and the gunner sees his own; cod2-turrets.md 12), any
-        // other in the snapshot at the tagless fallback; none without one.
+        // A turret round's world impact names the gun, so its tracer leaves the barrel and the
+        // gunner sees his own (cod2-turrets.md 12).
         let muzzle = u32::try_from(shooter)
             .ok()
             .and_then(|n| muzzles.get(&n).copied())
@@ -704,8 +662,7 @@ impl Cod2Fx {
         }
     }
 
-    /// `CG_ProcessEntity`'s `ET_FX` arm (Mac 0x164bd4): the timer, the
-    /// cull, then the play along `origin2` with `eventParm`'s up.
+    /// `CG_ProcessEntity`'s `ET_FX` arm (Mac 0x164bd4).
     fn looped(&mut self, e: &EntityView, frame: &Frame, view: Vec3, out: &mut Vec<FxPlay>) {
         let raw = &e.raw;
         let time = frame.time_ms;
@@ -759,8 +716,7 @@ impl Cod2Fx {
     }
 }
 
-/// `entity` is the playerstate's first-person body (`pm_flags` 0xc00000),
-/// whose gun is the view weapon.
+/// The playerstate's first-person body (`pm_flags` 0xc00000), whose gun is the view weapon.
 fn first_person(snap: &SnapshotView, entity: u32) -> bool {
     snap.ps.pm_flags & PMF_FIRST_PERSON != 0 && entity == snap.ps.client_num as u32
 }
@@ -794,9 +750,8 @@ mod tests {
 
     const FIXTURE: &[u8] = include_bytes!("../../../cod2/tests/fixtures/mp_toujane-spectate.bin");
 
-    /// The retail spectator session (crates/cod2/tests/replay.rs) through
-    /// the client's view, the session's [`EventTracker`] and [`Cod2Fx`]:
-    /// every effect played, and every event the tracker raised.
+    /// The retail spectator session (crates/cod2/tests/replay.rs): every effect played and every
+    /// event raised.
     fn replay() -> (Vec<FxPlay>, Vec<Event2>) {
         let cap = Capture::decode(FIXTURE).unwrap();
         let (mut challenge, mut client) = (None, None);
@@ -854,8 +809,7 @@ mod tests {
     #[test]
     fn the_spectate_capture_plays_its_looped_effects() {
         let (plays, events) = replay();
-        // The one event the capture carries (`play::cod2_sound`'s replay
-        // plays its step) is no effect's.
+        // The capture's one event is no effect's.
         let names: Vec<_> = events.iter().map(|e| (e.entity, e.event)).collect();
         assert_eq!(names, [(0, ev::EV_FOOTSTEP_RUN + 6)]);
         let mut by: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -875,8 +829,6 @@ mod tests {
         assert!(plays.iter().all(|p| p.path().unwrap().starts_with("fx/")));
     }
 
-    /// A small round on concrete plays the table's normal effect along the
-    /// surface normal and its reflect effect along `es.scale`'s direction.
     #[test]
     fn a_bullet_hit_plays_its_table_row() {
         let mut fx = Cod2Fx::default();
@@ -931,10 +883,7 @@ mod tests {
         assert_eq!(out[0].path(), Some("fx/impacts/large.efx"));
     }
 
-    /// Another player's round spawns a tracer from his `tag_flash` to the
-    /// hit at `cg_tracerchance`'s 0.4, back-dated under half a frame; the
-    /// first-person body's own rounds never spawn one, and a shooter with
-    /// no body spawns none.
+    /// Back-dated under half a frame.
     #[test]
     fn bullet_hits_spawn_tracers_at_retails_rate() {
         use vcod_cod2::net::{EntityView, PlayerView};
@@ -1038,13 +987,8 @@ mod tests {
         );
     }
 
-    /// A drawn player's shot flashes his `worldFlashEffect` on his
-    /// `tag_flash` and ejects his shell eject (the last shot's on the last
-    /// round) on his `tag_brass`; a bolt action ejects at
-    /// `EV_EJECT_BRASS` instead; the playerstate's shot flags the view's
-    /// flash and ejects on the view weapon's `tag_brass`, and the
-    /// first-person body's own entity flashes nothing; no brass under
-    /// `cg_brass 0` or off a temp entity, nothing for weapon 0.
+    /// `EV_FIRE_WEAPON_LASTSHOT` ejects the last shot's shell; a bolt action ejects at
+    /// `EV_EJECT_BRASS` instead.
     #[test]
     fn shots_flash_and_eject_brass_on_their_tags() {
         use vcod_cod2::net::{EntityState2, EntityView, PlayerView};
@@ -1176,10 +1120,7 @@ mod tests {
         assert_eq!(out[0].path(), Some("fx/view.efx"));
     }
 
-    /// `CG_FireWeapon` only flags a flash: a body not drawn in its shot's
-    /// frame keeps the flag and flashes at its next draw, with the weapon
-    /// it then holds; a gunner keeps his to his dismount, and the
-    /// first-person body's own entity never plays its (cod2-efx.md 6.8).
+    /// It flashes with the weapon it then holds (cod2-efx.md 6.8).
     #[test]
     fn a_shots_flash_waits_for_the_bodys_next_draw() {
         use vcod_cod2::net::{EntityState2, EntityView, PlayerView};
@@ -1278,8 +1219,6 @@ mod tests {
         assert!(frame(&[], &own, &drawn).is_empty());
     }
 
-    /// The stock table names an effect the fx system loads in every cell
-    /// it fills.
     #[test]
     fn the_stock_impact_table_loads() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

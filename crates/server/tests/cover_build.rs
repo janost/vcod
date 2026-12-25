@@ -1,10 +1,8 @@
-//! What the guard posts' builds cost, per objective and band: wall ms and
-//! user-space instructions (the least of three), the traces each runs, and a digest of the posts
-//! it makes (`Server::test_post_build_times`), on 1.1's mp_carentan `sd`,
-//! UO's mp_foy `ctf` and mp_rhinevalley `dom`, CoD2's mp_toujane `sd` and
-//! CoD4's mp_crash `sd`. A measurement, not a gate: it asserts only that
-//! it timed builds. Each test returns early without its install.
-//! `cargo test --release -p vcod-server --test server -- --ignored --nocapture --test-threads 1 cover_build::`.
+//! What the guard posts' builds cost, per objective and band: wall ms, user-space
+//! instructions (the least of three), traces, and a digest of the posts
+//! (`Server::test_post_build_times`). A measurement, not a gate:
+//! `cargo test --release -p vcod-server --test server -- --ignored --nocapture
+//! --test-threads 1 cover_build::`.
 
 use crate::common;
 use std::rc::Rc;

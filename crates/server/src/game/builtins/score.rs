@@ -56,8 +56,7 @@ mod tests {
     use super::*;
     use crate::game::testing::fixture;
 
-    /// Which slot is which team, and the configstring each writes: axis is
-    /// 5 and allies is 6.
+    /// Axis is 5, allies 6.
     #[test]
     fn a_team_score_reads_back_and_mirrors_its_configstring() {
         let (mut vm, mut host) = fixture();

@@ -1,7 +1,5 @@
-// vc_shadows' alpha-tested world casters (crate::shadows): soups and props
-// whose texture cuts, discarding as their main pass does. `fs_cut` is the
-// implicit path's test (fs_main, fs_prop, the overlays' coverage at half);
-// `fs_cut_stage` a scripted surface's first depth-writing stage.
+// vc_shadows' alpha-tested world casters (crate::shadows): `fs_cut` is the implicit
+// path's test, `fs_cut_stage` a scripted surface's first depth-writing stage.
 
 @group(0) @binding(0) var<uniform> light_vp: mat4x4<f32>;
 

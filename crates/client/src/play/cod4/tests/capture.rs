@@ -6,10 +6,7 @@ use std::collections::BTreeMap;
 use super::*;
 use crate::play::cod4::cmd::out_of_ammo_pick;
 
-/// The M16's grenade launcher (2) out of grenades goes back to the
-/// rifle (1); an empty rifle cycles to the next primary with rounds,
-/// wrapping past the highest index; a launcher whose rifle is gone
-/// selects nothing; the dead change nothing.
+/// 2 is the M16's grenade launcher, 1 its rifle.
 #[test]
 fn cod4_out_of_ammo_picks_as_cg_out_of_ammo_change() {
     let def = |clip_index, ammo_index, inventory_type, alt_weapon| WeaponDef {
@@ -100,8 +97,7 @@ fn replay(name: &str) -> (Cod4Session, Counts) {
     (s, n)
 }
 
-/// Events counted straight off the snapshots, without the session:
-/// each event entity once per entry, each ring entry once.
+/// Counted straight off the snapshots: each event entity once per entry, each ring entry once.
 fn capture_temp_events(c: &Client) -> usize {
     let mut last: HashSet<u32> = HashSet::new();
     let mut n = 0;
@@ -118,8 +114,6 @@ fn capture_temp_events(c: &Client) -> usize {
     n
 }
 
-/// A capture line that does not decode is skipped: the replay plays to
-/// its end with every snapshot (BUG-144).
 #[test]
 fn a_capture_skips_a_line_that_does_not_decode() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
@@ -195,9 +189,7 @@ fn spectator_capture_replays_through_the_frame_path() {
     );
 }
 
-/// Retail's destructible sedans reach the drawn scene with the
-/// `partBits` their setup's `hidePart`s left (the ten later-state
-/// tags, cod4-client-view.md 15), which the draw hides surfaces by.
+/// The ten later-state tags their setup's `hidePart`s left (cod4-client-view.md 15).
 #[test]
 fn retail_sedans_draw_with_their_hidden_parts() {
     let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
@@ -247,11 +239,7 @@ fn kill_capture_draws_the_corpse_and_prints_the_obituary() {
     assert_eq!(n.lines[0], "shooter killed target (m16_gl_mp)");
 }
 
-/// The spectator capture's walker heard and seen (cod4-sound.md 4,
-/// cod4-effects.md 6): its rock and asphalt steps with the gear rattle,
-/// the M16's shots and flashes, the frag's bounces and explode, the
-/// landing, and the frag's earthquake shaking the view. Every alias and
-/// effect resolves.
+/// cod4-sound.md 4, cod4-effects.md 6.
 #[test]
 fn spectator_capture_plays_its_sounds_and_effects() {
     let Some(n) = replay_av("play-1.7-spec.txt") else {
@@ -283,9 +271,7 @@ fn spectator_capture_plays_its_sounds_and_effects() {
     );
 }
 
-/// A body held unposed (cod4-client-perf.md 51) and posed later for its
-/// tags and head gives the bits a body posed with the draw does, every
-/// frame of the capture, and draws nothing.
+/// cod4-client-perf.md 51: the same bits, every frame of the capture.
 #[test]
 fn held_bodies_pose_their_tags_as_drawn_ones_do() {
     use crate::play::cod4_players::Cod4Players;
@@ -340,12 +326,7 @@ fn held_bodies_pose_their_tags_as_drawn_ones_do() {
     assert!(tagged > 100, "{tagged}");
 }
 
-/// The walker's flashes and ejects start on its rifle's `tag_flash` and
-/// `tag_brass`, off the posed body, and ride them while they play
-/// (cod4-effects.md 10): each flash sits out at the muzzle along the
-/// body's yaw, each play names its tag's bolt, and through the fx system the
-/// flash's elements that move with the effect stay on the tag as the
-/// body moves on, frame after frame.
+/// cod4-effects.md 10.
 #[test]
 fn spectator_capture_flashes_follow_the_tag() {
     use crate::cod4_fx::slot;
@@ -368,8 +349,7 @@ fn spectator_capture_flashes_follow_the_tag() {
     let (mut bolted, mut walker) = (Vec::new(), None);
     // Each flash's place and forward, and the walker's origin and yaw.
     let mut flashes = Vec::new();
-    // Over the frames a flash rides the tag, the farthest the nearest
-    // sprite sat from the tag's pose this frame, and the frames.
+    // The farthest the nearest sprite sat from the tag's pose, and the frames a flash rides.
     let (mut worst, mut riding) = (0f32, 0);
     let mut ms = 0.0;
     let mut now = 0.0f64;
@@ -455,8 +435,7 @@ fn spectator_capture_flashes_follow_the_tag() {
     assert_eq!(flashes.len(), 18);
     for (pos, forward, origin, yaw) in flashes {
         let off = pos - origin;
-        // Out at the muzzle, ahead of the body along its yaw, below
-        // the old 56-unit guess at the eye.
+        // Out at the muzzle, ahead of the body along its yaw.
         let ahead = glam::Vec2::new(yaw.to_radians().cos(), yaw.to_radians().sin());
         assert!(off.truncate().dot(ahead) > 15.0, "{off:?} yaw {yaw}");
         assert!((10.0..60.0).contains(&off.z), "{off:?}");

@@ -1,12 +1,8 @@
-//! `games_mp.log`: `G_LogPrintf` and the file `G_InitGame` opens, the
-//! same on CoD1 1.1, 1.5, UO, CoD2 1.3 and CoD4 1.7 (CoD4 1.7 0x80b43c4,
-//! docs/research/cod4-server-gaps.md 4; CoD1 and CoD2 in
-//! cod11-map-cycle.md 9). Each line is the level clock as `%3i:%i%i `
-//! (minutes, then the seconds' two digits) and the text as raised; the
-//! level clock is the server's (`G_InitGame` starts `level.time` at
-//! `svs.time`), so the stamps run on across map changes. The game queues
-//! its lines with their clock (`GameHost::log_printf`); each engine hands
-//! them to its [`LevelLog`].
+//! `games_mp.log`: `G_LogPrintf` and the file `G_InitGame` opens, alike on
+//! every game (cod11-map-cycle.md 9; CoD4 0x80b43c4, cod4-server-gaps.md 4).
+//! Each line is the level clock as `%3i:%i%i ` (minutes, then the seconds' two
+//! digits) and the text; the clock is the server's, so the stamps run on across
+//! map changes.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -96,11 +92,9 @@ pub struct LevelLog {
 }
 
 impl LevelLog {
-    /// `G_InitGame`'s open: `g_log` empty prints `Not logging to disk.`;
-    /// else the file opens under `<fs_homepath>/<game>` (`g_logSync`'s
-    /// mode) and takes the separator and `InitGame: <serverinfo>` at `now`,
-    /// the new `level.time`. With no home path (a test's server) nothing is
-    /// written.
+    /// `G_InitGame`'s open: an empty `g_log` prints `Not logging to disk.`, else the file
+    /// under `<fs_homepath>/<game>` takes the separator and `InitGame: <serverinfo>` at
+    /// `now`, the new `level.time`. With no home path nothing is written.
     pub fn init(&mut self, cvars: &crate::cvars::Cvars, game: &str, info: &str, now: i32) {
         self.file = None;
         let name = cvars.get("g_log");
@@ -182,8 +176,7 @@ mod tests {
         assert_eq!(log.path, home.join("mods/m/games_mp.log"));
     }
 
-    /// A `g_log` or `fs_game` a script or rcon set cannot move the log
-    /// out of `<home>/<game>`.
+    /// Set by a script or over rcon.
     #[test]
     fn refuses_a_log_outside_the_home_path() {
         let tmp = tempfile::tempdir().unwrap();

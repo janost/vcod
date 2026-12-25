@@ -1,13 +1,7 @@
-//! A gun on foot against an empty United Offensive vehicle, ours against
-//! retail's. `client-probes/probe_vehicle_hits` puts client 0 off the
-//! vehicle's flank and turns its sighted, held trigger onto a point 40 above
-//! the vehicle's origin every frame; the vehicle's `damage` notifies are the
-//! `PROBE vdamage` lines. The fixtures are retail UO 1.51b's `PROBE` lines
-//! (recipe in their headers, docs/research/coduo-vehicles.md 13): the hull
-//! stops the rounds, a jeep takes each through `Scr_Vehicle_DamageScale`
-//! truncated, a tank none.
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! Rounds on an empty UO vehicle against retail's
+//! (`client-probes/probe_vehicle_hits`, coduo-vehicles.md 13), read off its
+//! `damage` notifies: the hull stops them, a jeep takes each through
+//! `Scr_Vehicle_DamageScale` truncated, a tank none.
 
 use crate::common;
 
@@ -24,10 +18,8 @@ use vcod_common::net::protocol::PROTOCOL_V22;
 /// How long after the placement both logs are compared.
 const WINDOW_MS: i32 = 8000;
 
-/// The capture's shooter, `--probe-uo-weapon hold`, waits this long from
-/// its spawn before it sights and fires (`vehicle_probe::HOLD`'s
-/// "settle"): retail's first notify comes 1050-1100 ms after the
-/// placement, which the gsc makes on the spawn frame.
+/// `--probe-uo-weapon hold` waits this long from its spawn before it sights and
+/// fires (`vehicle_probe::HOLD`'s "settle").
 const SETTLE_MS: i64 = 1000;
 
 /// Our run of the probe on `map` against a `vehicletype`; the script log.
@@ -50,9 +42,8 @@ fn ours(map: &str, vehicletype: &str, cvars: &[(&str, &str)]) -> Option<Vec<Stri
     let mut cl = NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
     let mut join = Join::new("allies", "thompson_mp");
     let frame = Duration::from_millis(common::FRAME_MS as u64);
-    // The capture's net probe sends its cmds on a 60 Hz grid, so a stock
-    // thompson's kick settles between its 100 ms rounds
-    // (cod15-movement.md 6).
+    // A 60 Hz grid, on which a stock thompson's kick settles between its 100 ms
+    // rounds (cod15-movement.md 6).
     let mut hold = common::ProbeHold {
         sixty: true,
         ..Default::default()
@@ -75,12 +66,8 @@ fn ours(map: &str, vehicletype: &str, cvars: &[(&str, &str)]) -> Option<Vec<Stri
                 0
             };
             let mut cmds = hold.cmds(&cl, buttons);
-            // The trigger goes down on the second cmd of its batch. The
-            // first after a frame aims along the view the gsc's
-            // `setPlayerAngles` left, the rest along the held view the cmd
-            // rebases back to, and every sixth cmd fires on the press's
-            // phase: retail's rounds left along the held view
-            // (coduo-vehicles.md 13.9, "The shooter's phase").
+            // The second cmd of its batch, which aims along the held view as retail's rounds did;
+            // the first aims along what `setPlayerAngles` left (coduo-vehicles.md 13.9).
             if settled && !pressed {
                 if let Some(c) = cmds.first_mut() {
                     c.buttons = 0;
@@ -175,8 +162,7 @@ fn compare(fixture: &str, ours: &[String]) {
     assert_eq!(main(&od), main(&rd), "retail {rd:?}, ours {od:?}");
 }
 
-/// mp_peaks' first Willys from its right flank: every round 22, 50 through
-/// the side's 90 and `dmgScaleBullet` 50.
+/// 22 each: 50 through the side's 90 and `dmgScaleBullet` 50.
 #[test]
 fn a_jeep_takes_the_rounds_its_side_stops() {
     let Some(log) = ours("mp_peaks", "willyjeep_mp", &[]) else {
@@ -212,8 +198,7 @@ fn a_jeep_takes_the_rounds_its_rear_stops() {
     );
 }
 
-/// mp_cassino's first Panzer IV: its side stops the trace and the rounds,
-/// and takes none of them (`bulletDamage` 0).
+/// `bulletDamage` 0.
 #[test]
 fn a_tank_stops_rounds_and_takes_none() {
     let Some(log) = ours("mp_cassino", "panzeriv_mp", &[]) else {

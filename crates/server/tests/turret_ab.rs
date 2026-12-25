@@ -1,15 +1,12 @@
-//! The two-client rig for the mounted MG on carentan: an allied gunner
-//! placed 40 units behind the gun and an axis target 300 units in front of
-//! it, both by `probe_turret.gsc`'s `watch_teleports` under
-//! `probe_teleport 1`. The replays of the retail captures at the
-//! end of this file hold the mount, the arc clamp, the fire path and the
-//! release; the tests before them drive what no capture holds.
-//!
-//! Stock turret facts (global constraints): `mg42_bipod_stand_mp`, arcs
-//! ±45 yaw and -40..+40 pitch, 60 damage, 50 ms `fireTime`, stance 0
-//! (stand), hint 6 (`HINT_MG42`).
-//!
-//! Needs `COD_DIR`; without the paks the smoke test returns early.
+//! The mounted MG with an allied gunner behind it and an axis target in front,
+//! both placed by `client-probes/probe_turret` (cod11-turrets.md 12, 13). First
+//! what no capture holds, then retail's captures replayed:
+//! `turret/mp_carentan-dm-turret-<tag>.txt` is the gunner's side, `-script.txt`
+//! the server's log. Target 0 and gunner 1, as on retail: a victim numbered
+//! below its gunner takes its pain a frame late (12.5). Retail's snapshot `T`
+//! pairs with our frame that ran the cmds its `ct=` names ([`frame_of`]), else
+//! those stamped in `[T - 50, T)`. A cmd goes out as the view retail's server
+//! built from it: its angles plus the `delta_angles` of snapshot `T - 50`.
 
 use crate::common;
 
@@ -201,11 +198,9 @@ fn build(cvars: &[(&str, &str)], weapon: &str, gunner_second: bool) -> Option<Ri
     )
 }
 
-/// [`build`] on the paks of `fs`, the server speaking `p`; `gun_info`
-/// swaps the map's stand guns for that weapon file. The server runs
-/// `alone_ms` before the clients connect, and a non-empty `target_cmds`
-/// stamps the target's cmds (`Rig::target_cmds`) from its join on. A
-/// second gunner joins as `late` says, or with the target.
+/// [`build`] on the paks of `fs`, the server speaking `p`; `gun_info` swaps the map's stand
+/// guns for that weapon file. The server runs `alone_ms` before the clients connect, and a
+/// non-empty `target_cmds` stamps the target's cmds from its join on.
 fn build_on(
     fs: Pk3Fs,
     p: &'static Cod1Wire,
@@ -445,10 +440,9 @@ impl Rig {
         s
     }
 
-    /// The gunner's `holding` cmd with the mouse left where it is: the
-    /// angles are the newest snapshot's view, since `holding`'s zero angles
-    /// are an absolute turn to yaw 0 and would undo `setPlayerAngles` and a
-    /// mount's view snap.
+    /// The gunner's `holding` cmd at the newest snapshot's view: `holding`'s
+    /// zero angles are an absolute turn to yaw 0 and would undo a mount's view
+    /// snap.
     fn still(&self) -> UserCmd {
         let mut h = holding(&self.gunner);
         if let Some(s) = self.gunner.snapshots().newest() {
@@ -479,10 +473,9 @@ impl Rig {
         self.hold(1)
     }
 
-    /// The gunner's view turned to `angles` (absolute, degrees) for one
-    /// frame; `hold` and `tap` keep it. `NetClient::send_frame` already subtracts `delta_angles`
-    /// before it puts a cmd on the wire, so this passes the absolute shorts
-    /// and lets it.
+    /// The gunner's view turned to `angles` (absolute, degrees) for one frame;
+    /// `hold` and `tap` keep it. `NetClient::send_frame` subtracts
+    /// `delta_angles`.
     fn look(&mut self, angles: [f32; 2]) -> Sample {
         let mut h = holding(&self.gunner);
         h.angles = [deg_to_short(angles[0]), deg_to_short(angles[1]), 0];
@@ -593,11 +586,8 @@ fn nearest_v1(event: i32) -> i32 {
     }
 }
 
-/// A round's world impact names the gun, `Bullet_Fire`'s inflictor
-/// (`Bullet_Fire_Extended` 1.1d 0x68b05; the 1.5b gunner capture's hits
-/// all name the gun), so a client draws its tracer off the gun's tag. The
-/// flesh copy a hit on the target raises names the gunner, the callback's
-/// attacker (`finishPlayerDamage` 0x43aee).
+/// `Bullet_Fire`'s inflictor (1.1d 0x68b05): a client draws its tracer off the gun's tag.
+/// The flesh copy names the gunner, the callback's attacker (`finishPlayerDamage` 0x43aee).
 #[test]
 fn a_turret_rounds_impacts_name_the_gun() {
     let Some(mut rig) = rig_with(&[]) else {
@@ -686,12 +676,8 @@ fn round_at_a_target_standing_up(gunner_second: bool, after: usize, aim_z: f32) 
     Some(before - ps(&rig).health())
 }
 
-/// A round meets the target posed as its own end frame last left it when the
-/// target's slot is higher, and as this frame's when it is lower (combat doc
-/// 16.1, turrets doc 6.1). A stance change is one such end frame, but its
-/// clip comes in at weight 0 and blends over 250 ms (movers doc 15), so the
-/// round on the stand-up frame meets a crouched body from either slot, and
-/// one four frames on meets a standing head from both.
+/// The clip of a stance change comes in at weight 0 and blends over 250 ms, so a round on the
+/// stand-up frame meets a crouched body from either slot (combat doc 16.1, movers doc 15).
 #[test]
 fn a_stance_change_blends_in_whatever_the_slot_order() {
     let Some(higher) = round_at_a_target_standing_up(false, 0, 62.0) else {
@@ -822,13 +808,8 @@ fn our_ease_rows(gunner_second: bool) -> Option<Vec<EaseRow>> {
     Some(rows)
 }
 
-/// Retail, `mp_carentan-dm-pitch-ease.txt` (combat doc 16.3): after a view
-/// pitch change the round's point eases over five or six frames, the
-/// torso following `BG_PlayerAnimation`'s pitch swing. With the target in
-/// the higher slot its flip frame's round meets the pose of the frame
-/// before (16.1); in the lower slot it already meets the first eased step.
-/// Per flip direction and frame, ours must sit inside the band retail's
-/// flips spread over, widened by the turret's own scatter.
+/// `mp_carentan-dm-pitch-ease.txt` (combat doc 16.1, 16.3): ours must sit
+/// inside the band retail's flips spread over, widened by the turret's scatter.
 #[test]
 fn a_round_meets_the_torso_easing_after_a_pitch_flip() {
     const SLACK: f32 = 0.6;
@@ -879,9 +860,8 @@ fn target_gun_angles2(rig: &Rig) -> Option<[f32; 3]> {
     Some([0, 1, 2].map(|i| gun.field_f32(p, &format!("angles2[{i}]"))))
 }
 
-/// `TeleportPlayer`'s link (combat doc 14.7): the release files the gunner
-/// in the area tree where it put him, in the end frame of the use cmd,
-/// ahead of his next cmd's link.
+/// `TeleportPlayer`'s link (combat doc 14.7): in the end frame of the use cmd,
+/// ahead of the gunner's next cmd's link.
 #[test]
 fn the_release_links_the_gunner_where_it_put_him() {
     let Some(mut rig) = rig_with(&[]) else {
@@ -914,13 +894,8 @@ fn the_release_links_the_gunner_where_it_put_him() {
     );
 }
 
-/// `turret_think_client`'s `sessionstate` test (turrets doc 8): a gunner
-/// killed on the gun lets go that frame, and the gun is free for its next
-/// life. The clone happens before the release, but the corpse's fields are
-/// re-read from the sim at snapshot build, after the release has run, so it
-/// carries no mounted bits; this pins ours where turrets doc 13 only infers
-/// that retail's clone runs first and a retail corpse may keep 0xC000, since
-/// no capture covers it.
+/// `turret_think_client`'s `sessionstate` test (turrets doc 8). Our corpse
+/// carries no mounted bits; whether retail's keeps 0xC000 is not measured (13).
 #[test]
 fn a_death_releases_the_turret() {
     let Some(mut rig) = rig_with(&[]) else {
@@ -968,8 +943,6 @@ fn a_death_releases_the_turret() {
     );
 }
 
-/// Both boundaries build the level again, turrets and sims with it: a
-/// `map_restart` leaves nobody on the gun.
 #[test]
 fn a_level_boundary_forgets_every_mount() {
     let Some(mut rig) = rig_with(&[]) else {
@@ -983,8 +956,7 @@ fn a_level_boundary_forgets_every_mount() {
     assert_eq!(s.e_flags & 0xC000, 0);
 }
 
-/// `G_FreeEntity` calls `G_FreeTurret` (turrets doc 8): deleting a manned
-/// gun lets its gunner go.
+/// `G_FreeEntity` calls `G_FreeTurret` (turrets doc 8).
 #[test]
 fn deleting_a_manned_turret_releases_its_gunner() {
     // Counted from map load; the joins, the placement and the mount take
@@ -1023,8 +995,7 @@ fn deleting_a_manned_turret_releases_its_gunner() {
     );
 }
 
-/// A gunner who drops: `G_FreeEntity` on the player clears the gun's owner
-/// (turrets doc 8), so the unmanned think takes the barrel home.
+/// `G_FreeEntity` on the player clears the gun's owner (turrets doc 8).
 #[test]
 fn a_gunner_who_disconnects_leaves_the_gun_to_walk_home() {
     let Some(mut rig) = rig_with(&[]) else {
@@ -1043,14 +1014,8 @@ fn a_gunner_who_disconnects_leaves_the_gun_to_walk_home() {
     assert_eq!(s[1], 0.0, "{s:?}");
 }
 
-/// A gunner killed by a lower slot's round is dead on its own turn of the
-/// end-frame loop, since the callback runs inside the shooter's
-/// `ClientEndFrame` (combat doc 16.2): `turret_think_client` lets go instead
-/// of firing, so its held trigger raises no shot on the death frame, and the
-/// corpse lies where it died, not where the release teleports the dead
-/// player. Carentan's second gun is out of the first one's arc, so it is
-/// moved to put its gunner's body where the target stood, and the target
-/// mounts it from 64 units away.
+/// The callback runs inside the shooter's `ClientEndFrame`, so a gunner in a higher slot is dead
+/// on his own turn (combat doc 16.2). Carentan's second gun is moved into the first one's arc.
 #[test]
 fn a_gunner_killed_by_a_turret_round_lets_go_that_frame() {
     let Some(mut rig) = rig_with(&[]) else {
@@ -1160,9 +1125,8 @@ fn a_gunner_killed_by_a_turret_round_lets_go_that_frame() {
     );
 }
 
-/// `ClientSpawn` lets go of the gun (turrets doc 8): a live gunner who
-/// picks spectator from the team menu is spawned where the spectator spawn
-/// is, not teleported back to where it mounted, and the gun is free.
+/// `ClientSpawn` lets go of the gun (turrets doc 8), so he is not teleported
+/// back to where he mounted.
 #[test]
 fn a_gunner_spawned_as_a_spectator_lets_go() {
     let Some(mut rig) = rig_with(&[]) else {
@@ -1190,31 +1154,9 @@ fn a_gunner_spawned_as_a_spectator_lets_go() {
     assert_eq!(target_gun_angles2(&rig).map(|a| a[1]), Some(0.0));
 }
 
-// ------------------------------------------------------------ the retail gate
-//
-// The retail captures replayed on ours. `turret/mp_carentan-dm-turret-<tag>.txt`
-// is the gunner's side (every cmd, every snapshot, the gun's entity, every
-// drained event and impact) and its `-script.txt` the server's log, both from
-// one run (`docs/research/cod11-turrets.md` 12, 13.4). The first captures
-// (`-turret.txt`, `-15`, `-uo`) logged neither the target's spawn time nor
-// its cmds and are not replayed: the `-spawn` captures
-// of the same recipe carry both and match on all three servers (13.4). The rig numbers
-// the clients as retail did, target 0 and gunner 1, since a victim numbered
-// below its gunner takes its pain a frame late (12.5).
-//
-// Retail's snapshot `T` pairs with our frame that ran the cmds stamped in
-// `[T - 50, T)`: a cmd sent on receipt of snapshot `T - 50` carries that
-// time and runs in the next frame, and in every snapshot where the asked
-// view moves between cmds the view is the last one stamped below `T`. Each
-// cmd goes out as the view retail's server built from it, its wire angles
-// plus retail's `delta_angles` of snapshot `T - 50`, which is the view ours
-// builds too whatever `delta_angles` the join left us.
-// Where the capture logs each snapshot's `commandTime` (`ct=`), a cmd pairs
-// with the first snapshot whose `ct=` reached its stamp instead ([`frame_of`]).
-
 static FIXTURE_FULL: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/turret/mp_carentan-dm-turret-full.txt");
-/// The 2026-10-19 run of the same recipe, from before `ct=`: its gunner
+/// An older run of the same recipe, without `ct=`: its gunner
 /// stood where the strafe's step reads parm 142 (turrets doc 13.3).
 static FIXTURE_VICTIM_19: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/turret/mp_carentan-dm-turret-victim.txt");
@@ -1224,8 +1166,7 @@ static FIXTURE_VICTIM_19_SCRIPT: vcod_common::manifest::ManifestPath =
 /// 16 ms of its own clock, three a frame.
 const TARGET_CMD_MS: [u64; 3] = [16, 33, FRAME_MS as u64];
 /// Retail's fixture prints origins to 0.1 and ours compares at full
-/// precision: the rounding alone reaches sqrt(3) * 0.05 = 0.087. Measured
-/// 2026-11-18 over every gated row at 1.1 and UO: 0.072 at most.
+/// precision: the rounding alone reaches sqrt(3) * 0.05 = 0.087.
 const ORIGIN_EPS: f32 = 0.09;
 /// Retail's fixture prints angles to 0.1.
 const PRINT_EPS: f32 = 0.05;
@@ -1233,11 +1174,12 @@ const PRINT_EPS: f32 = 0.05;
 const SHORT_DEG: f32 = 360.0 / 65536.0;
 const ANGLES2_EPS: f32 = 0.01;
 /// The largest move the start rebase may make on any axis: retail's own
-/// landings from the gsc's placement ended from 2.4 units short of the spot
-/// (1.1) to 0.9 past it (1.5b, UO), so ours, 3.3 short on 1.5 and UO, starts
-/// up to 4.2 off retail's.
+/// landings end from 2.4 short of the spot to 0.9 past it, ours up to 3.3
+/// short.
 const REBASE_MAX_VICTIM: f32 = 4.5;
 
+/// `TURRET_REPORT=1` prints the gapped rows and how far each hit sits from
+/// retail's point (turrets doc 13.5).
 fn report() -> bool {
     std::env::var("TURRET_REPORT").is_ok_and(|v| v == "1")
 }
@@ -1442,10 +1384,9 @@ struct LateGunner {
     spawn: Spawn,
 }
 
-/// The rig as the capture's recipe left retail, on the paks of `fs`, the
-/// server speaking `p`: the gunner joined with the header's weapon, as
-/// client 1, standing where retail's did, the start rebased at most
-/// `rebase_max` on any axis (`docs/research/cod11-turrets.md` 13.1).
+/// The rig as the capture's recipe left retail: the gunner joined as client 1
+/// with the header's weapon, standing where retail's did, the start rebased at
+/// most `rebase_max` on any axis (cod11-turrets.md 13.1).
 fn rig_on(cap: &Capture, fs: Pk3Fs, p: &'static Cod1Wire, rebase_max: f32) -> Option<Rig> {
     rig_after(cap, fs, p, rebase_max, 0, None)
 }
@@ -1514,16 +1455,9 @@ fn place_ms<'a>(mut log: impl Iterator<Item = &'a str>, num: u32) -> Option<i32>
     })
 }
 
-/// [`rig_on`] on retail's level clock: the target placed (spawned, the same
-/// frame) at `place`, retail's `PROBE place` time for client 0, and the
-/// server held until its newest snapshot is the one before retail's first
-/// past `wait`, so every replayed frame runs at the level time of the
-/// retail snapshot it pairs with. The target's idle runs from its spawn
-/// and a movement clip's start phase off the level time (`animclock`), so
-/// the pose a round meets is retail's (`cod11-turrets.md` 13.3). With
-/// `gunner`, retail's `PROBE place` time for client 1 and the spawn to pin
-/// him to, the gunner joins late enough to be placed then too, so his own
-/// idle runs from retail's spawn (13.9).
+/// [`rig_on`] on retail's level clock: the target spawned at `place`, its `PROBE place` time, and
+/// with `gunner` client 1 at his. A pose runs off the spawn and the level time (`animclock`), so
+/// every replayed frame has to run at its retail snapshot's (cod11-turrets.md 13.3, 13.9).
 fn rig_aligned(
     cap: &Capture,
     fs: &impl Fn() -> Option<Pk3Fs>,
@@ -1591,9 +1525,8 @@ fn target_cmds(text: &str) -> Vec<i32> {
 }
 
 /// The retail snapshot a cmd's effect first shows in: the first whose
-/// `commandTime` reached its stamp, where the capture logs it. A cmd stamped
-/// at or below one already run lands in the same frame and runs on neither
-/// server (turrets doc 13.4).
+/// `commandTime` reached its stamp. A cmd stamped at or below one already run
+/// runs on neither server (turrets doc 13.4).
 fn frame_of(cap: &Capture, c: &RetailCmd) -> Option<i32> {
     if cap.traces.iter().any(|(_, s)| s.ct.is_some()) {
         return cap
@@ -1638,10 +1571,8 @@ fn replay(rig: &mut Rig, cap: &Capture) -> Vec<Sample> {
                 ((c.st - prev.t).clamp(0, FRAME_MS as i32 - 1) as i64, cmd)
             })
             .collect();
-        // The target's cmds end where its entity's `pos.trTime` says its
-        // last one did: from its own log where the capture has one, on a
-        // clock that runs on retail's level time (`rig_aligned`); else one
-        // every 16 ms back to the last frame's.
+        // The target's cmds end where its entity's `pos.trTime` says: from its own log
+        // where the capture has one, else one every 16 ms back to the last frame's.
         if !cap.target_cmds.is_empty() {
             // The rig sends the ones before the frame's time by itself.
             if let Some(v) = &cap.traces[k].1.victim {
@@ -1678,14 +1609,9 @@ fn angle_off(a: f32, b: f32) -> f32 {
     ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs()
 }
 
-/// Every `!trace` and `!turret` field, the drained events and the impacts,
-/// snapshot by snapshot, one row per field that differs, reading
-/// `[phase] field t=T: retail .. ours ..`. `delta_angles`, the gunner's
-/// `eventSequence` and its `legsAnim` restart toggle are compared as their
-/// change from the first pair: the join leaves each side its own offset, the
-/// toggle's off the anims its random spawn point's think and landing played.
-/// The gunner's ring slots are
-/// compared as the drained events, one row per event only one side raised.
+/// One row a snapshot and field that differs, `[phase] field t=T: retail .. ours ..`.
+/// `delta_angles`, `eventSequence` and the `legsAnim` toggle are compared as their change
+/// from the first pair, the ring slots as the drained events.
 fn diff(cap: &Capture, ours: &[Sample], fs: &Pk3Fs) -> Vec<String> {
     let anims = PlayerAnims::load(fs).ok();
     let anim = |wire: i32| {
@@ -1822,11 +1748,9 @@ fn diff(cap: &Capture, ours: &[Sample], fs: &Pk3Fs) -> Vec<String> {
     rows
 }
 
-/// The target's own playerstate against its `FALL` lines on the snapshots
-/// the capture logs its entity on (`!victim`, the fire and target phases,
-/// the kill included): command time, `pm_flags`, `pm_time` and health
-/// exactly, origin and velocity to the line's print. The legs are left
-/// out: a death anim is a random draw.
+/// The target's playerstate against its `FALL` lines where the capture logs its
+/// entity: command time, `pm_flags`, `pm_time` and health exactly, origin and
+/// velocity to the print. No legs: a death anim is a random draw.
 fn target_rows(cap: &Capture, log: &str, ours: &[Sample]) -> Vec<String> {
     let ours: BTreeMap<i32, &TargetPs> = ours
         .iter()
@@ -1904,12 +1828,8 @@ static FIXTURE_LINKMG: vcod_common::manifest::ManifestPath =
 static FIXTURE_LINKMG_SCRIPT: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/turret/mp_carentan-dm-turret-linkmg-script.txt");
 
-/// The victim recipe with the gun linked to a script_origin that rises and
-/// turns under the gunner through the yaw sweep and back through the pitch
-/// sweep (`probe_linkmg`, movers doc 16.2): the gunner, the
-/// gun and the target diffed on retail's level clock in every phase but
-/// `target`. The capture logs no target cmds, so the running target stands
-/// off retail's there; `-linkmg2` below logs them (movers doc 16).
+/// `probe_linkmg` (movers doc 16.2): the gun linked to a script_origin that rises and
+/// turns. The capture logs no target cmds, so the `target` phase is left out.
 #[test]
 fn the_linked_gun_capture_matches_retail_on_mp_carentan() {
     if vcod_common::testing::game_fs_11().is_none() {
@@ -1937,11 +1857,9 @@ fn the_linked_gun_capture_matches_retail_on_mp_carentan() {
     finish(rows, &[]);
 }
 
-/// The phases after the 2026-10-19 run's dismount, which puts the gunner
-/// back on his spot: the 142 step off the sandbags and the slide down the
-/// face (turrets doc 13.3). Its sweep logs no `ct=`, so which frame ran a
-/// cmd stamped at a snapshot's own time is unknown there; the `-spawn`
-/// gate holds every phase.
+/// The phases after the dismount, which puts the gunner back on his spot
+/// (turrets doc 13.3). The sweep before it logs no `ct=`; the `-spawn` gate
+/// holds every phase.
 const AFTER_DISMOUNT: [&str; 5] = ["dismount", "crouch", "uncrouch", "strafe", "refused"];
 
 #[test]
@@ -1975,12 +1893,9 @@ fn the_142_step_off_the_sandbags_matches_retail() {
     finish(rows, &[]);
 }
 
-/// The recipe rerun once more with the gsc logging each placement's level
-/// time and the target logging its own cmds (`--probe-fall`), as
-/// `mp_carentan-dm-turret-<tag>.txt` and its `-script` and `-target`
-/// halves: ours replays it on retail's level clock (`rig_aligned`), the
-/// target's cmds at their own stamps, and diffs every phase. `fs` is the
-/// install's paks, `None` where the capture's server is not the install's.
+/// A `-<tag>` capture that logs each placement's level time and the target's own cmds
+/// (`-script` and `-target` halves), replayed on retail's level clock ([`rig_aligned`]) and
+/// compared in every phase. `fs` is `None` where the capture's server is not the install's.
 fn spawn_gate(
     tag: &str,
     fs: impl Fn() -> Option<Pk3Fs>,
@@ -2019,10 +1934,9 @@ fn spawn_gate(
     finish(rows, gaps);
 }
 
-/// Retail's UO tracer rolls, one per player hit in hit order: a UO round's
-/// only server impact is a player hit's, and a roll that came up sends
-/// `EV_BULLET_TRACER` in the same snapshot (`coduo-diff.md` 21). Ours draws
-/// off its own seed, so the replay takes retail's outcomes.
+/// Retail's UO tracer rolls, one per player hit in hit order: one that came up
+/// sends `EV_BULLET_TRACER` in the same snapshot (coduo-diff.md 21). Ours draws
+/// off its own seed, so the replay takes retail's.
 fn tracer_rolls(cap: &Capture) -> Vec<bool> {
     let mut out = Vec::new();
     for (_, s) in &cap.traces {
@@ -2061,11 +1975,9 @@ fn credit_rows(script: &str, rig: &Rig) -> Vec<String> {
     }
 }
 
-/// The hit-grid captures: the `-spawn` recipe with `probe_hitlog` and
-/// `probe_hitgrid`, whose grids read the pose each round met
-/// (`cod11-turrets.md` 13.6). Ours replays it as [`spawn_gate`] does, with
-/// `cvars` set, and is held to the target's playerstate, every hit's point
-/// and every grid cell; the gunner's own rows are the `-spawn` gates'.
+/// The hit-grid captures, whose grids read the pose each round met
+/// (cod11-turrets.md 13.6): replayed as [`spawn_gate`] does with `cvars` set,
+/// and held to the target's playerstate, every hit's point and every grid cell.
 fn hit_gate(
     tag: &str,
     fs: impl Fn() -> Option<Pk3Fs>,
@@ -2132,11 +2044,9 @@ fn hitbody_rows<'a>(
     }
 }
 
-/// The target's spawn for a capture that predates `PROBE spawnat`: the
-/// spawn think's drift off this sloped point puts ours on retail's origin
-/// to 0.001 on every such capture, where the script's own pick (off a
-/// clock-seeded `holdrand`, map-cycle doc 4.8) can leave him a third of a
-/// unit off. INFERRED: retail's target spawned here.
+/// The target's spawn for a capture that logs no `PROBE spawnat`: the think's
+/// drift off this sloped point puts ours on retail's origin to 0.001 on each of
+/// them. Not measured: that retail's target spawned here.
 const PRE_SPAWNAT: common::SpawnAt = common::CARENTAN_NORTH;
 
 /// Client 0's first `PROBE spawnat <num> <origin> <angles>` line.
@@ -2187,11 +2097,9 @@ const GRID_NEAR: f64 = 0.005;
 /// within 0.0001 of retail's (cod11-turrets.md 13.9).
 const GUNGRID_NEAR: f64 = 0.0005;
 
-/// The captures that log `probe_hitlog`: every hit at retail's time, on the
-/// same victim, location and damage, its point retail's as `fine1` prints
-/// it. A row off it reads `[hit] <time> ...` for a gap to name and
-/// `[hit-far]` past [`HIT_NEAR`], which no gap covers. How far each point
-/// sits from retail's prints under `TURRET_REPORT=1` (turrets doc 13.5).
+/// Every `probe_hitlog` hit at retail's time, on the same victim, location and
+/// damage, its point as `fine1` prints it. A row off it reads `[hit] <time>
+/// ...`, and `[hit-far]` past [`HIT_NEAR`], which no gap covers.
 fn hitfine_rows<'a>(
     theirs: impl Iterator<Item = &'a str>,
     mine: impl Iterator<Item = &'a str>,
@@ -2224,10 +2132,9 @@ fn hitfine_rows<'a>(
     rows
 }
 
-/// Every `probe_hitgrid` row against retail's, cell by cell, each a
-/// distance along the round from the server's own hit point moved back 48:
-/// both turn into a distance from a common origin through that point's
-/// projection on the round, so a cell compares where its ray met the body.
+/// Every `probe_hitgrid` row, cell by cell: each is a distance along the round
+/// from the server's own hit point moved back 48, so both turn into a distance
+/// from a common origin first.
 fn hitgrid_rows<'a>(
     theirs: impl Iterator<Item = &'a str> + Clone,
     mine: impl Iterator<Item = &'a str> + Clone,
@@ -2284,13 +2191,9 @@ fn hitgrid_rows<'a>(
     rows
 }
 
-/// Every `probe_gungrid` line on a frame retail's gunner was mounted
-/// (`eFlags & 0xc000`), and with `probe_gungrid_tail` every line in that
-/// window past a mounted frame, against ours, cell by cell along its ray: the gunner's own pose,
-/// his fire leaves and the dismount's blend out included
-/// (`cod11-turrets.md` 13.9).
-/// A row reads `[gungrid] <phase> t=<time> ...`; a cell past
-/// [`GUNGRID_NEAR`] or met by one side only is a row.
+/// Every `probe_gungrid` line on a frame retail's gunner was mounted, and with
+/// `probe_gungrid_tail` those of the dismount's blend out, cell by cell along its ray
+/// (cod11-turrets.md 13.9). A row reads `[gungrid] <phase> t=<time> ...`.
 fn gungrid_rows<'a>(
     cap: &Capture,
     theirs: impl Iterator<Item = &'a str>,
@@ -2310,9 +2213,8 @@ fn gungrid_rows<'a>(
             .collect()
     };
     let (theirs, mine) = (lines(&mut { theirs }), lines(&mut { mine }));
-    // A recipe with `probe_gungrid_tail` logs the dismount's blend out too:
-    // that long past a mounted frame. The probe also logs any frame its
-    // gunner walks off the spot, which is not his turret pose.
+    // The probe also logs any frame its gunner walks off the spot, which is not
+    // his turret pose.
     let tail: Option<i32> = cap
         .cvars
         .iter()
@@ -2355,17 +2257,14 @@ fn gungrid_rows<'a>(
     rows
 }
 
-/// Where the gunner-grid gates spawn the gunner: `probe_turret`'s spot 40
-/// behind the gun, on the ground. Retail's capture logs no `spawnat` for
-/// him; its first snapshot's `legsAnim` (the idle, toggle set) says his
-/// spawn set the idle once, as a spawn on flat ground does, where our
-/// random pick spins up a walk first (cod11-turrets.md 13.9).
+/// `probe_turret`'s spot behind the gun, on the ground. Retail logs no
+/// `spawnat` for the gunner; his first `legsAnim` says his spawn set the idle
+/// once, as on flat ground (cod11-turrets.md 13.9).
 const GUNNER_SPAWN: Spawn = ([1738.2423, 1860.1884, -23.875], [0.0, 229.0, 0.0]);
 
-/// The gunner-grid captures (`-gungrid-*`): the hit-grid recipe with
-/// `probe_gungrid`, replayed as [`hit_gate`] does and held to the gunner's
-/// own grid alone; the target's rows are the hit-grid gates'. The gunner
-/// joins when retail's did, his idle running from that spawn.
+/// The gunner-grid captures (`-gungrid-*`): replayed as [`hit_gate`] does and
+/// held to the gunner's own grid. The gunner joins when retail's did, his idle
+/// running from that spawn.
 fn gungrid_gate(
     tag: &str,
     fs: impl Fn() -> Option<Pk3Fs>,
@@ -2383,9 +2282,8 @@ fn gungrid_gate(
         )
     };
     let script = read(&path("-script"));
-    // A capture that logs the gunner's attachments (`PROBE models` for the
-    // allied placement) puts them on ours' gunner: his gear is a random
-    // draw, and its packs stand in the grid (cod11-turrets.md 13.9).
+    // His gear is a random draw, and its packs stand in the grid
+    // (cod11-turrets.md 13.9).
     let gunner_num = script
         .lines()
         .filter_map(|l| l.split_once("PROBE place ").map(|(_, r)| r))
@@ -2451,10 +2349,9 @@ fn the_spawn_capture_matches_uo_on_mp_carentan() {
     spawn_gate("spawn-uo", vcod_common::testing::uo_fs, &PROTOCOL_V22, &[]);
 }
 
-/// The 1.1d hit-grid capture's head: the capture predates the gsc's
-/// `PROBE models` line, and its head cells read the boxes of the `a` axis
-/// heads (`xmodelparts/basehead_axis11`) to 0.002 where ours' own draw, a
-/// `b` head, reads them 0.12 off (cod11-turrets.md 13.6).
+/// The 1.1d hit-grid capture logs no `PROBE models` line: its head cells read
+/// the boxes of the `a` axis heads to 0.002, a `b` head's 0.12 off
+/// (cod11-turrets.md 13.6).
 const HEAD_HITGRID: &[(&str, &str)] =
     &[("probe_hitgrid", "1"), ("probe_head", "basehead_axis_a_01")];
 /// The 1.5b hit-grid capture's cvars.
@@ -2478,9 +2375,8 @@ const GUNGRID_15: &[(&str, &str)] = &[
     ("probe_head", "basehead_axis_a_09"),
 ];
 
-/// A firing gunner's own pose on UO, every frame he mans the gun: his fire
-/// leaves on their sync group's node time, and the aim group blending out
-/// on its own leaves (cod11-turrets.md 13.9).
+/// His fire leaves on their sync group's node time, and the aim group blending
+/// out on its own leaves (cod11-turrets.md 13.9).
 #[test]
 fn the_gunner_grid_capture_matches_uo_on_mp_carentan() {
     gungrid_gate(
@@ -2492,9 +2388,8 @@ fn the_gunner_grid_capture_matches_uo_on_mp_carentan() {
     );
 }
 
-/// The same on 1.1d, the gunner in the attachments retail drew him and
-/// the grid logged through the mount's blend in and the dismount's blend
-/// out (cod11-turrets.md 13.9).
+/// In the attachments retail drew him, through the mount's blend in and the
+/// dismount's blend out (cod11-turrets.md 13.9).
 #[test]
 fn the_gunner_grid_capture_matches_retail_on_mp_carentan() {
     gungrid_gate(
@@ -2517,10 +2412,8 @@ fn the_gunner_grid_capture_matches_15b_on_mp_carentan() {
     );
 }
 
-/// The `-spawn-uo` recipe with `probe_hitlog` and `probe_hitwho`: a UO turret round's
-/// damage callback reads the gun as `eInflictor` and the gunner as
-/// `eAttacker` (`Bullet_Fire_Extended`'s inflictor argument, game.mp.uo
-/// 0x7b13c; cod11-turrets.md 6.3), every hit's point as `hit_gate` holds it.
+/// The damage callback reads the gun as `eInflictor` and the gunner as
+/// `eAttacker` (`Bullet_Fire_Extended`, UO 0x7b13c; cod11-turrets.md 6.3).
 #[test]
 fn the_hitwho_capture_matches_uo_on_mp_carentan() {
     const CVARS: &[(&str, &str)] = &[
@@ -2574,11 +2467,8 @@ fn the_hitgrid_capture_matches_15b_on_mp_carentan() {
     );
 }
 
-/// The linked-gun recipe rerun with the target logging its cmds and every
-/// struck body logged (`-linkmg2`): the bodies the rounds strike retail's to
-/// the bit and every hit within [`HIT_NEAR`] of retail's point. The points
-/// still read a few ulps off in z (open, movers doc 16), which `finish`
-/// prints under `TURRET_REPORT=1` and this gate does not hold.
+/// The struck bodies to the bit, every hit within [`HIT_NEAR`]: the points read
+/// a few ulps off in z (open, movers doc 16).
 #[test]
 fn the_linked_gun_hits_match_retail_on_mp_carentan() {
     let cvars = &[
@@ -2611,10 +2501,8 @@ fn the_linked_gun_hits_match_retail_on_mp_carentan() {
     finish(rows, &[]);
 }
 
-/// The 1.1d hit recipe with the struck body logged and the skeleton build's
-/// records dumped (`common/tests/fixtures/skel11`): the wound and the knockback kill,
-/// every hit row and the struck body held to retail's bits
-/// (`cod11-turrets.md` 13.6).
+/// The wound and the knockback kill, every hit row and the struck body to the bit, off the
+/// dumped skeleton records (`common/tests/fixtures/skel11`; cod11-turrets.md 13.6).
 #[test]
 fn the_hitbody2_capture_matches_retail_on_mp_carentan() {
     let cvars = &[
@@ -2654,9 +2542,8 @@ fn the_grounded_hitgrid_capture_matches_uo_on_mp_carentan() {
     );
 }
 
-/// The UO hit-grid recipe with the target's cmd log, its spawn and
-/// the struck body logged, no debugger: the knockback kill, every cell and
-/// the body land on retail's bits (`cod11-turrets.md` 13.6).
+/// The knockback kill, every cell and the body to the bit (cod11-turrets.md
+/// 13.6).
 #[test]
 fn the_cmdlog_hitgrid_capture_matches_uo_on_mp_carentan() {
     let cvars = &[
@@ -2699,10 +2586,8 @@ fn damage_key(line: &str) -> Option<String> {
     Some(fields.map(|i| f.get(i).copied().unwrap_or("?")).join(";"))
 }
 
-/// 1.5's `turret_think_client` (0x62305) runs the aim, the gunner's
-/// placement (0x61389) and the fire only outside a match timeout (turrets
-/// doc 14.3): a gunner moved off his spot while the clock stands stays
-/// where he was put, and the placement takes him back once it runs again.
+/// `turret_think_client` (0x62305) runs the aim, the placement (0x61389) and the fire only outside
+/// a timeout (turrets doc 14.3): moved off his spot, he is taken back once the clock runs again.
 #[test]
 fn a_15_match_timeout_holds_the_gunner_where_he_stands() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
@@ -2762,12 +2647,8 @@ fn a_15_match_timeout_holds_the_gunner_where_he_stands() {
 /// them (turrets doc 2).
 const STAND_FILE: &str = "WEAPONFILE\\weaponClass\\turret\\weaponType\\bullet\\damage\\60\\fireTime\\0.05\\leftArc\\45\\rightArc\\45\\topArc\\40\\bottomArc\\40\\stance\\stand";
 
-/// 1.5b's and UO 1.51b's `--save-turret` captures through the manned aim
-/// (turrets doc 14.3, coduo-diff.md 19): on every mounted snapshot the
-/// barrel is the snapshot's view off the gun clamped to the arcs, with no
-/// 15-degree step and no view forced onto it. The view runs past the arcs
-/// with `delta_angles` left alone, and 1.1's rule would have stepped the
-/// barrel on the flick and the sweeps' edges. Needs no paks.
+/// The barrel is the view off the gun clamped to the arcs, with no 15-degree
+/// step and no view forced onto it (turrets doc 14.3, coduo-diff.md 19).
 #[test]
 fn the_1_5_and_uo_barrels_follow_the_clamped_view() {
     use vcod_server::game::turret::{AimRule, TurretDef, TurretKeys, TurretRecord, aim};
@@ -2841,10 +2722,8 @@ fn the_1_5_and_uo_barrels_follow_the_clamped_view() {
     }
 }
 
-/// The round's pass entity is the gun, not the gunner (turrets doc 6.3), so
-/// nothing but the muzzle's lead keeps a gunner out of his own line. At the
-/// corners and the middle of the stand, duck and prone guns' arcs he never
-/// takes his own round.
+/// The round's pass entity is the gun (turrets doc 6.3): only the muzzle's lead keeps a
+/// gunner out of his own line, at the corners and the middle of every gun's arcs.
 #[test]
 fn a_gunner_never_meets_his_own_round() {
     for info in [
@@ -2911,13 +2790,9 @@ fn seatnext_read<'a>(mut log: impl Iterator<Item = &'a str>) -> Option<String> {
     Some(l[l.find('(')?..].trim_end().to_string())
 }
 
-/// `ClientSpawn` lets go of the gun before its think (turrets doc 8): a
-/// gunner the script spawns off the gun reads the spawn's think origin in
-/// the spawning thread, as retail's, and his spawn frame carries the
-/// release's teleport pair. Its angles are the think's view
-/// (cod11-gametypes-re-bel.md 8.6): 0 on 1.1, the yaw through
-/// `SHORT2ANGLE` on UO. A frame later, on the cmds retail's next frame ran,
-/// the script reads retail's `PROBE seatnext`.
+/// `ClientSpawn` lets go of the gun before its think (turrets doc 8): the spawning thread reads
+/// the think's origin and view (cod11-gametypes-re-bel.md 8.6), the spawn frame carries the
+/// release's teleport pair, and a frame later the script reads retail's `PROBE seatnext`.
 fn a_gunner_spawned_off_the_gun(fs: Option<Pk3Fs>, p: &'static Cod1Wire, fixture: &str) {
     let Some(fs) = fs else { return };
     let mut rig = build_on(
@@ -3030,13 +2905,8 @@ fn a_gunner_spawned_off_the_gun_reads_retail_s_origin_uo() {
     );
 }
 
-/// `mp_carentan-dm-turret-full.txt`: the recipe once more, its `!trace`
-/// lines carrying the gunner's origin and velocity at full precision
-/// (`exact=`, `velocity=`). From the strafe off the sandbags to the end
-/// (the step onto the 52-degree face, the fall down it and the run on)
-/// ours lands on retail's origin to the bit on every snapshot: 1.1d's air
-/// move, step scale and slide down a steep face are retail's
-/// (cod11-turrets.md 13.3).
+/// `mp_carentan-dm-turret-full.txt`: the step onto the 52-degree face, the fall
+/// down it and the run on (cod11-turrets.md 13.3).
 #[test]
 fn the_fall_off_the_sandbags_matches_retail_to_the_bit() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -3071,12 +2941,9 @@ fn the_fall_off_the_sandbags_matches_retail_to_the_bit() {
     assert!(checked > 20, "{checked}");
 }
 
-/// One round of carentan's gun through two crouched players in contact,
-/// client 1 with his back to the gunner and client 2 bent over client 1's
-/// sights: its legs meet 1, 2, 1 and 2 again (combat doc 2.4, "A round and
-/// its own shooter"). Returns both snapshots of the shot's own frame, and
-/// what the round took off client 1 hit by hit. With `dies` client 1 has
-/// just the health to outlive the first.
+/// One round through two crouched players in contact, whose legs meet 1, 2, 1 and 2 again
+/// (combat doc 2.4, "A round and its own shooter"). Returns both snapshots of its frame and
+/// what it took off client 1 hit by hit. With `dies` client 1 outlives only the first.
 fn round_through_a_pair(dies: bool) -> Option<([Snapshot; 2], Vec<i32>)> {
     const SCRIPT: &str = r#"
 main()
@@ -3166,9 +3033,8 @@ damage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, 
     Some(([snap(&cl[1]), snap(&cl[2])], first))
 }
 
-/// `P_DamageFeedback` runs once in a victim's own `ClientEndFrame`, on all
-/// the frame dealt him (combat doc 6): a round that strikes a player on two
-/// of its legs shows him one hit of the summed damage.
+/// `P_DamageFeedback` runs once, in the victim's own `ClientEndFrame`, on the
+/// frame's sum (combat doc 6).
 #[test]
 fn a_gun_round_that_strikes_a_player_twice_gives_him_one_feedback() {
     let Some((snaps, hits)) = round_through_a_pair(false) else {
@@ -3183,9 +3049,8 @@ fn a_gun_round_that_strikes_a_player_twice_gives_him_one_feedback() {
     assert_eq!(snaps[1].ps.field_i32(p, "damageEvent"), 1);
 }
 
-/// A player the round's later leg kills takes no feedback for the earlier
-/// one: his `ClientEndFrame` finds him dead (combat doc 6). The round goes
-/// on without him.
+/// His `ClientEndFrame` finds him dead (combat doc 6). The round goes on
+/// without him.
 #[test]
 fn a_gun_round_whose_second_strike_kills_gives_no_feedback() {
     let Some((snaps, hits)) = round_through_a_pair(true) else {

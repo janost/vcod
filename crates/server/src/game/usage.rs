@@ -21,12 +21,9 @@ pub enum Positions<'a> {
     Lines(&'a dyn Fn(&str) -> Option<&'a str>),
 }
 
-/// Threads grouped by their whole call stack, sorted as retail's qsort
-/// orders code addresses (file install order, then position; a shorter
-/// stack first on a shared prefix), each group's count and its var and
-/// endon usage summed as floats and truncated (0x809d556..0x809d5b3) over
-/// the innermost position and its callers, then `(class, count, usage)` for
-/// every object class that has any.
+/// Threads grouped by their whole call stack, sorted as retail's qsort orders code addresses (file
+/// install order, then position), the var and endon usage summed as floats and truncated
+/// (0x809d556); then `(class, count, usage)` for every object class that has any.
 pub fn script_usage(
     threads: &[ThreadUsage],
     classes: &[(&str, usize, usize)],
@@ -86,10 +83,9 @@ fn position(out: &mut String, pos: &UsagePos, positions: &Positions) {
     out.push_str("*\n");
 }
 
-/// Each string as `SL_GetString` would size it in the tree: a four-byte
-/// header and the NUL, rounded up to a power of two of buckets
-/// (`MT_GetSize` 0x809ae08). The free space is reported as one block per
-/// set bit, the tree a compacted heap would leave.
+/// Each string as `SL_GetString` would size it (`MT_GetSize` 0x809ae08): a four-byte header and the
+/// NUL, rounded up to a power of two of buckets. The free space is one block per set bit, as a
+/// compacted heap would leave it.
 pub fn string_usage(lengths: &[usize]) -> String {
     let used: usize = lengths
         .iter()
@@ -136,8 +132,7 @@ mod tests {
         }
     }
 
-    /// Retail's shape (captured on 1.1d): one block per distinct stack, the
-    /// waiting position first and every caller after a `called from:`.
+    /// Captured on 1.1d.
     #[test]
     fn script_usage_groups_threads_by_stack() {
         let a = [
@@ -169,10 +164,8 @@ mod tests {
         );
     }
 
-    /// Retail 1.1d on mp_brecourt, `tdm`, with `developer_script 1`: the
-    /// gametype's two waits, then the minefields' 32 (handshake doc,
-    /// "Console commands over rcon"). The gametype installs first, so it
-    /// sorts first although `_minefields` sorts before it by name.
+    /// Retail 1.1d on mp_brecourt (handshake doc, "Console commands over rcon"): the gametype
+    /// installs first, though `_minefields` sorts before it by name.
     #[test]
     fn script_usage_orders_groups_by_install_order() {
         let tdm = "maps/mp/gametypes/tdm";
@@ -193,8 +186,7 @@ mod tests {
         assert!(text.contains("count: 32, var usage: 64, endon usage: 0\n"));
     }
 
-    /// 1.1d's `probe_usage` at `developer` 1: the line with each tab one
-    /// space and its `\r`, the caret under the column; at 0 the offset.
+    /// 1.1d's `probe_usage`.
     #[test]
     fn script_usage_prints_the_line_and_caret_or_the_offset() {
         let mut t = thread(&[(0, "maps/mp/_minefields", 3)], 2.0, 0.0);

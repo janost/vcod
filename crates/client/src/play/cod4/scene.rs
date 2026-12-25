@@ -43,27 +43,20 @@ pub struct Drawn {
     pub origin: Vec3,
     /// Pitch, yaw, roll in degrees.
     pub angles: Vec3,
-    /// A player's or corpse's pose inputs; `None` for anything else, or a
-    /// body whose client state names no model.
+    /// `None` for anything but a player or corpse, or for a body whose client state names no model.
     pub body: Option<BodyView>,
-    /// A helicopter's controllers and damage stage; `None` for anything
-    /// else.
+    /// A helicopter's; `None` for anything else.
     pub vehicle: Option<VehicleView>,
-    /// A mounted gun's `lerp.u.turret.gunAngles` (pitch, yaw, the flash's
-    /// pitch), lerped between the two snapshots; `None` for anything else.
+    /// A mounted gun's `lerp.u.turret.gunAngles` (pitch, yaw, the flash's pitch).
     pub turret: Option<[f32; 3]>,
-    /// The newer snapshot's `lerp.eFlags` 0x40: a gun firing
-    /// (`CG_mg42_PreControllers`, cod4-client-view.md 13).
+    /// `lerp.eFlags` 0x40: a gun firing (`CG_mg42_PreControllers`, cod4-client-view.md 13).
     pub firing: bool,
-    /// The newer snapshot's `partBits`: the bones `hidePart` hid, whose
-    /// surfaces the model draws without (cod4-client-view.md 15).
+    /// `partBits`: the bones `hidePart` hid (cod4-client-view.md 15).
     pub part_bits: [u32; 4],
 }
 
-/// What a helicopter is posed and smoked from (the pose controllers and
-/// the vehicle effects step, cod4-client-view.md 11): its
-/// `lerp.u.vehicle` angles between the two snapshots, in degrees, and its
-/// `un1.helicopterStage`.
+/// A helicopter's lerped `lerp.u.vehicle` angles, degrees, and its `un1.helicopterStage`
+/// (cod4-client-view.md 11).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct VehicleView {
     pub body_pitch: f32,
@@ -73,9 +66,8 @@ pub struct VehicleView {
     pub stage: u32,
 }
 
-/// What a player or corpse is posed from: its entity's anims, flags and
-/// angles in CoD2's numbering (the shared pose code's), the models its
-/// client state names and the weapon it holds.
+/// What a player or corpse is posed from: its entity's anims, flags and angles in CoD2's numbering,
+/// the models its client state names and the weapon it holds.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BodyView {
     pub frame: BodyFrame,
@@ -85,14 +77,13 @@ pub struct BodyView {
     /// Its `weaponModel`, the camo: the `worldModel[]` slot the held gun
     /// draws (`iw3mp.exe` 0x407401..0x40746a, cod4-client-view.md 4.7).
     pub weapon_model: usize,
-    /// An `ET_PLAYER_CORPSE`: its models are the ones copied when it
-    /// arrived, not its client's live ones (`play::cod4_players`).
+    /// An `ET_PLAYER_CORPSE`: its models are the ones copied when it arrived, not its client's live
+    /// ones.
     pub corpse: bool,
-    /// Its `pos.trType` is one of `startRagdoll`'s (9 to 11): the client
-    /// simulates its bones (`play::cod4_players`, cod4-combat.md 5.1).
+    /// `pos.trType` is one of `startRagdoll`'s (9 to 11): the client simulates its bones
+    /// (cod4-combat.md 5.1).
     pub ragdoll: bool,
-    /// A gunner's gun (`eFlags` 0x300): `otherEntityNum` when it names a
-    /// general entity (`CG_PlayerTurretPositionAndBlend`'s test), and the
+    /// A gunner's gun (`eFlags` 0x300): `otherEntityNum` when it names a general entity, and the
     /// gun's weapon when the snapshot carries it.
     pub gun: Option<(u32, Option<String>)>,
 }
@@ -100,33 +91,28 @@ pub struct BodyView {
 /// The frame to draw: the eye, its angles and the entities.
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
-    /// The player `CG_ScanForCrosshairEntity`'s trace met this frame
-    /// ([`crosshair_scan`]).
+    /// The player `CG_ScanForCrosshairEntity`'s trace met ([`crosshair_scan`]).
     pub crosshair_hit: Option<CrosshairHit>,
     pub eye: Vec3,
-    /// The view weapon's lighting origin: the feet raised by
-    /// `viewHeightCurrent` and leaned 16 and 20
-    /// (`CG_AddViewWeapon`, iw3mp.exe 0x456dd7, cod4-world.md 3.3).
+    /// The view weapon's lighting origin: the feet raised by `viewHeightCurrent` and leaned 16 and
+    /// 20 (`CG_AddViewWeapon`, iw3mp.exe 0x456dd7, cod4-world.md 3.3).
     pub light_eye: Vec3,
     /// `ps.viewangles`: pitch, yaw, roll.
     pub angles: Vec3,
-    /// `cg.refdefViewAngles` before an earthquake: [`Self::angles`] with
-    /// the sway, the bob and the damage kick on them.
+    /// `cg.refdefViewAngles` before an earthquake: [`Self::angles`] with the sway, the bob and the
+    /// damage kick.
     pub drawn_angles: Vec3,
     pub entities: Vec<Drawn>,
-    /// The map's dynamic entities that draw: the def's index and the pose
-    /// (`vcod_cod4::dynent`).
+    /// The def's index and the pose of the map's dynamic entities that draw.
     pub dynents: Vec<(u32, Vec3, glam::Quat)>,
-    /// The time of the newer snapshot drawn (`cg.nextSnap`), whose
-    /// states the entities carry.
+    /// The newer snapshot's time (`cg.nextSnap`), whose states the entities carry.
     pub server_time: i32,
     /// The time drawn: between the two newest snapshots' (`cg.time`).
     pub render_time: i32,
-    /// The view is another client's (a followed player, the killcam), not
-    /// our own body's.
+    /// The view is another client's (a followed player, the killcam).
     pub following: bool,
-    /// The view starts over between the two snapshots drawn (a spawn, a
-    /// teleport, another client's view): drawn at the newer, unlerped.
+    /// The view starts over between the two snapshots (a spawn, a teleport, another client's view):
+    /// drawn at the newer, unlerped.
     #[cfg_attr(not(test), allow(dead_code))]
     pub view_reset: bool,
     /// What the view weapon reads off the drawn playerstate.
@@ -135,20 +121,16 @@ pub struct Scene {
     pub hands: Option<String>,
     /// The newer snapshot's `dof*` fields (`crate::cod4_dof`).
     pub dof: crate::cod4_dof::PsDof,
-    /// `cg.renderingThirdPerson`: the camera drawn instead of the eye
-    /// (`play::cod4_third_person`); `None` in first person.
+    /// `cg.renderingThirdPerson`'s camera; `None` in first person.
     pub third_person: Option<ThirdPerson>,
-    /// Each `ET_PRIMARY_LIGHT`'s light and the slot it writes this frame
-    /// ([`light_slots`]).
+    /// Each `ET_PRIMARY_LIGHT`'s light and the slot it writes this frame.
     pub lights: Vec<(u8, vcod_cod4::light_entity::Slot)>,
 }
 
 impl Cod4Session {
-    /// The view and entities at this frame's `cl.serverTime`
-    /// ([`Self::step`]'s clock), lerped between the snapshots either side
-    /// of it, as `CG_ProcessSnapshots` and `CG_InterpolatePlayerState` do
-    /// with no prediction (cod4-client-view.md 2); our own view predicted
-    /// over them (section 5), which steps the predictor, so once a frame.
+    /// The view and entities at this frame's `cl.serverTime`, lerped as `CG_ProcessSnapshots` and
+    /// `CG_InterpolatePlayerState` do (cod4-client-view.md 2), our own view predicted over them
+    /// (5). It steps the predictor: once a frame.
     pub fn scene(&mut self) -> Option<Scene> {
         // The source alone, so the predictor can be stepped beside it.
         let c = source_client(&self.source);
@@ -159,9 +141,8 @@ impl Cod4Session {
         };
         self.mirror = Some(mirror);
         let time = self.cg_time?;
-        // `cg.snap`: the newest at or before the time (the first when the
-        // time is before them all); `cg.nextSnap` the first after it, or
-        // `cg.snap` again when none has come.
+        // `cg.snap`: the newest at or before the time, else the first. `cg.nextSnap`: the first
+        // after it, or `cg.snap` again when none has come.
         let at = c
             .snapshots
             .iter()
@@ -187,9 +168,8 @@ impl Cod4Session {
         let old_ps = if reset { &new.ps } else { &old.ps };
         let f = |ps: &PlayerState, name: &str| ps_f32(ps, name);
         let lerp1 = |name: &str| f(old_ps, name) + (f(&new.ps, name) - f(old_ps, name)) * frac;
-        // Our own view is the newest cmd's over the next snapshot's
-        // `delta_angles` (`PM_UpdateViewAngles`, unlerped); one we follow
-        // (the killcam) lerps its own.
+        // Our own view is the newest cmd's over the next snapshot's `delta_angles`
+        // (`PM_UpdateViewAngles`, unlerped); one we follow lerps its own.
         let own = new.ps.word(vcod_cod4::ps_word!("clientNum")) == gs.client_num as u32;
         let mut angles = match self.cmd_angles.filter(|_| own) {
             Some(a) => vec3(|k| {
@@ -201,10 +181,8 @@ impl Cod4Session {
                 lerp_angles(view(old_ps), view(&new.ps), frac)
             }
         };
-        // A demo's own view: the recorder's rows lerped at the drawn time,
-        // all read ahead; his eye the playerstate's lerp. Rows read with
-        // their messages lag the snapshots, so the view and eye stood
-        // still between them and stepped at the snapshot rate.
+        // A demo's own view: the recorder's rows lerped at the drawn time, read ahead, because rows
+        // read with their messages lag the snapshots.
         if own
             && let Source::Demo(d) = &self.source
             && let Some(view) = d.archived_view(time)
@@ -238,9 +216,8 @@ impl Cod4Session {
                 .filter(|p| {
                     (ent_u32(p, "lerp.eFlags") ^ ent_u32(e, "lerp.eFlags")) & EF_TELEPORT == 0
                 });
-            // A `physicsLaunch`ed part flies on this client alone, from
-            // the first frame its current state reads `TR_PHYSICS`
-            // (`CG_CalcEntityPhysicsPositions`, cod4-gsc.md 3.6).
+            // A `physicsLaunch`ed part flies on this client alone, from the first frame its current
+            // state reads `TR_PHYSICS` (cod4-gsc.md 3.6).
             let flown = match (&visual, &self.world) {
                 (Visual::Model(m), Some(w)) if cod4_physics::launched(prev.unwrap_or(e)) => {
                     self.physics.place(prev.unwrap_or(e), m, w, render_time)
@@ -269,8 +246,7 @@ impl Cod4Session {
                 }
             };
             let mut body = body_view(gs, new, &weapons, e, origin, angles);
-            // `CG_InterpolateEntityPosition`: a player's lean and move
-            // direction step between the two snapshots with its angles
+            // A player's lean and move direction step between the two snapshots with its angles
             // (cod4-player-anims.md 8).
             if let (Some(b), Some(p)) = (body.as_mut(), prev)
                 && e.etype() == ET_PLAYER
@@ -322,9 +298,7 @@ impl Cod4Session {
                 part_bits: std::array::from_fn(|k| ent_u32(e, &format!("partBits[{k}]"))),
             });
         }
-        // `CG_PredictPlayerState`: our own view, not one we follow
-        // (`otherFlags` 2) nor a linked body, is the snapshot's playerstate
-        // with our cmds replayed on it (cod4-client-view.md 5).
+        // Not one we follow (`otherFlags` 2) nor a linked body (cod4-client-view.md 5).
         if let Some(w) = &self.world {
             let kept = self.level_defs.as_ref();
             if kept.is_none_or(|(l, _)| !Arc::ptr_eq(l, &weapons)) {
@@ -381,12 +355,8 @@ impl Cod4Session {
                     self.cmd_last = self.cmd_last.max(t);
                     self.cmd_last
                 };
-                // The cmds built by now, and the frame's own, stamped now:
-                // live, the last sent's keys and view; a capture's, those
-                // its client sent for this moment (the first cmd at or past
-                // it), where a frame-rate client would have built one, its
-                // view eased from the cmd before (replay-only smoothing,
-                // cod4-client-view.md 6).
+                // A capture's: the first cmd at or past this moment, its view eased from the cmd
+                // before (cod4-client-view.md 6).
                 let (cmds, next): (Vec<Cmd>, Option<Cmd>) = match &self.source {
                     Source::Capture { cmds, .. } => {
                         let k = cmds.partition_point(|c| c.server_time <= now);
@@ -438,11 +408,8 @@ impl Cod4Session {
             }
         };
         self.shot_solids = solids;
-        // `CG_TransitionPlayerState` on the predicted state: its ring's new
-        // events fire this frame, and the snapshots' copies of them never
-        // (`walk_snapshot` leaves a predicted ring alone).
-        // `cg.lastFrame.aimSpreadScale`: the last frame's, which an own
-        // shot's spread reads (cod4-effects.md 12.2).
+        // `cg.lastFrame.aimSpreadScale`: an own shot's spread reads the last frame's
+        // (cod4-effects.md 12.2).
         let last_scale = self
             .last_predicted
             .as_ref()
@@ -566,9 +533,8 @@ impl Cod4Session {
             );
         }
         let land = self.kick.landing(render_time);
-        // In third person `CG_CalcViewValues` skips the whole first-person
-        // offset (0x451c69..0x451c77): the eye is the origin raised by
-        // the view height alone.
+        // In third person `CG_CalcViewValues` skips the whole first-person offset
+        // (0x451c69..0x451c77): the eye is the origin raised by the view height alone.
         let third = cod4_third_person::rendering(self.third_person, u("pm_type"));
         let mut drawn_angles = angles;
         // `CG_OffsetFirstPersonView` (0x450050, cod4-client-view.md 17).
@@ -642,11 +608,8 @@ impl Cod4Session {
                 view_height,
             }
         });
-        // `CG_AddPacketEntities` adds `cg.predictedPlayerEntity`, the
-        // drawn playerstate's own body, under `otherFlags & 6`
-        // (0x452af0..0x452b6d); `CG_Player` (0x445370) draws it only in
-        // third person, and never with `eFlags` 0x20 or 0x20000, a dead
-        // one (0x44537e..0x4453b7): the corpse is the snapshot's.
+        // `CG_Player` (0x445370) draws our own body only in third person, and never with `eFlags`
+        // 0x20 or 0x20000, a dead one: the corpse is the snapshot's.
         if third && u("otherFlags") & 6 != 0 {
             let ps = predicted
                 .as_ref()
@@ -740,10 +703,8 @@ impl Cod4Session {
         Some(scene)
     }
 
-    /// `CG_OffsetThirdPersonView`'s camera off `vieworg` (raised by the
-    /// view height) and the view's angles, its traces `CG_TraceCapsule`'s
-    /// through the clip map and the snapshot's solids but `pass`
-    /// (0x44fa00); unclipped before the level's clip map is in.
+    /// `CG_OffsetThirdPersonView`'s camera off `vieworg` (raised by the view height); its traces
+    /// pass over `pass` (0x44fa00) and are unclipped before the level's clip map is in.
     pub fn third_person_camera(
         &self,
         vieworg: Vec3,
@@ -767,9 +728,8 @@ impl Cod4Session {
     }
 }
 
-/// A player under the crosshair: his client number, whether he is a
-/// teammate (`None` while we spectate, team 3), and how far he stands
-/// from the eye, squared.
+/// The player under the crosshair. `teammate` is `None` while we spectate (team 3); the distance
+/// from the eye is squared.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrosshairHit {
     pub client: u32,
@@ -777,11 +737,8 @@ pub struct CrosshairHit {
     pub dist_sq: f32,
 }
 
-/// `CG_ScanForCrosshairEntity`'s trace (`iw3mp.exe` 0x42dbf0,
-/// cod4-hud.md 17): a point from the eye 8192 (0x70baf8) along the view
-/// under 0x2803001, passing our own body, that must end on a client
-/// (an entity under 64). A teammate shares our team, team 0 sharing
-/// none.
+/// `CG_ScanForCrosshairEntity`'s trace (`iw3mp.exe` 0x42dbf0, cod4-hud.md 17): 8192 along the view
+/// under 0x2803001, passing our own body, to a client. Team 0 shares no team.
 pub fn crosshair_scan(
     world: &impl vcod_cod4::pmove::PmWorld,
     eye: Vec3,
@@ -815,9 +772,7 @@ pub fn crosshair_scan(
     })
 }
 
-/// `CG_PredictPlayerState` predicts `ps` (cod4-client-view.md 5): our own
-/// view, not one we follow (`otherFlags` 2) nor a linked body, once a
-/// prediction world was handed in.
+/// Our own view, not one we follow (`otherFlags` 2) nor a linked body (cod4-client-view.md 5).
 pub(super) fn predicts(world: bool, gs: &Gamestate, ps: &PlayerState) -> bool {
     let u = |f: &str| ps.get(f).unwrap_or(0);
     let linked = matches!(
@@ -827,17 +782,12 @@ pub(super) fn predicts(world: bool, gs: &Gamestate, ps: &PlayerState) -> bool {
     world && u("clientNum") == gs.client_num as u32 && u("otherFlags") & 2 == 0 && !linked
 }
 
-/// The longest gap between a capture's cmds [`eased_cmd`] eases across,
-/// ms, and the fastest turn, degrees a ms: a faster one is a snap (a
-/// scripted view, or the client making up a `delta_angles` change),
-/// which the view takes at once.
+/// ms, and degrees a ms: past either the view snaps, as a scripted view does.
 const EASE_MAX_MS: i32 = 250;
 const EASE_MAX_TURN: f32 = 0.36;
 
-/// `next` with its view eased from `prev`'s by how far `now` is between
-/// their times, each angle the short way round in `SHORT` units: a
-/// capture's client sent a cmd every 16 to 100 ms, and its view would
-/// otherwise turn in those steps. Replay-only smoothing.
+/// `next` with its view eased from `prev`'s, each angle the short way round in `SHORT` units: a
+/// capture's client sent a cmd every 16 to 100 ms. Replay only.
 pub(super) fn eased_cmd(prev: &Cmd, next: &Cmd, now: i32) -> Cmd {
     let span = next.server_time - prev.server_time;
     let d: [i16; 3] = std::array::from_fn(|k| next.angles[k].wrapping_sub(prev.angles[k]) as i16);
@@ -852,7 +802,6 @@ pub(super) fn eased_cmd(prev: &Cmd, next: &Cmd, now: i32) -> Cmd {
     Cmd { angles, ..*next }
 }
 
-/// Weapon `n`'s name.
 pub fn weapon_name(weapons: &[String], n: u32) -> Option<&str> {
     weapons
         .get((n as usize).checked_sub(1)?)
@@ -867,14 +816,12 @@ pub(super) fn model_cs(gs: &Gamestate, index: u32) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
-/// A client's body model: its `clientState.modelindex`.
 fn body_model(gs: &Gamestate, snap: &Snapshot, client: u32) -> Option<String> {
     let c = snap.clients.iter().find(|c| c.0[0] == client)?;
     model_cs(gs, client_u32(c, "modelindex"))
 }
 
-/// What `e` draws as; `None` for what is never drawn (event entities, an
-/// entity, a body, a missile or an item with no model).
+/// `None` for what is never drawn.
 pub(super) fn visual(
     gs: &Gamestate,
     snap: &Snapshot,
@@ -897,10 +844,8 @@ pub(super) fn visual(
         // A helicopter's model rides `un2`, its `index` 0
         // (`play-1.7-hardpoint.txt`, cod4-gsc.md 3.2).
         ET_HELICOPTER => Visual::Model(model_cs(gs, ent_u32(e, "un2"))?),
-        // An item's `index` is its weapon plus 128 times its camo (the kill
-        // capture's dropped M16, cod4-netfields.md 10); the client draws
-        // `worldModel[index >> 7]` (`iw3mp.exe` 0x4328bf..0x4328e7,
-        // cod4-client-view.md 4.7), keyed `weapon:<name>#<slot>` past slot 0.
+        // An item's `index` is its weapon plus 128 times its camo (cod4-netfields.md 10), whose
+        // `worldModel[]` slot it draws (`iw3mp.exe` 0x4328bf..0x4328e7).
         ET_ITEM => {
             let name = weapon(index & 0x7f)?;
             Visual::Model(match index >> 7 {
@@ -913,11 +858,8 @@ pub(super) fn visual(
     })
 }
 
-/// Each `ET_PRIMARY_LIGHT` in `new` as `CG_PrimaryLight` (`iw3mp.exe`
-/// 0x4346c0, cod4-world.md 3.5.2.2) rewrites its light in `lights`: from
-/// its state in `old` (its new one when it is new to the snapshots or
-/// its teleport bit toggled) to `new`'s at `frac`, its trajectories at
-/// `time`.
+/// `CG_PrimaryLight` (`iw3mp.exe` 0x4346c0, cod4-world.md 3.5.2.2). A light new to the snapshots,
+/// or with its teleport bit toggled, starts from its state in `new`.
 pub(super) fn light_slots(
     lights: &[vcod_cod4::map::PrimaryLight],
     old: &Snapshot,
@@ -954,27 +896,23 @@ pub(super) fn light_slots(
         .collect()
 }
 
-/// Whether an entity lerps between its two snapshots: its older state is
-/// `TR_INTERPOLATE` (the newer not `TR_PHYSICS`), or it is a client on
-/// `TR_LINEAR_STOP`; anything else runs its trajectory
-/// (cod4-player-anims.md 6; INFERRED, not yet confirmed on 1.7).
+/// The older state is `TR_INTERPOLATE` (the newer not `TR_PHYSICS`), or a client is on
+/// `TR_LINEAR_STOP`; anything else runs its trajectory (cod4-player-anims.md 6).
 fn interpolates(old: &EntityState, new: &EntityState) -> bool {
     let t = ent_u32(old, "lerp.pos.trType");
     (t == TR_INTERPOLATE && ent_u32(new, "lerp.pos.trType") != TR_PHYSICS)
         || (t == TR_LINEAR_STOP && old.number() < 64)
 }
 
-/// CoD4's `trType`s (`trType_t`): CoD2's up to `TR_GRAVITY`, then
-/// `TR_ACCELERATE` 6, `TR_DECELERATE` 7, `TR_PHYSICS` 8 and the ragdoll
-/// types 9 to 11.
+/// `trType_t`: CoD2's up to `TR_GRAVITY`, then `TR_ACCELERATE` 6, `TR_DECELERATE` 7, `TR_PHYSICS` 8
+/// and the ragdoll types 9 to 11.
 const TR_INTERPOLATE: u32 = 1;
 const TR_LINEAR_STOP: u32 = 3;
 const TR_PHYSICS: u32 = 8;
 
-/// `lerp.<prefix>` as a CoD2 trajectory, CoD4's type renumbered onto
-/// CoD2's (`BG_EvaluateTrajectory` treats `TR_PHYSICS` and
-/// `TR_RAGDOLL_INTERPOLATE` as stationary, `TR_FIRST_RAGDOLL` as linear and
-/// `TR_RAGDOLL_GRAVITY` as gravity).
+/// `lerp.<prefix>` with CoD4's type renumbered onto CoD2's: `BG_EvaluateTrajectory` treats
+/// `TR_PHYSICS` and `TR_RAGDOLL_INTERPOLATE` as stationary, `TR_FIRST_RAGDOLL` as linear,
+/// `TR_RAGDOLL_GRAVITY` as gravity.
 pub(super) fn trajectory(e: &EntityState, prefix: &str) -> Trajectory2 {
     let f = |name: &str| ent_u32(e, &format!("lerp.{prefix}.{name}"));
     let v = |name: &str| vec3(|k| ent_f32(e, &format!("lerp.{prefix}.{name}[{k}]")));
@@ -995,9 +933,8 @@ pub(super) fn trajectory(e: &EntityState, prefix: &str) -> Trajectory2 {
     }
 }
 
-/// CoD4's `eFlags` in CoD2's numbering: the same bits but the mantle,
-/// 0x8000 on CoD4 and 0x4000 on CoD2 (cod4-pmove.md 17.1,
-/// cod4-player-anims.md 3; INFERRED, not yet confirmed on 1.7).
+/// The same bits but the mantle, 0x8000 on CoD4 and 0x4000 on CoD2 (cod4-pmove.md 17.1,
+/// cod4-player-anims.md 3).
 pub fn cod2_flags(e: u32) -> i32 {
     const MANTLE: u32 = 0x8000;
     let kept = (e & !(MANTLE | 0x4000)) as i32;
@@ -1008,10 +945,8 @@ pub fn cod2_flags(e: u32) -> i32 {
     }
 }
 
-/// A player's or corpse's [`BodyView`]: the client state's body and its
-/// six attachments on their tags (an empty tag grafts by the
-/// attachment's root bone: cod4-player-anims.md 5, INFERRED, not yet
-/// confirmed on 1.7), the entity's anims, flags and angles.
+/// The client state's body and its six attachments on their tags; an empty tag grafts by the
+/// attachment's root bone (cod4-player-anims.md 5).
 fn body_view(
     gs: &Gamestate,
     snap: &Snapshot,
@@ -1075,8 +1010,7 @@ fn body_view(
     })
 }
 
-/// A player's move direction: a signed byte of degrees
-/// (`BG_PlayerStateToEntityState`).
+/// A signed byte of degrees (`BG_PlayerStateToEntityState`).
 pub(super) fn movement_dir(e: &EntityState) -> f32 {
     f32::from(ent_u32(e, "lerp.u.player.movementDir") as u8 as i8)
 }

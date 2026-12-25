@@ -1,11 +1,7 @@
-//! `challenge_t`: the table `SV_GetChallenge`, `SV_DirectConnect` and
-//! `SV_DropClient` share. All four retail servers keep it the same way
-//! (cod11-server-handshake.md, "The challenge table"): 1024 slots, no
-//! expiry, a new challenge over the slot with the lowest creation time,
-//! every lookup on the whole address, port included. 1.1d's table is at
-//! 0x83b67f8 (`SV_GetChallenge` 0x8084d90), 1.5b's at 0x83ccde0
-//! (0x80889d0), UO 1.51b's at 0x84f7060 (0x80897d4), CoD2 1.3's at
-//! 0x84230dc (0x808d18e). Times are the caller's server clock in ms.
+//! `challenge_t`, alike on all four retail servers (cod11-server-handshake.md,
+//! "The challenge table"): 1024 slots, no expiry, a new challenge over the slot
+//! written longest ago, every lookup on the whole address, port included. Times
+//! are the caller's server clock in ms.
 
 use std::hash::{BuildHasher, RandomState};
 use std::net::SocketAddr;
@@ -35,11 +31,9 @@ struct Slot {
 
 pub struct Challenges {
     slots: Vec<Slot>,
-    /// vcod's mask over each drawn challenge: SipHash of the address and
-    /// the draw under a per-process key from the OS, so a challenge says
-    /// nothing of the `rand()` stream it came off and one sent to a spoofed
-    /// address cannot be guessed. Retail sends the draw itself. `None`
-    /// sends the draw (the A/B gates that compare it with retail's).
+    /// vcod's mask over each drawn challenge, SipHash under a per-process key: a challenge
+    /// says nothing of the `rand()` stream, and one sent to a spoofed address cannot be
+    /// guessed. `None` sends the draw itself, as retail does.
     key: Option<Key>,
 }
 
@@ -61,12 +55,9 @@ impl Default for Challenges {
 }
 
 impl Challenges {
-    /// `SV_GetChallenge` on its answer-at-once path: the first slot not
-    /// connected whose address is `from`, else the slot with the lowest
-    /// time (the first of a tie; an unwritten slot's is 0) overwritten
-    /// with `draw()` under [`Self::key`]'s mask. Either way `pingTime` is
-    /// `now`. Returns the challenge to send. `draw` runs only for a new
-    /// slot, so the caller's `rand()` draws are retail's.
+    /// `SV_GetChallenge`: the first slot not connected whose address is `from`, else the
+    /// one with the lowest time (the first of a tie) overwritten with `draw()` under the
+    /// mask. `pingTime` is `now` either way. `draw` runs only for a new slot, as on retail.
     pub fn issue(&mut self, from: SocketAddr, now: i32, draw: impl FnOnce() -> i32) -> i32 {
         let mut oldest = 0;
         let mut oldest_time = i32::MAX;
@@ -104,10 +95,9 @@ impl Challenges {
         self.slots[i].challenge
     }
 
-    /// `SV_DirectConnect`'s lookup: the first slot, connected or not,
-    /// whose address is `from` and whose challenge is `challenge`. Marks it
-    /// connected and returns its index and the ping, measured on the first
-    /// connect and kept for later ones until [`Challenges::taken`].
+    /// `SV_DirectConnect`'s lookup: the first slot, connected or not, with `from` and
+    /// `challenge`. Marks it connected and returns its index and the ping, measured on the
+    /// first connect and kept until [`Challenges::taken`].
     pub fn connect(&mut self, from: SocketAddr, challenge: i32, now: i32) -> Option<(usize, i32)> {
         let i = self
             .slots
@@ -224,8 +214,7 @@ mod tests {
         t
     }
 
-    /// Two servers drawing the same `rand()` values send different
-    /// challenges, and each takes back the one it sent.
+    /// Each takes back the one it sent.
     #[test]
     fn a_challenge_is_masked_per_process() {
         let (mut a, mut b) = (Challenges::default(), Challenges::default());

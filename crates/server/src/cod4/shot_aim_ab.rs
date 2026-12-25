@@ -1,20 +1,9 @@
-//! `cod4_shot_aim_ab`: the shot aim capture (`play-1.7-sway-target.txt`,
-//! `-shooter.txt`, `-hits.txt`, docs/research/cod4-combat.md 3.2) on ours.
-//! Retail ran the `shot_aim` probe gsc, whose damage callback logs each
-//! round's point and direction and does no damage; its shooter fired an
-//! AK-47 at an idle target sighted while strafing, leaning left and right
-//! and swinging its view, from the hip while strafing, and crouched. Both
-//! probes join [`Cod4Server`] in process on retail's clock with the same
-//! gsc over the zones' scripts, each on its retail spawn spot and seed,
-//! and from their spawns send their captures' own cmds. Every retail hit
-//! is matched to ours by `getTime()`: the direction, and the point's
-//! distance off ours across the round's line.
-//!
-//! The entity penetration capture (`play-1.7-pen-*.txt`, cod4-combat.md
-//! 13.1) runs the same way under the `pen_ent` gsc on mp_backlot: a
-//! sighted shooter fires six rounds at a target behind a destructible
-//! sedan, and the car's damage notifies and the target's hits are
-//! compared line for line. Needs `COD4_DIR`.
+//! The shot aim capture (`play-1.7-sway-*.txt`, cod4-combat.md 3.2), whose gsc
+//! logs each round's point and direction and does no damage, and the entity
+//! penetration capture (`play-1.7-pen-*.txt`, 13.1): both probes join in
+//! process on retail's clock with the same gsc and send their captures' own
+//! cmds. Every retail hit is matched to ours by `getTime()`: the direction, and
+//! the point's distance off ours across the round's line.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
@@ -56,9 +45,7 @@ const SWAY: Run = Run {
 };
 
 /// The damage kick run: the shot aim run under the `shot_kick` gsc, whose
-/// shooter is hurt every 1.3 s from 10 s past its spawn; the last round
-/// at 67500; seed off the challenges at draws 17 and 19 (`svs.time` 40650,
-/// 41150).
+/// shooter is hurt every 1.3 s from 10 s past its spawn.
 const KICK: Run = Run {
     map: "mp_crash",
     name: "kick",
@@ -81,11 +68,9 @@ const PEN: Run = Run {
     class_ms: 2550,
 };
 
-/// The script model run: the entity penetration run's two probes under
-/// the `model_shot` gsc, which stands a script model of the sedan's model
-/// between them in five phases; the lines up to 69400, before the
-/// target's capture ends (its last snapshot at 69600); seed off the
-/// challenges at draws 12 and 14 (`svs.time` 41200, 41700).
+/// The script model run: the entity penetration run's two probes under the
+/// `model_shot` gsc, which stands a model of the sedan between them in five
+/// phases; the lines up to 69400, before the target's capture ends.
 const MODELS: Run = Run {
     map: "mp_backlot",
     name: "models",
@@ -210,18 +195,15 @@ fn off_line(h: &HitLine, other: &HitLine) -> f64 {
     (d - h.dir * d.dot(h.dir)).length()
 }
 
-/// Every retail hit has its twin on ours at the same time, leaving along
-/// retail's direction (a thousandth of a degree, the log's millionths) through retail's line
-/// (a hundredth of a unit): the eye's bob and lean, the view the last cmd
-/// left, the sway, the movement tilt, the idle drift and the gun spring.
+/// Within a thousandth of a degree and a hundredth of a unit: the bob and lean, the view
+/// the last cmd left, the sway, the movement tilt, the idle drift and the gun spring.
 #[test]
 fn rounds_leave_along_retails_line() {
     rounds_match(&SWAY);
 }
 
-/// [`rounds_leave_along_retails_line`] with the shooter hurt as it fires:
-/// the damage kick of each hurt (from ahead, from the right, from no
-/// direction) turns the next half second's rounds as retail's.
+/// Each hurt (from ahead, from the right, from no direction) turns the next
+/// half second's rounds.
 #[test]
 fn hurt_rounds_leave_along_retails_damage_kick() {
     rounds_match(&KICK);
@@ -278,22 +260,15 @@ fn probe_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
-/// A round into the sedan's near window stops there (the glass breaks
-/// after three); once the window is gone the next rounds strike the far
-/// door from inside and go on to the target at the damage left, flagged
-/// `iDFLAGS_PENETRATION`. Every car notify and hit of retail's, line for
-/// line: the time, the damage, the part's effect and the point to the
-/// thousandth.
+/// The glass breaks after three; then the rounds strike the far door from
+/// inside and go on at the damage left, `iDFLAGS_PENETRATION`.
 #[test]
 fn rounds_go_through_a_sedan_as_on_retail() {
     lines_match(&PEN);
 }
 
-/// Rounds stop on a script model whether or not it is open to damage,
-/// raised or not (no line while one stands); on one opened to damage
-/// they strike its attached model as well, ignoreCollision or not, and
-/// its notify names the attachment's model and tag and the struck bone.
-/// Every line of retail's, as [`rounds_go_through_a_sedan_as_on_retail`].
+/// Open to damage or not, raised or not. On one opened to damage they strike its attached
+/// model as well, and its notify names that model, its tag and the struck bone.
 #[test]
 fn rounds_stop_on_script_models_as_on_retail() {
     lines_match(&MODELS);
@@ -333,8 +308,7 @@ fn lines_match(run: &Run) {
             r.split_whitespace().collect(),
         );
         assert_eq!(ow.len(), rw.len(), "ours {o} retail {r}");
-        // The point (thousandths) and the direction (millionths) within
-        // 0.05 units and 1e-4: the gsc's placement off `anglesToRight`
+        // Within 0.05 units and 1e-4: the gsc's placement off `anglesToRight`
         // differs from retail's below the log's thousandth.
         let coords = if rw[2] == "hit" { 7..13 } else { 5..8 };
         for (k, (a, b)) in ow.iter().zip(&rw).enumerate() {

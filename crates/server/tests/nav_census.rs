@@ -1,14 +1,7 @@
-//! The bot navigation graph on every stock MP map: how many spawn points
-//! share one strongly connected component. The floors are the counts below; a change that loses a
-//! spawn fails here, one that joins more passes and should raise the floor.
-//!
-//! Needs `COD_DIR`; without the paks it returns early. Ignored by default
-//! (docs/dev/testing.md has the times). After touching nav, run it with
+//! How many spawn points of every stock MP map share one strongly connected
+//! component of the bots' graph. The floors are the counts below: a change that
+//! joins more should raise them. Ignored by default (docs/dev/testing.md):
 //! `cargo test -p vcod-server --test server -- --ignored nav_census::`.
-//!
-//! Each install builds its own maps once: the stock census returns at once
-//! at a UO install (`vcod_common::testing::stock_maps_fs`), and the United
-//! Offensive census returns at once anywhere else.
 
 use vcod_common::pmove::MoveRules;
 use vcod_server::nav::NavGraph;
@@ -54,17 +47,9 @@ fn every_stock_maps_spawns_stay_in_one_component() {
     assert!(lost.is_empty(), "spawns lost: {lost:?}");
 }
 
-/// United Offensive's maps, `pakuo00`/`pakuo01` and the map pack
-/// (`uomappack00`), proved under UO's movement: `(map, in one component,
-/// reach it, total)`. A
-/// base's spawns stand behind drops out of it, so the floor that matters
-/// to a bot is the second: the spawns whose way leads into the fight.
-///
-/// On the five base assault maps the same graph must also hold every `bas`
-/// charge room, reached from a spawn: the tdm graph has every base's walls
-/// and rubble gone, which is how a breached base's room stands. mp_italy's
-/// western axis bunker lay past the spawns' box, its charge room off the
-/// graph, and the round never ended on it (`World::nav_cover`).
+/// UO's maps under UO's movement: `(map, in one component, reach it, total)`. A base's spawns
+/// stand behind drops, so the second count is the one that matters. On the `bas` maps the graph
+/// must also hold every charge room, reached from a spawn (`World::nav_cover`).
 const UO_FLOORS: [(&str, usize, usize, usize); 19] = [
     ("mp_arnhem", 265, 332, 332),
     ("mp_berlin", 202, 303, 303),

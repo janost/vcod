@@ -17,13 +17,9 @@ pub const FULL_HEALTH: i32 = 32000;
 /// The contents both walks hand `trap_EntitiesInBox` (1.1d 0x6543e).
 const WALK_CONTENTS: i32 = 0x40_0000;
 
-/// The keys `SP_trigger_damage` reads. `random` at or over a non-negative
-/// `wait` becomes `wait - 100` (`.rodata` 0x79ab8, UO 0xa5d88), and the
-/// engine prints `trigger_damage has random >= wait`. UO alone reads
-/// `teamname` (0x76f59).
-/// Each through `G_SpawnFloat` / `G_SpawnInt` (1.1d 0x65297..0x6532d):
-/// `strcmp`, the first copy; `spawnflags` and UO's `teamname` (`ent+0x1e8`,
-/// game.mp.uo 0x86f59) are the entity's fields.
+/// The keys `SP_trigger_damage` reads (1.1d 0x65297, UO 0x76f59), the first copy of each;
+/// `spawnflags` and UO's `teamname` are the entity's fields. `random` at or over a non-negative
+/// `wait` becomes `wait - 100`.
 pub fn spec_of(block: &[(String, String)], uo: bool) -> DamageSpec {
     use vcod_common::bsp::{field_value, spawn_string};
     let float = |k: &str, d: f32| {
@@ -54,11 +50,8 @@ pub fn spec_of(block: &[(String, String)], uo: bool) -> DamageSpec {
     }
 }
 
-/// `SP_trigger_damage` for a script's `spawn("trigger_damage", origin
-/// [, spawnflags])`: no spawn keys, so every default, and no `model` key,
-/// so `trap_SetBrushModel` takes inline model 0 and the trigger links as a
-/// copy of the whole world where it stands, its box the world's moved to
-/// its origin (docs/research/cod11-combat.md 14.8, movers doc 19).
+/// `SP_trigger_damage` for a script `spawn`: every default, and no `model` key, so the trigger is
+/// inline model 0, a copy of the whole world where it stands (combat doc 14.8, movers doc 19).
 pub fn spawn_scripted(host: &mut GameHost, cx: &mut Cx, id: EntId, spawnflags: i32) {
     let block = [("spawnflags".to_string(), spawnflags.to_string())];
     let spec = spec_of(&block, host.profile.combat.damage_trigger_teams);
@@ -73,10 +66,8 @@ pub fn spawn_scripted(host: &mut GameHost, cx: &mut Cx, id: EntId, spawnflags: i
     crate::game::trigger::link(host, cx, id, spawnflags);
 }
 
-/// `Respond_trigger_damage` (1.1d 0x65024, 1.5b 0x6a7f5, UO 0x76aca):
-/// whether a trigger with these spawnflags takes this means of death.
-/// 1.1 and 1.5 share a body; UO's means of death are renumbered and it has
-/// no 0x40 arm. `mod_` -1 (the `use` arm's) clears every flag.
+/// `Respond_trigger_damage` (1.1d 0x65024, 1.5b 0x6a7f5, UO 0x76aca): UO's means of death are
+/// renumbered and it has no 0x40 arm. `mod_` -1 (the `use` arm's) clears every flag.
 pub fn responds(spawnflags: i32, mod_: i32, uo: bool) -> bool {
     let f = |bit: i32| spawnflags & bit != 0;
     let refused: &[(i32, &[i32])] = if uo {
@@ -122,14 +113,9 @@ pub fn use_trigger(host: &mut GameHost, cx: &mut Cx, id: EntId, user: EntId) -> 
     true
 }
 
-/// `Activate_trigger_damage(self, attacker, damage, mod)`: refused while a
-/// wait is armed (unless `enableLinkTo` set its think), under `threshold`,
-/// for a means of death the spawnflags refuse, or while `accumulate` is
-/// more than the damage taken so far; UO also refuses a client attacker of
-/// the other team. Otherwise `G_Trigger` queues its `"trigger"` with the
-/// attacker (not for the `use` arm's mod -1), the wait is armed
-/// (`multi_wait` after `(crandom * random + wait) * 1000` ms, or with no
-/// positive wait `G_FreeEntity` 100 ms on), and `health` goes back to full.
+/// `Activate_trigger_damage(self, attacker, damage, mod)`: refused under `threshold`, for a means
+/// of death the spawnflags refuse, or while `accumulate` is short; else `G_Trigger`, unless `mod`
+/// is the `use` arm's -1, and the wait is armed or the free scheduled.
 pub fn activate(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -199,7 +185,6 @@ fn multi_wait_at(now: i32, ms: i32) -> i32 {
     now.saturating_add(ms)
 }
 
-/// `health` back to [`FULL_HEALTH`].
 fn restore(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let field = cx.intern_folded("health");
     if let Err(e) = host.set_field(cx, id, field, Value::Int(FULL_HEALTH)) {
@@ -269,14 +254,9 @@ pub fn damaged(
     fired
 }
 
-/// `G_CheckHitTriggerDamage(attacker, start, end, damage, mod)` (1.1d
-/// 0x653f8, 1.5b 0x6ad7f, UO 0x77130) and, with `grenade`,
-/// `G_GrenadeTouchTriggerDamage` (1.1d 0x655a0), which keeps only the
-/// triggers `enableGrenadeTouchDamage` opened: every `trigger_damage` the
-/// area tree lists under 0x400000 in the segment's box and the segment
-/// meets (`trap_SightTraceToEntity`) is notified `"damage"` with the
-/// damage and the attacker on the spot, activated, and put back to full
-/// when nothing accumulates. Nothing comes off `health`.
+/// `G_CheckHitTriggerDamage` (1.1d 0x653f8, 1.5b 0x6ad7f, UO 0x77130) and, with `grenade`,
+/// `G_GrenadeTouchTriggerDamage` (1.1d 0x655a0): each trigger the segment meets is notified
+/// `"damage"` on the spot and activated. Nothing comes off `health`.
 pub fn sweep(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -350,17 +330,13 @@ mod tests {
     use super::*;
     use crate::game::trigger::TriggerShape;
 
-    /// A `wait` past i32 milliseconds re-arms far off, not at once and not
-    /// with an overflow (BUG-137).
     #[test]
     fn a_huge_wait_rearms_far_off() {
         assert_eq!(multi_wait_at(1000, 500), 1500);
         assert!(multi_wait_at(1000, i32::MAX) > 1000);
     }
 
-    /// The spawnflags' refusals on 1.1 against the means-of-death table
-    /// (cod11-combat.md 4.1): mp_foy's belltower (115) on UO takes a
-    /// script blast and no round, swing or splash.
+    /// Combat doc 4.1; UO's is mp_foy's belltower (115).
     #[test]
     fn the_spawnflags_refuse_their_means_of_death() {
         assert!(responds(0, 1, false) && responds(0, 24, false));
@@ -399,10 +375,6 @@ mod tests {
         }
     }
 
-    /// A round through the box notifies `"damage"` and queues one
-    /// `"trigger"`; a second inside the wait notifies and queues nothing;
-    /// once `multi_wait` has run the next fires again. One beside the box
-    /// does nothing.
     #[test]
     fn a_round_fires_once_a_wait() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -437,8 +409,6 @@ mod tests {
         });
     }
 
-    /// UO's shell walk is the contact alone: a point inside the box
-    /// notifies, one beside it does not.
     #[test]
     fn a_shells_walk_tests_its_contact_point() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -455,8 +425,6 @@ mod tests {
         });
     }
 
-    /// `threshold` refuses a smaller hit, and `accumulate` waits for the
-    /// damage `G_Damage` took off `health` to add up; a round takes none.
     #[test]
     fn threshold_and_accumulate_gate_an_activation() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -494,7 +462,6 @@ mod tests {
         });
     }
 
-    /// No positive `wait`: the first activation schedules the free.
     #[test]
     fn no_wait_spends_the_trigger() {
         let (mut vm, mut host) = crate::game::testing::fixture();

@@ -4,8 +4,8 @@ use super::*;
 use vcod_common::fguard;
 
 impl App {
-    /// One frame, then the next frame's request: every early return of
-    /// `redraw_frame` (a drop, a demo played out) keeps the redraw chain going.
+    /// Requests the next frame too: every early return of `redraw_frame` keeps the redraw chain
+    /// going.
     pub(crate) fn redraw(&mut self, event_loop: &ActiveEventLoop) {
         self.redraw_frame(event_loop);
         if let Some(w) = &self.window {
@@ -13,8 +13,6 @@ impl App {
         }
     }
 
-    /// One frame of whichever mode is up, then the 2D layer, the render and
-    /// the frame's end.
     fn redraw_frame(&mut self, event_loop: &ActiveEventLoop) {
         let frame_start = Instant::now();
         self.mouse_frame();
@@ -48,21 +46,16 @@ impl App {
             .as_ref()
             .is_some_and(|w| w.fullscreen().is_some());
         let overbright = gamma::overbright_bits(self.fs.game(), fullscreen, !self.ignore_hw_gamma);
-        // The join in flight: its session and map once loaded; a
-        // refused or failed join or load comes back to the main
-        // menu with its reason.
+        // A refused or failed join or load comes back to the main menu with its reason.
         if let Err(e) = self.cod4_join_frame() {
             self.unload_world();
             self.cod4_join_ended(Some(format!("{e:#}")));
         }
-        // A CoD4 map that fails to load ends the game for the main
-        // menu with its reason.
         if let Err(e) = self.cod4_level() {
             self.disconnect(Some(format!("{e:#}")));
         }
-        // A CoD4 drop (`w`, an out-of-band `disconnect`, `cl_timeout`
-        // of silence) ends the game for the main menu, its reason
-        // the server's notice (`Com_SetErrorMessage`).
+        // `w`, an out-of-band `disconnect` or silence: the reason is the server's notice
+        // (`Com_SetErrorMessage`).
         if let Some(why) = self
             .session
             .cod4_mut()
@@ -334,9 +327,8 @@ impl App {
                 .as_mut()
                 .is_some_and(|s| s.joined && s.exited().is_none());
         }
-        // CoD4's views project at `r_aspectRatio`'s aspect, the
-        // value its last `vid_restart` latched, and its 2D layer
-        // places by the same `vidConfig` (camera::Cod4Screen)
+        // CoD4's views project at `r_aspectRatio`'s aspect, latched at the last `vid_restart`, and
+        // its 2D layer places by the same `vidConfig` (camera::Cod4Screen).
         r.view_aspect = (self.fs.game() == vcod_common::game::Game::Cod4).then(|| {
             let (w, h) = r.screen_size();
             let setting = self.shell.cvar("r_aspectRatio").unwrap_or_default();
@@ -512,9 +504,8 @@ impl App {
             let (w, h) = r.screen_size();
             hud_quads.extend(self.console.recording_line(&text, v1, w, h));
         }
-        // CoD2's `SCR_UpdateFrame` (Mac 0x172d88): the name always,
-        // white at (5, 479) on the 640x480 grid as 1.5's. 1.7
-        // draws it in `consoleFont`, placed `LEFT` (cod4-demos.md 9).
+        // CoD2's `SCR_UpdateFrame` (Mac 0x172d88): white at (5, 479) on the 640x480 grid, as 1.5's.
+        // 1.7 draws it in `consoleFont`, placed `LEFT` (cod4-demos.md 9).
         if !self.ui.fullscreen()
             && let Some((name, bytes)) = self.session.recording_status()
         {
@@ -592,9 +583,8 @@ impl App {
         quads
     }
 
-    /// The CoD2 connect screen on a window of `size`: the address and the
-    /// download, or the map about to load, over black. A session that
-    /// downloads for its next map has its line over the game.
+    /// The address and the download, or the map about to load, over black. A session that downloads
+    /// for its next map has its line over the game.
     pub(crate) fn connect_quads(&self, (w, h): (f32, f32)) -> Vec<hud::HudQuad> {
         let mut quads = Vec::new();
         if self.session.busy() || self.session.level_pending() {
@@ -610,8 +600,7 @@ impl App {
     }
 }
 
-/// A frame of no world: `Renderer::unload_world` left nothing to draw, so any
-/// projection works.
+/// `Renderer::unload_world` left nothing to draw, so any projection works.
 pub(crate) fn empty_frame(tick: &Tick) -> renderer::Frame {
     renderer::Frame {
         cull: tick.cull,

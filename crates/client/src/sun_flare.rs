@@ -1,10 +1,7 @@
-//! The sun flare and the blind and glare screen washes a `.sun` file
-//! configures (docs/research/cod11-shader-scripts.md section 8). Retail adds
-//! the flare while the sky draws (0x4e83f0 -> 0x4e81e0), measures it by
-//! reading the depth buffer around the sun (0x4d9310) and draws it and the
-//! washes in screen space after the scene (0x4d9770). vcod measures with an
-//! occlusion query instead of a depth read and uses the newest finished
-//! result, a frame or two old; the fades absorb the lag.
+//! The sun flare and the blind and glare screen washes of a `.sun` file
+//! (docs/research/cod11-shader-scripts.md section 8). Retail measures the flare
+//! by reading the depth buffer (0x4d9310); vcod uses the newest finished
+//! occlusion query, a frame or two old, and the fades absorb the lag.
 
 use crate::renderer::gpu_util;
 use vcod_common::fguard;
@@ -81,9 +78,8 @@ impl FlareParams {
     }
 }
 
-/// How far into an angle band `dot` (view forward against the sun) sits:
-/// 0 at or outside `cos_min`, 1 inside `cos_max`, linear in the cosine
-/// between (0x4e81e0, 0x4e8270).
+/// How far `dot` (view forward against the sun) sits in an angle band: 0 at
+/// `cos_min`, 1 at `cos_max`, linear in the cosine (0x4e81e0, 0x4e8270).
 pub fn band(dot: f32, cos_min: f32, cos_max: f32) -> f32 {
     if dot <= cos_min {
         0.0
@@ -116,12 +112,10 @@ pub struct Rect {
     pub h: i32,
 }
 
-/// What one frame of the flare does.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FrameOut {
-    /// The window to measure this frame and its full side in pixels (the
-    /// visible fraction divides by the side squared even where the screen
-    /// clips the window).
+    /// The window to measure and its full side in pixels: the visible fraction
+    /// divides by the side squared even where the screen clips the window.
     pub query: Option<(Rect, i32)>,
     pub flare: Option<FlareDraw>,
     /// The blind's darkening and the glare's lightening, 0..max.
@@ -213,9 +207,8 @@ impl FlareSim {
                 fl.color = p.max_alpha * frac;
                 Some(())
             });
-        // 0x4d9310: a window off the screen reads 1 while the flare is
-        // added and 0 once it fades out; a fading flare's depth of 2
-        // fails every pixel
+        // 0x4d9310: a window off the screen reads 1 while the flare is added, 0
+        // once it fades out; a fading flare's depth of 2 fails every pixel
         let mut sun_vis = 0.0;
         if let Some(fl) = &mut self.flare {
             let n = (radius * 2 + 1).clamp(1, MAX_WINDOW);
@@ -274,8 +267,6 @@ impl FlareSim {
         out
     }
 }
-
-// ---- GPU side ----
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -578,9 +569,8 @@ impl SunFlareGpu {
         self.issued.is_some()
     }
 
-    /// Inside the scene pass, after every 3D draw: the probe (query 0 of
-    /// the renderer's flare queries), then the wash, then the flare, as
-    /// 0x4d9770 orders them.
+    /// The probe (query 0 of the renderer's flare queries), the wash, then the
+    /// flare, in 0x4d9770's order, after every 3D draw.
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         if self.issued.is_none() && !self.draw_wash && !self.draw_flare {
             return;
@@ -624,8 +614,8 @@ impl SunFlareGpu {
 }
 
 /// The flare image with `r_textureMode`'s clamp sampler and the `GL_LINEAR`
-/// one; the shader picks by the image's level count, as retail filters an
-/// image by its flag 1 (0x4ec07e).
+/// one; the shader picks by the level count, as retail by image flag 1
+/// (0x4ec07e).
 pub(crate) fn image_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -643,9 +633,8 @@ pub(crate) fn image_group(
     })
 }
 
-/// Two triangles over a window-pixel rectangle `[x0, y0, x1, y1]`
-/// (bottom-left origin) at NDC depth `z`. uv runs as 0x4d94b0's: t = 0 at
-/// the bottom.
+/// Two triangles over a window-pixel rectangle `[x0, y0, x1, y1]` (bottom-left
+/// origin) at NDC depth `z`, t = 0 at the bottom (0x4d94b0).
 pub(crate) fn quad(r: [f32; 4], z: f32, color: [f32; 4], width: f32, height: f32) -> [Vert; 6] {
     let v = |x: f32, y: f32, s: f32, t: f32| Vert {
         pos: [x / width * 2.0 - 1.0, y / height * 2.0 - 1.0, z],
@@ -716,8 +705,6 @@ mod tests {
         assert!(sim.glare < 1.0 && sim.blind < 1.0);
     }
 
-    /// A third-party .sun file's huge sprite size steps without an
-    /// overflow (BUG-086).
     #[test]
     fn a_huge_sprite_size_steps_without_an_overflow() {
         let mut p = harbor();

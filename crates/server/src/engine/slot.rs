@@ -1,10 +1,7 @@
-//! A client slot's connection half, the `client_t` fields the servers
-//! keep under the same rules: the netchan and the reliable rings' acks,
-//! the frames a delta is taken from, the ping ring, the message pacing and
-//! its fragments, and the timeout clock ([`Link`]). Each game's client
-//! embeds one as `link`. CoD2 and CoD4 share the rest of the slot too
-//! ([`Conn`]): the state machine, the gamestate and delta marks, the pure
-//! verdict, the rates and the voice; CoD1's client keeps its own.
+//! The part of a client slot every server keeps under the same rules
+//! ([`Link`]): the netchan and the reliable rings' acks, the frames a delta is
+//! taken from, the pings, the message pacing and the timeout clock. CoD2 and
+//! CoD4 share the rest of the slot too ([`Conn`]); CoD1's client keeps its own.
 
 use std::collections::VecDeque;
 use std::net::SocketAddr;
@@ -40,10 +37,9 @@ pub struct Link<F> {
     /// Frames sent to this client, by message number `% PACKET_BACKUP`;
     /// the delta base for a later frame is picked from here.
     pub frames: Vec<Option<F>>,
-    /// `frames[].messageSent` and `.messageAcked` by `outgoingSequence &
-    /// 31`: the server clock when the message went out (CoD2's frame
-    /// clock), and when the last move message acking it arrived, -1 until
-    /// then.
+    /// `frames[].messageSent` and `.messageAcked` by `outgoingSequence & 31`:
+    /// the server clock when the message went out, and when the last move
+    /// message acking it arrived, -1 until then.
     pub ping_ring: [(i32, i32); PACKET_BACKUP],
     /// `cl->ping`, `SV_CalcPings`' average over [`Self::ping_ring`]; 999
     /// until in the world.
@@ -63,10 +59,9 @@ pub struct Link<F> {
     /// `timeoutCount`: consecutive frames past `sv_timeout`; the sixth
     /// drops the client (`SV_CheckTimeouts`, cod_lnxded 0x808cbc0).
     pub timeout_count: u32,
-    /// The word at `cl+4` that `SV_WriteSnapshotToClient` (cod_lnxded
-    /// 0x808dee0) sets on an active client's snapshot and a zombie keeps: a
-    /// zombie never sent one carries `SNAPFLAG_NOT_ACTIVE`
-    /// (docs/protocol-1.1.md, snapFlags).
+    /// The word at `cl+4` that `SV_WriteSnapshotToClient` (0x808dee0) sets on
+    /// an active client's snapshot: a zombie never sent one carries
+    /// `SNAPFLAG_NOT_ACTIVE` (protocol-1.1.md, snapFlags).
     pub was_active: bool,
 }
 
@@ -105,23 +100,17 @@ impl<F> Link<F> {
         (0..PACKET_BACKUP).map(|_| None).collect()
     }
 
-    /// Whether a client message's `reliableAcknowledge` is a ring or more
-    /// behind `reliable_sequence`: retail then takes every command as
-    /// acknowledged and drops the message (cod2-protocol.md 3.4,
-    /// "Acknowledge"). An ack past the sequence passes, as retail's signed
-    /// test lets it. Taken in i64, unlike retail's i32, so an ack near
-    /// `i32::MIN` counts as behind instead of wrapping into the window and
-    /// sending `write_pending_commands` walking 2^31 commands (SEC-001).
+    /// Whether a client message's `reliableAcknowledge` is a ring or more behind
+    /// `reliable_sequence` (cod2-protocol.md 3.4, "Acknowledge"); one past the sequence
+    /// passes. In i64: near `i32::MIN` it must not wrap into the window.
     pub fn reliable_ack_behind(&self, ack: i32) -> bool {
         let seq = i64::from(self.netchan.reliable_sequence);
         seq - i64::from(ack) >= self.netchan.reliable.len() as i64
     }
 
-    /// Retail's clamp on a message [`Self::reliable_ack_behind`] names:
-    /// every command taken as acknowledged and the message dropped, its
-    /// sequence kept as `Netchan_Process` already took it. Only within
-    /// [`CLAMP_SEQUENCE_WINDOW`] of the last one: a forged clamp message
-    /// cannot stall the slot behind a huge sequence (cod2-protocol.md 2.2).
+    /// Retail's clamp on a message [`Self::reliable_ack_behind`] names: every command taken as
+    /// acknowledged, the message dropped, its sequence kept. Only within
+    /// [`CLAMP_SEQUENCE_WINDOW`]: a forged one must not stall the slot (cod2-protocol.md 2.2).
     pub fn take_ack_clamp(&mut self, m: &ClientMessage) {
         self.reliable_ack = self.netchan.reliable_sequence as i32;
         if m.sequence.wrapping_sub(self.netchan.incoming_sequence) <= CLAMP_SEQUENCE_WINDOW {
@@ -130,12 +119,9 @@ impl<F> Link<F> {
     }
 }
 
-/// How long a CoD1 or CoD2 slot that has not had one netchan message
-/// taken keeps it, seconds, when `sv_timeout` is longer: a client sends
-/// its first one as soon as `connectResponse` lands, so only one that died
-/// or a flood that never answers waits this out. vcod's (SEC-066); retail holds
-/// such a slot the whole `sv_timeout`, and CoD4's `sv_connectTimeout`
-/// already covers it there.
+/// Seconds a CoD1 or CoD2 slot without one netchan message keeps it, when
+/// `sv_timeout` is longer: vcod's, so that a flood that never answers frees its
+/// slots. CoD4's `sv_connectTimeout` covers it there.
 pub const NO_NETCHAN_TIMEOUT_S: i32 = 15;
 
 /// The timeout, in ms, `SV_CheckTimeouts` holds a CoD1 or CoD2 slot to:

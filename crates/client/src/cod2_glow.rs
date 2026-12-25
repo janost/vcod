@@ -1,18 +1,6 @@
-//! CoD2's glow, retail's `r_glow` (default 1; docs/research/cod2-materials.md
-//! 9.9): `RB_ApplyLatePostEffectsCmd` (Mac 0x000da2f6) copies the finished
-//! 3D view, `glow_setup` keeps its bright, non-sky part at quarter
-//! resolution, `RB_GlowFilterImage` (0x0010654a) blurs it through the
-//! `filter_symmetric_*` passes `RB_GenerateGaussianFilterChain` (0x00105d0a)
-//! lays out, and `glow_apply_bloom` or `glow_apply_sky_bleed` adds it back
-//! once per glow level. Then the blur of a `blurWorld` menu (9.13):
-//! `RB_GaussianFilterImage` through the same passes, drawn back with
-//! `feedbackblend`. Runs on the resolved world before the HUD and the
-//! shellshock capture.
-//!
-//! CoD4's glow (docs/research/cod4-world.md 11.4) runs through the same
-//! chain from its own setup, `glow_consistent_setup` (`plan_cod4`), and
-//! no apply here: the post pass adds the result after the film tweak
-//! (`crate::post`).
+//! CoD2's glow (docs/research/cod2-materials.md 9.9; `RB_ApplyLatePostEffectsCmd`, Mac 0x000da2f6)
+//! and menu blur (9.13), on the resolved world before the HUD and the shellshock capture. CoD4's
+//! glow runs the same chain and the post pass adds it (docs/research/cod4-world.md 11.4).
 
 use crate::renderer::gpu_util;
 use bytemuck::{Pod, Zeroable};
@@ -24,8 +12,7 @@ const QUARTER_SHIFT: u32 = 2;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Passes a chain may take (`RB_GenerateGaussianFilterChain`'s 0x10).
 const MAX_CHAIN: usize = 16;
-/// Uniform slots: the setup, two chains, two applies, then the blur's
-/// chain and its composite.
+/// The setup, two chains, two applies, then the blur's chain and its composite.
 const SLOTS: usize = 1 + 2 * MAX_CHAIN + 2 + MAX_CHAIN + 1;
 const SLOT_BYTES: u64 = 512;
 /// The step groups `Cod2Glow` keeps before it starts the list over.
@@ -46,9 +33,8 @@ const MAX_1D_RADIUS_SQ: f32 = 42.220_76;
 const TAP_FLOOR: f32 = 0.01;
 const MIN_TOTAL: f32 = 0.001;
 
-/// The glow dvars at their registered defaults (`gfx_d3d_mp_x86_s.dll`
-/// 0x1000b75e..0x1000b883), the pairs by level. A map's `setcvar` of them
-/// runs on the server and never reaches a client of a dedicated one (9.9).
+/// At their registered defaults (`gfx_d3d_mp_x86_s.dll` 0x1000b75e..0x1000b883), the pairs by
+/// level. A map's `setcvar` of them never reaches a client of a dedicated server (9.9).
 const CUTOFF: f32 = 0.9;
 const DESATURATION: f32 = 0.75;
 const RADIUS: [f32; 2] = [5.0, 12.0];
@@ -62,33 +48,29 @@ pub struct FilterPass {
     pub taps: Vec<[f32; 4]>,
 }
 
-/// What one frame draws: the chains in order (the second blurs the first's
-/// result further) and one apply per level.
+/// The chains in order (the second blurs the first's result further) and one apply per level.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     /// The setup's `glowSetup`: cutoff, `1 / (1 - cutoff)`, 0, desaturation.
     pub setup: [f32; 4],
-    /// CoD4's setup (`glow_consistent_setup`) with its film tweak:
-    /// `colorBias`, `colorTintBase` (w identityLight) and `colorTintDelta`.
+    /// CoD4's setup constants: `colorBias`, `colorTintBase` (w identityLight) and `colorTintDelta`.
     /// `None` runs CoD2's `glow_setup`.
     pub film: Option<[[f32; 4]; 3]>,
     pub chains: Vec<Vec<FilterPass>>,
     pub applies: Vec<Apply>,
 }
 
-/// One level's apply, `glowApply` (sky bleed, 0, 0, bloom): the sky bleed
-/// material when its sky bleed is not 0, else the bloom one.
+/// `glowApply` (sky bleed, 0, 0, bloom): the sky bleed material when its sky bleed is not 0, else
+/// the bloom one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Apply {
     pub sky_bleed: f32,
     pub bloom: f32,
 }
 
-/// `RB_GaussianFilterPoints1D` (0x00105878): up to `half_taps` bilinear
-/// pairs of a Gaussian of `radius` texels (sigma), each pair's offset in
-/// the source's texcoords and its weight, the weights summing to 0.5 per
-/// side, trimmed after the first one under 0.01. The texel grid is offset
-/// half a texel when the source is an even multiple of the destination.
+/// `RB_GaussianFilterPoints1D` (0x00105878): bilinear pairs of a Gaussian of `radius` texels
+/// (sigma), offset and weight, the weights summing to 0.5 per side. The texel grid is offset half a
+/// texel when the source is an even multiple of the destination.
 pub fn points_1d(radius: f32, src: u32, dst: u32, half_taps: usize) -> Vec<[f32; 2]> {
     let size = src as f32;
     let ratio = (size / dst as f32 + 0.5).floor() as i32;
@@ -133,9 +115,8 @@ pub fn points_1d(radius: f32, src: u32, dst: u32, half_taps: usize) -> Vec<[f32;
     taps
 }
 
-/// `RB_GenerateGaussianFilter2D` (0x00105ac0): one radius, two pairs per
-/// axis from a `src`-sized source into a `dst`-sized target, every
-/// quadrant, eight taps.
+/// `RB_GenerateGaussianFilter2D` (0x00105ac0): one radius, two pairs per axis, every quadrant,
+/// eight taps.
 fn filter_2d(r: f32, src: (u32, u32), dst: (u32, u32)) -> FilterPass {
     let x = points_1d(r, src.0, dst.0, 2);
     let y = points_1d(r, src.1, dst.1, 2);
@@ -156,12 +137,8 @@ pub fn chain(rx: f32, ry: f32, w: u32, h: u32) -> Vec<FilterPass> {
     chain_scaled(rx, ry, (w, h), (w, h))
 }
 
-/// `RB_GenerateGaussianFilterChain` (0x00105d0a): a radius pair of `rx`,
-/// `ry` texels of `src`. A smaller `dst` first takes a 2D downsample pass
-/// that blurs `min(rx, ry, MAX_2D_RADIUS)` off both in quadrature, the rest
-/// scaled to `dst`'s texels. Then on `dst`: one 2D pass at their mean when
-/// both are small and alike, else 1D passes along the wider axis, each
-/// taking at most `MAX_1D_RADIUS` off it in quadrature.
+/// `RB_GenerateGaussianFilterChain` (0x00105d0a), `rx`, `ry` in texels of `src`. A smaller `dst`
+/// first takes a downsample pass; radii come off in quadrature.
 pub fn chain_scaled(mut rx: f32, mut ry: f32, src: (u32, u32), dst: (u32, u32)) -> Vec<FilterPass> {
     let mut passes = Vec::new();
     if src != dst {
@@ -210,20 +187,16 @@ pub fn chain_scaled(mut rx: f32, mut ry: f32, src: (u32, u32), dst: (u32, u32)) 
     passes
 }
 
-/// The late post effects' blur (`RB_ApplyLatePostEffectsCmd`'s second
-/// half, docs/research/cod2-materials.md 9.13): the scene as it was
-/// before the glow, through `chain`, drawn back over the scene with
-/// `feedbackblend` at `alpha`.
+/// The scene as it was before the glow, through `chain`, drawn back over it with `feedbackblend` at
+/// `alpha` (docs/research/cod2-materials.md 9.13).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BlurPlan {
     pub chain: Vec<FilterPass>,
     pub alpha: f32,
 }
 
-/// The blur of `radius` (`r_blur` and the view's, in 480-high virtual
-/// units) on a `width` x `height` view, `None` at 0. Under three real
-/// pixels the blur stays at three and fades in through the composite's
-/// alpha, its byte rounded.
+/// `radius` is in 480-high virtual units; `None` at 0. Under three real pixels the blur stays at
+/// three and fades in through the composite's alpha.
 pub fn blur_plan(radius: f32, width: u32, height: u32) -> Option<BlurPlan> {
     if radius <= 0.0 {
         return None;
@@ -242,9 +215,7 @@ pub fn blur_plan(radius: f32, width: u32, height: u32) -> Option<BlurPlan> {
     Some(BlurPlan { chain, alpha })
 }
 
-/// The frame's glow for a `width`-wide view (`RB_ApplyLatePostEffectsCmd`
-/// and `RB_GlowFilterImage`). `sky` is whether the level has a sky, without
-/// which no sky bleed counts.
+/// `sky` is whether the level has a sky, without which no sky bleed counts.
 pub fn plan(width: u32, height: u32, sky: bool) -> Plan {
     let (qw, qh) = quarter(width, height);
     let [r0, r1] = RADIUS.map(|r| r * (qw as f32 / width as f32));
@@ -262,8 +233,8 @@ pub fn plan(width: u32, height: u32, sky: bool) -> Plan {
     }
 }
 
-/// A CoD4 vision set's glow as `R_SetGlowInfo` (iw3mp.exe 0x5f9190) keeps
-/// it: `glowBloomIntensity0` and `glowRadius0` (cod4-world.md 11.4).
+/// `glowBloomIntensity0` and `glowRadius0` (`R_SetGlowInfo`, iw3mp.exe 0x5f9190, cod4-world.md
+/// 11.4).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cod4Glow {
     pub cutoff: f32,
@@ -272,16 +243,9 @@ pub struct Cod4Glow {
     pub radius: f32,
 }
 
-/// The frame's CoD4 glow on a `width` x `height` view, `None` when it is
-/// off (`R_UsingGlow`: intensity and radius not 0): the setup at a
-/// quarter of the view, then the chain `RB_ApplyGlowFilter` (0x651860)
-/// lays out on the quarter target. The radius, in 480-high virtual units,
-/// is scaled by the quarter's width ratio in `RB_GlowFilterImage`
-/// (0x651970) and again by 0.25 in `RB_ApplyGlowFilter` before it becomes
-/// pixels; x times the pixel aspect, 1 on square pixels. `film` is the
-/// setup's `postfx_color` constants (`colorBias`, `colorTintBase` with
-/// identityLight in w, `colorTintDelta`). The result is
-/// [`Cod2Glow::result`], for the post pass to add at `intensity`.
+/// CoD4's glow plan, `None` when off (`R_UsingGlow`); `film` is the setup's film constants. The
+/// radius, in 480-high virtual units, scales by the quarter's width ratio (0x651970) and again by
+/// 0.25 (0x651860).
 pub fn plan_cod4(g: &Cod4Glow, film: [[f32; 4]; 3], width: u32, height: u32) -> Option<Plan> {
     if g.intensity == 0.0 || g.radius == 0.0 {
         return None;
@@ -297,8 +261,7 @@ pub fn plan_cod4(g: &Cod4Glow, film: [[f32; 4]; 3], width: u32, height: u32) -> 
     })
 }
 
-/// The quarter target's size (`R_InitFullscreenRenderTargetImage`'s shift,
-/// at least 1).
+/// `R_InitFullscreenRenderTargetImage`'s shift, at least 1.
 pub fn quarter(width: u32, height: u32) -> (u32, u32) {
     (
         (width >> QUARTER_SHIFT).max(1),
@@ -317,8 +280,6 @@ struct Params {
     glow: [f32; 4],
     inv_view_proj: [[f32; 4]; 4],
     eye: [f32; 4],
-    /// CoD4's setup: `colorBias`, `colorTintBase` (w identityLight),
-    /// `colorTintDelta`.
     film: [[f32; 4]; 3],
 }
 
@@ -340,8 +301,8 @@ pub struct Cod2Glow {
     /// and the ping-pong pair.
     targets: [wgpu::TextureView; 4],
     size: (u32, u32),
-    /// A step's group by the views it reads (source, sky cube): the
-    /// params ride a dynamic offset, so a group outlives its frame.
+    /// By the views a step reads (source, sky cube): the params ride a dynamic offset, so a group
+    /// outlives its frame.
     groups: Vec<(wgpu::TextureView, wgpu::TextureView, wgpu::BindGroup)>,
 }
 
@@ -389,9 +350,8 @@ impl Cod2Glow {
             )
             .build(device)
         };
-        // the apply materials' blends, the same on alpha as D3D9 without a
-        // separate alpha blend: `glow_apply_bloom` One, One;
-        // `glow_apply_sky_bleed` One, InvSrcAlpha (9.9)
+        // The same on alpha, as D3D9 without a separate alpha blend: `glow_apply_bloom` One, One;
+        // `glow_apply_sky_bleed` One, InvSrcAlpha (9.9).
         let both = |dst_factor| {
             let c = wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
@@ -467,19 +427,14 @@ impl Cod2Glow {
         }
     }
 
-    /// Where a glow's last pass ends (retail's target 9), which a CoD4
-    /// plan leaves for the post pass to add.
+    /// Retail's target 9, which a CoD4 plan leaves for the post pass to add.
     pub fn result(&self) -> &wgpu::TextureView {
         &self.targets[1]
     }
 
-    /// The late post effects on `scene`: the blur's chain from the scene
-    /// as it stands (retail's copy into target 2 before the glow) into
-    /// target 8; the glow of `glow` (the setup into target 11, each chain
-    /// ping-ponging 11 and 12 and ending in 9, the applies reading 9 and
-    /// adding into the scene); then the blur drawn over the scene. `sky` is
-    /// the level's sky cube, sampled along each pixel's view ray through
-    /// `inv_view_proj` from `eye`.
+    /// The blur reads the scene from before the glow and is drawn over it after. A step never
+    /// writes the target it reads: each chain ping-pongs 11 and 12 and ends in 9. `sky` is sampled
+    /// along each pixel's view ray through `inv_view_proj` from `eye`.
     pub fn encode(
         &mut self,
         device: &wgpu::Device,

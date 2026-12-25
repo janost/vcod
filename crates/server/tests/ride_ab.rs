@@ -1,19 +1,8 @@
-//! A brush model mover carrying, pushing and stalling against a player, and
-//! a player linked to a moving `script_origin`, against the retail capture.
-//!
-//! Two fixtures from one retail run (the first one's header carries the
-//! recipe): `movers/mp_carentan-dm-ride.txt` is the server's `games_mp.log`
-//! under `client-probes/probe_ride.gsc`, one `PROBE f` line per server frame
-//! of a phase, then the `--probe-ride` client's `CMDS` lines;
-//! `-ride-wire.txt` is that client's playerstate per snapshot, the slab's
-//! entity changes and every trajectory change. Ours runs the same probe as
-//! its gametype with one client joined on the capture's cmds, and both
-//! halves are compared phase by phase, each sample at the same offset from
-//! its phase's start, and every snapshot from the first placement on.
-//! `docs/research/cod11-movers.md`, sections 11 to 14, is what the run
-//! measured.
-//!
-//! Needs `COD_DIR`; without the paks the test returns early.
+//! A brush model mover carrying, pushing and stalling against a player, and a
+//! player linked to a moving `script_origin`, against retail's
+//! `client-probes/probe_ride` run (cod11-movers.md 11 to 14): the server's log
+//! and the `--probe-ride` client's snapshots, phase by phase, each sample at
+//! the same offset from its phase's start. Ours replays the capture's cmds.
 
 use crate::common;
 
@@ -170,11 +159,9 @@ fn run_ours(probe: &Probe) -> Option<Ours> {
 /// How long before its first snapshot the capture's client starts joining.
 const FIRST_SNAP_AFTER_JOIN_MS: i64 = 400;
 
-/// The probe on ours with one allied client standing still, run to its
-/// `PROBE done`. The client joins so its first snapshot falls on retail's
-/// and replays the capture's cmds, each on retail's side of a frame
-/// (`ProbeHold::framed`): where a fall lands, and whether a frame ran with
-/// no cmd from the player, rides on them (movers doc 12.3, and 21). `late_ms` starts the client that much earlier.
+/// The probe on ours to its `PROBE done`, one allied client joined so that its first
+/// snapshot falls on retail's, on the capture's cmds (`ProbeHold::framed`; movers doc 12.3,
+/// 21). `late_ms` starts the client that much earlier.
 fn run_once(probe: &Probe, late_ms: i64) -> Option<Ours> {
     let fs = vcod_common::testing::game_fs_11()?;
     let (mut sv, mut now) = common::Boot {
@@ -255,9 +242,7 @@ fn run_once(probe: &Probe, late_ms: i64) -> Option<Ours> {
     })
 }
 
-/// Every snapshot of the run, falls between phases included, against
-/// retail's to its 3-decimal print: replayed on the capture's cmds, a fall
-/// lands where retail's did (movers doc 21.3).
+/// Falls between phases included, to the 3-decimal print (movers doc 21.3).
 #[test]
 fn every_snapshot_matches_retail() {
     let Some(Ours { wire: ours, .. }) = ours() else {
@@ -562,12 +547,8 @@ fn yaw_rows<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<String, Vec<St
     out
 }
 
-/// A finished rotate leaves `r.currentAngles` quantized to 65536ths
-/// (`Reached_ScriptMover`) and every link snaps a component within a
-/// thousandth of an integer (`SV_LinkEntity`), so `.angles` reads
-/// 1.99951 after `rotateyaw(2, 1)` and the next move turns the slab by
-/// what is left (movers doc 12.1). Server alone, no
-/// client.
+/// `Reached_ScriptMover` quantizes `r.currentAngles` to 65536ths and `SV_LinkEntity` snaps
+/// a component within a thousandth of an integer (movers doc 12.1).
 #[test]
 fn a_rotated_brush_model_keeps_retails_quantized_angles() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -650,14 +631,8 @@ impl Crush {
     }
 }
 
-/// A blocked push leaves the player out of the area tree until his next
-/// cmd links him (`G_MoverPush` 0x55621), so a frame that runs with no cmd
-/// from him lets the slab move one frame's 2 units; and a `moveto` on the
-/// stalled slab puts `r.currentOrigin` where its trajectory has it at the
-/// call, a frame further on (0x5fb38). Ours replays the capture's cmds on
-/// its jittered link, the frames that ran none included, and every frame
-/// of every phase, the fall after the teleport too, matches to the log's
-/// two decimals. Movers doc 12, "A blocked mover".
+/// A blocked push leaves the player out of the area tree until his next cmd
+/// links him (`G_MoverPush` 0x55621; movers doc 12, "A blocked mover").
 #[test]
 fn a_blocked_slab_moves_on_a_frame_without_a_cmd_like_retail() {
     let retail = Crush::parse(std::fs::read_to_string(CRUSH.fixture).unwrap().lines());
@@ -669,10 +644,8 @@ fn a_blocked_slab_moves_on_a_frame_without_a_cmd_like_retail() {
         .map(|f| f.3[2])
         .collect();
     assert!(held.windows(2).any(|w| w[0] != w[1] && w[1] != held[0]));
-    // The probe's phases run off the player's spawn, and ours' client takes
-    // its own time through the team menu: it joins late or early by
-    // however far the first run's lift missed retail's, so the frames that
-    // run no cmd fall on the same phase frames.
+    // The probe's phases run off the player's spawn: the client joins by however far the first
+    // run's lift missed retail's, so that the frames without a cmd fall on the same phase frames.
     let mut late = 0;
     let mut ours = None;
     for _ in 0..3 {
@@ -720,11 +693,8 @@ fn a_blocked_slab_moves_on_a_frame_without_a_cmd_like_retail() {
 
 const ANGLESNAP: &str = "tests/fixtures/movers/mp_carentan-dm-anglesnap.txt";
 
-/// `SV_LinkEntity` snaps `r.currentAngles` on every link, not only a
-/// mover's: a script model, a script origin, an item and a brush model
-/// each read the `.angles` written until an `.origin` write links them,
-/// then the snapped set (movers doc 12.2). Server
-/// alone, no client.
+/// `SV_LinkEntity`, for a script model, a script origin, an item and a brush
+/// model (movers doc 12.2).
 #[test]
 fn every_link_snaps_angles_like_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -760,10 +730,8 @@ fn every_link_snaps_angles_like_retail() {
 const MOVERREADS: &str = "tests/fixtures/movers/mp_carentan-dm-moverreads.txt";
 const MOVERREADS_15: &str = "tests/fixtures/movers/mp_carentan-dm-moverreads-1.5.txt";
 
-/// Mover script reads (movers doc 23): `.speed` and `.dmg` after a sine
-/// mover's spawn, `.origin` across a `moveGravity` started on a moving
-/// mover and `.angles` through rotates that cross 0 and 360. Server alone,
-/// every line exact.
+/// Movers doc 23: `.speed` and `.dmg` after a sine mover's spawn, `.origin`
+/// across a `moveGravity`, `.angles` through 0 and 360.
 #[test]
 fn mover_script_reads_match_retail() {
     mover_reads(
@@ -810,10 +778,8 @@ const MOVERRAMP_PROBE: MoverProbe = (
 const MOVERRAMP: &str = "tests/fixtures/movers/mp_carentan-dm-moverramp.txt";
 const MOVERRAMP_15: &str = "tests/fixtures/movers/mp_carentan-dm-moverramp-1.5.txt";
 
-/// Mover segments to the float's last bit (movers doc 24): ramps on and off
-/// frame boundaries, the chain from one segment into the next, a verb on a
-/// mover mid-segment, `rotateVelocity`'s ramps. Server alone, every line
-/// exact.
+/// To the float's last bit (movers doc 24): ramps off frame boundaries, chained
+/// segments, a verb mid-segment.
 #[test]
 fn mover_ramps_match_retail() {
     mover_reads(
@@ -949,15 +915,8 @@ fn presence_changes(snaps: &BTreeMap<i32, bool>) -> Vec<(i32, bool)> {
     out
 }
 
-/// A `script_brushmodel` lifted 20000 units over 8 s and lowered back
-/// leaves the snapshot on the frame its trajectory at the level time
-/// clears the viewer's PVS and comes back on the frame it re-enters it,
-/// 950 ms into the lift and 7100 ms into the descent on retail; a cull at
-/// `trBase` would keep it the whole lift and drop it the whole descent
-/// (movers doc 14, the fourth capture). Ours runs `probe_cull` with one
-/// allied client standing on the attackers' spawn and holds both the
-/// slab's every scripted origin and its leave and return offsets to
-/// retail's.
+/// The cull reads the trajectory at the level time, not `trBase` (movers doc
+/// 14, the fourth capture).
 #[test]
 fn a_lifted_brush_model_leaves_and_reenters_the_snapshot_like_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {

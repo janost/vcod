@@ -1,10 +1,6 @@
-//! A script-spawned brush entity's clip against the retail capture
-//! `movers/mp_carentan-dm-spawnclip.txt` (its header carries the recipe):
-//! `spawn` leaves `s.index` 0, so the entity's clip is a copy of the world's
-//! where it stands (docs/research/cod11-movers.md 19). Ours runs the same
-//! probe with no client and compares every `PROBE` line.
-//!
-//! Needs `COD_DIR`; without the paks the test returns early.
+//! A script-spawned brush entity's clip against retail's
+//! `client-probes/probe_spawnclip` run: `spawn` leaves `s.index` 0, so the clip
+//! is a copy of the world's where the entity stands (cod11-movers.md 19).
 
 use crate::common;
 

@@ -1,5 +1,4 @@
-//! Demos: playing a recorded `.dm_1` back on its own clock, recording the
-//! live session's messages to one, and the timedemo report.
+//! Demos: playing a recorded `.dm_1`, recording the live session to one, and the timedemo report.
 
 use anyhow::{Result, bail};
 use glam::Vec3;
@@ -15,14 +14,12 @@ pub(super) struct DemoPlay {
     reader: vcod_cod4::net::demo::DemoReader,
     /// Its `archive` holds the rows the demo carries (`cl.clientArchive`).
     pub(super) client: Client,
-    /// Every archive row in the file, by time: the recorder's view at
-    /// each of his frames, read ahead of the messages (cod4-demos.md 5).
+    /// Every archive row in the file, by time: the recorder's view, read ahead of the messages
+    /// (cod4-demos.md 5).
     pub(super) views: Vec<vcod_cod4::net::demo::Archive>,
     /// The clock: `clc.firstDemoFrameSkipped` (+0x401a0), `timedemo`
     /// (+0x40198), `clc.timeDemoBaseTime` (0x934e98).
     pub(super) clock: crate::play::demos::DemoTime,
-    /// `timedemo`'s csv, when the caller asked for one
-    /// ([`Cod4Session::write_timedemo_csv`]).
     pub(super) csv: Option<crate::play::demos::TimedemoCsv>,
     /// The file has no record left.
     pub(super) ended: bool,
@@ -36,9 +33,8 @@ pub(super) struct DemoPlay {
 }
 
 impl DemoPlay {
-    /// `CL_ReadDemoMessage` (0x4690c0): one record; false once there is
-    /// none. A message that fails to parse is counted and skipped, and so
-    /// is one acknowledging more than 128 behind `reliableSequence`, which
+    /// `CL_ReadDemoMessage` (0x4690c0): false once there is no record. A message that fails to
+    /// parse is skipped, and so is one acknowledging more than 128 behind `reliableSequence`, which
     /// stays 0 on playback (0x469076..0x469099, cod4-demos.md 2).
     pub(super) fn read(&mut self) -> bool {
         use vcod_cod4::net::demo::{DemoEnd, Record};
@@ -95,9 +91,8 @@ impl DemoPlay {
         }
     }
 
-    /// The recorder's view at client time `time`, lerped between his
-    /// rows either side of it, which his snapshots leave out
-    /// (cod4-demos.md 5).
+    /// The recorder's view, lerped between his rows either side of `time`; his snapshots leave it
+    /// out (cod4-demos.md 5).
     pub(super) fn archived_view(&self, time: i32) -> Option<Vec3> {
         let after = self.views.partition_point(|r| r.server_time <= time);
         let before = self.views.get(after.checked_sub(1)?)?;
@@ -112,14 +107,9 @@ impl DemoPlay {
         ))
     }
 
-    /// One frame of `CL_SetCGameTime` at local ms `realtime`: primed, the
-    /// first call is skipped, then a record a frame until a snapshot
-    /// without `SNAPFLAG_NOT_ACTIVE` (2) seeds the clock (`CL_FirstSnapshot`,
-    /// 0x45c250); active, `serverTime = realtime + delta`, never back
-    /// (held under `cl_freezeDemo`; `CL_AdjustTimeDelta` is never reached),
-    /// or under `timedemo` 50 ms a frame off the first snapshot
-    /// (0x45c350), then records while the newest snapshot is not past it.
-    /// A gamestate among them primes the clock again (cod4-demos.md 5).
+    /// One frame of `CL_SetCGameTime`'s demo arm at local ms `realtime` (cod4-demos.md 5). A
+    /// snapshot without `SNAPFLAG_NOT_ACTIVE` seeds the clock (`CL_FirstSnapshot`, 0x45c250), and
+    /// `CL_AdjustTimeDelta` is never reached.
     pub(super) fn frame(&mut self, realtime: i32) -> Option<i32> {
         if !self.clock.started() {
             if !self.clock.primed_read() {
@@ -163,8 +153,8 @@ impl DemoPlay {
 }
 
 impl Cod4Session {
-    /// What `CL_SetUserCmdOrigin` (0x45ad30) hands the client: the
-    /// `predicted` body, else the newest snapshot's, at `cl.serverTime`.
+    /// What `CL_SetUserCmdOrigin` (0x45ad30) hands the client: the `predicted` body, else the
+    /// newest snapshot's.
     pub(super) fn archive_row(
         &self,
         predicted: Option<&pm::PlayerState>,
@@ -190,10 +180,8 @@ impl Cod4Session {
         })
     }
 
-    /// `demo <name>` / `timedemo <name>` (`CL_PlayDemo_f`, `iw3mp.exe`
-    /// 0x469120): the file's records read up to its gamestate; the caller
-    /// loads the map it names, then steps the session on the demo's clock
-    /// with nothing predicted or sent (cod4-demos.md 5).
+    /// `CL_PlayDemo_f` (`iw3mp.exe` 0x469120): the file's records read up to its gamestate, then
+    /// steps on the demo's clock with nothing predicted or sent (cod4-demos.md 5).
     pub fn play_demo(data: Vec<u8>, timedemo: bool) -> Result<Cod4Session> {
         let mut views = Vec::new();
         let mut scan = vcod_cod4::net::demo::DemoReader::new(data.clone());
@@ -232,9 +220,8 @@ impl Cod4Session {
         Ok(s)
     }
 
-    /// Under `timedemo`, write its csv (`demos/timedemo_<map>_mode_<r_mode>.csv`,
-    /// `iw3mp.exe` 0x45c350) into `dir` (the game's `demos/`) with
-    /// `r_mode`'s index in its name.
+    /// `demos/timedemo_<map>_mode_<r_mode>.csv` (`iw3mp.exe` 0x45c350); `dir` is the game's
+    /// `demos/`.
     pub fn write_timedemo_csv(&mut self, dir: std::path::PathBuf, r_mode: i32) {
         if let Source::Demo(d) = &mut self.source
             && d.clock.timedemo.is_some()
@@ -255,8 +242,8 @@ impl Cod4Session {
         }
     }
 
-    /// The demo ran out: the caller runs `CL_DemoCompleted` (0x468df0):
-    /// [`Self::timedemo_report`], the disconnect, `nextdemo`.
+    /// The caller then runs `CL_DemoCompleted` (0x468df0): [`Self::timedemo_report`], the
+    /// disconnect, `nextdemo`.
     pub fn demo_over(&self) -> bool {
         matches!(&self.source, Source::Demo(d) if d.ended)
     }
@@ -270,8 +257,7 @@ impl Cod4Session {
         }
     }
 
-    /// `CL_DemoCompleted`'s `%i frames, %3.1f seconds: %3.1f fps` under
-    /// `timedemo`, when any time passed (0x468e2b).
+    /// `CL_DemoCompleted`'s line under `timedemo`, when any time passed (0x468e2b).
     pub fn timedemo_report(&self, now_ms: i32) -> Option<String> {
         match &self.source {
             Source::Demo(d) => d.clock.timedemo_report(now_ms),
@@ -279,9 +265,8 @@ impl Cod4Session {
         }
     }
 
-    /// `record [name]` (`CL_Record_f`, 0x468960) into `dir` (the game's
-    /// `demos/`): `<name>.dm_1`, or the first free `demoNNNN`. The console
-    /// line it prints.
+    /// `CL_Record_f` (0x468960): `<name>.dm_1` or the first free `demoNNNN` in `dir`. Returns the
+    /// console line.
     pub fn start_recording(&mut self, dir: &std::path::Path, name: Option<&str>) -> String {
         use vcod_cod4::net::demo::{EXTENSION, Recording, gamestate_message};
         if self.recording.is_some() {

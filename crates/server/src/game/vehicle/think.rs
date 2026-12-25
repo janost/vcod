@@ -78,11 +78,9 @@ pub fn rider_inputs(
     inputs
 }
 
-/// An undriven vehicle's `G_RunThink` on its turn in the entity pass
-/// (`G_RunEntity`, game.mp.uo 0x69a35): its 50 ms think when due. A driven
-/// one's turn does nothing; `G_VehicleClientThink` steps it ([`run_driven`],
-/// docs/research/coduo-vehicles.md 12, "The think's turn"). Whether it
-/// thought.
+/// An undriven vehicle's 50 ms think on its turn in the entity pass (`G_RunEntity`, game.mp.uo
+/// 0x59a35; coduo-vehicles.md 12, "The think's turn"); a driven one steps in [`run_driven`].
+/// Whether it thought.
 pub fn run_undriven(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -105,11 +103,9 @@ pub fn run_undriven(
     true
 }
 
-/// `G_VehicleClientThink` (0x8b0ce), after the entity pass: every driven
-/// vehicle steps once a server frame, in pool-slot order, so a vehicle a
-/// driver pushes moves on its own next think, the frame after
-/// (docs/research/coduo-vehicles.md 12). `inputs` is each client slot's
-/// seated input.
+/// `G_VehicleClientThink` (0x8b0ce; coduo-vehicles.md 12), after the entity pass: every driven
+/// vehicle steps in pool-slot order, so one a driver pushes moves on its own next think. `inputs`
+/// is each client slot's seated input.
 pub fn run_driven(host: &mut GameHost, cx: &mut Cx, inputs: &[Option<RiderInput>]) {
     let now = host.level_time_ms;
     for id in host.vehicles.in_slot_order() {
@@ -292,9 +288,8 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
     if let Some(log) = host.vehicles.think_log.as_mut() {
         log.push(logged);
     }
-    // 0x827ab's two `G_Damage`s, inside the step: they land before the
-    // readers and the sounds read the seats and the health
-    // (coduo-vehicles.md 12, "Self-damage").
+    // 0x827ab's two `G_Damage`s land before the readers and the sounds read the seats and the
+    // health (coduo-vehicles.md 12, "Self-damage").
     let collision_damage =
         crate::game::builtins::cvar::atoi(host.cvars.get("g_vehicleEnableCollisionDamage")) != 0;
     let hurt = self_damage(host, cx, id, &out.collisions, collision_damage);
@@ -490,10 +485,8 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
         }
         ov.phys.s.velocity = push.velocity;
     }
-    // The driver's reader's aim point (`rec+0x28c`), which the next
-    // `fireTurret` bends the round toward.
-    // `Scr_Vehicle_Think` clears the barrel flag every think (0x8ca55);
-    // only the reader sets it.
+    // The aim the next `fireTurret` bends to. `Scr_Vehicle_Think` clears the barrel flag every
+    // think (0x8ca55); only the reader sets it.
     let aim = driver
         .filter(|_| !capturing && host.vehicles.live[&id].weapons[0] != 0)
         .and_then(|d| super::fire::aim_point(host, cx, id, d.view, d.sighted));
@@ -503,11 +496,9 @@ fn think(host: &mut GameHost, cx: &mut Cx, id: EntId, inputs: &[Option<RiderInpu
     }
 }
 
-/// 0x827ab's `G_Damage`s on the vehicle itself, `MOD_COLLISION` with the
-/// hit's normal and point: one under `g_vehicleEnableCollisionDamage` for
-/// a hit driven into the surface past 0.5, and 999999 once seven seconds
-/// wedged. A death queues `Scr_Vehicle_Die` for the server, which walks it
-/// after the thinks. Returns whether any landed.
+/// 0x827ab's `G_Damage`s on the vehicle itself, `MOD_COLLISION`: a hit driven into the surface past
+/// 0.5, under `g_vehicleEnableCollisionDamage`, and 999999 once seven seconds wedged. Returns
+/// whether any landed.
 fn self_damage(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -549,11 +540,8 @@ fn self_damage(
 /// The stuck kill's damage (0xf423f, 0x85793).
 const STUCK_KILL: i32 = 999_999;
 
-/// 0x87480, the engine and gun sounds: the idle pair (B1) and the engine
-/// pair (B2) crossfaded by the step's blend while a driver has the engine
-/// running, the turret's spin alias in `loopSound` while it turns (its
-/// stop alias once as it stops), each MG's loop (B3, B4) held 200 ms past
-/// a round, its cooldown alias once as the hold runs out. Returns the
+/// The engine and gun sounds (0x87480): the idle and engine pairs crossfaded by the step's blend,
+/// the turret's spin alias in `loopSound`, each MG's loop held 200 ms past a round. Returns the
 /// aliases to play on the vehicle.
 fn sounds(
     v: &mut super::Vehicle,
@@ -683,10 +671,8 @@ pub fn riders(host: &GameHost, id: EntId) -> [Option<usize>; MAX_SEATS + 1] {
         .map_or([None; MAX_SEATS + 1], |v| v.seats)
 }
 
-/// The collision world with the players' bodies in it: a trace whose mask
-/// holds `CONTENTS_BODY` (0x2000000) also meets each body's box. The other
-/// vehicles' collmaps are the world's own model instances; what the step
-/// asks about one comes from `vehicles`.
+/// The collision world with the players' bodies in it, met only under `CONTENTS_BODY`. The other
+/// vehicles' collmaps are the world's own model instances.
 struct BodiesWorld<'a> {
     inner: physics::CollisionVehicleWorld<'a>,
     /// Entity number, origin, mins, maxs.
@@ -797,9 +783,6 @@ impl physics::VehicleWorld for BodiesWorld<'_> {
 mod tests {
     use super::*;
 
-    /// A sweep with `CONTENTS_BODY` in its mask meets a body's box grown by
-    /// the swept box, by the face it entered; a start inside the grown box
-    /// is startsolid at 0; a mask without it passes the bodies.
     #[test]
     fn the_vehicle_s_sweep_meets_the_bodies_only_under_their_mask() {
         use glam::Vec3;
@@ -837,11 +820,8 @@ mod tests {
         assert!(t.allsolid);
     }
 
-    /// The retail overheat capture (`snapshots-uo-overheat.bin`): a tank
-    /// gunner holding `mg42_turret_mp` (`fireHeat` 0.04, `cooldownRate`
-    /// 0.01, `fireTime` 0.1) fires 49 rounds 100 ms apart, overheats on the
-    /// 49th and recovers 51 thinks later. Each think checks, cools, runs
-    /// the trigger; the script's round lands before the next think.
+    /// `snapshots-uo-overheat.bin`: a tank gunner's `mg42_turret_mp`, `fireHeat` 0.04,
+    /// `cooldownRate` 0.01, `fireTime` 0.1.
     #[test]
     fn the_gunner_overheats_on_the_49th_round_and_recovers_2550_ms_on() {
         let (heat_per, cool, fire_ms) = (0.04f32, 0.01f32, 100);

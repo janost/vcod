@@ -1,11 +1,5 @@
-// CoD2's water, `water_l_sun` (`lib/water.hlsl`, docs/research/
-// cod2-materials.md 9.12): the frame's height map (vcod_cod2::water) read
-// as a three-octave turbulence after one parallax step, its slope the
-// normal; the cube reflected off it over `waterColor` times the normal's
-// z by the cube's alpha, plus the sun's `pow(R.L, 64)` highlight. No
-// lightmap. Drawn by renderer/cod2_water.rs; tex_samplers.wgsl is
-// appended. Colours leave scaled by identityLight, then fogged, as
-// cod2_world.wgsl's.
+// CoD2's water, `water_l_sun` (`lib/water.hlsl`, docs/research/cod2-materials.md 9.12). Colours
+// leave scaled by identityLight, then fogged.
 
 struct Camera {
     view_proj: mat4x4<f32>,

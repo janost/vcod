@@ -105,11 +105,9 @@ pub(super) const SV_INIT_DOMAINS: &[(&str, Domain, u16)] = &[
     ("sv_serverid", Domain::Int(i32::MIN, i32::MAX), 0x1048),
 ];
 
-/// The engine's registrations with a flag the console refuses or holds on
-/// that no domain table here carries: name, flags, each dvar's registrations
-/// OR'd (`tools/re/cod2_dvars.py`, cod2-protocol.md 15.4.1.2). They mark the
-/// rows the table has; the rest a console `set` creates, as on retail it
-/// would refuse.
+/// The engine's registrations with a flag the console refuses or holds on that
+/// no domain table here carries: name and flags, OR'd over a dvar's
+/// registrations (`tools/re/cod2_dvars.py`, cod2-protocol.md 15.4.1.2).
 pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
     ("com_errorMessage", 0x1040),
     ("com_errorTitle", 0x1040),
@@ -150,9 +148,8 @@ pub(super) const DVAR_FLAGS: &[(&str, u16)] = &[
     ("loc_translate", 0x1020),
 ];
 
-/// Configstring 0's engine dvars besides the map, gametype, hostname and
-/// slot count the config holds: retail's capture (9). Each carries flag 4,
-/// whose writes rewrite it; a script's `setCvar(name, value, true)` adds the
+/// Configstring 0's engine dvars besides the map, gametype, hostname and slot
+/// count (cod2-protocol.md 9). A script's `setCvar(name, value, true)` adds the
 /// stock `scr_friendlyfire` and `scr_killcam` (15.4.1.5).
 pub(super) const SERVERINFO: &[&str] = &[
     "fs_game",
@@ -171,15 +168,9 @@ pub(super) const SERVERINFO: &[&str] = &[
     "sv_voice",
 ];
 
-/// CoD2's engine dvars in the configstring mirror (142..237 names,
-/// 238..333 values; cod2-protocol.md 15.4) at their registered defaults:
-/// the names and the values of the ones no stock script sets are the
-/// mp_toujane capture's, VERIFIED live. Each is registered with flag 0x100
-/// set (0x1180 in `BG_RegisterDvars` 0x80de830, 0x1100 in 0x81084a4),
-/// VERIFIED. The `g_ScoresBanner_*`, `g_TeamName_*` and `g_TeamColor_*`
-/// defaults are those registrations', which the gametypes' team setup
-/// overwrites. The colours print their bytes over 255: Allies' is VERIFIED
-/// (a query), Axis' INFERRED from it.
+/// CoD2's engine dvars in the configstring mirror (142..237 names, 238..333 values;
+/// cod2-protocol.md 15.4) at their registered defaults, each with flag 0x100. The
+/// gametypes' team setup overwrites some. Axis' colour bytes are not measured.
 pub(super) const MIRRORED: &[(&str, &str)] = &[
     ("bg_aimSpreadMoveSpeedThreshold", "11"),
     ("bg_bobAmplitudeDucked", "0.0075"),
@@ -294,10 +285,9 @@ impl Cod2Server {
         }
     }
 
-    /// `SV_GetChallenge` (0x808d18e) on its LAN path: the slot for the
-    /// address, else a new one (`engine::challenge`), answered at once. Off
-    /// the LAN retail waits on the authorize server first (1.1, 1.3), which
-    /// vcod does not ask.
+    /// `SV_GetChallenge` (0x808d18e) on its LAN path. Off the LAN retail waits
+    /// on the authorize server first (cod2-protocol.md 1.1, 1.3), which vcod
+    /// does not ask.
     fn get_challenge(&mut self, from: SocketAddr, _now: Instant) {
         if self.refuse_banned(from, "") || self.refuse_per_ip(from, true) {
             return;
@@ -315,10 +305,8 @@ impl Cod2Server {
     }
 
     /// `SV_DirectConnect` (0x808e2aa) on a plain-text `connect "<userinfo>"`
-    /// (1.2, 17.1): the engine's checks and slot
-    /// ([`crate::engine::conn`]), `ClientConnect`, `connectResponse`, then
-    /// `SV_Heartbeat_f` when the clients past `CS_ZOMBIE` number 1 or
-    /// `sv_maxclients`.
+    /// (cod2-protocol.md 1.2, 17.1), then `SV_Heartbeat_f` when the clients
+    /// past `CS_ZOMBIE` number 1 or `sv_maxclients`.
     fn direct_connect(&mut self, from: SocketAddr, userinfo: &str, now: Instant) {
         let Some(a) = self.connect_slot(from, userinfo) else {
             return;
@@ -365,10 +353,8 @@ impl Cod2Server {
             })
     }
 
-    /// The console (`SV_AddOperatorCommands`, Mac 0x172136): `status`,
-    /// `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`, the kicks,
-    /// the map commands, `quit`, `set` and a bare cvar name to read or
-    /// write. An unknown command prints nothing back (cod2-protocol.md 1.6).
+    /// The console (`SV_AddOperatorCommands`, Mac 0x172136) and a bare cvar
+    /// name. An unknown command prints nothing back (cod2-protocol.md 1.6).
     pub(super) fn exec(&mut self, line: &str, out: &mut Redirect) {
         #[cfg(test)]
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
@@ -401,9 +387,8 @@ impl Cod2Server {
                 }
             }
             "say" => {}
-            // `SV_KickUser_f` (0x808c3bc) by name, or `all`: `onlykick`
-            // alone; `kick` and `tempBanUser` are `SV_TempBan_f` (0x808c55e),
-            // which bans the kicked guid for `sv_kickBanTime` (17.7).
+            // `SV_KickUser_f` (0x808c3bc); `kick` and `tempBanUser` are `SV_TempBan_f`
+            // (0x808c55e), which bans the guid for `sv_kickBanTime` (cod2-protocol.md 17.7).
             "kick" | "onlykick" | "tempbanuser" => {
                 if args.len() != 2 {
                     out.print(&format!(
@@ -432,8 +417,7 @@ impl Cod2Server {
                 }
             }
             // `SV_Map_f` (Mac 0x172038): the map's `.d3dbsp` must be on the
-            // search path, the reply checked against retail's rcon; the load
-            // and `sv_cheats` are `map_command`'s (`cycle.rs`).
+            // search path. The rest is `map_command`'s (`cycle.rs`).
             "map" | "devmap" => {
                 let name = arg(1).to_ascii_lowercase();
                 if name.is_empty() {
@@ -611,10 +595,8 @@ impl Cod2Server {
     }
 }
 
-/// The name the console reads (`cl+0x20c48`): empty for a zombie, whose
-/// copy `SV_FreeClient` (0x808e1ea) set to "" at the drop; live, a
-/// second `banUser` of a kicked name read `Player <name> is not on the
-/// server` (17.7).
+/// The name the console reads (`cl+0x20c48`): empty for a zombie, since
+/// `SV_FreeClient` (0x808e1ea) clears it at the drop (cod2-protocol.md 17.7).
 fn client_name(c: &super::Client) -> &str {
     if c.state == State::Zombie {
         return "";

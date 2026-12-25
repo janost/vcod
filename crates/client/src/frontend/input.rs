@@ -102,15 +102,9 @@ impl Ui {
         self.menu_mouse_move_at(menu, at, shell, out)
     }
 
-    /// `Menu_HandleMouseMove` (0x40016b20) for `menu` at `at`: two passes
-    /// over the shown items from the last. Every item off the point that has
-    /// the mouse runs its `mouseExit`; in the second pass every item on it
-    /// without the mouse runs its `mouseEnter`, and each one tries
-    /// [`Self::set_focus`] until one takes it, so of two overlapping items
-    /// the one without the focus takes it. With no item taking the focus, a
-    /// focused item off the point loses it. True when an item took the
-    /// focus. Nothing runs during an edit, a capture or a bind waiting for
-    /// its key.
+    /// `Menu_HandleMouseMove` (0x40016b20; cod11-front-end.md 20): exits first, then
+    /// every item on the point enters, from the last, and the first that can takes the
+    /// focus. True when one took it. Nothing runs during an edit, a capture or a bind.
     fn menu_mouse_move_at(
         &mut self,
         menu: usize,
@@ -176,12 +170,9 @@ impl Ui {
         old
     }
 
-    /// `Item_SetFocus` (0x40011410) for a shown item that is no decoration,
-    /// with the mouse at `at`: false when it has the focus already. A text
-    /// item takes it only with the mouse on its text ([`Self::text_rect`])
-    /// and otherwise hands it back to the old item, whose `onFocus` runs
-    /// again; any other item runs its `onFocus`. Either one that takes it plays its `focusSound`, else
-    /// `itemFocusSound`. The item becomes the menu's cursor item.
+    /// `Item_SetFocus` (0x40011410): false when the item has the focus already.
+    /// A text item takes it only with the mouse on its text, else the old item
+    /// gets it back and its `onFocus` runs again.
     fn set_focus(
         &mut self,
         menu: usize,
@@ -230,12 +221,9 @@ impl Ui {
         })
     }
 
-    /// The menu a click at the cursor goes to. `Menu_HandleKey`
-    /// (0x400136b0) keeps it in the focused menu when that is a popup or
-    /// the cursor is on its rect; otherwise `Menus_HandleOOBClick`
-    /// (0x40013500) hands it to the first menu from the top for which
-    /// `Menu_OverActiveItem` (0x40018d70) holds: its rect and a visible
-    /// item that is no decoration hold the cursor. `None` drops the click.
+    /// The menu a click at the cursor goes to: the focused one when it is a popup or
+    /// holds the cursor (0x400136b0), else the first from the top whose rect and a live
+    /// item hold it (`Menus_HandleOOBClick` 0x40013500). `None` drops the click.
     fn click_menu(&self) -> Option<usize> {
         let f = self.focused_menu()?;
         if self.menus[f].popup || contains(self.menus[f].rect, self.cursor) {
@@ -275,11 +263,9 @@ impl Ui {
         self.mouse_button(K_MOUSE2, now, shell)
     }
 
-    /// A mouse button press by retail key number, `K_MOUSE1` (200) to
-    /// `K_MOUSE5` (204), as `Menu_HandleKey` (0x400136b0) takes it. The
-    /// first three end an edit and go where [`Self::click_menu`] sends
-    /// them, closing first a focused `outOfBoundsClick` menu the cursor is
-    /// off; then [`Self::press`].
+    /// A press of `K_MOUSE1` (200) to `K_MOUSE5` (204). The first three end an
+    /// edit and go where [`Self::click_menu`] sends them, closing first a
+    /// focused `outOfBoundsClick` menu the cursor is off; then [`Self::press`].
     pub fn mouse_button(&mut self, key: u32, now: Instant, shell: &Shell) -> Vec<UiEffect> {
         let mut out = Vec::new();
         if self.unfocused_key() {
@@ -308,9 +294,8 @@ impl Ui {
                 && !self.menus[f].popup
                 && !contains(self.menus[f].rect, self.cursor)
             {
-                // `Menus_HandleOOBClick` (0x40013500): `onClose` runs and the
-                // menu loses its visible and focus flags where it stands on
-                // the stack.
+                // `Menus_HandleOOBClick` (0x40013500): the menu loses its flags
+                // where it stands on the stack.
                 let s = self.menus[f].on_close.clone();
                 self.run(f, &s, Trigger::Event, shell, &mut out);
                 if let Some(i) = self.open.iter().position(|&o| o == f) {
@@ -330,9 +315,8 @@ impl Ui {
                 return out;
             };
             if Some(m) != self.focused_menu() {
-                // `Menus_HandleOOBClick` (0x40013500): the menu takes the
-                // focus where it stands in the stack, `Display_MouseMove`
-                // and its own `Menu_HandleMouseMove` run, then the press.
+                // `Menus_HandleOOBClick` (0x40013500): the menu takes the focus where it
+                // stands in the stack, the mouse passes run, then the press.
                 self.focus_menu = Some(m);
                 self.track_cursor(shell, &mut out);
                 self.menu_mouse_move(m, shell, &mut out);
@@ -349,11 +333,9 @@ impl Ui {
         out
     }
 
-    /// Whether `Item_HandleKey` (0x40013040) takes `key` for an item of
-    /// `kind` that has the focus: list boxes the first two buttons, owner
-    /// draws those and Enter, sliders, yes/no and multi items the first
-    /// three buttons and Enter (each tests the cursor itself), and a bind
-    /// item every key (0x40015410 answers 1 throughout).
+    /// Whether `Item_HandleKey` (0x40013040) takes `key` for a focused item of
+    /// `kind`; each handler tests the cursor itself. A bind item takes every
+    /// key (0x40015410 answers 1 throughout).
     fn item_takes(kind: i32, key: u32) -> bool {
         match kind {
             ITEM_TYPE_LISTBOX => matches!(key, K_MOUSE1 | K_MOUSE2),
@@ -366,15 +348,9 @@ impl Ui {
         }
     }
 
-    /// `Menu_HandleKey` (0x400136b0) after its mouse pass, for a press of
-    /// `key` in `top`. It acts on the menu's focused item, not on the item
-    /// under the cursor: that item's type handler takes the key when
-    /// [`Self::item_takes`] says so and the item's `action` follows; else
-    /// the menu's `execKey` for the key runs. Else the first two buttons
-    /// act on the focused item when the cursor is on it, and Enter, keypad
-    /// Enter and the middle button act on it wherever the cursor is: an
-    /// edit field starts its edit, anything else runs its `action`. The
-    /// fourth and fifth buttons reach only `execKey`.
+    /// `Menu_HandleKey` (0x400136b0) after its mouse pass: the focused item's
+    /// handler (not the one under the cursor), else the menu's `execKey`, else
+    /// the item's `action`. The fourth and fifth buttons reach only `execKey`.
     fn press(
         &mut self,
         top: usize,
@@ -509,9 +485,8 @@ impl Ui {
             self.step_gametype(back, out);
         }
         if item.ownerdraw == UI_JOINGAMETYPE {
-            // `UI_JoinGameType_HandleKey` (0x40009b10): the next game type
-            // (the previous on a right click), wrapping; the list is
-            // rebuilt, nobody is asked again.
+            // `UI_JoinGameType_HandleKey` (0x40009b10): the list is rebuilt,
+            // nobody is asked again.
             let n = self.game_types.len() + 1;
             let next = (self.join_game_type() + if back { n - 1 } else { 1 }) % n;
             self.set_cvar("ui_joinGametype", &next.to_string(), out);
@@ -545,14 +520,9 @@ impl Ui {
         self.script_cvar = None;
     }
 
-    /// A key press while a menu is up. `Menu_HandleKey` (0x400136b0) first
-    /// takes back a focus step; then the list under the cursor takes its
-    /// keys, the focused menu's `execKey` for the key runs, Esc runs its
-    /// `onEsc`, Enter joins the selected server anywhere in the browser
-    /// (vcod's own) unless the focused item's handler takes it, else acts
-    /// on the focused item ([`Self::press`]), and Tab and the arrows no item
-    /// took step the focus.
-    /// False when the key is not the menu's.
+    /// A key press while a menu is up (`Menu_HandleKey` 0x400136b0); false when
+    /// no menu takes it. Enter joins the selected server anywhere in the
+    /// browser (vcod's own) unless the focused item's handler takes it.
     pub fn key(&mut self, code: KeyCode, shell: &Shell) -> (bool, Vec<UiEffect>) {
         self.key_as(code, Trigger::Player, shell)
     }
@@ -646,10 +616,9 @@ impl Ui {
         out
     }
 
-    /// A key repeat. `CL_KeyEvent` (CoDMP.exe 0x40dc30) keeps repeats from
-    /// the UI; only `CL_CharEvent` (0x40e200), which has no repeat test,
-    /// reaches an edit field, so typed characters and Backspace repeat
-    /// there and nothing else does.
+    /// `CL_KeyEvent` (CoDMP.exe 0x40dc30) keeps repeats from the UI; only
+    /// `CL_CharEvent` (0x40e200) reaches an edit field, so typed characters and
+    /// Backspace repeat there and nothing else does.
     pub fn key_repeat(
         &mut self,
         code: KeyCode,
@@ -663,10 +632,8 @@ impl Ui {
         Vec::new()
     }
 
-    /// `Menu_SetNextCursorItem` (0x40013240, `down`) or `_Prev`
-    /// (0x40013160): the focus moves to the next item that takes it and
-    /// `Menu_HandleMouseMove` runs at that item's corner, which leaves the
-    /// hovered items and enters the ones there. The next key event's mouse
+    /// `Menu_SetNextCursorItem` (0x40013240, `down`) or `_Prev` (0x40013160): the next
+    /// item that takes the focus, with the mouse pass at its corner. The next key event's
     /// pass at the cursor ([`Self::settle_focus`]) undoes it.
     pub(super) fn step_focus(
         &mut self,
@@ -704,10 +671,8 @@ impl Ui {
         })
     }
 
-    /// `Item_TextField_HandleKey` (0x40012690) on Tab, down or up: the
-    /// focus steps as [`Self::step_focus`] does but with no mouse pass,
-    /// which an edit skips, and the edit moves along when the target is an
-    /// edit field.
+    /// `Item_TextField_HandleKey` (0x40012690) on Tab, down or up: steps the
+    /// focus with no mouse pass, and the edit moves along to an edit field.
     pub(crate) fn edit_step(&mut self, down: bool, shell: &Shell, out: &mut Vec<UiEffect>) {
         let Some((m, _)) = self.options.editing else {
             return;
@@ -722,10 +687,8 @@ impl Ui {
         }
     }
 
-    /// The next key event: `Menu_HandleKey` runs `Menu_HandleMouseMove`
-    /// for the focused menu at the real cursor, which leaves what a focus
-    /// step entered and enters the hovered items again; the hovered item
-    /// takes the focus and the cursor item back.
+    /// The next key event's mouse pass at the real cursor: leaves what a focus
+    /// step entered and gives the hovered item the focus back.
     pub(super) fn settle_focus(&mut self, shell: &Shell, out: &mut Vec<UiEffect>) {
         if let Some(m) = self.focused_menu() {
             self.menu_mouse_move(m, shell, out);
@@ -1439,8 +1402,7 @@ mod tests {
         );
     }
 
-    /// UI `vmMain` 4: the cursor starts where the `t` put it and moves by
-    /// the raw deltas, clamped to the 640x480 screen.
+    /// UI `vmMain` 4.
     #[test]
     fn the_cursor_moves_by_clamped_deltas_from_where_the_t_put_it() {
         let mut ui = ui_with_team_menu();

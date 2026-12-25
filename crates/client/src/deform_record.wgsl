@@ -1,7 +1,5 @@
-// The drawn record's stage and deform.wgsl's accessors over its row, for a
-// module of `renderer::tables::table_shader` that draws `ent_records`
-// (dynamic_model.wgsl, viewmodel.wgsl, shadow_cast.wgsl). `cur_stage` is
-// set at each entry point that deforms or reads stage_record.wgsl.
+// deform.wgsl's accessors over the drawn record's row (renderer::tables::table_shader).
+// `cur_stage` is set at each entry point that deforms or reads stage_record.wgsl.
 var<private> cur_stage: u32;
 
 fn deform_kind(i: u32) -> u32 {

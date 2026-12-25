@@ -1,14 +1,7 @@
-//! CoD2's game module over the shared script host: the level's collision
-//! world, each client's CoD2 `playerState` and its `ClientThink`, the
-//! engine notifies only CoD2 raises, and the callback arguments CoD2 adds.
-//!
-//! [`Cod2Level`] is the game half `crate::cod2` drives for a CoD2 level:
-//! it owns the [`ScriptRuntime`] (`load_cod2_in`) and one
-//! [`vcod_cod2::pmove`] state per client, and takes the engine's calls in
-//! retail's order (connect, begin, menu responses, one `client_think` per
-//! cmd, one `run_frame` per `SV_Frame`). The netchan, the gamestate and the
-//! snapshot writers stay the engine's. The builtins themselves stay on the
-//! shared [`GameHost`], CoD2's own in `builtins::cod2`.
+//! CoD2's game module: [`Cod2Level`] owns the [`ScriptRuntime`] and one [`vcod_cod2::pmove`] state
+//! per client, and takes the engine's calls in retail's order (connect, begin, menu responses, one
+//! `client_think` per cmd, one `run_frame` per `SV_Frame`). The netchan, the gamestate and the
+//! snapshot writers are the engine's (`crate::cod2`).
 
 use std::rc::Rc;
 use vcod_common::fguard;
@@ -38,10 +31,8 @@ pub struct Cod2ClientState {
     /// `SV_ClientThink` (0x8090dac) moves to each cmd's `serverTime`
     /// through 0x80f5614 ([`lag_time`]).
     pub lag_time: i32,
-    /// The `death` clause's anims for the client's movetype, as wire index
-    /// and `BG_AnimScriptEvent` duration (the clip's length plus 50), which
-    /// `finishPlayerDamage` draws from on a kill; `death_anim_count` of
-    /// them are live.
+    /// The `death` clause's anims for the client's movetype, as wire index and duration (the clip's
+    /// length plus 50); `finishPlayerDamage` draws from the first `death_anim_count` on a kill.
     pub death_anims: [(i32, i32); 8],
     pub death_anim_count: u8,
     /// The death anim the kill drew, the dead body's `legsAnim` and
@@ -67,9 +58,8 @@ pub struct Cod2ClientState {
     pub last_voice_time: Option<i32>,
 }
 
-/// 0x80f5614, the cmd half of `SV_ClientThink`: a cmd more than 1000 ms
-/// behind `level_time` counts as 1000 behind, and the stored time moves
-/// only forward, or to a time at or past `level_time`. VERIFIED.
+/// The cmd half of `SV_ClientThink` (0x80f5614): at most 1000 ms behind `level_time`, and the
+/// stored time moves only forward, or to a time at or past `level_time`.
 pub fn lag_time(stored: i32, cmd_time: i32, level_time: i32) -> i32 {
     // Retail's 32-bit arithmetic: a hostile cmd time wraps, it never traps.
     let t = if level_time.wrapping_sub(cmd_time) > 1000 {
@@ -84,8 +74,7 @@ pub fn lag_time(stored: i32, cmd_time: i32, level_time: i32) -> i32 {
     }
 }
 
-/// The notify CoD2's `ClientEvents` (0x80f52da) raises on the player for a
-/// playerstate event, events 168..172, VERIFIED (cod2-gsc-diff.md 4.2).
+/// The notify CoD2's `ClientEvents` (0x80f52da) raises for events 168..172 (cod2-gsc-diff.md 4.2).
 pub fn binocular_notify(event: i32) -> Option<&'static str> {
     use vcod_cod2::net::events::*;
     Some(match event {
@@ -112,10 +101,8 @@ pub fn cmd_events(ps: &PlayerState, old: i32) -> Vec<(i32, i32)> {
         .collect()
 }
 
-/// A CoD2 map's server world: its collision (`nav::cod2::collision`), its
-/// PVS, and the spawn spots
-/// the bots' graph floods from. No hazard, rubble or cover list: those are
-/// CoD1 gametypes' and bots'.
+/// A CoD2 map's server world: its collision, its PVS and the spawn spots the bots' graph floods
+/// from. No hazard, rubble or cover list: those are CoD1's.
 pub fn level_world(
     map: &vcod_common::mapworld::MapWorld,
     clip: std::sync::Arc<vcod_cod2::collision::ClipMap>,
@@ -135,10 +122,8 @@ pub fn level_world(
     }
 }
 
-/// The latched dvars a level load registers again, which takes the
-/// waiting value: `SV_SpawnServer`'s and `G_InitGame`'s (0x8092518,
-/// 0x8092dbf, 0x8108536, 0x8108567). `com_hunkMegs` and the `loc_*` ones
-/// register only at startup and keep theirs waiting (cod2-protocol.md
+/// The latched dvars a level load registers again, which takes the waiting value. `com_hunkMegs`
+/// and the `loc_*` ones register only at startup and keep theirs waiting (cod2-protocol.md
 /// 15.4.1.2).
 pub const LATCHED_AT_LOAD: &[&str] = &["sv_maxclients", "g_gametype"];
 
@@ -151,11 +136,9 @@ pub fn register_game_dvars(cvars: &mut crate::cvars::Cvars) {
     }
 }
 
-/// `codescripts/struct::InitStructs`, then one `CreateStruct` per
-/// `script_struct` block in lump order with the block's keys written onto
-/// the struct it returns (cod2-gsc-diff.md 2.4). A key keeps its Radiant
-/// type, any other is a string (INFERRED: the copy loop at 0x811a828 is
-/// read for its calls, not its typing).
+/// `codescripts/struct::InitStructs`, then one `CreateStruct` per `script_struct` block in lump
+/// order (cod2-gsc-diff.md 2.4). A key keeps its Radiant type, any other is a string (retail's
+/// typing is not read).
 pub fn create_structs(vm: &mut vcod_gsc::Vm, host: &mut GameHost) {
     let blocks = std::mem::take(host.script_structs_mut());
     if blocks.is_empty() && !host.profile.init_structs_always {
@@ -213,10 +196,9 @@ pub struct Cod2Player {
     /// `stats[1]`, the yaw `player_die` faces the dead toward.
     pub dead_yaw: i32,
     pub died_at: i32,
-    /// `P_DamageFeedback`'s input, gathered by each `finishPlayerDamage`
-    /// since the last end frame: `gclient+0x27e0` the damage, `+0x27e4`
-    /// the direction it came along (or the body's origin), `+0x27f0` set
-    /// when there was none.
+    /// What each `finishPlayerDamage` since the last end frame left for `P_DamageFeedback`
+    /// (`gclient+0x27e0`): the damage, the direction it came along (or the body's origin) and
+    /// whether there was none.
     pub damage_blood: i32,
     pub damage_from: Vec3,
     pub damage_from_world: bool,
@@ -242,11 +224,8 @@ pub struct Cod2Player {
     pub gunner: crate::game::cod2_turret::Gunner,
     /// The body entity's own event ring, fed from the playerstate's.
     pub body_events: BodyEvents,
-    /// `gclient+0x27bc`, the last cmd's buttons, and `+0x27c8`, the
-    /// presses latched since the last `ClientEndFrame`: every arm of
-    /// `ClientThink_real` writes both, the spectator's and the
-    /// intermission's too, and `useButtonPressed` reads their OR
-    /// (cod2-killcam.md 1.1).
+    /// The last cmd's buttons (`gclient+0x27bc`) and the presses latched since the last
+    /// `ClientEndFrame` (`+0x27c8`). `useButtonPressed` reads their OR (cod2-killcam.md 1.1).
     pub buttons: i32,
     pub latched_buttons: i32,
     /// `r.contents` (ent+0x11c): `G_SetClientContents`' 0x2000000 for a
@@ -255,12 +234,9 @@ pub struct Cod2Player {
     pub contents: u32,
 }
 
-/// Events a player's body never carries: `ClientEndFrame`'s copy of the
-/// playerstate ring into the entity (0x80f56f8, and
-/// `BG_PlayerStateToEntityState` 0x80dfcc2) skips the -1 terminated list
-/// at rodata 0x815486c: `EV_STANCE_FORCE_STAND`, `_CROUCH`, `_PRONE`,
-/// `EV_STEP_VIEW`, `EV_BULLET_HIT_CLIENT_SMALL`, `_LARGE`
-/// (cod2-protocol.md 16).
+/// The events a player's body never carries (0x815486c; cod2-protocol.md 16):
+/// `EV_STANCE_FORCE_STAND`, `_CROUCH`, `_PRONE`, `EV_STEP_VIEW`, `EV_BULLET_HIT_CLIENT_SMALL`,
+/// `_LARGE`.
 pub const PS_ONLY_EVENTS: [i32; 6] = [140, 141, 142, 143, 185, 186];
 
 /// A player entity's `eventSequence`, `events` and `eventParms`, and the
@@ -326,10 +302,8 @@ impl Cod2Player {
         }
     }
 
-    /// `ClientSpawn`'s memset of the gclient (Mac 0x1930a6) as it reaches
-    /// the aim block's state (+0x2840..) and the damage feedback: the playerstate's four damage fields and the
-    /// damage gathered since the last end frame start at 0, so a blow
-    /// taken while dead never reaches the new life (cod2-combat.md 9.2).
+    /// `ClientSpawn`'s memset (Mac 0x1930a6) as it reaches the aim block and the damage feedback,
+    /// so a blow taken while dead never reaches the new life (cod2-combat.md 9.2).
     fn clear_damage(&mut self) {
         self.aim = Default::default();
         self.damage_blood = 0;
@@ -342,29 +316,23 @@ impl Cod2Player {
         self.last_attacker = None;
     }
 
-    /// The unit direction the last blow came along, from the attacker
-    /// toward the body, or `None` for one with none. Read from what
-    /// `P_DamageFeedback` packs, not from `damageYaw`/`damagePitch`: a real
-    /// direction can pack as their 255 none (cod2-combat.md 9.2).
+    /// The unit direction of the last blow, from the attacker toward the body. Not from
+    /// `damageYaw`/`damagePitch`: a real direction can pack as their 255 none (cod2-combat.md 9.2).
     pub fn damage_dir(&self) -> Option<Vec3> {
         (!self.damage_from_world && self.damage_from != Vec3::ZERO).then_some(self.damage_from)
     }
 }
 
-/// What a CoD2 level starts with past its map: a gametype script off disk
-/// (`--gametype-script`, overlaid at `maps/mp/gametypes/<stem>`), the
-/// last level's carry, and on a `fast_restart` the configstring table the
-/// restart keeps (cod2-map-cycle.md 1).
+/// What a CoD2 level starts with past its map: a gametype script off disk (`--gametype-script`),
+/// the last level's carry, and on a `fast_restart` the kept configstring table (cod2-map-cycle.md
+/// 1).
 #[derive(Default)]
 pub struct Cod2Init {
     pub overlay: Option<(String, String)>,
     pub carry: crate::game::script::Carry,
     pub configstrings: Option<Vec<String>>,
-    /// The hit rigs the last level assembled (`Combat::rigs`), over the
-    /// same paks: the spawn wave's first traces would read the same
-    /// xmodels again. A rig assembles on a body's first trace, after the
-    /// load's iwd lists (`pure_lists`) are taken, so its reads flag nothing
-    /// a client is sent.
+    /// The hit rigs the last level assembled over the same paks. A rig loads on a body's first
+    /// trace, after the load's iwd lists are taken, so its reads flag nothing a client is sent.
     pub rigs: Option<crate::game::cod2_combat::RigCache>,
     /// The last level's [`MapParts`], taken when they are this map's over
     /// the same paks.
@@ -377,13 +345,9 @@ pub struct Cod2Init {
     pub keep_gametype_dvar: bool,
 }
 
-/// What a load builds off the map and the paks alone, the same for every
-/// load of one map over one search path: the world, its clip map, the
-/// static models' collision, the hit poses' anim set (no clip loaded) and
-/// pmove's anim table. A `map_restart`, `fast_restart` or `map` of the same
-/// map takes the last level's (cod4-server-frame.md 9, "The restart's
-/// load") and touches the paths their reads flagged, so the referenced
-/// iwds come out as a fresh read's.
+/// What a load builds off the map and the paks alone. A restart or a `map` of the same map takes
+/// the last level's and touches the paths their reads flagged, so the referenced iwds come out as a
+/// fresh read's (cod4-server-frame.md 9, "The restart's load").
 pub struct MapParts {
     map: String,
     fs: std::rc::Weak<Pk3Fs>,
@@ -421,7 +385,6 @@ impl MapSpots {
 }
 
 impl MapParts {
-    /// Whether these are `map`'s over `fs`.
     fn fits(&self, fs: &Rc<Pk3Fs>, map: &str) -> bool {
         std::ptr::eq(self.fs.as_ptr(), Rc::as_ptr(fs)) && self.map.eq_ignore_ascii_case(map)
     }
@@ -458,7 +421,6 @@ impl PartsSource {
         }
     }
 
-    /// The map's [`MapSpots`].
     pub fn spots(&self) -> &MapSpots {
         match self {
             PartsSource::Carried(p) => &p.spots,
@@ -542,10 +504,8 @@ impl Cod2Level {
         Self::load_level(fs, parts, map, gametype, cvars, now_ms, init)
     }
 
-    /// The map's world and clip for a load: `carried` when it is `map`'s
-    /// over `fs` (its reads' paks touched again), else read and parsed, the
-    /// reads logged for the next load. The rest of [`MapParts`] fills in
-    /// during [`Self::load_level`].
+    /// The map's world and clip for a load: `carried` when it is `map`'s over `fs`, else read and
+    /// parsed. The rest of [`MapParts`] fills in during [`Self::load_level`].
     pub fn map_parts(
         fs: &Rc<Pk3Fs>,
         map: &str,
@@ -824,13 +784,9 @@ impl Cod2Level {
         std::mem::take(&mut self.test_clients)
     }
 
-    /// A test client's cmd for the bots' pass (lnxded 0x809676c): none
-    /// while it watches a killcam (`G_GetClientArchiveTime`), else from
-    /// `G_random` draws in this order: attack (0x1) and use (0x28) each
-    /// at 0.5, forward and right each 127 at 0.33 or else -127 at 0.5,
-    /// then each view angle moved `360 * G_crandom()` at 0.33. VERIFIED,
-    /// the calls and the constants at 0x814b8f8. The cmd's time is 0,
-    /// which [`Self::client_think`] lifts to a second behind `level.time`.
+    /// A test client's cmd for the bots' pass (0x809676c), off `G_random` in retail's draw order;
+    /// none while it watches a killcam. The cmd's time is 0, which [`Self::client_think`] lifts to
+    /// a second behind `level.time`.
     pub fn test_client_cmd(&mut self, slot: usize) -> Option<UserCmd2> {
         let weapon = self.players.get(slot)?.as_ref()?.ws.weapon;
         if self.rt.client_archive_ms(slot) != 0 {
@@ -927,9 +883,7 @@ impl Cod2Level {
     /// `ClientDisconnect`: the `menuresponse` ("-1", "disconnect") notify,
     /// the disconnect callback and the entity's free.
     pub fn disconnect(&mut self, slot: usize) {
-        // Inside the drop, as `SV_DropClient`'s `ClientDisconnect` runs it:
-        // the script's lines go out ahead of the drop's `J`
-        // (cod2-protocol.md 15.5).
+        // The script's lines go out ahead of the drop's `J` (cod2-protocol.md 15.5).
         self.rt.client_disconnect(slot);
         self.rt.host.clients[slot].roster = None;
         self.rt.host.cod2_mut().clients[slot].body = None;
@@ -948,11 +902,9 @@ impl Cod2Level {
         self.rt.menu_response(slot, menu, response);
     }
 
-    /// `SV_ClientThink` then `ClientThink_real` for one cmd: the lag time,
-    /// the sight flag and pmove over the level's collision, `PM_Weapon`
-    /// beside it, what the script reads of the move written back onto the
-    /// host, then `ClientEvents`: the shots and throws the cmd fired and
-    /// the notifies. A slot with no client is ignored.
+    /// `SV_ClientThink`, `ClientThink_real` and `ClientEvents` for one cmd. What the script reads
+    /// of the move is written back onto the host before the events run. A slot with no client is
+    /// ignored.
     pub fn client_think(&mut self, slot: usize, cmd: &UserCmd2) {
         crate::tick_trace::step!("ClientThink slot {slot} cmd {}", cmd.server_time);
         let level_time = self.level_time;
@@ -961,10 +913,8 @@ impl Cod2Level {
             let state = &mut self.rt.host.cod2_mut().clients[slot];
             state.lag_time = lag_time(state.lag_time, cmd.server_time, level_time);
         }
-        // `ClientThink_real` (0x80f5d2e) holds the cmd's clock within 1000 ms
-        // behind and 200 ms ahead of `level.time`, then drops a cmd no newer
-        // than `commandTime` unless the view follows another client
-        // (cod2-movement.md 21).
+        // `ClientThink_real` (0x80f5d2e) holds the cmd's clock within [-1000, +200] ms of
+        // `level.time` (cod2-movement.md 21).
         let cmd = &UserCmd2 {
             server_time: super::hold_cmd_time(cmd.server_time, level_time),
             ..*cmd
@@ -1031,11 +981,8 @@ impl Cod2Level {
             ..vcod_common::movetrace::MoveWorld::bare(&self.world.collision)
         }
         .with_clip_boxes(&blocks);
-        // The events' clause picks draw off the game's `rand()`, inside
-        // `Pmove` (cod2-combat.md 9.6).
-        // A torso event's pick among a clause's commands: `BG_AnimScriptEvent`
-        // draws `rand() % n` for every clause with a command, one command or
-        // more (lnxded 0x80d96ee).
+        // `BG_AnimScriptEvent` draws `rand() % n` for every clause with a command, one command or
+        // more (0x80d96ee; cod2-combat.md 9.6).
         let rand = &self.combat.rand;
         let pick = |n: usize| rand.rand() as usize % n;
         let hooks = step_hooks(self.anims.as_deref(), &pick);
@@ -1082,9 +1029,7 @@ impl Cod2Level {
         c.on_ground = on_ground;
         c.aim = (eye, aim, false);
         self.rt.set_client_origin(slot, origin);
-        // `ClientThink_real` (lnxded 0x80f5d2e) after `Pmove`: `r.currentAngles`
-        // is (0, the view's yaw, 0), what a corpse and a drop take
-        // (cod2-protocol.md 15.7).
+        // `r.currentAngles` after `Pmove`: what a corpse and a drop take (cod2-protocol.md 15.7).
         self.rt.set_client_angles(slot, [0.0, aim[1], 0.0]);
         self.set_death_anims(slot);
         let body = self.body_entity(slot);
@@ -1105,10 +1050,8 @@ impl Cod2Level {
         self.update_activate(slot, cmd, &oldcmd);
     }
 
-    /// The `death` event's candidates for `slot` as its last step left it
-    /// (`BG_AnimScriptEvent(ps, ANIM_ET_DEATH, 0, 1)` run dry over the
-    /// playerstate's conditions), each as wire index and duration:
-    /// `finishPlayerDamage` draws one before the playerstate takes it.
+    /// The `death` event's candidates for `slot` as its last step left it, each as wire index and
+    /// duration: `finishPlayerDamage` draws one before the playerstate takes it.
     fn set_death_anims(&mut self, slot: usize) {
         let mut anims = Vec::new();
         if let (Some(table), Some(p)) = (self.anims.as_deref(), self.players[slot].as_ref()) {
@@ -1194,24 +1137,21 @@ impl Cod2Level {
             if ps.pm_type == pm_type::SPECTATOR {
                 set_spectator(&mut ps);
             }
-            // `MoveClientToIntermission` (0x80f6818): the team scores into
-            // configstrings 5 (axis) and 6 (allies), VERIFIED; retail's tdm
-            // intermission sent `d 5 0` and `d 6 0` (cod2-map-cycle.md 2).
+            // `MoveClientToIntermission` (0x80f6818): the team scores into configstrings 5 (axis)
+            // and 6 (allies) (cod2-map-cycle.md 2).
             if ps.pm_type == pm_type::INTERMISSION {
                 let [axis, allies] = self.rt.host.team_scores;
                 self.rt.host.configstrings.set(5, axis.to_string());
                 self.rt.host.configstrings.set(6, allies.to_string());
             }
-            // The cmd angles are the client's; the spawn's angles go into
-            // `delta_angles` so the view starts on them (`SetClientViewAngle`,
-            // 0x80f940e, pitch included).
+            // The spawn's angles go into `delta_angles`, pitch included, so the view starts on them
+            // (`SetClientViewAngle` 0x80f940e).
             set_view_angles(&mut ps, &p.oldcmd, s.angles);
             // `ClientSpawn`'s memset takes the event ring with the rest
             // (`eventSequence` reads 0, cod2-killcam.md 5).
             ps.e_flags = spawn_e_flags(p.ps.e_flags);
-            // `ClientSpawn` (Mac 0x1930a6) sets `pm_flags` 0x1000,
-            // which holds the trigger off until it is let go (VERIFIED,
-            // cod2-turrets.md 14's respawn snapshot reads 0x801000).
+            // `ClientSpawn` (Mac 0x1930a6) holds the trigger off until it is let go
+            // (cod2-turrets.md 14).
             ps.pm_flags |= vcod_cod2::pmove::pmf::RESPAWNED;
             p.ps = ps;
             p.body_events.copied = 0;
@@ -1223,10 +1163,8 @@ impl Cod2Level {
             // A fresh weapon state: the held weapons and rounds are the
             // host's, which the spawn's script gave.
             p.ws = Default::default();
-            // `ClientSpawn` ends in `ClientThink_real` on the client's last
-            // cmd restamped to `level.time`, `commandTime` 100 ms before it
-            // (Mac 0x1930a6, VERIFIED stores and calls): the body's first
-            // anims, picked with no weapon up yet.
+            // `ClientSpawn` ends in `ClientThink_real` on the last cmd, `commandTime` 100 ms back
+            // (Mac 0x1930a6): the first anims, with no weapon up yet.
             if p.ps.pm_type == pm_type::NORMAL {
                 let cmd = UserCmd2 {
                     server_time: now_ms,
@@ -1260,9 +1198,8 @@ impl Cod2Level {
                 );
                 self.rt.host.client_impacts(s.slot, &touched);
             }
-            // `ClientSpawn` then runs `ClientEndFrame` (0x80f947b), whose
-            // `BG_PlayerAnimation` steps the swings off the spawn's view
-            // (cod2-combat.md 9.4).
+            // `ClientSpawn` then runs `ClientEndFrame` (0x80f947b), which steps the swings off the
+            // spawn's view (cod2-combat.md 9.7.2).
             if p.ps.pm_type == pm_type::NORMAL {
                 self.animate_body(s.slot, self.frametime_ms);
             }
@@ -1286,21 +1223,16 @@ impl Cod2Level {
         crate::tick_trace::step!("identify_clients");
         _p = crate::tick_profile::phase("frame/identify");
         self.identify_clients();
-        // `CheckVote` (Mac 0x1aeb2a) last, past the identify pass
-        // (0x811c382), as in 1.1: its line queues with the frame's commands,
-        // ahead of the configstring 15 it clears.
+        // `CheckVote` (Mac 0x1aeb2a) last: its line queues with the frame's commands, ahead of the
+        // configstring 15 it clears.
         crate::tick_trace::step!("CheckVote");
         _p = crate::tick_profile::phase("frame/vote");
         self.rt.check_vote(now_ms);
     }
 
-    /// `ClientThink_real`'s mantle block (lnxded 0x80f5c34), after a pmove
-    /// that started a mantle: an `ET_INVISIBLE` entity owned by the client,
-    /// contents 0x10000 with the body's box at the mantle's end, its think
-    /// freeing it `mantleDuration + g_mantleBlockTimeBuffer` ms on
-    /// (`Dvar_RegisterInt("g_mantleBlockTimeBuffer", 500, 0, 60000)`).
-    /// VERIFIED, the stores. Every other player's pmove clips its box
-    /// (cod2-movement.md 9).
+    /// `ClientThink_real`'s mantle block (0x80f5c34; cod2-movement.md 9): the body's box at the
+    /// mantle's end, freed `mantleDuration + g_mantleBlockTimeBuffer` ms on. Every other player's
+    /// pmove clips it.
     fn spawn_mantle_block(
         &mut self,
         slot: usize,
@@ -1321,11 +1253,8 @@ impl Cod2Level {
             });
     }
 
-    /// A player's `linkTo` and `unlink` onto its playerstate: `pm_type` 1
-    /// while linked, which pmove holds where it stands (`PmoveSingle`'s
-    /// linked arm), and back to 0. The stock scripts link a player only to
-    /// a trigger that stands still (the S&D plant and defuse), so the body
-    /// is not carried along with its parent.
+    /// `linkTo` and `unlink` onto the playerstate: `pm_type` 1 while linked, back to 0. Stock
+    /// scripts link a player only to a trigger that stands still, so the body is not carried along.
     fn apply_link_ops(&mut self) {
         use crate::game::host::LinkOp;
         for (slot, op) in std::mem::take(&mut self.rt.host.client_link_ops) {
@@ -1400,10 +1329,8 @@ impl Cod2Level {
         vcod_cod2::pmove::anim::script_event(&mut p.ps, buttons, &input, "shellshock", pick, flags);
     }
 
-    /// The other players a cmd's move clips: every client whose
-    /// `r.contents` is set, at its origin and its stance's box, as its last
-    /// link left it. Retail clips a client as a capsule
-    /// (`SV_ClipMoveToEntities`); vcod's movetrace capsule is 1.1's.
+    /// The other players a cmd's move clips, each at its last link. Retail clips a client as a
+    /// capsule (`SV_ClipMoveToEntities`); vcod's movetrace capsule is 1.1's.
     fn move_bodies(&self) -> Vec<vcod_common::movetrace::Body> {
         self.players
             .iter()
@@ -1422,10 +1349,9 @@ impl Cod2Level {
             .collect()
     }
 
-    /// `StuckInClient`'s CoD2 form (lnxded 0x80f6e9e) for `slot`: both
-    /// players of the first overlapping pair take the push as their x/y
-    /// velocity, `pm_time` 300 and `pm_flags` 0x200; `slot` turns to
-    /// contents 0x4000000. `sessions` is each slot's `sessionstate`.
+    /// `StuckInClient`'s CoD2 form (0x80f6e9e): both players of the first overlapping pair take the
+    /// push as x/y velocity; `slot` turns to contents 0x4000000. `sessions` is each slot's
+    /// `sessionstate`.
     fn stuck_in_client(&mut self, slot: usize, eject: f32, sessions: &[Option<String>]) {
         use crate::game::stuck::{Cod2StuckView, stuck_in_client_cod2};
         let views: Vec<Option<Cod2StuckView>> = (0..self.players.len())
@@ -1463,14 +1389,12 @@ impl Cod2Level {
         }
     }
 
-    /// `ClientEndFrame`'s playerstate half (0x80f7516): a playing client
-    /// gets `pm_flags` 0x800000 with 0x3000000 cleared, `g_gravity` and
-    /// `g_speed`; a spectator keeps the fields a retail spectator is sent
-    /// (cod2-protocol.md 9). VERIFIED, the stores.
+    /// `ClientEndFrame`'s playerstate half (0x80f7516): a playing client gets `pm_flags` 0x800000
+    /// with 0x3000000 cleared; a spectator keeps the fields a retail one is sent (cod2-protocol.md
+    /// 9).
     fn end_frame(&mut self) {
-        // `G_RunFrame`'s objective pass (lnxded 0x8109ce0): each connected
-        // client's playerstate copy of the level's 16 objectives, a record
-        // off or another team's kept but for its state 0. VERIFIED.
+        // `G_RunFrame`'s objective pass (0x8109ce0): a record off or another team's keeps the
+        // client's copy but for its state 0.
         for slot in 0..self.players.len() {
             if self.players[slot].is_some() {
                 let team = self.rt.client_team(slot);
@@ -1499,18 +1423,12 @@ impl Cod2Level {
                 continue;
             }
             crate::tick_trace::step!("ClientEndFrame slot {slot}");
-            // 0x80f72f8 at `ClientEndFrame`'s head: the attachments' tags
-            // take their configstrings inside the frame, so the `d` leads
-            // the first snapshot whose client state names one
-            // (cod2-player-anims.md 1).
+            // The attachments' tags take their configstrings here, so the `d` leads the first
+            // snapshot whose client state names one (0x80f72f8; cod2-player-anims.md 1).
             self.rt.client_attachments(slot);
             let session = sessions[slot].clone();
-            // `ClientEndFrame` (Mac 0x1a47a8) takes its arm off the
-            // session: a playerstate still holding last frame's follow
-            // copy (`clientNum` not the client's) whose session left
-            // "spectator" is `ClientSpawn`ed at the copy; a session the
-            // script made "spectator" runs `SpectatorClientEndFrame`
-            // whatever the client was (cod2-killcam.md 3, 5).
+            // `ClientEndFrame` (Mac 0x1a47a8) takes its arm off the session: out of "spectator" a
+            // follow copy is `ClientSpawn`ed (cod2-killcam.md 3, 5).
             if session.as_deref() != Some("spectator") {
                 self.spawn_at_follow_copy(slot, session.as_deref() == Some("dead"));
             }
@@ -1549,9 +1467,8 @@ impl Cod2Level {
                     _ => {}
                 }
             }
-            // The playing and dead arm: a dead client keeps `pm_flags`
-            // 0x800000 too, so the archive and a follow still answer for
-            // it (cod2-killcam.md 5).
+            // A dead client keeps `pm_flags` 0x800000: the archive and a follow still answer for it
+            // (cod2-killcam.md 5).
             if !matches!(p.ps.pm_type, pm_type::SPECTATOR | pm_type::INTERMISSION) {
                 p.ps.pm_flags = (p.ps.pm_flags | PMF_PLAYING) & !0x300_0000;
                 p.ps.speed = speed;
@@ -1580,11 +1497,8 @@ impl Cod2Level {
             }
             self.rt.host.cod2_mut().clients[slot].body = (p.ps.pm_type < pm_type::SPECTATOR)
                 .then(|| crate::game::cod2_blast::BlastBody::of(&p.ps));
-            // `Player_UpdateLookAtEntity` (0x812200a, from 0x80f7803) runs
-            // inside each client's end frame before its anims step: a
-            // lower slot's trace meets a higher one's body as its last end
-            // frame left it (cod2-combat.md 9.7). The dead run it too, which
-            // clears a flag left from life.
+            // `Player_UpdateLookAtEntity` (0x812200a) before the anims step: a lower slot's trace
+            // meets a higher one's body as its last end frame left it (cod2-combat.md 9.7).
             if !matches!(p.ps.pm_type, pm_type::SPECTATOR | pm_type::INTERMISSION) {
                 let _p = crate::tick_profile::phase("end frames/look at");
                 self.look_at_flags(slot);
@@ -1597,9 +1511,8 @@ impl Cod2Level {
                 self.combat.mark_dobj(slot);
                 self.animate_body(slot, self.frametime_ms);
             }
-            // After the entity copy, a client with health that overlaps
-            // another is pushed off it and drops to 0x4000000 for the
-            // frame (lnxded 0x80f78dc; cod2-turrets.md 14.2).
+            // A client with health that overlaps another drops to 0x4000000 for the frame
+            // (0x80f78dc; cod2-turrets.md 14.2).
             if self.rt.client_vitals(slot).health > 0 {
                 self.stuck_in_client(slot, eject, &sessions);
             }
@@ -1628,13 +1541,8 @@ impl Cod2Level {
         }
     }
 
-    /// `ClientEndFrame`'s last arm (Mac 0x1a47a8): a client whose
-    /// playerstate holds the follow copy the last end frame left, out of
-    /// "spectator" now, is `ClientSpawn`ed at the copy's origin, angles
-    /// `(0, yaw, 0)`. The spawn's memset takes the weapons, the rounds and
-    /// the event ring; `pm_flags` reads 0x801000 and `eFlags` the copy's
-    /// teleport bit flipped (cod2-killcam.md 5). Nothing for a client
-    /// that followed no one.
+    /// `ClientEndFrame`'s last arm (Mac 0x1a47a8; cod2-killcam.md 5): a client out of "spectator"
+    /// whose playerstate holds a follow copy is `ClientSpawn`ed at the copy's origin and yaw.
     fn spawn_at_follow_copy(&mut self, slot: usize, dead: bool) {
         let Some(p) = self.players[slot].as_mut() else {
             return;
@@ -1708,7 +1616,6 @@ impl Cod2Level {
         self.level_time
     }
 
-    /// `level.frametime`.
     pub fn frametime_ms(&self) -> i32 {
         self.frametime_ms
     }
@@ -1753,9 +1660,8 @@ impl Cod2Level {
             pers: if keep { all.pers } else { Vec::new() },
             scripts: all.scripts.filter(|_| restart),
             gametype: all.gametype,
-            // A restart keeps the paks' referenced flags, which a load
-            // through the caches would have set again; any other load
-            // touches each entry's reads on its first use.
+            // A restart keeps the paks' referenced flags; any other load touches each entry's reads
+            // on its first use.
             models: match restart {
                 true => all.models,
                 false => all
@@ -1768,12 +1674,9 @@ impl Cod2Level {
     }
 }
 
-/// `P_DamageFeedback` (Mac 0x1a3366), from `ClientEndFrame` once
-/// `aimSpreadScale` has been read for the next shots: the frame's damage
-/// as a percentage of the max health (127 at most) into `damageCount`,
-/// added to `aimSpreadScale` (255 at most), the direction it came along
-/// as the two angle bytes (255 both with none), and `damageEvent` counted
-/// up (cod2-combat.md 9.2).
+/// `P_DamageFeedback` (Mac 0x1a3366; cod2-combat.md 9.2), once `aimSpreadScale` has been read for
+/// the next shots: the damage in per cent of max health, 127 at most, adds to it. The two angle
+/// bytes are 255 for no direction.
 fn damage_feedback(p: &mut Cod2Player, max_health: i32, level_time: i32) {
     if p.ps.pm_type > pm_type::INTERMISSION {
         return;
@@ -1784,9 +1687,8 @@ fn damage_feedback(p: &mut Cod2Player, max_health: i32, level_time: i32) {
     }
     let count = (p.damage_blood * 100 / max_health).min(127);
     p.ps.aim_spread_scale = (p.ps.aim_spread_scale + count as f32).min(255.0);
-    // The view's damage kick (`gclient+0x2840..`, lnxded 0x80f481c):
-    // `0.2 * count` degrees in 5..90, pitched and rolled by the blow's
-    // direction against the view, which the aim block eases out.
+    // The view's damage kick (0x80f481c), pitched and rolled by the blow's direction against the
+    // view; the aim block eases it out.
     let d = f64::from;
     let kick = fguard::clamp((d(0.2f32) * d(count as f32)) as f32, 5.0, 90.0);
     if p.damage_from_world {
@@ -1877,10 +1779,8 @@ pub const PMF_PLAYING: u32 = vcod_cod2::net::flags::PMF_CMD_STANCE as u32;
 pub const PMF_SPECTATOR: u32 = vcod_cod2::net::flags::PMF_SPECTATOR_SEEN as u32;
 const EF_TELEPORT_BIT: u32 = vcod_cod2::net::flags::EF_TELEPORT_BIT as u32;
 
-/// `ClientSpawn`'s `eFlags` (Mac 0x1930a6): the vote and teleport bits
-/// kept over the memset, the teleport bit flipped so no client lerps the
-/// body from where it was. A client connects with 0 (`ClientConnect`'s
-/// memset), so its first spawn reads 2 (cod2-killcam.md 5).
+/// `ClientSpawn`'s `eFlags` (Mac 0x1930a6; cod2-killcam.md 5): the vote and teleport bits kept, the
+/// teleport bit flipped so no client lerps the body from where it was.
 fn spawn_e_flags(old: u32) -> u32 {
     (old & (super::cod2_cmds::EF_VOTED | EF_TELEPORT_BIT)) ^ EF_TELEPORT_BIT
 }
@@ -1920,10 +1820,7 @@ fn angle_to_short(deg: f32) -> i32 {
 mod tests {
     use super::*;
 
-    /// The body's ring takes the playerstate's events less the ones kept
-    /// for the client's own ears; the retail client logs `Event
-    /// EV_STEP_VIEW just for client N was sent to other clients` for each
-    /// one that reaches another client (cod2-protocol.md 16).
+    /// cod2-protocol.md 16: retail's client logs each one that reaches another client.
     #[test]
     fn a_body_never_carries_the_playerstate_only_events() {
         use vcod_cod2::net::events as ev;
@@ -1954,8 +1851,6 @@ mod tests {
         assert_eq!(body.events[2], ev::EV_FIRE_WEAPON);
     }
 
-    /// Six events in one cmd: the ring holds the newest four once each, and
-    /// `ClientEvents` handles each of those once, not the two oldest twice.
     #[test]
     fn a_cmd_s_event_walk_stops_at_the_ring_s_four() {
         let mut ps = PlayerState::default();
@@ -1979,8 +1874,6 @@ mod tests {
         assert_eq!(lag_time(950, i32::MIN, 1000), 950);
     }
 
-    /// `script_struct` blocks become `level.struct` entries in lump order,
-    /// each key typed by the Radiant list.
     #[test]
     fn script_structs_land_in_level_struct() {
         use vcod_gsc::{ArrayKey, Target, Value, Vm};
@@ -2028,8 +1921,7 @@ mod tests {
         });
     }
 
-    /// Another player's walk stops at a mantle block's box; the block's
-    /// own climber walks through it (cod2-movement.md 9). Needs `COD2_DIR`.
+    /// cod2-movement.md 9.
     #[test]
     fn a_mantle_block_stops_every_move_but_its_climbers() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -2108,9 +2000,7 @@ mod tests {
         assert!((own - free).length() < 1.0, "{own} vs {free}");
     }
 
-    /// `ClientThink_real` holds a cmd's clock to 200 ms past `level.time`:
-    /// 32 cmds a frame stamped a second apart from a second ahead run no
-    /// farther than an honest walk plus those 200 ms. Needs `COD2_DIR`.
+    /// 32 cmds a frame, stamped a second apart from a second ahead.
     #[test]
     fn cmds_stamped_ahead_run_no_further_than_level_time_allows() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -2176,9 +2066,7 @@ mod tests {
         assert!(flood <= allowed, "flood {flood}, walk {walked}");
     }
 
-    /// A blow latched while dead (`P_DamageFeedback` skips `pm_type` 6)
-    /// is dropped by the spawn, so the new life's first end frame sends
-    /// no damage feedback and the four fields read 0.
+    /// `P_DamageFeedback` skips `pm_type` 6.
     #[test]
     fn a_spawn_drops_the_damage_latched_while_dead() {
         let mut p = Cod2Player::new(PlayerState::default(), UserCmd2::default());
@@ -2197,8 +2085,7 @@ mod tests {
         );
     }
 
-    /// A blow along yaw -1.2 from 0.7 degrees below packs as 255 both,
-    /// the bytes' none, and still has its direction.
+    /// Yaw -1.2 from 0.7 degrees below packs as 255 both.
     #[test]
     fn a_direction_that_packs_as_none_keeps_its_direction() {
         let mut p = Cod2Player::new(PlayerState::default(), UserCmd2::default());
@@ -2219,9 +2106,7 @@ mod tests {
         assert_eq!(binocular_notify(173), None);
     }
 
-    /// A grenade whose thrower left goes off with no thrower, even after
-    /// another client took his slot (`G_FreeEntity`'s sweep, lnxded
-    /// 0x811eb3e). Needs `COD2_DIR`.
+    /// `G_FreeEntity`'s sweep (0x811eb3e).
     #[test]
     fn a_thrower_who_left_is_not_his_successor() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

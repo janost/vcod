@@ -1,8 +1,6 @@
-//! The earthquake shake on the drawn view (docs/research/cod11-combat.md
-//! 17.2): four slots of `(start, scale, duration, radius,
-//! origin)` the cgame fills off `EV_EARTHQUAKE` and every
-//! `EV_FIRE_WEAPON_MG42`, and the strongest one shaking the refdef's
-//! angles after `CG_CalcViewValues`.
+//! The earthquake shake on the drawn view (docs/research/cod11-combat.md 17.2): four slots the
+//! cgame fills off `EV_EARTHQUAKE` and every `EV_FIRE_WEAPON_MG42`, the strongest one shaking the
+//! refdef's angles after `CG_CalcViewValues`.
 
 use glam::Vec3;
 use vcod_common::net::event_ids::{EV_EARTHQUAKE, EV_FIRE_WEAPON_MG42};
@@ -21,10 +19,8 @@ pub struct Quake {
 }
 
 impl Quake {
-    /// `0x30017d40`: `(strength, fade)` at `now` for an eye at `eye`, `None`
-    /// before it starts or once it is over. `fade` is the scale run down
-    /// over the duration, `strength` that by `1 - dist / radius` (divided
-    /// instead outside the radius, which leaves it negative).
+    /// `0x30017d40`: `(strength, fade)` for an eye at `eye`, `None` before the start or once over.
+    /// Outside the radius the distance part divides instead, which leaves the strength negative.
     fn strength(&self, now_ms: i32, eye: Vec3) -> Option<(f32, f32)> {
         let dt = now_ms.checked_sub(self.start_ms).filter(|d| *d >= 0)? as f32;
         if dt >= self.duration_ms {
@@ -37,9 +33,8 @@ impl Quake {
     }
 }
 
-/// The quake an event starts, if any: `CG_EntityPreEvent`'s two calls to
-/// `0x30017dd0`. `es` is the event's entity, `None` for the playerstate's
-/// ring; `origin` is where the event's body is drawn.
+/// `CG_EntityPreEvent`'s two calls to `0x30017dd0`. `es` is `None` for the playerstate's ring;
+/// `origin` is where the event's body is drawn.
 pub fn from_event(
     p: &Cod1Wire,
     ev: &GameEvent,
@@ -49,10 +44,8 @@ pub fn from_event(
     let (scale, duration_ms, radius) = match ev.event {
         // 0x3001e936: a fixed 0.05 for 100 ms within 100 units.
         EV_FIRE_WEAPON_MG42 => (0.05, 100, 100.0),
-        // `es.angles2[0]`, `es.time` and `es.angles2[1]`, as the
-        // `earthquake` builtin (game 0x5f3d8) writes them.
-        // United Offensive's builtin (game.mp.uo 0x7d8dd) writes the
-        // duration as a float into `angles2[2]` (uo cgame 0x30023866).
+        // As the `earthquake` builtin (game 0x5f3d8) writes them. UO's (game.mp.uo 0x7d8dd) writes
+        // the duration as a float into `angles2[2]` (uo cgame 0x30023866).
         EV_EARTHQUAKE if p.is_uo() => {
             let es = es?;
             (
@@ -90,17 +83,14 @@ pub struct Quakes {
     /// view, so a new quake measures its distance from last frame's eye.
     eye: Vec3,
     phase: f32,
-    /// The cgame's own `rand()` state (`_holdrand`, per-thread data
-    /// `+0x14`), for the phase. The other 33 `rand()` calls of the cgame
-    /// draw from it too; vcod's draws are the phase's alone.
+    /// The cgame's own `rand()` state (`_holdrand`, per-thread data `+0x14`). Retail's other 33
+    /// `rand()` calls draw from it too; vcod's draws are the phase's alone.
     seed: vcod_common::rng::MsvcRand,
 }
 
 impl Default for Quakes {
-    /// A cgame start: the DLL never calls `srand` (0x3004b17c has no
-    /// caller) and its CRT creates the thread's data with `_holdrand` 1
-    /// (0x3004d759), so the first phase is the LCG's first draw from 1
-    /// (combat doc 17.2).
+    /// The cgame never calls `srand` (0x3004b17c has no caller) and its CRT starts the thread's
+    /// `_holdrand` at 1 (0x3004d759, combat doc 17.2).
     fn default() -> Self {
         Quakes {
             slots: Default::default(),
@@ -113,9 +103,8 @@ impl Default for Quakes {
 }
 
 impl Quakes {
-    /// `0x30017dd0` at `now`: a non-positive scale is dropped; a free slot
-    /// (not started yet, or over) takes it, else the weakest slot by its
-    /// stored strength weaker than it does, else it is dropped.
+    /// `0x30017dd0`: a free slot takes the quake, else the weakest slot by its stored strength when
+    /// weaker than it, else it is dropped.
     pub fn start(&mut self, mut q: Quake, now_ms: i32) {
         // `!(scale > 0)`, so a NaN is dropped too.
         if q.scale.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
@@ -151,17 +140,15 @@ impl Quakes {
         self.stored = Default::default();
     }
 
-    /// `0x30017f00`: the shake to add to the view's pitch, yaw and roll,
-    /// wire degrees, for an eye at `eye`. The strongest slot wins, capped
-    /// at 1 and scaled once more by its fade; with none the phase is
-    /// re-drawn every frame.
+    /// `0x30017f00`: added to the view's pitch, yaw and roll, wire degrees. The strongest slot
+    /// wins, capped at 1 and scaled once more by its fade; with none the phase is re-drawn every
+    /// frame.
     pub fn shake(&mut self, now_ms: i32, eye: Vec3) -> [f32; 3] {
         self.shake_with(now_ms, eye, false).0
     }
 
-    /// United Offensive's shake (uo cgame 0x3001b550): [`Self::shake`]'s
-    /// angles, and first an offset to the eye of up to 0.8 units an axis
-    /// times the capped strength, three `rand()` draws a shaking frame
+    /// UO's shake (uo cgame 0x3001b550): [`Self::shake`]'s angles, and an offset to the eye of up
+    /// to 0.8 units an axis times the capped strength, three `rand()` draws a shaking frame
     /// (coduo-diff.md 19.1.1).
     pub fn shake_uo(&mut self, now_ms: i32, eye: Vec3) -> ([f32; 3], Vec3) {
         self.shake_with(now_ms, eye, true)
@@ -221,8 +208,6 @@ mod tests {
         }
     }
 
-    /// Strength is scale by time left by distance left; the fade is the
-    /// first two alone.
     #[test]
     fn strength_falls_with_time_and_distance() {
         let mut q = quake(0.5, 1000.0, 400.0);
@@ -238,8 +223,7 @@ mod tests {
         assert!(outside < 0.0);
     }
 
-    /// The strongest live slot shakes the view, at most its fade times
-    /// 18, 16 and 10 degrees; nothing live shakes nothing.
+    /// 18, 16 and 10 degrees times the fade.
     #[test]
     fn the_strongest_quake_shakes_within_its_amplitude() {
         let mut qs = Quakes::default();
@@ -261,9 +245,8 @@ mod tests {
         assert_eq!(qs.shake(1100, Vec3::new(900.0, 0.0, 0.0)), [0.0; 3]);
     }
 
-    /// UO's shake moves the eye by `(2 rand() / 32768 - 1) * 0.8 *
-    /// strength` an axis, x, y then z, and draws the phase only on a frame
-    /// with no quake, as 1.1's does.
+    /// `(2 rand() / 32768 - 1) * 0.8 * strength` an axis; the phase is drawn only on a frame with
+    /// no quake, as 1.1's.
     #[test]
     fn a_uo_shake_jitters_the_eye_within_its_strength() {
         let mut qs = Quakes::default();
@@ -283,8 +266,7 @@ mod tests {
         assert_eq!(qs.phase, want);
     }
 
-    /// A fresh cgame's first frame without a quake draws the phase off
-    /// `_holdrand` 1: msvcrt's first `rand()` is 41.
+    /// msvcrt's first `rand()` is 41.
     #[test]
     fn a_fresh_cgame_draws_its_first_phase_from_holdrand_one() {
         let mut qs = Quakes::default();
@@ -295,8 +277,6 @@ mod tests {
         assert_eq!(qs.seed.next(), 18467);
     }
 
-    /// With every slot live, a new quake replaces the weakest one weaker
-    /// than itself, and a weaker one is dropped.
     #[test]
     fn a_full_table_keeps_the_strongest() {
         let mut qs = Quakes::default();
@@ -312,7 +292,6 @@ mod tests {
         assert_eq!(scales(&qs), [0.4, 0.25, 0.3, 0.5]);
     }
 
-    /// UO's `earthquake` sends the duration as a float in `angles2[2]`.
     #[test]
     fn a_uo_earthquake_reads_its_duration_off_angles2() {
         use vcod_common::net::event_ids::EV_EARTHQUAKE;
@@ -344,8 +323,8 @@ mod tests {
         assert_eq!((q.scale, q.duration_ms, q.radius), (0.5, 1500.0, 600.0));
     }
 
-    /// The retail UO server's `earthquake(0.4, 1.5, origin, 600)` from
-    /// `client-probes/probe_uofx.gsc`, as a spectator captured it.
+    /// `earthquake(0.4, 1.5, origin, 600)` from `client-probes/probe_uofx.gsc`, captured by a
+    /// spectator.
     #[test]
     fn the_uo_capture_earthquake_shakes_as_its_builtin_asked() {
         let p = &PROTOCOL_V22;

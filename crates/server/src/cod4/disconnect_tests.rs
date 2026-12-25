@@ -1,19 +1,15 @@
-//! Clients leaving a `war` level on mp_crash, in process: two probes
-//! spawn (allies and axis) and leave one after the other, one probe
-//! reconnects into its own live slot before it leaves, and one takes
-//! auto-assign beside four shooting bots and leaves. The scripts run the
-//! whole time without an error. Needs `COD4_DIR`.
+//! Clients leaving a `war` level on mp_crash, by `disconnect`, by a reconnect
+//! into their own live slot and by silence: the scripts run the whole time
+//! without an error.
 
 use std::time::{Duration, Instant};
 
 use super::test_harness::{Probe, side};
 use super::*;
 
-/// Runs `probes` against a fresh mp_crash `war` level until `run_ms`, each probe
-/// going silent from its `(index, ms)` in `leave` on (its `disconnect`
-/// sent a half second earlier through its answers) and joining again,
-/// from the same address and qport, at each `rejoin` after 3.5 s of
-/// silence. Returns the script errors.
+/// Runs `probes` against a fresh level until `run_ms`, each going silent from
+/// its `(index, ms)` in `leave` on and joining again from the same address and
+/// qport 3.5 s after at each `rejoin`. Returns the script errors.
 fn run(
     cvars: &[(&str, &str)],
     probes: &mut [Probe],
@@ -132,10 +128,8 @@ fn players_leave_a_war_level_without_script_errors() {
     }
 }
 
-/// A client whose `connect` comes again from its own address and qport
-/// while its slot is in the world: `SV_DirectConnect` frees the old client first
-/// (`ClientDisconnect`, cod4-handshake.md 9), so the scripts see one
-/// player leave and one join, not a second `level.players` entry.
+/// `SV_DirectConnect` frees the old client first (`ClientDisconnect`, cod4-handshake.md 9):
+/// one leaves and one joins, not two `level.players` entries.
 #[test]
 fn a_reconnect_into_a_live_slot_frees_the_old_player() {
     if vcod_cod4::testing::cod4_install().is_none() {
@@ -161,9 +155,8 @@ fn a_reconnect_into_a_live_slot_frees_the_old_player() {
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
 }
 
-/// A client that goes silent without a `disconnect` (its window closed)
-/// is timed out past `sv_timeout` and its `level.players` entry goes with
-/// it: `spawnPerFrameUpdate` reads every entry's `sessionstate` each frame.
+/// `spawnPerFrameUpdate` reads every `level.players` entry's `sessionstate`
+/// each frame.
 #[test]
 fn a_timed_out_player_leaves_without_script_errors() {
     if vcod_cod4::testing::cod4_install().is_none() {
@@ -207,13 +200,8 @@ fn a_timed_out_player_leaves_without_script_errors() {
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
 }
 
-/// One player beside four shooting bots, as `--bots 4` runs
-/// it, who takes the team menu's auto-assign and whose window closes 14 s
-/// in: no `disconnect`, so the timeout drops him.
-/// `_teams::CountPlayers` writes `"allies"` and `"axis"` into its copy of
-/// `level.players`; were the copy the same array, `level.players.size`
-/// would count both keys and `spawnPerFrameUpdate` would read an
-/// undefined player every frame (`probe_array_copy`, cod4-gsc.md 10).
+/// `_teams::CountPlayers` writes `"allies"` and `"axis"` into its copy of `level.players`:
+/// were it the same array, `size` would count both keys (cod4-gsc.md 10).
 #[test]
 fn an_autoassigned_player_beside_bots_times_out_without_script_errors() {
     if vcod_cod4::testing::cod4_install().is_none() {

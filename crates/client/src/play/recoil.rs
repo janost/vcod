@@ -20,8 +20,7 @@ const RETURN_SCALE: f32 = 0.06;
 /// `CG_KickAngles` steps the frame in slices of at most this many ms.
 const STEP_MS: i32 = 5;
 
-/// How many times `event` runs `CG_FireWeapon`, and so the recoil: the
-/// quad-barrel pair fires both barrels (docs/research/cod11-sound-system.md,
+/// The quad-barrel pair runs `CG_FireWeapon` for both barrels (docs/research/cod11-sound-system.md,
 /// the event table).
 pub fn fire_calls(event: i32) -> usize {
     match event {
@@ -57,19 +56,15 @@ impl Recoil {
         }
     }
 
-    /// `CG_WeaponFireRecoil` (`0x30038850`), off `CG_FireWeapon` for the
-    /// client's own shot. The view kick's speed is set, not added: pitch up
-    /// by the drawn pitch, yaw by the drawn yaw and roll by half of it the
-    /// other way, from the sight's ranges only at a full `frac`. The gun's
-    /// speed is added to, from the sight's ranges at any `frac` above 0.
+    /// `CG_WeaponFireRecoil` (`0x30038850`). The view kick's speed is set, not added, from the
+    /// sight's ranges only at a full `frac`; the gun's speed is added to, from the sight's ranges
+    /// at any `frac` above 0.
     pub fn fire(&mut self, def: &WeaponDef, frac: f32) {
         self.fire_scaled(def, frac, 1.0);
     }
 
-    /// [`Self::fire`] with every draw times `scale`: CoD2's
-    /// `BG_WeaponFireRecoil` (Mac 0x7b298) cuts both kicks to the
-    /// `*GunKickReducedKickPercent` while `weaponRestrictKickTime` runs
-    /// (docs/research/cod2-weapons.md, "The recoil").
+    /// [`Self::fire`] with every draw times `scale`: CoD2's `BG_WeaponFireRecoil` (Mac 0x7b298,
+    /// docs/research/cod2-weapons.md, "The recoil").
     pub fn fire_scaled(&mut self, def: &WeaponDef, frac: f32, scale: f32) {
         let a = &def.aim;
         let ads = usize::from(frac == 1.0);
@@ -86,10 +81,8 @@ impl Recoil {
         self.rng.unit() * (max - min) + min
     }
 
-    /// One frame of `frametime_ms`: `CG_KickAngles` (`0x300328b0`) on the
-    /// view while `own_view`, else the view kick is zeroed as
-    /// `CG_DrawActiveFrame` does (`0x30033d5f`); then the gun spring.
-    /// `def` is the held weapon's file, `None` for weapon 0.
+    /// `CG_KickAngles` (`0x300328b0`) while `own_view`, else the view kick is zeroed as
+    /// `CG_DrawActiveFrame` does (`0x30033d5f`); then the gun spring. `def` is the held weapon's.
     pub fn step(&mut self, frametime_ms: i32, def: Option<&WeaponDef>, frac: f32, own_view: bool) {
         if own_view {
             self.step_view(frametime_ms, def, frac);
@@ -148,8 +141,8 @@ impl Recoil {
         self.gun = GunKick::default();
     }
 
-    /// The view kick, degrees per axis, wire convention (pitch positive
-    /// down): what syscall 0x56 hands `CL_FinishMove`.
+    /// Degrees per axis, wire convention (pitch positive down): what syscall 0x56 hands
+    /// `CL_FinishMove`.
     pub fn view_kick(&self) -> [f32; 3] {
         self.angles
     }
@@ -160,9 +153,8 @@ impl Recoil {
     }
 }
 
-/// The keys CoD2's and CoD4's `BG_WeaponFireRecoil` and gun spring read.
-/// They carry CoD1's names, so they parse into CoD1's def, which
-/// [`Recoil`] steps.
+/// The keys CoD2's and CoD4's `BG_WeaponFireRecoil` and gun spring read, under CoD1's names, so
+/// they parse into CoD1's def.
 const KICK_KEYS: &[&str] = &[
     "aimDownSight",
     "gunMaxPitch",
@@ -219,9 +211,8 @@ impl KickDef {
     }
 }
 
-/// `BG_WeaponFireRecoil`'s scale on every draw: 1, or while
-/// `weaponRestrictKickTime` runs the reduced percent (the sight's only at
-/// a full `frac`) over 100.
+/// `BG_WeaponFireRecoil`'s scale on every draw: 1, or while `weaponRestrictKickTime` runs the
+/// reduced percent (the sight's only at a full `frac`) over 100.
 pub fn kick_scale(restrict_kick_time: i32, frac: f32, reduced_percent: [f32; 2]) -> f32 {
     if restrict_kick_time > 0 {
         0.01 * reduced_percent[usize::from(frac == 1.0)]
@@ -230,8 +221,7 @@ pub fn kick_scale(restrict_kick_time: i32, frac: f32, reduced_percent: [f32; 2])
     }
 }
 
-/// CoD2's and CoD4's [`Recoil`] with its frame clock. Each game keeps its
-/// own gate for whose shot kicks.
+/// CoD2's and CoD4's: each game keeps its own gate for whose shot kicks.
 #[derive(Default)]
 pub struct Kicker {
     recoil: Recoil,
@@ -246,8 +236,7 @@ impl Kicker {
         self.recoil.fire_scaled(&def.keys, frac, scale);
     }
 
-    /// One frame at cg time `now`: both kicks step by the time since the
-    /// last, at most a second.
+    /// `now` is cg time; a step is at most a second.
     pub fn step(&mut self, now: i32, def: Option<&KickDef>, frac: f32, own_view: bool) {
         let ms = self.last_ms.map_or(0, |l| (now - l).clamp(0, 1000));
         self.last_ms = Some(now);
@@ -311,8 +300,8 @@ pub(crate) mod tests {
         WeaponDef::from_map(&m)
     }
 
-    /// A hip carbine shot sets the view kick's pitch speed to -40 (both
-    /// ends of its range) and the roll to half the yaw the other way.
+    /// The pitch speed is -40 at both ends of the carbine's range; the roll is half the yaw the
+    /// other way.
     #[test]
     fn a_hip_shot_sets_the_view_speed_from_the_hip_ranges() {
         let def = carbine();
@@ -330,7 +319,6 @@ pub(crate) mod tests {
         assert!(r.gun.speed[0] < gun - 29.0);
     }
 
-    /// The sight's view ranges need a full `frac`; its gun ranges any.
     #[test]
     fn the_sight_ranges_follow_the_fraction() {
         let def = carbine();
@@ -342,10 +330,8 @@ pub(crate) mod tests {
         assert!((-45.0..=-30.0).contains(&r.speed[0]), "{:?}", r.speed);
     }
 
-    /// The hip shot's curve: the pitch rises to its peak where 800 a second
-    /// squared has eaten the 40 a second (50 ms, about one degree up), then
-    /// comes back at 6% of the speed and stops at the centre without
-    /// crossing it.
+    /// 800 a second squared eats the 40 a second in 50 ms, about one degree up; the way back runs
+    /// at 6% of the speed.
     #[test]
     fn the_view_kick_peaks_and_settles_at_the_centre() {
         let def = carbine();
@@ -373,7 +359,6 @@ pub(crate) mod tests {
         assert!(settled_ms < 1000, "settled at {settled_ms} ms");
     }
 
-    /// A long frame is the same as its 5 ms slices.
     #[test]
     fn a_frame_steps_in_five_ms_slices() {
         let def = carbine();
@@ -389,7 +374,6 @@ pub(crate) mod tests {
         assert_eq!(a.speed, b.speed);
     }
 
-    /// A rapid string of shots piles the kick up to the 10 degree clamp.
     #[test]
     fn the_view_kick_clamps_at_ten_degrees() {
         let def = carbine();
@@ -401,7 +385,6 @@ pub(crate) mod tests {
         assert_eq!(r.angles[0], -10.0);
     }
 
-    /// Off the client's own view the view kick is zeroed every frame.
     #[test]
     fn a_followed_view_has_no_view_kick() {
         let def = carbine();
@@ -411,8 +394,7 @@ pub(crate) mod tests {
         assert_eq!(r.view_kick(), [0.0; 3]);
     }
 
-    /// The gun spring under the sight: the carbine's -60 kicks the gun up,
-    /// `gunMaxPitch` 5 caps it, and it settles back to zero.
+    /// The carbine's -60 under the sight, capped by `gunMaxPitch` 5.
     #[test]
     fn the_gun_spring_kicks_and_settles() {
         let def = carbine();
@@ -428,7 +410,6 @@ pub(crate) mod tests {
         assert_eq!(r.gun_kick(), [0.0; 2]);
     }
 
-    /// A weapon without `aimDownSight` never steps its spring.
     #[test]
     fn no_sight_no_gun_spring() {
         let mut def = carbine();

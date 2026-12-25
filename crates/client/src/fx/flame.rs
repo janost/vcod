@@ -1,30 +1,10 @@
-//! United Offensive's flamethrower: the cgame's own chunk system, not an
-//! `.efx` (uo cgame 0x30024050 `CG_FireFlameChunks` .. 0x30027d10
-//! `CG_AddFlameChunks`, a reworked RTCW `cg_flamethrower.c`;
-//! docs/research/coduo-diff.md section 19). A body firing a `gas` weapon
-//! streams chunks off its `tag_flash` while its `eFlags` firing bit is up;
-//! each chunk brakes by how far its stream's aim has turned, grows, sags
-//! while fast and climbs once slow, bounces off the world and the bodies
-//! in it ([`ChunkWorld`]) and plays through the 43 `flamethrowerFire`
-//! sprite frames. The sound runs
-//! `flamethrower_start`, then `flamethrower_fire` held while firing, then
-//! `flamethrower_cooldown`.
+//! United Offensive's flamethrower: the cgame's own chunk system, not an `.efx`
+//! (uo cgame 0x30024050 `CG_FireFlameChunks`, 0x30027d10 `CG_AddFlameChunks`;
+//! docs/research/coduo-diff.md 19.3, which lists what vcod leaves out).
 //!
-//! vcod moves the chunks by retail's rules, tracing ahead of each
-//! (coduo-diff.md 19.3.2, 19.3.4), and draws them as its chain draw does,
-//! merging a stream's overlapping chunks (19.3.5), at the places its
-//! sprite add gives them (19.3.6); each section lists what it leaves out.
-//! Each stream chunk's trail steps shed climbing trail flames and, by its
-//! speed, smoke (19.3.3). A fire chunk's first bounce off the
-//! world may leave a burning residue ([`Kind::Residue`]): an unseen chunk
-//! that climbs slowly, tracing ahead as the others do, and sheds small
-//! drifting, rising flames for a second or two, which burn as the
-//! stream's do.
-//!
-//! The burn is the victim's to report: [`FlameSystem::report`] tests the
-//! chunks against the snapshot's own player and yields the `wbuttons` bit
-//! and the `fdc <owner>` command the server burns on (coduo-diff.md 19.3,
-//! "The flame report").
+//! Speeds are units a second and times ms; retail's clock runs 2 ticks a ms and
+//! its speeds are per 1000 ticks, half of vcod's. Section numbers below are
+//! that doc's.
 
 use std::collections::HashMap;
 use vcod_common::clipmap::SURF_NOIMPACT;
@@ -44,40 +24,35 @@ use vcod_common::net::snapshot::Snapshot;
 use vcod_common::weapon::WeaponDef;
 use vcod_common::x87::angle_vectors_msvc;
 
-/// Nozzle speed, units per second (900 per 1000 half-ms ticks).
+/// 900 per 1000 ticks.
 const START_SPEED: f32 = 1800.0;
-/// The friction step (0x30025da0 into 0x30023c30): `+0xbc` times 1800 per
-/// 1000 ticks of speed per 1000 ticks, here units per second lost per ms,
-/// and the floor a speed that is not 0 is held to (30 per 1000 ticks).
+/// The friction step (0x30025da0 into 0x30023c30): units per second lost per
+/// ms, and the floor a speed that is not 0 is held to.
 const FRICTION: f32 = 7.2;
 const MIN_SPEED: f32 = 60.0;
-/// A stream chunk's friction once its owner's stream has ended or moved
-/// on (0x3007c310, a double).
+/// A stream chunk's friction once its owner's stream has ended or moved on
+/// (0x3007c310).
 const LOOSE_FRICTION: f32 = 0.35;
-/// A stream chunk's `+0xa8`: it sags or climbs by `+0xa8` per 1000 ticks
-/// squared, scaled by its speed and size (0x30025990).
+/// A stream chunk's `+0xa8`: it sags or climbs by this per 1000 ticks squared,
+/// scaled by [`lift`] (0x30025990).
 const STREAM_A8: f32 = 60.0;
-/// A chunk's life, ms: 2332 ticks, `(1.8 + 1) / 2` of 1666 truncated, read
-/// before the call's `+0xb8` drops to 1 (0x3002445b..0x3002447d).
+/// 2332 ticks (19.3.2, "The life").
 const LIFE_MS: f32 = 1166.0;
 const START_SIZE: f32 = 16.0;
 const MAX_SIZE: f32 = 290.0;
-/// Sprite frames `flamethrowerFire2` .. `flamethrowerFire44`.
 const FRAMES: f32 = 43.0;
-/// A frame draws this many sprites nearer the eye than their size, and no
-/// more (`cmp ecx,0x32` with `jg` at 0x30026da3).
+/// A frame draws this many sprites nearer the eye than their size, and no more
+/// (`jg` at 0x30026da3).
 const NEAR_SPRITES: u32 = 51;
-/// Chunk spacing, ms per chunk before the view scale: `16 / 900` of 1000
-/// ticks.
+/// Per chunk, before the view scale: `16 / 900` of 1000 ticks.
 const SPACING_MS: f32 = 8.888_889;
-/// A remote body's chain lives on this long without a frame of firing.
+/// A remote body's stream lives on this long without a frame of firing.
 const REMOTE_GRACE_MS: f32 = 75.0;
 /// More chunks due than this in a frame spread this many over the gap
-/// (0x3007bd48, 0x3007c0f0).
+/// (0x3007bd48).
 const MAX_DUE: f64 = 180.0;
-/// A chunk's move traces this far ahead (350 ticks, 0x30026049) and
-/// rebases only once more than this has passed since its base (20 ticks,
-/// 0x3007c128).
+/// A chunk's move traces this far ahead (350 ticks, 0x30026049), and rebases
+/// only this long after its base (20 ticks, 0x3007c128).
 const LOOK_AHEAD_MS: f64 = 175.0;
 const REBASE_MS: f64 = 10.0;
 
@@ -94,7 +69,7 @@ pub struct Nozzle {
     pub ps_velocity: Vec3,
 }
 
-/// The sounds a frame's flames start; the caller plays them on `owner`.
+/// The caller plays them on `owner`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FlameSound {
     /// A new stream: `flamethrower_start` once.
@@ -107,97 +82,87 @@ pub enum FlameSound {
 
 #[derive(Clone, Copy)]
 struct Owner {
-    /// When the last chunk left the nozzle, and the last frame it fired.
     last_emit: f64,
     last_fire: f64,
     pos: Vec3,
-    /// Its stream (`centFlameInfo` 0x300ab7e0, one more per new stream),
-    /// the nozzle's aim on its last firing frame, and that frame's count.
+    /// Its stream (`centFlameInfo` 0x300ab7e0), and the nozzle's aim on its
+    /// last firing frame.
     chain: u32,
     aim: Vec2,
     fired_frame: u64,
-    /// Last frame's share of the owner's velocity in its chunks' direction
-    /// ([`owner_velocity`]), in retail's units per 1000 ticks.
+    /// Last frame's [`owner_velocity`], per 1000 ticks.
     vel: Vec3,
-    /// How long the stream has fired (0x300ab7a8, at most 1000 ms
-    /// counted), and the aim's turn rate, degrees a second on its faster
-    /// axis, at most 200 (0x3007bf44).
+    /// How long the stream has fired (0x300ab7a8, at most 1000 ms counted), and
+    /// the aim's turn rate, degrees a second on its faster axis, at most 200
+    /// (0x3007bf44).
     run_ms: f32,
     turn_rate: f32,
 }
 
-/// A chunk's type (`+0x2c`).
+/// `+0x2c`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Kind {
-    /// Type 0: a stream chunk off the nozzle.
+    /// Type 0.
     Stream,
-    /// Type 3: a burning residue, never drawn or tested (0x300268e0).
+    /// Type 3, never drawn or tested (0x300268e0).
     Residue,
-    /// Type 2 with `+0x14` -1: a residue's flame, tested by the report
-    /// (0x300268e0).
+    /// Type 2 with `+0x14` -1, tested by the report (0x300268e0).
     ResidueFlame,
-    /// Type 2 with `+0x14` 0 or 1: a stream chunk's trail flame, never
-    /// tested.
+    /// Type 2 with `+0x14` 0 or 1: a stream chunk's flame, never tested.
     Trail,
-    /// Type 5: smoke, `flameSmoke{n}`.
+    /// Type 5, `flameSmoke{n}`.
     Smoke(u8),
 }
 
 #[derive(Clone, Copy)]
 struct Chunk {
-    /// The body whose nozzle shed it, the entity `fdc` names.
+    /// The entity `fdc` names.
     owner: u32,
     kind: Kind,
-    /// The drawn origin `+0xd8`, [`place`]d off the base `+0x70` at its
-    /// time `+0x80`.
+    /// The drawn origin `+0xd8`, [`place`]d off the base `+0x70` at its time
+    /// `+0x80`.
     pos: Vec3,
     base: Vec3,
     base_at: f64,
     /// How far the look-ahead has traced, and when the chunk gets there
-    /// (`+0xc0`, `+0xd0`): a contact is acted on once the clock passes it.
+    /// (`+0xc0`, `+0xd0`).
     seen: Vec3,
     seen_at: f64,
     dir: Vec3,
     speed: f32,
     size: f32,
     size_max: f32,
-    /// `+0x60`, the size draw a stream chunk's cap is 140 less
-    /// (0x30024b12..0x30024bd2, 0x30023c30).
+    /// `+0x60`: a stream chunk's cap is 140 less it (0x30024b12..0x30024bd2).
     size_rand: f32,
     born: f64,
     life: f32,
     roll: f32,
-    /// When it last moved.
     moved: f64,
-    /// The owner is the view's own player (`cg.snap`'s `clientNum`).
+    /// The owner is the view's own player.
     own: bool,
-    /// A stream chunk's or a residue's next trail step and its share of
-    /// the life to the one after (`+0x130`, `+0x138`; 0x30027f22..
-    /// 0x3002905e).
+    /// A stream chunk's or a residue's next trail step and its share of the
+    /// life to the one after (`+0x130`, `+0x138`).
     trail: Option<(f64, f64)>,
-    /// A stream chunk may leave a residue on its first bounce (`+0x14` 1
-    /// at the nozzle, 0x30024c04; `+0x124` the bounce, 0x30025da0).
+    /// A stream chunk may leave a residue on its first bounce (`+0x14`,
+    /// `+0x124`).
     may_residue: bool,
-    /// `+0xa8`: 0x30025990 lowers the chunk by `a8 * dt * age` (a stream
-    /// chunk's scaled by its speed and size, [`lift`]), `dt` and `age` in
-    /// units of 1000 ticks (500 ms) since the last move and the birth, so
-    /// a negative one climbs.
+    /// `+0xa8`: lowers the chunk by `a8 * dt * age` in units of 1000 ticks, so
+    /// a negative one climbs (0x30025990).
     a8: f32,
-    /// The friction `+0xbc`: 1 on a stream chunk, 0.08 on a residue, 0 on
-    /// its flame, 0.5 once any has bounced (0x30025da0).
+    /// `+0xbc`: 1 on a stream chunk, 0.08 on a residue, 0 on its flame, 0.5
+    /// once any has bounced (0x30025da0).
     friction: f32,
     /// A stream chunk's stream and the nozzle's aim and place as it left
-    /// (`+0x128`, `+0x100`, `+0x10c`): while that stream fires on, the
-    /// chunk brakes by how far the aim has moved since ([`chain_brake`]).
+    /// (`+0x128`, `+0x100`, `+0x10c`), for [`chain_brake`].
     chain: Option<(u32, Vec2, Vec3)>,
-    /// This frame's chain draw (0x300272b0) draws it, and so the report
-    /// may test it.
+    /// This frame's chain draw draws it, so the report may test it
+    /// (0x300272b0).
     drawn: bool,
-    /// `+0x118`: the face its look-ahead last struck, zero until one
-    /// (0x300261b0..0x3002621f); copies keep it.
+    /// `+0x118`: the face its look-ahead last struck, zero until one; copies
+    /// keep it.
     normal: Vec3,
-    /// Its place in retail's allocation order, newer higher, which sets
-    /// where its chain comes in the chain draw ([`FlameSystem::walk`]).
+    /// Its place in retail's allocation order, newer higher
+    /// ([`FlameSystem::walk`]).
     seq: u64,
 }
 
@@ -213,24 +178,21 @@ impl Chunk {
     }
 }
 
-/// The move pass's test (0x30027e14..0x30027e3c): a chunk is dead once the
-/// clock is before its birth or past its death, and then neither trails
-/// nor moves; the chain draw drops it.
+/// Dead once the clock is before its birth or past its death (0x30027e14): it
+/// then neither trails nor moves, and the chain draw drops it.
 fn alive(c: &Chunk, now: f64) -> bool {
     c.born <= now && now - c.born <= f64::from(c.life)
 }
 
-/// 0x30025da0's bounce: the velocity clipped against the struck face with
-/// an overbounce of 1.1 (0x30008390), a slide rather than a mirror.
+/// The bounce: the velocity clipped against the face with an overbounce of 1.1
+/// (0x30008390), a slide rather than a mirror.
 fn clip_velocity(v: Vec3, normal: Vec3) -> Vec3 {
     let d = v.dot(normal);
     v - normal * if d < 0.0 { d * 1.1 } else { d / 1.1 }
 }
 
-/// The friction step (0x30025da0 into 0x30023c30, vcod's speed being
-/// retail's per 1000 ticks doubled): above 2 a chunk loses [`FRICTION`]
-/// times its `+0xbc` times `brake` a ms, and a result under 60 that is
-/// not 0 becomes 60.
+/// The friction step (0x30023c30), `dt_ms` long: `friction` is `+0xbc`, `brake`
+/// the chain's share.
 fn brake(speed: f32, friction: f32, brake: f32, dt_ms: f32) -> f32 {
     if speed <= 2.0 || friction == 0.0 {
         return speed;
@@ -243,24 +205,21 @@ fn brake(speed: f32, friction: f32, brake: f32, dt_ms: f32) -> f32 {
     }
 }
 
-/// Q3's `vectoangles` pitch and yaw, degrees.
+/// Q3's `vectoangles`: pitch and yaw in degrees.
 fn aim_of(dir: Vec3) -> Vec2 {
     let pitch = -dir.z.atan2(dir.x.hypot(dir.y)).to_degrees();
     Vec2::new(pitch, dir.y.atan2(dir.x).to_degrees())
 }
 
-/// Q3's `AngleVectors` forward off a pitch and yaw in degrees.
+/// Q3's `AngleVectors` forward.
 fn dir_of(aim: Vec2) -> Vec3 {
     let (sp, cp) = aim.x.to_radians().sin_cos();
     let (sy, cy) = aim.y.to_radians().sin_cos();
     Vec3::new(cp * cy, cp * sy, -sp)
 }
 
-/// The owner's velocity a stream chunk's direction takes in, per 1000
-/// ticks (0x30024289..0x3002439d): for the view's own body moving faster
-/// than 1, its `ps.velocity` times 0.75; else, while the stream fires on,
-/// the nozzle's own move since the last firing frame, per 1000 ticks with
-/// the gap held to 20 ticks; else nothing. Halved.
+/// The owner's velocity share in a new chunk's direction, per 1000 ticks
+/// (0x30024289..0x3002439d; 19.3.2, "The owner's velocity share").
 fn owner_velocity(n: &Nozzle, last: Option<(Vec3, f64)>, now: f64) -> Vec3 {
     if n.own_view && n.ps_velocity.length() > 1.0 {
         return n.ps_velocity * 0.75 * 0.5;
@@ -274,11 +233,9 @@ fn owner_velocity(n: &Nozzle, last: Option<(Vec3, f64)>, now: f64) -> Vec3 {
     }
 }
 
-/// A stream chunk's share of the friction while its stream fires on
-/// (0x30025e45..0x30025f8f): the larger of how far the aim has turned
-/// since it left, in degrees, and a twentieth of how far the nozzle has
-/// moved, `m`, gives `clamp((m + 6.8) / 37.3, 0, 1)`
-/// (0x3007c320, 0x3007c318, 0x3007c328). A steady aim brakes at 0.18.
+/// A stream chunk's share of the friction, 0..1, while its stream fires on:
+/// more the further the aim or the nozzle has moved since it left (19.3.2, "Its
+/// friction").
 fn chain_brake(fired: (Vec2, Vec3), now: (Vec2, Vec3)) -> f32 {
     let wrap = |a: f32| (a + 180.0).rem_euclid(360.0) - 180.0;
     let turn = now.0 - fired.0;
@@ -293,10 +250,8 @@ fn chain_brake(fired: (Vec2, Vec3), now: (Vec2, Vec3)) -> f32 {
     (1.0 - f) as f32
 }
 
-/// 0x30025990's `+0xa8` for a stream chunk: `a8 * (1 - 1.5 * (1 - p))`,
-/// `p` the clamped `0.35 * (1 - size / 290) + 0.65 * (speed / 900)^2` in
-/// retail's units (0x3007c298, 0x3007c0e4, 0x3007c1fc, 0x3007c29c). A
-/// fast chunk sags, a slow, large one climbs.
+/// 0x30025990's `+0xa8` for a stream chunk (19.3.2, "Its fall and climb"): a
+/// fast one sags, a slow, large one climbs.
 fn lift(c: &Chunk) -> f32 {
     if c.kind != Kind::Stream {
         return c.a8;
@@ -310,22 +265,18 @@ fn lift(c: &Chunk) -> f32 {
     c.a8 * (1.0 - 1.5 * (1.0 - p))
 }
 
-/// 0x3004d200: `sin(a * t) * cos(b * t)`, `t` in 1000-tick turns.
+/// 0x3004d200, `t` in 1000-tick turns.
 fn wave(a: f32, b: f32, ticks: f64) -> f32 {
     let t = (ticks / 1000.0) as f32 * std::f32::consts::TAU;
     (a * t).sin() * (b * t).cos()
 }
 
-/// A chunk's move traces this box about it (0x300851c4, 0x300851d0).
+/// 0x300851c4, 0x300851d0.
 const CHUNK_BOX: Vec3 = Vec3::splat(2.0);
 
-/// What a chunk's move clips (uo cgame 0x30025cd0): `CG_Trace` of a
-/// [`CHUNK_BOX`] over the world and the snapshot's solid entities but the
-/// pass entity ([`Chunk::pass`]), mask
-/// [`MASK_PLAYERSOLID`], then, unless that is `cg.snap`'s own
-/// player, that player's capsule (a temp capsule model off the
-/// playerstate's `mins` and `maxs` at its `origin`, contents
-/// [`CONTENTS_BODY`]), kept when it starts solid or is the nearer.
+/// What a chunk's move clips (uo cgame 0x30025cd0): the world and the solid
+/// entities but [`Chunk::pass`], mask [`MASK_PLAYERSOLID`], then, unless that
+/// is `cg.snap`'s own player, that player's capsule.
 pub struct ChunkWorld<'a> {
     pub world: &'a CollisionWorld,
     /// The snapshot's solid entities but the local player
@@ -369,10 +320,8 @@ impl ChunkWorld<'_> {
     }
 }
 
-/// A stream chunk's first trail share `+0x138` (0x30024db8..0x30025045):
-/// `0.35 / d` held to 0.06 (own view) or 0.04 and to 100, `d` the larger
-/// of `0.75 + 0.25 * (1 - run / 1000)` and the aim's turn rate times 0.25
-/// (own view, the rate held to 400) or 0.125 (held to 100), at most 20.
+/// A stream chunk's first trail share `+0x138` (0x30024db8): smaller the longer
+/// the stream has run and the faster the aim turns.
 fn trail_share(own: bool, run_ms: f32, turn_rate: f32) -> f64 {
     let (k, cap, floor) = if own {
         (0.25, 400.0, 0.06)
@@ -384,24 +333,20 @@ fn trail_share(own: bool, run_ms: f32, turn_rate: f32) -> f64 {
     fguard::clamp64(0.35 / held.max(turning), floor, 100.0)
 }
 
-/// The streams fired this frame or the last, by owner: the stream, the
-/// nozzle's aim and its place (0x30025e1e..0x30025e3f).
+/// The streams fired this frame or the last, by owner: the stream, the nozzle's
+/// aim and its place (0x30025e1e..0x30025e3f).
 type Streams = HashMap<u32, (u32, Vec2, Vec3)>;
 
-/// 0x30025990: where a chunk is at `t`, off its base: along its direction
-/// at its present speed, lowered by [`lift`] times the time since the base
-/// and its age, both in 1000 ticks. A brake since the base moves the whole
-/// span.
+/// Where a chunk is at `t`, off its base (0x30025990). Its present speed stands
+/// for the whole span, so a brake since the base moves it all.
 fn place(c: &Chunk, t: f64) -> Vec3 {
     let dt = (t - c.base_at) as f32;
     let age = (t - c.born) as f32 / 500.0;
     c.base + c.dir * c.speed * dt / 1000.0 - Vec3::Z * (lift(c) * dt / 500.0 * age)
 }
 
-/// 0x30027505..0x3002760a: a drawn stream chunk takes in the next older
-/// one of its chain while that one lies within `2 * ((r + 1) / 2)^1.5 *
-/// size` times 0.1 (the view's own stream) or 0.25 of it, `r` its size
-/// over 72.5 held to 1, and was born within 50 ticks of it.
+/// Whether a drawn stream chunk takes in the next older one of its chain
+/// (0x30027505..0x3002760a; 19.3.5, "The merge").
 fn overlaps(c: &Chunk, n: &Chunk) -> bool {
     let k = if c.own { 0.1 } else { 0.25 };
     let r = f64::from((c.size / 72.5).min(1.0));
@@ -409,11 +354,9 @@ fn overlaps(c: &Chunk, n: &Chunk) -> bool {
     reach > f64::from(c.pos.distance(n.pos)) && ((c.born - n.born).abs() as f32) < 25.0
 }
 
-/// 0x300257e0: `c` takes in `n`, the next older chunk of its chain. When
-/// `n` is the larger, `c` takes its size, cap, size draw, clocks, life,
-/// roll, place, `+0xa8`, direction and speed, and keeps its own
-/// look-ahead, chain angles and friction; either way it takes `n`'s
-/// residue chance when it has none.
+/// `c` takes in `n`, the next older chunk of its chain (0x300257e0): the larger
+/// one's size, clocks, place and motion, but `c`'s own look-ahead, chain angles
+/// and friction.
 fn merge(c: &mut Chunk, n: &Chunk) {
     if n.size > c.size {
         (c.size, c.size_max, c.size_rand) = (n.size, n.size_max, n.size_rand);
@@ -424,11 +367,9 @@ fn merge(c: &mut Chunk, n: &Chunk) {
     c.may_residue |= n.may_residue;
 }
 
-/// 0x30027632..0x300277a7: in another body's live stream a chunk whose
-/// size is within a tenth of the last drawn one's is skipped when `(1 -
-/// frac)^3 * min(size / 30, 1) * 32` beats `(0.1 + 0.9 * (1 - |cos|)) *
-/// |eye - last| * |chunk - last| / min(size, 30)`, the cosine between the
-/// two lines off the last drawn chunk.
+/// Whether a chunk of another body's live stream is alike the last drawn one
+/// and in line with it from the eye (0x30027632..0x300277a7; 19.3.5, "The
+/// skip").
 fn hidden_behind(c: &Chunk, last: &Chunk, now: f64, eye: Vec3) -> bool {
     if (last.size - c.size).abs() >= c.size / 10.0 {
         return false;
@@ -446,21 +387,13 @@ fn hidden_behind(c: &Chunk, last: &Chunk, now: f64, eye: Vec3) -> bool {
     fade > spread * apart
 }
 
-/// The last look-ahead trace of any chunk: where it ended and its fraction
+/// The last look-ahead trace of any chunk: its end and its fraction
 /// (0x300a85bc, 0x300a85b8).
 type LastTrace = Option<(Vec3, f32)>;
 
-/// One chunk's move from its last on to `now` (0x30025da0): it grows
-/// (0x30025c60), brakes, and, once more than [`REBASE_MS`] has passed since
-/// its base, moves on. Unless smoke (0x3002603b) and before the clock
-/// reaches its last trace, it traces [`LOOK_AHEAD_MS`] ahead at its present
-/// speed as [`ChunkWorld`] clips, from where the last trace ended; a miss
-/// within 2 of the last trace's end, when that one missed, is taken for
-/// a miss without a trace (0x3002605d..0x300260d1). Until the clock passes the contact the
-/// chunk only rebases where it is; past it, it bounces at the contact
-/// itself, but not off a `SURF_NOIMPACT` face, and stuck inside it stops
-/// (0x300261b0..0x3002656a). Returns the struck face's normal when the
-/// strike may leave a residue.
+/// One chunk's move to `now` (0x30025da0; 19.3.2, 19.3.4): grow, brake, trace
+/// ahead, and act on a contact once the clock passes it. Returns the struck
+/// normal when the strike may leave a residue.
 fn move_chunk(
     c: &mut Chunk,
     now: f64,
@@ -569,52 +502,45 @@ fn move_chunk(
     None
 }
 
-/// A residue lives `RESIDUE_LIFE_MS` times 1 on a floor up to 1.5 on a
-/// wall (`1 + (1 - |normal z|) / 2`), plus up to `RESIDUE_LIFE_MS` more
-/// at random (2000 ticks, 0x3007bd28, 0x3007c300, 0x3007bee4).
+/// A residue lives this times 1 on a floor up to 1.5 on a wall, plus up to this
+/// more at random (2000 ticks, 0x3007bd28).
 const RESIDUE_LIFE_MS: f32 = 1000.0;
-/// It sheds a flame every `RESIDUE_STEP_MS` on average, half to one and a
-/// half of it apart (150 ticks over its life, 0x3007c2f0; the step's
-/// `/ 2 + rand * step`, 0x3007bde8).
+/// A residue sheds a flame this often on average, half to one and a half of it
+/// apart (0x3007c2f0, 0x3007bde8).
 const RESIDUE_STEP_MS: f32 = 75.0;
-/// A chunk larger than this leaves a residue of this size (0x3007c308),
-/// which grows to twice it, at most [`MAX_SIZE`] (0x30027c0a..0x30027c3a).
+/// A chunk larger than this leaves a residue of this size (0x3007c308), which
+/// grows to twice it, at most [`MAX_SIZE`] (0x30027c0a..0x30027c3a).
 const RESIDUE_MAX_SIZE: f32 = 145.0;
-/// One owner leaves a residue at most this often (200 ticks), and not
-/// within [`RESIDUE_NEAR`] of its last inside [`RESIDUE_NEAR_MS`] (6000
-/// ticks, 0x3007c0f8; 0x3007bdd0).
+/// One owner leaves a residue at most this often, and none within
+/// [`RESIDUE_NEAR`] of its last inside [`RESIDUE_NEAR_MS`] (0x3007c0f8,
+/// 0x3007bdd0).
 const RESIDUE_EVERY_MS: f32 = 100.0;
 const RESIDUE_NEAR: f32 = 32.0;
 const RESIDUE_NEAR_MS: f32 = 3000.0;
-/// A residue flame lives this long (400 + 2400 ticks, 0x3007c3b8,
-/// 0x3007c3b0), started up to [`RESIDUE_FLAME_LAG_MS`] into it (600
-/// ticks, 0x3007c3a8).
+/// 400 + 2400 ticks (0x3007c3b8, 0x3007c3b0), started up to
+/// [`RESIDUE_FLAME_LAG_MS`] into it (0x3007c3a8).
 const RESIDUE_FLAME_LIFE_MS: f32 = 1400.0;
 const RESIDUE_FLAME_LAG_MS: f32 = 300.0;
-/// A residue's `+0xa8` at the bounce (0x30027ad0's third argument).
+/// A residue's `+0xa8` (0x30027ad0's third argument).
 const RESIDUE_SINK: f32 = -0.2;
-/// While more than this is left of a residue's life (1300 ticks,
-/// 0x3007c3d0), each flame it sheds tests its face: a box 4 units into it
-/// (0x3007be40) from the residue's place this long past the step
-/// (0x3007c3c8) that meets nothing kills it on the spot (0x300281c6..
-/// 0x300282b2).
+/// While more than this is left of a residue's life, each flame it sheds tests
+/// its face: a box this deep into it that meets nothing kills it (0x3007c3d0,
+/// 0x3007be40; 0x300281c6..0x300282b2; 19.3, "Residue").
 const RESIDUE_FACE_MS: f64 = 650.0;
 const RESIDUE_FACE_DEPTH: f32 = 4.0;
-/// Surfaces that take no residue: ice, snow, water (0x1300000, 0x1400000
-/// and 0xc00000 of the struck `surfaceFlags`).
+/// Ice, snow and water, by the struck `surfaceFlags`.
 const NO_RESIDUE_SURFACES: [i32; 3] = [12, 19, 20];
 
-/// The report's check runs at most once per this many ms per client
-/// (100 of the chunk clock's half-ms ticks, uo cgame 0x30027d10).
+/// The report's check runs at most this often per client (uo cgame 0x30027d10).
 const CHECK_MS: f32 = 50.0;
-/// `fdc` goes out at most once per this many ms per client (0x300291c0).
+/// Per client (0x300291c0).
 const FDC_MS: f32 = 2000.0;
-/// A chunk's reach is its size times this, halved for the victim's own
-/// flame, never under [`MIN_REACH`] (0x300265c0, 0x3007162c, 0x3007c0a0).
+/// A chunk's reach is its size times this, halved for the victim's own flame,
+/// never under [`MIN_REACH`] (0x300265c0).
 const REACH: f32 = 0.4;
 const MIN_REACH: f32 = 14.0;
-/// Chunks this far through their life are not tested (0x300268e0,
-/// 0x3007c038), nor the victim's own before [`OWN_MIN_FRAC`] (0x3007c098).
+/// Chunks this far through their life are not tested (0x300268e0), nor the
+/// victim's own before [`OWN_MIN_FRAC`] (0x3007c098).
 const MAX_FRAC: f32 = 0.9;
 const OWN_MIN_FRAC: f32 = 0.4;
 
@@ -780,9 +706,8 @@ impl FlameSystem {
                 (fguard::clamp(n.pos.distance(eye), 2048.0, 6000.0)) / 2048.0
             };
             let mut spacing = f64::from((k * SPACING_MS * far).max(1.0));
-            // A new stream's frame lays only its type 1 head, never drawn
-            // or tested, whose birth the next frame's chunks space from
-            // (0x30024538..0x30024555, 0x3002521b).
+            // A new stream's frame lays only its type 1 head, never drawn or tested,
+            // whose birth the next frame's chunks space from (0x30024538).
             let last_emit = self.owners[&n.owner].last_emit;
             if (now - last_emit) / spacing > MAX_DUE {
                 spacing = (now - last_emit) / MAX_DUE;
@@ -793,11 +718,8 @@ impl FlameSystem {
             };
             let aim = aim_of(n.dir);
             while t <= now {
-                // 0x30024810..0x300249e0: a chunk takes the nozzle and
-                // velocity share lerped from last frame's by its time
-                // between the last chunk and now, and the two frames'
-                // forwards lerped, normalized; its chain angles lerp as
-                // plain angles, no wrap (0x300248e4..0x30024947).
+                // Nozzle, velocity share and forward lerp from last frame's; the chain
+                // angles lerp plainly, with no wrap (0x30024810, 0x300248e4).
                 let (pos, at, fwd, v) = match last {
                     Some((pos0, aim0, vel0, born0, _)) if now > born0 => {
                         let f = fguard::clamp64((now - t) / (now - born0), 0.0, 1.0) as f32;
@@ -835,12 +757,8 @@ impl FlameSystem {
             keep
         });
 
-        // The move pass (0x30027db5..0x300290c9) walks the pool newest
-        // first, so the shared last trace passes from newer chunks to older
-        // ones, and lays each birth in front of the pool (0x3002562f..
-        // 0x30025640), unvisited this frame. A live chunk, a residue too,
-        // runs its trail steps, then grows and moves (0x30029091,
-        // 0x3002909b).
+        // The move pass (0x30027db5..0x300290c9) goes newest first, so the last trace
+        // passes from newer chunks to older; a birth goes in front, unvisited this frame.
         for i in self.pool() {
             let mut c = self.chunks[i];
             if !alive(&c, now) {
@@ -868,9 +786,8 @@ impl FlameSystem {
     }
 
     /// A stream chunk's trail steps due by `now`, run before its own move
-    /// (0x30027f22..0x3002905e). Each sheds a trail flame and may shed a
-    /// smoke puff, both into `born`; the steps grow apart with the life
-    /// spent, and, for another body's stream, with the eye's nearness.
+    /// (0x30027f22; 19.3.3). Each sheds a trail flame and may shed a smoke puff
+    /// into `born`.
     fn trail(
         &mut self,
         c: &mut Chunk,
@@ -959,22 +876,16 @@ impl FlameSystem {
         order
     }
 
-    /// A chunk born in the move pass, in front of the pool (0x30025600):
-    /// the newest parent's births are laid first, so the oldest's end up
-    /// newest.
+    /// A birth goes in front of the pool (0x30025600), the newest parent's
+    /// first, so the oldest's end up newest.
     fn lay(&mut self, c: Chunk) {
         self.seq += 1;
         self.chunks.push(Chunk { seq: self.seq, ..c });
     }
 
-    /// A trail step's smoke (0x30028c32..0x30028eeb): with a chance of
-    /// the stream chunk's `(speed / 900)^2` halved, halved again for
-    /// another body's stream, a copy of the step's `flame` as type 5, born
-    /// at the step and living 800 to 2100 ms (1600 + rand * 2600 ticks),
-    /// its cap 3.5 times the flame's size plus 20 and its start a
-    /// twentieth of that, set 6 plus 0.19 of the stream chunk's size
-    /// above it and climbing at 2 to 15 (`+0xa8`). It is not moved again
-    /// until the next frame.
+    /// A trail step's smoke (0x30028c32; 19.3.3), by chance the more the faster
+    /// the stream chunk; a type 2 parent sheds none (0x30028bfb). It is not
+    /// moved again until the next frame.
     fn smoke(&mut self, c: &Chunk, flame: &Chunk, frac: f32, at: f64, born: &mut Vec<Chunk>) {
         let v = c.speed / START_SPEED;
         let own = if c.own { 1.0 } else { 0.5 };
@@ -1002,15 +913,9 @@ impl FlameSystem {
         });
     }
 
-    /// 0x30025da0's residue off a stream chunk's first bounce: unless its
-    /// owner left one in the last 100 ms, or within 32 units of one left
-    /// in the last 3 s, 0x30027ad0's whole copy of the bounced chunk as
-    /// type 3 at the contact, its look-ahead and clocks too (`rep movs` at
-    /// 0x30027b1d), still (0x30027b65) but climbing by its `+0xa8` of
-    /// -0.2 (0x30027c18), of the chunk's size (at most 145) growing to
-    /// twice it, and living one to two and a half seconds by the face's
-    /// slope (the death and trail the bounce gives it, 0x3002647d..
-    /// 0x30026558).
+    /// The residue a stream chunk's first bounce leaves (0x30027ad0; 19.3,
+    /// "Residue"): a whole copy of the chunk as type 3 at the contact, still but
+    /// climbing, its life by the face's slope (0x3002647d..0x30026558).
     fn leave_residue(&mut self, c: &Chunk, normal: Vec3, now: f64) -> Option<Chunk> {
         if let Some(&(t, at)) = self.last_residue.get(&c.owner)
             && (((now - t) as f32) < RESIDUE_EVERY_MS
@@ -1044,21 +949,9 @@ impl FlameSystem {
         })
     }
 
-    /// Residue `r`'s flames due by `now`, at its visit in the move pass
-    /// (0x30027d10, a type 3 parent's type 2 children): each step copies
-    /// the residue and moves the copy to the step (0x30027ff7,
-    /// 0x3002800c), so the copy traces on from the residue's look-ahead
-    /// and the flame keeps where that got to; a wall's residue then
-    /// redraws its `+0xa8`. The flame lives [`RESIDUE_FLAME_LIFE_MS`],
-    /// started up to [`RESIDUE_FLAME_LAG_MS`] into it, at a size of 1.5
-    /// times the residue's held to 60..120 plus up to 25, from half of
-    /// that, at the residue's last place. It drifts along the face at 4
-    /// units a second or more, off a wall as well, and rises ever faster
-    /// ([`Chunk::a8`]). Such a flame never trails a smoke (type 2,
-    /// 0x30028bfb), and a residue whose face went dies
-    /// ([`RESIDUE_FACE_MS`]), its steps due this frame still shed. Each
-    /// flame is grown and moved from its step to the clock there
-    /// (0x30028f18, 0x30028f22) and laid in front of the pool.
+    /// Residue `r`'s flames due by `now` (0x30027d10; 19.3, "Residue flames in motion").
+    /// Each step moves the residue's copy to the step before it becomes the flame, which
+    /// keeps where that look-ahead got to, and then moves the flame to the clock.
     fn shed_residue_flames(
         &mut self,
         r: &mut Chunk,
@@ -1093,10 +986,8 @@ impl FlameSystem {
             let lag = self.rand() * RESIDUE_FLAME_LAG_MS;
             let size_max =
                 (fguard::clamp(r.size * 1.5, 60.0, 120.0) + self.rand() * 25.0).min(MAX_SIZE);
-            // The direction: a random share of `right` off the face's
-            // angles on each axis, plus, off a wall, 0.25..0.7 of the
-            // normal on each axis; normalized (0x3004a000 vectoangles,
-            // 0x3004a200 AngleVectors). A floor's `right` is -y.
+            // A random share of `right` off the face's angles (0x3004a000, 0x3004a200)
+            // plus, off a wall, 0.25..0.7 of the normal. A floor's `right` is -y.
             let n = r.normal;
             let yaw = if n.x == 0.0 && n.y == 0.0 {
                 0.0
@@ -1114,9 +1005,8 @@ impl FlameSystem {
             // + 2`.
             let speed = ((1.0 - frac) * self.rand() * r.a8.abs() + 2.0) * 2.0;
             let roll = self.rand() * 360.0;
-            // It keeps the step move's look-ahead, normal and growth clock
-            // (0x30028191..0x30028845 write none of them); the owner stays
-            // for the report and the sprite's pull.
+            // It keeps the step move's look-ahead, normal and growth clock (0x30028191);
+            // the owner stays for the report and the sprite's pull.
             let mut flame = Chunk {
                 kind: Kind::ResidueFlame,
                 // Based at the residue's last place, at the step
@@ -1143,16 +1033,9 @@ impl FlameSystem {
         r.trail = Some((next, share));
     }
 
-    /// The chain draw (0x30027d10's last pass, 0x300272b0 from each chain's
-    /// newest chunk): a stream's chunks link newest to oldest, and a dead
-    /// one ends its chain, the older ones going with it (0x30027357;
-    /// 0x300256e0 frees the tail). A live chain, its owner's latest that
-    /// fired this frame, ages its chunks from its newest's birth, any other
-    /// from the clock, and a chunk no older than that is not drawn
-    /// (0x300274d2..0x300274f7). A drawn chunk first takes in the older
-    /// ones it [`overlaps`]; another body's live stream then skips one
-    /// [`hidden_behind`] the last drawn. Every other chunk is a chain of
-    /// its own.
+    /// Marks what the chain draw draws (0x300272b0; 19.3.5): a stream's chunks
+    /// link newest to oldest and a dead one ends its chain. Every other chunk
+    /// is a chain of its own.
     fn draw_chains(&mut self, now: f64, eye: Vec3) {
         let mut chains: HashMap<u32, Vec<usize>> = HashMap::new();
         for (i, c) in self.chunks.iter_mut().enumerate() {
@@ -1210,18 +1093,9 @@ impl FlameSystem {
         });
     }
 
-    /// The cgame's flame report for this frame at `now` (ms), run after
-    /// [`Self::step`] as `CG_AddFlameChunks` (uo cgame 0x30027d10) tests
-    /// while it draws. Once `victim`'s check is due the flag drops, and
-    /// each drawn fire chunk short of 0.9 of its life is tested one in five
-    /// (0x300268e0) until one reaches the victim's box (0x300265c0); a hit
-    /// raises the flag and, two seconds past the last, names the chunk's
-    /// owner for `fdc` (0x300291c0). The next check is 50 ms on, and the
-    /// flag holds in between. `None` for a victim keeps the flag down.
-    /// The chunks go in the chain draw's order ([`Self::walk`]), the test
-    /// being the sprite add's.
-    /// `fdc` is subject to the server's flood window, so while
-    /// `flood_open` the report holds it back for a later check.
+    /// The cgame's flame report at `now` (ms), run after [`Self::step`] (19.3): the
+    /// `wbuttons` flag and the owner to name in `fdc`. `None` for a victim keeps the flag
+    /// down. `flood_open`, the server's flood window, holds `fdc` back for a later check.
     pub fn report(
         &mut self,
         now: f64,
@@ -1266,10 +1140,9 @@ impl FlameSystem {
         }
     }
 
-    /// 0x300265c0's test of one chunk: within its reach of the nearest
-    /// point of the victim's box, with a line to it from the box's axis at
-    /// the chunk's height (clamped a unit inside the box) that is clear or
-    /// ends on the victim itself.
+    /// 0x300265c0's test of one chunk: within its reach of the victim's box,
+    /// with a clear line to it from the box's axis at the chunk's height, or
+    /// one that ends on the victim.
     fn reaches(
         &mut self,
         c: &Chunk,
@@ -1319,11 +1192,8 @@ impl FlameSystem {
     }
 
     /// One stream chunk leaving `n` at `born` along `dir`, its chain angles
-    /// `aim` (0x30024050's chain branch, `+0xb8` 1): 1800 units a second
-    /// with the owner's velocity share `vel` taken in (0x30024d13..
-    /// 0x30024d5d, the speed kept), a cap of 140 less its size draw and a
-    /// start of 16 less 0.9 (own view) or 0.6 of that draw's share of 140
-    /// (0x30024b12..0x30024c1d).
+    /// `aim` and its owner's velocity share `vel` (0x30024050; 19.3.2, "A
+    /// stream chunk").
     fn emit(
         &mut self,
         n: &Nozzle,
@@ -1381,9 +1251,8 @@ impl FlameSystem {
         });
     }
 
-    /// A stream chunk's size draw `+0x60` at its birth: `1.1 * 140` times
-    /// two waves of the chunk clock and a draw, at most 110
-    /// (0x30024b01..0x30024bb0; 0x3004d200 is [`wave`]).
+    /// A stream chunk's size draw `+0x60` at its birth, at most 110
+    /// (0x30024b01; 19.3.2, "Its size").
     fn size_rand(&mut self, born: f64) -> f32 {
         let ticks = born * 2.0;
         let r = self.rand() * 0.5;
@@ -1392,11 +1261,8 @@ impl FlameSystem {
         ((0.75 + 0.35) * ((b + 1.0) * 0.125 + (a * 0.5 + 1.0) * 0.25 + r) * 140.0).min(110.0)
     }
 
-    /// The chain draw's order (0x300290f5..0x30029164): the chain heads
-    /// at 0x300d9750 run newest first, the pool call putting each new one
-    /// in front and taking a stream chunk's parent out (0x30025600..
-    /// 0x300256d1), and 0x300272b0 walks each from its newest chunk down
-    /// `+0x8`. The indices of [`Self::chunks`] in that order.
+    /// The indices of [`Self::chunks`] in the chain draw's order (0x300290f5):
+    /// the newest chain first, each from its newest chunk.
     fn walk(&self) -> Vec<usize> {
         let mut newest: HashMap<u32, u64> = HashMap::new();
         for c in &self.chunks {
@@ -1414,16 +1280,9 @@ impl FlameSystem {
         order
     }
 
-    /// Camera-facing sprites of the chunks the chain draw drew, in its
-    /// order ([`Self::walk`]), placed by [`sprite`]: `flamethrowerFire{2..44}`
-    /// by the chunk's share of its life (0x300268e0), smoke as
-    /// `flameSmoke{1..6}` ([`colour`]). The quad's axes are `AngleVectors`
-    /// of the view forward's angles with the chunk's roll in whole degrees,
-    /// `_ftol` (0x3006be3c) truncating it (0x3002699e..0x300269ac,
-    /// 0x30026db1..0x30026de0), so a rolled view's roll goes unused; its
-    /// corners run from `-up - right` to `-up + right` by way of `+up`,
-    /// texture (0, 0), (0, 1), (1, 1), (1, 0) (0x30026e2b..0x30026fc3).
-    /// `halve` is the cgame's `r_fullscreen` and `r_overbrightbits` test.
+    /// Sprites in the chain draw's order, the roll cut to whole degrees
+    /// (0x30026db1; 19.3.6). A rolled view's roll goes unused. `halve` is the
+    /// cgame's `r_fullscreen` and `r_overbrightbits` test.
     pub fn quads(&self, now: f64, view: &SpriteView, halve: bool) -> Vec<FxQuad> {
         let aim = super::vectoangles(view.forward);
         let mut near = 0;
@@ -1468,18 +1327,9 @@ pub struct SpriteView {
     pub forward: Vec3,
 }
 
-/// Where the sprite add (0x300268e0) centres a chunk's sprite and its
-/// radius, `None` when it is not drawn. The radius is half the size. A
-/// chunk whose last struck face looks down sits `20 * |normal z|` lower
-/// (0x300269e1..0x30026a47). The view's own chunk is pulled its radius
-/// toward the eye and shrunk alike, so it covers the same screen; one
-/// within its radius of the eye goes 20 behind it (0x30026a4b..0x30026ae5).
-/// The radius is held to 0.5 (0x30026aef..0x30026b00), a sprite whose
-/// centre is not ahead of the eye is dropped (0x30026d41..0x30026d88),
-/// one whose depth is under the chunk's size counts in `near`, and past
-/// [`NEAR_SPRITES`] of those is dropped too (0x30026d8e..0x30026dab). The
-/// quad is raised by `0.55 * min(radius, 72.5) - 8.8`
-/// (0x30027005..0x300270cb).
+/// Centre and radius of a chunk's sprite, `None` when it is not drawn
+/// (0x300268e0; 19.3.6). `near` counts the sprites nearer the eye than their
+/// size, of which [`NEAR_SPRITES`] draw; the view's own is pulled in (0x30026a4b).
 fn sprite(c: &Chunk, eye: Vec3, forward: Vec3, near: &mut u32) -> Option<(Vec3, f32)> {
     let mut p = c.pos;
     let mut r = c.size * 0.5;
@@ -1508,13 +1358,8 @@ fn sprite(c: &Chunk, eye: Vec3, forward: Vec3, near: &mut u32) -> Option<(Vec3, 
     Some((p, r))
 }
 
-/// A drawn chunk's vertex colour (0x30026b08..0x30026c4f): white for a
-/// stream chunk and its trail; a residue's flame greys up from black over
-/// the first half of its life; smoke is `g` times (249, 239, 219) / 255,
-/// `g` 100 over its first half falling to 20, with an alpha of 76.5 times
-/// the chain draw's half tent of its life (0x300277a9..0x30027819).
-/// Truncated to bytes as `_ftol` does. `halve` shifts all but smoke's
-/// grey bytes right by one (0x30026c53..0x30026c84), on top of the
+/// A drawn chunk's vertex colour, truncated to bytes (0x30026b08; 19.3.5, "The
+/// colour"). `halve` shifts all but smoke's grey right by one, on top of the
 /// renderer's `rgbGen vertex` shift.
 fn colour(kind: Kind, frac: f32, halve: bool) -> [f32; 4] {
     let byte = |v: f32| f32::from(v as u8 >> u8::from(halve)) / 255.0;
@@ -1545,10 +1390,9 @@ fn colour(kind: Kind, frac: f32, halve: bool) -> [f32; 4] {
     }
 }
 
-/// This frame's flamethrower nozzles on a United Offensive connection: the
-/// ridden body off the playerstate, every other player body off its
-/// entity, each whose `eFlags` firing bit is up with a `gas` weapon in
-/// hand, at its muzzle (the view's for the ridden body).
+/// This frame's nozzles on a United Offensive connection: each body whose
+/// `eFlags` firing bit is up with a `gas` weapon in hand, at its muzzle, the
+/// view's for the ridden body.
 pub fn nozzles(
     p: &Cod1Wire,
     snap: &Snapshot,
@@ -1683,9 +1527,7 @@ mod tests {
         maxs: Vec3::new(15.0, 15.0, 70.0),
     };
 
-    /// 0x300265c0: a chunk reaches the player when it is within 0.4 of its
-    /// size (half that for the player's own, never under 14) of the box's
-    /// nearest point, and the player's own only past 0.4 of its life.
+    /// 0x300265c0.
     #[test]
     fn a_chunk_reaches_the_box_within_its_reach() {
         let mut f = FlameSystem::default();
@@ -1715,10 +1557,7 @@ mod tests {
         assert!(reaches(7, Vec3::new(40.0, 5.0, 30.0), 100.0, 0.1, 12.0));
     }
 
-    /// 0x30027d10 and 0x300291c0: checks every 50 ms raise the flag the
-    /// cmds carry and name the owner for `fdc` at most every 2 s; a check
-    /// with nothing in reach drops the flag, and inside the flood window
-    /// `fdc` waits for a later check.
+    /// 0x30027d10, 0x300291c0.
     #[test]
     fn the_report_holds_the_flag_and_spaces_fdc_two_seconds() {
         let mut f = FlameSystem::default();
@@ -1785,10 +1624,8 @@ mod tests {
         assert_eq!(fdc, Some(7));
     }
 
-    /// A retail UO client's frames in a flame stream (coduo-diff.md 19.3.1):
-    /// with fire in reach on the frames whose cmd carried the flag, the
-    /// report raises it on the same frames and sends `fdc` on the same ones,
-    /// 2014 to 2127 ms apart on the 56 ms check grid of 8 ms frames.
+    /// A retail UO client's frames (coduo-diff.md 19.3.1), 8 ms on a 56 ms
+    /// check grid.
     #[test]
     fn the_report_replays_a_retail_clients_flag_and_fdc_frames() {
         let text = include_str!("../../tests/fixtures/uo_fdc_retail.txt");
@@ -1822,8 +1659,7 @@ mod tests {
         assert_eq!(got, sent);
     }
 
-    /// 0x3002693c..0x3002698c: a trail flame never burns, nor any chunk
-    /// at 0.9 of its life; smoke does.
+    /// 0x3002693c.
     #[test]
     fn trail_flames_and_spent_chunks_never_report_but_smoke_does() {
         let burns = |c: Chunk| {
@@ -1875,12 +1711,7 @@ mod tests {
         assert!(matches!(stop[..], [FlameSound::Stop { owner: 3, .. }]));
     }
 
-    /// 0x30024289..0x300249e0: the view's own moving body tilts its chunks
-    /// by 0.375 of `ps.velocity` against the nozzle's 900 a 1000 ticks;
-    /// another body's chunks take its nozzle's move, and each chunk of a
-    /// frame takes the nozzle and that share lerped from the last frame's
-    /// by its birth, and the two frames' forwards lerped. The speed stays
-    /// the nozzle's.
+    /// 0x30024289, 0x30024810.
     #[test]
     fn a_stream_chunk_takes_in_its_owners_velocity_and_the_frames_lerp() {
         let mut f = FlameSystem::default();
@@ -1921,11 +1752,8 @@ mod tests {
         }
     }
 
-    /// 0x300248e4..0x30024947: a frame's chunks lerp their chain angles as
-    /// plain angles, so an aim crossing yaw 180 sweeps them the long way
-    /// round through 0, and those brake at the whole friction against the
-    /// latest aim, while their direction lerps the two forwards the short
-    /// way (0x30024969..0x300249e0).
+    /// 0x300248e4: only the brake reads the chain angles; the direction lerps
+    /// the two forwards the short way.
     #[test]
     fn an_aim_across_yaw_180_sweeps_the_chain_angles_the_long_way() {
         let mut f = FlameSystem::default();
@@ -1952,8 +1780,7 @@ mod tests {
         assert_eq!(chain_brake((aim, at), latest), 1.0);
     }
 
-    /// The fx clock is f64: 22 h in, a held stream sheds the
-    /// chunks it sheds 1 s in, where f32 ms spaced them 8 ms apart at best.
+    /// 22 h in, where f32 ms space the chunks 8 ms apart at best.
     #[test]
     fn a_stream_sheds_alike_a_day_into_the_clock() {
         let shed = |base: f64| {
@@ -1972,9 +1799,7 @@ mod tests {
         assert_eq!(shed(80e6), shed(1000.0));
     }
 
-    /// A held stream's chunk brakes at 0.18 of the full friction while its
-    /// stream fires on and its aim holds (0x30025e45), grows toward its
-    /// cap, sags while fast (0x30025990) and plays through its frames.
+    /// 0x30025e45, 0x30025990.
     #[test]
     fn chunks_slow_grow_play_through_their_frames_and_die() {
         let mut f = FlameSystem::default();
@@ -2007,10 +1832,7 @@ mod tests {
         assert!(f.chunks.iter().all(|c| matches!(c.kind, Kind::Smoke(_))));
     }
 
-    /// 0x30025e45..0x30025f8f: the share of the friction grows with the
-    /// aim's turn (or a twentieth of the nozzle's move) since the chunk
-    /// left, to the whole at 30.5; a chunk of a stream that has ended
-    /// brakes at 0.35, a residue flame at the whole.
+    /// 0x30025e45.
     #[test]
     fn a_stream_chunk_brakes_harder_as_its_aim_turns_and_once_released() {
         let held = (Vec2::new(0.0, 90.0), Vec3::ZERO);
@@ -2047,9 +1869,7 @@ mod tests {
         assert!((slowed(residue, &firing) - 1.0).abs() < 1e-4);
     }
 
-    /// 0x30025990: a fresh stream chunk at the nozzle's speed sags at
-    /// nearly its whole `+0xa8`; one slowed to the floor and grown large
-    /// climbs.
+    /// 0x30025990.
     #[test]
     fn a_fast_stream_chunk_sags_and_a_slow_large_one_climbs() {
         let c = |speed: f32, size: f32| Chunk {
@@ -2067,10 +1887,7 @@ mod tests {
         assert_eq!(lift(&flame), -20.2);
     }
 
-    /// 0x30024b01..0x30024c1d: the size draw is `154 * (0.125 * (b + 1) +
-    /// 0.25 * (a / 2 + 1) + rand / 2)` held to 110, `a` and `b` the chunk
-    /// clock's two waves, both 0 at tick 0; the cap is 140 less it, the
-    /// start 16 less 0.9 (own view) or 0.6 of its share of 140.
+    /// 0x30024b01. Both waves are 0 at tick 0.
     #[test]
     fn a_stream_chunks_size_follows_the_two_waves() {
         assert_eq!(wave(4.723_876, 6.522_44, 0.0), 0.0);
@@ -2086,10 +1903,7 @@ mod tests {
         }
     }
 
-    /// 0x30024db8..0x30025045: a steady stream's first trail share is
-    /// 0.35 over 1 at its start, 0.75 a second on; a fast turn spaces the
-    /// steps to their floor, 0.06 for the view's own stream, 0.04 for
-    /// another body's.
+    /// 0x30024db8.
     #[test]
     fn a_stream_chunks_first_trail_share_follows_the_run_and_the_turn() {
         assert_eq!(trail_share(true, 0.0, 0.0), 0.35);
@@ -2114,10 +1928,7 @@ mod tests {
         }
     }
 
-    /// 0x30027f22..0x3002905e: a step sheds a trail flame older than its
-    /// stream chunk, slower and climbing, and the next step comes `step /
-    /// 2 + rand * step` on, `step` the life times the share grown by `2 *
-    /// frac + 1`.
+    /// 0x30027f22.
     #[test]
     fn a_trail_step_sheds_an_older_climbing_flame_and_spaces_the_next() {
         for seed in 1..50u32 {
@@ -2162,11 +1973,7 @@ mod tests {
         assert!((at + step / 2.0..=at + step * 1.5).contains(&c.trail.unwrap().0));
     }
 
-    /// 0x30028bed..0x30028eeb: smoke comes off a trail step only between
-    /// 0.02 and 0.8 of the stream chunk's life, with a chance of
-    /// `(speed / 900)^2 / 2`, a half again for another body's stream; it
-    /// is born at the step, lives 800 to 2100 ms and starts at a
-    /// twentieth of its cap.
+    /// 0x30028bed.
     #[test]
     fn a_trail_step_sheds_smoke_by_the_stream_chunks_speed() {
         let run = |own: bool, speed: f32, at_frac: f64| {
@@ -2208,12 +2015,6 @@ mod tests {
         assert_eq!(run(true, START_SPEED, 0.85), 0.0);
     }
 
-    /// A stream at a wall: its chunks' first bounces leave residues at the
-    /// face, at most one per owner each 100 ms and none within 32 units of
-    /// the last for 3 s, so the one spot holds one residue; it sheds still
-    /// flames that burn a player standing in them after the stream is
-    /// released, and it dies inside 2.5 s, its flames 1.4 s later. An ice
-    /// wall takes none.
     #[test]
     fn a_residue_whose_face_is_gone_dies_and_its_flames_trail_no_smoke() {
         use vcod_common::collision::synthetic_world;
@@ -2260,9 +2061,8 @@ mod tests {
         assert_eq!(run(&empty, 1000.0).0, 1048.0);
         // Inside its last 650 ms nothing tests.
         assert!(run(&empty, 2400.0).0 > 3000.0);
-        // The test starts at its place 650 ms past the step, so once the
-        // climb clears the low wall's top it ends the residue; the first,
-        // at its `+0xa8` of -0.2, does not.
+        // The test starts 650 ms past the step, so once the climb clears the
+        // low wall's top it ends the residue; the first, at -0.2, does not.
         let (gone, _) = run(&low, 1000.0);
         assert!((1064.0..2300.0).contains(&gone), "{gone}");
     }
@@ -2335,8 +2135,6 @@ mod tests {
         assert!(residues(&f).is_empty());
     }
 
-    /// The flame test's trace may end on the victim itself, never on
-    /// another body or the world.
     #[test]
     fn a_body_between_the_chunk_and_the_victim_blocks_the_burn() {
         let chunk = fire(7, Vec3::new(30.0, 0.0, 30.0), 100.0, 0.0, 1e9);
@@ -2360,10 +2158,8 @@ mod tests {
         assert!(!burns((0.5, 1022)));
     }
 
-    /// The retail UO capture (`net/snapshots-uo-flame.bin`): the followed
-    /// shooter's flamethrower (configstring 7's 16) fires with `eFlags`
-    /// 0x200 up, which streams from the view's nozzle, and nothing else
-    /// does.
+    /// `net/snapshots-uo-flame.bin`: the followed shooter's flamethrower is
+    /// configstring 7's 16.
     #[test]
     fn the_uo_capture_streams_while_its_shooter_fires() {
         use vcod_common::net::protocol::PROTOCOL_V22;
@@ -2434,8 +2230,7 @@ mod tests {
         }
     }
 
-    /// 0x30025cd0: a chunk clips the snapshot's bodies but its owner's,
-    /// and `cg.snap`'s own player's capsule unless the chunk is its own.
+    /// 0x30025cd0.
     #[test]
     fn chunks_strike_bodies_and_the_local_player_but_not_their_owner() {
         let nozzle = Vec3::new(0.0, 0.0, 30.0);
@@ -2455,8 +2250,7 @@ mod tests {
         assert!(stream_reach(&[], Some(local), VICTIM.client, inside) > 500.0);
     }
 
-    /// 0x30025da0: a first bounce off a client leaves no residue and spends
-    /// the chunk's one chance; off another entity it may leave one.
+    /// 0x30025da0.
     #[test]
     fn a_bounce_off_a_client_leaves_no_residue() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2503,9 +2297,7 @@ mod tests {
         (f, r)
     }
 
-    /// 0x30027d10's residue flames: on a floor they drift along -y or +y
-    /// only (`right` off a vertical normal's angles) and rise ever faster
-    /// (`+0xa8` -20.2); off a wall they drift out from it as well.
+    /// 0x30027d10: `right` off a vertical normal's angles is -y.
     #[test]
     fn residue_flames_drift_along_the_face_and_rise() {
         // Where a chunk's box comes to rest on the floor.
@@ -2518,8 +2310,7 @@ mod tests {
         assert!(flames.len() > 5);
         assert!(flames.iter().all(|c| c.pos.x == r.pos.x && c.a8 == -20.2));
         assert!(flames.iter().any(|c| (c.pos.y - r.pos.y).abs() > 1.0));
-        // The oldest, a second old plus up to 300 ms of lag, have risen
-        // 20.2 * age^2 / 2 in 500 ms units: 40 to 68.
+        // The oldest have risen 20.2 * age^2 / 2 in 500 ms units: 40 to 68.
         let top = flames.iter().map(|c| c.pos.z).fold(f32::MIN, f32::max);
         assert!((35.0..70.0).contains(&(top - r.pos.z)), "{top}");
 
@@ -2533,10 +2324,8 @@ mod tests {
         assert!(flames.iter().all(|c| (-27.3..=-25.3).contains(&c.a8)));
     }
 
-    /// 0x30025da0's bounce clips a residue flame along the face (0x30008390,
-    /// overbounce 1.1) at a quarter of the clipped speed, and the friction
-    /// it then carries (`+0xbc` 0.5) pins a speed above 2 at 60
-    /// (0x30023c30).
+    /// 0x30025da0, 0x30008390; the friction it then carries pins a speed above
+    /// 2 at 60 (0x30023c30).
     #[test]
     fn a_bounced_residue_flame_slides_along_the_face_and_brakes_to_60() {
         use vcod_common::collision::synthetic_world;
@@ -2572,13 +2361,7 @@ mod tests {
         );
     }
 
-    /// 0x30025da0's look-ahead: the first move traces 175 ms ahead at the
-    /// chunk's speed and, as it missed, traces nothing more until the clock
-    /// reaches that span's end, so a wall that comes up inside it is met
-    /// only after (here a 2000-tick span, the chunk long past the wall's
-    /// face). A contact is acted on once the clock passes it: the chunk
-    /// bounces at the contact itself, a quarter as fast, and passes a
-    /// `SURF_NOIMPACT` face untouched. Either keeps the face's normal.
+    /// 0x30025da0 (19.3.4).
     #[test]
     fn a_chunk_meets_only_what_its_look_ahead_traced() {
         use vcod_common::collision::synthetic_world;
@@ -2631,12 +2414,7 @@ mod tests {
         assert_eq!(c.normal, Vec3::NEG_X);
     }
 
-    /// 0x300269e1..0x300270cb, the eye at the origin looking along +x: a
-    /// sprite's radius is half the size and it is raised by `0.55 *
-    /// min(radius, 72.5) - 8.8`; a chunk off a face that looks down sits
-    /// `20 * |normal z|` lower. The view's own chunk comes its radius
-    /// nearer the eye at `1 - radius / distance` of the radius, one inside
-    /// its radius goes 20 behind the eye, and nothing behind it is drawn.
+    /// 0x300269e1; the eye at the origin looks along +x.
     #[test]
     fn the_sprite_add_pulls_the_views_own_chunks_in_and_lowers_one_off_a_ceiling() {
         let at = |pos: Vec3, size: f32, own: bool, normal: Vec3| {
@@ -2683,10 +2461,7 @@ mod tests {
         forward: Vec3::X,
     };
 
-    /// 0x300290f5..0x30029164 and 0x30026d8e..0x30026dab: the chain draw
-    /// walks the newest chain first, each from its newest chunk, and the
-    /// sprite add draws 51 chunks a frame whose depth is under their size;
-    /// later ones are dropped, and one at a depth of its size still draws.
+    /// 0x300290f5, 0x30026d8e.
     #[test]
     fn the_sprite_add_draws_51_near_chunks_a_frame_in_the_chain_walks_order() {
         let at = |seq: u64, size: f32, chain: Option<u32>| Chunk {
@@ -2720,9 +2495,7 @@ mod tests {
         assert_eq!(drawn, want);
     }
 
-    /// `_ftol` (0x3006be3c) truncates toward zero: the sprite add turns the
-    /// quad by the roll's whole degrees (0x3002699e..0x300269ac,
-    /// 0x30026dc8).
+    /// `_ftol` (0x3006be3c) truncates.
     #[test]
     fn the_sprite_turns_by_the_rolls_whole_degrees_toward_zero() {
         let verts = |roll: f32| {
@@ -2749,9 +2522,7 @@ mod tests {
         }
     }
 
-    /// 0x30027db5..0x300290c9 and 0x3002562f..0x30025640: the move pass
-    /// walks the pool newest first and lays each birth in front, so the
-    /// oldest parent's births end up newest and draw first.
+    /// 0x30027db5, 0x3002562f.
     #[test]
     fn a_frames_births_take_their_place_from_their_parents_age() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2771,10 +2542,7 @@ mod tests {
         assert_eq!(walked, [(100.0, 12), (200.0, 11)]);
     }
 
-    /// 0x30027f22..0x30028f22: the trail step that sheds a residue's flame
-    /// grows and moves it from its step to the clock, and the move pass
-    /// does not visit it that frame; it grows by the 12 ms since its step,
-    /// not by the frame's 16.
+    /// 0x30028f18: by the 12 ms since its step, not by the frame's 16.
     #[test]
     fn a_residue_flame_grows_from_its_step_in_its_birth_frame() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2797,12 +2565,8 @@ mod tests {
         assert_eq!(c.moved, 1016.0);
     }
 
-    /// 0x30025da0 on a residue: its `+0xa8` of -0.2 opens the gate at
-    /// speed 0 (0x30025fc7..0x30025fed), so it traces its climb ahead,
-    /// and the move pass reaching it before an older chunk beside it lets
-    /// that one take its miss (0x3002605d..0x300260d1). Placed at `-z *
-    /// dt * age * +0xa8` (0x30025c35..0x30025c4f) and rebased each frame,
-    /// it rises `0.1 * age^2` in 500 ms units: 0.4 in its first second.
+    /// 0x30025da0, 0x30025c35: at `+0xa8` -0.2 it rises `0.1 * age^2` in 500 ms
+    /// units, 0.4 in its first second.
     #[test]
     fn a_residue_traces_its_climb_in_the_pass_order() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2842,13 +2606,8 @@ mod tests {
         assert_eq!((r.pos.x, r.pos.y), (0.0, 0.0));
     }
 
-    /// 0x30027fcb..0x3002800c: a residue's trail step moves its copy to
-    /// the step before it becomes the flame, so the copy traces on from
-    /// the residue's look-ahead into the shared result, and the flame
-    /// keeps that look-ahead (0x30028191..0x30028845 write no `+0xc0` or
-    /// `+0xd0`) and its owner. Here it misses 175 ms past the step, so the
-    /// flame traces nothing until then, and the residue's own move takes
-    /// its miss.
+    /// 0x30027fcb: here the step's trace misses 175 ms past the step, so the
+    /// flame traces nothing until then.
     #[test]
     fn a_residue_flame_keeps_the_look_ahead_of_its_step_move() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2885,9 +2644,8 @@ mod tests {
         assert_eq!((r.seen, r.seen_at), (flame.seen, 1040.0 + LOOK_AHEAD_MS));
     }
 
-    /// 0x300281a1: a residue's flame passes entity 0x3fe, not its owner, so
-    /// its move strikes the owner's body, and the local player's capsule
-    /// when that is its owner (0x30025d0c); a trail flame passes both.
+    /// 0x300281a1, 0x30025d0c: it passes entity 0x3fe, not its owner. A trail
+    /// flame passes both.
     #[test]
     fn a_residue_flame_strikes_its_owners_body() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2927,11 +2685,8 @@ mod tests {
         assert!(!bounced(Kind::Trail, &[], Some(local)));
     }
 
-    /// 0x30027db5..0x300290c9: the move pass walks the pool newest first.
-    /// Of two chunks side by side the newer traces, and its miss stands for
-    /// the older's look-ahead, which ends within 2 units of it (0x3002605d..
-    /// 0x300260d1). Of two that strike a wall in one frame the newer leaves
-    /// the residue, the older then inside its owner's 100 ms.
+    /// 0x30027db5. Of two that strike in one frame the older comes inside its
+    /// owner's 100 ms.
     #[test]
     fn the_move_pass_walks_the_pool_newest_first() {
         use vcod_common::collision::synthetic_world;
@@ -2977,13 +2732,7 @@ mod tests {
         assert_eq!(r.pos.y, 40.0);
     }
 
-    /// 0x30026db1..0x30026fc3, the view pitched and yawed and the chunk
-    /// rolled: the quad's axes are `AngleVectors` (0x3004a200) of the view
-    /// forward's angles with the roll's whole degrees, `right` `cos r *
-    /// right0 - sin r * up0` and `up` `cos r * up0 + sin r * right0` off
-    /// the roll-0 axes; its corners are `-up - right`, `+up - right`,
-    /// `+up + right` and `-up + right` with texture (0, 0), (0, 1), (1, 1)
-    /// and (1, 0).
+    /// 0x30026db1, 0x3004a200.
     #[test]
     fn the_sprite_quad_rolls_as_angle_vectors_does() {
         let (p, y, r) = (20f32.to_radians(), 30f32.to_radians(), 50f32.to_radians());
@@ -3015,10 +2764,7 @@ mod tests {
         }
     }
 
-    /// 0x300272b0 on a chain not live: newest first, a chunk takes in the
-    /// next older one it overlaps when born within 25 ms, keeping the
-    /// larger's size, birth and place; one born 30 ms apart stays. A dead
-    /// chunk ends its chain: the older ones go with it.
+    /// 0x300272b0.
     #[test]
     fn the_chain_draw_merges_overlapping_chunks_and_drops_the_tail_behind_a_dead_one() {
         let link = |chain: u32, x: f32, size: f32, born: f64, life: f32| Chunk {
@@ -3056,11 +2802,7 @@ mod tests {
         );
     }
 
-    /// 0x300274d2..0x300277a7 on a live chain: the newest is not drawn,
-    /// its age from its own birth being 0; in another body's stream a
-    /// chunk alike the last drawn and in line with it from the eye is
-    /// skipped, one off the line is drawn, and the view's own stream draws
-    /// both.
+    /// 0x300274d2, 0x3002761e. The newest's age from its own birth is 0.
     #[test]
     fn another_bodys_live_stream_skips_a_chunk_hidden_behind_the_last_drawn() {
         let drawn = |own: bool| {
@@ -3101,11 +2843,7 @@ mod tests {
         assert_eq!(drawn(true), [true, true, true, false]);
     }
 
-    /// 0x30026b08..0x30026c4f: smoke greys from 100 to 20 over its second
-    /// half, tinted (249, 239, 219), its alpha 76.5 times half the tent of
-    /// its life; a residue's flame greys up from black over its first half.
-    /// Halved (0x30026c53..0x30026c84), all but smoke shift their grey a
-    /// bit down and keep their alpha.
+    /// 0x30026b08, 0x30026c53.
     #[test]
     fn smoke_fades_by_a_tent_of_its_life_and_a_residue_flame_greys_up() {
         let bytes = |c: [f32; 4]| c.map(|v| (v * 255.0).round() as u8);

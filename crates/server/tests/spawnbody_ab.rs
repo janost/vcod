@@ -1,18 +1,9 @@
-//! A spawn inside another player, ours against retail 1.1d's, 1.5b's and
-//! UO 1.51b's (docs/research/cod11-player-clip.md 13).
-//! `client-probes/probe_spawnbody` drives two `--probe-uo-weapon direct`
-//! clients through `PROBE_IN` lines: it `spawn`s one into or beside the
-//! other, holding forward or not, and logs the origin the spawn's think
-//! left, then walks him into the other on his own cmds. On 1.5 and UO the
-//! think runs his held keys, and `PM_trace` lets a think that starts in the
-//! body walk out of it, where one that starts beside it is stopped; 1.1's
-//! null cmd moves nobody. Every `ClientImpacts` `"touch"` is logged.
-//!
-//! Ours runs the same gsc with two in-process clients. Held exactly: every
-//! `spawned` line (the think's origin to the float) and its frame's `touch`
-//! lines, and each walk's stop origin to a thousandth with `touch` on both
-//! players while he pushes. Needs `COD_DIR`; without the paks it returns
-//! early.
+//! A spawn inside another player against 1.1d, 1.5b and UO:
+//! `client-probes/probe_spawnbody` (cod11-player-clip.md 13). On 1.5 and UO the
+//! spawn's think runs his held keys, and `PM_trace` lets one that starts in the
+//! body walk out of it, where one beside it is stopped; 1.1's null cmd moves
+//! nobody. Exact: every `spawned` line with its frame's `touch` lines, and each
+//! walk's stop origin to a thousandth.
 
 use crate::common;
 
@@ -257,8 +248,7 @@ fn a_spawn_into_a_player_walks_out_of_him_as_on_uo() {
     check(vcod_common::testing::uo_fs(), RETAIL_UO);
 }
 
-/// A host `setOrigin` moved in the spawn's frame stops the think where he
-/// now stands and no longer where he was (player-clip doc 13.5).
+/// Player-clip doc 13.5.
 #[test]
 fn a_spawns_think_meets_a_player_where_the_script_just_moved_him_on_15() {
     let fs = vcod_common::testing::game_fs_15();

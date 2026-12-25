@@ -1,25 +1,9 @@
-//! Item pickup against the retail capture.
-//!
-//! Two fixtures from one retail run (their headers carry the recipe):
-//! `items/mp_carentan-dm-pickup.txt` is the client's side, one `!cmd` per
-//! usercmd with the absolute view it asked for and one `!trace` per snapshot
-//! with the `!item` lines around it; `items/mp_carentan-dm-pickup-script.txt`
-//! is the server's own log under `client-probes/probe_pickup.gsc`, which ours
-//! runs as its gametype too. What they measured is in
-//! `docs/research/cod11-items.md`, section 12.
-//!
-//! Ours runs the recipe's own cvars, so the gsc probe's two `setOrigin`s put
-//! the client on the fg42s at the times they put retail's, and the replay is
-//! one continuous run of the capture's cmds on retail's clock: our frame `t`
-//! runs the cmds stamped in `[t, t + 50)` at their own lengths and pairs
-//! with retail's snapshot at `t + 50` (section 13.5). The weapon, the cursor
-//! hint, the ring and the origin are compared snapshot by snapshot; the
-//! inventory, the pickup events, the commands and the items per phase. The gsc half is
-//! compared per phase as a set: a frame's `Weapon:`, `trigger` and `touch`
-//! lines reach the log in an order that is not the order they were raised
-//! in (section 12.2).
-//!
-//! Needs `COD_DIR`; without the paks both tests return early.
+//! Item pickup on mp_carentan against retail 1.1d: one client's snapshots and
+//! the gsc log of the same run (`client-probes/probe_pickup`, cod11-items.md
+//! 12). Ours replays the capture's cmds on retail's clock (13.5) and compares
+//! weapon, cursor hint, ring and origin snapshot by snapshot, the inventory and
+//! events per phase. A frame's log lines are not in the order they were raised
+//! in (12.2), so that half is compared as sets.
 
 use crate::common;
 
@@ -61,9 +45,8 @@ fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"))
 }
 
-// Local copies of `crates/client/src/probe.rs`'s `escape_ctl` and
-// `probe/fixture.rs`'s `nonzero_pairs`/`pairs_str`: the client is a binary
-// crate, out of reach.
+// Copies of `crates/client/src/probe.rs`'s `escape_ctl` and `probe/fixture.rs`'s
+// `nonzero_pairs`/`pairs_str`: no crate here depends on the client.
 
 fn escape_ctl(s: &str) -> String {
     s.chars()
@@ -112,8 +95,6 @@ fn kv(rest: &str) -> BTreeMap<&str, &str> {
 fn keeps_command(c: &str) -> bool {
     c.starts_with("a ") || c.starts_with("f GAME_")
 }
-
-// ------------------------------------------------------------ the samples
 
 /// `(index, clientNum, groundEntityNum, x, y, z)`, the origin rounded.
 type ItemKey = (i32, i32, i32, i32, i32, i32);
@@ -175,8 +156,6 @@ fn item_key(index: i32, client: i32, ground: i32, at: [f32; 3]) -> ItemKey {
         at[2].round() as i32,
     )
 }
-
-// ------------------------------------------------------------ the fixture
 
 struct Capture {
     /// `(name, first trace time, last trace time)` per phase past `wait`.
@@ -330,8 +309,6 @@ fn parse(text: &str) -> Capture {
     }
 }
 
-// --------------------------------------------------------------- our side
-
 struct Rig {
     sv: Server,
     q: Rc<RefCell<Queues>>,
@@ -341,11 +318,9 @@ struct Rig {
     log_seen: usize,
 }
 
-/// The probe as our gametype under the recipe's two cvars, one client
-/// through the stock menus: up to the snapshot that shows the first
-/// teleport when the capture logged its spawn (`Capture::teleport`), so the
-/// replay runs the fall on retail's cmds, else a second past the join to
-/// let that teleport settle.
+/// The probe as our gametype, one client through the stock menus, up to the snapshot of the
+/// first teleport if the capture logged its spawn (`Capture::teleport`), so that the fall
+/// runs on retail's cmds; else a second past the join.
 fn rig(cap: &Capture) -> Option<Rig> {
     let fs = vcod_common::testing::game_fs_11()?;
     let fs = Rc::new(fs);
@@ -521,11 +496,9 @@ fn cadence(cl: &NetClient<ClientEnd>, cmds: &[(i32, UserCmd)]) -> Vec<UserCmd> {
         .collect()
 }
 
-/// The view each retail snapshot reports, as the capture cmd's exact wire
-/// words that asked for it. A cmd's `st` is the client's clock, not the
-/// server frame that ran it: the 2026-09-24 aim's first cmd, stamped 27983, is on
-/// retail's 28050 snapshot, not its 28000 one. So the view goes by the
-/// snapshot; the rest of the cmd goes by `st`.
+/// The view each retail snapshot reports, in the wire words of the capture cmd
+/// that asked for it. A cmd's `st` is the client's clock, not the frame that
+/// ran it: the view goes by the snapshot, the rest of the cmd by `st`.
 fn retail_views(cap: &Capture) -> BTreeMap<i32, [i32; 3]> {
     let deg = |s: i32| s as f32 * 360.0 / 65536.0;
     let near = |a: f32, b: f32| ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs() < 0.1;
@@ -545,13 +518,9 @@ fn retail_views(cap: &Capture) -> BTreeMap<i32, [i32; 3]> {
         .collect()
 }
 
-/// Replays every cmd from the spawn's teleport on (from `stand` on in a
-/// capture without one), on retail's clock: frame `t` runs the cmds up to
-/// the `commandTime` retail's snapshot at `t` reports where the capture
-/// logged it, else those stamped in `[t - 50, t)`, at their own offsets,
-/// under the view retail's snapshot at `t` reports. Returns one sample per
-/// frame, tagged with the retail snapshot it pairs with, and every log line
-/// with that same time.
+/// Replays every cmd from the teleport (or `stand`) on: frame `t` runs those up to the
+/// `commandTime` of retail's snapshot at `t`, or without one those stamped in `[t - 50,
+/// t)`, under that snapshot's view. A sample a frame and every log line, on retail's times.
 fn replay(rig: &mut Rig, cap: &Capture) -> (Vec<Sample>, Vec<(i32, String)>) {
     rig.new_log();
     let cmds = &cap.cmds;
@@ -584,8 +553,6 @@ fn replay(rig: &mut Rig, cap: &Capture) -> (Vec<Sample>, Vec<(i32, String)>) {
     }
     (samples, log)
 }
-
-// ------------------------------------------------------------ the diff
 
 /// What a phase drained and what it ends with, compared per phase: the
 /// pickup events and the commands in order, the rest at its last sample.
@@ -667,10 +634,9 @@ fn diff_phase(name: &str, retail: &Summary, ours: &Summary, rows: &mut Vec<Strin
     );
 }
 
-/// The ring's item and weapon events, `EV_ITEM_PICKUP` (146) up, with the
-/// parm on the three pickup events and `EV_RAISE_WEAPON`. The movement
-/// events below 146 and the other weapon events' parms are the motion and
-/// combat gates' business.
+/// The ring's item and weapon events, `EV_ITEM_PICKUP` (146) up, with the parm
+/// on the pickup events and `EV_RAISE_WEAPON`. The rest is the motion and
+/// combat gates'.
 fn ring(events: &[(i32, i32)]) -> String {
     let kept: Vec<String> = events
         .iter()
@@ -749,12 +715,9 @@ fn the_pickups_match_retail_on_mp_carentan() {
     finish(rows);
 }
 
-// ------------------------------------------------------------ the gsc half
-
-/// Item number to name. The census (every `PROBE item` line sharing the
-/// first one's `getTime`) is the map's placed items, whose numbers ours and
-/// retail share (`entities_ab.rs` pins them), so they keep theirs; a drop is
-/// numbered off each side's own free list, so it is named by classname.
+/// Item number to name. The map's placed items (the `PROBE item` lines of the
+/// first `getTime`) have the same numbers on both sides and keep them; a drop
+/// comes off each side's free list and is named by classname.
 fn names_of<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<String, String> {
     let items: Vec<Vec<&str>> = lines
         .map(|l| l.split_whitespace().collect::<Vec<&str>>())

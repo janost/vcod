@@ -1,15 +1,10 @@
-//! Grenades in flight: `fire_grenade`, `G_RunMissile` and the explode,
-//! read out in `docs/research/cod11-combat.md` sections 11 to 13. Every
-//! constant here is a pointer into those sections, and where they and the
-//! retail capture
-//! `crates/server/tests/fixtures/playerstate/mp_carentan-tdm-grenade.txt`
-//! disagree the capture wins; `crates/server/tests/missile_ab.rs` is what
-//! holds the flight to it.
+//! CoD1's and UO's missiles: `fire_grenade`, `G_RunMissile`, the explodes (cod11-combat.md 11 to
+//! 13, whose sections the bare numbers here name; coduo-diff.md 21).
+//! `crates/server/tests/missile_ab.rs` holds the flight to the retail capture.
 //!
-//! Contains routines ported from the RTCW-MP GPL source, Copyright (C)
-//! 1999-2010 id Software LLC, a ZeniMax Media company. See NOTICE. The
-//! shapes are `g_missile.c`'s; the constants, the damping split and the
-//! ordering are retail CoD 1.1's, which differ in most of them.
+//! Contains routines ported from the RTCW-MP GPL source, Copyright (C) 1999-2010 id Software LLC, a
+//! ZeniMax Media company. See NOTICE. The shapes are `g_missile.c`'s; the constants, the damping
+//! split and the ordering are retail CoD 1.1's.
 
 use crate::game::combat::Attacker;
 use crate::game::entity::ObjectTable;
@@ -30,13 +25,9 @@ use vcod_gsc::{Cx, EntId, ErrorKind, Value};
 
 pub use vcod_common::net::event_ids::EV_GRENADE_BOUNCE;
 pub use vcod_common::net::event_ids::EV_GRENADE_EXPLODE;
-/// `ET_GENERAL`, what the explode flips `eType` to (13.1).
 pub use vcod_common::net::flags::ET_GENERAL;
-/// `ET_MISSILE` (11.1).
 pub use vcod_common::net::flags::ET_MISSILE;
-// `G_ExplodeMissile` ORs in 0x100, `EF_NODRAW` (13.2): the capture's exploded
-// missile reads `eFlags=256`. `fire_grenade`'s bounce bits, 0x03000000, sit
-// above the 24 the `eFlags` netfield carries and never reach a client.
+
 use vcod_common::net::flags::EF_NODRAW;
 
 /// 12.4's damping for a grenade, which is the one arm with both bounce bits
@@ -58,11 +49,6 @@ const BOUNCE_EVENT_SPEED: f32 = 100.0;
 const GROUND_SNAP: f32 = 1.5;
 /// The lift off the surface a bounce that did not rest takes (12.4).
 const BOUNCE_NUDGE: f32 = 0.1;
-/// The sky's surface bits (every stock sky material reads 0x434): 1.1's and
-/// 1.5's `G_RunMissile` frees a missile whose move ends on 0x10 (1.1
-/// 0x5432f, 1.5b 0x550e4); UO's skips that test and the impact on 0x4 and
-/// pushes the contact 2 units into the sky (0x5f247, 0x5f533), combat doc
-/// 12.3.
 use vcod_common::clipmap::{SURF_NOIMPACT, SURF_SKY};
 /// UO's push along `-normal` (`.rodata 0xa180c`, -2.0).
 const UO_SKY_PUSH: f32 = 2.0;
@@ -83,15 +69,10 @@ const WATER_SURF_TYPE: i32 = 0x14;
 const WATER_ENTRY_SPEED: f32 = 30.0;
 /// The surface type's bits in `surfaceFlags`.
 const SURF_TYPE_MASK: u32 = 0x1F0_0000;
-// How long an exploded missile stays on the wire before it is freed: the
-// capture's three explodes each ride exactly 300 ms of snapshots past their
-// event and are gone on the next (entity 176, serverTime 225150 to 225450).
 use crate::game::temp_entity::EVENT_VALID_MS;
-/// United Offensive's `G_BounceMissile` (game.mp.uo 0x5d6e5) scales the
-/// whole reflected velocity, 0.4 off a surface and 0.1 in water or off a
-/// body, where 1.1
-/// splits it into a tangential and a normal part (docs/research/coduo-diff.md
-/// 21).
+/// United Offensive's `G_BounceMissile` (game.mp.uo 0x5d6e5; coduo-diff.md 21) scales the whole
+/// reflected velocity, 0.4 off a surface and 0.1 in water or off a body, where 1.1 splits it into a
+/// tangential and a normal part.
 const UO_BOUNCE: f32 = 0.4;
 /// 1.5's `G_BounceMissile` (1.5b 0x53d71) scales the whole reflected
 /// velocity by 0.5 off a surface, on either `eFlags` arm (combat doc 12.4).
@@ -212,30 +193,22 @@ pub struct Shell {
     pub vehicle: Option<EntId>,
 }
 
-/// One grenade in the air. The entity is the object table's, so a script
-/// walking `getEntArray("grenade", "classname")` finds it, but what reaches
-/// the wire is built here rather than by `crate::game::wire`: a missile's
-/// state is a trajectory and an event ring, none of which lives in the
-/// script fields.
+/// One missile in flight. The entity is the object table's, so script finds it, but its wire state
+/// is built in [`Self::to_entity`], not by `crate::game::wire`.
 pub struct Missile {
     pub id: EntId,
-    /// The thrower's client slot, `r.ownerNum`: what the move trace passes
-    /// through and who the blast is charged to. `None` once the thrower has
-    /// left: `G_FreeEntity`'s sweep stores 0x3ff there and NULL in `parent`
-    /// (combat doc 13.7), so nothing is passed and nothing is charged.
+    /// The thrower's client slot, `r.ownerNum`: what the move trace passes through and who the
+    /// blast is charged to. `None` once he has left (13.7).
     pub owner: Option<usize>,
-    /// With no owner, `parent` is `&g_entities[1023]` rather than NULL: a
-    /// shell a barrage hung after its caller left (`fire_artillery` takes
-    /// the barrage's swept 0x3ff). Only the fuse's `G_ExplodeMissile` reads
-    /// `parent`, and walks its splash charged to it (combat doc 13.7).
+    /// With no owner, `parent` is `&g_entities[1023]` rather than NULL, for a shell a barrage hung
+    /// after its caller left: the fuse's blast still walks (13.7).
     parent_unspawned: bool,
     /// `s.weapon`, the 1-based configstring 7 index. The client draws the
     /// projectile off it.
     pub weapon: u8,
-    /// The projectile model's configstring index. Retail's `fire_grenade`
-    /// writes no `s.index` (every `!missile` line reads `index=0`), so
-    /// this never reaches the wire; the registration it comes from is what
-    /// puts the model in the client's table.
+    /// The projectile model's configstring index, which never reaches the wire: retail's
+    /// `fire_grenade` writes no `s.index`, but the registration puts the model in the client's
+    /// table.
     pub model: i32,
     pub traj: Trajectory,
     pub apos: Trajectory,
@@ -257,11 +230,8 @@ pub struct Missile {
     /// United Offensive's missile rules: its bounce, its explode's type in
     /// `es.scale` and no concussion entity.
     pub uo: bool,
-    /// 1.5's and UO's `G_RunMissile` opens with a fall test (1.5b 0x54ad7,
-    /// UO 0x5ee9c): a resting missile whose ground is not the world (0x3fe)
-    /// traces 1.5 down and, with nothing there, takes `TR_GRAVITY` from
-    /// where it lies (docs/research/cod11-combat.md 12.6). 1.1 has none.
-    /// The same two snap a missile down onto the world only (12.2).
+    /// 1.5 and UO (1.5b 0x54ad7, UO 0x5ee9c): a resting missile falls once its ground is gone
+    /// (12.6), and snaps down onto the world only (12.2).
     pub falls: bool,
     /// `projExplosionType`'s index, sent on the explode under UO.
     pub explosion_type: i32,
@@ -280,11 +250,9 @@ pub struct Missile {
     splash: Option<crate::game::temp_entity::TempEntity>,
 }
 
-/// What UO's `fire_grenade` (0x5f7ad) gives a `takeDamage` grenade whose
-/// fuse runs past 500 ms: a box with contents 0x2000 and 1 health that
-/// `G_GrenadeDie` (0x5f683) answers, and `G_GrenadeLeaveOwnerThink`
-/// (0x5f6b7) as its think until it is clear of every body
-/// (coduo-diff.md 21).
+/// What UO's `fire_grenade` (0x5f7ad; coduo-diff.md 21) gives a `takeDamage` grenade whose fuse
+/// runs past 500 ms: a box with 1 health that `G_GrenadeDie` (0x5f683) answers, and
+/// `G_GrenadeLeaveOwnerThink` (0x5f6b7) until it is clear of every body.
 #[derive(Clone, Copy, Debug)]
 pub struct Shootable {
     /// `takedamage`, which `G_GrenadeDie` clears.
@@ -309,12 +277,9 @@ const GRENADE_DIE_MS: i32 = 100;
 
 /// One blast for the radius damage pass to charge.
 pub struct Explosion {
-    /// `parent` (the splash's attacker) and `r.ownerNum` (the direct hit's):
-    /// `None` when the thrower left before it went off, and then
-    /// `G_RadiusDamage` returns before its walk (combat doc 13.7).
-    /// [`Attacker::Unspawned`] for a fuse's blast charged to
-    /// `&g_entities[1023]`, and a UO vehicle shell's fuse blast names the
-    /// vehicle.
+    /// `parent` (the splash's attacker) and `r.ownerNum` (the direct hit's). `None` charges nobody,
+    /// and `G_RadiusDamage` returns before its walk (13.7). A UO vehicle shell's fuse blast names
+    /// the vehicle.
     pub owner: Option<Attacker>,
     pub inflictor: EntId,
     pub weapon: u8,
@@ -333,11 +298,8 @@ pub struct Explosion {
     /// The entity a shell struck, `None` for a fuse's blast. A vehicle
     /// takes the direct hit as a client does, and the splash skips it.
     pub struck: Option<u32>,
-    /// Where the shell struck (`r.currentOrigin` at the contact) and the
-    /// way it flew there (`BG_EvaluateTrajectoryDelta`): the point and
-    /// the direction `G_MissileImpact` hands the struck entity's
-    /// `G_Damage` (game.mp.uo 0x5db67); UO's trigger walk tests the point
-    /// alone (combat doc 14.8).
+    /// The point and the direction `G_MissileImpact` hands the struck entity's `G_Damage`
+    /// (game.mp.uo 0x5db67); UO's trigger walk tests the point alone (14.8).
     pub contact: Vec3,
     pub flight: Vec3,
     /// A shell's `damage`, which the struck entity takes whole on 1.1 and
@@ -355,10 +317,7 @@ pub struct Explosion {
 pub struct MissileFrame {
     pub exploded: Vec<Explosion>,
     pub temp: Vec<crate::game::temp_entity::TempEntity>,
-    /// Missiles whose ridden-out event freed them this frame. `Missiles` has
-    /// no `&mut GameHost` to free them itself, so the caller does it through
-    /// `GameHost::free_entity`, the one place an entity going away is wired
-    /// up to the tables that hang off it (triggers today).
+    /// The caller frees them through `GameHost::free_entity`.
     pub freed: Vec<EntId>,
 }
 
@@ -401,9 +360,8 @@ pub fn throw_velocity(ps: &PlayerState, aim: [f32; 2], def: &WeaponDef) -> (Vec3
         pitch.cos() * yaw.sin(),
         pitch.sin(),
     );
-    // `projectileSpeed` times each axis stored, `projectileSpeedUp` added
-    // to z on the stack (`FireWeapon` 0x6900c). `fire_grenade` truncates;
-    // the launch angles read it unrounded.
+    // `projectileSpeedUp` is added to z on the x87 stack (`FireWeapon` 0x6900c). `fire_grenade`
+    // truncates; the launch angles read it unrounded.
     let speed = def.projectile_speed;
     let z = f64::from(speed) * f64::from(forward.z) + f64::from(def.projectile_speed_up);
     (
@@ -412,10 +370,9 @@ pub fn throw_velocity(ps: &PlayerState, aim: [f32; 2], def: &WeaponDef) -> (Vec3
     )
 }
 
-/// `fire_rocket` normalizes the direction it is handed once more before it
-/// scales it (1.1d 0x54627, 1.5b 0x5559a, UO 0x5fc8c): a launcher's
-/// already normalized one can move a last bit under 1.5b's and UO's
-/// stored `VectorNormalize` (combat doc 13.6). `stored` is 1.5b's and UO's.
+/// `fire_rocket` normalizes its direction once more before it scales it (1.1d 0x54627, 1.5b
+/// 0x5559a, UO 0x5fc8c), which can move a last bit (13.6). `stored` is 1.5b's and UO's
+/// `VectorNormalize`.
 pub(crate) fn rocket_launch_dir(dir: Vec3, stored: bool) -> Vec3 {
     if stored {
         vcod_common::x87::normalize_stored(dir)
@@ -424,10 +381,9 @@ pub(crate) fn rocket_launch_dir(dir: Vec3, stored: bool) -> Vec3 {
     }
 }
 
-/// `BG_EvaluateTrajectoryDelta` for the two types a missile ever carries:
-/// `delta.z - dt * 800` on the x87 stack, rounded once. `kept` is 1.1d's
-/// build (`.so` 0x2c964), whose `ms * 0.001` stays on the stack; 1.5b and
-/// UO store it as a float first (1.5b 0x1c01d, UO alike).
+/// `BG_EvaluateTrajectoryDelta` for the two types a missile carries, rounded once. `kept` is 1.1d's
+/// (0x2c964), whose `ms * 0.001` stays on the x87 stack; 1.5b (0x1c01d) and UO store it as a float
+/// first.
 fn delta_at(traj: &Trajectory, at_ms: i32, kept: bool) -> Vec3 {
     use vcod_common::net::trajectory::{secs_kept, secs_stored};
     match traj.tr_type {
@@ -448,12 +404,9 @@ fn vectoangles(v: Vec3) -> Vec3 {
     Vec3::from(crate::game::builtins::math::vectoangles(v.into()))
 }
 
-/// 1.1d's `G_BounceMissile` damping (0x53828-0x53942) for a grenade, both
-/// bounce bits set: the reflection `v - 2 (v . n) n` with the dot on the
-/// x87 stack, each component stored; then off a surface the stored
-/// reflection plus `n (v . n)` (the tangential part) times 0.75 less
-/// `n (v . n) 0.3`, all on the stack and each component rounded once, or
-/// the stored reflection times 0.125 off a body or in water.
+/// 1.1d's `G_BounceMissile` damping for a grenade (0x53828; 12.4), each component rounded once:
+/// 0.75 of the tangential part and 0.3 of the normal one, or with `soft`, off a body or in water,
+/// 0.125 of the reflection.
 fn bounce_kept(v: Vec3, n: Vec3, soft: bool) -> Vec3 {
     let dot = x87::dot(v, n);
     let (vd, nd) = (v.as_dvec3(), n.as_dvec3());
@@ -530,10 +483,9 @@ impl Missile {
         }
     }
 
-    /// `G_GrenadeLeaveOwnerThink` (0x5f6b7): a point test of the grenade's
-    /// origin against every body (mask 0x2000000, no pass entity); while one
-    /// holds it and the fuse is more than 100 ms off, again 100 ms on, else
-    /// the thrower stops passing and the fuse comes back.
+    /// `G_GrenadeLeaveOwnerThink` (0x5f6b7): while a body holds the grenade's origin and the fuse
+    /// is more than 100 ms off, again 100 ms on; else the thrower stops passing and the fuse comes
+    /// back.
     fn leave_owner(&mut self, sims: &[(usize, &ClientSim)], now_ms: i32) {
         let Some(s) = self.shootable.as_mut() else {
             return;
@@ -554,10 +506,8 @@ impl Missile {
         s.leave_owner = false;
     }
 
-    /// `G_RunMissile`'s move trace under the clipmask every protocol's
-    /// `fire_grenade` and `fire_rocket` store, 0x2802091 (1.1d 0x544a0,
-    /// read at 0x5409a; UO 0x5f7ad, read at 0x5ee7d; combat doc 11.1),
-    /// which meets the 0x2080 kerb brushes too.
+    /// `G_RunMissile`'s move trace under every protocol's clipmask 0x2802091 (1.1d 0x544a0, UO
+    /// 0x5f7ad; 11.1), which meets the 0x2080 kerb brushes too.
     fn trace(&self, world: &CollisionWorld, from: Vec3, to: Vec3) -> vcod_common::collision::Trace {
         let tr = world.missile_trace(from, to);
         // UO's `G_MissileTrace`: start-solid in a sky brush is a clean miss,
@@ -568,10 +518,9 @@ impl Missile {
         tr
     }
 
-    /// `G_RunMissile`'s `trap_LocationalTrace` from `from` to `to`: the
-    /// world, script models and UO's vehicles, and every live body but the
-    /// passed owner's on its posed bones under `bulletPriorityMap` (1.1
-    /// 0x54095, UO `G_MissileTrace` 0x5edc0), bouncing off the struck face.
+    /// `G_RunMissile`'s `trap_LocationalTrace` (1.1 0x54095, UO `G_MissileTrace` 0x5edc0): the
+    /// world, script models and UO's vehicles, and every live body but the passed owner's on its
+    /// posed bones under `bulletPriorityMap`.
     fn full_trace(
         &self,
         world: &CollisionWorld,
@@ -586,11 +535,8 @@ impl Missile {
         } else {
             vcod_common::patch::Arith::Stored
         };
-        // Script models and UO's vehicles: the move trace is locational
-        // under the clipmask 0x2802091 (`fire_grenade`, `fire_rocket`),
-        // which meets a script model's 0x2080 and a vehicle's 0xa00000, and
-        // passes `r.ownerNum`: a shell's own vehicle, or the thrower (while
-        // he passes) and what he drives.
+        // The clipmask meets a script model's 0x2080 and a vehicle's 0xa00000, and passes
+        // `r.ownerNum`: a shell's own vehicle, or the thrower and what he drives.
         let pass = self
             .shell
             .and_then(|s| s.vehicle)
@@ -638,9 +584,8 @@ impl Missile {
             hit.model = None;
             hit.model_body = false;
         }
-        // 1.5's and UO's `G_MissileTrace` (1.5b 0x54a5e, UO 0x5ee1e): any
-        // other start-solid reads as a contact at the start, its normal
-        // back along the move (combat doc 12.3).
+        // 1.5's and UO's `G_MissileTrace` (1.5b 0x54a5e, UO 0x5ee1e): a start-solid is a contact at
+        // the start, its normal back along the move (12.3).
         if self.falls && hit.tr.startsolid {
             hit.tr.fraction = 0.0;
             hit.tr.normal = (from - to).normalize_or_zero();
@@ -648,11 +593,8 @@ impl Missile {
         hit
     }
 
-    /// 12.1's water entry splash, `G_TempEntity` at `r.currentOrigin`
-    /// before the move: `EV_BULLET_HIT_SMALL` (UO's 178) with the water
-    /// face's normal, the flight with its z made non-negative in `scale`,
-    /// surface type 0x14 and the missile's own number; UO's carries the
-    /// weapon too (1.1 0x54115, 1.5b 0x54d8d, UO 0x5f14d).
+    /// The water entry splash (1.1 0x54115, 1.5b 0x54d8d, UO 0x5f14d; 12.1), raised before the
+    /// move: the flight in `scale` has its z made non-negative; UO's carries the weapon too.
     fn splash_at(&self, at: Vec3, normal: Vec3) -> crate::game::temp_entity::TempEntity {
         let mut d = self.traj.delta.normalize_or_zero();
         d.z = d.z.abs();
@@ -688,9 +630,8 @@ impl Missile {
         if let Some(shell) = self.shell.as_mut()
             && let Some(at) = shell.drop_at_ms
         {
-            // `fire_artillery`'s `groundEntityNum` 0x3fe keeps the hanging
-            // shell off `G_RunMissile`'s fall test; `G_DropArtillery` is its
-            // think, due at the spawn plus the delay.
+            // The hanging shell is off `G_RunMissile`'s fall test; `G_DropArtillery` is its think,
+            // due at the spawn plus the delay.
             if now_ms < at {
                 return Stepped::Flew;
             }
@@ -739,10 +680,8 @@ impl Missile {
             self.traj.evaluate_stored(now_ms)
         };
         let travel = to - self.origin;
-        // 12.1: a move shorter than this is not traced at all, which is what
-        // makes a resting missile free. 1.1d's `VectorNormalize` leaves the
-        // length on the stack (0x54034); 1.5b's and UO's store it (1.5b
-        // 0x54c61, `x87::normalize_stored`).
+        // A shorter move is not traced at all, so a resting missile is free (12.1). 1.1d leaves the
+        // length on the x87 stack (0x54034); 1.5b and UO store it.
         let moved = if kept {
             x87::dot(travel, travel).sqrt()
         } else {
@@ -755,13 +694,8 @@ impl Missile {
             self.origin = to;
             return Stepped::Flew;
         };
-        // 12.1's move trace, then 12.2's ground snap into the same trace
-        // struct: 12.3 reads the downward trace and not the move, which is
-        // what makes a rolling grenade bounce off the floor below it every
-        // frame.
-        // 12.1: a fast move out of water traces water too (mask | 0x20);
-        // one that meets water first splashes and is traced again without
-        // it, which is the plain trace.
+        // 12.3 reads the ground snap's trace (12.2), not the move's, so a rolling grenade bounces
+        // every frame. A fast move out of water traces water too (12.1).
         let wet = self.traj.delta.z.abs() > WATER_ENTRY_SPEED
             && world.point_contents(self.origin) & CONTENTS_WATER == 0;
         let MissileHit {
@@ -793,10 +727,8 @@ impl Missile {
         }
         // A shell carries no bounce bits (`fire_rocket` sets only 0x10000).
         if self.shell.is_none() && (tr.fraction >= 1.0 || tr.normal.z > GROUND_NORMAL_Z) {
-            // The snap is a `trap_LocationalTrace` under `bulletPriorityMap`
-            // too (0x54285, the call at 0x542a4): on 1.1 a grenade on a
-            // player's bones snaps to them; 1.5 and UO snap only onto the
-            // world (1.5b 0x54ffe, UO 0x5f44d, 12.2).
+            // On 1.1 a grenade on a player's bones snaps to them (0x542a4); 1.5 and UO snap onto
+            // the world only (1.5b 0x54ffe, UO 0x5f44d; 12.2).
             let below = self.origin - Vec3::Z * GROUND_SNAP;
             let down = self.full_trace(world, sims, models, bones, self.origin, below);
             let onto = !self.falls
@@ -834,9 +766,8 @@ impl Missile {
         if !self.uo && tr.surface_flags & SURF_NOIMPACT != 0 {
             return Stepped::Freed;
         }
-        // The material goes in the event parm and nowhere else: 13.1 step 5
-        // leaves `s.surfType` to the explode, and the client keys the bounce
-        // alias off `surfType` (`cod11-sound-system.md` section 7a).
+        // The material goes in the event parm only: the client keys the bounce alias off
+        // `surfType`, which is the explode's (13.1 step 5; sound doc 7a).
         let material = sound_material(tr.surface_flags);
         if self.shell.is_some() {
             return Stepped::Struck(Contact {
@@ -858,15 +789,12 @@ impl Missile {
             .map(|slot| slot as u32)
             .or(model)
             .unwrap_or_else(|| world.entity_num(&tr));
-        // The bounce keeps the soft scale in water and off a body
-        // (`tr.contents & 0x2000000`): a player, or a script model a UO
-        // script gave those contents (12.4).
+        // Off a player, or a script model a UO script gave `CONTENTS_BODY` (12.4).
         let silent = in_water || player.is_some();
         let soft = silent || model_body;
         if self.uo {
-            // UO's `G_MissileImpact` bounces off a player or a vehicle that
-            // takes damage with no event (0x5d841): `tr.entityNum` decides,
-            // whether the hull's model or its clip in the world named it.
+            // UO's `G_MissileImpact` bounces off a player or a vehicle that takes damage with no
+            // event (0x5d841).
             let quiet = player.is_some()
                 || (model.is_some() && model_takes_damage)
                 || models.iter().any(|m| m.id.0 == ground && m.takes_damage);
@@ -898,12 +826,8 @@ impl Missile {
         silent: bool,
         draws: &mut Draws,
     ) -> bool {
-        // The impact time is interpolated in whole milliseconds, and the
-        // fraction is whichever trace 12.3 read: the downward one on a
-        // ground snap, where it is a fraction of 1.5 units and not of the
-        // frame. That is retail's arithmetic, and the capture's bounce
-        // deltas only come out on it. All three builds keep the product on
-        // the x87 stack and truncate it (1.1d 0x537f4, 1.5b 0x53de6).
+        // The fraction is the snap's on a ground contact, retail's own arithmetic. The product is
+        // kept on the x87 stack and truncated (1.1d 0x537f4, 1.5b 0x53de6).
         let kept = self.kept();
         let at = prev_ms + (f64::from(now_ms - prev_ms) * f64::from(tr.fraction)) as i32;
         let v = delta_at(&self.traj, at, kept);
@@ -964,14 +888,9 @@ impl Missile {
         !silent && change > BOUNCE_EVENT_SPEED
     }
 
-    /// `G_MissileLandAngles` (1.1d 0x535d0, 1.5b 0x53ad0, UO 0x5d444; 12.7):
-    /// the angles a contact leaves, off the tumble at the impact time. Yaw
-    /// and roll come back as the tumble had them, unwrapped. On a wall the
-    /// pitch rate takes a whole-degree step; on a floor it is scaled (and
-    /// reversed when the pitch lies within 80 of the surface's) and the
-    /// pitch laid flat within 45, eased a quarter of the way within 80.
-    /// `rest` is `G_BounceMissile`'s call before `G_SetAngle`: no draw, and
-    /// the pitch always laid flat.
+    /// `G_MissileLandAngles` (1.1d 0x535d0, 1.5b 0x53ad0, UO 0x5d444; 12.7): the angles a contact
+    /// leaves, yaw and roll unwrapped. `rest` is `G_BounceMissile`'s call before `G_SetAngle`: no
+    /// draw, and the pitch laid flat.
     fn land_angles(
         &mut self,
         prev_ms: i32,
@@ -1025,10 +944,9 @@ impl Missile {
         !self.falls && !self.uo
     }
 
-    /// The downward trace `G_ExplodeMissile` and `G_ExplodeSmokeGrenade`
-    /// both take from `org`: it sets the surface type (water's inside water)
-    /// and hands back the normal the event packs, zero off nothing, and
-    /// whether `org` is in water.
+    /// The downward trace both explodes take from `org`: sets the surface type (water's inside
+    /// water) and returns the normal the event packs, zero off nothing, and whether `org` is in
+    /// water.
     fn floor_below(&mut self, world: Option<&CollisionWorld>, org: Vec3) -> (Vec3, bool) {
         self.surf_type = 0;
         let Some(world) = world else {
@@ -1062,12 +980,8 @@ impl Missile {
             base: org,
             delta: Vec3::ZERO,
         };
-        // 13.2 writes the surface unconditionally, so a blast in mid-air
-        // takes 0 rather than whatever the last bounce left. A trace that
-        // hits nothing reports a zero normal, which is the `eventParm` 0
-        // retail packs for exactly that case.
-        // `trap_Trace` on a zero box: no static models, so a frag resting
-        // on a crate's mesh packs a zero normal, as retail's does.
+        // The surface is written even off nothing (13.2). `trap_Trace` on a zero box meets no
+        // static models: a frag on a crate's mesh packs a zero normal.
         let (normal, wet) = self.floor_below(world, org);
         if let Some(world) = world
             && self.uo
@@ -1103,13 +1017,8 @@ impl Missile {
             }
             _ => org,
         };
-        // The splash is charged to `parent` (UO 0x5e2fc): a shell hung
-        // after its caller left has `&g_entities[1023]` there, which walks,
-        // and a vehicle's shell the vehicle itself, never its driver: only a
-        // turret's `parent` is swapped for its gunner (13.7). A freed
-        // vehicle swept `parent` to NULL with the owner. Its means of death
-        // is the spawn's `splashMethodOfDeath` (`+0x25c`: `fire_rocket` 6,
-        // `fire_artillery` 14).
+        // `parent` is the vehicle for its shell, never its driver (UO 0x5e2fc; 13.7). The means of
+        // death is the spawn's `splashMethodOfDeath`.
         let owner = match (self.owner, self.shell.and_then(|s| s.vehicle)) {
             (None, _) if self.parent_unspawned => Some(Attacker::Unspawned),
             (Some(_), Some(vehicle)) => Some(Attacker::Entity(vehicle)),
@@ -1150,11 +1059,8 @@ impl Missile {
         self.free_at_ms = Some(now_ms + SMOKE_LIFE_MS);
     }
 
-    /// `G_MissileImpact`'s explode arm (0x5db67) for a shell: the origin
-    /// snapped toward its base, `eType` 0, 185 with the struck face's normal
-    /// (186 off a player), and the blast 4 off the face. 1.1's (0x53ab4,
-    /// combat doc 13.1) raises 179 (180 off a player) and blasts at the
-    /// contact itself.
+    /// `G_MissileImpact`'s explode arm for a shell (0x5db67; 1.1 0x53ab4, 13.1): the origin snapped
+    /// toward its base, and UO's blast 4 off the face where 1.1 blasts at the contact itself.
     fn impact(&mut self, world: Option<&CollisionWorld>, c: Contact, now_ms: i32) -> Explosion {
         // `BG_EvaluateTrajectoryDelta` at the contact, ahead of the stop
         // (UO 0x5de33, 1.5b 0x54364), a zero one turned straight up.
@@ -1222,19 +1128,15 @@ impl Missile {
         }
     }
 
-    /// The entity state one client is sent. `index` is left at 0: retail's
-    /// `fire_grenade` writes no model index and every `!missile` line in the
-    /// capture reads `index=0`, the client drawing the projectile off
-    /// `s.weapon` instead. The owner rides `r.ownerNum` and `parent`, which
-    /// are server-side, so no client-facing field carries it.
+    /// The entity state one client is sent. Retail's `fire_grenade` writes no `index`: the client
+    /// draws the projectile off `s.weapon`.
     fn to_entity(&self, p: &Cod1Wire) -> EntityState {
         let mut e = EntityState::null(p);
         e.number = self.id.0;
         let mut set = |f: EsField, v: i32| e.set(p, f, v);
         let exploded = self.exploded_ms.is_some();
-        // A popped smoke grenade stays a missile; an impact sets no explode
-        // flag, the fuse does, a shell's or a rocket's too (UO 0x5e435,
-        // 1.5b 0x547dc; combat doc 13.7).
+        // A popped smoke grenade stays a missile. The fuse sets the explode flag, an impact does
+        // not (UO 0x5e435, 1.5b 0x547dc; 13.7).
         let general = exploded && self.free_at_ms.is_none();
         set(
             EsField::EType,
@@ -1269,10 +1171,8 @@ struct MissileHit {
     model_body: bool,
 }
 
-/// `SnapVectorTowards` on one axis: `floor` when `to` is not above, else
-/// `ceil` (1.1 0x692d8 under the x87 round-down and round-up modes, 1.5b
-/// 0x6dd91 and UO 0x7a745 through `floor` and `ceil`). Not Q3's truncate
-/// and add one, which lands a unit off on a negative axis (combat doc 13.1).
+/// `SnapVectorTowards` on one axis (1.1 0x692d8, 1.5b 0x6dd91, UO 0x7a745; 13.1). Not Q3's truncate
+/// and add one, which lands a unit off on a negative axis.
 fn snap_towards(v: f32, to: f32) -> f32 {
     if to <= v { v.floor() } else { v.ceil() }
 }
@@ -1310,12 +1210,9 @@ impl Missiles {
         }
     }
 
-    /// `G_FreeEntity`'s owner sweep for a client that left (1.1d
-    /// 0x66add..0x66af7, 1.5b and UO `G_FreeEntityRefs`; combat doc 13.7):
-    /// `parent` NULL and `r.ownerNum` 0x3ff on whatever he threw or fired,
-    /// so its traces stop passing his slot and its blast charges nobody. A
-    /// UO vehicle's shell is owned by the vehicle, not the driver, and keeps
-    /// him.
+    /// `G_FreeEntity`'s owner sweep for a client that left (1.1d 0x66add; 13.7): his missiles'
+    /// traces stop passing his slot and their blast charges nobody. A UO vehicle's shell is owned
+    /// by the vehicle and keeps him.
     pub fn free_owner_refs(&mut self, slot: usize) {
         for m in &mut self.live {
             if m.owner == Some(slot) && m.shell.is_none_or(|s| s.vehicle.is_none()) {
@@ -1324,10 +1221,8 @@ impl Missiles {
         }
     }
 
-    /// The same sweep for a freed UO vehicle: its shells' `r.ownerNum` (the
-    /// vehicle) goes to 0x3ff and `parent` to NULL, so they charge nobody.
-    /// The driver they keep in `+0x330` is read only through a live owner
-    /// (`G_MissileImpact`, game.mp.uo 0x5dc8e..0x5dd33; combat doc 13.7).
+    /// The same sweep for a freed UO vehicle: its shells charge nobody. The driver they keep in
+    /// `+0x330` is read only through a live owner (`G_MissileImpact`, 0x5dc8e; 13.7).
     pub fn free_vehicle_refs(&mut self, vehicle: EntId) {
         for m in &mut self.live {
             if m.shell.is_some_and(|s| s.vehicle == Some(vehicle)) {
@@ -1336,12 +1231,9 @@ impl Missiles {
         }
     }
 
-    /// `G_RunMissile` ends in `G_RunThink` (1.1d 0x54050, 0x54398, UO's
-    /// alike), and a missile's fuse is its think: a `G_FreeEntity` think set
-    /// on its entity (a script `delete`, the 1.1 drop ring's eviction)
-    /// replaces the fuse, and the missile flies on until `at_ms`, then goes
-    /// unexploded (combat doc 13.8). A popped smoke grenade's own free is
-    /// such a think too; one that exploded rides out its event.
+    /// A missile's fuse is its think, so a `G_FreeEntity` think set on it (a script `delete`, the
+    /// 1.1 drop ring's eviction) replaces the fuse: it flies on until `at_ms`, then goes unexploded
+    /// (13.8). One that exploded rides out its event.
     pub fn schedule_free(&mut self, id: EntId, at_ms: i32) {
         if let Some(m) = self
             .live
@@ -1357,10 +1249,8 @@ impl Missiles {
         self.live.iter().find(|m| m.id == id).map(|m| m.owner)
     }
 
-    /// A throw's `trDelta`: `velocity` truncated per axis, plus the
-    /// thrower's `carried` velocity along it. 1.1d's `FireWeapon`
-    /// (0x6900c-0x6909c) normalizes `velocity` in place and keeps the dot
-    /// and each product on the x87 stack; 1.5b's and UO's
+    /// A throw's `trDelta`: `velocity` truncated per axis, plus `carried` along it. 1.1d's
+    /// `FireWeapon` (0x6900c) keeps the dot and each product on the x87 stack; 1.5b's and UO's
     /// `weapon_grenadelauncher_fire` (UO 0x7b2c4) store the dot.
     fn carry(&self, velocity: Vec3, carried: Vec3) -> Vec3 {
         let delta = velocity.trunc();
@@ -1378,16 +1268,9 @@ impl Missiles {
         (delta.as_dvec3() + n.as_dvec3() * dot).as_vec3()
     }
 
-    /// `fire_grenade` (11): the entity, the two trajectories and the fuse.
-    /// `velocity` is the caller's, unrounded: `trDelta` takes it truncated
-    /// and the launch angles take it as it is (11.2). `carried` is the
-    /// thrower's own velocity, whose part along the throw `FireWeapon`
-    /// adds to `trDelta` once the spawn returns (11.3); zero for a drop.
-    /// `now_ms` is the `level.time` the throw ran at, which is the frame
-    /// *before* the one the missile first moves on: retail executes a
-    /// usercmd in `SV_ClientThink`, between frames, so the first
-    /// `G_RunMissile` after a throw is a full frame of flight (the capture's
-    /// first `!missile` line is already past its first bounce).
+    /// `fire_grenade` (11). `velocity` is unrounded: `trDelta` takes it truncated, the launch
+    /// angles as it is. `carried` is the thrower's own, zero for a drop. `now_ms` is the frame
+    /// before the first move, since a cmd runs between frames.
     pub fn fire_grenade(
         &mut self,
         ents: &mut ObjectTable,
@@ -1446,12 +1329,9 @@ impl Missiles {
         Ok(id)
     }
 
-    /// Where a grenade [`Self::fire_grenade`] would throw from `origin` at
-    /// `velocity` (the thrower moving at `carried`) stands after each frame
-    /// of its flight up to `fuse_ms`, flown by [`Missile::step`] against
-    /// the world and `models`: no bodies, no launch tumble. Cut short where
-    /// its move ends on the sky. A bot's lob probe reads the burst off it
-    /// (`Server::lob_probe`).
+    /// Where a throw from `origin` would stand after each frame up to `fuse_ms`, flown by
+    /// [`Missile::step`] with no bodies and no launch tumble. Cut short where its move ends on the
+    /// sky.
     pub fn predict_flight(
         &self,
         world: &CollisionWorld,
@@ -1491,11 +1371,9 @@ impl Missiles {
         at
     }
 
-    /// Sets what UO's `fire_grenade` (0x5f7ad) reads off the weapon file
-    /// for a missile just armed: `projExplosionType`'s index (type 1 arms
-    /// `G_ExplodeSmokeGrenade`) and, for a `takeDamage` grenade whose fuse
-    /// runs past 500 ms, the shootable box, its `eFlags` 0x10 and the
-    /// leave-owner think 500 ms on. Returns whether it is shootable.
+    /// What UO's `fire_grenade` (0x5f7ad) reads off the weapon file for a missile just armed:
+    /// `projExplosionType`'s index and, for a `takeDamage` grenade whose fuse runs past 500 ms, the
+    /// shootable box. Returns whether it is shootable.
     pub fn set_uo_kind(&mut self, id: EntId, kind: i32, take_damage: bool, now_ms: i32) -> bool {
         let Some(m) = self.live.iter_mut().find(|m| m.id == id) else {
             return false;
@@ -1570,11 +1448,9 @@ impl Missiles {
             .map(|m| m.origin)
     }
 
-    /// `fire_artillery` (0x5ff4a): a shell hanging 1000 above `at`, sent to
-    /// nobody, dropped `delay_ms` on at `shell.speed` straight down. `at` is
-    /// already the barrage's 1000 up from the strike point. `owner` is the
-    /// barrage's: `None` when its caller left, and the shell then charges
-    /// nobody on contact (combat doc 13.7).
+    /// `fire_artillery` (0x5ff4a): a shell hanging 1000 above `at`, sent to nobody, dropped
+    /// `delay_ms` on. `at` is already the barrage's 1000 up from the strike point. `owner` is
+    /// `None` when its caller left (13.7).
     pub fn fire_artillery(
         &mut self,
         ents: &mut ObjectTable,
@@ -1622,15 +1498,9 @@ impl Missiles {
         Ok(id)
     }
 
-    /// `fire_rocket` (UO 0x5fc74): a `rocket` from `start` along `dir` at
-    /// the weapon's `projectileSpeed`, the speed truncated per axis, on
-    /// `trType` 2 a frame behind, exploding on contact with
-    /// `projExplosionType` or 15 s on. With `arc`, as `Weapon_Artillery_Fire`
-    /// (0x7b594) calls it for a UO vehicle's main gun, it is rewritten to
-    /// `trType` 5 (z falls 400 t²); `owner` is the driver, credited through
-    /// the vehicle (docs/research/coduo-vehicles.md 13). A player's
-    /// launcher (`Weapon_RocketLauncher_Fire`, 0x7b3da) keeps the line.
-    /// 1.1's (0x54614, combat doc 13.6) flies straight for 30 s.
+    /// `fire_rocket` (UO 0x5fc74, 1.1 0x54614; 13.6): the speed truncated per axis, `trTime` a
+    /// frame behind. `arc` is a vehicle's main gun (`Weapon_Artillery_Fire` 0x7b594;
+    /// coduo-vehicles.md 13); `owner` is then the driver.
     pub fn fire_rocket(
         &mut self,
         ents: &mut ObjectTable,
@@ -1747,9 +1617,8 @@ impl Missiles {
         let i = self.live.iter().position(|m| m.id == id)?;
         let m = &mut self.live[i];
         if let Some(free_at) = m.free_at_ms {
-            // A popped smoke grenade, or one whose fuse a free replaced
-            // ([`Missiles::schedule_free`]), flies on; `G_FreeEntity` is its
-            // think.
+            // A popped smoke grenade, or one whose fuse a free replaced, flies on; `G_FreeEntity`
+            // is its think.
             let stepped = m.step(world, sims, models, bones, &mut self.draws, now_ms);
             self.splashes.extend(m.splash.take());
             if let Stepped::Struck(c) = stepped {
@@ -1797,7 +1666,7 @@ impl Missiles {
         Some(Turn::Flew)
     }
 
-    /// `G_MissileImpact` on a vehicle (game.mp.uo 0x6db67): the explode
+    /// `G_MissileImpact` on a vehicle (game.mp.uo 0x5db67): the explode
     /// carries UO's `eFlags` 0x100000, which turns the client to the
     /// impact row's `vehicle` column (coduo-diff.md 19).
     pub fn struck_vehicle(&mut self, id: EntId) {
@@ -1832,12 +1701,9 @@ impl Missiles {
         self.live.iter().find(|m| m.id == id).map(|m| m.weapon)
     }
 
-    /// A script `origin` write on a live missile: `Scr_SetOrigin`'s
-    /// `G_SetOrigin` (1.1d 0x5c61c, UO 0x6e801) puts `trType` 0 at the
-    /// point with no delta and moves `r.currentOrigin`. 1.5's and UO's
-    /// `G_RunMissile` then drops it from there when nothing is under it,
-    /// so a write every frame holds it (combat doc 13.7). `false` when `id`
-    /// is no live missile.
+    /// A script `origin` write on a live missile (`G_SetOrigin`, 1.1d 0x5c61c, UO 0x6e801): it
+    /// stops at the point. 1.5 and UO drop it from there when nothing is under it (13.7). False
+    /// when `id` is no live missile.
     pub fn set_origin(&mut self, id: EntId, origin: Vec3) -> bool {
         let Some(m) = self.live.iter_mut().find(|m| m.id == id) else {
             return false;
@@ -1903,10 +1769,9 @@ impl Missiles {
         self.draws.rng = rand.share();
     }
 
-    /// Test-facing: the draws the next throws and bounces take, in order,
-    /// before the stream takes over. A tumble draw is the rate
-    /// itself, a floor contact's the factor its pitch rate is scaled by, a
-    /// wall's the whole degrees added to it ([`Missile::land_angles`]).
+    /// Test-facing: the draws the next throws and bounces take. A tumble draw is the rate itself, a
+    /// floor contact's the factor its pitch rate is scaled by, a wall's the whole degrees added to
+    /// it ([`Missile::land_angles`]).
     pub fn pin_draws(&mut self, draws: impl IntoIterator<Item = f64>) {
         self.draws.pinned = draws.into_iter().collect();
     }
@@ -1919,10 +1784,8 @@ impl Missiles {
     }
 }
 
-/// Retail's `rand()` for the bounces (12.7): a CoD1 level's is the host's
-/// stream, the engine's glibc `rand()` ([`Missiles::share_rand`]), or a
-/// gate's pins. The pins cover the launch tumble too, which draws
-/// `holdrand`.
+/// Retail's `rand()` for the bounces (12.7): the host's stream ([`Missiles::share_rand`]) or a
+/// gate's pins, which cover the launch tumble too.
 pub struct Draws {
     rng: crate::engine::core::LibcRand,
     pinned: std::collections::VecDeque<f64>,
@@ -2026,16 +1889,8 @@ mod tests {
         .unwrap()
     }
 
-    /// A grenade thrown across a floor bounces, loses speed and settles a
-    /// ground snap above the surface: retail's rest is `endpos.z + 1.5`
-    /// (section 12.2), and `endpos` sits `SURFACE_CLIP_EPSILON` off the
-    /// plane.
-    ///
-    /// The bounce also carries the surface it struck as its event parm and
-    /// leaves `s.surfType` alone: the client formats
-    /// `grenade_bounce_<surfType>` and `iw_sound.csv` has only the `_default`
-    /// row, so a bounce that writes the material into `surfType` is silent
-    /// (section 13.1 step 5, `cod11-sound-system.md` section 7a).
+    /// Retail's rest is `endpos.z + 1.5` (12.2). `iw_sound.csv` has only the `_default` row, so a
+    /// material in `surfType` would be silent (13.1 step 5, sound doc 7a).
     #[test]
     fn a_grenade_bounces_and_comes_to_rest_on_a_floor() {
         // A grass floor: the material rides surface-flag bits 20..24.
@@ -2087,8 +1942,6 @@ mod tests {
         assert_eq!(m.apos.tr_type, TR_STATIONARY, "the tumble stopped too");
     }
 
-    /// A script reads a grenade's `origin` where the missile pass left it:
-    /// at the muzzle on the frame it is thrown, along its flight after.
     #[test]
     fn a_grenades_script_origin_follows_its_flight() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -2110,10 +1963,6 @@ mod tests {
         assert_eq!(read(&mut host, &mut vm), Value::Vector(flown.to_array()));
     }
 
-    /// The launch tumble is drawn, not fixed: `flrand` runs off the pool's
-    /// own seeded state, so two throws leave with different pitch and roll
-    /// rates (11.2). An unseeded state would hand every grenade the same
-    /// pair.
     #[test]
     fn two_throws_draw_different_tumbles() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -2130,8 +1979,6 @@ mod tests {
         }
     }
 
-    /// The fuse is absolute: armed at `t` with `f` left, it explodes on the
-    /// first frame at or past `t + f` and not before.
     #[test]
     fn the_fuse_is_absolute() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -2148,9 +1995,7 @@ mod tests {
         );
     }
 
-    /// `G_FreeEntity`'s owner sweep (13.7): a thrower who leaves is passed
-    /// by nothing his grenade traces and charged with nothing it does; a
-    /// UO vehicle's shell is the vehicle's and keeps its driver.
+    /// 13.7.
     #[test]
     fn a_leaver_s_grenade_loses_its_owner_and_a_vehicle_s_shell_does_not() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -2181,9 +2026,7 @@ mod tests {
         assert_eq!(frame.exploded[0].owner, None);
     }
 
-    /// The vehicle is the shell's `r.ownerNum`: freeing it sweeps that to
-    /// 0x3ff, and `G_MissileImpact` reads the driver only through a live
-    /// owner (UO 0x5dc8e), so the shell charges nobody (13.7).
+    /// `G_MissileImpact` reads the driver only through a live owner (UO 0x5dc8e; 13.7).
     #[test]
     fn a_shell_whose_vehicle_was_freed_charges_no_one() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -2206,10 +2049,7 @@ mod tests {
         assert_eq!(ms.missiles()[0].owner, None);
     }
 
-    /// `G_MissileImpact`'s flight is `BG_EvaluateTrajectoryDelta` (combat doc
-    /// 12.5): 5 ms of fall from rest is -4 with 1.1d's `dt` on the stack and
-    /// a bit more with UO's stored, where the float product `800 * 5 *
-    /// 0.001` reads -4 on both. A flight of zero turns straight up.
+    /// 12.5: `800 * 5 * 0.001` as a float reads -4 on both builds.
     #[test]
     fn a_shells_impact_flight_is_the_trajectory_delta() {
         let contact = Contact {
@@ -2241,11 +2081,8 @@ mod tests {
         assert_eq!(flight(true, still), Vec3::Z);
     }
 
-    /// Section 13 and the capture: the explode flips `eType` to 0, adds 178
-    /// on the missile's own ring and leaves the entity on the wire for
-    /// another 300 ms. Fixture: entity 176 reads `eType=0 eFlags=256 ...
-    /// events=177,177,178,0` from serverTime 225150 to 225450 and is gone at
-    /// 225500.
+    /// 13; entity 176 of the capture reads `events=177,177,178,0` for 300 ms and is gone on the
+    /// next snapshot.
     #[test]
     fn the_explode_rides_the_missiles_own_entity_and_is_freed_three_hundred_ms_later() {
         let p = &PROTOCOL_V1;
@@ -2278,9 +2115,7 @@ mod tests {
         assert_eq!(next.0, id.0);
     }
 
-    /// A bounce raises 177 only when the contact changed the velocity by
-    /// more than 100 units/s (12.4's return value). A grenade rolling on a
-    /// floor bounces every frame off the ground snap and is silent.
+    /// 12.4's return value.
     #[test]
     fn a_soft_contact_raises_no_bounce_event() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2316,11 +2151,7 @@ mod tests {
         );
     }
 
-    /// A grenade that reaches a live player bounces off it rather than
-    /// detonating: the stock frag's weapon-file `damage` is 0, and 13.1's
-    /// arm for "the thing it hit takes damage but the missile does none" is
-    /// `G_BounceMissile` and a return with no event at all. The damping is
-    /// 12.4's soft one, an eighth of the incoming speed.
+    /// The stock frag's `damage` is 0, so 13.1's arm is a soft bounce with no event (12.4).
     #[test]
     fn a_live_player_bounces_a_grenade_softly_and_silently() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2368,14 +2199,7 @@ mod tests {
         );
     }
 
-    /// The throw's origin and velocity, against the retail capture's own
-    /// numbers: standing at (1200, 1760, 144.125) with a 60-unit view height
-    /// and yaw 90, the fixture's grenade leaves `pos.trBase`
-    /// (1200, 1760, 204) with `trDelta` (0, 960, 120): the eye truncated
-    /// toward zero, `forward * projectileSpeed` and `projectileSpeedUp` on z
-    /// (section 11.3). Reconstructed from the first `!missile` line's bounce:
-    /// `trDelta` (0, -288, 75.6) is `-0.3 * 960` and `0.75 * (120 - 800 *
-    /// 0.024)`.
+    /// 11.3: the capture's grenade leaves (1200, 1760, 204) at (0, 960, 120).
     #[test]
     fn the_throw_leaves_the_eye_at_the_weapon_files_speed() {
         let ps = PlayerState::spawn(Vec3::new(1200.0, 1760.0, 144.125), 90.0);
@@ -2390,10 +2214,7 @@ mod tests {
         );
     }
 
-    /// A `setPlayerAngles` pitch of 30 up reaches the throw exact only on
-    /// the first cmd after it; every later cmd's pmove has put the view on
-    /// the short grid (-5461 shorts, 29.998169), and the frag leaves at
-    /// `trDelta.z` 599, not 600. Retail UO does the same (combat doc 12.5).
+    /// 12.5: a later cmd's pmove has put the view on the short grid, 29.998169.
     #[test]
     fn a_held_pitch_of_30_throws_600_on_the_first_cmd_and_599_after() {
         let ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 45.0);
@@ -2408,9 +2229,7 @@ mod tests {
         assert_eq!(delta([quantized, 45.0]), Vec3::new(587.0, 587.0, 599.0));
     }
 
-    /// The thrower's own motion along the throw is added after the truncation
-    /// (11.3), so a runner's grenade goes further than a stander's; the
-    /// direction it is measured along is the unrounded throw's.
+    /// 11.3.
     #[test]
     fn the_throwers_speed_along_the_throw_is_added() {
         let velocity = Vec3::new(117.8, 117.8, 1065.4);
@@ -2425,10 +2244,7 @@ mod tests {
         );
     }
 
-    /// 1.5's and UO's fall test: a frag resting on a player who has left
-    /// takes `TR_GRAVITY` from where it lies on its next run, its ground
-    /// still his number, and falls from the run after; on the world it
-    /// stays, and 1.1 has no test at all (combat doc 12.6).
+    /// 12.6.
     #[test]
     fn a_frag_left_hanging_falls_on_15_and_uo_only() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2462,10 +2278,7 @@ mod tests {
         }
     }
 
-    /// A frag that lands on a script model's top: 1.1's ground snap lifts
-    /// it 1.5 onto the model, as it does onto a player's bones; 1.5's and
-    /// UO's snap only onto the world, so it stays where it struck (combat
-    /// doc 12.2).
+    /// 12.2.
     #[test]
     fn the_15_ground_snap_takes_the_world_only() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2520,9 +2333,7 @@ mod tests {
         }
     }
 
-    /// A predicted flight lands on a script model as the thrown frag does:
-    /// a `bas` bunker's roof stops the lob probe's frag, which flew on
-    /// through it to the ground.
+    /// A `bas` bunker's roof.
     #[test]
     fn a_predicted_flight_lands_on_a_script_model() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2563,9 +2374,7 @@ mod tests {
         assert!(rest(&[]) < 10.0);
     }
 
-    /// A script model whose contents carry `CONTENTS_BODY` (a UO script's
-    /// `setContents`) bounces a frag off its top at UO's soft tenth, as a
-    /// player does, and a plain one at the surface's 0.4 (combat doc 12.4).
+    /// 12.4.
     #[test]
     fn a_body_contents_model_bounces_a_uo_frag_softly() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2620,9 +2429,7 @@ mod tests {
         }
     }
 
-    /// UO's bounce off a floor keeps 0.4 of the whole reflected velocity,
-    /// tangential and normal alike (game.mp.uo 0x5d6e5), where 1.1's keeps
-    /// 0.75 along the floor and 0.3 off it.
+    /// game.mp.uo 0x5d6e5.
     #[test]
     fn a_uo_bounce_keeps_four_tenths_of_the_reflection() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2650,8 +2457,7 @@ mod tests {
         assert!(d.z > 0.0 && d.z < 0.4 * 450.0, "off the floor: {d}");
     }
 
-    /// 1.5's bounce off a floor keeps half the whole reflected velocity
-    /// (1.5b 0x53d71), tangential and normal alike.
+    /// 1.5b 0x53d71.
     #[test]
     fn a_15_bounce_keeps_half_the_reflection() {
         let world = vcod_common::collision::test_world(&[]);
@@ -2697,9 +2503,7 @@ mod tests {
         )
     }
 
-    /// 12.3: a 1.1 or 1.5 missile whose move ends on the sky is freed on
-    /// that turn with no event and no explode, as retail 1.1d's rocket in
-    /// `client-probes/probe_skyshot` leaves the wire.
+    /// 12.3; retail 1.1d's rocket in `client-probes/probe_skyshot`.
     #[test]
     fn a_missile_at_the_sky_is_freed_silently() {
         let world = sky_world();
@@ -2735,11 +2539,8 @@ mod tests {
         }
     }
 
-    /// 12.3 on UO: a sky contact is pushed 2 units into the sky, neither
-    /// frees nor strikes, and the trace that then starts inside the sky
-    /// brush reads clear, so the missile flies on above it (retail UO's
-    /// bazooka round in `client-probes/probe_skyshot`, 2 above the face on
-    /// the contact frame) and back down through it.
+    /// 12.3; retail UO's bazooka round in `client-probes/probe_skyshot`: the trace that starts
+    /// inside the sky brush reads clear.
     #[test]
     fn a_uo_missile_flies_through_the_sky() {
         let world = sky_world();
@@ -2780,9 +2581,6 @@ mod tests {
         assert!(zs.last().unwrap() < &10.0, "back down on the floor: {zs:?}");
     }
 
-    /// A UO smoke grenade pops on its fuse with type 1, stays a missile
-    /// (`eType` 4, no explode flag), raises no blast and is freed
-    /// [`SMOKE_LIFE_MS`] after the pop.
     #[test]
     fn a_uo_smoke_grenade_pops_and_is_freed_fifteen_seconds_on() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -2812,9 +2610,7 @@ mod tests {
         );
     }
 
-    /// UO's explode under water moves to the surface the water-only trace
-    /// from 500 above finds (`G_ExplodeMissile` 0x5e2b5), and blasts from
-    /// there; 1.1's stays where the fuse found it. Both send type 20.
+    /// `G_ExplodeMissile` 0x5e2b5 traces water only, from 500 above.
     #[test]
     fn a_uo_explode_in_water_comes_up_to_the_surface() {
         use vcod_common::collision::{CONTENTS_SOLID, synthetic_world};
@@ -2876,11 +2672,7 @@ mod tests {
         )
     }
 
-    /// 12.1: a missile whose `trDelta` z passes 30 and that starts out of
-    /// water raises `EV_BULLET_HIT_SMALL` on the move that enters it, at the
-    /// origin before that move, then flies on as if the water were not
-    /// there; one thrown slower does not, and neither does the next move,
-    /// which starts in the water.
+    /// 12.1: a `trDelta` z past 30 splashes.
     #[test]
     fn a_missile_entering_water_fast_splashes() {
         let world = pool();
@@ -2926,8 +2718,7 @@ mod tests {
         }
     }
 
-    /// UO's splash carries the weapon, and frees a smoke grenade on the
-    /// spot (game.mp.uo 0x5f1f3).
+    /// game.mp.uo 0x5f1f3.
     #[test]
     fn a_uo_smoke_grenade_is_freed_on_its_splash() {
         let world = pool();
@@ -2960,8 +2751,7 @@ mod tests {
         assert!(!ms.contains(id));
     }
 
-    /// `SnapVectorTowards` floors or ceils toward the base; a negative axis
-    /// snaps toward the base by less than a unit (combat doc 13.1).
+    /// 13.1.
     #[test]
     fn snap_towards_floors_and_ceils() {
         assert_eq!(snap_towards(-191.875, 212.0), -191.0);
@@ -2971,9 +2761,7 @@ mod tests {
         assert_eq!(snap_towards(-4.0, 20.0), -4.0);
     }
 
-    /// 1.5's and UO's `G_MissileTrace` reads a start-solid trace as a
-    /// contact at the start whose normal points back along the move; 1.1's
-    /// `G_RunMissile` zeroes only the fraction (combat doc 12.3).
+    /// 12.3.
     #[test]
     fn a_start_solid_move_is_a_contact() {
         use vcod_common::collision::{CONTENTS_SOLID, synthetic_world};
@@ -3000,9 +2788,7 @@ mod tests {
         }
     }
 
-    /// Every protocol's move trace runs under `fire_grenade`'s clipmask
-    /// 0x2802091, so a 1.1 missile stops on a 0x2080 kerb brush as a UO
-    /// one does (combat doc 11.1).
+    /// 11.1.
     #[test]
     fn a_kerb_brush_stops_a_missile_on_every_protocol() {
         use vcod_common::collision::synthetic_world;
@@ -3034,11 +2820,6 @@ mod tests {
         sim
     }
 
-    /// A satchel (`takeDamage`, a fuse past 500 ms) is shootable: its
-    /// thrower's traces pass it until `G_GrenadeLeaveOwnerThink`, from
-    /// 500 ms on and every 100 ms after, finds no body over it, and the
-    /// fuse it was thrown with stands. A thrower who never steps off holds
-    /// it until 100 ms before the fuse.
     #[test]
     fn a_satchel_passes_its_thrower_until_he_steps_off() {
         let world = vcod_common::collision::test_world(&[]);
@@ -3081,8 +2862,6 @@ mod tests {
         }
     }
 
-    /// `G_Damage` on a satchel clear of its thrower: `G_GrenadeDie` blows it
-    /// 100 ms on and it takes no more; a frag never had the box.
     #[test]
     fn a_shot_satchel_blows_100_ms_on() {
         let world = vcod_common::collision::test_world(&[]);
@@ -3131,11 +2910,8 @@ mod tests {
         assert_eq!(frame.exploded[0].inflictor, id);
     }
 
-    /// A satchel gone off on its fuse keeps retail's `takedamage`, but no
-    /// blast or round sets it off again: `G_ExplodeMissile` zeroes its
-    /// contents, and `freeAfterEvent` keeps `G_RunFrame` from running the
-    /// think a second `G_GrenadeDie` would set (coduo-diff.md 21). It goes
-    /// out once and is freed when its event ages out.
+    /// `G_ExplodeMissile` zeroes its contents, and `freeAfterEvent` keeps the think from running
+    /// (coduo-diff.md 21).
     #[test]
     fn a_satchel_gone_off_never_goes_off_again() {
         let world = vcod_common::collision::test_world(&[]);
@@ -3172,9 +2948,7 @@ mod tests {
         assert!(!ms.contains(id));
     }
 
-    /// A tank shell striking a vehicle's collmap names the vehicle as what
-    /// it struck, and once the caller marks the hit the explode carries
-    /// UO's 0x100000 for the impact row's `vehicle` column.
+    /// The caller's mark is UO's 0x100000, for the impact row's `vehicle` column.
     #[test]
     fn a_shell_on_a_vehicle_names_it_and_marks_the_explode() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -3232,10 +3006,6 @@ mod tests {
         );
     }
 
-    /// An artillery shell hangs unsent until its drop, falls at its speed
-    /// from 2000 over the strike and explodes on the floor as an `eType` 0
-    /// entity with type 4, `eFlags` 0x8000 in UO's layout and the splash
-    /// means of death.
     #[test]
     fn a_shell_hangs_drops_and_explodes_on_contact() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -3291,10 +3061,7 @@ mod tests {
         );
     }
 
-    /// `G_DropArtillery` (0x5eabe) arms `G_ExplodeMissile` 15 s past the
-    /// drop: a shell that strikes nothing goes off then, its splash charged
-    /// to `parent` (13.7): the caller, NULL once his leave swept it, and
-    /// `&g_entities[1023]` for a shell a barrage hung after he left.
+    /// `G_DropArtillery` 0x5eabe; 13.7.
     #[test]
     fn a_shell_that_strikes_nothing_goes_off_fifteen_seconds_past_its_drop() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -3339,10 +3106,7 @@ mod tests {
         );
     }
 
-    /// A UO vehicle shell that strikes nothing goes off on `fire_rocket`'s
-    /// 15 s fuse, its splash charged to `parent`, the vehicle, where its
-    /// direct hit would name the driver; a freed vehicle swept `parent` to
-    /// NULL (game.mp.uo 0x5e2fc, 0x5fd6e, combat doc 13.7).
+    /// game.mp.uo 0x5e2fc, 0x5fd6e; 13.7.
     #[test]
     fn a_vehicle_shell_s_fuse_blast_is_charged_to_the_vehicle() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -3388,9 +3152,7 @@ mod tests {
         );
     }
 
-    /// A rocket's fuse blast is its `splashMethodOfDeath`, which
-    /// `fire_rocket` sets to 6 (`MOD_PROJECTILE_SPLASH`; UO 0x5fc74, 1.1d
-    /// 0x54614, combat doc 13.6).
+    /// `MOD_PROJECTILE_SPLASH` (UO 0x5fc74, 1.1d 0x54614; 13.6).
     #[test]
     fn a_rocket_that_strikes_nothing_blasts_as_a_projectile() {
         let (mut vm, mut host) = crate::game::testing::fixture();
@@ -3418,11 +3180,8 @@ mod tests {
         assert_eq!(x, (ROCKET_LIFE_MS, "MOD_PROJECTILE_SPLASH"));
     }
 
-    /// A shell that strikes on the very turn a script free is due still
-    /// goes off: `G_RunMissile` returns after `G_MissileImpact` turns the
-    /// `eType` (UO 0x5f574, 1.1d 0x54354) before `G_RunThink`, and
-    /// `G_RunEntity` runs no think on a `freeAfterEvent` entity (UO
-    /// 0x59b5c), so it rides out its event (combat doc 13.8).
+    /// `G_RunMissile` returns ahead of `G_RunThink` (UO 0x5f574, 1.1d 0x54354), and a
+    /// `freeAfterEvent` entity runs no think (UO 0x59b5c; 13.8).
     #[test]
     fn a_shell_striking_as_its_free_falls_due_rides_out_its_event() {
         let world = vcod_common::collision::test_world(&[]);
@@ -3475,10 +3234,7 @@ mod tests {
         ));
     }
 
-    /// One snapshot of a missile as a net probe's `VEH missile` line logs
-    /// it: the snapshot's time, `pos` (type, `trTime`, base and delta
-    /// bits), `groundEntityNum`, `eType`, then `apos` (type, `trTime`, base
-    /// and delta bits).
+    /// One snapshot of a missile as a net probe's `VEH missile` line logs it, floats as bits.
     #[derive(Clone, Copy, Debug, PartialEq)]
     struct WireRow {
         time: i32,
@@ -3526,10 +3282,8 @@ mod tests {
         out
     }
 
-    /// What retail drew at each bounce of a flight, off its `apos` deltas:
-    /// a wall's whole-degree step when `AngleNormalize360(rate + step)`
-    /// gives the new rate, otherwise a floor's factor, the ratio of the
-    /// rates, with whether it reversed the rate (12.7).
+    /// What retail drew at each bounce, off its `apos` deltas: a wall's whole-degree step, or a
+    /// floor's factor with whether it reversed the rate (12.7).
     fn contact_draws(rows: &[WireRow]) -> Vec<Bounce> {
         use vcod_common::pmove::aim::angle_normalize_360;
         let mut out = Vec::new();
@@ -3557,12 +3311,9 @@ mod tests {
         Floor(f64),
     }
 
-    /// A United Offensive frag's flight in `fixture` (a net probe's lines
-    /// off retail 1.51b) replayed from its launch on wire: each frame
-    /// ours steps it on the map's collision under UO's stores, with each
-    /// contact's draw pinned to what retail's `apos` shows, and every
-    /// snapshot until the explode carries retail's `pos`, ground and
-    /// `apos` to the bit. Returns how many snapshots it compared.
+    /// A UO frag's flight in `fixture` replayed from its launch on wire, each contact's draw pinned
+    /// to what retail's `apos` shows, and compared to the bit until the explode. Returns how many
+    /// snapshots it compared.
     fn replay_uo_flight(fixture: &str, map: &str) -> Option<usize> {
         let fs = vcod_common::testing::uo_fs()?;
         let bsp_path = fs.resolve_map(map).expect("map in the paks");
@@ -3660,10 +3411,7 @@ mod tests {
         Some(compared)
     }
 
-    /// A probe's flights on mp_brecourt's field, thrown from the same spot
-    /// up and to the north-east (yaw 45, pitch 45 up) and to the
-    /// north-west (yaw 135, 20 up): each lands on the terrain and rolls to
-    /// rest over four floor contacts (12.5, 12.7).
+    /// Two throws on mp_brecourt, over four floor contacts each (12.5, 12.7).
     #[test]
     fn uo_frags_roll_on_brecourts_terrain_like_retail() {
         for fixture in [
@@ -3677,10 +3425,7 @@ mod tests {
         }
     }
 
-    /// mp_uo_hurtgen: a frag thrown west off the spot lands on a terrain
-    /// face too steep to rest on (normal z 0.59) and slides down it,
-    /// struck every frame, over 21 floor contacts before it rests on the
-    /// gentler grade below (12.5, 12.7).
+    /// A face too steep to rest on (normal z 0.59), over 21 floor contacts (12.5, 12.7).
     #[test]
     fn a_uo_frag_slides_down_hurtgens_terrain_like_retail() {
         let fixture = include_str!("../../tests/fixtures/missiles/mp_uo_hurtgen-frag-slide-uo.txt");

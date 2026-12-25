@@ -1,20 +1,10 @@
-//! A United Offensive vehicle driven into another, ours against retail's.
-//! `client-probes/probe_vehicle_ram` seats client 0 in mp_kharkov's second
-//! Horch, which `--probe-vehicle ram` drives straight ahead for 6 s into
-//! the Panzer IV parked 680 units in front; the probe logs both vehicles'
-//! poses every frame (`mp_kharkov-jeep-ram-uo.txt`, retail UO 1.51b). The
-//! Horch glances off the tank's collmap twice and shoves it a few units
-//! (0x827ab's `script_vehicle` arm, docs/research/coduo-vehicles.md 12).
-//! Ours matches both shoves think for think: the second lands only because
-//! the parked tank's wheel traces end a last bit apart from think to think,
-//! as United Offensive's terrain clip rounds them.
-//!
-//! `mp_kharkov-jeep-ram-link-uo.txt` repeats the ram with a script_model
-//! linked over the tank (`probe_link`): the tank's think runs on its own
-//! turn in the entity pass, so the model, numbered after it, follows it in
-//! the same frame (coduo-vehicles.md 12, "The think's turn").
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A UO vehicle driven into another against retail's:
+//! `client-probes/probe_vehicle_ram` drives a Horch into a parked Panzer IV
+//! (0x827ab's `script_vehicle` arm, coduo-vehicles.md 12). Both shoves match
+//! think for think; the second lands only because the parked tank's wheel
+//! traces end a last bit apart, as UO's terrain clip rounds them. The `-link`
+//! capture has a model linked over the tank, which follows it in the same frame
+//! ("The think's turn").
 
 use crate::common;
 
@@ -182,9 +172,8 @@ fn a_jeep_driven_into_a_tank_shoves_it_as_on_uo() {
         let (a, b) = (v[0].1, end(v).1);
         ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
     };
-    // The tank's own think runs in the entity pass, ahead of the driver's
-    // step: it first moves on the think after the hit (retail: hit at
-    // 24250, the tank off at 24300).
+    // The tank's own think runs ahead of the driver's step, so it first moves
+    // on the think after the hit.
     let shoved = |v: &[(i32, [f32; 3], [f32; 3])]| {
         v.iter()
             .find(|p| p.1 != v[0].1)
@@ -217,9 +206,8 @@ fn a_jeep_driven_into_a_tank_shoves_it_as_on_uo() {
     );
     let (rm, om) = (moved(&rb), moved(&ob));
     assert!(rm > 1.0, "retail's tank moved {rm}");
-    // Think for think from the first hit on, through the second: the
-    // tank's pose to 0.02 and its speed to 0.01 (the pushed velocity, then
-    // less its accel).
+    // From the first hit on, through the second: the pose to 0.02 and the speed
+    // to 0.01.
     let (rh, oh) = (first_hit(&retail), first_hit(&log));
     let (rs, os) = (tank_speeds(&retail), tank_speeds(&log));
     let upto = second_hit(&retail) - rh + 1000;

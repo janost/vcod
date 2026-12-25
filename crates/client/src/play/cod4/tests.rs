@@ -1,6 +1,5 @@
-//! The replay gate: the committed captures through the session's frame
-//! path (step, events, scene) at 60 frames a second of the capture's
-//! clock, as `cod4_client` runs them.
+//! The replay gate: the committed captures through the session's frame path at 60 frames a second
+//! of the capture's clock.
 
 use super::*;
 use std::collections::BTreeMap;
@@ -30,9 +29,6 @@ mod ragdoll;
 mod voice;
 mod www;
 
-/// A server command whose sequence leaps past the reliable ring
-/// drops the session as `EXE_ERR_RELIABLE_CYCLED_OUT`, the gap never
-/// walked.
 #[test]
 fn a_command_past_the_reliable_ring_drops_the_session() {
     use vcod_cod4::net::parse::{Gamestate, SVC_EOF, SVC_SERVERCOMMAND, UNUSED_HUFF};
@@ -72,9 +68,6 @@ fn a_command_past_the_reliable_ring_drops_the_session() {
     );
 }
 
-/// `CG_ScanForCrosshairEntity`'s trace: a client under 64 the point
-/// met, a teammate by team, none while we spectate, nothing on the
-/// world.
 #[test]
 fn the_crosshair_scan_names_the_client_it_meets() {
     struct Hits(u32);
@@ -122,10 +115,7 @@ struct AvCounts {
     quakes: Vec<crate::play::quake::Quake>,
 }
 
-/// A light entity rewrites its comworld light from its older
-/// snapshot's state to its newer one's at the frame's fraction; a light
-/// new to the snapshots, or one whose teleport bit toggled, takes its
-/// newer state alone, and an index past the map's lights writes none.
+/// An index past the map's lights writes none.
 #[test]
 fn a_light_entity_lerps_its_light_between_snapshots() {
     use vcod_cod4::light_entity::{ET_PRIMARY_LIGHT, LightState};
@@ -205,9 +195,7 @@ fn a_light_entity_lerps_its_light_between_snapshots() {
     );
 }
 
-/// `name` through the session's frame path with the zones' sounds and
-/// effects (`COD4_DIR`; `None` without it): each fired event's cues and
-/// effects, counted as `cod4_client` plays them.
+/// Each fired event's cues and effects, counted as `cod4_client` plays them.
 fn replay_av(name: &str) -> Option<AvCounts> {
     let install = vcod_cod4::testing::cod4_install()?;
     let ((mut sounds, mut effects), _) =
@@ -246,7 +234,6 @@ fn replay_av(name: &str) -> Option<AvCounts> {
 /// whizbys.
 type Bullets = (Vec<(f32, u32)>, BTreeMap<String, usize>, usize);
 
-/// The first round of [`crate::cod4_fx::client_bullets`].
 fn first_bullet(
     f: &Fired,
     weapons: &[String],

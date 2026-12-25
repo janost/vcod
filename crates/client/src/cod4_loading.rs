@@ -1,8 +1,6 @@
-//! A CoD4 join off the window's thread: the handshake, the downloads, the
-//! gamestate and the map's load run on a worker while the window draws
-//! 1.7's connect screen (`UI_DrawConnectScreen` over the `connect` menu,
-//! docs/research/cod4-hud.md 18) off the [`LoadProgress`] the worker
-//! writes.
+//! A CoD4 join off the window's thread, up to the map's load, while the window draws 1.7's connect
+//! screen (`UI_DrawConnectScreen`, docs/research/cod4-hud.md 18) off the [`LoadProgress`] the
+//! worker writes.
 
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -34,8 +32,7 @@ pub(crate) enum Stage {
     Done,
 }
 
-/// A file coming down: its name, the bytes so far and of the whole, and
-/// when it started (`UI_DisplayDownloadInfo`'s rate and time left).
+/// Its name, the bytes so far and of the whole, and when it started.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Download {
     pub name: String,
@@ -73,8 +70,7 @@ impl Status {
     }
 }
 
-/// The worker's status, shared with the window. A downloader feeds
-/// [`LoadProgress::set_download`] as bytes come.
+/// The worker's status, shared with the window.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct LoadProgress(Arc<Mutex<Status>>);
 
@@ -129,8 +125,7 @@ impl LoadProgress {
         self.with(|s| s.loaded = fguard::clamp(f, 0.0, 1.0));
     }
 
-    /// What the join tells the screen ([`JoinNote`]): a new join clears
-    /// the message, `connectResponse` moves on to the gamestate's wait.
+    /// A new join clears the message, `connectResponse` moves on to the gamestate's wait.
     pub fn note(&self, n: JoinNote) {
         self.with(|s| match n {
             JoinNote::Challenging => {
@@ -143,9 +138,7 @@ impl LoadProgress {
     }
 }
 
-/// [`Cod4Session::connect`] for the worker: past it the gamestate
-/// has come. A download's progress goes to [`LoadProgress::set_download`]
-/// through `Fetch::progress`.
+/// [`Cod4Session::connect`] for the worker: past it the gamestate has come.
 fn connect(a: &JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>) -> Result<Cod4Session> {
     p.set_stage(Stage::Challenging);
     let mut report = |d: Option<vcod_cod4::net::download::DownloadProgress>| match d {
@@ -191,9 +184,8 @@ pub(crate) struct Joined {
     pub hud: crate::cod4_hud::LevelZones,
 }
 
-/// What a map change's worker hands the window ([`Loader::start_map`]):
-/// the map, its HUD zones and the search path under the level's
-/// `fs_game` and usermap, its sounds overlaid.
+/// What a map change's worker hands the window: the map, its HUD zones and the level's search path,
+/// its sounds overlaid.
 pub(crate) struct MapLoaded {
     pub map: crate::cod4_fly::Cod4Map,
     pub name: String,
@@ -202,9 +194,8 @@ pub(crate) struct MapLoaded {
 }
 
 impl MapLoaded {
-    /// The window thread's half: the client takes the level's parts, `fs`
-    /// its search path and `r` its world, in place of the last level's.
-    /// Returns the world and its materials, for a renderer made later.
+    /// The window thread's half: the level's parts, search path and world in place of the last
+    /// level's. Returns the world and its materials, for a renderer made later.
     /// [`crate::cod4_client::Cod4Client::prewarm`] comes next.
     pub(crate) fn enter(
         self,
@@ -242,8 +233,7 @@ pub(crate) struct Loader<T = Joined> {
     held: Held,
 }
 
-/// The joined session while the worker loads its map, where the window's
-/// thread can take it to say `disconnect`.
+/// Held while the worker loads the map, where the window's thread can take it to say `disconnect`.
 type Held = Arc<Mutex<Option<Cod4Session>>>;
 
 fn take_held(held: &Held) -> Option<Cod4Session> {
@@ -277,9 +267,8 @@ impl Loader {
         })
     }
 
-    /// [`Self::start`] for a typed `host[:port]`, looked up on the worker
-    /// (port 28960 when left out, as `master::parse_address` gives), so a
-    /// slow name lookup holds the connect screen and not the window.
+    /// A typed `host[:port]` (28960 when left out) is looked up on the worker, so a slow name
+    /// lookup does not hold the window.
     pub fn start_named(
         server: String,
         args: impl FnOnce(SocketAddr) -> JoinArgs + Send + 'static,
@@ -291,10 +280,8 @@ impl Loader {
         })
     }
 
-    /// `demo` / `timedemo` (cod4-demos.md 5): the demo read to its
-    /// gamestate and its map loaded behind the same screen, `name` in the
-    /// server's place; `timedemo`'s csv goes in `csv`'s dir with its
-    /// `r_mode`.
+    /// `demo` / `timedemo` (cod4-demos.md 5) behind the same screen, `name` in the server's place;
+    /// `csv` is `timedemo`'s dir and `r_mode`.
     pub fn start_demo(
         name: String,
         data: Vec<u8>,
@@ -309,11 +296,9 @@ impl Loader {
         })
     }
 
-    /// Esc on the connect screen (`CL_Disconnect`): the worker's next read
-    /// fails, and a connection past its gamestate says `disconnect`, the
-    /// map's load behind it running out unheard (cod4-front-end.md 7).
-    /// [`Loader::poll`] then reads `conn::Cancelled`; the window drops the
-    /// loader without waiting.
+    /// Esc on the connect screen (`CL_Disconnect`, cod4-front-end.md 7): a connection past its
+    /// gamestate says `disconnect`, the map's load runs out unheard. [`Loader::poll`] then reads
+    /// `conn::Cancelled`.
     pub fn cancel(&self) {
         self.call_off();
     }
@@ -324,8 +309,7 @@ impl Loader {
         take_held(&self.held).map(|mut s| s.disconnect()).is_some()
     }
 
-    /// The quit's [`Self::cancel`]: the process ends next, so a worker
-    /// still on the wire, or one just done, gets [`LEAVE_WAIT`].
+    /// The quit's [`Self::cancel`]: the process ends next, so the worker gets [`LEAVE_WAIT`].
     pub fn leave(mut self) {
         if self.call_off() {
             return;
@@ -344,10 +328,8 @@ impl Loader {
 }
 
 impl Loader<MapLoaded> {
-    /// A live session's map change (cod4-map-cycle.md 6): the zones, the
-    /// world and the level's search path read on the worker while the
-    /// window draws the loading screen over `map`; the GPU half waits for
-    /// [`Loader::poll`] on the window's thread.
+    /// A live session's map change (cod4-map-cycle.md 6): the GPU half waits for [`Loader::poll`]
+    /// on the window's thread.
     pub fn start_map(
         dir: PathBuf,
         map: String,
@@ -393,7 +375,6 @@ impl<T: Send + 'static> Loader<T> {
         let cancel = Arc::new(AtomicBool::new(false));
         let held = Held::default();
         let (flag, kept) = (cancel.clone(), held.clone());
-        // A live test's join runs on its clock (`crate::harness::sim`).
         #[cfg(test)]
         let clock = crate::harness::sim::current();
         #[cfg(test)]
@@ -418,8 +399,7 @@ impl<T: Send + 'static> Loader<T> {
         }
     }
 
-    /// Reads the connect screen's zones beside the job, for a window that
-    /// holds none.
+    /// For a window that holds no connect screen zones.
     pub fn with_hud(mut self, game_dir: &std::path::Path) -> Self {
         let dir = vcod_common::game_dir::main_dir(game_dir);
         self.hud = Some(std::thread::spawn(move || {
@@ -447,8 +427,7 @@ impl<T: Send + 'static> Loader<T> {
         )
     }
 
-    /// The connect screen for a `size` window at wall-clock ms `now`,
-    /// drawn with the zones of `hud`, else with [`Self::with_hud`]'s.
+    /// `now` is wall-clock ms; the zones are `hud`'s, else [`Self::with_hud`]'s.
     pub fn quads(&mut self, hud: Option<&Cod4Hud>, size: (f32, f32), now: i32) -> Vec<HudQuad> {
         if self.hud.as_ref().is_some_and(|h| h.is_finished())
             && let Some(h) = self.hud.take()
@@ -465,10 +444,8 @@ impl<T: Send + 'static> Loader<T> {
     }
 }
 
-/// The worker: the handshake and gamestate ([`connect`]), then the map
-/// named in it.
-/// The stock zones every map loads are walked meanwhile: the gamestate
-/// is seconds on the wire (its fragments rate-paced, cod4-handshake.md 3).
+/// The stock zones every map loads are walked meanwhile: the gamestate is seconds on the wire (its
+/// fragments are rate-paced, cod4-handshake.md 3).
 fn join(a: JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>, held: &Held) -> Result<Joined> {
     let t0 = std::time::Instant::now();
     let dir = a.game_dir.clone();
@@ -487,10 +464,8 @@ fn join(a: JoinArgs, p: &LoadProgress, cancel: &Arc<AtomicBool>, held: &Held) ->
     })
 }
 
-/// The map a session's gamestate names, loaded for it, the session in
-/// `held` meanwhile. A load that ends any other way than handing the
-/// session over says `disconnect`; one whose session [`Loader::cancel`]
-/// took is `Cancelled`.
+/// The session sits in `held` meanwhile. A load that ends any other way than handing it over says
+/// `disconnect`; one whose session [`Loader::cancel`] took is `Cancelled`.
 fn load_level(
     session: Cod4Session,
     game_dir: &std::path::Path,
@@ -536,8 +511,7 @@ fn load_level(
     }
 }
 
-/// What [`load_level`] loads by: the map's name, the session's search path
-/// and the entities' assets.
+/// What [`load_level`] loads by.
 fn level_of(
     session: &Cod4Session,
     p: &LoadProgress,
@@ -553,8 +527,7 @@ fn level_of(
     Ok((map_name, session.server_path(), session.entity_assets()))
 }
 
-/// `cod4_fly::load_with_hud` with its progress on `p`'s load bar; a
-/// panic in the load is an error like any other.
+/// A panic in the load is an error like any other.
 fn load_zones(
     game_dir: &std::path::Path,
     at: &ServerPath,
@@ -578,9 +551,8 @@ fn load_zones(
     loaded
 }
 
-/// A test's hold on the worker: the load waits, levelshot set and bar
-/// still at its start, until the test has drawn them. Taken from the
-/// thread that starts the [`Loader`], like the sim clock.
+/// A test's hold on the worker, levelshot set and bar still at its start, until the test has drawn
+/// them. Taken from the thread that starts the [`Loader`].
 #[cfg(test)]
 pub(crate) mod test_hold {
     use std::cell::RefCell;
@@ -621,11 +593,7 @@ mod tests {
     use super::*;
     use std::time::Duration;
 
-    /// The join against vcod-server's mp_crash war, through [`Loader`] as
-    /// the window runs it: the connect screen draws the stage line while
-    /// the gamestate is awaited, then the levelshot and a load bar that
-    /// fills as the map loads, and the join hands over its session and
-    /// map (cod4-hud.md 18).
+    /// cod4-hud.md 18.
     #[test]
     fn cod4_live_join_draws_the_connect_screen_then_hands_over() {
         use crate::harness::{clk_now, run_held, since};
@@ -648,8 +616,8 @@ mod tests {
         let game_dir = install.root().to_path_buf();
         // The join's worker moves the clock; this thread samples off it.
         let client = move |addr| {
-            // The worker waits after the levelshot is set until this
-            // thread has drawn it and a bar frame, however slow it runs.
+            // The worker waits until this thread has drawn the levelshot and a bar frame, however
+            // slow it runs.
             let hold = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             super::test_hold::set(hold.clone());
             let mut l = Loader::start(JoinArgs {
@@ -712,10 +680,7 @@ mod tests {
         );
     }
 
-    /// A map change's load runs on the worker: `start_map` returns with
-    /// the loading screen already naming the map, the bar fills while
-    /// this thread watches, and what lands is the load the window's
-    /// thread made before (the same map, models, weapons and search path).
+    /// What lands is the load the window's thread would make.
     #[test]
     fn cod4_map_change_loads_off_the_window_thread() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -802,8 +767,7 @@ mod tests {
         }
     }
 
-    /// The worker's end: what `poll` hands back within `secs` of a live
-    /// test's clock, which the worker moves.
+    /// `secs` of a live test's clock, which the worker moves.
     fn finish(l: &mut Loader, secs: u64) -> Option<Result<Joined>> {
         use crate::harness::{clk_now, since};
         let t0 = clk_now();
@@ -816,10 +780,8 @@ mod tests {
         None
     }
 
-    /// `client` against `sv` through `run_held`, then the clock moved on
-    /// until the server holds no client or `secs` pass: the client's
-    /// result, the most clients the server held, and whether it freed
-    /// them.
+    /// `client` against `sv`, then the clock moved on until the server holds no client or `secs`
+    /// pass: the client's result, the most clients the server held, and whether it freed them.
     fn held_until_freed<T: Send + 'static>(
         sv: &mut vcod_server::cod4::Cod4Server,
         secs: u64,
@@ -850,10 +812,7 @@ mod tests {
         (out, most.load(Ordering::Relaxed), freed)
     }
 
-    /// A server's `print` while the challenge is out draws in yellow
-    /// under the title, wrapped as 1.7 wraps it; a `needcdkey` puts
-    /// `EXE_AWAITINGCDKEYAUTH` there (cod4-hud.md 18). The server here
-    /// is a socket answering the join's `getchallenge` by hand.
+    /// cod4-hud.md 18. The server is a socket answering the join's `getchallenge` by hand.
     #[test]
     fn cod4_connect_screen_draws_a_print_in_yellow() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -877,8 +836,7 @@ mod tests {
             )
             .unwrap();
         let yellow = |q: &HudQuad| q.rgba == [1.0, 1.0, 0.0, 1.0];
-        // A hang guard, not a budget: the line waits on the loader thread's
-        // font load, 3 s alone and past 20 s under a loaded merge gate.
+        // A hang guard, not a budget: the line waits on the loader thread's font load.
         let t0 = Instant::now();
         let quads = loop {
             assert!(t0.elapsed() < Duration::from_secs(120), "no yellow line");
@@ -889,9 +847,8 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         };
         assert_eq!(l.progress.status().message, format!("{text}\n"));
-        // Two lines, 22 grid units apart (44 pixels at 960 high): the
-        // break at the first space past 40 characters.
-        // Glyph bottoms: the baselines, give or take a descender.
+        // 22 grid units apart, the break at the first space past 40 characters. Glyph bottoms: the
+        // baselines, give or take a descender.
         let ys: Vec<f32> = quads
             .iter()
             .filter(|q| yellow(q) && q.verts[0][1] != q.verts[2][1])
@@ -911,9 +868,7 @@ mod tests {
         let _ = finish(&mut l, 20).expect("the join ends");
     }
 
-    /// Esc while the challenge goes unanswered: the join ends at once with
-    /// `Cancelled` and its socket closes, where it would have resent the
-    /// challenge for 30 s.
+    /// The challenge is resent for 30 s otherwise.
     #[test]
     fn cod4_connect_cancel_ends_a_join_to_a_silent_server() {
         let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -934,8 +889,7 @@ mod tests {
                 .is_some(),
             "{e:#}"
         );
-        // The client's socket is gone: a datagram to it is refused or
-        // dropped, and nothing more comes from it.
+        // The client's socket is gone.
         silent
             .set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();
@@ -943,9 +897,7 @@ mod tests {
         assert!(silent.recv_from(&mut buf).is_err(), "the join kept sending");
     }
 
-    /// Esc or a quit once vcod-server has sent the gamestate: the client
-    /// says `disconnect` with the map still loading and the server frees
-    /// the slot (`CL_Disconnect`), instead of timing it out.
+    /// Its map still loading; the server does not wait for its timeout (`CL_Disconnect`).
     #[test]
     fn cod4_connect_cancel_after_the_gamestate_frees_the_server_slot() {
         use crate::harness::{clk_now, since};
@@ -1000,9 +952,7 @@ mod tests {
         }
     }
 
-    /// A join whose map fails to load (an install with no `zone/`) says
-    /// `disconnect`: the server frees the slot at once instead of timing
-    /// it out.
+    /// An install with no `zone/`.
     #[cfg(unix)]
     #[test]
     fn cod4_join_whose_map_load_fails_frees_the_server_slot() {

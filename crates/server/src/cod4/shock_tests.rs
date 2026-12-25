@@ -1,9 +1,7 @@
-//! The flashbang's and the concussion grenade's shellshocks on ours, over
-//! the kill pair's join (`test_harness::ours_hooked`): a grenade bursts in
-//! front of the target, the stock scripts (`_flashgrenades.gsc`'s
-//! `monitorFlash`, `_weapons.gsc`'s `onWeaponDamage`) answer with
-//! `shellShock`, and the target's playerstate carries it to the client
-//! (docs/research/cod4-combat.md 10.8). Needs `COD4_DIR`.
+//! The flashbang's and the concussion grenade's shellshocks over the kill
+//! pair's join (`test_harness::ours_hooked`): the stock scripts answer the
+//! burst with `shellShock`, and the target's playerstate carries it
+//! (cod4-combat.md 10.8).
 
 use glam::Vec3;
 
@@ -18,12 +16,9 @@ type Row = (i32, u32, u32, u32, u32, u32);
 /// When the grenade bursts, past both spawns and the prematch.
 const BURST_MS: i32 = 47_450;
 
-/// `weapon` bursts `ahead` units in front of the target's eye at
-/// [`BURST_MS`], thrown by the shooter (who stands still from its spawn
-/// on); the target's snapshots from then on, as `(time, shellshockIndex,
-/// shellshockDuration, pm_flags, torsoAnim, torsoTimer)`, the name of the
-/// shellshock slot the first shocked one names and the player animtree's
-/// names by wire index.
+/// `weapon` bursts `ahead` units in front of the target's eye at [`BURST_MS`]: the target's
+/// snapshots from then on, as `(time, shellshockIndex, shellshockDuration, pm_flags, torsoAnim,
+/// torsoTimer)`, the shellshock slot's name and the player animtree's names by wire index.
 fn shocked(weapon: &str, ahead: f32) -> Option<(Vec<Row>, String, Vec<String>)> {
     let install = vcod_cod4::testing::cod4_install()?;
     let rt = side(&kill("target"));
@@ -90,11 +85,8 @@ fn shocked(weapon: &str, ahead: f32) -> Option<(Vec<Row>, String, Vec<String>)> 
     Some((rows, name, names))
 }
 
-/// A flashbang bursting in the target's face, inside `explosionRadiusMin`
-/// (200): `flashbang` reads distance 1 and angle 1, so `monitorFlash`'s
-/// duration is 1 * 1 * 6 s, and a frame on (`applyFlash`'s `wait .05`) the
-/// target carries the `flashbang` shellshock for 6000 ms with
-/// `PMF_SHELLSHOCKED`.
+/// Inside `explosionRadiusMin` (200): distance and angle 1, so `monitorFlash`'s
+/// duration is 6 s, a frame on (`applyFlash`'s `wait .05`).
 #[test]
 fn a_flashbang_in_the_face_shocks_for_six_seconds() {
     let Some((rows, name, _)) = shocked("flash_grenade_mp", 40.0) else {
@@ -114,9 +106,8 @@ fn a_flashbang_in_the_face_shocks_for_six_seconds() {
     );
 }
 
-/// A concussion grenade's one point of splash runs `onWeaponDamage`: its
-/// `concussion_grenade_mp` shellshock lasts `2 + 4 * (1 - distance / 512)`
-/// seconds from the target's feet to the grenade.
+/// `onWeaponDamage` on its one point of splash: `2 + 4 * (1 - distance / 512)`
+/// seconds, off the target's feet.
 #[test]
 fn a_concussion_grenade_shocks_by_its_distance() {
     let Some((rows, name, _)) = shocked("concussion_grenade_mp", 40.0) else {
@@ -130,9 +121,8 @@ fn a_concussion_grenade_shocks_by_its_distance() {
     assert!(first.3 & 0x10000 != 0, "{rows:?}");
 }
 
-/// `shellShock` on a live player runs the `shellshock` anim event
-/// (`ANIM_ET_SHELLSHOCK`, 0x80c4bab): the standing target's torso plays
-/// `pb_stand_shellshock` for the clause's 5000 ms (cod4-combat.md 10.8).
+/// `ANIM_ET_SHELLSHOCK` (0x80c4bab; cod4-combat.md 10.8): `pb_stand_shellshock`
+/// for the clause's 5000 ms.
 #[test]
 fn a_shellshock_plays_the_torso_shock_anim() {
     let Some((rows, _, names)) = shocked("flash_grenade_mp", 40.0) else {

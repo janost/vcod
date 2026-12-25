@@ -23,10 +23,9 @@ pub struct ScreenPlacement {
     pub strip_scale: f32,
 }
 
-/// CoD4's display pixel aspect (0xcc9d100), its strip scale and `wideScreen`
-/// ([`crate::camera::Cod4Screen`]) as of the frame: `cls.vidConfig`, a
-/// global in 1.7 too. Square pixels, no scale and 4:3 until a CoD4 frame
-/// sets them.
+/// CoD4's display pixel aspect (0xcc9d100), strip scale and `wideScreen`
+/// ([`crate::camera::Cod4Screen`]), a global in 1.7 too. Square pixels, no
+/// scale and 4:3 until a CoD4 frame sets them.
 #[derive(Clone, Copy)]
 struct Cod4Globals {
     pixel_aspect: f32,
@@ -56,7 +55,6 @@ fn cod4_globals() -> Cod4Globals {
     COD4_SCREEN.get()
 }
 
-/// The CoD4 frame's screen for [`ScreenPlacement::cod4`].
 pub fn set_cod4_screen(s: &crate::camera::Cod4Screen) {
     let g = Cod4Globals {
         pixel_aspect: s.pixel_aspect,
@@ -112,10 +110,9 @@ impl ScreenPlacement {
         self.virtual_to_full[axis]
     }
 
-    /// One axis of `CalcScreenPlacement` (Mac 0x18ed96): a grid position and
-    /// length to real pixels by `HORIZONTAL_ALIGN_*` (`axis` 0) or
-    /// `VERTICAL_ALIGN_*` (1). The safe area is the window, so `LEFT` and
-    /// `TOP` add 0, `RIGHT` and `BOTTOM` the window's size.
+    /// One axis of `CalcScreenPlacement` (Mac 0x18ed96) to real pixels:
+    /// `HORIZONTAL_ALIGN_*` (`axis` 0) or `VERTICAL_ALIGN_*` (1). The safe area
+    /// is the window.
     pub fn axis(&self, axis: usize, at: f32, len: f32, align: i32) -> (f32, f32) {
         let s = self.virtual_to_real[axis];
         let size = self.real_size[axis];
@@ -193,7 +190,6 @@ pub fn position(sp: &ScreenPlacement, e: &HudElem, size: (f32, f32), now: i32) -
     ]
 }
 
-/// `e`'s colour at `now`, fading from `fromColor` over `fadeTime`.
 fn colour(e: &HudElem, now: i32) -> [f32; 4] {
     let to = e.color.map(|c| f32::from(c) / 255.0);
     let t = now.wrapping_sub(e.fade_start_time);
@@ -225,11 +221,9 @@ fn font_slot(e: &HudElem) -> (Slot, f32) {
 /// 0x326644).
 const CLOCK_DEG_PER_MS: f32 = 0.006;
 
-/// A material or clock element's grid size at `now` (`CG_Draw2dHudElems`,
-/// Mac 0x1e11b8): `width` and `height`, scaled from `fromWidth` and
-/// `fromHeight` over `scaleTime` past `scaleStartTime`; a size of 0 reads
-/// as the element's font height (`CG_GetHudElemInfo`'s `UI_TextHeight`),
-/// so a bar `scaleOverTime`d from `setShader(m, 0, h)` grows from there.
+/// A material or clock element's grid size at `now` (`CG_Draw2dHudElems`, Mac
+/// 0x1e11b8). A size of 0 reads as the element's font height, so a bar
+/// `scaleOverTime`d from `setShader(m, 0, h)` grows from there.
 fn scaled_size(e: &HudElem, now: i32) -> (f32, f32) {
     let scale = font_slot(e).1;
     let text_h = (48.0 * scale) as i32 as f32;
@@ -399,10 +393,8 @@ mod tests {
         assert_eq!(sq.axis(0, 5.0, 1.0, 0), sq.axis(0, 5.0, 1.0, 1));
     }
 
-    /// CoD4 at 3840x1600: 1.7 fullscreen at `auto` (16:9) stretches the
-    /// 4:3 column to 2880 (pixel aspect 16/9 * 1600/3840), windowed keeps
-    /// it square at 2133, as does `vc_windowAspect 1`; `LEFT`, `CENTER`
-    /// and `RIGHT` place against the window's edges and middle in each.
+    /// At 3840x1600 fullscreen `auto` (16:9) stretches the 4:3 column to 2880,
+    /// windowed keeps it square at 2133, as does `vc_windowAspect 1`.
     #[test]
     fn cod4_placement_follows_the_display_pixel_aspect() {
         let close = |a: f32, b: f32| (a - b).abs() < 0.05;

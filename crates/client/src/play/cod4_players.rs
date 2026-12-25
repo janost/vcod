@@ -1,10 +1,6 @@
-//! CoD4 players and corpses posed, renderer-free: each body's rig (its
-//! client's body, head and held weapon, grafted) built once, its legs and
-//! torso stepped and posed every frame by `vcod_cod2::player`'s body over
-//! the shared pose code under CoD4's controllers (`Controllers::cod4`,
-//! the lean off the server's dvars), the clips and models coming out of the zones
-//! through a [`BodySource`]. `cod4_client` draws what this returns; the
-//! replay gate counts it. docs/research/cod4-player-anims.md.
+//! CoD4 players and corpses posed, renderer-free (docs/research/cod4-player-anims.md): each body's
+//! rig built once, its legs and torso stepped and posed every frame by `vcod_cod2::player`'s body
+//! under CoD4's controllers, the clips and models coming out of the zones through a [`BodySource`].
 
 use glam::{Mat4, Quat, Vec3};
 use std::collections::HashMap;
@@ -19,26 +15,22 @@ use crate::cod4_fly::WeaponModels;
 use crate::play::cod4::BodyView;
 use crate::play::cod4_predict::Solids;
 
-/// The bone a held weapon hangs off: `cg_weaponrightbone`'s default, as
-/// `CG_AttachWeapon` attaches it.
+/// `cg_weaponrightbone`'s default (`CG_AttachWeapon`).
 const WEAPON_TAG: &str = "tag_weapon_right";
 
-/// `eFlags` bit of a corpse whose death anim still plays
-/// (`BG_RunLerpFrameRate`'s new-anim flag), the same bit on CoD2 and CoD4.
+/// A corpse whose death anim still plays (`BG_RunLerpFrameRate`'s new-anim flag), the same `eFlags`
+/// bit on CoD2 and CoD4.
 const FRESH_CORPSE: i32 = vcod_cod2::player::eflags::FRESH_CORPSE;
 
-/// A posed body's held weapon tags in the world: `tag_flash`, where its
-/// muzzle flash plays, and `tag_brass`, where its shells eject
-/// (`CG_FireWeapon`, `CG_EjectWeaponBrass`, cod4-effects.md 10).
+/// A posed body's held weapon tags in the world (cod4-effects.md 10).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WeaponTags {
     pub flash: Option<(Vec3, Quat)>,
     pub brass: Option<(Vec3, Quat)>,
 }
 
-/// The gun a gunner rides, as the placement reads it: its frame, its
-/// model's `tag_aim` and `tag_weapon` at the bind, its skeleton and its
-/// tree's locals, and its weapon's `animHorRotateInc`.
+/// The gun a gunner rides, as the placement reads it: `tag_aim` and `tag_weapon` are the model's at
+/// the bind.
 #[derive(Clone, Debug)]
 pub struct GunInfo {
     pub frame: vcod_cod2::player::GunFrame,
@@ -47,8 +39,7 @@ pub struct GunInfo {
     /// when the zones lack the model's bones, which leaves the tag off the
     /// bind.
     pub skel: Option<vcod_cod4::gunner_place::GunSkel>,
-    /// The locals the gun's tree gives its bones
-    /// (`vcod_cod4::gunner_place::GunTree::sampled`); empty for none.
+    /// The locals the gun's tree gives its bones; empty for none.
     pub sampled: Vec<Option<vcod_cod4::skel::AnimMat>>,
     pub rotate_inc: f32,
 }
@@ -56,20 +47,15 @@ pub struct GunInfo {
 struct Body {
     character: Character,
     body: PlayerBody,
-    /// The render time it was last drawn; its clips hold still while away.
+    /// Its clips hold still while it is not drawn.
     seen_ms: i32,
-    /// A corpse's client and its `eFlags` teleport bit when it was last
-    /// reset, which a body queue slot's reuse flips.
+    /// A corpse's client and its `eFlags` teleport bit when it was last reset.
     corpse: Option<(i32, i32)>,
     /// A corpse's ragdoll once its entity took a ragdoll type.
     ragdoll: Rag,
-    /// The rig last drawn: its held weapon's world model, the rig (`None`
-    /// when it did not build) and its `tag_flash` and `tag_brass` bones.
+    /// The rig last drawn (`None` when it did not build).
     rig: Option<HeldRig>,
-    /// The ragdoll's skins as last drawn and what they were drawn from:
-    /// its version, the rig's address and the entity's transform. A
-    /// ragdoll steps once in several frames at a high frame rate and an
-    /// asleep one never, so most frames draw these again
+    /// The skins as last drawn and their key; a sleeping ragdoll draws them again
     /// (cod4-client-perf.md 38).
     rag_skins: Option<(RagSkinsKey, Skins)>,
 }
@@ -84,17 +70,15 @@ type HeldRig = (Option<String>, Option<(Rc<PlayerRig>, TagBones)>);
 /// A rig's `tag_flash`, `j_head` and `tag_brass` bones.
 type TagBones = [Option<usize>; 3];
 
-/// A body [`Cod4Players::posed_where`] stepped but did not pose: what
-/// posing it later in the frame takes.
+/// A body stepped but not posed: what posing it later in the frame takes.
 struct Held {
     frame: vcod_cod2::player::BodyFrame,
     rig: Rc<PlayerRig>,
     bones: TagBones,
 }
 
-/// A corpse's ragdoll: not started, its slot in [`Ragdolls`], or refused
-/// (no slot under `ragdoll_max_simulating`, a def bone missing, the
-/// tunnel test), whose corpse then keeps its death anim.
+/// A corpse's ragdoll. A refused one (no slot under `ragdoll_max_simulating`, a def bone missing,
+/// the tunnel test) keeps its death anim.
 #[derive(Default)]
 enum Rag {
     #[default]
@@ -103,8 +87,6 @@ enum Rag {
     Refused,
 }
 
-/// What a corpse's ragdoll needs: the def `ragdoll.cfg` built, the
-/// level's clip map and the dvars.
 #[derive(Clone)]
 pub struct RagdollWorld {
     pub def: Arc<RagdollDef>,
@@ -116,8 +98,7 @@ pub struct RagdollWorld {
 /// of a body queue slot.
 const TELEPORT: i32 = 0x2;
 
-/// A fresh corpse's models: its client's, less any attachment on
-/// `J_Spine4` (cod4-player-anims.md 9; INFERRED, not yet confirmed on 1.7).
+/// Its client's models, less any attachment on `J_Spine4` (cod4-player-anims.md 9).
 fn corpse_character(c: &Character) -> Character {
     let mut c = c.clone();
     c.attachments.retain(|(_, tag)| {
@@ -127,41 +108,36 @@ fn corpse_character(c: &Character) -> Character {
     c
 }
 
-/// One session's bodies: the anim set, the rigs by character (weapon
-/// included) and one [`Body`] per entity.
+/// One session's bodies: the anim set, the rigs by character (weapon included) and one [`Body`] per
+/// entity.
 pub struct Cod4Players {
     /// `None` until first needed; `Some(None)` once the load failed.
     anims: Option<Option<PlayerAnimSet>>,
     rigs: HashMap<Character, Option<Rc<PlayerRig>>>,
-    /// The rigs' meshes by part, shared across every weapon and head a
-    /// body is seen with (cod4-client-perf.md 23).
+    /// Shared across every weapon and head a body is seen with (cod4-client-perf.md 23).
     parts: RigParts,
     bodies: HashMap<u32, Body>,
     pub swing_speed: f32,
-    /// The server's lean dvars, which CoD4's controllers read, set by the
-    /// caller.
+    /// The server's lean dvars, set by the caller.
     pub lean: LeanDvars,
     /// The last frame's render time, for the next frame's step.
     last_ms: Option<i32>,
-    /// The last [`Self::posed`]'s weapon tags by entity number, a held
-    /// body's once [`Self::finish`] poses it.
+    /// The last [`Self::posed`]'s weapon tags by entity number, a held body's once [`Self::finish`]
+    /// poses it.
     pub tags: HashMap<u32, WeaponTags>,
-    /// The last [`Self::posed`]'s `j_head` in the world by entity number,
-    /// where a name draws over (`cod4_names`); a held body's as `tags`.
+    /// The last [`Self::posed`]'s `j_head` in the world by entity number; a held body's as `tags`.
     pub heads: HashMap<u32, Vec3>,
-    /// The last [`Self::posed`]'s bodies stepped and left unposed, which
-    /// [`Self::finish`] poses for their tags and head.
+    /// The last [`Self::posed`]'s bodies left unposed.
     held: HashMap<u32, Held>,
     /// Set by the caller; without it corpses only play their death anims.
     pub ragdoll: Option<RagdollWorld>,
     /// The snapshot's solids, set by the caller: a placed gunner's trace
     /// meets them.
     pub solids: Vec<crate::play::cod4_predict::Solid>,
-    /// The frame's view origin (`iw3mp.exe` 0x797648), set by the caller: a
-    /// gunner's gun skeleton is built about it (cod4-gsc.md 9.2.3.3).
+    /// The frame's view origin (`iw3mp.exe` 0x797648), set by the caller: a gunner's gun skeleton
+    /// is built about it (cod4-gsc.md 9.2.3.3).
     pub view_origin: Vec3,
-    /// The ragdolls' pool and world 2, kept while the def and the clip
-    /// map stay (a map load is `Phys_Init`'s new world).
+    /// Kept while the def and the clip map stay.
     ragdolls: Option<(RagKey, Ragdolls)>,
     /// The blasts' jitter draws.
     seed: vcod_common::rng::MsvcRand,
@@ -190,8 +166,7 @@ impl Default for Cod4Players {
 }
 
 impl Cod4Players {
-    /// The anim set loaded off `src`: how many wire indices the tree has
-    /// (0 when it failed to load).
+    /// How many wire indices the anim set's tree has, 0 when it failed to load.
     #[cfg(test)]
     pub fn anim_count(&mut self, src: &BodySource) -> usize {
         self.set(src).map_or(0, |s| s.anims.index.len())
@@ -203,9 +178,8 @@ impl Cod4Players {
         Some(self.set(src)?.anims.name(wire)?.to_string())
     }
 
-    /// Each legs anim wire value's movetype bits
-    /// ([`vcod_cod4::pmove::anim::movetype_mask`]), the toggle bit off;
-    /// `None` without the anim set.
+    /// By wire value, the toggle bit off ([`vcod_cod4::pmove::anim::movetype_mask`]); `None`
+    /// without the anim set.
     pub fn legs_movetypes(&mut self, src: &BodySource) -> Option<std::sync::Arc<[u64]>> {
         let a = &self.set(src)?.anims;
         Some(
@@ -218,9 +192,8 @@ impl Cod4Players {
         )
     }
 
-    /// The wire value of each legs anim a `fireweapon` clause's `both` or
-    /// `legs` line puts on (the grenade throws'); `None` without the anim
-    /// set.
+    /// The wire values of the legs anims a `fireweapon` clause puts on (the grenade throws');
+    /// `None` without the anim set.
     #[cfg(test)]
     pub fn fire_event_legs(&mut self, src: &BodySource) -> Option<Vec<u32>> {
         let a = &self.set(src)?.anims;
@@ -235,8 +208,8 @@ impl Cod4Players {
         )
     }
 
-    /// `Ragdoll_ExplosionEvent` (cod4-player-anims.md 10.1): `e` pushes
-    /// every corpse whose ragdoll runs or sleeps; how many it reached.
+    /// `Ragdoll_ExplosionEvent` (cod4-player-anims.md 10.1) on every corpse whose ragdoll runs or
+    /// sleeps; how many it reached.
     pub fn explode(&mut self, e: &Explosion) -> usize {
         let seed = &mut self.seed;
         // `flrand(-1, 1)` over the MSVC `rand()` 1.7 draws from.
@@ -258,7 +231,6 @@ impl Cod4Players {
         }
     }
 
-    /// Whether body `n`'s ragdoll was refused.
     #[cfg(test)]
     pub fn ragdoll_refused(&self, n: u32) -> bool {
         self.bodies
@@ -282,9 +254,8 @@ impl Cod4Players {
             .as_mut()
     }
 
-    /// Body `n`'s rig, its pose at `render_time` under `frame` and its
-    /// controls, as [`Self::posed`] last stepped it: what a test sets the
-    /// server's arithmetic against.
+    /// Body `n`'s rig, its pose at `render_time` and its controls, as [`Self::posed`] last stepped
+    /// it, for the A/B against the server's arithmetic.
     #[cfg(test)]
     pub(crate) fn body_pose(
         &mut self,
@@ -333,10 +304,9 @@ impl Cod4Players {
         }
     }
 
-    /// `Ragdoll_Update` once a frame, before the bodies pose: the pool made
-    /// for the level's def and clip map (anew when either changes) and run
-    /// `frametime_ms` on. With no world or `ragdoll_enable` off every slot
-    /// goes and the corpses keep their death anims.
+    /// `Ragdoll_Update`, once a frame before the bodies pose. The pool is made anew when the def or
+    /// the clip map changes. Without a world or `ragdoll_enable` every slot goes and the corpses
+    /// keep their death anims.
     fn step_ragdolls(&mut self, frametime_ms: i32) {
         let Some(w) = self.ragdoll.as_ref().filter(|w| w.dvars.enable) else {
             if self.ragdolls.take().is_some() {
@@ -358,12 +328,9 @@ impl Cod4Players {
         r.update(frametime_ms, &*w.clip);
     }
 
-    /// Steps and poses `bodies` (entity number, its view) at
-    /// `render_time`; `snapshot_ms` is the newest snapshot's time, the
-    /// clock a body's anim rate reads. Each posed body comes back with its
-    /// index in `bodies`; one whose rig does not build is left out. Bodies
-    /// not in `bodies` are forgotten. A gunner's gun in `guns` (parallel
-    /// to `bodies`) puts his body on it.
+    /// `snapshot_ms` is the newest snapshot's time, the clock a body's anim rate reads. Each posed
+    /// body comes back with its index in `bodies`; one whose rig does not build is left out. `guns`
+    /// is parallel to `bodies`.
     #[cfg(test)]
     pub fn posed(
         &mut self,
@@ -384,10 +351,8 @@ impl Cod4Players {
         )
     }
 
-    /// [`Self::posed`], but a live body off a gun whose origin `seen`
-    /// rejects is stepped and held, not posed: it neither draws nor
-    /// casts, and [`Self::finish`] poses it when its tags or head are
-    /// asked for (cod4-client-perf.md 51).
+    /// [`Self::posed`], but a live body off a gun whose origin `seen` rejects is stepped and held
+    /// until [`Self::finish`] is asked for its tags or head (cod4-client-perf.md 51).
     pub fn posed_where(
         &mut self,
         src: &BodySource,
@@ -408,10 +373,8 @@ impl Cod4Players {
         if self.set(src).is_none() {
             return Vec::new();
         }
-        // `CG_ResetEntity`'s corpse arm (cod4-player-anims.md 9): a corpse
-        // new to the snapshot, or whose slot was reused, copies its
-        // client's models then and keeps them; a fresh one also takes over
-        // the client's live body, its death anim playing on from there.
+        // `CG_ResetEntity`'s corpse arm (cod4-player-anims.md 9): a new corpse copies its client's
+        // models and keeps them; a fresh one also takes over the client's live body.
         for (n, v) in bodies.iter().filter(|(_, v)| v.corpse) {
             let client = v.frame.client_num;
             let teleport = v.frame.eflags & TELEPORT;
@@ -566,10 +529,8 @@ impl Cod4Players {
                     .ragdoll
                     .then_some(self.ragdolls.as_mut().map(|(_, r)| r))
                     .flatten();
-                // A corpse whose ragdoll draws skins the ragdoll's bones
-                // alone, the death anim's locals under them (10.7.2): the
-                // death anim's own skins are never drawn (cod4-client-perf.md
-                // 31), and a corpse fires no tag.
+                // The ragdoll's bones alone, the death anim's locals under them
+                // (cod4-player-anims.md 10.7.2); a corpse fires no tag.
                 let transform = frame.transform();
                 if let Some((models, transform)) = ragdolled(body, rag, &rig, transform, &worlds) {
                     out.push((i, rig.clone(), PosedPlayer { transform, models }));
@@ -589,9 +550,8 @@ impl Cod4Players {
         out
     }
 
-    /// Poses the bodies of `numbers` the last [`Self::posed_where`] held, for
-    /// their tags and heads alone, as it would have posed them; returns
-    /// whether it posed any.
+    /// Poses the held bodies of `numbers`, for their tags and heads alone; returns whether it posed
+    /// any.
     pub fn finish(&mut self, src: &BodySource, numbers: impl IntoIterator<Item = u32>) -> bool {
         let mut any = false;
         for n in numbers {
@@ -639,19 +599,16 @@ impl Cod4Players {
         self.held.keys().copied()
     }
 
-    /// Body `n`'s `j_head` in the world, posing it if it was held.
+    /// In the world; poses the body if it was held.
     pub fn head(&mut self, src: &BodySource, n: u32) -> Option<Vec3> {
         self.finish(src, [n]);
         self.heads.get(&n).copied()
     }
 }
 
-/// A body's frame as drawn and its bones in it at `render_time`.
-/// `CG_PlayerTurretPositionAndBlend`: a gunner stands where his gun's
-/// placement puts him, turned with it, the group's leaves weighted as the
-/// server's (cod4-gsc.md 9.2); origin and angles in 1.7's client
-/// arithmetic, traced through `world` past the body's own entity (9.2.3),
-/// its gun's `tag_weapon` built about the view origin `view` (9.2.3.3).
+/// A body's frame and its bones in it. A gunner stands where his gun's placement puts him
+/// (`CG_PlayerTurretPositionAndBlend`, cod4-gsc.md 9.2), traced through `world` past his own entity
+/// (9.2.3), the gun's `tag_weapon` built about the view origin `view` (9.2.3.3).
 fn bone_worlds(
     set: &mut PlayerAnimSet,
     src: &BodySource,
@@ -703,8 +660,7 @@ fn bone_worlds(
     (frame, worlds)
 }
 
-/// Body `n`'s weapon tags and `j_head` in the world, its bones at
-/// `worlds` under `transform`.
+/// `worlds` are the bones under `transform`.
 fn put_tags(
     (tags, heads): (&mut HashMap<u32, WeaponTags>, &mut HashMap<u32, Vec3>),
     n: u32,
@@ -729,9 +685,8 @@ fn put_tags(
     }
 }
 
-/// What a body must reach to be posed (cod4-client-perf.md 51): the drawn
-/// view, the ground its sun shadow can fall on in view, or a spot light
-/// that can shadow. A body is a sphere round its origin.
+/// What a body, a sphere round its origin, must reach to be posed (cod4-client-perf.md 51): the
+/// drawn view, the ground its sun shadow can fall on in view, or a spot light that can shadow.
 pub struct Reach {
     eye: Vec3,
     /// Inward normals of the planes through the eye whose half-spaces
@@ -748,9 +703,8 @@ const BODY_MID: f32 = 36.0;
 const BODY_RADIUS: f32 = 112.0;
 
 impl Reach {
-    /// The view from `eye` along `basis` (forward, right, up) whose sides
-    /// lie within `tan` of forward both ways (any roll), its shadows cast
-    /// along `to_sun`'s reverse and by the spot lights in `spots`.
+    /// `basis` is forward, right, up; the view's sides lie within `tan` of forward both ways (any
+    /// roll), its shadows cast along `to_sun`'s reverse.
     pub fn new(
         eye: Vec3,
         (fwd, right, up): (Vec3, Vec3, Vec3),
@@ -788,9 +742,8 @@ impl Reach {
     }
 }
 
-/// The inward normals of the planes through the apex that bound the cone
-/// `rays` span: a plane through two of them bounds it when every other
-/// lies on one side.
+/// The planes through the apex that bound the cone `rays` span: a plane through two rays bounds it
+/// when every other lies on one side.
 fn cone_planes(rays: &[Vec3]) -> Vec<Vec3> {
     let mut planes = Vec::new();
     for a in 0..rays.len() {
@@ -818,12 +771,8 @@ fn cone_planes(rays: &[Vec3]) -> Vec<Vec3> {
 const PLACE_MASK: u32 = 0x281_0011;
 
 /// `CG_PlayerTurretPositionAndBlend` in the client's arithmetic
-/// ([`vcod_cod4::gunner_place::place_client`]) for a body on gun `g`:
-/// `tag_weapon` off the gun's skeleton built about the view origin `view`
-/// ([`vcod_cod4::gunner_place::tag_weapon_world`]), else posed off its
-/// bind and taken to the world by the gun's angles and origin; the gun's
-/// `animHorRotateInc` and the legs' turret rows. `None` when the legs anim
-/// is no turret group.
+/// ([`vcod_cod4::gunner_place::place_client`]). `tag_weapon` comes off the gun's skeleton built
+/// about the view origin `view`, else off its bind. `None` when the legs anim is no turret group.
 fn client_place(
     set: &mut vcod_cod2::player::PlayerAnimSet,
     src: &BodySource,
@@ -860,8 +809,7 @@ fn client_place(
     )
 }
 
-/// What [`Cod4Players::body_pose`] hands a test: the rig, the shared
-/// sampler's pose, the drawn locals ([`drawn_locals`]) and the controls.
+/// What [`Cod4Players::body_pose`] hands a test.
 #[cfg(test)]
 pub(crate) struct BodyPose {
     pub rig: Rc<PlayerRig>,
@@ -871,12 +819,9 @@ pub(crate) struct BodyPose {
     pub controls: vcod_common::playerpose::Controllers,
 }
 
-/// A drawn body's locals at `render_time`: `iw3mp.exe`'s `DObjCalcAnim`
-/// (0x5875f0) over its tree, each clip off its seconds, in the client's
-/// arithmetic (`vcod_cod4::xanimcalc::player_locals`, cod4-player-anims.md
-/// 11), over the bind pose. A gunner's legs, whose turret rows that tree
-/// does not carry, or a clip the zones lack keep the shared sampler's
-/// pose.
+/// `iw3mp.exe`'s `DObjCalcAnim` (0x5875f0) in the client's arithmetic (cod4-player-anims.md 11). A
+/// gunner's legs, whose turret rows that tree does not carry, or a clip the zones lack keep the
+/// shared sampler's pose.
 pub(crate) fn drawn_locals(
     body: &PlayerBody,
     rig: &PlayerRig,
@@ -909,8 +854,7 @@ pub(crate) fn drawn_locals(
     }
 }
 
-/// The skin matrices of every model of `rig` with its bones at `worlds`
-/// (the body's frame), under `f`'s transform.
+/// `worlds` are the bones in the body's frame, under `f`'s transform.
 fn posed_worlds(
     rig: &PlayerRig,
     worlds: &[(Vec3, Quat)],
@@ -927,13 +871,9 @@ fn posed_worlds(
     }
 }
 
-/// A corpse's ragdoll on this frame: its slot taken the first frame its
-/// entity reads a ragdoll type with `ragdoll_enable` on, fed the death
-/// anim's pose (`model_worlds`, the body's frame) every frame, let go once
-/// its entity takes another type. Its skins and the transform they are
-/// under once it draws, the entity's origin moved to the ragdoll's root as
-/// 0x5ba060 moves it (cod4-player-anims.md 10.7.2); `None` draws the death
-/// anim's pose.
+/// A corpse's ragdoll this frame: its skins and their transform once it draws, the entity's origin
+/// moved to the ragdoll's root (0x5ba060, cod4-player-anims.md 10.7.2). `None` draws the death
+/// anim's pose (`model_worlds`, the body's frame), which feeds the ragdoll every frame.
 fn ragdolled(
     body: &mut Body,
     rag: Option<&mut Ragdolls>,
@@ -986,8 +926,7 @@ fn ragdolled(
     Some((ragdoll_skins(body, r, id, rig, moved), moved))
 }
 
-/// The skins of a corpse at its ragdoll's pose, kept while the pose, the
-/// rig and the entity's transform hold (cod4-client-perf.md 38).
+/// Kept while the pose, the rig and the entity's transform hold (cod4-client-perf.md 38).
 fn ragdoll_skins(
     body: &mut Body,
     r: &Ragdolls,
@@ -1023,14 +962,9 @@ fn ragdoll_skins(
     skins
 }
 
-/// The ragdoll push a fired event carries (`CG_EntityEvent`'s
-/// `Ragdoll_ExplosionEvent` calls, iw3mp.exe 0x436b3e..0x437359,
-/// cod4-player-anims.md 10.1): a grenade's explode reaches its weapon's
-/// `explosionRadius` falling off from the middle, a rocket's or a
-/// custom one's the whole radius at full force; the script
-/// `physicsExplosionSphere` and `..Cylinder` carry the outer radius as
-/// the parm and the inner and the magnitude in `lerp.u`, `physicsJolt`
-/// the inner and the impulse there.
+/// The ragdoll push a fired event carries (`CG_EntityEvent`, iw3mp.exe 0x436b3e..0x437359,
+/// cod4-player-anims.md 10.1). The script pushes carry the outer radius as the parm, the inner and
+/// the magnitude (`physicsJolt`: the impulse) in `lerp.u`.
 pub fn explosion_of(
     f: &crate::play::cod4::Fired,
     weapons: &[String],
@@ -1089,9 +1023,7 @@ mod tests {
     use super::Reach;
     use glam::Vec3;
 
-    /// A body behind and below the eye is out of the view, and out of its
-    /// shadows unless a low sun behind the eye throws his shadow forward
-    /// into it or a shadowing spot light that lights the view holds him.
+    /// A low sun behind the eye throws his shadow forward into the view.
     #[test]
     fn a_body_behind_the_view_reaches_it_only_by_a_shadow() {
         let basis = (Vec3::X, Vec3::NEG_Y, Vec3::Z);

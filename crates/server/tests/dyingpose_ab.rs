@@ -1,15 +1,8 @@
-//! A dying body's bones, its timers and its corpse's event ring, ours
-//! against retail 1.1d's, 1.5b's and United Offensive 1.51b's.
-//! `client-probes/probe_dyingpose` stands one client on mp_carentan's flat
-//! prone spot facing 90, links a script_origin to each of eight bones, logs
-//! them every frame for 0.5 s, then `suicide()`s him into the dead session
-//! and logs them 2.5 s more. The killed callback clones the corpse and plays
-//! an alias on it (docs/research/cod11-combat.md 5.2 and 16.4, "The dying
-//! body"). `client-probes/probe_corpseblast` kills him with his own frag,
-//! in the entity pass, for the corpse's 0x800 clock (5.2).
-//!
-//! The 1.1 gates need `COD_DIR` at a 1.1 install, the 1.5 ones at a 1.5 or UO
-//! install (its `main/`), the UO ones at a UO install.
+//! A dying body's bones, timers and corpse event ring against 1.1d, 1.5b and UO
+//! (cod11-combat.md 5.2 and 16.4, "The dying body").
+//! `client-probes/probe_dyingpose` logs eight bones every frame round a
+//! `suicide()`; `probe_corpseblast` kills him with his own frag, in the entity
+//! pass, for the corpse's 0x800 clock.
 
 use crate::common;
 
@@ -125,10 +118,9 @@ fn retail_timers(p: &Cod1Wire, tag: &str) -> Vec<Timers> {
     .collect()
 }
 
-/// The death's `legsTimer` and `torsoTimer`: both the clip's duration + 50
-/// on the first dead snapshot, counted from the last cmd's serverTime, then
-/// run down by every cmd's msec, so each reaches 0 at one serverTime
-/// (combat doc 16.4.1).
+/// `legsTimer` and `torsoTimer`: the clip's duration + 50 on the first dead
+/// snapshot, counted from the last cmd's serverTime, then run down by every
+/// cmd's msec (combat doc 16.4.1).
 fn check_timers(fs: Option<vcod_common::pk3::Pk3Fs>, p: &Cod1Wire, tag: &str, seed: u64) {
     let Some(fs) = fs else { return };
     let retail = retail_timers(p, tag);
@@ -253,9 +245,8 @@ fn check_corpse(fs: Option<vcod_common::pk3::Pk3Fs>, p: &Cod1Wire, tag: &str, se
     }
 }
 
-/// The dead session's bones: retail's controller hook still runs on a body
-/// with `EF_DEAD` and sets `tag_origin`'s yaw to the legs' world yaw
-/// (combat doc 16.4.1).
+/// The controller hook still runs on a body with `EF_DEAD` and sets
+/// `tag_origin`'s yaw to the legs' (combat doc 16.4.1).
 #[test]
 fn a_dying_body_poses_like_retail() {
     check_pose(vcod_common::testing::game_fs_11(), FIXTURE, SEED);
@@ -273,10 +264,8 @@ fn a_dying_body_poses_like_uo() {
     check_pose(vcod_common::testing::uo_fs(), FIXTURE_UO, SEED_UO);
 }
 
-/// `cloneplayer` hands the corpse back as an entity, and an alias played on
-/// it rides the corpse's own ring: retail's first snapshot of entity 64
-/// (`net/snapshots-dyingpose.bin`) sent `eventSequence` 1, event 172
-/// (`EV_SOUND_ALIAS`), parm 4, `eFlags` 0x818 and the body's yaw 90.
+/// `cloneplayer` returns the corpse as an entity: an alias on it is
+/// `EV_SOUND_ALIAS` in the corpse's own ring.
 #[test]
 fn a_sound_played_on_a_corpse_rides_its_ring() {
     check_corpse(
@@ -434,11 +423,9 @@ fn ours_blast(fs: vcod_common::pk3::Pk3Fs) -> (Vec<String>, CorpseClock) {
     (sv.script_log().to_vec(), clock)
 }
 
-/// A death in the entity pass: the grenade's blast runs the killed
-/// callback on this frame's `level.time`, not the last frame's a cmd runs
-/// on, so the clone's 250 ms think clears 0x800 250 ms after the corpse
-/// first rides a snapshot where a cmd-path death's clears it after 200
-/// (combat doc 5.2).
+/// A death in the entity pass runs on this frame's `level.time`, a cmd's death
+/// on the last frame's, so the clone's 250 ms think clears 0x800 after 250 ms
+/// on the wire, not 200 (combat doc 5.2).
 fn check_blast(fs: Option<vcod_common::pk3::Pk3Fs>, p: &Cod1Wire, tag: &str, fixture: &str) {
     let Some(fs) = fs else { return };
     let frames = vcod_common::testing::fixture_frames(

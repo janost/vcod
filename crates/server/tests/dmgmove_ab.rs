@@ -1,18 +1,9 @@
-//! A player a damage callback moves into another player, and the cmds that
-//! run after it, ours against retail 1.1d's, 1.5b's and UO 1.51b's
-//! (docs/research/cod11-player-clip.md 13.6). `client-probes/probe_dmgmove`
-//! drops one `--probe-uo-weapon direct` client next to another; his
-//! landing's `MOD_FALLING` callback, inside his own cmd, `setOrigin`s him
-//! into the other player, or the other player into him, and the cmds behind
-//! it in that frame start inside a body.
-//!
-//! Each capture carries both clients' `CMDS` lines and the server's receive
-//! order (`RECV`, docs/dev/retail.md "Receive order"), so ours runs every cmd
-//! on retail's side of each frame and in retail's order. Held exactly: every
-//! line of a trial from its drop to the first frame after the landing, times
-//! taken off the drop's. Later frames ride the end frame's `StuckInClient`
-//! push, a `rand()` draw (player-clip doc 6.4). Needs `COD_DIR` at the
-//! capture's install.
+//! A player a damage callback moves into another player, and the cmds behind it
+//! in that frame, against 1.1d, 1.5b and UO (`client-probes/probe_dmgmove`,
+//! cod11-player-clip.md 13.6). Ours runs every cmd on retail's side of each
+//! frame, in retail's receive order (`RECV`, docs/dev/retail.md "Receive
+//! order"). Exact from each drop to the first frame after the landing; later
+//! frames ride `StuckInClient`'s push, a `rand()` draw (6.4).
 
 use crate::common;
 

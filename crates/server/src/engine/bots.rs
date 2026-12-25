@@ -1,8 +1,7 @@
 //! The bot glue CoD2's and CoD4's servers share over their [`Conn`] slots:
-//! adding a bot, the reliable commands a bot reads, and the shared bot
-//! admin's hooks (`server/bot_admin.rs`'s [`AdminHost`]). A [`BotGame`]
-//! hook is what the two games do differently. The bots' state is
-//! [`GameBots`]; CoD1's server keeps its own admin.
+//! adding a bot, the reliable commands it reads, and the shared bot admin's
+//! hooks (`server/bot_admin.rs`'s [`AdminHost`]). A [`BotGame`] hook is what
+//! the two do differently; CoD1's server keeps its own admin.
 
 use std::collections::BTreeMap;
 
@@ -283,11 +282,9 @@ where
         }
     }
 
-    /// The team menu's answer from the bot, as its button sends it; the
-    /// stock handlers switch a dead or spectating player and reopen the
-    /// weapon or class menu, which the bot answers again. The reply runs
-    /// at once, but not while the script's menu loop waits out the bot's
-    /// yell and would lose it: a later pass moves the bot.
+    /// The team menu's answer from the bot: the stock handlers reopen the weapon or class
+    /// menu, which it answers again. Not while the script's menu loop waits out the bot's
+    /// yell, which would lose the reply: a later pass moves the bot.
     fn move_bot(&mut self, slot: usize, side: Side) {
         let (now, wait) = (self.now(), self.menu_wait_ms());
         let yells = self.game.bots().map(|b| &b.driver.yells);

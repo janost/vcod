@@ -23,11 +23,9 @@ use super::{
 use crate::console::shell::Shell;
 use crate::hud::font::UiFonts;
 
-/// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0): appends the menus the list
-/// at `list` names, in order. A missing list falls back to [`MENU_LIST`]
-/// with retail's warning. Each file is tried under `cl_language`'s
-/// directory first ([`ui_menu::localized_menu_path`]).
-/// Returns what the files' `assetGlobalDef`s set, the last one winning.
+/// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0): a missing list falls back to
+/// [`MENU_LIST`] with retail's warning, and each file is tried under `cl_language`'s
+/// directory first. Returns what the files' `assetGlobalDef`s set, the last one winning.
 fn load_menus(fs: &dyn AssetSource, list: &str, language: &str, menus: &mut Vec<UiMenu>) -> Assets {
     let read = |p: &str| fs.read(p).map(|b| String::from_utf8_lossy(&b).into_owned());
     let text = read(list).or_else(|| {
@@ -49,9 +47,8 @@ fn load_menus(fs: &dyn AssetSource, list: &str, language: &str, menus: &mut Vec<
                 assets.item_focus_sound = file.item_focus_sound.or(assets.item_focus_sound);
                 assets.cursor = file.cursor.or(assets.cursor);
             }
-            // Stock lists name files no pak ships (CoD2's eleven,
-            // cod2-fonts-menus.md); `UI_ParseMenuInternal` (Mac 0x1acac4)
-            // skips one without a warning.
+            // Stock lists name files no pak ships; `UI_ParseMenuInternal` (Mac
+            // 0x1acac4) skips one without a warning.
             None => log::trace!("ui: no {path}, skipped"),
         }
     }
@@ -76,7 +73,6 @@ impl Assets {
     }
 }
 
-/// Each item's starting state.
 fn item_states(menus: &[UiMenu]) -> Vec<Vec<ItemState>> {
     menus
         .iter()
@@ -251,7 +247,7 @@ impl Ui {
         if let Some(c) = &mut self.cod2
             && c.place(&mut self.menus, w, h)
         {
-            // The kept text rects were measured off the old rects.
+            // They were measured off the old rects.
             self.text_rects.borrow_mut().clear();
         }
     }
@@ -282,10 +278,9 @@ impl Ui {
         self.browser.master_query = master_query;
     }
 
-    /// `ui_load` (`UI_Load`, 0x400086c0): reload the menus off the list
-    /// `ui_menuFiles` names, close them all and reopen the one that had
-    /// focus. [`INGAME_LIST`]'s menus are gone until the next restart, as
-    /// `UI_Load` resets the menus and loads the one list.
+    /// `ui_load` (`UI_Load`, 0x400086c0): reloads off the list `ui_menuFiles`
+    /// names and reopens the menu that had focus. [`INGAME_LIST`]'s menus are
+    /// gone until the next restart, as `UI_Load` loads the one list.
     pub fn reload(
         &mut self,
         fs: &Pk3Fs,
@@ -323,12 +318,9 @@ impl Ui {
         }
     }
 
-    /// The cgame's script menu precache (cgame_mp_x86.dll 0x3002c060): each
-    /// name in configstrings 1180..1211 loads as a UI menu from
-    /// `ui_mp/scriptmenus/<name>.menu`, `cl_language`'s directory first (UI
-    /// `vmMain` 15, 0x40008330), after the lists' menus. The ones loaded
-    /// before go first, closed. Returns the names with no file; retail
-    /// drops the game over one (`Could not load script menu file`).
+    /// The cgame's script menu precache (cgame_mp_x86.dll 0x3002c060, UI 0x40008330)
+    /// after the lists' menus; the ones loaded before go first, closed. Returns the names
+    /// with no file, over which retail drops the game.
     pub fn load_script_menus(
         &mut self,
         fs: &dyn AssetSource,
@@ -417,8 +409,6 @@ mod tests {
         assert!(out.contains(&UiEffect::Command("quit".into())));
     }
 
-    /// A failure told over the browser goes back to the browser; a drop's
-    /// popup after it opens the main menu as ever.
     #[test]
     fn a_told_failure_keeps_the_menu_under_it() {
         let Some(mut ui) = ui() else { return };
@@ -489,9 +479,8 @@ mod tests {
         assert_eq!(out, [ran("zmod_opened")]);
     }
 
-    /// `_UI_Init` adds `ingame.txt`'s menus after `menus.txt`'s, and each
-    /// file is tried under `cl_language`'s directory first; `ui_load`
-    /// resets the menus and loads only the one list.
+    /// `_UI_Init` adds `ingame.txt`'s menus after `menus.txt`'s; `ui_load`
+    /// loads only the one list.
     #[test]
     fn the_ui_loads_ingame_txt_and_the_language_directory_first() {
         let mut fs = Pk3Fs::empty();
@@ -529,8 +518,6 @@ mod tests {
         );
     }
 
-    /// `ui_load` reads the list `ui_menuFiles` names, falls back to the stock
-    /// list when it is missing, and reopens the menu that had focus.
     #[test]
     fn ui_load_reloads_off_the_named_list_and_reopens_the_focused_menu() {
         let mut fs = Pk3Fs::empty();
@@ -565,9 +552,6 @@ mod tests {
         assert_eq!(out, [ran("stock_a")]);
     }
 
-    /// The client builds its UI with a server cache and restarts it with
-    /// the old lists: both keep the loaded menu's nine columns (issue #3,
-    /// a 1.5 list drawn in 1.1's six).
     #[test]
     fn a_new_server_cache_or_carried_lists_keep_the_menus_columns() {
         let menu = r#"{ menuDef { name "joinserver" rect 0 0 640 480
@@ -604,8 +588,6 @@ mod tests {
         assert_eq!(quads.last().unwrap().texture, "ui/assets/mod_cursor");
     }
 
-    /// A scroll thumb held on a script menu lets go when the script menus
-    /// are reloaded: a mouse move after it indexes nothing gone (BUG-081).
     #[test]
     fn a_held_thumb_lets_go_when_the_script_menus_reload() {
         let Some(fs) = vcod_common::testing::stock_fs_11() else {

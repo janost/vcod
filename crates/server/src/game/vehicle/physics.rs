@@ -122,10 +122,8 @@ pub struct VehiclePush {
 /// The world as the step traces it. Every trace passes the vehicle itself
 /// (its own collmap brush model and DObj), as retail's pass entity does.
 pub trait VehicleWorld {
-    /// `trap_Trace`: a box sweep, a point when `mins == maxs == 0`, a
-    /// position test when `start == end`. Bodies clip only under
-    /// `CONTENTS_BODY` (0x2000000) and vehicles' collmaps only under
-    /// 0x800000, as their `r.contents` say.
+    /// `trap_Trace`: a box sweep, a point when `mins == maxs == 0`, a position test when `start ==
+    /// end`. Bodies clip only under 0x2000000 and vehicles' collmaps only under 0x800000.
     fn trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> VehTrace;
     fn entity(&self, num: u32) -> HitEntity;
     /// The other pool records, as `VEH_PhysicsNotRequired`'s walk reads
@@ -141,7 +139,6 @@ pub struct PoolRecord {
     pub entity: u32,
     pub origin: Vec3,
     pub velocity: Vec3,
-    /// [`Physics::still`].
     pub still: bool,
 }
 
@@ -310,7 +307,6 @@ pub struct StepOutput {
     pub driver_flag_200000: Option<bool>,
     /// The horn sounded: the parent adds 0.04 to the alt heat.
     pub horn: bool,
-    /// `turret_on_target`.
     pub turret_on_target: bool,
     /// Other vehicles the probes struck, for the parent to push.
     pub pushes: Vec<VehiclePush>,
@@ -467,12 +463,9 @@ impl Physics {
         self.s.angles
     }
 
-    /// `Scr_Vehicle_Init`'s physics (0x8c5ab), at spawn + 50: a four-wheel
-    /// or tank settles on its wheels (the plane sets its height, a third of
-    /// the way to the plane's pitch and roll), then the previous pose is the
-    /// settled one. The committed copy (`rec+0x170`) keeps `VEH_InitPhysics`'
-    /// spawn pose, so a vehicle that settled runs its first think's
-    /// collision probes (coduo-vehicles.md 15.2).
+    /// `Scr_Vehicle_Init`'s physics (0x8c5ab), at spawn + 50: a four-wheel or tank settles on its
+    /// wheels. The committed copy (`rec+0x170`) keeps the spawn pose, so one that settled runs its
+    /// first think's collision probes (coduo-vehicles.md 15.2).
     pub fn init(&mut self, info: &VehicleInfo, world: &impl VehicleWorld, driven: bool) {
         if info.kind == KIND_FOUR_WHEEL || info.kind == KIND_TANK {
             self.suspension(info, world, driven);
@@ -648,9 +641,8 @@ impl Physics {
         self.engine_blend[1] = step_prop(x, self.engine_blend[1], 4.0);
     }
 
-    /// `VEH_PhysicsNotRequired(ent, 1)` (0x87a13): at rest, and so is every
-    /// other record within 1024 (0x87c2d..0x87cc3). The walk runs on each
-    /// pass's drive and reads a velocity this think's push already wrote
+    /// `VEH_PhysicsNotRequired(ent, 1)` (0x87a13): at rest, and so is every other record within
+    /// 1024. It runs on each pass's drive and reads a velocity this think's push already wrote
     /// (coduo-vehicles.md 17.6).
     fn physics_not_required(&self, world: &impl VehicleWorld, pushes: &[VehiclePush]) -> bool {
         self.still()
@@ -995,9 +987,8 @@ impl Physics {
         let old = self.s.velocity;
         let s0 = len(old);
         let mut v = clip(old, g.normal);
-        // The test reads the sum on the stack (0x8120e..0x8123a): a velocity
-        // whose dot rounds to a float 0 still renormalizes, and one whose
-        // squared length does too stays put and underflows to 0 on the scale.
+        // Read on the x87 stack (0x8120e): a velocity whose dot rounds to a float 0 still
+        // renormalizes, one whose squared length does too underflows to 0 on the scale.
         if 0.0 < dot64(v, old) {
             normalize_in_place(&mut v);
             v *= s0;
@@ -1401,11 +1392,8 @@ impl Physics {
             self.jolt(info, n, scale, 0.0, accel, now);
         }
 
-        // Another vehicle's push (`script_vehicle`, scr_const 0x82): the
-        // parent owns every other record, so the step hands it the kick
-        // and the velocity it leaves. Retail writes the other record at
-        // once (0x839aa, 0x83ddd), so a second hit this think reads what
-        // the first left.
+        // The parent owns every other record, so the step hands it the push. Retail writes it at
+        // once (0x839aa, 0x83ddd): a second hit this think reads what the first left.
         let mut pushed = false;
         if let Some(mut e) = struck.filter(|e| e.vehicle)
             && let Some(other_max) = e.vehicle_max_speed
@@ -1424,11 +1412,8 @@ impl Physics {
                 let scale = fguard::clamp(impact + impact, 0.2, 0.5);
                 push.jolt = Some((d, scale));
             }
-            // The share of the other's top speed this hit hands on: its
-            // ratio to ours, times 100, times our speed's share of our own
-            // top speed clamped to 0.5..1. The share stays on the stack into
-            // each component, one rounding apiece (0x83a7a..0x83b9f,
-            // 0x83c3c..0x83dcb).
+            // Our speed's share of our own top speed is clamped to 0.5..1. It stays on the x87
+            // stack into each component, one rounding apiece (0x83a7a, 0x83c3c).
             let k = f64::from(other_max / info.max_speed * 100.0);
             let r = f64::from(len(self.s.velocity)) / f64::from(info.max_speed);
             let share = fguard::clamp64(r, 0.5, 1.0);
@@ -1442,10 +1427,8 @@ impl Physics {
                 }
                 push.velocity = v;
             }
-            // Not moving away from it: one no faster-topped than us takes
-            // the closing speed off ours, a faster-topped one stops us
-            // (0x84341, 0x84361, the zeroing at 0x848d6). Moving away
-            // leaves ours alone.
+            // Only when not moving away: one no faster-topped than us takes the closing speed off
+            // ours, a faster-topped one stops us (0x84341, 0x848d6).
             if 0.0 <= dot(e.origin - self.s.origin, self.s.velocity) {
                 if other_max <= info.max_speed {
                     let rel = len(push.velocity - self.s.velocity);
@@ -1578,11 +1561,8 @@ impl Physics {
         false
     }
 
-    /// 0x7d492: a sway kick off `dir` (pitch from its forward part, roll
-    /// from its left part, the pair normalized), `2 * scale` seconds long;
-    /// while it runs a hit's lockout caps the speed at `speed * speed_scale`
-    /// and the accel at `accel`. The main gun fires one along the barrel's
-    /// back (0.75, 0, 0), pain and `joltBody` theirs.
+    /// A sway kick off `dir` (0x7d492), `2 * scale` seconds long; while it runs a hit's lockout
+    /// caps the speed at `speed * speed_scale` and the accel at `accel`.
     pub fn jolt(
         &mut self,
         info: &VehicleInfo,
@@ -1801,12 +1781,9 @@ impl Physics {
     }
 }
 
-/// `VEH_PlayerCollision`'s push (0x8213f) of a body at `player_origin`
-/// moving at `player_velocity`: its new velocity, the damage and where the
-/// `vehicle_hit_person` alias plays. `None` for a vehicle under 0.01 u/s.
-/// The parent skips a seated player (`ps.eFlags & 0x100000`), and deals
-/// the damage and plays the sound only 500 ms after the last
-/// (`client+0x4728`).
+/// `VEH_PlayerCollision`'s push (0x8213f): the body's new velocity, the damage and where the
+/// `vehicle_hit_person` alias plays. `None` for a vehicle under 0.01 u/s. The parent skips a seated
+/// player and paces damage and sound 500 ms apart.
 pub fn player_push(
     vehicle_origin: Vec3,
     vehicle_velocity: Vec3,
@@ -2144,8 +2121,7 @@ fn transpose_transform(v: Vec3, ax: &[Vec3; 3]) -> Vec3 {
 mod tests {
     use super::*;
 
-    /// The yaw truncates to 65536ths, toward zero: a coasting hull's rate
-    /// bleeds on it (coduo-vehicles.md 12).
+    /// coduo-vehicles.md 12.
     #[test]
     fn an180_truncates_to_16_bit_units() {
         let unit = 360.0 / 65536.0;
@@ -2166,8 +2142,6 @@ mod tests {
         assert_eq!(pack(-5e-7), 126);
     }
 
-    /// The constant-rate chase lands on the target inside a step and
-    /// wraps across 180.
     #[test]
     fn the_turret_chase_steps_at_its_rate_and_lands() {
         assert_eq!(step_const(10.0, 0.0, 30.0), 1.5);
@@ -2178,8 +2152,6 @@ mod tests {
         assert!(wrap_const(10.0, 1e30, 30.0).is_finite());
     }
 
-    /// On walkable ground the clip keeps the horizontal heading and puts the
-    /// vertical on the plane.
     #[test]
     fn the_walkable_clip_keeps_the_heading() {
         let n = Vec3::new(0.6, 0.0, 0.8);
@@ -2275,10 +2247,7 @@ mod tests {
         }
     }
 
-    /// A tank driven into a parked one of its own kind pushes it: the
-    /// struck one is kicked and handed a velocity away from the driver,
-    /// and the driver's own is cut by the closing speed
-    /// (0x827ab's `script_vehicle` arm).
+    /// 0x827ab's `script_vehicle` arm.
     #[test]
     fn a_tank_pushes_the_tank_it_drives_into() {
         let info = panzer();
@@ -2315,8 +2284,7 @@ mod tests {
         assert!(ours.x < 0.8 * info.max_speed, "{ours}");
     }
 
-    /// A `script_vehicle` whose `angles` key reads 9e9 drives: its spawn
-    /// reduces the angles, so the suspension's 360 folds end.
+    /// The spawn reduces the angles, so the suspension's 360 folds end.
     #[test]
     fn a_vehicle_spawned_at_a_huge_angle_drives() {
         let info = panzer();
@@ -2359,11 +2327,8 @@ mod tests {
         }
     }
 
-    /// A wreck's duplicate: spawned where the burning tank stands, it
-    /// settles at init, so its first think fails the "nothing moved" test
-    /// and its probes play the impact alias about 2500 up; unlinked
-    /// changes nothing, no collmap skips the probes (coduo-vehicles.md
-    /// 15.2).
+    /// It settles at init, so its first think fails the "nothing moved" test; no collmap skips the
+    /// probes (coduo-vehicles.md 15.2).
     #[test]
     fn a_settled_vehicle_inside_another_plays_the_impact_once() {
         let mut info = panzer();
@@ -2414,10 +2379,7 @@ mod tests {
         }
     }
 
-    /// A duplicate at rest inside a parked tank: the first pass strikes and
-    /// pushes the tank and restores the spawn pose, and the second pass
-    /// steps because the walk reads the velocity the push just wrote
-    /// (0x8811c on each pass; coduo-vehicles.md 17.6).
+    /// 0x8811c on each pass (coduo-vehicles.md 17.6).
     #[test]
     fn a_vehicle_steps_its_second_pass_after_pushing_a_parked_one() {
         let info = panzer();
@@ -2450,9 +2412,7 @@ mod tests {
         }
     }
 
-    /// Driving into a faster-topped vehicle stops ours dead: the hit's
-    /// think ends with no more than the retry's one step of accel
-    /// (0x848d6), where one no faster-topped only takes the closing speed.
+    /// 0x848d6; the retry adds one step of accel.
     #[test]
     fn a_vehicle_driven_into_a_faster_topped_one_stops() {
         let info = panzer();
@@ -2524,10 +2484,7 @@ mod tests {
         }
     }
 
-    /// A think whose retry strikes the same vehicle again reads the record
-    /// the first hit wrote (retail writes it at once, 0x839aa and 0x83ddd):
-    /// the kick still runs, so no second one, and a velocity under the
-    /// share gains the share again.
+    /// Retail writes the record at once (0x839aa, 0x83ddd).
     #[test]
     fn a_second_hit_in_one_think_builds_on_the_first_push() {
         let info = panzer();
@@ -2567,8 +2524,7 @@ mod tests {
         );
     }
 
-    /// A file without `accelSpringTension` still sways: 0 over 0 sent the
-    /// hull's pitch to NaN on the first step.
+    /// 0 over 0 is NaN.
     #[test]
     fn a_vehicle_with_no_spring_tension_keeps_a_finite_sway() {
         let info = VehicleInfo {
@@ -2583,9 +2539,7 @@ mod tests {
         assert_ne!(s.sway_pitch, 0.0);
     }
 
-    /// From rest under full throttle the Panzer gains `0.05 * accel` a
-    /// step up to `0.8 * maxSpeed` (211.2), and the tracks scroll
-    /// `trunc(1.5625 * v)` a step (entity `time`).
+    /// The Panzer: `0.05 * accel` a step up to `0.8 * maxSpeed`, 211.2.
     #[test]
     fn full_throttle_ramps_to_four_fifths_of_max_speed() {
         let info = panzer();

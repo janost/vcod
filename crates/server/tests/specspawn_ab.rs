@@ -1,17 +1,9 @@
-//! A spectator's spawn think, ours against retail's. `client-probes/probe_specspawn`
-//! spawns a spectator who holds forward again as a spectator every 2 s.
-//! 1.5b's and UO's `ClientSpawn` run the client's last cmd for a spectator
-//! as for a player, so the spawn frame's snapshot has him flown 100 ms off
-//! the spot; 1.1d's null cmd leaves him on it (cod15-movement.md 4.2, "The
-//! spawn's lie-down"). The fixtures' `EDGE origin` lines are the probe
-//! client's snapshots on the spawn frames.
-//!
-//! The script's own read of `self.origin` straight after the `spawn` (the
-//! `PROBE spec` lines) shows the think's origin too: retail's think runs
-//! inside the builtin.
-//!
-//! The tests need `COD_DIR` at the install each names and return early
-//! without.
+//! A spectator's spawn think against 1.1d, 1.5b and UO:
+//! `client-probes/probe_specspawn` respawns one who holds forward every 2 s.
+//! 1.5b's and UO's `ClientSpawn` run his last cmd, so the spawn frame has him
+//! 100 ms off the spot; 1.1d's null cmd leaves him on it (cod15-movement.md
+//! 4.2, "The spawn's lie-down"). `self.origin` straight after the `spawn` shows
+//! it too: the think runs inside the builtin.
 
 use crate::common;
 

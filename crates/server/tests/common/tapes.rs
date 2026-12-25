@@ -8,7 +8,6 @@ use vcod_common::weapon::WeaponDef;
 pub static TAPE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/tapes");
 
-/// The tape of capture `file` (`<capture>.tape`).
 pub fn tape_path(file: &str) -> String {
     format!("{TAPE_DIR}/{}.tape", file.trim_end_matches(".txt"))
 }
@@ -37,11 +36,9 @@ fn weapon_pairs(text: &str) -> Vec<(String, String)> {
     out
 }
 
-/// Writes the weapon list `names` (1-based, as configstring 7 orders it)
-/// to `list` in the tape directory. A weapon in `carried` keeps its
-/// numbers and the type names pmove reads; models, sounds, effects, icons
-/// and display names stay out. The rest keep only the names
-/// `weapon_table::assign_indices` numbers the ammo slots by.
+/// Writes the weapon list `names` (1-based, as configstring 7 orders it) to `list` in the
+/// tape directory. A weapon in `carried` keeps its numbers and the names pmove reads, the
+/// rest only what `weapon_table::assign_indices` numbers the ammo slots by.
 pub fn write_weapons(fs: &Pk3Fs, names: &str, carried: &BTreeSet<usize>, list: &str) {
     const NAMES: [&str; 3] = ["ammoName", "clipName", "sharedAmmoCapName"];
     const TYPES: [&str; 3] = ["weaponType", "weaponClass", "altWeapon"];

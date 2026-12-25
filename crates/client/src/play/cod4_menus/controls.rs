@@ -1,10 +1,6 @@
-//! The in-game menu's controls on vcod's console: the bind rows, the
-//! yes/no, multi and slider option controls, the list boxes and their
-//! feeders (the call vote's maps and players, the mute list), the
-//! `uiScript`s their buttons run, and the mute. The behaviour and its
-//! labels are cod4-hud.md 12.6's; most of it is INFERRED, not yet
-//! confirmed on 1.7. An option whose dvar vcod has no cvar for draws
-//! greyed and takes no key.
+//! The in-game menu's controls on vcod's console (cod4-hud.md 12.6): the bind rows, the option
+//! controls, the list boxes and their feeders, the `uiScript`s their buttons run, and the mute. An
+//! option whose dvar vcod has no cvar for draws greyed and takes no key.
 
 use vcod_cod4::assets::ui::{ListBox, MultiDef, TypeData};
 use vcod_cod4::menuexp::{atof, atoi};
@@ -27,27 +23,9 @@ use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::hudelem::format_g;
 use std::sync::Arc;
 
-/// The CoD4 dvars an option control sets and the vcod cvar each is: the
-/// mouse's (`lib.rs`'s `mouse_frame`), `r_gamma` (the gamma pass),
-/// `fx_marks` as `cg_marks` (the marks), `cg_drawCrosshair`
-/// (`cod4_crosshair`), `sm_enable` (the sun shadows), `cl_allowDownload`
-/// (the join's downloads), `name` (Multiplayer's name field copies
-/// `ui_name` into it on close), and `snd_volume`, the master volume
-/// ([`ScriptMenus::host_cvar`]). `m_pitch` is the invert mouse row's,
-/// through `uiScript update ui_mousePitch`. `ui_browserShowCoD4x` is
-/// vcod's own browser filter (`browser::SHOW_COD4X`). The graphics and
-/// game pages' (cod4-front-end.md 9): the video mode, refresh rate and
-/// anti-aliasing (`vid_restart`), `r_vsync` as `r_swapInterval`, glow,
-/// specular, the dynamic light limit, model detail, water animation, the
-/// mip filter, `cg_blood`, `monkeytoy` (the console key), depth of field
-/// (`r_dof_enable`) and `r_zFeather`, which Soften Smoke Edges'
-/// `ui_zfeather` copy sets as the page closes; the aspect ratio
-/// (`vid_restart`), the texture page's picmip dvars (`r_applyPicmip`) and
-/// its anisotropy (`r_texFilterAnisoMin`, live), and `ragdoll_enable`.
-/// The voice page's record level slider, `winvoice_mic_reclevel`, and the
-/// meter's scaler, `winvoice_mic_scaler`.
-/// Create a Class's class names, `customclass1`..`5`, which its rename
-/// field sets.
+/// The CoD4 dvars an option control sets and the vcod cvar each is (cod4-front-end.md 9). `m_pitch`
+/// is set through `uiScript update ui_mousePitch`, `snd_volume` goes to the master volume
+/// ([`ScriptMenus::host_cvar`]).
 const VCOD_CVARS: [(&str, &str); 40] = [
     ("customclass1", "customclass1"),
     ("customclass2", "customclass2"),
@@ -91,10 +69,8 @@ const VCOD_CVARS: [(&str, &str); 40] = [
     ("winvoice_mic_scaler", "winvoice_mic_scaler"),
 ];
 
-/// The graphics pages' `ui_r_*` copies whose dvar vcod has
-/// (`options_graphics.cfg`, `options_graphics_texture`'s `onOpen`): they
-/// live in the UI's table until the video restart popup or
-/// `apply_picmip_popmenu` copies them back.
+/// The graphics pages' `ui_r_*` copies whose dvar vcod has: they live in the UI's table until the
+/// video restart popup or `apply_picmip_popmenu` copies them back.
 const UI_VIDEO_COPIES: [&str; 10] = [
     "ui_r_mode",
     "ui_r_displayRefresh",
@@ -108,9 +84,7 @@ const UI_VIDEO_COPIES: [&str; 10] = [
     "ui_r_picmip_spec",
 ];
 
-/// Whether `d` is one of the Options pages' `ui_*` copies of a video or
-/// sound dvar (`ui_r_*`, `ui_snd_*`, `ui_zfeather`, `ui_outputConfig`;
-/// `options_graphics.cfg`, `options_graphics_texture`, `options_sound`).
+/// The Options pages' `ui_*` copies of a video or sound dvar.
 fn options_copy(d: &str) -> bool {
     let d = d.to_ascii_lowercase();
     d.starts_with("ui_r_")
@@ -119,14 +93,11 @@ fn options_copy(d: &str) -> bool {
         || d == "ui_outputconfig"
 }
 
-/// The owner draw of the game type a call vote's typemap picks
-/// (`UI_NETGAMETYPE`): it draws `ui_netGameType`'s display name and a
-/// click steps it.
+/// The owner draw of a call vote's game type: `ui_netGameType`'s display name, which a click steps.
 pub const UI_NETGAMETYPE: i32 = 245;
 /// The owner draw of Start New Server's map preview (`UI_DrawMapPreview`).
 pub const UI_MAPPREVIEW: i32 = 254;
-/// The feeders: the maps of `ui_netGameType` (`FEEDER_ALLMAPS`), the
-/// players (`FEEDER_PLAYER_LIST`) and the mute list (`FEEDER_MUTELIST`).
+/// The feeders: the maps of `ui_netGameType`, the players and the mute list.
 const FEEDER_MAPS: f32 = 4.0;
 const FEEDER_PLAYERS: f32 = 7.0;
 const FEEDER_MUTELIST: f32 = 20.0;
@@ -140,16 +111,16 @@ pub enum ItemKey {
     Right,
 }
 
-/// The call vote's lists: `mp/cod2maps.arena`'s maps and the game types
-/// (name, display name key) in `_gametypes.txt`'s order.
+/// `mp/cod2maps.arena`'s maps and the game types (name, display name key) in `_gametypes.txt`'s
+/// order.
 #[derive(Clone, Debug, Default)]
 pub struct Lists {
     pub maps: Vec<Arena>,
     pub gametypes: Vec<(String, String)>,
 }
 
-/// A control's slider in grid units: the bar's left and top, the thumb's
-/// centre x (`Item_Slider_Paint`, `Item_Slider_ThumbPosition`).
+/// In grid units: the bar's left and top, the thumb's centre x (`Item_Slider_Paint`,
+/// `Item_Slider_ThumbPosition`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slider {
     pub x: f32,
@@ -160,8 +131,7 @@ pub struct Slider {
 /// A list box scroll bar's width, and each arrow's and the thumb's side.
 pub const SCROLL: f32 = 16.0;
 
-/// A list box's scroll bar ([`ScriptMenus::scroll_bar`]), grid units:
-/// the column's left edge, the thumb's top, and the largest first row.
+/// In grid units: the column's left edge, the thumb's top, and the largest first row.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScrollBar {
     pub x: f32,
@@ -169,12 +139,9 @@ pub struct ScrollBar {
     pub max: usize,
 }
 
-/// The thumb's path down a vertical list box of grid rect `r` whose first
-/// row runs 0..=`max` (cod4-hud.md 12.6): its top starts a unit under the
-/// up arrow, each first row moves it an equal share of the travel, and its
-/// bottom stays two units clear of the down arrow. Not CoD1's
-/// `frontend/listbox.rs` maths, which truncates the thumb's top and scrolls
-/// one row past a full last page.
+/// The thumb's path for first rows 0..=`max` of a list box of grid rect `r` (cod4-hud.md 12.6).
+/// CoD1's `frontend/listbox.rs` truncates the thumb's top and scrolls one row past a full last
+/// page.
 struct ThumbPath {
     top: f32,
     travel: f32,
@@ -220,8 +187,7 @@ impl ScriptMenus {
         self.browser.dirty = true;
     }
 
-    /// The vcod cvar a CoD4 dvar is, `None` for one vcod has none for.
-    /// `snd_volume` is the shell's master volume (`audio::volume_cvar`).
+    /// `None` for a dvar vcod has no cvar for.
     pub(super) fn host_cvar(&self, dvar: &str) -> Option<&'static str> {
         if dvar.eq_ignore_ascii_case("snd_volume") {
             return Some(if self.host.cvars.contains_key("snd_volume") {
@@ -236,8 +202,8 @@ impl ScriptMenus {
             .map(|&(_, c)| c)
     }
 
-    /// Sets a dvar: a vcod cvar through the console (archived, so the
-    /// config keeps it), any other in the UI's table.
+    /// A vcod cvar goes through the console (archived, so the config keeps it), any other into the
+    /// UI's table.
     pub(super) fn set_dvar(&mut self, name: &str, value: &str) {
         match self.host_cvar(name) {
             Some(c) => {
@@ -253,9 +219,8 @@ impl ScriptMenus {
         }
     }
 
-    /// `Item_EnableShowViaDvar`: whether `dvarTest`'s value is
-    /// in `enableDvar`'s list, read through `flag` (1 enable, 4 show: the
-    /// flag set, listed; else not listed); true with no test.
+    /// `Item_EnableShowViaDvar`: whether `dvarTest`'s value is in `enableDvar`'s list, read through
+    /// `flag` (1 enable, 4 show: the flag set, listed; else not listed); true with no test.
     pub fn dvar_enabled(&self, it: &LayoutItem, flag: i32) -> bool {
         let (Some(list), Some(test)) = (
             it.enable_dvar.as_deref().filter(|s| !s.is_empty()),
@@ -270,16 +235,14 @@ impl ScriptMenus {
         listed == (it.dvar_flags & flag != 0)
     }
 
-    /// Whether `it` is an option control vcod has no cvar for, or an item
-    /// its `dvarTest` disables: drawn in the menu's `disableColor`, never
-    /// focused.
+    /// Drawn in the menu's `disableColor`, never focused: no cvar in vcod, or disabled by its
+    /// `dvarTest`.
     pub fn greyed(&self, it: &LayoutItem) -> bool {
         if it.dvar_flags & 3 != 0 && !self.dvar_enabled(it, 1) {
             return true;
         }
-        // A `dvarEnumList` steps through its enum dvar's domain (the video
-        // modes and refresh rates of `r_mode`, `r_displayRefresh`), greyed
-        // while the window has listed none.
+        // `dvarEnumList` (the video modes and refresh rates): greyed while the window has listed
+        // none.
         if it.kind == ITEM_TYPE_DVARENUM {
             return self.enum_entries(it).is_empty();
         }
@@ -288,11 +251,8 @@ impl ScriptMenus {
                 it.kind,
                 ITEM_TYPE_SLIDER | ITEM_TYPE_YESNO | ITEM_TYPE_MULTI
             );
-        // The front end's own `ui_*` dvars (Start New Server's
-        // `ui_dedicated`) and the server settings it hands the server
-        // (`sv_hostname`, `g_password`) live in the UI's table.
-        // The Options pages' `ui_*` copies of video and sound dvars
-        // apply through a restart: greyed unless vcod has the dvar.
+        // The Options pages' `ui_*` copies of video and sound dvars apply through a restart: greyed
+        // unless vcod has the dvar. Other `ui_*` dvars live in the UI's table.
         if option && let Some(d) = it.dvar.as_deref().filter(|d| options_copy(d)) {
             return !UI_VIDEO_COPIES.iter().any(|c| c.eq_ignore_ascii_case(d));
         }
@@ -306,8 +266,7 @@ impl ScriptMenus {
             })
     }
 
-    /// A menu just opened: each greyed option logged once, and each list
-    /// box's first row picked (`UI_FeederSelection`).
+    /// Logs each greyed option once and picks each list box's first row (`UI_FeederSelection`).
     pub(super) fn opened_controls(&mut self) {
         let Some(open) = &self.open else {
             return;
@@ -334,7 +293,6 @@ impl ScriptMenus {
         }
     }
 
-    /// `show` / `hide` of item `name` in `menu`.
     pub(super) fn show_item(&mut self, menu: &str, name: &str, show: bool) {
         let Some(open) = self.open.as_mut() else {
             return;
@@ -373,8 +331,7 @@ impl ScriptMenus {
         }
         let dvar = it.dvar.clone().unwrap_or_default();
         match it.kind {
-            // `Item_YesNo_HandleKey`: `va("%i", atoi(value) == 0)`. Not
-            // shared with CoD1's, which reads the value as a float.
+            // `Item_YesNo_HandleKey`: `atoi`, where CoD1's reads the value as a float.
             ITEM_TYPE_YESNO => {
                 let on = atoi(&self.dvar(&dvar).unwrap_or_default()) != 0;
                 self.set_dvar(&dvar, if on { "0" } else { "1" });
@@ -457,14 +414,9 @@ impl ScriptMenus {
         }
     }
 
-    /// A click on the focused item `i` (the cursor is on it): a slider
-    /// takes the cursor's place (`Scroll_Slider_SetThumbPos`) and holds
-    /// the mouse for a drag; a list box's scroll bar steps a row on its
-    /// arrows, a page on its track, and holds the mouse on its thumb
-    /// (`Item_ListBox_OverLB`, `Item_StartCapture`); else the row under
-    /// the cursor is picked, and a second click on it inside 300 ms runs
-    /// the list's `doubleClick` (`Item_ListBox_HandleKey`); any other
-    /// control takes MOUSE1.
+    /// MOUSE1 on the focused item `i`: a slider or a list box's thumb holds the mouse for a drag
+    /// (`Item_StartCapture`), and a second click on a row inside 300 ms runs the list's
+    /// `doubleClick` (`Item_ListBox_HandleKey`).
     pub(super) fn click_item(
         &mut self,
         i: usize,
@@ -554,9 +506,8 @@ impl ScriptMenus {
         }
     }
 
-    /// The held item follows the cursor: a slider's value
-    /// (`Scroll_Slider_SetThumbPos`), a list's first row (the thumb's
-    /// centre under the cursor, cod4-hud.md 12.6).
+    /// The held item follows the cursor: a slider's value, a list's first row (the thumb's centre
+    /// under the cursor, cod4-hud.md 12.6).
     pub(super) fn drag(&mut self, i: usize, size: (f32, f32)) {
         let Some(layout) = self.open.as_ref().and_then(|o| o.layout.clone()) else {
             return;
@@ -604,10 +555,8 @@ impl ScriptMenus {
         }
     }
 
-    /// List box `i`'s scroll bar, `None` for one with `noScrollBars`: a
-    /// `SCROLL`-wide column at the box's right edge, the thumb placed for
-    /// the first row shown (cod4-hud.md 12.6). vcod's largest first row is
-    /// the row count less the rows that fit (that section's vcod note).
+    /// `None` for a list box with `noScrollBars`. vcod's largest first row is the row count less
+    /// the rows that fit (cod4-hud.md 12.6).
     pub fn scroll_bar(&self, i: usize) -> Option<ScrollBar> {
         let it = self.item(i)?;
         let TypeData::ListBox(lb) = &it.type_data else {
@@ -681,10 +630,7 @@ impl ScriptMenus {
         self.editing.is_some()
     }
 
-    /// Typed text into the field being edited (`Item_TextField_HandleKey`'s
-    /// characters), up to its `maxChars` (255 with none): a numeric field
-    /// takes digits, a decimal one digits and `.`, a file name field
-    /// letters, digits, `_` and `-`; an upper case field shouts.
+    /// `Item_TextField_HandleKey`'s characters, up to the field's `maxChars` (255 with none).
     pub fn type_text(&mut self, text: &str) {
         let Some(it) = self.editing.and_then(|i| self.item(i)).cloned() else {
             return;
@@ -697,8 +643,7 @@ impl ScriptMenus {
             _ => 255,
         };
         let mut v = self.dvar(d).unwrap_or_default();
-        // Not shared with CoD1's filter, which takes any character but a
-        // control or `"`.
+        // CoD1's filter takes any character but a control or `"`.
         let takes = |c: char| match it.kind {
             ITEM_TYPE_NUMERICFIELD => c.is_ascii_digit(),
             ITEM_TYPE_DECIMALFIELD => c.is_ascii_digit() || c == '.',
@@ -721,10 +666,8 @@ impl ScriptMenus {
         self.set_dvar(d, &v);
     }
 
-    /// A key while an edit field takes text: Backspace (8 or 127) drops
-    /// the last character, Enter runs the field's `onAccept` and ends the
-    /// edit, Escape ends it and goes on to the menu, other characters
-    /// come through [`Self::type_text`]. True when the field took it.
+    /// Backspace is 8 or 127, Enter runs the field's `onAccept`, Escape ends the edit and goes on
+    /// to the menu. True when the field took the key.
     pub(super) fn edit_key(
         &mut self,
         key: super::MenuKey,
@@ -766,15 +709,12 @@ impl ScriptMenus {
         }
     }
 
-    /// Whether a bind row waits for its key.
     pub fn waiting_for_key(&self) -> bool {
         self.waiting.is_some()
     }
 
-    /// `Item_Bind_HandleKey` while waiting, `key` vcod's key name: Escape
-    /// cancels; Backspace, or a command that already has two keys, unbinds
-    /// them; any key but Backspace then takes the command. Not shared with
-    /// CoD1's, which takes the pressed key off the two before it counts.
+    /// `Item_Bind_HandleKey` while waiting: a command that already has two keys loses them first.
+    /// CoD1's takes the pressed key off the two before it counts.
     pub fn bind_key(&mut self, key: &str) {
         let Some(i) = self.waiting.take() else {
             return;
@@ -814,11 +754,8 @@ impl ScriptMenus {
         k.into_iter().take(2).map(str::to_string).collect()
     }
 
-    /// The text a control draws in place of its own (`Item_YesNo_Paint`,
-    /// `Item_Multi_Setting`, `Item_Bind_Paint`, the key bind status and
-    /// game type owner draws), `@`-keys for the caller to localize; a bind
-    /// row's keys come as `KEY_*` names joined by `@KEY_OR`, or
-    /// `@KEY_UNBOUND`.
+    /// The text a control draws in place of its own, `@`-keys for the caller to localize; a bind
+    /// row's keys come as `KEY_*` names joined by `@KEY_OR`, or `@KEY_UNBOUND`.
     pub fn control_text(&self, i: usize, it: &LayoutItem) -> Option<String> {
         let value = || {
             it.dvar
@@ -885,8 +822,7 @@ impl ScriptMenus {
         })
     }
 
-    /// The entries of an `ITEM_TYPE_DVARENUM`'s enum dvar, as the client
-    /// listed them; none for an item of another type.
+    /// None for an item that is no `ITEM_TYPE_DVARENUM`.
     fn enum_entries(&self, it: &LayoutItem) -> &[String] {
         match &it.type_data {
             TypeData::Enum(name) => self
@@ -909,9 +845,8 @@ impl ScriptMenus {
         enum_index(self.enum_entries(it), &v, atoi)
     }
 
-    /// `Item_Multi_FindDvarByValue`: the entry the dvar holds, else 0. Not
-    /// shared with CoD1's, which reads a float list without `atof` and paints
-    /// no match blank.
+    /// `Item_Multi_FindDvarByValue`: the entry the dvar holds, else 0. CoD1's reads a float list
+    /// without `atof` and paints no match blank.
     fn multi_index(&self, dvar: &str, m: &MultiDef) -> usize {
         let v = self.dvar(dvar).unwrap_or_default();
         if m.str_def {
@@ -923,9 +858,8 @@ impl ScriptMenus {
         .unwrap_or(0)
     }
 
-    /// A slider control's bar and thumb on the grid: the bar 96 x 16
-    /// placed in the rect by `textAlignMode` off `textalignx` / `y`, the
-    /// thumb 6 in plus 84 times the clamped value's fraction.
+    /// On the grid: the bar 96 x 16 placed in the rect by `textAlignMode`, the thumb 6 in plus 84
+    /// times the clamped value's fraction.
     pub fn slider(
         &self,
         it: &LayoutItem,
@@ -993,9 +927,8 @@ impl ScriptMenus {
         }
     }
 
-    /// `UI_FeederItemText`: a map's long name key (`@`-prefixed), a
-    /// player's cleaned name; the mute list's first column `@MP_MUTED`
-    /// for a muted player.
+    /// `UI_FeederItemText`: a map's long name key, a player's cleaned name, or the mute list's
+    /// first column.
     pub fn feeder_text(&self, feeder: f32, row: usize, column: usize) -> String {
         if let Some(t) = self
             .front_feeder_text(feeder, row)
@@ -1024,8 +957,7 @@ impl ScriptMenus {
         }
     }
 
-    /// `UI_FeederSelection`: a map sets `ui_currentNetMap` to its index in
-    /// the arena list, a player the player pick.
+    /// `UI_FeederSelection`: a map sets `ui_currentNetMap` to its index in the arena list.
     fn feeder_select(&mut self, feeder: f32, row: usize) {
         if self.front_feeder_select(feeder, row) || self.browser_feeder_select(feeder, row) {
             return;
@@ -1071,12 +1003,9 @@ impl ScriptMenus {
         }
     }
 
-    /// The `uiScript`s the in-game pages run: `update ui_mousePitch`
-    /// (`m_pitch` to -0.022 when inverted, else 0.022), the votes
-    /// (`iw3mp.exe` strings `callvote map %s` 0x6eaffc, `callvote typemap
-    /// %s %s` 0x6eafdc, `callvote g_gametype %s` 0x6eb01c, `callvote kick
-    /// "%s"` 0x6eb1d8, `callvote tempBanUser "%s"` 0x6eb1f8), and
-    /// `mutePlayer`.
+    /// The `uiScript`s the in-game pages run (`iw3mp.exe` strings `callvote map %s` 0x6eaffc,
+    /// `callvote typemap %s %s` 0x6eafdc, `callvote g_gametype %s` 0x6eb01c, `callvote kick "%s"`
+    /// 0x6eb1d8, `callvote tempBanUser "%s"` 0x6eb1f8).
     pub(super) fn ui_script(&mut self, name: &str, args: &[String]) {
         let map = || {
             let at = atoi(&self.dvar("ui_currentNetMap").unwrap_or_default());
@@ -1132,13 +1061,9 @@ impl ScriptMenus {
         self.console.extend(line);
     }
 
-    /// Whether a chat line is a muted player's: its speaker, the text
-    /// before the first `": "` with the colour codes and the message
-    /// bytes out, is a muted player's whole cleaned name, after any team or
-    /// dead prefix (a blank, `)` or `]` before it). A speaker that is
-    /// another player's whole name is that player's. vcod's own rule:
-    /// retail's mute holds the voice back only. `players` are the newest
-    /// snapshot's, by the names they have now.
+    /// Whether the line's speaker, the text before the first `": "` less any team or dead prefix,
+    /// is a muted player's whole cleaned name. vcod's own rule: retail's mute holds the voice back
+    /// only. `players` are the newest snapshot's.
     pub fn chat_muted(&self, line: &str, players: &[(u32, String)]) -> bool {
         if self.muted.is_empty() {
             return false;
@@ -1163,8 +1088,7 @@ impl ScriptMenus {
     }
 }
 
-/// How many rows a list box of height `h` draws (`Item_ListBox_Paint`:
-/// `h - 2` less a row each until a row no longer fits).
+/// `Item_ListBox_Paint`: `h - 2` less a row each until a row no longer fits.
 pub fn list_rows(lb: &ListBox, h: f32) -> usize {
     // A hostile fastfile's NaN, infinite or tiny height would never end the loop.
     const MAX_ROWS: usize = 1024;
@@ -1185,8 +1109,8 @@ pub fn list_rows(lb: &ListBox, h: f32) -> usize {
     }
 }
 
-/// `I_CleanStr`: the colour codes and the message bytes (0x14, 0x15) out;
-/// `text::clean_str`, CoD2's, drops every non-printable.
+/// `I_CleanStr`: the colour codes and the message bytes (0x14, 0x15) out; CoD2's `text::clean_str`
+/// drops every non-printable.
 pub fn clean(s: &str) -> String {
     let mut out = String::new();
     let mut chars = s.chars().peekable();
@@ -1218,8 +1142,6 @@ mod tests {
         assert_eq!(clean("\u{15}\u{15}^9walker^7: ^7hi"), "walker: hi");
     }
 
-    /// A zone's slider range of any two floats draws a thumb somewhere, and
-    /// one in order draws it at the value.
     #[test]
     fn a_slider_takes_any_range_a_zone_holds() {
         use vcod_cod4::assets::ui::EditField;
@@ -1252,8 +1174,7 @@ mod tests {
         }
     }
 
-    /// A mute matches the speaker's whole name, with or without the
-    /// server's team or dead prefix: muting `a` keeps Anna's lines (BUG-120).
+    /// With or without the server's team or dead prefix.
     #[test]
     fn a_mute_matches_the_whole_name() {
         let mut m = crate::play::cod4_menus::ScriptMenus::default();
@@ -1290,7 +1211,7 @@ mod tests {
         assert_eq!(list_rows(&lb, 300.0), 12);
     }
 
-    /// Heights out of a hostile fastfile end: NaN, infinite and tiny.
+    /// NaN, infinite and tiny.
     #[test]
     fn a_list_box_with_a_broken_height_ends() {
         let lb = |element_height| ListBox {
@@ -1303,8 +1224,6 @@ mod tests {
         assert_eq!(list_rows(&lb(1e-30), 300.0), 1024);
     }
 
-    /// A held thumb's centre picks the first row by its share of the
-    /// track, clamped at both ends, and lands where the bar draws it.
     #[test]
     fn a_dragged_list_thumb_picks_the_row_its_centre_is_over() {
         // 250 tall: the thumb's top runs 17..217, a row every 20 units.

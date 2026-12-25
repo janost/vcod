@@ -17,12 +17,9 @@ pub(super) struct LobMemo {
     bots: BTreeMap<usize, BotLobs>,
 }
 
-/// What a flight meets besides the thrower: which submodels clip and where
-/// the movers and vehicles hold them, and the models the probe flies
-/// against (a `bas` base's). The entity number a submodel's brushes report
-/// (`CollisionWorld::set_model_entity`, read for a grenade's ground) is
-/// not in it: only the map spawn sets one, and a level or restart drops the
-/// memo. A caller that sets one mid-round must drop it too.
+/// What a flight meets besides the thrower: which submodels clip and where the movers and
+/// vehicles hold them, and a `bas` base's models. Not in it: the entity number of a
+/// submodel's brushes (`CollisionWorld::set_model_entity`), which only a map spawn sets.
 struct WorldKey {
     linked: Vec<bool>,
     placements: Vec<u32>,
@@ -97,10 +94,9 @@ impl ThrowerKey {
     }
 }
 
-/// One bot's throws flown from where it stood, by the aim's bits: those
-/// of its last ask (`aims`), and of the ask before what that one did not
-/// take up (`last`). A still thrower whose target moves asks new yaws
-/// every tick, and only these two asks' are kept.
+/// One bot's throws flown from where it stood, by the aim's bits: those of its
+/// last ask (`aims`), and of the ask before what that one did not take up
+/// (`last`).
 struct BotLobs {
     key: ThrowerKey,
     aims: HashMap<[u32; 2], Throw>,
@@ -233,9 +229,7 @@ mod tests {
         assert_eq!(memo.bots_held(), 1);
     }
 
-    /// A still thrower whose target moves asks new yaws every tick: only
-    /// the last two asks' throws stay, and the pitches every ask flies stay
-    /// kept.
+    /// Each tick asks new yaws; the pitches every ask flies stay kept.
     #[test]
     fn a_still_thrower_at_a_moving_target_keeps_two_asks_at_most() {
         let (w, mut memo) = (world(), LobMemo::default());

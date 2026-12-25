@@ -10,12 +10,9 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("ambientplay", ambient_play),
 ];
 
-/// `setCullFog(near, far, r, g, b, transitionTime)` -> configstring 12, which
-/// carries seven fields for those six arguments: the slot after the far
-/// distance is the density, and a density >= 1 selects linear fog, which is
-/// what `setCullFog` means. Retail writes `1` there on both captured maps
-/// (docs/research/cod11-server-handshake.md, "Map-dependent"); the field's
-/// meaning is in docs/protocol-1.1.md, "Constants worth having".
+/// `setCullFog(near, far, r, g, b, transitionTime)`. The density behind the far distance selects
+/// linear fog when it is 1 or more, and retail writes `1` there (protocol-1.1.md, "Constants worth
+/// having").
 fn set_cull_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     if args.len() != 6 {
         return Err(ErrorKind::BadType("setCullFog takes six arguments"));
@@ -24,11 +21,8 @@ fn set_cull_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Re
     write_fog(host, cx, [a[0], a[1], 1.0, a[2], a[3], a[4]], a[5])
 }
 
-/// `setExpFog(density, r, g, b, transitionTime)` (0x5b774) -> configstring 12
-/// as `0 1 <density> <r> <g> <b> <ms>`: near 0 and far 1 are constants, and
-/// the density below 1 is what selects exponential fog. Retail refuses a
-/// density outside (0, 1), a colour outside [0, 1] and a negative time
-/// (docs/research/cod11-gametypes-re-bel.md, section 2).
+/// `setExpFog(density, r, g, b, transitionTime)` (0x5b774; cod11-gametypes-re-bel.md 2): near 0 and
+/// far 1 are constants, and a density below 1 selects exponential fog.
 fn set_exp_fog(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     if args.len() != 5 {
         return Err(ErrorKind::BadType("setExpFog takes five arguments"));
@@ -48,10 +42,7 @@ fn floats(args: &[Value], err: &'static str) -> Result<Vec<f32>, ErrorKind> {
         .collect()
 }
 
-/// The two fog builtins' shared tail: retail's `"%g %g %g %g %g %g %.0f"`
-/// with the transition time in milliseconds, through `G_setfog` (0x48fa4),
-/// which is `trap_SetConfigstring(12, ...)` (UO's 13, `CsLayout::fog`). Both
-/// builtins reject a colour outside [0, 1] and a negative time.
+/// `G_setfog` (0x48fa4): `"%g %g %g %g %g %g %.0f"`, the transition in ms.
 fn write_fog(host: &mut GameHost, cx: &Cx, head: [f32; 6], seconds: f32) -> Ret {
     if head[3..].iter().any(|c| !(0.0..=1.0).contains(c)) {
         return Err(ErrorKind::BadType(
@@ -71,11 +62,8 @@ fn write_fog(host: &mut GameHost, cx: &Cx, head: [f32; 6], seconds: f32) -> Ret 
     Ok(Value::Undefined)
 }
 
-/// `ambientPlay(alias [, fade])` -> configstring 3 (`GScr_AmbientPlay`
-/// 0x5adc4): `n\\<alias>\\t\\<level.time + fade ms>`, the fade's seconds
-/// times 1000 plus 0.5, truncated (docs/research/cod11-sound-system.md, "Per
-/// gsc call"). A restart re-sends slot 3 because `t` moves with the level
-/// clock (map-cycle doc 4.5).
+/// `ambientPlay(alias [, fade])` (`GScr_AmbientPlay` 0x5adc4; cod11-sound-system.md, "Per gsc
+/// call"). A restart re-sends slot 3 because `t` moves with the level clock (map-cycle doc 4.5).
 fn ambient_play(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     let slot = host.profile.spawn.ambient_slot;
     debug_assert!(

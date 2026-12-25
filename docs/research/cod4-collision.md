@@ -1153,7 +1153,8 @@ but where marked:
   `SV_Trace` a locational flag of 1 (its arg +0x1c, read off clip+0x2c at
   0x817dd5f); `G_TraceCapsule` (0x80b408a) passes 0. With it set, an
   entity whose `svFlags` (byte +0xf6) hold 4 and that has a server DObj
-  (0x8125e12) takes the DObj arm (0x817de77..0x817deb0, on to 0x817e0e8);
+  (0x8125e12) takes the DObj arm (0x817de77..0x817deb0, the 4 tested at
+  0x817dea9, on to 0x817e0e8);
   bit 2 (a player) needs a priority map besides (cod4-gsc.md 3.3).
   VERIFIED (the instructions).
 - The DObj arm in order: 0x81abbc2 with the DObj and the mask, out on 0
@@ -1179,7 +1180,8 @@ but where marked:
 - The pass record (0x817d0ac) holds the passed entity and its owner: the
   entity itself, the entities it owns (`r.ownerNum - 1`,
   0x817dd48..0x817dd56) and those sharing its owner, the owner excepted
-  (0x817dd33..0x817dd42, 0x817e15c), are passed. VERIFIED (the
+  (0x817dd33..0x817dd42, 0x817e15c), are passed (the tests start at
+  0x817dd03). VERIFIED (the
   instructions). No 1.7 path gives a script model an owner, so a script
   model is passed as the pass entity alone (3.4.1.2).
 - `bulletTrace` and `bulletTracePassed` (mask 0x2806831) meet a script
@@ -1258,7 +1260,8 @@ but where marked:
   (the instructions).
 - `SV_TracePassed` (0x817d0fe) and `SV_SightTrace` (0x817cf14) walk
   through 0x811e6c0 into 0x817d6ac, which takes two pass entities (clip
-  +0x18, +0x1c) and skips each and what it owns (0x817d6e5..0x817d737):
+  +0x18, +0x1c) and skips each and what it owns (0x817d6e5..0x817d70b for the
+  first, to 0x817d737 for the second):
   nothing sharing a pass entity's owner. VERIFIED (the instructions).
 - Who runs which (VERIFIED, the calls and immediates):
 
@@ -1343,9 +1346,9 @@ but where marked:
   of 5 or more that `friendlyFireCheck` allows (the owner himself, an
   enemy, or friendly fire on) waits 0.05 s (or 0.1 to 0.5 when a C4 went
   off this frame) and calls `detonate(attacker)`. VERIFIED (the rawfile).
-- `MissileImpact` (0x8094e2e) on a struck entity with `takedamage`
-  (0x8094f05, 0x80950df) and a weapon `damage` (+0x34c) not 0 calls
-  `G_Damage` (0x80953c5) with the missile as inflictor, its owner as the
+- `MissileImpact` (0x8094e2e, called at 0x80977e7) on a struck entity with
+  `takedamage` (0x8094f05, 0x80950df) and a weapon `damage` (+0x34c) not 0
+  calls `G_Damage` (0x80953c5) with the missile as inflictor, its owner as the
   attacker, the velocity (`BG_EvaluateTrajectoryDelta`, 0x80952cd) as
   the direction, `r.currentOrigin` (+0x13c) as the point and the trace's
   part; a grenade (weapType 1, 0x8095302) only above

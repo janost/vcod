@@ -3,26 +3,20 @@
 use super::*;
 use vcod_common::net::Msec;
 
-/// `demo` / `timedemo` on a CoD2 install (docs/research/cod2-demos.md):
-/// `CL_PlayDemo_f`'s `clc` fields (Mac 0x14c288) and `CL_SetCGameTime`'s
-/// clock (0x17ba76).
+/// `demo` / `timedemo` (docs/research/cod2-demos.md): `CL_PlayDemo_f`'s `clc` fields (Mac 0x14c288)
+/// and `CL_SetCGameTime`'s clock (0x17ba76).
 pub(super) struct DemoPlay {
     reader: vcod_common::net::demo::DemoReader,
-    /// The clock: `clc.firstDemoFrameSkipped` (+0x40194), `timedemo`
-    /// (+0x4018c), `clc.timeDemoBaseTime` (+0x401ac); active once a
-    /// snapshot since the last gamestate seeded it.
+    /// `clc.firstDemoFrameSkipped` (+0x40194), `timedemo` (+0x4018c), `clc.timeDemoBaseTime`
+    /// (+0x401ac); active once a snapshot since the last gamestate seeded it.
     pub(super) clock: crate::play::demos::DemoTime,
-    /// `timedemo`'s csv, when the caller asked for one
-    /// ([`Cod2Session::write_timedemo_csv`]).
     csv: Option<crate::play::demos::TimedemoCsv>,
-    /// The file ran out (or was cut short).
+    /// Also when the file is cut short.
     ended: bool,
 }
 
 impl Cod2Session {
-    /// `demo <name>` / `timedemo <name>` (`CL_PlayDemo_f`, Mac 0x14c288):
-    /// a session over the file's bytes, read up to its gamestate. The
-    /// caller loads the map and draws it as a live session's.
+    /// `CL_PlayDemo_f` (Mac 0x14c288): a session over the file's bytes, read up to its gamestate.
     pub fn play_demo(data: Vec<u8>, timedemo: bool) -> anyhow::Result<Self> {
         let mut s = Cod2Session::new(None, Client::new(0, 0));
         s.demo = Some(Box::new(DemoPlay {
@@ -44,8 +38,7 @@ impl Cod2Session {
         Ok(s)
     }
 
-    /// Under `timedemo`, write its csv into `dir` (the game's `demos/`)
-    /// with `r_mode`'s index in its name.
+    /// `dir` is the game's `demos/`; `r_mode`'s index goes into the file's name.
     pub fn write_timedemo_csv(&mut self, dir: PathBuf, r_mode: i32) {
         if let Some(d) = self.demo.as_mut().filter(|d| d.clock.timedemo.is_some()) {
             d.csv = Some(crate::play::demos::TimedemoCsv::new(dir, r_mode));
@@ -64,14 +57,13 @@ impl Cod2Session {
         }
     }
 
-    /// The demo ran out: the caller runs `CL_DemoCompleted` (Mac
-    /// 0x14c096): [`Self::timedemo_report`], the disconnect, `nextdemo`.
+    /// The caller then runs `CL_DemoCompleted` (Mac 0x14c096): [`Self::timedemo_report`], the
+    /// disconnect, `nextdemo`.
     pub fn demo_over(&self) -> bool {
         self.demo.as_ref().is_some_and(|d| d.ended)
     }
 
-    /// `CL_DemoCompleted`'s `%i frames, %3.1f seconds: %3.1f fps` under
-    /// `timedemo`, when any time passed.
+    /// `CL_DemoCompleted`'s line under `timedemo`, when any time passed.
     pub fn timedemo_report(&self) -> Option<String> {
         self.demo
             .as_ref()?
@@ -79,9 +71,8 @@ impl Cod2Session {
             .timedemo_report(self.real_ms() as i32)
     }
 
-    /// `CL_ReadDemoMessage` (Mac 0x14c132): one record parsed; false once
-    /// the file has none, `Demo file was truncated.` printed for a cut
-    /// record and a record past `MAX_MSGLEN` dropping the session.
+    /// `CL_ReadDemoMessage` (Mac 0x14c132): one record parsed, false once the file has none. A
+    /// record past `MAX_MSGLEN` drops the session.
     fn read_demo_message(&mut self) -> bool {
         use vcod_common::net::demo::DemoEnd;
         let Some(d) = self.demo.as_mut() else {
@@ -119,13 +110,8 @@ impl Cod2Session {
         }
     }
 
-    /// `CL_SetCGameTime`'s demo arm (Mac 0x17ba76). Primed, the first
-    /// frame is skipped, then one message a frame until a snapshot not
-    /// flagged 2 seeds the clock and the base; active, the clock runs on
-    /// the wall clock (held under `cl_freezeDemo`, never adjusted:
-    /// `CL_AdjustTimeDelta` returns, 0x17b544) or, under `timedemo`, 50 ms
-    /// a frame past the base, and messages are read while the newest
-    /// snapshot is no later than it. A gamestate primes it again.
+    /// `CL_SetCGameTime`'s demo arm (Mac 0x17ba76, cod2-demos.md). A gamestate primes it; the first
+    /// snapshot not flagged 2 seeds the clock, which is never adjusted after that.
     fn demo_frame(&mut self) {
         let real = self.real_ms() as i32;
         let gamestates = self.view.gamestates;
@@ -183,9 +169,8 @@ impl Cod2Session {
         }
     }
 
-    /// A demo's frame: read on its clock, the camera on the recorder's
-    /// eye, which [`Self::frame`] lerps between the snapshots. Nothing is
-    /// predicted or sent (`cg.demoPlayback`, Mac 0x1ddafa).
+    /// A demo's frame on the recorder's eye. Nothing is predicted or sent (`cg.demoPlayback`, Mac
+    /// 0x1ddafa).
     pub(super) fn demo_fly(&mut self, cam: &mut FlyCamera) {
         self.demo_frame();
         if let Some(f) = self.frame() {
@@ -196,9 +181,8 @@ impl Cod2Session {
         }
     }
 
-    /// `record [name]` (`CL_Record_f`, Mac 0x149856) into `dir` (the
-    /// game's `demos/`): `<name>.dm_1`, or the first free `demoNNNN`.
-    /// Returns the console line.
+    /// `CL_Record_f` (Mac 0x149856): `<name>.dm_1` or the first free `demoNNNN` in `dir`. Returns
+    /// the console line.
     pub fn start_recording(&mut self, dir: &Path, name: Option<&str>) -> String {
         use vcod_cod2::net::demo::EXTENSION;
         if self.is_recording() {
@@ -245,10 +229,8 @@ impl Cod2Session {
 mod tests {
     use super::*;
 
-    /// Retail's own demo under `timedemo`: the csv opens on the first timed
-    /// frame and takes `<frame>,<ms>` from the second, the frames counted
-    /// before it, one up a row, and is whole once the demo ends; a plain
-    /// `demo` writes none.
+    /// The frames before the first timed one are counted, one up a row; a plain `demo` writes no
+    /// csv.
     #[test]
     fn timedemo_writes_a_row_a_frame_after_the_first() {
         let data = include_bytes!("../../../../cod2/tests/fixtures/demos/mp_toujane-retail.dm_1");
@@ -300,11 +282,8 @@ mod tests {
         assert!(rows.iter().all(|r| r.1 >= 0));
     }
 
-    /// A demo's eye is `CG_CalcViewValues`' first-person arm over the lerped
-    /// playerstate (Mac 0x1d3b28 has no demo test): retail's recorder, a
-    /// free spectator standing with `viewHeightCurrent` 0, sees from the
-    /// arm's floor 8 over its origin, where the snapshots' plain eye is the
-    /// origin itself.
+    /// `CG_CalcViewValues` (Mac 0x1d3b28) has no demo test: a free spectator with
+    /// `viewHeightCurrent` 0 sees from the arm's floor, 8 over its origin.
     #[test]
     fn a_demo_eye_is_the_first_person_arms() {
         let data = include_bytes!("../../../../cod2/tests/fixtures/demos/mp_toujane-retail.dm_1");

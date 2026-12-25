@@ -1,8 +1,5 @@
-//! The grenade indicators (`CG_DrawGrenadeIndicators`, `iw3mp.exe`
-//! 0x42ce90): for each resting frag near the drawn player a pointer and an
-//! icon around the screen's centre, toward it, pulsing
-//! (docs/research/cod4-hud.md 21). A child of `cod4_hud`, whose loaded
-//! zones it draws with.
+//! The grenade indicators (`CG_DrawGrenadeIndicators`, `iw3mp.exe` 0x42ce90,
+//! docs/research/cod4-hud.md 21).
 
 use super::hints::FIRST_WEAPON_HINT;
 use super::*;
@@ -11,10 +8,9 @@ use glam::Vec3;
 use vcod_cod4::net::flags::{PM_SPECTATOR, WEAPTYPE_GRENADE};
 use vcod_common::fguard;
 
-/// The `cg_hudGrenade*` and `bg_maxGrenadeIndicatorSpeed` 1.7 defaults
-/// (cod4-hud.md 21; registered at `iw3mp.exe` 0x43b54e..0x43b9f1 and
-/// 0x40a315). `cg_hudGrenadeIconInScope` and `-EnabledFlash` are 0, so a
-/// sight's overlay hides the indicators and a flashbang never shows.
+/// 1.7's defaults (cod4-hud.md 21; `iw3mp.exe` 0x43b54e..0x43b9f1 and 0x40a315).
+/// `cg_hudGrenadeIconInScope` and `-EnabledFlash` are 0: a sight's overlay hides the indicators and
+/// a flashbang never shows.
 const FRAG_RANGE: f32 = 250.0;
 const HEIGHT_REACH: f32 = 104.0;
 /// Grid units from the centre to the pointer's pivot and the icon's middle.
@@ -43,10 +39,9 @@ pub(crate) struct HudGrenade {
     pub icon: &'static str,
 }
 
-/// The position check (0x42cbf0) on a frag `offset` from the feet: within
-/// its reach (250, or its blast `radius` when larger), at most 104 under
-/// the feet, and above them under 104 plus the eye's height or the
-/// `ceiling`, whichever is lower.
+/// 0x42cbf0 on a frag `offset` from the feet: within 250, or its blast `radius` when larger, at
+/// most 104 under the feet, and above them under 104 plus the eye's height or the `ceiling`,
+/// whichever is lower.
 pub(crate) fn in_range(offset: Vec3, radius: i32, view_height: f32, ceiling: f32) -> bool {
     let reach = FRAG_RANGE.max(radius as f32);
     if offset.length_squared() > reach * reach {
@@ -60,8 +55,7 @@ pub(crate) fn in_range(offset: Vec3, radius: i32, view_height: f32, ceiling: f32
     }
 }
 
-/// The indicators' shared alpha at cg time `now`: a 1.7 Hz sine between
-/// the pulse's two ends, clamped to 0..1.
+/// A 1.7 Hz sine between the pulse's two ends, clamped to 0..1.
 fn pulse_alpha(now: i32) -> f32 {
     let [lo, hi] = PULSE_RANGE;
     let half = (hi - lo) * 0.5;
@@ -69,11 +63,8 @@ fn pulse_alpha(now: i32) -> f32 {
     fguard::clamp(wave * half + lo + half, 0.0, 1.0)
 }
 
-/// One grenade's pointer (0x42c8f0), then its icon (0x42ca90), for a frag
-/// `toward` off the feet with the view at `view_yaw`. Both sit
-/// [`RING_RADIUS`] from the centre on the frag's bearing, straight up for
-/// one ahead; the pointer is turned about its pivot to face it, the icon
-/// stays upright.
+/// The pointer (0x42c8f0), then the icon (0x42ca90), both [`RING_RADIUS`] from the centre on the
+/// frag's bearing, straight up for one ahead; only the pointer turns.
 fn draw_indicator(
     sp: &ScreenPlacement,
     toward: Vec3,
@@ -120,11 +111,8 @@ fn draw_indicator(
 }
 
 impl Cod4Hud {
-    /// The grenades `CG_AddHudGrenade` (0x42cd50) takes off the newest
-    /// snapshot's missiles at `now` for the player `ps`: a timed frag or
-    /// heavy grenade at rest within range, at most 32; the one the cursor
-    /// hint names takes the throw back icon. `ceiling` is a trace, asked
-    /// only of a resting frag (cod4-client-perf.md 38).
+    /// `CG_AddHudGrenade` (0x42cd50): at most 32; the one the cursor hint names takes the throw
+    /// back icon. `ceiling` is a trace, asked only of a resting frag (cod4-client-perf.md 38).
     pub(crate) fn hud_grenades(
         &self,
         s: &Cod4Session,
@@ -184,9 +172,7 @@ impl Cod4Hud {
             .collect()
     }
 
-    /// `CG_DrawGrenadeIndicators` for the drawn playerstate `ps` at cg
-    /// time `now` on a `size` window: none for a spectator or a follower
-    /// or under a sight's overlay.
+    /// None for a spectator or a follower, or under a sight's overlay.
     pub(crate) fn grenade_indicators(
         &self,
         s: &Cod4Session,
@@ -232,8 +218,7 @@ mod tests {
     use super::super::tests::{close, middle};
     use super::*;
 
-    /// 250 out, or the blast radius when larger; up to 104 plus the view's
-    /// height above the feet unless a ceiling is nearer, 104 below.
+    /// 250 out, or the blast radius when larger.
     #[test]
     fn the_range_and_height_checks() {
         let v = 60.0;

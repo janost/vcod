@@ -1,13 +1,8 @@
-//! `vc_bloom`, a vcod-only glow on bright pixels (retail has none). The
-//! bright-pass reads the resolved scene before the HUD draws, a dual-filter
-//! chain (Bjørge 2015) blurs it at half resolution and below, and the
-//! composite adds it into the resolved scene, where the HUD then draws
-//! single-sampled on top. The threshold is on the display value at gamma 1, framebuffer /
-//! `identityLight`, so windowed and full screen bloom the same pixels
-//! (docs/research/cod11-gamma.md, section 4). With `vc_hdr` the scene is
-//! `crate::post`'s float world target and the knee sits past display white,
-//! so only what retail would clip glows: stacked blends (fx, flares, the
-//! sun), and full screen the overbright part of a surface.
+//! `vc_bloom` (vcod only): a bright-pass, a dual-filter blur (Bjørge 2015) and
+//! an add into the resolved scene before the HUD. The threshold is on the
+//! display value at gamma 1, so windowed and full screen bloom the same pixels
+//! (docs/research/cod11-gamma.md section 4). With `vc_hdr` it reads the float
+//! world target and the knee sits past display white.
 
 use crate::renderer::gpu_util;
 use vcod_common::fguard;

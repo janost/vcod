@@ -25,8 +25,7 @@ impl Default for Dvars {
 }
 
 impl Dvars {
-    /// The console's values (`Shell::cvar_f32`), each held to its
-    /// registered domain (the range 0..1024, the angle -180..360).
+    /// Each value held to its registered domain (the range 0..1024, the angle -180..360).
     pub fn read(cvar: impl Fn(&str) -> f32) -> Dvars {
         Dvars {
             on: cvar("cg_thirdPerson") != 0.0,
@@ -49,11 +48,9 @@ pub struct ThirdPerson {
     pub view_height: f32,
 }
 
-/// `cg.renderingThirdPerson` (0x451d70): `cg_thirdPerson`, or a dead
-/// playerstate (`pm_type` 7 and up, 0x451d80..0x451d8a). Its other two
-/// arms, a client info's vehicle seat (0x451da7..0x451dbc) and a killcam
-/// on an entity (0x451dc2..0x451deb), reach nothing 1.7's stock MP sends
-/// vcod.
+/// `cg.renderingThirdPerson` (0x451d70, cod4-client-view.md 16.2): `cg_thirdPerson`, or a dead
+/// playerstate (`pm_type` 7 and up, 0x451d80..0x451d8a). The arms for a vehicle seat and a killcam
+/// on an entity reach nothing 1.7's stock MP sends.
 pub fn rendering(dvars: Dvars, pm_type: u32) -> bool {
     dvars.on || pm_type >= 7
 }
@@ -64,18 +61,9 @@ pub const BOX: (Vec3, Vec3) = (Vec3::splat(-4.0), Vec3::splat(4.0));
 /// The mask they meet (0x44fa1c).
 pub const MASK: u32 = 0x811;
 
-/// `CG_OffsetThirdPersonView` (0x44fb20) from `vieworg` (the view origin,
-/// already raised by `viewHeightCurrent`) and `view` (`refdefViewAngles`):
-/// the camera's origin and angles. `trace` sweeps [`BOX`] from the first
-/// point to the second and gives its fraction.
-///
-/// - A dead playerstate's yaw is its `dead_yaw`.
-/// - The focus is 512 along the view, its pitch held to 45 at most.
-/// - The camera starts 8 over the view origin and backs off `range` along
-///   the view with half its pitch and `angle` less yaw.
-/// - The trace pulls it in (`trace_camera`).
-/// - It looks at the focus: its pitch is the focus's over its level
-///   distance (at least 1), its yaw the turned one.
+/// `CG_OffsetThirdPersonView` (0x44fb20, cod4-client-view.md 16) from `vieworg`, already raised by
+/// `viewHeightCurrent`: the camera's origin and angles. `trace` sweeps [`BOX`] and gives its
+/// fraction.
 pub fn camera(
     vieworg: Vec3,
     view: Vec3,
@@ -126,10 +114,8 @@ pub fn camera(
     (origin, angles)
 }
 
-/// 0x44fa00: the camera's two traces from the view origin. A first that
-/// stops short is lifted by 32 (0x70b120) times what it missed and traced
-/// again, so a low ceiling does not hold the camera in it; the camera is
-/// each trace's fraction of its way.
+/// 0x44fa00: a first trace that stops short is lifted by 32 (0x70b120) times what it missed and
+/// traced again, so a low ceiling does not hold the camera in it.
 fn trace_camera(start: Vec3, end: Vec3, trace: &dyn Fn(Vec3, Vec3) -> f32) -> Vec3 {
     let lerp = |a: Vec3, b: Vec3, f: f32| {
         let k =
@@ -157,8 +143,7 @@ mod tests {
         (a - b).abs().max_element() < 1e-3
     }
 
-    /// Level, nothing behind: 8 up and `cg_thirdPersonRange` back, looking
-    /// down at the focus 512 ahead of the eye.
+    /// 8 up and `cg_thirdPersonRange` back, looking down at the focus 512 ahead of the eye.
     #[test]
     fn the_camera_backs_off_the_range_and_looks_at_the_focus() {
         let eye = Vec3::new(100.0, 200.0, 60.0);
@@ -170,8 +155,7 @@ mod tests {
         assert_eq!(a.y, 0.0);
     }
 
-    /// `cg_thirdPersonAngle` turns the camera about the eye; the yaw drawn
-    /// is the view's less the angle.
+    /// The yaw drawn is the view's less the angle.
     #[test]
     fn the_angle_turns_the_camera_about_the_eye() {
         let dvars = Dvars {
@@ -184,7 +168,6 @@ mod tests {
         assert_eq!(a.y, -90.0);
     }
 
-    /// The offset takes half the view's pitch; the focus holds it at 45.
     #[test]
     fn the_offset_halves_the_pitch_and_the_focus_holds_it_at_45() {
         let view = Vec3::new(80.0, 0.0, 0.0);
@@ -198,7 +181,7 @@ mod tests {
         assert!((a.x - want).abs() < 1e-3, "{a} {want}");
     }
 
-    /// A dead playerstate faces its `stats[1]`.
+    /// `stats[1]`.
     #[test]
     fn the_dead_view_faces_the_dead_yaw() {
         let (o, a) = camera(
@@ -212,8 +195,7 @@ mod tests {
         assert_eq!(a.y, 90.0);
     }
 
-    /// A wall halfway pulls the camera in to the trace's fraction, lifted
-    /// 32 times what it missed, and traced again from the eye.
+    /// 32 times what the trace missed.
     #[test]
     fn a_wall_pulls_the_camera_in_and_lifts_it() {
         let calls = std::cell::RefCell::new(Vec::new());
@@ -231,7 +213,6 @@ mod tests {
         assert!(near(o, calls[1].1));
     }
 
-    /// The console's values, held to their domains.
     #[test]
     fn the_dvars_read_within_their_domains() {
         let d = Dvars::read(|n| match n {

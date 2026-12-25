@@ -6,9 +6,8 @@
 /// `0..MAX_GENTITIES` and HUD elements start above it.
 pub const MAX_GENTITIES: u32 = vcod_common::net::protocol::MAX_GENTITIES as u32;
 
-/// The world. `G_SpawnEntitiesFromString` runs `SP_worldspawn` on the first
-/// entity block directly rather than allocating one, so this number is never
-/// handed out by the allocator.
+/// `G_SpawnEntitiesFromString` runs `SP_worldspawn` on the first block directly, so the allocator
+/// never hands this number out.
 pub use vcod_common::net::protocol::ENTITYNUM_WORLD;
 
 /// `G_InitGame` sets `level.num_entities` to 72, so the first entity the map
@@ -20,10 +19,8 @@ pub const FIRST_MAP_ENTITY: u32 = 72;
 /// so `getEntityNumber` on one is an error rather than a number.
 pub const FIRST_HUD_ELEM: u32 = MAX_GENTITIES;
 
-/// `g_hudelems` is 1024 records of 124 bytes: `GScr_NewHudElem` (0x4b184)
-/// and `HudElem_Alloc` (0x4c470) both scan it with the bound `index <=
-/// 0x3ff`, and `Scr_GetHudElemField` (0x4c003) indexes it as `(n * 32 - n) *
-/// 4`.
+/// `g_hudelems`: 1024 records of 124 bytes (`GScr_NewHudElem` 0x4b184, `HudElem_Alloc` 0x4c470,
+/// `Scr_GetHudElemField` 0x4c003).
 pub const MAX_HUDELEMS: u32 = 1024;
 
 use crate::game::fields::{
@@ -33,21 +30,12 @@ use crate::server::MAX_CLIENTS;
 use vcod_common::pmove::cmd::EventRing;
 use vcod_gsc::{Atom, Cx, EntId, ErrorKind, StructId, Value};
 
-/// One script-visible object. `engine` is indexed by the dense slot
-/// `fields::route_entity` returns, so two aliased names hit one cell.
-/// Liveness is the `Option` in `ObjectTable::ents`, not a flag on the entity:
-/// retail's `inuse` byte and a `None` slot would be two representations of
-/// one fact, and they disagree the moment anything is freed.
+/// One script-visible object. `engine` is indexed by the slot `fields::route_entity` returns, so
+/// two aliased names hit one cell. Liveness is the `Option` in `ObjectTable::ents`.
 pub struct GEntity {
     pub engine: Vec<Value>,
-    /// A client entity's `gclient_t` fields, indexed by raw `CLIENT_FIELDS`
-    /// position (`Route::Client`), a separate store from `engine` because
-    /// retail's `gclient_s *client` is a separate struct from `gentity_t`:
-    /// sharing one array between the two field tables' index spaces would
-    /// alias unrelated fields together. `Some` only for an entity
-    /// `spawn_client` made; `None` for every map entity and HUD element,
-    /// which is what makes a client-routed field on one of those a real
-    /// error rather than a coincidence of a number comparison.
+    /// The `gclient_t` fields by `CLIENT_FIELDS` position, a store of its own so the two tables'
+    /// index spaces cannot alias. `Some` only on an entity `spawn_client` made.
     pub client: Option<Vec<Value>>,
     /// Script-defined fields, including every radiant key. There is exactly
     /// one key-value store per object and it is the VM's.
@@ -66,61 +54,38 @@ pub struct GEntity {
     pub hud: Option<HudState>,
     /// What runs when `nextthink` comes due, or `None` for no think armed.
     pub think: Option<ThinkFn>,
-    /// The think deadline on `GameHost::level_time_ms`'s clock. Retail's 0
-    /// means "no think" rather than "due immediately"
-    /// (docs/research/cod11-gsc-object-model.md section 14), which is why
-    /// `run_thinks` treats 0 as idle too.
+    /// On `GameHost::level_time_ms`'s clock. 0 means "no think", not "due immediately" (object
+    /// model doc 14).
     pub nextthink: i32,
-    /// `es.events`, what `G_PlaySoundAlias` appends to on an entity that is
-    /// not a client (docs/research/cod11-sound-system.md section 9). It is
-    /// state, not a per-frame queue: `crate::game::wire` writes it into
-    /// every one of the entity's snapshots and the client fires each slot
-    /// once, off the sequence. Freeing the slot drops it, the way retail's
-    /// `G_FreeEntity` clears the entity state.
+    /// `es.events` of an entity that is not a client (sound doc 9). State, not a per-frame queue:
+    /// every snapshot carries it and the client fires each slot once, off the sequence.
     pub events: EventRing,
-    /// `es.loopSound` (offset 132, 8 bits), what `playLoopSound` writes and
-    /// `stopLoopSound` clears (docs/research/cod11-sound-system.md section 9).
-    /// It is an index counted from `CS_SOUNDS`, not a configstring number, and
-    /// it is state: the client replays it every frame the entity is on the
-    /// wire. A client entity's state is built from its playerstate
-    /// (`crate::spectate`) and does not carry this; no stock script calls
-    /// `playLoopSound` on a player.
+    /// `es.loopSound` (sound doc 9), an index counted from `CS_SOUNDS`, not a configstring number.
+    /// A client entity's state is built from its playerstate and does not carry this.
     pub loop_sound: i32,
     /// `es.constantLight` (offset 128, 32 bits), what `InitMover` and
     /// `InitMoverRotate` pack off a `light` or `color` key
     /// (docs/research/cod11-movers.md 26.7); 0 for everything else.
     pub constant_light: i32,
-    /// `r.svFlags & SVF_BROADCAST`, which `playSound` sets and clears
-    /// `SVF_NOCLIENT` with (game.mp 0x5d957): from then on every snapshot
-    /// carries the entity unculled, a `script_origin` or trigger included.
-    /// Nothing clears it before the slot is freed or, on a player, a
-    /// restart's `ClientConnect`; a dead or spectating player is still
-    /// hidden by its `SVF_NOCLIENT` (sound doc, section 9).
+    /// `r.svFlags & SVF_BROADCAST`, which `playSound` sets (0x5d957; sound doc 9): from then on
+    /// every snapshot carries the entity unculled, until the slot is freed or a restart's
+    /// `ClientConnect`.
     pub broadcast: bool,
-    /// CoD2's `s.apos.trBase` where a link's snap moved `r.currentAngles`
-    /// (the `angles` field) off it: `G_SetAngle`'s unsnapped write, which
-    /// the wire carries (cod2-protocol.md 15.6). Cleared by an `angles`
-    /// write.
+    /// CoD2's `s.apos.trBase` where a link's snap moved the `angles` field off it: the wire carries
+    /// the unsnapped write (cod2-protocol.md 15.6). Cleared by an `angles` write.
     pub apos_base: Option<[f32; 3]>,
-    /// 1.5's and United Offensive's `r.broadcastTime`, which their sound
-    /// builtins write in place of 1.1's `svFlags` bits: `playSound` and
-    /// `stopLoopSound` the level time plus 300, `playLoopSound` -1. The
-    /// snapshot builder sends the entity unculled while it is negative or
-    /// the network clock has not passed it; 0 is unset
-    /// (cod11-sound-system.md 9).
+    /// 1.5's and UO's `r.broadcastTime` (sound doc 9): the entity goes out unculled while it is
+    /// negative or the network clock has not passed it; 0 is unset. `playSound` and `stopLoopSound`
+    /// write the level time plus 300, `playLoopSound` -1.
     pub broadcast_time: i32,
     /// The `bg_itemlist` half of an item entity (`crate::game::item`);
     /// `None` for everything else.
     pub item: Option<crate::game::item::ItemState>,
-    /// `s.index` of an entity whose BSP `model` key is a `*N` submodel:
-    /// `G_ParseField` writes the number there instead of the model byte
-    /// `.model` reads, so `.model` reads "" (docs/research/cod11-movers.md,
-    /// section 11).
+    /// `s.index` of an entity whose BSP `model` key is a `*N` submodel; `.model` then reads ""
+    /// (movers doc 11).
     pub brush_model: Option<u32>,
-    /// What a link of this entity hands the area tree, `None` for one whose
-    /// `r.contents` is 0 (a missile, a corpse, a `script_origin`), which a
-    /// link takes out of the tree. A client's link goes through
-    /// `GameHost::link_client` instead.
+    /// What a link of this entity hands the area tree; `None` for one whose `r.contents` is 0,
+    /// which a link takes out. A client's link is `GameHost::link_client`.
     pub link: Option<LinkShape>,
     /// `delete()`'s `trap_UnlinkEntity` (game.mp 0x5da81): off every
     /// snapshot from the call, though the slot is freed 100 ms later.
@@ -198,11 +163,8 @@ pub enum LinkKind {
 /// `ENTITYNUM_NONE`, which `GScr_NewHudElem` writes at 0x4b249.
 pub const HUD_OWNER_ALL: u32 = 0x3ff;
 
-/// The `hudelem_t` members the script field table does not cover. The
-/// script-visible half (x, y, colour, alignment, sort, `archived`) stays in
-/// the record's engine slots, so each fact has one home; these are what the
-/// hudelem methods write plus the two filters the wire build reads
-/// (docs/research/cod11-hud-protocol.md section 5).
+/// The `hudelem_t` members no script field covers (cod11-hud-protocol.md 5): what the hudelem
+/// methods write, plus the two filters the wire build reads.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HudState {
     /// `+0x0`, the tagged union's tag: 1 text, 2 value, 3 shader, 4..7 the
@@ -232,8 +194,6 @@ pub struct HudState {
     /// `+0x20`, `fadeOverTime`'s snapshot of the `color` slot it interrupts
     /// (docs/research/cod11-gsc-object-model.md 23.4).
     pub from_color: i32,
-    /// `+0x24`, `+0x28`: `fadeOverTime`'s clock, `level.time` and the
-    /// duration in ms.
     pub fade_start: i32,
     pub fade_ms: i32,
     /// `+0x44`, `+0x48`: `scaleOverTime`'s clock.
@@ -298,13 +258,9 @@ impl Default for HudState {
 }
 
 impl HudState {
-    /// The block every value-setting method clears before it writes its own
-    /// (`setText` 0x4c5bc..0x4c61d and its four twins clear the same one).
-    /// That block also zeroes `+0x3c..0x48`, the scale tween's four fields,
-    /// so `setText`/`setShader`/`setValue` cancel a running `scaleOverTime`
-    /// along with the payload; `+0x20..0x28` (fade) and `+0x4c..0x58` (move)
-    /// sit outside it and survive untouched
-    /// (docs/research/cod11-gsc-object-model.md 23.4).
+    /// The block every value-setting method clears before it writes its own. It holds the scale
+    /// tween's four fields too, so a new value cancels a running `scaleOverTime`; the fade and the
+    /// move survive (object model doc 23.4).
     pub fn clear_payload(&mut self) {
         self.width = 0;
         self.height = 0;
@@ -320,9 +276,7 @@ impl HudState {
     }
 }
 
-/// What an entity's `think` runs when `nextthink` comes due. A Rust enum
-/// rather than a script reference: retail's `think` is a C function pointer
-/// (`G_FreeEntity` for a deleted entity) and script-side timing goes through
+/// What an entity's `think` runs when `nextthink` comes due. Script-side timing goes through
 /// `thread`/`wait`.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ThinkFn {
@@ -375,21 +329,15 @@ pub const CONCUSSIVE_THINK_MS: i32 = 100;
 
 pub struct ObjectTable {
     ents: Vec<Option<GEntity>>,
-    /// The HUD element range, `EntId(FIRST_HUD_ELEM..)`. A separate vector
-    /// rather than a longer `ents`, so `iter_inuse` (and through it
-    /// `getEntArray`) cannot see a HUD element. A HUD element reuses
-    /// `GEntity` for the two stores it does need (engine slots, keyed by
-    /// `fields::route_hud`, and its own script struct); the gentity-only
-    /// `solid`, `hidden` and `attachments` go unused.
+    /// The HUD elements, `EntId(FIRST_HUD_ELEM..)`: a vector of their own so `iter_inuse`, and
+    /// through it `getEntArray`, cannot see one.
     huds: Vec<Option<GEntity>>,
     /// `g_entities[ENTITYNUM_WORLD]`, once something has handed it to
     /// script. Kept out of `ents` so no walk bounded by
     /// `level.num_entities`, `getEntArray`'s or the snapshot's, reaches it.
     world: Option<GEntity>,
-    /// Each slot's generation, the `.1` of every handle to it, bumped when
-    /// the slot is freed so no handle outlives its object
-    /// (docs/research/cod11-gsc-language.md section 9). It survives the
-    /// slot's `None`, which is the point.
+    /// Each slot's generation, the `.1` of every handle to it, bumped at the free so no handle
+    /// outlives its object (language doc 9). It survives the slot's `None`.
     ent_gens: Vec<u32>,
     hud_gens: Vec<u32>,
     num_entities: u32,
@@ -406,10 +354,9 @@ pub struct ObjectTable {
     reuse_after_ms: Option<i32>,
     /// `level.time` as the allocator sees it, for `reuse_after_ms`.
     clock_ms: i32,
-    /// Bumped by every mutable reach into an entity slot `iter_inuse` walks
-    /// (a spawn, a free, a `get_mut`; not a HUD element's or the world's): a
-    /// cache over those slots is current while it reads what it was built
-    /// on (`GameHost::placed_script_models`, `GameHost::ent_arrays`).
+    /// Bumped by every mutable reach into an entity slot `iter_inuse` walks: a cache over those
+    /// slots is current while this reads what it was built on (`GameHost::placed_script_models`,
+    /// `GameHost::ent_arrays`).
     edits: u64,
     /// Per engine slot, the writes to that slot alone ([`Self::get_mut_slot`]).
     slot_edits: Vec<u64>,
@@ -460,14 +407,10 @@ impl ObjectTable {
         self.num_entities
     }
 
-    /// `G_Spawn` (0x667e0): pop the head of the free list if it has one,
-    /// otherwise hand out `level.num_entities` and increment. Retail calls
-    /// `G_Error` when the counter reaches `ENTITYNUM_WORLD` with nothing
-    /// free; we raise instead.
+    /// `G_Spawn` (0x667e0): the head of the free list, else `level.num_entities`, incremented.
+    /// Retail calls `G_Error` when the counter reaches `ENTITYNUM_WORLD`; this raises.
     pub fn spawn(&mut self, cx: &mut Cx) -> Result<EntId, ErrorKind> {
-        // 0x811e988: the head is reusable when it was freed at least
-        // `reuse_after_ms` ago (`level.time - freetime > 499`) or the
-        // counter has reached `ENTITYNUM_WORLD`.
+        // 0x811e988: `level.time - freetime > 499`, or the counter at `ENTITYNUM_WORLD`.
         let reusable = |&(_, at): &(u32, i32)| match self.reuse_after_ms {
             None => true,
             Some(ms) => {
@@ -502,10 +445,8 @@ impl ObjectTable {
         let id = EntId(n, self.ent_gens[n as usize]);
         let script = cx.new_struct();
         let mut engine = vec![Value::Undefined; engine_slot_count()];
-        // `.origin` and `.angles` are `r.currentOrigin` and
-        // `r.currentAngles`, vectors on every entity: retail's
-        // `script_brushmodel`s with neither key read `(0, 0, 0)` for both
-        // (docs/research/cod11-movers.md, section 11).
+        // `r.currentOrigin` and `r.currentAngles` are vectors on every entity: without a key both
+        // read `(0, 0, 0)` (movers doc 11).
         for name in ["origin", "angles"] {
             if let crate::game::fields::Route::Engine { slot, .. } =
                 crate::game::fields::route_entity(name)
@@ -517,10 +458,9 @@ impl ObjectTable {
         id
     }
 
-    /// `G_SpawnPlayerClone` (0x67888): body-queue entity `n` (64..71), whose
-    /// previous occupant `G_FreeEntity` frees first, given `G_InitGentity`'s
-    /// classname `noclass` (`scr_const+0x56`, as 0x6783c). No free list is
-    /// touched: the queue picks the number (combat doc 5.2).
+    /// `G_SpawnPlayerClone` (0x67888; combat doc 5.2): body-queue entity `n` (64..71), its previous
+    /// occupant freed first, classname `noclass`. The queue picks the number, so no free list is
+    /// touched.
     pub fn spawn_body(&mut self, cx: &mut Cx, n: u32) -> EntId {
         let i = n as usize;
         if self.ents[i].take().is_some() {
@@ -536,10 +476,8 @@ impl ObjectTable {
         id
     }
 
-    /// The world as a script value: what the `radiusDamage` builtin passes
-    /// the damage callbacks as the attacker (docs/research/cod11-combat.md,
-    /// 14.2). Made on first use; its one field is the classname
-    /// `worldspawn` `SP_worldspawn` gives it (cod4-gsc.md 3.5).
+    /// The world as a script value, the attacker `radiusDamage` passes (combat doc 14.2). Made on
+    /// first use, its classname `worldspawn` (cod4-gsc.md 3.5).
     pub fn world(&mut self, cx: &mut Cx) -> EntId {
         if self.world.is_none() {
             let mut engine = vec![Value::Undefined; engine_slot_count()];
@@ -551,17 +489,9 @@ impl ObjectTable {
         EntId(ENTITYNUM_WORLD, 0)
     }
 
-    /// A client's entity, at entity number == its client slot. Retail's
-    /// `G_InitGame` sets `level.num_entities` to 72 whatever
-    /// `sv_maxclients` is and `MAX_CLIENTS` is 64, so 0..63 belong to
-    /// clients and never reach the allocator
-    /// (docs/research/cod11-gsc-object-model.md section 2). A second call on
-    /// a slot that already holds a client entity replaces it outright, the
-    /// same full reset a reconnect wants.
-    ///
-    /// `pers` is the table the outgoing level asked to keep
-    /// (docs/research/cod11-map-cycle.md section 1); `None` builds an empty
-    /// one, which is every connect but a persisting restart's.
+    /// A client's entity, its number the slot; the allocator starts at 72 whatever `sv_maxclients`
+    /// is (object model doc 2). A second call on a held slot replaces it. `pers` is what the last
+    /// level kept (map-cycle doc 1).
     pub fn spawn_client(
         &mut self,
         cx: &mut Cx,
@@ -572,29 +502,14 @@ impl ObjectTable {
             return Err(ErrorKind::BadType("client slot out of range"));
         }
         self.edits += 1;
-        // A connect into a slot whose player the game never let go of (1.1's
-        // reconnect, cod11-server-handshake.md "A reconnect into a held
-        // slot") keeps the player's script object: its threads and its
-        // script fields live on, the engine fields and `pers` start over.
+        // 1.1's reconnect keeps the player's script object with its threads and fields
+        // (cod11-server-handshake.md, "A reconnect into a held slot").
         let script = match self.ents[slot].as_ref() {
             Some(e) if e.client.is_some() => e.script,
             _ => cx.new_struct(),
         };
-        // A numeric client field is a plain int or float on the `gclient_t`,
-        // which `ClientConnect` has already zeroed, so retail's getter can
-        // never hand script an undefined one. That is what lets every stock
-        // gametype write `self.deaths++` and `attacker.score++` on a client
-        // that has scored nothing yet. The string and object fields keep
-        // their undefined reading: those have custom getters, and what each
-        // returns before it is written is unmeasured, but for two.
-        // `sessionstate` reads "spectator" from the first frame of a fresh
-        // connect, before any script wrote it (an sd.gsc instrumented to log
-        // it right after `waittill("begin")` printed `spectator` on every
-        // connect and reconnect of a retail 1.1d run, 2026-09-07). It has
-        // to: `_spawnlogic::getSpawnpoint_DM` compares every player's
-        // `sessionstate` against strings, and a client between reconnect
-        // and `begin` reading undefined there aborts everyone else's spawn,
-        // which is what parked the bots as spectators after every restart.
+        // `ClientConnect` zeroed the numbers, so stock `self.deaths++` runs before any write;
+        // `sessionstate` reads "spectator" (object model doc, "Client fields").
         let mut client: Vec<Value> = CLIENT_FIELDS
             .iter()
             .map(|f| match (f.name, f.ty) {
@@ -609,26 +524,16 @@ impl ObjectTable {
                 _ => Value::Undefined,
             })
             .collect();
-        // `.pers` is an array from the moment the client connects: the
-        // engine writes the handle in `ClientConnect` (0x4250f), and every
-        // gametype's first act is to read `self.pers["team"]` off it without
-        // creating it. Measured live on the retail 1.1d server: defined
-        // before `begin`, with `pers["team"]` undefined inside it
-        // (docs/research/cod11-gsc-object-model.md, "Client fields").
-        //
-        // A fresh array, refilled from the carry when the outgoing level
-        // asked for it: retail keeps the handle across the `gclient_t`
-        // reset, which is the whole point of `pers`.
+        // Defined from the connect on (`ClientConnect` 0x4250f; object model doc, "Client fields"),
+        // refilled from the carry.
         let pers_id = cx.new_array();
         if let Some(carry) = pers {
             cx.install_array(pers_id, carry);
         }
         client[client_index("pers")] = Value::Array(pers_id);
         let mut engine = vec![Value::Undefined; engine_slot_count()];
-        // `ClientConnect`'s `G_InitGentity` names it "noclass" (0x6783c);
-        // `ClientSpawn` makes it "player" (0x4271d, `client_spawn` here), so
-        // `getentarray("player", "classname")` skips a client still on the
-        // connect callback (docs/research/cod11-gametypes-re-bel.md, 8.3).
+        // "noclass" (0x6783c) until `ClientSpawn`, so `getentarray("player", ..)` skips a client
+        // still connecting (cod11-gametypes-re-bel.md 8.3).
         if let crate::game::fields::Route::Engine { slot: cs, .. } =
             crate::game::fields::route_entity("classname")
         {
@@ -641,14 +546,8 @@ impl ObjectTable {
         Ok(EntId(slot as u32, self.ent_gens[slot]))
     }
 
-    /// The client's slot goes back to being empty. It is deliberately not
-    /// pushed onto the free list: that list feeds `spawn`, and a map entity
-    /// must never be handed a client's number.
-    ///
-    /// `HostClient::weapons` and `HostClient::viewmodel` are left alone; the
-    /// Connect path resets them, so the slot is clean before anything can
-    /// read it and a reset here would only be the second half of the same
-    /// guarantee.
+    /// Not onto the free list: `spawn` must never hand out a client's number. The Connect path
+    /// resets `HostClient`.
     pub fn free_client(&mut self, slot: usize) {
         self.edits += 1;
         if slot < MAX_CLIENTS && self.ents[slot].take().is_some() {
@@ -656,26 +555,14 @@ impl ObjectTable {
         }
     }
 
-    /// `GScr_NewHudElem` (0x4b184): hand out the first free `g_hudelems`
-    /// slot, or fail the way retail's `Scr_Error("out of hudelems")` does
-    /// once all 1024 are taken. There is no free list, because retail has
-    /// none here either: the allocator is a linear scan for a clear record.
-    ///
-    /// Retail zeroes the record and then sets four non-zero defaults:
-    /// `fontscale` 1.0 (0x4b19b), a packed white `color` (0x4b1d9),
-    /// `archived` 1 (0x4b1fc) and the owner `ENTITYNUM_NONE` (0x4b249).
-    /// The first three are engine slots, the last is [`HudState`]. Every
-    /// other slot is left `undefined` rather than retail's zero, the
-    /// convention a gentity's fields follow; the wire build reads an
-    /// undefined slot as the zero it stands for.
+    /// `GScr_NewHudElem` (0x4b184): the first free record, or an error with all 1024 taken. Beyond
+    /// retail's four defaults a slot is left `undefined`, which the wire build reads as zero.
     pub fn spawn_hud_elem(&mut self, cx: &mut Cx) -> Result<EntId, ErrorKind> {
         self.spawn_hud_elem_for(cx, false)
     }
 
-    /// [`Self::spawn_hud_elem`], the defaults stored through CoD4's field
-    /// table with `cod4`: `HudElem_SetDefaults` leaves
-    /// `fontscale` 0 (a material element never given one reads 0 in the
-    /// walk capture, VERIFIED live), with `color` white and `archived` 1.
+    /// [`Self::spawn_hud_elem`], the defaults through CoD4's field table with `cod4`:
+    /// `HudElem_SetDefaults` leaves `fontscale` 0.
     pub fn spawn_hud_elem_for(&mut self, cx: &mut Cx, cod4: bool) -> Result<EntId, ErrorKind> {
         let Some(i) = self.huds.iter().position(|h| h.is_none()) else {
             return Err(ErrorKind::BadType("out of hudelems"));
@@ -703,11 +590,8 @@ impl ObjectTable {
         Ok(EntId(FIRST_HUD_ELEM + i as u32, self.hud_gens[i]))
     }
 
-    /// `G_FreeEntity` (0x66948): clear the slot and put it on the tail of
-    /// the free list, but only for numbers above the reserved range (the
-    /// `index <= 71` skip at 0x66bb1). A HUD element takes the other path,
-    /// `HudElem_Free` (0x4c570), which only clears the record. Either way
-    /// the slot's generation moves on, and a stale `id` frees nothing.
+    /// `G_FreeEntity` (0x66948): onto the tail of the free list, but only above the reserved range
+    /// (0x66bb1). `HudElem_Free` (0x4c570) only clears the record. A stale `id` frees nothing.
     pub fn free(&mut self, id: EntId) {
         if self.get(id).is_none() || id.0 == ENTITYNUM_WORLD {
             return;
@@ -727,10 +611,8 @@ impl ObjectTable {
         }
     }
 
-    /// `Scr_FreeEntityNum` on an entity that stays (UO's `freeVehicle`,
-    /// coduo-vehicles.md 17): every handle out goes dead and the script
-    /// fields go with the object; the slot, its number, its link and its
-    /// engine fields stay. The new handle, `None` for no such entity.
+    /// `Scr_FreeEntityNum` on an entity that stays (UO's `freeVehicle`, coduo-vehicles.md 17):
+    /// every handle out goes dead and the script fields go with the object. Returns the new handle.
     pub fn reissue(&mut self, cx: &mut Cx, id: EntId) -> Option<EntId> {
         if self.get(id).is_none() || id.0 >= FIRST_HUD_ELEM || id.0 == ENTITYNUM_WORLD {
             return None;
@@ -799,13 +681,8 @@ impl ObjectTable {
             .collect()
     }
 
-    /// `G_RunThink` for one entity: fire its think once `nextthink` has come
-    /// due, clearing it first so it fires once.
-    ///
-    /// Returns the think the table cannot run itself: `ThinkFn::Free`, so
-    /// the caller can route it through `GameHost::free_entity`, which is the
-    /// only place the host's own per-entity tables (the trigger row) are
-    /// dropped. An [`ThinkFn::item_pass`] think is left armed for the item pass.
+    /// `G_RunThink` for one entity, `nextthink` cleared first so it fires once. Returns the think
+    /// the host has to run. An [`ThinkFn::item_pass`] think is left armed for the item pass.
     #[must_use]
     pub fn run_think(&mut self, id: EntId, now_ms: i32) -> Option<ThinkFn> {
         // Retail's `nextthink` of 0 is "no think", not "due now". An entity
@@ -896,10 +773,9 @@ impl ObjectTable {
         self.get(id).map(|_| id)
     }
 
-    /// [`Self::get_mut`] for a write to what no reader of [`Self::edits`]
-    /// reads (the client fields, the script struct, `apos_base`, the
-    /// attachments, the loop sound and events): the count stays. A caller writes nothing else through
-    /// it.
+    /// [`Self::get_mut`] for a write to what no reader of [`Self::edits`] reads (the client fields,
+    /// the script struct, `apos_base`, the attachments, the loop sound and events). A caller writes
+    /// nothing else through it.
     pub fn get_mut_quiet(&mut self, id: EntId) -> Option<&mut GEntity> {
         if !self.current(id) || id.0 >= FIRST_HUD_ELEM || id.0 == ENTITYNUM_WORLD {
             return self.get_mut(id);
@@ -951,7 +827,6 @@ impl ObjectTable {
             .filter_map(|(i, e)| e.as_ref().map(|e| (EntId(i as u32, self.ent_gens[i]), e)))
     }
 
-    /// [`Self::iter_inuse`], mutable.
     pub fn iter_inuse_mut(&mut self) -> impl Iterator<Item = &mut GEntity> {
         self.edits += 1;
         self.ents.iter_mut().flatten()
@@ -980,9 +855,7 @@ mod tests {
     use super::*;
     use vcod_gsc::EntId;
 
-    /// `G_Spawn` hands out `level.num_entities` and increments, so the first
-    /// spawn is 72 and they climb from there
-    /// (docs/research/cod11-gsc-object-model.md section 11).
+    /// Object model doc 11.
     #[test]
     fn spawn_numbers_climb_from_seventy_two() {
         let mut vm = vcod_gsc::Vm::new();
@@ -994,11 +867,7 @@ mod tests {
         });
     }
 
-    /// A freed slot leaves the iteration and is handed out again by the next
-    /// spawn, ahead of the counter. Measured on the retail server: after a
-    /// `delete()` had actually taken effect, the next spawn returned the
-    /// deleted entity's number and the one after that continued from the
-    /// high-water mark (docs/research/cod11-gsc-object-model.md section 14).
+    /// Measured on the retail server (object model doc 14).
     #[test]
     fn a_freed_slot_is_handed_out_again_before_the_counter() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1016,8 +885,6 @@ mod tests {
         });
     }
 
-    /// The free list is a FIFO, matching `G_FreeEntity`'s append-at-tail and
-    /// `G_Spawn`'s pop-from-head, and a slot freed twice is only queued once.
     #[test]
     fn the_free_list_is_first_in_first_out() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1035,10 +902,7 @@ mod tests {
         });
     }
 
-    /// CoD4's `delete()` queues the number at the call: two deletes join
-    /// the list in call order whatever order their entities go in, the
-    /// later free leaves the list alone, and a number is never handed out
-    /// while its entity is still there (cod4-combat.md 14).
+    /// cod4-combat.md 14.
     #[test]
     fn a_queued_number_keeps_the_delete_order() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1060,9 +924,7 @@ mod tests {
         });
     }
 
-    /// CoD2's `G_Spawn` (0x811e988) skips a head freed under 500 ms ago and
-    /// bumps the counter, so a map's freed blocks still take numbers
-    /// (mp_toujane's script entities at 617.., cod2-protocol.md 15.1).
+    /// `G_Spawn` 0x811e988; mp_toujane's script entities start at 617 (cod2-protocol.md 15.1).
     #[test]
     fn a_cod2_slot_waits_500_ms_before_reuse() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1080,10 +942,7 @@ mod tests {
         });
     }
 
-    /// A freed slot's next object gets a new generation, so a handle kept
-    /// past the free reaches nothing rather than the new occupant, and a
-    /// free through it frees nothing. Retail's stale handle is a dead entity
-    /// that equals nothing but its own copies (`# probe_stale_handle`).
+    /// Retail's stale handle equals nothing but its own copies (`# probe_stale_handle`).
     #[test]
     fn a_stale_handle_does_not_reach_its_slots_next_object() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1115,8 +974,7 @@ mod tests {
         });
     }
 
-    /// Iteration is ascending entity number, which is what `getEntArray`'s
-    /// order rests on (`Scr_GetEntArray` 0x61980).
+    /// `Scr_GetEntArray` 0x61980.
     #[test]
     fn iteration_is_ascending_entity_number() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1127,11 +985,7 @@ mod tests {
         });
     }
 
-    /// `delete()` defers the free: the entity keeps its number and its
-    /// place in `iter_inuse` until the think comes due, which is what
-    /// `probe_delete` measures on retail. Freeing immediately made the
-    /// number available a frame early and dropped the entity out of
-    /// `getEntArray` sooner than retail.
+    /// `probe_delete` on retail.
     #[test]
     fn a_scheduled_free_keeps_the_entity_until_the_think_is_due() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1153,9 +1007,7 @@ mod tests {
         assert_eq!(next.0, id.0);
     }
 
-    /// `Concussive_think` re-arms every 100 ms until `level.time` passes
-    /// the end, then hands the entity to `G_FreeEntity` 100 ms on: a blast
-    /// at 0 holds its number until 700.
+    /// `Concussive_think` re-arms every 100 ms, then `G_FreeEntity` runs 100 ms on.
     #[test]
     fn a_concussive_entity_is_freed_700_ms_after_its_blast() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1169,9 +1021,6 @@ mod tests {
         assert_eq!(ents.run_think(id, 700), Some(ThinkFn::Free));
     }
 
-    /// A think fires once. Retail clears `nextthink` when it runs, so a
-    /// scheduled free cannot double-free a slot something else has since
-    /// taken.
     #[test]
     fn a_think_fires_once() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1189,9 +1038,6 @@ mod tests {
         );
     }
 
-    /// A client's entity number is its slot, and taking one neither advances
-    /// `num_entities` nor touches the free list, so map entities still start
-    /// at `FIRST_MAP_ENTITY` whatever clients have connected.
     #[test]
     fn a_client_entity_takes_its_slot_number_and_leaves_map_numbering_alone() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1208,9 +1054,6 @@ mod tests {
         assert_eq!(first_map, vcod_gsc::EntId(FIRST_MAP_ENTITY, 0));
     }
 
-    /// Freeing a client returns its slot to nothing: the number is the slot's,
-    /// not the allocator's, so it must not land on the free list where a map
-    /// entity could take it.
     #[test]
     fn freeing_a_client_does_not_hand_its_number_to_the_map() {
         let mut vm = vcod_gsc::Vm::new();
@@ -1221,7 +1064,6 @@ mod tests {
         assert_eq!(first_map, vcod_gsc::EntId(FIRST_MAP_ENTITY, 0));
     }
 
-    /// The table refuses to hand out `ENTITYNUM_WORLD` or anything above it.
     #[test]
     fn the_table_stops_at_entitynum_world() {
         let mut vm = vcod_gsc::Vm::new();

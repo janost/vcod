@@ -1,8 +1,6 @@
 //! CoD1's `G_RunFrame` and each slot's `ClientEndFrame`, run by
-//! `Server::game_frame`. The order is retail's
-//! (docs/dev/server-tick.md, "CoD1's frame"); the engine runs the clock and the
-//! client moves ahead of it and the configstring, command and scoreboard
-//! traffic after it.
+//! `Server::game_frame` in retail's order (docs/dev/server-tick.md, "CoD1's
+//! frame").
 
 use super::cod1_game::{Cod1Module, FrameOut, Lend};
 use super::*;
@@ -87,35 +85,26 @@ impl Cod1Module {
                     now_ms: sv_time_ms,
                 },
             );
-            // `self spawn(origin, angles)` moves the sim, which no builtin
-            // can reach; this is where the queue lands. Before the weapons,
-            // because a spawn resets the playerstate; the ammo arrays are
-            // the weapon ops' alone, so the loadout survives the reset
-            // whichever pass applied it.
+            // `self spawn` lands here, ahead of the weapon ops: a spawn resets
+            // the playerstate, and the ammo is the ops' alone.
             _p = crate::tick_profile::phase("frame/spawns and ops");
             for s in std::mem::take(&mut rt.host.client_spawns) {
                 crate::tick_trace::step!("ClientSpawn slot {}", s.slot);
                 let Some(c) = clients.get_mut(s.slot).and_then(Option::as_mut) else {
                     continue;
                 };
-                // The client's own angles at this moment, not zero: a
-                // spectator that looked around before answering the weapon
-                // menu carries them, and `spawn_delta_angles` subtracts them
-                // so the spawn preserves the view instead of force-turning it.
+                // The client's own angles: `spawn_delta_angles` subtracts them,
+                // so a spectator who looked around is not turned.
                 let cmd_angles = c.last_cmd.angles;
                 let last_cmd = c.last_cmd;
                 let Some(sim) = c.sim.as_mut() else {
                     continue;
                 };
-                // `ClientSpawn` lets go of a gun first (turrets doc 8). The
-                // teleport's events go out only for a spawn into play, the
-                // `sessionstate` the script set ahead of the spawn.
-                // A gun deleted this frame queued its release for here; the
-                // spawn comes after it, as `G_FreeTurret` ran first in retail.
+                // `ClientSpawn` lets go of a gun first (turrets doc 8); the teleport's events go
+                // out only for a spawn into play. A deleted gun queued its release for here.
                 rt.apply_turret_releases(s.slot, sim);
-                // Only off a mounted playerstate (0x426c4..0x426e2): a 1.1
-                // reconnect's zeroed one leaves the gun owned
-                // (cod11-server-handshake.md, "A reconnect into a held slot").
+                // A 1.1 reconnect's zeroed playerstate leaves the gun owned (0x426c4..0x426e2;
+                // cod11-server-handshake.md, "A reconnect into a held slot").
                 let temps = match sim.mounted_on {
                     Some(_) => rt.release_turret(s.slot, sim).unwrap_or_default(),
                     None => Vec::new(),
@@ -140,9 +129,8 @@ impl Cod1Module {
                         rt.push_temp_entity(te);
                     }
                 }
-                // The ammo is the weapon op queue's: the builtin queued the
-                // memset's emptying there ahead of the loadout, and a queue
-                // drained before this pass already landed both.
+                // The ammo is the weapon op queue's, which has the memset's
+                // emptying ahead of the loadout.
                 let ammo = (sim.ps.ammo, sim.ps.ammoclip);
                 match s.mode {
                     SpawnMode::Player => {
@@ -164,9 +152,8 @@ impl Cod1Module {
                                 )
                             }),
                         );
-                        // `ClientSpawn` runs inside `self spawn()`, ahead of
-                        // the loadout the script gives after it, so the
-                        // think animates empty hands.
+                        // `ClientSpawn` runs ahead of the loadout the script
+                        // gives after it: the think animates empty hands.
                         if let Some(anims) = self.anims.as_deref() {
                             let index = sim.ps.weapon as usize;
                             sim.update_anims(
@@ -208,29 +195,18 @@ impl Cod1Module {
                     c.last_processed_st = sv_time_ms;
                 }
             }
-            // The machine's own switches first: `pickup` writes `ps.weapon`
-            // when a drop ends, and the mirror below would put the old
-            // weapon back and start the identical putaway again.
+            // The machine's own switches first, or the mirror below starts the
+            // same putaway again.
             for (slot, weapon) in self.weapon_changes.drain(..) {
                 rt.host.clients[slot].weapons.current = weapon;
             }
-            // What the client holds comes across the same way the
-            // configstrings do: re-read every frame, because any thread can
-            // have changed them. The held bits have to be among them, since
-            // `PM_Weapon` disarms a player who no longer owns `ps.weapon`
-            // (combat doc, section 1.8). `ps.weapon` comes with them, so a
-            // sim reset outside a move comes back armed. The write-back
-            // above is what makes that safe: the host's copy already carries
-            // whatever the machine switched to this tick.
+            // Read again each frame, since any thread can have changed them; the held bits too,
+            // since `PM_Weapon` disarms a player who no longer owns `ps.weapon` (combat doc 1.8).
             mirror_weapons(clients, rt);
-            // The ammo and the current weapon, which are edges rather than
-            // state: applying a full clip every frame would make the weapon
-            // bottomless.
+            // Edges, not state: a clip set every frame would never run dry.
             apply_weapon_ops(clients, rt);
-            // `linkTo` and `unlink`, before the entity pass re-anchors so a
-            // link made this frame is already pinned on this frame's wire: both
-            // retail captures read the new `pm_type` on the next snapshot
-            // after the cmd (object-model doc, 23.2).
+            // Before the entity pass anchors, so that a link made this frame is
+            // on this frame's wire (object-model doc 23.2).
             for (slot, op) in std::mem::take(&mut rt.host.client_link_ops) {
                 let Some(sim) = clients
                     .get_mut(slot)
@@ -250,39 +226,20 @@ impl Cod1Module {
                     crate::game::host::LinkOp::Unlink => None,
                 };
             }
-            // A seat the frame's threads left (`Scr_Vehicle_Die` under a
-            // `doDamage`) is left ahead of the entity pass, and ahead of
-            // the knockback of any hit after it: the exit's pop sets the
-            // velocity, the hit adds to it.
+            // A seat the frame's threads left (`Scr_Vehicle_Die`) ahead of any later hit's
+            // knockback: the exit's pop sets the velocity, the hit adds to it.
             apply_seat_ops(clients, rt);
-            // What script did to each sim, applied once, then the health
-            // mirror and the frame's damage feedback, in that order:
-            // `P_DamageFeedback` reads the health the hit left.
+            // In this order: `P_DamageFeedback` reads the health the hit left.
             let anims = self.anims.as_deref();
             apply_sim_ops(clients, rt, anims, &weapons, rng, sv_time_ms);
-            // `G_RunFrame`'s entity loop: items, links, movers, missiles,
-            // thinks and linked clients one entity at a time by number
-            // (combat doc 14.7), after the frame's threads and every client
-            // move they made (spawns, `setOrigin`s, links), so a thread reads
-            // a grenade's or a mover's last-frame origin, the flight is
-            // traced past the bodies where script put them, and a blast walk
-            // meets this frame's turn of every entity numbered below the
-            // grenade (14.7, 16.2). A grenade thrown on this tick was spawned
-            // inside its cmd on the last frame's `level.time`, so it has
-            // already flown a frame by the time the snapshot goes out (combat
-            // doc 11.4). Each blast is walked on its missile's turn, one
-            // victim's callback before the next victim is measured (14.1,
-            // 14.5); each brush model's move pushes its riders and the bodies
-            // in its way on its turn, or holds a frame when a body fits
-            // nowhere (`G_MoverTeam`; movers doc, section 12); a linked client
-            // is re-anchored on its own turn, after its parent's.
+            // `G_RunFrame`'s entity loop by number, after the threads and their moves:
+            // blasts, pushes and linked clients on their turn (combat doc 14.5, 14.7).
             self.pending_explosions.clear();
             let collision = world.as_ref().map(|w| &w.collision);
             let (fs, anims, now_ms) = (fs.as_deref(), self.anims.as_deref(), sv_time_ms);
             let arith = vcod_common::patch::Arith::for_protocol(proto);
-            // Where a callback earlier in the walk set a client down: its
-            // link moved off the one its last cmd made (`setOrigin` relinks
-            // at once, combat doc 14.7), and the walk measures it there.
+            // Where an earlier callback of the walk set a client down:
+            // `setOrigin` relinks at once (combat doc 14.7).
             let set_down =
                 |rt: &script::ScriptRuntime, slot: usize, s: &crate::spectate::ClientSim| {
                     let link = glam::Vec3::from(rt.host.clients[slot].link_origin);
@@ -371,17 +328,11 @@ impl Cod1Module {
                     self.pending_explosions.push(x);
                     continue;
                 };
-                // A thrower who left is `r.ownerNum` 0x3ff: the direct hit's
-                // `G_Damage` gets a NULL attacker. A UO vehicle shell keeps
-                // its driver's slot (`+0x330`) after he left, and the freed
-                // entity there reads number 0; its fuse blast names the
-                // vehicle (combat doc 13.7).
+                // A thrower who left is NULL to `G_Damage`. A UO vehicle shell keeps its driver's
+                // slot (`+0x330`), whose freed entity reads number 0 (combat doc 13.7).
                 let owner = rt.charged_owner(x.owner);
-                // A shell's direct hit lands before its splash, which skips
-                // the client it struck (`G_MissileImpact`, coduo-diff.md 21).
-                // UO's `G_MissileImpact` drops the inflictor with the owner
-                // (game.mp.uo 0x5dc8e), so `G_DamageClient` names weapon 0
-                // (combat doc 13.7); 1.1's hands the missile on.
+                // Ahead of the splash, which skips the client it struck (coduo-diff.md 21). UO
+                // drops the inflictor with the owner (0x5dc8e): weapon 0 (combat doc 13.7).
                 let uo = proto.is_uo();
                 let (inflictor, weapon) = if x.owner.is_none() && uo {
                     (None, "none")
@@ -392,9 +343,8 @@ impl Cod1Module {
                             .unwrap_or_default(),
                     )
                 };
-                // UO's direct hit runs `Damage_Falloff` over the distance
-                // flown and is skipped at 0 (game.mp.uo 0x5ddb3); the trigger
-                // walk below still takes the whole (coduo-diff.md 21.1.1).
+                // UO runs `Damage_Falloff` over the distance flown and skips a 0 (0x5ddb3);
+                // the trigger walk still takes the whole (coduo-diff.md 21.1.1).
                 let struck_damage = |damage: i32| {
                     if uo {
                         crate::game::combat::Falloff::of(def).damage(x.flown, damage)
@@ -425,11 +375,8 @@ impl Cod1Module {
                     };
                     rt.deliver_hits(vec![hit]);
                 }
-                // Any other entity the shell struck that takes damage (a UO
-                // vehicle, a `setTakeDamage` script model) takes it the same
-                // way (`G_MissileImpact`'s `G_Damage`, 1.1 0x53ab4, game.mp.uo
-                // 0x6db67, combat doc 13.1): the flight as the direction, the
-                // contact as the point.
+                // `G_MissileImpact`'s `G_Damage` on any other entity (1.1 0x53ab4, UO 0x6db67,
+                // combat doc 13.1): the flight as the direction, the contact as the point.
                 if let Some(v) = x
                     .struck
                     .and_then(|n| rt.host.ents.handle(n))
@@ -447,9 +394,8 @@ impl Cod1Module {
                         dir: x.flight.normalize_or_zero().into(),
                     });
                 }
-                // UO's `G_MissileImpact` walks the trigger_damages at the
-                // contact alone: start and end are both the trace's end
-                // position (game.mp.uo 0x5df1a, combat doc 14.8).
+                // UO walks the trigger_damages at the contact alone: start and
+                // end are the trace's end (0x5df1a, combat doc 14.8).
                 if proto.is_uo() && x.struck.is_some() && x.shell_damage != 0 {
                     rt.trigger_sweep(&crate::game::combat::TriggerSweep {
                         attacker: owner,
@@ -481,10 +427,8 @@ impl Cod1Module {
                 )
                 .rounded(rt.host.profile.combat.blast_rounding)
                 .at_entity_mid_clears(rt.host.profile.combat.blast_at_entity_mid_clears);
-                // `trap_EntitiesInBox`' order (combat doc 14.7): the
-                // clients and the turrets as the area tree lists them, taken
-                // once. Each is measured on its turn, after every earlier
-                // victim's callback (14.5).
+                // `trap_EntitiesInBox`' order, taken once (combat doc 14.7); each is
+                // measured on its turn, after every earlier victim's callback (14.5).
                 let (mins, maxs) = blast.search_box();
                 let candidates: Vec<BlastCandidate> = rt
                     .host
@@ -620,9 +564,8 @@ impl Cod1Module {
                 sv_time_ms,
             );
             mirror_vitals(clients, rt);
-            // `G_RunClient`'s `pm_type` step down for a rider who left a
-            // seat ahead of the entity pass; for one the vehicle think below
-            // puts out, `ClientEndFrame`'s write does it.
+            // `G_RunClient`'s `pm_type` step down for a rider who left a seat ahead of the
+            // entity pass; one the vehicle think puts out gets `ClientEndFrame`'s.
             for sim in clients.iter_mut().flatten().filter_map(|c| c.sim.as_mut()) {
                 sim.run_client();
             }
@@ -631,11 +574,8 @@ impl Cod1Module {
             crate::tick_trace::step!("G_VehicleClientThink");
             vehicle_frame(clients, rt);
             archive.set_on(rt.host.archive_on);
-            // `G_RunFrame`'s own slot order (0x50ab0-0x50ad7), not arrival
-            // order (docs/research/cod11-player-clip.md 4.2, 6). No link
-            // follows a CORPSE write here. The follow half goes first, so a
-            // spectator reads the own-view bit a lower slot took this frame
-            // and a higher slot's from the last one, as retail's loop does.
+            // `G_RunFrame`'s slot order (0x50ab0-0x50ad7; cod11-player-clip.md 4.2, 6), the follow
+            // half first: a spectator reads a higher slot's own-view bit from the last frame.
             let collision = world.as_ref().map(|w| &w.collision);
             _p = crate::tick_profile::phase("frame/end frames");
             for slot in 0..clients.len() {
@@ -690,9 +630,8 @@ impl Cod1Module {
                 sim.end_frame(sv_time_ms);
                 place_rider(rt, slot, sim);
             }
-            // `ClientEndFrame`'s `pingPlayer` clear (0x41024) and its compass
-            // teammate (0x411fc), per slot in slot order: a lower slot reads
-            // a higher one's ping bit as that slot's last end frame left it.
+            // `ClientEndFrame`'s `pingPlayer` clear (0x41024) and compass teammate (0x411fc), in
+            // slot order: a lower slot reads a higher one's ping bit from the last frame.
             let sessions: Vec<Option<follow::SessionState>> = (0..clients.len())
                 .map(|slot| rt.client_session(slot).map(|s| s.state))
                 .collect();
@@ -736,30 +675,20 @@ impl Cod1Module {
                     }
                 }
             }
-            // `ClientEndFrame`'s own-body arm indexes the attachments' tags
-            // (1.1 0x413f6, UO `G_UpdateClientInfo` 0x52c81), so the `d`
-            // leads the first snapshot naming one (object-model doc 24).
+            // `ClientEndFrame` indexes the attachments' tags (1.1 0x413f6, UO 0x52c81), so
+            // the `d` leads the first snapshot naming one (object-model doc 24).
             for (slot, _) in clients.iter().enumerate().filter(|(_, c)| c.is_some()) {
                 rt.client_attachments(slot);
             }
-            // `ClientEndFrame`'s aim trace and cursor hint, after the script
-            // frame and the mirrors so they read the frame's final eye, aim
-            // and items; the fire it raises wakes its waiters next frame
-            // (object-model doc 23.1). The `pm_type` goes with it: a spawn
-            // above changed it with no cmd, and the runtime's gate is what
-            // clears a dead or spectating client's `isLookingAt` and hint.
-            // Every body first, at the origin the sim ops and the re-anchor
-            // left, since any of them can stand in another client's aim.
+            // The aim trace and cursor hint; the fire wakes its waiters next frame (object-model
+            // doc 23.1). Every body first: any can stand in another client's aim.
             for (slot, c) in clients.iter().enumerate() {
                 let sim = c.as_ref().and_then(|c| c.sim.as_ref());
                 rt.host.clients[slot].body = sim.and_then(|s| s.hit_body(slot));
                 rt.host.clients[slot].dobj = sim.and_then(|s| s.dobj(slot));
             }
-            // UO's `G_CheckFlameDamage` (game.mp.uo 0x3f4d4), from each
-            // slot's `ClientEndFrame` past its cursor hint: a client whose
-            // last cmd carries `wbuttons` 1 and that sent `fdc` inside 3 s
-            // takes the flamethrower's damage from the named player, four
-            // times over from anyone but itself (coduo-diff.md 21).
+            // `G_CheckFlameDamage` (UO 0x3f4d4; coduo-diff.md 21): `wbuttons` 1 on the last
+            // cmd and an `fdc` inside 3 s take the flamethrower's damage four times over.
             if proto.is_uo() {
                 let damage = crate::defs::UO
                     .weapon_index("flamethrower_mp")
@@ -812,20 +741,14 @@ impl Cod1Module {
                         sv_time_ms,
                     );
                     // Retail's `P_DamageFeedback` follows the burn inside the
-                    // same `ClientEndFrame`; ours ran ahead of this block, so
-                    // the burn's feedback is taken now, not a frame later.
+                    // same `ClientEndFrame`.
                     if let Some(sim) = clients[victim].as_mut().and_then(|c| c.sim.as_mut()) {
                         sim.end_frame(sv_time_ms);
                     }
                 }
             }
-            // Per slot, `ClientEndFrame`'s tail: the aim trace and cursor
-            // hint, `BG_PlayerAnimation`, then `turret_think_client`
-            // (turrets doc 6.1). A gunner's rounds are traced and delivered
-            // right there, so they meet a lower slot's new pose and a higher
-            // slot's last-frame one, and a higher slot's turn sees what the
-            // callback did (combat doc 16.1, 16.2).
-            // `bg_swingSpeed` is a vmCvar the game refreshes every frame.
+            // `ClientEndFrame`'s tail per slot (turrets doc 6.1): a gunner's rounds meet a
+            // lower slot's new pose and a higher slot's old one (combat doc 16).
             let swing_speed = crate::game::builtins::cvar::atof(rt.cvars().get("bg_swingSpeed"));
             let mount_boxes = rt.mount_boxes();
             for slot in 0..clients.len() {
@@ -840,9 +763,8 @@ impl Cod1Module {
                 crate::tick_trace::step!("ClientEndFrame aim slot {slot}");
                 let mirror = &mut rt.host.clients[slot];
                 mirror.pm_type = sim.wire_pm_type();
-                // The link the script frame made is only on the sim from
-                // here, so the ground reading script sees next frame is
-                // taken again after it.
+                // Read again: the link the script frame made is on the sim only
+                // from here.
                 mirror.on_ground = sim.on_ground();
                 mirror.stance = sim.ps.stance;
                 mirror.prone_cone = vcod_common::pmove::ProneCone::of(&sim.ps);
@@ -869,9 +791,8 @@ impl Cod1Module {
                     sim.cursor_hint_string = string;
                 }
                 (sim.head_icon, sim.head_icon_team) = rt.host.head_icon(slot);
-                // `BG_PlayerAnimation` (0x41486) runs after this slot's
-                // aim trace: a higher slot's trace meets this frame's
-                // pose, a lower one's met the last (combat doc 16.1).
+                // `BG_PlayerAnimation` (0x41486) runs after this slot's aim trace: a higher slot's
+                // trace meets this frame's pose, a lower one's the last (combat doc 16.1).
                 if let Some(c) = rt.dobj_record(slot) {
                     sim.keep_eased(c);
                 }
@@ -916,10 +837,8 @@ impl Cod1Module {
                     line: None,
                     kind: crate::bots::NoiseKind::Gunfire,
                 });
-                // 1.1 and 1.5 hand `G_Damage` the gunner as the inflictor,
-                // so the callback is told his own weapon and `player_die`
-                // credits the gun (turrets doc 12.6); UO hands it the gun,
-                // whose weapon the callback is told (turrets doc 11).
+                // 1.1 and 1.5 hand `G_Damage` the gunner as the inflictor (turrets doc
+                // 12.6), UO the gun (11): the callback is told that one's weapon.
                 let uo = proto.is_uo();
                 let gun = rt.host.turrets.iter().find(|(id, _)| id.0 == shot.gun);
                 let carried = clients[shot.slot]
@@ -958,9 +877,8 @@ impl Cod1Module {
                     now_ms: sv_time_ms,
                 };
                 let struck = fly_gun_round(clients, rt, &mut ctx, bullet, slot, |rt, effects| {
-                    // UO's turret round passes the gun as its own entity, so a
-                    // world impact raises nothing (`Bullet_Fire_Extended`
-                    // 0x7a920; coduo-diff.md 21).
+                    // UO's turret round passes the gun as its own entity: a world impact
+                    // raises nothing (`Bullet_Fire_Extended` 0x7a920; coduo-diff.md 21).
                     effects.retain(|e| !uo || !matches!(e, Effect::Impact(_)));
                     for e in effects {
                         match e {

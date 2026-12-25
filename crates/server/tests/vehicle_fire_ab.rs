@@ -1,12 +1,7 @@
-//! A United Offensive tank's main gun on ours against retail's
-//! `*-uo-tank.bin` capture (a `--probe-vehicle` driver on mp_cassino tdm,
-//! `client-probes/probe_vehicle`; recipe in docs/research/coduo-diff.md
-//! 19). Ours boards the same Panzer IV through the same probe gametype,
-//! fires the main gun at the wall ahead, then the coaxial and the gunner's
-//! MGs, and records the events its own snapshots carry
-//! (docs/research/coduo-vehicles.md 14, `vehicle_fire_ab`).
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A UO tank's main gun and MGs against retail's `*-uo-tank.bin`
+//! (`client-probes/probe_vehicle`, coduo-diff.md 19, coduo-vehicles.md 14):
+//! ours boards the same Panzer IV through the same gametype and records the
+//! events in its own snapshots.
 
 use crate::common;
 use vcod_common::net::Msec;
@@ -60,11 +55,9 @@ fn ours_run() -> &'static [Seen] {
     RUN.get_or_init(|| ours(10.0, 12))
 }
 
-/// Ours: the probe boards a Panzer IV as its driver, looks `pitch` degrees
-/// down, taps the main gun a second in, holds the coaxial MG (0x20) from
-/// 2.5 s to 3 s, moves to the gunner's seat at 4 s and fires its MG from
-/// 6 s to 6.5 s, then holds for the rest of `secs`; every event its
-/// snapshots carried.
+/// The probe boards as the driver, looks `pitch` degrees down, taps the main gun a second
+/// in, holds the coaxial MG from 2.5 s to 3 s, takes the gunner's seat at 4 s and fires its
+/// MG from 6 s to 6.5 s. Every event of `secs` seconds.
 fn ours(pitch: f32, secs: i64) -> Vec<Seen> {
     let fs = vcod_common::testing::uo_fs().unwrap();
     let p: &'static Cod1Wire = &PROTOCOL_V22;
@@ -169,14 +162,8 @@ fn dispatch(e: &GameEvent) -> (i32, i32, i32, i32, i32) {
     )
 }
 
-/// The Panzer IV's main gun: retail's two shells explode as type 6 on
-/// `eType` 0 with the gun's weapon and no vehicle bit, the second one
-/// first seen already exploded, which the client's ring still plays
-/// (`CG_ResetEntity`); ours, fired at a wall a frame's flight away, sends
-/// the same explode, also first seen exploded. Along retail's first
-/// shell's line our missile trace stops on the face retail's struck and
-/// reads its surface and normal, so both resolve to the same
-/// `tank_explode` effect (docs/research/coduo-vehicles.md 13).
+/// Type 6 on `eType` 0 with the gun's weapon and no vehicle bit. Retail's line
+/// is traced through our world to its surface (coduo-vehicles.md 13).
 #[test]
 fn the_tank_shell_explodes_as_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -234,10 +221,8 @@ fn the_tank_shell_explodes_as_on_uo() {
     );
 }
 
-/// Retail's capture and ours on the vehicle MGs: every coaxial (164) and
-/// gunner (165) round that struck no player carries its weapon with bit 7,
-/// no bullet-hit temp entity, so the client traces it itself
-/// (`fx::client_bullet`).
+/// A coaxial (164) or gunner (165) round that struck no player carries its weapon with bit
+/// 7 and no bullet-hit entity: the client traces it (`fx::client_bullet`).
 #[test]
 fn the_tank_mgs_leave_their_rounds_to_the_client_as_on_uo() {
     if vcod_common::testing::uo_fs().is_none() {

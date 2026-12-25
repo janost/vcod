@@ -4,10 +4,8 @@
 use super::*;
 
 /// CoD4's Options switches the renderer reads (cod4-front-end.md 9):
-/// `r_glow_allowed` (the level's glow), `r_specular` (the lit sets'
-/// specular), `r_drawWater` (the water's animation), `r_zFeather` (the
-/// effects' depth feather), `r_dof_enable` (the depth of field) and
-/// `r_distortion` (the distortion effects' bend of the scene copy).
+/// `r_glow_allowed`, `r_specular`, `r_drawWater`, `r_zFeather`, `r_dof_enable`
+/// and `r_distortion`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cod4Options {
     pub glow: bool,
@@ -87,8 +85,7 @@ impl Renderer {
         self.cod4_dof = Some(dof);
     }
 
-    /// A CoD4 session's shellshock screen for the next frame only
-    /// (`play::cod4_shock::Screen`); without one the frame takes
+    /// For the next frame only; without one the frame takes
     /// [`Self::set_screen_blend`]'s.
     pub fn set_cod4_shock(&mut self, screen: Option<crate::play::cod4_shock::Screen>) {
         self.cod4_shock = screen;
@@ -282,7 +279,6 @@ impl Renderer {
         self.census.get()
     }
 
-    /// The last frame's GPU writes in order ([`FrameWrite`]).
     #[cfg(test)]
     pub(crate) fn frame_writes(&self) -> Vec<FrameWrite> {
         self.frame_writes.borrow().clone()
@@ -298,7 +294,6 @@ impl Renderer {
         self.image_gamma = table;
     }
 
-    /// The table [`Self::set_image_gamma`] last set.
     pub fn image_gamma(&self) -> Option<[u8; 256]> {
         self.image_gamma
     }

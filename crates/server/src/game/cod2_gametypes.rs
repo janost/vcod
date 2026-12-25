@@ -1,8 +1,6 @@
-//! CoD2's five stock gametypes on the stock maps through `Cod2Level`
-//! (cod2-map-cycle.md 2): each loads, two clients join allies and axis,
-//! answer the stock menus, spawn on one of the gametype's spawn points and
-//! play on with no script error and no builtin unanswered. Needs
-//! `COD2_DIR`; without it every test passes.
+//! CoD2's five stock gametypes on the stock maps through `Cod2Level` (cod2-map-cycle.md 2): two
+//! clients join, answer the stock menus, spawn and play on with no script error and no builtin
+//! unanswered.
 
 use std::rc::Rc;
 
@@ -23,7 +21,6 @@ fn spawn_classes(gametype: &str) -> &'static [&'static str] {
     }
 }
 
-/// The stock maps, sorted.
 pub(crate) fn stock_maps(fs: &Pk3Fs) -> Vec<String> {
     let mut maps: Vec<String> = fs
         .names_with_suffix(".d3dbsp")
@@ -199,8 +196,7 @@ fn census_one(fs: &Rc<Pk3Fs>, map: &str, gametype: &str, secs: usize) -> Result<
     }
 }
 
-/// Every stock gametype on mp_toujane and mp_breakout (a map with sound
-/// effects): 20 s with two clients.
+/// mp_breakout has sound effects.
 #[test]
 fn cod2_every_gametype_plays_on_two_maps() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -219,8 +215,7 @@ fn cod2_every_gametype_plays_on_two_maps() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The whole census: every stock gametype on every stock map, 10 s each
-/// with two clients (about 80 loads).
+/// About 80 loads.
 #[test]
 #[ignore = "every stock gametype on every stock map: COD2_DIR, ~18 s"]
 fn cod2_gametype_census() {

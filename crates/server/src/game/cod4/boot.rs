@@ -1,9 +1,6 @@
-//! `war` boots on mp_crash: every script compiles against `cod4_lnxded`'s
-//! tables, the bootstrap runs to its first wait with no thread dead and no
-//! builtin reached that vcod does not answer, ten seconds of an empty
-//! server run clean, and the configstrings the level wrote match the
-//! retail gamestate in `handshake-1.7.txt` slot for slot, but for
-//! [`GAPS`]. Needs `COD4_DIR`; without it the test passes.
+//! `war` boots on mp_crash: no thread dies, no builtin is missing, ten seconds of an empty server
+//! run clean, and the configstrings match the retail gamestate in `handshake-1.7.txt` slot for
+//! slot, but for [`GAPS`].
 
 use std::collections::BTreeMap;
 
@@ -16,14 +13,9 @@ static FIXTURE: vcod_common::manifest::ManifestPath =
 /// compared slots does.
 const GAPS: &[(usize, &str)] = &[];
 
-/// The one part of the gamestate left out of the comparison: the mirror
-/// block's engine dvars (`friction`, `g_TeamColor_*`, `jump_height`,
-/// `player_*`, `stopspeed`, ...), which 1.7's engine registers and mirrors
-/// and this level-only boot does not (vcod's engine half registers them,
-/// `crate::cod4::oob`); the scripts' own (`scr_*`,
-/// `ui_*`) are compared by name. With the engine's missing the script
-/// dvars also sit at other slots than retail's, as the block is sorted by
-/// name.
+/// The scripts' dvars, compared by name. The mirror's others are the engine's, which this
+/// level-only boot does not register (`crate::cod4::oob` does), so the scripts' sit at other slots
+/// than retail's.
 fn script_dvar(name: &str) -> bool {
     name.starts_with("scr_") || name.starts_with("ui_")
 }
@@ -35,7 +27,6 @@ fn compared() -> impl Iterator<Item = usize> {
     [2, 9, 11, 12, 19].into_iter().chain(309..=2314)
 }
 
-/// The capture's gamestate, defaults filled in.
 fn retail() -> vcod_cod4::net::parse::Gamestate {
     use vcod_cod4::net::capture::{self, Session};
     let text = std::fs::read_to_string(&FIXTURE).unwrap();
@@ -61,7 +52,6 @@ fn info_pairs(gs: &vcod_cod4::net::parse::Gamestate, slot: u16) -> Vec<(String, 
     out
 }
 
-/// The mirror block (20..275) as name to value.
 fn mirror(cs: &dyn Fn(usize) -> String) -> BTreeMap<String, String> {
     let l = &CS_LAYOUT_COD4;
     (l.cvar_names.0..=l.cvar_names.1)
@@ -101,11 +91,8 @@ fn cod4_boot() {
     let gs = retail();
     let zones = Cod4Zones::load(&install, "mp_crash").unwrap();
     let mut cvars = crate::cvars::Cvars::new();
-    // What the retail engine runs ahead of the level: `exec
-    // default_mp.cfg` (cod4_lnxded string `exec default_mp.cfg`), whose
-    // `default_mp_gamesettings.cfg` sets the gametype dvars
-    // (`scr_war_scorelimit 750`), then the command line the capture's
-    // serverinfo reflects (`sv_hostname CoD4Host`).
+    // What the retail engine runs ahead of the level: `exec default_mp.cfg`, whose
+    // `default_mp_gamesettings.cfg` sets the gametype dvars, then the capture's command line.
     let iwds = vcod_common::pk3::Pk3Fs::open_iwd(&install.root().join("main"), None).unwrap();
     let settings = iwds.read("default_mp_gamesettings.cfg").unwrap();
     cvars.exec_cfg(
@@ -139,9 +126,7 @@ fn cod4_boot() {
         h.cvars.write_mirror(&mut cs).unwrap();
         cs
     });
-    // The client reads a slot the gamestate leaves out as its default and
-    // an empty one as empty, so ours as the table holds it is what a
-    // client of ours would read.
+    // The client reads a slot the gamestate leaves out as its default and an empty one as empty.
     let ours_at = |i: usize| ours[i].clone();
     let theirs_at = |i: usize| String::from_utf8_lossy(gs.configstring(i as u16)).into_owned();
     let mut diffs = Vec::new();
@@ -152,8 +137,7 @@ fn cod4_boot() {
             diffs.push(format!("{i}: ours {a:?} retail {b:?}"));
         }
     }
-    // The mirror: every script dvar retail mirrors, ours mirrors at its
-    // value (the engine's own dvars are not registered in this boot).
+    // Every script dvar retail mirrors, ours mirrors at its value.
     let (m_ours, m_theirs) = (mirror(&ours_at), mirror(&theirs_at));
     for (name, value) in &m_theirs {
         if !script_dvar(name) {
@@ -174,9 +158,6 @@ fn cod4_boot() {
     );
 }
 
-/// Every script in `common_mp.ff` and `mp_crash.ff` compiles under
-/// `Dialect::Cod4` against `cod4_lnxded`'s tables, and 1.1's set refuses
-/// CoD4's own calls.
 #[test]
 fn cod4_stock_scripts_call_only_cod4_builtins() {
     use crate::game::builtins::set::BuiltinSet;

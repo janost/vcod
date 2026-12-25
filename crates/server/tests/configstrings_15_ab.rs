@@ -1,11 +1,6 @@
-//! The configstring table a protocol 6 server builds on a 1.5 install,
-//! diffed slot by slot against the 1.5b server's gamestate in
-//! `crates/common/tests/fixtures/net/gamestate-1.5.bin` (mp_carentan dm,
-//! `sv_hostname CoDHost`, `sv_maxclients 8`, `sv_pure 0`, stock `scr_*`;
-//! docs/research/cod15-protocol-diff.md 7 and "Server side").
-//!
-//! Needs `COD_DIR` at a 1.5 install; on a 1.1 one (the suite's usual) or
-//! without paks it returns early.
+//! The configstring table of a protocol 6 server, slot by slot against a 1.5b
+//! server's gamestate (`crates/common/tests/fixtures/net/gamestate-1.5.bin`;
+//! cod15-protocol-diff.md 7 and "Server side").
 
 use std::collections::BTreeMap;
 use vcod_common::net::protocol::PROTOCOL_V6;
@@ -39,10 +34,9 @@ const MOTD_SETS: &[(&str, &str)] = &[
 ];
 const MOTD_MESSAGE: &str = "vcod worldspawn message";
 
-/// Ours with `sets` ahead of the load, the worldspawn carrying `message`
-/// when given, and with `replay` the sets run again as console lines after
-/// the load and one frame on, as retail's command line runs a `+set` placed
-/// after `+map`.
+/// `sets` go ahead of the load, `message` into the worldspawn; with `replay`
+/// the sets run again after the load and one frame on, as retail runs a `+set`
+/// placed after `+map`.
 fn ours_with(
     mut fs: vcod_common::pk3::Pk3Fs,
     sets: &[(&str, &str)],
@@ -114,10 +108,8 @@ fn the_configstring_table_matches_15b_on_mp_carentan() {
     diff(&retail(), &ours(fs), &[]);
 }
 
-/// Every cvar-backed slot a `+set` reaches, non-empty, and 4 from a
-/// worldspawn `message`: 0's hostname and private slots, 14 `g_motd`
-/// (cod11-map-cycle.md 4.5) and the mirror's `ui_motd`, which carries
-/// `scr_motd` (186/250). 1, which lists the capture's extra pak, stays out.
+/// 4 from a worldspawn `message`, 186/250 the mirror's `ui_motd` from `scr_motd`
+/// (cod11-map-cycle.md 4.5). 1, which lists the capture's extra pak, stays out.
 #[test]
 fn the_configstring_table_matches_15b_with_a_motd_and_a_message() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {

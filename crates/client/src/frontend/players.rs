@@ -1,7 +1,6 @@
-//! `FEEDER_PLAYER_LIST`, the call vote menu's kick list, and `uiScript
-//! voteKick` and 1.5's `voteTempBan` (cod11-votes.md section 5); CoD2's `FEEDER_MUTELIST`, the
-//! `muteplayer` script menu's list over the same rows, and `uiScript
-//! mutePlayer` (cod2-voice.md 5).
+//! The player lists: the call vote menu's kick list, `uiScript voteKick` and
+//! 1.5's `voteTempBan` (cod11-votes.md section 5), and CoD2's mute list and
+//! `uiScript mutePlayer` (cod2-voice.md 5).
 
 use std::time::{Duration, Instant};
 
@@ -33,9 +32,8 @@ impl Ui {
     }
 
     /// `UI_BuildPlayerList` (0x40008ed0) when the last build is 3 s old:
-    /// `names` gives the newest snapshot's client names in slot order,
-    /// raw; each is kept cleaned. Call once a frame while connected and
-    /// [`Self::player_list_shown`].
+    /// `names` gives the snapshot's client names in slot order, raw. Call once
+    /// a frame while connected and [`Self::player_list_shown`].
     pub fn offer_players(&mut self, now: Instant, names: impl FnOnce() -> Vec<String>) {
         if self.players_due.is_some_and(|due| now <= due) {
             return;

@@ -1,13 +1,6 @@
-//! A running CoD4 1.7 level: the script runtime over the zones, and each
-//! client's playerstate as `ClientConnect`, `ClientSpawn`, `ClientThink`
-//! and `ClientEndFrame` keep it (docs/research/cod4-gsc.md 7). Each cmd runs
-//! `vcod_cod4::pmove` as it arrives, over the map's clip map, the other
-//! bodies and the brush entities ([`super::clip::Cod4Clip`],
-//! docs/research/cod4-pmove.md 15).
-//!
-//! The playerstate rules are 1.7's where the walk capture shows them
-//! (`play-1.7-walk.txt`, cod4-netfields.md 8), and INFERRED
-//! elsewhere unless marked.
+//! A running CoD4 1.7 level: the script runtime over the zones, and each client's playerstate as
+//! `ClientConnect`, `ClientSpawn`, `ClientThink` and `ClientEndFrame` keep it (cod4-gsc.md 7). Each
+//! cmd runs `vcod_cod4::pmove` as it arrives, over [`super::clip::Cod4Clip`] (cod4-pmove.md 15).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -48,10 +41,8 @@ pub fn in_play(pm: i32) -> bool {
     )
 }
 
-/// `otherFlags`: following someone (2), a player in the world
-/// (4, `POF_PLAYER`), may follow a team (8), may fly free (0x10). The walk
-/// capture's 8 on a team with no class, 0xa following the teammate, 4 on
-/// the spawn. VERIFIED live.
+/// `otherFlags`: following someone (2), a player in the world (4, `POF_PLAYER`), may follow a team
+/// (8), may fly free (0x10).
 const POF_FOLLOW: u32 = 2;
 const POF_PLAYER: u32 = 4;
 /// `pingPlayer`'s `eFlags` bit (`cod4_lnxded` 0x80a884c).
@@ -164,9 +155,8 @@ impl Refused {
     }
 }
 
-/// A watcher's `eFlags`: the watched playerstate's, but bit 0x100000,
-/// which stays the watcher's own (0x80a4ba9..0x80a4bc0). VERIFIED live:
-/// the walker following its mate keeps its own 0x100000 (cod4-gsc.md 7).
+/// A watcher's `eFlags`: the watched playerstate's, but bit 0x100000 stays his own (0x80a4ba9;
+/// cod4-gsc.md 7).
 fn followed_eflags(own: &PlayerState, theirs: &PlayerState) -> u32 {
     const OWN: u32 = 0x10_0000;
     theirs.word(ps!("eFlags")) & !OWN | own.word(ps!("eFlags")) & OWN
@@ -179,8 +169,6 @@ pub(super) trait PsExt {
         self.set(word, v.to_bits());
     }
     fn word(&self, word: usize) -> u32;
-    /// `pm_type` (`vcod_cod4::pmove::pm_type`; the walk capture's
-    /// spectator reads 4, a playing client 0, VERIFIED live).
     fn pm_type(&self) -> i32 {
         self.word(ps!("pm_type")) as i32
     }
@@ -248,11 +236,9 @@ pub enum Inactivity {
     Drop,
 }
 
-/// The player entity's own event ring, refilled each end frame from the
-/// playerstate's (`BG_PlayerToEntityProcessEvents`, `cod4_lnxded`
-/// 0x8052b84..0x8052ca0, cod4-pmove.md 15.2): `taken` is how far the
-/// playerstate's sequence has been copied (`ps.oldEventSequence`, +0xd8),
-/// `ring` the entity's own.
+/// The player entity's event ring, refilled each end frame from the playerstate's
+/// (`BG_PlayerToEntityProcessEvents` 0x8052b84; cod4-pmove.md 15.2). `taken` is how far the
+/// playerstate's sequence has been copied.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct BodyEvents {
     taken: i32,
@@ -266,10 +252,8 @@ const SERVER_ONLY_EVENTS: [u32; 3] = [31, 20, 19];
 const SINGLE_CLIENT_EVENTS: [u32; 12] = [6, 7, 8, 34, 13, 14, 32, 33, 34, 37, 42, 43];
 
 impl BodyEvents {
-    /// Copies what the playerstate's ring gained since the last call: at
-    /// most its four newest, and nothing when its sequence went back (a
-    /// fresh playerstate). Event and parm are read as bytes; the hidden
-    /// events are skipped without a slot.
+    /// At most the playerstate's four newest events, and none when its sequence went back (a fresh
+    /// playerstate). Hidden events are skipped without a slot.
     fn take(&mut self, ps: &PlayerState) {
         let newest = ps.word(ps!("eventSequence")) as i32;
         let from = self.taken.max(newest.saturating_sub(4)).min(newest);
@@ -288,7 +272,6 @@ impl BodyEvents {
         self.taken = newest;
     }
 
-    /// The ring onto the body's entity.
     fn write(&self, e: &mut EntityState) {
         // `eType` 1, `ET_PLAYER`.
         write_ring(e, const { ring_words(1) }, &self.ring);
@@ -302,10 +285,8 @@ pub struct Cod4Level {
     /// follower copies (`SV_GetArchivedClientInfo` at archive time 0 reads
     /// the live one, 0x80a493a).
     archive: Vec<Option<Rc<PlayerState>>>,
-    /// Every frame's archived playerstates, newest first, for the
-    /// killcam's look back (`SV_GetArchivedClientInfo` at an
-    /// `archivetime`). A keyframe's row shares its states with that
-    /// frame's `archive`.
+    /// Every frame's archived playerstates, newest first, for `SV_GetArchivedClientInfo`. A
+    /// keyframe's row shares its states with that frame's `archive`.
     history: std::collections::VecDeque<(i32, Vec<Option<Rc<PlayerState>>>)>,
     /// Frames archived since the level began (`svs.nextArchivedSnapshotFrames`).
     archive_frames: u64,
@@ -483,7 +464,6 @@ impl Cod4Level {
         self.level_time - self.previous_time
     }
 
-    /// `sv_fps`.
     pub fn sv_fps(&self) -> i32 {
         self.sv_fps
     }
@@ -520,11 +500,9 @@ impl Cod4Level {
         self.rt.host.cod4().clients.get(slot)?.last_voice_time
     }
 
-    /// What the next level keeps (`G_GetSavePersist`, cod4-map-cycle.md
-    /// 1): `game[]` and every `pers[]` under `savePersist`, and on a
-    /// `fast_restart` (`restart`) the compiled scripts, the item registry,
-    /// the world sector tree (cod4-collision.md 3.4.1.5.1.1) and the
-    /// registered weapons (cod4-handshake.md 2.1.3), which the engine keeps.
+    /// What the next level keeps (`G_GetSavePersist`, cod4-map-cycle.md 1): `game[]` and `pers[]`
+    /// under `savePersist`; on a `fast_restart` also what the engine keeps: scripts, items, the
+    /// sector tree (cod4-collision.md 3.4.1.5.1.1) and the weapons (cod4-handshake.md 2.1.3).
     pub fn take_carry(&self, restart: bool) -> crate::game::script::Carry {
         let all = self.rt.take_carry();
         let keep = self.rt.host.save_persist;
@@ -550,10 +528,8 @@ impl Cod4Level {
         }
     }
 
-    /// `ClientConnect` (`SV_DirectConnect` runs it): the slot's state
-    /// cleared, the client's entity and `CodeCallback_PlayerConnect` on the
-    /// next frame's packet pass, a spectator floating at `spot` until the
-    /// script spawns it.
+    /// `ClientConnect`: `CodeCallback_PlayerConnect` runs on the next frame's packet pass; a
+    /// spectator floats at `spot` until the script spawns it.
     pub fn connect(&mut self, slot: usize, name: &str, spot: ([f32; 3], [f32; 3])) {
         let c4 = self.rt.host.cod4_mut();
         c4.clients[slot] = Default::default();
@@ -594,13 +570,9 @@ impl Cod4Level {
         self.archive[slot] = None;
     }
 
-    /// `ClientInactivityTimer` (0x80a4d56), from `ClientThink_real` for a
-    /// playing or dead client; a spectator or one at the intermission is
-    /// never timed. `g_inactivity` 0 keeps the deadline a minute ahead; a
-    /// cmd with a move key or the 0x401 buttons puts it `g_inactivity`
-    /// seconds ahead. Past the deadline the client goes; ten seconds
-    /// before, it is warned once. Network clients only: `pers.localClient`
-    /// exempts bots and loopback (cod4-server-gaps.md 5).
+    /// `ClientInactivityTimer` (0x80a4d56; cod4-server-gaps.md 5) for a playing or dead client: a
+    /// warning ten seconds before the deadline. Network clients only: `pers.localClient` exempts
+    /// bots and loopback.
     pub fn inactivity_timer(&mut self, slot: usize, cmd: &UserCmd) -> Inactivity {
         let state = self.rt.client_session(slot).map(|s| s.state);
         if !matches!(state, Some(SessionState::Playing | SessionState::Dead)) {
@@ -641,7 +613,6 @@ impl Cod4Level {
         self.rt.host.cod4_mut().stats[slot] = stats.clone();
     }
 
-    /// The slot's stats block as the scripts left it.
     pub fn stats(&self, slot: usize) -> Option<&Stats> {
         self.rt.host.cod4().stats.get(slot)
     }
@@ -712,12 +683,8 @@ impl Cod4Level {
         if state == Some(SessionState::Spectator) {
             self.spectator_buttons(slot, cmd);
         }
-        // The script's weapon builtins write the loadout, retail's straight
-        // into `ps` (`G_GivePlayerWeapon`, `BG_TakePlayerWeapon`): a kill
-        // inside an earlier cmd of this frame (the stock streak's
-        // `giveWeapon`, `setActionSlot`; the victim's `dropWeaponForDeath`)
-        // goes in ahead of this one's move, or the move carries the old
-        // weapons back over it.
+        // A kill inside an earlier cmd of this frame wrote the loadout; it goes in ahead of this
+        // cmd's move, or the move carries the old weapons back over it.
         let loadout = matches!(state, Some(SessionState::Playing | SessionState::Dead))
             .then(|| self.rt.host.cod4().clients[slot].loadout.clone());
         let Some(p) = self.players[slot].as_mut() else {
@@ -726,10 +693,8 @@ impl Cod4Level {
         if let Some(l) = &loadout {
             loadout_into(&mut p.ps, l);
         }
-        // `SV_UserMove`: a weapon byte or offhand the client does
-        // not hold reads as the playerstate's own (a probe echoing a
-        // weapon 0 from before its spawn keeps the rifle, VERIFIED live:
-        // the walk capture's teammate).
+        // `SV_UserMove`: a weapon byte or offhand the client does not hold reads as the
+        // playerstate's own.
         let mut cmd = *cmd;
         let held = |w: u8| {
             let i = usize::from(w);
@@ -742,10 +707,8 @@ impl Cod4Level {
             cmd.offhand = p.ps.word(ps!("offHandIndex")) as u8;
         }
         let cmd = &cmd;
-        // `ClientThink` (0x80a6810) takes every cmd into `sess.cmd`
-        // (client+0x2f90, `SV_GetUsercmd` at 0x80a686e), a follower's and
-        // a killcam's too, which the next spawn's view is put off
-        // (cod4-gsc.md 7); a follower moves nothing.
+        // `ClientThink` (0x80a6810) takes a follower's cmds too: the next spawn's view is put off
+        // them (cod4-gsc.md 7).
         p.cmd = *cmd;
         if p.ps.word(ps!("otherFlags")) & POF_FOLLOW != 0 {
             return;
@@ -769,13 +732,9 @@ impl Cod4Level {
         }
     }
 
-    /// `SpectatorThink`'s buttons (`cod4_lnxded` 0x80a4e82): the cmd's
-    /// buttons latched, then, with no script-forced target and free
-    /// flight allowed, a follower's melee (0x4) pressed or let go stops
-    /// the follow (`StopFollowing`); a fresh attack press cycles to the
-    /// next client (`Cmd_FollowCycle_f(ent, 1)`), else a fresh sight
-    /// press (0x800) to the one before. VERIFIED (the instructions,
-    /// cod4-pmove.md 15).
+    /// `SpectatorThink`'s buttons (0x80a4e82; cod4-pmove.md 15): with no script-forced target and
+    /// free flight allowed, a follower's melee stops the follow; a fresh attack press cycles to the
+    /// next client, else a fresh sight press to the one before.
     fn spectator_buttons(&mut self, slot: usize, cmd: &UserCmd) {
         let buttons = cmd.buttons;
         let c4 = self.rt.host.cod4_mut();
@@ -811,14 +770,9 @@ impl Cod4Level {
         }
     }
 
-    /// `StopFollowing` (`cod4_lnxded` 0x80af24c): no target; a follower is
-    /// set down 40 behind and 10 over the followed eye (an 8 capsule
-    /// traced there under 0x810011, stopping short of a wall), looking
-    /// 15 lower, as itself again: `eFlags` 0x300, the view lock, the
-    /// sight and shellshock flags (0x10010), `weapFlags` 0x40, the follow
-    /// bit, `fWeaponPosFrac` and the shellshock cleared. VERIFIED (the
-    /// instructions and their -40, 10 and 15 at 0x8219944, 0x820aac8 and
-    /// 0x8215e54). The view goes through `delta_angles` off `cmd`.
+    /// `StopFollowing` (0x80af24c): a follower is set down 40 behind and 10 over the followed eye,
+    /// short of a wall (an 8 capsule under 0x810011), looking 15 lower, as itself again. The view
+    /// goes through `delta_angles` off `cmd`.
     fn stop_following(&mut self, slot: usize, cmd: Option<&UserCmd>) {
         let Some(p) = self.players[slot].as_mut() else {
             return;
@@ -885,14 +839,9 @@ impl Cod4Level {
         self.rt.host.cod4_mut().anim_names = std::rc::Rc::new(names);
     }
 
-    /// `ClientThink_real`'s button latch (`cod4_lnxded`
-    /// 0x80a5cdc..0x80a5d81): the cmd's buttons become the client's, and
-    /// what they newly press gathers in `buttonsSinceLastFrame` until the
-    /// end frame. With the location selector up
-    /// (`ps.locationSelectionInfo`, +0x5b4) a gathered fire press
-    /// (0x10000) confirms the spot under the cursor, else a 0x20000 press
-    /// cancels; either way only the stance and hold-breath bits (0x1300)
-    /// stay latched and reach the move.
+    /// `ClientThink_real`'s button latch (0x80a5cdc). With the location selector up a fire press
+    /// (0x10000) confirms the spot under the cursor, else a 0x20000 press cancels, and only the
+    /// stance and hold-breath bits (0x1300) reach the move.
     fn latch_buttons(&mut self, slot: usize, buttons: u32, cursor: [u8; 2]) -> u32 {
         const CONFIRM: u32 = 0x1_0000;
         const CANCEL: u32 = 0x2_0000;
@@ -931,17 +880,9 @@ impl Cod4Level {
                 .is_some_and(|p| p.ps.word(ps!("locationSelectionInfo")) != 0)
     }
 
-    /// `ClientThink_real`: the cmd's clock held within
-    /// [-1000, +200] ms of `level.time`; nothing for a cmd no newer than
-    /// `commandTime` or in the intermission; a spectator not following
-    /// flies (`SpectatorThink`: `ps.speed` 400 where it may look freely,
-    /// else 0, no `oldcmd`); a player walks at `g_speed`. Then the body is
-    /// relinked where the move left it (`SV_LinkEntity`), a spectator
-    /// unlinked. Without a clip map only the clock and the view move.
-    ///
-    /// One cmd's `ClientThink_real` up to the link. A playing or dead
-    /// client's returns the event sequence before the move, the cmd's time
-    /// and the move's touch list, for [`Self::after_think`].
+    /// One cmd's `ClientThink_real` up to the link. A playing or dead client's returns the event
+    /// sequence before the move, the cmd's time and the move's touch list, for
+    /// [`Self::after_think`]. Without a clip map only the clock and the view move.
     fn think(&mut self, slot: usize, mut cmd: Cmd) -> Option<(i32, i32, Vec<u32>)> {
         let state = self
             .rt
@@ -1011,9 +952,8 @@ impl Cod4Level {
         let mut mantle = None;
         let touched;
         if armed {
-            // `ClientThink_real`'s aim block (0x80a5e95..0x80a6162) on the
-            // playerstate the last cmd left: the angles this cmd's rounds
-            // leave along (cod4-combat.md 3.2).
+            // `ClientThink_real`'s aim block (0x80a5e95) on the playerstate the last cmd left: the
+            // angles this cmd's rounds leave along (cod4-combat.md 3.2).
             let msec = (cmd.server_time - command_time).min(200);
             let keys = |w: u32| {
                 self.combat
@@ -1071,22 +1011,17 @@ impl Cod4Level {
             c.height = body_height(ps.pm_flags);
         }
         self.relink(slot, &ps);
-        // `player_die` draws its death anim off the live playerstate, so a
-        // flinch this cmd started is what the death's toggle flips
-        // (cod4-combat.md 5).
+        // `player_die` draws off the live playerstate: a flinch this cmd started is what the
+        // death's toggle flips (cod4-combat.md 5).
         if state == SessionState::Playing {
             self.death_choices(slot);
         }
         armed.then_some((old_seq, cmd_time, touched))
     }
 
-    /// `G_AddPlayerMantleBlockage`, inlined in `ClientThink_real` after a
-    /// pmove that started a mantle (`cod4_lnxded` 0x80a6537..0x80a6618):
-    /// a `G_Spawn` owned by the client, contents and clipmask 0x10000,
-    /// `svFlags` 0x21, `ET_INVISIBLE`, the client's box before this cmd at
-    /// the mantle's end, linked, its think (which frees it) due
-    /// `mantleDuration + g_mantleBlockTimeBuffer` ms on (the dvar 500, 0 to
-    /// 60000). Every other player's pmove clips it (cod4-pmove.md 17.4).
+    /// `G_AddPlayerMantleBlockage` (0x80a6537; cod4-pmove.md 17.4): the client's box before this
+    /// cmd at the mantle's end, freed `mantleDuration + g_mantleBlockTimeBuffer` ms on. Every other
+    /// player's pmove clips it.
     fn spawn_mantle_block(&mut self, slot: usize, end: Vec3, maxs: Vec3, duration: i32) {
         let now = self.level_time;
         self.mantle_blocks
@@ -1100,11 +1035,9 @@ impl Cod4Level {
             });
     }
 
-    /// After a player's cmd: the loadout follows what its weapon half did,
-    /// then `ClientEvents` runs its events and `ClientImpacts` (`cod4_lnxded`
-    /// 0x80a501a, after the link) raises the move's touches: per entity
-    /// met, once, `"touch"` on the client with it, then on it with the
-    /// client (cod4-pmove.md 15).
+    /// `ClientEvents`, then `ClientImpacts` (0x80a501a; cod4-pmove.md 15): per entity met, once,
+    /// `"touch"` on the client with it, then on it with the client. The loadout first follows what
+    /// the cmd's weapon half did.
     fn after_think(&mut self, slot: usize, old_seq: i32, cmd_time: i32, touched: &[u32]) {
         let Some(ps) = self.pm_state(slot) else {
             return;
@@ -1251,9 +1184,8 @@ impl Cod4Level {
         self.brushes = self.brush_entities();
         self.run_missiles();
         self.run_vehicles();
-        // `G_RunFrame`'s last thread pass (0x80b6749, the clock's step
-        // after it): the per-frame notifies' waiters run this frame
-        // (cod4-combat.md 10.2.3.1).
+        // `G_RunFrame`'s last thread pass (0x80b6749): the per-frame notifies' waiters run this
+        // frame (cod4-combat.md 10.2.3.1).
         self.rt.run_woken_threads();
         self.sync_rules();
         // What the next frame's script traces cut.
@@ -1264,10 +1196,8 @@ impl Cod4Level {
         c4.trace_brushes = self.brushes.clone();
         _p = crate::tick_profile::phase("frame/mantle and hud");
         self.mantle_blocks.run(&mut self.rt, self.level_time);
-        // `G_UpdateHudElemsToClients`, ahead of the end frames:
-        // both arrays into every client's playerstate; a follower's
-        // `ClientEndFrame` copies the followed one's and puts its own
-        // current half back (cod4-hud.md 5.1).
+        // `G_UpdateHudElemsToClients`, ahead of the end frames: a follower's `ClientEndFrame`
+        // copies the followed one's arrays and puts its own current half back (cod4-hud.md 5.1).
         for slot in 0..self.players.len() {
             self.hud_into(slot, true);
         }
@@ -1278,17 +1208,14 @@ impl Cod4Level {
                 self.client_end_frame(slot);
             }
         }
-        // The next frame's scripts read the bodies with the clips these end
-        // frames set, at this frame's node time: a spawned body's idle is
-        // there a frame after its spawn, as retail's (cod4-player-anims.md 3).
+        // The next frame's scripts read the bodies with these clips at this frame's node time
+        // (cod4-player-anims.md 3).
         let poses = crate::tick_profile::phase("end frames/poses");
         let posed = self.posed_bodies();
         drop(poses);
         self.rt.host.cod4_mut().posed_bodies = posed;
         self.record_positions();
-        // `CheckTeamStatus`'s `TeamplayInfoMessage`: `stats[3]`
-        // -1 for every client not following; the wire's 6 bits read 63
-        // (VERIFIED live, the spawn frame).
+        // `TeamplayInfoMessage`: -1 for every client not following; the wire's 6 bits read 63.
         for p in self.players.iter_mut().flatten() {
             if p.ps.word(ps!("otherFlags")) & POF_FOLLOW == 0 {
                 p.ps.stats[3] = 63;
@@ -1305,11 +1232,8 @@ impl Cod4Level {
         for (a, p) in self.archive.iter_mut().zip(&self.players) {
             *a = p.as_ref().map(|p| Rc::new(p.ps.clone()));
         }
-        // `SV_ArchiveSnapshot` (0x816b6a8) caches a keyframe raw and codes
-        // each frame after it against it, so a killcam's angle reads back
-        // sent once unless it still equals the keyframe's: a view of -354
-        // shorts archives as -353 and goes out as -352 (gdb at 0x80a68b8,
-        // cod4-combat.md 7 and 7.2).
+        // `SV_ArchiveSnapshot` (0x816b6a8) codes a frame against its keyframe, so a killcam's angle
+        // is rounded twice: -354 shorts arrive as -352 (cod4-combat.md 7.2).
         let frame = self.archive_frames;
         self.archive_frames += 1;
         let fps = self.sv_fps as u64;
@@ -1335,17 +1259,13 @@ impl Cod4Level {
         };
         self.history.push_front((now_ms, row));
         self.history.truncate(self.history_frames());
-        // What the shared builtins queue for CoD1's engine: the playerstate
-        // here is the level's own, and its bots read the level, not the
-        // blast list.
+        // Queued by the shared builtins for CoD1's engine; this level reads neither.
         self.rt.host.client_weapon_ops.clear();
         self.rt.take_blast_noises();
     }
 
-    /// A player's `setOrigin` (`SetClientOrigin`, INFERRED):
-    /// the playerstate's origin (the builtin's unit lift already on it),
-    /// the teleport bit flipped, the body relinked there. The shared
-    /// builtins queue it and `setPlayerAngles`.
+    /// A player's `setOrigin` (`SetClientOrigin`): the builtin's unit lift is already on it. The
+    /// teleport bit flips and the body relinks there.
     fn apply_set_origins(&mut self) {
         use crate::game::host::SimOp;
         for (slot, op) in std::mem::take(&mut self.rt.host.client_sim_ops) {
@@ -1362,9 +1282,8 @@ impl Cod4Level {
                     place(&mut p.ps, o, angles, Some(&cmd));
                     continue;
                 }
-                // CoD4's own builtins raise its events, holster and hurt;
-                // `viewKick` no stock script calls, the rest are CoD1's
-                // guns, UO's vehicles and CoD2's shock.
+                // CoD4's own builtins raise its events, holster and hurt; the rest are CoD1's guns,
+                // UO's vehicles and CoD2's shock.
                 SimOp::Damaged { .. }
                 | SimOp::Event { .. }
                 | SimOp::Mount { .. }
@@ -1383,13 +1302,9 @@ impl Cod4Level {
         }
     }
 
-    /// `G_ClientDoPerFrameNotifies` after the frame's threads
-    /// (0x80b6596..0x80b664b): `weapon_change` with the weapon's name on
-    /// each client whose `ps.weapon` moved since the last
-    /// (`_hardpoints::hardpointItemWaiter` calls a hardpoint in on it,
-    /// cod4-hud.md 15), then the firing, night vision and sprint pairs
-    /// ([`edge_notifies`], cod4-combat.md 10.2.2, 10.2.3). Their waiters run
-    /// in the frame's last thread pass, after the entity pass.
+    /// `G_ClientDoPerFrameNotifies` (0x80b6596; cod4-combat.md 10.2.2, 10.2.3): `weapon_change`
+    /// with the weapon's name, then [`edge_notifies`]. The waiters run in the frame's last thread
+    /// pass, after the entity pass.
     fn per_frame_notifies(&mut self) {
         for slot in 0..self.players.len() {
             let Some(p) = self.players[slot].as_ref() else {
@@ -1431,16 +1346,9 @@ impl Cod4Level {
         p.ps.hud_current = c;
     }
 
-    /// `ClientSpawn` (`cod4_lnxded` 0x80a7c5d..0x80a7e75): a fresh
-    /// playerstate ([`spawn_playerstate`]) at the spot, the view through
-    /// `delta_angles` off the last cmd, the `g_inactivity` deadline
-    /// (0x80a7e05), the aim state cleared with the memset (cod4-combat.md
-    /// 3.2), and then the spawn's own think: the last cmd at `level.time`
-    /// from a `commandTime` 100 ms back (0x80a7e5b), before any loadout,
-    /// so it moves nothing; the walk capture's spawn frame reads that
-    /// think's 66 and 34 ms of `holdBreathScale` (0.519216), the ground and
-    /// the idle, and `commandTime` the frame's own (VERIFIED live,
-    /// cod4-gsc.md 7).
+    /// `ClientSpawn` (0x80a7c5d; cod4-gsc.md 7): a fresh playerstate at the spot, then the spawn's
+    /// own think, the last cmd at `level.time` from a `commandTime` 100 ms back (0x80a7e5b), before
+    /// any loadout, so it moves nothing.
     fn client_spawn(&mut self, slot: usize, origin: [f32; 3], angles: [f32; 3], mode: SpawnMode) {
         crate::tick_trace::step!("ClientSpawn slot {slot}");
         let now = self.level_time;
@@ -1472,9 +1380,8 @@ impl Cod4Level {
         self.combat.aim[slot] = Default::default();
         self.combat.gun_angles[slot] = [0.0; 2];
         self.combat.clear_blood(slot);
-        // The spawn's own `ClientEndFrame` (0x80a7e66) swings the body's
-        // angles a frame at `legsAnim` 0, and the level's end frame swings
-        // them again at the same time (cod4-player-anims.md 8).
+        // The spawn's own `ClientEndFrame` (0x80a7e66) swings the body's angles at `legsAnim` 0;
+        // the level's end frame swings them again (cod4-player-anims.md 8).
         if mode == SpawnMode::Player {
             self.animate_body(slot);
         }
@@ -1527,19 +1434,14 @@ impl Cod4Level {
             .collect()
     }
 
-    /// `ClientEndFrame` by session: a playing client is a player
-    /// (`otherFlags` 4) with its loadout, view model, perks and the move
-    /// speed and gravity its think writes; a spectator follows whom the
-    /// team rule makes it (`SpectatorClientEndFrame`), else floats.
+    /// `ClientEndFrame` by session: a playing client is a player, a spectator follows whom the team
+    /// rule makes it (`SpectatorClientEndFrame`) or floats.
     fn client_end_frame(&mut self, slot: usize) {
         if let Some(p) = self.players[slot].as_mut() {
             p.killcam_at = None;
         }
         self.script_ps_writes(slot);
-        // `ClientEndFrame`'s head for every session:
-        // `moveSpeedScaleMultiplier` off the session's, so a
-        // spectator in the team menu reads 1 (VERIFIED live, the first
-        // snapshot of `play-1.7-svfps40.txt`; cod4-server-frame.md 8).
+        // For every session, so a spectator in the team menu reads 1 (cod4-server-frame.md 8).
         let scale = self.rt.host.cod4().clients[slot].loadout.move_speed_scale;
         if let Some(p) = self.players[slot].as_mut() {
             p.ps.setf(ps!("moveSpeedScaleMultiplier"), scale);
@@ -1551,7 +1453,6 @@ impl Cod4Level {
         match state {
             SessionState::Playing | SessionState::Dead => {
                 self.player_end_frame(slot, state);
-                // `BG_PlayerStateToEntityState`'s events.
                 let p = self.players[slot].as_mut().unwrap();
                 p.body_events.take(&p.ps);
             }
@@ -1568,11 +1469,8 @@ impl Cod4Level {
         }
     }
 
-    /// What the script's player methods wrote for the playerstate:
-    /// `setDepthOfField`'s six `dof*`, `beginLocationSelection`'s
-    /// `locationSelectionInfo`, and `radarEnabled` off the team's
-    /// `level.teamHasRadar` (`ClientEndFrame`); the frame's
-    /// `buttonsSinceLastFrame` cleared.
+    /// What the script's player methods wrote for the playerstate, and `radarEnabled` off the
+    /// team's `level.teamHasRadar`; clears the frame's `buttonsSinceLastFrame`.
     fn script_ps_writes(&mut self, slot: usize) {
         let team = self.rt.client_team(slot);
         let c4 = self.rt.host.cod4_mut();
@@ -1644,8 +1542,7 @@ impl Cod4Level {
         });
         ps.stats[0] = health;
         ps.stats[2] = max_health;
-        // The think's own writes (`ClientThink_real`): the
-        // spawn frame's 190 and 800 (VERIFIED live).
+        // The think's own writes (`ClientThink_real`).
         ps.set(ps!("speed"), speed);
         ps.set(ps!("gravity"), gravity);
         ps.setf(ps!("moveSpeedScaleMultiplier"), l.move_speed_scale);
@@ -1653,7 +1550,6 @@ impl Cod4Level {
         // `disableWeapons`' bit is the script's; the rest are pmove's.
         let wf = ps.word(ps!("weapFlags"));
         ps.set(ps!("weapFlags"), (wf & !0x80) | (weap_flags & 0x80));
-        // The frozen flag as `PMF_FROZEN`.
         let pmf = ps.word(ps!("pm_flags"));
         let mut pmf = if life.frozen {
             pmf | vcod_cod4::pmove::pmf::FROZEN
@@ -1687,10 +1583,8 @@ impl Cod4Level {
             legs_anim: ps.word(ps!("legsAnim")),
             torso_anim: ps.word(ps!("torsoAnim")),
         };
-        // `ClientEndFrame` runs the hint pass dead or alive; a dead player's
-        // only clears `cursorHint` (cod4-hud.md 20).
-        // A dead player's lerp frames take his death anim too: the next
-        // spawn's idle then starts at 0 (cod4-collision.md 3.4.1.8.2).
+        // A dead player's hint pass only clears `cursorHint` (cod4-hud.md 20). His lerp frames take
+        // his death anim, so the next spawn's idle starts at 0 (cod4-collision.md 3.4.1.8.2).
         if state == SessionState::Dead {
             self.update_cursor_hints(slot);
             self.animate_body(slot);
@@ -1704,22 +1598,17 @@ impl Cod4Level {
             self.animate_body(slot);
             self.death_choices(slot);
         }
-        // `ClientEndFrame` after `BG_PlayerAnimation`, dead or alive
-        // (0x80a6f57): a gunner's `turret_think_client`, which lets a
-        // dead one go on his death frame (cod4-gsc.md 9.2).
+        // After `BG_PlayerAnimation`, dead or alive (0x80a6f57): `turret_think_client` lets a dead
+        // gunner go on his death frame (cod4-gsc.md 9.2).
         if let Some(p) = self.players[slot].as_mut() {
             p.turret_entity = None;
         }
         self.turret_end_frame(slot);
     }
 
-    /// `GScr_ShellShock`'s `BG_AnimScriptEvent(ps, ANIM_ET_SHELLSHOCK, 0,
-    /// 1)` on a live player (cod4_lnxded 0x80c4bab..0x80c4bcc): the
-    /// `shellshock` block's clause for the body's conditions, its command
-    /// by `rand() % n` off the level's stream (0x8050280), forced
-    /// (cod4-combat.md 10.8). The stock script's standing and crouched
-    /// clauses play `pb_stand_shellshock` on the torso for 5000 ms; prone
-    /// has none and draws nothing.
+    /// `GScr_ShellShock`'s `BG_AnimScriptEvent(ps, ANIM_ET_SHELLSHOCK, 0, 1)` (0x80c4bab;
+    /// cod4-combat.md 10.8): the clause's command by `rand() % n` off the level's stream, forced.
+    /// Prone has no clause and draws nothing.
     fn shellshock_anim(&mut self, slot: usize) {
         let Some(p) = self.players[slot].as_ref() else {
             return;
@@ -1766,11 +1655,9 @@ impl Cod4Level {
         self.rt.host.cod4_mut().death_anims[slot] = choices;
     }
 
-    /// `SpectatorClientEndFrame` (`cod4_lnxded` 0x80a49f0) past the
-    /// killcam: the client followed, or with free flight refused the first
-    /// one `Cmd_FollowCycle_f` finds, is watched when the archive holds it
-    /// as a player on a team this client may watch; anyone else floats
-    /// (cod4-gsc.md 7, the walker's follow and float; cod4-pmove.md 15.2).
+    /// `SpectatorClientEndFrame` (0x80a49f0; cod4-gsc.md 7, cod4-pmove.md 15.2) past the killcam:
+    /// the client followed, or with free flight refused the first `Cmd_FollowCycle_f` finds, while
+    /// the archive holds it on a team this client may watch.
     fn spectator_end_frame(&mut self, slot: usize) {
         if self.killcam_end_frame(slot) {
             return;
@@ -1802,10 +1689,9 @@ impl Cod4Level {
         (is_player && !refused.team(team)).then_some((target, theirs))
     }
 
-    /// The copy (0x80a4ba9..0x80a4c6e): `theirs` whole but this client's
-    /// `eFlags` 0x100000, `otherFlags` without the player bit and with the
-    /// follow and team bits, 0x10 where free flight is allowed; the
-    /// current hudelems this client's own.
+    /// The copy (0x80a4ba9): `theirs` whole but this client's `eFlags` 0x100000 and current
+    /// hudelems; `otherFlags` takes the follow and team bits, and 0x10 where free flight is
+    /// allowed.
     fn watch(&mut self, slot: usize, target: usize, theirs: PlayerState, refused: Refused) {
         let Some(p) = self.players[slot].as_mut() else {
             return;
@@ -1827,10 +1713,8 @@ impl Cod4Level {
         self.hud_into(slot, false);
     }
 
-    /// Nobody to watch (0x80a4b59..0x80a4b98): a follower lets go
-    /// (`StopFollowing`) and becomes a plain spectator; no view model,
-    /// no player or free-flight bit, the team bit while any of the three
-    /// teams may be watched.
+    /// Nobody to watch (0x80a4b59): a follower becomes a plain spectator, with no player or
+    /// free-flight bit and the team bit while any of the three teams may be watched.
     fn float(&mut self, slot: usize, refused: Refused) {
         let Some(p) = self.players[slot].as_ref() else {
             return;
@@ -1855,14 +1739,9 @@ impl Cod4Level {
         p.ps.set(ps!("viewmodelIndex"), 0);
     }
 
-    /// The killcam: a spectator whose script set `spectatorclient` and an
-    /// `archivetime` is sent the followed client's playerstate as it was
-    /// that long ago, `otherFlags` the follow bit alone, `deltaTime` the
-    /// look back and `killCamEntity` the script's `killcamentity` (1023
-    /// for -1, cod4_lnxded 0x80a4a9b; the kill capture's 50000 reads
-    /// the shooter's spawn frame of 46900 with `deltaTime` 3100, VERIFIED
-    /// live). The snapshot's entities come from `archivetime` back
-    /// alone ([`Self::killcam_entities`], cod4-combat.md 7).
+    /// The killcam (cod4-combat.md 7): a spectator whose script set `spectatorclient` and an
+    /// `archivetime` is sent that client's playerstate from that long ago, with `deltaTime` the
+    /// look back. The entities are [`Self::killcam_entities`].
     fn killcam_end_frame(&mut self, slot: usize) -> bool {
         let Some(session) = self.rt.client_session(slot) else {
             return false;
@@ -1871,11 +1750,8 @@ impl Cod4Level {
         if target < 0 || back <= 0 {
             return false;
         }
-        // `SpectatorClientEndFrame` (0x80a4a68..0x80a4aec) asks the archive
-        // `archivetime - psoffsettime` back, whole frames of it
-        // (0x8179604..0x817961c), and on a miss lowers `archivetime` by 50
-        // and asks again; the kill capture's 4500 reads `deltaTime` 3100,
-        // the shooter's spawn at 46900 (cod4-combat.md 7).
+        // 0x80a4a68: the archive is asked in whole frames, and on a miss again with `archivetime`
+        // lowered by 50 (cod4-combat.md 7).
         let offset = self
             .rt
             .client_field(slot, "psoffsettime")
@@ -1933,12 +1809,8 @@ impl Cod4Level {
         true
     }
 
-    /// `setviewpos x y z [yaw [pitch]]` (`Cmd_SetViewpos_f`,
-    /// `TeleportPlayer`): the eye to the point (the origin a view height under it,
-    /// then a unit up), the view to the angles through `delta_angles` off
-    /// the last cmd, the teleport bit flipped, the body relinked. The kill
-    /// capture's shooter reads x 123 after `setviewpos 123 2110 300`
-    /// (VERIFIED live).
+    /// `setviewpos x y z [yaw [pitch]]` (`Cmd_SetViewpos_f`, `TeleportPlayer`): the point is the
+    /// eye; the origin goes a view height under it, then a unit up.
     pub fn set_view_pos(&mut self, slot: usize, origin: [f32; 3], angles: [f32; 3]) {
         let Some(p) = self.players[slot].as_mut() else {
             return;
@@ -1998,9 +1870,7 @@ impl Cod4Level {
         )
     }
 
-    /// Test-facing: a living `slot` to 1100 health and `maxhealth` (the
-    /// script's health writes clamp to it), more than any one frame's
-    /// rounds take: the cmds of two packets can both run between two
+    /// A living `slot` to 1100 health and `maxhealth`: two packets' cmds can both run between two
     /// frames, and two head hits kill.
     #[cfg(any(test, feature = "testing"))]
     pub fn heal_for_test(&mut self, slot: usize) {
@@ -2033,12 +1903,8 @@ impl Cod4Level {
             });
     }
 
-    /// `Cmd_Kill_f`: a playing client under `sv_cheats` (with
-    /// health, `CheatsOk`) dies by its own hand: `player_die` as
-    /// `MOD_SUICIDE` with 100000 damage, the `death` notify, the death anim
-    /// and `CodeCallback_PlayerKilled`. Otherwise the refusal `CheatsOk`
-    /// prints, both strings in 1.7's `cod4_lnxded` (VERIFIED). The reply
-    /// to send, if any.
+    /// `Cmd_Kill_f`: a playing client under `sv_cheats` dies by its own hand, `MOD_SUICIDE`.
+    /// Otherwise the refusal `CheatsOk` prints. The reply to send, if any.
     pub fn kill_command(&mut self, slot: usize) -> Option<String> {
         let playing = self
             .rt
@@ -2118,11 +1984,9 @@ impl Cod4Level {
         None
     }
 
-    /// `Cmd_FollowCycle_f(ent, dir)` (`cod4_lnxded` 0x80aebee): from the
-    /// slot followed (0 with none) a step of `dir` at a time round the
-    /// slots, back to the start, the first other client playing on a
-    /// team `can` allows. VERIFIED (the instructions); "playing" stands
-    /// for `SV_GetArchivedClientInfo` finding it. INFERRED.
+    /// `Cmd_FollowCycle_f(ent, dir)` (0x80aebee): the first other playing client on a team `can`
+    /// allows, round the slots from the one followed. "Playing" stands for
+    /// `SV_GetArchivedClientInfo` finding it (not measured).
     fn follow_cycle(&mut self, slot: usize, dir: i32, can: &dyn Fn(i32) -> bool) -> Option<usize> {
         let current = usize::try_from(self.players[slot].as_ref()?.spectator_client).ok();
         crate::follow::cycle(current, dir, self.players.len(), |u| {
@@ -2136,12 +2000,9 @@ impl Cod4Level {
         })
     }
 
-    /// The scoreboard reply for a `score` command: `b <rows> <team 1>
-    /// <team 2> <score limit>` then per client in `SortRanks`' order its
-    /// number, score, ping (-1 connecting), deaths, status icon, kills and
-    /// assists; the limit is `scr_<gametype>_scorelimit`, else the round
-    /// limit. `pings` are the engine's by slot, `None` for a free one
-    /// (cod4-hud.md 7).
+    /// The reply to `score` (cod4-hud.md 7): `b <rows> <team 1> <team 2> <score limit>`, then per
+    /// client in `SortRanks`' order number, score, ping (-1 connecting), deaths, status icon, kills
+    /// and assists. `pings` is by slot, `None` for a free one.
     pub fn scoreboard(&mut self, pings: &[Option<i32>]) -> String {
         crate::game::scoreboard::count_build();
         let gametype = self.rt.host.cvars.get("g_gametype").to_string();
@@ -2246,13 +2107,8 @@ impl Cod4Level {
         cs
     }
 
-    /// The level's entities in CoD4's numbering: the script's entities
-    /// through [`super::wire::ent4`], then each playing client's body
-    /// (`BG_PlayerStateToEntityState`). A hidden one is left out: `hide`
-    /// sets every client's bit in `r.clientMask`, and the walk
-    /// capture's four bomb sites `war` hides (105, 109, 120, 364, their
-    /// baselines' `eFlags` 0x20) reach no client in any 1.7 capture
-    /// (VERIFIED live, cod4-pmove.md 15).
+    /// The level's entities in CoD4's numbering, then each playing client's body. A hidden one is
+    /// left out: `hide` sets every client's bit in `r.clientMask` (cod4-pmove.md 15).
     pub fn entities(&mut self) -> BTreeMap<u32, EntityState> {
         let all = self.rt.packet_entities(&super::COD4_HOST_PROTO);
         let ents = &self.rt.host.ents;
@@ -2340,16 +2196,9 @@ impl Cod4Level {
         self.entity_history.truncate(keep);
     }
 
-    /// The entities a killcam follower is sent: the archived round at or
-    /// before the frame `archivetime` names (cod4-combat.md 7), without
-    /// the temp entities the followed client was not sent (the victim's
-    /// own flesh event, 17 + 42 or 43). A temp entity past its look back
-    /// is not in it. `SV_BuildClientSnapshot` moves each one's clocks up
-    /// by the round's age (0x817a849..0x817a8b6): `pos.trTime`,
-    /// `apos.trTime` and `time2` where set, and word 0x54 (a missile's
-    /// `launchTime`) of `eType` 0, 4 and 0x42 always. The killcam entity
-    /// capture's mover started at 41550 reads 45800 in a killcam 4250
-    /// back.
+    /// The entities a killcam follower is sent (cod4-combat.md 7): the archived round at
+    /// `archivetime`, its clocks moved up by its age (0x817a849), without the temp entities the
+    /// followed client was not sent. Word 0x54 (a missile's `launchTime`) moves even where unset.
     pub fn killcam_entities(&self, slot: usize) -> Option<BTreeMap<u32, EntityState>> {
         let p = self.players.get(slot)?.as_ref()?;
         let t = p.killcam_at?;
@@ -2406,14 +2255,8 @@ impl Cod4Level {
     }
 }
 
-/// The playerstate `ClientSpawn`'s memset (0x80a7cc9) leaves `slot`
-/// before the spot: of the old one only `eFlags` 0x100002, with 0x2
-/// flipped (0x80a7c63, 0x80a7d68), and the spawn count, stepped
-/// (`stats[4]`, 0x80a7cfe); then the maximum health (`stats[2]`), the
-/// slot, no view lock and no grenade thrower (1023), the view height 60,
-/// the depth of field's blurs 6 and 1.8 (0x80a7d6f..0x80a7dbc), the
-/// session's move type and `PMF_RESPAWNED`. The walk capture's spawn frame
-/// reads them all (cod4-gsc.md 7). VERIFIED.
+/// The playerstate `ClientSpawn`'s memset (0x80a7cc9; cod4-gsc.md 7) leaves `slot`: of the old one
+/// only `eFlags` 0x100002, with 0x2 flipped, and the spawn count, stepped.
 fn spawn_playerstate(
     old: &PlayerState,
     slot: usize,
@@ -2449,16 +2292,11 @@ fn spawn_playerstate(
     ps
 }
 
-/// `G_SetOrigin`, `SetClientViewAngle`: the origin, `delta_angles` the
-/// spot's view less the last cmd's, a float wrapped to -180..180 as
-/// `AngleNormalize180` does (cod4-pmove.md 15), and the view itself. The
-/// wire's half-short rounding (`angle16_sent`) is what makes the
-/// spectator's 65 read 65.00061 (VERIFIED live).
+/// `G_SetOrigin` and `SetClientViewAngle`: `delta_angles` is the spot's view less the last cmd's,
+/// wrapped to -180..180 as `AngleNormalize180` does (cod4-pmove.md 15).
 fn place(ps: &mut PlayerState, origin: [f32; 3], angles: [f32; 3], cmd: Option<&UserCmd>) {
-    // 1.7's `SetClientViewAngle` (`cod4_lnxded` 0x80a77f6) keeps the turns
-    // on the x87 stack: the cmd's int times -360/65536 (0x820deb4) plus
-    // the angle, times the float 1/360 (0x8209630), less its floor of a
-    // half more stored as a float, times 360, one store.
+    // 1.7's `SetClientViewAngle` (0x80a77f6) keeps the turns on the x87 stack; only the floor and
+    // the end result are stored as floats.
     const SHORT_TO_ANGLE: f64 = -0.005_493_164_062_5;
     let per_turn = f64::from(f32::from_bits(0x3b36_0b61));
     for i in 0..3 {
@@ -2493,7 +2331,6 @@ fn view_only(ps: &mut PlayerState, cmd: &Cmd) {
     }
 }
 
-/// The loadout's playerstate fields.
 fn loadout_into(ps: &mut PlayerState, l: &super::weapons::Loadout) {
     for i in 0..4 {
         ps.set(ps!(4 "weapons")[i], l.weapons[i]);
@@ -2530,11 +2367,9 @@ const HE_TYPE: usize = 0;
 const HE_CLOCKS: [usize; 3] = [0x70 / 4, 0x50 / 4, 0x68 / 4];
 const HE_FADE_START: usize = 0x2c / 4;
 
-/// `SV_GetArchivedClientInfo` (`cod4_lnxded` 0x81795e2) on a frame `back`
-/// ms old: each clock that is set moves up by `back`, the archival
-/// hudelems' up to the first unused one, and `deltaTime` grows by it
-/// (0x81797bc..0x81798aa, cod4-combat.md 7). The killcam's first frame
-/// reads `commandTime` 50000 off the shooter's 46900 that way.
+/// `SV_GetArchivedClientInfo` (0x81795e2; cod4-combat.md 7) on a frame `back` ms old: each clock
+/// that is set moves up by `back`, the archival hudelems' up to the first unused one, and
+/// `deltaTime` grows by it.
 fn shift_archived(ps: &mut PlayerState, back: i32, now: i32) {
     let later = |t: u32| match t {
         0 => 0,
@@ -2566,14 +2401,8 @@ fn stop_follow_end(eye: Vec3, view: [f32; 3]) -> Vec3 {
     (forward.as_dvec3() * -40.0 + eye.as_dvec3() + up.as_dvec3() * 10.0).as_vec3()
 }
 
-/// The three pairs `G_ClientDoPerFrameNotifies` raises after
-/// `weapon_change`, in its order, each where `ps` moved off what `seen`
-/// holds, `seen` moved on (cod4-combat.md 10.2.2, 10.2.3): `begin_firing`
-/// and `end_firing` on `weaponstate` 5 under a `pm_type` up to 6
-/// (0x80b65e9..0x80b6637), `night_vision_on` and `_off` on `weapFlags`
-/// 0x40 (0x80b64b0..0x80b64f9), `sprint_begin` and `sprint_end` on
-/// `PM_IsSprinting` (0x8056026: `lastSprintStart` set and past
-/// `lastSprintEnd`; 0x80b64ff..0x80b655e).
+/// The three pairs `G_ClientDoPerFrameNotifies` raises after `weapon_change`, in its order, where
+/// `ps` moved off `seen` (cod4-combat.md 10.2.2, 10.2.3). A `pm_type` past 6 is not firing.
 fn edge_notifies(ps: &PlayerState, seen: &mut super::FrameEdges) -> [Option<&'static str>; 3] {
     let start = ps.word(ps!("sprintState.lastSprintStart")) as i32;
     let now = super::FrameEdges {
@@ -2599,10 +2428,8 @@ fn edge_notifies(ps: &PlayerState, seen: &mut super::FrameEdges) -> [Option<&'st
     out
 }
 
-/// mp_crash with `probe`'s `war.gsc` as the gametype's script and no
-/// client, as `tools/run_probe_cod4_gsc.sh` runs it on retail, so no
-/// `_gameobjects` pass deletes the S&D objectives; a frame past the load as
-/// the probes wait one, so the brush entities clip. `None` without
+/// mp_crash with `probe`'s `war.gsc` as the gametype's script and no client, a frame past the load
+/// so the brush entities clip. No `_gameobjects` pass deletes the S&D objectives. `None` without
 /// `COD4_DIR`.
 #[cfg(test)]
 pub(crate) fn probe_level(probe: &std::path::Path) -> Option<Cod4Level> {
@@ -2629,9 +2456,7 @@ pub(crate) fn probe_level(probe: &std::path::Path) -> Option<Cod4Level> {
 mod tests {
     use super::*;
 
-    /// `StopFollowing`'s end as the 64-bit stack forms it
-    /// (0x80af2e1..0x80af322): every input of the grid lands on `F80`'s
-    /// answer, and the float form parts on some.
+    /// 0x80af2e1..0x80af322, against `F80`; the float form parts on some inputs.
     #[test]
     fn the_stop_follow_end_rounds_once() {
         use vcod_common::x87::F80;
@@ -2652,9 +2477,6 @@ mod tests {
         assert!(parted);
     }
 
-    /// Each pair notifies once on its state's rise and once on its fall,
-    /// in 1.7's order; a sprint is one whose start is set and past its end,
-    /// and a `pm_type` past 6 is not firing.
     #[test]
     fn the_per_frame_pairs_notify_on_each_edge_in_order() {
         let mut seen = super::super::FrameEdges::default();
@@ -2683,8 +2505,6 @@ mod tests {
         assert!(step(&ps).is_empty());
     }
 
-    /// `SetClientViewAngle`'s `delta_angles`: the spot's view less the last
-    /// cmd's, wrapped to -180..180 on the turns; the view itself as given.
     #[test]
     fn a_placed_view_keeps_the_cmd_s_angles_out_of_delta_angles() {
         let cmd = |yaw: u16| UserCmd {
@@ -2704,9 +2524,7 @@ mod tests {
         assert_eq!(delta([0.0, 10.0, 0.0], Some(&cmd(60_000))), 40.41015);
     }
 
-    /// A spawn keeps of the old playerstate only `eFlags` 0x100002 (0x2
-    /// flipped) and the spawn count, stepped; the rest is the fresh
-    /// player's, the goggles off (cod4-gsc.md 7, cod4-combat.md 10.2.3.2).
+    /// cod4-gsc.md 7, cod4-combat.md 10.2.3.2.
     #[test]
     fn a_spawn_keeps_only_the_eflags_bits_and_the_spawn_count() {
         let mut old = PlayerState::default();
@@ -2730,10 +2548,6 @@ mod tests {
         assert_eq!(ps.pm_type(), pm_type::SPECTATOR);
     }
 
-    /// The killcam's shift: the six playerstate clocks and the archival
-    /// hudelems' four move up by the look back only where set, a fade's
-    /// start no later than now, the walk stopping at the first free
-    /// element; `deltaTime` always.
     #[test]
     fn an_archived_playerstate_moves_its_clocks_up_by_the_look_back() {
         let mut ps = PlayerState::default();
@@ -2768,9 +2582,6 @@ mod tests {
         assert_eq!(h[3].0[28], 1_000);
     }
 
-    /// The body's ring takes the playerstate's last four events at most,
-    /// none twice, the server-only and single-client ones left out, the
-    /// parm a byte, its sequence wrapping at 256.
     #[test]
     fn the_body_ring_takes_the_last_four_events_but_the_private_ones() {
         let mut ps = PlayerState::default();
@@ -2865,10 +2676,6 @@ mod tests {
         )
     }
 
-    /// `SpectatorClientEndFrame` with nobody to watch: free flight floats
-    /// with `otherFlags` 8 while any team may be watched, none when every
-    /// team and free flight are refused; refused free flight with nobody
-    /// playing floats too.
     #[test]
     fn a_spectator_with_nobody_playing_floats() {
         let Some(mut level) = spectating_level() else {
@@ -2891,10 +2698,6 @@ mod tests {
         assert_eq!(ps.pm_type(), pm_type::SPECTATOR);
     }
 
-    /// Refused free flight follows the first playing client of a team it
-    /// may watch, its archived playerstate copied but this client's
-    /// `eFlags` 0x100000; `otherFlags` 0xa, 0x1a once free flight is
-    /// allowed; a team refused later lets go and floats.
     #[test]
     fn a_spectator_follows_the_first_player_it_may_watch() {
         let Some(mut level) = spectating_level() else {
@@ -2923,8 +2726,6 @@ mod tests {
         assert_eq!(watch(&mut level, 0, 0x10), (0xa, 1, 1, 0x10_0022));
     }
 
-    /// `Cmd_FollowCycle_f` steps round the slots from the one followed,
-    /// both ways, wrapping, past spectators and teams refused.
     #[test]
     fn follow_cycling_steps_round_the_players() {
         let Some(mut level) = spectating_level() else {

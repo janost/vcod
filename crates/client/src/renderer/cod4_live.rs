@@ -1,10 +1,6 @@
-//! CoD4's live draw path, as a joined session hands it over: the
-//! install's iwd search path, the zone's material
-//! library, the view weapon posed by `cod4_viewmodel` and a body, through
-//! `Renderer::set_viewmodel` and `set_dynamic_models` as `cod4_client`
-//! calls them. With `VCOD_C4_SHOTS=<dir>` each frame is written there as
-//! a TGA. Needs `COD4_DIR` and an adapter with BC textures (lavapipe
-//! will do); passes vacuously without either.
+//! CoD4's live draw path as a joined session hands it over, the view weapon and
+//! a body through `Renderer::set_viewmodel` and `set_dynamic_models`. Needs
+//! `COD4_DIR` and an adapter with BC textures.
 
 use super::*;
 use crate::cod4_viewmodel::{Cod4View, ViewPs};
@@ -14,7 +10,7 @@ const SIZE: (u32, u32) = (640, 384);
 /// 4x MSAA, `r_aaSamples` 2-16's path (its CoD4 default is 1), so the
 /// tests cover the resolve and the multisampled copies.
 const SAMPLES: u32 = 4;
-/// The playtest's sunny spot on mp_crash (F3 `cod4: 246 -224 192 yaw 57`).
+/// A sunny spot on mp_crash.
 const SUNNY: Vec3 = Vec3::new(246.0, -224.0, 192.0);
 /// A spot the light grid puts out of the sun (its blocks' alpha 0).
 const SHADE: Vec3 = Vec3::new(768.0, 0.0, 192.0);
@@ -31,8 +27,8 @@ fn live(map: &str, weapons: &[&str], models: &[&str]) -> Option<Live> {
     live_with(map, weapons, models, TextureSettings::default())
 }
 
-/// [`live`] with the images loaded under `textures`, as a renderer
-/// `main` builds after a `vid_restart` or `r_applyPicmip`.
+/// [`live`] with the images loaded under `textures`, as after a `vid_restart`
+/// or `r_applyPicmip`.
 fn live_with(
     map: &str,
     weapons: &[&str],
@@ -128,8 +124,7 @@ fn view_weapon(l: &mut Live, light_origin: Vec3) -> VmDraw {
     }
 }
 
-/// The light grid at the lighting origin (cod4-world.md 3.3) and
-/// `r_specular` (cod4-front-end.md 9.2) on the view weapon and a body.
+/// cod4-world.md 3.3, cod4-front-end.md 9.2.
 #[test]
 fn cod4_live_gun_and_body_take_the_light_grid() {
     let body = "body_mp_usmc_assault";
@@ -225,11 +220,7 @@ fn detail(f: &[u8]) -> u64 {
     sum
 }
 
-/// A sunlit cinderblock wall by mp_crash's first spawn
-/// (`wc/me_cinderblock_wall2`, `wc_l_sm_r0c0n0s0`) shows its normal map
-/// under the vision set: the frame with the map's materials as loaded
-/// holds more fine detail than with every normal map left out, and most
-/// of its pixels differ.
+/// The normal map must show under the vision set.
 #[test]
 fn cod4_live_cinderblock_wall_shows_relief() {
     let Some(mut l) = live("mp_crash", &[], &[]) else {
@@ -259,9 +250,7 @@ fn cod4_live_cinderblock_wall_shows_relief() {
     assert!(a > b + b / 5, "detail {a} against {b}");
 }
 
-/// mp_bog's open water (`wc/aftermath_water`, `water_l_sun`) moves: two
-/// frames half a second apart differ where it is drawn, its height map
-/// stepped at the frame's time (cod4-world.md 9.8).
+/// The height map is stepped at the frame's time (cod4-world.md 9.8).
 #[test]
 fn cod4_live_bog_water_ripples_over_time() {
     let Some(mut l) = live("mp_bog", &[], &[]) else {
@@ -301,10 +290,7 @@ fn cod4_live_bog_water_ripples_over_time() {
     assert!(n > (SIZE.0 * SIZE.1 / 4) as usize, "{n} pixels differ");
 }
 
-/// The texture page on mp_crash (cod4-front-end.md 9.3): the world loaded
-/// at `r_picmip`, `r_picmip_bump` and `r_picmip_spec` 2 shows less fine
-/// detail than at 0, and a floor seen at a grazing angle shows more under
-/// `r_texFilterAnisoMin` 16 than 1, both trilinear.
+/// cod4-front-end.md 9.3.
 #[test]
 fn cod4_live_picmip_blurs_and_anisotropy_sharpens() {
     let Some(mut l) = live("mp_crash", &[], &[]) else {
@@ -336,11 +322,8 @@ fn cod4_live_picmip_blurs_and_anisotropy_sharpens() {
     );
 }
 
-/// `r_vc_depthprepass` (cod4-client-perf.md 12) draws the frame byte for
-/// byte as without it: mp_crossfire's long view (C4-96's 150k triangles
-/// over 22-24 cells) and mp_crash's sunny spot with the gun and a body,
-/// each under the sun shadow. Prints each frame's encode-to-readback time
-/// both ways (lavapipe's, CPU rasterization).
+/// cod4-client-perf.md 12. Prints each frame's encode-to-readback time both
+/// ways.
 #[test]
 fn cod4_live_depth_prepass_draws_the_same_pixels() {
     let body = "body_mp_usmc_assault";
@@ -407,11 +390,8 @@ fn cod4_live_depth_prepass_draws_the_same_pixels() {
     }
 }
 
-/// `tools/cod4_perf.sh`'s sweep (cod4-client-perf.md 25) at its held view
-/// on mp_crossfire: each renderer switch it turns off moves pixels,
-/// `r_specular`, `r_vc_normalMaps`, `r_fog` (under a stand-in exp fog)
-/// and, where the vision set has one, `r_vc_film`, and the frame back at the defaults is the first one
-/// byte for byte.
+/// `tools/cod4_perf.sh`'s sweep (cod4-client-perf.md 25); `r_fog` under a
+/// stand-in exp fog.
 #[test]
 fn cod4_live_sweep_switches_change_the_frame() {
     let Some(mut l) = live("mp_crossfire", &[], &[]) else {

@@ -15,9 +15,7 @@ use crate::hud::cod2elem::ScreenPlacement;
 use crate::play::cod4::{Cod4Session, Fired, ent_u32};
 
 impl Cod4Hud {
-    /// One frame of the compass's radar at `now`: the newest snapshot's
-    /// client states, players, helicopters and planes, `iCompassPlayerInfo`
-    /// and the frame's shots (cod4-hud.md 15).
+    /// One frame of the compass's radar at `now` (cod4-hud.md 15).
     pub(super) fn step_radar(&mut self, s: &Cod4Session, fired: &[Fired], now: i32) {
         use crate::cod4_radar::{Body, Frame, Info, Vehicle};
         let Some(snap) = s.client().snapshots.last() else {
@@ -90,16 +88,13 @@ impl Cod4Hud {
         });
     }
 
-    /// The fire sound's length the audio gave a shot from `client` this
-    /// frame ([`crate::cod4_radar::Radar::hold_shot`]).
+    /// The fire sound's length the audio gave a shot from `client` this frame.
     pub(crate) fn hold_shot(&mut self, client: usize, ms: i32) {
         self.radar.hold_shot(client, ms);
     }
 
-    /// The shots the compass hears (cod4-hud.md 15.7): another
-    /// player's unsilenced, non-grenade fire event where he stands, and a
-    /// turret's at the turret, its gunner the event's parm. A player's
-    /// shot holds 0 ms here; the audio then hands the fire sound's length
+    /// The shots the compass hears (cod4-hud.md 15.7), a turret's at the turret, its gunner the
+    /// event's parm. A player's shot holds 0 ms here; the audio then hands the fire sound's length
     /// to [`Self::hold_shot`].
     fn shots(&self, snap: &Snapshot, fired: &[Fired]) -> Vec<crate::cod4_radar::Shot> {
         use crate::play::cod4::ET_PLAYER;
@@ -163,8 +158,7 @@ impl Cod4Hud {
             .unwrap_or(0.0)
     }
 
-    /// configstring 823, `compass_map_<map> x0 y0 x1 y1`: the minimap's
-    /// material and where it lies (cod4-hud.md 6). A corner that does not
+    /// Configstring 823, `compass_map_<map> x0 y0 x1 y1` (cod4-hud.md 6). A corner that does not
     /// parse reads 0; `None` while the string is empty.
     pub(crate) fn minimap(&self, s: &Cod4Session) -> Option<(String, MapAxes)> {
         let cs = self.configstring(s, h::CS_MINIMAP);
@@ -179,9 +173,8 @@ impl Cod4Hud {
         Some((material, map))
     }
 
-    /// Each active or current objective of the newest snapshot (cod4-hud.md
-    /// 10, 22): its icon (configstring 2002 + `icon`), where it is (its
-    /// entity's place, else its own origin) and whether it is current.
+    /// cod4-hud.md 10, 22: the icon is configstring 2002 + `icon`, the place its entity's, else its
+    /// own origin.
     pub(super) fn objective_marks(&self, s: &Cod4Session, snap: &Snapshot) -> Vec<ObjectiveMark> {
         let field = |o: &vcod_cod4::net::delta::Objective, name: &str| {
             vcod_cod4::net::fields::OBJECTIVE
@@ -214,10 +207,7 @@ impl Cod4Hud {
             .collect()
     }
 
-    /// `compass_old` (cod4-hud.md 6, 15.7): its background, the
-    /// tickertape, the minimap turned with the view, the UAV's sweep over
-    /// it, the pointers, friendlies, enemies, helicopters and planes, and
-    /// last the player's arrow.
+    /// `compass_old` (cod4-hud.md 6, 15.7), the player's arrow last.
     pub(super) fn draw_compass(
         &self,
         l: &Loaded,
@@ -302,11 +292,8 @@ impl Cod4Hud {
         }
     }
 
-    /// The compass's icons on the `compassfriendlies` rect (cod4-hud.md 10,
-    /// 15): each active or current objective's, each teammate's arrow
-    /// turned by his yaw, each enemy the radar pinged, and the
-    /// helicopters and planes. Friendlies need us on a team. An icon past
-    /// the compass's edge sits on the edge (`compassClampIcons` 1).
+    /// The icons on the `compassfriendlies` rect (cod4-hud.md 10, 15). Friendlies need us on a
+    /// team. An icon past the compass's edge sits on the edge (`compassClampIcons` 1).
     fn compass_icons(
         &self,
         l: &Loaded,
@@ -406,9 +393,8 @@ impl Cod4Hud {
                 ));
             }
         }
-        // Helicopters and planes (owner draws 155 and 156, cod4-hud.md
-        // 15.7): `_busy` for another team's (in free for all another
-        // owner's), `_friendly` for ours, turned by their yaw.
+        // cod4-hud.md 15.7: `_busy` for another team's (in free for all another owner's),
+        // `_friendly` for ours.
         let own = s.gamestate().map_or(me, |g| g.client_num as u32);
         let own_team = team_of(own);
         for (etype, kind, size) in [
@@ -471,8 +457,7 @@ struct CompassIcon {
     pub(super) alpha: f32,
 }
 
-/// A `size` quad centred on `centre`, turned `degrees` clockwise on
-/// screen.
+/// `degrees` clockwise on screen.
 fn spun_quad(
     centre: [f32; 2],
     size: [f32; 2],
@@ -501,9 +486,8 @@ fn spun_quad(
     }
 }
 
-/// The texture coordinates at a screen-aligned square's corners (upper
-/// left, upper right, lower right, lower left) for a window of the
-/// texture centred on `centre`, `half` its half size, turned `degrees`.
+/// At the corners upper left, upper right, lower right, lower left, for a window of the texture of
+/// half size `half` round `centre`.
 fn window_uvs(centre: [f32; 2], half: [f32; 2], degrees: f32) -> [[f32; 2]; 4] {
     let (sin, cos) = degrees.to_radians().sin_cos();
     [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(a, b): (f32, f32)| {
@@ -512,26 +496,23 @@ fn window_uvs(centre: [f32; 2], half: [f32; 2], degrees: f32) -> [[f32; 2]; 4] {
     })
 }
 
-/// The minimap under the compass (cod4-hud.md 6): centred on the view's
-/// place on the map, `compassMaxRange` across, turned by `northYaw -
-/// viewYaw` so the view points up.
+/// cod4-hud.md 6: centred on the view's place on the map, `compassMaxRange` across, turned by
+/// `northYaw - viewYaw` so the view points up.
 fn minimap_uvs(map: &MapAxes, eye: [f32; 2], yaw: f32) -> [[f32; 2]; 4] {
     let half = map.extent.map(|e| 0.5 * COMPASS_RANGE / e);
     window_uvs(map.fraction(eye), half, map.north_yaw - yaw)
 }
 
-/// The UAV's sweep over the compass (cod4-hud.md 15.7): `compass_radarline`
-/// placed by the view's distance from the line, turned as the map is.
+/// cod4-hud.md 15.7: `compass_radarline` placed by the view's distance from the line, turned as the
+/// map is.
 fn sweep_uvs(map: &MapAxes, progress: f32, eye: [f32; 2], yaw: f32) -> [[f32; 2]; 4] {
     let s = crate::cod4_radar::sweep_texture(map, progress, eye);
     window_uvs([s, 0.0], [SWEEP_HALF; 2], map.north_yaw - yaw)
 }
 
-/// A world point on the compass rect, off its centre (cod4-hud.md 10):
-/// the offset from the eye at the rect's height over `compassMaxRange` an
-/// inch, the view's yaw vector `up` pointing up the screen. A point past
-/// an edge is pulled in along its line from the centre until it sits on
-/// the rect (`compassClampIcons`).
+/// Off the rect's centre (cod4-hud.md 10): the offset from the eye at the rect's height over
+/// `compassMaxRange` an inch, the view's yaw vector `up` pointing up the screen. A point past an
+/// edge slides in along its line from the centre.
 fn world_to_compass(rect: [f32; 4], up: [f32; 2], eye: glam::Vec3, at: glam::Vec3) -> [f32; 2] {
     let scale = rect[3] / COMPASS_RANGE;
     let d = [(at.x - eye.x) * scale, (at.y - eye.y) * scale];
@@ -574,9 +555,7 @@ mod tests {
         }
     }
 
-    /// A point on the compass: off the eye at the rect's height over
-    /// `compassMaxRange` an inch, the view's yaw up, and one past the
-    /// edge pulled back onto it (cod4-hud.md 10).
+    /// cod4-hud.md 10.
     #[test]
     fn world_points_land_on_the_compass() {
         let cases = [
@@ -612,9 +591,7 @@ mod tests {
         }
     }
 
-    /// The walker's compass pings its idle teammate (`mate`, allies)
-    /// once both are in the world; no enemy shows without a UAV, and the
-    /// war round carries no objective (cod4-hud.md 10).
+    /// No enemy shows without a UAV, and the war round carries no objective (cod4-hud.md 10).
     #[test]
     fn walk_capture_pings_the_teammate_on_the_compass() {
         let (mut frames, mut pinged, mut others) = (0, 0, 0);

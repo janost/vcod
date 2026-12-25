@@ -1,16 +1,7 @@
-//! What the stock `dm` join leaves on a client's script entity.
-//!
-//! This is deliberately weaker than `playerstate_ab.rs`, and the difference
-//! matters. That gate diffs captured retail bytes; this one asserts against
-//! the shipped scripts, because retail sends a client no entity for itself
-//! and a lone client sees nobody else's, so there is nothing on the wire to
-//! diff the client-tagged fields against. Every expectation below is read out
-//! of `pak5.pk3:maps/mp/gametypes/dm.gsc` with the line named, so it proves
-//! that our VM ran those lines and stored what they say, not that a retail
-//! server holds the same values. What a second client sees of the first is
-//! `two_clients.rs`'s gate, and that is the A/B this cannot be.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! What the stock `dm` join leaves on a client's script entity, against the
+//! lines of the shipped `dm.gsc`: retail sends a client no entity for itself,
+//! so no capture has these fields. What a second client sees of the first:
+//! `two_clients.rs`.
 
 use crate::common;
 
@@ -22,10 +13,8 @@ fn cfg(map: &str) -> vcod_server::ServerConfig {
     common::cfg(map, "dm")
 }
 
-/// `spawnPlayer` ends with these, in `dm.gsc` line order. `.sessionteam` is
-/// `"none"` and not the team joined: dm has no teams, and line 584 overwrites
-/// whatever the menu answer set. `.statusicon` is cleared from the connecting
-/// icon line 187 set.
+/// `spawnPlayer`'s last lines. `.sessionteam` is `"none"`: line 584 overwrites
+/// the menu's answer.
 const AFTER_SPAWN: &[(&str, &str, u32)] = &[
     ("sessionteam", "none", 584),
     ("statusicon", "", 598),
@@ -88,8 +77,7 @@ fn the_join_leaves_the_stock_client_fields_on_mp_pavlov() {
     check("mp_pavlov");
 }
 
-/// The other nationality branch, for the same reason `playerstate_ab` runs
-/// both maps: `.pers["weapon"]` differs between them.
+/// The other nationality branch: `.pers["weapon"]` differs.
 #[test]
 fn the_join_leaves_the_stock_client_fields_on_mp_carentan() {
     check("mp_carentan");

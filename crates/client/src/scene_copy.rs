@@ -1,16 +1,11 @@
-//! CoD4's `resolvedPostSun`: a copy of the scene's colour taken at the
-//! frame's split, after the opaque and decal draws and before the
-//! effects, which the `distortion_*` effects bend (`fs_distort` in
-//! fx.wgsl). Retail resolves it after the lit pass and before the
-//! emissive one under `r_distortion` (cod4-effects.md 17).
+//! CoD4's `resolvedPostSun`: the scene's colour at the frame's split, which the
+//! `distortion_*` effects bend (cod4-effects.md 17). With MSAA an empty pass
+//! resolves it, else it is a plain copy.
 //!
-//! With MSAA the copy is the multisampled colour resolved by an empty
-//! pass; single-sampled, a plain copy of the scene target. Group 2 of the fx
-//! pass's distortion pipeline is the copy, the soft particles' linear
-//! depth (the shader's `floatZ`) and a linear clamped sampler. Group 3 of
-//! the world's feather and distortion pipelines (`renderer::cod4_worldfx`)
-//! binds the same three at 5, 6 and 7, clear of the dlight pass's group 3
-//! in shader.wgsl.
+//! Group 2 of the fx pass's distortion pipeline is the copy, the linear depth
+//! (`floatZ`) and a clamped sampler. `renderer::cod4_worldfx` binds the same
+//! three at 5, 6 and 7 of group 3, clear of the dlight pass's group 3 in
+//! shader.wgsl.
 
 use crate::renderer::gpu_util;
 

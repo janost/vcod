@@ -16,10 +16,10 @@ pub const STAGE_FLAG_ALPHAFUNC_LT128: u32 = 32;
 pub const STAGE_FLAG_ALPHAFUNC_GE128: u32 = 48;
 pub const STAGE_FLAG_BUNDLE0_VECTOR: u32 = 64;
 pub const STAGE_FLAG_BUNDLE1_VECTOR: u32 = 128;
-/// Sky dome draws only: add the view origin (StageParams.eye_off) to vertices.
+/// Sky dome draws only: adds `StageParams::eye_off` to the vertices.
 pub const STAGE_FLAG_EYE_OFFSET: u32 = 256;
 /// Sky dome draws only: fog applies in exp mode, never in linear mode
-/// (docs/protocol-1.1.md, configstring 12, VERIFIED live on mp_ship).
+/// (docs/protocol-1.1.md, configstring 12).
 pub const STAGE_FLAG_SKY: u32 = 512;
 /// `rgbGen vertex` scales the vertex rgb by identityLight; `exactVertex`
 /// stays raw (0x4ffa60's rgbGen switch, cod11-shader-scripts.md 3).
@@ -45,7 +45,6 @@ pub const STAGE_FLAG_ENV1_DECAL: u32 = 131072;
 /// The sprite deforms over vertices `vcod_common::deform` encoded at load.
 pub const STAGE_FLAG_AUTOSPRITE: u32 = 1 << 20;
 pub const STAGE_FLAG_AUTOSPRITE2: u32 = 1 << 21;
-/// `nofog`: the stage draws unfogged.
 pub const STAGE_FLAG_NOFOG: u32 = 1 << 22;
 
 /// Sorted past `vc_shadows`' mask, the stage lays its own colour over what
@@ -64,7 +63,6 @@ pub const STAGE_FLAG_COD2_ALPHA: u32 = 1 << 18;
 pub const STAGE_FLAG_COD2_SPEC: u32 = 1 << 29;
 pub const STAGE_FLAG_COD2_DETAIL: u32 = 1 << 30;
 pub const STAGE_FLAG_COD2_SCROLL: u32 = 1 << 19;
-/// A CoD2 `objective` set's stage (`ModelLight::Objective`).
 pub const STAGE_FLAG_OBJECTIVE: u32 = 1 << 31;
 
 /// `StageParams::deform_kinds` codes: retail's deform numbers
@@ -91,24 +89,20 @@ pub(super) fn deform_form(form: &WaveForm) -> u32 {
     };
     code << DEFORM_FORM_SHIFT
 }
-/// `StageParams::deform_kinds[3]`, past the three deform slots: a CoD2
-/// `lprobe_flag*` stage, whose vertices `dynamic_model.wgsl` waves
-/// (cod2-materials.md 9.7).
+/// `StageParams::deform_kinds[3]`: a CoD2 `lprobe_flag*` stage, whose vertices
+/// `dynamic_model.wgsl` waves (cod2-materials.md 9.7).
 pub const DEFORM_COD2_FLAG: u32 = 1;
 /// `StageParams::deform_kinds[3]`: a CoD4 reflex sight's dot
-/// (`Material::reflex`), which `viewmodel.wgsl` projects off the view's
-/// angle to the lens, its `detailScale` in `eye_off` (cod4-client-view.md
-/// 4.5).
+/// (`Material::reflex`), which `viewmodel.wgsl` projects off the angle to the
+/// lens, its `detailScale` in `eye_off` (cod4-client-view.md 4.5).
 pub const DEFORM_COD4_REFLEX: u32 = 2;
 /// `StageParams::deform_kinds[3]`: a CoD4 `lp_flag_*` stage, whose
 /// vertices `dynamic_model.wgsl` waves (`cod4_flag.wgsl`) and whose sun
 /// takes `|N.L|` (cod4-world.md 3.4).
 pub const DEFORM_COD4_FLAG: u32 = 3;
 
-/// Whether a stage lays its own colour over the frame: no blend, an alpha
-/// or a premultiplied blend. An additive stage adds light and a filter
-/// (source from the frame's colour, or zero) tints what is behind, which the
-/// shadow mask has already darkened.
+/// No blend, an alpha or a premultiplied one. An additive stage adds light, and
+/// a filter tints what the shadow mask has already darkened.
 pub(super) fn lays_own_colour(blend: &Option<(BlendFactor, BlendFactor)>) -> bool {
     match blend {
         None => true,
@@ -118,16 +112,9 @@ pub(super) fn lays_own_colour(blend: &Option<(BlendFactor, BlendFactor)>) -> boo
     }
 }
 
-/// Per-stage draw parameters, one dynamic-offset slot per stage batch. WGSL
-/// mirror is `StageParams` in shader.wgsl; byte offsets:
-/// uv0 @0 and uv1 @24 as mat3x2 (column-major, matching [`bundle_affine`]),
-/// turb01 @48, tint @64, flags @80, pad @84..96, then per bundle the two
-/// tcGen vector bases, or `tcGen environment`'s s and t axes, padded to
-/// vec4: vec0_s @96, vec0_t @112, vec1_s @128, vec1_t @144,
-/// the sky dome's view-origin offset @160, then the deforms: wave @176,
-/// bulge @192, move @208, normal @224, then the falloff and the CoD4
-/// world fx (`fx`) @272, then the deforms' clock terms @288. The entity,
-/// viewmodel and shadow shaders declare only the prefix they read.
+/// Per-stage draw parameters, one dynamic-offset slot per stage batch, std140.
+/// Mirrored by `StageParams` in shader.wgsl; the entity, viewmodel and shadow
+/// shaders declare only the prefix they read.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct StageParams {
@@ -136,35 +123,32 @@ pub struct StageParams {
     pub(crate) turb01: [f32; 4],
     pub(crate) tint: [f32; 4],
     pub(crate) flags: u32,
-    /// Bundle 0's lone `tcMod scroll` (s and t per second) or `rotate`
-    /// (degrees per second), which an instance with its own material clock
-    /// (`InstanceRaw::time_offset`) runs further; zero otherwise.
+    /// Bundle 0's lone `tcMod scroll` (s and t per second) or `rotate` (degrees
+    /// per second), for an instance with its own material clock
+    /// (`InstanceRaw::time_offset`).
     pub(crate) uv0_rate: [f32; 3],
     pub(crate) vec0_s: [f32; 4],
     pub(crate) vec0_t: [f32; 4],
     pub(crate) vec1_s: [f32; 4],
     pub(crate) vec1_t: [f32; 4],
     pub(crate) eye_off: [f32; 4],
-    /// The shader's deform records in script order, which `deform.wgsl`
-    /// runs one after another: wave and flap `[base, amp, phase + t *
-    /// rate, spread]`, bulge `[width, height, t * speed, 0]`, move its
-    /// vector, normal `[amp, t * freq, 0, 0]`.
+    /// In script order (`deform.wgsl`): wave and flap `[base, amp, phase + t *
+    /// rate, spread]`, bulge `[width, height, t * speed, 0]`, move its vector,
+    /// normal `[amp, t * freq, 0, 0]`.
     pub(crate) deform: [[f32; 4]; 3],
-    /// Each record's `DEFORM_*` code; the fourth is padding.
+    /// Each record's `DEFORM_*` code; the fourth holds the stage's own wave or
+    /// reflex code.
     pub(crate) deform_kinds: [u32; 4],
-    /// A `Material::falloff` stage's falloff: `[begin rgb, scale]`,
-    /// `[end rgb, bias]`; the vertex shader applies it while the scale is
-    /// nonzero (no flag bit is left), its kind in `eye_off.w`.
+    /// `Material::falloff`: `[begin rgb, scale]`, `[end rgb, bias]`, its kind
+    /// in `eye_off.w`. The vertex shader applies it while the scale is nonzero,
+    /// as no flag bit is left.
     pub(crate) falloff: [[f32; 4]; 2],
-    /// A CoD4 world or static model surface's `cod4_worldfx` draw: a
-    /// `zfeather` set's `featherParms.x`, then a distortion set's
-    /// `distortionScale`; zero otherwise.
+    /// A `cod4_worldfx` draw's `featherParms.x`, then its `distortionScale`;
+    /// zero otherwise.
     pub(crate) fx: [f32; 4],
-    /// Each deform record's clock: wave, flap and normal their rate (the
-    /// phase an instance with its own material clock runs further, as
-    /// retail's per-entity shaderTime moves 0x197ff98), move its wave
-    /// `[base, amp, phase + t * rate, rate]`; bulge reads the refdef's
-    /// time (0x16d8a08), which no entity moves.
+    /// Each record's clock: wave, flap and normal their rate, as an entity's shaderTime
+    /// moves the phase (0x197ff98), move its wave `[base, amp, phase + t * rate, rate]`;
+    /// bulge reads the refdef's time (0x16d8a08), which no entity moves.
     pub(crate) deform_ext: [[f32; 4]; 3],
 }
 
@@ -182,9 +166,8 @@ pub(super) fn env_axes(shader: &Material) -> [[f32; 4]; 2] {
 
 pub(super) const UV_AFFINE_IDENTITY: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
-/// Evaluates one stage's draw parameters at time `t`: bundle affines/turb,
-/// tint from rgbGen/alphaGen, and the flag bits the WGSL reads. `None` when
-/// `idx` is out of range or the stage has no bundles.
+/// One stage's draw parameters at time `t`; `None` when `idx` is out of range
+/// or the stage has no bundles.
 pub(crate) fn stage_params(
     shader: &Material,
     idx: usize,
@@ -224,9 +207,8 @@ pub(crate) fn stage_params(
     // a table wave clamps after its identityLight scale (0x514c00), which
     // the shader applies, so it reaches the shader unclamped above
     let mut rgb_max = 1.0f32;
-    // identityLight (1 / (1 << overbrightBits)) scales the lit gens in the
-    // shader; identity, const and exactVertex pass through unscaled
-    // (docs/research/cod11-gamma.md, section 5).
+    // identityLight scales the lit gens in the shader; identity, const and
+    // exactVertex pass unscaled (docs/research/cod11-gamma.md, section 5).
     match &st.rgb_gen {
         RgbGen::Vertex => {
             flags |= STAGE_FLAG_VERTEX_RGB | STAGE_FLAG_VERTEX_RGB_HALF;
@@ -275,9 +257,8 @@ pub(crate) fn stage_params(
             let tb1 = b1.map_or([0.0; 4], |b| bundle_turb(&b.tcmods, t));
             [tb0[0], tb0[1], tb1[0], tb1[1]]
         },
-        // Retail writes a table wave as colour bytes clamped after the
-        // identityLight scale (cod11-shader-scripts.md 4, 0x514c00); the
-        // other clamps follow Q3 and are unverified against retail.
+        // A table wave clamps after the identityLight scale (0x514c00,
+        // cod11-shader-scripts.md 4); the other clamps follow Q3, not measured.
         tint: [
             fguard::clamp(rgb[0], 0.0, rgb_max),
             fguard::clamp(rgb[1], 0.0, rgb_max),
@@ -332,9 +313,8 @@ pub(crate) fn stage_params(
             [p.vec1_s, p.vec1_t] = env_axes(shader);
         }
     }
-    // a wave of rate 0 is one phase for every vertex (0x513570, 0x5136e0);
-    // the phase goes up as its fraction, which indexes the 1024-entry
-    // table as the whole would, keeping the f32 add on the GPU small
+    // a wave of rate 0 is one phase for every vertex (0x513570, 0x5136e0); the
+    // phase goes up as its fraction, which keeps the f32 add on the GPU small
     let wave = |w: &Wave, spread: f32| {
         let spread = if w.freq == 0.0 { 0.0 } else { spread };
         let phase =
@@ -421,9 +401,8 @@ pub(crate) fn stage_params(
         }
         // the sky's eye offset is free on a model stage
         p.eye_off = [pr.detail_scale[0], pr.detail_scale[1], 0.0, 0.0];
-        // a CoD4 lit model set's envMapParms, normal map, ambient and sun
-        // shadow map switches (cod2_model.wgsl's `cod4_model`) in the tcGen vector
-        // slots, which a model stage never reads
+        // a CoD4 lit model set's switches (cod2_model.wgsl's `cod4_model`) in
+        // the tcGen vector slots, which a model stage never reads
         if let Some(c) = shader.phong.and_then(|p| p.cod4) {
             p.vec0_s = c.env;
             let ambient = c.light == vcod_common::material::Cod4Light::GridAmbient;
@@ -438,8 +417,8 @@ pub(crate) fn stage_params(
     if shader.model_light == ModelLight::Objective {
         flags |= STAGE_FLAG_OBJECTIVE;
     }
-    // CoD4's falloff kind and eye offset (cod4-world.md 9.5): a CoD4
-    // stage is neither the sky nor a CoD2 probe, the two other eye_off users
+    // a CoD4 stage is neither the sky nor a CoD2 probe, the other two eye_off
+    // users (cod4-world.md 9.5)
     if let Some(f) = shader.falloff {
         p.eye_off[3] = match f.kind {
             FalloffKind::Distance => 0.0,
@@ -655,10 +634,9 @@ pub(super) fn stage_variant_state(
     }
 }
 
-/// The engine's polygon offsets, `glPolygonOffset(r_offsetfactor,
-/// r_offsetunits)` at their registered -1 and -2, doubled for
-/// `polygonOffset2` and with no slope for `polygonOffsetConst` (CoDMP.exe
-/// 0x4d5991..0x4d5a05, 0x4b3f0a; events doc 9.5).
+/// The engine's polygon offsets at `r_offsetfactor` -1 and `r_offsetunits` -2,
+/// doubled for `polygonOffset2` and with no slope for `polygonOffsetConst`
+/// (CoDMP.exe 0x4d5991..0x4d5a05, 0x4b3f0a; events doc 9.5).
 pub(crate) fn depth_bias(form: PolygonOffset) -> wgpu::DepthBiasState {
     let (slope_scale, constant) = match form {
         PolygonOffset::Single => (-1.0, -2),
@@ -672,9 +650,9 @@ pub(crate) fn depth_bias(form: PolygonOffset) -> wgpu::DepthBiasState {
     }
 }
 
-/// The stage pipelines at `polygonOffset2` and `polygonOffsetConst`, which
-/// no stock CoD1 map surface takes: built when a map's stage batches need
-/// one ([`Renderer::stage_pipeline`] has the rest), kept across maps.
+/// No stock CoD1 map surface takes these offsets: built when a map's stage
+/// batches need one ([`Renderer::stage_pipeline`] has the rest), kept across
+/// maps.
 pub(super) struct OffsetStages {
     module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
@@ -683,7 +661,6 @@ pub(super) struct OffsetStages {
 }
 
 impl OffsetStages {
-    /// `module` is shader.wgsl and `layout` the stage pipeline layout.
     pub(super) fn new(
         module: wgpu::ShaderModule,
         layout: wgpu::PipelineLayout,
@@ -771,15 +748,14 @@ pub(super) fn stage_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// `f(0..n)` on scoped threads, in index order. Pipeline creation is
-/// thread safe, and a driver that compiles on the calling thread (lavapipe)
-/// takes seconds a pipeline for `shader.wgsl`'s stage entries.
+/// `f(0..n)` on scoped threads, in index order: a driver that compiles on the
+/// calling thread (lavapipe) takes seconds a pipeline for `shader.wgsl`.
 pub(crate) fn par_build<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
     par_build_on(n, n, f)
 }
 
-/// [`par_build`] on at most `workers` threads, each taking the next index
-/// as it finishes one: no thread waits on a slow neighbour's batch.
+/// [`par_build`] on at most `workers` threads, each taking the next index as it
+/// finishes one.
 pub(crate) fn par_build_on<T: Send>(
     workers: usize,
     n: usize,
@@ -853,9 +829,8 @@ pub(crate) fn scene_pipeline(
         }),
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
-            // Map triangles are wound clockwise seen from the front.
-            // Cull back faces like the engine; coplanar interior and
-            // exterior faces z-fight otherwise.
+            // Map triangles wind clockwise seen from the front; without
+            // culling, coplanar interior and exterior faces z-fight.
             front_face: wgpu::FrontFace::Cw,
             cull_mode: cull,
             ..Default::default()
@@ -924,10 +899,9 @@ pub(crate) fn stage_animated(sh: &Material, idx: usize) -> bool {
         || matches!(st.alpha_gen, AlphaGen::Wave(_))
 }
 
-/// Group(1) and group(2) bind groups for one authored stage, shared by the
-/// world stage-batch loop and the cloud dome. `lm` is the batch's
-/// lightmap page (bundle-0 `$lightmap` samples it through the flag); the
-/// stage's images load under `rule`.
+/// Group 1 and 2 bind groups for one authored stage. `lm` is the batch's
+/// lightmap page, which a bundle-0 `$lightmap` samples; the images load under
+/// `rule`.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn stage_bind_groups(
     device: &wgpu::Device,
@@ -1034,7 +1008,6 @@ pub(super) fn claim_stage_images(
 }
 
 impl Renderer {
-    /// A stage's pipeline at its shader's polygon offset, if any.
     pub(super) fn stage_pipeline(
         &self,
         variant: StageVariant,
@@ -1055,7 +1028,6 @@ impl Renderer {
 }
 
 impl StageBatch {
-    /// The polygon offset the stage draws at.
     pub(super) fn offset(&self) -> Option<PolygonOffset> {
         self.bias.then_some(self.form)
     }

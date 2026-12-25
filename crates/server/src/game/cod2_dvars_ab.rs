@@ -1,7 +1,5 @@
-//! `probe_dvars.gsc` on ours against retail `cod2_lnxded` 1.3
-//! (`crates/cod2/tests/fixtures/dvars/toujane.txt`, cod2-protocol.md
-//! 15.4.1): the game's int and float dvars set off their domains on the
-//! command line and from the script. Needs `COD2_DIR`.
+//! `probe_dvars.gsc` on ours against retail 1.3 (`crates/cod2/tests/fixtures/dvars/toujane.txt`,
+//! cod2-protocol.md 15.4.1): dvars set off their domains on the command line and from the script.
 
 use std::rc::Rc;
 
@@ -23,8 +21,6 @@ fn sets(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Each `+set` read back after the registration, each script set read back
-/// after it, and the console's two lines for each set refused.
 #[test]
 fn the_game_dvars_keep_their_domains_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {

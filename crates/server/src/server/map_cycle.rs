@@ -34,12 +34,9 @@ fn game_init_tail((teams, members): (u32, u32)) -> String {
     )
 }
 
-/// What a `map` load prints after the outgoing game's `==== ShutdownGame
-/// ====`: `SV_SpawnServer`'s two lines and `FS_Startup`'s search path, each
-/// directory after its paks, highest first, the `localized_*` paks last
-/// (handshake doc, "Console commands over rcon"). vcod has no hunk and
-/// loads no module, so retail's `Hunk_Clear` and `Sys_LoadDll` lines have
-/// no counterpart.
+/// What a `map` load prints after `==== ShutdownGame ====`: `SV_SpawnServer`'s two lines
+/// and `FS_Startup`'s search path, each directory after its paks, highest first,
+/// `localized_*` last (handshake doc, "Console commands over rcon").
 fn spawn_server_banner(map: &str, fs: &vcod_common::pk3::Pk3Fs) -> String {
     let paks: Vec<_> = fs.paks().collect();
     let mut total = 0;
@@ -82,21 +79,9 @@ impl Server {
             .map_or((0, 0), |rt| rt.host.team_counts)
     }
 
-    /// `SV_SpawnServer` (docs/research/cod11-map-cycle.md, section 3), in the
-    /// order that list numbers. No gamestate is pushed: every client is
-    /// demoted to `CS_CONNECTED` and pulls one off the high-nibble branch of
-    /// `handle_client_packet` on its next message (section 3.1).
-    ///
-    /// The bsp is parsed and the map's script looked for before anything is
-    /// torn down, so a `map` naming a map the paks do not have, or a
-    /// single-player one, leaves the level that is serving alone
-    /// ([`LoadFailure::KeptLevel`]); the script load past the teardown has no
-    /// such way back and is [`LoadFailure::Gone`]. A static model with no name
-    /// or at scale 0, on which retail drops the level at step 15 and idles, is
-    /// refused ahead of the teardown too.
-    /// Retail's 250 ms sleep of step 4 has no counterpart here: this runs
-    /// inside a tick that owns the whole server, and sleeping would only
-    /// delay the same work.
+    /// `SV_SpawnServer` (cod11-map-cycle.md 3). Clients go back to `CS_CONNECTED` and pull
+    /// their own gamestate (3.1). The bsp is parsed before the teardown: a map that does
+    /// not load leaves the running level alone ([`LoadFailure::KeptLevel`]).
     pub fn spawn_server(&mut self, map: &str) -> Result<(), LoadFailure> {
         let kept = |e: anyhow::Error| LoadFailure::KeptLevel(e);
         let fs = self
@@ -124,9 +109,8 @@ impl Server {
         let mut world = World::try_from_bsp(&bsp, Some(&*fs)).map_err(kept)?;
 
         self.adopt_script_gametype();
-        // Step 2: the flag is read off the outgoing level and handed to the
-        // incoming one's `G_InitGame`, along with the two tables it decides
-        // the fate of.
+        // Step 2: read off the outgoing level and handed to the incoming one's
+        // `G_InitGame`.
         let (save_persist, carry) = self.lift_persistence();
         if save_persist && self.v15() {
             self.drop_pending_gametype();
@@ -166,9 +150,8 @@ impl Server {
             .collision
             .set_source(fs.map_checksum(map).unwrap_or(0));
         self.load_world(world);
-        // Step 16, then steps 7 and 10 with step 24 folded in: the table is
-        // rebuilt empty around the serverinfo and systeminfo the new id
-        // belongs in, which is where the client reads the id back from.
+        // Steps 16, 7, 10 and 24: the table is rebuilt empty around the new
+        // id's serverinfo and systeminfo.
         self.game.server_id = console::next_map_id(self.game.server_id);
         self.core.configstrings = configstrings::static_configstrings(
             &self.game.cfg,
@@ -186,15 +169,12 @@ impl Server {
         self.load_scripts_with(fs, None, carry, save_persist)
             .map_err(LoadFailure::Gone)?;
         self.print(&game_init_tail(self.team_counts()));
-        // Step 20. Every client here is `CS_CONNECTED` and pulls the whole
-        // table in the gamestate it asks for, so the diff has nothing to say
-        // about a level boundary (the restart path re-syncs the same way).
+        // Step 20. Every client here pulls the whole table in its gamestate.
         self.settle_frames();
         // Step 21.
         self.rebuild_baselines();
-        // Step 22, after the settle frames and the baselines: `ClientConnect`
-        // again for everyone still on a netchan, then back to `CS_CONNECTED`.
-        // A denial drops the client (0x808a76f).
+        // Step 22, after the baselines: `ClientConnect` again for everyone still on a
+        // netchan, then back to `CS_CONNECTED`. A denial drops the client (0x808a76f).
         for slot in 0..self.core.clients.len() {
             let Some(c) = self.core.clients[slot].as_ref() else {
                 continue;
@@ -212,9 +192,8 @@ impl Server {
                 rt.reconnect_client(slot, name);
             }
         }
-        // Step 24 proper: configstring 0 again from the table the scripts
-        // and settle frames left, so a `setCvar` of a serverinfo cvar in the
-        // level's init is in the gamestate.
+        // Step 24 proper: configstring 0 again, for a serverinfo cvar set in
+        // the level's init.
         self.flush_serverinfo();
         self.game.last_spawn_tick = Some(self.svs_time_ms());
         log::info!(
@@ -229,10 +208,8 @@ impl Server {
     }
 
     /// `SV_ChangeMaxClients` (1.1d 0x8089f04, map-cycle doc 3 step 11): the
-    /// slots `sv_maxclients` waits with, 64 at most and never under the
-    /// highest slot in use, which the cvar is then raised to. So no client
-    /// is cut. A zombie holds its slot too, which retail frees with the
-    /// drop's reason still unsent.
+    /// waiting `sv_maxclients`, 64 at most and never under the highest slot in
+    /// use, a zombie's too, to which the cvar is raised.
     pub(super) fn change_max_clients(&mut self) {
         let held = |slots: &[Option<Client>]| slots.iter().rposition(Option::is_some);
         let count = held(&self.core.clients)
@@ -250,10 +227,8 @@ impl Server {
     }
 
     /// What the outgoing level asked to keep and the two tables it names
-    /// (map-cycle doc, section 1). Also stashes its cvar table, which is
-    /// process-global on retail and outlives both boundaries whatever
-    /// `savePersist` says. `false` and an empty carry when no level is
-    /// running.
+    /// (map-cycle doc 1). Also stashes its cvar table, which outlives both
+    /// boundaries. `false` and an empty carry with no level.
     pub(super) fn lift_persistence(&mut self) -> (bool, crate::game::script::Carry) {
         let Some(rt) = self.game.module.script.as_ref() else {
             return (false, crate::game::script::Carry::default());
@@ -263,9 +238,8 @@ impl Server {
     }
 
     /// 1.5's and UO's `Cvar_Set("g_gametype", sv.gametype)` when the outgoing
-    /// level keeps its persistence, in `SV_MapRestart_f` and `SV_SpawnServer`
-    /// alike (map-cycle doc 5.5.1): a `g_gametype` set since the level loaded
-    /// is dropped. 1.1 has no such write and keeps it for the next load.
+    /// level keeps its persistence (map-cycle doc 5.5.1): a `g_gametype` set
+    /// since the load is dropped. 1.1 keeps it for the next one.
     fn drop_pending_gametype(&mut self) {
         let Some(loaded) = self.game.level_cvars.as_ref().map(|(g, _)| g.clone()) else {
             return;
@@ -275,11 +249,9 @@ impl Server {
         }
     }
 
-    /// `SV_MapRestart_f` (map-cycle doc, section 4), in the order that
-    /// numbered list. The level is re-inited in place: no gamestate, the
-    /// netchan and both reliable rings kept, and only a client that was
-    /// already `CS_ACTIVE` re-entered (step 11); a `CS_PRIMED` one is
-    /// promoted later by its own next message (4.4).
+    /// `SV_MapRestart_f` (map-cycle doc 4): in place, with no gamestate and
+    /// both reliable rings kept. Only a `CS_ACTIVE` client is entered again
+    /// (step 11); a `CS_PRIMED` one by its own next message (4.4).
     pub fn map_restart(&mut self) -> Result<(), LoadFailure> {
         self.adopt_script_gametype();
         // Step 1: a second restart in one frame, or one straight after a
@@ -319,9 +291,8 @@ impl Server {
                 self.drop_pending_gametype();
             }
         } else {
-            // `strcasecmp` on every build: 1.1d of the latch against the live
-            // value (0x8083e50), 1.5b and UO of the loaded gametype against
-            // the live one after step 3 (0x80877e9, 0x80883d4).
+            // `strcasecmp`: 1.1d of the latch against the live value (0x8083e50), 1.5b and
+            // UO of the loaded gametype against the live one (0x80877e9, 0x80883d4).
             let gametype_changed = if self.v15() {
                 self.game
                     .level_cvars
@@ -354,10 +325,8 @@ impl Server {
         if same_frame {
             return Ok(());
         }
-        // The `g_gametype` the incoming level's table starts with. 1.5 and
-        // UO store it lower case and write it back (doc 5.5.1 step 8). 1.1
-        // has no such store, and a restart that re-registers the cvars takes
-        // the latch; a persisting one leaves it waiting.
+        // The `g_gametype` the incoming level starts with: lower case and written back on 1.5 and
+        // UO (doc 5.5.1 step 8). On 1.1 a restart that registers the cvars takes the latch.
         let cvar = if self.v15() {
             let pending = self.pending_cvar("g_gametype", &self.game.cfg.gametype);
             let lower = pending.to_ascii_lowercase();
@@ -370,11 +339,8 @@ impl Server {
         } else {
             pending
         };
-        // `G_InitGame` skips `G_RegisterCvars` under a persisting restart
-        // and loads by the game's copy, which a `setCvar` since the last game
-        // frame has not reached. Only 1.1 models that: 1.5 and UO usually
-        // have a frame in between and load the live value, taken before the
-        // write-back above (doc 5.5.2).
+        // A persisting restart skips `G_RegisterCvars` and loads by the game's copy, which a
+        // `setCvar` since the last frame has not reached. Only 1.1 models that (doc 5.5.2).
         let script = match (save_persist, self.v15()) {
             (false, _) => cvar.clone(),
             (true, true) => live,
@@ -391,12 +357,8 @@ impl Server {
         self.game.snap_flag_server_bit ^= console::SNAPFLAG_SERVERCOUNT;
         // Step 5: only the low nibble moves.
         self.game.server_id = console::next_restart_id(self.game.server_id);
-        // `sv.core.configstrings` survives a restart: only a spawn clears it, so
-        // every slot the outgoing level allocated keeps its index and its
-        // text, and the incoming level's `G_ModelIndex` finds the same slot
-        // (map-cycle doc, 4.6). The static slots are rebuilt around the new
-        // id on top; 4.3 is what carries slot 1 to a client that already
-        // has a gamestate.
+        // A restart keeps the table, so the incoming level finds each name at its old index
+        // (map-cycle doc 4.6). The static slots are rebuilt around the new id.
         for (i, s) in configstrings::static_configstrings(
             &self.game.cfg,
             self.game.server_id,
@@ -437,24 +399,14 @@ impl Server {
         let now = self.core.sv_time_ms;
         self.game.module.driver.yells.restarted(now);
         self.print(&game_init_tail(self.team_counts()));
-        // Step 8. The incoming level's whole table goes into the diff's copy
-        // in one go: what a client learns of it is the burst below, measured
-        // against `held` (doc 4.5).
+        // Step 8. The incoming table goes into the diff's copy whole: the burst
+        // below is what a client learns of it (doc 4.5).
         let p = crate::tick_profile::phase("console/map_restart/settle");
         self.settle_frames();
         drop(p);
         let reenter = crate::tick_profile::phase("console/map_restart/reenter");
-        // The incoming level's writes, ahead of the `n`: `sv.restarting`
-        // lets `SV_SetConfigstring` broadcast every write that changes its
-        // slot, and retail's settle frames flush them before step 9 does
-        // (`tests/fixtures/netchan/mp_carentan-dm-mapchange.txt`, seq 40-42;
-        // a team score the outgoing level's `ExitLevel` zeroed, coduo-diff.md
-        // 22). The game's writes go in their order (`ConfigStrings::set`,
-        // from the load through the settle frames), then what the engine
-        // itself left different: the cvar mirror, in slot order. The
-        // queue's squash keeps each slot's last `d` at its last position, so
-        // the fog `G_setfog("0")` cleared and the map set again still goes
-        // out. Slots 0 and 1 are the frame's cvar flush (4.3).
+        // The incoming level's writes go ahead of the `n`: the game's in their order, then
+        // the cvar mirror by slot. Slots 0 and 1 are the frame's flush (doc 4.3).
         let game_writes = self
             .game
             .module
@@ -494,13 +446,8 @@ impl Server {
             let name = c.link.raw_name().to_string();
             let entering = c.last_cmd;
             c.reset_for_restart();
-            // Through the guarded path, like every other reliable: a client
-            // whose acks have fallen a ring behind is dropped rather than
-            // handed an overwritten slot.
-            // 1.5's and UO's `SV_MapRestart_f` send `n` for a restart that
-            // keeps `pers[]` and `B` for one that does not (coduo_lnxded
-            // 0x8088325, the letters at 0x80e35b1/0x80e35b3; CoDMP15.exe's
-            // at 0x59df40/0x59df44); 1.1 sends `n` either way.
+            // Guarded: a client a ring behind is dropped. 1.5 and UO send `B`
+            // for a restart that drops `pers[]` (UO 0x8088325), 1.1 always `n`.
             let restart = if save_persist {
                 "n"
             } else {
@@ -524,10 +471,8 @@ impl Server {
                 rt.reconnect_client(slot, name);
             }
             if was_active {
-                // The sim `enter_world` builds carries a clear
-                // `EF_TELEPORT_BIT`, which is what retail's re-run
-                // `ClientConnect` leaves: the incoming level's first spawn is
-                // the flip that puts the client at 24 (map-cycle doc, 8.2).
+                // It carries a clear `EF_TELEPORT_BIT`: the incoming level's
+                // first spawn flips it (map-cycle doc 8.2).
                 self.enter_world(slot, Some(&entering));
             }
         }
@@ -550,10 +495,9 @@ impl Server {
         Ok(())
     }
 
-    /// The three settle frames a load or a restart runs, 100 ms of
-    /// `svs.time` each (map-cycle doc, section 3 step 20, section 4 step 8),
-    /// then what they allocated read back into the configstring table and
-    /// the diff's copy of it.
+    /// The three settle frames of a load or a restart, 100 ms of `svs.time`
+    /// each (map-cycle doc 3 step 20, 4 step 8), then what they allocated read
+    /// back into the table and the diff's copy.
     pub(super) fn settle_frames(&mut self) {
         for _ in 0..3 {
             self.core.sv_time_ms = self.core.sv_time_ms.wrapping_add(100);
@@ -645,9 +589,7 @@ mod tests {
         );
     }
 
-    /// A `misc_model` with a scale axis at 0, on which retail's `CM_LoadMap`
-    /// drops the level (xmodel-v14-format.md 5.3.2.1), refuses the map and
-    /// leaves the running one up.
+    /// Retail's `CM_LoadMap` drops the level (xmodel-v14-format.md 5.3.2.1).
     #[test]
     fn a_zero_scale_static_model_refuses_the_map() {
         let Some(mut fs) = vcod_common::testing::game_fs_11() else {
@@ -685,12 +627,8 @@ mod tests {
         assert!(sv.game.module.script.is_some());
     }
 
-    /// The first map's baselines against the retail gamestate fixture
-    /// (`mp_carentan` dm): every entity a snapshot can carry is baselined
-    /// after the settle frames, as it stood then, so the first snapshot
-    /// writes each as a delta against itself. The turrets' barrels are two
-    /// slew steps down from 0. The trigger brush and the script origins are
-    /// linked `SVF_NOCLIENT` and baselined all the same (map-cycle doc 3.3).
+    /// Map-cycle doc 3.3: baselined after the settle frames, the trigger brush
+    /// and the script origins (`SVF_NOCLIENT`) too.
     #[test]
     fn the_first_maps_baselines_match_retail() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -726,11 +664,8 @@ mod tests {
         }
     }
 
-    /// mp_cassino's `script_origin` "auto9" (entity 414) lists `origin`
-    /// before `angles` "0 2.50448e-006 0": applied in lump order the yaw
-    /// stays unsnapped and goes out as a sent 0, as the retail UO
-    /// gamestate's baseline carries it; `angles` first, the `origin` link
-    /// snapped it and the baseline left it out (object-model doc 7).
+    /// Its `origin` comes before `angles` in the lump: in that order the yaw
+    /// stays unsnapped and goes out as a sent 0 (object-model doc 7).
     #[test]
     fn uo_cassinos_auto9_baseline_matches_retail() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -767,8 +702,7 @@ mod tests {
         assert_eq!(wire(&sv.game.baselines[&414]), wire(&retail[&414]));
     }
 
-    /// Map-cycle doc 4.8.1: the engine's `rand()` and the level's are one
-    /// glibc stream, which the load `srand`s with the level seed.
+    /// Map-cycle doc 4.8.1: the load `srand`s it with the level seed.
     #[test]
     fn the_engine_and_the_level_draw_one_glibc_stream() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -799,9 +733,8 @@ mod tests {
         assert_eq!(host.rand_int(), next.rand(), "the level draws apart");
     }
 
-    /// Map-cycle doc 4.8: `G_InitGame` reseeds the script's generator at
-    /// every load, a restart too, so a restarted level does not replay the
-    /// last one's draws (UO hq's radio pick, coduo-diff.md 22).
+    /// Map-cycle doc 4.8: `G_InitGame` seeds the script's generator at every
+    /// load.
     #[test]
     fn a_restart_reseeds_the_script_draws() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -828,10 +761,7 @@ mod tests {
         assert_ne!(draws(&mut sv), first, "the restart replayed the draws");
     }
 
-    /// Doc section 4 step 3: a `g_gametype` that moved since the level
-    /// loaded turns a restart into a full spawn of the same map, so the
-    /// serverId's high nibble climbs where a restart would have moved the
-    /// low one. A level that asked to keep its persistence is exempt.
+    /// Doc 4 step 3. A level that asked to keep its persistence is exempt.
     #[test]
     fn a_gametype_change_escalates_a_restart_to_a_spawn() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -868,11 +798,8 @@ mod tests {
         assert_eq!(sv.script_cvar("g_gametype").as_deref(), Some("tdm"));
     }
 
-    /// Doc 5.5.1: on 1.5 and UO a restart that keeps the level's
-    /// persistence writes the loaded gametype back over a console `set`, so
-    /// the next plain restart stays in place; 1.1 keeps the `set` latched and
-    /// that restart escalates. A map change under `exitLevel(true)` drops it
-    /// the same way on 1.5 and UO. `client-probes/probe_restartgt` live.
+    /// Doc 5.5.1, `client-probes/probe_restartgt`: it writes the loaded
+    /// gametype back; 1.1 keeps the `set` latched.
     #[test]
     fn a_persisting_restart_drops_a_pending_gametype_on_15_and_uo() {
         let builds = [
@@ -1000,11 +927,8 @@ mod tests {
             .collect()
     }
 
-    /// Doc 5.5.2, `client-probes/probe_scriptgt` live: the level's own
-    /// `setCvar("g_gametype", "tdm")` is a forced set. A plain restart
-    /// reloads tdm in place on 1.1 and escalates to a spawn of it on 1.5
-    /// and UO. A persisting one loads tdm's scripts on every build, while
-    /// 1.5 and UO write dm back to the cvar.
+    /// Doc 5.5.2, `client-probes/probe_scriptgt`: a plain restart loads it in place on 1.1
+    /// and by a spawn on 1.5 and UO, a persisting one loads its scripts on every build.
     #[test]
     fn a_script_set_gametype_reaches_the_restart() {
         const DM: &str = "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
@@ -1038,12 +962,8 @@ mod tests {
         }
     }
 
-    /// Doc 5.5.2, `probe_scriptgt` mode `samestep` under gdb: a persisting
-    /// restart loads by the game's copy of `g_gametype`, which `G_UpdateCvars`
-    /// refreshes at the top of each game frame. A `setCvar` and a
-    /// `map_restart(true)` in one step with no game frame before the command
-    /// runs reload the old gametype; a frame between them loads the new one.
-    /// 1.5 and UO load the new one either way, as retail usually does.
+    /// Doc 5.5.2: `G_UpdateCvars` refreshes the copy at the top of each game frame, so on
+    /// 1.1 a `setCvar` and a `map_restart(true)` in one step load the old gametype.
     #[test]
     fn a_persisting_restart_loads_the_games_copy_of_the_gametype() {
         let script = |between: &str| {
@@ -1079,9 +999,8 @@ mod tests {
         }
     }
 
-    /// Doc 5.5.2, "The 0x2000 flag", `probe_infocvar` live: on 1.5 and UO
-    /// `setCvar(name, value, true)` puts the cvar in the serverinfo until the
-    /// next load, a restart too; 1.1 ignores the argument.
+    /// Doc 5.5.2, "The 0x2000 flag": `setCvar(name, value, true)` on 1.5 and
+    /// UO; 1.1 ignores the argument.
     #[test]
     fn a_script_serverinfo_cvar_lasts_until_the_next_load() {
         const DM: &str = "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
@@ -1110,10 +1029,8 @@ mod tests {
         }
     }
 
-    /// Every build compares gametypes with `strcasecmp`, so a console `set`
-    /// that changes only the case is no gametype change. 1.5 and UO store
-    /// the gametype lower case at every load (`SV_SpawnServer`'s and the
-    /// restart's 0x8090c9a); 1.1 keeps what was set (doc 5.5.1, 5.5.2).
+    /// `strcasecmp` (doc 5.5.1, 5.5.2). 1.5 and UO store it lower case at every
+    /// load.
     #[test]
     fn a_gametype_set_in_another_case_restarts_in_place() {
         for (mut sv, v15) in each_build(None) {
@@ -1143,9 +1060,8 @@ mod tests {
         }
     }
 
-    /// cod15-protocol-diff.md 12.2: 1.5's and UO's `map_restart` put a
-    /// `timescale` at or under 0 back to 1; the first load keeps one the
-    /// command line set, and 1.1 has no such write.
+    /// cod15-protocol-diff.md 12.2: the first load keeps one the command line
+    /// set, and 1.1 has no such write.
     #[test]
     fn a_15_restart_resets_a_stopped_timescale() {
         for (mut sv, fs) in each_install() {
@@ -1163,10 +1079,8 @@ mod tests {
         }
     }
 
-    /// The rotation's `gametype` token compares against the live
-    /// `g_gametype`, not a console `set` waiting in the latch, and folds
-    /// case (1.1d 0x80841c9, 1.5b 0x8087c1b): only a different gametype
-    /// discards what `exitLevel(true)` kept.
+    /// Not against a console `set` waiting in the latch, and folding case (1.1d
+    /// 0x80841c9, 1.5b 0x8087c1b).
     #[test]
     fn a_rotation_gametype_token_clears_persistence_against_the_live_value() {
         for (mut sv, _) in each_build(None) {
@@ -1194,9 +1108,8 @@ mod tests {
         }
     }
 
-    /// A rotation goes past bad entries, its client kept; one of only bad
-    /// ones ends on the map that ran, and with none left the client is told
-    /// and the loop gets its failure once (cod11-map-cycle.md 5.4.1).
+    /// With none left the client is told and the loop gets its failure once
+    /// (cod11-map-cycle.md 5.4.1).
     #[test]
     fn a_rotation_goes_past_bad_entries() {
         const BROKEN: &str = "main() { level.x = ; }";
@@ -1251,9 +1164,8 @@ mod tests {
         }
     }
 
-    /// A `g_password` set while a client is on is checked again by the
-    /// `ClientConnect` both level boundaries re-run; retail drops the client
-    /// with `w "GAME_INVALIDPASSWORD"` (handshake doc, "g_password").
+    /// `ClientConnect` runs again at both boundaries (handshake doc,
+    /// "g_password").
     #[test]
     fn a_new_g_password_drops_clients_at_the_next_restart_or_map() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1290,10 +1202,7 @@ mod tests {
         }
     }
 
-    /// Doc section 4 step 11: `SV_ClientEnterWorld` runs only for a client
-    /// that reads `CS_ACTIVE`. A `CS_PRIMED` one keeps its state through
-    /// the restart and is promoted by its own next message instead (4.4),
-    /// which is the branch the second half exercises.
+    /// Doc 4 step 11 and 4.4: its own next message promotes it.
     #[test]
     fn a_primed_client_is_not_re_entered_by_a_restart() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1332,10 +1241,8 @@ mod tests {
         assert!(c.sim.is_some());
     }
 
-    /// The burst ahead of the restart's `n` carries every slot the incoming
-    /// level wrote to a new value: the outgoing level's team score, which
-    /// `ExitLevel` zeroes in the game only, goes out as `d 6 0` when the next
-    /// level sets it (coduo-diff.md 22.2, "Round and map ends").
+    /// The team score that `ExitLevel` zeroes in the game only (coduo-diff.md
+    /// 22.2, "Round and map ends").
     #[test]
     fn a_restart_sends_the_slots_the_incoming_level_changed() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1377,9 +1284,8 @@ mod tests {
         );
     }
 
-    /// The burst goes in the incoming level's write order, not slot order:
-    /// `SV_SetConfigstring` queues each `d` as the game writes it (map-cycle
-    /// doc 4.5). The allies' 6 is written ahead of the axis' 5 here.
+    /// Not slot order (map-cycle doc 4.5): the allies' 6 is written ahead of
+    /// the axis' 5 here.
     #[test]
     fn a_restart_s_burst_keeps_the_write_order() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1418,11 +1324,7 @@ mod tests {
         );
     }
 
-    /// The other half of step 3: a `+set` that names one of the two cvars is
-    /// not a change. `cvars` replays the override list after stamping the
-    /// config's own value, so `--max-clients 4 --set sv_maxclients=8` loads
-    /// the level with 8; comparing that against the config's 4 would escalate
-    /// every restart for the whole run.
+    /// Compared against the config's own value, every restart would escalate.
     #[test]
     fn a_set_override_of_sv_maxclients_is_not_a_gametype_change() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1447,8 +1349,7 @@ mod tests {
         );
     }
 
-    /// `Scr_IsValidGameType` at a load: a `g_gametype` with no script, or
-    /// one of the `_` helpers, runs `dm`, whatever loads the level.
+    /// `Scr_IsValidGameType`: one of the `_` helpers does too.
     #[test]
     fn a_gametype_with_no_script_loads_dm() {
         for (mut sv, _) in each_build(None) {
@@ -1491,10 +1392,8 @@ mod tests {
         }
     }
 
-    /// `SV_ChangeMaxClients` (map-cycle doc 3 step 11): the spawn after a
-    /// `set sv_maxclients` has that many slots, with everyone still in his
-    /// own; one under the highest slot in use keeps the slots up to it, a
-    /// leaver's too until his drop is out.
+    /// Map-cycle doc 3 step 11: one under the highest slot in use keeps the
+    /// slots up to it, a leaver's too until his drop is out.
     #[test]
     fn a_set_sv_maxclients_resizes_the_slots_at_the_restart() {
         for (mut sv, _) in each_build(None) {
@@ -1547,8 +1446,7 @@ mod tests {
         }
     }
 
-    /// Doc section 4 step 1: a second restart inside one frame is a no-op,
-    /// and so is one straight after a spawn.
+    /// Doc 4 step 1; so is one straight after a spawn.
     #[test]
     fn a_second_restart_in_one_frame_is_a_no_op() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {

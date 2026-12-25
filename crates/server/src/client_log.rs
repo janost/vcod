@@ -1,29 +1,8 @@
-//! `--client-log <path>` (CoD1 only): what each human client sent and was
-//! sent, one line per event, flushed as written so a capture script can
-//! follow it. It is how a retail client's usercmds and client commands are
-//! captured against vcod-server (docs/dev/retail.md, "Retail client
-//! captures"); `tools/capture/retail-client/` reads it.
-//!
-//! Every line is a kind, then `key=value` fields; `text=` (a client
-//! command) and `name=` are last and run to the end of the line, escaped by
-//! [`escape`].
-//! `w` is wall milliseconds since the log opened, `svs` the server's
-//! `svs.time`, `st` a usercmd's `serverTime`.
-//!
-//! - `enter w svs slot proto addr name`: a client entered the world.
-//! - `move w svs slot seq ack delta n`: a move op, its `n` cmds next.
-//! - `cmd slot st b wb w fl a mv`: one usercmd as decoded (`a` the three
-//!   angle shorts, `mv` forward, right, up).
-//! - `ccmd w svs slot seq ok text`: a new client command; `ok=0` when the
-//!   flood window kept it from the game.
-//! - `ran slot st ev`: the events a cmd's pmove raised, `event:parm`.
-//! - `snap svs slot msg time ct pm_type health weapon hint hud es ev`: a
-//!   snapshot sent; `hint` is `serverCursorHint,Val,String`, `hud` the
-//!   archived and current hudelem counts, `es` the eventSequence, `ev` the
-//!   four event slots as `event:parm`.
-//!
-//! Like the tick trace the sink is per thread: the server installs it on
-//! the thread that runs the loop, a test on its own.
+//! `--client-log <path>` (CoD1 only): what each human client sent and was sent,
+//! one line per event, flushed as written. The line format is in
+//! docs/dev/retail.md, "Retail client captures"; `tools/capture/retail-client/`
+//! reads it. The sink is per thread: the server installs it on the thread that
+//! runs the loop, a test on its own.
 
 use std::cell::RefCell;
 use std::fmt::Write as _;

@@ -157,15 +157,22 @@ argument in the instruction stream: `t` is the wire form of `openMenu`
 `GScr_GetScriptMenuIndex(name)`'s return, so the name never reaches the wire
 through `t`.
 
+VERIFIED (the instructions): both raise `entity %i is not a player`
+(`0x73140`) for an entity without a client (`setClientCvar` `0x44703`,
+`openMenu` `0x45413`). `setClientCvar` sends a value of `Scr_GetType` 2
+(`0x44750`) through `Scr_ConstructMessageString` (`0x44765`), any other
+through `Scr_GetString`. `openMenu` returns 1 once it sent the command
+(`0x45496`) and 0 for a client whose `+0x20ec` is not 2 (`0x45457`).
+
 INFERRED (a branch and its position; no capture holds a quote):
 `setClientCvar` rewrites a `"` in the value as `'` before formatting it
 (`0x447b2`), so the value cannot close its own quoted argument.
 
 VERIFIED: `GScr_GetScriptMenuIndex` (`0x5c73c`) reads its candidates from
 configstrings `0x49c + i` (1180), and the not-found path formats the script
-error `Menu '%s' was not precached` (`0x771f2`). INFERRED, from the loop's
-compare-and-branch: `i` runs `0..=31` and the index returned is the first
-slot whose text matches.
+error `Menu '%s' was not precached` (`0x771f2`, formatted at `0x5c78b`).
+INFERRED, from the loop's compare-and-branch: `i` runs `0..=31` and the index
+returned is the first slot whose text matches.
 
 The client answers with `mr <serverId> <menu index> <response>`, quoting the
 index `t` named. Answering `t 0` with `allies` and the following `t 1` with

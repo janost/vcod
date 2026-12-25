@@ -326,8 +326,6 @@ mod tests {
         named
     }
 
-    /// Each game's cvars are read by its server or in [`NO_EFFECT`], never
-    /// both.
     #[test]
     fn a_cvar_is_read_or_says_that_it_does_nothing() {
         let named = named_in_source();

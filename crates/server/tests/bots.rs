@@ -1,8 +1,6 @@
-//! The `--bots` debug feature end to end: two synthetic clients join through
-//! the stock menus, wander, and, with shoot on, wound each other.
-//!
-//! Needs `COD_DIR`; without the paks it returns early. `BOTS_SEED=<n>`
-//! replaces the server's fixed seed, for sweeping a scenario over many games.
+//! `--bots` end to end: synthetic clients join through the stock menus, roam,
+//! fight and play the gametypes. `BOTS_SEED=<n>` replaces the server's fixed
+//! seed.
 
 use crate::common;
 use std::rc::Rc;
@@ -49,10 +47,8 @@ fn run(sv: &mut vcod_server::Server, now: &mut Instant, ticks: usize) {
     }
 }
 
-/// Two floors 100 units apart along +x near `at` with a clear eye line
-/// between them, for a fight whose first taps land. Where a bot stands
-/// after the warm-up depends on its roam, and a wall, a pillar or a brush
-/// at the second spot leaves the pair blind and the fight silent.
+/// Two floors 100 units apart along +x near `at` with a clear eye line between
+/// them. Where a bot stands after the warm-up depends on its roam.
 fn fight_spot(sv: &vcod_server::Server, at: [f32; 3]) -> ([f32; 3], [f32; 3]) {
     (0..49)
         .find_map(|i| {
@@ -102,8 +98,6 @@ fn two_bots_join_through_the_stock_menus_and_wander() {
     assert!(moved >= 1, "no bot wandered in 5 s");
 }
 
-/// A bot killed in the fight comes back on its own use press and keeps
-/// playing; it never sits out the round as a corpse.
 #[test]
 fn a_dead_bot_respawns_and_keeps_playing() {
     let Some((mut sv, mut now)) = server_with(2, true) else {
@@ -116,9 +110,7 @@ fn a_dead_bot_respawns_and_keeps_playing() {
     let spot = fight_spot(&sv, sv.bot_body(slots[0]).unwrap().origin);
     face_off(&mut sv, pair, spot);
 
-    // Fight until someone dies, then give the use press 10 s to work. The
-    // two wander apart, so pull them eye to eye again whenever both are
-    // alive; only the death itself ends the loop.
+    // The two wander apart: pull them eye to eye again whenever both live.
     let mut died = None;
     for tick in 0..1200 {
         run(&mut sv, &mut now, 1);
@@ -183,12 +175,8 @@ fn a_bot_with_shoot_off_never_presses_the_trigger() {
     assert_eq!((ha, hb), (ha2, hb2), "an unarmed bot drew blood");
 }
 
-/// A restart reruns `ClientConnect` for every bot in one frame, and `dm`'s
-/// spawn picker (`_spawnlogic::getSpawnpoint_DM`) compares every other
-/// player's `sessionstate` against strings before the first spawn lands.
-/// Retail reads "spectator" on a client that nothing has written yet;
-/// ours read undefined, the compare aborted every bot's spawn thread, and
-/// the bots sat out the rest of the level as spectators.
+/// A dm restart runs `ClientConnect` for every bot in one frame, and `getSpawnpoint_DM` compares
+/// every other player's `sessionstate` before the first spawn: an undefined one aborts the spawn.
 #[test]
 fn bots_spawn_again_after_a_dm_map_restart() {
     let Some((mut sv, mut now)) = server_on(3, false, "dm") else {
@@ -214,9 +202,8 @@ fn bots_spawn_again_after_a_dm_map_restart() {
     }
 }
 
-/// Roaming follows the navigation graph to destinations at least 1000 units
-/// off, so in 20 s each bot gets far from where it spawned; a random
-/// heading that turns at every wall mostly does not.
+/// At least 1000 units off; a random heading that turns at every wall mostly
+/// stays near.
 #[test]
 fn bots_roam_far_along_the_graph() {
     let Some((mut sv, mut now)) = server_with(2, false) else {
@@ -246,8 +233,8 @@ fn bots_roam_far_along_the_graph() {
     }
 }
 
-/// Gunfire carries through walls: a third bot with no line to a fight
-/// 900-1300 units off, and a route to it on the graph, walks toward it.
+/// A third bot with no line to a fight 900 to 1300 units off, and a route to
+/// it.
 #[test]
 fn a_bot_walks_toward_gunfire_it_cannot_see() {
     let Some((mut sv, mut now)) = server_with(3, true) else {
@@ -259,9 +246,8 @@ fn a_bot_walks_toward_gunfire_it_cannot_see() {
     let (fighters, listener) = ([slots[0], slots[1]], slots[2]);
     let fight = fight_spot(&sv, sv.bot_body(fighters[0]).unwrap().origin);
     let a = fight.0;
-    // A floor in a ring round the fight with the eye line to it blocked and
-    // a route to it short enough to walk most of in 20 s. A spot with no
-    // route (a roof, a closed yard) tests the graph, not the hearing.
+    // A spot without a route (a roof, a closed yard) would test the graph, not
+    // the hearing.
     let spot = (0..48)
         .filter_map(|i| {
             let r = 900.0 + 200.0 * (i / 16) as f32;
@@ -301,10 +287,8 @@ fn a_bot_walks_toward_gunfire_it_cannot_see() {
     );
 }
 
-/// mp_hurtgen's crease at (436.8, 2824.3, -97.2): terrain on two sides and
-/// a clip brush hold a body off the ground at rest under any key, on
-/// retail as on ours. Master c7ca821a's seed
-/// 43 held a bot there 3 730 bot-ticks; now it types `kill`.
+/// Terrain and a clip brush hold a body off the ground under any key here, as
+/// on retail (cod11-player-clip.md): the bot types `kill`.
 #[test]
 #[ignore = "builds mp_hurtgen's graph and runs a bot for 25 s of game time; run with --ignored"]
 fn a_bot_held_in_mp_hurtgens_crease_kills_itself() {
@@ -343,10 +327,8 @@ fn a_bot_held_in_mp_hurtgens_crease_kills_itself() {
     );
 }
 
-/// mp_rocket's crease at (9499.24, 1955.04, 280.29), where a `re`
-/// carrier held 387 ticks: a body at rest there stays in the air, on
-/// retail as on ours, and no key frees it in 50 ms cmds. A bot held there sends its ticks split and
-/// runs out before [`Bot::wedged`]'s kill.
+/// No key frees a body here in 50 ms cmds, as on retail: a held bot sends its
+/// ticks split and runs out before [`Bot::wedged`]'s kill.
 #[test]
 #[ignore = "builds mp_rocket's graph and runs a bot for 10 s of game time; run with --ignored"]
 fn a_bot_held_in_mp_rockets_crease_runs_out() {
@@ -383,10 +365,8 @@ fn a_bot_held_in_mp_rockets_crease_runs_out() {
     }
 }
 
-/// mp_ship's boat at (5250, -500, 27): a dish off the graph, walled off
-/// from the deck at 56 beside it, whose way out is a drop over its rim to
-/// the floor at -64. Master cb5f98d0's seed 297 held a bot in it for 143
-/// bot-ticks, planning from the deck nodes beyond the wall.
+/// A dish off the graph, walled off from the deck beside it: the way out is a
+/// drop over the rim.
 #[test]
 #[ignore = "builds mp_ship's graph and runs a bot for 30 s of game time; run with --ignored"]
 fn a_bot_in_mp_ships_boat_drops_out_over_its_rim() {
@@ -419,10 +399,8 @@ fn a_bot_in_mp_ships_boat_drops_out_over_its_rim() {
     }
 }
 
-/// mp_ship's ladder at (3354, -380), rungs on its east face from the floor
-/// at 56 to the deck at 352. One bot climbs it while the other stands at
-/// its head to back down: master 7de7be23 pinned them head-on (seed 313), the climber hung under the lip and the
-/// other stood where it steps off. The one at the head now waits aside.
+/// One bot climbs while the other stands at the head to back down: the one at
+/// the head waits aside.
 #[test]
 #[ignore = "builds mp_ship's graph and runs two bots for 20 s of game time; run with --ignored"]
 fn bots_meeting_head_on_at_a_ladder_take_turns() {
@@ -465,7 +443,7 @@ fn bots_meeting_head_on_at_a_ladder_take_turns() {
         "never climbed: {:?}",
         sv.bot_body(up).map(|b| b.origin)
     );
-    // Where seed 313's bot stood: where the climber steps off.
+    // Where the climber steps off.
     sv.place_client(down, [3346.4, -387.9, 352.2], 0.0);
     sv.test_bot(down).force_goal(Some(floor));
     let (mut topped, mut landed) = (None, None);
@@ -487,15 +465,8 @@ fn bots_meeting_head_on_at_a_ladder_take_turns() {
     );
 }
 
-/// mp_ship's crow's nest ladder (rungs on the face at x 4975, y 59 to 69,
-/// from the deck at 692 to the head (4963.9, 64, 1219.1) on the plate in
-/// the hatch). A bot backing down the rungs onto a climber within 140
-/// under climbs back to the head (`nav::Follower::head_on_yield`). That
-/// climb can bob under the plate and fall back; the climber holds still
-/// under it (`nav::Follower::under_hold`), but not under the bot waiting
-/// aside on the head's floor. From each start a unit apart across the
-/// rungs the bot gets back onto the head, the climber gets up after it,
-/// and neither dies.
+/// A bot backing down onto a climber climbs back up (`Follower::head_on_yield`), and the
+/// climber holds still under it (`Follower::under_hold`). Neither dies.
 #[test]
 #[ignore = "builds mp_ship's graph and runs two bots on its crow's nest ladder from 18 starts; run with --ignored"]
 fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
@@ -563,13 +534,7 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
     }
 }
 
-/// mp_ship's hold ladder, rungs on the face at y -78 from the floor at 56
-/// to 615, its head (4332, -87, 615) on the lip across the face. On the
-/// rungs past the head's height, master ce5fdb33 backed off the face, and
-/// the climb fell short of the lip, dropped back onto the rungs and lost
-/// about 100 ticks to an unstick spell on five of these nine starts (seeds
-/// 189, 309, 503 and 631 of the stall sweep stalled there). Now
-/// it climbs on over the top.
+/// The climb goes on past the rungs onto the lip, which lies across the face.
 #[test]
 #[ignore = "builds mp_ship's graph and runs a bot up a ladder from 5 starts; run with --ignored"]
 fn a_bot_climbs_over_mp_ships_hold_ladder_top() {
@@ -612,12 +577,8 @@ fn a_bot_climbs_over_mp_ships_hold_ladder_top() {
     }
 }
 
-/// mp_ship's mast ladder (rungs on the face at y -86.5 from the platform at
-/// 896 to the spar at 1145): the head (3675, -95.1, 1147.1) stands on the
-/// spar beside the rungs' top, and the creep back down from a running start
-/// leaves their reach before it has dropped the 8 they hold from. Before,
-/// the graph had no way down there; the creep from rest gets onto the rungs,
-/// and a bot sent from the head to the platform climbs down.
+/// A running start leaves the rungs' reach before the creep has dropped the 8
+/// they hold from; from rest it gets onto them.
 #[test]
 #[ignore = "builds mp_ship's graph and runs a bot down a ladder; run with --ignored"]
 fn a_bot_climbs_down_mp_ships_mast_from_the_spar() {
@@ -653,13 +614,8 @@ fn a_bot_climbs_down_mp_ships_mast_from_the_spar() {
     );
 }
 
-/// mp_depot's roof at 508 by the ladder at x -2750, and the ledges at 326
-/// south and north of the ladder's foot. Bots sent from across the roof onto either ledge, seed 183's
-/// way among them (west along y -1246 with the south ledge below), get
-/// down without falling past the ledge to the yard at -24 and stand on it.
-/// Off that turn a bot once left the lip of the drop onto the south ledge
-/// at 81 units/s to the proving walk's 14 and fell; the drop is now a risky
-/// edge and the bots back down the ladder.
+/// The drop onto the south ledge is a risky edge: the bots back down the ladder
+/// and do not run off the ledge.
 #[test]
 #[ignore = "builds mp_depot's graph and runs a bot 28 times down off its roof; run with --ignored"]
 fn a_bot_gets_down_off_mp_depots_roof_onto_the_ledges() {
@@ -725,11 +681,8 @@ fn a_bot_gets_down_off_mp_depots_roof_onto_the_ledges() {
     );
 }
 
-/// mp_ship's deep drops onto narrow floors: off the decks at 664, 535 and
-/// 520, down 105 to 184, onto ledges a run at 190 units/s flies past. Bots
-/// that ran off them landed on the floor beyond or slid over its far edge,
-/// and died in the hold and on the decks under it. From every start a bot
-/// comes down first within 32 of the node it drops to, on its floor.
+/// A run at 190 units/s flies past these ledges: a bot must come down within 32
+/// of the node it drops to.
 #[test]
 #[ignore = "builds mp_ship's graph and runs a bot down four drops from 5 starts each; run with --ignored"]
 fn a_bot_comes_down_on_the_floor_a_deep_drop_leads_to() {
@@ -787,11 +740,8 @@ fn a_bot_comes_down_on_the_floor_a_deep_drop_leads_to() {
     );
 }
 
-/// Bots on mp_ship at a run by a lip their way stops or turns at, each at
-/// the place and the pace one had there in a match four ticks before its
-/// own momentum took it over: the hold's gangway at 342, the deck's step at
-/// 503 and the mast platform at 1030. No body falls more than 250 at once
-/// from there, the least that hurts.
+/// Each at the place and pace of a match, by a lip its way stops or turns at.
+/// No body falls more than 250 at once, the least that hurts.
 #[test]
 #[ignore = "builds mp_ship's graph and runs a bot at three lips; run with --ignored"]
 fn a_bot_at_a_run_does_not_coast_over_a_lip() {
@@ -860,11 +810,8 @@ fn a_bot_at_a_run_does_not_coast_over_a_lip() {
     assert!(failed.is_empty(), "(from, bound for, fell): {failed:?}");
 }
 
-/// mp_cassino's roof dent at (4948, -1413, 280), off the graph between
-/// roof nodes at 303 and walled 23 units high on every side: only a jump
-/// gets out. Seed 17 on master 973e0e94 dropped a bot into it off the walk
-/// from (4938, -1393, 303) to (4991, -1440, 303) and held it there 12 s,
-/// pressing at the node at 280 beyond the wall.
+/// Off the graph between roof nodes and walled 23 units high on every side:
+/// only a jump gets out.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs a bot for 30 s of game time; run with --ignored"]
 fn a_uo_bot_in_mp_cassinos_roof_dent_jumps_out() {
@@ -907,13 +854,8 @@ fn a_uo_bot_in_mp_cassinos_roof_dent_jumps_out() {
     }
 }
 
-/// United Offensive's walled-in spawns: mp_cassino's allied upper floor at
-/// (180, 1150, 208), whose way down is a window sill 240 over the street,
-/// and mp_streets' allied rooms at (-260, -6900, 8), left by a window
-/// whose sill a standing body fits on only off every lattice line, and
-/// the three rooms left only by a crouched jump through a window
-/// (mp_cassino's axis room, mp_streets' at z 101 and -24). A bot placed in
-/// each leaves within 30 s of game time. Needs `COD_DIR` at a UO install.
+/// Rooms left only by a drop from a window or a crouched jump through one,
+/// within 30 s of game time.
 #[test]
 #[ignore = "builds mp_cassino's and mp_streets' UO graphs and runs a bot in five rooms, ~5 s; run with --ignored"]
 fn uo_bots_leave_their_walled_in_spawns() {
@@ -988,12 +930,8 @@ fn uo_bots_leave_their_walled_in_spawns() {
     }
 }
 
-/// Two bots, one a side, play UO base assault on mp_foy with nobody
-/// shooting: each, a lone attacker, fetches rocket launchers, breaches the
-/// other side's bases from a stand with a shot at them, plants and sees
-/// the charge off, until one side has no base left. Bases take three direct rockets here (`scr_bas_basehealth 3000`);
-/// the stock 24500 is 25, and the round runs half an hour. Needs `COD_DIR`
-/// at a UO install.
+/// Two bots, one a side, nobody shooting, until one side has no base left.
+/// `scr_bas_basehealth 3000` is three rockets a base; the stock 24500 takes 25.
 #[test]
 #[ignore = "builds mp_foy's UO graph and its rebuilds, runs 2 bots for up to 29 min of game time, ~2 min; run with --ignored"]
 fn uo_bots_breach_bases_until_a_bas_round_ends() {
@@ -1002,10 +940,8 @@ fn uo_bots_breach_bases_until_a_bas_round_ends() {
     }
 }
 
-/// Four bots, two a side, shooting: an attacker and a defender each. The
-/// planter holds its charge's room against the defuse and clears the blast
-/// before it goes, and no bot fires a rocket at an enemy close enough to
-/// take it too. Needs `COD_DIR` at a UO install.
+/// The planter holds its charge's room against the defuse and clears the blast;
+/// no bot fires a rocket at an enemy close enough to take it too.
 #[test]
 #[ignore = "builds mp_foy's UO graph and its rebuilds, runs 4 bots for up to 29 min of game time; run with --ignored"]
 fn four_shooting_uo_bots_end_a_bas_round() {
@@ -1031,10 +967,8 @@ fn own_rocket_kills(sv: &vcod_server::Server) {
     }
 }
 
-/// Four bots, two a side, nobody shooting: a defender that cannot shoot
-/// attacks too, on another base than its partner's, and defuses only a
-/// charge it passes near, so a charge goes off while its base's side is
-/// away. Needs `COD_DIR` at a UO install.
+/// A defender that cannot shoot attacks another base than its partner's and
+/// defuses only a charge it passes near.
 #[test]
 #[ignore = "builds mp_foy's UO graph and its rebuilds, runs 4 bots for up to 29 min of game time; run with --ignored"]
 fn four_uo_bots_end_a_bas_round_without_shooting() {
@@ -1190,10 +1124,8 @@ fn bas_round(map: &str, bots: usize, shoot: bool) -> Option<vcod_server::Server>
         count(&sv, "bas_destroyed") >= 3,
         "the round ended on its clock"
     );
-    // Stock `BaseAssault_bomb_think` decrements a `count` it never sets
-    // when a charge's trigger fires outside a round, and at `developer 0`
-    // runs on to compare it: a bot looking at a live charge in the
-    // end-of-round delay.
+    // Stock `BaseAssault_bomb_think` decrements a `count` it never sets when a
+    // charge's trigger fires outside a round: a bot looked at a live charge.
     let aborts: Vec<String> = sv
         .script_aborts()
         .into_iter()
@@ -1209,11 +1141,8 @@ fn bas_round(map: &str, bots: usize, shoot: bool) -> Option<vcod_server::Server>
     Some(sv)
 }
 
-/// The same seeded bas match twice in one process, the second beside a
-/// match without shooting on the map and a busy thread, all three on one
-/// nav cache: both play out alike. The cache once keyed a rebuild on the
-/// brush links alone, so a gate got the graph whichever test beside it
-/// reached those links first had built round its own vehicles. Needs `COD_DIR` at a UO install.
+/// The second match runs beside another match and a busy thread, all on one nav
+/// cache.
 #[test]
 #[ignore = "builds mp_foy's UO graph and its rebuilds, runs three 4-bot matches of 4 min of game time, ~2 min; run with --ignored"]
 fn a_seeded_bas_match_replays_beside_another() {
@@ -1299,11 +1228,7 @@ const BAS_FINGERPRINT_TICKS: usize = 4 * 60 * 20;
 const BAS_ROUND_TICKS: usize = 29 * 60 * 20;
 const BAS_BREACH_TICKS: usize = 5 * 60 * 20;
 
-/// mp_foy's hollow at (4620, -2225, -14): its rims stand 38 to 58 over its
-/// floor, and the graph drops into it with no way out, so a roam from in
-/// it picks only its own nodes. Master 447d904f's UO tdm seed 51 held a bot
-/// there 751 bot-ticks, jumping at the lip of a marginal edge out that the
-/// graph no longer proves; now a bot in it types `kill`.
+/// The graph drops in here and has no way out: the bot types `kill`.
 #[test]
 #[ignore = "builds mp_foy's UO graph and runs a bot for 20 s of game time; run with --ignored"]
 fn a_bot_in_mp_foys_hollow_kills_itself() {
@@ -1399,8 +1324,7 @@ fn a_fighting_bot_yells_a_stock_quick_message() {
     );
 }
 
-/// As [`a_fighting_bot_yells_a_stock_quick_message`] on 1.5's `main/`;
-/// needs `COD_DIR` at a 1.5 install (a UO one's `main/` is 1.5).
+/// 1.5's `main/`, which a UO install holds too.
 #[test]
 fn a_fighting_15_bot_yells_a_stock_quick_message() {
     a_fighting_bot_yells_on(
@@ -1410,8 +1334,6 @@ fn a_fighting_15_bot_yells_a_stock_quick_message() {
     );
 }
 
-/// As [`a_fighting_bot_yells_a_stock_quick_message`] on United Offensive;
-/// needs `COD_DIR` at a UO install.
 #[test]
 fn a_fighting_uo_bot_yells_a_stock_quick_message() {
     a_fighting_bot_yells_on(
@@ -1421,12 +1343,8 @@ fn a_fighting_uo_bot_yells_a_stock_quick_message() {
     );
 }
 
-/// mp_rhinevalley's suspended panzerschreck at (1938, -2254, 2054)
-/// (`spawnflags 9`) is tapped from either side of its corridor and from
-/// the stairs below, by a lone `bas` bot holding its rifle and an empty
-/// bazooka, so the pickup has to swap. At the last start a corner stands
-/// between its eye and the launcher: three taps there took nothing, and the
-/// bot went for another one. Needs `COD_DIR` at a UO install.
+/// Tapped from either side and from the stairs below, by a bot whose rifle and empty
+/// bazooka force a swap. At the last start a corner hides the launcher from the eye.
 #[test]
 #[ignore = "builds mp_rhinevalley's UO graph and runs a bot from four starts, ~55 s; run with --ignored"]
 fn a_bas_bot_taps_mp_rhinevalleys_corridor_launcher() {
@@ -1521,8 +1439,7 @@ fn stock_seconds(fs: &vcod_common::pk3::Pk3Fs, lhs: &str) -> i32 {
     n.parse::<i32>().expect("whole seconds") * 1000
 }
 
-/// The bots' S&D fuse is `bomb_countdown`'s `countdowntime` in the
-/// install's stock `sd.gsc`, 1.1's, 1.5's and UO's alike.
+/// `bomb_countdown`'s `countdowntime`.
 #[test]
 #[ignore = "loads an sd level per install, ~1 s; run with --ignored"]
 fn the_fuse_matches_the_stock_script() {
@@ -1536,8 +1453,7 @@ fn the_fuse_matches_the_stock_script() {
     }
 }
 
-/// The bots' S&D defuse hold is `level.defusetime` in the install's stock
-/// `sd.gsc`.
+/// `level.defusetime`.
 #[test]
 #[ignore = "loads an sd level per install, ~1 s; run with --ignored"]
 fn the_defuse_time_matches_the_stock_script() {
@@ -1564,11 +1480,9 @@ fn the_bomb_times_are_none_off_sd() {
     }
 }
 
-/// A player on mp_carentan's `tdm` allies with `vc_bot_follow 1` and four
-/// allied bots behind him on a clear street 1200 units long from a spawn,
-/// sampled every 8 units with no step over 16, so neither a fence between
-/// samples nor a curb can hide. The player stands 464 units down it facing
-/// along it, the bots between him and the spawn.
+/// A player on mp_carentan's `tdm` allies with `vc_bot_follow 1`, 464 units
+/// down a clear street 1200 long, four allied bots behind him. Sampled every 8
+/// units with no step over 16, so no fence or curb hides between samples.
 struct FollowStreet {
     sv: vcod_server::Server,
     cl: vcod_common::net::NetClient<common::ClientEnd>,
@@ -1729,10 +1643,8 @@ impl FollowStreet {
     }
 }
 
-/// `vc_bot_follow 1` on mp_carentan's `tdm` ([`FollowStreet`]): the player
-/// sends "Follow me". Within 100 ticks a bot answers "Yes sir", and once
-/// the player has walked 600 units down the street two bots stand 150 to
-/// 350 units behind him.
+/// A bot answers within 100 ticks; 600 units on, two bots stand 150 to 350
+/// units behind the player.
 #[test]
 #[ignore = "builds mp_carentan's graph and runs a player with four bots for about 30 s of game time; run with --ignored"]
 fn a_follow_me_draws_escorts_on_carentan() {
@@ -1759,11 +1671,7 @@ fn a_follow_me_draws_escorts_on_carentan() {
     assert!(most >= 2, "{most} bots stood 150 to 350 behind the player");
 }
 
-/// [`FollowStreet`]'s player sends "Follow me", walks 200 units and
-/// stands. Once his escorts have come to their points they stay there
-/// while he looks back over his shoulder and forward again, four times.
-/// With the point read off his view while he stood, they walked up past
-/// him each time he looked back, and back each time he looked forward.
+/// The escorts' points do not follow the leader's view while he stands.
 #[test]
 #[ignore = "builds mp_carentan's graph and runs a player with four bots for about 20 s of game time; run with --ignored"]
 fn escorts_hold_while_their_leader_looks_about() {
@@ -1799,10 +1707,8 @@ fn escorts_hold_while_their_leader_looks_about() {
     }
 }
 
-/// [`FollowStreet`]'s player sends "Follow me" and walks 300 units. An
-/// axis bot that does not shoot comes onto the street behind his
-/// escorts, who watch his back. They kill it, and then fall in behind
-/// him again: the fight ends no escort.
+/// An axis bot comes onto the street behind the escorts; they kill it and fall
+/// in again.
 #[test]
 #[ignore = "builds mp_carentan's graph and runs a player with five bots for about 30 s of game time; run with --ignored"]
 fn escorts_fall_in_again_after_a_fight() {
@@ -1854,21 +1760,8 @@ fn escorts_fall_in_again_after_a_fight() {
     assert_eq!(back.len(), 2, "escorts back behind the player: {back:?}");
 }
 
-/// 1.1 mp_carentan `sd` with the bomb planted on bombzone A's stand as the
-/// stock script plants it, and `Bot::retake` on four axis defenders from
-/// their starts on, two of them 900 to 1400 path units out behind each of
-/// two ways into the bomb's guard ring 60 degrees or more apart, past the
-/// retake's 800-unit gather search. The starts are the widest pair the
-/// retake would split two and two with a gather node on each
-/// (`test_retake_plan`), the walks to the gathers within 450 units of each
-/// other, the defuser on way 1 and its gather no farther from the bomb than
-/// way 2's: of up to four pairs of starts behind each way, nearest the way
-/// first, the first such. Every plan tried takes way 1 nearest by the
-/// four's mean straight distance and way 2 the nearest 60 degrees or more
-/// from it. A defender holds each gather; the side goes once all four stand
-/// at their gathers or 3 s after the first arrival; the defuser fixed at
-/// the plant reaches the bomb after another defender came within 300 units
-/// of it.
+/// Four defenders gather behind two ways into the bomb's guard ring 60 degrees or more
+/// apart, go in together, and the defuser is not the first to reach the bomb.
 #[test]
 #[ignore = "builds mp_carentan's graph and runs four bots for up to 60 s of game time; run with --ignored"]
 fn a_retake_goes_in_by_two_ways_on_carentan() {

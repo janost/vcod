@@ -1,14 +1,8 @@
-//! `trigger_damage` under script blasts, against retail UO 1.51b
-//! (`client-probes/probe_dmgtrig.gsc` on mp_uo_stanjel, `COD_VERSION=uo
-//! tools/run_probe.sh`, 2026-10-18; docs/research/cod11-combat.md 14.8).
-//! Every blast activates its bush, but a `"trigger"` a script thread
-//! queues is dropped with `G_RunFrame`'s queue, so none is ever notified:
-//! the activations show in the wait they arm (the second and third blasts
-//! take damage and fire nothing) and in `health`, back at 32000 after
-//! each. A breakpoint on retail's `G_Trigger` counted one call per
-//! activation the gate expects.
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! `trigger_damage` under script blasts and shots, against retail runs of the
+//! `client-probes/probe_dmg*` and `probe_belltower*` probes (cod11-combat.md
+//! 14.8). A `"trigger"` that a script thread queues is dropped with
+//! `G_RunFrame`'s queue, so a blast's activation shows only in the wait it arms
+//! and in `health`, back at 32000.
 
 use crate::common;
 
@@ -98,15 +92,9 @@ fn script_blasts_on_trigger_damage_match_retail_uo() {
     assert_eq!(ours, RETAIL);
 }
 
-/// `client-probes/probe_dmgshot.gsc` on retail UO 1.51b, mp_uo_stanjel,
-/// 2026-10-18: one axis `--probe-uo-weapon direct` client with
-/// `--probe-weapon kar98k_mp`, held 160 off the first bush and aimed at it.
-/// A round and a swing notify `"damage"` with two arguments (no mod) and
-/// queue a `"trigger"`, whose waiter runs first; a miss does nothing; the
-/// grenade's blast takes `G_Damage`'s six-argument arm and reaches a second
-/// bush. Two retail runs read the round and swing lines identically and
-/// the grenade's 100/16 and 98/18: where a throw lands rides the client's
-/// cmd timing, so [`landing_free`] drops those two numbers and the landing.
+/// `client-probes/probe_dmgshot` on UO mp_uo_stanjel, one axis `--probe-uo-weapon direct`
+/// client with `--probe-weapon kar98k_mp`. Where the grenade lands rides the client's cmd
+/// timing: [`landing_free`] drops its two numbers and the landing.
 const RETAIL_SHOT: &[&str] = &[
     "PROBE phase shot",
     "PROBE trigger 86 player -",
@@ -150,10 +138,9 @@ fn direct_buttons(tokens: &[String]) -> Option<u8> {
     t.next()?.parse().ok()
 }
 
-/// Runs `client-probes/<probe>.gsc` on ours on UO's `map` with one axis
-/// `--probe-uo-weapon direct` client holding `kar98k_mp`, until the probe
-/// logs `PROBE done`, and returns its `PROBE` lines. `None` without a UO
-/// install.
+/// The `PROBE` lines of `client-probes/<probe>.gsc` on ours, one axis
+/// `--probe-uo-weapon direct` client holding `kar98k_mp`, up to `PROBE done`.
+/// `None` without a UO install.
 fn direct_run(map: &str, probe: &str) -> Option<Vec<String>> {
     direct_run_seeded(map, probe, None)
 }
@@ -172,7 +159,6 @@ fn direct_run_seeded(map: &str, probe: &str, seed: Option<u64>) -> Option<Vec<St
     ))
 }
 
-/// [`direct_run`] on `fs` under `proto` with `cvars` set.
 fn direct_run_on(
     fs: vcod_common::pk3::Pk3Fs,
     proto: &'static vcod_common::net::protocol::Cod1Wire,
@@ -271,18 +257,9 @@ fn a_players_rounds_swing_and_grenade_on_trigger_damage_match_retail_uo() {
     assert_eq!(free(&ours), free(RETAIL_SHOT));
 }
 
-/// `client-probes/probe_dmgtouch.gsc` on retail UO 1.51b, mp_uo_stanjel,
-/// 2026-10-18, set up as [`RETAIL_SHOT`]. A frag through bush 86 after
-/// `enableGrenadeTouchDamage` queues one `"trigger"` with the grenade and
-/// notifies `"damage"` with the grenade and its `explosionInnerDamage`
-/// (120) on every frame of the flight inside the bush; with the walk
-/// closed it raises nothing. A panzerschreck shell into the ground inside
-/// the bush notifies `"damage"` 1000 with no mod; one 300 units the other
-/// way raises nothing off its contact. A gdb breakpoint on
-/// `G_CheckHitTriggerDamage` read both shells' segments as the contact
-/// point alone (cod11-combat.md 14.8). Of four retail runs, the frames
-/// inside the bush were 4, 5, 4, 4 and the blasts' landings, charges and
-/// victim order differed: [`touch_walks`] keeps the walks' lines.
+/// `client-probes/probe_dmgtouch` on UO mp_uo_stanjel, set up as [`RETAIL_SHOT`]: a frag
+/// and a panzerschreck shell through the bushes (cod11-combat.md 14.8). Runs differ in the
+/// blasts' landings, charges and victim order: [`touch_walks`] keeps the walks' lines.
 const RETAIL_TOUCH: &[&str] = &[
     "PROBE weapon stielhandgranate_mp",
     "PROBE phase touch",
@@ -321,10 +298,9 @@ const RETAIL_TOUCH: &[&str] = &[
     "PROBE done",
 ];
 
-/// The lines the two walks decide: every blast line, landing and missile
-/// origin dropped, a phase's `"trigger"` kept only for a bush that took a
-/// walk's `"damage"` in it (its wait in ms as `_`), and a run of equal
-/// lines (the frames a frag spends inside a bush) as one.
+/// The lines the two walks decide: blast lines, landings and missile origins go, a phase's
+/// `"trigger"` stays only for a bush that took a walk's `"damage"` in it (its wait as `_`),
+/// and equal lines in a row, a frag's frames inside a bush, become one.
 fn touch_walks(v: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let phases = v.split_inclusive(|l| l.starts_with("PROBE phase") || *l == "PROBE done");
@@ -366,17 +342,9 @@ fn grenade_touch_and_shell_walks_on_trigger_damage_match_retail_uo() {
     assert_eq!(touch_walks(&ours), touch_walks(RETAIL_TOUCH));
 }
 
-/// `client-probes/probe_belltower.gsc` on retail UO 1.51b, mp_foy,
-/// 2026-10-18, one axis client as [`RETAIL_SHOT`]'s. mp_foy's belltower
-/// (spawnflags 115) notifies a round's `"damage"` and refuses it; a frag
-/// landing below does nothing; a panzerschreck shell from inside the
-/// belfry into its floor fires it: the shell's splash hurts the shooter,
-/// `belltower_damage()`'s `radiusDamage` hurts him again with the world
-/// as attacker, the probe's `"trigger"` waiter runs after both and its
-/// `"damage"` waiter never does (`_load.gsc`'s exploder thread deleted the
-/// trigger first), and the exploder deletes the tower's `delete` brush and
-/// keeps the effect model. Four runs read alike but for the shell's
-/// splash on the shooter (78 to 84), which rides the spread.
+/// `client-probes/probe_belltower` on UO mp_foy, one axis client as
+/// [`RETAIL_SHOT`]'s (cod11-combat.md 14.8). Only the shell fires the tower.
+/// Its splash on the shooter rides the spread, 78 to 84 over four runs.
 const RETAIL_BELLTOWER: &[&str] = &[
     "PROBE state 1 1 1",
     "PROBE spot (495.00, -2108.00, 475.48)",
@@ -414,14 +382,9 @@ fn mp_foys_belltower_matches_retail_uo() {
     assert_eq!(spread_free(&ours), spread_free(RETAIL_BELLTOWER));
 }
 
-/// `client-probes/probe_dmgspawn.gsc` on retail 1.1d and 1.5b, mp_carentan,
-/// 2026-10-18, no client: both servers logged these lines alike. A
-/// `spawn("trigger_damage", origin)` takes inline model 0, the world's box
-/// moved to its origin, and `CanDamage` probes from that box's centre: a
-/// blast at the origin is cut off from it and raises nothing, one in the sky
-/// or at the centre takes the whole charge, and one past the box's top is
-/// out of range. Moved 1500 down, the centre goes under the ground; deleted,
-/// nothing reaches it (docs/research/cod11-combat.md 14.8).
+/// `client-probes/probe_dmgspawn` on mp_carentan, no client; 1.1d and 1.5b log the same. A
+/// spawned `trigger_damage` takes inline model 0, the world's box moved to its origin, and
+/// `CanDamage` probes from that box's centre (cod11-combat.md 14.8).
 const RETAIL_SPAWNED: &[&str] = &[
     "PROBE spawned trigger_damage 32000 (844.00, 3480.00, -21.25)",
     "PROBE phase 1550 origin",
@@ -449,7 +412,7 @@ const RETAIL_SPAWNED: &[&str] = &[
     "PROBE done",
 ];
 
-/// The same probe on retail UO, 2026-11-14, no client: the same lines but
+/// The same probe on retail UO, no client: the same lines but
 /// for the mod UO's `"damage"` notify carries.
 const RETAIL_SPAWNED_UO: &[&str] = &[
     "PROBE spawned trigger_damage 32000 (844.00, 3480.00, -21.25)",
@@ -501,7 +464,6 @@ fn spawned_run(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
     ours
 }
 
-/// Needs `COD_DIR` at a 1.1 or 1.5 install; a UO one returns early.
 #[test]
 fn a_script_spawned_trigger_damage_matches_retail() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -514,7 +476,6 @@ fn a_script_spawned_trigger_damage_matches_retail() {
     assert_eq!(spawned_run(fs), RETAIL_SPAWNED);
 }
 
-/// Needs `COD_DIR` at a UO install.
 #[test]
 fn a_script_spawned_trigger_damage_matches_retail_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -523,13 +484,9 @@ fn a_script_spawned_trigger_damage_matches_retail_uo() {
     assert_eq!(spawned_run(fs), RETAIL_SPAWNED_UO);
 }
 
-/// `client-probes/probe_dmgspawnshot.gsc` on retail 1.1d, mp_carentan,
-/// 2026-10-18 (two runs), one axis `--probe-uo-weapon direct` client with
-/// `--probe-weapon kar98k_mp` firing into the ground 160 units ahead. A
-/// round's walk sight-traces its segment against the spawned trigger's
-/// world copy: with the copy's ground 20 or 1 unit over the world's the
-/// round ends inside it and fires the trigger, 20 or 1 under or level it
-/// ends in the air or on the face and fires nothing (cod11-combat.md 14.8).
+/// `client-probes/probe_dmgspawnshot` on 1.1d mp_carentan, one axis `--probe-uo-weapon
+/// direct` client with `--probe-weapon kar98k_mp`. A round fires the trigger only when it
+/// ends inside the trigger's world copy (cod11-combat.md 14.8).
 const RETAIL_SPAWNED_SHOT: &[&str] = &[
     "PROBE site (844.00, 3480.00, -23.88) (1004.00, 3480.00, -23.88)",
     "PROBE phase up (0.00, 0.00, 20.00)",
@@ -544,8 +501,7 @@ const RETAIL_SPAWNED_SHOT: &[&str] = &[
     "PROBE done",
 ];
 
-/// 1.5b logged the same lines. Needs `COD_DIR` at a 1.1 or 1.5 install; a
-/// UO one returns early.
+/// 1.5b logs the same lines.
 #[test]
 fn a_round_on_a_script_spawned_trigger_damage_matches_retail() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -560,8 +516,7 @@ fn a_round_on_a_script_spawned_trigger_damage_matches_retail() {
     assert_eq!(ours, RETAIL_SPAWNED_SHOT);
 }
 
-/// Retail UO logged the same lines, 2026-11-14 (cod11-combat.md 14.8).
-/// Needs `COD_DIR` at a UO install.
+/// UO logs the same lines (cod11-combat.md 14.8).
 #[test]
 fn a_round_on_a_script_spawned_trigger_damage_matches_retail_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -573,10 +528,9 @@ fn a_round_on_a_script_spawned_trigger_damage_matches_retail_uo() {
     assert_eq!(ours, RETAIL_SPAWNED_SHOT);
 }
 
-/// The same probe with `probe_fine 1` on retail 1.1d, 2026-11-26: the copy
-/// moved by sixteenths of a unit about the round's end, 0.125 over the
-/// site's terrain. Only a copy whose ground stands over the end fires, as
-/// the terrain arm's bare segment has it (cod11-combat.md 14.8.1).
+/// With `probe_fine 1`: the copy moves by sixteenths about the round's end,
+/// 0.125 over the terrain. Only a copy whose ground stands over the end fires
+/// (cod11-combat.md 14.8.1).
 const RETAIL_SPAWNED_FINE: &[&str] = &[
     "PROBE site (844.00, 3480.00, -23.88) (1004.00, 3480.00, -23.88)",
     "PROBE phase up1_16 (0.00, 0.00, 0.06)",
@@ -591,7 +545,6 @@ const RETAIL_SPAWNED_FINE: &[&str] = &[
     "PROBE done",
 ];
 
-/// Needs `COD_DIR` at a 1.1 or 1.5 install; a UO one returns early.
 #[test]
 fn a_round_on_a_world_copy_a_sixteenth_off_matches_retail() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -616,12 +569,9 @@ fn a_round_on_a_world_copy_a_sixteenth_off_matches_retail() {
     assert_eq!(ours, RETAIL_SPAWNED_FINE);
 }
 
-/// `probe_fine 2` on retail 1.1d and UO, 2026-11-26, both logging these
-/// lines: the round strikes a wall's brush square on, its end 0.125 off the
-/// face, and the copy's wall is moved along the normal. A copy whose face
-/// stands a sixteenth or an eighth nearer than the world's, the end a
-/// sixteenth short of it or on it, fires nothing, where a trace's clip
-/// epsilon would meet it (cod11-combat.md 14.8.1).
+/// `probe_fine 2`, the same on 1.1d and UO: a wall's copy moved along its
+/// normal. A face a sixteenth past the end, or on it, fires nothing, where a
+/// trace's clip epsilon would meet it (cod11-combat.md 14.8.1).
 const RETAIL_SPAWNED_WALL: &[&str] = &[
     "PROBE wall (-1.00, 0.00, 0.00)",
     "PROBE site (1368.00, 2608.00, -23.88) (1831.88, 2608.00, 36.12)",
@@ -644,7 +594,6 @@ fn wall_run(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
     direct_run_on(fs, proto, "mp_carentan", "probe_dmgspawnshot", None, &fine)
 }
 
-/// Needs `COD_DIR` at a 1.1 or 1.5 install; a UO one returns early.
 #[test]
 fn a_round_on_a_world_copys_wall_matches_retail() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -657,7 +606,6 @@ fn a_round_on_a_world_copys_wall_matches_retail() {
     assert_eq!(wall_run(fs), RETAIL_SPAWNED_WALL);
 }
 
-/// Needs `COD_DIR` at a UO install.
 #[test]
 fn a_round_on_a_world_copys_wall_matches_retail_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -666,13 +614,9 @@ fn a_round_on_a_world_copys_wall_matches_retail_uo() {
     assert_eq!(wall_run(fs), RETAIL_SPAWNED_WALL);
 }
 
-/// `probe_fine 3` on retail 1.1d, 1.5b and UO, 2026-12-01, all three logging
-/// these lines: the round strikes mp_carentan's
-/// flat floor patch 355 from above, its end 0.125 over the face, and the
-/// copy's patch is moved up and down by sixteenths. A copy whose face
-/// stands a sixteenth under the end fires, where neither a trace's patch
-/// clip nor a brush's sight arm would: the sight trace's patch arm takes
-/// an end up to 0.125 short of the face (cod11-combat.md 14.8.4).
+/// `probe_fine 3`, the same on 1.1d, 1.5b and UO: a floor patch's copy. The
+/// sight trace's patch arm takes an end up to 0.125 short of the face
+/// (cod11-combat.md 14.8.4).
 const RETAIL_SPAWNED_PATCH: &[&str] = &[
     "PROBE site (-264.00, 776.00, -7.88) (-104.00, 776.00, 0.13)",
     "PROBE phase up1_16 (0.00, 0.00, 0.06)",
@@ -698,7 +642,6 @@ fn patch_run(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
     direct_run_on(fs, proto, "mp_carentan", "probe_dmgspawnshot", None, &fine)
 }
 
-/// Needs `COD_DIR` at a 1.1 or 1.5 install; a UO one returns early.
 #[test]
 fn a_round_on_a_world_copys_patch_matches_retail() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -711,7 +654,6 @@ fn a_round_on_a_world_copys_patch_matches_retail() {
     assert_eq!(patch_run(fs), RETAIL_SPAWNED_PATCH);
 }
 
-/// Needs `COD_DIR` at a UO install.
 #[test]
 fn a_round_on_a_world_copys_patch_matches_retail_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -720,13 +662,8 @@ fn a_round_on_a_world_copys_patch_matches_retail_uo() {
     assert_eq!(patch_run(fs), RETAIL_SPAWNED_PATCH);
 }
 
-/// `client-probes/probe_dmguse.gsc` on retail 1.1d, 1.5b and UO, no client,
-/// mp_carentan with three submodels made `trigger_damage`s by
-/// `fixtures/triggers/mp_carentan-dmguse.ent`. `useBy` activates with
-/// `accumulate + 1` as the damage: after a 100 blast the use clears
-/// `threshold` 101 and puts `health` back, not 102; the count comes off no
-/// `health`; `useBy`'s own `"trigger"` is notified on every use
-/// (cod11-combat.md 14.8.2). Runs on whichever install `COD_DIR` names.
+/// `client-probes/probe_dmguse` (cod11-combat.md 14.8.2) on whichever install
+/// `COD_DIR` names.
 #[test]
 fn use_by_on_trigger_damage_counts_accumulate_plus_one_like_retail() {
     let Some(mut fs) = vcod_common::testing::game_fs() else {
@@ -765,14 +702,8 @@ fn use_by_on_trigger_damage_counts_accumulate_plus_one_like_retail() {
     assert_eq!(ours, retail);
 }
 
-/// `client-probes/probe_dmgshot.gsc` on retail UO 1.51b retaken under
-/// `tools/re/gdb_muzzle.py` (`fixtures/triggers/mp_uo_stanjel-dmgshot-muzzle-uo.txt`).
-/// The script's hold never lands the thrower, so the spawn's landing
-/// velocity grows through every phase and the bob byte moves only on the
-/// frames he touches down: handed retail's `SPAWNED` velocity, ours'
-/// throw reads retail's `bobCycle` 241, origin and velocity, every frag
-/// snapshot sits on retail's base to the bit and every line holds, the
-/// blast's charges and landing included (cod11-combat.md 14.8).
+/// `client-probes/probe_dmgshot` under `tools/re/gdb_muzzle.py`: handed retail's landing velocity
+/// (`SPAWNED`), every line holds, the blast's charges included (cod11-combat.md 14.8).
 #[test]
 fn a_uo_throw_under_the_hold_leaves_from_retails_muzzle() {
     let text = include_str!("fixtures/triggers/mp_uo_stanjel-dmgshot-muzzle-uo.txt");
@@ -821,10 +752,9 @@ fn a_uo_throw_under_the_hold_leaves_from_retails_muzzle() {
     assert_eq!(ours, retail);
 }
 
-/// Ours' log of `client-probes/probe_belltower_tank.gsc` on mp_foy with
-/// `fixtures/triggers/mp_foy-belltower-tank.ent` appended, the client
-/// driven as `vehicle_probe.rs`'s `SIT` drives `--probe-vehicle sit`: on
-/// foot 10 s from the placement, the use tap, then the seat.
+/// Ours' log of `client-probes/probe_belltower_tank` on mp_foy with
+/// `fixtures/triggers/mp_foy-belltower-tank.ent` appended: on foot 10 s from the placement,
+/// the use tap, then the seat, as `vehicle_probe.rs`'s `SIT` does.
 fn belltower_tank_run() -> Option<Vec<String>> {
     use common::{Join, Queues, step};
     use std::cell::RefCell;
@@ -895,13 +825,8 @@ fn belltower_tank_run() -> Option<Vec<String>> {
     )
 }
 
-/// `fixtures/triggers/mp_foy-belltower-tank-uo.txt`, retail UO 1.51b: the
-/// seated driver's `fireTurret` shell strikes the belfry's north wall inside
-/// `*44` and walks the trigger_damages at the contact with damage 700 and
-/// mod 5, which the belltower refuses no more than the panzerschreck's. It
-/// fires (the activator is the driver), `_load.gsc`'s exploder deletes the
-/// trigger before the probe's `"damage"` waiter runs and takes the tower's
-/// `delete` brush (cod11-combat.md 14.8.3).
+/// cod11-combat.md 14.8.3: the shell inside `*44` walks the trigger_damages at the contact,
+/// and the exploder deletes the trigger before the `"damage"` waiter runs.
 #[test]
 fn a_tank_shell_sets_off_mp_foys_belltower_like_retail_uo() {
     let Some(ours) = belltower_tank_run() else {

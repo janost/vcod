@@ -148,7 +148,6 @@ pub struct Vehicle {
     pub sound_blends: [Option<(i32, i32, f32)>; 4],
     /// `rec+0x234`: the hint string's slot (configstring 1365 + n).
     pub hint_string: i32,
-    /// Seat n's occupant by client slot, index 0 unused.
     pub seats: [Option<usize>; MAX_SEATS + 1],
     /// `ent+0x17e` 2: a player drives it, so it steps from
     /// `G_VehicleClientThink` every frame.
@@ -347,14 +346,9 @@ impl Vehicles {
     }
 }
 
-/// `G_DamageClient`'s rider branch (0x4fd4b), ahead of the damage callback,
-/// for a rider in `seat` of `veh`, a vehicle of `kind`: a blast is scaled
-/// by [`occupant_radius_scale`] and truncated, then a tank's driver drops
-/// anything whose inflictor is not his own tank
-/// (`G_IsVehicleOccupantInvulnerable` 0x8b96b). A bullet or a swing names
-/// its attacker as the inflictor; no inflictor (fall damage, the
-/// `radiusDamage` builtin) passes. `None` when the hit is dropped
-/// (docs/research/coduo-vehicles.md 13).
+/// `G_DamageClient`'s rider branch (0x4fd4b; coduo-vehicles.md 13): a blast is scaled, then a
+/// tank's driver takes only what his own tank deals (`G_IsVehicleOccupantInvulnerable` 0x8b96b) or
+/// what has no inflictor. `None` when the hit is dropped.
 pub fn rider_damage(
     kind: i32,
     seat: usize,
@@ -434,11 +428,9 @@ fn weapon_index(host: &GameHost, name: &str) -> usize {
         .unwrap_or(0)
 }
 
-/// `SP_script_vehicle` (0x8dec6) on an entity whose fields are parsed:
-/// `G_SpawnVehicle`'s slot, the entity (`fn_7c935`), the slot's record and
-/// the sound-blend entities (`fn_7cebf`). `spawn_vars` is the BSP block, or
-/// the backup a `spawnDuplicate` restores. The collmap pairs here only
-/// after load ([`pair_collmaps`] runs once for the BSP pass).
+/// `SP_script_vehicle` (0x8dec6) on an entity whose fields are parsed. `spawn_vars` is the BSP
+/// block, or the backup a `spawnDuplicate` restores. The collmap pairs here only after load:
+/// [`pair_collmaps`] runs once for the BSP pass.
 pub fn spawn(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -505,9 +497,8 @@ pub fn spawn(
     for (b, want) in blends.iter_mut().zip(wanted) {
         if want {
             match host.ents.spawn(cx) {
-                // `SP_sound_blend`'s `svFlags |= 8` never reaches the cull:
-                // the snapshot builder tests a blend as its vehicle
-                // (`crate::game::wire::sound_blend_vehicle`).
+                // Its broadcast flag never reaches the cull: the snapshot builder tests a blend as
+                // its vehicle (`crate::game::wire::sound_blend_vehicle`).
                 Ok(e) => *b = Some(e),
                 Err(err) => log::error!("vehicle sound blend: {err:?}"),
             }
@@ -666,19 +657,12 @@ fn vehicle_model(host: &mut GameHost, model: &str) -> physics::VehicleModel {
     }
 }
 
-/// Every linked vehicle's model collision as a locational trace meets it
-/// now: the surfaces carried by the bones the controls pose (the turret's
-/// with the turret), at the vehicle's origin and angles. The engine poses
-/// the DObj just before it clips it (`coduo_lnxded` 0x809a72a, vmMain 15),
-/// and the vehicle's contents 0xa00000 meet both the bullet and the blast
-/// masks (docs/research/coduo-vehicles.md 13). A driven one is owned by its
-/// driver.
+/// Every linked vehicle's collision as a trace meets it, posed by the controls just before the clip
+/// (`coduo_lnxded` 0x809a72a; coduo-vehicles.md 13). A driven one is owned by its driver.
 pub fn placed_models(host: &mut GameHost, cx: &mut Cx) -> Vec<crate::game::combat::PlacedModel> {
     let mut out = Vec::new();
     for id in host.vehicles.in_slot_order() {
-        // The entity clip skips an entity whose `r.contents` meet none of
-        // the trace's mask (`coduo_lnxded` 0x809a72a): a wreck's
-        // `setContents(0)` before its blast (coduo-vehicles.md 15.2).
+        // A wreck's `setContents(0)` before its blast takes it out (coduo-vehicles.md 15.2).
         if host
             .ents
             .get(id)
@@ -713,10 +697,9 @@ pub fn placed_models(host: &mut GameHost, cx: &mut Cx) -> Vec<crate::game::comba
     out
 }
 
-/// Files the vehicle in the area tree with its contents and its box, where
-/// a blast's walk and `verifyPosition` find it: with a collmap a brush
-/// model's link of its bounds (a cube of their radius once turned,
-/// `SV_LinkEntity` `coduo_lnxded` 0x8099dee), else the file's box.
+/// Files the vehicle in the area tree, where a blast's walk and `verifyPosition` find it: with a
+/// collmap its brush model's bounds (a cube of their radius once turned, `coduo_lnxded` 0x8099dee),
+/// else the file's box.
 pub fn link(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     use crate::game::entity::LinkKind;
     let Some(v) = host.vehicles.live.get(&id) else {
@@ -745,11 +728,8 @@ pub fn link(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     host.link_shaped(cx, id, shape);
 }
 
-/// Puts the vehicle's copy of its collmap's brushes where it stands, under
-/// its contents, naming it on their hits: what a player and another
-/// vehicle meet of it. One inline model serves every vehicle of its model
-/// (`VEH_SetupCollmap` 0x7d3e2), each `SetBrushModel`ed onto its own
-/// entity, so each clips where its own vehicle is; the collmap entity
+/// Puts the vehicle's copy of its collmap's brushes where it stands, naming it on their hits. One
+/// inline model serves every vehicle of its model (`VEH_SetupCollmap` 0x7d3e2); the collmap entity
 /// itself never links.
 pub fn pose_collmap(host: &GameHost, id: EntId) {
     let (Some(v), Some(w)) = (host.vehicles.live.get(&id), host.world.as_ref()) else {
@@ -782,10 +762,8 @@ pub fn pair_collmaps(host: &mut GameHost, cx: &mut Cx) {
     }
 }
 
-/// `VEH_SetupCollmap` (0x7d3e2): the first in-use `script_vehicle_collmap`
-/// by entity number whose `targetname` is the vehicle's model name, case
-/// folded. Its `*N` goes onto the vehicle (`s.index`, `SetBrushModel`), and
-/// the vehicle's contents become [`CONTENTS_COLLMAP`].
+/// `VEH_SetupCollmap` (0x7d3e2): the first `script_vehicle_collmap` whose `targetname` is the
+/// vehicle's model name, case folded, gives it its `*N` and [`CONTENTS_COLLMAP`].
 pub fn pair_collmap(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     let model = field_string(host, cx, id, "model");
     let ids: Vec<EntId> = host.ents.iter_inuse().map(|(e, _)| e).collect();
@@ -826,10 +804,8 @@ pub fn free(host: &mut GameHost, id: EntId) {
     }
 }
 
-/// `G_FreeVehicle`'s record half: the pool slot and the sound blends go.
-/// Retail leaves the riders on the freed record and faults in their next
-/// think; vcod puts each out where he sits instead, `isInVehicle` still 1
-/// until his end frame as retail's untouched `eFlags` read
+/// `G_FreeVehicle`'s record half. Retail leaves the riders on the freed record and faults in their
+/// next think; vcod puts each out where he sits, `isInVehicle` still 1 until his end frame
 /// (coduo-vehicles.md 17.4.1).
 fn free_record(host: &mut GameHost, id: EntId) -> Option<Vehicle> {
     let mut v = host.vehicles.live.remove(&id)?;
@@ -851,12 +827,9 @@ fn free_record(host: &mut GameHost, id: EntId) -> Option<Vehicle> {
     Some(v)
 }
 
-/// `freeVehicle` (0x8e72f, section 17): `G_FreeVehicle` (health 0, the
-/// blends freed, think and `speed` cleared, `eFlags` and both trTypes 0),
-/// `eType` 13 and classname `script_vehicle_corpse`, `death` with no
-/// argument, then `Scr_FreeEntityNum`: every handle out goes dead, the
-/// threads whose `self` it was with it, and the entity stays where it
-/// stands with its collmap, under a new handle.
+/// `freeVehicle` (0x8e72f; coduo-vehicles.md 17): `death` with no argument, then
+/// `Scr_FreeEntityNum`: every handle out goes dead, and the entity stays where it stands with its
+/// collmap under a new handle, a `script_vehicle_corpse`.
 pub fn free_to_corpse(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     set_field(host, cx, id, "health", Value::Int(0));
     let Some(mut v) = free_record(host, id) else {
@@ -873,9 +846,8 @@ pub fn free_to_corpse(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     }
     let death = cx.intern_folded("death");
     cx.notify(vcod_gsc::Target::Entity(id), death, Vec::new());
-    // UO's own entity fields (`vehicletype` +0x314, `capturing` +0x318,
-    // `vehicle_owner` +0x31c) are gentity storage there and outlive the
-    // object; vcod keeps them with the script's.
+    // These are gentity storage on retail and outlive the object; vcod keeps them with the
+    // script's.
     let kept: Vec<(vcod_gsc::Atom, Value)> = ["vehicletype", "capturing", "vehicle_owner"]
         .iter()
         .map(|n| {
@@ -994,14 +966,9 @@ pub fn immune(info: &VehicleInfo, mod_: &str) -> bool {
     }
 }
 
-/// `Scr_Vehicle_DamageScale` (0x8ccad): the hit's direction off the hull
-/// picks the front, side or rear scale; splash blends two by the angle and
-/// takes 0.7 of it; bullets also take `dmgScaleBullet`. A grenade's splash
-/// takes its inflictor's weapon's `vehiclescale` when that is positive
-/// (`inflictor_scale`), else 1. `origin` and
-/// `angles` are the record's physics pose (`rec+0xb8`, `rec+0xd0`), the
-/// direction measured on `AnglesToAxis` of the whole angles; `maxs` is
-/// `r.maxs`.
+/// `Scr_Vehicle_DamageScale` (0x8ccad): the front, side or rear scale by the hit's direction off
+/// the physics pose. A grenade's splash takes its weapon's positive `vehiclescale`
+/// (`inflictor_scale`). `maxs` is `r.maxs`.
 pub fn damage_scale(
     info: &VehicleInfo,
     origin: [f32; 3],
@@ -1087,12 +1054,9 @@ pub fn occupant_radius_scale(kind: i32) -> f32 {
     }
 }
 
-/// `G_Damage` (0x4fedb) as `doDamage` reaches it for a vehicle or a
-/// player: a vehicle takes its own branch, a player its damage callback (an
-/// occupant's blast scaled, a tank driver untouchable but by his own tank).
-/// `builtins::uo::do_damage` sends every other entity down the generic arm.
-/// A missing attacker is the world's entity for a vehicle and undefined in
-/// a player's callback.
+/// `G_Damage` (0x4fedb) as `doDamage` reaches it for a vehicle or a player; every other entity goes
+/// down `builtins::uo::do_damage`'s arm. A missing attacker is the world for a vehicle and
+/// undefined in a player's callback.
 pub fn g_damage(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -1197,10 +1161,8 @@ pub fn die_next(host: &mut GameHost, cx: &mut Cx) {
     }
 }
 
-/// `G_Damage`'s vehicle branch: immunity, a blast under 100 dropped, the
-/// direction's scale, then the generic tail: `health` down, `damage` with
-/// six arguments, and at 0 `death` and `Scr_Vehicle_Die`, queued: a builtin
-/// walks it at once ([`die_next`]), the frame's other paths at
+/// `G_Damage`'s vehicle branch: a blast under 100 is dropped. At 0 health `Scr_Vehicle_Die` is
+/// queued: a builtin walks it at once ([`die_next`]), the frame's other paths at
 /// `ScriptRuntime::vehicle_deaths`.
 pub fn vehicle_damage(
     host: &mut GameHost,
@@ -1273,9 +1235,8 @@ pub fn vehicle_damage(
             v.dead = true;
         }
     } else {
-        // `Scr_Vehicle_Pain` (0x8d1ca): the attacker holding a grenade or a
-        // launcher, `MOD_EXPLOSIVE`, or anything over 200 but a collision
-        // jolts the hull.
+        // `Scr_Vehicle_Pain` (0x8d1ca): a grenade or a launcher in the attacker's hand,
+        // `MOD_EXPLOSIVE`, or anything over 200 but a collision jolts the hull.
         let held = inflictor_weapon(host, Some(attacker));
         let heavy = host
             .weapons
@@ -1288,11 +1249,8 @@ pub fn vehicle_damage(
                 v.phys.jolt(&info, d, 1.0, 0.0, 0.0, now);
             }
         }
-        // Then the driver (`otherEntityNum`, a connected client) takes the
-        // damage as feedback alone: `damage_blood` up by it and
-        // `damage_from` the vehicle's origin less the point, unnormalised,
-        // or no direction when the vehicle is its own attacker. The op skips
-        // a slot with no sim.
+        // The driver takes the damage as feedback alone, its direction unnormalised, or none when
+        // the vehicle is its own attacker.
         let driver = host.vehicles.live.get(&id).map_or(-1, |v| v.wire.other);
         if (0..host.clients.len() as i32).contains(&driver) {
             let from = (attacker != id).then(|| std::array::from_fn(|i| origin[i] - point[i]));
@@ -1354,13 +1312,9 @@ pub fn clutter_in_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Vec<EntId>
         .collect()
 }
 
-/// `VEH_FindValidDismountSpot` (0x88dee), the moving vehicles' branch:
-/// a point off the side the vehicle is not driving toward (or the side the
-/// player is on), along the hull's tilted axes, then a 20-unit grid about
-/// it at two heights 32 apart, four passes flipping forward and side. A spot must hold no body, have ground
-/// within 256 below and be in clear line from the vehicle's middle.
-/// `velocity` is the vehicle's, `from` the player's origin, `rider` the
-/// player, whose own body the search passes.
+/// `VEH_FindValidDismountSpot` (0x88dee; coduo-vehicles.md 11.2), the moving vehicles' branch: a
+/// grid off the side the vehicle is not driving toward, or the one the player is on. `velocity` is
+/// the vehicle's, `from` the player's origin, `rider` the body passed.
 pub fn dismount_spot(
     host: &GameHost,
     id: EntId,
@@ -1507,9 +1461,6 @@ mod tests {
         );
     }
 
-    /// Freeing an occupied vehicle puts each rider out where he sits: his
-    /// sim gets a forced exit, no seat clock stays, and `isInVehicle` reads
-    /// the stale bit until his end frame.
     #[test]
     fn freeing_a_vehicle_puts_its_riders_out() {
         let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);
@@ -1531,7 +1482,6 @@ mod tests {
         assert_eq!(host.vehicles.seat_of(3), None);
     }
 
-    /// A corpse keeps the record the free leaves, without its posed mesh.
     #[test]
     fn a_freed_record_drops_its_hull() {
         let mut host = GameHost::new(&crate::game::profile::COD1_UO, vec![String::new(); 2048]);

@@ -1,10 +1,6 @@
-//! The item registry: `bg_itemlist` (`.data` 0x7b9d8), `precacheItem`'s
-//! `BG_FindItem` (`.text` 0x2e214) lookup, and the configstring 8 bitstring
-//! `SaveRegisteredItems` (`.text` 0x4ef08) packs from the registration
-//! bitset. `docs/research/cod11-gsc-object-model.md` has the full item-table
-//! story (the placeholder weapon slots, the runtime fill, both decoded
-//! captures); this module only reproduces `Items::register`,
-//! `Items::bitstring` and the item models `RegisterItem` precaches.
+//! The item registry: `bg_itemlist` (`.data` 0x7b9d8), `BG_FindItem` (0x2e214),
+//! the configstring 8 bitstring `SaveRegisteredItems` (0x4ef08) packs, and the
+//! item models `RegisterItem` precaches (cod11-gsc-object-model.md 15).
 
 use crate::defs::Defs;
 use crate::weapons::WeaponTable;
@@ -49,13 +45,9 @@ pub(crate) fn item_name(defs: &Defs, index: usize) -> Option<&'static str> {
         .map(|(_, n, _)| n)
 }
 
-/// The models `RegisterItem` precaches for an item, `bg_itemlist`'s +0x8
-/// and +0xc (and UO's pickup model). For the five compiled-in rows they are in the binary; a
-/// weapon's pair is filled at runtime, so it comes from the weapon file's
-/// `worldModel` and `projectileModel`, kept verbatim because the model
-/// configstring holds the spelling the file uses. Without a filesystem
-/// (every unit test that does not mount the paks) a weapon contributes
-/// nothing.
+/// The models `RegisterItem` precaches for an item, `bg_itemlist`'s +0x8 and +0xc (and UO's
+/// pickup model): in the binary for the five compiled-in rows, a weapon's verbatim out of
+/// its file, the spelling the model configstring holds. Without `fs` a weapon has none.
 pub fn item_models(defs: &Defs, fs: Option<&dyn AssetSource>, name: &str) -> Vec<String> {
     if let Some((.., model)) = defs.static_items().find(|(_, n, _)| *n == name) {
         return vec![model.to_string()];
@@ -67,9 +59,8 @@ pub fn item_models(defs: &Defs, fs: Option<&dyn AssetSource>, name: &str) -> Vec
         return Vec::new();
     };
     let map = vcod_common::xmodel::parse_weapon(&String::from_utf8_lossy(&bytes));
-    // UO's files add an `attachModel` and a `pickupModel`, which UO's
-    // `RegisterItem` takes in that order before the projectile (coduo-diff.md
-    // "Items").
+    // UO's `RegisterItem` takes `attachModel` and `pickupModel` ahead of the
+    // projectile (coduo-diff.md, "Items").
     [
         "worldModel",
         "attachModel",
@@ -83,10 +74,9 @@ pub fn item_models(defs: &Defs, fs: Option<&dyn AssetSource>, name: &str) -> Vec
     .collect()
 }
 
-/// `bg_itemlist`'s `+0x18` for the five compiled-in rows, the name
-/// `RegisterItem`'s late-registration error prints (1.1d, 1.5b and UO
-/// alike, read with `gameso.py`); a weapon row's is blank there, so the
-/// error takes the weapon file's internal name (`def+4`) instead.
+/// `bg_itemlist`'s `+0x18`, the name `RegisterItem`'s late-registration error
+/// prints, for the five compiled-in rows; a weapon row's is blank there, and
+/// the error takes `def+4` instead.
 fn pickup_name(classname: &str) -> Option<&'static str> {
     Some(match classname {
         "item_ammo_stielhandgranate_open" => "Stielhandgranate_mp Ammo Open",
@@ -125,27 +115,15 @@ impl Default for Items {
 impl Items {
     pub fn new(defs: &'static Defs) -> Items {
         let mut registered = vec![false; defs.num_items()];
-        // M1: index 0's classname is blank (`dump_itemlist.py`), so no
-        // `precacheItem` call can ever name it, and `ClearRegisteredItems`
-        // (0x4eecc) only `bzero`s `itemRegistered`; it does not special-
-        // case index 0 either. The only writer is `RegisterItem` (0x4e504),
-        // reached from a handful of call sites that pass a computed weapon
-        // index rather than a literal; two are inside `BG_GivePlayerWeapon`
-        // (0x36a38), which every connecting player's default "no weapon"
-        // slot (item index 0) runs through. Both retail captures set bit 0
-        // with no map-specific factor in common besides that, so it is
-        // reproduced here as engine-seeded rather than script-reachable.
+        // Both retail captures set bit 0, and no script can name item 0
+        // (cod11-gsc-object-model.md 15).
         registered[0] = true;
         Items { defs, registered }
     }
 
-    /// `RegisterItem` (0x4e504): marks `name` registered and, for a weapon,
-    /// every weapon on its `altWeapon` chain (object model doc 15, M2). An
-    /// item already registered is left alone; a new one past
-    /// `level.initializing` is the script error retail raises. An unknown
-    /// name is a `BG_FindItem` miss and registers nothing. Returns the items
-    /// registered, the named one first, which `GameHost::register_item`
-    /// walks to precache their models.
+    /// `RegisterItem` (0x4e504): registers `name` and every weapon on its `altWeapon` chain
+    /// (cod11-gsc-object-model.md 15), and returns them, the named one first. A new one
+    /// past `level.initializing` is a script error; an unknown name registers nothing.
     pub fn register(
         &mut self,
         name: &str,
@@ -180,10 +158,8 @@ impl Items {
         Ok(done)
     }
 
-    /// `SaveRegisteredItems` (0x4ef08): four items per lowercase hex
-    /// character, bit `i & 3`, the trailing partial nibble flushed same as
-    /// a full one. `bg_numItems` is 70 (UO 134), so this is 18 characters
-    /// (34).
+    /// `SaveRegisteredItems` (0x4ef08): four items per lowercase hex character,
+    /// bit `i & 3`. `bg_numItems` is 70 (UO 134), so 18 characters (34).
     pub fn bitstring(&self) -> String {
         let n = self.registered.len();
         let mut out = String::with_capacity(n.div_ceil(4));
@@ -239,20 +215,15 @@ mod tests {
         items.register(name, &alt_table(), true).unwrap();
     }
 
-    /// The packing from `SaveRegisteredItems` (0x4ef08): four items per
-    /// lowercase hex character, bit `i & 3`, partial nibble flushed.
-    /// `bg_numItems` is 70, so the string is 18 characters.
+    /// `SaveRegisteredItems` (0x4ef08), over `bg_numItems` 70.
     #[test]
     fn the_bitstring_is_eighteen_characters_and_packs_four_items_a_nibble() {
         let items = Items::default();
         assert_eq!(items.bitstring().len(), 18);
     }
 
-    /// A weapon's item index is its 1-based index into configstring 7:
-    /// `bar_mp` is index 1 and `thompson_semi_mp` is 32, so they land in
-    /// the first and eighth nibble respectively. `bar_mp` also carries its
-    /// alt mode `bar_slow_mp` (index 2) along by M2's auto-link, and index
-    /// 0 is already set (M1), so nibble 0 covers bits 0-2: `0b0111` = `7`.
+    /// `bar_mp` is 1 and takes its alt mode `bar_slow_mp` (2) along,
+    /// `thompson_semi_mp` is 32; bit 0 is always set.
     #[test]
     fn a_weapon_registers_at_its_one_based_configstring_seven_index() {
         let mut items = Items::default();
@@ -263,9 +234,8 @@ mod tests {
         assert_eq!(items.bitstring().chars().nth(8), Some('1'));
     }
 
-    /// The alt link is the weapon file's `altWeapon`, not configstring 7
-    /// adjacency: an alt mode registers its base, and a weapon whose file
-    /// names no alt registers alone even beside a `_semi_mp` neighbour.
+    /// Not configstring 7 adjacency: a weapon whose file names no alt registers
+    /// alone beside a `_semi_mp` neighbour.
     #[test]
     fn the_alt_link_follows_the_weapon_files() {
         let mut items = Items::default();
@@ -280,9 +250,8 @@ mod tests {
         );
     }
 
-    /// Past `level.initializing` a new item is `RegisterItem`'s script
-    /// error and sets nothing; one already registered passes and indexes
-    /// nothing again. A compiled-in row names itself by its pickup name.
+    /// One already registered passes. A compiled-in row names itself by its
+    /// pickup name.
     #[test]
     fn a_new_item_past_initialization_is_an_error() {
         let mut items = Items::default();
@@ -306,8 +275,7 @@ mod tests {
         assert_eq!(items.bitstring(), before);
     }
 
-    /// An unknown item name registers nothing, as retail's `BG_FindItem`
-    /// miss does.
+    /// `BG_FindItem`'s miss.
     #[test]
     fn an_unknown_item_name_registers_nothing() {
         let mut items = Items::default();
@@ -316,10 +284,8 @@ mod tests {
         assert_eq!(items.bitstring(), before);
     }
 
-    /// `dm` registers `item_health` and `_teams::precache()` the Russian
-    /// and German branches. Every bit this sets must also be set in
-    /// `mp_pavlov`'s retail capture; the extras there are the map's placed
-    /// weapons (`fg42_mp`, `panzerfaust_mp`), which the next task adds.
+    /// The capture's extras are the map's placed weapons (`fg42_mp`,
+    /// `panzerfaust_mp`).
     #[test]
     fn the_script_registrations_are_a_subset_of_retails_mp_pavlov_bits() {
         let mut items = Items::default();
@@ -351,11 +317,8 @@ mod tests {
         }
     }
 
-    /// The same subset check against `mp_carentan`, whose American branch
-    /// exercises a disjoint set of weapon indices. `mg42_bipod_stand_mp`,
-    /// `fg42_mp` and `panzerfaust_mp` are retail extras this list leaves
-    /// out for the same reason as pavlov's: placed weapons, not script
-    /// output.
+    /// The American branch's weapons; `mg42_bipod_stand_mp`, `fg42_mp` and
+    /// `panzerfaust_mp` are the capture's placed ones.
     #[test]
     fn the_script_registrations_are_a_subset_of_retails_mp_carentan_bits() {
         let mut items = Items::default();

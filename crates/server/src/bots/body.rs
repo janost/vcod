@@ -53,10 +53,8 @@ pub(crate) struct BodyRules {
     pub crouch_waits: bool,
 }
 
-/// A CoD1 usercmd's keys in a game's bits `to`: the attack, melee, use,
-/// sight and sprint out of `buttons`, the reload, the leans and the two stances out
-/// of `wbuttons`; `upmove` is gone, so a jump is `to.jump` and a crouch
-/// held through `up` is `to.crouch`, short of prone.
+/// A CoD1 usercmd's keys in a game's bits `to`: `upmove` becomes the jump bit, or the crouch bit
+/// short of prone.
 pub(crate) fn cmd_buttons(cmd: &UserCmd, to: &Buttons) -> u32 {
     let map = [
         (cmd.buttons & msg::BUTTON_ATTACK, to.attack),
