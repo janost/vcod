@@ -58,27 +58,23 @@ const COD2_VOLUME_SCALE: f32 = 0.75;
 /// check's 10 links (`cmp [esp+0x10],0xa`, iw3mp.exe 0x5c3b66).
 const MAX_SECONDARY_CHAIN: usize = 10;
 
-/// CoD4 1.7's master gain is `snd_volume` (0.8, archived) times this, the
-/// double at iw3mp.exe 0x70b0c8 that `SND_Init` (0x5c6ff0) and the
-/// master's update (0x5c4fa4) multiply by (docs/research/cod4-sound.md 5).
+/// CoD4 1.7's master gain is `snd_volume` times this, the double at iw3mp.exe
+/// 0x70b0c8 that `SND_Init` (0x5c6ff0) and the master's update (0x5c4fa4)
+/// multiply by (docs/research/cod4-sound.md 4).
 pub(crate) const COD4_VOLUME_SCALE: f32 = 0.75;
 
-/// `ENTITYNUM_NONE`, the 0x3ff the cgame starts its shellshock sounds on
-/// (`0x3002f2d0`).
+/// The 0x3ff the cgame starts its shellshock sounds on (`0x3002f2d0`).
 const SHOCK_ENTITY: u32 = 1023;
 
-/// The key [`AudioSystem::hold`] keeps a CoD2 scope's heartbeat under
-/// (`play::cod2_shock::HoldBreath`); retail plays it on the client's own
-/// entity, which vcod's holds may already key.
+/// A CoD2 scope's heartbeat ([`AudioSystem::hold`]); retail plays it on the
+/// client's own entity, which vcod's holds may already key.
 pub const BREATH_ENTITY: u32 = 1022;
 
-/// The shellshock room. Retail hands the room type to Miles and every
-/// voice's reverb levels as dry 1, wet the level (syscall 0xd9, CoDMP.exe
-/// `0x44f3c0`, `0x44f430`); vcod's stand-in is one dark reverb on the main
-/// track for any room but `generic`, its equal-power mix and a gain set so
-/// the dry path stays at 1 (docs/research/cod11-shellshock.md, "Sound").
+/// The shellshock room: one dark reverb on the main track stands in for every
+/// Miles room but `generic` (CoDMP.exe 0x44f3c0, 0x44f430), its gain set so the
+/// dry path stays at 1 (docs/research/cod11-shellshock.md, "Sound").
 const ROOM_FEEDBACK: f64 = 0.85;
-/// The frames one mock `process` renders: kira's default internal buffer.
+/// kira's default internal buffer.
 #[cfg(any(test, feature = "testing"))]
 const MOCK_BLOCK: usize = 128;
 const ROOM_DAMPING: f64 = 0.9;
@@ -178,7 +174,6 @@ pub struct AudioSystem {
     fire_loops: HashMap<u32, FireLoop>,
     /// United Offensive's sound blend voices, keyed by entity.
     blends: HashMap<u32, BlendVoice>,
-    /// Voices a caller holds on an entity frame by frame ([`Self::hold`]).
     held: HashMap<u32, VoiceId>,
     /// What `snd_restart` needs to reopen a stream where it was, per
     /// streamed voice outside the menu set.
@@ -223,47 +218,34 @@ pub struct AudioSystem {
     as_master: bool,
 }
 
-/// Where an [`AudioSystem`]'s alias table comes from, which is how
-/// [`AudioSystem::reopen`] reloads it.
+/// How [`AudioSystem::reopen`] reloads the alias table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum AliasSource {
-    /// CoD 1's csvs ([`AliasTable::load`]).
     Cod1Csv,
-    /// CoD2's csvs ([`cod2::load`]).
     Cod2Csv,
-    /// CoD4's zones ([`AudioSystem::set_cod4_aliases`]): the search path has
-    /// no csvs, so a reopen keeps the table.
+    /// CoD4's: the search path has no csvs, so a reopen keeps the table.
     Zones,
 }
 
-/// One game's sound rules, fixed when its session starts:
-/// [`AudioSystem::new`] picks CoD 1's or CoD2's off the search path,
-/// [`AudioSystem::with_aliases`] CoD4's, and [`AudioSystem::set_protocol`]
-/// 1.1's or United Offensive's off the connection's wire.
+/// One game's sound rules, fixed when its session starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct AudioProfile {
     pub(crate) aliases: AliasSource,
-    /// Every row's volume factor: [`VOLUME_SCALE`], [`COD2_VOLUME_SCALE`]
-    /// or [`COD4_VOLUME_SCALE`].
     pub(crate) volume_scale: f32,
-    /// CoD2's slave fade ([`VoiceTable::use_slave_lerp`]), which CoD4 keeps
-    /// (docs/research/cod4-sound.md 5).
+    /// CoD2's slave fade, which CoD4 keeps (docs/research/cod2-sound.md 5.1).
     pub(crate) slave_lerp: bool,
-    /// CoD4's rule for secondary aliases: each starts its own in turn
-    /// down the chain (`SND_PlaySoundAlias_Internal`, iw3mp.exe
-    /// 0x5c3b5f..0x5c3bdb). Off, CoD2's: one secondary, refused when it
-    /// names its own.
+    /// CoD4: a secondary alias starts its own in turn (iw3mp.exe 0x5c3b5f;
+    /// cod4-sound.md 4). Off, CoD2's: one secondary, refused when it names its
+    /// own.
     pub(crate) chain_secondaries: bool,
-    /// CoD4's entity voices keep their start's offset from the entity
-    /// (`SND_SetChannelStartInfo`, cod4-sound.md 4): a loop starts as a
-    /// [`Source::Tag`], so a brush model's sounds at its bounds' middle.
+    /// CoD4: an entity's voice keeps its start's offset
+    /// (`SND_SetChannelStartInfo`, cod4-sound.md 4), so a brush model sounds at
+    /// its bounds' middle.
     pub(crate) entity_offsets: bool,
-    /// CoD2's environment effects (`r`, `D`, the shellshock's priority 2)
-    /// set the room, and configstring 3's ambient comes back through
-    /// [`AudioSystem::set_cod2_ambient`] after a restart.
+    /// CoD2: the environment effects set the room, and the ambient comes back
+    /// through [`AudioSystem::set_cod2_ambient`] after a restart.
     pub(crate) environment: bool,
-    /// United Offensive's cgame: `loopFireSound`, the sound blends and the
-    /// `lod` pick (1.1's ignores them).
+    /// United Offensive: `loopFireSound`, the sound blends and the `lod` pick.
     pub(crate) uo: bool,
 }
 
@@ -294,8 +276,8 @@ impl AudioProfile {
         ..AudioProfile::COD1
     };
 
-    /// CoD4 1.7: 1.7's master scale and CoD2's slave rules
-    /// (docs/research/cod4-sound.md 5); its room is CoD 1's stand-in.
+    /// The slave rules are CoD2's (docs/research/cod2-sound.md 5.1), the room
+    /// CoD 1's stand-in.
     pub(crate) const COD4: AudioProfile = AudioProfile {
         aliases: AliasSource::Zones,
         volume_scale: COD4_VOLUME_SCALE,
@@ -350,17 +332,14 @@ struct Resumable {
     from_s: f64,
 }
 
-/// One live `es.loopSound` or `projectileSound`; `idx` is the `CS_SOUNDS`
-/// index or the weapon. `looping` is the alias row's flag. Only a
-/// looping voice is restarted when it loses its voice; a non-looping row (a
-/// data error, retail would machine-gun it) plays once.
+/// One live `es.loopSound` or `projectileSound`; `idx` is the `CS_SOUNDS` index
+/// or the weapon. Only a `looping` row's voice is restarted when it is lost.
 #[derive(Clone, Debug)]
 struct LoopVoice {
     idx: i32,
     id: VoiceId,
     looping: bool,
-    /// The voices the row's secondary aliases started beside it, which
-    /// live and end with it.
+    /// The voices the row's secondary aliases started, which end with it.
     secondary: Vec<VoiceId>,
 }
 
@@ -602,11 +581,9 @@ impl AudioSystem {
             .ok()
     }
 
-    /// Once a frame in every mode, `ms` after the last: a device that went
-    /// away, or was not there at the start, is opened again, its streams
-    /// going on as over a `snd_restart` and the main menu's music from the
-    /// top. kira moves to another device by itself, but not once it found
-    /// none.
+    /// Once a frame in every mode, `ms` after the last: opens a lost or missing
+    /// device again, its streams going on as over a `snd_restart`. kira moves
+    /// to another device by itself, but not once it found none.
     pub fn watch_device(&mut self, fs: &dyn AssetSource, ms: f32) {
         if !self.wanted {
             return;
@@ -636,24 +613,16 @@ impl AudioSystem {
         }
     }
 
-    /// `snd_restart`'s Miles shutdown and start-up at `rate`: every voice
-    /// stops, the sounds decode again for the new mixer rate and the
-    /// ambient starts over; entity loops restart with the next snapshot.
-    /// Every other stream (dialog, quick chat, `musicPlay`, an in-game
-    /// menu's) reopens at its position and current volume, and a `musicStop`
-    /// fade goes on; `soundFade`'s master fade is back at full. With no game
-    /// up nothing is saved: the main menu stops every sound and replays its
-    /// music (research doc, section 10, "Mixer rate and `snd_restart`").
-    /// The device opens again too; one that does not (another program holds
-    /// it) leaves the old mixer up.
+    /// `snd_restart` at `rate` (research doc, section 10): streams reopen at
+    /// their position, everything else stops, and the master fade is back at
+    /// full. A device that does not open again leaves the old mixer up.
     pub fn restart(&mut self, fs: &dyn AssetSource, rate: u32) {
         self.fade = SoundFade::FULL;
         let mixer = self.open_mixer();
         self.restart_on(fs, rate, mixer);
     }
 
-    /// [`Self::restart`] past the master fade, onto `mixer` when there is
-    /// one.
+    /// [`Self::restart`] past the master fade.
     fn restart_on(&mut self, fs: &dyn AssetSource, rate: u32, mixer: Option<(Mixer, Room)>) {
         let ambient = self.ambient.as_ref().map(|(alias, _)| alias.clone());
         let ambient_id = self.ambient.as_ref().map(|(_, id)| *id);
@@ -718,8 +687,8 @@ impl AudioSystem {
         };
     }
 
-    /// New map. Refilters the aliases by loadspec and drops everything keyed
-    /// to the old table. With no level up (the front end) the map is `menu`.
+    /// New map: refilters the aliases by loadspec and drops everything keyed to
+    /// the old table. The front end's map is `menu`.
     pub fn on_gamestate(&mut self, map: &str) {
         self.aliases = match self.profile.uo {
             true => self.aliases_all.for_uo_map(map),
@@ -735,10 +704,8 @@ impl AudioSystem {
         self.subtitles.clear();
     }
 
-    /// Stops every voice, the ambient and the entity loops included:
-    /// `CG_MapRestart`'s syscall 0xd3 (`S_StopAllSounds`). The caller
-    /// restarts the ambient from CS 3; a loop restarts with the next
-    /// snapshot that carries it.
+    /// `CG_MapRestart`'s syscall 0xd3 (`S_StopAllSounds`). The caller restarts
+    /// the ambient from CS 3; a loop restarts with the next snapshot.
     pub fn stop_all(&mut self) {
         // The table too, so a sound started this frame meets clean pools.
         self.table.clear();
@@ -799,10 +766,9 @@ impl AudioSystem {
         );
     }
 
-    /// A frame of a CoD4 shellshock's sound half (`play::cod4_shock::Sound`):
-    /// the record's own loop, end and abort aliases (the flashbang's
-    /// tinnitus), its room's dry and wet levels. The abort is an alias it
-    /// plays (`SND_PlaySoundAlias`), in the end's place.
+    /// A frame of a CoD4 shellshock's sound half: the record's loop, end and
+    /// abort aliases and its room's levels. The abort alias plays in the end's
+    /// place.
     pub fn set_cod4_shellshock(
         &mut self,
         fs: &dyn AssetSource,
@@ -837,10 +803,8 @@ impl AudioSystem {
             wet
         };
         if self.profile.environment {
-            // CoD2's shellshock is the environment's priority 2
-            // (`CG_UpdateShellShock`, Mac 0x1d7528, cod2-sound.md 7.12):
-            // set each frame it blends, deactivated when it ends; `step`
-            // applies the level in force.
+            // the environment's priority 2 (`CG_UpdateShellShock`, Mac
+            // 0x1d7528, cod2-sound.md 7.12); `step` applies the level in force
             if wet > 0.0 {
                 self.env.set(2, room, dry, wet, 0);
             } else {
@@ -908,10 +872,7 @@ impl AudioSystem {
         }
     }
 
-    /// A CoD4 session's alias table, built from its zones (`cod4_audio`),
-    /// on a system [`Self::with_aliases`] built; the current map's gamestate
-    /// filters it again. The table comes with a new search path, so every
-    /// decoded sound goes.
+    /// The table comes with a new search path, so every decoded sound goes.
     pub fn set_cod4_aliases(&mut self, table: AliasTable) {
         debug_assert_eq!(self.profile.aliases, AliasSource::Zones);
         self.aliases_all = table;
@@ -1029,11 +990,9 @@ impl AudioSystem {
         entry.left = left;
     }
 
-    /// Where uo cgame 0x300490b0 plays a fire loop's frame: the body's world
-    /// `tag_flash` (syscall 0xa5, 0x3001fdf0), the ridden body's viewmodel
-    /// one (0x3001fec0; `muzzles` keys it under the ridden number), else
-    /// the body's position (0x30005f30). The voice rides the entity at
-    /// that offset as a `Source::Tag`.
+    /// Where a fire loop's frame plays (uo cgame 0x300490b0): the body's
+    /// `tag_flash`, the viewmodel's for the ridden body, else the body's
+    /// position. The voice rides the entity at that offset.
     fn fire_loop_source(
         &self,
         ent: u32,
@@ -1093,16 +1052,9 @@ impl AudioSystem {
         }
     }
 
-    /// United Offensive's looping dedupe (`CoDUOMP.exe` 0x4523c0, through
-    /// syscall 0xc6 from uo cgame 0x3002ca80): the cgame's frame call on a
-    /// loop already playing on the entity re-picks the alias and sets the
-    /// voice's volume to that row's `vol_min`, its pitch to `pitch_min` when
-    /// the row fixes it and not at 1. The position keeps the start's offset
-    /// in the entity's frame (coduo-diff.md 19.1, "MG fire loop"). 0x452870
-    /// culls first: a spatial row whose origin is past `dist_max` (squared
-    /// distances, inclusive at the edge) skips the refresh and the reaper
-    /// ends the voice, so the voice stops here and the owner restarts it
-    /// once the origin is back in range.
+    /// United Offensive's per-frame refresh of a playing loop (`CoDUOMP.exe`
+    /// 0x4523c0): volume to `vol_min`, a fixed pitch set again, stopped past
+    /// `dist_max` (0x452870; coduo-diff.md 19.1, "MG fire loop").
     fn refresh_loop(&mut self, id: VoiceId, alias: &str, source: Source) {
         let cue = Cue::new(alias, source);
         let Some(r) = self.pick_row(&cue, false) else {
@@ -1124,10 +1076,8 @@ impl AudioSystem {
         }
     }
 
-    /// The cgame's case 9 for this frame's snapshot pair: every sound blend
-    /// entity on a United Offensive connection ([`blend::sources`]) and
-    /// every shell in flight ([`blend::shell_sources`], heard from the
-    /// listener), then [`Self::set_sound_blends`].
+    /// This frame's sound blend entities and shells in flight on a United
+    /// Offensive connection.
     pub fn step_sound_blends(
         &mut self,
         fs: &dyn AssetSource,
@@ -1154,15 +1104,9 @@ impl AudioSystem {
         self.set_sound_blends(fs, &sources);
     }
 
-    /// This frame's sound blend entities (`blend::sources`), syscall 199
-    /// (`CoDUOMP.exe` 0x452ba0, docs/research/coduo-diff.md 16). A voice
-    /// already playing the pair on the entity is refreshed: the volume to
-    /// the blend of both rows' `vol_min`, the pitch to the blend of their
-    /// `pitch_min` when both rows fix it and not both at 1 (0x4523c0).
-    /// Otherwise the first row starts, culled past the blended `dist_max`,
-    /// at a volume and pitch drawn between the blended bounds (0x452870,
-    /// 0x4527c0). A blend absent this frame ends, as the end-of-frame
-    /// reaper ends a loop no one refreshed.
+    /// Starts, refreshes or ends the voice of each blend entity: syscall 199
+    /// (`CoDUOMP.exe` 0x452ba0, docs/research/coduo-diff.md 16), volume, pitch
+    /// and `dist_max` blended between the pair's rows.
     pub fn set_sound_blends(&mut self, fs: &dyn AssetSource, sources: &[blend::BlendSource]) {
         let gone: Vec<u32> = self
             .blends
@@ -1359,10 +1303,8 @@ impl AudioSystem {
         self.play_inner(fs, cue, true, false)
     }
 
-    /// `cue` as `SND_PlaySoundAliasAsMaster` plays it (CoD4's
-    /// `EV_SOUND_ALIAS_AS_MASTER`, cod4-sound.md 4): its voices and their
-    /// secondaries play as masters whatever their rows say, ducking the
-    /// slaves while they last.
+    /// `SND_PlaySoundAliasAsMaster` (CoD4's `EV_SOUND_ALIAS_AS_MASTER`,
+    /// cod4-sound.md 4): the voices duck the slaves whatever their rows say.
     pub fn play_as_master(&mut self, fs: &dyn AssetSource, cue: Cue) -> Option<VoiceId> {
         self.as_master = true;
         let id = self.play(fs, cue);
@@ -1370,9 +1312,8 @@ impl AudioSystem {
         id
     }
 
-    /// `SND_StopSoundsOnEnt` (CoD4's `EV_STOPSOUNDS`, cod4-sound.md 4):
-    /// every voice on entity `num`, its loops' with them; a loop the
-    /// entity still asks for starts again on the next refresh. Returns how
+    /// `SND_StopSoundsOnEnt` (CoD4's `EV_STOPSOUNDS`, cod4-sound.md 4). A loop
+    /// the entity still asks for starts again on the next refresh. Returns how
     /// many it stopped.
     pub fn stop_entity(&mut self, num: u32) -> usize {
         let ids: Vec<VoiceId> = self
@@ -1458,11 +1399,8 @@ impl AudioSystem {
         let Some(row) = self.pick_row(&cue, menu) else {
             return (None, Vec::new());
         };
-        // CoD2's secondary alias starts first, from the same place; one of
-        // its own is refused (`SND_PlaySoundAlias_Internal`, Mac 0x4b7b8,
-        // docs/research/cod2-sound.md 3). CoD4's starts its own in turn,
-        // down the chain; a chain back to an alias already started ends
-        // there (iw3mp.exe 0x5c3b5f, cod4-sound.md 4).
+        // the secondary starts first, from the same place: CoD2 refuses one with its own
+        // (cod2-sound.md 3), CoD4 goes down the chain (0x5c3b5f, cod4-sound.md 4)
         let mut secondary = Vec::new();
         let mut seen = vec![row.name.to_ascii_lowercase()];
         let mut next = row.secondary.clone();
@@ -1495,9 +1433,8 @@ impl AudioSystem {
             }
             secondary.extend(self.start_picked(fs, r, sub, count_cull));
         }
-        // Over a game the cgame's end-of-frame reaper (syscall 0xd2,
-        // 0x44e600) ends a looping voice nobody refreshes, so a menu's
-        // looping music stops the frame it starts.
+        // In a game the end-of-frame reaper (syscall 0xd2, 0x44e600) ends a
+        // loop nobody refreshes, so a menu's looping music stops at once.
         if menu && row.looping {
             if self.in_game() {
                 return (None, secondary);
@@ -1508,9 +1445,8 @@ impl AudioSystem {
         let Some(started) = self.start_picked(fs, row, cue, count_cull) else {
             return (None, secondary);
         };
-        // `CG_PlaySoundAliasByName` and its kin (Mac 0x144474..0x144b3c)
-        // print a started row's subtitle for `cg_subtitleMinTime` or the
-        // sound's length, whichever is longer.
+        // `CG_PlaySoundAliasByName` (Mac 0x144474) prints the subtitle for
+        // `cg_subtitleMinTime` or the sound's length, whichever is longer.
         if let Some(key) = subtitle.filter(|_| !menu) {
             let ms = self.table.duration_ms(started).unwrap_or(0);
             self.subtitles.push((key, ms.max(SUBTITLE_MIN_MS)));
@@ -1575,10 +1511,8 @@ impl AudioSystem {
         } = r;
         let spatial = row.channel.is_spatial();
         let master = self.master();
-        // Static files are decoded before admission so a failed load never
-        // steals a pool slot; their length feeds the steal tiebreak.
-        // Streams have no length before playback (research doc approximation,
-        // section 10).
+        // Decoded before admission, so a failed load never steals a pool slot; the length
+        // feeds the steal tiebreak. A stream has none before playback.
         let static_data = (!row.streamed)
             .then(|| self.bank.get(fs, &row.file))
             .flatten();
@@ -1640,9 +1574,8 @@ impl AudioSystem {
                 h.stop();
             }
         }
-        // Initial gain/pan so the first audio chunk is already placed. The
-        // occlusion map is empty here; a voice born behind a wall settles
-        // over the next few frames like any other change.
+        // The first audio chunk is already placed; the occlusion map is empty
+        // here and settles over the next frames.
         let (db, pan) = self
             .table
             .update_one(id, &self.listener, master)
@@ -1656,9 +1589,8 @@ impl AudioSystem {
             _ => StartTime::Immediate,
         };
 
-        // No device. The voice stays in the table (ambient and loop
-        // bookkeeping are table state) and `step` reaps it next frame.
-        // `manager` is borrowed mutably across the field accesses below.
+        // No device: the voice stays in the table and `step` reaps it next
+        // frame.
         if row.streamed {
             self.resumable.insert(id, r.clone());
         }
@@ -1724,13 +1656,9 @@ impl AudioSystem {
         self.stop_voice(id);
     }
 
-    /// CoD4's looping rule (cod4-sound.md 4, INFERRED, not yet confirmed
-    /// on 1.7): once a frame, a looping voice nothing refreshed
-    /// stops. The refreshed ones are the entity loops and their
-    /// secondaries, the missiles', the ambient, the music, the held and
-    /// blended voices and the shellshock's; a looping row a one-shot path
-    /// started (an event's `playSound`, an effect's sound) plays a frame.
-    /// Returns how many it stopped.
+    /// CoD4 (cod4-sound.md 4): once a frame, a looping voice nothing refreshed
+    /// stops, so a looping row a one-shot path started plays a frame. Returns
+    /// how many it stopped.
     pub fn reap_loops(&mut self) -> usize {
         let mut kept = self.owner_started();
         kept.extend(self.ambient.as_ref().map(|a| a.1));
@@ -1749,10 +1677,8 @@ impl AudioSystem {
         gone.len()
     }
 
-    /// The voices an owner starts again itself: the entity and projectile
-    /// loops with their secondaries, the held and blend voices, the fire
-    /// loops and the shock loop. `snd_restart` leaves them to their owners
-    /// and the loop reaper keeps them.
+    /// The voices an owner starts again itself: `snd_restart` leaves them to
+    /// their owners and the loop reaper keeps them.
     fn owner_started(&self) -> HashSet<VoiceId> {
         let mut ids: HashSet<VoiceId> = self
             .loop_voices
@@ -1811,16 +1737,9 @@ impl AudioSystem {
         }
     }
 
-    /// CoD2's `CG_StartAmbient` (Mac 0x143de6) on configstring 3, `key`
-    /// its text: run once per new text (and again after a stop), its
-    /// alias `n` played as `SND_PlayAmbientAlias` (Mac 0x4c806) does with
-    /// `fade_ms` the time left to `t`. The same row again does nothing; a
-    /// row of the same file, loop flag, pitch range and channel only
-    /// ramps the volume to a new draw; anything else fades the playing
-    /// track out over `fade_ms` (stopped at once for 0) and starts the new
-    /// one on the other of two slots, ramping up from 0. An alias that
-    /// names no row, a blank one too (`ambientStop`'s `t\<ms>`), changes
-    /// nothing (cod2-sound.md 7.3).
+    /// Configstring 3 on CoD2 (`CG_StartAmbient`, Mac 0x143de6; cod2-sound.md 7.3), `key`
+    /// its text: crossfades between two slots over `fade_ms`. A row of the same file only
+    /// ramps the volume; a blank or unknown alias changes nothing.
     pub fn set_cod2_ambient(
         &mut self,
         fs: &dyn AssetSource,
@@ -1939,13 +1858,9 @@ impl AudioSystem {
         self.env.deactivate(prio, fade_ms);
     }
 
-    /// Configstring 3's `n` key, `ambientPlay`'s wire form (research doc,
-    /// section 9). The row is `local`, `streamed`, `looping`, so `play` makes
-    /// it a 2D loop. A round restart resends CS 3 with the same alias and a
-    /// new `t`; an unchanged alias with a live voice is a no-op, a lost voice
-    /// is restarted. It sits on [`cues::AMBIENT_ENTITY`] so no cue can replace
-    /// it (research doc, "vcod divergences from retail"). The `t` crossfade
-    /// deadline is ignored; vcod cuts over.
+    /// Configstring 3's `n` (research doc, section 9): an unchanged alias with
+    /// a live voice is a no-op, as a round restart resends it. The `t`
+    /// crossfade deadline is ignored; vcod cuts over.
     pub fn set_ambient(&mut self, fs: &dyn AssetSource, alias: Option<&str>) {
         let alias = alias.unwrap_or("").trim();
         if self
@@ -1972,11 +1887,9 @@ impl AudioSystem {
         }
     }
 
-    /// This snapshot's `es.loopSound` per entity as `(CS_SOUNDS index,
-    /// origin)` (research doc, section 9). Called per snapshot; `step` keeps
-    /// the voices moving. An entity absent from `loops` (or at index 0) has
-    /// its loop stopped; live, loops end by the entity leaving the snapshot,
-    /// never by `loopSound -> 0`.
+    /// This snapshot's `es.loopSound` per entity as `(CS_SOUNDS index, origin)`
+    /// (research doc, section 9). An entity absent from `loops`, or at index 0,
+    /// has its loop stopped.
     pub fn set_loop_sounds(
         &mut self,
         fs: &dyn AssetSource,
@@ -2002,10 +1915,8 @@ impl AudioSystem {
     }
 
     /// This snapshot's missiles as `(CS7 weapon index, origin)`
-    /// ([`missile_sounds`]): each plays its weapon's `projectileSound` on
-    /// itself, the way `set_loop_sounds` plays `es.loopSound`, and stops
-    /// when it leaves the map or the snapshot or turns into its explode
-    /// (research doc, section 8, "`projectileSound`").
+    /// ([`missile_sounds`]), each on its weapon's `projectileSound` (research
+    /// doc, section 8).
     pub fn set_projectile_sounds(
         &mut self,
         fs: &dyn AssetSource,
@@ -2031,9 +1942,8 @@ impl AudioSystem {
         self.projectile_voices = voices;
     }
 
-    /// [`Self::set_loop_sounds`] with the aliases resolved by the caller,
-    /// per entity `(key, alias, origin)`: a CoD2 session's
-    /// (`play::cod2_sound::Cod2Sounds::loops`).
+    /// [`Self::set_loop_sounds`] with the aliases already resolved, per entity
+    /// `(key, alias, origin)`.
     pub fn set_loop_aliases(
         &mut self,
         fs: &dyn AssetSource,
@@ -2044,8 +1954,8 @@ impl AudioSystem {
         self.loop_voices = voices;
     }
 
-    /// [`Self::set_projectile_sounds`] with the aliases resolved by the
-    /// caller, keyed by weapon.
+    /// [`Self::set_projectile_sounds`] with the aliases already resolved, keyed
+    /// by weapon.
     pub fn set_projectile_aliases(
         &mut self,
         fs: &dyn AssetSource,
@@ -2056,11 +1966,9 @@ impl AudioSystem {
         self.projectile_voices = voices;
     }
 
-    /// Brings `voices` to `wanted`, per entity `(key, alias, origin)`: a
-    /// voice whose entity is gone or whose key changed stops, and a wanted
-    /// alias with no live voice starts. The cgame plays these every frame
-    /// and the engine's looping dedupe keeps one voice (research doc,
-    /// section 2), so only a looping row is restarted once it ends.
+    /// Brings `voices` to `wanted`, per entity `(key, alias, origin)`. The
+    /// engine's looping dedupe keeps one voice (research doc, section 2), so
+    /// only a looping row is restarted once it ends.
     fn reconcile_loops(
         &mut self,
         fs: &dyn AssetSource,
@@ -2108,9 +2016,8 @@ impl AudioSystem {
                 Source::Entity { num: ent, pos }
             };
             let cue = Cue::new(alias.clone(), source);
-            // Silent pick, cull or decode failure; the next snapshot retries.
-            // When a voice starts rides its last one's end and the picks'
-            // draws, so the digest takes `wanted` instead.
+            // A start rides its last voice's end and the picks' draws, so the digest
+            // takes `wanted` instead; the next snapshot retries a failed one.
             let (started, secondary) =
                 crate::frame_digest::clocked(|| self.play_pair(fs, cue, false, false));
             let Some(id) = started else {
@@ -2157,10 +2064,8 @@ impl AudioSystem {
         self.play(fs, cue)
     }
 
-    /// A server command the net layer did not consume; returns whether it was
-    /// a sound command. `s <idx>` is `playLocalSound` (research doc, section
-    /// 9). The alias is resolved at receive time since the `CS_SOUNDS` slot
-    /// is often created by the `d` update just before it.
+    /// Whether it was a sound command. The alias is resolved at receive time,
+    /// as the `CS_SOUNDS` slot often comes in the `d` update just before it.
     pub fn on_server_command(
         &mut self,
         fs: &dyn AssetSource,
@@ -2215,10 +2120,9 @@ impl AudioSystem {
         }
     }
 
-    /// `musicPlay`'s `o <alias>` (cgame 0x3002e0d0 case `o`, syscall 0xd4 =
-    /// CoDMP.exe 0x44dc40): starts the track only while the music slot is
-    /// idle, so a second `o` during a track is dropped (research doc,
-    /// section 10, "`musicPlay` and `musicStop`").
+    /// `musicPlay`'s `o <alias>` (CoDMP.exe 0x44dc40): only while the music
+    /// slot is idle, so a second `o` during a track is dropped (research doc,
+    /// section 10).
     pub fn music_play(&mut self, fs: &dyn AssetSource, alias: &str) {
         if self
             .music
@@ -2247,10 +2151,8 @@ impl AudioSystem {
         self.music = self.play(fs, cue).map(|id| Music { id, fade: None });
     }
 
-    /// `musicStop`'s `p <fade ms>` (syscall 0xd5 = CoDMP.exe 0x44db90): 0
-    /// closes the track at once, more ramps its volume to 0 over that many
-    /// ms, and a second `p` with a fade leaves a fade in progress alone. A
-    /// negative fade, which the server refuses to send, stops at once.
+    /// `musicStop`'s `p <fade ms>` (CoDMP.exe 0x44db90): 0 closes the track at
+    /// once, and a second fade leaves one in progress alone.
     pub fn music_stop(&mut self, fade_ms: i64) {
         let Some(m) = self.music else {
             return;
@@ -2270,10 +2172,9 @@ impl AudioSystem {
         });
     }
 
-    /// `soundFade`'s `q <volume> <ms>` (cgame 0x30031fc0, syscall 0xd7 =
-    /// CoDMP.exe 0x44e0f0): the master fade heads for `target` over `ms`.
-    /// A time of 0 lands on the next step, and a target of 0 then stops
-    /// every sound at once (research doc, section 10, "`soundFade`").
+    /// `soundFade`'s `q <volume> <ms>` (CoDMP.exe 0x44e0f0): 0 ms lands on the
+    /// next step, and a target of 0 then stops every sound (research doc,
+    /// section 10).
     pub fn sound_fade(&mut self, target: f32, ms: i32) {
         // No retail server sends one, and it would poison every voice.
         if !target.is_finite() {
@@ -2303,10 +2204,9 @@ impl AudioSystem {
         self.master_volume * self.fade.level
     }
 
-    /// Advances the master fade and a `musicStop` fade by `ms` of wall
-    /// time, as `S_Update` does before it sets any voice's volume
-    /// (0x44e890 for the master, 0x44e7a0 for the music slot). The master
-    /// landing on 0 stops every sound; the music reaching 0 closes it.
+    /// Before any voice's volume is set, as `S_Update` does (0x44e890 the
+    /// master, 0x44e7a0 the music slot). The master landing on 0 stops every
+    /// sound; the music at 0 closes it.
     fn advance_fades(&mut self, ms: f32) {
         self.advance_ambient_ramps(ms);
         let f = &mut self.fade;
@@ -2340,10 +2240,8 @@ impl AudioSystem {
         }
     }
 
-    /// Once per frame, after the event drain. `entity_angles` are the drawn
-    /// entities' `lerpAngles`, the frame a tag voice turns with. `world` is
-    /// the collision world in game mode and `None` where there is none (fly
-    /// mode), which disables occlusion.
+    /// Once per frame, after the event drain. `entity_angles` turn a tag
+    /// voice's offset; without a `world` (fly mode) nothing occludes.
     pub fn step(
         &mut self,
         entity_pos: &HashMap<u32, Vec3>,
@@ -2385,16 +2283,14 @@ impl AudioSystem {
 
         if !self.table.is_empty() {
             // The ridden entity has no drawn body, so `entity_pos` never
-            // carries it; a 3D music row stays on the listener, as a 3D
-            // ambient would.
+            // carries it.
             let (ps, l) = (self.ps_entity, &self.listener);
             let positions = |n: u32| match n {
                 _ if n == ps || n == cues::MUSIC_ENTITY => Some(l.pos),
                 _ => entity_pos.get(&n).copied(),
             };
-            // cgame `vmMain` 13: the centity's origin and `AnglesToAxis` of
-            // its `lerpAngles`; the ridden body's are the view's. Only a tag
-            // voice asks.
+            // cgame `vmMain` 13: `AnglesToAxis` of the centity's `lerpAngles`,
+            // the view's for the ridden body.
             let axes = |n: u32| match n {
                 _ if n == ps => Some(Mat3::from_cols(l.forward, -l.right, l.up)),
                 _ => entity_angles.get(&n).map(|a| {
@@ -2533,9 +2429,8 @@ impl AudioSystem {
     }
 }
 
-/// The cvar the frame's master volume reads: CoD2's `snd_volume` where
-/// the shell registered it (its options slider), else CoD1's
-/// `mss_volume`: an unregistered cvar reads 0, a silent master.
+/// CoD2's `snd_volume` where the shell registered it, else `mss_volume`: an
+/// unregistered cvar reads 0, a silent master.
 pub fn volume_cvar(shell: &crate::console::shell::Shell) -> &'static str {
     match shell.cvar("snd_volume") {
         Some(_) => "snd_volume",
@@ -2543,11 +2438,9 @@ pub fn volume_cvar(shell: &crate::console::shell::Shell) -> &'static str {
     }
 }
 
-/// Every missile `snap` draws, as `(CS7 weapon index, origin)`, for
-/// [`AudioSystem::set_projectile_sounds`]. The cgame's `ET_MISSILE` case
-/// (1.1 cgame 0x3001b3f0, 1.5's 0x3001c670, UO's 0x3001edb0) skips one
-/// with `EF_NODRAW`; the explode rides the missile's own entity as
-/// `eType` 0, so the frame it blows stops the sound.
+/// Every missile `snap` draws, as `(CS7 weapon index, origin)` (1.1 cgame
+/// 0x3001b3f0, 1.5's 0x3001c670, UO's 0x3001edb0). The explode rides the
+/// missile's own entity as `eType` 0, so the frame it blows stops the sound.
 pub fn missile_sounds(p: &Cod1Wire, snap: &Snapshot) -> HashMap<u32, (i32, Vec3)> {
     snap.entities
         .iter()
@@ -2593,8 +2486,7 @@ mod tests {
         assert_eq!((s.plays, s.misses, s.voices, s.culled), (0, 1, 0, 1));
     }
 
-    /// `stop_all` empties the voice table itself: a sound started in the
-    /// same frame after it counts against a clean pool (BUG-115).
+    /// Else a sound started in the same frame counts against a full pool.
     #[test]
     fn stop_all_leaves_no_voice_in_the_pools() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -2784,10 +2676,6 @@ mod tests {
         assert_eq!(a.table.len(), 0);
     }
 
-    /// On the mock mixer a voice starts a kira sound; a one-shot plays out
-    /// and the next `step` reaps it once its handle reads stopped, a loop
-    /// plays on past its length, and a stopped voice's handle fades out to
-    /// stopped.
     #[test]
     fn mixer_voices_play_out_and_step_reaps_the_stopped() {
         let mut fs = Pk3Fs::empty();
@@ -2833,11 +2721,8 @@ mod tests {
         assert_eq!(h.state(), PlaybackState::Stopped);
     }
 
-    /// A loop whose row names a looping secondary (CoD4's
-    /// `cobra_helicopter_dying_loop` and its `_layer`): the secondary
-    /// starts beside it and stops with it, and one whose primary is out of
-    /// range starts no secondary that nothing would stop. Both once rang
-    /// on forever after the helicopter was gone.
+    /// `cobra_helicopter_dying_loop` and its `_layer`. A primary out of range
+    /// starts no secondary, as nothing would stop it.
     #[test]
     fn a_loops_secondary_ends_with_it() {
         let mut fs = Pk3Fs::empty();
@@ -2879,11 +2764,8 @@ mod tests {
         assert!(a.loop_voices.is_empty());
     }
 
-    /// CoD4's jets' chain (`veh_mig29_dist_loop` to `mid_loop` to
-    /// `mid_loop2` to `close_loop` to `close_loop2`, cod4-sound.md 4):
-    /// every link starts beside the loop and stops with it; one naming an
-    /// alias already started ends the chain there. CoD2's rule starts
-    /// only a secondary with none of its own.
+    /// The jets' chain (cod4-sound.md 4); CoD2's rule starts only a secondary
+    /// with none of its own.
     #[test]
     fn a_cod4_loop_starts_its_whole_secondary_chain() {
         let mut fs = Pk3Fs::empty();
@@ -2940,8 +2822,6 @@ mod tests {
         assert_eq!(a.table.len(), 4);
     }
 
-    /// CoD4's reaper: a looping row a one-shot path started stops at the
-    /// frame's end, an entity loop and its secondary play on.
     #[test]
     fn cod4_reaps_the_loops_nothing_refreshed() {
         let mut fs = Pk3Fs::empty();
@@ -2978,10 +2858,7 @@ mod tests {
         assert_eq!(a.reap_loops(), 0);
     }
 
-    /// CoD4's `EV_STOPSOUNDS` stops every voice on its entity, the loop's
-    /// with them, and the next refresh starts the loop again;
-    /// `EV_SOUND_ALIAS_AS_MASTER` plays a plain row as a master; a loop
-    /// starts at its entity offset and keeps it as the entity moves.
+    /// cod4-sound.md 4.
     #[test]
     fn cod4_stops_an_entity_plays_a_master_and_offsets_a_loop() {
         let mut fs = Pk3Fs::empty();
@@ -3091,9 +2968,6 @@ mod tests {
         assert_eq!(a.table.len(), 0);
     }
 
-    /// `snd_restart` reopens the ambient from the top on a new voice and
-    /// takes later decodes and streams down to the new mixer rate (research
-    /// doc, section 10, "Mixer rate and `snd_restart`").
     #[test]
     fn snd_restart_restarts_the_ambient_at_the_new_rate() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3184,7 +3058,6 @@ mod tests {
         assert_eq!(a.table.len(), 2);
     }
 
-    /// A loaded (non-streamed) sound is not saved; it ends at the restart.
     #[test]
     fn snd_restart_drops_loaded_sounds() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3254,10 +3127,7 @@ mod tests {
         assert_eq!(a.table.len(), 0);
     }
 
-    /// `q <volume> <ms>` moves the master fade linearly and scales every
-    /// voice; landing on 0 stops every sound, the ambient and the music
-    /// included, and a later `q 1 0` brings the level back on the next step
-    /// (CoDMP.exe 0x44e0f0, 0x44e890).
+    /// CoDMP.exe 0x44e0f0, 0x44e890.
     #[test]
     fn sound_fade_ramps_the_master_and_stops_everything_at_zero() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3282,7 +3152,6 @@ mod tests {
         assert_eq!(a.fade, SoundFade::FULL);
     }
 
-    /// `q 0 0` stops every sound in the command itself.
     #[test]
     fn sound_fade_to_zero_in_no_time_stops_at_once() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3294,9 +3163,8 @@ mod tests {
         assert_eq!(a.table.len(), 0);
     }
 
-    /// A hostile `q inf 0` or `q nan 0` leaves the fade alone; `q 1000 0`
-    /// raises it, and the dB kira gets stops at the ceiling. A UO blend of
-    /// -1e9 packs a pitch of 1e7, which plays at the fastest rate.
+    /// The dB kira gets stops at the ceiling; a UO blend of -1e9 packs a pitch
+    /// of 1e7.
     #[test]
     fn hostile_fade_and_pitch_stay_bounded() {
         let fs = vcod_common::pk3::Pk3Fs::empty();
@@ -3319,10 +3187,7 @@ mod tests {
         assert_eq!(handle::gain_db(f32::NAN), -60.0);
     }
 
-    /// `snd_restart` runs `S_Init`, which sets the master fade back to full,
-    /// but saves the music slot's ramp with the track's current volume, so a
-    /// `musicStop` fade goes on where it was (CoDMP.exe 0x450029, 0x4510f0,
-    /// 0x451330).
+    /// CoDMP.exe 0x450029, 0x4510f0, 0x451330.
     #[test]
     fn snd_restart_resets_the_master_fade_and_keeps_a_music_fade() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3419,8 +3284,7 @@ mod tests {
         assert!(a.on_server_command(&fs, &tok(&["s", "0"]), &cs));
         assert_eq!(a.table.len(), 1);
 
-        // Quick chat (`j`/`k`/`l`) is owned by `quick_chat::QuickChat`
-        // upstream; the audio layer no longer recognises it.
+        // Quick chat (`j`/`k`/`l`) is `quick_chat::QuickChat`'s.
         assert!(!a.on_server_command(&fs, &tok(&["j", "0", "0", "0", "yes_sir"]), &cs));
         assert_eq!(a.table.len(), 1);
 
@@ -3462,8 +3326,6 @@ mod tests {
         assert_eq!(a.table.len(), 1);
     }
 
-    /// An unknown alias and an out-of-range emitter are permanent; the
-    /// per-snapshot retry must not count them.
     #[test]
     fn loop_retries_do_not_inflate_the_counters() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -3569,13 +3431,8 @@ mod tests {
         w
     }
 
-    /// The vehicle captures (`net/snapshots-uo-{tank,jeep,overheat}.bin`,
-    /// the last the tank's crew with the gunner holding its trigger): every
-    /// frame their sound blend entities (coduo-diff.md 19.6, "Captures") hold
-    /// one voice each on their vehicle, a listener beside it, the engine
-    /// pairs' volume and the jeep's pitch follow `angles2[1]` between the
-    /// rows of UO's `gmi_mp_vehicles_ge.csv`, and a blend gone from the
-    /// snapshot is silent the same frame.
+    /// `net/snapshots-uo-{tank,jeep,overheat}.bin` on the rows of UO's
+    /// `gmi_mp_vehicles_ge.csv` (coduo-diff.md 19.6, "Captures").
     #[test]
     fn the_uo_vehicle_captures_blend_the_engines_and_the_mg_loops() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -3711,12 +3568,8 @@ mod tests {
         }
     }
 
-    /// The tank capture's shell (`net/snapshots-uo-tank.bin`, the
-    /// Panzer IV's main gun, configstring 7's 42): every frame it is in
-    /// flight it holds one voice on itself, the stock `artillery_whiz_low`
-    /// and `_high` rows of `gmi_mp_artillery.csv` at the blended volume of
-    /// its closing rate on the listener, and the frame it explodes
-    /// (`eType` 0) the voice ends.
+    /// `net/snapshots-uo-tank.bin` on `gmi_mp_artillery.csv`'s
+    /// `artillery_whiz_low` and `_high`.
     #[test]
     fn the_uo_tank_capture_shell_whizzes_in_flight() {
         use crate::fx::registry::uo_captures::weapons;
@@ -3793,10 +3646,8 @@ mod tests {
         assert!(flying >= 1 && ended >= 1, "{flying} {ended}");
     }
 
-    /// The bipod capture's 3 s burst (`net/snapshots-uo-mg.bin`): the
-    /// mg34's 70 ms `fireTime` plus 51 ms bridges every gap between the
-    /// snapshots' shots, so one loop runs from the first shot until 121 ms
-    /// past the last, and then ends.
+    /// `net/snapshots-uo-mg.bin`: the mg34's 70 ms `fireTime` plus 51 ms
+    /// bridges every gap between the shots.
     #[test]
     fn the_uo_mg_capture_holds_one_fire_loop_through_the_burst() {
         use crate::fx::registry::uo_captures::weapons;
@@ -3843,8 +3694,6 @@ mod tests {
         }
     }
 
-    /// UO's MG fire loop: a shot holds it `fireTime` + 51 ms, a later shot
-    /// re-arms it, and it ends on the stop alias; 1.1 never starts one.
     #[test]
     fn a_uo_body_holds_its_fire_loop_past_the_last_shot() {
         let fs = Pk3Fs::empty();
@@ -3914,9 +3763,7 @@ mod tests {
         assert!(a.fire_loops.is_empty());
     }
 
-    /// UO's looping dedupe (0x4523c0): a fire loop starts at a volume drawn
-    /// between the row's bounds, and each later frame's call drops it to
-    /// `vol_min`.
+    /// 0x4523c0.
     #[test]
     fn a_uo_fire_loop_refreshes_to_its_rows_vol_min() {
         let mut fs = Pk3Fs::empty();
@@ -3966,9 +3813,7 @@ mod tests {
         assert!(drawn.iter().any(|v| *v > 1.26), "the start draws {drawn:?}");
     }
 
-    /// 0x452870's cull ahead of the refresh: a UO fire loop whose body is
-    /// past the row's `dist_max` ends, one at exactly `dist_max` is kept,
-    /// and one back in range starts again.
+    /// 0x452870.
     #[test]
     fn a_uo_fire_loop_past_dist_max_ends_and_restarts_in_range() {
         let mut fs = Pk3Fs::empty();
@@ -4018,12 +3863,8 @@ mod tests {
         assert!(a.table.looping(again).is_some(), "restarted in range");
     }
 
-    /// The bazooka capture (`net/snapshots-uo-bazooka.bin`, coduo-diff.md
-    /// 19): the round rides entity 158 as `eType` 4 for eight snapshots and
-    /// blows on it as `eType` 0. Its `projectileSound` holds one voice on
-    /// the missile for exactly those snapshots and stops on the explode.
-    /// The stock row is `null.wav`, so retail's round flies silent: with it
-    /// the same snapshots start no voice and count no miss.
+    /// `net/snapshots-uo-bazooka.bin` (coduo-diff.md 19): eight snapshots as
+    /// `eType` 4. The stock row is `null.wav`, so retail's round flies silent.
     #[test]
     fn the_uo_bazooka_capture_plays_its_projectile_sound_in_flight() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -4083,9 +3924,7 @@ mod tests {
         }
     }
 
-    /// A CoD4 table plays every row at 1.7's master scale, 0.75 under the
-    /// shell's 0.8 master: `snd_volume`'s default times iw3mp.exe's double
-    /// at 0x70b0c8 (cod4-sound.md 5).
+    /// cod4-sound.md 4.
     #[test]
     fn a_cod4_table_plays_at_the_1_7_master_scale() {
         let mut a = cod4_silent(&Pk3Fs::empty());
@@ -4099,8 +3938,6 @@ mod tests {
         );
     }
 
-    /// A download's `reopen` under a CoD4 zone table keeps the table: there
-    /// are no csvs on the search path to reload it from.
     #[test]
     fn reopen_keeps_a_cod4_zone_table() {
         let csv = "name,file\nweap_m4_fire,weapons/m4.wav\n";
@@ -4114,8 +3951,6 @@ mod tests {
         assert!(a.aliases.get("weap_m4_fire").is_some());
     }
 
-    /// A file a new CoD4 table's search path overlays under a name already
-    /// decoded plays the new file, not the old decode.
     #[test]
     fn a_cod4_table_drops_the_old_search_paths_decodes() {
         use crate::audio::bank::tests::wav;
@@ -4155,9 +3990,6 @@ mod tests {
         a
     }
 
-    /// A CoD4 frame asks for its ambient every time: a file that does not
-    /// open is read once until the bank is new, and a silent system, whose
-    /// voice ends each frame, remembers which ambient it logged.
     #[test]
     fn an_ambient_asked_for_every_frame_fails_and_logs_once() {
         let mut fs = Pk3Fs::empty();
@@ -4219,8 +4051,6 @@ mod tests {
             .count()
     }
 
-    /// `snd_restart` opens the device again and the ambient plays on it;
-    /// one that will not open a second time leaves the first mixer up.
     #[test]
     fn snd_restart_opens_the_device_again() {
         let (mut a, fs) = on_a_device();
@@ -4243,9 +4073,6 @@ mod tests {
         assert_eq!(playing(&a), 1);
     }
 
-    /// The device goes away under a level: 3 s on its voices end, and the
-    /// ambient plays again within the retry wait once a device is back, at
-    /// the server's `soundFade` level.
     #[test]
     fn a_lost_device_comes_back_with_the_ambient() {
         let (mut a, fs) = on_a_device();
@@ -4269,8 +4096,6 @@ mod tests {
         assert_eq!(a.watch.retry_ms, RETRY_MS.1);
     }
 
-    /// The menu's music, played once by its `onOpen`, starts with the
-    /// first device; the level after it does not get it.
     #[test]
     fn a_device_found_in_the_menu_plays_its_music() {
         let (mut a, fs) = on_a_device();
@@ -4287,7 +4112,6 @@ mod tests {
         assert_eq!(a.menu_loop, None);
     }
 
-    /// `--no-audio` never looks for a device.
     #[test]
     fn a_system_without_audio_stays_silent() {
         let fs = Pk3Fs::empty();
@@ -4297,10 +4121,7 @@ mod tests {
         assert!(!a.enabled() && a.watch.silent_ms == 0.0);
     }
 
-    /// `SND_PlayAmbientAlias`: a new track fades in on the other slot
-    /// while the old one fades out and ends; the same row is a no-op, a
-    /// row of the same file only ramps the volume, and a blank alias
-    /// (`ambientStop`) changes nothing.
+    /// `SND_PlayAmbientAlias` (cod2-sound.md 7.3).
     #[test]
     fn cod2_ambients_crossfade() {
         let fs = Pk3Fs::empty();
@@ -4343,8 +4164,6 @@ mod tests {
         assert_eq!(a.table.len(), 1);
     }
 
-    /// A script's `setReverb` room ends with its level: nothing on the next
-    /// one, or in the menu, switches its slot off.
     #[test]
     fn a_scripts_reverb_ends_with_its_level() {
         let none = HashMap::new();
@@ -4359,9 +4178,6 @@ mod tests {
         assert_eq!(a.room_wet, 0.0);
     }
 
-    /// A started CoD2 row with a `subtitle` cell queues its key for the
-    /// HUD, on for at least `cg_subtitleMinTime`; a row without one, and
-    /// the menu's sounds, queue nothing.
     #[test]
     fn cod2_rows_queue_their_subtitles() {
         let mut fs = Pk3Fs::empty();
