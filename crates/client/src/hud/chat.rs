@@ -3,7 +3,7 @@
 //! and timing are in docs/research/cod11-chat.md.
 
 use super::HudQuad;
-use super::font::{Slot, TextStyle, UiFonts, trap_width};
+use super::font::{Font, Slot, TextStyle, UiFonts, trap_width};
 use super::hudelem::Virtual;
 use super::player::{menu_text_rgba, text_width};
 
@@ -20,7 +20,7 @@ pub const WRAP_COD4: usize = 53;
 /// The cgame copies 0x95 bytes of the localized line, a `char` each here.
 const MAX_LINE: usize = 149;
 /// Text scale of font 0 (0x3e555555).
-const SCALE: f32 = 0.208_333_33;
+pub const SCALE: f32 = 0.208_333_33;
 
 /// The cgame's chat cvars, archived in every cgame's table (1.1 rows at
 /// 0x30074ed4 and 0x30074ec4, 1.5 0x30076e94/0x30076e84, UO
@@ -35,6 +35,8 @@ pub struct Rules {
     pub time_ms: i32,
     /// UO's continuation opens with the message's first code too.
     pub uo: bool,
+    /// Visible characters before a line wraps.
+    pub width: usize,
 }
 
 impl Default for Rules {
@@ -43,6 +45,7 @@ impl Default for Rules {
             height: CHAT_LINES as i32,
             time_ms: CHAT_TIME_MS,
             uo: false,
+            width: WRAP,
         }
     }
 }
@@ -56,6 +59,7 @@ impl Rules {
             height: int("cg_chatHeight", CHAT_LINES as i32),
             time_ms: int("cg_chatTime", CHAT_TIME_MS),
             uo,
+            width: WRAP,
         }
     }
 
@@ -104,11 +108,6 @@ impl Chat {
     /// with the colour the line had reached. A height or time below 1
     /// zeroes both counters and keeps nothing (CG_AddToTeamChat's head).
     pub fn push(&mut self, text: &str, now_ms: i32) {
-        self.push_wrapped(text, now_ms, WRAP);
-    }
-
-    /// [`Self::push`], broken past `width` visible characters.
-    pub fn push_wrapped(&mut self, text: &str, now_ms: i32, width: usize) {
         let Some(h) = self.rules.height().filter(|_| self.rules.time_ms >= 1) else {
             self.head = 0;
             self.tail = 0;
@@ -119,7 +118,7 @@ impl Chat {
             .take(MAX_LINE)
             .filter(|&c| c != '\u{19}')
             .collect();
-        for line in wrap(&text, width, self.rules.uo) {
+        for line in wrap(&text, self.rules.width, self.rules.uo) {
             self.slots[self.head.rem_euclid(h) as usize] = (line, now_ms);
             self.head += 1;
         }
@@ -155,7 +154,7 @@ impl Chat {
     /// Every line from the newest down to the tail as (row, text, arrival),
     /// row -1 the newest. A slot is read at this frame's height, whatever
     /// height wrote it.
-    fn held(&self) -> Vec<(i32, String, i32)> {
+    pub fn held(&self) -> Vec<(i32, String, i32)> {
         let Some(h) = self.rules.height() else {
             return Vec::new();
         };
@@ -237,66 +236,52 @@ impl Chat {
     }
 }
 
-/// A line as CoD2 and CoD4 draw it: `row` -1 is the newest, one less a line
-/// up, `strip` the colour behind the text.
-pub struct ChatLine {
-    pub row: i32,
-    pub text: String,
-    pub alpha: f32,
-    pub strip: [f32; 4],
+/// Draws a string at a window px point, glyph scale and colour.
+type DrawText<'a> = dyn Fn(&str, [f32; 2], f32, [f32; 4], &mut Vec<HudQuad>) + 'a;
+
+/// What differs between CoD2's and CoD4's `CG_DrawChatMessages`.
+pub struct StripStyle<'a> {
+    pub font: &'a Font,
+    /// Letters and lines, grid units tall.
+    pub size: f32,
+    /// How far the strip runs past the text's width.
+    pub pad: f32,
+    pub bar: Option<&'a str>,
+    pub text: &'a DrawText<'a>,
 }
 
 impl Chat {
-    /// The held lines still visible at `now_ms`: the strip takes the colour
-    /// of the line's leading `^N` (white without one) at a quarter.
-    pub fn lines(&self, now_ms: i32) -> Vec<ChatLine> {
-        let line = |(row, text, t): (i32, String, i32)| {
-            let alpha = self.alpha(now_ms, t)?;
-            let lead: String = text.chars().take(2).chain(['x']).collect();
-            let [r, g, b, _] = super::font::split_color_codes(&lead, [1.0; 4])[0].1;
-            Some(ChatLine {
-                row,
-                alpha,
-                strip: [r * 0.25, g * 0.25, b * 0.25, alpha * 0.6],
-                text,
-            })
-        };
-        self.held().into_iter().filter_map(line).collect()
-    }
-
-    /// CoD2's `CG_DrawChatMessages` (Mac 0x1cf0d0; cod2-hud.md 14): the
-    /// newest line's strip at `cg_hudChatPosition`'s y (`pos`, 150 by
-    /// default, truncated) less 10, each older one 10 above, left-aligned
-    /// on the screen. The strip starts at x 0; the text, codes and all,
-    /// starts at the position's x truncated (5) in white.
-    pub fn build_cod2(
-        &mut self,
-        fonts: &UiFonts,
+    /// `CG_DrawChatMessages` past its [`Self::expire`] (CoD2 Mac 0x1cf0d0,
+    /// cod2-hud.md 14; CoD4 `iw3mp.exe` 0x42d0d0, cod4-hud.md 4): lines
+    /// stack up from `pos`, each on a strip in its leading `^N`'s colour.
+    pub fn build_strips(
+        &self,
+        style: &StripStyle,
         now_ms: i32,
         sp: &super::cod2elem::ScreenPlacement,
         pos: [f32; 2],
         out: &mut Vec<HudQuad>,
     ) {
-        let x0 = pos[0].trunc();
-        let y0 = pos[1].trunc();
-        let screen_h = sp.real_size[1];
-        let font = fonts.pick(Slot::Default, SCALE, screen_h);
+        let scale = style.size / 48.0;
         let k = sp.virtual_to_real[1];
-        self.expire(now_ms);
-        for l in self.lines(now_ms) {
-            let line = l.text.as_str();
-            let top = y0 + 10.0 * l.row as f32;
-            let width = text_width(font, line, SCALE).trunc();
-            let (x, w) = sp.axis(0, 0.0, width + 24.0, 1);
-            let (y, h) = sp.axis(1, top, 10.0, 1);
-            out.push(HudQuad::rect([x, y, w, h], l.strip, "hudColorBar"));
-            let (tx, _) = sp.axis(0, x0, 0.0, 1);
-            let (ty, _) = sp.axis(1, top + 9.0 - 48.0 * SCALE, 0.0, 1);
-            let px = SCALE / font.unit_scale() * k;
-            let rgba = [1.0, 1.0, 1.0, l.alpha];
-            // `UI_DrawText` style 3 (CoD2MP_s.exe 0x4c79ae).
-            let style = TextStyle::COD2;
-            super::font::layout_styled(font, line, tx, ty, px, rgba, style, k, out);
+        let px = scale / style.font.unit_scale() * k;
+        for (row, line, t) in self.held() {
+            let Some(alpha) = self.alpha(now_ms, t) else {
+                continue;
+            };
+            let top = pos[1].trunc() + style.size * row as f32;
+            if let Some(bar) = style.bar {
+                let lead: String = line.chars().take(2).chain(['x']).collect();
+                let [r, g, b, _] = super::font::split_color_codes(&lead, [1.0; 4])[0].1;
+                let width = text_width(style.font, &line, scale).trunc();
+                let (x, w) = sp.axis(0, 0.0, width + style.pad, 1);
+                let (y, h) = sp.axis(1, top, style.size, 1);
+                let rgba = [r * 0.25, g * 0.25, b * 0.25, alpha * 0.6];
+                out.push(HudQuad::rect([x, y, w, h], rgba, bar));
+            }
+            let (x, _) = sp.axis(0, pos[0].trunc(), 0.0, 1);
+            let (y, _) = sp.axis(1, top + style.size - 1.0 - 48.0 * scale, 0.0, 1);
+            (style.text)(&line, [x, y], px, [1.0, 1.0, 1.0, alpha], out);
         }
     }
 }
@@ -470,17 +455,6 @@ mod tests {
         assert_eq!(wrap(&x95, WRAP, false)[1], "^7xxxxx");
     }
 
-    /// A `char` is a byte of retail's line, whatever UTF-8 makes of it.
-    #[test]
-    fn a_line_past_ascii_keeps_its_149_characters() {
-        let mut c = Chat::new();
-        c.push(&"\u{e0}".repeat(200), 0);
-        let held = texts(&mut c);
-        assert_eq!(held.len(), 2);
-        let kept = held.concat().matches('\u{e0}').count();
-        assert_eq!(kept, MAX_LINE);
-    }
-
     #[test]
     fn team_chats_only_drops_the_public_lines() {
         assert!(takes(false, None));
@@ -551,6 +525,10 @@ mod tests {
         assert_eq!(held.len(), CHAT_LINES);
         assert_eq!(held[0], "m9");
         assert_eq!(held[7], "m2");
+        let mut c = Chat::new();
+        c.push(&"\u{e0}".repeat(200), 0);
+        let kept = texts(&mut c).concat().matches('\u{e0}').count();
+        assert_eq!(kept, MAX_LINE, "a line cut by characters, not bytes");
     }
 
     /// The draw's lines, newest first, at time 0.

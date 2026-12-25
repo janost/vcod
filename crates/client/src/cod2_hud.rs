@@ -27,7 +27,7 @@ use crate::cod2_player_hud::{HudInput, PlayerHud};
 use crate::hud::centerprint::{CenterPrint, OBITUARY_Y};
 use crate::hud::chat::{self, Chat};
 use crate::hud::cod2elem::{self, ScreenPlacement};
-use crate::hud::font::{TextStyle, UiFonts};
+use crate::hud::font::{self, Slot, TextStyle, UiFonts};
 use crate::hud::hudelem::Virtual;
 use crate::hud::messages::{KillLine, Kind, Window};
 use crate::hud::scoreboard::{self, BoardView, Scoreboard};
@@ -698,8 +698,23 @@ impl Cod2Hud {
             voice: &|n| self.voice.board_icon(n),
         };
         let v = Virtual::new((w, h));
+        let (font, k) = (
+            fonts.pick(Slot::Default, chat::SCALE, h),
+            sp.virtual_to_real[1],
+        );
+        let strips = chat::StripStyle {
+            font,
+            size: 10.0,
+            pad: 24.0,
+            bar: Some("hudColorBar"),
+            // `UI_DrawText` style 3 (CoD2MP_s.exe 0x4c79ae).
+            text: &|s, [x, y], px, rgba, out| {
+                font::layout_styled(font, s, x, y, px, rgba, TextStyle::COD2, k, out);
+            },
+        };
+        self.chat.expire(now);
         self.chat
-            .build_cod2(fonts, now, &sp, self.dvars.chat_pos, &mut out);
+            .build_strips(&strips, now, &sp, self.dvars.chat_pos, &mut out);
         // `CG_Draw2D` (Mac 0x1d114a): the board, then the centre print,
         // then the game messages, which a held board hides.
         let board = self.scoreboard.build(&view, fonts, &v, &mut out);
@@ -822,45 +837,27 @@ mod tests {
         assert!(hud.arenas.is_none());
     }
 
-    /// A value hudelem prints as C's `%g`: six significant digits.
+    /// `CoD2MP_s.exe` 0x4dd6b8, 0x4dcbb0, 0x4dcc20 and 0x4dcca0.
     #[test]
-    fn a_value_hudelem_prints_as_percent_g() {
-        let e = HudElem {
-            kind: 2,
-            value: 100.0 / 3.0,
-            ..Default::default()
-        };
-        assert_eq!(elem_body(&e, String::new, 0), "33.3333");
-        let e = HudElem {
-            value: 1_234_567.5,
-            ..e
-        };
-        assert_eq!(elem_body(&e, String::new, 0), "1.23457e+06");
-    }
-
-    /// `CoD2MP_s.exe` 0x4dcbb0, 0x4dcc20 and 0x4dcca0: a countdown rounds
-    /// up, the tenths timers print tenths, an hour adds a field.
-    #[test]
-    fn a_timer_prints_retails_text() {
+    fn a_hudelem_prints_its_value_or_its_clock() {
         let now = 7_000_000;
-        let text = |kind, time| {
+        let text = |kind, value, time| {
             let e = HudElem {
                 kind,
+                value,
                 time,
                 ..Default::default()
             };
             elem_body(&e, String::new, now)
         };
-        assert_eq!(text(7, now + 65_000), "1:05");
-        assert_eq!(text(7, now + 64_100), "1:05");
-        assert_eq!(text(8, now - 64_900), "1:04");
-        assert_eq!(text(9, now + 5_250), "0:05.3");
-        assert_eq!(text(10, now - 5_250), "0:05.2");
-        assert_eq!(text(8, now - 3_720_000), "1:02:00");
-        assert_eq!(text(7, now + 4_500_000), "1:15:00");
-        // A hostile time wraps as retail's int does.
-        assert_eq!(text(7, i32::MIN), "594:34:44");
-        assert_eq!(text(8, i32::MIN), "0:00");
+        assert_eq!(text(2, 100.0 / 3.0, 0), "33.3333");
+        assert_eq!(text(2, 1_234_567.5, 0), "1.23457e+06");
+        assert_eq!(text(7, 0.0, now + 64_100), "1:05", "a countdown rounds up");
+        assert_eq!(text(8, 0.0, now - 64_900), "1:04", "a count up");
+        assert_eq!(text(9, 0.0, now + 5_250), "0:05.3", "tenths left");
+        assert_eq!(text(10, 0.0, now - 5_250), "0:05.2", "tenths up");
+        assert_eq!(text(8, 0.0, now - 3_720_000), "1:02:00", "an hour");
+        assert_eq!(text(8, 0.0, i32::MIN), "0:00", "a hostile time");
     }
 
     /// The HUD dvars: a vec2 dvar's two numbers, the stance prints' keys

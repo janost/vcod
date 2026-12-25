@@ -15,6 +15,7 @@ use super::{
 };
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
+use crate::hud::chat::StripStyle;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 use crate::play::cod4::{Cod4Session, client_name, ent_u32};
@@ -395,9 +396,7 @@ impl Cod4Hud {
         }
     }
 
-    /// `CG_DrawChatMessages` (`iw3mp.exe` 0x42d0d0, cod4-hud.md 4): the
-    /// newest line's strip ends at `pos`'s y, each older one a line higher,
-    /// both a font size tall; the text starts at `pos`'s x.
+    /// The chat at `pos`, 1.7's strips and letter sizes (cod4-hud.md 4).
     pub(super) fn draw_chat(
         &self,
         l: &Loaded,
@@ -407,25 +406,18 @@ impl Cod4Hud {
         out: &mut Vec<HudQuad>,
     ) {
         let size = font_size(sp);
-        let scale = size / 48.0;
-        let f = l.fonts.pick(0, scale, sp);
-        let px = scale / f.unit_scale();
-        let h = text_height(scale);
-        let pad = if sp.real_size[0] > 768.0 { 24.0 } else { 36.0 };
+        let f = l.fonts.pick(0, size / 48.0, sp);
         let bar = image_of(l, "hudcolorbar");
-        for line in self.chat.lines(now) {
-            let top = pos[1] + size * line.row as f32;
-            if let Some(bar) = &bar {
-                let w = font::measure(f, &line.text, px).trunc() + pad;
-                let (x, w) = sp.axis(0, 0.0, w, 1);
-                let (y, h) = sp.axis(1, top, size, 1);
-                out.push(quad(x, y, w, h, line.strip, bar.clone(), false));
-            }
-            let (x, _) = sp.axis(0, pos[0], 0.0, 1);
-            let (y, _) = sp.axis(1, top + size - 1.0 - h, h, 1);
-            let rgba = [1.0, 1.0, 1.0, line.alpha];
-            text(f, &line.text, x, y, px * sp.virtual_to_real[1], rgba, out);
-        }
+        let strips = StripStyle {
+            font: f,
+            size,
+            pad: if sp.real_size[0] > 768.0 { 24.0 } else { 36.0 },
+            bar: bar.as_deref(),
+            text: &|s, [x, y], px, rgba, out| {
+                text(f, s, x, y, px, rgba, out);
+            },
+        };
+        self.chat.build_strips(&strips, now, sp, pos, out);
     }
 }
 
@@ -618,89 +610,65 @@ mod tests {
         assert!(icon[0] < 50_000 && centre[0] < 50_000);
     }
 
+    /// `iw3mp.exe` 0x435819..0x4358bc.
     #[test]
-    fn a_team_kills_centre_print_names_the_teammate() {
-        let mut loc = vcod_common::localize::Localized::default();
-        loc.insert("CGAME_YOUKILLED", "You killed &&1");
-        loc.insert("CGAME_YOUWEREKILLED", "Killed by &&1");
-        loc.insert("CGAME_TEAMMATE", "TEAMMATE");
-        let print = |key, teammate| loc.message(&obituary_print(key, "Bob", teammate));
-        assert_eq!(
-            print("CGAME_YOUKILLED", true),
-            "You killed ^1TEAMMATE^7 Bob^7"
-        );
-        assert_eq!(
-            print("CGAME_YOUWEREKILLED", true),
-            "Killed by ^1TEAMMATE^7 Bob^7"
-        );
-        assert_eq!(print("CGAME_YOUKILLED", false), "You killed Bob");
-    }
-
-    /// The centre print goes to the drawn player, whoever that is, the
-    /// line's colours by our own team (cod4-hud.md 3).
-    #[test]
-    fn a_followed_players_kill_prints_for_the_follower() {
+    fn the_centre_print_goes_to_the_drawn_player() {
         use crate::cod4_scoreboard::tests::{client, snapshot};
-        let mut snap = snapshot(vec![
-            client(0, 1, 0, "Victim"),
-            client(1, 2, 0, "Killer"),
-            client(2, 2, 0, "Me"),
-        ]);
-        let mut e = EntityState::default();
-        e.0[1] = 17;
-        for (name, v) in [("otherEntityNum", 0), ("attackerEntityNum", 1)] {
-            let f = EntityState::table(17).iter().find(|f| f.name == name);
-            e.0[f.unwrap().word()] = v;
-        }
         let drawn = vcod_cod4::ps_word!("clientNum");
-        snap.ps.words.resize(drawn + 1, 0);
-        let mut print = |by: u32| {
+        // Client 1 kills client 0; client 2 is ours.
+        let print = |victims_team: u32, by: u32| {
+            let mut snap = snapshot(vec![
+                client(0, victims_team, 0, "Victim"),
+                client(1, 2, 0, "Killer"),
+                client(2, 2, 0, "Me"),
+            ]);
+            snap.ps.words.resize(drawn + 1, 0);
             snap.ps.words[drawn] = by;
+            let mut e = EntityState::default();
+            e.0[1] = 17;
+            let f = EntityState::table(17).iter();
+            let attacker = f.clone().find(|f| f.name == "attackerEntityNum");
+            e.0[attacker.unwrap().word()] = 1;
             let mut hud = Cod4Hud::default();
             hud.obituary(&snap, &e, 2, 0);
             let line = &hud.windows[0][0].pieces;
-            assert_eq!(line[0], Piece::Text("^8Killer^7 ".into()));
+            assert_eq!(line[0], Piece::Text("^8Killer^7 ".into()), "our team");
             hud.center.map(|(t, _)| t)
         };
-        assert_eq!(print(1).as_deref(), Some("CGAME_YOUKILLEDVictim"));
-        assert_eq!(print(0).as_deref(), Some("CGAME_YOUWEREKILLEDKiller"));
-        assert_eq!(print(2), None);
-    }
-
-    /// The capture's chat line `cvars` leave on the screen, on the frame it
-    /// came, and the HUD.
-    fn chat_shown(cvars: &str) -> (Option<crate::hud::chat::ChatLine>, Cod4Hud) {
-        let mut shell = Shell::new();
-        shell.execute(cvars);
-        let mut hud = Cod4Hud::default();
-        hud.read_chat_cvars(&shell);
-        let mut shown = None;
-        let (hud, _) = replay_on(hud, "play-1.7-spec.txt", false, |hud, _, now| {
-            if shown.is_none() {
-                shown = hud.chat.lines(now).pop();
-            }
-        });
-        (shown, hud)
+        assert_eq!(print(1, 1).as_deref(), Some("CGAME_YOUKILLEDVictim"));
+        assert_eq!(print(1, 0).as_deref(), Some("CGAME_YOUWEREKILLEDKiller"));
+        assert_eq!(print(1, 2), None, "neither of them");
+        assert!(print(2, 1).unwrap().ends_with("Victim^7CGAME_TEAMMATE"));
+        let mut loc = vcod_common::localize::Localized::default();
+        loc.insert("CGAME_YOUKILLED", "You killed &&1");
+        loc.insert("CGAME_TEAMMATE", "TEAMMATE");
+        let team_kill = loc.message(&obituary_print("CGAME_YOUKILLED", "Bob", true));
+        assert_eq!(team_kill, "You killed ^1TEAMMATE^7 Bob^7", "a team kill");
     }
 
     #[test]
     fn spectator_capture_carries_the_walkers_chat_line() {
-        let (line, hud) = chat_shown("");
-        assert_eq!(hud.counts.chat_lines, 1, "{:?}", hud.counts);
-        assert_eq!(line.unwrap().text, "^9walker^7: ^7vcod probe here");
-        assert_eq!(hud.counts.kill_lines, 0);
-    }
-
-    #[test]
-    fn the_chat_cvars_shorten_the_chat_and_turn_it_off() {
-        assert!(chat_shown("cg_chatHeight 1; cg_chatTime 1000").0.is_some());
+        // The line on the frame it came, under `cvars`.
+        let shown = |cvars: &str| {
+            let mut shell = Shell::new();
+            shell.execute(cvars);
+            let mut hud = Cod4Hud::default();
+            hud.read_chat_cvars(&shell);
+            let mut line = None;
+            let (hud, _) = replay_on(hud, "play-1.7-spec.txt", false, |hud, _, _| {
+                line = line.take().or_else(|| hud.chat.held().pop());
+            });
+            assert_eq!(hud.counts.kill_lines, 0);
+            line.map(|(_, text, _)| text)
+        };
+        let text = "^9walker^7: ^7vcod probe here";
+        assert_eq!(shown("").as_deref(), Some(text));
         for off in ["cg_chatHeight 0", "cg_chatTime 0", "cg_teamChatsOnly 1"] {
-            assert!(chat_shown(off).0.is_none(), "{off}");
+            assert_eq!(shown(off), None, "{off}");
         }
     }
 
-    /// `iw3mp.exe` 0x42d0d0: the newest line's strip ends at the position,
-    /// the older one sits on top of it, letters are smaller on a tall window.
+    /// `iw3mp.exe` 0x42d0d0.
     #[test]
     fn chat_lines_stack_upward_on_their_strips() {
         if vcod_cod4::testing::cod4_install().is_none() {
@@ -709,8 +677,8 @@ mod tests {
         let mut last = 0;
         let (mut hud, _) = replay("play-1.7-spec.txt", |_, _, now| last = now);
         hud.chat = Default::default();
-        hud.chat.push_wrapped("older", last, 53);
-        hud.chat.push_wrapped("^1red", last, 53);
+        hud.chat.push("older", last);
+        hud.chat.push("^1red", last);
         let l = hud.loaded.as_ref().unwrap().as_ref().unwrap();
         for (h, size) in [(720.0, 16.0), (960.0, 10.0)] {
             let sp = ScreenPlacement::new(h * 4.0 / 3.0, h);

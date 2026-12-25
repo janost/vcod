@@ -905,6 +905,8 @@ T "^1vcod ^7test server with a rather long host name here" 185.6665 450.0 0.2000
     #[test]
     fn a_short_board_pins() {
         let (scores, clients) = short_scores();
+        let at = |top| board(&scores, clients.clone(), 0, top, true);
+        assert_eq!(at(20), at(1), "scrolled, then players left");
         pin(
             "short_own",
             &board(&scores, clients.clone(), 0, 0, false),
@@ -1035,21 +1037,15 @@ P white 675.66656 338.35 3.3379998 3.1499999 [0.8, 0.4, 0.0, 0.75]
         );
     }
 
-    /// Players left while the board was scrolled past the lines it still has.
-    #[test]
-    fn a_board_that_got_shorter_shows_its_last_screen() {
-        let (scores, clients) = short_scores();
-        let at = |top| board(&scores, clients.clone(), 0, top, true);
-        assert_eq!(at(20), at(1));
-        let (scores, clients) = long_scores();
-        let s = board(&scores, clients, 0, 30, true);
-        let lines = "top 9 total 22\nbottom 21 off true\n";
-        assert!(s.starts_with(lines), "{s}");
-    }
-
     #[test]
     fn a_long_board_pins() {
         let (scores, clients) = long_scores();
+        let past = board(&scores, clients.clone(), 0, 30, true);
+        let last_screen = "top 9 total 22\nbottom 21 off true\n";
+        assert!(
+            past.starts_with(last_screen),
+            "scrolled past the end: {past}"
+        );
         pin(
             "long_centred",
             &board(&scores, clients.clone(), 17, 0, false),

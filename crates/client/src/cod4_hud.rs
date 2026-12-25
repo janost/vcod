@@ -209,8 +209,10 @@ impl Cod4Hud {
     /// The frame's `cg_chatHeight`, `cg_chatTime` and `cg_teamChatsOnly`.
     pub(crate) fn read_chat_cvars(&mut self, shell: &Shell) {
         use crate::hud::chat;
-        let rules = chat::Rules::read(|c| shell.cvar(c), false);
-        self.chat.set_rules(rules);
+        self.chat.set_rules(chat::Rules {
+            width: chat::WRAP_COD4,
+            ..chat::Rules::read(|c| shell.cvar(c), false)
+        });
         self.team_chats_only = !chat::takes(false, shell.cvar("cg_teamChatsOnly"));
     }
 
@@ -276,7 +278,7 @@ impl Cod4Hud {
                         continue;
                     }
                     self.counts.chat_lines += 1;
-                    self.chat.push_wrapped(&t, now, crate::hud::chat::WRAP_COD4);
+                    self.chat.push(&t, now);
                 }
                 Command::GameMessage(t) => {
                     self.counts.game_messages += 1;

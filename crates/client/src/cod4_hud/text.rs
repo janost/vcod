@@ -137,14 +137,15 @@ pub(super) fn wrap_message(f: &Font, text: &str, width: f32) -> Vec<String> {
     let mut rest = text;
     while !rest.is_empty() {
         let (head, tail) = rest.split_at(line_break(rest, width, &measure));
+        rest = tail;
+        colour = last_colour(head).unwrap_or(colour);
         let ended = head.strip_suffix('\n');
         line.push_str(ended.unwrap_or(head));
-        colour = last_colour(head).unwrap_or(colour);
-        rest = tail;
-        if ended.is_some() {
-            lines.push(std::mem::take(&mut line));
-        } else if !tail.is_empty() {
-            lines.push(std::mem::take(&mut line));
+        if ended.is_none() && tail.is_empty() {
+            break;
+        }
+        lines.push(std::mem::take(&mut line));
+        if ended.is_none() {
             rest = tail.trim_start_matches(' ');
             if colour != '7' {
                 line = format!("^{colour}");
@@ -160,10 +161,8 @@ pub(super) fn wrap_message(f: &Font, text: &str, width: f32) -> Vec<String> {
 /// The last `^0` to `^9` in `s`.
 fn last_colour(s: &str) -> Option<char> {
     let codes = s.char_indices().rev().filter(|&(_, c)| c.is_ascii_digit());
-    codes
-        .filter(|&(at, _)| s[..at].ends_with('^'))
-        .map(|(_, c)| c)
-        .next()
+    let mut coded = codes.filter(|&(at, _)| s[..at].ends_with('^'));
+    coded.next().map(|(_, c)| c)
 }
 
 #[cfg(test)]

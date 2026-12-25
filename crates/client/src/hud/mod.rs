@@ -1995,7 +1995,8 @@ mod tests {
         use vcod_common::net::events::GameEvent;
         let mut hud = bare_hud();
         let p = &vcod_common::net::protocol::PROTOCOL_V1;
-        let ps = PlayerState::null(p);
+        let mut ps = PlayerState::null(p);
+        ps.fields[PlayerState::field_index(p, "clientNum").unwrap()] = 3;
         let clients: BTreeMap<u32, ClientState> = [(2, 1, "^1Me"), (3, 2, "Bob")]
             .into_iter()
             .map(|(n, team, name)| (n, ClientState::named(p, n, team, name)))
@@ -2038,26 +2039,11 @@ mod tests {
                 victim: ("Bob".into(), [0.25, 0.75, 0.25]),
             }]
         );
-    }
-
-    /// The strip behind a chat line takes the viewer's team colour off the
-    /// server's cvar, at a quarter (cod11-chat.md 3.2).
-    #[test]
-    fn the_chat_strip_takes_the_servers_team_colour() {
-        let p = &PROTOCOL_V1;
-        let mut ps = PlayerState::null(p);
-        ps.fields[PlayerState::field_index(p, "clientNum").unwrap()] = 3;
-        let clients = BTreeMap::from([(3, ClientState::named(p, 3, 2, "Bob"))]);
-        let loc = Localized::default();
-        let cvar = |n: &str| (n == "g_TeamColor_Allies").then(|| ".25 .75 .25".to_string());
-        let mut hud = bare_hud();
         hud.chat.push("Bob^7: hi", 0);
-        let quads = hud.build(&HudFrame {
-            cvar: &cvar,
-            ..frame(&ps, None, &loc, &clients)
-        });
+        let quads = hud.build(&f);
         let strip = quads.iter().find(|q| q.texture == "hudColorBar").unwrap();
-        assert_eq!(strip.rgba[..3], [0.0625, 0.1875, 0.0625]);
+        let team = [0.0625, 0.1875, 0.0625];
+        assert_eq!(strip.rgba[..3], team, "the chat strip in the viewer's");
     }
 
     /// A weapon kill's icon is its def's `killIcon` from the frame's
