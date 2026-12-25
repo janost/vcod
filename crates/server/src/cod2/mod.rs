@@ -958,7 +958,6 @@ impl Cod2Server {
             }
             conn::Incoming::Dropped => return,
         };
-        let svs = self.core.sv_time_ms;
         let ops = self.core.huff.decompress_block(&m.ops);
         let id = i32::from(m.server_id);
         let c = self.core.clients[slot].as_ref().unwrap();
@@ -979,14 +978,12 @@ impl Cod2Server {
             return;
         }
         let c = self.core.clients[slot].as_mut().unwrap();
-        conn::commit(c, from, &m);
-        // A zombie's `lastPacketTime` stands: it is freed `sv_zombietime` after
-        // the last packet before the drop.
-        if c.state == State::Zombie {
+        let zombie = c.state == State::Zombie;
+        conn::commit(c, from, &m, !stale && !zombie, self.core.sv_time_ms);
+        if zombie {
             return;
         }
         c.extra.last_heard = now;
-        c.link.last_packet_ms = svs;
         if stale {
             // `SV_ExecuteClientMessage` (0x809114e): an id from before a `fast_restart`
             // lets a primed client in, any other stale one gets the gamestate again.

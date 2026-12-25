@@ -175,18 +175,27 @@ impl Probe {
     }
 
     /// The seven stats packets again after a `requeststats` (a map
-    /// change's, cod4-map-cycle.md 1); their answers stay in the outbox.
-    pub(super) fn answer_stats(&mut self, sv: &mut Cod4Server, now: Instant) {
+    /// change's, cod4-map-cycle.md 1).
+    pub(crate) fn due_stats(&mut self) -> Vec<Vec<u8>> {
         if !std::mem::take(&mut self.stats_due) {
-            return;
+            return Vec::new();
         }
         let stats = vcod_cod4::net::stats::Stats::fresh();
-        for idx in 0..vcod_cod4::net::stats::STAT_PACKETS {
-            let mut p = vec![0xff; 4];
-            p.extend_from_slice(b"stats\0");
+        let packet = |idx: usize| {
+            let mut p = b"\xff\xff\xff\xffstats\0".to_vec();
             p.extend_from_slice(&self.qport.to_le_bytes());
             p.push(idx as u8);
             p.extend_from_slice(stats.packet(idx));
+            p
+        };
+        (0..vcod_cod4::net::stats::STAT_PACKETS)
+            .map(packet)
+            .collect()
+    }
+
+    /// [`Self::due_stats`] sent; their answers stay in the outbox.
+    pub(super) fn answer_stats(&mut self, sv: &mut Cod4Server, now: Instant) {
+        for p in self.due_stats() {
             self.log("c2s", sv.core.sv_time_ms, &p);
             sv.handle_packet(self.addr, &p, now);
         }

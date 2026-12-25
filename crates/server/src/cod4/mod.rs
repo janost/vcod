@@ -1102,14 +1102,14 @@ impl Cod4Server {
         let conn::Incoming::Message(slot, m) = conn::incoming(&mut self.core, from, pkt) else {
             return;
         };
-        let svs = self.core.sv_time_ms;
         let stale = i32::from(m.server_id) != self.game.server_id & 0xff;
         let restarted = i32::from(m.server_id) & 0xf0 == self.game.server_id & 0xf0;
         let c = self.core.clients[slot].as_ref().unwrap();
         let resend = m.message_ack > c.gamestate_message;
         // Read to its `clc_EOF` before the netchan takes it: a forged or garbled one runs
         // nothing and moves neither the sequence nor the address.
-        let ops = if c.state > State::Connected && !stale {
+        let read = c.state > State::Connected && !stale;
+        let ops = if read {
             let key = clmsg::usercmd_key(
                 self.core.checksum_feed,
                 m.message_ack,
@@ -1168,11 +1168,10 @@ impl Cod4Server {
             return;
         }
         let c = self.core.clients[slot].as_mut().unwrap();
-        conn::commit(c, from, &m);
+        conn::commit(c, from, &m, read, self.core.sv_time_ms);
         if c.state == State::Zombie {
             return;
         }
-        c.link.last_packet_ms = svs;
         if c.state == State::Connected {
             // `SV_SendClientGameState`: only once all seven stats
             // packets are in; with none yet, the client is asked again.

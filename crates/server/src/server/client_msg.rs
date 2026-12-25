@@ -110,18 +110,26 @@ impl Server {
 
         if m.server_id != self.game.server_id {
             let c = self.core.clients[slot].as_mut().unwrap();
-            if m.server_id & 0xf0 != self.game.server_id & 0xf0 {
-                // A map change from the client's view; a fresh client's serverId 0 looks
-                // the same. Send the gamestate again once its ack is past the last one.
-                if i64::from(m.message_ack) > c.gamestate_message_num {
-                    c.accept(&m, now, sv_time_ms);
-                    self.send_gamestate(slot);
-                }
-            } else if c.state == ClientState::Primed {
-                // Restart path; retail promotes to CS_ACTIVE here. No
-                // usercmd came with it, so entry has no entering cmd.
-                c.accept(&m, now, sv_time_ms);
+            let restarted = m.server_id & 0xf0 == self.game.server_id & 0xf0;
+            // From another map (a fresh client's serverId 0 looks the same) the gamestate goes
+            // out again once the ack is past the last one; from before a restart a primed
+            // client enters (retail's `CS_ACTIVE`).
+            let answered = if restarted {
+                c.state == ClientState::Primed
+            } else {
+                i64::from(m.message_ack) > c.gamestate_message_num
+            };
+            if !answered {
+                return;
+            }
+            // Read by nobody: past the window it moves nothing (`engine::conn::commit`).
+            if c.link.in_window(&m) {
+                c.accept(&m, from, now, sv_time_ms);
+            }
+            if restarted {
                 self.enter_world(slot, None);
+            } else {
+                self.send_gamestate(slot);
             }
             return;
         }
@@ -135,8 +143,7 @@ impl Server {
         // to decode left it alone above.
         self.core.clients[slot].as_mut().unwrap().last_cmd = last_cmd;
         let c = self.core.clients[slot].as_mut().unwrap();
-        c.accept(&m, now, sv_time_ms);
-        c.link.addr = from; // NAT may move the port; the qport is the identity
+        c.accept(&m, from, now, sv_time_ms);
         self.game.packet_seq += 1;
         let mut commands_done = false;
         for op in ops {

@@ -224,13 +224,19 @@ pub fn incoming<F, X>(core: &mut EngineCore<Conn<F, X>>, from: SocketAddr, pkt: 
     Incoming::Message(slot, m)
 }
 
-/// `Netchan_Process`'s commit: the sequence, the address the client now
-/// sends from (NAT may move its port; the qport is its identity) and what
-/// it has seen of the server's commands.
-pub fn commit<F, X>(c: &mut Conn<F, X>, from: SocketAddr, m: &ClientMessage) {
+/// `Netchan_Process`'s commit: the sequence, the address (NAT may move its port; the qport is
+/// its identity), the acknowledge and, but for a zombie, `lastPacketTime`. A message not
+/// `read` to its end moves nothing past `Link::in_window`, though its answer goes out.
+pub fn commit<F, X>(c: &mut Conn<F, X>, from: SocketAddr, m: &ClientMessage, read: bool, svs: i32) {
+    if !read && !c.link.in_window(m) {
+        return;
+    }
     c.link.netchan.accept(m);
     c.link.addr = from;
     c.link.reliable_ack = m.reliable_ack;
+    if c.state != State::Zombie {
+        c.link.last_packet_ms = svs;
+    }
 }
 
 /// Whether the last message sent a slot is its gamestate: another `donedl` then

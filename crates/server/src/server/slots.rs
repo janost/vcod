@@ -274,6 +274,10 @@ impl Server {
         let Some(m) = z.link.netchan.process_in(pkt) else {
             return;
         };
+        if !z.link.in_window(&m) {
+            return;
+        }
+        z.link.netchan.accept(&m);
         if (0..z.link.netchan.outgoing_sequence as i32).contains(&m.message_ack) {
             z.message_ack = m.message_ack;
         }
