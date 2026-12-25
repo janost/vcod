@@ -2266,6 +2266,18 @@ fn spawn_playerstate(
     ps
 }
 
+/// What a script reads of a client between its `spawn` and the level's.
+pub(crate) fn spawn_state(
+    slot: usize,
+    origin: [f32; 3],
+    angles: [f32; 3],
+    mode: SpawnMode,
+) -> pmove::PlayerState {
+    let mut ps = spawn_playerstate(&PlayerState::default(), slot, 0, mode);
+    place(&mut ps, origin, angles, None);
+    pmove::PlayerState::from_wire(&ps)
+}
+
 /// `G_SetOrigin` and `SetClientViewAngle`: `delta_angles` is the spot's view less the last cmd's,
 /// wrapped to -180..180 as `AngleNormalize180` does (cod4-pmove.md 15).
 fn place(ps: &mut PlayerState, origin: [f32; 3], angles: [f32; 3], cmd: Option<&UserCmd>) {

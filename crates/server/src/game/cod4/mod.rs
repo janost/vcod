@@ -935,11 +935,13 @@ pub struct FrameEdges {
 
 impl Cod4ClientState {
     /// `ClientSpawn`'s memset of the client (0x80a7cc9; cod4-combat.md 10.2.3.2), the view then at
-    /// the spot's `angles`. The end frame rewrites the body's three mirrors.
-    pub fn spawned(&mut self, angles: [f32; 3]) {
+    /// the spot's `angles` and the playerstate the spawn's. The end frame rewrites the body's
+    /// mirrors.
+    pub fn spawned(&mut self, angles: [f32; 3], state: vcod_cod4::pmove::PlayerState) {
         let old = std::mem::take(self);
         *self = Cod4ClientState {
             view_angles: angles,
+            state: Some(state),
             rank: old.rank,
             prestige: old.prestige,
             guid: old.guid,
@@ -947,7 +949,6 @@ impl Cod4ClientState {
             buttons: old.buttons,
             corpse_source: old.corpse_source,
             death_anims: old.death_anims,
-            state: old.state,
             ..Default::default()
         };
     }

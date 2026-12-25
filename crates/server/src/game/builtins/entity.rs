@@ -331,7 +331,14 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
 
     host.clients[slot].weapons = crate::weapons::PlayerWeapons::default();
     if let Some(c4) = host.as_cod4_mut() {
-        c4.clients[slot].spawned(angles);
+        let state = crate::game::cod4::level::spawn_state(slot, moved, angles, mode);
+        c4.clients[slot].spawned(angles, state);
+        // The level still runs a `setOrigin` from before the spawn, for its teleport bit.
+        for (_, op) in (host.client_sim_ops.iter_mut()).filter(|(s, _)| *s == slot) {
+            if let crate::game::host::SimOp::SetOrigin { origin } = op {
+                *origin = moved;
+            }
+        }
     }
     // `ClientSpawn` leaves `pm_type` 0, so the next spawn's `positionWouldTelefrag` in this frame
     // sees the body.
@@ -344,7 +351,11 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     // CoD2's `ClientSpawn` stores 0x1000 in `ent->flags` (0x80f9202), in the
     // call: a `setStableMissile` after the spawn holds.
     if let Some(c2) = host.as_cod2_mut() {
-        c2.clients[slot].flags = crate::game::cod2_cmds::FL_SPAWN;
+        let ps = vcod_cod2::pmove::PlayerState::spawn(moved.into(), angles[1], 0);
+        let c = &mut c2.clients[slot];
+        c.flags = crate::game::cod2_cmds::FL_SPAWN;
+        c.view_angles = angles;
+        c.body = (mode == SpawnMode::Player).then(|| crate::game::cod2_blast::BlastBody::of(&ps));
     }
     // The memset empties the ammo: queued, so it stays ordered with the gives that follow (object
     // model doc, "The spawn's memset and the weapon op queue").

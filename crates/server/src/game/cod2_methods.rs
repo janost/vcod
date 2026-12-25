@@ -198,6 +198,12 @@ const ROWS: &[Row<Fight>] = rows! {
     setspawnweapon: "self setSpawnWeapon(\"mp40_mp\");" => |f| ps(f, "weapon"), Moves;
     dropitem: "self dropItem(\"mp40_mp\");" => guns, By(-1);
     viewkick: "self viewKick(40, self.origin + (100, 0, 0));" => kicked, Is(40_128_100);
+    // The body a script blasts is the new life's.
+    spawn: "old = self.origin + (0, 0, 10); self setOrigin(self.origin); \
+         self spawn(old + (0, 0, 110), self.angles); radiusDamage(old, 60, 30, 30); \
+         radiusDamage(self.origin + (0, 0, 10), 60, 20, 20);" => |f| stat(f, 0), By(-20);
+    spawn: "self setPlayerAngles((10, 30, 0)); self spawn(self.origin, (0, 200, 0)); \
+         a = self getPlayerAngles(); level.r = int(a[1] + 0.5);" => answer, Is(200);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"
