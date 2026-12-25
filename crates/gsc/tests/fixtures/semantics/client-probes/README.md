@@ -2746,8 +2746,7 @@ VCOD_NETSIM="ping=40,jitter=70" cargo run -p vcod -- --net-probe 127.0.0.1:<p> \
 
 The 2026-10-20 run (port 34213) is
 `crates/server/tests/fixtures/movers/mp_carentan-dm-crush.txt`: the `PROBE`
-lines, then the client's `RIDE` and trajectory lines and its `CMDS` lines,
-which carry the `commandTime` of every snapshot it parsed. `ride_ab.rs`'s
+lines, then the client's `CMDS` lines, which carry the `commandTime` of every snapshot it parsed. `ride_ab.rs`'s
 `a_blocked_slab_moves_on_a_frame_without_a_cmd_like_retail` replays the
 cmds (cod11-movers.md 12.3).
 

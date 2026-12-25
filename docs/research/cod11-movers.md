@@ -2810,7 +2810,7 @@ on retail 1.1d, mp_carentan, one `--probe-ride` client, 2026-10-12, retaken
 | File | Contents |
 |---|---|
 | `crates/server/tests/fixtures/movers/mp_carentan-dm-worldcopy.txt` | server `PROBE f` line per frame (player, health pack, copy) and the client's `CMDS` lines (section 21.3) |
-| `-worldcopy-wire.txt` | client `RIDE` line per snapshot, `RIDE_NEW` per entity that entered, trajectory lines |
+| `-worldcopy-wire.txt` | client `RIDE` line per snapshot on the copy and one either side, `RIDE_NEW` per entity that entered, trajectory lines |
 
 The player stands at (-512, 2688) on the street's terrain (z -23.875) with a
 pack dropped 40 east; a `script_brushmodel` spawned at (0, 0, -64) rises 96 in
