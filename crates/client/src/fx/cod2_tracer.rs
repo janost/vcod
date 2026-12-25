@@ -1,10 +1,7 @@
-//! CoD2's bullet tracer: a local entity on a linear trajectory from the
-//! shooter's muzzle to the hit (`CG_SpawnTracer`, Mac 0x1d9886), drawn
-//! each frame as one camera-facing quad (`CG_AddMovingTracer` 0x1dfef8,
-//! `CG_DrawTracer` 0x1db3a4). Who spawns one and how often is the event
-//! path's (`play::cod2_fx`); docs/research/cod2-efx.md 6.7. CoD4 1.7 draws
-//! the same streak as an `FX_Beam` with a corkscrew ([`Screw`],
-//! docs/research/cod4-effects.md 12).
+//! CoD2's bullet tracer: a local entity on a linear trajectory from the muzzle
+//! to the hit (`CG_SpawnTracer`, Mac 0x1d9886), drawn as one camera-facing quad
+//! (`CG_DrawTracer` 0x1db3a4; docs/research/cod2-efx.md 6.7). CoD4 1.7 draws an
+//! `FX_Beam` with a corkscrew ([`Screw`], docs/research/cod4-effects.md 12).
 
 use crate::fx::sim::FxQuad;
 use glam::Vec3;
@@ -45,11 +42,9 @@ pub struct Rules {
     pub screw: Option<Screw>,
 }
 
-/// CoD4 1.7's `cg_tracerScrewDist` and `cg_tracerScrewRadius`
-/// (iw3mp.exe 0x43cc45, 0x43cca7: 100 and 0.5): `CG_DrawTracer` (0x458390)
-/// cuts the beam into `len * 8 / dist` segments (8.0 at 0x70ae88) and
-/// `FX_Beam_GenerateVerts` (0x492ab0) moves segment end `i` by `radius`
-/// times the eight-point circle at 0x6d40c8, entry `i & 7`.
+/// CoD4 1.7's `cg_tracerScrewDist` and `cg_tracerScrewRadius`: `len * 8 / dist`
+/// segments, their ends `radius` off the axis round an eight-point circle
+/// (cod4-effects.md 12).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Screw {
     pub dist: f32,
@@ -97,7 +92,6 @@ pub const COD4: Rules = Rules {
     }),
 };
 
-/// One tracer in flight.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Tracer {
     pub rules: Rules,
@@ -113,9 +107,8 @@ pub struct Tracer {
 }
 
 impl Tracer {
-    /// `CG_SpawnTracer` under `rules` at `now` (seconds), back-dated `back_ms`
-    /// (`(rand() % cg.frametime) / 2`, the caller's roll). The life is
-    /// the whole distance at the rules' speed, truncated to whole ms.
+    /// `CG_SpawnTracer` under `rules` at `now` (seconds), back-dated `back_ms`,
+    /// the caller's roll of `(rand() % cg.frametime) / 2`.
     pub fn with(rules: Rules, muzzle: Vec3, hit: Vec3, now: f64, back_ms: i32) -> Tracer {
         let d = hit - muzzle;
         let dist = d.length();
@@ -200,18 +193,9 @@ impl Tracer {
     }
 }
 
-/// `FX_Beam_GenerateVerts` (iw3mp.exe 0x492ab0) for one beam from `begin`
-/// to `end` with radii `radius` at its ends: `flat`, the beam's direction
-/// on screen taken back into the world (`FX_GenerateBeam_GetFlatDelta`: the
-/// ends' clip positions past the near plane, divided,
-/// their difference with z and w zeroed through the inverse clip
-/// matrix), and `perp`, `flat x forward`. A cap point `radius` behind
-/// `begin` along `flat` (uv 0 0), then each segment end `i` of `n` at
-/// `i / n` along the beam, moved `screw.radius` by the circle's entry
-/// `i & 7` (x along `perp`, y along `flat`), its two side points
-/// `-r perp` (uv 1 0) and `+r perp` (uv 0 1), then a cap point ahead of
-/// `end` (uv 1 1). The uvs are the vertices' packed halves (0x3c00 and
-/// 0x3c000000 at 0x4933dd); the body samples the image's anti-diagonal.
+/// `FX_Beam_GenerateVerts` (iw3mp.exe 0x492ab0; cod4-effects.md 12): a cap, `n`
+/// segments round the screw, a cap. `flat` is the beam's direction on screen
+/// taken back into the world, `perp` `flat x forward`.
 fn beam(
     begin: Vec3,
     end: Vec3,
@@ -323,8 +307,6 @@ fn rules_width(r: &Rules, dist: f32) -> f32 {
 mod tests {
     use super::*;
 
-    /// The tail leaves the muzzle at 4500 u/s, the head 160 ahead until it
-    /// meets the hit, and the tracer dies as the tail gets there.
     #[test]
     fn the_streak_runs_from_muzzle_to_hit() {
         let t = Tracer::with(COD2, Vec3::ZERO, Vec3::new(1000.0, 0.0, 0.0), 1.0, 0);
@@ -343,8 +325,6 @@ mod tests {
         assert!((b.start - 0.992).abs() < 1e-6 && (b.end - 1.214).abs() < 1e-5);
     }
 
-    /// A shot across the view: the quad faces the eye, 0.8 either side up
-    /// close, wider past 5000 units.
     #[test]
     fn the_quad_faces_the_eye_and_widens_far_off() {
         let t = Tracer::with(
@@ -370,9 +350,7 @@ mod tests {
         assert_eq!(end_width(1e6), WIDTH * SCALE);
     }
 
-    /// CoD4's beam across the view: 160 units cut into 12 segments, a cap
-    /// each end, every segment end moved half a unit round the circle;
-    /// across the screen (`perp`, here z) the screw runs sin-like.
+    /// `perp` is z here.
     #[test]
     fn the_cod4_beam_screws() {
         let t = Tracer::with(
@@ -414,7 +392,6 @@ mod tests {
         assert!(none.is_empty());
     }
 
-    /// The stock material is an additive effect whose map is `tracer`.
     #[test]
     fn the_stock_material_loads() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

@@ -1,13 +1,5 @@
-//! CoD4's distortion effects on the live path: vcod-server's war on
-//! mp_crash with us joined on allies, played through `Cod4Client::pump`
-//! and the fx step `main` runs a frame (the session's map off
-//! `cod4_fly::load`, a headless renderer at CoD4's one sample). We
-//! throw a frag ahead; its explode (`explosions/grenadeexp_concrete_1`)
-//! carries `gfx_distortion_heat_far`, whose quads draw through the
-//! distortion pipeline over the scene copy and bend the frame, and
-//! `r_distortion` 0 draws the same frame without the bend.
-//! `VCOD_C4_SHOTS=<dir>` writes the frames. Needs `COD4_DIR` and an
-//! adapter with BC textures (lavapipe will do). cod4-effects.md 17.
+//! CoD4's distortion effects on the live path (cod4-effects.md 17): a thrown
+//! frag's explode bends the frame.
 
 use super::*;
 use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
@@ -157,14 +149,13 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
         let vm = c.take_view();
         let aspect = r.aspect();
         let view = c.draw_view(&fs, &mut r, &cam, vm, (80.0, aspect, false));
-        // the fx step and draw `main`'s view tail runs
+        // the fx step and draw of the client's frame
         let (_, right, up) = crate::camera::basis(view.yaw, view.pitch);
         fx.step(dt, time, None);
         fx.spawn_chained(&fs, time);
         let quads = fx.build_quads(cam.pos, right, up, time);
-        // the explode's haze; mp_crash's fires draw `gfx_distortion_heat`
-        // from the start, bending little (their red and green keys sit
-        // under 15 / 255)
+        // the explode's haze; mp_crash's fires draw `gfx_distortion_heat` from
+        // the start, bending little
         let explode = quads
             .iter()
             .any(|q| &*q.shader == "gfx_distortion_heat_far");

@@ -7,11 +7,9 @@ use super::fixture::{
 use super::*;
 use vcod_common::net::msg::{EsField, PsField};
 
-/// How long a tap is held down, and the floor on how often one starts: two
-/// frames down, six up at the probe's 60 Hz send rate, which is what fires
-/// cleanly on retail. The gap is raised to clear the weapon file's `fireTime`
-/// when that is longer, so a tap edge never races the shot before it;
-/// m1carbine_mp's is 0.135 s, past the floor.
+/// Two frames down, six up at the probe's 60 Hz: what fires cleanly on retail.
+/// The gap is raised to clear a longer `fireTime`, so a tap edge never races
+/// the shot before it.
 const PULSE_HOLD: Duration = Duration::from_millis(32);
 const PULSE_PERIOD: Duration = Duration::from_millis(128);
 const PULSE_MARGIN: Duration = Duration::from_millis(48);
@@ -22,16 +20,13 @@ fn data_secs(s: f32) -> Option<Duration> {
     Duration::try_from_secs_f32(s).ok()
 }
 
-/// The target's script. It kills itself rather than waiting to be shot, so the
-/// death half of the capture stands whether or not the shooter ever finds a
-/// line of sight.
+/// The target kills itself, so the death half stands whether or not the shooter
+/// ever finds a line of sight.
 const TARGET_KILL_AT: Duration = Duration::from_secs(10);
 
-/// And again every so often: each death is another death in the capture, and
-/// another roll of where the two stand, since retail's deathmatch spawn picker
-/// puts a respawning player at the point farthest from the other client. Long
-/// enough that the shooter's walk across the map is not chasing a target that
-/// has already moved again.
+/// Each death is another roll of where the two stand, as retail respawns a
+/// player farthest from the other. Long enough for the shooter's walk across
+/// the map.
 const TARGET_KILL_PERIOD: Duration = Duration::from_secs(45);
 
 const TARGET_USE_AFTER_DEATH: Duration = Duration::from_secs(3);
@@ -40,15 +35,14 @@ pub(super) const TARGET_USE_RETRY: Duration = Duration::from_secs(1);
 
 pub(super) const TARGET_SCORE_PERIOD: Duration = Duration::from_secs(2);
 
-/// The cap on the whole run: past the shooter's approach limit and its firing
-/// phases, so the target is still tracing when the shots land.
+/// Past the shooter's approach limit and its firing phases.
 const TARGET_RUN_LIMIT: Duration = Duration::from_secs(200);
 
-/// `--probe-kill-cmds`: a kill this long after the last, once alive again.
+/// `--probe-kill-cmds`: after the last kill, once alive again.
 const KILL_CMDS_PERIOD: Duration = Duration::from_secs(8);
 
-/// `--probe-kill-cmds`: no cmd this long after a kill's burst, so the next
-/// one reaches the server past the death frame's `ClientEndFrame`.
+/// `--probe-kill-cmds`: no cmd this long after a kill's burst, so the next one
+/// lands past the death frame's `ClientEndFrame`.
 pub(super) const KILL_CMDS_QUIET: Duration = Duration::from_millis(150);
 
 /// Retail's body queue: the corpse clone lands in one of the eight entities
@@ -136,9 +130,8 @@ impl HitSample {
         }
     }
 
-    /// Everything but the two clocks and the origin. A run is 20 snapshots a
-    /// second for minutes and a standing player moves none of these, so the
-    /// trace keeps a sample when this changes and one a second otherwise.
+    /// Everything but the two clocks and the origin: the trace keeps a sample
+    /// when this changes and one a second otherwise.
     fn watched(&self) -> Vec<i32> {
         let mut v = vec![
             self.health,
@@ -230,10 +223,9 @@ fn keep_sample(last: &mut Option<(Vec<i32>, u128)>, key: Vec<i32>, ms: u128) -> 
     }
 }
 
-/// Corpse edges in the retail body queue, as `(ms, entity, clientNum, appeared)`.
-/// `live` keeps each corpse's clientNum and eFlags; an eFlags change is
-/// printed with the snapshot's serverTime, which is how the 250 ms think
-/// that clears 0x800 is timed (combat doc 5.3).
+/// Corpse edges in the retail body queue, as `(ms, entity, clientNum,
+/// appeared)`. An eFlags change is printed with the snapshot's serverTime: the
+/// 250 ms of 0x800 (combat doc 5.3).
 fn corpse_edges(
     snap: &net::snapshot::Snapshot,
     live: &mut BTreeMap<u32, (i32, i32)>,
@@ -273,8 +265,7 @@ fn corpse_edges(
     *live = now;
 }
 
-/// Stands still and records what the server does to it: `kill` at 10 s, the
-/// respawn press 3 s after each death, `score` every 2 s.
+/// `kill` at 10 s, the respawn press 3 s after each death, `score` every 2 s.
 #[derive(Default)]
 pub(super) struct TargetProbe {
     trace: Vec<HitSample>,
@@ -441,8 +432,7 @@ impl TargetProbe {
     }
 }
 
-/// How long the shooter walks toward the target before it gives up and shoots
-/// from where it stands.
+/// Then the shooter shoots from where it stands.
 const APPROACH_LIMIT: Duration = Duration::from_secs(150);
 
 const SINGLE_SHOT_HOLD: Duration = Duration::from_millis(2000);
@@ -459,10 +449,8 @@ const WATCH_HOLD: Duration = Duration::from_secs(25);
 /// A trace that gets this far is clear enough to shoot along.
 const LOS_FRACTION: f32 = 0.99;
 
-/// Prints a bullet impact (173 to 176) with the fields that say who it was
-/// for: which of the pair a client is sent is the single-client rule
-/// (docs/research/cod11-events-and-fx.md, section 2). Stdout only; no
-/// fixture carries these.
+/// Bullet impacts (173 to 176); stdout only
+/// (docs/research/cod11-events-and-fx.md, section 2).
 fn print_bullet_hit(ms: u128, ev: &vcod_common::net::events::GameEvent) {
     use crate::fx::registry::{EV_BULLET_HIT_CLIENT_LARGE, EV_BULLET_HIT_SMALL};
     if (EV_BULLET_HIT_SMALL..=EV_BULLET_HIT_CLIENT_LARGE).contains(&ev.event) {
@@ -479,16 +467,11 @@ fn print_bullet_hit(ms: u128, ev: &vcod_common::net::events::GameEvent) {
     }
 }
 
-/// How close the approach walks before it shoots. A clear trace across a whole
-/// map is still a shot the spread throws off a player-sized target: one
-/// capture spent its taps that way from 3200 units out and another from 1950,
-/// and neither moved the target's `damageEvent`. The approach limit is what
-/// gets the trigger pulled when the walk cannot close this.
+/// Past this the spread misses a player-sized target.
 const ENGAGE_RANGE: f32 = 700.0;
 
-/// How close a `--probe-sweep` walks first. Its taps are a height ruler on
-/// the target, and the hip cone at 350 units is a nine-unit blur that reads
-/// nothing; the retail sweep that pinned the head line stood at 36 to 118.
+/// A sweep's taps are a height ruler on the target, and the hip cone at 350
+/// units is nine units wide.
 const SWEEP_RANGE: f32 = 120.0;
 
 /// Heights up the target's body the line-of-sight trace tries. Only the eye is
@@ -503,26 +486,21 @@ const STEER_OFFSETS: [f32; 11] = [
     0.0, 25.0, -25.0, 50.0, -50.0, 80.0, -80.0, 115.0, -115.0, 150.0, -150.0,
 ];
 
-/// How long a chosen heading is held. Re-picking every frame made the walk
-/// oscillate between two headings and stand still between them.
+/// Held, or the walk swings between two headings.
 const STEER_HOLD: Duration = Duration::from_millis(1200);
 
-/// Ground the walk has to cover inside [`STEER_HOLD`] to count as moving.
+/// Units the walk has to cover inside [`STEER_HOLD`] to count as moving.
 const STEER_PROGRESS: f32 = 40.0;
 
-/// A local navigator for the approach: the heading nearest the bearing to the
-/// next waypoint that a player-sized box can sweep along, held for a while so
-/// the walk commits to it, and swapped for a random one when the walk wedges.
-/// Steering only on the bearing, and turning only once already stuck,
-/// wandered mp_carentan for the whole approach limit without closing.
+/// Walks toward a bearing: the nearest heading a player-sized box can sweep
+/// along, held for a while, a random one when the walk wedges.
 #[derive(Default)]
 struct Steer {
     heading: Option<f32>,
     chosen_at: Option<Instant>,
     /// Where the current heading was chosen, so a wedged walk is detectable.
     from: [f32; 3],
-    /// LCG state for the unwedging turn; a fixed 45 degrees walked the
-    /// same loop over and over.
+    /// For the unwedging turn: a fixed one walks the same loop over and over.
     rng: u32,
 }
 
@@ -587,9 +565,8 @@ impl Steer {
             [self.from[0], self.from[1], 0.0],
         );
         if let Some(h) = self.heading {
-            // The hold runs whether or not the heading still looks walkable:
-            // re-picking inside it resets the progress window every frame, and
-            // then a wedged walk never reads as wedged.
+            // Held whether or not the heading still looks walkable: a pick inside it
+            // would reset the progress window, and a wedged walk never reads as wedged.
             if self
                 .chosen_at
                 .is_some_and(|t| now.duration_since(t) < STEER_HOLD)
@@ -602,8 +579,8 @@ impl Steer {
                 return h;
             }
         }
-        // A walk that covered no ground took a heading the sweep called clear,
-        // so the sweep is not what will get it off this spot: turn at random.
+        // The sweep called the stuck heading clear, so it cannot help here:
+        // turn at random.
         let pick = if self.heading.is_some() && moved < STEER_PROGRESS {
             let h = self.next_random();
             println!("HIT: wedged after {moved:.0}u, turning to {h:.0} deg");
@@ -622,12 +599,9 @@ impl Steer {
     }
 }
 
-/// The pitch offsets a `--probe-sweep` run walks, degrees, positive down, one
-/// tap each, applied to the aim at the target's eye. Fine around the eye where
-/// the head, neck and torso boundaries sit and coarse toward the feet. Pair
-/// each `!trace` line's `pitchOffset` and `range` with the `sHitLoc` the
-/// server's own `games_mp.log` `D;` record carries for that shot, and the
-/// height the bullet crossed the target at is trigonometry.
+/// Degrees off the aim at the target's eye, positive down, one tap each: fine
+/// where the head, neck and torso boundaries sit. tools/pair_sweep.py pairs
+/// each `!trace` line with the server's `sHitLoc`.
 pub(super) const SWEEP_PITCH_OFFSETS: &[f32] = &[
     -12.0, -10.0, -8.0, -6.0, -4.0, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 6.0, 8.0, 10.0,
     12.0, 15.0, 18.0, 21.0, 24.0, 28.0, 32.0, 36.0,
@@ -838,9 +812,7 @@ target_etype={} target_origin={} origin={} grenadeTimeLeft={} weaponDelay={}\n",
     }
 }
 
-/// Walks up to the other player, shoots it and watches what comes back. The
-/// death half of the capture is the target's own `kill`, so a run that never
-/// finds a line of sight costs the hits and nothing else.
+/// Walks up to the other player, shoots it and watches what comes back.
 pub(super) struct HitProbe {
     phase: HitPhase,
     started: Option<Instant>,
@@ -857,9 +829,8 @@ pub(super) struct HitProbe {
     /// The map's collision, for the eye-to-eye trace. `None` without game data
     /// or when the map did not resolve; the approach then runs to its limit.
     pub(super) world: Option<Box<vcod_common::collision::CollisionWorld>>,
-    /// The two wire words `cmd` puts in the usercmd. Absolute, not relative to
-    /// the spawn heading: what the retail server's `viewangles` reads back is
-    /// what the usercmd carried, measured against the bearing to the target.
+    /// The two wire words `cmd` puts in the usercmd, absolute, not relative to
+    /// the spawn heading.
     aim: Option<(i32, i32)>,
     period: Duration,
     weapon_read: bool,
@@ -1020,11 +991,9 @@ impl HitProbe {
         self.los && self.in_range && self.target_seen
     }
 
-    /// The phase's held input with the aim on it, and the trigger tapped for
-    /// [`PULSE_HOLD`] out of every period until the phase's taps are spent.
-    /// A sweep taps only when it has something to hit, so an offset is not
-    /// spent on a dead or hidden target, and it ends on its table rather than
-    /// on the clock.
+    /// The phase's held input with the aim on it, the trigger tapped until the
+    /// phase's taps are spent. A sweep taps only at a live target and ends on
+    /// its table.
     pub(super) fn cmd(&self, now: Instant) -> net::msg::UserCmd {
         let mut cmd = self.phase.base();
         if let Some((yaw, pitch)) = self.aim {
@@ -1091,8 +1060,7 @@ impl HitProbe {
                     if o == [0.0; 3] { last } else { o },
                 ))
             });
-        // A target out of the PVS is one the walk still heads for and the
-        // trigger does not: the last place it stood is a heading, not a shot.
+        // Out of the PVS the last place it stood is a heading, not a shot.
         self.target_seen = seen.is_some();
         self.target = seen.or(prev);
 
@@ -1144,9 +1112,8 @@ impl HitProbe {
             self.press_use = true;
         }
 
-        // One offset per tap the sweep actually took, so a period spent
-        // watching the target respawn costs nothing. Done before the trace
-        // line, so the line and the cmd sent this frame carry the same offset.
+        // One offset per tap the sweep took, before the trace line, so the line
+        // and this frame's cmd carry the same one.
         if self.phase == HitPhase::Sweep
             && self.cmd(now).buttons & BUTTON_ATTACK != 0
             && self
@@ -1237,16 +1204,14 @@ impl HitProbe {
             corpse_edges(snap, &mut self.live_corpses, ms, &mut self.corpses);
         }
 
-        // A shot needs all three: the target in the PVS, a trace nothing
-        // blocks, and a range the spread does not throw it off at.
         let shootable = self.shootable();
         let taps = if self.phase == HitPhase::Sweep {
             self.sweep_index as u32
         } else {
             (in_phase.as_millis() / self.period.as_millis()) as u32
         };
-        // The approach keeps walking until it is close; the stop overshoots by
-        // a stride or two, which is why the taps themselves are not gated on it.
+        // The stop overshoots by a stride or two, so the taps themselves are
+        // not gated on the range.
         let ready = shootable && self.range <= self.engage_range();
         let cx = PhaseCtx {
             ready,
@@ -1275,9 +1240,8 @@ impl HitProbe {
     }
 }
 
-/// Writes one role's half of the hit capture to `<map>-<gametype>-<role>.txt`,
-/// where `role` is `hit-shooter` or `hit-target`. Both halves carry the same header keys, so a
-/// gate reads either the same way; `body` is the role's own section.
+/// `role` is `hit-shooter` or `hit-target`, `body` its own section; both halves
+/// carry the same header keys.
 fn write_hit_fixture(
     role: &str,
     configstrings: &[String],
@@ -1502,8 +1466,6 @@ traced={} obituaries={} corpse_edges={}\n",
 mod tests {
     use super::*;
 
-    /// A weapon file's negative or non-finite time is no duration, not a
-    /// panic.
     #[test]
     fn a_weapon_time_that_is_no_duration_is_refused() {
         for bad in [-1.0, f32::NAN, f32::INFINITY] {
@@ -1522,9 +1484,6 @@ mod tests {
         }
     }
 
-    /// The two transitions the capture depends on: the approach ends on a
-    /// clear trace, and it ends anyway at the limit so a run behind a wall
-    /// still records its shots.
     #[test]
     fn hit_approach_ends_on_a_clear_trace_or_at_the_limit() {
         let blocked = HitPhase::Approach.advance(Duration::from_secs(30), &ctx(false, false));
@@ -1535,9 +1494,7 @@ mod tests {
         assert_eq!(out_of_time, HitPhase::SingleShot);
     }
 
-    /// A target that stopped being a player is a target that died, which is
-    /// what `Finish` is waiting for; a target the server stopped sending is
-    /// not, or the shooter would stop firing every time PVS blinked.
+    /// A target the server stopped sending (PVS) is not a dead one.
     #[test]
     fn hit_finish_ends_when_the_target_stops_being_a_player() {
         let one = Duration::from_secs(1);
@@ -1554,8 +1511,6 @@ mod tests {
         assert_eq!(HitPhase::Finish.advance(one, &spent), HitPhase::Watch);
     }
 
-    /// The sweep replaces the three scripted firing phases and ends on its
-    /// table, not on the clock.
     #[test]
     fn hit_sweep_takes_the_approach_and_ends_on_its_table() {
         let t = Duration::from_secs(30);
@@ -1569,8 +1524,6 @@ mod tests {
         assert_eq!(HitPhase::Sweep.advance(t, &cx), HitPhase::Watch);
     }
 
-    /// A trace 20 samples a second for minutes is unreadable and huge, and a
-    /// collapse that drops a transition is worse than either.
     #[test]
     fn hit_trace_keeps_every_transition_and_one_sample_a_second() {
         let mut last = None;

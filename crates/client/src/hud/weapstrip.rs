@@ -1,9 +1,6 @@
-//! The weapon-slot strip the cgame draws across the top right after a
-//! weapon select (`cgame_mp_x86.dll` 0x30037790): each held slot's
-//! `hudIcon` with its `weaponslot` key under it, the selected slot grown to
-//! twice the size and the other modes of a select-fire gun below it. UO's
-//! (`uo_cgame_mp_x86.dll` 0x30046bb0) draws its seven slots the same way.
-//! docs/research/cod11-hud-protocol.md, "The weapon-slot strip".
+//! The weapon-slot strip across the top right after a weapon select (1.1 cgame
+//! 0x30037790, UO 0x30046bb0; docs/research/cod11-hud-protocol.md, "The
+//! weapon-slot strip").
 
 use super::HudQuad;
 use super::font::{self, Font};
@@ -214,9 +211,8 @@ impl WeaponStrip {
         let hs = (scale + 1.0) * 32.0;
         let sel_w = if s.wide(w) { hs * 2.0 } else { hs };
         let cx = x - sel_w * 0.5;
-        // The rows the modes sit on, 1 the top; row 0 is the colour's alpha,
-        // which retail's stack holds below the array and a backward slide
-        // reads (unreachable with the stock two-mode chains).
+        // Row 1 is the top. Row 0 is the colour's alpha, which retail's stack
+        // holds below the array and a backward slide reads.
         let mut rows = vec![a, 8.0, hs + 10.0];
         while rows.len() <= n {
             let last = rows[rows.len() - 1];
@@ -309,8 +305,7 @@ mod tests {
         }
     }
 
-    /// configstring 7 `A B B` gives 1->2, 2->1, 3->1: the walks from 3
-    /// loop without passing it, and end.
+    /// The walks from 3 loop without passing it.
     #[test]
     fn alt_walks_end_on_a_loop_that_skips_the_start() {
         let w = vec![
@@ -351,8 +346,6 @@ mod tests {
             .collect()
     }
 
-    /// Right to left from 632: an empty slot keeps 34 units, the selected
-    /// one grows to double size in 100 ms, the rest stay 32 high in grey.
     #[test]
     fn the_strip_lays_slots_out_from_the_right() {
         let t = table();
@@ -366,8 +359,6 @@ mod tests {
         assert_eq!(q[1], ("rifle".into(), [400.0, 8.0, 64.0, 32.0]));
     }
 
-    /// A mode switch slides the new mode up from the row below and the old
-    /// one down into it over 150 ms, centred on the slot's box.
     #[test]
     fn a_mode_switch_slides_the_modes_past_each_other() {
         let t = table();
@@ -389,8 +380,6 @@ mod tests {
         assert_eq!(done[1], ("semi".into(), [368.0, 8.0, 128.0, 64.0]));
     }
 
-    /// UO's strip starts at slot 7: binoculars rightmost, then the satchel,
-    /// then 5..1, and the binoculars' selection grows that slot.
     #[test]
     fn uo_draws_the_satchel_and_binocular_slots() {
         let mut t = table();
@@ -414,8 +403,6 @@ mod tests {
         assert!(q.iter().all(|(t, _)| t != "binoculars" && t != "satchel"));
     }
 
-    /// Nothing draws once the select stamp's fade has run out, and a held
-    /// weapon with no icon stands in as `hudNoWeaponIcon`.
     #[test]
     fn the_strip_fades_with_the_stamp_and_stands_in_for_a_missing_icon() {
         let mut t = table();

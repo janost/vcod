@@ -1,10 +1,8 @@
-//! CoD2's player profiles: `ui/playerprofile.menu`'s list
-//! (`FEEDER_PLAYER_PROFILES`) and the `uiScript`s it runs
-//! (`UI_RunMenuScript`, Mac 0x1548e8), over the directories under the
-//! mod directory's `players/` (`Com_NewPlayerProfile` and kin, Mac
-//! 0x111c08; docs/research/cod2-fonts-menus.md 4.1). Loading a profile
-//! hands the app [`UiEffect::LoadProfile`], which switches the config
-//! file and writes `players/active.txt`.
+//! CoD2's player profiles: `ui/playerprofile.menu`'s list and `uiScript`s
+//! (`UI_RunMenuScript`, Mac 0x1548e8) over the mod directory's `players/`
+//! (`Com_NewPlayerProfile`, Mac 0x111c08; docs/research/cod2-fonts-menus.md
+//! 4.1). [`UiEffect::LoadProfile`] has the app switch the config file and write
+//! `players/active.txt`.
 
 use std::path::{Path, PathBuf};
 
@@ -58,7 +56,6 @@ pub fn active_profile(players: &Path) -> Option<String> {
         .find(|p| p.eq_ignore_ascii_case(name))
 }
 
-/// Whether `name` is one of the profile `uiScript`s.
 pub(super) fn is_profile_script(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),
@@ -87,7 +84,6 @@ impl Profiles {
         self.sort();
     }
 
-    /// The row showing `name`, in any case.
     fn row_of(&self, name: &str) -> Option<usize> {
         self.order.iter().position(|&i| {
             self.names
@@ -114,10 +110,9 @@ impl Ui {
         self.profiles.dir = Some(dir);
     }
 
-    /// `Menu_SetFeederSelection(FEEDER_PLAYER_PROFILES, row)` on every
-    /// open menu: the row, and `UI_FeederSelection`'s
-    /// `ui_playerProfileSelected` when a list showing the profiles is open
-    /// and the row holds one.
+    /// `Menu_SetFeederSelection` on every open menu, and
+    /// `ui_playerProfileSelected` when a list showing the profiles is open and
+    /// the row holds one.
     fn select_profile(&mut self, row: usize, out: &mut Vec<UiEffect>) {
         let open = self.open.iter().any(|&m| {
             self.menus[m]
@@ -139,10 +134,9 @@ impl Ui {
         self.set_cvar("ui_playerProfileCount", &n, out);
     }
 
-    /// The profile `uiScript`s (`UI_RunMenuScript`, Mac 0x1548e8). Each
-    /// does nothing without [`Self::set_profiles_dir`], so a front end with
-    /// no profiles (the tests') never sets `ui_playerProfileCount` and the
-    /// main menu opens no profile menu.
+    /// The profile `uiScript`s. Each does nothing without
+    /// [`Self::set_profiles_dir`], so the main menu of a front end with no
+    /// profiles opens no profile menu.
     pub(super) fn profile_script(&mut self, name: &str, shell: &Shell, out: &mut Vec<UiEffect>) {
         if self.profiles.dir.is_none() {
             return;
@@ -170,10 +164,8 @@ impl Ui {
                     self.select_profile(row, out);
                 }
             }
-            // `ui_playerProfileNameNew`, cleared, as a new directory: a
-            // popup for a full list, a name taken in any case or a
-            // directory that could not be made; else the list sorted with
-            // the new one selected.
+            // A popup for a full list, a name taken in any case or a directory
+            // that could not be made.
             "createplayerprofile" => {
                 let new = self
                     .cvar("ui_playerProfileNameNew", shell)
@@ -331,8 +323,6 @@ mod tests {
         assert_eq!(active_profile(&dir), None);
     }
 
-    /// A server's script menu that lists and deletes the profiles as it
-    /// opens deletes none.
     #[test]
     fn a_servers_menu_deletes_no_profile() {
         let tmp = tempfile::tempdir().unwrap();
@@ -369,9 +359,6 @@ mod tests {
         assert_eq!(list_profiles(&dir), ["Able", "Baker"]);
     }
 
-    /// A script that sets both profile dvars to a path and runs create,
-    /// delete and load reaches no directory outside `players/`; a plain
-    /// name is still made, loaded and removed.
     #[test]
     fn profile_scripts_reach_no_directory_outside_players() {
         let root = tempfile::tempdir().unwrap();

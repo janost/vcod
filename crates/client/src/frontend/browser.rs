@@ -1,10 +1,8 @@
 //! The server lists behind `joinserver.menu`'s list box, one per source as
 //! `ui_netSource` numbers them: Local (a `getinfo` broadcast), Internet (the
-//! master's list) and Favorites (`servercache.dat`). Every listed address
-//! gets a `getinfo` ping. Nothing blocks the frame: the socket, the
-//! master's resolve and the broadcast are [`ServerScan`]'s
-//! (docs/research/cod11-front-end.md, "Master query", "Local servers",
-//! "Favourites").
+//! master's list) and Favorites (`servercache.dat`). Nothing blocks the frame
+//! ([`ServerScan`]; docs/research/cod11-front-end.md, "Master query", "Local
+//! servers", "Favourites").
 
 use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddrV4};
@@ -31,10 +29,9 @@ const LOCAL_WAIT: Duration = Duration::from_secs(1);
 /// `MAX_OTHER_SERVERS`, the Local list's cap.
 const MAX_LOCAL: usize = 0x80;
 
-/// The Internet list's cap for a master protocol and the overflow
-/// addresses kept past it: 1.1's 2048 entries and `0x800` addresses
-/// (`CL_ServersResponsePacket` 0x4107b0), else the 20000 of 1.5, UO and
-/// CoD2 with none (front-end doc 8).
+/// The Internet list's cap and the overflow addresses kept past it: 1.1's 2048
+/// and `0x800` (`CL_ServersResponsePacket` 0x4107b0), else 20000 and none
+/// (front-end doc 8).
 fn max_internet(protocol: u32) -> (usize, usize) {
     if protocol == 1 {
         (2048, 0x800)
@@ -201,8 +198,8 @@ pub struct Browser {
     pub filter: Filter,
     /// Where a Local refresh sends its broadcasts; tests empty it.
     pub(super) lan_targets: Vec<SocketAddrV4>,
-    /// The game's server cache and its layout; `None` keeps favourites in
-    /// memory only, as does a file that is not a cache of that layout.
+    /// `None` keeps favourites in memory only, as does a file that is not a
+    /// cache of that layout.
     cache: Option<(PathBuf, Layout)>,
     /// The file found in the cache's place that is none.
     bad_cache: Option<PathBuf>,
@@ -210,14 +207,12 @@ pub struct Browser {
     save_told: bool,
     /// What to tell the player ([`Browser::take_failure`]).
     failure: Option<String>,
-    /// The cached favourites as read, by address: a save writes their
-    /// bytes back with what this run learnt.
+    /// The cached favourites as read, so a save writes their bytes back.
     cached: HashMap<SocketAddrV4, Entry>,
     /// Favourites vcod cannot address (IPX, loopback), written back as read.
     foreign: Vec<Entry>,
-    /// 1.1's master addresses past the 2048 Internet entries, which take
-    /// the place of entries that timed out, from the end
-    /// (`CL_UpdateVisiblePings` 0x4140a7).
+    /// 1.1's master addresses past the 2048 entries: they replace ones that
+    /// timed out, from the end (`CL_UpdateVisiblePings` 0x4140a7).
     overflow: Vec<SocketAddrV4>,
     /// Whether the Internet list is the one the master sent for this refresh:
     /// its end alone may drop servers from the cache.
@@ -267,10 +262,9 @@ impl Default for Browser {
 }
 
 impl Browser {
-    /// A browser whose favourites live in `cache`, a server cache of
-    /// `layout`, read now as `LAN_LoadCachedServers` reads it at UI start,
-    /// the Internet list with its saved rows and pings too. A file that is
-    /// not one, or that cannot be read, is never written.
+    /// Reads the favourites and the saved Internet list, as
+    /// `LAN_LoadCachedServers` does at UI start. A file that is no cache of
+    /// `layout`, or cannot be read, is never written.
     pub fn with_cache(cache: PathBuf, layout: Layout) -> Browser {
         let mut b = Browser::default();
         let file = match std::fs::read(&cache) {
@@ -356,8 +350,8 @@ impl Browser {
         }
     }
 
-    /// A new source: stops the refresh running for the old one, and starts
-    /// one for Local and Favorites as `UI_NetSource_HandleKey` does.
+    /// Stops the refresh running for the old source and starts one for Local
+    /// and Favorites, as `UI_NetSource_HandleKey` does.
     pub fn set_source(&mut self, source: Source) {
         if source == self.source {
             return;
@@ -370,9 +364,7 @@ impl Browser {
         }
     }
 
-    /// `RefreshServers`: asks again: the master for Internet, whose old list
-    /// stays until the new one comes, a broadcast for Local; favourites are
-    /// pinged again.
+    /// `RefreshServers`: the old Internet list stays until the new one comes.
     pub fn refresh(&mut self) {
         self.stamp();
         self.failure = None;
@@ -421,9 +413,9 @@ impl Browser {
         }
     }
 
-    /// `CL_UpdateVisiblePings`' fill pass on Internet (0x414096..0x4140c6):
-    /// each entry that timed out takes the last overflow address, to be
-    /// pinged on a later pass.
+    /// `CL_UpdateVisiblePings`' fill pass on Internet (0x414096..0x4140c6): each
+    /// entry that timed out takes the last overflow address, to be pinged on a
+    /// later pass.
     fn refill_timed_out(&mut self) {
         if self.source != Source::Internet {
             return;
@@ -546,9 +538,8 @@ impl Browser {
                     }
                     let local = self.source == Source::Local;
                     let list = self.list_mut();
-                    // An answer no ping waits on is a broadcast's: on Local,
-                    // `CL_ServerInfoPacket` adds its address unanswered, to
-                    // be pinged as any other (CoDMP.exe, front-end doc 7).
+                    // On Local `CL_ServerInfoPacket` adds a broadcast's answer
+                    // unanswered, to be pinged as any other (front-end doc 7).
                     let pinged = list
                         .iter()
                         .any(|s| s.addr == from4 && s.sent.is_some() && s.info.is_none());
@@ -583,12 +574,8 @@ impl Browser {
         if self.status != Status::Pinging {
             return;
         }
-        // `CL_UpdateVisiblePings` (0x413de0), once a frame: unpinged
-        // servers into the free slots, then each slot's reply or timeout
-        // (`CL_GetPing`: past `cl_maxPing` the server keeps ping 0 and
-        // stays hidden, 0x413a8d). It ends the refresh once a call finds
-        // nothing to do; Local waits while its list is empty
-        // (`UI_DoServerRefresh` 0x4000ea00).
+        // `CL_UpdateVisiblePings` (0x413de0): past `cl_maxPing` a server stays
+        // hidden (0x413a8d). Local waits while its list is empty (0x4000ea00).
         let waiting = |s: &Server| s.sent.is_some() && s.info.is_none() && !s.timed_out;
         let busy = self.list().iter().filter(|s| waiting(s)).count();
         let free = MAX_IN_FLIGHT.saturating_sub(busy);
@@ -644,15 +631,13 @@ impl Browser {
         self.filtered().count()
     }
 
-    /// The row for `addr`, without the sort.
     pub fn row(&self, addr: SocketAddrV4) -> Option<&Server> {
         self.filtered().find(|s| s.addr == addr)
     }
 
-    /// The sort key in force: the last `ServerSort`'s, else the one the UI's
-    /// init sorts on, 1 (the name) on 1.1 (ui_mp_x86.dll 0x4000d667) and 8
-    /// (the ping) on 1.5 (0x4000de41) and UO (0x4000fd45), 10 (the ping) on
-    /// CoD2 (CoD2MP_s.exe 0x5381f6).
+    /// The sort key in force: the last `ServerSort`'s, else the UI's first: 1
+    /// (the name) on 1.1 (0x4000d667), 8 (the ping) on 1.5 (0x4000de41) and UO
+    /// (0x4000fd45), 10 (the ping) on CoD2 (CoD2MP_s.exe 0x5381f6).
     pub fn sort_key(&self) -> Option<usize> {
         self.sort.or(match self.columns.len() {
             6 => Some(1),
@@ -671,10 +656,9 @@ impl Browser {
         self.sort = Some(column);
     }
 
-    /// The servers the list shows, in display order: those that answered
-    /// (every favourite, answered or not) that pass the filter, sorted by
-    /// `LAN_CompareServers`. A tie keeps the list's order; retail's binary
-    /// insertion (1.5 0x4000bc10) and qsort place it by their probes.
+    /// The servers the list shows, sorted by `LAN_CompareServers`: those that
+    /// answered, and every favourite. A tie keeps the list's order; retail's
+    /// sorts (1.5 0x4000bc10) place it by their probes.
     pub fn rows(&self) -> Vec<&Server> {
         let mut rows: Vec<&Server> = self.filtered().collect();
         let Some(key) = self.sort_key() else {
@@ -709,8 +693,8 @@ impl Browser {
         (self.list().len(), answered)
     }
 
-    /// `LAN_AddServer(AS_FAVORITES, name, address)`: the cap, then the
-    /// address, then a duplicate. The cache is written at once.
+    /// `LAN_AddServer(AS_FAVORITES, name, address)`: tests the cap, the
+    /// address, then a duplicate.
     pub fn add_favorite(&mut self, name: &str, address: &str) -> AddFavorite {
         let max = self.max_favorites();
         let favs = &mut self.lists[Source::Favorites as usize];
@@ -742,11 +726,9 @@ impl Browser {
         }
     }
 
-    /// The Internet list into the server cache, as [`Browser::save`] writes
-    /// the favourites: each with its row and ping, 0 for one that timed out
-    /// (`CL_GetPing`), -1 for one never answered. A list that is not
-    /// [`Browser::whole`], or empty, drops nothing: the file keeps its row of
-    /// a server that is not listed or not answered yet.
+    /// The Internet list into the server cache with rows and pings, 0 for a
+    /// server that timed out, -1 for one never answered. A list that is empty
+    /// or not [`Browser::whole`] drops no row of the file.
     fn save_internet(&self) {
         let Some((_, layout)) = &self.cache else {
             return;
@@ -791,9 +773,8 @@ impl Browser {
         }
     }
 
-    /// Writes the favourites into the server cache, keeping the rest of
-    /// the file. A file that changed into something not a cache, or cannot
-    /// be read, is left alone; the new one goes in whole or not at all.
+    /// A file that changed into something not a cache, or cannot be read, is
+    /// left alone; the new one goes in whole or not at all.
     fn save(&mut self) {
         let Some((_, layout)) = &self.cache else {
             if let Some(path) = &self.bad_cache {
@@ -824,9 +805,9 @@ impl Browser {
         }
     }
 
-    /// Writes the cache file through `update`, which takes what it holds
-    /// (`None` for no file) and gives the new bytes, or `None` for a file
-    /// that is not a cache of the layout. An error is why it was not written.
+    /// `update` takes what the file holds (`None` for no file) and gives the
+    /// new bytes, or `None` for a file that is not a cache of the layout. An
+    /// error is why it was not written.
     fn write(&self, update: impl FnOnce(Option<&[u8]>) -> Option<Vec<u8>>) -> Result<(), String> {
         let Some((path, _)) = &self.cache else {
             return Ok(());
@@ -840,9 +821,8 @@ impl Browser {
     }
 }
 
-/// A list entry as `LAN_CompareServers` reads it: the strings cut to their
-/// 32-byte fields, the 1.5 entry's bytes and short ping
-/// (cod15-protocol-diff.md 11; 1.1's int fields, cod11-front-end.md 8).
+/// A list entry as `LAN_CompareServers` reads it, its strings cut to 32 bytes
+/// (cod15-protocol-diff.md 11, cod11-front-end.md 8).
 struct Compared<'a> {
     password: bool,
     hardware: u8,
@@ -922,10 +902,9 @@ fn compare_v1(key: usize, dir: bool, a: &Compared, b: &Compared) -> std::cmp::Or
     directed(r, dir)
 }
 
-/// 1.5's and UO's `LAN_CompareServers` (CoDMP.exe 1.5 0x419c00, UO
-/// 0x41b110) and CoD2's (CoD2MP_s.exe 0x4154e0): the key's difference under
-/// `sortDir`; a tie (and the ping) goes on to ping, game type and name, a tie
-/// ascending whatever `sortDir`.
+/// 1.5's and UO's `LAN_CompareServers` (CoDMP.exe 1.5 0x419c00, UO 0x41b110)
+/// and CoD2's (CoD2MP_s.exe 0x4154e0): a tie goes on to ping, game type and
+/// name, ascending whatever `sortDir`.
 fn compare_v5(col: Column, dir: bool, a: &Compared, b: &Compared) -> std::cmp::Ordering {
     let byte = |x: bool, y: bool| i32::from(x) - i32::from(y);
     let first = match col {
@@ -1180,8 +1159,6 @@ mod tests {
         assert_eq!(cols, ["X", "^1Red", "mp_harbor", "3 (20)", "^7dm", "42"]);
     }
 
-    /// The end-of-refresh total sums server-sent counts without an
-    /// overflow (BUG-080).
     #[test]
     fn the_player_total_of_huge_counts_does_not_overflow() {
         let mut b = Browser::default();
@@ -1190,9 +1167,7 @@ mod tests {
         assert_eq!(b.status, Status::Done);
     }
 
-    /// 1.1 sorts on the name from the start, `Q_stricmp` over the raw
-    /// names (folded to upper, so `[` and `^` come after the letters);
-    /// `ServerSort` on the sorted column turns the order round.
+    /// `Q_stricmp` folds to upper, so `[` and `^` come after the letters.
     #[test]
     fn the_11_list_sorts_as_lan_compare_servers_does() {
         let mut b = Browser::default();
@@ -1211,9 +1186,7 @@ mod tests {
         assert_eq!(names(&b), ["^1zed", "alpha", "[clan]a", "_x", "Beta"]);
     }
 
-    /// 1.5 sorts on the ping from the start; a tie on any key goes on to
-    /// ping, game type and the name's alphanumerics, ascending whatever
-    /// `sortDir` says, where key 8's own tie-breaks follow it.
+    /// Key 8's own tie-breaks follow `sortDir`.
     #[test]
     fn the_15_list_breaks_ties_on_ping_game_type_and_name() {
         let mut b = Browser {
@@ -1235,8 +1208,7 @@ mod tests {
         assert_eq!(names(&b), ["^1zed", "[a]", "c", "b"]);
     }
 
-    /// CoD2 sorts by 1.5's compare over its own eleven columns: on the ping
-    /// from the start, and a map by its arena's name.
+    /// 1.5's compare; a map sorts by its arena's name.
     #[test]
     fn the_cod2_list_sorts_by_its_columns_both_ways() {
         let mut b = Browser {
@@ -1297,8 +1269,6 @@ mod tests {
         assert_eq!(names(&b), ["dm"]);
     }
 
-    /// A master that keeps answering fills the Internet list to the size
-    /// retail's arrays hold and no further.
     #[test]
     fn the_internet_list_stops_at_retails_size() {
         let addrs = |from: u32, n: u32| {
@@ -1323,9 +1293,8 @@ mod tests {
         }
     }
 
-    /// 1.1's overflow addresses stand in for Internet entries that timed
-    /// out, the last first, and the rest go into the cache's third block
-    /// and come back at the next start.
+    /// The rest go into the cache's third block and come back at the next
+    /// start.
     #[test]
     fn timed_out_entries_take_the_overflow_from_its_end() {
         let dir = tempfile::tempdir().unwrap();
@@ -1444,8 +1413,6 @@ mod tests {
         assert!(b.list().iter().all(|s| s.ping == Some(41)));
     }
 
-    /// Sixteen pings at once; one unanswered past `cl_maxPing` keeps no
-    /// ping and stays off the list, and the refresh ends.
     #[test]
     fn sixteen_pings_fly_at_once_and_a_silent_server_times_out() {
         let mut b = Browser {
@@ -1507,9 +1474,6 @@ mod tests {
         assert_eq!(b.lists[2][0].name, "Other");
     }
 
-    /// Each game's own cache: 1.5's and UO's keep a favourite in their
-    /// shape and name, and a file that is not that game's cache is never
-    /// touched.
     #[test]
     fn favourites_keep_each_games_cache_and_spare_a_foreign_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -1547,9 +1511,6 @@ mod tests {
         assert_eq!(b.take_failure(), None, "told once a run");
     }
 
-    /// The Internet list goes into the cache at the end of its refresh and
-    /// comes back at the next start with its rows and pings, as
-    /// `LAN_LoadCachedServers` has it; one that timed out stays hidden.
     #[test]
     fn the_internet_list_persists_in_the_server_cache() {
         let dir = tempfile::tempdir().unwrap();
@@ -1596,9 +1557,7 @@ mod tests {
         b.lists[1].iter().map(row).collect()
     }
 
-    /// A refresh the player leaves drops no server from the cache, which the
-    /// retail game reads too: not before the master answered, not halfway
-    /// through its list and not in a Quick Refresh. A whole one replaces it.
+    /// The retail game reads the cache too.
     #[test]
     fn an_abandoned_refresh_drops_no_cached_server() {
         let dir = tempfile::tempdir().unwrap();
@@ -1671,7 +1630,6 @@ mod tests {
         assert_eq!(listed_after(&path), [(addr.to_string(), Some(30))]);
     }
 
-    /// A master that never answers is told once, not left as an empty list.
     #[test]
     fn a_silent_master_is_told() {
         let mut b = Browser {
@@ -1693,7 +1651,6 @@ mod tests {
         assert_eq!(b.take_failure(), None);
     }
 
-    /// With no master an Internet refresh asks nobody and ends at once.
     #[test]
     fn no_master_asks_no_master() {
         let mut b = Browser {
@@ -1715,10 +1672,8 @@ mod tests {
         );
     }
 
-    /// The Internet list against cod.pm's live master: one `getservers 118`
-    /// on the CoD2 port, then a `getinfo` to every server it lists. Run with
-    /// `VCOD_LIVE_NET=1 cargo test -p vcod --lib master_list_live --
-    /// --ignored --nocapture`.
+    /// One `getservers 118` to cod.pm's live master, then every server it
+    /// lists. Ignored; needs `VCOD_LIVE_NET=1`.
     #[test]
     #[ignore = "live: asks cod.pm's public master; needs VCOD_LIVE_NET=1"]
     fn master_list_live() {
@@ -1752,10 +1707,8 @@ mod tests {
         assert!(!rows.is_empty());
     }
 
-    /// The LAN scan against real servers: run ours and the retail one on
-    /// 29661 and 29662 first (docs/research/cod11-front-end.md, "Local
-    /// servers"), then `VCOD_LIVE_NET=1 cargo test -p vcod lan_scan_live --
-    /// --ignored --nocapture`.
+    /// Ignored; needs `VCOD_LIVE_NET=1` and our and the retail server on 29661
+    /// and 29662 (front-end doc, "Local servers").
     #[test]
     #[ignore = "live: broadcasts on the LAN; needs VCOD_LIVE_NET=1"]
     fn lan_scan_live() {

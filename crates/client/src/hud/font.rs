@@ -39,8 +39,8 @@ pub struct Font {
     pub glyph_scale: f32,
     /// Newline advance, design units (the second header float).
     pub line_advance: f32,
-    /// Max `height` over 0x20..=0x7e. A line's baseline sits `max_height`
-    /// below its top-left y, as retail's text callers place it.
+    /// Max `height` over 0x20..=0x7e: a line's baseline sits this far below its
+    /// top-left y.
     pub max_height: i32,
     pub page: String, // "fonts/fontImage_0_<size>"
     /// Every atlas image the glyphs use, [`Font::page`] first.
@@ -151,10 +151,9 @@ pub fn load_font(fs: &dyn AssetSource, size: u32) -> Result<Font, String> {
     parse_font_dat(&bytes, size)
 }
 
-/// CoD2's font for `size` ([`vcod_cod2::font::name_for_size`]) as a [`Font`]:
-/// glyph pixels scaled by `48 / pixel_height` (`R_NormalizedTextScale`),
-/// `max_height` the tallest ascent, so a caller's top-of-text lands the
-/// baseline where retail's draw puts it (docs/research/cod2-fonts-menus.md).
+/// CoD2's font for `size`: glyph pixels scaled by `48 / pixel_height`
+/// (`R_NormalizedTextScale`), `max_height` the tallest ascent, so a caller's
+/// top-of-text gives retail's baseline (docs/research/cod2-fonts-menus.md).
 fn load_cod2_font(fs: &dyn AssetSource, size: u32) -> Result<Font, String> {
     let name =
         vcod_cod2::font::name_for_size(size).ok_or(format!("no CoD2 font of size {size}"))?;
@@ -255,10 +254,9 @@ impl UiFonts {
     }
 }
 
-/// The engine's `colorTable` for `^0`..`^7` (doc section 7, CoDMP.exe
-/// `0x004d7f13`). `^7` restores the caller's colour rather than reading
-/// entry 7; [`split_color_codes`] does the same. 1.5 and UO add `^8` and
-/// `^9` ([`set_team_colours`]).
+/// The engine's `colorTable` for `^0`..`^7` (CoDMP.exe `0x004d7f13`, doc
+/// section 7). `^7` restores the caller's colour rather than reading entry 7;
+/// 1.5 and UO add `^8` and `^9` ([`set_team_colours`]).
 pub const COLORS: [[f32; 4]; 8] = [
     [0.0, 0.0, 0.0, 1.0], // ^0 black
     [1.0, 0.0, 0.0, 1.0], // ^1 red
@@ -278,12 +276,9 @@ thread_local! {
         const { std::cell::Cell::new(None) };
 }
 
-/// The client frame's team colour refresh (CoDMP.exe 1.5 0x405440, UO
-/// 0x405cb0, from 0x412762 and 0x4138bf): on a protocol whose renderer
-/// takes `^8`/`^9`, each reads `g_TeamColor_Allies` / `g_TeamColor_Axis`
-/// as `"%f %f %f"` (a component the scan stops before keeps its last
-/// value), white when the cvar is unset or empty, each clamped to 0..1
-/// (cod11-hud-protocol.md 7).
+/// `^8` and `^9` off `g_TeamColor_Allies` and `g_TeamColor_Axis` (CoDMP.exe 1.5 0x405440,
+/// UO 0x405cb0), white when unset; a component the scan stops before keeps its last
+/// value. Without `team_codes` they stay literal (cod11-hud-protocol.md 7).
 pub fn set_team_colours(team_codes: bool, cvar: &dyn Fn(&str) -> Option<String>) {
     let next = team_codes.then(|| {
         let last = TEAM_COLOURS.get().unwrap_or([[1.0; 3]; 2]);
@@ -309,11 +304,9 @@ pub fn set_team_colours(team_codes: bool, cvar: &dyn Fn(&str) -> Option<String>)
     TEAM_COLOURS.set(next);
 }
 
-/// The front end's codes, before any game and after one: the install's
-/// exe decides, so a 1.5 or UO install takes `^8`/`^9` and a 1.1 one
-/// leaves them literal whatever the last game spoke. Their colours read
-/// the client's cvars, which a game's mirror leaves behind, white before
-/// any (cod11-hud-protocol.md 7).
+/// The front end's codes: the install's exe decides, so a 1.1 install leaves
+/// `^8` and `^9` literal whatever the last game spoke. The colours are the
+/// client's cvars (cod11-hud-protocol.md 7).
 pub fn set_front_end_colours(fs: &Pk3Fs, cvar: &dyn Fn(&str) -> Option<String>) {
     let install = vcod_common::net::protocol::install_protocol(fs);
     set_team_colours(install.team_colour_codes, cvar);
@@ -330,10 +323,9 @@ pub fn is_colour_code(d: char) -> bool {
     }
 }
 
-/// Splits `"^1Bob^7: hi"` into `[("Bob", red), (": hi", default)]`. `^7`
-/// restores `default`, not `COLORS[7]`; any other code replaces the RGB
-/// and keeps `default`'s alpha. `^^`, a lone `^` and a code
-/// [`is_colour_code`] refuses are literal (doc section 7).
+/// Splits `"^1Bob^7: hi"` into `[("Bob", red), (": hi", default)]`; a code
+/// keeps `default`'s alpha. `^^`, a lone `^` and a code [`is_colour_code`]
+/// refuses are literal (doc section 7).
 pub fn split_color_codes(text: &str, default: [f32; 4]) -> Vec<(String, [f32; 4])> {
     let team = TEAM_COLOURS.get();
     let mut out = Vec::new();
@@ -379,7 +371,6 @@ pub fn split_color_codes(text: &str, default: [f32; 4]) -> Vec<(String, [f32; 4]
     out
 }
 
-/// `text` with its `^N` codes removed.
 fn strip_color_codes(text: &str) -> String {
     split_color_codes(text, [0.0; 4])
         .into_iter()
@@ -396,12 +387,9 @@ pub fn measure(font: &Font, text: &str, scale: f32) -> f32 {
         .sum()
 }
 
-/// `R_TextWidth` (CoDMP.exe 0x4df310), the int the UI's (syscall 0x43)
-/// and the cgame's (trap 0x34) width traps return: the widest
-/// `\n`-separated line's advances, summed as floats, times `scale` and the
-/// font's glyph scale, truncated (0x538be0). Colour codes count nothing,
-/// and a glyph with no advance measures as `.` (0x4dec50). `scale` is the
-/// trap's (cod11-hud-protocol.md 6).
+/// `R_TextWidth` (CoDMP.exe 0x4df310, traps 0x43 and 0x34): the widest line,
+/// truncated to an int. A glyph with no advance measures as `.` (0x4dec50).
+/// `scale` is the trap's (cod11-hud-protocol.md 6).
 pub fn trap_width(font: &Font, text: &str, scale: f32) -> f32 {
     let dot = font.glyphs[b'.' as usize].advance;
     let widest = strip_color_codes(text)
@@ -453,19 +441,15 @@ fn push_quad(
     ));
 }
 
-/// `R_DrawText`'s `style` argument (`ITEM_TEXTSTYLE_*` in `menudef.h`):
-/// 3 and 6 draw a black shadow at the text's alpha under each glyph, 1 and
-/// 2 virtual units right and down; every other style draws none
-/// (CoDMP.exe 1.1 0x4d803d, cod11-hud-protocol.md 6.2).
+/// `R_DrawText`'s `style` (`ITEM_TEXTSTYLE_*`): 3 and 6 draw a black shadow 1
+/// and 2 virtual units right and down, every other style none (CoDMP.exe 1.1
+/// 0x4d803d, cod11-hud-protocol.md 6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextStyle {
     Retail(i32),
-    /// CoD2 1.3's renderer (`gfx_d3d_mp_x86_s.dll` 0x100329c0,
-    /// cod2-fonts-menus.md 1.1): 3 and 6 shadow 1 and 2 window px right and
-    /// down, black at the text's alpha, and every glyph sits half a texel
-    /// up and left. `snap`: `UI_DrawText` (CoD2MP_s.exe 0x5322c0) rounds
-    /// the x and the baseline to whole px first; the hudelems' and message
-    /// windows' direct draws do not.
+    /// CoD2 1.3's renderer (`gfx_d3d_mp_x86_s.dll` 0x100329c0, cod2-fonts-menus.md 1.1):
+    /// every glyph half a texel up and left. `snap`: `UI_DrawText` (0x5322c0) rounds the
+    /// x and the baseline; hudelems and message windows do not.
     Cod2 {
         style: i32,
         snap: bool,
@@ -511,10 +495,9 @@ impl TextStyle {
         }
     }
 
-    /// Where CoD2's renderer puts text whose top-left `(x, y)` vcod's
-    /// callers pass: the snap of `UI_DrawText` (0x5322ee..0x532329, round
-    /// to nearest) on x and the baseline, then half a glyph texel up and
-    /// left (0x100329c3..0x10032a0d). Other styles keep `(x, y)`.
+    /// Where CoD2's renderer puts text whose top-left is `(x, y)`: the snap
+    /// (0x5322ee), then half a glyph texel up and left (0x100329c3). Other
+    /// styles keep it.
     fn origin(self, font: &Font, x: f32, y: f32, scale: f32) -> (f32, f32) {
         let TextStyle::Cod2 { snap, .. } = self else {
             return (x, y);
@@ -535,10 +518,9 @@ fn snap_px(v: f32) -> f32 {
     (f64::from(v) + 9.313225746154785e-10).round_ties_even() as f32
 }
 
-/// Lays out `text` with its top-left at (x, y) in `style`, `unit` window px
-/// to a virtual unit: each glyph's shadow quad, if the style has one, then
-/// the glyph's. Returns the advance in window px. Every CoD1 HUD and menu
-/// string goes through here or [`layout_fixed_styled`].
+/// Lays out `text` with its top-left at (x, y), `unit` window px to a virtual
+/// unit. Returns the advance in window px. Every CoD1 HUD and menu string goes
+/// through here or [`layout_fixed_styled`].
 pub fn layout_styled(
     font: &Font,
     text: &str,
@@ -673,9 +655,7 @@ fn lay(
 mod tests {
     use super::*;
 
-    /// CoD2's text (cod2-fonts-menus.md 1.1): `UI_DrawText` rounds x and the
-    /// baseline, the renderer takes half a texel off both, and style 3's
-    /// shadow sits one window px right and down at the text's alpha.
+    /// cod2-fonts-menus.md 1.1.
     #[test]
     fn cod2_text_snaps_and_shifts_half_a_texel() {
         let f = crate::hud::hudelem::tests::test_font();
@@ -727,8 +707,6 @@ mod tests {
         assert_eq!(split_color_codes("^8x", default)[0].0, "^8x");
     }
 
-    /// A `.dat` of zeros keeps a finite unit scale; one whose glyphs name
-    /// more atlases than a byte indexes is refused.
     #[test]
     fn a_font_dat_of_zeros_scales_and_too_many_pages_are_refused() {
         let mut b = vec![0u8; FILE_SIZE];
@@ -781,8 +759,6 @@ mod tests {
         set_team_colours(false, &cvars);
     }
 
-    /// A 1.1 install's front end reads `^8` literally even after a UO game
-    /// left the codes on.
     #[test]
     fn the_front_end_takes_the_installs_codes() {
         set_team_colours(true, &|_| None);
@@ -811,8 +787,7 @@ mod tests {
         assert_eq!(glyph_index('\u{1F600}'), b'?' as usize);
     }
 
-    /// CoD2's fonts draw a glyph at `48 * scale / pixelHeight` times its
-    /// pixels, its top `y0` above the baseline (RB_DrawTextCmd).
+    /// `48 * scale / pixelHeight` (RB_DrawTextCmd).
     #[test]
     fn cod2_fonts_draw_at_retails_scale() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -941,8 +916,6 @@ mod tests {
         );
     }
 
-    /// Styles 3 and 6 put a black shadow at the text's alpha 1 and 2 units
-    /// off; 0 and every other style draw the glyphs alone, whatever `^N`.
     #[test]
     fn retail_styles_shadow_only_3_and_6() {
         let f = crate::hud::hudelem::tests::test_font();

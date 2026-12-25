@@ -20,13 +20,12 @@ const START_BYTES: u64 = 8 << 20;
 const BIG_LAYER: u64 = 4 << 20;
 /// The layer index is 16 bits in a [`Handle`].
 const MAX_LAYER_BITS: u32 = 1 << 16;
-/// [`ImageBuckets::fit_plan`] shrinks a bucket only when its spare layers hold
-/// this many bytes: each bucket costs a copy a mip, and the small ones
-/// free little (cod4-client-perf.md 54.8.5).
+/// [`ImageBuckets::fit_plan`] shrinks a bucket only with this many bytes spare:
+/// each costs a copy a mip, and the small ones free little (cod4-client-perf.md
+/// 54.8.5).
 const FIT_MIN_SPARE: u64 = 1 << 20;
-/// The new arrays one batch of a fit makes at most; a bucket over it is a
-/// batch alone. Each batch's old arrays go before the next one allocates,
-/// so the fit's peak is its largest batch (cod4-client-perf.md 54.8.5).
+/// The new arrays one batch of a fit makes at most; a larger bucket is a batch
+/// alone. The fit's peak is its largest batch (cod4-client-perf.md 54.8.5).
 const FIT_BATCH: u64 = 64 << 20;
 
 /// What makes two images share a bucket.
@@ -81,7 +80,6 @@ pub struct ImageKey {
     pub name: String,
 }
 
-/// One fixed image: its shape and the texels of mip 0.
 pub struct FixedImage {
     pub shape: Shape,
     pub texels: Vec<u8>,
@@ -279,10 +277,8 @@ pub type FitBatch = Vec<(usize, Shape, u32)>;
 pub struct ImageBuckets {
     index: BucketIndex,
     arrays: Vec<(wgpu::Texture, wgpu::TextureView)>,
-    /// Set when `views` changed since the last [`Self::clear_dirty`]: the
-    /// tables group is stale.
+    /// The tables group is stale: `views` changed since [`Self::clear_dirty`].
     dirty: bool,
-    /// [`Self::fit`] ran since the last [`Self::reset`].
     fitted: bool,
 }
 
@@ -400,9 +396,8 @@ impl ImageBuckets {
         b
     }
 
-    /// The handle for `key` of `shape`, calling `upload(array, layer)` to
-    /// fill the layer when it is new. A full bucket first grows: a larger
-    /// array takes a GPU copy of the old layers.
+    /// `upload(array, layer)` fills the layer of a new `key`. A full bucket
+    /// grows first: a larger array takes a GPU copy of the old layers.
     pub fn get_or_upload(
         &mut self,
         device: &wgpu::Device,
@@ -433,12 +428,9 @@ impl ImageBuckets {
         handle
     }
 
-    /// Plans the fit of each bucket with [`FIT_MIN_SPARE`] bytes spare to
-    /// its layers in use: what the buckets held before and the batches
-    /// for [`Self::fit_batch`], once a reset (`None` after). Call it when
-    /// the load has placed its images (the world's and the level
-    /// prewarm's); `Tables::fit_images` runs the batches. A shape placed
-    /// after it grows its bucket again.
+    /// The batches that shrink each bucket to its layers in use, and what the
+    /// buckets held; `None` after the first call since a reset. Call it once
+    /// the load has placed its images: a later one grows its bucket again.
     pub fn fit_plan(&mut self) -> Option<(Usage, Vec<FitBatch>)> {
         if std::mem::replace(&mut self.fitted, true) {
             return None;
@@ -454,15 +446,14 @@ impl ImageBuckets {
         for &(b, shape, layers) in batch {
             let new = make_array(device, shape, layers);
             copy_layers(&mut enc, shape, (&self.arrays[b].0, 0), (&new.0, 0), layers);
-            // wgpu's reference counts keep the old array alive while the
-            // recorded copy and the still-bound tables group hold it
+            // wgpu keeps the old array alive while the copy and the bound
+            // tables group hold it
             self.arrays[b] = new;
         }
         queue.submit([enc.finish()]);
         self.dirty = true;
     }
 
-    /// `key`'s handle and shape, once placed.
     pub fn find(&self, key: &ImageKey) -> Option<(Handle, Shape)> {
         let h = *self.index.keys.get(key)?;
         Some((h, self.index.buckets[h.bucket() as usize].shape))
@@ -496,7 +487,6 @@ impl ImageBuckets {
         self.index.used()
     }
 
-    /// One view per bucket, in bucket order.
     pub fn views(&self) -> Vec<&wgpu::TextureView> {
         self.arrays.iter().map(|(_, v)| v).collect()
     }
@@ -588,8 +578,6 @@ mod tests {
         );
     }
 
-    /// A big image's bucket reserves no layers it may never use: 4096 x
-    /// 4096 starts at one and grows by a half, 64 x 64 at four and doubles.
     #[test]
     fn a_bucket_of_big_images_reserves_little() {
         let caps = |w| {
@@ -654,9 +642,6 @@ mod tests {
         assert_eq!(i.place(None, shape(MAX_BUCKETS + 1)), Placed::Old(WHITE));
     }
 
-    /// A fit's batches go largest bucket first, each at most 64 MiB of new
-    /// arrays, a bucket over that alone, and a bucket under a MiB spare in
-    /// none.
     #[test]
     fn fit_batches_hold_at_most_64_mib() {
         let mut i = BucketIndex::new(256);
@@ -698,7 +683,6 @@ mod tests {
         assert_eq!(h, FIXED);
     }
 
-    /// Image `n`'s RGBA texels at `w` x `w`, distinct per `n`.
     fn texels(n: u8, w: u32) -> Vec<u8> {
         (0..w * w * 4)
             .map(|b| n.wrapping_mul(37).wrapping_add(b as u8))
@@ -845,9 +829,6 @@ mod tests {
         assert_layers((&device, &queue), texture, 4, 5);
     }
 
-    /// A load's fit shrinks a bucket with a MiB or more spare to its
-    /// layers in use, their texels kept, once a reset, and leaves the rest;
-    /// the next image of a fitted shape doubles its bucket.
     #[test]
     fn fit_shrinks_buckets_with_a_mib_spare_to_their_use() {
         let Some((device, queue)) = test_device() else {
@@ -880,8 +861,7 @@ mod tests {
         );
     }
 
-    /// A fitted BC1 bucket with a full mip chain keeps every mip of every
-    /// layer: the copy runs in whole blocks down to 1 x 1.
+    /// The copy runs in whole blocks down to 1 x 1.
     #[test]
     fn fit_keeps_every_mip_of_a_bc1_bucket() {
         let Some((device, queue)) = test_device() else {
@@ -971,8 +951,6 @@ mod tests {
         }
     }
 
-    /// A BC1 bucket with a full mip chain down to 1x1 grows without a
-    /// validation error and keeps layer 0's top mip.
     #[test]
     fn grown_bc_bucket_copies_whole_blocks() {
         let Some((device, queue)) = test_device() else {

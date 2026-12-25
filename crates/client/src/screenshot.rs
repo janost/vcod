@@ -1,9 +1,7 @@
-//! `screenshot`, `screenshotJPEG` and `cl_avidemo`'s shot a frame, as each
-//! game's renderer writes them: the file's name and folder, the TGA header
-//! and row order, the JPEG quality, the gamma and the console line, and the
-//! `levelshot` and `savegame` pictures' filters (cod11-demos.md 10,
-//! cod2-demos.md 8, cod4-demos.md 10). The frame comes
-//! from `Renderer::request_capture` and `take_capture`.
+//! `screenshot`, `screenshotJPEG`, `cl_avidemo`'s shot a frame, `levelshot` and
+//! `savegame`, as each game's renderer writes them (cod11-demos.md 10,
+//! cod2-demos.md 8, cod4-demos.md 10). The frame comes from
+//! `Renderer::request_capture`.
 
 use std::path::Path;
 use std::time::Duration;
@@ -84,10 +82,9 @@ pub enum Command {
     Savegame(String),
 }
 
-/// Reads `screenshot`'s or `screenshotJPEG`'s arguments (`args` past the
-/// word), alike in all three engines (cod11-demos.md 10.1): `levelshot`
-/// first, `savegame` with exactly one non-empty name after it, then
-/// `silent` as the first, else a lone argument names the file.
+/// `args` past the word, alike in all three engines (cod11-demos.md 10.1):
+/// `levelshot`, `savegame` with one non-empty name, then `silent` as the first,
+/// else a lone argument names the file.
 pub fn parse(jpeg: bool, args: &[String]) -> Command {
     let first = args.first().map(String::as_str);
     if first == Some("levelshot") {
@@ -106,10 +103,9 @@ pub fn parse(jpeg: bool, args: &[String]) -> Command {
     })
 }
 
-/// Whether a shot reads the framebuffer before the gamma ramp. CoD1 reads
-/// the back buffer and maps it through the gamma table only with
-/// overbright bits (full screen, device gamma); CoD2 and CoD4 read D3D's
-/// front buffer, which the device ramp never touches.
+/// Whether a shot reads the framebuffer before the gamma ramp. CoD1 maps the
+/// back buffer through the gamma table only with overbright bits; CoD2 and CoD4
+/// read D3D's front buffer, which the device ramp never touches.
 pub fn pre_gamma(game: Game, overbright: u32) -> bool {
     game != Game::Cod1 || overbright == 0
 }
@@ -122,10 +118,9 @@ pub struct Shooter {
 }
 
 impl Shooter {
-    /// Runs `cmd` on `cap`: a shot into `gamedir`'s `screenshots/`, a
-    /// levelshot of `map` (the world's base name; nothing with no world,
-    /// where retail reads a null one) or a save game's picture, all under
-    /// `gamedir` (`fs_homepath/<fs_gamedir>`). Returns the console lines.
+    /// Everything lands under `gamedir` (`fs_homepath/<fs_gamedir>`). A
+    /// levelshot of no `map` writes nothing, where retail reads a null world.
+    /// Returns the console lines.
     pub fn run(
         &mut self,
         game: Game,
@@ -244,10 +239,9 @@ fn tga_rows(cap: &Capture, top_down: bool, origin: u8) -> Vec<u8> {
     out
 }
 
-/// `levelshot`'s file (cod11-demos.md 10.1, cod2-demos.md 8.1,
-/// cod4-demos.md 10.1): CoD1 box-filters the frame to 128 x 128 and writes
-/// it bottom-up as its other TGAs; CoD2 and CoD4 resample the front buffer
-/// and write its rows top-down under a header whose origin byte stays 0.
+/// `levelshot`'s file (cod11-demos.md 10.1, cod2-demos.md 8.1, cod4-demos.md
+/// 10.1): CoD1's 128 x 128 is bottom-up as its other TGAs; CoD2 and CoD4 write
+/// their rows top-down under a header whose origin byte stays 0.
 pub fn levelshot(game: Game, cap: &Capture) -> Vec<u8> {
     match game {
         Game::Cod1 => tga_rows(&box_filter(cap, 128, 512.0, 384.0), false, 0),
@@ -263,13 +257,9 @@ pub fn savegame(game: Game, cap: &Capture) -> Vec<u8> {
     }
 }
 
-/// CoD1's `R_LevelShot` filter (`CoDMP.exe` 0x4b11c0, the save game's
-/// 0x4b1520): output pixel (x, y), counted from the bottom row as
-/// `glReadPixels` reads, averages 12 samples at `(x * 4 + i) * w / gw`,
-/// `(y * 3 + j) * h / gh` (i < 4, j < 3, truncated), the sum divided by 12
-/// truncating. `gw` and `gh` are 512 x 384 for the levelshot and 2048 x 1536
-/// for the save game; the scales are `w` times the f32 reciprocal. The
-/// result is top-down, as [`Capture`]s are.
+/// CoD1's `R_LevelShot` filter (`CoDMP.exe` 0x4b11c0, the save game's 0x4b1520): each
+/// output pixel, counted from the bottom row, averages 12 samples of a `gw` x `gh` grid
+/// (512 x 384, or 2048 x 1536), truncating. The scales are `w` times the f32 reciprocal.
 fn box_filter(cap: &Capture, size: u32, gw: f32, gh: f32) -> Capture {
     let (w, h) = (cap.width as usize, cap.height as usize);
     let xs = cap.width as f64 * f64::from(1.0 / gw);
@@ -304,10 +294,9 @@ fn box_filter(cap: &Capture, size: u32, gw: f32, gh: f32) -> Capture {
     }
 }
 
-/// CoD2's and CoD4's `R_TakeResampledScreenshot` (`gfx_d3d_mp_x86_s.dll`
-/// 0x10026500 and 0x10026100, `iw3mp.exe` 0x60e990): the rows to `w`, then
-/// the columns to `h`, each pass an area average shrinking and a centred
-/// linear blend growing, rounded to bytes between the passes.
+/// `R_TakeResampledScreenshot` (`gfx_d3d_mp_x86_s.dll` 0x10026500 and
+/// 0x10026100, `iw3mp.exe` 0x60e990): the rows to `w`, then the columns to `h`,
+/// rounded to bytes between the passes.
 fn resample(cap: &Capture, w: u32, h: u32) -> Capture {
     let (sw, sh) = (cap.width as usize, cap.height as usize);
     let (w, h) = (w as usize, h as usize);
@@ -332,11 +321,9 @@ fn resample(cap: &Capture, w: u32, h: u32) -> Capture {
     }
 }
 
-/// One line of `n` pixels to `m`. Shrinking (0x10025d90) weighs each source
-/// pixel by `m` and each output covers `n`, scale `1 / n`; growing
-/// (0x10025f00) blends the two nearest at the output's centre in units of
-/// `1 / 2m`, scale `0.5 / m`, the edges held. Each sum times its f32 scale
-/// rounds to nearest after a `2^-30` nudge, as the `fistp` there does.
+/// One line of `n` pixels to `m`: an area average shrinking (0x10025d90), a
+/// centred linear blend with held edges growing (0x10025f00). Each sum rounds
+/// to nearest after a `2^-30` nudge, as the `fistp` there does.
 fn resample_line(src: &[&[u8]], m: usize) -> Vec<[u8; 3]> {
     let n = src.len();
     let round = |sum: u32, scale: f32| -> u8 {
@@ -407,11 +394,9 @@ pub struct AviFrame {
     pub shot: Option<Request>,
 }
 
-/// `cl_avidemo` `frames` a second at `timescale`: `CL_Frame`'s override
-/// (CoDMP.exe 0x4112f1, `CL_RunOncePerClientFrame` 0x40f770 in
-/// CoD2MP_s.exe, iw3mp.exe 0x46c8d0), `trunc(1000 / frames * timescale)`
-/// ms and at least 1. UO takes the count's magnitude and writes JPEGs for a
-/// negative one; the others write TGAs. `None` at 0.
+/// `CL_Frame`'s override (CoDMP.exe 0x4112f1, CoD2MP_s.exe 0x40f770, iw3mp.exe
+/// 0x46c8d0): `trunc(1000 / frames * timescale)` ms and at least 1. UO writes
+/// JPEGs for a negative count; the others write TGAs. `None` at 0.
 pub fn avidemo(
     game: Game,
     uo: bool,
@@ -440,10 +425,9 @@ pub fn avidemo(
     Some(AviFrame { step, shot })
 }
 
-/// What 1.5's and UO's `CG_ServerCommand` runs for the server's `E`
-/// (`cgame_mp_x86.dll` 1.5 0x3002fa61) while `cg_autoscreenshot` is 1:
-/// `screenshotJPEG <yyyyMMdd-HHmmss>-<name>`, the name kept to letters and
-/// digits. 1.1's cgame has no `E`, CoD2 and CoD4 no `cg_autoscreenshot`.
+/// 1.5's and UO's `CG_ServerCommand` for the server's `E` (1.5 cgame
+/// 0x3002fa61) while `cg_autoscreenshot` is 1: `screenshotJPEG
+/// <yyyyMMdd-HHmmss>-<name>`, the name kept to letters and digits.
 pub fn auto_command(
     tokens: &[String],
     v1: bool,
@@ -671,9 +655,6 @@ mod tests {
         assert_eq!((img.width(), img.height()), (4, 4));
     }
 
-    /// A shot's or a save game's name that climbs out, is rooted or names
-    /// a drive writes nothing and prints the failed open's line; a plain
-    /// name still lands in the game folder.
     #[test]
     fn shot_names_stay_in_the_game_folder() {
         let root = tempfile::tempdir().unwrap();
@@ -707,7 +688,6 @@ mod tests {
         assert!(game.join("s1.jpg").is_file());
     }
 
-    /// Every file under `dir`.
     fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
         let mut out = Vec::new();
         for e in std::fs::read_dir(dir).unwrap().flatten() {

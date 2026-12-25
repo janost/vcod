@@ -1,9 +1,5 @@
-// The tables group (`@group(1)`): the image buckets, the reflection probes,
-// the plain textures and the storage tables of records. The Rust side is
-// renderer/tables.rs, which owns the layout and the record structs; each
-// struct here mirrors one `#[repr(C)]` record byte for byte
-// (`wgsl_records_match_rust_sizes`). Assembled after `prelude.wgsl` by
-// `table_shader`.
+// The tables group (`@group(1)`). renderer/tables.rs owns the layout; each struct here
+// mirrors one `#[repr(C)]` record byte for byte (`wgsl_records_match_rust_sizes`).
 
 // renderer::cod2::SunUniform: lightPosition0, lightColor0, lightSpecular0,
 // then a CoD4 static model's spot or omni light in the sun's place
@@ -151,8 +147,7 @@ fn img_size(h: u32) -> vec2<u32> {
     return textureDimensions(images[h >> 16u]);
 }
 
-// The fixed images' handles the shaders name (renderer::image_buckets'
-// `LIGHTMAP_WEIGHTS` and `SPECULARITY`): `$lightmapweights` and
-// `$specularity`.
+// The fixed images' handles (renderer::image_buckets' `LIGHTMAP_WEIGHTS` and
+// `SPECULARITY`).
 const IMG_LIGHTMAP_WEIGHTS: u32 = 65536u;
 const IMG_SPECULARITY: u32 = 131072u;

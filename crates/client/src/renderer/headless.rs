@@ -14,10 +14,8 @@ pub(crate) type Errors = Arc<Mutex<Vec<String>>>;
 /// (docs/dev/testing.md).
 pub(crate) const REQUIRE_GPU: &str = "VCOD_REQUIRE_GPU";
 
-/// The adapter a headless test or probe draws on, `None` when the machine
-/// has none that meets the renderer's requirements
-/// (`gpu_caps::check_adapter`, which GL fails), which [`REQUIRE_GPU`]
-/// turns into a panic.
+/// `None` when the machine has no adapter `gpu_caps::check_adapter` takes (GL
+/// fails it), which [`REQUIRE_GPU`] turns into a panic.
 pub(crate) fn test_adapter() -> Option<wgpu::Adapter> {
     let instance =
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
@@ -70,11 +68,9 @@ pub(crate) fn test_device() -> Option<(wgpu::Device, wgpu::Queue)> {
 }
 
 impl Renderer {
-    /// [`Renderer::new`] without a window: the same device features, limits
-    /// and build, drawing into an offscreen target of the swapchain's format,
-    /// `width` by `height` (each row a multiple of 64 pixels for a test's
-    /// readback). `None` without an adapter that has BC textures. The
-    /// headless probes pose their bodies through it, as the tests do.
+    /// [`Renderer::new`] without a window, drawing into an offscreen target; a
+    /// test's readback needs `width` a multiple of 64. `None` without an
+    /// adapter that has BC textures.
     pub(crate) fn headless_sized(
         fs: &dyn AssetSource,
         hdr: bool,
@@ -179,9 +175,7 @@ mod tests {
     use super::*;
     use glam::Vec3;
 
-    /// A new material lib drops the mark shaders the old one resolved, so
-    /// a decal an earlier level missed resolves on the next (BUG-124).
-    /// Skips without an adapter.
+    /// So a decal an earlier level missed resolves on the next.
     #[test]
     fn a_new_material_lib_drops_the_mark_shaders() {
         let fs = vcod_common::pk3::Pk3Fs::empty();
@@ -194,7 +188,6 @@ mod tests {
         assert_eq!(r.mark_shaders(), 0);
     }
 
-    /// A 2 by 2 gray TGA of `level`.
     fn gray_tga(level: u8) -> Vec<u8> {
         let mut d = vec![0u8; 18];
         (d[2], d[12], d[14], d[16]) = (3, 2, 2, 8);
@@ -247,9 +240,6 @@ mod tests {
         }
     }
 
-    /// The images a level's HUD and effects drew go with it: the next one
-    /// draws the version its own search path holds, one that was missing
-    /// too.
     #[test]
     fn an_unloaded_level_takes_its_hud_and_fx_images_along() {
         let empty = vcod_common::pk3::Pk3Fs::empty();
@@ -272,8 +262,6 @@ mod tests {
         assert!(errors.lock().unwrap().is_empty());
     }
 
-    /// With no map the frame is the plain clear: the last level's effects,
-    /// fog and look are gone (the menu's frame after a disconnect).
     #[test]
     fn an_unloaded_level_leaves_no_effect_fog_or_look() {
         let fs = fs_with(0xe0);
@@ -307,8 +295,6 @@ mod tests {
         assert!(r.level.look.is_none() && r.level.scene_lights.is_empty());
     }
 
-    /// The view weapon outlives a map change on one search path, its
-    /// uploaded part with it; a path with other paks drops the part.
     #[test]
     fn a_view_weapon_outlives_the_map_but_not_the_search_path() {
         use vcod_common::model::{Bone, Lod, Model, Surface, Vertex};

@@ -1,14 +1,5 @@
-//! CoD4's sniper scope on the live path: vcod-server's war on mp_crash
-//! with us joined on allies as the stock Sniper class (the M40A3),
-//! played through `Cod4Client::pump` as `main` runs a frame (the
-//! session's map off `cod4_fly::load`, a headless renderer at the
-//! client's 4 samples, the HUD's quads set as `main` sets them). Up the
-//! sight, the frame `main` draws (the pump's view weapon, depth of field
-//! and HUD) shows the world through the overlay's clear centre: its
-//! centre matches the same view drawn bare, with no gun, no HUD and no
-//! depth of field. `VCOD_C4_SHOTS=<dir>` writes the frames. Needs
-//! `COD4_DIR` and an adapter with BC textures (lavapipe will do).
-//! cod4-client-view.md 4.6.
+//! CoD4's sniper scope on the live path (cod4-client-view.md 4.6): the
+//! overlay's clear centre matches the same view drawn bare.
 
 use super::*;
 use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};

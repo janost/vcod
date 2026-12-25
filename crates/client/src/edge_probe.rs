@@ -1,11 +1,7 @@
-//! `--net-probe ADDR --probe-edge MODE`: the server's edge cases a joined
-//! client never sees, measured from a spectator that keeps decoding where a
-//! real client would stop. Every snapshot prints an `EDGE snap` line with its
-//! arrival time, `serverTime`, `snapFlags`, `deltaNum`, the x of each
-//! HUD element its playerstate carries and its mount fields, every server
-//! command an `EDGE cmd` line, every OOB packet an `EDGE oob` line. Writes no
-//! fixture; docs/research/cod11-server-handshake.md ("Zombie slots") and
-//! docs/protocol-1.1.md ("Spectator") hold what it measured.
+//! `--probe-edge MODE`: the server's edge cases a joined client never sees,
+//! from a spectator that keeps decoding. Prints `EDGE snap`, `EDGE cmd` and
+//! `EDGE oob` lines. What it measured: docs/research/cod11-server-handshake.md
+//! ("Zombie slots") and docs/protocol-1.1.md ("Spectator").
 
 use std::time::{Duration, Instant};
 use vcod_common::net::msg::{EsField, PsField, UserCmd, WBUTTON_LEAN_LEFT, WBUTTON_LEAN_RIGHT};
@@ -13,35 +9,29 @@ use vcod_common::net::{NetClient, NetEvent, NetState};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum EdgeMode {
-    /// Fly 5 s, send one last packet straight after a snapshot, then send
-    /// nothing and print what arrives: `sv_timeout`'s drop, measured as the
-    /// last snapshot's `serverTime` minus the one the last packet answered.
+    /// Fly 5 s, then send nothing: `sv_timeout`'s drop, the last snapshot's
+    /// `serverTime` minus the one the last packet answered.
     Silence,
     /// Send `disconnect` in the first message after the gamestate, before
     /// any usercmd enters the world: a zombie that was never active.
     Zombie,
     /// Fly 5 s, then `disconnect` and keep decoding: a zombie that was.
     ZombieActive,
-    /// Send a `cp` that cannot verify in the first message after the
-    /// gamestate, no usercmd, and keep decoding: a pure server's
-    /// `EXE_UNPURECLIENTDETECTED` drop of a client still loading.
+    /// Send a `cp` that cannot verify, no usercmd, and keep decoding: a pure
+    /// server's `EXE_UNPURECLIENTDETECTED` drop.
     Unpure,
     /// Fly 5 s, then connect again from the same socket and qport with no
-    /// `disconnect`: a crashed client coming back into the slot it still
-    /// holds (`client-probes/probe_reconnect`).
+    /// `disconnect` (client-probes/probe_reconnect).
     Reconnect,
-    /// Hold each lean bit in turn on an otherwise idle spectator and print
-    /// the velocity per snapshot, beside the cmds sent: `PM_FlyMove`'s lean
-    /// terms (0x2ef19..0x2ef4a).
+    /// Hold each lean bit in turn on an idle spectator: `PM_FlyMove`'s lean
+    /// terms (0x2ef19).
     LeanFly,
-    /// Hold forward the whole run and print every snapshot's origin
-    /// (`EDGE origin`): beside `client-probes/probe_specspawn`, whether a
-    /// spectator spawn's think runs the client's last cmd
-    /// (cod15-movement.md 4.2, "The spawn's lie-down").
+    /// Hold forward and print every snapshot's origin, beside
+    /// client-probes/probe_specspawn (cod15-movement.md 4.2, "The spawn's
+    /// lie-down").
     SpecFly,
-    /// Stand idle and print an `EDGE ents` line whenever the snapshot's
-    /// entity list changes, each entity as `num:eType`: what rides past the
-    /// PVS cull (`client-probes/probe_playersound`).
+    /// Stand idle and print each change of the snapshot's entity list, beside
+    /// client-probes/probe_playersound.
     Watch,
 }
 

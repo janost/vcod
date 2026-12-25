@@ -1,7 +1,6 @@
-//! Entity and viewmodel lighting: the light set `StaticLighting::entity_lights`
-//! picks, packed for `dynamic_model.wgsl` and `viewmodel.wgsl`, which apply
-//! it as GL's fixed-function lighting did (docs/research/
-//! cod11-light-grid-and-leaf-lights.md, section 13).
+//! The light set `StaticLighting::entity_lights` picks, packed for the entity
+//! and view model shaders, which apply it as GL's fixed-function lighting did
+//! (docs/research/cod11-light-grid-and-leaf-lights.md, section 13).
 
 use crate::fx::sim::FxLight;
 use glam::{Mat4, Vec3};
@@ -38,11 +37,9 @@ pub struct GpuLightSet {
 
 const _: () = assert!(std::mem::size_of::<GpuLightSet>() == 656);
 
-/// Packs a pick, folding each weight into the light's colours as 0x4d63a0
-/// does. `to_view` moves positions and directions into the space the
-/// shader lights in (the viewmodel's view space); `None` keeps world space.
-/// The pick's colours carry identityLight 0.5; `identity_light` rescales
-/// them to the current one, ahead of GL's clamp.
+/// Folds each weight into the light's colours, as 0x4d63a0 does. `to_view` moves
+/// positions and directions into the viewmodel's view space. The pick's colours carry
+/// identityLight 0.5; `identity_light` rescales them ahead of GL's clamp.
 pub fn pack(l: &EntityLights, to_view: Option<Mat4>, identity_light: f32) -> GpuLightSet {
     let m = to_view.unwrap_or(Mat4::IDENTITY);
     let k = identity_light / 0.5;
@@ -81,20 +78,9 @@ pub fn pack(l: &EntityLights, to_view: Option<Mat4>, identity_light: f32) -> Gpu
 /// `cod4_model`); a CoD2 probe set's is -1.
 pub const COD4_BLOCK: f32 = -2.0;
 
-/// A CoD4 entity's lighting and the sun, packed for cod2_model.wgsl's
-/// `cod4_model` (cod4-world.md 3.3): the ambient the sun's diffuse colour,
-/// w [`COD4_BLOCK`]; light 0's `pos` the unit vector toward the sun, w
-/// identityLight; light 0's `diffuse.y` the reflection probe's layer and
-/// `.zw` the centre of entity volume block `block` ([`cod4_block_base`]),
-/// which holds the lookup's texels ([`cod4_volume_rows`]). The sun's
-/// specular is its diffuse (`r_specularColorScale` 1, cod4-world.md 9.6).
-///
-/// A lookup settled on a spot or omni light `source` (cod4-world.md 3.5)
-/// takes it in the sun's place from float [`COD4_SOURCE`] on:
-/// `lightPosition` (origin, one over the radius), the colour with w 1 for
-/// an omni light and 2 for a spot, `lightSpotDir` with w the attenuation
-/// row's length, `lightSpotFactors`, then up to [`COD4_ATTENUATION`]
-/// texels of the row, each the integer `r + 256 g + 65536 b`.
+/// A CoD4 entity's lighting for cod2_model.wgsl's `cod4_model` (cod4-world.md 3.3), over
+/// the set's floats. A spot or omni `source` (3.5) takes the sun's place from float
+/// [`COD4_SOURCE`] on, its attenuation row as `r + 256 g + 65536 b`.
 pub fn pack_cod4(
     light: &vcod_common::mapworld::EntityLight,
     block: u32,
@@ -163,10 +149,9 @@ pub fn cod4_block_base(i: u32) -> [f32; 2] {
     ]
 }
 
-/// Blocks `0..blocks.len()` laid out as the first `4 * rows` texel rows of
-/// the entity volume, its four slices one after another, RGBA (texel
-/// `x + 4 y + 16 z` of a block at `(4 (i % 64) + x, 4 (i / 64) + y, z)`);
-/// the rows' count, at least one.
+/// The first `4 * rows` texel rows of the entity volume, its four slices one
+/// after another, RGBA: texel `x + 4 y + 16 z` of block `i` at `(4 (i % 64) +
+/// x, 4 (i / 64) + y, z)`; and the rows, at least one.
 pub fn cod4_volume_rows(blocks: &[[[u8; 4]; 64]]) -> (u32, Vec<u8>) {
     let rows = (blocks.len() as u32).div_ceil(COD4_VOLUME_ROW).max(1);
     let (w, h) = ((4 * COD4_VOLUME_ROW) as usize, (4 * rows) as usize);
@@ -210,7 +195,6 @@ mod tests {
     use super::*;
     use vcod_common::static_light::Light;
 
-    /// A block's texels land from light 1's first float on, R low.
     #[test]
     fn cod4_set_names_its_block_and_the_block_lands_in_the_volume() {
         let block: [[u8; 4]; 64] = std::array::from_fn(|t| [t as u8, 1, 2, 204]);

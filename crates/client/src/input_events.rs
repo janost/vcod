@@ -11,10 +11,8 @@ impl App {
         let PhysicalKey::Code(code) = event.physical_key else {
             return;
         };
-        // Alt+Enter flips `r_fullscreen` and restarts the video
-        // ahead of the console and binds (video::toggled). Its
-        // release goes on, as retail's `WM_SYSKEYUP` does
-        // (cod11-front-end.md 17, "Alt+Enter's release").
+        // Alt+Enter restarts the video ahead of the console and binds. Its release goes
+        // on, as `WM_SYSKEYUP` does (cod11-front-end.md 17, "Alt+Enter's release").
         if pressed
             && !event.repeat
             && self.modifiers.alt_key()
@@ -27,10 +25,8 @@ impl App {
             self.apply(event_loop, effects);
             return;
         }
-        // ` and ~ toggle the console whatever they are bound to
-        // (CoDMP.exe 0x40dc30).
-        // CoD4's `monkeytoy` 1 (Enable Console No) keeps a closed
-        // console closed (iw3mp.exe 0x467fb9; cod4-front-end.md 9).
+        // The console key works whatever it is bound to (CoDMP.exe 0x40dc30). CoD4's
+        // `monkeytoy` 1 keeps a closed console closed (iw3mp.exe 0x467fb9).
         if code == KeyCode::Backquote {
             let restricted = self.fs.game() == vcod_common::game::Game::Cod4
                 && !self.console.open
@@ -58,10 +54,8 @@ impl App {
                 KeyCode::Escape if self.console.open && self.in_game() => {
                     self.toggle_menu(event_loop);
                 }
-                // With no game up a CoD1 Esc reaches the menus
-                // under the console too, and the console stays
-                // down; with none up it opens the main menu
-                // (CoDMP.exe 0x40ddca, `UI_SetActiveMenu` 1).
+                // With no game up a CoD1 Esc reaches the menus under the console, or
+                // opens the main menu, and the console stays down (CoDMP.exe 0x40ddca).
                 KeyCode::Escape if self.console.open && self.cod1_front_end() => {
                     if self.ui.active() {
                         let (_, effects) = self.ui.key(code, &self.shell);

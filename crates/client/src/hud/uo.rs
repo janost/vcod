@@ -99,9 +99,6 @@ pub fn stance(
     }
 }
 
-/// The status icons `hud.menu` puts at the stance's spot, for a vehicle
-/// type (`textfont`): `(background, owner draw, seat)`; the seat is the
-/// `textstyle` a position icon tests.
 #[derive(Clone, Copy)]
 enum Status {
     Body,
@@ -109,6 +106,8 @@ enum Status {
     Position(i32),
 }
 
+/// The status icons `hud.menu` puts at the stance's spot: background and owner
+/// draw. A position icon tests its seat, the item's `textstyle`.
 const TANK_STATUS: [(&str, Status); 4] = [
     ("gfx/hud/hud@tankbody.tga", Status::Body),
     ("gfx/hud/hud@tankbarrel.tga", Status::Barrel),
@@ -124,9 +123,8 @@ const JEEP_STATUS: [(&str, Status); 4] = [
 ];
 
 /// `CG_TANK_BODY_DIR` (0x30031d50), `CG_TANK_BARREL_DIR` (0x30031e20) and
-/// `CG_TANK_POSITION_STATUS` (0x30031f70): the vehicle's outline turned by
-/// its yaw off the view's, its turret about the body's centre, and an icon
-/// per taken seat. A free seat draws nothing.
+/// `CG_TANK_POSITION_STATUS` (0x30031f70): the outline turned by the body's yaw
+/// off the view's, the turret about its centre, an icon per taken seat.
 pub fn vehicle_status(seat: &Seat, view_yaw: f32, v: &Virtual, out: &mut Vec<HudQuad>) {
     let items: &[(&str, Status)] = match seat.vehicle_kind {
         2 => &TANK_STATUS,

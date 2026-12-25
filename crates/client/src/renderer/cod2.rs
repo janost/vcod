@@ -1,12 +1,8 @@
-//! The lit world of CoD2 and CoD4 (`cod2_world.wgsl`) and the cube-map sky
-//! (`sky_cube.wgsl`). CoD2: the lightmapped phong family
-//! (docs/research/cod2-materials.md 9). CoD4: lit world, static models and
-//! water, primary lights, reflection probes and the model lighting volume
-//! (cod4-world.md 3 and 9), one pipeline per lit path (cod4-client-perf.md
-//! 29) and `floatZ` from the depth prepass (cod4-client-perf.md 35). A world
-//! batch whose material carries [`PhongLit`] draws through [`Cod2World`]
-//! instead of its stage; every other material, CoD1's included, keeps the
-//! stage path, so no CoD1 pipeline or key changes.
+//! The lit world of CoD2 (docs/research/cod2-materials.md 9) and CoD4
+//! (cod4-world.md 3 and 9), one pipeline per lit path (cod4-client-perf.md 29),
+//! and the cube-map sky. A world batch whose material carries [`PhongLit`]
+//! draws through [`Cod2World`]; every other one, CoD1's included, keeps the
+//! stage path.
 
 use crate::renderer::gpu_util;
 use std::collections::HashMap;
@@ -56,16 +52,9 @@ const WEIGHTS_SIZE: usize = 32;
 const SPECULARITY_W: usize = 32;
 const SPECULARITY_H: usize = 256;
 
-/// `$lightmapweights` (`Image_LoadLightmapWeights` mac 0xfd152), 32 x 32
-/// texels of four bytes in the A8R8G8B8 page's memory order. A texel at
-/// normal-map sample (x, y) in [0, 1] holds the weights of the lightmap's
-/// four basis lights for the normal (2x - 1, 2y - 1, z) with z filling it
-/// to unit length: byte 0 the straight-up light, ramping from 1 at the
-/// pole to 0 at 54.7 degrees (acos(1/sqrt 3)), bytes 1, 2 and 3 three
-/// lights 120 degrees apart around the pole sharing the rest, split
-/// linearly by the normal's azimuth. The four sum to 255 up to rounding.
-/// A coefficient texel dotted with this texel in the same byte order is
-/// the shader's `dot(coeffs, weights)`, whatever the channel names.
+/// `$lightmapweights` (mac 0xfd152), A8R8G8B8 memory order: the weights of the lightmap's
+/// four basis lights for the normal at the texel. Byte 0 is the straight-up light, 1 to 3
+/// the side lights 120 degrees apart (cod2-materials.md 9).
 pub fn lightmap_weights() -> Vec<u8> {
     let n = WEIGHTS_SIZE as f32;
     let byte = |v: f32| (v * 255.0 + 0.5).floor() as u8;
@@ -103,10 +92,9 @@ pub fn lightmap_weights() -> Vec<u8> {
     out
 }
 
-/// `$specularity` (`Image_BuildSpecularityMap` mac 0x109f2c), 32 x 256 L8,
-/// read at (specular map alpha, `N.H`): column `i` raises `N.H` to the
-/// power whose lobe falls to 0.1 at `(180 - 175 * i / 30) / 4` degrees
-/// (45 at column 0, 1.25 at 30); column 31 takes the power 30.
+/// `$specularity` (mac 0x109f2c), read at (specular map alpha, `N.H`): column
+/// `i`'s lobe falls to 0.1 at `(180 - 175 * i / 30) / 4` degrees; column 31
+/// takes the power 30.
 pub fn specularity_map() -> Vec<u8> {
     let mut out = vec![0u8; SPECULARITY_W * SPECULARITY_H];
     for col in 0..SPECULARITY_W {
@@ -286,10 +274,9 @@ pub fn draws_lit(sh: &Material, lightmap: u16, basis_pages: usize, v: StageVaria
         && variant_state(v).is_some()
 }
 
-/// Whether a world batch of `sh` draws through `fs_cod4_model`: a CoD4
-/// model set lit off the model lighting volume (`Cod4Light::Grid`,
-/// `GridAmbient`; cod4-world.md 3.2), unblended or alpha-blended. The
-/// batch's vertices carry their block's centre as their lightmap coords.
+/// A CoD4 model set lit off the model lighting volume (cod4-world.md 3.2),
+/// unblended or alpha-blended. The vertices carry their block's centre as their
+/// lightmap coords.
 pub fn draws_cod4_model(sh: &Material, v: StageVariant) -> bool {
     sh.phong
         .and_then(|p| p.cod4)
@@ -316,11 +303,9 @@ pub fn draws_smodel(sh: &Material, v: StageVariant) -> bool {
         && variant_state(v).is_some()
 }
 
-/// A lit batch's records: its rows in the tables' `materials` and
-/// `lighting` (a world batch's page, a static prop's static model cache, a
-/// CoD4 model's volume or a CoD4 water's probe), or (`water`) a CoD2 water
-/// material's groups in [`Cod2World::water`], `lightmap` its index into
-/// `Waters::sims`.
+/// A lit batch's rows in the tables' `materials` and `lighting`. With `water`
+/// `material` is a CoD2 water material's place in [`Cod2World::water`] and
+/// `lightmap` its index into `Waters::sims`.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub(super) struct LitBind {
     pub material: u32,
@@ -337,10 +322,7 @@ pub(super) fn lit_offset(bias: bool, sh: &Material) -> Option<PolygonOffset> {
     bias.then(|| sh.depth_bias.unwrap_or(PolygonOffset::Single))
 }
 
-/// The lit pipeline's fragment entry: a lightmapped world batch
-/// (`fs_main`), a CoD2 static prop's (`fs_smodel`), a CoD4 model set's
-/// off the model lighting volume (`fs_cod4_model`), a CoD4 water set's
-/// (`fs_cod4_water`).
+/// The lit pipeline's fragment entry.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum LitEntry {
     Main,
@@ -364,12 +346,9 @@ impl LitEntry {
 /// light index reaches it (`GFX_MAX_PRIMARY_LIGHTS` is 255).
 const SUN_KEY: u8 = 255;
 
-/// The path a split lit pipeline's fragment stage was built for
-/// (cod2_world.wgsl's `LIT_*`, cod4-client-perf.md 29, cod2-client-perf.md
-/// 8): the material's switches (`M_*`) and alpha test (`AT_*`), and its
-/// group's light kind (`SunUniform::src_col`'s w: -1 none, 0 the sun, 1
-/// omni, 2 spot). One per technique and material combination, as 1.7 and
-/// CoD2 compile them.
+/// The path of a split lit fragment stage (cod2_world.wgsl's `LIT_*`,
+/// cod4-client-perf.md 29): material switches (`M_*`), alpha test (`AT_*`) and
+/// light kind (-1 none, 0 the sun, 1 omni, 2 spot).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LitPath {
     pub flags: u32,
@@ -473,11 +452,9 @@ impl Cod2World {
         }
     }
 
-    /// `r_vc_normalMaps` (cod4-client-perf.md 25): off, every CoD4 set
-    /// lights by its vertex normal and reads no normal map, as one
-    /// without a map does. Its split pipelines' variants without the map
-    /// are made on the first switch off, through `shared`, so a later map
-    /// takes them made.
+    /// `r_vc_normalMaps` (cod4-client-perf.md 25). The split pipelines without
+    /// the map are made on the first switch off, through `shared`, so a later
+    /// map takes them made.
     pub fn set_normal_maps(
         &mut self,
         device: &wgpu::Device,
@@ -585,12 +562,9 @@ impl Cod2World {
                 .contains_key(&(two_sided, Some(self.fs_key(lit))))
     }
 
-    /// Whether a lit draw of `lit` writes `floatZ` in the depth prepass of
-    /// a CoD4 frame a feather reads, and whether it alpha tests there:
-    /// the draws whose material 1.7's prepass draws (`Material::floatz`:
-    /// prepass key 0, 1 or 2 and a `build floatz` technique, whose state
-    /// has no polygon offset; cod4-client-perf.md 35). Water stays out:
-    /// its pipeline reads another vertex stream.
+    /// Whether a lit draw writes `floatZ` in the prepass (`Material::floatz`,
+    /// cod4-client-perf.md 35), and whether it alpha tests there. Water stays
+    /// out: its pipeline reads another vertex stream.
     pub fn takes_floatz(&self, v: StageVariant, lit: &LitBind) -> Option<bool> {
         if v != StageVariant::Opaque || lit.water || lit.entry == LitEntry::Cod4Water {
             return None;
@@ -619,7 +593,6 @@ impl Cod2World {
         &self.prepass[&(two_sided, lit.map(|l| self.fs_key(l)))]
     }
 
-    /// The pipeline of a lit draw of `lit` in variant `v`.
     pub fn pipeline(
         &self,
         v: StageVariant,
@@ -631,21 +604,18 @@ impl Cod2World {
     }
 }
 
-/// Builds [`Cod2World`] during a world load: one material record per
-/// material and one lighting record per page, probe and light, pipelines
-/// as batches ask for them.
+/// Builds [`Cod2World`] during a world load, pipelines as batches ask for them.
 pub(super) struct Cod2Builder<'a> {
     device: &'a wgpu::Device,
     queue: &'a wgpu::Queue,
-    /// The records and images the lit draws read.
     tables: &'a mut Tables,
-    /// The scene target's format and sample count.
+    /// The scene target's.
     target: (wgpu::TextureFormat, u32),
     module: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
-    /// The sun's uniform for CoD2's water ([`Self::bind_water`]).
+    /// For CoD2's water ([`Self::bind_water`]).
     sun_buf: wgpu::Buffer,
-    /// The sun's uniform, for a light row with a light in its place.
+    /// For a light row with a light in its place.
     sun: SunUniform,
     /// A CoD4 map's spot and omni lights, by primary light.
     model_lights: &'a [Option<vcod_common::mapworld::ModelLightSource>],
@@ -656,36 +626,30 @@ pub(super) struct Cod2Builder<'a> {
     water: Option<super::cod2_water::WaterBuilder>,
     /// By page, reflection probe and primary light.
     page_records: HashMap<(u16, u8, u8), u32>,
-    /// A page's four images, uploaded once whatever probes share it.
+    /// Uploaded once whatever probes share the page.
     page_images: HashMap<u16, [Handle; 4]>,
-    /// The map's probes as cubes, uploaded as batches ask.
     probes: &'a [vcod_common::mapworld::ProbeCube],
     /// By map probe, its index in the tables' `probes`.
     probe_index: HashMap<u8, u32>,
-    /// The static model cache's lighting record, once a prop asked for it.
+    /// Made once a prop asked for it.
     smodel_record: Option<u32>,
-    /// A CoD4 map's model lighting volume, bound once a batch asks.
+    /// A CoD4 map's, bound once a batch asks.
     model_volume: Option<&'a vcod_common::mapworld::ModelLightVolume>,
     volume_bound: bool,
     /// By reflection probe and primary light.
     model_records: HashMap<(u8, u8), u32>,
-    /// A CoD4 water batch's lighting record by probe: the sun and the cube.
+    /// By probe: the sun and the cube.
     water_records: HashMap<u8, u32>,
-    /// The map's CoD4 water spectra, and each water material's height map
-    /// as made.
     waters: &'a [(String, vcod_common::mapworld::WaterSpectrum)],
     cod4_waters: Vec<Cod4WaterSim>,
-    /// The height map (and its mips) the next material binds as its
-    /// normal map.
+    /// The height map the next material binds as its normal map.
     water_normal: Option<(Handle, u32)>,
     smodel_cache: Option<&'a crate::cod2_light::SmodelCache>,
-    /// By name and the entry that draws it.
     material_of: HashMap<(String, LitEntry), u32>,
-    /// Normal and specular maps (data, so no gamma), with their mips.
+    /// Data, so no gamma, with their mips.
     raw_images: HashMap<String, (Handle, u32)>,
-    /// CoD4's `r_picmip_bump` and `r_picmip_spec` ([`Cod2Builder::set_picmip`]).
+    /// CoD4's `r_picmip_bump` and `r_picmip_spec`.
     picmip: [u32; 2],
-    /// [`Cod2World::normal_maps`].
     normal_maps: Vec<(u32, MaterialRecord)>,
     /// By material record, whether its stage alpha tests.
     alpha_tested: Vec<bool>,
@@ -699,18 +663,15 @@ pub(super) struct Cod2Builder<'a> {
     light_kinds: Vec<i8>,
     /// The pipelines the binds asked for, made at the finish.
     made: HashMap<Key, MadeKey>,
-    /// Whether lit sets take split pipelines (`VCOD_LIT_SPLIT=0` keeps
-    /// the one shader with its uniform branches, to measure against).
+    /// `VCOD_LIT_SPLIT=0` keeps the one shader with its uniform branches, to
+    /// measure against.
     split: bool,
     shared: LitShared,
 }
 
-/// What the lit draws make no differently from map to map, kept by the
-/// renderer across loads: the shader, the layouts, the constant images
-/// and every pipeline made, by all that went into it. A map's load still
-/// keys its own pipelines as before ([`Key`], the first draw of a key
-/// picking its blend and offset); it only skips compiling one it made
-/// on an earlier map.
+/// What the lit draws make the same on every map, kept across loads: the
+/// shader, the layouts, the constant images and every pipeline made. A load
+/// still keys its own ([`Key`]) and only skips compiling one made before.
 #[derive(Default)]
 pub(super) struct LitShared {
     base: Option<LitBase>,
@@ -955,10 +916,8 @@ impl<'a> Cod2Builder<'a> {
         )
     }
 
-    /// Binds a lit batch of `sh` on page `lightmap` under reflection probe
-    /// `probe` and primary light `light` (a CoD4 surface's; 0 elsewhere),
-    /// which [`draws_lit`] accepted. A spot or omni light in `light` lights
-    /// it in the sun's place (`lm_spot_*`, `lm_omni_*`).
+    /// Binds a lit batch [`draws_lit`] accepted. A CoD4 surface's spot or omni
+    /// `light` lights it in the sun's place (`lm_spot_*`, `lm_omni_*`).
     pub fn bind_in(
         &mut self,
         fs: &Pk3Fs,
@@ -1064,10 +1023,9 @@ impl<'a> Cod2Builder<'a> {
         self.model_volume.is_some()
     }
 
-    /// Binds a CoD4 model batch of `sh` under reflection probe `probe` and
-    /// primary light `light` (the sun's technique unless it names a spot
-    /// or omni light), which [`draws_cod4_model`] accepted, over the map's
-    /// model lighting volume.
+    /// Binds a CoD4 model batch [`draws_cod4_model`] accepted, over the map's
+    /// model lighting volume: the sun's technique unless `light` names a spot
+    /// or omni light.
     pub fn bind_cod4_model(
         &mut self,
         fs: &Pk3Fs,
@@ -1214,7 +1172,6 @@ impl<'a> Cod2Builder<'a> {
         p
     }
 
-    /// Pushes lighting record `rec`, keyed [`Self::light_key`] `light`.
     fn push_lighting(&mut self, rec: LightingRecord, light: u8) -> u32 {
         let kind = match light {
             SUN_KEY => 0,
@@ -1292,9 +1249,8 @@ impl<'a> Cod2Builder<'a> {
                 let record = self.material_record(fs, bundle_views, rule, sh, lit);
                 let uniform = record.uniform;
                 let i = self.tables.materials.push(record);
-                // a lit world or model set runs its own path, as retail
-                // compiles one shader per technique (CoD2's `lmap_s_dtl` and
-                // kin, cod2-client-perf.md 8); the water reads its switches
+                // one shader per technique, as retail compiles them
+                // (cod2-client-perf.md 8); the water reads its switches
                 let split = self.split
                     && matches!(
                         entry,
@@ -1574,10 +1530,8 @@ impl<'a> Cod2Builder<'a> {
         h.0
     }
 
-    /// An image uploaded as stored, and its mips: `path`'s file, else (or
-    /// when it does not load) a 1 x 1 constant, `fallback` without a path;
-    /// a CoD4 `.iwi` drops `picmip` levels unless its header refuses
-    /// ([`texture_settings::iwi_picmip`]).
+    /// An image uploaded as stored, and its mips; `fallback`, a 1 x 1 constant,
+    /// without a path or when the file does not load.
     fn raw_image(
         &mut self,
         fs: &Pk3Fs,
@@ -1645,10 +1599,9 @@ impl<'a> Cod2Builder<'a> {
         (h, shape.mips)
     }
 
-    /// How a CoD4 surface's or static model's `primaryLightIndex` lights
-    /// it, as a lighting key: 0 no primary light (technique 7), a spot or
-    /// omni light's own index (10, 12), else [`SUN_KEY`] (8, 9). Every CoD2
-    /// batch takes the sun.
+    /// A CoD4 `primaryLightIndex` as a lighting key: 0 no primary light
+    /// (technique 7), a spot or omni light's own index (10, 12), else
+    /// [`SUN_KEY`] (8, 9). Every CoD2 batch takes the sun.
     fn light_key(&self, light: u8) -> u8 {
         match self.model_lights.get(usize::from(light)) {
             _ if self.model_lights.is_empty() => SUN_KEY,
@@ -1680,7 +1633,6 @@ impl<'a> Cod2Builder<'a> {
         i
     }
 
-    /// The lighting of `page` under `probe` and the light keyed `light`.
     fn page_record(&mut self, page: u16, probe: u8, light: u8) -> LightingRecord {
         let pages = match self.page_images.get(&page) {
             Some(&p) => p,
@@ -1861,12 +1813,9 @@ fn build_made(
     )
 }
 
-/// The depth prepass pair of an opaque lit key ([`Cod2World::prepass`]):
-/// with `fs` `None` the depth-only pipeline (no fragment stage, depth
-/// written), else the colour pipeline that tests EQUAL against it and
-/// writes no depth. Both run `vs_main`, whose position is `@invariant`
-/// and reads no pipeline constant, so their depths match the plain
-/// pipeline's bit for bit.
+/// `fs` `None` writes the prepass depth, else colour draws under EQUAL and
+/// writes no depth. `vs_main`'s position is `@invariant` and reads no pipeline
+/// constant, so the depths match bit for bit.
 fn make_prepass_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
@@ -1894,10 +1843,9 @@ fn make_prepass_pipeline(
     )
 }
 
-/// The depth prepass's pipeline on a CoD4 frame a feather reads
-/// ([`Cod2World::floatz_pipeline`]): the depth-only one's depth, and
-/// `fs_floatz`'s view depth into the R32F `floatZ` target, under `atest`
-/// the material's alpha test first.
+/// The prepass's pipeline on a CoD4 frame a feather reads: depth, and
+/// `fs_floatz`'s view depth into the R32F `floatZ` target, under `atest` the
+/// alpha test first.
 fn make_floatz_pipeline(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
@@ -1998,9 +1946,8 @@ fn lit_pipeline(
     })
 }
 
-/// Uploads a cube's six faces (`D3DCUBEMAP_FACES` order, which is wgpu's
-/// layer order) as one cube texture: every level of a block-compressed
-/// cube, the top level of a bitmap one.
+/// `D3DCUBEMAP_FACES` order is wgpu's layer order. Every level of a
+/// block-compressed cube, the top level of a bitmap one.
 pub(super) fn upload_cube(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -2060,9 +2007,8 @@ pub fn load_cube_faces(fs: &dyn AssetSource, path: &str) -> Option<Vec<Image>> {
     Some((0..6).map(|f| iwi.take_face(f)).collect())
 }
 
-/// The CoD2 sky as a [`SkyBox`]: the farbox geometry, every side bound to
-/// the one cube texture, `sky_cube.wgsl` sampling it along the direction.
-/// `None` when the cube does not load (the sky then draws nothing).
+/// The farbox geometry with every side bound to the one cube. `None` when the
+/// cube does not load (the sky then draws nothing).
 pub(super) fn build_sky_cube(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -2185,8 +2131,6 @@ pub(super) mod tests {
     /// The scene target the tests' pipelines draw into.
     const TARGET: (wgpu::TextureFormat, u32) = (super::super::SCENE_FORMAT, 4);
 
-    /// Two decals that differ only in their offset kind key two pipelines
-    /// (BUG-148); a stage that takes none keys none.
     #[test]
     fn a_lit_draw_keys_its_polygon_offset_kind() {
         let with = |o: Option<PolygonOffset>| Material {
@@ -2350,12 +2294,8 @@ pub(super) mod tests {
         })
     }
 
-    /// Builds the unsplit fragment stages and then each of shader_ops'
-    /// paths split, one at a time behind a `LIT_REGS` line naming it, for
-    /// a driver to report what each compiles to (cod4-client-perf.md 29):
-    /// RADV with no card, `VK_DRIVER_FILES=<radeon_icd.json>
-    /// RADV_FORCE_FAMILY=navi21 RADV_DEBUG=shaderstats`, prints each
-    /// fragment shader's registers and waves after its line.
+    /// For a driver to report what each split path compiles to: a `LIT_REGS`
+    /// line names it first (cod4-client-perf.md 29).
     #[test]
     #[ignore = "tool: a driver's shader statistics"]
     fn lit_pipeline_register_census() {
@@ -2394,12 +2334,8 @@ pub(super) mod tests {
         }
     }
 
-    /// The other table shaders' pipelines for the same report, each group
-    /// behind a `LIT_REGS` line: the entities' (prepass, floatZ, opaque
-    /// `fs_main` and the view model's) as `create_dynamic_pass` builds them,
-    /// then the CoD4 sun shadow's casters (`SunShadowPass::new`; the cut
-    /// ones are `fs_cast_cut` and `fs_cast_sun_cut`). RADV's
-    /// `RADV_DEBUG=shaders` names each block's entry point.
+    /// The other table shaders' for the same report. The cut casters are
+    /// `fs_cast_cut` and `fs_cast_sun_cut`.
     #[test]
     #[ignore = "tool: a driver's shader statistics"]
     fn table_pipeline_register_census() {
@@ -2427,9 +2363,6 @@ pub(super) mod tests {
         eprintln!("LIT_REGS end");
     }
 
-    /// Every lit pipeline, a material and a lighting record, and the sky
-    /// pipeline over a cube build without a validation error. Passes
-    /// vacuously on a machine with no adapter.
     #[test]
     fn lit_and_sky_pipelines_build_on_a_device() {
         let Some((device, queue)) = headless() else {
@@ -2519,8 +2452,6 @@ pub(super) mod tests {
         assert!(err.is_none(), "{err:?}");
     }
 
-    /// The four `floatZ` writers build only for a map with a draw whose
-    /// material 1.7's prepass writes `floatZ` (`Material::floatz`).
     #[test]
     fn floatz_writers_build_only_for_a_floatz_draw() {
         let Some((device, queue)) = headless() else {
@@ -2740,9 +2671,7 @@ pub(super) mod tests {
         [data[at], data[at + 1], data[at + 2], data[at + 3]]
     }
 
-    /// A screen-filling lit triangle on a flat normal map: the lightmap's
-    /// coefficients through the basis weights (which sum to one) plus the
-    /// sun straight overhead at full visibility. Vulkan or Metal only.
+    /// The basis weights sum to one, the sun stands straight overhead.
     #[test]
     fn lit_surface_shades_lightmap_plus_sun() {
         let Some((device, queue)) = headless() else {
@@ -2835,9 +2764,8 @@ pub(super) mod tests {
         // lightmap (200, 100, 0) plus the sun's 0.2 * 255 = 51 on each
         let lit = [251.0, 151.0, 51.0];
         close(shade(None), lit);
-        // exp fog per vertex (cod2-client-perf.md 9): the centre texel,
-        // (0, 0) at barycentrics (1/2, 1/4, 1/4), keeps the vertices'
-        // keeps so weighted and blends the rest toward blue
+        // the centre texel, (0, 0) at barycentrics (1/2, 1/4, 1/4), keeps the
+        // vertices' keeps so weighted (cod2-client-perf.md 9)
         let k = |x: f32, y: f32| (-0.1 * (glam::Vec3::new(x, y, 0.5) - eye).length()).exp();
         let keep = 0.5 * k(-1.0, -1.0) + 0.25 * k(3.0, -1.0) + 0.25 * k(-1.0, 3.0);
         let fogged = [0.0, 0.0, 255.0].map(|f: f32| f * (1.0 - keep));
@@ -2884,13 +2812,8 @@ pub(super) mod tests {
         top * (1.0 - fy) + bottom * fy
     }
 
-    /// A screen-filling `lmap_s_dtl` triangle against `lib/lightmap.hlsl`,
-    /// `lib/normalmap.hlsl`, `lib/shade.hlsl` and `lib/phong.hlsl` worked by
-    /// hand: the detail added as `detail - 0.5` before the vertex colour
-    /// multiplies, the normal map's alpha along the tangent and green along
-    /// the binormal, the four basis coefficients weighted at the raw
-    /// normal sample, and the sun's diffuse and specular off the tilted
-    /// normal (cod2-materials.md 9, 9.1). Vulkan or Metal only.
+    /// `lmap_s_dtl` against lightmap.hlsl, normalmap.hlsl, shade.hlsl and
+    /// phong.hlsl (cod2-materials.md 9, 9.1).
     #[test]
     fn detail_and_normal_mapped_surface_matches_the_hlsl() {
         let Some((device, queue)) = headless() else {
@@ -3031,13 +2954,8 @@ pub(super) mod tests {
         }
     }
 
-    /// A screen-filling CoD4 `wc_l_sm_r0c0n0s0` triangle against
-    /// `lm_sun_r0c0n0s0_sm3.hlsl` worked by hand (cod4-world.md 9.6): the
-    /// secondary's halves A and B with their direction alphas, the normal
-    /// map decoded as the direction is, A by the normal's z, B by the
-    /// cosine between them, the sun off the tilted normal, and the sun's
-    /// reflection by the specular map's alpha and `envMapParms`' fresnel.
-    /// No reflection probe. Vulkan or Metal only.
+    /// `wc_l_sm_r0c0n0s0` against `lm_sun_r0c0n0s0_sm3.hlsl` (cod4-world.md
+    /// 9.6), without a reflection probe.
     #[test]
     fn cod4_normal_and_specular_mapped_surface_matches_the_hlsl() {
         let Some((device, queue)) = headless() else {
@@ -3191,15 +3109,8 @@ pub(super) mod tests {
         }
     }
 
-    /// CoD4's sun shadow map end to end (cod4-world.md 3.6): a floor and,
-    /// 32 units over its west half, a slab cast into the two partitions
-    /// fitted around a view, and the floor drawn through technique 9
-    /// (`wc_l_sm_*`, black secondary, the primary 255) against
-    /// `lm_sm_sun_r0c0_sm3.hlsl` worked by hand: the sun's `N.L` diffuse
-    /// times the visibility the bytecode's 4-tap test reads off the atlas
-    /// the casters wrote, read back. Three views look at the slab's
-    /// shadow, the open floor and the shadow's edge, where half the taps
-    /// fall in the shadow. Vulkan or Metal only.
+    /// Technique 9, `lm_sm_sun_r0c0_sm3.hlsl` (cod4-world.md 3.6). At the
+    /// shadow's edge half the taps fall in it.
     #[test]
     fn cod4_floor_takes_the_sun_shadow_map_as_the_hlsl_does() {
         use crate::cod4_sunshadow::SunShadowPass;
@@ -3497,13 +3408,8 @@ pub(super) mod tests {
         assert!(seen[2] > 0.0 && seen[2] < 1.0, "{seen:?}");
     }
 
-    /// A CoD4 world surface by its `primaryLightIndex` against the
-    /// `lm_*_r0c0_sm3.hlsl` techniques worked by hand (cod4-world.md 3.5):
-    /// an omni light (`lm_omni`, 12) and a spot (`lm_spot`, 10) add their
-    /// colour by the attenuation row at the distance over the radius, the
-    /// spot's by its cone, times the primary and `N.L` to the secondary's
-    /// light, with no sun; the sun's index adds the sun (`lm_sun`, 8);
-    /// index 0 (`lm`, 7) the secondary alone. Vulkan or Metal only.
+    /// Techniques 12 (omni), 10 (spot), 8 (sun) and 7 (none) against
+    /// `lm_*_r0c0_sm3.hlsl` (cod4-world.md 3.5).
     #[test]
     fn cod4_world_surface_takes_its_primary_light_as_the_hlsl_does() {
         use vcod_common::mapworld::{MapSun, ModelLightSource};
@@ -3698,19 +3604,8 @@ pub(super) mod tests {
         assert_eq!(groups.len(), 4);
     }
 
-    /// A CoD4 static model's `mc_l_sm_r0c0n0s0` and `mc_ambient_t0c0`
-    /// draws through `fs_cod4_model` against `lp_sun_r0c0n0s0_sm3.hlsl` and
-    /// `lp_amb_sun_t0c0_sm3.hlsl` worked by hand (cod4-world.md 3.2): the
-    /// model lighting volume read trilinearly at the block centre plus
-    /// 1.5 texels times the normal mapped normal over its longest axis,
-    /// twice its colour and its alpha on the sun's `N.L` and specular, the
-    /// reflection probe's face along the reflected view times its alpha
-    /// added to the specular; the ambient set at the centre, the sun
-    /// without `N.L`; batches on an omni and a spot light (3.5) take the
-    /// light toward its origin, its attenuation row and the spot's cone in
-    /// the sun's place, and the ambient set keeps the sun. The block is
-    /// model 1's, its neighbours white, so a lookup that bleeds shows.
-    /// Vulkan or Metal only.
+    /// `mc_l_sm_r0c0n0s0` and `mc_ambient_t0c0` (cod4-world.md 3.2, 3.5). The
+    /// neighbouring blocks are white, so a lookup that bleeds shows.
     #[test]
     fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
         use vcod_common::mapworld::{MapSun, ModelLightVolume};
@@ -4029,9 +3924,6 @@ pub(super) mod tests {
                 "{px:?} vs {want:?}"
             );
         }
-        // `lp_omni_*` and `lp_spot_*`: the light toward its origin, its row
-        // at the distance over the radius, the spot's cone, in the sun's
-        // place
         for (bind, l) in [(bo, &omni), (bs, &spot)] {
             let lv = glam::Vec3::from(l.origin) - p;
             let ld = lv.normalize();
@@ -4076,14 +3968,8 @@ pub(super) mod tests {
         }
     }
 
-    /// A CoD4 `wc_water` draw through `fs_cod4_water` against
-    /// `water_l_sun.hlsl` worked by hand (cod4-world.md 9.8): the normal
-    /// map's red, a 4 x 4 of different heights, moves the coords along the
-    /// view and gives three octaves of height whose differences 1/256 apart
-    /// tilt the normal; the probe's face along the reflection (its z made
-    /// positive) lerps from `waterColor` by the fresnel, the glint adds the
-    /// sun (next to nothing: the fresnel to the 64th); the vertex alpha.
-    /// Vulkan or Metal only.
+    /// `water_l_sun.hlsl` (cod4-world.md 9.8). The glint is next to nothing:
+    /// the fresnel to the 64th.
     #[test]
     fn cod4_water_shades_as_water_l_sun() {
         use vcod_common::mapworld::{MapSun, ProbeCube};
@@ -4292,14 +4178,8 @@ pub(super) mod tests {
         assert_eq!(px[3], alpha);
     }
 
-    /// A static prop's `lprobe_smc_s` draw through `fs_smodel` against
-    /// `lib/lightprobe_sm.hlsl` worked by hand: the normal mapped normal
-    /// turned into the probe basis and pushed onto its block's face weights
-    /// the eight cached corners linearly, the texel's alpha is the sun's
-    /// visibility on the diffuse and (through `lerp(0.3, 1, vis)`) the
-    /// specular. The block is model 1's, its neighbours bright, so a lookup
-    /// that bleeds out of it shows (cod2-materials.md 9.6). Vulkan or Metal
-    /// only.
+    /// `lprobe_smc_s` against `lib/lightprobe_sm.hlsl` (cod2-materials.md 9.6).
+    /// The neighbouring blocks are bright, so a lookup that bleeds shows.
     #[test]
     fn static_model_shades_its_cached_block_as_the_hlsl_does() {
         use crate::cod2_light::SmodelCache;
@@ -4462,9 +4342,7 @@ pub(super) mod tests {
         }
     }
 
-    /// The cube's layers are D3D's faces and the sky samples them along
-    /// the world direction: looking down +x reads face 0, +y face 2, -z
-    /// face 5. Vulkan or Metal only.
+    /// Looking down +x reads face 0, +y face 2, -z face 5.
     #[test]
     fn sky_cube_reads_the_face_the_view_looks_at() {
         let Some((device, queue)) = headless() else {
@@ -4535,8 +4413,6 @@ pub(super) mod tests {
         }
     }
 
-    /// On mp_toujane most lightmapped world triangles take the lit path,
-    /// and the sky material names a cube that loads. Needs `COD2_DIR`.
     #[test]
     fn toujane_draws_lit_and_has_a_cube_sky() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -4570,7 +4446,6 @@ pub(super) mod tests {
         assert!(faces.iter().all(|f| f.width == faces[0].width));
     }
 
-    /// The stage pipeline table is indexed by discriminant.
     #[test]
     fn stage_variant_order_is_the_discriminant_order() {
         for (i, v) in super::super::STAGE_VARIANT_ORDER.iter().enumerate() {
@@ -4621,13 +4496,8 @@ pub(super) mod tests {
         compile(&file, Some(&pass), &mut Default::default()).0
     }
 
-    /// The lit and stage draws of CoD2's layered world: a `phong_blend`
-    /// layer (`lmap_a`, SrcAlpha/InvSrcAlpha after the `nofog` statemap)
-    /// over a lit base weighs the two by the vertex alpha, and an
-    /// `effect_multiply` decal (`vertcol_mul`, Zero/SrcColor) multiplies a
-    /// grey wall by its colour faded to white by the vertex alpha
-    /// (mul.hlsl). Vulkan or Metal only; under lavapipe set
-    /// `GALLIVM_PERF=nopt`, or llvmpipe spends minutes compiling shader.wgsl.
+    /// `lmap_a` over a lit base, and `vertcol_mul` (mul.hlsl). Under lavapipe
+    /// set `GALLIVM_PERF=nopt`, or llvmpipe spends minutes on shader.wgsl.
     #[test]
     fn blend_layers_weigh_by_vertex_alpha_and_decals_multiply() {
         let Some((device, queue)) = headless() else {
@@ -4822,12 +4692,8 @@ pub(super) mod tests {
         assert!(err.is_none(), "{err:?}");
     }
 
-    /// mp_carentan's `setExpFog(0.0001, 0.55, 0.6, 0.55)` on a surface 2000
-    /// units out: exp(-0.2) = 82% of its colour stays and the rest is the
-    /// fog colour, through the lit pipeline and the stage path alike; a
-    /// material whose fog technique clears the fog bit stays clear. The
-    /// view forward is zero, so only the radial distance fogs. Vulkan or
-    /// Metal only; under lavapipe set `GALLIVM_PERF=nopt`.
+    /// `setExpFog(0.0001, 0.55, 0.6, 0.55)`. The view forward is zero, so only
+    /// the radial distance fogs. Under lavapipe set `GALLIVM_PERF=nopt`.
     #[test]
     fn carentan_fog_keeps_82_percent_at_2000_units() {
         let Some((device, queue)) = headless() else {
@@ -5002,9 +4868,8 @@ pub(super) mod tests {
             });
             close(px, want);
         }
-        // CoD4's mp_crash, `setExpFog(500, 3500, ...)`: the fog starts 500
-        // out (fog_range.w), so at 2000 it keeps exp(-1500 ln 2 / 3500)
-        // (cod4-world.md 11.1)
+        // mp_crash's `setExpFog(500, 3500, ...)`: the fog starts 500 out, so at
+        // 2000 it keeps exp(-1500 ln 2 / 3500) (cod4-world.md 11.1)
         let density = 0.000_198_042_f32;
         let mut crash = camera_bytes(
             glam::Mat4::IDENTITY,

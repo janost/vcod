@@ -1,16 +1,8 @@
-//! Every world and static model surface material of the 21 stock CoD4 MP
-//! maps, by what its technique and state bits say retail draws and what
-//! vcod's pipelines draw for it (`vcod_cod4::materials::compile`, then
-//! the stage or lit pipeline the renderer picks): blend, premultiplied
-//! colour, depth write, alpha test, cull, polygon offset, the vertex
-//! shader's colour (falloff, eye offset, feather), a distortion set's
-//! bend, fog and lighting, a lit
-//! set's normal, specular, reflection probe and detail inputs, and
-//! that the blended draws sort in retail's `sortKey` order. A
-//! combination that differs fails unless [`ALLOWED`] names its set with
-//! the reason; an [`ALLOWED`] entry nothing matches fails too. Prints the
-//! census (`--nocapture`). Needs `COD4_DIR`; passes vacuously without it.
-//! `docs/research/cod4-world.md` section 9.5.
+//! Every world and static model surface material of the 21 stock CoD4 MP maps:
+//! what its technique and state bits say retail draws against the pipeline vcod
+//! picks (docs/research/cod4-world.md section 9.5). A difference fails unless
+//! [`ALLOWED`] names its set with the reason; an [`ALLOWED`] entry nothing
+//! matches fails too.
 
 use super::*;
 use std::collections::BTreeMap;
@@ -421,12 +413,9 @@ fn fx_facts() -> Draw {
     }
 }
 
-/// What the entity and view model pipelines draw `sh` with
-/// (`entity_material`): [`vcod`]'s facts, under the stage's own blend pair,
-/// a lit model set off the entity's block through the probe path
-/// (`entity_material::cod4`, cod4-world.md 3.3), resolved as the live
-/// client resolves a skin: `entity_material::load` on the install's iwd
-/// search path `fs`.
+/// What the entity and view model pipelines draw `sh` with: [`vcod`]'s facts, a
+/// lit model set through the probe path (cod4-world.md 3.3), resolved off the
+/// search path `fs` as the live client resolves a skin.
 fn entity_draw(sh: &Material, fs: &Pk3Fs) -> Option<Draw> {
     let mut d = vcod(sh, false)?;
     let lib = vcod_common::material::MaterialLib::from_materials([(sh.clone(), None)], 0);
@@ -469,13 +458,8 @@ fn fx_retail(m: &MapMaterial) -> Option<Draw> {
     })
 }
 
-/// `common_mp`'s weapon and effect materials (cod4-client-view.md 4.5,
-/// cod4-effects.md 13): every material on a weapon's gun, world, hands
-/// and knife models through the pipelines the view model and the
-/// entities draw with, and every effect element's through the fx pass, against what
-/// its state bits and pixel shader give. A difference fails unless
-/// [`ALLOWED`] names a weapon's set.
-/// Needs `COD4_DIR`.
+/// Every weapon material and effect element of `common_mp` (cod4-client-view.md
+/// 4.5, cod4-effects.md 13).
 #[test]
 fn cod4_weapon_and_effect_materials_draw_as_retail() {
     use vcod_cod4::assets::fx::FxVisual;

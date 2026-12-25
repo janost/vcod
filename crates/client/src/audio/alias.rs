@@ -106,11 +106,10 @@ pub struct AliasRow {
     /// The csv a row came from, as the file list names it, which settles a
     /// duplicate sequence; empty for CoD4.
     pub csv: String,
-    /// CoD 1: the row's place in load order, csvs in `FS_GetFileList`'s
-    /// order and rows in file order ([`AliasTable::for_map`]).
+    /// CoD 1: the row's place in load order ([`AliasTable::for_map`]).
     pub order: u32,
-    /// CoD2's `subtitle`: a `subtitle.str` key the cgame prints when the
-    /// row starts (docs/research/cod2-sound.md 7.11).
+    /// CoD2's `subtitle.str` key, printed when the row starts
+    /// (docs/research/cod2-sound.md 7.11).
     pub subtitle: Option<String>,
     /// CoD2's `reverb` cell holds `nowetlevel`: no reverb send (flag 0x10).
     pub no_wet: bool,
@@ -144,8 +143,7 @@ pub struct AliasTable {
 }
 
 /// A load spec's file names (`CoDUOMP.exe` 0x437d70): a line's first token,
-/// lowercased, each once; a blank line or one whose token opens with `#`
-/// lists nothing.
+/// lowercased, each once; one that opens with `#` lists nothing.
 fn parse_load_spec(text: &str) -> Vec<String> {
     let mut files: Vec<String> = Vec::new();
     for line in text.lines() {
@@ -248,12 +246,9 @@ fn stricmp(a: &str, b: &str) -> std::cmp::Ordering {
     fold(a).cmp(&fold(b))
 }
 
-/// The CoD 1 loaders' merge sort (1.1 CoDMP.exe 0x433750, 1.5 0x435970, UO
-/// CoDUOMP.exe 0x4375d0) over the rows a level loads, in the engine's list
-/// order (each row pushed on the front, so the last row loaded leads). Rows
-/// sort by name, then `sequence`; two of one name and sequence from two
-/// csvs drop the one whose csv name sorts first, from one csv keep both,
-/// the right half's first (research doc, section 1e).
+/// The CoD 1 loaders' merge sort (1.1 CoDMP.exe 0x433750, 1.5 0x435970, UO CoDUOMP.exe
+/// 0x4375d0): by name, then `sequence`; of a tie across csvs the later csv name wins,
+/// within one the row order stays (research doc, section 1e).
 fn sort_cod1(mut rows: Vec<AliasRow>) -> Vec<AliasRow> {
     use std::cmp::Ordering::*;
     if rows.len() <= 1 {
@@ -300,9 +295,8 @@ impl AliasTable {
             }
             let cells = split_csv(line);
             if cells[0].trim().is_empty() {
-                // The engine skips any row with a blank first cell, like a
-                // `#` row (research doc, section 1b); not counted in
-                // `skipped`.
+                // The engine skips a row with a blank first cell like a `#` row
+                // (research doc, section 1b); not counted in `skipped`.
                 continue;
             }
             let Some(cols) = &cols else {
@@ -369,7 +363,6 @@ impl AliasTable {
                 other => MasterSlave::Slave(float_prefix(other).unwrap_or(0.0)),
             };
 
-            // Held so up to 4294 rows' weights sum in u32.
             let probability = f("probability")
                 .map_or(1, |p| p.round().max(1.0).min(MAX_PROBABILITY as f32) as u32);
 
@@ -506,10 +499,9 @@ impl AliasTable {
         out
     }
 
-    /// The rows a United Offensive level loads (`CoDUOMP.exe` syscall 0xc2,
-    /// 0x401f30's case; coduo-diff.md 16): only the files `map`'s load spec
-    /// lists, else `default.csv`'s, read in the spec's order, then
-    /// [`Self::for_map`]. With no spec at all every file loads.
+    /// The rows a United Offensive level loads (coduo-diff.md 16): only the
+    /// files `map`'s load spec lists, else `default.csv`'s, in the spec's
+    /// order, then [`Self::for_map`]. With no spec at all every file loads.
     pub fn for_uo_map(&self, map: &str) -> AliasTable {
         let key = map.to_ascii_lowercase();
         let files = self
@@ -545,10 +537,9 @@ impl AliasTable {
         spec.for_map(map)
     }
 
-    /// Weighted variant for `name`; `roll` is uniform in `[0, 1)`. With 3+
-    /// rows `last` is excluded and the weights renormalise (research doc,
-    /// section 1e). The returned index is into the full group, `Silent`
-    /// included, so it feeds back as `last`.
+    /// `roll` is uniform in `[0, 1)`. With 3+ rows `last` is excluded and the
+    /// weights renormalise (research doc, section 1e). The returned index is
+    /// into the full group, `Silent` included, so it feeds back as `last`.
     pub fn pick(&self, name: &str, roll: f32, last: Option<usize>) -> (Pick<'_>, Option<usize>) {
         let Some(rows) = self.get(name) else {
             return (Pick::Unknown, None);
@@ -557,13 +548,9 @@ impl AliasTable {
         draw(rows, roll, |i| Some(i) != exclude)
     }
 
-    /// United Offensive's pick (syscall 0xc4, `CoDUOMP.exe` 0x438300):
-    /// [`Self::pick`]'s rule over only the rows whose `lod` admits a
-    /// listener `dist` away (-1 for an emitter at the origin). `counts` are
-    /// the group's pick counters (the record's +0x10), which it advances.
-    /// Only admitted rows count: with three or more of them, the ones whose
-    /// counter is their highest are left out while any other remains
-    /// (coduo-diff.md, "Lod pick").
+    /// United Offensive's pick (`CoDUOMP.exe` 0x438300; coduo-diff.md, "Lod pick"): only
+    /// the rows whose `lod` admits `dist` (-1 for an emitter at the origin) count.
+    /// `counts` are the group's pick counters, which it advances.
     pub fn pick_lod(&self, name: &str, roll: f32, counts: &mut Vec<u32>, dist: f32) -> Pick<'_> {
         let Some(rows) = self.get(name) else {
             return Pick::Unknown;
@@ -591,7 +578,7 @@ impl AliasTable {
 /// A `probability`-weighted row of `rows` among those `open` lets in, off
 /// `roll` uniform in `[0, 1)`, with its index.
 fn draw(rows: &[AliasRow], roll: f32, open: impl Fn(usize) -> bool) -> (Pick<'_>, Option<usize>) {
-    // In u64: a CoD4 zone's weights reach u32::MAX each.
+    // In u64: a mod's group may hold more than 4294 rows at MAX_PROBABILITY.
     let total: u64 = rows
         .iter()
         .enumerate()
@@ -599,9 +586,8 @@ fn draw(rows: &[AliasRow], roll: f32, open: impl Fn(usize) -> bool) -> (Pick<'_>
         .map(|(_, r)| u64::from(r.probability))
         .sum();
     if total == 0 {
-        // No row admits the distance: retail's pick comes back empty
-        // and nothing plays (0x436710). Unreachable without lods while
-        // `probability` parses to at least 1.
+        // No row admits the distance: retail's pick is empty and nothing plays
+        // (0x436710).
         return (Pick::Silent, None);
     }
     let mut target = (fguard::clamp(roll, 0.0, 0.999_999) * total as f32) as u64;
@@ -727,9 +713,7 @@ mod tests {
         assert!(bare.for_uo_map("mp_two").get("only_b").is_some());
     }
 
-    /// UO's no-repeat rule counts only the admitted rows (0x438300): two
-    /// near rows of a four-row group may repeat, three may not, and a far
-    /// pick between leaves the near rows' counters alone.
+    /// 0x438300: two near rows of a four-row group may repeat, three may not.
     #[test]
     fn a_lod_pick_repeats_by_the_admitted_rows_alone() {
         let csv = |near: usize| {
@@ -757,8 +741,7 @@ mod tests {
         assert_eq!(file(&three, &mut counts, 10.0), "n0.wav");
     }
 
-    /// `weap_mg42_loop`'s two rows in UO's `gmi_mp_vehicles_ge.csv`: the
-    /// near file inside 1800 units, the distant one past it.
+    /// `weap_mg42_loop` in UO's `gmi_mp_vehicles_ge.csv`, split at 1800 units.
     #[test]
     fn a_lod_pick_takes_the_row_for_the_distance() {
         let text = "name,sequence,file,vol_min,vol_max,pitch_min,pitch_max,dist_min,dist_max,lod_min,lod_max,channel,type,probability,loop\n\
@@ -832,8 +815,6 @@ mod tests {
         assert!(matches!(t.pick("big", 0.75, None).0, Pick::Row(r) if r.file == "b.wav"));
     }
 
-    /// Weights the CoD4 builder makes can reach u32::MAX; the sum does not
-    /// overflow and the draw still picks by weight (BUG-078).
     #[test]
     fn two_rows_at_u32_max_weight_pick_without_overflow() {
         let text = format!("{HEADER}\nbig,1,a.wav,,,,,,,,,1,,,,\nbig,2,b.wav,,,,,,,,,1,,,,\n");
@@ -865,9 +846,7 @@ mod tests {
         assert_eq!(rows[1].sequence, 2);
     }
 
-    /// 1.1's merge sort (CoDMP.exe 0x433750): a name and sequence in two
-    /// csvs keeps the later-sorting csv's rows only, case folded; rows tied
-    /// within one csv stay in file order.
+    /// 1.1's merge sort (CoDMP.exe 0x433750).
     #[test]
     fn a_level_keeps_one_csvs_rows_for_a_name_and_sequence() {
         let mut t = AliasTable::parse_csv(
@@ -990,8 +969,7 @@ mod tests {
         let amb = &t.get("ambient_mp_carentan").unwrap()[0];
         assert!(amb.streamed && amb.looping && amb.channel == Channel::Local);
         // pak1 has a `local` row on every install; the Deluxe paks add an
-        // `auto` one (iw_sound2.csv) the 1.1 install lacks. See
-        // `AudioSystem::set_ambient`.
+        // `auto` one (iw_sound2.csv). See `AudioSystem::set_ambient`.
         let ooa = t.get("player_out_of_ammo").unwrap();
         assert!(ooa.iter().any(|r| r.channel == Channel::Local));
         if ooa.len() > 1 {

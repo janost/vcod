@@ -240,8 +240,6 @@ mod tests {
         assert!(super::contained("mp_x", || Ok(())).is_ok(), "once");
     }
 
-    /// Two entries are both kept, a folder that takes no file is passed over
-    /// for the next, and the log keeps its newest text when it is full.
     #[test]
     fn the_log_keeps_its_entries_and_finds_a_folder() {
         let dir = tempfile::tempdir().unwrap();
@@ -262,8 +260,6 @@ mod tests {
         assert_eq!(super::write_in(&[blocked], "x"), None);
     }
 
-    /// An entry says what was played and shows the console, but no line that
-    /// may hold a password.
     #[test]
     fn an_entry_has_its_context_and_no_password() {
         super::playing(|p| p.game = "Call of Duty 2");

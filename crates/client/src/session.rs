@@ -1,12 +1,8 @@
-//! The game `App` plays: one set of calls for each step of the frame and
-//! for the console, input, renderer builds and quit, whichever game it is.
-//! CoD1's state still lives on `App` (`mode`, `world`, `hud`), so its arm
-//! answers each call as "nothing here" and the frame's mode arms run it;
-//! CoD2's arm is a [`Cod2Client`], CoD4's a [`Cod4Client`] (a watched
-//! capture or a live join, its pump drawing too). The game is fixed at
-//! startup. With no CoD4 game up a CoD4 install runs its front end
-//! ([`Cod4Front`], `Session::Cod4Menu`), which a join hands over to
-//! `Session::Cod4` and leaving the game takes back.
+//! The game `App` plays: one set of calls for each step of the frame, the
+//! console, input, renderer builds and quit. CoD1's state still lives on `App`
+//! (`mode`, `world`, `hud`), so its arm answers "nothing here" and the frame's
+//! mode arms run it. Without a CoD4 game up a CoD4 install runs [`Cod4Front`],
+//! which a join hands over to `Session::Cod4` and leaving the game takes back.
 
 use anyhow::Result;
 use glam::Vec3;
@@ -116,8 +112,8 @@ impl Session {
 
     // The frame, in its order (`App::redraw`).
 
-    /// Before the frame: the script menus off the session. True when a
-    /// session read them (the caller syncs the menu mouse).
+    /// True when a session read the script menus (the caller syncs the menu
+    /// mouse).
     pub(crate) fn script_menus(
         &mut self,
         ui: &mut Ui,
@@ -525,11 +521,9 @@ impl Session {
         }
     }
 
-    /// `rcon` on CoD2 1.3 and CoD4 1.7, whose `CL_Rcon_f` logs in
-    /// (`console::rcon::Cod4Rcon`): to the server joined, else to `rcon
-    /// host`'s address over `sock`; the console lines it prints. `None` on
-    /// CoD1, whose `rcon` reads `rconPassword` and `rconAddress`
-    /// (`App::rcon`).
+    /// `rcon` on CoD2 1.3 and CoD4 1.7 (`console::rcon::Cod4Rcon`): to the
+    /// server joined, else to `rcon host`'s address over `sock`; the console
+    /// lines it prints. `None` on CoD1, whose `rcon` is `App::rcon`.
     pub(crate) fn login_rcon(
         &mut self,
         rcon: &mut console::rcon::Cod4Rcon,
@@ -538,8 +532,7 @@ impl Session {
     ) -> Option<Vec<String>> {
         use console::rcon::Cod4RconOut;
         // `cls.state` at or past `CA_CONNECTED` (CoD2MP_s.exe 0x4b4398,
-        // iw3mp.exe 0x471cb7): a CoD2 session exists only past its
-        // `connectResponse`; a demo or a capture joins nothing.
+        // iw3mp.exe 0x471cb7); a demo or a capture joins nothing.
         let joined = match self {
             Session::Cod1 => return None,
             Session::Cod2(c) => c.session.as_ref().is_some_and(|s| !s.is_demo()),
@@ -688,11 +681,8 @@ mod tests {
     use crate::play::cod2::Cod2Session;
     use std::time::{Duration, Instant};
 
-    /// `rcon` from a client joined to `vcod-server --game cod2 --set
-    /// rconPassword=x` (cod2-protocol.md 1.6): each console line through
-    /// the shell and `Session::login_rcon`, the answers back through
-    /// `Session::take_prints` while joined, through the rcon socket for
-    /// `rcon host`. Needs `COD2_DIR`.
+    /// cod2-protocol.md 1.6. The answers come through `Session::take_prints`
+    /// while joined, else through the rcon socket. Needs `COD2_DIR`.
     #[test]
     fn cod2_live_rcon_status_from_a_joined_client_and_from_the_host() {
         use crate::harness::run_held;

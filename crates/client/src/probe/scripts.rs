@@ -13,14 +13,9 @@ struct InputStep {
     up: i8,
 }
 
-/// The movement script `--probe-moves` runs from where
-/// `client-probes/probe_prone` puts the player on mp_carentan's street,
-/// facing world yaw 0, along the street: standing jumps spaced past and inside
-/// the 1.5 jump penalty, running jumps back to back, a held jump, crouch and its
-/// walk, prone and its crawl, the prone press while running forward and
-/// backward (1.1's dive), diagonal runs, and semi-automatic shots at the hip
-/// and down the sight. A stance key holds `up` at -127, as a retail client
-/// does (docs/protocol-1.1.md, "Usercmd input bits").
+/// `--probe-moves`, from where client-probes/probe_prone puts the player on mp_carentan's
+/// street, facing world yaw 0 along it. A stance key holds `up` at -127, as a retail
+/// client does (docs/protocol-1.1.md, "Usercmd input bits").
 fn moves_script() -> Vec<InputStep> {
     use net::msg::{BUTTON_ADS, BUTTON_ATTACK, WBUTTON_CROUCH, WBUTTON_PRONE};
     const P: u8 = WBUTTON_PRONE;

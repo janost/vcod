@@ -15,19 +15,16 @@ use crate::audio::spatial::{Listener, falloff, pan};
 
 pub type VoiceId = u64;
 
-/// Retail's world-space entity; `Source::Point` voices carry it for the
-/// replacement rule (research doc, section 2).
 pub use vcod_common::net::protocol::ENTITYNUM_WORLD;
 
-/// Retail's voice pools: 32 3D samples, 32 2D samples, 13 streams with slots
-/// 0-4 reserved, so 8 general (`FUN_0044ba30`/`FUN_0044bb70`, research doc,
-/// section 2).
+/// Retail's voice pools: 32 3D samples, 32 2D samples, 13 streams of which 0-4
+/// are reserved (CoDMP.exe 0x44ba30, 0x44bb70; research doc, section 2).
 pub const SPATIAL_POOL: usize = 32;
 pub const FLAT_POOL: usize = 32;
 pub const STREAM_POOL: usize = 8;
 
-/// A stream's length is unknowable before decode; its voice never wins the
-/// earliest-end tiebreak.
+/// A stream's length is unknown, so its voice never wins the earliest-end
+/// tiebreak.
 pub const ENDLESS_MS: u32 = u32::MAX;
 
 /// Which retail pool a voice occupies: the type decides, then the channel
@@ -52,9 +49,8 @@ fn pool_of(streamed: bool, spatial: bool) -> Pool {
 /// Outcome of admitting a cue to the table.
 #[derive(Debug)]
 pub enum Admitted {
-    /// The voice is in the table. `replaced` are the same-(entity, channel)
-    /// voices the channel rule ended, `stolen` the capacity victims; the
-    /// caller stops both sets.
+    /// `replaced` are the voices the channel rule ended, `stolen` the capacity
+    /// victims; the caller stops both.
     Started {
         id: VoiceId,
         replaced: Vec<VoiceId>,
@@ -63,7 +59,7 @@ pub enum Admitted {
 }
 
 /// `spatial` comes from the alias row's channel, not the source. A 2D voice
-/// ignores its position but keeps the entity identity for replacement.
+/// keeps the entity for replacement.
 #[derive(Debug)]
 pub struct NewVoice {
     pub source: Source,
@@ -138,13 +134,9 @@ impl VoiceTable {
         VoiceTable::default()
     }
 
-    /// Admits a cue: same-(entity, channel) replacement first
-    /// (`FUN_0044c7e0`, research doc, section 2), then capacity. A full pool
-    /// steals per `FUN_0044c350`: candidates are same-pool voices whose
-    /// channel index is `<=` the newcomer's, preferring a finished voice,
-    /// then one on the newcomer's entity, then the lowest channel index,
-    /// then the earliest end time. `is_finished` reports voices whose sound
-    /// has stopped but not been reaped yet.
+    /// Ends the same (entity, channel) voice first (CoDMP.exe 0x44c7e0), then
+    /// steals from a full pool (0x44c350; research doc, section 2).
+    /// `is_finished` reports voices that stopped but are not reaped yet.
     pub fn add(
         &mut self,
         v: NewVoice,
@@ -269,7 +261,6 @@ impl VoiceTable {
         self.voices.iter().find(|v| v.id == id).map(|v| v.volume)
     }
 
-    /// Where the voice plays from.
     #[cfg(test)]
     pub fn source(&self, id: VoiceId) -> Option<Source> {
         self.voices.iter().find(|v| v.id == id).map(|v| v.source)
@@ -345,8 +336,6 @@ impl VoiceTable {
         self.voices.iter().map(|v| v.id).collect()
     }
 
-    /// Current emitter position of every spatial voice, for the occlusion
-    /// traces.
     pub fn spatial_positions(&self) -> Vec<(VoiceId, Vec3)> {
         self.voices
             .iter()
@@ -355,16 +344,9 @@ impl VoiceTable {
             .collect()
     }
 
-    /// Per-frame gain and pan. `Entity` sources take the entity's current
-    /// position when known, else the last one. A `Tag` source keeps its
-    /// start as an offset in its entity's frame: `entity_axes` (forward,
-    /// left, up columns, the cgame's `AnglesToAxis` of `lerpAngles`), the
-    /// identity for an entity it lacks. A non-spatial voice gets
-    /// `volume * duck * master_volume` at pan 0. A `Slave(level)` voice is
-    /// capped at `level` while any `Master` is live, before `master_volume`
-    /// (research doc, section 4). The per-voice `occlusion` factor from
-    /// [`crate::audio::occlusion`] scales into the distance term, so the
-    /// duck cap still bounds it.
+    /// `entity_axes` (forward, left, up) turn a `Tag` source's offset. A `Slave(level)`
+    /// voice is capped at `level` while a `Master` is live, before `master_volume`
+    /// (research doc, section 4); the occlusion scales inside that cap.
     pub fn update(
         &mut self,
         listener: &Listener,
@@ -405,8 +387,7 @@ impl VoiceTable {
         out
     }
 
-    /// [`Self::update`]'s gain and pan for voice `id` alone, no entity
-    /// position known: a new voice's first placement.
+    /// A new voice's first placement, no entity position known.
     pub fn update_one(
         &self,
         id: VoiceId,
@@ -604,8 +585,6 @@ mod tests {
         assert!((get_from(&ups, e).pan + 1.0).abs() < 1e-5);
     }
 
-    /// A CoD2 voice falls off along its curve; `auto2d` is flat and
-    /// replaces nothing on its entity.
     #[test]
     fn a_cod2_curve_shapes_the_falloff() {
         let mut t = VoiceTable::new();
@@ -623,8 +602,6 @@ mod tests {
         assert_eq!(get_from(&ups, again).gain, 1.0);
     }
 
-    /// A tag voice keeps its start's offset off the entity as the entity
-    /// moves, and holds still once the entity leaves the map.
     #[test]
     fn a_tag_voice_follows_its_entity_at_the_start_offset() {
         let mut t = VoiceTable::new();
@@ -653,8 +630,7 @@ mod tests {
         assert_eq!(t.source(id).unwrap().pos(), Vec3::new(130.0, 50.0, 60.0));
     }
 
-    /// The start offset turns with the entity's axis, as the engine's
-    /// entity-space offset does (cgame `vmMain` 13).
+    /// cgame `vmMain` 13.
     #[test]
     fn a_tag_voice_turns_with_its_entity() {
         let axis = |yaw: f32| {
@@ -730,7 +706,6 @@ mod tests {
         assert!((get_from(&ups, id).gain - 0.75).abs() < 1e-5);
     }
 
-    /// The shellshock mix scales by channel and leaves the rest alone.
     #[test]
     fn channel_volumes_scale_their_channel() {
         let mut t = VoiceTable::new();
@@ -787,8 +762,7 @@ mod tests {
         assert_eq!(get_from(&ups, s).gain, 1.0);
     }
 
-    /// CoD2 scales a slave by `1 - (1 - pct) * lerp`, the lerp ramping
-    /// over `snd_slaveFadeTime` while a master plays and back after.
+    /// `1 - (1 - pct) * lerp`, over `snd_slaveFadeTime`.
     #[test]
     fn cod2_slaves_duck_along_the_lerp() {
         let mut t = VoiceTable::new();
@@ -855,8 +829,8 @@ mod tests {
         assert!(c > b);
     }
 
-    /// The 2D tests cannot tell `min(scale * v, level)` from `min(v, level) *
-    /// scale`; this one uses a spatial voice at falloff 0.5.
+    /// A 2D voice cannot tell `min(scale * v, level)` from `min(v, level) *
+    /// scale`; a spatial one at falloff 0.5 can.
     #[test]
     fn duck_cap_applies_before_spatial_scale_and_master_volume() {
         let mut t = VoiceTable::new();
@@ -1078,9 +1052,8 @@ mod tests {
             Admitted::Started { stolen, .. } => assert_eq!(stolen.len(), 1),
         }
         assert!(t.ids().contains(&amb_id));
-        // A loaded 2D voice goes to the flat pool instead; a different
-        // channel so the (entity, channel) replacement cannot touch the
-        // world-space streams.
+        // A loaded 2D voice goes to the flat pool; its own channel keeps the
+        // replacement rule off the world-space streams.
         let other = nv2d(Channel::Menu);
         put(&mut t, other);
         assert_eq!(t.ids().len(), STREAM_POOL + 1);

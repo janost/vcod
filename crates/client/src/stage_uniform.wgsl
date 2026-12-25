@@ -1,8 +1,5 @@
-// A stage bound as group 3: its params as a uniform, then the maps
-// cod2_model.wgsl reads, and cod2_model.wgsl's stage accessors over them.
-// cod2_light's test harness binds it; deform_stage.wgsl gives deform.wgsl's
-// accessors. The entities and the view model read their stages from the
-// tables (stage_record.wgsl).
+// A stage bound as group 3, with cod2_model.wgsl's stage accessors over it, for
+// cod2_light's test harness.
 
 // The stage's `renderer::StageParams`; only the fields read here are named.
 struct StageParams {
@@ -34,9 +31,8 @@ struct StageParams {
 @group(3) @binding(2) var t_spec: texture_2d<f32>;
 @group(3) @binding(3) var t_detail: texture_2d<f32>;
 @group(3) @binding(4) var t_specularity: texture_2d<f32>;
-// A CoD4 map's reflection probes, one cube per layer
-// (entity_material::EntityMaterials::set_probes); an entity's set names
-// its layer.
+// A CoD4 map's reflection probes, one cube per layer; an entity's set names its
+// layer.
 @group(3) @binding(5) var ent_probes: texture_cube_array<f32>;
 // The frame's entity model lighting volume (entity_material::Cod4Volume).
 @group(3) @binding(6) var ent_volume: texture_3d<f32>;

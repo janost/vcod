@@ -1,8 +1,5 @@
-// The drawn record's stage row, for a module of
-// `renderer::tables::table_shader` that draws `ent_records`
-// (dynamic_model.wgsl, viewmodel.wgsl), takes deform_record.wgsl (its
-// `cur_stage`) and sample_img.wgsl. Read here by cod2_model.wgsl's
-// accessors, and through `&stages[cur_stage].params` at use.
+// The drawn record's stage row, for a module that draws `ent_records`
+// (dynamic_model.wgsl, viewmodel.wgsl); needs deform_record.wgsl and sample_img.wgsl.
 
 // cod2_model.wgsl's stage accessors.
 fn stage_skip(i: u32) -> vec4<f32> {

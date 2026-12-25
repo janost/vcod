@@ -1,26 +1,7 @@
-//! The CoD2 1.3 soak, on the CoD4 soak's harness (`super::cod4_sweep`):
-//! per stock map, vcod-server `--game cod2` loads it on a thread of the
-//! process with six shooting bots and `sv_mapRotation` naming the map once
-//! per gametype (dm, tdm, sd, ctf, hq; dm again last), each to its time limit and
-//! `endMap`'s intermission, and one client
-//! joins it through the session's own team and weapon answers and plays
-//! it as `main`'s `Mode::Cod2` arm does: `Session::pump`, `scene`, the
-//! events' sounds and effects, the view effects, `draw_view`, `ViewTail`
-//! and the HUD quads, rendered at `VCOD_SOAK_RENDER_HZ` (10) into a 320 x
-//! 240 target. The player walks the bots' nav graph, fires, throws a
-//! frag, holds the scoreboard and opens the Esc menu
-//! (`super::cod4_sweep::Player`). `soak.md` under `VCOD_SWEEP_OUT`
-//! (default `tmp/cod2-soak`) counts per pair what the CoD4 soak counts
-//! (docs/research/cod2-client-perf.md, "The soak").
-//!
-//! With `COD2_DIR=...` set:
-//! `cargo run -p vcod --features testing --example client_tools -- cod2_soak`
-//! (it installs the process's logger), under
-//! lavapipe with `VK_DRIVER_FILES`, `WGPU_BACKEND=vulkan`,
-//! `GALLIVM_PERF=nopt`. `tools/cod2_soak.sh` runs it a map a process.
-//! `VCOD_SWEEP_MAPS`, `VCOD_SWEEP_GAMETYPES`, `VCOD_SOAK_MINUTES` (3),
-//! `VCOD_SWEEP_LEVEL_SECS` as the CoD4 soak's. The client rig and its
-//! `cod2_live_*` gates are `play/cod2_soak.rs`.
+//! The CoD2 1.3 soak on the CoD4 soak's harness (`super::cod4_sweep`;
+//! docs/dev/testing.md, "Soaks"), `client_tools`' `cod2_soak`, a map a process
+//! through `tools/cod2_soak.sh`. The client plays through `App::cod2_frame`'s
+//! steps.
 
 use std::net::SocketAddr;
 use std::rc::Rc;

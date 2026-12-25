@@ -4,10 +4,9 @@
 use super::*;
 use vcod_common::net::msg::{EsField, PsField};
 
-/// The follow probe's presses, from the moment it goes active: when, how long
-/// the bits are held, and what they are. Retail's `SpectatorThink`
-/// (`game.mp.i386.so` 0x3fab8) cycles forward on an attack press, backward on
-/// a melee press, and stops a free follow on either edge of the sight bit.
+/// The follow probe's presses: when, how long, which bits. `SpectatorThink`
+/// (`game.mp.i386.so` 0x3fab8) cycles forward on attack, back on melee and
+/// stops a free follow on either edge of the sight.
 const FOLLOW_SCRIPT: &[(u64, u64, u8, &str)] = &[
     (8_000, 200, net::msg::BUTTON_ATTACK, "attack"),
     (14_000, 200, net::msg::BUTTON_ATTACK, "attack"),
@@ -16,11 +15,8 @@ const FOLLOW_SCRIPT: &[(u64, u64, u8, &str)] = &[
     (32_000, 200, net::msg::BUTTON_ATTACK, "attack"),
 ];
 
-/// `--probe-follow`: stays a spectator, presses [`FOLLOW_SCRIPT`] and prints
-/// every snapshot whose `clientNum`, `pm_type`, `pm_flags`, `eFlags`,
-/// `health` or `weapon` moved, and the [`FOLLOW_BURST`] snapshots after each
-/// such change, with the origin, velocity, view and the player entities the
-/// snapshot carried. Writes no fixture.
+/// `--probe-follow`: prints every snapshot whose follow fields moved, and the
+/// [`FOLLOW_BURST`] after each such change.
 #[derive(Default)]
 pub(super) struct FollowProbe {
     active_at: Option<Instant>,
@@ -50,9 +46,8 @@ impl FollowProbe {
         cmd
     }
 
-    /// A `b` scoreboard: the probe never sends `score`, so every one is a
-    /// push. Printed beside the snapshot of the packet that carried it, whose
-    /// commands the client parses ahead of the snapshot.
+    /// The probe never sends `score`, so every `b` is a push. Printed beside
+    /// its packet's snapshot, which the client parses after the commands.
     pub(super) fn on_scoreboard(
         &self,
         now: Instant,
@@ -135,30 +130,9 @@ viewcur={:.1} health={} weapon={} damageEvent={} evseq={} players={players:?}",
     }
 }
 
-/// `--probe-fall`: joins and stands, and prints a `FALL` line per snapshot
-/// whose ground entity, `pm_flags`, `pm_time`, event ring or health moved,
-/// which is a landing's whole footprint, and a `CMDS` line per
-/// [`FALL_CMDS_PER_LINE`] cmds sent, their `serverTime`s as a first stamp
-/// and the steps after it, and under `--probe-fall-walk` the yaw word each
-/// went out with, so a gate can replay the fall on the cmds retail ran.
-/// Each line also names, by index into it, the cmds whose buttons,
-/// `wbuttons` or `up` differ from the cmd before (`in=<k>:<buttons>:
-/// <wbuttons>:<up>`) and the cmds sent on a newer snapshot than the cmd
-/// before (`snap=<k>:<serverTime>`), so a replay presses on retail's cmd,
-/// and the `commandTime` of every snapshot parsed (`ct=<serverTime>:
-/// <commandTime>`), the last cmd the server ran before that frame, so a
-/// replay runs each cmd on retail's side of a frame. `w=` is each cmd's
-/// wall clock at the send, the first in microseconds since the epoch and
-/// the steps after it, which orders two probes' packets on one host as
-/// the server received them. `q=` is the netchan sequence of each cmd's
-/// message, the first absolute and the steps after it, which a retail
-/// server under `showpackets 1` prints as it reads each packet
-/// (docs/dev/retail.md, "Receive order"). A `SPAWNED` line gives the first
-/// `PM_NORMAL` snapshot's time, `commandTime`, origin, view and velocity:
-/// where the spawn pick (or a placement in its frame) put the player, and
-/// what the cmds run there left him.
-/// `client-probes/probe_fall` drops the player from a height. Writes no
-/// fixture.
+/// `--probe-fall`: a `FALL` line per snapshot whose ground entity, `pm_flags`,
+/// `pm_time`, event ring or health moved, `CMDS` lines and a `SPAWNED` line
+/// (their keys: docs/dev/retail.md, "Probe timing modes").
 #[derive(Default)]
 pub(super) struct FallProbe {
     last: Option<Vec<i32>>,
@@ -400,13 +374,9 @@ health={} seq={} events=[{},{},{},{}] parms=[{},{},{},{}]{bend} legs={} torso={}
     }
 }
 
-/// `--probe-compass`: one `COMPASS` line per snapshot whose
-/// `iCompassFriendInfo`, eye, yaw or player entity list changed, with the
-/// field decoded the way the cgame reads it (offsets `field * 4 - 1020`, yaw
-/// the signed top byte times 360/256) and the players the snapshot carries
-/// with their origins, `eFlags` and `solid`. Two of these on one team measure
-/// `G_GetNonPVSFriendlyInfo` (docs/research/cod11-hud-protocol.md, section
-/// 9, "Compass friendlies"). Writes no fixture.
+/// `--probe-compass`: `iCompassFriendInfo` as the cgame reads it (offsets
+/// `field * 4 - 1020`, yaw the signed top byte times 360/256;
+/// docs/research/cod11-hud-protocol.md, section 9, "Compass friendlies").
 #[derive(Default)]
 pub(super) struct CompassProbe {
     last: String,
@@ -494,13 +464,8 @@ impl CompassProbe {
     }
 }
 
-/// `--probe-items`: one `ITEM` line per snapshot an item entity (`eType` 3)
-/// first appears in or changes in, and an `ITEM_GONE` line when it leaves:
-/// the flight a `dropItem` launches, the landing, and a respawn's return
-/// with its `EV_ITEM_RESPAWN`. Trajectories are `trType,trTime,base,delta`,
-/// shortest round-trip floats. `client-probes/probe_itemdrop` and
-/// `probe_respawnsign` make the items.
-/// Writes no fixture.
+/// `--probe-items`: `ITEM` and `ITEM_GONE` lines for `eType` 3. Trajectories
+/// are `trType,trTime,base,delta`, shortest round-trip floats.
 #[derive(Default)]
 pub(super) struct ItemsProbe {
     last: std::collections::BTreeMap<u32, String>,
@@ -567,15 +532,9 @@ impl ItemsProbe {
     }
 }
 
-/// `--probe-ride`: one `RIDE` line per snapshot, the movement fields a mover
-/// push or ride writes: origin, velocity, ground entity, `pm_type` and the
-/// view yaw with the `delta_angles` yaw a rotating pusher adds to; and a
-/// `RIDE_ENT` line whenever a mover's `solid`, `index` or `eFlags`
-/// changes, and a `RIDE_GONE` line when one leaves the snapshot.
-/// `client-probes/probe_ride` moves the mover; the trajectory lines
-/// `check_movers` prints are the mover's own half. After the first snapshot,
-/// a `RIDE_NEW` line names each entity that enters it, whatever its type.
-/// Writes no fixture.
+/// `--probe-ride`: a `RIDE` line per snapshot, `RIDE_ENT` when a mover's
+/// `solid`, `index` or `eFlags` changes, `RIDE_GONE` when one leaves, and past
+/// the first snapshot `RIDE_NEW` for each entity that enters.
 #[derive(Default)]
 pub(super) struct RideProbe {
     movers: std::collections::HashMap<u32, [i32; 3]>,
@@ -661,8 +620,6 @@ mod tests {
     use super::*;
     use vcod_common::net::Msec;
 
-    /// A run's last partial block of cmds is printed too: 61 cmds make two
-    /// `CMDS` lines (BUG-091).
     #[test]
     fn the_last_partial_block_of_cmds_is_kept() {
         let ring = vcod_common::net::snapshot::SnapshotRing::default();
@@ -675,10 +632,7 @@ mod tests {
         assert_eq!(fall.take_line(), None);
     }
 
-    /// `FallProbe`'s `CMDS` line: the first `serverTime` and each step,
-    /// the yaws, the inputs and snapshots by the cmd they came at, every
-    /// snapshot's `commandTime` since the last cmd, and the sequences
-    /// with their wrap, as the fall and turret gates read them.
+    /// As the fall and turret gates read it.
     #[test]
     fn a_fall_cmds_line_carries_its_cmds_by_index() {
         let mut ring = vcod_common::net::snapshot::SnapshotRing::default();

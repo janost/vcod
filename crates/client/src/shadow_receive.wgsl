@@ -1,9 +1,6 @@
 
-// ---- vc_shadows on surfaces drawn after the mask (crate::shadows) ----
-// Appended to shader.wgsl and dynamic_model.wgsl. A stage flagged
-// F_SUN_SHADOW sorts past the shadow mask and lays its own colour over what
-// is behind it (glass, water, blended decals), so it darkens that colour
-// itself by the mask's rule; what shows through was darkened by the mask.
+// vc_shadows on surfaces drawn after the mask (crate::shadows): a F_SUN_SHADOW stage lays
+// its own colour over what the mask darkened, so it darkens that itself.
 
 // shadow_mask.wgsl's Mask; share.x is 0 while vc_shadows is off.
 struct SunShadow {

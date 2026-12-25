@@ -45,10 +45,9 @@ pub(super) fn prop_skin_draw(fs: &dyn AssetSource, skin: &str) -> PropSkinDraw {
     }
 }
 
-/// Whether a static prop's skin draws both sides: its `type@` template
-/// says `cull none` (UO's `*_cullnone` types). The implicit skin and every
-/// other template keep `R_FindShader`'s zeroed cull type, which `GL_Cull`
-/// (CoDMP.exe 0x4d5670) draws one-sided (cod11-client-perf.md 5).
+/// Whether a static prop's skin draws both sides: its `type@` template says
+/// `cull none` (UO's `*_cullnone`). Every other keeps `R_FindShader`'s zeroed
+/// cull type, one-sided (0x4d5670, cod11-client-perf.md 5).
 pub(super) fn prop_skin_two_sided(fs: &dyn AssetSource, skin: &str) -> bool {
     crate::entity_material::template(fs, skin, &mut vcod_common::shader::WarnSet::new())
         .is_some_and(|sh| sh.two_sided)
@@ -138,7 +137,6 @@ pub(super) fn mark_colour_map(fs: &Pk3Fs, material: Option<&Material>) {
     }
 }
 
-/// The file [`colour_map_image`] of `material` reads.
 pub(super) fn colour_map_path(material: Option<&Material>) -> Option<&str> {
     match material.and_then(|m| m.texture(TexSemantic::Color)) {
         Some(ImageRef::Path(path)) => Some(path),

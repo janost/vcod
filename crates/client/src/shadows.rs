@@ -1,19 +1,8 @@
-//! `vc_shadows`: real-time sun shadows of dynamic casters, a vcod-only
-//! option (retail draws none; docs/research/cod11-light-grid-and-leaf-lights.md
-//! section 12).
-//!
-//! The world's own sun shadows are baked into its lightmaps, so only what
-//! moves casts here: snapshot entities (players, corpses, entity models)
-//! and brush models off their spawn pose. Casters whose texture cuts
-//! (foliage, fences, grilles) are alpha-tested as their main pass is, in
-//! both layers. Two orthographic maps from the sun, fitted around the
-//! view: the dynamic casters over a 2048-texel window, and the static
-//! world (soups and props at spawn pose) over the window and a margin,
-//! kept across moves and drawn ahead a slice a frame. A
-//! full-screen pass after the opaque draws reads the scene depth and
-//! darkens each pixel by the sun's share of its light where the dynamic
-//! layer hides the sun and the static layer does not, so indoor and
-//! already-shadowed points keep their baked light.
+//! `vc_shadows` (vcod only): sun shadows of what moves, as the lightmaps hold
+//! the world's own. Dynamic casters draw into one sun map, the still world into
+//! a wrapping static one, a slice a frame. A full-screen mask darkens a pixel
+//! where the first hides the sun and the second does not.
+//! docs/research/cod11-light-grid-and-leaf-lights.md section 12.
 
 use crate::renderer::tables::EntRecord;
 use crate::renderer::{CastFrame, Geometry, GeometryBufs, RunEncoder, RunKey, gpu_util};
@@ -235,10 +224,9 @@ fn in_light_box(light_vp: &Mat4, lo: Vec3, hi: Vec3) -> bool {
     })
 }
 
-/// A rectangle of shadow-map texels on the light-space grid: texel `(x, y)`
-/// spans `x..x + 1` texels along the light's right and `y..y + 1` along
-/// its down, from the light-space origin. The grid holds still in the
-/// world, so the static layer's texels stay valid across recentres.
+/// Shadow-map texels on the light-space grid, x along the light's right and y
+/// along its down. The grid holds still in the world, so the static layer's
+/// texels stay valid across recentres.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct TexRect {
     x0: i32,
@@ -254,13 +242,12 @@ const SIDE: i32 = MAP_SIZE as i32;
 const MARGIN: i32 = 256;
 /// The static layer's side.
 const STATIC_SIDE: i32 = SIDE + 2 * MARGIN;
-/// Texels a static redraw draws in a frame past a start-over: one
-/// 16-texel strip along the layer's whole side. Its cost is mostly the
-/// alpha-tested casters' fragments, so it scales with the area.
+/// Texels a static redraw draws in a frame past a start-over: one 16-texel
+/// strip along the layer's whole side.
 const BUDGET: i32 = 16 * STATIC_SIDE;
-/// The side of the square around the eye a start-over draws at once. The
-/// layer starts over when it no longer holds the half of that around the
-/// eye, so the strips have time to follow a moving eye.
+/// The side of the square around the eye a start-over draws at once. The layer
+/// starts over when it no longer holds half of that, so the strips have time to
+/// follow the eye.
 const CORE: i32 = 512;
 
 impl TexRect {
@@ -384,14 +371,9 @@ fn short_by(v: &TexRect, t: &TexRect, side: Side, at: (i32, i32)) -> (i32, i32) 
     }
 }
 
-/// This frame's static redraw for the window `view` and the eye's texel
-/// `eye`: what the layer then holds, whether it starts over from a cleared
-/// layer, and the texels to draw. The layer aims to hold the window and
-/// [`MARGIN`] around it. It starts over with the [`CORE`] around the eye
-/// when the light changed or the layer no longer holds that, and otherwise
-/// draws one strip of about [`BUDGET`] texels a frame: on the side nearest
-/// the eye of those the window still lacks, else of those short of the
-/// margin. The mask leaves what the layer does not hold unshadowed.
+/// This frame's part of the static layer: the [`CORE`] round the eye when it
+/// starts over (the bool), else about [`BUDGET`] texels on the side the window
+/// lacks, then the margin.
 fn plan_static(
     held: Option<StaticHeld>,
     key: ([f32; 16], u64),
@@ -439,8 +421,7 @@ fn plan_static(
 
 /// `r` cut where the static layer wraps: each piece with its corner in the
 /// layer. Texel `(x, y)` is stored at `(x - base.0, y - base.1)` mod the
-/// layer's side, `base` the corner its last start-over drew, so that draw
-/// is a single piece.
+/// layer's side.
 fn on_torus(r: TexRect, base: (i32, i32)) -> Vec<(TexRect, (u32, u32))> {
     let n = STATIC_SIDE;
     let cuts = |a: i32, b: i32, o: i32| {
@@ -513,7 +494,6 @@ impl LightBasis {
         (kx * step - SIDE / 2, -ky * step - SIDE / 2)
     }
 
-    /// The texel `p` falls in.
     fn texel(&self, p: Vec3) -> (i32, i32) {
         (
             (p.dot(self.right) / TEXEL).floor() as i32,
@@ -644,11 +624,9 @@ impl Timer {
 /// lightmaps measure.
 const KEEP_MIN: f32 = 0.25;
 
-/// The sun's luminance over sky plus ambient, which the mask weighs by
-/// `n.L`: a shadowed point keeps `1 / (ratio n.L + 1)`. With the map's
-/// measured keep on flat ground (`static_light::sun_keep`) the ratio is the
-/// one that keeps that part at the sun's elevation; without, the worldspawn
-/// split's.
+/// The sun's luminance over sky plus ambient: a shadowed point keeps `1 /
+/// (ratio n.L + 1)`. With the map's measured keep, the ratio that gives it on
+/// flat ground.
 pub(crate) fn sun_ratio(sun: &Sun, keep: Option<f32>) -> f32 {
     let up = sun.dir.normalize_or_zero().z;
     match keep {
@@ -664,11 +642,9 @@ pub(crate) fn sun_ratio(sun: &Sun, keep: Option<f32>) -> f32 {
 /// cell.
 const KEEP_SIDE: usize = 128;
 
-/// `k`'s cells as [`KEEP_SIDE`]-square texels, each its keep clamped as
-/// [`sun_ratio`] clamps it (so never 0), the rest the whole map's; and the
-/// scale and offset that take a world `xy` to the texture's uv. `None`
-/// when no cell has a keep of its own or they span more than the texture.
-/// The mask falls back to the whole map's ratio where it reads 0.
+/// `k`'s cells as [`KEEP_SIDE`]-square texels, never 0, as the mask takes the
+/// whole map's ratio there; and the scale and offset from world `xy` to uv.
+/// `None` when no cell has its own keep or they do not fit.
 fn keep_texels(k: &RegionKeep) -> Option<(Vec<u8>, [f32; 4])> {
     let known = |i: usize| k.keeps[i].is_some();
     let cells = (0..k.keeps.len()).filter(|&i| known(i));
@@ -1227,10 +1203,8 @@ impl ShadowPass {
         }
     }
 
-    /// This frame's uniforms. `camera` is the frame's Camera block
-    /// (`renderer::CAMERA_FLOATS`), whose fog tail the mask copies; `moved`
-    /// the poses of the brush models off their spawn pose; `keep` the map's
-    /// measured [`RegionKeep`] once known.
+    /// `camera` is the frame's Camera block, whose fog tail the mask copies;
+    /// `moved` the poses of the brush models off their spawn pose.
     pub(crate) fn prepare(
         &mut self,
         queue: &wgpu::Queue,
@@ -1384,11 +1358,9 @@ impl ShadowPass {
         drawn
     }
 
-    /// The caster passes, before the frame's main pass: the static layer's
-    /// pieces when the window or the world changed, the dynamic layer every
-    /// frame.
-    /// `cut` resolves an alpha-tested caster's batch to its bindings; the
-    /// entities draw as multi-draws through `cf`.
+    /// The caster passes, before the main pass: the static layer's new pieces,
+    /// the dynamic layer every frame. `cut` gives an alpha-tested caster's
+    /// bindings.
     pub(crate) fn encode_maps<'a>(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1653,10 +1625,8 @@ impl ShadowPass {
 mod tests {
     use super::*;
 
-    /// `vc_shadows`' entity caster pipeline over two alpha-tested surfaces
-    /// of one instance in one multi-draw, the cod4_sunshadow cut tests'
-    /// geometry and maps: each record's stage alpha-tests its own image, so
-    /// each half takes the depth of the surface whose map is opaque there.
+    /// Two alpha-tested surfaces of one instance in one multi-draw: each
+    /// record's stage tests its own image.
     #[test]
     fn entity_caster_alpha_tests_its_records_image() {
         use crate::cod4_sunshadow::tests::{

@@ -101,10 +101,9 @@ impl StatusQuery {
     }
 }
 
-/// The popup's rows for a `statusResponse` body: `address`, the
-/// serverinfo pairs, a blank row, the column headers and one row per player
-/// (index, score, ping, the rest of the line), then the known keys moved to
-/// the top in table order under their labels.
+/// `address`, the serverinfo pairs, a blank row, the column headers and one row
+/// per player (index, score, ping, the rest of the line), then the known keys
+/// moved to the top in table order under their labels.
 pub fn status_rows(addr: &str, body: &str) -> Vec<Row> {
     let row =
         |a: &str, b: &str, c: &str, d: &str| -> Row { [a.into(), b.into(), c.into(), d.into()] };

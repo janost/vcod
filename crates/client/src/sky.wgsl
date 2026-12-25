@@ -1,6 +1,5 @@
-// Farbox pass. The cube is axis-aligned in world space, centred on the view
-// origin each frame (never rotated); sides sample their own env texture
-// through the clamp samplers of tex_samplers.wgsl, appended to this module.
+// The farbox: axis-aligned in world space, centred on the view origin each
+// frame.
 
 struct Camera {
     view_proj: mat4x4<f32>,
@@ -16,8 +15,7 @@ struct Camera {
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
-// Eye-space Z depth, the fixed-function fog coordinate without
-// GL_NV_fog_distance - retail on non-NVIDIA GPUs.
+// The fixed-function fog coordinate without GL_NV_fog_distance.
 fn fog_depth(world_pos: vec3<f32>) -> f32 {
     return max(dot(world_pos - camera.eye_fog_mode.xyz, camera.view_fwd.xyz), 0.0);
 }
@@ -47,9 +45,8 @@ fn vs_main(in: VsIn) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    // The farbox draws under glColor3f(identityLight) (0x4e68e0).
-    // skyParms images are mipmapped and clamped (flags 0x33 pushed at CoDMP.exe 0x4fa3cd), so
-    // they follow r_textureMode
+    // Under glColor3f(identityLight) (0x4e68e0). skyParms images are mipmapped and
+    // clamped (flags 0x33 at CoDMP.exe 0x4fa3cd), so they follow r_textureMode.
     let t = sample_image(t_side, in.uv, F_CLAMP);
     var c = vec4<f32>(t.rgb * camera.time_pad.y, t.a);
     // Linear farclip fog never touches the sky (RTCW drawsky=false); exp does.

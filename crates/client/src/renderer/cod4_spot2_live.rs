@@ -1,12 +1,6 @@
-//! CoD4's spot shadow history on the live path (cod4-world.md 3.5):
-//! vcod-server's war on mp_carentan with us joined on allies, played
-//! through `Cod4Client::pump` (a headless renderer at the client's 4
-//! samples). From among the house lights near (-900 2000), lights 3 to 8,
-//! the view's surfaces store several spots, and up to `sm_maxLights` of
-//! them take a tile each; dropping `sm_maxLights` to 1 fades the others
-//! out over `sm_spotShadowFadeTime` rather than at once, and the tiles
-//! past the first change the frame. `VCOD_C4_SHOTS=<dir>` writes the
-//! frames. Needs `COD4_DIR` and an adapter with BC textures.
+//! CoD4's spot shadow history on the live path (cod4-world.md 3.5), among
+//! mp_carentan's house lights 3 to 8: `sm_maxLights` 1 fades the others out
+//! over `sm_spotShadowFadeTime` rather than at once.
 
 use super::*;
 use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};

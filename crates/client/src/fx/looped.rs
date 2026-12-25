@@ -154,8 +154,6 @@ mod tests {
         }
     }
 
-    /// Frames 50 ms apart: the first plays at once, the next on the
-    /// period grid counted from 0, whatever the frame step.
     #[test]
     fn plays_on_first_sight_then_on_the_period_grid() {
         let (cs, mut l) = (cs(), LoopedFx::default());
@@ -183,8 +181,6 @@ mod tests {
         assert!(matches!(play.at, SpawnAt::Directed { dir, .. } if dir == Vec3::Y));
     }
 
-    /// The cull skips the play but not the timer, so walking into range
-    /// waits out the rest of the period.
     #[test]
     fn culled_plays_still_advance_the_timer() {
         let (cs, mut l) = (cs(), LoopedFx::default());

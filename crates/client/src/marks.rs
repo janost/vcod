@@ -1,11 +1,7 @@
-//! Impact marks: bullet holes and scorches clipped onto the world.
-//!
-//! An efx `Decal` block calls back into the cgame's `CG_ImpactMark`
-//! (cgame 0x30023560), which asks the renderer's `R_MarkFragments`
-//! (CoDMP.exe 0x4e8db0) to clip a square onto the world's triangles and
-//! keeps each clipped triangle as one pooled mark that `CG_AddMarks`
-//! (0x300238f0) fades and draws. Facts and addresses:
-//! docs/research/cod11-events-and-fx.md, section 9.
+//! Impact marks: `CG_ImpactMark` (cgame 0x30023560) has `R_MarkFragments`
+//! (CoDMP.exe 0x4e8db0) clip a square onto the world's triangles and keeps each
+//! piece as a pooled mark that `CG_AddMarks` (0x300238f0) fades.
+//! docs/research/cod11-events-and-fx.md section 9.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -281,10 +277,9 @@ fn chop(input: &[ClipVert], normal: Vec3, dist: f32, out: &mut Vec<ClipVert>) {
     }
 }
 
-/// `R_MarkFragments` for a square of half-side `radius` about `origin` on
-/// `axis` (normal first): every gathered triangle facing the normal within
-/// 60 degrees, clipped to the square's edges and to `radius` either side of
-/// its plane, one fragment each.
+/// `R_MarkFragments` for a square of half-side `radius` on `axis` (normal
+/// first): triangles within 60 degrees of the normal, clipped to the square and
+/// to `radius` either side of its plane.
 pub fn mark_fragments(
     world: &MarkWorld,
     origin: Vec3,
@@ -421,10 +416,9 @@ impl Mark {
     }
 }
 
-/// `CG_ImpactMark`'s clip: one mark per fragment, its points capped at
-/// [`MAX_MARK_VERTS`]. A zero normal or radius places nothing. A
-/// temporary mark (`markShadow`) is these, drawn this frame only and never
-/// pooled (0x300237f8, syscall 0x40).
+/// One mark per fragment, its points capped at [`MAX_MARK_VERTS`]. A temporary
+/// mark (`markShadow`, 0x300237f8) is these drawn this frame only, never
+/// pooled.
 pub fn place(world: &MarkWorld, req: &MarkRequest, now_ms: i32) -> Vec<Mark> {
     if req.radius <= 0.0 {
         return Vec::new();

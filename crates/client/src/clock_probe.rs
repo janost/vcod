@@ -1,10 +1,8 @@
-//! `--net-probe ADDR --probe-clock`: a quiet spectator that runs the client's
-//! clock ([`crate::play::clock::ServerClock`]) on real snapshot arrivals and
-//! prints a `CLOCK` line a second: arrival spacing, snapshots lost, how far
-//! behind the newest snapshot the drawn time sits, how often it ran past it,
-//! and how unevenly it stepped against the local clock. The same numbers for
-//! the fixed 100 ms re-anchoring clock vcod drew with before go on an `OLD`
-//! line. Pair with `VCOD_NETSIM` to measure a bad link. Writes no fixture.
+//! `--probe-clock`: a quiet spectator that runs the client's clock
+//! ([`crate::play::clock::ServerClock`]) on real snapshot arrivals and prints a
+//! `CLOCK` line a second: arrival spacing, snapshots lost, lag behind the
+//! newest snapshot, overruns and unevenness; the same for a fixed 100 ms
+//! re-anchoring clock on an `OLD` line. `VCOD_NETSIM` makes a bad link.
 
 use crate::play::clock::ServerClock;
 use std::time::{Duration, Instant};
