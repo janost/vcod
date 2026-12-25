@@ -19,7 +19,8 @@ script) and `pkg-config` to find them:
 Lavapipe's ICD json is the `lvp_icd.*.json` the package puts in the Vulkan
 loader's `icd.d/` directory (`/usr/share/vulkan/icd.d/` on these three).
 Every script that draws takes its path as `LVP_ICD`; `VCOD_REQUIRE_GPU=1`
-then makes a render test that finds no adapter fail instead of skip. CoD2
+then makes a render test that finds no adapter, or whose adapter gives no
+device, fail instead of skip. CoD2
 voice needs the system's libspeex at run time only.
 
 The gates and tools shell out to more. Each script's header names what it
@@ -49,9 +50,11 @@ needs, and the soak, perf and off-LAN scripts stop on the first one missing
 `cargo run -p vcod-common --example stock_tree -- <install> <out>` links
 the stock-only tree the 1.5 and UO rows want: the paks `--vanilla` keeps,
 under `<out>/main/` and `<out>/uo/`. A 1.5 tree is that `<out>/main/` alone,
-with no `uo/` beside it. Neither CI nor `tools/gate.sh` runs one, so after a
-change to the 1.5 wire, its builtins or the script host, run `cargo test -p
-vcod --lib` and `-p vcod-server --lib` there by hand.
+with no `uo/` beside it. A 1.5 test that takes its paks from `game_fs_15()`
+runs at the UO tree too, in the gate's UO passes. Neither CI nor
+`tools/gate.sh` runs a 1.5 tree, where vcod hosts the 1.5 wire (the client's
+`play::loopback`): after a change to that wire, its builtins or the script
+host, run `cargo test -p vcod --lib` and `-p vcod-server --lib` there by hand.
 
 The helpers in `vcod_common::testing` (and `vcod_cod4::testing`) read
 `COD_DIR`, `COD2_DIR`, `COD4_DIR` and `COD4_LNXDED_DIR`. Both modules,
@@ -92,7 +95,12 @@ Pick the fixture helper by what the test asserts:
   `None` at a 1.5 or UO install.
 - Replays a 1.5b capture: `testing::game_fs_15()`, the install's `main/`
   when it is 1.5's (a UO install's is), `None` at 1.1.
-- A UO test: `testing::uo_fs()`.
+- A UO test: `testing::uo_fs()`. In the client, `vcod-common` and `vcod-gsc`
+  a test that takes this or `game_fs_15()` goes into a `mod uo` beside its
+  file's tests: `tools/gate.sh` runs those three crates at the UO tree with
+  the filters of its `uo_tests`, `uo::` the first of them.
+- CoD4's stock example mod: `vcod_cod4::testing::cod4_mod_install()`, an
+  install's `Mods/ModWarfare` set as `fs_game`.
 - Reads only 1.1's 12 stock maps and the models they place, and costs
   seconds (a nav graph build): `testing::stock_maps_fs()`, `None` at a UO
   install, whose `main/` holds those files byte for byte. The pass at the
@@ -140,7 +148,10 @@ picks through `Server::pin_spawns`, as `gametypes_ab` does.
   the suite on Windows too: code behind `cfg(windows)` or `cfg(target_os =
   "macos")` meets no lint anywhere else. `macos.yml` does the same on macOS
   once a day at 03:00 UTC, or by hand: GitHub drops a job that finds no free
-  macOS runner, which turned every push red. A second Linux step runs
+  macOS runner, which turned every push red. There `wgsl_modules_translate`
+  writes every shader module as HLSL or MSL, and a last step runs
+  `renderer::pipeline_check` on the runner's own DX12 or Metal adapter; its
+  log names the adapter, and a red one does not fail the job yet. A second Linux step runs
   `tools/render_gate.sh` on lavapipe, one test at a time and with no install:
   a headless test takes its adapter through
   `renderer::headless::test_adapter`, so one that finds none fails there.
@@ -218,8 +229,11 @@ matches retail.
 `tools/lint_tools.sh`, both clippys and the suite at each install the
 environment names: `COD_DIR` (1.1) with `COD2_DIR` and `COD4_DIR`,
 then the server suite again at `COD_UO_DIR` (a stock-only UO tree) with
-`COD4_DIR` unset. It sets `VCOD_REQUIRE_INSTALL` to match, so no install
-test can skip. Each area adds the ignored gates of one row group below:
+`COD2_DIR` and `COD4_DIR` unset, and there the UO tests of the client,
+`vcod-common` and `vcod-gsc` (`uo_tests` in the script). It sets
+`VCOD_REQUIRE_INSTALL` to match, so no test can skip an install it names;
+at the 1.1 pass the UO and 1.5 tests do, and count as passed. Each area adds
+the ignored gates of one row group below:
 `nav`, `bots`, `render` (`LVP_ICD` points it at lavapipe), `cod2`, `cod4`.
 A step passes only when cargo exited 0 with `test result: ok` lines that ran
 tests: a binary that crashed prints no such line. An area with none of its
@@ -302,8 +316,12 @@ tests, which ask cod.pm's public master and every server it lists, and
 broadcast on the LAN.
 
 Every `#[ignore]` carries a reason (what it needs) and every ignored test is
-named below, by name, prefix or `module::` filter; `--test common
-ignored_tests_named` fails on one that is not.
+named below, by name, prefix or `module::` filter. A filter in
+`tools/gate.sh` or `tools/render_gate.sh` reaches it, or its reason starts
+with `tool:` (a measurement or a census a person runs) or `live:` (it joins
+a server outside this repo). `--test common ignored_tests_named` fails on
+one that breaks either rule. An example that has tests (`bot_match`) sets
+`test = true` in its crate's manifest, which puts them into `--tests`.
 
 | Touching | Run | Cost |
 |---|---|---|
@@ -317,7 +335,7 @@ ignored_tests_named` fails on one that is not.
 | bots answering a player's "Follow me" (`vc_bot_follow`) | `cargo test -p vcod-server --test server -- --ignored bots::a_follow_me_draws_escorts_on_carentan bots::escorts_` with `COD_DIR` at 1.1: the call, escorts that hold while the player looks about, and escorts that fall in again after a fight; they return at once without it. CoD4's call and the escort's "Yes sir" as a client hears and reads it: `cargo test -p vcod-server --lib a_cod4_follow_me_draws_an_escort` with `COD4_DIR`, not ignored | ~3 s; ~2 s for CoD4 |
 | the bots' yells (`bots::yell`) | `cargo test -p vcod-server --lib -- yell balance_tests` and `cargo test -p vcod-server --test server -- bot_yells`, not ignored: each game's rows and the quiet, and a fighting bot's yell at the install `COD_DIR` holds (1.1, 1.5 or UO) and with `COD2_DIR`; a bot moved to the other team right after its yell, by the server's balancer or by `scr_teambalance` (`bots/balance_tests.rs`), at each install; with `COD4_DIR` each CoD4 row's alias and text as a client gets them | ~10 s |
 | a bot stall's replay lines ("Bot scenarios") | `cargo test -p vcod-server --test server -- --ignored bot_scenario_replays` at a UO install (the fixture's are `uo`) | ~12 s |
-| where bots' enemies come from (`BotView::enemy_from`: spawn sides by gametype) | `cargo test -p vcod-server --test server -- --ignored bot_enemy_from::` with `COD_DIR` (1.1 for the carentan `sd` and `tdm` tests, UO for foy `bas`), `COD2_DIR` (toujane `sd`) and `COD4_DIR` (crash `sd`); each returns at once without its install | ~10 s per test, most of it the nav graph build |
+| where bots' enemies come from (`BotView::enemy_from`: spawn sides by gametype) | `cargo test -p vcod-server --test server -- --ignored bot_enemy_from::` with `COD2_DIR` (toujane `sd`) and `COD4_DIR` (crash `sd`); each returns at once without its install. CoD1's spawn classes: `nav::spawns` in the lib suite, not ignored | ~10 s per test, most of it the nav graph build |
 | UO bot objectives (`sd`, `ctf`, `dom`, `hq`, `bas`) | `cargo test -p vcod-server --test server -- --ignored bot_objectives::` at a UO install | ~50 s |
 | the bots' driver or its threads | `cargo test -p vcod-server --test server -- bot_threads::` (not ignored; each install it finds; one match an engine: 1.1 and CoD2 `sd`, UO `ctf`, CoD4 `dom`) | ~16 s with the 1.1, CoD2 and CoD4 installs, most of it their nav graph builds |
 | the takers' deal in UO `bas`, or the threads there | `cargo test -p vcod-server --test server -- --ignored bot_threads::uo_bas` at a UO install | 26 to 44 s on a busy machine, half of it mp_ponyri's nav graph |
@@ -328,8 +346,7 @@ ignored_tests_named` fails on one that is not.
 | CoD4 bot sprints (`bots::cod4::sprint_key`, `BotView::breath`) | `cargo test -p vcod-server --lib -- cod4::bots::tests::cod4_bots_sprint_to_dom_flags_and_capture_them` (`COD4_DIR`). It is not ignored: the lib suite runs it whenever `COD4_DIR` is set (the gate's suite step), and `--ignored cod4::bots::` above does not | ~10 s with the graph build |
 | CoD4 hit boxes per map | `--lib -- --ignored cod4_every_map_poses_both_teams` (`COD4_DIR`) | ~22 s |
 | CoD2 gametypes | `--lib -- --ignored cod2_gametype_census` (`COD2_DIR`) | ~18 s |
-| CoD2 play: level effects, model pipelines, view weapons, muzzle flash and brass | `cargo test -p vcod --lib -- --ignored play::cod2_soak::cod2_live_` (`COD2_DIR`, a Vulkan adapter) | each plays 16 ms frames for its seconds after the spawn, client and server on one `sim` clock (`harness::run_held`), with a 120 to 180 s deadline on it |
-| 1.5 stuck seed | `--lib -- --ignored the_15_overlap_spectator_seed_is_the_only_fit` | ~2 s |
+| CoD2 play: level effects, model pipelines, view weapons, muzzle flash and brass | `tools/render_gate.sh --ignored`, or `VCOD_REQUIRE_GPU=1 cargo test -p vcod --lib -- --ignored play::cod2_soak::cod2_live_` (`COD2_DIR`, a Vulkan adapter) | each plays 16 ms frames for its seconds after the spawn, client and server on one `sim` clock (`harness::run_held`), with a 120 to 180 s deadline on it |
 | shaders or render layouts | `cargo test -p vcod --lib -- renderer::pipeline_check` (not ignored: it skips without a Vulkan adapter; lavapipe env below) | ~25 s on lavapipe |
 | a draw path, the CoD4 session's frame, effects, the scope or a cheat cvar that culls | the live render tests, by name with the same env, or all of them with `tools/render_gate.sh`, which needs `COD_DIR`, `COD2_DIR` and `COD4_DIR` (not ignored either) | on lavapipe 9 to 20 s for a CoD4 session, most of it the server's and the client's map load; 2 to 16 s for one without a server |
 | CoD2 maps, CoD2 load path | `client_tools cod2_map_census`, `cod2_load_profile` | |
@@ -467,7 +484,9 @@ that needs an adapter and fails without one, or without an install
 (`VCOD_REQUIRE_INSTALL` names fewer): first the headless ones
 (`pipeline_check`, the shaders against their HLSL, the buffers) in one
 process, then the live sessions (`*_live.rs` and the few beside what they
-test) shared over `LIVE_JOBS` processes, up to 3.6 GB each. The script lists
+test) shared over `LIVE_JOBS` processes, up to 3.6 GB each. `--ignored` adds
+CoD2's (`cod2_live_`). The one on UO's paks (`pipeline_check::uo::`) runs in
+`tools/gate.sh`'s `render` area with `COD_UO_DIR` set. The script lists
 their modules, and `pipeline_check`'s
 `every_test_that_draws_is_in_the_render_gate` fails on one it lacks. A live
 test draws only the frames it reads: on lavapipe one of 640 by 384 at four

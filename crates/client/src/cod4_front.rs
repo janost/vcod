@@ -1132,7 +1132,6 @@ pub(crate) mod tests {
                 (spawned, ps.word(vcod_cod4::ps_word!("perks")), held)
             })
             .expect("the install front() found");
-        let spawned = spawned.expect("spawned");
         assert!(spawned.ends_with("ak47_mp"), "{spawned}");
         assert!(
             weapons.iter().any(|w| w == "flash_grenade_mp"),

@@ -14,11 +14,17 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::net::msg::EntityState;
 use vcod_common::net::protocol::PROTOCOL_V1;
+use vcod_common::net::snapshot::Snapshot;
 
 const MAP: &str = "mp_carentan";
 
 fn cfg() -> vcod_server::ServerConfig {
     common::cfg(MAP, "dm")
+}
+
+/// A joined client's newest snapshot.
+fn newest(cl: &vcod_common::net::NetClient<common::ClientEnd>) -> Snapshot {
+    cl.snapshots().newest().expect("a joined snapshot").clone()
 }
 
 /// Both clients joined, spawned and stepped far enough that each has a
@@ -299,9 +305,9 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
     );
 
     let p = &PROTOCOL_V1;
-    let spot = ca.snapshots().newest()?.ps.origin(p);
-    let nb = cb.snapshots().newest()?.ps.field_i32(p, "clientNum") as usize;
-    let na = ca.snapshots().newest()?.ps.field_i32(p, "clientNum") as usize;
+    let spot = newest(&ca).ps.origin(p);
+    let nb = newest(&cb).ps.field_i32(p, "clientNum") as usize;
+    let na = newest(&ca).ps.field_i32(p, "clientNum") as usize;
     sv.place_client(na, spot, 0.0);
     sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
 
@@ -333,7 +339,7 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
             cb.send_frame(&crate::common::echo_weapon(&cb, &walking));
             common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
         }
-        let Some(e) = ca.snapshots().newest()?.entities.get(&(nb as u32)).cloned() else {
+        let Some(e) = newest(&ca).entities.remove(&(nb as u32)) else {
             continue;
         };
         let speed = (0..2)
@@ -366,14 +372,18 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
         ));
         cb.send_frame(&crate::common::echo_weapon(&cb, &cmd));
         common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-        if let Some(e) = ca.snapshots().newest()?.entities.get(&(nb as u32))
-            && has_parm(e)
+        if let Some(e) = newest(&ca).entities.remove(&(nb as u32))
+            && has_parm(&e)
         {
-            samples.push(e.clone());
+            samples.push(e);
             break;
         }
     }
-    (!samples.is_empty()).then_some(samples)
+    assert!(
+        !samples.is_empty(),
+        "the other client was never sent the walker"
+    );
+    Some(samples)
 }
 
 /// The body a client is drawn with rides the roster, not the entity: without
@@ -493,7 +503,7 @@ fn a_spectator_is_sent_to_nobody() {
 }
 
 /// One client's snapshot and the other's slot, both joined and spawned.
-fn a_roster_view() -> Option<(vcod_common::net::snapshot::Snapshot, u32)> {
+fn a_roster_view() -> Option<(Snapshot, u32)> {
     let fs = vcod_common::testing::game_fs_11()?;
     let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
     let qa = Rc::new(RefCell::new(Queues::default()));
@@ -519,8 +529,8 @@ fn a_roster_view() -> Option<(vcod_common::net::snapshot::Snapshot, u32)> {
         common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
     }
     let p = &PROTOCOL_V1;
-    let nb = cb.snapshots().newest()?.ps.field_i32(p, "clientNum") as u32;
-    Some((ca.snapshots().newest()?.clone(), nb))
+    let nb = newest(&cb).ps.field_i32(p, "clientNum") as u32;
+    Some((newest(&ca), nb))
 }
 
 /// A head and a helmet are attachments, not part of the body model: the stock

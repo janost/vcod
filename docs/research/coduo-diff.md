@@ -4348,7 +4348,7 @@ names from `Cod1Wire::pure_dlls`.
 - UO's configstring 1 is bounded by `BIG_INFO_STRING`, not 1.1's 1023: a
   `sv_pure 1` server sends 1318 bytes on mp_cassino and 1351 on
   mp_j5outpost with every list whole (live, VERIFIED,
-  `crates/server/tests/fixtures/configstrings/*-dm-uo-pure.txt`). A change of
+  `crates/server/tests/fixtures/configstrings/mp_cassino-dm-uo-pure.txt`). A change of
   1000 bytes or more goes to clients as `x`/`y`/`z` pieces
   (`SV_SetConfigstring` 0x8090da8; the client's side `CoDUOMP.exe`
   0x401630). Addresses and the 1.1 and 1.5 sides are in
@@ -4357,13 +4357,18 @@ names from `Cod1Wire::pure_dlls`.
   file from (UO's read flag skips `soundaliases/` too), plus any pak outside
   both `main` and `fs_basegame` (`uo`); 1.1 names every pak
   (`cod11-server-handshake.md`, "The four cvars"). On mp_j5outpost that is
-  section 1's ten stock paks and `main/nsf_mp_j5outpost` (live, VERIFIED).
+  section 1's ten stock paks and `main/nsf_mp_j5outpost` (live, VERIFIED):
+  `sv_referencedPakNames` ran `uo/pakuo07 uo/pakuo04 uo/pakuo03 uo/pakuo01
+  uo/pakuo00 main/pak9 main/pak8 main/pak5 main/pak4 main/pak0
+  main/nsf_mp_j5outpost`, and mp_cassino's, on the same install, the same
+  list without the last.
 - vcod-server builds the same lists and bound. `configstrings_uo_ab`
-  compares the referenced pair on every UO table and both pure captures'
-  serverinfo and systeminfo byte for byte, `sv_serverid` 32 included: the
-  captures were each recipe's second map load, and the gate loads the
-  recipe's first map before it. Its pure gate needs `nsf_mp_j5outpost.pk3` in
-  the install's `main/`.
+  compares the referenced pair on every UO table, and the mp_cassino pure
+  capture's serverinfo and systeminfo byte for byte, `sv_serverid` 32
+  included: the capture was the recipe's second map load, and the gate loads
+  the recipe's first map before it. The capture's install had
+  `nsf_mp_j5outpost.pk3` in `main/`; the gate takes that pak out of
+  `sv_pakNames` and `sv_paks`, so it runs on the stock tree.
 
 ## 25. The master
 
