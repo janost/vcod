@@ -1,8 +1,7 @@
 //! The real `Renderer` built headless and one frame drawn, for a CoD1, a CoD2
 //! and a CoD4 map, with wgpu's validation errors collected. A layout that hides
 //! a binding from a stage its shader reads it in fails here. Skips without a
-//! non-GL adapter with BC textures (docs/dev/testing.md, "Headless render
-//! tests").
+//! non-GL adapter with BC textures (docs/dev/testing.md, "Headless render").
 
 use std::sync::Mutex;
 
