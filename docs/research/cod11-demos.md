@@ -186,7 +186,11 @@ negative gap is no overflow (VERIFIED, the GPL source). vcod's
 unsigned compare wraps and drops the playback with `reliable command
 overflow` on the `cp` after the load, before a frame draws
 (`a_demo_ack_past_the_sequence_is_no_overflow`). CoDMP.exe's own compare
-has not been located (its overflow error string is not in the image).
+is `0x40e300`, inline again at `0x40fb60`: `0x15ce994` minus `0x15ce998`
+against 0x40, signed (`jle`), and past it
+`Com_Error(1, "EXE_ERR_CLIENT_CMD_OVERFLOW")` (string `0x5677f8`)
+(VERIFIED, the instructions). vcod refuses one command earlier, at 64
+unacknowledged: retail's 65th overwrites the oldest one.
 
 `CL_DemoCompleted` (`0x40e920`), on the trailer or a short read: with
 `timedemo` set it prints `%i frames, %3.1f seconds: %3.1f fps` (the

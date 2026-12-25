@@ -15,7 +15,6 @@ pub const PMF_SIGHT_WALK: i32 = 0x100;
 pub const PMF_TIME_LAND: i32 = 0x200;
 pub const PMF_TIME_KNOCKBACK: i32 = 0x400;
 pub const PMF_PRONE_SIGHT: i32 = 0x800;
-pub const PMF_SPAWN_FIRE_LATCH: i32 = 0x1000;
 pub const PMF_FROZEN: i32 = 0x8000;
 pub const PMF_PRONE_REFUSED: i32 = 0x10000;
 pub const PMF_BINOCULARS: i32 = 0x20000;

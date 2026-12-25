@@ -100,13 +100,15 @@ fn live_www(
     pad: &'static [&'static str],
 ) -> Option<Www> {
     let home = tempfile::tempdir().unwrap();
-    live_www_into(home.path(), 0, sets, deny, pad)
+    live_www_into(home.path(), 0, &[], sets, deny, pad)
 }
 
-/// The client's install is at `home`; the iwd's `vcod/f.bin` is its `version`th.
+/// The client's install is at `home`; the iwd's `vcod/f.bin` is its `version`th. Each of `guns` has
+/// an iwd of its own beside it.
 fn live_www_into(
     home: &std::path::Path,
     version: u32,
+    guns: &[&str],
     sets: &[(&str, &str)],
     deny: &'static [&'static str],
     pad: &'static [&'static str],
@@ -117,16 +119,20 @@ fn live_www_into(
     link_dirs(install.root(), base.path(), &["main", "zone"]);
     let game = base.path().join("mods/test");
     std::fs::create_dir_all(&game).unwrap();
-    let stock = vcod_common::pk3::Pk3Fs::open_iwd_layers(&install.root().join("main"), &[])
-        .unwrap()
-        .read("weapons/mp/ak47_mp")
-        .unwrap();
+    let main = install.root().join("main");
+    let stock_fs = vcod_common::pk3::Pk3Fs::open_iwd_layers(&main, &[]).unwrap();
+    let stock = stock_fs.read("weapons/mp/ak47_mp").unwrap();
     let filler: Vec<u8> = (version..version + 20000)
         .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
         .collect();
     let iwd =
         vcod_common::testing::pk3_with(&[("weapons/mp/ak47_mp", &stock), ("vcod/f.bin", &filler)]);
     std::fs::write(game.join("z_test.iwd"), &iwd).unwrap();
+    for gun in guns {
+        let name = format!("weapons/mp/{gun}");
+        let iwd = vcod_common::testing::pk3_with(&[(&name, &stock_fs.read(&name).unwrap())]);
+        std::fs::write(game.join(format!("{gun}.iwd")), iwd).unwrap();
+    }
     let ff = std::fs::read(install.zone_dir("english").join("code_post_gfx_mp.ff")).unwrap();
     std::fs::write(game.join("mod.ff"), &ff).unwrap();
 
@@ -262,7 +268,7 @@ fn cod4_live_www_redirect_fetches_over_http_and_joins() {
 fn cod4_live_a_folder_that_takes_no_file_ends_the_join() {
     let home = tempfile::tempdir().unwrap();
     std::fs::write(home.path().join("mods"), b"a file, no folder").unwrap();
-    let Some(w) = live_www_into(home.path(), 0, &[], &[], &[]) else {
+    let Some(w) = live_www_into(home.path(), 0, &[], &[], &[], &[]) else {
         return;
     };
     let why = w.refused.expect("the join went on");
@@ -279,7 +285,7 @@ fn cod4_live_an_updated_mod_iwd_wins_over_the_old_one() {
     let home = tempfile::tempdir().unwrap();
     link_dirs(install.root(), home.path(), &["main", "zone"]);
     for version in [0, 1] {
-        let w = live_www_into(home.path(), version, &[], &[], &[]).unwrap();
+        let w = live_www_into(home.path(), version, &[], &[], &[], &[]).unwrap();
         assert!(w.spawned.is_some(), "{:?}", w.refused);
         assert!(w.newest, "version {version}: another iwd's file was read");
         let iwds = std::fs::read_dir(home.path().join("mods/test")).unwrap();
@@ -305,10 +311,35 @@ fn cod4_live_www_failure_falls_back_to_udp() {
 /// `sv_wwwDlDisconnected`: `wwwdl ack` and `wwwdl bbl8r`, and the server drops us.
 #[test]
 fn cod4_live_disconnected_www_reconnects_after_each_file() {
-    let Some(w) = live_www(&[("sv_wwwDlDisconnected", "1")], &[], &[]) else {
+    let home = tempfile::tempdir().unwrap();
+    let sets = [("sv_wwwDlDisconnected", "1")];
+    let guns = [
+        "ak47_acog_mp",
+        "ak47_gl_mp",
+        "ak47_reflex_mp",
+        "ak47_silencer_mp",
+        "ak74u_acog_mp",
+        "ak74u_mp",
+        "ak74u_reflex_mp",
+        "ak74u_silencer_mp",
+        "aw50_acog_mp",
+        "aw50_mp",
+        "barrett_acog_mp",
+        "barrett_mp",
+        "beretta_mp",
+        "beretta_silencer_mp",
+        "colt45_mp",
+    ];
+    let Some(w) = live_www_into(home.path(), 0, &guns, &sets, &[], &[]) else {
         return;
     };
-    assert_eq!(w.asked, ["/mods/test/z_test.iwd", "/mods/test/mod.ff"]);
+    assert!(w.refused.is_none(), "{:?}", w.refused);
+    assert_eq!(
+        w.asked.len(),
+        guns.len() + 2,
+        "a fetch a file: {:?}",
+        w.asked
+    );
     for (got, want) in &w.landed {
         assert!(got.as_ref() == Some(want), "a file did not land whole");
     }

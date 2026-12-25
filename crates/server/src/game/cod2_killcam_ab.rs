@@ -57,6 +57,8 @@ const END_WORDS: &[&str] = &[
     "viewangles[0]",
     "viewangles[1]",
     "eventSequence",
+    "damageEvent",
+    "damageCount",
 ];
 
 /// The clients' names, as move_probe joins.
