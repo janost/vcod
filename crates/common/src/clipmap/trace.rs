@@ -4,10 +4,11 @@
 // The negated float tests keep the binary's branch on a NaN.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
 
-use glam::Vec3;
+use glam::{Vec3, Vec3A};
 
 use super::BrushNode;
-use super::{CBrush, CLeaf, ClipMap, ClipTrace, Stamps, TraceFloats};
+use super::{CBrush, CLeaf, ClipMap, ClipTrace, Reach, Stamps, TraceFloats};
+use crate::bounds::Bounds;
 use crate::x87::F80;
 
 /// The parallel split's epsilon (rodata 0x8140254, 0x8140268).
@@ -50,7 +51,6 @@ pub(super) fn fmax(a: f32, b: f32) -> f32 {
 
 /// The sweep `CM_Trace` (0x0805b414) sets up for the kernels: shifted to
 /// the box's centre, the capsule the box becomes and the bounds it covers.
-#[derive(Default)]
 pub(super) struct Sweep {
     // What is traced: both ends on the box's centre, and the mask.
     pub start: Vec3,
@@ -87,20 +87,31 @@ pub(super) struct Sweep {
     /// The sweep is short against its box: `CM_CullBox` tests the axes
     /// only.
     pub cull_by_axes: bool,
-    /// The box the whole sweep covers, grown by [`REACH_SLACK`].
-    pub reach: [Vec3; 2],
-    /// The box the capsule's axial extents ([`Sweep::capsule_half`]) cover
-    /// along the sweep, grown by [`REACH_SLACK`]: a brush box it misses
-    /// has a side both ends clear.
-    pub brush_reach: [Vec3; 2],
+    /// The box the whole sweep covers, grown by [`REACH_SLACK`]: an AABB
+    /// tree's or a leaf's box it misses is culled.
+    pub reach: Bounds,
+    /// The box the capsule covers up to the fraction it was last
+    /// [`Sweep::cut`] at, grown by [`REACH_SLACK`]: a brush box it misses
+    /// has a side the sweep clears.
+    pub near: Bounds,
+    near_at: f32,
+    /// [`Sweep::passes`] tests the segment and not only its box: a long
+    /// sweep off the axes, whose box takes in much it never comes near.
+    slanted: bool,
+    /// `1 / sweep` per axis, huge where the sweep does not move.
+    recip: Vec3A,
+    /// What the segment test grows a box by.
+    grow: Vec3A,
     /// Whose float model the set-up and the kernels keep.
     pub floats: TraceFloats,
 }
 
-/// How far past a node's reach ([`ClipMap::node_reach`]) a sweep's box
-/// must stay for the node to be passed over: well past the last bits the
-/// leaf tests' float sums can round by.
+/// How far past a box a sweep's own must stay for what is in it to be
+/// passed over: well past the last bits the tests' float sums can round by.
 const REACH_SLACK: f32 = 1.0;
+/// The length a sweep off the axes is worth [`Sweep::passes`]' segment test
+/// from.
+const SLANT: f32 = 128.0;
 
 impl Sweep {
     /// CoD4 1.7's server set-up (`CM_Trace`, `cod4_lnxded`
@@ -116,94 +127,184 @@ impl Sweep {
         mask: u32,
         floats: TraceFloats,
     ) -> Sweep {
+        let d = f64::from;
         let kept = floats == TraceFloats::Cod4Server;
-        let mut sw = Sweep {
-            mask,
-            floats,
-            ..Sweep::default()
-        };
-        for k in 0..3 {
-            let off = 0.5 * (f64::from(mins[k]) + f64::from(maxs[k]));
+        // Per axis: the half box, both ends, the middle and the sweep.
+        let axis = |lo: f32, hi: f32, s: f32, e: f32| {
+            let off = 0.5 * (d(lo) + d(hi));
             if kept {
-                sw.half_box[k] = (f64::from(maxs[k]) - off) as f32;
-                sw.start[k] = (f64::from(start[k]) + off) as f32;
-                let end_kept = f64::from(end[k]) + off;
-                sw.end[k] = end_kept as f32;
-                sw.mid[k] = ((f64::from(sw.start[k]) + end_kept) * 0.5) as f32;
-                sw.sweep[k] = (end_kept - f64::from(sw.start[k])) as f32;
+                let from = (d(s) + off) as f32;
+                let to = d(e) + off;
+                (
+                    (d(hi) - off) as f32,
+                    from,
+                    to as f32,
+                    ((d(from) + to) * 0.5) as f32,
+                    (to - d(from)) as f32,
+                )
             } else {
                 let off = off as f32;
-                sw.half_box[k] = maxs[k] - off;
-                sw.start[k] = start[k] + off;
-                sw.end[k] = end[k] + off;
-                sw.mid[k] = (0.5 * (f64::from(sw.start[k]) + f64::from(sw.end[k]))) as f32;
-                sw.sweep[k] = sw.end[k] - sw.start[k];
+                let (from, to) = (s + off, e + off);
+                (
+                    hi - off,
+                    from,
+                    to,
+                    (0.5 * (d(from) + d(to))) as f32,
+                    to - from,
+                )
             }
-            sw.half_sweep[k] = 0.5 * sw.sweep[k];
-            sw.half_sweep_abs[k] = sw.half_sweep[k].abs();
-        }
+        };
+        let x = axis(mins.x, maxs.x, start.x, end.x);
+        let y = axis(mins.y, maxs.y, start.y, end.y);
+        let z = axis(mins.z, maxs.z, start.z, end.z);
+        let half_box = Vec3::new(x.0, y.0, z.0);
+        let (from, to) = (Vec3::new(x.1, y.1, z.1), Vec3::new(x.2, y.2, z.2));
+        let mid = Vec3::new(x.3, y.3, z.3);
+        let sweep = Vec3::new(x.4, y.4, z.4);
+        let half_sweep = 0.5 * sweep;
         // `CM_CalcTraceExtents` (0x0805d86c): the reciprocal of start - end.
-        for k in 0..3 {
-            let d = sw.start[k] - sw.end[k];
-            sw.back_recip[k] = if d != 0.0 {
-                (1.0 / f64::from(d)) as f32
+        let back = |s: f32, e: f32| {
+            let gap = s - e;
+            if gap != 0.0 {
+                (1.0 / d(gap)) as f32
             } else {
                 0.0
-            };
-        }
-        sw.sweep_len2 = dot(sw.sweep, sw.sweep) as f32;
-        sw.sweep_len = f64::from(sw.sweep_len2).sqrt() as f32;
-        sw.radius = if sw.half_box.z < sw.half_box.x {
-            sw.half_box.z
-        } else {
-            sw.half_box.x
+            }
         };
-        sw.sphere_z = sw.half_box.z - sw.radius;
-        let h2 = dot(sw.half_box, sw.half_box);
-        sw.box_radius = if kept { h2 } else { f64::from(h2 as f32) }.sqrt() as f32;
-        let r = sw.radius;
-        for k in 0..2 {
-            let (lo, hi) = if sw.start[k] < sw.end[k] {
-                (sw.start[k], sw.end[k])
-            } else {
-                (sw.end[k], sw.start[k])
-            };
-            sw.swept_box[0][k] = lo - r;
-            sw.swept_box[1][k] = hi + r;
-        }
-        let (lo, hi) = if sw.end.z <= sw.start.z {
-            (sw.end.z, sw.start.z)
+        let back_recip = Vec3::new(back(from.x, to.x), back(from.y, to.y), back(from.z, to.z));
+        let sweep_len2 = dot(sweep, sweep) as f32;
+        let sweep_len = d(sweep_len2).sqrt() as f32;
+        let radius = if half_box.z < half_box.x {
+            half_box.z
         } else {
-            (sw.start.z, sw.end.z)
+            half_box.x
         };
-        sw.swept_box[1].z = (f64::from(hi) + f64::from(sw.sphere_z) + f64::from(r)) as f32;
-        sw.swept_box[0].z = (f64::from(lo) - f64::from(sw.sphere_z) - f64::from(r)) as f32;
+        let sphere_z = half_box.z - radius;
+        let box_radius = if floats == TraceFloats::Cod2 {
+            0.0
+        } else {
+            let h2 = dot(half_box, half_box);
+            (if kept { h2 } else { d(h2 as f32) }).sqrt() as f32
+        };
+        let r = radius;
+        let order = |s: f32, e: f32| if s < e { (s, e) } else { (e, s) };
+        let (xs, ys) = (order(from.x, to.x), order(from.y, to.y));
+        let zs = if to.z <= from.z {
+            (to.z, from.z)
+        } else {
+            (from.z, to.z)
+        };
+        let swept_box = [
+            Vec3::new(xs.0 - r, ys.0 - r, (d(zs.0) - d(sphere_z) - d(r)) as f32),
+            Vec3::new(xs.1 + r, ys.1 + r, (d(zs.1) + d(sphere_z) + d(r)) as f32),
+        ];
         // 0x0805b39c: a sweep whose bounds are small against its box is
         // culled by axes alone.
-        let b = sw.swept_box[1] - sw.swept_box[0];
-        sw.cull_by_axes = f64::from(b.x) * f64::from(b.y) * f64::from(b.z)
-            < 16.0
-                * f64::from(sw.half_box.x)
-                * f64::from(sw.half_box.y)
-                * f64::from(sw.half_box.z)
-                * f64::from(sw.sweep_len);
-        if start != end {
-            sw.point =
-                f64::from(sw.half_box.x) + f64::from(sw.half_box.y) + f64::from(sw.half_box.z)
-                    == 0.0;
-            sw.capsule_half = Vec3::new(r, r, r + sw.sphere_z);
+        let b = swept_box[1] - swept_box[0];
+        let cull_by_axes = d(b.x) * d(b.y) * d(b.z)
+            < 16.0 * d(half_box.x) * d(half_box.y) * d(half_box.z) * d(sweep_len);
+        let moves = start != end;
+        let grow = half_box.abs() + Vec3::splat(REACH_SLACK);
+        let away = sweep.abs();
+        let slanted = !cull_by_axes
+            && sweep_len >= SLANT
+            && away.element_sum() - away.max_element() >= SLANT * 0.25;
+        let mut sw = Sweep {
+            start: from,
+            end: to,
+            mask,
+            half_box,
+            point: moves && d(half_box.x) + d(half_box.y) + d(half_box.z) == 0.0,
+            radius,
+            sphere_z,
+            capsule_half: if moves {
+                Vec3::new(r, r, r + sphere_z)
+            } else {
+                Vec3::ZERO
+            },
+            box_radius,
+            sweep,
+            sweep_len,
+            sweep_len2,
+            half_sweep,
+            half_sweep_abs: half_sweep.abs(),
+            mid,
+            back_recip,
+            swept_box,
+            cull_by_axes,
+            reach: Bounds::new(from.min(to) - grow, from.max(to) + grow),
+            near: Bounds::NONE,
+            near_at: 1.0,
+            slanted,
+            recip: Vec3A::ZERO,
+            grow: Vec3A::ZERO,
+            floats,
+        };
+        if slanted {
+            sw.grow = half_box.abs().max(sw.capsule_half.abs()).into();
+            sw.grow += Vec3A::splat(REACH_SLACK);
+            sw.recip = Vec3A::from_array(
+                sweep
+                    .to_array()
+                    .map(|s| if s.abs() < 1e-6 { 1e30 } else { 1.0 / s }),
+            );
         }
-        let grow = sw.half_box.abs() + Vec3::splat(REACH_SLACK);
-        sw.reach = [sw.start.min(sw.end) - grow, sw.start.max(sw.end) + grow];
-        let grow = sw.capsule_half.abs() + Vec3::splat(REACH_SLACK);
-        sw.brush_reach = [sw.start.min(sw.end) - grow, sw.start.max(sw.end) + grow];
+        sw.near = sw.capsule_box(to);
         sw
+    }
+
+    /// The box the capsule covers from the start to `to`, grown by
+    /// [`REACH_SLACK`].
+    fn capsule_box(&self, to: Vec3) -> Bounds {
+        let r = self.radius;
+        let grow = Vec3::new(r, r, r + self.sphere_z).abs() + Vec3::splat(REACH_SLACK);
+        Bounds::new(self.start.min(to) - grow, self.start.max(to) + grow)
+    }
+
+    /// Moves [`Self::near`] to where the trace stands.
+    fn cut(&mut self, fraction: f32) {
+        if fraction != self.near_at {
+            self.near_at = fraction;
+            self.near = self.capsule_box(self.start + self.sweep * fraction);
+        }
+    }
+
+    /// The box a triangle's contact lies in: [`Self::near`], or everything
+    /// for a sweep so long that the discriminants' stored floats round by
+    /// more than its slack.
+    pub(super) fn capsule_reach(&self) -> Bounds {
+        const EXACT_LEN: f32 = 1024.0;
+        if self.sweep_len < EXACT_LEN {
+            self.near
+        } else {
+            Bounds::ALL
+        }
+    }
+
+    /// [`Self::capsule_reach`] for a border: a wall the capsule already
+    /// overlaps at the start is met up to a radius behind it.
+    pub(super) fn border_reach(&self) -> Bounds {
+        self.capsule_reach().grown(self.radius.abs())
+    }
+
+    /// Whether the sweep passes `b` by: off `swept`, [`Self::reach`] or
+    /// [`Self::near`], or for a slanted sweep off the segment itself.
+    pub(super) fn passes(&self, swept: &Bounds, b: &Bounds) -> bool {
+        swept.apart(b) || self.slanted && self.off_the_line(b)
+    }
+
+    fn off_the_line(&self, b: &Bounds) -> bool {
+        let start = Vec3A::from(self.start);
+        let t0 = (b.lo - self.grow - start) * self.recip;
+        let t1 = (b.hi + self.grow - start) * self.recip;
+        t0.min(t1).max_element() > t0.max(t1).min_element()
     }
 }
 
 /// One trace in progress.
 pub(super) struct Cx<'a> {
     pub map: &'a ClipMap,
+    pub reach: &'a Reach,
     pub stamps: &'a mut Stamps,
     pub sw: Sweep,
 }
@@ -222,14 +323,31 @@ enum Lead {
 
 impl<'a> Cx<'a> {
     pub fn new(map: &'a ClipMap, stamps: &'a mut Stamps, sw: Sweep) -> Cx<'a> {
-        Cx { map, stamps, sw }
+        Cx {
+            map,
+            reach: map.reach(),
+            stamps,
+            sw,
+        }
     }
 
     /// The moving arm of `CM_Trace` on model 0.
     pub fn sweep(&mut self, tr: &mut ClipTrace) {
         let p1 = [self.sw.start.x, self.sw.start.y, self.sw.start.z, 0.0];
         let p2 = [self.sw.end.x, self.sw.end.y, self.sw.end.z, tr.fraction];
-        self.trace_tree(0, p1, p2, tr);
+        if !self.sw.passes(&self.sw.reach, &self.reach.nodes[0]) {
+            self.trace_tree(0, p1, p2, tr);
+        }
+    }
+
+    /// The box round everything a sweep can clip under tree child `num`.
+    fn under(&self, num: i32) -> &'a Bounds {
+        let reach = self.reach;
+        if num < 0 {
+            &reach.leafs[!num as usize]
+        } else {
+            &reach.nodes[num as usize]
+        }
     }
 
     /// `CM_TraceThroughTree` (0x0805b058): Q3's split with the box's extent
@@ -237,12 +355,10 @@ impl<'a> Cx<'a> {
     /// 1.7's slack there is the box's radius plus 0.125 (`cod4_lnxded`
     /// 0x811c19c, `iw3mp.exe` 0x4f4920), and the client stores a non-axial
     /// plane's dot before taking `dist` off it (cod4-collision.md 2). A
-    /// node whose reach the sweep's box misses holds no leaf test that
-    /// passes, so it is passed over: the walk under it has no other effect
-    /// (cod4-server-frame.md 11).
+    /// node the sweep passes holds no leaf test that passes
+    /// (cod4-server-frame.md 11): the caller has tested `num`'s.
     fn trace_tree(&mut self, mut num: i32, mut p1: [f32; 4], p2: [f32; 4], tr: &mut ClipTrace) {
-        let reach = self.map.node_reach();
-        let [sweep_lo, sweep_hi] = self.sw.reach;
+        let map = self.map;
         let client = self.sw.floats == TraceFloats::Cod4Client;
         let slack = if self.sw.point {
             0.125
@@ -256,12 +372,8 @@ impl<'a> Cx<'a> {
                 self.trace_leaf(!num as usize, tr);
                 return;
             }
-            let [lo, hi] = reach[num as usize];
-            if sweep_hi.cmplt(lo).any() || sweep_lo.cmpgt(hi).any() {
-                return;
-            }
-            let node = self.map.nodes[num as usize];
-            let plane = self.map.planes[node.plane as usize];
+            let node = &map.nodes[num as usize];
+            let plane = &map.planes[node.plane as usize];
             let (t1, t2, offset) = if plane.kind < 3 {
                 let k = plane.kind as usize;
                 (
@@ -284,11 +396,21 @@ impl<'a> Cx<'a> {
                     if tr.fraction <= p1[3] {
                         return;
                     }
-                    let mid = lerp4(p1, p2, frac);
-                    self.trace_tree(node.children[side], p1, mid, tr);
-                    p1 = lerp4(p1, p2, frac2);
+                    let near = node.children[side];
+                    if !self.sw.passes(&self.sw.reach, self.under(near)) {
+                        let mid = lerp4(p1, p2, frac);
+                        self.trace_tree(near, p1, mid, tr);
+                    }
                     num = node.children[side ^ 1];
+                    if self.sw.passes(&self.sw.reach, self.under(num)) {
+                        return;
+                    }
+                    p1 = lerp4(p1, p2, frac2);
+                    continue;
                 }
+            }
+            if self.sw.passes(&self.sw.reach, self.under(num)) {
+                return;
             }
         }
     }
@@ -304,6 +426,7 @@ impl<'a> Cx<'a> {
         if tr.fraction == 0.0 {
             return;
         }
+        self.sw.cut(tr.fraction);
         if self.sw.mask & l.brush_contents != 0 && self.trace_leaf_brushes(l, tr) {
             return;
         }
@@ -322,6 +445,10 @@ impl<'a> Cx<'a> {
     /// grown by the trace's box culls first. True when the fraction ended
     /// at 0.
     fn trace_leaf_brushes(&mut self, l: CLeaf, tr: &mut ClipTrace) -> bool {
+        let root = l.brush_node as usize;
+        if self.sw.passes(&self.sw.near, &self.reach.brush_nodes[root]) {
+            return false;
+        }
         let lo = l.mins - self.sw.half_box;
         let hi = l.maxs + self.sw.half_box;
         if self.trace_box_culls(lo, hi, tr.fraction) {
@@ -329,7 +456,7 @@ impl<'a> Cx<'a> {
         }
         let p1 = [self.sw.start.x, self.sw.start.y, self.sw.start.z, 0.0];
         let p2 = [self.sw.end.x, self.sw.end.y, self.sw.end.z, tr.fraction];
-        self.trace_brush_node(l.brush_node as usize, p1, p2, tr);
+        self.trace_brush_node(root, p1, p2, tr);
         tr.fraction == 0.0
     }
 
@@ -364,7 +491,8 @@ impl<'a> Cx<'a> {
     }
 
     /// `CM_TraceThroughLeafBrushNode_r` (0x0805a1e0): the k-d tree, the
-    /// straddlers' subtree first, then near side before far.
+    /// straddlers' subtree first, then near side before far. The caller has
+    /// tested `n`'s box, as [`Self::trace_tree`]'s has `num`'s.
     fn trace_brush_node(
         &mut self,
         mut n: usize,
@@ -372,12 +500,13 @@ impl<'a> Cx<'a> {
         p2: [f32; 4],
         tr: &mut ClipTrace,
     ) {
+        let (map, reach) = (self.map, self.reach);
         loop {
-            let node = self.map.brush_nodes[n];
+            let node = &map.brush_nodes[n];
             if self.sw.mask & node.contents() == 0 {
                 return;
             }
-            let BrushNode::Split {
+            let &BrushNode::Split {
                 axis,
                 dist,
                 clearance,
@@ -386,18 +515,22 @@ impl<'a> Cx<'a> {
                 ..
             } = node
             else {
-                let BrushNode::Leaf { first, count, .. } = node else {
+                let &BrushNode::Leaf { first, count, .. } = node else {
                     unreachable!()
                 };
-                for &b in &self.map.leaf_brush_list[first as usize..][..count as usize] {
-                    let brush = &self.map.brushes[b as usize];
+                for &b in &map.leaf_brush_list[first as usize..][..count as usize] {
+                    if self.sw.passes(&self.sw.near, &reach.brushes[b as usize]) {
+                        continue;
+                    }
+                    let brush = &map.brushes[b as usize];
                     if self.sw.mask & brush.contents != 0 {
                         self.trace_brush(brush, tr);
+                        self.sw.cut(tr.fraction);
                     }
                 }
                 return;
             };
-            if straddlers {
+            if straddlers && !self.sw.passes(&self.sw.near, &reach.brush_nodes[n + 1]) {
                 self.trace_brush_node(n + 1, p1, p2, tr);
             }
             let k = axis as usize;
@@ -411,22 +544,30 @@ impl<'a> Cx<'a> {
                     return;
                 }
                 n += children[0] as usize;
-                continue;
-            }
-            if mx <= -offset {
+            } else if mx <= -offset {
                 n += children[1] as usize;
+            } else {
+                if tr.fraction <= p1[3] {
+                    return;
+                }
+                let Split::Cross { side, frac, frac2 } = cross(t1, t2, offset) else {
+                    unreachable!()
+                };
+                let near = n + children[side] as usize;
+                if !self.sw.passes(&self.sw.near, &reach.brush_nodes[near]) {
+                    let mid = lerp4(p1, p2, frac);
+                    self.trace_brush_node(near, p1, mid, tr);
+                }
+                n += children[side ^ 1] as usize;
+                if self.sw.passes(&self.sw.near, &reach.brush_nodes[n]) {
+                    return;
+                }
+                p1 = lerp4(p1, p2, frac2);
                 continue;
             }
-            if tr.fraction <= p1[3] {
+            if self.sw.passes(&self.sw.near, &reach.brush_nodes[n]) {
                 return;
             }
-            let Split::Cross { side, frac, frac2 } = cross(t1, t2, offset) else {
-                unreachable!()
-            };
-            let mid = lerp4(p1, p2, frac);
-            self.trace_brush_node(n + children[side] as usize, p1, mid, tr);
-            p1 = lerp4(p1, p2, frac2);
-            n += children[side ^ 1] as usize;
         }
     }
 
@@ -437,12 +578,6 @@ impl<'a> Cx<'a> {
     /// surface flags (cod4-collision.md 2).
     fn trace_brush(&self, b: &CBrush, tr: &mut ClipTrace) {
         let sw = &self.sw;
-        // Both ends more than the slack outside one axial side: the loop
-        // below leaves on that side (`fmin(d1, CLIP_EPS) <= d2`), and
-        // nothing before its end writes the trace.
-        if sw.brush_reach[1].cmplt(b.mins).any() || sw.brush_reach[0].cmpgt(b.maxs).any() {
-            return;
-        }
         if sw.floats == TraceFloats::Cod4Server {
             return self.trace_brush_kept(b, tr);
         }

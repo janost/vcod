@@ -12,7 +12,7 @@ const CONNECT_COMPRESS_START: usize = OOB_PREFIX.len() + CONNECT_CMD.len();
 pub fn build_oob(cmd: &str) -> Vec<u8> {
     let mut v = Vec::with_capacity(OOB_PREFIX.len() + cmd.len());
     v.extend_from_slice(&OOB_PREFIX);
-    v.extend_from_slice(cmd.as_bytes());
+    v.extend(crate::text::latin1_bytes(cmd));
     v
 }
 
@@ -23,14 +23,30 @@ pub fn build_oob(cmd: &str) -> Vec<u8> {
 pub fn build_connect(userinfo: &str) -> Vec<u8> {
     let mut v = build_oob(CONNECT_CMD);
     v.push(b'"');
-    v.extend_from_slice(userinfo.as_bytes());
+    v.extend(crate::text::latin1_bytes(userinfo));
     v.push(b'"');
     super::huffman::compress(&mut v, CONNECT_COMPRESS_START);
     v
 }
 
+/// `MSG_ReadStringLine` (cod_lnxded 0x807f3fc), which reads a packet's line:
+/// to a NUL, a newline or 1023 bytes, 0x92 as `'`, `%` and every other byte
+/// past 127 as `.`.
+pub fn string_line(body: &[u8]) -> String {
+    body.iter()
+        .take_while(|&&b| b != 0 && b != b'\n')
+        .take(1023)
+        .map(|&b| match b {
+            0x92 => '\'',
+            b'%' | 128.. => '.',
+            _ => char::from(b),
+        })
+        .collect()
+}
+
 /// Server half of [`build_connect`]; returns the userinfo without its quotes
-/// (`SV_DirectConnect`'s `Cmd_Argv(1)`).
+/// (`SV_DirectConnect`'s `Cmd_Argv(1)`), read as every query's line
+/// ([`string_line`]).
 pub fn parse_connect(packet: &[u8]) -> anyhow::Result<String> {
     let start = CONNECT_COMPRESS_START;
     anyhow::ensure!(
@@ -39,13 +55,11 @@ pub fn parse_connect(packet: &[u8]) -> anyhow::Result<String> {
     );
     let mut body = packet.to_vec();
     super::huffman::decompress(&mut body, start);
-    let s = body[start..].strip_prefix(b"\"").unwrap_or(&body[start..]);
-    let end = s
-        .iter()
-        .position(|&b| b == b'"' || b == 0)
-        .unwrap_or(s.len());
-    anyhow::ensure!(end > 0, "empty userinfo");
-    Ok(crate::text::latin1(&s[..end]))
+    let line = string_line(&body[start..]);
+    let info = line.strip_prefix('"').unwrap_or(&line);
+    let info = info.split('"').next().unwrap_or("");
+    anyhow::ensure!(!info.is_empty(), "empty userinfo");
+    Ok(info.to_string())
 }
 
 /// `MAX_INFO_STRING`: what `Info_SetValueForKey` lets an info string grow to.
@@ -234,6 +248,9 @@ mod tests {
     fn parse_connect_recovers_the_userinfo() {
         let ui = "\\protocol\\1\\qport\\8193\\challenge\\-12345\\name\\vcod";
         assert_eq!(parse_connect(&build_connect(ui)).unwrap(), ui);
+        // Read as any other line: no high byte, `%` or newline gets in.
+        let odd = build_connect("\\name\\J\u{f6}rg\u{92}s 5%\nsay;1");
+        assert_eq!(parse_connect(&odd).unwrap(), "\\name\\J.rg's 5.");
         assert!(parse_connect(&build_oob("getinfo")).is_err());
         assert!(parse_connect(b"\xff\xff\xff\xffconnect ").is_err());
     }

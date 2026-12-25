@@ -8,7 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use vcod_common::game::Game;
 use vcod_common::localize::Localized;
 use vcod_common::net::{self, Userinfo};
-use vcod_common::text::{atoi_msvc, cvar_float, with_ascii_lowercase};
+use vcod_common::text::{
+    atoi_msvc, cmd_tokenize, cvar_float, split_commands, with_ascii_lowercase,
+};
 
 use crate::play::input::Action;
 
@@ -58,6 +60,8 @@ pub enum Effect {
     /// which every game's `default_mp.cfg` binds Esc to: what Esc does in a
     /// game.
     ToggleMenu,
+    /// `centerview` (CoDMP.exe 0x40ab60): level the view.
+    CenterView,
     /// `toggle_overlay`, vcod's own: the debug overlay.
     ToggleOverlay,
     /// `cycle_cull`, vcod's own: the next `CullMode`.
@@ -281,6 +285,7 @@ const COMMANDS: &[&str] = &[
     "-usereload",
     "bind",
     "bindlist",
+    "centerview",
     "cg_shellshock",
     "chatmodepublic",
     "chatmodeteam",
@@ -316,6 +321,7 @@ const COMMANDS: &[&str] = &[
     "seta",
     "setfromcvar",
     "setfromdvar",
+    "setRecommended",
     "snd_restart",
     "stoprecord",
     "toggle",
@@ -688,6 +694,16 @@ const STALE_DEFAULTS: &[(u32, &str, &str, &[Game])] = &[
     ),
 ];
 
+/// What `configure_mp.csv` sets beside the `r_` cvars on CoD1, UO and CoD2
+/// (cod11-front-end.md 14.5), lowercased.
+const RECOMMENDED: &[&str] = &[
+    "cg_brass",
+    "cg_marks",
+    "cg_vehicletrails",
+    "mss_khz",
+    "sc_enable",
+];
+
 /// The menu cvars vcod applies only at a restart, registered `0x21`
 /// like retail: the image settings (`R_Register`, CoDMP.exe 0x4b3300) wait
 /// for `vid_restart`, `mss_khz` (0x44fe60) for `snd_restart`.
@@ -700,6 +716,8 @@ fn menu_cvar_latch(name: &str) -> u32 {
 }
 
 pub struct Shell {
+    /// Whose console grammar the lines and the config file follow.
+    pub(crate) game: Game,
     /// Keyed by lowercase name; `Cvar::name` keeps the registered spelling.
     cvars: Counted<BTreeMap<String, Cvar>>,
     /// Keyed by canonical key name ([`keys::canonical`]).
@@ -771,9 +789,15 @@ pub const COOKIE_DVARS: [(&str, &str); 13] = [
 ];
 
 impl Shell {
-    /// The client's own cvars at their retail defaults, and [`DEFAULT_BINDS`].
+    /// [`Self::of`] CoD1.
     pub fn new() -> Shell {
+        Shell::of(Game::Cod1)
+    }
+
+    /// The client's own cvars at their retail defaults, and [`DEFAULT_BINDS`].
+    pub fn of(game: Game) -> Shell {
         let mut s = Shell {
+            game,
             cvars: Counted::default(),
             binds: Counted::default(),
             run_only: BTreeMap::new(),
@@ -1569,8 +1593,7 @@ impl Shell {
         }
     }
 
-    /// Runs `text`: commands split on `;` and newlines outside quotes, as
-    /// `Cbuf_Execute` does. An `exec` stops the run: the commands after it
+    /// Runs `text`, split by [`split_commands`]. An `exec` stops the run: the commands after it
     /// come back as [`Effect::Then`], for the caller to run after the file.
     pub fn execute(&mut self, text: &str) -> Vec<Effect> {
         self.execute_as(text, Origin::Console)
@@ -1672,14 +1695,14 @@ impl Shell {
         let Some(cmd) = self.binds.get(key) else {
             return false;
         };
-        let tokens = tokenize(cmd);
+        let tokens = cmd_tokenize(self.game, cmd);
         match tokens.first().map(String::as_str) {
             Some(w) if w.eq_ignore_ascii_case("+actionslot") => true,
             Some(w) if w.starts_with('+') => button(&w[1..]).is_some(),
             Some(
                 "gocrouch" | "goprone" | "togglecrouch" | "toggleprone" | "lowerstance"
                 | "raisestance" | "weaponslot" | "weapnext" | "weapprev" | "weapalt" | "weapon"
-                | "toggleads" | "leaveads",
+                | "toggleads" | "leaveads" | "centerview",
             ) => true,
             _ => false,
         }
@@ -1687,7 +1710,7 @@ impl Shell {
 
     fn execute_one(&mut self, line: &str, origin: Origin, leads: bool, out: &mut Vec<Effect>) {
         self.commands += 1;
-        let tokens = tokenize(line);
+        let tokens = cmd_tokenize(self.game, line);
         let Some(word) = tokens.first() else { return };
         let word = word.to_ascii_lowercase();
         let arg = |i: usize| tokens.get(i).map(String::as_str);
@@ -1737,6 +1760,7 @@ impl Shell {
             "weapalt" => out.push(Effect::Impulse(Action::AltWeapon)),
             "toggleads" => out.push(Effect::Impulse(Action::ToggleAds)),
             "leaveads" => out.push(Effect::Impulse(Action::LeaveAds)),
+            "centerview" => out.push(Effect::CenterView),
             "weapon" => out.push(Effect::Weapon(arg(1).unwrap_or("").to_string())),
             // Retail stamps the weapon name before it looks the slot up and
             // prints nothing for a bad one (0x30038342).
@@ -1859,6 +1883,15 @@ impl Shell {
                 None => print(out, "exec <filename> : execute a script file".into()),
             },
             "vid_restart" => out.push(Effect::VidRestart),
+            // `CL_SetRecommended_f` (CoDMP.exe 0x411450, Mac 0x147b5a).
+            "setrecommended" => {
+                self.reset_where(origin, out, |k, c| {
+                    !c.cheat && (k.starts_with("r_") || RECOMMENDED.contains(&k))
+                });
+                if self.latch_pending() {
+                    out.push(Effect::SndRestart);
+                }
+            }
             "snd_restart" => out.push(Effect::SndRestart),
             "r_applypicmip" => out.push(Effect::ApplyPicmip),
             "ui_load" => out.push(Effect::UiLoad),
@@ -2081,22 +2114,33 @@ impl Shell {
     /// latched one latches. Read-only and write-protected ones refuse
     /// anyway and are skipped; a command-line value stays (vcod's).
     pub fn reset_cvars(&mut self) -> Vec<Effect> {
+        let kept: Vec<String> = self.run_only.keys().cloned().collect();
+        let mut out = Vec::new();
+        self.reset_where(Origin::Config, &mut out, |k, c| {
+            (c.archive || c.userinfo || c.cheat || c.latch)
+                && !c.rom
+                && !c.init
+                && !kept.iter().any(|n| n == k)
+        });
+        out
+    }
+
+    /// Sets every cvar `pick` accepts, by its lowercase name, to its default.
+    fn reset_where(
+        &mut self,
+        origin: Origin,
+        out: &mut Vec<Effect>,
+        pick: impl Fn(&str, &Cvar) -> bool,
+    ) {
         let reset: Vec<(String, String)> = self
             .cvars
             .iter()
-            .filter(|(k, c)| {
-                (c.archive || c.userinfo || c.cheat || c.latch)
-                    && !c.rom
-                    && !c.init
-                    && !self.run_only.contains_key(*k)
-            })
+            .filter(|(k, c)| pick(k, c))
             .map(|(_, c)| (c.name.clone(), c.default.clone()))
             .collect();
-        let mut out = Vec::new();
         for (name, value) in reset {
-            self.set(&name, &value, false, Origin::Config, &mut out);
+            self.set(&name, &value, false, origin, out);
         }
-        out
     }
 
     /// Whether a cvar holds a latched value other than its own: the test
@@ -2221,9 +2265,15 @@ impl Shell {
     /// `unbindall`, every bind, then every archived cvar as `seta`.
     pub fn config_text(&self) -> String {
         let mut s = format!("{CONFIG_HEADER}\nunbindall\n");
-        // Retail writes values unescaped; vcod drops what would end the line.
+        // `Key_WriteBindings` escapes a quote from CoD2 on, which frees a `;`
+        // behind it (cod11-console.md 11): then the quotes go, as in CoD1.
         for (k, v) in self.binds.iter() {
-            s.push_str(&format!("bind {k} \"{}\"\n", quotable(v)));
+            let parts: Vec<_> = v.split('"').map(quotable).collect();
+            let mut line = format!("bind {k} \"{}\"\n", parts.join("\\\""));
+            if self.game == Game::Cod1 || split_commands(&line).len() > 1 {
+                line = format!("bind {k} \"{}\"\n", quotable(v));
+            }
+            s.push_str(&line);
         }
         // `Cvar_WriteVariables` (CoDMP.exe 0x43a148) writes a pending latch.
         for (k, c) in self.cvars.iter().filter(|(_, c)| c.archive) {
@@ -2252,51 +2302,6 @@ pub fn enum_entry<'a>(entries: &'a [String], value: &str) -> Option<&'a str> {
         .map(String::as_str)
 }
 
-/// `Cmd_TokenizeString` (cod11-console.md 11): whitespace splits, a quoted
-/// run is one token (quotes dropped), `//` ends the line and `/* */` is
-/// skipped; both end an unquoted token.
-pub fn tokenize(line: &str) -> Vec<String> {
-    let b = line.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0;
-    loop {
-        while i < b.len() && b[i] <= b' ' {
-            i += 1;
-        }
-        if i >= b.len() || b[i..].starts_with(b"//") {
-            return out;
-        }
-        if b[i..].starts_with(b"/*") {
-            match line[i + 2..].find("*/") {
-                Some(end) => i += 2 + end + 2,
-                None => return out,
-            }
-            continue;
-        }
-        let start;
-        if b[i] == b'"' {
-            start = i + 1;
-            i = start;
-            while i < b.len() && b[i] != b'"' {
-                i += 1;
-            }
-            out.push(line[start..i].to_string());
-            i += 1;
-        } else {
-            start = i;
-            while i < b.len()
-                && b[i] > b' '
-                && b[i] != b'"'
-                && !b[i..].starts_with(b"//")
-                && !b[i..].starts_with(b"/*")
-            {
-                i += 1;
-            }
-            out.push(line[start..i].to_string());
-        }
-    }
-}
-
 /// `Cmd_ArgsFrom`: the tokens from `n` on, a space between each two.
 fn args_from(tokens: &[String], n: usize) -> String {
     tokens.get(n..).unwrap_or_default().join(" ")
@@ -2311,12 +2316,12 @@ fn rest_of_line(line: &str) -> &str {
 }
 
 /// `s` for a quoted argument of a console line built from server, menu or
-/// typed text: `"`, CR and LF out, so [`split_commands`] and [`tokenize`]
-/// read back one command with `s` as one token.
+/// typed text: `"`, CR and LF out, and a `\` at the end, which would escape
+/// the closing quote, so the line reads back with `s` as one token.
 pub fn quotable(s: &str) -> String {
-    s.chars()
-        .filter(|c| !matches!(c, '"' | '\r' | '\n'))
-        .collect()
+    let mut s = s.replace(['"', '\r', '\n'], "");
+    s.truncate(s.trim_end_matches('\\').len());
+    s
 }
 
 /// `s` for an unquoted argument of such a line: [`quotable`] with `;` out
@@ -2325,30 +2330,6 @@ pub fn bare(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, '"' | ';' | '\r' | '\n'))
         .collect()
-}
-
-/// Splits on `;` and newlines outside quotes, as `Cbuf_Execute` does.
-pub fn split_commands(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut quoted = false;
-    for c in text.chars() {
-        match c {
-            '"' => {
-                quoted = !quoted;
-                cur.push(c);
-            }
-            ';' if !quoted => out.push(std::mem::take(&mut cur)),
-            '\n' | '\r' => {
-                quoted = false;
-                out.push(std::mem::take(&mut cur));
-            }
-            _ => cur.push(c),
-        }
-    }
-    out.push(cur);
-    out.retain(|l| !l.trim().is_empty());
-    out
 }
 
 #[cfg(test)]
@@ -2710,7 +2691,7 @@ mod tests {
         let differ: Vec<&str> = ["PAUSE", "ESCAPE"].iter().chain(differ).copied().collect();
         let binds: BTreeMap<_, _> = cfg
             .lines()
-            .map(tokenize)
+            .map(|l| cmd_tokenize(Game::Cod1, l))
             .filter(|t| t.first().is_some_and(|w| w == "bind"))
             .map(|t| (keys::canonical(&t[1]).unwrap(), t[2..].join(" ")))
             .filter(|(k, _)| !differ.contains(&k.as_str()))
@@ -2774,19 +2755,6 @@ mod tests {
         assert_eq!(first_start(Game::Cod4, false, &[]), stock_binds(&cfg, &[]));
     }
 
-    #[test]
-    fn tokenizer_groups_quotes_and_drops_comments() {
-        assert_eq!(
-            tokenize("bind  K \"say hi there\" // note"),
-            ["bind", "K", "say hi there"]
-        );
-        assert_eq!(tokenize("a\"b c\"d"), ["a", "b c", "d"]);
-        assert!(tokenize("   // all comment").is_empty());
-        assert_eq!(tokenize("a/* b */c /**/ d/*"), ["a", "c", "d"]);
-        assert_eq!(tokenize("x /*/ y"), ["x"]);
-        assert_eq!(tokenize("\"a // b\" \"/* c */\""), ["a // b", "/* c */"]);
-    }
-
     /// A comment behind a value or a bind is no part of it, and quoted text
     /// stays as it was typed.
     #[test]
@@ -2819,14 +2787,6 @@ mod tests {
         ] {
             assert_eq!(s.execute(line), [Effect::Forward(sent.into())]);
         }
-    }
-
-    #[test]
-    fn semicolons_split_outside_quotes() {
-        assert_eq!(
-            split_commands("bind k \"a; b\"; echo x\nquit"),
-            ["bind k \"a; b\"", " echo x", "quit"]
-        );
     }
 
     #[test]
@@ -2989,6 +2949,29 @@ mod tests {
         assert_eq!(t.bind("F1"), Some("vote yes"));
         assert_eq!(t.bind("W"), None);
         assert_eq!(t.cvar("name"), Some("Rob"));
+
+        // What CoD2 and CoD4 write for a bind with quotes, and one whose `;`
+        // would run at the load.
+        let retail = "bind F \"say \\\"nade  out\\\"\"\n";
+        for (game, bind) in [
+            (Game::Cod1, "\"say \\\" nade out\\ "),
+            (Game::Cod2, "say \"nade  out\""),
+            (Game::Cod4, "say \"nade  out\""),
+        ] {
+            let mut s = Shell::of(game);
+            s.execute(retail);
+            assert_eq!(s.bind("F"), Some(bind), "{game:?} reads");
+            s.execute("bind G say \"a; quit\"");
+            let text = s.config_text();
+            let mut t = Shell::of(game);
+            let ran = t.exec_config(&text, &mut |_| None);
+            assert!(!ran.contains(&Effect::Quit), "{game:?} runs {text}");
+            assert_eq!(t.bind("G"), Some("say a; quit"), "{game:?} writes");
+            if game != Game::Cod1 {
+                assert!(text.contains(retail), "{game:?} writes {text}");
+                assert_eq!(t.bind("F"), Some(bind), "{game:?} writes");
+            }
+        }
     }
 
     /// A server's forced value holding a quote and a newline saves as one
@@ -3350,6 +3333,25 @@ mod tests {
         );
         assert!(s.apply_latched_sound());
         assert_eq!(s.cvar("mss_khz"), Some("11"));
+    }
+
+    #[test]
+    fn set_recommended_puts_the_graphics_cvars_back() {
+        let mut s = Shell::new();
+        s.execute("r_gamma 2; cg_brass 0; sensitivity 9");
+        assert!(!s.execute("setRecommended").contains(&Effect::SndRestart));
+        assert_eq!(s.cvar("r_gamma"), Some("1.0"));
+        assert_eq!(s.cvar("cg_brass"), Some("1"), "a column with no r_");
+        assert_eq!(s.cvar("sensitivity"), Some("9"), "not a graphics cvar");
+        s.execute("r_picmip 3; vid_restart");
+        s.apply_latched_video();
+        assert!(
+            s.execute_as("setRecommended", Origin::Menu)
+                .contains(&Effect::SndRestart),
+            "a latched one waits for the restart it asks for"
+        );
+        s.apply_latched_video();
+        assert_eq!(s.cvar("r_picmip"), Some("0"));
     }
 
     #[test]

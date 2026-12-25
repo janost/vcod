@@ -749,6 +749,19 @@ impl Default for ClientState {
     }
 }
 
+impl ClientState {
+    /// `name[0..16]`: a byte a letter, 15 at most, NUL padded.
+    pub fn set_name(&mut self, name: &str) {
+        let mut bytes = vcod_common::text::latin1_bytes(name);
+        bytes.truncate(15);
+        bytes.resize(16, 0);
+        let at = const { word_named(&super::fields::CLIENT_STATE, "name[0]") };
+        for (d, s) in self.0[at..at + 4].iter_mut().zip(bytes.as_chunks().0) {
+            *d = u32::from_le_bytes(*s);
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HudElem(pub [u32; HUDELEM_WORDS]);
 

@@ -519,10 +519,8 @@ fn cod4_live_rcon_status_from_a_joined_client() {
     assert!(status.contains(" admin^7"), "{status}");
 }
 
-/// `name` typed in a joined client's console (cod4-gsc.md 12): the
-/// userinfo goes again, and under `war`'s `auto_change` the client
-/// state the scoreboard and the kill feed read carries the new name
-/// within a second; the same name again sends nothing.
+/// `CL_CheckUserinfo` (cod4-gsc.md 12): `war`'s `auto_change` shows a name
+/// on the scoreboard at once.
 #[test]
 fn cod4_live_name_change_reaches_the_client_states() {
     use crate::console::shell::{Effect, Shell};
@@ -550,8 +548,21 @@ fn cod4_live_name_change_reaches_the_client_states() {
             team: Some("allies".into()),
             class: Some("assault_mp,0".into()),
         };
-        let mut s = Cod4Session::connect(addr, Connect::new("before", join)).unwrap();
-        let mut shell = Shell::new();
+        let mut s = Cod4Session::connect(
+            addr,
+            Connect {
+                info: vcod_common::net::Userinfo {
+                    name: "b\\ef\"o;re".into(),
+                    rate: "5000".into(),
+                    snaps: "30".into(),
+                    ..Default::default()
+                },
+                join,
+                ..Connect::default()
+            },
+        )
+        .unwrap();
+        let mut shell = Shell::of(vcod_common::game::Game::Cod4);
         let own = |s: &Cod4Session| {
             let n = s.gamestate()?.client_num as u32;
             let snap = s.client().snapshots.last()?;
@@ -559,19 +570,22 @@ fn cod4_live_name_change_reaches_the_client_states() {
         };
         let t0 = clk_now();
         let mut seen = Vec::new();
-        let mut sent = 0;
+        let (mut sent, mut heard) = (0, false);
         while since(t0) < Duration::from_secs(6) {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            s.take_commands();
+            let mut said = s.take_commands().into_iter();
+            heard |= said.any(|c| vcod_common::text::latin1(&c).contains("^7h\u{f6}r"));
             s.take_fired();
             if since(t0) > Duration::from_secs(2) && sent == 0 {
-                let effects = shell.execute("name after");
+                shell.execute("rate 9000");
+                let effects = shell.execute("name J\u{f6}rg");
                 assert!(effects.contains(&Effect::Userinfo), "{effects:?}");
-                s.set_name(&shell.userinfo().name);
+                s.set_userinfo(&shell.userinfo());
                 sent = s.source_commands();
-                // The same name again queues nothing.
-                s.set_name("after");
+                // The same userinfo again queues nothing.
+                s.set_userinfo(&shell.userinfo());
                 assert_eq!(s.source_commands(), sent);
+                s.command("say \"h\u{f6}r\"");
             }
             if let Some(n) = own(&s)
                 && seen.last() != Some(&n)
@@ -581,11 +595,27 @@ fn cod4_live_name_change_reaches_the_client_states() {
             clk_sleep(Duration::from_millis(16));
         }
         s.disconnect();
-        seen
+        (seen, heard)
     });
-    serve(&mut sv, &sock, &clock, &client, |_, _, _| true);
-    let seen = client.join().unwrap();
-    assert_eq!(seen, ["before", "after"]);
+    let mut kept = Vec::new();
+    serve(&mut sv, &sock, &clock, &client, |sv, _, _| {
+        if let Some(c) = &sv.core.clients[0]
+            && kept.last() != Some(&c.link.userinfo)
+        {
+            kept.push(c.link.userinfo.clone());
+        }
+        true
+    });
+    let (seen, heard) = client.join().unwrap();
+    assert_eq!(seen, ["before", "J\u{f6}rg"], "the snapshots' names");
+    assert!(heard, "the chat line holds its one byte a letter");
+    for (ui, want) in kept.iter().zip([
+        "\\snaps\\30\\rate\\5000\\cl_voice\\1\\name\\before",
+        "\\snaps\\20\\rate\\9000\\cl_wwwDownload\\1\\cl_voice\\1\\name\\J\u{f6}rg",
+    ]) {
+        assert!(ui.contains(want), "{ui}");
+    }
+    assert_eq!(kept.len(), 2, "one userinfo for the change: {kept:?}");
 }
 
 /// The level time of the newest snapshot once `ui_score_bar "0"` has
@@ -594,7 +624,7 @@ fn score_bar_off(s: &mut Cod4Session) -> Option<i32> {
     let off = s
         .take_commands()
         .iter()
-        .any(|c| String::from_utf8_lossy(c).contains("ui_score_bar \"0\""));
+        .any(|c| vcod_common::text::latin1(c).contains("ui_score_bar \"0\""));
     off.then(|| s.client().snapshots.last().map(|f| f.server_time.raw()))?
 }
 

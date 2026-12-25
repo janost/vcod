@@ -34,6 +34,7 @@ pub mod voice;
 pub mod wire;
 
 use crate::net::msg::PsField;
+use crate::text;
 use configstring::ConfigstringJoin;
 use gamestate::Gamestate;
 use huffman::Huffman;
@@ -277,6 +278,25 @@ pub struct Userinfo {
     pub www_download: String,
 }
 
+impl Userinfo {
+    /// Every value without `\`, `;`, `"` and the control characters, which
+    /// would break the info string or the command that carries it.
+    pub fn cleaned(&self) -> Self {
+        let clean = |v: &str| -> String {
+            v.chars()
+                .filter(|c| !matches!(c, '\\' | ';' | '"') && !c.is_ascii_control())
+                .collect()
+        };
+        Userinfo {
+            name: clean(&self.name),
+            rate: clean(&self.rate),
+            snaps: clean(&self.snaps),
+            password: clean(&self.password),
+            www_download: clean(&self.www_download),
+        }
+    }
+}
+
 /// What a client sends until told otherwise, the probes included. The
 /// game client overrides it from its cvars, whose `rate` default is
 /// retail's 5000; a probe keeps 25000 so a retail server never throttles a
@@ -314,7 +334,7 @@ fn key_game(proto: &Cod1Wire) -> cdkey::KeyGame {
 /// The protocol an `error` refusing the connect for its version names:
 /// `\nEXE_SERVER_IS_DIFFERENT_VER\x15<shortversion>\n`.
 fn other_version(rest: &[u8]) -> Option<&'static Cod1Wire> {
-    let text = String::from_utf8_lossy(rest);
+    let text = text::latin1(rest);
     let v = text
         .trim()
         .strip_prefix("EXE_SERVER_IS_DIFFERENT_VER\u{15}")?;
@@ -1012,21 +1032,9 @@ impl<T: Transport> NetClient<T> {
 
     /// The userinfo cvars. Once connected, a change goes to the server as a
     /// `userinfo` client command, as retail's `CL_CheckUserinfo` sends it;
-    /// before that it rides the `connect`. A `\\`, `;` or `"` would break the
-    /// info string or the command, so they are dropped.
+    /// before that it rides the `connect`.
     pub fn set_userinfo(&mut self, info: Userinfo) {
-        let clean = |v: String| -> String {
-            v.chars()
-                .filter(|c| !matches!(c, '\\' | ';' | '"'))
-                .collect()
-        };
-        let info = Userinfo {
-            name: clean(info.name),
-            rate: clean(info.rate),
-            snaps: clean(info.snaps),
-            password: clean(info.password),
-            www_download: clean(info.www_download),
-        };
+        let info = info.cleaned();
         if info == self.info {
             return;
         }
@@ -1205,11 +1213,7 @@ impl<T: Transport> NetClient<T> {
     }
 
     fn handle_oob(&mut self, cmd: &str, rest: &[u8]) {
-        log::debug!(
-            "oob [{:?}] {cmd} {:?}",
-            self.state,
-            String::from_utf8_lossy(rest)
-        );
+        log::debug!("oob [{:?}] {cmd} {:?}", self.state, text::latin1(rest));
         match cmd {
             "challengeResponse" if self.state == NetState::Challenging => {
                 // Only the first field is the challenge; a second may follow.
@@ -1300,7 +1304,7 @@ impl<T: Transport> NetClient<T> {
             // of stalling to the connect timeout. CoDMP.exe 0x410e41 localizes
             // it as a message (`EXE_SERVER_IS_DIFFERENT_VER\x151.1`).
             "error" => {
-                let reason = strip_colors_keep_markers(String::from_utf8_lossy(rest).trim());
+                let reason = strip_colors_keep_markers(text::latin1(rest).trim());
                 self.drop(JoinError::Refused(if reason.is_empty() {
                     "The server refused the connection.".into()
                 } else {
@@ -1311,7 +1315,7 @@ impl<T: Transport> NetClient<T> {
             // completes. A rejection ("Server is full") arrives the same way but
             // then stalls, so keep the text for the timeout drop to report.
             "print" if matches!(self.state, NetState::Challenging | NetState::Connecting) => {
-                let text = strip_colors(String::from_utf8_lossy(rest).trim());
+                let text = strip_colors(text::latin1(rest).trim());
                 if !text.is_empty() {
                     self.events.push(NetEvent::Print(text.clone()));
                     self.handshake_print = Some(text);
@@ -1320,14 +1324,14 @@ impl<T: Transport> NetClient<T> {
             // `CL_ConnectionlessPacket`'s `print` (CoDMP.exe 0x410db1) prints
             // in any state, colour codes kept: an rcon reply, among others.
             "print" => {
-                let text = String::from_utf8_lossy(rest);
+                let text = text::latin1(rest);
                 let text = text.trim_end_matches(['\n', '\0']);
                 if !text.is_empty() {
                     self.events.push(NetEvent::Print(text.to_string()));
                 }
             }
             _ => {
-                let rest = String::from_utf8_lossy(rest);
+                let rest = text::latin1(rest);
                 self.events
                     .push(NetEvent::OutOfBand(format!("{cmd}\n{}", rest.trim_end())));
             }
@@ -1784,7 +1788,7 @@ impl<T: Transport> NetClient<T> {
         self.netchan.server_commands[slot] = cmd.clone();
         self.command_sequence = seq;
 
-        let tokens = tokenize(&cmd);
+        let tokens = crate::text::cmd_tokenize(crate::game::Game::Cod1, &cmd);
         match tokens.first().map(String::as_str) {
             // Drop notice, SV_DropClient cod_lnxded 0x8085cf4. CoDMP.exe
             // 0x40168b: a bare `w` is `EXE_SERVER_DISCONNECTED`, a reason
@@ -2082,38 +2086,6 @@ fn strip(s: &str, markers: bool) -> String {
         }
     }
     out
-}
-
-/// Split on whitespace; a double-quoted run is one token.
-fn tokenize(s: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut chars = s.chars().peekable();
-    while let Some(&c) = chars.peek() {
-        if c.is_whitespace() {
-            chars.next();
-        } else if c == '"' {
-            chars.next();
-            let mut tok = String::new();
-            for c in chars.by_ref() {
-                if c == '"' {
-                    break;
-                }
-                tok.push(c);
-            }
-            tokens.push(tok);
-        } else {
-            let mut tok = String::new();
-            while let Some(&c) = chars.peek() {
-                if c.is_whitespace() {
-                    break;
-                }
-                tok.push(c);
-                chars.next();
-            }
-            tokens.push(tok);
-        }
-    }
-    tokens
 }
 
 #[cfg(test)]
@@ -3335,12 +3307,6 @@ mod tests {
 
     fn last_oob_of(p: &[u8]) -> String {
         connectionless::parse_oob(p).map_or(String::new(), |(c, _)| c.to_string())
-    }
-
-    #[test]
-    fn tokenize_handles_quotes() {
-        assert_eq!(tokenize("cs 5 \"\\a\\b\""), vec!["cs", "5", "\\a\\b"]);
-        assert_eq!(tokenize("disconnect"), vec!["disconnect"]);
     }
 
     #[test]

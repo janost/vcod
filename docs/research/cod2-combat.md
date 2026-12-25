@@ -204,8 +204,10 @@ VERIFIED, the stores:
   tests.
 - `PM_UpdateAimDownSightLerp` (Mac 0x7c762): `fWeaponPosFrac` moves by
   `msec * adsTransInRate` toward 1 while sighted, back by
-  `adsTransOutRate`. A reload past `adsReloadTransTime` and an unsighted
-  rechamber hold it at the hip; an `adsFire` delay pulls it in.
+  `adsTransOutRate`. A reload whose `weaponTime` is past
+  `adsReloadTransTime` (+0x524) and an unsighted rechamber hold it at the
+  hip; a `segmentedReload` (+0x35c) holds it so through states 5 to 8 and
+  tests the time in 9 only. An `adsFire` delay pulls it in.
   `player_adsExitDelay` (0) can hold it at 1. VERIFIED, the tests and
   stores.
 - `PM_AdjustAimSpreadScale` (lnxded 0x80ee9ee): `aimSpreadScale` += 255 *
@@ -497,19 +499,19 @@ record in place, since the time shift moves no origin word
   (gclient+0x14). VERIFIED. A corpse cloned inside the shot falls from the
   live spot. INFERRED.
 
-The retail capture (`crates/cod2/tests/fixtures/antilag/`, recipe in its
-header) runs `probe_antilag.gsc` with the archive on: a shooter whose cmd
-clock runs 100 ms behind holds a ppsh's trigger on a strafing target. Of
-its 34 rounds, 26 have the damage callback's `self.origin` more than a
-unit off the target's own snapshot origin of that frame, up to 19 units.
-VERIFIED, the capture. With the target standing still the two agree.
-VERIFIED, the capture.
+The retail capture (`crates/cod2/tests/fixtures/antilag/antilag-gdb.txt`,
+recipe in its header) runs `probe_antilag.gsc` with the archive on: a
+shooter whose cmd clock runs 100 ms behind holds a ppsh's trigger on a
+strafing target. Of its 42 rounds, 32 have the damage callback's
+`self.origin` more than a unit off the target's own snapshot origin of
+that frame, up to 20 units. VERIFIED, the capture. With the target
+standing still the two agree. VERIFIED, the capture.
 
 vcod: `Cod2Level::antilag_move` writes the answer into the blast body's
 origin and the script's `origin` and keeps `BlastBody::ps_origin`, which
 `cloneplayer` reads. `antilag_restore` writes the saved pair back under
-`g_antilag`. `cod2_antilag_ab` replays the capture: all 34 rewound origins
-within 0.011 of retail's and all 34 hit locations alike (9.5).
+`g_antilag`. `cod2_antilag_ab` replays the capture: all 42 rewound origins
+within 0.011 of retail's and all 42 hit locations alike (9.5).
 `a_shot_moves_its_victim_back_until_the_rounds_are_done`
 (`game::cod2_gaps`) pins the move and the restore.
 
@@ -747,7 +749,7 @@ attachments assemble.
   With panzerschreck_mp's keys (speed 2000, distance 1000, base 0.1,
   ratio 0.8, angle 10) the first wobble falls 550 ms after `trTime`, the
   next 150, 100, 100, 100 and 50 ms apart, then every frame. INFERRED, the
-  arithmetic; VERIFIED by `hit-rocket`'s ten (9.7).
+  arithmetic; VERIFIED by `hit-rocket-rand`'s fourteen (9.7).
 - The rocket's contact (lnxded 0x810d512), VERIFIED, the decompile:
   - a struck entity with `takedamage` takes `damage` (`ent+0x19c`) along
     `trDelta`, the rocket the inflictor;
@@ -1617,10 +1619,11 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
 
 - `SV_Trace` under `G_LocationalTrace` clips the static models
   (`misc_model` xmodel collision) after the world, before the bodies.
-  VERIFIED, `hit-rifle-far`: retail's two rounds raise temp entity 183 on
-  wood (`surfType` 21) at (211, 471, 46), and vcod's land there. vcod: the
-  placements' world triangles (`vcod_common::props::collision_tris`) in a
-  world of their own that only the locational trace reads.
+  VERIFIED, `hit-smg-far`: four of retail's rounds raise temp entity 182 on
+  wood (`surfType` 21) between (211, 461, 42) and (211, 478, 47), and
+  vcod's land there. vcod: the placements' world triangles
+  (`vcod_common::props::collision_tris`) in a world of their own that
+  only the locational trace reads.
 - `SV_Trace` (0x809d884) hands its one mask to the world (0x809d8be), the
   static models (0x809d93c) and the entity walk (0x809d993 into the
   clip's +0x2c). The entity clip (0x809cf08) reads that word every time:
@@ -1640,8 +1643,8 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   snapshot as a player, from that snapshot's playerstate, and run its own
   cmds from there. Starting both at a shared later start put the target's
   legs clip change (spawn's 0x8a to idle 0x99) two seconds late and
-  landed the rounds 0.07 to 0.46 units nearer the shooter (`hit-head`
-  0.12, `hit-torso` 0.07, `hit-legs` 0.24, `hit-smg`'s arm 0.46).
+  landed the rounds 0.12 to 0.46 units nearer the shooter (`hit-head`
+  0.12, `hit-legs` 0.24, `hit-smg`'s arm 0.46).
 - The burst's later rounds. After two blows the target backs off under
   the knockback with legs 0x1d, `pb_stumble_forward`, a 0.6 s looping clip
   whose root travels 161.08 units. VERIFIED, the paks and the wire's 541.
@@ -1859,7 +1862,7 @@ or flinches the body. Addresses lnxded unless named Mac.
   `apos.trBase`) truncate toward zero: each `fistp` runs under the control
   word or-ed with 0xc00 (0x80dfd2b, 0x80dfdc3). VERIFIED, the disassembly.
   The wire carries the same: the strafing target's x 1929.648 goes out
-  1929. VERIFIED, the capture.
+  1929. VERIFIED, the whole capture (in git at 3d5a0e8a4).
 - `G_RunFrame` (0x810a13a) first steps every entity's anim tree by
   `level.frametime` times 0.001 (rodata 0x815ab4c) through 0x80920d0.
   VERIFIED, the loop and the constant. So a clip is sampled at its node
@@ -1955,7 +1958,8 @@ moved with the phase rule (9.3's variants). A legs node that faded to 0
 restarts; one that kept its node time instead put 18 of its 67 rounds
 off. VERIFIED, the gate.
 
-`game::cod2_antilag_ab`'s row 16950, now closed: the target stands still
+Row 16950 of `game::cod2_antilag_ab`'s first capture (in git at 3d5a0e8a4,
+`antilag/antilag.txt`), now closed: the target stands still
 3 s after a strafe and retail's round strikes `torso_lower`. The gate's
 line, along the logged direction through the logged point, first clipped
 a corner of `j_thumb_ri_2`'s box, a 0.4-unit chord 4.7 units before the
@@ -2001,12 +2005,12 @@ strafe included; one has the old capture's legs anims to a frame (the
 idle blip at 13150, the idle from 13950). VERIFIED, the dumps. So the
 hand was not off. INFERRED.
 
-`game::cod2_antilag_ab`'s second capture, `antilag-gdb` (its header the
-recipe: `antilag`'s under `GDB_PY`), is that fresh run, its traces in
+`game::cod2_antilag_ab`'s capture `antilag-gdb` (its header the
+recipe, the first capture's under `GDB_PY`) is that fresh run, its traces in
 `crates/cod2/tests/fixtures/trace/antilag-gdb.txt`. All 42 rounds take
 retail's rewound origin and bone, and every round's traced bones are the
 ones retail's `DObjTraceline` read, word for word (2142 bones). VERIFIED,
-the gate. Its third, `antilag-slow`, is the recipe under
+the gate. Its other, `antilag-slow`, is the recipe under
 `tools/re/cod2_gdb_all.py`, whose breakpoints slow the server into frames
 with no snapshot between (cod2-player-anims.md 7): its 26 rounds alike,
 word for word (1326 bones). VERIFIED, the gate. The eight
@@ -2212,12 +2216,13 @@ later round on the corpse (12650) strikes where retail's does.
 
 ### 9.7 The rocket and the melee
 
-`hit-rocket` and `hit-rocket-wall` (recipes in their headers): a
-panzerschreck shooter with the target 45 units to its left. It waits out
-the spawn's reload, sights 90 degrees off the target and fires one
-rocket, raised 40 (into the sky) or 30 (into a wall), waits out the
-reload, then swings at the target seven times, stepping in between some
-and turning 15 and 30 off it for the last two. `hit-rocket-wall`'s
+`hit-rocket` (in git at 3d5a0e8a4; its retakes below hold its scene) and
+`hit-rocket-wall` (recipes in their headers): a panzerschreck shooter
+with the target 45 units to its left. It waits out the spawn's reload,
+sights 90 degrees off the target and fires one rocket, raised 40 (into
+the sky) or 30 (into a wall), waits out the reload, then swings at the
+target seven times, stepping in between some and turning 15 and 30 off it
+for the last two. `hit-rocket-wall`'s
 target left before the swings.
 
 - Retail's spawn hands the panzerschreck an empty clip and 4 in reserve,

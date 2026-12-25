@@ -1254,7 +1254,7 @@ short the wire carries. VERIFIED.
 
 Matching rows per capture, before and after these fixes (the before
 column is the first port with the gate's own parse and zero rules already
-right):
+right), on the whole captures (in git at 3d5a0e8a4):
 
 | Capture | Rows | Free run | Resynced |
 |---|---|---|---|

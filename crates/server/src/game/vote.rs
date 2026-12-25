@@ -7,7 +7,7 @@
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
 use vcod_common::asset_source::RawFile;
-use vcod_common::text::atoi;
+use vcod_common::text::{atoi, cmd_tokenize};
 use vcod_gsc::Cx;
 
 /// The two clients of `allowComplaint`, by field so a caller cannot swap
@@ -328,13 +328,6 @@ impl GameHost {
         n
     }
 
-    fn netname(&self, slot: usize) -> &str {
-        self.clients
-            .get(slot)
-            .map(|c| &c.name)
-            .map_or("", String::as_str)
-    }
-
     /// `Scr_GetGameTypeNameForScript` for a name `Scr_IsValidGameType`
     /// accepts: the first token of `maps/mp/gametypes/<name>.txt` for a
     /// `<name>.gsc` not starting with `_` (`Scr_ParseGameTypeList`
@@ -354,7 +347,7 @@ impl GameHost {
             .map(|b| b.text().into_owned())
             .unwrap_or_default();
         Some(
-            crate::game::say::tokenize(&text)
+            cmd_tokenize(self.ext.game(), &text)
                 .into_iter()
                 .next()
                 .unwrap_or_default(),
@@ -372,12 +365,12 @@ impl GameHost {
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
         };
         let list = read("maps/mp/gametypes/_gametypes.txt")?;
-        crate::game::say::tokenize(&list)
+        cmd_tokenize(self.ext.game(), &list)
             .iter()
             .find(|g| g.eq_ignore_ascii_case(name))?;
         let text = read(&format!("maps/mp/gametypes/{name}.txt")).unwrap_or_default();
         Some(
-            crate::game::say::tokenize(&text)
+            cmd_tokenize(self.ext.game(), &text)
                 .into_iter()
                 .next()
                 .unwrap_or_default(),
@@ -405,7 +398,7 @@ impl GameHost {
         if by_name {
             return (0..64usize).rev().find(|&s| {
                 self.in_world(s)
-                    && crate::game::say::clean_name(self.netname(s)).eq_ignore_ascii_case(arg)
+                    && crate::game::say::clean_name(self.client_name(s)).eq_ignore_ascii_case(arg)
             });
         }
         let n = atoi(arg);
@@ -508,7 +501,7 @@ impl GameHost {
         self.set_vote_cs(CS_VOTE_NO, "0".into());
         vec![(
             None,
-            format!("e \"GAME_CALLEDAVOTE\u{15}{}\"", self.netname(slot)),
+            format!("e \"GAME_CALLEDAVOTE\u{15}{}\"", self.client_name(slot)),
         )]
     }
 
@@ -588,7 +581,7 @@ impl GameHost {
             };
             return Ok((
                 format!("{verb} \"{n}\""),
-                format!("GAME_VOTE_KICK\u{15}({n}){}", self.netname(n)),
+                format!("GAME_VOTE_KICK\u{15}({n}){}", self.client_name(n)),
             ));
         }
         // 1.5's three settings votes. drawfriend's and killcam's value test
@@ -877,7 +870,7 @@ mod tests {
     }
 
     fn call(vm: &mut vcod_gsc::Vm, host: &mut GameHost, slot: usize, line: &str) -> Sends {
-        let argv = crate::game::say::tokenize(line);
+        let argv = cmd_tokenize(host.ext.game(), line);
         vm.with_cx(|cx| host.call_vote(cx, slot, &argv, 0))
     }
 

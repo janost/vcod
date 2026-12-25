@@ -809,7 +809,6 @@ impl Cod2Level {
                     ..Default::default()
                 },
             ));
-            self.rt.host.clients[slot].name = name.clone();
             self.combat.reset_body(slot);
             self.test_clients.push((slot, port, name));
         }

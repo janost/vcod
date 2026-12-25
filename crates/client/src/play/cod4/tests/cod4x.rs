@@ -92,7 +92,11 @@ fn join_inside(addr: SocketAddr) {
     let mut a = Conn::join(
         addr,
         Join {
-            name: "vcodxa".into(),
+            info: vcod_common::net::Userinfo {
+                name: "vcodxa".into(),
+                www_download: "0".into(),
+                ..Default::default()
+            },
             qport: 1001,
             tap: Some(Box::new(move |tag, _, d| {
                 log.lock().unwrap().push((tag.to_string(), d.to_vec()));

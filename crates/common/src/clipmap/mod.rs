@@ -15,7 +15,10 @@ mod kept;
 mod mesh;
 mod mesh4;
 mod pos4;
+mod reach;
 mod trace;
+
+pub use reach::Reach;
 
 use std::cell::RefCell;
 
@@ -288,9 +291,8 @@ pub struct ClipMap {
     /// CoD4's triangles, which carry no planes: with it the AABB trees'
     /// partitions index these, not [`tris`](Self::tris).
     pub indexed: Option<IndexedMesh>,
-    /// Per BSP node, the box round everything a sweep can clip under it,
-    /// built on the first sweep ([`ClipMap::node_reach`]).
-    pub reach: std::sync::OnceLock<Vec<[Vec3; 2]>>,
+    /// What the walks pass subtrees by, built on the first sweep.
+    pub reach: std::sync::OnceLock<Reach>,
 }
 
 /// CoD4 1.7's collision triangles (`clipMap_t` `verts`, `triIndices`,
@@ -364,48 +366,9 @@ impl ClipMap {
         .context("brush trees")
     }
 
-    /// Per BSP node, the union of its leaves' brush boxes (`CLeaf::mins`,
-    /// `maxs`) and AABB tree roots: the leaf tests a sweep runs under it
-    /// ([`trace::Cx`]'s brush box cull and `CM_CullBox`) pass only for a
-    /// sweep whose box meets it. An empty node's box is inverted.
-    pub(crate) fn node_reach(&self) -> &[[Vec3; 2]] {
-        self.reach.get_or_init(|| {
-            let empty = [Vec3::splat(f32::INFINITY), Vec3::splat(f32::NEG_INFINITY)];
-            let leaf = |l: &CLeaf| {
-                let mut b = empty;
-                if l.brush_contents != 0 {
-                    b = [l.mins, l.maxs];
-                }
-                for t in &self.aabbs[l.first_aabb as usize..][..l.aabb_count as usize] {
-                    b = [
-                        b[0].min(t.origin - t.half_size),
-                        b[1].max(t.origin + t.half_size),
-                    ];
-                }
-                b
-            };
-            // Children before parents: a node's box waits on both of its.
-            fn fill(
-                map: &ClipMap,
-                n: i32,
-                leaf: &dyn Fn(&CLeaf) -> [Vec3; 2],
-                out: &mut [[Vec3; 2]],
-            ) -> [Vec3; 2] {
-                if n < 0 {
-                    return leaf(&map.leafs[!n as usize]);
-                }
-                let c = map.nodes[n as usize].children;
-                let (a, b) = (fill(map, c[0], leaf, out), fill(map, c[1], leaf, out));
-                let u = [a[0].min(b[0]), a[1].max(b[1])];
-                out[n as usize] = u;
-                u
-            }
-            let mut nodes = vec![empty; self.nodes.len()];
-            if !self.nodes.is_empty() {
-                fill(self, 0, &leaf, &mut nodes);
-            }
-            nodes
-        })
+    /// The boxes the walks pass subtrees by, built on the first sweep.
+    pub(crate) fn reach(&self) -> &Reach {
+        self.reach.get_or_init(|| Reach::of(self))
     }
 
     /// `CM_BoxTrace` on model 0: a sweep of the box `mins..maxs` from

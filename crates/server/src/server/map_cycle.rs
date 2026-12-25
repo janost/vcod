@@ -206,7 +206,7 @@ impl Server {
             let Some(c) = self.core.clients[slot].as_mut() else {
                 continue;
             };
-            let name = c.name.clone();
+            let name = c.link.raw_name().to_string();
             c.reset_for_level();
             if let Some(rt) = self.game.module.script.as_mut() {
                 rt.reconnect_client(slot, name);
@@ -491,7 +491,7 @@ impl Server {
                 continue;
             };
             let was_active = c.state == ClientState::Active;
-            let name = c.name.clone();
+            let name = c.link.raw_name().to_string();
             let entering = c.last_cmd;
             c.reset_for_restart();
             // Through the guarded path, like every other reliable: a client

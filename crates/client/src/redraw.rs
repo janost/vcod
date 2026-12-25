@@ -52,7 +52,7 @@ impl App {
         // menu with its reason.
         if let Err(e) = self.cod4_join_frame() {
             self.unload_world();
-            self.cod4_join_failed(&format!("{e:#}"));
+            self.cod4_join_ended(Some(format!("{e:#}")));
         }
         // A CoD4 map that fails to load ends the game for the main
         // menu with its reason.
@@ -68,8 +68,7 @@ impl App {
             .and_then(|c| c.session.take_dropped())
         {
             let why = play::cod4::localize_drop(&why, &self.game_dir);
-            log::error!("{why}");
-            self.leave_cod4_game(Some((&why, true)));
+            self.end_game(Some(why), true);
             return;
         }
         // The CoD4 systeminfo's dvars, `sv_cheats` among them

@@ -9,8 +9,6 @@
 # "walk NODE WEIGHT CLEAR NESTED info INFO TIME IWEIGHT (leaf CLIP | kids N
 #   first F)": each 0x80bfc04 call, the weight it was handed and the info's
 #   node time (+0xc) and weight (+0x20).
-# "leaf lo|hi|one CLIP [t TIME] w WEIGHT": the leaf's sums (0x80c2ffa under
-#   256 frames, 0x80c336e past it, 0x80bd20e at node time 1).
 # "ctrl" the skeleton's control mask (+0x10); "pre I" each bone's
 #   DObjAnimMat (quat xyzw, trans xyz, weight) before DObjCalcSkel (after
 #   the controller hook), "post I" after. cod2-player-anims.md 11.
@@ -19,7 +17,6 @@ walk 0 3f800000 1 0 info 4 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 3 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 2 00000000 3f800000 kids 147 first 7
 walk 153 3f800000 1 0 info 5 3f1364d4 3f800000 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3f1364d4 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf1d833b bec7158e bf2ebb5d 3d87410e 3eaa61ba 3fbfba53 c04e2751 3f800000
@@ -240,7 +237,6 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 6 00000000 3f800000 kids 147 first 7
 walk 138 3f800000 1 0 info 1 3cf5c290 3f800000 leaf pb_stand_bombplant
-leaf lo pb_stand_bombplant t 3cf5c290 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 3e20305c 3f7cd925 00000000 00000000 00000000 00000000
 pre 1 bf236c90 bebadb76 bf14e4e1 3eb21164 c0a582f1 3f82e202 bfe9bb13 3f800000
@@ -461,9 +457,7 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 6 00000000 3f800000 kids 147 first 7
 walk 138 3f34b4b5 1 1 info 1 3db851ec 3f34b4b5 leaf pb_stand_bombplant
-leaf lo pb_stand_bombplant t 3db851ec w 3f34b4b5
 walk 153 3e9719a9 0 1 info 9 3c783e10 3e9719a9 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3c783e10 w 3e9719a9
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 3d776c9a 3f7f8853 00000000 00000000 00000000 00000000
 pre 1 bf228c3b bebf1711 bf1b8786 3e86f184 c055f837 3f618756 c00ec628 3f8020c5
@@ -684,7 +678,6 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 6 00000000 3f800000 kids 147 first 7
 walk 153 3f800000 1 0 info 9 3d783e10 3f800000 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3d783e10 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 bcca3448 3f7fec08 00000000 00000000 00000000 00000000
 pre 1 bf1d833b bec7158e bf2ebb5d 3d87410e 3f2009fd 3fc7a5b2 c04cc2b0 3f800000
@@ -905,9 +898,7 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 6 00000000 3f800000 kids 147 first 7
 walk 152 3e9719a9 1 1 info 1 3c75c290 3e9719a9 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3c75c290 w 3e9719a9
 walk 153 3f34b4b5 0 1 info 9 3ee8ba28 3f34b4b5 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3ee8ba28 w 3f34b4b5
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 b67a35dd 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf1d833b bec7158d bf2ebb5c 3d87410e 3eee5c4b 3fa35193 c03af0ea 3f8020c5
@@ -1128,7 +1119,6 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 6 00000000 3f800000 kids 147 first 7
 walk 152 3f800000 1 0 info 1 3d75c290 3f800000 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3d75c290 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 3d7eeb5c 3f7f80f5 00000000 00000000 00000000 00000000
 pre 1 bf1d833b bec7158e bf2ebb5d 3d87410e 3f082cf4 3f0f553c c0050b60 3f800000
@@ -1349,10 +1339,8 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3c23d70a 1 1 info 6 00000000 3c23d70a kids 147 first 7
 walk 152 3c23d70a 1 1 info 1 3e47ae15 3f800000 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3e47ae15 w 3c23d70a
 walk 6 3f800000 0 1 info 10 00000000 3f800000 kids 63 first 238
 walk 297 3f800000 0 1 info 9 3e2aaaab 3f800000 leaf pt_stand_shoot_auto_ads
-leaf lo pt_stand_shoot_auto_ads t 3e2aaaab w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 3d2a14d7 3f7fc77a 00000000 00000000 00000000 00000000
 pre 1 bf1d833b bec7158e bf2ebb5e 3d87410f 3f1e6d4a 3f291362 c0050b60 3c23d70a
@@ -1573,9 +1561,7 @@ walk 0 3f800000 1 0 info 4 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 3 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 2 00000000 3f800000 kids 147 first 7
 walk 144 3a83126f 1 1 info 11 00000000 3a83126f leaf pb_crouch_alert
-leaf lo pb_crouch_alert t 00000000 w 3a83126f
 walk 153 3f800000 0 1 info 5 3f517448 3f800000 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3f517448 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf1d7f61 bec72015 bf2ebb88 3d870fce 3e9ab404 3fb3e770 c049a13b 3f8020c5
@@ -1796,7 +1782,6 @@ walk 0 3f800000 1 0 info 4 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 3 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 2 00000000 3f800000 kids 147 first 7
 walk 144 3f800000 1 0 info 11 3df5c290 3f800000 leaf pb_crouch_alert
-leaf lo pb_crouch_alert t 3df5c290 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf0e731d bef03de0 bf2f655f bce541ca 3f1a92f8 3e934829 c1b6c266 3f800000
@@ -2017,9 +2002,7 @@ walk 0 3f800000 1 0 info 4 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 3 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 2 00000000 3f800000 kids 147 first 7
 walk 77 3a83126f 1 1 info 5 00000000 3a83126f leaf pb_prone_aim
-leaf lo pb_prone_aim t 00000000 w 3a83126f
 walk 144 3f800000 0 1 info 11 3f66665c 3f800000 leaf pb_crouch_alert
-leaf lo pb_crouch_alert t 3f66665c w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf0e771c beeffc10 bf2f3adb bcde9a6b 3f1546b1 3e95428f c1b6d30d 3f8020c5
@@ -2240,7 +2223,6 @@ walk 0 3f800000 1 0 info 4 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 3 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 2 00000000 3f800000 kids 147 first 7
 walk 77 3f800000 1 0 info 5 3d888890 3f800000 leaf pb_prone_aim
-leaf lo pb_prone_aim t 3d888890 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf1e133c 3d08c112 bd12a125 3f48f992 c1a0e569 40bd5df0 c1f7e081 3f800000
@@ -2461,12 +2443,9 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3c23d70a 1 1 info 6 00000000 3c23d70a kids 147 first 7
 walk 152 3c23d70a 1 1 info 1 3f50a3c2 3f800000 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3f50a3c2 w 3c23d70a
 walk 6 3f800000 0 1 info 10 00000000 3f800000 kids 63 first 238
 walk 274 3e9719a9 1 1 info 11 3d1e8e0a 3e9719a9 leaf pt_reload_stand_auto_mp40
-leaf lo pt_reload_stand_auto_mp40 t 3d1e8e0a w 3e9719a9
 walk 297 3f34b4b5 0 1 info 9 3f000000 3f34b4b5 leaf pt_stand_shoot_auto_ads
-leaf lo pt_stand_shoot_auto_ads t 3f000000 w 3f34b4b5
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 b67a35dd 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf1d833b bec7158e bf2ebb5e 3d87410f 3f1999d5 3f238082 c0050b60 3c23d70a
@@ -2687,12 +2666,9 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3c23d70a 1 1 info 6 00000000 3c23d70a kids 147 first 7
 walk 152 3c23d70a 1 1 info 1 3f5851d6 3f800000 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3f5851d6 w 3c23d70a
 walk 6 3f800000 0 1 info 10 00000000 3f800000 kids 63 first 238
 walk 274 3f62236b 1 1 info 11 3dedd50f 3f62236b leaf pt_reload_stand_auto_mp40
-leaf lo pt_reload_stand_auto_mp40 t 3dedd50f w 3f62236b
 walk 297 3df0f0f5 0 1 info 9 3f555556 3df0f0f5 leaf pt_stand_shoot_auto_ads
-leaf lo pt_stand_shoot_auto_ads t 3f555556 w 3df0f0f5
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 3d2a14d7 3f7fc77a 00000000 00000000 00000000 00000000
 pre 1 bf1d833b bec7158e bf2ebb5e 3d87410f 3f152be9 3f1e6044 c0050b60 3c23d70a
@@ -2913,10 +2889,8 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3c23d70a 1 1 info 6 00000000 3c23d70a kids 147 first 7
 walk 152 3c23d70a 1 1 info 1 3f5c28e0 3f800000 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3f5c28e0 w 3c23d70a
 walk 6 3f800000 0 1 info 10 00000000 3f800000 kids 63 first 238
 walk 274 3f800000 0 1 info 11 3e1e8e0a 3f800000 leaf pt_reload_stand_auto_mp40
-leaf lo pt_reload_stand_auto_mp40 t 3e1e8e0a w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 3d7eeb5c 3f7f80f5 00000000 00000000 00000000 00000000
 pre 1 bf1d833b bec7158e bf2ebb5e 3d87410f 3f12f4f2 3f1bd025 c0050b60 3c23d70a
@@ -3137,12 +3111,9 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3c23d70a 1 1 info 6 00000000 3c23d70a kids 147 first 7
 walk 152 3f34b4b5 1 1 info 1 3f6b8508 3f34b4b5 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3f6b8508 w 3f34b4b5
 walk 153 3e9719a9 0 1 info 9 3c783e10 3e9719a9 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3c783e10 w 3e9719a9
 walk 6 3f800000 0 1 info 10 00000000 3f800000 kids 63 first 238
 walk 274 3f800000 0 1 info 11 3e9e8e09 3f800000 leaf pt_reload_stand_auto_mp40
-leaf lo pt_reload_stand_auto_mp40 t 3e9e8e09 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 3d2a14d7 3f7fc77a 00000000 00000000 00000000 00000000
 pre 1 bf1d40da bec6c1a8 bf2e71b9 3d87080f 3f0f5bbe 3f586fcb c01a8902 3c23d70a
@@ -3363,12 +3334,9 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3c23d70a 1 1 info 6 00000000 3c23d70a kids 147 first 7
 walk 152 3f800000 1 1 info 1 3f6f5c12 3f800000 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3f6f5c12 w 3f800000
 walk 153 3e555167 0 1 info 9 3cf83e10 3e555167 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3cf83e10 w 3e555167
 walk 6 3f800000 0 1 info 10 00000000 3f800000 kids 63 first 238
 walk 274 3f800000 0 1 info 11 3eb25fca 3f800000 leaf pt_reload_stand_auto_mp40
-leaf lo pt_reload_stand_auto_mp40 t 3eb25fca w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 3d7eeb5c 3f7f80f5 00000000 00000000 00000000 00000000
 pre 1 bf1d518e bec6d6c4 bf2e8442 3d871667 3f0b93a7 3f39a6f2 c0118b3c 3c23d70a
@@ -3589,12 +3557,9 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3c23d70a 1 1 info 6 00000000 3c23d70a kids 147 first 7
 walk 152 3f800000 1 1 info 1 3f770a26 3f800000 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3f770a26 w 3f800000
 walk 153 3d0e3647 0 1 info 9 3d783e10 3d0e3647 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3d783e10 w 3d0e3647
 walk 6 3f800000 0 1 info 10 00000000 3f800000 kids 63 first 238
 walk 274 3f800000 0 1 info 11 3eda034c 3f800000 leaf pt_reload_stand_auto_mp40
-leaf lo pt_reload_stand_auto_mp40 t 3eda034c w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 b67a35dd 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf1d6ea7 bec6fb8b bf2ea489 3d872f62 3f0469c3 3f12a4e9 c007736a 3c23d70a
@@ -3815,10 +3780,8 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3f028f5c 1 1 info 6 00000000 3f028f5c kids 147 first 7
 walk 152 3f028f5c 1 1 info 1 3e428efc 3f800000 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3e428efc w 3f028f5c
 walk 6 3f000000 0 1 info 10 00000000 3f000000 kids 63 first 238
 walk 274 3f000000 0 1 info 11 3f800000 3f000000 leaf pt_reload_stand_auto_mp40
-leaf one pt_reload_stand_auto_mp40 w 3f000000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 b67a35dd 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf1d833b bec7158d bf2ebb5d 3d87410e 3f1d9a40 3f281f3c c0050b60 3f028f5c
@@ -4039,11 +4002,8 @@ walk 0 3f800000 1 0 info 4 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 3 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 2 00000000 3f800000 kids 147 first 7
 walk 77 3e7fffff 1 1 info 5 35200000 3e7fffff leaf pb_prone_aim
-leaf lo pb_prone_aim t 35200000 w 3e7fffff
 walk 144 3f40418a 0 1 info 9 3db851ec 3f40418a leaf pb_crouch_alert
-leaf lo pb_crouch_alert t 3db851ec w 3f40418a
 walk 153 3a83126f 0 1 info 12 00000000 3a83126f leaf pb_stand_alert
-leaf lo pb_stand_alert t 00000000 w 3a83126f
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf125cff beaffebc bf05eb9c 3e3329a3 c09212f1 3fd92e23 c1c6d97f 3f80418a
@@ -4264,11 +4224,8 @@ walk 0 3f800000 1 0 info 4 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 3 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 2 00000000 3f800000 kids 147 first 7
 walk 77 3dfffffe 1 1 info 5 3e0888b1 3dfffffe leaf pb_prone_aim
-leaf lo pb_prone_aim t 3e0888b1 w 3dfffffe
 walk 144 3f283959 0 1 info 9 3dd70a3e 3f283959 leaf pb_crouch_alert
-leaf lo pb_crouch_alert t 3dd70a3e w 3f283959
 walk 153 3e010625 0 1 info 12 3c783e10 3e010625 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3c783e10 w 3e010625
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf12b0bd bec71c21 bf186c34 3dc699c6 c00fcd5c 3f9de06f c1a9efd6 3f687ae2
@@ -4489,9 +4446,7 @@ walk 0 3f800000 1 0 info 4 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 3 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 2 00000000 3f800000 kids 147 first 7
 walk 124 3a83126f 1 1 info 9 3cea0ea1 3a83126f leaf pb_combatrun_right_loop
-leaf lo pb_combatrun_right_loop t 3cea0ea1 w 3a83126f
 walk 153 3f800000 0 1 info 12 3f517454 3f800000 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3f517454 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf1d8760 bec70cfc bf2eb30c 3d87d7d1 3e9a651a 3fb40485 c04881c7 3f8020c5
@@ -4712,7 +4667,6 @@ walk 0 3f800000 1 0 info 4 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 3 00000000 3f800000 kids 2 first 5
 walk 5 3f800000 1 0 info 2 00000000 3f800000 kids 147 first 7
 walk 124 3f800000 1 0 info 9 3e090ec5 3f800000 leaf pb_combatrun_right_loop
-leaf lo pb_combatrun_right_loop t 3e090ec5 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 00000000 3f800000 00000000 00000000 00000000 00000000
 pre 1 bf30b7c7 be8b4273 bf1df278 3e850936 36a80000 3f2ba659 c0abc67f 3f800000
@@ -4933,12 +4887,9 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3c23d70a 1 1 info 6 00000000 3c23d70a kids 147 first 7
 walk 152 3c23d70a 1 1 info 1 3e5c2836 3f800000 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3e5c2836 w 3c23d70a
 walk 6 3f800000 0 1 info 11 00000000 3f800000 kids 63 first 238
 walk 274 3f16d820 1 1 info 9 3d9e8e0a 3f16d820 leaf pt_reload_stand_auto_mp40
-leaf lo pt_reload_stand_auto_mp40 t 3d9e8e0a w 3f16d820
 walk 297 3ed2d2d3 0 1 info 10 3f2aaaab 3ed2d2d3 leaf pt_stand_shoot_auto_ads
-leaf lo pt_stand_shoot_auto_ads t 3f2aaaab w 3ed2d2d3
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 bd704262 3f7f8f29 00000000 00000000 00000000 00000000
 pre 1 bf1d833b bec7158e bf2ebb5e 3d87410f 3f21b911 3f2ce390 c0050b60 3c23d70a
@@ -5159,12 +5110,9 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3c23d70a 1 1 info 6 00000000 3c23d70a kids 147 first 7
 walk 152 3f34b4b5 1 1 info 1 3e9c2894 3f34b4b5 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3e9c2894 w 3f34b4b5
 walk 153 3e9719a9 0 1 info 10 3c783e10 3e9719a9 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3c783e10 w 3e9719a9
 walk 6 3f800000 0 1 info 11 00000000 3f800000 kids 63 first 238
 walk 274 3f800000 0 1 info 9 3e9e8e09 3f800000 leaf pt_reload_stand_auto_mp40
-leaf lo pt_reload_stand_auto_mp40 t 3e9e8e09 w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 bd16ff73 3f7fd374 00000000 00000000 00000000 00000000
 pre 1 bf1d40da bec6c1a8 bf2e71b9 3d87080f 3f2a7a94 3f77cf4b c01a8902 3c23d70a
@@ -5385,12 +5333,9 @@ walk 0 3f800000 1 0 info 8 00000000 3f800000 kids 2 first 1
 walk 2 3f800000 1 0 info 7 00000000 3f800000 kids 2 first 5
 walk 5 3c23d70a 1 1 info 6 00000000 3c23d70a kids 147 first 7
 walk 152 3f800000 1 1 info 1 3eab84bc 3f800000 leaf pb_stand_ads
-leaf lo pb_stand_ads t 3eab84bc w 3f800000
 walk 153 3df8def8 0 1 info 10 3d3a2e8c 3df8def8 leaf pb_stand_alert
-leaf lo pb_stand_alert t 3d3a2e8c w 3df8def8
 walk 6 3f800000 0 1 info 11 00000000 3f800000 kids 63 first 238
 walk 274 3f800000 0 1 info 9 3ec6318b 3f800000 leaf pt_reload_stand_auto_mp40
-leaf lo pt_reload_stand_auto_mp40 t 3ec6318b w 3f800000
 ctrl 04028840010000000000000000000000
 pre 0 00000000 00000000 3bde1e1d 3f7ffe7f 00000000 00000000 00000000 00000000
 pre 1 bf1d7b70 bec70bb6 bf2eb2b8 3d873a5e 3f33073d 3f59578b c00cdb89 3c23d70a

@@ -112,6 +112,11 @@ pub struct Cod4Client {
     flood_count: i32,
 }
 
+/// `SV_UserinfoChanged` (0x8170320) copies the name into 0x10 bytes.
+impl crate::engine::slot::ConnExtra for Cod4Client {
+    const NAME_MAX: usize = 15;
+}
+
 /// The pure lists: `sv_iwds`/`sv_iwdNames` in search order and the keyed
 /// sums a `cp` is checked against.
 #[derive(Default)]
@@ -524,9 +529,6 @@ impl conn::ConnGame for Cod4Game {
     fn status_score(e: &mut Cod4Server, slot: usize) -> i32 {
         e.client_score(slot)
     }
-    fn status_name(c: &Client) -> String {
-        client_name(&c.link.userinfo)
-    }
     /// `killserver` ends the redirect with the server: nothing answers.
     fn answers(e: &Cod4Server) -> bool {
         !e.game.killed
@@ -788,7 +790,9 @@ impl Cod4Server {
         let iwds = vcod_common::pk3::Pk3Fs::open_iwd_layers(&dirs[0], &dirs[1..])?;
         let cfg = iwd_cfg(&iwds, "default_mp.cfg", 0);
         let (gametype, mapname) = (self.game.cfg.gametype.clone(), self.game.cfg.map.clone());
-        self.game.cvars_mut().exec_cfg_under_sets(&cfg);
+        self.game
+            .cvars_mut()
+            .exec_cfg_under_sets(vcod_common::game::Game::Cod4, &cfg);
         self.game.cvars_mut().set("g_gametype", &gametype);
         self.game.cvars_mut().set("mapname", &mapname);
         if let Some(spot) = intermission_spot(&map.entities) {
@@ -1272,7 +1276,7 @@ impl Cod4Server {
         let c = self.core.clients[slot].as_mut().unwrap();
         log::debug!("cod4: client {slot} command {seq} {text:?}");
         let game_ok = flood_check(c, floodprotect, svs, &text) && !from_old;
-        let args = crate::game::say::tokenize(&text);
+        let args = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &text);
         match args.first().map(String::as_str) {
             Some(c) if from_old && c != "disconnect" && c != "userinfo" => {}
             Some("cp") => {
@@ -1300,16 +1304,15 @@ impl Cod4Server {
             // `SV_UpdateUserinfo_f` (0x8170536): the engine's copy, then
             // `ClientUserinfoChanged` (0x80a8068) for the game's name.
             Some("userinfo") => {
-                let info = args.get(1).map_or("", String::as_str);
-                c.link.userinfo = conn::kept_userinfo(info);
+                c.set_userinfo(args.get(1).map_or("", String::as_str));
                 // Never the LAN rate: `SV_UserinfoChanged` gives it only
                 // below `dedicated 2` (0x817038f), which cod4_lnxded's
                 // read-only `dedicated` never is (cod4-handshake.md 15).
                 c.rates = link::Rates::of(&c.link.userinfo, false, 1);
                 c.voice.send = voice::wants_voice(&c.link.userinfo);
-                let name = game_name(&c.link.userinfo);
                 if let Some(level) = self.game.level.as_mut() {
-                    level.userinfo_changed(slot, &name);
+                    level.rt.host.clients[slot].addr = Some(c.link.addr.ip());
+                    level.rt.userinfo_changed(slot, c.link.raw_name());
                 }
             }
             Some(cmd) => {
@@ -1369,7 +1372,7 @@ impl Cod4Server {
                 }
             }
             "retransdl" => c.extra.download.retransmit(atoi(arg)),
-            _ => match c.extra.download.wwwdl(arg, &client_name(&c.link.userinfo)) {
+            _ => match c.extra.download.wwwdl(arg, &c.name) {
                 download::Www::None => {}
                 download::Www::Gamestate if conn::gamestate_last(c) => {}
                 download::Www::Gamestate => self.send_gamestate(slot),
@@ -1420,7 +1423,9 @@ impl Cod4Server {
                     .trim_start()
                     .split_once(char::is_whitespace)
                     .map_or("", |(_, r)| r);
-                if let Some(line) = crate::game::say::concat_args(rest) {
+                if let Some(line) =
+                    crate::game::say::concat_args(vcod_common::game::Game::Cod4, rest)
+                {
                     for (to, line) in level.rt.say(slot, None, mode, &line) {
                         self.send_to(to, &line);
                     }
@@ -1602,7 +1607,7 @@ impl Cod4Server {
         }
         let was = c.state;
         c.state = State::Zombie;
-        let name = client_name(&c.link.userinfo);
+        let name = c.name.clone();
         let addr = c.link.addr;
         log::info!("{slot}:{name} {reason}");
         self.core.challenges.release(addr);
@@ -1676,8 +1681,8 @@ impl Cod4Server {
         }
     }
 
-    /// One client state per client with a gamestate: a spectator with its
-    /// userinfo's name, as the spectator capture's roster reads (team 3,
+    /// One client state per client with a gamestate: the level's, else a
+    /// spectator as the spectator capture's roster reads (team 3,
     /// `attachedVehEntNum` 1023, VERIFIED live).
     fn roster(&mut self) -> Vec<ClientState> {
         if let Some(level) = self.game.level.as_mut() {
@@ -1688,9 +1693,7 @@ impl Cod4Server {
                 .enumerate()
                 .filter_map(|(i, c)| {
                     c.as_ref().filter(|c| c.state != State::Connected)?;
-                    // The game's name, which `ClientUserinfoChanged` keeps.
-                    let name = level.client_name(i).to_string();
-                    Some(level.client_state(i, &name))
+                    Some(level.client_state(i))
                 })
                 .collect();
         }
@@ -1705,17 +1708,7 @@ impl Cod4Server {
                 cs.0[0] = i as u32;
                 cs.0[word("team")] = TEAM_SPECTATOR;
                 cs.0[word("attachedVehEntNum")] = ENTITYNUM_NONE;
-                let mut name = [0u8; 16];
-                for (d, s) in name
-                    .iter_mut()
-                    .zip(client_name(&c.link.userinfo).bytes().take(15))
-                {
-                    *d = s;
-                }
-                let at = word("name[0]");
-                for k in 0..4 {
-                    cs.0[at + k] = u32::from_le_bytes(name[k * 4..k * 4 + 4].try_into().unwrap());
-                }
+                cs.set_name(&c.name);
                 Some(cs)
             })
             .collect()
@@ -1824,7 +1817,7 @@ impl Cod4Server {
         link.next_message_ms = svs;
         link.last_packet_ms = svs;
         if let Some(level) = self.game.level.as_mut() {
-            level.connect(slot, &game_name(userinfo), self.game.spot);
+            level.connect(slot, link.raw_name(), self.game.spot);
             level.set_guid(slot, &guid);
         }
         // `Sys_IsLANAddress` with the subnet table (0x81d59c8), the
@@ -1893,14 +1886,14 @@ fn iwd_cfg(fs: &dyn vcod_common::asset_source::AssetSource, name: &str, depth: u
         return String::new();
     };
     let mut out = String::new();
-    for line in String::from_utf8_lossy(&raw).lines() {
-        let t = crate::game::say::tokenize(line);
+    for line in vcod_common::text::split_commands(&vcod_common::text::utf8_or_latin1(raw)) {
+        let t = vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &line);
         match t.as_slice() {
             [exec, file, ..] if exec.eq_ignore_ascii_case("exec") && depth < 8 => {
                 out.push_str(&iwd_cfg(fs, file, depth + 1));
             }
             _ => {
-                out.push_str(line);
+                out.push_str(&line);
                 out.push('\n');
             }
         }
@@ -1926,33 +1919,6 @@ fn commands(ops: &[ClOp]) -> usize {
     ops.iter()
         .filter(|op| matches!(op, ClOp::Command { .. }))
         .count()
-}
-
-/// The engine's copy of a userinfo's `name`: its first 15 characters
-/// (`SV_UserinfoChanged` 0x8170320 copies it into 0x10 bytes).
-fn client_name(userinfo: &str) -> String {
-    vcod_common::net::info_value_for_key(userinfo, "name")
-        .unwrap_or("")
-        .chars()
-        .take(15)
-        .collect()
-}
-
-/// The game's copy (`ClientUserinfoChanged` 0x80a8068, cod4-gsc.md 12):
-/// leading spaces dropped, at most 15 characters, `UnnamedPlayer` when
-/// empty.
-fn game_name(userinfo: &str) -> String {
-    let name: String = vcod_common::net::info_value_for_key(userinfo, "name")
-        .unwrap_or("")
-        .trim_start_matches(' ')
-        .chars()
-        .take(15)
-        .collect();
-    if name.is_empty() {
-        "UnnamedPlayer".into()
-    } else {
-        name
-    }
 }
 
 /// `MSG_WriteDeltaPlayerstate`'s test for leaving origin and velocity out
@@ -2010,7 +1976,10 @@ fn listed_gametypes(zones: &crate::game::cod4::Cod4Zones) -> Vec<String> {
     use vcod_common::asset_source::AssetSource;
     let list = format!("{}_gametypes.txt", crate::engine::gametype::DIR);
     let text = zones.source.read(&list).unwrap_or_default();
-    crate::game::say::tokenize(&String::from_utf8_lossy(&text))
+    vcod_common::text::cmd_tokenize(
+        vcod_common::game::Game::Cod4,
+        &String::from_utf8_lossy(&text),
+    )
 }
 
 /// `mp_global_intermission`'s origin and angles.

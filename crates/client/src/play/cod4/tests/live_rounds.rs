@@ -1208,9 +1208,7 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
             }
             walked = snaps.len();
             let weapons = weapon_list(s.gamestate().unwrap());
-            let cs = |k: u16| {
-                String::from_utf8_lossy(s.gamestate().unwrap().configstring(k)).into_owned()
-            };
+            let cs = |k: u16| s.gamestate().unwrap().text(k);
             for f in fired
                 .iter()
                 .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"))

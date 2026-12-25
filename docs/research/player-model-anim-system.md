@@ -45,6 +45,7 @@ The index is a node in the global MP animtree, not a per-model config. `BG_Final
 - Per node: `trap_XAnimIsPrimitive / GetAnimName / GetLength / GetRelDelta (moveSpeed) / IsLooped`.
 - `animation_t` is 92 bytes; the array cap `0xb800 / 0x5c` is 512, the 9 usable bits.
 - The anim script is `mp/playeranim.script` (a string in the module); the tree is `animtrees/multiplayer.atr` (pak5.pk3, 11270 bytes).
+- Both are read through `Com_Parse` (`cod_lnxded` 0x808170c; the module imports it), which skips the comment that opens first: a `/*` behind a `//` opens nothing (0x8081800..0x8081843). VERIFIED (the instructions).
 
 `.atr` shape: `main { torso { pt_* } legs { pb_*, pl_* } }`. The file's header gives the prefixes: `pt_` torso only, `pl_` legs only, `pb_` full body. Non-leaf nodes (`proneMG42_fire`, `standMG42_aim`, with `: complete loopsync` and aim-angle children) take indices too; the client descends them by aim angle.
 

@@ -29,7 +29,7 @@ use crate::play::cod4_menus::front::{Request, active_profile};
 use crate::play::cod4_menus::{MenuKey, ScriptMenus};
 use crate::play::cod4_profile::ProfileStats;
 use crate::session::Session;
-use crate::{App, Mode, cod4_fly, console, version_tag};
+use crate::{App, Mode, cod4_fly, console};
 
 /// The menu `UI_SetActiveMenu(UIMENU_MAIN)` opens, and the one it opens
 /// over it when `com_errorMessage` is set.
@@ -410,7 +410,7 @@ impl App {
     /// `connect <addr>` on a CoD4 install, or the browser's join with its
     /// `password`: the front end's menus close, and the join and the map's
     /// load run behind the connect screen (`cod4_loading`) until
-    /// `cod4_join_frame` hands the game over or [`Self::cod4_join_failed`]
+    /// `cod4_join_frame` hands the game over or [`Self::cod4_join_ended`]
     /// brings the menu back.
     pub(crate) fn connect_cod4(&mut self, addr: String, password: String) {
         self.lookup = None;
@@ -428,7 +428,11 @@ impl App {
         log::info!("connecting to {addr}");
         vcod_common::laps::begin_load(format!("cod4 connect {addr}"));
         self.connect_addr = Some(addr.clone());
-        let name = self.shell.cvar("name").unwrap_or("vcod").to_string();
+        // The browser's popup fills the `password` a later change sends too.
+        if !password.is_empty() {
+            self.shell.set_for_run("password", &password);
+        }
+        let info = self.shell.userinfo();
         let join = crate::play::cod4_menus::Join {
             team: self.team.clone(),
             class: None,
@@ -442,8 +446,7 @@ impl App {
         let l = Loader::start_named(addr.clone(), move |at| JoinArgs {
             addr: at,
             server: addr,
-            name,
-            password,
+            info,
             join,
             game_dir,
             allow_download,
@@ -506,7 +509,8 @@ impl App {
         else {
             // `Com_Error`'s text goes through `SEH_LocalizeTextMessage`.
             let why = format!("EXE_ERR_NOT_FOUND\u{15}demos/{file}");
-            self.cod4_join_failed(&crate::play::cod4::localize_drop(&why, &self.game_dir));
+            let why = crate::play::cod4::localize_drop(&why, &self.game_dir);
+            self.cod4_join_ended(Some(why));
             return;
         };
         if let Some(f) = self.session.cod4_front_mut() {
@@ -521,14 +525,6 @@ impl App {
         self.start_cod4_loading(l);
     }
 
-    /// A CoD4 join, or its map's load, that failed: the main menu comes
-    /// back saying why, a front end made for a client that started on
-    /// `--connect`. A server Start New Server launched for the join stops.
-    pub(crate) fn cod4_join_failed(&mut self, why: &str) {
-        log::error!("{why}");
-        self.cod4_back_to_menu(Some(why));
-    }
-
     /// Esc on the connect screen (`CL_Disconnect`): the join
     /// in flight is called off, a connection it holds
     /// says `disconnect`, and the main menu comes back with no error.
@@ -539,27 +535,17 @@ impl App {
         };
         l.cancel();
         log::info!("cod4: connect cancelled");
-        self.cod4_back_to_menu(None);
+        self.cod4_join_ended(None);
         true
     }
 
-    /// The main menu after a join that did not take, over `error_popmenu`
-    /// with `why` when there is one. A server Start New Server launched
-    /// for the join stops.
-    fn cod4_back_to_menu(&mut self, why: Option<&str>) {
-        self.stop_joined_server();
-        let error = why.map(|w| (w, false));
-        if matches!(self.session, Session::Cod4(_)) {
-            self.leave_cod4_game(error);
-            return;
-        }
-        if self.session.cod4_front_mut().is_none() {
+    /// [`Self::disconnect`] for a CoD4 join, or its map's load, that did not
+    /// take: a client that started on `--connect` gets its front end here.
+    pub(crate) fn cod4_join_ended(&mut self, why: Option<String>) {
+        if !matches!(self.session, Session::Cod4(_)) && self.session.cod4_front_mut().is_none() {
             self.show_cod4_front(false);
         }
-        self.mode = Mode::Idle;
-        self.set_grab(false);
-        self.set_title(version_tag());
-        self.enter_cod4_menu(error);
+        self.disconnect(why);
     }
 
     /// The CoD4 game ends (`CL_Disconnect`): the server is left, the map
@@ -589,20 +575,6 @@ impl App {
             Ok(fs) => cod4_fly::swap_fs(&mut self.fs, fs, self.renderer.as_mut()),
             Err(e) => self.tell_player(crate::unopened(&e)),
         }
-    }
-
-    /// A CoD4 game the server ended: [`Self::disconnect`]'s steps, with the
-    /// reason titled as the server's notice when `error` says so.
-    pub(crate) fn leave_cod4_game(&mut self, error: Option<(&str, bool)>) {
-        self.stop_joined_server();
-        self.config.flush(&self.shell);
-        self.shell.forget_server_cvars();
-        self.unload_world();
-        self.leave_cod4();
-        self.mode = Mode::Idle;
-        self.set_grab(false);
-        self.set_title(version_tag());
-        self.enter_cod4_menu(error);
     }
 
     /// The front end's frame: its sounds and music, the browser's work and
@@ -1899,8 +1871,11 @@ pub(crate) mod tests {
         let mut loader = Loader::start(JoinArgs {
             addr: std::net::SocketAddr::V4(join.addr),
             server: join.addr.to_string(),
-            name: "frontjoin".into(),
-            password: join.password,
+            info: vcod_common::net::Userinfo {
+                name: "frontjoin".into(),
+                password: join.password,
+                ..Default::default()
+            },
             join: crate::play::cod4_menus::Join::default(),
             game_dir: f.root.clone(),
             allow_download: false,

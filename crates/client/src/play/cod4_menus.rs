@@ -387,7 +387,7 @@ impl ScriptMenus {
 
     /// A server command; returns the client commands it answers with.
     pub fn command(&mut self, text: &[u8], gs: &Gamestate) -> Vec<String> {
-        let text = String::from_utf8_lossy(text);
+        let text = vcod_common::text::latin1(text);
         let mut words = text.split_whitespace();
         match words.next() {
             Some("t") => {
@@ -1410,7 +1410,7 @@ impl Env for Ctx<'_> {
 }
 
 fn menu_name(gs: &Gamestate, n: u16) -> String {
-    String::from_utf8_lossy(gs.configstring(CS_SCRIPT_MENUS + n)).into_owned()
+    gs.text(CS_SCRIPT_MENUS + n)
 }
 
 pub(crate) fn menu_slot(gs: &Gamestate, name: &str) -> Option<u16> {

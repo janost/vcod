@@ -123,9 +123,7 @@ pub(crate) fn of_session(s: &super::cod4::Cod4Session) -> (Option<ShockParms>, i
         u("shellshockDuration") as i32,
     );
     let name = match (index, s.gamestate()) {
-        (1..16, Some(gs)) => {
-            String::from_utf8_lossy(gs.configstring(1954 + index as u16)).into_owned()
-        }
+        (1..16, Some(gs)) => gs.text(1954 + index as u16),
         _ => String::new(),
     };
     let parms = (!name.is_empty())

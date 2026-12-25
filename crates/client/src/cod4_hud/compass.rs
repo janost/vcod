@@ -168,7 +168,8 @@ impl Cod4Hud {
     /// parse reads 0; `None` while the string is empty.
     pub(crate) fn minimap(&self, s: &Cod4Session) -> Option<(String, MapAxes)> {
         let cs = self.configstring(s, h::CS_MINIMAP);
-        let mut words = h::tokenize(&cs).into_iter();
+        let mut words =
+            vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &cs).into_iter();
         let material = words.next()?;
         let mut n = [0.0f32; 4];
         for (slot, w) in n.iter_mut().zip(words) {
