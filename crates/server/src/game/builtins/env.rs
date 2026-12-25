@@ -1,6 +1,14 @@
 //! Builtins that write map-wide engine state: fog and the ambient track.
 
-use vcod_gsc::{Cx, ErrorKind, Value};
+use super::Builtin;
+use crate::game::host::GameHost;
+use vcod_gsc::{Cx, ErrorKind, Target, Value};
+
+pub const NAMES: &[(&str, Builtin)] = &[
+    ("setcullfog", set_cull_fog),
+    ("setexpfog", set_exp_fog),
+    ("ambientplay", ambient_play),
+];
 
 /// `setCullFog(near, far, r, g, b, transitionTime)` -> configstring 12, which
 /// carries seven fields for those six arguments: the slot after the far
@@ -8,17 +16,17 @@ use vcod_gsc::{Cx, ErrorKind, Value};
 /// what `setCullFog` means. Retail writes `1` there on both captured maps
 /// (docs/research/cod11-server-handshake.md, "Map-dependent"); the field's
 /// meaning is in docs/protocol-1.1.md, "Constants worth having".
-pub fn set_cull_fog(
-    cs: &mut crate::configstrings::ConfigStrings,
-    slot: usize,
-    cx: &Cx,
+fn set_cull_fog(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    _: Option<Target>,
     args: &[Value],
 ) -> Result<Value, ErrorKind> {
     if args.len() != 6 {
         return Err(ErrorKind::BadType("setCullFog takes six arguments"));
     }
     let a = floats(args, "setCullFog needs numbers")?;
-    write_fog(cs, slot, cx, [a[0], a[1], 1.0, a[2], a[3], a[4]], a[5])
+    write_fog(host, cx, [a[0], a[1], 1.0, a[2], a[3], a[4]], a[5])
 }
 
 /// `setExpFog(density, r, g, b, transitionTime)` (0x5b774) -> configstring 12
@@ -26,10 +34,10 @@ pub fn set_cull_fog(
 /// the density below 1 is what selects exponential fog. Retail refuses a
 /// density outside (0, 1), a colour outside [0, 1] and a negative time
 /// (docs/research/cod11-gametypes-re-bel.md, section 2).
-pub fn set_exp_fog(
-    cs: &mut crate::configstrings::ConfigStrings,
-    slot: usize,
-    cx: &Cx,
+fn set_exp_fog(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    _: Option<Target>,
     args: &[Value],
 ) -> Result<Value, ErrorKind> {
     if args.len() != 5 {
@@ -41,7 +49,7 @@ pub fn set_exp_fog(
             "setExpFog: distance must be greater than 0 and less than 1",
         ));
     }
-    write_fog(cs, slot, cx, [0.0, 1.0, a[0], a[1], a[2], a[3]], a[4])
+    write_fog(host, cx, [0.0, 1.0, a[0], a[1], a[2], a[3]], a[4])
 }
 
 fn floats(args: &[Value], err: &'static str) -> Result<Vec<f32>, ErrorKind> {
@@ -55,8 +63,7 @@ fn floats(args: &[Value], err: &'static str) -> Result<Vec<f32>, ErrorKind> {
 /// which is `trap_SetConfigstring(12, ...)` (UO's 13, `CsLayout::fog`). Both
 /// builtins reject a colour outside [0, 1] and a negative time.
 fn write_fog(
-    cs: &mut crate::configstrings::ConfigStrings,
-    slot: usize,
+    host: &mut GameHost,
     cx: &Cx,
     head: [f32; 6],
     seconds: f32,
@@ -74,7 +81,8 @@ fn write_fog(
         .map(|f| cx.format_number(Value::Float(*f)).expect("a float formats"))
         .collect();
     parts.push(format!("{:.0}", seconds * 1000.0));
-    cs.set(slot, parts.join(" "));
+    let slot = host.allocators.layout().fog;
+    host.configstrings.set(slot, parts.join(" "));
     Ok(Value::Undefined)
 }
 
@@ -83,15 +91,15 @@ fn write_fog(
 /// times 1000 plus 0.5, truncated (docs/research/cod11-sound-system.md, "Per
 /// gsc call"). A restart re-sends slot 3 because `t` moves with the level
 /// clock (map-cycle doc 4.5).
-pub fn ambient_play(
-    cs: &mut crate::configstrings::ConfigStrings,
-    slot: usize,
-    level_time_ms: i32,
-    cx: &Cx,
+fn ambient_play(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    _: Option<Target>,
     args: &[Value],
 ) -> Result<Value, ErrorKind> {
+    let slot = host.profile.spawn.ambient_slot;
     debug_assert!(
-        cs.len() > slot,
+        host.configstrings.len() > slot,
         "configstring table shorter than the ambient slot"
     );
     let fade_ms = match args {
@@ -121,9 +129,7 @@ pub fn ambient_play(
     if fade_ms < 0 {
         return Err(ErrorKind::BadType("ambientPlay: fade time must be >= 0"));
     }
-    cs.set(
-        slot,
-        format!("n\\{alias}\\t\\{}", level_time_ms.wrapping_add(fade_ms)),
-    );
+    let t = host.level_time_ms.wrapping_add(fade_ms);
+    host.configstrings.set(slot, format!("n\\{alias}\\t\\{t}"));
     Ok(Value::Undefined)
 }
