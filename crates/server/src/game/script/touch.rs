@@ -299,12 +299,12 @@ impl ScriptRuntime {
     pub fn aim_lookat(&mut self, slot: usize, now_ms: i32) {
         let Some(client) = self.client_entity(slot) else {
             if let Some(c) = self.host.clients.get_mut(slot) {
-                c.lookat = None;
+                c.life.lookat = None;
             }
             return;
         };
         if self.host.clients.get(slot).map(|c| c.pm_type).unwrap_or(0) > TOUCH_MAX_PM_TYPE {
-            self.host.clients[slot].lookat = None;
+            self.host.clients[slot].life.lookat = None;
             return;
         }
         let (eye, aim, rifle) = self.host.clients[slot].aim;
@@ -312,9 +312,15 @@ impl ScriptRuntime {
         let hit = self
             .vm
             .with_cx(|cx| crate::game::trigger::aim_trace(host, cx, slot, eye, aim, rifle, now_ms));
-        self.host.clients[slot].lookat = hit;
-        if let Some(id) = hit
-            && self.host.triggers.fire(id, now_ms, false).fired()
+        self.host.clients[slot].life.lookat = hit;
+        if let Some(id) = hit {
+            self.fire_lookat(client, id, now_ms);
+        }
+    }
+
+    /// `G_Trigger` on the lookat trigger `id` that `client`'s look met.
+    pub(crate) fn fire_lookat(&mut self, client: EntId, id: EntId, now_ms: i32) {
+        if self.host.triggers.fire(id, now_ms, false).fired()
             && !self.host.queue_trigger(id, client)
         {
             self.host

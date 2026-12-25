@@ -1591,8 +1591,19 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   inside `g_friendlyfireDist` (default 256), or 0x200000 for anyone else
   inside the held weapon's `enemyCrosshairRange` (def +0x260). VERIFIED,
   the decompile and the target's 0xa00000 while the shooter stands in its
-  view. The smoke test (`SV_FX_GetVisibility` 0.2) is open in vcod. The
-  trace's cost on a full server is in `cod4-server-frame.md` 10.
+  view. The smoke test (`SV_FX_GetVisibility` 0.2) is open in vcod.
+  `isLookingAt` compares its argument with `gclient+0x282c` (lnxded
+  0x80fd976), which the same function zeroes (0x8122039) and fills: an
+  entity of classname `trigger_lookat` (contents 0x20000000 alone, 0x811d246)
+  met by the trace is stored (0x8122183) and goes through `G_Trigger`
+  (0x8122196), and a second trace under 0x2802801 (0x81221d1) finds the body
+  behind it for the flags. With nothing stored yet the body met is
+  (0x8122299, 0x812233f): a teammate inside `g_friendlyNameDist` (0x87a24bc,
+  default 15000), anyone else inside `enemyCrosshairRange`. VERIFIED (the
+  instructions). CoD4 has no `isLookingAt`, and reads its `trigger_lookat`
+  constant nowhere: `cod4_lnxded` 0x836f164 has the store at 0x80a405e as its
+  one reference. VERIFIED. The trace's cost on a full server is in
+  `cod4-server-frame.md` 10.
 - The knockback's `pm_time` (`knockback * 2` in 50..200) and the velocity
   after it match to the bit once the two clients' packets run in send
   order. VERIFIED, the gate. The push runs along the shot's forward (9.6)

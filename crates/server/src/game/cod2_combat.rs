@@ -1540,13 +1540,9 @@ impl Cod2Level {
         }
     }
 
-    /// `Player_UpdateLookAtEntity` (Mac 0x1cd1d4), from `ClientEndFrame`:
-    /// `pm_flags` 0x300000 cleared, then a 15000-unit locational trace
-    /// along the view ([`MASK_LOOK`], the rifle priority map for a
-    /// `rifleBullet` weapon) that meets a playing body sets 0x100000 for a
-    /// teammate inside `g_friendlyfireDist` and 0x200000 for anyone else
-    /// inside the held weapon's `enemyCrosshairRange` (cod2-combat.md 9.2).
-    /// The smoke test (`SV_FX_GetVisibility` at least 0.2) is not done.
+    /// `Player_UpdateLookAtEntity` (lnxded 0x812200a, cod2-combat.md 9.2):
+    /// the crosshair's `pm_flags`, `isLookingAt`'s entity and the
+    /// `trigger_lookat`'s fire. The smoke test is not done.
     pub(crate) fn look_at_flags(&mut self, slot: usize) {
         const FRIENDLY: u32 = 0x10_0000;
         const ENEMY: u32 = 0x20_0000;
@@ -1559,8 +1555,10 @@ impl Cod2Level {
         let forward = angle_vectors(Vec3::from_array(p.ps.view_angles))[0];
         let end = eye + forward * LOOK_RANGE;
         let weapon = p.ws.weapon;
+        self.rt.host.clients[slot].life.lookat = None;
+        let lookat = (self.rt).with_host(|h, cx| crate::game::trigger::lookat_on(h, cx, eye, end));
         let near = self.bodies_near(slot, eye, end);
-        if near.is_empty() {
+        if near.is_empty() && lookat.is_none() {
             return;
         }
         let w = (self.combat.weapons.get(usize::from(weapon))).and_then(Option::as_ref);
@@ -1569,10 +1567,17 @@ impl Cod2Level {
             Some(w) if weapon != 0 && w.rifle_bullet => &RIFLE_PRIORITY,
             _ => &BULLET_PRIORITY,
         };
-        let met = match self.has_reader(slot) {
+        let met = match lookat.is_some() || self.has_reader(slot) {
             true => {
                 let origins = HashMap::new();
                 let tr = self.locational_trace(eye, end, Some(slot), MASK_LOOK, priority, &origins);
+                if let Some((f, id)) = lookat
+                    && f < tr.fraction
+                    && let Some(client) = self.rt.client_entity(slot)
+                {
+                    self.rt.host.clients[slot].life.lookat = Some(id);
+                    self.rt.fire_lookat(client, id, level_time);
+                }
                 tr.client
             }
             false => self.look_at_bounds(slot, &near, eye, forward),
@@ -1585,15 +1590,17 @@ impl Cod2Level {
         };
         let d = o.ps.origin - eye;
         let dist2 = d.dot(d);
-        let flag = if self.same_team(slot, other) {
-            let r = match self.rt.host.cvars.get("g_friendlyfireDist") {
-                "" => 256.0,
-                v => crate::game::builtins::cvar::atof(v),
-            };
-            (dist2 < r * r).then_some(FRIENDLY)
+        let within = |r: f32| dist2 < r * r;
+        let (looks, flag) = if self.same_team(slot, other) {
+            let dist = |name| crate::game::builtins::cvar::atof(self.rt.host.cvars.get(name));
+            let flag = within(dist("g_friendlyfireDist")).then_some(FRIENDLY);
+            (within(dist("g_friendlyNameDist")), flag)
         } else {
-            (dist2 < range * range).then_some(ENEMY)
+            (within(range), within(range).then_some(ENEMY))
         };
+        let other = self.rt.client_entity(other).filter(|_| looks);
+        let lookat = &mut self.rt.host.clients[slot].life.lookat;
+        *lookat = lookat.or(other);
         if let (Some(f), Some(p)) = (flag, self.players[slot].as_mut()) {
             p.ps.pm_flags |= f;
         }
