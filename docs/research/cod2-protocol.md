@@ -2773,7 +2773,9 @@ own, and a missile's CoD2's from the start (`Cod2Level::missile_entities`).
   `level.initializing` is INFERRED. Stock `_weapons.gsc` takes every nation's
   pistol and grenade from a spawning player (`takeWeapon("colt_mp")` and kin);
   registering on lookup would add them at the first spawn and resend
-  configstring 7.
+  configstring 7. 0x80ebc24 loads the weapon file and appends it
+  (0x80eb8bc), so the index is the order of first use. VERIFIED. That the
+  directory in `weapons/%s/%s` (0x810f518) is `mp` is INFERRED.
 - `G_RegisterWeapon` (0x8107216): the item's flag, the hint strings at
   def+0x56c and +0x570 through `G_GetHintStringIndex`, `G_ModelIndex` of the
   world model at def+0x1b4 (`xmodel/defaultweapon` swapped in for one that

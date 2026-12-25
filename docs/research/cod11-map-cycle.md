@@ -1987,7 +1987,10 @@ keeps its retail fact and its pin; the sixth bullet is still open.
   adds the winner's name and colour code. `builtins::message::construct`
   packs the substitution arguments as `Scr_ConstructMessageString`
   (`game.mp.i386.so` `0x594d0`) does, a player entity through the `%s^7` at
-  `0x767d9`.
+  `0x767d9`. VERIFIED (the instructions): it opens with its "after a key"
+  flag set (`0x594dc`), so a message that opens with a number gets a leading
+  `\x15`; a part with letters joins as another message, any other part as an
+  argument of the key before it (`0x5985c`).
 - Closed. VERIFIED, the `dm` run: the life after the restart carried
   `eFlags` 24, the intermission's word, where retail's carries 16 against
   the intermission's 24. VERIFIED, from the three committed captures read

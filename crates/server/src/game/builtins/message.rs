@@ -18,23 +18,15 @@ const ARG_SEP: char = '\u{15}';
 /// localizes on its own (0x5967d, 0x59924).
 const PART_SEP: char = '\u{14}';
 
-/// Packs `args` the way retail's `Scr_ConstructMessageString` does.
-///
-/// A localized key joins with [`PART_SEP`]; anything else joins with
-/// [`ARG_SEP`] when it follows a key, and a trailing [`ARG_SEP`] closes a
-/// message whose last part was a key, which is why a lone `&"KEY"` goes out
-/// as `KEY\x15`. A player entity renders as its `.name` with a `^7` colour
-/// reset (0x767d9), which is what puts the winner's name in the map-end
-/// banner.
+/// `Scr_ConstructMessageString`: a localized key joins with [`PART_SEP`], anything else after a key
+/// with [`ARG_SEP`], and a key at the end takes a trailing [`ARG_SEP`]. A player renders as his
+/// name with a `^7` colour reset (0x767d9).
 pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
     let mut out = String::new();
-    // Retail opens with the flag set (0x594dc), which is what gives a leading
-    // `\x15` to a message that opens with a number; the empty-buffer check is
-    // what keeps a leading `\x14` off one that opens with a key.
+    // Retail opens with the flag set, so a message that opens with a number gets a leading `\x15`.
     let mut after_key = true;
-    // CoD2's packer (0x8110720) has neither the trailing `\x15` nor the
-    // letters arm: any non-localized part is an argument
-    // (cod2-protocol.md 15.5).
+    // CoD2's packer (0x8110720) takes any non-localized part as an argument and adds no trailing
+    // `\x15` (cod2-protocol.md 15.5).
     let plain = host.profile.print.plain_packer;
     for &a in args {
         match a {
@@ -58,9 +50,8 @@ pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
                         None => continue,
                     },
                 };
-                // A part with letters is another message the client localizes
-                // and joins as one; anything else is a substitution argument
-                // for the key before it (0x5985c).
+                // A part with letters is another message the client localizes; anything else is an
+                // argument for the key before it.
                 if !plain
                     && text.chars().any(|c| c.is_ascii_alphabetic())
                     && !matches!(other, Value::Entity(_))
@@ -95,11 +86,7 @@ mod tests {
         host
     }
 
-    /// The three shapes the two retail captures carry:
-    /// `DM_KILL_OTHER_PLAYERS\x15` for a bare key,
-    /// `MPSCRIPT_WINS\x15vcod^7` for a key and a player, and
-    /// `MPSCRIPT_TIME_LIMIT_REACHED\x15` for the `f` line at the time limit
-    /// (`tests/fixtures/netchan/mp_carentan-dm-mapchange.txt`).
+    /// From `tests/fixtures/netchan/mp_carentan-dm-mapchange.txt`.
     #[test]
     fn a_localized_message_packs_the_way_retail_packs_it() {
         let mut vm = vcod_gsc::Vm::new();
@@ -119,9 +106,7 @@ mod tests {
         );
     }
 
-    /// A number after a key is a substitution argument (`\x15`), another key
-    /// is a second message part (`\x14`): retail's own format strings spell
-    /// both (`GAME_PICKUP_HEALTH\x15%i` and `GAME_PICKUP_AMMO\x14%s`).
+    /// Retail's own strings: `GAME_PICKUP_HEALTH\x15%i`, `GAME_PICKUP_AMMO\x14%s`.
     #[test]
     fn a_number_argument_and_a_second_key_take_different_separators() {
         let mut vm = vcod_gsc::Vm::new();

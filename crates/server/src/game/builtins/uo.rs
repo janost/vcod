@@ -82,11 +82,9 @@ pub fn get_full_clip_ammo(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &
     Ok(Value::Int(size))
 }
 
-/// `spawnTriggerMount(mins, maxs, crouch)` (0x67974): a `trigger_mount`
-/// over the absolute box the two corners span, each axis sorted, at origin 0,
-/// linked by `SP_trigger_mount_no_brush` (0x77754) with contents 0x4000, or
-/// 0x400000 and spawnflag 1 when `crouch` is true. An LMG deploys on it
-/// (docs/research/coduo-movement.md 11).
+/// `spawnTriggerMount(mins, maxs, crouch)` (0x67974, `SP_trigger_mount_no_brush` 0x77754;
+/// coduo-movement.md 11): a `trigger_mount` over the absolute box, contents 0x4000, or 0x400000 and
+/// spawnflag 1 for `crouch`.
 pub fn spawn_trigger_mount(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let (Some(Value::Vector(a)), Some(Value::Vector(b)), Some(crouch)) =
         (args.first(), args.get(1), args.get(2))
@@ -116,10 +114,8 @@ pub fn spawn_trigger_mount(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: 
     Ok(Value::Entity(id))
 }
 
-/// `isValidPlayer(ent)` (0x67176): 1 for an entity in use with a client
-/// whose connection state reads 2, anything else 0. vcod's client entity
-/// lives from `ClientConnect`, so a client still loading reads 1 here
-/// (INFERRED: the state at `client+0x4520` is `CON_CONNECTED`).
+/// `isValidPlayer(ent)` (0x67176): retail wants connection state 2. vcod's client entity lives from
+/// `ClientConnect`, so a client still loading reads 1 here.
 pub fn is_valid_player(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let valid = match args.first() {
         Some(Value::Entity(id)) => host.ents.get(*id).is_some_and(|e| e.client.is_some()),
@@ -218,11 +214,8 @@ pub fn attack_button_pressed(
     Ok(Value::Int(i32::from(held)))
 }
 
-/// `self isInVehicle()` (`PlayerCmd_isInVehicle` 0x46ca0): 1 in a seat.
-/// Retail reads the entity's copy of `eFlags`, which an entry sets only at
-/// the frame's end; the stock scripts wait 0.1 s before asking. A rider
-/// put out where he sat reads 1 until his end frame, one a dismount moved
-/// 0 at once (coduo-vehicles.md 11.2).
+/// `self isInVehicle()` (`PlayerCmd_isInVehicle` 0x46ca0; coduo-vehicles.md 11.2). A rider put out
+/// where he sat reads 1 until his end frame, one a dismount moved reads 0 at once.
 pub fn is_in_vehicle(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let seated =
@@ -230,11 +223,9 @@ pub fn is_in_vehicle(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Val
     Ok(Value::Int(i32::from(seated)))
 }
 
-/// `self viewKick(force, origin)` (0x6db55): what a hit leaves for
-/// `P_DamageFeedback`, without the hit. The client's damage this frame is
-/// `(force * maxHealth + 50) / 100` and its direction the player's origin
-/// less `origin`, so the end frame turns it into `damageCount` `force`, the
-/// view kick and the pain event, as a bullet's would (`_shellshock_gmi`).
+/// `self viewKick(force, origin)` (0x6db55): what a hit leaves for `P_DamageFeedback`, without the
+/// hit. The damage is `(force * maxHealth + 50) / 100`, so the end frame's `damageCount` is
+/// `force`.
 pub fn view_kick(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?.index();
     let (Some(force), Some(Value::Vector(from))) = (args.first(), args.get(1)) else {
@@ -255,11 +246,8 @@ pub fn view_kick(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) 
     Ok(Value::Undefined)
 }
 
-/// `setTakeDamage(bool)` (0x691d2): `ent->takedamage` (+0x17d). A script
-/// entity with it set takes `G_Damage` from blasts and `doDamage`
-/// (`GameHost::damage_nonclient`); a vehicle's is its record's
-/// (`Vehicle::takedamage`); a client's lives on the sim and is not moved
-/// here.
+/// `setTakeDamage(bool)` (0x691d2): `ent->takedamage` (+0x17d). A vehicle's is on its record, a
+/// client's on the sim and not moved here.
 pub fn set_take_damage(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let [v] = args else {
@@ -277,12 +265,8 @@ pub fn set_take_damage(host: &mut GameHost, _cx: &mut Cx, recv: Recv, args: &[Va
     Ok(Value::Undefined)
 }
 
-/// `self doDamage(damage, source[, attacker[, inflictor[, mod]]])`
-/// (0x68e67): `G_Damage` from `source`, the direction from it to the
-/// entity, `attacker` the world when absent, `inflictor` the attacker, `mod`
-/// `MOD_UNKNOWN`. A vehicle or a player goes through
-/// `vehicle::g_damage`; any other entity takes damage only where
-/// `setTakeDamage` opened it or it is a turret.
+/// `self doDamage(damage, source[, attacker[, inflictor[, mod]]])` (0x68e67): `G_Damage` from
+/// `source`. No attacker is the world, no inflictor the attacker, no `mod` `MOD_UNKNOWN`.
 pub fn do_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     if args.len() < 2 {
         return Err(ErrorKind::Custom(
@@ -368,10 +352,8 @@ fn entity_damage(
     Ok(Value::Undefined)
 }
 
-/// `setBounds(mins, maxs)` (0x69716): `r.mins` (+0x108) and `r.maxs`
-/// (+0x114), then the link (0x6976c), so the walks test the new world box;
-/// a `script_model` stays filed under its model's bounds. An entity with no
-/// link shape keeps none.
+/// `setBounds(mins, maxs)` (0x69716), then the link. A `script_model` stays filed under its model's
+/// bounds; an entity with no link shape keeps none.
 pub fn set_bounds(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let (Some(Value::Vector(mins)), Some(Value::Vector(maxs))) = (args.first(), args.get(1)) else {
@@ -385,10 +367,8 @@ pub fn set_bounds(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
     Ok(Value::Undefined)
 }
 
-/// `setContents(int)` (0x696b9; 1.1d 0x5dcec, its link 0x5dd4a): `r.contents`
-/// set and the entity relinked, returning the old contents. vcod relinks
-/// through the link shape, which an entity with none (a model never linked)
-/// lacks; the new contents then stay unread, and the old read 0.
+/// `setContents(int)` (0x696b9; 1.1d 0x5dcec), then the link; returns the old contents. On an
+/// entity with no link shape, a model never linked, the new ones stay unread and the old read 0.
 pub fn set_contents(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(Value::Int(contents)) = args.first() else {
@@ -437,10 +417,7 @@ pub fn rewind_fx(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value])
     Ok(Value::Undefined)
 }
 
-/// `self getStance()` (0x68590): `"prone"` under `PMF_PRONE`, else
-/// `"crouch"` under `PMF_DUCKED`, else `"stand"`, off the playerstate's
-/// `pm_flags` (vcod's mirrored stance); a non-player is the error
-/// `GetStance is only defined for players.`
+/// `self getStance()` (0x68590), off the mirrored stance; a non-player is an error.
 pub fn get_stance(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     use vcod_common::pmove::Stance;
     let slot = client_receiver(host, recv)
@@ -459,9 +436,7 @@ mod tests {
     use super::*;
     use crate::game::testing::fixture;
 
-    /// `setBounds` and `setContents` each link (0x6976c, 0x6970b): the
-    /// tree's world box takes the new bounds at once, and contents 0 takes
-    /// the entity out.
+    /// Retail links in both (0x6976c, 0x6970b).
     #[test]
     fn set_bounds_and_set_contents_relink() {
         let (mut vm, mut host) = fixture();
@@ -492,8 +467,7 @@ mod tests {
         });
     }
 
-    /// A script model `setTakeDamage` opened takes `doDamage` as UO's `eType`
-    /// 8 arm does: the six-argument notify, its `health` untouched.
+    /// UO's `eType` 8 arm.
     #[test]
     fn dodamage_notifies_a_script_model_with_six_arguments() {
         let (mut vm, mut host) = fixture();
@@ -542,9 +516,7 @@ mod tests {
         });
     }
 
-    /// `setTakeDamage` on a vehicle writes its record's `takedamage`: off,
-    /// `G_Damage` and the blast walk pass it by; on, the blast lists it
-    /// once, as a vehicle (coduo-vehicles.md 13).
+    /// coduo-vehicles.md 13.
     #[test]
     fn set_take_damage_gates_a_vehicle() {
         use crate::game::vehicle::{Vehicle, info::VehicleInfo, vehicle_damage};
@@ -590,8 +562,6 @@ mod tests {
         });
     }
 
-    /// The weapon slot builtins take the slot names but `none` (slot 0);
-    /// an empty slot's weapon reads 0 rounds.
     #[test]
     fn a_weapon_slot_builtin_refuses_none_and_unknown_names() {
         let (mut vm, mut host) = fixture();
@@ -617,10 +587,7 @@ mod tests {
         });
     }
 
-    /// `doDamage` with no attacker names the world as both attacker and
-    /// inflictor; with an attacker alone the attacker is the inflictor too
-    /// (coduo-diff.md 22). Read off the `damage` notify's second and sixth
-    /// arguments.
+    /// coduo-diff.md 22; read off the `damage` notify's second and sixth arguments.
     #[test]
     fn dodamage_defaults_its_attacker_and_inflictor() {
         let src = "hit(e, by) {\n\

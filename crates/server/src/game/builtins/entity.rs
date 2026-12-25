@@ -13,13 +13,8 @@ use glam::Vec3;
 use std::rc::Rc;
 use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Target, Value};
 
-/// `delete()`'s deferred-free window: the `delete` entity method (0x5da14,
-/// unnamed in either of `game.mp.i386.so`'s symbol tables) sets `think =
-/// G_FreeEntity` with `nextthink = level.time + 100` rather than freeing on
-/// the spot (docs/research/cod11-gsc-object-model.md section 14, from
-/// disassembly). `probe_delete`'s capture is consistent with a defer
-/// somewhere in (0, 150] ms; `probe_entnum`'s pins 100
-/// (docs/research/cod11-combat.md 14.7.2).
+/// The `delete` method (0x5da14) sets `think = G_FreeEntity` at `level.time + 100` rather than
+/// freeing on the spot (object model doc 14; combat doc 14.7.2).
 const DELETE_DEFER_MS: i32 = 100;
 
 use super::{Builtin, Recv, Ret};
@@ -51,10 +46,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("useby", use_by),
 ];
 
-/// `getEntArray`'s equality. String atoms are interned exactly
-/// (`Cx::intern_exact`), so two spellings of one text are two different
-/// atoms; comparing resolved text rather than the atom itself is what makes
-/// two equal-looking strings match.
+/// `getEntArray`'s equality by text: atoms intern exactly, so one text in two spellings is two
+/// atoms.
 fn values_match(cx: &Cx, a: Value, b: Value) -> bool {
     match (a, b) {
         (Value::String(x), Value::String(y)) => cx.resolve(x) == cx.resolve(y),
@@ -62,10 +55,7 @@ fn values_match(cx: &Cx, a: Value, b: Value) -> bool {
     }
 }
 
-/// The receiver a call like `ent hide()` carries; anything else is a type
-/// error, the same shape a field access on a non-entity would raise. Shared
-/// with the other families whose builtins are entity methods, so there is
-/// one definition of what a valid receiver is.
+/// The receiver of an entity method; anything else is a type error.
 pub(crate) fn entity_receiver(recv: Recv) -> Result<EntId, ErrorKind> {
     match recv {
         Some(Target::Entity(id)) => Ok(id),
@@ -73,11 +63,8 @@ pub(crate) fn entity_receiver(recv: Recv) -> Result<EntId, ErrorKind> {
     }
 }
 
-/// `trigger setHintString(message [, args...])` (0x5dd58): the string the
-/// cursor hint shows over a `trigger_use`, packed by `Scr_ConstructMessageString`
-/// and stored as a hint-string configstring slot. A plain `""` clears it
-/// (retail's 0xff). Only a `trigger_use` takes one
-/// (docs/research/cod11-gametypes-re-bel.md 4).
+/// `trigger setHintString(message [, args...])` (0x5dd58), a `trigger_use` only
+/// (cod11-gametypes-re-bel.md 4). A plain `""` clears it, retail's 0xff.
 fn set_hint_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     if host.triggers.get(id).map(|t| t.kind) != Some(crate::game::trigger::TriggerKind::Use) {
@@ -105,16 +92,8 @@ fn set_hint_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
     Ok(Value::Undefined)
 }
 
-/// `ent useBy(user)` (1.1d 0x5d774, 1.5b 0x5d413, UO 0x68698): notifies
-/// `"trigger"` on `ent` with `user` on the spot, then calls `ent->use`: a
-/// `trigger_hurt`'s `hurt_use` toggles the touch and under a `life` key
-/// arms `hurt_think`'s free, a `trigger_multiple`'s or `trigger_once`'s
-/// `Use_Multi` arms its wait or spends it, a `trigger_damage`'s
-/// `Use_trigger_damage` activates it, a `func_static`'s `Use_Static`
-/// toggles its link, a gun's `turret_use` mounts a player user, a sine
-/// mover's `Use_BinaryMover` runs it to the world origin and back, and a
-/// map `misc_spawner`'s `misc_spawner_use` drops its item 100 ms on
-/// (cod11-combat.md 5.9.3).
+/// `ent useBy(user)` (1.1d 0x5d774, 1.5b 0x5d413, UO 0x68698; combat doc 5.9.3): notifies
+/// `"trigger"` on the spot, then calls the class's `ent->use`.
 fn use_by(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(&Value::Entity(user)) = args.first() else {
@@ -144,19 +123,9 @@ fn use_by(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     Ok(Value::Undefined)
 }
 
-/// `getEntArray(value, key)`. `Scr_GetEntArray` (0x61980) walks slots
-/// 0..level.num_entities, skips a slot whose `inuse` is clear, and appends
-/// matches, so the result is ascending entity number
-/// (docs/research/cod11-gsc-object-model.md section 10). The key names a
-/// field and is resolved exactly as `.name` is: engine table, then client
-/// table, then the entity's script struct. The corpus passes six distinct
-/// keys and two of them are radiant keys, so a special case for the engine
-/// table would be wrong.
-///
-/// `getEntArray()` with no arguments is the second form: every entity in
-/// use, no filter. `Scr_GetEntArray` branches on the parameter count at
-/// 0x61989 and runs the same slot walk with the field compare dropped;
-/// `_gameobjects::main` is the caller in the stock corpus.
+/// `getEntArray(value, key)` (`Scr_GetEntArray` 0x61980; object model doc 10), in ascending entity
+/// number. The key resolves as `.name` does, radiant keys included. Without arguments it is every
+/// entity in use.
 pub fn get_ent_array(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     if args.is_empty() {
         let ids: Vec<EntId> = host.ents.iter_inuse().map(|(id, _)| id).collect();
@@ -215,10 +184,7 @@ pub fn get_ent_array(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Valu
     Ok(Value::Array(arr))
 }
 
-/// The single-result form of `getEntArray`: `undefined` on a miss, which is
-/// what every `isDefined(getEnt(...))` in the corpus tests. `Scr_GetEnt` is
-/// its own function on retail and takes no unfiltered form, so the argument
-/// check is here rather than shared with `get_ent_array`.
+/// The single-result form of `getEntArray`: `undefined` on a miss, and no unfiltered form.
 pub fn get_ent(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     if args.len() != 2 {
         return Err(ErrorKind::BadType("getEnt takes a value and a key"));
@@ -233,13 +199,8 @@ pub fn get_ent(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
     }
 }
 
-/// Two retail builtins share the name `spawn`, in two different tables:
-/// `spawn(classname, origin)` is free function 8 (0x5d268) and
-/// `self spawn(origin, angles)` is player method 40 (0x455cc). Retail picks
-/// by call form; one name reaches dispatch here, so the receiver is what
-/// tells them apart. `Op::CallBuiltin` only supplies a receiver for an actual
-/// method call, so a free `spawn(...)` inside a client's own thread still
-/// lands on the free form. Object model doc, section 20.
+/// Two builtins share the name: `spawn(classname, origin)` (0x5d268) and `self spawn(origin,
+/// angles)` (0x455cc). The receiver tells them apart (object model doc 20).
 pub fn spawn(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     match recv {
         Some(Target::Entity(id)) => client_spawn(host, cx, id, args),
@@ -247,16 +208,9 @@ pub fn spawn(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Re
     }
 }
 
-/// `self spawn(origin, angles)` on a client: the wrapper at 0x455cc, which
-/// rejects a receiver with no `ent->client` and then calls `ClientSpawn`
-/// (0x4268c). Moves the client to the spawn point and restarts its movement
-/// in whatever mode the script's `sessionstate` put it in. Object model doc,
-/// section 20.
-///
-/// Clearing the weapon set here is inferred from the stock scripts' ordering,
-/// not read out of `ClientSpawn`; the doc section says why it has to happen.
-/// The sim itself lives in `Server`, out of a builtin's reach, so the move
-/// leaves as a queued `SpawnRequest`.
+/// `self spawn(origin, angles)` (0x455cc over `ClientSpawn` 0x4268c; object model doc 20). The sim
+/// lives out of a builtin's reach, so its move leaves as a `SpawnRequest`. That the weapon set
+/// clears here is inferred from the stock scripts' order.
 fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> Ret {
     let slot = ClientSlot::of_entity(&host.ents, id)
         .ok_or(ErrorKind::BadType("that entity is not a player"))?
@@ -290,10 +244,8 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     let classname = cx.intern_folded("classname");
     let player = Value::String(cx.intern_exact("player"));
     host.set_field(cx, id, classname, player)?;
-    // `ClientSpawn`'s own `ClientThink_real` runs before the builtin returns,
-    // so the spawning thread reads the origin the think left. The sim moves
-    // in the frame's spawn pass (`Server`); this is the same think on a
-    // fresh sim, for script and the link.
+    // `ClientSpawn` runs a think before the builtin returns, so the thread reads the origin it
+    // left. The sim moves in the frame's spawn pass; this is the same think on a fresh sim.
     let (moved, view_yaw, sim, touched) = spawn_think(host, slot, mode, origin, angles[1]);
     // The think's `ClientThink_real` ends in `ClientImpacts`, inside the
     // builtin.
@@ -304,10 +256,8 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     host.clients[slot].prone_cone = vcod_common::pmove::ProneCone::of(&sim.ps);
     let origin_field = cx.intern_folded("origin");
     host.set_field(cx, id, origin_field, Value::Vector(moved))?;
-    // `SetClientViewAngle` writes the spot's angles (0x4209f); a playing
-    // client's think then leaves (0, view yaw, 0) (0x405e2..0x40606), the
-    // yaw `SHORT2ANGLE` of its cmd, 0 on 1.1's null one
-    // (cod11-gametypes-re-bel.md 8.5).
+    // `SetClientViewAngle` writes the spot's angles (0x4209f); a playing client's think leaves (0,
+    // view yaw, 0) (0x405e2..0x40606; cod11-gametypes-re-bel.md 8.5).
     let read = match mode {
         SpawnMode::Player => [0.0, view_yaw, 0.0],
         _ => angles,
@@ -319,48 +269,38 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     if let Some(c4) = host.as_cod4_mut() {
         c4.clients[slot].spawned();
     }
-    // `ClientSpawn` leaves `pm_type` 0 in the call, so the next spawn's
-    // `positionWouldTelefrag` in the same frame sees this body; the copy here
-    // was the last move's, a dead body's (object model doc, section 20).
+    // `ClientSpawn` leaves `pm_type` 0, so the next spawn's `positionWouldTelefrag` in this frame
+    // sees the body.
     if mode == SpawnMode::Player {
         host.clients[slot].pm_type = 0;
     }
-    // The `gclient_t` memset (0x42804) takes the client's objective copy
-    // with it; the next frame's filter refills only the live records
-    // (docs/research/cod11-gametypes-re-bel.md, 8.4).
+    // The `gclient_t` memset (0x42804) takes the client's objective copy too
+    // (cod11-gametypes-re-bel.md 8.4).
     host.reset_client_objectives(slot);
     // CoD2's `ClientSpawn` stores 0x1000 in `ent->flags` (0x80f9202), in the
     // call: a `setStableMissile` after the spawn holds.
     if let Some(c2) = host.as_cod2_mut() {
         c2.clients[slot].flags = crate::game::cod2_cmds::FL_SPAWN;
     }
-    // `ClientSpawn`'s memset empties the ammo here, in the call, and the
-    // script's gives that follow land on it. It goes in the weapon op queue
-    // so it stays ordered with them: a pass that drains the queue before the
-    // frame's spawn pass (a vehicle round's callbacks) has already applied
-    // the loadout, which the spawn pass then keeps (cod11-gsc-object-model.md
-    // 20, "The spawn's memset and the weapon op queue").
+    // The memset empties the ammo: queued, so it stays ordered with the gives that follow (object
+    // model doc, "The spawn's memset and the weapon op queue").
     host.weapon_op(slot, crate::game::host::WeaponOp::TakeAll);
     host.clients[slot].life = Default::default();
-    // The memset takes what the scripts queued for the old playerstate too,
-    // which a level applies after its spawns: CoD2's every op, and 1.5's and
+    // The memset takes what the scripts queued for the old playerstate: CoD2's every op, 1.5's and
     // UO's `disableWeapon`.
     let cod2 = host.as_cod2().is_some();
     (host.client_sim_ops).retain(|(s, op)| {
         *s != slot || !(cod2 || matches!(op, crate::game::host::SimOp::WeaponDisabled(_)))
     });
-    // `ClientSpawn` never writes `ent->health` (combat doc 5.6): a spawn in
-    // any mode keeps what the entity held, a spectator spawned after a death
-    // its negative health, until the gametype writes it. `player_die` is
-    // the `die` pointer again (0x42753).
+    // `ClientSpawn` never writes `ent->health` (combat doc 5.6): the entity keeps what it held
+    // until the gametype writes it. `player_die` is the `die` pointer again (0x42753).
     let v = &mut host.clients[slot].vitals;
     v.dead = false;
     // `ClientSpawn` clears `takedamage` (0x4273c) and its own
     // `ClientEndFrame` call sets it again for a playing client.
     v.takedamage = mode == SpawnMode::Player;
-    // `ClientSpawn` unlinks (0x42708) and its own `ClientThink_real` links
-    // at the spawn point: a body in play, nothing for a spectator or an
-    // intermission camera.
+    // `ClientSpawn` unlinks (0x42708) and its think links: a body in play, nothing for a spectator
+    // or an intermission camera.
     host.area.unlink(slot as u32);
     let contents = if mode == SpawnMode::Player {
         vcod_common::movetrace::CONTENTS_BODY as i32
@@ -384,13 +324,9 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     Ok(Value::Undefined)
 }
 
-/// A spawn pin's origin is a capture's `%g` print of a placed spawnpoint,
-/// six digits of a float whose last bits steer the spawn think (a fall from
-/// rest ties `PmoveSingle`'s velocity clamp, cod15-movement.md 4): the
-/// entity it names lends its own origin. It lends its angles too where the
-/// pin's yaw is theirs rounded, as the stock scripts pass
-/// `spawnPoint.angles`: a CoD4 spot's yaw of 270 that the capture's view
-/// reads as -90 sends the body's first frames otherwise (cod4-gsc.md 9.1.1).
+/// A spawn pin's origin is a capture's `%g` print; its lost last bits steer the spawn think
+/// (cod15-movement.md 4), so the spawnpoint it names lends its own origin. Its angles too where the
+/// yaws agree rounded (cod4-gsc.md 9.1.1).
 fn pinned_spot(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -424,12 +360,9 @@ fn pinned_spot(
     }
 }
 
-/// Where `ClientSpawn`'s think on the client's last cmd leaves a spawn at
-/// `origin` (1.5b 0x3cf35, UO 0x45409; 1.1d's null cmd), and the view yaw
-/// its cmd gives, degrees, and the sim it leaves (1.5's and UO's held
-/// prone lies down), and what its move touched: the arms of
-/// `Server`'s spawn pass on a fresh sim, among the other live players.
-/// The spot itself with no world.
+/// Where `ClientSpawn`'s think on the client's last cmd leaves a spawn at `origin` (1.5b 0x3cf35,
+/// UO 0x45409; 1.1d's null cmd), the view yaw in degrees, the sim and what the move touched. The
+/// spot itself with no world.
 fn spawn_think(
     host: &GameHost,
     slot: usize,
@@ -465,9 +398,8 @@ fn spawn_think(
 /// classname makes an item (`dm.gsc`'s `dropHealth` spawns `item_health`).
 fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
     let num = super::args::as_float;
-    // CoD4's `spawn("trigger_radius", origin, flags, radius, height)`: the
-    // stock claymore and C4 detection triggers (`_weapons.gsc`,
-    // cod4-hud.md 16.2).
+    // CoD4's `spawn("trigger_radius", origin, flags, radius, height)`, the claymore and C4
+    // detection triggers (cod4-hud.md 16.2).
     let mut round = None;
     let (cls, at, flags) = match args {
         [Value::String(cls), Value::Vector(at)] => (*cls, *at, 0),
@@ -500,9 +432,8 @@ fn spawn_entity(host: &mut GameHost, cx: &mut Cx, args: &[Value]) -> Ret {
         let sf = cx.intern_folded("spawnflags");
         host.set_field(cx, id, sf, Value::Int(flags))?;
     }
-    // `G_SpawnItem` for a `bg_itemlist` classname: registered and an item
-    // now, falling from this frame's item pass, so the angles the script
-    // writes after `spawn` returns are what the landing aligns.
+    // `G_SpawnItem` for a `bg_itemlist` classname: it falls from this frame's item pass, so the
+    // landing aligns the angles the script writes after `spawn` returns.
     let name = cx.resolve(cls).to_string();
     if let Some(index) = crate::items::classname_index(host.defs, &name) {
         let item = crate::items::item_name(host.defs, index)
@@ -541,18 +472,9 @@ pub fn spawn_struct(_host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Val
     Ok(Value::Struct(cx.new_struct()))
 }
 
-/// `delete()` defers the free rather than performing it now: it arms the
-/// entity's think for `DELETE_DEFER_MS` out, so a later `getEntArray` still
-/// sees it until that think comes due (`ScriptRuntime::run_frame`'s think
-/// pass). `_load.gsc`'s exploder threads end with one. The clip goes now:
-/// a `script_brushmodel`'s brushes are in the world only through its link
-/// (`SP_script_brushmodel`, game.mp 0x60fb8), and retail's `G_FreeEntity`
-/// unlinks, which is how `_gameobjects::main` takes carentan's bombzone
-/// clips out of every gametype but sd (docs/research/cod11-mantle.md, "A
-/// submodel's brushes are its entity's"). It notifies `"death"` with the
-/// entity first (cod11-gsc-object-model.md 14), which ends a stock
-/// `point endon("death")` on a deleted `bas` spawn point. CoD4's number
-/// joins the free list in the call (`HostProfile::delete_queues_number`).
+/// `delete()` notifies `"death"`, unlinks the clip and arms the free for `DELETE_DEFER_MS` out, so
+/// a `getEntArray` until then still sees the entity (object model doc 14). CoD4's number joins the
+/// free list in the call.
 pub fn delete(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let client = host.ents.get(id).is_some_and(|e| e.client.is_some());
@@ -604,9 +526,8 @@ fn link_submodel(host: &mut GameHost, id: EntId, linked: bool) {
         return;
     };
     let n = n as usize;
-    // Model 0 is the world clip itself, not a submodel; unlinking it would
-    // take every world brush out of every trace, and a stock `notsolid()` on
-    // a `"*0"` entity would do exactly that.
+    // Model 0 is the world clip itself: a stock `notsolid()` on a `"*0"` entity would take every
+    // world brush out of every trace.
     if n == 0 {
         return;
     }
@@ -618,11 +539,8 @@ fn link_submodel(host: &mut GameHost, id: EntId, linked: bool) {
     }
 }
 
-/// The flag is what the wire build reads; the link is what the clip reads,
-/// since a submodel's brushes are in the world only through its entity
-/// (docs/research/cod11-mantle.md, "A submodel's brushes are its entity's").
-/// `_load.gsc` `notsolid()`s every `exploder` brush model at map load, which
-/// is the only place three stock maps lose that collision.
+/// The wire reads the flag, the clip reads the link: a submodel's brushes are in the world only
+/// through its entity (cod11-mantle.md, "A submodel's brushes are its entity's").
 fn set_solid(host: &mut GameHost, recv: Recv, solid: bool) -> Ret {
     let id = entity_receiver(recv)?;
     let e = host
@@ -674,13 +592,9 @@ pub fn not_solid(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value])
     set_solid(host, recv, false)
 }
 
-/// `setModel(name)` allocates a model configstring slot and stores the name,
-/// so `.model` reads back what was set, then drops the links of children on
-/// a tag the new model lacks (`G_DObjUpdate`, `link::model_changed`), and
-/// links the entity (0x5db16): a `script_model` is filed under its new
-/// model's bounds from here (combat doc 14.7). 1.7's (0x80c3c6c) links
-/// nothing: the entity keeps its place until its next link
-/// (cod4-collision.md 3.4.1.5.1).
+/// `setModel(name)`: drops the links of children on a tag the new model lacks (`G_DObjUpdate`),
+/// then links the entity under the new model's bounds (0x5db16; combat doc 14.7). 1.7's (0x80c3c6c)
+/// links nothing.
 pub fn set_model(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let Some(Value::String(name)) = args.first() else {
@@ -738,18 +652,9 @@ pub fn get_entity_number(_host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: 
     Ok(Value::Int(id.0 as i32))
 }
 
-/// `self placeSpawnpoint()` (entity method 37, `game.mp.i386.so` 0x5bedc):
-/// drops a spawnpoint onto the floor at map load. All three of retail's
-/// traces are `trap_TraceCapsule` with `playerMins`/`playerMaxs` and mask
-/// 0x2810011 (docs/research/cod11-gsc-object-model.md, section 16): up 128
-/// from the origin, down 262144 from there, and a zero-length test at the
-/// endpoint, which feeds the "in solid" warning and whose own endpoint is
-/// where the spawnpoint goes (16.3: on 1.1d that end is the drop's moved
-/// by `cm_endpos`'s rounding, up to a float step). A point drop put
-/// mp_harbor's entity 241 below the world (`tests/placespawn_ab.rs`).
-///
-/// The one thing not carried is the `gentity_t+0x7c` word retail keeps off
-/// the second trace: ours carries no entity identity.
+/// `self placeSpawnpoint()` (0x5bedc; object model doc 16): a player capsule down onto the floor,
+/// resting where the third trace ends (16.3). Retail passes an entity off the second trace; ours
+/// has no identity to pass.
 pub fn place_spawnpoint(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let origin_field = cx.intern_folded("origin");
@@ -812,12 +717,8 @@ const DROP_DISTANCE: f32 = 262144.0;
 /// `ent->client` read; a handle to a client who left is the VM's dead
 /// entity type there and reads 0.
 pub fn is_player(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    // A non-entity answers false rather than refusing: retail's `isPlayer`
-    // (0x5efd4) opens with `Scr_GetType(0)` and jumps straight to
-    // `Scr_AddInt(0)` for anything but type 7, so `isPlayer(undefined)` is 0.
-    // VERIFIED, the type compare and both `Scr_AddInt` arms. It matters
-    // because a death with no attacker hands the callbacks `undefined`
-    // (`Scr_PlayerKilled` 0x5cb30) and `dm.gsc:492` calls this on it unguarded.
+    // `isPlayer` (0x5efd4) answers 0 for anything but an entity: a death with no attacker hands the
+    // callbacks `undefined` (0x5cb30), and `dm.gsc` asks about it with no guard.
     let Some(Value::Entity(id)) = args.first() else {
         return Ok(Value::Int(0));
     };
@@ -825,10 +726,8 @@ pub fn is_player(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value])
     Ok(Value::Int(i32::from(live)))
 }
 
-/// `isAlive(ent)` (`.so` 0x5cf8c): 0 for an argument that is not an entity,
-/// otherwise `health > 0` (docs/research/cod11-gsc-object-model.md, 23.5). A
-/// client's health lives on the host's vitals array, not the generic field
-/// table; any other entity reads its `health` field as an int.
+/// `isAlive(ent)` (0x5cf8c; object model doc 23.5): 0 for a non-entity, else `health > 0`. A
+/// client's health is on the host's vitals, not in the field table.
 pub fn is_alive(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let Some(Value::Entity(id)) = args.first() else {
         return Ok(Value::Int(0));
@@ -870,16 +769,9 @@ pub fn is_touching(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
     ))
 }
 
-/// `self linkTo(parent [, tag [, originOffset, anglesOffset]])` (0x59cc4).
-///
-/// On a client the offset is the gap it already stands at, in the parent's
-/// frame, which is what retail's fixed-link arm re-applies off the parent
-/// every frame; the sim owns the playerstate, so this only queues the edge
-/// (docs/research/cod11-gsc-object-model.md, 23.2). A client takes no tag.
-///
-/// Anything else goes through `crate::game::link`, gated on the receiver's
-/// link bit (`link::has_link_bit`, 23.2). A turret's record reads the gun's
-/// own pose, so the barrel and its gunner follow the link.
+/// `self linkTo(parent [, tag [, originOffset, anglesOffset]])` (0x59cc4; object model doc 23.2). A
+/// client's offset is the gap it stands at, and it takes no tag; the sim owns the playerstate, so
+/// the edge is queued. The rest goes through `crate::game::link`.
 pub fn link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let child = entity_receiver(recv)?;
     let Some(&Value::Entity(parent)) = args.first() else {
@@ -957,10 +849,8 @@ pub fn enable_link_to(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Val
         .map_err(ErrorKind::Custom)
 }
 
-/// `trigger enableGrenadeTouchDamage()` (1.1d 0x5de94, UO 0x69bd4) and
-/// its `disable` twin (0x5def0): the `flags` 0x8000 bit
-/// `G_GrenadeTouchTriggerDamage` keeps (combat doc 14.8). Anything but a
-/// `trigger_damage` is a script error.
+/// `trigger enableGrenadeTouchDamage()` (1.1d 0x5de94, UO 0x69bd4) and its `disable` twin
+/// (0x5def0), a `trigger_damage` only: the `flags` 0x8000 bit (combat doc 14.8).
 pub fn enable_grenade_touch_damage(
     host: &mut GameHost,
     _cx: &mut Cx,
@@ -999,9 +889,7 @@ mod tests {
     use crate::world::World;
     use std::rc::Rc;
 
-    /// `setModel` links (0x5db16): a `script_model` spawned with no model
-    /// is filed under its world box, and from its `setModel` under the
-    /// model's bounds about its origin (combat doc 14.7).
+    /// 0x5db16; combat doc 14.7.
     #[test]
     fn set_model_refiles_a_script_model_under_its_model_bounds() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1027,10 +915,6 @@ mod tests {
         });
     }
 
-    /// The two `spawn`s the one name dispatches. A receiver picks the
-    /// `ClientSpawn` form: it moves the client, queues the sim's move with
-    /// the mode `sessionstate` names, and clears the weapon set the loadout
-    /// is about to refill. No receiver still allocates a map entity.
     #[test]
     fn a_receiver_picks_client_spawn_and_no_receiver_the_map_entity() {
         let (mut vm, mut host) = fixture();
@@ -1059,10 +943,7 @@ mod tests {
             let origin = cx.intern_folded("origin");
             assert_eq!(host.get_field(cx, e, origin), at);
 
-            // The other two modes go through the same builtin: the
-            // `sessionstate` string is the whole of what tells them apart
-            // (map-cycle doc, 6.1). None of the three writes health
-            // (`probe_victims`, combat doc 5.6).
+            // Map-cycle doc 6.1; none of the three writes health (combat doc 5.6).
             host.clients[2].vitals.health = -20;
             for (state_name, mode) in [
                 ("spectator", SpawnMode::Spectator),
@@ -1085,10 +966,7 @@ mod tests {
         });
     }
 
-    /// Two players spawned in one frame: the second spawn's
-    /// `positionWouldTelefrag` sees the first body on its spot, though the
-    /// first's last move left it dead (`pm_type` 6). Read stale, both took
-    /// one spawn point and stood wedged in each other.
+    /// Read stale, `pm_type` 6 let both take one spawn point.
     #[test]
     fn a_spawned_player_blocks_its_spot_in_the_same_frame() {
         let (mut vm, mut host) = fixture();
@@ -1109,8 +987,6 @@ mod tests {
         });
     }
 
-    /// `dropHealth()`'s `spawn("item_health", origin)` makes an item: row 68
-    /// registered and on the wire as an `ET_ITEM` no dropper owns.
     #[test]
     fn a_script_spawned_item_health_is_an_item_on_the_wire() {
         let (mut vm, mut host) = fixture();
@@ -1133,10 +1009,7 @@ mod tests {
         assert_eq!(e.field_i32(p, "groundEntityNum"), 1023, "not landed yet");
     }
 
-    /// `dropHealth()`'s shape: `spawn("item_health", ..)`, then a random yaw
-    /// written into `.angles` before the frame ends. The pack falls from the
-    /// item pass, so the landing aligns the script's yaw to the slope rather
-    /// than the script's write flattening an earlier alignment.
+    /// The pack falls from the item pass, after the script's yaw.
     #[test]
     fn a_script_spawned_item_health_lands_on_the_slope_facing_the_scripts_yaw() {
         let (mut vm, mut host) = fixture();
@@ -1188,8 +1061,6 @@ mod tests {
         });
     }
 
-    /// `spawn` on an entity that is not a player is retail's
-    /// `entity %i is not a player`, not a silently ignored move.
     #[test]
     fn client_spawn_refuses_a_non_client_receiver() {
         let (mut vm, mut host) = fixture();
@@ -1201,8 +1072,7 @@ mod tests {
         });
     }
 
-    /// `placeSpawnpoint` drops the entity onto the floor: the test world's
-    /// floor is at z = 0, so a spawnpoint hovering at 100 lands there.
+    /// The test world's floor is at z = 0.
     #[test]
     fn placespawnpoint_drops_the_spawnpoint_onto_the_floor() {
         let (mut vm, mut host) = fixture();
@@ -1234,12 +1104,7 @@ mod tests {
         });
     }
 
-    /// The drop is a player-sized capsule, not a point: a spawnpoint 10
-    /// units short of a 40-unit ledge lands on the ledge, which the capsule's
-    /// 15-unit radius overhangs, where a point would fall past it to the
-    /// floor. The same shape stops a spawnpoint that starts inside a floor
-    /// brush from dropping out of the world, which is what mp_harbor's
-    /// entity 241 did (`crates/server/tests/placespawn_ab.rs`).
+    /// The capsule's 15-unit radius overhangs the ledge, where a point would fall past it.
     #[test]
     fn placespawnpoint_drops_a_player_capsule() {
         let (mut vm, mut host) = fixture();
@@ -1309,10 +1174,7 @@ mod tests {
             < 1.0
     }
 
-    /// `notSolid()` has to reach the clip, not just the flag: a submodel's
-    /// brushes are in the world only through its entity, so this is the
-    /// unlink `_load.gsc` performs on every `exploder` brush model and
-    /// `_utility.gsc`'s `brush_show` undoes.
+    /// `_load.gsc` does it to every `exploder` brush model.
     #[test]
     fn notsolid_takes_a_brush_models_brushes_out_of_the_clip() {
         let (mut vm, mut host) = fixture();
@@ -1335,9 +1197,6 @@ mod tests {
         });
     }
 
-    /// An entity whose `model` is an xmodel name owns no brushes, so
-    /// `notSolid()` on one must not unlink submodel 1, or any script model
-    /// standing near a door would take the door out of the clip.
     #[test]
     fn notsolid_on_an_xmodel_entity_leaves_the_submodels_alone() {
         let (mut vm, mut host) = fixture();
@@ -1353,9 +1212,6 @@ mod tests {
         });
     }
 
-    /// No collision loaded is every unit test and any host built without a
-    /// map, and it must leave the entity where the entity lump put it rather
-    /// than dropping it 262144 units into nothing.
     #[test]
     fn placespawnpoint_without_a_world_leaves_the_origin_alone() {
         let (mut vm, mut host) = fixture();
@@ -1369,9 +1225,7 @@ mod tests {
         });
     }
 
-    /// `getEntArray(value, key)` walks slots in ascending entity number and
-    /// keeps the ones whose field equals the value: `Scr_GetEntArray`
-    /// 0x61980, which loops 0..level.num_entities filtering on `inuse`.
+    /// `Scr_GetEntArray` 0x61980.
     #[test]
     fn get_ent_array_returns_ascending_entity_number() {
         let (mut vm, mut host) = fixture();
@@ -1409,9 +1263,6 @@ mod tests {
         });
     }
 
-    /// A kept answer (`EntArrays`) follows every change the walk would
-    /// see: a write into or out of the text, a spawn, a free, and a write
-    /// through a plain mutable reach.
     #[test]
     fn get_ent_array_answers_follow_the_table() {
         let (mut vm, mut host) = fixture();
@@ -1464,8 +1315,6 @@ mod tests {
         });
     }
 
-    /// `getEntArray()` with no arguments is every entity in use, in the same
-    /// ascending order, no filter: `_gameobjects::main` opens with it.
     #[test]
     fn get_ent_array_with_no_arguments_is_every_entity() {
         let (mut vm, mut host) = fixture();
@@ -1483,9 +1332,6 @@ mod tests {
         });
     }
 
-    /// The key is resolved the same way a plain `.name` read is, so a radiant
-    /// key works as a key. The corpus passes six: targetname, classname,
-    /// script_noteworthy, target, export and team.
     #[test]
     fn get_ent_array_keys_on_script_defined_fields_too() {
         let (mut vm, mut host) = fixture();
@@ -1506,8 +1352,6 @@ mod tests {
         });
     }
 
-    /// The key argument is a string value, so it is matched exactly, not
-    /// folded; the field name it names is then folded like any field name.
     #[test]
     fn get_ent_array_returns_an_empty_array_when_nothing_matches() {
         let (mut vm, mut host) = fixture();
@@ -1522,8 +1366,6 @@ mod tests {
         });
     }
 
-    /// `getEnt` is the single-result form and yields `undefined` on a miss,
-    /// which is what every `isDefined(getEnt(...))` in the corpus tests.
     #[test]
     fn get_ent_yields_undefined_on_a_miss() {
         let (mut vm, mut host) = fixture();
@@ -1537,8 +1379,6 @@ mod tests {
         });
     }
 
-    /// `spawn(classname, origin)` makes a live entity with both fields set,
-    /// numbered after everything already in the table.
     #[test]
     fn spawn_sets_classname_and_origin() {
         let (mut vm, mut host) = fixture();
@@ -1554,10 +1394,6 @@ mod tests {
         });
     }
 
-    /// `delete()` defers the free: the entity stays in iteration until its
-    /// think comes due, `DELETE_DEFER_MS` past the call, and only then does
-    /// a later `getEntArray` stop seeing it. `_load.gsc`'s exploder threads
-    /// end with one.
     #[test]
     fn delete_defers_the_free_until_its_think_is_due() {
         let (mut vm, mut host) = fixture();
@@ -1574,9 +1410,6 @@ mod tests {
         });
     }
 
-    /// `hide`/`show` and `solid`/`notSolid` flip real flags on the entity, not
-    /// script-struct keys: `_load.gsc` hides every exploder model at load and
-    /// a hidden entity goes out with `EF_NODRAW`.
     #[test]
     fn hide_and_notsolid_flip_entity_flags() {
         let (mut vm, mut host) = fixture();
@@ -1593,9 +1426,6 @@ mod tests {
         });
     }
 
-    /// `isPlayer` answers for a live client's entity only: a map entity
-    /// and a handle to a client who left (the VM's dead entity type on
-    /// retail) read 0 (BUG-114).
     #[test]
     fn is_player_reads_the_live_client() {
         let (mut vm, mut host) = fixture();
@@ -1616,9 +1446,6 @@ mod tests {
         });
     }
 
-    /// `isAlive` reads a client's health off the host's vitals array, a
-    /// non-entity argument answers 0, and any other entity reads its own
-    /// `health` field.
     #[test]
     fn is_alive_reads_health_and_refuses_nothing() {
         let (mut vm, mut host) = fixture();
@@ -1648,10 +1475,8 @@ mod tests {
         });
     }
 
-    /// A handle to a freed slot reads undefined: `sd.gsc:1850` (the plant) and
-    /// `2019` (the defuse) test `isDefined(other.progressbackground)` on the
-    /// handle an abort `destroy()`ed, and make a fresh element only on false.
-    /// The same for a `delete()`d entity once its deferred free has run.
+    /// `sd.gsc` tests `isDefined(other.progressbackground)` on a handle it `destroy()`ed, and makes
+    /// a fresh element only on false.
     #[test]
     fn is_defined_reads_zero_on_a_freed_hud_elem_and_a_freed_entity() {
         let (mut vm, mut host) = fixture();
@@ -1684,9 +1509,7 @@ mod tests {
         });
     }
 
-    /// `getEntityNumber` on a HUD element is a type error: HUD elements have
-    /// their own field table and are not gentities
-    /// (docs/research/cod11-gsc-object-model.md section 3).
+    /// Object model doc 3.
     #[test]
     fn get_entity_number_refuses_a_hud_element() {
         let (mut vm, mut host) = fixture();
@@ -1696,8 +1519,6 @@ mod tests {
         });
     }
 
-    /// `setModel` allocates a model configstring slot and stores the name,
-    /// so `.model` reads back what was set.
     #[test]
     fn set_model_allocates_a_configstring_and_stores_the_name() {
         let (mut vm, mut host) = fixture();
@@ -1714,11 +1535,7 @@ mod tests {
         });
     }
 
-    /// `istouching` is a box overlap, not a distance: a player standing in a
-    /// bombzone 200 units wide is touching it well past the old 32-unit
-    /// origin comparison's reach, and one clear of the zone's edge plus the
-    /// player's own half-width is not. The boundary is the sum of the two
-    /// boxes' half-extents (100 + 15 = 115), not the zone's edge alone.
+    /// The boundary is the sum of both half-extents, 100 + 15 = 115.
     #[test]
     fn is_touching_overlaps_boxes() {
         let (mut vm, mut host) = crate::game::testing_world_fixture();
@@ -1758,11 +1575,7 @@ mod tests {
         });
     }
 
-    /// Against a trigger's brushes `istouching` is the touch pass's contact,
-    /// not the submodel's box: mp_hurtgen's minefield `*2` is an L of
-    /// brushes, and `_minefields.gsc`'s re-check half a second after the
-    /// click killed bots that had walked out of the brush but not out of its
-    /// box.
+    /// mp_hurtgen's minefield `*2` is an L of brushes.
     #[test]
     fn is_touching_a_brush_trigger_tests_its_brushes() {
         use crate::game::trigger::BrushHull;
@@ -1831,10 +1644,7 @@ mod tests {
         });
     }
 
-    /// A client's side of `istouching` is its capsule, not its box
-    /// (`trap_EntityContactCapsule`, object-model doc 22.2): against a
-    /// 45-degree wall the box's corner reaches 15 * sqrt 2 where the
-    /// capsule reaches 15.
+    /// The capsule reaches 15, the box's corner 15 * sqrt 2 (object model doc 22.2).
     #[test]
     fn is_touching_tests_a_clients_capsule_against_an_angled_brush() {
         use crate::game::trigger::BrushHull;
@@ -1897,10 +1707,8 @@ mod tests {
         });
     }
 
-    /// Client against client is capsule against capsule
-    /// (`CM_TestCapsuleInCapsule`, object-model doc 22.2): two players 22
-    /// apart on each axis overlap as boxes but their radius 15 capsules sit
-    /// 31.1 apart. A side whose `r.contents` is 0 is never touched.
+    /// `CM_TestCapsuleInCapsule` (object model doc 22.2): 22 apart on each axis the boxes overlap,
+    /// the capsules do not.
     #[test]
     fn is_touching_one_client_against_another_is_capsule_against_capsule() {
         let (mut vm, mut host) = crate::game::testing_world_fixture();
@@ -1938,10 +1746,8 @@ mod tests {
         });
     }
 
-    /// A non-brush argument is contacted through its temp box model, whose
-    /// `r.contents` must meet the mask of -1 (`cod_lnxded` 0x8054648,
-    /// object-model doc 22.2): a player standing on a `script_origin`
-    /// (contents 0) is not touching it, on a `script_model` (0x2080) is.
+    /// `cod_lnxded` 0x8054648 (object model doc 22.2): a `script_origin` has contents 0, a
+    /// `script_model` 0x2080.
     #[test]
     fn is_touching_a_non_brush_partner_needs_its_contents() {
         let (mut vm, mut host) = crate::game::testing_world_fixture();
@@ -1971,10 +1777,7 @@ mod tests {
         });
     }
 
-    /// A client's side of `istouching` is the stance box its last cmd left
-    /// in `r.maxs` (object-model doc 22.3): a trigger 60 up meets a
-    /// standing player only, and a player stacked 60 over a crouched or
-    /// prone one clears it.
+    /// Object model doc 22.3.
     #[test]
     fn is_touching_follows_the_stance_box() {
         use vcod_common::pmove::{HEIGHT_STAND, Stance};
@@ -2019,8 +1822,7 @@ mod tests {
         });
     }
 
-    /// `linkTo` takes the offset the client already stands at and `unlink`
-    /// releases it; both are edges the sim applies (object-model doc, 23.2).
+    /// Object model doc 23.2.
     #[test]
     fn link_to_queues_the_offset_and_unlink_queues_the_release() {
         let (mut vm, mut host) = fixture();

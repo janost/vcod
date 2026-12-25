@@ -594,6 +594,11 @@ lookup's loop bound. Against 1.1 by name, 1.5 removes nothing and adds:
 | player methods | `saysquad`, `disableweapon`, `enableweapon`, `allowspectateteam`, `getguid`, `autodemostart`, `autodemostop`, `autoscreenshot` |
 | entity methods | `getattachignorecollision`, `getstance`, `setrightarc`, `setleftarc`, `settoparc`, `setbottomarc` |
 
+VERIFIED, 1.1d `cod_lnxded`: a call to a name the tables lack is
+`unknown (builtin) function '%s'` (0x80d6a40) or `unknown (builtin) method
+'%s'` (0x80d6a60), raised by the call emitters 0x8094be4 and 0x8095154. It is a
+compile error, which drops the level (0x809bb04 calls `Com_Error` with 1).
+
 VERIFIED, same dump: the `spawns` table (section 8) sits at 1.5b 0x84580 with
 1.1's 27 classnames, and at UO 0xae800 with 32.
 

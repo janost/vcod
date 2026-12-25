@@ -32,10 +32,8 @@ fn index_arg(v: Option<&Value>) -> Result<usize, ErrorKind> {
     }
 }
 
-/// `ObjectiveStateIndexFromString` (0x5e008): empty 0, invisible 2,
-/// current 4. The fourth value, 1, is `objective_current`'s alone, but on
-/// CoD4 1.7, whose `objective_state` (0x80c210a) reads `active` as 1
-/// (cod4-gsc.md 7).
+/// `ObjectiveStateIndexFromString` (0x5e008). CoD4 1.7's (0x80c210a) reads `active` as 1 too
+/// (cod4-gsc.md 8).
 fn state_arg(host: &GameHost, cx: &Cx, v: Option<&Value>) -> Result<i32, ErrorKind> {
     let Some(Value::String(a)) = v else {
         return Err(ErrorKind::BadType("objective state must be a string"));
@@ -74,10 +72,8 @@ fn icon_arg(host: &mut GameHost, cx: &Cx, v: Option<&Value>) -> Result<i32, Erro
         .shader_index(&mut host.configstrings, &name, host.initializing)
 }
 
-/// `objective_add(index, state, [origin], [icon])` (0x5a2d0): `teamNum` goes
-/// to 0 on every path. Clearing the origin and the icon when the call omits
-/// them diverges from retail, which leaves whatever the slot held; no stock
-/// script re-adds a slot without both.
+/// `objective_add(index, state, [origin], [icon])` (0x5a2d0). Without an origin or icon retail
+/// leaves the slot's; vcod clears them, and no stock script re-adds a slot without both.
 pub fn objective_add(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     if args.len() < 2 {
         return Err(ErrorKind::BadType(
@@ -98,10 +94,8 @@ pub fn objective_add(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Valu
     Ok(Value::Undefined)
 }
 
-/// `objective_delete(index)` (0x5e058): the level record is zeroed. The
-/// client keeps its own copy, so what it is sent afterwards is state 0 over
-/// the icon and origin an earlier frame copied there
-/// ([`GameHost::objectives_for`]).
+/// `objective_delete(index)` (0x5e058). The client keeps its copy: it is sent state 0 over the old
+/// icon and origin ([`GameHost::objectives_for`]).
 pub fn objective_delete(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let i = index_arg(args.first())?;
     host.objectives[i] = empty_objective();
@@ -127,11 +121,8 @@ pub fn objective_icon(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Val
     Ok(Value::Undefined)
 }
 
-/// `objective_position(index, origin)` (0x5e128): the origin, after the
-/// same detach `objective_onentity` makes (0x5e179..0x5e197), so a record
-/// that was following an entity stays where it is put. `re.gsc`'s
-/// `retrieval_think` relies on it to pin a dropped objective's compass
-/// marker (docs/research/cod11-gametypes-re-bel.md, 7.4).
+/// `objective_position(index, origin)` (0x5e128): detaches the record from its entity first, so a
+/// dropped objective stays where it is put (cod11-gametypes-re-bel.md 7.4).
 pub fn objective_position(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let i = index_arg(args.first())?;
     let o = origin_arg(args.get(1))?;
@@ -222,11 +213,8 @@ mod tests {
         });
     }
 
-    /// Retail's plant capture reads slot 0 at `-176, 2473, -22`
-    /// (docs/research/cod11-gsc-object-model.md 23.3). The fractional
-    /// charge `(-176.8, 2473.1, -22.96)` is our `getPlant` reproduction
-    /// (23.6), not a retail measurement; truncated it gives that slot,
-    /// rounded it would not.
+    /// Retail's plant capture reads slot 0 at `-176, 2473, -22` (object model doc 23.3); the
+    /// fractions are our `getPlant`'s (23.6).
     #[test]
     fn objective_origins_truncate_toward_zero() {
         let (mut vm, mut host) = fixture();
@@ -247,9 +235,7 @@ mod tests {
         });
     }
 
-    /// `re.gsc` puts a carried objective on its carrier and, once dropped,
-    /// pins it again with `objective_position`; the retail capture reads
-    /// `entNum` 1023 from that frame on.
+    /// The retail capture reads `entNum` 1023 from the drop on.
     #[test]
     fn objective_position_detaches_the_entity() {
         let (mut vm, mut host) = fixture();
@@ -294,9 +280,6 @@ mod tests {
         });
     }
 
-    /// Retail's filter runs per client onto that client's own copy, so the
-    /// axis objective reaches the allied client as state 0 and a deleted slot
-    /// keeps the icon and origin the copy already holds.
     #[test]
     fn objective_current_demotes_the_others_and_the_team_filter_blanks_the_state() {
         let (mut vm, mut host) = fixture();

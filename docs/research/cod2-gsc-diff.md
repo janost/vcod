@@ -813,6 +813,13 @@ a weapon by name in first-use order, CoD2 having no fixed weapon list
 (`G_FindItem` 0x80df226, `G_GetWeaponIndexForName` 0x8120dd0, VERIFIED);
 its static items, item bits and model indexes are not done.
 
+The empty handlers: `Scr_PrecacheRumble` 0x8114a36, `Scr_PlayRumbleOnPos`
+0x8117906, `Scr_PlayLoopRumbleOnPos` 0x811790c, `Scr_StopAllRumbles`
+0x8117912, `ScrCmd_PlayRumble` 0x8111e90, `ScrCmd_PlayLoopRumble` 0x8111e96,
+`ScrCmd_StopRumble` 0x8111e9c, `GScr_MatchEnd` 0x811792c,
+`GScr_SetPlayerTeamRank` 0x8117932, `GScr_SendXboxLiveRanks` 0x8117938,
+`GScr_EndXboxLiveLobby` 0x811793e. VERIFIED (each address).
+
 ### 5.2 A CoD2 level in vcod-server
 
 `game::cod2::Cod2Level` is the game half of a CoD2 level: it owns the
