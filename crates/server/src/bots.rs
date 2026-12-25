@@ -39,7 +39,6 @@ mod aim;
 #[cfg(test)]
 mod balance_tests;
 mod eyes;
-pub use eyes::CENTRAL_DEG;
 pub(crate) mod retreat;
 mod skill;
 pub(crate) mod yell;

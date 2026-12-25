@@ -744,18 +744,7 @@ play, they are in no gate.
   any arm is one-sided): how often a
   bot is already looking when a line to a foe opens after a quiet spell,
   who spots first, the ticks to aim, and the sights nobody answers;
-  `SIGHTS=0` turns it off for the crowd and CPU runs. `SIGHT_SPLIT=1`
-  adds a `split` line per onset with a stiller: each side's brain state,
-  speed, angle off its view to the other, eye height, the other's motion
-  across its line of sight, the range, and who held the other first (`S`, `M`,
-  `T` a tie, `N` neither within 60 ticks), and after each a `split-cue`
-  line: whether the stiller fights another enemy, that one's range and
-  whether it lies in the central view, and the flat angles from the
-  mover's bearing to the stiller's freshest and nearest read board
-  contact, its `enemy_from` and its post's watch. `BOARD_WRITE=1` writes
-  both sides' boards in every gametype, read or not, so the board cues
-  print where no bot reads one (`RETAKE=` or `PUSH=` in S&D, a look
-  under `EYES_LOOK` in any mode). `EYES_SPOT`,
+  `SIGHTS=0` turns it off for the crowd and CPU runs. `EYES_SPOT`,
   `EYES_ROLL`, `EYES_SIDES`, `EYES_GUARD`, `EYES_LOOK` and `EYES_SWITCH`
   (`0` or `1`) set one part of `EYES=` where given. A feature arm
   (`COVER=`, `RETREAT=`, `AWARE=` and the like, listed by `KNOBS`) is

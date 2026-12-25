@@ -812,37 +812,6 @@ impl Server {
         }
     }
 
-    /// Test-facing: both sides' boards written in every gametype, read or
-    /// not (`BotDriver::board_always`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_board_always(&mut self, on: bool) {
-        self.game.module.driver.board_always = on;
-    }
-
-    /// Test-facing: keeps each bot's dealt post's watch for
-    /// `test_post_watched` (`BotDriver::record_posts`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_record_posts(&mut self, on: bool) {
-        self.game.module.driver.record_posts = on;
-    }
-
-    /// Test-facing: the board contacts `slot` reads now, each with its age
-    /// in ms (`BotDriver::test_board_read`).
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_board_read(
-        &self,
-        slot: usize,
-    ) -> Vec<([f32; 3], crate::bots::board::ContactKind, i32)> {
-        self.game.module.driver.test_board_read(slot)
-    }
-
-    /// Test-facing: the point the post `slot`'s bot was dealt last tick
-    /// watches (`GuardPost::watched`); none off a post.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_post_watched(&self, slot: usize) -> Option<[f32; 3]> {
-        self.game.module.driver.post_seen.get(&slot).copied()
-    }
-
     /// Test-facing: answering a player's "Follow me" on or off for one bot
     /// (`Bot::follow`).
     #[cfg(any(test, feature = "testing"))]
@@ -1605,18 +1574,6 @@ plant(zone, origin)
     #[cfg(any(test, feature = "testing"))]
     pub fn bot_ctf_escorts(&self) -> Vec<usize> {
         self.game.module.driver.test_escorts()
-    }
-
-    /// The `enemy_from` the bot in `slot` was dealt last tick.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_enemy_from(&self, slot: usize) -> Option<[f32; 3]> {
-        self.game
-            .module
-            .driver
-            .enemy_from_seen
-            .get(&slot)
-            .copied()
-            .flatten()
     }
 
     /// `bot_match`'s guard tally for `slot`'s bot (`BotDriver::held_post`).

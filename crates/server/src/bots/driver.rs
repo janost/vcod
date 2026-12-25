@@ -168,21 +168,6 @@ pub(crate) struct BotDriver {
     /// stretch ([`Bot::step_src`]), for the tests ([`Self::test_heard_steps`]).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) steps_seen: (Vec<Noise>, OnSide, Vec<super::StepSrc>),
-    /// `bot_match`'s `BOARD_WRITE=1`: both sides' boards are written in
-    /// every gametype, read or not ([`write_boards`]).
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) board_always: bool,
-    /// The last written boards' clock and the clients then on a side, for
-    /// [`Self::test_board_read`].
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) board_seen: (i32, OnSide),
-    /// Per bot, the point its dealt post watched last tick
-    /// ([`super::GuardPost::watched`]), kept only with
-    /// [`Self::record_posts`] (`bot_match`'s `SIGHT_SPLIT`).
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) post_seen: BTreeMap<usize, [f32; 3]>,
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) record_posts: bool,
     /// The bots playing a taker's part last tick ([`Self::test_takers`]).
     #[cfg(any(test, feature = "testing"))]
     pub(crate) takers_seen: Vec<usize>,
@@ -259,26 +244,6 @@ impl BotDriver {
                 })
             })
             .map(|(n, src)| (n.source, n.at, src))
-            .collect()
-    }
-
-    /// The contacts `slot`'s bot reads on its side's board now
-    /// ([`Board::read`]), each with its age in ms since its last write;
-    /// none while the boards go unwritten.
-    #[cfg(any(test, feature = "testing"))]
-    pub(crate) fn test_board_read(&self, slot: usize) -> Vec<([f32; 3], ContactKind, i32)> {
-        use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
-        let (now, on_side) = &self.board_seen;
-        let Some(&(_, team, feet)) = on_side.iter().find(|c| c.0 == slot) else {
-            return Vec::new();
-        };
-        let board = match team {
-            TEAM_AXIS => &self.boards[0],
-            TEAM_ALLIES => &self.boards[1],
-            _ => return Vec::new(),
-        };
-        (board.read(slot, feet, *now))
-            .map(|c| (c.at, c.kind, now.wrapping_sub(c.ms)))
             .collect()
     }
 
@@ -392,14 +357,6 @@ impl BotDriver {
             #[cfg(any(test, feature = "testing"))]
                 steps_seen: _,
             #[cfg(any(test, feature = "testing"))]
-                board_always: _,
-            #[cfg(any(test, feature = "testing"))]
-                board_seen: _,
-            #[cfg(any(test, feature = "testing"))]
-            post_seen,
-            #[cfg(any(test, feature = "testing"))]
-                record_posts: _,
-            #[cfg(any(test, feature = "testing"))]
             takers_seen,
             #[cfg(any(test, feature = "testing"))]
             escorts_seen,
@@ -429,8 +386,6 @@ impl BotDriver {
         takers_seen.retain(|s| *s != slot);
         #[cfg(any(test, feature = "testing"))]
         escorts_seen.retain(|s| *s != slot);
-        #[cfg(any(test, feature = "testing"))]
-        post_seen.remove(&slot);
     }
 
     /// The graph is gone (a new map, a world built again): the walks, the
@@ -474,10 +429,6 @@ impl BotDriver {
             route_plans: old.route_plans,
             graph: old.graph,
             trials: old.trials,
-            #[cfg(any(test, feature = "testing"))]
-            board_always: old.board_always,
-            #[cfg(any(test, feature = "testing"))]
-            record_posts: old.record_posts,
             ..Default::default()
         };
         self.posts.tally = old.posts.tally;
@@ -2214,13 +2165,6 @@ fn pass<W: BotWorld>(w: &mut W) {
     deal_posts(w, &mut views, &teams, heard, &on_side);
     deal_push(w, &mut views, &teams);
     deal_hearing(&w.driver().bots, &mut views, &teams, &on_side);
-    #[cfg(any(test, feature = "testing"))]
-    if w.driver().record_posts {
-        let seen = (views.iter())
-            .filter_map(|(s, v)| Some((*s, v.guard_post?.watched())))
-            .collect();
-        w.driver_mut().post_seen = seen;
-    }
     // A `ctf` carrier's escorts, and the edges near the enemies his side
     // saw of late, which his plan pays more on.
     let danger = if views
@@ -3225,8 +3169,7 @@ const CALL_REACH: f32 = 1500.0;
 /// The sides' boards for the tick ([`boards_in`]), over the game's reads:
 /// a human's body and last hit ([`BotWorld::hurt_of`]), and the shot trace
 /// his "Enemy spotted" casts. With no bot reading a board in the tick's
-/// mode ([`Bot::reads_board_in`]) none is written. `bot_match`'s
-/// `BOARD_WRITE=1` writes both sides' anyway (`BotDriver::board_always`).
+/// mode ([`Bot::reads_board_in`]) none is written.
 /// The driver is lent out while they run: none of the three reads it.
 fn write_boards<W: BotWorld>(
     w: &mut W,
@@ -3237,14 +3180,9 @@ fn write_boards<W: BotWorld>(
 ) {
     let _p = crate::tick_profile::phase("deal/board");
     let sd = sd_tick(views);
-    let always = board_always(w.driver());
-    if !always && !w.driver().bots.values().any(|b| b.reads_board_in(sd)) {
+    if !w.driver().bots.values().any(|b| b.reads_board_in(sd)) {
         w.driver_mut().boards.iter_mut().for_each(Board::clear);
         return;
-    }
-    #[cfg(any(test, feature = "testing"))]
-    {
-        w.driver_mut().board_seen = (w.now(), on_side.to_vec());
     }
     let mut d = std::mem::take(w.driver_mut());
     let world = w.world();
@@ -3296,18 +3234,6 @@ fn look_contact(
     d.boards[i].best(slot, view.origin, now).copied()
 }
 
-/// `bot_match`'s `BOARD_WRITE=1` (`BotDriver::board_always`); never in a
-/// release build.
-fn board_always(d: &BotDriver) -> bool {
-    #[cfg(any(test, feature = "testing"))]
-    return d.board_always;
-    #[cfg(not(any(test, feature = "testing")))]
-    {
-        let _ = d;
-        false
-    }
-}
-
 /// What [`boards_in`] reads of the tick: the game's clock and round, the
 /// teams, the bots' views, the fights' noises and who plays on a side.
 struct BoardTick<'a> {
@@ -3324,7 +3250,7 @@ struct BoardTick<'a> {
 /// and cleared when their round is not the tick's. Deaths are read off
 /// `Posts::alive` (last tick's) against `t.on_side`, the quick messages off
 /// `d.calls`. A side with no bot that reads its board in the tick's mode
-/// ([`Bot::reads_board_in`]) keeps it empty, unless `BotDriver::board_always`.
+/// ([`Bot::reads_board_in`]) keeps it empty.
 /// `body` and `hurt` are a slot's, `ray` the shot trace's end. Nothing
 /// reads where an enemy stands.
 fn boards_in(
@@ -3336,7 +3262,6 @@ fn boards_in(
 ) {
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use ContactKind::*;
-    let always = board_always(d);
     let sd = sd_tick(t.views);
     let BotDriver {
         boards,
@@ -3352,7 +3277,7 @@ fn boards_in(
     }
     for (board, side) in boards.iter_mut().zip([TEAM_AXIS, TEAM_ALLIES]) {
         let ours = |s: usize| t.teams.get(s) == Some(&side);
-        if !always && !bots.iter().any(|(s, b)| ours(*s) && b.reads_board_in(sd)) {
+        if !bots.iter().any(|(s, b)| ours(*s) && b.reads_board_in(sd)) {
             board.clear();
             continue;
         }
