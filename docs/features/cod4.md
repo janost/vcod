@@ -479,10 +479,11 @@ stale player in the scripts.
 14, [cod4-server-gaps.md](../research/cod4-server-gaps.md)):
 
 - `score` gets retail's `b` board ([cod4-hud.md](../research/cod4-hud.md) 7).
+- `sv_privateClients` slots for those who send `sv_privatePassword`.
 - rcon: `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`,
   `clientkick`, `kick` (bans for `sv_kickBanTime`; `kick all`),
   `onlykick`, `tempBanClient`, `tempBanUser`, `banUser`, `banClient`,
-  `unbanUser` (`ban.txt`, `--ban-file`), `heartbeat`, `killserver`, the
+  `unbanUser` (`ban.txt`), `heartbeat`, `killserver`, the
   dvar commands (`set`, `seta`, `setu`, `toggle`, `togglep`, `reset`,
   `setfromdvar`, `dvar_bool`/`int`/`float`, `setdvartotime`),
   `writeconfig`, `vstr`, `exec` (a zone's rawfile, then iwds and files

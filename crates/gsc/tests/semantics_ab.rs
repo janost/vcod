@@ -103,17 +103,14 @@ fn install(name: &str, profile: &VmProfile) -> Result<(Vm, FuncRef), String> {
     Ok((vm, main))
 }
 
-/// Runs `main` through `call_now`, which returns its error instead of only
+/// Runs `main` on `level`, as retail does, through `call_now`, which returns its error instead of only
 /// logging it (`start_thread`'s doc comment), so a probe that dies
 /// synchronously (most of them, since nothing before their first fatal
 /// expression suspends) surfaces that error here. A probe built around a
 /// `wait` (`probe_notify`) cannot run this way: `call_now` rejects a
 /// suspend as `ErrorKind::SuspendedInImmediateCall`, at which point this
 /// falls back to a fresh `start_thread` plus 200 frames of 50 ms, which
-/// covers probe_notify's two 0.5 s waits with room to spare. That fallback
-/// path inherits `start_thread`'s own blind spot (an error in its
-/// immediate run has nowhere to go either), but nothing in the corpus
-/// needs both a `wait` and a synchronous-death measurement in one file.
+/// covers probe_notify's two 0.5 s waits with room to spare.
 ///
 /// A compile error voids the whole script on retail before `main()` runs:
 /// its section holds only [`COMPILE_ERROR`], and a run here that does not
@@ -135,7 +132,7 @@ fn run_probe_as(name: &str, profile: &VmProfile) -> Result<Run, String> {
         }
     };
     let mut host = ProbeHost::default();
-    match vm.call_now(&mut host, main, None, Vec::new()) {
+    match vm.call_now(&mut host, main, Some(vm.level()), Vec::new()) {
         Ok(_) => Ok(Run {
             lines: host.lines,
             error: None,
@@ -144,24 +141,19 @@ fn run_probe_as(name: &str, profile: &VmProfile) -> Result<Run, String> {
         Err(e) if e.kind == ErrorKind::SuspendedInImmediateCall => {
             let (mut vm, main) = install(name, profile)?;
             let mut host = ProbeHost::default();
-            let mut error = None;
-            vm.start_thread(&mut host, main, None, Vec::new());
+            vm.start_thread(&mut host, main, Some(vm.level()), Vec::new());
             for frame in 1..=200 {
-                for e in vm.run_frame(&mut host, frame * 50) {
-                    if error.is_none() {
-                        error = Some(format!("{:?}", e.kind));
-                    }
-                }
+                vm.run_frame(&mut host, frame * 50);
             }
             Ok(Run {
                 lines: host.lines,
-                error,
+                error: vm.aborts().first().map(|e| e.kind.to_string()),
                 path: "start_thread".into(),
             })
         }
         Err(e) => Ok(Run {
             lines: host.lines,
-            error: Some(format!("{:?}", e.kind)),
+            error: Some(e.kind.to_string()),
             path: "call_now".into(),
         }),
     }
@@ -195,99 +187,82 @@ fn captures() -> BTreeMap<String, (Vec<String>, Option<String>)> {
     out
 }
 
-/// Probes that run in another crate because they need state `vcod-gsc` alone
-/// does not have. `probe_ents` needs an object model and a real map, both of
-/// which live in `crates/server`; it runs there, in
-/// `crates/server/tests/semantics_ents.rs`, against this same capture file.
-/// `probe_delete` needs the same two things to measure the deferred-free
-/// window on real spawned entities, so it is claimed there too. `probe_cvar`
-/// and `probe_not_string` call `getCvar`/`setCvar`/`getCvarInt`/
-/// `getCvarFloat`/`getTime`/`randomInt`, which this file's `ProbeHost`
-/// cannot answer without a fake cvar table (the real one is
-/// `crates/server`'s `Cvars`, which `vcod-gsc` may not depend on), so they
-/// run there too, against a real `GameHost`.
-///
-/// `probe_bootstrap` measures the order of the two `main()`s against the
-/// real `mp_pavlov.gsc`, so `ProbeSource`'s stub-everything-else answer
-/// cannot serve it: it needs the pak-backed source the server crate has,
-/// with the probe overlaid on the gametype path.
-///
-/// The three `probe_persist_*` probes and `probe_hostname` need a fourth
-/// thing: an engine that can end a level. Each calls `map_restart` or
-/// `exitLevel`, which queue a console line the server drains, and measures
-/// what the level that comes back still has; `crates/server`'s `Server` is
-/// the only host with that machinery.
-///
-/// The seven `probe_stale_*` probes free an entity or a hudelem and read
-/// the handle back, which needs the object table and its deferred free.
-///
-/// `probe_loadfx_wait`, the `probe_precache_*` and the `probe_late_*`
-/// probes call game builtins across the end of `level.initializing`, which
-/// only the server's bootstrap clears.
-///
-/// `probe_placespawn` drops every spawnpoint through the map's collision,
-/// which is `vcod-common`'s; its two-decimal capture stays as evidence, and
-/// `crates/server/tests/placespawn_ab.rs` gates the bit-exact
-/// `client-probes/probe_placebits` on every stock map instead.
-const RUN_IN_SERVER_CRATE: &[&str] = &[
-    "probe_attach_badindex",
-    "probe_attach_badtag",
-    "probe_attach_slots",
-    "probe_attach_twice",
-    "probe_attach_twice_notag",
-    "probe_bootstrap",
-    "probe_closer",
-    "probe_cvar",
-    "probe_delete",
-    "probe_detach_missing",
-    "probe_ents",
-    "probe_hostname",
-    "probe_late_attach",
-    "probe_late_index",
-    "probe_late_label",
-    "probe_late_objective",
-    "probe_late_player",
-    "probe_late_setmodel",
-    "probe_late_setshader",
-    "probe_late_settext",
-    "probe_late_shellshock",
-    "probe_late_shockspan",
-    "probe_late_statusicon",
-    "probe_late_viewmodel",
-    "probe_loadfx_wait",
-    "probe_math",
-    "probe_not_string",
-    "probe_persist_exit",
-    "probe_persist_exit_save",
-    "probe_persist_restart",
-    "probe_placespawn",
-    "probe_precache_empty",
-    "probe_precache_icon_full",
-    "probe_precache_unknown_item",
-    "probe_precache_wait",
-    "probe_precache_wait_item",
-    "probe_precache_wait_shader",
-    "probe_precache_wait_shellshock",
-    "probe_precache_wait_string",
-    "probe_self_free_hud",
-    "probe_stale_ent_method",
-    "probe_stale_ent_read",
-    "probe_stale_ent_write",
-    "probe_stale_handle",
-    "probe_stale_hud_method",
-    "probe_stale_hud_read",
-    "probe_stale_hud_write",
-    "probe_stale_self",
-    "probe_stale_self_hud",
-    "probe_testclient",
-    "probe_vectordot",
+/// The server crate's test that runs `probe_testclient`, on a whole server
+/// with the map's collision, and the one that runs every other probe
+/// `ProbeHost` cannot answer: they need its object table, cvars, bootstrap
+/// or level cycle.
+const RUN_IN_SERVER_CRATE: &[(&str, &[&str])] = &[
+    ("testclient.rs", &["probe_testclient"]),
+    (
+        "semantics_ents.rs",
+        &[
+            "probe_attach_badindex",
+            "probe_attach_badtag",
+            "probe_attach_slots",
+            "probe_attach_twice",
+            "probe_attach_twice_notag",
+            "probe_bootstrap",
+            "probe_closer",
+            "probe_cvar",
+            "probe_delete",
+            "probe_detach_missing",
+            "probe_ents",
+            "probe_hostname",
+            "probe_late_attach",
+            "probe_late_index",
+            "probe_late_label",
+            "probe_late_objective",
+            "probe_late_player",
+            "probe_late_setmodel",
+            "probe_late_setshader",
+            "probe_late_settext",
+            "probe_late_shellshock",
+            "probe_late_shockspan",
+            "probe_late_statusicon",
+            "probe_late_viewmodel",
+            "probe_loadfx_wait",
+            "probe_math",
+            "probe_not_string",
+            "probe_persist_exit",
+            "probe_persist_exit_save",
+            "probe_persist_restart",
+            "probe_precache_empty",
+            "probe_precache_icon_full",
+            "probe_precache_unknown_item",
+            "probe_precache_wait",
+            "probe_precache_wait_item",
+            "probe_precache_wait_shader",
+            "probe_precache_wait_shellshock",
+            "probe_precache_wait_string",
+            "probe_self_free_hud",
+            "probe_stale_ent_method",
+            "probe_stale_ent_read",
+            "probe_stale_ent_write",
+            "probe_stale_handle",
+            "probe_stale_hud_method",
+            "probe_stale_hud_read",
+            "probe_stale_hud_write",
+            "probe_stale_self",
+            "probe_stale_self_hud",
+            "probe_vectordot",
+        ],
+    ),
 ];
+
+/// Not replayed: `placespawn_ab` gates the same drop on every stock map, to
+/// the bit, where this capture has two decimals.
+const EVIDENCE_ONLY: &str = "probe_placespawn";
+
+/// Whether [`vcod_matches_retail_on_every_probe`] leaves `name` out.
+fn runs_elsewhere(name: &str) -> bool {
+    name == EVIDENCE_ONLY || RUN_IN_SERVER_CRATE.iter().any(|(_, p)| p.contains(&name))
+}
 
 #[test]
 fn vcod_matches_retail_on_every_probe() {
     let mut failures = Vec::new();
     for (name, (retail_lines, retail_fatal)) in captures() {
-        if RUN_IN_SERVER_CRATE.contains(&name.as_str()) {
+        if runs_elsewhere(&name) {
             continue;
         }
         let ours = match run_probe(&name) {
@@ -303,30 +278,13 @@ fn vcod_matches_retail_on_every_probe() {
                 ours.path, ours.lines
             ));
         }
-        let retail_compile = retail_fatal.as_deref() == Some(COMPILE_ERROR);
-        if retail_compile != (ours.error.as_deref() == Some(COMPILE_ERROR)) {
+        // Where retail dies, vcod ends the thread instead of the server, on
+        // the same text.
+        if ours.error != retail_fatal {
             failures.push(format!(
-                "{name} ({}): one side failed to compile, the other did not",
-                ours.path
+                "{name} ({}): retail stopped on {retail_fatal:?}, vcod on {:?}",
+                ours.path, ours.error
             ));
-        }
-        // Where retail dies, vcod raises an error and aborts the thread
-        // instead of the server. This only checks that both sides stopped,
-        // not that they stopped in the same place or said the same thing:
-        // the line comparison above is what catches a differing stopping
-        // point, since a side that ran on emits the lines the other didn't.
-        match (retail_fatal.is_some(), ours.error.is_some()) {
-            (true, false) => failures.push(format!(
-                "{name} ({}): retail died ({}) and vcod carried on",
-                ours.path,
-                retail_fatal.unwrap()
-            )),
-            (false, true) => failures.push(format!(
-                "{name} ({}): vcod raised {} and retail did not",
-                ours.path,
-                ours.error.unwrap()
-            )),
-            _ => {}
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
@@ -379,7 +337,7 @@ fn probe_eq_tol_matches_retail_stored() {
 #[test]
 fn probe_switch_and_nan_match_retail_per_game() {
     let caps = captures();
-    let (switch_fatal, _) = &caps["probe_switch"];
+    let (switch_fatal, switch_dies) = &caps["probe_switch"];
     let (nan_ordered, _) = &caps["probe_nan"];
     let mut switch_15 = switch_fatal.clone();
     switch_15.extend(["PROBE float default".to_string(), "PROBE done".to_string()]);
@@ -404,8 +362,10 @@ fn probe_switch_and_nan_match_retail_per_game() {
     ] {
         let ours = run_probe_as("probe_switch", &profile).expect("probe_switch runs");
         assert_eq!(&ours.lines, switch_lines, "{profile:?}");
-        let dies = !std::ptr::eq(switch_lines, &switch_15);
-        assert_eq!(ours.error.is_some(), dies, "{profile:?}: {:?}", ours.error);
+        let fatal = switch_dies
+            .as_ref()
+            .filter(|_| !std::ptr::eq(switch_lines, &switch_15));
+        assert_eq!(ours.error.as_ref(), fatal, "{profile:?}");
         let ours = run_probe_as("probe_nan", &profile).expect("probe_nan runs");
         assert_eq!((&ours.lines, ours.error), (nan_lines, None), "{profile:?}");
         for p in ["probe_switch_case_float", "probe_switch_case_neg"] {
@@ -487,15 +447,10 @@ fn probe_switch_range_and_dup_match_retail_per_game() {
     ] {
         let ours = run_probe_as("probe_switch_range_hi", &profile).expect("hi runs");
         assert_eq!(&ours.lines, hi, "{profile:?}");
-        let e = ours.error.expect("the key past 0x7fffff is fatal");
-        assert!(
-            e.contains("switch index 8388608 out of range"),
-            "{profile:?}: {e}"
-        );
+        assert_eq!(&ours.error, hi_fatal, "{profile:?}");
         let ours = run_probe_as("probe_switch_range_lo", &profile).expect("lo runs");
         assert_eq!(ours.lines, lo_lines, "{profile:?}");
-        let e = ours.error.expect("the key past the lower bound is fatal");
-        assert!(e.contains(lo_msg), "{profile:?}: {e}");
+        assert_eq!(ours.error.as_deref(), Some(lo_msg), "{profile:?}");
     }
     // 1.5b checks nothing: retail's handler goes on to read the key as a
     // string index and the server spins, which a run here does not copy.
@@ -536,24 +491,11 @@ fn probe_switch_range_and_dup_match_retail_per_game() {
     }
 }
 
-/// A skip name that matches no capture section is inert, and an inert skip
-/// silently stops covering the probe it was meant to exempt.
-#[test]
-fn every_skipped_probe_names_a_real_capture_section() {
-    let names: Vec<String> = captures().keys().cloned().collect();
-    for n in RUN_IN_SERVER_CRATE {
-        assert!(
-            names.iter().any(|c| c == n),
-            "{n} is skipped but is not a capture section"
-        );
-    }
-}
-
 /// Every probe file has a capture section and every capture section has a
 /// probe file: a probe added without a retail measurement, or a section left
 /// behind by a deleted probe, is a gap in the A/B that nothing else notices.
-/// A section this file skips into another crate has to be named by that
-/// crate's test, or it is measured nowhere.
+/// A section this file leaves out has to be named by the code of the test
+/// that runs it, or it is measured nowhere.
 #[test]
 fn every_probe_file_and_capture_section_are_paired() {
     // `captures()` is a BTreeMap, so its keys come out sorted.
@@ -567,12 +509,20 @@ fn every_probe_file_and_capture_section_are_paired() {
     files.sort();
     assert_eq!(sections, files, "probe files and capture sections differ");
 
-    let server_test = std::fs::read_to_string("../server/tests/semantics_ents.rs")
-        .expect("read the server crate's probe test");
-    for n in RUN_IN_SERVER_CRATE {
-        assert!(
-            server_test.contains(n),
-            "{n} is skipped here but the server crate's test never names it"
-        );
+    for (file, probes) in RUN_IN_SERVER_CRATE {
+        let text = std::fs::read_to_string(format!("../server/tests/{file}"))
+            .unwrap_or_else(|e| panic!("read {file}: {e}"));
+        let code: Vec<&str> = text
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .collect();
+        for n in *probes {
+            assert!(sections.iter().any(|s| s == n), "{n} has no section");
+            let quoted = format!("\"{n}\"");
+            assert!(
+                code.iter().any(|l| l.contains(&quoted)),
+                "{n} is left out here but {file} never runs it"
+            );
+        }
     }
 }

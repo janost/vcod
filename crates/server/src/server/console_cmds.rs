@@ -290,11 +290,8 @@ impl Server {
                     self.print("Usage: unban <client name>\n");
                     return true;
                 };
-                let name = crate::game::say::clean_name(&arg);
-                match self.core.bans.unban(&name) {
-                    Some(0) => self.print(&format!("no banned user has name {name}\n")),
-                    Some(n) => self.print(&format!("unbanned {n} user(s) named {name}\n")),
-                    None => {}
+                if let Some(reply) = self.core.bans.unban_command(&arg) {
+                    self.print(&reply);
                 }
             }
             console::Command::CvarList(filter) => {
@@ -529,11 +526,6 @@ impl Server {
     /// reaches bans already made.
     pub(super) fn kick_ban_time(&self) -> f32 {
         crate::game::builtins::cvar::atof(&self.live_cvar("sv_kickBanTime", "300"))
-    }
-
-    /// Replaces `ban.txt`; the binary opens it from `--ban-file`.
-    pub fn set_bans(&mut self, bans: BanFile) {
-        self.core.bans = bans;
     }
 
     /// The console's commands for this version, then every cvar, for the
@@ -1824,14 +1816,19 @@ mod tests {
         }
         assert_eq!(sv.client_count(), 1);
         // A LAN client has no guid: nothing is kept and nothing refused.
-        assert_eq!(sv.core.bans.unban("vcod"), None);
+        assert_eq!(sv.core.bans.unban("vcod").unwrap(), None);
         sv.handle_packet(addr(6), &oob("getchallenge"), at);
         assert_eq!(reply(&mut sv).1, "challengeResponse");
 
         let wan = SocketAddr::from(([203, 0, 113, 7], 28960));
+        let old = challenge_for(&mut sv, wan, at);
         sv.core
             .bans
             .append(guid_of(crate::engine::Lan::Cod1, wan), "");
+        let version = sv.game.proto.transport.version;
+        sv.handle_packet(wan, &connect_pkt(old, QPORT, version), at);
+        let want = ("error".to_string(), "EXE_ERR_BAD_CDKEY".to_string());
+        assert_eq!(reply_text(&mut sv), want, "on his old challenge");
         sv.handle_packet(wan, &oob("getchallenge"), at);
         let (to, cmd, rest) = reply(&mut sv);
         assert_eq!(
@@ -1851,7 +1848,13 @@ mod tests {
         let wan = SocketAddr::from((ip, 28960));
         let now = sv.core.sv_time_ms;
         let guid = guid_of(crate::engine::Lan::Cod1, wan);
+        let old = challenge_for(&mut sv, wan, t);
         sv.core.run.temp_bans.add(guid, now.wrapping_sub(300_000));
+        let version = sv.game.proto.transport.version;
+        sv.handle_packet(wan, &connect_pkt(old, QPORT, version), t);
+        let refused = "\u{15}You are temporarily banned from this server";
+        let want = ("error".to_string(), refused.to_string());
+        assert_eq!(reply_text(&mut sv), want, "on his old challenge");
         sv.handle_packet(wan, &oob("getchallenge"), t);
         let (_, cmd, rest) = reply(&mut sv);
         assert_eq!(
@@ -1883,7 +1886,7 @@ mod tests {
         let _lan = active(&mut sv, t);
         let ip = std::net::Ipv4Addr::new(203, 0, 113, 7);
         let wan = SocketAddr::from((ip, 28960));
-        let _nc = active_at(&mut sv, wan, t);
+        let nc = active_at(&mut sv, wan, t);
         sv.take_outgoing();
         let at = std::cell::Cell::new(t);
         let ask = |sv: &mut Server, line: &str| {
@@ -1902,6 +1905,17 @@ mod tests {
         assert_eq!(sv.client_count(), 1);
         assert!(sv.core.bans.is_banned(guid));
 
+        let version = sv.game.proto.transport.version;
+        let old = connect_pkt(nc.challenge, QPORT, version);
+        at.set(at.get() + RECONNECT_LIMIT);
+        for want in [
+            "\u{15}You are permanently banned from this server",
+            "EXE_BAD_CHALLENGE",
+        ] {
+            sv.handle_packet(wan, &old, at.get());
+            let want = ("error".to_string(), want.to_string());
+            assert_eq!(reply_text(&mut sv), want, "on his old challenge");
+        }
         sv.handle_packet(wan, &oob("getchallenge"), at.get());
         let (_, cmd, rest) = reply(&mut sv);
         assert_eq!(

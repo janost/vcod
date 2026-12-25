@@ -314,7 +314,7 @@ fn cod4_a_map_vote_keeps_a_slow_loading_client() {
     let Some((mut sv, mut probes, mut now)) = two_playing_in(52, &[]) else {
         return;
     };
-    assert_eq!(sv.add_bots(50, false).len(), 50);
+    assert_eq!(sv.add_peaceful_bots(50).len(), 50);
     run_ms(&mut sv, &mut probes, &mut now, 4000);
     let id = sv.server_id();
     probes[1].command("callvote map mp_crash");
