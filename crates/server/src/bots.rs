@@ -564,8 +564,6 @@ pub struct Bot {
     clock: u32,
     /// The gun's offsets ([`BotView::gun_offset`]), newest first.
     gun_kept: [[f32; 2]; aim::RECOIL_KEEP],
-    /// Hunts that reached the spot or its vantage (the `bot_match` column).
-    hunts: u32,
     /// The ticks this bot hunts the enemy it last lost, drawn while it saw
     /// him ([`hunt::SEARCH_SPREAD`]); 0 hunts for [`Bot::hunt_ticks`].
     search_ticks: u32,
@@ -607,9 +605,6 @@ pub struct Bot {
     unstick_ticks: u32,
     /// The last think was on a leg a bot sprints when it has the breath.
     sprint_leg: bool,
-    /// The last think was a run tick ([`Bot::sprint_run`]): `Some` with
-    /// whether it held the sprint button.
-    sprint_run: Option<bool>,
     /// The last think steered the body along its waypoint, no unstick
     /// spell and no fight ([`BotBody::walking`]).
     walking: bool,
@@ -857,7 +852,6 @@ pub struct Bot {
     /// `vc_bot_retreat`, applied by the bot pass ([`Bot::allow_retreat`]).
     retreat_cvar: bool,
     retreat: Option<retreat::Retreat>,
-    retreat_end: Option<retreat::RetreatEnd>,
     hurt_at: i32,
     dry_had: bool,
     /// Ticks before a `ctf` carrier may hold from an enemy ahead again
@@ -957,7 +951,6 @@ impl Bot {
             human_aim: true,
             clock: 0,
             gun_kept: [[0.0; 2]; aim::RECOIL_KEEP],
-            hunts: 0,
             search_ticks: 0,
             main_menu: String::new(),
             answered: None,
@@ -971,7 +964,6 @@ impl Bot {
             stall_ticks: 0,
             unstick_ticks: 0,
             sprint_leg: false,
-            sprint_run: None,
             walking: false,
             path_view: false,
             on_objective: false,
@@ -1084,7 +1076,6 @@ impl Bot {
             retreat_on: true,
             retreat_cvar: true,
             retreat: None,
-            retreat_end: None,
             hurt_at: i32::MAX,
             dry_had: false,
             ahead_rest: 0,
@@ -1929,7 +1920,6 @@ impl Bot {
     fn think_body(&mut self, view: &BotView) -> UserCmd {
         self.fire_cooldown = self.fire_cooldown.saturating_sub(1);
         self.sprint_leg = false;
-        self.sprint_run = None;
         self.walking = false;
         self.path_view = false;
         for s in &mut self.shunned {
@@ -2119,13 +2109,6 @@ impl Bot {
         self.sprint_leg
     }
 
-    /// A run tick last think on UO or CoD4, and whether it asked to sprint: on
-    /// the ground at the full forward key, no enemy in view and the breath
-    /// to sprint. `bot_match`'s sprint share is the held ones of these.
-    pub fn sprint_run(&self) -> Option<bool> {
-        self.sprint_run
-    }
-
     /// Steered along its waypoint last think ([`BotBody::walking`]).
     pub fn walking(&self) -> bool {
         self.walking
@@ -2161,12 +2144,6 @@ impl Bot {
     /// Of [`Bot::throws`], those into a held room ([`Bot::room_frag`]).
     pub fn room_throws(&self) -> u32 {
         self.room_throws
-    }
-
-    /// Peeks from cover started, those that repeated the spot and pose of
-    /// the one before, and hunts that reached their spot or vantage.
-    pub fn tactics(&self) -> [u32; 3] {
-        [self.cover.peeks, self.cover.repeeks, self.hunts]
     }
 
     /// A standing body on the ground whose standing box at the feet starts

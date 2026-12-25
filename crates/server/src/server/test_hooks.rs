@@ -1320,13 +1320,6 @@ plant(zone, origin)
                 .bots
                 .get(&slot)
                 .is_some_and(|b| b.sprint_leg()),
-            sprint_run: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .and_then(|b| b.sprint_run()),
             deployed: sim.ps.deployed(),
             engaged: self
                 .game
@@ -1342,13 +1335,6 @@ plant(zone, origin)
                 .bots
                 .get(&slot)
                 .map_or(0, |b| b.retreating()),
-            retreat_end: self
-                .game
-                .module
-                .driver
-                .bots
-                .get(&slot)
-                .map_or(0, |b| b.retreat_end()),
             seat: sim.seat.map(|s| (s.vehicle, s.pos)),
             crew_wait: self
                 .game
@@ -1490,12 +1476,6 @@ plant(zone, origin)
         Some((sim.pers_cmd, &sim.ps, sim.health))
     }
 
-    /// Test-facing: a bot's peeks, re-peeks and hunt arrivals
-    /// (`Bot::tactics`).
-    pub fn bot_tactics(&self, slot: usize) -> Option<[u32; 3]> {
-        Some(self.game.module.driver.bots.get(&slot)?.tactics())
-    }
-
     /// Test-facing: whether a bot holds a cover spot, and its `ps.lean`.
     pub fn bot_cover_state(&self, slot: usize) -> Option<(bool, f32)> {
         let sim = self.core.clients[slot].as_ref()?.sim.as_ref()?;
@@ -1572,13 +1552,6 @@ plant(zone, origin)
     #[cfg(any(test, feature = "testing"))]
     pub fn bot_held_post(&self, slot: usize) -> Option<[f32; 3]> {
         self.game.module.driver.held_post(slot)
-    }
-
-    /// Read-only, for `bot_match`: per side (axis, allies), the cues that
-    /// pulled guards back, those a guard came back from, and the ms from
-    /// cue to the first back.
-    pub fn bot_cue_tally(&self) -> [(u32, u32, u64); 2] {
-        self.game.module.driver.posts.cue_tally()
     }
 
     /// Test-facing: per objective the bots have asked posts for since the

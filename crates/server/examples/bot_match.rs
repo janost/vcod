@@ -25,15 +25,10 @@
 //! a team keeps: each playing bot-tick's distance to its nearest teammate
 //! and whether two or more stand within 400 units, the hits bots answer
 //! with fire at the attacker within 1 s and the deaths to a killer the
-//! bot never targeted. It counts peeks from cover, those that repeat the
-//! spot and pose of the one before, hunts that reach a lost enemy's spot
-//! (or the vantage over it), and the deaths within 2 s of each. A fight
-//! is a bot's ticks on one target with gaps under 1 s; it counts
-//! how fights end (target down, the bot down, broken off) and the
-//! re-engagements: the same bot on the same target again within 10 s of
-//! a fight broken off with both alive. On United Offensive and CoD4 it
-//! counts the run ticks and the share of them sprinted (`sprint P% of R
-//! run ticks`).
+//! bot never targeted. A fight is a bot's ticks on one target with gaps
+//! under 1 s; it counts how fights end (target down, the bot down, broken
+//! off) and the re-engagements: the same bot on the same target again
+//! within 10 s of a fight broken off with both alive.
 //! Run, with `COD_DIR=<install>`:
 //! `cargo run --release -p vcod-server --example bot_match -- [seed...]
 //! [KEY=VALUE...]`. Every knob, its default and what it does is in
@@ -849,10 +844,6 @@ struct Tally {
     /// Retreats started hurt and dry.
     hurt: u32,
     dry: u32,
-    /// Retreats ended, by how ([`RETREAT_ENDS`]), and those that reached
-    /// their cover.
-    retreat_ends: [u32; RETREAT_ENDS.len()],
-    retreat_reached: u32,
     /// Bot-ticks holding a cover spot, and leaning.
     hold: u64,
     lean: u64,
@@ -875,7 +866,6 @@ struct Tally {
     packed: u64,
     aim: Aim,
     kit: Kit,
-    peeks: Peeks,
     /// Walking bot-ticks (`BotBody::walking` this tick and the last), the
     /// sum of their view turns in degrees, and those that turned more than
     /// [`SNAP_DEG`].
@@ -2234,10 +2224,6 @@ impl Tally {
         self.wound_deaths += o.wound_deaths;
         self.hurt += o.hurt;
         self.dry += o.dry;
-        for (a, b) in self.retreat_ends.iter_mut().zip(o.retreat_ends) {
-            *a += b;
-        }
-        self.retreat_reached += o.retreat_reached;
         self.hold += o.hold;
         self.lean += o.lean;
         self.aim.add(&o.aim);
@@ -2250,7 +2236,6 @@ impl Tally {
         self.mate_dist += o.mate_dist;
         self.packed += o.packed;
         self.kit.add(&o.kit);
-        self.peeks.add(&o.peeks);
         self.walk_ticks += o.walk_ticks;
         self.walk_turn += o.walk_turn;
         self.snaps += o.snaps;
@@ -2266,19 +2251,6 @@ impl Tally {
             self.snaps,
             100.0 * self.snaps as f64 / self.walk_ticks.max(1) as f64,
         )
-    }
-
-    /// How the retreats ended.
-    fn retreat_ends(&self) -> String {
-        let all: u32 = self.retreat_ends.iter().sum();
-        let mut s = format!(
-            "retreats ended {all:5} reached cover {:3.0}%",
-            100.0 * self.retreat_reached as f32 / all.max(1) as f32
-        );
-        for (name, n) in RETREAT_ENDS.iter().zip(self.retreat_ends) {
-            s += &format!(" {name} {n}");
-        }
-        s
     }
 
     /// The per-bot-tick line under [`Tally::line`].
@@ -2948,11 +2920,6 @@ struct ObjSpread {
     /// they guard.
     guard_ticks: u64,
     guard_dist: f64,
-    /// Cues that pulled guards back, those a guard came back from, and the
-    /// summed ms from cue to the first back (`Server::bot_cue_tally`).
-    cues: u64,
-    backs: u64,
-    back_ms: u64,
     /// Per brain state ([`ObjSample::why`]): bot-ticks near the objective
     /// and those of them standing still.
     still_by: BTreeMap<&'static str, [u64; 2]>,
@@ -2985,9 +2952,6 @@ impl ObjSpread {
         self.recalled += o.recalled;
         self.guard_ticks += o.guard_ticks;
         self.guard_dist += o.guard_dist;
-        self.cues += o.cues;
-        self.backs += o.backs;
-        self.back_ms += o.back_ms;
         for (k, v) in &o.still_by {
             let e = self.still_by.entry(k).or_default();
             e[0] += v[0];
@@ -3028,18 +2992,6 @@ impl ObjSpread {
             g[0] += 1;
             g[1] += u64::from(near.is_some_and(|d| d < SHARED));
             g[2] += u64::from(near.is_some_and(|d| d < CLOSE));
-        }
-    }
-
-    /// A match's cue counts for one side, off the driver at its end.
-    fn add_cues(out: &mut BTreeMap<String, ObjSpread>, tally: [(u32, u32, u64); 2]) {
-        for (team, (cues, back, ms)) in ["axis", "allies"].into_iter().zip(tally) {
-            if cues > 0 {
-                let o = out.entry(team.to_string()).or_default();
-                o.cues += u64::from(cues);
-                o.backs += u64::from(back);
-                o.back_ms += ms;
-            }
         }
     }
 
@@ -3144,7 +3096,7 @@ impl ObjSpread {
     fn line(&self) -> String {
         let share = |n: u64, of: u64| 100.0 * n as f64 / of.max(1) as f64;
         format!(
-            "near objective {:8} bot-ticks mate {:4.0} packed {:4.1}% still {:4.1}% exposed {:4.1}% body exposed {:4.1}% walked {:5.0}/min recall {:4.1}% of {:3} cover hold {:4.1}% guard dist {:4.0} cues {:4} back {:4} in {:4.1} s",
+            "near objective {:8} bot-ticks mate {:4.0} packed {:4.1}% still {:4.1}% exposed {:4.1}% body exposed {:4.1}% walked {:5.0}/min recall {:4.1}% of {:3} cover hold {:4.1}% guard dist {:4.0}",
             self.ticks,
             self.mate / self.mate_ticks.max(1) as f64,
             share(self.packed, self.mate_ticks),
@@ -3156,9 +3108,6 @@ impl ObjSpread {
             self.arrivals,
             share(self.cover, self.ticks),
             self.guard_dist / self.guard_ticks.max(1) as f64,
-            self.cues,
-            self.backs,
-            self.back_ms as f64 / 1000.0 / self.backs.max(1) as f64,
         )
     }
 
@@ -3258,40 +3207,12 @@ struct Match {
     view: View,
     onsets: Onsets,
     lockstep: Lockstep,
-    sprint: Sprint,
     /// `sd`'s round measures by role.
     sd: Option<SdRoles>,
     /// The respawn modes' lines.
     respawn: Option<Respawn>,
     dm: bool,
     digest: Option<Digest>,
-}
-
-/// A United Offensive or CoD4 match's sprint share: of the run ticks
-/// (`BotBody::sprint_run`), those that held the sprint button on UO, and
-/// those whose playerstate sprinted on CoD4, whose key is up mid-sprint.
-#[derive(Default, Clone)]
-struct Sprint {
-    run: u64,
-    held: u64,
-}
-
-impl Sprint {
-    fn add(&mut self, run: Option<bool>) {
-        if let Some(held) = run {
-            self.run += 1;
-            self.held += u64::from(held);
-        }
-    }
-
-    fn line(&self) -> String {
-        let pct = if self.run == 0 {
-            0.0
-        } else {
-            self.held as f64 * 100.0 / self.run as f64
-        };
-        format!("sprint {pct:.1}% of {} run ticks", self.run)
-    }
 }
 
 /// Round ends read off the level's restarts. The round-based scripts of
@@ -3942,7 +3863,6 @@ fn main() {
         // marks a binary that counts them.
         println!("{} seed {}: clocks {}", m.map, m.seed, m.clocks.len());
         println!("{} seed {}: edge flips {}", m.map, m.seed, m.edge_flips);
-        println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
         for (tank, at) in &m.clocks {
             println!(
                 "{} seed {}: clock {} {:.0} {:.0} {:.0}",
@@ -4077,10 +3997,8 @@ fn summarize(what: &str, results: &[&Match]) {
         for (k, t) in map {
             println!("  {kind} {k:<13} {}", t.line());
             println!("  {kind} {k:<13} {}", t.survive());
-            println!("  {kind} {k:<13} {}", t.retreat_ends());
             println!("  {kind} {k:<13} {}", t.aim.line());
             println!("  {kind} {k:<13} {}", t.kit.line());
-            println!("  {kind} {k:<13} {}", t.peeks.line());
             println!("  {kind} {k:<13} {}", t.walk());
             println!("  {kind} {k:<13} {}", t.fights.line());
         }
@@ -4895,9 +4813,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
             }
             let num = slot.to_string();
             let body = sv.bot_body(slot);
-            if let Some(b) = body.as_ref().filter(|b| b.playing && !b.dead) {
-                m.sprint.add(b.sprint_run);
-            }
             match body.as_ref() {
                 Some(b) if b.playing && !b.dead && (b.on_ground || b.on_ladder) => {
                     grounded.insert(slot, b.origin);
@@ -4908,10 +4823,9 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
                 _ => {}
             }
             let cover = sv.bot_cover_state(slot);
-            let tactics = sv.bot_tactics(slot);
             let life = bots.entry(slot).or_default();
             let t = tally(&mut m, o, &num, team, &skill);
-            life.step(body.as_ref(), cover, tactics, tick, &down, t);
+            life.step(body.as_ref(), cover, tick, &down, t);
             let live = body.as_ref().filter(|b| b.playing);
             let view = live.and_then(|b| {
                 Some(ViewTick {
@@ -5156,7 +5070,6 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
         .filter_map(|s| sv.bot_body(s))
         .map(|b| b.edge_flips)
         .sum();
-    ObjSpread::add_cues(&mut m.obj, sv.bot_cue_tally());
     if let Some(st) = &stats {
         st.print(map, &o.gametype, seed, sv.test_route_plans());
     }
@@ -5221,21 +5134,6 @@ fn bot_named(sv: &vcod_server::Server, name: &str) -> Option<String> {
         .map(|s| s.to_string())
 }
 
-/// How a retreat ends, as [`Life::step`] counts it: by
-/// `BotBody::retreat_end`'s code (1 to 6), cut off with the bot alive
-/// (0), or with the bot dead before or after it reached the cover.
-const RETREAT_ENDS: [&str; 9] = [
-    "cut",
-    "held",
-    "loaded",
-    "empty",
-    "nocover",
-    "duty",
-    "timeout",
-    "died-on-way",
-    "died-at-cover",
-];
-
 /// One bot's running life, wound and retreat state between ticks.
 #[derive(Default)]
 struct Life {
@@ -5243,8 +5141,6 @@ struct Life {
     /// Ticks since this life's wound, if any.
     wound: Option<u64>,
     retreating: u8,
-    /// The retreat under way reached its cover.
-    reached: bool,
     /// The held bullet gun and its clip last tick.
     gun: Option<(u8, i16)>,
     /// The target acquired with none tracked, and the ticks since, until
@@ -5256,7 +5152,6 @@ struct Life {
     throws: u32,
     room_throws: u32,
     engaged: bool,
-    peeks: PeekLife,
     /// The view's yaw last tick when the bot walked then.
     walk_yaw: Option<f32>,
     fight: FightLife,
@@ -5268,7 +5163,6 @@ impl Life {
         &mut self,
         body: Option<&vcod_server::bots::BotBody>,
         cover: Option<(bool, f32)>,
-        tactics: Option<[u32; 3]>,
         tick: usize,
         down: &HashSet<usize>,
         t: (&mut Tally, &mut Tally, &mut Tally),
@@ -5282,19 +5176,8 @@ impl Life {
         match (self.retreating, r) {
             (0, 1) => d.hurt += 1,
             (0, 2) => d.dry += 1,
-            (1.., 0) => {
-                let end = match body.map_or(0, |b| b.retreat_end) {
-                    _ if dead && self.reached => 8,
-                    _ if dead => 7,
-                    e => e.min(6) as usize,
-                };
-                d.retreat_ends[end] += 1;
-                d.retreat_reached += u32::from(self.reached);
-                self.reached = false;
-            }
             _ => {}
         }
-        self.reached |= r == 3;
         self.retreating = r;
         let fired = match (body.filter(|b| b.playing && b.gun), self.gun) {
             (Some(b), Some((w, clip))) if b.weapon == w && b.clip < clip => (clip - b.clip) as u64,
@@ -5338,7 +5221,6 @@ impl Life {
             _ => None,
         };
         d.kit = Kit::step(self, body);
-        d.peeks = Peeks::step(&mut self.peeks, tactics, dead);
         d.fights = Fights::step(&mut self.fight, body, tick, down);
         let walking = body.filter(|b| b.playing && b.walking);
         if let (Some(b), Some(y)) = (walking, self.walk_yaw) {
@@ -5506,82 +5388,6 @@ impl React {
         self.pending.retain(|(pv, _), _| *pv != v);
         let (seen, _) = self.targeted.get(&v)?;
         Some(!seen.contains(&k))
-    }
-}
-
-/// Ticks a death counts against the peek or hunt arrival before it: 2 s.
-const EXPOSED_TICKS: u64 = 2000 / TICK_MS;
-
-/// Peeks from cover and hunt arrivals (`Bot::tactics`) and the deaths
-/// within [`EXPOSED_TICKS`] of each: of any peek, of a re-peek (the spot
-/// and pose of the peek before), of a hunt reaching the lost enemy's spot
-/// or its vantage.
-#[derive(Default, Clone)]
-struct Peeks {
-    peeks: u32,
-    peek_deaths: u32,
-    repeeks: u32,
-    repeek_deaths: u32,
-    hunts: u32,
-    hunt_deaths: u32,
-}
-
-/// One bot's last counts and the ticks since its last peek, re-peek and
-/// hunt arrival this life.
-#[derive(Default)]
-struct PeekLife {
-    last: [u32; 3],
-    since: [Option<u64>; 3],
-    dead: bool,
-}
-
-impl Peeks {
-    fn add(&mut self, o: &Peeks) {
-        self.peeks += o.peeks;
-        self.peek_deaths += o.peek_deaths;
-        self.repeeks += o.repeeks;
-        self.repeek_deaths += o.repeek_deaths;
-        self.hunts += o.hunts;
-        self.hunt_deaths += o.hunt_deaths;
-    }
-
-    fn line(&self) -> String {
-        let pct = |d: u32, n: u32| 100.0 * d as f32 / n.max(1) as f32;
-        format!(
-            "peeks {:6} dead in 2 s {:4.1}% re-peeks {:6} dead in 2 s {:4.1}% hunts {:5} dead in 2 s {:4.1}%",
-            self.peeks,
-            pct(self.peek_deaths, self.peeks),
-            self.repeeks,
-            pct(self.repeek_deaths, self.repeeks),
-            self.hunts,
-            pct(self.hunt_deaths, self.hunts),
-        )
-    }
-
-    /// One bot-tick: the counts' rise since the last, and on the tick the
-    /// body dies, a death against each still inside its window.
-    fn step(life: &mut PeekLife, tactics: Option<[u32; 3]>, dead: bool) -> Peeks {
-        let mut p = Peeks::default();
-        let now = tactics.unwrap_or(life.last);
-        let rose: [u32; 3] = std::array::from_fn(|i| now[i].saturating_sub(life.last[i]));
-        [p.peeks, p.repeeks, p.hunts] = rose;
-        for (since, rose) in life.since.iter_mut().zip(rose) {
-            *since = if rose > 0 {
-                Some(0)
-            } else {
-                since.map(|t| t + 1)
-            };
-        }
-        life.last = now;
-        if dead && !life.dead {
-            let inside = |s: Option<u64>| u32::from(s.is_some_and(|t| t < EXPOSED_TICKS));
-            p.peek_deaths = inside(life.since[0]);
-            p.repeek_deaths = inside(life.since[1]);
-            p.hunt_deaths = inside(life.since[2]);
-            life.since = [None; 3];
-        }
-        life.dead = dead;
-        p
     }
 }
 
@@ -6934,9 +6740,6 @@ mod cod2 {
             .bots_mut()
             .map_or(0, |b| b.bots().values().map(|b| b.throws()).sum());
         m.smokes = sv.bots_mut().map_or(0, |b| b.smokes());
-        if let Some(b) = sv.bots_mut() {
-            super::ObjSpread::add_cues(&mut m.obj, b.cue_tally());
-        }
         if let Some(st) = &stats {
             st.print(map, gametype, seed, sv.test_route_plans());
         }
@@ -7262,7 +7065,6 @@ mod cod4 {
         log: Vec<String>,
         digest: Option<Digest>,
         net: Option<Digest>,
-        sprint: super::Sprint,
     }
 
     /// The frag the bots throw, by its `D;` and `K;` lines' weapon.
@@ -7424,7 +7226,6 @@ mod cod4 {
                     println!("{l}");
                 }
             }
-            println!("{} seed {}: {}", m.map, m.seed, m.sprint.line());
             if let Some(d) = &m.digest {
                 d.print(&m.map, &gametype, m.seed, m.ticks);
             }
@@ -7887,15 +7688,6 @@ mod cod4 {
                 round_end = Some(sv.level_mut()?.rt.with_host(|h, _| h.team_scores));
                 round_attackers = sv.level_mut()?.game_value("attackers");
             }
-            // Each bot's run tick off its last think ([`super::Sprint`]).
-            let runs: HashMap<usize, bool> = sv
-                .bots_mut()
-                .map(|b| {
-                    (b.bots().iter())
-                        .filter_map(|(&s, bot)| Some((s, bot.sprint_run()?)))
-                        .collect()
-                })
-                .unwrap_or_default();
             let sd_probe = m.sd.as_ref().and_then(|_| sv.test_sd_state());
             // The respawn lines' objectives and team scores [axis, allies].
             let obj_probe = m.respawn.as_ref().and_then(|_| sv.test_obj_state());
@@ -8034,10 +7826,6 @@ mod cod4 {
                 }
                 m.playing += 1;
                 lv.2 += 1;
-                // 1.7's key starts a sprint and is up while it runs: the
-                // playerstate says whether the run tick sprinted.
-                let sprinting = ps.pm_flags & vcod_cod4::pmove::pmf::SPRINTING != 0;
-                m.sprint.add(runs.get(&slot).map(|_| sprinting));
                 let mantle = ps.pm_flags & vcod_cod4::pmove::pmf::MANTLE != 0;
                 if mantle && !mantling.get(&slot).copied().unwrap_or(false) {
                     m.mantles += 1;
@@ -8197,9 +7985,6 @@ mod cod4 {
             .bots_mut()
             .map_or(0, |b| b.bots().values().map(|b| b.throws()).sum());
         (m.mounts, m.throw_backs) = sv.bots_mut().map_or((0, 0), |b| b.gun_counts());
-        if let Some(b) = sv.bots_mut() {
-            super::ObjSpread::add_cues(&mut m.obj, b.cue_tally());
-        }
         if let Some(st) = &stats {
             st.print(map, gametype, seed, sv.test_route_plans());
         }
@@ -8327,22 +8112,6 @@ mod tests {
         ] {
             assert!(parse(&[bad]).is_err(), "{bad}");
         }
-    }
-
-    /// The share counts only run ticks: a held sprint off one (a flight
-    /// with an enemy in view) and a tick that is no run add nothing.
-    #[test]
-    fn sprint_counts_held_ticks_of_run_ticks() {
-        let mut s = super::Sprint::default();
-        for x in [Some(true), Some(false), Some(true), None, Some(false)] {
-            s.add(x);
-        }
-        assert_eq!((s.held, s.run), (2, 4));
-        assert_eq!(s.line(), "sprint 50.0% of 4 run ticks");
-        assert_eq!(
-            super::Sprint::default().line(),
-            "sprint 0.0% of 0 run ticks"
-        );
     }
 
     #[test]

@@ -117,7 +117,7 @@ pub(crate) struct BotDriver {
     /// Who may yell now, and who was alive last tick (`super::yell`).
     pub(crate) yells: super::yell::Gate,
     /// The guards' posts round their objectives ([`super::posts`]); its
-    /// cue counts run over the match, its surveys over the graph.
+    /// surveys run over the graph.
     pub(crate) posts: super::posts::Posts,
     /// Each side's sightings of enemies on a `ctf` level, `(team, where,
     /// sv_time)`, kept [`ctf::DANGER_MS`] ([`ctf::sightings`]).
@@ -414,7 +414,6 @@ impl BotDriver {
             trials: old.trials,
             ..Default::default()
         };
-        self.posts.tally = old.posts.tally;
         if same_map {
             self.nav = old.nav;
             self.nav_job = old.nav_job;
@@ -1243,7 +1242,7 @@ fn deal_posts_in(
     kept.lanes.retain(|s, _| member(&laned, s));
     kept.collapse
         .retain(|s, c| member(&groups, s) && now.wrapping_sub(c.until) < 0);
-    kept.falling.retain(|_, f| now.wrapping_sub(f.until) < 0);
+    kept.falling.retain(|_, until| now.wrapping_sub(*until) < 0);
     kept.heard.retain(|_, until| now.wrapping_sub(*until) < 0);
     let first = |slot: usize| wants.iter().find(|x| x.slot == slot);
     for ((_, key), bots) in &laned {
@@ -1513,7 +1512,7 @@ const NEAR_SALT: u32 = 0x6e65_6172;
 /// bomb-line post ([`deal_far`]): the near guard and a lane guard stay.
 const LINE_GUARDS: usize = 3;
 
-/// The cue a side's bots perceive this tick at its objective `centre`, and where: a sighting by any of its bots (the
+/// Where a side's bots perceive a cue this tick at its objective `centre`: a sighting by any of its bots (the
 /// call-out reaches the side), a shot or blast near it a guard hears
 /// ([`super::loudest`]'s range), a teammate's death near it with a guard
 /// in earshot, an enemy's take of it the side perceives
@@ -1525,8 +1524,8 @@ fn cue_at(
     team: i32,
     centre: [f32; 3],
     guards: &[(usize, Vec3)],
-) -> Option<(super::posts::Cue, [f32; 3])> {
-    use super::posts::{self, Cue};
+) -> Option<[f32; 3]> {
+    use super::posts;
     let near = |p: [f32; 3], r: f32| super::dist_sq(p, centre) < r * r;
     let heard_by = |p: [f32; 3], r: f32| {
         guards
@@ -1539,7 +1538,7 @@ fn cue_at(
         .filter_map(|(_, v)| v.enemy.map(|e| e.origin))
         .find(|e| near(*e, posts::CUE_SEEN));
     if let Some(e) = seen {
-        return Some((Cue::Sighting, e));
+        return Some(e);
     }
     let fire = tick.heard.noises.iter().find(|n| {
         n.kind.fight()
@@ -1553,12 +1552,12 @@ fn cue_at(
             })
     });
     if let Some(n) = fire {
-        return Some((Cue::Gunfire, n.at));
+        return Some(n.at);
     }
     if let Some((_, p)) = tick.died.iter().find(|(t, p)| {
         *t == team && near(*p, posts::CUE_DEATH) && heard_by(*p, posts::CUE_DEATH_HEAR)
     }) {
-        return Some((Cue::Death, *p));
+        return Some(*p);
     }
     let taken = contact_shown(views, guards, centre);
     contact_heard(tick, wants, team, centre, guards, taken)
@@ -1648,18 +1647,18 @@ fn contact_heard(
     centre: [f32; 3],
     guards: &[(usize, Vec3)],
     taken: bool,
-) -> Option<(super::posts::Cue, [f32; 3])> {
-    use super::posts::{self, Cue};
+) -> Option<[f32; 3]> {
+    use super::posts;
     let heard = |n: &&Noise, r: f32| guards_hear(n, tick.teams, wants, team, centre, r, guards);
     if let Some(n) = tick.heard.sounds.iter().find(|n| heard(n, posts::CUE_FIRE)) {
-        return Some((Cue::Contact, n.at));
+        return Some(n.at);
     }
     if taken {
-        return Some((Cue::Contact, centre));
+        return Some(centre);
     }
     (tick.heard.steps.iter())
         .find(|n| heard(n, posts::CUE_CONTACT))
-        .map(|n| (Cue::Contact, n.at))
+        .map(|n| n.at)
 }
 
 /// One side's far guards of one objective: one
@@ -1771,11 +1770,11 @@ fn deal_far(
         .iter()
         .find(|x| x.slot == guards[0].0)
         .is_some_and(|x| x.cues);
-    if cues && let Some((_, at)) = cue_at(tick, views, wants, team, centre, guards) {
+    if cues && let Some(at) = cue_at(tick, views, wants, team, centre, guards) {
         let until = now.wrapping_add(posts::COLLAPSE_MS);
         match kept.falling.get_mut(&(side, key)) {
-            Some(f) => {
-                f.until = until;
+            Some(end) => {
+                *end = until;
                 for (s, _) in guards {
                     if let Some(c) = kept.collapse.get_mut(s).filter(|c| c.key == key) {
                         c.until = until;
@@ -1801,31 +1800,9 @@ fn deal_far(
                         .insert(*s, posts::Collapse { key, start, until });
                 }
                 if n > 0 {
-                    kept.falling.insert(
-                        (side, key),
-                        posts::Falling {
-                            fired: now,
-                            until,
-                            back: false,
-                        },
-                    );
-                    kept.tally[side].cues += 1;
+                    kept.falling.insert((side, key), until);
                 }
             }
-        }
-    }
-    // The first of the pulled back within reach of the objective.
-    if let Some(f) = kept.falling.get_mut(&(side, key)).filter(|f| !f.back) {
-        let home = guards.iter().any(|(s, feet)| {
-            kept.collapse
-                .get(s)
-                .is_some_and(|c| c.key == key && now.wrapping_sub(c.start) >= 0)
-                && super::dist_sq(feet.to_array(), centre) < posts::BACK_NEAR * posts::BACK_NEAR
-        });
-        if home {
-            f.back = true;
-            kept.tally[side].back += 1;
-            kept.tally[side].back_ms += now.wrapping_sub(f.fired).max(0) as u64;
         }
     }
     type Guards = Vec<(usize, Vec3)>;
@@ -5552,7 +5529,6 @@ mod tests {
             d.bots.insert(3, Bot::new("axis", true, 1));
             d.nav = Some(g.clone());
             d.edge_stalls = [2, 1];
-            d.posts.tally[0].cues = 5;
             d.posts.alive.insert(7, (TEAM_AXIS, [0.0; 3]));
             d.noises.push(Noise {
                 at: [0.0; 3],
@@ -5571,7 +5547,7 @@ mod tests {
         d.new_level(false);
         assert!(d.nav.is_none() && d.graph == 1);
         assert!(d.bots.contains_key(&3));
-        assert_eq!((d.edge_stalls, d.posts.tally[0].cues), ([2, 1], 5));
+        assert_eq!(d.edge_stalls, [2, 1]);
         assert!(d.posts.alive.is_empty() && d.noises.is_empty());
     }
 
@@ -6492,7 +6468,7 @@ mod tests {
             }
         }
 
-        fn cue(&self) -> Option<(posts::Cue, [f32; 3])> {
+        fn cue(&self) -> Option<[f32; 3]> {
             let mut v = BotView {
                 playing: true,
                 origin: self.guard,
@@ -6550,7 +6526,7 @@ mod tests {
     fn a_plant_heard_by_a_guard_raises_contact() {
         let mut c = Contact::new(sd_site);
         c.sounds = vec![crate::bots::objective_sound(2, [20.0, 0.0, 0.0])];
-        assert_eq!(c.cue(), Some((posts::Cue::Contact, [20.0, 0.0, 0.0])));
+        assert_eq!(c.cue(), Some([20.0, 0.0, 0.0]));
     }
 
     /// A guard 450 out hears the plant at full hearing; at level 0's
@@ -6759,7 +6735,7 @@ mod tests {
     fn a_lone_capper_on_a_uo_dom_flag_raises_contact() {
         let mut c = Contact::new(|v| dom_flag(v, true));
         c.guard = [0.0, -2000.0, 0.0];
-        assert_eq!(c.cue(), Some((posts::Cue::Contact, [0.0; 3])));
+        assert_eq!(c.cue(), Some([0.0; 3]));
         c.obj = |v| dom_flag(v, false);
         assert_eq!(c.cue(), None);
     }
@@ -6771,7 +6747,7 @@ mod tests {
         let mut c = Contact::new(sd_site);
         c.guard = [0.0, -50.0, 0.0];
         c.steps_heard = vec![crate::bots::step([0.0, 100.0, 0.0], 2, false)];
-        assert_eq!(c.cue(), Some((posts::Cue::Contact, [0.0, 100.0, 0.0])));
+        assert_eq!(c.cue(), Some([0.0, 100.0, 0.0]));
         c.steps_heard = vec![crate::bots::step([0.0, 200.0, 0.0], 2, false)];
         assert_eq!(c.cue(), None, "off the site");
         c.steps_heard = vec![crate::bots::step([0.0, 100.0, 0.0], 2, false)];
@@ -6789,7 +6765,7 @@ mod tests {
         c.guard = [0.0, -50.0, 0.0];
         assert_eq!(c.cue(), None);
         c.obj = |v| dom_flag(v, true);
-        assert_eq!(c.cue(), Some((posts::Cue::Contact, c.centre)));
+        assert_eq!(c.cue(), Some(c.centre));
         c.obj = |_| {};
         let cue = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| c.cue()));
         if cfg!(debug_assertions) {
@@ -7182,7 +7158,7 @@ mod tests {
         let line = lined[0];
         a.views[0].1.enemy = Some(seen(3, [0.0, 400.0, 40.0]));
         a.deal(&mut kept, 500, None);
-        assert_eq!(kept.tally[0].cues, 1);
+        assert_eq!(kept.falling.len(), 1);
         assert!(!kept.collapse.contains_key(&line));
         assert_eq!(hold(&kept, line), posts::Hold::Line);
         assert_eq!(kept.collapse.len(), 1);

@@ -1072,8 +1072,6 @@ impl Bot {
         );
         let fresh = sprint_breath(view);
         let sprint = self.sprint_leg && fresh;
-        self.sprint_run =
-            (forward == 127 && view.on_ground && view.enemy.is_none() && fresh).then_some(sprint);
         if sprint {
             cmd.buttons |= msg::BUTTON_SPRINT_V22;
         } else if view.on_ground && !view.on_ladder && cmd.up == 0 {

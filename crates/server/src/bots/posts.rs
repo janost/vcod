@@ -1801,7 +1801,7 @@ pub fn deal_circuit(
     out
 }
 
-/// A guard pulled back to the objective by a cue ([`Cue`]): it keeps its
+/// A guard pulled back to the objective by a cue (`driver::cue_at`): it keeps its
 /// outpost until `start`, then takes a post round the objective, walking in
 /// with care, until `until`.
 #[derive(Clone, Copy, Debug)]
@@ -1809,23 +1809,6 @@ pub struct Collapse {
     pub key: Key,
     pub start: i32,
     pub until: i32,
-}
-
-/// What pulls a side's guards of one objective back to it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cue {
-    /// A bot of the side sees an enemy within [`CUE_SEEN`] of it.
-    Sighting,
-    /// A guard hears a shot or blast within [`CUE_FIRE`] of it.
-    Gunfire,
-    /// A teammate died within [`CUE_DEATH`] of it, a guard within
-    /// [`CUE_DEATH_HEAR`] of him.
-    Death,
-    /// What the side perceives of an enemy taking it, never where he
-    /// stands: a guard hears an enemy's plant or defuse within [`CUE_FIRE`]
-    /// of it or his step within [`CUE_CONTACT`], or the HUD shows the take
-    /// (`driver::contact_heard`).
-    Contact,
 }
 
 /// The cues' ranges, units, and how long a collapse lasts past the last
@@ -1842,27 +1825,8 @@ pub const COLLAPSE_MS: i32 = 20_000;
 pub const COLLAPSE_SHARE: f32 = 0.5;
 pub const STAGGER_MS: i32 = 1000;
 pub const STAGGER_DRAW_MS: u64 = 600;
-/// A guard pulled back is back within this of the objective.
-pub const BACK_NEAR: f32 = 300.0;
 /// How long a client's death stays in [`Posts::fallen`], ms.
 pub const FALLEN_MS: i32 = 120_000;
-
-/// A side's cues as `bot_match` counts them: collapses started, those a
-/// guard came back from, and the ms from cue to the first back.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CueTally {
-    pub cues: u32,
-    pub back: u32,
-    pub back_ms: u64,
-}
-
-/// One side's collapse onto one objective under way.
-#[derive(Clone, Copy, Debug)]
-pub struct Falling {
-    pub fired: i32,
-    pub until: i32,
-    pub back: bool,
-}
 
 /// What the driver keeps for the posts: the surveys of the graph they were
 /// made on, and each guard's post.
@@ -1905,14 +1869,13 @@ pub struct Posts {
     pub lanes: BTreeMap<usize, Lane>,
     /// Per bot, its pull back to the objective it guards.
     pub collapse: BTreeMap<usize, Collapse>,
-    /// Per side (axis 0, allies 1) and objective, the collapse under way.
-    pub falling: BTreeMap<(usize, Key), Falling>,
+    /// Per side (axis 0, allies 1) and objective, the `level.time` the
+    /// collapse under way runs out.
+    pub falling: BTreeMap<(usize, Key), i32>,
     /// Every playing client on a side last tick, by slot: who died since.
     pub alive: BTreeMap<usize, (i32, [f32; 3])>,
     /// The deaths of the last [`FALLEN_MS`]: team, where, `level.time`.
     pub fallen: Vec<(i32, [f32; 3], i32)>,
-    /// Per side, `bot_match`'s cue counts.
-    pub tally: [CueTally; 2],
     /// Per side, where a teammate last saw the enemy carrying its `ctf`
     /// flag, and when.
     pub carrier: [Option<([f32; 3], i32)>; 2],
@@ -1927,11 +1890,6 @@ pub struct Posts {
 }
 
 impl Posts {
-    /// [`Self::tally`] as plain counts: cues, backs, ms to the first back.
-    pub fn cue_tally(&self) -> [(u32, u32, u64); 2] {
-        self.tally.map(|t| (t.cues, t.back, t.back_ms))
-    }
-
     /// Forgets the memo's traces, ahead of a tick's builds: the shot trace
     /// meets movers, world copies and vehicles, which may have moved since
     /// the last tick's ([`Memo`]).

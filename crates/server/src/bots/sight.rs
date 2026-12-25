@@ -943,9 +943,7 @@ impl Bot {
             r.ticks = r.ticks.saturating_sub(1);
             r.look = r.look.map(|n| n.saturating_sub(1));
         }
-        let hunted = self.hunt_arrived(view);
-        self.hunts += u32::from(hunted);
-        if hunted
+        if self.hunt_arrived(view)
             || self.recall.is_some_and(|r| {
                 r.ticks == 0
                     || arrived(view.origin, r.at)
@@ -1160,7 +1158,6 @@ mod tests {
         v.origin = [390.0, 140.0, 64.0];
         bot.think(&v);
         assert!(bot.recall.is_none());
-        assert_eq!(bot.tactics()[2], 1);
     }
 
     #[test]

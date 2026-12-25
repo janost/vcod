@@ -259,10 +259,6 @@ pub struct Cover {
     /// last tick.
     last_peek: Option<([f32; 3], Peek)>,
     showing: bool,
-    /// Peeks started, and those from the spot and pose of the one before
-    /// (the `bot_match` re-peek column).
-    pub(super) peeks: u32,
-    pub(super) repeeks: u32,
 }
 
 impl Default for Cover {
@@ -272,8 +268,6 @@ impl Default for Cover {
             hold: None,
             last_peek: None,
             showing: false,
-            peeks: 0,
-            repeeks: 0,
         }
     }
 }
@@ -447,20 +441,15 @@ impl Bot {
             return;
         }
         if !hide && !self.cover.showing {
-            let repeats = |c: &Cover, h: &Hold| {
-                c.last_peek
-                    .is_some_and(|(at, p)| same_spot(at, h.spot.at) && p == h.pose)
-            };
             if self.wary
-                && repeats(&self.cover, &h)
+                && (self.cover.last_peek)
+                    .is_some_and(|(at, p)| same_spot(at, h.spot.at) && p == h.pose)
                 && let Some(alt) = h.spot.alt
                 && !self.slips(self.skill.peek_repeat)
             {
                 h.pose = if h.pose == alt { h.spot.peek } else { alt };
                 self.cover.hold = Some(h);
             }
-            self.cover.peeks += 1;
-            self.cover.repeeks += u32::from(repeats(&self.cover, &h));
             self.cover.last_peek = Some((h.spot.at, h.pose));
         }
         self.cover.showing = !hide;
@@ -673,7 +662,6 @@ mod tests {
             }
         }
         assert_eq!(peeks.len(), 3, "{peeks:?}");
-        assert_eq!(bot.tactics()[1], 0);
         v.enemy = None;
         v.cover = None;
         v.busy_ms = 0;
@@ -696,13 +684,17 @@ mod tests {
                 bot.rng = Bot::new("allies", true, seed).rng;
                 bot.skill = crate::bots::Skill::level(level);
                 v.cover.as_mut().unwrap().alt = Some(Peek::LowLean(-1));
+                let mut repeats = 0;
                 for i in 0..8 {
                     v.busy_ms = if i % 2 == 0 { 0 } else { 1500 };
                     for _ in 0..3 {
+                        let was = bot.cover;
                         bot.think(&v);
+                        let starts = bot.cover.showing && !was.showing;
+                        repeats += u32::from(starts && bot.cover.last_peek == was.last_peek);
                     }
                 }
-                bot.cover.repeeks
+                repeats
             })
             .sum()
     }
