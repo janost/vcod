@@ -455,7 +455,7 @@ impl Server {
             sv_map_rotation: String::new(),
             // The first map's load toggled it from zero, as every later
             // one does (`spawn_server`).
-            snap_flag_server_bit: console::SNAPFLAG_SERVERCOUNT,
+            snap_flag_server_bit: vcod_common::net::flags::SNAPFLAG_SERVERCOUNT,
             carried_cvars: None,
             level_cvars: None,
             gametype_seen: None,

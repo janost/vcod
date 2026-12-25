@@ -143,7 +143,7 @@ impl Server {
         // Step 11.
         self.change_max_clients();
         // Step 13.
-        self.game.snap_flag_server_bit ^= console::SNAPFLAG_SERVERCOUNT;
+        self.game.snap_flag_server_bit ^= vcod_common::net::flags::SNAPFLAG_SERVERCOUNT;
         // Step 15's `Cvar_Set("mapname", ...)` and the collision with it.
         self.game.cfg.map = map.to_string();
         world
@@ -354,7 +354,7 @@ impl Server {
         // since a restart keeps the map and its collision.
         self.game.module.pending_explosions.clear();
         self.game.module.weapon_changes.clear();
-        self.game.snap_flag_server_bit ^= console::SNAPFLAG_SERVERCOUNT;
+        self.game.snap_flag_server_bit ^= vcod_common::net::flags::SNAPFLAG_SERVERCOUNT;
         // Step 5: only the low nibble moves.
         self.game.server_id = console::next_restart_id(self.game.server_id);
         // A restart keeps the table, so the incoming level finds each name at its old index
