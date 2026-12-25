@@ -15,9 +15,9 @@ use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V2
 const SCRIPT: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_modelbounds.gsc");
 
-fn ours(fs: vcod_common::pk3::Pk3Fs, proto: Option<&'static Cod1Wire>) -> Vec<String> {
+fn ours(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) -> Vec<String> {
     let (mut sv, mut now) = common::Boot {
-        proto: Some(proto.unwrap_or(&PROTOCOL_V1)),
+        proto: Some(proto),
         script: Some(SCRIPT),
         ..common::Boot::new("mp_carentan", "probe_modelbounds")
     }
@@ -42,7 +42,9 @@ fn traces(lines: &[String]) -> Vec<(String, bool, f32)> {
     out
 }
 
-fn compare(fixture: &str, log: Vec<String>) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire, fixture: &str) {
+    let Some(fs) = fs else { return };
+    let log = ours(fs, proto);
     let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
     let (r, o) = (traces(&retail), traces(&log));
     assert_eq!(r.len(), 138);
@@ -63,33 +65,18 @@ fn compare(fixture: &str, log: Vec<String>) {
 
 #[test]
 fn the_model_bounds_reject_on_11() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    compare(
-        include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-bounds.txt"),
-        ours(fs, None),
-    );
+    let fixture = include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-bounds.txt");
+    check(vcod_common::testing::game_fs_11(), &PROTOCOL_V1, fixture);
 }
 
 #[test]
 fn the_model_bounds_reject_on_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    compare(
-        include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-bounds-1.5.txt"),
-        ours(fs, Some(&PROTOCOL_V6)),
-    );
+    let fixture = include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-bounds-1.5.txt");
+    check(vcod_common::testing::game_fs_15(), &PROTOCOL_V6, fixture);
 }
 
 #[test]
 fn the_model_bounds_reject_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    compare(
-        include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-bounds-1.5.txt"),
-        ours(fs, Some(&PROTOCOL_V22)),
-    );
+    let fixture = include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-bounds-1.5.txt");
+    check(vcod_common::testing::uo_fs(), &PROTOCOL_V22, fixture);
 }

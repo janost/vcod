@@ -161,7 +161,8 @@ fn ours(
 }
 
 /// Ours against one retail log of the probe.
-fn check(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, retail: &str) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire, retail: &str) {
+    let Some(fs) = fs else { return };
     let retail: Vec<String> = retail.lines().map(str::to_string).collect();
     let (ours, lifts) = ours(fs, proto, &rests(&retail));
     // Every item lands once, inside its patch's lift range; the log prints
@@ -202,11 +203,8 @@ fn check(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, retail: &str) {
 
 #[test]
 fn the_touch_pass_wakes_its_threads_in_retails_order() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_11(),
         &PROTOCOL_V1,
         include_str!("fixtures/touchorder/mp_pavlov.txt"),
     );
@@ -215,11 +213,8 @@ fn the_touch_pass_wakes_its_threads_in_retails_order() {
 /// Retail 1.5b's run: the same lines as 1.1d's.
 #[test]
 fn the_touch_pass_wakes_its_threads_in_retails_order_on_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_15(),
         &PROTOCOL_V6,
         include_str!("fixtures/touchorder/mp_pavlov-1.5.txt"),
     );
@@ -228,11 +223,8 @@ fn the_touch_pass_wakes_its_threads_in_retails_order_on_1_5() {
 /// Retail UO 1.51b's run: the same lines as 1.1d's.
 #[test]
 fn the_touch_pass_wakes_its_threads_in_retails_order_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::uo_fs(),
         &PROTOCOL_V22,
         include_str!("fixtures/touchorder/mp_pavlov-uo.txt"),
     );
@@ -263,7 +255,8 @@ fn trigqueue(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) -> Vec<Strin
 /// spot, its waiter running after the step; a thread off the frame grid
 /// queues after the rounds, so its entries are handed out next frame, 256
 /// rounds of one.
-fn check_trigqueue(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) {
+fn check_trigqueue(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire) {
+    let Some(fs) = fs else { return };
     let retail: Vec<&str> = include_str!("fixtures/touchorder/trigqueue.txt")
         .lines()
         .filter(|l| l.starts_with("PROBE"))
@@ -274,24 +267,15 @@ fn check_trigqueue(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) {
 
 #[test]
 fn a_full_trigger_queue_notifies_on_the_spot_on_1_1() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    check_trigqueue(fs, &PROTOCOL_V1);
+    check_trigqueue(vcod_common::testing::game_fs_11(), &PROTOCOL_V1);
 }
 
 #[test]
 fn a_full_trigger_queue_notifies_on_the_spot_on_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check_trigqueue(fs, &PROTOCOL_V6);
+    check_trigqueue(vcod_common::testing::game_fs_15(), &PROTOCOL_V6);
 }
 
 #[test]
 fn a_full_trigger_queue_notifies_on_the_spot_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check_trigqueue(fs, &PROTOCOL_V22);
+    check_trigqueue(vcod_common::testing::uo_fs(), &PROTOCOL_V22);
 }

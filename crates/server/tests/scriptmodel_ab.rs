@@ -183,11 +183,12 @@ fn surf_traces(lines: &[String]) -> Vec<(String, String, bool, f32, [f32; 6])> {
 /// stored bounds, not the one a clip of every triangle would (combat doc
 /// 2.7.1); the world alone meets none.
 fn surfs_gate(
-    fs: vcod_common::pk3::Pk3Fs,
+    fs: Option<vcod_common::pk3::Pk3Fs>,
     proto: &'static vcod_common::net::protocol::Cod1Wire,
     xmodel: &str,
     fixture: &str,
 ) {
+    let Some(fs) = fs else { return };
     let (mut sv, mut now) = common::Boot {
         proto: Some(proto),
         script: Some(SCRIPT),
@@ -220,11 +221,8 @@ fn surfs_gate(
 /// The Kübelwagen's 17 bone-framed surfaces on 1.1d.
 #[test]
 fn a_script_model_clips_surface_by_surface() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     surfs_gate(
-        fs,
+        vcod_common::testing::game_fs_11(),
         &PROTOCOL_V1,
         "xmodel/vehicle_german_kubelwagen",
         include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-surfs.txt"),
@@ -234,11 +232,8 @@ fn a_script_model_clips_surface_by_surface() {
 /// The same on 1.5b.
 #[test]
 fn a_script_model_clips_surface_by_surface_on_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     surfs_gate(
-        fs,
+        vcod_common::testing::game_fs_15(),
         &PROTOCOL_V6,
         "xmodel/vehicle_german_kubelwagen",
         include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-surfs.txt"),
@@ -258,10 +253,12 @@ fn a_script_model_clips_surface_by_surface_on_uo() {
             include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-surfs-panzeriv-uo.txt"),
         ),
     ] {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        surfs_gate(fs, &PROTOCOL_V22, xmodel, fixture);
+        surfs_gate(
+            vcod_common::testing::uo_fs(),
+            &PROTOCOL_V22,
+            xmodel,
+            fixture,
+        );
     }
 }
 
@@ -1060,11 +1057,8 @@ fn prone_cmds_gate(map: &str, yaw: f32, fixture: &str) {
 /// install.
 #[test]
 fn a_frag_rolls_up_terrain_like_retail_on_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     compare_rolls(
-        fs,
+        vcod_common::testing::game_fs_15(),
         include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-roll-1.5.txt"),
     );
 }
@@ -1073,11 +1067,8 @@ fn a_frag_rolls_up_terrain_like_retail_on_15() {
 /// the grade at UO's 0.4 of the reflection (cod11-combat.md 12.4).
 #[test]
 fn a_frag_strikes_a_prone_body_on_a_grade_like_retail_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     compare_rolls(
-        fs,
+        vcod_common::testing::uo_fs(),
         include_str!("fixtures/scriptmodel/mp_brecourt-scriptmodel-roll-uo-cmds.txt"),
     );
 }
@@ -1085,7 +1076,8 @@ fn a_frag_strikes_a_prone_body_on_a_grade_like_retail_on_uo() {
 /// The prone part on mp_brecourt against `fixture`: each frag's distinct
 /// snapshot states up to its explode (`trType`, base bits, ground)
 /// retail's, in order.
-fn compare_rolls(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
+fn compare_rolls(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
+    let Some(fs) = fs else { return };
     // Ours logs a missile until its explode.
     let retail: Vec<String> = fixture
         .lines()
@@ -1142,11 +1134,8 @@ fn shooter_origins(lines: &[String]) -> Vec<[f32; 3]> {
 /// retail's ground (12.6). Runs only with `COD_DIR` at a 1.5 install.
 #[test]
 fn a_frag_leaves_15s_untruncated_muzzle() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     compare_throw_starts(
-        fs,
+        vcod_common::testing::game_fs_15(),
         include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-throw-1.5.txt"),
     );
 }
@@ -1278,11 +1267,8 @@ fn prone_back_gate(fs: vcod_common::pk3::Pk3Fs, fixture: &str, rests: bool) {
 /// Runs only with `COD_DIR` at a UO install.
 #[test]
 fn a_frag_leaves_uos_untruncated_muzzle() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     compare_throw_starts(
-        fs,
+        vcod_common::testing::uo_fs(),
         include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-throw-uo.txt"),
     );
 }
@@ -1304,7 +1290,8 @@ fn thrower_lines(lines: &[String]) -> Vec<([f32; 3], [f32; 3])> {
 /// on the spawn point under retail's first `PROBE thrower` line: every
 /// frame of his first second on retail's float, both frags' first base on
 /// retail's (each side's his origin plus 60), and where each comes to rest.
-fn compare_throw_starts(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
+fn compare_throw_starts(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
+    let Some(fs) = fs else { return };
     let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
     let rt = thrower_lines(&retail);
     let landed = rt.first().expect("a PROBE thrower line").0;

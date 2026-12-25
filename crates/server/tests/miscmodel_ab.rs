@@ -36,7 +36,8 @@ fn traces(text: impl IntoIterator<Item = String>) -> Vec<(String, String, f32, [
         .collect()
 }
 
-fn gate(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, map: &str, fixture: &str) {
+fn gate(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire, map: &str, fixture: &str) {
+    let Some(fs) = fs else { return };
     let (mut sv, mut now) = common::Boot {
         proto: Some(proto),
         script: Some(SCRIPT),
@@ -66,10 +67,12 @@ const CHATEAU: &str = include_str!("fixtures/miscmodel/mp_chateau-miscmodel.txt"
 #[test]
 fn a_static_model_clips_surface_by_surface() {
     for (map, fixture) in [("mp_depot", DEPOT), ("mp_chateau", CHATEAU)] {
-        let Some(fs) = vcod_common::testing::game_fs_11() else {
-            return;
-        };
-        gate(fs, &PROTOCOL_V1, map, fixture);
+        gate(
+            vcod_common::testing::game_fs_11(),
+            &PROTOCOL_V1,
+            map,
+            fixture,
+        );
     }
 }
 
@@ -77,10 +80,12 @@ fn a_static_model_clips_surface_by_surface() {
 #[test]
 fn a_static_model_clips_surface_by_surface_on_15() {
     for (map, fixture) in [("mp_depot", DEPOT), ("mp_chateau", CHATEAU)] {
-        let Some(fs) = vcod_common::testing::game_fs_15() else {
-            return;
-        };
-        gate(fs, &PROTOCOL_V6, map, fixture);
+        gate(
+            vcod_common::testing::game_fs_15(),
+            &PROTOCOL_V6,
+            map,
+            fixture,
+        );
     }
 }
 
@@ -88,9 +93,6 @@ fn a_static_model_clips_surface_by_surface_on_15() {
 #[test]
 fn a_static_model_clips_surface_by_surface_on_uo() {
     for (map, fixture) in [("mp_depot", DEPOT), ("mp_chateau", CHATEAU)] {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        gate(fs, &PROTOCOL_V22, map, fixture);
+        gate(vcod_common::testing::uo_fs(), &PROTOCOL_V22, map, fixture);
     }
 }

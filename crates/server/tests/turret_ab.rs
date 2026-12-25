@@ -2919,7 +2919,8 @@ fn seatnext_read<'a>(mut log: impl Iterator<Item = &'a str>) -> Option<String> {
 /// (cod11-gametypes-re-bel.md 8.6): 0 on 1.1, the yaw through
 /// `SHORT2ANGLE` on UO. A frame later, on the cmds retail's next frame ran,
 /// the script reads retail's `PROBE seatnext`.
-fn a_gunner_spawned_off_the_gun(fs: Pk3Fs, p: &'static Cod1Wire, fixture: &str) {
+fn a_gunner_spawned_off_the_gun(fs: Option<Pk3Fs>, p: &'static Cod1Wire, fixture: &str) {
+    let Some(fs) = fs else { return };
     let mut rig = build_on(
         fs,
         p,
@@ -3014,11 +3015,8 @@ fn a_gunner_spawned_off_the_gun(fs: Pk3Fs, p: &'static Cod1Wire, fixture: &str) 
 
 #[test]
 fn a_gunner_spawned_off_the_gun_reads_retail_s_origin() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     a_gunner_spawned_off_the_gun(
-        fs,
+        vcod_common::testing::game_fs_11(),
         &PROTOCOL_V1,
         include_str!("fixtures/seatspawn/mp_carentan-turret.txt"),
     );
@@ -3026,11 +3024,8 @@ fn a_gunner_spawned_off_the_gun_reads_retail_s_origin() {
 
 #[test]
 fn a_gunner_spawned_off_the_gun_reads_retail_s_origin_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     a_gunner_spawned_off_the_gun(
-        fs,
+        vcod_common::testing::uo_fs(),
         &PROTOCOL_V22,
         include_str!("fixtures/seatspawn/mp_carentan-turret-uo.txt"),
     );

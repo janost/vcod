@@ -376,7 +376,8 @@ fn file_key(stock: &[u8], key: &str) -> f32 {
 /// the next two and the gun kick the two after. The spring's speeds after the
 /// cmd read which draws it got. No capture gates the order: retail seeds
 /// libc off the clock.
-fn fire_cmd_draw_order(p: &'static Cod1Wire, fs: Pk3Fs) {
+fn fire_cmd_draw_order(p: &'static Cod1Wire, fs: Option<Pk3Fs>) {
+    let Some(fs) = fs else { return };
     const SEED: u64 = 7;
     let stock = fs.read(&format!("weapons/mp/{WEAPON}")).expect("thompson");
     let range = |axis: &str| {
@@ -425,16 +426,10 @@ fn fire_cmd_draw_order(p: &'static Cod1Wire, fs: Pk3Fs) {
 
 #[test]
 fn a_fire_cmds_anim_draw_precedes_its_recoil_draws_on_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    fire_cmd_draw_order(&PROTOCOL_V6, fs);
+    fire_cmd_draw_order(&PROTOCOL_V6, vcod_common::testing::game_fs_15());
 }
 
 #[test]
 fn a_fire_cmds_anim_draw_precedes_its_recoil_draws_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    fire_cmd_draw_order(&PROTOCOL_V22, fs);
+    fire_cmd_draw_order(&PROTOCOL_V22, vcod_common::testing::uo_fs());
 }

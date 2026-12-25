@@ -128,7 +128,8 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) -> Vec<String> {
 }
 
 /// Ours against one retail log of the one-client run.
-fn check(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, retail: &str) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire, retail: &str) {
+    let Some(fs) = fs else { return };
     let retail: Vec<String> = retail.lines().map(str::to_string).collect();
     let ours = ours(fs, proto);
     let r = groups(&retail);
@@ -138,11 +139,8 @@ fn check(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, retail: &str) {
 
 #[test]
 fn one_packets_threads_run_in_retails_order() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_11(),
         &PROTOCOL_V1,
         include_str!("fixtures/threadorder/mp_pavlov.txt"),
     );
@@ -151,11 +149,8 @@ fn one_packets_threads_run_in_retails_order() {
 /// Retail 1.5b's run: 1.1d's lines.
 #[test]
 fn one_packets_threads_run_in_retails_order_on_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_15(),
         &PROTOCOL_V6,
         include_str!("fixtures/threadorder/mp_pavlov-1.5.txt"),
     );
@@ -164,11 +159,8 @@ fn one_packets_threads_run_in_retails_order_on_1_5() {
 /// Retail UO 1.51b's run: 1.1d's lines.
 #[test]
 fn one_packets_threads_run_in_retails_order_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::uo_fs(),
         &PROTOCOL_V22,
         include_str!("fixtures/threadorder/mp_pavlov-uo.txt"),
     );
@@ -272,7 +264,8 @@ fn ours_pair(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) -> Vec<Strin
 }
 
 /// Ours against one retail log of the two-client run.
-fn check_pair(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, retail: &str) {
+fn check_pair(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire, retail: &str) {
+    let Some(fs) = fs else { return };
     let retail: Vec<String> = retail.lines().map(str::to_string).collect();
     let ours = ours_pair(fs, proto);
     assert_eq!(
@@ -285,11 +278,8 @@ fn check_pair(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, retail: &st
 
 #[test]
 fn two_packets_in_one_frame_run_the_later_ones_threads_first() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check_pair(
-        fs,
+        vcod_common::testing::game_fs_11(),
         &PROTOCOL_V1,
         include_str!("fixtures/threadorder/mp_pavlov-pair.txt"),
     );
@@ -297,11 +287,8 @@ fn two_packets_in_one_frame_run_the_later_ones_threads_first() {
 
 #[test]
 fn two_packets_in_one_frame_run_the_later_ones_threads_first_on_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check_pair(
-        fs,
+        vcod_common::testing::game_fs_15(),
         &PROTOCOL_V6,
         include_str!("fixtures/threadorder/mp_pavlov-pair-1.5.txt"),
     );
@@ -309,11 +296,8 @@ fn two_packets_in_one_frame_run_the_later_ones_threads_first_on_1_5() {
 
 #[test]
 fn two_packets_in_one_frame_run_the_later_ones_threads_first_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check_pair(
-        fs,
+        vcod_common::testing::uo_fs(),
         &PROTOCOL_V22,
         include_str!("fixtures/threadorder/mp_pavlov-pair-uo.txt"),
     );

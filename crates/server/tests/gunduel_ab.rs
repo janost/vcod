@@ -337,7 +337,8 @@ struct Gap {
     why: &'static str,
 }
 
-fn check(fs: vcod_common::pk3::Pk3Fs, c: &Case, near: Near, gaps: &[Gap]) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, c: &Case, near: Near, gaps: &[Gap]) {
+    let Some(fs) = fs else { return };
     let retail = probe_lines(c.fixture.lines());
     let ours = ours(fs, c);
     let ours = probe_lines(ours.iter().map(String::as_str));
@@ -468,39 +469,30 @@ const NEAR_15: Near = Near {
 
 #[test]
 fn two_gunners_in_each_others_arc_match_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     let c = Case {
         fixture: include_str!("fixtures/gunduel/mp_carentan-gunduel.txt"),
         join_ms: 8500,
         late_ms: 3050,
     };
-    check(fs, &c, NEAR_15, &[]);
+    check(vcod_common::testing::game_fs_11(), &c, NEAR_15, &[]);
 }
 
 #[test]
 fn two_gunners_in_each_others_arc_match_15b() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     let c = Case {
         fixture: include_str!("fixtures/gunduel/mp_carentan-gunduel-1.5.txt"),
         join_ms: 7800,
         late_ms: 3100,
     };
-    check(fs, &c, NEAR_15, &[]);
+    check(vcod_common::testing::game_fs_15(), &c, NEAR_15, &[]);
 }
 
 #[test]
 fn two_gunners_in_each_others_arc_match_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     let c = Case {
         fixture: include_str!("fixtures/gunduel/mp_carentan-gunduel-uo.txt"),
         join_ms: 8700,
         late_ms: 3100,
     };
-    check(fs, &c, NEAR_15, &[]);
+    check(vcod_common::testing::uo_fs(), &c, NEAR_15, &[]);
 }

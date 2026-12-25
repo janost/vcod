@@ -741,7 +741,8 @@ fn exact_rows<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<String, Vec<
 /// every float to retail's bit: the tag's matrix off the DObj's records
 /// through the engines' skeleton build and `G_CalcTagParentAxis`
 /// (cod11-movers.md 16.5).
-fn exact_linkattach(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
+fn exact_linkattach(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
+    let Some(fs) = fs else { return };
     let sv = run_linkattach(fs, true);
     let retail = exact_rows(fixture.lines());
     let ours = exact_rows(sv.script_log().iter().map(String::as_str));
@@ -773,27 +774,16 @@ fn exact_linkattach(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
 
 #[test]
 fn a_tag_on_an_attached_model_takes_a_link_like_retail_on_15() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    if vcod_server::server::install_protocol(&fs).transport.version
-        != vcod_common::net::protocol::PROTOCOL_V6.transport.version
-    {
-        return;
-    }
     exact_linkattach(
-        fs,
+        vcod_common::testing::game_fs_15(),
         include_str!("fixtures/movers/mp_carentan-dm-linkattach-1.5.txt"),
     );
 }
 
 #[test]
 fn a_tag_on_an_attached_model_takes_a_link_like_retail_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     exact_linkattach(
-        fs,
+        vcod_common::testing::uo_fs(),
         include_str!("fixtures/movers/mp_carentan-dm-linkattach-uo.txt"),
     );
 }

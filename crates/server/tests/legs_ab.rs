@@ -1091,25 +1091,20 @@ fn a_body_jumping_on_the_run_is_posed_like_retail() {
 /// (`-jump-1.5.txt`), ours spawned on retail's spawn point.
 #[test]
 fn a_body_jumping_on_the_run_is_posed_like_retail_on_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check_placed_both_take(fs, "jump-1.5");
+    check_placed_both_take(vcod_common::testing::game_fs_15(), "jump-1.5");
 }
 
 /// [`a_body_jumping_on_the_run_is_posed_like_retail_on_15`] on UO.
 #[test]
 fn a_body_jumping_on_the_run_is_posed_like_retail_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check_placed_both_take(fs, "jump-uo");
+    check_placed_both_take(vcod_common::testing::uo_fs(), "jump-uo");
 }
 
 /// A 1.5b or UO take beside `probe_both` whose join is logged, as
 /// [`check_probe_both_take`], ours spawned where retail's probe did: those
 /// controllers ease from the spawn's view.
-fn check_placed_both_take(fs: vcod_common::pk3::Pk3Fs, take: &str) {
+fn check_placed_both_take(fs: Option<vcod_common::pk3::Pk3Fs>, take: &str) {
+    let Some(fs) = fs else { return };
     run_placed_both_take(fs, take, &[]);
 }
 

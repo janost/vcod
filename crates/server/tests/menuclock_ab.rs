@@ -118,7 +118,8 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) -> (Vec<String>, 
     (sv.script_log().to_vec(), plays)
 }
 
-fn check(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, log: &str, capture: &str) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire, log: &str, capture: &str) {
+    let Some(fs) = fs else { return };
     let log: Vec<String> = log.lines().map(str::to_string).collect();
     let retail = summary(&log, &retail_plays(capture));
     let (our_log, plays) = ours(fs, proto);
@@ -129,11 +130,8 @@ fn check(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, log: &str, captu
 
 #[test]
 fn a_menu_answers_spawn_runs_on_retails_clock() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_11(),
         &PROTOCOL_V1,
         include_str!("fixtures/threadorder/menuclock-log.txt"),
         include_str!("fixtures/threadorder/menuclock-first.txt"),
@@ -142,11 +140,8 @@ fn a_menu_answers_spawn_runs_on_retails_clock() {
 
 #[test]
 fn a_menu_answers_spawn_runs_on_retails_clock_on_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_15(),
         &PROTOCOL_V6,
         include_str!("fixtures/threadorder/menuclock-log.txt"),
         include_str!("fixtures/threadorder/menuclock-first-1.5.txt"),
@@ -155,11 +150,8 @@ fn a_menu_answers_spawn_runs_on_retails_clock_on_1_5() {
 
 #[test]
 fn a_menu_answers_spawn_runs_on_retails_clock_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::uo_fs(),
         &PROTOCOL_V22,
         include_str!("fixtures/threadorder/menuclock-log-uo.txt"),
         include_str!("fixtures/threadorder/menuclock-first-uo.txt"),

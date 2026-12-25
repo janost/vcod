@@ -433,7 +433,8 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<
 }
 
 /// The capture's impacts against ours, one for one.
-fn check(p: &'static Cod1Wire, fs: Pk3Fs, part: Part, tag: &str) {
+fn check(p: &'static Cod1Wire, fs: Option<Pk3Fs>, part: Part, tag: &str) {
+    let Some(fs) = fs else { return };
     let path = format!(
         "tests/fixtures/playerstate/{MAP}-dm-slope-8ms-moveshot-{}-{tag}.txt",
         part.name
@@ -484,19 +485,18 @@ fn check(p: &'static Cod1Wire, fs: Pk3Fs, part: Part, tag: &str) {
 /// 1.5b's rounds fired strafing, running, crouched, sighted and leaning.
 #[test]
 fn a_15_moving_and_leaning_muzzle_lands_as_on_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check(&PROTOCOL_V6, fs, WALK, "1.5");
+    check(
+        &PROTOCOL_V6,
+        vcod_common::testing::game_fs_15(),
+        WALK,
+        "1.5",
+    );
 }
 
 /// United Offensive's.
 #[test]
 fn a_uo_moving_and_leaning_muzzle_lands_as_on_retail() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check(&PROTOCOL_V22, fs, WALK, "uo");
+    check(&PROTOCOL_V22, vcod_common::testing::uo_fs(), WALK, "uo");
 }
 
 /// United Offensive's mg30cal from the bipod short of the wall: the muzzle
@@ -504,10 +504,7 @@ fn a_uo_moving_and_leaning_muzzle_lands_as_on_retail() {
 /// leaves from 13 units further forward than the eye.
 #[test]
 fn a_uo_bipod_muzzle_stops_on_the_wall_as_on_retail() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check(&PROTOCOL_V22, fs, BIPOD, "uo");
+    check(&PROTOCOL_V22, vcod_common::testing::uo_fs(), BIPOD, "uo");
 }
 
 /// The same bipod with a script model's point in the muzzle trace's way:
@@ -515,8 +512,10 @@ fn a_uo_bipod_muzzle_stops_on_the_wall_as_on_retail() {
 /// muzzle sits at x 1979.875 (cod11-combat.md 2.1).
 #[test]
 fn a_uo_bipod_muzzle_stops_on_a_script_model_as_on_retail() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check(&PROTOCOL_V22, fs, BIPOD_POINT, "uo");
+    check(
+        &PROTOCOL_V22,
+        vcod_common::testing::uo_fs(),
+        BIPOD_POINT,
+        "uo",
+    );
 }

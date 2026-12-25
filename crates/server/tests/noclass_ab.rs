@@ -32,7 +32,8 @@ fn probe_lines<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<String> {
 /// illegal string: retail 1.1d and UO died there (`run_probe.sh`'s
 /// `developer 1`), while 1.5b ran on to the next line and dropped the
 /// client after (gametypes doc 7.3), as ours runs on below 1.
-fn check(fs: vcod_common::pk3::Pk3Fs, fixture: &str, developer: &str) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str, developer: &str) {
+    let Some(fs) = fs else { return };
     let (mut sv, mut now) = common::Boot {
         script: Some(SCRIPT),
         cvars: &[("developer", developer)],
@@ -75,19 +76,17 @@ fn check(fs: vcod_common::pk3::Pk3Fs, fixture: &str, developer: &str) {
 
 #[test]
 fn a_connected_client_reads_as_retail_11() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    check(fs, include_str!("fixtures/noclass/mp_carentan.txt"), "1");
+    check(
+        vcod_common::testing::game_fs_11(),
+        include_str!("fixtures/noclass/mp_carentan.txt"),
+        "1",
+    );
 }
 
 #[test]
 fn a_connected_client_reads_as_retail_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_15(),
         include_str!("fixtures/noclass/mp_carentan-1.5.txt"),
         "0",
     );
@@ -95,8 +94,9 @@ fn a_connected_client_reads_as_retail_15() {
 
 #[test]
 fn a_connected_client_reads_as_retail_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check(fs, include_str!("fixtures/noclass/mp_carentan-uo.txt"), "1");
+    check(
+        vcod_common::testing::uo_fs(),
+        include_str!("fixtures/noclass/mp_carentan-uo.txt"),
+        "1",
+    );
 }

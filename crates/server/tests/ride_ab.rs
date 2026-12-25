@@ -766,28 +766,32 @@ const MOVERREADS_15: &str = "tests/fixtures/movers/mp_carentan-dm-moverreads-1.5
 /// every line exact.
 #[test]
 fn mover_script_reads_match_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
-        return;
-    };
-    mover_reads(&PROTOCOL_V1, fs, MOVERREADS_PROBE, MOVERREADS);
+    mover_reads(
+        &PROTOCOL_V1,
+        vcod_common::testing::game_fs_11(),
+        MOVERREADS_PROBE,
+        MOVERREADS,
+    );
 }
 
 #[test]
 fn mover_script_reads_match_retail_on_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    mover_reads(&PROTOCOL_V6, fs, MOVERREADS_PROBE, MOVERREADS_15);
+    mover_reads(
+        &PROTOCOL_V6,
+        vcod_common::testing::game_fs_15(),
+        MOVERREADS_PROBE,
+        MOVERREADS_15,
+    );
 }
 
 #[test]
 fn mover_script_reads_match_retail_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR is not a UO install: skipping");
-        return;
-    };
-    mover_reads(&PROTOCOL_V22, fs, MOVERREADS_PROBE, MOVERREADS_15);
+    mover_reads(
+        &PROTOCOL_V22,
+        vcod_common::testing::uo_fs(),
+        MOVERREADS_PROBE,
+        MOVERREADS_15,
+    );
 }
 
 /// A gsc-only mover probe: its gametype name and source.
@@ -812,36 +816,41 @@ const MOVERRAMP_15: &str = "tests/fixtures/movers/mp_carentan-dm-moverramp-1.5.t
 /// exact.
 #[test]
 fn mover_ramps_match_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR unset or has no main/: skipping");
-        return;
-    };
-    mover_reads(&PROTOCOL_V1, fs, MOVERRAMP_PROBE, MOVERRAMP);
+    mover_reads(
+        &PROTOCOL_V1,
+        vcod_common::testing::game_fs_11(),
+        MOVERRAMP_PROBE,
+        MOVERRAMP,
+    );
 }
 
 #[test]
 fn mover_ramps_match_retail_on_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    mover_reads(&PROTOCOL_V6, fs, MOVERRAMP_PROBE, MOVERRAMP_15);
+    mover_reads(
+        &PROTOCOL_V6,
+        vcod_common::testing::game_fs_15(),
+        MOVERRAMP_PROBE,
+        MOVERRAMP_15,
+    );
 }
 
 #[test]
 fn mover_ramps_match_retail_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR is not a UO install: skipping");
-        return;
-    };
-    mover_reads(&PROTOCOL_V22, fs, MOVERRAMP_PROBE, MOVERRAMP_15);
+    mover_reads(
+        &PROTOCOL_V22,
+        vcod_common::testing::uo_fs(),
+        MOVERRAMP_PROBE,
+        MOVERRAMP_15,
+    );
 }
 
 fn mover_reads(
     proto: &'static Cod1Wire,
-    fs: vcod_common::pk3::Pk3Fs,
+    fs: Option<vcod_common::pk3::Pk3Fs>,
     (name, source): MoverProbe,
     fixture: &str,
 ) {
+    let Some(fs) = fs else { return };
     let (mut sv, mut now) = common::Boot {
         proto: Some(proto),
         script: Some(source),
