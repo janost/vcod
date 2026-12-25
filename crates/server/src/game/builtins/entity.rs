@@ -548,8 +548,7 @@ pub fn spawn_struct(_host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Val
 }
 
 /// `delete()` notifies `"death"`, unlinks the clip and arms the free for `DELETE_DEFER_MS` out, so
-/// a `getEntArray` until then still sees the entity (object model doc 14). CoD4's number joins the
-/// free list in the call.
+/// a `getEntArray` until then still sees the entity (object model doc 14).
 pub fn delete(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let client = host.ents.get(id).is_some_and(|e| e.client.is_some());
@@ -558,9 +557,6 @@ pub fn delete(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> 
     }
     let death = cx.intern_folded("death");
     cx.notify(Target::Entity(id), death, vec![Value::Entity(id)]);
-    if host.profile.delete_queues_number {
-        host.ents.queue_number(id);
-    }
     unlink_and_free(host, id);
     Ok(Value::Undefined)
 }
@@ -578,6 +574,10 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
     host.unlink_world_copy(id);
     if client {
         return;
+    }
+    if host.profile.delete_frees_in_call {
+        host.ents.queue_number(id);
+        host.free_turret(id);
     }
     host.ents
         .schedule(id, ThinkFn::Free, host.level_time_ms + DELETE_DEFER_MS);
