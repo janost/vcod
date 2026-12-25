@@ -182,6 +182,8 @@ The weapon byte is the client's own pick
   dropped gun do (a pickup keeps it); the
   RPG shows its rocket while loaded, and Sleight of Hand and Double Tap
   speed the reload and rechamber clips.
+- The view bobs with the walk and sways up a scope, until the breath is
+  held, as the server's rounds do.
 - Move offsets, idle drift, bob and sway; own flash and shell eject on
   `tag_flash` and `tag_brass`; recoil spring, damage kick, landing dip.
 - Shot recoil kicks the view through the cmd's angles; a hit kicks it
@@ -479,10 +481,11 @@ stale player in the scripts.
 14, [cod4-server-gaps.md](../research/cod4-server-gaps.md)):
 
 - `score` gets retail's `b` board ([cod4-hud.md](../research/cod4-hud.md) 7).
+- `sv_privateClients` slots for those who send `sv_privatePassword`.
 - rcon: `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`,
   `clientkick`, `kick` (bans for `sv_kickBanTime`; `kick all`),
   `onlykick`, `tempBanClient`, `tempBanUser`, `banUser`, `banClient`,
-  `unbanUser` (`ban.txt`, `--ban-file`), `heartbeat`, `killserver`, the
+  `unbanUser` (`ban.txt`), `heartbeat`, `killserver`, the
   dvar commands (`set`, `seta`, `setu`, `toggle`, `togglep`, `reset`,
   `setfromdvar`, `dvar_bool`/`int`/`float`, `setdvartotime`),
   `writeconfig`, `vstr`, `exec` (a zone's rawfile, then iwds and files

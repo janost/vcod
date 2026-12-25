@@ -22,16 +22,16 @@
 use std::collections::HashMap;
 
 use glam::Vec3;
-use vcod_cod4::net::clmsg::UserCmd as UserCmd4;
 use vcod_cod4::net::delta::ENTITYNUM_NONE;
-use vcod_cod4::pmove::{PlayerState, button, ef};
+use vcod_cod4::pmove::ef;
 use vcod_gsc::EntId;
 
-use super::{Cod4Bots, cmd_angle, eye};
+use super::{Cod4Bots, eye};
 use crate::bots::BotView;
+use crate::bots::body::{BotCmd, MoveKeys};
 use crate::bots::gun::{
-    GUN_STEP, MIN_RANGE, aim_barrel, arc_enemy, floor_spot, in_arc, look_at, mount_spot,
-    straight_walk,
+    self, GUN_STEP, GunCmd, MIN_RANGE, aim_barrel, arc_enemy, floor_spot, in_arc, look_at,
+    mount_spot, straight_walk,
 };
 use crate::game::cod2_turret::GunInfo;
 use crate::game::cod4::level::Cod4Level;
@@ -80,8 +80,6 @@ const THROW_LOFT: f32 = 12.0;
 const THROW_HOLD_TICKS: u8 = 6;
 /// What a walk to a gun clips against.
 const MASK: u32 = vcod_cod4::pmove::MASK_PLAYERSOLID;
-/// The use key in a 1.7 cmd (`to_cmd4`'s map of `BUTTON_USE`).
-const USE: u32 = 0x8;
 
 /// One bot's business with a gun.
 #[derive(Clone, Copy, Debug, Default)]
@@ -98,19 +96,6 @@ pub(super) struct GunTask {
     /// the spot behind it.
     far: bool,
     spot: Vec3,
-}
-
-/// What the gun step makes of the brain's cmd.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum GunCmd {
-    /// Walking to the gun: use on this cmd or not.
-    Approach { press: bool },
-    /// On the gun: the view, the trigger, a use press to let go.
-    Man {
-        view: [f32; 2],
-        fire: bool,
-        release: bool,
-    },
 }
 
 /// A throw back under way: the view to throw along, the frag key held
@@ -162,13 +147,6 @@ fn covers(gun: &GunInfo, at: Vec3) -> bool {
     in_arc(gun, at) && gun.origin.distance(at) > MIN_RANGE
 }
 
-/// The cmd's angles for `view` over 1.7's float `delta_angles`.
-fn cmd_angles(c: &mut UserCmd4, view: [f32; 2], delta: [f32; 3]) {
-    for i in 0..2 {
-        c.angles[i] = (cmd_angle(f64::from(view[i]) - f64::from(delta[i])) & 0xffff) as u16;
-    }
-}
-
 impl Cod4Bots {
     /// Guns manned and live frags thrown back so far, over every level.
     pub fn gun_counts(&self) -> (u32, u32) {
@@ -214,7 +192,7 @@ impl Cod4Bots {
 
     /// The steps [`Self::pre_think`] kept, over the cmd the brain asked
     /// for; a throw back ends the brain's own throw.
-    pub(super) fn apply_steps(&mut self, slot: usize, c: &mut UserCmd4, ps: &PlayerState) {
+    pub(super) fn apply_steps(&mut self, slot: usize, c: &mut BotCmd, view: &BotView) {
         let Some((s, gun, throw)) = self.own.pass.steps.take() else {
             return;
         };
@@ -222,11 +200,11 @@ impl Cod4Bots {
             return;
         }
         if let Some(step) = &gun {
-            apply_gun(c, step, ps);
+            gun::apply(c, step, view);
         }
         if let Some(t) = &throw {
             self.own.throwing.remove(&slot);
-            apply_throw(c, t, ps);
+            apply_throw(c, t, view);
         }
     }
 
@@ -561,48 +539,22 @@ impl Cod4Bots {
     }
 }
 
-/// The gun step's cmd over the brain's: on the gun nothing but the view,
-/// the trigger and the release's use; on the way a use press added.
-pub(super) fn apply_gun(c: &mut UserCmd4, step: &GunCmd, ps: &PlayerState) {
-    match *step {
-        GunCmd::Approach { press } => {
-            c.buttons &= !USE;
-            if press {
-                c.buttons |= USE;
-            }
-        }
-        GunCmd::Man {
-            view,
-            fire,
-            release,
-        } => {
-            c.buttons = 0;
-            if fire {
-                c.buttons |= button::ATTACK;
-            }
-            if release {
-                c.buttons |= USE;
-            }
-            c.forwardmove = 0;
-            c.rightmove = 0;
-            cmd_angles(c, view, ps.delta_angles);
-        }
-    }
-}
-
 /// The throw back's cmd over the brain's: the frag key alone of the
 /// offhand keys, the view on the throw's line.
-pub(super) fn apply_throw(c: &mut UserCmd4, t: &ThrowBack, ps: &PlayerState) {
-    c.buttons &= !(button::FRAG | button::SMOKE | button::ATTACK);
+pub(super) fn apply_throw(c: &mut BotCmd, t: &ThrowBack, view: &BotView) {
+    let bits = &c.rules.bits;
+    c.set(bits.frag | bits.smoke | bits.attack, false);
     if t.hold {
-        c.buttons |= button::FRAG;
+        c.set(bits.frag, true);
     }
-    cmd_angles(c, t.view, ps.delta_angles);
+    c.turn_cmd(view, t.view, MoveKeys::Stay);
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::RULES;
     use super::*;
+    use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 
     fn gun() -> GunInfo {
         GunInfo {
@@ -630,53 +582,47 @@ mod tests {
     /// 0x8130adc); a truncation sends 2366 for each.
     #[test]
     fn a_gunner_s_cmd_angles_round_off_the_float_delta() {
-        let mut c = UserCmd4::default();
-        cmd_angles(&mut c, [13.0, 103.0], [0.0, 90.0, 0.0]);
-        assert_eq!(&c.angles[..2], &[2367, 2367]);
-        cmd_angles(&mut c, [-45.0, 45.0], [0.0, 90.0, 0.0]);
-        assert_eq!(&c.angles[..2], &[0xe001, 0xe001]);
+        let view = view_over([0.0, 90.0, 0.0]);
+        let sent = |look: [f32; 2]| {
+            let mut c = BotCmd::new(&NULL_USERCMD, &RULES);
+            c.turn_cmd(&view, look, MoveKeys::Off);
+            c.cmd4(0).angles
+        };
+        assert_eq!(sent([13.0, 103.0]), [2367, 2367, 0]);
+        assert_eq!(sent([-45.0, 45.0]), [0xe001, 0xe001, 0]);
     }
 
-    #[test]
-    fn a_gunner_cmd_holds_still_and_fires_or_lets_go() {
-        let ps = PlayerState {
-            delta_angles: [0.0, 90.0, 0.0],
+    /// A view over 1.7's float `delta`.
+    fn view_over(delta: [f32; 3]) -> BotView {
+        BotView {
+            delta_angles: delta.map(|d| crate::nav::cod4::cmd_angle(f64::from(d))),
+            delta_deg: Some(delta),
             ..Default::default()
-        };
-        let mut c = UserCmd4 {
-            buttons: button::CROUCH | USE,
-            forwardmove: 127,
-            ..Default::default()
-        };
-        let step = GunCmd::Man {
-            view: [0.0, 90.0],
-            fire: true,
-            release: false,
-        };
-        apply_gun(&mut c, &step, &ps);
-        assert_eq!(c.buttons, button::ATTACK);
-        assert_eq!((c.forwardmove, c.angles[0], c.angles[1]), (0, 0, 0));
+        }
     }
 
     #[test]
     fn a_throw_back_holds_the_frag_key_then_lets_it_go() {
-        let ps = PlayerState::default();
-        let mut c = UserCmd4 {
-            buttons: button::ATTACK | button::SMOKE,
-            ..Default::default()
+        let view = view_over([0.0; 3]);
+        let brain = UserCmd {
+            buttons: vcod_common::net::msg::BUTTON_ATTACK,
+            forward: 127,
+            ..NULL_USERCMD
         };
+        let mut c = BotCmd::new(&brain, &RULES);
         let take = ThrowBack {
             view: [-12.0, 45.0],
             hold: true,
         };
-        apply_throw(&mut c, &take, &ps);
-        assert_eq!(c.buttons, button::FRAG);
-        assert_eq!(c.angles[1], 8192);
+        apply_throw(&mut c, &take, &view);
+        assert_eq!(c.buttons, RULES.bits.frag);
+        let sent = c.cmd4(0);
+        assert_eq!((sent.angles[1], sent.forwardmove), (8192, 127));
         let throw = ThrowBack {
             hold: false,
             ..take
         };
-        apply_throw(&mut c, &throw, &ps);
+        apply_throw(&mut c, &throw, &view);
         assert_eq!(c.buttons, 0);
     }
 }

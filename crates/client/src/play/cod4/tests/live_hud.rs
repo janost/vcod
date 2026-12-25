@@ -75,20 +75,20 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             let (mut alpha, mut overlay, mut health) = (0.0f32, false, 100);
             let (mut icons, mut gone) = (Vec::new(), false);
             // A frame with a live slot under the shock's blend, and whether
-            // any such frame drew an icon.
-            let mut shocked = (false, false);
+            // any such frame drew an icon, or left the menus' `flashbanged()` 0.
+            let mut shocked = (false, false, false);
             // The view's damage kick (cod4-client-view.md 14): its peak
             // and its last value.
             let (mut kick_peak, mut kick_last) = ([0.0f32; 3], [0.0f32; 3]);
             let end = since(t0) + Duration::from_millis(3500);
             while since(t0) < end {
                 let now = frame(&mut hud, s);
-                let dk = hud.damage_kick();
-                kick_last = dk.view(now - dk.time, 0.0, false);
+                s.damage_kick = hud.damage_kick();
+                let Some(scene) = s.scene() else { continue };
+                kick_last = (scene.drawn_angles - scene.angles).to_array();
                 if kick_last[2].abs() > kick_peak[2].abs() {
                     kick_peak = kick_last;
                 }
-                let Some(scene) = s.scene() else { continue };
                 health = health.min(s.client().snapshots.last().unwrap().ps.stats[0]);
                 let a = hud.low_health_alpha(now);
                 if a > alpha {
@@ -101,7 +101,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                             && q.verts[2][1] >= size.1
                     });
                 }
-                let q = hud.damage_icons(s, &scene.view, size, now, scene.angles.y);
+                let q = hud.damage_icons(s, size, now, scene.angles.y);
                 let (p, start, ms) = crate::play::cod4_shock::of_session(s);
                 let flashed = crate::play::cod4_shock::flashbanged(p.as_ref(), start, ms, now);
                 let live = hud
@@ -111,6 +111,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                 if flashed && live {
                     shocked.0 = true;
                     shocked.1 |= !q.is_empty();
+                    shocked.2 |= !hud.menu_game(s, now).flashbanged;
                 }
                 if !q.is_empty() && icons.is_empty() {
                     icons = hud
@@ -131,8 +132,8 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
     };
     assert_eq!(
         shocked,
-        (true, false),
-        "(hit under the shock, icon drawn then)"
+        (true, false, false),
+        "(hit under the shock, icon drawn then, `flashbanged()` 0 then)"
     );
     // A blast from the left, `damageCount` * 0.2 (at least 5): the
     // view rolls right, barely pitches, and is level again by 500 ms.
@@ -1034,7 +1035,7 @@ fn cod4_live_a_long_board_scrolls_by_the_wheel() {
     sv.set_cvar("scr_game_playerwaittime", "1");
     sv.set_cvar("scr_game_matchstarttime", "1");
     sv.load(Some(&install)).unwrap();
-    sv.add_bots(20, false);
+    sv.add_peaceful_bots(20);
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_nonblocking(true).unwrap();
     let addr = sock.local_addr().unwrap();

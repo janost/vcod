@@ -404,7 +404,7 @@ mod tests {
                 "EXE_SERVER_IS_DIFFERENT_VER\u{15}1.1",
                 "Server is a different version:\n1.1",
             ),
-            ("server timed out", "server timed out"),
+            ("no key at all", "no key at all"),
             // `CL_ParseDownload`'s refusals (CoDMP.exe 0x416394,
             // cod11-server-handshake.md, downloads).
             (

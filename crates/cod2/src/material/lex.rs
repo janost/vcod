@@ -158,14 +158,6 @@ impl<'a> Lexer<'a> {
         }
         Ok(t.text)
     }
-
-    pub fn number<T: std::str::FromStr>(&mut self) -> Result<T> {
-        let t = self.next()?;
-        match t.text.parse() {
-            Ok(v) if t.kind == Kind::Word => Ok(v),
-            _ => bail!("line {}: expected a number, found '{}'", t.line, t.text),
-        }
-    }
 }
 
 #[cfg(test)]

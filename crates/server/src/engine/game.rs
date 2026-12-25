@@ -85,6 +85,25 @@ impl<G: GameModule> Engine<G> {
         self.core.console.push_back(line.to_string());
     }
 
+    /// The `+set`s given after `+map`, as console lines where the load left
+    /// another value (map-cycle doc 4.5).
+    pub fn set_again<S: AsRef<str>>(&mut self, sets: &[(S, S)]) {
+        for (name, value) in sets {
+            let (name, value) = (name.as_ref(), value.as_ref());
+            if G::cvars(self).is_none_or(|c| c.get(name) != value) {
+                self.push_console(&format!("set {name} \"{value}\""));
+            }
+        }
+    }
+
+    /// The line for a `+set` of `name` that does nothing, once the level's
+    /// scripts have loaded ([`crate::cvars::Cvars::idle_set`]).
+    pub fn idle_set(&self, name: &str) -> Option<String> {
+        let rt = G::level_script(self)?;
+        let game = G::wire(self).id().game;
+        rt.cvars().idle_set(game, name, rt.names(name))
+    }
+
     /// The datagrams queued since the last call.
     pub fn take_outgoing(&mut self) -> Vec<(SocketAddr, Vec<u8>)> {
         std::mem::take(&mut self.core.outbox)
@@ -173,27 +192,27 @@ pub trait GameModule: Sized {
     /// The game's wire descriptor.
     type Wire: WireGame;
 
-    // Ordering points, CoD1's by default.
-    const THINK: ThinkTiming = ThinkTiming::InFrame;
+    // Ordering points. No defaults: each game states its value.
+    const THINK: ThinkTiming;
     /// What runs ahead of the frames, and whether configstrings 0 and 1
     /// and the dvar mirror's block go out there rather than with the
     /// frame's changes.
-    const HEAD: HeadOrder = HeadOrder::BotsPings;
+    const HEAD: HeadOrder;
     /// Timeouts, messages (and the archive after them) and the heartbeat
     /// follow every owed frame, not once a `SV_Frame` (CoD4 1.7
     /// `SV_FrameInternal`, cod4-server-frame.md).
-    const POST_EACH_FRAME: bool = false;
+    const POST_EACH_FRAME: bool;
     /// The frames a `SV_Frame` runs when none is owed: CoD1's runs one
     /// whatever the count, CoD2's none.
-    const MIN_FRAMES: u32 = 1;
+    const MIN_FRAMES: u32;
     /// The last frame's `SV_ArchiveSnapshot` follows the messages (CoD2,
     /// Mac 0x15bf3c); without it the game's snapshot pass archives the
     /// frame it built (CoD1's [`Self::snapshots_end`]).
-    const ARCHIVE_AFTER_MESSAGES: bool = false;
+    const ARCHIVE_AFTER_MESSAGES: bool;
     /// `SV_SendClientMessages` sends every due slot's fragment in one pass
     /// and the new messages in a second (CoD4 1.7 0x817afee,
     /// cod4-server-frame.md 4), not each slot's in turn.
-    const FRAGMENTS_FIRST: bool = false;
+    const FRAGMENTS_FIRST: bool;
 
     /// What `SV_SendClientMessages` builds once for the snapshots of a
     /// turn ([`send_messages`]).
@@ -307,6 +326,10 @@ pub trait GameModule: Sized {
     fn map_exists(e: &Engine<Self>, name: &str) -> bool;
     /// Whether a load finds the script of the gametype `name`.
     fn gametype_exists(e: &Engine<Self>, name: &str) -> bool;
+    /// The running level's script.
+    fn level_script(e: &Engine<Self>) -> Option<&crate::game::script::ScriptRuntime>;
+    /// The cvar table: the level's, or the one the last level left.
+    fn cvars(e: &Engine<Self>) -> Option<&crate::cvars::Cvars>;
     /// `sv_mapRotation`.
     fn rotation(e: &Engine<Self>) -> &str;
     /// How `map_rotate` reads the rotation.
@@ -542,6 +565,7 @@ mod tests {
         const POST_EACH_FRAME: bool = true;
         const MIN_FRAMES: u32 = 0;
         const ARCHIVE_AFTER_MESSAGES: bool = true;
+        const FRAGMENTS_FIRST: bool = false;
 
         fn wire(_e: &Engine<Self>) -> &'static Cod2Wire {
             &PROTOCOL_118
@@ -599,6 +623,12 @@ mod tests {
         }
         fn gametype_exists(_e: &Engine<Self>, _name: &str) -> bool {
             true
+        }
+        fn level_script(_e: &Engine<Self>) -> Option<&crate::game::script::ScriptRuntime> {
+            None
+        }
+        fn cvars(_e: &Engine<Self>) -> Option<&crate::cvars::Cvars> {
+            None
         }
         fn rotation(_e: &Engine<Self>) -> &str {
             ""

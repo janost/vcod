@@ -1753,10 +1753,9 @@ resolves `COMPUTERNAME` as retail does.
   (`CLIENT_UNKNOWN_TO_AUTH`, `BAD_CDKEY`), else `error\nEXE_ERR_BAD_CDKEY`
   (`BANNED_CDKEY` included). INFERRED (0x8085339..0x80853d9). The reason for a
   banned address cannot be measured; the server no longer answers.
-- vcod: no authorize detour; its list is 1.5's `ban.txt` (`engine::bans`,
-  `--ban-file` to keep it), a line per client of its guid stand-in (off-LAN
+- vcod: no authorize detour; its list is 1.5's `ban.txt` (`engine::bans`), a line per client of its guid stand-in (off-LAN
   IPv4 as a big-endian `i32`, LAN 0) and cleaned name. A banned guid's
-  `getchallenge` gets `error\nEXE_ERR_BAD_CDKEY`; a LAN client has no guid and
+  `getchallenge` or `connect` gets `error\nEXE_ERR_BAD_CDKEY`; a LAN client has no guid and
   is never refused, as on retail. No `Resolving` lines.
 
 ### Temporary bans on 1.5 (`tempBanUser` 0x8087f2a, `tempBanClient` 0x8088087)
@@ -1849,10 +1848,14 @@ UO. INFERRED (the match).
 - vcod: 1.5/UO `banUser`/`banClient` use an off-LAN address as the guid
   (big-endian `i32`) and leave LAN clients alone, as retail does guid 0. The
   file is retail's format and handling (`engine::bans::BanFile`, also CoD2's
-  `ban.txt`, `cod2-protocol.md` 17.7, at `--ban-file`), checked at
-  `getchallenge` before the temporary bans with retail's print and refusal;
+  `ban.txt`, `cod2-protocol.md` 17.7, in the home path's game folder unless
+  `--ban-file` moves it), checked at
+  `getchallenge` and at the `connect` before the temporary bans with retail's
+  print and refusal;
   `unbanUser` gives retail's three replies (empty for no file). A ban appended
-  to an unterminated last line runs into it, as on retail. Old vcod `<ip>
+  to an unterminated last line runs into it, as on retail. An unban writes
+  the file only when it cut a line; a check reads it again when its time or
+  length changed. Old vcod `<ip>
   <name>` lines are rewritten as guid lines on open.
 
 ### Shutdown (`SV_Shutdown` 0x808ad8c)
@@ -2928,8 +2931,8 @@ Where the key lives:
 vcod (`vcod_common::net::cdkey`) sends the same packet to the same host on its
 own socket and thread, for an off-LAN server, before each `getchallenge`.
 `needcdkey` without a key ends the connect with `EXE_ERR_INVALID_CD_KEY`
-(retail always has a key); with one it resends, and a timeout reads
-`EXE_AWAITINGCDKEYAUTH`. The key is `VCOD_CDKEY`, else (1.1 and 1.5) the
+(retail always has a key); with one it resends, and a timeout says that the
+server could not check the key (`JoinError::KeyNotChecked`). The key is `VCOD_CDKEY`, else (1.1 and 1.5) the
 install's `main/codkey`; no registry, no `Com_AppendCDKey` mod key, no CoD2
 5-minute re-send.
 

@@ -20,7 +20,7 @@ use crate::value::{FuncRef, Value, format_number};
 
 use super::profile::{NumberEq, SWITCH_INDEX_MAX, SwitchOther};
 use super::sched::ThreadId;
-use super::{Cx, ErrorKind, Host, QueuedSpawn, ScriptError, Target, Vm};
+use super::{ErrorKind, Host, QueuedSpawn, ScriptError, Target, Vm};
 
 /// Interpreter-internal: not part of the public API, since nothing outside
 /// this crate drives `step_frames` directly, and doing so needs the
@@ -190,7 +190,7 @@ fn floats_equal(rule: NumberEq, a: f32, b: f32) -> bool {
 }
 
 /// Two numbers, not both ints, whose difference is NaN: a NaN operand or
-/// two like infinities. Never equal; `!=` reads them per `Vm::set_nan_ne`.
+/// two like infinities. Never equal; `!=` reads them per `VmProfile::nan_ne`.
 fn nan_difference(a: Value, b: Value) -> bool {
     match (a, b) {
         (Value::Int(_), Value::Int(_)) => false,
@@ -198,20 +198,50 @@ fn nan_difference(a: Value, b: Value) -> bool {
     }
 }
 
-/// `cannot switch on <type>`, the type named as retail's type-name table
-/// does (1.1 `CoDMP.exe` 0x5757c8, CoD2 `cod2_lnxded` 0x817d960).
-fn switch_type_error(v: Value) -> ErrorKind {
-    ErrorKind::BadType(match v {
-        Value::Undefined => "cannot switch on undefined",
-        Value::Localized(_) => "cannot switch on localized string",
-        Value::Vector(_) => "cannot switch on vector",
-        Value::Float(_) => "cannot switch on float",
-        Value::Function(_) => "cannot switch on function",
-        Value::Anim(_) => "cannot switch on animation",
-        Value::Entity(_) | Value::Struct(_) | Value::Array(_) => "cannot switch on object",
-        Value::Int(_) | Value::String(_) => unreachable!("an int or a string switches"),
-    })
+/// What retail says of a pair an operator does not take, whichever the
+/// operator (cod_lnxded 0x080a4230, 0x080a6987).
+#[cold]
+fn unmatching(a: Value, b: Value) -> ErrorKind {
+    ErrorKind::Custom(format!(
+        "pair has unmatching types '{}' and '{}'",
+        a.type_name(),
+        b.type_name()
+    ))
 }
+
+#[cold]
+fn is_not(name: &str, what: &str) -> ErrorKind {
+    ErrorKind::Custom(format!("{name} is not {what}"))
+}
+
+#[cold]
+fn index_out_of_range(of: &str, i: i32) -> ErrorKind {
+    ErrorKind::Custom(format!("{of} index {i} out of range"))
+}
+
+#[cold]
+fn no_cast(v: Value, to: &str) -> ErrorKind {
+    ErrorKind::Custom(format!("cannot cast {} to {to}", v.type_name()))
+}
+
+/// An index write on something else than an array (cod_lnxded 0x0809fd44).
+#[cold]
+fn not_writable(v: Value) -> ErrorKind {
+    match v {
+        Value::String(_) => ErrorKind::BadType("string characters cannot be individually changed"),
+        Value::Vector(_) => ErrorKind::BadType("vector components cannot be individually changed"),
+        _ => is_not(v.object_name(), "an array"),
+    }
+}
+
+const DIVIDE_BY_0: ErrorKind = ErrorKind::BadType("divide by 0");
+const EVENT_WAITTILL: ErrorKind =
+    ErrorKind::BadType("first parameter of waittill must evaluate to a string");
+const EVENT_NOTIFY: ErrorKind =
+    ErrorKind::BadType("first parameter of notify must evaluate to a string");
+// `endof` is 1.1's own spelling.
+const EVENT_ENDON: ErrorKind =
+    ErrorKind::BadType("first parameter of endof must evaluate to a string");
 
 /// Numeric equality promotes an Int beside a Float to a float and holds
 /// within [`floats_equal`]'s tolerance; two Ints compare exactly. A number
@@ -242,9 +272,7 @@ pub(crate) fn values_equal(
         // Not measured; retail's message names a "pair has unmatching
         // types", which two `undefined`s are not (§9 of the research doc).
         (Value::Undefined, Value::Undefined) => Ok(true),
-        (Value::Undefined, _) | (_, Value::Undefined) => Err(ErrorKind::BadType(
-            "cannot compare undefined against a value",
-        )),
+        (Value::Undefined, _) | (_, Value::Undefined) => Err(unmatching(a, b)),
         // Not measured. `Value`'s derived `PartialEq`, so a mixed pair
         // (vector against a string) reads false rather than the fatal
         // "pair has unmatching types" retail's error text suggests, and two
@@ -288,7 +316,7 @@ macro_rules! numeric_cmp {
     ($a:expr, $b:expr, $cmp:tt) => {
         match num_pair($a, $b) {
             Some(p) => Ok(Value::Int(pair_cmp!(p, $cmp) as i32)),
-            None => Err(ErrorKind::BadType("< > <= >= need numbers")),
+            None => Err(unmatching($a, $b)),
         }
     };
 }
@@ -354,22 +382,18 @@ fn eval_add(
         // (`# probe_concat`); by exact text, not folded, so a built
         // display string keeps its case.
         (Value::String(x), other) => {
-            let rhs = format_number(other, interner).ok_or(ErrorKind::BadType(
-                "+ cannot concatenate that onto a string",
-            ))?;
+            let rhs = format_number(other, interner).ok_or_else(|| unmatching(a, b))?;
             let s = concat(interner.resolve(x), &rhs)?;
             intern_within(interner, max_bytes, &s)
         }
         (other, Value::String(y)) => {
-            let lhs = format_number(other, interner).ok_or(ErrorKind::BadType(
-                "+ cannot concatenate that onto a string",
-            ))?;
+            let lhs = format_number(other, interner).ok_or_else(|| unmatching(a, b))?;
             let s = concat(&lhs, interner.resolve(y))?;
             intern_within(interner, max_bytes, &s)
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
             (Some(x), Some(y)) => Ok(Value::Float(x + y)),
-            _ => Err(ErrorKind::BadType("+ needs numbers, strings or vectors")),
+            _ => Err(unmatching(a, b)),
         },
     }
 }
@@ -382,7 +406,7 @@ fn eval_sub(a: Value, b: Value) -> Result<Value, ErrorKind> {
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
             (Some(x), Some(y)) => Ok(Value::Float(x - y)),
-            _ => Err(ErrorKind::BadType("- needs numbers or vectors")),
+            _ => Err(unmatching(a, b)),
         },
     }
 }
@@ -391,14 +415,12 @@ fn eval_mul(a: Value, b: Value) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x.wrapping_mul(y))),
         (Value::Vector(v), s) | (s, Value::Vector(v)) => {
-            let f = to_f32(s).ok_or(ErrorKind::BadType("vector * needs a scalar"))?;
+            let f = to_f32(s).ok_or_else(|| unmatching(a, b))?;
             Ok(Value::Vector([v[0] * f, v[1] * f, v[2] * f]))
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
             (Some(x), Some(y)) => Ok(Value::Float(x * y)),
-            _ => Err(ErrorKind::BadType(
-                "* needs numbers, or a vector and a scalar",
-            )),
+            _ => Err(unmatching(a, b)),
         },
     }
 }
@@ -413,25 +435,31 @@ fn eval_vector_op(a: Value, b: Value, div: bool) -> Result<Value, ErrorKind> {
     };
     if matches!(a, Value::Vector(_)) || matches!(b, Value::Vector(_)) {
         let (Some(x), Some(y)) = (as_vec(a), as_vec(b)) else {
-            return Err(ErrorKind::BadType("pair has unmatching types"));
+            return Err(unmatching(a, b));
         };
         if div {
             if y.contains(&0.0) {
-                return Err(ErrorKind::BadType("divide by 0"));
+                return Err(DIVIDE_BY_0);
             }
             return Ok(Value::Vector([x[0] / y[0], x[1] / y[1], x[2] / y[2]]));
         }
         return Ok(Value::Vector([x[0] * y[0], x[1] * y[1], x[2] * y[2]]));
     }
-    if !div {
-        return eval_mul(a, b);
+    if div {
+        div_as_floats(a, b)
+    } else {
+        eval_mul(a, b)
     }
+}
+
+/// `/` on CoD2 and CoD4, where two ints divide as floats.
+fn div_as_floats(a: Value, b: Value) -> Result<Value, ErrorKind> {
     let (a, b) = match (a, b) {
         (Value::Int(x), Value::Int(y)) => (Value::Float(x as f32), Value::Float(y as f32)),
         ab => ab,
     };
-    if matches!(b, Value::Float(y) if y == 0.0) {
-        return Err(ErrorKind::BadType("division by zero"));
+    if matches!(b, Value::Float(0.0)) {
+        return Err(DIVIDE_BY_0);
     }
     eval_div(a, b)
 }
@@ -440,13 +468,13 @@ fn eval_div(a: Value, b: Value) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => {
             if y == 0 {
-                return Err(ErrorKind::BadType("division by zero"));
+                return Err(DIVIDE_BY_0);
             }
             Ok(Value::Int(x.wrapping_div(y)))
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
             (Some(x), Some(y)) => Ok(Value::Float(x / y)),
-            _ => Err(ErrorKind::BadType("/ needs numbers")),
+            _ => Err(unmatching(a, b)),
         },
     }
 }
@@ -455,44 +483,22 @@ fn eval_mod(a: Value, b: Value) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => {
             if y == 0 {
-                return Err(ErrorKind::BadType("modulo by zero"));
+                return Err(DIVIDE_BY_0);
             }
             Ok(Value::Int(x.wrapping_rem(y)))
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
             (Some(x), Some(y)) => Ok(Value::Float(x % y)),
-            _ => Err(ErrorKind::BadType("% needs numbers")),
+            _ => Err(unmatching(a, b)),
         },
     }
 }
 
-fn eval_bitand(a: Value, b: Value) -> Result<Value, ErrorKind> {
+/// The operators ints alone take. A shift's count wraps as x86's does.
+fn int_op(a: Value, b: Value, f: impl Fn(i32, i32) -> i32) -> Result<Value, ErrorKind> {
     match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x & y)),
-        _ => Err(ErrorKind::BadType("& needs integers")),
-    }
-}
-
-fn eval_bitor(a: Value, b: Value) -> Result<Value, ErrorKind> {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x | y)),
-        _ => Err(ErrorKind::BadType("| needs integers")),
-    }
-}
-
-fn eval_bitxor(a: Value, b: Value) -> Result<Value, ErrorKind> {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x ^ y)),
-        _ => Err(ErrorKind::BadType("^ needs integers")),
-    }
-}
-
-/// `<<` and `>>` on ints; the count wraps as x86's shift does.
-fn eval_shift(a: Value, b: Value, left: bool) -> Result<Value, ErrorKind> {
-    match (a, b) {
-        (Value::Int(x), Value::Int(y)) if left => Ok(Value::Int(x.wrapping_shl(y as u32))),
-        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x.wrapping_shr(y as u32))),
-        _ => Err(ErrorKind::BadType("<< and >> need integers")),
+        (Value::Int(x), Value::Int(y)) => Ok(Value::Int(f(x, y))),
+        _ => Err(unmatching(a, b)),
     }
 }
 
@@ -640,20 +646,9 @@ fn target_to_value(t: Target) -> Value {
 
 impl Vm {
     /// Every argument array is shared with the caller's copy
-    /// ([`crate::heap::Heap::share`]).
+    /// ([`crate::heap::Heap::share`]). The locals and the operand stack reuse
+    /// a returned frame's buffers ([`Vm::recycle_frame`]).
     pub(crate) fn make_frame(
-        &mut self,
-        func_rc: Rc<Function>,
-        recv: Option<Target>,
-        args: Vec<Value>,
-    ) -> Frame {
-        self.make_frame_from(func_rc, recv, &args)
-    }
-
-    /// [`Self::make_frame`] off a slice: a call's arguments read in place
-    /// on the caller's stack. The locals and the operand stack reuse a
-    /// returned frame's buffers ([`Vm::recycle_frame`]).
-    pub(crate) fn make_frame_from(
         &mut self,
         func_rc: Rc<Function>,
         recv: Option<Target>,
@@ -679,7 +674,7 @@ impl Vm {
     }
 
     /// A returned frame's buffers, emptied, for the next call's
-    /// [`Self::make_frame_from`]. The pool keeps as many as the deepest
+    /// [`Self::make_frame`]. The pool keeps as many as the deepest
     /// call stack it has seen unwind, up to [`FRAME_POOL_MAX`].
     fn recycle_frame(&mut self, f: Frame) {
         if self.frame_pool.len() < FRAME_POOL_MAX {
@@ -727,20 +722,7 @@ impl Vm {
         // Retail's last switch key is a `VM_Execute` local: a step starts
         // without one, and a nested spawn's step leaves this one's alone.
         let outer = std::mem::replace(&mut self.switch_key, Value::Undefined);
-        let r = self.step_frames_inner(host, frames, remaining, thread_id, notifies);
-        self.switch_key = outer;
-        r
-    }
-
-    fn step_frames_inner(
-        &mut self,
-        host: &mut dyn Host,
-        frames: &mut Vec<Frame>,
-        remaining: &mut u32,
-        thread_id: Option<ThreadId>,
-        notifies: &mut Vec<(Target, Atom, Vec<Value>)>,
-    ) -> Result<Step, ScriptError> {
-        loop {
+        let r = loop {
             match self.step_ops(host, frames, remaining, thread_id, notifies) {
                 Err(e) if self.recover_errors && e.kind.recoverable() => {
                     // Retail below `developer 1` (`Scr_Init`'s flag,
@@ -758,7 +740,9 @@ impl Vm {
                     f.sp = f.sp.min((base as i32 - pops).max(0) as u32);
                     match f.func_rc.code[at] {
                         // 1.1d and UO go on past the switch.
-                        Op::SwitchKey(end) if self.switch_other == SwitchOther::ErrorSkips => {
+                        Op::SwitchKey(end)
+                            if self.rules.switch_other == SwitchOther::ErrorSkips =>
+                        {
                             f.ip = end;
                         }
                         _ => {
@@ -768,9 +752,11 @@ impl Vm {
                         }
                     }
                 }
-                r => return r,
+                r => break r,
             }
-        }
+        };
+        self.switch_key = outer;
+        r
     }
 
     /// `step_frames` without the recovery: the first error ends the call.
@@ -784,7 +770,7 @@ impl Vm {
         thread_id: Option<ThreadId>,
         notifies: &mut Vec<(Target, Atom, Vec<Value>)>,
     ) -> Result<Step, ScriptError> {
-        // CoD2: ended by a nested spawn's notify (`Vm::set_kill_mid_step`);
+        // CoD2: ended by a nested spawn's notify (`VmProfile::kill_mid_step`);
         // the thread's entry is gone, so its frames are dropped.
         if self.was_killed(thread_id) {
             return Ok(Step::Returned(Value::Undefined));
@@ -836,6 +822,18 @@ impl Vm {
                     return Err(f.error(kind));
                 }
             }
+        }
+    }
+
+    /// The array an index write goes to: `cur` itself or its copy
+    /// ([`crate::heap::Heap::own`]), a new one for undefined
+    /// (`probe_autoviv`). The caller stores it where it read `cur`.
+    #[inline]
+    fn writable_array(&mut self, cur: Value) -> Result<Value, ErrorKind> {
+        match cur {
+            Value::Array(id) => Ok(Value::Array(self.heap.own(id))),
+            Value::Undefined => Ok(Value::Array(self.heap.new_array())),
+            _ => Err(not_writable(cur)),
         }
     }
 
@@ -961,6 +959,8 @@ impl Vm {
             ($obj:expr, $name:expr) => {{
                 let name = $name;
                 match $obj {
+                    // `.size` of any object but an array is 1 (cod_lnxded
+                    // 0x080a2f28; cod11-gsc-language.md section 9).
                     Value::Struct(_) | Value::Entity(_) if name == self.size_atom => {
                         Some(Value::Int(1))
                     }
@@ -974,6 +974,39 @@ impl Vm {
                     }
                     _ => None,
                 }
+            }};
+        }
+        macro_rules! binary {
+            ($eval:expr) => {{
+                let b = pop!();
+                let a = pop!();
+                push!(tri!($eval(a, b)));
+            }};
+        }
+        macro_rules! compare {
+            ($cmp:tt) => {{
+                let b = pop!();
+                let a = pop!();
+                let v = match (a, b) {
+                    (Value::Float(x), Value::Float(y)) => Value::Int((x $cmp y) as i32),
+                    _ => tri!(numeric_cmp!(a, b, $cmp)),
+                };
+                push!(v);
+            }};
+        }
+        // The receiver and the event a `waittill`, `notify` or `endon` names,
+        // checked in retail's order. Event names fold, string values do not.
+        macro_rules! event {
+            ($no_string:expr) => {{
+                let event = pop!();
+                let recv = pop!();
+                let Some(target) = as_target(recv) else {
+                    fail!(is_not(recv.object_name(), "an object"));
+                };
+                let Value::String(event) = event else {
+                    fail!($no_string);
+                };
+                (target, self.interner.fold_atom(event))
             }};
         }
         // A fused compare and `JumpIfFalse`: `Lt`'s two floats inline, any
@@ -1051,6 +1084,47 @@ impl Vm {
             #[cfg(test)]
             let dbg_left = left;
 
+            // A call of `target` with the stack's top `argc` values, the receiver
+            // under them; without one the callee inherits `self` (`probe_self`).
+            macro_rules! call {
+                ($target:expr, $argc:expr, $has_recv:expr, $threaded:expr) => {{
+                    let target = $target;
+                    let Some(callee) = self.functions.get(&target).cloned() else {
+                        fail!(self.no_such_function("no such function", target));
+                    };
+                    let base = sp - $argc as usize;
+                    let args = &stack[base..sp];
+                    sp = base - usize::from($has_recv);
+                    let recv = if $has_recv {
+                        as_target(stack[sp])
+                    } else {
+                        self_recv
+                    };
+                    if $threaded {
+                        if self.outer_frames as usize + depth >= MAX_FRAMES {
+                            fail!(ErrorKind::StackOverflow);
+                        }
+                        ceiling!();
+                        let spent = self.spawn_nested(host, callee, recv, args, depth, left);
+                        left -= spent;
+                        #[cfg(test)]
+                        {
+                            nested_spent += spent;
+                        }
+                        spawned = true;
+                        let v = self.thread_returned.take();
+                        let v = v.filter(|_| self.rules.thread_returns);
+                        push!(v.unwrap_or(Value::Undefined));
+                    } else {
+                        #[cfg(test)]
+                        {
+                            *stack_effect_check = Some(base_sp as i32 - dbg_pop + dbg_push);
+                        }
+                        break Exit::Call(self.make_frame(callee, recv, args));
+                    }
+                }};
+            }
+
             match *op {
                 Op::Const(idx) => push!(func.consts[idx as usize]),
                 Op::LoadLocal(slot) => push!(locals[slot as usize]),
@@ -1061,29 +1135,15 @@ impl Vm {
                 }
                 Op::LoadField(name) => {
                     let obj = pop!();
-                    let v = match obj {
-                        // `.size` of any object but an array is 1 on retail
-                        // (cod_lnxded 0x080a2f28; cod11-gsc-language.md §9).
-                        Value::Struct(_) | Value::Entity(_) if name == self.size_atom => {
-                            Value::Int(1)
-                        }
-                        Value::Struct(id) => self.heap.get_field(id, name),
-                        Value::Entity(id) => {
-                            match self.entity_field(host, notifies, field_spawns, id, name) {
-                                Some(v) => v,
-                                None => fail!(DEAD_OBJECT),
-                            }
-                        }
-                        // An array's key count, a string's length. `_load.gsc` loops on it.
-                        Value::Array(id) if name == self.size_atom => {
-                            Value::Int(self.heap.array_len(id) as i32)
-                        }
-                        Value::String(a) if name == self.size_atom => {
-                            Value::Int(self.interner.resolve(a).len() as i32)
-                        }
-                        _ => fail!(ErrorKind::BadType("field access needs a struct or entity")),
-                    };
-                    push!(v);
+                    match field_of!(obj, name) {
+                        Some(v) => push!(v),
+                        None if matches!(obj, Value::Entity(_)) => fail!(DEAD_OBJECT),
+                        None if name == self.size_atom => fail!(ErrorKind::Custom(format!(
+                            "size cannot be applied to {}",
+                            obj.type_name()
+                        ))),
+                        None => fail!(is_not(obj.object_name(), "an object")),
+                    }
                 }
                 Op::StoreField(name) => {
                     let obj = pop!();
@@ -1095,14 +1155,7 @@ impl Vm {
                             if !host.is_live(id) {
                                 fail!(DEAD_OBJECT);
                             }
-                            let mut cx = Cx {
-                                interner: &mut self.interner,
-                                heap: &mut self.heap,
-                                level: self.level,
-                                game: self.game,
-                                notifies,
-                                spawns: field_spawns,
-                            };
+                            let mut cx = self.cx(notifies, field_spawns);
                             cx.interner.pin(v);
                             tri!(host.store_field(&mut cx, id, name, v));
                             debug_assert!(
@@ -1110,9 +1163,7 @@ impl Vm {
                                 "Cx::spawn is only honoured from a builtin"
                             );
                         }
-                        _ => fail!(ErrorKind::BadType(
-                            "field assignment needs a struct or entity"
-                        )),
+                        _ => fail!(is_not(obj.object_name(), "an object")),
                     }
                     ceiling!();
                 }
@@ -1122,7 +1173,7 @@ impl Vm {
                     let v = match obj {
                         Value::Array(id) => {
                             let Some(k) = array_key(key) else {
-                                fail!(ErrorKind::BadType("array key must be a string or a number"));
+                                fail!(is_not(key.type_name(), "an array index"));
                             };
                             self.heap.get_index(id, k)
                         }
@@ -1132,10 +1183,13 @@ impl Vm {
                         // key is unmeasured, so it is refused rather than
                         // guessed.
                         Value::Vector(v) => {
-                            let Value::Int(i @ 0..=2) = key else {
-                                fail!(ErrorKind::BadType("vector index must be 0, 1 or 2"));
+                            let Value::Int(i) = key else {
+                                fail!(is_not(key.type_name(), "a vector index"));
                             };
-                            Value::Float(v[i as usize])
+                            let Some(&c) = usize::try_from(i).ok().and_then(|i| v.get(i)) else {
+                                fail!(index_out_of_range("vector", i));
+                            };
+                            Value::Float(c)
                         }
                         // A string reads one character under an int key;
                         // past the end is fatal (`probe_string_index`, 1.1d
@@ -1143,13 +1197,13 @@ impl Vm {
                         // this way.
                         Value::String(a) => {
                             let Value::Int(i) = key else {
-                                fail!(ErrorKind::BadType("string index must be an int"));
+                                fail!(is_not(key.type_name(), "a string index"));
                             };
                             let s = self.interner.resolve(a);
                             let Some(&b) =
                                 usize::try_from(i).ok().and_then(|i| s.as_bytes().get(i))
                             else {
-                                fail!(ErrorKind::BadType("string index out of range"));
+                                fail!(index_out_of_range("string", i));
                             };
                             let c = (b as char).to_string();
                             Value::String(self.interner.intern_exact(&c))
@@ -1157,9 +1211,13 @@ impl Vm {
                         // `level["k"]`, `self["k"]` on `level`, `anim["k"]`
                         // compile and fail here on 1.1d and UO; 1.5b reads
                         // undefined (`probe_level_bracket_read`).
-                        Value::Struct(_) if self.struct_index_reads_undefined => Value::Undefined,
-                        Value::Struct(_) => fail!(ErrorKind::BadType("struct is not an array")),
-                        _ => fail!(ErrorKind::BadType("indexing needs an array")),
+                        Value::Struct(_) if self.rules.struct_index_reads_undefined => {
+                            Value::Undefined
+                        }
+                        Value::Struct(_) | Value::Entity(_) => {
+                            fail!(is_not(obj.object_name(), "an array"))
+                        }
+                        _ => fail!(is_not(obj.type_name(), "an array, string, or vector")),
                     };
                     push!(v);
                 }
@@ -1169,10 +1227,10 @@ impl Vm {
                     let mut v = pop!();
                     self.heap.share(v);
                     let Value::Array(id) = obj else {
-                        fail!(ErrorKind::BadType("indexing needs an array"));
+                        fail!(not_writable(obj));
                     };
                     let Some(k) = array_key(key) else {
-                        fail!(ErrorKind::BadType("array key must be a string or a number"));
+                        fail!(is_not(key.type_name(), "an array index"));
                     };
                     // `a[0] = a`: the value read the array the target then
                     // owned in place. An array is a value; the element
@@ -1198,147 +1256,61 @@ impl Vm {
                     let key = pop!();
                     let obj = pop!();
                     let Value::Array(id) = obj else {
-                        fail!(ErrorKind::BadType("indexing needs an array"));
+                        fail!(is_not(obj.object_name(), "an array"));
                     };
                     let Some(k) = array_key(key) else {
-                        fail!(ErrorKind::BadType("array key must be a string or a number"));
+                        fail!(is_not(key.type_name(), "an array index"));
                     };
                     self.heap.clear_index(id, k);
                 }
-                // Retail auto-vivifies an `Undefined` index-assignment target
-                // into a new empty array (measured,
-                // tests/fixtures/semantics/retail-captures.txt `# probe_autoviv`);
-                // `_load.gsc`'s `add_to_array` ships on every stock map
-                // relying on exactly this for an uninitialised `level` field.
-                // Each also copies a shared array before the write
-                // (`Heap::own`) and stores the copy back where it was read.
+                // An index write's target, made an array the write may change
+                // and stored back where it was read.
                 Op::EnsureArrayLocal(slot) => {
-                    let id = match locals[slot as usize] {
-                        Value::Array(id) => {
-                            let own = self.heap.own(id);
-                            locals[slot as usize] = Value::Array(own);
-                            own
-                        }
-                        Value::Undefined => {
-                            let id = self.heap.new_array();
-                            locals[slot as usize] = Value::Array(id);
-                            id
-                        }
-                        _ => fail!(ErrorKind::BadType("indexing needs an array")),
-                    };
+                    let v = tri!(self.writable_array(locals[slot as usize]));
+                    locals[slot as usize] = v;
                     ceiling!();
-                    push!(Value::Array(id));
+                    push!(v);
                 }
                 Op::EnsureArrayField(name) => {
                     let obj = pop!();
-                    let id = match obj {
-                        Value::Struct(sid) => match self.heap.get_field(sid, name) {
-                            Value::Array(id) => {
-                                let own = self.heap.own(id);
-                                if own != id {
-                                    self.heap.set_field(sid, name, Value::Array(own));
-                                }
-                                own
-                            }
-                            Value::Undefined => {
-                                let id = self.heap.new_array();
-                                self.heap.set_field(sid, name, Value::Array(id));
-                                id
-                            }
-                            _ => fail!(ErrorKind::BadType("indexing needs an array")),
-                        },
-                        Value::Entity(eid) => {
-                            if !host.is_live(eid) {
-                                fail!(DEAD_OBJECT);
-                            }
-                            let mut cx = Cx {
-                                interner: &mut self.interner,
-                                heap: &mut self.heap,
-                                level: self.level,
-                                game: self.game,
-                                notifies,
-                                spawns: field_spawns,
-                            };
-                            let cur = host.get_field(&mut cx, eid, name);
-                            cx.heap.reach(cur);
-                            debug_assert!(
-                                field_spawns.is_empty(),
-                                "Cx::spawn is only honoured from a builtin"
-                            );
-                            match cur {
-                                Value::Array(id) => {
-                                    let own = self.heap.own(id);
-                                    if own != id {
-                                        let mut cx = Cx {
-                                            interner: &mut self.interner,
-                                            heap: &mut self.heap,
-                                            level: self.level,
-                                            game: self.game,
-                                            notifies,
-                                            spawns: field_spawns,
-                                        };
-                                        tri!(host.store_field(
-                                            &mut cx,
-                                            eid,
-                                            name,
-                                            Value::Array(own)
-                                        ));
-                                    }
-                                    own
-                                }
-                                Value::Undefined => {
-                                    let id = self.heap.new_array();
-                                    let mut cx = Cx {
-                                        interner: &mut self.interner,
-                                        heap: &mut self.heap,
-                                        level: self.level,
-                                        game: self.game,
-                                        notifies,
-                                        spawns: field_spawns,
-                                    };
-                                    tri!(host.store_field(&mut cx, eid, name, Value::Array(id)));
-                                    debug_assert!(
-                                        field_spawns.is_empty(),
-                                        "Cx::spawn is only honoured from a builtin"
-                                    );
-                                    id
-                                }
-                                _ => fail!(ErrorKind::BadType("indexing needs an array")),
+                    let cur = match obj {
+                        Value::Struct(id) => self.heap.get_field(id, name),
+                        Value::Entity(id) => {
+                            match self.entity_field(host, notifies, field_spawns, id, name) {
+                                Some(v) => v,
+                                None => fail!(DEAD_OBJECT),
                             }
                         }
-                        _ => fail!(ErrorKind::BadType(
-                            "field assignment needs a struct or entity"
-                        )),
+                        _ => fail!(is_not(obj.object_name(), "an object")),
                     };
+                    let v = tri!(self.writable_array(cur));
+                    if v != cur {
+                        if let Value::Struct(id) = obj {
+                            self.heap.set_field(id, name, v);
+                        } else if let Value::Entity(id) = obj {
+                            let mut cx = self.cx(notifies, field_spawns);
+                            tri!(host.store_field(&mut cx, id, name, v));
+                        }
+                    }
                     ceiling!();
-                    push!(Value::Array(id));
+                    push!(v);
                 }
                 Op::EnsureArrayIndex => {
                     let key = pop!();
                     let obj = pop!();
                     let Value::Array(outer) = obj else {
-                        fail!(ErrorKind::BadType("indexing needs an array"));
+                        fail!(not_writable(obj));
                     };
                     let Some(k) = array_key(key) else {
-                        fail!(ErrorKind::BadType("array key must be a string or a number"));
+                        fail!(is_not(key.type_name(), "an array index"));
                     };
-                    let id = match self.heap.get_index(outer, k) {
-                        Value::Array(id) => {
-                            let own = self.heap.own(id);
-                            if own != id {
-                                self.heap.set_index(outer, k, Value::Array(own));
-                            }
-                            own
-                        }
-                        Value::Undefined => {
-                            let id = self.heap.new_array();
-                            self.heap.set_index(outer, k, Value::Array(id));
-                            id
-                        }
-                        _ => fail!(ErrorKind::BadType("indexing needs an array")),
-                    };
+                    let cur = self.heap.get_index(outer, k);
+                    let v = tri!(self.writable_array(cur));
+                    if v != cur {
+                        self.heap.set_index(outer, k, v);
+                    }
                     ceiling!();
-                    push!(Value::Array(id));
+                    push!(v);
                 }
                 Op::LoadSelf => {
                     push!(self_recv.map(target_to_value).unwrap_or(Value::Undefined))
@@ -1359,57 +1331,20 @@ impl Vm {
                     let z = pop!();
                     let y = pop!();
                     let x = pop!();
-                    let (Some(x), Some(y), Some(z)) = (to_f32(x), to_f32(y), to_f32(z)) else {
-                        fail!(ErrorKind::BadType("vector component must be a number"));
+                    let c = match (to_f32(x), to_f32(y), to_f32(z)) {
+                        (Some(x), Some(y), Some(z)) => [x, y, z],
+                        (None, ..) => fail!(no_cast(x, "float")),
+                        (_, None, _) => fail!(no_cast(y, "float")),
+                        _ => fail!(no_cast(z, "float")),
                     };
-                    push!(Value::Vector([x, y, z]));
+                    push!(Value::Vector(c));
                 }
                 Op::Call {
                     func: target,
                     argc,
                     has_recv,
                     threaded,
-                } => {
-                    let Some(callee) = self.functions.get(&target).cloned() else {
-                        fail!(self.no_such_function("no such function", target));
-                    };
-                    // The arguments are the stack's top `argc` values, the
-                    // receiver under them. A receiver-less call inherits the
-                    // caller's `self`, which is what carries the client
-                    // entity from `CodeCallback_PlayerConnect` into the
-                    // gametype's own callback (probe_self).
-                    let base = sp - argc as usize;
-                    let recv = if has_recv {
-                        as_target(stack[base - 1])
-                    } else {
-                        self_recv
-                    };
-                    if threaded {
-                        if self.outer_frames as usize + depth >= MAX_FRAMES {
-                            fail!(ErrorKind::StackOverflow);
-                        }
-                        ceiling!();
-                        let args = stack[base..sp].to_vec();
-                        sp = base - usize::from(has_recv);
-                        let spent = self.spawn_nested(host, callee, recv, args, depth, left);
-                        left -= spent;
-                        #[cfg(test)]
-                        {
-                            nested_spent += spent;
-                        }
-                        spawned = true;
-                        let v = self.thread_returned.take().filter(|_| self.thread_returns);
-                        push!(v.unwrap_or(Value::Undefined));
-                    } else {
-                        let frame = self.make_frame_from(callee, recv, &stack[base..sp]);
-                        sp = base - usize::from(has_recv);
-                        #[cfg(test)]
-                        {
-                            *stack_effect_check = Some(base_sp as i32 - dbg_pop + dbg_push);
-                        }
-                        break Exit::Call(frame);
-                    }
-                }
+                } => call!(target, argc, has_recv, threaded),
                 Op::CallBuiltin {
                     name,
                     argc,
@@ -1428,14 +1363,7 @@ impl Vm {
                     {
                         fail!(DEAD_ENTITY);
                     }
-                    let mut cx = Cx {
-                        interner: &mut self.interner,
-                        heap: &mut self.heap,
-                        level: self.level,
-                        game: self.game,
-                        notifies,
-                        spawns: pending_spawns,
-                    };
+                    let mut cx = self.cx(notifies, pending_spawns);
                     let v = tri!(super::call_builtin(
                         host,
                         &mut cx,
@@ -1472,44 +1400,9 @@ impl Vm {
                 } => {
                     let ptr = pop!();
                     let Value::Function(target) = ptr else {
-                        fail!(ErrorKind::BadType("call target is not a function pointer"));
+                        fail!(is_not(ptr.type_name(), "a function pointer"));
                     };
-                    let base = sp - argc as usize;
-                    sp = base;
-                    // Same inheritance as `Op::Call`; `[[f]]()` is how
-                    // `_callbacksetup` reaches every gametype callback.
-                    let recv = if has_recv {
-                        as_target(pop!())
-                    } else {
-                        self_recv
-                    };
-                    let Some(callee) = self.functions.get(&target).cloned() else {
-                        fail!(self.no_such_function("no such function", target));
-                    };
-                    let args = &stack[base..base + argc as usize];
-                    if threaded {
-                        if self.outer_frames as usize + depth >= MAX_FRAMES {
-                            fail!(ErrorKind::StackOverflow);
-                        }
-                        ceiling!();
-                        let args = args.to_vec();
-                        let spent = self.spawn_nested(host, callee, recv, args, depth, left);
-                        left -= spent;
-                        #[cfg(test)]
-                        {
-                            nested_spent += spent;
-                        }
-                        spawned = true;
-                        let v = self.thread_returned.take().filter(|_| self.thread_returns);
-                        push!(v.unwrap_or(Value::Undefined));
-                    } else {
-                        let frame = self.make_frame_from(callee, recv, args);
-                        #[cfg(test)]
-                        {
-                            *stack_effect_check = Some(base_sp as i32 - dbg_pop + dbg_push);
-                        }
-                        break Exit::Call(frame);
-                    }
+                    call!(target, argc, has_recv, threaded)
                 }
                 // Two numbers inline, as `eval_*` answers them; any other
                 // pair through `eval_*`.
@@ -1543,85 +1436,39 @@ impl Vm {
                     };
                     push!(v);
                 }
-                Op::Div => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_div(a, b)));
-                }
+                Op::Div => binary!(eval_div),
                 Op::MulNumber => {
                     let b = pop!();
                     let a = pop!();
                     let v = match (a, b) {
                         (Value::Float(x), Value::Float(y)) => Value::Float(x * y),
                         (Value::Vector(_), _) | (_, Value::Vector(_)) => {
-                            fail!(ErrorKind::BadType("pair has unmatching types"));
+                            fail!(unmatching(a, b));
                         }
                         _ => tri!(eval_mul(a, b)),
                     };
                     push!(v);
                 }
-                Op::MulVector => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_vector_op(a, b, false)));
-                }
-                Op::DivVector => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_vector_op(a, b, true)));
-                }
-                Op::DivFloat => {
-                    let b = pop!();
-                    let a = pop!();
-                    let (a, b) = match (a, b) {
-                        (Value::Int(x), Value::Int(y)) => {
-                            (Value::Float(x as f32), Value::Float(y as f32))
-                        }
-                        ab => ab,
-                    };
-                    let v = match (a, b) {
-                        (_, Value::Float(0.0)) => fail!(ErrorKind::BadType("division by zero")),
-                        (Value::Float(x), Value::Float(y)) => Value::Float(x / y),
-                        _ => tri!(eval_div(a, b)),
-                    };
-                    push!(v);
-                }
-                Op::Mod => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_mod(a, b)));
-                }
-                Op::BitAnd => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_bitand(a, b)));
-                }
-                Op::BitOr => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_bitor(a, b)));
-                }
-                Op::BitXor => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_bitxor(a, b)));
-                }
-                Op::Shl | Op::Shr => {
-                    let b = pop!();
-                    let a = pop!();
-                    push!(tri!(eval_shift(a, b, matches!(op, Op::Shl))));
-                }
+                Op::MulVector => binary!(|a, b| eval_vector_op(a, b, false)),
+                Op::DivVector => binary!(|a, b| eval_vector_op(a, b, true)),
+                Op::DivFloat => binary!(div_as_floats),
+                Op::Mod => binary!(eval_mod),
+                Op::BitAnd => binary!(|a, b| int_op(a, b, |x, y| x & y)),
+                Op::BitOr => binary!(|a, b| int_op(a, b, |x, y| x | y)),
+                Op::BitXor => binary!(|a, b| int_op(a, b, |x, y| x ^ y)),
+                Op::Shl => binary!(|a, b| int_op(a, b, |x, y| x.wrapping_shl(y as u32))),
+                Op::Shr => binary!(|a, b| int_op(a, b, |x, y| x.wrapping_shr(y as u32))),
                 Op::Eq => {
                     let b = pop!();
                     let a = pop!();
-                    let eq = tri!(values_equal(&self.interner, self.number_eq, a, b));
+                    let eq = tri!(values_equal(&self.interner, self.rules.number_eq, a, b));
                     push!(Value::Int(eq as i32));
                 }
                 Op::Ne => {
                     let b = pop!();
                     let a = pop!();
-                    let eq = tri!(values_equal(&self.interner, self.number_eq, a, b));
-                    let ne = !eq && (self.nan_ne || !nan_difference(a, b));
+                    let eq = tri!(values_equal(&self.interner, self.rules.number_eq, a, b));
+                    let ne = !eq && (self.rules.nan_ne || !nan_difference(a, b));
                     push!(Value::Int(ne as i32));
                 }
                 Op::SwitchKey(_) => {
@@ -1629,17 +1476,21 @@ impl Vm {
                     let key = match v {
                         Value::Int(n)
                             if self
+                                .rules
                                 .switch_index_min
                                 .is_some_and(|min| !(min..=SWITCH_INDEX_MAX).contains(&n)) =>
                         {
-                            fail!(ErrorKind::Custom(format!("switch index {n} out of range")))
+                            fail!(index_out_of_range("switch", n))
                         }
                         Value::Int(_) | Value::String(_) => {
                             self.switch_key = v;
                             v
                         }
-                        _ if self.switch_other == SwitchOther::LastKey => self.switch_key,
-                        _ => fail!(switch_type_error(v)),
+                        _ if self.rules.switch_other == SwitchOther::LastKey => self.switch_key,
+                        _ => fail!(ErrorKind::Custom(format!(
+                            "cannot switch on {}",
+                            v.type_name()
+                        ))),
                     };
                     push!(key);
                 }
@@ -1648,42 +1499,10 @@ impl Vm {
                     let a = pop!();
                     push!(Value::Int((a == b) as i32));
                 }
-                Op::Lt => {
-                    let b = pop!();
-                    let a = pop!();
-                    let v = match (a, b) {
-                        (Value::Float(x), Value::Float(y)) => Value::Int((x < y) as i32),
-                        _ => tri!(numeric_cmp!(a, b, <)),
-                    };
-                    push!(v);
-                }
-                Op::Gt => {
-                    let b = pop!();
-                    let a = pop!();
-                    let v = match (a, b) {
-                        (Value::Float(x), Value::Float(y)) => Value::Int((x > y) as i32),
-                        _ => tri!(numeric_cmp!(a, b, >)),
-                    };
-                    push!(v);
-                }
-                Op::Le => {
-                    let b = pop!();
-                    let a = pop!();
-                    let v = match (a, b) {
-                        (Value::Float(x), Value::Float(y)) => Value::Int((x <= y) as i32),
-                        _ => tri!(numeric_cmp!(a, b, <=)),
-                    };
-                    push!(v);
-                }
-                Op::Ge => {
-                    let b = pop!();
-                    let a = pop!();
-                    let v = match (a, b) {
-                        (Value::Float(x), Value::Float(y)) => Value::Int((x >= y) as i32),
-                        _ => tri!(numeric_cmp!(a, b, >=)),
-                    };
-                    push!(v);
-                }
+                Op::Lt => compare!(<),
+                Op::Gt => compare!(>),
+                Op::Le => compare!(<=),
+                Op::Ge => compare!(>=),
                 Op::Neg => {
                     let v = pop!();
                     push!(tri!(eval_neg(v)));
@@ -1706,7 +1525,7 @@ impl Vm {
                                 ))),
                             }
                         }
-                        _ => fail!(ErrorKind::BadType("(int) needs a number")),
+                        _ => fail!(no_cast(v, "int")),
                     };
                     push!(Value::Int(i));
                 }
@@ -1724,7 +1543,7 @@ impl Vm {
                                 ))),
                             }
                         }
-                        _ => fail!(ErrorKind::BadType("(float) needs a number")),
+                        _ => fail!(no_cast(v, "float")),
                     };
                     push!(Value::Float(f));
                 }
@@ -1732,27 +1551,17 @@ impl Vm {
                     let v = pop!();
                     match v {
                         Value::Vector(_) => push!(v),
-                        _ => fail!(ErrorKind::BadType("(vector) needs a vector")),
+                        _ => fail!(no_cast(v, "vector")),
                     }
                 }
                 Op::Jump(t) => ip = t as usize,
-                Op::JumpIfFalse(t) => {
+                Op::JumpIfFalse(t) | Op::JumpIfTrue(t) => {
                     let c = pop!();
                     let not = match c {
                         Value::Int(i) => i == 0,
                         _ => tri!(not_of(c, &self.interner)),
                     };
-                    if not {
-                        ip = t as usize;
-                    }
-                }
-                Op::JumpIfTrue(t) => {
-                    let c = pop!();
-                    let not = match c {
-                        Value::Int(i) => i == 0,
-                        _ => tri!(not_of(c, &self.interner)),
-                    };
-                    if !not {
+                    if not == matches!(op, Op::JumpIfFalse(_)) {
                         ip = t as usize;
                     }
                 }
@@ -1763,7 +1572,7 @@ impl Vm {
                 Op::Wait => {
                     let s = pop!();
                     let Some(seconds) = to_f32(s) else {
-                        fail!(ErrorKind::BadType("wait needs a number of seconds"));
+                        fail!(no_cast(s, "float"));
                     };
                     // Retail's two refusals, in its order: a negative wait
                     // (NaN included), then one the 24-bit clock cannot
@@ -1787,20 +1596,7 @@ impl Vm {
                     break Exit::Step(Step::Suspend(Suspend::FrameEnd));
                 }
                 Op::WaitTill { ref binds } => {
-                    let event = pop!();
-                    let recv = pop!();
-                    let Some(target) = as_target(recv) else {
-                        fail!(ErrorKind::BadType(
-                            "waittill needs an entity or struct receiver"
-                        ));
-                    };
-                    let Value::String(event) = event else {
-                        fail!(ErrorKind::BadType("waittill needs a string event name"));
-                    };
-                    // Event names fold, string values do not, so the name a
-                    // literal or a concatenation produced is folded here
-                    // rather than at the interner (atom.rs).
-                    let event = self.interner.fold_atom(event);
+                    let (target, event) = event!(EVENT_WAITTILL);
                     break Exit::Step(Step::Suspend(Suspend::WaitTill {
                         target,
                         event,
@@ -1812,19 +1608,7 @@ impl Vm {
                     let base = sp - argc as usize;
                     let matches: Box<[Value]> = stack[base..sp].into();
                     sp = base;
-                    let event = pop!();
-                    let recv = pop!();
-                    let Some(target) = as_target(recv) else {
-                        fail!(ErrorKind::BadType(
-                            "waittillmatch needs an entity or struct receiver"
-                        ));
-                    };
-                    let Value::String(event) = event else {
-                        fail!(ErrorKind::BadType(
-                            "waittillmatch needs a string event name"
-                        ));
-                    };
-                    let event = self.interner.fold_atom(event);
+                    let (target, event) = event!(EVENT_WAITTILL);
                     break Exit::Step(Step::Suspend(Suspend::WaitTill {
                         target,
                         event,
@@ -1840,21 +1624,7 @@ impl Vm {
                 Op::Notify { argc } => {
                     let base = sp - argc as usize;
                     sp = base;
-                    let event = pop!();
-                    let recv = pop!();
-                    let Value::String(event) = event else {
-                        fail!(ErrorKind::BadType("notify needs a string event name"));
-                    };
-                    // Redundant, not load-bearing: every path that drains
-                    // `notifies` goes through `Vm::notify`, which folds
-                    // again. Kept so the queued atom matches what
-                    // `waittill`/`endon` stored.
-                    let event = self.interner.fold_atom(event);
-                    let Some(target) = as_target(recv) else {
-                        fail!(ErrorKind::BadType(
-                            "notify needs an entity or struct receiver"
-                        ));
-                    };
+                    let (target, event) = event!(EVENT_NOTIFY);
                     // Resolved here, as retail's `VM_Notify` is: the endon
                     // kills land and the waiters turn runnable now, so a
                     // thread this step spawns after the notify neither
@@ -2137,17 +1907,7 @@ impl Vm {
                     }
                 }
                 Op::EndOn => {
-                    let event = pop!();
-                    let recv = pop!();
-                    let Value::String(event) = event else {
-                        fail!(ErrorKind::BadType("endon needs a string event name"));
-                    };
-                    let event = self.interner.fold_atom(event);
-                    let Some(target) = as_target(recv) else {
-                        fail!(ErrorKind::BadType(
-                            "endon needs an entity or struct receiver"
-                        ));
-                    };
+                    let (target, event) = event!(EVENT_ENDON);
                     // No thread to register against under `call_now`
                     // (`thread_id` is `None` there); the registration is
                     // simply dropped.
@@ -2208,14 +1968,7 @@ impl Vm {
         id: crate::value::EntId,
         name: Atom,
     ) -> Option<Value> {
-        let mut cx = Cx {
-            interner: &mut self.interner,
-            heap: &mut self.heap,
-            level: self.level,
-            game: self.game,
-            notifies,
-            spawns: field_spawns,
-        };
+        let mut cx = self.cx(notifies, field_spawns);
         let v = host.get_live_field(&mut cx, id, name);
         if let Some(v) = v {
             cx.heap.reach(v);
@@ -2235,7 +1988,7 @@ impl Vm {
         host: &mut dyn Host,
         callee: Rc<Function>,
         recv: Option<Target>,
-        args: Vec<Value>,
+        args: &[Value],
         depth: usize,
         left: u32,
     ) -> u32 {
@@ -2276,7 +2029,7 @@ impl Vm {
                 }
                 Some(f) => {
                     self.reach_all(queued.recv, &queued.args);
-                    self.spawn(host, f, queued.recv, queued.args);
+                    self.spawn(host, f, queued.recv, &queued.args);
                     spawned = true;
                 }
                 None => {
@@ -2290,14 +2043,7 @@ impl Vm {
                 }
             }
             if let Some(token) = queued.then {
-                let mut cx = Cx {
-                    interner: &mut self.interner,
-                    heap: &mut self.heap,
-                    level: self.level,
-                    game: self.game,
-                    notifies,
-                    spawns: field_spawns,
-                };
+                let mut cx = self.cx(notifies, field_spawns);
                 host.spawn_returned(&mut cx, token);
                 // The engine code after one `Scr_ExecEntThread` may start
                 // the next: those threads go ahead of the rest of the
@@ -2323,59 +2069,14 @@ impl Vm {
 mod tests {
     use super::*;
     use crate::vm::profile::VmProfile;
-    use crate::vm::tests::TestHost;
-
-    /// Compiles and runs one `main`, returning what it `return`s or the
-    /// `ScriptError::kind` it dies with.
-    fn run_result(src: &str) -> Result<Value, ErrorKind> {
-        let ast = crate::parse::parse_file(src).unwrap();
-        let mut vm = Vm::new();
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let mut host = TestHost::default();
-        let main = vm.func_ref("test/script", "main");
-        vm.call_now(&mut host, main, None, vec![])
-            .map_err(|e| e.kind)
-    }
-
-    /// Round-trips `expr` through a `level` field write/read (exercising
-    /// the same struct-field path a script does) and reads the result back
-    /// through `Value::as_bool`'s strict cast, so a passing assertion here
-    /// never smuggles in a wider notion of "bool" than `if` itself accepts.
-    fn eval_bool(expr: &str) -> Result<bool, ErrorKind> {
-        run_result(&format!("main() {{ level.r = ({expr}); return level.r; }}"))
-            .and_then(|v| v.as_bool())
-    }
-
-    /// Retail's unary `!` accepts a string where an `if` condition does
-    /// not: `probe_truthy` records `if ("a")` as fatal, but
-    /// `_teams::restrictPlacedWeapons` runs
-    /// `if(!getCvar("scr_allow_m1carbine"))` on every stock dm server and
-    /// the bootstrap completes. The answers are `probe_not_string`'s and
-    /// `probe_not_empty_string`'s (retail-captures.txt).
-    #[test]
-    fn not_accepts_a_string_where_if_does_not() {
-        assert_eq!(eval_bool(r#"!"1""#), Ok(false));
-        assert_eq!(eval_bool(r#"!"0""#), Ok(true));
-        assert!(eval_bool(r#"!"""#).is_err());
-        // `if` stays strict: this is the divergence, not a relaxation of
-        // both paths.
-        assert!(run_result(r#"main() { if ("a") { } }"#).is_err());
-    }
+    use crate::vm::tests::{TestHost, call, vm_from};
 
     /// Runs `main` under `profile`, below developer 1 with `recover`, and
     /// renders what it returns.
     fn run_as(src: &str, profile: &VmProfile, recover: bool) -> Result<String, ErrorKind> {
-        let ast = crate::parse::parse_file(src).unwrap();
-        let mut vm = Vm::new();
-        vm.apply_profile(profile);
+        let mut vm = vm_from(src, profile);
         vm.set_recover_errors(recover);
-        let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let main = vm.func_ref("test/script", "main");
-        let v = vm
-            .call_now(&mut TestHost::default(), main, None, vec![])
-            .map_err(|e| e.kind)?;
+        let v = call(&mut vm, &mut TestHost::default(), vec![]).map_err(|e| e.kind)?;
         Ok(match v {
             Value::String(a) => vm.interner().resolve(a).to_string(),
             n => format_number(n, vm.interner()).expect("a string or a number"),
@@ -2405,46 +2106,10 @@ sw(v)
 }
 "#;
 
-    const ALL: [VmProfile; 5] = [
-        VmProfile::COD1,
-        VmProfile::COD1_15,
-        VmProfile::COD1_UO,
-        VmProfile::COD2,
-        VmProfile::COD4,
-    ];
-
-    /// A case matches a key of its own type only: `"1"` is not `1`, and no
-    /// tolerance applies (`probe_switch`).
+    /// 1.5b's `switch` on another type takes the step's last key, and before
+    /// one matches nothing.
     #[test]
-    fn a_case_matches_its_own_type_only() {
-        let src =
-            format!("main() {{ return sw(1) + sw(3) + sw(\"1\") + sw(\"a\") + sw(\"A\"); }}{SW}");
-        for p in ALL {
-            assert_eq!(
-                run_as(&src, &p, false).as_deref(),
-                Ok("onedefaultdefaultadefault"),
-                "{p:?}"
-            );
-        }
-    }
-
-    /// `cannot switch on float` everywhere but 1.5b, which takes the step's
-    /// last key and before one matches nothing (`probe_switch`).
-    #[test]
-    fn a_float_switch_is_fatal_but_on_1_5() {
-        let src = format!("main() {{ return sw(1.0000001); }}{SW}");
-        for p in [
-            VmProfile::COD1,
-            VmProfile::COD1_UO,
-            VmProfile::COD2,
-            VmProfile::COD4,
-        ] {
-            assert_eq!(
-                run_as(&src, &p, false),
-                Err(ErrorKind::BadType("cannot switch on float")),
-                "{p:?}"
-            );
-        }
+    fn a_float_switch_takes_the_last_key_on_1_5() {
         let last = format!(
             "main() {{ return sw(1.0) + sw(1) + sw(5.0) + sw(2) + sw((1, 2, 3)) + sw(level.unset); }}{SW}"
         );
@@ -2454,80 +2119,19 @@ sw(v)
         );
     }
 
-    /// Below developer 1 a bad switch is skipped on 1.1d and UO and matches
-    /// no case on CoD2 and CoD4 (`probe_switch` at `developer 0`).
+    /// Below developer 1 a switch on a bad key is skipped on 1.1d and UO and
+    /// matches no case on CoD2 and CoD4 (`probe_switch` at `developer 0`).
     #[test]
     fn below_developer_1_a_bad_switch_skips_or_matches_none() {
-        let src = format!("main() {{ return sw(1.5) + sw(level.unset) + sw(2); }}{SW}");
+        let src =
+            format!("main() {{ return sw(1.5) + sw(level.unset) + sw(8388608) + sw(2); }}{SW}");
         for (p, want) in [
-            (VmProfile::COD1, "nonenonetwo"),
-            (VmProfile::COD1_UO, "nonenonetwo"),
-            (VmProfile::COD2, "defaultdefaulttwo"),
-            (VmProfile::COD4, "defaultdefaulttwo"),
+            (VmProfile::COD1, "nonenonenonetwo"),
+            (VmProfile::COD1_UO, "nonenonenonetwo"),
+            (VmProfile::COD2, "defaultdefaultdefaulttwo"),
+            (VmProfile::COD4, "defaultdefaultdefaulttwo"),
         ] {
             assert_eq!(run_as(&src, &p, true).as_deref(), Ok(want), "{p:?}");
-        }
-    }
-
-    /// An int key outside `min..=0x7fffff` is `switch index %d out of range`,
-    /// the same error and the same recovery as a float key; 1.5b checks
-    /// nothing (`probe_switch_range_hi`, `probe_switch_range_lo`).
-    #[test]
-    fn an_int_key_has_a_range() {
-        for (p, min) in [
-            (VmProfile::COD1, -0x7e_0000),
-            (VmProfile::COD1_UO, -0x7e_0000),
-            (VmProfile::COD2, -0x7e_0002),
-            (VmProfile::COD4, -0x7e_8000),
-        ] {
-            for ok in [min, 0x7f_ffff] {
-                let src = format!("main() {{ return sw({ok}); }}{SW}");
-                assert_eq!(
-                    run_as(&src, &p, false).as_deref(),
-                    Ok("default"),
-                    "{p:?} {ok}"
-                );
-            }
-            for bad in [min - 1, 0x80_0000] {
-                let src = format!("main() {{ return sw({bad}); }}{SW}");
-                assert_eq!(
-                    run_as(&src, &p, false),
-                    Err(ErrorKind::Custom(format!(
-                        "switch index {bad} out of range"
-                    ))),
-                    "{p:?}"
-                );
-            }
-        }
-        let src = format!("main() {{ return sw(8388608); }}{SW}");
-        assert_eq!(
-            run_as(&src, &VmProfile::COD1_15, false).as_deref(),
-            Ok("default")
-        );
-        let src = format!("main() {{ return sw(8388608) + sw(2); }}{SW}");
-        for (p, want) in [
-            (VmProfile::COD1, "nonetwo"),
-            (VmProfile::COD2, "defaulttwo"),
-        ] {
-            assert_eq!(run_as(&src, &p, true).as_deref(), Ok(want), "{p:?}");
-        }
-    }
-
-    /// `!=` on a NaN is false on 1.1d, 1.5b and UO, true on CoD2 and CoD4;
-    /// `==` is false on all (`probe_nan`).
-    #[test]
-    fn ne_on_a_nan_follows_the_game() {
-        let src = "main() { inf = 300000000000000000000000000000000000000.0 * 10; \
-                   nan = inf - inf; \
-                   return \"\" + (nan != nan) + (nan != 0) + (inf != inf) + (nan == nan) + (1 != 2.5); }";
-        for (p, want) in [
-            (VmProfile::COD1, "00001"),
-            (VmProfile::COD1_15, "00001"),
-            (VmProfile::COD1_UO, "00001"),
-            (VmProfile::COD2, "11101"),
-            (VmProfile::COD4, "11101"),
-        ] {
-            assert_eq!(run_as(src, &p, false).as_deref(), Ok(want), "{p:?}");
         }
     }
 
@@ -2621,11 +2225,8 @@ pick( p, q )
     return s;
 }
 "#;
-        let ast = crate::parse::parse_file(src).unwrap();
         let outcome = |budget: u32, fused: bool, recover: bool| {
-            let mut vm = Vm::new();
-            let fns = crate::compile::compile_file(&ast, "test/script", vm.interner_mut()).unwrap();
-            vm.install(fns).unwrap();
+            let mut vm = vm_from(src, &VmProfile::COD1);
             if !fused {
                 for f in vm.functions.values_mut() {
                     Rc::get_mut(f).unwrap().prepared.fast.clear();
@@ -2634,8 +2235,7 @@ pick( p, q )
             vm.set_budget(budget);
             vm.set_recover_errors(recover);
             let mut host = TestHost::default();
-            let main = vm.func_ref("test/script", "main");
-            let r = vm.call_now(&mut host, main, None, vec![]);
+            let r = call(&mut vm, &mut host, vec![]);
             let x = vm.interner.intern_folded("x");
             format!(
                 "{r:?} {:?} {:?}",

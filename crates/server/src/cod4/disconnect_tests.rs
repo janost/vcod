@@ -38,7 +38,7 @@ fn run(
     }
     sv.load(Some(&install)).unwrap();
     if bots > 0 {
-        sv.add_bots(bots, true);
+        sv.add_bots(bots);
     }
     let mut now = Instant::now();
     while sv.core.sv_time_ms < run_ms {
@@ -207,7 +207,7 @@ fn a_timed_out_player_leaves_without_script_errors() {
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
 }
 
-/// One player beside four shooting bots, as `--bots 4 --bots-shoot` runs
+/// One player beside four shooting bots, as `--bots 4` runs
 /// it, who takes the team menu's auto-assign and whose window closes 14 s
 /// in: no `disconnect`, so the timeout drops him.
 /// `_teams::CountPlayers` writes `"allies"` and `"axis"` into its copy of

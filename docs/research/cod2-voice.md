@@ -69,11 +69,10 @@ and reader below against that section).
   walk goes on; otherwise `lastPacketTime` takes `svs.time`, then a state
   under 4 goes to `SV_PreGameUserVoice`, state 4 to `SV_UserVoice`, and the
   walk ends. VERIFIED (Mac 0x159e36).
-- vcod matches the slot the same way but takes neither the new port nor
-  the keep-alive from a packet off another port: anyone on the client's
-  IP who walks the qport could otherwise steer its snapshots or hold its
-  slot. The netchan's next message, which passes its sequence checks,
-  moves a translated port (`Cod2Server::voice_packet`).
+- vcod matches the port too and ignores a packet off another one: anyone on
+  the client's IP who walks the qport could otherwise speak as him, steer
+  his snapshots or hold his slot. The netchan's next message, which passes
+  its sequence checks, moves a translated port (`Engine::voice_packet`).
 - The qport is `MSG_ReadShort`'s, sign-extended (Mac 0x1735cc returns
   `(int)(short)`), and compared with the slot's netchan qport as read off
   `connect`'s `atoi`, unmasked; `SV_PacketEvent` (Mac 0x15b836) masks its
@@ -318,9 +317,8 @@ vcod-server.
   common crate, both games reading it; `vcod_cod2::net::voice` adds the
   8192 Hz rate and `sv_voiceQuality`'s 1.
 - vcod-server (`--game cod2`) registers the dvars above at their
-  defaults, reads `v` packets as section 3 (`cod2/voice.rs`), relays
-  through the rules CoD4 shares (`crates/server/src/voice.rs`, without the
-  perk), takes `muteplayer` / `unmuteplayer`, settles `sendVoice` off the
+  defaults, relays `v` packets as section 3 through the relay CoD4 shares
+  (`crates/server/src/voice.rs`, without the perk), takes `muteplayer` / `unmuteplayer`, settles `sendVoice` off the
   settled rate, sends each queue after the slot's snapshot, and answers
   `isTalking`. It reads the qport signed, as retail, so a client on 0x8000
   or more is not heard there either.

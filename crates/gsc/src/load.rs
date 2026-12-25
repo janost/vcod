@@ -461,7 +461,9 @@ mod tests {
         assert_eq!(l.loaded_count(), n + 1);
 
         let mut l = Loader::new(Box::new(source(&refs[..n])));
-        let e = l.load(&mut Vm::new(), "f0").unwrap_err();
+        let mut vm = Vm::new();
+        let e = l.load(&mut vm, "f0").unwrap_err();
+        assert_eq!(vm.functions().count(), 0);
         assert_eq!(e.path, format!("f{n}"));
         assert!(
             e.msg.contains(&format!("referenced from f{}", n - 1)),
@@ -523,7 +525,7 @@ mod tests {
             ),
             (
                 "map",
-                r#"#using_animtree("flak88"); main() { shared::f(); own::g(); }"#,
+                r#"#using_animtree("Flak88"); main() { shared::f(); own::g(); }"#,
             ),
             ("shared", "f() { x = \"s\"; }"),
             ("own", "g() { y = \"o\"; }"),
@@ -542,7 +544,7 @@ mod tests {
             ),
             (
                 "map",
-                r#"#using_animtree("flak88"); main() { shared::f(); own::g(); }"#,
+                r#"#using_animtree("Flak88"); main() { shared::f(); own::g(); }"#,
             ),
             ("shared", "f() { x = \"s\"; }"),
             ("own", "g() { y = \"o\"; }"),
@@ -614,17 +616,6 @@ mod tests {
         assert!(host.calls.iter().any(|(n, _)| n == "loaded"));
     }
 
-    #[test]
-    fn the_loader_lists_every_file_s_animtree() {
-        let src = source(&[
-            ("a", r#"#using_animtree("Flak88"); main() { b::f(); }"#),
-            ("b", r#"#using_animtree("multiplayer"); f() { }"#),
-        ]);
-        let mut l = Loader::new(Box::new(src));
-        l.load(&mut Vm::new(), "a").unwrap();
-        assert_eq!(l.animtrees().collect::<Vec<_>>(), ["flak88", "multiplayer"]);
-    }
-
     /// A bare `::name` pointer with no call around it (`x = file::fn;`)
     /// lowers to a `Value::Function` constant, not an `Op::Call`: the shape
     /// every stock gametype uses to register its engine callbacks. Deleting
@@ -643,18 +634,6 @@ mod tests {
         let mut host = TestHost::default();
         let f = vm.func_ref("maps/mp/b", "cb");
         assert!(vm.call_now(&mut host, f, None, vec![]).is_ok());
-    }
-
-    #[test]
-    fn a_file_referenced_twice_is_compiled_once() {
-        let src = source(&[
-            ("a", r#"main() { b::x(); b::y(); }"#),
-            ("b", "x() { } y() { }"),
-        ]);
-        let mut vm = Vm::new();
-        let mut l = Loader::new(Box::new(src));
-        l.load(&mut vm, "a").unwrap();
-        assert_eq!(l.loaded_count(), 2);
     }
 
     #[test]
@@ -686,22 +665,6 @@ mod tests {
         assert_eq!(e.path, "a/gone");
     }
 
-    /// A failed load must not leave the referencing file's functions
-    /// installed: a half-loaded gametype that looks loaded is worse than a
-    /// clean refusal a caller can retry.
-    #[test]
-    fn a_failed_load_leaves_no_functions_installed() {
-        let src = source(&[(
-            "a",
-            r#"main() { helper(); maps\mp\gone::main(); } helper() { }"#,
-        )]);
-        let mut vm = Vm::new();
-        let mut l = Loader::new(Box::new(src));
-        assert!(l.load(&mut vm, "a").is_err());
-        assert_eq!(vm.functions().count(), 0);
-        assert_eq!(l.loaded_count(), 0);
-    }
-
     /// A second `load` call that fails must not undo the first call's
     /// success: `load_one`'s early return on an already-`loaded` path means
     /// the failing call never re-visits "a", so it stays both marked loaded
@@ -722,23 +685,6 @@ mod tests {
         assert!(
             vm.call_now(&mut TestHost::default(), f, None, vec![])
                 .is_ok()
-        );
-    }
-
-    /// In a 799-file corpus a broken reference is hard to trace from the
-    /// missing path alone; the message names which file wanted it. (The
-    /// brief's own test pins `e.path` to the missing path itself, so the
-    /// referrer goes into `msg`, not `path`.)
-    #[test]
-    fn a_missing_file_error_names_the_file_that_referenced_it() {
-        let src = source(&[("maps/mp/mp_pavlov", r#"main() { maps\mp\gone::main(); }"#)]);
-        let mut vm = Vm::new();
-        let mut l = Loader::new(Box::new(src));
-        let e = l.load(&mut vm, "maps/mp/mp_pavlov").unwrap_err();
-        assert!(
-            e.msg.contains("maps/mp/mp_pavlov"),
-            "expected the referrer in the message, got: {}",
-            e.msg
         );
     }
 

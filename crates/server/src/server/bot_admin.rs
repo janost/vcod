@@ -225,7 +225,7 @@ pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mu
                     ),
                 ),
             }
-        } else if let Ok(n) = a.parse::<usize>() {
+        } else if let Some(n) = a.parse::<usize>().ok().filter(|&n| n > 0) {
             count = n;
         } else {
             return h.say(out, USAGE);
@@ -281,6 +281,9 @@ pub(crate) fn remove_bot_command<H: AdminHost>(h: &mut H, arg: Option<&str>, out
     let picked: Vec<usize> = if arg.eq_ignore_ascii_case("all") {
         bots.iter().map(|m| m.slot).collect()
     } else if let Ok(n) = arg.parse::<usize>() {
+        if n == 0 {
+            return h.say(out, "usage: removebot [name|all|count]\n");
+        }
         bots.iter().take(n).map(|m| m.slot).collect()
     } else {
         let want = crate::game::say::clean_name(arg);
@@ -347,18 +350,9 @@ pub(crate) fn list_bots<H: AdminHost>(h: &mut H, out: &mut H::Out) {
         .count();
     let manual = h.ledger().map_or(0, |l| l.manual);
     text.push_str(&format!(
-        "{} bot(s), {humans} human player(s); manual {manual}, {} {}, {} {}, {} {}, {} {}, {} {}\n",
+        "{} bot(s), {humans} human player(s); manual {manual}, {}\n",
         roster.iter().filter(|m| m.bot).count(),
-        cvar::MIN_PLAYERS,
-        s.min_players,
-        cvar::AUTOBALANCE,
-        u8::from(s.autobalance),
-        cvar::SHOOT,
-        u8::from(s.shoot),
-        cvar::SKILL,
-        crate::bots::format_level(s.skill),
-        cvar::RETREAT,
-        u8::from(s.retreat),
+        s.list(),
     ));
     h.say(out, &text);
 }
@@ -490,12 +484,14 @@ impl AdminHost for Server {
             names: on(cvar::NAMES, "1"),
             retreat: on(cvar::RETREAT, "1"),
             follow: on(cvar::FOLLOW, "1"),
+            vehicles: (self.move_rules() == vcod_common::pmove::MoveRules::Uo)
+                .then(|| on(cvar::VEHICLES, "1")),
             skill: crate::bots::parse_level(&self.live_cvar(cvar::SKILL, "1"))
                 .unwrap_or(self.game.module.bot_admin.skill),
         }
     }
 
-    /// Starts from `--bots-shoot` and the default level, and forgets the
+    /// Starts from `--bots-peaceful` and the default level, and forgets the
     /// pins, levels and landings of bots gone since the last pass.
     fn apply_settings(&mut self, s: Settings) {
         if s.shoot != self.game.module.bot_admin.shoot {

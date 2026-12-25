@@ -2110,7 +2110,8 @@ otherwise.
   (`cod4-map-sweep.md` 7).
 - Inline: `cod4-handshake.md` 9 (the kick string's format);
   `cod4-netfields.md` 12 (the watched view takes the entity's angles);
-  `cod4-client-view.md` 2 (the camera's pitch limit); `cod4-demos.md` 1
+  `cod4-client-view.md` 2 (the camera's pitch limit) and 17 (the gun hangs
+  on `ps.viewangles`, not on the swaying view); `cod4-demos.md` 1
   (which demo player opens).
 
 ### CoD4 map cycle

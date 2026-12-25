@@ -995,7 +995,7 @@ impl Game for Cod4 {
             sv.set_cvar(k, v);
         }
         sv.load(Some(&self.install))?;
-        let slots = sv.add_bots(BOTS, true);
+        let slots = sv.add_bots(BOTS);
         if let Some(b) = sv.bots_mut() {
             b.wait_for_graph();
         }
