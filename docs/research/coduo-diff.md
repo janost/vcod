@@ -4652,14 +4652,14 @@ VERIFIED (retail UO 1.51b, `client-probes/probe_spawnint` on mp_foy, gate `spawn
   because the scan cannot split them.
 - `tools/re/netfield_diff.py <binA> <va> <n> <binB> <va> <n>` diffs two
   tables by field name.
-- `crates/common/examples/handshake_probe.rs` at commit `e4203eef5`
-  connects at any protocol number and prints the replies and the
-  gamestate's configstrings. Given a directory of `netfields.py` dumps of UO's six tables (named `ent.txt`,
-  `alt.txt`, `ps.txt`, `cli.txt`, `obj.txt`, `hud.txt`), it decodes the
-  baselines, enters the world with an unchanged cmd, answers the script
-  menus (server info, auto-assign, the team's bolt rifle) and decodes every
-  snapshot for `PROBE_SECS` (default 25) with the codec of sections 3 to 5.
-  Live on mp_cassino dm and mp_arnhem ctf it spawned as axis with
-  `kar98k_mp` and as British allies with `enfield_mp`, `pm_flags` 0x80000,
-  every message parsed to `svc_EOF` (VERIFIED).
+- `crates/common/examples/handshake_probe.rs` at commit `e4203eef5` connects
+  at any protocol number and prints the replies and the gamestate's
+  configstrings. Given a directory of `netfields.py` dumps of UO's six
+  tables (named `ent.txt`, `alt.txt`, `ps.txt`, `cli.txt`, `obj.txt`,
+  `hud.txt`), it decodes the baselines, enters the world with an unchanged
+  cmd, answers the script menus (server info, auto-assign, the team's bolt
+  rifle) and decodes every snapshot for `PROBE_SECS` (default 25) with the
+  codec of sections 3 to 5. Live on mp_cassino dm and mp_arnhem ctf it
+  spawned as axis with `kar98k_mp` and as British allies with `enfield_mp`,
+  `pm_flags` 0x80000, every message parsed to `svc_EOF` (VERIFIED).
 - `COD_VERSION=uo tools/run_server.sh` runs the retail server.

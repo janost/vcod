@@ -285,10 +285,10 @@ shows it as its voice column (`joinserver.menu`'s `voiceColumn`).
 
 ## 6. Live
 
-The probe of section 1 against retail `cod2_lnxded` on mp_toujane dm, `+set sv_voice 1`, in an `unshare -rn` loopback namespace:
-a listener (`ear`, qport 0x1111) joins and spectates, then a talker
-(qport 0x2222) joins. Both sit as spectators (team 3, session 2). Run
-2026-11-12.
+The probe of section 1 against retail `cod2_lnxded` on mp_toujane dm, `+set
+sv_voice 1`, in an `unshare -rn` loopback namespace: a listener (`ear`,
+qport 0x1111) joins and spectates, then a talker (qport 0x2222) joins. Both
+sit as spectators (team 3, session 2). Run 2026-11-12.
 
 - Before its gamestate the talker sent `v`, qport, count 1, length byte
   3, `11 22 33`, then the same with a short length (`03 00`) and
