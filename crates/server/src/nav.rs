@@ -7,9 +7,7 @@ use glam::Vec3;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
-use vcod_common::collision::{
-    CollisionWorld, MASK_PLAYERSOLID, Prim, memoize_traces, traces_memoized,
-};
+use vcod_common::collision::{CollisionWorld, MASK_PLAYERSOLID, Prim};
 use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::msg::{self, NULL_USERCMD, UserCmd};
 use vcod_common::pmove::cmd::{ANGLE2SHORT, EventRing, chop, player_step};

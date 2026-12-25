@@ -13,7 +13,6 @@ use super::walk::TraceInput;
 use super::{CollisionWorld, Prim, Pusher, Trace, cm_endpos, sv_trace_endpos};
 use crate::patch::Arith;
 use glam::Vec3;
-use std::sync::atomic::Ordering;
 
 impl CollisionWorld {
     /// The world clip's half of a trace, into a fresh `trace`.
@@ -150,16 +149,16 @@ impl CollisionWorld {
         }
         // The traces' BVH: pmove samples this on every step.
         out |= self.node_contents(self.world_root, p, false);
-        if self.any_copy.load(Ordering::Acquire) {
-            let copies = self.copies.read().unwrap_or_else(|e| e.into_inner());
+        if self.copies.any() {
+            let copies = self.copies.read();
             for c in copies.iter().filter(|c| c.contents != 0) {
                 out |= self.node_contents(self.world_root, c.to_local(p), true);
             }
         }
-        if !self.any_posed.load(Ordering::Acquire) {
+        if !self.poses.any() {
             return out;
         }
-        let poses = self.poses.read().unwrap_or_else(|e| e.into_inner());
+        let poses = self.poses.read();
         for (model, pose) in poses.iter() {
             if !(p.cmple(pose.hi).all() && p.cmpge(pose.lo).all()) || !self.model_linked(*model) {
                 continue;
@@ -241,8 +240,8 @@ impl CollisionWorld {
         if trace.startsolid {
             return true;
         }
-        if self.any_posed.load(Ordering::Acquire) {
-            let poses = self.poses.read().unwrap_or_else(|e| e.into_inner());
+        if self.poses.any() {
+            let poses = self.poses.read();
             let (mut moved, mut scratch) = (Vec::new(), Vec::new());
             for (model, pose) in poses.iter() {
                 if !self.model_linked(*model) {
@@ -264,8 +263,8 @@ impl CollisionWorld {
                 return true;
             }
         }
-        if self.any_copy.load(Ordering::Acquire) {
-            let copies = self.copies.read().unwrap_or_else(|e| e.into_inner());
+        if self.copies.any() {
+            let copies = self.copies.read();
             if copies.iter().filter(|c| c.contents & mask != 0).any(|c| {
                 self.clip_copy(*c, p, p, mins, maxs, mask, true, false)
                     .startsolid

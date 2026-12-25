@@ -12,12 +12,13 @@ use crate::leafwalk::LeafWalk;
 use crate::patch::{Arith, PatchCollide};
 use crate::terrain::Terrain;
 use glam::Vec3;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 mod build;
 mod clip;
 mod entities;
+mod live;
 mod masks;
 mod query;
 mod reach;
@@ -34,13 +35,13 @@ pub use clip::{
 };
 pub use entities::UnlinkedInstance;
 use entities::{ModelInstance, ModelPose, ModelSpan, WorldCopy};
+use live::{Live, LiveList, Stamp};
 pub use masks::{
     CONTENTS_GLASS, CONTENTS_NODROP, CONTENTS_SOLID, CONTENTS_VEHICLE_CLIP, CONTENTS_WATER,
     MASK_BLAST, MASK_MISSILE, MASK_MISSILE_MOVE, MASK_PLAYERSOLID, MASK_SHOT, SURF_LADDER,
     SURF_SLICK,
 };
 pub use reach::{ClipState, Reach, reach, recorded};
-pub use repeats::{memoize_traces, traces_memoized};
 pub use statics::{StaticModel, StaticModels};
 
 /// A brush as clip planes: point p is inside iff n·p <= d for every plane.
@@ -264,7 +265,7 @@ pub struct CollisionWorld {
     /// a submodel's brushes only through the entity that links them, so a
     /// deleted `script_brushmodel` takes its brushes out; `set_model_linked`
     /// is that unlink.
-    model_linked: Vec<AtomicBool>,
+    model_linked: Vec<Live>,
     /// Per lump-27 model, the entity number a trace that ends on its brushes
     /// reports: the world's for model 0 and for any submodel the server has
     /// not named an entity for.
@@ -280,32 +281,26 @@ pub struct CollisionWorld {
     /// Per lump-27 model, whether a pose has taken its brushes off their
     /// spawn placement: the BVH, built at spawn, then skips them and the
     /// posed pass clips them where the pose puts them.
-    model_posed: Vec<AtomicBool>,
+    model_posed: Vec<Live>,
     /// The posed models, few and short-lived: a script mover's, while its
     /// entity is anywhere but where the map placed it.
-    poses: RwLock<Vec<(usize, ModelPose)>>,
-    /// Whether `poses` holds any: a trace reads this and skips the lock,
-    /// whose reader count every thread of a parallel nav build otherwise
-    /// writes on every trace.
-    any_posed: AtomicBool,
+    poses: LiveList<(usize, ModelPose)>,
     /// Brush entities linked with inline model 0 (a script `spawn` of a
     /// `script_brushmodel` or sine mover): each a copy of the world's own
     /// clip where its entity stands (docs/research/cod11-movers.md 19).
-    copies: RwLock<Vec<WorldCopy>>,
-    /// Whether `copies` holds any, read like `any_posed`.
-    any_copy: AtomicBool,
+    copies: LiveList<WorldCopy>,
     /// Entities that each clip their own copy of a submodel where they
     /// stand: a UO vehicle and its collmap, one inline model serving every
     /// vehicle of a model (docs/research/coduo-vehicles.md 10.3).
-    instances: RwLock<Vec<ModelInstance>>,
-    /// Whether `instances` holds any.
-    any_instance: AtomicBool,
+    instances: LiveList<ModelInstance>,
     /// Terrain point traces and patches take 1.5b's and United
     /// Offensive's arithmetic ([`Self::set_arith`]).
-    arith: AtomicU8,
+    arith: Live,
     /// Under `Arith::Msvc`, patches take United Offensive's client's build
     /// ([`Self::set_uo_client`]).
-    uo_client: AtomicBool,
+    uo_client: Live,
+    /// Names what the [`Live`] fields hold.
+    stamp: Stamp,
     /// The world's own clip, when the game brings one
     /// ([`Self::set_world_clip`]).
     world_clip: Option<Arc<dyn WorldClip>>,
@@ -317,11 +312,6 @@ pub struct CollisionWorld {
 /// the copy then keeps whatever the original does.
 impl Clone for CollisionWorld {
     fn clone(&self) -> Self {
-        let bools = |v: &[AtomicBool]| {
-            v.iter()
-                .map(|b| AtomicBool::new(b.load(Ordering::Relaxed)))
-                .collect()
-        };
         CollisionWorld {
             brushes: self.brushes.clone(),
             tris: self.tris.clone(),
@@ -341,7 +331,7 @@ impl Clone for CollisionWorld {
             prims: self.prims.clone(),
             water: self.water.clone(),
             nodrop: self.nodrop.clone(),
-            model_linked: bools(&self.model_linked),
+            model_linked: self.model_linked.clone(),
             model_entity: self
                 .model_entity
                 .iter()
@@ -353,25 +343,13 @@ impl Clone for CollisionWorld {
                 .map(|e| AtomicU64::new(e.load(Ordering::Relaxed)))
                 .collect(),
             model_span: self.model_span.clone(),
-            model_posed: bools(&self.model_posed),
-            poses: RwLock::new(self.poses.read().unwrap_or_else(|e| e.into_inner()).clone()),
-            any_posed: AtomicBool::new(self.any_posed.load(Ordering::Acquire)),
-            copies: RwLock::new(
-                self.copies
-                    .read()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone(),
-            ),
-            any_copy: AtomicBool::new(self.any_copy.load(Ordering::Acquire)),
-            instances: RwLock::new(
-                self.instances
-                    .read()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone(),
-            ),
-            any_instance: AtomicBool::new(self.any_instance.load(Ordering::Acquire)),
-            arith: AtomicU8::new(self.arith.load(Ordering::Acquire)),
-            uo_client: AtomicBool::new(self.uo_client.load(Ordering::Acquire)),
+            model_posed: self.model_posed.clone(),
+            poses: self.poses.clone(),
+            copies: self.copies.clone(),
+            instances: self.instances.clone(),
+            arith: self.arith.clone(),
+            uo_client: self.uo_client.clone(),
+            stamp: Stamp::new(),
             world_clip: self.world_clip.clone(),
             source: self.source,
         }
@@ -426,23 +404,23 @@ impl CollisionWorld {
     /// (docs/research/bsp-ibsp59-format.md, "Patch collision on 1.5 and
     /// UO").
     pub fn set_arith(&self, arith: Arith) {
-        self.arith.store(arith as u8, Ordering::Release);
+        self.arith.set(&self.stamp.change(), arith as u8);
     }
 
     /// Whether the Windows client predicting is United Offensive's, whose
     /// patch build can part from 1.1's and 1.5's (cod15-movement.md 8.4).
     pub fn set_uo_client(&self, uo: bool) {
-        self.uo_client.store(uo, Ordering::Release);
+        self.uo_client.set(&self.stamp.change(), u8::from(uo));
     }
 
     /// [`Self::set_uo_client`]'s flag.
     pub fn uo_client(&self) -> bool {
-        self.uo_client.load(Ordering::Acquire)
+        self.uo_client.on()
     }
 
     /// The build every trace runs as ([`Self::set_arith`]).
     pub fn arith(&self) -> Arith {
-        match self.arith.load(Ordering::Acquire) {
+        match self.arith.get() {
             x if x == Arith::Stored as u8 => Arith::Stored,
             x if x == Arith::Msvc as u8 => Arith::Msvc,
             _ => Arith::Kept,
