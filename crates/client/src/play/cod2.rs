@@ -156,22 +156,25 @@ fn short_to_angle(d: i32) -> f32 {
 /// Shortest gap between two of the pump's cmds ([`Cod2Session::pump`]); the
 /// packet carries every cmd since the last one sent.
 const PUMP_CMD_MS: u64 = 16;
-/// Shortest gap between two packets off the LAN: `1000 / cl_maxpackets`,
-/// 30 by default (`CL_SendCmdInternal`, Mac 0x18a032).
-const PACKET_MS: u64 = 1000 / 30;
+/// `cl_maxpackets`' clamp (`CoD2MP_s.exe` 0x410c5a) and default: a packet
+/// off the LAN every `1000 / cl_maxpackets` ms (0x408ccc).
+const MAX_PACKETS: (i32, i32) = (10, 100);
+const DEFAULT_MAX_PACKETS: i32 = 30;
 /// The gap outside `CA_PRIMED` and `CA_ACTIVE` with no download: one
 /// packet a second (`CL_ReadyToSendPacket`, cod2-protocol.md 18.4.2).
 const CONNECTING_PACKET_MS: u64 = 1000;
 /// The gap while a download runs (the same).
 const DOWNLOAD_PACKET_MS: u64 = 50;
-/// `cl_packetdup`'s default: each packet carries the cmds of this many
-/// packets before it again (`CL_WritePacket`, Mac 0x188154).
-const PACKET_DUP: usize = 1;
+/// `cl_packetdup`'s clamp (`CoD2MP_s.exe` 0x410ca5) and default: each packet
+/// carries the cmds of this many packets before it again (`CL_WritePacket`,
+/// Mac 0x188154).
+const MAX_PACKET_DUP: i32 = 5;
+const DEFAULT_PACKET_DUP: usize = 1;
 /// `cl_timeout`'s default, 200 s (`CL_InitOnceForAllClients`, Mac
 /// 0x1485e2; cod2-protocol.md 1.10).
 pub const TIMEOUT: Duration = Duration::from_secs(200);
 /// How many of the `kept` newest cmds a packet carries: the `new` ones
-/// and those of the last [`PACKET_DUP`] packets (`dup`), at most
+/// and those of the last `cl_packetdup` packets (`dup`), at most
 /// `MAX_PACKET_USERCMDS` (`CL_WritePacket`, Mac 0x188154).
 fn packet_cmds(new: usize, dup: &VecDeque<usize>, kept: usize) -> usize {
     (new + dup.iter().sum::<usize>())
@@ -217,9 +220,12 @@ pub struct Cod2Session {
     last_packet: Instant,
     /// Cmds not yet sent.
     pending: Vec<UserCmd2>,
-    /// How many new cmds each of the last [`PACKET_DUP`] packets carried,
-    /// newest last: the next packet sends them again.
+    /// How many new cmds each of the last [`Self::packet_dup`] packets
+    /// carried, newest last: the next packet sends them again.
     dup: VecDeque<usize>,
+    /// `cl_packetdup` and `cl_maxpackets` ([`Self::set_packet_rates`]).
+    packet_dup: usize,
+    max_packets: i32,
     /// The gamestate whose view the camera took its angles from.
     aimed_for: u32,
     /// The last [`Self::fly`] status line.
@@ -408,6 +414,8 @@ impl Cod2Session {
             last_packet: now - Duration::from_secs(1),
             pending: Vec::new(),
             dup: VecDeque::new(),
+            packet_dup: DEFAULT_PACKET_DUP,
+            max_packets: DEFAULT_MAX_PACKETS,
             aimed_for: 0,
             last_log: now - Duration::from_secs(10),
             cp_owed: false,
@@ -1499,8 +1507,8 @@ impl Cod2Session {
 
     /// A packet when `CL_ReadyToSendPacket` (`CoD2MP_s.exe` 0x408c10)
     /// would send one ([`Self::packet_wait`]). It carries the new cmds and,
-    /// as `cl_packetdup` 1 does, the last packet's again, at most
-    /// `MAX_PACKET_USERCMDS`.
+    /// as `cl_packetdup` says, those of the packets before it again, at
+    /// most `MAX_PACKET_USERCMDS`.
     fn send_due(&mut self) -> anyhow::Result<()> {
         if since(self.last_packet) < self.packet_wait() {
             return Ok(());
@@ -1512,7 +1520,7 @@ impl Cod2Session {
         if self.settled()
             && self.pending.is_empty()
             && !self.cp_owed
-            && (self.sent.is_empty() || since(self.last_packet) < Duration::from_millis(PACKET_MS))
+            && (self.sent.is_empty() || since(self.last_packet) < self.off_lan_gap())
         {
             return Ok(());
         }
@@ -1531,7 +1539,7 @@ impl Cod2Session {
             .copied()
             .collect();
         self.dup.push_back(new);
-        while self.dup.len() > PACKET_DUP {
+        while self.dup.len() > self.packet_dup {
             self.dup.pop_front();
         }
         let pkt = self.client.build_packet(&cmds)?;
@@ -1544,18 +1552,28 @@ impl Cod2Session {
 
     /// The least gap since the last packet (cod2-protocol.md 18.4.2): 50 ms
     /// while a download runs, a second until settled, then none to a LAN
-    /// server and [`PACKET_MS`] off it.
+    /// server and [`Self::off_lan_gap`] off it.
     fn packet_wait(&self) -> Duration {
         let lan = self.sock.as_ref().is_some_and(UdpTransport::is_lan);
-        Duration::from_millis(if self.downloads.is_some() {
-            DOWNLOAD_PACKET_MS
+        if self.downloads.is_some() {
+            Duration::from_millis(DOWNLOAD_PACKET_MS)
         } else if !self.settled() {
-            CONNECTING_PACKET_MS
+            Duration::from_millis(CONNECTING_PACKET_MS)
         } else if lan {
-            0
+            Duration::ZERO
         } else {
-            PACKET_MS
-        })
+            self.off_lan_gap()
+        }
+    }
+
+    fn off_lan_gap(&self) -> Duration {
+        Duration::from_millis(1000 / self.max_packets as u64)
+    }
+
+    /// `cl_packetdup` and `cl_maxpackets` for the next packets.
+    pub fn set_packet_rates(&mut self, dup: i32, max_packets: i32) {
+        self.packet_dup = dup.clamp(0, MAX_PACKET_DUP) as usize;
+        self.max_packets = max_packets.clamp(MAX_PACKETS.0, MAX_PACKETS.1);
     }
 
     /// One frame of a spectator or a player: read the server, run the
@@ -1982,7 +2000,7 @@ pub struct Pump {
 
 impl Cod2Session {
     /// Moves the session onto a thread that reads every snapshot and sends
-    /// a cmd holding the playerstate's view each [`PACKET_MS`].
+    /// a cmd holding the playerstate's view as often as a packet is due.
     pub fn pump(self: Box<Self>) -> Pump {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
@@ -2534,7 +2552,14 @@ mod tests {
         // The gamestate `donedl` brings, the file no longer asked for.
         s.opts.allow_download = false;
         s.on_gamestate();
-        assert!(s.packet_wait() <= Duration::from_millis(PACKET_MS));
+        assert_eq!(s.packet_wait(), Duration::ZERO, "a LAN server");
+        s.sock = None;
+        assert_eq!(s.packet_wait(), Duration::from_millis(33));
+        // `cl_maxpackets`, clamped as retail registers it.
+        for (rate, ms) in [(100, 10), (1000, 10), (1, 100)] {
+            s.set_packet_rates(1, rate);
+            assert_eq!(s.packet_wait(), Duration::from_millis(ms), "{rate}");
+        }
 
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         let me = sock.local_addr().unwrap();
@@ -2551,6 +2576,16 @@ mod tests {
         assert_eq!(s.sent.len(), sent, "no cmd in CA_CONNECTED");
         s.on_gamestate();
         assert!(s.settled());
+
+        // `cl_packetdup`: how many packets' cmds go again, five at most.
+        for (dup, kept) in [(3, 3), (9, 5), (0, 0)] {
+            s.set_packet_rates(dup, 100);
+            for _ in 0..8 {
+                s.last_packet = clock_now() - Duration::from_secs(2);
+                s.send_move(None, 0, 0, 0).unwrap();
+            }
+            assert_eq!(s.dup.len(), kept, "cl_packetdup {dup}");
+        }
     }
 
     /// `FS_ConditionalRestart` and the restart after downloads: the search

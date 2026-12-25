@@ -27,7 +27,7 @@ use crate::cod2_player_hud::{HudInput, PlayerHud};
 use crate::hud::centerprint::{CenterPrint, OBITUARY_Y};
 use crate::hud::chat::{self, Chat};
 use crate::hud::cod2elem::{self, ScreenPlacement};
-use crate::hud::font::{TextStyle, UiFonts};
+use crate::hud::font::{self, Slot, TextStyle, UiFonts};
 use crate::hud::hudelem::Virtual;
 use crate::hud::messages::{KillLine, Kind, Window};
 use crate::hud::scoreboard::{self, BoardView, Scoreboard};
@@ -97,20 +97,9 @@ pub fn server_dvar<'a>(configstrings: &'a [String], name: &str) -> Option<&'a st
 /// `CG_DrawScoreboard_GetTeamColor` (Mac 0x1c514c): `g_TeamColor_Axis` or
 /// `_Allies` unpacked, white for any other team.
 pub fn team_rgb(configstrings: &[String], team: i32) -> [f32; 3] {
-    let name = match team {
-        1 => "g_TeamColor_Axis",
-        2 => "g_TeamColor_Allies",
-        _ => return [1.0; 3],
-    };
-    let mut c = [1.0; 3];
-    let floats = server_dvar(configstrings, name)
-        .unwrap_or("")
-        .split_whitespace()
-        .map_while(|f| f.parse::<f32>().ok().filter(|f| f.is_finite()));
-    for (slot, f) in c.iter_mut().zip(floats) {
-        *slot = f.clamp(0.0, 1.0);
-    }
-    c
+    crate::hud::team_rgb(team, &|name| {
+        server_dvar(configstrings, name).map(str::to_string)
+    })
 }
 
 /// The scoreboard's map name: `UI_GetMapDisplayName` (Mac 0x14f4a4), the
@@ -146,6 +135,8 @@ pub struct Cod2Hud {
     pub mantle_hint: bool,
     /// `cg_drawGun`, set by the session each frame.
     pub draw_gun: bool,
+    /// `cg_drawCrosshair`.
+    pub draw_crosshair: bool,
     /// The session's [`crate::play::cod2::Cod2Session::interrupted`], set
     /// each frame.
     pub interrupted: bool,
@@ -272,6 +263,7 @@ impl Default for Cod2Hud {
             use_key: String::new(),
             mantle_hint: true,
             draw_gun: true,
+            draw_crosshair: true,
             interrupted: false,
             lagometer: None,
             scoreboard,
@@ -503,21 +495,9 @@ fn elem_body(e: &HudElem, text: impl FnOnce() -> String, now: i32) -> String {
     match e.kind {
         1 => text(),
         2 => crate::hud::hudelem::format_g(e.value),
-        7..=10 => timer(e, now),
+        7..=10 => crate::hud::hudelem::timer_text(e.kind - 3, e.time, now),
         _ => String::new(),
     }
-}
-
-/// `m:ss` of a timer element at `now`: counting down to `time` (7, 9) or
-/// up from it (8, 10), whole seconds.
-fn timer(e: &HudElem, now: i32) -> String {
-    let ms = match e.kind {
-        8 | 10 => now - e.time,
-        _ => e.time - now,
-    }
-    .max(0);
-    let s = ms / 1000;
-    format!("{}:{:02}", s / 60, s % 60)
 }
 
 impl Cod2Hud {
@@ -620,6 +600,7 @@ impl Cod2Hud {
             use_key: &self.use_key,
             mantle_hint: self.mantle_hint,
             draw_gun: self.draw_gun,
+            draw_crosshair: self.draw_crosshair,
             stance_keys: self.dvars.stance_keys.as_ref().map(|_| &lookup as _),
             hint_fade_ms: self.dvars.hint_fade_ms,
             voice: &self.voice,
@@ -717,8 +698,23 @@ impl Cod2Hud {
             voice: &|n| self.voice.board_icon(n),
         };
         let v = Virtual::new((w, h));
+        let (font, k) = (
+            fonts.pick(Slot::Default, chat::SCALE, h),
+            sp.virtual_to_real[1],
+        );
+        let strips = chat::StripStyle {
+            font,
+            size: 10.0,
+            pad: 24.0,
+            bar: Some("hudColorBar"),
+            // `UI_DrawText` style 3 (CoD2MP_s.exe 0x4c79ae).
+            text: &|s, [x, y], px, rgba, out| {
+                font::layout_styled(font, s, x, y, px, rgba, TextStyle::COD2, k, out);
+            },
+        };
+        self.chat.expire(now);
         self.chat
-            .build_cod2(fonts, now, &sp, self.dvars.chat_pos, &mut out);
+            .build_strips(&strips, now, &sp, self.dvars.chat_pos, &mut out);
         // `CG_Draw2D` (Mac 0x1d114a): the board, then the centre print,
         // then the game messages, which a held board hides.
         let board = self.scoreboard.build(&view, fonts, &v, &mut out);
@@ -841,20 +837,27 @@ mod tests {
         assert!(hud.arenas.is_none());
     }
 
-    /// A value hudelem prints as C's `%g`: six significant digits.
+    /// `CoD2MP_s.exe` 0x4dd6b8, 0x4dcbb0, 0x4dcc20 and 0x4dcca0.
     #[test]
-    fn a_value_hudelem_prints_as_percent_g() {
-        let e = HudElem {
-            kind: 2,
-            value: 100.0 / 3.0,
-            ..Default::default()
+    fn a_hudelem_prints_its_value_or_its_clock() {
+        let now = 7_000_000;
+        let text = |kind, value, time| {
+            let e = HudElem {
+                kind,
+                value,
+                time,
+                ..Default::default()
+            };
+            elem_body(&e, String::new, now)
         };
-        assert_eq!(elem_body(&e, String::new, 0), "33.3333");
-        let e = HudElem {
-            value: 1_234_567.5,
-            ..e
-        };
-        assert_eq!(elem_body(&e, String::new, 0), "1.23457e+06");
+        assert_eq!(text(2, 100.0 / 3.0, 0), "33.3333");
+        assert_eq!(text(2, 1_234_567.5, 0), "1.23457e+06");
+        assert_eq!(text(7, 0.0, now + 64_100), "1:05", "a countdown rounds up");
+        assert_eq!(text(8, 0.0, now - 64_900), "1:04", "a count up");
+        assert_eq!(text(9, 0.0, now + 5_250), "0:05.3", "tenths left");
+        assert_eq!(text(10, 0.0, now - 5_250), "0:05.2", "tenths up");
+        assert_eq!(text(8, 0.0, now - 3_720_000), "1:02:00", "an hour");
+        assert_eq!(text(8, 0.0, i32::MIN), "0:00", "a hostile time");
     }
 
     /// The HUD dvars: a vec2 dvar's two numbers, the stance prints' keys
