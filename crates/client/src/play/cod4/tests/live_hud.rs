@@ -28,7 +28,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             let fired = s.take_fired();
             let now = s.scene().map_or(0, |x| x.render_time);
-            hud.update(s, &fired, now);
+            hud.update(s, &fired, now, (1280.0, 960.0));
             clk_sleep(Duration::from_millis(16));
             now
         };
@@ -195,7 +195,7 @@ fn cod4_live_splash_glows_and_the_ticker_turns() {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             let fired = s.take_fired();
             let now = s.scene().map_or(0, |x| x.render_time);
-            hud.update(s, &fired, now);
+            hud.update(s, &fired, now, (1280.0, 960.0));
             if let Some((_, shown)) = glow
                 && now >= shown
             {
@@ -219,7 +219,7 @@ fn cod4_live_splash_glows_and_the_ticker_turns() {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             let fired = s.take_fired();
             now = s.scene().map_or(0, |x| x.render_time);
-            hud.update(s, &fired, now);
+            hud.update(s, &fired, now, (1280.0, 960.0));
             clk_sleep(Duration::from_millis(16));
             let q = hud.build(s, size, now, Some((eye, 0.0)), &shell);
             if q.iter().any(|q| q.texture.contains("tickertape")) {
@@ -925,7 +925,7 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
                 clk_sleep(Duration::from_millis(16));
                 continue;
             };
-            hud.update(&mut s, &[], scene.server_time);
+            hud.update(&mut s, &[], scene.server_time, (1280.0, 960.0));
             // The spawn's perk icons (`_globallogic::spawnPlayer`'s
             // `showPerk`, hudelems at the bottom right for 3 s).
             let flat = hud.build(&s, (1280.0, 960.0), scene.render_time, None, &shell);
@@ -1059,7 +1059,7 @@ fn cod4_live_a_long_board_scrolls_by_the_wheel() {
             let Some(now) = s.scene().map(|x| x.render_time) else {
                 continue;
             };
-            hud.update(&mut s, &fired, now);
+            hud.update(&mut s, &fired, now, (1280.0, 960.0));
             if s.spawn().is_none() {
                 continue;
             }

@@ -2468,8 +2468,7 @@ mod tests {
         println!("{entry_legs} penetration legs the dynamic entities see");
         assert!(entry_legs > 0);
     }
-    use vcod_cod4::walk::{WalkOptions, walk};
-    use vcod_cod4::zone::Zone;
+    use vcod_cod4::walk::{WalkOptions, walk_file};
 
     /// The tracer rolls (cod4-effects.md 12.2): the own shot rolls once,
     /// all its pellets drawing one or none; another's round rolls on each
@@ -2548,17 +2547,21 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let z = Zone::open_path(&install.zone("english", "common_mp")).unwrap();
-        let a = walk(z, WalkOptions { keep_bulk: false }).unwrap().assets;
+        let z = install.zone("english", "common_mp");
+        let a = walk_file(&z, WalkOptions { keep_bulk: false })
+            .unwrap()
+            .assets;
         assert!(a.fx.iter().any(|f| f.name == FLESH_NOBLOOD));
     }
 
     /// `common_mp`'s effects as the fx system holds them, and the walked
     /// zone.
-    fn common_fx() -> Option<(FxSystem, Assets)> {
+    fn common_fx() -> Option<(FxSystem, Arc<Assets>)> {
         let install = vcod_cod4::testing::cod4_install()?;
-        let z = Zone::open_path(&install.zone("english", "common_mp")).unwrap();
-        let a = walk(z, WalkOptions { keep_bulk: true }).unwrap().assets;
+        let z = install.zone("english", "common_mp");
+        let a = walk_file(&z, WalkOptions { keep_bulk: true })
+            .unwrap()
+            .assets;
         let mut e = Cod4Effects::new(&[&a], Arc::new(HashMap::new()), "");
         let mut fx = FxSystem::new();
         for (k, v) in e.take_effects().unwrap() {
@@ -2702,8 +2705,10 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let z = Zone::open_path(&install.zone("english", "common_mp")).unwrap();
-        let a = walk(z, WalkOptions { keep_bulk: true }).unwrap().assets;
+        let z = install.zone("english", "common_mp");
+        let a = walk_file(&z, WalkOptions { keep_bulk: true })
+            .unwrap()
+            .assets;
         let fx =
             a.fx.iter()
                 .find(|f| f.name == "explosions/grenadeexp_concrete_1")
@@ -2769,8 +2774,10 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let z = Zone::open_path(&install.zone("english", "common_mp")).unwrap();
-        let a = walk(z, WalkOptions { keep_bulk: true }).unwrap().assets;
+        let z = install.zone("english", "common_mp");
+        let a = walk_file(&z, WalkOptions { keep_bulk: true })
+            .unwrap()
+            .assets;
         let (mut tails, mut models) = (0, 0);
         for fx in &a.fx {
             for (i, (role, e)) in roles(fx).enumerate() {
@@ -2809,8 +2816,10 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let z = Zone::open_path(&install.zone("english", "mp_cargoship")).unwrap();
-        let a = walk(z, WalkOptions { keep_bulk: true }).unwrap().assets;
+        let z = install.zone("english", "mp_cargoship");
+        let a = walk_file(&z, WalkOptions { keep_bulk: true })
+            .unwrap()
+            .assets;
         let fx =
             a.fx.iter()
                 .find(|f| f.name == "weather/rain_mp_cargoship")

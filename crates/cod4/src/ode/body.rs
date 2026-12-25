@@ -13,8 +13,6 @@ use super::world::JointId;
 pub const FINITE_ROTATION: u32 = 1;
 /// `dxBodyDisabled`.
 pub const DISABLED: u32 = 4;
-/// `dxBodyNoGravity`.
-pub const NO_GRAVITY: u32 = 8;
 /// `dxBodyAutoDisable`.
 pub const AUTO_DISABLE: u32 = 0x10;
 
@@ -91,20 +89,8 @@ impl Body {
         self.adis_timeleft = self.adis.idle_time;
     }
 
-    pub fn set_finite_rotation(&mut self, on: bool) {
-        if on {
-            self.flags |= FINITE_ROTATION;
-        } else {
-            self.flags &= !FINITE_ROTATION;
-        }
-    }
-
-    pub fn set_gravity(&mut self, on: bool) {
-        if on {
-            self.flags &= !NO_GRAVITY;
-        } else {
-            self.flags |= NO_GRAVITY;
-        }
+    pub fn set_finite_rotation(&mut self) {
+        self.flags |= FINITE_ROTATION;
     }
 
     /// `dBodySetMass` (0x5b6f70): `invI` by Cholesky, the identity when
@@ -126,11 +112,6 @@ impl Body {
         self.q = q;
         normalize4(&mut self.q);
         self.r = q_to_r(self.q);
-    }
-
-    /// `dBodyAddForce`, world frame, at the centre.
-    pub fn add_force(&mut self, f: V3) {
-        self.facc = super::math::add(self.facc, f);
     }
 
     /// `dBodyAddForceAtPos` (0x5b7000): `f` onto the force, `(p - pos) x

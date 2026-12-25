@@ -9,9 +9,9 @@ use crate::install::Install;
 use crate::state::{GfxState, caster_state, draw_state};
 use crate::techset::{TechClass, classify};
 use crate::walk::{
-    WalkOptions, Walked, f32_at, i16_at, i32_at, u16_at, u16s, u32_at, vec3_at, walk,
+    WalkOptions, WalkedFile, f32_at, i16_at, i32_at, u16_at, u16s, u32_at, vec3_at, walk_file,
 };
-use crate::zone::{Pointer, Zone};
+use crate::zone::Pointer;
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeSet, HashMap};
 use vcod_common::treecheck::{RUN_FOLD, check_forest, check_forest_walks, check_runs};
@@ -445,7 +445,7 @@ impl Map {
     /// Walks `zone/<language>/<name>.ff` (or a usermap's,
     /// [`Install::zone_file`]) with the bulk data kept and builds the map;
     /// the walk is returned too, for its images.
-    pub fn load(install: &Install, language: &str, name: &str) -> Result<(Map, Walked)> {
+    pub fn load(install: &Install, language: &str, name: &str) -> Result<(Map, WalkedFile)> {
         let path = install.zone_path(language, name)?;
         let walked = Map::walk_zone(&path, name)?;
         let map = Map::from_assets(&walked.assets).with_context(|| name.to_string())?;
@@ -454,9 +454,8 @@ impl Map {
 
     /// [`Map::load`]'s walk of map `name`'s zone at `path`, which leaves no
     /// offset unresolved.
-    pub fn walk_zone(path: &std::path::Path, name: &str) -> Result<Walked> {
-        let zone = Zone::open_path(path).with_context(|| path.display().to_string())?;
-        let walked = walk(zone, WalkOptions { keep_bulk: true })?;
+    pub fn walk_zone(path: &std::path::Path, name: &str) -> Result<WalkedFile> {
+        let walked = walk_file(path, WalkOptions { keep_bulk: true })?;
         ensure!(
             walked.stats.unresolved.is_empty(),
             "{name}: unresolved offsets {:?}",

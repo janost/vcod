@@ -1584,18 +1584,18 @@ the loading thread beside the stock ones on another. A scratch timer
 90 MB, mp_crossfire's at 145-160 ms and 100 MB, `from_assets` alone at
 8-14 ms and the `_load` zone under 1 ms. VERIFIED (scratch timer, ours).
 
-What changed: `cod4_zones::ZoneCache` keeps the `Arc<Assets>` of each
-walk under the file's path, length, modification time and bulk flag.
-`walk_level` takes the map's zone, the stock zones and `mod.ff` through
-it and then keeps those alone, so between loads it holds one level's
-zones; the join's stock walk fills it during the handshake. The level's
+What changed: `vcod_cod4::zone_cache::ZoneCache` keeps the `Arc<Assets>` of
+each walk under the file's path, length, modification time and bulk flag.
+`walk_level` takes the map's zone, the stock zones and `mod.ff` through it
+and then keeps those alone, so between loads it holds one level's zones;
+the join's stock walk fills it during the handshake. The level's
 `Cod4Source` shares the same `Arc`s, and `Map::from_assets` runs each load
 as before (the load mutates its `Map`). The `_load` zone is walked each
 time. Gate `a_map_loaded_again_reuses_its_walks_and_builds_the_same_level`:
 mp_crash loaded twice through one cache builds the same draw lists, entity
-text, material names, spawn, sound files and ambient, its second load
-walks neither its zone nor `common_mp`, and a load drops another map's
-zone. `cod4_zones`' own test holds the key. VERIFIED (ours).
+text, material names, spawn, sound files and ambient, its second load walks
+neither its zone nor `common_mp`, and a load drops another map's zone.
+`zone_cache`'s own test holds the key. VERIFIED (ours).
 
 `client_tools cod4_load_profile` (release, this box loaded by other jobs,
 `VCOD_PROFILE_MAPS="mp_crash mp_crash mp_crossfire mp_crossfire"`, the

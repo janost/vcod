@@ -8,7 +8,6 @@
 //! `COD4_MAPS=a,b` keeps only maps whose name holds one of those words.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::sync::Arc;
 use vcod_cod4::map::Map;
 use vcod_cod4::source::{Cod4Source, ImageOrigin};
 use vcod_cod4::techset::Family;
@@ -63,7 +62,7 @@ fn every_stock_map_builds_and_resolves() {
                 *other.entry(m.techset.clone().unwrap()).or_default() += 1;
             }
         }
-        src.add_zone(Arc::new(walked.assets));
+        src.add_zone(walked.assets);
         let (mut zone, mut iwd) = (0, 0);
         for img in map.image_names() {
             match src.image_origin(img) {
