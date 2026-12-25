@@ -2,8 +2,7 @@
 //! element's raw `FxElemDef` (0xFC) and its velocity and visual samples
 //! decoded into [`ElemDef`] (docs/research/cod4-effects.md).
 
-use crate::assets::Assets;
-use crate::assets::fx::{Fx, FxElem, FxVisual};
+use crate::assets::fx::{Fx, FxElem};
 use crate::walk::{f32_at, i32_at};
 
 /// `FxElemDef.elemType` (cod4-effects.md 2).
@@ -310,19 +309,6 @@ pub enum Role {
     Looping,
     OneShot,
     Emitted,
-}
-
-/// The material names an element draws (one per visual).
-pub fn materials(a: &Assets, e: &FxElem) -> Vec<String> {
-    e.visuals
-        .iter()
-        .filter_map(|v| match v {
-            FxVisual::Material(Some(id)) | FxVisual::Mark([Some(id), _]) => {
-                Some(crate::map::stub_name(&a.materials[id.index()].name).to_string())
-            }
-            _ => None,
-        })
-        .collect()
 }
 
 /// The map's createfx ambience as a 1.7 client reads it at load

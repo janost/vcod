@@ -760,47 +760,6 @@ impl Cod2Hud {
     }
 }
 
-/// `quads` as text, one per line (texture, rgba, then each corner's x y
-/// u v), for `renderer/hud_shot.rs` to draw: what the headless probe's
-/// `VCOD_COD2_HUD_DUMP` writes.
-pub fn dump_quads(quads: &[HudQuad]) -> String {
-    let mut s = String::new();
-    for q in quads {
-        s.push_str(&q.texture);
-        for v in q.rgba {
-            s.push_str(&format!(" {v}"));
-        }
-        for (p, uv) in q.verts.iter().zip(&q.uvs) {
-            s.push_str(&format!(" {} {} {} {}", p[0], p[1], uv[0], uv[1]));
-        }
-        s.push('\n');
-    }
-    s
-}
-
-/// [`dump_quads`]' text back; a malformed line is skipped.
-#[cfg(all(feature = "testing", not(test)))]
-pub fn load_quads(text: &str) -> Vec<HudQuad> {
-    text.lines()
-        .filter_map(|l| {
-            let mut it = l.split(' ');
-            let texture = it.next()?.to_string();
-            let n: Vec<f32> = it.map(|v| v.parse().ok()).collect::<Option<_>>()?;
-            if n.len() != 20 {
-                return None;
-            }
-            let corner = |i: usize| ([n[4 + i * 4], n[5 + i * 4]], [n[6 + i * 4], n[7 + i * 4]]);
-            let c = [0, 1, 2, 3].map(corner);
-            Some(HudQuad {
-                verts: c.map(|c| c.0),
-                uvs: c.map(|c| c.1),
-                rgba: [n[0], n[1], n[2], n[3]],
-                texture,
-            })
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

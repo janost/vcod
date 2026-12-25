@@ -663,7 +663,7 @@ pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
                 // newer than ps.commandTime, so `lead` at or below zero means
                 // we claim to have simulated past our own frame clock and the
                 // client has nothing left to replay. Retail's captures run a
-                // lead of 0..34 ms, never negative (examples/snapshot_timing).
+                // lead of 0..34 ms, never negative (protocol-1.1.md).
                 let lead = self.core.sv_time_ms - command_time;
                 let queued = c.pending.len();
                 let m = moved.get(slot).copied().unwrap_or_default();

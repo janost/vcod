@@ -1,10 +1,10 @@
-//! Prints a CoD4 1.7 capture as the client lived it: each client command,
-//! each server command, each configstring the gamestate carried (with
-//! `--cs`), and per snapshot the playerstate fields that changed (with
-//! `--ps`) and the entities that entered or left; with `--hud` the
-//! playerstate's hudelems each time they change.
+//! Prints a CoD4 capture (`--x21`: a join on CoD4x's protocol 21) as the
+//! client lived it: each client and server command, each configstring the
+//! gamestate carried (with `--cs`), and per snapshot the playerstate fields
+//! that changed (with `--ps`) and the entities that entered or left; with
+//! `--hud` the playerstate's hudelems each time they change.
 //!
-//!     cargo run -p vcod-cod4 --example play_dump -- CAPTURE.txt [--cs] [--ps] [--hud] [--ent N] [--times]
+//!     play_dump CAPTURE.txt [--x21] [--cs] [--baselines] [--ps] [--hud] [--ent N] [--times]
 //!
 //! `--ent N` prints entity N's non-zero fields in every snapshot carrying it.
 //! `--times` prints every snapshot's `serverTime` (the `sv_fps` captures,
@@ -17,8 +17,10 @@ use vcod_cod4::net::capture::{self, Item, Session};
 use vcod_cod4::net::clmsg::ClOp;
 use vcod_cod4::net::download::DownloadMsg;
 use vcod_cod4::net::fields::PLAYER_STATE;
-use vcod_cod4::net::parse::Op;
+use vcod_cod4::net::parse::{Gamestate, Op};
 use vcod_cod4::net::pure::block_checksum_key32;
+use vcod_cod4::net::reliable::CMD_GAMESTATE;
+use vcod_cod4::net::wire::Dialect;
 
 /// An entity's non-zero fields by its type's table.
 fn ent_fields(e: &vcod_cod4::net::delta::EntityState) -> String {
@@ -32,10 +34,28 @@ fn ent_fields(e: &vcod_cod4::net::delta::EntityState) -> String {
         .join(" ")
 }
 
+fn print_gamestate(at: &str, gs: &Gamestate, args: &[String]) {
+    println!(
+        "{at} gamestate seq {} client {} baselines {:?}",
+        gs.server_command_sequence,
+        gs.client_num,
+        gs.baselines.keys().collect::<Vec<_>>()
+    );
+    if args.iter().any(|a| a == "--baselines") {
+        for e in gs.baselines.values() {
+            println!("  baseline {} {}", e.number(), ent_fields(e));
+        }
+    }
+    if args.iter().any(|a| a == "--cs") {
+        for (i, s) in &gs.configstrings {
+            println!("  cs {i} {:?}", String::from_utf8_lossy(s));
+        }
+    }
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().collect();
     let path = args.get(1).context("usage: CAPTURE.txt [--cs] [--ps]")?;
-    let cs = args.iter().any(|a| a == "--cs");
     let show_ps = args.iter().any(|a| a == "--ps");
     let show_hud = args.iter().any(|a| a == "--hud");
     let times = args.iter().any(|a| a == "--times");
@@ -51,7 +71,11 @@ fn main() -> Result<()> {
         .position(|a| a == "--ent")
         .and_then(|i| args.get(i + 1)?.parse().ok());
     let lines = capture::parse(&std::fs::read_to_string(path)?)?;
-    let mut session = Session::new();
+    let mut session = Session::with_dialect(if args.iter().any(|a| a == "--x21") {
+        Dialect::X21
+    } else {
+        Dialect::default()
+    });
     let mut last_ps: Option<Vec<u32>> = None;
     let mut last_stats = [0i32; 5];
     let mut last_ents: BTreeSet<(u32, u32)> = BTreeSet::new();
@@ -113,25 +137,11 @@ fn main() -> Result<()> {
                             println!("{} s2c msg {} download {d}", l.ms, msg.sequence);
                         }
                         Op::Gamestate => {
-                            let gs = session.client.gamestate.as_ref().unwrap();
-                            println!(
-                                "{} s2c msg {} gamestate seq {} client {} baselines {:?}",
-                                l.ms,
-                                msg.sequence,
-                                gs.server_command_sequence,
-                                gs.client_num,
-                                gs.baselines.keys().collect::<Vec<_>>()
+                            print_gamestate(
+                                &format!("{} s2c msg {}", l.ms, msg.sequence),
+                                session.client.gamestate.as_ref().unwrap(),
+                                &args,
                             );
-                            if args.iter().any(|a| a == "--baselines") {
-                                for e in gs.baselines.values() {
-                                    println!("  baseline {} {}", e.number(), ent_fields(e));
-                                }
-                            }
-                            if cs {
-                                for (i, s) in &gs.configstrings {
-                                    println!("  cs {i} {:?}", String::from_utf8_lossy(s));
-                                }
-                            }
                         }
                         Op::Snapshot(i) => {
                             let s = &session.client.snapshots[*i];
@@ -241,6 +251,20 @@ fn main() -> Result<()> {
                         Op::Nop | Op::ClientConfig { .. } => {}
                     }
                 }
+            }
+            Some(Item::Side {
+                from_server: true,
+                messages,
+                ..
+            }) if messages
+                .iter()
+                .any(|m| m.starts_with(&CMD_GAMESTATE.to_le_bytes())) =>
+            {
+                print_gamestate(
+                    &format!("{} s2c side", l.ms),
+                    session.client.gamestate.as_ref().unwrap(),
+                    &args,
+                );
             }
             _ => {}
         }

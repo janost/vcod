@@ -22,9 +22,9 @@ binary:
   reads straight. It has no symbol table, so **no engine name below is a
   symbol**. Three are established elsewhere and used unqualified:
   `SV_DropClient` (`0x8085cf4`), `SV_ClientEnterWorld` (`0x80877d8`) and
-  `SV_ExecuteClientMessage` (`0x80872ec`), all in `docs/protocol-1.1.md`
-  and `tools/re/net-notes.md`. Every other engine name is the Q3 or RTCW
-  name for what the bytes do, a label rather than a recovered one:
+  `SV_ExecuteClientMessage` (`0x80872ec`), all in `docs/protocol-1.1.md`.
+  Every other engine name is the Q3 or RTCW name for what the bytes do, a
+  label rather than a recovered one:
   `SV_SpawnServer`, `SV_MapRestart_f`, `SV_MapRotate_f`, `SV_Map_f`,
   `NextToken`, `SV_RestartGameProgs`, `SV_InitGameProgs`,
   `SV_ShutdownGameProgs`, `SV_SetConfigstring`, `SV_SendServerCommand`,
@@ -2130,7 +2130,7 @@ and `scr_killcam`.
 
 ## 10. Stock maps carry no path nodes
 
-VERIFIED (asset census, `cargo run -p vcod-common --example node_census`): none of the twelve stock 1.1 MP maps (`mp_brecourt`, `mp_carentan`, `mp_chateau` in `pak4.pk3`; `mp_dawnville`, `mp_depot`, `mp_harbor`, `mp_hurtgen`, `mp_pavlov`, `mp_powcamp`, `mp_railyard`, `mp_rocket`, `mp_ship` in `pak5.pk3`) has a `node_*` entity in its ents lump. The SP maps in `pak4.pk3` do: `pavlov` has 793 `node_pathnode` plus cover, concealment and negotiation nodes, `pathfinder` 877, `pegasusday` 1754.
+VERIFIED (asset census, `cargo run -p vcod-common --example node_census` at commit `e4203eef5`): none of the twelve stock 1.1 MP maps (`mp_brecourt`, `mp_carentan`, `mp_chateau` in `pak4.pk3`; `mp_dawnville`, `mp_depot`, `mp_harbor`, `mp_hurtgen`, `mp_pavlov`, `mp_powcamp`, `mp_railyard`, `mp_rocket`, `mp_ship` in `pak5.pk3`) has a `node_*` entity in its ents lump. The SP maps in `pak4.pk3` do: `pavlov` has 793 `node_pathnode` plus cover, concealment and negotiation nodes, `pathfinder` 877, `pegasusday` 1754.
 
 VERIFIED (same census): the spawn classes an MP map carries are `mp_deathmatch_spawn`, `mp_teamdeathmatch_spawn`, `mp_searchanddestroy_spawn_{allied,axis}`, `mp_retrieval_spawn_{allied,axis}` and one `info_player_start`, 112 to 193 points per map. No other `info_player_*` class appears.
 

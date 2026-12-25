@@ -1321,19 +1321,19 @@ disassembly):
 ### 17.3 The A/B
 
 `play-1.7-mantle.txt` (its recipe in its header): a probe teleported by
-`setviewpos` to the -x face of mp_crash's low wall at x -16..36, y
--1376 (brush 2242, `MANTLE_OVER`, found by `cargo run -p vcod-cod4
---example cod4_mantle_spots`) faces +x, walks into it and taps jump, swinging
-its view 120 left over the mantle and back; then faces -x and vaults
-back; then leans. Each mantle is row 4 (up 39, over mid), flags 5 (over
-and stand), 900 ms: `mantleState.timer` reads 16 (the second time 32)
-on the first snapshot and 900 on the last, `eFlags` 0x8002 through it,
-`EV_PUTAWAY_WEAPON` at the start, `EV_STANCE_FORCE_STAND` at the end.
-VERIFIED live. `cod4_moves_ab` replays it from the first snapshot
-after the teleport landed (47100): every mantle row's origin, velocity
-and `mantleState` words are exact, and the client's prediction of it
-corrects at most 0.0005 units (`mantle_capture_predicts_without_a_correction`).
-VERIFIED (the gates).
+`setviewpos` to the -x face of mp_crash's low wall at x -16..36, y -1376
+(brush 2242, `MANTLE_OVER`, found by `cargo run -p vcod-cod4 --example
+cod4_mantle_spots` at commit `e4203eef5`) faces +x, walks into it and
+taps jump, swinging its view 120 left over the mantle and back; then
+faces -x and vaults back; then leans. Each mantle is row 4 (up 39, over
+mid), flags 5 (over and stand), 900 ms: `mantleState.timer` reads 16
+(the second time 32) on the first snapshot and 900 on the last, `eFlags`
+0x8002 through it, `EV_PUTAWAY_WEAPON` at the start,
+`EV_STANCE_FORCE_STAND` at the end. VERIFIED live. `cod4_moves_ab`
+replays it from the first snapshot after the teleport landed (47100):
+every mantle row's origin, velocity and `mantleState` words are exact,
+and the client's prediction of it corrects at most 0.0005 units
+(`mantle_capture_predicts_without_a_correction`). VERIFIED (the gates).
 
 GAPS:
 

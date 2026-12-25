@@ -27,11 +27,9 @@ use std::sync::atomic::{AtomicU32, AtomicU64};
 /// takes 0.84 G, the largest multiplayer one 0.22 G.
 const MAP_WORK: u64 = 1 << 33;
 
-/// Build-time soup filter. Census over all 49 stock maps (`flag_census`
-/// example): the walk-through cutouts (bushwalls, treelines, ground decals,
-/// autosprite wire, sfx water) are TRANSLUCENT/WINDOW/DETAIL words with no
-/// clip bit; everything collidable carries SOLID or PLAYERCLIP except bare
-/// terrain 0x4. Kept tris store only their mask-relevant bits.
+/// Build-time soup filter: walk-through cutouts carry no clip bit, what
+/// collides SOLID or PLAYERCLIP, but for bare terrain 0x4 (bsp-ibsp59-format.md,
+/// "Soup-side content words"). Kept tris store only their mask-relevant bits.
 fn tri_contents(content_flags: u32) -> Option<u32> {
     if content_flags & (CONTENTS_SOLID | CONTENTS_PLAYERCLIP) != 0 {
         Some(content_flags & (CONTENTS_SOLID | CONTENTS_PLAYERCLIP))

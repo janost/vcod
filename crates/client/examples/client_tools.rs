@@ -17,10 +17,6 @@ const TOOLS: &[(&str, fn())] = &[
         tools::cod2_cell_walks_draw_alike,
     ),
     ("cod2_load_profile", tools::cod2_load_profile),
-    ("cod2_main_menu_shot", tools::cod2_main_menu_shot),
-    ("cod2_dumped_hud_shot", tools::cod2_dumped_hud_shot),
-    ("cod2_player_hud_shot", tools::cod2_player_hud_shot),
-    ("cod2_ui_shot", tools::cod2_ui_shot),
 ];
 
 fn main() {

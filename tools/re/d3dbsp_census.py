@@ -141,7 +141,6 @@ def run(path, out):
         check(fa + na <= len(caabb), f'{name} leaf collaabb')
         check(fb + nb <= len(lb), f'{name} leaf brushes')
         check(-1 <= cell < len(cells), f'{name} leaf cell')
-        check((cl == -1) == (cell == -1) or True, '')
         w1[area] += 1; w7[a7] += 1; w8[a8] += 1
     S['leaf0'] = leafs[0]
     un = [i for i in range(len(leafs)) if i not in reached]

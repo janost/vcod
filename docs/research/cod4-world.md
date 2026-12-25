@@ -1215,8 +1215,8 @@ mp_crash (`map_spots`, VERIFIED):
 | static model 0 | `me_corrugated_metal4x8` at (1332, -14, 292.5) |
 | collision | 11400 planes, 10978 brushes, 21774 sides, 2130 nodes, 2165 leafs, 12075 leaf brush nodes, 19627 leaf brushes, 2508 AABB trees, 1028 partitions, 10220 verts, 14977 triangles, 34 submodels, 516 dynamic entities, 296199 indices checked |
 
-The `map_obj` example exports it to OBJ + MTL with the colour maps as TGA;
-its top-down view shows the town's streets and blocks.
+Exported to OBJ (`crates/cod4/examples/map_obj.rs` at commit
+`e4203eef5`), its top-down view shows the town's streets and blocks.
 
 ## 8. State bits
 

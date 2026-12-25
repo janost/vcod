@@ -39,14 +39,10 @@ names the DLL or an asset.
 Tools, run on the stock paks extracted in iwd order (`iw_00..15`, then the
 `localized_english_iw*` ones; later names win):
 
-- `tools/re/cod2_matparse.py <materials dir>`: parses every binary material,
-  tracks ownership of every byte and fails on an overlap; writes
-  `mats.json`.
-- `tools/re/cod2_techparse.py <materials dir>`: parses every dx9 techset,
-  technique and statemap with the grammars of sections 4 to 6; prints the
-  keyword census; writes `tech.json`.
-- `tools/re/cod2_mapcensus.py <maps/mp dir> <xmodel dir> mats.json
-  tech.json`: the census of section 8.
+- In `tools/re/` at commit `e4203eef5`: `cod2_matparse.py` wrote
+  `mats.json`, every material's fields, which later sections cite,
+  `cod2_techparse.py` the keyword census, `cod2_mapcensus.py` the tables
+  of section 8.
 - `vcod_cod2::material` parses the same files from the iwds; its
   `crates/cod2/tests/material_stock.rs` (with `COD2_DIR`) repeats the
   counts below.
@@ -102,7 +98,7 @@ Little endian. The layout is STABS `MaterialObj` (68 bytes) over
 constant's name (VERIFIED, STABS and 0x0010413a). All 3765 stock materials
 (`materials/` plus its `gfx/`, `fonts/`, `skins/`, `ui/` subtrees; 3621 at
 the top level) parse to exact consumption: header, tables and strings own
-every byte once (VERIFIED, `cod2_matparse.py`).
+every byte once (VERIFIED, `material_stock.rs`).
 
 | Off | Type | Field | Stock values (VERIFIED, census) |
 |---|---|---|---|
@@ -273,7 +269,7 @@ tables (VERIFIED, tables read):
 ## 4. Technique sets
 
 Grammar, read off the parser in 0x0010413a (INFERRED); all 77 stock dx9
-techsets parse with it (VERIFIED, `cod2_techparse.py`):
+techsets parse with it (VERIFIED, `material_stock.rs`):
 
 ```
 techset   := ( label+ name ';' )*
@@ -406,7 +402,7 @@ The 34 types, in table order, with STABS enum names (VERIFIED):
 Grammar, read off 0x0010413a, `Material_LoadPassStateMap` 0x001035a0,
 `Material_LoadPassShader` 0x001039b6 and `Material_SetPassShaderArguments`
 0x001023a2 (INFERRED); all 258 stock `.tech` parse with it (VERIFIED,
-`cod2_techparse.py`):
+`material_stock.rs`):
 
 ```
 tech     := pass{1,4}
@@ -480,7 +476,7 @@ value    := 'material' '.' name
 
 Grammar, read off `Material_ParseRuleSet` 0x00103020 and
 `Material_ParseRuleSetConditionTest` 0x00102ed4 (INFERRED); all 27 stock
-`.sm` parse with it (VERIFIED, `cod2_techparse.py`):
+`.sm` parse with it (VERIFIED, `material_stock.rs`):
 
 ```
 statemap := group{11}        // fixed order below

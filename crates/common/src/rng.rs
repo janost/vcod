@@ -80,8 +80,8 @@ impl MsvcRand {
     }
 
     /// The LCG multiplier and increment.
-    pub const MUL: u32 = 214_013;
-    pub const INC: u32 = 2_531_011;
+    const MUL: u32 = 214_013;
+    const INC: u32 = 2_531_011;
 
     /// Advances the state and returns it whole, for callers that take
     /// another slice of its bits than `rand()` does (`holdrand >> 17`).
