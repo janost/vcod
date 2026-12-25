@@ -517,15 +517,16 @@ step 2 (`0x38bbc`), so a dry trigger has already stored `fireTime` into
 `weaponTime`, 3 into `weaponstate` and the weapon's `weaponrechamber` bit
 (for a `boltAction` weapon) when step 2 adds its 500. VERIFIED, `0x38c46`:
 step 2's idle write is the index-preserving one (`weapAnim & ~0x200` tested
-first). VERIFIED, live, `mp_carentan-dm-weapsel.txt` (local 1.1d,
+first). VERIFIED, live, `mp_carentan-dm-weapsel-raise.txt` (local 1.1d,
 `client-probes/probe_weapsel`): the first dry pull's snapshot reads
-`EV_NOAMMO`, `weaponstate` 3, `weaponTime` 615 and `weapAnim` 0 on the
-carbine (`fireTime` 0.135 plus 500, 20 ms in; another run read 618), and
-state 3 holds until the time runs out. Trap: step 2 alone leaves
+`EV_NOAMMO`, `weaponstate` 3, `weaponTime` 635 and `weapAnim` 0 on the
+carbine (`fireTime` 0.135 plus 500; two runs a cmd further in read 618 and
+615), and state 3 holds until the time runs out. Trap: step 2 alone leaves
 `weaponstate` 0, `weaponTime` 500 less a frame and the idle written with the
 toggle flipped. vcod: `pmove::weapon::fire`, pinned by
 `an_empty_weapon_with_no_reserve_clicks` and `weapsel_ab`'s
-`the_dry_pull_holds_the_firing_state`. INFERRED: step 7's condition is what
+`the_weapon_selection_matches_retail_on_mp_carentan`. INFERRED: step 7's
+condition is what
 `player-model-anim-system.md` observed on the mosin's fifth round.
 
 VERIFIED: `EV_EMPTYCLIP` (150) is never pushed as an event argument anywhere in
@@ -675,8 +676,8 @@ conditions.
   the next snapshot (45696) reads state 2, `weaponTime` 349 (the
   thompson's `dropTime` 0.35, `weapon::stored_ms`) and `WEAP_DROP`, so a
   running raise is cut short; the pistol is up at 46058 and idle at 46443.
-  vcod: `begin_change` lets state 1 through, and `weapsel_ab` replays both
-  captures.
+  vcod: `begin_change` lets state 1 through, and `weapsel_ab` replays the
+  capture.
 - Same function: with `pm_flags & 0x10` set and `ps->weapon` non-zero it
   begins a change to weapon 0. VERIFIED, cgame `0x300112e0`: with the bit set
   and `ps->weapon` 0 it returns before `cmd.weapon` is read, so a climber
@@ -3485,8 +3486,8 @@ is `float` in the same type vocabulary the weapon-def table uses.
 ### 3.6 Measured: a leaning body, and the helmet's own box
 
 VERIFIED, live (retail 1.1d, mp_carentan tdm,
-`client-probes/probe_leanhit`, fixture
-`crates/server/tests/fixtures/leanhit/mp_carentan-leanhit.txt`): an axis
+`client-probes/probe_leanhit`, `leanhit/mp_carentan-leanhit.txt`, in git
+at 3d5a0e8a4): an axis
 target held 256 units from an allies shooter, 13 phases from level time
 20000 (standing, crouched and prone, each level and full lean either way,
 then the shooter leaning either way). Each phase a grid of level
@@ -3552,12 +3553,12 @@ the lean:
   second 1.1d capture (below) does to 0.0007.
 
 VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b,
-`probe_leanhit` with `probe_bones 1`, fixtures `mp_carentan-leanhit-bones.txt`,
-`-1.5.txt` and `-uo.txt`): before each grid the probe links a
+`probe_leanhit` with `probe_bones 1`, `mp_carentan-leanhit-bones.txt`,
+`-1.5.txt` and `-uo.txt`, in git at 3d5a0e8a4): before each grid the probe links a
 script_origin to eleven of the target's bones (pelvis, spine2, neck,
 head, both upper arms, forearms and hands, `tag_weapon_right`) and logs
 them and his origin, each as an offset from his spot, on three frames.
-Against ours (`leanhit_ab`, cmds as above, each capture's join times):
+Against ours (cmds as above, each capture's join times):
 
 - 1.1d: every bone and the origin within 0.0007 units, every cell and
   round as retail's.
@@ -3578,8 +3579,8 @@ Against ours (`leanhit_ab`, cmds as above, each capture's join times):
 
 VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b, `probe_leanhit`
 with `probe_bones`, `probe_fall`, `probe_pin` and `probe_stamp` set,
-fixtures `mp_carentan-leanhit-cmds.txt`, `-cmds-1.5.txt` and
-`-cmds-uo.txt`, each with both net probe clients' `CMDS` lines, reruns
+`mp_carentan-leanhit-cmds.txt`, and `-cmds-1.5.txt` and `-cmds-uo.txt`, in
+git at 3d5a0e8a4, each with both net probe clients' `CMDS` lines, reruns
 with `probe_tapwait 1`, below):
 
 - The drop. `probe_fall` logs each player's height off his spot for ten
@@ -3623,9 +3624,9 @@ with `probe_tapwait 1`, below):
   "The cmd that fires"), and these runs tapped in the grid's frame.
 
 VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b, the same
-recipe with `probe_tapwait 1`, ports 33251-33253, now the `-cmds`
-fixtures): a second run of the `-press` recipe, which `leanhit_ab`
-replays on the `PROBE_IN` lines rather than the logged inputs.
+recipe with `probe_tapwait 1`, ports 33251-33253, the `-cmds`
+captures): a second run of the `-press` recipe, replayed on the
+`PROBE_IN` lines rather than the logged inputs unless a line says else.
 
 - 1.5b: every row matches, every round's direction within 2e-5. VERIFIED,
   vcod measurement.
@@ -3652,8 +3653,8 @@ replays on the `PROBE_IN` lines rather than the logged inputs.
   and all 13 rounds leave within 2e-5 of retail's direction. Each piece alone leaves the two rounds off: the
   `PROBE_IN` press holds the trigger on the whole batch, so cmd 27732
   fires, and the plain windows run it before the frame. A second 1.1d run
-  (port 33371, `-cmds-ct`, `ct=` printed by the probe) has
-  every cmd before a trigger ahead of the frame and replays the same way;
+  (port 33371, `-cmds-ct`, in git at 3d5a0e8a4, `ct=` printed by the probe) had
+  every cmd before a trigger ahead of the frame and replayed the same way;
   its `ct=` matched its `VEH` lines on all 3269 snapshots.
 - UO: every row matches, the shooter's `PROBE eye` included. He spawned
   standing on the sloped point (976, -792, -2.04889); VERIFIED, live: the
@@ -3704,7 +3705,9 @@ beside it).
   earlier 1.1d ones matches.
 
 VERIFIED, live (retail 1.5b, port 33621, `probe_bones 1` alone, both net probes logging `CMDS` with
-`ct=`): the rerun that replaced `mp_carentan-leanhit-1.5.txt`. The target
+`ct=`): the rerun `mp_carentan-leanhit-1.5.txt`, in git at 3d5a0e8a4. Its
+target wore his own draw (head `b_07`), as `-uo.txt`'s did (`load3`); in the
+kept captures he wears `probe_pin`'s set. The target
 stood 0.1132 over his spot after the drop (0.0096 in the cmd-time-free
 replay), the third height this recipe has given on 1.5b. VERIFIED, vcod
 measurement: replayed on `ProbeHold::ran` and the logged inputs, every
@@ -5972,7 +5975,8 @@ of its modes stands in and drops the whole chain. vcod:
 `PlayerWeapons::give_chain` / `take_chain`, with `WeaponTable::load` linking
 `altWeapon`.
 
-VERIFIED, live, `mp_carentan-dm-weapsel.txt` (local 1.1d): `probe_weapsel`
+VERIFIED, live, `mp_carentan-dm-weapsel.txt` (local 1.1d, in git at 3d5a0e8a4;
+`-weapsel-raise.txt` is the recipe's kept run): `probe_weapsel`
 puts a loaded thompson in the primary slot and switches to it; the client's
 `weapalt` sends `thompson_semi_mp` (32) from the thompson (31). The next
 snapshot reads `EV_WEAPON_ALT` (157) with parm 0, `weaponstate` 2,
@@ -5989,7 +5993,7 @@ written back to the script host (`ScriptRuntime::set_client_slots`).
 `weapsel_ab` replays the capture's cmds verbatim and matches every
 transition.
 
-VERIFIED, the 2026-11-14 recapture (the fixture since, its `!trace` lines
+VERIFIED, the 2026-11-14 recapture (that file, its `!trace` lines
 carrying `commandTime`): every time above lands 3450 ms earlier (the
 putaway at 11350, the colt's raise at 12000, the dry pull at 25700 with
 `weaponTime` 618, the two `weapalt`s at 36300 and 40300 with 682 and 699).

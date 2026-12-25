@@ -493,7 +493,7 @@ Recipe: `client-probes/probe_vehicle` installed as the gametype
 | `mp_cassino-tdm-slope-8ms-tank-seats-uo.txt`, `mp_peaks-tdm-slope-8ms-jeep-seats-uo.txt` | 2026-10-14 | One probe through every seat of a Panzer IV (mp_cassino) and a Willys (mp_peaks, `+set probe_side 75 +set probe_pitch 15`). Script `vehicle_probe.rs` `SEATS`: enter, pitch past the clamp both ways, sight, drive, turn the hull with `upmove`, fire, `nextvehslot` twice, sweep the gunner's gun and the passenger's arcs, fire from the passenger's seat, get out. Each `!snap` line carries `vang`, the seat's vehicle angles as that snapshot sent them. |
 | `mp_peaks-tdm-slope-8ms-jeep-gun-uo.txt` | 2026-10-16 | `--probe-vehicle gun --capture-tag jeep-gun-uo` (`GUN`): use, `nextvehslot` 4 s in (the change waits out 1750 ms; 1.5 s was refused), then the gun swept past its pitch spans both ways, round both sides and behind, and a 300 ms flick, each sweep held a second; then out. `veh=` lines carry the jeep's whole entity state, `angles2[2]` and `origin2[1]` included. |
 | `mp_peaks-tdm-slope-8ms-jeep-gun-spawn-uo.txt` | 2026-10-20 | `GUN` with `--slope-from-spawn`: logs from the first playing snapshot, so the spawn's think, the placement's fall and the boarding are in it. Written as `--capture-tag jeep-gun-r5` and renamed: the only one of five runs whose spawn (tdm spawnpoint 277) gave seat 606. Its `PROBE` lines (`PROBE spawned` among them) are `fixtures/vehicles/mp_peaks-jeep-gun-spawn-uo.txt` (section 13, "The driver's idle"). |
-| `mp_cassino-tdm-slope-8ms-tank-gun-uo.txt` | 2026-10-20 | `GUN` on the Panzer IV (`+set probe_vehicletype panzeriv_mp +set probe_bones 1`, `--capture-tag tank-gun-uo`), the gun on `tag_secondary_player`'s base with the tank's 50-up span. Its `PROBE bone` lines are `fixtures/vehicles/mp_cassino-tank-gun-bones-uo.txt`. `vehicle_ab`'s `the_tank_gun_replays_on_ours` matches every field of all 923 snapshots, the gun's included (VERIFIED, replay); `the_tank_rider_s_bones_follow_retail_s_in_both_seats` matches both stints' marks (section 13, "The tank driver's link offset"). |
+| `mp_cassino-tdm-slope-8ms-tank-gun-uo.txt` | 2026-10-20 | `GUN` on the Panzer IV (`+set probe_vehicletype panzeriv_mp +set probe_bones 1`, `--capture-tag tank-gun-uo`), the gun on `tag_secondary_player`'s base with the tank's 50-up span. Its `PROBE bone` lines are `fixtures/vehicles/mp_cassino-tank-gun-bones-uo.txt`. `vehicle_ab`'s `the_tank_rider_s_bones_follow_retail_s_in_both_seats` matches every field of all 923 snapshots, the gun's included, and both stints' marks (VERIFIED, replay) (section 13, "The tank driver's link offset"). |
 
 `cargo run -p vcod-common --example rider_dump -- gamestate-uo-tank.bin
 snapshots-uo-tank.bin` lists every seated player entity of a binary UO
@@ -622,9 +622,10 @@ capture in `crates/common/tests/fixtures/net/` with its trajectory fields.
   pitch and yaw land within 0.0055° (one 16-bit angle) of retail's
   settled server gun on 81 snapshots; on the spans (94) the pitch matches
   and the yaw is up to 0.63 off, the difference above (VERIFIED, replay).
-  `the_jeep_gun_replays_on_ours` replays the capture on vcod-server: every
-  vehicle field matches on all 501 seated snapshots, view and cone
-  included (VERIFIED, replay).
+  Replayed on vcod-server, every vehicle field of the capture matched on all
+  501 seated snapshots, view and cone included (VERIFIED, replay); the gate is
+  `the_jeep_gun_from_a_logged_spawn_replays_on_ours`, the same run logged
+  from the spawn.
 - **The push-off** of a body inside a vehicle is 7.1's.
 - **Not done.** The hatch needs nothing: retail
   disabled it (section 1). Vehicle sounds and the vehicle MG's
@@ -1228,8 +1229,9 @@ that move, alias and snapped origin (`compare_impacts`).
   (`Server::test_set_client_velocity`). The first drop then matches
   retail's to the hundredth on every standing and prone-teammate run
   tried, the spawn's velocity included. VERIFIED, the gate. The fixture
-  `mp_kharkov-jeep-runover-prone-team-uo.txt` was such a run, its gap
-  gone; a 2026-11-28 recapture under gdb has since replaced it (11.6.1).
+  `mp_kharkov-jeep-runover-prone-team-uo.txt` was such a
+  run, its gap gone; a 2026-11-28 recapture under gdb replaced it (11.6.1; in git
+  at 3d5a0e8a4), and the 2026-11-29 `-prone-team-mv` take that one.
 
   The driver's `CMDS` lines replay too (2026-11-15): his cmds on their
   times, his use taps on the cmds that carried them (`in=` 64), and the
@@ -2151,9 +2153,9 @@ vcod does".
     0x7a920), unless the shooter rides in a seat other than 3, when it is
     his vehicle (INFERRED (decompile)).
 - **Rounds on riders, held trigger.** Retail UO 1.51b, 2026-10-15,
-  `client-probes/probe_vehicle_armor` (fixtures
-  `crates/server/tests/fixtures/vehicles/*-armor-uo.txt`, recipe in their
-  headers). The rider sits 12 s in each seat while a sighted `thompson_mp`
+  `client-probes/probe_vehicle_armor` (`vehicles/*-armor-uo.txt`, in git at
+  3d5a0e8a4, recipe in their headers). The rider sits 12 s in each seat while
+  a sighted `thompson_mp`
   140 units off the flank holds its trigger on him. The gsc aims at the
   height where a `bulletTrace` (mask 0x2802031 and `bulletPriorityMap`, as
   `Bullet_Fire_Extended`'s, builtin 0x6b145) from the shooter's eye meets
@@ -2176,7 +2178,7 @@ vcod does".
     (retail 240, ours 241 in 26 s), so neither fires along the held view
     alone; a second retail run of the jeep recipe put 4, 6 and 68 rounds
     into driver, gunner and passenger and 57 into the body after the exit,
-    against the fixture's 1, 4, 11 and 6 (VERIFIED, live, 2026-10-15). The
+    against the capture's 1, 4, 11 and 6 (VERIFIED, live, 2026-10-15). The
     hold captures measure the stream, not the riders.
 - **Rounds on riders, aim sweep.** Retail UO 1.51b, 2026-10-15 (fixtures
   `*-armor-sweep-uo.txt`, recipe in their headers): `--probe-uo-weapon
@@ -2198,7 +2200,8 @@ vcod does".
   feet and legs. `vehicle_armor_ab`'s sweep tests replay the probe in
   process (`common::ProbeHold::aim`, the target holding the view of its
   use tap) and compare each seat's rounds a step, height by height, within
-  2.5 a step; every seat is in the comparison (VERIFIED, replay).
+  2.5 a step; every seat is in the comparison, and a seat or a stint on foot
+  that no retail round reached takes none (VERIFIED, replay).
 
 ### 13.5 The rider's pose and the broad phase
 
@@ -2418,8 +2421,8 @@ vcod does".
     640 on the spawn frame. On that pin
     `the_jeep_gun_from_a_logged_spawn_replays_on_ours` matches every field
     of `mp_peaks-tdm-slope-8ms-jeep-gun-spawn-uo.txt` from 900 ms into the
-    seat, and `the_jeep_gun_replays_on_ours` every field of the old one,
-    with no gap (VERIFIED, replay, 2026-10-20). The old capture's own spawn
+    seat, and the old one matched on every field too, with no gap (VERIFIED,
+    replay, 2026-10-20). The old capture's own spawn
     is not in evidence: of the map's 32 tdm spawns pinned on it, 277 and
     (-1328, -160) match every field, the other 30 miss only the toggle
     (VERIFIED, replay).
@@ -2951,16 +2954,14 @@ the same:
     the same test, 1.1's 0x322c8 returns for any airborne body). vcod
     selects the idle for a linked player under 1.5's and UO's rules
     (VERIFIED, replay).
-- **`vehicle_drive_ab`** replays the step alone on the collision world
-  against the two drive captures. Run free from the first snapshot it
-  matches retail on every compared field through both drives, the clip
-  brush bounces included, hull yaw, turret yaw, sway bytes and track clock
-  bit for bit (VERIFIED, replay). Anchored (each frame stepped from
-  retail's wire pose, with the free run's state for what the wire does not
-  carry: vertical velocity, the sway's velocities, a hit's lockout and
-  bounce), it matches every row too, with no gaps (VERIFIED, replay).
-  Rebuilding that state off the snapshots' displacement breaks on the
-  crest, the clip brush bounces and the probe hits.
+  - The clip brush bounces are included, and hull yaw, turret yaw, sway
+    bytes and track clock match bit for bit, but for one snapshot of the tank
+    drive (30350): retail's hull yaw 66.00037, ours 65.99487 on the wire. The
+    step alone read 66.00037 there too.
+  - Trap: a step anchored on each snapshot's wire pose needs the vertical
+    velocity, the sway's velocities and a hit's lockout and bounce, which the
+    wire does not carry; rebuilt off the snapshots' displacement they break
+    on the crest, the bounces and the probe hits (VERIFIED, replay).
 - **`vehicle_fire_ab`.** The Panzer IV's guns on ours against
   `*-uo-tank.bin` (VERIFIED, replay and capture):
   - Retail's two main-gun shells explode as 185 on `eType` 0 with type 6 in
@@ -2996,10 +2997,10 @@ the same:
   `Vehicles::occupant_damage`, the rider branch of section 13: shots,
   swings, blasts, the `radiusDamage` walk, crushes, shells, `doDamage`. A
   bot never picks a tank's driver as its enemy, since no client is sent
-  his body. `vehicle_armor_ab` replays the probe on ours: under the hold
-  stream the tank driver's two stints take no round and every other seat
-  some; under the sweep each seat's rounds by height are within retail's,
-  and the silhouettes match ray for ray (section 13, VERIFIED, replay).
+  his body. `vehicle_armor_ab` replays the probe on ours: under the sweep
+  the tank driver's two stints take no round, each seat's rounds by height are
+  within retail's, and the silhouettes match ray for ray (section 13,
+  VERIFIED, replay).
 - **Rockets and frags.** Section 13's measured blasts (`vehicle_blast_ab`).
 - **Hulls, shells, pushes.** Section 13's hull (`vehicle_hits_ab`,
   `vehicle_armor_ab` with the probe client's cmd stream), shell
@@ -3361,7 +3362,7 @@ The vehicle methods and fields the stock MP scripts never touch:
 run, fixtures `vehicles/mp_kharkov-vehscript-{read,free}-uo.txt`) and two
 drives under the fields (`playerstate/mp_peaks-tdm-slope-8ms-jeep-closespeed-uo.txt`,
 `playerstate/mp_cassino-tdm-slope-8ms-tank-closespeed-uo.txt`), all on
-2026-11-17. Gates: `vehscript_uo_ab`, `vehicle_ab`, `vehicle_drive_ab`.
+2026-11-17. Gates: `vehscript_uo_ab`, `vehicle_ab`.
 
 ### 17.1 The fields
 

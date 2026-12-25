@@ -17,7 +17,7 @@
 #
 # PROBE gungrid <time> <num> <cell>...: probe_turret.gsc gungrid, rows 30..54
 # over the origin, five cells a row.
-# PROBE hitfine and PROBE hitgrid as in mp_carentan-dm-turret-hitgrid-uo-script.txt.
+# PROBE hitfine and PROBE hitgrid as in mp_carentan-dm-turret-hitgrid-script.txt.
 # Lines are copied from games_mp.log, the m:ss stamp kept; every line past InitGame.
 0:01 PROBE turret 297 (-500.00, 1896.00, 175.00) (0.00, 295.00, 0.00)
 0:01 PROBE turret 298 (1712.00, 1830.00, 8.00) (0.00, 229.00, 0.00)

@@ -46,7 +46,7 @@ impl Capsule {
     /// for the radius whatever the height, so a box wider than it is tall
     /// sits on its lower sphere's foot at the box's floor. A Panzer's hull
     /// (half 35 wide, 30 high) lands where the retail capture parks it
-    /// only so (`vehicle_drive_ab`).
+    /// only so (`vehicle_ab`).
     pub(crate) fn wide(mins: Vec3, maxs: Vec3) -> Capsule {
         let half = (maxs - mins) * 0.5;
         Capsule {

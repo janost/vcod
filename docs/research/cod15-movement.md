@@ -420,9 +420,9 @@ vcod:
   lines.
 
 **The think on a slope, standing.** VERIFIED, live (retail UO 1.51b,
-`client-probes/probe_leanhit`, fixture
-`crates/server/tests/fixtures/leanhit/mp_carentan-leanhit-cmds-uo.txt`
-and the target probe's raw log): the shooter spawned standing on the tdm
+`client-probes/probe_leanhit`, `leanhit/mp_carentan-leanhit-cmds-uo.txt`
+in git at faf40d01d and the target probe's raw log): the shooter spawned
+standing on the tdm
 point (976, -792, -2.04889) facing 180, his last cmd a spectator's with
 no keys or buttons, and the spawn frame's snapshot carried his `trDelta`
 as (6, 3, -1).
@@ -459,7 +459,7 @@ pin takes the origin of the one entity its `%g` print rounds from
 (`client_spawn`'s `pinned_spot`). `placespawn_ab`'s three
 `placespawnpoint_*_to_the_bit` gates hold every stock map's spawnpoints
 to retail's float except the rows cod11-gsc-object-model.md 16.2 lists,
-and `leanhit_ab`'s UO `-cmds` replay holds the shooter's eye with no
+and the replay of that capture held the shooter's eye with no
 offset. The 1.5b `-cmds` run's target spawned on the same point but lay
 down in the think, so no capture shows a standing 1.5b think on a slope.
 
