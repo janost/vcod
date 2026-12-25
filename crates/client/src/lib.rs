@@ -4207,6 +4207,7 @@ impl App {
     /// `Com_Frame`'s wait (CoDMP.exe 0x437f40): a frame starts once the
     /// millisecond clock has moved `frame_min_ms(com_maxfps)` past the last.
     fn pace_frame(&mut self) {
+        let _pace = frame_prof::span(frame_prof::Stage::Pace);
         let min = frame_min_ms(self.shell.cvar_f32("com_maxfps") as i32);
         loop {
             let now_ms = (Instant::now() - self.start).as_millis() as u64;
@@ -5285,6 +5286,9 @@ impl App {
         self.show_told();
         self.sync_menu_mouse();
         self.sync_capture();
+        // Last, so the events that come while it sleeps are read before the
+        // next frame draws.
+        self.pace_frame();
     }
 
     fn on_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
