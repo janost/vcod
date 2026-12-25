@@ -2480,10 +2480,6 @@ impl Renderer {
                 );
                 self.bloom.composite(&mut bloom_pass);
             }
-            self.post.bind_glow(
-                &self.device,
-                plan.glow4.as_ref().map(|_| self.cod2_glow.result()),
-            );
             self.post.set_params(
                 &self.queue,
                 self.post_settings,

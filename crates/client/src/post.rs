@@ -67,21 +67,16 @@ pub struct PostPass {
     world: wgpu::Texture,
     world_view: wgpu::TextureView,
     bind_group: wgpu::BindGroup,
-    /// Group 1: the CoD4 glow's quarter target, or `no_glow`.
-    glow_layout: wgpu::BindGroupLayout,
     glow_sampler: wgpu::Sampler,
-    no_glow: wgpu::TextureView,
-    glow_group: wgpu::BindGroup,
-    /// The glow target `glow_group` binds, `None` for `no_glow`: a frame
-    /// that binds the same one keeps the group.
-    glow_bound: Option<wgpu::TextureView>,
 }
 
 impl PostPass {
-    /// `format` is the world's (`Renderer::world_format`).
+    /// `format` is the world's (`Renderer::world_format`), `glow` the CoD4
+    /// glow's target (`Cod2Glow::result`).
     pub fn new(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
+        glow: &wgpu::TextureView,
         width: u32,
         height: u32,
     ) -> Self {
@@ -90,6 +85,8 @@ impl PostPass {
             entries: &[
                 gpu_util::unfilterable_2d(0),
                 gpu_util::uniform(1, wgpu::ShaderStages::FRAGMENT),
+                gpu_util::texture_2d(2),
+                gpu_util::filtering_sampler(3),
             ],
         });
         let params = device.create_buffer(&wgpu::BufferDescriptor {
@@ -98,33 +95,11 @@ impl PostPass {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let glow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("post glow layout"),
-            entries: &[gpu_util::texture_2d(0), gpu_util::filtering_sampler(1)],
-        });
         let glow_sampler = gpu_util::linear_clamp_sampler(device, Some("post glow sampler"));
-        let no_glow = device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some("post no glow"),
-                size: wgpu::Extent3d {
-                    width: 1,
-                    height: 1,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8Unorm,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-            .create_view(&Default::default());
-        let glow_group = create_glow_group(device, &glow_layout, &no_glow, &glow_sampler);
         let shader = device.create_shader_module(wgpu::include_wgsl!("post.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("post pipeline layout"),
-            bind_group_layouts: &[Some(&layout), Some(&glow_layout)],
+            bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
         let pipeline = gpu_util::Fullscreen::new(
@@ -142,7 +117,8 @@ impl PostPass {
         .build(device);
         let world = create_world(device, format, width, height);
         let world_view = world.create_view(&Default::default());
-        let bind_group = create_bind_group(device, &layout, &world_view, &params);
+        let bind_group =
+            create_bind_group(device, &layout, &world_view, &params, glow, &glow_sampler);
         PostPass {
             pipeline,
             layout,
@@ -151,29 +127,27 @@ impl PostPass {
             world,
             world_view,
             bind_group,
-            glow_layout,
             glow_sampler,
-            no_glow,
-            glow_group,
-            glow_bound: None,
         }
     }
 
-    /// The CoD4 glow's result to add this frame (`Cod2Glow::result`), or
-    /// none.
-    pub fn bind_glow(&mut self, device: &wgpu::Device, glow: Option<&wgpu::TextureView>) {
-        if glow == self.glow_bound.as_ref() {
-            return;
-        }
-        self.glow_bound = glow.cloned();
-        let view = glow.unwrap_or(&self.no_glow);
-        self.glow_group = create_glow_group(device, &self.glow_layout, view, &self.glow_sampler);
-    }
-
-    pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
+    pub fn resize(
+        &mut self,
+        device: &wgpu::Device,
+        glow: &wgpu::TextureView,
+        width: u32,
+        height: u32,
+    ) {
         self.world = create_world(device, self.format, width, height);
         self.world_view = self.world.create_view(&Default::default());
-        self.bind_group = create_bind_group(device, &self.layout, &self.world_view, &self.params);
+        self.bind_group = create_bind_group(
+            device,
+            &self.layout,
+            &self.world_view,
+            &self.params,
+            glow,
+            &self.glow_sampler,
+        );
     }
 
     /// Where the map pass resolves while the pass is active.
@@ -187,7 +161,7 @@ impl PostPass {
     }
 
     /// `film` runs first, on the display value, as retail's pass does on
-    /// its framebuffer before anything vcod adds; then the bound glow at
+    /// its framebuffer before anything vcod adds; then the glow target at
     /// `glow` (`glowApply`'s intensity, 0 for none), as `glow_apply_bloom`
     /// adds into it.
     pub fn set_params(
@@ -236,7 +210,6 @@ impl PostPass {
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_bind_group(1, &self.glow_group, &[]);
         pass.draw(0..3, 0..1);
     }
 }
@@ -266,33 +239,13 @@ fn create_world(
     })
 }
 
-fn create_glow_group(
-    device: &wgpu::Device,
-    layout: &wgpu::BindGroupLayout,
-    view: &wgpu::TextureView,
-    sampler: &wgpu::Sampler,
-) -> wgpu::BindGroup {
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("post glow bind group"),
-        layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(sampler),
-            },
-        ],
-    })
-}
-
 fn create_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     world: &wgpu::TextureView,
     params: &wgpu::Buffer,
+    glow: &wgpu::TextureView,
+    glow_sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("post bind group"),
@@ -305,6 +258,14 @@ fn create_bind_group(
             wgpu::BindGroupEntry {
                 binding: 1,
                 resource: params.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(glow),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::Sampler(glow_sampler),
             },
         ],
     })
@@ -361,33 +322,31 @@ mod tests {
         glow: Option<([u8; 4], f32)>,
         il: f32,
     ) -> [u8; 4] {
-        let mut pass = PostPass::new(device, SCENE_FORMAT, 1, 1);
         let one = wgpu::Extent3d {
             width: 1,
             height: 1,
             depth_or_array_layers: 1,
         };
-        let glow_view = glow.map(|(px, _)| {
-            wgpu::util::DeviceExt::create_texture_with_data(
-                device,
-                queue,
-                &wgpu::TextureDescriptor {
-                    label: None,
-                    size: one,
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: wgpu::TextureFormat::Rgba8Unorm,
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                },
-                wgpu::util::TextureDataOrder::LayerMajor,
-                &px,
-            )
-            .create_view(&Default::default())
-        });
-        pass.bind_glow(device, glow_view.as_ref());
+        let (glow, intensity) = glow.unwrap_or(([0; 4], 0.0));
+        let glow = wgpu::util::DeviceExt::create_texture_with_data(
+            device,
+            queue,
+            &wgpu::TextureDescriptor {
+                label: None,
+                size: one,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &glow,
+        )
+        .create_view(&Default::default());
+        let pass = PostPass::new(device, SCENE_FORMAT, &glow, 1, 1);
         let mut enc = device.create_command_encoder(&Default::default());
         gpu_util::color_pass(
             &mut enc,
@@ -416,7 +375,7 @@ mod tests {
             queue,
             PostSettings::default(),
             film,
-            glow.map_or(0.0, |g| g.1),
+            intensity,
             false,
             il,
             0.0,

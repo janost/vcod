@@ -20,8 +20,8 @@ struct Params {
 @group(0) @binding(0) var world: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> params: Params;
 // The CoD4 glow's quarter target, display values (crate::cod2_glow).
-@group(1) @binding(0) var glow: texture_2d<f32>;
-@group(1) @binding(1) var glow_smp: sampler;
+@group(0) @binding(2) var glow: texture_2d<f32>;
+@group(0) @binding(3) var glow_smp: sampler;
 
 @vertex
 fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {

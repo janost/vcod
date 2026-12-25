@@ -58,7 +58,9 @@ impl Renderer {
         self.ssao.resize(&self.device, &self.depth_view, w, h);
         self.soft.resize(&self.device, &self.depth_view, w, h);
         self.scene_copy.resize(&self.device, self.soft.linz(), w, h);
-        self.post.resize(&self.device, w, h);
+        self.cod2_glow.resize(&self.device, w, h);
+        self.post
+            .resize(&self.device, self.cod2_glow.result(), w, h);
         self.dof.resize(&self.device, w, h);
         let src = if self.effects_read_post {
             self.post.world_view()
@@ -69,7 +71,6 @@ impl Renderer {
         self.shafts
             .resize(&self.device, src, &self.depth_view, w, h);
         self.screen_blend.resize(&self.device, w, h);
-        self.cod2_glow.resize(&self.device, w, h);
         self.dyn_shadows = cod2_cookie::DynamicShadows::new(&self.device, &self.queue, w, h);
         self.rebuild_camera_bg();
     }

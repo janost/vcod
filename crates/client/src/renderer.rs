@@ -1058,11 +1058,12 @@ impl Renderer {
         let hud = create_hud_text_pass(&device, &queue, SCENE_FORMAT, samples);
         let hud_pass = create_hud_pass(&device, SCENE_FORMAT, samples);
         let gamma = GammaPass::new(&device, format, width, height);
-        let post = crate::post::PostPass::new(&device, world_format, width, height);
+        let cod2_glow = crate::cod2_glow::Cod2Glow::new(&device, world_format, width, height);
+        let post =
+            crate::post::PostPass::new(&device, world_format, cod2_glow.result(), width, height);
         let dof = crate::cod4_dof::DofPass::new(&device, world_format, width, height, samples);
         let bloom =
             crate::bloom::Bloom::new(&device, world_format, gamma.scene_view(), width, height);
-        let cod2_glow = crate::cod2_glow::Cod2Glow::new(&device, world_format, width, height);
         let shafts = crate::sun_shafts::SunShafts::new(
             &device,
             world_format,
