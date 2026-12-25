@@ -390,8 +390,8 @@ INFERRED.
 
 - The health bar (off by default).
 - The voice column and the mute list it reads are cod2-voice.md 5.
-- Pending: pixel checks against retail. The headless frames come from
-  `VCOD_UI_SHOT` (`renderer/hud_shot.rs`).
+- Pending: pixel checks against retail. The client's `screenshot`
+  command saves a frame.
 
 ## 13. The scoreboard
 
