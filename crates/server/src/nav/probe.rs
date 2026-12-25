@@ -17,17 +17,9 @@ const GRAZE: f32 = std::f32::consts::FRAC_1_SQRT_2;
 /// How far apart along a heading [`drop_ahead`] feels for the floor.
 const DROP_SAMPLE: f32 = 16.0;
 
-/// How deep the first drop deeper than a jump (one a body cannot come
-/// back up) is that a body standing at `p`, walking `look` units along the
-/// flat unit vector `dir`, meets before a wall stops it; infinite past
-/// the default `bg_fallDamageMinHeight`, where a fall starts to hurt.
-/// Floors are felt every [`DROP_SAMPLE`], each against the one before, so
-/// a stair down is no drop unless it runs more than a jump down within
-/// the look. Each is felt with the standing capsule: one
-/// standing on a lip it overhangs is held by it.
-/// A floor too steep to stand on whose spot drains into a crease
-/// ([`Creases`]) reads as a drop that hurts: a body sent down it never
-/// comes out (mp_hurtgen's crease).
+/// The depth of the first drop deeper than a jump on a standing walk of `look` units along the flat
+/// unit `dir`, before a wall; infinite where the fall hurts or the slope drains into a crease. Each
+/// floor is felt against the one before, so a stair is a drop only past a jump down in the look.
 pub(crate) fn drop_ahead(
     world: &CollisionWorld,
     p: Vec3,
@@ -42,9 +34,8 @@ pub(crate) fn drop_ahead(
     let sweep = |dir: Vec3| world.box_trace(up, up + dir * look, mins, maxs - Vec3::Z * STEPSIZE);
     let mut t = sweep(dir);
     let mut dir = dir;
-    // Against a wall the heading only grazes, the body slides along it:
-    // feel along the slide instead (mp_ship's wall at (6111, -304, 97),
-    // whose foot drops 41 to the deck).
+    // Against a wall the heading only grazes, the body slides along it: feel along the slide
+    // instead.
     let n = t.normal.truncate().extend(0.0);
     let slide = dir - n * dir.dot(n);
     if t.fraction * look < DROP_SAMPLE && dir.dot(n) > -GRAZE && slide.length() > 0.1 {
@@ -57,12 +48,8 @@ pub(crate) fn drop_ahead(
     let reach = t.fraction * look;
     let hurts = vcod_common::pmove::FallHeights::default().min;
     let mut floor = p.z;
-    // A sample every DROP_SAMPLE, and half way between for a hole a body
-    // falls through where the samples either side stand on its rims (a
-    // point trace first, the capsule only where it finds no floor), and
-    // one where the sweep stops: a body run at a wall ends up there, over
-    // whatever lies before it (mp_ship's crow's nest plate, 11 units from
-    // the top's face across the hatch).
+    // Half way between the samples too, for a hole whose rims hold both (a point trace first), and
+    // where the sweep stops: a body run at a wall ends up there.
     let half = DROP_SAMPLE / 2.0;
     let last = (reach > WALL_NEAR && reach % half > 1.0).then_some(reach);
     let mut d = half;
@@ -100,9 +87,7 @@ pub(crate) fn drop_ahead(
             return Some(f32::INFINITY);
         }
         floor = t.endpos.z;
-        // A slope or a stair as steep runs as far down within the look:
-        // mp_ship's hull slope at (3752, 340-414) runs 49 down in 75 to a
-        // wedge off the graph.
+        // A slope or a stair as steep runs as far down within the look.
         if floor < p.z - JUMP_HEIGHT {
             return Some(p.z - floor);
         }
@@ -197,10 +182,9 @@ pub(crate) fn wall_within(world: &CollisionWorld, p: Vec3, dir: Vec3, reach: f32
     t.startsolid || (t.fraction < 1.0 && dir.dot(t.normal.truncate().extend(0.0)) <= -GRAZE)
 }
 
-/// The flat unit heading a body keyed along `dir` from `p` slides on when
-/// a wall within [`DROP_SAMPLE`] meets it too square to graze
-/// ([`GRAZE`]), where [`drop_ahead`] stops and reads no drop; `None`
-/// with no such wall or one met head on. pmove slides the body along it.
+/// The flat unit heading a body keyed along `dir` from `p` slides on when a wall within
+/// [`DROP_SAMPLE`] meets it too square to graze ([`GRAZE`]), where [`drop_ahead`] reads no drop;
+/// `None` with no such wall or one met head on.
 pub(crate) fn wall_slide(world: &CollisionWorld, p: Vec3, dir: Vec3) -> Option<Vec3> {
     use vcod_common::pmove::{HALF_WIDTH, STEPSIZE, Stance};
     let mins = Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0);
@@ -224,11 +208,9 @@ pub(crate) const NARROW_SIDE: f32 = 16.0;
 /// ticks at the graph's pace: a look that starts on the way stops short.
 pub(crate) const NARROW_AHEAD: f32 = 32.0;
 
-/// Whether a fall of more than `hurts` lies under the feet `p`, or
-/// [`NARROW_SIDE`] either side of the flat unit heading `dir`, at `p` and
-/// `ahead` units along `dir`. A side or the point ahead past a wall is not
-/// felt. mp_ship's crow's nest rail is 4 units across, and a bot walking
-/// it holds the ground with its feet 16 off it, over the deck.
+/// Whether a fall of more than `hurts` lies under the feet `p`, or [`NARROW_SIDE`] either side of
+/// the flat unit heading `dir`, at `p` and `ahead` units along it. A side or the point ahead past a
+/// wall is not felt.
 pub(crate) fn narrow_footing(
     world: &CollisionWorld,
     p: Vec3,
@@ -269,11 +251,8 @@ pub(crate) fn narrow_footing(
         })
 }
 
-/// Whether the body `ps`, rising straight up, meets something before it
-/// reaches `top_z`: a jump from where it stands cannot stand it on a top
-/// that high. mp_rocket's jumps up to 379 at x 9024 set off from the gap
-/// floor under the ceiling at 442 east of x 9047, which stops a standing
-/// box at 372.
+/// Whether the body `ps`, rising straight up, meets something before it reaches `top_z`: a jump
+/// from there cannot stand it on a top that high.
 pub fn capped_under(world: &CollisionWorld, ps: &PlayerState, top_z: f32) -> bool {
     if top_z <= ps.origin.z {
         return false;
@@ -283,13 +262,9 @@ pub fn capped_under(world: &CollisionWorld, ps: &PlayerState, top_z: f32) -> boo
     !t.startsolid && t.fraction < 1.0
 }
 
-/// Whether the body `ps` loses the ground in the coming tick running at
-/// `target`: the tick's move, run on a copy. A leap jumps there
-/// (`Gait::Leap`, and the bots on its edges). The move, not the pace: a
-/// body speeding up from rest covers half again what its velocity says,
-/// and a bot that runs faster than the walk's body (`weapons`' move
-/// scale) walked off mp_depot's step to the documents' crate a tick
-/// before the lip read.
+/// Whether the body `ps` loses the ground in the coming tick running at `target`, run on a copy: at
+/// the lip a leap jumps. Its pace does not tell: a body speeding up from rest covers half again
+/// what its velocity says.
 pub fn lip_ahead(
     world: &CollisionWorld,
     ps: &PlayerState,
@@ -345,19 +320,9 @@ pub enum Pin {
     Stuck,
 }
 
-/// Whether the body `ps`, standing still on the ground short of `to` on its
-/// floor, is pinned there, and a heading that frees it: [`Pin::Free`] for a
-/// body lying down (no bot walks prone), and when the run straight at `to`
-/// closes 2 units in [`UNPIN_TICKS`]; else, of the headings 10 to 90
-/// degrees either side of it, every 10, and the compass axes within 90 of
-/// it, the one whose run, held for those ticks,
-/// closes on `to` most and by 8 or more, staying on the ground within a
-/// step of the floors between the body and `to` and off `hazards`. A body
-/// at rest in a crease where two faces meet does not move at all toward a
-/// point a few degrees past one of them, and the same run with a running
-/// start slides through (mp_ship's corner at x 5375.1). A waypoint down or up a stair counts as the body's floor
-/// when the rise is a walkable one: mp_uo_stanjel's stair turn at
-/// (711, 235, 246) pins a body on the newel's corner, slower every tick.
+/// Whether the standing body `ps` is pinned short of `to`, and the heading that frees it: when the
+/// straight run closes under 2 units in [`UNPIN_TICKS`], the best of the headings every 10 degrees
+/// and the axes that closes 8 or more and stays on the floor and off `hazards`.
 pub fn unpin_yaw(
     world: &CollisionWorld,
     hazards: &[BrushHull],
@@ -432,19 +397,9 @@ pub fn unpin_yaw(
 /// Ticks a [`push_off`] flight is followed before it counts as failed.
 const PUSH_OFF_TICKS: usize = 40;
 
-/// The yaw of a push-off from the rungs `ps` hangs on toward `to`, a
-/// floor behind the climber's back: `Some` when `to` lies 8 or more
-/// units out from the face, between a jump under and a step over the
-/// body, and the push-off run on a copy lands on that floor within 64
-/// units of `to`. The flight is the jump facing the face, which
-/// `PM_CheckJump` reflects straight out, then the forward key, held facing
-/// the same way, until the body lands: facing out, `bg_ladder_yawcap`
-/// would turn the view 80 degrees on the jump's frame and the jump with
-/// it (cod11-mantle.md, "The ladder yaw cap"). A ladder
-/// move climbs and strafes along the face but never steps off it, so a
-/// floor behind the climber is left only by the jump, and the jump alone
-/// carries a body about 60 units out (the
-/// ladder at (2150, -214)).
+/// The yaw of a jump off the rungs that lands on `to`, a floor behind the climber, which no ladder
+/// move reaches. It jumps facing the face, which `PM_CheckJump` reflects straight out, then holds
+/// forward facing the same way (cod11-mantle.md, "The ladder yaw cap").
 pub fn push_off(
     world: &CollisionWorld,
     ps: &PlayerState,
@@ -502,11 +457,9 @@ pub fn push_off(
     landed.then_some(yaw)
 }
 
-/// Whether a jump from where `ps` stands could clear what pins it: room
-/// ahead toward `target` at the top of the jump, or under a ceiling lower
-/// than the jump's height, as high as the body rises. A wall to the
-/// ceiling fails it, which keeps a jump off the walks that end at one.
-/// A `crouched` jump looks for room at the crouched body's height.
+/// Whether a jump from where `ps` stands could clear what pins it: room ahead toward `target` at
+/// the jump's top, or under a lower ceiling as high as the body rises. A wall to the ceiling fails
+/// it. A `crouched` jump looks at the crouched body's height.
 pub(super) fn jump_clear(
     world: &CollisionWorld,
     ps: &PlayerState,
@@ -556,15 +509,13 @@ pub(super) fn straight_sweep(world: &CollisionWorld, from: Vec3, to: Vec3) -> bo
     !sweep.startsolid && sweep.fraction == 1.0
 }
 
-/// The room over [`JUMP_HEIGHT`](vcod_common::pmove::JUMP_HEIGHT) that
-/// [`jump_clear`] allows: a jump out of mp_berlin's roof gutter from z
-/// 612.26 lands on its ledge at 652.42, 40.2 up (UO rules, measured).
+/// The room over [`JUMP_HEIGHT`](vcod_common::pmove::JUMP_HEIGHT) that [`jump_clear`] allows: under
+/// UO's rules a jump lands 40.2 up.
 const JUMP_SLACK: f32 = 2.0;
 
-/// Whether a standing body at `from` on the ground walks straight to `to`
-/// on one floor: its capsule swept a step up clears, and every
-/// [`PULL_PROBE`] units along the line there is ground a body stands on
-/// within a step of the line's height ([`Follower::pull`]).
+/// Whether a standing body at `from` walks straight to `to` on one floor: its capsule swept a step
+/// up clears, and every [`PULL_PROBE`] units along the line there is ground within a step of the
+/// line's height ([`Follower::pull`]).
 pub(super) fn straight_floor(world: &CollisionWorld, from: Vec3, to: Vec3) -> bool {
     if !straight_sweep(world, from, to) {
         return false;
@@ -579,14 +530,9 @@ pub(super) fn straight_floor(world: &CollisionWorld, from: Vec3, to: Vec3) -> bo
     })
 }
 
-/// Whether a standing box at `from`'s height finds a pocket within `aside`
-/// of the straight run from `from` to `to`, probed every `every` units
-/// along it and either side: no ground a step under the box, ground no
-/// more than a jump under it, walls over a step high round that floor
-/// within `span` every way ([`walled_in`]), and from there no straight walk
-/// on one floor to `to` ([`straight_floor`]). A lower floor open on one
-/// side is a ledge, and one that runs on to `to` a drop's own: no pocket;
-/// nor is a fall deeper than a jump.
+/// Whether a pocket lies within `aside` of the straight run `from` to `to`, probed every `every`
+/// units: a floor more than a step and no more than a jump under it, walled in within `span` every
+/// way ([`walled_in`]), with no straight walk on to `to` ([`straight_floor`]).
 pub(super) fn pocket_beside(
     world: &CollisionWorld,
     from: Vec3,
@@ -645,20 +591,9 @@ fn walled_in(world: &CollisionWorld, at: Vec3, span: f32) -> bool {
     })
 }
 
-/// Whether `p` lies beneath a sheet of ground. Terrain and patches are
-/// surfaces, not solids, so a run that finds a gap at a sheet's edge can
-/// walk the map's floor under them (mp_hurtgen's, 48 units below its river
-/// bed). From there the ray up either stops on the underside of a triangle
-/// whose own face, `(b - a) x (c - a)`, points up, or passes through a
-/// one-sided terrain triangle and the same ray back down hits it. Both rays
-/// see what a player clips, not the brushes only a shot meets. Nothing else
-/// the ray back down meets is ground over the point: a patch (mp_ship's
-/// mast ladder stands 540 units under a spar's top facet), or a ceiling
-/// just over the head that the ray starts against (a low doorway on
-/// mp_pavlov kept 540 nodes behind it off the graph). The rays start a step
-/// over the feet, not at the head: mp_carentan's terrain runs 38 units over
-/// the base brush west of its boundary wall, and from the head a flood
-/// seeded there walked under it into the town.
+/// Whether `p` lies under a sheet of terrain, a surface and no solid: the ray up meets a triangle's
+/// underside, or the ray back down its top. A patch or a ceiling the ray starts against is no
+/// ground over it. From a step over the feet, not the head: a sheet can hang 38 units up.
 pub(crate) fn under_ground(world: &CollisionWorld, p: Vec3) -> bool {
     let start = p + Vec3::Z * vcod_common::pmove::STEPSIZE;
     let up = world.point_trace(start, start + Vec3::Z * 8192.0, MASK_PLAYERSOLID, false);
@@ -677,11 +612,8 @@ mod tests {
     use super::*;
     use crate::nav::build::tests::map_world;
 
-    /// A body lying down turns its view only so far off the way it lies, and
-    /// a run held at one heading past that goes off at the cap: on open
-    /// ground, its waypoint behind it, it read as pinned with no way out.
-    /// Bots that lay down to shoot were looked at so on every tick, 180 M
-    /// instructions each at UO mp_rhinevalley's (-1086, -10188, 2217).
+    /// A prone body turns its view only so far off the way it lies, so a run held past that goes
+    /// off at the cap and read as pinned.
     #[test]
     fn a_body_lying_down_is_not_pinned() {
         use vcod_common::pmove::Stance;
@@ -703,9 +635,7 @@ mod tests {
         }
     }
 
-    /// West of mp_carentan's boundary wall the map's base brush runs on
-    /// under the terrain; a flood seeded there reached the town at this
-    /// point, with the terrain sheet under 72 units over the feet.
+    /// The map's base brush runs on west of the boundary wall, the terrain sheet 72 units over it.
     #[test]
     fn carentans_floor_under_a_low_terrain_sheet_is_under_ground() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -719,8 +649,6 @@ mod tests {
         assert!(under_ground(w, p));
     }
 
-    /// mp_hurtgen's minefields ring the axis spawn: a bot that wandered off
-    /// it died about every 12 s and ended the Retrieval round.
     #[test]
     fn hurtgens_minefields_are_hazards() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -741,9 +669,7 @@ mod tests {
         );
     }
 
-    /// United Offensive's deep water kills at a touch. mp_sicily's sea bed,
-    /// where the bots' goals off the beach lay, and mp_rhinevalley's river
-    /// are hazards, and no spawn is.
+    /// UO's deep water kills at a touch: mp_sicily's sea bed and mp_rhinevalley's river.
     #[test]
     fn united_offensives_deep_water_is_a_hazard() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -763,10 +689,8 @@ mod tests {
         }
     }
 
-    /// mp_ship's crow's nest rail at 1254 is 4 units across, the deck 582
-    /// under its outer side: a bot walking along it, its feet 16 off it,
-    /// stands on narrow footing, and so does one on the nest's floor, the
-    /// hatch beside it. The deck west of the ladder at x 3354 is wide.
+    /// The rail is 4 units across: a bot walks it with its feet 16 off it. The deck west of the
+    /// ladder is wide.
     #[test]
     fn ships_crows_nest_rail_is_narrow_footing() {
         let Some(world) = map_world("mp_ship") else {
@@ -798,10 +722,8 @@ mod tests {
         }
     }
 
-    /// mp_rocket's gap at 338 under the doorway west of the room: east of
-    /// x 9047 the ceiling at 442 stops a standing box at 372, under the
-    /// wall tops at 379 either side; at x 9017, where the graph's walk
-    /// jumps against the face, the box rises clear.
+    /// The ceiling stops a standing box at 372, under the wall tops at 379; where the graph's walk
+    /// jumps against the face the box rises clear.
     #[test]
     fn rockets_gap_under_the_ceiling_caps_a_jump_up_to_379() {
         let Some(world) = map_world("mp_rocket") else {
@@ -824,10 +746,7 @@ mod tests {
         );
     }
 
-    /// mp_ship's hull slope north of (3762, 339, 352): no sample a jump
-    /// under the one before, but 49 down within 75 units, to a wedge off
-    /// the graph at (3752, 414, 303) that a seed 5 unstick heading ran a
-    /// bot into.
+    /// No sample lies a jump under the one before, but the slope falls 49 within 75 units.
     #[test]
     fn a_drop_ahead_is_felt_down_a_steep_slope() {
         let Some(world) = map_world("mp_ship") else {
@@ -838,9 +757,7 @@ mod tests {
         assert!(depth.is_some_and(|d| d > 39.0), "{depth:?}");
     }
 
-    /// mp_ship, seed 5: a bot against the slanted wall at (6111, -304, 97)
-    /// headed south slid along it and off the ledge 41 units to the deck.
-    /// The sweep due south touches the wall at once; the slide finds it.
+    /// The sweep due south touches the wall at once; only the slide along it finds the ledge.
     #[test]
     fn a_drop_ahead_is_felt_along_a_wall_it_slides_on() {
         let Some(world) = map_world("mp_ship") else {
@@ -861,10 +778,8 @@ mod tests {
         );
     }
 
-    /// mp_hurtgen, seed 67: an unstick heading north-east from
-    /// (411.7, 2786, -57.7) ran a bot down the slope into the crease at
-    /// (437, 2824, -97). The slope falls under a jump within the look, so
-    /// it reads as a drop only through the crease it drains into.
+    /// The slope falls under a jump within the look: it reads as a drop only through the crease it
+    /// drains into.
     #[test]
     fn a_slope_draining_into_a_crease_reads_as_a_drop_that_hurts() {
         let Some(world) = map_world("mp_hurtgen") else {
@@ -880,9 +795,8 @@ mod tests {
         assert_eq!(w, None);
     }
 
-    /// mp_ship's slope crest by (4228, 345, 349): a heading 51 degrees
-    /// meets the wall at y 348 too square to graze, so [`drop_ahead`]
-    /// reads no drop, but the body slides east along it and off the edge.
+    /// The heading meets the wall too square to graze, so [`drop_ahead`] reads no drop, but the
+    /// body slides east along it and off the edge.
     #[test]
     fn a_wall_met_square_slides_a_body_off_the_crest() {
         let Some(world) = map_world("mp_ship") else {
@@ -901,9 +815,7 @@ mod tests {
         assert_eq!(wall_slide(w, at, Vec3::X), None);
     }
 
-    /// mp_ship's deck lip at (3285.5, -448.5, 56.125), where seed 5's
-    /// unstick heading walked a bot off to the hull floor at -64: the deck
-    /// runs on east and north, the drop lies west and south.
+    /// The deck runs on east and north; the drop lies west and south.
     #[test]
     fn a_drop_ahead_is_felt_off_a_decks_lip() {
         let Some(world) = map_world("mp_ship") else {
@@ -927,11 +839,8 @@ mod tests {
         assert_eq!((drops[4], drops[6]), (true, true), "{drops:?}");
     }
 
-    /// mp_depot, seed 7: a bot with a carbine (move scale over 1) at rest
-    /// by the leap's foot on the step, running for the crate, covered 8.9
-    /// units in the tick after the lip read clear off its pace of 5.1, and
-    /// walked off the step's edge without the jump. The lip is the tick's
-    /// move: it reads on the last tick on the ground, whatever the speed.
+    /// A body speeding up from rest covers more in the tick than its pace says (8.9 units against
+    /// 5.1).
     #[test]
     fn the_lip_reads_on_the_last_tick_on_the_ground() {
         let Some(world) = map_world("mp_depot") else {
@@ -977,15 +886,7 @@ mod tests {
         );
     }
 
-    /// mp_ship's hold ladder: a floor at z 304 opens west of the shaft,
-    /// its edge 15 units from where a body grabbed at x 4328.5 hangs. On
-    /// the rungs only the strafe moves a body along the face: backing
-    /// down facing the face and sliding toward the floor's node lands on
-    /// it; without the slide the body passes the lip and hangs under it.
-    /// mp_ship's ladder at (2150, -214): the floor at 104 lies behind a
-    /// climber hanging level with it, 16 units out from the rungs. The
-    /// push-off lands on it only braked; run on toward the floor, the
-    /// jump carries the body past its edge into the hull at -64.
+    /// The floor lies behind a climber hanging level with it, 16 out from the rungs, over the hull.
     #[test]
     fn a_push_off_lands_on_the_floor_behind_the_rungs() {
         let Some(world) = map_world("mp_ship") else {
@@ -1041,11 +942,8 @@ mod tests {
         );
     }
 
-    /// mp_ship's crow's nest head stands on the ladder's plate in a hatch
-    /// about 40 by 46 units, 11 units from the top's face to the west. The
-    /// sweep west stops at the face before the first sample, and a sample
-    /// north-west stands on the hatch's rim: the probe read no drop, and a
-    /// spell's heading ran bots down the hatch.
+    /// The sweep west stops at the top's face before the first sample, and a sample north-west
+    /// stands on the hatch's rim.
     #[test]
     fn the_drop_probe_feels_the_crows_nest_hatch() {
         let Some(world) = map_world("mp_ship") else {

@@ -45,10 +45,8 @@ pub fn with_rules<R>(rules: MoveRules, f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// Runs `f` with drops judged by `falls`, the game's
-/// `bg_fallDamageMinHeight` and `MaxHeight`: CoD1's 256 and 480 unless a
-/// game names its own (CoD4's 128 and 300, `bots::cod4::FALLS`). Read by
-/// [`falls`].
+/// Runs `f` with drops judged by `falls`, the game's `bg_fallDamageMinHeight` and `MaxHeight`:
+/// CoD1's 256 and 480 unless a game names its own (`nav::cod4::FALLS`: 128 and 300).
 pub fn with_falls<R>(falls: FallHeights, f: impl FnOnce() -> R) -> R {
     let was = FALLS.replace(falls);
     let r = f();
@@ -69,11 +67,9 @@ pub type WalkCarry = Option<Arc<dyn std::any::Any + Send + Sync>>;
 /// under [`MoveRules`]: CoD2's (`crate::bots::cod2::Cod2Walk`), so its
 /// graph is proved by a body that moves as its bots do.
 pub trait WalkStep: Send + Sync {
-    /// Moves `ps` by one cmd over `world`, its clock from `from_ms` to
-    /// `cmd.server_time`. The view is `cmd.angles` plus `delta`, which the
-    /// step may push as `delta_angles`; `weapons` holds the def of
-    /// `ps.weapon`. `carry` is what the step kept after the walk's last
-    /// cmd, `None` on its first.
+    /// Moves `ps` by one cmd over `world`, its clock from `from_ms` to `cmd.server_time`. The view
+    /// is `cmd.angles` plus `delta`, which the step may push as `delta_angles`; `weapons` holds the
+    /// def of `ps.weapon`, `carry` what the step kept after the last cmd.
     fn step(
         &self,
         ps: &mut PlayerState,
@@ -142,10 +138,8 @@ fn nav_threads_cap() -> Option<usize> {
     })
 }
 
-/// `f` over `items` on every core (all but one under [`SPARE_CORE`]), up to
-/// `VCOD_NAV_THREADS`,
-/// results in `items` order. A cancelled [`NavJob`]'s build unwinds here,
-/// at its next pass or flood layer.
+/// `f` over `items` on every core (all but one under [`SPARE_CORE`]), up to `VCOD_NAV_THREADS`,
+/// results in `items` order. A cancelled [`NavJob`]'s build unwinds here.
 pub(super) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     if CANCEL.with_borrow(|c| {
         c.as_ref()
@@ -163,9 +157,8 @@ pub(super) fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync)
     if threads == 1 || items.len() < 16 {
         return items.iter().map(f).collect();
     }
-    // Handed out one at a time: a walk into open ground is a few ticks and
-    // one along a wall runs out its budget, so even chunks would leave most
-    // cores idle behind the slowest.
+    // Handed out one at a time: a walk into open ground is a few ticks, one along a wall runs out
+    // its budget.
     let next = std::sync::atomic::AtomicUsize::new(0);
     let mut out: Vec<Option<R>> = (0..items.len()).map(|_| None).collect();
     let rules = RULES.get();
@@ -232,36 +225,31 @@ fn run_ticks(dist: f32) -> usize {
     (dist / (vcod_common::pmove::SPEED_RUN * 0.05) * 2.0) as usize + 4
 }
 
-/// How far to either side of a node a walk back to it is retried
-/// (`NavGraph::link_back`). VERIFIED (measured, `mp_rocket`): the walk west
-/// from (11858, 4224, 262) pins on a corner at x 11840 aimed at the node at
-/// (11803, 4226), and arrives aimed 8 units north of it.
+/// How far to either side of a node a walk back to it is retried (`NavGraph::link_back`): the
+/// straight walk can pin on a corner.
 pub(super) const SIDESTEP: f32 = 8.0;
 
 /// A body on the ground faster than this, units/s, slows onto a creep's
 /// top before it backs off ([`Follower::creep_top`]).
 pub(super) const CREEP_TOP_PACE: f32 = 100.0;
 
-/// The pace across a creep's way a bot comes onto its top at, off a turn
-/// ([`creep_takes_a_turn`]): seed 183's 148 on mp_depot's roof.
+/// The pace across a creep's way a bot comes onto its top at, off a turn ([`creep_takes_a_turn`]).
 const TURN_PACE: f32 = 150.0;
 
 /// How far across from a ladder box a fall is retried backing down.
 pub(super) const LADDER_NEAR: f32 = 96.0;
 
-/// How far across from a ladder's head node a body stands by it
-/// ([`NavGraph::by_ladder_ledge`]): mp_ship's x 3354 heads ran bots off
-/// from 28 units across.
+/// How far across from a ladder's head node a body stands by it ([`NavGraph::by_ladder_ledge`]):
+/// bots ran off a deck from 28 units across.
 pub(super) const HEAD_NEAR: f32 = 32.0;
 
 /// The ticks a walk's budget stretches by while the body is in the air:
 /// a fall of [`max_drop`] takes 16.
 const FALL_TICKS: usize = 18;
 
-/// Inside this of its target, horizontally, a body backing onto a ladder
-/// below a ledge creeps: an airborne grab reaches 17 units past the box
-/// (`check_ladder_move`, the box shrunk 6 and the trace 8), and at a run the
-/// body is past that within the tick it leaves the lip.
+/// Inside this of its target, flat, a body backing onto a ladder below a ledge creeps: an airborne
+/// grab reaches 17 units past the box (`check_ladder_move`), and at a run the body is past that in
+/// the tick it leaves the lip.
 const CREEP_RADIUS: f32 = 24.0;
 
 /// The creep's move key, about 16 units/s. The body leaves the lip at 15
@@ -282,12 +270,9 @@ pub fn back_move(flat: f32, on_ladder: bool) -> i8 {
     }
 }
 
-/// The heading (degrees) and the move key along it that set a body at `at`,
-/// moving at `v`, down on `to`, the floor of a drop it runs off
-/// ([`Follower::comes_down_on`]). On the ground it comes to the lip at the
-/// pace that carries it to `to` over the fall; in the air the key turns the
-/// spot it would come down on toward `to`. A run at 190 units/s flies 80 to
-/// 120 units off a drop 100 to 200 deep, past mp_ship's narrow floors.
+/// The heading (degrees) and key that bring a body down on `to`, the floor of a drop
+/// ([`Follower::comes_down_on`]): on the ground the pace that carries it there over the fall, in
+/// the air the key toward it. A full run flies past a narrow floor.
 pub fn drop_move(at: Vec3, v: Vec3, on_ground: bool, to: Vec3) -> (f32, i8) {
     use vcod_common::pmove::{GRAVITY, SPEED_RUN};
     let across = (to - at).truncate();
@@ -317,10 +302,8 @@ const DROP_KEY: f32 = 20.0;
 /// is held: a tick of air acceleration is 9.5.
 const DROP_SLACK: f32 = 5.0;
 
-/// The yaw a climb holds: square into the ladder's face, whatever the
-/// head's bearing. Aimed at a head off to one side, the body slides along
-/// the rungs to the ladder's edge and pins under what overhangs it there
-/// (mp_ship's ladder at x 3354).
+/// The yaw a climb holds: square into the ladder's face. Aimed at a head off to one side, the body
+/// slides along the rungs to the ladder's edge and pins under what overhangs it there.
 pub fn climb_yaw(ladder_normal: Vec3) -> Option<f32> {
     let n = ladder_normal.truncate();
     (n.length_squared() > 0.01).then(|| (-n.y).atan2(-n.x).to_degrees())
@@ -350,10 +333,9 @@ impl Creep {
     }
 }
 
-/// How a walk is driven: facing its way, or backing along it facing the
-/// other way, which is how a body gets onto a ladder below a ledge (the grab
-/// traces along the view, `ladder_move`), at a run or creeping at the lip
-/// ([`back_move`]).
+/// How a walk is driven: facing its way, or backing along it, which is how a body gets onto a
+/// ladder below a ledge (the grab traces along the view, `ladder_move`), at a run or creeping at
+/// the lip ([`back_move`]).
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Gait {
     Forward,
@@ -381,10 +363,9 @@ pub(super) enum Walked {
     Fell,
 }
 
-/// [`walk_as`] forward, backward when the forward run fell, and creeping
-/// when that fell too. The creep is last because it is slow: a back down
-/// off every ledge on a map is most of a build, and only a ladder below
-/// needs it, so neither is tried away from one ([`ladder_near`]).
+/// [`walk_as`] forward, backward when that fell, and creeping when that fell too. The creep comes
+/// last because it is slow; only a ladder below needs either, so neither is tried away from one
+/// ([`ladder_near`]).
 pub(super) fn walk(
     world: &CollisionWorld,
     ladders: &[(Vec3, Vec3)],
@@ -425,11 +406,9 @@ pub(super) fn walk_to(
     None
 }
 
-/// Whether a creep from `from` also arrives with the body coming onto it
-/// off a turn, at [`TURN_PACE`] across the way to `target` either side,
-/// where the graph's walk ran straight at the drop. mp_depot's thin ledges
-/// at (-2749, -1281, 326) and (-2755, -1150, 326), 182 under the roof, land
-/// only the straight run.
+/// Whether a creep from `from` also arrives when the body comes onto it off a turn, at
+/// [`TURN_PACE`] across the way to `target`, either side: a thin ledge can land only the straight
+/// run.
 pub(super) fn creep_takes_a_turn(
     world: &CollisionWorld,
     from: Vec3,
@@ -471,12 +450,9 @@ fn beside_a_fall_that_hurts_here(world: &CollisionWorld, q: Vec3) -> bool {
     })
 }
 
-/// Whether a point 32 to 96 units from a drop's landing `q` in any of the
-/// eight octants, in the open from [`MISS_EYE`] over `q`, has no floor
-/// within `bg_fallDamageMinHeight` ([`falls`]) under `q`: a run off the drop
-/// that misses it carries that far (mp_ship's run onto the ledge at
-/// (3521, 289, 760) flew 93 units before it was level with it). From
-/// lower, a slope over that ledge hides the way it flew.
+/// Whether a run that misses the landing `q` can fall far enough to hurt: a point 32 to 96 out in
+/// any octant, in the open from [`MISS_EYE`] over `q`, with no floor that near under it. From
+/// lower, a slope over the landing hides the way it flies.
 pub(super) fn a_miss_hurts(world: &CollisionWorld, q: Vec3) -> bool {
     let hurts = falls().min;
     (0..8).any(|i| {
@@ -531,11 +507,9 @@ pub(super) fn ladder_near(ladders: &[(Vec3, Vec3)], p: Vec3) -> bool {
     })
 }
 
-/// Runs a body from `from` toward `target`, re-aiming every tick, and
-/// reports where it came to rest when it got within [`ARRIVE`] on the
-/// ground (and of the height `floor`, when given) without falling past
-/// [`max_drop`], and whether it jumped on the way: once where a forward
-/// run stalls, or at the lip for a [`Gait::Leap`].
+/// Runs a body from `from` toward `target`, re-aiming every tick: where it came to rest within
+/// [`ARRIVE`] of it (and of the height `floor`) with no fall past [`max_drop`], and whether it
+/// jumped, once, where a forward run stalls or at a [`Gait::Leap`]'s lip.
 pub(super) fn walk_as(
     world: &CollisionWorld,
     from: Vec3,
@@ -546,14 +520,9 @@ pub(super) fn walk_as(
     walk_with(world, from, None, target, floor, gait)
 }
 
-/// [`walk_as`] with the body moving at `pace` to begin with, in place of
-/// the gait's own start.
-///
-/// A run from the gait's own start that slides on ground too steep to stand
-/// on arrives only if no spot it slid over drains into a crease: a body
-/// left there at rest comes to rest held off the ground. A bot comes onto
-/// an edge off a turn and slower than the run, and on such a slope the pace
-/// it carries, not its keys, says where it goes (mp_hurtgen's crease).
+/// [`walk_as`] with the body moving at `pace` to begin with. A run from the gait's own start that
+/// slides on too steep ground holds only if no spot it slid over drains into a crease ([`drains`]):
+/// there a bot's own pace, not its keys, says where it goes.
 pub(super) fn walk_with(
     world: &CollisionWorld,
     from: Vec3,
@@ -589,11 +558,9 @@ fn walk_with_here(
     walked
 }
 
-/// Where a body off the ground left to itself comes to rest is off the
-/// ground too: it never lands in [`SETTLE_TICKS`] and then stays within a
-/// unit of one spot for [`HELD_TICKS`]. A crease, not a bounce on a slope
-/// or a fall. A player left on mp_hurtgen's slope slides into its crease
-/// and stays.
+/// Whether a body left to itself comes to rest off the ground: it never lands in [`SETTLE_TICKS`],
+/// then stays within a unit of one spot for [`HELD_TICKS`]. A crease, not a bounce on a slope or a
+/// fall.
 fn held_off_ground(world: &CollisionWorld, mut ps: PlayerState, mut sim: Sim) -> bool {
     let mut idle = || {
         sim.tick(world, &mut ps, &NULL_USERCMD);
@@ -609,12 +576,9 @@ fn held_off_ground(world: &CollisionWorld, mut ps: PlayerState, mut sim: Sim) ->
     })
 }
 
-/// Whether a body left at rest at `p` comes to rest held off the ground
-/// ([`held_off_ground`]) under a bot's 50 ms cmds or any of a client's
-/// three 16/17 ms splits. On mp_hurtgen's slope the answer turns on the
-/// cmd split and the last bits of the move: retail holds a body left at
-/// (385.42, 2813.30, -29.90) and one a tenth of a unit off it, where one
-/// split of ours lets each go.
+/// Whether a body left at rest at `p` is held off the ground ([`held_off_ground`]) under a bot's 50
+/// ms cmds or any of a client's 16/17 ms splits: in a crease the answer turns on the cmd split and
+/// the last bits of the move.
 pub(super) fn drains(world: &CollisionWorld, p: Vec3) -> bool {
     std::iter::once(None)
         .chain(CLIENT_SPLITS.iter().map(Some))
@@ -634,10 +598,9 @@ const SETTLE_TICKS: usize = 40;
 
 const HELD_TICKS: usize = 10;
 
-/// What a walk passed over: the spots where the body was off the ground
-/// against a plane too steep to stand on, the deepest it went under its
-/// start off the ground and off the rungs, and where it first stood or held
-/// on again after more than a jump down.
+/// What a walk passed over: the spots where the body was off the ground against a plane too steep
+/// to stand on, its deepest under its start off the ground and the rungs, and where it first stood
+/// or held on after more than a jump down.
 #[derive(Default)]
 pub(super) struct Trail {
     pub(super) slid: Vec<Vec3>,
@@ -666,9 +629,8 @@ pub(super) fn walk_sliding(
     // spin-up from a standstill was a third of every walk.
     let mut ps = body(from, 0.0);
     let dir = (target - from.truncate()) / dist;
-    // A leap starts standing: a bot comes to rest at its foot first. A
-    // pace keeps its z: up or down a slope part of the run is in it
-    // (`Footing::pace`).
+    // A leap starts standing: a bot comes to rest at its foot first. A pace keeps its z, which a
+    // run up or down a slope holds part of (`Footing::pace`).
     if let Some(v) = pace {
         ps.velocity = v;
     } else if !matches!(gait, Gait::Leap | Gait::Drop) {
@@ -685,15 +647,12 @@ pub(super) fn walk_sliding(
     }
     let mut creep = Creep::default();
     let mut climbed = false;
-    // The highest the body held on the rungs: a walk to a floor no higher
-    // than its start that goes up a ladder and over the top arrives by a
-    // way a bot heading for the target never takes (mp_depot's ladder at
-    // (-417, 1112)).
+    // The highest the body held on the rungs: up a ladder and over its top to a floor no higher
+    // than the start is a way a bot heading for the target never takes.
     let mut rung_top = f32::MIN;
     let mut fell = false;
-    // The highest the body rose since it last stood or held on: a fall is
-    // measured from there, as `PM_CrashLand` measures it. A paced walk
-    // measures from where the body last stood, in the air only.
+    // A fall is measured from the highest the body rose since it last stood or held on, as
+    // `PM_CrashLand` does; a paced walk's from where it last stood, in the air only.
     let mut fall_top = from.z;
     let mut support_z = from.z;
     let (max_drop, paced_drop) = (max_drop(), paced_drop());
@@ -802,17 +761,12 @@ pub(super) fn walk_sliding(
             }
             return Walked::Arrived(ps.origin, jumped);
         }
-        // Right under a floor more than a step up: re-aimed at a point
-        // overhead, the run only jitters and never stalls. Or pinned under
-        // a face too steep to stand on, where the step lifts the body onto
-        // it and it slides back down, so it is on the ground one tick in a
-        // few: it jumps on the next one (mp_berlin's roof gutter).
+        // Right under the floor, or pinned under a face too steep to stand on, where the body is on
+        // the ground one tick in a few: the jump comes on the next of those.
         let armed = matches!(gait, Gait::Forward | Gait::CrouchJump) && !jumped;
         let roomless = ROOMLESS.get();
-        // Only a bot's jump waits out a ramp's climb ([`jump_under`]); the
-        // flood's walks keep the jump under the top. Taken out of them too,
-        // it turned 26 of mp_ship's jump edges plain and dropped a node,
-        // and bots stalled and fell at its stairwell and crow's nest.
+        // Only a bot's jump waits out a ramp's climb ([`jump_under`]); the flood's walks keep the
+        // jump under the top.
         let rose = if roomless {
             ps.origin.z - before.z
         } else {
@@ -830,9 +784,8 @@ pub(super) fn walk_sliding(
             budget = budget.max(tick + JUMP_TICKS + rest);
             continue;
         }
-        // A climb is slower than a run and straight up, so the budget
-        // stretches while it goes on, with the run still left past the top,
-        // and progress is the height gained.
+        // A climb is slower than a run and straight up: the budget stretches while it goes on, and
+        // progress is the height gained.
         let moved = if ps.on_ladder {
             let rest = run_ticks(target.distance(ps.origin.truncate()));
             budget = budget.max(tick + rest).min(LADDER_TICKS + rest);
@@ -840,11 +793,8 @@ pub(super) fn walk_sliding(
         } else {
             (ps.origin - before).length()
         };
-        // Pinned against a wall: two ticks without moving two units (half
-        // one, creeping). A run that only slides along a wall, or overshoots
-        // off a ledge and turns back, keeps its budget, and so does one
-        // hanging in the air at the top of a ladder before it tips over, or
-        // stepping slowly off a drop's lip.
+        // Pinned: two ticks under two units (half one, creeping). Not while it hangs in the air at
+        // a ladder's top or steps slowly off a drop's lip.
         climbed |= ps.on_ladder;
         let least = if forward.abs() < 127 { 0.5 } else { PINNED };
         let hanging = (climbed || jumped || gait == Gait::Drop) && !ps.on_ground && !ps.on_ladder;
@@ -879,20 +829,16 @@ pub(super) fn walk_sliding(
 /// face, which a jump may clear.
 pub const PINNED: f32 = 2.0;
 
-/// A body this close under a jump edge's top, flat, jumps whatever its pace:
-/// past it, a run carries it off the ledge's foot (mp_depot's stair to the
-/// documents' step).
+/// A body this close under a jump edge's top, flat, jumps whatever its pace: past it, a run carries
+/// it off the ledge's foot.
 const JUMP_UNDER: f32 = 16.0;
 
 /// The ticks a jump stays in the air: 2 * 249.8 / 800 s.
 const JUMP_TICKS: usize = 13;
 
-/// Whether a body standing `flat` from a jump edge's top and `rise` under
-/// it, having `climbed` the last tick, jumps whatever its pace
-/// ([`JUMP_UNDER`]). Not while it still climbs a ramp under the top: off
-/// mp_uo_dawnville's ramp at (-195, -16833, 138) that jump flies past the
-/// floor at 176 and falls back, where the run on stalls at its foot and
-/// jumps onto it.
+/// Whether a body standing `flat` from a jump edge's top and `rise` under it, having `climbed` the
+/// last tick, jumps whatever its pace ([`JUMP_UNDER`]). Not while it still climbs a ramp under the
+/// top: that jump flies past the top and falls back.
 pub fn jump_under(flat: f32, rise: f32, climbed: f32) -> bool {
     flat < JUMP_UNDER && rise > vcod_common::pmove::STEPSIZE && climbed < CLIMBING
 }
@@ -912,14 +858,9 @@ pub fn on_jump_top(flat: f32, rise: f32) -> bool {
     flat < REACH && rise.abs() < JUMP_PASS
 }
 
-/// The forward walk's jump ([`walk_sliding`]), one tick at a time: on the
-/// ground right under a floor above ([`jump_under`]), on the ground out
-/// of a bob, or after two ticks pinned (moved under [`PINNED`] units, half
-/// one creeping), each only where [`jump_clear`] passes. A bot on a jump
-/// edge runs the same rule without the room test (`Bot::think`), and
-/// every jump edge but `NavGraph::link_pockets`' is walked again that way
-/// ([`NavGraph::reprove_jumps`], [`as_a_bot`]), so it jumps where the walk
-/// that proved the edge did.
+/// The forward walk's jump a tick at a time: right under a floor ([`jump_under`]), out of a bob, or
+/// after two ticks pinned, each only where [`jump_clear`] passes. A bot on a jump edge runs it
+/// without the room test (`Bot::think`), as [`NavGraph::reprove_jumps`] does.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PinJump {
     stalled: u32,
@@ -955,10 +896,9 @@ impl PinJump {
         jump
     }
 
-    /// The tick's progress: `stalled` when it moved under the pinned
-    /// pace, not hanging in the air off a jump or a climb. A stall that
-    /// cannot jump turns into a bob once where `bob` allows it and the
-    /// body slides on a steep face.
+    /// The tick's progress: `stalled` when it moved under the pinned pace, not hanging in the air
+    /// off a jump or a climb. A stall that cannot jump turns into a bob once where `bob` allows it
+    /// and the body slides on a steep face.
     pub fn after(
         &mut self,
         armed: bool,
@@ -1003,10 +943,9 @@ pub fn ready_to_leap(ps: &PlayerState) -> bool {
         && jump_ready(ps)
 }
 
-/// Whether the body's next jump rises the full 39 units the graph's walks
-/// jumped: off `PM_CheckJump`'s 500 ms cooldown and, under 1.5's and UO's
-/// rules, clear of the jump penalty, which cuts a jump inside 1.8 s of the
-/// last landing to as little as 15.6 (cod15-movement.md 2).
+/// Whether the body's next jump rises the full 39 units the graph's walks jumped: off
+/// `PM_CheckJump`'s 500 ms cooldown and, on 1.5 and UO, clear of the penalty that cuts a jump
+/// inside 1.8 s of the last landing to as little as 15.6 (cod15-movement.md 2).
 pub fn jump_ready(ps: &PlayerState) -> bool {
     ps.since_jump_ms >= vcod_common::pmove::JUMP_COOLDOWN_MS && !ps.jump_penalty
 }
@@ -1035,18 +974,9 @@ pub(super) fn paced_key_for(
     paced_key(k, scale)
 }
 
-/// The cmd times of one 50 ms tick for a body that starts it at `start`:
-/// one, or on the rungs off the ground three to six, the count cycling
-/// with the tick, as a client's frames come. Off the top of a ladder the
-/// step-up has to clear the lip before `PM_CheckLadderMove`'s box lets go
-/// 8 units under the ladder's top, and the step's slide carries the wall
-/// glue's 500 units/s: whether it clears depends on the frame's length and
-/// phase. In 50 ms frames, or any one length, a body can bob under a lip
-/// for good where retail's client, whose frames vary, gets over on the
-/// next try. Shared by the
-/// bots (`Server::step_bots`) and the graph's walks, so a bot climbs the
-/// way the graph proved it. A bot held in the air sends the climber's
-/// cmds too (`Bot::held`); the walks never do.
+/// The cmd times of one 50 ms tick from `start`: one, or three to six on the rungs, varying as a
+/// client's frames do. At any one length a body can bob under a ladder's lip for good. The bots and
+/// the graph's walks share it; a bot held in the air sends the climber's cmds too (`Bot::held`).
 pub fn tick_times(start: i32, climbing: bool) -> impl Iterator<Item = i32> {
     let n = if climbing {
         LADDER_SUBSTEPS[(start / FRAME_MS).rem_euclid(LADDER_SUBSTEPS.len() as i32) as usize]
@@ -1117,10 +1047,8 @@ impl Sim {
                 }
             }
         }
-        // The walk's angles are absolute: net of `delta_angles` as the tick
-        // starts, as a bot's aim is (`bots::cmd_angles`), so a ladder yaw
-        // cap's push holds the view on the cap instead of turning the rest
-        // of the walk.
+        // The walk's angles are absolute: net of `delta_angles` as the tick starts, as a bot's aim
+        // is (`bots::cmd_angles`), so a ladder yaw cap's push holds the view on the cap.
         let d = self.delta;
         let angles = [0, 1, 2].map(|i| cmd.angles[i] - d[i]);
         let own = own_step();
@@ -1157,11 +1085,8 @@ pub(super) mod tests {
     use super::*;
     use crate::nav::build::tests::map_world;
 
-    /// The run off mp_ship's mast platform at (3564, -127, 896) onto the
-    /// narrow ledge at 760 lands at the graph's 190 units/s and flies over
-    /// it at a light weapon's 228, to the ledge at 480 that killed 15
-    /// bots in 384 seeds: why a following bot runs at the graph's pace
-    /// (`paced_key`).
+    /// The ledge takes the graph's 190 units/s; a light weapon's 228 flies over it to a fall that
+    /// kills: why a following bot runs at the graph's pace (`paced_key`).
     #[test]
     fn the_run_off_the_mast_platform_lands_only_at_the_graphs_pace() {
         let Some(world) = map_world("mp_ship") else {
@@ -1187,9 +1112,7 @@ pub(super) mod tests {
         assert_eq!(paced_key(127, 1.2), 106);
     }
 
-    /// mp_ship's deck at (3515, -323, 631) has an edge to the narrow ledge
-    /// at 580 that no gait lands node to node: bots ran it and fell past
-    /// the ledge to the hold. It is risky.
+    /// A walk that ran from beside the deck's node proved the edge to the narrow ledge.
     #[test]
     fn a_drop_no_gait_lands_node_to_node_is_risky() {
         let Some(world) = map_world("mp_ship") else {
@@ -1209,12 +1132,8 @@ pub(super) mod tests {
         assert!(g.has(deck, ledge, |k| k.risky));
     }
 
-    /// mp_hurtgen's slope west of the crease at (437, 2824, -97): a body
-    /// left at rest there, or on the slope above it where retail's
-    /// `probe_wedge` slid into it, comes to rest in the air; on the patch
-    /// of the node (428.2, 2783.2, -60.3) it stands. The run from the node
-    /// (385.2, 2831.8, -22.2) down to (385.6, 2785.7, -52.6) arrives, but
-    /// over spots that drain into the crease, so it proves no edge.
+    /// Retail's `probe_wedge` slid a body into this crease of mp_hurtgen. The run down past it
+    /// arrives, but over spots that drain into it, so it proves no edge.
     #[test]
     fn a_slide_over_ground_that_drains_into_a_crease_does_not_hold() {
         let Some(world) = map_world("mp_hurtgen") else {
@@ -1254,11 +1173,8 @@ pub(super) mod tests {
         assert!(!matches!(walked, Walked::Arrived(..)));
     }
 
-    /// mp_depot's ladder at (-417, 1112) up to the roof at 133: a walk
-    /// from its foot to the floor at (-484, 1051), 7 units below a bracket
-    /// and a wall, climbed the rungs, crossed the roof and dropped back to
-    /// the floor beside the target. A bot heading there pins in the corner
-    /// at (-433, 1129, -26) instead.
+    /// A walk from the ladder's foot to the floor below the bracket climbs the rungs, crosses the
+    /// roof and drops back beside it; a bot heading there pins in the corner.
     #[test]
     fn a_level_walk_over_a_ladders_top_proves_no_edge() {
         let Some(world) = map_world("mp_depot") else {
@@ -1283,10 +1199,8 @@ pub(super) mod tests {
         assert!(matches!(roof, Walked::Arrived(p, _) if p.z > 100.0));
     }
 
-    /// mp_depot by (-64, 352): a body run off a ledge at z 12 comes to rest
-    /// on a step's corner at z 3, right under a floor at z 27 and under a
-    /// ceiling 37 over the feet. A flood walk resting there is not merged
-    /// into the floor's node: the walk to the node itself jumps.
+    /// A body run off the ledge rests on a step's corner right under the floor, with a ceiling 37
+    /// over its feet; the walk to the node itself jumps.
     #[test]
     fn a_walk_jumps_onto_a_floor_right_overhead_under_a_ceiling() {
         let Some(world) = map_world("mp_depot") else {
@@ -1314,9 +1228,8 @@ pub(super) mod tests {
         assert_eq!(c.hold(-CREEP, 40.0), 40.0, "a new creep, a new heading");
     }
 
-    /// The walk's jump: two pinned ticks where a jump has room, a bob
-    /// first where it has none and the body slides, then the next tick on
-    /// the ground; right under the top at once.
+    /// A bob comes first where a jump has no room and the body slides; right under the top the jump
+    /// comes at once.
     #[test]
     fn the_walks_jump_needs_two_pinned_ticks_and_room() {
         let (yes, no) = (|| true, || false);
@@ -1350,9 +1263,8 @@ pub(super) mod tests {
         assert!(!p.before(false, true, true, yes), "disarmed");
     }
 
-    /// A top at 600 over a ledge at 400, 64 across, with a floor at 440
-    /// beyond it and nothing past that, as mp_ship's decks at 664 stand over
-    /// the ledges at 480: the nodes on the top and on the ledge.
+    /// A top at 600 over a ledge at 400, 64 across, with a floor at 440 beyond it and nothing past
+    /// that: the nodes on the top and on the ledge.
     pub(in crate::nav) fn top_over_a_ledge() -> (CollisionWorld, Vec3, Vec3) {
         let world = vcod_common::collision::test_world(&[
             (Vec3::new(-400.0, -200.0, 0.0), Vec3::new(0.0, 200.0, 600.0)),
@@ -1366,10 +1278,8 @@ pub(super) mod tests {
         (world, top, ledge)
     }
 
-    /// A run off [`top_over_a_ledge`] comes down on the floor beyond the
-    /// ledge and runs back to it. Keyed to its landing ([`drop_move`]) a
-    /// body comes down on the ledge, from a standstill and come onto the
-    /// drop at a run, straight at it or off a turn.
+    /// Not keyed to its landing, the body comes down on the floor beyond the ledge and runs back to
+    /// it.
     #[test]
     fn a_drop_keyed_to_its_landing_comes_down_on_its_floor() {
         let (w, top, ledge) = top_over_a_ledge();
@@ -1423,9 +1333,8 @@ pub(super) mod tests {
         assert_eq!(jump_key(false, true, false), 0);
     }
 
-    /// mp_depot's documents lie on a crate top at z 148 across a gap from a
-    /// step at 116: a run off the step falls, a standing-start leap from it
-    /// lands on the crate.
+    /// The documents lie on a crate top across a gap from a step: a run off the step falls, a
+    /// standing-start leap lands.
     #[test]
     fn depots_crate_takes_a_leap() {
         let Some(world) = map_world("mp_depot") else {
@@ -1445,11 +1354,8 @@ pub(super) mod tests {
         ));
     }
 
-    /// mp_ship's slot between the stair's top and the shelf: the graph's
-    /// walk from the shelf node, a running start straight at the floor
-    /// 192 under it, lands. A bot that comes along the shelf at a run and
-    /// turns onto the drop falls past the stair: the node is held while the
-    /// walk at the body's pace fails, and passed from at rest on it.
+    /// The graph's walk, a running start straight at the floor 192 under, lands; a bot that turns
+    /// onto the drop off the shelf at a run falls past the stair.
     #[test]
     fn a_drop_is_proved_again_at_the_pace_the_bot_comes_onto_it() {
         let Some(world) = map_world("mp_ship") else {
@@ -1487,11 +1393,8 @@ pub(super) mod tests {
         );
     }
 
-    /// mp_depot's thin ledge (-2749, -1281, 326), 182 under the roof's node
-    /// (-2750, -1244, 508) by the ladder at x -2750: only a creep from the
-    /// node lands on it. Seed 183's bot came onto it off a turn, running
-    /// west at 148 units/s, and fell past the ledge to the yard. The node is
-    /// held until the body is under [`CREEP_TOP_PACE`].
+    /// Only a creep from the node lands on the thin ledge 182 under the roof; a bot that comes onto
+    /// it at a run off a turn falls past.
     #[test]
     fn a_creeps_top_is_passed_only_slow() {
         let Some(world) = map_world("mp_depot") else {
@@ -1549,14 +1452,8 @@ pub(super) mod tests {
         );
     }
 
-    /// A walk's body holds weapon 0 built from the bot's `moveSpeedScale`
-    /// alone ([`Sim::scaled`]). Off the sight button, the attack and the
-    /// sprint the move reads no other field of the held weapon's def (the
-    /// weapon's scale in `walk_move`; the rest goes through the sight
-    /// flag, a grenade's cook or an LMG's deploy). Every stock weapon held
-    /// at its own index runs over mp_depot's roof peak and jumps on the
-    /// far slope tick for tick as the scaled body does, under 1.1's
-    /// rules and UO's.
+    /// Off the sight button, the attack and the sprint the move reads nothing of the held weapon's
+    /// def but its scale, so a walk holds weapon 0 built from that alone ([`Sim::scaled`]).
     #[test]
     fn a_walk_at_a_weapons_scale_moves_as_the_weapon_held() {
         let installs = [
@@ -1626,10 +1523,8 @@ pub(super) mod tests {
         }
     }
 
-    /// mp_ship: a run down the steep stair to the hull's deck at z 104 is in
-    /// the air past its run time (the walk lets it land), and the spawns
-    /// in a lifeboat at z 394 get out over its 40-unit gunwale only with a
-    /// jump.
+    /// The run down the steep stair is in the air past its run time; the lifeboat's spawns get over
+    /// its 40-unit gunwale only with a jump.
     #[test]
     fn ships_hull_and_lifeboat_walks() {
         let Some(world) = map_world("mp_ship") else {
@@ -1651,12 +1546,8 @@ pub(super) mod tests {
         );
     }
 
-    /// mp_depot's pit, seed 1145: the flood proved the jump from
-    /// (-1569, 2087, 212) to the step at (-1533.2, 2112, 239.1) running at
-    /// the column's centre (-1536, 2112). Aimed at the node, where a bot
-    /// steers, the walk bobs under the step and never lands, nor aimed 8
-    /// units either side: the re-proof drops the edge, and the bot goes
-    /// round.
+    /// The flood proved the jump running at the column's centre; aimed at the node, or 8 units
+    /// either side of it, the walk bobs under the step.
     #[test]
     fn a_jump_edge_that_lands_only_off_where_a_bot_steers_is_dropped() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1685,12 +1576,8 @@ pub(super) mod tests {
         assert!(g.edges[0].is_empty());
     }
 
-    /// United Offensive's mp_uo_dawnville: the jump edge from (-241,
-    /// -16802, 103) up the ramp to the floor at (-190, -16848, 176), the
-    /// way to spawns 220 and 248. Right under the floor while still
-    /// climbing the ramp, a jump flies past it and falls back; the walk
-    /// runs on to the ramp's head, stalls and jumps on, and the re-proof
-    /// keeps the edge.
+    /// Right under the floor while still climbing the ramp a jump flies past it and falls back; the
+    /// run on stalls at the ramp's head and jumps on.
     #[test]
     fn a_jump_from_a_ramp_waits_for_its_head() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1714,12 +1601,8 @@ pub(super) mod tests {
         });
     }
 
-    /// mp_ship's stair from (5792, -423, 124) up to (5792, -382, 204): the
-    /// flood's walk jumps under the top while still climbing and proves a
-    /// jump edge, as it did before the bot's jump waited out a ramp's
-    /// climb. Taken into the flood's walks, that wait turned 26 of
-    /// mp_ship's jump edges plain, and bots stalled and fell at its
-    /// stairwell and crow's nest.
+    /// With a bot's wait for the ramp's head in the flood's walks too, 26 of the map's jump edges
+    /// turn plain and its bots stall.
     #[test]
     fn the_floods_walk_jumps_under_a_top_while_climbing() {
         let Some(world) = map_world("mp_ship") else {
@@ -1732,12 +1615,8 @@ pub(super) mod tests {
         assert!(matches!(walked, Walked::Arrived(_, true)), "a jump edge");
     }
 
-    /// mp_dawnville's spawns 88 and 154 at (145, -15311, 7) are reached
-    /// only by the jump from (-96, -15409, -13) to (-89, -15360, 19), which
-    /// `link_back` proved 8 units aside. Aimed at the node the run pins on
-    /// the wall at y -15375, where `jump_clear` finds no room; a bot jumps
-    /// there anyway and lands, and so does the re-proof, which jumps as a
-    /// bot does: the edge stays, aimed at its node.
+    /// `link_back` proved the jump 8 units aside. Aimed at the node the run pins where `jump_clear`
+    /// finds no room; a bot jumps there anyway and lands, and so does the re-proof.
     #[test]
     fn a_jump_edge_is_proved_again_by_the_bots_jump() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1762,10 +1641,8 @@ pub(super) mod tests {
         assert_eq!(g.aim(0, 1), top.truncate());
     }
 
-    /// mp_ship's hold ladder: its head stands on a lip over the shaft. A
-    /// leap from the head to the ledge at 641 arrives, but a climb tips the
-    /// body onto the lip 4 units south of it, and from there the leap
-    /// falls. A ladder's head is no leap's foot.
+    /// A leap from the head arrives, but a climb tips the body onto the lip 4 units south of it,
+    /// and from there the leap falls.
     #[test]
     fn a_ladder_head_is_no_leaps_foot() {
         let Some(world) = map_world("mp_ship") else {
@@ -1788,12 +1665,8 @@ pub(super) mod tests {
         assert!(g.has(1, 2, |k| k.leap), "{:?}", g.edges);
     }
 
-    /// UO mp_berlin's ledge at 671 west of a tank's parking spot: a low
-    /// wall stands between it and the floor at 651 to the west. A leap
-    /// from the floor gets on; a walk off it meets the wall, and the leap
-    /// back lands. Both leaps are linked, but no leap back where two walked
-    /// edges (by a node far off and above) already take the ledge to the
-    /// floor.
+    /// A low wall stands between the ledge and the floor. No leap back is linked where two walked
+    /// edges already lead down.
     #[test]
     fn a_leap_onto_berlins_ledge_is_linked_back_down() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1831,9 +1704,7 @@ pub(super) mod tests {
         });
     }
 
-    /// mp_cassino's allied upper floor at z 208 leaves by a window sill at
-    /// 240 over the street at 0: the walk jumps onto the sill and falls 240,
-    /// under `bg_fallDamageMinHeight`'s 256.
+    /// The walk jumps onto the sill and falls 240, under `bg_fallDamageMinHeight`'s 256.
     #[test]
     fn a_walk_off_cassinos_allied_sill_falls_240_and_lands() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1858,12 +1729,7 @@ pub(super) mod tests {
         });
     }
 
-    /// Node 4 of [`tiny`] is a drop's foot with no way on: cut off from the
-    /// component the other four make.
-    /// mp_cassino's axis room: from the wall under its south-west window a
-    /// forward walk does not get onto the sill, a crouched jump does, as a
-    /// retail UO client's does at a bot's 50 ms cmds
-    /// (`moves_ab.rs` `CROUCHJUMP_UO`).
+    /// As a retail UO client does at a bot's 50 ms cmds (`moves_ab.rs`, `CROUCHJUMP_UO`).
     #[test]
     fn a_crouched_jump_gets_onto_cassinos_axis_sill_where_a_run_does_not() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1908,9 +1774,8 @@ pub(super) mod tests {
         });
     }
 
-    /// mp_ship's hull beam: a body stands on its side's edge 16 under the
-    /// top. A walk from there aimed 8 units beside a top node comes to rest
-    /// on that edge again, which is not the node's floor.
+    /// A body stands on the beam's side edge 16 under the top; a walk aimed 8 units beside a top
+    /// node rests there again, which is not the node's floor.
     #[test]
     fn a_walk_back_onto_ships_hull_beam_arrives_only_on_top() {
         let Some(world) = map_world("mp_ship") else {
@@ -1927,14 +1792,8 @@ pub(super) mod tests {
         assert!(matches!(free, Walked::Arrived(p, false) if (p.z - edge.z).abs() < 0.5));
     }
 
-    /// mp_ship's shelf corners at (5375.1, 321.1, 352.1) and (5375.1,
-    /// -193.1, 352.1), a body respawned at rest there and run 2 s at a
-    /// yaw. Retail 1.1d (`client-probes/probe_shipcrease`, 2026-10-18): the north
-    /// one runs free at 200 and 225 to (5343.12, 227.13) and at 140 to
-    /// (5343.12, 332.87); the south one stays at x 5375.1 at 140 and runs
-    /// at 200 and 225 to (5343.12, -204.87). So the run at the north
-    /// node needs no unpin, and the south side's way out is the west axis,
-    /// 50 degrees off the way to its node.
+    /// Retail 1.1d (`client-probes/probe_shipcrease`): the north corner's body runs free toward its
+    /// node, the south one's way out is the west axis.
     #[test]
     fn a_body_pinned_in_a_crease_runs_aside() {
         let Some(world) = map_world("mp_ship") else {
@@ -2035,10 +1894,8 @@ pub(super) mod tests {
         );
     }
 
-    /// mp_rocket's crease at (9499.24, 1955.04, 280.29), where a carrier
-    /// held 387 ticks: a body at rest there stays in the air, as on retail. Held, no forward key frees it in 50 ms
-    /// cmds; a climber's split cmds (`tick_times`), which a held bot sends,
-    /// free it at a third of the headings.
+    /// A body at rest in the crease stays in the air, as on retail. No forward key frees it in 50
+    /// ms cmds; a climber's split cmds (`tick_times`) do at a third of the headings.
     #[test]
     fn a_body_held_in_mp_rockets_crease_runs_free_on_split_cmds() {
         let Some(world) = map_world("mp_rocket") else {
