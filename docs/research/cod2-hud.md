@@ -816,10 +816,10 @@ spring's angles handed in.
 - The clock's step is `(int)(speed * dt * 1000)`. `CoD2MP_s.exe` works it
   out on the x87 stack (0x4f606c, the view's 0x4f69d4; the sines 0x4f608f
   and 0x4f69f6). VERIFIED. `gfx_d3d_mp_x86_s.dll` passes 0x20000 and
-  0x30000, `_controlfp`'s 24-bit precision, to 0x100f6664 once it has a
-  device (0x1001386e). VERIFIED (the operands), INFERRED (the callee). So
-  a 33 ms frame steps the client's clock by 33 and the server's, at full
-  precision, by 32; vcod draws with the server's.
+  0x30000 to 0x100f6664 once it has a device (0x1001386e). VERIFIED (the
+  operands). They are `_controlfp`'s 24-bit precision, so a 33 ms frame
+  steps the client's clock by 33 and the server's, at full precision, by
+  32; vcod draws with the server's. INFERRED (the callee).
 
 - The turn sway, `BG_CalculateWeaponPosition_Sway` (0x7b5fe), on a frame
   with ms. VERIFIED.

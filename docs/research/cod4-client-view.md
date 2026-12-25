@@ -207,7 +207,7 @@ and `walker_draws_its_view_weapon`; the zones' census is
   (0x454c20), the sight latch (0x455580), the offset (0x455340), the
   angles (0x41b760, called at 0x457237 on `cg.predictedPlayerState`
   0x794474). A view weapon of 0 returns before any of it (0x4570af).
-  VERIFIED (the instructions), INFERRED (the name).
+  VERIFIED (the instructions). The function's name is INFERRED.
 - The offset off the eye is the lean's (`(1 - frac) * f * 1.6` along the
   right of the roll `-2 f`, for the lean fraction `f`, gone at full
   sight: 0x455374..0x4554d5, 1.6 at 0x70b798), the stance's move offset,
