@@ -35,10 +35,8 @@ pub(crate) struct GunFacts {
     pub raise_ms: i32,
 }
 
-/// What the brain needs to know about its own body this tick. The server
-/// fills it from the sim, the weapon table and the script's team table.
-/// Compared whole by the pass's plans on worker threads (`driver::par`).
-/// `Default` is the empty view each game's builder fills over.
+/// What the brain needs to know about its own body this tick. Compared whole by the pass's plans on
+/// worker threads (`driver::par`). `Default` is the empty view each game's builder fills over.
 #[derive(Clone, Default, PartialEq)]
 pub struct BotView {
     pub origin: [f32; 3],
@@ -58,11 +56,9 @@ pub struct BotView {
     pub delta_deg: Option<[f32; 3]>,
     /// `ps.viewangles`, degrees, wire convention (pitch positive down).
     pub view: [f32; 3],
-    /// Where the last cmd's shot went off the view it was aimed from,
-    /// (pitch, yaw) degrees (`ClientSim::gun_offset`). Down a sight the
-    /// round leaves along the swayed gun, up to 0.45 degrees off on a scope
-    /// at rest, and from the view the cmd before left (combat doc 15.1):
-    /// the reticle shows both, and the bot aims by it.
+    /// Where the last cmd's shot went off the view it was aimed from, (pitch, yaw) degrees
+    /// (`ClientSim::gun_offset`): the round leaves along the swayed gun, from the view the cmd
+    /// before left (combat doc 15.1). The bot aims by it, as by the reticle.
     pub gun_offset: [f32; 2],
     /// `ps.weapon`, a 1-based index into configstring 7.
     pub weapon: u8,
@@ -88,10 +84,8 @@ pub struct BotView {
     /// `bg_lmg_yawcap` of.
     pub deployed: bool,
     pub deploy_yaw: f32,
-    /// The pitch a deployed LMG's view is clamped round, wire degrees
-    /// (positive down): `proneTorsoPitch` once deployed or prone, which the
-    /// clamp measures from (coduo-movement.md 7), else level, the deploy's
-    /// prone torso not yet laid on the ground.
+    /// The pitch a deployed LMG's view is clamped round, wire degrees (positive down):
+    /// `proneTorsoPitch` once deployed or prone (coduo-movement.md 7), else level.
     pub lmg_pitch_from: f32,
     /// `ps.fWeaponPosFrac`: 1 once the sights are fully up.
     pub ads_frac: f32,
@@ -111,10 +105,9 @@ pub struct BotView {
     pub enemy: Option<EnemyView>,
     /// The last hit another client dealt this body, within [`HURT_MS`].
     pub hurt: Option<Hurt>,
-    /// A live teammate stands across the line to [`Self::enemy`]
-    /// ([`friend_in_line`]), or for a tank's driver within its shell's
-    /// splash of the shell's path (`Server::friend_in_shell_splash`): the
-    /// trigger stays up.
+    /// A live teammate stands across the line to [`Self::enemy`] ([`friend_in_line`]), or for a
+    /// tank's driver within its shell's splash of the shell's path
+    /// (`Server::friend_in_shell_splash`): the trigger stays up.
     pub friend_in_line: bool,
     /// With [`Self::friend_in_line`], a spot a short way across the line
     /// on the graph from whose eye the round would pass the teammate
@@ -169,10 +162,9 @@ pub struct BotView {
     /// of a chase: CoD4's mounted gun a bot is making for
     /// (`bots::cod4::gun`). Never set on CoD1 or CoD2.
     pub post: Option<[f32; 3]>,
-    /// A spot a step away from a teammate held up behind this bot, who is
-    /// planning round it (`bots::driver`'s `give_way`): the bot makes
-    /// room, whatever post it holds, and a fight steps there off its cover
-    /// spot ([`Bot::engage`]).
+    /// A spot a step away from a teammate held up behind this bot (`bots::driver`'s `give_way`):
+    /// the bot makes room, whatever post it holds, and a fight steps there off its cover spot
+    /// ([`Bot::engage`]).
     pub give_way: Option<[f32; 3]>,
     /// The post round its objective the driver dealt the bot
     /// ([`posts::assign_by`]), with team play and [`Bot::tactics`] on: it
@@ -189,10 +181,9 @@ pub struct BotView {
     /// chest and chest alone ([`posts::Survey::exposure`]), sampled every
     /// few ticks near one: `bot_match`'s count only.
     pub exposure: Option<[f32; 2]>,
-    /// A lob at [`Self::enemy`] whose flight meets no wall or body short of
-    /// most of the range, as (pitch, yaw) wire degrees (`Server::lob_probe`):
-    /// a UO frag bounces off both at full speed, back at the thrower. Filled
-    /// on the ticks [`Bot::wants_lob`] names; no throw starts without one.
+    /// A lob at [`Self::enemy`] whose flight meets no wall or body short of most of the range, as
+    /// (pitch, yaw) wire degrees: a frag bounces off both, back at the thrower. Filled on the ticks
+    /// [`Bot::wants_lob`] names; no throw starts without one.
     pub lob: Option<[f32; 2]>,
     /// The next point on the server's path toward [`Bot::goal`]; `None`
     /// while there is no path, and the bot wanders.
@@ -201,32 +192,25 @@ pub struct BotView {
     /// brush that kills (`World::hazards`) [`HAZARD_LOOK`] units that way. A
     /// wander heading keeps out of them; the graph already does.
     pub hazard_ahead: [bool; 8],
-    /// Per octant as [`Self::hazard_ahead`], the depth of a drop deeper
-    /// than a jump within [`HAZARD_LOOK`] that way, before a wall
-    /// (`nav::drop_ahead`); all clear off the ground, and on a tick the
-    /// brain cannot read it ([`Bot::reads_drops`]). A wander heading keeps
-    /// off them too, and off one that hurts even when cornered.
+    /// Per octant as [`Self::hazard_ahead`], the depth of a drop deeper than a jump that way,
+    /// before a wall (`nav::drop_ahead`); all clear off the ground and on a tick the brain cannot
+    /// read it ([`Bot::reads_drops`]).
     pub drop_ahead: [Option<f32>; 8],
-    /// Per octant as [`Self::hazard_ahead`], a drop that hurts within
-    /// [`HAZARD_LOOK`] that way, felt only for a body on the ground with an
-    /// enemy in view by a ladder's head that a walk leaves down onto a
-    /// ledge (`NavGraph::by_ladder_ledge`): no key steps toward one, and a
-    /// body moving at one brakes (`fight::keep_off_brink`).
+    /// Per octant, a drop that hurts within [`HAZARD_LOOK`], felt only with an enemy in view by a
+    /// ladder's head that a walk leaves down onto a ledge (`NavGraph::by_ladder_ledge`): no key
+    /// steps toward one, and a body moving at one brakes (`fight::keep_off_brink`).
     pub brink: [bool; 8],
-    /// Per octant, a wall the standing body pins on at once that way
-    /// (`nav::wall_ahead`), which the drop probe reads as no drop; all
-    /// clear off the ground, and on a tick the brain cannot pick a
-    /// heading ([`Bot::reads_walls`]). A wander heading takes one last.
+    /// Per octant, a wall the standing body pins on at once (`nav::wall_ahead`), which the drop
+    /// probe reads as no drop; all clear off the ground and on a tick the brain cannot pick a
+    /// heading ([`Bot::reads_walls`]).
     pub wall_ahead: [bool; 8],
     /// Per octant, the same wall within [`WATCH_WALL`] of the standing
     /// body, felt only on a tick a guard's watch may draw
     /// ([`Bot::reads_watch_walls`]): a watch drawn into one is drawn again.
     pub watch_walls: [bool; 8],
-    /// A fall that hurts lies under the feet or 16 units either side of the
-    /// path, here or a short way along it (`nav::narrow_footing`): no look
-    /// turns the keys off the path, and a look under way ends with its view
-    /// taken back at once. Felt only on a tick a look may start or a view
-    /// is handed back ([`Bot::reads_footing`]).
+    /// A fall that hurts lies under the feet or 16 units beside the path (`nav::narrow_footing`):
+    /// no look turns the keys here, and one under way ends with its view taken back at once. Felt
+    /// only on the ticks [`Bot::reads_footing`] names.
     pub narrow: bool,
     /// The loudest gunfire or blast another player made last tick within
     /// earshot ([`loudest`]), chest high.
@@ -235,11 +219,9 @@ pub struct BotView {
     /// heard off its bearing by skill, level at the eye ([`heard_step`]);
     /// filled only for a bot with `Bot::steps` on.
     pub step: Option<[f32; 3]>,
-    /// Where the enemy comes from: the mean of its side's spawns for the
-    /// gametype, else on `dom` the nearest flag its side holds not; `None`
-    /// with neither. Map knowledge every player has. The driver sets it
-    /// once the roles are dealt ([`driver::deal_enemy_from`]). A walker's
-    /// side watch looks toward it in open ground (`eyes::Openings`).
+    /// Where the enemy comes from: the mean of its side's spawns for the gametype, else on `dom`
+    /// the nearest flag its side holds not; `None` with neither. Map knowledge every player has
+    /// ([`driver::deal_enemy_from`]).
     pub enemy_from: Option<[f32; 3]>,
     /// The clear distance, eye high, of the left and the right ray
     /// [`Self::side_deg`] off the path, out to `eyes::SIDE_RAY`; `Some`
@@ -250,21 +232,16 @@ pub struct BotView {
     pub side_deg: f32,
     /// The game sends a move key as its sign alone (`BotWorld::WHOLE_KEYS`).
     pub whole_keys: bool,
-    /// The eye of an enemy whose shot this tick passed within
-    /// `driver::NEAR_MISS` of the chest, the body between the eye and the
-    /// shot's end ([`Noise::line`]); filled only for a bot with
-    /// [`Bot::duck`] on, on foot and free to react.
+    /// The eye of an enemy whose shot this tick passed within `driver::NEAR_MISS` of the chest, the
+    /// body between the eye and the shot's end ([`Noise::line`]); only for a bot with [`Bot::duck`]
+    /// on, on foot and free to react.
     pub near_miss: Option<[f32; 3]>,
     /// `linkTo` holds the body (a plant or defuse in progress); it cannot
     /// move, so it is not stuck.
     pub linked: bool,
-    /// The graph's nearest node to the body has no edge out
-    /// (`nav::NavGraph::dead_end`): the only way off is a fall. Or, once the
-    /// graph stands over the script's brushes, it reaches no node of the
-    /// largest component and no spawn cut off the same way leads to it
-    /// (`nav::NavGraph::pit`): no way out the graph knows. Or the follower
-    /// found it hemmed in by parked vehicles (`nav::Follower::penned`), or
-    /// CoD1's found no walk or jump out to a node (`nav::Follower::boxed_in`).
+    /// The graph knows no way out from here: a dead end (`nav::NavGraph::dead_end`), a pit
+    /// (`nav::NavGraph::pit`), hemmed in by parked vehicles (`nav::Follower::penned`), or no walk
+    /// or jump out to a node (`nav::Follower::boxed_in`).
     pub stranded: bool,
     /// `ps.on_ladder`: the climb looks up, as the graph's walks did.
     pub on_ladder: bool,
@@ -273,11 +250,9 @@ pub struct BotView {
     pub mounted: bool,
     /// `ps.ladder_normal`: a climb faces into it (`nav::climb_yaw`).
     pub ladder_normal: [f32; 3],
-    /// The game's ladder takes no flat move into the face (CoD2's
-    /// `PM_LadderMove`): the rungs let go only past their top, so a head
-    /// across the face is climbed on to whatever its distance across. Its
-    /// climb presses into the face along the grab's normal instead, which
-    /// slides a body along a face slanted off that normal.
+    /// The game's ladder takes no flat move into the face (CoD2's `PM_LadderMove`): the rungs let
+    /// go only past their top, so a head across the face is climbed on to whatever its distance.
+    /// The climb presses into the face along the grab's normal.
     pub tops_out: bool,
     /// On a ladder, the middle of the rungs level with the body
     /// (`nav::NavGraph::ladder_middle`): a climb strafes toward it.
@@ -305,10 +280,9 @@ pub struct BotView {
     pub crouch_jump: bool,
     /// [`Self::waypoint`] is a leap's foot: come to rest on it.
     pub stop: bool,
-    /// The stop is a jump edge's foot held for the jump
-    /// (`nav::Follower::jump_wait`), for a jump down, or held with the body
-    /// a step over it (`nav::Follower::stops_on`): come to rest on the node
-    /// itself, where the edge's walks set off from.
+    /// The stop is on the node itself, where the edge's walks set off from: a jump edge's foot held
+    /// for the jump (`nav::Follower::jump_wait`), or a node the body stands a step over
+    /// (`nav::Follower::stops_on`).
     pub stop_on: bool,
     /// A teammate walks the same way just ahead ([`team::mate_ahead`]),
     /// on a level with a team objective: out of a fight the bot eases to a
@@ -325,10 +299,9 @@ pub struct BotView {
     /// the brake at a lip leaves alone where the fall does not hurt
     /// (`driver::brake_at_drop`).
     pub runs_down: bool,
-    /// The floor of the drop the bot runs off
-    /// (`nav::Follower::comes_down_on`): the keys set the body down on it
-    /// (`nav::drop_move`), in the air whatever else wants them, and from the
-    /// drop's top where a plain run flies past it.
+    /// The floor of the drop the bot runs off (`nav::Follower::comes_down_on`): the keys set the
+    /// body down on it (`nav::drop_move`), in the air whatever else wants them, and from the drop's
+    /// top where a plain run flies past it.
     pub down_on: Option<[f32; 3]>,
     /// [`Self::waypoint`] lies more than a jump down a drop a run off
     /// misses (`nav::Follower::backs_off`): the graph backed down it.
@@ -372,10 +345,9 @@ pub struct BotView {
     /// A held rocket launcher (`weaponClass rocketlauncher`) with a round
     /// left, clip or reserve: what breaches a `bas` base.
     pub rocket: Option<u8>,
-    /// `ps.weaponslots` 1 and 2, the two primaries (0 for an empty slot).
-    /// With both full a primary pickup drops the weapon in hand, or slot
-    /// 1's with the pistol out, never the pistol (`cod11-items.md` 5), so
-    /// a `bas` bot draws the one it would rather lose before it taps.
+    /// `ps.weaponslots` 1 and 2, the two primaries (0 for an empty slot). With both full a primary
+    /// pickup drops the weapon in hand, or slot 1's with the pistol out (`cod11-items.md` 5): a
+    /// `bas` bot draws the one it would rather lose.
     pub primaries: [u8; 2],
     /// The rocket launchers held (`weaponClass rocketlauncher`), as a
     /// `weapons_held` mask.
@@ -399,8 +371,7 @@ pub struct BotView {
     pub re: Option<ReView>,
     /// The bot's side of Behind Enemy Lines, on a `bel` level only.
     pub bel: Option<BelView>,
-    /// United Offensive's `ctf`, `dom`, `hq` and `bas` objectives, on such
-    /// a level only.
+    /// The `ctf`, `dom`, `hq` and `bas` objectives, on such a level only.
     pub uo: Option<UoView>,
     /// A death sits out the rest of the round (`sd`, `re`: the stock
     /// `Callback_PlayerKilled` spawns a spectator), so a wedged bot holds
@@ -424,11 +395,9 @@ pub struct BotView {
     /// reached and holds at while a teammate's entry through it is under
     /// way (`driver::push`): a side goes in a few seconds apart.
     pub entry_hold: Option<[f32; 3]>,
-    /// With [`Bot::push`] on, within `driver::push::PREAIM_NEAR` of its
-    /// site, at most `driver::push::PREAIM_MOST` spots a defender may hold,
-    /// nearest the path first: its side's board's recent sightings by the
-    /// site, then the site's hull-down and corner posts
-    /// ([`posts::preaim_spots`]).
+    /// Within `driver::push::PREAIM_NEAR` of its site, at most `driver::push::PREAIM_MOST` spots a
+    /// defender may hold, nearest the path first: its side's recent sightings by the site, then the
+    /// site's hull-down and corner posts ([`posts::preaim_spots`]).
     pub preaim: Vec<[f32; 3]>,
     /// The spot [`Bot::reads_preaim`] named this tick and whether the eye
     /// has a line to it; `None` on a tick with no such probe.
@@ -436,15 +405,13 @@ pub struct BotView {
     /// The other side hears steps: a human plays on it, or one of its bots
     /// has `Bot::steps` on (`driver::deal_hearing`).
     pub enemy_hears: bool,
-    /// For a playing bot whose look is on ([`Bot::sees`]), with no enemy
-    /// in sight, not linked, and standing or walking in
-    /// ([`Bot::reads_contact`]): the contact on its side's board it would
-    /// look toward ([`super::board::Board::best`]).
+    /// With no enemy in sight, not linked, and standing or walking in ([`Bot::reads_contact`]): the
+    /// contact on its side's board it would look toward ([`super::board::Board::best`]).
     pub contact: Option<super::board::Contact>,
     /// The level roams by its sides' threat boards: `tdm` or `war`.
     pub board_roams: bool,
-    /// The part the takers' deal gave the bot on its side's objective
-    /// (`driver::takers`), with its mode's arm on; `None` plays as before.
+    /// The part the takers' deal gave the bot on its side's objective (`driver::takers`); `None`
+    /// leaves it its own.
     pub take_part: Option<TakePart>,
 }
 
@@ -517,13 +484,9 @@ pub struct GuardPost {
     pub exact: bool,
     /// The guard patrols (`Bot::patrol`); `None` off.
     pub patrol: Option<Patrol>,
-    /// With `Bot::eyes` on, on a post round the objective, the way in it
-    /// watches instead of `look` ([`posts::approach`]); `None` while the
-    /// objective needs watching (a planted bomb or a take the HUD shows,
-    /// `driver::objective_shown`; an enemy's plant heard, for
-    /// [`posts::OBJECTIVE_HEARD_MS`]), and with it off. With
-    /// `Bot::plant_watch` on, a guard round its planter watches the way
-    /// nearest its share of the retake's sources, eyes on or off.
+    /// On a post round the objective, the way in it watches instead of `look`
+    /// ([`posts::approach`]); `None` while the objective itself needs watching
+    /// (`driver::objective_shown`, or an enemy's plant heard). A planter's guard watches one too.
     pub approach: Option<[f32; 3]>,
 }
 
@@ -584,10 +547,9 @@ pub struct ReObjView {
     pub pickup: Option<[f32; 3]>,
     /// A feet origin inside its goal trigger the navigation graph reaches.
     pub goal: [f32; 3],
-    /// How far from `goal` a body is clear of the goal trigger. Anyone
-    /// standing in it takes the trigger's fire (`trigger_multiple`'s wait),
-    /// lower slots first, so a guard inside it keeps the carrier from ever
-    /// delivering.
+    /// How far from `goal` a body is clear of the goal trigger. Anyone in it takes the trigger's
+    /// fire (`trigger_multiple`'s wait), lower slots first, so a guard inside keeps the carrier
+    /// from delivering.
     pub goal_clear: f32,
     /// Someone carries it; `mine` when that is this bot.
     pub carried: bool,
@@ -626,12 +588,9 @@ pub struct SdView {
     pub sites: Vec<SiteView>,
     /// The planted bomb, until it is defused or explodes.
     pub bomb: Option<BombView>,
-    /// With [`Self::bomb`] down, the ms its fuse has left: the stock fuse
-    /// ([`driver::BotWorld::bomb_fuse_ms`]) less the time since the driver
-    /// first saw it down this round ([`driver::bomb_left`]). `None` with no
-    /// bomb down or no fuse known. Every player knows it: CoD2 and CoD4 put
-    /// the timer on the HUD; CoD1 and UO announce the plant to all, and the
-    /// stock fuse is fixed.
+    /// Ms the planted bomb's fuse has left ([`driver::BotWorld::bomb_fuse_ms`], from when the
+    /// driver first saw it down); `None` with no bomb down or no fuse known. Every player knows it:
+    /// the plant is announced and the stock fuse is fixed.
     pub bomb_left_ms: Option<i32>,
     /// The site the bot goes to, `rank % sites` ([`team::site_rank`]):
     /// one per round for every attacker, the defenders spread over both.
@@ -645,13 +604,10 @@ pub struct SdView {
     /// A bomb one bot carries and only its carrier plants with (CoD4's
     /// key object); `None` where every attacker plants (CoD1, CoD2).
     pub key: Option<KeyBomb>,
-    /// The site an enemy was seen near by a teammate within the last
-    /// [`driver::HOT_MS`], before a plant: every defender converges on it
-    /// (set by the driver after the game's deal, with
-    /// [`Bot::converge`] on).
+    /// The site an enemy was seen near by a teammate within the last [`driver::HOT_MS`], before a
+    /// plant: every defender converges on it ([`Bot::converge`]).
     pub hot: Option<usize>,
-    /// With a bomb down and [`Bot::retake`] on, the bot's part in its
-    /// side's retake (`driver::retake`); `None` plays as before.
+    /// With a bomb down, the bot's part in its side's retake (`driver::retake`); `None` with none.
     pub retake: Option<RetakeView>,
 }
 
@@ -699,8 +655,8 @@ pub struct BombView {
     pub aim: [f32; 3],
 }
 
-/// A United Offensive objective gametype as the bot plays it. The server fills it on a
-/// `ctf`, `dom`, `hq` or `bas` level from `ScriptRuntime::uo_objectives`.
+/// An objective gametype beyond S&D as the bot plays it: UO's `ctf`, `dom`, `hq` and `bas`, which
+/// CoD2's `ctf` and `hq` and CoD4's `dom` and `koth` fill too.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UoView {
     Ctf(Box<CtfView>),
@@ -847,10 +803,9 @@ pub struct BasBaseView {
     /// 150-unit reach) and the middle of the trigger the view has to rest
     /// on.
     pub charge: Option<BombView>,
-    /// With [`BotView::rocket`] held, a point a rocket fired at from where
-    /// the bot stands bursts within [`BREACH_NEAR`] of, the base's own
-    /// origin among them (`Server::breach_shot`); only for the other
-    /// side's bases still standing.
+    /// With [`BotView::rocket`] held, a point a rocket fired at from where the bot stands bursts
+    /// within [`BREACH_NEAR`] of (`Server::breach_shot`); only for the other side's bases still
+    /// standing.
     pub shot: Option<[f32; 3]>,
     /// With [`BotView::rocket`] held, the graph's spots round the base a
     /// standing bot has such a shot from (`Server::breach_stands`).
@@ -901,11 +856,9 @@ pub struct EnemyView {
     /// seen by its head alone ([`super::eyes::slow`]); 0 with `Bot::eyes`
     /// off.
     pub slow: u8,
-    /// On a new target with the switch on ([`super::eyes::Parts::switch`]),
-    /// the other enemies in sight as it was picked, a bit a slot: none of
-    /// them is a newcomer while it lasts ([`super::sight::Switch`]). 0
-    /// otherwise. "Not in sight on the take's refresh" stands in for "first
-    /// seen after the take": one seen earlier but hidden then still counts.
+    /// The other enemies in sight when this target was picked, a bit a slot: none of them is a
+    /// newcomer ([`super::sight::Switch`]). 0 with [`super::eyes::Parts::switch`] off. One seen
+    /// earlier but hidden then still counts as new.
     pub beside: u64,
 }
 
@@ -978,8 +931,8 @@ pub struct BotBody {
     /// Tracking an enemy it saw within the last second: a scoped or
     /// sighted shot at range stands still on purpose.
     pub engaged: bool,
-    /// Breaking contact (`bots/retreat.rs`): 1 hurt, 2 dry, 3 at the
-    /// cover, 0 not.
+    /// Breaking contact (`bots/retreat.rs`): 1 hurt, 2 dry, 3 at the cover, 4 a `ctf` carrier's
+    /// from an enemy ahead, 0 not.
     pub retreating: u8,
     /// The UO vehicle (entity number) and seat it sits in.
     pub seat: Option<(u32, i32)>,
@@ -1010,13 +963,9 @@ pub struct BotBody {
     /// walking turn columns.
     pub yaw: f32,
     pub walking: bool,
-    /// The view was the walk's, taken at once because the walk needs it on
-    /// its path: a jump, a leap or creep foot, a run off, the air, a
-    /// ladder or a climb's pitch, a mantle edge, a UO or CoD4 sprint leg,
-    /// narrow footing under a hand-back, a run aside, a stuck spell.
-    /// `bot_match` counts its snaps apart.
+    /// The walk took the view at once for its own need (an edge, the air, a ladder, a sprint leg,
+    /// narrow footing, a spell); `bot_match` counts these snaps apart.
     pub path_view: bool,
-    /// Holding a cover spot ([`cover`]).
     pub holds_cover: bool,
     /// Its target in sight last think, a teammate in the line of fire
     /// ([`BotView::friend_in_line`]).
@@ -1034,10 +983,8 @@ pub struct BotBody {
 }
 
 impl BotBody {
-    /// Holding still on purpose: tracking an enemy, on a cover spot,
-    /// retreating or at the cover, bipod down, in a seat or holding the
-    /// hull for crew, or at its objective. `bot_match` counts a 12 s
-    /// stall tick that holds as `held`, the rest as `stalled`.
+    /// Holding still on purpose. `bot_match` counts a 12 s stall tick that holds as `held`, the
+    /// rest as `stalled`.
     pub fn holds(&self) -> bool {
         self.engaged
             || self.holds_cover

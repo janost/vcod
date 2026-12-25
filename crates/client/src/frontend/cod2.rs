@@ -1,20 +1,9 @@
-//! CoD2's menus on the real screen. A CoD2 `rect` carries a horizontal and
-//! a vertical alignment, and every draw goes through `CalcScreenPlacement`
-//! (Mac 0x18ed96) with the item's pair, or the menu's when the item gives
-//! neither (`Item_SetScreenCoords`, 0x192612). The front end lays out, paints
-//! and hit-tests on the 640x480 grid of the window's centred 4:3 column,
-//! CoD2's `SUBLEFT`/`SUBTOP` frame, so each rect is placed once per window
-//! size and mapped back onto that grid ([`Cod2Rects::place`]); the rest of
-//! the front end runs unchanged. docs/research/cod2-fonts-menus.md, 2 and 3.
-//!
-//! A CoD2 session drives a server's script menus through the same calls as
-//! CoD1's (`App::cod2_script_menus`): its precached names into
-//! [`super::Ui::load_script_menus`] at each gamestate, a `t <index>` into
-//! [`super::Ui::open_script_popup`] with that name (a refusal waits and is
-//! offered again next frame), a `u` into [`super::Ui::close_script_popup`],
-//! a `K` into [`super::Ui::close_in_game_menu`] ([`menu_command`]), and each [`super::UiEffect::ScriptMenuResponse`] the UI hands back sent
-//! as the session's `mr`. Esc over the game opens the menu
-//! `g_scriptMainMenu` names ([`escape`]), `ingame` on the stock gametypes.
+//! CoD2's menus: `CalcScreenPlacement` (Mac 0x18ed96) places each `rect` by its
+//! alignment pair, or its menu's, for the window, and [`Cod2Rects::place`] maps
+//! it back onto the 640x480 grid of the window's centred 4:3 column, on which
+//! the rest of the front end runs unchanged (docs/research/cod2-fonts-menus.md,
+//! 2 and 3). And the server's `t`, `u` and `K` for the player's UI
+//! ([`menu_command`]).
 
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_common::ui_menu::{Rect, UiMenu};
@@ -25,10 +14,9 @@ use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::hudelem::Virtual;
 use crate::play::join::{Join, MenuCommand, Waiting};
 
-/// Esc over a CoD2 game with no menu up (`UI_SetActiveMenu` 2, Mac
-/// 0x15118e): `main`, the menu `g_scriptMainMenu` names once the server
-/// set it and it is loaded, else the main menu over the game (Back to
-/// Game, Disconnect, Options).
+/// Esc over a CoD2 game with no menu up (`UI_SetActiveMenu` 2, Mac 0x15118e):
+/// `main`, the menu `g_scriptMainMenu` names, once it is loaded, else the main
+/// menu over the game.
 pub fn escape(ui: &mut Ui, main: Option<&str>, shell: &Shell, out: &mut Vec<UiEffect>) {
     match main.filter(|n| ui.has_menu(n)) {
         Some(name) => ui.open_script_main(name, shell, out),
@@ -42,13 +30,9 @@ pub fn script_menu_names(configstrings: &[String]) -> Vec<String> {
     crate::play::join::script_menu_names(configstrings, &CS_LAYOUT_118)
 }
 
-/// A `t`, `u` or `K` the CoD2 session left to the player's UI. A `t` the UI
-/// refuses waits in `join` (`CG_OpenScriptMenu`, Mac 0x1e216c) for
-/// [`offer_waiting`]; a refusal that displaces another waiting menu
-/// returns the `mr <index> noop` to send, as does a `t` [`Join`] answers.
-/// `K` closes the menu Esc opened ([`Ui::close_in_game_menu`]); the stock
-/// `ingame` buttons send their response without closing it, and the
-/// server's `closeInGameMenu` ahead of the next `t` lets that one in.
+/// A `t`, `u` or `K` of the server. A `t` the UI refuses waits in `join` for
+/// [`offer_waiting`] (`CG_OpenScriptMenu`, Mac 0x1e216c). Returns the `mr
+/// <index> noop` to send when a waiting menu is displaced.
 pub fn menu_command(
     ui: &mut Ui,
     join: &mut Join,
@@ -87,8 +71,7 @@ pub fn menu_command(
     }
 }
 
-/// `CG_CheckOpenWaitingScriptMenu` (Mac 0x1e2314), once a frame: the
-/// waiting `t` is offered to the UI again.
+/// `CG_CheckOpenWaitingScriptMenu` (Mac 0x1e2314), once a frame.
 pub fn offer_waiting(
     ui: &mut Ui,
     join: &mut Join,
@@ -105,10 +88,8 @@ pub fn offer_waiting(
     }
 }
 
-/// `mr <serverId> <index> <response>` for a script menu's
-/// `scriptMenuResponse`: the index of `menu`'s name from configstring 1246,
-/// -1 when none holds it. The session's own is
-/// [`crate::play::cod2::Cod2Session::menu_response`]; this one is the tests'.
+/// For the tests; the session's own is
+/// [`crate::play::cod2::Cod2Session::menu_response`].
 #[cfg(test)]
 pub fn script_menu_response(
     menu: &str,
@@ -125,9 +106,8 @@ pub fn script_menu_response(
     )
 }
 
-/// Clicks the topmost shown item whose text or name is `what` on a `w` x
-/// `h` window, then runs the `set` lines it queued and a UI frame, as the
-/// app does.
+/// Clicks the topmost shown item whose text or name is `what`, then runs the
+/// `set` lines it queued and a UI frame.
 #[cfg(test)]
 fn click_shown(ui: &mut Ui, shell: &mut Shell, what: &str, (w, h): (f32, f32)) -> Vec<UiEffect> {
     let found = ui.open.iter().rev().find_map(|&m| {
@@ -174,9 +154,8 @@ impl Cod2Rects {
         self.placed_for = None;
     }
 
-    /// Rewrites every menu's and item's rect as placed on a `w` x `h`
-    /// window, in grid units of the window's 4:3 column. False when the
-    /// rects already were.
+    /// Rewrites every rect as placed on a `w` x `h` window, in grid units of
+    /// its 4:3 column. False when the rects already were.
     pub(super) fn place(&mut self, menus: &mut [UiMenu], w: f32, h: f32) -> bool {
         if self.placed_for == Some((w, h)) {
             return false;
@@ -244,9 +223,6 @@ mod tests {
         }
     }
 
-    /// On a 4:3 window `SUBLEFT` and `LEFT` agree; `CENTER` and `RIGHT`
-    /// move a rect by half and all of the screen; an item with no pair
-    /// takes its menu's.
     #[test]
     fn a_rect_is_placed_by_its_alignment_or_its_menus() {
         let mut menus = vec![menu(
@@ -271,9 +247,6 @@ mod tests {
         assert_eq!(menus[1].items[0].rect, [590.0, 430.0, 10.0, 10.0]);
     }
 
-    /// On a 16:9 window the 4:3 column sits in the middle: `SUBLEFT` stays
-    /// in it, `LEFT` and `RIGHT` reach the window's edges and `FULLSCREEN`
-    /// stretches over the whole window.
     #[test]
     fn a_wide_window_moves_the_edge_alignments_out_of_the_column() {
         let mut menus = vec![menu(
@@ -300,7 +273,6 @@ mod tests {
         assert_eq!(menus[0].items[3].rect, [0.0, 0.0, 640.0, 64.0]);
     }
 
-    /// A reload keeps the first menus' parsed rects and takes the new ones'.
     #[test]
     fn sync_keeps_the_placed_menus_parse() {
         let mut menus = vec![menu([0, 0], &[([-10.0, 0.0, 5.0, 5.0], [RIGHT, 1])])];
@@ -343,10 +315,6 @@ mod tests {
         }
     }
 
-    /// Every stock MP menu, the script menus included, on a 4:3 and a 16:9
-    /// window: each rect placed and finite, each text item's font found
-    /// and measuring its text, each shader item's material in the library,
-    /// and each menu, opened alone, painting finite quads.
     #[test]
     fn every_stock_mp_menu_lays_out() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -400,10 +368,6 @@ mod tests {
         assert!(missing.is_empty(), "no material for {missing:?}");
     }
 
-    /// The stock main menu as bare `vcod --game cod2` opens it: `main`
-    /// opens `bg` and `main_text`, whose `onOpen` names the backdrop, and
-    /// the paint draws the backdrop, the logo, the bars and the buttons'
-    /// text, each through a material the library holds.
     #[test]
     fn the_main_menu_opens_its_backdrop_and_buttons() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -449,9 +413,7 @@ mod tests {
         assert_eq!((back.verts[0][0], back.verts[1][0]), (-256.0, 1536.0));
     }
 
-    /// A server's team menu: a click on its auto-assign button answers
-    /// `scriptMenuResponse` with the menu's own name, what a CoD2 session
-    /// sends as `mr <serverId> <index> autoassign` (`Cod2Session::menu_response`).
+    /// A CoD2 session sends it as `mr <serverId> <index> autoassign`.
     #[test]
     fn a_script_menu_click_answers_its_response() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -488,9 +450,7 @@ mod tests {
         assert_eq!(resp, Some(("team_britishgerman", "autoassign")), "{out:?}");
     }
 
-    /// The join as retail's capture has it (cod2-protocol.md 7): the
-    /// server precaches its menus, `t 1` opens `team_britishgerman` and the
-    /// auto-assign button answers `mr 16 1 autoassign`.
+    /// cod2-protocol.md 7.
     #[test]
     fn a_server_named_team_menu_answers_as_retail() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -531,9 +491,8 @@ mod tests {
         assert_eq!(responses(&out, &cs), ["mr 16 1 autoassign"]);
     }
 
-    /// `openscriptmenu ingame changeweapon` (X), then the weapon menu the
-    /// server opens: its execKey 6 picks the Thompson, the 1 of the
-    /// in-game menu asks for the weapon menu, as a player keys them.
+    /// `openscriptmenu ingame changeweapon` is X's bind; execKey 6 picks the
+    /// Thompson.
     #[test]
     fn the_ingame_and_weapon_menus_answer_their_keys() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -577,9 +536,6 @@ mod tests {
         assert_eq!(responses(&out, &cs), ["mr 16 2 thompson_mp"]);
     }
 
-    /// `mp_QuickMessage` on the stock iwds: `quickmessage` opens, key 1
-    /// swaps it for `quickcommands`, and key 1 there sends the response
-    /// ("Follow me" on the stock gametypes).
     #[test]
     fn the_quick_message_menu_leads_to_a_command_response() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -601,14 +557,8 @@ mod tests {
         assert_eq!(responses(&out, &cs), ["mr 16 0 1"]);
     }
 
-    /// Esc's `ingame` menu off the stock iwds, each button clicked: the
-    /// click sends `mr 16 0 <response>` and leaves `ingame` up; the server
-    /// answers `u`, `K`, `t <index>`, the same on retail and vcod-server
-    /// (`VCOD_PROBE_INGAME` captures, cod2-protocol.md "Script menus on a
-    /// CoD2 client"), and the `t`'s menu opens alone. A weapon pick sends
-    /// its `mr` and the `u`, `K` after it close the menu; Esc closes the
-    /// mute menu. Without the `K` the `t` waits and opens once `ingame`
-    /// goes.
+    /// cod2-protocol.md, "Script menus on a CoD2 client": a click is answered
+    /// `u`, `K`, `t <index>`; without the `K` the `t` waits.
     #[test]
     fn every_ingame_button_opens_the_menu_the_server_answers() {
         use crate::play::join::Join;
@@ -707,10 +657,7 @@ mod tests {
         assert!(join.waiting().is_none());
     }
 
-    /// The `muteplayer` script menu's list (`FEEDER_MUTELIST`): the rows
-    /// the session offers, a key moves the selection, and the toggle
-    /// button's `uiScript mutePlayer` names the selected row's client
-    /// (cod2-voice.md 5).
+    /// `FEEDER_MUTELIST` (cod2-voice.md 5).
     #[test]
     fn the_mute_list_toggles_the_selected_client() {
         use crate::play::join::Join;
@@ -808,9 +755,7 @@ mod flow {
         super::click_shown(ui, shell, what, (640.0, 480.0))
     }
 
-    /// Join Game opens the browser with CoD2's eleven columns; a server's
-    /// row shows its `hw` icon out of CoD2's materials and `X` for voice,
-    /// pure, mod and PunkBuster, as `UI_FeederItemText` does.
+    /// `UI_FeederItemText`.
     #[test]
     fn the_browser_lists_cod2s_eleven_columns() {
         let Some((mut ui, mut shell)) = ui() else {
@@ -863,9 +808,6 @@ mod flow {
         assert!(lib.get(&icon.texture).is_some());
     }
 
-    /// Start New Server: the map list and Start hand the app a CoD2
-    /// server, whose command line runs `vcod-server --game cod2` with the
-    /// server settings the menu edits.
     #[test]
     fn start_new_server_starts_a_cod2_vcod_server() {
         let Some((mut ui, mut shell)) = ui() else {
@@ -895,9 +837,6 @@ mod flow {
         assert!(has("--set", "g_password=secret"), "{args:?}");
     }
 
-    /// Esc over the game opens what `g_scriptMainMenu` names, `ingame` on
-    /// the stock gametypes: its buttons answer the server, and Leave Game's
-    /// Yes disconnects.
     #[test]
     fn esc_in_a_game_opens_the_servers_main_menu() {
         let Some((mut ui, mut shell)) = ui() else {
@@ -930,8 +869,6 @@ mod flow {
         );
     }
 
-    /// Before the server names a main menu, Esc opens the main menu over
-    /// the game: Back to Game and Disconnect, no Join Game.
     #[test]
     fn esc_before_a_script_main_menu_opens_main_over_the_game() {
         let Some((mut ui, mut shell)) = ui() else {
@@ -949,9 +886,6 @@ mod flow {
         assert!(!ui.active());
     }
 
-    /// The options screens a player needs: look (sensitivity slider,
-    /// binds), move and shoot binds, graphics, sound (the
-    /// `snd_volume` slider), each opening beside the options menu.
     #[test]
     fn the_options_screens_open_with_their_controls() {
         let Some((mut ui, mut shell)) = ui() else {
@@ -999,8 +933,6 @@ mod flow {
         }
     }
 
-    /// Every bind row of the stock menus shows its keys and takes a new
-    /// one.
     #[test]
     fn every_bind_row_shows_and_changes_its_keys() {
         let Some((mut ui, mut shell)) = ui() else {
@@ -1026,9 +958,7 @@ mod flow {
         );
     }
 
-    /// `uiScript openMenuOnDvar` and its kin (`UI_RunMenuScript`, Mac
-    /// 0x1548e8): the graphics Apply opens the restart popup while
-    /// `g_reloading` is 0, a missing dvar does nothing.
+    /// `UI_RunMenuScript` (Mac 0x1548e8).
     #[test]
     fn menus_open_and_close_on_a_dvar() {
         let Some((mut ui, mut shell)) = ui() else {
@@ -1072,10 +1002,7 @@ mod flow {
         assert!(names(&ui).is_empty());
     }
 
-    /// The graphics menu's video mode is an `ITEM_TYPE_DVARENUM` over
-    /// `r_mode`'s modes: it shows the entry `ui_r_mode` names and a click
-    /// steps it by index, back on a right click. The look menu's decimal
-    /// field shows `sensitivity` to two places.
+    /// `ITEM_TYPE_DVARENUM` over `r_mode`'s modes; a right click steps back.
     #[test]
     fn the_video_mode_steps_through_r_modes_list() {
         let Some((mut ui, mut shell)) = ui() else {
@@ -1123,10 +1050,6 @@ mod flow {
         assert_eq!(ui.option_value(look, d, &loc, &shell).unwrap(), "5.00");
     }
 
-    /// Player profiles: with none active the main menu opens the profile
-    /// menu and, with no profile on disk, the create popup; creating one
-    /// makes its directory and selects it, loading it hands the app its
-    /// name, and deleting it removes the directory.
     #[test]
     fn a_profile_is_created_loaded_and_deleted() {
         let Some((mut ui, mut shell)) = ui() else {

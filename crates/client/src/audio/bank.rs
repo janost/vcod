@@ -22,9 +22,8 @@ pub struct SoundBank {
     pub rate: u32,
 }
 
-/// `mss_khz` as the Miles start-up reads it (CoDMP.exe 0x44ba30): 11, 22
-/// and 44 open the output at 11025, 22050 and 44100 Hz; anything else
-/// warns and takes 22050.
+/// `mss_khz` as the Miles start-up reads it (CoDMP.exe 0x44ba30); any other
+/// value warns and takes 22050.
 pub fn mixer_rate(khz: i32) -> u32 {
     match khz {
         11 => 11025,
@@ -39,11 +38,9 @@ pub fn mixer_rate(khz: i32) -> u32 {
     }
 }
 
-/// Retail mixes every voice at the output rate, so a file above it loses
-/// what that rate cannot carry. kira mixes at the device's own rate; taking
-/// the file down to `rate` once, linearly, stands in for that. How Miles
-/// interpolates is not in CoDMP.exe. Streams go through the same
-/// [`Resampler`] chunk by chunk (`stream.rs`).
+/// Retail mixes at the output rate, so a file above it loses what that rate cannot carry;
+/// kira mixes at the device's. Taking the file down to `rate` once, linearly, stands in
+/// for that. How Miles interpolates is not in CoDMP.exe.
 fn to_rate(d: StaticSoundData, rate: u32) -> StaticSoundData {
     if rate == 0 || d.sample_rate <= rate || d.frames.is_empty() {
         return d;
@@ -213,8 +210,6 @@ pub(crate) mod tests {
         b
     }
 
-    /// A loaded sound is measured before it decodes: one past the budget
-    /// is refused, one at it decodes to that many frames.
     #[test]
     fn a_sound_past_the_frame_budget_is_refused() {
         assert_eq!(crate::audio::stream::frame_count(wav(5000)), Some(5000));

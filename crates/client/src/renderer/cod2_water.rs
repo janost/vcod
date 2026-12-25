@@ -451,10 +451,9 @@ mod tests {
         (2 * axis + usize::from(neg), second > 0.98 * m)
     }
 
-    /// `lib/water.hlsl`'s `ps_main` worked on the CPU at world point `p`
-    /// seen from `eye`, then identityLight 1 and the exp fog, its keep
-    /// interpolated from the vertices of the plane's triangle under `p`
-    /// (`Fog_VertexCalc`, cod2-client-perf.md 9).
+    /// `lib/water.hlsl`'s `ps_main` on the CPU at world point `p` seen from
+    /// `eye`, at identityLight 1; the exp fog's keep comes from the vertices of
+    /// the triangle under `p` (`Fog_VertexCalc`, cod2-client-perf.md 9).
     fn hlsl(
         tex: &[u8],
         faces: &[[u8; 4]; 6],
@@ -498,9 +497,8 @@ mod tests {
             out[k] = diffuse + (env[k] - diffuse) * env[3] + spec.powf(64.0) * sun.1[k];
         }
         if let Some((fc, density)) = fog {
-            // the two triangles of `water_plane_matches_the_hlsl`'s quad,
-            // split along y = x; world barycentrics are what the
-            // perspective-correct interpolation gives
+            // the quad's two triangles, split along y = x; world barycentrics
+            // are what the perspective-correct interpolation gives
             let s = 6000.0;
             let (a, b, c) = if p.y <= p.x {
                 (
@@ -527,10 +525,7 @@ mod tests {
         (out, seam)
     }
 
-    /// Renders a water plane on a software adapter against the HLSL worked
-    /// on the CPU at each pixel centre: within 4 of 255 on 99% of the
-    /// channels off a cube seam, under no fog and exp fog. Vulkan or Metal
-    /// only; passes vacuously without an adapter.
+    /// Within 4 of 255 on 99% of the channels, as the CPU takes no cube seam.
     #[test]
     fn water_plane_matches_the_hlsl() {
         let Some((device, queue)) = headless() else {

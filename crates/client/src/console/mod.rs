@@ -328,11 +328,9 @@ impl Console {
         font::layout_cells(font, s, x, baseline - glyph_top, scale, cell, WHITE, out);
     }
 
-    /// `SCR_DrawDemoRecording`, drawn in a level while `record` writes,
-    /// white in the console's font. 1.1 (CoDMP.exe 0x416b10) places it at
-    /// window px (5, 470), its baseline 16 px lower; 1.5 and UO
-    /// (CoDMP15.exe 0x4185a0, CoDUOMP.exe 0x419a60) at (5, 479) on the
-    /// 640x480 grid, scaled with the window.
+    /// `SCR_DrawDemoRecording`. 1.1 (CoDMP.exe 0x416b10) places it at window px
+    /// (5, 470), its baseline 16 px lower; 1.5 and UO (CoDMP15.exe 0x4185a0,
+    /// CoDUOMP.exe 0x419a60) at (5, 479) on the 640x480 grid.
     pub fn recording_line(&self, text: &str, v1: bool, w: f32, h: f32) -> Vec<HudQuad> {
         if !v1 {
             return self.screen_text(text, 5.0, 479.0, w, h);
@@ -343,9 +341,8 @@ impl Console {
     }
 
     /// 1.7's `SCR_DrawDemoRecording` (iw3mp.exe 0x474c80, cod4-demos.md 9):
-    /// white, unshadowed, in this console's `fonts/consoleFont` at 16 grid
-    /// units over its pixel height, the baseline at grid (5, 479) placed
-    /// `LEFT` and `TOP` on the 2D layer ([`ScreenPlacement::cod4`]).
+    /// `fonts/consoleFont` at 16 grid units, the baseline at grid (5, 479)
+    /// placed `LEFT` and `TOP` ([`ScreenPlacement::cod4`]).
     pub fn recording_line_cod4(&self, text: &str, w: f32, h: f32) -> Vec<HudQuad> {
         let Some(font) = &self.font else {
             return Vec::new();
@@ -495,8 +492,7 @@ mod tests {
         c.key(KeyCode::Enter, None, |_| Vec::new())
     }
 
-    /// The field is ASCII and its cursor counts bytes: Tab never puts a
-    /// name with a multi-byte character in it (BUG-079).
+    /// The field's cursor counts bytes, so it stays ASCII.
     #[test]
     fn tab_completes_no_name_outside_ascii() {
         let mut c = console();
@@ -646,10 +642,8 @@ mod tests {
         assert_eq!(recording_text("x", 5000, false), "RECORDING: 4k");
     }
 
-    /// 1.7's line on a 1920x1080 window: the 4:3 grid is 1440 wide, 2.25
-    /// px a unit, so the baseline sits at 479 * 2.25 and the text starts
-    /// 5 * 2.25 in from the window's left edge, not the column's; a 16 px
-    /// font draws a glyph px as 2.25, one quad a glyph, white.
+    /// The 4:3 grid is 1440 wide, 2.25 px a unit; the text starts from the
+    /// window's left edge, not the column's.
     #[test]
     fn the_cod4_recording_line_sits_where_1_7_draws_it() {
         let g = font::Glyph {
@@ -704,8 +698,7 @@ mod tests {
 
 #[cfg(test)]
 mod font_tests {
-    /// `fontImage_18` is an 8x16 cell font at a third of its `glyphScale`,
-    /// which is what fills retail's 8 px columns and 16 px rows.
+    /// `fontImage_18` at a third of its `glyphScale`.
     #[test]
     fn console_glyphs_are_8_by_16_px() {
         let Some(fs) = vcod_common::testing::game_fs() else {

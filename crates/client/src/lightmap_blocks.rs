@@ -56,13 +56,9 @@ struct PageTris {
     links: Vec<(u32, u32)>,
 }
 
-/// A block is a chart of triangles joined through shared vertices, plus
-/// any chart whose texels overlap it. The vertex links matter where a
-/// chart's coordinates sit on texel borders: its triangles' rects then
-/// meet without sharing a texel, exactly like two unrelated blocks packed
-/// flush. Terrain charts are not rectangles, so the runs follow the
-/// block's own outline rather than its bounds (a bounding box would
-/// swallow the small blocks packed into its concave corners).
+/// A block is a chart of triangles joined through shared vertices, plus any
+/// chart whose texels overlap it: texel rects alone would split a chart whose
+/// coordinates sit on texel borders (docs/research/cod11-gamma.md section 7).
 fn page_tris(bsp: &MapWorld) -> Vec<PageTris> {
     let mut pages: Vec<PageTris> = Vec::new();
     pages.resize_with(bsp.lightmaps.len(), Default::default);
@@ -239,9 +235,8 @@ mod tests {
         assert_eq!(joined[24], [5, 0, 3, 3]);
     }
 
-    /// mp_carentan's papered wall (page 3, around texel (25, 384)) is one
-    /// chart whose coordinates sit on texel borders; split at x 25 it drew
-    /// a seam under vc_bicubic.
+    /// mp_carentan's papered wall (page 3): its coordinates sit on texel
+    /// borders, and a split at x 25 draws a seam under vc_bicubic.
     #[test]
     fn carentan_wall_chart_is_one_block() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -253,9 +248,6 @@ mod tests {
         assert_eq!(grid[384 * SIZE + 24], grid[384 * SIZE + 25]);
     }
 
-    /// Stock maps: the triangle rects join into thousands of blocks. The
-    /// biggest (mp_carentan 99119 texels, mp_ship 138869) stay well short
-    /// of a whole page.
     #[test]
     fn stock_pages_split_into_blocks() {
         let Some(fs) = vcod_common::testing::game_fs() else {

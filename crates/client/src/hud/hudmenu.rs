@@ -1,7 +1,6 @@
-//! The `hud.menu` items vcod does not draw natively: every visible item of a
-//! visible menu that is not an owner draw. Stock `hud.menu` has none; mods
-//! add text that reads a cvar the server sets with `v` (a corner banner, a
-//! killstreak line) and shader panels
+//! The `hud.menu` items vcod does not draw natively: every visible item that is
+//! not an owner draw. Stock has none; mods add text that reads a cvar the
+//! server sets with `v`, and shader panels
 //! (docs/research/cod11-hud-protocol.md, section 9, "Mod items").
 
 use super::HudQuad;
@@ -15,7 +14,7 @@ use vcod_common::ui_menu::{
     WINDOW_STYLE_FILLED, WINDOW_STYLE_SHADER,
 };
 
-/// `cg_hudFiles`' default: a `loadMenu { "..." }` list.
+/// `cg_hudFiles`' default.
 const HUD_FILES: &str = "ui_mp/hud.txt";
 
 #[derive(Default)]
@@ -46,8 +45,8 @@ impl HudMenu {
         HudMenu { items }
     }
 
-    /// Paints the items on the 640x480 grid, each kept to the window edge
-    /// its rect is nearest ([`Anchor::of_span`]); `cvar` reads a client cvar.
+    /// Each item keeps to the window edge its rect is nearest
+    /// ([`Anchor::of_span`]); `cvar` reads a client cvar.
     pub fn build(
         &self,
         fonts: &UiFonts,
@@ -76,7 +75,7 @@ impl HudMenu {
                 (WINDOW_STYLE_SHADER, Some(bg)) => p.quad(item.rect, item.fore, bg, out),
                 _ => {}
             }
-            // `Item_Text_Paint`: the text, or the cvar's value when there is none.
+            // `Item_Text_Paint`
             let text = if !item.text.is_empty() {
                 loc.translate(&item.text).into_owned()
             } else if let Some(c) = &item.cvar {

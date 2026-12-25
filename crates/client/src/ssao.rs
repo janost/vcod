@@ -1,11 +1,6 @@
-//! `vc_ssao`: screen-space ambient occlusion, a vcod-only extra (retail
-//! has none). The frame's merged draw list is split after its last opaque
-//! or decal draw; between the halves, `encode` computes GTAO at half
-//! resolution from the MSAA depth and multiplies it into the MSAA colour, so
-//! it darkens the lightmapped and ambient-lit surfaces drawn so far and
-//! nothing that draws after: the blends, additives and fx, and the HUD. The
-//! sky (cleared depth) and the viewmodel (its squeezed depth range) are
-//! masked by depth. docs/research/cod11-gamma.md, section 6.
+//! `vc_ssao` (vcod only): half-resolution GTAO from the MSAA depth, multiplied
+//! into the MSAA colour after the last opaque or decal draw, so blends, fx and
+//! the HUD stay clear of it. docs/research/cod11-gamma.md section 6.
 
 use crate::renderer::gpu_util;
 use crate::renderer::gpu_util::Readback;
@@ -218,9 +213,8 @@ impl SsaoPass {
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&params));
     }
 
-    /// The five passes: half-res linear depth, AO, two blurs, and the multiply
-    /// into `msaa_colour`, which must hold the frame so far (stored, not
-    /// resolved). `depth` is the view bound at `new`/`resize`.
+    /// Half-res linear depth, AO, two blurs, and the multiply into
+    /// `msaa_colour`, which must hold the frame so far (stored, not resolved).
     pub fn encode(
         &self,
         encoder: &mut wgpu::CommandEncoder,

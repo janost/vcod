@@ -1,17 +1,15 @@
 //! The CoD2 renderer profiles, each a `client_tools` run (`COD2_DIR`, a
-//! headless adapter with BC textures: lavapipe will do; maps from
-//! `VCOD_PROFILE_MAPS`, space separated). They print what they measured
-//! and pass or fail nothing but a wgpu validation error.
+//! headless adapter with BC textures; maps from `VCOD_PROFILE_MAPS`, space
+//! separated). They fail on nothing but a wgpu validation error.
 
 use glam::Vec3;
 
 use super::frame_rig::{assert_clean, draw_frames};
 use super::*;
 
-/// Times `Renderer::cull` (the cell walk and the static
-/// models' cell test, the profile's `cull`) from each map's
-/// `mp_global_intermission` view, where `cod4_perf.sh`'s CoD2 spectator
-/// stands (cod2-client-perf.md 8). Maps from `VCOD_PROFILE_MAPS`.
+/// Times `Renderer::cull` from each map's `mp_global_intermission` view, where
+/// `cod4_perf.sh`'s CoD2 spectator stands (cod2-client-perf.md 8). Maps from
+/// `VCOD_PROFILE_MAPS`.
 pub fn cod2_cull_profile() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
@@ -78,12 +76,9 @@ pub fn cod2_cull_profile() {
     }
 }
 
-/// Draws each map's spawn views (eye 60 up, four yaws) under
-/// the CoD1 recursive cell walk and under retail's queued one
-/// (`MapWorld::portals_only`, cod2-client-perf.md 9) and counts the pixels
-/// that differ and the soups each marked: a soup the queued walk drops
-/// that a view shows is a hole. Maps from `VCOD_PROFILE_MAPS`; at most
-/// `VCOD_WALK_SPAWNS` (default 8) spawns a map.
+/// Counts the pixels and marked soups that differ between the recursive cell walk and
+/// retail's queued one (cod2-client-perf.md 9): a soup the queued walk drops that a view
+/// shows is a hole. Spawns a map from `VCOD_WALK_SPAWNS` (default 8).
 pub fn cod2_cell_walks_draw_alike() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
@@ -159,11 +154,8 @@ pub fn cod2_cell_walks_draw_alike() {
     }
 }
 
-/// Times CoD2 map loads through the renderer, the session's
-/// collision and the first draw's models, each map twice (the second
-/// load reuses what the first cached), with a digest of every texture
-/// uploaded so a faster load can show it uploads the same. Maps from
-/// `VCOD_PROFILE_MAPS` (space-separated). Stage lines log at info.
+/// Times CoD2 map loads, each map twice, as the second reuses what the first
+/// cached, with a digest of every texture uploaded. Stage lines log at info.
 pub fn cod2_load_profile() {
     let _ = env_logger::builder()
         .is_test(true)

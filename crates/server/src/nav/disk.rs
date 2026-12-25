@@ -135,10 +135,8 @@ pub(super) fn fnv(h: u64, bytes: &[u8]) -> u64 {
 
 pub(super) const FNV_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 
-/// The running binary's bytes, hashed once a process: a graph loads only
-/// into the build that proved it, so a change to the walks or the rules
-/// never meets a graph an older binary wrote. The binary compares only its
-/// own hashes, so `DefaultHasher::new()`'s fixed keys do.
+/// The running binary's bytes, hashed once a process: a graph loads only into the build that proved
+/// it. The binary compares only its own hashes, so `DefaultHasher::new()`'s fixed keys do.
 fn exe_hash() -> Option<u64> {
     static HASH: OnceLock<Option<u64>> = OnceLock::new();
     *HASH.get_or_init(|| {
@@ -157,11 +155,9 @@ pub(super) struct DiskKey {
     room: Room,
 }
 
-/// `key`'s file for a graph over `world`; `None` with no cache directory, no
-/// map file named (`CollisionWorld::source`) or no readable binary. The
-/// static models go in by content, which `key` only counts: they come from
-/// the paks, so the map file's checksum does not cover them. No walk clips
-/// them today (movement never does); a walk that comes to is covered.
+/// `key`'s file for a graph over `world`; `None` with no cache directory, map file
+/// (`CollisionWorld::source`) or readable binary. The static models go in by content: they come
+/// from the paks, so the map file's checksum does not cover them.
 pub(super) fn key(key: &CacheKey, sources: Sources, world: &CollisionWorld) -> Option<DiskKey> {
     key_in(&kept()?, sources, key, world)
 }
@@ -777,9 +773,8 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// By sources a graph outlives its binary, so the key holds the sources'
-    /// hash and not the binary's; a game's own step, which no list names, is
-    /// kept by the binary only.
+    /// The key holds the sources' hash, not the binary's; a game's own step, which no list names,
+    /// is kept by the binary only.
     #[test]
     fn a_graph_kept_by_sources_is_keyed_on_its_games() {
         let k =
@@ -841,9 +836,8 @@ mod tests {
             .collect()
     }
 
-    /// An edit a graph cannot depend on leaves every game's hash as it was:
-    /// the follower and the search, a comment, a blank line, a test. A
-    /// constant, a line after a file's tests, and a file more change it.
+    /// The follower, the search, a comment, a blank line and a test leave the hash; a constant, a
+    /// line after a file's tests and a file more change it.
     #[test]
     fn the_hash_moves_with_the_graph_code_only() {
         for (var, own) in NAV_GAMES {
@@ -934,10 +928,8 @@ mod tests {
         }
     }
 
-    /// The graph code and what makes its inputs name nothing of this crate
-    /// outside each game's list but the names below: a file they come to use
-    /// goes in there, else a stale graph loads. It reads names: a method
-    /// another file adds to a type passes it unless `self` or `g` calls it.
+    /// A file the graph code comes to use goes into its game's list, else a stale graph loads.
+    /// Reads names only: a method another file adds to a type passes unless `self` or `g` calls it.
     #[test]
     fn the_graph_code_uses_only_the_hashed_sources() {
         let outside = [

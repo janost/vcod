@@ -1,9 +1,5 @@
-// World-space fx quads: depth-tested, writing depth only unblended. Each
-// quad is drawn once per stage of its material, and its per-vertex rgba is
-// that stage's gen colour (`renderer::fx_stage_rgba`), which multiplies the
-// texture. One entry point per `FxBlend` (`renderer::fx_stage_draw`):
-// `fs_main` straight alpha and unblended, `fs_additive` onto `GL_ONE`,
-// `fs_screen` `GL_ONE GL_ONE_MINUS_SRC_COLOR`.
+// World-space fx quads, drawn once per stage; the per-vertex rgba is that stage's gen
+// colour (`renderer::fx_stage_rgba`). One entry point per `FxBlend`.
 
 // Same uniform as shader.wgsl; the fog fields are documented there.
 struct Camera {
@@ -25,8 +21,7 @@ struct SoftParams {
 }
 @group(2) @binding(0) var<uniform> soft: SoftParams;
 @group(2) @binding(1) var scene_z: texture_2d<f32>;
-// crate::scene_copy: the scene's colour at the split, which only
-// fs_distort reads (its pipeline's group 2 is the copy's layout).
+// crate::scene_copy: the scene's colour at the split; only fs_distort reads it.
 @group(2) @binding(2) var scene_copy: texture_2d<f32>;
 @group(2) @binding(3) var scene_samp: sampler;
 
@@ -57,17 +52,13 @@ struct VsOut {
     @location(3) size: f32,
     @location(4) @interpolate(flat) flags: u32,
     @location(5) @interpolate(flat) feather: f32,
-    // CoD2's fog amount, per vertex as `vertex_color_simple.hlsl`'s
-    // `Fog_VertexCalc` writes it (cod2-client-perf.md 9); CoD1 and CoD4
-    // fog per pixel
+    // CoD2's fog amount, per vertex as `Fog_VertexCalc` writes it
+    // (cod2-client-perf.md 9); CoD1 and CoD4 fog per pixel
     @location(6) fog: f32,
 }
 
-// CoD2's z_feather.hlsl on retail's projection (cod2-materials.md 9.5):
-// clip z is FEATHER_K * (view depth - FEATHER_NEAR) (the infinite
-// perspective's 0.9995 and r_znear 4), times featherParms.x.
-// CoD4's zfeather.hlsl reads the view depth (clip w) itself
-// (FX_VERT_FEATHER_W; cod4-effects.md 14).
+// CoD2's z_feather.hlsl (cod2-materials.md 9.5) reads clip z on retail's projection;
+// CoD4's the view depth, clip w (FX_VERT_FEATHER_W; cod4-effects.md 14).
 const FEATHER_K: f32 = 0.99950027;
 const FEATHER_NEAR: f32 = 4.0;
 
@@ -98,9 +89,8 @@ fn feather_depth(depth: f32, flags: u32) -> f32 {
     return out;
 }
 
-// glFog GL_EXP / GL_LINEAR factors (see shader.wgsl); depth along the view
-// forward, the fixed-function fog coordinate without GL_NV_fog_distance.
-// A `nofog` material never fogs (CoDMP.exe 0x4fbc71).
+// glFog GL_EXP / GL_LINEAR factors; depth along the view forward, the fixed-function fog
+// coordinate without GL_NV_fog_distance. A `nofog` material never fogs (0x4fbc71).
 fn fog_at(world_pos: vec3<f32>, flags: u32) -> f32 {
     let mode = camera.eye_fog_mode.w;
     if (mode == 0.0 || (flags & FX_VERT_NOFOG) != 0u) {
@@ -139,8 +129,7 @@ fn alpha_test(in: VsOut, a: f32) {
     }
 }
 
-// Fogged like the surface a decal sits on, so bullet holes and smoke
-// take the same colour as the wall behind them.
+// Fogged as the surface behind it.
 fn shade(in: VsOut) -> vec4<f32> {
     let t = sample_image(tex, in.uv, in.flags);
     alpha_test(in, t.a * in.rgba.a);
@@ -148,14 +137,8 @@ fn shade(in: VsOut) -> vec4<f32> {
     return vec4(rgb, t.a * in.rgba.a);
 }
 
-// A sprite without `useAlpha` carries its fade in its rgb and alpha 1
-// (`fx::sim`, CoDMP.exe 0x48e7d0); a `GL_ONE GL_ONE` material reads no
-// source alpha, so `Renderer::set_fx_quads` hands it alpha 1 too. What alpha
-// is left scales the colour, times the texture's alpha under
-// `GL_SRC_ALPHA GL_ONE` (`FX_VERT_TEX_ALPHA`).
-// Fog onto `GL_ONE` fades toward black, not the fog colour (CoDMP.exe
-// 0x4d2ad0): adding fog colour would brighten glows the further into the
-// fog they sit.
+// A sprite without `useAlpha` carries its fade in its rgb and alpha 1 (0x48e7d0). Fog
+// onto `GL_ONE` fades toward black, or it would brighten glows (0x4d2ad0).
 fn shade_additive(in: VsOut) -> vec4<f32> {
     let t = sample_image(tex, in.uv, in.flags);
     alpha_test(in, t.a * in.rgba.a);
@@ -167,9 +150,8 @@ fn shade_additive(in: VsOut) -> vec4<f32> {
     return vec4(rgb, 0.0);
 }
 
-// `GL_ONE GL_ONE_MINUS_SRC_COLOR`: the colour adds and screens what is
-// behind by itself, so black draws nothing; alpha is never read. Its
-// destination is not `GL_ONE`, so it fogs toward the fog colour.
+// `GL_ONE GL_ONE_MINUS_SRC_COLOR`: black draws nothing and alpha is never read.
+// The destination is not `GL_ONE`, so it fogs toward the fog colour.
 fn shade_screen(in: VsOut) -> vec4<f32> {
     let t = sample_image(tex, in.uv, in.flags);
     alpha_test(in, t.a * in.rgba.a);
@@ -189,15 +171,8 @@ fn shade_screen(in: VsOut) -> vec4<f32> {
     return shade_screen(in);
 }
 
-// The fade over the gap to the opaque scene behind: a sprite's fade
-// distance is half its smaller half-extent times vc_softParticles, at least
-// a unit and at most 32, so a spark at a wall stays visible and a big
-// explosion card does not vanish into the ground.
-//
-// A feathered quad (`in.feather` > 0) takes z_feather.hlsl's (or CoD4's
-// zfeather.hlsl's) fade in its place: alpha times saturate(|scene z - sprite z| * featherParms.x) in
-// retail's clip z, whose near offset cancels in the difference. Neither
-// fades a quad drawn in a soft pipeline only for the other.
+// The gap to the scene behind over half the quad's smaller half-extent times
+// vc_softParticles (1..32); a feathered quad's by featherParms.x instead.
 fn soft_fade(in: VsOut) -> f32 {
     let frag = in.clip;
     let n = soft.p.x;
@@ -232,17 +207,8 @@ fn soft_fade(in: VsOut) -> f32 {
     return vec4(c.rgb * soft_fade(in), 0.0);
 }
 
-// CoD4's distortion_scale_zfeather_dtex.hlsl and distortion_zfeather.hlsl
-// (cod4-effects.md 17) on a quad whose `feather` and `size` carry the
-// material's distortionScale.xy (FX_VERT_DISTORT): the offset map (the
-// material's colour map), as 2 n - 1, bends the scene copy's lookup
-// along the sprite's tangent and binormal in clip space, scaled by the
-// vertex colour's red and green; where the copy's depth at the bent
-// point is nearer than the sprite's clip z, the unbent point is read
-// instead. The colour is the copy times the vertex blue, the alpha the
-// map's times the vertex alpha. The tangent is the quad's u axis, the
-// binormal tangent x normal with the normal toward the eye. D3D9's half
-// texel lookup offset is left out: wgpu samples at texel centres.
+// distortion_*zfeather*.hlsl (cod4-effects.md 17); `feather` and `size` carry
+// distortionScale.xy. No D3D9 half texel offset: wgpu samples at texel centres.
 @fragment fn fs_distort(in: VsOut) -> @location(0) vec4<f32> {
     let n = sample_image(tex, in.uv, in.flags);
     let p = in.world_pos;

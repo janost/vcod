@@ -279,7 +279,6 @@ struct Blacks {
     volume: wgpu::TextureView,
 }
 
-/// The tables group and what it binds.
 pub struct Tables {
     pub layout: wgpu::BindGroupLayout,
     pub group: wgpu::BindGroup,
@@ -398,7 +397,6 @@ impl Tables {
         self.probes.len() as u32 - 1
     }
 
-    /// Binds `view` in place of a plain texture.
     pub fn set_plain(&mut self, which: Plain, view: wgpu::TextureView) {
         *match which {
             Plain::EntProbes => &mut self.ent_probes,
@@ -409,9 +407,8 @@ impl Tables {
         self.stale = true;
     }
 
-    /// Rebuilds the group when a reserve replaced a buffer, the images or
-    /// the probes changed, or a plain view did. Call once a frame, before
-    /// any encoding.
+    /// Rebuilds the group when a buffer, the images, the probes or a plain view
+    /// changed. Call once a frame, before any encoding.
     pub fn prepare(&mut self, device: &wgpu::Device) {
         // every table is asked: each clears its own flag
         let replaced = [
@@ -477,11 +474,9 @@ impl Tables {
         self.images.clear_dirty();
     }
 
-    /// Shrinks the image buckets to their use (`ImageBuckets::fit_plan`),
-    /// a batch at a time: after each batch but the last the group lets go
-    /// of the old arrays and the GPU finishes, so they are freed before the
-    /// next batch allocates. What the buckets held before; `None` once a
-    /// load.
+    /// Shrinks the image buckets to their use, a batch at a time: after each
+    /// but the last the GPU finishes, so the old arrays are freed before the
+    /// next allocates. Returns what the buckets held; `None` once a load.
     pub fn fit_images(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) -> Option<Usage> {
         let (before, batches) = self.images.fit_plan()?;
         for (i, batch) in batches.iter().enumerate() {
@@ -504,10 +499,8 @@ impl Tables {
         self.transforms.reserve_rows(device);
     }
 
-    /// Writes every table's changed rows. Call after encoding, before the
-    /// submit: the queue applies the writes ahead of the submit's commands.
-    /// Reports the entity draws skipped past the records' reserve to the
-    /// profiler.
+    /// Call after encoding, before the submit: the queue applies the writes
+    /// ahead of the submit's commands.
     pub fn flush(&mut self, queue: &wgpu::Queue) {
         crate::frame_prof::count(
             crate::frame_prof::Count::SkippedDraws,
@@ -523,10 +516,8 @@ impl Tables {
         self.instances.flush(queue);
     }
 
-    /// A map unload: empties the world's and the entities' tables, the
-    /// world's probes and volume, and drops every image but the fixed
-    /// ones. The entities' plain textures stay: the entity materials own
-    /// them, and a load rebinds the probes (`EntityMaterials::set_probes`).
+    /// A map unload: drops every image but the fixed ones. The entities' plain
+    /// textures stay, as the entity materials own them.
     pub fn reset(&mut self) {
         self.materials.truncate(0);
         self.lights.truncate(0);
@@ -639,7 +630,6 @@ mod tests {
         assert_eq!(size_of::<SunUniform>(), 624);
     }
 
-    /// The fixed handles tables.wgsl names are `image_buckets`' own.
     #[test]
     fn wgsl_fixed_handles_match_rust() {
         use super::super::image_buckets::{LIGHTMAP_WEIGHTS, SPECULARITY};
@@ -658,10 +648,8 @@ mod tests {
         assert_eq!(value("IMG_SPECULARITY"), SPECULARITY.0);
     }
 
-    /// `img` samples under a branch on a stored value, which WGSL's
-    /// derivative uniformity analysis rejects unless the prelude turns it
-    /// off. Naga 31 does not check derivative uniformity in a fragment
-    /// stage yet, so this guards the prelude against a naga that does.
+    /// Naga 31 does not check derivative uniformity in a fragment stage; this
+    /// guards the prelude against one that does.
     #[test]
     fn table_shader_validates_a_divergent_img_call() {
         let source = table_shader(&[r#"
@@ -738,8 +726,6 @@ struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) r
         );
     }
 
-    /// An entity draw whose records do not fit the reserve is counted, and
-    /// the frame's truncate clears the count.
     #[test]
     fn records_past_the_reserve_count_as_skipped() {
         use crate::renderer::dynamic::RecordSink;
@@ -757,9 +743,6 @@ struct In { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) r
         assert_eq!(t.refused(), 0);
     }
 
-    /// The group builds with partially bound arrays, `prepare` rebuilds it
-    /// after a grow, and a shader of `table_shader` matches the layout and
-    /// draws without a validation error.
     #[test]
     fn tables_group_binds_and_draws() {
         let Some((device, queue)) = test_device() else {

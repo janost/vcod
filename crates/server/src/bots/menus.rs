@@ -4,10 +4,9 @@
 use super::*;
 
 impl Bot {
-    /// The reliable server commands the bot received this tick, as
-    /// `(seq, text)`; returns the `mr` replies to send, in order. `server_id`
-    /// is what the reply must name; `allowed` answers whether a `scr_allow_*`
-    /// cvar lets its weapon through.
+    /// The reliable server commands the bot received this tick, as `(seq, text)`; returns the `mr`
+    /// replies to send, in order. `server_id` is what the reply must name; `allowed` answers
+    /// whether a `scr_allow_*` cvar lets its weapon through.
     pub(crate) fn observe(
         &mut self,
         server_id: i32,
@@ -22,13 +21,11 @@ impl Bot {
                     // `set_client_cvar` quotes the value (hud protocol doc 0.1).
                     self.main_menu = menu.trim_matches('"').to_string();
                 }
-                // A restart reruns `ClientConnect` without a gamestate and
-                // reopens the menus under the indices the last level used
-                // (the `n` is what the probes forget them on too).
+                // A restart reruns `ClientConnect` without a gamestate and reopens the menus under
+                // the indices the last level used.
                 ["n"] => self.rearm(),
-                // `switchToWeapon` and a use pickup's `a <n>`: a cgame
-                // selects `n` and its cmds ask for it (combat doc 9.8), so the
-                // bot's byte does too; the pickup half reads only the byte.
+                // `switchToWeapon` and a use pickup's `a <n>`: a cgame selects `n` and its cmds ask
+                // for it (combat doc 9.8); the pickup half reads only the byte.
                 ["a", w] => {
                     // The held mask is 64 bits: a weapon past it is never held.
                     if let Ok(w) = w.parse::<u8>()
@@ -107,10 +104,8 @@ impl Bot {
         self.loadout = Some((menu.to_string(), weapon));
     }
 
-    /// A new gamestate reruns `ClientConnect` and reopens the menus under the
-    /// indices the last one used; without the clear the bot never spawns
-    /// again (the same rejoin the probes learned). No patrol watch carries
-    /// into the new level either.
+    /// A new gamestate reruns `ClientConnect` and reopens the menus under the indices the last one
+    /// used: without the clear the bot never spawns again.
     pub fn rearm(&mut self) {
         self.stage = Stage::Wander;
         self.end_throw();
@@ -202,11 +197,8 @@ pub(super) const WEAPON_MENUS: [WeaponMenu; 4] = [
     ),
 ];
 
-/// United Offensive's menus (`pakuo00.pk3`), the same files with
-/// `mg30cal_mp` added to the American and British, `svt40_mp` and
-/// `dp28_mp` to the Russian, `gewehr43_mp` and `mg34_mp` to the German.
-/// The three light machine guns fire only off their bipod
-/// (coduo-movement.md 6, 7), which a bot deploys ([`Bot::bipod`]).
+/// United Offensive's menus (`pakuo00.pk3`): the same files with more weapons, the light machine
+/// guns among them, which fire only off their bipod (coduo-movement.md 6, 7; [`Bot::bipod`]).
 pub(crate) const WEAPON_MENUS_UO: [WeaponMenu; 4] = [
     (
         "american",
@@ -308,8 +300,7 @@ mod tests {
         assert_eq!(bot.observe(SID, &[(3, "t 0")], &all), Vec::<String>::new());
     }
 
-    /// A menu opened while the script would lose the answer gets one once it
-    /// would not: the last opened, under the main menu it has by then.
+    /// The last opened, under the main menu it has by then.
     #[test]
     fn a_menu_held_behind_a_yell_is_answered_once() {
         let mut bot = Bot::new("axis", false, 1);
@@ -345,8 +336,8 @@ mod tests {
         assert_eq!(bot.observe(SID, &[], &all), Vec::<String>::new());
     }
 
-    /// The stock balance moves a player there and back: the weapon menu
-    /// answered at the join opens again with another answered since.
+    /// The stock balance moves a player there and back: the weapon menu answered at the join opens
+    /// again with another answered since.
     #[test]
     fn a_menu_opened_again_after_another_is_answered_again() {
         let mut bot = Bot::new("axis", false, 1);
@@ -358,8 +349,7 @@ mod tests {
         }
     }
 
-    /// A UO bot answers from UO's menus, the light machine guns among them,
-    /// and a two-nation menu offers both nations' weapons.
+    /// A two-nation menu offers both nations' weapons.
     #[test]
     fn a_uo_bot_picks_from_uos_menus() {
         let mut seen = std::collections::HashSet::new();
@@ -420,8 +410,7 @@ mod tests {
         assert!(bot.observe(SID, &[(2, "t 1")], &|_: &str| false).is_empty());
     }
 
-    /// `switchToWeapon`'s `a <n>` moves the bot's byte, as a cgame's
-    /// selection, until `ps.weapon` reads it: the pickup reads only the cmd.
+    /// As a cgame's selection, until `ps.weapon` reads it.
     #[test]
     fn an_a_command_selects_the_weapon_the_cmds_ask_for() {
         let (mut bot, mut v) = engaged(21);

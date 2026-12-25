@@ -1,27 +1,10 @@
-//! Six roaming bots on a map (`dm`, shoot off, 4000 ticks) per seed: counts
-//! the bot-ticks stalled (every position over the 12 s before lies within
-//! 150 units of the first) and the falls (unstick spells that start on the
-//! ground off a ladder and end 48+ lower) and the deaths, and prints where
-//! each stall began and each bot died. A bot with a UO LMG's bipod down
-//! holds still on purpose and is not counted. `held` counts the stalled
-//! bot-ticks whose 12 s hold a tick `BotBody::holds` names (with
-//! `SHOOT=1` mostly fights and cover), as `bot_match` splits its count;
-//! each stall line's `ago` is the ticks since the bot last held.
-//! `seated` counts the stalled bot-ticks in a UO vehicle's seat, which
-//! the driver's route owns, not the walk's follower.
-//! Run: COD_DIR=<install> cargo run --release -p vcod-server --example ship_stalls [seed...]
-//! `MAP=` picks the map (mp_ship), `GAMETYPE=` the gametype (dm), `BOTS=`
-//! how many (6), `TICKS=` the length, and `TRACE=<slot,...>:<from>:<to>` prints
-//! those bots' every tick in the range. `UO=1` runs a United Offensive
-//! server (`uo/` over `main/`, protocol 22) and counts the sprinting
-//! bot-ticks too. `SHOOT=1` turns the bots' fire on and adds the kills,
-//! the frag kills and the frags that killed their own thrower. Each seed
-//! ends with the edges the followers gave up on (40 ticks without
-//! closing, or the bot's own unstick) and those with another body within
-//! 64 units (`Server::bot_edge_stalls`), and the bot-ticks held up by a
-//! body: moving under 60 units/s with another bot within 64 toward the
-//! waypoint, not holding on purpose (`held_by_a_body`); `HELD=<ticks>`
-//! prints each such spell at least that long.
+//! Roaming bots on one map, per seed: where each stall began and each bot died, and the bot-ticks
+//! stalled (12 s within 150 units), `held` (a hold in those 12 s, `ago` the ticks since the last)
+//! and `seated` in a vehicle, the falls, the deaths, the edges given up and those by a body.
+//! `COD_DIR=<install> cargo run --release -p vcod-server --example ship_stalls [seed...]`, with
+//! `MAP` (mp_ship), `GAMETYPE` (dm), `BOTS` (6), `TICKS` (4000), `SET=name=value,...`, `UO=1`,
+//! `SHOOT=1` (adds the kills), `TRACE=<slot,...>:<from>:<to>` (those bots' every tick),
+//! `HELD=<ticks>` (each spell held up by a body that long) and `NAVCACHE=<dir>`.
 
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -122,7 +105,7 @@ fn main() {
                 .filter_map(|s| sv.bot_body(s).filter(|b| b.playing).map(|b| (s, b.origin)))
                 .collect();
             for slot in sv.bot_slots() {
-                // Shoot is off: a death is a `kill`, a minefield or a fall.
+                // Without `SHOOT=1` a death is a `kill`, a minefield or a fall.
                 let dead = sv.bot_body(slot).filter(|b| b.dead);
                 if !died[slot]
                     && let Some(b) = &dead
@@ -174,7 +157,8 @@ fn main() {
                             .map(|(s, o, _)| (s, o.map(|x| x.round()))),
                     );
                 }
-                // Falls.
+                // A fall is an unstick spell from the ground off a ladder that ends over 48 units
+                // lower.
                 if b.unsticking && !was[slot] {
                     spell[slot] = (b.on_ground && !b.on_ladder).then_some(b.origin);
                 }
@@ -216,7 +200,6 @@ fn main() {
                     }
                     _ => {}
                 }
-                // Stalls.
                 let h = &mut hist[slot];
                 h.push_back(b.origin);
                 if h.len() > WINDOW {
@@ -273,9 +256,8 @@ fn main() {
             edges[0], edges[1]
         );
         if shoot {
-            // victim guid, num, team, name, attacker guid, num, team, name,
-            // weapon, damage, means of death, hit location; `dm` logs no
-            // teams, so its lines are two fields short.
+            // num, team, name of the victim, then of the attacker, weapon, damage, means of death,
+            // hit location; UO adds a guid before each num.
             let kills: Vec<Vec<String>> = sv
                 .script_log()
                 .iter()
@@ -290,8 +272,7 @@ fn main() {
                 .filter(|k| k.len() >= 10)
                 .collect();
             let frag = |k: &Vec<String>| k[k.len() - 2].starts_with("MOD_GRENADE");
-            // The attacker's number: after the victim's guid, number,
-            // team (`tdm`) and name and the attacker's guid.
+            // With the guids these are the two numbers, without them (1.1) the two teams.
             let own: Vec<&Vec<String>> = kills
                 .iter()
                 .filter(|k| frag(k) && k[1] == k[k.len() / 2 - 1])
@@ -318,10 +299,8 @@ fn main() {
     );
 }
 
-/// Whether a bot at `at`, last tick at `last`, is held up by another body
-/// on its way to `wp`: it moved under 3 units across (60 units/s) and
-/// another body stands within 64 across and 64 up or down toward the
-/// waypoint (within 60 degrees of it).
+/// Whether a bot at `at`, last tick at `last`, moved under 3 units across (60 units/s) with another
+/// body within 64 across and 64 up or down, within 60 degrees of the way to `wp`.
 fn held_by_a_body(
     at: [f32; 3],
     last: [f32; 3],

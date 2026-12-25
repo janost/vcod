@@ -1,12 +1,4 @@
-//! CoD4's depth of field and effect feather on the live path:
-//! vcod-server's war on mp_crash with us joined on allies, played through
-//! `Cod4Client::pump` as `main` runs a frame (the session's map off
-//! `cod4_fly::load`, a headless renderer at the client's 4 samples).
-//! Up the sight, the pump hands the renderer a depth of field that
-//! blurs the frame, and `r_dof_enable` 0 draws it sharp; a `zfeather`
-//! smoke sprite standing in the ground ahead fades into it, and
-//! `r_zFeather` 0 draws it hard. `VCOD_C4_SHOTS=<dir>` writes the frames.
-//! Needs `COD4_DIR` and an adapter with BC textures (lavapipe will do).
+//! CoD4's depth of field (up the sight) and effect feather on the live path.
 
 use super::*;
 use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};

@@ -1,10 +1,8 @@
-//! The sprites over a player's head: the icon a script sets with
-//! `.headicon` / `.headiconteam`, then one of the killcam marker, the
-//! disconnected icon and the talk balloon. Retail's player sprite pass is
-//! cgame 0x300274d0; docs/research/cod11-gametypes-re-bel.md, section 7.3.
-//! A United Offensive vehicle draws its own icon (uo cgame 0x30021771,
-//! coduo-diff.md 9), and a bought vehicle's owner icon its three chevrons
-//! (`eType` 15, coduo-diff.md 19.4.1).
+//! The sprites over a player's head (cgame 0x300274d0;
+//! docs/research/cod11-gametypes-re-bel.md, section 7.3): the script's icon,
+//! then the killcam marker, the disconnected icon or the talk balloon. And
+//! United Offensive's vehicle and owner icons (uo cgame 0x30021771,
+//! coduo-diff.md 9 and 19.4.1).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -57,10 +55,9 @@ enum Second<'a> {
     Talk,
 }
 
-/// Which second sprite `num` carries. `own` is our client number, `viewer`
-/// the viewed one (`ps.clientNum`), `voice` its live quick-chat icon; the
-/// voice icon, else the talk balloon, shows only to a teammate or a
-/// spectator.
+/// Which second sprite `num` carries. `viewer` is the viewed client
+/// (`ps.clientNum`), `voice` its live quick-chat icon; that and the talk
+/// balloon show only to a teammate or a spectator.
 fn second<'a>(
     num: u32,
     eflags: i32,
@@ -145,10 +142,9 @@ pub struct Scene<'a> {
     pub time: i32,
 }
 
-/// Up to two sprites per drawn player: the head icon the viewer may see,
-/// then the second sprite 16 units over it (over the head bone when no
-/// icon drew). Both the player and the viewer need a roster entry, as
-/// retail's `infoValid`.
+/// The head icon the viewer may see, then the second sprite 16 units over it,
+/// or over the head bone. Both the player and the viewer need a roster entry
+/// (`infoValid`).
 pub fn quads(s: &Scene, right: Vec3, up: Vec3) -> Vec<FxQuad> {
     let p = s.protocol;
     let Some(viewer_team) = u32::try_from(s.viewer)
@@ -272,12 +268,9 @@ fn vehicle_icon(
     Some(sized_sprite(centre, VEHICLE_RADIUS, right, up, shader))
 }
 
-/// A bought vehicle's owner icon (uo cgame 0x30021540, `eType` 15; the
-/// server sends it to the buyer only, coduo-diff.md 19.4.1): three
-/// chevrons turned 180 degrees over `pos.trBase`, the `k`th on a 1500 ms
-/// cycle `k * 500` ms ahead. Each falls 80 units from `leanf` (the script's
-/// `radius`), fading in over its first 500 ms and out over its last, and
-/// all fade out over the 2 s before `time`; the alpha is that to the 1.5.
+/// A bought vehicle's owner icon (uo cgame 0x30021540, `eType` 15, coduo-diff.md 19.4.1):
+/// three chevrons 500 ms apart on a 1500 ms cycle, falling 80 units from `leanf`, fading
+/// at both ends of the cycle and before `time`.
 fn owner_icon(p: &Cod1Wire, ent: &EntityState, time: i32, right: Vec3, up: Vec3) -> Vec<FxQuad> {
     let base = Vec3::new(
         ent.get_f32(p, EsField::PosTrBase0),
@@ -550,9 +543,7 @@ mod tests {
         assert!(quads(&scene, Vec3::Y, Vec3::Z).is_empty());
     }
 
-    /// uo cgame 0x30021540: three upside-down chevrons on staggered
-    /// 1500 ms cycles, falling from `leanf` and fading at both ends of the
-    /// cycle and over the last 2 s before the entity's `time`.
+    /// uo cgame 0x30021540.
     #[test]
     fn an_owner_icon_cycles_three_falling_chevrons() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;

@@ -119,9 +119,7 @@ impl Ui {
     }
 
     /// `Item_ListBox_HandleKey` (0x40011da0) for the server list under the
-    /// cursor, which the mouse pass ahead of it has focused: the arrows,
-    /// Home, End and page keys move the selection. With nothing selected an
-    /// arrow picks the first row.
+    /// cursor. With nothing selected an arrow picks the first row.
     pub(super) fn server_list_key(&mut self, code: KeyCode) -> bool {
         let Some((m, i)) = self.hover else {
             return false;
@@ -212,14 +210,9 @@ impl Ui {
         };
     }
 
-    /// A wheel notch. Over the map, Mods, player, mute or server info list it
-    /// scrolls that list a row, and in a menu with the server list it pages
-    /// that list; retail scrolls no list, and vcod keeps the scroll on purpose.
-    /// Elsewhere, as in retail: no item's key handler takes the wheel, so the
-    /// menu's `execKey` for `MWHEELDOWN` (205) or `MWHEELUP` (206) runs, else
-    /// it steps the focus as Tab does, and its release follows in the same
-    /// frame (docs/research/cod11-front-end.md section 19, "The wheel"). An
-    /// edit field keeps it.
+    /// A wheel notch: scrolls the list under the cursor (vcod's own, on purpose), else
+    /// runs the menu's `execKey` for the wheel, else steps the focus (cod11-front-end.md
+    /// section 19, "The wheel"). An edit field keeps it.
     pub fn wheel(&mut self, down: bool, shell: &Shell) -> Vec<UiEffect> {
         let mut out = Vec::new();
         self.options.new_input();
@@ -442,8 +435,6 @@ mod tests {
         click_at, click_item, click_named, map_list, top_name, type_text, ui, ui_with_menu,
     };
 
-    /// The server info popup's rows past its first page are reached by the
-    /// wheel: a long serverinfo no longer hides the player rows.
     #[test]
     fn the_server_info_list_scrolls() {
         let Some(mut ui) = ui() else { return };
@@ -605,8 +596,6 @@ mod tests {
         assert_eq!(ui.tops[FEEDER_MODS], 16 - listbox::view_max(&item));
     }
 
-    /// 1.5's nine-column list: the hardware and PunkBuster columns draw
-    /// icons, a column-wide square from half a row down.
     #[test]
     fn a_15_server_list_draws_the_hardware_and_punkbuster_icons() {
         let mut ui = ui_with_menu(
@@ -646,8 +635,6 @@ mod tests {
         );
     }
 
-    /// A filter that shortens a scrolled list shows it from the top, and a
-    /// Quick Refresh starts there; the last scroll step stays reachable.
     #[test]
     fn a_shortened_server_list_shows_its_rows() {
         let mut ui = ui_with_menu(
@@ -695,8 +682,6 @@ mod tests {
         assert_eq!(ui.tops[FEEDER_SERVERS], 0);
     }
 
-    /// New Favorite with a host name says that it looks the name up, then
-    /// how it went.
     #[test]
     fn a_favourite_by_host_name_is_looked_up() {
         let mut ui = ui_with_menu("{ }");

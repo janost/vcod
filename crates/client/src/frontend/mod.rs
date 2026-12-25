@@ -1,16 +1,10 @@
 //! Contains routines ported from the RTCW-MP GPL source, Copyright (C) 1999-2010 id Software LLC, a ZeniMax Media company.
 //! See NOTICE.
 //!
-//! The front end: the stock main menu, server browser and its popups
-//! (password, server info, filter, favourites), options screens, quit and
-//! error popups drawn from their `.menu` files and driven by mouse and keys,
-//! as the UI module does while no game is up, and the main menu again over a
-//! game with `cl_ingame` 1 (docs/research/cod11-front-end.md).
-//! The Mods menu lists the mod directories and switches `fs_game`, which
-//! rebuilds the UI off the new search path. Start New Server launches a
-//! `vcod-server` and joins it ([`create`]). Menus vcod cannot run yet
-//! (single player, the language and record restarts) are refused with a
-//! console line instead of drawing screens whose controls do nothing.
+//! The front end: the stock menus drawn from their `.menu` files and driven by
+//! mouse and keys, as the UI module does, with no game up and again over one
+//! (docs/research/cod11-front-end.md). Menus vcod cannot run (single player,
+//! the language and record restarts) are refused with a console line.
 
 pub mod browser;
 pub mod cod2;
@@ -121,10 +115,9 @@ const UI_CVARS: [&str; 12] = [
 const SCROLLBAR_SIZE: f32 = 16.0;
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
 
-/// `UI_SetActiveMenu`'s ids (ui_mp_x86.dll 0x4000d810) that vcod opens
-/// menus through. The last one used is the UI's active menu type
-/// (0x401bf42c), which decides whether a script menu may replace the
-/// focused menu; cases 10 and 11 both leave 10.
+/// `UI_SetActiveMenu`'s ids (ui_mp_x86.dll 0x4000d810). The last one used
+/// (0x401bf42c) decides whether a script menu may replace the focused menu;
+/// cases 10 and 11 both leave 10.
 pub const UIMENU_NONE: i32 = 0;
 pub const UIMENU_MAIN: i32 = 1;
 pub const UIMENU_INGAME: i32 = 2;
@@ -178,7 +171,6 @@ pub enum UiEffect {
 }
 
 impl UiEffect {
-    /// `line` for the console, run as `origin`.
     fn console(line: String, origin: Origin) -> UiEffect {
         match origin {
             Origin::Menu => UiEffect::Command(line),
@@ -237,24 +229,19 @@ pub struct Ui {
     state: Vec<Vec<ItemState>>,
     /// Open menus, drawn in order (`menuStack`'s visible ones).
     open: Vec<usize>,
-    /// The stack's menus an `outOfBoundsClick` closed, which retail leaves
-    /// on the stack without their visible flag (`Menus_HandleOOBClick`,
-    /// 0x40013500): each with how many of `open` sit under it, in stack
-    /// order. `focus_menu` may name one; no menu has the keys then.
+    /// The menus an `outOfBoundsClick` closed, which retail leaves on the stack
+    /// without their visible flag (0x40013500): each with how many of `open`
+    /// sit under it. No menu has the keys while `focus_menu` names one.
     hidden: Vec<(usize, usize)>,
     /// The open menu with `WINDOW_HASFOCUS`, which takes the keys
-    /// (`Menu_GetFocused`, 0x40016970): the last one opened, or the one an
-    /// off-menu click went to ([`Ui::click_menu`]); the stack keeps its order.
+    /// (`Menu_GetFocused`, 0x40016970).
     focus_menu: Option<usize>,
     fonts: Option<UiFonts>,
     /// Mouse position on the 640x480 grid.
     cursor: [f32; 2],
-    /// The item a click at the cursor goes to, as (menu, item): the top
-    /// menu's, or one of a menu below it when the cursor is off the top
-    /// menu's rect ([`Ui::hit`]).
+    /// The (menu, item) a click at the cursor goes to ([`Ui::hit`]).
     hover: Option<(usize, usize)>,
-    /// The items with `WINDOW_MOUSEOVER`, as (menu, item): each one whose
-    /// `mouseEnter` ran and whose `mouseExit` has not. Overlapping items
+    /// The items with `WINDOW_MOUSEOVER`, as (menu, item); overlapping items
     /// all have it.
     over: HashSet<(usize, usize)>,
     pub browser: Browser,
@@ -289,14 +276,11 @@ pub struct Ui {
     arenas: Vec<create::Arena>,
     /// The selected row of `FEEDER_ALLMAPS`.
     map_row: usize,
-    /// `FEEDER_PLAYER_LIST`'s and CoD2's `FEEDER_MUTELIST`'s cleaned names
-    /// (one list, `UI_FeederCount` Mac 0x156946), their client numbers
-    /// (CoD2's only), the selected row (0 until a pick, as retail's zeroed
-    /// `uiInfo`) and next rebuild.
+    /// `FEEDER_PLAYER_LIST`'s and CoD2's `FEEDER_MUTELIST`'s cleaned names (one
+    /// list, `UI_FeederCount` Mac 0x156946), and CoD2's client numbers.
     players: Vec<String>,
     player_clients: Vec<u32>,
-    /// `CL_IsPlayerMuted` for the mute list, bit `n` for client `n`, set
-    /// each frame ([`Self::set_muted`]).
+    /// `CL_IsPlayerMuted` for the mute list, bit `n` for client `n`.
     muted: u64,
     player_row: usize,
     players_due: Option<Instant>,
@@ -329,30 +313,22 @@ pub struct Ui {
     opening: u32,
     /// Nested [`Ui::run`] calls.
     running: u32,
-    /// How many more menus the input or event at hand may open
-    /// ([`stack::MAX_OPENS`]).
+    /// For the input or event at hand ([`stack::MAX_OPENS`]).
     opens_left: u32,
-    /// A key reached the UI with no focused menu: `_UI_KeyEvent`
-    /// (0x4000d6f0) took the UI down and left the menus on the stack,
-    /// still flagged visible, until a menu opens again.
+    /// A key reached the UI with no focused menu: `_UI_KeyEvent` (0x4000d6f0)
+    /// took the UI down and left the menus on the stack until one opens again.
     down: bool,
-    /// The `textRect` (x and baseline, width, height) of each item whose
-    /// paint runs `Item_Text_Paint` ([`paints_text`]), as its paints left
-    /// it, as (menu, item): `Item_SetTextExtents` (0x40013bb0)
-    /// sets it at the first paint and keeps it, an autowrapped item's lines
-    /// move it to the last line, and the focus and the click test it
-    /// ([`Self::text_rect`]). A load clears it, as `Item_SetScreenCoords`
-    /// (0x4000fd00) zeroes the width.
+    /// By (menu, item), the `textRect` its paints left, which the focus and the click
+    /// test: `Item_SetTextExtents` (0x40013bb0) sets it at the first paint and keeps it.
+    /// A load clears it, as `Item_SetScreenCoords` (0x4000fd00) does.
     text_rects: RefCell<HashMap<(usize, usize), [f32; 4]>>,
-    /// `uiDC.realTime`, ms since the first [`Self::frame`]: the clock the
-    /// focus pulse reads ([`paint::pulse`]); 0 until a frame runs.
+    /// `uiDC.realTime`, ms since the first [`Self::frame`], for the focus
+    /// pulse.
     real_time: i32,
     clock: Option<Instant>,
-    /// The clock under `VCOD_FRAME_DIGEST`, which the pulses and the edit
-    /// cursor read in place of the wall clock ([`Self::set_digest_clock`]).
+    /// Under `VCOD_FRAME_DIGEST`, in place of the wall clock.
     digest_clock: Option<i32>,
-    /// The menus the lists loaded; the script menus the server precached
-    /// follow them ([`Self::load_script_menus`]).
+    /// The script menus the server precached follow the lists' ones.
     list_menus: usize,
     /// The `UI_SetActiveMenu` id the last menu opened through
     /// (`UIMENU_*`).
@@ -455,7 +431,6 @@ mod tests {
         (m, start)
     }
 
-    /// A UI over one menu file, `ui_mp/m.menu`, holding `body`.
     pub(super) fn ui_with_menu(body: &str) -> Ui {
         let mut fs = Pk3Fs::empty();
         fs.overlay(

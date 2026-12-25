@@ -1,15 +1,7 @@
-//! `--probe-vehicle driver|gunner`: the client half of the United Offensive
-//! vehicle capture. `client-probes/probe_vehicle` puts client 0 beside the
-//! first tank's right flank and client 1 beside its left, facing the hull;
-//! the driver taps use 2 s after its spawn and the gunner 4 s after, so
-//! they take seats 1 and 2, then each runs a fixed script of moves, view
-//! sweeps and trigger pulls. Prints a `VEH` line per snapshot for every
-//! vehicle and every seated player. Writes no fixture of its own: pair it
-//! with `--save-snapshots --capture-tag <tag>` on one of the two.
-//!
-//! `--probe-uo-weapon` runs the same step machine on foot: it takes the
-//! server's `a` select, then `hold` sights and holds the trigger wherever
-//! the gsc aims it.
+//! `--probe-vehicle`: the client half of the United Offensive vehicle capture.
+//! client-probes/probe_vehicle puts client 0 and 1 beside the first tank; the
+//! driver taps use 2 s after its spawn and the gunner 4 s after, so they take
+//! seats 1 and 2. `--probe-uo-weapon` runs the same step machine on foot.
 
 use std::time::Instant;
 use vcod_common::net::flags::ET_MISSILE;
@@ -26,19 +18,14 @@ pub enum VehicleRole {
     /// The gunner holding its MG past the overheat (`fireHeat` 0.04 a
     /// round at 10 rounds/s: 2.5 s).
     Overheat,
-    /// Alone in every seat in turn ([`SEATS`]): the pitch clamp, the sight,
-    /// the hull turned to the view, the seat cycle and the exit. Pair it
-    /// with `--save-slope --capture-tag <tag>` for the seated replay.
+    /// Alone in every seat in turn: the pitch clamp, the sight, the seat cycle
+    /// and the exit. For --save-slope.
     Seats,
-    /// Alone in the driver's seat ([`DRIVE`]): straight, a forward right
-    /// turn, a reverse left turn, the hull turned to the view, the main gun
-    /// and the coaxial MG, then out. Pair it with `--save-slope
-    /// --capture-tag <tag>`: each snapshot line carries the vehicle's
-    /// entity state as `veh=`, for the server's drive replay.
+    /// Alone in the driver's seat: the drives, both guns, then out. For
+    /// --save-slope, whose lines carry the vehicle as veh=.
     Drive,
-    /// Alone in the gunner's seat ([`GUN`]): the gun swept past its pitch
-    /// spans and around, each sweep held so the gun settles. Pair it with
-    /// `--save-slope --capture-tag <tag>` (the `veh=` lines carry the gun).
+    /// Alone in the gunner's seat: the gun swept past its pitch spans and
+    /// around. For --save-slope.
     Gun,
     /// Sits still in every seat in turn ([`SIT`]) while a shooter fires at
     /// it, then gets out: `client-probes/probe_vehicle_armor`.
@@ -46,9 +33,8 @@ pub enum VehicleRole {
     /// Drives straight ahead for 6 s ([`RAM`]) into whatever stands
     /// there, then stops and gets out: `client-probes/probe_vehicle_ram`.
     Ram,
-    /// [`Self::Ram`]'s drive, out at full throttle 1 s in ([`BAIL`]): the
-    /// vehicle rolls on driverless into whatever stands ahead
-    /// (`client-probes/probe_vehicle_ram`'s driverless run-over).
+    /// The ram's drive, out at full throttle: the vehicle rolls on driverless
+    /// (client-probes/probe_vehicle_ram).
     Bail,
 }
 
@@ -58,29 +44,23 @@ pub enum WeaponScript {
     /// Sight and hold the trigger for a minute, aimed by the gsc
     /// (`client-probes/probe_vehicle_armor` keeps the clip full).
     Hold,
-    /// [`Self::Hold`] with every cmd at the newest snapshot's view, so a
-    /// gsc `setPlayerAngles` every frame steers every round; `Hold` keeps
-    /// its first view and lets the rebase fight the gsc
-    /// (docs/research/coduo-vehicles.md 13).
+    /// Hold with every cmd at the newest snapshot's view, so a gsc
+    /// setPlayerAngles steers every round (docs/research/coduo-vehicles.md 13).
     Aim,
-    /// [`Self::Aim`]'s view with the buttons, `wbuttons` and `up` the gsc
-    /// last asked for through an `iPrintLn` of `PROBE_IN <buttons>
-    /// <wbuttons> <up> [<forward> <right>]` (`client-probes/probe_leanhit`,
-    /// `probe_spawnbody`): the gsc sets the lean, the stance, the keys and
-    /// every trigger pull on the server's clock.
+    /// Aim's view with the buttons, wbuttons and up the gsc asks for by
+    /// iPrintLn `PROBE_IN <buttons> <wbuttons> <up> [<forward> <right>]`
+    /// (client-probes/probe_leanhit).
     Direct,
-    /// A pullback of a second and a throw at the newest snapshot's view,
-    /// twice, 7 s apart: the grenade part of
-    /// `client-probes/probe_scriptmodel`, any patch.
+    /// Two one second pullbacks and throws at the newest snapshot's view, 7 s
+    /// apart (client-probes/probe_scriptmodel).
     Throw,
     /// A melee tap every 1.5 s at the newest snapshot's view, any patch
     /// (`client-probes/probe_missileedge`).
     Melee,
 }
 
-/// One step: how long it holds, the moves, the buttons, and the view as
-/// offsets from the view at the use tap, ramped linearly from the previous
-/// step's.
+/// One step. The view is an offset from the view at the use tap, ramped
+/// linearly from the previous step's.
 struct Step {
     label: &'static str,
     ms: u128,
@@ -135,9 +115,8 @@ const fn foot(label: &'static str, ms: u128, buttons: u8, view: [f32; 2]) -> Ste
     step(label, ms, 0, 0, buttons, view)
 }
 
-/// Steps that end early once a vehicle in the snapshot has these seats
-/// taken (`animMovetype` bit n for seat n): the gunner waits for the
-/// driver before its use tap, the driver for both before it drives.
+/// Steps that end early once the seats are taken (`animMovetype` bit n for seat
+/// n), so the gunner boards after the driver.
 const WAIT_DRIVER: &str = "wait_driver";
 const CREW: &str = "crew";
 
@@ -149,9 +128,6 @@ fn gate(label: &str) -> Option<i32> {
     }
 }
 
-/// From the spawn: the driver climbs in, waits for the gunner, drives straight, turns right while the turret
-/// swings, stops and fires the main gun, reverses turning left, holds the
-/// coaxial MG (button 0x20), then fires again.
 const DRIVER: &[Step] = &[
     step("settle", 2000, 0, 0, 0, [0.0, 0.0]),
     step("use", 150, 0, 0, BUTTON_USE, [0.0, 0.0]),
@@ -199,13 +175,8 @@ const OVERHEAT: &[Step] = &[
 ];
 
 /// One player through every seat of the vehicle beside it
-/// (docs/research/coduo-vehicles.md, the capture). Seat 1: the pitch past
-/// the seat's 12000 clamp both ways, the sight, a drive, the hull turned to
-/// the view with `up`, a shot; `nextvehslot` to the gunner: a sweep past
-/// the gun's spans and a burst; `nextvehslot` again (a jeep's passenger
-/// seat, or back to the driver): a sweep past the passenger's arcs and a
-/// shot; then use, the exit. Cycles sit 2.5 s apart (retail spaces them
-/// 1750 ms).
+/// (docs/research/coduo-vehicles.md, the capture). Seat cycles sit 2.5 s apart,
+/// past retail's 1750 ms.
 const SEATS: &[Step] = &[
     step("settle", 2000, 0, 0, 0, [0.0, 0.0]),
     step("use", 150, 0, 0, BUTTON_USE, [0.0, 0.0]),
@@ -255,9 +226,7 @@ const DRIVE: &[Step] = &[
     step("hold", 60_000, 0, 0, 0, [0.0, 0.0]),
 ];
 
-/// Use (seat 1), `nextvehslot` (seat 2), then sweeps past the gun's pitch
-/// spans both ways, round both sides and behind, and a fast flick, each held
-/// a second; then out.
+/// Each sweep is held a second so the gun settles.
 const GUN: &[Step] = &[
     step("settle", 2000, 0, 0, 0, [0.0, 0.0]),
     step("use", 150, 0, 0, BUTTON_USE, [0.0, 0.0]),
@@ -282,9 +251,6 @@ const GUN: &[Step] = &[
     step("hold", 60_000, 0, 0, 0, [0.0, 0.0]),
 ];
 
-/// Still in each seat for 12 s: on foot beside the hull, use (seat 1),
-/// `nextvehslot` (seat 2), `nextvehslot` again (a jeep's passenger seat, or
-/// back to a tank's driver), then out and on foot again.
 const SIT: &[Step] = &[
     step("settle", 10_000, 0, 0, 0, [0.0, 0.0]),
     step("use", 150, 0, 0, BUTTON_USE, [0.0, 0.0]),
@@ -758,8 +724,6 @@ mod tests {
         step("ahead", 1000, 127, 0, 0, [0.0, 90.0]),
     ];
 
-    /// A crew gate ends early once the vehicle's six seats are taken, and
-    /// the next step's view ramps from there.
     #[test]
     fn a_crew_gate_ends_once_the_seats_are_taken() {
         let p = &PROTOCOL_V22;

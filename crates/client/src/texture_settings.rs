@@ -25,9 +25,9 @@ pub struct TextureSettings {
     /// normal and a specular map ([`iwi_picmip`]); 0 off CoD4.
     pub picmip_bump: u32,
     pub picmip_spec: u32,
-    /// 1.1's and 1.5's client (CoDMP.exe 0x4eb1d0, 1.5 0x50ba60): a `#N`
-    /// level of the wrong size refuses the whole image; UO's (CoDUOMP.exe
-    /// 0x505520) and vcod's default filter that level instead.
+    /// 1.1's and 1.5's client (CoDMP.exe 0x4eb1d0, 1.5 0x50ba60) refuses an
+    /// image with a `#N` level of the wrong size; UO's (CoDUOMP.exe 0x505520)
+    /// filters that level instead.
     pub refuse_bad_levels: bool,
     /// CoD1's `r_colorMipLevels` (latched): each level below the first
     /// tinted ([`color_mip_level`]).
@@ -53,9 +53,7 @@ impl Default for TextureSettings {
 }
 
 impl TextureSettings {
-    /// The settings `r_picmip`, `r_picmip2`, `r_texturebits`,
-    /// `r_simpleMipMaps`, `r_weightMipMaps` and `r_textureMode` read as; a
-    /// filter name retail would refuse keeps `prev`'s filter, as
+    /// A filter name retail would refuse keeps `prev`'s filter, as
     /// `GL_TextureMode` leaves the images alone.
     pub fn from_cvars(
         [picmip, picmip2, bits, simple, weight]: [f32; 5],
@@ -75,10 +73,9 @@ impl TextureSettings {
         }
     }
 
-    /// CoD4's three picmip dvars (`R_SetPicmip`, iw3mp.exe 0x617520):
-    /// `r_picmip` for the world's colour maps, `r_picmip_bump` and
-    /// `r_picmip_spec`, each clamped to 0..=3 (0x616d40). vcod's models
-    /// keep every level (cod4-front-end.md 9.3).
+    /// CoD4's `r_picmip`, `r_picmip_bump` and `r_picmip_spec` (`R_SetPicmip`,
+    /// iw3mp.exe 0x617520), clamped to 0..=3 (0x616d40). Models keep every
+    /// level (cod4-front-end.md 9.3).
     pub fn set_cod4_picmip(&mut self, [color, bump, spec]: [f32; 3]) {
         self.picmip = picmip_level(color);
         self.picmip_bump = picmip_level(bump);
@@ -188,10 +185,8 @@ impl TextureFilter {
         })
     }
 
-    /// `R_SetTexFilter` (iw3mp.exe 0x631740): `r_texFilterAnisoMax` capped
-    /// at the card's limit (wgpu's 16) and at least 1, then
-    /// `r_texFilterAnisoMin` capped at that is a linear mipped sampler's
-    /// anisotropy.
+    /// `R_SetTexFilter` (iw3mp.exe 0x631740): `r_texFilterAnisoMax` capped at
+    /// the card's limit (wgpu's 16), `r_texFilterAnisoMin` capped at that.
     pub fn cod4_aniso(self, min: i32, max: i32) -> TextureFilter {
         let max = max.clamp(1, 16);
         TextureFilter {
@@ -200,10 +195,8 @@ impl TextureFilter {
         }
     }
 
-    /// A sampler descriptor for mipmapped images under this filter. The
-    /// anisotropy ([`TextureFilter::aniso`]) rides only the trilinear mode,
-    /// the one wgpu allows it with; retail 1.1 forces
-    /// `r_ext_texture_filter_anisotropic` to 0.
+    /// The anisotropy rides only the trilinear mode, the one wgpu allows it
+    /// with; retail 1.1 forces `r_ext_texture_filter_anisotropic` to 0.
     pub fn sampler<'a>(
         &self,
         label: &'a str,
@@ -236,10 +229,9 @@ pub type LoadLevel<'a> = &'a dyn Fn(&str) -> Option<Image>;
 pub struct Mips<'a> {
     /// Flag 1: build the chain down to 1x1 (0x4ebf20's mip loop).
     pub chain: bool,
-    /// The image's name and a loader for a level by name. A name with
-    /// `#<digits>` takes its next level from `#<digits + 1>` when that
-    /// image exists at half the size (0x4eb1d0); picmip halving reads it
-    /// too.
+    /// The image's name and a loader for a level by name: `#<digits>` takes its
+    /// next level from `#<digits + 1>` when that exists at half the size
+    /// (0x4eb1d0).
     pub custom: Option<(&'a str, LoadLevel<'a>)>,
 }
 
@@ -275,13 +267,9 @@ pub fn skin_levels(fs: &dyn AssetSource) -> impl Fn(&str) -> Option<Image> + '_ 
     }
 }
 
-/// `r_textureMode`'s samplers, repeating, clamped on both axes and clamped
-/// on `s` or `t` alone, at bindings 9, 10, 13 and 14 of group 0 in every
-/// pass that draws mipmapped images, and the fixed `GL_LINEAR` set at 11,
-/// 12, 15 and 16 that images without mipmaps sample through
-/// (`tex_samplers.wgsl`). Images bind without a sampler, so a filter change
-/// rebuilds the samplers and the few group-0 bind groups only, as retail's
-/// `GL_TextureMode` resets every image's filter in place.
+/// `r_textureMode`'s samplers at bindings 9, 10, 13 and 14 of group 0, and the
+/// fixed `GL_LINEAR` set for images without mipmaps at 11, 12, 15 and 16.
+/// Images bind no sampler, so a filter change rebuilds only these.
 pub struct TexSamplers {
     pub repeat: wgpu::Sampler,
     pub clamp: wgpu::Sampler,
@@ -361,11 +349,9 @@ impl TexSamplers {
     }
 }
 
-/// The levels a CoD4 `.iwi` (version 6) drops at `picmip`
-/// (`Image_LoadFromFileWithReader`, iw3mp.exe 0x64244b): none when its
-/// header sets `NOPICMIP` or `NOMIPMAPS` (flags 0x3) or its shorter side
-/// is under 32 texels. Anything else (a CoD2 `.iwi`, another format)
-/// keeps `picmip`.
+/// The levels a CoD4 `.iwi` drops at `picmip` (iw3mp.exe 0x64244b): none under
+/// `NOPICMIP`, `NOMIPMAPS` or a shorter side below 32. Any other format keeps
+/// `picmip`.
 pub fn iwi_picmip(data: &[u8], picmip: u32) -> u32 {
     use vcod_common::iwi::{IwiHeader, flags};
     match IwiHeader::parse_version(data, 6) {
@@ -380,17 +366,9 @@ pub fn iwi_picmip(data: &[u8], picmip: u32) -> u32 {
     }
 }
 
-/// An image as retail uploads it (0x4ebf20): `picmip` levels dropped, the
-/// texture gamma baked in (`gamma::bake_image`) unless the image goes up
-/// unmipped at its own size, the mip chain built from that, then
-/// `r_texturebits` on every level. Block-compressed images lose whole mip
-/// levels while both sides stay above 4 and halve to whole blocks, and keep
-/// their own chain only with
-/// `chain`; uncompressed ones are halved to `size >> picmip` and stored at
-/// 16 bits a texel with `r_texturebits 16` (0x4ebe30). Returns an
-/// uncompressed image's levels below level 0 (empty without `chain`).
-/// Under `store.refuse_bad_levels` a `#N` level of the wrong size swaps
-/// the image for `*default`, as a missing image draws.
+/// An image's levels as retail uploads them (0x4ebf20). Returns the
+/// uncompressed levels below 0, empty without `chain`; under
+/// `store.refuse_bad_levels` a wrong `#N` level swaps in `*default`.
 pub fn prepare(
     img: &mut Image,
     picmip: u32,
@@ -488,9 +466,8 @@ const COLOR_MIP_TINTS: [[u8; 4]; 16] = [
     [0, 0, 255, 128],
 ];
 
-/// An RGBA level `n` under `r_colorMipLevels` (0x4ebb90, called from
-/// 0x4ebf20's mip loop at 0x4ec26e): each colour channel
-/// `(c * (255 - a) + tint * a) >> 8`, alpha kept.
+/// `r_colorMipLevels` on an RGBA level `n` (0x4ebb90, called at 0x4ec26e): each
+/// colour channel `(c * (255 - a) + tint * a) >> 8`, alpha kept.
 fn color_mip_level(px: &mut [u8], n: usize) {
     let Some(&[r, g, b, a]) = COLOR_MIP_TINTS.get(n) else {
         return;
@@ -504,13 +481,9 @@ fn color_mip_level(px: &mut [u8], n: usize) {
     }
 }
 
-/// A DXT level `n` of `texels` (its width times height) under
-/// `r_colorMipLevels` (0x4ebc00 through 0x4ebd60): the two 565 endpoints of
-/// the first `(texels - 1) / 16 + 1` blocks' colour halves blend toward
-/// the tint per field, truncating. A DXT3 or DXT5 block whose endpoint
-/// order flips gets them swapped back and each index's low bit flipped
-/// where its high bit is clear (0 and 1 trade, 2 and 3 stay, as retail
-/// does).
+/// `r_colorMipLevels` on a DXT level `n` of `texels` (0x4ebc00..0x4ebd60): the
+/// 565 endpoints blend toward the tint per field, truncating. Flipped DXT3 and
+/// DXT5 endpoints swap back, and indices 0 and 1 trade.
 fn color_mip_blocks(level: &mut [u8], format: TextureFormat, texels: u32, n: usize) {
     let Some(&[r, g, b, a]) = COLOR_MIP_TINTS.get(n) else {
         return;
@@ -596,9 +569,8 @@ impl Down<'_> {
                     );
                     self.refused = true;
                 }
-                // UO warns and filters; 1.1 and 1.5 refuse the whole image
-                // (cod11-front-end.md 14, "Custom mip levels"). Stock UO
-                // skins land here, so debug.
+                // 1.1 and 1.5 refuse the image (cod11-front-end.md 14, "Custom
+                // mip levels"). Stock UO skins land here, so debug.
                 _ => log::debug!(
                     "custom mipmap image '{next}' should be {} x {}, is {} x {}; filtering instead",
                     want.0,
@@ -667,10 +639,8 @@ fn drop_levels(img: &mut Image, picmip: u32, down: &mut Down) {
     }
 }
 
-/// One level down as 0x4eb1d0 builds it with `r_simpleMipMaps 1` and
-/// `r_weightMipMaps 0` (their defaults): each texel the truncated mean of
-/// a 2x2 block. An image one texel wide or high averages neighbouring
-/// pairs instead.
+/// One level down by default (0x4eb1d0): the truncated mean of each 2x2 block,
+/// or of neighbouring pairs when a side is one texel.
 fn halve(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
     let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
     let mut out = vec![0u8; (nw * nh * 4) as usize];
@@ -699,10 +669,9 @@ fn halve(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
     (nw, nh, out)
 }
 
-/// `r_weightMipMaps` in (0, 1] (0x4eb3d7..): each channel
-/// `trunc(sum * k + top_left * w)` with `k = (1 - w) * 0.25` stored as a
-/// float, the rest in x87 precision (exact in f64 for these magnitudes).
-/// A side of one averages pairs as the box does.
+/// `r_weightMipMaps` in (0, 1] (0x4eb3d7): each channel `trunc(sum * k +
+/// top_left * w)`, `k = (1 - w) * 0.25` stored as a float, the rest in x87
+/// precision (exact in f64 here).
 fn halve_weighted(w: u32, h: u32, px: &[u8], wt: f32) -> (u32, u32, Vec<u8>) {
     if w == 1 || h == 1 {
         return halve(w, h, px);
@@ -727,10 +696,9 @@ fn halve_weighted(w: u32, h: u32, px: &[u8], wt: f32) -> (u32, u32, Vec<u8>) {
     (nw, nh, out)
 }
 
-/// `r_simpleMipMaps 0` (0x4eac90, Q3's `R_MipMap2`): each texel the 1 2 2 1
-/// by 1 2 2 1 kernel over the 4x4 block around its 2x2, coordinates wrapped
-/// by the side's mask, divided by 36 truncating. With a side of one it
-/// writes nothing, so the level is the first texels of the one above.
+/// `r_simpleMipMaps 0` (0x4eac90): a 1 2 2 1 by 1 2 2 1 kernel, wrapped by the
+/// side's mask, divided by 36 truncating. With a side of one it writes nothing,
+/// so the level is the first texels of the one above.
 fn halve_kernel(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
     let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
     if w == 1 || h == 1 {
@@ -758,10 +726,9 @@ fn halve_kernel(w: u32, h: u32, px: &[u8]) -> (u32, u32, Vec<u8>) {
     (nw, nh, out)
 }
 
-/// `r_texturebits 16`: an image with any alpha below 255 goes up as
-/// `GL_RGBA4`, an opaque one as `GL_RGB5` (0x4ebe30), every level by level
-/// 0's alpha. The driver's rounding is not in the binary; this rounds to
-/// nearest and widens back.
+/// `r_texturebits 16` (0x4ebe30): `GL_RGBA4` with any alpha below 255 in level
+/// 0, else `GL_RGB5`. The driver's rounding is not in the binary; this rounds
+/// to nearest.
 fn quantize_16(px: &mut [u8], opaque: bool) {
     let q = |v: u8, bits: u32| -> u8 {
         let max = (1u32 << bits) - 1;
@@ -801,17 +768,13 @@ mod tests {
         }
     }
 
-    /// A `#N` level at i64::MAX ends the custom chain instead of
-    /// overflowing (BUG-086).
     #[test]
     fn the_last_custom_level_ends_the_chain() {
         assert_eq!(next_custom_level("a#3.tga").as_deref(), Some("a#4.tga"));
         assert_eq!(next_custom_level("x#9223372036854775807.tga"), None);
     }
 
-    /// `r_colorMipLevels 1`: level 1 half red, level 2 the box of tinted
-    /// level 1 then half green (0x4ebb90 runs in place, so the next level
-    /// filters the tint down); level 0 and alpha untouched.
+    /// 0x4ebb90 runs in place, so the next level filters the tint down.
     #[test]
     fn color_mip_levels_tint_each_level_from_the_tinted_one_above() {
         let tinted = Store {
@@ -837,8 +800,7 @@ mod tests {
         assert_eq!(&plain[0][..4], &[100, 50, 200, 77]);
     }
 
-    /// A DXT level's endpoints blend per 565 field; DXT1 keeps their order
-    /// where DXT5 swaps them back and trades indices 0 and 1 (0x4ebc00).
+    /// DXT1 keeps the endpoints' order where DXT5 swaps them back (0x4ebc00).
     #[test]
     fn color_mip_levels_tint_dxt_endpoints() {
         // white over black, index pattern 0 1 2 3 repeated
@@ -952,8 +914,6 @@ mod tests {
         assert_eq!(mips[0][0], 1);
     }
 
-    /// A mipmapped BC image whose sides are blocks but not powers of two
-    /// stops at the last level that is whole blocks.
     #[test]
     fn picmip_keeps_compressed_levels_whole_blocks() {
         let chain = Mips {
@@ -1147,9 +1107,6 @@ mod tests {
         assert_eq!(levels[0], vec![0; 16]);
     }
 
-    /// 1.1 and 1.5 refuse the whole image over a `#N` level of the wrong
-    /// size: it goes up as `*default` with its own chain. Through picmip
-    /// too, and a fitting level or none passes as before.
     #[test]
     fn a_wrong_sized_custom_level_refuses_the_image_on_1_1() {
         let refuse = Store {
@@ -1296,8 +1253,7 @@ mod tests {
         assert_eq!(halve_kernel(4, 1, &line), (2, 1, line[..8].to_vec()));
     }
 
-    /// 1.7's picmip refusal (iw3mp.exe 0x64244b): flags 0x3 or a side
-    /// under 32; a CoD2 header keeps the level.
+    /// iw3mp.exe 0x64244b.
     #[test]
     fn cod4_iwi_header_refuses_picmip() {
         let head = |version: u8, flags: u8, w: u16, h: u16| {
@@ -1316,7 +1272,7 @@ mod tests {
         assert_eq!(iwi_picmip(&head(5, 1, 512, 256), 2), 2);
     }
 
-    /// `R_SetTexFilter`'s linear mipped anisotropy (iw3mp.exe 0x631740).
+    /// iw3mp.exe 0x631740.
     #[test]
     fn cod4_anisotropy_is_the_minimum_under_the_maximum() {
         let tri = TextureFilter::by_name("GL_LINEAR_MIPMAP_LINEAR").unwrap();

@@ -29,9 +29,9 @@ const SURFACE_NAMES: [&str; 23] = [
 /// explode on a vehicle plays (`CG_EntityEvent`, uo cgame 0x300233c0).
 const SURF_VEHICLE: u8 = 23;
 
-/// The csv's impact-type literals (docs/research/efx-grammar.md, 6a), 1.1's
-/// nine and United Offensive's (`uo_cgame_mp_x86.dll` 0x3001dfb0's list of
-/// 22, docs/research/coduo-diff.md section 8).
+/// The csv's impact types: 1.1's nine (docs/research/efx-grammar.md, 6a) and
+/// United Offensive's (uo cgame 0x3001dfb0, docs/research/coduo-diff.md section
+/// 8).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 enum ImpactKind {
     BulletSmallNormal,
@@ -164,11 +164,9 @@ fn parse_impacts_csv(text: &str) -> ImpactTable {
     table
 }
 
-/// Every `fx/*.csv`, in name order, a later file overriding an earlier
-/// one's rows (`CG_RegisterImpactEffects`, uo cgame 0x3001dfb0, which lists
-/// the directory and sorts it). 1.1's paks ship only `fx/iw_impacts.csv`;
-/// UO's add `fx/gmi_impacts.csv` ahead of their own `iw_impacts.csv`.
-/// Built through [`Asset::find`], uncached: [`init`] keeps the table.
+/// Every `fx/*.csv` in name order, a later file overriding an earlier one's
+/// rows (`CG_RegisterImpactEffects`, uo cgame 0x3001dfb0). Uncached: [`init`]
+/// keeps the table.
 impl Asset for ImpactTable {
     const KIND: AssetKind = AssetKind::ImpactEffects;
 
@@ -201,9 +199,7 @@ fn load(fs: &dyn AssetSource) -> ImpactTable {
 #[cfg(not(test))]
 static TABLE: LazyLock<RwLock<ImpactTable>> = LazyLock::new(RwLock::default);
 
-// Tests run side by side on threads of their own: one's `init` swapped the
-// table under another's `resolve` (the reopen test's flake), so each test
-// thread holds its own.
+// One test's `init` must not swap the table under another's `resolve`.
 #[cfg(test)]
 thread_local! {
     static TABLE: std::cell::RefCell<ImpactTable> = std::cell::RefCell::default();
@@ -244,16 +240,14 @@ pub enum Resolved {
         /// The `ctx.muzzles` key of the tag it plays on, which its
         /// `relative` elements ride (`CG_MuzzleFlash`, syscall 0xe5).
         bolt: Option<u32>,
-        /// Ejected brass, whose `cullrange` retail measures from the view
-        /// weapon's last `tag_brass`: `CG_EjectBrass` hands syscall 0xe5
-        /// 0x305430c0 (cgame 0x30038ae9), which only the view weapon's
-        /// draw in `CG_AddPlayerWeapon` writes (0x30037151).
+        /// Retail measures the brass's `cullrange` from the view weapon's last
+        /// `tag_brass`: `CG_EjectBrass` hands syscall 0xe5 0x305430c0 (cgame
+        /// 0x30038ae9), which only the view weapon's draw writes.
         brass: bool,
     },
-    /// `EV_PLAY_FX_ON_TAG`: `path` on `entity`'s `tag`, which the caller
-    /// poses ([`crate::fx::sim::FxSystem::spawn_on_tag`]). `entity` is
-    /// `u32::MAX` on the playerState ring, as `GameEvent` has it; `slot`
-    /// is the event's parm, the bolt's key.
+    /// `EV_PLAY_FX_ON_TAG`; the caller poses the tag
+    /// ([`crate::fx::sim::FxSystem::spawn_on_tag`]). `entity` is `u32::MAX` on
+    /// the playerState ring; `slot` is the event's parm, the bolt's key.
     OnTag {
         path: String,
         entity: u32,
@@ -310,11 +304,8 @@ pub struct ResolveCtx<'a> {
     pub cs: &'a CsLayout,
 }
 
-/// Every `.efx` a CoD1 level can play off its events: the impact table's
-/// rows, the flash fallbacks, `FLESH_NOBLOOD`, the effect configstrings
-/// configstring 7's weapons' flash, eject and explosion effects, and on
-/// United Offensive the vehicles' wheel dust. The
-/// gamestate preloads them (`FxSystem::preload`).
+/// Every `.efx` a CoD1 level can play off its events, for the gamestate's
+/// preload (`FxSystem::preload`).
 pub fn level_effects(
     configstrings: &[String],
     cs: &CsLayout,
@@ -357,18 +348,16 @@ pub fn level_effects(
 }
 
 /// The `.efx` an effect id names: configstring `780 + id`, ids 1..63
-/// (`CG_PlayFx`, cgame 0x3001db20, which prints an error and plays nothing
-/// for any other id), United Offensive's 80-slot block past 917
-/// (`CsLayout`). `None` for an id out of range or an empty slot.
+/// (`CG_PlayFx`, cgame 0x3001db20), United Offensive's 80 slots past 917.
+/// `None` for an id out of range or an empty slot.
 pub fn effect_path<'a>(configstrings: &'a [String], cs: &CsLayout, id: i32) -> Option<&'a str> {
     let path = configstrings.get(cs.slot(CsRange::Effect, id)?)?;
     (!path.is_empty()).then_some(path.as_str())
 }
 
-/// `CG_PlayFxOnTag`'s read of configstring `844 + slot` (cgame
-/// 0x3001db80): the effect id in the two leading digits, the tag after
-/// them. Retail turns the two characters into an id without checking them
-/// (0x3001dbb5..0x3001dbbf); `None` here for a short or non-digit string.
+/// Configstring `844 + slot` (`CG_PlayFxOnTag`, cgame 0x3001db80): the effect
+/// id in two digits, then the tag. Retail does not check the digits
+/// (0x3001dbb5..0x3001dbbf); `None` here for a string without them.
 pub fn fx_tag<'a>(
     configstrings: &'a [String],
     layout: &CsLayout,
@@ -383,11 +372,9 @@ pub fn fx_tag<'a>(
     Some((id, &cs[2..]))
 }
 
-/// `CG_EjectBrass` (cgame 0x30038a30, docs/research/cod11-events-and-fx.md
-/// 5d): the weapon's `lastShotEjectEffect` for `EV_FIRE_WEAPON_LASTSHOT`
-/// when it has one, else its `shellEjectEffect`, on the shooter's
-/// `tag_brass`. Nothing under `cg_brass 0`, for weapon 0, a weapon with
-/// neither effect, or a shooter whose tag is not posed this frame.
+/// `CG_EjectBrass` (cgame 0x30038a30, docs/research/cod11-events-and-fx.md 5d):
+/// the last shot's own effect when the weapon has one, on the shooter's
+/// `tag_brass`, if that is posed this frame.
 fn eject_brass(ev: &GameEvent, ctx: &ResolveCtx) -> Option<Resolved> {
     if !ctx.eject_brass {
         return None;
@@ -421,13 +408,11 @@ fn fire_ejects_brass(ev: &GameEvent, ctx: &ResolveCtx) -> bool {
         .is_some_and(|def| !def.bolt_action)
 }
 
-/// The flesh hit `cg_blood 0` draws (docs/research/cod11-events-and-fx.md,
-/// the surface type table).
+/// The flesh hit `cg_blood 0` draws.
 pub const FLESH_NOBLOOD: &str = "fx/impacts/flesh_hit_noblood.efx";
 
 /// The body the view rides, whose shots `CG_Tracer` draws no tracer for
-/// (docs/research/cod11-events-and-fx.md 6): `ps.clientNum` while `pm_flags`
-/// carries [`PMF_VIEW_BODY`], else none.
+/// (docs/research/cod11-events-and-fx.md 6).
 pub fn view_body(pm_flags: i32, ps_client_num: i32) -> Option<u32> {
     if pm_flags & PMF_VIEW_BODY == 0 {
         return None;
@@ -435,11 +420,9 @@ pub fn view_body(pm_flags: i32, ps_client_num: i32) -> Option<u32> {
     u32::try_from(ps_client_num).ok()
 }
 
-/// `CG_CalcMuzzlePoint`'s point for a player body whose model has no
-/// `tag_flash` (a gunner, whose weapon is not drawn): the snapshot's
-/// `pos.trBase` raised by `bg_viewheight_prone`, `_crouched` or
-/// `_standing` on the `eFlags` stance (cgame 0x30039440, 1.5 0x3003ab90,
-/// UO 0x30048b60; docs/research/cod11-events-and-fx.md 6).
+/// `CG_CalcMuzzlePoint`'s point for a body without a `tag_flash` (a gunner):
+/// `trBase` raised by the stance's `bg_viewheight` (cgame 0x30039440, 1.5
+/// 0x3003ab90, UO 0x30048b60; docs/research/cod11-events-and-fx.md 6).
 pub fn muzzle_fallback(tr_base: Vec3, eflags: i32) -> Vec3 {
     let eye = if eflags & EF_PRONE != 0 {
         VIEW_PRONE
@@ -526,12 +509,9 @@ fn vehicle_flash(ev: &GameEvent, ctx: &ResolveCtx) -> Option<Resolved> {
     })
 }
 
-/// A United Offensive round the client traces itself (docs/research/
-/// coduo-diff.md 19, "Client-traced rounds"): a vehicle's or a turret's
-/// fire event with parm bit 7. `CG_FireWeapon` hands the bit to the flash
-/// (uo cgame 0x30047ef6), which traces from the flash's tag once the flash
-/// plays (0x30045c80), so a round whose flash does not play is not traced.
-/// 1.1's turrets send parm 0, so the bit gates the protocol too.
+/// A vehicle's or a turret's round the client traces itself, off the flash's
+/// tag once the flash plays (0x30045c80): a fire event with parm bit 7
+/// (docs/research/coduo-diff.md 19.2). 1.1's turrets send parm 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientRound {
     pub entity: u32,
@@ -584,10 +564,9 @@ pub fn client_round(ev: &GameEvent, ctx: &ResolveCtx) -> Option<ClientRound> {
     })
 }
 
-/// The weapon a fire event fires: United Offensive's `CG_FireWeapon` (uo
-/// cgame 0x30047d20) takes the parm's low seven bits when they are set, else
-/// `es.weapon`. Applied to vehicles and the gunner's event, the only
-/// carriers whose parm was read for it here.
+/// United Offensive's `CG_FireWeapon` (uo cgame 0x30047d20) takes the parm's
+/// low seven bits when they are set, else `es.weapon`. For vehicles and the
+/// gunner's event, the only carriers whose parm was read for it.
 pub fn fire_weapon(ev: &GameEvent) -> i32 {
     let parm = ev.parm & 0x7f;
     if parm >= 1 && (ev.e_type == ET_VEHICLE_V22 || ev.event == EV_UO_FIRE_WEAPONC) {
@@ -643,9 +622,8 @@ fn fire_flash(ev: &GameEvent, ctx: &ResolveCtx) -> Vec<Resolved> {
                 Some(weapons) => usize::try_from(ev.weapon)
                     .ok()
                     .and_then(|i| weapons.get(i)?.as_ref()?.view_flash_effect.clone()),
-                // A loaded weapon file with no `worldFlashEffect` flashes
-                // nothing (a grenade, binoculars); the class guess stands in
-                // only for a weapon not loaded.
+                // The class guess stands in only for a weapon not loaded: a file without
+                // a `worldFlashEffect` (a grenade, binoculars) flashes nothing.
                 None => match weapon_def(ctx, ev.weapon) {
                     Some(def) => def.world_flash_effect.clone(),
                     None => Some(
@@ -688,12 +666,8 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
     match ev.event {
         EV_NONE => vec![Resolved::Known],
 
-        // eventParm is the byte-dir surface normal; `ev.dir` (origin2) is zero
-        // on these events (doc section 2). Retail draws the tracer from here,
-        // in `CG_BulletHitWall` and `CG_BulletHitFlesh`, not from the fire
-        // event: `EV_BULLET_TRACER` has no MP case (doc section 6).
-        // `other_entity_num` is the shooter. The client-hit pair is the
-        // victim's copy of a flesh hit and carries no effect of its own.
+        // The parm is the normal, `other_entity_num` the shooter; `ev.dir` is zero (doc
+        // section 2). Retail draws the tracer from the hit (doc section 6).
         EV_BULLET_HIT_SMALL
         | EV_BULLET_HIT_LARGE
         | EV_BULLET_HIT_CLIENT_SMALL
@@ -723,9 +697,8 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
                     brass: false,
                 });
             }
-            // Every surface type, flesh included (doc section 6). Not
-            // `fx/tagged/tracers.efx`, which is the AA gun's tracer. Chance
-            // roll, distance gate and geometry live in `FxSystem::spawn_tracer`.
+            // Every surface type, flesh included (doc section 6).
+            // `fx/tagged/tracers.efx` is the AA gun's tracer.
             let muzzle = shot_origin(ctx.muzzles, ctx.shot_fallbacks, ev.other_entity_num)
                 .filter(|_| ctx.view_body != Some(ev.other_entity_num));
             if let Some(muzzle_pos) = muzzle {
@@ -759,11 +732,8 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
 
         EV_EJECT_BRASS => known_or(eject_brass(ev, ctx).into_iter().collect()),
 
-        // eventParm is the surface normal here too (doc section 2). `_NOMARKS`
-        // only suppresses the decal, so both rocket ids read the same csv row.
-        // `grenade_bounce` is blank in stock data and resolves to `Known`.
-        // An explode then adds the weapon's own `projExplosionEffect`
-        // (cod11-events-and-fx.md 5a), empty on every stock 1.1 weapon.
+        // The parm is the surface normal (doc section 2). `_NOMARKS` only
+        // suppresses the decal; an explode adds `projExplosionEffect` (5a).
         EV_GRENADE_BOUNCE | EV_GRENADE_EXPLODE | EV_ROCKET_EXPLODE | EV_ROCKET_EXPLODE_NOMARKS => {
             let kind = match ev.event {
                 EV_GRENADE_BOUNCE => ImpactKind::GrenadeBounce,
@@ -802,9 +772,8 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
             known_or(out)
         }
 
-        // `playFx` (docs/research/cod11-events-and-fx.md 2): the effect at the
-        // temp entity, on syscall 0xe3's up axis or, for `EV_PLAY_FX_DIR`,
-        // on the forward `es.scale` carries as a byte dir (0x3001e6ce).
+        // At the temp entity, on syscall 0xe3's up axis or, for `EV_PLAY_FX_DIR`, on the
+        // byte dir in `es.scale` (0x3001e6ce; docs/research/cod11-events-and-fx.md 2).
         EV_PLAY_FX | EV_PLAY_FX_DIR => {
             let Some(path) = effect_path(ctx.configstrings, ctx.cs, ev.parm) else {
                 return vec![Resolved::Known];
@@ -826,9 +795,8 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
             }]
         }
 
-        // `playFxOnTag` (docs/research/cod11-events-and-fx.md 2): the tag
-        // pair at configstring `844 + parm`, played where the caller poses
-        // the tag on the event's own entity.
+        // Played where the caller poses the tag on the event's own entity
+        // (docs/research/cod11-events-and-fx.md 2).
         EV_PLAY_FX_ON_TAG => {
             let Some((path, tag)) = fx_tag(ctx.configstrings, ctx.cs, ev.parm)
                 .and_then(|(id, tag)| Some((effect_path(ctx.configstrings, ctx.cs, id)?, tag)))
@@ -843,10 +811,8 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
             }]
         }
 
-        // United Offensive's server-rolled tracer (case 0x30023172, `EV_BULLET_TRACER`
-        // in 1.1's numbering): `trBase` to `origin2` through 0x30048260, the
-        // weapon in the parm. No 1.1 server raises it, and 1.1's cgame has no
-        // case for it (doc section 6).
+        // United Offensive's server-rolled tracer (0x30023172): `trBase` to `origin2`,
+        // the weapon in the parm. 1.1's cgame has no case for it (doc section 6).
         EV_BULLET_TRACER => {
             let end = Vec3::from(ev.dir);
             if end == Vec3::ZERO {
@@ -861,10 +827,8 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
             }]
         }
 
-        // United Offensive's bullet hit (pre-event 0x30048e60): the normal
-        // and the reflected effect of the shooter's weapon's `ammoType` row,
-        // the reflection on the byte dir `es.scale` carries; the tracer as
-        // 1.1's, none for a grenade's or a projectile's.
+        // United Offensive's bullet hit (0x30048e60), the reflection on the
+        // byte dir in `es.scale`; no tracer for a grenade or a projectile.
         EV_UO_BULLET_HIT => {
             let def = weapon_def(ctx, ev.weapon);
             let row = def.and_then(|d| UO_BULLET_ROWS.iter().position(|r| *r == d.ammo_type));
@@ -911,11 +875,8 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
             known_or(out)
         }
 
-        // United Offensive's explodes (`CG_EntityEvent` 0x30023355): the
-        // impact table's row for the explosion type in `es.scale` (smoke's
-        // on the grenade's `g_body` tag, an explode on a vehicle from the
-        // row's vehicle column when it has one), then the weapon's own
-        // `projExplosionEffect`. Type 8, `none`, skips the row.
+        // United Offensive's explodes (0x30023355): the row for the type in
+        // `es.scale` (8 has none), then the weapon's `projExplosionEffect`.
         EV_UO_PROJECTILE_EXPLODE | EV_UO_PROJECTILE_EXPLODE_NOMARKS => {
             let nomarks = ev.event == EV_UO_PROJECTILE_EXPLODE_NOMARKS;
             let surf = ev.surf_type.clamp(0, SURFACE_NAMES.len() as i32 - 1) as u8;
@@ -966,8 +927,7 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
         // flash plays on the seat's tag.
         EV_UO_FIRE_WEAPONC => known_or(vehicle_flash(ev, ctx).into_iter().collect()),
 
-        // Sounds only (`crate::audio::cues`), or nothing at all: the attached
-        // fx pair and the attachments reach the jump table's default or its
+        // Sounds only (`crate::audio::cues`), or the jump table's default or
         // no-op (uo cgame 0x30023564).
         EV_UO_FATIGUE_LAST_SOUND
         | EV_UO_FATIGUE_SOUND
@@ -1105,9 +1065,6 @@ mod tests {
         }
     }
 
-    /// `playFx`'s two events read the effect off configstring `780 + parm`;
-    /// the plain one plays on the up axis, the `_DIR` one along the byte dir
-    /// in `es.scale`. An id outside 1..63 or an empty slot plays nothing.
     #[test]
     fn play_fx_resolves_the_effect_configstring() {
         let mut cs = vec![String::new(); 2048];
@@ -1155,9 +1112,6 @@ mod tests {
         }
     }
 
-    /// `EV_PLAY_FX_ON_TAG` reads its pair at `844 + parm`: the effect id
-    /// in two digits, then the tag, on the event's own entity. A pair
-    /// naming an empty effect slot or a malformed string plays nothing.
     #[test]
     fn play_fx_on_tag_reads_the_tag_pair() {
         let mut cs = vec![String::new(); 2048];
@@ -1296,10 +1250,7 @@ mod tests {
         }
     }
 
-    /// A gunner's body has no `tag_flash` (his weapon is not drawn), so
-    /// `CG_CalcMuzzlePoint` puts his round's start at `trBase` plus the
-    /// stance's `bg_viewheight`: his world hits draw their tracer from
-    /// there, and a fire event on him still flashes nothing.
+    /// His weapon is not drawn, so `CG_CalcMuzzlePoint` takes the stance point.
     #[test]
     fn a_body_without_a_flash_tag_traces_from_its_stance_point() {
         let base = Vec3::new(100.0, 200.0, -23.875);
@@ -1362,8 +1313,6 @@ mod tests {
         );
     }
 
-    /// `CG_Tracer` draws nothing for the body the view rides, ours or a
-    /// followed one, and still resolves the impact.
     #[test]
     fn the_viewed_bodys_hits_draw_no_tracer() {
         let mut muzzles = HashMap::new();
@@ -1407,8 +1356,6 @@ mod tests {
         assert!(tracer(&resolve_for(0x20000, 3, 3)));
     }
 
-    /// `CG_BulletHitFlesh` hands `CG_Tracer` the same shooter, impact and
-    /// `surfType` the wall path does and spawns no effect.
     #[test]
     fn client_hit_draws_the_flesh_tracer_and_no_effect() {
         let mut muzzles = HashMap::new();
@@ -1595,8 +1542,8 @@ mod tests {
         }
     }
 
-    /// playerState-ring fire events carry `entity_num == u32::MAX`; the live
-    /// frame (`live_frame.rs`) inserts a synthetic muzzle under that key.
+    /// The live frame puts a synthetic muzzle under `u32::MAX`, the playerState
+    /// ring's entity.
     #[test]
     fn view_marker_fire_event_resolves_to_a_directed_flash_at_the_synthetic_muzzle() {
         let mut muzzles = HashMap::new();
@@ -1685,9 +1632,7 @@ mod tests {
         }
     }
 
-    /// First person flashes the fired weapon's view effect, or nothing when
-    /// its file has none (`CG_MuzzleFlash`, docs/research/cod11-events-and-fx.md
-    /// 5b); anyone else's shot, the world one.
+    /// `CG_MuzzleFlash` (docs/research/cod11-events-and-fx.md 5b).
     #[test]
     fn view_fire_takes_the_view_flash() {
         let mut muzzles = HashMap::new();
@@ -1733,7 +1678,7 @@ mod tests {
         assert_eq!(path(7, 5).as_deref(), Some("fx/muzzleflashes/thompson.efx"));
     }
 
-    /// Impact first, then tracer: the order `CG_BulletHitWall` runs them.
+    /// `CG_BulletHitWall`'s order.
     #[test]
     fn bullet_hit_yields_both_impact_and_tracer_when_both_are_known() {
         let mut table = ImpactTable::default();
@@ -1820,8 +1765,7 @@ mod tests {
         }
     }
 
-    /// 1.1's explodes add the weapon's `projExplosionEffect` after the table
-    /// row; a bounce does not (cod11-events-and-fx.md 5a).
+    /// cod11-events-and-fx.md 5a.
     #[test]
     fn a_1_1_explode_adds_the_weapons_own_effect() {
         let mut table = ImpactTable::default();
@@ -1855,10 +1799,8 @@ mod tests {
         assert_eq!(paths(EV_GRENADE_BOUNCE), [s("fx/b.efx", false)]);
     }
 
-    /// Retail's panzerfaust round (`net/snapshots-panzer-wall.bin`,
-    /// cod11-combat.md 13.6) goes off as 179 on the rocket's own entity
-    /// with the rock it struck as `surfType`, and draws `rocket_explode`'s
-    /// rock row with its mark.
+    /// `net/snapshots-panzer-wall.bin` (cod11-combat.md 13.6): event 179 on the
+    /// rocket's own entity, the rock it struck as `surfType`.
     #[test]
     fn the_panzer_capture_s_explode_draws_the_rocket_row() {
         use vcod_common::net::events::EventTracker;
@@ -1889,7 +1831,6 @@ mod tests {
         }
     }
 
-    /// Skips when the game is not installed (`testing::game_fs`).
     #[test]
     fn real_iw_impacts_csv_matches_the_research_doc() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1917,9 +1858,7 @@ mod tests {
         );
     }
 
-    /// `CG_EjectBrass` (cgame 0x30038a30): a case on each shot of a gun
-    /// without `boltAction`, on `EV_EJECT_BRASS` for one with it, the last
-    /// shot's own effect when the file sets one, nothing under `cg_brass 0`.
+    /// cgame 0x30038a30.
     #[test]
     fn brass_follows_the_weapon_file_and_cg_brass() {
         let mut brass = HashMap::new();
@@ -1988,8 +1927,6 @@ mod tests {
         assert!(paths(EV_EJECT_BRASS, 2, false).is_empty(), "cg_brass 0");
     }
 
-    /// UO's csv grammar: the per-class bullet rows, the explode rows and
-    /// the vehicle column, with a later file's blank cell clearing a row.
     #[test]
     fn uo_csv_rows_parse_and_later_files_override() {
         let mut table = parse_impacts_csv(
@@ -2144,8 +2081,8 @@ mod tests {
         }
     }
 
-    /// The UO capture's kar98k hits (`net/snapshots-uo-quake.bin`): the
-    /// rifle row, normal off the parm, reflection off `es.scale`.
+    /// `net/snapshots-uo-quake.bin`: the normal off the parm, the reflection
+    /// off `es.scale`.
     #[test]
     fn the_uo_capture_bullet_hits_play_the_rifle_rows() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
@@ -2403,9 +2340,6 @@ mod uo_capture_gates {
             .collect()
     }
 
-    /// The tank's main gun on `tag_flash`, its coaxial MG on `tag_altfire`,
-    /// the gunner's MG on `tag_secondary_flash`, each the fired weapon's
-    /// own `worldFlashEffect`; the jeep gunner's .50 on its seat's tag.
     #[test]
     fn the_uo_vehicle_captures_flash_each_gun_on_its_tag() {
         let flash = |w: &str| format!("fx/weapon/muzzleflash/{w}.efx");
@@ -2463,12 +2397,8 @@ mod uo_capture_gates {
         }
     }
 
-    /// The vehicle captures' MG rounds with parm bit 7, the ones the
-    /// server raised no hit or tracer for (`CMD_VEH_FireTurret`,
-    /// `game.mp.uo.i386.so` 0x8f4a7), are traced on the client from their
-    /// gun's tag, the coaxial's hit tracer off `tag_altfire` and the
-    /// gunner's off `tag_secondary_flash`. The jeep's one round without the
-    /// bit came with the server's own bullet hit; the shell is never traced.
+    /// `game.mp.uo.i386.so` 0x8f4a7: parm bit 7 marks a round the server raised
+    /// no hit or tracer for; the jeep fired one without it.
     #[test]
     fn the_uo_vehicle_captures_trace_the_mg_rounds_the_server_left() {
         for (tag, guns) in [
@@ -2510,11 +2440,8 @@ mod uo_capture_gates {
         }
     }
 
-    /// The turret capture (`*-uo-turret.bin`, mp_carentan's mounted MG42
-    /// held on a target): its rounds into the world carry bit 7 and are
-    /// traced from the gun's `tag_flash`, its rounds into the target do not
-    /// and come with the server's rolled `EV_BULLET_TRACER` from the muzzle
-    /// to the hit, which draws a heavy tracer without a second roll.
+    /// `*-uo-turret.bin`: rounds into the world carry parm bit 7, those into
+    /// the target come with the server's `EV_BULLET_TRACER`.
     #[test]
     fn the_uo_turret_capture_traces_its_misses_and_draws_the_served_tracers() {
         let weapons = weapons("uo-turret");
@@ -2563,10 +2490,8 @@ mod uo_capture_gates {
         assert!(tracers >= 50 && tracers < served, "{tracers} of {served}");
     }
 
-    /// The artillery strike: every shell explodes as type 4 on the
-    /// `artillery_explode` row of the surface it hit, carrying the
-    /// binoculars as its weapon; the launches and the incoming warnings
-    /// draw nothing.
+    /// Type 4, the binoculars as its weapon; the launches and the incoming
+    /// warnings draw nothing.
     #[test]
     fn the_uo_artillery_capture_explodes_on_the_artillery_rows() {
         let weapons = weapons("uo-arty");
@@ -2599,8 +2524,6 @@ mod uo_capture_gates {
         assert!(counts[&EV_UO_PROJECTILE_INCOMING] >= 12, "{counts:?}");
     }
 
-    /// The smoke grenade's cloud rides the grenade's own `g_body`, the
-    /// grenade still a missile of the smoke grenade's model when it pops.
     #[test]
     fn the_uo_smoke_capture_bolts_the_cloud_to_the_grenade() {
         let weapons = weapons("uo-smoke");
@@ -2644,7 +2567,6 @@ mod uo_capture_gates {
         }
     }
 
-    /// Every event of the captures is one the client knows.
     #[test]
     fn the_uo_captures_carry_no_unknown_event() {
         for tag in [
@@ -2670,12 +2592,8 @@ mod uo_capture_gates {
         }
     }
 
-    /// A tank's death on retail (`*-uo-wreck.bin`, `probe_vehwreck` on
-    /// mp_cassino; coduo-vehicles.md 15): `_tankeffects_gmi::tank_death`'s
-    /// first blast on `tag_origin` and earthquake at the kill, its burning
-    /// `playLoopedFx` each second until `allow_explode` ten seconds on,
-    /// then the second blast on `tag_origin`. The tank keeps its live model
-    /// throughout and leaves the snapshot half a second after.
+    /// `*-uo-wreck.bin` (coduo-vehicles.md 15): `tank_death`'s blast at the
+    /// kill, its fire each second for ten, then the second blast.
     #[test]
     fn the_uo_wreck_capture_blows_the_tank_up_twice_and_burns_between() {
         use crate::fx::looped::LoopedFx;
@@ -2751,9 +2669,7 @@ mod uo_capture_gates {
         assert_eq!(last_seen, 43750);
     }
 
-    /// A body throwing the smoke grenade or firing the artillery
-    /// binoculars flashes nothing: neither weapon file names a
-    /// `worldFlashEffect`, and `CG_MuzzleFlash` spawns only a set one.
+    /// Neither weapon file names a `worldFlashEffect`.
     #[test]
     fn the_uo_captures_flash_no_grenade_or_binoculars() {
         for (tag, weapon) in [("uo-smoke", 52), ("uo-arty", 6)] {
@@ -2782,9 +2698,8 @@ mod uo_capture_gates {
         }
     }
 
-    /// The tank's shell explodes as type 6 on the `tank_explode` row of
-    /// the ground it hit, not the vehicle column. `uo-tank`'s second shell
-    /// is first seen already exploded and still plays (`CG_ResetEntity`).
+    /// Type 6. `uo-tank`'s second shell is first seen already exploded and
+    /// still plays (`CG_ResetEntity`).
     #[test]
     fn the_uo_tank_capture_shell_explodes_on_the_tank_row() {
         let shells = |tag| {
@@ -2819,10 +2734,8 @@ mod uo_capture_gates {
         }
     }
 
-    /// `uo-shellveh`'s three shells strike the Elefant: each explode is 186
-    /// with the vehicle bit on metal, and draws the `tank_explode` row's
-    /// vehicle column, not the metal one (coduo-vehicles.md 13.9, "A shell
-    /// on a hull").
+    /// `uo-shellveh`'s three shells strike the Elefant: event 186 with the
+    /// vehicle bit on metal (coduo-vehicles.md 13.9, "A shell on a hull").
     #[test]
     fn the_uo_shellveh_capture_explodes_on_the_vehicle_column() {
         let weapons = weapons("uo-shellveh");
@@ -2852,12 +2765,7 @@ mod uo_capture_gates {
         }
     }
 
-    /// `uo-tank`'s shells drawn off a pak whose impact table spells its
-    /// rows as UO's `fx/gmi_impacts.csv` does, with backslashes: each
-    /// explode's row reads its effect and the effect spawns particles.
-    /// Before the pak lookup read a backslash as a slash, every UO
-    /// explode row (tank, artillery, mortar, grenade, rocket, smoke)
-    /// missed its file and drew nothing.
+    /// UO's `fx/gmi_impacts.csv` spells its explode rows with backslashes.
     #[test]
     fn the_uo_tank_capture_shells_draw_off_backslashed_rows() {
         let root = tempfile::tempdir().unwrap();
@@ -2912,8 +2820,7 @@ mod uo_capture_gates {
     mod uo {
         use super::*;
 
-        /// With `COD_DIR` at a UO install: every explode row of the stock
-        /// impact tables names an effect the paks hold and that parses.
+        /// With `COD_DIR` at a UO install.
         #[test]
         fn every_uo_explode_row_reads_its_effect() {
             let Some(fs) = vcod_common::testing::uo_fs() else {

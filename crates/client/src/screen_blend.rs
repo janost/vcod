@@ -1,15 +1,9 @@
-//! The shellshock screen blend, retail's render commands 9 and 10
-//! (CoDMP.exe `0x4d8620`, `0x4d86b0`; docs/research/cod11-shellshock.md,
-//! "Screen blend"): each frame of a shock draws the last capture of the
-//! finished 3D view over this one, then captures the result, so the view
-//! trails. Both run on the gamma scene after the world's post effects and
-//! before the HUD, in retail's byte space. CoD2 draws the capture through
-//! its `shellshock` material (`shell_shock.hlsl`), a quarter of the way to
-//! its luminance (docs/research/cod2-materials.md 9.10), and so does CoD4.
-//! CoD4's flashbang draws its `shellshock_flashed` material instead
-//! ([`ScreenBlend::flash`]): a still captured on the shock's first frame,
-//! scaled and added to every later frame with white (cod4-client-view.md
-//! 8).
+//! The shellshock's screen blend, retail's render commands 9 and 10 (CoDMP.exe
+//! 0x4d8620, 0x4d86b0; docs/research/cod11-shellshock.md, "Screen blend"): the
+//! last capture of the finished view draws over this one, then the result is
+//! captured. It runs on the gamma scene before the HUD. CoD2 and CoD4
+//! desaturate the capture (cod2-materials.md 9.10); CoD4's flashbang adds a
+//! still of its first frame instead (cod4-client-view.md 8).
 
 use crate::renderer::SCENE_FORMAT;
 use crate::renderer::gpu_util;
@@ -100,10 +94,9 @@ impl ScreenBlend {
         self.held = false;
     }
 
-    /// Render command 10 into `pass` (on the scene) at `alpha` (0..1),
-    /// the capture taken `desaturate` of the way to its luminance (0 on
-    /// CoD1, [`COD2_DESATURATE`] on CoD2); skipped with no capture or a
-    /// zero alpha.
+    /// Render command 10 into `pass` at `alpha` (0..1), the capture taken
+    /// `desaturate` of the way to its luminance: 0 on CoD1, [`COD2_DESATURATE`]
+    /// on CoD2.
     pub fn blend(
         &self,
         queue: &wgpu::Queue,
@@ -206,8 +199,8 @@ fn bind(
 mod tests {
     use super::*;
 
-    /// One 60 Hz frame under the 400 ms decay keeps 83% of the last frame;
-    /// a capture the same millisecond keeps 0.99's byte.
+    /// One 60 Hz frame under the 400 ms decay keeps 83%; one in the same
+    /// millisecond keeps 0.99's byte.
     #[test]
     fn alpha_decays_to_a_hundredth_over_the_decay() {
         assert_eq!(alpha(0, 400), 252.0 / 255.0);
@@ -217,9 +210,8 @@ mod tests {
         assert_eq!(alpha(10, 0), 0.0);
     }
 
-    /// CoD2's blend through `shell_shock.hlsl` on a software adapter: a
-    /// capture of one image blended over another at a byte alpha matches
-    /// `lerp(capture, luminance, 0.25)` drawn SrcAlpha, InvSrcAlpha.
+    /// `shell_shock.hlsl`: `lerp(capture, luminance, 0.25)`, drawn SrcAlpha,
+    /// InvSrcAlpha.
     #[test]
     fn cod2_blend_desaturates_the_capture_as_the_hlsl_does() {
         let Some((device, queue)) = crate::renderer::headless::test_device() else {

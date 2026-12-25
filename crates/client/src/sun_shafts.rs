@@ -1,12 +1,8 @@
-//! `vc_sunShafts`, a vcod-only extra (retail has none): light shafts
-//! radiating from the sun's screen position. The sky's pixels near the sun
-//! (the cleared far plane in the MSAA depth) are blurred radially toward it
-//! at half resolution and added into the resolved scene after the 3D draws,
-//! before `vc_bloom`'s blur reads it and before the HUD. The sun's position
-//! is the flare's direction (`SunFlareGpu`), so a map without a sun flare
-//! casts none; occlusion comes from the per-pixel sky mask, so a hidden disc
-//! behind a gappy roof still shafts through the gaps. The strength fades
-//! out as the sun leaves the screen.
+//! `vc_sunShafts` (vcod only): the sky's pixels near the sun, by the cleared
+//! MSAA depth, blurred radially at half resolution and added into the resolved
+//! scene before `vc_bloom` reads it. The sun's direction is the flare's, so a
+//! map without a flare casts none. docs/research/cod11-shader-scripts.md
+//! section 8.7.
 
 use crate::renderer::gpu_util;
 use glam::{Mat4, Vec2, Vec3};
@@ -68,9 +64,8 @@ struct Targets {
 }
 
 impl SunShafts {
-    /// `scene` is the resolved scene target in `scene_format`
-    /// (`Renderer::world_format`), `depth` the frame's MSAA depth (it needs
-    /// `TEXTURE_BINDING`).
+    /// `scene` is the resolved target in `scene_format`; `depth`, the MSAA
+    /// depth, needs `TEXTURE_BINDING`.
     pub fn new(
         device: &wgpu::Device,
         scene_format: wgpu::TextureFormat,

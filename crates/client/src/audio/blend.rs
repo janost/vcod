@@ -28,10 +28,9 @@ pub struct BlendSource {
     pub pos: Vec3,
 }
 
-/// The cgame's lerp of `angles2[1]` over the snapshot pair (uo cgame
-/// 0x30021860): a plain lerp from 0 up; below 0 the whole and the
-/// fractional parts of `|v|` lerp apart, the fraction held under 0.99 (at
-/// or past it, 1), and the sum comes back negated.
+/// The cgame's lerp of `angles2[1]` (uo cgame 0x30021860): below 0 the whole
+/// and the fractional parts of `|v|` lerp apart, the fraction held under 0.99
+/// (at or past it, 1).
 pub fn lerp_blend(cur: f32, next: f32, frac: f32) -> f32 {
     if next >= 0.0 {
         return (next - cur) * frac + cur;
@@ -46,10 +45,9 @@ pub fn lerp_blend(cur: f32, next: f32, frac: f32) -> f32 {
     -whole - part
 }
 
-/// Syscall 199's reading of the lerped value (`CoDUOMP.exe` 0x452ba0): from
-/// 0 up the blend itself at pitch 1; below 0 the fraction of `|v|` is the
-/// blend and its whole part a pitch in hundredths, how
-/// `G_SetSoundBlendAndPitch` packs one (no stock code calls it).
+/// Syscall 199's blend and pitch (`CoDUOMP.exe` 0x452ba0): below 0 the fraction
+/// of `|v|` is the blend and its whole part a pitch in hundredths, how
+/// `G_SetSoundBlendAndPitch` packs one.
 pub fn split(v: f32) -> (f32, f32) {
     if v >= 0.0 {
         return (v, 1.0);
@@ -58,14 +56,9 @@ pub fn split(v: f32) -> (f32, f32) {
     (a - a.floor(), a.floor() * 0.01)
 }
 
-/// Every blend entity of the snapshot pair at `frac`, as the cgame's case 9
-/// hands it to syscall 199. `a` is the older snapshot (`cg.snap`), whose
-/// entities play; one missing from `b` holds its value. An entity tied to
-/// another (`otherEntityNum`, the vehicle) plays at that one's drawn
-/// position (`CG_CalcEntityLerpPositions` 0x30021d30 copies its
-/// `lerpOrigin`), else at its own. Under intermission only the untied
-/// ones play. Either alias offset 0 or a missing configstring plays
-/// nothing.
+/// Every blend entity of `a` (`cg.snap`) at `frac`, on its vehicle's drawn
+/// position (`CG_CalcEntityLerpPositions` 0x30021d30). One missing from `b`
+/// holds its value; under intermission only the untied ones play.
 pub fn sources(
     p: &Cod1Wire,
     (a, b, frac): (&Snapshot, &Snapshot, f32),
@@ -119,20 +112,14 @@ pub fn sources(
     out
 }
 
-/// A shell's speed and closing rate are held to this, units per second
-/// (uo cgame 0x3007c144, 0x3007c140).
+/// Units per second (uo cgame 0x3007c144, 0x3007c140).
 const SHELL_MAX_SPEED: f32 = 4000.0;
 /// Inside this distance the closing rate fades with it (0x3007c13c,
 /// 0x3007c138).
 const SHELL_NEAR: f32 = 700.0;
 
-/// The missile case's blend (uo cgame 0x3001edb0): the share of the
-/// second alias for a shell at `pos` moving at `vel` (its `pos.trDelta`)
-/// heard from `view`. The velocity is held to 4000 units a second, its
-/// component toward the view clamped to ±4000 and, inside 700 units,
-/// scaled by the distance over 700; `(closing / 4000 + 1) / 2` is the
-/// blend, 1 for a shell flying straight at the view, 0 for one flying
-/// away.
+/// The second alias's share for a shell (uo cgame 0x3001edb0): 1 for one flying
+/// straight at `view`, 0 for one flying away.
 pub fn shell_blend(pos: Vec3, vel: Vec3, view: Vec3) -> f32 {
     let to_view = view - pos;
     let dist = to_view.length();
@@ -149,13 +136,9 @@ pub fn shell_blend(pos: Vec3, vel: Vec3, view: Vec3) -> f32 {
     (closing / SHELL_MAX_SPEED + 1.0) * 0.5
 }
 
-/// Every drawn missile of `a` (`cg.snap`) whose weapon names a
-/// `projectileSoundBlend1`/`2` pair: United Offensive's tank and gun
-/// shells, `artillery_whiz_low` and `_high`, at the missile's drawn
-/// position and [`shell_blend`]'s share, through the same syscall 199 as
-/// a blend entity (uo cgame 0x3001edb0, the call at 0x3001efa1;
-/// docs/research/coduo-diff.md 16). A missile with `EF_NODRAW` plays
-/// nothing.
+/// Every drawn missile of `a` whose weapon names a `projectileSoundBlend1`/`2`
+/// pair, at [`shell_blend`]'s share, through the same syscall 199 (uo cgame
+/// 0x3001edb0; docs/research/coduo-diff.md 16).
 pub fn shell_sources(
     p: &Cod1Wire,
     a: &Snapshot,
@@ -202,9 +185,6 @@ mod tests {
         assert_eq!(split(0.0), (0.0, 1.0));
     }
 
-    /// A shell flying at the view plays the second alias, one flying away
-    /// the first, one passing across the even mix; inside 700 units the
-    /// closing rate fades with the distance.
     #[test]
     fn a_shell_blends_on_its_closing_rate() {
         let view = Vec3::ZERO;
@@ -218,8 +198,7 @@ mod tests {
         assert!((at(350.0, -4000.0, 0.0) - 0.75).abs() < 1e-6);
     }
 
-    /// `G_SetSoundBlendAndPitch`'s packing, `-floor(100 * pitch) - blend`:
-    /// pitch 1.2 at blend 0.25 reads back whole.
+    /// `-floor(100 * pitch) - blend`.
     #[test]
     fn a_packed_pitch_splits_off_the_blend() {
         let v = -120.25;

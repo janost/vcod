@@ -1,23 +1,8 @@
-//! CoD4 bots on the stock maps' mounted SAWs and on a live frag at their
-//! feet. Retail has no bots, so both rules are
-//! vcod's own, over 1.7's use key and throw back (cod4-gsc.md 9.2, 9.3).
-//!
-//! Where no objective deals out roles, a bot takes a free gun whose arc
-//! holds a lane enemies use: the enemy it fights stands in the arc past
-//! [`MIN_RANGE`] from the gun, or one its team saw there within
-//! [`LANE_MS`]. It walks to the spot behind the gun, straight on its own
-//! floor or over the graph to another ([`BotView::post`]), and taps use
-//! once the cursor hint names it. On the gun it turns the barrel onto the nearest
-//! enemy in the arc it can see and holds the trigger once on target. It
-//! lets go when flanked (the enemy it sees, or the one that just hit it,
-//! stands outside the arc within [`FLANK_RANGE`]) or after
-//! [`IDLE_RELEASE_MS`] with nobody in the arc, and takes no gun for
-//! [`REST_MS`] after.
-//!
-//! A live frag under the cursor hint with at least [`THROW_BACK_MS`] left
-//! on its fuse is taken with the frag key and thrown at once, back toward
-//! its thrower (or the enemy in sight), as 1.7's throw back takes a key
-//! press and a release.
+//! CoD4 bots on the stock maps' mounted SAWs and on a live frag at their feet, rules of vcod's own
+//! (cod4-gsc.md 9.2, 9.3). Where no objective deals out roles a bot takes a free gun whose arc
+//! holds the enemy it fights or a lane its team saw one in, straight or over the graph
+//! ([`BotView::post`]), fires at the nearest enemy in the arc, and lets go flanked or idle. A live
+//! frag under the cursor hint with [`THROW_BACK_MS`] left is thrown back toward its thrower.
 
 use std::collections::HashMap;
 
@@ -38,9 +23,8 @@ use crate::game::cod4::level::Cod4Level;
 
 /// How far from the spot behind a gun a bot walks straight to it.
 const GUN_REACH: f32 = 400.0;
-/// How far from the spot a bot with no enemy in sight sets off over the
-/// graph for a gun on another floor (its post, [`BotView::post`]):
-/// mp_backlot's two stand upstairs, where no straight walk reaches them.
+/// How far from the spot a bot with no enemy in sight sets off over the graph for a gun on another
+/// floor (its post, [`BotView::post`]).
 const GUN_PATH_REACH: f32 = 800.0;
 /// The graph's node nearest the spot must lie this near it, about a step
 /// up or down, for the walk over the graph to end there.
@@ -68,8 +52,8 @@ const FLANK_RANGE: f32 = 1200.0;
 const FLANK_HIT_MS: i32 = 300;
 /// How near the aim the gunner fires, degrees.
 const FIRE_CONE: f32 = 2.0;
-/// The spot a bot mounts from, behind the gun along its yaw (the retail
-/// capture's probe stood 50 behind mp_backlot's crouch SAW).
+/// The spot a bot mounts from, behind the gun along its yaw (the retail capture's probe stood 50
+/// behind).
 const BACK: f32 = 48.0;
 /// The least fuse a bot takes a live frag back with, ms: the pickup, the
 /// throw's wind-up and the flight fit in it.
@@ -90,7 +74,6 @@ pub(super) struct GunTask {
     seen: i32,
     /// The last cmd held use: a press is its rising edge.
     pressed: bool,
-    /// On the gun, not walking to it.
     manning: bool,
     /// Walking to it over the graph, not straight, to the floor under
     /// the spot behind it.
@@ -385,15 +368,9 @@ impl Cod4Bots {
         })
     }
 
-    /// The nearest free gun the bot in `slot` should go for, the floor
-    /// behind it and whether the walk there goes over the graph: one
-    /// covering the enemy it fights with the spot a straight walk away
-    /// ([`Self::straight_walk`]), or one down a lane its team saw an enemy
-    /// in lately, a straight walk away, or on another floor within
-    /// [`GUN_PATH_REACH`] and on the graph when [`CALM_MS`] have passed
-    /// since it last saw an enemy, no teammate stands nearer the spot and
-    /// the team's [`FAR_REST_MS`] on the gun have run. A bot fighting an
-    /// enemy outside every arc goes for none.
+    /// The nearest free gun the bot in `slot` should go for, the floor behind it and whether the
+    /// walk goes over the graph: one covering the enemy it fights, or down a lane its team saw one
+    /// in lately, a straight walk away; or over the graph once calm ([`CALM_MS`], [`FAR_REST_MS`]).
     fn pick_gun(
         &self,
         slot: usize,
@@ -468,12 +445,9 @@ impl Cod4Bots {
         arc_enemy(gun, my_eye, foes, |chest| self.shot_clear(w, my_eye, chest))
     }
 
-    /// The throw back for the bot in `slot` this tick: a live frag under
-    /// its hint with [`THROW_BACK_MS`] or more left is taken with the frag
-    /// key, the view on the line back to its thrower (else the enemy in
-    /// sight, else straight ahead) lofted [`THROW_LOFT`]; once in hand the
-    /// key is let go, which throws it, the view held on that line a few
-    /// ticks. `None` while nothing is under way.
+    /// The throw back for the bot in `slot` this tick: a live frag under its hint with
+    /// [`THROW_BACK_MS`] left is taken with the frag key, the view on the line back to its thrower
+    /// (else the enemy in sight, else ahead) lofted [`THROW_LOFT`]; let go, the key throws it.
     pub(super) fn throw_back_step(
         &mut self,
         level: &Cod4Level,
@@ -578,8 +552,7 @@ mod tests {
         assert!((spot - Vec3::new(-768.0, 68.0, 290.0)).length() < 1e-3);
     }
 
-    /// 1.7 rounds `view - delta_angles` to the short (cmd base `cod4_lnxded`
-    /// 0x8130adc); a truncation sends 2366 for each.
+    /// 1.7 rounds `view - delta_angles` to the short (cmd base `cod4_lnxded` 0x8130adc).
     #[test]
     fn a_gunner_s_cmd_angles_round_off_the_float_delta() {
         let view = view_over([0.0, 90.0, 0.0]);

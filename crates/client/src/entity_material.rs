@@ -1,11 +1,7 @@
-//! Entity model materials. A skin named `<type>@<image>` takes the stages of
-//! `shadertypes/model/<type>.stype` with `$texturename` bound to the skin; a
-//! skin without one takes its `skins/<name>` script block when there is one
-//! (the S&D bomb's timer face), else the implicit model skin, one opaque
-//! `lightingDiffuse` stage (0x4fc440). Every model resolves its skins the
-//! same way, props included (docs/research/cod11-shader-scripts.md, section
-//! 8.2, "Model skin scripts"). Only `lightingDiffuse` stages take the light grid; the
-//! rest draw their constant or wave colour
+//! Entity model materials (docs/research/cod11-shader-scripts.md, section 8.2,
+//! "Model skin scripts"): a skin named `<type>@<image>` takes its
+//! `shadertypes/model/<type>.stype`, any other its `skins/<name>` script block
+//! or the implicit skin. Only `lightingDiffuse` stages take the light grid
 //! (docs/research/cod11-light-grid-and-leaf-lights.md, section 13).
 
 use std::collections::HashMap;
@@ -70,10 +66,9 @@ pub fn from_stype(skin: &str, text: &str, warns: &mut WarnSet) -> Option<Shader>
     Some(sh)
 }
 
-/// The skin's material: its `skins/` script block or the implicit skin,
-/// or for a `<type>@<image>` skin its template, retail's default shader
-/// when that cannot be built (0x4fc5c0). A CoD2 model names its compiled
-/// material directly ([`cod2`]).
+/// A `<type>@<image>` skin whose template cannot be built draws retail's
+/// default shader (0x4fc5c0). A CoD2 model names its compiled material directly
+/// ([`cod2`]).
 pub fn load(fs: &dyn AssetSource, lib: &MaterialLib, skin: &str, warns: &mut WarnSet) -> Material {
     if fs.game().uses_iwds() {
         // a CoD4 set is told by its compiled `Cod4Lit`
@@ -92,12 +87,9 @@ pub fn load(fs: &dyn AssetSource, lib: &MaterialLib, skin: &str, warns: &mut War
     }
 }
 
-/// A CoD4 model material as the entity and view model pipelines draw it:
-/// a lit model set's (`mc_l_*`, `mc_ambient_t0c0`, cod4-world.md 3.2,
-/// 3.3) stage takes the light grid per pixel, through cod2_model.wgsl's
-/// probe path, which reads the entity's block (`entity_light::pack_cod4`)
-/// and the set's normal, specular and detail maps; every other set as
-/// compiled.
+/// A CoD4 lit model set's stage (`mc_l_*`, `mc_ambient_t0c0`, cod4-world.md
+/// 3.2, 3.3) takes the light grid per pixel through cod2_model.wgsl's probe
+/// path; every other set draws as compiled.
 pub fn cod4(m: &Material) -> Material {
     let Some(p) = m.phong.filter(|_| lights_cod4_grid(m)) else {
         return m.clone();
@@ -120,9 +112,8 @@ fn is_cod4_set(m: &Material) -> bool {
     m.phong.and_then(|p| p.cod4).is_some()
 }
 
-/// Whether `m` is a CoD4 lit model set drawn off the model lighting
-/// volume: an `lp_*` technique under an opaque, alpha-tested or blended
-/// state (`vcod_cod4::materials::compile` gives such a set its `Cod4Lit`).
+/// Whether `m` is a CoD4 lit model set (`lp_*`) drawn off the model lighting
+/// volume.
 pub fn lights_cod4_grid(m: &Material) -> bool {
     m.phong.and_then(|p| p.cod4).is_some_and(|c| {
         matches!(
@@ -132,13 +123,9 @@ pub fn lights_cod4_grid(m: &Material) -> bool {
     })
 }
 
-/// A CoD2 model surface's material, by its own name (`mtl_*`), drawn by
-/// its technique set's `lprobe` technique where it has one: the colour map
-/// times the vertex colour times the grid sample and the sun, no lightmap
-/// bundle; the vertex alpha stays, which the `_a` techniques output. An
-/// `ambient_*` set's entity technique is `vertcol_shaded`, the stages as
-/// compiled (cod2-materials.md 9.2). A name the library lacks draws
-/// retail's default material.
+/// A CoD2 surface's material (`mtl_*`) by its `lprobe` technique, which has no lightmap
+/// bundle; the vertex alpha stays, as the `_a` techniques output it (cod2-materials.md
+/// 9.2). A name the library lacks draws retail's default material.
 fn cod2(lib: &MaterialLib, name: &str) -> Material {
     let Some(m) = lib.get(name).filter(|m| !m.stages.is_empty()) else {
         return default_material();
@@ -149,8 +136,7 @@ fn cod2(lib: &MaterialLib, name: &str) -> Material {
     m.clone()
 }
 
-/// A lit CoD2 model material's stages as `lightingDiffuse`, the colour map
-/// alone: an entity's light set or a static prop's baked light, which the
+/// A lit CoD2 material's colour map alone, as `lightingDiffuse`, which the
 /// stage path rescales from identityLight 0.5 (shader.wgsl's `F_LIT`).
 pub fn lit_stages(m: &Material) -> Material {
     let mut m = m.clone();
@@ -162,13 +148,9 @@ pub fn lit_stages(m: &Material) -> Material {
     m
 }
 
-/// A `<type>@<image>` skin's `shadertypes/model/<type>.stype`, its
-/// `$texturename` still unbound. `None`, for which retail draws its default
-/// shader (0x4fc0c0 returns 0), without an `@`, with a slash after it,
-/// without the file, or when a `$texturename` stage's image is missing
-/// ("shadertype '%s' couldn't load image for '%s'"). A file with no stage
-/// is `None` too, where retail drops the game (shader doc, "Model skin
-/// scripts"); no stock template has none.
+/// The skin's template, its `$texturename` still unbound. `None`, for which retail draws
+/// its default shader (0x4fc0c0), without an `@`, with a slash after it, or without the
+/// file or its image. A file with no stage is `None` too, where retail drops the game.
 pub fn template(fs: &dyn AssetSource, skin: &str, warns: &mut WarnSet) -> Option<Shader> {
     let sh = skin_type(skin)
         .and_then(|kind| {
@@ -210,8 +192,6 @@ pub fn is_lit(sh: &Material) -> bool {
         .any(|st| st.rgb_gen == RgbGen::LightingDiffuse)
 }
 
-// ---- GPU side: per-stage pipelines and params for entities and the viewmodel ----
-
 /// Which pass a pipeline draws in: snapshot entities (`dynamic_model.wgsl`,
 /// instanced) or the first-person viewmodel (`viewmodel.wgsl`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -250,8 +230,7 @@ pub(crate) struct EntStageDraw {
     pub(crate) cut: bool,
 }
 
-/// The model vertex, which the entity pipelines and the shadow casters'
-/// read; their instances come from the tables.
+/// The model vertex; the instances come from the tables.
 pub(crate) fn vertex_layout() -> wgpu::VertexBufferLayout<'static> {
     const VERTEX: [wgpu::VertexAttribute; 8] = wgpu::vertex_attr_array![
         0 => Float32x3, // pos
@@ -309,13 +288,12 @@ impl EntSkin {
     }
 }
 
-/// A stage row's maps where the material names none: the flat normal,
-/// black specular and grey detail (`FLAT_NORMAL`'s 128 texels: detail.rgb
-/// - 0.5 adds nothing).
+/// A stage row's maps where the material names none. The flat normal's 128
+/// texels serve as detail too: detail.rgb - 0.5 adds nothing.
 const DEFAULT_MAPS: [Handle; 3] = [FLAT_NORMAL, BLACK, FLAT_NORMAL];
 
-/// A stage's blend pair, depth write, depth test and whether a world
-/// entity's draw culls back faces (`Material::entity_cull`).
+/// Blend pair, depth write, depth test and whether a world entity's draw culls
+/// back faces.
 pub(crate) type EntPipelineKey = (Option<(BlendFactor, BlendFactor)>, bool, DepthFunc, bool);
 
 /// Stage `i` of `sh`'s pipeline key, as [`EntityMaterials::skin`] builds
@@ -336,10 +314,8 @@ fn cull_twins(a: &EntPipelineKey, b: &EntPipelineKey) -> bool {
     a.0 == b.0 && a.1 == b.1 && a.2 == b.2 && a.3 != b.3
 }
 
-/// Every pipeline key a stock CoD2 xmodel's stages draw with (the census
-/// `cod2_model_pipelines_cover_every_stock_model` holds): built with the
-/// level's first models, so a later level's new model (sd's
-/// `mp_tntbomb_obj`, a `SrcAlpha One` glow) builds none in play
+/// Every pipeline key a stock CoD2 xmodel draws with, built with the level's
+/// first models, so a later level's new model builds none in play
 /// (cod2-client-perf.md, "The sd level's first frame").
 pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 5] = [
     (None, true, DepthFunc::LessEqual, false),
@@ -369,16 +345,14 @@ pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 5] = [
     ),
 ];
 
-/// Whether `sh`'s world entity draws cull back faces
-/// (`Material::entity_cull`); `VCOD_C4_ENTITY_CULL=0` draws them two-sided
-/// as before, for an A/B (cod4-client-perf.md 37).
+/// `VCOD_C4_ENTITY_CULL=0` draws them two-sided, for an A/B
+/// (cod4-client-perf.md 37).
 fn entity_cull(sh: &Material) -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     sh.entity_cull
         && *ON.get_or_init(|| std::env::var_os("VCOD_C4_ENTITY_CULL").is_none_or(|v| v != "0"))
 }
 
-/// One pass's shader and pipeline layout.
 struct PassShader {
     shader: wgpu::ShaderModule,
     layout: wgpu::PipelineLayout,
@@ -392,12 +366,12 @@ pub(crate) struct EntityMaterials {
     target: (wgpu::TextureFormat, u32),
     /// One pipeline pair (indexed by [`EntPass`]) per key; entry 0 is opaque.
     pub(crate) pipelines: Vec<(EntPipelineKey, [wgpu::RenderPipeline; 2])>,
-    /// `r_vc_depthprepass`' entity pipelines: the depth-only one, then the
-    /// opaque key's colour pipeline under EQUAL with no depth write;
-    /// two-sided, then culled as a `Material::entity_cull` stage is.
+    /// `r_vc_depthprepass`' entity pipelines, two-sided, then culled: the
+    /// depth-only one, and the opaque key's colour under EQUAL with no depth
+    /// write.
     pub(crate) prepass: [[wgpu::RenderPipeline; 2]; 2],
-    /// The depth-only one's twin that writes `floatZ` too
-    /// (cod4-client-perf.md 35), two-sided and culled.
+    /// The depth-only one that writes `floatZ` too (cod4-client-perf.md 35),
+    /// two-sided and culled.
     pub(crate) floatz: [wgpu::RenderPipeline; 2],
     /// The tables' entity probes: the CoD4 map's reflection probes as a
     /// cube array (`set_probes`), else one black cube.
@@ -410,8 +384,7 @@ pub(crate) struct EntityMaterials {
     own_images: HashMap<String, Handle>,
     /// By skin name; shared by every model that names the skin.
     by_skin: HashMap<String, Rc<EntSkin>>,
-    /// Materials [`Self::skin_pipeline_keys`] read and [`Self::skin`] has
-    /// not taken yet.
+    /// Read by [`Self::skin_pipeline_keys`], not taken by [`Self::skin`] yet.
     loaded: HashMap<String, Material>,
     /// Stages whose params move with time; rewritten each frame.
     pub(crate) animated: Vec<(Material, usize, u32)>,
@@ -562,9 +535,8 @@ impl EntityMaterials {
             .map(|(_, [_, view])| view.clone())
     }
 
-    /// Builds the pipeline pairs of `keys` not built yet, each pass on
-    /// its own thread ([`crate::renderer::par_build`]): a driver that
-    /// compiles on the calling thread (lavapipe) takes about 110 ms a pair.
+    /// Each pass builds on its own thread, as a driver that compiles on the
+    /// calling thread (lavapipe) takes about 110 ms a pair.
     pub(crate) fn prewarm(&mut self, device: &wgpu::Device, keys: &[EntPipelineKey]) {
         let mut fresh: Vec<EntPipelineKey> = Vec::new();
         for k in keys {
@@ -601,9 +573,9 @@ impl EntityMaterials {
         }
     }
 
-    /// Whether `skin`'s draw may read the surface's skin image, before
-    /// [`Self::skin`] builds it: a `$texturename` stage, or no stage (the
-    /// plain fallback). The material waits in `loaded` for [`Self::skin`].
+    /// Whether `skin`'s draw may read the surface's skin image: a
+    /// `$texturename` stage, or no stage. The material waits in `loaded` for
+    /// [`Self::skin`].
     pub(crate) fn may_read_skin_image(
         &mut self,
         fs: &dyn AssetSource,
@@ -624,10 +596,8 @@ impl EntityMaterials {
             })
     }
 
-    /// The pipeline keys [`Self::skin`] would build for `skins` not
-    /// built yet, read off their materials as it reads them, for
-    /// [`Self::prewarm`] to build at once. The materials wait in
-    /// `loaded` for [`Self::skin`].
+    /// The pipeline keys [`Self::skin`] would build for `skins`, for
+    /// [`Self::prewarm`]. The materials wait in `loaded` for [`Self::skin`].
     pub(crate) fn skin_pipeline_keys(
         &mut self,
         fs: &Pk3Fs,
@@ -667,9 +637,8 @@ impl EntityMaterials {
     }
 }
 
-/// An entity or view model stage pipeline for `key`; without `color` the
-/// depth prepass's (no fragment stage; `vs_main`'s position is
-/// `@invariant`, so its depths are the colour pipelines' bit for bit).
+/// Without `color` the depth prepass's: `vs_main`'s position is `@invariant`,
+/// so its depths are the colour pipelines' bit for bit.
 fn ent_pipeline(
     device: &wgpu::Device,
     passes: &[PassShader; 2],
@@ -688,8 +657,8 @@ fn ent_pipeline(
     )
 }
 
-/// The depth prepass's entity pipeline that writes `floatZ` (`fs_floatz`,
-/// cod4-client-perf.md 35) into the R32F target beside the depth.
+/// The prepass's `floatZ` pipeline (`fs_floatz`, cod4-client-perf.md 35), into
+/// the R32F target beside the depth.
 fn ent_floatz_pipeline(
     device: &wgpu::Device,
     passes: &[PassShader; 2],
@@ -759,9 +728,8 @@ fn ent_pipeline_to(
         }),
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
-            // Unculled: the gun is wound opposite to the map and the
-            // hands inconsistently, so no front_face works. A CoD4 world
-            // entity's culled material culls as 1.7 does.
+            // Unculled: the gun is wound opposite to the map and the hands
+            // inconsistently. A CoD4 world entity culls as 1.7 does.
             front_face: wgpu::FrontFace::Cw,
             cull_mode: (*cull && pass == EntPass::World).then_some(wgpu::Face::Back),
             ..Default::default()
@@ -839,9 +807,8 @@ impl EntityMaterials {
         handle
     }
 
-    /// A skin's material, built on first use: its stage images go into
-    /// `tables`' buckets and each stage slot writes its `stages` row. A
-    /// skin with no stage draws as the implicit one at slot 0.
+    /// Built on first use. A skin with no stage draws as the implicit one at
+    /// slot 0.
     pub(crate) fn skin(
         &mut self,
         device: &wgpu::Device,
@@ -984,8 +951,8 @@ impl EntityMaterials {
         out
     }
 
-    /// The map's sorted shader list the skins register into from now on
-    /// (CoD1; `None` keeps load order).
+    /// The map's sorted shader list the skins register into (CoD1; `None` keeps
+    /// load order).
     pub(crate) fn set_shader_list(&mut self, list: Option<crate::renderer::ShaderList>) {
         self.shaders = list;
         self.ranked.clear();
@@ -997,9 +964,8 @@ impl EntityMaterials {
         self.order_epoch
     }
 
-    /// A CoD2 probe stage's maps: the material's normal, specular and
-    /// detail maps' handles, each loaded raw (no texture gamma), the
-    /// default where it names none.
+    /// The normal, specular and detail maps' handles, loaded raw (no texture
+    /// gamma), the default where the material names none.
     fn probe_maps(
         &mut self,
         device: &wgpu::Device,
@@ -1027,9 +993,8 @@ impl EntityMaterials {
         })
     }
 
-    /// Binds a CoD4 map's reflection probes (cod4-world.md 9.7) as
-    /// `tables`' entity probes, layer `i` probe `i`; an empty list binds
-    /// one black cube.
+    /// A CoD4 map's reflection probes (cod4-world.md 9.7), layer `i` probe `i`;
+    /// an empty list binds one black cube.
     pub(crate) fn set_probes(
         &mut self,
         device: &wgpu::Device,
@@ -1078,10 +1043,9 @@ impl EntityMaterials {
     }
 }
 
-/// CoD2's `$lightgridweights0` and `1` (vcod_cod2::lightgrid::weight_cubes,
-/// A8R8G8B8 as retail builds them, so B8G8R8A8 here) as one cube array,
-/// layer 0 corners 0-3 and layer 1 corners 4-7; one level, as
-/// `Image_Setup`'s flags give them (cod2-materials.md 9.2).
+/// CoD2's `$lightgridweights0` and `1` as one cube array, layer 0 corners 0-3
+/// and layer 1 corners 4-7, A8R8G8B8 (so B8G8R8A8 here), one level
+/// (cod2-materials.md 9.2).
 pub(crate) fn grid_weight_cubes(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
     use wgpu::util::DeviceExt;
     let side = vcod_cod2::lightgrid::WEIGHT_CUBE_SIZE as u32;
@@ -1112,10 +1076,9 @@ pub(crate) fn grid_weight_cubes(device: &wgpu::Device, queue: &wgpu::Queue) -> w
         })
 }
 
-/// CoD4 entities' model lighting volume, 1.7's `modelLightingSampler`
-/// (`R_InitModelLightingImage`: 256 wide, four deep, no mips; cod4-world.md
-/// 3.2): each frame's lit models take a 4 x 4 x 4 block from 0 on, the
-/// view model the last ([`crate::entity_light::COD4_VOLUME_BLOCKS`]).
+/// 1.7's `modelLightingSampler` (cod4-world.md 3.2): each frame's lit models
+/// take a 4 x 4 x 4 block from 0 on, the view model the last
+/// ([`crate::entity_light::COD4_VOLUME_BLOCKS`]).
 pub(crate) struct Cod4Volume {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
@@ -1149,10 +1112,9 @@ impl Cod4Volume {
         }
     }
 
-    /// Writes blocks `0..blocks.len()` (at most all but the last), whole
-    /// rows of them, from the first row holding a block that changed since
-    /// the last write to the last such row. Only the blocks in `maybe` and
-    /// any past the last write's end can have changed.
+    /// Writes whole rows, from the first that changed since the last write to
+    /// the last. Only the blocks in `maybe` and any past the last write's end
+    /// can have changed.
     pub(crate) fn write_blocks(
         &mut self,
         queue: &wgpu::Queue,
@@ -1178,7 +1140,7 @@ impl Cod4Volume {
         self.written.extend_from_slice(blocks);
     }
 
-    /// Writes the view model's block, the last.
+    /// The last block.
     pub(crate) fn write_view_block(&self, queue: &wgpu::Queue, block: &[[u8; 4]; 64]) {
         use crate::entity_light::{COD4_VOLUME_BLOCKS, COD4_VOLUME_ROW};
         let i = COD4_VOLUME_BLOCKS - 1;
@@ -1210,9 +1172,8 @@ impl Cod4Volume {
     }
 }
 
-/// The probes as one cube array, layer `i` probe `i`'s six faces in D3D's
-/// order with its mip chain; a probe off the first one's size or level
-/// count stays black, and an empty list gives one black cube.
+/// Layer `i` is probe `i`'s six faces in D3D's order with its mips. A probe off
+/// the first one's size or level count stays black.
 fn probe_array(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -1223,9 +1184,8 @@ fn probe_array(
     let (size, chain) = first.map_or((1, 1), |p| (p.size, levels_of(p)));
     // A chain longer than the size allows fails validation: cut it.
     let levels = chain.min(size.ilog2() as usize + 1);
-    // A cube array holds six layers a probe; mp_cargoship has more probes
-    // than wgpu's default 256 layers hold (cod4-world.md 9.7). Probes past
-    // the device's limit stay unbound.
+    // mp_cargoship's probes, six layers each, pass wgpu's default 256
+    // (cod4-world.md 9.7). Those past the device's limit stay unbound.
     let probes = &probes[..probes
         .len()
         .min(device.limits().max_texture_array_layers as usize / 6)];
@@ -1287,9 +1247,7 @@ const DYNAMIC_PARTS: &str = concat!(
     include_str!("sample_img.wgsl")
 );
 
-/// The entities' module: the tables group, dynamic_model.wgsl with the
-/// CoD2 and CoD4 model techniques, the deforms, `vc_shadows`' receiver
-/// tail, CoD4's sun shadow map and the image samplers.
+/// The entities' module: dynamic_model.wgsl and its parts.
 pub(crate) fn dynamic_wgsl() -> String {
     crate::renderer::tables::table_shader(&[DYNAMIC_PARTS])
 }
@@ -1307,9 +1265,8 @@ const VIEWMODEL_PARTS: &str = concat!(
     include_str!("sample_img.wgsl")
 );
 
-/// The view model's module: the tables group, viewmodel.wgsl with its
-/// stage records, the CoD2 and CoD4 model techniques, the deforms and the
-/// image samplers; the view model reads no sun shadow map.
+/// The view model's module, viewmodel.wgsl and its parts; it reads no sun
+/// shadow map.
 pub(crate) fn viewmodel_wgsl() -> String {
     crate::renderer::tables::table_shader(&[VIEWMODEL_PARTS])
 }
@@ -1341,9 +1298,7 @@ mod tests {
         { map $whiteimage rgbgen constLighting ( 0.8 0.632 0.252  ) \
           alphaGen wave sin -0.1 1.1 0 .5 blendFunc GL_SRC_ALPHA GL_ONE } }";
 
-    /// A typed skin retail cannot build draws its default shader: a
-    /// missing `.stype`, a missing image, a slash after the `@` (0x4fc0c0).
-    /// Every typed skin of every stock model builds.
+    /// 0x4fc0c0: a missing `.stype`, a missing image, a slash after the `@`.
     #[test]
     fn a_typed_skin_retail_cannot_build_draws_the_default_shader() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1483,8 +1438,6 @@ mod tests {
         assert_eq!(implicit("x").stages[0].alpha_func, None);
     }
 
-    /// The stock templates the snapshot entities name: pickup glow,
-    /// objective pulse, the unlit objective and the lamp glass.
     #[test]
     fn stock_entity_templates_load() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1518,9 +1471,7 @@ mod tests {
         assert!(is_lit(&plain));
     }
 
-    /// The S&D bomb's `timer_face.dds` takes `skins/timer_face`: the face,
-    /// then the clamped hand turning under an alpha test, both lit. A skin
-    /// with no block stays the implicit one.
+    /// The face, then the clamped hand turning under an alpha test, both lit.
     #[test]
     fn bomb_timer_face_takes_its_skins_block() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1560,10 +1511,8 @@ mod tests {
         assert_eq!(skin_type("plain.dds"), None);
     }
 
-    /// More probes than a device's array layers hold (mp_cargoship's,
-    /// under wgpu's default 256 layers) build a valid array of the ones
-    /// that fit, not an invalid texture every entity bind group fails on
-    /// (the map sweep's 2012 validation errors).
+    /// mp_cargoship's under wgpu's default 256 layers. An invalid array fails
+    /// every entity bind group.
     #[test]
     fn probes_past_the_layer_limit_leave_a_valid_array() {
         let Some((device, queue)) = crate::renderer::headless::test_device() else {
@@ -1580,8 +1529,7 @@ mod tests {
         assert!(err.is_none(), "{err:?}");
     }
 
-    /// A probe whose chain runs past what its size holds (a non-square
-    /// cube's) uploads its first levels, not an invalid texture.
+    /// A non-square cube's.
     #[test]
     fn a_probe_with_too_many_levels_leaves_a_valid_array() {
         let Some((device, queue)) = crate::renderer::headless::test_device() else {
@@ -1599,9 +1547,7 @@ mod tests {
         assert!(err.is_none(), "{err:?}");
     }
 
-    /// Every stage of every material a stock CoD2 xmodel names draws with
-    /// one of [`COD2_MODEL_PIPELINES`], and each of them is used. Needs
-    /// `COD2_DIR`.
+    /// Needs `COD2_DIR`.
     #[test]
     fn cod2_model_pipelines_cover_every_stock_model() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

@@ -1,7 +1,4 @@
-//! CoD1's far plane and cheat render cvars on the live draw path
-//! (`COD_DIR`): `r_zfar` and a linear fog's end culling the walk, and
-//! `r_flares` 2's dlight flares. Skips without a non-GL adapter with BC
-//! textures.
+//! CoD1's `r_zfar`, a linear fog's end and `r_flares` 2 on the live draw path.
 
 use glam::Vec3;
 use vcod_common::game::Game;
@@ -78,13 +75,8 @@ fn cod1_r_zfar_culls_the_world_walk() {
     );
 }
 
-/// mp_pavlov under its own fog, `setCullFog(0, 6000, 0.8, 0.8, 0.8, 0)`,
-/// 1200 units above a north-west spawn looking west over the city: the
-/// fog's end is the far plane (cod11-shader-scripts.md 8.4.1), so the
-/// walk drops the ruins past it, exactly as `r_zfar` 6000 does, and the
-/// sky shows where they stood. The map's fog matches its sky's horizon:
-/// those pixels move one byte at most. With `VCOD_C1_SHOTS=<dir>` the frame
-/// is written there as `mp_pavlov_fog_end.tga`.
+/// `setCullFog(0, 6000, 0.8, 0.8, 0.8, 0)` (cod11-shader-scripts.md 8.4.1): the
+/// fog matches the sky's horizon, so the dropped ruins move one byte at most.
 #[test]
 fn cod1_linear_fog_end_culls_the_world_walk() {
     let Some(_slot) = cod1_slot() else {

@@ -1,11 +1,8 @@
-//! CoD2 effects on vcod's fx system. A parsed [`vcod_cod2::efx::Effect`]
-//! becomes [`efx::Emitter`]s that carry their primitive ([`Element`]); the
-//! sim spawns them as it spawns CoD1's and hands each particle a [`Live`],
-//! which evaluates the channels over the particle's life as the CoD2 engine
-//! does (docs/research/cod2-efx.md 2, 4). What the sim reads off the plain
-//! emitter fields (count, delay, origin, flags, lists) is filled from the
-//! primitive; the CoD1 start/end curves hold the channels' ends for the
-//! paths that never ask a [`Live`] (decals).
+//! CoD2 effects on vcod's fx system: a parsed [`vcod_cod2::efx::Effect`]
+//! becomes [`efx::Emitter`]s that carry their primitive, and each particle's
+//! [`Live`] evaluates its channels as the engine does
+//! (docs/research/cod2-efx.md 2, 4). The CoD1 start/end curves hold the
+//! channels' ends, for the paths that never ask a [`Live`] (decals).
 
 use crate::fx::efx::{self, Curve, CurveV3, Emitter, R1, R3};
 use crate::fx::sim::Rng;
@@ -370,11 +367,9 @@ impl Live {
         &self.el.prim
     }
 
-    /// A CoD4 element's distance fade at `dist` from the camera, 0..=1:
-    /// `FX_EvaluateDistanceFade` (iw3mp.exe 0x498010) takes the smaller of
-    /// the fade in (1 inside its base, 0 past base plus amplitude) and one
-    /// less the fade out, rounded to 255ths, and `FX_EvaluateVisualState`
-    /// scales the alpha by it (cod4-effects.md 18). 1 without either range.
+    /// A CoD4 element's alpha scale at `dist` from the camera, 0..=1 and 1
+    /// without a range: `FX_EvaluateDistanceFade` (iw3mp.exe 0x498010;
+    /// cod4-effects.md 18).
     pub fn distance_fade(&self, dist: f32) -> f32 {
         let [fade_in, fade_out] = self.el.prim.fade_ranges;
         if fade_in.1 == 0.0 && fade_out.1 == 0.0 {
@@ -506,9 +501,7 @@ mod tests {
         assert_eq!(l.uvs(450.0).unwrap()[0], [0.0, 0.0]);
     }
 
-    /// Every stock effect through the fx system: spawned at a point and
-    /// on a surface, stepped through four seconds, drawn each step. Only
-    /// the file the engine refuses fails to load.
+    /// The engine refuses one stock file.
     #[test]
     fn stock_effects_run_through_the_sim() {
         use crate::fx::sim::{FxSystem, SpawnAt};
@@ -558,9 +551,6 @@ mod tests {
         assert!(lit > 20, "{lit}");
     }
 
-    /// The level preload caches every effect a stock effect chains to under
-    /// the key its spawn looks it up by: playing all of them afterwards on
-    /// an empty search path, chains included, adds no cache entry.
     #[test]
     fn preloaded_stock_effects_chain_without_reading_a_file() {
         use crate::fx::sim::{FxSystem, SpawnAt};
@@ -589,10 +579,7 @@ mod tests {
         assert!(read.is_empty(), "read in play: {read:?}");
     }
 
-    /// mp_downtown's snow: each `Cloud` particle draws as a cloud of
-    /// flakes, never as a sprite: a 300-unit cube (`size`), 1.5-unit square
-    /// flakes (`size2` under `nonUniformScale`, no `useLength`), white,
-    /// within the effect's 3600-unit square.
+    /// `size` 300, `size2` 1.5 under `nonUniformScale`, no `useLength`.
     #[test]
     fn snow_draws_as_clouds_of_flakes() {
         use crate::fx::sim::{FxSystem, SpawnAt};

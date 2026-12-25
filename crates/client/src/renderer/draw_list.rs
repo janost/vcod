@@ -3,16 +3,15 @@
 
 use super::*;
 
-/// The world batches' pipelines. Layers (polygonOffset terrain blends) and
-/// overlays (decals, masked cutouts) are coplanar with the world and draw
-/// depth-biased on top. `Stage` marks batches expanded into per-stage draws
-/// instead. Placement comes from the batch's sort key (`order_draws`).
+/// Layers (polygonOffset terrain blends) and overlays (decals, masked cutouts)
+/// are coplanar with the world and draw depth-biased on top. `Stage` batches
+/// expand into per-stage draws instead.
 #[derive(Copy, Clone, PartialEq)]
 pub(super) enum Pass {
     /// `fs_main`: the image's alpha cut at 0.5.
     Opaque,
-    /// A CoD1 `Opaque` batch whose image has no texel the cut drops, drawn
-    /// without the discard (`fs_main_solid`) so early depth writes hold.
+    /// An `Opaque` CoD1 batch whose image has no texel the cut drops: no
+    /// discard, so early depth writes hold.
     Solid,
     /// Static models (`fs_prop`): `culled` as retail culls a one-sided
     /// skin, `solid` as [`Pass::Solid`] (cod11-client-perf.md 5).
@@ -80,11 +79,9 @@ pub(super) enum Depth {
     Equal,
 }
 
-/// Where the depth copy a CoD2 feather reads goes: before the first
-/// entity or view weapon surface, so the copy holds the world (props
-/// included) and not the models, as retail's `floatZ` under
-/// `r_depthPrepassModels 0` does (cod2-materials.md 9.5); never past the
-/// frame's `split`.
+/// Before the first entity or view weapon surface, so the copy holds the world
+/// alone, as retail's `floatZ` under `r_depthPrepassModels 0`
+/// (cod2-materials.md 9.5); never past the frame's `split`.
 pub(super) fn feather_copy_at(items: &[SortedItem], split: usize) -> usize {
     items
         .iter()
@@ -92,10 +89,8 @@ pub(super) fn feather_copy_at(items: &[SortedItem], split: usize) -> usize {
         .map_or(split, |m| m.min(split))
 }
 
-/// Where the SSAO multiply goes in the merged list: after the last draw
-/// that sorts up to decal, so it darkens the opaque surfaces and the
-/// polygonOffset layers and impact marks blended onto them and none of the
-/// blends after.
+/// After the last draw that sorts up to decal, so it darkens the opaque
+/// surfaces with the layers and marks on them and none of the blends.
 pub(super) fn ssao_split(
     items: &[SortedItem],
     world: &[f32],
@@ -117,10 +112,9 @@ pub(super) fn ssao_split(
         .map_or(0, |at| at + 1)
 }
 
-/// The emission order of `draws`, into `out`: by the batch's place in the
-/// sorted shader list (`keys`, material sort first), each batch's stages
-/// back to back in stage order, as retail's draw loop iterates a shader's
-/// stages over its surfaces (shader doc 5). Sky soups are never in `draws`.
+/// The emission order: by place in the sorted shader list (`keys`), each
+/// batch's stages back to back, as retail's draw loop does (shader doc 5). Sky
+/// soups are never in `draws`.
 pub(super) fn order_draws(
     keys: &[(f32, u32)],
     calls: &[DrawCall],
@@ -179,12 +173,9 @@ pub(super) fn staged_sort_entry(
     }
 }
 
-/// Each entry's place in retail's sorted shader list when registered in
-/// this order. R_SortNewShader walks back from the end and puts the new
-/// shader after the first one that sorts lower, or sorts the same with a
-/// lower bundle 0 image, or the same bundle 0 image and a bundle 1 image
-/// no higher; it passes everything else, a stageless shader and a missing
-/// bundle 1 included.
+/// R_SortNewShader (0x4fb790) over `entries` in order: walks back from the end
+/// and puts the new shader after the first that sorts lower, or the same with a
+/// lower bundle 0 image, or the same image and a bundle 1 image no higher.
 pub(super) fn sorted_places(entries: &[SortEntry]) -> Vec<u32> {
     let mut list: Vec<usize> = Vec::with_capacity(entries.len());
     for n in 0..entries.len() {
@@ -224,16 +215,15 @@ fn insert_sorted(entries: &[SortEntry], list: &mut Vec<usize>, n: usize) {
     list.insert(at, n);
 }
 
-/// No world shader of a model's sort follows it in the sorted list
-/// ([`ShaderList::model_keys`]): on a tie it draws after the world's.
+/// No world shader of a model's sort follows it in the sorted list: it draws
+/// after them.
 pub(crate) const AFTER_THE_WORLD: u32 = u32::MAX;
 
-/// A CoD1 map's sorted shader list kept past the load, so the cgame's
-/// model shaders register into it as R_SortNewShader (CoDMP.exe 0x4fb790)
-/// puts them, their images numbered on from the world's (shader doc 5).
+/// A CoD1 map's sorted shader list kept past the load, so the cgame's model
+/// shaders register into it as R_SortNewShader (CoDMP.exe 0x4fb790) puts them
+/// (shader doc 5).
 pub(crate) struct ShaderList {
     entries: Vec<SortEntry>,
-    /// `entries` in sorted order.
     list: Vec<usize>,
     /// The world's entries lead `entries`.
     world: usize,
@@ -241,8 +231,6 @@ pub(crate) struct ShaderList {
 }
 
 impl ShaderList {
-    /// The list over the world's `entries` as `sorted_places` sorts them,
-    /// numbering on through `images`.
     pub(super) fn new(entries: Vec<SortEntry>, images: ImageNumbers) -> Self {
         let mut list = Vec::with_capacity(entries.len());
         for n in 0..entries.len() {
@@ -273,10 +261,8 @@ impl ShaderList {
         insert_sorted(&self.entries, &mut self.list, self.entries.len() - 1);
     }
 
-    /// Each registered model shader's `(order, anchor)`, in registration
-    /// order: its place among the model shaders, and the world rank
-    /// (`sorted_places`) it draws before on a sort tie, or
-    /// [`AFTER_THE_WORLD`].
+    /// Each registered model shader's place among the model shaders, and the
+    /// world rank it draws before on a sort tie, or [`AFTER_THE_WORLD`].
     pub(crate) fn model_keys(&self) -> Vec<(u32, u32)> {
         let mut keys = vec![(0, AFTER_THE_WORLD); self.entries.len() - self.world];
         let (mut world_seen, mut models_seen) = (0u32, 0u32);
@@ -298,12 +284,9 @@ impl ShaderList {
     }
 }
 
-/// Each entry's place in a CoD4 frame's order: by sort, then the first
-/// place in 1.7's lit draw order (`MapWorld::soup_order`) any of the
-/// batch's soups holds, so a batch draws where retail's list reaches its
-/// first surface and the primary light groups the materials as 1.7's key
-/// does (cod4-world.md 12). Entries past the world's batches keep their
-/// registration order after them.
+/// Each entry's place in a CoD4 frame: by sort, then the first place in 1.7's
+/// lit draw order any of its soups holds (cod4-world.md 12). Entries past the
+/// world's batches keep their registration order after them.
 pub(super) fn cod4_places(
     entries: &[SortEntry],
     ranges: &[Option<IndexRange>],
@@ -360,12 +343,9 @@ pub(super) enum SortedItem {
     Fx(usize),
 }
 
-/// Merges the world's draws, the mark runs, the entity and viewmodel
-/// surfaces and the fx runs, each list already in sort order, by material
-/// sort. On a tie the world goes first, then the marks, the models and the
-/// fx: the world's materials and images register at map load, before the
-/// cgame's (R_SortNewShader breaks ties on image numbers, 0x4fb790). The
-/// marks' place among the cgame's lists is vcod's guess.
+/// Merges lists already in sort order. On a tie the world goes first, then the
+/// marks, the models and the fx, as the world registers before the cgame
+/// (0x4fb790). The marks' place among the cgame's lists is a guess.
 #[cfg(test)]
 pub(super) fn merge_by_sort(
     world: &[f32],
@@ -378,18 +358,17 @@ pub(super) fn merge_by_sort(
     merge_by_place(&world, marks, &models, fx)
 }
 
-/// [`merge_by_sort`] with the world's draws' ranks and the models'
-/// anchors ([`ShaderList::model_keys`]): on a tie a model whose shader
-/// sorts before a world shader of its sort (one whose image numbers are
-/// lower, as a reused image's are) draws before that shader's draws.
+/// [`merge_by_sort`] with the world's ranks and the models' anchors
+/// ([`ShaderList::model_keys`]): on a tie an anchored model draws before that
+/// world shader.
 pub(super) fn merge_by_place(
     world: &[(f32, u32)],
     marks: &[f32],
     models: &[(f32, u32)],
     fx: &[f32],
 ) -> Vec<SortedItem> {
-    // (sort, place, class): the world by rank, an anchored model before
-    // the rank it anchors to, the rest after the world in list order
+    // the world by rank, an anchored model before its rank, the rest after the
+    // world in list order
     let key = |l: usize, i: usize| -> (f32, u32, u8) {
         match l {
             0 => (world[i].0, world[i].1, 1),

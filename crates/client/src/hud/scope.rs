@@ -10,10 +10,9 @@ use vcod_common::pmove::PlayerState;
 use vcod_common::pmove::aim::{self, AimInput, AimState, DamageKick, GunMove};
 use vcod_common::weapon::{OverlayReticle, WeaponDef};
 
-/// How far into the zoom tail the sight is, once past 0.01: then the overlay
-/// is up, the viewmodel hidden and the crosshair's alpha scaled by
-/// `1 - frac`. `raising` picks `adsZoomInFrac` over `adsZoomOutFrac`, as
-/// the zoom does.
+/// How far into the zoom tail the sight is, once past 0.01: the overlay is up,
+/// the viewmodel hidden, the crosshair's alpha scaled by `1 - frac`. `raising`
+/// picks `adsZoomInFrac` over `adsZoomOutFrac`.
 pub fn overlay_frac(def: &WeaponDef, ads_frac: f32, raising: bool) -> Option<f32> {
     if def.ads_overlay_shader.is_none() && def.ads_overlay_reticle == OverlayReticle::None {
         return None;
@@ -34,9 +33,7 @@ pub fn overlay_frac(def: &WeaponDef, ads_frac: f32, raising: bool) -> Option<f32
 }
 
 /// The aim block's gun half run on the client, so the scope sits where the
-/// server's bullet leaves, with the damage kick the cgame works out from
-/// the playerstate's feedback bytes. The view weapon is drawn off the same
-/// step (`0x300371f0`, combat doc 17.4).
+/// server's bullet leaves (`0x300371f0`, combat doc 17.4).
 #[derive(Default)]
 pub struct GunAim {
     state: AimState,
@@ -50,10 +47,8 @@ pub struct GunAim {
 }
 
 impl GunAim {
-    /// The respawn reset (`0x30028a70`) zeroes the sway, the tilt, the idle
-    /// factor and the movement position (`0x302095d8`-`0x302095f8`,
-    /// `0x30209454`-`0x30209480`); the damage kick is
-    /// `DamageIndicators::clear`'s, and the clock goes on.
+    /// The respawn reset (`0x30028a70`): the clock goes on, and the damage kick
+    /// is `DamageIndicators::clear`'s.
     pub fn respawn(&mut self) {
         self.state = AimState::default();
         self.moved = GunMove::default();
@@ -97,16 +92,14 @@ impl GunAim {
 pub struct GunPose {
     /// `BG_CalculateWeaponAngles`, wire degrees; the scope centres on them.
     pub angles: [f32; 3],
-    /// The movement position and the turn sway's lag (`0x30036b18`-
-    /// `0x30036b33`), (forward, left, up) units. The lean's own term is
-    /// the caller's.
+    /// The movement position and the turn sway's lag (`0x30036b18`), (forward,
+    /// left, up) units, without the lean's own term.
     pub offset: [f32; 3],
 }
 
-/// `0x300287f0`'s kick off the feedback bytes: `damageCount * 0.2` clamped
-/// to 5..90, straight up the view for yaw and pitch both 255, otherwise
-/// split along and across `view` (wire degrees) by the direction the bytes
-/// name, each read as `byte / 255 * 360`.
+/// `0x300287f0`'s kick off the feedback bytes: straight up the view for yaw and
+/// pitch both 255, else split along and across `view` (wire degrees), each byte
+/// `/ 255 * 360`.
 pub fn damage_kick(fb: DamageFeedback, view: [f32; 3], time_ms: i32) -> DamageKick {
     let kick = fguard::clamp(fb.count as f32 * 0.2, 5.0, 90.0);
     if fb.yaw == 255 && fb.pitch == 255 {
@@ -165,11 +158,9 @@ impl Layout {
     }
 }
 
-/// The overlay centred on `c` (window pixels): the image laid out by
-/// `layout`, black bands from it to the window edges sampled off the
-/// image's own edge, then the reticle lines. Retail scales x and y
-/// separately by 640 and 480; vcod uses the HUD's one height scale, so the
-/// circle stays round on a wide window and the bands take up the rest.
+/// The overlay centred on `c` (window pixels), black bands to the window edges,
+/// then the reticle lines. Retail scales x and y separately; vcod uses the
+/// HUD's one height scale, so the circle stays round on a wide window.
 pub fn build(
     def: &WeaponDef,
     layout: Layout,
@@ -324,9 +315,6 @@ mod tests {
         WeaponDef::from_map(&m)
     }
 
-    /// The overlay comes up 1% into the zoom tail: past `1 - 0.42 + 0.0042`
-    /// rising, past `1 - 0.08 + 0.0008` falling, and never off a sightless
-    /// file.
     #[test]
     fn the_overlay_starts_a_hundredth_into_the_zoom_tail() {
         let def = sniper();
@@ -341,9 +329,6 @@ mod tests {
         assert_eq!(overlay_frac(&WeaponDef::default(), 1.0, true), None);
     }
 
-    /// A level gun sits on the centre; a gun yawed left by half the
-    /// horizontal fov sits on the left edge, and one pitched down by half
-    /// the vertical fov on the bottom edge.
     #[test]
     fn the_gun_projects_through_the_drawn_fov() {
         let screen = (1600.0, 900.0);
@@ -358,9 +343,8 @@ mod tests {
         );
     }
 
-    /// Four mirrored copies meet at the centre; on a 16:9 window both side
-    /// bands fill out to the edges and the top and bottom ones are there
-    /// because 440 virtual pixels fall short of 480.
+    /// 440 virtual pixels fall short of 480, so the top and bottom bands are
+    /// there too.
     #[test]
     fn the_overlay_tiles_and_fills_the_window() {
         let def = sniper();
@@ -389,8 +373,7 @@ mod tests {
         assert_eq!(lines.count(), 3, "the FG42 post and two bars");
     }
 
-    /// UO's `springfield_mp` (520 by 400, reticle `none`): one whole image
-    /// centred on the aim, black bands on all four sides of it, no lines.
+    /// UO's `springfield_mp`: 520 by 400, reticle `none`.
     #[test]
     fn a_uo_overlay_draws_its_image_once() {
         let mut def = sniper();
@@ -419,9 +402,7 @@ mod tests {
         assert!(out.iter().all(|q| q.texture == shader));
     }
 
-    /// `0x300287f0`'s kick: 0.2 per point of `damageCount` inside 5..90,
-    /// straight up for an undirected hit, and split by the bytes' direction
-    /// against the view otherwise.
+    /// `0x300287f0`.
     #[test]
     fn the_damage_kick_reads_the_feedback_bytes() {
         let fb = |yaw, pitch, count| DamageFeedback {
@@ -448,7 +429,6 @@ mod tests {
         );
     }
 
-    /// The four stock MP files with a scope, and the lines each draws.
     #[test]
     fn the_stock_scopes_parse() {
         let Some(fs) = vcod_common::testing::game_fs() else {

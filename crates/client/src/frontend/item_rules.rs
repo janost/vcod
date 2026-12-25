@@ -1,8 +1,7 @@
-//! Item rules the two menu runtimes share: CoD1 and CoD2's [`super::Ui`]
-//! and CoD4's `play::cod4_menus::ScriptMenus` port the same
+//! Item rules the two menu runtimes share, [`super::Ui`] (CoD1 and CoD2) and
+//! CoD4's `play::cod4_menus::ScriptMenus`, which port the same
 //! `Item_*_HandleKey` and `Item_Slider_Paint` bodies onto different item
-//! structs. Plain values in and out; each runtime reads its item and
-//! writes its cvar. Where the games' handlers differ, each keeps its own.
+//! structs.
 
 /// `Item_Slider_Paint`'s bar, 96 x 16, and its thumb, 10 x 20, whose centre
 /// travels 84 units from 6 in (ui_mp_x86.dll 0x400150a0;

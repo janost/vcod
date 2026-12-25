@@ -264,11 +264,9 @@ impl BuildMemo {
     }
 }
 
-/// Runs `build` (a graph build over `world` moving by `rules`, under this
-/// thread's fall heights) with its calls memoized, taking `prev`'s where
-/// nothing that changed since it was made reaches them. Returns the graph
-/// and the memo for the next build; none under a game's own step
-/// (`stepped`, [`with_step`]), whose queries the memo does not vouch for.
+/// Runs `build` (a graph build over `world` under `rules`) with its calls memoized, taking `prev`'s
+/// where no change since reaches them. Returns the graph and the memo for the next build; none
+/// under a game's own step ([`with_step`]), whose queries the memo does not vouch for.
 pub(super) fn build_reusing(
     prev: Option<Arc<WalkMemo>>,
     world: &CollisionWorld,
@@ -351,10 +349,8 @@ mod tests {
         assert_eq!(a.spacing.to_bits(), b.spacing.to_bits(), "{what}: spacing");
     }
 
-    /// mp_foy's UO graph as a `bas` server builds it, rebuilt over the
-    /// last build's walks after each change a round makes: a base's walls
-    /// deleted, then a second's, a vehicle's collmap parked and moved. Each
-    /// is the graph a full build over the same collision makes.
+    /// mp_foy's UO graph as a `bas` server rebuilds it after each change a round makes: a base's
+    /// walls deleted, then a second's, a vehicle's collmap parked and moved.
     #[test]
     #[ignore = "builds mp_foy's UO graph nine times, ~30 s in the test profile; needs COD_DIR at a UO install"]
     fn a_rebuild_over_the_last_builds_walks_is_a_full_build() {

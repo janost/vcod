@@ -338,12 +338,9 @@ impl Renderer {
             && self.cookies_on_prepass
     }
 
-    /// The cookies' receivers into the dynamic shadow the main pass's lit
-    /// world and models read; with no cookie it takes no sun. With
-    /// `prepass` they test against the scene depth the world's prepass
-    /// left (`cod2-client-perf.md` 11).
-    /// An associated function over the fields it reads, so a caller
-    /// holding the scene's targets can run it.
+    /// With no cookie the dynamic shadow takes no sun. With `prepass` the
+    /// receivers test against the world prepass's depth (`cod2-client-perf.md`
+    /// 11).
     pub(super) fn encode_cookie_receivers(
         r: CookieReceivers<'_>,
         encoder: &mut wgpu::CommandEncoder,
@@ -400,10 +397,7 @@ impl Renderer {
                 };
                 if set == 0 {
                     // retail's per-cookie receiver lists keep a surface whose
-                    // box a cookie's volume reaches (0x10027980): each soup
-                    // tests the cookies its own box reaches, and over the
-                    // prepass, which a receiver writes no depth into, one
-                    // that reaches none is left out
+                    // box a cookie's volume reaches (0x10027980)
                     for (at, b) in &world.cookie_runs {
                         let mask = match b {
                             Some(b) => mask_of(Some(*b)),

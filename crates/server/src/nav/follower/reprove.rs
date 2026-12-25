@@ -3,13 +3,9 @@
 use super::*;
 
 impl Follower {
-    /// Whether the leap from the current waypoint, a leap's foot, arrives run
-    /// from `at`, where the bot came to rest, at its pace and its weapon's
-    /// [`Self::move_scale`] ([`Self::walk_paced`]): the graph proved it from
-    /// the node at rest at 1, and a body a few units nearer the lip leaves
-    /// the ground before it has the pace to clear the gap. Off mp_ship's
-    /// rail at (6243, 379, 108) the leap lands from the node at 1 and hits
-    /// the top's face from 1.1 off it at 0.9, or at 0.95 from the node. Without a world, taken as proved.
+    /// Whether the leap from the current waypoint arrives run from `at`, where the bot came to
+    /// rest, at its pace and its weapon's [`Self::move_scale`]: nearer the lip than the node a body
+    /// leaves the ground before it has the pace. Without a world, taken as proved.
     pub(super) fn leap_holds(
         &self,
         world: Option<&CollisionWorld>,
@@ -27,15 +23,9 @@ impl Follower {
         )
     }
 
-    /// Whether the walk from the current waypoint to the next arrives run
-    /// from `at`: the graph proved it from the node, and over a hull beam's
-    /// slope a body a few units aside slides back. A climb or a drop
-    /// steeper than a jump is taken as proved (a ladder, a back down), and
-    /// so is a walk from the rungs under the node's floor (`on_rungs`, a
-    /// body on a ladder under its head) or without a world. From over it,
-    /// or from up a slope under it, the walk has to arrive. Off a jump edge
-    /// the walk has to arrive without one: the bot jumps only on the
-    /// graph's jump edges.
+    /// Whether the walk on from the current waypoint arrives run from `at`: the graph proved it
+    /// from the node, and a body a few units aside can slide back. A climb, a back down and a walk
+    /// from the rungs count as proved. Off a jump edge it has to arrive without a jump.
     pub(super) fn edge_holds(
         &mut self,
         world: Option<&CollisionWorld>,
@@ -70,35 +60,24 @@ impl Follower {
             Gait::Forward
         };
         let (a, b) = (g.nodes[a as usize], g.nodes[b as usize]);
-        // Only from the rungs: up mp_dawnville's slope to (-1193, -16944,
-        // 102) a body passes the node 12 under it, and from 4 units off
-        // the line the walk on pins where the bot did, stalled until an
-        // unstick spell ran it back down the slope (seed 239).
+        // Only from the rungs: up a slope a body passes the node 12 under it, and from off the line
+        // the walk on can pin.
         if on_rungs && at.z < a.z - ARRIVE {
             return true;
         }
-        // A run off a drop has to arrive at the pace the body comes onto
-        // it: mp_ship's slot between the stair's top and the shelf at
-        // (5403, -160, 396) lands a run straight at it from anywhere near
-        // the node, and misses from a turn off the shelf. A drop the run
-        // misses from the node itself was backed down, and is taken as
-        // proved.
+        // A run off a drop has to arrive at the pace the body comes onto it. A drop the run misses
+        // from the node itself was backed down, and is taken as proved.
         if b.z < a.z - vcod_common::pmove::JUMP_HEIGHT {
             if !self.runs_off(world, edge, a, b) {
                 return true;
             }
             let past = self.keyed(world, edge, a, b) == Keyed::FromTheTop;
             let lands = |at: Vec3| run_lands(world, at, pace, b, past);
-            // Where a miss can hurt, the run has to land from a body a
-            // couple of units either side of this one too: off mp_ship's (3564, 252, 896) a run
-            // onto the ledge at 760 lands on a slope's corner the walk
-            // clips and the bot's own run, two units on, misses, and three
-            // bots fell to the deck at 352.
+            // Where a miss can hurt, the run has to land from a couple of units either side too:
+            // the walk can land on a corner that the bot's own run misses.
             let across = pace.truncate().perp().normalize_or_zero().extend(0.0) * ASIDE_DROP;
-            // Not where a body on the node, turned round the edge with
-            // nothing to steer by, coasts off a lip anyway: off mp_ship's
-            // mast top at (3301, 128, 1030), 3 units from its lip, one did
-            // and fell to the deck at 480 (seed 449).
+            // Not where a body on the node, turned round the edge with nothing to steer by, coasts
+            // off a lip anyway.
             let on_node = (at - a).truncate().length() < ON_NODE;
             return lands(at)
                 && (across == Vec3::ZERO
@@ -109,12 +88,8 @@ impl Follower {
         if (b.z - a.z).abs() > vcod_common::pmove::JUMP_HEIGHT {
             return true;
         }
-        // Just up a ladder, a fall at the weapon's own scale, as in
-        // [`Self::flings`]: off mp_ship's mast hatch at (3705, 58, 992) a
-        // run at 1 arrives and one at 0.9 falls back down the hatch, so the
-        // bot climbed it again and again. Only there and only a fall: read
-        // on every walk, or off every ladder's head floor, it held and
-        // rerouted bots on the hold and the shelf at (5384, -161, 396).
+        // Just up a ladder, a fall at the weapon's own scale too, as in [`Self::flings`]: a slower
+        // run falls back down a hatch. Read anywhere else, it holds and reroutes bots.
         let up_a_ladder = (self.next.saturating_sub(2)..self.next).any(|i| {
             let (p, q) = (self.path[i] as usize, self.path[i + 1] as usize);
             g.nodes[q].z - g.nodes[p].z > vcod_common::pmove::JUMP_HEIGHT
@@ -140,21 +115,13 @@ impl Follower {
         let Some(jumped) = walk(at, &mut trail) else {
             return false;
         };
-        // A jump edge the walk on runs without its jump: the bot does not
-        // jump either. Off mp_ship's stair stringer at (5823, 567, 92) the
-        // walk on to (5792, 576, 76) slides along the stringer's end where
-        // the bot, pinned on it, jumped on its cue and fell back, again and
-        // again (seed 2553 on 1080e30d).
+        // The walk on runs a jump edge without its jump: the bot does not jump either, pinned where
+        // the walk slides along.
         if jump && !jumped {
             self.walked_jump = Some(edge);
         }
-        // A run on, neither a jump nor down a step, that comes down off
-        // the ground under where it set off, where a miss can hurt: a run
-        // a couple of units either side may not fall deeper than a jump.
-        // Off mp_ship's dome crest at (3615, -345, 635) the walk on from
-        // where a bot passed the node dips 7 onto the south face, the same
-        // walk two units across flies off it, and the bot flew off it to
-        // the hold at 56 (seed 4231).
+        // A run on that comes down off the ground under where it set off, where a miss can hurt: a
+        // run a couple of units either side may not fall deeper than a jump.
         let across = pace.truncate().perp().normalize_or_zero().extend(0.0) * ASIDE_DROP;
         let flies = |at: Vec3| {
             let mut trail = Trail::default();
@@ -182,17 +149,9 @@ impl Follower {
         run_lands(world, at, pace, to, past)
     }
 
-    /// Whether a body faster than the walk's run, at `pace` and its
-    /// weapon's [`Self::move_scale`], falls off the way on from the current
-    /// waypoint where [`Self::edge_holds`]' walk at the run's own scale
-    /// holds: a run over mp_depot's roof peak at (-2660, -1216, 552) at 220
-    /// units/s flies off the crest and over the roof's far edge, where one
-    /// at 190 lands inside it. Only a fall:
-    /// read for every miss at the weapon's scale, the verdict held and
-    /// rerouted bots on mp_ship far more often and more of them died. At
-    /// rest on a held node the same walk decides whether the edge is taken
-    /// at all: a weapon at 1.16 is back at 220 by the crest from a
-    /// standstill 17 units short of it.
+    /// Whether a body faster than the walk's run, at `pace` and its weapon's [`Self::move_scale`],
+    /// falls off the way on where [`Self::edge_holds`]' walk holds: it flies off a crest. Only a
+    /// fall: read for every miss, bots are held and rerouted far more often and more of them die.
     pub(super) fn flings(
         &self,
         world: Option<&CollisionWorld>,
@@ -207,13 +166,8 @@ impl Follower {
         ) else {
             return false;
         };
-        // Only a walk down off a crest, more than a step and no more than
-        // a jump: a body flies off one. A climb, a jump or a backed drop
-        // is taken another way; a drop run off needs the running start a
-        // stop takes away (held on mp_ship's (3648, -317, 618), bots ran
-        // off its drop to the ledge at 400 from rest and died); and a miss
-        // on the level or uphill held bots off mp_hurtgen's (292, 2785,
-        // -52) onto a way round that slides into its crease.
+        // Only a walk down off a crest, more than a step and no more than a jump. A drop run off
+        // needs a running start, and a miss on the level or uphill holds bots onto a worse way.
         let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
         let drop = from.z - to.z;
         let run = drop > vcod_common::pmove::STEPSIZE
@@ -228,14 +182,9 @@ impl Follower {
             )
     }
 
-    /// Whether the way on from the current waypoint is a drop deeper than a
-    /// jump that a run off misses, so the bot backs down it, and that the
-    /// bot's own back down ([`Gait::Creep`]: a run, creeping at the lip)
-    /// from `at` at the body's pace misses: a body that comes onto it off
-    /// a turn carries its pace over the lip (mp_ship's ledge at
-    /// (3686, -354, 400) over the hold, and the hold ladder's top at
-    /// (4319, -133, 600)). At rest on a held
-    /// node the walk decides whether the edge is taken at all.
+    /// Whether the way on is a drop a run off misses, and the bot's own back down ([`Gait::Creep`])
+    /// from `at` at the body's pace misses too: come onto off a turn, the body carries its pace
+    /// over the lip. At rest on a held node this decides whether the edge is taken at all.
     pub(super) fn backs_short(
         &mut self,
         world: Option<&CollisionWorld>,
@@ -251,11 +200,8 @@ impl Follower {
             return false;
         };
         let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
-        // A mantle down over a rail: no walk climbs it, the graph's probe
-        // proved it from rest at its foot. Under CoD1's walks the creep
-        // back down missed it at pace and arrived from rest, so the bot
-        // came to rest first and took it; a game step that mantles
-        // (`bots::cod4::Cod4Walk`) misses it either way, so rest and go.
+        // A mantle down over a rail: no walk climbs it, the graph's probe proved it from rest at
+        // its foot. So rest and go.
         if self.mantle_rests
             && g.has(a, b, |k| k.mantle)
             && to.z < from.z - vcod_common::pmove::JUMP_HEIGHT
@@ -317,10 +263,7 @@ mod tests {
     use super::*;
     use crate::nav::build::tests::{door_jamb, map_world};
 
-    /// A walk edge proved only aimed aside of its far node holds from its
-    /// node walked again at that aim, and the bot steers there: walked at
-    /// the node, the run pins on [`door_jamb`]'s jamb, and on UO mp_rocket
-    /// every bot gave up the edge through the door at (9264, 5854, 208).
+    /// Walked at the node, the run pins on [`door_jamb`]'s jamb.
     #[test]
     fn a_walk_edge_aimed_aside_holds_at_its_aim() {
         let (w, a, b) = door_jamb();
@@ -337,13 +280,7 @@ mod tests {
         assert_eq!(f.walk_aim(&g, b.into()), Some([aim.x, aim.y, b.z]));
     }
 
-    /// mp_ship's leap off the rail at (6243, 379, 108) onto the slope at
-    /// 143: the graph proved it from the node at rest at 1. A bot with a
-    /// weapon at 0.9 came to rest 7.8 off the node, still moving, and its
-    /// leap hit the top's face and fell into the gap, again and again
-    /// (ship3 seed 201). Walked at that body's
-    /// pace and scale the leap fails there, so the bot plans round it;
-    /// walked at 1 from rest it lands, which had the bot leap.
+    /// At rest 7.8 off the node, or with a weapon at 0.9, the leap hits the top's face.
     #[test]
     fn a_leap_holds_only_at_the_bodys_own_pace() {
         let Some(world) = map_world("mp_ship") else {
@@ -379,17 +316,8 @@ mod tests {
         );
     }
 
-    /// mp_ship's run off (3564, 252, 896) onto the ledge at 760: from where
-    /// three bots passed the node (seeds 427, 2477, 4523), at their pace,
-    /// the walk lands on a slope's corner it clips, and two units across
-    /// misses it, as the bots' own runs did, and falls to the deck at 352.
-    /// A miss there falls to the deck, so the run has to land from either
-    /// side too, and the drop does not hold from there; from the node,
-    /// straight at the ledge, it does. A drop into the hold at (4246, 232,
-    /// 56), where a miss lands on the hold's floor, is not asked: held
-    /// for it, a bot jammed on a node another stood on (seed 439). Nor is
-    /// a body on mp_ship's mast top at (3301, 128, 1030), which turned
-    /// round coasts off its lip anyway (seed 449).
+    /// From where bots passed the node the walk clips a slope's corner, and two units across it
+    /// misses. A miss that does not hurt, or a body that coasts off its lip anyway, is not asked.
     #[test]
     fn a_drop_that_lands_only_on_a_corner_does_not_hold() {
         let Some(world) = map_world("mp_ship") else {
@@ -425,8 +353,7 @@ mod tests {
         );
     }
 
-    /// A drop planned while the bot was whole does not hold once it is hurt
-    /// so far that the fall kills it, where it is no ladder.
+    /// A ladder's way down holds whatever the health.
     #[test]
     fn a_drop_that_kills_the_hurt_body_does_not_hold() {
         let w = vcod_common::collision::test_world(&[(
@@ -453,15 +380,8 @@ mod tests {
         assert!(!holds_by(vec![vec![1], vec![]], 190.0, true), "hurt");
     }
 
-    /// mp_ship's dome crest: a bot climbing the dome passed the node at
-    /// (3615, -345, 635) at `REACH`, turned for (3584, -349, 640), left
-    /// the ground over the crest and flew off the south face to the hold
-    /// at 56 (seed 4231 on 1080e30d; body and pace as the follower read
-    /// them). The walk on from the body at its whole pace, 31 up the
-    /// slope, flies off as the bot did; with the pace flattened it landed,
-    /// and only its runs two units across flew off. Either way the edge does not hold from there. From the
-    /// node it does, and so does a walk whose runs aside miss without
-    /// falling.
+    /// The body and pace as a follower read them: flattened, the pace up the slope lands and only
+    /// the runs two units across fly off. Runs aside that miss without falling do not count.
     #[test]
     fn a_run_on_that_leaves_the_ground_over_a_fall_lands_from_either_side() {
         let Some(world) = map_world("mp_ship") else {
@@ -508,8 +428,7 @@ mod tests {
             f.edge_holds(Some(w), a, Vec3::ZERO, false, &g),
             "from rest on it"
         );
-        // The crow's nest ladder's foot at 692: the walk hops a lip and its
-        // runs aside never arrive, but neither falls.
+        // A ladder's foot: the walk hops a lip and its runs aside never arrive, but neither falls.
         let (a, b) = (
             Vec3::new(4992.056, 97.13228, 692.125),
             Vec3::new(4959.0, 64.0, 692.125),
@@ -527,10 +446,8 @@ mod tests {
         );
     }
 
-    /// mp_ship's hull corridor at (3825, -800, -64): a beam's end stands
-    /// across the line from 3 units north of the node at (3837, -805). A
-    /// run from there pins on it and arrives only by jumping, which a bot
-    /// does only on a jump edge, so the edge does not hold from there.
+    /// A beam's end stands across the line from 3 units aside of the node; a bot jumps only on a
+    /// jump edge.
     #[test]
     fn an_edge_that_needs_a_jump_from_aside_does_not_hold() {
         let Some(world) = map_world("mp_ship") else {

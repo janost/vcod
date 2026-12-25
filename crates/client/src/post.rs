@@ -1,13 +1,9 @@
-//! Post-processing before the HUD: CoD4's depth of field, a CoD4 vision
-//! set's film tweak (retail's `postfx_color`, docs/research/cod4-world.md
-//! 11) and its glow added after it (`glow_apply_bloom`, the chain in
-//! `crate::cod2_glow`), and the vcod-only `vc_hdr` tonemap from the float
-//! world target, `vc_grade`, `vc_vignette` and `vc_grain`. While any is on,
-//! the map pass resolves into this pass's world target, the pass writes
-//! retail's framebuffer bytes into the gamma pass's scene, and the HUD draws
-//! over that, so none of it touches the HUD. With all of them off it never
-//! runs and the frame is the retail path (docs/research/cod11-gamma.md,
-//! section 9).
+//! Post-processing before the HUD: CoD4's depth of field, film (`postfx_color`,
+//! docs/research/cod4-world.md 11) and glow (`crate::cod2_glow`), and the
+//! vcod-only `vc_hdr`, `vc_grade`, `vc_vignette` and `vc_grain`
+//! (docs/research/cod11-gamma.md, section 9). While any is on, the world
+//! resolves into this pass's target and the pass writes the gamma scene, which
+//! the HUD draws over. With all off it never runs.
 
 use crate::renderer::SCENE_FORMAT;
 use crate::renderer::gpu_util;
@@ -160,10 +156,9 @@ impl PostPass {
         &self.world
     }
 
-    /// `film` runs first, on the display value, as retail's pass does on
-    /// its framebuffer before anything vcod adds; then the glow target at
-    /// `glow` (`glowApply`'s intensity, 0 for none), as `glow_apply_bloom`
-    /// adds into it.
+    /// `film` runs first, on the display value, as retail's pass does; then the
+    /// glow target at `glow` (`glowApply`'s intensity, 0 for none), as
+    /// `glow_apply_bloom` adds it.
     pub fn set_params(
         &self,
         queue: &wgpu::Queue,
@@ -253,7 +248,6 @@ fn create_bind_group(
 mod tests {
     use super::*;
 
-    /// All four off is the retail path: the pass never runs.
     #[test]
     fn only_hdr_or_a_strength_runs_the_pass() {
         let off = PostSettings::default();
@@ -388,10 +382,8 @@ mod tests {
         [px[0], px[1], px[2], px[3]]
     }
 
-    /// The post pass draws a CoD4 film as `FilmConsts::apply` computes it:
-    /// mp_crash's on a mid grey and a saturated red, identityLight 0.5 as
-    /// full screen. Vulkan or Metal only; under lavapipe set
-    /// `GALLIVM_PERF=nopt`.
+    /// mp_crash's film at identityLight 0.5 (full screen). Vulkan or Metal
+    /// only; under lavapipe set `GALLIVM_PERF=nopt`.
     #[test]
     fn film_runs_as_retail_postfx_color() {
         let Some((device, queue)) = headless() else {
@@ -419,9 +411,8 @@ mod tests {
         }
     }
 
-    /// `glow_apply_bloom` adds the glow target at the intensity into the
-    /// framebuffer after `postfx_color` wrote it clamped: mp_bog's 1.42 on
-    /// a glow of 0.2, over the film and without one.
+    /// `glow_apply_bloom` adds into the framebuffer `postfx_color` wrote
+    /// clamped; 1.42 is mp_bog's intensity.
     #[test]
     fn glow_adds_after_the_film() {
         let Some((device, queue)) = headless() else {

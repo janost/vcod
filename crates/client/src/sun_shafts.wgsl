@@ -1,6 +1,5 @@
-// vc_sunShafts (crate::sun_shafts): the sky's pixels near the sun at half
-// resolution, a radial blur toward the sun's screen position, and an
-// additive composite into the resolved scene before bloom and the HUD.
+// vc_sunShafts (crate::sun_shafts): the sky near the sun, a radial blur toward
+// it and an additive composite into the resolved scene.
 
 struct Params {
     // xy the sun in uv (top-left origin), z width / height, w strength * fade
@@ -38,9 +37,8 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VsOut {
     return o;
 }
 
-// Pass 1, half resolution: the scene where sample 0 of the top-left pixel
-// of the 2x2 block is the cleared far plane (the sky), weighted toward the
-// sun. Everything else is black, so only open sky casts shafts.
+// Pass 1, half resolution: only where sample 0 is the cleared far plane, the
+// sky, weighted toward the sun.
 @fragment
 fn fs_mask(in: VsOut) -> @location(0) vec4<f32> {
     let full = vec2<i32>(textureDimensions(t_depth));

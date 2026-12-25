@@ -1,6 +1,4 @@
-//! wgpu descriptor builders the passes share. Each returns the descriptor
-//! its callers used to write out by hand, field for field, so a pass that
-//! moves onto one builds the same layout, sampler or pipeline.
+//! wgpu descriptor builders the passes share.
 
 /// A texture binding seen by the fragment stage.
 pub(crate) fn texture(
@@ -21,7 +19,6 @@ pub(crate) fn texture(
     }
 }
 
-/// A filterable float texture seen by the fragment stage.
 pub(crate) fn texture_float(
     binding: u32,
     view_dimension: wgpu::TextureViewDimension,
@@ -34,13 +31,10 @@ pub(crate) fn texture_float(
     )
 }
 
-/// A filterable float 2D texture seen by the fragment stage: most passes'
-/// image binding.
 pub(crate) fn texture_2d(binding: u32) -> wgpu::BindGroupLayoutEntry {
     texture_float(binding, wgpu::TextureViewDimension::D2)
 }
 
-/// A float 2D texture read with `textureLoad`, not filtered.
 pub(crate) fn unfilterable_2d(binding: u32) -> wgpu::BindGroupLayoutEntry {
     texture(
         binding,
@@ -50,7 +44,6 @@ pub(crate) fn unfilterable_2d(binding: u32) -> wgpu::BindGroupLayoutEntry {
     )
 }
 
-/// A depth 2D texture seen by the fragment stage.
 pub(crate) fn depth_2d(binding: u32, multisampled: bool) -> wgpu::BindGroupLayoutEntry {
     texture(
         binding,
@@ -60,7 +53,6 @@ pub(crate) fn depth_2d(binding: u32, multisampled: bool) -> wgpu::BindGroupLayou
     )
 }
 
-/// A sampler binding seen by the fragment stage.
 pub(crate) fn sampler(binding: u32, ty: wgpu::SamplerBindingType) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
@@ -70,12 +62,10 @@ pub(crate) fn sampler(binding: u32, ty: wgpu::SamplerBindingType) -> wgpu::BindG
     }
 }
 
-/// A filtering sampler binding seen by the fragment stage.
 pub(crate) fn filtering_sampler(binding: u32) -> wgpu::BindGroupLayoutEntry {
     sampler(binding, wgpu::SamplerBindingType::Filtering)
 }
 
-/// A buffer binding.
 pub(crate) fn buffer(
     binding: u32,
     visibility: wgpu::ShaderStages,
@@ -95,7 +85,6 @@ pub(crate) fn buffer(
     }
 }
 
-/// A uniform buffer binding with no dynamic offset and no minimum size.
 pub(crate) fn uniform(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::BindGroupLayoutEntry {
     buffer(
         binding,
@@ -106,8 +95,6 @@ pub(crate) fn uniform(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::Bin
     )
 }
 
-/// A uniform buffer binding of at least `size` bytes, read at a dynamic
-/// offset when `dynamic`.
 pub(crate) fn uniform_sized(
     binding: u32,
     visibility: wgpu::ShaderStages,
@@ -123,7 +110,6 @@ pub(crate) fn uniform_sized(
     )
 }
 
-/// A read-only storage buffer binding with no minimum size.
 pub(crate) fn storage_ro(
     binding: u32,
     visibility: wgpu::ShaderStages,
@@ -188,10 +174,9 @@ pub(crate) fn linear_clamp_sampler(device: &wgpu::Device, label: Option<&str>) -
     })
 }
 
-/// A pipeline with no vertex buffers whose vertex stage makes its own
-/// triangle (a full-screen pass, a blit, a depth clear). `vs` and `fs`
-/// come from one module. Build it with [`Fullscreen::new`], override a
-/// field with struct update, then [`Fullscreen::build`].
+/// A pipeline with no vertex buffers whose vertex stage makes its own triangle
+/// (a full-screen pass, a blit, a depth clear). `vs` and `fs` come from one
+/// module.
 pub(crate) struct Fullscreen<'a> {
     pub label: Option<&'a str>,
     pub layout: Option<&'a wgpu::PipelineLayout>,
@@ -296,7 +281,6 @@ pub(crate) fn color_pass<'e>(
     color_pass_timed(encoder, label, view, load, None)
 }
 
-/// [`color_pass`] writing GPU timestamps.
 pub(crate) fn color_pass_timed<'e>(
     encoder: &'e mut wgpu::CommandEncoder,
     label: Option<&str>,
@@ -417,7 +401,6 @@ impl Readback {
         self.state() == COPIED
     }
 
-    /// After the copy into `buf` is encoded.
     pub(crate) fn copied(&self) {
         self.set(COPIED);
     }
@@ -427,7 +410,7 @@ impl Readback {
         self.set(FREE);
     }
 
-    /// After the submit: starts the map; the buffer is free again if it fails.
+    /// After the submit; the buffer is free again if the map fails.
     pub(crate) fn map(&self) {
         self.set(MAPPING);
         let state = self.state.clone();

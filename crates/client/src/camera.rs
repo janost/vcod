@@ -9,9 +9,8 @@ pub const DEFAULT_FOV_DEG: f32 = vcod_common::weapon::CG_FOV;
 pub const Z_NEAR: f32 = 4.0;
 pub const Z_FAR: f32 = 60000.0;
 
-/// (forward, right, up) for a yaw/pitch pair. Z-up, yaw 0 = +X, so right is
-/// -Y at rest. No roll, since the fire trace and impact billboards must not
-/// tilt with the view's roll.
+/// (forward, right, up), Z-up, yaw 0 = +X, so right is -Y at rest. No roll: the
+/// fire trace and impact billboards must not tilt with the view.
 pub fn basis(yaw: f32, pitch: f32) -> (Vec3, Vec3, Vec3) {
     let forward = Vec3::new(
         pitch.cos() * yaw.cos(),
@@ -23,8 +22,7 @@ pub fn basis(yaw: f32, pitch: f32) -> (Vec3, Vec3, Vec3) {
     (forward, right, up)
 }
 
-/// The vertical fov for a horizontal `fov_x` across a viewport `aspect`
-/// wide, both in degrees: retail's refdef keeps `fov_x` and derives this
+/// The vertical fov, in degrees: retail's refdef keeps `fov_x` and derives this
 /// (docs/research/xmodel-v14-format.md, "The view fov").
 pub fn fov_y(fov_x: f32, aspect: f32) -> f32 {
     2.0 * ((fov_x / 2.0).to_radians().tan() / aspect)
@@ -40,11 +38,9 @@ pub fn fov_x(fov_y: f32, aspect: f32) -> f32 {
         .to_degrees()
 }
 
-/// vcod's Hor+ (`vc_widescreen 1`): the horizontal fov a viewport `aspect`
-/// wide draws for `fov_x`, every fov the game names (`cg_fov`, a sight's,
-/// a seat's) being the width of a 4:3 view. A wider viewport keeps that
-/// view's vertical fov and sees more at the sides; a 4:3 or narrower one
-/// keeps `fov_x`, as retail does at any aspect (`widescreen` false).
+/// vcod's Hor+ (`vc_widescreen 1`): every fov the game names is the width of a
+/// 4:3 view, so a wider viewport keeps its vertical fov and sees more at the
+/// sides. A 4:3 or narrower one keeps `fov_x`, as retail does at any aspect.
 pub fn view_fov_x(fov_x: f32, aspect: f32, widescreen: bool) -> f32 {
     const FOUR_THREE: f32 = 4.0 / 3.0;
     if !widescreen || aspect <= FOUR_THREE {
@@ -53,13 +49,9 @@ pub fn view_fov_x(fov_x: f32, aspect: f32, widescreen: bool) -> f32 {
     self::fov_x(fov_y(fov_x, FOUR_THREE), aspect)
 }
 
-/// CoD4's `vidConfig.aspectRatioWindow` (0xcc9d0f8) for `r_aspectRatio`'s
-/// `setting`, by name or enum index, in a `w` x `h` window
-/// (`R_StoreWindowSettings`, iw3mp.exe 0x5f3500, cod4-front-end.md 9.3,
-/// 10.1). A fixed setting names its ratio; `auto`, and any value the enum
-/// would refuse, takes the ratio of the window's shape. The view projects
-/// at the result over the whole window, so a window of another shape
-/// stretches it.
+/// CoD4's `vidConfig.aspectRatioWindow` for `r_aspectRatio`'s `setting`, by
+/// name or enum index (iw3mp.exe 0x5f3500, cod4-front-end.md 9.3, 10.1).
+/// `auto`, and any value the enum would refuse, goes by the window's shape.
 pub fn cod4_aspect(setting: &str, w: f32, h: f32) -> f32 {
     // The enum's values in index order; 0 is `auto` (jump table 0x5f36b8).
     const FIXED: [(&str, &str, f32); 3] = [
@@ -78,10 +70,9 @@ const ASPECT_4_3: f32 = 4.0 / 3.0;
 const ASPECT_16_10: f32 = 1.6;
 const ASPECT_16_9: f32 = 16.0 / 9.0;
 
-/// `auto`: the window's height in sixteenths of its width, kept as a
-/// float (0x5f358c), nudged up by 2^-30 (the double at 0x70b088) and
-/// rounded to nearest (`fistp`, 0x5f35a2), sorts the window: exactly 10
-/// sixteenths is 16:10, fewer 16:9, more 4:3.
+/// The window's height in sixteenths of its width, nudged up by 2^-30 and
+/// rounded to nearest (0x5f358c, 0x5f35a2): exactly 10 is 16:10, fewer 16:9,
+/// more 4:3.
 fn auto_aspect(w: f32, h: f32) -> f32 {
     use std::cmp::Ordering;
     let sixteenths = (f64::from(h) * 16.0 / f64::from(w.max(1.0))) as f32;
@@ -94,36 +85,28 @@ fn auto_aspect(w: f32, h: f32) -> f32 {
 }
 
 /// Where a CoD4 frame projects its views and places its 2D layer: 1.7's
-/// `vidConfig` (`R_StoreWindowSettings`, iw3mp.exe 0x5f3500) or, under
-/// `vc_windowAspect 1`, vcod's (cod4-front-end.md 10).
+/// `vidConfig` or, under `vc_windowAspect 1`, vcod's (cod4-front-end.md 10).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cod4Screen {
-    /// `aspectRatioWindow`: every view projects at it across the whole
-    /// window, its fov a 4:3 view's widened to it (`CG_UpdateFov`).
+    /// Every view projects at it across the whole window, its fov a 4:3 view's
+    /// widened to it (`CG_UpdateFov`).
     pub aspect: f32,
-    /// The display's pixel aspect (`vidConfig` +0x20, 0xcc9d100): a
-    /// pixel's width over its height, which
-    /// `ScrPlace_SetupFloatViewport` (0x477420) divides the HUD's 4:3
-    /// column by.
+    /// A display pixel's width over its height (0xcc9d100), which
+    /// `ScrPlace_SetupFloatViewport` (0x477420) divides the HUD's 4:3 column
+    /// by.
     pub pixel_aspect: f32,
-    /// `wideScreen` (`R_StoreWindowSettings` 0x5f35e5): set off 4:3, so
-    /// the HUD menus draw their 854-wide pieces instead of the 640 ones.
+    /// Off 4:3 (0x5f35e5): the HUD menus draw their 854-wide pieces instead of
+    /// the 640 ones.
     pub wide_screen: bool,
-    /// What a HUD strip spanning the picked aspect's screen scales across
-    /// by to span the window: vcod's, above 1 only under
-    /// `vc_windowAspect 1` on a window wider than the picked aspect.
+    /// What a HUD strip across the picked aspect's screen scales by to span the
+    /// window: above 1 only under `vc_windowAspect 1` on a wider window.
     pub strip_scale: f32,
 }
 
 impl Cod4Screen {
-    /// 1.7's for `r_aspectRatio`'s `setting` in a `w` x `h` window: the
-    /// picked aspect stretched over the window, and in fullscreen the HUD
-    /// stretched with it (`aspect * h / w`; 1.0 windowed). With
-    /// `window_aspect` (`vc_windowAspect 1`) the view projects at the
-    /// window's own aspect, Hor+ by the same `CG_UpdateFov`, and the HUD
-    /// keeps square pixels: its 4:3 column centred, its `LEFT` and `RIGHT`
-    /// pieces at the window's edges, as 1.7 places them in a window of the
-    /// picked aspect.
+    /// 1.7's picked aspect stretched over the window, in fullscreen the HUD with it
+    /// (`aspect * h / w`). With `window_aspect` (`vc_windowAspect 1`) the view projects
+    /// at the window's own aspect and the HUD keeps square pixels.
     pub fn of(setting: &str, w: f32, h: f32, fullscreen: bool, window_aspect: bool) -> Self {
         let picked = cod4_aspect(setting, w, h);
         let wide_screen = picked != ASPECT_4_3;
@@ -161,19 +144,17 @@ pub fn perspective(fov_x: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     )
 }
 
-/// Positive roll (the wire's `viewangles[2]`, which only the kick moves; a
-/// lean never rolls the view) rotates the world counterclockwise, as CoD
-/// does. `fov_x` is horizontal.
+/// Positive roll (only the kick moves it; a lean never rolls the view) rotates
+/// the world counterclockwise, as CoD does. `fov_x` is horizontal.
 pub fn view_proj_from(pos: Vec3, yaw: f32, pitch: f32, roll: f32, fov_x: f32, aspect: f32) -> Mat4 {
     let (forward, _, _) = basis(yaw, pitch);
     perspective(fov_x, aspect, Z_NEAR, Z_FAR)
         * glam::camera::rh::view::look_to_mat4(pos, forward, up_hint(yaw, pitch, roll))
 }
 
-/// The up the view matrix is built with, turned by `roll` about forward:
-/// `AnglesToAxis`' up, which keeps turning past +-90 pitch rather than
-/// flipping there (cod11-combat.md 17.6). Short of the pole world up gives
-/// `look_to` the same view, and keeps those frames bit for bit.
+/// `AnglesToAxis`' up, turned by `roll`, which keeps turning past +-90 pitch
+/// rather than flipping there (cod11-combat.md 17.6). Short of the pole world
+/// up gives `look_to` the same view, bit for bit.
 pub fn up_hint(yaw: f32, pitch: f32, roll: f32) -> Vec3 {
     let (forward, _, up) = basis(yaw, pitch);
     let up = if pitch.cos() > 0.0 { Vec3::Z } else { up };
@@ -394,7 +375,6 @@ mod tests {
         assert!(ndc.x.abs() < 0.01 && ndc.y.abs() < 0.01);
     }
 
-    /// The one roll sign nobody can eyeball in a test run.
     #[test]
     fn positive_roll_turns_the_world_counterclockwise() {
         let ndc = |vp: Mat4, p: Vec3| {
@@ -423,9 +403,6 @@ mod tests {
         );
     }
 
-    /// The view's right and up hold through the pole, as `AnglesToAxis`'
-    /// do: no flip at +-90 pitch, nor between just short of and just past
-    /// it.
     #[test]
     fn the_view_does_not_flip_at_the_pole() {
         let yaw = 0.6f32;
@@ -519,8 +496,7 @@ mod tests {
         assert!((edge.x + 1.0).abs() < 1e-5, "{edge}");
     }
 
-    /// Hor+: `cg_fov 80` is 96.4 degrees wide at 16:9 and 111.5 at 21:9,
-    /// both 64.4 tall as at 4:3; 4:3, 5:4 and `vc_widescreen 0` keep 80.
+    /// `cg_fov 80` is 96.4 degrees wide at 16:9 and 111.5 at 21:9.
     #[test]
     fn hor_plus_keeps_the_four_three_vertical_fov() {
         let close = |a: f32, b: f32| (a - b).abs() < 0.05;
@@ -538,8 +514,7 @@ mod tests {
         assert!(close(fov_x(fov_y(80.0, 1.6), 1.6), 80.0));
     }
 
-    /// `r_aspectRatio` as 1.7's `R_StoreWindowSettings` reads it
-    /// (iw3mp.exe 0x5f3500): `auto` rounds `h * 16 / w` against 10.
+    /// iw3mp.exe 0x5f3500: `auto` rounds `h * 16 / w` against 10.
     #[test]
     fn cod4_aspect_follows_r_aspect_ratio() {
         assert_eq!(cod4_aspect("auto", 1920.0, 1080.0), 16.0 / 9.0);
@@ -557,8 +532,7 @@ mod tests {
         assert!(close(fov_y(wide, 4.0 / 3.0), fov_y(65.0, 4.0 / 3.0)));
     }
 
-    /// `cod4_aspect` across window sizes and every `r_aspectRatio` value,
-    /// ties (`h * 16 / w` at 9.5 and 10.5) and degenerate windows included.
+    /// Ties are `h * 16 / w` at 9.5 and 10.5.
     #[test]
     fn cod4_aspect_table() {
         const S: f32 = 4.0 / 3.0;
@@ -614,10 +588,7 @@ mod tests {
         }
     }
 
-    /// At 3840x1600 (2.4:1) 1.7 picks 16:9 and stretches it; fullscreen
-    /// stretches the HUD's 4:3 column with it (`aspect * h / w`).
-    /// `vc_windowAspect 1` projects at 2.4 with `cg_fov 65`'s 4:3 vertical
-    /// fov and keeps the HUD square.
+    /// At 3840x1600 (2.4:1) 1.7 picks 16:9.
     #[test]
     fn cod4_screen_at_ultrawide_and_16_9() {
         let close = |a: f32, b: f32| (a - b).abs() < 1e-3;

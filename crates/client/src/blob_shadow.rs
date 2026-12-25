@@ -16,13 +16,9 @@ const SHADOW_MASK: u32 = 0x2810011;
 const SHADOW_DEPTH: f32 = 64.0;
 const SHADOW_RADIUS: f32 = 16.0;
 
-/// The mark under a player standing at `origin` (its drawn `lerpOrigin`)
-/// seen from `viewer` (`cg.snap->ps.origin`), or none: nothing within 64
-/// units below, a start in solid, or a viewer 250 units away or closer or
-/// over 1024. Its grey level fades in from 250 to 512 units and out again
-/// to 1024, times the height left under the trace. The trace is trap 0x26,
-/// `CM_BoxTrace` on model 0 (0x3002768f): the world alone, so a blob falls
-/// through a door, a mover or a vehicle to the ground under it.
+/// The mark under a player drawn at `origin`: none 64 units or more above the ground, or
+/// 250 units from `viewer` or closer or over 1024. The trace is `CM_BoxTrace` on model 0
+/// (0x3002768f), so a blob falls through a door, a mover or a vehicle.
 pub fn player_shadow(world: &CollisionWorld, viewer: Vec3, origin: Vec3) -> Option<MarkRequest> {
     let tr = world.world_point_trace(origin, origin - Vec3::Z * SHADOW_DEPTH, SHADOW_MASK);
     if tr.fraction == 1.0 || tr.fraction == 0.0 {
@@ -72,9 +68,8 @@ mod tests {
         assert_eq!(distance_fade(1024.5), None);
     }
 
-    /// A player standing on a submodel (a mover's roof 48 up) casts his
-    /// blob through it onto the world's floor, or none when the floor is
-    /// past 64 units; the world's own brush still takes it.
+    /// The mover's roof is 48 up, the world's floor within 64 units or past
+    /// them.
     #[test]
     fn the_shadow_trace_passes_submodels_to_the_world_under_them() {
         let world = vcod_common::collision::submodel_test_world(

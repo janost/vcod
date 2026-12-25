@@ -146,7 +146,7 @@ pub(crate) use upload::*;
 use world_encode::*;
 use world_load::*;
 
-// Ditto the viewmodel vertex stride.
+// The viewmodel shader's vertex stride.
 const _: () = assert!(std::mem::size_of::<VmVert>() == 80);
 
 pub(crate) const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -168,10 +168,9 @@ pub(crate) fn depth_wgsl(src: &str, samples: u32) -> std::borrow::Cow<'_, str> {
 }
 /// The camera group's binding of CoD2's dynamic shadow (`t_dyn_shadow`).
 pub(crate) const DYNAMIC_SHADOW_BINDING: u32 = 17;
-/// Every pass draws retail's framebuffer bytes into this, blending and
-/// clamping in the same byte space; the gamma pass maps it onto the
-/// swapchain (docs/research/cod11-gamma.md, section 4). The HUD always
-/// draws here; the world does too unless `vc_hdr` is on.
+/// Every pass draws retail's framebuffer bytes into this and blends and clamps
+/// in byte space; the gamma pass maps it onto the swapchain (cod11-gamma.md 4).
+/// The world draws elsewhere with `vc_hdr`.
 pub const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The world's target with `vc_hdr 1`: framebuffer units that pass 1.0,
 /// tonemapped back into `SCENE_FORMAT` before the HUD (crate::post).
@@ -217,10 +216,9 @@ pub(crate) struct FrameWrite {
     pub bytes: u64,
 }
 
-/// The shaders' seconds (`time_pad.x`, the view weapon's and the post
-/// pass's): `time` wrapped at 3840 s, a whole number of every cycle those
-/// shaders run off it (the flag and flap waves' 10 s, the scroll and
-/// objective pulse's 1 s, the grain seed's 128/3 s); `time as f32` under it.
+/// The shaders' seconds: `time` wrapped at 3840 s, a whole number of every
+/// cycle they run off it (the waves' 10 s, the scroll's 1 s, the grain seed's
+/// 128/3 s).
 pub(crate) fn gpu_time(time: f64) -> f32 {
     ShaderClock(time).wrapped(3840.0)
 }
@@ -304,8 +302,6 @@ mod fog_state_tests {
         }
     }
 
-    /// CoD1's frame asks for the same fog every frame: the fade still runs
-    /// to its end, and the repeat starts no new one.
     #[test]
     fn a_fog_asked_for_every_frame_fades_to_its_end() {
         let mut f = FogState::default();
@@ -459,9 +455,8 @@ pub struct Renderer {
     /// `SCENE_FORMAT`, or `HDR_FORMAT` with `vc_hdr`: what every world,
     /// entity, fx and sky pipeline draws into. Fixed for the renderer's life.
     world_format: wgpu::TextureFormat,
-    /// The scene's sample count, `r_aaSamples` through [`aa_samples`] (1 or
-    /// 4): every scene target and pipeline takes it. Fixed for the
-    /// renderer's life.
+    /// `r_aaSamples` through [`aa_samples`] (1 or 4), fixed for the renderer's
+    /// life.
     samples: u32,
     /// `vc_hdr`'s tonemap and `vc_grade`/`vc_vignette`/`vc_grain`.
     post: crate::post::PostPass,
@@ -495,13 +490,9 @@ pub struct Renderer {
     world_blur: f32,
     /// When the blend last captured, for render command 10's wall clock.
     shock_captured_at: Option<std::time::Instant>,
-    /// Model skins and their stage images decoded for the upload batch
-    /// running (prefetched on CoD2 and CoD4), or the single uploads since
-    /// the last one: emptied at each batch's end and with the map, as the
-    /// GPU holds what was taken.
+    /// Decoded model skins and their stage images. Emptied at each upload
+    /// batch's end and with the map, as the GPU holds what was taken.
     model_images: assets::DecodedImages,
-    /// A batch's model skins decoded and mipped ahead on every core
-    /// ([`Self::upload_dynamic_models`]), emptied when the batch ends.
     prepared_skins: HashMap<String, PreparedImage>,
     /// The CoD2 lit draws' shader, layouts and pipelines, kept across maps.
     cod2_lit: cod2::LitShared,
@@ -536,30 +527,23 @@ pub struct Renderer {
     pub(crate) lod_force: model::LodForce,
     /// CoD4's Options switches, read every frame.
     pub(crate) cod4_options: Cod4Options,
-    /// `r_vc_depthprepass`: the opaque lit world and entity surfaces lay
-    /// their depth down first and draw their colour under EQUAL
-    /// (cod4-client-perf.md 12).
+    /// `r_vc_depthprepass`: opaque lit world and entity surfaces draw their
+    /// depth first, their colour under EQUAL (cod4-client-perf.md 12).
     pub(crate) depth_prepass: bool,
-    /// CoD2's cookie receivers draw over that prepass's world depth when
-    /// it runs ([`Self::cookie_receivers_on_prepass`]); off, on their own
-    /// depth, for an A/B.
+    /// Off in tests only: CoD2's cookie receivers draw on their own depth, not
+    /// the prepass's.
     cookies_on_prepass: bool,
-    /// The last frame's prepass draws.
     prepass_drawn: std::cell::Cell<usize>,
-    /// Whether the last frame's prepass wrote `floatZ`.
     pub(crate) floatz_drawn: std::cell::Cell<bool>,
-    /// The depth prepass joins its draws ([`Self::encode_prepass_world_joined`])
-    /// and the view skips an entity out of its frustum ([`instance_seen`]);
-    /// off draws one by one and every entity, for an A/B.
+    /// Off in tests only: the prepass draws one by one and the view culls no
+    /// entity.
     draw_joins: bool,
-    /// A CoD4 frame a feather reads writes `floatZ` in the depth prepass
-    /// instead of splitting the scene pass for a depth copy
-    /// (cod4-client-perf.md 35); `VCOD_C4_FLOATZ=0` keeps the copy, for an
-    /// A/B.
+    /// The prepass writes `floatZ` for a feathered CoD4 frame, so the scene
+    /// pass needs no split (cod4-client-perf.md 35). `VCOD_C4_FLOATZ=0` turns
+    /// it off.
     floatz_prepass: bool,
-    /// The frame's indirect draw args: the lit world's and the entities'
-    /// runs in the depth prepass and the scene pass. Reserved before
-    /// encoding, written before the submit.
+    /// The frame's indirect draw args, reserved before encoding, written before
+    /// the submit.
     frame_draws: std::cell::RefCell<FrameDraws>,
     /// The last frame's draws and state sets ([`PassCensus`]).
     census: std::cell::Cell<PassCensus>,
@@ -600,14 +584,11 @@ pub struct Renderer {
     prof_gpu: Option<crate::frame_prof::GpuStamps>,
     /// The main pass's fragment counts by draw kind (`VCOD_FRAG_STATS`).
     pub(crate) frag_stats: Option<crate::frame_prof::FragStats>,
-    /// Test only: the main pass draws this instance's entity surfaces
-    /// (or its one surface) alone, the prepass keeps them all, for their
-    /// fragment count.
+    /// Test only: the main pass draws this instance's entity surfaces, or its
+    /// one surface, alone; the prepass keeps them all.
     #[cfg(test)]
     pub(crate) ent_only: std::cell::Cell<Option<(u32, Option<u32>)>>,
-    /// Test only: the last frame's entity draws as (instance, surface,
-    /// triangles, stages, under EQUAL, its first stage one the prepass
-    /// takes).
+    /// Test only: the last frame's entity draws.
     #[cfg(test)]
     pub(crate) ent_census: std::cell::RefCell<Vec<EntCensus>>,
     /// The profile's GPU groups inside and between the passes.
@@ -628,9 +609,7 @@ pub(crate) fn device_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
         // A CoD4 map's static models baked at every LOD: mp_creek's
         // vertices are 393 MB, past the default 256 MB.
         max_buffer_size: a.max_buffer_size,
-        // The CoD4 lit world pass's 17 images with its static models'
-        // lighting volume, past WebGPU's 16 (every desktop driver allows
-        // far more).
+        // The CoD4 lit world pass binds 17 images, past WebGPU's 16.
         max_sampled_textures_per_shader_stage: a.max_sampled_textures_per_shader_stage,
         // The image buckets and the probe cubes, one binding array each.
         max_binding_array_elements_per_shader_stage: gpu_caps::MAX_BUCKETS + gpu_caps::MAX_PROBES,
@@ -701,9 +680,8 @@ impl Renderer {
         .context("failed to create the wgpu device")?;
 
         let caps = surface.get_capabilities(&adapter);
-        // the scene's own format where the surface takes it, so a frame
-        // with an identity gamma ramp draws its last pass straight into the
-        // swapchain (`Renderer::gamma_direct`)
+        // With the scene's format on the swapchain, a frame with an identity
+        // gamma ramp draws straight into it (`Renderer::gamma_direct`).
         let format = if caps.formats.contains(&SCENE_FORMAT) {
             SCENE_FORMAT
         } else {
@@ -804,7 +782,7 @@ impl Renderer {
                 r4,
                 r5,
                 r6,
-                // r_textureMode's samplers (9, 10)
+                // r_textureMode's samplers (`TexSamplers`)
                 s0,
                 s1,
                 s2,
@@ -946,10 +924,8 @@ impl Renderer {
             true,
             cull_back,
         );
-        // Props take the opaque alpha-test path: `*_masked` skins are cutouts
-        // on real geometry, not coplanar decals, so no overlay depth bias.
-        // An xmodel's triangles wind opposite to the map's, so a culled
-        // prop drops its front-wound faces (cod11-client-perf.md 5).
+        // `*_masked` skins are cutouts, not coplanar decals: no depth bias. An
+        // xmodel winds opposite to the map (cod11-client-perf.md 5).
         let prop_pipelines = [false, true].map(|culled| {
             [false, true].map(|solid| {
                 make_pipeline(
@@ -991,10 +967,8 @@ impl Renderer {
             true,
             cull_back,
         );
-        // One twin pair per variant, [back-culled, two-sided], picked per
-        // StageBatch from its ClassedStage.
         // The stage table and the dlight pass compile on their own threads
-        // while this one builds the entity pass (`par_build`).
+        // (`par_build`).
         let (stage_pipelines, dlight, vm_pass, dynamic) = std::thread::scope(|s| {
             let stages = s.spawn(|| {
                 par_build(STAGE_VARIANTS * 4, |i| {
@@ -1300,9 +1274,8 @@ fn create_msaa_view(
     height: u32,
     samples: u32,
 ) -> wgpu::TextureView {
-    // single-sampled the scene draws into its resolve target and never
-    // touches this one (`SceneTargets::begin`): keep it a texel, not a
-    // second full-screen colour target (cod4-client-perf.md 24)
+    // Single-sampled the scene draws into its resolve target, so this one stays
+    // a texel (cod4-client-perf.md 24).
     let (width, height) = match samples {
         1 => (1, 1),
         _ => (width, height),

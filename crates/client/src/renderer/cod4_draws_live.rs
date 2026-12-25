@@ -1,22 +1,15 @@
-//! What a CoD4 frame draws and binds (cod4-client-perf.md 21): vcod-server's
-//! war on mp_crossfire with us joined, the session's renderer at 1920 x
-//! 1080 and one sample (`r_aaSamples`' CoD4 default) with the depth
-//! prepass on, the eye held at the map's heavy views. Per view it prints
-//! the [`PassCensus`] and the frame's encode-to-readback time (lavapipe's)
-//! with the draws and binds one by one and joined (`draw_joins`), and
-//! holds the two frames byte for byte. The lit world and the entities draw
-//! as multi-draw runs over the tables group, so the expected shape is
-//! `bind groups` far below `draws` and `multidraws` below both. Needs
-//! `COD4_DIR` and an adapter with BC textures (lavapipe will do).
+//! What a CoD4 frame draws and binds (cod4-client-perf.md 21), at
+//! mp_crossfire's heavy views. Prints per view the [`PassCensus`] and the
+//! encode-to-readback time, draws one by one and joined (`draw_joins`), and
+//! holds the two frames byte for byte.
 
 use super::cod4_worldfx_live::session_sized;
 use super::*;
 use glam::Vec3;
 
-/// mp_crossfire's views: `cod4_perf.sh`'s held one (cod4-client-perf.md
-/// 1), the heaviest spawn view beside it (the same spot turned to 270: 145k
-/// triangles), and one near the spawn views' median (26k against 25k).
-/// `VCOD_CENSUS_VIEWS="x y z yaw pitch; ..."` replaces them.
+/// mp_crossfire's views: `cod4_perf.sh`'s held one (cod4-client-perf.md 1), the
+/// heaviest spawn view beside it and one near the median. `VCOD_CENSUS_VIEWS="x
+/// y z yaw pitch; ..."` replaces them.
 const VIEWS: [[f32; 5]; 3] = [
     [5232.0, -888.0, 240.0, 225.0, 0.0],
     [5232.0, -888.0, 240.0, 270.0, 0.0],

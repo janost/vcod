@@ -1,6 +1,6 @@
 struct Camera {
     view_proj: mat4x4<f32>,
-    // .x seconds since start; .y identityLight (0.5 full screen, 1 windowed);
+    // .x the shaders' seconds; .y identityLight (0.5 full screen, 1 windowed);
     // .z 1 with vc_bicubic
     time_pad: vec4<f32>,
     // xyz view origin; w fog mode: 0 off, 1 GL_EXP, 2 GL_LINEAR (configstring 12)
@@ -81,8 +81,8 @@ const F_BUNDLE1_ENV: u32 = 32768u;
 // bundle 1's texture environment (a nextbundle's blendFunc): GL_ADD, GL_DECAL
 const F_ENV1_ADD: u32 = 65536u;
 const F_ENV1_DECAL: u32 = 131072u;
-// lightingDiffuse: the world has no light set to give it; a prop's baked
-// vertex colour stands in, rescaled as vs_prop does
+// lightingDiffuse: the world has no light set, so a prop's baked vertex colour
+// stands in, rescaled as vs_prop does
 const F_LIT: u32 = 8192u;
 // the sprite deforms over vertices vcod_common::deform encoded at load
 const F_AUTOSPRITE: u32 = 1048576u;
@@ -109,8 +109,8 @@ struct VsOut {
     // BSP vertices are world space at the brush model's spawn pose.
     @location(3) world_pos: vec3<f32>,
     @location(4) uv1: vec2<f32>,
-    // CoD2's fog amount, per vertex as its techniques' `Fog_VertexCalc`
-    // writes it (cod2-client-perf.md 9; `pixel_fog`); 0 elsewhere
+    // CoD2's fog amount, per vertex as `Fog_VertexCalc` writes it
+    // (cod2-client-perf.md 9); 0 elsewhere
     @location(5) fog: f32,
 };
 
@@ -133,10 +133,8 @@ fn map_vertex(in: VsIn) -> VsOut {
     return out;
 }
 
-// tcGen environment (RB_CalcEnvironmentTexCoords, CoDMP.exe 0x514d40): the
-// unit vector to the eye reflected about the normal, both in the model's
-// frame; s from its y, t from its z. The axes are the model's y and z in
-// the frame given (StageParams' vec*_s / vec*_t, a static prop's own axes).
+// tcGen environment (RB_CalcEnvironmentTexCoords, CoDMP.exe 0x514d40): the reflected
+// vector's part along the model's y (`s_axis`) and z, in the frame given.
 fn env_uv(to_eye: vec3<f32>, n: vec3<f32>, s_axis: vec3<f32>, t_axis: vec3<f32>) -> vec2<f32> {
     let v = normalize(to_eye);
     let r = 2.0 * dot(n, v) * n - v;
@@ -180,9 +178,8 @@ fn vs_stage(in: VsIn) -> VsOut {
     let deformed = deform_vertex(in.pos, in.normal, in.uv, 0.0);
     var normal = deformed.normal;
     var pos = deformed.pos;
-    // autosprite (0x514080): the stamp corner in uv, the half-width in
-    // lm_uv.x; left and up are the view's, read off view_proj's rows (a
-    // symmetric frustum keeps x and y free of z)
+    // autosprite (0x514080): the stamp corner in uv, the half-width in lm_uv.x; left and
+    // up are view_proj's rows (a symmetric frustum keeps x and y free of z)
     if ((stage.flags & F_AUTOSPRITE) != 0u) {
         let vp = camera.view_proj;
         let right = normalize(vec3<f32>(vp[0].x, vp[1].x, vp[2].x));
@@ -205,9 +202,8 @@ fn vs_stage(in: VsIn) -> VsOut {
     }
     let world = camera.model * vec4<f32>(pos, 1.0);
     out.clip = camera.view_proj * world;
-    // CoD4's eyeOffsetParms.x in eye_off.z (the sky's flag unset): the
-    // vertex that many units nearer along its view ray, the same pixel
-    // nearer in depth (`*_eo*` vertex shaders, cod4-world.md 9.5)
+    // CoD4's eyeOffsetParms.x in eye_off.z: the vertex that many units nearer
+    // along its view ray (`*_eo*` vertex shaders, cod4-world.md 9.5)
     let eye_pull = stage.eye_off.z;
     if ((stage.flags & F_EYE_OFFSET) == 0u && eye_pull != 0.0 && out.clip.w > eye_pull) {
         let eye = camera.eye_fog_mode.xyz;
@@ -270,15 +266,8 @@ fn vs_stage(in: VsIn) -> VsOut {
     return out;
 }
 
-// The lightmap at `uv`: bilinear as retail, or with vc_bicubic a cubic
-// B-spline over the 4x4 texels around it. The B-spline is smooth and never
-// overshoots, so a shadow edge softens without the dark and bright halos
-// Catmull-Rom rings with; it keeps flat and linear gradients as they are.
-// Taps clamp to the block of the texel under `uv`, as ClampToEdge does for
-// a whole page, since blocks sit flush with no gutter. The B-spline does
-// not pass through its texels, so across the block's outer texel it fades
-// back to bilinear: at the edge texel's centre it reads that texel, as
-// bilinear does, and a seam between two blocks stays where retail has it.
+// The lightmap at `uv`, with vc_bicubic a B-spline whose taps clamp to the
+// texel's block: blocks sit flush, with no gutter (cod11-gamma.md 7).
 fn lightmap(uv: vec2<f32>) -> vec4<f32> {
     if (camera.time_pad.z == 0.0) {
         return textureSample(t_lightmap, s_lightmap, uv);
@@ -296,8 +285,8 @@ fn lightmap(uv: vec2<f32>) -> vec4<f32> {
     let run = vec4<i32>(textureLoad(t_lm_blocks, own, 0));
     let lo = own - run.xy;
     let hi = own + run.zw;
-    // uniform cubic B-spline weights for taps i-1 .. i+2, blended per axis
-    // with bilinear's (0, 1-f, f, 0) by the distance to the block's edge
+    // B-spline weights for taps i-1 .. i+2, blended with bilinear's (0, 1-f, f,
+    // 0) by the distance to the block's edge
     let f2 = f * f;
     let f3 = f2 * f;
     let edge = min(p - vec2<f32>(lo), vec2<f32>(hi) - p);
@@ -306,10 +295,8 @@ fn lightmap(uv: vec2<f32>) -> vec4<f32> {
     let w1 = mix(1.0 - f, (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0, b);
     let w2 = mix(f, (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0, b);
     let w3 = b * f3 / 6.0;
-    // Four bilinear taps, one per pair of texels on each axis, placed so
-    // the hardware's split matches the pair's weights. Clamping two
-    // neighbours keeps them neighbours or folds them onto one texel, whose
-    // centre the tap then hits, so a tap never reads past the block.
+    // Four bilinear taps, one per pair of texels on each axis. A clamped pair
+    // stays a pair or folds onto one texel, so no tap reads past the block.
     let a0 = clamp(i - 1, lo, hi);
     let a1 = clamp(i + 1, lo, hi);
     let g0 = w0 + w1;
@@ -325,9 +312,8 @@ fn lightmap(uv: vec2<f32>) -> vec4<f32> {
             + g1.x * textureSampleLevel(t_lightmap, s_lightmap, t1, 0.0));
 }
 
-// One lightmap texel as retail's load writes it without an overbright bit
-// (0x4d9af0): the bytes doubled, then `255 * v / max` in integers when a
-// channel passes 255, keeping the hue (cod11-gamma.md 3).
+// One lightmap texel as retail's load writes it without an overbright bit (0x4d9af0):
+// doubled, then `255 * v / max` in integers past 255 (cod11-gamma.md 3).
 fn shift_texel(c: vec3<f32>) -> vec3<f32> {
     let v = round(c * 255.0) * 2.0;
     let m = max(v.r, max(v.g, v.b));
@@ -337,9 +323,8 @@ fn shift_texel(c: vec3<f32>) -> vec3<f32> {
     return v / 255.0;
 }
 
-// The lightmap at `uv` as retail draws it: raw with an overbright bit
-// (identityLight 0.5); without one, each texel shifted at load and then
-// filtered, so the four bilinear taps shift before they blend.
+// The lightmap as retail draws it: without an overbright bit each texel shifts
+// at load and is then filtered, so the four taps shift before they blend.
 fn lightmap_lit(uv: vec2<f32>) -> vec4<f32> {
     if (camera.time_pad.y < 1.0) {
         return lightmap(uv);
@@ -363,9 +348,8 @@ fn lightmap_lit(uv: vec2<f32>) -> vec4<f32> {
     return mix(mix(t0, t1, f.x), mix(t2, t3, f.x), f.y);
 }
 
-// Static props: the vertex colour, baked or relit under a dynamic light
-// (renderer/prop_relight.rs), is a framebuffer value at identityLight 0.5,
-// rescaled to the current one.
+// Static props: the vertex colour, baked or relit (renderer/prop_relight.rs),
+// is at identityLight 0.5 and rescaled to the current one.
 @vertex
 fn vs_prop(in: VsIn) -> VsOut {
     var out = map_vertex(in);
@@ -373,10 +357,8 @@ fn vs_prop(in: VsIn) -> VsOut {
     return out;
 }
 
-// glFog GL_EXP / GL_LINEAR factors; retail's two fog modes from
-// configstring 12 (RTCW-MP tr_main.c R_SetFog picks the GL mode). The fog
-// coordinate is eye-space Z (depth along the view forward), the fixed-
-// function default without GL_NV_fog_distance - retail on non-NVIDIA GPUs.
+// glFog GL_EXP / GL_LINEAR factors (configstring 12); depth along the view
+// forward, the fixed-function fog coordinate without GL_NV_fog_distance.
 fn fog_amount(world_pos: vec3<f32>) -> f32 {
     let mode = camera.eye_fog_mode.w;
     if (mode == 0.0) {
@@ -415,8 +397,8 @@ fn apply_fog(rgb: vec3<f32>, in: VsOut) -> vec3<f32> {
 }
 
 fn shade(in: VsOut, albedo: vec4<f32>) -> vec3<f32> {
-    // Lightmapped surfaces have white vertex color; vertex-lit surfaces get a
-    // white 1x1 lightmap bound instead. Multiplying all three covers both.
+    // A lightmapped surface has a white vertex colour, a vertex-lit one a white
+    // 1x1 lightmap.
     let light = lightmap_lit(in.lm_uv).rgb;
     return albedo.rgb * light * in.color.rgb;
 }
@@ -480,19 +462,15 @@ fn alphafunc_pass(a: f32) -> bool {
     return true;
 }
 
-// Authored shader-script stage: up to two bundles through bundle 1's
-// texture environment, tint and vertex colour per flags, discard by
-// alphaFunc. A $lightmap bundle carries the same shift as shade(), so a
-// staged surface matches the implicit-path surface it is coplanar with
-// (terrain overlays over base ground).
+// An authored stage. A $lightmap bundle carries shade()'s shift, so a staged
+// surface matches the implicit one it is coplanar with.
 @fragment
 fn fs_stage(in: VsOut) -> @location(0) vec4<f32> {
     return stage_shade(in);
 }
 
-// fs_stage's colour times its alpha: a CoD4 premultiplying pixel shader
-// under (OneMinusDstColor, One), which no blend factor can scale by alpha
-// (StageVariant::AdditiveInvDst, cod4-world.md 8.1).
+// fs_stage's colour times its alpha: a CoD4 premultiplying pixel shader under
+// (OneMinusDstColor, One), which no blend factor can scale by alpha (cod4-world.md 8.1).
 @fragment
 fn fs_stage_premul(in: VsOut) -> @location(0) vec4<f32> {
     let c = stage_shade(in);
@@ -535,11 +513,8 @@ fn stage_shade(in: VsOut) -> vec4<f32> {
     return vec4<f32>(rgb, col.a);
 }
 
-// A CoD2 multiply decal (`vertcol_mul*`, mul.hlsl): the colour map times
-// the vertex rgb, faded to white by the vertex alpha (the map's alpha is
-// unread), blended Zero/SrcColor so the framebuffer is multiplied by it. A
-// fogged one fades to white with the fog: one pass in place of retail's
-// additive fix-up pass (cod2-materials.md 9, "Multiply").
+// A CoD2 multiply decal (mul.hlsl), faded to white by the vertex alpha and the fog, in
+// place of retail's additive fix-up pass (cod2-materials.md 9, "Multiply").
 @fragment
 fn fs_multiply(in: VsOut) -> @location(0) vec4<f32> {
     let c0 = sample_image(t_diffuse, in.uv, stage.flags);
@@ -550,9 +525,8 @@ fn fs_multiply(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(m, 1.0);
 }
 
-// Fixed-function texturing: unit 0 modulates bundle 0 by the stage colour
-// (tint, then vertex colour per flags); unit 1 takes bundle 1 through its
-// texture environment.
+// Unit 0 modulates bundle 0 by the stage colour; unit 1 takes bundle 1 through
+// its texture environment.
 fn stage_colour(c0: vec4<f32>, c1: vec4<f32>, vcol: vec4<f32>) -> vec4<f32> {
     var tint = stage.tint.rgb;
     // clamped after the scale: a table rgbGen wave arrives unclamped
@@ -584,8 +558,6 @@ fn stage_colour(c0: vec4<f32>, c1: vec4<f32>, vcol: vec4<f32>) -> vec4<f32> {
     }
     return u0 * c1;
 }
-
-// ---- the dlight pass (CoDMP.exe 0x500a10) ----
 
 // One light per draw, a dynamic-offset slot each (dlight::DlightUniform).
 struct Dlight {
@@ -622,11 +594,8 @@ struct DlVsOut {
     @location(5) world_pos: vec3<f32>,
 };
 
-// 0x4ff690 per vertex: the light's offset projected on the vertex's tangent
-// frame (r_dlightQuality 1; with 0 the model's x, y and z axes) gives the
-// dlight image's coordinates, which replace the lightmap's; along the normal
-// it fades the colour, full within half the radius, to zero at the radius,
-// written as colour bytes.
+// 0x4ff690 per vertex: the light's offset on the tangent frame, or the model's
+// axes, gives the image's coordinates; along the normal it fades the colour.
 @vertex
 fn vs_dlight(in: DlVsIn) -> DlVsOut {
     var out: DlVsOut;
@@ -688,10 +657,8 @@ fn vs_dlight(in: DlVsIn) -> DlVsOut {
     return out;
 }
 
-// A bundle on the lightmap's coordinates samples the dlight image there.
-// A fogged stage (no `nofog`) fogs towards black, as GL_State gives every
-// stage blended onto GL_ONE (0x4d2ad0), so the light fades with the fog;
-// every dlight stage blends onto GL_ONE (shader doc 3).
+// A bundle on the lightmap's coordinates samples the dlight image there. A fogged stage
+// fogs towards black, as every dlight stage blends onto GL_ONE (0x4d2ad0, shader doc 3).
 @fragment
 fn fs_dlight(in: DlVsOut) -> @location(0) vec4<f32> {
     var c0: vec4<f32>;
@@ -722,19 +689,14 @@ fn fs_dlight(in: DlVsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(rgb, col.a);
 }
 
-// ---- CoD4 world fx (renderer::cod4_worldfx) ----
-
-// Group 3 of the world fx pipelines (crate::scene_copy): the soft
-// particles' linear view depth (retail's floatZ), the frame's colour copy
-// (resolvedPostSun) and its sampler, clear of the dlight pass's bindings.
+// Group 3 of the world fx pipelines (crate::scene_copy), clear of the dlight
+// pass's bindings.
 @group(3) @binding(5) var wfx_linz: texture_2d<f32>;
 @group(3) @binding(6) var wfx_copy: texture_2d<f32>;
 @group(3) @binding(7) var wfx_samp: sampler;
 
-// A world or static model zfeather set's two fades (zfeather_*.hlsl,
-// cod4-effects.md 14): the near fade saturate(w k), which retail folds into
-// the vertex alpha, times the depth feather saturate(|floatZ - w| k), both
-// on the view depth w and featherParms.x k.
+// zfeather_*.hlsl (cod4-effects.md 14): the near fade saturate(w k) times the
+// depth feather saturate(|floatZ - w| k), w the view depth, k featherParms.x.
 fn world_feather(in: VsOut) -> f32 {
     let k = stage.fx.x;
     let w = dot(in.world_pos - camera.eye_fog_mode.xyz, camera.view_fwd.xyz);
@@ -786,12 +748,8 @@ struct DistortOut {
     @location(4) bend_b: vec4<f32>,
 };
 
-// distortion_scale_zfeather.hlsl, the world set's technique 5 (cod4-world.md
-// 9.5, cod4-effects.md 17): the screen lookup (clip x and y times
-// clipSpaceLookupScale (0.5, -0.5) plus w times its offset (0.5, 0.5)),
-// and the tangent and binormal (tangent x normal) turned into clip space
-// without the translation, scaled by distortionScale and the vertex red
-// and green; the bytecode's tangent terms keep +0.5 on y.
+// distortion_scale_zfeather.hlsl (cod4-world.md 9.5, cod4-effects.md 17): the
+// screen lookup and its two bends. The bytecode's tangent terms keep +0.5 on y.
 @vertex
 fn vs_world_distort(in: DistortIn) -> DistortOut {
     var out: DistortOut;
@@ -816,10 +774,8 @@ fn vs_world_distort(in: DistortIn) -> DistortOut {
 const WFX_CLIP_K: f32 = 0.99950027;
 const WFX_CLIP_NEAR: f32 = 4.0;
 
-// distortion_zfeather.hlsl: the normal map (the material's colour map)
-// as 2 n - 1 bends the lookup into the frame's copy; where the copy's
-// depth there is nearer than this surface the plain lookup is read. The
-// colour is the copy times the vertex blue.
+// distortion_zfeather.hlsl: the colour map as 2 n - 1 bends the lookup into the
+// frame's copy, unless the copy there is nearer than this surface.
 @fragment
 fn fs_world_distort(in: DistortOut) -> @location(0) vec4<f32> {
     let n = sample_image(t_diffuse, in.uv, stage.flags);

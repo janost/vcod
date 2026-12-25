@@ -1,11 +1,5 @@
-// r_textureMode's samplers (texture_settings::TexSamplers), in group 0 so a
-// filter change rebuilds only the group-0 bind groups. A stage's clamped
-// bundles sample through the clamp ones: F_CLAMP_S and F_CLAMP_T pick the
-// axes for bundle 0 (renderer::STAGE_FLAG_CLAMP_S, _T), and bundle 1's two
-// bits sit two higher, so its caller passes the flags shifted down by 2. An
-// image without mipmaps (one level: `nomipmaps`, the dlight blob) samples
-// GL_LINEAR whatever the mode, as retail sets it on images without flag 1
-// (CoDMP.exe 0x4ec07e).
+// r_textureMode's samplers (texture_settings::TexSamplers). Bundle 1's clamp bits sit two
+// above bundle 0's. A one level image samples GL_LINEAR (0x4ec07e).
 @group(0) @binding(9) var s_tex: sampler;
 @group(0) @binding(10) var s_tex_clamp: sampler;
 @group(0) @binding(11) var s_lin: sampler;

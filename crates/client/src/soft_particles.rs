@@ -1,18 +1,9 @@
-//! `vc_softParticles`: effect sprites fade out where they meet the opaque
-//! scene, a vcod-only extra (retail draws them with a plain depth test).
-//!
-//! The frame splits after its last opaque or decal draw (the same split
-//! `vc_ssao` and `vc_shadows` use). There `encode` copies sample 0 of the
-//! MSAA depth into a single-sample linear depth target, which the fx
-//! pipelines read for every run after the split. The MSAA depth itself
-//! cannot be bound there: the second half keeps it as a writable
-//! attachment (blended models and depth-writing blend stages still write
-//! it). Sample 0, not an average, so a silhouette pixel reads a real
-//! surface. docs/research/cod11-gamma.md, section 8.
-//!
-//! The same copy is CoD2's `floatZ` for its `zfeather*` effects, which
-//! retail fades by the depth gap (cod2-materials.md 9.5): the fx pass
-//! splits and reads it for a feathered run whatever `vc_softParticles` is.
+//! `vc_softParticles` (vcod only) and CoD2's `zfeather*` effects: at the
+//! frame's split `encode` copies sample 0 of the MSAA depth into a
+//! single-sample linear target the fx pipelines read. They cannot bind the MSAA
+//! depth, which blended draws still write. Sample 0, not a mean, so an edge
+//! reads a real surface. docs/research/cod11-gamma.md section 8,
+//! cod2-materials.md 9.5.
 
 use crate::renderer::gpu_util;
 use vcod_common::fguard;

@@ -1,10 +1,7 @@
-//! The S&D attackers' push (`Bot::push`). An attacker that reaches its
-//! lane's way in, the site's entry by the survey's making, holds there
-//! while a teammate's entry through the same way is under way
-//! ([`entry_in`], `BotView::entry_hold`), so the side goes in a few
-//! seconds apart. Near its site it is dealt the spots a
-//! defender may hold ([`preaim_for`], `BotView::preaim`), which its walk
-//! looks at on the way in (`Bot::reads_preaim`).
+//! The S&D attackers' push (`Bot::push`). An attacker that reaches its lane's way in holds there
+//! while a teammate's entry through it is under way ([`entry_in`], `BotView::entry_hold`), so the
+//! side goes in a few seconds apart. Near its site its walk looks at the spots a defender may hold
+//! ([`preaim_for`], `BotView::preaim`).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -111,16 +108,9 @@ fn gap_ms(slot: usize, round: i32) -> i32 {
     n as i32 * FRAME_MS
 }
 
-/// The entries of a tick at level time `now` in `round`: each pusher's way
-/// in ([`BotView::lane`]) passed by `posts::lanes`' rule since last tick is
-/// an entry through it, unless the bot holds there first; so is one dropped
-/// unpassed, once the bot passes it. A way dealt up to the pass holds the
-/// bot where it stands while another's entry through that way is under its
-/// gap, free to, and for at most [`ENTRY_MOST_TICKS`] a life; the first
-/// through never holds. The hold ends on its gap, the cap, or a tick it is
-/// not free (contact, a hit, a seen enemy's recall, a carrier), and is its entry.
-/// `push` drops a bot not in `pushers` (dead, off the attack); its life's
-/// held ticks stay on the bot.
+/// The entries of a tick at `now` in `round`: a bot that passes its way in ([`BotView::lane`])
+/// enters by it. While another's entry there is under its gap the next holds, at most
+/// [`ENTRY_MOST_TICKS`] a life or until it is not free; its hold's end is its entry.
 pub(crate) fn entry_in(
     push: &mut Push,
     now: i32,
@@ -179,12 +169,9 @@ pub(crate) fn entry_in(
     }
 }
 
-/// A pusher's pre-aim spots ([`BotView::preaim`]), at most [`PREAIM_MOST`]:
-/// the `seen` spots (its side's `Seen` contacts it read, with their last
-/// write ms) within [`PREAIM_SEEN_NEAR`] of `site` and under
-/// [`PREAIM_SEEN_MS`] old at `now`, then the site's `spots` within
-/// [`PREAIM_NEAR`] of it; each group nearest `path` (the feet and the
-/// nodes ahead) first.
+/// A pusher's pre-aim spots ([`BotView::preaim`]), at most [`PREAIM_MOST`]: its side's `seen`
+/// contacts within [`PREAIM_SEEN_NEAR`] of `site` and under [`PREAIM_SEEN_MS`] old, then the site's
+/// `spots` within [`PREAIM_NEAR`]; each group nearest `path` (the feet and the nodes ahead) first.
 pub(crate) fn preaim_for(
     site: Vec3,
     path: &[Vec3],
@@ -298,8 +285,6 @@ mod tests {
         tick_by(run, tick, pushers, dealt)
     }
 
-    /// Bot 1 goes through the way at tick 1; bot 2 reaches it at tick 6
-    /// and holds until its gap since bot 1's entry runs out, then goes.
     #[test]
     fn the_second_through_a_way_waits_its_gap() {
         let mut run = Run::default();
@@ -331,10 +316,8 @@ mod tests {
         );
     }
 
-    /// The first through a way never holds, nor does a carrier (not free),
-    /// one off the entry part, or one whose way an enemy, not a teammate,
-    /// went through. A teammate whose way was dropped unpassed still
-    /// enters by it.
+    /// Not free, off the entry part, or a way an enemy went through. A teammate whose way was
+    /// dropped unpassed still enters by it.
     #[test]
     fn the_first_through_and_a_carrier_never_wait() {
         let through = |second: Pusher, first_team: i32| {
@@ -383,9 +366,8 @@ mod tests {
             !held(through(pusher(2, 850.0), AXIS + 1)),
             "an enemy went first"
         );
-        // Bot 1's way, dealt at tick 0, dropped unpassed at tick 1
-        // (`posts::LANE_MS`): its pass at tick 2 is its entry still, and
-        // bot 2 holds for it.
+        // Bot 1's way, dropped unpassed at tick 1 (`posts::LANE_MS`): its pass at tick 2 is its
+        // entry still, and bot 2 holds for it.
         let dropped = |p: &Pusher| if p.slot == 1 { None } else { dealt(p) };
         let mut run = Run::default();
         tick(&mut run, 0, &[pusher(1, 1000.0), pusher(2, 1300.0)]);
@@ -415,10 +397,7 @@ mod tests {
         assert!(h.iter().all(Option::is_none), "the first through");
     }
 
-    /// A hold ends the tick its bot is not free (contact, a hit, a recall),
-    /// and after [`ENTRY_MOST_TICKS`] a life however long teammates keep
-    /// going through, a tick off the push between included; a new life
-    /// holds again.
+    /// A tick off the push does not start the cap over; a new life does.
     #[test]
     fn an_entry_hold_ends_on_contact_or_at_its_cap() {
         let start = |run: &mut Run| {
@@ -481,9 +460,7 @@ mod tests {
         assert!(tick(&mut run, 233, &[pusher(1, 700.0), pusher(2, 850.0)])[1].is_some());
     }
 
-    /// The side's sightings by the site come first, the site's posts
-    /// after, each nearest the path; an old or far sighting and a post
-    /// past [`PREAIM_NEAR`] are left out, and at most [`PREAIM_MOST`].
+    /// Each nearest the path; an old or far sighting and a post past [`PREAIM_NEAR`] are left out.
     #[test]
     fn seen_spots_come_before_map_spots() {
         let now = 100_000;

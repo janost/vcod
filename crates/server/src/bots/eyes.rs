@@ -34,16 +34,13 @@ const FAR_SIZE: f32 = 0.5;
 /// The most a small body or a head alone adds to the reaction, ticks.
 const SLOW_TICKS: f32 = 4.0;
 const HEAD_ONLY_TICKS: u8 = 4;
-/// Thinks a fight's target is held before a newcomer in the central view
-/// may take the fight ([`super::sight::pick_enemy`]): a target just taken
-/// is not dropped for one walking in, and two newcomers at like range
-/// trade the fight at most once a hold. Enemies in sight at the take never
-/// take it ([`super::sight::Switch::known`]).
+/// Thinks a fight's target is held before a newcomer in the central view may take the fight
+/// ([`super::sight::pick_enemy`]), so two at like range trade it at most once a hold. Enemies in
+/// sight at the take never take it ([`super::sight::Switch::known`]).
 pub(crate) const SWITCH_HOLD_TICKS: u32 = 20;
-/// A newcomer in the central view takes the fight from a held target
-/// when nearer than this multiple of the target's range: past 1, one a
-/// little farther than the target takes it too. An enemy under
-/// [`super::sight::RETARGET_RATIO`] of that range comes before it.
+/// A newcomer in the central view takes the fight from a held target when nearer than this multiple
+/// of the target's range. An enemy under [`super::sight::RETARGET_RATIO`] of that range comes
+/// before it.
 pub(crate) const SWITCH_RATIO: f32 = 1.5;
 
 /// The parts of [`super::Bot::eyes`], each acting only with the arm on
@@ -60,10 +57,9 @@ pub struct Parts {
     /// A guard round the objective watches a way in
     /// ([`super::GuardPost::approach`]).
     pub guard: bool,
-    /// Where a still bot looks: toward where its side met the enemy
-    /// ([`super::BotView::contact`], [`StillLook`]), and off a post toward
-    /// where the enemy comes from ([`super::BotView::enemy_from`]). Its
-    /// side's board is written in every mode for it.
+    /// Where a still bot looks: toward where its side met the enemy ([`super::BotView::contact`],
+    /// [`StillLook`]), and off a post toward where the enemy comes from
+    /// ([`super::BotView::enemy_from`]).
     pub look: bool,
     /// A fight switching to a newcomer in the central view
     /// ([`SWITCH_RATIO`]). With it on, `Eyes::of` gives an aware looker its
@@ -145,11 +141,9 @@ pub struct Candidate {
 }
 
 impl Candidate {
-    /// The candidate seen from `eye` with the view `forward` (unit) of an
-    /// enemy whose chest is `chest`, eye `view_height` over the feet,
-    /// moving at `velocity`. With `ahead`, the path's heading (a unit,
-    /// flat) while a side watch turns the view off it, the smaller of the
-    /// two angles counts: the path ahead is watched too.
+    /// The candidate seen from `eye` with the view `forward` (unit) of an enemy whose chest is
+    /// `chest`, eye `view_height` over the feet, moving at `velocity`. With `ahead`, the path's
+    /// heading while a side watch turns the view off it, the smaller of the two angles counts.
     pub fn of(
         eye: glam::Vec3,
         forward: glam::Vec3,
@@ -194,14 +188,9 @@ impl Candidate {
     }
 }
 
-/// Whether `c` is spotted on this sight refresh by a looker with the sight
-/// cone `fov_deg` across, moving at `pace` (flat units/s), and the
-/// spotting chance `base` per mille ([`super::Skill::spot_base`]); `draw`
-/// is this refresh's draw for it. Inside [`NEAR_SPOT`] always, past the
-/// cone never. Inside [`CENTRAL_DEG`] always too, unless the looker moves
-/// at [`MOVING_PACE`] and `c` lies past [`MOVING_REACH`]. Otherwise with the
-/// chance `base` times its size times its motion across the view, at most
-/// 1. A 360-degree view sees all.
+/// Whether `c` is spotted on this sight refresh by a looker moving at `pace`: always inside
+/// [`NEAR_SPOT`], and in the central view unless he moves and `c` lies past [`MOVING_REACH`]; never
+/// past the cone; else with chance `base` per mille times its size and motion, against `draw`.
 pub fn spot(c: &Candidate, fov_deg: f32, base: u16, draw: u32, pace: f32) -> bool {
     if fov_deg >= 360.0 {
         return true;
@@ -329,16 +318,9 @@ impl Openings {
             .is_none_or(|p| tick.wrapping_sub(p.tick) >= self.every())
     }
 
-    /// The watch's view yaw on `tick` for an eye at `eye` walking a path
-    /// at `path_yaw`, unclamped; none with no watch. `sides`, on a probe
-    /// tick, holds the left and right clear distances and the rays' angle
-    /// off the path. A side whose distance at least doubled and grew by
-    /// [`OPENING_GROWTH`] since the probe one interval before, the path
-    /// turned less than [`PATH_STEADY_DEG`] meanwhile, starts a watch on
-    /// the ray's end; in open ground `contact` does (the last seen enemy,
-    /// else where the enemy comes from). A watch lasts a draw of
-    /// [`WATCH_TICKS`] off `draw`, and ends once its point lies
-    /// [`WATCH_BEHIND_DEG`] off the path.
+    /// The watch's view yaw on `tick` for an eye at `eye` on a path at `path_yaw`, unclamped. A
+    /// side that opened since the last probe (`sides`) starts a watch on the ray's end, in open
+    /// ground `contact` does. It lasts a draw of [`WATCH_TICKS`], or until its point lies behind.
     pub(crate) fn update(
         &mut self,
         sides: Option<([f32; 2], f32)>,
@@ -394,11 +376,9 @@ impl Openings {
     }
 }
 
-/// The (forward, right) keys of a whole-key game for a body walking its
-/// path at `path` with the view at `look`: the whole keys that run nearest
-/// the path, a multiple of [`WHOLE_WATCH_DEG`] off the view. The forward
-/// key alone under [`WHOLE_FORWARD_DEG`] off, both under 67.5 off; a tie
-/// rounds away from the path's own key (22.5 gives both, 67.5 the strafe).
+/// The (forward, right) keys of a whole-key game for a body walking its path at `path` with the
+/// view at `look`: the forward key alone under [`WHOLE_FORWARD_DEG`] off, both under 67.5 off; a
+/// tie rounds away from the path's own key.
 pub(crate) fn whole_keys(path: f32, look: f32) -> (i8, i8) {
     let off = super::yaw_diff(path, look);
     super::walk::full_keys(((off / WHOLE_WATCH_DEG).round() * WHOLE_WATCH_DEG).to_radians())
@@ -412,10 +392,9 @@ pub(crate) fn octant_look(path: f32, ty: f32) -> f32 {
     path + (off / WHOLE_WATCH_DEG).round() * WHOLE_WATCH_DEG
 }
 
-/// The view yaw a heard step's look toward `ty` takes from a path at `path`
-/// on a whole-key game, for a glance cap `cap`: the path itself under
-/// [`WHOLE_FORWARD_DEG`] off, else exactly [`WHOLE_WATCH_DEG`] off toward
-/// it, none where the cap is less. Both keep [`whole_keys`] on the path.
+/// The view yaw a look toward `ty` takes from a path at `path` on a whole-key game, for a glance
+/// cap `cap`: the path itself under [`WHOLE_FORWARD_DEG`] off, else exactly [`WHOLE_WATCH_DEG`] off
+/// toward it, none where the cap is less.
 pub(crate) fn whole_look(path: f32, ty: f32, cap: f32) -> Option<f32> {
     let off = super::yaw_diff(ty, path);
     if off.abs() < WHOLE_FORWARD_DEG {
@@ -443,8 +422,7 @@ mod tests {
     use super::*;
     use crate::bots::{Bot, Eyes, Looker, Seen, Skill, chest, sight_enemy};
 
-    /// Whole keys run the octant nearest the path from any view, and a
-    /// look's view stands on the octant nearest its target.
+    /// A look's view stands on the octant nearest its target.
     #[test]
     fn whole_keys_run_the_nearest_octant() {
         for (look, keys) in [
@@ -561,8 +539,7 @@ mod tests {
         }
     }
 
-    /// A moving looker rolls for a far target in its central view: a still
-    /// one spots at the base rate, cut by its range, a near one at once.
+    /// Cut by its range; a still looker spots it at once, and a moving one a near one.
     #[test]
     fn a_moving_looker_spots_a_far_still_target_ahead_at_the_base_rate() {
         let far = at(20.0, 1000.0, 60.0, 0.0);
@@ -615,8 +592,7 @@ mod tests {
         assert!((0.75..=0.85).contains(&r), "{r}");
     }
 
-    /// A runner straight at the bot moves nothing across its view: his
-    /// chance is the base's, cut by his range.
+    /// He moves nothing across its view; his range cuts the chance.
     #[test]
     fn a_runner_heading_straight_in_is_seen_at_the_base_rate() {
         let eye = glam::Vec3::new(0.0, 0.0, 60.0);
@@ -651,7 +627,6 @@ mod tests {
         assert!(prone < 0.05 && prone * 4.0 < standing, "{prone} {standing}");
     }
 
-    /// The path ahead counts while a side watch turns the view off it.
     #[test]
     fn the_path_ahead_is_watched_too() {
         let eye = glam::Vec3::ZERO;
@@ -734,8 +709,7 @@ mod tests {
         assert!(Eyes::of(Some(&unaware), 0, 0, [0.0; 3]).is_none());
     }
 
-    /// A moving looker rolls for a far prone enemy dead ahead, but never
-    /// for its tracked target, its attacker, or from a seat.
+    /// Its tracked target, its attacker, and every enemy from a seat.
     #[test]
     fn a_moving_looker_keeps_the_bypasses() {
         let moving = |tracked, attacker, fov| {
@@ -758,9 +732,8 @@ mod tests {
         assert_eq!(picks(&moving(None, None, 360.0), ahead), (200, 0));
     }
 
-    /// Eyes with only the switch part on roll for nothing: a far, still,
-    /// prone enemy at the edge of the view is picked on every refresh,
-    /// with no reaction stretch.
+    /// A far, still, prone enemy at the edge of the view is picked on every refresh, with no
+    /// reaction stretch.
     #[test]
     fn a_switch_only_looker_spots_as_today() {
         let bot = Bot {
@@ -833,8 +806,7 @@ mod tests {
         assert_eq!(pick(50.0, 0.5), Some(1), "under 0.6");
     }
 
-    /// A moving looker rolls for a far prone newcomer dead ahead: the
-    /// fight switches to it on exactly the refreshes that spot it.
+    /// It switches on exactly the refreshes that spot him.
     #[test]
     fn an_unspotted_newcomer_is_never_switched_to() {
         let f = fighting(true);
@@ -950,8 +922,7 @@ mod tests {
         assert!(near(yaws[3], 30.0), "{yaws:?}");
     }
 
-    /// The yaw is the point's from the eye each tick, and the watch ends
-    /// once the point lies 90 off the path, ahead of its draw.
+    /// Ahead of its draw it ends once the point lies 90 off the path.
     #[test]
     fn the_watch_tracks_its_point_as_the_body_passes() {
         let mut o = Openings::default();

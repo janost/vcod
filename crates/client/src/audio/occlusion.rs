@@ -165,8 +165,6 @@ mod tests {
         );
     }
 
-    /// The same half second at 62.5 and at 500 fps: the same gain and the
-    /// same number of traces, some ten a second.
     #[test]
     fn a_wall_takes_the_same_time_at_any_frame_rate() {
         let world = wall_world();
