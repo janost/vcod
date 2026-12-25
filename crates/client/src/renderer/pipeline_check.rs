@@ -581,21 +581,13 @@ fn cod1_ship_window_lights_after_its_own_stages() {
     }
     list.sort_by_key(|w| (w.rank, w.set.wrapping_sub(1)));
     let items: Vec<SortedItem> = (0..list.len()).map(SortedItem::World).collect();
-    let colour = r.device.create_texture(&wgpu::TextureDescriptor {
-        label: None,
-        size: wgpu::Extent3d {
-            width: r.config.width,
-            height: r.config.height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: r.world_format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    let colour = gpu_util::plain_texture(
+        &r.device,
+        None,
+        (r.config.width, r.config.height),
+        r.world_format,
+        wgpu::TextureUsages::RENDER_ATTACHMENT,
+    );
     let colour = colour.create_view(&Default::default());
     let mut enc = RunEncoder::default();
     let mut encoder = r.device.create_command_encoder(&Default::default());

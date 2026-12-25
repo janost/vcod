@@ -182,26 +182,15 @@ fn targets(
     w: u32,
     h: u32,
 ) -> (wgpu::TextureView, wgpu::BindGroup, wgpu::BindGroup) {
-    let linz = device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("soft particles depth"),
-            size: wgpu::Extent3d {
-                width: w.max(1),
-                height: h.max(1),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: LINZ_FORMAT,
-            // copied out by the floatZ tests (cod4-client-perf.md 35)
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
-        .create_view(&Default::default());
+    let linz = gpu_util::plain_texture(
+        device,
+        Some("soft particles depth"),
+        (w, h),
+        LINZ_FORMAT,
+        // copied out by the floatZ tests (cod4-client-perf.md 35)
+        gpu_util::TARGET | wgpu::TextureUsages::COPY_SRC,
+    )
+    .create_view(&Default::default());
     let bg = |label, layout, view: &wgpu::TextureView| {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some(label),

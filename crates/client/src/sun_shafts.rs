@@ -259,24 +259,14 @@ impl Targets {
         height: u32,
     ) -> Targets {
         let half = || {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("sun shafts half"),
-                    size: wgpu::Extent3d {
-                        width: width.div_ceil(2).max(1),
-                        height: height.div_ceil(2).max(1),
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                })
-                .create_view(&Default::default())
+            gpu_util::plain_texture(
+                device,
+                Some("sun shafts half"),
+                (width.div_ceil(2), height.div_ceil(2)),
+                FORMAT,
+                gpu_util::TARGET,
+            )
+            .create_view(&Default::default())
         };
         let bind = |view: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {

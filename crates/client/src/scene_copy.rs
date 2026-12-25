@@ -138,25 +138,14 @@ fn targets(
     w: u32,
     h: u32,
 ) -> (wgpu::TextureView, wgpu::BindGroup, wgpu::BindGroup) {
-    let copy = device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("scene copy"),
-            size: wgpu::Extent3d {
-                width: w.max(1),
-                height: h.max(1),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
-        .create_view(&Default::default());
+    let copy = gpu_util::plain_texture(
+        device,
+        Some("scene copy"),
+        (w, h),
+        format,
+        gpu_util::TARGET | wgpu::TextureUsages::COPY_DST,
+    )
+    .create_view(&Default::default());
     let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("scene copy"),
         layout,

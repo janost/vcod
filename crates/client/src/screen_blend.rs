@@ -176,23 +176,14 @@ pub fn alpha(since_capture_ms: i32, decay_ms: i32) -> f32 {
 }
 
 fn create_capture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("screen blend capture"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SCENE_FORMAT,
-            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
-        .create_view(&Default::default())
+    gpu_util::plain_texture(
+        device,
+        Some("screen blend capture"),
+        (width, height),
+        SCENE_FORMAT,
+        wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+    )
+    .create_view(&Default::default())
 }
 
 fn bind(
@@ -241,24 +232,13 @@ mod tests {
             return;
         };
         const N: u32 = 64;
-        let scene = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: N,
-                height: N,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SCENE_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let scene = gpu_util::plain_texture(
+            &device,
+            None,
+            (N, N),
+            SCENE_FORMAT,
+            gpu_util::TARGET | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
+        );
         let view = scene.create_view(&Default::default());
         let image = |seed: u32| -> Vec<u8> {
             (0..N * N * 4)

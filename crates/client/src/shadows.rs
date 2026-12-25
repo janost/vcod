@@ -733,21 +733,13 @@ impl ReceiveOff {
             usage: wgpu::BufferUsages::UNIFORM,
             mapped_at_creation: false,
         });
-        let map = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("shadow receive off"),
-            size: wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: MAP_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let map = gpu_util::plain_texture(
+            device,
+            Some("shadow receive off"),
+            (1, 1),
+            MAP_FORMAT,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         let view = map.create_view(&Default::default());
         ReceiveOff {
             uniform,
@@ -781,21 +773,13 @@ struct Keep {
 
 impl Keep {
     fn new(device: &wgpu::Device, side: u32) -> Keep {
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("shadow keep"),
-            size: wgpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let tex = gpu_util::plain_texture(
+            device,
+            Some("shadow keep"),
+            (side, side),
+            wgpu::TextureFormat::R8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
         Keep {
             view: tex.create_view(&Default::default()),
             tex,
@@ -1015,24 +999,14 @@ impl ShadowPass {
         world: WorldLayouts<'_>,
     ) -> ShadowPass {
         let map = |label, side| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: side,
-                        height: side,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: MAP_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                })
-                .create_view(&Default::default())
+            gpu_util::plain_texture(
+                device,
+                Some(label),
+                (side, side),
+                MAP_FORMAT,
+                gpu_util::TARGET,
+            )
+            .create_view(&Default::default())
         };
         let views = [
             map("shadow map static", STATIC_SIDE as u32),

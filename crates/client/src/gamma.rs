@@ -109,21 +109,13 @@ impl GammaPass {
             label: Some("gamma layout"),
             entries: &[gpu_util::unfilterable_2d(0), gpu_util::unfilterable_2d(1)],
         });
-        let ramp_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("gamma ramp"),
-            size: wgpu::Extent3d {
-                width: 256,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let ramp_tex = gpu_util::plain_texture(
+            device,
+            Some("gamma ramp"),
+            (256, 1),
+            wgpu::TextureFormat::R8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
         let ramp_view = ramp_tex.create_view(&Default::default());
 
         let shader = device.create_shader_module(wgpu::include_wgsl!("gamma.wgsl"));
@@ -219,26 +211,15 @@ impl GammaPass {
 }
 
 fn create_scene_view(device: &wgpu::Device, width: u32, height: u32) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
-            label: Some("gamma scene"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: crate::renderer::SCENE_FORMAT,
-            // read back for a screenshot before the ramp (crate::screenshot)
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
-        .create_view(&Default::default())
+    gpu_util::plain_texture(
+        device,
+        Some("gamma scene"),
+        (width, height),
+        crate::renderer::SCENE_FORMAT,
+        // read back for a screenshot before the ramp (crate::screenshot)
+        gpu_util::TARGET | wgpu::TextureUsages::COPY_SRC,
+    )
+    .create_view(&Default::default())
 }
 
 fn create_bind_group(

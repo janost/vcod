@@ -122,21 +122,13 @@ pub(crate) fn off_resources(
     device: &wgpu::Device,
     uniform: ReceiveUniform,
 ) -> (wgpu::TextureView, wgpu::Buffer) {
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("cod4 sun shadow off"),
-        size: wgpu::Extent3d {
-            width: 1,
-            height: 1,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: ATLAS_FORMAT,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    let tex = gpu_util::plain_texture(
+        device,
+        Some("cod4 sun shadow off"),
+        (1, 1),
+        ATLAS_FORMAT,
+        gpu_util::TARGET,
+    );
     let mut contents = bytemuck::bytes_of(&uniform).to_vec();
     contents.resize(RECEIVE_SIZE as usize, 0);
     let buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -640,25 +632,15 @@ impl SunShadowPass {
         queue: &wgpu::Queue,
         tables_layout: &wgpu::BindGroupLayout,
     ) -> SunShadowPass {
-        let atlas = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("cod4 sun shadow atlas"),
-            size: wgpu::Extent3d {
-                // the sun's two partitions, then the spot's tile
-                width: PARTITION + crate::cod4_spotshadow::TILE,
-                height: 2 * PARTITION,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: ATLAS_FORMAT,
+        let atlas = gpu_util::plain_texture(
+            device,
+            Some("cod4 sun shadow atlas"),
+            // the sun's two partitions, then the spot's tile
+            (PARTITION + crate::cod4_spotshadow::TILE, 2 * PARTITION),
+            ATLAS_FORMAT,
             // copied out by a test
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+            gpu_util::TARGET | wgpu::TextureUsages::COPY_SRC,
+        );
         let atlas_view = atlas.create_view(&Default::default());
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("cod4 sun shadow receive"),
@@ -713,24 +695,14 @@ impl SunShadowPass {
         });
         // a static depth cache, `side` square, and its group for the blit
         let static_cache = |label, side| {
-            let view = device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: side,
-                        height: side,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: ATLAS_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                })
-                .create_view(&Default::default());
+            let view = gpu_util::plain_texture(
+                device,
+                Some(label),
+                (side, side),
+                ATLAS_FORMAT,
+                gpu_util::TARGET,
+            )
+            .create_view(&Default::default());
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(label),
                 layout: &static_layout,
@@ -1580,21 +1552,13 @@ pub(crate) mod tests {
 
     /// A `CUT_SIDE` square depth target of `format`.
     pub(crate) fn cut_target(device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::Texture {
-        device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: CUT_SIDE,
-                height: CUT_SIDE,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+        gpu_util::plain_texture(
+            device,
+            None,
+            (CUT_SIDE, CUT_SIDE),
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        )
     }
 
     /// A depth-only pass over `view`, cleared to 1.

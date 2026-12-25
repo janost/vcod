@@ -220,23 +220,13 @@ fn create_world(
     width: u32,
     height: u32,
 ) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("post world"),
-        size: wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+    gpu_util::plain_texture(
+        device,
+        Some("post world"),
+        (width, height),
         format,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    })
+        gpu_util::TARGET | wgpu::TextureUsages::COPY_SRC,
+    )
 }
 
 fn create_bind_group(
@@ -359,17 +349,13 @@ mod tests {
                 a: 1.0,
             }),
         );
-        let out = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: one,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SCENE_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let out = gpu_util::plain_texture(
+            device,
+            None,
+            (1, 1),
+            SCENE_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
         let view = out.create_view(&Default::default());
         pass.set_params(
             queue,

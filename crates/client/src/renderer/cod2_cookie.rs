@@ -379,22 +379,7 @@ impl Cookies {
             source: wgpu::ShaderSource::Wgsl(cookie_wgsl().into()),
         });
         let texture = |label, format, usage| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: ATLAS_W,
-                        height: ATLAS_H,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                })
+            gpu_util::plain_texture(device, Some(label), (ATLAS_W, ATLAS_H), format, usage)
                 .create_view(&Default::default())
         };
         let colour = wgpu::TextureUsages::RENDER_ATTACHMENT

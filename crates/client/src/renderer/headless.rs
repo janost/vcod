@@ -103,21 +103,13 @@ impl Renderer {
         // the scene's format, as a window takes where its surface allows,
         // so an identity gamma ramp skips the gamma pass here too
         let format = super::SCENE_FORMAT;
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("pipeline check target"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+        let target = gpu_util::plain_texture(
+            &device,
+            Some("pipeline check target"),
+            (width, height),
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             format,

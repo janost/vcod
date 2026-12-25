@@ -526,21 +526,13 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
                 resource: buf.as_entire_binding(),
             }],
         });
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: W,
-                height: H,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+        let target = gpu_util::plain_texture(
+            &device,
+            None,
+            (W, H),
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: u64::from(W * 4 * H),
@@ -1027,23 +1019,8 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
 
         const BW: u32 = 256;
         const BH: u32 = 256;
-        let target = |format, usage| {
-            device.create_texture(&wgpu::TextureDescriptor {
-                label: None,
-                size: wgpu::Extent3d {
-                    width: BW,
-                    height: BH,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            })
-        };
+        let target =
+            |format, usage| gpu_util::plain_texture(&device, None, (BW, BH), format, usage);
         let colour = target(
             format,
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
@@ -1324,21 +1301,13 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
             layout: &pipeline.get_bind_group_layout(3),
             entries: &entries,
         });
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: W,
-                height: H,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
+        let target = gpu_util::plain_texture(
+            &device,
+            None,
+            (W, H),
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: u64::from(W * 4 * H),

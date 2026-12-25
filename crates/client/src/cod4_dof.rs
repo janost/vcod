@@ -445,21 +445,7 @@ impl DofPass {
 
 fn targets(device: &wgpu::Device, format: wgpu::TextureFormat, w: u32, h: u32) -> Targets {
     let make = |label, w: u32, h: u32, format, usage| {
-        device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width: w.max(1),
-                height: h.max(1),
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
+        gpu_util::plain_texture(device, Some(label), (w, h), format, usage)
     };
     let scene = make(
         "cod4 dof scene",

@@ -275,24 +275,14 @@ fn create_chain(
     let levels: Vec<_> = level_sizes(width, height)
         .into_iter()
         .map(|(w, h)| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some("bloom level"),
-                    size: wgpu::Extent3d {
-                        width: w,
-                        height: h,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: CHAIN_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                })
-                .create_view(&Default::default())
+            gpu_util::plain_texture(
+                device,
+                Some("bloom level"),
+                (w, h),
+                CHAIN_FORMAT,
+                gpu_util::TARGET,
+            )
+            .create_view(&Default::default())
         })
         .collect();
     let level_bgs = levels.iter().map(bind).collect();

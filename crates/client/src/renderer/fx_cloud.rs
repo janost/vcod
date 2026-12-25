@@ -131,21 +131,13 @@ impl CloudPass {
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let outdoor_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("$outdoor"),
-            size: wgpu::Extent3d {
-                width: SIZE[0],
-                height: SIZE[1],
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let outdoor_tex = gpu_util::plain_texture(
+            device,
+            Some("$outdoor"),
+            (SIZE[0], SIZE[1]),
+            wgpu::TextureFormat::R8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
         let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("cloud params"),
             size: std::mem::size_of::<CloudParams>() as u64,
@@ -744,21 +736,13 @@ mod tests {
         pass.upload(&queue, &[inst], right, up);
         pass.spheres = vec![(cloud.origin, cloud.cull_radius)];
 
-        let target = device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: N,
-                height: N,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SCENE_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let target = gpu_util::plain_texture(
+            &device,
+            None,
+            (N, N),
+            SCENE_FORMAT,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
         let view = target.create_view(&Default::default());
         let depth = create_depth_view(&device, N, N, 1);
         let mut enc = device.create_command_encoder(&Default::default());
