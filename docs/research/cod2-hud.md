@@ -810,7 +810,8 @@ spring's angles handed in.
   movement offset at +0x284a8, the tilt at +0x284b4, the stance factor at
   +0x284a4. `CG_Respawn` (0x1e3c56) zeroes them all and keeps the idle
   clock (+0x2beec), so each life's idle drift grows from 0 over 2 s.
-  VERIFIED (the stores, +0x28490..+0x284bf in one loop).
+  VERIFIED (the stores, +0x28490..+0x284bf in one loop). vcod starts the
+  clock over on purpose (cod2-combat.md 9.6).
 - The speed is `BG_GetSpeed` of the predicted playerstate at `cg.time`
   (+0x2bf1c, 0x1d3b28): on a ladder the climb. VERIFIED.
 - The clock's step is `(int)(speed * dt * 1000)`. `CoD2MP_s.exe` works it

@@ -322,9 +322,9 @@ fn ease_idle_factor(cur: f32, ps: &PlayerState, k: &AimKeys, dt: f32) -> f32 {
 }
 
 impl AimState {
-    /// `BG_CalculateViewAngles` (0x80f24c8): the damage kick, the sighted view bob, and with
-    /// `scope` the idle drift and walk bob of an overlay's sight.
-    pub fn view_offsets(&mut self, inp: &AimInput, xyspeed: f32, scope: bool) -> [f32; 3] {
+    /// `BG_CalculateViewAngles` (0x80f24c8): the damage kick, the sighted view bob, and an
+    /// overlay's idle drift and walk bob.
+    pub fn view_offsets(&mut self, inp: &AimInput, xyspeed: f32) -> [f32; 3] {
         let mut out = [0.0f32; 3];
         let ps = inp.ps;
         let k = inp.view_keys();
@@ -350,7 +350,7 @@ impl AimState {
                 }
             }
         }
-        if scope && k.overlay {
+        if k.overlay {
             self.scope_sway(inp, k, xyspeed, &mut out);
         }
         // 0x80f237e: the sighted view bob.
@@ -647,7 +647,7 @@ impl AimState {
     /// a sighted aim-down-sight gun without an overlay. Steps the state.
     pub fn fire_angles(&mut self, inp: &AimInput) -> [f32; 2] {
         let xyspeed = get_speed(inp.ps, inp.level_time);
-        let off = self.view_offsets(inp, xyspeed, false);
+        let off = self.view_offsets(inp, xyspeed);
         let view = inp.ps.view_angles;
         let sum = [view[0] + off[0], view[1] + off[1], view[2] + off[2]];
         self.sway(inp, 1.0);

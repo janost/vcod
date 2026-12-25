@@ -354,6 +354,27 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             ph(2000, ADS, 0, 0),
             idle(1000),
         ],
+        // `probe_weapon kar98k_sniper_mp`, a target in front (cod2-combat.md 9.6): sighted rounds
+        // standing, with the breath held, walking up and walking back.
+        "scope" => vec![
+            idle(1500),
+            ph(1500, ADS, 0, 0),
+            ph(100, ADS | ATTACK, 0, 0),
+            ph(2700, ADS, 0, 0),
+            ph(100, ADS | ATTACK, 0, 0),
+            ph(2500, ADS, 0, 0),
+            ph(1200, ADS | BREATH, 0, 0),
+            ph(100, ADS | BREATH | ATTACK, 0, 0),
+            ph(2500, ADS, 0, 0),
+            ph(600, ADS, F, 0),
+            ph(100, ADS | ATTACK, F, 0),
+            ph(300, ADS, F, 0),
+            turn(ph(2500, ADS, 0, 0), -5.0),
+            turn(ph(600, ADS, B, 0), -5.0),
+            turn(ph(100, ADS | ATTACK, B, 0), -5.0),
+            turn(ph(300, ADS, B, 0), -5.0),
+            idle(1000),
+        ],
         // A frag thrown along the spawn's view.
         "throw" => vec![idle(1500), ph(1200, FRAG, 0, 0), idle(5000)],
         // `probe_weapon panzerschreck_mp`, the target at its left: a rocket turned 90 off it and
