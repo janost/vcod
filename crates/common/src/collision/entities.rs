@@ -6,6 +6,7 @@
 use super::clip::{
     Capsule, Shape, capsule_sweep, clip_brush_box, clip_brush_capsule, clip_segment, expand_brush,
 };
+use super::live::Live;
 use super::masks::NO_ENTITY_CONTENTS;
 use super::walk::TraceInput;
 use super::{BrushPlanes, CollisionWorld, Prim, Pusher, Trace};
@@ -130,22 +131,17 @@ impl CollisionWorld {
             eat(out, p.origin);
             p.axis.iter().for_each(|&a| eat(out, a));
         }
-        let mut out = vec![self.arith.load(Ordering::Acquire) as u32];
-        for (m, p) in self.poses.read().unwrap_or_else(|e| e.into_inner()).iter() {
+        let mut out = vec![u32::from(self.arith.get())];
+        for (m, p) in self.poses.read().iter() {
             out.push(*m as u32);
             pose(&mut out, p);
         }
-        for c in self.copies.read().unwrap_or_else(|e| e.into_inner()).iter() {
+        for c in self.copies.read().iter() {
             out.extend([u32::MAX, c.entity, c.contents]);
             eat(&mut out, c.origin);
             c.axis.iter().flatten().for_each(|&a| eat(&mut out, a));
         }
-        for i in self
-            .instances
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-        {
+        for i in self.instances.read().iter() {
             out.extend([u32::MAX - 1, i.entity, i.model as u32, i.contents]);
             pose(&mut out, &i.pose);
         }
@@ -161,19 +157,18 @@ impl CollisionWorld {
         let Some(span) = self.model_span.get(model).copied() else {
             return;
         };
-        if model == 0 {
-            return;
-        }
-        let mut poses = self.poses.write().unwrap_or_else(|e| e.into_inner());
-        poses.retain(|(m, _)| *m != model);
         let spawn = origin == span.origin && angles == Vec3::ZERO;
-        self.model_posed[model].store(!spawn, Ordering::Relaxed);
-        if spawn {
-            self.any_posed.store(!poses.is_empty(), Ordering::Release);
+        if model == 0 || spawn && !self.model_posed[model].on() {
             return;
         }
-        poses.push((model, Self::model_pose(span, origin, angles)));
-        self.any_posed.store(true, Ordering::Release);
+        let change = self.stamp.change();
+        self.model_posed[model].set(&change, u8::from(!spawn));
+        self.poses.edit(&change, |poses| {
+            poses.retain(|(m, _)| *m != model);
+            if !spawn {
+                poses.push((model, Self::model_pose(span, origin, angles)));
+            }
+        });
     }
 
     /// Model `span` at `origin` and `angles`, with the world box it then
@@ -211,39 +206,36 @@ impl CollisionWorld {
         if model == 0 {
             return;
         }
-        let mut instances = self.instances.write().unwrap_or_else(|e| e.into_inner());
-        instances.retain(|i| i.entity != entity);
-        if let Some((origin, angles, contents)) = pose {
-            instances.push(ModelInstance {
-                entity,
-                model,
-                pose: Self::model_pose(span, origin, angles),
-                contents,
-            });
-        }
-        self.any_instance
-            .store(!instances.is_empty(), Ordering::Release);
+        self.instances.edit(&self.stamp.change(), |instances| {
+            instances.retain(|i| i.entity != entity);
+            if let Some((origin, angles, contents)) = pose {
+                instances.push(ModelInstance {
+                    entity,
+                    model,
+                    pose: Self::model_pose(span, origin, angles),
+                    contents,
+                });
+            }
+        });
     }
 
     /// Takes entity `entity`'s submodel copy out of the traces, as
     /// `trap_UnlinkEntity` would, for [`Self::relink_model_instance`] to
     /// put back. `None` when the entity has none.
     pub fn unlink_model_instance(&self, entity: u32) -> Option<UnlinkedInstance> {
-        let mut instances = self.instances.write().unwrap_or_else(|e| e.into_inner());
-        let i = instances.iter().position(|i| i.entity == entity)?;
-        let inst = instances.remove(i);
-        self.any_instance
-            .store(!instances.is_empty(), Ordering::Release);
-        Some(UnlinkedInstance(inst))
+        self.instances.edit(&self.stamp.change(), |instances| {
+            let i = instances.iter().position(|i| i.entity == entity)?;
+            Some(UnlinkedInstance(instances.remove(i)))
+        })
     }
 
     /// Puts back a copy [`Self::unlink_model_instance`] took out, where it
     /// stood.
     pub fn relink_model_instance(&self, unlinked: UnlinkedInstance) {
-        let mut instances = self.instances.write().unwrap_or_else(|e| e.into_inner());
-        instances.retain(|i| i.entity != unlinked.0.entity);
-        instances.push(unlinked.0);
-        self.any_instance.store(true, Ordering::Release);
+        self.instances.edit(&self.stamp.change(), |instances| {
+            instances.retain(|i| i.entity != unlinked.0.entity);
+            instances.push(unlinked.0);
+        });
     }
 
     /// Lump 27's model count, the world's model 0 included.
@@ -264,47 +256,40 @@ impl CollisionWorld {
     /// it through `CM_TransformedBoxTrace` on the world tree; vcod turns
     /// the sweep into the copy's frame and keeps its box axial there.
     pub fn set_world_copy(&self, entity: u32, pose: Option<(Vec3, Vec3, i32)>) {
-        let mut copies = self.copies.write().unwrap_or_else(|e| e.into_inner());
-        copies.retain(|c| c.entity != entity);
-        if let Some((origin, angles, contents)) = pose {
-            let axis = (angles != Vec3::ZERO).then(|| crate::x87::rotation_matrix(angles));
-            copies.push(WorldCopy {
-                entity,
-                origin,
-                axis,
-                contents: contents as u32,
-            });
-        }
-        self.any_copy.store(!copies.is_empty(), Ordering::Release);
+        self.copies.edit(&self.stamp.change(), |copies| {
+            copies.retain(|c| c.entity != entity);
+            if let Some((origin, angles, contents)) = pose {
+                let axis = (angles != Vec3::ZERO).then(|| crate::x87::rotation_matrix(angles));
+                copies.push(WorldCopy {
+                    entity,
+                    origin,
+                    axis,
+                    contents: contents as u32,
+                });
+            }
+        });
     }
 
     /// A `r.contents` write on entity `entity`'s world copy, which stays
     /// where it is (`solid` / `notSolid`).
     pub fn set_world_copy_contents(&self, entity: u32, contents: i32) {
-        let mut copies = self.copies.write().unwrap_or_else(|e| e.into_inner());
-        for c in copies.iter_mut().filter(|c| c.entity == entity) {
-            c.contents = contents as u32;
-        }
+        self.copies.edit(&self.stamp.change(), |copies| {
+            for c in copies.iter_mut().filter(|c| c.entity == entity) {
+                c.contents = contents as u32;
+            }
+        });
     }
 
     /// Takes every world copy out, as a map load or restart frees their
     /// entities.
     pub fn clear_world_copies(&self) {
-        self.copies
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
-        self.any_copy.store(false, Ordering::Release);
+        self.copies.edit(&self.stamp.change(), Vec::clear);
         self.clear_model_instances();
     }
 
     /// Takes every submodel instance (a vehicle's collmap) out.
     pub fn clear_model_instances(&self) {
-        self.instances
-            .write()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
-        self.any_instance.store(false, Ordering::Release);
+        self.instances.edit(&self.stamp.change(), Vec::clear);
     }
 
     /// A box sweep against model `model`'s brushes alone, wherever its pose
@@ -327,7 +312,6 @@ impl CollisionWorld {
             let pose = self
                 .poses
                 .read()
-                .unwrap_or_else(|e| e.into_inner())
                 .iter()
                 .find(|(m, _)| *m == model)
                 .map(|(_, p)| *p);
@@ -369,7 +353,6 @@ impl CollisionWorld {
         let copy = self
             .copies
             .read()
-            .unwrap_or_else(|e| e.into_inner())
             .iter()
             .find(|c| c.entity == entity)
             .copied();
@@ -390,7 +373,6 @@ impl CollisionWorld {
         let copy = self
             .copies
             .read()
-            .unwrap_or_else(|e| e.into_inner())
             .iter()
             .find(|c| c.entity == entity)
             .copied();
@@ -556,10 +538,10 @@ impl CollisionWorld {
         trace: &mut Trace,
         scratch: &mut Vec<(Vec3, f32)>,
     ) {
-        if !self.any_posed.load(Ordering::Acquire) {
+        if !self.poses.any() {
             return;
         }
-        let poses = self.poses.read().unwrap_or_else(|e| e.into_inner());
+        let poses = self.poses.read();
         let mut moved = Vec::new();
         for (model, pose) in poses.iter() {
             let cur_end = start + (end - start) * trace.fraction;
@@ -676,27 +658,23 @@ impl CollisionWorld {
     /// `G_FreeEntity` unlinks (docs/research/cod11-mantle.md, "A submodel's
     /// brushes are its entity's").
     pub fn set_model_linked(&self, model: usize, linked: bool) {
-        if let Some(m) = self.model_linked.get(model) {
-            m.store(linked, Ordering::Relaxed);
+        if let Some(m) = self.model_linked.get(model)
+            && m.on() != linked
+        {
+            m.set(&self.stamp.change(), u8::from(linked));
         }
     }
 
     /// Reads [`set_model_linked`](Self::set_model_linked) back. An index past
     /// the model count is `true`, matching the trace's own treatment of one.
     pub fn model_linked(&self, model: usize) -> bool {
-        self.model_linked
-            .get(model)
-            .is_none_or(|m| m.load(Ordering::Relaxed))
+        self.model_linked.get(model).is_none_or(Live::on)
     }
 
     /// Whether model `model`'s brushes clip where the BSP put them: linked
     /// and not moved off its spawn pose. Model 0 always.
     pub fn model_in_place(&self, model: usize) -> bool {
-        self.model_linked(model)
-            && !self
-                .model_posed
-                .get(model)
-                .is_some_and(|m| m.load(Ordering::Relaxed))
+        self.model_linked(model) && !self.model_posed.get(model).is_some_and(Live::on)
     }
 
     /// Unlinks the brush models the stock map-load scripts take out of the
@@ -744,7 +722,7 @@ impl CollisionWorld {
             || (!sw.world_only
                 && sw.skip != Some(model as usize)
                 && self.model_linked(model as usize)
-                && !self.model_posed[model as usize].load(Ordering::Relaxed))
+                && !self.model_posed[model as usize].on())
     }
 
     pub(super) fn brush_linked(&self, brush: &BrushPlanes) -> bool {
@@ -754,7 +732,7 @@ impl CollisionWorld {
     /// Whether the BVH's copy of this brush is where the brush is: false for
     /// a posed model's, which [`Self::trace_posed`] clips instead.
     pub(super) fn brush_at_spawn(&self, brush: &BrushPlanes) -> bool {
-        !self.model_posed[brush.model as usize].load(Ordering::Relaxed)
+        !self.model_posed[brush.model as usize].on()
     }
 }
 
@@ -770,13 +748,13 @@ impl CollisionWorld {
         skip: Option<u32>,
         trace: &mut Trace,
     ) {
-        if !self.any_instance.load(Ordering::Acquire) {
+        if !self.instances.any() {
             return;
         }
         let (mins, maxs) = match shape {
             Shape::Box(lo, hi) | Shape::Capsule(_, lo, hi) => (lo, hi),
         };
-        let instances = self.instances.read().unwrap_or_else(|e| e.into_inner());
+        let instances = self.instances.read();
         let (mut moved, mut scratch) = (Vec::new(), Vec::new());
         for inst in instances.iter() {
             if inst.contents & mask == 0 || trace.allsolid || skip == Some(inst.entity) {
@@ -827,10 +805,10 @@ impl CollisionWorld {
         boxed: bool,
         trace: &mut Trace,
     ) {
-        if !self.any_copy.load(Ordering::Acquire) {
+        if !self.copies.any() {
             return;
         }
-        let copies = self.copies.read().unwrap_or_else(|e| e.into_inner());
+        let copies = self.copies.read();
         for c in copies.iter() {
             if c.contents & mask == 0 || trace.allsolid || skip == Some(c.entity) {
                 continue;

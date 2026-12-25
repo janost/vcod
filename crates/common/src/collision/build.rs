@@ -4,6 +4,7 @@
 //! `CollisionWorld::build`: the primitives, the volumes and the BVH.
 
 use super::entities::ModelSpan;
+use super::live::{Live, LiveList, Stamp};
 use super::masks::{
     CLIP_BRUSH, CONTENTS_NODROP, CONTENTS_PLAYERCLIP, CONTENTS_SOLID, CONTENTS_TERRAIN,
     CONTENTS_WATER, NO_ENTITY_CONTENTS,
@@ -18,8 +19,8 @@ use crate::patch::{Arith, PatchCollide};
 use crate::terrain::Terrain;
 use anyhow::{Result, ensure};
 use glam::Vec3;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64};
-use std::sync::{Arc, RwLock};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64};
 
 /// The work one map's patches and terrain may take to build, in plane tests
 /// and leaf listings read: about 12 s. The largest map (dam, single player)
@@ -591,7 +592,7 @@ impl CollisionWorld {
                 .collect(),
             water,
             nodrop,
-            model_linked: bsp.models.iter().map(|_| AtomicBool::new(true)).collect(),
+            model_linked: bsp.models.iter().map(|_| Live::new(1)).collect(),
             model_entity: bsp
                 .models
                 .iter()
@@ -602,16 +603,14 @@ impl CollisionWorld {
                 .iter()
                 .map(|_| AtomicU64::new(NO_ENTITY_CONTENTS))
                 .collect(),
-            model_posed: bsp.models.iter().map(|_| AtomicBool::new(false)).collect(),
+            model_posed: bsp.models.iter().map(|_| Live::new(0)).collect(),
             model_span,
-            poses: RwLock::new(Vec::new()),
-            any_posed: AtomicBool::new(false),
-            copies: RwLock::new(Vec::new()),
-            any_copy: AtomicBool::new(false),
-            instances: RwLock::new(Vec::new()),
-            any_instance: AtomicBool::new(false),
-            arith: AtomicU8::new(Arith::Kept as u8),
-            uo_client: AtomicBool::new(false),
+            poses: LiveList::new(),
+            copies: LiveList::new(),
+            instances: LiveList::new(),
+            arith: Live::new(Arith::Kept as u8),
+            uo_client: Live::new(0),
+            stamp: Stamp::new(),
             world_clip: None,
             source: 0,
         })
@@ -622,6 +621,7 @@ impl CollisionWorld {
     /// must leave model 0's brushes and partitions out.
     pub fn set_world_clip(&mut self, clip: Arc<dyn WorldClip>) {
         self.world_clip = Some(clip);
+        self.stamp = Stamp::new();
     }
 
     /// Names the map file the world was built from by a checksum of its
