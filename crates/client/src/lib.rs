@@ -3126,9 +3126,9 @@ impl App {
 
     /// The main menu, or the error popup over it when `error` says why the
     /// game ended. The map set is the `menu` one too while no game is up.
-    fn enter_menu(&mut self, error: Option<&str>) {
+    fn enter_menu(&mut self, error: Option<(&str, bool)>) {
         self.leave_cod4();
-        if self.enter_cod4_menu(error.map(|e| (e, false))) {
+        if self.enter_cod4_menu(error) {
             return;
         }
         self.audio.on_gamestate("menu");
@@ -3136,7 +3136,7 @@ impl App {
         hud::font::set_front_end_colours(&self.fs, &|n| shell.cvar(n).map(str::to_string));
         let mut out = Vec::new();
         match error {
-            Some(e) => self.ui.show_error(e, &self.shell, &mut out),
+            Some((e, _)) => self.ui.show_error(e, &self.shell, &mut out),
             None => self.ui.open_main(&self.shell, &mut out),
         }
         self.ui_pending.extend(out);
@@ -4353,6 +4353,12 @@ impl App {
     /// reaches `com_errorMessage` (CoDMP.exe 0x435a40,
     /// docs/research/cod11-front-end.md section 15).
     fn disconnect(&mut self, reason: Option<String>) {
+        self.end_game(reason, false);
+    }
+
+    /// [`Self::disconnect`], `notice` titling a CoD4 reason as the server's
+    /// notice.
+    fn end_game(&mut self, reason: Option<String>, notice: bool) {
         if reason.is_none() {
             self.lookup = None;
         }
@@ -4400,7 +4406,7 @@ impl App {
         self.mode = Mode::Idle;
         self.set_grab(false);
         self.set_title(version_tag());
-        self.enter_menu(reason.as_deref());
+        self.enter_menu(reason.as_deref().map(|r| (r, notice)));
     }
 
     /// Off a server's pure list at a disconnect. `CL_Disconnect` leaves
@@ -4760,7 +4766,7 @@ impl App {
         } = match done {
             Ok(j) => j,
             Err(e) => {
-                self.cod4_join_failed(&format!("{e:#}"));
+                self.cod4_join_ended(Some(format!("{e:#}")));
                 return Ok(());
             }
         };
@@ -5794,6 +5800,36 @@ mod tests {
         let told = app.told.pop_front().unwrap();
         assert!(told.starts_with("The server stopped: "), "{told}");
         assert!(told.contains(" Full log: "), "{told}");
+
+        // Dedicated No's server that ends under its game.
+        use vcod_common::game::Game;
+        for (game, notice) in [(Game::Cod1, false), (Game::Cod4, false), (Game::Cod4, true)] {
+            let mut app = bare_app(game);
+            if game == Game::Cod4 {
+                app.cod4_join_ended(None);
+            }
+            launch(&mut app);
+            let server = app.server_process.as_mut().unwrap();
+            server.joined = true;
+            let until = Instant::now() + std::time::Duration::from_secs(20);
+            while server.exited().is_none() && Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            match (game, notice) {
+                (_, true) => app.end_game(Some("timed out".into()), true),
+                (Game::Cod4, _) => app.cod4_join_ended(Some("timed out".into())),
+                _ => app.disconnect(Some("timed out".into())),
+            }
+            let shown = match app.session.cod4_front_mut() {
+                Some(f) => f.menus.ui.dvars.get("com_errormessage").cloned(),
+                None => app.ui.cvar("com_errorMessage", &app.shell),
+            }
+            .unwrap();
+            assert!(
+                shown.starts_with("timed out (vcod-server exit") && shown.contains(", see "),
+                "{game:?}: {shown}"
+            );
+        }
     }
 
     /// A CoD2 join's connect screen: the address and the way out over
