@@ -5,20 +5,9 @@ use crate::game::commands::Recipient;
 use vcod_common::net::configstring::{PIECE, configstring_commands};
 
 impl Server {
-    /// `SV_SetConfigstring`'s per-client half, the `d <index> <text>` server
-    /// command. Two callers: the restart's slot 1, sent to a client that
-    /// keeps its gamestate after the burst of the incoming level's writes
-    /// (map-cycle doc, 4.3 and 4.5), and
-    /// [`Self::broadcast_configstring_changes`] once a frame. A map change
-    /// reaches neither: it re-syncs the table after its settle frames, so the
-    /// diff has nothing to say about the boundary, and every client it leaves
-    /// behind is `CS_CONNECTED`, which the diff skips. That is what keeps a
-    /// map change off the reliable stream entirely, the gamestate each client
-    /// pulls carrying the whole table instead (3.1).
-    ///
-    /// A value of 1000 bytes or more goes as `x`, `y`..., `z` chunks of 999
-    /// (cod11-server-handshake.md, "Configstring 1, systeminfo"), but for
-    /// 1.1's systeminfo, which goes as its shorter mid-level copy.
+    /// `SV_SetConfigstring`'s `d <index> <text>` of one slot to one client, as `x`, `y`..., `z`
+    /// chunks of 999 from 1000 bytes on. 1.1's systeminfo goes as its shorter mid-level copy: an
+    /// `x` kills a 1.1 client (cod11-server-handshake.md, "Configstring 1, systeminfo").
     pub(super) fn send_configstring_update(&mut self, slot: usize, index: usize) {
         let text = match &self.game.systeminfo {
             // Not retail's bytes: retail's own `x` kills its 1.1 client (same section).
@@ -30,24 +19,9 @@ impl Server {
         }
     }
 
-    /// `SV_SetConfigstring`'s per-frame half: every slot the running level
-    /// changed goes out as `d <index> <text>` to every client, which is what
-    /// retail's broadcast gate lets through while `sv.state` reads 2
-    /// (map-cycle doc, 3.1). The script allocates all through the level (a
-    /// `playSound` or `precacheString` from a thread past a `wait`), and the
-    /// index a later `s` or event carries is worthless to a client whose slot
-    /// is still empty.
-    ///
-    /// Called after the script frame and before the frame's own client
-    /// commands, so the `d` naming an alias precedes the `s` that plays it.
-    /// A `CS_CONNECTED` client is skipped: it has no table to patch, and the
-    /// gamestate it pulls carries every slot allocated by then. UNVERIFIED:
-    /// what retail's own broadcast does with such a client; its gate is on
-    /// `sv.state`, not on the client's.
-    ///
-    /// The game's slots go in the order of their last write
-    /// (`ConfigStrings::writes`), as retail queues each `d` at its write;
-    /// the rest (the cvar mirror) after them, in slot order.
+    /// Every slot the running level changed, to each client past `CS_CONNECTED` (map-cycle doc
+    /// 3.1): the game's in write order (`ConfigStrings::writes`), then the rest by slot. Call
+    /// ahead of the client commands: the `d` naming an alias precedes the `s` that plays it.
     pub(super) fn broadcast_configstring_changes(&mut self) {
         let order: Vec<usize> = self
             .game
@@ -90,13 +64,9 @@ impl Server {
         }
     }
 
-    /// A frame's game writes and server commands in their write order
-    /// (both stamped by `configstrings::next_write_seq`). The writes ahead
-    /// of the first command go with the engine's own changes through
-    /// [`Self::broadcast_configstring_changes`] as before; each later write
-    /// goes out with its own value between the commands it fell between.
-    /// `setClientCvar` and `openMenu` queue rather than send, and this is
-    /// where the queue reaches the netchan.
+    /// A frame's game writes and server commands in write order (`configstrings::next_write_seq`):
+    /// first those ahead of the first command and the engine's own changes, then each later one
+    /// with its own value between the commands it fell between.
     pub(super) fn send_frame_writes(
         &mut self,
         writes: Vec<(u64, usize, String)>,
@@ -167,10 +137,8 @@ impl Server {
         }
     }
 
-    /// Marks the whole table as already known to every client. The two level
-    /// boundaries hand it over wholesale (a map change in the gamestate
-    /// each client pulls, a restart in the burst 4.3 describes), so neither
-    /// leaves anything for the diff above to send.
+    /// Marks the whole table as known to every client: a map change hands it
+    /// over in the gamestate, a restart in its burst (map-cycle doc 4.3).
     pub(super) fn sync_sent_configstrings(&mut self) {
         self.core.sent_configstrings = self.core.configstrings.clone();
     }
@@ -181,10 +149,7 @@ mod tests {
     use super::*;
     use crate::server::tests::*;
 
-    /// The script keeps allocating configstrings after map load, from any
-    /// thread that has passed a `wait` (`G_SoundAliasIndex` has no
-    /// `level.initializing` gate). The server re-reads the script's table
-    /// each tick, so such an allocation reaches it.
+    /// `G_SoundAliasIndex` has no `level.initializing` gate.
     #[test]
     fn a_configstring_allocated_after_a_wait_reaches_the_server() {
         let now = Instant::now();
@@ -206,11 +171,8 @@ mod tests {
         assert_eq!(sv.configstring(slot), "late_alias");
     }
 
-    /// `--set g_gametype` reaches the serverinfo configstring, not only the
-    /// script's cvar table: retail's cvar flush follows every serverinfo
-    /// write with `SV_SetConfigstring(0, Cvar_InfoString(CVAR_SERVERINFO))`
-    /// (map-cycle doc 4.3), and `main.rs` replays the `--set` list after
-    /// `Server::new` has already stamped the table.
+    /// Retail's cvar flush sets configstring 0 after every serverinfo write (map-cycle doc
+    /// 4.3); `main.rs` replays the `--set` list after `Server::new` has stamped the table.
     #[test]
     fn a_set_of_a_serverinfo_cvar_reaches_configstring_0() {
         let mut sv = Server::new(cfg(), Instant::now());
@@ -223,10 +185,7 @@ mod tests {
         );
     }
 
-    /// A script `setCvar` of a serverinfo cvar reaches configstring 0 and
-    /// `getinfo` by the next frame, as retail's `SV_Frame` flush makes it
-    /// (`sv_privateClients 12` on 8 slots read `sv_maxclients -4` live; 4
-    /// slots here).
+    /// By the next frame, and `getinfo` too, as `SV_Frame`'s flush makes it.
     #[test]
     fn a_script_write_of_a_serverinfo_cvar_reaches_configstring_0() {
         let now = Instant::now();
@@ -253,11 +212,8 @@ mod tests {
         assert_eq!(info_value_for_key(&info, "hostname"), Some("scripted"));
     }
 
-    /// `SV_SetConfigstring` broadcasts a slot the running level changed to
-    /// every client that already has its gamestate (map-cycle doc, 3.1 and
-    /// 4.3). The announcer is what needs it: `playLocalSound` allocates its
-    /// alias slot and then sends `s <idx>`, so a client that never heard the
-    /// `d` reads an empty slot and plays nothing.
+    /// Map-cycle doc 3.1 and 4.3: `playLocalSound` allocates its alias slot and
+    /// then sends `s <idx>`.
     #[test]
     fn a_configstring_allocated_mid_level_reaches_a_connected_client() {
         let huff = Huffman::new();
@@ -293,9 +249,7 @@ mod tests {
         );
     }
 
-    /// A 1.1 systeminfo of 1000..1023 bytes keeps its length in the
-    /// gamestate but reaches a client past it as one `d` under 1000, paks
-    /// trimmed and `sv_serverid` kept: retail's `x` kills its 1.1 client
+    /// Paks trimmed and `sv_serverid` kept: retail's `x` kills its 1.1 client
     /// (cod11-server-handshake.md, "Configstring 1, systeminfo").
     #[test]
     fn a_1000_to_1023_byte_systeminfo_goes_mid_level_as_one_d() {
@@ -370,13 +324,8 @@ mod tests {
         }
     }
 
-    /// A `CS_CONNECTED` client has no table to patch: its gamestate has not
-    /// gone out, and the one it pulls carries every slot the level has
-    /// allocated by then. So the per-frame diff skips it and sends to the
-    /// clients that do. UNVERIFIED: whether retail gates its own broadcast
-    /// per client this way; `SV_SetConfigstring`'s gate is on `sv.state`
-    /// (map-cycle doc, 3.1) and nothing measured says what it does with a
-    /// client below `CS_PRIMED`.
+    /// The gamestate it pulls carries every slot allocated by then (map-cycle
+    /// doc 3.1).
     #[test]
     fn the_configstring_broadcast_skips_a_client_with_no_gamestate() {
         let now = Instant::now();
@@ -421,12 +370,8 @@ mod tests {
         );
     }
 
-    /// Doc 3 step 20: the settle frames allocate into the table, and every
-    /// client on the far side of a spawn pulls the whole of it in its own
-    /// gamestate. So the copy the per-frame diff works against is re-synced
-    /// after those frames, the way the restart path re-syncs after its own;
-    /// without it the first tick after a map change queues a `d` per slot the
-    /// three frames touched.
+    /// Else the first tick after a map change queues a `d` for each slot the
+    /// settle frames touched (map-cycle doc 3 step 20).
     #[test]
     fn a_spawn_re_syncs_the_table_the_broadcast_diffs_against() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -441,9 +386,8 @@ mod tests {
             },
             now,
         );
-        // A gametype whose settle frames allocate: the `wait` is due in the
-        // first of the three, and a status icon is one precache retail
-        // takes past the first wait.
+        // The `wait` is due in the first of the three, and a status icon is one
+        // precache retail takes past the first wait.
         sv.overlay_script(
             "maps/mp/gametypes/settle",
             "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \

@@ -1,9 +1,7 @@
-//! `SV_AddServerCommand` on one client's command ring, as CoD1 1.1
-//! (`cod_lnxded` 0x808b680, protocol-1.1.md, "The server command queue"),
-//! CoD2 1.3 (cod2_lnxded 0x8094750, cod2-protocol.md 3.4) and CoD4 1.7
-//! (0x81769b2) run it: one squash and jump table, the thresholds and the
-//! letters any later command replaces per game ([`Rules`]). Each game reads
-//! a command's type off its letter, which differs between them.
+//! `SV_AddServerCommand` on one client's command ring for CoD1 (0x808b680,
+//! protocol-1.1.md, "The server command queue"), CoD2 (0x8094750,
+//! cod2-protocol.md 3.4) and CoD4 (0x81769b2): one squash table, with
+//! thresholds and letters per game ([`Rules`]).
 
 use std::borrow::Cow;
 
@@ -33,23 +31,19 @@ pub const COD2: Rules = Rules {
     replace_any: b"CDabopqrt",
 };
 
-/// Game commands one client may run in a server frame: vcod's bound (retail
-/// has none) on what the flood rule exempts, `mr`, `score ` and `team `. A
-/// stock client asks for the scoreboard every 2 s and answers a menu or two
-/// at a time, so even a second of held-back packets stays under it.
+/// Game commands one client may run in a server frame: vcod's bound on what the
+/// flood rule exempts, `mr`, `score ` and `team `. Far over what a stock client
+/// sends, a second of held-back packets included.
 pub const GAME_COMMANDS_PER_FRAME: u8 = 16;
 
-/// `SV_ClientCommand`'s flood window (`cod_lnxded` 0x8086f5f, `add
-/// eax,0x320`; the other games' the same): a non-exempt client command opens
-/// 800 ms during which every further non-exempt one from an active client is
-/// dropped before the game sees it (`docs/protocol-1.1.md`, "Client commands
-/// are flood-protected").
+/// `SV_ClientCommand`'s flood window (0x8086f5f; the other games' the same): a
+/// non-exempt command drops every further one from an active client for 800 ms
+/// (protocol-1.1.md, "Client commands are flood-protected").
 pub const FLOOD_WINDOW_MS: i32 = 800;
 
-/// A client's game commands against vcod's own limits, past retail's flood
-/// rule: each runs script or walks every client on the tick thread. The
-/// engine's commands (`cp`, `userinfo`, the downloads) are not counted, and
-/// a bot's never come here.
+/// A client's game commands against vcod's own limits: each runs script or
+/// walks every client on the tick thread. The engine's commands are not
+/// counted, and a bot's never come here.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct GameCommands {
     /// The frame [`Self::run`] and [`Self::scored`] count in.
@@ -77,11 +71,9 @@ impl GameCommands {
         true
     }
 
-    /// The flood rule for a client not in the world yet, whom retail lets
-    /// say anything at any rate: `burst` commands, then one for each 800 ms
-    /// of quiet (CoD4's rule; the other games' at a burst of 1). Unlike an
-    /// active client's window no engine command opens it, so what a stock
-    /// client sends as it loads (`cp`, `userinfo`) refuses nothing.
+    /// The flood rule for a client not in the world yet, whom retail lets say anything:
+    /// `burst` commands, then one for each 800 ms of quiet. No engine command opens it, so
+    /// what a stock client sends as it loads refuses nothing.
     pub fn take_loading(&mut self, svs_ms: i32, burst: i32) -> bool {
         let open = svs_ms >= self.until_ms;
         let ok = open || self.left > 0;
@@ -109,11 +101,9 @@ pub enum Queued {
 /// What `MSG_ReadString` keeps of a string: its 1024 less the NUL.
 pub const CLIENT_STRING: usize = 1023;
 
-/// `text` as a CoD2 or CoD4 client holds it once `MSG_ReadString` read it:
-/// 0x92 as `'`, cut to its buffer (cod2-protocol.md 2.4, cod4-handshake.md
-/// 4). The ring must hold that copy, one char per byte: the client keys its
-/// messages on it. [`vcod_common::net::codec::client_read_string`] is
-/// CoD1's.
+/// `text` as a CoD2 or CoD4 client holds it past `MSG_ReadString`: 0x92 as `'`, cut to its buffer
+/// (cod2-protocol.md 2.4, cod4-handshake.md 4). The ring must hold that copy: the client keys its
+/// messages on it. CoD1's is [`vcod_common::net::codec::client_read_string`].
 pub fn client_copy(text: &str) -> Cow<'_, str> {
     if text.len() <= CLIENT_STRING && !text.contains('\u{92}') {
         return Cow::Borrowed(text);
@@ -134,15 +124,9 @@ pub fn add<F>(
     queue(&COD2, link, kept, active, text, reliable) != Queued::Overflow
 }
 
-/// Queues `text` on `link`'s ring; `kept` holds each slot's type (true for
-/// type 1, `SV_CMD_RELIABLE`; false for type 0, `SV_CMD_CAN_IGNORE`).
-/// - A client not `CS_ACTIVE`, or more than [`Rules::pending`] commands
-///   past its ack, first loses its unsent type 0 commands (CoD2
-///   0x8094660), and a type 0 command is then not queued.
-/// - A command takes the place of the first unsent type 1 one it
-///   [`supersedes`]: that one leaves the ring and the new one goes last.
-/// - Overflow when the ring would hold more unacked commands than it has
-///   slots (retail's `== 0x81` test, CoD2 0x8094874).
+/// Queues `text` on `link`'s ring; `kept` is each slot's type, true for `SV_CMD_RELIABLE`. A
+/// client not active or [`Rules::pending`] behind loses its unsent type 0 commands and takes no
+/// new one (CoD2 0x8094660); a new command replaces the first unsent one it [`supersedes`].
 pub fn queue<F>(
     rules: &Rules,
     link: &mut Link<F>,
@@ -195,12 +179,9 @@ pub fn squash<F>(link: &mut Link<F>, kept: &mut [bool]) {
     edit_unsent(link, kept, |cmds| cmds.retain(|(_, kept)| *kept));
 }
 
-/// Whether `new` replaces the unsent type 1 `old` (`SV_FindPendingCommand`,
-/// CoD1 0x808b580, CoD2 0x8094530, CoD4 0x8176a76..0x8176bff): one letter,
-/// not a configstring chunk `x`..`z` (CoD2 0x80945ab, CoD4 0x8176abe), and
-/// then the same text after it (CoD2 0x80945dc, CoD4 0x8176adb), or a
-/// letter in [`Rules::replace_any`], or a `d`/`v` naming the same first
-/// word (CoD2 0x80944aa, CoD4 0x8176b85).
+/// Whether `new` replaces the unsent type 1 `old` (`SV_FindPendingCommand`, CoD1 0x808b580,
+/// CoD2 0x8094530, CoD4 0x8176a76..0x8176bff): one letter but `x`..`z`, and then the same
+/// text, a letter in [`Rules::replace_any`], or a `d`/`v` naming the same first word.
 pub fn supersedes(rules: &Rules, new: &str, old: &str) -> bool {
     let (new, old) = (new.as_bytes(), old.as_bytes());
     let Some((&letter, rest)) = new.split_first() else {

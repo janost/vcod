@@ -61,11 +61,9 @@ pub(super) fn dobj_stamps(
     }
 }
 
-/// The rounds `fireTurret`, `fireAltTurret` and `fireGunner` asked for
-/// (`crate::game::vehicle::fire`): aimed off the posed vehicle, traced from
-/// its muzzle against the bodies, charged to the rider with the vehicle as
-/// the inflictor. A vehicle round leaves no impact of its own: the client
-/// traces it (event parm bit 7).
+/// The rounds `fireTurret`, `fireAltTurret` and `fireGunner` asked for, traced from the
+/// posed vehicle's muzzle and charged to the rider with the vehicle as the inflictor. No
+/// impact of its own: the client traces it (event parm bit 7).
 pub(super) fn vehicle_fire(
     clients: &mut [Option<Client>],
     rt: &mut script::ScriptRuntime,
@@ -135,10 +133,8 @@ pub(super) fn vehicle_fire(
     }
 }
 
-/// `G_VehicleClientThink` (`crate::game::vehicle::think::run_driven`),
-/// handed each rider's last cmd and view; then what this frame's thinks,
-/// the undriven ones' in the entity pass included, left for the riders:
-/// dead riders out, the hull's angles for the next cmds' clamps,
+/// `G_VehicleClientThink` on each rider's last cmd and view, then what this frame's thinks
+/// left for the riders: dead riders out, the hull's angles for the next cmds' clamps,
 /// `vehMotion`, the hull-view bit and the gunner's overheat.
 pub(super) fn vehicle_frame(clients: &mut [Option<Client>], rt: &mut script::ScriptRuntime) {
     if rt.host.vehicles.live.is_empty() {
@@ -218,13 +214,9 @@ fn crush(clients: &mut [Option<Client>], rt: &mut script::ScriptRuntime) {
     }
 }
 
-/// `VEH_PlayerCollision`'s tail once the push is dealt: at most every
-/// 500 ms the body is run over for `150 * min(speed / 400, 1)`, 0 when the
-/// vehicle moves away from him (`VEH_PlayerDamage`), then, unless he lies
-/// prone (`pm_flags` 1), the `vehicle_hit_person` alias at `at`, `1500 (1 -
-/// f)` up, broadcast (`svFlags |= 8`). The 500 ms runs off
-/// `client+0x4728`, zero from the spawn, which every strike past it
-/// restarts, a 0-damage one too (coduo-vehicles.md 13).
+/// `VEH_PlayerCollision`'s tail (coduo-vehicles.md 13): at most every 500 ms (`client+0x4728`,
+/// restarted by a 0-damage strike too) the body takes `150 * min(speed / 400, 1)`, then, unless
+/// prone, the `vehicle_hit_person` alias `1500 (1 - f)` up, broadcast.
 pub(super) fn run_over(
     rt: &mut script::ScriptRuntime,
     slot: usize,
@@ -273,12 +265,9 @@ pub(super) fn run_over(
     }
 }
 
-/// `VEH_PlayerDamage(player, vehicle, damage)` (game.mp.uo 0x91ffd):
-/// `G_Damage` with the vehicle as the inflictor and its `r.ownerNum` (the
-/// driver, 1023 without one: the vehicle itself) as the attacker, no
-/// direction, the body's `r.currentOrigin` `at` as the point, dflags 0 and
-/// `MOD_CRUSH_JEEP` off a four-wheel (`info+0x40` 1), `MOD_CRUSH_TANK`
-/// else.
+/// `VEH_PlayerDamage` (UO 0x91ffd): `G_Damage` with the vehicle as the
+/// inflictor and its driver, or itself, as the attacker, no direction, `at` as
+/// the point, `MOD_CRUSH_JEEP` off a four-wheel, `MOD_CRUSH_TANK` else.
 pub(super) fn vehicle_player_damage(
     rt: &mut script::ScriptRuntime,
     slot: usize,
@@ -328,11 +317,9 @@ pub(super) fn vehicle_player_damage(
     }
 }
 
-/// `G_PlayerVehiclePositionAndBlend` (game.mp.uo 0x9048f) at the end of a
-/// rider's `ClientEndFrame`: `ps.origin` and `r.currentOrigin` at its seat
-/// tag of the vehicle as posed now, shifted by the seat's offset, and
-/// turned with the tag (`r.currentAngles`, the frame a trace poses the body
-/// in).
+/// `G_PlayerVehiclePositionAndBlend` (UO 0x9048f) at the end of a rider's
+/// `ClientEndFrame`: `ps.origin` and `r.currentOrigin` at his seat tag as posed
+/// now, shifted by the seat's offset, and `r.currentAngles` turned with it.
 pub(super) fn place_rider(rt: &mut script::ScriptRuntime, slot: usize, sim: &mut ClientSim) {
     let Some(seat) = sim.seat else {
         return;

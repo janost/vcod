@@ -112,10 +112,9 @@ type ReObjCarried = (crate::bots::ReObjView, Option<usize>, i32);
 /// The tick pace (`1000 / sv_fps`), also the dt floor a fresh sim starts from.
 pub(crate) const FRAME_MS: i32 = 50;
 
-/// `SV_SendClientGameState`'s message buffer (`MSG_Init` at 0x8085fa7):
-/// the plain bytes a gamestate can fill (cod11-server-handshake.md,
-/// "The gamestate goes out fragmented"). 1.5b's is the same; United
-/// Offensive's is twice it ([`MAX_GAMESTATE_BYTES_UO`]).
+/// `SV_SendClientGameState`'s message buffer (0x8085fa7): the plain bytes a
+/// gamestate can fill (cod11-server-handshake.md, "The gamestate goes out
+/// fragmented"). UO's is twice it ([`MAX_GAMESTATE_BYTES_UO`]).
 const MAX_GAMESTATE_BYTES: usize = 0x4000;
 /// United Offensive's `SV_SendClientGameState` (coduo_lnxded 0x808bc48)
 /// builds the gamestate in a 32768-byte buffer (coduo-diff.md 7).
@@ -143,10 +142,9 @@ pub struct ServerConfig {
     pub bots_shoot: bool,
 }
 
-/// What `SV_VerifyPaks_f` (cod_lnxded 0x808674c) checks a `cp` against: the
-/// pure checksums of the paks holding the two client DLLs and of every
-/// non-localized pak (`FS_LoadedPakPureChecksums`), keyed with the level's
-/// `checksumFeed` (docs/research/cod11-server-handshake.md, "Pak checksums").
+/// What `SV_VerifyPaks_f` (0x808674c) checks a `cp` against: the pure checksums
+/// of the paks with the client DLLs and of every non-localized pak, keyed with
+/// the level's `checksumFeed` (cod11-server-handshake.md, "Pak checksums").
 struct PureCheck {
     cgame: Option<i32>,
     ui: Option<i32>,
@@ -291,13 +289,9 @@ pub(crate) fn apply_weapon_op(
     }
 }
 
-/// One cmd that moved a client, as the host mirrors and the touch pass need it:
-/// where the cmd left the client, the buttons it carried, the `pm_type` the
-/// pass gates on, whether it left the client on the ground, a player's view
-/// yaw (a spectator's `SpectatorThink` arm writes no angles), and the
-/// `ps.weapon` the cmd left once the tick's moves have switched it and the
-/// `clipOnly` weapon its last round emptied, both of which an item grab
-/// reads.
+/// One cmd that moved a client, for the host mirrors and the touch pass: where it left him,
+/// its buttons, `pm_type`, the ground, a player's view yaw, and what an item grab reads:
+/// `ps.weapon` past a switch and the `clipOnly` weapon its last round emptied.
 struct Touched {
     slot: usize,
     origin: [f32; 3],
@@ -349,12 +343,9 @@ struct MoveSummary {
     processed: usize,
     first_cmd_st: Option<i32>,
     last_cmd_st: Option<i32>,
-    /// The last replayed cmd's buttons, for `useButtonPressed`: retail
-    /// stores each cmd's buttons on the client and the builtin tests that
-    /// word, so a tick that replayed several cmds answers with the last one,
-    /// not an OR (docs/research/cod11-gsc-object-model.md, 23.5). `None`
-    /// when the tick replayed nothing, so the mirror falls back to the
-    /// client's last received cmd.
+    /// The last replayed cmd's buttons, for `useButtonPressed`: the last one,
+    /// not an OR (cod11-gsc-object-model.md 23.5). `None` when the tick
+    /// replayed nothing: then the last received cmd's.
     last_buttons: Option<u8>,
 }
 
@@ -407,11 +398,9 @@ pub struct Cod1Snapshots {
 pub use vcod_common::net::protocol::install_protocol;
 
 impl Server {
-    /// A server whose generator starts from a fixed seed, so a test run
-    /// replays the same bot picks, script `randomInt`s and spawn choices.
-    /// It runs `sv_pure 0`, as `tools/run_server.sh` runs the retail
-    /// servers the gates replay; its test clients send no `cp`. A
-    /// `set_cvar("sv_pure", "1")` turns the check back on.
+    /// A server on a fixed seed: the same bot picks, script `randomInt`s and
+    /// spawns every run. `sv_pure 0`, as `tools/run_server.sh` runs retail; a
+    /// `set_cvar("sv_pure", "1")` turns the check on.
     pub fn new(cfg: ServerConfig, now: Instant) -> Self {
         let mut sv = Self::with_seed(cfg, now, crate::game::host::RNG_SEED);
         sv.set_cvar("sv_pure", "0");
@@ -491,10 +480,8 @@ impl Server {
             tick_wall: (None, 0),
         };
         let mut sv = Server { core, game };
-        // `(rand() << 16) ^ rand() ^ Sys_Milliseconds()`, SV_SpawnServer
-        // 0x808a3e0. The server clock stands in for the uptime, as at a map
-        // change: the seed carries the binary's randomness, and a seeded
-        // test gets the same feed every run.
+        // `(rand() << 16) ^ rand() ^ Sys_Milliseconds()`, `SV_SpawnServer` 0x808a3e0. The
+        // server clock stands in for the uptime: a seeded test gets the same feed.
         sv.core.checksum_feed = (sv.rand() << 16) ^ sv.rand() ^ sv.core.sv_time_ms;
         if sv.game.cfg.test_entities > 0 {
             let te = TestEntities::new(sv.game.cfg.test_entities, [0.0, 0.0, 64.0]);
@@ -545,14 +532,9 @@ impl Server {
         self.core.outbox.push((to, build_oob(text)));
     }
 
-    /// What a move message read off the socket at `arrived` acks against:
-    /// the frame sent before the newest when it arrived ahead of that one,
-    /// else `None`, the frame clock. Retail reads its socket every 5 ms and
-    /// runs a frame in well under one, so a move message is stamped with the
-    /// newest frame that had gone out when it arrived; vcod's tick takes long
-    /// enough that one read at the next tick would stamp a packet that came
-    /// in during the tick a frame late. docs/research/cod11-server-handshake.md,
-    /// "Pings".
+    /// What a move message that arrived at `arrived` acks against: the frame sent before the
+    /// newest when it came ahead of that one, else `None`, the frame clock. A packet read at the
+    /// next tick would be stamped a frame late (cod11-server-handshake.md, "Pings").
     fn ack_stamp(&self, arrived: Instant) -> Option<i32> {
         self.game
             .last_send
@@ -560,13 +542,9 @@ impl Server {
             .map(|(_, before)| before)
     }
 
-    /// `SV_PacketEvent` with the move acks stamped `ack_time_ms` (`None`,
-    /// the frame clock): the one entry under [`Self::handle_packet`] and
-    /// [`Self::packet_read`]. `at.read` is when retail's event loop would
-    /// have handled the packet: its arrival, or later when the server was
-    /// busy with a frame or an earlier packet. rcon's window reads it, as
-    /// retail's reads the clock at the handling (cod11-server-handshake.md,
-    /// "rcon").
+    /// `SV_PacketEvent` with the move acks stamped `ack_time_ms` (`None`, the frame clock).
+    /// `at.read` is when retail's event loop would have handled the packet, which rcon's
+    /// window reads (cod11-server-handshake.md, "rcon").
     pub fn handle_packet_acked(
         &mut self,
         from: SocketAddr,
@@ -617,11 +595,9 @@ mod tests {
         SocketAddr::from(([127, 0, 0, 1], port))
     }
 
-    /// Installs a hand-built runtime the way `load_scripts` does: the script
-    /// owns the configstring table from there on, so it starts from the
-    /// server's rather than from `for_test`'s empty one, and the server's
-    /// copy is taken back through the cvar mirror. Without it the first tick
-    /// reads every static slot as cleared and broadcasts the difference.
+    /// Installs a hand-built runtime as `load_scripts` does, its table starting
+    /// from the server's: else the first tick reads every static slot as
+    /// cleared.
     pub(super) fn install_script(sv: &mut Server, mut rt: crate::game::script::ScriptRuntime) {
         for (i, cs) in sv.core.configstrings.iter().enumerate() {
             if rt.host.configstrings[i].is_empty() {
@@ -722,10 +698,9 @@ mod tests {
         w.into_ops()
     }
 
-    /// Move-message encoder that keeps the delta base across messages, the
-    /// way the real client chains its sent cmds. A fresh null base per
-    /// message would let a changed-then-released field encode compact
-    /// against nothing.
+    /// Move-message encoder that chains the delta base across messages, as the
+    /// client does: against a fresh null base a released field would encode as
+    /// unchanged.
     pub(super) struct MoveChain {
         checksum_feed: i32,
         prev: UserCmd,

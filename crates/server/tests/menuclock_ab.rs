@@ -1,17 +1,7 @@
-//! The clock a menu answer's spawn runs on, ours against retail 1.1d's,
-//! 1.5b's and UO 1.51b's runs of `client-probes/probe_menuclock` on
-//! mp_pavlov (docs/research/cod11-gametypes-re-bel.md 8.7). One client
-//! sits as a spectator until its `mr`, whose waiter spawns it; two `kill`s
-//! respawn it from the killed callback half a second later. Each spawn
-//! logs `PROBE spawned` and, a `wait 0.05` past its "spawned" notify,
-//! `PROBE placed`.
-//!
-//! Per spawn the gate compares the pick's `getTime()` with the first playing
-//! snapshot (`pm_type` 0) after a non-playing one, and the placing with the
-//! pick. Retail's client side is the probe's `--save-scripted` capture
-//! (`menuclock-first*.txt`), its log `menuclock-log*.txt`. Each test runs at
-//! its own install's `COD_DIR`: 1.1, 1.5 (a UO install's `main/` counts) or
-//! UO.
+//! The clock a menu answer's spawn runs on, against 1.1d's, 1.5b's and UO's
+//! runs of `client-probes/probe_menuclock` (cod11-gametypes-re-bel.md 8.7). Per
+//! spawn: the pick's `getTime()` against the first playing snapshot after a
+//! non-playing one, and the placing against the pick.
 
 use crate::common;
 

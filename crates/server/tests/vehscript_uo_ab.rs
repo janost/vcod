@@ -1,24 +1,16 @@
-//! The United Offensive vehicle script surface no stock MP script uses
-//! against retail UO 1.51b (`client-probes/probe_vehscript.gsc` on
-//! mp_kharkov, `COD_VERSION=uo tools/run_probe.sh`, 2026-11-17;
-//! docs/research/coduo-vehicles.md 17): `closespeed`, `harc` and `speed`
-//! read and written, every wheel's `getWheelSurface`, the path speed
-//! setters, `freeVehicle`'s corpse, and the error each path method and
-//! wheel name raises. Retail's builtin errors throw past the module's
-//! frames and abort the process before the console prints them, so the
-//! messages were read under gdb at `Scr_Error` and `Scr_ParamError`.
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! The UO vehicle script surface no stock MP script uses, against retail UO's
+//! `client-probes/probe_vehscript` run (coduo-vehicles.md 17). Retail's builtin
+//! errors abort the process before the console prints them: the messages were
+//! read under gdb at `Scr_Error` and `Scr_ParamError`.
 
 use crate::common;
 
 const READ: &str = include_str!("fixtures/vehicles/mp_kharkov-vehscript-read-uo.txt");
 const FREE: &str = include_str!("fixtures/vehicles/mp_kharkov-vehscript-free-uo.txt");
 
-/// Each erroring case: its last line before the error, and the message
-/// retail's `Scr_Error` or `Scr_ParamError` took. `None` where the error
-/// is the engine's own argument read (a non-entity node, a missing
-/// argument), which no module breakpoint sees.
+/// Each erroring case: its last line and the message of retail's `Scr_Error` or
+/// `Scr_ParamError`. `None` where the engine's own argument read raised it,
+/// which no module breakpoint sees.
 const FATAL: &[(&str, Option<&str>)] = &[
     ("attachpath_ent", Some("Not a vehicle node")),
     ("attachpath_int", None),

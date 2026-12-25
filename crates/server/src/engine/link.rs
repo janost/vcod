@@ -55,13 +55,9 @@ pub struct HeldSlot {
     pub zombie: bool,
 }
 
-/// Whether `from`'s address has its share of a server of `slots` slots and
-/// `from` holds none of them (`exact` takes the port into account: a
-/// `getchallenge` from a held socket is that client reconnecting). The
-/// share is `cap` live slots, or with the zombies twice that, though no
-/// more than half the server where that is above `cap`: connecting and
-/// leaving on one port after another would else fill every slot with
-/// zombies, while a household still has room to drop out and rejoin.
+/// Whether `from`'s address has its share of `slots` slots and `from` holds none of them (`exact`
+/// counts the port). The share is `cap` live slots, or with the zombies twice that, at most half
+/// the server: else leaving on one port after another would fill every slot with zombies.
 pub fn per_ip_full(
     cap: i32,
     slots: usize,
@@ -118,11 +114,9 @@ fn key<'a>(userinfo: &'a str, k: &str) -> &'a str {
     vcod_common::net::info_value_for_key(userinfo, k).unwrap_or("")
 }
 
-/// `cl->rate`: 99999 for a LAN client on a server below `dedicated 2`,
-/// anyone else the userinfo's `rate` clamped to 1000..90000, or 5000 when
-/// it is empty. Both engines read it with a saturating `strtol`
-/// (cod_lnxded 0x8086b93, cod2_lnxded `atoi` 0x809088a), so a value past
-/// `i32` clamps to 90000.
+/// `cl->rate`: 99999 for a LAN client below `dedicated 2`, else the userinfo's
+/// `rate` clamped to 1000..90000, 5000 when empty. Read with a saturating
+/// `strtol` (cod_lnxded 0x8086b93, cod2_lnxded 0x809088a).
 pub fn rate(userinfo: &str, lan: bool, dedicated: i32) -> i32 {
     if dedicated != 2 && lan {
         return 99999;
@@ -174,12 +168,9 @@ pub enum Pace {
     At { next: i32, delayed: bool },
 }
 
-/// `SV_SendMessageToClient`'s `nextSnapshotTime` (cod_lnxded 0x808f680,
-/// cod2_lnxded 0x809aba2) after a message of `bytes`: the next frame for a
-/// LAN client, else what the rate needs and at least the snapshot
-/// interval, `rateDelayed` set when the rate was the larger (0x808f7d8),
-/// and a second for an `idle` client, one neither in the world nor
-/// downloading.
+/// `SV_SendMessageToClient`'s `nextSnapshotTime` (cod_lnxded 0x808f680, cod2_lnxded 0x809aba2)
+/// after a message of `bytes`: the next frame on a LAN, else what the rate needs and at least the
+/// snapshot interval (`rateDelayed` for the former, 0x808f7d8), a second for an `idle` client.
 pub fn pace(
     svs_ms: i32,
     bytes: usize,
@@ -221,8 +212,8 @@ mod tests {
         Rates::of(userinfo, lan, dedicated)
     }
 
-    /// Four slots from one public address fill its share; a held socket
-    /// still gets through, LAN addresses and a cap of 0 are never full.
+    /// A held socket still gets through; LAN addresses and a cap of 0 are never
+    /// full.
     #[test]
     fn per_ip_full_counts_one_public_address() {
         let at = |ip: [u8; 4], port| SocketAddr::from((ip, port));
@@ -277,8 +268,7 @@ mod tests {
         assert_eq!(cod2_rates("\\rate\\25000", false, 1).send_rate(500), 1000);
     }
 
-    /// Past `i32` the read saturates as `strtol` does (cod_lnxded
-    /// 0x8086b93, cod2_lnxded 0x809088a), so the clamps still hold.
+    /// As `strtol` does (cod_lnxded 0x8086b93, cod2_lnxded 0x809088a).
     #[test]
     fn an_overflowing_rate_saturates_into_the_clamp() {
         let r = cod2_rates("\\rate\\99999999999\\snaps\\99999999999", false, 1);
@@ -288,10 +278,8 @@ mod tests {
         assert!(cod2_rates("\\cl_wwwDownload\\99999999999", false, 1).wants_www);
     }
 
-    /// The off-LAN pacing captured on CoD2 retail (cod2-protocol.md 17.2):
-    /// a 1300-byte fragment at rate 5000 waits 309 ms (the 350 ms seen on
-    /// 50 ms frames), at 25000 61 ms (100 ms seen), at 1000 1548 ms; a
-    /// 20-byte snapshot waits the snapshot interval.
+    /// cod2-protocol.md 17.2: a 1300-byte fragment at rate 5000, 25000 and 1000 (350 and
+    /// 100 ms seen on 50 ms frames); a 20-byte snapshot waits the snapshot interval.
     #[test]
     fn rate_msec_matches_the_retail_intervals() {
         assert_eq!(rate_msec(1500, 5000), 309);

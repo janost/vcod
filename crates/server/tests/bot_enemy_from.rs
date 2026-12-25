@@ -1,10 +1,6 @@
-//! `BotView::enemy_from` on the stock maps: a bot's enemy comes from the
-//! mean of the other side's spawns for the level's gametype. Each test needs
-//! its install and returns early without it. Ignored for their cost: they
-//! build the nav graph. The spawn classes of CoD1's gametypes:
-//! `nav::spawns`' unit tests.
-//!
-//! `cargo test -p vcod-server --test server -- --ignored bot_enemy_from::`
+//! `BotView::enemy_from` on the stock maps: a bot's enemy comes from the mean
+//! of the other side's spawns for the level's gametype. Ignored for the nav
+//! graph builds.
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -24,7 +20,6 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
         .sqrt()
 }
 
-/// The mean of the spawns of `all` that `keep` takes.
 fn mean(all: &[Spawn], keep: impl Fn(&str) -> bool) -> [f32; 3] {
     let at: Vec<[f32; 3]> = all
         .iter()
@@ -36,8 +31,7 @@ fn mean(all: &[Spawn], keep: impl Fn(&str) -> bool) -> [f32; 3] {
     std::array::from_fn(|i| at.iter().map(|p| p[i]).sum::<f32>() / n)
 }
 
-/// A defender's point lies at the attacker spawns and an attacker's at the
-/// defenders', read where each bot stands near its own spawns.
+/// Read where each bot stands near its own spawns.
 #[test]
 #[ignore = "builds a nav graph; needs COD2_DIR"]
 fn enemy_from_follows_the_attackers_on_toujane_sd() {

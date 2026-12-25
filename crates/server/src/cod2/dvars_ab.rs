@@ -1,18 +1,9 @@
-//! `probe_engine_dvars.gsc` on ours against retail `cod2_lnxded` 1.3
-//! (`crates/cod2/tests/fixtures/dvars/toujane_engine.txt`, cod2-protocol.md
-//! 15.4.1.1): engine, `BG_RegisterDvars` and bool dvars set off their
-//! domains on the command line and from the script, then queried and set
-//! over rcon; and the latch the console's set holds for the next load
-//! (`toujane_latch.txt`, 15.4.1.2); `probe_slots.gsc`'s test clients
-//! against a latched `sv_maxclients` and `g_gametype` at each load
-//! (`toujane_slots_*.txt`, 15.4.1.3), and against the script's own
-//! `setCvar("sv_maxclients")` (15.4.1.4); `probe_serverinfo.gsc`'s script
-//! sets of serverinfo and systeminfo dvars against `getstatus` and a
-//! client's configstrings 0 and 1 (`toujane_serverinfo.txt`, 15.4.1.5);
-//! `probe_mirror.gsc`'s `makeCvarServerInfo` against a client's dvar mirror
-//! lines (`toujane_mirror.txt`, 15.4.1.7); and the colour dvars' console
-//! and command-line sets (`toujane_colour.txt`, 15.4.1.6). Needs
-//! `COD2_DIR`.
+//! The engine dvars of CoD2 against retail (cod2-protocol.md 15.4.1.1 to
+//! 15.4.1.8): `probe_engine_dvars.gsc` (domains, flags, latches),
+//! `probe_slots.gsc` (a latched or script-set `sv_maxclients` and
+//! `g_gametype`), `probe_serverinfo.gsc` (configstrings 0 and 1),
+//! `probe_mirror.gsc` (the dvar mirror) and the colour dvars' sets, on the
+//! captures' own command and rcon lines (`crates/cod2/tests/fixtures/dvars/`).
 
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -130,9 +121,7 @@ fn probe_server(fs: vcod_common::pk3::Pk3Fs, sets: &[(&str, &str)]) -> Cod2Serve
     sv
 }
 
-/// Each `+set` read back after the registrations, each script set read
-/// back after it, the console's two lines for each script set refused, and
-/// each rcon reply: the domain, flag and latch refusals included.
+/// Each `+set`, script set and rcon reply, the refusals included.
 #[test]
 fn the_engine_dvars_keep_their_domains_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -174,9 +163,8 @@ fn the_engine_dvars_keep_their_domains_like_retail() {
     }
 }
 
-/// A colour dvar set on the command line (`+set`, quoted) and over rcon
-/// reads back as bytes over 255, a missing component 0, a fifth dropped, and
-/// the registered default is the same for Axis as for Allies.
+/// As bytes over 255, a missing component 0, a fifth dropped, on the command
+/// line and over rcon.
 #[test]
 fn a_colour_dvar_set_reads_back_quantized_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -200,10 +188,8 @@ fn a_colour_dvar_set_reads_back_quantized_like_retail() {
     }
 }
 
-/// `sv_maxclients` and `g_gametype` latched over rcon go live at a
-/// `fast_restart`, which keeps the running gametype, and at a
-/// `map_restart` or `map`, which load the latched one. The restarts'
-/// replies (the game's init lines) are not compared.
+/// A `fast_restart` keeps the running gametype, a `map_restart` or `map` loads
+/// the latched one. The restarts' own replies are not compared.
 #[test]
 fn a_latched_dvar_waits_for_the_next_load_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -300,16 +286,8 @@ fn run_for(sv: &mut Cod2Server, t: &mut Instant, secs: f32) {
     }
 }
 
-/// Test clients in slots 0 to 10, then a latched `sv_maxclients` under
-/// them and a latched or script-set `g_gametype` at each load: a
-/// `map_restart` or `map` lifts the count to the clients, a `fast_restart`
-/// restarts in place, cuts the slots and keeps the running script while
-/// serverinfo reads the new dvars, and the next one spawns; a gametype with
-/// no script reads `dm`. A script's `sv_maxclients` stops the loops at
-/// once, a set back brings the slots back, and either way the next
-/// `fast_restart` spawns. Each query (`sv_serverid` included), `status`'s
-/// slots, the two info strings' counts and gametype and each level's PROBE
-/// lines like retail's, the made by line's sleeps run as frames.
+/// cod2-protocol.md 15.4.1.3, 15.4.1.4: a `map_restart` or `map` lifts the count to the
+/// test clients, a `fast_restart` cuts the slots and the next one spawns.
 #[test]
 fn a_latched_sv_maxclients_goes_live_at_each_load_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -402,14 +380,8 @@ fn run_watching(sv: &mut Cod2Server, t: &mut Instant, secs: f32, sent: &mut Sent
     }
 }
 
-/// A script's `setCvar` of a serverinfo or systeminfo dvar mid-level:
-/// `getstatus` and the console's `serverinfo` and `systeminfo` read the
-/// dvars at once; configstring 0 or 1 is written again at the next frame's
-/// head only when a write changed a flagged dvar, so a mark added with no
-/// change waits; a `fast_restart` writes neither and clears the script's
-/// mark past `sv_cheats` only. The `getstatus` info lines, the console's
-/// replies, the PROBE lines and every `d 0` and `d 1` the client got, in
-/// order, like retail's.
+/// cod2-protocol.md 15.4.1.5: configstring 0 or 1 is written again at the next
+/// frame's head, and only when a write changed a flagged dvar.
 #[test]
 fn a_scripts_serverinfo_dvar_reaches_configstring_0_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -496,12 +468,8 @@ fn run_client(
     }
 }
 
-/// `makeCvarServerInfo` mid-level: a fresh dvar, or a mark on one that
-/// exists, changes nothing until a write changes a mirrored dvar; the next
-/// frame's head then walks the mirrored dvars in sorted order, a known one
-/// sending its value, one new to the block its name in the first empty
-/// slot and then its value, an unchanged value nothing. The PROBE lines and
-/// every mirror `d` the client got, in order, like retail's.
+/// cod2-protocol.md 15.4.1.7: until a write changes a mirrored dvar. The PROBE
+/// lines and every mirror `d`, in order.
 #[test]
 fn a_fresh_mirrored_dvar_waits_then_takes_the_first_empty_slot_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -541,10 +509,7 @@ fn a_fresh_mirrored_dvar_waits_then_takes_the_first_empty_slot_like_retail() {
     assert_eq!(ours, retail);
 }
 
-/// A script's `setTeamScore` mid-level: the `H` command to every client at
-/// each call, changed or not, and no `d` (cod2-protocol.md 15.4.1.8). The
-/// PROBE lines and every server command the client got, in order, like
-/// retail's.
+/// cod2-protocol.md 15.4.1.8: the `H` command at each call, changed or not.
 #[test]
 fn a_script_team_score_sends_its_command_and_no_configstring_like_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {

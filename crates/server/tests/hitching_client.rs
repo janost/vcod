@@ -1,11 +1,7 @@
-//! How long one usercmd is simulated for when a client hitches.
-//!
-//! Retail does not clamp a long move away: `Pmove` walks `ps.commandTime` up
-//! to the cmd's `serverTime` in steps of at most 66 ms, each its own
-//! `PmoveSingle` (`game.mp.i386.so` 0x344b2 and 0x344d3), and `PmoveSingle`
-//! leaves `commandTime` at the cmd's own clock (0x34074). So a client that
-//! goes quiet for half a second and then sends one cmd gets the whole gap
-//! simulated. `docs/protocol-1.1.md`, "How long a cmd is simulated for".
+//! How long one usercmd is simulated for when a client hitches: `Pmove`
+//! (`game.mp.i386.so` 0x344b2, 0x344d3) steps `ps.commandTime` up to the cmd's
+//! `serverTime` by at most 66 ms, so one cmd after half a second simulates the
+//! whole gap (protocol-1.1.md, "How long a cmd is simulated for").
 
 use crate::common;
 
@@ -25,10 +21,8 @@ const FRAME_MS: i32 = 50;
 /// one `MAX_FRAME_MS` step would be an order of magnitude short.
 const HITCH_FRAMES: i32 = 12;
 
-/// No world is loaded, so a client flies as a spectator rather than walking
-/// (`spectate.rs`, the `(Normal, None)` arm). That keeps the move to
-/// `spectator_move` with no collision, which the test reproduces exactly, and
-/// keeps the test off the game data CI does not have.
+/// No world: a client flies as a spectator (`spectate.rs`, the `(Normal, None)`
+/// arm), so the move needs no game data.
 fn server() -> Server {
     Server::new(
         ServerConfig {
@@ -48,12 +42,8 @@ fn a_hitching_clients_gap_is_chopped_into_66_ms_steps_not_clamped_away() {
     let mut cl = connect(&mut sv, &q, &mut now);
     let p = &PROTOCOL_V1;
 
-    // Enter the world, then settle until the client's cmds are landing one
-    // frame apart. The handshake stamps its first cmds off a clock with no
-    // snapshot to anchor to yet, so the first cmds can sit ahead of `sv_time`
-    // and run on `ClientThink_real`'s clamp until the client's clock settles.
-    // An all-zero cmd moves a resting spectator nowhere, so once they do land
-    // the sim is still exactly `PlayerState::spawn` at the fallback spawn.
+    // The first cmds are stamped before the client has a snapshot to anchor to, and can sit
+    // ahead of `sv_time`. An all-zero cmd leaves the sim at the fallback spawn.
     let mut command_time_before = 0;
     let mut settled = false;
     for _ in 0..80 {
@@ -99,9 +89,7 @@ fn a_hitching_clients_gap_is_chopped_into_66_ms_steps_not_clamped_away() {
         "commandTime did not advance by the whole gap"
     );
 
-    // What retail's chop loop integrates over that gap, from the same resting
-    // state, in the same steps. A move clamped to one 66 ms step instead
-    // leaves the spectator around 5 units out rather than several hundred.
+    // Retail's chop loop over that gap, from the same resting state.
     let mut ps = vcod_common::pmove::PlayerState::spawn(glam::Vec3::new(0.0, 0.0, 64.0), 0.0);
     // `SpectatorThink` writes the fly speed into `ps.speed` ahead of the
     // spectator's pmove (game.mp 0x4fb84: 400).

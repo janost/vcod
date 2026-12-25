@@ -1,20 +1,7 @@
-//! Missiles and swings at the edges, ours against retail's
-//! (`fixtures/missiles/`). `client-probes/probe_skyshot` holds a shooter
-//! under the sky and fires a rocket 60 degrees up: 1.1d frees it where its
-//! move meets the sky, UO pushes it through and it goes off 15 s on, out
-//! past the map (combat doc 12.3). Its air part swings at nothing, which
-//! raises no event on either, and at the floor, which raises the miss
-//! (2.5). `client-probes/probe_takedamage` stands a `setTakeDamage` barrel
-//! in front of a UO shooter: a rocket's direct hit and a swing both run
-//! `G_Damage` on it (13.1, 2.5). `probe_skyshot`'s spot part stands the shooter on
-//! mp_harbor's sea wall: a rocket, a frag and UO's smoke grenade into the
-//! water raise retail's splash (12.1). A rocket fired with the shooter's eye
-//! inside mp_carentan's 0x2080 kerb brush starts solid and goes off at
-//! the end of its first move on all three (11.1, 12.3).
-//!
-//! The 1.1d tests need `COD_DIR` at a 1.1
-//! install, the 1.5b rows a 1.5 or UO one, the UO ones a UO one; each
-//! returns early without.
+//! Missiles and swings at the edges against 1.1d's, 1.5b's and UO's
+//! (`fixtures/missiles/`, combat doc 2.5, 11.1, 12, 13.1): the sky, the water,
+//! a shot that starts inside a brush (`client-probes/probe_skyshot`), and a
+//! `setTakeDamage` barrel (`probe_takedamage`).
 
 use crate::common;
 
@@ -30,10 +17,9 @@ const SKYSHOT: &str =
 const TAKEDAMAGE: &str =
     include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_takedamage.gsc");
 
-/// What the shooter does from its first live snapshot, as
-/// `vehicle_probe.rs`'s on-foot scripts: `Aim` settles 1 s and holds the
-/// sight and the trigger, `Melee` settles 3 s and taps melee for 100 ms
-/// three times 1.5 s apart.
+/// What the shooter does from its first live snapshot, as `vehicle_probe.rs`'s
+/// on-foot scripts do: `Aim` holds the sight and the trigger after 1 s, `Melee`
+/// taps melee for 100 ms three times, 1.5 s apart, after 3 s.
 #[derive(Clone, Copy, PartialEq)]
 enum Script {
     Aim,
@@ -58,10 +44,9 @@ impl Script {
     }
 }
 
-/// Our run of `name` (`script`) on `map` with `cvars` set and one
-/// allies shooter running `run` for `ms` from its spawn. Returns the
-/// script's log, then a line per snapshot per missile and temp entity in
-/// the shooter's snapshots, in the fixtures' `VEH` shape.
+/// `name` on `map` with one allies shooter running `run` for `ms` from its
+/// spawn: the script's log, then a line per snapshot per missile and temp
+/// entity in the fixtures' `VEH` shape.
 fn ours(
     fs: vcod_common::pk3::Pk3Fs,
     map: &str,
@@ -272,10 +257,9 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
     (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt()
 }
 
-/// Two runs of one rocket over their first `frames` frames: each frame's
-/// step and height. The launch takes the weapon's spread off each server's
-/// own RNG (sighted, a fraction of a degree on both), so the rounds part
-/// ways sideways; the climb does not.
+/// Each frame's step and height over the first `frames` frames. The launch
+/// draws its spread off each server's own RNG, so the rounds part sideways; the
+/// climb does not.
 fn same_climb(r: &[(i32, [f32; 3])], o: &[(i32, [f32; 3])], frames: usize, skip: &[usize]) {
     assert!(
         r.len() >= frames && o.len() >= frames,
@@ -304,8 +288,7 @@ fn frame_delta(m: &[(i32, [f32; 3])]) -> [f32; 3] {
         .to_array()
 }
 
-/// 1.1d: the rocket flies its six frames and is gone the frame its move
-/// meets the sky, with no explode on the wire.
+/// Gone the frame its move meets the sky, with no explode on the wire.
 #[test]
 fn a_rocket_at_the_sky_is_freed_silently() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -336,8 +319,8 @@ fn a_rocket_at_the_sky_is_freed_silently() {
     );
 }
 
-/// UO: the rocket is pushed 2 into the sky, flies on above it on its line,
-/// and goes off on its 15 s think out past the map with 185 and parm 0.
+/// Pushed 2 into the sky, it goes off on its 15 s think, out past the map, with
+/// 185 and parm 0.
 #[test]
 fn a_uo_rocket_flies_on_through_the_sky() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -415,8 +398,7 @@ fn mdamage(lines: &[String]) -> Vec<(i32, String, [f32; 3])> {
         .collect()
 }
 
-/// UO: each rocket at the `setTakeDamage` barrel takes it 1000 as
-/// `MOD_PROJECTILE` at the contact, and the splash skips it.
+/// 1000 as `MOD_PROJECTILE` at the contact; the splash skips it.
 #[test]
 fn a_rocket_hits_a_takedamage_model_directly_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -457,8 +439,8 @@ fn a_rocket_hits_a_takedamage_model_directly_on_uo() {
     }
 }
 
-/// UO: a swing at the `setTakeDamage` barrel raises the miss naming it and
-/// takes it `meleeDamage + rand()%5` as `MOD_MELEE` at the trace's end.
+/// The miss names the barrel, which takes `meleeDamage + rand()%5` as
+/// `MOD_MELEE` at the trace's end.
 #[test]
 fn a_swing_damages_a_takedamage_model_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -505,8 +487,7 @@ fn a_swing_damages_a_takedamage_model_on_uo() {
     assert!(misses(&log, &barrel(&log)), "{log:?}");
 }
 
-/// A swing at nothing raises no temp entity; at the floor it raises 167 on
-/// the world with parm 5.
+/// At the floor it raises 167 on the world with parm 5.
 #[test]
 fn a_swing_at_nothing_raises_no_event() {
     for (fs, fixture) in [
@@ -537,9 +518,7 @@ fn a_swing_at_nothing_raises_no_event() {
     }
 }
 
-/// Each swing's event at the floor lands on the truncated endpos of the
-/// trace from (1368, 2608, 37), retail's (1375, 2615, -23) (combat doc
-/// 2.5).
+/// On the truncated endpos of the trace (combat doc 2.5).
 #[test]
 fn a_swing_at_the_floor_raises_the_miss() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -608,10 +587,9 @@ fn harbor(
     )
 }
 
-/// The `trDelta` retail's first rocket left with, off its script's first
-/// two positions: the launch is a frame behind, so the second is 100 ms
-/// of flight past the first, and the delta is whole units (`fire_rocket`
-/// truncates it).
+/// The `trDelta` of retail's first rocket, off its first two positions: the
+/// second is 100 ms of flight past the first, the launch being a frame behind,
+/// and `fire_rocket` truncates the delta to whole units.
 fn retail_rocket_delta(fixture: &[String]) -> [f32; 3] {
     let r = first_rocket(fixture);
     [0, 1, 2].map(|k| ((r[1].1[k] - r[0].1[k]) * 10.0).round())
@@ -644,10 +622,8 @@ fn explode(lines: &[String]) -> Option<(i32, [f32; 3])> {
         })
 }
 
-/// A frag thrown flat off the wall: its `trDelta` z (the throw's 120)
-/// passes 30, so the move that enters the water raises the splash at the
-/// missile's origin before it, and the whole flight matches retail's to
-/// the hundredth (combat doc 12.1).
+/// The throw's `trDelta` z of 120 passes 30, so the move that enters the water
+/// raises the splash at the missile's origin before it (combat doc 12.1).
 #[test]
 fn a_frag_into_water_splashes() {
     for (fs, fixture) in [
@@ -684,9 +660,8 @@ fn a_frag_into_water_splashes() {
         assert_eq!(os.1, rs.1, "retail {rs:?}, ours {os:?}");
         assert_eq!(os.2, rs.2, "retail {rs:?}, ours {os:?}");
         assert_eq!(os.0 - o[0].0, rs.0 - r[0].0, "retail {rs:?}, ours {os:?}");
-        // The fuse runs out on the harbor floor, 70 under the water: 1.1d
-        // and 1.5b go off there, UO's `G_ExplodeMissile` (0x5e2b5) moves
-        // the explode up to the surface (coduo-diff.md 21.1, "Explode").
+        // 1.1d and 1.5b go off on the harbor floor; UO's `G_ExplodeMissile`
+        // (0x5e2b5) moves the explode up to the surface (coduo-diff.md 21.1).
         let (rx, ox) = (
             explode(&fixture).expect("retail's went off"),
             explode(&log).unwrap_or_else(|| panic!("ours did not go off: {log:?}")),
@@ -696,13 +671,8 @@ fn a_frag_into_water_splashes() {
     }
 }
 
-/// A rocket 45 degrees down into the water: the splash on the move that
-/// enters it, then the explode on the harbor floor, its origin snapped
-/// toward the launch by `floor` and `ceil` (combat doc 12.1, 13.1). Each
-/// server draws its own launch spread, so ours flies retail's `trDelta`
-/// (`retail_rocket_delta`) and the splash and the explode are held
-/// exactly: on 1.5b's flight the move that enters the water reaches the
-/// floor too, and both go out in one snapshot.
+/// Combat doc 12.1, 13.1. Ours flies retail's `trDelta`. On 1.5b the move that enters the
+/// water reaches the floor too, and both events go out in one snapshot.
 #[test]
 fn a_rocket_into_water_splashes() {
     for (fs, fixture, weapon) in [
@@ -754,12 +724,9 @@ fn a_rocket_into_water_splashes() {
     }
 }
 
-/// The integer `trDelta` whose `vectoangles` is the `apos` retail's
-/// missile line shows (`fire_rocket` truncates the delta and takes its
-/// angles off it), near `speed` along those angles; `None` unless exactly
-/// one fits. UO's wire carries `apos` in 65536ths of a turn (combat doc
-/// 13.6), which more than one delta can fit: those take the angles' shorts
-/// and the fit nearest the angles' own point.
+/// The integer `trDelta` whose `vectoangles` is the `apos` on retail's missile
+/// line, near `speed` along it; `None` unless one fits. UO sends `apos` in
+/// 65536ths of a turn, which several deltas can fit: the nearest is taken.
 fn delta_for_apos(lines: &[String], speed: f32) -> Option<[f32; 3]> {
     let l = lines.iter().find(|l| l.contains(" missile "))?;
     let t: Vec<&str> = l.split(' ').collect();
@@ -803,13 +770,8 @@ fn wire_short(a: f32) -> i32 {
     ((a * 65536.0 / 360.0) as i32) & 0xffff
 }
 
-/// A rocket fired with the shooter's eye inside mp_carentan's 0x2080 caulk
-/// brush over a window: `fire_rocket`'s clipmask 0x2802091 meets the
-/// brush, so the first move starts solid, and every protocol reads that as
-/// a contact at the move's end, where the rocket goes off in mid-air on
-/// the launch snapshot. 1.1d keeps the trace's zero normal (parm 0), 1.5b
-/// and UO pack the reversed flight (combat doc 11.1, 12.3). Ours flies retail's
-/// `trDelta`, recovered off its launch angles.
+/// `fire_rocket`'s clipmask meets the caulk brush: the first move starts solid, a contact on the
+/// launch snapshot. 1.1d sends parm 0, 1.5b and UO the reversed flight (combat doc 11.1).
 #[test]
 fn a_rocket_fired_inside_a_kerb_brush_goes_off_at_once() {
     for (fs, fixture, weapon) in [
@@ -880,12 +842,8 @@ fn a_rocket_fired_inside_a_kerb_brush_goes_off_at_once() {
     }
 }
 
-/// A panzerfaust pulled from the hip on 1.1d: `adsFire` forces the sight
-/// up and the rocket leaves when the delay the raise left runs out, the
-/// trigger let go by then (combat doc 1.4): 300 ms from the snapshot the
-/// sight starts up. Ours flies retail's `trDelta`, recovered off its
-/// launch angles; where the street placement's slide left the body differs
-/// run to run on retail, so the launch point is not held.
+/// `adsFire` forces the sight up, and the rocket leaves when the raise's delay runs out, the
+/// trigger let go by then (combat doc 1.4). Retail's launch point varies, so it is not held.
 #[test]
 fn a_hip_panzerfaust_pull_fires_once_the_sight_is_up() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -943,9 +901,7 @@ fn a_hip_panzerfaust_pull_fires_once_the_sight_is_up() {
     );
 }
 
-/// UO frees a smoke grenade on its splash: the temp entity goes out and
-/// the grenade is gone from that snapshot on, never popped (combat doc
-/// 12.1).
+/// The temp entity goes out and the grenade is never popped (combat doc 12.1).
 #[test]
 fn a_uo_smoke_grenade_into_water_is_freed() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1001,17 +957,8 @@ fn our_launch_angles(log: &[String]) -> [f32; 3] {
     [v[0], v[1], v[2]]
 }
 
-/// 1.1d's launch angles go through retail's `vectoangles` (0x3de94), down
-/// positive and both in [0, 360): the sky part's rocket 80 degrees up reads
-/// pitch 280.1, where Q3's sign sent -79.9 (combat doc 13.6). A frag's
-/// pitch is `AngleNormalize360` of that less 120, in 65536ths truncated,
-/// off the throw's velocity before `fire_grenade` truncates it (11.2):
-/// bit for bit retail's. The rocket leaves along the bullet spread, drawn
-/// off each server's own RNG inside the panzerfaust's `adsSpread` of 3.5
-/// degrees, so its angles are held to that. Retail:
-/// `net/snapshots-skyrocket.bin` and `net/snapshots-skyfrag.bin`,
-/// `probe_skyshot`'s sky part by the recipe in its header (`throw` for the
-/// frag), with `--save-snapshots --capture-tag`.
+/// `vectoangles` (0x3de94), pitch down positive and in [0, 360) (combat doc 13.6). A frag's
+/// angles match to the bit (11.2), the rocket's within its `adsSpread` of 3.5 degrees.
 #[test]
 fn launch_angles_match_retail_on_1_1() {
     if vcod_common::testing::game_fs_11().is_none() {
@@ -1138,13 +1085,8 @@ fn retail_draws(apos: &[Apos]) -> Vec<f64> {
     out
 }
 
-/// `G_MissileLandAngles` (combat doc 12.7) against the sky frag's five
-/// bounces in `net/snapshots-skyfrag.bin`: with retail's draws pinned (the
-/// tumble and each floor contact's factor, which only the wire shows),
-/// every `apos` our wire sends matches retail's bit for bit. That holds
-/// the base laid onto the floor in whole 65536ths (0, and the 36.77124 a
-/// pitch 49 off the floor eases to), the yaw and roll left unwrapped (a
-/// roll of 1250), and the pitch rate's sign flip.
+/// `G_MissileLandAngles` (combat doc 12.7) over the sky frag's five bounces,
+/// with retail's draws pinned: every `apos` to the bit.
 #[test]
 fn bounce_angles_match_retail_on_1_1() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {

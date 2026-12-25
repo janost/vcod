@@ -26,8 +26,8 @@ fn refused(r: Result<Value, ErrorKind>) -> String {
     }
 }
 
-/// `getStat` reads 3498 and 3499 as 0, and refuses an index past 3499
-/// unsigned, a receiver with no client and a slot that has gone.
+/// 3498 and 3499 read 0; an index past them (unsigned), a receiver with no
+/// client and a slot that has gone are refused.
 #[test]
 fn cod4_get_stat_refuses_as_retail() {
     let Some((mut sv, _, _)) = two_playing() else {
@@ -64,8 +64,7 @@ fn cod4_get_stat_refuses_as_retail() {
     );
 }
 
-/// `setStat` refuses a receiver with no client and, ahead of its argument
-/// checks, any call while `developer_script` is on.
+/// Ahead of its argument checks; and a receiver with no client.
 #[test]
 fn cod4_set_stat_refuses_under_developer_script() {
     let Some((mut sv, _, _)) = two_playing() else {
@@ -99,10 +98,8 @@ fn cod4_set_stat_refuses_under_developer_script() {
     );
 }
 
-/// A ranked match (`sv_pure 1`): 300 XP off a fresh profile's 0 carries
-/// the player past rank 3's 270 (`mp/ranktable.csv`), whose `feature_cac`
-/// `_rank.gsc`'s `unlockFeature` stores as stat 260 = 2, the stat the main
-/// menu's Create a Class row reads. Each write reaches the client as `N`.
+/// 300 XP carry a fresh profile past rank 3's 270 (`mp/ranktable.csv`), whose `feature_cac`
+/// `_rank.gsc` stores as stat 260 = 2. Each write reaches the client as `N`.
 #[test]
 fn cod4_ranked_xp_unlocks_create_a_class() {
     let Some((mut sv, mut probes, mut now)) = two_playing_with(&[("sv_pure", "1")]) else {
@@ -127,9 +124,7 @@ fn cod4_ranked_xp_unlocks_create_a_class() {
     }
 }
 
-/// A `fast_restart` keeps what the scripts' `setStat`s wrote (retail's
-/// block lives in the client, `SV_SetClientStat`): the restarted level's
-/// `_rank.gsc` reads the earned XP back, not the join's block.
+/// Retail's block lives in the client (`SV_SetClientStat`), not in the level.
 #[test]
 fn cod4_fast_restart_keeps_the_scripts_stats() {
     let Some((mut sv, mut probes, mut now)) = two_playing_with(&[("sv_pure", "1")]) else {

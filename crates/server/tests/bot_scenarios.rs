@@ -1,17 +1,7 @@
-//! Bot stall scenarios: one bot placed where a bot_match census saw one
-//! stall, sent to the waypoint it was on its way to, for a tick budget,
-//! with the navigation state it had there when the line carries it; or,
-//! a replay line, the census match itself run to the window's start. A
-//! `trial=` turns a candidate rule on (`bots::trial`), on a replay line at
-//! the window's start: the match plays without it, the window with it.
-//! `control=1` on a replay line turns every bot's random draws over from
-//! the window's start, a change to no rule (`bots::trial::control`).
-//! Each line of `fixtures/bot_scenarios.txt` is one scenario, made by
-//! `tools/stall_scenarios.py` or by hand (docs/dev/testing.md, "Bot
-//! scenarios"). `BOT_SCENARIOS=<file>` runs another list.
-//!
-//! A `cod11` line needs `COD_DIR` at 1.1 and a `uo` line `COD_DIR` at UO;
-//! the others skip. The lines parse without an install, so CI checks them.
+//! Bot stall scenarios, one a line of `fixtures/bot_scenarios.txt`: a bot
+//! placed where a census saw a stall, or the census match replayed to the
+//! window's start (docs/dev/testing.md, "Bot scenarios", has the format and the
+//! switches).
 
 use crate::common;
 use std::time::Duration;
@@ -73,17 +63,14 @@ struct Scenario {
     /// `bots=`, `at=`, `bot=`): every bot plays as it did there, and `bot`
     /// is watched from `at` for `ticks`.
     replay: Option<Replay>,
-    /// Candidate rules turned on before the run's tick `T` (`trial=name@T`,
-    /// `bots::trial`): a replay's ticks count from the match's start and
-    /// default to `at`, the window's first; a one-bot line's from its first
-    /// tick, default 0.
+    /// Candidate rules turned on before the run's tick (`trial=name@T`). A
+    /// replay's ticks count from the match's start, default `at`; a one-bot
+    /// line's from its first tick, default 0.
     trials: Vec<(usize, Trials)>,
 }
 
-/// A `bot_match` census match replayed to a stall window's start: its
-/// seed, its bot count, the ticks run before the window and the stalled
-/// bot's slot. `bot_match`'s setup (`run` in its example), so a rerun
-/// plays the same match.
+/// A `bot_match` census match up to a stall window's start, set up as the
+/// example's `run` does.
 #[derive(Clone, Copy, Debug)]
 struct Replay {
     seed: u64,
@@ -106,10 +93,8 @@ fn vec3(v: &str) -> Result<[f32; 3], String> {
     p.try_into().map_err(|_| format!("{v:?} is not x,y,z"))
 }
 
-/// One fixture line, `None` for a blank or `#` line:
-/// `<cod11|uo> <map> <gametype> start=x,y,z yaw=deg goal=x,y,z[@T]...
-/// ticks=N [reach=R] [leave=R] [mate=x,y,z]... [foe=x,y,z]... [state=S]
-/// [trial=name[@T]]... [control=1] expect=<stall|pass> [# note]`.
+/// One fixture line, `None` for a blank or `#` line. The format:
+/// docs/dev/testing.md, "Bot scenarios".
 fn parse(line: usize, text: &str) -> Result<Option<Scenario>, String> {
     let text = text.split('#').next().unwrap_or("").trim();
     if text.is_empty() {
@@ -435,24 +420,21 @@ fn replay(s: &Scenario, r: Replay, fs: vcod_common::pk3::Pk3Fs) -> (Outcome, usi
     (Outcome::Stall, s.ticks - 1, at)
 }
 
-/// Every scenario in the list but the replays ends as its `expect=` says.
-/// A `stall` line that passes is a fix showing: flip it to `pass` in the
-/// fixing commit.
+/// All but the replays. A `stall` line that passes shows a fix: flip it to
+/// `pass` in the fixing commit.
 #[test]
 fn bot_scenarios() {
     check(false);
 }
 
-/// The replay lines (`seed=`), each a census match's prefix: 15 to 25 s a
-/// line at the test profile.
+/// The replay lines (`seed=`): 15 to 25 s each at the test profile.
 #[test]
 #[ignore = "runs census matches to their stall windows"]
 fn bot_scenario_replays() {
     check(true);
 }
 
-/// A `trial=` names a rule in `bots::trial::TRIALS`: a typo fails the
-/// line, not runs it without its candidate.
+/// A typo fails the line; it does not run without its candidate.
 #[test]
 fn a_trial_names_a_listed_rule() {
     let line = "uo mp_arnhem tdm seed=4 bots=10 at=10 bot=4 start=0,0,0 ticks=240 \

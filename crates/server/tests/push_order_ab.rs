@@ -1,14 +1,8 @@
-//! The area-tree order a brush model's push leaves two players in, against
-//! the retail capture `movers/mp_carentan-dm-pushorder.txt` (its header
-//! carries the recipe): `client-probes/probe_pushorder.gsc` sets both down in
-//! the slab's path, pushes them four times and runs a flat `radiusDamage`
-//! after each, whose `PROBE cb` lines read the walk, so the tree's order
-//! (combat doc 14.7). `G_MoverPush` unlinks every player it lists and
-//! relinks each on its turn, which turns the pair round on every frame that
-//! pushes both (docs/research/cod11-movers.md, section 12). Ours runs the
-//! same probe with two clients standing still.
-//!
-//! Needs `COD_DIR`; without the paks the test returns early.
+//! The area-tree order a brush model's push leaves two players in
+//! (`client-probes/probe_pushorder`): `G_MoverPush` unlinks every player it
+//! lists and relinks each on its turn, which turns the pair round on every
+//! frame that pushes both (cod11-movers.md 12). A flat `radiusDamage` after
+//! each push reads the order (combat doc 14.7).
 
 use crate::common;
 

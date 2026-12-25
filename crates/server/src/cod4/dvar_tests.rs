@@ -51,8 +51,7 @@ fn rise((sv, probes, now): &mut Joined) -> f32 {
     top - from
 }
 
-/// A dvar a script writes moves the server's body on the next frame, as it
-/// moves the clients' prediction; the stock level runs `Rules::default`.
+/// On the next frame, as it moves the clients' prediction.
 #[test]
 fn cod4_a_jump_goes_as_high_as_the_dvar_says() {
     let Some(mut j) = moving(&[]) else {
@@ -72,8 +71,7 @@ fn cod4_a_jump_goes_as_high_as_the_dvar_says() {
     assert!((85.0..100.5).contains(&up), "{up}");
 }
 
-/// Old School (`scr_oldschool`): `_globallogic.gsc` raises the jump to 64
-/// and the falls that hurt to 256, so 200 units down does nothing. The
+/// `scr_oldschool`: `_globallogic.gsc` raises the falls that hurt to 256. The
 /// same fall hurts on a stock level.
 #[test]
 fn cod4_old_school_jumps_64_and_falls_200_unhurt() {
@@ -106,8 +104,8 @@ fn cod4_old_school_jumps_64_and_falls_200_unhurt() {
     assert!(hurt[1] > 0, "a stock fall of 200 hurts");
 }
 
-/// `player_meleeRange` (64) is how far a knife reaches, and a grenade
-/// hurts whom it strikes only above `g_minGrenadeDamageSpeed` (400).
+/// `player_meleeRange` (64); a grenade hurts whom it strikes only above
+/// `g_minGrenadeDamageSpeed` (400).
 #[test]
 fn cod4_the_knife_and_a_thrown_grenade_read_their_dvars() {
     let Some((mut sv, mut probes, mut now)) = moving(&[]) else {
@@ -140,8 +138,7 @@ fn cod4_the_knife_and_a_thrown_grenade_read_their_dvars() {
     assert!(lost(&[("g_minGrenadeDamageSpeed", "100")], grenade) > 0);
 }
 
-/// The console may not write a cheat protected dvar while `sv_cheats` is 0
-/// and may with 1; `player_sprintForwardMinimum` (0x100) is free.
+/// While `sv_cheats` is 0; `player_sprintForwardMinimum` (0x100) is free.
 #[test]
 fn cod4_the_console_holds_the_cheat_dvars() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {

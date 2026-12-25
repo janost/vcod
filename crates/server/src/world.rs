@@ -25,22 +25,16 @@ pub struct World {
     /// deep water and `trigger_hurt`. The navigation graph keeps out of
     /// them.
     pub hazards: Vec<crate::game::hulls::BrushHull>,
-    /// The submodels of the brush entities marked `script_noteworthy
-    /// rubble`: United Offensive's `bas.gsc` raises each 1000 units at the
-    /// start (`BaseAssault_base_think`) and drops it back only over a
-    /// destroyed base, and every other gametype deletes it, so the
-    /// navigation graph is built without them.
+    /// The submodels of the `script_noteworthy rubble` entities: UO's `bas.gsc` raises them
+    /// at the start and drops them only over a destroyed base, every other gametype deletes
+    /// them, so the navigation graph is built without them.
     pub rubble: Vec<usize>,
-    /// Where the navigation graph has to reach besides the spawns' box:
-    /// every `script_gameobjectname bas` entity, its bases, charges and
-    /// launchers. mp_italy's western axis bunker lay past the box's margin,
-    /// its charge room off the graph.
+    /// Where the navigation graph has to reach besides the spawns' box: every
+    /// `script_gameobjectname bas` entity, its bases, charges and launchers.
     pub nav_cover: Vec<[f32; 3]>,
-    /// Objective zones (mins, maxs) the graph floods on into where the
-    /// spawns' flood left them without a node (`NavGraph::flood_goals`):
-    /// CoD4's stock gametype triggers, and the `hq` radios of 1.5 and UO,
-    /// which it also walks into where the spawns do not reach them
-    /// (`NavGraph::shut_goals`). Empty on CoD2.
+    /// Objective zones (mins, maxs) the graph floods on into where the spawns' flood left
+    /// them without a node (`NavGraph::flood_goals`): CoD4's gametype triggers and the `hq`
+    /// radios of 1.5 and UO, which it also walks into (`NavGraph::shut_goals`).
     pub nav_goals: Vec<([f32; 3], [f32; 3])>,
     /// The collidable props' area-tree boxes, read off the same model load
     /// as the collision's, for the script host's tree; `None` without paks.
@@ -66,11 +60,9 @@ impl PropAreas {
     }
 }
 
-/// The unit the engine grows a linked entity's box by on each axis before
-/// taking its clusters. VERIFIED from `SV_LinkEntity` (cod_lnxded 0x8090bbe):
-/// after `absmin`/`absmax` are the origin plus `r.mins`/`r.maxs`, each low
-/// component has 1 subtracted and each high component 1 added. It is what
-/// gives a script model, whose own box is a point, any clusters at all.
+/// The unit `SV_LinkEntity` grows a linked entity's box by on each side before
+/// taking its clusters (0x8090bbe): without it a script model, whose own box is
+/// a point, has none.
 const LINK_EPSILON: f32 = 1.0;
 
 /// Where a snapshot is built from: the eye, and the cluster and area of
@@ -91,10 +83,9 @@ impl Viewer {
         }
     }
 
-    /// `SV_AddEntitiesVisibleFromPoint` returns before its loop when the
-    /// eye's leaf has area -1 (cod_lnxded 0x808e298, 1.5b 0x8095c30,
-    /// coduo_lnxded 0x8096b97): an eye in a solid leaf is sent no entity,
-    /// broadcast and temp entities included.
+    /// `SV_AddEntitiesVisibleFromPoint` returns when the eye's leaf has area -1
+    /// (cod_lnxded 0x808e298, 1.5b 0x8095c30, UO 0x8096b97): an eye in a solid
+    /// leaf is sent no entity at all.
     pub fn sees_nothing(&self) -> bool {
         self.area < 0
     }
@@ -104,13 +95,9 @@ impl Viewer {
 /// (`r.absmin`, `r.absmax`).
 pub type EntityLink = (mapworld::LinkClusters, [f32; 3], [f32; 3]);
 
-/// What 1.5's and United Offensive's snapshot builders cull past
-/// (`vmMain` 0x17, `level.fogOpaqueDistSqrd`, game.mp.uo 0x56ac0 and
-/// game.mp 1.5 0x4d888): `G_setfog` reads the fog configstring with
-/// `"%f %f %f %f %f %f %f"` and, given all seven and a density of at least
-/// 1 (`setCullFog`'s), keeps `((far - near) + near)` squared. `None` for
-/// exponential fog, no fog or anything else, which the engine reads as
-/// no cull (coduo_lnxded 0x8096bfe). 1.1's engine never asks.
+/// The distance squared 1.5's and UO's snapshot builders cull past (`G_setfog`, 1.5
+/// 0x4d888, UO 0x56ac0): `((far - near) + near)` squared off a seven-field fog string with
+/// a density of at least 1. `None` for any other fog (UO 0x8096bfe).
 pub fn fog_cull(cs: &str) -> Option<f32> {
     let v: Vec<f32> = cs
         .split_whitespace()
@@ -135,14 +122,9 @@ fn box_dist_sq(lo: [f32; 3], hi: [f32; 3], p: [f32; 3]) -> f32 {
         .sum()
 }
 
-/// `SV_inSnapshot`, what the game's `trap_InSnapshot` asks of an entity
-/// from a point (cod_lnxded 0x8087b90, 1.5b 0x808d5d2, coduo_lnxded
-/// 0x808e3a9; docs/research/cod11-hud-protocol.md 9, "Compass
-/// friendlies"). `broadcast` is the entity's `SVF_BROADCAST` (1.1) or a
-/// `r.broadcastTime` no snapshot has cleared yet (1.5, UO), either of which
-/// reads as seen. 1.1 then counts an entity touching no cluster as seen;
-/// 1.5 and UO test the areas first and count it as not seen, and add the
-/// fog.
+/// `SV_inSnapshot` (cod_lnxded 0x8087b90, 1.5b 0x808d5d2, UO 0x808e3a9; cod11-hud-protocol.md 9,
+/// "Compass friendlies"). `broadcast` reads as seen. An entity touching no cluster is seen on 1.1;
+/// 1.5 and UO test the areas first, count it as not seen, and add the fog.
 pub fn in_snapshot(
     vis: &mapworld::Visibility,
     eye: [f32; 3],
@@ -221,10 +203,9 @@ pub fn link_at(
     (vis.link_clusters(lo, hi), lo, hi)
 }
 
-/// Where an entity was last linked, origin and angles. A mover is relinked
-/// each frame it moves at its trajectories evaluated at the level time
-/// (`G_MoverTeam` and the push, docs/research/cod11-movers.md sections 11
-/// and 14); anything else at its `trBase`.
+/// Where an entity was last linked, origin and angles: a mover at its
+/// trajectories at the level time (cod11-movers.md 11, 14), anything else at
+/// its `trBase`.
 fn link_pose(e: &EntityState, time: i32, p: &Cod1Wire) -> ([f32; 3], [f32; 3]) {
     use vcod_common::net::flags::{ET_MOVER, ET_SCRIPTMOVER};
     if matches!(e.get(p, EsField::EType), ET_MOVER | ET_SCRIPTMOVER) {
@@ -235,10 +216,9 @@ fn link_pose(e: &EntityState, time: i32, p: &Cod1Wire) -> ([f32; 3], [f32; 3]) {
     (e.origin(p), e.angles(p))
 }
 
-/// The box about the origin an entity links with. A brush model's is its
-/// inline model's bounds, or with any angle set a cube of the radius of those
-/// bounds: VERIFIED, `SV_LinkEntity`'s `r.bmodel` arm (cod_lnxded 0x80908b0)
-/// takes `RadiusFromBounds` when `r.currentAngles` is not zero.
+/// The box about the origin an entity links with: a brush model's inline
+/// bounds, or with any angle set a cube of their radius (`SV_LinkEntity`
+/// 0x80908b0, `RadiusFromBounds`).
 fn link_bounds(
     vis: &mapworld::Visibility,
     bmodel: Option<usize>,
@@ -268,15 +248,9 @@ impl World {
         Self::try_from_bsp(b, fs).expect("a map within its collision budget")
     }
 
-    /// `b` as the level clips it, refused when its collision takes too much
-    /// work to build ([`CollisionWorld::try_with_statics`]).
-    ///
-    /// `fs` is the mounted paks, for the static props: a map's carts, crates
-    /// and hay bales are xmodels rather than brushes, and retail collides
-    /// against them. Without them a grenade rolls through a cart and a
-    /// bullet passes through a barrel (`crates/server/tests/missile_ab.rs`,
-    /// where the capture's own grenade comes to rest on one). `None` is the
-    /// bare world every test that mounts no paks builds.
+    /// `b` as the level clips it, refused when its collision takes too much work to build
+    /// ([`CollisionWorld::try_with_statics`]). `fs` is the mounted paks for the static
+    /// props, which retail collides against; `None` is the bare world.
     pub fn try_from_bsp(
         b: &mapworld::MapWorld,
         fs: Option<&dyn vcod_common::asset_source::AssetSource>,
@@ -319,9 +293,8 @@ impl World {
     }
 }
 
-/// The `hq` radios (`hqradio`) as [`World::nav_goals`]: the box in the
-/// cylinder `hq.gsc` counts a body's origin in (1886), 120 across
-/// (`level.radioradius`) and 50 up and down (`level.zradioradius`). A goal
+/// The `hq` radios (`hqradio`) as [`World::nav_goals`]: the box in the cylinder
+/// `hq.gsc` counts a body's origin in, 120 across and 50 up and down. A goal
 /// box is touched by the body's 70, so it starts that much higher.
 fn radio_zones(entities: &str) -> Vec<([f32; 3], [f32; 3])> {
     (bsp::entity_blocks(entities).iter())
@@ -391,9 +364,8 @@ impl TestEntities {
         // pos.trBase and pos.trDelta are `bits: 0` fields: the wire value is
         // an f32 bit pattern, not a raw integer (fields_v1.rs).
         let setf = |e: &mut EntityState, f: EsField, v: f32| e.set_f32(p, f, v);
-        // Entities sit 64 units apart along x and drift along y at 100
-        // units/s; the trajectory restarts every lap so pos.trTime changes
-        // on the wire without pos.trBase itself needing to move.
+        // 64 units apart along x, drifting along y at 100 units/s; the
+        // trajectory restarts every lap, so `pos.trTime` changes on the wire.
         let lap = 4000;
         let phase = server_time.rem_euclid(lap);
         seti(&mut e, EsField::PosTrType, TR_LINEAR);
@@ -452,9 +424,8 @@ mod tests {
         assert!(w.spawn.0[2] > -500.0, "spawn {:?}", w.spawn);
     }
 
-    /// A world off the paks keeps the props' area boxes its one model load
-    /// read, the ones a fresh `area_bounds` reads, and hands them only to
-    /// the entity string they came off. Needs `COD_DIR`.
+    /// The ones a fresh `area_bounds` reads, and only for the entity string
+    /// they came off.
     #[test]
     fn the_world_keeps_the_prop_area_boxes_of_its_map() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -470,9 +441,7 @@ mod tests {
         assert!(World::from_bsp(&bsp, None).prop_areas.is_none());
     }
 
-    /// A moving brush model is culled where its trajectory has it at the
-    /// frame's time, not at its `trBase`: one sliding from a spot the eye
-    /// cannot see to one it can is sent once it gets there.
+    /// At the frame's time, not at its `trBase`.
     #[test]
     fn a_moving_brush_model_is_culled_where_it_is_now() {
         let Some(data) = vcod_common::testing::real_bsp() else {
@@ -539,8 +508,8 @@ mod tests {
         assert!(entity_visible(&w.vis, from, &e, 2000, p), "at the end");
     }
 
-    /// `G_setfog`'s cull distance: linear fog's far distance squared,
-    /// nothing for exponential fog or a short string.
+    /// Linear fog's far distance squared; nothing for exponential fog or a
+    /// short string.
     #[test]
     fn the_fog_cull_is_the_linear_far_distance_squared() {
         assert_eq!(
@@ -552,8 +521,6 @@ mod tests {
         assert_eq!(fog_cull(""), None);
     }
 
-    /// The fog test's distance counts an axis only where the box lies wholly
-    /// to one side of the eye.
     #[test]
     fn the_fog_distance_skips_the_axes_the_box_straddles() {
         let (lo, hi) = ([10.0, -5.0, -5.0], [20.0, 5.0, 5.0]);

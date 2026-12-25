@@ -15,10 +15,9 @@ pub struct Candidate {
     pub yaw: f32,
 }
 
-/// The scan: from the slot after `last` (slot 0 after [`NO_FRIEND`]),
-/// wrapping, the first of 64 slots `friend` answers for, which is a live
-/// teammate the viewer's snapshot does not carry. Returns the packed field
-/// and the slot, or `None` for 0.
+/// The scan from the slot after `last`, wrapping over 64 slots: the first
+/// `friend` answers for, a live teammate the viewer's snapshot does not carry.
+/// Returns the packed field and the slot, `None` for 0.
 pub fn next_friend(
     last: u32,
     eye: [f32; 2],
@@ -30,11 +29,9 @@ pub fn next_friend(
         .find_map(|n| friend(n).map(|c| (pack(n as u32, eye, c), n as u32)))
 }
 
-/// The packing: client number in bits 0..5, the x and y offsets from the
-/// eye in 9 bits each at 6 and 15 (`offset / 4 + 255`), the yaw in the top
-/// byte at 256/360. An offset past 1024 or -1022 scales the other axis by
-/// the same factor and is clamped itself. Every conversion truncates, as
-/// the x87 code does with its rounding mode set to chop.
+/// The packing: client number in bits 0..5, the x and y offsets from the eye in 9 bits each at 6
+/// and 15 (`offset / 4 + 255`), the yaw in the top byte at 256/360. An offset past 1024 or -1022
+/// scales the other axis too. Every conversion truncates (x87 rounding set to chop).
 pub fn pack(client: u32, eye: [f32; 2], c: Candidate) -> i32 {
     let mut d = [0i32; 2];
     for i in 0..2 {
@@ -67,9 +64,8 @@ pub fn pack(client: u32, eye: [f32; 2], c: Candidate) -> i32 {
 mod tests {
     use super::*;
 
-    /// Slot 0 at (-7352, -7976) on mp_harbor and slot 1 set down at
-    /// spawns, from `client-probes/probe_compass` on retail, 2026-10-07:
-    /// what each viewer was sent.
+    /// `client-probes/probe_compass` on mp_harbor: slot 0 at (-7352, -7976),
+    /// slot 1 set down at spawns.
     #[test]
     fn packs_as_the_retail_probe_read() {
         let zero = [-7352.0, -7976.0];

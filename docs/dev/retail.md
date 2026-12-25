@@ -177,6 +177,23 @@ verdict and exits 1 when the capture cannot answer. `hint` runs on 1.1 and UO,
 | `hint`, `probe_rc_hint` | how wide the cursor hint's icon is for an owned and an unowned weapon (`cod11-hud-protocol.md` 9.12) | `retail-client-hint.txt`, by hand off `analyze.py hint` |
 | `fdc`, `probe_rc_flame`: 50 s, a vcod client as the flamethrower | the flame report's cadence (`coduo-diff.md` 19.3) | `uo_fdc_retail.txt`, `analyze.py fdc-fixture client.log` |
 
+`client.log` has one line an event: a kind, then `key=value` fields.
+`text=` (a client command) and `name=` come last and run to the end of the
+line, escaped. `w` is wall milliseconds since the log opened, `svs` the
+server's `svs.time`, `st` a usercmd's `serverTime`.
+
+- `enter w svs slot proto addr name`: a client entered the world.
+- `move w svs slot seq ack delta n`: a move op, its `n` cmds next.
+- `cmd slot st b wb w fl a mv`: one usercmd as decoded (`a` the three
+  angle shorts, `mv` forward, right, up).
+- `ccmd w svs slot seq ok text`: a new client command; `ok=0` when the
+  flood window kept it from the game.
+- `ran slot st ev`: the events a cmd's pmove raised, `event:parm`.
+- `snap svs slot msg time ct pm_type health weapon hint hud es ev`: a
+  snapshot sent; `hint` is `serverCursorHint,Val,String`, `hud` the
+  archived and current hudelem counts, `es` the eventSequence, `ev` the
+  four event slots as `event:parm`.
+
 ## The CoD4 Windows client
 
 The ragdoll and the rest of the cgame run only in the client, so they are

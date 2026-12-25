@@ -1,10 +1,8 @@
-//! The in-process CoD4 test harness the A/B gates and the CoD4 server
-//! tests share: [`Probe`], the 1.7 client a test joins to
-//! [`Cod4Server`] over the server's own calls, the captures under
-//! `crates/cod4/tests/fixtures/net` ([`retail`], [`side`]), the replay
-//! schedules of a capture's cmds, and the kill capture's two-client set-up
-//! ([`ours_set_up`]). The frame contract it drives is
-//! docs/research/cod4-server-frame.md 2.
+//! The in-process CoD4 harness of the A/B gates and the server tests:
+//! [`Probe`], the 1.7 client a test joins to [`Cod4Server`], the captures
+//! ([`retail`], [`side`]), the replay schedules of a capture's cmds, and the
+//! kill capture's set-up ([`ours_set_up`]). Its frame contract is
+//! cod4-server-frame.md 2.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;
@@ -98,9 +96,8 @@ pub(crate) struct Probe {
     /// The `pm_type` of its own snapshot that starts the replay: 0, or a
     /// spectator's 4.
     pub(super) replay_pm_type: u32,
-    /// Its retail twin's cmd angles by cmd time ([`cmd_angles`]): before
-    /// the replay each cmd takes the newest at or before its own time, so
-    /// the spawn's `delta_angles` (the spawn's view less the last cmd's)
+    /// Its retail twin's cmd angles by cmd time ([`cmd_angles`]): each cmd before the
+    /// replay takes the newest at or before its own time, so the spawn's `delta_angles`
     /// come out as retail's. Empty: `cod4_probe`'s idle view.
     pub(super) pre_angles: Vec<(i32, [u16; 3])>,
     /// A `requeststats` came: the seven stats packets go again
@@ -108,16 +105,13 @@ pub(crate) struct Probe {
     stats_due: bool,
     /// The checksum feed of the gamestate a `cp` answered.
     cp_feed: Option<i32>,
-    /// Its moves carry the newest snapshot's origin at the newest cmd's
-    /// time, as a 1.7 client predicting nothing sends them, and file the
-    /// row (`Archive::unpredicted`). Off, they carry what `cod4_probe`
-    /// and so every capture sent: an origin far off at time 0, which keeps
-    /// origin and velocity on the wire (cod4-netfields.md 13).
+    /// Its moves carry the newest snapshot's origin at the newest cmd's time, as a 1.7
+    /// client predicting nothing sends them. Off, as in every capture, they carry one far
+    /// off at time 0, which keeps origin and velocity on the wire (cod4-netfields.md 13).
     pub(super) echo_origin: bool,
-    /// Its replayed moves go as 1.7's writer sends them: each the fewest
-    /// bits off the one before, the first off `MSG_SetDefaultUserCmd` of
-    /// its newest snapshot (cod4-netfields.md 14.5). Off, every cmd carries
-    /// every field, as `cod4_probe` and so every capture sent.
+    /// Its replayed moves go as 1.7's writer sends them, the fewest bits off
+    /// the one before (cod4-netfields.md 14.5). Off, as in every capture, every
+    /// cmd carries every field.
     pub(super) natural_moves: bool,
 }
 
@@ -478,14 +472,9 @@ impl Probe {
     }
 }
 
-/// The walker's `clc_move` cmds after its spawn, each packet's under the
-/// server time ours sends it at: the tick before the frame of the first
-/// retail snapshot whose `commandTime` reaches the packet's last cmd, so
-/// each lands in the snapshot it landed in on retail (the capture logs a
-/// packet in the order its client sent it, which is not always before the
-/// next frame). A packet sent after its client read snapshot N reached the
-/// server after frame N: a spawn's own think sets N's `commandTime` past a
-/// cmd the server never ran before it.
+/// The walker's `clc_move` cmds after its spawn, each packet's under the time ours sends it at:
+/// the tick before the frame of the first retail snapshot whose `commandTime` reaches its last
+/// cmd. A packet sent after its client read snapshot N reached the server after frame N.
 pub(super) fn replay_schedule(lines: &[Line], from: i32) -> VecDeque<(i32, Vec<UserCmd>)> {
     replay_schedule_timed(lines, from)
         .into_iter()
@@ -727,10 +716,9 @@ pub(super) fn bare_joined(n: usize) -> (Cod4Server, Vec<Probe>, Instant) {
     (sv, probes, now)
 }
 
-/// The frame loop to server time `until` (cod4-server-frame.md 2): each
-/// probe whose time has come joins, `hook` runs, each joined probe's
-/// packet goes in and is logged, the server runs a frame, and what it sent
-/// goes to the probe it was for.
+/// The frame loop to server time `until` (cod4-server-frame.md 2): due probes
+/// join, `hook` runs, each probe's packet goes in, the server runs a frame, and
+/// what it sent goes to the probe it was for.
 pub(super) fn run_frames(
     sv: &mut Cod4Server,
     probes: &mut [Probe],

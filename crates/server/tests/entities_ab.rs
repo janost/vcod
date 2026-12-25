@@ -1,21 +1,9 @@
-//! The entity list, diffed against a retail trace. The content gate:
-//! every entity the trace shows retail sending has to exist in ours with the
-//! same fields.
-//!
-//! The fixtures are traces, not settled captures: `--net-probe
-//! --save-entities` walks a route and records `(origin, entity set)` per
-//! station, because a capture cannot be told where to stand (`setviewpos` is
-//! refused on a dedicated server) and the entity list depends on position
-//! (`docs/protocol-1.1.md`, "Which entities a client is sent"). This gate uses
-//! the union of the samples; the per-sample sets are the visibility gate's
-//! subject, and that one needs our cull to exist first.
-//!
-//! Directional on purpose: a trace cannot prove its union is the whole map, so
-//! an entity of ours the trace never saw reads as an extra rather than as a
-//! gap in the capture. Extras are still asserted against an empty allowance,
-//! so a failure forces the question to be answered rather than assumed.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! Every entity a retail trace saw exists in ours with the same fields. The
+//! fixtures are walks (`--net-probe --save-entities`), since the entity list
+//! depends on where the client stands (protocol-1.1.md, "Which entities a
+//! client is sent"); this gate takes the union of a walk's samples,
+//! `entity_vis_ab.rs` each sample. An entity of ours the trace never saw is an
+//! extra, which must be explained.
 
 use crate::common;
 
@@ -32,30 +20,17 @@ use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1};
 /// so the list cannot rot into a lie.
 const GAPS: &[(&str, &str)] = &[];
 
-/// Fields vcod knowingly does not reproduce, as `(map, field, reason)`.
-/// Same rule as `GAPS`: a listed field that stops differing on its own map
-/// fails the guard, so this cannot rot either. Scoped to a map because a gap
-/// only exists where the entity that carries it does: pavlov places no
-/// turret, so a turret's field matches there by having nothing to differ on.
+/// Fields vcod does not reproduce, as `(map, field, reason)`. One that stops
+/// differing on its map fails.
 const FIELD_GAPS: &[(&str, &str, &str)] = &[];
 
-/// How far a float field may sit from the capture's. Every entity field with
-/// `bits == 0` is a float, and two of ours differ from retail's by a bounded
-/// amount with one cause: retail drops an item with `trap_TraceCapsule` where
-/// we box-trace, so its resting z and the surface normal it aligns to are a
-/// little different. Measured maxima across both maps are 0.024 units of z and
-/// 0.035 degrees of angle; this bound is twice that, and it is far under the
-/// errors the gate exists to catch: an item floating at the mapper's z is
-/// five units out and an unwrapped roll is 360 degrees out.
-///
-/// It also covers `+0.0` against `-0.0`, which is what a flat floor's pitch
-/// comes to on either side.
+/// Retail drops an item with `trap_TraceCapsule` where we trace a box, so its resting z and
+/// the normal it aligns to differ, at most 0.024 units and 0.035 degrees measured. Twice
+/// that; it also takes `+0.0` for `-0.0`, a flat floor's pitch.
 const FLOAT_EPS: f32 = 0.05;
 
-/// Entities we send that no sample in the trace shows retail sending. Empty,
-/// and a new one is a question to answer, not a line to add: either our server
-/// is sending something retail does not, or the trace never walked the corner
-/// that entity stands in, and only one of those is fine.
+/// Entities we send that no sample shows. A new one is a question: either we
+/// send what retail does not, or the trace never walked that corner.
 const EXTRAS_ALLOWED: &[(&str, &str)] = &[];
 
 fn cfg(map: &str) -> vcod_server::ServerConfig {
@@ -66,8 +41,6 @@ fn cfg(map: &str) -> vcod_server::ServerConfig {
         ..common::cfg(map, "dm")
     }
 }
-
-// ---------------------------------------------------------------- the fixture
 
 /// One station: where the probe stood, and every entity the server had sent
 /// it as of that frame.
@@ -119,9 +92,7 @@ impl Trace {
     }
 }
 
-/// The committed retail trace. The fixture name carries the gametype, so it
-/// comes from `cfg` rather than a literal: a changed `cfg().gametype` has to
-/// move the fixture too, not silently keep reading the `dm` capture.
+/// The retail trace. The file's name carries the gametype, so it comes from `cfg`.
 fn retail(map: &str) -> (Trace, String) {
     let path = format!("tests/fixtures/entities/{map}-{}.txt", cfg(map).gametype);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
@@ -204,9 +175,8 @@ fn retail(map: &str) -> (Trace, String) {
         "{path}: {} samples; a trace needs several positions to say anything",
         trace.samples.len()
     );
-    // The property the capture exists for. A fixture whose samples all carry
-    // one set is passed by a server that sends every entity to everyone, which
-    // is the bug the visibility gate is here to catch.
+    // Samples that all carry one set would pass a server that sends everyone
+    // everything.
     assert!(
         trace.distinct_sets() >= 2,
         "{path}: every sample carries the same entity set, so this trace cannot \
@@ -231,9 +201,8 @@ fn ours(
     sv.load_scripts(fs).expect("load the scripts");
 
     let q = Rc::new(RefCell::new(Queues::default()));
-    // The capture's server had seen a client leave before the walk (the
-    // fixture header says so), which is what its script models and turrets
-    // read 1023 off.
+    // The capture's server had seen a client leave before the walk: its script
+    // models and turrets read 1023 off that.
     common::connect_and_leave(&mut sv, &q, &mut now);
     let (cl, _join) = common::join(&mut sv, &q, &mut now, &trace.team, &trace.weapon);
     assert!(
@@ -245,12 +214,8 @@ fn ours(
     sv.all_entities()
 }
 
-// ------------------------------------------------------------------- the diff
-
-/// What matches an entity across two servers. Never the slot: the number comes
-/// out of each server's own spawn order. Ours agrees with a retail capture,
-/// and the numbers are checked separately, as a
-/// finding rather than as the key.
+/// What matches an entity across two servers: not its number, which each
+/// server's spawn order gives and which is checked separately.
 #[derive(PartialEq, Eq, PartialOrd, Ord, Debug)]
 struct Key {
     etype: i32,

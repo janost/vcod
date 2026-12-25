@@ -1,7 +1,6 @@
-//! A bare level on a loopback socket, joined by `vcod_cod4::net::conn` (the
-//! client the probe and `vcod --game cod4` use): every datagram both ways
-//! must decode and re-encode byte for byte through `vcod_cod4::net`, and a
-//! pure server drops a client that sends no `cp` with retail's text
+//! A bare level on a loopback socket, joined by `vcod_cod4::net::conn`: every
+//! datagram both ways must decode and encode again byte for byte, and a pure
+//! server drops a client that sends no `cp` with retail's text
 //! (cod4-handshake.md 8).
 
 use super::*;

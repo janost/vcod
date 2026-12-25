@@ -1,17 +1,8 @@
-//! The entity list a client is sent from one spot, diffed against the retail
-//! trace sample taken at that spot. The visibility gate.
-//!
-//! `entities_ab.rs` pins what the map puts on the wire; this one pins who is
-//! shown it. Retail culls by the client's PVS cluster
-//! (`docs/protocol-1.1.md`, "Which entities a client is sent"), so a sample is
-//! a position and the set that position was sent, and the replay runs the
-//! server's own cull (`WorldFrame::entities_for`) at the same position.
-//!
-//! Exact set match, not a subset: a gate that only asked "do we send at least
-//! what retail sends" would pass a server that sends everything to everybody,
-//! which is the bug it exists to catch.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The entity list a client is sent from one spot, against the retail trace
+//! sample taken there: the server's own cull (`WorldFrame::entities_for`) at
+//! the sample's position. The sets must be equal, since a server that sends
+//! everything to everybody passes a subset test (protocol-1.1.md, "Which
+//! entities a client is sent").
 
 use crate::common;
 
@@ -95,10 +86,8 @@ fn retail(map: &str) -> (Vec<Sample>, String, String, String) {
     (out, head("joined"), head("weapon"), path)
 }
 
-/// Our full entity list, before any culling, and the frame the server's
-/// snapshots cull it from, with the joined client's number: what the
-/// samples are filtered out of. Built the way `entities_ab.rs` builds it,
-/// through a real join.
+/// Our entity list before any culling, the frame it is culled from and the
+/// joined client's number.
 fn ours(
     map: &str,
     team: &str,

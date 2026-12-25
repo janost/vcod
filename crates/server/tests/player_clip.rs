@@ -1,8 +1,5 @@
-//! Two clients on one server, one walking into the other: live players block
-//! each other, dead and spectating ones do not, and the entity `solid` each
-//! is sent follows its stance (docs/research/cod11-player-clip.md).
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! Live players block each other, dead and spectating ones do not, and the
+//! entity `solid` each is sent follows its stance (cod11-player-clip.md).
 
 use crate::common;
 
@@ -297,11 +294,8 @@ fn stuck_player_solid_reads_zero_after_its_next_cmd() {
     let spot = Rig::origin(&r.ca);
     r.sv.place_client(Rig::num(&r.ca), spot, 0.0);
     r.sv.place_client(Rig::num(&r.cb), spot, 180.0);
-    // Tick 1's end frame marks both corpses (they start fully overlapped),
-    // but nothing relinks until each plays its next cmd, so tick 1's
-    // snapshot still carries the standing box (6684943, the same pack as
-    // line 283's `settle`) and tick 2's, relinked from the corpse mark,
-    // reads 0.
+    // Tick 1's end frame marks both corpses, but each relinks on its next cmd:
+    // tick 1's snapshot still has the standing box and tick 2's reads 0.
     let mut seen = Vec::new();
     for _ in 0..2 {
         let (a, b) = (common::holding(&r.ca), common::holding(&r.cb));

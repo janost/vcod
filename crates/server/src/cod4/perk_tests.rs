@@ -61,10 +61,9 @@ fn bit(name: &str) -> u32 {
     1 << i
 }
 
-/// The kill pair under `cvars`, both on the assault class, each side's
-/// perks replaced by `perks` (target, shooter) from 47000 on; the shooter
-/// holds still, `act` runs each tick from then on with the level, the
-/// probes and the time. The server comes back.
+/// The kill pair under `cvars`, both on the assault class, their perks replaced
+/// by `perks` (target, shooter) from 47000 on, `act` run each tick from then
+/// on. The server comes back.
 fn with_perks(
     cvars: &[(&str, &str)],
     perks: [u32; 2],
@@ -129,10 +128,8 @@ fn one_round(perks: [u32; 2]) -> Option<i32> {
     Some(first_drop(&trace))
 }
 
-/// Stopping Power (`specialty_bulletdamage`) adds `perk_bulletDamage`'s 40
-/// per cent to a bullet, Juggernaut (`specialty_armorvest`) takes
-/// `perk_armorVest`'s 75 per cent of it, and the two together leave it as
-/// it was (`_class.gsc`'s `cac_modified_damage`).
+/// `perk_bulletDamage` adds 40 per cent, `perk_armorVest` takes 75 per cent of
+/// it, and both together leave it (`_class.gsc`'s `cac_modified_damage`).
 #[test]
 fn stopping_power_and_juggernaut_scale_a_round() {
     let sp = bit("specialty_bulletdamage");
@@ -175,8 +172,7 @@ fn one_frag(perks: [u32; 2]) -> Option<i32> {
     Some(before.unwrap() - after.unwrap())
 }
 
-/// Sonic Boom (`specialty_explosivedamage`) adds `perk_explosiveDamage`'s
-/// 25 per cent to a blast; Juggernaut cancels it.
+/// `perk_explosiveDamage`'s 25 per cent; Juggernaut cancels it.
 #[test]
 fn sonic_boom_scales_a_blast() {
     let boom = bit("specialty_explosivedamage");
@@ -212,9 +208,8 @@ fn shot_dead(
     Some((probes, aborts))
 }
 
-/// Martyrdom (`specialty_grenadepulldeath`): `player_die` drops a live
-/// `perk_grenadeDeath` (`frag_grenade_short_mp`) at the body; without it
-/// no grenade comes.
+/// `player_die` drops a `perk_grenadeDeath` (`frag_grenade_short_mp`) at the
+/// body.
 #[test]
 fn martyrdom_drops_a_live_grenade() {
     let martyr = bit("specialty_grenadepulldeath");
@@ -241,9 +236,8 @@ fn martyrdom_drops_a_live_grenade() {
     assert_eq!(seen(0), Some(vec![]));
 }
 
-/// Last Stand (`specialty_pistoldeath`): the killing round puts the target
-/// down (`PM_LASTSTAND`, 6) with a pistol instead of killing it, and
-/// `lastStandTimer`'s 10 s later it bleeds out (`PM_DEAD`, 7).
+/// `PM_LASTSTAND` (6) with a pistol, and `PM_DEAD` (7) after `lastStandTimer`'s
+/// 10 s.
 #[test]
 fn last_stand_goes_down_then_bleeds_out() {
     let mut rows = Vec::new();
@@ -322,9 +316,7 @@ fn reload_frames(perks: u32) -> Option<usize> {
     Some(states.iter().filter(|&&s| s == reloading).count())
 }
 
-/// Sleight of Hand (`specialty_fastreload`) runs the reload's clock at
-/// twice the rate (`perk_weapReloadMultiplier` 0.5, `PM_Weapon`'s
-/// timers).
+/// `perk_weapReloadMultiplier` 0.5 on `PM_Weapon`'s timers.
 #[test]
 fn sleight_of_hand_halves_the_reload() {
     let Some(plain) = reload_frames(0) else {
@@ -350,9 +342,8 @@ pub(super) fn stat_row(
 }
 
 /// What a custom class (`custom1`, stats 201..209, `_class.gsc`'s
-/// `cac_getdata`) gave the target once spawned: its playerstate and the
-/// level's weapon names by number. `secondary` names the second weapon,
-/// `perks` the three specialties, `special` the special grenade.
+/// `cac_getdata`) gave the target once spawned: its playerstate and the level's
+/// weapon names by number.
 fn custom_class(
     secondary: &str,
     perks: [&str; 3],
@@ -411,8 +402,7 @@ fn holds(
         .then(|| (ps.ammoclip[defs[w].2], ps.ammo[defs[w].1]))
 }
 
-/// Bandolier (`specialty_extraammo`) fills the primary's and the
-/// pistol's reserves (`giveMaxAmmo`); without it the M16 starts on its
+/// The primary's and the pistol's (`giveMaxAmmo`); without it the M16 has its
 /// start ammo.
 #[test]
 fn bandolier_fills_the_reserves() {
@@ -452,8 +442,6 @@ fn bandolier_fills_the_reserves() {
     assert_eq!(holds(&ps, &defs, "frag_grenade_mp").map(|h| h.0), Some(1));
 }
 
-/// Special Grenades x3 (`specialty_specialgrenade`) give three of the
-/// class's special grenade.
 #[test]
 fn special_grenades_come_three() {
     let Some((ps, defs)) = custom_class(
@@ -473,8 +461,7 @@ fn special_grenades_come_three() {
     );
 }
 
-/// Overkill (`specialty_twoprimaries`) keeps a primary as the second
-/// weapon; without it that slot falls back to the pistol.
+/// Without it that slot falls back to the pistol.
 #[test]
 fn overkill_carries_two_primaries() {
     let Some((ps, defs)) = custom_class(
@@ -503,9 +490,8 @@ fn overkill_carries_two_primaries() {
     assert!(holds(&ps, &defs, "ak47_mp").is_none());
 }
 
-/// C4, Claymore and RPG x2 (`specialty_weapon_*`) each put their weapon
-/// in the inventory slot with two rounds, and the class's perks reach
-/// the playerstate's bits (`setPerk`).
+/// In the inventory slot, and the class's perks reach the playerstate's bits
+/// (`setPerk`).
 #[test]
 fn the_inventory_perks_give_two_of_their_weapon() {
     for (perk, weapon) in [
@@ -526,11 +512,9 @@ fn the_inventory_perks_give_two_of_their_weapon() {
         assert_eq!(ps.perks & want, want, "{:#x}", ps.perks);
     }
 }
-/// The target's health lost to the first M16 round fired through the
-/// room's north wall on mp_crash (there a metal plate, surface 13, 4.25
-/// thick at y 2331.875 to 2336.125): the shooter inside at (207, 2250),
-/// the target outside at (207, 2380), both on the floor at 236 (a
-/// `setviewpos` names the eye); full health 100.
+/// What the first M16 round through the room's north wall (a metal plate 4.25
+/// thick) takes of the target's 100 health: the shooter inside at (207, 2250),
+/// the target outside at (207, 2380).
 fn through_the_wall(cvars: &[(&str, &str)], shooter_perks: u32) -> Option<i32> {
     let mut trace = Vec::new();
     let mut act =
@@ -557,11 +541,8 @@ fn through_the_wall(cvars: &[(&str, &str)], shooter_perks: u32) -> Option<i32> {
     Some(first_drop(&trace))
 }
 
-/// An M16 round (`penetrateType` medium, 20 into metal) through the plate
-/// (4.27 along the round) keeps `1 - 4.27 / 20` of its 40, 31; Deep
-/// Impact (`specialty_bulletpenetration`) doubles the depth
-/// (`perk_bulletPenetrationMultiplier` 2), `1 - 4.27 / 40`, 35; with
-/// `bullet_penetrationEnabled` 0 the wall stops it.
+/// `penetrateType` medium, 20 into metal, 4.27 along the round: `1 - 4.27 / 20` of 40 is
+/// 31; Deep Impact doubles the depth: 35. `bullet_penetrationEnabled` 0 stops it.
 #[test]
 fn a_round_goes_through_a_wall_and_deep_impact_goes_further() {
     let Some(plain) = through_the_wall(&[], 0) else {
@@ -572,9 +553,8 @@ fn a_round_goes_through_a_wall_and_deep_impact_goes_further() {
     assert_eq!(deep, 35);
     let off = through_the_wall(&[("bullet_penetrationEnabled", "0")], 0).unwrap();
     assert_eq!(off, 0);
-    // The assault class's Stopping Power on top, `int(31 * 140 / 100)`:
-    // what each of retail's first two rounds took through the same plate
-    // (`play-1.7-csb0corpse-target.txt`, cod4-combat.md 3.1).
+    // Stopping Power on top, `int(31 * 140 / 100)`: what retail's first two
+    // rounds took through the same plate (cod4-combat.md 3.1).
     let assault = bit("specialty_bulletdamage") | bit("specialty_longersprint");
     assert_eq!(through_the_wall(&[], assault), Some(43));
 }
@@ -604,9 +584,8 @@ fn hip_stray(perks: u32) -> Option<f32> {
     Some(aimed.distance(end))
 }
 
-/// Steady Aim (`specialty_bulletaccuracy`) narrows the hip spread to
-/// `perk_weapSpreadMultiplier`'s 0.65 (`BG_GetSpreadForWeapon`): the same
-/// round, drawn off the same disc point, strays 0.65 as far.
+/// `perk_weapSpreadMultiplier` 0.65 (`BG_GetSpreadForWeapon`), off the same
+/// disc point.
 #[test]
 fn steady_aim_narrows_the_hip_spread() {
     let Some(plain) = hip_stray(0) else {
@@ -670,9 +649,8 @@ fn ak_rounds(perk: &str) -> Option<usize> {
             };
             let fire = u32::from((47_500..49_000).contains(&svs));
             hold(probes, 0, &ps, None, fire, svs);
-            // Three cmds a tick, as a client at 60 frames a second sends:
-            // one a tick steps the fire clock 50 ms at a time and fires on
-            // every other cmd either way.
+            // Three cmds a tick, as a client at 60 frames a second: one a tick
+            // steps the fire clock 50 ms at a time.
             if let Some((_, cmds)) = probes[0].replay.back_mut() {
                 let c = cmds[0];
                 *cmds = [-34, -17, 0]
@@ -697,12 +675,8 @@ fn ak_rounds(perk: &str) -> Option<usize> {
     Some((clips[0] - clips.iter().min().unwrap()) as usize)
 }
 
-/// Double Tap (`specialty_rof`) runs the fire clock at `1 / 0.75`
-/// (`perk_weapRateMultiplier`, `PM_Weapon`'s timers). The clock drops what
-/// a cmd overshoots, so the AK-47's 85 ms round takes six of these 16 and
-/// 17 ms cmds plain (100 ms) and four under the perk (each step scaled to
-/// 21 or 23): over the 1.5 s on the trigger, 15 rounds against 23, the
-/// rate retail's `cod4_fire_rate_ab` captures fire at (cod4-combat.md 2.1).
+/// `perk_weapRateMultiplier` 0.75. The clock drops what a cmd overshoots: an 85 ms round
+/// takes six of these cmds plain, four under the perk (cod4-combat.md 2.1).
 #[test]
 fn double_tap_fires_faster() {
     let Some(plain) = ak_rounds("specialty_armorvest") else {
@@ -741,7 +715,6 @@ fn breath_ticks(perk: &str) -> Option<usize> {
     Some(held)
 }
 
-/// Iron Lungs (`specialty_holdbreath`) holds the breath
 /// `perk_extraBreath`'s 5 s past `player_breath_hold_time`'s 4.5
 /// (`PM_UpdateHoldBreath`).
 #[test]
@@ -779,9 +752,8 @@ fn sprint_ticks(perks: u32) -> Option<usize> {
     Some(ticks)
 }
 
-/// Extreme Conditioning (`specialty_longersprint`) doubles the sprint
-/// (`perk_sprintMultiplier` 2 over `player_sprintTime`'s 4 s, times the
-/// M16's `sprintDurationScale`, `BG_GetMaxSprintTime`).
+/// `perk_sprintMultiplier` 2 over `player_sprintTime`'s 4 s and the M16's
+/// `sprintDurationScale` (`BG_GetMaxSprintTime`).
 #[test]
 fn extreme_conditioning_doubles_the_sprint() {
     let Some(plain) = sprint_ticks(0) else {

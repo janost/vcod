@@ -1,25 +1,10 @@
-//! The client's predictor against retail's mover under each patch's rules.
-//!
-//! A third half replays United Offensive's sprint and bipod capture
-//! (`the_predictor_replays_uo_sprint_and_bipod`, below) under UO's rules.
-//!
-//! The fixtures are `--save-slope --probe-moves` runs of one movement script
-//! (`moves_script` in `crates/client/src/probe/scripts.rs`: jumps inside and past
-//! 1.5's jump penalty, crouch, prone, the prone press while running,
-//! strafes, hip and sighted shots) against the retail 1.1d server and the
-//! retail 1.5b server, tagged `moves-1.1` and `moves-1.5`, and two
-//! `--probe-turns` runs (prone turns where the legs meet the
-//! kerb, a turn past the yaw cap, lean, sighted and crouched gaits), tagged
-//! `turns-1.1` and `turns-1.5`. Every snapshot
-//! carries its whole decoded playerstate, so each one is rebuilt through
-//! `predict::from_wire` under the capture's protocol, the cmds up to the
-//! next snapshot's `commandTime` are run through `predict::run_cmd`, and the
-//! prediction is compared field by field with the next snapshot rebuilt the
-//! same way. The 1.5 capture is also replayed under 1.1's rules, which it
-//! must fail: that is what shows the gate can tell the two apart.
-//!
-//! Needs `COD_DIR`; without the paks it returns early, save the taped
-//! replays at the end (docs/dev/testing.md, "Trace tapes").
+//! The client's predictor against retail's mover under each patch's rules. The
+//! fixtures are `--save-slope` runs of the scripts in
+//! `crates/client/src/probe/scripts.rs`, with the whole decoded playerstate a
+//! snapshot: each is rebuilt through `predict::from_wire`, the cmds up to the
+//! next one run through `predict::run_cmd`, and the result compared field by
+//! field. A capture under another patch's rules must fail. Some replay without
+//! an install off trace tapes (docs/dev/testing.md, "Trace tapes").
 
 use std::collections::{BTreeMap, HashMap};
 use vcod_common::collision::CollisionWorld;
@@ -256,10 +241,8 @@ impl Report {
     }
 }
 
-/// The cmd that ran to a snapshot the capture holds none for (the first, sent
-/// before the probe logged): its angles are the view less `delta_angles`,
-/// which `PM_UpdateViewAngles` composed them from, and its sight bit is
-/// `fWeaponPosFrac != 0`, as `SV_UserMove`'s base cmd (docs/protocol-1.1.md,
+/// The cmd of a snapshot the capture holds none for: its angles are the view
+/// less `delta_angles`, its sight bit `fWeaponPosFrac != 0` (protocol-1.1.md,
 /// "The base cmd is built from the playerstate").
 fn base_cmd(p: &Cod1Wire, w: &msg::PlayerState) -> UserCmd {
     let view = w.viewangles(p);
@@ -305,9 +288,8 @@ fn replay_taped(
             _ => None,
         })
         .collect();
-    // A capture can hold two cmds stamped alike; the server runs the first
-    // and drops the second (`SV_UserMove`'s `lastUsercmd` test), so the
-    // first is the one a snapshot's `commandTime` names.
+    // Of two cmds stamped alike the server runs the first (`SV_UserMove`'s
+    // `lastUsercmd` test).
     let mut by_time: HashMap<i32, UserCmd> = HashMap::new();
     for c in &cmds {
         by_time.entry(c.server_time).or_insert(*c);
@@ -386,16 +368,9 @@ fn replay_taped(
     report
 }
 
-/// What the server writes between two snapshots past the cmds, which no
-/// predictor runs (retail's cgame mispredicts both), applied to `pred` from
-/// what the later snapshot `to` shows of its inputs. `vehicle_ab` compares
-/// the server's own writes (coduo-vehicles.md 7, 11.3).
-/// - A seat change (`nextvehslot`): `SetClientViewAngle` (game 0x44301)
-///   writes the new seat's view and `delta_angles` as it less the last
-///   cmd's angles; the seat's view is the hull's tag, so `to`'s stand in.
-/// - A new `damageEvent`: `P_DamageFeedback` (game 0x3f65a) adds its
-///   `damageCount` to `aimSpreadScale` and raises `EV_PAIN`, whose parm
-///   (the health left) is `to`'s.
+/// What the server writes between two snapshots past the cmds, which no predictor runs,
+/// applied to `pred` off `to`: a seat change's view (`SetClientViewAngle`, UO 0x44301) and
+/// a new `damageEvent` (`P_DamageFeedback`, 0x3f65a; coduo-vehicles.md 7, 11.3).
 fn server_writes(
     p: &Cod1Wire,
     pred: &mut Predicted,
@@ -530,15 +505,12 @@ const TURNS_1_5: &str = "mp_carentan-dm-slope-8ms-turns-1.5.txt";
 /// each shot's rechamber opens one cmd after its `fireTime` runs out
 /// (cod11-combat.md 1.4).
 const SPRINGFIELD_1_1: &str = "mp_carentan-dm-slope-8ms-springfield-1.1.txt";
-/// The autofire script with the same bolt-action (`--probe-autofire
-/// --probe-weapon springfield_mp`): the trigger held through each shot's
-/// `fireTime` and its rechamber, so the latch meets states 3 and 4
-/// (cod11-combat.md 1.4).
+/// `--probe-autofire` with a bolt-action: held through the `fireTime` and the
+/// rechamber, so the latch meets states 3 and 4 (cod11-combat.md 1.4).
 const SPRINGFIELD_HELD_1_1: &str = "mp_carentan-dm-slope-8ms-springfield-held-1.1.txt";
 /// The moves script at `ps.speed` 250 and `ps.gravity` 400
-/// (`client-probes/probe_speedgrav`: `g_speed 250` on 1.1d, a script
-/// `maxspeed` on 1.5b and UO, `g_gravity` set after the load;
-/// cod15-movement.md, "ps.speed" and "ps.gravity").
+/// (`client-probes/probe_speedgrav`; cod15-movement.md, "ps.speed" and
+/// "ps.gravity").
 const SPEEDGRAV_1_1: &str = "mp_carentan-dm-slope-8ms-speedgrav-1.1.txt";
 const SPEEDGRAV_1_5: &str = "mp_carentan-dm-slope-8ms-speedgrav-1.5.txt";
 const SPEEDGRAV_UO: &str = "mp_carentan-dm-slope-8ms-speedgrav-uo.txt";
@@ -548,21 +520,18 @@ const SPEEDGRAV_UO: &str = "mp_carentan-dm-slope-8ms-speedgrav-uo.txt";
 const TALK_1_1: &str = "mp_carentan-dm-slope-8ms-talk-1.1.txt";
 const TALK_1_5: &str = "mp_carentan-dm-slope-8ms-talk-1.5.txt";
 const TALK_UO: &str = "mp_carentan-dm-slope-8ms-talk-uo.txt";
-/// The prone move key (`--probe-pronemove rifle`, springfield_mp): pressed prone under the
-/// sight, in a rechamber and in a swing's windup, which
-/// `PM_InteruptWeaponWithProneMove` answers per patch (cod11-combat.md
-/// 1.13), then a prone press from a crouched walk back.
+/// `--probe-pronemove rifle`: pressed under the sight, in a rechamber and in a
+/// swing's windup, which `PM_InteruptWeaponWithProneMove` answers per patch
+/// (cod11-combat.md 1.13), then from a crouched walk back.
 const PRONEMOVE_1_1: &str = "mp_carentan-dm-slope-8ms-pronemove-rifle-1.1.txt";
 const PRONEMOVE_1_5: &str = "mp_carentan-dm-slope-8ms-pronemove-rifle-1.5.txt";
 const PRONEMOVE_UO: &str = "mp_carentan-dm-slope-8ms-pronemove-rifle-uo.txt";
 /// The same on UO's bipod and binoculars (`--probe-pronemove lmg`,
 /// mg30cal_mp).
 const PRONEMOVE_LMG_UO: &str = "mp_carentan-dm-slope-8ms-pronemove-lmg-uo.txt";
-/// The bipod deployed standing on a script mount after a prone up the
-/// mound and one down it (`--probe-pronemove deploy`, mg30cal_mp,
-/// `client-probes/probe_uofoot` at `probe_spot mound`), pitched past the
-/// clamp: centred on the stale `proneTorsoPitch` each prone left
-/// (coduo-movement.md 7).
+/// The bipod deployed standing on a script mount after a prone up the mound and
+/// one down it, pitched past the clamp: centred on the stale `proneTorsoPitch`
+/// each prone left (coduo-movement.md 7).
 const PRONEMOVE_DEPLOY_UO: &str = "mp_carentan-dm-slope-8ms-pronemove-deploy-uo.txt";
 /// The same crouched on a crouched script mount (`--probe-pronemove
 /// deploy-crouch`, `probe_spot moundcrouch`).
@@ -591,9 +560,7 @@ fn the_predictor_replays_each_patch_under_its_own_rules() {
         return;
     };
     let mut failures = Vec::new();
-    // A 1.1 capture replays on 1.1's paks only: the springfield's file
-    // differs on 1.5's (its sight's lerp), and a UO install's `main/` is
-    // 1.5's.
+    // On 1.1's paks only: the springfield's sight lerp differs on 1.5's.
     let install_11 = vcod_common::testing::game_fs_11().is_some();
     for c in CAPTURES {
         if c.rules == MoveRules::V1_1 && !install_11 {
@@ -637,9 +604,7 @@ fn the_predictor_replays_each_patch_under_its_own_rules() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// The 1.5 capture under 1.1's rules: the jump penalty, the missing dive
-/// and the stepped eye put the body and the eye off on enough snapshots
-/// that the gate above would fail.
+/// The jump penalty, the missing dive and the stepped eye.
 #[test]
 fn the_1_5_capture_fails_under_1_1_rules() {
     let Some((world, weapons)) = setup() else {
@@ -683,9 +648,7 @@ fn the_1_5_capture_fails_under_1_1_rules() {
     assert!(off > 20, "{off}");
 }
 
-/// Each talk capture under the other patch's rules: the sight under the
-/// talk bit is the one thing the scripts tell apart, so the ADS fraction
-/// and `pm_flags` miss on every talking snapshot of a sighted phase.
+/// The scripts differ in nothing else than the sight under the talk bit.
 #[test]
 fn the_talk_captures_fail_under_the_other_rules() {
     let Some((world, weapons)) = setup() else {
@@ -707,11 +670,8 @@ fn the_talk_captures_fail_under_the_other_rules() {
     }
 }
 
-/// United Offensive's prone move key (`PRONEMOVE_UO`, `PRONEMOVE_LMG_UO`):
 /// UO keeps a rechamber and drops a bipod's or the binoculars' raise and
-/// lowering; and a standing and a crouched deploy's pitch clamp
-/// (`PRONEMOVE_DEPLOY_UO`, `PRONEMOVE_DEPLOY_CROUCH_UO`).
-/// Needs `COD_DIR` at a UO install.
+/// lowering; and two deploys' pitch clamps.
 #[test]
 fn the_predictor_replays_uo_prone_moves() {
     let mut failures = Vec::new();
@@ -747,12 +707,9 @@ fn the_predictor_replays_uo_prone_moves() {
 /// ([`script_mounts`]).
 const PRONEMOVE_GAPS: &[(&str, &str, &[i32])] = &[];
 
-/// The `spawnTriggerMount` box `client-probes/probe_uofoot` linked for the
-/// capture `file`, as the server's pmove point contents meet it
-/// (`trap_PointContents`, game.mp.uo 0x7443a, coduo-movement.md 11.1). The
-/// trigger reaches no client, so the predictor alone deploys a crouched one
-/// standing for a snapshot off hint 7 value 0, as the retail cgame does;
-/// the capture is the server's pmove, which deploys it crouched.
+/// The `spawnTriggerMount` box `client-probes/probe_uofoot` linked, as the server's
+/// `trap_PointContents` meets it (coduo-movement.md 11.1). No client is sent the trigger: the
+/// predictor alone deploys a crouched one standing for a snapshot, as the retail cgame does.
 fn script_mounts(file: &str) -> Vec<ContentsBox> {
     let mount = |mins: [f32; 3], maxs: [f32; 3], crouch: bool| ContentsBox {
         mins: mins.into(),
@@ -769,8 +726,7 @@ fn script_mounts(file: &str) -> Vec<ContentsBox> {
     }
 }
 
-/// United Offensive's talk mask (`TALK_UO`), which keeps the sight as
-/// 1.5's does. Needs `COD_DIR` at a UO install.
+/// It keeps the sight, as 1.5's does.
 #[test]
 fn the_predictor_replays_uo_talk() {
     let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{TALK_UO}")).unwrap();
@@ -787,14 +743,7 @@ fn the_predictor_replays_uo_talk() {
 
 const SPRINT_UO: &str = "mp_carentan-dm-slope-8ms-sprint-uo.txt";
 
-/// United Offensive's sprint and bipod (`--probe-sprint`,
-/// docs/research/coduo-movement.md): a
-/// sprint to exhaustion, its regeneration, sprint with every other gait,
-/// the bipod deployed prone, swung past its yaw cap, moved and fired, and
-/// broken down. The weapon defs are UO's, so this runs only with `COD_DIR`
-/// at a United Offensive install (its `uo/` over `main/`); mp_carentan is
-/// the stock pak4 map both patches load. The same capture under 1.5's rules
-/// must fail, which is what shows the sprint is measured.
+/// coduo-movement.md. The same capture under 1.5's rules must fail.
 #[test]
 fn the_predictor_replays_uo_sprint_and_bipod() {
     let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{SPRINT_UO}")).unwrap();
@@ -814,13 +763,9 @@ fn the_predictor_replays_uo_sprint_and_bipod() {
     assert!(off > 50, "{off}");
 }
 
-/// The windows out of United Offensive's walled-in spawn rooms
-/// (`--probe-crouchjump`, `client-probes/probe_crouchjump`):
-/// a run at the wall under the window, a jump, crouch held in the air for
-/// a second (none in the `-stand` controls), then on through the window and
-/// down outside. At 8 ms cmds every run gets out; at 50 ms, a bot's frame,
-/// only the crouched ones do. Needs `COD_DIR` at a UO install, as the
-/// sprint gate does.
+/// The windows out of UO's walled-in spawn rooms (`--probe-crouchjump`): a run, a jump,
+/// crouch held in the air for a second (none in the `-stand` controls), then on through. At
+/// 8 ms cmds every run gets out, at 50 ms only the crouched ones.
 const CROUCHJUMP_UO: [(&str, &str); 12] = [
     (
         "mp_cassino",
@@ -885,10 +830,7 @@ fn the_predictor_replays_uo_jumps_through_low_windows() {
 
 const AUTOFIRE_UO: &str = "mp_carentan-dm-slope-8ms-autofire-uo.txt";
 
-/// United Offensive's automatic fire (`--probe-autofire`,
-/// docs/research/coduo-movement.md): the
-/// mp44 held from the hip, held down the sight, then tapped. Needs
-/// `COD_DIR` at a UO install, as the sprint gate does.
+/// The mp44 from the hip, down the sight, then tapped (coduo-movement.md).
 #[test]
 fn the_predictor_replays_uo_automatic_fire() {
     let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{AUTOFIRE_UO}")).unwrap();
@@ -906,14 +848,8 @@ fn the_predictor_replays_uo_automatic_fire() {
 const TANK_SEATS_UO: &str = "mp_cassino-tdm-slope-8ms-tank-seats-uo.txt";
 const JEEP_SEATS_UO: &str = "mp_peaks-tdm-slope-8ms-jeep-seats-uo.txt";
 
-/// United Offensive's seats against retail 1.51b: one probe through a
-/// Panzer IV's driver and gunner seats and a Willys jeep's three
-/// (`--probe-vehicle seats`, vehicle_probe.rs `SEATS`), each snapshot
-/// replayed under UO's rules with its vehicle's angles. It covers the
-/// 12000 pitch clamp, the driver's snapped sight, the gunner's ramped one,
-/// the jeep passenger's arcs and its own weapon, and the walk after the
-/// exit (docs/research/coduo-vehicles.md, 3 and 8). Needs `COD_DIR` at a UO
-/// install, as the sprint gate does.
+/// A Panzer IV's two seats and a jeep's three (`--probe-vehicle seats`), each
+/// snapshot with its vehicle's angles (coduo-vehicles.md 3 and 8).
 #[test]
 fn the_predictor_replays_uo_seats() {
     let uo = vcod_common::testing::game_dir().join("uo");
@@ -941,9 +877,8 @@ fn the_predictor_replays_uo_seats() {
         let failures = over(&r, &gaps_of(SEAT_GAPS, file));
         assert!(failures.is_empty(), "{file}: {failures:#?}");
 
-        // The same capture with every seat taken off the playerstate must
-        // miss the clamps and the sight: that is what shows the seat is
-        // measured.
+        // With every seat taken off the playerstate the clamps and the sight
+        // must miss.
         let on_foot: Vec<Line> = lines
             .into_iter()
             .map(|l| match l {
@@ -968,11 +903,8 @@ fn the_predictor_replays_uo_seats() {
 /// stands in for the seat change's and the damage feedback's writes.
 const SEAT_GAPS: &[(&str, &str, &[i32])] = &[];
 
-/// What the server makes of a driver's cmd bytes, off the tank capture
-/// (docs/research/coduo-vehicles.md 2): `forwardmove` drives the hull
-/// without turning it, and `upmove` > 0 turns the hull to the view. These
-/// are the bytes the client's stock keys put on a seated cmd
-/// (`play::input`'s `a_seat_drives_with_the_stock_keys`).
+/// coduo-vehicles.md 2: `forwardmove` drives without turning the hull, `upmove`
+/// > 0 turns it to the view, as the client's keys send them (`play::input`).
 #[test]
 fn the_tank_capture_drives_and_turns_on_the_seat_cmds() {
     let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{TANK_SEATS_UO}")).unwrap();
@@ -1078,13 +1010,8 @@ const UOFOOT: [&str; 3] = [
     UOFOOT_MOUNT,
 ];
 
-/// United Offensive's mounts and grenade cook (`--probe-uofoot`,
-/// `client-probes/probe_uofoot`, docs/research/coduo-movement.md 11 and 12) on mp_foy: the
-/// mg30cal deployed standing on an `hmgstanding` brush, crouched on an
-/// `hmgcrouching` one and crouched at a script `trigger_mount` the client
-/// knows only through `serverCursorHint` 7, swung past its cap, fired and
-/// broken down, then the frag thrown plain, cooked twice and cooked out.
-/// Needs `COD_DIR` at a UO install, as the sprint gate does.
+/// `--probe-uofoot` (coduo-movement.md 11 and 12): the crouched script mount is
+/// known to the client only through `serverCursorHint` 7.
 #[test]
 fn the_predictor_replays_uo_mounts_and_cook() {
     let mut failures = Vec::new();
@@ -1109,9 +1036,7 @@ fn the_predictor_replays_uo_mounts_and_cook() {
         let gaps = gaps_of(UOFOOT_GAPS, file);
         failures.extend(over(&r, &gaps).into_iter().map(|f| format!("{file}: {f}")));
 
-        // Without the trigger, as the client's point contents are, hint 7
-        // value 0 stands each crouched deploy for one snapshot: what shows
-        // the box is measured.
+        // Without the trigger each crouched deploy must stand for one snapshot.
         if file == UOFOOT_MOUNT {
             let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &world, &weapons);
             print("mount without the trigger", &r);
@@ -1127,13 +1052,9 @@ fn the_predictor_replays_uo_mounts_and_cook() {
 /// ([`script_mounts`]).
 const UOFOOT_GAPS: &[(&str, &str, &[i32])] = &[];
 
-/// Runs at, along and over mp_carentan's patches (`--probe-patchwalk`,
-/// `client-probes/probe_patchwalk`): a pole (patch 4), a pillar on terrain (11) and the
-/// row of posts round the square (97, 98, 133, 136 and their neighbours),
-/// on each server build, replayed under that build's rules and patch
+/// Runs at, along and over mp_carentan's patches (`--probe-patchwalk`): a pole,
+/// a pillar on terrain and a row of posts, under each build's rules and patch
 /// arithmetic (bsp-ibsp59-format.md, "Patch collision on 1.5 and UO").
-/// The 1.1 and 1.5 runs need `COD_DIR` at the 1.1 install, as the moves
-/// gate does; the UO ones at a UO install.
 const PATCHWALK: [(&str, &Cod1Wire, MoveRules); 9] = [
     (
         "mp_carentan-dm-slope-8ms-patchwalk-pole-1.1.txt",
@@ -1219,9 +1140,6 @@ fn at_stock_speed_and_gravity(p: &Cod1Wire, mut lines: Vec<Line>) -> Vec<Line> {
     lines
 }
 
-/// The speedgrav captures replayed at the stock speed and gravity: the
-/// runs, the jumps and the falls go wrong, which shows the gate above reads
-/// both off the wire.
 #[test]
 fn the_speedgrav_captures_fail_at_stock_speed_and_gravity() {
     let Some((world, weapons)) = setup() else {
@@ -1244,9 +1162,7 @@ fn the_speedgrav_captures_fail_at_stock_speed_and_gravity() {
     }
 }
 
-/// UO's half of the speedgrav gate: a script `maxspeed` 250 and
-/// `g_gravity` 400 on the UO 1.51b server. Needs `COD_DIR` at a UO
-/// install, as the sprint gate does.
+/// A script `maxspeed` 250 and `g_gravity` 400.
 #[test]
 fn the_predictor_replays_uo_at_maxspeed_and_gravity() {
     let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{SPEEDGRAV_UO}")).unwrap();
@@ -1268,9 +1184,7 @@ fn the_predictor_replays_uo_at_maxspeed_and_gravity() {
 }
 
 /// The 1.1 captures replayed off trace tapes (docs/dev/testing.md, "Trace
-/// tapes"), with the gate's snapshot floor: the moves script's ground,
-/// air, crouch, prone and strafes, and the kerb patch walk's steps up and
-/// slides along the kerb.
+/// tapes"), with the gate's snapshot floor.
 const TAPED: &[(&str, usize)] = &[
     (MOVES_1_1, 500),
     ("mp_carentan-dm-slope-8ms-patchwalk-kerb-1.1.txt", 300),
@@ -1324,11 +1238,8 @@ fn record_tapes() {
     tapes::write_weapons(&fs, retail_cs7(), &carried, TAPED_WEAPONS);
 }
 
-/// The taped 1.1 captures replayed with no install: every trace and point
-/// contents pmove asks is answered off the capture's tape, and the replay
-/// must give the report the live gate gave when the tape was recorded, and
-/// pass the gate's own checks. A query off the tape stops the replay
-/// there: a change that moves what pmove traces needs `RECORD_TAPES=1`.
+/// The replay must give the live gate's report. A query off the tape stops it:
+/// a change that moves what pmove traces needs `RECORD_TAPES=1`.
 #[test]
 fn the_taped_captures_replay_without_the_paks() {
     if tapes::recording() {
@@ -1364,8 +1275,6 @@ fn the_taped_captures_replay_without_the_paks() {
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// The moves capture replayed on the kerb walk's tape stops at the first
-/// query, the one the two runs ask differently.
 #[test]
 #[should_panic(expected = "trace tape: query 1 (line")]
 fn a_tape_from_another_capture_stops_at_the_first_query() {

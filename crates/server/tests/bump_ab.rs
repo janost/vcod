@@ -1,37 +1,12 @@
-//! Our mover against retail's with another player in the way, on 1.1d, 1.5b
-//! and United Offensive (`CASES`). Each fixture is `--save-bump` against `client-probes/probe_bump` under `tools/run_probe.sh`:
-//! a walker's every usercmd and every snapshot, with the target player's
-//! entity (origin, `solid`) beside it, while the walker runs into, round and
-//! onto a standing, crouched and prone target. The replay runs the same cmds
-//! through `pmove` on our collision world with the target as a [`Body`],
-//! free-running per phase and rebased on retail's playerstate at every snapshot, diffing the origin at every
-//! snapshot's `commandTime`.
-//!
-//! The target is the body the latest snapshot showed, applied to the cmds
-//! that follow it: a snapshot is the end of a server frame, and the next
-//! frame's cmds run against whatever the target was then. Its `solid` is a
-//! frame late by that rule (a stuck mark reaches the wire at the target's
-//! next link); taking the next snapshot's instead changes no row of this
-//! capture. `target=` is the entity's `pos.trBase`, truncated toward zero on
-//! the wire; the target never leaves the header's `spot`, so the body stands
-//! at the spot's exact origin and a test checks every `target=` is its
-//! truncation.
-//!
-//! `StuckInClient`'s push is an end-frame server effect pmove cannot make.
-//! It writes velocity and the knockback timer after the frame's last move,
-//! so a push snapshot's origin still compares; the rebased run then starts
-//! the next interval from the pushed state like any other, and the free run
-//! adopts retail's velocity and timer at the snapshots its case's `pushes`
-//! names.
-//!
-//! Rows that miss for a reason other than clipping are named in `GAPS`, which
-//! is empty. 1.1d's fixture carries no `fJumpPeak`, so a rebased run starts
-//! airborne without a jump's step allowance; the free run carries its own
-//! from the takeoff, and both hold every jump row. 1.5b's and UO's carry it
-//! (`jump_peak=`), whose jump step and landing read it
-//! (cod15-movement.md 2, 5). The 1.1 fixture runs at a 1.1 install, the
-//! other two at a UO one (`main/` 1.5b's, `uo/` over it). Needs `COD_DIR`;
-//! without the paks the replay returns early.
+//! Our mover against retail's with another player in the way, on 1.1d, 1.5b and
+//! UO: `--save-bump` against `client-probes/probe_bump`. The same cmds run
+//! through `pmove` with the target as a [`Body`], free-running per phase and
+//! rebased on retail's playerstate at every snapshot. The target is the body of
+//! the latest snapshot, for the cmds that follow it; its `solid` reaches the
+//! wire at its next link. `StuckInClient` pushes after the frame's last move,
+//! which pmove cannot make: the free run adopts retail's velocity and timer at
+//! each case's `pushes`. 1.1d's fixture has no `fJumpPeak`, so a rebased run
+//! starts airborne without a jump's step allowance.
 
 use glam::Vec3;
 use std::collections::BTreeMap;
@@ -45,10 +20,9 @@ use vcod_common::pmove::cmd::{self, ANGLE2SHORT};
 use vcod_common::pmove::{MoveRules, PMF_TIME_KNOCKBACK, PlayerState, pmove};
 use vcod_common::weapon::WeaponDef;
 
-/// One capture: its file, the patch's rules and each `StuckInClient` push
-/// in it, as (phase, snapshot `commandTime`): the snapshots whose `pm_time`
-/// reads a fresh 300. Checked against the fixture both ways, so a stale or
-/// missing entry fails.
+/// `pushes`: each `StuckInClient` push as (phase, snapshot `commandTime`), the
+/// snapshots whose `pm_time` reads a fresh 300. Checked against the fixture
+/// both ways.
 struct Case {
     file: &'static str,
     rules: MoveRules,
@@ -521,10 +495,8 @@ fn captured_solid_values_are_the_three_stance_packs_at_a_fixed_spot() {
     }
 }
 
-/// Runs without the paks. `PM_CrashLand`'s 0x2000 arm (`pm_time` 200) needs
-/// `fJumpOriginZ` set, which the ground trace has already zeroed, so vcod
-/// leaves it out; each jump landing here is the evidence
-/// (docs/research/cod11-player-clip.md 8.7).
+/// `PM_CrashLand`'s 0x2000 arm needs `fJumpOriginZ`, which the ground trace has
+/// zeroed by then (cod11-player-clip.md 8.7).
 #[test]
 fn no_jump_landing_arms_the_0x2000_lockout() {
     let fx = fixture(CASES[0].file);
@@ -558,13 +530,9 @@ fn no_jump_landing_arms_the_0x2000_lockout() {
     );
 }
 
-/// Rebased rows the mover misses for reasons outside player clipping: the
-/// phase, the snapshot `commandTime`, the most the row may miss by (the
-/// larger of |dz| and dxy, a ground disagreement aside) and why. Kept out of
-/// the per-row bound and checked to still miss, so an entry that starts
-/// matching fails, and to miss by no more than its bound. Empty since the
-/// walker's jump took retail's `PM_CheckJump`, its air step and the walk's
-/// speed-keeping ground clip (docs/research/cod11-mantle.md, "Jumps").
+/// Rebased rows that miss for reasons outside player clipping: phase, snapshot
+/// `commandTime`, the most the row may miss by and why. An entry that starts to
+/// match fails.
 const GAPS: &[(&str, i32, f32, &str)] = &[];
 
 /// The most a row outside `GAPS` may differ from retail, per axis: none,

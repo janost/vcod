@@ -1,15 +1,9 @@
-//! A United Offensive tank's shell on another vehicle, ours against
-//! retail's. `client-probes/probe_vehicle_shell` seats client 0 in
-//! mp_kharkov's first Panzer IV, turns its view onto the Elefant 276 units
-//! off and fires the gun with `fireTurret` every 4 s from 3 s into the
-//! seat. The fixtures are retail UO 1.51b's: the probe's log
-//! (`mp_kharkov-tank-shell-uo.txt`, the Elefant's `damage` notifies) and
-//! the driver's snapshots (`*-uo-shellveh.bin`, the explodes). The shell's
-//! direct hit is the Elefant's only notify: `G_MissileImpact`'s `G_Damage`
-//! with the driver as the attacker and the tank as the inflictor, and the
-//! splash skips what it struck (docs/research/coduo-vehicles.md 13).
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A UO tank's shell on another vehicle against retail's
+//! (`client-probes/probe_vehicle_shell`, coduo-vehicles.md 13):
+//! `G_MissileImpact`'s `G_Damage` is the target's only notify, with the driver
+//! as the attacker and the tank as the inflictor, since the splash skips what
+//! it struck. Compared: the probe's log and the explodes in the driver's
+//! snapshots.
 
 use crate::common;
 

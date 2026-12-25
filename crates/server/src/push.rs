@@ -41,17 +41,9 @@ enum Kept {
     Item(vcod_gsc::EntId, ItemBody),
 }
 
-/// `G_MoverPush` (0x550f0) over `step.listed`, players and items in one
-/// area-tree order: every kept entity is unlinked first (0x55561), each is
-/// pushed and relinked on its turn (0x555e1), and the whole list is linked
-/// again at the end (0x55661). Returns the slots a `TR_SINE` pusher crushed,
-/// or `Err` with the player who fits nowhere, `G_MoverPush`'s obstacle
-/// (0x55621): every entity pushed before it, the team's earlier parts' pushes
-/// on `pushed` too, is back where it was and relinked, it and the rest of the
-/// list stay unlinked, and the caller stalls the mover
-/// (docs/research/cod11-movers.md, section 12). A sine mover is never
-/// stopped: a player it cannot place is crushed (0x55617) and the push goes
-/// on, the caller owing it `G_Damage`'s 99999 (section 21).
+/// `G_MoverPush` (0x550f0) over `step.listed` in area-tree order (cod11-movers.md 12): all
+/// unlinked first, each pushed and relinked on its turn. Returns the slots a `TR_SINE` pusher
+/// crushed (21), or `Err` with the player who fits nowhere, everything pushed before him put back.
 pub fn push_with(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -218,10 +210,9 @@ fn overlaps_moved(step: &Step, link: Option<Link>) -> bool {
     (0..3).all(|i| l.absmin[i] < maxs[i] && l.absmax[i] > mins[i])
 }
 
-/// `r.ownerNum` as the per-entity clip reads it, for what a push's candidate
-/// trace can meet: a seated client's is his vehicle, a driven UO vehicle's
-/// its driver (coduo-vehicles.md 13). Nothing else vcod links under the
-/// push masks has one: a missile's and a turret's contents miss them.
+/// `r.ownerNum` as the per-entity clip reads it: a seated client's is his
+/// vehicle, a driven UO vehicle's its driver (coduo-vehicles.md 13). Nothing
+/// else linked under the push masks has one.
 struct Owners<'a> {
     host: &'a GameHost,
     /// Each seated client's slot and vehicle.
@@ -253,11 +244,9 @@ fn names_pusher(
     first_named(owners, step, me, at, shape, mask, world) == Some(step.number)
 }
 
-/// The entity a position test of `me`'s box names, `None` for the world or
-/// nothing. The world clips first and a box inside it ends the trace there
-/// (`cod_lnxded` 0x80916f4); past it the first entity in the walk's order
-/// whose clip the box is inside names the trace, skipping `me`, what `me`
-/// owns and what `me`'s owner owns (0x8090f18; movers doc 12.5).
+/// The entity a position test of `me`'s box names, `None` for the world (which clips first,
+/// 0x80916f4) or nothing: the first in the walk's order the box is inside, skipping `me`,
+/// what `me` owns and what `me`'s owner owns (0x8090f18; movers doc 12.5).
 fn first_named(
     owners: &Owners,
     step: &Step,
@@ -286,9 +275,8 @@ fn first_named(
                     .pusher_box_trace(pusher, at, at, mins, maxs, mask)
                     .startsolid
             }
-            // `CM_TempBoxModel` over `r.mins`/`r.maxs` at the entity's
-            // origin, the link box less its unit; a position test counts a
-            // face it touches (INFERRED, Q3's `CM_TestBoxInBrush`).
+            // `CM_TempBoxModel` over the link box less its unit. A position test counts a
+            // face it touches, as Q3's `CM_TestBoxInBrush` (not measured).
             None => host.area.last_link(n).is_some_and(|l| {
                 (0..3).all(|k| lo[k] <= l.absmax[k] - 1.0 && hi[k] >= l.absmin[k] + 1.0)
             }),
@@ -349,11 +337,9 @@ fn listed_client(
             )
 }
 
-/// Where the mover's move and turn take a point: moved, then turned about the
-/// mover's moved origin (`G_TryPushingEntity`, 0x54956-0x54aae). 1.1d keeps
-/// the turn on the x87 stack and rounds once, adding `org2 - org` to the
-/// stored moved point; 1.5b and UO store `org`, `org2` and `org2 - org`
-/// (cod11-movers.md 21.4).
+/// Where the mover's move and turn take a point: moved, then turned about the mover's moved
+/// origin (`G_TryPushingEntity`, 0x54956-0x54aae). 1.1d rounds once, off the x87 stack;
+/// 1.5b and UO store `org`, `org2` and `org2 - org` (cod11-movers.md 21.4).
 fn carried(step: &Step, at: Vec3, arith: Arith) -> Vec3 {
     let moved = at + (step.to.0 - step.from.0);
     let amove = step.to.1 - step.from.1;
@@ -460,10 +446,9 @@ enum Fit {
     Stays,
 }
 
-/// Where a player standing at `here` (`ps.origin`) with his box can go:
-/// the carried spot, the first clear jitter around it in
-/// `G_TryPushingEntity`'s order, or its own spot. `None` when the mover has
-/// nowhere to put it.
+/// Where a player at `here` (`ps.origin`) can go: the carried spot, the first
+/// clear jitter around it in `G_TryPushingEntity`'s order, or his own spot.
+/// `None` for nowhere.
 fn try_push(
     step: &Step,
     slot: usize,
@@ -472,16 +457,12 @@ fn try_push(
     world: &CollisionWorld,
 ) -> Option<Fit> {
     let mw = MoveWorld::new(world, bodies, slot as u32);
-    // `G_TryPushingEntity` moves `r.currentOrigin` (0x54956); the ride
-    // capture keeps `ps.origin`'s fraction through every push, so that is
-    // what it reads.
+    // `G_TryPushingEntity` moves `r.currentOrigin` (0x54956), which keeps
+    // `ps.origin`'s fraction through every push.
     let target = carried(step, here, world.arith());
     let pusher = step.pusher;
-    // Retail's test is one `trap_Trace` at the spot (game.mp 0x54b3b). Ours
-    // also sweeps there from where the body stood, past the pusher it may
-    // start inside: a zero-length capsule is never `startsolid` under
-    // terrain, and without the sweep a slab lowered onto a head pushes the
-    // body through the ground (movers doc, section 12).
+    // Retail's test is one `trap_Trace` at the spot (0x54b3b). Ours also sweeps there: a
+    // zero-length capsule is never `startsolid` under terrain (movers doc 12).
     let clear = |p: Vec3| {
         let t = mw.box_trace(p, p, mins, maxs, MASK_PLAYERSOLID);
         if t.startsolid || t.allsolid || world.box_position_test(p, mins, maxs, MASK_PLAYERSOLID) {
@@ -537,9 +518,7 @@ mod tests {
         }
     }
 
-    /// `G_MoverPush` skips a listed entity whose link box only touches the
-    /// pusher's moved box (`absmin >= maxs` or `absmax <= mins` on any axis,
-    /// 0x5540e..0x5548f), and keeps one that overlaps it by any amount.
+    /// `absmin >= maxs` or `absmax <= mins` on any axis (0x5540e..0x5548f).
     #[test]
     fn the_box_test_drops_a_box_that_only_touches() {
         let s = step((Vec3::new(0.0, 0.0, 0.0), Vec3::new(64.0, 64.0, 8.0)));
@@ -562,9 +541,8 @@ mod tests {
         assert!(!overlaps_moved(&s, None));
     }
 
-    /// The candidate trace passes what the listed entity's owner owns
-    /// (`cod_lnxded` 0x8090f18): another rider of the vehicle a rider sits in
-    /// does not name his trace, a stranger standing in him does.
+    /// 0x8090f18: another rider of the same vehicle does not name his trace, a
+    /// stranger standing in him does.
     #[test]
     fn the_candidate_trace_passes_what_the_pass_owner_owns() {
         let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
@@ -604,16 +582,8 @@ mod tests {
         })
     }
 
-    /// On 1.5b and UO `StuckInClient` shoves the stacked and half pairs
-    /// ~100 apart before the slab moves, and the slab still stalls (movers
-    /// doc 12, "The candidate trace"). The partner is not what blocks it:
-    /// one of each pair comes to rest with his capsule clear of the slab's
-    /// clip_metal brush 4277 (its underside slopes), but his box inside it.
-    /// The candidate trace (a box) names the slab, and every spot
-    /// `G_TryPushingEntity` tries with its box (1.5b 0x55bff, 0x55eb7,
-    /// 0x5609a) is in 4277, the plate 4281, the next brush or the street,
-    /// so the push fails on every frame. The lone player's spot is the
-    /// control: carried 8.
+    /// `StuckInClient` shoves the pairs apart first, and one of each rests with his capsule clear
+    /// of the slab's sloped brush but his box in it (movers doc 12, "The candidate trace").
     #[test]
     fn on_15_and_uo_a_body_whose_box_is_under_the_slab_stalls_it() {
         // A UO install's `main/` is 1.5's, so both run there.

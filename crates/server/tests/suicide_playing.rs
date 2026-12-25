@@ -1,10 +1,7 @@
 //! `suicide()` on a player whose script keeps `sessionstate` `playing`:
-//! retail's `ClientEndFrame` keys its dead arm on the session, so the body
-//! stays `pm_type` 0 at health 0 until the script writes `dead`
-//! (`client-probes/probe_suicide` on retail mp_harbor, 2026-10-17;
-//! docs/research/cod11-combat.md 5.1.2).
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! `ClientEndFrame` keys its dead arm on the session, so the body stays
+//! `pm_type` 0 at health 0 until the script writes `dead`
+//! (`client-probes/probe_suicide`, cod11-combat.md 5.1.2).
 
 use crate::common;
 
@@ -92,13 +89,9 @@ fn a_suicide_that_stays_playing_keeps_pm_type_0() {
     assert!(in_phase(2).all(|pm| pm == 6), "{seen:?}");
 }
 
-/// `client-probes/probe_suicide` with `probe_suicide_near 1` against
-/// retail, two clients 64 units apart (2026-11-14, recipe in the probes'
-/// README): after the `suicide()` slot 0's trace from his eye misses
-/// slot 1, whose `player_die` relinked him as a corpse; 3 s on, still
-/// `playing`, his end frame has linked him back as a body and the trace
-/// stops on him, and still does right after the script writes `dead`
-/// (cod11-combat.md 5.1.2).
+/// `probe_suicide` with `probe_suicide_near 1`, two clients 64 units apart: slot 0's trace misses
+/// slot 1 after the `suicide()`, whose `player_die` relinked him as a corpse, and stops on him
+/// once his end frame, still `playing`, has linked him back as a body (cod11-combat.md 5.1.2).
 fn probe_suicide_near(
     fs: vcod_common::pk3::Pk3Fs,
     map: &str,
@@ -160,9 +153,8 @@ fn a_playing_suicide_is_traced_again_as_retail_11d_traces_it() {
     assert_eq!(probe_suicide_near(fs, "mp_harbor", &PROTOCOL_V1), retail);
 }
 
-/// Retail UO 1.51b on mp_uo_harbor. Ours prints the resting body's `z`
-/// as 0.13 where retail prints 0.12 (both playerstates carry 0.125; open,
-/// cod11-combat.md 5.1), so the lines are compared up to the origin.
+/// Compared up to the origin: ours prints the resting body's `z` as 0.13 where
+/// UO prints 0.12 for the same 0.125 (open, cod11-combat.md 5.1).
 #[test]
 fn a_playing_suicide_is_traced_again_as_retail_uo_traces_it() {
     let Some(fs) = vcod_common::testing::uo_fs() else {

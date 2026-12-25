@@ -1,18 +1,9 @@
-//! A rocket's and a frag's explode on an empty United Offensive vehicle,
-//! ours against retail's. `client-probes/probe_vehblast` puts client 0 off
-//! a Panzer IV on mp_cassino or a Willys on mp_peaks, turns its view onto a
-//! point by the hull every frame and presses the trigger through
-//! `PROBE_IN` lines (`--probe-uo-weapon direct`): a bazooka round strikes
-//! the hull (`G_MissileImpact`'s direct `G_Damage`, an explode 186 with
-//! `eFlags` 0x100000) and a frag goes off by it or on its deck
-//! (`G_RadiusDamage` on the hull, scaled by the frag's `vehiclescale`),
-//! its strikes on the hull bouncing it with no event.
-//! The fixtures are retail UO 1.51b's: the probe's log
-//! (`fixtures/vehicles/*-blast-*-uo.txt`, recipe in each header) and the
-//! shooter's snapshots (`*-uo-blasttank.bin` and kin, the explodes).
-//! docs/research/coduo-vehicles.md 13.3, "A blast on a hull".
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A rocket's and a frag's explode on an empty UO vehicle against retail's
+//! (`client-probes/probe_vehblast`, coduo-vehicles.md 13.3, "A blast on a
+//! hull"): the rocket's direct `G_Damage` (`G_MissileImpact`), the frag's
+//! `G_RadiusDamage` scaled by its `vehiclescale`, and its bounces off the hull,
+//! which raise no event. Compared: the probe's log and the explodes in the
+//! shooter's snapshots.
 
 use crate::common;
 
@@ -35,10 +26,9 @@ const SCRIPT: &str =
 const POINT_NEAR: f32 = 0.02;
 /// How far a notify's direction may sit from retail's, on each axis.
 const DIR_NEAR: f32 = 0.006;
-/// The bazooka's hip spread (`hipSpreadStandMin` 7 degrees) is a random
-/// draw on each server, so a round's contact, its direction, the struck
-/// face's normal and the splash on the shooter only sit inside the cone:
-/// these bound it at the probe's 200 to 300 units.
+/// The bazooka's hip spread is a draw on each server, so a round's contact,
+/// direction, normal and splash only sit inside the cone: these bound it at the
+/// probe's 200 to 300 units.
 const SPREAD_POINT_NEAR: f32 = 32.0;
 const SPREAD_DIR_NEAR: f32 = 0.25;
 
@@ -61,11 +51,9 @@ struct Case {
     seed: Option<u64>,
 }
 
-/// mp_cassino's spot 300 ahead of the Panzer IV, (4376, -1979), is on a
-/// slope the placed shooter slides down for the 1.5 s before the press;
-/// where he stops rides the split of his cmds, so this capture carries
-/// the retail client's `CMDS` lines, replayed on retail's clock
-/// (docs/research/coduo-vehicles.md 13).
+/// The shooter slides down a slope until the press, and where he stops rides
+/// the split of his cmds: this capture has the client's `CMDS`, replayed on
+/// retail's clock (coduo-vehicles.md 13).
 const ROCKET_TANK_GAPS: &[(usize, &str)] = &[];
 
 const ROCKET_TANK: Case = Case {
@@ -95,9 +83,8 @@ const ROCKET_JEEP: Case = Case {
     spread: true,
     gaps: &[],
     join_ms: common::PROBE_JOIN_MS,
-    // Retail's first round missed the hull, so no delta is pinned: a seed
-    // whose second round strikes where retail's did (899 through the
-    // falloff).
+    // Retail's first round missed the hull, so no delta is pinned: the seed's
+    // second round strikes where retail's did.
     seed: Some(JEEP_SEED),
 };
 const FRAG_JEEP: Case = Case {
@@ -110,11 +97,9 @@ const FRAG_JEEP: Case = Case {
     seed: None,
 };
 
-/// Each retail round's `trDelta`, rebuilt from its direct hit's `vdamage`
-/// direction and the weapon's `projectileSpeed` as `fire_rocket`
-/// truncates it: the hip spread is a draw of each server's own, so ours
-/// flies retail's round. None unless every round struck the hull (a
-/// round that missed logs no direction).
+/// Each retail round's `trDelta`, rebuilt from its hit's `vdamage` direction
+/// and the `projectileSpeed` as `fire_rocket` truncates it. None unless every
+/// round struck the hull: a miss logs no direction.
 fn retail_deltas(c: &Case) -> Vec<[f32; 3]> {
     let fs = vcod_common::testing::uo_fs().expect("a UO install");
     let weapon = c
@@ -387,9 +372,8 @@ fn check(c: &Case) {
     }
     let fires_r = fires(&retail);
     let fires_o = fires(&log);
-    // A frag's bounces, by its throw and the ms since it: none off a hull,
-    // which takes damage while the frag's `damage` is 0 (`G_MissileImpact`,
-    // coduo-vehicles.md 13).
+    // None off a hull, which takes damage while the frag's `damage` is 0
+    // (`G_MissileImpact`, coduo-vehicles.md 13).
     let bounces = |ex: &Explodes, fires: &[i32]| -> Vec<((usize, i32), i32)> {
         ex.iter()
             .filter(|(_, e)| e.event == EV_GRENADE_BOUNCE)

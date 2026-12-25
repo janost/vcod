@@ -1,19 +1,9 @@
-//! `bg_ladder_yawcap` against retail. The fixture is `--probe-ladder 90
-//! --save-ladder turn --capture-tag turn` against `client-probes/probe_ladder`
-//! under `tools/run_probe.sh mp_ship +set probe_teleport 1` (1.1d): up the
-//! hold ladder, then the view swept past the cap both ways while hanging, a
-//! climb and a flick while turned, the climb down and the same sweep at the
-//! foot on the ground, every cmd on the wire as a mouse sends it. The
-//! `-1.5` and `-uo` captures are the same run under `COD_VERSION=1.5` and
-//! `uo`, replayed under their own `MoveRules`.
-//!
-//! The replay runs the cmds through `cmd::player_step`, the server's step,
-//! which pushes `delta_angles` as retail's cap does, and diffs
-//! `delta_angles[1]`, the view yaw and the origin at every snapshot: rebased
-//! on retail's playerstate (its `vLadderVec` included) at each one, and
-//! free-running per phase. Needs `COD_DIR`; without the paks the replay
-//! returns early, and the 1.1 capture replays on a 1.1 install only
-//! (docs/research/cod11-mantle.md, "The ladder yaw cap").
+//! `bg_ladder_yawcap` against 1.1d, 1.5b and UO: `--probe-ladder 90
+//! --save-ladder turn` against `client-probes/probe_ladder`, the view swept
+//! past the cap both ways while hanging and on the ground (cod11-mantle.md,
+//! "The ladder yaw cap"). The cmds run through `cmd::player_step`, which pushes
+//! `delta_angles` as retail's cap does; `delta_angles[1]`, view yaw and origin
+//! are compared at every snapshot, rebased and free-running.
 
 use glam::Vec3;
 use std::collections::BTreeMap;
@@ -156,10 +146,9 @@ impl Body {
     }
 }
 
-/// How far our view yaw lands from retail's as the wire carries it, in
-/// shorts: 1.1 and 1.5 send the float, which has to match to the bit (a
-/// capped view is 0..360, an uncapped one -180..180), UO a short truncated
-/// toward zero (coduo-diff.md 3).
+/// How far our view yaw lands from retail's on the wire, in shorts: 1.1 and 1.5
+/// send the float, which must match to the bit, UO a short truncated toward
+/// zero (coduo-diff.md 3).
 fn view_miss(ours: f32, retail: f32, rules: MoveRules) -> f32 {
     let unit = f64::from(65536.0f32 / 360.0);
     let shorts = |deg: f64| (deg * unit).round() as i64;

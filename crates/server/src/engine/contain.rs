@@ -51,11 +51,9 @@ impl Panics {
 }
 
 impl<G: super::GameModule> super::Engine<G> {
-    /// A panic left the level in an unknown state: the current map loads
-    /// again through the console, as `map <name>` would, or after a panic
-    /// inside a load the last map that ran. Where the level panicked too
-    /// often already ([`Recent::note`]), or no map is named, the binary
-    /// exits ([`Self::fatal`]).
+    /// A panic left the level in an unknown state: the current map loads again through the
+    /// console, or after a panic inside a load the last map that ran. Too many
+    /// ([`Recent::note`]), or no map to name, and the binary exits ([`Self::fatal`]).
     pub(crate) fn level_panicked(&mut self, what: &str, msg: &str, now: Instant) {
         let level_ms = self.core.sv_time_ms;
         let named = self

@@ -35,10 +35,8 @@ pub static V15: Defs = Defs {
     mod_flagged: &crate::game::combat::MOD_FLAGGED,
 };
 
-/// United Offensive 1.51's: configstring 7 of the retail gamestate
-/// (`crates/common/tests/fixtures/net/gamestate-uo.bin`), `modNames`
-/// (game.mp.uo.i386.so 0xacf20) and the obituary's flag test (`obituary`,
-/// 0x6a819).
+/// UO 1.51's: configstring 7 of the retail gamestate, `modNames` (0xacf20) and
+/// the obituary's flag test (`obituary`, 0x6a819).
 pub static UO: Defs = Defs {
     proto: &PROTOCOL_V22,
     weapons: WEAPON_LIST_V22,
@@ -46,11 +44,9 @@ pub static UO: Defs = Defs {
     mod_flagged: &[7, 8, 13, 15, 16, 17, 18, 20, 21, 26],
 };
 
-/// CoD2 1.3's: no fixed weapon list, so `weapons` is empty and a level's
-/// list is the order it named each weapon (`Cod2HostState::weapons`,
-/// `builtins::cod2::register_weapon`); `modNames` off cod2_lnxded 0x8187c40
-/// (cod2-gsc-diff.md 4.1). The obituary flags melee, a headshot, a crush,
-/// a fall and a suicide (`GScr_Obituary`'s stores, VERIFIED).
+/// CoD2 1.3's: no fixed weapon list, a level's is the order it named each weapon
+/// (`Cod2HostState::weapons`); `modNames` off cod2_lnxded 0x8187c40 (cod2-gsc-diff.md 4.1).
+/// `GScr_Obituary` flags melee, a headshot, a crush, a fall and a suicide.
 pub static COD2: Defs = Defs {
     proto: vcod_cod2::net::PROTOCOL_118.as_cod1_shim(),
     weapons: "",

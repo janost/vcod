@@ -1,10 +1,7 @@
-//! `record` and `demo` end to end against vcod-server in process: a joined
-//! client records mid-level, across a `map_restart`, with two bots
-//! shooting around it; the file holds the gamestate the client built and
-//! then every message it parsed, byte for byte, and played back it parses
-//! to the same frames, configstrings and server commands
-//! (docs/research/cod11-demos.md). Needs `COD_DIR` (UO's install runs UO,
-//! else 1.1); without the paks it returns early.
+//! `record` and `demo` against vcod-server in process: the file holds the
+//! gamestate the client built and then every message it parsed, byte for byte,
+//! across a `map_restart`, and plays back to the same frames, configstrings and
+//! server commands (cod11-demos.md).
 
 use crate::common;
 
@@ -67,9 +64,8 @@ impl Seen {
     }
 }
 
-/// `record` mid-level, no restart: the client's no-delta moves get a full
-/// frame back at once, and the file opens on it (cod11-demos.md 4). Needs
-/// no paks.
+/// The client's no-delta moves get a full frame at once, and the file opens on
+/// it (cod11-demos.md 4).
 #[test]
 fn record_mid_level_gets_a_full_frame_without_a_restart() {
     let mut now = Instant::now();

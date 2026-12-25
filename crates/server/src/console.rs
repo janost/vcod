@@ -67,11 +67,9 @@ pub const COMMANDS_15: &[&str] = &[
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
-    /// `SV_Map_f` (0x8083c68), registered as `map` and `devmap`: the map
-    /// with a leading `mp/` or `mp\` cut, the bsp path the existence check
-    /// names, and whether it was `devmap`, which sets `sv_cheats`. UO's
-    /// skips the map's config when argument 2 is `noautoexec`
-    /// (coduo-diff.md 26).
+    /// `SV_Map_f` (0x8083c68), as `map` and `devmap`: the map without a leading `mp/`, the
+    /// bsp path the existence check names, and `devmap`'s `sv_cheats`. UO's skips the map's
+    /// config when argument 2 is `noautoexec` (coduo-diff.md 26).
     Map {
         map: String,
         bsp: String,
@@ -137,10 +135,9 @@ pub enum Command {
         by_num: bool,
         arg: Option<String>,
     },
-    /// 1.5's `setdrawfriend`, `setfriendlyfire` and `setkillcam`
-    /// (0x808863e, 0x80886a9, 0x8088714): `scr_<name>` and `ui_<name>` both
-    /// set to the argument, read-only or not. `word` is the command as
-    /// typed, for the usage line.
+    /// 1.5's `setdrawfriend`, `setfriendlyfire` and `setkillcam` (0x808863e,
+    /// 0x80886a9, 0x8088714): `scr_<name>` and `ui_<name>` set to the argument,
+    /// read-only or not. `word` is the command as typed.
     SetScr {
         word: String,
         name: &'static str,
@@ -269,11 +266,9 @@ pub struct Rotation {
 }
 
 impl Rotation {
-    /// `SV_MapRotate_f`'s loop (doc 5.2) through
-    /// [`crate::engine::rotation::next_map`]: returns the map to load, or
-    /// `Restart` when the rotation names none. A `gametype` token writes
-    /// `gametype` and the caller clears its stashed `savePersist` when the
-    /// token differs from the live value.
+    /// `SV_MapRotate_f`'s loop (doc 5.2) through [`crate::engine::rotation::next_map`]: the
+    /// map to load, or `Restart` when the rotation names none. A `gametype` token writes
+    /// `gametype`; another than the live value makes the caller drop its `savePersist`.
     pub fn rotate(
         &mut self,
         full: &str,
@@ -320,9 +315,8 @@ pub enum Adr {
 }
 
 impl std::fmt::Display for Adr {
-    // The port goes through `BigShort` and prints as a signed short
-    // (`127.0.0.1:-17522`); a bot's type falls to the IPX branch, whose
-    // ten address bytes are zero (0x8080f60, format at 0x80d3180).
+    // `BigShort`, printed as a signed short (`127.0.0.1:-17522`); a bot's type
+    // falls to the IPX branch, its ten address bytes zero (0x8080f60).
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match *self {
             Adr::Ip(a) => write!(f, "{}:{}", a.ip(), a.port() as i16),
@@ -453,8 +447,7 @@ mod tests {
         );
     }
 
-    /// Rows from a retail capture (docs/research/cod11-server-handshake.md,
-    /// "rcon").
+    /// cod11-server-handshake.md, "rcon".
     #[test]
     fn status_rows_match_retail() {
         let row = |ping, name, last_msg_ms| {
@@ -579,8 +572,8 @@ mod tests {
         );
     }
 
-    /// Lines from retail's `systeminfo` (handshake doc, "rcon"): the key
-    /// padded to 20, a longer key runs straight into its value.
+    /// Handshake doc, "rcon": the key padded to 20, a longer one runs into its
+    /// value.
     #[test]
     fn info_print_matches_retail() {
         assert_eq!(

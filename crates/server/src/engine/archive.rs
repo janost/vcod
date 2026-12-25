@@ -61,15 +61,9 @@ impl<F> FrameRing<F> {
             .and_then(|i| self.frames.get(i))
     }
 
-    /// The lookup both engines make of a positive age with the archive on
-    /// (cod_lnxded 0x808eeb8, cod2 0x195a06 and 0x195f84): the frame
-    /// `sv_fps * age / 1000` back, clamped to the last [`MAX_FRAMES`] and to
-    /// the first frame with the age rewritten to match, then the first
-    /// kept frame from there; none sets the age to 0. `reader` is whether
-    /// the asker is sent the frame's entities: the first frame is then the
-    /// one after the last unread, so a killcam reaching past it is trimmed as
-    /// one past the level's start is. A bot's killcam and the antilag's
-    /// rewind read the clients' views alone, which every frame holds.
+    /// Both engines' lookup of a positive age (cod_lnxded 0x808eeb8, cod2 0x195a06, 0x195f84): the
+    /// frame `sv_fps * age / 1000` back, clamped to what is kept with the age rewritten, 0 for
+    /// none. `reader`: the asker is sent the entities, which a frame only bots could read lacks.
     pub fn lookup(&self, age_ms: &mut i32, sv_fps: i32, reader: bool) -> Option<i32> {
         let first = if reader { self.unread } else { 0 };
         let cur = self.count;

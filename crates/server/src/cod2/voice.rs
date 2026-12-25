@@ -53,10 +53,9 @@ mod tests {
         }
     }
 
-    /// One 50 ms frame: every peer but those in `quiet` sends a cmd, the
-    /// server steps, and each datagram goes to its peer: a `v` into
-    /// `heard`, a message through the parser, its gamestate answered with
-    /// the `cp` and its team and weapon menus with the peer's picks.
+    /// One 50 ms frame: every peer but those in `quiet` sends a cmd, the server
+    /// steps, and each datagram goes to its peer, a `v` into `heard`. A
+    /// gamestate is answered with the `cp`.
     fn frame(
         sv: &mut Cod2Server,
         peers: &mut [Peer],
@@ -139,10 +138,8 @@ mod tests {
         }
     }
 
-    /// The bare server (no level, as CI runs it): a client still loading
-    /// reaches every other client through `SV_PreGameUserVoice`, which
-    /// reads short lengths, so the client's own byte-length packet misreads
-    /// and is dropped; nothing goes with `sv_voice` off.
+    /// `SV_PreGameUserVoice` reads short lengths: the client's own byte-length
+    /// packet misreads and is dropped. Nothing goes with `sv_voice` off.
     #[test]
     fn cod2_voice_from_a_loading_client_reads_short_lengths() {
         let mut now = Instant::now();
@@ -177,9 +174,8 @@ mod tests {
         assert!(peers[1].heard.is_empty());
     }
 
-    /// `SV_VoicePacket`'s qport is a signed short against the slot's
-    /// unsigned one: a client on qport 0x8000 or more is never heard, as
-    /// retail's 40000 was not (cod2-voice.md 6).
+    /// `SV_VoicePacket` compares a signed short with the slot's unsigned qport:
+    /// 0x8000 or more is never heard (cod2-voice.md 6).
     #[test]
     fn cod2_voice_from_a_high_qport_matches_no_slot() {
         let mut now = Instant::now();
@@ -215,11 +211,8 @@ mod tests {
         }
     }
 
-    /// Three players on mp_toujane's tdm with `sv_voice 1`: the talker's
-    /// frames reach his teammate under his client number, not the enemy
-    /// nor himself; `voice_global 1` crosses teams; the teammate's
-    /// `muteplayer 0` stops them for him; the talker's `lastVoiceTime` is
-    /// stamped for `isTalking`. Needs `COD2_DIR`.
+    /// Under his client number, not to himself; `muteplayer 0` stops them, and
+    /// `lastVoiceTime` is stamped for `isTalking`.
     #[test]
     fn cod2_voice_reaches_the_team_and_voice_global_the_enemy() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {

@@ -1,10 +1,6 @@
 //! Whether a gunner's round meets his own body, against retail 1.1d
-//! (`client-probes/probe_ownline.gsc` on mp_carentan, `tools/run_probe.sh`;
-//! capture in `fixtures/ownline/`, recipe in the script's header):
-//! one gunner sweeps mp_carentan's gun over both arcs with the trigger held
-//! (cod11-turrets.md 6.3).
-//!
-//! Needs `COD_DIR` at a 1.1 install; otherwise it returns early.
+//! (`client-probes/probe_ownline`): one gunner sweeps mp_carentan's gun over
+//! both arcs with the trigger held (cod11-turrets.md 6.3).
 
 use crate::common;
 
@@ -29,17 +25,13 @@ fn direct_buttons(tokens: &[String]) -> Option<u8> {
     t.next()?.parse().ok()
 }
 
-/// How long after the client connects ours places him, run alone for
-/// `PLACED_MS` less than the capture's `PROBE player` time: both clocks
-/// agree and his cmds go out on the times the capture's `CMDS` lines
-/// logged.
+/// How long after the client connects ours places him: with it both clocks
+/// agree and his cmds go out on the capture's `CMDS` times.
 const PLACED_MS: i64 = 800;
 
-/// Runs the probe on ours with one allied `--probe-uo-weapon direct`
-/// client, on the clock and cmd times of `capture`'s `gunner CMDS` lines,
-/// until it logs `PROBE done`; its `PROBE` lines. The drop from his first
-/// placement lands where his cmds split it (cod11-combat.md 3.6), and the
-/// placement on the gun starts from there.
+/// The probe's `PROBE` lines on ours, one allied `--probe-uo-weapon direct` client on `capture`'s
+/// clock and `gunner CMDS`, up to `PROBE done`. His cmds split the drop from the first placement,
+/// and the placement on the gun starts where it lands (cod11-combat.md 3.6).
 fn ours(fs: vcod_common::pk3::Pk3Fs, capture: &str, cvars: &[(&str, &str)]) -> Vec<String> {
     let proto = vcod_server::server::install_protocol(&fs);
     let (map, probe) = ("mp_carentan", "probe_ownline");
@@ -71,9 +63,8 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, capture: &str, cvars: &[(&str, &str)]) -> V
         ..Default::default()
     };
     let (mut buttons, mut selected) = (0u8, None::<u8>);
-    // The velocity his placement kept: it shares his spawn's frame, and the
-    // cmds run at the spawn point before it leave him moving
-    // (coduo-vehicles.md 11.6, "The first drop").
+    // The placement shares his spawn's frame, and the cmds run at the spawn
+    // point leave him moving (coduo-vehicles.md 11.6, "The first drop").
     let mut spawn_vel: Option<[f32; 3]> = capture
         .lines()
         .find_map(|l| l.strip_prefix("gunner SPAWNED "))
@@ -176,9 +167,8 @@ fn is_at(l: &str) -> bool {
     l.starts_with("PROBE at ")
 }
 
-/// Every line but the gunner's origin rows word for word: no round of a
-/// whole sweep over both arcs met him, on retail as on ours, and the rows
-/// started on the same frames.
+/// Every line but the gunner's origin rows word for word; the rows start on the
+/// same frames.
 #[test]
 fn a_gunner_never_meets_his_own_round_on_retail() {
     let Some((r, o)) = sides(&read("mp_carentan-1.1.txt"), &[]) else {
@@ -235,10 +225,8 @@ fn a_sweeping_gunner_is_placed_where_retail_places_him() {
     placement("mp_carentan-nofire-1.1.txt", &[("probe_nofire", "1")]);
 }
 
-/// The same with the trigger held: the fire group's `fire_30left` leaves
-/// key a second root spot, and the placement reads each leaf's root at the
-/// group's own time (cod11-turrets.md 7.2). Read at frame 0, 97 of 362
-/// frames sat up to 0.57 off.
+/// `fire_30left` keys a second root spot, and the placement reads each leaf's
+/// root at the group's own time (cod11-turrets.md 7.2).
 #[test]
 fn a_firing_gunner_is_placed_where_retail_places_him() {
     placement("mp_carentan-1.1.txt", &[]);

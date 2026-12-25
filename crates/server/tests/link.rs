@@ -1,11 +1,6 @@
 //! What `sd.gsc`'s plant does to the planting client: `linkTo` pins it at
-//! `pm_type` 1 with no ground entity and the velocity it linked with (zero
-//! for a planter that linked standing still), and the abort's
-//! `unlink` lets go (docs/research/cod11-gsc-object-model.md, 23.2), and
-//! what `setOrigin` does to a player, which the S&D probe moves both clients
-//! with.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! `pm_type` 1 with the velocity it linked with, the abort's `unlink` lets go
+//! (cod11-gsc-object-model.md 23.2); and what `setOrigin` does to a player.
 
 use crate::common;
 
@@ -21,10 +16,9 @@ use vcod_common::net::{NetClient, NetEvent};
 const MAP: &str = "mp_carentan";
 /// `ENTITYNUM_NONE` as the wire carries it.
 const ENTITYNUM_NONE: i32 = 1023;
-/// Where the retail attacker planted from, the plant fixture's `# station`
-/// line (`-225.1, 2452.3, -21.9`): inside `bombzone_A`'s trigger and on the
-/// flak88 clip's top at -21.875. A box set down below that top is stuck in
-/// the clip, as on retail (mantle doc, "A start inside a solid").
+/// Where the retail attacker planted from (the plant fixture's `# station`
+/// line): inside `bombzone_A`'s trigger, on the flak88 clip's top at -21.875. A
+/// box set down below that top is stuck in the clip, as on retail.
 const STATION: [f32; 3] = [-225.0, 2452.0, -21.875];
 
 fn server() -> Option<vcod_server::Server> {
@@ -33,9 +27,7 @@ fn server() -> Option<vcod_server::Server> {
     Some(sv)
 }
 
-/// The plant's own `other linkTo(self)`: use held inside `bombzone_A` puts
-/// the attacker at `pm_type` 1, a forward cmd then moves it nowhere, and the
-/// release takes the abort branch's `other unlink()`.
+/// `other linkTo(self)` on the held use, `other unlink()` on the release.
 #[test]
 fn a_planting_client_is_linked_and_the_abort_releases_it() {
     let p = &PROTOCOL_V1;
@@ -102,9 +94,8 @@ fn a_planting_client_is_linked_and_the_abort_releases_it() {
         ENTITYNUM_NONE,
         "a linked client reads no ground entity on either retail capture"
     );
-    // A planter that stood still links with no velocity. The z bound is the
-    // half unit retail's velocity snap (`trap_SnapVector`, 0x34451) would
-    // round away; ours has no snap, so a grounded client carries a sub-unit z.
+    // Retail's `trap_SnapVector` (0x34451) rounds z to a whole unit; ours has
+    // no snap here, so a grounded client carries a sub-unit z.
     for axis in ["velocity[0]", "velocity[1]"] {
         assert_eq!(s.ps.field_f32(p, axis), 0.0, "{axis} under the link");
     }
@@ -139,10 +130,8 @@ fn a_planting_client_is_linked_and_the_abort_releases_it() {
     assert_eq!(s.ps.field_i32(p, "pm_type"), 0, "the planter stayed linked");
 }
 
-/// A client that links while moving keeps the velocity it linked with:
-/// retail's abort reads `velocity` 184,27 on every linked snapshot and on
-/// the release frame, while the origin holds; only the frame after the
-/// release moves (object-model doc, 23.2).
+/// Retail's abort reads the same `velocity` on every linked snapshot while the origin
+/// holds; only the frame after the release moves (object-model doc 23.2).
 #[test]
 fn a_client_linked_on_the_move_keeps_its_velocity() {
     let p = &PROTOCOL_V1;
@@ -239,11 +228,8 @@ fn a_client_linked_on_the_move_keeps_its_velocity() {
     assert_ne!(after[1].0, origin, "the released client did not resume");
 }
 
-/// `probe_lookat.gsc` under `probe_teleport 1` `setOrigin`s each player once
-/// onto a courtyard spawn, as soon as it is playing. The retail attacker's
-/// frame reads the origin one unit above the argument, `(-512, 2688, -15)`,
-/// with the teleport bit flipped (`eFlags` 24 -> 16 at `serverTime` 68750 in
-/// the plant fixture).
+/// `probe_lookat` under `probe_teleport 1`; the plant fixture's attacker reads
+/// `eFlags` 24 -> 16 there.
 #[test]
 fn set_origin_moves_a_player_a_unit_up_and_flips_the_teleport_bit() {
     let p = &PROTOCOL_V1;

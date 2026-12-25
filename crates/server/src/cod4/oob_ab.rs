@@ -1,8 +1,6 @@
-//! `cod4::oob_ab`: retail's out-of-band half of `handshake-1.7.txt`
-//! (`getinfo`, `getstatus`, `getchallenge`, a refused and an accepted
-//! `connect`, the seven `stats`) replayed on a bare vcod server configured as
-//! the capture's (`CoD4Host`, 8 slots, mp_crash `war`), every reply compared
-//! byte for byte with retail's (cod4-handshake.md 2, 3).
+//! Retail's out-of-band half of `handshake-1.7.txt` replayed on a bare vcod
+//! server configured as the capture's, every reply compared byte for byte
+//! (cod4-handshake.md 2, 3).
 
 use super::test_harness::test_cfg;
 use super::*;
@@ -100,16 +98,13 @@ fn retail_gamestate() -> Gamestate {
     panic!("no gamestate in the capture")
 }
 
-/// The configstrings the running level writes, checked with an install:
-/// `default_mp.cfg`'s dvars in the serverinfo (1), the map script's
-/// `setExpFog` (9), `_globallogic`'s game end time (11, 19800 plus `war`'s
-/// ten minutes), the map centre over the spawns dropped to the ground (12)
-/// and `\winner\0` (19) (cod4-handshake.md 9).
+/// The configstrings the running level writes: `default_mp.cfg`'s dvars in the serverinfo
+/// (1), the map script's `setExpFog` (9), `_globallogic`'s game end time (11), the map
+/// centre over the spawns (12) and `\winner\0` (19) (cod4-handshake.md 9).
 const SCRIPT_SLOTS: [u16; 5] = [1, 9, 11, 12, 19];
 
-/// The engine's configstrings 0 and 2 against retail's gamestate, and with
-/// `$COD4_DIR` the [`SCRIPT_SLOTS`] and the dvar mirror the stock scripts
-/// add to too; retail has no other slot below the localized strings.
+/// 0 and 2, and with an install [`SCRIPT_SLOTS`] and the dvar mirror; retail
+/// has no other slot below the localized strings.
 #[test]
 fn engine_configstrings_match_retail() {
     let retail = retail_gamestate();
@@ -127,9 +122,8 @@ fn engine_configstrings_match_retail() {
     let text = |gs: &Gamestate, i: u16| String::from_utf8_lossy(gs.configstring(i)).into_owned();
     let mut checked = vec![0u16, 2];
     if install.is_some() {
-        // `default_mp.cfg` ran, its `exec default_mp_gamesettings.cfg`
-        // too, the later of `iw_00.iwd`'s two: the playerwait is the
-        // script's default, as retail's rcon reads both.
+        // Its `exec default_mp_gamesettings.cfg` ran too, the later of
+        // `iw_00.iwd`'s two: the playerwait is the script's default.
         assert_eq!(server.cvar("scr_war_scorelimit"), "750");
         assert_eq!(server.cvar("scr_game_playerwaittime"), "15");
         checked.extend(SCRIPT_SLOTS);

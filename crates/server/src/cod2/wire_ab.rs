@@ -1,17 +1,9 @@
-//! The whole wire against retail: `crates/server/tests/fixtures/cod2-wire/`
-//! holds two clients of one retail `cod2_lnxded` 1.3 session per capture
-//! (`sv_pure 1`, `developer 1`, `sv_maxclients 8`, inside `unshare -rn` on
-//! loopback): `<map>[-<tag>]-spec.bin`, `examples/spectate.rs --secs 12
-//! --save .. --save-messages 120` started 12 s after the server, and
-//! `-join.bin`, the same with `--join --name joiner` 3 s later, which
-//! answers the team menu `autoassign` and the weapon menu with the rifle
-//! ([`GAMETYPES`] lists the gametype and kill runs). The same two clients
-//! run against `Cod2Server` in process on retail's clock, the joiner's
-//! spawn spots and death anims pinned to retail's, and the gamestate
-//! (configstrings, baselines), the server commands, the spectator's
-//! entities and playerstate and the joined player's playerstate are
-//! diffed field by field. What still differs is [`GAPS`], each with the
-//! cod2-protocol.md section that explains it. Needs `COD2_DIR`.
+//! The whole wire against retail: two clients of one session per capture, a
+//! spectator and a joiner (`fixtures/cod2-wire/`, recipe in
+//! `fixtures/README.md`), run against `Cod2Server` in process on retail's
+//! clock, the joiner's spawn spots and death anims pinned. The gamestate, the
+//! server commands, the spectator's entities and playerstate and the joiner's
+//! playerstate are compared field by field; [`GAPS`] is what still differs.
 
 use std::net::SocketAddr;
 use std::rc::Rc;
@@ -91,10 +83,8 @@ fn weapon_reply(cl: &Client, text: &str) -> Option<String> {
     Some(format!("mr {} {n} {weapon}", cl.server_id()))
 }
 
-/// Each spawn of the retail joiner as a spot and its yaw: a snapshot whose
-/// `pm_type` turns 0 (normal) from anything else. The script's spawn pick
-/// is a `randomInt` off a clock-seeded stream, so the gate replays retail's
-/// picks as CoD1's `Server::pin_spawns` does.
+/// Each spawn of the retail joiner as a spot and its yaw: the script's pick is
+/// a `randomInt` off a clock-seeded stream, so ours replays it.
 fn spawn_pins(join: &Side) -> Vec<crate::game::host::SpawnPin> {
     let mut last = -1;
     let mut pins = Vec::new();
@@ -108,13 +98,9 @@ fn spawn_pins(join: &Side) -> Vec<crate::game::host::SpawnPin> {
     pins
 }
 
-/// How long before its first snapshot's `serverTime` a retail client's
-/// process started, which its `--secs` and `--kill-at` count from: the
-/// kill runs' `--kill-at 5` lands 4350 after the joiner's first snapshot,
-/// a frame before the first dead one. Each client here reads its first
-/// snapshot when its retail twin did and leaves at that start
-/// plus its `--secs`, so the level's clock (`d 13`, a round's end) and
-/// the joins and drops run as retail's did.
+/// How long before its first snapshot's `serverTime` a retail client's process
+/// started, which its `--secs` and `--kill-at` count from: `--kill-at 5` lands
+/// 4350 after the joiner's first snapshot, a frame before the first dead one.
 const START_LEAD_MS: i32 = 650;
 
 /// How long a client here takes from its `getchallenge` to its first
@@ -144,11 +130,9 @@ fn death_pins(join: &Side) -> Vec<i32> {
     pins
 }
 
-/// Each weapon the retail joiner's deaths dropped, in the order the
-/// spectator first saw them in flight, as the `crandom()` values its drop
-/// drew off the clock-seeded `rand()`: the climb (`trDelta[2]` is `10 + 5
-/// c`), then the spin's roll, yaw and pitch (`apos.trDelta` is `(50 c3,
-/// 40 c2, 60 c1)`), cod2-combat.md 6.3.
+/// Each weapon the joiner's deaths dropped, in the order the spectator first saw them in
+/// flight, as the `crandom()` values of its drop: the climb (`10 + 5 c`), then roll, yaw
+/// and pitch (`(50 c3, 40 c2, 60 c1)`; cod2-combat.md 6.3).
 fn drop_pins(spec: &Side) -> Vec<f64> {
     let mut seen = std::collections::HashSet::new();
     let mut pins = Vec::new();
@@ -168,10 +152,8 @@ fn drop_pins(spec: &Side) -> Vec<f64> {
 }
 
 /// The two clients against `Cod2Server` on `map`, each reading its first
-/// snapshot when its twin in `retail` (spectator, joiner) did, the
-/// joiner's spawn spots, death anims and kill replayed off its twin's.
-/// `seed` is `holdrand` once the level is up (`Rand_Init`), picked so
-/// `menuAutoAssign`'s `randomInt(2)` draws retail's team.
+/// snapshot when its twin in `retail` did. `seed` is `holdrand` once the level
+/// is up, picked so that `menuAutoAssign`'s `randomInt(2)` draws retail's team.
 fn ours(
     fs: &Rc<Pk3Fs>,
     map: &str,
@@ -252,10 +234,8 @@ fn ours(
                 p.gone = true;
                 continue;
             }
-            // A primed client gets no snapshot until it moves
-            // (cod2-protocol.md 17.2): its first cmd goes out the frame
-            // before its twin's first snapshot, once the gamestate is in,
-            // so it begins and reads that snapshot when its twin did.
+            // A primed client gets no snapshot until it moves (cod2-protocol.md 17.2): its
+            // first cmd goes out the frame before its twin's first snapshot.
             let base = match p.cl.parser.snapshot() {
                 Some(s) => Some(s.server_time.raw()),
                 None => (p.cl.parser.gamestate.is_some() && sv.time_ms() + FRAME_MS >= p.first)
@@ -633,9 +613,8 @@ fn gametypes_wire_matches_retail() {
     }
 }
 
-/// A capture outside the fixtures: `WIRE_GT_DIR=<dir> WIRE_GT="<tag>.."`
-/// reads `<dir>/<WIRE_MAP>-<tag>-{spec,join}.bin` (`WIRE_SEED`,
-/// `WIRE_KILL` for a `--kill-at 5` run), and prints whether each matches.
+/// `WIRE_GT_DIR=<dir> WIRE_GT="<tag>.."` reads `<dir>/<WIRE_MAP>-<tag>-{spec,join}.bin`
+/// (`WIRE_SEED`, `WIRE_KILL`) and prints whether each matches.
 #[test]
 #[ignore = "tool: set WIRE_GT_DIR"]
 fn wire_capture_from_env() {

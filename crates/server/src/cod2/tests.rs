@@ -219,9 +219,8 @@ fn moves_packet(
         .unwrap()
 }
 
-/// The client keys its messages on its copy of the last server command,
-/// in which a 0x92 reads `'`: a name with that byte (a Windows apostrophe)
-/// in a line to everyone leaves its moves readable.
+/// The client keys its messages on its copy of the last server command, in
+/// which a 0x92 (a Windows apostrophe in a name) reads `'`.
 #[test]
 fn a_cod2_clients_moves_read_after_a_command_with_byte_0x92() {
     let now = Instant::now();
@@ -255,9 +254,8 @@ fn a_cod2_clients_moves_read_after_a_command_with_byte_0x92() {
     assert_eq!(c.name, "\u{d2}'s");
 }
 
-/// `SV_ClientThink` (0x8090dac) runs `ClientThink` only for an active
-/// client: a move from a client sent back to connected (a map change's
-/// state) is stored and not thought (cod2-protocol.md 14.1; BUG-110).
+/// `SV_ClientThink` (0x8090dac): a move from a client sent back to connected is
+/// stored only (cod2-protocol.md 14.1).
 #[test]
 fn a_cod2_move_from_a_client_not_active_is_not_thought() {
     let now = Instant::now();
@@ -277,10 +275,8 @@ fn a_cod2_move_from_a_client_not_active_is_not_thought() {
     assert_eq!(thought(&sv), before);
 }
 
-/// `SV_UserMove` takes a primed client into the world through
-/// `SV_ClientEnterWorld(cl, &cmds[0])` (0x809105d, the copy at
-/// 0x808f6a6..0x808f6d4): the move's first cmd is the last thought,
-/// however far the last level's ran (cod2-protocol.md 4.4).
+/// `SV_ClientEnterWorld(cl, &cmds[0])` (0x809105d, 0x808f6a6..0x808f6d4;
+/// cod2-protocol.md 4.4), however far the last level's ran.
 #[test]
 fn a_primed_cod2_clients_first_cmd_is_its_last_thought() {
     let now = Instant::now();
@@ -305,8 +301,7 @@ fn a_primed_cod2_clients_first_cmd_is_its_last_thought() {
     assert_eq!(last(&sv), t0);
 }
 
-/// A message carrying more commands than twice the 128-slot ring does not
-/// read: none of them runs and the netchan does not take it.
+/// Twice the 128-slot ring: the netchan does not take it either.
 #[test]
 fn a_cod2_message_past_the_command_cap_runs_nothing() {
     use vcod_common::net::huffman::Huffman;
@@ -347,10 +342,8 @@ fn a_cod2_message_past_the_command_cap_runs_nothing() {
     assert_eq!(last(&sv), first + 255);
 }
 
-/// `heartbeat COD-2` to cod.pm's CoD2 port at `dedicated 2` only, every
-/// three minutes, at once on a first client (`SV_Heartbeat_f`, retail's
-/// master log; cod2-protocol.md 17.6), and the flatline on `quit`; a
-/// loopback fake stands in for the master.
+/// cod2-protocol.md 17.6: every three minutes, at once on a first client
+/// (`SV_Heartbeat_f`), and the flatline on `quit`, to a loopback fake.
 #[test]
 fn a_cod2_server_heartbeats_only_at_dedicated_2() {
     let now = Instant::now();
@@ -423,9 +416,7 @@ fn a_cod2_server_refuses_an_unpure_client() {
     assert_eq!(why.as_deref(), Some("w \"EXE_CANNOTVALIDATEPURECLIENT\""));
 }
 
-/// mp_toujane with its script: a minute of snapshots, the `cp` the pure
-/// server checks, and the spectator flying from the intermission spot.
-/// Needs `COD2_DIR`.
+/// The `cp` the pure server checks too.
 #[test]
 fn a_cod2_spectator_flies_a_minute_over_mp_toujane() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -458,9 +449,8 @@ fn a_cod2_spectator_flies_a_minute_over_mp_toujane() {
     eprintln!("{seen:?}, from {start} to {o}");
 }
 
-/// Each dvar configstrings 0 and 1 carry exists with flag 4 or 8, so a
-/// write that changes it rewrites them at the next frame (cod2-protocol.md
-/// 15.4.1.5).
+/// 4 or 8, so that a write rewrites configstring 0 or 1 at the next frame
+/// (cod2-protocol.md 15.4.1.5).
 #[test]
 fn the_info_dvars_carry_their_flags() {
     use crate::cvars::flag;
@@ -477,9 +467,7 @@ fn the_info_dvars_carry_their_flags() {
     }
 }
 
-/// `rcon` under `rcon_password`: 1.3's refusal with none given
-/// (`cod2_lnxded` 0x8097188), then a query and a write, which configstring
-/// 0 takes at the next frame.
+/// 1.3's refusal with none given (0x8097188).
 #[test]
 fn cod2_rcon_answers_under_rcon_password() {
     let t0 = Instant::now();
@@ -511,8 +499,7 @@ fn cod2_rcon_answers_under_rcon_password() {
     );
 }
 
-/// The console's replies, as retail's rcon printed them live
-/// (cod2-protocol.md 3.4.2).
+/// cod2-protocol.md 3.4.2.
 #[test]
 fn cod2_console_replies_read_as_retail() {
     let now = Instant::now();
@@ -615,10 +602,7 @@ fn weapon_reply(cl: &Client, text: &str) -> Option<String> {
     Some(format!("mr {} {n} {weapon}", cl.server_id()))
 }
 
-/// Two clients join mp_toujane's dm through the team and weapon menus,
-/// spawn and run 30 s; each one's snapshots carry the other's body
-/// (`eType` 1) moving, every message parses and no script thread dies.
-/// Needs `COD2_DIR`.
+/// 30 s with no script thread dead and every message parsed.
 #[test]
 fn two_cod2_players_join_spawn_and_see_each_other_on_mp_toujane() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -778,9 +762,8 @@ fn two_cod2_players_join_spawn_and_see_each_other_on_mp_toujane() {
         assert!(moved > 64.0, "player {i} saw the other move {moved} units");
         check_walker_anims(i, &p.anims);
     }
-    // `score`: `b <rows> <axis> <allies>` then client, score, ping,
-    // deaths and status icon a row, both clients in slot order (no kills,
-    // so no score splits them).
+    // `b <rows> <axis> <allies>`, then client, score, ping, deaths and status
+    // icon a row.
     assert_eq!(players[0].boards.len(), 1, "{:?}", players[0].boards);
     assert!(players[1].boards.is_empty());
     let b: Vec<i32> = players[0].boards[0]
@@ -804,11 +787,9 @@ fn two_cod2_players_join_spawn_and_see_each_other_on_mp_toujane() {
     assert!(aborts.is_empty(), "{}", aborts.join("\n"));
 }
 
-/// The legs anims retail's walker plays with no event timer running (its
-/// continuous picks: the run, the idle, and before the rifle is up the
-/// unarmed run and idle),
-/// off `tests/fixtures/cod2/walker-anims.txt`, toggles masked. An anim
-/// that ever runs with a timer (the deaths) is left out.
+/// The legs anims retail's walker plays with no event timer running (the run,
+/// the idle, and both unarmed), off `fixtures/cod2/walker-anims.txt`, toggles
+/// masked.
 fn retail_walker_legs() -> std::collections::BTreeSet<i32> {
     let text = include_str!("../../tests/fixtures/cod2/walker-anims.txt");
     let rows: Vec<[i32; 4]> = text
@@ -837,10 +818,8 @@ fn retail_walker_legs() -> std::collections::BTreeSet<i32> {
 const ANIM_TOGGLE: i32 = vcod_cod2::pmove::anim::ANIM_TOGGLEBIT;
 
 /// A running, turning player's anims on our wire against retail's walker
-/// (cod2-player-anims.md 9): on the ground with no event timer the legs play only what
-/// retail's did, the run among them, the torso no anim; the toggle flips
-/// only with the anim or under an event; and the other client's view of
-/// the body carries the same words (`BG_PlayerStateToEntityState`).
+/// (cod2-player-anims.md 9): the toggle flips only with the anim or under an
+/// event, and the other client's view of the body carries the same words.
 fn check_walker_anims(player: usize, anims: &[([i32; 5], Option<[i32; 2]>)]) {
     let retail = retail_walker_legs();
     assert_eq!(
@@ -886,15 +865,8 @@ fn check_walker_anims(player: usize, anims: &[([i32; 5], Option<[i32; 2]>)]) {
     );
 }
 
-/// `crates/server/tests/fixtures/cod2-mp_toujane-mapfx.bin`: retail
-/// cod2_lnxded 1.3 on mp_toujane (dm, `sv_pure 1`, `developer 1`) with
-/// one client, `COD2_DIR=<install> examples/spectate.rs 127.0.0.1:28970
-/// --secs 5 --save ... --save-messages 30`, both inside `unshare -rn` on
-/// loopback, the spectator started 12 s after the server, whose line is
-/// `+set fs_basepath <install> +set net_ip 127.0.0.1 +set net_port 28970
-/// +set dedicated 1 +set sv_punkbuster 0 +set developer 1 +set
-/// sv_maxclients 8 +set sv_pure 1 +map mp_toujane`. The spectator's one
-/// client command is its `cp`, which keys the server's later messages.
+/// Retail on mp_toujane with one spectator; recipe in
+/// `crates/server/tests/fixtures/README.md`.
 const MAPFX_FIXTURE: &[u8] = include_bytes!("../../tests/fixtures/cod2-mp_toujane-mapfx.bin");
 
 /// The parser after every server message of a spectator capture.
@@ -975,12 +947,8 @@ fn looped_fx(ents: &[vcod_cod2::net::delta::EntityState2]) -> Vec<Vec<u32>> {
     fx.iter().map(|e| e.f.to_vec()).collect()
 }
 
-/// mp_toujane's `_fx` script on ours puts out what retail's does: the four
-/// `loadFx` paths at configstrings 847..850 and the nineteen `loopfx`
-/// `ET_FX` entities, `scale` the effect id, field for field and in the
-/// same order, in the baselines and in a snapshot. vcod numbers them
-/// lower (258.. against retail's 619..), as it does every map entity.
-/// Needs `COD2_DIR`.
+/// The four `loadFx` paths at configstrings 847..850 and the nineteen `loopfx` `ET_FX`
+/// entities, `scale` the effect id. vcod numbers every map entity lower.
 #[test]
 fn mp_toujane_ambient_fx_match_retail() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1019,11 +987,7 @@ fn mp_toujane_ambient_fx_match_retail() {
     assert_eq!(looped_fx(&bases(rgs)), want);
 }
 
-/// `addTestClient` on CoD2 (cod2-protocol.md 16.5): the engine gets a
-/// client in the slot, active and sending nothing, `status` lists it at
-/// the bot address with ping 999 as retail's did, no server command is
-/// queued for it, and the bots' pass moves it on random cmds (a spectator
-/// here).
+/// cod2-protocol.md 16.5: active and sending nothing, ping 999 in `status`.
 #[test]
 fn a_cod2_test_client_joins_and_thinks_on_random_cmds() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1087,10 +1051,7 @@ fn a_cod2_test_client_joins_and_thinks_on_random_cmds() {
     assert!(status.contains("bot1^7"), "{status}");
 }
 
-/// A `SV_Frame` owing two frames runs in retail's order (lnxded 0x80969b0,
-/// cod2-protocol.md 14.1): configstrings 0, 1 and the dvar mirror, the bots
-/// once, the pings, then each frame's `G_RunFrame` ending in `CheckVote`,
-/// then the timeouts, the messages and the heartbeat.
+/// cod2-protocol.md 14.1 (0x80969b0).
 #[test]
 fn a_cod2_frame_runs_in_retails_order() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1140,10 +1101,8 @@ fn a_cod2_frame_runs_in_retails_order() {
     );
 }
 
-/// `games_mp.log` over a `map_restart`, a map load and `quit`, as the
-/// retail 1.3 run wrote it (cod11-map-cycle.md 9): each level opens with
-/// the separator and `InitGame:` and closes with `ShutdownGame:` and the
-/// separator, a restart too (CoD2 has no `RestartGame:`).
+/// cod11-map-cycle.md 9: a restart closes with `ShutdownGame:` too, CoD2 has no
+/// `RestartGame:`.
 #[test]
 fn a_cod2_server_writes_games_mp_log() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1176,8 +1135,6 @@ fn a_cod2_server_writes_games_mp_log() {
     assert_eq!(lines, want, "{text}");
 }
 
-/// A `map` whose file reads but does not load leaves the running level up.
-/// Needs `COD2_DIR`.
 #[test]
 fn a_cod2_map_that_does_not_load_keeps_the_level() {
     let Some(mut fs) = vcod_common::testing::cod2_fs() else {
@@ -1203,9 +1160,8 @@ fn a_cod2_map_that_does_not_load_keeps_the_level() {
     assert_eq!(sv.game.cfg.map, "mp_carentan");
 }
 
-/// However many `score `s come in a frame, one scoreboard is built; and a
-/// client that has yet to send a move logs one `say` a flood window.
-/// Needs `COD2_DIR`.
+/// One scoreboard for however many `score `s, and one `say` a flood window from
+/// a client yet to move.
 #[test]
 fn a_cod2_command_flood_runs_a_command_a_frame() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1244,14 +1200,8 @@ fn a_cod2_command_flood_runs_a_command_a_frame() {
     assert_eq!(log.matches("say;").count(), 1, "{log}");
 }
 
-/// A tag `attach` names takes its configstring in the frame
-/// (`ClientEndFrame`'s 0x80f72f8, cod2-player-anims.md 1), so the `d`
-/// reaches the client ahead of the first snapshot whose client state names
-/// it: through the client's own view (`NetView`, `Character`) every
-/// snapshot that carries the flag hangs it off `j_spine4`. Before, the
-/// snapshot build indexed the tag after the frame's writes went out, and
-/// one snapshot hung `flag_carry`'s nameless root bone off nothing.
-/// Needs `COD2_DIR`.
+/// `ClientEndFrame`'s 0x80f72f8 (cod2-player-anims.md 1): every snapshot that
+/// carries the flag hangs it off `j_spine4`.
 #[test]
 fn a_cod2_attachments_tag_reaches_the_client_before_its_snapshot() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1334,9 +1284,8 @@ fn a_cod2_attachments_tag_reaches_the_client_before_its_snapshot() {
     assert!(aborts.is_empty(), "{}", aborts.join("\n"));
 }
 
-/// A `stopLoopSound` keeps a `script_origin` on the wire 300 ms of frame
-/// time (cod2-protocol.md 15.7), however long the server took to start
-/// (BUG-021: the stamp expired against the wall clock).
+/// 300 ms of frame time (cod2-protocol.md 15.7), however long the server took
+/// to start.
 #[test]
 fn a_cod2_broadcast_stamp_expires_on_the_frame_clock() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1376,9 +1325,8 @@ fn a_cod2_broadcast_stamp_expires_on_the_frame_clock() {
     assert!(!sv.world_entities().contains_key(&n));
 }
 
-/// With only bots connected (here nobody) the killcam's archive keeps no
-/// entity, and a passed broadcast stamp still clears; a client brings the
-/// entities back, connecting already.
+/// With only bots connected none are kept, and a passed broadcast stamp still
+/// clears.
 #[test]
 fn a_cod2_archive_keeps_entities_once_a_client_is_there() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1407,9 +1355,7 @@ fn a_cod2_archive_keeps_entities_once_a_client_is_there() {
     assert_ne!(archived(&mut sv), 0);
 }
 
-/// `addTestClient` searches `sv_maxclients` slots, not the level's 64: with
-/// two slots the third call is undefined (BUG-041: slot 2 panicked the
-/// engine's install).
+/// It searches `sv_maxclients` slots, not the level's 64.
 #[test]
 fn a_cod2_test_client_past_sv_maxclients_is_undefined() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1440,9 +1386,7 @@ fn a_cod2_test_client_past_sv_maxclients_is_undefined() {
     assert!(sv.core.clients.iter().all(Option::is_some));
 }
 
-/// The script strings one address may add in a level go with it, not with
-/// the slot: whoever holds the slot from another address has his own.
-/// Needs `COD2_DIR`.
+/// Whoever holds the slot from another address has his own.
 #[test]
 fn a_cod2_spent_string_budget_stays_with_its_address() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1480,9 +1424,8 @@ fn a_cod2_spent_string_budget_stays_with_its_address() {
     assert!(mr(&mut sv, &text("b")));
 }
 
-/// `SV_Shutdown` on a bare server: a client off the LAN whose next message
-/// is a second away reads all of its last one, fragments too, and a server
-/// at `dedicated 2` flatlines. After `killserver` nothing answers or beats.
+/// A client whose next message is a second away reads all of its last one,
+/// fragments too. After `killserver` nothing answers or beats.
 #[test]
 fn a_cod2_shutdown_reaches_every_client_and_the_master() {
     for (line, reason) in [
@@ -1524,9 +1467,8 @@ fn a_cod2_shutdown_reaches_every_client_and_the_master() {
     }
 }
 
-/// A panic in a command run over rcon counts as a level panic: it is
-/// answered, and the map loads again through the console; one inside a load
-/// loads the last map that ran, under its gametype (`engine::contain`).
+/// It counts as a level panic (`engine::contain`); one inside a load loads the
+/// last map that ran.
 #[test]
 fn a_panic_over_cod2_rcon_loads_the_map_again() {
     use crate::engine::contain::{self, inject};

@@ -1,13 +1,8 @@
 //! The tick's step log (`VCOD_TICK_TRACE=<path>`): one line per step of
-//! `SV_Frame` and the game frames inside it, in the order they ran, named
-//! after the retail function the step reproduces, with the slot or entity
-//! it ran for. Two runs that differ in step order part on the first line
-//! that moved.
-//!
-//! The sink is per thread, so `bot_match`'s parallel matches each write
-//! their own file; [`install`] opens it, [`finish`] flushes and closes it.
-//! Off (no sink installed anywhere) a step costs one relaxed load and a
-//! branch, and the [`step!`] arguments are never formatted.
+//! `SV_Frame` and its game frames in the order they ran, named after the retail
+//! function, with the slot or entity. The sink is per thread: [`install`] opens
+//! it, [`finish`] closes it. Off, a step costs one relaxed load and a branch,
+//! and the [`step!`] arguments are never formatted.
 
 use std::cell::RefCell;
 use std::io::Write;

@@ -19,14 +19,9 @@ fn constant_slot(s: &str) -> Option<usize> {
         .map(|&(slot, _)| slot as usize)
 }
 
-/// The configstring writes that put each `(name, value)` of `dvars`, in
-/// order, into the block over `cs`: a value that is a constant
-/// configstring's text, at its slot `s`, puts the name at `20 + s` when `s`
-/// is below 148 and the value at `s + 148`; any other goes to the slot
-/// holding its name (case exact) or else the first empty one, the name
-/// first, then the value 128 past it. Unchanged writes are included, so a
-/// caller skips them as `SV_SetConfigstring` does. On an empty block this
-/// is a spawn's.
+/// The configstring writes that put each `(name, value)` of `dvars` into the block over
+/// `cs`: the slot of that name (case exact), else the first empty one, name first, the
+/// value 128 past it, or past `s` for the text of a constant configstring `s`.
 pub(super) fn writes<'a>(
     dvars: impl Iterator<Item = (&'a str, &'a str)>,
     cs: &[String],
@@ -82,8 +77,7 @@ mod tests {
         cs
     }
 
-    /// Retail's take (`serverinfo-1.7.txt`, `ma` then `m7`): a dvar made
-    /// mid-level that sorts first takes the first empty slot.
+    /// `serverinfo-1.7.txt`, `ma` then `m7`: it sorts first.
     #[test]
     fn a_new_dvar_takes_the_first_empty_slot() {
         let cs = block(&[("friction", "5.5"), ("zz_probe_mirror", "6")]);
@@ -106,10 +100,8 @@ mod tests {
         assert_eq!(got, want.map(|(i, s)| (i, s.to_string())));
     }
 
-    /// Retail's take (`mf`, `mn`, `m8`): a value that is a constant
-    /// configstring's text skips the block, and one naming a mirror slot
-    /// puts the name 20 past that slot, over the dvar there, which then
-    /// moves to the first empty slot.
+    /// `serverinfo-1.7.txt`, `mf`, `mn`, `m8`: one naming a mirror slot puts the name 20
+    /// past that slot, and the dvar there moves to the first empty slot.
     #[test]
     fn a_constant_value_writes_past_its_slot() {
         let mut names = vec![("x", "0"); 37];

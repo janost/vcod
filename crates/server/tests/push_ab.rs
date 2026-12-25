@@ -1,14 +1,7 @@
-//! A brush model mover pushing and carrying items, against the retail
-//! capture `movers/mp_carentan-dm-push.txt` (its header carries the recipe):
-//! the server's `PROBE` lines under `client-probes/probe_push.gsc`, one
-//! `PROBE f` line per server frame of a phase with the three items' origins
-//! and the mover's, then the `--probe-items` client's `ITEM` lines, each
-//! item's ground and trajectories as sent. Ours runs the same probe with one
-//! client joined, and both halves are compared phase by phase, each sample at
-//! the same offset from its phase's start. `docs/research/cod11-movers.md`,
-//! section 12, is what the run measured.
-//!
-//! Needs `COD_DIR`; without the paks the test returns early.
+//! A brush model mover pushing and carrying items against retail's
+//! `client-probes/probe_push` run (cod11-movers.md 12): the script's `PROBE f`
+//! lines and the `--probe-items` client's `ITEM` lines, phase by phase, each
+//! sample at the same offset from its phase's start.
 
 use crate::common;
 
@@ -27,11 +20,11 @@ const FIXTURE: &str = "tests/fixtures/movers/mp_carentan-dm-push.txt";
 
 /// The landing's random lift: `G_BounceItem` rests an item up to half a
 /// unit above its sweep's end (items doc, section 14), on z alone, and the
-/// print's two decimals. Measured 2026-11-18 at 1.1: 0.28 at most, item b.
+/// print's two decimals. 0.28 at most measured.
 const TOL: f32 = 0.55;
 
 /// Everything else the probe prints, to its two decimals: the items across
-/// and the mover's own origin. Measured 2026-11-18 at 1.1: no miss.
+/// and the mover's own origin.
 const PRINT_TOL: f32 = 0.01;
 
 /// `ours` within [`PRINT_TOL`] of `retail` across, and up within the rest
@@ -42,11 +35,9 @@ fn within(retail: [f32; 3], ours: [f32; 3], item: bool) -> bool {
     across <= PRINT_TOL && up <= if item { TOL } else { PRINT_TOL }
 }
 
-/// The rider's known drift: after the `rotateyaw` pair retail's slab keeps a
-/// yaw residual, and a rider it carries from `push_y` on creeps +x about
-/// 0.021 a frame (movers doc, section 12; `ride_ab.rs` has the same gap for
-/// a player). Ours has no residual, so `a`'s tolerance grows by this much a
-/// frame from the start of `push_y`.
+/// After the `rotateyaw` pair retail's slab keeps a yaw residual, so a rider
+/// carried from `push_y` on creeps +x about 0.021 a frame (movers doc 12). Ours
+/// has none: `a`'s tolerance grows by this much a frame.
 const YAW_RESIDUAL_PER_FRAME: f32 = 0.022;
 
 /// How far `a` may sit from retail at retail level time `t`.

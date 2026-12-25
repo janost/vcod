@@ -342,10 +342,12 @@ It is in the engine.
   step 22's effect on each surviving client.
 - 3.1's negative is kept by the caller set, not a gate inside one function:
   `send_configstring_update` sends whatever it is handed,
-  `broadcast_configstring_changes` is the per-frame half and skips a client
-  with no gamestate to patch yet, and the spawn re-syncs the copy that half
-  diffs against after its settle frames. The map path puts no `d` on the
-  wire.
+  `broadcast_configstring_changes`, which a client's message runs (a frame's
+  writes go through `send_frame_writes`), skips a client with no gamestate to
+  patch yet, and the spawn re-syncs the copy it diffs against after its settle
+  frames. The map path puts no `d` on the
+  wire. Not measured: what retail's own broadcast does with a client below
+  `CS_PRIMED`; its gate is on `sv.state`, not on the client's.
 - `crates/server/src/console.rs` owns step 16's serverId nibble arithmetic
   (`next_map_id`), shared with 4 step 5 (`next_restart_id`).
 - Step 21 runs on every load, the first map's included

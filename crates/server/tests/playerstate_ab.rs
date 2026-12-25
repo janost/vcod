@@ -1,18 +1,7 @@
-//! The whole playerstate, diffed against a retail capture field by field,
-//! after a client has joined a team and spawned. The captures are from
-//! `tools/run_server.sh` with the join `--save-playerstate` performs; each
-//! fixture header names the map, gametype, team and weapon it asked for, and
-//! the join here answers the stock menus with the same two.
-//!
-//! Only `[playerstate]` is diffed. Retail sends a client no entity for
-//! itself (the playerstate carries it), so both fixtures' `[entity]`
-//! section is a comment saying so, and there is nothing to compare there;
-//! the check below fails if a retaken fixture ever grows one. The
-//! client-tagged entity fields are asserted against script state elsewhere,
-//! and what a second client sees of the first is `two_clients.rs`'s gate.
-//! The fixtures' `[servercommands]` section is not compared here.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! The whole playerstate of a client that joined a team and spawned, against a
+//! retail capture field by field; the fixture's header names the team and
+//! weapon the join asks for. Only `[playerstate]` is compared: retail sends a
+//! client no entity for itself.
 
 use crate::common;
 
@@ -23,16 +12,12 @@ use std::time::Instant;
 use vcod_common::net::msg::PlayerState;
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1};
 
-/// Fields the server knowingly does not reproduce, each with the reason.
-/// Empty is the goal and it is empty: `legsAnim` was the last entry and the
-/// animscript machine earned it back. A gap that starts matching fails the
-/// guard below, so this list cannot rot into a lie.
+/// Fields the server knowingly does not reproduce, each with the reason. One
+/// that starts matching fails.
 const GAPS: &[(&str, &str)] = &[];
 
-/// Fields no capture can pin: they advance with the frame the capture was
-/// taken on, so retail's value and ours are both correct and different.
-/// Unlike `GAPS` these carry no guard: one matching by luck is not a
-/// defect, and asserting that it must differ would be wrong.
+/// Fields that advance with the frame the capture was taken on. No guard: one
+/// matching by luck is no defect.
 const VOLATILE: &[(&str, &str)] = &[(
     "commandTime",
     "the serverTime of the last usercmd run, so it counts up with the frame",
@@ -67,8 +52,6 @@ fn cfg(map: &str) -> vcod_server::ServerConfig {
     }
 }
 
-// ---------------------------------------------------------------- the fixture
-
 /// One retail capture: the join it was taken with, and the playerstate it
 /// ended in.
 struct Capture {
@@ -78,9 +61,7 @@ struct Capture {
     ps: Vec<i32>,
 }
 
-/// The committed retail capture. The fixture name carries the gametype, so
-/// it comes from `cfg` rather than from a literal: a changed `cfg().gametype`
-/// has to move the fixture too, not silently keep reading the `dm` capture.
+/// The retail capture. The file's name carries the gametype, so it comes from `cfg`.
 fn retail(map: &str) -> Capture {
     let path = format!("tests/fixtures/playerstate/{map}-{}.txt", cfg(map).gametype);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {path}: {e}"));
@@ -123,9 +104,8 @@ fn retail(map: &str) -> Capture {
         }
     }
 
-    // The gate diffs no entity because retail sends a client none for itself.
-    // A fixture that grows one has invalidated that, so say so rather than
-    // ignoring it.
+    // Retail sends a client no entity for itself: a fixture with one needs a
+    // diff of its own.
     assert_eq!(
         entity_lines, 0,
         "{path}: the capture now carries a self-entity; this gate compares none"
@@ -145,11 +125,8 @@ fn retail(map: &str) -> Capture {
         ps: ps.into_iter().map(|(_, v)| v).collect(),
     };
 
-    // The two clauses that steer the join are the two nothing else pins, so
-    // they are cross-checked against the capture itself: `_teams::restrict`
-    // spawns nobody for any other team, and `weapon` is a 1-based index into
-    // configstring 7, resolved through retail's own list because it is
-    // retail's index.
+    // `_teams::restrict` spawns nobody for any other team, and `weapon` is a
+    // 1-based index into configstring 7, resolved through retail's own list.
     assert!(
         capture.team == "allies" || capture.team == "axis",
         "{path}: header joined {:?}, which never spawns a player",
@@ -213,23 +190,14 @@ fn ours(
     (ps, join)
 }
 
-// ------------------------------------------------------------------- the diff
-
-/// The spawn-dependent fields, checked for shape rather than for equality.
-/// `origin` must be one of the map's DM spawn points, and `delta_angles` the
-/// yaw the server hands a player spawning there: the server sets
-/// `ANGLE2SHORT(spawn yaw) - cmd.angles`, and our client sends
-/// `-delta_angles` of the frame it last saw, which while spectating is
-/// `ANGLE2SHORT` of the intermission it was parked at. Those two sum to the
-/// word on the wire, and the same subtraction is why a settled `viewangles`
-/// reads zero on every axis.
+/// `origin` must be one of the map's DM spawn points, and `delta_angles` its yaw: the
+/// server sets `ANGLE2SHORT(spawn yaw) - cmd.angles`, and our client sends `-delta_angles`
+/// of the frame it last saw, the intermission's while it spectates.
 fn check_spawn_shape(entities: &str, ps: &PlayerState, who: &str, out: &mut Vec<String>) {
     let p = &PROTOCOL_V1;
     let blocks = vcod_common::bsp::entity_blocks(entities);
-    // A missing or unreadable key is a fact about the map, not about the
-    // playerstate, and a default would quietly make every expectation below
-    // wrong. Both classes carry `origin` and an `angles` triple on the stock
-    // maps; anything else stops the run.
+    // Both classes carry `origin` and an `angles` triple on the stock maps; a
+    // default for a missing one would make every expectation below wrong.
     let of_class = |class: &str| -> Vec<([f32; 3], f32)> {
         blocks
             .iter()
@@ -249,15 +217,8 @@ fn check_spawn_shape(entities: &str, ps: &PlayerState, who: &str, out: &mut Vec<
             .collect()
     };
 
-    // Spawn-independent, so they are checked whether or not the origin lands
-    // on a spawn point: nothing else covers them, `SPAWN_SHAPE` having taken
-    // them out of the literal diff.
-    //
-    // Zero here only because the join enters with `NULL_USERCMD`. Retail sets
-    // `delta_angles[0] = -cmd.angles[0]` like every other axis, so a harness
-    // that ever enters with a nonzero pitch trips this check, and it is the
-    // check that is wrong then, not the server (`server/frame.rs`,
-    // `entry_takes_delta_angles_from_the_entering_cmd`).
+    // Whether or not the origin lands on a spawn point. Zero because the join enters with
+    // `NULL_USERCMD`: retail sets `delta_angles[0] = -cmd.angles[0]` like every axis.
     for f in ["delta_angles[0]", "delta_angles[2]"] {
         let v = ps.field_i32(p, f);
         if v != 0 {
@@ -288,10 +249,8 @@ fn check_spawn_shape(entities: &str, ps: &PlayerState, who: &str, out: &mut Vec<
         return;
     };
 
-    // The player settles onto the floor under the spawn point during the
-    // three seconds before the capture and never rises above it. The band is
-    // picked, not measured: the two captures drop 8.875 and 7.875 units, and
-    // 64 is room for a spawn point set further above its floor.
+    // The player settles onto the floor under the spawn point before the capture and never
+    // rises above it. The band is picked: the captures drop 8.875 and 7.875.
     const MAX_DROP: f32 = 64.0;
     const MAX_RISE: f32 = 1.0;
     if origin[2] > spawn_origin[2] + MAX_RISE || origin[2] < spawn_origin[2] - MAX_DROP {
@@ -361,10 +320,8 @@ fn check(map: &str) {
         if skip(f.name) {
             continue;
         }
-        // The anim channels compare by index: bit 512 is the restart toggle,
-        // and its absolute value is not a fact about the pose: retail's
-        // standing `stand_up` reads 634 on mp_carentan and 122 on mp_pavlov
-        // (docs/research/player-model-anim-system.md, "The restart toggle").
+        // Bit 512 is the restart toggle, no fact about the pose
+        // (player-model-anim-system.md, "The restart toggle").
         let mask = match f.name {
             "legsAnim" | "torsoAnim" => 511,
             _ => !0,
@@ -375,9 +332,6 @@ fn check(map: &str) {
         }
     }
 
-    // The field count is the number every later task moves, so it counts
-    // fields only; the join-path and spawn-shape findings are listed
-    // separately, because neither is a field.
     assert!(
         diffs.is_empty() && shape.is_empty() && path.is_empty(),
         "{map}: {} playerstate field(s) differ from retail, {} join-path and {} spawn-shape \
@@ -394,10 +348,8 @@ fn check(map: &str) {
             .join("\n")
     );
 
-    // The array blocks are not in the field table. `stats[0]` and
-    // `stats[2]` read 100 on every spawned retail player (the `health=100`
-    // trace lines of `mp_carentan-tdm-hit-target.txt`), through the
-    // gametype's `self.maxhealth = 100; self.health = self.maxhealth`.
+    // Not in the field table. The gametype sets `self.maxhealth = 100;
+    // self.health = self.maxhealth`.
     assert_eq!(
         (ours.health(), ours.max_health()),
         (100, 100),
@@ -419,9 +371,8 @@ fn the_playerstate_matches_retail_on_mp_pavlov() {
     check("mp_pavlov");
 }
 
-/// The other nationality branch: `mp_pavlov` joins allies as russians with a
-/// `mosin_nagant_mp`, `mp_carentan` as americans with an `m1carbine_mp`, so
-/// the pair catches a spawn that hardcodes either weapon set.
+/// Allies are russians on `mp_pavlov` and americans here: a hardcoded weapon
+/// set fails one of them.
 #[test]
 fn the_playerstate_matches_retail_on_mp_carentan() {
     check("mp_carentan");

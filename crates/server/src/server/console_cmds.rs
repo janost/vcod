@@ -52,11 +52,9 @@ impl Server {
         (self.game.fs.as_ref()).is_none_or(|fs| fs.resolve_mp_map(name).is_some())
     }
 
-    /// `Cbuf_Execute`: every queued line through [`Self::exec_console_line`].
-    /// A command pushed by a builtin during the script pass runs here, at the
-    /// top of the next tick, which is `EXEC_APPEND`. The frame loop runs it
-    /// ahead of [`crate::engine::tick`], as `Com_Frame` runs it ahead of
-    /// `SV_Frame`, so the time a command took is owed by the frames after it.
+    /// `Cbuf_Execute`: runs every queued line, a script's at the top of the next tick
+    /// (`EXEC_APPEND`). Ahead of [`crate::engine::tick`], as `Com_Frame` runs it ahead of
+    /// `SV_Frame`: the frames after owe the time a command took.
     pub fn drain_console(&mut self, now: Instant) {
         self.core.execs = 0;
         while let Some(text) = self.core.console.pop_front() {
@@ -73,15 +71,9 @@ impl Server {
         }
     }
 
-    /// `Cmd_ExecuteString` for the commands the map cycle and rcon use, then
-    /// `Cvar_Command`; anything else logs and drops, and prints nothing, as
-    /// retail's does for a command no one registered. `false` when a load left no level,
-    /// which stops the drain.
-    ///
-    /// A load that failed before the teardown (no paks, a map the paks do
-    /// not have, a bsp that would not parse) leaves the level that is
-    /// serving alone and is logged. One that failed after it (the map or
-    /// gametype scripts) goes on to another map ([`Self::load_failed`]).
+    /// Runs one line; an unknown command logs and prints nothing, as on retail. `false`
+    /// when a load left no level, which stops the drain: one that failed after the teardown
+    /// goes on to another map ([`Self::load_failed`]).
     pub(super) fn exec_console_line(&mut self, line: &str, now: Instant) -> bool {
         #[cfg(test)]
         crate::engine::contain::inject::fire(crate::engine::contain::inject::Site::Console);
@@ -156,19 +148,15 @@ impl Server {
                     log::warn!("{w}");
                 }
                 if !token.is_empty() {
-                    // A gametype the running level is not on discards what
-                    // exitLevel(true) asked to keep: `strcasecmp` against
-                    // the live value, not the latch (1.1d 0x80841c9, 1.5b
-                    // 0x8087c1b; doc section 5.2).
+                    // Another gametype discards what exitLevel(true) kept: `strcasecmp` against
+                    // the live value, not the latch (1.1d 0x80841c9, 1.5b 0x8087c1b; doc 5.2).
                     if !token.eq_ignore_ascii_case(&self.live_gametype())
                         && let Some(rt) = self.game.module.script.as_mut()
                     {
                         rt.host.save_persist = false;
                     }
-                    // Then a forced `Cvar_Set` whether or not it differed
-                    // (0x80841f3, 0x8087c4f), so the running table reads it
-                    // at once (coduo-diff.md 26) and `cvars` replays no
-                    // earlier `--set g_gametype` over it.
+                    // Then a forced `Cvar_Set` whether or not it differed (0x80841f3,
+                    // 0x8087c4f): no earlier `--set g_gametype` is replayed over it.
                     self.force_gametype(&token);
                 }
                 self.run_uo_rotation_words(now);
@@ -337,11 +325,9 @@ impl Server {
         true
     }
 
-    /// `Cmd_Exec_f` (UO 0x805fc9a): `arg` through the search path, `.cfg`
-    /// added when its last component has no `.`. The text goes ahead of
-    /// the rest of the buffer (`Cbuf_InsertText`), so its lines run once
-    /// the command that execed it is done. A drain runs
-    /// [`crate::engine::core::MAX_EXECS`] of them.
+    /// `Cmd_Exec_f` (UO 0x805fc9a): `arg` through the search path, `.cfg` added when its
+    /// last component has no `.`. `Cbuf_InsertText` puts the text ahead of the rest of the
+    /// buffer. At most [`crate::engine::core::MAX_EXECS`] a drain.
     pub(super) fn exec_file(&mut self, arg: &str) {
         if let Some(line) = self.core.over_execs(&format!("exec {arg}")) {
             if !line.is_empty() {
@@ -369,10 +355,9 @@ impl Server {
         }
     }
 
-    /// UO's rotation words (coduo-diff.md 26.2.1), in walk order: `exec`
-    /// runs its line at once, so the file's text waits ahead of the queued
-    /// map; `allow_jeeps` and `allow_tanks` are forced `Cvar_Set`s, and a
-    /// changed value drops `savePersist` as `gametype`'s does.
+    /// UO's rotation words (coduo-diff.md 26.2.1): `exec` runs at once, so the file's text
+    /// waits ahead of the queued map; `allow_jeeps` and `allow_tanks` are forced
+    /// `Cvar_Set`s, and a changed value drops `savePersist`.
     fn run_uo_rotation_words(&mut self, now: Instant) {
         use crate::engine::rotation::UoWord;
         for w in std::mem::take(&mut self.game.rotation.uo) {
@@ -395,9 +380,8 @@ impl Server {
     }
 
     /// UO's `SV_Map_f` (0x8088275): `exec <map>_<g_gametype>.cfg`, both
-    /// lowercased, ahead of the load, the gametype as the running table
-    /// holds it (a latched `set` waits). 1.1 and 1.5 run none
-    /// (coduo-diff.md 26).
+    /// lowercased, ahead of the load; a latched gametype waits. 1.1 and 1.5 run
+    /// none (coduo-diff.md 26).
     pub(super) fn exec_map_cfg(&mut self, map: &str) {
         if !self.game.proto.is_uo() {
             return;
@@ -448,10 +432,9 @@ impl Server {
         Some(n)
     }
 
-    /// The tail both bans share (0x8084394, 0x8084524). Retail 1.1 sends
-    /// `banUser <ip>` to the authorize server and leaves the client
-    /// connected; vcod keeps the client's guid in `ban.txt` instead, where
-    /// 1.5 keeps its own (docs/research/cod11-server-handshake.md, "Bans").
+    /// The tail both bans share (0x8084394, 0x8084524). Retail 1.1 tells the
+    /// authorize server and leaves the client connected; vcod puts his guid
+    /// into `ban.txt` instead (cod11-server-handshake.md, "Bans").
     fn ban_slot(&mut self, slot: usize, now: Instant) {
         let Some(c) = self.core.clients[slot]
             .as_ref()
@@ -479,10 +462,9 @@ impl Server {
         self.print(&format!("{name} was banned from coming back\n"));
     }
 
-    /// 1.5's ban tail (cod_lnxded 1.5b 0x8089121): nothing for a client
-    /// without a guid or one already in `ban.txt`, else the guid and the
-    /// cleaned name appended and the client kicked, with no print
-    /// (docs/research/cod11-server-handshake.md, "Permanent bans on 1.5").
+    /// 1.5's ban tail (0x8089121): the guid and the cleaned name appended to
+    /// `ban.txt` and the client kicked, with no print; nothing for one without
+    /// a guid (cod11-server-handshake.md, "Permanent bans on 1.5").
     fn ban_slot_v15(&mut self, slot: usize, guid: i32, name: &str, now: Instant) {
         if guid == 0 || self.core.bans.is_banned(guid) {
             return;
@@ -493,10 +475,9 @@ impl Server {
         self.kick_slot(slot, now);
     }
 
-    /// 1.5's `tempBanUser`/`tempBanClient` past the lookup (cod_lnxded 1.5b
-    /// 0x8087f2a, 0x8088087): the kick, then, for a client with a guid,
-    /// `%s (guid %i) was kicked for cheating` and the guid into the table
-    /// (docs/research/cod11-server-handshake.md, "Bans").
+    /// 1.5's `tempBanUser`/`tempBanClient` past the lookup (0x8087f2a,
+    /// 0x8088087): the kick, then `%s (guid %i) was kicked for cheating` and
+    /// the guid into the table (cod11-server-handshake.md, "Bans").
     fn temp_ban_slot(&mut self, slot: usize, now: Instant) {
         let banned = self.core.clients[slot].as_ref().map(|c| {
             (
@@ -542,11 +523,9 @@ impl Server {
         names
     }
 
-    /// `Com_Error(ERR_DROP)` (cod_lnxded 0x806b93c) on a dedicated server:
-    /// the `ERROR:` banner, then `SV_Shutdown` with `com_errorEntered` set,
-    /// which skips `SV_FinalMessage`, so a client hears nothing and times
-    /// out. The process stays, idle, like after `killserver`
-    /// (docs/research/cod11-movers.md 18).
+    /// `Com_Error(ERR_DROP)` (0x806b93c): the `ERROR:` banner, then
+    /// `SV_Shutdown` without `SV_FinalMessage`, so a client hears nothing and
+    /// times out. The process stays, idle (cod11-movers.md 18).
     pub(super) fn drop_level(&mut self, error: &str) {
         log::error!("ERROR: {error}");
         self.shutdown();
@@ -623,10 +602,9 @@ impl Server {
         }
     }
 
-    /// `SV_GetPlayerByName` (0x8083aa0): the first slot in use whose name
-    /// matches `name` case-insensitively, as is or with its colour codes
-    /// stripped. A zombie's name is gone with its userinfo, so it matches
-    /// only an empty one.
+    /// `SV_GetPlayerByName` (0x8083aa0): the first slot whose name matches
+    /// case-insensitively, as is or without its colour codes. A zombie's name
+    /// is gone, so it matches only an empty one.
     pub(super) fn player_by_name(&mut self, name: &str) -> Option<usize> {
         let found = (0..self.core.clients.len()).find(|&slot| {
             let n = match (&self.core.clients[slot], &self.game.zombies[slot]) {
@@ -714,10 +692,8 @@ impl Server {
         }
     }
 
-    /// A cvar in the running level's table; `None` with no level or no
-    /// value. The level stamps `g_gametype` and `sv_maxclients` at load and
-    /// a console write never reaches them there, so this is the live half
-    /// of the latch.
+    /// A cvar in the running level's table: the live half of the latch, since a
+    /// console write of `g_gametype` or `sv_maxclients` waits for a load.
     pub(super) fn level_cvar(&self, name: &str) -> Option<String> {
         let v = self.game.module.script.as_ref()?.cvars().get(name);
         (!v.is_empty()).then(|| v.to_string())
@@ -877,8 +853,7 @@ mod tests {
     use super::*;
     use crate::server::tests::*;
 
-    /// Configs that exec each other end the drain with one line; every
-    /// other line runs, and the next drain execs again.
+    /// Every other line runs, and the next drain execs again.
     #[test]
     fn a_config_that_execs_itself_ends_the_drain() {
         let now = Instant::now();
@@ -903,13 +878,8 @@ mod tests {
         }
     }
 
-    /// A restart starts the level on the compile the outgoing level loaded;
-    /// a map load and a new overlay compile again (map-cycle doc, 4.7).
-    /// `games_mp.log` across a `map_restart`, a map load and `quit`, as
-    /// the retail 1.1d run wrote it (cod11-map-cycle.md 9): the separator
-    /// and `InitGame:` at each `G_InitGame`, `RestartGame:` closing the
-    /// restarted level, `ShutdownGame:` the others, the script's
-    /// `logPrint` between.
+    /// cod11-map-cycle.md 9: the separator and `InitGame:` at each `G_InitGame`,
+    /// `RestartGame:` closing the restarted level, `ShutdownGame:` the others.
     #[test]
     fn games_mp_log_follows_the_levels() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -956,10 +926,8 @@ mod tests {
         assert!(text.lines().all(|l| l.as_bytes()[3] == b':'), "{text}");
     }
 
-    /// UO's `map` execs `<map>_<gametype>.cfg` ahead of the load and runs
-    /// its lines after it, the first load included; a latched gametype
-    /// waits, a rotation's goes at once and `noautoexec` skips it, as the
-    /// retail 1.51b runs (coduo-diff.md 26).
+    /// Ahead of the load, its lines after it. A latched gametype waits, a
+    /// rotation's goes at once and `noautoexec` skips it (coduo-diff.md 26).
     #[test]
     fn uo_map_execs_the_maps_gametype_cfg() {
         let Some(mut fs) = vcod_common::testing::uo_fs() else {
@@ -1062,8 +1030,8 @@ mod tests {
         (out, sv.core.console.drain(..).collect())
     }
 
-    /// coduo-diff.md 26.2.1, the live run: `exec` runs the file at once,
-    /// its text waits behind the map, and the map skips its own cfg.
+    /// Its text waits behind the map, which skips its own cfg (coduo-diff.md
+    /// 26.2.1).
     #[test]
     fn uo_rotation_exec_runs_the_file_after_a_noautoexec_map() {
         let mut now = Instant::now();
@@ -1095,8 +1063,7 @@ mod tests {
         assert_eq!(sv.level_cvar("vc_cfg").as_deref(), Some("r\u{f6}t_a"));
     }
 
-    /// `allow_jeeps <v>`: a forced `Cvar_Set` the running level reads at
-    /// once; a changed value drops `savePersist`, a repeated one keeps it.
+    /// A changed value drops `savePersist`, a repeated one keeps it.
     #[test]
     fn uo_rotation_allow_jeeps_sets_scr_allow_jeeps() {
         let now = Instant::now();
@@ -1138,8 +1105,7 @@ mod tests {
         assert_eq!(queue, ["map_restart"]);
     }
 
-    /// 1.1d and 1.5b skip UO's words as unknown (1.5b live, coduo-diff.md
-    /// 26.2.1): no exec, no `noautoexec`, no cvar.
+    /// 1.1d and 1.5b skip them as unknown (coduo-diff.md 26.2.1).
     #[test]
     fn rotation_words_are_uo_s_alone() {
         let now = Instant::now();
@@ -1164,9 +1130,8 @@ mod tests {
         assert_eq!(queue, ["map mp_x noautoexec"]);
     }
 
-    /// `scriptUsage` on retail 1.1d, mp_brecourt `tdm` (handshake doc,
-    /// "Console commands over rcon"): the gametype's two waits, then the
-    /// 32 minefield threads, in code address order, not by file name.
+    /// By code address: the gametype's two waits, then the 32 minefield threads
+    /// (handshake doc, "Console commands over rcon").
     #[test]
     fn script_usage_orders_files_as_retail() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1252,11 +1217,8 @@ mod tests {
         "/../gsc/tests/fixtures/semantics/client-probes/probe_usage.gsc"
     ));
 
-    /// `scriptUsage` under `probe_usage` on retail 1.1d, mp_brecourt, at
-    /// `developer 1` (`tests/fixtures/usage/`, handshake doc, "Console
-    /// commands over rcon"), byte for byte: every group's counts, each
-    /// position's file, line, source line and caret, the entity and HUD
-    /// element lines.
+    /// `client-probes/probe_usage` at `developer 1`, byte for byte (handshake
+    /// doc, "Console commands over rcon").
     #[test]
     fn script_usage_counts_as_retail() {
         let Some(ours) = usage_under("probe_usage", PROBE_USAGE, "1", ["", "", ""]) else {
@@ -1270,9 +1232,8 @@ mod tests {
         assert_eq!(ours, usage_reply(retail));
     }
 
-    /// The same at `developer 0`: each position is `@ <offset>`. vcod's
-    /// offsets count its own instructions, so only their order is
-    /// retail's.
+    /// Each position is `@ <offset>`: vcod's offsets count its own
+    /// instructions, so only their order is retail's.
     #[test]
     fn script_usage_prints_offsets_at_developer_0() {
         let Some(ours) = usage_under("probe_usage", PROBE_USAGE, "0", ["", "", ""]) else {
@@ -1305,11 +1266,8 @@ mod tests {
         }
     }
 
-    /// `probe_usage_ents` on retail 1.1d, mp_brecourt (handshake doc,
-    /// "Console commands over rcon"): the caret under a path call and a
-    /// method call through a pointer, and the entity line under each
-    /// `probe_mode`: only the entities script reached, a named radiant key
-    /// or the spawn gave an object count.
+    /// `probe_usage_ents` (handshake doc, "Console commands over rcon"): only entities the
+    /// script reached, a named radiant key or the spawn gave an object count.
     #[test]
     fn script_usage_entities_as_retail() {
         const SRC: &str = include_str!(concat!(
@@ -1365,9 +1323,7 @@ mod tests {
             let ours = usage_under("probe_usage_ents", SRC, "1", mode).unwrap();
             assert_eq!(held(&ours), (count, usage), "{mode:?}: {ours}");
         }
-        // Naming three radiant keys stores them: `export` once,
-        // `script_noteworthy` twice, `script_gameobjectname` 27 times
-        // (retail 63, 314, one more object for the trigger_lookat).
+        // Naming three radiant keys stores them: once, twice and 27 times.
         const KEYS: &str = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../gsc/tests/fixtures/semantics/client-probes/probe_usage_keys.gsc"
@@ -1376,9 +1332,8 @@ mod tests {
         assert_eq!(held(&keys), (63, 314));
     }
 
-    /// An rcon line is tokenized whole, comments dropped, rebuilt and
-    /// tokenized again; the cvar reads are what retail 1.1d, 1.5b and UO
-    /// 1.51b printed (cod11-server-handshake.md, "rcon").
+    /// Tokenized whole, comments dropped, rebuilt and tokenized again
+    /// (cod11-server-handshake.md, "rcon").
     #[test]
     fn an_rcon_line_loses_its_comments_like_retail() {
         let mut t = Instant::now();
@@ -1411,8 +1366,7 @@ mod tests {
         assert!(text.contains("\\sv_hostname\\abc\\"), "{text}");
     }
 
-    /// The replies a retail server gave (docs/research/cod11-server-handshake.md,
-    /// "rcon").
+    /// cod11-server-handshake.md, "rcon".
     #[test]
     fn rcon_answers_like_retail() {
         let t = Instant::now();
@@ -1452,9 +1406,7 @@ mod tests {
         assert_eq!(rcon(&mut sv, "new bogus_cmd", t), ["print\n"]);
     }
 
-    /// Two requests 510 ms apart read in one tick: retail handles each as it
-    /// arrives, so both are answered; the window reads the handling moment,
-    /// not the tick's (cod11-server-handshake.md, "rcon").
+    /// Two requests 510 ms apart read in one tick are both answered.
     #[test]
     fn rcon_s_window_reads_each_request_s_own_moment() {
         let t = Instant::now();
@@ -1475,10 +1427,7 @@ mod tests {
         assert_eq!(answered, 2);
     }
 
-    /// `dedicated 2` heartbeats on the first frame, again when the first
-    /// client connects, and flatlines on `quit`; the port is always 20510.
-    /// `kick`, `dumpuser`, `serverinfo` and `say` against the replies a
-    /// retail server gave (handshake doc, "rcon commands").
+    /// Handshake doc, "rcon commands".
     #[test]
     fn rcon_admin_commands_answer_like_retail() {
         let t = Instant::now();
@@ -1533,8 +1482,7 @@ mod tests {
         assert!(sv.game.zombies[0].is_some());
     }
 
-    /// `set` writes the running level's table and a bare name reads it back
-    /// in `Cvar_Command`'s format; `g_gametype` is latched until a load.
+    /// In `Cvar_Command`'s format; `g_gametype` is latched until a load.
     #[test]
     fn rcon_set_and_query_cvars_like_retail() {
         let t = Instant::now();
@@ -1610,8 +1558,7 @@ mod tests {
         assert!(sv.configstring(0).contains("\\sv_hostname\\newname"));
     }
 
-    /// A client whose next message is not due and too long for one packet
-    /// reads all of its last one.
+    /// His next message is not due, and the last is too long for one packet.
     #[test]
     fn a_shutdown_sends_the_whole_last_message() {
         let t = Instant::now();
@@ -1633,9 +1580,7 @@ mod tests {
         assert_eq!(whole, 2, "both of `SV_FinalMessage`'s passes");
     }
 
-    /// A panic in a command run over rcon counts as a level panic: it is
-    /// answered, the redirect ends, and the map loads again through the
-    /// console.
+    /// It counts as a level panic: it is answered and the redirect ends.
     #[test]
     fn a_panic_over_rcon_loads_the_map_again() {
         use crate::engine::contain::{self, inject};
@@ -1651,8 +1596,7 @@ mod tests {
         assert!(sv.fatal().is_none());
     }
 
-    /// `quit` runs `SV_FinalMessage("EXE_SERVERQUIT")` and exits without
-    /// answering the rcon that asked for it.
+    /// `SV_FinalMessage("EXE_SERVERQUIT")`.
     #[test]
     fn quit_tells_the_clients_and_answers_nothing() {
         let t = Instant::now();
@@ -1680,9 +1624,8 @@ mod tests {
         assert!(sv.take_outgoing().is_empty());
     }
 
-    /// `SV_FinalMessage`'s snapshots are built fresh off a clock that has
-    /// not moved: a cmd parsed after the last frame shows in their
-    /// `commandTime`, as on 1.1d (handshake doc, Shutdown).
+    /// Built off a clock that has not moved: the cmds show in their
+    /// `commandTime` (handshake doc, Shutdown).
     #[test]
     fn the_final_snapshots_carry_the_cmds_parsed_since_the_frame() {
         let t = Instant::now();
@@ -1744,9 +1687,7 @@ mod tests {
         }
     }
 
-    /// A stdin line reaches the game's cvars and `quit` ends the server,
-    /// run by the console as an rcon line is (cod11-server-handshake.md,
-    /// "The stdin console").
+    /// As an rcon line does (cod11-server-handshake.md, "The stdin console").
     #[test]
     fn a_stdin_line_runs_on_the_console() {
         let t = Instant::now();
@@ -1765,8 +1706,7 @@ mod tests {
         assert!(sv.quit_requested());
     }
 
-    /// The tty console's tab asks the frame loop for its names: the
-    /// version's commands, then the cvars.
+    /// The version's commands, then the cvars.
     #[test]
     fn a_tab_gets_the_commands_and_cvars() {
         let t = Instant::now();
@@ -1786,10 +1726,8 @@ mod tests {
         assert!(names.iter().any(|n| n == "scr_dm_timelimit"));
     }
 
-    /// `banUser` and `banClient` against the replies a retail server gave
-    /// (handshake doc, "Bans"). The client stays connected, as on retail; a
-    /// banned address off the LAN is refused its next challenge, and a LAN
-    /// one is not, since retail never asks the authorize server about it.
+    /// Handshake doc, "Bans": the client stays; a banned address off the LAN is
+    /// refused its next challenge, a LAN one is not.
     #[test]
     fn rcon_bans_answer_like_retail() {
         let t = Instant::now();
@@ -1832,9 +1770,8 @@ mod tests {
         );
     }
 
-    /// 1.5's temporary ban (handshake doc, "Bans"): refused with retail's
-    /// own error while the entry is no older than `sv_kickBanTime`, read at
-    /// the check, so a longer time revives an expired ban.
+    /// `sv_kickBanTime` is read at the check, so a longer time revives an
+    /// expired ban (handshake doc, "Bans").
     #[test]
     fn a_temporary_ban_lasts_sv_kickbantime_read_at_the_check() {
         let t = Instant::now();
@@ -1868,11 +1805,8 @@ mod tests {
         assert_eq!(reply(&mut sv).1, "error");
     }
 
-    /// 1.5's `ban.txt` (handshake doc, "Permanent bans on 1.5"): a LAN client
-    /// has no guid, so `banUser` answers an empty print and leaves it on,
-    /// as the retail 1.5b server did; an off-LAN one is kicked and refused
-    /// with retail's string, and `unbanUser` drops it by its cleaned name
-    /// with retail's replies.
+    /// Handshake doc, "Permanent bans on 1.5": a LAN client has no guid, so
+    /// `banUser` prints nothing and leaves him on.
     #[test]
     fn a_15_ban_kicks_off_lan_refuses_and_unbans_by_name() {
         let t = Instant::now();
@@ -1921,10 +1855,8 @@ mod tests {
         assert_eq!(reply(&mut sv).1, "challengeResponse");
     }
 
-    /// `killserver` tells every client `EXE_SERVERKILLED`, answers nothing,
-    /// and leaves a process that reads no packet; retail's rcon, `getinfo`
-    /// and `status` all went unanswered after it. A console `map` brings
-    /// the server back.
+    /// It answers nothing, and rcon, `getinfo` and `status` go unanswered after
+    /// it. A console `map` brings the server back.
     #[test]
     fn killserver_shuts_down_and_keeps_the_process() {
         let t = Instant::now();
@@ -1967,10 +1899,8 @@ mod tests {
         assert_eq!(reply(&mut sv).1, "infoResponse");
     }
 
-    /// `devmap` is `map` plus `sv_cheats 1`, written after the load so the
-    /// gamestate still carries the old value; `map` writes it back to 0.
-    /// The replies and the systeminfo values are retail's (handshake doc,
-    /// "Console commands over rcon").
+    /// `sv_cheats` is written after the load, so the gamestate still has the
+    /// old value (handshake doc, "Console commands over rcon").
     #[test]
     fn devmap_turns_cheats_on_and_map_turns_them_off() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -2021,10 +1951,8 @@ mod tests {
         );
     }
 
-    /// A restart over rcon, by `map_restart` or by `map` on the map already
-    /// serving, answers with the game module's banner block; retail's reply
-    /// was these bytes, client or not and whatever the argument (handshake
-    /// doc, "Console commands over rcon").
+    /// Also by `map` on the map already serving, client or not (handshake doc,
+    /// "Console commands over rcon").
     #[test]
     fn a_restart_over_rcon_prints_the_game_banner() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -2047,10 +1975,7 @@ mod tests {
         }
     }
 
-    /// `map` of another map answers with the outgoing game's shutdown, the
-    /// spawn's two lines, the search path with each pak's file count and
-    /// their total, then the incoming game's banner, as retail 1.1d's did
-    /// over rcon (handshake doc, "Console commands over rcon").
+    /// Handshake doc, "Console commands over rcon".
     #[test]
     fn a_map_change_over_rcon_prints_the_spawn_and_the_search_path() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {

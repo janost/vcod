@@ -1,8 +1,7 @@
-//! The server's engine/game boundary. `Server` is `Engine<Cod1Game>`: the
-//! shared engine state (`crate::engine::EngineCore`) beside [`Cod1Game`],
-//! which holds the engine state CoD1 still keeps itself and its game module
-//! ([`Cod1Module`], what retail's `game.mp.i386.so` owns: `G_InitGame`,
-//! `ClientThink`, `G_RunFrame`, the script callbacks).
+//! `Server` is `Engine<Cod1Game>`: the shared engine state
+//! (`crate::engine::EngineCore`) beside [`Cod1Game`], which holds the engine
+//! state CoD1 still keeps itself and its game module ([`Cod1Module`], what
+//! retail's `game.mp.i386.so` owns).
 
 use super::*;
 use crate::engine::rotation::{Keywords, Words};
@@ -26,10 +25,9 @@ pub struct Cod1Game {
     /// `sv_serverid`, `0x10` per map load plus the restart count in the low
     /// nibble. u8 because the client echoes it in a one-byte header field.
     pub(super) server_id: u8,
-    /// `CS_ZOMBIE` slots by index: a dropped client kept for
-    /// [`ZOMBIE_TIME`] past its last packet so the drop notice reaches it.
-    /// The game has already disconnected it, so it lives beside `clients`
-    /// rather than in it; a slot is free only when both are `None`.
+    /// `CS_ZOMBIE` slots by index: a dropped client kept for [`ZOMBIE_TIME`]
+    /// past its last packet so that the drop notice reaches it. A slot is free
+    /// only when this and `clients` are both `None`.
     pub(super) zombies: Vec<Option<Client>>,
     /// [`Server::pin_stuck_rand`]'s generator.
     pub(super) stuck_rand: Option<vcod_common::rng::GlibcRand>,
@@ -54,19 +52,17 @@ pub struct Cod1Game {
     /// The ack time of the packet being handled, when it differs from
     /// `sv_time_ms` (`Server::handle_packet_acked`).
     pub(super) ack_time_ms: Option<i32>,
-    /// Retail's `+set name value` as `Com_StartupVariable` applies it: last
-    /// in the first level's `cvars`, over `default_mp.cfg` and the config's
-    /// own, so a run can turn a script cvar such as `scr_friendlyfire` on
-    /// without a code change. Also where a latched `sv_maxclients` waits.
+    /// Retail's `+set name value` (`Com_StartupVariable`): last in the first
+    /// level's `cvars`, over `default_mp.cfg` and the config's own. A latched
+    /// `sv_maxclients` waits here too.
     pub(super) cvar_overrides: Vec<(String, String)>,
     /// The paks, kept past `load_scripts` because a shot loads the victim's
     /// models to trace against. `None` on a host with none.
     pub(super) fs: Option<Rc<vcod_common::pk3::Pk3Fs>>,
     /// The pak cvars of the mounted search path, systeminfo's lists.
     pub(super) paks: configstrings::PakLists,
-    /// The last systeminfo `refresh_fall_heights` built and what it was
-    /// built from: the same inputs build the same string, pak trim and all.
-    /// Last, 1.1's shorter copy for a client past its gamestate
+    /// The last systeminfo `refresh_fall_heights` built, from what, and 1.1's
+    /// shorter copy for a client past its gamestate
     /// (`configstrings::mid_level_systeminfo`).
     pub(super) systeminfo: Option<(SystemInfoKey, String, Option<String>)>,
     /// The pure checksums a `cp` is checked against, keyed with this
@@ -80,29 +76,20 @@ pub struct Cod1Game {
     /// every snapshot's `snapFlags` (doc section 3 step 13, section 4
     /// step 4).
     pub(super) snap_flag_server_bit: u32,
-    /// The cvar table the outgoing level left, stashed when its script is
-    /// dropped. Retail's `Cvar_Set` writes a process-global table that no
-    /// level boundary clears, so a script's `setCvar` outlives both a
-    /// restart and a map change; rebuilding from `default_mp.cfg` alone
-    /// would lose it.
+    /// The outgoing level's cvars: retail's table outlives restarts and map
+    /// changes.
     pub(super) carried_cvars: Option<crate::cvars::Cvars>,
-    /// `g_gametype` and `sv_maxclients` as the running level actually loaded
-    /// with, read off the table `load_scripts_with` built. Doc section 4
-    /// step 3 compares retail's latched value against its live one; this is
-    /// the same comparison's left-hand side, and it has to be the built
-    /// value rather than `cfg`, since a `+set` override outranks `cfg` in
-    /// [`Self::cvars`] and comparing against `cfg` escalates every restart
-    /// for the whole run.
+    /// `g_gametype` and `sv_maxclients` the running level loaded with, for the
+    /// restart's latch test (map-cycle doc 4 step 3). Not `cfg`'s, which a
+    /// `+set` outranks.
     pub(super) level_cvars: Option<(String, String)>,
-    /// The running table's `g_gametype` as the engine last wrote it or
-    /// latched a console `set` against it. A different value there is the
-    /// level's own `setCvar`, a forced set that clears the latch
+    /// The running table's `g_gametype` as the engine last wrote it or latched a `set`
+    /// against it: another value there is the level's own `setCvar`, which clears the latch
     /// (`Server::adopt_script_gametype`, map-cycle doc 5.5.2).
     pub(super) gametype_seen: Option<String>,
-    /// The game module's own `g_gametype` vmCvar: the table's value as of the
-    /// top of the last game frame (`G_UpdateCvars`), or the one the level
-    /// loaded under. A persisting restart loads this one's scripts
-    /// (map-cycle doc 5.5.2, "The game's copy").
+    /// The game module's own `g_gametype` vmCvar: the table's value at the top
+    /// of the last game frame, or the one the level loaded under. A persisting
+    /// restart loads its scripts (map-cycle doc 5.5.2, "The game's copy").
     pub(super) gametype_copy: Option<String>,
     /// `svs.time` of the last spawn or restart, for the same-frame guard
     /// (doc section 4 step 1).
@@ -113,10 +100,9 @@ pub struct Cod1Game {
     /// `SV_AddTestClient`'s process-wide `bot%d` counter (cod_lnxded
     /// 0x80e2f9c), which `addTestClient` advances through the host's copy.
     pub(super) test_client_counter: u32,
-    /// The slots a UDP client's connect ever took, bit per slot: their
-    /// `netchan.remoteAddress` is an IP for good, which
-    /// `SV_DirectConnect`'s reconnect check never matches against a test
-    /// client's (cod11-gsc-object-model.md 25).
+    /// The slots a UDP client's connect ever took, a bit a slot: their address
+    /// is an IP for good, which `SV_DirectConnect`'s reconnect check never
+    /// matches against a test client's (cod11-gsc-object-model.md 25).
     pub(super) udp_slots: u64,
     /// The frames the killcam replays, kept while script has `setarchive`
     /// on and cleared by every level load (`crate::archive`).
@@ -155,18 +141,15 @@ pub struct Cod1Game {
     pub(super) tick_wall: (Option<f32>, u32),
 }
 
-/// The game module's state for CoD1 (1.1, 1.5 and UO): the script, the
-/// tables it loaded, the shot and blast bookkeeping, and the bots. The
-/// engine keeps the clients, the world's collision and the shared
-/// `rand()` stream and lends them to the game's calls.
+/// CoD1's game module (1.1, 1.5 and UO): the script, the tables it loaded, the
+/// shot and blast bookkeeping, and the bots. The engine lends it the clients,
+/// the collision and the shared `rand()`.
 pub struct Cod1Module {
-    /// Test-facing: the next rockets' `gunrandom` pairs, a retail
-    /// capture's, in place of `rng`'s ([`Server::pin_spread_draws`]).
+    /// The next rockets' `gunrandom` pairs, a retail capture's, in place of
+    /// `rng`'s ([`Server::pin_spread_draws`]).
     pub(super) spread_draws: std::collections::VecDeque<(f32, f32)>,
-    /// The next level's script seed, `G_InitGame`'s `Rand_Init` argument:
-    /// retail passes the wall clock at every load and restart, so no level
-    /// repeats the last one's draws (map-cycle doc 4.8). Stepped at every
-    /// load, from `RNG_SEED` under [`Server::new`].
+    /// The next level's script seed, `Rand_Init`'s argument, stepped at every
+    /// load: retail passes the wall clock (map-cycle doc 4.8).
     pub(super) level_seed: u64,
     /// [`Server::test_seed_rng`]'s seed, xored into each level's `srand`
     /// and script seed so a seeded test's draws follow its seed; 0
@@ -200,11 +183,9 @@ pub struct Cod1Module {
     /// The grafted player skeletons shots trace against, built on first
     /// use (`crate::game::hitrig`).
     pub(super) hit_rigs: crate::game::hitrig::HitRigs,
-    /// Weapons the moves themselves switched to, by slot: only a change the
-    /// machine made, so a playerstate reset from outside a move is not one.
-    /// `tick` writes each back onto the script host before the mirror reads
-    /// it, which is what keeps a switch from being undone the frame after it
-    /// lands.
+    /// Weapons the moves themselves switched to, by slot, written back to the
+    /// host before its mirror reads it: else the switch is undone the next
+    /// frame.
     pub(super) weapon_changes: Vec<(usize, u8)>,
     /// One `.gsc` answered from memory instead of the paks
     /// ([`Server::overlay_script`]); `None` unless `--gametype-script` or a test set it.

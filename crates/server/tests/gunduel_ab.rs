@@ -1,15 +1,8 @@
-//! Two gunners in each other's arc, ours against retail's.
-//! `client-probes/probe_gunduel` puts an allied gunner on mp_carentan's gun
-//! at (1712 1830 8) and moves the map's other gun 300 units in front of it,
-//! facing back, for an axis gunner; both are `--probe-uo-weapon direct`
-//! clients, mounted by `useby`, their views and triggers set by the script.
-//! One sweeps his gun while the other holds the trigger on his chest, then
-//! the roles swap, then both fire at once and, 0.5 s in, every hit kills.
-//! Each hit logs its point and a grid of `bulletTrace`s round it, which
-//! reads the pose the round met; every frame logs each gunner's origin
-//! (docs/research/cod11-turrets.md 13.10).
-//!
-//! Needs `COD_DIR` at a 1.1, 1.5 or UO install.
+//! Two gunners in each other's arc against retail's
+//! (`client-probes/probe_gunduel`, cod11-turrets.md 13.10): one sweeps his gun
+//! under the other's fire, the roles swap, then both fire and every hit kills.
+//! Each hit logs its point and a grid of `bulletTrace`s, which reads the pose
+//! the round met.
 
 use crate::common;
 
@@ -69,11 +62,8 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     sv.set_protocol(proto);
     sv.overlay_script("maps/mp/gametypes/probe_gunduel", SCRIPT);
     sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
-    // The bodies and gear retail's character scripts drew (`PROBE
-    // models`), which the probe puts on ours' players. 1.5's and UO's
-    // scripts attach every one with ignoreCollision (`pak8.pk3`'s
-    // `character/mp_*` and `_utility_mp::attachFromArray`, which UO loads
-    // from `main/` too).
+    // The bodies and gear retail's character scripts drew. 1.5's and UO's scripts attach
+    // every one with ignoreCollision (`_utility_mp::attachFromArray`).
     let flagged =
         proto.transport.version != vcod_common::net::protocol::PROTOCOL_V1.transport.version;
     for l in c

@@ -35,9 +35,8 @@ fn run(sv: &mut Cod4Server, now: &mut Instant, ms: u64) {
     }
 }
 
-/// `koth::SetupRadios` finds every radio inside its `radiotrigger` brush
-/// (`isTouching`, a point against the trigger's brushes), so mp_crash's
-/// level runs koth instead of `AbortLevel`'s dm.
+/// `koth::SetupRadios`' `isTouching`, a point against the trigger's brushes:
+/// without a radio `AbortLevel` runs dm.
 #[test]
 fn koth_on_mp_crash_finds_its_radios() {
     let Some((mut sv, _)) = level("mp_crash", "koth", 1000) else {
@@ -53,8 +52,7 @@ fn koth_on_mp_crash_finds_its_radios() {
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
 }
 
-/// `--set g_gametype=koth` before the load runs koth, not the config's
-/// `war`, as retail's `+set g_gametype koth` does.
+/// `--set g_gametype=koth`, as retail's `+set` does.
 #[test]
 fn a_set_gametype_before_the_load_runs_that_gametype() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -83,8 +81,7 @@ fn a_set_gametype_before_the_load_runs_that_gametype() {
     ));
 }
 
-/// `dom`'s flags show their compass icons through `objective_state(id,
-/// "active")`, a state 1.7 reads (0x80c210a): the setup runs clean.
+/// `objective_state(id, "active")`, a state 1.7 reads (0x80c210a).
 #[test]
 fn dom_flags_set_their_objectives_active() {
     let Some((mut sv, _)) = level("mp_crash", "dom", 1000) else {
@@ -99,10 +96,8 @@ fn dom_flags_set_their_objectives_active() {
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
 }
 
-/// A `fast_restart` keeps the configstrings, so `_hardpoints::init`'s
-/// second `precacheLocationSelector("map_artillery_selector")` finds its
-/// name there, which 1.7 only prints at `developer` (0x80bc5f2): the
-/// restarted `sd` level runs clean.
+/// The configstrings are kept, and 1.7 only prints a name found again at
+/// `developer` (0x80bc5f2).
 #[test]
 fn an_sd_fast_restart_precaches_the_selector_again_without_an_error() {
     let Some((mut sv, mut now)) = level("mp_crash", "sd", 1000) else {
@@ -121,9 +116,7 @@ fn an_sd_fast_restart_precaches_the_selector_again_without_an_error() {
     );
 }
 
-/// mp_backlot's `misc_turret`s (`weapon_saw_MG_setup`) take their tags
-/// (`tag_aim`, `tag_player`, `tag_flash`, ...) off the zones' xmodel, not
-/// a pak's, where CoD4 has none.
+/// `tag_aim`, `tag_player`, `tag_flash`: CoD4 has no pak's xmodel.
 #[test]
 fn the_map_turrets_take_their_tags_from_the_zones() {
     let Some((sv, _)) = level("mp_backlot", "war", 200) else {
@@ -136,10 +129,8 @@ fn the_map_turrets_take_their_tags_from_the_zones() {
     }
 }
 
-/// `play_sound_on_tag` on a destructible car links its sound origin to a
-/// bone of the car's zone model, as a destroyed part's sound does: a CoD4
-/// `linkTo` reads the zone's bind tags, which the search path lacks (the
-/// map sweep's mp_backlot `sab`, cod4-gsc.md 3.4).
+/// A `linkTo` reads the zone's bind tags, which the search path lacks
+/// (cod4-gsc.md 3.4).
 #[test]
 fn a_sound_links_to_a_destructible_cars_tag() {
     let Some((mut sv, mut now)) = level("mp_backlot", "war", 500) else {
@@ -171,11 +162,8 @@ fn a_sound_links_to_a_destructible_cars_tag() {
     );
 }
 
-/// The `sd` and `sab` bomb's `visuals[0] radiusDamage(origin, 512, 200,
-/// 20, player)` names its attacker: 1.7's builtin (0x80bdab0) reads the
-/// fifth argument, so the stock `Callback_PlayerKilled` reads the planter,
-/// not the world (the map sweep's `Callback_PlayerKilled:4787` errors,
-/// cod4-combat.md 10.10).
+/// 1.7's `radiusDamage` (0x80bdab0) reads the fifth argument: `Callback_PlayerKilled` reads
+/// the planter, not the world (cod4-combat.md 10.10).
 #[test]
 fn a_bomb_blast_credits_its_attacker() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
@@ -204,11 +192,8 @@ fn a_bomb_blast_credits_its_attacker() {
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
 }
 
-/// A blast with no attacker (`sd.gsc` 807, `_destructible.gsc` 1064)
-/// hands the callbacks the world, whose classname `SP_worldspawn`
-/// (0x80c83ea) sets to `worldspawn`, so `Callback_PlayerKilled:4787`'s
-/// `attacker.classname == "script_vehicle"` compares two strings
-/// (cod4-gsc.md 3.5).
+/// `SP_worldspawn` (0x80c83ea) sets its classname to `worldspawn`, which
+/// `Callback_PlayerKilled` compares (cod4-gsc.md 3.5).
 #[test]
 fn a_blast_with_no_attacker_names_the_world() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
@@ -233,9 +218,7 @@ fn a_blast_with_no_attacker_names_the_world() {
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
 }
 
-/// 1.7's `ClientEndFrame` (0x80a68b8) indexes every connected client's
-/// attachment tags ahead of its session checks, so a tag a spectating
-/// client's attachment names first takes its configstring there too
+/// `ClientEndFrame` (0x80a68b8) indexes them ahead of its session checks
 /// (cod4-player-anims.md 5).
 #[test]
 fn a_spectators_new_attachment_tag_takes_its_index() {
@@ -271,11 +254,8 @@ fn stand_on_the_drop(sv: &mut Cod4Server, now: &mut Instant, slot: usize) {
     run(sv, now, 1200);
 }
 
-/// `G_TouchTriggers` (0x80a5352) on a dropped weapon: every frame the
-/// dropper stands on it the item and the dropper are notified `"touch"`,
-/// though his own item is not his for 1000 ms; then, the same weapon held
-/// with an empty reserve, he takes its rounds, the item is notified
-/// `"trigger"` with him and no drop, and goes (cod4-combat.md 6.2.1).
+/// `G_TouchTriggers` (0x80a5352; cod4-combat.md 6.2.1): his own item is not his
+/// for 1000 ms, but he and it are notified `"touch"` every frame.
 #[test]
 fn a_dropped_weapon_is_notified_touch_then_trigger() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
@@ -315,10 +295,8 @@ fn a_dropped_weapon_is_notified_touch_then_trigger() {
     assert!(level.pm_state(slot).unwrap().ammo.iter().sum::<i32>() > 0);
 }
 
-/// `Touch_Item`'s ammo-only take (0x8060dd4, 0x8091d44): a dropped weapon
-/// not held, with a held one on its ammo slot, gives its stock and not its
-/// clip, is notified `"trigger"`, and stays with the rest (cod4-combat.md
-/// 6.2.1).
+/// `Touch_Item`'s ammo-only take (0x8060dd4, 0x8091d44; cod4-combat.md 6.2.1):
+/// the clip stays with the item.
 #[test]
 fn a_weapon_on_the_same_ammo_slot_takes_the_stock_only() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
@@ -361,10 +339,8 @@ fn a_weapon_on_the_same_ammo_slot_takes_the_stock_only() {
     assert_eq!(ammo[level.rt.host.cod4().table.defs[w].ammo_slot], 60);
 }
 
-/// A gametype with no script runs `dm` (`SV_SetGametype` 0x817bffc), from a
-/// restart or the rotation. One whose script does not compile fails with the
-/// level gone: the last gametype that ran loads, and the cvar table (`+set`s,
-/// rcon's password) survives.
+/// `SV_SetGametype` 0x817bffc. After a script that does not compile the last
+/// gametype that ran loads.
 #[test]
 fn a_gametype_with_no_script_loads_dm_and_a_failed_load_keeps_the_cvars() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
@@ -408,9 +384,8 @@ fn a_gametype_with_no_script_loads_dm_and_a_failed_load_keeps_the_cvars() {
     assert_eq!(sv.game.cvars().get("sv_pure"), "0");
 }
 
-/// A rotation goes past bad entries, its client kept; one of only bad ones
-/// ends on the map that ran, and with none left the client is told and the
-/// cvars survive (cod11-map-cycle.md 5.4.1).
+/// One of only bad ones ends on the map that ran; with none left the client is
+/// told (cod11-map-cycle.md 5.4.1).
 #[test]
 #[cfg(unix)]
 fn a_cod4_rotation_goes_past_bad_entries() {

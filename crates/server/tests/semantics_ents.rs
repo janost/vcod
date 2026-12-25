@@ -33,10 +33,8 @@ impl ScriptSource for ProbeSource {
     }
 }
 
-/// The `# <name>` section of `retail-captures.txt`, parsed with the same
-/// semantics `semantics_ab.rs::captures()` uses (`# name` starts a section,
-/// `PROBE ` lines collect). `retail_probe_fatal` reads the `PROBE_FATAL`
-/// half.
+/// The `# <name>` section's `PROBE ` lines of `retail-captures.txt`, as
+/// `semantics_ab.rs::captures()` reads them.
 fn retail_probe_lines(name: &str) -> Vec<String> {
     let text = std::fs::read_to_string("../gsc/tests/fixtures/semantics/retail-captures.txt")
         .expect("read retail-captures.txt");
@@ -78,18 +76,8 @@ fn install(name: &str) -> (Vm, FuncRef) {
     (vm, main)
 }
 
-/// Retail ran this on mp_pavlov with sv_maxclients 8. It spawns three
-/// `script_origin` entities from `Callback_StartGameType`, names them, and
-/// prints `getEntArray("script_origin", "classname")` in order and then each
-/// entity's `getEntityNumber()`. The map's own four come first because their
-/// entity numbers are lower (docs/research/cod11-gsc-object-model.md section
-/// 10).
-///
-/// The jump from 75 to 298 is what makes this a gate rather than a
-/// formality: mp_pavlov's 117 `light` and `misc_model` blocks sit between
-/// those two `script_origin`s and consume no entity number, because their
-/// `SP_` function frees the entity and `G_Spawn` hands the slot back out
-/// (docs/research/cod11-gsc-object-model.md sections 13 and 14).
+/// mp_pavlov's 117 `light` and `misc_model` blocks consume no entity number: their `SP_` function
+/// frees the entity and `G_Spawn` hands the slot out again (cod11-gsc-object-model.md 10, 13, 14).
 #[test]
 fn probe_ents_matches_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -140,22 +128,8 @@ fn probe_ents_matches_retail() {
     assert_eq!(host.script_log, retail_probe_lines("probe_ents"));
 }
 
-/// Retail ran this on mp_pavlov with sv_maxclients 8. `Callback_StartGameType`
-/// spawns two `script_origin`s, deletes one immediately and checks
-/// `getEntArray`/`getEntityNumber` right away, then again after a `wait
-/// 0.15`; a second delete-then-wait pair follows. Two `wait`s means the
-/// callback suspends, so it needs `start_thread` plus stepped frames rather
-/// than `probe_ents`' single `call_now`: the same fallback
-/// `crates/gsc/tests/semantics_ab.rs::run_probe` uses for a probe built
-/// around `wait`. Each stepped frame runs the VM step before the entity
-/// think pass, the order `ScriptRuntime::run_frame` uses, so a deferred
-/// `delete()` frees on the same schedule production code would.
-///
-/// This only bounds `DELETE_DEFER_MS`, it does not pin it: the 50 ms frame
-/// step and the 150 ms `wait`s mean a range of defers frees each deleted
-/// entity in time to match retail's post-wait counts. `probe_entnum` pins
-/// 100 (`a_delete_s_free_runs_after_the_threads_of_its_frame` in
-/// `crate::game::script`).
+/// Each frame steps the VM before the think pass, as `ScriptRuntime::run_frame` does. This
+/// bounds `DELETE_DEFER_MS`; `a_delete_s_free_runs_after_the_threads_of_its_frame` pins it.
 #[test]
 fn probe_delete_matches_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -214,10 +188,6 @@ fn probe_delete_matches_retail() {
     assert_eq!(host.script_log, retail_probe_lines("probe_delete"));
 }
 
-/// `probe_cvar` measures `getCvar`/`setCvar`/`getCvarInt`/`getCvarFloat`/
-/// `getTime`/`randomInt` against retail. It spawns no entities and reads no
-/// map data (every cvar it touches it also registers itself), so a bare
-/// `GameHost` reproduces it.
 #[test]
 fn probe_cvar_matches_retail() {
     let (mut vm, main) = install("probe_cvar");
@@ -231,9 +201,7 @@ fn probe_cvar_matches_retail() {
     assert_eq!(host.script_log, retail_probe_lines("probe_cvar"));
 }
 
-/// `probe_vectordot` measures `vectorDot`, a builtin `crates/gsc`'s
-/// `ProbeHost` does not answer. 1.1d, 1.5b and UO logged the same four
-/// lines; `dot_one_round` is 2 because the sum rounds once.
+/// `dot_one_round` is 2: the sum rounds once. 1.1d, 1.5b and UO log the same.
 #[test]
 fn probe_vectordot_matches_retail() {
     let (mut vm, main) = install("probe_vectordot");
@@ -247,8 +215,7 @@ fn probe_vectordot_matches_retail() {
     assert_eq!(host.script_log, retail_probe_lines("probe_vectordot"));
 }
 
-/// `probe_closer` measures `lengthSquared` and `closer` on 1.1d, whose
-/// `closer` keeps the second distance and the differences unrounded.
+/// 1.1d's `closer` keeps the second distance and the differences unrounded.
 #[test]
 fn probe_closer_matches_retail() {
     let (mut vm, main) = install("probe_closer");
@@ -262,8 +229,7 @@ fn probe_closer_matches_retail() {
     assert_eq!(host.script_log, retail_probe_lines("probe_closer"));
 }
 
-/// `probe_closer` on UO: 1.5b and UO 1.51b logged 0, 0, 1 for the three
-/// rounding lines, each difference and distance a float
+/// 1.5b and UO: each difference and distance is a float
 /// (cod11-gsc-object-model.md 9.2).
 #[test]
 fn probe_closer_matches_retail_uo() {
@@ -287,9 +253,8 @@ fn probe_closer_matches_retail_uo() {
     assert_eq!(host.script_log, uo);
 }
 
-/// `probe_math` on 1.1d: the differences and roots kept on the x87 stack,
-/// `fsin` and `fcos` reducing by the FPU's own pi
-/// (cod11-gsc-object-model.md 9.3).
+/// 1.1d keeps differences and roots on the x87 stack, and `fsin` and `fcos`
+/// reduce by the FPU's own pi (cod11-gsc-object-model.md 9.3).
 #[test]
 fn probe_math_matches_retail() {
     let (mut vm, main) = install("probe_math");
@@ -303,9 +268,8 @@ fn probe_math_matches_retail() {
     assert_eq!(host.script_log, retail_probe_lines("probe_math"));
 }
 
-/// `probe_math` on UO: 1.5b and UO 1.51b logged the same lines, each
-/// difference a float, the normalize's reciprocal stored, libm's `sin` and
-/// `cos`; these are the lines that differ from 1.1d's.
+/// The lines that differ from 1.1d's, on 1.5b and UO: float differences, the
+/// normalize's reciprocal stored, libm's `sin` and `cos`.
 #[test]
 fn probe_math_matches_retail_uo() {
     const UO: &[(&str, &str)] = &[
@@ -340,9 +304,8 @@ fn probe_math_matches_retail_uo() {
     assert_eq!(host.script_log, uo);
 }
 
-/// `fixtures/cod2/probe_math.gsc` on retail CoD2 1.3: float sums under the
-/// roots, libm's trig on radians times the double `M_PI / 180`, `int()`'s
-/// `fistp` (cod2-gsc-diff.md 7).
+/// Float sums under the roots, libm's trig on radians times the double `M_PI /
+/// 180`, `int()`'s `fistp` (cod2-gsc-diff.md 7).
 #[test]
 fn probe_math_matches_retail_cod2() {
     use vcod_server::game::profile::COD2;
@@ -372,18 +335,8 @@ fn probe_math_matches_retail_cod2() {
     assert_eq!(host.script_log, retail);
 }
 
-/// `probe_not_string` measures unary `!` on a `getCvar` read.
-/// `not_getcvar_allow_fg42` came back `1` on retail, which needs
-/// `scr_allow_fg42` to read `"0"` there, not unset. The retail capture has
-/// it at slot 164/228 as `"0"` while every other `scr_allow_*` is `"1"`
-/// (`crates/server/src/cvars.rs`'s `STOCK_SCRIPT_CVARS`), and Activision's
-/// own `_teams::initGlobalCvars()` passes `"1"` as fg42's default too, so
-/// that call is not what produced the `"0"`: `makeCvarServerInfo` never
-/// overwrites an existing value. What did is `default_mp.cfg`, which the
-/// engine execs at startup and whose line 95 is `set scr_allow_fg42 0`
-/// (docs/research/cod11-gsc-object-model.md section 18). This isolated
-/// probe runs no bootstrap and mounts no paks, so the test seeds the
-/// measured value directly to reproduce retail's state.
+/// `default_mp.cfg` sets `scr_allow_fg42 0`, and `makeCvarServerInfo` never overwrites a
+/// value (cod11-gsc-object-model.md 18). The probe mounts no paks, so the test seeds it.
 #[test]
 fn probe_not_string_matches_retail() {
     let (mut vm, main) = install("probe_not_string");
@@ -398,12 +351,9 @@ fn probe_not_string_matches_retail() {
     assert_eq!(host.script_log, retail_probe_lines("probe_not_string"));
 }
 
-/// Runs `name`'s `main` and then its `Callback_StartGameType` on a bare
-/// `GameHost`, stepping 50 ms frames with the entity think pass after
-/// each, the order `probe_delete_matches_retail` uses. The callback goes
-/// through `call_now` first, since that is the path that returns an error
-/// the probe dies on before its first `wait`, and is rerun fresh through
-/// `start_thread` if it suspends. Returns the log and the error a thread died of.
+/// Runs `name`'s `main` and `Callback_StartGameType` on a bare `GameHost`, the think pass
+/// after each 50 ms frame: through `call_now`, and again through `start_thread` if it
+/// suspends. Returns the log and the error a thread died of.
 fn run_stale_probe(name: &str, frames: i32) -> (Vec<String>, Option<String>) {
     let run = |threaded: bool| {
         let (mut vm, main) = install(name);
@@ -455,11 +405,8 @@ fn retail_probe_fatal(name: &str) -> Option<String> {
         .find_map(|l| l.strip_prefix("PROBE_FATAL ").map(str::to_string))
 }
 
-/// A handle outlives its object on retail as a dead entity: live through
-/// `delete()`'s 100 ms window, then `isDefined` 0 and unequal to whatever
-/// takes the slot, equal only to its own copies, and fatal to a field read,
-/// a field write or a method call. A destroyed hudelem is dead at once. The
-/// six fatal cases are one probe each because each kills the retail server.
+/// A handle lives through `delete()`'s 100 ms window, a destroyed hudelem is
+/// dead at once. One probe a fatal case: each kills the retail server.
 #[test]
 fn probe_stale_handles_match_retail() {
     for name in [
@@ -479,9 +426,8 @@ fn probe_stale_handles_match_retail() {
     }
 }
 
-/// A thread never resumes in a frame whose `self` was freed: one whose own
-/// call frees it runs on to its next return or wait into such a frame, and
-/// one asleep in a frame on a live object wakes (cod11-gsc-language.md 9).
+/// One whose own call frees its `self` runs on to its next return or wait
+/// (cod11-gsc-language.md 9).
 #[test]
 fn a_thread_ends_resuming_into_a_freed_self_as_on_retail() {
     let name = "probe_self_free_hud";
@@ -490,11 +436,8 @@ fn a_thread_ends_resuming_into_a_freed_self_as_on_retail() {
     assert_eq!(died, None);
 }
 
-/// The pak-backed source with one probe overlaid on its gametype path, so
-/// the probe's own `main` runs beside the real `mp_pavlov.gsc` closure
-/// rather than beside stubs. `PakScripts` in `crates/server/src/game/
-/// script/load.rs` is the half this borrows; a private type there cannot be
-/// imported into an integration test.
+/// The paks with one probe overlaid on its gametype path, beside the real map
+/// script. `PakScripts` in `game/script/load.rs` is private.
 struct PakWithProbe {
     fs: Rc<dyn AssetSource>,
     path: String,
@@ -511,19 +454,8 @@ impl ScriptSource for PakWithProbe {
     }
 }
 
-/// Retail ran this on mp_pavlov as the gametype script. It reads
-/// `game["allies"]` from its own `main` and again from
-/// `Callback_StartGameType`; only `mp_pavlov.gsc`'s `main` sets that key, so
-/// the pair orders the two `main()`s, and `bootstrap_thread_ran_inline` says
-/// a bare `thread f()` runs its target to the first suspend before the
-/// caller's next statement.
-///
-/// This runs the production bootstrap rather than a copy of it: the probe is
-/// the gametype `ScriptRuntime::load_from` loads, so swapping the two
-/// `start_thread` calls in `start_bootstrap` fails here. Nothing else pins
-/// the order: `dm.gsc`'s `main` never reads `game["allies"]` and its
-/// `Callback_StartGameType` defaults the key when unset, so the configstring
-/// assertions in `script/tests.rs` come out the same either way.
+/// Only `mp_pavlov.gsc`'s `main` sets `game["allies"]`, so the probe's two reads order the
+/// two `main()`s. It loads as the gametype through `ScriptRuntime::load_from`.
 #[test]
 fn probe_bootstrap_matches_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -555,26 +487,9 @@ fn probe_bootstrap_matches_retail() {
     assert_eq!(rt.script_log(), retail_probe_lines("probe_bootstrap"));
 }
 
-/// The three `probe_persist_*` probes measure what a level boundary leaves
-/// behind: `game[]`, `level` and an entity handle held in `game[]`, across
-/// `map_restart(true)`, `exitLevel(false)` and `exitLevel(true)`. Nothing
-/// short of the whole server reproduces that: the two builtins queue a
-/// console line, `engine::tick` drains it, and the level that comes back is
-/// what prints the after-half. So they are claimed here rather than in
-/// `crates/gsc`, where the VM has no host that can restart a level.
-///
-/// Each runs as the gametype script of mp_pavlov, overlaid on the paks the
-/// way `run_probe.sh` drops it in as one. The `exitLevel` pair needs the
-/// same `sv_mapRotation` the retail recipe gave them
-/// (`crates/gsc/tests/fixtures/semantics/README.md`), since `ExitLevel`
-/// queues `map_rotate` and the rotation is what names the map to load next;
-/// `map mp_pavlov` on mp_pavlov is the restart path
-/// (docs/research/cod11-map-cycle.md section 4.2), which is what retail did
-/// for them too.
-///
-/// A new level starts a new `logPrint` log, so the collector flushes on the
-/// serverId moving rather than on the log growing: the after-half is longer
-/// than the before-half, and a length test would miss the boundary.
+/// What a level boundary leaves of `game[]`, `level` and an entity handle. `rotation` is
+/// `sv_mapRotation`: one to the same map restarts it (cod11-map-cycle.md 4.2). A new level
+/// starts a new log, so the collector flushes when the serverId moves.
 fn run_persist_probe(name: &str, rotation: Option<&str>) -> Vec<String> {
     let fs = vcod_common::testing::game_fs_11().expect("game_fs_11, checked by the caller");
     let text = std::fs::read_to_string(format!("../gsc/tests/fixtures/semantics/{name}.gsc"))
@@ -593,9 +508,8 @@ fn run_persist_probe(name: &str, rotation: Option<&str>) -> Vec<String> {
     sv.load_scripts(Rc::new(fs))
         .unwrap_or_else(|e| panic!("load mp_pavlov on {name}: {e:#}"));
 
-    // `run_probe.sh` greps `games_mp.log` for `PROBE ` lines, so the retail
-    // side of this comparison carries none of the engine's own log lines and
-    // ours must not either: `ExitLevel` writes one (map-cycle doc, section 2).
+    // The retail side is `run_probe.sh`'s grep for `PROBE ` lines; `ExitLevel`
+    // writes one of its own (map-cycle doc 2).
     let probe_lines = |log: &[String]| -> Vec<String> {
         log.iter()
             .filter(|l| l.starts_with("PROBE "))
@@ -622,8 +536,6 @@ fn run_persist_probe(name: &str, rotation: Option<&str>) -> Vec<String> {
     out
 }
 
-/// `map_restart(true)`: `game[]` survives, `level` does not, and the entity
-/// handle `game["ent"]` held reads undefined on the far side.
 #[test]
 fn probe_persist_restart_matches_retail() {
     if vcod_common::testing::game_fs_11().is_none() {
@@ -646,9 +558,7 @@ fn probe_persist_exit_matches_retail() {
     assert_eq!(ours, retail_probe_lines("probe_persist_exit"));
 }
 
-/// A script's `setCvar("sv_hostname")` outlives `map_restart(false)` and a
-/// map change: nothing re-stamps the startup value at a load (map-cycle doc
-/// 4.5).
+/// Nothing stamps the startup value again at a load (map-cycle doc 4.5).
 #[test]
 fn probe_hostname_matches_retail() {
     if vcod_common::testing::game_fs_11().is_none() {
@@ -674,22 +584,15 @@ fn probe_persist_exit_save_matches_retail() {
     assert_eq!(ours, retail_probe_lines("probe_persist_exit_save"));
 }
 
-/// `probe_loadfx_wait`: `loadFx` runs under `level.initializing`, which
-/// `G_InitGame` clears once `Callback_StartGameType` reaches its first
-/// wait. Past it an effect already loaded is still found, in any case, and
-/// a new one is a script error that ends the thread before its log line.
-/// Retail ran it on mp_pavlov as the gametype; the map's own `main` is the
-/// pak's, so this needs `COD_DIR`.
+/// `level.initializing` ends at `Callback_StartGameType`'s first wait: past it
+/// a loaded effect is still found, in any case, and a new one ends the thread.
 #[test]
 fn probe_loadfx_wait_matches_retail() {
     assert_probe_dies_as_on_retail("probe_loadfx_wait", false);
 }
 
-/// The `probe_precache_*` family: the other precache builtins around the
-/// same `level.initializing` (docs/research/cod11-gsc-language.md,
-/// "Precache builtins"). Each fatal case is its own probe because each
-/// kills the retail server; ours ends the thread, so the lines before the
-/// error match and the ones after it are missing on both sides.
+/// cod11-gsc-language.md, "Precache builtins". One probe a fatal case: each
+/// kills the retail server, where ours ends the thread.
 #[test]
 fn probe_precache_wait_matches_retail() {
     for name in [
@@ -706,13 +609,8 @@ fn probe_precache_wait_matches_retail() {
     }
 }
 
-/// The `probe_late_*` family: the builtins and fields that index a
-/// configstring at run time, past `level.initializing`
-/// (docs/research/cod11-gsc-language.md 9, "Indexing past the first wait").
-/// A name precached in another case is found and reads back in its
-/// precached spelling; a new one is the indexer's script error. The
-/// player-scoped ones run in a connect callback: retail's probe adds a test
-/// client, ours connects one before the probe would.
+/// cod11-gsc-language.md 9, "Indexing past the first wait": a precached name is found in
+/// any case and reads back as precached. The player-scoped ones run in a connect callback.
 #[test]
 fn probe_late_index_matches_retail() {
     for (name, player) in [
@@ -733,9 +631,7 @@ fn probe_late_index_matches_retail() {
     }
 }
 
-/// `attach`'s six slots, the error on a pair already attached, the
-/// compaction behind a `detach`, the lower-cased tag and the "bad index"
-/// readers (docs/research/cod11-gsc-object-model.md 24).
+/// cod11-gsc-object-model.md 24.
 #[test]
 fn probe_attach_matches_retail() {
     for name in [

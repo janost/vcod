@@ -1,13 +1,8 @@
-//! United Offensive's special weapons on a protocol 22 server against the
-//! retail captures `client-probes/probe_uofx` produced
-//! (`crates/common/tests/fixtures/net/*-uo-{arty,smoke,mg}.bin`, a spectator
-//! following a `--probe-uo-weapon` shooter on mp_cassino dm; recipe in
-//! docs/research/coduo-diff.md 19). Ours runs the same probe gametype with
-//! the shooter placed where retail's stood, drives the same step script and
-//! records the events its own snapshots carry; each gate compares the event
-//! sequence and the carriers' state (docs/research/coduo-diff.md 21).
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! UO's special weapons against retail captures of `client-probes/probe_uofx`,
+//! `probe_turret` and `probe_satchelshot` (coduo-diff.md 19, 21). Ours runs the
+//! same probe with the shooter placed where retail's stood and the same step
+//! script; each gate compares the event sequence and the carriers' state in its
+//! own snapshots.
 
 use crate::common;
 
@@ -294,21 +289,16 @@ const EV_INCOMING: i32 = EV_FOREIGN | 184;
 const EV_EXPLODE: i32 = EV_FOREIGN | 185;
 const EV_HIT: i32 = EV_FOREIGN | 178;
 
-/// The binoculars' strike: the sight's deploy and breakdown on the
-/// binoculars and no take, the launches from the strike point 250 ms on,
-/// the first incoming `projectileDelay` on, every shell's explode on its
-/// incoming's spot 1.8 to 2 s later as an `eType` 0 entity with type 4 in
-/// `es.scale`, the binoculars' weapon and `eFlags` 0x8000.
+/// The launches come from the strike point 250 ms on, and every shell explodes on its
+/// incoming's spot 1.8 to 2 s later as an `eType` 0 entity with type 4 in `es.scale`.
 #[test]
 fn the_artillery_strike_lands_as_on_uo() {
     if vcod_common::testing::uo_fs().is_none() {
         return;
     }
     let (retail, origin, yaw) = retail("arty");
-    // The shells land where retail's did, each explode under its incoming
-    // and in its order: the yaw and the spread draw off clock-seeded
-    // streams (map-cycle doc 4.8), and an incoming out of the client's view
-    // is not sent.
+    // At retail's spots: the yaw and the spread draw off clock-seeded streams
+    // (map-cycle doc 4.8). An incoming out of the client's view is not sent.
     let strike_z = retail.of(EV_LAUNCH)[0].ev.pos[2];
     let points: Vec<[f32; 3]> = retail
         .of(EV_EXPLODE)
@@ -387,10 +377,8 @@ fn the_artillery_strike_lands_as_on_uo() {
             );
         }
     }
-    // The shells land on random spots, so retail's surfaces are checked
-    // against our collision on retail's own spots: the face a shell falling
-    // straight down meets there under its clipmask (0x2802091, the kerbs
-    // included) is the side it reports.
+    // Our collision at retail's spots: the face a shell falling straight down meets under
+    // its clipmask (0x2802091, the kerbs included) is the side it reports.
     let world = cassino_world();
     for e in retail.of(EV_EXPLODE) {
         let p = glam::Vec3::from(e.ev.pos);
@@ -415,9 +403,8 @@ fn the_artillery_strike_lands_as_on_uo() {
     );
 }
 
-/// The smoke grenade: the same two bounces at the same spots and times,
-/// the pop 3.95 s after the throw on the grenade itself (`eType` 4, type 1,
-/// the floor's normal and surface), and the grenade on the wire 15 s more.
+/// On the grenade itself 3.95 s after the throw (`eType` 4, type 1), and the
+/// grenade stays on the wire 15 s more.
 #[test]
 fn the_smoke_grenade_pops_as_on_uo() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -461,9 +448,6 @@ fn the_smoke_grenade_pops_as_on_uo() {
     );
 }
 
-/// The bipod mg34: the sight deploys it, the held trigger fires at retail's
-/// cadence, every round's world impact carries the weapon and a reflection,
-/// and letting the sight go breaks it down.
 #[test]
 fn the_bipod_mg_deploys_and_fires_as_on_uo() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -511,12 +495,8 @@ fn turret_shape(run: &Run, gun: u32) -> (Vec<(i32, i32)>, Vec<i32>) {
     (rounds, overheats)
 }
 
-/// UO's mounted MG with the trigger held 10 s (`*-uo-turret.bin`,
-/// `client-probes/probe_turret` on mp_carentan): 100 rounds 50 ms apart
-/// heat it to `EV_OVERHEATING` 5 s after the first, the gun holds off until
-/// the heat is down to half, 2.6 s, with the trigger still down, and the
-/// gun keeps `animMovetype` 1 from the overheat on. Ours has no target, so
-/// every round carries bit 7 (retail's that met none did too).
+/// 100 rounds 50 ms apart heat it to `EV_OVERHEATING`, and with the trigger still down it holds
+/// off until the heat is down to half, 2.6 s. A round that meets no player carries bit 7.
 #[test]
 fn the_mounted_mg_overheats_and_cools_as_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -569,10 +549,8 @@ fn the_mounted_mg_overheats_and_cools_as_on_uo() {
     assert!(r_rounds.iter().any(|r| r.1 == 0x80));
 }
 
-/// UO's flamethrower damage is the burnt client's own report: `fdc <n>`
-/// names whose flame it stands in, and while its cmds carry `wbuttons` 1
-/// it takes the flamethrower's 2 four times over every frame for 3 s
-/// (`G_CheckFlameDamage`, game.mp.uo 0x3f4d4); without the bit, nothing.
+/// `fdc <n>` names whose flame the client stands in, and `wbuttons` 1 on its cmds has it
+/// take the flamethrower's 2 four times over (`G_CheckFlameDamage`, game.mp.uo 0x3f4d4).
 #[test]
 fn a_reported_flame_burns_every_frame_while_the_bit_is_held() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -644,9 +622,7 @@ fn a_reported_flame_burns_every_frame_while_the_bit_is_held() {
     );
 }
 
-/// A flamethrower pulse fires nothing on the server: UO's `FireWeapon`
-/// (game.mp.uo 0x7bd05) skips weapon type 4, `gas`, so a player in front of
-/// the nozzle takes no damage until his own client reports the flame.
+/// UO's `FireWeapon` (game.mp.uo 0x7bd05) skips weapon type 4, `gas`.
 #[test]
 fn a_flamethrower_pulse_deals_no_bullet_damage() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -725,13 +701,8 @@ fn a_flamethrower_pulse_deals_no_bullet_damage() {
     );
 }
 
-/// The satchel charge (`*-uo-satchel.bin`, `probe_uofx` with
-/// `probe_weapon satchelcharge_mp`, the smoke script): its bounces at the
-/// same spots and times with the shootable `eFlags` 0x10 and the surfaces
-/// (5, 17, 17: the sides struck, not their brushes' materials), its explode
-/// 6 s after the throw as an `eType` 0 entity with type 2 on surface 17,
-/// and the thrower's `EV_REMOVE_WEAPON_ATTACHMENTS` with the satchel's
-/// index when the spent satchel goes down, as long after the throw.
+/// Its surfaces are the sides struck, not their brushes' materials, and the
+/// thrower's `EV_REMOVE_WEAPON_ATTACHMENTS` carries the satchel's index.
 #[test]
 fn the_satchel_charge_bounces_and_blows_as_on_uo() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -772,17 +743,8 @@ fn the_satchel_charge_bounces_and_blows_as_on_uo() {
     assert_eq!(shape(&retail), shape(&ours));
 }
 
-/// A UO player rocket (`*-uo-bazooka.bin`, `probe_uofx` with `probe_weapon
-/// bazooka_mp` and a `--probe-weapsel` shooter from the hip, coduo-diff.md
-/// 19). Ours fires from retail's spot along retail's view. The hip spread
-/// is a random draw neither side can repeat, so the rocket's direction is
-/// each side's own: the gate compares its trajectory on every snapshot of
-/// the flight (`TR_LINEAR`, `trTime` 100 ms before the fire's snapshot,
-/// the muzzle, the 2800 speed truncated, held still), the explode's carrier (185 on
-/// the rocket as `eType` 0, the rocket type in `es.scale`, the weapon,
-/// `eFlags`), and, on each side, an explode on the snapshot its flight
-/// reaches it. Retail's flight is traced through our world too: its line
-/// meets our collision where retail's rocket went off, on its surface.
+/// The hip spread is a draw, so each side flies its own direction from retail's
+/// spot; retail's flight is also traced through our world to its surface.
 #[test]
 fn the_bazooka_rocket_flies_and_explodes_as_on_uo() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -829,10 +791,8 @@ fn the_bazooka_rocket_flies_and_explodes_as_on_uo() {
         );
         let speed = glam::Vec3::from(first.delta).length();
         assert!((2797.0..=2800.0).contains(&speed), "speed {speed}");
-        // `apos` is `vectoangles` of the truncated `trDelta`, its pitch
-        // wrapped into [0, 360) before the wire truncates it: retail's
-        // (2799, 22, 43) reads short -161, not the -160 of -0.88 degrees
-        // (cod11-combat.md 13.6).
+        // The pitch is wrapped into [0, 360) before the wire truncates it: retail's (2799,
+        // 22, 43) reads short -161, not the -160 of -0.88 degrees (cod11-combat.md 13.6).
         let angles = vcod_server::game::builtins::math::vectoangles(first.delta);
         assert_eq!(
             first.apos.map(f32::to_bits),
@@ -913,12 +873,8 @@ fn the_bazooka_rocket_flies_and_explodes_as_on_uo() {
     );
 }
 
-/// The bazooka round of `*-uo-bazooka-draw.bin` (2026-10-21, the
-/// `*-uo-bazooka.bin` recipe on port 34531 with the server under gdb):
-/// ours fires it from retail's spot along retail's view with the
-/// `gunrandom` pair gdb read off retail's `Weapon_RocketLauncher_Fire`
-/// (x 0xbea62115, y 0xbf0d3c83), and its `trBase`, `trDelta` and `apos`
-/// go out on retail's bits (combat doc 13.6).
+/// With the `gunrandom` pair gdb read off retail's `Weapon_RocketLauncher_Fire`: `trBase`,
+/// `trDelta` and `apos` to the bit (combat doc 13.6).
 #[test]
 fn the_bazooka_rocket_leaves_on_retails_bits() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -977,10 +933,9 @@ fn the_bazooka_rocket_leaves_on_retails_bits() {
     assert_eq!(first(&ours), r);
 }
 
-/// `client-probes/probe_satchelshot` on ours, its client driven as the
-/// retail capture's `--probe-uo-weapon direct` probe was: every cmd at the
-/// newest snapshot's view (the gsc's), its buttons from the `PROBE_IN`
-/// lines. The script's log and every event the probe's snapshots carried.
+/// `probe` on ours, its client driven as `--probe-uo-weapon direct` was: every
+/// cmd at the newest snapshot's view, its buttons from the `PROBE_IN` lines.
+/// The script's log and every event its snapshots carried.
 fn ours_direct(probe: &str, src: &str, fixture: &str, secs: i64) -> (Vec<String>, Run) {
     let fs = vcod_common::testing::uo_fs().unwrap();
     let p: &'static Cod1Wire = &PROTOCOL_V22;
@@ -1101,13 +1056,8 @@ fn satchel_explodes(
     (shape(&log, &retail), shape(&ours_log, &ours))
 }
 
-/// Two satchels on mp_cassino and a kar98k round into the second
-/// (`*-uo-satchelshot.bin`, `client-probes/probe_satchelshot`, recipe in
-/// `fixtures/missiles/mp_cassino-satchelshot-uo.txt`): the round's
-/// `G_Damage` takes the satchel's 1 health and `G_GrenadeDie` brings its
-/// explode 100 ms on, the snapshot after the shot's. Its blast leaves the
-/// first satchel, 225 units off, alone: that one goes off on its own fuse,
-/// 6 s after its throw (coduo-diff.md 21).
+/// `G_Damage` takes the satchel's 1 health and `G_GrenadeDie` brings the explode on the
+/// next snapshot. The first satchel, 225 off, goes off on its own fuse (coduo-diff.md 21).
 #[test]
 fn a_shot_satchel_goes_off_100_ms_on() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -1133,11 +1083,8 @@ fn a_shot_satchel_goes_off_100_ms_on() {
     }
 }
 
-/// Two satchels 137 units apart, no shot (`*-uo-satchelchain.bin`): the
-/// first goes off on its fuse and its blast sets the second off 100 ms on;
-/// the second's blast reaches the first inside the 300 ms its explode rides
-/// the wire, and the first does not go off again (`freeAfterEvent` keeps
-/// its think from running, coduo-diff.md 21).
+/// Two satchels 137 apart: the second's blast reaches the first while its explode rides the
+/// wire, where `freeAfterEvent` keeps its think from running (coduo-diff.md 21).
 #[test]
 fn a_satchel_blast_sets_off_the_next_and_none_goes_off_twice() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -1259,12 +1206,8 @@ fn heat_series(log: &str) -> Vec<(i64, String, String)> {
     rows.into_iter().map(|(t, h, o)| (t - t0, h, o)).collect()
 }
 
-/// UO's `getTurretHeat()` and `getTurretOverheating()` on a gun fired
-/// through an overheat (`mp_carentan-dm-turret-heat-uo.txt`,
-/// `client-probes/probe_turretheat`; coduo-diff.md 21.3.1): every frame's
-/// heat and latch, to the float's printed digits, from the first round to
-/// the gun cold again. Retail's gunner held the trigger a frame more than
-/// 10 s; ours holds it as many frames as retail's heat rose.
+/// `getTurretHeat()` and `getTurretOverheating()` every frame to the printed digits
+/// (coduo-diff.md 21.3.1), the trigger held as many frames as retail's heat rose.
 #[test]
 fn the_mounted_mgs_heat_reads_as_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {

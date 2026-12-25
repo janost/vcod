@@ -1,8 +1,6 @@
-//! mp_backlot `sab`'s destructible sedans (`_destructible.gsc`) blown up
-//! by `radiusDamage` blasts beside a joined player, in process: each
-//! part's break plays its sound through `_utility.gsc`'s `play_sound_on_tag`, which `linkTo`s a
-//! script origin to the car's `tag_glass_*_d` and `tag_light_*` bones, and
-//! the scripts run on without an error (cod4-gsc.md 9.4). Needs `COD4_DIR`.
+//! mp_backlot's destructible sedans (`_destructible.gsc`) blown up beside a
+//! joined player: each part's break `linkTo`s a script origin to the car's
+//! bones, and the scripts run on without an error (cod4-gsc.md 9.4).
 
 use std::time::{Duration, Instant};
 
@@ -110,11 +108,8 @@ fn backlot_sedans_break_without_tag_errors() {
     assert!(left.len() < cars.len(), "no sedan broke: {left:?}");
 }
 
-/// A joined player stood beside one of mp_backlot's sedans (`war`) holds
-/// the trigger on it, the view on the middle of its body: each round
-/// takes `G_Damage`'s entity arm, the script's `damage` notify, and the
-/// car burns and blows (its model swapped for the wreck) with no script
-/// error (cod4-combat.md 13). Needs `COD4_DIR`.
+/// Each round takes `G_Damage`'s entity arm and the script's `damage` notify;
+/// the car burns and becomes the wreck (cod4-combat.md 13).
 #[test]
 fn rounds_shoot_a_backlot_sedan_until_it_blows() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {

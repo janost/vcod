@@ -1,9 +1,8 @@
-//! What a connection may ask of a server and what it is held to, on the
-//! CoD1, the CoD2 and the CoD4 server alike. No level runs, so no install is
-//! needed. A rule is one test over the three; a guard against a hostile
-//! client is a row of [`hostile_rows`]. What only one game does is a
-//! constant of [`Bare`]. The refusals' texts and retail's captures of them
-//! are each game's own tests.
+//! What a connection may ask of a server and what it is held to, on the CoD1,
+//! CoD2 and CoD4 servers alike; no level runs. A rule is one test over the
+//! three, a guard against a hostile client a row of [`hostile_rows`], what only
+//! one game does a constant of [`Bare`]. The refusals' texts are each game's
+//! own tests.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::panic::{AssertUnwindSafe, catch_unwind};

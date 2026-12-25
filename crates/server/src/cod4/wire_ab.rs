@@ -1,27 +1,11 @@
-//! The join against retail: `play-1.7-walk.txt` and `play-1.7-spec.txt`
-//! (`crates/cod4/tests/fixtures/net/`, cod4-netfields.md 8) are two of three
-//! `cod4_probe` clients on one retail `cod4_lnxded` 1.7 `war` level on
-//! mp_crash (`+set sv_pure 0`): `mate` (slot 0, `--team allies --class
-//! assault_mp,0 --script idle`, not committed), `spec` (slot 1, no team,
-//! which answers the team menu `spectator`) and `walker` (slot 2, allies
-//! and `assault_mp,0` a second after `mate`). The same three join
-//! [`Cod4Server`] in process on retail's level clock, each reading its first
-//! snapshot when its retail twin did, answering its menus when its twin did
-//! (the mate's times are its probe's rule: the team a second past its first
-//! snapshot, the class 1.5 s after) and spawning on its twin's spot; the
-//! walker says its line when its twin did. The gamestate's configstrings
-//! and baselines, the server commands each client read up to [`UNTIL_MS`],
-//! the chat lines each read, and the walker's spawn frame (playerstate and
-//! entities) are diffed; what still differs is [`GAPS`], each with the
-//! reason. The level's scripts run without an error. Every message of ours
-//! decodes and re-encodes ([`super::join_tests::reencodes`]). Needs
-//! `COD4_DIR`.
-//!
-//! [`the_walk_replays_on_ours_as_on_retail`] runs the same join on to the
-//! capture's end with the walker sending the capture's own cmds from its
-//! spawn, and compares every snapshot's pmove words, the teammate's origin and yaw,
-//! the spectator's own playerstate and the walker's body as the spectator
-//! is sent it (docs/research/cod4-pmove.md 15.1).
+//! The join against retail (`play-1.7-walk.txt`, `play-1.7-spec.txt`;
+//! cod4-netfields.md 8): the captures' three probes join [`Cod4Server`] in
+//! process on retail's level clock, each answering its menus when its twin did.
+//! The gamestate, the server commands up to [`UNTIL_MS`], the chat lines and
+//! the walker's spawn frame are compared, and every message of ours decodes and
+//! encodes again; [`GAPS`] is what still differs.
+//! [`the_walk_replays_on_ours_as_on_retail`] goes on to the capture's end on
+//! its own cmds (cod4-pmove.md 15.1).
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
@@ -50,7 +34,6 @@ pub(super) const WALK_SEED: u32 = 1_803_421_502;
 /// (`*` any word, else a prefix of it), and why.
 const GAPS: &[(&str, &str)] = &[];
 
-/// Whether `diff` is the [`GAPS`] row `pattern`.
 fn gap_matches(pattern: &str, diff: &str) -> bool {
     let mut words = diff.split_whitespace();
     pattern
@@ -109,9 +92,7 @@ pub(super) fn ours(
         ),
     ];
     probes[2].replay = replay_schedule(&retail("walk"), WALKER_SPAWN_MS);
-    // Before its spawn the walker sends its twin's cmd angles: 1.7 keeps a
-    // follower's cmds (`ClientThink`), and the spawn's view goes off the
-    // last.
+    // The spawn's view goes off the last cmd of a follower (`ClientThink`).
     probes[2].pre_angles = cmd_angles(&retail("walk"));
     run_frames(
         &mut sv,
@@ -243,9 +224,8 @@ fn diffs(pairs: &[(&str, &Side, &Side)]) -> Vec<String> {
                     out.push(format!("walker ps {name}: ours {y:?} retail {x:?}"));
                 }
             }
-            // The entities it carries: the teammate's body and the script
-            // models, field by field (no PVS cull on ours: the extra
-            // entities are one gap).
+            // The teammate's body and the script models, field by field. Ours
+            // are not culled: the extra ones are one gap.
             for e in &a.entities {
                 let Some(f) = b.entities.iter().find(|x| x.number() == e.number()) else {
                     out.push(format!("walker entity {}: retail only", e.number()));
@@ -404,11 +384,8 @@ fn walk_row(r: &Snapshot, o: &Snapshot) -> Vec<(String, u32, u32)> {
     out
 }
 
-/// The walk past the spawn: the walker replays the capture's own cmds on
-/// ours, and every retail snapshot from the spawn on is compared with ours
-/// of the same server time, word for word: the playerstate pmove writes
-/// and the teammate's origin and yaw. Ours never resyncs to retail, so a word off
-/// once may stay off; [`WALK_GAPS`] names each word's rows.
+/// Every snapshot word for word: the playerstate pmove writes and the teammate's origin and
+/// yaw. Ours never resyncs, so a word off once may stay off; [`WALK_GAPS`] names the rows.
 #[test]
 fn the_walk_replays_on_ours_as_on_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -502,10 +479,8 @@ fn the_walk_replays_on_ours_as_on_retail() {
             count(&mut body_words, n.into(), r, x, y);
         }
     }
-    // The spectator's own playerstate while it floats (stock
-    // `scr_game_spectatetype` 1: `ps.speed` 0, VERIFIED live). Its cmds are
-    // the in-process probe's, not the capture's, so `commandTime` is not
-    // compared.
+    // Stock `scr_game_spectatetype` 1. Its cmds are the in-process probe's, so
+    // `commandTime` is not compared.
     let mut floats = 0;
     let mut float_off = Vec::new();
     for r in r_spec.snaps.iter().filter(|s| {
@@ -571,11 +546,8 @@ fn entity_diff(a: &EntityState, b: &EntityState) -> Vec<(&'static str, u32, u32)
         .collect()
 }
 
-/// The walker's frag (thrown at 66050, cod4-netfields.md 8) as the walker is
-/// sent it: the grenade (`ET_MISSILE`) every snapshot it rides, the burst's
-/// event entity (`ET_GENERAL` with `EV_GRENADE_EXPLODE`) and the script's
-/// earthquake (17 + 61), each by type, word for word but the entity number
-/// (cod4-combat.md 10); what differs is [`FRAG_GAPS`].
+/// Thrown at 66050 (cod4-netfields.md 8): the grenade, the burst's event entity and the script's
+/// earthquake (17 + 61), word for word but the entity number (cod4-combat.md 10; [`FRAG_GAPS`]).
 #[test]
 fn the_frag_flies_on_ours_as_on_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -665,12 +637,8 @@ fn challenge_of(lines: &[Line]) -> Option<i32> {
     })
 }
 
-/// The challenges come off the level's `rand()` (cod4-combat.md 10.9): on
-/// [`WALK_SEED`], after the map's pickups drew 17, the spectator's and the
-/// walker's draws are retail's. A challenge is `(rand() << 16) ^ rand() ^
-/// svs.time`, and the in-process probes ask theirs at another `svs.time`
-/// (under 2^17 on both), so the bits above it are compared. vcod masks the
-/// challenge it sends (`engine::challenge`); [`ours`] turns the mask off.
+/// cod4-combat.md 10.9: `(rand() << 16) ^ rand() ^ svs.time`; ours asks at another `svs.time`
+/// (under 2^17), so the bits above it are compared. [`ours`] turns vcod's mask off.
 #[test]
 fn the_challenges_come_off_the_levels_rand() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -689,15 +657,8 @@ fn the_challenges_come_off_the_levels_rand() {
     }
 }
 
-/// Recovers a run's `srand` seed: retail seeds `G_InitGame`'s with the
-/// wall clock's milliseconds (`Sys_MillisecondsRaw`, 0x81d67ac), so the
-/// search walks `COD4_SEED_FROM..COD4_SEED_TO` (Unix ms, around the run's
-/// `games_mp.log`, which `G_InitGame` opens) for a stream whose first 64
-/// draws give every capture in `COD4_SEED_CAPTURES` (default `walk,spec`)
-/// its challenge with a `svs.time` under 2^18. Run by hand
-/// (`cargo test -p vcod-server --lib -- --ignored recover_game_seed --nocapture`); it finds
-/// [`WALK_SEED`] alone, and with `kill-target,kill-shooter` `combat_ab`'s
-/// `KILL_SEED`.
+/// Walks `COD4_SEED_FROM..COD4_SEED_TO` (Unix ms, around the run's `games_mp.log`) for the `srand`
+/// seed (0x81d67ac) that gives `COD4_SEED_CAPTURES` (default `walk,spec`) their challenges.
 #[test]
 #[ignore = "tool: a seed search, COD4_SEED_FROM and COD4_SEED_TO"]
 fn recover_game_seed() {

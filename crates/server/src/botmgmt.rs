@@ -254,10 +254,9 @@ pub enum Action {
     Move(usize, Side),
 }
 
-/// How many bots the server keeps: the manual count (`--bots`, `addbot`,
-/// `removebot`) within the slots bots may hold, or the floor's top-up,
-/// which leaves one of those slots free for a joining human, whichever is
-/// more. `room` counts the free public slots plus those bots hold now.
+/// How many bots the server keeps: the manual count within the slots bots may
+/// hold, or the floor's top-up, which leaves one free for a joining human,
+/// whichever is more. `room` counts the free public slots and the bots' own.
 pub fn target(manual: usize, min_players: usize, humans: usize, room: usize) -> usize {
     let floor = min_players
         .saturating_sub(humans)
@@ -265,10 +264,9 @@ pub fn target(manual: usize, min_players: usize, humans: usize, room: usize) -> 
     manual.min(room).max(floor)
 }
 
-/// The joins, drops and moves that take `members` to `want` bots. In a team
-/// game with balance on, a join goes to the smaller side, a drop comes off
-/// the larger one, and a bot that is not playing moves while the two sides
-/// differ by more than one. Drops take the lowest score first.
+/// The joins, drops and moves that take `members` to `want` bots. With balance on in a team
+/// game, joins go to the smaller side, drops come off the larger, and a bot that is not
+/// playing moves while the sides differ by more than one. The lowest score drops first.
 pub fn plan(members: &[Member], want: usize, teamed: bool, balance: bool) -> Vec<Action> {
     let balance = teamed && balance;
     let mut sides = [0i32; 2];

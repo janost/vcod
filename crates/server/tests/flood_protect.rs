@@ -1,9 +1,6 @@
-//! `SV_ClientCommand`'s flood protection: a non-exempt client command opens
-//! an 800 ms window in which every further non-exempt one from an active
-//! client is dropped before the game sees it (`docs/protocol-1.1.md`,
-//! "Client commands are flood-protected"). A bare `score` is not exempt, so
-//! two of them 500 ms apart get one `b` answer, and one 900 ms later gets
-//! its own.
+//! `SV_ClientCommand`'s flood protection (protocol-1.1.md, "Client commands are
+//! flood-protected"): a non-exempt command opens an 800 ms window that drops
+//! every further one before the game sees it. A bare `score` is not exempt.
 
 use crate::common;
 

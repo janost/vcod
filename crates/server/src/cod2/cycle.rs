@@ -16,11 +16,9 @@ use crate::game::cod2::{Cod2Init, Cod2Level};
 pub const SPAWN_SLEEP_MS: u64 = 250;
 
 impl Cod2Server {
-    /// `default_mp.cfg`'s `set` lines into the dvars, as the engine execs
-    /// it at startup before the command line's: the stock `scr_*` values
-    /// (`scr_dm_scorelimit` 50 where `dm.gsc` defaults to 100; retail's
-    /// dm sent `MP_GAIN_POINTS_BY_ELIMINATING` with 50, cod2-map-cycle.md
-    /// 2). Its `g_gametype random` gives way to the config's gametype.
+    /// `default_mp.cfg`'s `set` lines into the dvars, ahead of the command
+    /// line's: the stock `scr_*` values (cod2-map-cycle.md 2). Its `g_gametype
+    /// random` gives way to the config's gametype.
     pub fn exec_default_cfg(&mut self, fs: &dyn AssetSource) {
         let Ok(raw) = fs.load::<RawFile>("default_mp.cfg") else {
             log::warn!("default_mp.cfg not in the iwds; stock scr_* defaults lost");
@@ -35,15 +33,9 @@ impl Cod2Server {
         self.set_cvar("g_gametype", &gametype);
     }
 
-    /// `SV_SpawnServer` over the running server (0x8093520): the OOB
-    /// `loadingnewmap` to every client with a gamestate, the level's
-    /// `savePersist` carried, a new checksum feed, `sv_serverid`'s high
-    /// nibble stepped, the load, and every client back to `CS_CONNECTED`
-    /// through `ClientConnect`. Each gets its gamestate when its next
-    /// message carries the old id (`client_packet`).
-    ///
-    /// The map is read and its collision built with the running level still
-    /// up: one that does not load leaves it serving.
+    /// `SV_SpawnServer` over the running server (0x8093520): `loadingnewmap` to every
+    /// client with a gamestate, the load, and every client back to `CS_CONNECTED`. The map
+    /// is read with the running level still up: one that does not load leaves it serving.
     pub(super) fn spawn_server(&mut self, map: &str) -> anyhow::Result<()> {
         use anyhow::Context;
         self.spawn_map(map)
@@ -80,8 +72,7 @@ impl Cod2Server {
             self.send_oob(addr, &line);
         }
         // `NET_Sleep(250)` past the loop, with or without a client to tell
-        // (0x8093520). The lines go out first, as `NET_OutOfBandPrint`
-        // writes the socket.
+        // (0x8093520). The lines go out first.
         if let Some(net) = self.game.net_now.as_mut() {
             for (to, pkt) in self.core.outbox.drain(..) {
                 (net.send)(to, &pkt);
@@ -126,18 +117,9 @@ impl Cod2Server {
         Ok(())
     }
 
-    /// `SV_MapRestart(1)` (0x808be3e), `fast_restart` and the script's
-    /// `map_restart`: `SV_SetGametype`, then, unless a write moved
-    /// `sv_maxclients` since the last spawn, the level restarts in place with
-    /// the running gametype's script: `sv_serverid`'s low nibble stepped,
-    /// three 100 ms frames, the loops stopped at the new `sv_maxclients`
-    /// ([`Self::follow_maxclients`]), then for every
-    /// client `B` (no `savePersist`) or `n`, `ClientConnect` and for one in
-    /// the world `ClientBegin`. No gamestate: the configstrings the restart
-    /// wrote go out as `d` and its server commands as they are, ahead of the
-    /// `B`, the new id as `d 1` on the next frame. A changed `sv_maxclients`
-    /// spawns the server instead, `savePersist` dropped (cod2-protocol.md
-    /// 15.4.1.3).
+    /// `SV_MapRestart(1)` (0x808be3e; cod2-map-cycle.md 1.2): in place, no gamestate; the
+    /// writes as `d`, then `B` (no `savePersist`) or `n`, then the new id as `d 1`. A
+    /// changed `sv_maxclients` spawns instead (cod2-protocol.md 15.4.1.3).
     pub(super) fn fast_restart(&mut self) -> anyhow::Result<()> {
         if self.game.level.is_none() {
             let map = self.game.cfg.map.clone();
@@ -175,18 +157,16 @@ impl Cod2Server {
         // `G_InitGame` took a latched `sv_maxclients`, and the engine's
         // loops stop there from now on.
         self.follow_maxclients();
-        // What the restart's `G_InitGame` and frames wrote and sent goes
-        // out ahead of the `n` (retail's sd capture: `d 13`, `d 3`, `d 12`,
-        // `H 0`, `G 0`, `n`).
+        // What the restart's `G_InitGame` and frames wrote goes out ahead of
+        // the `n`.
         self.flush_game_commands();
         if let Some(b) = self.game.bots.as_mut() {
             b.new_level(true);
         }
         let cmd = if persist { "n" } else { "B" };
         for slot in 0..self.core.clients.len() {
-            // Only a client past `CS_CONNECTED`: a zombie (a drop still
-            // draining) gets no `ClientConnect`, or the new level's
-            // `connecting` waiters wake for it first (cod2-protocol.md 15.7).
+            // A zombie gets no `ClientConnect`, or the new level's `connecting`
+            // waiters wake for it first (cod2-protocol.md 15.7).
             let Some(c) = self.core.clients[slot]
                 .as_ref()
                 .filter(|c| c.state != State::Zombie)
@@ -205,9 +185,8 @@ impl Cod2Server {
         Ok(())
     }
 
-    /// `SV_SetGametype` (0x80924fa): `g_gametype`'s registration takes a
-    /// latched value; a running level with `savePersist` keeps its own
-    /// gametype, else `g_gametype`'s lowered goes; one with no script
+    /// `SV_SetGametype` (0x80924fa): `g_gametype` takes a latched value; a
+    /// running level with `savePersist` keeps its own; one with no script
     /// prints retail's line and `dm` goes (cod2-protocol.md 15.4.1.3).
     pub(super) fn set_gametype(&mut self) {
         self.game.cvars_mut().apply_latched_of(&["g_gametype"]);
@@ -227,21 +206,17 @@ impl Cod2Server {
         self.set_cvar("g_gametype", &gametype);
     }
 
-    /// [`Self::change_max_clients`] keeping what retail does, the slots past
-    /// `CS_ZOMBIE`. Retail also keeps the slots past an unchanged value,
-    /// which its loops never reach, and segfaults when a script raises it
-    /// over them (cod2-protocol.md 15.4.1.4).
+    /// [`Self::change_max_clients`] keeping the slots past `CS_ZOMBIE`. Retail
+    /// also keeps those past an unchanged value, and segfaults when a script
+    /// raises it over them (cod2-protocol.md 15.4.1.4).
     pub(super) fn resize_slots(&mut self) {
         self.game.cfg.max_clients = self.change_max_clients(|c| c.state != State::Zombie);
         self.game.past_maxclients.clear();
     }
 
-    /// The engine's loops read the live `sv_maxclients`, not the array's
-    /// size: slots past it move aside into `past_maxclients`, unvisited,
-    /// and come back when it rises before the next spawn. A script's
-    /// `setCvar` takes effect here, after the frame. Retail reads past its
-    /// array when the value is over it and segfaults; vcod stops at the
-    /// array (cod2-protocol.md 15.4.1.4).
+    /// The engine's loops read the live `sv_maxclients`: slots past it wait, unvisited, in
+    /// `past_maxclients` and come back when it rises before the next spawn. Retail reads
+    /// past its array for a value over it; vcod stops there (cod2-protocol.md 15.4.1.4).
     pub(super) fn follow_maxclients(&mut self) {
         let len = self.core.clients.len();
         let array = len + self.game.past_maxclients.len();
@@ -286,10 +261,9 @@ impl Cod2Server {
         })
     }
 
-    /// `map_rotate` (`SV_MapRotate_f` 0x808c132): the rotation's gametype into
-    /// `g_gametype` (dropping `savePersist` when it changes), then its map
-    /// spawned and `sv_cheats` 0 as `map` does, else a `fast_restart`. That
-    /// the walk goes past a map this server lacks is vcod's.
+    /// `map_rotate` (`SV_MapRotate_f` 0x808c132): the rotation's gametype (dropping
+    /// `savePersist` when it changes), then its map spawned and `sv_cheats` 0, else a
+    /// `fast_restart`. Going past a map this server lacks is vcod's.
     pub(super) fn map_rotate(&mut self) -> anyhow::Result<()> {
         use crate::engine::rotation::{End, Keywords, Words, next_map};
         let rotation = self.game.cvars().get("sv_mapRotation");
@@ -332,10 +306,9 @@ impl Cod2Server {
         })
     }
 
-    /// `map` / `devmap` (`SV_Map_f` 0x808bd46): the lowered name's
-    /// `.d3dbsp` must be there, then `SV_SpawnServer`, then `sv_cheats` 1 for
-    /// `devmap` and 0 for `map`. VERIFIED. vcod asks for the map's script
-    /// too, whose lack would end the level with none to follow.
+    /// `map` / `devmap` (`SV_Map_f` 0x808bd46): the lowered name's `.d3dbsp`
+    /// must be there, then `SV_SpawnServer`, then `sv_cheats` 1 for `devmap`, 0
+    /// for `map`. vcod asks for the map's script too.
     pub(super) fn map_command(&mut self, name: &str, devmap: bool) -> anyhow::Result<()> {
         let map = name.to_ascii_lowercase();
         if !self.map_exists(&map) {
@@ -410,9 +383,8 @@ impl Cod2Server {
                 .map_or("main".to_string(), |n| n.to_string_lossy().into_owned()),
             g => g.to_string(),
         };
-        // `SV_SpawnServer` (0x8093740) and the in-place restart (0x808bf16)
-        // clear a script's serverinfo mark walking the sorted list from the
-        // first dvar registered, `sv_cheats` (cod2-protocol.md 15.4.1.5).
+        // A script's serverinfo mark is cleared from the first dvar registered,
+        // `sv_cheats`, on (0x8093740, 0x808bf16; cod2-protocol.md 15.4.1.5).
         self.game
             .boot_cvars
             .clear_flags_from("sv_cheats", crate::cvars::flag::SCRIPT_SERVERINFO);

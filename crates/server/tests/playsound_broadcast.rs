@@ -1,13 +1,7 @@
-//! A player that `playSound` touched rides every client's snapshot past the
-//! PVS cull, the S&D planter's case (`SVF_BROADCAST`, game.mp 0x5d957),
-//! against the retail run of `client-probes/probe_playersound` on
-//! mp_carentan (docs/research/cod11-sound-system.md, section 9): out of the
-//! viewer's PVS, the sounder entered its snapshots on the sound's frame,
-//! stayed through a move, left on its death's frame and came back on its
-//! respawn's with no new sound, left as a spectator, came back as a player,
-//! and was gone for good from the `map_restart(true)`.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! A player that `playSound` touched rides every client's snapshot past the PVS
+//! cull (`SVF_BROADCAST`, game.mp 0x5d957), through moves, his death and
+//! respawn, until the `map_restart(true)`: against
+//! `client-probes/probe_playersound` (cod11-sound-system.md 9).
 
 use crate::common;
 use vcod_common::net::Msec;

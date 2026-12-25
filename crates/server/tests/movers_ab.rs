@@ -1,27 +1,8 @@
-//! The mover integrator against the retail capture, frame for frame.
-//!
-//! The evidence is `tests/fixtures/movers/mp_pavlov-dm-movers.txt`, the
-//! server half of the paired run its header describes: retail's own
-//! `getorigin()` and `.angles`, once per server frame, through each of the
-//! ten scriptent verbs. `docs/research/cod11-movers.md` is what it measured.
-//!
-//! The walk is not replayed and no map is loaded. Each phase is set up here
-//! the way `probe_mover.gsc` set it up: a `script_origin` at
-//! `(100, 0, 100)` with zero angles. The verb is called at the level time
-//! retail called it at, and the level clock is stepped in 50 ms frames while
-//! every sampled frame's origin and angles are compared. Retail's own frame
-//! times are the ones stepped to, so a phase that starts at 4150 is compared
-//! at 4150, not at a rebased zero.
-//!
-//! The wire half, `mp_pavlov-dm-movers-wire.txt`, is read by one test here:
-//! the four records a ramped move puts on the wire. Its other cycles are not
-//! replayed, because their entity numbers belong to a live map load and a
-//! client's PVS and the shape they carry is the same one.
-//!
-//! The moving clip and the push it drives are `ride_ab.rs`'s, against a
-//! second capture (the movers doc's sections 11 to 13).
-//!
-//! Needs no game data.
+//! The mover integrator against retail's `getorigin()` and `.angles` once a
+//! frame through each scriptent verb (`client-probes/probe_mover`,
+//! cod11-movers.md). No map is loaded: each phase is set up as the probe did
+//! and stepped on retail's own frame times. `ride_ab.rs` has the moving clip
+//! and the push.
 
 use std::collections::BTreeMap;
 
@@ -114,8 +95,8 @@ fn phases() -> Vec<(&'static str, Verb)> {
     ]
 }
 
-/// `rotateyaw_twice` is left out of the table above and driven by its own
-/// test: it is the only phase that calls a verb a second time mid-phase.
+/// `rotateyaw_twice` has its own test: it calls its verb a second time
+/// mid-phase.
 #[test]
 fn every_verb_matches_the_retail_trace_frame_for_frame() {
     let retail = retail();
@@ -167,9 +148,7 @@ fn every_verb_matches_the_retail_trace_frame_for_frame() {
     );
 }
 
-/// The one phase that calls its verb twice. Retail ran `rotateyaw(90, 1)`,
-/// waited 1.5 s, and ran it again; the yaw went to 90 and then to 180, which
-/// is what says the axis rotate verbs take deltas.
+/// 90 and then 180: the axis rotate verbs take deltas.
 #[test]
 fn a_second_rotateyaw_continues_from_where_the_first_stopped() {
     let retail = retail();
@@ -208,11 +187,8 @@ fn a_second_rotateyaw_continues_from_where_the_first_stopped() {
     );
 }
 
-/// The completion notifies land on the frames retail logged them on. Retail's
-/// `PROBE done` lines carry the level time, which is one frame past the end
-/// of the trajectory: the entity pass raises the notify on the frame the
-/// trajectory ends and the next frame's threads run its waiter (movers doc,
-/// section 8).
+/// One frame past the end of the trajectory: the entity pass raises the notify
+/// and the next frame's threads run its waiter (movers doc 8).
 #[test]
 fn the_completion_notifies_land_on_retails_frames() {
     let text = std::fs::read_to_string(FIXTURE).unwrap_or_else(|e| panic!("read {FIXTURE}: {e}"));
@@ -258,12 +234,8 @@ fn the_completion_notifies_land_on_retails_frames() {
     assert_eq!(checked, 9);
 }
 
-/// The wire half: the four records a ramped `movez(96, 2, 0.5, 0.5)` from
-/// `z = 592` put on the wire, read out of the client capture and compared
-/// against what our own table would send. This is the fact that decides the
-/// design (a mover travels as one trajectory per segment and the client
-/// extrapolates between them), so it is checked against the capture rather
-/// than against a transcription of it.
+/// A mover travels as one trajectory a segment, and the client extrapolates
+/// between them.
 #[test]
 fn a_ramped_move_puts_retails_four_records_on_the_wire() {
     const WIRE: &str = "tests/fixtures/movers/mp_pavlov-dm-movers-wire.txt";

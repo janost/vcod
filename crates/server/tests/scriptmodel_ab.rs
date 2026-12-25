@@ -1,26 +1,9 @@
-//! A script model in a locational trace's way, ours against retail's.
-//! `client-probes/probe_scriptmodel` spawns an `xmodel/barrel_black1`
-//! script model and logs a `bulletTrace` through it shown, hidden,
-//! `notSolid()`ed and deleted (1.1d and UO alike); on UO it also stands one
-//! between a `--probe-uo-weapon aim` shooter and an empty Willys, shown for
-//! 3 s, hidden for 3 s, then deleted, and logs the jeep's `damage`
-//! notifies. Retail stops the trace and every round on the model until it
-//! is deleted, hidden or not (docs/research/cod11-combat.md 2.7).
-//!
-//! On 1.1d the pair parts (`probe_part`) put a player behind a barrel: a
-//! Thompson held on him (`rounds`), a frag thrown at the barrel and then
-//! with it gone at him (`grenade`), and a frag resting with a barrel
-//! between it and both players (`blast`). The `prone` part throws a frag
-//! onto a prone player's back and, once it rests and he is moved off, a
-//! second where he lay: on mp_carentan the first rests on him with his
-//! number as its ground, on mp_brecourt the second rolls down terrain.
-//! On 1.5b and UO the same part checks where each frag leaves from against
-//! the thrower's logged origin. The `surfs` part traces a multi-surface
-//! model where two surfaces meet, on all three builds (combat doc 2.7.1).
-//!
-//! The 1.1d tests need `COD_DIR` at a 1.1
-//! install, the 1.5b one at a 1.5 install, the UO ones at a UO one; each
-//! returns early without.
+//! A script model in a locational trace's way
+//! (`client-probes/probe_scriptmodel`): it stops traces and rounds until it is
+//! deleted, hidden or not (cod11-combat.md 2.7). `probe_part` picks the pair
+//! scenes: `rounds`, `grenade` and `blast` put a player behind a barrel,
+//! `prone` throws frags onto a prone player's back (12.4, 2.1.1), `surfs`
+//! traces where two surfaces of a model meet (2.7.1).
 
 use crate::common;
 
@@ -32,10 +15,8 @@ use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, UserCmd};
 use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 use vcod_common::net::{NetClient, NetEvent};
 
-/// The shooter's first rounds leave before its sight is up, at the hip's
-/// spread, and ours' RNG sends one or two past the barrel's sides where
-/// retail's sent none; the shown phase is counted from this far past the
-/// placement.
+/// The shooter's first rounds leave at the hip's spread, where ours' RNG sends
+/// one or two past the barrel: count from this far past the placement.
 const SIGHT_MS: i32 = 500;
 
 const SCRIPT: &str =
@@ -133,8 +114,6 @@ fn compare_traces(fixture: &str, log: Vec<String>) {
     }
 }
 
-/// mp_carentan on 1.1d: the barrel stops the trace shown, hidden and
-/// `notSolid`; deleted, the trace runs on to the world.
 #[test]
 fn a_script_model_stops_bullettrace_until_deleted() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -178,10 +157,8 @@ fn surf_traces(lines: &[String]) -> Vec<(String, String, bool, f32, [f32; 6])> {
         .collect()
 }
 
-/// `xmodel` placed by the surfs part on mp_brecourt: every segment stops on
-/// the surface retail's surface-by-surface clip meets, each under its
-/// stored bounds, not the one a clip of every triangle would (combat doc
-/// 2.7.1); the world alone meets none.
+/// Every segment stops on the surface retail's surface-by-surface clip meets,
+/// each under its stored bounds (combat doc 2.7.1); the world alone meets none.
 fn surfs_gate(
     fs: Option<vcod_common::pk3::Pk3Fs>,
     proto: &'static vcod_common::net::protocol::Cod1Wire,
@@ -285,8 +262,7 @@ fn phase_counts(lines: &[String]) -> [usize; 3] {
     out
 }
 
-/// mp_peaks on UO: the barrel stops every round shown and hidden; deleted,
-/// the jeep takes them, 22 each.
+/// Deleted, the jeep takes them, 22 each.
 #[test]
 fn a_script_model_stops_rounds_until_deleted_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -344,20 +320,15 @@ fn a_script_model_stops_rounds_until_deleted_on_uo() {
     );
 }
 
-/// Server time before ours' target connects, and how long after it the
-/// shooter does: the fixtures' recipe, the target in slot 0 and the
-/// barrel placed near retail's 12000. The target's idle clip runs on the
-/// level time and his slot, and a frag off his bones reads its pose.
+/// Server time before our target connects, and the shooter's delay after it:
+/// the target in slot 0 and the barrel placed near retail's 12000. The target's
+/// idle clip runs on the level time and his slot.
 const TARGET_JOIN_MS: i64 = 7000;
 const SHOOTER_LATE_MS: i64 = 3000;
 
-/// The pair parts on mp_carentan (1.1d): `probe_part` set to `part`, an
-/// axis target and then an allies shooter or thrower joined, run until `ms`
-/// past the script's first `rphase` or `rest` line. The shooter holds the
-/// trigger at the snapshot's view (`--probe-uo-weapon aim`) or, with
-/// `throw`, runs `--probe-uo-weapon throw`'s two pullbacks. The `prone`
-/// part's target holds prone (`--probe-fall-prone`). Each snapshot's
-/// missiles follow the script's lines as the thrower's `VEH missile` lines.
+/// The pair parts on 1.1d: an axis target, then an allies shooter, run until `ms` past the
+/// script's first `rphase` or `rest` line. The shooter holds the trigger or, with `throw`,
+/// throws twice. Each snapshot's missiles follow as `VEH missile` lines.
 fn ours_pair(part: &str, throw: bool, ms: i64) -> Vec<String> {
     let fs = vcod_common::testing::game_fs_11().expect("checked by the caller");
     ours_pair_in(fs, "mp_carentan", part, throw, ms, None, None, None)
@@ -393,12 +364,8 @@ fn ours_pair_in(
     let Some(log) = target_log else {
         return run(None).0;
     };
-    // How long ours' join takes to play rides its gamestate's fragments (750
-    // to 1150 ms over these maps and protocols), and the captures log no
-    // connect, so it is measured: each client's join moves by what the last
-    // run missed by, until the target plays on the capture's frame (his
-    // cmds land on it) and the thrower's spawn line (`PROBE thrower`, or the
-    // grenade part's `PROBE rphase`) logs on the capture's time.
+    // How long our join takes rides its gamestate's fragments and no capture
+    // logs a connect: each client's join moves by what the last run missed.
     let (play, _) = first_play(log);
     let spawn = thrower_line_time(log.lines());
     let mut joins = (play, thrower_spawn(log));
@@ -449,11 +416,9 @@ fn thrower_line_time<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<i64
     })
 }
 
-/// One run of [`ours_pair_in`], the target and the thrower connecting at
-/// `joins`' level times (at [`TARGET_JOIN_MS`] and [`SHOOTER_LATE_MS`] after
-/// it without), and the target's first playing snapshot time. `part` is
-/// `probe_part`'s value, then any more of the probe's cvars as `name value`
-/// words.
+/// One run of [`ours_pair_in`], the clients connecting at `joins`' level times,
+/// and the target's first playing snapshot time. `part` is `probe_part`'s
+/// value, then more cvars as `name value` words.
 fn ours_pair_run(
     fs: Rc<vcod_common::pk3::Pk3Fs>,
     map: &str,
@@ -498,12 +463,8 @@ fn ours_pair_run(
     }
     sv.load_world(world);
     sv.load_scripts(fs).expect("load the scripts");
-    // The script draws the target's variant (`randomInt(3)`) and head
-    // (`randomInt(20)`) off `holdrand`, which retail seeds from its clock
-    // (map-cycle doc 4.8). This seed draws variant 0, the `load1` gear the
-    // 1.1d prone captures' rests sit on (the brecourt retake's `PROBE body`
-    // logs it, combat doc 12.4), and head `a_01`; a capture that logs its
-    // `PROBE body` gets the seed that draws the same.
+    // The script draws the target's gear and head off `holdrand` (map-cycle doc 4.8): a capture's
+    // `PROBE body` picks the seed, 1 for the `load1` gear of the others (combat doc 12.4).
     sv.pin_script_rand(target_log.map_or(1, body_seed));
     let (join_ms, late_ms) = joins.map_or((TARGET_JOIN_MS, SHOOTER_LATE_MS), |(t, s)| (t, s - t));
     common::run_alone(&mut sv, &mut now, join_ms);
@@ -517,11 +478,8 @@ fn ours_pair_run(
         Join::new("allies", "thompson_mp"),
         Join::new("axis", "kar98k_mp"),
     );
-    // 1.5's and UO's thrower sends the net probe's cmds, three a frame from
-    // each snapshot's time: how far he falls before the script's next
-    // `setOrigin` check decides whether it puts him back (cod11-combat.md
-    // 2.1.1.1). So does 1.1's where the capture logs his
-    // cmds; the older 1.1 captures log neither client's.
+    // How far he falls before the script's next `setOrigin` check decides whether it puts him back
+    // (cod11-combat.md 2.1.1.1): the probe's cmds, three a frame. Older 1.1 captures log none.
     let framed = proto.transport.version != PROTOCOL_V1.transport.version || target_log.is_some();
     let aim = || common::ProbeHold {
         aim: true,
@@ -532,10 +490,8 @@ fn ours_pair_run(
     if let Some(yaw) = prone_yaw {
         hb = common::ProbeHold {
             base: Some([0.0, yaw, 0.0]),
-            // 1.5's and UO's target keeps the body his drop's last airborne
-            // cmd wrote; 1.1's lies flat after any drop, and the captures
-            // that log no cmds settle on the grade where the even cadence
-            // puts him.
+            // 1.5's and UO's target keeps the body his drop's last airborne cmd
+            // wrote; 1.1's lies flat after any drop.
             framed,
             ..Default::default()
         };
@@ -766,9 +722,7 @@ fn target_phases(lines: &[String]) -> [usize; 3] {
     out
 }
 
-/// mp_carentan on 1.1d: a barrel 26 units in front of a player stops every
-/// Thompson round shown and hidden, none passes or carries through; deleted,
-/// the rounds land.
+/// 26 units in front of him; none passes or carries through.
 #[test]
 fn a_script_model_stops_rounds_until_deleted() {
     if vcod_common::testing::game_fs_11().is_none() {
@@ -852,8 +806,8 @@ fn compare_hits(retail: &[String], ours: &[String]) {
     }
 }
 
-/// One frag bounces off a barrel's mesh; the next, the barrel gone, off the
-/// target's posed bones at an eighth of its speed (cod11-combat.md 12.4).
+/// The next one, the barrel gone, bounces off the target's posed bones at an
+/// eighth of its speed (cod11-combat.md 12.4).
 #[test]
 fn a_frag_bounces_off_a_logged_target_like_retail() {
     let fixture = include_str!("fixtures/scriptmodel/mp_carentan-scriptmodel-grenade-target.txt");
@@ -903,10 +857,8 @@ fn grenade_like_retail(fixture: &str, part: &str) -> Option<Vec<String>> {
     Some(ours)
 }
 
-/// mp_carentan on UO: the grenade part's barrel with `setContents`
-/// 0x2000000, a body's contents: the frag leaves it at a quarter of the
-/// speed it leaves the stock 0x2080 barrel with, UO's soft scale 0.1
-/// against its 0.4 (docs/research/cod11-combat.md 12.4).
+/// `setContents` 0x2000000, a body's contents: UO's soft scale 0.1 against the
+/// stock barrel's 0.4 (cod11-combat.md 12.4).
 #[test]
 fn a_uo_frag_bounces_soft_off_a_script_model_with_body_contents() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -938,8 +890,7 @@ fn a_uo_frag_bounces_soft_off_a_script_model_with_body_contents() {
     }
 }
 
-/// mp_carentan on 1.1d: a barrel between a resting frag and both players
-/// keeps the whole blast off them; the same blast in the open hits both.
+/// The same blast in the open hits both.
 #[test]
 fn a_script_model_shelters_players_from_a_blast() {
     if vcod_common::testing::game_fs_11().is_none() {
@@ -982,8 +933,8 @@ fn missile_grounds(lines: &[String]) -> Vec<Vec<MissileRow>> {
     out.into_iter().map(|(_, v)| v).collect()
 }
 
-/// The first frag rests on his back with his entity number as its ground,
-/// the second on the floor where he lay (cod11-combat.md 12.4).
+/// With his entity number as its ground; the second on the floor where he lay
+/// (cod11-combat.md 12.4).
 #[test]
 fn a_frag_rests_on_a_prone_players_back_like_retail() {
     prone_cmds_gate(
@@ -993,11 +944,7 @@ fn a_frag_rests_on_a_prone_players_back_like_retail() {
     );
 }
 
-/// [`a_frag_rests_on_a_prone_players_back_like_retail`] on mp_brecourt's
-/// grade, on a retake whose probe logged the target's gear (`load1`, the
-/// pinned draw's): both frags on retail's snapshots to the bit, the first
-/// struck off his back and resting there, the second rolling down the
-/// terrain (docs/research/cod11-combat.md 12.4).
+/// To the bit (cod11-combat.md 12.4); the second frag rolls down the terrain.
 #[test]
 fn a_frag_rests_on_a_prone_players_back_on_a_grade_like_retail() {
     prone_cmds_gate(
@@ -1047,13 +994,8 @@ fn prone_cmds_gate(map: &str, yaw: f32, fixture: &str) {
     compare_hits(&retail, &ours);
 }
 
-/// mp_brecourt on 1.5b: both frags miss the prone target and bounce up
-/// the field's terrain to rest on it, every contact on retail's snapshot
-/// with retail's ground and every base retail's to the bit: the arc, the
-/// bounce and the ground snap take 1.5b's float stores (12.5, "The
-/// arithmetic on 1.5 and UO"). The thrower spawns on the spawn point under
-/// retail's first `PROBE thrower` line. Runs only with `COD_DIR` at a 1.5
-/// install.
+/// 1.5b's float stores in the arc, the bounce and the ground snap (cod11-combat.md 12.5,
+/// "The arithmetic on 1.5 and UO"): every base to the bit.
 #[test]
 fn a_frag_rolls_up_terrain_like_retail_on_15() {
     compare_rolls(
@@ -1062,8 +1004,8 @@ fn a_frag_rolls_up_terrain_like_retail_on_15() {
     );
 }
 
-/// The first frag strikes his legs and rests by them, the second rolls up
-/// the grade at UO's 0.4 of the reflection (cod11-combat.md 12.4).
+/// The first rests by his legs, the second rolls up the grade at UO's 0.4 of
+/// the reflection (cod11-combat.md 12.4).
 #[test]
 fn a_frag_strikes_a_prone_body_on_a_grade_like_retail_on_uo() {
     compare_rolls(
@@ -1125,12 +1067,8 @@ fn shooter_origins(lines: &[String]) -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// mp_carentan on 1.5b: each frag leaves from the thrower's unsnapped
-/// origin plus the eye's 60, untruncated, where 1.1d truncates the origin
-/// and the point (docs/research/cod11-combat.md 2.1.1). The thrower spawns where retail's did, lands on its grade
-/// moving and slides off the site to retail's float (2.1, "The thrower's
-/// slide"), so both frags leave from retail's point. Each frag rests with
-/// retail's ground (12.6). Runs only with `COD_DIR` at a 1.5 install.
+/// From his unsnapped origin plus the eye's 60, where 1.1d truncates both (cod11-combat.md 2.1.1).
+/// He lands on the spawn's grade moving and slides to retail's float (2.1, "The thrower's slide").
 #[test]
 fn a_frag_leaves_15s_untruncated_muzzle() {
     compare_throw_starts(
@@ -1139,8 +1077,8 @@ fn a_frag_leaves_15s_untruncated_muzzle() {
     );
 }
 
-/// He leaves the frag that rests on his back to 1.5's fall test, and it drops
-/// to the floor (cod11-combat.md 12.6), bouncing at half the reflection (12.4).
+/// He leaves the frag to 1.5's fall test and it drops to the floor
+/// (cod11-combat.md 12.6), bouncing at half the reflection (12.4).
 #[test]
 fn a_frag_rests_on_a_prone_players_back_like_retail_on_15() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
@@ -1151,8 +1089,8 @@ fn a_frag_rests_on_a_prone_players_back_like_retail_on_15() {
     prone_back_gate(fs, fixture, true);
 }
 
-/// A UO bounce off a body keeps a tenth (coduo-diff.md 21): the frag strikes
-/// his back twice and slides off to the floor without resting on him.
+/// A bounce off a body keeps a tenth (coduo-diff.md 21): it strikes his back
+/// twice and slides off without resting.
 #[test]
 fn a_frag_strikes_a_prone_players_back_like_retail_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -1172,11 +1110,9 @@ fn landed(fixture: &str) -> [f32; 3] {
         .0
 }
 
-/// The prone part on `fs`'s install against `fixture`: the first frag's
-/// strike on the target (his number its ground), with `rests` its rest on
-/// him, and its first four bases, each retail's bits; both frags end on
-/// the floor, and with `rests` every snapshot of both carries retail's
-/// `trType`, ground and base.
+/// The prone part against `fixture`: the first frag's strike on the target, with `rests`
+/// its rest on him, and its first four bases to the bit; with `rests` every snapshot of
+/// both frags carries retail's `trType`, ground and base.
 fn prone_back_gate(fs: vcod_common::pk3::Pk3Fs, fixture: &str, rests: bool) {
     let ours = ours_pair_in(
         fs,
@@ -1223,9 +1159,8 @@ fn prone_back_gate(fs: vcod_common::pk3::Pk3Fs, fixture: &str, rests: bool) {
             assert_eq!((rb, ob), (None, None), "a rest on him");
         }
     }
-    // The first frag's first four bases: the throw, the strike on him, then
-    // the rest on him (1.5) or the second strike lower down (UO), then the
-    // next.
+    // The throw, the strike on him, then the rest on him (1.5) or the second
+    // strike lower down (UO), then the next.
     let bases = |v: &[MissileRow]| {
         let mut out: Vec<[f32; 3]> = Vec::new();
         for g in v {
@@ -1247,9 +1182,8 @@ fn prone_back_gate(fs: vcod_common::pk3::Pk3Fs, fixture: &str, rests: bool) {
         assert_eq!((or.0, or.2), (0, 1022), "ours' grenade {g}: {or:?}");
     }
     if rests {
-        // 1.5: every snapshot of both frags, the fall off his back and each
-        // floor and wall bounce after it, on retail's frame with retail's
-        // `trType` and ground (12.4, "1.5 and United Offensive").
+        // 1.5: the fall off his back and each bounce after it, on retail's
+        // frame (12.4, "1.5 and United Offensive").
         for g in 0..2 {
             assert_eq!(r[g].len(), o[g].len(), "grenade {g}'s snapshots");
             for (s, (a, b)) in r[g].iter().zip(&o[g]).enumerate() {
@@ -1262,8 +1196,6 @@ fn prone_back_gate(fs: vcod_common::pk3::Pk3Fs, fixture: &str, rests: bool) {
     }
 }
 
-/// [`a_frag_leaves_15s_untruncated_muzzle`] on United Offensive 1.51b.
-/// Runs only with `COD_DIR` at a UO install.
 #[test]
 fn a_frag_leaves_uos_untruncated_muzzle() {
     compare_throw_starts(
@@ -1285,10 +1217,9 @@ fn thrower_lines(lines: &[String]) -> Vec<([f32; 3], [f32; 3])> {
         .collect()
 }
 
-/// The prone part on `fs`'s install against `fixture`, the thrower spawned
-/// on the spawn point under retail's first `PROBE thrower` line: every
-/// frame of his first second on retail's float, both frags' first base on
-/// retail's (each side's his origin plus 60), and where each comes to rest.
+/// The prone part against `fixture`, the thrower spawned where retail's was:
+/// every frame of his first second to the float, both frags' first base (each
+/// side's origin plus 60) and where each comes to rest.
 fn compare_throw_starts(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
     let Some(fs) = fs else { return };
     let retail: Vec<String> = fixture.lines().map(str::to_string).collect();

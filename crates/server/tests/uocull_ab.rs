@@ -1,26 +1,11 @@
-//! What a United Offensive server sends past the PVS cull, against retail's
-//! run of `client-probes/probe_uocull` on mp_berlin
-//! (`tests/fixtures/vehicles/uocull-berlin.txt`): a viewer out of the
-//! parked Panzer IV's PVS. The Panzer and its sound blends stay out until
-//! a `playSound` on it brings it in for 300 ms (`r.broadcastTime`); a
-//! `script_origin` sounded beside it never comes in; the flak guns' silent
-//! blends ride with their guns; the map's looping fire sounds ride from
-//! everywhere (`playLoopSound`'s broadcast time -1); a 500-unit cull fog
-//! drops everything past it and exponential fog brings it back
-//! (docs/research/coduo-diff.md 9, cod11-sound-system.md 9).
-//!
-//! Per step the gate compares the run of distinct entity lists the viewer
-//! was sent, temp entities (the map's ambient sound events) left out.
-//! Needs `COD_DIR` at a UO install; without one it returns early.
-//!
-//! The `snapcull` gates replay `client-probes/probe_snapcull` on
-//! mp_carentan against retail UO's and 1.1d's runs
-//! (`tests/fixtures/entities/snapcull-carentan-*.txt`): an eye in a solid
-//! leaf is sent nothing, and the compass reads each engine's
-//! `SV_inSnapshot` of a teammate under the map, of a sounded one and of
-//! one in the PVS past a cull fog, sounded or not (docs/protocol-1.1.md,
-//! "Which entities a client is sent"; cod11-hud-protocol.md 9). The 1.1
-//! one runs at a 1.1 install, 1.5's is in `cull15_ab`.
+//! What UO sends past the PVS cull, step by step, against
+//! `client-probes/probe_uocull` on mp_berlin (coduo-diff.md 9,
+//! cod11-sound-system.md 9): the run of distinct entity lists the viewer was
+//! sent, the map's ambient sound events left out. The `snapcull` gates replay
+//! `probe_snapcull` against UO and 1.1d: an eye in a solid leaf, and the
+//! compass, which reads each engine's `SV_inSnapshot` (protocol-1.1.md, "Which
+//! entities a client is sent"; cod11-hud-protocol.md 9). 1.5's is in
+//! `cull15_ab`.
 
 use crate::common;
 use vcod_common::net::Msec;
@@ -181,10 +166,8 @@ fn the_uo_cull_matches_retail_step_for_step() {
     }
 }
 
-/// An eye in a solid leaf is sent nothing; a teammate in no cluster is
-/// on the compass (UO's `SV_inSnapshot` reads him as not sent); a sounded
-/// one is off it until the snapshot after his broadcast time runs out; one
-/// in the PVS past a cull fog is on it, and off it again while sounded.
+/// UO's `SV_inSnapshot` reads a teammate in no cluster as not sent: he is on
+/// the compass. A sounded one is off it until his broadcast time has run out.
 #[test]
 fn the_uo_solid_eye_and_compass_match_retail() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -198,10 +181,8 @@ fn the_uo_solid_eye_and_compass_match_retail() {
     );
 }
 
-/// 1.1's side of the same run: the eye in a solid leaf is sent nothing
-/// too, but 1.1's `SV_inSnapshot` reads a teammate in no cluster as sent
-/// (off the compass), `playSound`'s `SVF_BROADCAST` keeps him off it, and
-/// a cull fog culls nothing.
+/// 1.1's `SV_inSnapshot` reads a teammate in no cluster as sent, off the compass;
+/// `SVF_BROADCAST` keeps a sounded one off it too, and a cull fog culls nothing.
 #[test]
 fn the_11_solid_eye_and_compass_match_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -215,10 +196,8 @@ fn the_11_solid_eye_and_compass_match_retail() {
     );
 }
 
-/// The same on 1.1d with `probe_fresh 1`: the subject reaches the cull fog
-/// never sounded, and the fog still culls nothing, his entity on the
-/// viewer's snapshot and off the compass throughout (docs/protocol-1.1.md,
-/// "Which entities a client is sent").
+/// `probe_fresh 1`: he reaches the fog never sounded (protocol-1.1.md, "Which
+/// entities a client is sent").
 #[test]
 fn the_11_cull_fog_keeps_a_never_sounded_subject_as_on_retail() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {

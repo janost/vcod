@@ -1,14 +1,7 @@
-//! `func_bobbing` and `func_pendulum` against the retail captures.
-//!
-//! `movers/mp_carentan-dm-sine.txt` is retail's `games_mp.log` under
-//! `client-probes/probe_bobbing.gsc` with five script-spawned sine movers,
-//! up to the frame the server dropped the map; `-sine-map.txt` is the same
-//! probe on mp_carentan with two bombzone brush models rewritten into a
-//! map-placed bobbing and pendulum ([`sine_bsp`]); `-sine-wire.txt` is what
-//! a client was sent of both. Ours runs the probe as its gametype with one
-//! client joined. `docs/research/cod11-movers.md` section 18 reads the runs.
-//!
-//! Needs `COD_DIR`; without the paks the test returns early.
+//! `func_bobbing` and `func_pendulum` against retail's
+//! `client-probes/probe_bobbing` runs (cod11-movers.md 18): five script-spawned
+//! ones, and two map-placed ones out of mp_carentan's bombzone brush models
+//! ([`sine_bsp`]), with what a client was sent of both.
 
 use crate::common;
 
@@ -263,10 +256,8 @@ fn retail_wire(section: &str) -> BTreeMap<u32, Sent> {
     out
 }
 
-/// Five script-spawned sine movers: spawned at the world origin whatever
-/// the argument, swinging along the axis the spawnflags pick (none for the
-/// pendulum), sent as `eType` 5 on model 0, and the map dropped on the frame
-/// after 4000, one period of the bobbing on.
+/// Spawned at the world origin whatever the argument, sent as `eType` 5 on
+/// model 0, and the map dropped one period of the bobbing on.
 #[test]
 fn spawned_sine_movers_swing_and_drop_the_map_like_retail() {
     let Some(ours) = run_ours(|b| b, 200) else {
@@ -289,9 +280,8 @@ fn spawned_sine_movers_swing_and_drop_the_map_like_retail() {
     assert_eq!(ours.wire.get(&302), retail.get(&300), "the pendulum");
 }
 
-/// The map-placed pair: their keys read, the `origin` key dropped, the
-/// pendulum's period off its model's floor, and both sent on their own
-/// models.
+/// The `origin` key is dropped, and the pendulum's period comes off its model's
+/// floor.
 #[test]
 fn map_placed_sine_movers_read_their_keys_like_retail() {
     let Some(ours) = run_ours(sine_bsp, 900) else {

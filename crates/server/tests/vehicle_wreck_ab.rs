@@ -1,10 +1,6 @@
-//! A tank's death on ours against retail's capture of it
-//! (`crates/common/tests/fixtures/net/*-uo-wreck.bin`, an axis player under
-//! `client-probes/probe_vehwreck` on mp_cassino; recipe in
-//! docs/research/coduo-vehicles.md 15.2). Ours runs the same probe with a
-//! client joined as axis and records the events its snapshots carry.
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A tank's death against retail's capture of it
+//! (`client-probes/probe_vehwreck`, coduo-vehicles.md 15.2): the events a
+//! client's snapshots carry, and the `PROBE` lines of the wreck's duplicate.
 
 use crate::common;
 
@@ -95,10 +91,8 @@ fn wreck_sounds(run: &[(i32, GameEvent)]) -> (i32, Vec<(i32, i32, [f32; 3])>) {
     (*t0, sounds)
 }
 
-/// 100 ms after `spawnDuplicate`, the duplicate (unlinked, but a brush
-/// model) runs its first step's collision probes against the burning tank
-/// it stands in and plays `impactSnd` 2500 units above the hit
-/// (coduo-vehicles.md 15.2): the one sound alias a temp entity carries.
+/// 100 ms after `spawnDuplicate` its first step's collision probes strike the burning tank
+/// and play `impactSnd` 2500 above the hit (coduo-vehicles.md 15.2).
 #[test]
 fn the_wrecks_duplicate_plays_its_impact_sound() {
     if vcod_common::testing::uo_fs().is_none() {
@@ -121,11 +115,8 @@ fn the_wrecks_duplicate_plays_its_impact_sound() {
     }
 }
 
-/// The duplicate's first think strikes the wreck it stands in and, its
-/// stuck clock 0 from the spawn, takes 0x827ab's stuck kill: 999999
-/// `MOD_COLLISION` on itself, scaled by the hit's side, so it dies unseen
-/// and waits out its respawn at -999 (coduo-vehicles.md 15.2). Retail's
-/// lines under `client-probes/probe_vehdupe`, no client joined.
+/// Its stuck clock is 0 from the spawn, so 0x827ab's stuck kill deals it 999999 `MOD_COLLISION`:
+/// it dies unseen and waits out its respawn at -999 (coduo-vehicles.md 15.2).
 #[test]
 fn the_wrecks_duplicate_takes_the_stuck_kill() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -149,18 +140,13 @@ fn the_wrecks_duplicate_takes_the_stuck_kill() {
         .map(|l| l.trim_end())
         .filter(|l| l.starts_with("PROBE"))
         .collect();
-    // In order: `G_Damage` notifies `damage` and then `death`, and the
-    // frame's pass runs the newest wake first, so `death` logs ahead
-    // (coduo-vehicles.md 15.2).
+    // `G_Damage` notifies `damage` and then `death`, and the frame's pass runs
+    // the newest wake first (coduo-vehicles.md 15.2).
     assert_eq!(ours, retail);
 }
 
-/// The duplicate's first think and the wreck's steps after it, record for
-/// record against retail's under `tools/re/gdb_vehicle.py`: the first pass
-/// strikes the wreck, restores the BSP pose and pushes the wreck, and the
-/// second pass steps because the walk of the pool now finds the pushed
-/// wreck moving; the duplicate then holds (0, 0, 0.4) and the wreck's kick
-/// decelerates at 700 (coduo-vehicles.md 17.6).
+/// Record for record (`tools/re/gdb_vehicle.py`, coduo-vehicles.md 17.6): the first pass
+/// strikes and pushes the wreck, the second steps because it finds the wreck moving.
 #[test]
 fn the_wreck_and_its_duplicate_step_as_on_uo() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -224,10 +210,8 @@ fn the_wreck_and_its_duplicate_step_as_on_uo() {
     assert_eq!(compared, 19, "the fixture's steps");
 }
 
-/// A stock vehicle's first think runs the collision probes once (it
-/// settled at init), and a hit there takes the stuck kill. Retail's stock
-/// vehicles start whole, so on ours none may strike anything then: every
-/// UO map's tdm vehicles still hold `init_tank`'s health 3 s in.
+/// A stock vehicle's first think runs the collision probes once, and a hit there takes the
+/// stuck kill: every one still holds `init_tank`'s health 3 s in.
 #[test]
 fn no_stock_vehicle_takes_the_stuck_kill_at_the_start() {
     let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -277,11 +261,8 @@ fn no_stock_vehicle_takes_the_stuck_kill_at_the_start() {
     assert!(dead.is_empty(), "{dead:?}");
 }
 
-/// Stock `_jeepdrive_gmi::process_deactivate`'s self-destruct timer on a
-/// jeep destroyed and deleted while it waits: the free ends the thread,
-/// whose `self` it is, so the timer's `dodamage` never runs on the dead
-/// entity (`probe_stale_self`). Retail's lines
-/// under `client-probes/probe_jeepdeact`, no client joined.
+/// `_jeepdrive_gmi::process_deactivate` waits when the jeep is deleted: the
+/// free ends the thread, whose `self` it is.
 #[test]
 fn a_deleted_jeeps_self_destruct_timer_ends_with_it() {
     let Some(fs) = vcod_common::testing::uo_fs() else {

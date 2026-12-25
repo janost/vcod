@@ -41,10 +41,9 @@ impl DownloadWire for Cod2Game {
 }
 
 impl Download {
-    /// `SV_WriteDownloadToClient` (0x808fdc2): opens the file on the first
-    /// call, the www redirect first when the server and the client want it,
-    /// then up to `budget` blocks inside the window. `open` opens a file
-    /// as [`open_download`] does, `None` when there is none.
+    /// `SV_WriteDownloadToClient` (0x808fdc2): the www redirect first when both
+    /// sides want it, then up to `budget` blocks inside the window. `open`
+    /// opens a file as [`open_download`] does.
     pub fn write(
         &mut self,
         w: &mut MsgWriter,
@@ -80,16 +79,9 @@ impl Download {
     }
 }
 
-/// `FS_SV_FOpenFileRead` (0x8064558) for a download: `<fs_homepath>/<name>`,
-/// then `<fs_basepath>/<name>` when the two differ, every run of `/` and
-/// `\` folded to one `/` (`FS_BuildOSPath` 0x809eab0), so a leading `/`
-/// stays under the root. vcod's own rules beyond retail's (cod2-protocol.md
-/// 17.5): only an `.iwd` opens, where retail serves any file (a client asks
-/// for referenced iwds alone); a name holding `..`, a colon (a Windows drive
-/// prefix) or a control character opens nothing, where retail serves
-/// `<root>/../<file>`; retail's third root, `fs_cdpath` (empty, so the
-/// filesystem root) when the two paths match, is never tried; an empty path
-/// is no root; a directory opens nothing.
+/// `FS_SV_FOpenFileRead` (0x8064558) for a download: under `<fs_homepath>`, then
+/// `<fs_basepath>`, runs of `/` and `\` folded (0x809eab0). vcod's own (cod2-protocol.md
+/// 17.5): only an `.iwd`, no `..`, colon or control character; retail serves any file.
 pub fn open_download(homepath: &str, basepath: &str, name: &str) -> Option<DownloadFile> {
     DownloadFile::open(&download_path(homepath, basepath, name)?)
 }
@@ -120,10 +112,7 @@ fn download_path(homepath: &str, basepath: &str, name: &str) -> Option<std::path
 mod tests {
     use super::*;
 
-    /// `download_path` against retail's live answers (cod2-protocol.md
-    /// 17.5): a file under the home path, then the base path, separators
-    /// folded; and vcod's own refusals of anything but an iwd, `..`,
-    /// directories and the filesystem root.
+    /// cod2-protocol.md 17.5: the home path, then the base path.
     #[test]
     fn download_names_open_as_retail_bar_vcod_s_refusals() {
         let tmp = tempfile::tempdir().unwrap();

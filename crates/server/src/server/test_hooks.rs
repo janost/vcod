@@ -33,11 +33,9 @@ fn floor_trace(world: &World, p: [f32; 3]) -> vcod_common::collision::Trace {
 }
 
 impl Server {
-    /// Test-facing: each client slot's playing spawns, in order, go to these
-    /// `(origin, angles)` instead of the script's random pick (`None` keeps
-    /// the pick), across every later level. A gate replays a retail
-    /// capture's picks with it: retail seeds the script's draws from the
-    /// wall clock (map-cycle doc 4.8).
+    /// Each client slot's playing spawns, in order, go to these `(origin, angles)` instead
+    /// of the script's random pick (`None` keeps it), across every later level: retail
+    /// seeds the script's draws from the wall clock (map-cycle doc 4.8).
     pub fn pin_spawns(&mut self, pins: Vec<Vec<crate::game::host::SpawnPin>>) {
         let queues = pins.into_iter().map(Into::into).collect();
         let pins = Rc::new(std::cell::RefCell::new(queues));
@@ -47,10 +45,8 @@ impl Server {
         self.game.module.spawn_pins = Some(pins);
     }
 
-    /// Test-facing: `StuckInClient` draws its jitter from glibc's `rand()`
-    /// seeded `seed`, past `skip` draws. A gate replays a retail capture's
-    /// pushes with the seed recovered off it: retail seeds `rand()` from
-    /// the clock and draws only the jitter after the joins (player-clip
+    /// `StuckInClient` draws its jitter from glibc's `rand()` seeded `seed`,
+    /// past `skip` draws: the seed recovered off a retail capture (player-clip
     /// doc 13.4).
     pub fn pin_stuck_rand(&mut self, seed: u32, skip: usize) {
         let mut g = vcod_common::rng::GlibcRand::new(seed);
@@ -61,9 +57,8 @@ impl Server {
     }
 
     /// Mounts `slot` on the turret numbered `gun` as a use press would, from
-    /// `mount_origin` and past the reach and arc tests. Test-facing, like
-    /// `place_client`: it puts a second gunner on a map with one reachable
-    /// gun. False when either is missing or the gun is manned.
+    /// `mount_origin` and past the reach and arc tests. False when either is
+    /// missing or the gun is manned.
     pub fn test_mount(&mut self, slot: usize, gun: u32, mount_origin: [f32; 3]) -> bool {
         let Some(rt) = self.game.module.script.as_mut() else {
             return false;
@@ -93,43 +88,41 @@ impl Server {
         !mounts.is_empty()
     }
 
-    /// Writes a client's `sessionteam` and nothing else. Test-facing: a 1.5
-    /// match timeout needs a side, which a `dm` probe gametype gives no one.
+    /// Writes a client's `sessionteam` and nothing else. A 1.5 match timeout
+    /// needs a side, which a `dm` probe gametype gives no one.
     pub fn test_set_client_team(&mut self, slot: usize, team: &str) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.set_client_team_for_test(slot, team);
         }
     }
 
-    /// Writes a client's `sessionstate` as a script would. Test-facing.
+    /// Writes a client's `sessionstate` as a script would.
     pub fn test_set_client_session(&mut self, slot: usize, state: &str) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.set_client_string_for_test(slot, "sessionstate", state);
         }
     }
 
-    /// Moves a client's playerstate origin and nothing else: no teleport
-    /// bit, no event, no view. Test-facing: a replay starts from a retail
-    /// capture's settled origin where the join left ours elsewhere.
+    /// Moves a client's playerstate origin and nothing else: no teleport bit,
+    /// no event, no view. A replay starts from a retail capture's settled
+    /// origin where the join left ours elsewhere.
     pub fn test_set_client_origin(&mut self, slot: usize, origin: [f32; 3]) {
         if let Some(sim) = sim_mut(&mut self.core.clients, slot) {
             sim.ps.origin = origin.into();
         }
     }
 
-    /// Sets a client's playerstate velocity and nothing else. Test-facing: a
-    /// placement that shares the spawn's frame keeps the velocity the cmds
-    /// run at the spawn point left (cod11-combat.md 2.1.1.2), and a replay hands ours retail's from the capture.
+    /// Sets a client's playerstate velocity and nothing else. A placement that shares the
+    /// spawn's frame keeps the velocity the cmds run at the spawn point left
+    /// (cod11-combat.md 2.1.1.2), and a replay hands ours retail's from the capture.
     pub fn test_set_client_velocity(&mut self, slot: usize, velocity: [f32; 3]) {
         if let Some(sim) = sim_mut(&mut self.core.clients, slot) {
             sim.ps.velocity = velocity.into();
         }
     }
 
-    /// Queues a client `setorigin` as the script frame would, applied at the
-    /// next tick's sim-op pass: after that tick's moves and before its end
-    /// frame. Test-facing: the stuck gate overlaps two players the way
-    /// `probe_bump.gsc` did on retail.
+    /// Queues a client `setorigin` as the script frame would, applied after the
+    /// next tick's moves and before its end frame.
     pub fn test_script_set_origin(&mut self, slot: usize, origin: [f32; 3]) {
         assert!(
             self.game.module.script.is_some(),
@@ -141,42 +134,40 @@ impl Server {
             .push((slot, crate::game::host::SimOp::SetOrigin { origin }));
     }
 
-    /// Moves the entity numbered `num` as script would. Test-facing, like
-    /// `test_mount`: carentan's second gun sits out of the first one's arc.
+    /// Moves the entity numbered `num` as script would. Carentan's second gun
+    /// sits out of the first one's arc.
     pub fn test_place_entity(&mut self, num: u32, origin: [f32; 3], angles: [f32; 3]) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.place_entity(num, origin, angles);
         }
     }
 
-    /// Test-facing: every item landing asks `f(level_time, floor)` for its
-    /// lift instead of drawing retail's random half unit (items doc 14.2), so
-    /// a gate can see each landing and rest it where a retail capture's draw
-    /// put it.
+    /// Every item landing asks `f(level_time, floor)` for its lift instead of
+    /// drawing retail's random half unit (items doc 14.2).
     pub fn test_item_lifts(&mut self, f: crate::game::host::ItemLift) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.host.test_item_lift = Some(f);
         }
     }
 
-    /// Test-facing: the `rand()` values the next item draws take in place of
-    /// the server's own (`game::item`'s `unit_draw`), so a gate can launch a
-    /// drop with the climb and spin a retail capture shows.
+    /// The `rand()` values the next item draws take in place of the server's
+    /// own (`game::item`'s `unit_draw`), so a gate can launch a drop with the
+    /// climb and spin a retail capture shows.
     pub fn pin_item_draws(&mut self, draws: Vec<i32>) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.host.item_draw_pins = draws.into();
         }
     }
 
-    /// Test-facing: the missile pool's next draws, a retail capture's
-    /// tumble rates and bounce factors (`Missiles::pin_draws`).
+    /// The missile pool's next draws, a retail capture's tumble rates and
+    /// bounce factors (`Missiles::pin_draws`).
     pub fn pin_missile_draws(&mut self, draws: Vec<f64>) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.host.missiles.pin_draws(draws);
         }
     }
 
-    /// Test-facing: the points the next artillery incomings land on
+    /// The points the next artillery incomings land on
     /// (`GameHost::barrage_pins`).
     pub fn pin_barrage_points(&mut self, points: Vec<[f32; 3]>) {
         if let Some(rt) = self.game.module.script.as_mut() {
@@ -184,23 +175,21 @@ impl Server {
         }
     }
 
-    /// Test-facing: the running level's `holdrand` from `seed`, as
-    /// `G_InitGame`'s `Rand_Init(trap_Milliseconds())` left it (map-cycle
-    /// doc 4.8): a gate replays a retail capture's script draws with the
-    /// seed recovered off them.
+    /// The running level's `holdrand` from `seed`, as `Rand_Init` left it
+    /// (map-cycle doc 4.8): the seed recovered off a retail capture.
     pub fn pin_script_rand(&mut self, seed: u32) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.host.holdrand = vcod_common::rng::HoldRand(seed);
         }
     }
 
-    /// Test-facing: the `gunrandom` pairs the next rockets' spread takes,
-    /// read off retail under gdb (combat doc 13.6).
+    /// The `gunrandom` pairs the next rockets' spread takes, read off retail
+    /// under gdb (combat doc 13.6).
     pub fn pin_spread_draws(&mut self, draws: Vec<(f32, f32)>) {
         self.game.module.spread_draws = draws.into();
     }
 
-    /// Test-facing: the next rockets' `trDelta`, a retail capture's
+    /// The next rockets' `trDelta`, a retail capture's
     /// (`Missiles::pin_rocket_deltas`).
     pub fn pin_rocket_deltas(&mut self, deltas: Vec<[f32; 3]>) {
         if let Some(rt) = self.game.module.script.as_mut() {
@@ -210,22 +199,21 @@ impl Server {
         }
     }
 
-    /// Test-facing: the outcomes of the next UO turret rounds' tracer rolls,
-    /// one per player hit, as a retail capture drew them.
+    /// The outcomes of the next UO turret rounds' tracer rolls, one per player
+    /// hit, as a retail capture drew them.
     pub fn pin_tracer_rolls(&mut self, rolls: Vec<bool>) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.host.tracer_pins = rolls.into();
         }
     }
 
-    /// Test-facing: raise entity `num` by `dz` (an `origin` write) and return
-    /// its origin; `dz` 0 only reads it.
+    /// Raise entity `num` by `dz` (an `origin` write) and return its origin;
+    /// `dz` 0 only reads it.
     pub fn test_raise_entity(&mut self, num: u32, dz: f32) -> Option<[f32; 3]> {
         self.game.module.script.as_mut()?.raise_entity(num, dz)
     }
 
-    /// Test-facing: `self pingPlayer()` on `slot`, with no script to call
-    /// it.
+    /// `self pingPlayer()` on `slot`, with no script to call it.
     pub fn test_ping_player(&mut self, slot: usize) {
         if let Some(rt) = self.game.module.script.as_mut() {
             let until = rt.host.level_time_ms + 3000;
@@ -235,8 +223,8 @@ impl Server {
         }
     }
 
-    /// Test-facing: `self giveWeapon(name)` on `slot` without its ammo, for
-    /// a weapon no stock loadout hands out. False for an unknown name.
+    /// `self giveWeapon(name)` on `slot` without its ammo, for a weapon no
+    /// stock loadout hands out. False for an unknown name.
     pub fn test_give_weapon(&mut self, slot: usize, name: &str) -> bool {
         let Some(rt) = self.game.module.script.as_mut() else {
             return false;
@@ -251,9 +239,8 @@ impl Server {
         true
     }
 
-    /// Test-facing: `self giveMaxAmmo(name)` on `slot`, a full clip and
-    /// reserve, as the frame's weapon pass applies it. False for an unknown
-    /// name.
+    /// `self giveMaxAmmo(name)` on `slot`, a full clip and reserve, as the
+    /// frame's weapon pass applies it. False for an unknown name.
     pub fn test_give_max_ammo(&mut self, slot: usize, name: &str) -> bool {
         use crate::game::host::WeaponOp;
         let Some(rt) = self.game.module.script.as_mut() else {
@@ -277,21 +264,17 @@ impl Server {
         true
     }
 
-    /// Test-facing: `srand(seed)` on the process's `rand()`, the stream the
-    /// spread, the melee rolls and the level's draws take, so a gate that
-    /// needs a shot to land where it did once can have it again; each later
-    /// level's `srand` and script seed (`holdrand`, its spawn picks) take the
-    /// seed in too. The bots added after it draw their own streams off
-    /// `seed` too.
+    /// `srand(seed)` on the process's `rand()`. Each later level's `srand` and
+    /// script seed and the bots added after it take the seed in too.
     pub fn test_seed_rng(&mut self, seed: u64) {
         self.core.rng.srand(seed);
         self.game.module.test_rand_seed = seed;
         self.game.module.bot_admin.seed_rng = bot_admin::seed_stream(seed);
     }
 
-    /// Test-facing: the bots added after it draw their streams off `seed`,
-    /// the process's `rand()` left where [`Self::test_seed_rng`] put it: a
-    /// control match whose bots choose otherwise on the same level.
+    /// The bots added after it draw their streams off `seed`, the process's
+    /// `rand()` left where [`Self::test_seed_rng`] put it: a control match
+    /// whose bots choose otherwise on the same level.
     pub fn test_seed_bots(&mut self, seed: u64) {
         self.game.module.bot_admin.seed_rng = bot_admin::seed_stream(seed);
     }
@@ -302,12 +285,9 @@ impl Server {
         Some(c.sim.as_ref()?.gun_kick_speed())
     }
 
-    /// Whether a shot fired from eye height at `origin` along `yaw_deg`
-    /// reaches `dist` without hitting anything. Test-facing, like
-    /// `place_client`: a gate that puts one client in front of another has to
-    /// say the sightline between them is real, or a spawn point that moved
-    /// into a wall reads as "the damage path is broken". A server with no
-    /// collision world answers yes.
+    /// Whether a shot fired from eye height at `origin` along `yaw_deg` reaches
+    /// `dist` without hitting anything. A server with no collision world
+    /// answers yes.
     pub fn test_clear_line(&self, origin: [f32; 3], yaw_deg: f32, dist: f32) -> bool {
         let Some(world) = self.game.world.as_ref() else {
             return true;
@@ -319,11 +299,8 @@ impl Server {
         world.collision.shot_trace(eye, end).fraction >= 1.0
     }
 
-    /// Test-facing, beside `test_clear_line`: `CanDamage`'s fraction for a
-    /// standing player whose feet are at `feet`, from a blast at `at`
-    /// (combat doc, 14.3), against the world alone: the script models the
-    /// live blast also meets are left out. 0 is a player the blast cannot
-    /// see at all.
+    /// `CanDamage`'s fraction for a standing player whose feet are at `feet`,
+    /// from a blast at `at` (combat doc 14.3), against the world alone.
     pub fn test_can_damage(&self, at: [f32; 3], feet: [f32; 3]) -> f32 {
         let Some(world) = self.game.world.as_ref() else {
             return 1.0;
@@ -332,10 +309,8 @@ impl Server {
         crate::game::combat::can_damage(glam::Vec3::from(at), &v, &world.collision, &[], &[], None)
     }
 
-    /// Test-facing, beside `test_can_damage`: the same standing victim at
-    /// `feet`, against the world, the script models and every live player's
-    /// posed body but `slot`'s own, which is the victim's pass entity
-    /// (combat doc, 14.4).
+    /// [`Self::test_can_damage`] with the script models and every live player's
+    /// posed body but `slot`'s own, the victim's pass entity (combat doc 14.4).
     pub fn test_can_damage_among_players(
         &mut self,
         at: [f32; 3],
@@ -378,12 +353,9 @@ impl Server {
         )
     }
 
-    /// Test-facing: the length of the bots' planned route from the graph
-    /// node nearest `from` to the one nearest `to`, or `None` when either
-    /// point is off the graph, no route exists, or the graph is not built
-    /// yet. What a bot scenario needs to put a walker where it can reach its
-    /// goal. On the graph means within a pitch of a node on the same floor:
-    /// `nearest` alone answers from a bank for a point down in a ditch.
+    /// The length of the bots' route from the graph node nearest `from` to the
+    /// one nearest `to`, each within a pitch and on the same floor; `None` with
+    /// no such node, no route or no graph yet.
     pub fn test_nav_route(&self, from: [f32; 3], to: [f32; 3]) -> Option<f32> {
         let g = self.game.module.driver.nav.as_ref()?;
         let on = |p: [f32; 3]| {
@@ -399,8 +371,8 @@ impl Server {
         )
     }
 
-    /// Test-facing: what a standing box dropped from `p` lands on, and
-    /// where, as `CollisionWorld::describe` names it.
+    /// What a standing box dropped from `p` lands on, and where, as
+    /// `CollisionWorld::describe` names it.
     pub fn test_floor_under(&self, p: [f32; 3]) -> Option<(f32, String)> {
         let world = self.game.world.as_ref()?;
         let t = floor_trace(world, p);
@@ -412,14 +384,14 @@ impl Server {
         ))
     }
 
-    /// Test-facing: entity `ent`'s box in the area tree (`r.absmin`,
-    /// `r.absmax`), `None` while it is not linked.
+    /// Entity `ent`'s box in the area tree (`r.absmin`, `r.absmax`), `None`
+    /// while it is not linked.
     pub fn test_area_link(&self, ent: u32) -> Option<([f32; 3], [f32; 3])> {
         let link = self.game.module.script.as_ref()?.host.area.last_link(ent)?;
         Some((link.absmin, link.absmax))
     }
 
-    /// Test-facing: whether submodel `m`'s brushes clip.
+    /// Whether submodel `m`'s brushes clip.
     pub fn test_model_linked(&self, m: usize) -> bool {
         self.game
             .world
@@ -427,17 +399,15 @@ impl Server {
             .is_some_and(|w| w.collision.model_linked(m))
     }
 
-    /// Test-facing: where a standing player dropped at `p` comes to rest,
-    /// or `None` when it starts inside geometry or finds no floor within
-    /// 256 units. What a test needs to put a second client somewhere the map
-    /// actually holds one.
+    /// Where a standing player dropped at `p` comes to rest; `None` when it
+    /// starts inside geometry or finds no floor within 256 units.
     pub fn test_ground_under(&self, p: [f32; 3]) -> Option<[f32; 3]> {
         let t = floor_trace(self.game.world.as_ref()?, p);
         (!t.startsolid && !t.allsolid && t.fraction < 1.0).then_some(t.endpos.into())
     }
 
     /// Clones a client into the body queue and returns the corpse's entity
-    /// number. Test-facing, like `place_client`.
+    /// number.
     pub fn test_push_body(&mut self, slot: usize) -> Option<u32> {
         let c = self.core.clients.get(slot)?.as_ref()?;
         let state = c
@@ -453,21 +423,21 @@ impl Server {
             .map(|rt| rt.host.bodies.push(state, None, now, collision, proto))
     }
 
-    /// Raises one event for the next snapshot build. Test-facing, like
-    /// `test_push_body`: the script builtins are what raise these in earnest.
+    /// Raises one event for the next snapshot build. The script builtins are
+    /// what raise these in earnest.
     pub fn test_push_temp_entity(&mut self, te: temp_entity::TempEntity) {
         if let Some(rt) = self.game.module.script.as_mut() {
             rt.push_temp_entity(te);
         }
     }
 
-    /// Test-facing: the bot in `slot`, for a test or a `bot_match` arm to set.
+    /// The bot in `slot`, for a test or a `bot_match` arm to set.
     pub fn test_bot(&mut self, slot: usize) -> &mut crate::bots::Bot {
         (self.game.module.driver.bots.get_mut(&slot)).expect("a bot in the slot")
     }
 
-    /// Test-facing: a bot's navigation state now (`bots::BotState`), for a
-    /// bot scenario to restore.
+    /// A bot's navigation state now (`bots::BotState`), for a bot scenario to
+    /// restore.
     pub fn test_bot_state(&self, slot: usize) -> Option<crate::bots::BotState> {
         let d = &self.game.module.driver;
         let mut s =
@@ -479,8 +449,8 @@ impl Server {
         Some(s)
     }
 
-    /// Test-facing: puts `s` back into a bot's follower and brain. Errs when
-    /// `s` does not fit the graph (`BotState::fits`).
+    /// Puts `s` back into a bot's follower and brain. Errs when `s` does not
+    /// fit the graph (`BotState::fits`).
     pub fn test_bot_restore(
         &mut self,
         slot: usize,
@@ -501,8 +471,7 @@ impl Server {
         Ok(())
     }
 
-    /// Test-facing: gives `slot` the weapon at `index` with a full clip and
-    /// puts it in hand.
+    /// Gives `slot` the weapon at `index` with a full clip and puts it in hand.
     fn test_hold_weapon(&mut self, slot: usize, index: usize) -> Result<(), String> {
         use crate::game::host::WeaponOp;
         let rt = self.game.module.script.as_mut().ok_or("no script")?;
@@ -524,17 +493,14 @@ impl Server {
         Ok(())
     }
 
-    /// Test-facing: the leader a bot escorts after his "Follow me", if any.
+    /// The leader a bot escorts after his "Follow me", if any.
     pub fn test_bot_escorting(&self, slot: usize) -> Option<usize> {
         self.game.module.driver.escorting(slot)
     }
 
-    /// Test-facing: plants the bomb at bombzone `site` (0 for A, 1 for B)
-    /// on its stand as 1.1's `sd.gsc` `bombzone_think` does once a plant
-    /// completes (lines 1888-1924), with no planter: both zones go, the
-    /// bomb model and the defuse trigger move to the stand, and
-    /// `bomb_think` and `bomb_countdown` start. False off `sd` or with no
-    /// such site.
+    /// Plants the bomb at bombzone `site` (0 for A, 1 for B) on its stand as
+    /// 1.1's `sd.gsc` `bombzone_think` does once a plant completes, with no
+    /// planter. False off `sd` or with no such site.
     pub fn test_plant_bomb(&mut self, site: usize) -> bool {
         const PLANT: &str = r#"
 plant(zone, origin)
@@ -580,10 +546,9 @@ plant(zone, origin)
         true
     }
 
-    /// Test-facing: the ways in (feet) of the guard ring round a bomb
-    /// planted on bombzone `site`'s stand, the survey the retake reads
-    /// (`Bot::bomb_guard`), made into the posts' cache as the retake makes
-    /// it. Empty off `sd`, before the graph, or with no such site.
+    /// The ways in (feet) of the guard ring round a bomb planted on bombzone
+    /// `site`'s stand, as the retake reads them (`Bot::bomb_guard`). Empty off
+    /// `sd`, before the graph, or with no such site.
     pub fn test_bomb_ways(&mut self, site: usize) -> Vec<[f32; 3]> {
         let Some(stand) = self
             .bot_sd()
@@ -604,32 +569,31 @@ plant(zone, origin)
         survey.ways.iter().map(|w| (*w).into()).collect()
     }
 
-    /// Test-facing: the retake the axis would fix now for retakers standing
-    /// at `feet` round the bomb down (`bots::driver::retake_plan`), its
-    /// fuse at the stock 60 s; `None` with no bomb down.
+    /// The retake the axis would fix now for retakers standing at `feet` round
+    /// the bomb down (`bots::driver::retake_plan`), its fuse at the stock 60 s;
+    /// `None` with no bomb down.
     pub fn test_retake_plan(&mut self, feet: &[[f32; 3]]) -> Option<crate::bots::RetakeProbe> {
         let bomb = self.bot_sd()?.2.bomb?;
         let fuse = crate::bots::driver::BotWorld::bomb_fuse_ms(self);
         crate::bots::driver::retake_plan(self, bomb, fuse, feet)
     }
 
-    /// Test-facing: the bots' graph's nodes (feet), in node order; empty
-    /// before it is built.
+    /// The bots' graph's nodes (feet), in node order; empty before it is built.
     pub fn test_nav_nodes(&self) -> Vec<[f32; 3]> {
         (self.game.module.driver.nav.as_ref())
             .map_or_else(Vec::new, |g| g.nodes.iter().map(|n| (*n).into()).collect())
     }
 
-    /// Test-facing: the retake of the bomb down by `team`'s defenders
-    /// (`Bot::retake`), `None` while none runs.
+    /// The retake of the bomb down by `team`'s defenders (`Bot::retake`),
+    /// `None` while none runs.
     pub fn test_retake(&self, team: i32) -> Option<crate::bots::RetakeProbe> {
         use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
         let i = [TEAM_AXIS, TEAM_ALLIES].iter().position(|t| *t == team)?;
         Some(self.game.module.driver.retakes[i].as_ref()?.probe())
     }
 
-    /// Test-facing: turns the candidate rules `t` on or off for every bot
-    /// from the next tick (`bots::trial`); a new level keeps them.
+    /// Turns the candidate rules `t` on or off for every bot from the next tick
+    /// (`bots::trial`); a new level keeps them.
     pub fn test_bot_trial(&mut self, t: crate::bots::trial::Trials, on: bool) {
         let d = &mut self.game.module.driver;
         d.trials = if on {
@@ -639,7 +603,7 @@ plant(zone, origin)
         };
     }
 
-    /// Test-facing: a client command a bot sends with its next replies.
+    /// A client command a bot sends with its next replies.
     pub fn test_bot_command(&mut self, slot: usize, cmd: &str) {
         self.game
             .module
@@ -662,11 +626,7 @@ plant(zone, origin)
         self.set_protocol(self.game.proto);
     }
 
-    /// Every entity the map puts on the wire, before any client's cull. The
-    /// gates read it: `entities_ab` diffs it against the trace's union, and
-    /// `entity_vis_ab` culls it at each sample's origin. A snapshot's own list
-    /// is already culled, so reading one back would test the cull twice and
-    /// the object table not at all.
+    /// Every entity the map puts on the wire, before any client's cull.
     pub fn all_entities(&mut self) -> BTreeMap<u32, msg::EntityState> {
         let proto = self.game.proto;
         self.game
@@ -683,17 +643,16 @@ plant(zone, origin)
         self.build_world_frame()
     }
 
-    /// Puts a client where the caller says, the way the `spawn` builtin does.
-    /// Test-facing: a gate about what two clients see of each other needs them
-    /// somewhere known, and both spawn weighted-random.
+    /// Puts a client where the caller says, the way the `spawn` builtin does. A
+    /// gate about what two clients see of each other needs them somewhere
+    /// known, and both spawn weighted-random.
     pub fn place_client(&mut self, slot: usize, origin: [f32; 3], yaw_deg: f32) {
         let Some(c) = self.core.clients.get_mut(slot).and_then(Option::as_mut) else {
             return;
         };
         if let Some(sim) = c.sim.as_mut() {
-            // The spawn builtin's reset is followed by the script's ammo
-            // ops in the same frame; nothing follows this one, so the ammo
-            // rides across.
+            // Nothing gives the ammo back after this reset, as the script's ops
+            // do after the builtin's.
             let (ammo, clip) = (sim.ps.ammo, sim.ps.ammoclip);
             sim.become_player(origin, yaw_deg, [0; 3]);
             sim.ps.ammo = ammo;
@@ -706,9 +665,9 @@ plant(zone, origin)
         }
     }
 
-    /// The blasts the last tick's missile pass set off, after the same
-    /// tick's radius damage pass charged them. Test-facing: the replay in
-    /// `tests/common` counts them per frame.
+    /// The blasts the last tick's missile pass set off, after the same tick's
+    /// radius damage pass charged them. The replay in `tests/common` counts
+    /// them per frame.
     pub fn pending_explosions(&self) -> &[crate::game::missile::Explosion] {
         &self.game.module.pending_explosions
     }
@@ -719,8 +678,8 @@ plant(zone, origin)
         self.game.module.script.as_ref().map(|rt| &rt.host)
     }
 
-    /// Puts a client back to spectating, where every client starts and where
-    /// a dead one waits. Test-facing, like `place_client`.
+    /// Puts a client back to spectating, where every client starts and where a
+    /// dead one waits.
     pub fn spectate_client(&mut self, slot: usize, origin: [f32; 3]) {
         let Some(c) = self.core.clients.get_mut(slot).and_then(Option::as_mut) else {
             return;
@@ -731,8 +690,8 @@ plant(zone, origin)
     }
 
     /// Every entity the scripts see as `classname` "player", with the origin
-    /// the script side reads, for the gate that pins both. Test-facing: the
-    /// server itself never asks.
+    /// the script side reads, for the gate that pins both. The server itself
+    /// never asks.
     pub fn script_players(&mut self) -> Vec<(usize, [f32; 3])> {
         let Some(rt) = self.game.module.script.as_mut() else {
             return Vec::new();
@@ -749,17 +708,17 @@ plant(zone, origin)
         out
     }
 
-    /// Test-facing: the shots and blasts the bots hear next tick.
+    /// The shots and blasts the bots hear next tick.
     pub fn bot_noises(&self) -> &[crate::bots::Noise] {
         &self.game.module.driver.noises
     }
 
-    /// Test-facing, for the bot gates: the slots the bots hold.
+    /// The slots the bots hold.
     pub fn bot_slots(&self) -> Vec<usize> {
         self.game.module.driver.bots.keys().copied().collect()
     }
 
-    /// Test-facing: a bot's view angles in degrees, as its body holds them.
+    /// A bot's view angles in degrees, as its body holds them.
     pub fn test_bot_view(&self, slot: usize) -> Option<[f32; 3]> {
         self.game.module.driver.bots.get(&slot)?;
         Some(
@@ -771,9 +730,9 @@ plant(zone, origin)
         )
     }
 
-    /// Test-facing: whether the bot in `from` has a line to the client in
-    /// `to` that [`Self::bot_enemy`] would aim along: the chest, then the
-    /// eye, by the same shot trace, with no cone and no range.
+    /// Whether the bot in `from` has a line to the client in `to` that
+    /// [`Self::bot_enemy`] would aim along: the chest, then the eye, by the
+    /// same shot trace, with no cone and no range.
     pub fn test_sight_line(&self, from: usize, to: usize) -> bool {
         let sim = |s: usize| self.core.clients.get(s)?.as_ref()?.sim.as_ref();
         let (Some(me), Some(them)) = (sim(from), sim(to)) else {
@@ -792,8 +751,7 @@ plant(zone, origin)
         .is_some()
     }
 
-    /// Test-facing: a client's eye and chest ([`Self::test_sight_line`]'s
-    /// points).
+    /// A client's eye and chest ([`Self::test_sight_line`]'s points).
     pub fn test_sight_pose(&self, slot: usize) -> Option<[[f32; 3]; 2]> {
         let sim = self.core.clients.get(slot)?.as_ref()?.sim.as_ref()?;
         Some([
@@ -802,9 +760,8 @@ plant(zone, origin)
         ])
     }
 
-    /// Test-facing: whether the eye of the client in `slot`
-    /// ([`Self::test_sight_pose`]) sees `point`, by [`Self::test_sight_line`]'s
-    /// trace.
+    /// Whether the eye of the client in `slot` ([`Self::test_sight_pose`]) sees
+    /// `point`, by [`Self::test_sight_line`]'s trace.
     pub fn test_line_to(&self, slot: usize, point: [f32; 3]) -> bool {
         let Some([eye, _]) = self.test_sight_pose(slot) else {
             return false;
@@ -813,18 +770,16 @@ plant(zone, origin)
         world.is_none_or(|w| w.shot_trace(eye.into(), point.into()).fraction >= 1.0)
     }
 
-    /// Test-facing: the bots' S&D fuse and defuse hold, ms
-    /// (`BotWorld::bomb_fuse_ms`, `BotWorld::defuse_ms`).
+    /// The bots' S&D fuse and defuse hold, ms (`BotWorld::bomb_fuse_ms`,
+    /// `BotWorld::defuse_ms`).
     pub fn test_bomb_times(&self) -> (Option<i32>, Option<i32>) {
         use crate::bots::driver::BotWorld;
         (self.bomb_fuse_ms(), self.defuse_ms())
     }
 
-    /// Test-facing: the `sd` round as the script holds it, `None` off
-    /// `sd` ([`crate::bots::SdProbe`]).
-    /// It fills the stand memo (`BotDriver::sites`) as the bots' own read
-    /// does. That is safe while a stand depends on the graph and the box
-    /// alone: the memo stores none until the graph lands.
+    /// The `sd` round as the script holds it, `None` off `sd`
+    /// ([`crate::bots::SdProbe`]). Fills the stand memo (`BotDriver::sites`) as
+    /// the bots' own read does.
     pub fn test_sd_state(&mut self) -> Option<crate::bots::SdProbe> {
         let (attackers, _, sd) = self.bot_sd()?;
         let linked = (self.core.clients.iter().enumerate()).filter_map(|(slot, c)| {
@@ -838,9 +793,8 @@ plant(zone, origin)
         Some(p)
     }
 
-    /// Test-facing: United Offensive's `dom`, `hq`, `ctf` or `bas` as the
-    /// script holds it, `None` on any other gametype
-    /// ([`crate::bots::ObjProbe`]).
+    /// United Offensive's `dom`, `hq`, `ctf` or `bas` as the script holds it,
+    /// `None` on any other gametype ([`crate::bots::ObjProbe`]).
     pub fn test_obj_state(&mut self) -> Option<crate::bots::ObjProbe> {
         let uo = self.bot_uo()?;
         let mut p = crate::bots::ObjProbe::from_uo(&uo);
@@ -853,40 +807,40 @@ plant(zone, origin)
         Some(p)
     }
 
-    /// Test-facing: the heard point of the step look the bot in `slot`
-    /// holds (`Bot::test_step_look`).
+    /// The heard point of the step look the bot in `slot` holds
+    /// (`Bot::test_step_look`).
     pub fn test_step_look(&self, slot: usize) -> Option<[f32; 3]> {
         self.game.module.driver.bots.get(&slot)?.test_step_look()
     }
 
-    /// Test-facing: `slot` is a retaker whose side's retake go came
+    /// `slot` is a retaker whose side's retake go came
     /// (`BotDriver::test_retake_went`).
     pub fn test_retake_went(&self, slot: usize) -> bool {
         self.game.module.driver.test_retake_went(slot)
     }
 
-    /// Test-facing: the last tick's steps an enemy bot hearing steps heard
+    /// The last tick's steps an enemy bot hearing steps heard
     /// (`BotDriver::test_heard_steps`).
     pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
         self.game.module.driver.test_heard_steps()
     }
 
-    /// Test-facing: the bot's fight code aims at its target this tick.
+    /// The bot's fight code aims at its target this tick.
     pub fn test_bot_aimed(&self, slot: usize) -> bool {
         (self.game.module.driver.bots.get(&slot)).is_some_and(|b| b.aimed())
     }
 
-    /// Test-facing: a bot's hearing factor (`Skill::hearing`).
+    /// A bot's hearing factor (`Skill::hearing`).
     pub fn test_bot_hearing(&self, slot: usize) -> Option<f32> {
         Some(self.game.module.driver.bots.get(&slot)?.skill.hearing)
     }
 
-    /// Test-facing: the enemy a bot's seen recall remembers.
+    /// The enemy a bot's seen recall remembers.
     pub fn test_bot_recall(&self, slot: usize) -> Option<usize> {
         self.game.module.driver.bots.get(&slot)?.recall_slot()
     }
 
-    /// Test-facing: where a bot's body is and what it is doing.
+    /// Where a bot's body is and what it is doing.
     pub fn bot_body(&self, slot: usize) -> Option<crate::bots::BotBody> {
         use crate::bots::Bot;
         let sim = self.core.clients[slot].as_ref()?.sim.as_ref()?;
@@ -942,7 +896,7 @@ plant(zone, origin)
         Some((sim.pers_cmd, &sim.ps, sim.health))
     }
 
-    /// Test-facing: whether a bot holds a cover spot, and its `ps.lean`.
+    /// Whether a bot holds a cover spot, and its `ps.lean`.
     pub fn bot_cover_state(&self, slot: usize) -> Option<(bool, f32)> {
         let sim = self.core.clients[slot].as_ref()?.sim.as_ref()?;
         Some((
@@ -951,23 +905,23 @@ plant(zone, origin)
         ))
     }
 
-    /// Test-facing: each `re` objective's goal standing point
-    /// (`ReObjView::goal`); empty on any other level.
+    /// Each `re` objective's goal standing point (`ReObjView::goal`); empty on
+    /// any other level.
     pub fn re_goals(&mut self) -> Vec<[f32; 3]> {
         self.bot_re()
             .map(|(_, _, o)| o.iter().map(|(v, _, _)| v.goal).collect())
             .unwrap_or_default()
     }
 
-    /// Test-facing: each `re` objective's return clock while it lies
-    /// dropped (`ReObjView::returns`); empty on any other level.
+    /// Each `re` objective's return clock while it lies dropped
+    /// (`ReObjView::returns`); empty on any other level.
     pub fn re_returns(&mut self) -> Vec<Option<([f32; 3], f32)>> {
         self.bot_re()
             .map(|(_, _, o)| o.iter().map(|(v, _, _)| v.returns).collect())
             .unwrap_or_default()
     }
 
-    /// Test-facing: the node a bot's planned path ends at, as a point.
+    /// The node a bot's planned path ends at, as a point.
     pub fn bot_path_end(&self, slot: usize) -> Option<[f32; 3]> {
         let g = self.game.module.driver.nav.as_ref()?;
         let f = self.game.module.driver.paths.get(&slot)?;
@@ -975,7 +929,7 @@ plant(zone, origin)
         Some(g.nodes[end as usize].into())
     }
 
-    /// Test-facing: a bot's current waypoint node and the next, as points.
+    /// A bot's current waypoint node and the next, as points.
     pub fn bot_waypoints(&self, slot: usize) -> (Option<[f32; 3]>, Option<[f32; 3]>) {
         let (Some(g), Some(f)) = (
             self.game.module.driver.nav.as_ref(),
@@ -988,13 +942,13 @@ plant(zone, origin)
         (at(a), at(b))
     }
 
-    /// Test-facing: the edges the bots' followers gave up on, and those
-    /// with another body near (`bots::driver::BotDriver::edge_stalls`).
+    /// The edges the bots' followers gave up on, and those with another body
+    /// near (`bots::driver::BotDriver::edge_stalls`).
     pub fn bot_edge_stalls(&self) -> [u32; 2] {
         self.game.module.driver.edge_stalls
     }
 
-    /// Test-facing: how the loop took the routes walked ahead
+    /// How the loop took the routes walked ahead
     /// (`bots::driver::BotDriver::route_plans`).
     pub fn test_route_plans(&self) -> [u32; 6] {
         self.game.module.driver.route_plans
@@ -1016,10 +970,9 @@ plant(zone, origin)
         self.game.module.driver.held_post(slot)
     }
 
-    /// Test-facing: per objective the bots have asked posts for since the
-    /// graph was built (the driver's anchors), its centre and, per way in,
-    /// how many of today's posts are hull down, corners, open and blind
-    /// against it (`bots::posts::census`).
+    /// Per objective the bots have asked posts for since the graph was built,
+    /// its centre and, per way in, how many of today's posts are hull down,
+    /// corners, open and blind against it (`bots::posts::census`).
     pub fn test_post_census(&self) -> Vec<([f32; 3], Vec<[u32; 4]>)> {
         let d = &self.game.module.driver;
         let (Some(g), Some(world)) = (d.nav.as_ref(), self.game.world.as_ref()) else {
@@ -1033,8 +986,8 @@ plant(zone, origin)
             .collect()
     }
 
-    /// Test-facing: the guard posts' builds for every anchor asked for,
-    /// made again and timed: name, ms, instructions, traces, posts, digest
+    /// The guard posts' builds for every anchor asked for, made again and
+    /// timed: name, ms, instructions, traces, posts, digest
     /// (`bots::posts::build_times`).
     pub fn test_post_build_times(&self) -> Vec<(String, f64, u64, u64, usize, u64)> {
         crate::bots::driver::post_build_times(self)
@@ -1051,7 +1004,7 @@ plant(zone, origin)
             .map_or_else(Vec::new, |s| s.ways.iter().map(|w| (*w).into()).collect())
     }
 
-    /// Test-facing: the ticks a bot has waited aside for a climber
+    /// The ticks a bot has waited aside for a climber
     /// (`nav::Follower::yielding`).
     pub fn bot_yielding(&self, slot: usize) -> u32 {
         self.game
@@ -1062,7 +1015,7 @@ plant(zone, origin)
             .map_or(0, |f| f.yielding())
     }
 
-    /// Test-facing: the name a bot joined with.
+    /// The name a bot joined with.
     pub fn bot_name(&self, slot: usize) -> Option<&str> {
         self.game
             .module
@@ -1072,7 +1025,7 @@ plant(zone, origin)
             .map(|b| b.name.as_str())
     }
 
-    /// Test-facing: the script team value a bot landed in.
+    /// The script team value a bot landed in.
     pub fn bot_team(&mut self, slot: usize) -> i32 {
         self.game
             .module

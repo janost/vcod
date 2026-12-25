@@ -1,13 +1,11 @@
 //! Contains routines ported from the ioquake3 GPL source, Copyright (C) 1999-2005 Id Software, Inc. and the ioquake3 contributors.
 //! See NOTICE.
 //!
-//! The connectionless query limiter all three games put in front of
-//! `getinfo`, `getstatus` and `getchallenge`, so a spoofed `getstatus`
-//! cannot use the server as a reflector. ioq3's `SVC_RateLimitAddress` and
-//! `outboundLeakyBucket`; retail 1.1, CoD2 1.3 and CoD4 1.7 answer every
-//! query (docs/protocol-1.1.md, "What vcod's server does that retail does
-//! not"). A `connect` and CoD2's answer to a packet of no client are limited
-//! too, as each draws a reply. A limited request is dropped silently.
+//! The connectionless query limiter in front of `getinfo`, `getstatus` and
+//! `getchallenge`: a spoofed `getstatus` cannot use the server as a reflector.
+//! ioq3's `SVC_RateLimitAddress` and `outboundLeakyBucket`; retail answers
+//! every query (protocol-1.1.md, "What vcod's server does that retail does
+//! not"). `connect` and CoD2's answer to a packet of no client are limited too.
 
 use std::collections::HashMap;
 use std::net::IpAddr;
@@ -78,9 +76,8 @@ impl Addrs {
 }
 
 /// The queries' buckets, a set per source ip in front of one for all status
-/// replies, and the reply buckets, `connect`s apart from strays so that a
-/// client whose server restarted under it holds no `connect` of its
-/// neighbours off.
+/// replies, and the reply buckets, `connect`s apart from strays: a client whose
+/// server restarted must not hold its neighbours' `connect`s off.
 #[derive(Default)]
 pub struct RateLimiter {
     /// Started at the first query, on the caller's clock.
@@ -91,13 +88,9 @@ pub struct RateLimiter {
 }
 
 impl RateLimiter {
-    /// Whether the connectionless command `cmd` (lower case) from `from`
-    /// goes unanswered. `getinfo` and `getstatus` take the address's bucket
-    /// and then the global one, in ioq3's order; `getchallenge` only the
-    /// address's, so a flood of spoofed status queries cannot hold joins
-    /// off. `connect` takes its own ([`REPLY_BURST`]), and none from the
-    /// addresses the slot cap exempts too (a LAN party, a test's bots).
-    /// Anything else passes.
+    /// Whether the connectionless `cmd` (lower case) from `from` goes unanswered. `getinfo` and
+    /// `getstatus` take the address's bucket and then the global one; `getchallenge` only the
+    /// address's, so spoofed status queries cannot hold joins off. `connect` has its own.
     pub fn limited(&mut self, cmd: &str, from: IpAddr, now: Instant) -> bool {
         match cmd {
             "getinfo" | "getstatus" => {
@@ -161,9 +154,8 @@ mod tests {
         assert!(l.limited("getchallenge", ip(1000), now));
     }
 
-    /// A household of ten that connects at once, and again 3 s later, is
-    /// let through; so is any number from the LAN, and a packet of no
-    /// client takes nothing from them.
+    /// Ten that connect at once, and again 3 s later; and a packet of no client
+    /// takes nothing from them.
     #[test]
     fn connects_have_their_own_buckets() {
         let now = Instant::now();

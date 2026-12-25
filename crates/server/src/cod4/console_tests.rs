@@ -1,10 +1,7 @@
-//! The server console on [`Cod4Server`] (cod4-handshake.md 14): `status`
-//! and `getstatus`' player lines with the script's scores, `say`, `tell`
-//! `kick all` and the bans, and the off-LAN admission (`sv_minPing`, the
-//! idle client's second). Two in-process clients, on mp_crash `war`
-//! (`vote_tests::two_playing`, which needs `COD4_DIR`) where the scripts
-//! or a bot take part, else on a server with no level
-//! (`test_harness::bare_joined`).
+//! The server console on [`Cod4Server`] (cod4-handshake.md 14): `status`,
+//! `getstatus`, `say`, `tell`, `kick all`, the bans, the config files and the
+//! off-LAN admission. On mp_crash `war` where the scripts or a bot take part,
+//! else with no level (`test_harness::bare_joined`).
 
 use super::test_harness::{Probe, bare_joined, test_cfg};
 use super::vote_tests::{run_ms, two_playing};
@@ -21,9 +18,8 @@ fn console(sv: &mut Cod4Server, line: &str) -> String {
         .collect()
 }
 
-/// `status` prints 1.7's separator line and each client's script score,
-/// its name closed by `^7` and padded to 16; `getstatus` carries the
-/// score too.
+/// 1.7's separator line, the name closed by `^7` and padded to 16; `getstatus`
+/// has the score too.
 #[test]
 fn cod4_status_lines_carry_the_script_score() {
     let Some((mut sv, _, _)) = two_playing() else {
@@ -54,9 +50,7 @@ fn cod4_status_lines_carry_the_script_score() {
     );
 }
 
-/// `status`'s `lastmsg` is `svs.time` less the client's `lastPacketTime`
-/// (`SV_Status_f` 0x816c824), the server's clock, not the wall clock: a
-/// client last heard 4321 ms of server time ago reads 4321 however little
+/// `SV_Status_f` 0x816c824: `svs.time` less `lastPacketTime`, however little
 /// wall time passed.
 #[test]
 fn cod4_status_lastmsg_reads_the_server_clock() {
@@ -70,9 +64,8 @@ fn cod4_status_lastmsg_reads_the_server_clock() {
     assert_eq!(after.split_whitespace().next(), Some("4321"), "{row}");
 }
 
-/// A `userinfo` past 0x400 bytes keeps 1023 of them, the game's name is
-/// cleaned to 15 characters and the drop print carries the engine's 15
-/// (cod4-gsc.md 12).
+/// cod4-gsc.md 12: 1023 bytes, 15 characters, and the drop print has the
+/// engine's 15.
 #[test]
 fn cod4_a_long_userinfo_is_cut_and_its_name_cleaned() {
     let Some((mut sv, mut probes, mut now)) = two_playing() else {
@@ -105,10 +98,7 @@ fn cod4_a_long_userinfo_is_cut_and_its_name_cleaned() {
     assert!(left.len() < 64, "{left}");
 }
 
-/// `say` reaches both clients as a console chat line, `tell` only its
-/// client; `kick` with no name prints the usage, and `kick all` drops
-/// everyone, the bot and both players, each with `SV_DropClient`'s line
-/// (retail 1.7 live, cod4-handshake.md 14.1).
+/// cod4-handshake.md 14.1: `kick` with no name prints the usage.
 #[test]
 fn cod4_console_say_tell_and_kick_all() {
     let Some((mut sv, mut probes, mut now)) = two_playing() else {
@@ -161,10 +151,7 @@ fn connect_again(sv: &mut Cod4Server, p: &mut Probe, now: std::time::Instant) ->
     String::from_utf8_lossy(&replies[0][4..]).into_owned()
 }
 
-/// `banUser` writes the GUID and the cleaned name to `ban.txt` and drops
-/// the client; the second client's same GUID is refused as already
-/// banned; a `getchallenge` from the GUID is refused; `unbanUser` cuts
-/// the line.
+/// A second client's same GUID is refused as already banned.
 #[test]
 fn cod4_ban_user_refuses_the_guid_until_unbanned() {
     let (mut sv, mut probes, mut now) = bare_joined(2);
@@ -228,9 +215,8 @@ fn cod4_ban_user_refuses_the_guid_until_unbanned() {
     assert!(!sv.core.bans.lists_guid(&guid));
 }
 
-/// Off the LAN no authorize ties the hex to a key, so `banClient` also
-/// writes the address's guid and a `tempBanClient` holds it: the client
-/// back with another hex, or none, from another port is refused.
+/// No authorize ties the hex to a key, so the ban writes the address's guid
+/// too.
 #[test]
 fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
     let (mut sv, _, now) = bare_joined(2);
@@ -288,10 +274,7 @@ fn cod4_an_off_lan_ban_holds_the_address_whatever_the_hex() {
     );
 }
 
-/// A bot has no GUID, as 1.7's test clients (`Connecting player #1 has an
-/// unknown GUID`): `status` leaves its column blank and `banUser` refuses
-/// it with `Can't ban user, GUID is unknown` (retail 1.7 live,
-/// cod4-handshake.md 14.2).
+/// `Connecting player #1 has an unknown GUID` (cod4-handshake.md 14.2).
 #[test]
 fn cod4_a_bot_has_no_guid_to_ban() {
     let Some((mut sv, _, _)) = two_playing() else {
@@ -325,9 +308,8 @@ fn bare(home: &std::path::Path) -> Cod4Server {
     sv
 }
 
-/// `writeconfig` writes retail's file under `players/`, line for line
-/// (the fixture is the run's `players/vtest.cfg`), and a `seta` adds its
-/// dvar, a registered one too.
+/// `players/vtest.cfg` of the run; a `seta` adds its dvar, a registered one
+/// too.
 #[test]
 fn cod4_writeconfig_matches_retail() {
     let home = tempfile::tempdir().unwrap();
@@ -366,9 +348,8 @@ fn cod4_writeconfig_matches_retail() {
     assert!(!text.contains("vplain"), "{text}");
 }
 
-/// `writeconfig` and `exec` names stay under the home path: `..`, an
-/// absolute name and a drive prefix write and read nothing, and the
-/// console cannot move the home path (cod4-handshake.md 14.1).
+/// `..`, an absolute name and a drive prefix; and the console cannot move the
+/// home path (cod4-handshake.md 14.1).
 #[test]
 fn cod4_file_commands_stay_under_the_home_path() {
     let root = tempfile::tempdir().unwrap();
@@ -427,9 +408,7 @@ fn cod4_file_commands_stay_under_the_home_path() {
     assert!(home.join("players/sub/ok.cfg").is_file());
 }
 
-/// `dvar_bool`, `dvar_int` and `dvar_float` make a dvar the query prints
-/// with its domain; `setdvartotime` and `touchFile` print their usage
-/// (VERIFIED live).
+/// `setdvartotime` and `touchFile` print their usage.
 #[test]
 fn cod4_typed_dvar_commands() {
     let home = tempfile::tempdir().unwrap();
@@ -463,11 +442,8 @@ fn cod4_typed_dvar_commands() {
     assert_eq!(console(&mut sv, "touchFile vtouch.txt"), "");
 }
 
-/// The console's set follows `SV_Init`'s flags and domains
-/// (cod4-handshake.md 14.5): `g_gametype` and `sv_maxclients` wait for the
-/// next spawn, which takes both and keeps every client's slot; read-only,
-/// write-protected and off-domain writes print and change nothing. The map
-/// cycle's own writes are forced.
+/// cod4-handshake.md 14.5: `g_gametype` and `sv_maxclients` wait for the next spawn,
+/// refused writes print and change nothing, the map cycle's own are forced.
 #[test]
 fn cod4_the_console_latches_until_the_spawn() {
     let Some((mut sv, mut probes, mut now)) = two_playing() else {
@@ -549,9 +525,7 @@ fn cod4_the_console_latches_until_the_spawn() {
     }
 }
 
-/// An `exec` or a `vstr` that runs itself ends with a line and leaves the
-/// server up; the lines around it still run, and so does the next drain's.
-/// A `wait` holds what follows for a frame.
+/// The lines around it still run. A `wait` holds what follows for a frame.
 #[test]
 fn cod4_a_config_that_runs_itself_ends() {
     let home = tempfile::tempdir().unwrap();
@@ -582,9 +556,8 @@ fn cod4_a_config_that_runs_itself_ends() {
     assert_eq!((sv.cvar("a2"), sv.cvar("a3")), ("1", "1"));
 }
 
-/// `exec` (`Cmd_Exec_f` 0x81121a2): a zone's rawfile before the disk,
-/// `config_mp.cfg` off the disk
-/// alone, a miss printed as typed (the retail run's answers).
+/// `Cmd_Exec_f` (0x81121a2): `config_mp.cfg` comes off the disk alone, and a
+/// miss is printed as typed.
 #[test]
 fn cod4_exec_reads_fastfiles_then_the_disk() {
     let home = tempfile::tempdir().unwrap();
@@ -625,9 +598,7 @@ fn cod4_exec_reads_fastfiles_then_the_disk() {
     );
 }
 
-/// Past its gamestate an off-LAN client still out of the world is next due
-/// a second on (`SV_SendMessageToClient`, 0x8178bd1; retail's second
-/// fragment came 957 ms after the first off the LAN), a LAN one the next
+/// `SV_SendMessageToClient` (0x8178bd1), past its gamestate; a LAN one waits a
 /// frame.
 #[test]
 fn cod4_an_idle_off_lan_client_waits_a_second() {
@@ -659,10 +630,8 @@ fn cod4_an_idle_off_lan_client_waits_a_second() {
     }
 }
 
-/// A client in the world more than 28 messages past its last acknowledge,
-/// LAN or not, is next due `irand(0, 2^n) * snapshotMsec` on, n climbing to
-/// 8; one 28 behind, or any other, is paced by its link
-/// (`SV_SendMessageToClient`, 0x8178c1a; cod4-server-frame.md 12).
+/// `SV_SendMessageToClient` (0x8178c1a; cod4-server-frame.md 12): past 28
+/// unacknowledged messages `irand(0, 2^n) * snapshotMsec`, n climbing to 8.
 #[test]
 fn cod4_an_unacking_client_backs_off() {
     let (mut sv, mut probes, mut now) = bare_joined(2);

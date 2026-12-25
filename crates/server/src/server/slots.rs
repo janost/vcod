@@ -37,14 +37,9 @@ pub(super) fn write_download(
     }
 }
 
-/// A zombie's message (`SV_SendClientSnapshot` 0x808f844): its unacked
-/// server commands, then the ring slot the new sequence lands on.
-/// `SV_BuildClientSnapshot` (0x808f130) zeroes that slot's entity and client
-/// counts for a zombie and copies no playerstate, and
-/// `SV_WriteSnapshotToClient` (0x808dee0) deltas only for an active client,
-/// so the snapshot is the playerstate of 32 messages back, written from
-/// null, with no entities and no clients (handshake doc, "Zombie slots").
-/// With `fresh`, that playerstate instead, filed in the ring slot.
+/// A zombie's message (`SV_SendClientSnapshot` 0x808f844; handshake doc, "Zombie slots"):
+/// its unacked commands and the playerstate of 32 messages back, whole, with no entities
+/// and no clients. `fresh` goes in its place and into the ring slot.
 fn zombie_message(
     c: &mut Client,
     sv_time_ms: i32,
@@ -153,13 +148,9 @@ impl Server {
         }
     }
 
-    /// `SV_AddServerCommand` (cod_lnxded 0x808b680): queued, squashed or
-    /// dropped by [`Client::queue_server_command`], and sent with the
-    /// client's next snapshot or gamestate. A client whose acks fall a whole
-    /// ring behind has stopped consuming reliables; overwriting an unacked
-    /// slot would desync both ends' scramble keys, so that is fatal, with
-    /// retail's `EXE_SERVERCOMMANDOVERFLOW` (docs/protocol-1.1.md, "The
-    /// server command queue").
+    /// `SV_AddServerCommand` (0x808b680; protocol-1.1.md, "The server command
+    /// queue"). A client a whole ring behind is dropped: overwriting an unacked
+    /// slot would desync both ends' scramble keys.
     pub(super) fn send_server_command(&mut self, slot: usize, cmd: &str) {
         let Some(c) = self.core.clients[slot].as_mut() else {
             return;
@@ -171,13 +162,9 @@ impl Server {
         }
     }
 
-    /// `SV_DropClient` (cod_lnxded 0x8085cf4). The game's `ClientDisconnect`
-    /// runs inside it: on 1.1 after the drop notice, on 1.5 and UO before it
-    /// (cod11-server-handshake.md, "When the game hears a drop"). The slot
-    /// goes `CS_ZOMBIE` with the drop notice queued, and its slot's turn
-    /// keeps sending it until `check_timeouts` frees it, [`ZOMBIE_TIME`]
-    /// past the client's last packet.
-    /// A bot has nobody to tell and is freed now.
+    /// `SV_DropClient` (0x8085cf4). `ClientDisconnect` runs after the notice on 1.1, before
+    /// it on 1.5 and UO (cod11-server-handshake.md, "When the game hears a drop"). The slot
+    /// stays a zombie for [`ZOMBIE_TIME`]; a bot's is free at once.
     pub(super) fn drop_client(&mut self, slot: usize, reason: &str) {
         let Some(mut c) = self.core.clients[slot].take() else {
             return;
@@ -209,10 +196,8 @@ impl Server {
         if !v15 {
             own = self.client_disconnect(slot);
         }
-        // What the callback sent the leaver alone goes into its ring, and
-        // the zombie's `w` squashes every unsent ignorable command, the
-        // callback's `iPrintLn` with them: a `setClientCvar` reaches the
-        // zombie on all three, a print on none (`client-probes/probe_reconnect`).
+        // The zombie's `w` squashes every unsent ignorable command: a `setClientCvar` of
+        // the callback reaches it, a print does not (`client-probes/probe_reconnect`).
         for cmd in own {
             c.queue_server_command(&cmd);
         }
@@ -238,13 +223,9 @@ impl Server {
         }
     }
 
-    /// The game's `ClientDisconnect` for a slot already out of `clients`,
-    /// whose server commands and configstrings go out at once, as the
-    /// game's `trap_SendServerCommand` sends them: a drop after the frame
-    /// still reaches that frame's message. Neither the zombie nor, on 1.5
-    /// and UO, the client still in its slot hears the callback's lines
-    /// (`client-probes/probe_dropclient`). Returns the commands addressed
-    /// to the leaver's own slot, for its zombie.
+    /// The game's `ClientDisconnect` for a slot already empty; its commands go out at once,
+    /// into that frame's message. The leaver does not hear the callback's lines
+    /// (`client-probes/probe_dropclient`). Returns those addressed to him, for his zombie.
     pub(super) fn client_disconnect(&mut self, slot: usize) -> Vec<String> {
         let collision = self.game.world.as_ref().map(|w| &w.collision);
         // 1.5's and UO's `ClientDisconnect` stops a follower outright
@@ -303,12 +284,9 @@ impl Server {
         };
     }
 
-    /// What `SV_WriteDownloadToClient` (0x8086290) opens a download with:
-    /// the pak's open file, or the refusal. Only paks this server mounts and lists in
-    /// `sv_referencedPakNames` go out. Retail's `FS_SV_FOpenFileRead`
-    /// opens any path under its game directories, `..` included, so a
-    /// `download main/server.cfg` hands out the rcon password there
-    /// (docs/research/cod11-server-handshake.md, "Serving a download").
+    /// Opens a download as `SV_WriteDownloadToClient` (0x8086290) does, but only a pak this
+    /// server mounts and lists: retail opens any path, `..` included, and hands out
+    /// `server.cfg` (cod11-server-handshake.md, "Serving a download").
     pub(super) fn download_opener(
         &self,
     ) -> impl Fn(&str) -> Result<crate::download::DownloadFile, crate::download::Refusal> + use<>
@@ -318,9 +296,8 @@ impl Server {
             .is_none_or(|v| v.trim().parse::<i32>().unwrap_or(0) != 0);
         let pure = self.game.paks.pure;
         let fs = self.game.fs.clone();
-        // No stock-pak refusal: retail's `FS_idPak` test gets the name with
-        // its `.pk3` and never matches, so both retail servers send a stock
-        // pak a client asks for (handshake doc, "Serving a download").
+        // No stock-pak refusal: retail's `FS_idPak` test gets the name with its
+        // `.pk3` and never matches (handshake doc, "Serving a download").
         move |name: &str| {
             use crate::download::Refusal;
             let stem = name.strip_suffix(".pk3").unwrap_or(name);
@@ -351,15 +328,9 @@ impl Server {
         })
     }
 
-    /// `SV_SendClientSnapshot` (0x808f844) for a client not in the world:
-    /// retail writes the server commands and the snapshot only for an
-    /// active client (or a zombie), so the message is the header and the
-    /// download blocks, or the bare header (9 bytes on the wire) for a
-    /// client that is not downloading. It goes out on the slot's own turn
-    /// once its `nextSnapshotTime` comes round, as every message does
-    /// ([`Client::pace`]: every frame on a LAN, else at least a second
-    /// apart while not downloading); a client in the world gets its blocks
-    /// after its snapshot in [`Self::send_client_snapshot`].
+    /// `SV_SendClientSnapshot` (0x808f844) for a client not in the world: the
+    /// header and its download blocks, no commands and no snapshot, on the
+    /// slot's own turn ([`Client::pace`]).
     pub(super) fn send_unentered(&mut self, slot: usize, snaps: &Cod1Snapshots) {
         let (dedicated, now) = (self.game.dedicated, self.svs_time_ms());
         let Some(c) = self.core.clients[slot].as_mut() else {
@@ -380,11 +351,9 @@ impl Server {
         }
     }
 
-    /// `SV_SendClientSnapshot` for a zombie (0x808f844), on its slot's
-    /// turn: its unacked server commands, the drop notice among them, and
-    /// the stale ring slot ([`zombie_message`]). Paced like any message:
-    /// off the LAN a zombie, not being `CS_ACTIVE`, waits a second between
-    /// them (`docs/research/cod11-server-handshake.md`, "Zombie slots").
+    /// `SV_SendClientSnapshot` for a zombie (0x808f844), on its slot's turn
+    /// ([`zombie_message`]). Off the LAN it waits a second between messages
+    /// (cod11-server-handshake.md, "Zombie slots").
     pub(super) fn send_zombie(&mut self, slot: usize, max_rate: i32) {
         let (dedicated, now, game_ms) = (
             self.game.dedicated,
@@ -410,12 +379,9 @@ impl Server {
             .extend(sent.into_iter().map(|p| (z.link.addr, p)));
     }
 
-    /// `SV_ExecuteClientMessage`'s unpure drop (cod_lnxded 0x80874a8, 1.5b
-    /// 0x808cfd8, UO 0x808dda9): the client goes `CS_ACTIVE` and is sent a
-    /// snapshot at once, before [`Self::drop_client`], so a client still
-    /// loading leaves `CA_PRIMED` and runs its zombie's `w` (handshake doc,
-    /// "The unpure drop"). vcod's snapshot is a null playerstate with no
-    /// entities.
+    /// `SV_ExecuteClientMessage`'s unpure drop (0x80874a8, 1.5b 0x808cfd8, UO 0x808dda9): the
+    /// client is `CS_ACTIVE` and sent a snapshot ahead of the drop, so one still loading leaves
+    /// `CA_PRIMED` and runs its zombie's `w` (handshake doc, "The unpure drop").
     pub(super) fn send_forced_snapshot(&mut self, slot: usize) {
         let (dedicated, now, game_ms) = (
             self.game.dedicated,
@@ -440,14 +406,9 @@ impl Server {
         self.core.outbox.extend(sent.into_iter().map(|p| (addr, p)));
     }
 
-    /// `SV_FinalMessage` (0x808ad8c), which `SV_Shutdown` runs first: twice
-    /// over, every client past `CS_ZOMBIE` is queued `e "<message>"` and a
-    /// bare `w` and sent a snapshot carrying them,
-    /// built fresh as `SV_SendClientSnapshot` builds every one: the clock
-    /// has not moved, the playerstate has (handshake doc, Shutdown).
-    /// Retail thought every cmd it parsed before the shutdown on arrival,
-    /// so the ones vcod still holds for the next tick run first.
-    /// The `e` is dropped for a client not yet active.
+    /// `SV_FinalMessage` (0x808ad8c): twice over, `e "<message>"`, a bare `w` and a fresh
+    /// snapshot to every client past `CS_ZOMBIE` (handshake doc, Shutdown). Cmds still
+    /// queued run first; the `e` is dropped for a client not yet active.
     pub(super) fn final_message(&mut self, message: &str) {
         let notice = format!("e \"{message}\"");
         let moved = self.replay_moves();
@@ -470,9 +431,8 @@ impl Server {
     }
 
     /// `SV_CalcPings` (0x808cab8), once a frame after the packets and before
-    /// the clock moves. Only an active client in the world is measured; a
-    /// test client acks nothing and reads 999 (retail's `status`), vcod's
-    /// own bots, which retail does not have, 0 as Q3's do.
+    /// the clock moves. A test client acks nothing and reads 999, vcod's own
+    /// bots 0.
     pub(super) fn calc_pings(&mut self) {
         for (slot, c) in self.core.clients.iter_mut().enumerate() {
             let Some(c) = c else { continue };
@@ -486,14 +446,9 @@ impl Server {
         }
     }
 
-    /// `SV_CheckTimeouts` (0x808cbc0) for the clients in a slot, after the
-    /// frame's clock advance and game frame. A last-packet time ahead of the
-    /// clock is pulled back to it; one more than `sv_timeout` seconds old
-    /// counts a frame, a fresh one resets the count, and the sixth stale
-    /// frame in a row drops the client and frees the slot at once, its
-    /// notice never sent; a slot no netchan message came for yet is held
-    /// to `slot::NO_NETCHAN_TIMEOUT_S` (vcod's). A zombie whose last packet is more than
-    /// `sv_zombietime` old goes `CS_FREE` first, before any message.
+    /// `SV_CheckTimeouts` (0x808cbc0): the sixth frame in a row past `sv_timeout` drops the
+    /// client with no zombie; zombies past `sv_zombietime` go first. A slot without one
+    /// netchan message is held to `slot::NO_NETCHAN_TIMEOUT_S`, vcod's own.
     pub(super) fn check_timeouts(&mut self) {
         let now = self.svs_time_ms();
         let zombie_ms = ZOMBIE_TIME.as_millis() as i32;
@@ -528,11 +483,9 @@ impl Server {
         }
     }
 
-    /// The `Client` behind an `addTestClient` slot, whose `ClientConnect` and
-    /// `ClientBegin` the builtin already ran: `CS_ACTIVE` at once, a
-    /// spectator sim at the origin `ClientConnect`'s zeroing leaves, the
-    /// userinfo `SV_AddTestClient` connects with (0x808759b) and no
-    /// netchan. It sends no cmds and no brain drives it.
+    /// The `Client` behind an `addTestClient` slot, whose `ClientConnect` and `ClientBegin`
+    /// the builtin already ran: `CS_ACTIVE` at once, with the userinfo of
+    /// `SV_AddTestClient` (0x808759b) and no netchan. It sends no cmds.
     pub(super) fn install_test_client(
         clients: &mut [Option<Client>],
         slot: usize,
@@ -601,10 +554,7 @@ mod tests {
     use super::*;
     use crate::server::tests::*;
 
-    /// The disconnect callback's commands to the leaver alone go into its
-    /// ring, and the zombie's `w` squashes the unsent prints: retail's
-    /// zombie gets the `setClientCvar` and not the `iPrintLn` on all three
-    /// (`client-probes/probe_reconnect`).
+    /// The `w` squashes the unsent prints (`client-probes/probe_reconnect`).
     #[test]
     fn a_leavers_zombie_keeps_the_callbacks_reliable_commands_only() {
         use crate::game::script::{CALLBACK_SETUP, ScriptRuntime};
@@ -640,10 +590,8 @@ mod tests {
         }
     }
 
-    /// `SV_SendClientGameState` (0x8085eec): fragments left of an earlier
-    /// message go first, all at once; the gamestate's first fragment follows
-    /// and the rest go one per frame, as retail sent a loopback probe
-    /// (cod11-server-handshake.md, "The gamestate goes out fragmented").
+    /// `SV_SendClientGameState` (0x8085eec; cod11-server-handshake.md, "The gamestate goes
+    /// out fragmented"): fragments left of an earlier message go first, all at once.
     #[test]
     fn the_gamestate_goes_out_one_fragment_per_frame() {
         let huff = Huffman::new();
@@ -683,9 +631,8 @@ mod tests {
 
     #[test]
     fn a_client_before_its_gamestate_gets_bare_messages() {
-        // `SV_SendClientMessages` (0x809045c): a `CS_CONNECTED` client gets
-        // the header and `svc_EOF`, 9 bytes, every frame on a LAN and a
-        // second apart off it (0x808f817).
+        // `SV_SendClientMessages` (0x809045c): the header and `svc_EOF`, 9
+        // bytes, every frame on a LAN and a second apart off it (0x808f817).
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
         let wan = SocketAddr::from(([203, 0, 113, 9], 27960));
@@ -708,10 +655,8 @@ mod tests {
         assert_eq!(wan_n, 2, "a keepalive at 0 and at 1000 ms");
     }
 
-    /// `SV_CheckTimeouts` (0x808cbc0): after the clock advance, a last
-    /// packet more than `sv_timeout` seconds old counts a frame, a fresh one
-    /// resets the count, and the sixth stale frame in a row drops the client
-    /// with no zombie. A last-packet time ahead of the clock is pulled back.
+    /// `SV_CheckTimeouts` (0x808cbc0): a fresh packet resets the count, and one
+    /// ahead of the clock is pulled back.
     #[test]
     fn a_silent_client_is_dropped_on_its_sixth_stale_frame() {
         let t = Instant::now();
@@ -745,11 +690,8 @@ mod tests {
         assert!(sv.game.zombies[0].is_none());
     }
 
-    /// `SV_DropClient` runs the game's `ClientDisconnect` inside the drop, so
-    /// a timeout after the frame still puts the callback's line in that
-    /// frame's message: after the drop notice on 1.1, ahead of it on 1.5 and
-    /// UO (`client-probes/probe_dropclient`, handshake doc "When the game
-    /// hears a drop").
+    /// After the notice on 1.1, ahead of it on 1.5 and UO
+    /// (`client-probes/probe_dropclient`, handshake doc, "When the game hears a drop").
     #[test]
     fn a_timed_out_clients_callback_lines_go_out_with_its_drop_notice() {
         use crate::game::script::{CALLBACK_SETUP, ScriptRuntime};
@@ -803,9 +745,8 @@ mod tests {
         }
     }
 
-    /// `clientkick` drops through `SV_DropClient`: the slot is a zombie that
-    /// resends the notice every frame until it is acked, shows as `ZMBI`,
-    /// and is freed `sv_zombietime` after the kick, not at it.
+    /// It resends the notice every frame until it is acked, shows as `ZMBI` and
+    /// is freed `sv_zombietime` after the kick.
     #[test]
     fn a_kicked_client_lingers_as_a_zombie() {
         let t = Instant::now();
@@ -857,10 +798,8 @@ mod tests {
             server_commands(&mut nc, &out[0].1, &huff).is_empty(),
             "the ack stopped the resend"
         );
-        // Its packets do not keep it alive. The kick stamped the clock
-        // between frames; the slot goes on the first frame more than
-        // `sv_zombietime` past it, before that frame's message. Three
-        // frames have run since the kick.
+        // Its packets do not keep it alive. It goes on the first frame more than
+        // `sv_zombietime` past the kick, three frames ago, ahead of that frame's message.
         for frame in 4..=40 {
             sv.tick(t1);
             assert!(sv.game.zombies[0].is_some(), "frame {frame}");
@@ -871,10 +810,8 @@ mod tests {
         assert!(sv.take_outgoing().is_empty());
     }
 
-    /// Off the LAN a zombie is paced as a client out of the world: a
-    /// second between messages. Live, retail sent a disconnected probe's
-    /// zombie a message 1000 ms apart where vcod had sent one a frame
-    /// (cod11-server-handshake.md, "Zombie slots").
+    /// Paced as a client out of the world (cod11-server-handshake.md, "Zombie
+    /// slots").
     #[test]
     fn an_off_lan_zombie_gets_a_message_a_second() {
         let huff = Huffman::new();
@@ -905,9 +842,7 @@ mod tests {
         assert_eq!(sent, [0, 1000], "a zombie's messages off the LAN");
     }
 
-    /// A zombie's snapshot is the ring slot its sequence lands on, written
-    /// whole: the playerstate of 32 messages back, no entities and no
-    /// clients (handshake doc, "Zombie slots").
+    /// The playerstate of 32 messages back (handshake doc, "Zombie slots").
     #[test]
     fn a_zombie_gets_the_stale_ring_slot_uncompressed() {
         let p = &PROTOCOL_V1;
@@ -946,8 +881,8 @@ mod tests {
         assert_eq!(z.ps, commandtime(41 - 32));
     }
 
-    /// `SNAPFLAG_NOT_ACTIVE` rides a zombie's snapshot only when the client
-    /// was never sent one as an active client (0x808dfc3..0x808dfe3).
+    /// Only one that was never sent a snapshot as an active client
+    /// (0x808dfc3..0x808dfe3).
     #[test]
     fn a_zombie_never_active_carries_snapflag_not_active() {
         let p = &PROTOCOL_V1;
@@ -991,8 +926,7 @@ mod tests {
         assert_eq!(zombie_flags(true) & SNAPFLAG_NOT_ACTIVE, 0);
     }
 
-    /// A zombie of the same peer is a reconnect into its own slot, and a
-    /// stranger gets the next free one.
+    /// A stranger gets the next free slot.
     #[test]
     fn a_zombie_slot_is_held_from_strangers_but_not_its_own_client() {
         let t = Instant::now();
@@ -1006,9 +940,7 @@ mod tests {
         assert!(sv.core.clients[0].is_some() && sv.game.zombies[0].is_none());
     }
 
-    /// `SV_CalcPings`: the round trip each acked message took, on the
-    /// server's frame clock, averaged into `status`, `getstatus` and the
-    /// scoreboard.
+    /// `SV_CalcPings`, on the server's frame clock.
     #[test]
     fn ping_is_the_mean_ack_time_over_the_ring() {
         let t = Instant::now();
@@ -1042,9 +974,8 @@ mod tests {
 
     #[test]
     fn an_ack_is_stamped_with_the_frame_sent_before_it_arrived() {
-        // Each ack of frame i reaches the socket after frame i went out and
-        // is read after frame i + 1. Every other one arrives before frame
-        // i + 1 went out (0 ms), the rest after it (50 ms).
+        // Each ack of frame i is read after frame i + 1; every other one
+        // arrives before that frame went out (0 ms), the rest after it (50 ms).
         let t = Instant::now();
         let ms = |n: u64| t + Duration::from_millis(n);
         let mut sv = Server::new(cfg(), t);

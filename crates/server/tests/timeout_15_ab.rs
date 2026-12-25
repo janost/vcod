@@ -1,11 +1,7 @@
-//! 1.5's match timeout on a protocol 6 server, against the 1.5b capture in
-//! `fixtures/timeout/mp_carentan-tdm-timeout-1.5.txt`: the same three client
-//! commands, a second apart, must bring the same configstring and `e` lines
-//! in the same order, and the snapshots must stand at one `serverTime` for
-//! as many frames (docs/research/cod15-protocol-diff.md 12).
-//!
-//! Needs `COD_DIR` at a 1.5 install; on a 1.1 one (the suite's usual) or
-//! without paks it returns early.
+//! 1.5's match timeout on a protocol 6 server against the 1.5b capture
+//! `timeout/mp_carentan-tdm-timeout-1.5.txt` (cod15-protocol-diff.md 12): the
+//! same three client commands bring the same configstring and `e` lines in
+//! order, and the snapshots stand at one `serverTime` for as many frames.
 
 use crate::common;
 

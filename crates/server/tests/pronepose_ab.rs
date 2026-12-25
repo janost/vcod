@@ -1,25 +1,11 @@
-//! A prone body's bones, ours against retail's. `client-probes/probe_pronebones`
-//! puts one prone client on a spot (`probe_spot`) twice, a second apart,
-//! and once he has lain still logs a script_origin linked to each of eight
-//! bones every frame for 2 s. The fixtures are retail 1.1d's, 1.5b's and
-//! United Offensive 1.51b's: mp_carentan's ~19 degree mound, a flat spot on
-//! mp_carentan and probe_scriptmodel's prone target on mp_brecourt's field.
-//! Each bone is compared off the body's origin, which a fall onto the grade
-//! leaves a fraction of a unit apart run to run
-//! (docs/research/player-model-anim-system.md, "The prone body on a grade").
-//!
-//! On 1.5 and UO the body keeps the bend its last airborne cmd wrote
-//! (cod15-movement.md 4.1, "The airborne prone body"), so ours' cmds run on
-//! the probe client's 16, 16, 18 cadence and the playerstate's
-//! `fTorsoHeight`, `fTorsoPitch` and `fWaistPitch` are held to the
-//! fixture's last `FALL` line.
-//!
-//! With `probe_spawn_yaw` the first placement is a `spawn` at another yaw:
-//! 1.5's and UO's spawn think lies the held prone down along it
-//! (cod15-movement.md 4.2, "The spawn's lie-down").
-//!
-//! The tests need `COD_DIR` at the install each names and return early
-//! without.
+//! A prone body's bones against 1.1d's, 1.5b's and UO's:
+//! `client-probes/probe_pronebones` logs eight bones every frame for 2 s once
+//! he has lain still (player-model-anim-system.md, "The prone body on a
+//! grade"). Each bone is compared off the body's origin, which a fall onto the
+//! grade leaves a fraction apart run to run. On 1.5 and UO the body keeps the
+//! bend its last airborne cmd wrote (cod15-movement.md 4.1), so ours' cmds run
+//! on the probe's 16, 16, 18 cadence. `probe_spawn_yaw` places him by a `spawn`
+//! at another yaw (4.2).
 
 use crate::common;
 
@@ -44,12 +30,9 @@ const ORIGIN_NEAR: f32 = 1.0;
 /// How far the wire's prone body may sit from retail's: units, degrees.
 const BODY_NEAR: f32 = 0.01;
 
-/// Our run of the probe on `map` with one client holding prone at world
-/// `yaw`, until the script's `done` line: the log, and the last snapshot's
-/// prone body and `proneDirection`. `spawn_yaw` is `probe_spawn_yaw`.
-/// `rays` sets `probe_rays` and replays that fixture's cmds (its `CMDS`
-/// lines, `ProbeHold::times`) on its clock: the client joins so the first
-/// placement lands on the fixture's.
+/// Our run of the probe with one client holding prone at world `yaw`, until
+/// `done`: the log, and the last snapshot's prone body and `proneDirection`.
+/// `rays` sets `probe_rays` and replays that fixture's `CMDS` on its clock.
 fn ours(
     fs: vcod_common::pk3::Pk3Fs,
     map: &str,
@@ -249,8 +232,7 @@ fn check_spawn(
     }
 }
 
-/// mp_carentan's ~19 degree mound, facing downhill: the slope terms bend
-/// the body over the grade.
+/// ~19 degrees, facing downhill: the slope terms bend the body over the grade.
 #[test]
 fn a_prone_body_on_the_mp_carentan_mound_poses_like_retail() {
     check(
@@ -351,10 +333,8 @@ fn a_prone_body_on_the_mp_brecourt_field_poses_like_uo() {
     );
 }
 
-/// The spawn's own think lies a client holding prone down along the spawn's
-/// yaw on 1.5 and UO, which run his last cmd there; 1.1's null cmd leaves
-/// him standing until his next cmd, by when the view is the spot's
-/// (cod15-movement.md 4.2, "The spawn's lie-down").
+/// 1.5 and UO run his last cmd in the spawn's think; 1.1's null cmd leaves him
+/// standing until his next one (cod15-movement.md 4.2, "The spawn's lie-down").
 #[test]
 fn a_spawn_lies_down_on_its_own_yaw_like_retail() {
     check_spawn(
@@ -525,9 +505,8 @@ fn check_rays(
     );
 }
 
-/// probe_scriptmodel's prone target on mp_brecourt's grade, on 1.1d: his
-/// origin, the eight bone marks and every downward `bulletTrace` that
-/// stops on him within [`RAYS_NEAR_11`] of retail's float.
+/// His origin, the eight bones and every downward `bulletTrace` that stops on
+/// him, within [`RAYS_NEAR_11`].
 #[test]
 fn a_prone_body_on_the_mp_brecourt_field_traces_like_retail() {
     check_rays(
@@ -541,11 +520,8 @@ fn a_prone_body_on_the_mp_brecourt_field_traces_like_retail() {
     );
 }
 
-/// probe_scriptmodel's prone target on mp_brecourt's grade, on 1.5b,
-/// spawned on the spot: his origin, the eight bone marks and every
-/// downward `bulletTrace` that stops on him to retail's float. 1.5b's
-/// prone idle moves, so its keys lerp at the engine's float node time
-/// (cod11-combat.md 3.1.4).
+/// To retail's float. 1.5b's prone idle moves, so its keys lerp at the engine's
+/// float node time (cod11-combat.md 3.1.4).
 #[test]
 fn a_prone_body_on_the_mp_brecourt_field_traces_like_15() {
     check_rays(
@@ -559,8 +535,7 @@ fn a_prone_body_on_the_mp_brecourt_field_traces_like_15() {
     );
 }
 
-/// [`a_prone_body_on_the_mp_brecourt_field_traces_like_15`] on United
-/// Offensive 1.51b, whose prone idle stands on its keys.
+/// UO's prone idle stands on its keys.
 #[test]
 fn a_prone_body_on_the_mp_brecourt_field_traces_like_uo() {
     check_rays(

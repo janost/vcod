@@ -1,17 +1,8 @@
-//! A United Offensive tank shell that strikes nothing, ours against
-//! retail's. `client-probes/probe_shellfuse` first calls `fireTurret` on
-//! mp_kharkov's empty Panzer IV, then seats client 0 in it and fires the
-//! gun twice, pinning each shell in the air with an `origin` write every
-//! frame: the first over the Elefant, the second over the Panzer itself,
-//! with client 0 moved to its second seat by then. Each goes off on
-//! `fire_rocket`'s 15 s fuse (`G_ExplodeMissile`), and its splash names
-//! the vehicle as the attacker, on the Elefant, on the Panzer and on the
-//! rider. The fixtures are retail UO 1.51b's: the probe's log
-//! (`mp_kharkov-shell-fuse-uo.txt`) and the rider's snapshots
-//! (`*-uo-shellfuse.bin`, the explodes). docs/research/cod11-combat.md
-//! 13.7.
-//!
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! A UO tank shell that strikes nothing against retail's
+//! (`client-probes/probe_shellfuse`, cod11-combat.md 13.7): each shell is
+//! pinned in the air by an `origin` write every frame and goes off on
+//! `fire_rocket`'s 15 s fuse, its splash naming the vehicle as the attacker.
+//! Compared: the probe's log and the explodes in the rider's snapshots.
 
 use crate::common;
 
@@ -146,12 +137,9 @@ fn times(log: &[String], kind: &str) -> Vec<i32> {
         .collect()
 }
 
-/// The log's `PROBE` lines as `(time, rest)`, the time cut from the words
-/// and taken past the last anchor before it: the placement, then the
-/// first seat (retail's client joined later than ours, and its use tap
-/// landed a frame off ours). Lines before the placement keep the map's
-/// clock. Each pinned shell's number reads `shell<k>`: the two servers
-/// number their temp entities apart.
+/// The `PROBE` lines as `(time, rest)`, the time past the last anchor before it (the
+/// placement, then the first seat), since retail's client joined later. A pinned shell's
+/// number reads `shell<k>`: the two servers number their temp entities apart.
 fn rebased(log: &[String]) -> Vec<(i32, String)> {
     let lines: Vec<&str> = log
         .iter()

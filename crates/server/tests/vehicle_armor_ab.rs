@@ -1,22 +1,9 @@
-//! A gun on foot against a United Offensive vehicle's riders, ours against
-//! retail's. `client-probes/probe_vehicle_armor` seats client 0 beside a
-//! vehicle and turns client 1's sighted, held trigger onto it every frame;
-//! its damage callback only logs (`PROBE hit ... seat <vehpos>`), so the
-//! rider lives through every seat. The fixtures are retail UO 1.51b's
-//! `PROBE` lines (recipe in docs/research/coduo-vehicles.md 13); the replay
-//! runs the same script on ours with the same timeline.
-//!
-//! The sweep captures (`--probe-uo-weapon aim`, `probe_aim_sweep 1`) send
-//! every round along the gsc's aim, stepped through fixed heights, and the
-//! sweep tests compare the hits seat by seat and height by height
-//! (docs/research/coduo-vehicles.md 13). The silhouette captures add
-//! `probe_profile 1`: level `bulletTrace`s across the seated rider from
-//! the vehicle's right, which the silhouette tests compare ray for ray.
-//!
-//! `ARMOR_FIXTURE=<path>` runs a silhouette test on another capture: its
-//! seat times, its joins and both clients' `CMDS` lines (prefixed `target`
-//! and `shooter`).
-//! Needs `COD_DIR` at a UO install; without one it returns early.
+//! Rounds and rays on a UO vehicle's riders, seat by seat, against retail's
+//! `client-probes/probe_vehicle_armor` runs (coduo-vehicles.md 13). The damage
+//! callback only logs, so the rider lives through every seat. The sweep
+//! captures step the aim through fixed heights; the silhouette ones
+//! (`probe_profile 1`) log level `bulletTrace`s across the rider.
+//! `ARMOR_FIXTURE=<path>` runs a silhouette test on another capture.
 
 use crate::common;
 use vcod_common::net::Msec;
@@ -31,10 +18,8 @@ use vcod_common::net::NetEvent;
 use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, BUTTON_USE, UserCmd};
 use vcod_common::net::protocol::PROTOCOL_V22;
 
-/// `vehicle_probe.rs` `SIT`, from the target's placement: on foot, the use
-/// tap, each seat for 12 s, out.
-/// Every retail fixture boards 10 050 after the placement, the probe
-/// client's 10 s settle counted from the snapshot that showed it.
+/// `vehicle_probe.rs` `SIT`: the use tap this long after the target's
+/// placement, then each seat for 12 s, then out.
 const SETTLE_MS: i64 = 10_050;
 const SEAT_MS: i64 = 12_000;
 const TAP_MS: i64 = 150;
@@ -81,11 +66,9 @@ fn place_of(fixture: &str) -> i64 {
         .expect("the target's placement")
 }
 
-/// The target's first spawn in a fixture, as the replay pins it: the
-/// origin and angles of the spawn point retail's script picked, `PROBE
-/// spawn <time> 0 (x, y, z) (pitch, yaw, roll)`. The spawn's think there
-/// starts the legs clip the tank driver still idles on in his seat
-/// (coduo-vehicles.md 13.7, "The tank driver's idle").
+/// The target's first spawn in a fixture, off its `PROBE spawn` line: the think
+/// there starts the legs clip the tank driver still idles on (coduo-vehicles.md
+/// 13.7, "The tank driver's idle").
 fn logged_spawn(fixture: &str) -> ([f32; 3], [f32; 3]) {
     let l = fixture
         .lines()
@@ -320,11 +303,8 @@ fn ours_after_late(
             } else if let Some(c) = sh.send_frame(&UserCmd::default()) {
                 hold.last = c.server_time;
             }
-            // From both clients' entry to the target's placement the
-            // shooter's packets go first: a frame runs the later packet's
-            // menu threads first (`client-probes/probe_threadorder`), so
-            // the target, which retail's recipe joined first, still spawns
-            // first. Before the entry the connects keep slot order.
+            // From both clients' entry to the target's placement the shooter's packets go first: a
+            // frame runs the later packet's menu threads first, and the target must spawn first.
             let entered = ta.state() == vcod_common::net::NetState::Active
                 && sh.state() == vcod_common::net::NetState::Active;
             if placed_at.is_some() || !entered {
@@ -503,9 +483,6 @@ fn compare_sweep(map: &str, fixture: &str, ours: &[String]) {
     }
 }
 
-/// The jeep's three seats under the sweep: every round leaves along the
-/// gsc's aim, and each seat takes about as many as retail's at the same
-/// heights.
 #[test]
 fn every_jeep_seat_takes_retails_rounds_under_the_sweep() {
     let cvars = [("probe_side", "75"), ("probe_aim_sweep", "1")];
@@ -519,8 +496,7 @@ fn every_jeep_seat_takes_retails_rounds_under_the_sweep() {
     );
 }
 
-/// The Panzer IV under the sweep: no round reaches the driver, the gunner
-/// on top takes them where retail's does.
+/// None reaches the driver; the gunner stands on top.
 #[test]
 fn the_tank_seats_take_retails_rounds_under_the_sweep() {
     let Some(log) = ours("mp_cassino", "panzeriv_mp", &[("probe_aim_sweep", "1")]) else {
@@ -648,8 +624,7 @@ fn silhouettes(map: &str, vehicletype: &str, fixture: &str, late_ms: i64) {
     compare_silhouettes(map, fixture, &log);
 }
 
-/// The Willys's riders and hull from its right, ray for ray: the driver
-/// and the gunner, who stands behind the bed's side.
+/// The driver, and the gunner, who stands behind the bed's side.
 #[test]
 fn the_jeep_riders_meet_the_rays_where_retails_do() {
     silhouettes(
@@ -693,12 +668,8 @@ fn bones(log: &[String]) -> BTreeMap<(i32, String), [f32; 3]> {
     out
 }
 
-/// The tank rider back from the gunner's seat into the driver's: his legs
-/// blend `standMG42_aim` out over the stance window's 400 ms, on the leaf
-/// the gunner's seat blend left at full weight, not the one the aim group
-/// descends to by the view's pitch. Every bone of the glide within 0.02 of
-/// retail's: the frame after the change each mark's build eases the neck
-/// one more step (coduo-vehicles.md 13.7, "The glide back").
+/// `standMG42_aim` blends out over the stance window's 400 ms, on the leaf the gunner's
+/// seat blend left at full weight (coduo-vehicles.md 13.7, "The glide back").
 #[test]
 fn the_tank_rider_glides_back_into_the_drivers_seat_as_on_retail() {
     let fixture = include_str!("fixtures/vehicles/mp_cassino-tank-glide-uo.txt");
@@ -815,12 +786,8 @@ fn compare_glide(fixture: &str, ours: &[String]) {
     assert!(misses.is_empty(), "{}", misses.join("\n"));
 }
 
-/// The jeep's rider into each seat and out, against retail's bones: the
-/// boarding glide waits on the end frame's `vehMotion` (11.4), each change
-/// blends over the stance window, the frame of a change poses the controls
-/// off the entity his last cmd left (whether and where he rides, his
-/// weapon) and the exit's fall runs retail's cmd split (coduo-vehicles.md
-/// 13.7, "The glides on the jeep", "The weapon-swap frame").
+/// The boarding glide waits on the end frame's `vehMotion` (coduo-vehicles.md 11.4); a
+/// change's frame poses the controls off the entity his last cmd left (13.7).
 #[test]
 fn the_jeep_rider_glides_into_each_seat_and_falls_out_as_on_retail() {
     let fixture = include_str!("fixtures/vehicles/mp_peaks-jeep-glide-uo.txt");
@@ -830,9 +797,7 @@ fn the_jeep_rider_glides_into_each_seat_and_falls_out_as_on_retail() {
     compare_glide(fixture, &log);
 }
 
-/// The Panzer IV's driver idling in his seat on the clip his spawn
-/// started, then out over the hull: the body's fall frame for frame on
-/// retail's cmd split, every bone of it (coduo-vehicles.md 13.7, "The tank
+/// Frame for frame on retail's cmd split (coduo-vehicles.md 13.7, "The tank
 /// driver's idle", "The weapon-swap frame").
 #[test]
 fn the_tank_driver_idles_and_falls_off_the_hull_as_on_retail() {
@@ -892,9 +857,7 @@ fn compare_on_foot(fixture: &str, ours: &[String]) {
     }
 }
 
-/// The jeep's flank with the target on foot for 90 s: his silhouette
-/// matches retail's frame for frame (docs/research/coduo-vehicles.md 13,
-/// "The silhouette").
+/// coduo-vehicles.md 13, "The silhouette".
 #[test]
 fn a_target_on_foot_meets_the_rays_where_retails_does() {
     let fixture = include_str!("fixtures/vehicles/mp_peaks-jeep-silhouette-foot-uo.txt");

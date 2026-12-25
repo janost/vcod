@@ -1,8 +1,5 @@
-//! Bot management end to end: `addbot`, `removebot` and `listbots` over
-//! rcon, the name pool, team balance and the `vc_bot_minplayers` floor,
-//! with vcod's own NetClient standing in for the humans.
-//!
-//! Needs `COD_DIR`; without the paks it returns early.
+//! `addbot`, `removebot` and `listbots` over rcon, the name pool, team balance
+//! and `vc_bot_minplayers`, with vcod's own NetClient for the humans.
 
 use crate::common;
 
@@ -346,8 +343,7 @@ fn vc_bot_names_off_numbers_the_bots() {
     assert_eq!(sv.bot_name(slot), Some(format!("bot{}", slot + 1).as_str()));
 }
 
-/// `addbot ... skill N` pins a bot's level, auto-side bots included;
-/// `vc_bot_skill` moves every other bot live, and clamps.
+/// `vc_bot_skill` moves every bot but the pinned ones live, and clamps.
 #[test]
 fn vc_bot_skill_and_addbot_skill_set_the_level() {
     let Some((mut sv, mut now)) = server("tdm", 8) else {
@@ -373,8 +369,6 @@ fn vc_bot_skill_and_addbot_skill_set_the_level() {
     assert!(rcon(&mut sv, &mut now, "addbot skill").contains("usage: addbot"));
 }
 
-/// A decimal level applies as given; text that is no number is refused
-/// (`addbot`) or leaves the last applied level (`vc_bot_skill`).
 #[test]
 fn skill_takes_decimals_and_refuses_text() {
     let Some((mut sv, mut now)) = server("tdm", 8) else {
@@ -408,11 +402,8 @@ fn skill_takes_decimals_and_refuses_text() {
     assert_eq!(level(&sv), [Some(0.5), Some(2.25), Some(0.5)]);
 }
 
-/// A passed `callvote map` on a full server of 62 bots while both humans take
-/// 15 s to load: a loading client acknowledges nothing, and the bots'
-/// reconnect lines are prints, which a client not active is never queued
-/// (docs/protocol-1.1.md, "The server command queue"), so neither human
-/// overflows its 64 slots and both play on the new map.
+/// A client not active is queued no print (protocol-1.1.md, "The server command
+/// queue"), so the bots' reconnect lines do not overflow a loader's 64 slots.
 #[test]
 fn a_voted_map_change_keeps_a_slow_loading_client() {
     let Some((mut sv, mut now)) = server("tdm", 64) else {
@@ -454,10 +445,8 @@ fn a_voted_map_change_keeps_a_slow_loading_client() {
     }
 }
 
-/// 61 bots joining in one `addbot` each hear 61 connect prints from one
-/// script frame, more than their 64-slot ring holds before their acks:
-/// a bot is queued no print (protocol-1.1.md, "The server command
-/// queue"), so none of them is dropped for an overflow.
+/// 61 connect prints of one frame overflow the 64-slot ring: a bot is queued
+/// none (protocol-1.1.md, "The server command queue").
 #[test]
 fn sixty_one_bots_join_at_once_and_stay() {
     let Some((mut sv, mut now)) = server("tdm", 61) else {
@@ -471,9 +460,8 @@ fn sixty_one_bots_join_at_once_and_stay() {
     }
 }
 
-/// A single-player map (`maps/`, no `maps/mp/` file and no script) is no map
-/// to vote for or to change to: with it loaded the level had no script and
-/// the process ended. One player among bots passes his own vote.
+/// `maps/` without a `maps/mp/` file or script. One player among bots passes
+/// his own vote.
 #[test]
 fn a_single_player_map_leaves_the_level_running() {
     let Some(fs) = vcod_common::testing::uo_fs().or_else(vcod_common::testing::game_fs) else {

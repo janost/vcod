@@ -1,12 +1,7 @@
-//! How today's guard posts cover the ways in, on the stock maps: per
-//! objective, per way in, the posts that are hull down, corners, open and
-//! blind against it (`bots::posts::classify`). A census, not a gate: it
-//! asserts only that it counted objectives.
-//!
-//! Each objective is one the bots asked posts for in a short round (the
-//! driver's own anchors, so the gametype's rules decide what counts). Needs
-//! `COD_DIR`, 1.1 or a UO install, and returns early without it. Ignored by
-//! default: it builds a nav graph per map and gametype. Run
+//! How the guard posts cover the ways in, on the stock maps: per objective and
+//! way in, the posts that are hull down, corners, open and blind against it
+//! (`bots::posts::classify`). A census, not a gate. The objectives are those
+//! the bots asked posts for in a short round.
 //! `cargo test -p vcod-server --test server post_census -- --ignored --nocapture`.
 
 use crate::common;

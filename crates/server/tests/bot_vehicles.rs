@@ -1,7 +1,5 @@
-//! Bots in United Offensive vehicles (`bots::vehicle`): a bot set down
-//! beside mp_cassino's tanks walks up to one and boards it with the use
-//! key, drives it along the graph, and gets out again. Needs `COD_DIR` at a
-//! UO install; each test builds mp_cassino's graph, so they are ignored.
+//! Bots in United Offensive vehicles (`bots::vehicle`): they board, drive, gun
+//! and leave them. Ignored: each test builds a UO nav graph.
 
 use crate::common;
 use std::time::{Duration, Instant};
@@ -71,8 +69,7 @@ fn run_until_seated(
     })
 }
 
-/// A lone bot (nobody to fight) set down beside a tank boards it within
-/// 10 s, in the driver's seat.
+/// Within 10 s, in the driver's seat.
 #[test]
 #[ignore = "builds mp_cassino's UO graph, ~4 s; run with --ignored"]
 fn a_bot_beside_a_tank_boards_it() {
@@ -95,10 +92,8 @@ fn a_bot_beside_a_tank_boards_it() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// A bot that has picked a tank to board keeps it once its walk takes it
-/// past the 900 units the pick reaches: dropped there, its goal swung back
-/// toward another spot, the pick came back in reach, and the goal swapped
-/// every second or two.
+/// The pick reaches 900 units: dropped past it, the goal swings back, the pick
+/// is in reach again, and the two swap for ever.
 #[test]
 #[ignore = "builds mp_cassino's UO graph, ~4 s; run with --ignored"]
 fn a_bot_walking_to_a_tank_keeps_it_past_the_pick_s_reach() {
@@ -109,9 +104,8 @@ fn a_bot_walking_to_a_tank_keeps_it_past_the_pick_s_reach() {
     warm_up(&mut sv, &mut now);
     let slot = sv.bot_slots()[0];
     let tank = sv.test_vehicles()[0];
-    // Ground the same way off the tank at 800 and 1150 units from its
-    // origin: the pick reaches the box from the first, and the second is
-    // more than a few ticks' walk past its reach.
+    // The pick reaches the box from the first, and the second lies more than a
+    // few ticks' walk past its reach.
     let ground = |sv: &vcod_server::Server, yaw: f32, d: f32| {
         let (s, c) = yaw.to_radians().sin_cos();
         let at = [
@@ -148,8 +142,7 @@ fn a_bot_walking_to_a_tank_keeps_it_past_the_pick_s_reach() {
     );
 }
 
-/// Once in, the bot drives the tank off along the graph toward its roam,
-/// and backs off and gets out when it is stuck or the ride is long.
+/// It backs off and gets out when it is stuck or the ride is long.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs a bot 100 s of game time, ~5 s; run with --ignored"]
 fn a_bot_drives_a_tank_off_and_gets_out() {
@@ -162,8 +155,7 @@ fn a_bot_drives_a_tank_off_and_gets_out() {
     drives_off_and_gets_out(&mut sv, &mut now, tank);
 }
 
-/// As the tank, a jeep on mp_kharkov's `tdm`: a four-wheel steers only
-/// rolling and has no gun for its driver.
+/// A four-wheel steers only rolling and has no gun for its driver.
 #[test]
 #[ignore = "builds mp_kharkov's UO graph and runs a bot 100 s of game time, ~13 s; run with --ignored"]
 fn a_bot_drives_a_jeep_off_and_gets_out() {
@@ -233,9 +225,7 @@ fn gun_kills(sv: &vcod_server::Server) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A bot driving a tank holds it still for an enemy in sight, lays the
-/// turret on him and fires; a teammate who boards after takes the
-/// gunner's seat and fires its MG.
+/// A teammate who boards after takes the gunner's seat and fires its MG.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs three bots 40 s of game time, ~7 s; run with --ignored"]
 fn tank_bots_lay_their_guns_on_an_enemy() {
@@ -304,10 +294,8 @@ fn tank_bots_lay_their_guns_on_an_enemy() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// A tank's driver has a line on a man in the open, and none on one behind
-/// mp_cassino's low wall, his head in sight over it: the shells would strike
-/// the wall 100 short of him, within their splash of him, and take nothing
-/// off him. The tank stands for the shot 10 s, then the driver goes on.
+/// The shells would strike the low wall 100 short of him, his head in sight
+/// over it, and take nothing off him.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs two bots 35 s of game time, ~7 s; run with --ignored"]
 fn a_tank_driver_holds_off_a_man_behind_a_wall() {
@@ -373,11 +361,8 @@ fn a_tank_driver_holds_off_a_man_behind_a_wall() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// A bot on foot with a rocket launcher draws it on an enemy driving a
-/// tank in its sight and fires (the tank's driver is no target for its
-/// rifle: no round reaches him), and the tank is wrecked. The shooter is
-/// held dead behind the hull until he fires, so the rocket strikes inside
-/// the 20 degree cone where the behind scale applies.
+/// No round reaches a tank's driver. The shooter is held behind the hull,
+/// inside the 20 degree cone where the behind scale applies.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs two bots 20 s of game time, ~5 s; run with --ignored"]
 fn a_bot_fires_rockets_at_an_enemy_tank() {
@@ -419,17 +404,11 @@ fn a_bot_fires_rockets_at_an_enemy_tank() {
         .expect("ground behind the tank");
     let spot = [p[0], p[1], p[2] + 0.125];
     sv.place_client(shooter, spot, at.yaw);
-    // `bazooka_mp`'s spread (4 sighted, 7 to 12 from the hip) carries the
-    // rocket 50 units across the rear face, so where it strikes is the
-    // `gunrandom` draw's (2 of seeds 1-5 struck inside the cone): the
-    // rockets fly on the aim, which no reshuffle of `rand()` moves.
+    // The spread carries the rocket up to 50 units across the rear face: pin
+    // the draws so that it strikes inside the cone.
     sv.pin_spread_draws(vec![(0.0, 0.0); 4]);
-    // Held on the hull's back axis until the rocket goes, by a script
-    // `setOrigin` (no reset of the launcher coming up):
-    // `vehicle::damage_scale` takes the behind scale only within 20 degrees
-    // of that axis, and left to walk aside while the launcher came up he
-    // struck the rear face 19.99 degrees off it on one build and 20.17 on
-    // the next, the side's half, and the tank lived.
+    // `setOrigin`, which does not reset the launcher coming up. `vehicle::damage_scale`
+    // takes the behind scale only within 20 degrees of the hull's back axis.
     let fired = (0..400).find(|_| {
         run(&mut sv, &mut now, 1);
         let shot = sv.bot_body(shooter).is_some_and(|b| b.rockets_at_armor > 0);
@@ -450,10 +429,8 @@ fn a_bot_fires_rockets_at_an_enemy_tank() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// A bot sent at an enemy tank 500 units off over level ground, its launcher
-/// up, stops and fires. Walking keeps the hip cone wide enough to meet the
-/// ground inside the rocket's splash, and he walked on to the hull with no
-/// shot.
+/// Walking keeps the hip cone wide enough to meet the ground inside the
+/// rocket's splash.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs two bots 20 s of game time, ~5 s; run with --ignored"]
 fn a_bot_walking_at_an_enemy_tank_stops_to_fire() {
@@ -507,9 +484,8 @@ fn a_bot_walking_at_an_enemy_tank_stops_to_fire() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// A wrecked tank's duplicate, spawned where it stood and struck by it
-/// before `init_tank` gives it health, is no wreck once the first is gone:
-/// no bot keeps clear of a live tank.
+/// The duplicate spawns where the first stood and is struck by it before
+/// `init_tank` gives it health.
 #[test]
 #[ignore = "runs mp_cassino UO through a tank's wreck and respawn, 30 s of game time; run with --ignored"]
 fn a_wrecked_tanks_duplicate_is_no_wreck() {
@@ -531,10 +507,7 @@ fn a_wrecked_tanks_duplicate_is_no_wreck() {
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// A lone bot set down 600 units behind a tank as it is wrecked hears the
-/// hull's first blast and walks to it, and stays out of the second one
-/// `tank_death` sets off ten seconds on: no
-/// damage, never inside the blast's reach while the hull burns.
+/// `tank_death` sets off a second blast ten seconds after the first.
 #[test]
 #[ignore = "builds mp_cassino's UO graph and runs a bot 16 s of game time, ~4 s; run with --ignored"]
 fn a_bot_keeps_out_of_a_burning_hull() {
@@ -585,17 +558,14 @@ fn a_bot_keeps_out_of_a_burning_hull() {
         nearest > BLAST,
         "the bot came {nearest:.0} from the burning hull"
     );
-    // The blast and the delete share a frame. Later, the duplicate's 0.4 u/s
-    // that never rests may knock a bot that walks into it, as on retail
-    // (coduo-vehicles.md 17.6).
+    // Later the duplicate, never at rest, may knock a bot that walks into it,
+    // as on retail (coduo-vehicles.md 17.6).
     assert_eq!(after_blast, Some(health), "the bot took a blast");
     assert!(!b.dead);
     assert_eq!(sv.script_aborts(), Vec::<String>::new());
 }
 
-/// A hull burning when the round restarts is no wreck for the bots on the
-/// next tick: the restart reissues the map's vehicles under the same
-/// handles, alive.
+/// The restart reissues the map's vehicles under the same handles, alive.
 #[test]
 #[ignore = "builds mp_cassino's UO graph, ~5 s; run with --ignored"]
 fn a_restart_clears_a_burning_hull_s_wreck() {
@@ -617,10 +587,8 @@ fn a_restart_clears_a_burning_hull_s_wreck() {
     assert_eq!(sv.test_wrecks(), Vec::<[f32; 3]>::new());
 }
 
-/// A tank parked across mp_berlin's lane by the rubble, as a bot left it
-/// (tdm seed 14), and the bot it let out between hull and rubble, where no
-/// walk or jump leads out. It stood there until its `kill`; it gets back
-/// into the tank and drives off.
+/// No walk or jump leads out between hull and rubble: the bot gets back into
+/// the tank and drives off.
 #[test]
 #[ignore = "builds mp_berlin's UO graph and runs a bot 40 s of game time, ~15 s; run with --ignored"]
 fn a_bot_let_out_into_a_pocket_drives_out_of_it() {

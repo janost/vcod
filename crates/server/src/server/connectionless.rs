@@ -92,9 +92,8 @@ impl Server {
         }
     }
 
-    /// `sv_privateClients` read as `->integer`: the slots below it are
-    /// reserved for a client whose userinfo `password` is
-    /// `sv_privatePassword` (docs/research/cod11-server-handshake.md,
+    /// `sv_privateClients`: the slots below it are reserved for a client whose
+    /// userinfo `password` is `sv_privatePassword` (cod11-server-handshake.md,
     /// "Private slots").
     pub(super) fn private_clients(&self) -> i32 {
         crate::game::builtins::cvar::atoi(&self.live_cvar("sv_privateClients", "0"))
@@ -111,11 +110,9 @@ impl Server {
         u8::from(!self.game_password().is_empty())
     }
 
-    /// `ClientConnect`'s password test (game.mp.i386.so 0x425da): an empty
-    /// or `none` `g_password` lets anyone in, otherwise the userinfo's
-    /// `password` must match it case-sensitively. Bots are exempt, as a
-    /// retail test client's `ip` reads `localhost`
-    /// (docs/research/cod11-server-handshake.md, "g_password").
+    /// `ClientConnect`'s password test (0x425da): an empty or `none` `g_password` lets
+    /// anyone in, else it is case-sensitive. Bots are exempt, as a test client's `ip` reads
+    /// `localhost` (cod11-server-handshake.md, "g_password").
     pub(super) fn password_denied(&self, userinfo: &str, is_bot: bool) -> bool {
         let pw = self.game_password();
         !is_bot
@@ -124,12 +121,9 @@ impl Server {
             && info_value_for_key(userinfo, "password").unwrap_or("") != pw
     }
 
-    /// `SVC_Info` (cod_lnxded 0x808c1ac). Key order is retail's;
-    /// `minPing`/`maxPing`/`game` only appear when the matching cvar is set.
-    /// The private slots are left out of both counts: `clients` counts the
-    /// occupied slots from `sv_privateClients` up, `sv_maxclients` is the
-    /// rest. A challenge too long to fit gets no reply: retail's
-    /// `Info_SetValueForKey` drops the level or crashes there.
+    /// `SVC_Info` (cod_lnxded 0x808c1ac), keys in retail's order, the private
+    /// slots out of both counts. A challenge too long to fit gets no reply:
+    /// retail drops the level or crashes there.
     pub(super) fn svc_info(&mut self, challenge: &str) -> Option<String> {
         if self.v15() {
             return self.svc_info_v6(challenge);
@@ -177,11 +171,9 @@ impl Server {
             .then(|| format!("infoResponse\n{i}"))
     }
 
-    /// 1.5b's `SVC_Info` (cod_lnxded 1.5b 0x8092a74,
-    /// docs/research/cod15-protocol-diff.md, "Server side"): `clients`
-    /// counts every slot and `sv_maxclients` gives back the private slots
-    /// in use, the zero-valued keys are left out, and five keys follow
-    /// `pswrd`. A pair that does not fit is left out and the rest still go.
+    /// 1.5b's `SVC_Info` (0x8092a74, cod15-protocol-diff.md, "Server side"): `clients`
+    /// counts every slot, `sv_maxclients` gives back the private slots in use, zero keys
+    /// are left out, and so is a pair that does not fit.
     fn svc_info_v6(&mut self, challenge: &str) -> Option<String> {
         let private = self.private_clients().max(0) as usize;
         let in_private = self.core.clients.iter().take(private).flatten().count() as i32;
@@ -260,10 +252,9 @@ impl Server {
             })
     }
 
-    /// `SV_MasterGameCompleteStatus` (0x808bbc4) and the packet it sends,
-    /// `SVC_GameCompleteStatus` (0x808bfa8): the serverinfo with the
-    /// argument as `challenge`, and a `statusResponse` player line per
-    /// connected client.
+    /// `SV_MasterGameCompleteStatus` (0x808bbc4) and `SVC_GameCompleteStatus`
+    /// (0x808bfa8): the serverinfo with the argument as `challenge`, and a
+    /// player line per connected client.
     pub(super) fn game_complete_status(&mut self, arg: &str) {
         let mut resolve = self.core.resolver;
         let (text, to) = self.core.masters.game_complete_status(
@@ -302,11 +293,9 @@ impl Server {
         lines
     }
 
-    /// Appends `pairs` through `Info_SetValueForKey`. A pair past
-    /// `MAX_INFO_STRING` is skipped on 1.5 and UO, which warn and go on;
-    /// 1.1's `Com_Error` drops the level (or crashes), so there the reply
-    /// is abandoned and false comes back (cod11-server-handshake.md, "The
-    /// challenge key").
+    /// Appends `pairs` through `Info_SetValueForKey`. Past `MAX_INFO_STRING` 1.5 and UO
+    /// skip a pair; 1.1's `Com_Error` drops the level, so there the reply is abandoned and
+    /// false comes back (cod11-server-handshake.md, "The challenge key").
     pub(super) fn info_pairs(&self, i: &mut Info, pairs: Vec<(&str, String)>) -> bool {
         for (key, value) in pairs {
             if !i.set_value_for_key(key, value) && !self.v15() {
@@ -316,10 +305,9 @@ impl Server {
         true
     }
 
-    /// The `demo` keyword `SVC_Status` and `SVC_GameCompleteStatus` add
-    /// after `challenge` when `fs_restrict` is non-zero (0x808bda3,
-    /// 0x808bff3; 1.5b 0x80924c5, UO 0x809336d): `sv_keywords` becomes
-    /// `demo <sv_keywords>`, moved to the end.
+    /// The `demo` keyword after `challenge` when `fs_restrict` is non-zero
+    /// (0x808bda3, 0x808bff3; 1.5b 0x80924c5, UO 0x809336d): `sv_keywords`
+    /// becomes `demo <sv_keywords>`, moved to the end.
     fn demo_keywords(&self, info: &Info) -> Option<(&'static str, String)> {
         let restrict = crate::game::builtins::cvar::atof(&self.live_cvar("fs_restrict", ""));
         (restrict != 0.0).then(|| {
@@ -392,11 +380,9 @@ impl Server {
         }
     }
 
-    /// `SV_GetChallenge` without the authorize-server detour, on the table
-    /// all four retail servers share (`engine::challenge`). A banned guid
-    /// gets the error retail relays from an authorize denial (1.1) or its
-    /// own refusal at the `accept` (1.5); the guid stands in for an
-    /// off-LAN address, and a LAN client has none, as on retail.
+    /// `SV_GetChallenge` without the authorize server. A banned guid gets retail's
+    /// authorize denial (1.1) or is refused at the `accept` (1.5); the guid stands in for
+    /// an off-LAN address, and a LAN client has none, as on retail.
     fn svc_get_challenge(&mut self, from: SocketAddr, _now: Instant) {
         if self.refuse_banned(from) {
             return;
@@ -532,11 +518,8 @@ impl Server {
             .iter()
             .position(|c| c.as_ref().is_some_and(same_peer));
         if let Some(i) = reconnect {
-            // Retail hands the slot to any challenge issued to this ip, so
-            // a neighbour behind the same NAT who knows the qport can take
-            // over a live player. Only the slot's own challenge (the
-            // client's connect retry) may replace a client still heard
-            // from; a silent slot (crash, lost disconnect) is reclaimable.
+            // vcod's guard: retail gives the slot to any challenge of this ip, a neighbour's
+            // behind the NAT too. Only the slot's own may replace a client still heard from.
             let c = self.core.clients[i].as_ref().unwrap();
             if c.link.netchan.challenge != challenge
                 && now.duration_since(c.last_packet) < RECONNECT_LIMIT
@@ -558,9 +541,8 @@ impl Server {
             return;
         }
         let Some(slot) = reconnect.or(zombie).or_else(|| {
-            // A new client: a matching `sv_privatePassword` (an empty one
-            // matches an absent `password`) searches from slot 0, anyone
-            // else from `sv_privateClients` (0x8085a03).
+            // A matching `sv_privatePassword` (an empty one matches no `password`) searches
+            // from slot 0, anyone else from `sv_privateClients` (0x8085a03).
             let private_pw = self.live_cvar("sv_privatePassword", "");
             let start = if info_value_for_key(&userinfo, "password").unwrap_or("") == private_pw {
                 0
@@ -582,12 +564,8 @@ impl Server {
         }
         if reconnect.is_some() {
             log::info!("{from}: reconnect");
-            // 1.5's and UO's `SV_FreeClient` (1.5b 0x808a6e3, UO 0x808b4e7)
-            // runs the game's `ClientDisconnect` here, inside the connect.
-            // 1.1d frees only the client's script id (0x80859c8) and the
-            // game's `ClientConnect` starts the held player over: no
-            // callback, and its threads live on (cod11-server-handshake.md,
-            // "A reconnect into a held slot").
+            // 1.5's and UO's `SV_FreeClient` (0x808a6e3, UO 0x808b4e7) runs `ClientDisconnect`;
+            // 1.1d frees only the script id (0x80859c8) and starts the held player over.
             if self.v15() {
                 self.core.clients[slot] = None;
                 self.client_disconnect(slot);
@@ -661,9 +639,7 @@ mod tests {
     use super::*;
     use crate::server::tests::*;
 
-    /// The checksum feed rides the seed, not how long the caller took to
-    /// build the server: two servers off one seed key their pure checks
-    /// and cmds alike.
+    /// However long the caller took to build the server.
     #[test]
     fn a_seeded_server_draws_the_same_checksum_feed() {
         let now = Instant::now();
@@ -723,9 +699,8 @@ mod tests {
         assert_eq!(players, "");
     }
 
-    /// `Cmd_Argv(1)` of a query, against what 1.1d, 1.5b and UO 1.51b all
-    /// echoed as `challenge` (cod11-server-handshake.md, "The challenge
-    /// key"); the info string's own stripping (`;`, `\`) comes after.
+    /// `Cmd_Argv(1)` as all three echoed it (cod11-server-handshake.md, "The
+    /// challenge key"); the info string strips `;` and `\` later.
     #[test]
     fn oob_argv_reads_the_line_as_retail_does() {
         let cases: [(&[u8], &str); 13] = [
@@ -749,8 +724,7 @@ mod tests {
         }
     }
 
-    /// No argument, no `challenge` key: retail's `Info_SetValueForKey`
-    /// leaves an empty value out, on every protocol.
+    /// `Info_SetValueForKey` leaves an empty value out.
     #[test]
     fn a_bare_query_sends_no_challenge_key() {
         let now = Instant::now();
@@ -782,9 +756,8 @@ mod tests {
         );
     }
 
-    /// A challenge that takes the info string past 1024 bytes: 1.1d drops
-    /// its level or crashes, so vcod sends nothing; 1.5b and UO skip each
-    /// pair that no longer fits and answer with the rest.
+    /// Past 1024 bytes 1.1d drops its level or crashes, so vcod sends nothing;
+    /// 1.5b and UO skip the pairs that no longer fit.
     #[test]
     fn an_overlong_challenge_overflows_as_retail_does() {
         use vcod_common::net::connectionless::MAX_INFO_STRING;
@@ -817,8 +790,8 @@ mod tests {
         assert!(text.ends_with("\\pswrd\\0\\mod\\1\n"), "{text}");
     }
 
-    /// `fs_restrict` puts `demo` in front of `sv_keywords` (empty here) and
-    /// the key after `challenge`; `getinfo` carries no keywords.
+    /// In front of `sv_keywords` (empty here), after `challenge`; `getinfo` has
+    /// no keywords.
     #[test]
     fn fs_restrict_adds_the_demo_keyword() {
         let now = Instant::now();
@@ -836,9 +809,7 @@ mod tests {
         assert!(!String::from_utf8_lossy(&rest).contains("demo"));
     }
 
-    /// 1.5b's `infoResponse` against the capture in
-    /// docs/research/cod15-protocol-diff.md 1: the zero-valued keys left out
-    /// and five more after them. `kc` is `scr_killcam`'s string.
+    /// cod15-protocol-diff.md 1. `kc` is `scr_killcam`'s string.
     #[test]
     fn protocol_6_answers_getinfo_as_15b_does() {
         let now = Instant::now();
@@ -865,8 +836,7 @@ mod tests {
         );
     }
 
-    /// 1.5b refuses `+set sv_punkbuster 1` as read-only and answers
-    /// `pb 0`; vcod runs no PunkBuster either.
+    /// Read-only on 1.5b, which answers `pb 0`; vcod runs no PunkBuster.
     #[test]
     fn protocol_6_refuses_punkbuster_on_the_command_line() {
         let now = Instant::now();
@@ -877,8 +847,8 @@ mod tests {
         assert!(String::from_utf8_lossy(&rest).ends_with("\\pb\\0\\mod\\1"));
     }
 
-    /// 1.5b's `statusResponse` ends `challenge`, `pswrd`, `mod`, and its
-    /// serverinfo names protocol 6.
+    /// It ends `challenge`, `pswrd`, `mod`, and the serverinfo names protocol
+    /// 6.
     #[test]
     fn protocol_6_answers_getstatus_as_15b_does() {
         let now = Instant::now();
@@ -893,8 +863,8 @@ mod tests {
         assert!(info.ends_with("\\challenge\\7\\pswrd\\0\\mod\\1"), "{info}");
     }
 
-    /// A 1.1 client is turned away with 1.5's version, which a 1.1 client
-    /// shows and a vcod client retries in (`net::NetClient`).
+    /// A 1.1 client shows the version, a vcod client retries in it
+    /// (`net::NetClient`).
     #[test]
     fn protocol_6_refuses_a_11_connect_with_its_version() {
         let now = Instant::now();
@@ -918,9 +888,7 @@ mod tests {
         sv
     }
 
-    /// UO 1.51b's `infoResponse` (coduo-diff.md 2, live on mp_cassino):
-    /// 1.5's keys with the vehicle switches `jps` and `tnk` after
-    /// `timeoutsAllowed`, and its refusal of another version's connect.
+    /// coduo-diff.md 2: `jps` and `tnk` after `timeoutsAllowed`.
     #[test]
     fn protocol_22_answers_getinfo_and_refuses_as_uo_does() {
         let now = Instant::now();
@@ -969,8 +937,7 @@ mod tests {
         assert_eq!(reply_text(&mut sv).0, "connectResponse");
     }
 
-    /// A UO server's entities and playerstate go out in UO's numbering: the
-    /// `eFlags` bits from 0x100 one place down, the events renumbered, an
+    /// The `eFlags` bits from 0x100 one place down, the events renumbered, an
     /// event entity's `eType` from `ET_EVENTS` 16 (coduo-diff.md 8, 11).
     #[test]
     fn protocol_22_writes_uos_event_and_flag_numbers() {
@@ -1033,8 +1000,7 @@ mod tests {
         assert_eq!(sv.client_count(), 1);
     }
 
-    /// Bots sit at loopback ports and qports a real client can share; a
-    /// connect from one never takes a bot's slot (BUG-109).
+    /// Bots sit at loopback ports and qports a real client can share.
     #[test]
     fn a_loopback_connect_at_a_bots_qport_takes_its_own_slot() {
         let now = Instant::now();
@@ -1053,14 +1019,8 @@ mod tests {
         assert!(sv.core.clients[0].as_ref().is_some_and(|c| c.is_bot));
     }
 
-    /// A reconnect overwrites a slot the server may still believe is live
-    /// (`sv_timeout` is 240 s, `RECONNECT_LIMIT` 3). 1.5's and UO's
-    /// `SV_FreeClient` runs the disconnect callback inside the connect; 1.1d
-    /// runs none and starts the held player over, its threads and script
-    /// fields kept and `pers` fresh (`client-probes/probe_reconnect`).
-    /// 1.1's reconnect zeroes the held player's entity without an unlink:
-    /// the area tree keeps the entry where it was filed, and a walk reads
-    /// it with no contents.
+    /// 1.1's reconnect zeroes the held player's entity without an unlink: the
+    /// tree keeps the entry where it was filed, with no contents.
     #[test]
     fn a_reconnect_on_1_1_leaves_the_area_entry() {
         let now = Instant::now();
@@ -1147,11 +1107,8 @@ mod tests {
         }
     }
 
-    /// `addTestClient`'s first bot (port 0) inside the first 3 s is refused
-    /// while a slot no client ever took is left, and taken once a UDP client
-    /// has held every slot: an IP address never matches a bot's in
-    /// `SV_DirectConnect`'s reconnect check (cod_lnxded 0x8080e60, object
-    /// model doc 25).
+    /// Bot port 0 inside the first 3 s; an IP address never matches a bot's in
+    /// `SV_DirectConnect`'s check (0x8080e60, object model doc 25).
     #[test]
     fn the_first_test_client_is_refused_only_beside_a_never_used_slot() {
         use crate::game::script::{CALLBACK_SETUP, ScriptRuntime};
@@ -1233,10 +1190,8 @@ mod tests {
         assert_eq!(connect_with(&mut sv, addr(6), "", now).0, "connectResponse");
     }
 
-    /// `gameCompleteStatus` over rcon (handshake doc, "Console commands
-    /// over rcon"): a master the heartbeat resolved first is named and sent
-    /// nothing; one the command resolves itself gets the serverinfo with
-    /// the argument, if any, as `challenge` and a line per player.
+    /// Handshake doc, "Console commands over rcon": a master the heartbeat
+    /// resolved first is named and sent nothing.
     #[test]
     fn game_complete_status_reaches_only_the_masters_it_resolved() {
         let t = Instant::now();
