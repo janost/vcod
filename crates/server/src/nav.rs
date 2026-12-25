@@ -44,7 +44,7 @@ use build::{
 };
 pub use build::{LADDER_PITCH, SIDESTEP_MAX, SIDESTEP_MIN};
 use cache::{CacheKey, Cancelled};
-pub use cache::{MantleProbe, NavJob, clear_cache, graph_for};
+pub use cache::{MantleProbe, NavJob, clear_cache, graph_for, keep_running_maps_memo_only};
 use consts::{
     JUMP_PASS, OFF_PATH_STEPS, PULL_PROBE, REACH, RISK_ASIDE, WALKABLE_TRIES, deadly_fall,
 };

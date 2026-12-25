@@ -104,8 +104,16 @@ fn hazards_hash(hazards: &[BrushHull]) -> u64 {
 }
 
 /// The heap [`Cache::memos`] keeps at most, the newest always: the largest stock map's memo
-/// (mp_rhinevalley) is 142 MB.
+/// (UO's mp_rhinevalley) is 178 MB.
 const MEMO_BYTES: usize = 256 << 20;
+
+static RUNNING_MAP_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// From here each [`NavJob`] drops the memos of every other map: a server's rotation builds for one
+/// map at a time, and no one reads the others' until it is back.
+pub fn keep_running_maps_memo_only() {
+    RUNNING_MAP_ONLY.store(true, std::sync::atomic::Ordering::Relaxed);
+}
 
 /// `key` without what only picks a build's walks (spawn points, cover, goals) or is checked walk by
 /// walk ([`memo::build_reusing`]: links, placements), with the map file's checksum: every
@@ -316,6 +324,12 @@ impl NavJob {
             key.0.push_str(" (no lip)");
         }
         let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        if RUNNING_MAP_ONLY.load(std::sync::atomic::Ordering::Relaxed) {
+            // [`memo_base`] ends a memo's map name in ` #<checksum>`.
+            cache()
+                .memos
+                .retain(|(k, _)| k.0.rsplit_once(" #").is_some_and(|(m, _)| m == key.0));
+        }
         // A build in progress holds no lock; the job's thread waits on one
         // for the same key, never the tick.
         if let Some((_, g)) = cache().graphs.iter().find(|(k, _)| *k == key) {
@@ -517,6 +531,27 @@ mod tests {
         world.nav_goals.push(([0.0; 3], [8.0; 3]));
         assert_eq!(base(&world, MoveRules::V1_1), bare);
         assert_ne!(base(&world, MoveRules::V1_5), bare);
+    }
+
+    #[test]
+    fn a_servers_job_keeps_the_running_maps_memo_alone() {
+        let Some(world) = map_world("mp_carentan") else {
+            return;
+        };
+        keep_running_maps_memo_only();
+        // Names of its own: the cache is the process's.
+        let here = cache_key("mp_here", &world.collision, &world, MoveRules::V1_1);
+        let left = test_key("mp_left");
+        for key in [&left, &here] {
+            build_memoized(key, &world.collision, MoveRules::V1_1, false, tiny);
+        }
+        // The graph is there already, so the job builds nothing.
+        cached(here, || (tiny(), "built"));
+        NavJob::start("mp_here", &world, MoveRules::V1_1);
+        let kept: Vec<String> = cache().memos.iter().map(|(k, _)| k.0.clone()).collect();
+        let of = |map: &str| kept.iter().any(|k| k.starts_with(map));
+        assert!(of("mp_here #"), "the running map's: {kept:?}");
+        assert!(!of("mp_left #"), "a map left: {kept:?}");
     }
 
     #[test]
