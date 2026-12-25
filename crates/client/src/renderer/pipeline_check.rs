@@ -1021,10 +1021,10 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
     );
     let (o, yaw) = map.spawn;
     let spawn = (Vec3::from(o) + Vec3::Z * 60.0, yaw);
-    let gun = map.weapons["ak47_mp"]
+    let gun = map.level.weapons["ak47_mp"]
         .world
         .as_ref()
-        .and_then(|w| map.models.get(w))
+        .and_then(|w| map.level.models.get(w))
         .expect("the AK-47's world model");
     let handle = r.upload_dynamic_model(&fs, gun).expect("the gun uploads");
     let (fwd, _, _) = crate::camera::basis(yaw.to_radians(), 0.0);

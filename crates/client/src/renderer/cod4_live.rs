@@ -55,7 +55,7 @@ fn live_with(
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
     // the map's vision set, as `cod4_client::look_frame` hands it over
-    r.set_level_look(Some(map.look.at(1000, false)));
+    r.set_level_look(Some(map.level.look.at(1000, false)));
     Some(Live {
         _slot,
         r,
@@ -111,7 +111,14 @@ fn view_weapon(l: &mut Live, light_origin: Vec3) -> VmDraw {
         ammoclip: [30; 128],
         ..Default::default()
     };
-    let out = Cod4View::default().frame(&ps, &list, None, &l.map.weapons, &l.map.models, 0);
+    let out = Cod4View::default().frame(
+        &ps,
+        &list,
+        None,
+        &l.map.level.weapons,
+        &l.map.level.models,
+        0,
+    );
     let frame = out.frame.expect("the MP5 draws");
     let models = frame.models.expect("its models, on the first frame");
     l.r.set_viewmodel(&l.fs, &models);
@@ -131,7 +138,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
     };
     let view = (SUNNY, 57.0, 0.0);
     let handle =
-        l.r.upload_dynamic_model(&l.fs, &l.map.models[body])
+        l.r.upload_dynamic_model(&l.fs, &l.map.level.models[body])
             .expect("the body uploads");
     let (fwd, _, _) = crate::camera::basis(57f32.to_radians(), 0.0);
     let feet = SUNNY + fwd * 90.0 - Vec3::Z * 60.0;
@@ -355,7 +362,7 @@ fn cod4_live_depth_prepass_draws_the_same_pixels() {
         let mut vm = None;
         if let Some(&model) = models.first() {
             let handle =
-                l.r.upload_dynamic_model(&l.fs, &l.map.models[model])
+                l.r.upload_dynamic_model(&l.fs, &l.map.level.models[model])
                     .expect("the body uploads");
             let (fwd, _, _) = crate::camera::basis(view.1.to_radians(), 0.0);
             let feet = view.0 + fwd * 90.0 - Vec3::Z * 60.0;

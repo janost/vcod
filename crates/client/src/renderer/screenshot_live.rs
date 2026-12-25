@@ -211,7 +211,7 @@ fn cod4_screenshot_writes_a_top_down_tga_and_a_named_jpeg() {
     let map = crate::cod4_fly::load(&root, None, "mp_crash", &ents).unwrap();
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
-    r.set_level_look(Some(map.look.at(1000, false)));
+    r.set_level_look(Some(map.level.look.at(1000, false)));
     // `r_gamma` 1.4: the front buffer 1.7 reads holds no ramp
     r.set_gamma(1.4, 0);
     // mp_crash's sunny street (cod4_live.rs)

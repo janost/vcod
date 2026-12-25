@@ -1581,16 +1581,7 @@ mod tests {
         probe.set_cod4_aliases(sounds.take_table().unwrap());
         probe.mock_mixer();
         let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = crate::cod4_client::Cod4Client::new(
-            s,
-            map.models,
-            map.parts,
-            map.weapons,
-            map.bodies,
-            map.av,
-            map.world,
-            map.look,
-        );
+        let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
         let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
         let mut voice = None;
         let mut frames = Vec::new();
@@ -1702,16 +1693,7 @@ mod tests {
         audio.on_gamestate("mp_crash");
         audio.mock_mixer();
         let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = crate::cod4_client::Cod4Client::new(
-            s,
-            map.models,
-            map.parts,
-            map.weapons,
-            map.bodies,
-            map.av,
-            map.world,
-            map.look,
-        );
+        let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
         let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
         let mut frames: Vec<Vec<String>> = Vec::new();
         let start = clk_now();

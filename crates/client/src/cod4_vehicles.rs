@@ -498,12 +498,12 @@ mod tests {
             let models = loaded.get_or_insert_with(|| {
                 let m =
                     crate::cod4_fly::load(install.root(), None, &map, &s.entity_assets()).unwrap();
-                let clip = m.bodies.as_ref().and_then(|b| {
+                let clip = m.level.bodies.as_ref().and_then(|b| {
                     use vcod_common::asset_source::AssetSource;
                     b.decoded_anim(vcod_cod4::anim::ENTITY_CLIPS[0])?.ok()
                 });
                 v = Cod4Vehicles::new(clip);
-                m.models
+                m.level.models
             });
             v.begin();
             for d in &scene.entities {
@@ -738,16 +738,7 @@ mod tests {
         // Its loops ring on until stopped, as a device's do.
         audio.mock_mixer();
         let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = crate::cod4_client::Cod4Client::new(
-            s,
-            map.models,
-            map.parts,
-            map.weapons,
-            map.bodies,
-            map.av,
-            map.world,
-            map.look,
-        );
+        let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
         let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
         let mut seen = Seen::default();
         let start = clk_now();

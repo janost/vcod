@@ -18,7 +18,7 @@ use vcod_common::turretpose::angles_quat;
 use crate::camera::FlyCamera;
 use crate::cod2_viewmodel::ViewFrame;
 use crate::cod4_audio::{self, Cod4Sounds};
-use crate::cod4_fly::WeaponModels;
+use crate::cod4_fly::{LevelParts, WeaponModels};
 use crate::cod4_fx::{self, Cod4Effects};
 use crate::cod4_hud::Cod4Hud;
 use crate::cod4_loading::{Loader, MapLoaded};
@@ -77,7 +77,7 @@ pub(crate) struct Cod4Client {
     /// skipping it.
     played_ms: f64,
     models: HashMap<String, Model>,
-    /// `models`' surfaces' `partBits` (`Cod4Map::parts`).
+    /// `models`' surfaces' `partBits` (`LevelParts::parts`).
     parts: crate::cod4_fly::Parts,
     weapons: HashMap<String, WeaponModels>,
     found: Found,
@@ -262,37 +262,21 @@ fn shot_client(f: &Fired) -> Option<usize> {
 }
 
 impl Cod4Client {
-    pub(crate) fn new(
-        session: Cod4Session,
-        models: HashMap<String, Model>,
-        parts: crate::cod4_fly::Parts,
-        weapons: HashMap<String, WeaponModels>,
-        bodies: Option<BodySource>,
-        av: Option<crate::cod4_fly::Av>,
-        world: Option<std::sync::Arc<crate::play::cod4_predict::Cod4World>>,
-        look: crate::cod4_look::Cod4Look,
-    ) -> Self {
-        let (sounds, effects) = av.unzip();
-        let mut session = session;
-        if let Some(w) = world {
-            session.set_world(w);
-        }
-        let mut players = Cod4Players::default();
-        session.legs_movetypes = bodies.as_ref().and_then(|b| players.legs_movetypes(b));
-        Self {
+    pub(crate) fn new(session: Cod4Session, level: LevelParts) -> Self {
+        let mut c = Self {
             session,
-            vehicles: vehicles(bodies.as_ref()),
+            vehicles: vehicles(None),
             start: None,
             #[cfg(test)]
             drawn_names: Default::default(),
             played_ms: 0.0,
-            models,
-            parts,
-            weapons,
+            models: HashMap::new(),
+            parts: HashMap::new(),
+            weapons: HashMap::new(),
             found: Found::default(),
             cam_left: None,
-            bodies,
-            players,
+            bodies: None,
+            players: Cod4Players::default(),
             drawn: (0, 0, 0),
             drawn_angles: HashMap::new(),
             time: 0,
@@ -303,8 +287,8 @@ impl Cod4Client {
             render_time: 0,
             view: None,
             aim: None,
-            sounds,
-            effects,
+            sounds: None,
+            effects: None,
             quakes: Quakes::default(),
             round: Round::default(),
             view_weapon: Cod4View::default(),
@@ -320,7 +304,7 @@ impl Cod4Client {
             weapon_tags: HashMap::new(),
             restarts: 0,
             menus_loaded: false,
-            look,
+            look: Default::default(),
             shock: Default::default(),
             shock_kick: [0.0, 0.0],
             view_roll: 0.0,
@@ -337,7 +321,9 @@ impl Cod4Client {
             map_load: None,
             #[cfg(test)]
             rounds_seen: Vec::new(),
-        }
+        };
+        c.new_map(level);
+        c
     }
 
     /// The map a new gamestate names
@@ -379,22 +365,13 @@ impl Cod4Client {
     /// map's entity models, weapons, bodies, sounds and effects,
     /// prediction world and look in place of the last map's; every
     /// renderer handle and the zones' menus start over.
-    pub(crate) fn new_map(
-        &mut self,
-        models: HashMap<String, Model>,
-        parts: crate::cod4_fly::Parts,
-        weapons: HashMap<String, WeaponModels>,
-        bodies: Option<BodySource>,
-        av: Option<crate::cod4_fly::Av>,
-        world: Option<std::sync::Arc<crate::play::cod4_predict::Cod4World>>,
-        look: crate::cod4_look::Cod4Look,
-    ) {
-        let (sounds, effects) = av.unzip();
-        self.vehicles = vehicles(bodies.as_ref());
-        (self.models, self.weapons, self.bodies) = (models, weapons, bodies);
-        self.parts = parts;
-        (self.sounds, self.effects, self.look) = (sounds, effects, look);
-        if let Some(w) = world {
+    pub(crate) fn new_map(&mut self, level: LevelParts) {
+        self.vehicles = vehicles(level.bodies.as_ref());
+        (self.sounds, self.effects) = level.av.unzip();
+        (self.models, self.parts) = (level.models, level.parts);
+        (self.weapons, self.bodies) = (level.weapons, level.bodies);
+        self.look = level.look;
+        if let Some(w) = level.world {
             self.session.set_world(w);
         }
         self.players = Cod4Players::default();
@@ -2988,16 +2965,7 @@ mod saw_tests {
         );
         audio.on_gamestate("mp_backlot");
         let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = Cod4Client::new(
-            s,
-            map.models,
-            map.parts,
-            map.weapons,
-            map.bodies,
-            map.av,
-            map.world,
-            map.look,
-        );
+        let mut c = Cod4Client::new(s, map.level);
         let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
         let mut seen = Seen::default();
         let start = clk_now();
@@ -3137,17 +3105,11 @@ mod new_map_tests {
         let text =
             std::fs::read_to_string(format!("{FIXTURES}/play-1.7-csb0-shooter.txt")).unwrap();
         let s = Cod4Session::open_capture(&text).unwrap();
-        let parts = |name: &str| crate::cod4_fly::Parts::from([(name.to_string(), vec![[1; 4]])]);
-        let mut c = Cod4Client::new(
-            s,
-            HashMap::new(),
-            parts("old"),
-            HashMap::new(),
-            None,
-            None,
-            None,
-            Default::default(),
-        );
+        let level = |name: &str| LevelParts {
+            parts: HashMap::from([(name.to_string(), vec![[1; 4]])]),
+            ..Default::default()
+        };
+        let mut c = Cod4Client::new(s, level("old"));
         c.found.uploaded.insert("xmodel/old".into(), None);
         c.found.impact_aliases = Some(vec![Some("old".into())]);
         c.view_weapon.miss_for_test();
@@ -3155,15 +3117,7 @@ mod new_map_tests {
         c.cam_left = Some((10.0, 20.0));
         c.view_tags = Some((3, Default::default()));
         c.session.legs_movetypes = Some(std::sync::Arc::from([1u64]));
-        c.new_map(
-            HashMap::new(),
-            parts("new"),
-            HashMap::new(),
-            None,
-            None,
-            None,
-            Default::default(),
-        );
+        c.new_map(level("new"));
         assert!(c.found.uploaded.is_empty(), "the last map's handles");
         assert_eq!(c.found.impact_aliases, None);
         assert_eq!(c.view_weapon.rigs(), 0, "the last map's view weapons");
@@ -3201,12 +3155,6 @@ mod new_map_tests {
         let mut fx = crate::fx::sim::FxSystem::new();
         let mut c = Cod4Client::new(
             Cod4Session::open_capture(&text).unwrap(),
-            HashMap::new(),
-            Default::default(),
-            HashMap::new(),
-            None,
-            None,
-            None,
             Default::default(),
         );
         let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
@@ -3242,16 +3190,7 @@ mod new_map_tests {
         let text =
             std::fs::read_to_string(format!("{FIXTURES}/play-1.7-csb0-shooter.txt")).unwrap();
         let s = Cod4Session::open_capture(&text).unwrap();
-        let mut c = Cod4Client::new(
-            s,
-            HashMap::new(),
-            Default::default(),
-            HashMap::new(),
-            None,
-            None,
-            None,
-            Default::default(),
-        );
+        let mut c = Cod4Client::new(s, Default::default());
         c.view = Some((Vec3::ZERO, 0.0));
         let install = vcod_cod4::testing::cod4_install();
         if let Some(i) = &install {

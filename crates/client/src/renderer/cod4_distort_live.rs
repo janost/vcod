@@ -125,16 +125,7 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
         Default::default(),
     );
     let mut fx = crate::fx::sim::FxSystem::new();
-    let mut c = crate::cod4_client::Cod4Client::new(
-        s,
-        map.models,
-        map.parts,
-        map.weapons,
-        map.bodies,
-        map.av,
-        map.world,
-        map.look,
-    );
+    let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
     let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
     let mut seen = Seen::default();
     let start = clk_now();

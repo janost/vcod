@@ -1236,28 +1236,22 @@ fn run() -> Result<()> {
     // without a session.
     let cod4_fog = cod4_map
         .as_ref()
-        .and_then(|c| c.look.fly_fog)
+        .and_then(|c| c.level.look.fly_fog)
         .map(|f| f.params());
     let cod4_fly = match cod4_session {
         None => cod4_map.as_mut().and_then(|c| {
-            let look = std::mem::take(&mut c.look);
-            Some(cod4_fly::FlyAv::new(c.av.take()?, c.ambient.take(), look))
+            let look = std::mem::take(&mut c.level.look);
+            Some(cod4_fly::FlyAv::new(
+                c.level.av.take()?,
+                c.ambient.take(),
+                look,
+            ))
         }),
         Some(_) => None,
     };
-    let cod4_ents = cod4_map
+    let cod4_level = cod4_map
         .as_mut()
-        .map(|c| {
-            (
-                std::mem::take(&mut c.models),
-                std::mem::take(&mut c.weapons),
-                c.bodies.take(),
-                c.av.take(),
-                c.world.take(),
-                std::mem::take(&mut c.look),
-                std::mem::take(&mut c.parts),
-            )
-        })
+        .map(|c| std::mem::take(&mut c.level))
         .unwrap_or_default();
     let (mode, world, title) = if let Some(net) = net_client {
         (
@@ -1335,16 +1329,9 @@ fn run() -> Result<()> {
         cod4_fly,
         cod4_loading,
         session: match (cod2, cod4_session) {
-            (_, Some(s)) => session::Session::Cod4(Box::new(cod4_client::Cod4Client::new(
-                s,
-                cod4_ents.0,
-                cod4_ents.6,
-                cod4_ents.1,
-                cod4_ents.2,
-                cod4_ents.3,
-                cod4_ents.4,
-                cod4_ents.5,
-            ))),
+            (_, Some(s)) => {
+                session::Session::Cod4(Box::new(cod4_client::Cod4Client::new(s, cod4_level)))
+            }
             (true, None) => session::Session::Cod2(Box::new(cod2_client::Cod2Client::new(None))),
             (false, None) if cod4_menu => session::Session::Cod4Menu(Box::new(
                 cod4_front::Cod4Front::new(args.game_dir.clone()),
@@ -4489,16 +4476,7 @@ impl App {
         for (path, wav) in std::mem::take(&mut map.sound_files) {
             self.fs.overlay(&path, wav);
         }
-        let mut client = cod4_client::Cod4Client::new(
-            session,
-            std::mem::take(&mut map.models),
-            std::mem::take(&mut map.parts),
-            std::mem::take(&mut map.weapons),
-            map.bodies.take(),
-            map.av.take(),
-            map.world.take(),
-            std::mem::take(&mut map.look),
-        );
+        let mut client = cod4_client::Cod4Client::new(session, std::mem::take(&mut map.level));
         client.install_hud(hud);
         // The front end waits for the game to end (`cod4_front`); its music
         // ends with it.
