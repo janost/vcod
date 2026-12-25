@@ -17,7 +17,7 @@ use super::image_buckets::{self, Handle, ImageKey, ImageOwner, Shape};
 use super::tables::{LightingRecord, MaterialRecord, Plain, Table, Tables, table_shader};
 use super::{
     BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageVariant, bundle_layer, depth_bias,
-    image_shape, write_image,
+    image_shape, write_image, write_level,
 };
 use crate::camera::{Z_FAR, Z_NEAR};
 use crate::sky;
@@ -1573,29 +1573,7 @@ impl<'a> Cod2Builder<'a> {
             self.tables
                 .images
                 .get_or_upload(self.device, queue, Some(key), shape, |dst, layer| {
-                    queue.write_texture(
-                        wgpu::TexelCopyTextureInfo {
-                            texture: dst,
-                            mip_level: 0,
-                            origin: wgpu::Origin3d {
-                                x: 0,
-                                y: 0,
-                                z: layer,
-                            },
-                            aspect: wgpu::TextureAspect::All,
-                        },
-                        data,
-                        wgpu::TexelCopyBufferLayout {
-                            offset: 0,
-                            bytes_per_row: Some(width * texel),
-                            rows_per_image: Some(height),
-                        },
-                        wgpu::Extent3d {
-                            width,
-                            height,
-                            depth_or_array_layers: 1,
-                        },
-                    );
+                    write_level(queue, dst, 0, layer, data);
                 });
         h.0
     }
@@ -1778,29 +1756,7 @@ fn upload_probe(
             if px.len() != (4 * side * side) as usize {
                 continue;
             }
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: face as u32,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                px,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * side),
-                    rows_per_image: Some(side),
-                },
-                wgpu::Extent3d {
-                    width: side,
-                    height: side,
-                    depth_or_array_layers: 1,
-                },
-            );
+            write_level(queue, &texture, level as u32, face as u32, px);
         }
     }
     texture.create_view(&wgpu::TextureViewDescriptor {
@@ -1830,7 +1786,9 @@ impl Cod4WaterSim {
         self.setup
             .levels_cod4_into(time, self.mips as usize, &mut self.scratch);
         let texture = images.texture(self.image);
-        super::cod2_water::write_levels(queue, texture, self.image.layer(), &self.scratch.levels);
+        for (mip, bytes) in self.scratch.levels.iter().enumerate() {
+            write_level(queue, texture, mip as u32, self.image.layer(), bytes);
+        }
     }
 }
 
@@ -2082,37 +2040,7 @@ pub(super) fn upload_cube(
             ImageData::Bc { mips, .. } => mips.iter().map(Vec::as_slice).collect(),
         };
         for (level, bytes) in data.into_iter().enumerate() {
-            let (lw, lh) = ((w >> level).max(1), (h >> level).max(1));
-            let (copy, row, rows) = match format.block_copy_size(None) {
-                Some(b) if format.is_compressed() => {
-                    let (bw, bh) = (lw.div_ceil(4), lh.div_ceil(4));
-                    ((bw * 4, bh * 4), bw * b, bh)
-                }
-                _ => ((lw, lh), lw * 4, lh),
-            };
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: layer as u32,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                bytes,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(rows),
-                },
-                wgpu::Extent3d {
-                    width: copy.0,
-                    height: copy.1,
-                    depth_or_array_layers: 1,
-                },
-            );
+            write_level(queue, &texture, level as u32, layer as u32, bytes);
         }
     }
     Some(texture.create_view(&wgpu::TextureViewDescriptor {

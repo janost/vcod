@@ -143,37 +143,14 @@ pub(super) fn create_hud_text_pass(
 ) -> HudTextPass {
     // Nearest sampling: glyphs draw at integer scales, filtering would blur them.
     let atlas = hud_text::build_atlas();
-    let size = wgpu::Extent3d {
-        width: hud_text::ATLAS_W as u32,
-        height: hud_text::ATLAS_H as u32,
-        depth_or_array_layers: 1,
-    };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("hud font atlas"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &atlas,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(hud_text::ATLAS_W as u32),
-            rows_per_image: None,
-        },
-        size,
+    let texture = gpu_util::plain_texture(
+        device,
+        Some("hud font atlas"),
+        (hud_text::ATLAS_W as u32, hud_text::ATLAS_H as u32),
+        wgpu::TextureFormat::R8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     );
+    write_level(queue, &texture, 0, 0, &atlas);
     let view = texture.create_view(&Default::default());
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("hud font sampler"),

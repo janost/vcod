@@ -56,34 +56,27 @@ pub(crate) fn upload_levels(
 ) -> wgpu::TextureView {
     #[cfg(any(test, feature = "testing"))]
     upload_digest::feed_image(label, img, levels);
-    match &img.data {
-        ImageData::Rgba8(px) if levels.is_empty() => {
-            upload_rgba(device, queue, label, img.width, img.height, px)
-        }
-        _ => {
-            let shape = image_shape(img, levels);
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d {
-                    width: shape.width,
-                    height: shape.height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: shape.mips,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: shape.format,
-                // a lit material's colour map copies into its bucket
-                usage: wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::COPY_DST
-                    | wgpu::TextureUsages::COPY_SRC,
-                view_formats: &[],
-                texture_binding_view_dimension: None,
-            });
-            write_image(queue, &texture, 0, img, levels);
-            texture.create_view(&Default::default())
-        }
-    }
+    let shape = image_shape(img, levels);
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: shape.width,
+            height: shape.height,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: shape.mips,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: shape.format,
+        // a lit material's colour map copies into its bucket
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    write_image(queue, &texture, 0, img, levels);
+    texture.create_view(&Default::default())
 }
 
 /// `img` and an RGBA image's smaller `levels` in a layer of their bucket,
@@ -186,62 +179,49 @@ pub(super) fn write_image(
     img: &Image,
     levels: &[Vec<u8>],
 ) {
-    let origin = |level: usize| wgpu::TexelCopyTextureInfo {
-        texture,
-        mip_level: level as u32,
-        origin: wgpu::Origin3d {
-            x: 0,
-            y: 0,
-            z: layer,
-        },
-        aspect: wgpu::TextureAspect::All,
+    let (first, rest) = match &img.data {
+        ImageData::Rgba8(px) => (Some(px), levels),
+        ImageData::Bc { mips, .. } => (None, mips.as_slice()),
     };
-    match &img.data {
-        ImageData::Rgba8(px) => {
-            for (level, data) in std::iter::once(px).chain(levels).enumerate() {
-                let w = (img.width >> level).max(1);
-                let h = (img.height >> level).max(1);
-                queue.write_texture(
-                    origin(level),
-                    data,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(w * 4),
-                        rows_per_image: Some(h),
-                    },
-                    wgpu::Extent3d {
-                        width: w,
-                        height: h,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            }
-        }
-        ImageData::Bc { format, mips } => {
-            let block_size = format.block_size();
-            for (level, data) in mips.iter().enumerate() {
-                let w = (img.width >> level).max(1);
-                let h = (img.height >> level).max(1);
-                // Copy extents are whole blocks; the 2x2 and 1x1 tail mips
-                // still occupy one 4x4 block each.
-                let (bw, bh) = (w.div_ceil(4), h.div_ceil(4));
-                queue.write_texture(
-                    origin(level),
-                    data,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(bw * block_size),
-                        rows_per_image: Some(bh),
-                    },
-                    wgpu::Extent3d {
-                        width: bw * 4,
-                        height: bh * 4,
-                        depth_or_array_layers: 1,
-                    },
-                );
-            }
-        }
+    for (mip, data) in first.into_iter().chain(rest).enumerate() {
+        write_level(queue, texture, mip as u32, layer, data);
     }
+}
+
+/// Writes `bytes`, all of level `mip` of `texture`'s array layer `layer`,
+/// in tight rows. A block-compressed level is whole blocks, its 2x2 and 1x1
+/// tail too.
+pub(crate) fn write_level(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    mip: u32,
+    layer: u32,
+    bytes: &[u8],
+) {
+    let format = texture.format();
+    let level = texture.size().mip_level_size(mip, texture.dimension());
+    let size = wgpu::Extent3d {
+        depth_or_array_layers: 1,
+        ..level.physical_size(format)
+    };
+    let (w, h) = format.block_dimensions();
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            mip_level: mip,
+            origin: wgpu::Origin3d {
+                z: layer,
+                ..Default::default()
+            },
+            ..texture.as_image_copy()
+        },
+        bytes,
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: format.block_copy_size(None).map(|b| size.width / w * b),
+            rows_per_image: Some(size.height / h),
+        },
+        size,
+    );
 }
 
 pub(super) fn upload_rgba(
@@ -275,40 +255,17 @@ pub(crate) fn upload_texel4(
 ) -> wgpu::TextureView {
     #[cfg(any(test, feature = "testing"))]
     upload_digest::feed(label, &[px]);
-    let size = wgpu::Extent3d {
-        width,
-        height,
-        depth_or_array_layers: 1,
-    };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some(label),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
+    let texture = gpu_util::plain_texture(
+        device,
+        Some(label),
+        (width, height),
         format,
         // a lit material's colour map copies into its bucket
-        usage: wgpu::TextureUsages::TEXTURE_BINDING
+        wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::COPY_DST
             | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        px,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(width * 4),
-            rows_per_image: Some(height),
-        },
-        size,
     );
+    write_level(queue, &texture, 0, 0, px);
     texture.create_view(&Default::default())
 }
 

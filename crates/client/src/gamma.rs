@@ -169,20 +169,7 @@ impl GammaPass {
         }
         self.built = Some((gamma, overbright));
         let table = ramp(gamma, overbright.min(1));
-        queue.write_texture(
-            self.ramp_tex.as_image_copy(),
-            &table,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(256),
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width: 256,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-        );
+        crate::renderer::write_level(queue, &self.ramp_tex, 0, 0, &table);
     }
 
     /// Whether the ramp maps every byte to itself (`r_gamma` 1, no

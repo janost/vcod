@@ -788,21 +788,7 @@ impl Keep {
     }
 
     fn write(&self, queue: &wgpu::Queue, texels: &[u8]) {
-        let side = KEEP_SIDE as u32;
-        queue.write_texture(
-            self.tex.as_image_copy(),
-            texels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(side),
-                rows_per_image: Some(side),
-            },
-            wgpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-        );
+        crate::renderer::write_level(queue, &self.tex, 0, 0, texels);
     }
 }
 

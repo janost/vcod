@@ -239,18 +239,7 @@ mod tests {
                 .map(|i| ((i * 37 + seed * 101) % 256) as u8)
                 .collect()
         };
-        let put = |px: &[u8]| {
-            queue.write_texture(
-                scene.as_image_copy(),
-                px,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(N * 4),
-                    rows_per_image: None,
-                },
-                scene.size(),
-            )
-        };
+        let put = |px: &[u8]| crate::renderer::write_level(&queue, &scene, 0, 0, px);
         let (shot, now) = (image(1), image(2));
         let mut blend = ScreenBlend::new(&device, N, N);
         put(&shot);

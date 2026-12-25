@@ -929,6 +929,7 @@ impl DynamicShadows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renderer::write_level;
     use vcod_common::fguard;
 
     /// The receiver's darkening at a world point: what retail's blend
@@ -1168,23 +1169,6 @@ mod tests {
             .collect()
     }
 
-    fn write_atlas(queue: &wgpu::Queue, tex: &wgpu::Texture, bytes: &[u8]) {
-        queue.write_texture(
-            tex.as_image_copy(),
-            bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(ATLAS_W * 4),
-                rows_per_image: Some(ATLAS_H),
-            },
-            wgpu::Extent3d {
-                width: ATLAS_W,
-                height: ATLAS_H,
-                depth_or_array_layers: 1,
-            },
-        );
-    }
-
     /// Bilinear, clamped to the atlas's edge, at `q` in texel units (texel
     /// `k`'s centre at `k + 0.5`), of RGBA bytes as 0..1.
     fn bilinear(atlas: &[u8], q: [f32; 2]) -> [f32; 4] {
@@ -1250,7 +1234,7 @@ mod tests {
                 }
             }
         }
-        write_atlas(&queue, c.atlas[0].texture(), &atlas);
+        write_level(&queue, c.atlas[0].texture(), 0, 0, &atlas);
         // pass by pass, each against the CPU's pass over the GPU's input
         let mut input = atlas.clone();
         let mut worst = 0;
@@ -1280,7 +1264,7 @@ mod tests {
         }
         assert!(worst <= 1, "blur off by {worst}");
         // the whole run, through encode_blur, lands where the passes did
-        write_atlas(&queue, c.atlas[0].texture(), &atlas);
+        write_level(&queue, c.atlas[0].texture(), 0, 0, &atlas);
         let mut enc = device.create_command_encoder(&Default::default());
         c.encode_blur(&mut enc);
         queue.submit([enc.finish()]);
@@ -1518,7 +1502,7 @@ mod tests {
                 }
             }
         }
-        write_atlas(&queue, c.atlas[0].texture(), &atlas);
+        write_level(&queue, c.atlas[0].texture(), 0, 0, &atlas);
         // the floor at z 0 over x, y in -64..64, seen from above, and a
         // second set, the floor posed 1000 under it, hidden behind it
         const SIDE: u32 = 64;

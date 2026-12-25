@@ -319,20 +319,7 @@ impl CloudPass {
             };
             let built = job.join().ok().flatten();
             if let Some(m) = &built {
-                queue.write_texture(
-                    self.outdoor_tex.as_image_copy(),
-                    &m.heights,
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(SIZE[0]),
-                        rows_per_image: None,
-                    },
-                    wgpu::Extent3d {
-                        width: SIZE[0],
-                        height: SIZE[1],
-                        depth_or_array_layers: 1,
-                    },
-                );
+                write_level(queue, &self.outdoor_tex, 0, 0, &m.heights);
             }
             self.outdoor = Outdoor::Ready {
                 map,
@@ -689,20 +676,7 @@ mod tests {
         });
 
         let map = outdoor();
-        queue.write_texture(
-            pass.outdoor_tex.as_image_copy(),
-            &map.heights,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(SIZE[0]),
-                rows_per_image: None,
-            },
-            wgpu::Extent3d {
-                width: SIZE[0],
-                height: SIZE[1],
-                depth_or_array_layers: 1,
-            },
-        );
+        write_level(&queue, &pass.outdoor_tex, 0, 0, &map.heights);
         pass.outdoor = Outdoor::Ready {
             map: "test".into(),
             span: Some((map.mins, map.maxs)),
