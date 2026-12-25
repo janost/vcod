@@ -954,10 +954,7 @@ mod tests {
         assert_eq!(vm.aborts().len(), 1, "the dead thread is recorded");
         let e = &vm.aborts()[0];
         assert_eq!(e.kind, ErrorKind::BadType("double wants an int"));
-        assert_eq!(
-            vm.describe(e),
-            "test/script::main:1: BadType(\"double wants an int\")"
-        );
+        assert_eq!(vm.describe(e), "test/script::main:1: double wants an int");
     }
 
     /// Below `developer 1` retail runs on past a runtime error: the failed

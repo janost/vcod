@@ -4616,8 +4616,8 @@ takes it to 0 (a `PROBE players` line every 2 s from the same mod, one
 live. Trap: a shared array grows `level.players` two string keys, its
 `size` counts them, and `_spawnlogic::spawnPerFrameUpdate` (1555, `if (
 player.sessionstate != "playing" )`) reads an undefined player every frame:
-the `field access needs a struct or entity`, `cannot compare undefined
-against a value` and `cannot cast undefined to bool` flood. VERIFIED (the
+the `undefined is not an object`, `pair has unmatching types 'undefined'
+and 'string'` and `cannot cast undefined to bool` flood. VERIFIED (the
 regression tests below fail with exactly those three without the copy).
 
 vcod copies at the write, with a flag for the count (`Heap::share`,
@@ -4653,9 +4653,9 @@ errors, so the function returns its first `return` (here "self",
 `isSpeakerInRange`'s `true`) and the level keeps running. VERIFIED live.
 So on retail the freed speaker quietly silences the team's battle chatter.
 vcod-server does the same and logs each error, rate-limited (`dead entity
-is not an object`, `distanceSquared takes two vectors`, `< > <= >= need
-numbers`, `cannot cast undefined to bool`). VERIFIED (a server log). This
-`developer 0` pair-type error ran on where section 8's `koth` one ended
+is not an object`, `distanceSquared takes two vectors`, the
+ordering's unmatching pair, `cannot cast undefined to bool`). VERIFIED (a
+server log). This `developer 0` pair-type error ran on where section 8's `koth` one ended
 its level: that one fell inside the load, this one 7 s past it (8.1).
 VERIFIED (both consoles, 8.1's table).
 

@@ -406,6 +406,23 @@ impl ErrorKind {
     }
 }
 
+/// The text retail prints for the error, where retail has it.
+impl std::fmt::Display for ErrorKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            ErrorKind::BadType(text) | ErrorKind::GameError(text) => text,
+            ErrorKind::Custom(text) => text,
+            ErrorKind::Budget => "potential infinite loop in script",
+            ErrorKind::StackOverflow => "script stack overflow (too many embedded function calls)",
+            ErrorKind::TooManyVariables => "exceeded maximum number of script variables",
+            ErrorKind::MissingBuiltin(_) => "no such builtin",
+            ErrorKind::SuspendedInImmediateCall => "wait or waittill in an immediate call",
+            ErrorKind::PassCap => "the frame's pass was cut short",
+            ErrorKind::Panic(text) => return write!(f, "builtin panicked: {text}"),
+        })
+    }
+}
+
 /// One live thread for `Vm::thread_usage`: each frame's position,
 /// innermost first, and its var and endon usage as retail counts them
 /// (cod_lnxded 0x80a0d4c).
@@ -1404,21 +1421,16 @@ impl Vm {
         self.aborts_seen
     }
 
-    /// One error as `file::func:line: Kind`.
-    ///
-    /// `ErrorKind`'s own `Debug` prints `MissingBuiltin`'s `Atom` as a bare
-    /// index (`MissingBuiltin(Atom(43))`): useless as the work list this
-    /// exists to be, since nothing else here names the builtin. `ErrorKind`
-    /// keeps the `Atom` for its callers, which match on it; only the
-    /// rendered text resolves it.
+    /// One error as `file::func:line: text`, a missing builtin by its name.
     pub fn describe(&self, e: &ScriptError) -> String {
         let kind = match &e.kind {
             ErrorKind::MissingBuiltin(name) => {
-                format!("MissingBuiltin({:?})", self.interner.resolve(*name))
+                format!("no such builtin {:?}", self.interner.resolve(*name))
             }
-            other => format!("{other:?}"),
+            other => other.to_string(),
         };
-        format!("{}: {kind}", self.place(e))
+        // Some of the host's texts end in retail's newline.
+        format!("{}: {}", self.place(e), kind.trim_end())
     }
 
     /// `file::func:line`.
@@ -2067,28 +2079,24 @@ pub(crate) mod tests {
         assert_eq!(v, Value::Vector([11.0, 22.0, 33.0]));
     }
 
-    // `maps/MP/_utility.gsc` `vectorScale` and `orientToNormal` read
-    // `vec[0]`..`vec[2]` on every stock S&D plant, so the in-range read is
-    // pinned by the corpus; no retail probe measures the out-of-range or
-    // non-int key, and both stay a BadType until one does.
+    /// The errors' texts are cod_lnxded's (0x0809f5a0, 0x0809fd44).
     #[test]
     fn a_vector_indexes_its_components_as_floats() {
         let (v, _, _) = run("main() { v = (1.5, 2, 3); return (v[0], v[2], v[1]); }");
         assert_eq!(v, Value::Vector([1.5, 3.0, 2.0]));
         let (v, _, _) = run("main() { v = (1, 2, 3); return v[1] * 2; }");
         assert_eq!(v, Value::Float(4.0));
-        assert!(matches!(
-            run_err("main() { v = (1, 2, 3); return v[3]; }"),
-            ErrorKind::BadType(_)
-        ));
-        assert!(matches!(
-            run_err("main() { v = (1, 2, 3); return v[\"x\"]; }"),
-            ErrorKind::BadType(_)
-        ));
-        assert!(matches!(
-            run_err("main() { v = (1, 2, 3); v[0] = 5; }"),
-            ErrorKind::BadType(_)
-        ));
+        for (what, text) in [
+            ("return v[3]", "vector index 3 out of range"),
+            ("return v[\"x\"]", "string is not a vector index"),
+            (
+                "v[0] = 5",
+                "vector components cannot be individually changed",
+            ),
+        ] {
+            let e = run_err(&format!("main() {{ v = (1, 2, 3); {what}; }}"));
+            assert_eq!(e.to_string(), text, "{what}");
+        }
     }
 
     #[test]
@@ -2155,11 +2163,11 @@ pub(crate) mod tests {
     fn a_bracket_read_on_a_struct_fails_but_on_1_5() {
         assert_eq!(
             run_err("main() { return level[\"k\"]; }"),
-            ErrorKind::BadType("struct is not an array")
+            ErrorKind::Custom("struct is not an array".into())
         );
         assert_eq!(
             run_err("main() { return anim[0]; }"),
-            ErrorKind::BadType("struct is not an array")
+            ErrorKind::Custom("struct is not an array".into())
         );
         let ast = crate::parse::parse_file("main() { level.k = 1; return level[\"k\"]; }").unwrap();
         let mut vm = Vm::new();
@@ -2180,10 +2188,8 @@ pub(crate) mod tests {
     fn size_of_a_non_array_object_is_one() {
         let (v, _, _) = run("main() { level.a = 1; level.b = 2; return level.size; }");
         assert_eq!(v, Value::Int(1));
-        assert!(matches!(
-            run_err("main() { v = (1, 2, 3); return v.size; }"),
-            ErrorKind::BadType(_)
-        ));
+        let e = run_err("main() { v = (1, 2, 3); return v.size; }");
+        assert_eq!(e.to_string(), "size cannot be applied to vector");
     }
 
     // --- Auto-vivification: `x[i] = v` where `x` was `Undefined` becomes a
@@ -2287,7 +2293,7 @@ pub(crate) mod tests {
     #[test]
     fn assigning_to_an_index_of_a_defined_non_array_is_still_a_bad_type_error() {
         let e = run_err("main() { a = 5; a[0] = \"x\"; }");
-        assert!(matches!(e, ErrorKind::BadType(_)));
+        assert!(matches!(e, ErrorKind::Custom(_)));
     }
 
     #[test]
@@ -2445,7 +2451,7 @@ pub(crate) mod tests {
         let mut host = TestHost::default();
         let main = vm.func_ref("test/script", "main");
         let e = vm.call_now(&mut host, main, None, vec![]).unwrap_err();
-        assert!(matches!(e.kind, ErrorKind::BadType(_)));
+        assert_eq!(e.kind.to_string(), "undefined is not an object");
     }
 
     /// `Vm::install` now runs `bytecode::stack_depth` over every function
@@ -2560,15 +2566,15 @@ pub(crate) mod tests {
     fn ordering_a_non_number_is_an_error_not_a_false_reading() {
         assert!(matches!(
             run_err(r#"main() { return "a" < "b"; }"#),
-            ErrorKind::BadType(_)
+            ErrorKind::Custom(_)
         ));
         assert!(matches!(
             run_err(r#"main() { return "foo" > 1; }"#),
-            ErrorKind::BadType(_)
+            ErrorKind::Custom(_)
         ));
         assert!(matches!(
             run_err("main() { return undefined >= 1; }"),
-            ErrorKind::BadType(_)
+            ErrorKind::Custom(_)
         ));
     }
 
@@ -2634,7 +2640,7 @@ pub(crate) mod tests {
         }
         assert!(matches!(
             run_err(r#"main() { return "PROBE " + undefined; }"#),
-            ErrorKind::BadType(_)
+            ErrorKind::Custom(_)
         ));
     }
 
@@ -2660,7 +2666,7 @@ pub(crate) mod tests {
         }
         assert!(matches!(
             run_err("main() { return undefined == 0; }"),
-            ErrorKind::BadType(_)
+            ErrorKind::Custom(_)
         ));
         // Not measured; retail's message names a "pair has unmatching
         // types", which two `undefined`s are not (research doc §9).
@@ -2677,7 +2683,10 @@ pub(crate) mod tests {
         let mut host = TestHost::default();
         let main = vm.func_ref("test/script", "main");
         let e = vm.call_now(&mut host, main, None, vec![]).unwrap_err();
-        assert!(matches!(e.kind, ErrorKind::BadType(_)));
+        assert!(matches!(
+            e.kind,
+            ErrorKind::BadType(_) | ErrorKind::Custom(_)
+        ));
     }
 
     /// Array keys are case-sensitive on retail: `a["medFire"]` and

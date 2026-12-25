@@ -198,20 +198,50 @@ fn nan_difference(a: Value, b: Value) -> bool {
     }
 }
 
-/// `cannot switch on <type>`, the type named as retail's type-name table
-/// does (1.1 `CoDMP.exe` 0x5757c8, CoD2 `cod2_lnxded` 0x817d960).
-fn switch_type_error(v: Value) -> ErrorKind {
-    ErrorKind::BadType(match v {
-        Value::Undefined => "cannot switch on undefined",
-        Value::Localized(_) => "cannot switch on localized string",
-        Value::Vector(_) => "cannot switch on vector",
-        Value::Float(_) => "cannot switch on float",
-        Value::Function(_) => "cannot switch on function",
-        Value::Anim(_) => "cannot switch on animation",
-        Value::Entity(_) | Value::Struct(_) | Value::Array(_) => "cannot switch on object",
-        Value::Int(_) | Value::String(_) => unreachable!("an int or a string switches"),
-    })
+/// What retail says of a pair an operator does not take, whichever the
+/// operator (cod_lnxded 0x080a4230, 0x080a6987).
+#[cold]
+fn unmatching(a: Value, b: Value) -> ErrorKind {
+    ErrorKind::Custom(format!(
+        "pair has unmatching types '{}' and '{}'",
+        a.type_name(),
+        b.type_name()
+    ))
 }
+
+#[cold]
+fn is_not(name: &str, what: &str) -> ErrorKind {
+    ErrorKind::Custom(format!("{name} is not {what}"))
+}
+
+#[cold]
+fn index_out_of_range(of: &str, i: i32) -> ErrorKind {
+    ErrorKind::Custom(format!("{of} index {i} out of range"))
+}
+
+#[cold]
+fn no_cast(v: Value, to: &str) -> ErrorKind {
+    ErrorKind::Custom(format!("cannot cast {} to {to}", v.type_name()))
+}
+
+/// An index write on something else than an array (cod_lnxded 0x0809fd44).
+#[cold]
+fn not_writable(v: Value) -> ErrorKind {
+    match v {
+        Value::String(_) => ErrorKind::BadType("string characters cannot be individually changed"),
+        Value::Vector(_) => ErrorKind::BadType("vector components cannot be individually changed"),
+        _ => is_not(v.object_name(), "an array"),
+    }
+}
+
+const DIVIDE_BY_0: ErrorKind = ErrorKind::BadType("divide by 0");
+const EVENT_WAITTILL: ErrorKind =
+    ErrorKind::BadType("first parameter of waittill must evaluate to a string");
+const EVENT_NOTIFY: ErrorKind =
+    ErrorKind::BadType("first parameter of notify must evaluate to a string");
+// `endof` is 1.1's own spelling.
+const EVENT_ENDON: ErrorKind =
+    ErrorKind::BadType("first parameter of endof must evaluate to a string");
 
 /// Numeric equality promotes an Int beside a Float to a float and holds
 /// within [`floats_equal`]'s tolerance; two Ints compare exactly. A number
@@ -242,9 +272,7 @@ pub(crate) fn values_equal(
         // Not measured; retail's message names a "pair has unmatching
         // types", which two `undefined`s are not (§9 of the research doc).
         (Value::Undefined, Value::Undefined) => Ok(true),
-        (Value::Undefined, _) | (_, Value::Undefined) => Err(ErrorKind::BadType(
-            "cannot compare undefined against a value",
-        )),
+        (Value::Undefined, _) | (_, Value::Undefined) => Err(unmatching(a, b)),
         // Not measured. `Value`'s derived `PartialEq`, so a mixed pair
         // (vector against a string) reads false rather than the fatal
         // "pair has unmatching types" retail's error text suggests, and two
@@ -288,7 +316,7 @@ macro_rules! numeric_cmp {
     ($a:expr, $b:expr, $cmp:tt) => {
         match num_pair($a, $b) {
             Some(p) => Ok(Value::Int(pair_cmp!(p, $cmp) as i32)),
-            None => Err(ErrorKind::BadType("< > <= >= need numbers")),
+            None => Err(unmatching($a, $b)),
         }
     };
 }
@@ -354,22 +382,18 @@ fn eval_add(
         // (`# probe_concat`); by exact text, not folded, so a built
         // display string keeps its case.
         (Value::String(x), other) => {
-            let rhs = format_number(other, interner).ok_or(ErrorKind::BadType(
-                "+ cannot concatenate that onto a string",
-            ))?;
+            let rhs = format_number(other, interner).ok_or_else(|| unmatching(a, b))?;
             let s = concat(interner.resolve(x), &rhs)?;
             intern_within(interner, max_bytes, &s)
         }
         (other, Value::String(y)) => {
-            let lhs = format_number(other, interner).ok_or(ErrorKind::BadType(
-                "+ cannot concatenate that onto a string",
-            ))?;
+            let lhs = format_number(other, interner).ok_or_else(|| unmatching(a, b))?;
             let s = concat(&lhs, interner.resolve(y))?;
             intern_within(interner, max_bytes, &s)
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
             (Some(x), Some(y)) => Ok(Value::Float(x + y)),
-            _ => Err(ErrorKind::BadType("+ needs numbers, strings or vectors")),
+            _ => Err(unmatching(a, b)),
         },
     }
 }
@@ -382,7 +406,7 @@ fn eval_sub(a: Value, b: Value) -> Result<Value, ErrorKind> {
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
             (Some(x), Some(y)) => Ok(Value::Float(x - y)),
-            _ => Err(ErrorKind::BadType("- needs numbers or vectors")),
+            _ => Err(unmatching(a, b)),
         },
     }
 }
@@ -391,14 +415,12 @@ fn eval_mul(a: Value, b: Value) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x.wrapping_mul(y))),
         (Value::Vector(v), s) | (s, Value::Vector(v)) => {
-            let f = to_f32(s).ok_or(ErrorKind::BadType("vector * needs a scalar"))?;
+            let f = to_f32(s).ok_or_else(|| unmatching(a, b))?;
             Ok(Value::Vector([v[0] * f, v[1] * f, v[2] * f]))
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
             (Some(x), Some(y)) => Ok(Value::Float(x * y)),
-            _ => Err(ErrorKind::BadType(
-                "* needs numbers, or a vector and a scalar",
-            )),
+            _ => Err(unmatching(a, b)),
         },
     }
 }
@@ -413,11 +435,11 @@ fn eval_vector_op(a: Value, b: Value, div: bool) -> Result<Value, ErrorKind> {
     };
     if matches!(a, Value::Vector(_)) || matches!(b, Value::Vector(_)) {
         let (Some(x), Some(y)) = (as_vec(a), as_vec(b)) else {
-            return Err(ErrorKind::BadType("pair has unmatching types"));
+            return Err(unmatching(a, b));
         };
         if div {
             if y.contains(&0.0) {
-                return Err(ErrorKind::BadType("divide by 0"));
+                return Err(DIVIDE_BY_0);
             }
             return Ok(Value::Vector([x[0] / y[0], x[1] / y[1], x[2] / y[2]]));
         }
@@ -431,7 +453,7 @@ fn eval_vector_op(a: Value, b: Value, div: bool) -> Result<Value, ErrorKind> {
         ab => ab,
     };
     if matches!(b, Value::Float(y) if y == 0.0) {
-        return Err(ErrorKind::BadType("division by zero"));
+        return Err(DIVIDE_BY_0);
     }
     eval_div(a, b)
 }
@@ -440,13 +462,13 @@ fn eval_div(a: Value, b: Value) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => {
             if y == 0 {
-                return Err(ErrorKind::BadType("division by zero"));
+                return Err(DIVIDE_BY_0);
             }
             Ok(Value::Int(x.wrapping_div(y)))
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
             (Some(x), Some(y)) => Ok(Value::Float(x / y)),
-            _ => Err(ErrorKind::BadType("/ needs numbers")),
+            _ => Err(unmatching(a, b)),
         },
     }
 }
@@ -455,13 +477,13 @@ fn eval_mod(a: Value, b: Value) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => {
             if y == 0 {
-                return Err(ErrorKind::BadType("modulo by zero"));
+                return Err(DIVIDE_BY_0);
             }
             Ok(Value::Int(x.wrapping_rem(y)))
         }
         (a, b) => match (to_f32(a), to_f32(b)) {
             (Some(x), Some(y)) => Ok(Value::Float(x % y)),
-            _ => Err(ErrorKind::BadType("% needs numbers")),
+            _ => Err(unmatching(a, b)),
         },
     }
 }
@@ -469,21 +491,21 @@ fn eval_mod(a: Value, b: Value) -> Result<Value, ErrorKind> {
 fn eval_bitand(a: Value, b: Value) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x & y)),
-        _ => Err(ErrorKind::BadType("& needs integers")),
+        _ => Err(unmatching(a, b)),
     }
 }
 
 fn eval_bitor(a: Value, b: Value) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x | y)),
-        _ => Err(ErrorKind::BadType("| needs integers")),
+        _ => Err(unmatching(a, b)),
     }
 }
 
 fn eval_bitxor(a: Value, b: Value) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x ^ y)),
-        _ => Err(ErrorKind::BadType("^ needs integers")),
+        _ => Err(unmatching(a, b)),
     }
 }
 
@@ -492,7 +514,7 @@ fn eval_shift(a: Value, b: Value, left: bool) -> Result<Value, ErrorKind> {
     match (a, b) {
         (Value::Int(x), Value::Int(y)) if left => Ok(Value::Int(x.wrapping_shl(y as u32))),
         (Value::Int(x), Value::Int(y)) => Ok(Value::Int(x.wrapping_shr(y as u32))),
-        _ => Err(ErrorKind::BadType("<< and >> need integers")),
+        _ => Err(unmatching(a, b)),
     }
 }
 
@@ -1081,7 +1103,11 @@ impl Vm {
                         Value::String(a) if name == self.size_atom => {
                             Value::Int(self.interner.resolve(a).len() as i32)
                         }
-                        _ => fail!(ErrorKind::BadType("field access needs a struct or entity")),
+                        _ if name == self.size_atom => fail!(ErrorKind::Custom(format!(
+                            "size cannot be applied to {}",
+                            obj.type_name()
+                        ))),
+                        _ => fail!(is_not(obj.object_name(), "an object")),
                     };
                     push!(v);
                 }
@@ -1110,9 +1136,7 @@ impl Vm {
                                 "Cx::spawn is only honoured from a builtin"
                             );
                         }
-                        _ => fail!(ErrorKind::BadType(
-                            "field assignment needs a struct or entity"
-                        )),
+                        _ => fail!(is_not(obj.object_name(), "an object")),
                     }
                     ceiling!();
                 }
@@ -1122,7 +1146,7 @@ impl Vm {
                     let v = match obj {
                         Value::Array(id) => {
                             let Some(k) = array_key(key) else {
-                                fail!(ErrorKind::BadType("array key must be a string or a number"));
+                                fail!(is_not(key.type_name(), "an array index"));
                             };
                             self.heap.get_index(id, k)
                         }
@@ -1132,10 +1156,13 @@ impl Vm {
                         // key is unmeasured, so it is refused rather than
                         // guessed.
                         Value::Vector(v) => {
-                            let Value::Int(i @ 0..=2) = key else {
-                                fail!(ErrorKind::BadType("vector index must be 0, 1 or 2"));
+                            let Value::Int(i) = key else {
+                                fail!(is_not(key.type_name(), "a vector index"));
                             };
-                            Value::Float(v[i as usize])
+                            let Some(&c) = usize::try_from(i).ok().and_then(|i| v.get(i)) else {
+                                fail!(index_out_of_range("vector", i));
+                            };
+                            Value::Float(c)
                         }
                         // A string reads one character under an int key;
                         // past the end is fatal (`probe_string_index`, 1.1d
@@ -1143,13 +1170,13 @@ impl Vm {
                         // this way.
                         Value::String(a) => {
                             let Value::Int(i) = key else {
-                                fail!(ErrorKind::BadType("string index must be an int"));
+                                fail!(is_not(key.type_name(), "a string index"));
                             };
                             let s = self.interner.resolve(a);
                             let Some(&b) =
                                 usize::try_from(i).ok().and_then(|i| s.as_bytes().get(i))
                             else {
-                                fail!(ErrorKind::BadType("string index out of range"));
+                                fail!(index_out_of_range("string", i));
                             };
                             let c = (b as char).to_string();
                             Value::String(self.interner.intern_exact(&c))
@@ -1158,8 +1185,10 @@ impl Vm {
                         // compile and fail here on 1.1d and UO; 1.5b reads
                         // undefined (`probe_level_bracket_read`).
                         Value::Struct(_) if self.struct_index_reads_undefined => Value::Undefined,
-                        Value::Struct(_) => fail!(ErrorKind::BadType("struct is not an array")),
-                        _ => fail!(ErrorKind::BadType("indexing needs an array")),
+                        Value::Struct(_) | Value::Entity(_) => {
+                            fail!(is_not(obj.object_name(), "an array"))
+                        }
+                        _ => fail!(is_not(obj.type_name(), "an array, string, or vector")),
                     };
                     push!(v);
                 }
@@ -1169,10 +1198,10 @@ impl Vm {
                     let mut v = pop!();
                     self.heap.share(v);
                     let Value::Array(id) = obj else {
-                        fail!(ErrorKind::BadType("indexing needs an array"));
+                        fail!(not_writable(obj));
                     };
                     let Some(k) = array_key(key) else {
-                        fail!(ErrorKind::BadType("array key must be a string or a number"));
+                        fail!(is_not(key.type_name(), "an array index"));
                     };
                     // `a[0] = a`: the value read the array the target then
                     // owned in place. An array is a value; the element
@@ -1198,10 +1227,10 @@ impl Vm {
                     let key = pop!();
                     let obj = pop!();
                     let Value::Array(id) = obj else {
-                        fail!(ErrorKind::BadType("indexing needs an array"));
+                        fail!(is_not(obj.object_name(), "an array"));
                     };
                     let Some(k) = array_key(key) else {
-                        fail!(ErrorKind::BadType("array key must be a string or a number"));
+                        fail!(is_not(key.type_name(), "an array index"));
                     };
                     self.heap.clear_index(id, k);
                 }
@@ -1224,7 +1253,7 @@ impl Vm {
                             locals[slot as usize] = Value::Array(id);
                             id
                         }
-                        _ => fail!(ErrorKind::BadType("indexing needs an array")),
+                        v => fail!(not_writable(v)),
                     };
                     ceiling!();
                     push!(Value::Array(id));
@@ -1245,7 +1274,7 @@ impl Vm {
                                 self.heap.set_field(sid, name, Value::Array(id));
                                 id
                             }
-                            _ => fail!(ErrorKind::BadType("indexing needs an array")),
+                            v => fail!(not_writable(v)),
                         },
                         Value::Entity(eid) => {
                             if !host.is_live(eid) {
@@ -1303,12 +1332,10 @@ impl Vm {
                                     );
                                     id
                                 }
-                                _ => fail!(ErrorKind::BadType("indexing needs an array")),
+                                v => fail!(not_writable(v)),
                             }
                         }
-                        _ => fail!(ErrorKind::BadType(
-                            "field assignment needs a struct or entity"
-                        )),
+                        _ => fail!(is_not(obj.object_name(), "an object")),
                     };
                     ceiling!();
                     push!(Value::Array(id));
@@ -1317,10 +1344,10 @@ impl Vm {
                     let key = pop!();
                     let obj = pop!();
                     let Value::Array(outer) = obj else {
-                        fail!(ErrorKind::BadType("indexing needs an array"));
+                        fail!(not_writable(obj));
                     };
                     let Some(k) = array_key(key) else {
-                        fail!(ErrorKind::BadType("array key must be a string or a number"));
+                        fail!(is_not(key.type_name(), "an array index"));
                     };
                     let id = match self.heap.get_index(outer, k) {
                         Value::Array(id) => {
@@ -1335,7 +1362,7 @@ impl Vm {
                             self.heap.set_index(outer, k, Value::Array(id));
                             id
                         }
-                        _ => fail!(ErrorKind::BadType("indexing needs an array")),
+                        v => fail!(not_writable(v)),
                     };
                     ceiling!();
                     push!(Value::Array(id));
@@ -1359,10 +1386,13 @@ impl Vm {
                     let z = pop!();
                     let y = pop!();
                     let x = pop!();
-                    let (Some(x), Some(y), Some(z)) = (to_f32(x), to_f32(y), to_f32(z)) else {
-                        fail!(ErrorKind::BadType("vector component must be a number"));
+                    let c = match (to_f32(x), to_f32(y), to_f32(z)) {
+                        (Some(x), Some(y), Some(z)) => [x, y, z],
+                        (None, ..) => fail!(no_cast(x, "float")),
+                        (_, None, _) => fail!(no_cast(y, "float")),
+                        _ => fail!(no_cast(z, "float")),
                     };
-                    push!(Value::Vector([x, y, z]));
+                    push!(Value::Vector(c));
                 }
                 Op::Call {
                     func: target,
@@ -1472,7 +1502,7 @@ impl Vm {
                 } => {
                     let ptr = pop!();
                     let Value::Function(target) = ptr else {
-                        fail!(ErrorKind::BadType("call target is not a function pointer"));
+                        fail!(is_not(ptr.type_name(), "a function pointer"));
                     };
                     let base = sp - argc as usize;
                     sp = base;
@@ -1554,7 +1584,7 @@ impl Vm {
                     let v = match (a, b) {
                         (Value::Float(x), Value::Float(y)) => Value::Float(x * y),
                         (Value::Vector(_), _) | (_, Value::Vector(_)) => {
-                            fail!(ErrorKind::BadType("pair has unmatching types"));
+                            fail!(unmatching(a, b));
                         }
                         _ => tri!(eval_mul(a, b)),
                     };
@@ -1580,7 +1610,7 @@ impl Vm {
                         ab => ab,
                     };
                     let v = match (a, b) {
-                        (_, Value::Float(0.0)) => fail!(ErrorKind::BadType("division by zero")),
+                        (_, Value::Float(0.0)) => fail!(DIVIDE_BY_0),
                         (Value::Float(x), Value::Float(y)) => Value::Float(x / y),
                         _ => tri!(eval_div(a, b)),
                     };
@@ -1632,14 +1662,17 @@ impl Vm {
                                 .switch_index_min
                                 .is_some_and(|min| !(min..=SWITCH_INDEX_MAX).contains(&n)) =>
                         {
-                            fail!(ErrorKind::Custom(format!("switch index {n} out of range")))
+                            fail!(index_out_of_range("switch", n))
                         }
                         Value::Int(_) | Value::String(_) => {
                             self.switch_key = v;
                             v
                         }
                         _ if self.switch_other == SwitchOther::LastKey => self.switch_key,
-                        _ => fail!(switch_type_error(v)),
+                        _ => fail!(ErrorKind::Custom(format!(
+                            "cannot switch on {}",
+                            v.type_name()
+                        ))),
                     };
                     push!(key);
                 }
@@ -1706,7 +1739,7 @@ impl Vm {
                                 ))),
                             }
                         }
-                        _ => fail!(ErrorKind::BadType("(int) needs a number")),
+                        _ => fail!(no_cast(v, "int")),
                     };
                     push!(Value::Int(i));
                 }
@@ -1724,7 +1757,7 @@ impl Vm {
                                 ))),
                             }
                         }
-                        _ => fail!(ErrorKind::BadType("(float) needs a number")),
+                        _ => fail!(no_cast(v, "float")),
                     };
                     push!(Value::Float(f));
                 }
@@ -1732,7 +1765,7 @@ impl Vm {
                     let v = pop!();
                     match v {
                         Value::Vector(_) => push!(v),
-                        _ => fail!(ErrorKind::BadType("(vector) needs a vector")),
+                        _ => fail!(no_cast(v, "vector")),
                     }
                 }
                 Op::Jump(t) => ip = t as usize,
@@ -1763,7 +1796,7 @@ impl Vm {
                 Op::Wait => {
                     let s = pop!();
                     let Some(seconds) = to_f32(s) else {
-                        fail!(ErrorKind::BadType("wait needs a number of seconds"));
+                        fail!(no_cast(s, "float"));
                     };
                     // Retail's two refusals, in its order: a negative wait
                     // (NaN included), then one the 24-bit clock cannot
@@ -1790,12 +1823,10 @@ impl Vm {
                     let event = pop!();
                     let recv = pop!();
                     let Some(target) = as_target(recv) else {
-                        fail!(ErrorKind::BadType(
-                            "waittill needs an entity or struct receiver"
-                        ));
+                        fail!(is_not(recv.object_name(), "an object"));
                     };
                     let Value::String(event) = event else {
-                        fail!(ErrorKind::BadType("waittill needs a string event name"));
+                        fail!(EVENT_WAITTILL);
                     };
                     // Event names fold, string values do not, so the name a
                     // literal or a concatenation produced is folded here
@@ -1815,14 +1846,10 @@ impl Vm {
                     let event = pop!();
                     let recv = pop!();
                     let Some(target) = as_target(recv) else {
-                        fail!(ErrorKind::BadType(
-                            "waittillmatch needs an entity or struct receiver"
-                        ));
+                        fail!(is_not(recv.object_name(), "an object"));
                     };
                     let Value::String(event) = event else {
-                        fail!(ErrorKind::BadType(
-                            "waittillmatch needs a string event name"
-                        ));
+                        fail!(EVENT_WAITTILL);
                     };
                     let event = self.interner.fold_atom(event);
                     break Exit::Step(Step::Suspend(Suspend::WaitTill {
@@ -1843,7 +1870,7 @@ impl Vm {
                     let event = pop!();
                     let recv = pop!();
                     let Value::String(event) = event else {
-                        fail!(ErrorKind::BadType("notify needs a string event name"));
+                        fail!(EVENT_NOTIFY);
                     };
                     // Redundant, not load-bearing: every path that drains
                     // `notifies` goes through `Vm::notify`, which folds
@@ -1851,9 +1878,7 @@ impl Vm {
                     // `waittill`/`endon` stored.
                     let event = self.interner.fold_atom(event);
                     let Some(target) = as_target(recv) else {
-                        fail!(ErrorKind::BadType(
-                            "notify needs an entity or struct receiver"
-                        ));
+                        fail!(is_not(recv.object_name(), "an object"));
                     };
                     // Resolved here, as retail's `VM_Notify` is: the endon
                     // kills land and the waiters turn runnable now, so a
@@ -2140,13 +2165,11 @@ impl Vm {
                     let event = pop!();
                     let recv = pop!();
                     let Value::String(event) = event else {
-                        fail!(ErrorKind::BadType("endon needs a string event name"));
+                        fail!(EVENT_ENDON);
                     };
                     let event = self.interner.fold_atom(event);
                     let Some(target) = as_target(recv) else {
-                        fail!(ErrorKind::BadType(
-                            "endon needs an entity or struct receiver"
-                        ));
+                        fail!(is_not(recv.object_name(), "an object"));
                     };
                     // No thread to register against under `call_now`
                     // (`thread_id` is `None` there); the registration is
@@ -2441,7 +2464,7 @@ sw(v)
         ] {
             assert_eq!(
                 run_as(&src, &p, false),
-                Err(ErrorKind::BadType("cannot switch on float")),
+                Err(ErrorKind::Custom("cannot switch on float".into())),
                 "{p:?}"
             );
         }

@@ -42,20 +42,43 @@ pub enum Value {
 }
 
 impl Value {
-    /// A number's boolean reading; a vector or `undefined` in a condition
-    /// is a runtime error on retail, and so is a string here: the
-    /// interpreter reads a numeric string itself (`interp::not_of`,
-    /// tests/fixtures/semantics/retail-captures.txt).
-    pub fn as_bool(&self) -> Result<bool, ErrorKind> {
+    /// The type as retail's errors name it (the table at cod_lnxded
+    /// 0x80e3180, CoDMP.exe 1.1 0x5757c8, cod2_lnxded 0x817d960).
+    pub fn type_name(self) -> &'static str {
         match self {
-            Value::Int(i) => Ok(*i != 0),
-            Value::Float(f) => Ok(*f != 0.0),
-            Value::Undefined => Err(ErrorKind::BadType("cannot cast undefined to bool")),
-            Value::String(_) | Value::Localized(_) => {
-                Err(ErrorKind::BadType("cannot cast a string to bool"))
-            }
-            Value::Vector(_) => Err(ErrorKind::BadType("cannot cast a vector to bool")),
-            _ => Err(ErrorKind::BadType("cannot cast that to bool")),
+            Value::Undefined => "undefined",
+            Value::Int(_) => "int",
+            Value::Float(_) => "float",
+            Value::String(_) => "string",
+            Value::Localized(_) => "localized string",
+            Value::Vector(_) => "vector",
+            Value::Entity(_) | Value::Struct(_) | Value::Array(_) => "object",
+            Value::Function(_) => "function",
+            Value::Anim(_) => "animation",
+        }
+    }
+
+    /// [`Self::type_name`], but an object by what it is, as retail's
+    /// `%s is not an array` and `%s is not an object` name it.
+    pub fn object_name(self) -> &'static str {
+        match self {
+            Value::Entity(_) => "entity",
+            Value::Struct(_) => "struct",
+            Value::Array(_) => "array",
+            v => v.type_name(),
+        }
+    }
+
+    /// A number's boolean reading. The interpreter reads a numeric string
+    /// itself (`interp::not_of`).
+    pub fn as_bool(self) -> Result<bool, ErrorKind> {
+        match self {
+            Value::Int(i) => Ok(i != 0),
+            Value::Float(f) => Ok(f != 0.0),
+            v => Err(ErrorKind::Custom(format!(
+                "cannot cast {} to bool",
+                v.type_name()
+            ))),
         }
     }
 }
