@@ -1007,7 +1007,7 @@ r0.y, v7`). VERIFIED (bytecode, `tools/re/d3d9dis.py`). The image is one
 cod4-world.md 3.2). VERIFIED.
 
 vcod now does the same: entities and the view model write their blocks
-into a 256 x 64 x 4 RGBA volume (`entity_material::Cod4Volume`, group 3
+into a 256 x 512 x 4 RGBA volume (`entity_material::Cod4Volume`, group 3
 binding 6; the light set carries the block's centre, not its 64 texels)
 and `cod4_block` is one `textureSampleLevel`; the static models' volume is
 a 3D texture (group 2 binding 8) read by `model_volume` in one fetch. The
