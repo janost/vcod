@@ -2055,13 +2055,20 @@ impl Renderer {
                     self.queue.submit([]);
                     return None;
                 }
-                wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                wgpu::CurrentSurfaceTexture::Outdated => {
                     self.queue.submit([]);
                     self.reconfigure();
                     return None;
                 }
+                // Only a new surface draws again, which the rebuild makes.
+                wgpu::CurrentSurfaceTexture::Lost => {
+                    self.queue.submit([]);
+                    let why = "the window's surface is gone".into();
+                    self.faults.raise(gpu_fault::GpuFault::Lost(why));
+                    return None;
+                }
+                // The device's handler has the text.
                 wgpu::CurrentSurfaceTexture::Validation => {
-                    log::warn!("dropped frame: surface validation error");
                     self.queue.submit([]);
                     return None;
                 }

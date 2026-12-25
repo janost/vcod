@@ -805,42 +805,25 @@ pub(crate) struct DynamicShadows {
 
 impl DynamicShadows {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32) -> Self {
-        use wgpu::util::DeviceExt;
-        let desc = |label, format, usage| wgpu::TextureDescriptor {
-            label: Some(label),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        };
         let att = wgpu::TextureUsages::RENDER_ATTACHMENT;
-        DynamicShadows {
-            // white: no shadow
-            view: device
-                .create_texture_with_data(
-                    queue,
-                    &desc(
-                        "cod2 dynamic shadows",
-                        DYNAMIC_FORMAT,
-                        att | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
-                    ),
-                    wgpu::util::TextureDataOrder::LayerMajor,
-                    &vec![255; (4 * width * height) as usize],
-                )
-                .create_view(&Default::default()),
-            depth: device
-                .create_texture(&desc("cod2 dynamic shadow depth", super::DEPTH_FORMAT, att))
-                .create_view(&Default::default()),
+        let view = |label, format, usage| {
+            gpu_util::plain_texture(device, Some(label), (width, height), format, usage)
+                .create_view(&Default::default())
+        };
+        let target = DynamicShadows {
+            view: view(
+                "cod2 dynamic shadows",
+                DYNAMIC_FORMAT,
+                att | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+            ),
+            depth: view("cod2 dynamic shadow depth", super::DEPTH_FORMAT, att),
             dirty: false,
-        }
+        };
+        // white: no shadow
+        let mut encoder = device.create_command_encoder(&Default::default());
+        drop(target.pass(&mut encoder, None));
+        queue.submit([encoder.finish()]);
+        target
     }
 
     /// What the lit shaders sample.

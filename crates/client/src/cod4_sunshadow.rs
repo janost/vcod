@@ -855,6 +855,7 @@ impl SunShadowPass {
     pub fn casters(
         &self,
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         bsp: &vcod_common::mapworld::MapWorld,
         soup_model: &[u32],
         mut image: impl FnMut(u16, &str) -> Handle,
@@ -947,11 +948,15 @@ impl SunShadowPass {
         Some(Casters {
             id: CASTERS_ID.fetch_add(1, Ordering::Relaxed),
             smodels,
-            index_buf: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("cod4 sun shadow casters"),
-                contents: bytemuck::cast_slice(&indices),
-                usage: wgpu::BufferUsages::INDEX,
-            }),
+            index_buf: gpu_util::buffer_init(
+                device,
+                queue,
+                &wgpu::util::BufferInitDescriptor {
+                    label: Some("cod4 sun shadow casters"),
+                    contents: bytemuck::cast_slice(&indices),
+                    usage: wgpu::BufferUsages::INDEX,
+                },
+            ),
             solid,
             cuts,
             bounds: (Vec3::from(m0.mins), Vec3::from(m0.maxs)),

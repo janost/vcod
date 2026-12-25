@@ -2370,6 +2370,8 @@ struct App {
     told: std::collections::VecDeque<String>,
     /// The panics that ended a game ([`App::contain_game`]).
     panics: vcod_common::contain::Recent,
+    /// When [`App::gpu_fault`] last rebuilt the renderer.
+    gpu_rebuilt: Option<Instant>,
     /// CoD2's or CoD4's client, CoD4's main menu, or CoD1's, whose state is `mode`, `world` and
     /// `hud`.
     session: session::Session,
@@ -2475,6 +2477,7 @@ impl App {
             error: None,
             told: Default::default(),
             panics: Default::default(),
+            gpu_rebuilt: None,
             session: session::Session::Cod1,
             left: false,
             wheel: console::keys::WheelNotches::default(),
@@ -5476,6 +5479,43 @@ mod tests {
         assert!(!app.game_or_join());
         let why = app.ui.cvar("com_errorMessage", &app.shell).unwrap();
         assert!(why.contains("injected panic at Draw"), "{why}");
+    }
+
+    /// `rebuild` stands in for `App::rebuild_renderer`, which needs a window.
+    #[test]
+    fn full_memory_ends_the_game_and_a_lost_gpu_costs_one_rebuild() {
+        use renderer::gpu_fault::GpuFault;
+        let Some(fs) = vcod_common::testing::game_fs() else {
+            return;
+        };
+        let Some((r, _errors)) = Renderer::headless(&fs, false, 1) else {
+            return;
+        };
+        let (mut app, _server) = app_in_game();
+        app.renderer = Some(r);
+        let fault = |app: &mut App, fault: GpuFault, breaks: bool| {
+            app.renderer.as_ref().unwrap().faults.raise(fault);
+            let mut rebuilt = 0;
+            let end = app.gpu_fault(|app| {
+                rebuilt += 1;
+                app.error = breaks.then(|| anyhow!("no adapter"));
+            });
+            (end.err().map(|e| format!("{e:#}")), rebuilt, app.in_game())
+        };
+        let lost = || GpuFault::Lost("reset".into());
+        let stopped = "The graphics driver stopped (reset). Restart vcod.".to_string();
+        assert_eq!(fault(&mut app, lost(), false), (None, 1, true));
+        let again = fault(&mut app, lost(), false);
+        assert_eq!(again, (Some(stopped.clone()), 0, true), "within the gap");
+        app.gpu_rebuilt = Instant::now().checked_sub(std::time::Duration::from_secs(10));
+        assert_eq!(fault(&mut app, lost(), false), (None, 1, true), "past it");
+        app.gpu_rebuilt = None;
+        let failed = fault(&mut app, lost(), true);
+        assert_eq!(failed, (Some(format!("{stopped}: no adapter")), 1, true));
+        let full = fault(&mut app, GpuFault::OutOfMemory, false);
+        assert_eq!(full, (None, 0, false));
+        let why = app.ui.cvar("com_errorMessage", &app.shell).unwrap();
+        assert!(why.starts_with("Not enough video memory"), "{why}");
     }
 
     /// Every test runs with the boundary off.
