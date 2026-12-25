@@ -770,17 +770,23 @@ impl Server {
             Some(rt) => rt.host.cvars.console_set(name, value, cheats),
             None => {
                 self.set_cvar(name, value);
-                return;
+                crate::cvars::ConsoleSet::Applied
             }
         };
         match outcome {
-            crate::cvars::ConsoleSet::Refused(msg) => self.print(&msg),
+            crate::cvars::ConsoleSet::Refused(msg) => {
+                self.print(&msg);
+                return;
+            }
             crate::cvars::ConsoleSet::Latched(msg) => {
                 if let Some(msg) = msg {
                     self.print(&msg);
                 }
             }
             crate::cvars::ConsoleSet::Applied => self.apply_engine_cvar(name, value),
+        }
+        if let Some(line) = crate::cvars::no_effect_now(vcod_common::game::Game::Cod1, name) {
+            self.print(&format!("{line}\n"));
         }
     }
 
@@ -1613,6 +1619,17 @@ mod tests {
         assert_eq!(
             ask(&mut sv, "g_useGear"),
             "print\n\"g_useGear\" is:\"1^7\" default:\"1^7\"\nlatched: \"0\"\n"
+        );
+        for set in ["set sv_zombietime 5", "SV_ZombieTime 5"] {
+            assert_eq!(
+                ask(&mut sv, set),
+                "print\nsv_zombietime has no effect: a dropped player's slot is free again after \
+                 2 seconds\n"
+            );
+        }
+        assert_eq!(
+            ask(&mut sv, "set net_port 5"),
+            "print\nnet_port has no effect now: start the server with `--set net_port=`\n"
         );
         assert_eq!(ask(&mut sv, "set sv_hostname newname"), "print\n");
         assert!(sv.configstring(0).contains("\\sv_hostname\\newname"));

@@ -120,9 +120,7 @@ fn server_at(
     }
     .start(fs);
     if replay {
-        for (k, v) in sets {
-            sv.push_set(k, v);
-        }
+        sv.set_again(sets);
         sv.drain_console(start);
     }
     for i in 1..=frames {

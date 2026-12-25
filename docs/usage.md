@@ -148,7 +148,14 @@ console or rcon, so set `rconPassword` before you need rcon.
 Each `--set` is applied once, before the scripts load. One written after
 the map (`vcod-server mp_carentan --set ...`) runs again once the level
 is up, as retail's `+map x +set ...` does, so it outranks a script's
-load-time `setCvar`. A later level never puts it back.
+load-time `setCvar`. A later level never puts it back. Upper and lower
+case in a name do not matter.
+
+The server warns once the level is up of each `--set` that does nothing:
+a name that no cvar, stock config or script has, with the nearest one that
+exists (`g_pasword`: `g_password`), and a cvar that vcod keeps for queries
+and does not act on. A `set` of the latter from the console or rcon gets
+the same line.
 
 Common ones:
 
@@ -156,7 +163,7 @@ Common ones:
 |---|---|
 | `rconPassword` | Turns rcon on (refused until set). CoD2 and CoD4 call it `rcon_password`; either name works. |
 | `g_password` | Private server, checked at connect, `map_restart` and map change. |
-| `sv_privateClients`, `sv_privatePassword` | Reserve the first N slots for clients that send that password. |
+| `sv_privateClients`, `sv_privatePassword` | Reserve the first N slots for clients that send that password. CoD4 keeps only bots out of them: its players need no password for one. |
 | `sv_mapRotation` | The map cycle `map_rotate` walks: `gametype <g>` and `map <m>` words, plus UO's three (below). |
 | `fs_game` | Run a mod: its folder in the game dir goes over `main/` and clients are told to load it. CoD4: `mods/<name>` (below). A folder that is not there ends the start with the mods beside it; upper and lower case do not matter. |
 | `dedicated` | 1 by default (retail's is 2), so dev runs stay off the master list; the server says so at startup. 2 sends heartbeats (below). |

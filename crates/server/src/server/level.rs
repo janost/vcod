@@ -1038,14 +1038,30 @@ mod tests {
         };
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
-        sv.set_cvar("scr_allow_vote", "0");
+        for name in [
+            "scr_allow_vote",
+            "scr_dm_timelimit",
+            "vc_bot_skill",
+            "scr_numbots",
+            "g_pasword",
+        ] {
+            sv.set_cvar(name, "0");
+        }
         sv.load_scripts(Rc::new(fs)).expect("load the scripts");
+        // `scr_numbots`: only a thread of dm.gsc reads it, past the load.
+        for known in ["scr_dm_timelimit", "vc_bot_skill", "scr_numbots"] {
+            assert_eq!(sv.idle_set(known), None, "{known}");
+        }
+        assert_eq!(
+            sv.idle_set("g_pasword").as_deref(),
+            Some("--set g_pasword: no cvar of that name is known (did you mean g_password?)")
+        );
         assert_eq!(
             sv.script_cvar("scr_allow_vote").as_deref(),
             Some("1"),
             "dm.gsc no longer writes scr_allow_vote at load"
         );
-        sv.push_set("scr_allow_vote", "0");
+        sv.set_again(&[("scr_allow_vote", "0")]);
         sv.drain_console(now);
         assert_eq!(sv.script_cvar("scr_allow_vote").as_deref(), Some("0"));
     }

@@ -462,6 +462,12 @@ impl crate::engine::GameModule for Cod1Game {
     fn gametype_exists(e: &Server, name: &str) -> bool {
         (e.game.fs.as_ref()).is_none_or(|fs| e.gametype_valid(fs, name))
     }
+    fn level_script(e: &Server) -> Option<&crate::game::script::ScriptRuntime> {
+        e.game.module.script.as_ref()
+    }
+    fn cvars(e: &Server) -> Option<&crate::cvars::Cvars> {
+        e.table()
+    }
     fn rotation(e: &Server) -> &str {
         let script = e.table().map_or("", |c| c.get("sv_mapRotation"));
         if script.is_empty() {

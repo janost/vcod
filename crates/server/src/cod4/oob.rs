@@ -92,6 +92,8 @@ pub(super) const ENGINE_CVARS: &[(&str, &str)] = &[
     ("g_voiceChatTalkingDuration", "500"),
     ("perk_parabolicRadius", "400"),
     ("perk_parabolicAngle", "180"),
+    // Martyrdom's grenade (cod4-combat.md 4).
+    ("perk_grenadeDeath", "frag_grenade_short_mp"),
     // `G_RegisterDvars`: `g_log` (0x80b4830, archived), `g_logSync`
     // (0x80b4868) and `g_inactivity` (0x80b4a3c, 0..INT_MAX). The binary
     // fills the paths in; without a home path nothing is logged.

@@ -742,6 +742,9 @@ impl<G: ConnGame> Engine<G> {
             Some(msg) => out.print(&msg.unwrap_or_default()),
             None => G::set_dvar(self, name, value),
         }
+        if let Some(line) = crate::cvars::no_effect_now(G::wire(self).id().game, name) {
+            out.print(&format!("{line}\n"));
+        }
         true
     }
 

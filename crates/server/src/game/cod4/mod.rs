@@ -25,7 +25,7 @@ pub mod bullet;
 pub mod clip;
 pub mod combat;
 pub mod corpse;
-mod dvars;
+pub(crate) mod dvars;
 pub mod entity_damage;
 pub mod item;
 pub mod level;
