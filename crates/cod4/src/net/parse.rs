@@ -74,21 +74,13 @@ impl std::error::Error for Illegible {}
 /// (`iw3mp.exe` 0x5057a0) reads 0x92 as `'` (cod4-handshake.md 4), as
 /// [`super::download::DownloadMsg::read`] does through CoD2's reader.
 pub fn read_raw_string(r: &mut MsgReader) -> Vec<u8> {
-    read_string_capped(r, usize::MAX)
-}
-
-/// [`read_raw_string`] keeping at most `max` bytes, the rest read to the
-/// NUL and dropped, as a fixed buffer's read does.
-pub fn read_string_capped(r: &mut MsgReader, max: usize) -> Vec<u8> {
     let mut out = Vec::new();
     loop {
         let c = r.read_byte();
         if c == 0 || r.is_overflowed() {
             return out;
         }
-        if out.len() < max {
-            out.push(c);
-        }
+        out.push(c);
     }
 }
 

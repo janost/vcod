@@ -393,66 +393,6 @@ fn a_zombie_is_sent_its_reason_until_sv_zombietime() {
     }
 }
 
-/// A `v` packet from another port of a client's address under its qport
-/// moves neither the client's port, where its snapshots go, nor its
-/// keep-alive; the netchan's next message is what moves a port.
-#[test]
-fn a_voice_packet_off_another_port_moves_no_slot() {
-    let mut h = Harness::new(4, &[("sv_voice", "1")]);
-    // A qport under 0x8000: a higher one matches no slot (cod2-voice.md 3).
-    h.port = 20000;
-    let mut p = h.join(LAN, "\\name\\talk\\rate\\25000\\snaps\\20");
-    h.pump(&mut p, 10, false);
-    let c = h.sv.core.clients[0].as_mut().unwrap();
-    c.link.last_packet_ms = -5;
-    let qport = c.link.netchan.qport;
-    let forger = SocketAddr::from((LAN, 40999));
-    let voice = vcod_common::net::voice::client_packet(qport, &[vec![1, 2, 3]]);
-    h.sv.handle_packet(forger, &voice, h.now);
-    let c = h.sv.core.clients[0].as_ref().unwrap();
-    assert_eq!((c.link.addr, c.link.last_packet_ms), (p.from, -5));
-    h.sv.handle_packet(p.from, &voice, h.now);
-    let svs = h.sv.core.sv_time_ms;
-    assert_eq!(
-        h.sv.core.clients[0].as_ref().unwrap().link.last_packet_ms,
-        svs
-    );
-}
-
-/// A silent client is dropped on the sixth frame past `sv_timeout` and
-/// freed at once: no zombie messages, the last message 3250 ms after its
-/// last packet under `sv_timeout 3` (17.3).
-#[test]
-fn a_silent_client_times_out_with_no_zombie_turn() {
-    let mut h = Harness::new(4, &[("sv_timeout", "3")]);
-    let mut p = h.join(LAN, "\\name\\tout\\rate\\25000\\snaps\\20");
-    h.pump(&mut p, 40, false);
-    // Its last packet came in the frame before.
-    let last = h.sv.time_ms() - FRAME_MS;
-    h.pump(&mut p, 100, true);
-    assert_eq!(p.sent.last().unwrap().0, last + 3250, "{:?}", p.sent);
-    assert!(h.sv.core.clients[0].is_none());
-}
-
-/// A slot that never sent a netchan message times out at
-/// `NO_NETCHAN_TIMEOUT_S` under the default `sv_timeout` 240, not at 240 s
-/// (vcod's, SEC-066).
-#[test]
-fn a_slot_that_never_sent_a_netchan_message_times_out_early() {
-    use crate::engine::slot::NO_NETCHAN_TIMEOUT_S;
-    let mut h = Harness::new(4, &[]);
-    let out = h.step(&Step::Connect(false, 0, 7, &[]));
-    assert!(
-        out.iter().any(|r| r.starts_with("connectResponse")),
-        "{out:?}"
-    );
-    assert!(h.sv.core.clients[0].is_some());
-    h.frames((NO_NETCHAN_TIMEOUT_S * 1000 / FRAME_MS) as u64);
-    assert!(h.sv.core.clients[0].is_some(), "not before the timeout");
-    h.frames(10);
-    assert!(h.sv.core.clients[0].is_none());
-}
-
 /// A served iwd under `fs_basepath`.
 fn base_with_iwd() -> (tempfile::TempDir, Vec<u8>) {
     let dir = tempfile::tempdir().unwrap();
@@ -760,12 +700,6 @@ fn ban_txt_refuses_a_banned_guid_until_unbanned() {
     );
     assert!(h.sv.core.bans.is_banned(guid));
     h.replies(p.from);
-    for want in [
-        "error\n\u{15}You are permanently banned from this server",
-        "error\nEXE_BAD_CHALLENGE",
-    ] {
-        assert_eq!(connect_again(&mut h, &p), [want], "on his old challenge");
-    }
     assert_eq!(
         challenge_reply(&mut h, OFF),
         ["error\n\u{15}You are permanently banned from this server"]
@@ -780,76 +714,6 @@ fn ban_txt_refuses_a_banned_guid_until_unbanned() {
         "no banned user has name badguy\n"
     );
     assert_eq!(challenge_reply(&mut h, OFF), ["challengeResponse N"]);
-}
-
-/// vcod's `vc_maxClientsPerIP` (4): a fifth slot for one public address
-/// is refused at `getchallenge` and at `connect`; a held socket and
-/// another address still get in.
-#[test]
-fn one_public_address_takes_at_most_four_cod2_slots() {
-    const OFF: [u8; 4] = [198, 51, 100, 2];
-    let refused = ["error\n\u{15}Too many clients from your address"];
-    let mut h = Harness::new(8, &[]);
-    // A challenge asked before the address filled up, after svs.time 0: a
-    // tie on the clock replaces the first slot.
-    h.frames(1);
-    h.port += 1;
-    let late = SocketAddr::from((OFF, h.port));
-    h.sv.handle_packet(late, &oob::packet("getchallenge"), h.now);
-    h.replies(late);
-    let peers: Vec<_> = (0..4).map(|_| h.join(OFF, "")).collect();
-    assert_eq!(challenge_reply(&mut h, OFF), refused);
-    let challenge = h.sv.core.challenges.open(late).unwrap();
-    let ui = format!(
-        "\\protocol\\118\\challenge\\{challenge}\\qport\\{}",
-        late.port()
-    );
-    h.sv.handle_packet(late, &oob::packet(&format!("connect \"{ui}\"")), h.now);
-    assert_eq!(h.replies(late), refused);
-    h.sv.handle_packet(peers[0].from, &oob::packet("getchallenge"), h.now);
-    assert_eq!(h.replies(peers[0].from), ["challengeResponse N"]);
-    let _other = h.join([198, 51, 100, 3], "");
-}
-
-/// Connecting and leaving on one port after another fills no more than the
-/// address's share with zombies, and anybody else still gets in.
-#[test]
-fn cod2_zombies_count_against_one_public_address() {
-    const OFF: [u8; 4] = [198, 51, 100, 2];
-    for (slots, share) in [(8, 4), (16, 8)] {
-        let mut h = Harness::new(slots, &[]);
-        for slot in 0..share {
-            h.frames(1);
-            h.join(OFF, "");
-            h.sv.drop_client(slot, "EXE_DISCONNECTED");
-        }
-        assert_eq!(
-            challenge_reply(&mut h, OFF),
-            ["error\n\u{15}Too many clients from your address"]
-        );
-        h.join([198, 51, 100, 3], "");
-        // Two seconds on they are gone.
-        h.frames(2000 / FRAME_MS as u64 + 1);
-        h.join(OFF, "");
-    }
-}
-
-/// `connect`s that draw a refusal, and packets of no client, draw no more
-/// than the address's burst of replies, and take nothing from a join.
-#[test]
-fn cod2_connect_and_stray_floods_draw_a_burst_of_replies() {
-    const OFF: [u8; 4] = [198, 51, 100, 2];
-    let mut h = Harness::new(8, &[]);
-    let from = SocketAddr::from((OFF, 5000));
-    for pkt in [oob::packet("connect"), vec![7; 40]] {
-        for _ in 0..100 {
-            h.sv.handle_packet(from, &pkt, h.now);
-        }
-        assert_eq!(h.sv.take_outgoing().len(), 10);
-    }
-    h.join([198, 51, 100, 3], "");
-    h.now += Duration::from_secs(3);
-    h.join(OFF, "");
 }
 
 /// `kick` is `SV_TempBan_f` (17.7): the guid is refused for
@@ -888,64 +752,4 @@ fn kick_bans_a_guid_for_sv_kick_ban_time() {
     );
     h.frames(21);
     assert_eq!(challenge_reply(&mut h, OFF), ["challengeResponse N"]);
-}
-
-/// vcod's query limiter (`engine::ratelimit`; retail answers every one):
-/// one address's burst of status queries gets the address's burst of
-/// replies, then one a second; many addresses share the global bucket,
-/// which does not hold a challenge off.
-#[test]
-fn query_bursts_are_rate_limited() {
-    use crate::engine::ratelimit::{ADDR_BURST, ADDR_PERIOD, GLOBAL_BURST, GLOBAL_PERIOD};
-    let mut h = Harness::new(4, &[]);
-    let ask = |h: &mut Harness, from: SocketAddr, q: &str, now: Instant| {
-        h.sv.handle_packet(from, &oob::packet(q), now);
-        h.replies(from).len()
-    };
-    let now = h.now;
-    let a = SocketAddr::from(([198, 51, 100, 2], 5000));
-    let answered: usize = (0..ADDR_BURST + 5)
-        .map(|i| {
-            let q = if i % 2 == 0 {
-                "getstatus x"
-            } else {
-                "GETINFO x"
-            };
-            ask(&mut h, a, q, now)
-        })
-        .sum();
-    assert_eq!(answered, ADDR_BURST as usize);
-    assert_eq!(ask(&mut h, a, "getinfo x", now + ADDR_PERIOD), 1);
-    assert_eq!(ask(&mut h, a, "getinfo x", now + ADDR_PERIOD), 0);
-
-    let t = now + ADDR_PERIOD * 10;
-    let answered: usize = (0..GLOBAL_BURST + 5)
-        .map(|i| {
-            ask(
-                &mut h,
-                SocketAddr::from(([10, 1, 0, i as u8], 5)),
-                "getstatus",
-                t,
-            )
-        })
-        .sum();
-    assert_eq!(answered, GLOBAL_BURST as usize);
-    assert_eq!(
-        ask(
-            &mut h,
-            SocketAddr::from(([10, 2, 0, 1], 5)),
-            "getchallenge",
-            t
-        ),
-        1
-    );
-    assert_eq!(
-        ask(
-            &mut h,
-            SocketAddr::from(([10, 2, 0, 2], 5)),
-            "getinfo x",
-            t + GLOBAL_PERIOD
-        ),
-        1
-    );
 }

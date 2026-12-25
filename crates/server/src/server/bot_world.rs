@@ -13,14 +13,12 @@ fn team(t: &str) -> i32 {
     }
 }
 
-/// `d` as the bots' view reads it. The rechamber is left out: a bolt
-/// rifle's cycle reads as its `fireTime`, which the brain takes for a
-/// semi-automatic's.
+/// `d` as the bots' view reads it.
 fn gun_facts(d: &vcod_common::weapon::WeaponDef) -> crate::bots::GunFacts {
     let ms = |s: f32| (s * 1000.0) as i32;
     crate::bots::GunFacts {
         fire_ms: ms(d.fire_time),
-        rechamber_ms: 0,
+        rechamber_ms: ms(d.rechamber_time),
         bolt: d.bolt_action,
         automatic: !d.semi_auto,
         has_ads: d.aim_down_sight,
@@ -2256,7 +2254,6 @@ mod tests {
         assert_eq!(held(&sv), 0);
     }
 
-    /// CoD1's and UO's bolt rifles read their `fireTime` alone.
     #[test]
     fn each_games_stock_guns_read_as_what_they_are() {
         type Row = (&'static str, std::ops::Range<i32>, bool, bool);
@@ -2276,10 +2273,10 @@ mod tests {
         if let Some(fs) = vcod_common::testing::game_fs() {
             let facts = |name: &str| gun_facts(&vcod_common::weapon::load(&fs, name).unwrap());
             let rows = [
-                ("kar98k_mp", 300..400, false, false),
+                ("kar98k_mp", 1200..1500, false, false),
                 ("mp40_mp", 50..200, true, false),
                 ("colt_mp", 50..300, false, false),
-                ("kar98k_sniper_mp", 300..400, false, true),
+                ("kar98k_sniper_mp", 1200..1500, false, true),
             ];
             check("cod1", &facts, &rows);
         }

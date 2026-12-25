@@ -1140,7 +1140,9 @@ impl Cod4Server {
         };
         let svs = self.core.sv_time_ms;
         let stale = i32::from(m.server_id) != self.game.server_id & 0xff;
+        let restarted = i32::from(m.server_id) & 0xf0 == self.game.server_id & 0xf0;
         let c = self.core.clients[slot].as_ref().unwrap();
+        let resend = m.message_ack > c.gamestate_message;
         // A message of the running level reads to its `clc_EOF` before the
         // netchan takes it (`engine::conn::incoming`): a forged or garbled
         // one runs nothing and moves neither the sequence nor the address.
@@ -1179,6 +1181,19 @@ impl Cod4Server {
                     return;
                 }
             }
+        } else if c.state > State::Connected && !restarted {
+            // Another level's message: only its commands, which run as from
+            // the old server (its usercmds are keyed to the last feed).
+            let ops = clmsg::read_commands(self.game.huff.decompress(&m.ops));
+            let new = new_commands(&ops, c.link.last_client_command);
+            if commands(&ops) > c.link.netchan.max_commands()
+                || new.is_none_or(|n| n == 0 && !resend)
+            {
+                return;
+            }
+            ops
+        } else if c.state == State::Active {
+            return;
         } else {
             Vec::new()
         };
@@ -1205,25 +1220,16 @@ impl Cod4Server {
             }
             return;
         }
-        if stale && i32::from(m.server_id) & 0xf0 == self.game.server_id & 0xf0 {
+        if stale && restarted {
             // A message from before a `fast_restart` (0x816c466 kept the
             // high nibble): nothing read, a loading client into the world
             // (`SV_ExecuteClientMessage`, cod4-map-cycle.md 2).
-            if c.state == State::Primed {
-                self.enter_world(slot);
-            }
+            self.enter_world(slot);
             return;
         }
         if stale {
-            // Another level's message: only its commands, which run as from
-            // the old server (its usercmds are keyed to the last feed), then
-            // the gamestate again once the client has acknowledged past the
-            // last one (VERIFIED live).
-            let plain = self.game.huff.decompress(&m.ops);
-            let ops = clmsg::read_commands(plain);
-            if commands(&ops) > c.link.netchan.max_commands() {
-                return;
-            }
+            // The commands, then the gamestate again once the client has
+            // acknowledged past the last one (VERIFIED live).
             for op in ops {
                 if let ClOp::Command { sequence, text } = op
                     && !self.client_command(slot, sequence, &text, true)
@@ -1231,8 +1237,7 @@ impl Cod4Server {
                     return;
                 }
             }
-            let c = self.core.clients[slot].as_ref().unwrap();
-            if m.message_ack > c.gamestate_message {
+            if resend {
                 self.send_gamestate(slot);
             }
             return;
@@ -1919,6 +1924,21 @@ fn commands(ops: &[ClOp]) -> usize {
     ops.iter()
         .filter(|op| matches!(op, ClOp::Command { .. }))
         .count()
+}
+
+/// How many of a stale message's commands are past `last`. `None` when one
+/// skips a sequence, as garbage does: the message is dropped, not the client.
+fn new_commands(ops: &[ClOp], last: i32) -> Option<i32> {
+    let mut next = last;
+    for op in ops {
+        if let ClOp::Command { sequence, .. } = op {
+            if *sequence > next.saturating_add(1) {
+                return None;
+            }
+            next = next.max(*sequence);
+        }
+    }
+    Some(next - last)
 }
 
 /// `MSG_WriteDeltaPlayerstate`'s test for leaving origin and velocity out
