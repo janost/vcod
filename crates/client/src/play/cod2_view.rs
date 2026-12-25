@@ -13,6 +13,7 @@ use vcod_cod2::ps;
 use vcod_cod2::weapon::WeaponDef;
 use vcod_common::pk3::Pk3Fs;
 
+use crate::cod2_viewmodel::view_weapon_index;
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_gun::{GunInput, GunKeys, GunPose, GunPs, GunState};
 use crate::play::cod2_shock;
@@ -20,11 +21,10 @@ use crate::play::quake::{Quake, Quakes};
 use crate::play::shock::{ShellShock, ShockFrame, kicked_angles};
 use vcod_common::pmove::aim::lean_fraction;
 
-use vcod_cod2::net::flags::{
-    EF_CROUCHING as EF_CROUCH, EF_PRONE, EF_TURRET_STANCE as EF_TURRET, PMF_OFFHAND,
-};
+use vcod_cod2::net::flags::{EF_CROUCHING as EF_CROUCH, EF_PRONE, EF_TURRET_STANCE as EF_TURRET};
 use vcod_cod2::pmove::Bob;
 use vcod_cod2::pmove::pm_type::{INTERMISSION as PM_INTERMISSION, SPECTATOR as PM_SPECTATOR};
+use vcod_cod2::pmove::weapon::binocular_weapon;
 
 /// What the view reads of the weapon `BG_GetViewmodelWeaponIndex` names.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -523,16 +523,11 @@ impl ViewFx {
         self.breath.set_in_ms(ms);
     }
 
-    /// The view weapon's sight keys (`BG_GetViewmodelWeaponIndex`: the
-    /// offhand while it is up).
+    /// The view weapon's sight keys.
     pub fn sight_def(f: &Frame, weapons: &LevelWeapons) -> Option<(SightDef, GunKeys)> {
         let ps = &f.snap.ps;
-        let w = if ps.pm_flags & PMF_OFFHAND != 0 {
-            ps.raw.i32_at(ps!("offHandIndex"))
-        } else {
-            ps.weapon
-        };
-        Some(weapons.get(w)?.sight)
+        let binoculars = i32::from(binocular_weapon(weapons.params()));
+        Some(weapons.get(view_weapon_index(ps, binoculars))?.sight)
     }
 
     /// One frame at cg.time `now`. `kick` is the HUD's `CG_DamageFeedback` record; `first_person`
@@ -941,5 +936,34 @@ mod tests {
         // A plain rifle sights without an overlay.
         let plain = SightDef::of(&vcod_cod2::weapon::load(&fs, "kar98k_mp").unwrap().def);
         assert!(plain.ads && !plain.overlay);
+        // The binoculars in front of the rifle.
+        use vcod_cod2::net::PlayerState2;
+        use vcod_cod2::net::delta::field_index;
+        use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
+        use vcod_cod2::net::view::{PlayerView, SnapshotView};
+        let cs = crate::play::cod2_weapons::tests::cs_weapons("kar98k_mp binoculars_mp");
+        let mut weapons = LevelWeapons::default();
+        weapons.ensure(&fs, &cs);
+        let mut ps = PlayerState2::default();
+        let mut set = |n: &str, v: i32| ps.f[field_index(&PLAYER_STATE_FIELDS, n)] = v as u32;
+        set("weapon", 1);
+        set("pm_flags", vcod_cod2::net::flags::PMF_BINOCULARS);
+        let snap = SnapshotView {
+            message_num: 0,
+            server_time: vcod_common::net::Msec::from_raw(1000),
+            snap_flags: 0,
+            ps: PlayerView::new(&ps, 0),
+            entities: Vec::new(),
+            clients: Vec::new(),
+        };
+        let frame = Frame {
+            snap: &snap,
+            prev: None,
+            time_ms: 1000,
+            frac: 0.0,
+            configstrings: &cs,
+        };
+        let d = ViewFx::sight_def(&frame, &weapons).map(|(d, _)| d);
+        assert_eq!(view_fov(80.0, 0, 0, d.as_ref(), 1.0, l), 10.0);
     }
 }
