@@ -332,6 +332,8 @@ impl BotWorld for Cod4Server {
     /// On: a guard standing in a door held his teammates in a queue
     /// behind him. CoD2's is on too.
     const PARTS_MATES: bool = true;
+    /// Off: not measured here.
+    const PARTS_MATES_ALOFT: bool = false;
     /// On: on mp_cargoship's `koth` a guard held the radio zone from the
     /// top of the stair at (2844, -65, 336), 40 over the treads where his
     /// teammates queued, out of reach of [`Self::PARTS_MATES`] in three dimensions.
@@ -347,6 +349,8 @@ impl BotWorld for Cod4Server {
     const HOLDS_LADDER_HEADS: bool = false;
     /// On: 56 of mp_crash's mantle edges land past the off-path reach. CoD2's is on too.
     const LONG_MANTLES: bool = true;
+    /// Off: not measured here.
+    const FOOT_SLACK: bool = false;
     /// On: mp_crash's ledge at (745, 964, 174) is climbed facing the
     /// landing 16 units off its node, never facing the node.
     const MANTLE_AIMS: bool = true;
@@ -371,6 +375,8 @@ impl BotWorld for Cod4Server {
     /// 3: with two a flag, the takers lost their fights on the census
     /// maps' `dom` (kill share under 47%).
     const DOM_TAKERS: u8 = 3;
+    /// Off: a cooking frag has no fuse left for a look all round.
+    const FANS_AWAY: bool = false;
     const YELLS: &'static yell::Rows = &yell::COD4;
 
     fn driver(&self) -> &BotDriver {
@@ -552,8 +558,25 @@ impl BotWorld for Cod4Server {
             .view(self.game.level.as_ref()?, slot, enemy)
     }
 
+    /// CoD4's stock levels place none.
+    fn health_packs(&mut self) -> Vec<[f32; 3]> {
+        Vec::new()
+    }
+
     fn hurt_of(&self, slot: usize) -> Option<crate::bots::Hurt> {
         self.cod4_bots().hit_on(self.game.level.as_ref()?, slot)
+    }
+
+    /// None: only CoD1's bots hold their fire for a teammate; not measured
+    /// here.
+    fn friend_in_line(
+        &self,
+        _: usize,
+        _: [f32; 3],
+        _: &[i32],
+        _: Option<([f32; 3], i32)>,
+    ) -> (bool, Option<[f32; 3]>) {
+        (false, None)
     }
 
     fn cover_body(&self, slot: usize, threat: usize) -> Option<CoverBody> {
@@ -628,6 +651,11 @@ impl BotWorld for Cod4Server {
         Some(crate::nav::fall_that_kills(v.health, v.max_health, h))
     }
 
+    /// No vehicle parks on the level.
+    fn blocked_nodes(&self, _: usize) -> std::sync::Arc<[u32]> {
+        Default::default()
+    }
+
     fn lob_probe(
         &self,
         slot: usize,
@@ -660,6 +688,11 @@ impl BotWorld for Cod4Server {
     fn menu_index(&self, name: &str) -> Option<usize> {
         let host = &self.game.level.as_ref()?.rt.host;
         crate::configstrings::script_menu_index(&host.configstrings, host.allocators.layout(), name)
+    }
+
+    /// None: not measured here.
+    fn killer(&self, _: usize) -> Option<usize> {
+        None
     }
 
     /// 1.7's `wait 2` is 40 frames (cod4-gsc.md 4.1, cod4-server-frame.md 8).

@@ -1306,6 +1306,37 @@ impl crate::bots::driver::BotWorld for Server {
     type Frame = Cod1Frame;
     type Cmd = UserCmd;
 
+    const YIELDS: bool = true;
+    /// Off: [`Self::YIELDS`] prices the shared paths.
+    const SPREADS: bool = false;
+    const SHUNS_BODIES: bool = true;
+    /// Off, with its three parts: [`Self::SHUNS_BODIES`] plans round a
+    /// still teammate as round any body.
+    const PARTS_MATES: bool = false;
+    const PARTS_MATES_ALOFT: bool = false;
+    const PARTS_MATES_FLAT: bool = false;
+    const PARTS_MATES_BOX: bool = false;
+    const PMOVE_PROBES: bool = true;
+    /// Off, with the three below: CoD1 and UO have no mantle.
+    const LONG_MANTLES: bool = false;
+    const MANTLE_AIMS: bool = false;
+    const MANTLE_RESTS: bool = false;
+    const MANTLE_YIELDS: bool = false;
+    /// Off: not measured here.
+    const FOOT_SLACK: bool = false;
+    /// Off: not measured here.
+    const GIVES_UP_GOALS: bool = false;
+    const HOLDS_LADDER_HEADS: bool = true;
+    /// 0: not measured here.
+    const JUMP_COST: f32 = 0.0;
+    /// Off: the script's movers and doors move in the bots' world.
+    const STILL_WORLD: bool = false;
+    /// Off: not measured here. The wire too carries a key's sign alone
+    /// (`fr_bucket`), but a bot's cmd never crosses it.
+    const WHOLE_KEYS: bool = false;
+    const DOM_TAKERS: u8 = 2;
+    /// Off: the switch back puts a frag away ([`crate::bots::BotView::frag_put_back`]).
+    const FANS_AWAY: bool = false;
     const YELLS: &'static crate::bots::yell::Rows = &crate::bots::yell::COD1;
 
     fn driver(&self) -> &crate::bots::driver::BotDriver {
@@ -1511,6 +1542,10 @@ impl crate::bots::driver::BotWorld for Server {
             guns,
         }
     }
+
+    /// [`Server::bot_view`] and [`Server::bot_enemy`] read the hit off the
+    /// sim.
+    fn feel(&mut self, _: usize) {}
 
     fn health_packs(&mut self) -> Vec<[f32; 3]> {
         self.game
@@ -1823,6 +1858,11 @@ impl crate::bots::driver::BotWorld for Server {
             })
     }
 
+    /// CoD1's pmove has no mantle.
+    fn climbing(&self, _: usize) -> bool {
+        false
+    }
+
     fn blocked_nodes(&self, slot: usize) -> std::sync::Arc<[u32]> {
         let at = self.body(slot).map(|b| b.origin.into());
         self.game.module.bot_parked.blocked_at(at)
@@ -1887,6 +1927,10 @@ impl crate::bots::driver::BotWorld for Server {
 
     fn menu_index(&self, name: &str) -> Option<usize> {
         configstrings::script_menu_index(&self.core.configstrings, &self.game.proto.cs, name)
+    }
+
+    fn menu_wait_ms(&self) -> i32 {
+        crate::bots::yell::MENU_WAIT_MS
     }
 
     fn hurt_of(&self, slot: usize) -> Option<crate::bots::Hurt> {

@@ -173,27 +173,27 @@ pub trait GameModule: Sized {
     /// The game's wire descriptor.
     type Wire: WireGame;
 
-    // Ordering points, CoD1's by default.
-    const THINK: ThinkTiming = ThinkTiming::InFrame;
+    // Ordering points. No defaults: each game states its value.
+    const THINK: ThinkTiming;
     /// What runs ahead of the frames, and whether configstrings 0 and 1
     /// and the dvar mirror's block go out there rather than with the
     /// frame's changes.
-    const HEAD: HeadOrder = HeadOrder::BotsPings;
+    const HEAD: HeadOrder;
     /// Timeouts, messages (and the archive after them) and the heartbeat
     /// follow every owed frame, not once a `SV_Frame` (CoD4 1.7
     /// `SV_FrameInternal`, cod4-server-frame.md).
-    const POST_EACH_FRAME: bool = false;
+    const POST_EACH_FRAME: bool;
     /// The frames a `SV_Frame` runs when none is owed: CoD1's runs one
     /// whatever the count, CoD2's none.
-    const MIN_FRAMES: u32 = 1;
+    const MIN_FRAMES: u32;
     /// The last frame's `SV_ArchiveSnapshot` follows the messages (CoD2,
     /// Mac 0x15bf3c); without it the game's snapshot pass archives the
     /// frame it built (CoD1's [`Self::snapshots_end`]).
-    const ARCHIVE_AFTER_MESSAGES: bool = false;
+    const ARCHIVE_AFTER_MESSAGES: bool;
     /// `SV_SendClientMessages` sends every due slot's fragment in one pass
     /// and the new messages in a second (CoD4 1.7 0x817afee,
     /// cod4-server-frame.md 4), not each slot's in turn.
-    const FRAGMENTS_FIRST: bool = false;
+    const FRAGMENTS_FIRST: bool;
 
     /// What `SV_SendClientMessages` builds once for the snapshots of a
     /// turn ([`send_messages`]).
@@ -528,6 +528,7 @@ mod tests {
         const POST_EACH_FRAME: bool = true;
         const MIN_FRAMES: u32 = 0;
         const ARCHIVE_AFTER_MESSAGES: bool = true;
+        const FRAGMENTS_FIRST: bool = false;
 
         fn wire(_e: &Engine<Self>) -> &'static Cod2Wire {
             &PROTOCOL_118

@@ -293,6 +293,9 @@ impl BotWorld for Cod2Server {
     /// -617, 14) against a carrier holding the capture zone above it,
     /// never on the ground, so never held up.
     const PARTS_MATES_ALOFT: bool = true;
+    /// Off, with the one below: not measured here.
+    const PARTS_MATES_FLAT: bool = false;
+    const PARTS_MATES_BOX: bool = false;
     const PMOVE_PROBES: bool = false;
     /// Off: measured on CoD1 and UO only.
     const HOLDS_LADDER_HEADS: bool = false;
@@ -303,6 +306,23 @@ impl BotWorld for Cod2Server {
     /// across, and a bot passing its foot 3 short read the top as off
     /// its path and stood there the rest of an `hq` match.
     const FOOT_SLACK: bool = true;
+    /// Off, with the three below: not measured here.
+    const MANTLE_AIMS: bool = false;
+    const MANTLE_RESTS: bool = false;
+    const MANTLE_YIELDS: bool = false;
+    const GIVES_UP_GOALS: bool = false;
+    /// 0: not measured here.
+    const JUMP_COST: f32 = 0.0;
+    /// Off: the script's movers move in the bots' world.
+    const STILL_WORLD: bool = false;
+    /// Off: not measured here. The wire too carries a key's sign alone
+    /// (`move_code`), but a bot's cmd never crosses it.
+    const WHOLE_KEYS: bool = false;
+    /// CoD2 has no `dom`.
+    const DOM_TAKERS: u8 = 2;
+    /// On: a held CoD2 frag cannot be put back, and thrown up and behind
+    /// unprobed it came off a wall onto its thrower.
+    const FANS_AWAY: bool = true;
     const YELLS: &'static yell::Rows = &yell::COD2;
 
     fn driver(&self) -> &BotDriver {
@@ -443,8 +463,25 @@ impl BotWorld for Cod2Server {
         self.cod2_bots().felt_view(self.cod2_level()?, slot, enemy)
     }
 
+    /// CoD2's stock levels place none.
+    fn health_packs(&mut self) -> Vec<[f32; 3]> {
+        Vec::new()
+    }
+
     fn hurt_of(&self, slot: usize) -> Option<crate::bots::Hurt> {
         cod2::hit_on(self.cod2_level()?, slot)
+    }
+
+    /// None: only CoD1's bots hold their fire for a teammate; not measured
+    /// here.
+    fn friend_in_line(
+        &self,
+        _: usize,
+        _: [f32; 3],
+        _: &[i32],
+        _: Option<([f32; 3], i32)>,
+    ) -> (bool, Option<[f32; 3]>) {
+        (false, None)
     }
 
     fn cover_body(&self, slot: usize, threat: usize) -> Option<CoverBody> {
@@ -495,8 +532,18 @@ impl BotWorld for Cod2Server {
         cod2::move_ps(self.cod2_level()?, slot)
     }
 
+    /// None: not measured here.
+    fn fall_kills(&self, _: usize) -> Option<f32> {
+        None
+    }
+
     fn climbing(&self, slot: usize) -> bool {
         self.cod2_level().is_some_and(|l| cod2::climbing(l, slot))
+    }
+
+    /// No vehicle parks on the level.
+    fn blocked_nodes(&self, _: usize) -> std::sync::Arc<[u32]> {
+        Default::default()
     }
 
     fn lob_probe(
@@ -510,7 +557,6 @@ impl BotWorld for Cod2Server {
         cod2::lob_probe(self.cod2_level()?, slot, weapon, target, teams, traces)
     }
 
-    const FANS_AWAY: bool = true;
     fn away_probe(
         &self,
         slot: usize,
@@ -536,6 +582,10 @@ impl BotWorld for Cod2Server {
     fn menu_index(&self, name: &str) -> Option<usize> {
         let host = &self.cod2_level()?.rt.host;
         crate::configstrings::script_menu_index(&host.configstrings, host.allocators.layout(), name)
+    }
+
+    fn menu_wait_ms(&self) -> i32 {
+        yell::MENU_WAIT_MS
     }
 
     fn killer(&self, slot: usize) -> Option<usize> {
