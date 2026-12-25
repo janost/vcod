@@ -1083,7 +1083,7 @@ vehicle swap of `coduo-vehicles.md` 13 aside), and `turret_fire`
 `G_DamageClient` (UO 0x4fd4b, 1.1d 0x4aa38) gives
 the callback `inflictor->s.weapon` on all three. VERIFIED,
 `mp_carentan-dm-turret-spawn-uo-script.txt` and
-`-hitfine-uo-script.txt`: the `D;` line names `mg42_bipod_stand_mp`,
+`-hitwho-uo-script.txt`: the `D;` line names `mg42_bipod_stand_mp`,
 where 1.1d's and 1.5b's name `m1carbine_mp`. vcod: on UO the turret
 round's hits carry the gun as inflictor and its weapon (`server/sim_ops.rs`,
 the end-frame turret pass); `turret_ab`'s spawn gates compare the `D;` and
@@ -1518,7 +1518,7 @@ anims, `eFlags`, `solid` and `eventSequence`. Captures carrying it:
 `mp_carentan-dm-turret-victim.txt` (1.1d, full-precision start; an older
 run is in git at 102ecab0), `-victim-15.txt` (1.5b), `-victim-uo.txt` (UO
 1.51b, in git at 3d5a0e8a4), and `-victim-ct.txt` (1.1d, `ct=` on every
-`!trace`, server log `-victim-ct-script.txt`).
+`!trace`, also in git at 3d5a0e8a4).
 
 - VERIFIED, 102ecab0's `-victim.txt` lines 1078 and 1089: the target's
   `pos.trTime` reads 31932 on the wounding snapshot (31950) and 31998 on the
@@ -1631,7 +1631,8 @@ not replayed; they are section 12's and 13.3's evidence.
 ### 13.5 The hit point to the last bit
 
 `mp_carentan-dm-turret-hitfine-uo.txt` (with `-script.txt` and
-`-target.txt`, `probe_hitlog 1`) logs each hit's point and direction:
+`-target.txt`, `probe_hitlog 1`, in git at 3d5a0e8a4; `-hitwho-uo` is the
+recipe's kept run) logs each hit's point and direction:
 `probe_turret.gsc` wraps `level.callbackPlayerDamage` and prints each
 component as whole, thousandths and the rest (no `int()` in the engine, so
 `whole` takes the integer part by exact halving steps).
@@ -1661,8 +1662,9 @@ lands the hit, `probe_turret.gsc` casts a 9 by 9 grid of `bulletTrace`s
 (hitCharacters on) along the round, 1.5 units apart and centred on its point,
 and logs each cell's distance to the body as `fine1` prints it, so the grid
 reads the pose the round met. Captures: `mp_carentan-dm-turret-hitgrid.txt`
-(1.1d), `-hitgrid-15.txt` (1.5b), `-hitgrid-uo.txt` (UO 1.51b), each with
-`-script.txt` (recipe in its header) and `-target.txt`. The wound lands on
+(1.1d), `-hitgrid-15.txt` (1.5b), `-hitgrid-uo-cmds.txt` (UO 1.51b; the first
+run, `-hitgrid-uo.txt`, is in git at 3d5a0e8a4), each with `-script.txt`
+(recipe in its header) and `-target.txt`. The wound lands on
 the target's idle, the kill on the next frame, the knockback's first (legs
 157 on that frame's end frame, weight 0).
 
@@ -1682,7 +1684,8 @@ the target's idle, the kill on the next frame, the knockback's first (legs
   1.1d gate sets (`HEAD_HITGRID`).
 
 The knockback kill measured on retail, `mp_carentan-dm-turret-hitbody.txt`
-(1.1d, with `-script.txt` and `-target.txt`): the hit recipe with
+(1.1d, with `-script.txt` and `-target.txt`, in git at 3d5a0e8a4): the hit
+recipe with
 `probe_bodylog 1`, which logs the struck body's `origin` and `angles` as
 `fine1` prints them, and the server under gdb, breakpoints on
 `SV_LocationalTraceModel`'s entry (`cod_lnxded` 0x80c4564) and on its
@@ -1693,9 +1696,9 @@ lands at 30200 on the idle, the kill at 30250 on the knockback's first frame.
 
 - VERIFIED, `-hitbody-script.txt`: the kill's body stands at (1513.191040,
   1601.353394, -31.874910), angles (0, 0, 0); the wound's at (1515.182251,
-  1603.587158, -31.874956). Ours logs the same digits
-  (`the_hitbody_capture_matches_retail_on_mp_carentan`), so the knockback move
-  is retail's.
+  1603.587158, -31.874956). Ours logged the same digits, and those of the
+  rerun below (`the_hitbody2_capture_matches_retail_on_mp_carentan`), so the
+  knockback move is retail's.
 - VERIFIED, the gdb dump: the fraction on `torso_upper` (bone `back_up`) is
   0x3d0d14e9 on the wound and 0x3d0e75af on the kill.
 - 1.1d's arithmetic in the bone trace (`cod_lnxded` 0x80c4564) is
@@ -1832,9 +1835,10 @@ aims, identical on the two servers.
   (`leanhit_ab`, cod11-combat.md 3.6): both 1.1d captures match posed at the
   last frame and miss 15 to 22 cells posed at the frame's own.
 - Two more UO runs log the spawn's time and place:
-  `mp_carentan-dm-turret-hitgrid-uo-spawn2.txt` and `-hitgrid-uo-ground.txt`
-  (the target placed 0.125 over the ground instead of 40 above). VERIFIED,
-  `-script.txt`: the spawn and the placement share frame 11200, spawn point
+  `mp_carentan-dm-turret-hitgrid-uo-spawn2.txt` (in git at 3d5a0e8a4) and
+  `-hitgrid-uo-ground.txt` (the target placed 0.125 over the ground instead of
+  40 above). VERIFIED, `-spawn2-script.txt`: the spawn and the placement share
+  frame 11200, spawn point
   (1872, 928) facing -180. Both match, so the fall is not the cause of the
   frame ahead. A spawn on a slope leaves a drift, which is why the gates pin
   the spawn.

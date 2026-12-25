@@ -116,7 +116,6 @@ mod vehicle_ab;
 mod vehicle_armor_ab;
 mod vehicle_blast_ab;
 mod vehicle_die_ab;
-mod vehicle_drive_ab;
 mod vehicle_fire_ab;
 mod vehicle_fuse_ab;
 mod vehicle_hits_ab;

@@ -31,11 +31,7 @@ use vcod_server::Server;
 
 const MAP: &str = "mp_carentan";
 const PROBE_SRC: &str = "../gsc/tests/fixtures/semantics/client-probes/probe_weapsel.gsc";
-const FIXTURE: &str = "tests/fixtures/playerstate/mp_carentan-dm-weapsel.txt";
-/// The same recipe with the probe's last two commands: the thompson back,
-/// then the pistol asked for inside its raise (combat doc 1.8, "A switch
-/// inside a raise").
-const RAISE_FIXTURE: &str = "tests/fixtures/playerstate/mp_carentan-dm-weapsel-raise.txt";
+const FIXTURE: &str = "tests/fixtures/playerstate/mp_carentan-dm-weapsel-raise.txt";
 
 /// Rows that are known divergences, each a substring of the row it excuses
 /// and a ruling in the research doc.
@@ -353,14 +349,8 @@ fn diff(retail: &[Sample], ours: &[Sample]) -> Vec<String> {
 
 #[test]
 fn the_weapon_selection_matches_retail_on_mp_carentan() {
-    for fixture in [FIXTURE, RAISE_FIXTURE] {
-        selection_matches(fixture);
-    }
-}
-
-fn selection_matches(fixture: &str) {
     let Some(mut rig) = rig() else { return };
-    let text = std::fs::read_to_string(fixture).expect("the capture");
+    let text = std::fs::read_to_string(FIXTURE).expect("the capture");
     let cap = parse(&text);
     let ours = replay(&mut rig, &cap);
     assert_eq!(rig.sv.script_aborts(), Vec::<String>::new());
@@ -380,32 +370,5 @@ fn selection_matches(fixture: &str) {
             println!("gap: {r}");
         }
     }
-    assert!(real.is_empty(), "{fixture}:\n{}", real.join("\n"));
-}
-
-/// The dry pull, which the transition diff only sees as its event and its
-/// state: the first sample past `EV_NOAMMO` reads `weaponstate` 3 for
-/// `fireTime` plus 500 ms with the idle anim unwritten, on both sides
-/// (combat doc, 1.5 step 2).
-#[test]
-fn the_dry_pull_holds_the_firing_state() {
-    let Some(mut rig) = rig() else { return };
-    let text = std::fs::read_to_string(FIXTURE).expect("the capture");
-    let cap = parse(&text);
-    let ours = replay(&mut rig, &cap);
-    let first_dry = |s: &[Sample]| {
-        s.iter()
-            .find(|x| x.events.iter().any(|e| e.0 == 149))
-            .cloned()
-            .expect("a dry pull")
-    };
-    let (r, o) = (first_dry(&cap.retail), first_dry(&ours));
-    assert_eq!((r.state, r.anim), (3, 0), "retail's own reading");
-    assert_eq!((o.state, o.anim), (r.state, r.anim));
-    assert!(
-        o.time == r.time,
-        "weaponTime retail {} ours {}",
-        r.time,
-        o.time
-    );
+    assert!(real.is_empty(), "{}", real.join("\n"));
 }

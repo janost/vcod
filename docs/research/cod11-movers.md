@@ -2380,7 +2380,7 @@ victim rows' velocity misses are the same cause.
 VERIFIED, the same capture: retail's target, placed 300 units along the
 linked gun's forward, stands at x 1515.182373047, y 1603.587280273, one
 float step above the 1515.182250977, 1603.587158203 the unlinked gun's
-`-hitbody` capture gives on both axes. VERIFIED, `objdump` of game.mp 1.1d:
+`-hitbody2` capture gives on both axes. VERIFIED, `objdump` of game.mp 1.1d:
 `G_CalcTagAxis` (0x663d4) inverts the parent through
 `MatrixInverseOrthogonal43` (0x3e1a4), which transposes the axis and turns
 the negated origin through it by `MatrixTransformVector` (0x3e220), each
@@ -3257,7 +3257,7 @@ capsule as it stands in the world.
 
 Evidence: one capture on retail 1.1d, mp_harbor, one `--probe-team allies`
 client, 2026-10-12, retaken 2026-10-20 by a `--probe-ride` client logging its
-cmds: `crates/server/tests/fixtures/movers/mp_harbor-dm-tiltslab.txt`, off
+cmds: `movers/mp_harbor-dm-tiltslab.txt`, in git at 3d5a0e8a4, off
 `client-probes/probe_tiltslab.gsc`. The same slab `*9` is posed over
 (-11000, -7656) four ways and the player dropped onto it from z 110:
 
@@ -3312,10 +3312,10 @@ vcod: `clip_brush_capsule` takes the axial sides' half extents off the sphere
 offset it is handed. `ModelPose::to_local` and `WorldCopy::to_local` keep each
 dot unrounded until the store. `mover::run_one` poses a brush model's clip at
 the angles `Reached_ScriptMover` writes back. `worldcopy_ab.rs`'s
-`a_capsule_lands_on_a_pitched_and_a_rolled_submodel_like_retail` (second
-capture) and `a_capsule_lands_on_a_tilted_submodel_like_retail_again` (third,
-`PROBE r` lines included) replay each with its cmds: every row matches to the
-ten-thousandth, no separate tolerance for the tilted faces.
+`a_capsule_lands_on_a_tilted_submodel_like_retail` replays the third capture
+(`PROBE r` lines included) with its cmds: every row matches to the
+ten-thousandth, no separate tolerance for the tilted faces, as every row of
+the second did.
 
 ### 22.2 A rolled submodel's non-axial side
 
