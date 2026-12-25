@@ -867,17 +867,11 @@ impl CollisionWorld {
         let mut t = Trace::clear(le);
         self.walk_tree(
             TraceInput {
-                start: ls,
-                end: le,
-                mins,
-                maxs,
-                capsule,
-                mask,
-                skip: None,
                 world_only: true,
                 boxed,
                 sphere: c.sphere(capsule.offset),
                 sight,
+                ..TraceInput::new(ls, le, mins, maxs, capsule, mask)
             },
             &mut t,
         );
