@@ -104,7 +104,7 @@ use clap::{CommandFactory, FromArgMatches, Parser};
 use glam::Vec3;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use vcod_common::asset_source::{AssetSource, RawFile};
 use vcod_common::fguard;
 use vcod_common::game_dir::resolve_ci;
@@ -129,6 +129,9 @@ use tell::unopened;
 /// Window title and the version every surface names: the main menu, the
 /// console, F3, the log and a panic report.
 const TITLE: &str = concat!("vcod ", env!("VCOD_VERSION"));
+
+/// How long the window has neither moved nor changed its size when its place is kept.
+const WINDOW_RESTS: Duration = Duration::from_millis(500);
 
 /// The GPU backend the renderer picked, once it has one.
 static BACKEND: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -1547,13 +1550,18 @@ fn set_cod2_mode_lists(
     shell.set_enum_domain("r_displayRefresh", rates);
 }
 
-/// Windowed at its size, borderless over the monitor it is on, or that monitor switched to its mode
-/// closest to the size. Wayland has no exclusive fullscreen, so there it is borderless.
-fn apply_video_mode(window: &Window, mode: video::VideoMode) {
+/// Windowed at its size, borderless over `monitor` (`None` is the one it is on), or that monitor
+/// switched to its mode closest to the size. Wayland has no exclusive fullscreen, so there it is
+/// borderless.
+fn apply_video_mode(
+    window: &Window,
+    mode: video::VideoMode,
+    monitor: Option<winit::monitor::MonitorHandle>,
+) {
     use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use winit::window::Fullscreen;
-    let monitor = window
-        .current_monitor()
+    let monitor = monitor
+        .or_else(|| window.current_monitor())
         .or_else(|| window.primary_monitor());
     let wayland = window
         .window_handle()
@@ -2348,6 +2356,11 @@ struct App {
     /// The window has the focus (retail's `activeApp`, CoDMP.exe
     /// 0x16bdd98): without it the mouse is let go whatever wants it.
     focused: bool,
+    /// When the window last moved or changed its size, until its place is kept
+    /// ([`Self::keep_window_place`]).
+    window_moved: Option<Instant>,
+    /// The window opened at its kept place and has not rested there yet.
+    opening: bool,
     /// The `vcod-server` Start New Server launched; dropping it kills it,
     /// so it goes with the client.
     server_process: Option<frontend::create::ServerProcess>,
@@ -2466,6 +2479,8 @@ impl App {
             os_cursor: true,
             captured: false,
             focused: true,
+            window_moved: None,
+            opening: false,
             server_process: None,
             lookup: None,
             cod4_parked: None,
@@ -2488,6 +2503,9 @@ impl App {
     fn leave(&mut self) {
         if std::mem::replace(&mut self.left, true) {
             return;
+        }
+        if self.window_moved.take().is_some() {
+            self.keep_window_place();
         }
         self.config.flush(&self.shell);
         if let Some(why) = self.config.take_failure() {
@@ -3378,7 +3396,7 @@ impl App {
             self.rebuild_renderer(event_loop);
         }
         if let Some(w) = self.window.clone() {
-            apply_video_mode(&w, video_mode_or(self.window_size, &self.shell));
+            apply_video_mode(&w, video_mode_or(self.window_size, &self.shell), None);
             self.refresh_mode_lists(&w);
         }
         self.restart_cgame();
@@ -4555,24 +4573,55 @@ impl ApplicationHandler for App {
         if self.window.is_some() {
             return;
         }
+        let monitors: Vec<_> = event_loop.available_monitors().collect();
+        let monitor = event_loop
+            .primary_monitor()
+            .or_else(|| monitors.first().cloned());
+        let logical = monitor.as_ref().map_or((0.0, 0.0), |m| {
+            m.size().to_logical::<f64>(m.scale_factor()).into()
+        });
         let mut attrs = Window::default_attributes()
             .with_title(&self.title)
-            .with_inner_size(winit::dpi::LogicalSize::new(1600.0, 900.0));
+            .with_inner_size(winit::dpi::LogicalSize::<f64>::from(video::default_size(
+                logical,
+            )));
         // CoD4 1.7's lists are built alike (`%ix%i` of at least 640 x 480,
         // `%i Hz`; iw3mp.exe 0x5f42f0, 0x5f4305, 0x5f43f5).
         if matches!(
             self.fs.game(),
             vcod_common::game::Game::Cod2 | vcod_common::game::Game::Cod4
         ) {
-            let monitor = event_loop
-                .primary_monitor()
-                .or_else(|| event_loop.available_monitors().next());
             set_cod2_mode_lists(&mut self.shell, monitor);
         }
         let mode = video_mode_or(self.window_size, &self.shell);
         self.ignore_hw_gamma = ignore_hw_gamma(&self.shell);
-        if let Some((w, h)) = mode.size {
-            attrs = attrs.with_inner_size(winit::dpi::PhysicalSize::new(w, h));
+        let kept = match self.window_size {
+            Some(_) => None,
+            None => self.shell.cvar("vc_window").and_then(video::parse_place),
+        };
+        let place = kept.map(|kept| {
+            let rects: Vec<_> = monitors
+                .iter()
+                .map(|m| video::Rect {
+                    at: m.position().into(),
+                    size: m.size().into(),
+                })
+                .collect();
+            let size = mode.size.unwrap_or(kept.size);
+            video::fit_place(video::WindowPlace { size, ..kept }, &rects)
+        });
+        let size = mode
+            .size
+            .or(place.map(|(p, _)| p.size))
+            .map(winit::dpi::PhysicalSize::from);
+        let at = place
+            .and_then(|(p, _)| p.at)
+            .map(winit::dpi::PhysicalPosition::<i32>::from);
+        if let Some(size) = size {
+            attrs = attrs.with_inner_size(size);
+        }
+        if let Some(at) = at {
+            attrs = attrs.with_position(at);
         }
         let t_window = Instant::now();
         let window = match event_loop.create_window(attrs) {
@@ -4584,9 +4633,20 @@ impl ApplicationHandler for App {
                 );
             }
         };
-        // Full screen once the window knows its monitor.
+        // Wayland took no corner, whatever an X11 session kept, and its sizes are logical.
+        self.opening = at.is_some() && window.outer_position().is_ok();
+        // Windows has rescaled a window that opens on a monitor of another scale by now, X11 does
+        // it at the first `ScaleFactorChanged`.
+        if let Some(size) = size
+            && self.opening
+            && window.inner_size() != size
+        {
+            let _ = window.request_inner_size(size);
+        }
+        // `current_monitor` of a new X11 window is the pointer's.
         if mode.fullscreen != video::Fullscreen::Windowed {
-            apply_video_mode(&window, mode);
+            let on = place.and_then(|(_, on)| Some(monitors[on?].clone()));
+            apply_video_mode(&window, mode, on);
         }
         self.refresh_mode_lists(&window);
         match self.build_renderer(window.clone()) {
@@ -4660,6 +4720,13 @@ impl App {
         if let Some(f) = self.session.cod4_front_mut().filter(|f| f.active()) {
             f.sync(&self.shell);
         }
+        if self
+            .window_moved
+            .is_some_and(|t| t.elapsed() >= WINDOW_RESTS)
+        {
+            self.window_moved = None;
+            self.keep_window_place();
+        }
         self.config.tick(&self.shell, Instant::now());
         self.show_told();
         self.sync_menu_mouse();
@@ -4672,7 +4739,18 @@ impl App {
     fn on_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Moved(_) => self.window_moved = Some(Instant::now()),
+            // The kept size is already in the new monitor's pixels.
+            WindowEvent::ScaleFactorChanged {
+                mut inner_size_writer,
+                ..
+            } => {
+                if let Some(w) = self.window.as_ref().filter(|_| self.opening) {
+                    let _ = inner_size_writer.request_inner_size(w.inner_size());
+                }
+            }
             WindowEvent::Resized(size) => {
+                self.window_moved = Some(Instant::now());
                 if let Some(r) = &mut self.renderer {
                     r.resize(size.width, size.height);
                 }
@@ -4696,6 +4774,37 @@ impl App {
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}
         }
+    }
+
+    /// Keeps the window's size and place in `vc_window` once it rests: Windows sends `Moved` before
+    /// the window counts as maximized. Its first rest at the kept place is left out: it reads lower
+    /// by the title bar where an X11 window manager does not nest windows.
+    fn keep_window_place(&mut self) {
+        let Some(window) = &self.window else {
+            return;
+        };
+        if std::mem::take(&mut self.opening)
+            || self.window_size.is_some()
+            || window.fullscreen().is_some()
+            || window.is_maximized()
+            || window.is_minimized() == Some(true)
+        {
+            return;
+        }
+        let size = window.inner_size();
+        let place = match window.outer_position() {
+            Ok(at) => video::WindowPlace {
+                size: size.into(),
+                at: Some(at.into()),
+            },
+            // Wayland
+            Err(_) => video::WindowPlace {
+                size: size.to_logical::<u32>(window.scale_factor()).into(),
+                at: None,
+            },
+        };
+        let effects = self.shell.force("vc_window", &place.to_string());
+        save_config_effects(&mut self.config, &effects);
     }
 
     fn on_device_event(&mut self, event_loop: &ActiveEventLoop, event: DeviceEvent) {
