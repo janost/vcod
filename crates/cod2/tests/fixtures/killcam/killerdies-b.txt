@@ -4,56 +4,6 @@
 # weapons defaultweapon_mp mg42_bipod_stand_mp kar98k_mp frag_grenade_american_mp
 # spawn (1929 1768 64.125) view (0 85.99548)
 s 2 5150 commandTime=141e origin[1]=44dd0000 origin[0]=44f12000 viewangles[1]=42abfdb0 origin[2]=42804000 legsAnim=28a pm_flags=800000 viewHeightCurrent=42700000 eFlags=2 holdBreathScale=3f04eb57 viewHeightTarget=3c groundEntityNum=3fe weapon=3 weapons[0]=8 weaponslots[0]=300 delta_angles[1]=3d27 cursorHintString=ffffffff viewlocked_entNum=3ff speed=be mins[1]=c1700000 mins[0]=c1700000 maxs[2]=428c0000 maxs[1]=41700000 maxs[0]=41700000 gravity=320 S[0]=64 S[2]=64 S[3]=3f S[5]=1 A[2]=37 C[2]=5
-e 84 eType=6 solid=ffffff index=1
-e 307 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
-e 308 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
-e 309 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
-e 310 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 311 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 312 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 368 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
-e 455 eType=6 solid=ffffff index=3
-e 456 eType=6 solid=ffffff index=4
-e 457 eType=6 solid=ffffff index=5
-e 461 pos.trBase[1]=44cc4000 pos.trBase[0]=45312000 apos.trBase[1]=c3340000 pos.trBase[2]=42300000 eType=6 index=37
-e 463 eType=6 solid=ffffff index=8
-e 464 eType=6 solid=ffffff index=9
-e 465 eType=6 solid=ffffff index=a
-e 466 eType=6 solid=ffffff index=b
-e 467 eType=6 solid=ffffff index=c
-e 468 eType=6 solid=ffffff index=d
-e 469 eType=6 solid=ffffff index=e
-e 470 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
-e 471 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
-e 509 eType=6 solid=ffffff index=f
-e 510 eType=6 solid=ffffff index=10
-e 511 eType=6 solid=ffffff index=11
-e 512 eType=6 solid=ffffff index=12
-e 513 eType=6 solid=ffffff index=13
-e 514 eType=6 solid=ffffff index=14
-e 516 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 517 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 518 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 519 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 619 pos.trBase[1]=45237000 pos.trBase[0]=4472c000 angles2[1]=43960000 pos.trBase[2]=42860000 eType=8 scale=2 origin2[2]=3f800000
-e 620 pos.trBase[1]=4504a000 pos.trBase[0]=44608000 angles2[1]=43960000 pos.trBase[2]=420c0000 eType=8 scale=2 origin2[2]=3f800000
-e 621 pos.trBase[1]=44c46000 pos.trBase[0]=44a30000 angles2[1]=43960000 pos.trBase[2]=41500000 eType=8 scale=2 origin2[2]=3f800000
-e 622 pos.trBase[1]=44bea000 pos.trBase[0]=44dc6000 angles2[1]=43960000 pos.trBase[2]=428c0000 eType=8 scale=2 origin2[2]=3f800000
-e 623 pos.trBase[1]=44f4e000 pos.trBase[0]=44c18000 angles2[1]=43960000 pos.trBase[2]=42100000 eType=8 scale=2 origin2[2]=3f800000
-e 624 pos.trBase[1]=44098000 pos.trBase[0]=42440000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
-e 625 pos.trBase[1]=44824000 pos.trBase[0]=40e00000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
-e 626 pos.trBase[1]=44c3c000 pos.trBase[0]=42c20000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
-e 627 pos.trBase[1]=44020000 pos.trBase[0]=44770000 angles2[1]=43960000 pos.trBase[2]=c0000000 eType=8 scale=2 origin2[2]=3f800000
-e 628 pos.trBase[1]=4412c000 pos.trBase[0]=44b90000 angles2[1]=43960000 pos.trBase[2]=c0e00000 eType=8 scale=2 origin2[2]=3f800000
-e 629 pos.trBase[1]=4497a000 pos.trBase[0]=446f0000 angles2[1]=43960000 pos.trBase[2]=c1a00000 eType=8 scale=2 origin2[2]=3f800000
-e 630 pos.trBase[1]=445e8000 pos.trBase[0]=45182000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
-e 631 pos.trBase[1]=44c3a000 pos.trBase[0]=451d7000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
-e 632 pos.trBase[1]=4501e000 pos.trBase[0]=450ca000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
-e 633 pos.trBase[1]=45266000 pos.trBase[0]=44e80000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
-e 634 pos.trBase[1]=45459000 pos.trBase[0]=44aaa000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
-e 635 pos.trBase[1]=442d0000 pos.trBase[0]=44fd6000 angles2[1]=43960000 pos.trBase[2]=41a80000 eType=8 scale=2 origin2[2]=3f800000
-e 636 pos.trBase[1]=46081000 pos.trBase[0]=c5c1f000 angles2[1]=447a0000 pos.trBase[2]=43560000 eType=8 scale=4 origin2[2]=3f800000
-e 637 pos.trBase[1]=445c4000 pos.trBase[0]=4606c000 angles2[1]=447a0000 pos.trBase[2]=42740000 eType=8 scale=4 origin2[2]=3f800000
 r 0 name[0]=67726174 name[4]=7465 modelindex=41 attachModelIndex[1]=43 attachModelIndex[0]=42
 c 5151 0 3 0 0 0 0 0 0
 c 5164 0 3 0 0 0 0 0 0
@@ -1911,9 +1861,6 @@ c 17795 0 3 0 0 0 0 0 0
 s 255 17800 commandTime=456b velocity[1]=c36f7f13 velocity[0]=c16f5ec9 velocity[2]=c0867c12 legsAnim=22b pm_flags=a00400 torsoTimer=a9c torsoAnim=200 legsTimer=a9c pm_time=78 damageTimer=2ee flinchYaw=b5 damageDuration=2ee pm_type=6 S[0]=0 S[1]=56 S[3]=1 S[4]=64
 e 1 pos.trTime=457a eventSequence=1 eFlags=40042 torsoAnim=31d events[0]=9e
 e 64 pos.trBase[1]=44dd0000 pos.trBase[0]=44f12000 apos.trBase[1]=42abfdb0 pos.trBase[2]=42804000 legsAnim=22b eType=2 eFlags=a0002 torsoAnim=200 groundEntityNum=3fe pos.trType=1
-e 73 pos.trBase[1]=44dcc000 pos.trBase[0]=44f10000 pos.trBase[2]=42f00000 eType=c4 otherEntityNum=1 surfType=7
-e 74 eType=d0 eventParm=3 attackerEntityNum=1
-e 75 pos.trBase[1]=44dcc000 pos.trBase[0]=44f10000 pos.trBase[2]=42f00000 eType=c1 otherEntityNum=1 surfType=7 eventParm=6a scale=53
 c 17808 0 3 0 0 0 0 0 0
 p 6
 c 17819 0 3 0 0 0 0 0 0
@@ -1960,9 +1907,6 @@ c 18099 0 3 0 0 0 0 0 0
 p 6
 s 261 18100 commandTime=46b3 viewHeightCurrent=41000000 torsoTimer=954 legsTimer=954
 e 1 pos.trTime=469e
-e- 73
-e- 74
-e- 75
 c 18110 0 3 0 0 0 0 0 0
 c 18122 0 3 0 0 0 0 0 0
 c 18134 0 3 0 0 0 0 0 0
@@ -2076,7 +2020,6 @@ p 6
 c 18797 0 3 0 0 0 0 0 0
 s 275 18800 commandTime=4961 torsoTimer=6a6 legsTimer=6a6 S[3]=3f S[4]=0
 e 65 pos.trTime=4970 pos.trBase[1]=44f8e000 pos.trBase[0]=44f2e000 apos.trBase[1]=c2bb2f60 pos.trBase[2]=42804000 legsAnim=27 eType=2 eFlags=a0002 clientNum=1 groundEntityNum=3ff pos.trType=5
-e 76 eType=d0 otherEntityNum=1 eventParm=8c attackerEntityNum=1
 e- 1
 c 18810 0 3 0 0 0 0 0 0
 c 18821 0 3 0 0 0 0 0 0
@@ -2124,7 +2067,6 @@ p 6
 c 19128 0 3 0 0 0 0 0 0
 c 19140 0 3 0 0 0 0 0 0
 s 282 19150 commandTime=4aac torsoTimer=55b legsTimer=55b
-e- 76
 c 19152 0 3 0 0 0 0 0 0
 p 6
 c 19164 0 3 0 0 0 0 0 0
@@ -2223,12 +2165,6 @@ s 295 19800 commandTime=4d42 origin[1]=44f8e000 origin[0]=44f2e000 viewangles[1]
 e 0 pos.trTime=4d50 pos.trBase[1]=44dd0000 pos.trBase[0]=44f12000 apos.trBase[1]=42a9fdd0 pos.trBase[2]=42800000 legsAnim=99 eType=1 eFlags=2 groundEntityNum=3fe pos.trType=3 solid=66010f apos.trType=1 weapon=3 pos.trDuration=32
 e- 64
 e- 65
-e- 455
-e- 456
-e- 457
-e- 509
-e- 510
-e- 511
 r 1 attachModelIndex[1]=43
 c 19814 0 3 0 0 0 0 0 0
 c 19826 0 3 0 0 0 0 0 0
@@ -3275,9 +3211,6 @@ p 6
 c 26791 0 3 0 0 0 0 0 0
 s 435 26800 commandTime=68a2 eventSequence=1 weaponTime=12f pm_flags=400140 events[0]=9e weapAnim=205 torsoTimer=54c torsoAnim=31d eFlags=42 weaponstate=3 weaponrechamber[0]=8 C[2]=4
 e 64 pos.trBase[1]=44dd0000 pos.trBase[0]=44f12000 apos.trBase[1]=42abfdb0 pos.trBase[2]=42804000 legsAnim=22b eType=2 eFlags=a0002 torsoAnim=200 groundEntityNum=3fe pos.trType=1
-e 72 pos.trBase[1]=44dcc000 pos.trBase[0]=44f10000 pos.trBase[2]=42f00000 eType=c1 otherEntityNum=1 surfType=7 eventParm=68 scale=68
-e 74 eType=d0 eventParm=3 attackerEntityNum=1
-e 75 pos.trBase[1]=44dcc000 pos.trBase[0]=44f10000 pos.trBase[2]=42f00000 eType=c1 otherEntityNum=1 surfType=7 eventParm=6a scale=53
 e- 0
 c 26803 0 3 0 0 0 0 0 0
 c 26815 0 3 0 0 0 0 0 0
@@ -3317,9 +3250,6 @@ c 27080 0 3 0 0 0 0 0 0
 p 6
 c 27094 0 3 0 0 0 0 0 0
 s 441 27100 commandTime=69c6 weaponTime=b torsoTimer=428
-e- 72
-e- 74
-e- 75
 c 27106 0 3 0 0 0 0 0 0
 c 27118 0 3 0 0 0 0 0 0
 p 6
@@ -3420,7 +3350,6 @@ c 27785 0 3 0 0 0 0 0 0
 c 27797 0 3 0 0 0 0 0 0
 s 455 27800 commandTime=6c78 viewangles[0]=0 eventSequence=3 legsAnim=27 weaponTime=14f events[2]=a2 torsoTimer=650 torsoAnim=0 weaponDelay=0 legsTimer=650 pm_type=6 weaponrechamber[0]=0 S[0]=0 S[1]=ffffffa3
 e 65 pos.trTime=6c98 pos.trBase[1]=44f8e000 pos.trBase[0]=44f2e000 apos.trBase[1]=c2bb2f60 pos.trBase[2]=42804000 legsAnim=27 eType=2 eFlags=a0002 clientNum=1 groundEntityNum=3ff pos.trType=5
-e 76 eType=d0 otherEntityNum=1 eventParm=8c attackerEntityNum=1
 c 27809 0 3 0 0 0 0 0 0
 p 6
 c 27821 0 3 0 0 0 0 0 0
@@ -3469,7 +3398,6 @@ c 28134 0 3 0 0 0 0 0 0
 p 6
 c 28146 0 3 0 0 0 0 0 0
 s 462 28150 commandTime=6dde torsoTimer=4ea legsTimer=4ea
-e- 76
 c 28158 0 3 0 0 0 0 0 0
 c 28170 0 3 0 0 0 0 0 0
 p 6

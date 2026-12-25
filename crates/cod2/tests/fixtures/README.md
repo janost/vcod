@@ -8,7 +8,9 @@ header and `docs/dev/retail.md` cover the harness. The `.gsc` files are the
 probe gametypes written for these runs.
 
 A capture ends where its test stops comparing, or a second after the last
-change in it. The whole takes are in git at 3d5a0e8a4.
+change in it, and holds only the entity, roster and packet rows its test
+reads. The whole takes, and those a later take replaced, are in git at
+3d5a0e8a4.
 
 | Subdirectory | Recorded by | Read by |
 |---|---|---|

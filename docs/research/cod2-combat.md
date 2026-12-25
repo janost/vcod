@@ -1849,7 +1849,7 @@ or flinches the body. Addresses lnxded unless named Mac.
   `apos.trBase`) truncate toward zero: each `fistp` runs under the control
   word or-ed with 0xc00 (0x80dfd2b, 0x80dfdc3). VERIFIED, the disassembly.
   The wire carries the same: the strafing target's x 1929.648 goes out
-  1929. VERIFIED, the capture.
+  1929. VERIFIED, the whole capture (in git at 3d5a0e8a4).
 - `G_RunFrame` (0x810a13a) first steps every entity's anim tree by
   `level.frametime` times 0.001 (rodata 0x815ab4c) through 0x80920d0.
   VERIFIED, the loop and the constant. So a clip is sampled at its node

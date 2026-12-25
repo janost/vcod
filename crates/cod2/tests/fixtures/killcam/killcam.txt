@@ -4,65 +4,18 @@
 # weapons defaultweapon_mp mg42_bipod_stand_mp kar98k_mp frag_grenade_american_mp
 # spawn (1943 1991 64.125) view (1.0217285 -93.59253)
 s 3 7450 commandTime=1d1a origin[1]=44f8e000 origin[0]=44f2e000 viewangles[1]=c2bb2f60 origin[2]=42804000 viewangles[0]=3f82c800 legsAnim=28a pm_flags=a00000 viewHeightCurrent=42700000 eFlags=2 holdBreathScale=3f04eb57 viewHeightTarget=3c groundEntityNum=3fe weapon=3 weapons[0]=18 weaponslots[0]=300 delta_angles[0]=ba delta_angles[1]=bd72 cursorHintString=ffffffff offHandIndex=4 clientNum=1 viewlocked_entNum=3ff speed=be mins[1]=c1700000 mins[0]=c1700000 maxs[2]=428c0000 maxs[1]=41700000 maxs[0]=41700000 gravity=320 S[0]=64 S[2]=64 S[3]=3f S[5]=1 A[2]=3c C[2]=5 C[3]=3
-e 0 pos.trTime=1cff pos.trBase[1]=44dd0000 pos.trBase[0]=44f12000 apos.trBase[1]=42a9fdd0 pos.trBase[2]=42800000 legsAnim=99 eType=1 eFlags=2 groundEntityNum=3fe pos.trType=3 solid=66010f apos.trType=1 weapon=3 pos.trDuration=32
-e 84 eType=6 solid=ffffff index=1
-e 307 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
-e 308 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
-e 309 pos.trBase[1]=41c00000 pos.trBase[0]=44258000 apos.trBase[1]=42a5cb70 pos.trBase[2]=43450000 eType=9 angles2[0]=c2a20000 apos.trType=3 weapon=2 index=27
-e 310 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 311 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 312 pos.trBase[1]=44aa4000 pos.trBase[0]=c2a00000 apos.trBase[1]=c1ea6780 pos.trBase[2]=42040000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 368 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
-e 461 pos.trBase[1]=44cc4000 pos.trBase[0]=45312000 apos.trBase[1]=c3340000 pos.trBase[2]=42300000 eType=6 index=37
-e 463 eType=6 solid=ffffff index=8
-e 464 eType=6 solid=ffffff index=9
-e 465 eType=6 solid=ffffff index=a
-e 466 eType=6 solid=ffffff index=b
-e 467 eType=6 solid=ffffff index=c
-e 468 eType=6 solid=ffffff index=d
-e 469 eType=6 solid=ffffff index=e
-e 470 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
-e 471 pos.trBase[1]=44cc4000 pos.trBase[0]=4531b000 apos.trBase[1]=4333fd30 pos.trBase[2]=42340000 apos.trBase[0]=bdd5c000 eType=6 apos.trBase[2]=3f0e0800 index=33
-e 512 eType=6 solid=ffffff index=12
-e 513 eType=6 solid=ffffff index=13
-e 514 eType=6 solid=ffffff index=14
-e 516 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 517 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 518 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 519 pos.trBase[1]=4515d000 pos.trBase[0]=45075000 apos.trBase[1]=c31180c0 pos.trBase[2]=42b20000 eType=9 angles2[0]=c2640000 apos.trType=3 weapon=2 index=27
-e 619 pos.trBase[1]=45237000 pos.trBase[0]=4472c000 angles2[1]=43960000 pos.trBase[2]=42860000 eType=8 scale=2 origin2[2]=3f800000
-e 620 pos.trBase[1]=4504a000 pos.trBase[0]=44608000 angles2[1]=43960000 pos.trBase[2]=420c0000 eType=8 scale=2 origin2[2]=3f800000
-e 621 pos.trBase[1]=44c46000 pos.trBase[0]=44a30000 angles2[1]=43960000 pos.trBase[2]=41500000 eType=8 scale=2 origin2[2]=3f800000
-e 622 pos.trBase[1]=44bea000 pos.trBase[0]=44dc6000 angles2[1]=43960000 pos.trBase[2]=428c0000 eType=8 scale=2 origin2[2]=3f800000
-e 623 pos.trBase[1]=44f4e000 pos.trBase[0]=44c18000 angles2[1]=43960000 pos.trBase[2]=42100000 eType=8 scale=2 origin2[2]=3f800000
-e 624 pos.trBase[1]=44098000 pos.trBase[0]=42440000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
-e 625 pos.trBase[1]=44824000 pos.trBase[0]=40e00000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
-e 626 pos.trBase[1]=44c3c000 pos.trBase[0]=42c20000 angles2[1]=43960000 pos.trBase[2]=41b80000 eType=8 scale=2 origin2[2]=3f800000
-e 627 pos.trBase[1]=44020000 pos.trBase[0]=44770000 angles2[1]=43960000 pos.trBase[2]=c0000000 eType=8 scale=2 origin2[2]=3f800000
-e 628 pos.trBase[1]=4412c000 pos.trBase[0]=44b90000 angles2[1]=43960000 pos.trBase[2]=c0e00000 eType=8 scale=2 origin2[2]=3f800000
-e 629 pos.trBase[1]=4497a000 pos.trBase[0]=446f0000 angles2[1]=43960000 pos.trBase[2]=c1a00000 eType=8 scale=2 origin2[2]=3f800000
-e 630 pos.trBase[1]=445e8000 pos.trBase[0]=45182000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
-e 631 pos.trBase[1]=44c3a000 pos.trBase[0]=451d7000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
-e 632 pos.trBase[1]=4501e000 pos.trBase[0]=450ca000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
-e 633 pos.trBase[1]=45266000 pos.trBase[0]=44e80000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
-e 634 pos.trBase[1]=45459000 pos.trBase[0]=44aaa000 angles2[1]=43960000 pos.trBase[2]=428a0000 eType=8 scale=2 origin2[2]=3f800000
-e 635 pos.trBase[1]=442d0000 pos.trBase[0]=44fd6000 angles2[1]=43960000 pos.trBase[2]=41a80000 eType=8 scale=2 origin2[2]=3f800000
-e 636 pos.trBase[1]=46081000 pos.trBase[0]=c5c1f000 angles2[1]=447a0000 pos.trBase[2]=43560000 eType=8 scale=4 origin2[2]=3f800000
-e 637 pos.trBase[1]=445c4000 pos.trBase[0]=4606c000 angles2[1]=447a0000 pos.trBase[2]=42740000 eType=8 scale=4 origin2[2]=3f800000
 c 7452 0 3 4 0 0 0 0 0
 c 7464 0 3 4 0 0 0 0 0
 c 7476 0 3 4 0 0 0 0 0
 p 3
 c 7487 0 3 4 0 0 0 0 0
 s 4 7500 commandTime=1d34 viewangles[1]=c2bb2f61 viewangles[0]=3f82c801 legsAnim=99 holdBreathScale=3f1746dd
-e 0 pos.trTime=1d26
 c 7501 0 3 4 0 0 0 0 0
 c 7515 0 3 4 0 0 0 0 0
 p 6
 c 7527 0 3 4 0 0 0 0 0
 c 7539 0 3 4 0 0 0 0 0
 s 5 7550 commandTime=1d5b holdBreathScale=3f2dee42
-e 0 pos.trTime=1d74
 c 7551 0 3 4 0 0 0 0 0
 p 6
 c 7565 0 3 4 0 0 0 0 0
@@ -70,21 +23,18 @@ c 7578 0 3 4 0 0 0 0 0
 c 7590 0 3 4 0 0 0 0 0
 p 6
 s 6 7600 commandTime=1da6 holdBreathScale=3f4c9883
-e 0 pos.trTime=1d99
 c 7603 0 3 4 0 0 0 0 0
 c 7616 0 3 4 0 0 0 0 0
 c 7627 0 3 4 0 0 0 0 0
 p 6
 c 7640 0 3 4 0 0 0 0 0
 s 7 7650 commandTime=1dcb holdBreathScale=3f572fa7
-e 0 pos.trTime=1de2
 c 7653 0 3 4 0 0 0 0 0
 c 7667 0 3 4 0 0 0 0 0
 p 6
 c 7680 0 3 4 0 0 0 0 0
 c 7693 0 3 4 0 0 0 0 0
 s 8 7700 commandTime=1df3 holdBreathScale=3f60381d
-e 0 pos.trTime=1e06
 c 7705 0 3 4 0 0 0 0 0
 p 6
 c 7716 0 3 4 0 0 0 0 0
@@ -92,14 +42,12 @@ c 7729 0 3 4 0 0 0 0 0
 c 7741 0 3 4 0 0 0 0 0
 p 6
 s 9 7750 commandTime=1e3d holdBreathScale=3f6bf6e8
-e 0 pos.trTime=1e2a
 c 7753 0 3 4 0 0 0 0 0
 c 7765 0 3 4 0 0 0 0 0
 c 7777 0 3 4 0 0 0 0 0
 p 6
 c 7790 0 3 4 0 0 0 0 0
 s 10 7800 commandTime=1e61 holdBreathScale=3f6ffcf0
-e 0 pos.trTime=1e76
 c 7801 0 3 4 0 0 0 0 0
 c 7813 0 3 4 0 0 0 0 0
 p 6
@@ -108,20 +56,17 @@ c 7836 0 3 4 0 0 0 0 0
 c 7847 0 3 4 0 0 0 0 0
 p 6
 s 11 7850 commandTime=1ea7 holdBreathScale=3f75a422
-e 0 pos.trTime=1e9d
 c 7860 0 3 4 0 0 0 0 0
 c 7872 0 3 4 0 0 0 0 0
 c 7883 0 3 4 0 0 0 0 0
 p 6
 s 12 7900 commandTime=1ecb holdBreathScale=3f77b8c6
-e 0 pos.trTime=1ebf
 c 7895 0 3 4 0 0 0 0 0
 c 7908 0 3 4 0 0 0 0 0
 c 7920 0 3 4 0 0 0 0 0
 p 6
 c 7934 0 3 4 0 0 0 0 0
 s 13 7950 commandTime=1ef0 holdBreathScale=3f796d50
-e 0 pos.trTime=1f09
 c 7947 0 3 4 0 0 0 0 0
 c 7959 0 3 4 0 0 0 0 0
 p 6
@@ -130,21 +75,18 @@ c 7983 0 3 4 0 0 0 0 0
 c 7995 0 3 4 0 0 0 0 0
 p 6
 s 14 8000 commandTime=1f3b holdBreathScale=3f7be20c
-e 0 pos.trTime=1f2c
 c 8008 0 3 4 0 0 0 0 0
 c 8019 0 3 4 0 0 0 0 0
 c 8032 0 3 4 0 0 0 0 0
 p 6
 c 8044 0 3 4 0 0 0 0 0
 s 15 8050 commandTime=1f60 holdBreathScale=3f7cbb2f
-e 0 pos.trTime=1f51
 c 8056 0 3 4 0 0 0 0 0
 c 8067 0 3 4 0 0 0 0 0
 p 6
 c 8078 0 3 4 0 0 0 0 0
 c 8089 0 3 4 0 0 0 0 0
 s 16 8100 commandTime=1f83 holdBreathScale=3f7d5ee9
-e 0 pos.trTime=1f9c
 c 8102 0 3 4 0 0 0 0 0
 p 6
 c 8113 0 3 4 0 0 0 0 0
@@ -152,7 +94,6 @@ c 8125 0 3 4 0 0 0 0 0
 c 8136 0 3 4 0 0 0 0 0
 p 6
 s 17 8150 commandTime=1fc8 holdBreathScale=3f7e49bc
-e 0 pos.trTime=1fbf
 c 8148 0 3 4 0 0 0 0 0
 c 8159 0 3 4 0 0 0 0 0
 c 8171 0 3 4 0 0 0 0 0
@@ -160,7 +101,6 @@ p 6
 c 8182 0 3 4 0 0 0 0 0
 c 8193 0 3 4 0 0 0 0 0
 s 18 8200 commandTime=1feb holdBreathScale=3f7e9f7c
-e 0 pos.trTime=2009
 c 8204 0 3 4 0 0 0 0 0
 p 6
 c 8215 0 3 4 0 0 0 0 0
@@ -168,21 +108,18 @@ c 8227 0 3 4 0 0 0 0 0
 c 8240 0 3 4 0 0 0 0 0
 p 6
 s 19 8250 commandTime=2030 holdBreathScale=3f7f1a78
-e 0 pos.trTime=2030
 c 8252 0 3 4 0 0 0 0 0
 c 8264 0 3 4 0 0 0 0 0
 c 8276 0 3 4 0 0 0 0 0
 p 6
 c 8289 0 3 4 0 0 0 0 0
 s 20 8300 commandTime=2054 holdBreathScale=3f7f4890
-e 0 pos.trTime=2055
 c 8302 0 3 4 0 0 0 0 0
 c 8313 0 3 4 0 0 0 0 0
 p 6
 c 8325 0 3 4 0 0 0 0 0
 c 8338 0 3 4 0 0 0 0 0
 s 21 8350 commandTime=2079 holdBreathScale=3f7f6e5b
-e 0 pos.trTime=209e
 c 8351 0 3 4 0 0 0 0 0
 p 6
 c 8363 0 3 4 0 0 0 0 0
@@ -190,14 +127,12 @@ c 8375 0 3 4 0 0 0 0 0
 c 8388 0 3 4 0 0 0 0 0
 p 6
 s 22 8400 commandTime=20c4 holdBreathScale=3f7fa4c6
-e 0 pos.trTime=20c2
 c 8399 0 3 4 0 0 0 0 0
 c 8411 0 3 4 0 0 0 0 0
 c 8423 0 3 4 0 0 0 0 0
 p 6
 c 8434 0 3 4 0 0 0 0 0
 s 23 8450 commandTime=20e7 holdBreathScale=3f7fb69f
-e 0 pos.trTime=20e7
 c 8447 0 3 4 0 0 0 0 0
 c 8459 0 3 4 0 0 0 0 0
 p 6
@@ -206,21 +141,18 @@ c 8482 0 3 4 0 0 0 0 0
 c 8495 0 3 4 0 0 0 0 0
 p 6
 s 24 8500 commandTime=212f holdBreathScale=3f800000
-e 0 pos.trTime=212f
 c 8509 0 3 4 0 0 0 0 0
 c 8521 0 3 4 0 0 0 0 0
 c 8533 0 3 4 0 0 0 0 0
 p 6
 c 8545 0 3 4 0 0 0 0 0
 s 25 8550 commandTime=2155
-e 0 pos.trTime=2154
 c 8556 0 3 4 0 0 0 0 0
 c 8568 0 3 4 0 0 0 0 0
 p 6
 c 8580 0 3 4 0 0 0 0 0
 c 8593 0 3 4 0 0 0 0 0
 s 26 8600 commandTime=2178
-e 0 pos.trTime=2179
 c 8606 0 3 4 0 0 0 0 0
 p 6
 c 8618 0 3 4 0 0 0 0 0
@@ -228,27 +160,23 @@ c 8630 0 3 4 0 0 0 0 0
 c 8642 0 3 4 0 0 0 0 0
 p 6
 s 27 8650 commandTime=21c2
-e 0 pos.trTime=21c3
 c 8660 0 3 4 0 0 0 0 0
 c 8672 0 3 4 0 0 0 0 0
 c 8684 0 3 4 0 0 0 0 0
 p 6
 c 8697 0 3 4 0 0 0 0 0
 s 28 8700 commandTime=21ec
-e 0 pos.trTime=21e7
 c 8710 0 3 4 0 0 0 0 0
 c 8722 0 3 4 0 0 0 0 0
 p 6
 c 8735 0 3 4 0 0 0 0 0
 s 29 8750 commandTime=2212
-e 0 pos.trTime=2211
 c 8746 0 3 4 0 0 0 0 0
 c 8758 0 3 4 0 0 0 0 0
 p 6
 c 8770 0 3 4 0 0 0 0 0
 c 8782 0 3 4 0 0 0 0 0
 s 30 8800 commandTime=2236
-e 0 pos.trTime=2259
 c 8798 0 3 4 0 0 0 0 0
 p 6
 c 8810 0 3 4 0 0 0 0 0
@@ -257,13 +185,11 @@ c 8835 0 3 4 0 0 0 0 0
 p 6
 c 8847 0 3 4 0 0 0 0 0
 s 31 8850 commandTime=2283
-e 0 pos.trTime=227d
 c 8860 0 3 4 0 0 0 0 0
 c 8872 0 3 4 0 0 0 0 0
 p 6
 c 8883 0 3 4 0 0 0 0 0
 s 32 8900 commandTime=22a8
-e 0 pos.trTime=22a3
 c 8897 0 3 4 0 0 0 0 0
 c 8909 0 3 4 0 0 0 0 0
 p 6
@@ -272,21 +198,18 @@ c 8932 0 3 4 0 0 0 0 0
 c 8944 0 3 4 0 0 0 0 0
 p 6
 s 33 8950 commandTime=22f0
-e 0 pos.trTime=22ec
 c 8955 0 3 4 0 0 0 0 0
 c 8966 0 3 4 0 0 0 0 0
 c 8978 0 3 4 0 0 0 0 0
 p 6
 c 8991 0 3 4 0 0 0 0 0
 s 34 9000 commandTime=2312
-e 0 pos.trTime=2311
 c 9004 0 3 4 0 0 0 0 0
 c 9015 0 3 4 0 0 0 0 0
 p 6
 c 9027 0 3 4 0 0 0 0 0
 c 9039 0 3 4 0 0 0 0 0
 s 35 9050 commandTime=2337
-e 0 pos.trTime=2337
 c 9052 0 3 4 0 0 0 0 0
 p 6
 c 9063 0 3 4 0 0 0 0 0
@@ -294,21 +217,18 @@ c 9075 0 3 4 0 0 0 0 0
 c 9087 0 3 4 0 0 0 0 0
 p 6
 s 36 9100 commandTime=237f
-e 0 pos.trTime=2383
 c 9099 0 3 4 0 0 0 0 0
 c 9110 0 3 4 0 0 0 0 0
 c 9123 0 3 4 0 0 0 0 0
 p 6
 c 9136 0 3 4 0 0 0 0 0
 s 37 9150 commandTime=23a3
-e 0 pos.trTime=23a7
 c 9148 0 3 4 0 0 0 0 0
 c 9161 0 3 4 0 0 0 0 0
 p 6
 c 9175 0 3 4 0 0 0 0 0
 c 9188 0 3 4 0 0 0 0 0
 s 38 9200 commandTime=23c9
-e 0 pos.trTime=23cd
 c 9199 0 3 4 0 0 0 0 0
 p 6
 c 9211 0 3 4 0 0 0 0 0
@@ -316,21 +236,18 @@ c 9224 0 3 4 0 0 0 0 0
 c 9236 0 3 4 0 0 0 0 0
 p 6
 s 39 9250 commandTime=2414
-e 0 pos.trTime=2419
 c 9250 0 3 4 0 0 0 0 0
 c 9262 0 3 4 0 0 0 0 0
 c 9274 0 3 4 0 0 0 0 0
 p 6
 c 9286 0 3 4 0 0 0 0 0
 s 40 9300 commandTime=243a
-e 0 pos.trTime=243c
 c 9299 0 3 4 0 0 0 0 0
 c 9313 0 3 4 0 0 0 0 0
 p 6
 c 9326 0 3 4 0 0 0 0 0
 c 9339 0 3 4 0 0 0 0 0
 s 41 9350 commandTime=2461
-e 0 pos.trTime=2465
 c 9350 0 3 4 0 0 0 0 0
 p 6
 c 9362 0 3 4 0 0 0 0 0
@@ -338,21 +255,18 @@ c 9376 0 3 4 0 0 0 0 0
 c 9388 0 3 4 0 0 0 0 0
 p 6
 s 42 9400 commandTime=24ac
-e 0 pos.trTime=24ae
 c 9400 0 3 4 0 0 0 0 0
 c 9412 0 3 4 0 0 0 0 0
 c 9423 0 3 4 0 0 0 0 0
 p 6
 c 9435 0 3 4 0 0 0 0 0
 s 43 9450 commandTime=24cf
-e 0 pos.trTime=24cf
 c 9448 0 3 4 0 0 0 0 0
 c 9461 0 3 4 0 0 0 0 0
 p 6
 c 9472 0 3 4 0 0 0 0 0
 c 9484 0 3 4 0 0 0 0 0
 s 44 9500 commandTime=24f5
-e 0 pos.trTime=2518
 c 9497 0 3 4 0 0 0 0 0
 p 6
 c 9509 0 3 4 0 0 0 0 0
@@ -361,14 +275,12 @@ c 9534 0 3 4 0 0 0 0 0
 p 6
 c 9546 0 3 4 0 0 0 0 0
 s 45 9550 commandTime=253e
-e 0 pos.trTime=253c
 c 9558 0 3 4 0 0 0 0 0
 c 9571 0 3 4 0 0 0 0 0
 p 6
 c 9583 0 3 4 0 0 0 0 0
 c 9595 0 3 4 0 0 0 0 0
 s 46 9600 commandTime=2563
-e 0 pos.trTime=2560
 c 9606 0 3 4 0 0 0 0 0
 p 6
 c 9619 0 3 4 0 0 0 0 0
@@ -376,21 +288,18 @@ c 9631 0 3 4 0 0 0 0 0
 c 9643 0 3 4 0 0 0 0 0
 p 6
 s 47 9650 commandTime=25ab
-e 0 pos.trTime=25ab
 c 9656 0 3 4 0 0 0 0 0
 c 9668 0 3 4 0 0 0 0 0
 c 9679 0 3 4 0 0 0 0 0
 p 6
 c 9692 0 3 4 0 0 0 0 0
 s 48 9700 commandTime=25cf
-e 0 pos.trTime=25cd
 c 9703 0 3 4 0 0 0 0 0
 c 9716 0 3 4 0 0 0 0 0
 p 6
 c 9728 0 3 4 0 0 0 0 0
 c 9739 0 3 4 0 0 0 0 0
 s 49 9750 commandTime=25f4
-e 0 pos.trTime=25f3
 c 9753 0 3 4 0 0 0 0 0
 p 6
 c 9764 0 3 4 0 0 0 0 0
@@ -398,21 +307,18 @@ c 9776 0 3 4 0 0 0 0 0
 c 9788 0 3 4 0 0 0 0 0
 p 6
 s 50 9800 commandTime=263c
-e 0 pos.trTime=263b
 c 9802 0 3 4 0 0 0 0 0
 c 9814 0 3 4 0 0 0 0 0
 c 9826 0 3 4 0 0 0 0 0
 p 6
 c 9839 0 3 4 0 0 0 0 0
 s 51 9850 commandTime=2662
-e 0 pos.trTime=2660
 c 9850 0 3 4 0 0 0 0 0
 c 9862 0 3 4 0 0 0 0 0
 p 6
 c 9875 0 3 4 0 0 0 0 0
 c 9889 0 3 4 0 0 0 0 0
 s 52 9900 commandTime=2686
-e 0 pos.trTime=26aa
 c 9902 0 3 4 0 0 0 0 0
 p 6
 c 9914 0 3 4 0 0 0 0 0
@@ -420,21 +326,18 @@ c 9925 0 3 4 0 0 0 0 0
 c 9938 0 3 4 0 0 0 0 0
 p 6
 s 53 9950 commandTime=26d2
-e 0 pos.trTime=26cf
 c 9949 0 3 4 0 0 0 0 0
 c 9961 0 3 4 0 0 0 0 0
 c 9973 0 3 4 0 0 0 0 0
 p 6
 c 9985 0 3 4 0 0 0 0 0
 s 54 10000 commandTime=26f5
-e 0 pos.trTime=26f3
 c 9998 0 3 4 0 0 0 0 0
 c 10010 0 3 4 0 0 0 0 0
 p 6
 c 10022 0 3 4 0 0 0 0 0
 c 10034 0 3 4 0 0 0 0 0
 s 55 10050 commandTime=271a
-e 0 pos.trTime=273c
 c 10048 0 3 4 0 0 0 0 0
 p 6
 c 10061 0 3 4 0 0 0 0 0
@@ -442,21 +345,18 @@ c 10074 0 3 4 0 0 0 0 0
 c 10086 0 3 4 0 0 0 0 0
 p 6
 s 56 10100 commandTime=2766
-e 0 pos.trTime=2766
 c 10099 0 3 4 0 0 0 0 0
 c 10112 0 3 4 0 0 0 0 0
 c 10124 0 3 4 0 0 0 0 0
 p 6
 c 10137 0 3 4 0 0 0 0 0
 s 57 10150 commandTime=278c
-e 0 pos.trTime=278d
 c 10148 0 3 4 0 0 0 0 0
 c 10161 0 3 4 0 0 0 0 0
 p 6
 c 10174 0 3 4 0 0 0 0 0
 c 10186 0 3 4 0 0 0 0 0
 s 58 10200 commandTime=27b1
-e 0 pos.trTime=27d4
 c 10198 0 3 4 0 0 0 0 0
 p 6
 c 10211 0 3 4 0 0 0 0 0
@@ -464,21 +364,18 @@ c 10224 0 3 4 0 0 0 0 0
 c 10237 0 3 4 0 0 0 0 0
 p 6
 s 59 10250 commandTime=27fd
-e 0 pos.trTime=27f9
 c 10249 0 3 4 0 0 0 0 0
 c 10262 0 3 4 0 0 0 0 0
 c 10275 0 3 4 0 0 0 0 0
 p 6
 c 10287 0 3 4 0 0 0 0 0
 s 60 10300 commandTime=2823
-e 0 pos.trTime=281f
 c 10300 0 3 4 0 0 0 0 0
 c 10311 0 3 4 0 0 0 0 0
 p 6
 c 10324 0 3 4 0 0 0 0 0
 c 10338 0 3 4 0 0 0 0 0
 s 61 10350 commandTime=2847
-e 0 pos.trTime=2865
 c 10350 0 3 4 0 0 0 0 0
 p 6
 c 10362 0 3 4 0 0 0 0 0
@@ -486,14 +383,12 @@ c 10374 0 3 4 0 0 0 0 0
 c 10387 0 3 4 0 0 0 0 0
 p 6
 s 62 10400 commandTime=2893
-e 0 pos.trTime=288a
 c 10398 0 3 4 0 0 0 0 0
 c 10410 0 3 4 0 0 0 0 0
 c 10422 0 3 4 0 0 0 0 0
 p 6
 c 10434 0 3 4 0 0 0 0 0
 s 63 10450 commandTime=28b6
-e 0 pos.trTime=28d1
 c 10448 0 3 4 0 0 0 0 0
 c 10459 0 3 4 0 0 0 0 0
 p 6
@@ -502,27 +397,23 @@ c 10482 0 3 4 0 0 0 0 0
 c 10493 0 3 4 0 0 0 0 0
 p 6
 s 64 10500 commandTime=28fd
-e 0 pos.trTime=28f6
 c 10507 0 3 4 0 0 0 0 0
 c 10519 0 3 4 0 0 0 0 0
 c 10531 0 3 4 0 0 0 0 0
 p 6
 s 65 10550 commandTime=2923
-e 0 pos.trTime=291e
 c 10546 0 3 4 0 0 0 0 0
 c 10559 0 3 4 0 0 0 0 0
 c 10572 0 3 4 0 0 0 0 0
 p 6
 c 10584 0 3 4 0 0 0 0 0
 s 66 10600 commandTime=294c
-e 0 pos.trTime=2943
 c 10598 0 3 4 0 0 0 0 0
 c 10610 0 3 4 0 0 0 0 0
 p 6
 c 10623 0 3 4 0 0 0 0 0
 c 10635 0 3 4 0 0 0 0 0
 s 67 10650 commandTime=2972
-e 0 pos.trTime=298f
 c 10649 0 3 4 0 0 0 0 0
 p 6
 c 10661 0 3 4 0 0 0 0 0
@@ -530,21 +421,18 @@ c 10673 0 3 4 0 0 0 0 0
 c 10687 0 3 4 0 0 0 0 0
 p 6
 s 68 10700 commandTime=29bf
-e 0 pos.trTime=29b5
 c 10700 0 3 4 0 0 0 0 0
 c 10713 0 3 4 0 0 0 0 0
 c 10726 0 3 4 0 0 0 0 0
 p 6
 c 10738 0 3 4 0 0 0 0 0
 s 69 10750 commandTime=29e6
-e 0 pos.trTime=29dd
 c 10750 0 3 4 0 0 0 0 0
 c 10764 0 3 4 0 0 0 0 0
 p 6
 c 10777 0 3 4 0 0 0 0 0
 c 10790 0 3 4 0 0 0 0 0
 s 70 10800 commandTime=2a0c
-e 0 pos.trTime=2a29
 c 10802 0 3 4 0 0 0 0 0
 p 6
 c 10815 0 3 4 0 0 0 0 0
@@ -552,14 +440,12 @@ c 10828 0 3 4 0 0 0 0 0
 c 10840 0 3 4 0 0 0 0 0
 p 6
 s 71 10850 commandTime=2a58
-e 0 pos.trTime=2a4f
 c 10853 0 3 4 0 0 0 0 0
 c 10864 0 3 4 0 0 0 0 0
 c 10875 0 3 4 0 0 0 0 0
 p 6
 c 10886 0 3 4 0 0 0 0 0
 s 72 10900 commandTime=2a7b
-e 0 pos.trTime=2a71
 c 10899 0 3 4 0 0 0 0 0
 c 10911 0 3 4 0 0 0 0 0
 p 6
@@ -568,27 +454,23 @@ c 10935 0 3 4 0 0 0 0 0
 c 10947 0 3 4 0 0 0 0 0
 p 6
 s 73 10950 commandTime=2ac3
-e 0 pos.trTime=2abb
 c 10959 0 3 4 0 0 0 0 0
 c 10971 0 3 4 0 0 0 0 0
 c 10983 0 3 4 0 0 0 0 0
 p 6
 s 74 11000 commandTime=2ae7
-e 0 pos.trTime=2adf
 c 10999 0 3 4 0 0 0 0 0
 c 11013 0 3 4 0 0 0 0 0
 c 11024 0 3 4 0 0 0 0 0
 p 6
 c 11037 0 3 4 0 0 0 0 0
 s 75 11050 commandTime=2b10
-e 0 pos.trTime=2b04
 c 11051 0 3 4 0 0 0 0 0
 c 11064 0 3 4 0 0 0 0 0
 p 6
 c 11077 0 3 4 0 0 0 0 0
 c 11088 0 3 4 0 0 0 0 0
 s 76 11100 commandTime=2b38
-e 0 pos.trTime=2b54
 c 11102 0 3 4 0 0 0 0 0
 p 6
 c 11113 0 3 4 0 0 0 0 0
@@ -596,21 +478,18 @@ c 11126 0 3 4 0 0 0 0 0
 c 11138 0 3 4 0 0 0 0 0
 p 6
 s 77 11150 commandTime=2b82
-e 0 pos.trTime=2b7a
 c 11150 0 3 4 0 0 0 0 0
 c 11162 0 3 4 0 0 0 0 0
 c 11174 0 3 4 0 0 0 0 0
 p 6
 c 11186 0 3 4 0 0 0 0 0
 s 78 11200 commandTime=2ba6
-e 0 pos.trTime=2b9e
 c 11197 0 3 4 0 0 0 0 0
 c 11210 0 3 4 0 0 0 0 0
 p 6
 c 11224 0 3 4 0 0 0 0 0
 c 11236 0 3 4 0 0 0 0 0
 s 79 11250 commandTime=2bca
-e 0 pos.trTime=2be8
 c 11249 0 3 4 0 0 0 0 0
 p 6
 c 11262 0 3 4 0 0 0 0 0
@@ -618,21 +497,18 @@ c 11274 0 3 4 0 0 0 0 0
 c 11288 0 3 4 0 0 0 0 0
 p 6
 s 80 11300 commandTime=2c18
-e 0 pos.trTime=2c0d
 c 11300 0 3 4 0 0 0 0 0
 c 11313 0 3 4 0 0 0 0 0
 c 11325 0 3 4 0 0 0 0 0
 p 6
 c 11336 0 3 4 0 0 0 0 0
 s 81 11350 commandTime=2c3d
-e 0 pos.trTime=2c31
 c 11348 0 3 4 0 0 0 0 0
 c 11361 0 3 4 0 0 0 0 0
 p 6
 c 11373 0 3 4 0 0 0 0 0
 c 11385 0 3 4 0 0 0 0 0
 s 82 11400 commandTime=2c61
-e 0 pos.trTime=2c7b
 c 11398 0 3 4 0 0 0 0 0
 p 6
 c 11410 0 3 4 0 0 0 0 0
@@ -640,21 +516,18 @@ c 11423 0 3 4 0 0 0 0 0
 c 11436 0 3 4 0 0 0 0 0
 p 6
 s 83 11450 commandTime=2cac
-e 0 pos.trTime=2ca3
 c 11451 0 3 4 0 0 0 0 0
 c 11462 0 3 4 0 0 0 0 0
 c 11475 0 3 4 0 0 0 0 0
 p 6
 c 11488 0 3 4 0 0 0 0 0
 s 84 11500 commandTime=2cd3
-e 0 pos.trTime=2cc6
 c 11501 0 3 4 0 0 0 0 0
 c 11513 0 3 4 0 0 0 0 0
 p 6
 c 11525 0 3 4 0 0 0 0 0
 c 11537 0 3 4 0 0 0 0 0
 s 85 11550 commandTime=2cf9
-e 0 pos.trTime=2d14
 c 11549 0 3 4 0 0 0 0 0
 p 6
 c 11562 0 3 4 0 0 0 0 0
@@ -662,7 +535,6 @@ c 11574 0 3 4 0 0 0 0 0
 c 11588 0 3 4 0 0 0 0 0
 p 6
 s 86 11600 commandTime=2d44
-e 0 pos.trTime=2d37
 c 11599 0 3 4 0 0 0 0 0
 c 11611 0 3 4 0 0 0 0 0
 c 11624 0 3 4 0 0 0 0 0
@@ -670,13 +542,11 @@ p 6
 c 11635 0 3 4 0 0 0 0 0
 c 11647 0 3 4 0 0 0 0 0
 s 87 11650 commandTime=2d68
-e 0 pos.trTime=2d5f
 c 11660 0 3 4 0 0 0 0 0
 p 6
 c 11672 0 3 4 0 0 0 0 0
 c 11683 0 3 4 0 0 0 0 0
 s 88 11700 commandTime=2d8c
-e 0 pos.trTime=2dac
 c 11696 0 3 4 0 0 0 0 0
 p 6
 c 11708 0 3 4 0 0 0 0 0
@@ -685,14 +555,12 @@ c 11732 0 3 4 0 0 0 0 0
 p 6
 c 11744 0 3 4 0 0 0 0 0
 s 89 11750 commandTime=2dd4
-e 0 pos.trTime=2dd0
 c 11756 0 3 4 0 0 0 0 0
 c 11768 0 3 4 0 0 0 0 0
 p 6
 c 11782 0 3 4 0 0 0 0 0
 c 11794 0 3 4 0 0 0 0 0
 s 90 11800 commandTime=2df8
-e 0 pos.trTime=2e17
 c 11807 0 3 4 0 0 0 0 0
 p 6
 c 11820 0 3 4 0 0 0 0 0
@@ -700,21 +568,18 @@ c 11831 0 3 4 0 0 0 0 0
 c 11842 0 3 4 0 0 0 0 0
 p 6
 s 91 11850 commandTime=2e42
-e 0 pos.trTime=2e3d
 c 11855 0 3 4 0 0 0 0 0
 c 11867 0 3 4 0 0 0 0 0
 c 11878 0 3 4 0 0 0 0 0
 p 6
 c 11891 0 3 4 0 0 0 0 0
 s 92 11900 commandTime=2e66
-e 0 pos.trTime=2e62
 c 11903 0 3 4 0 0 0 0 0
 c 11914 0 3 4 0 0 0 0 0
 p 6
 c 11926 0 3 4 0 0 0 0 0
 c 11939 0 3 4 0 0 0 0 0
 s 93 11950 commandTime=2e8a
-e 0 pos.trTime=2eae
 c 11951 0 3 4 0 0 0 0 0
 p 6
 c 11963 0 3 4 0 0 0 0 0
@@ -722,21 +587,18 @@ c 11974 0 3 4 0 0 0 0 0
 c 11988 0 3 4 0 0 0 0 0
 p 6
 s 94 12000 commandTime=2ed4
-e 0 pos.trTime=2ed3
 c 12001 0 3 4 0 0 0 0 0
 c 12014 0 3 4 0 0 0 0 0
 c 12026 0 3 4 0 0 0 0 0
 p 6
 c 12039 0 3 4 0 0 0 0 0
 s 95 12050 commandTime=2efa
-e 0 pos.trTime=2ef9
 c 12051 0 3 4 0 0 0 0 0
 c 12062 0 3 4 0 0 0 0 0
 p 6
 c 12075 0 3 4 0 0 0 0 0
 c 12087 0 3 4 0 0 0 0 0
 s 96 12100 commandTime=2f1e
-e 0 pos.trTime=2f3e
 c 12099 0 3 4 0 0 0 0 0
 p 6
 c 12110 0 3 4 0 0 0 0 0
@@ -744,7 +606,6 @@ c 12122 0 3 4 0 0 0 0 0
 c 12134 0 3 4 0 0 0 0 0
 p 6
 s 97 12150 commandTime=2f66
-e 0 pos.trTime=2f62
 c 12149 0 3 4 0 0 0 0 0
 c 12161 0 3 4 0 0 0 0 0
 c 12173 0 3 4 0 0 0 0 0
@@ -752,7 +613,6 @@ p 6
 c 12185 0 3 4 0 0 0 0 0
 c 12197 0 3 4 0 0 0 0 0
 s 98 12200 commandTime=2f8d
-e 0 pos.trTime=2f88
 c 12209 0 3 4 0 0 0 0 0
 p 6
 c 12220 0 3 4 0 0 0 0 0
@@ -760,21 +620,18 @@ c 12231 0 3 4 0 0 0 0 0
 c 12242 0 3 4 0 0 0 0 0
 p 6
 s 99 12250 commandTime=2fd2
-e 0 pos.trTime=2fd1
 c 12253 0 3 4 0 0 0 0 0
 c 12266 0 3 4 0 0 0 0 0
 c 12278 0 3 4 0 0 0 0 0
 p 6
 c 12290 0 3 4 0 0 0 0 0
 s 100 12300 commandTime=2ff6
-e 0 pos.trTime=2ff4
 c 12303 0 3 4 0 0 0 0 0
 c 12315 0 3 4 0 0 0 0 0
 p 6
 c 12328 0 3 4 0 0 0 0 0
 c 12339 0 3 4 0 0 0 0 0
 s 101 12350 commandTime=301b
-e 0 pos.trTime=301a
 c 12352 0 3 4 0 0 0 0 0
 p 6
 c 12366 0 3 4 0 0 0 0 0
@@ -782,21 +639,18 @@ c 12378 0 3 4 0 0 0 0 0
 c 12390 0 3 4 0 0 0 0 0
 p 6
 s 102 12400 commandTime=3066
-e 0 pos.trTime=3060
 c 12403 0 3 4 0 0 0 0 0
 c 12414 0 3 4 0 0 0 0 0
 c 12426 0 3 4 0 0 0 0 0
 p 6
 c 12438 0 3 4 0 0 0 0 0
 s 103 12450 commandTime=308a
-e 0 pos.trTime=3084
 c 12450 0 3 4 0 0 0 0 0
 c 12461 0 3 4 0 0 0 0 0
 p 6
 c 12473 0 3 4 0 0 0 0 0
 c 12485 0 3 4 0 0 0 0 0
 s 104 12500 commandTime=30ad
-e 0 pos.trTime=30cd
 c 12499 0 3 4 0 0 0 0 0
 p 6
 c 12511 0 3 4 0 0 0 0 0
@@ -804,14 +658,12 @@ c 12524 0 3 4 0 0 0 0 0
 c 12535 0 3 4 0 0 0 0 0
 p 6
 s 105 12550 commandTime=30f7
-e 0 pos.trTime=30f2
 c 12549 0 3 4 0 0 0 0 0
 c 12560 0 3 4 0 0 0 0 0
 c 12572 0 3 4 0 0 0 0 0
 p 6
 c 12586 0 3 4 0 0 0 0 0
 s 106 12600 commandTime=311c
-e 0 pos.trTime=3116
 c 12597 0 3 4 0 0 0 0 0
 c 12609 0 3 4 0 0 0 0 0
 p 6
@@ -820,21 +672,18 @@ c 12633 0 3 4 0 0 0 0 0
 c 12644 0 3 4 0 0 0 0 0
 p 6
 s 107 12650 commandTime=3164
-e 0 pos.trTime=3163
 c 12656 0 3 4 0 0 0 0 0
 c 12668 0 3 4 0 0 0 0 0
 c 12679 0 3 4 0 0 0 0 0
 p 6
 c 12691 0 3 4 0 0 0 0 0
 s 108 12700 commandTime=3187
-e 0 pos.trTime=3189
 c 12703 0 3 4 0 0 0 0 0
 c 12715 0 3 4 0 0 0 0 0
 p 6
 c 12726 0 3 4 0 0 0 0 0
 c 12740 0 3 4 0 0 0 0 0
 s 109 12750 commandTime=31ab
-e 0 pos.trTime=31ae
 c 12752 0 3 4 0 0 0 0 0
 p 6
 c 12765 0 3 4 0 0 0 0 0
@@ -842,21 +691,18 @@ c 12777 0 3 4 0 0 0 0 0
 c 12788 0 3 4 0 0 0 0 0
 p 6
 s 110 12800 commandTime=31f4
-e 0 pos.trTime=31f6
 c 12800 0 3 4 0 0 0 0 0
 c 12812 0 3 4 0 0 0 0 0
 c 12825 0 3 4 0 0 0 0 0
 p 6
 c 12838 0 3 4 0 0 0 0 0
 s 111 12850 commandTime=3219
-e 0 pos.trTime=321c
 c 12852 0 3 4 0 0 0 0 0
 c 12864 0 3 4 0 0 0 0 0
 p 6
 c 12876 0 3 4 0 0 0 0 0
 c 12888 0 3 4 0 0 0 0 0
 s 112 12900 commandTime=3240
-e 0 pos.trTime=3244
 c 12900 0 3 4 0 0 0 0 0
 p 6
 c 12912 0 3 4 0 0 0 0 0
@@ -864,7 +710,6 @@ c 12924 0 3 4 0 0 0 0 0
 c 12936 0 3 4 0 0 0 0 0
 p 6
 s 113 12950 commandTime=3288
-e 0 pos.trTime=328d
 c 12948 0 3 4 0 0 0 0 0
 c 12959 0 3 4 0 0 0 0 0
 c 12971 0 3 4 0 0 0 0 0
@@ -872,7 +717,6 @@ p 6
 c 12984 0 3 4 0 0 0 0 0
 c 12995 0 3 4 0 0 0 0 0
 s 114 13000 commandTime=32ab
-e 0 pos.trTime=32b1
 c 13006 0 3 4 0 0 0 0 0
 p 6
 c 13018 0 3 4 0 0 0 0 0
@@ -880,21 +724,18 @@ c 13031 0 3 4 0 0 0 0 0
 c 13042 0 3 4 0 0 0 0 0
 p 6
 s 115 13050 commandTime=32f2
-e 0 pos.trTime=32f9
 c 13055 0 3 4 0 0 0 0 0
 c 13069 0 3 4 0 0 0 0 0
 c 13080 0 3 4 0 0 0 0 0
 p 6
 c 13094 0 3 4 0 0 0 0 0
 s 116 13100 commandTime=3318
-e 0 pos.trTime=331f
 c 13107 0 3 4 0 0 0 0 0
 c 13118 0 3 4 0 0 0 0 0
 p 6
 c 13131 0 3 4 0 0 0 0 0
 c 13143 0 3 4 0 0 0 0 0
 s 117 13150 commandTime=333e
-e 0 pos.trTime=3344
 c 13154 0 3 4 0 0 0 0 0
 p 6
 c 13165 0 3 4 0 0 0 0 0
@@ -902,21 +743,18 @@ c 13178 0 3 4 0 0 0 0 0
 c 13190 0 3 4 0 0 0 0 0
 p 6
 s 118 13200 commandTime=3386
-e 0 pos.trTime=338f
 c 13202 0 3 4 0 0 0 0 0
 c 13213 0 3 4 0 0 0 0 0
 c 13225 0 3 4 0 0 0 0 0
 p 6
 c 13238 0 3 4 0 0 0 0 0
 s 119 13250 commandTime=33a9
-e 0 pos.trTime=33b2
 c 13250 0 3 4 0 0 0 0 0
 c 13261 0 3 4 0 0 0 0 0
 p 6
 c 13275 0 3 4 0 0 0 0 0
 c 13289 0 3 4 0 0 0 0 0
 s 120 13300 commandTime=33cd
-e 0 pos.trTime=33da
 c 13300 0 3 4 0 0 0 0 0
 p 6
 c 13312 0 3 4 0 0 0 0 0
@@ -924,21 +762,18 @@ c 13324 0 3 4 0 0 0 0 0
 c 13338 0 3 4 0 0 0 0 0
 p 6
 s 121 13350 commandTime=341a
-e 0 pos.trTime=3420
 c 13350 0 3 4 0 0 0 0 0
 c 13363 0 3 4 0 0 0 0 0
 c 13375 0 3 4 0 0 0 0 0
 p 6
 c 13387 0 3 4 0 0 0 0 0
 s 122 13400 commandTime=343f
-e 0 pos.trTime=3446
 c 13399 0 3 4 0 0 0 0 0
 c 13413 0 3 4 0 0 0 0 0
 p 6
 c 13424 0 3 4 0 0 0 0 0
 c 13438 0 3 4 0 0 0 0 0
 s 123 13450 commandTime=3465
-e 0 pos.trTime=3469
 c 13450 0 3 4 0 0 0 0 0
 p 6
 c 13461 0 3 4 0 0 0 0 0
@@ -946,7 +781,6 @@ c 13474 0 3 4 0 0 0 0 0
 c 13488 0 3 4 0 0 0 0 0
 p 6
 s 124 13500 commandTime=34b0
-e 0 pos.trTime=34b4
 c 13499 0 3 4 0 0 0 0 0
 c 13511 0 3 4 0 0 0 0 0
 c 13522 0 3 4 0 0 0 0 0
@@ -954,7 +788,6 @@ p 6
 c 13534 0 3 4 0 0 0 0 0
 c 13546 0 3 4 0 0 0 0 0
 s 125 13550 commandTime=34d2
-e 0 pos.trTime=34d9
 c 13557 0 3 4 0 0 0 0 0
 p 6
 c 13569 0 3 4 0 0 0 0 0
@@ -962,21 +795,18 @@ c 13580 0 3 4 0 0 0 0 0
 c 13592 0 3 4 0 0 0 0 0
 p 6
 s 126 13600 commandTime=3518
-e 0 pos.trTime=34fc
 c 13605 0 3 4 0 0 0 0 0
 c 13616 0 3 4 0 0 0 0 0
 c 13629 0 3 4 0 0 0 0 0
 p 6
 c 13641 0 3 4 0 0 0 0 0
 s 127 13650 commandTime=353d
-e 0 pos.trTime=3543
 c 13652 0 3 4 0 0 0 0 0
 c 13664 0 3 4 0 0 0 0 0
 p 6
 c 13676 0 3 4 0 0 0 0 0
 c 13689 0 3 4 0 0 0 0 0
 s 128 13700 commandTime=3560
-e 0 pos.trTime=3566
 c 13701 0 3 4 0 0 0 0 0
 p 6
 c 13713 0 3 4 0 0 0 0 0
@@ -984,14 +814,12 @@ c 13725 0 3 4 0 0 0 0 0
 c 13736 0 3 4 0 0 0 0 0
 p 6
 s 129 13750 commandTime=35a8
-e 0 pos.trTime=35ac
 c 13748 0 3 4 0 0 0 0 0
 c 13760 0 3 4 0 0 0 0 0
 c 13772 0 3 4 0 0 0 0 0
 p 6
 c 13784 0 3 4 0 0 0 0 0
 s 130 13800 commandTime=35cc
-e 0 pos.trTime=35d0
 c 13797 0 3 4 0 0 0 0 0
 c 13809 0 3 4 0 0 0 0 0
 p 6
@@ -1000,21 +828,18 @@ c 13831 0 3 4 0 0 0 0 0
 c 13843 0 3 4 0 0 0 0 0
 p 6
 s 131 13850 commandTime=3613
-e 0 pos.trTime=3619
 c 13854 0 3 4 0 0 0 0 0
 c 13867 0 3 4 0 0 0 0 0
 c 13879 0 3 4 0 0 0 0 0
 p 6
 c 13892 0 3 4 0 0 0 0 0
 s 132 13900 commandTime=3637
-e 0 pos.trTime=363d
 c 13903 0 3 4 0 0 0 0 0
 c 13915 0 3 4 0 0 0 0 0
 p 6
 c 13927 0 3 4 0 0 0 0 0
 c 13938 0 3 4 0 0 0 0 0
 s 133 13950 commandTime=365b
-e 0 pos.trTime=3663
 c 13952 0 3 4 0 0 0 0 0
 p 6
 c 13964 0 3 4 0 0 0 0 0
@@ -1022,21 +847,18 @@ c 13976 0 3 4 0 0 0 0 0
 c 13988 0 3 4 0 0 0 0 0
 p 6
 s 134 14000 commandTime=36a4
-e 0 pos.trTime=36ac
 c 14000 0 3 4 0 0 0 0 0
 c 14013 0 3 4 0 0 0 0 0
 c 14026 0 3 4 0 0 0 0 0
 p 6
 c 14039 0 3 4 0 0 0 0 0
 s 135 14050 commandTime=36ca
-e 0 pos.trTime=36d0
 c 14051 0 3 4 0 0 0 0 0
 c 14064 0 3 4 0 0 0 0 0
 p 6
 c 14076 0 3 4 0 0 0 0 0
 c 14090 0 3 4 0 0 0 0 0
 s 136 14100 commandTime=36f0
-e 0 pos.trTime=36f4
 c 14102 0 3 4 0 0 0 0 0
 p 6
 c 14114 0 3 4 0 0 0 0 0
@@ -1044,21 +866,18 @@ c 14125 0 3 4 0 0 0 0 0
 c 14137 0 3 4 0 0 0 0 0
 p 6
 s 137 14150 commandTime=3739
-e 0 pos.trTime=373d
 c 14148 0 3 4 0 0 0 0 0
 c 14160 0 3 4 0 0 0 0 0
 c 14172 0 3 4 0 0 0 0 0
 p 6
 c 14185 0 3 4 0 0 0 0 0
 s 138 14200 commandTime=375c
-e 0 pos.trTime=3761
 c 14199 0 3 4 0 0 0 0 0
 c 14211 0 3 4 0 0 0 0 0
 p 6
 c 14222 0 3 4 0 0 0 0 0
 c 14234 0 3 4 0 0 0 0 0
 s 139 14250 commandTime=3783
-e 0 pos.trTime=3787
 c 14249 0 3 4 0 0 0 0 0
 p 6
 c 14263 0 3 4 0 0 0 0 0
@@ -1066,21 +885,18 @@ c 14276 0 3 4 0 0 0 0 0
 c 14290 0 3 4 0 0 0 0 0
 p 6
 s 140 14300 commandTime=37d2
-e 0 pos.trTime=37d2
 c 14302 0 3 4 0 0 0 0 0
 c 14314 0 3 4 0 0 0 0 0
 c 14326 0 3 4 0 0 0 0 0
 p 6
 c 14339 0 3 4 0 0 0 0 0
 s 141 14350 commandTime=37f6
-e 0 pos.trTime=37f5
 c 14352 0 3 4 0 0 0 0 0
 c 14364 0 3 4 0 0 0 0 0
 p 6
 c 14376 0 3 4 0 0 0 0 0
 c 14388 0 3 4 0 0 0 0 0
 s 142 14400 commandTime=381c
-e 0 pos.trTime=383e
 c 14399 0 3 4 0 0 0 0 0
 p 6
 c 14411 0 3 4 0 0 0 0 0
@@ -1089,20 +905,17 @@ c 14435 0 3 4 0 0 0 0 0
 p 6
 c 14447 0 3 4 0 0 0 0 0
 s 143 14450 commandTime=3863
-e 0 pos.trTime=3861
 c 14460 0 3 4 0 0 0 0 0
 c 14473 0 3 4 0 0 0 0 0
 p 6
 c 14485 0 3 4 0 0 0 0 0
 s 144 14500 commandTime=3889
-e 0 pos.trTime=3885
 c 14498 0 3 4 0 0 0 0 0
 c 14511 0 3 4 0 0 0 0 0
 p 6
 c 14522 0 3 4 0 0 0 0 0
 c 14534 0 3 4 0 0 0 0 0
 s 145 14550 commandTime=38af
-e 0 pos.trTime=38cb
 c 14547 0 3 4 0 0 0 0 0
 p 6
 c 14558 0 3 4 0 0 0 0 0
@@ -1111,13 +924,11 @@ c 14583 0 3 4 0 0 0 0 0
 p 6
 c 14598 0 3 4 0 0 0 0 0
 s 146 14600 commandTime=38f7
-e 0 pos.trTime=38ef
 c 14610 0 3 4 0 0 0 0 0
 c 14621 0 3 4 0 0 0 0 0
 p 6
 c 14634 0 3 4 0 0 0 0 0
 s 147 14650 commandTime=391d
-e 0 pos.trTime=3935
 c 14646 0 3 4 0 0 0 0 0
 c 14659 0 3 4 0 0 0 0 0
 p 6
@@ -1126,27 +937,23 @@ c 14684 0 3 4 0 0 0 0 0
 c 14696 0 3 4 0 0 0 0 0
 p 6
 s 148 14700 commandTime=3943
-e 0 pos.trTime=3959
 c 14709 0 3 4 0 0 0 0 0
 c 14722 0 3 4 0 0 0 0 0
 c 14734 0 3 4 0 0 0 0 0
 p 6
 c 14746 0 3 4 0 0 0 0 0
 s 149 14750 commandTime=398e
-e 0 pos.trTime=397d
 c 14759 0 3 4 0 0 0 0 0
 c 14771 0 3 4 0 0 0 0 0
 p 6
 c 14783 0 3 4 0 0 0 0 0
 s 150 14800 commandTime=39b3
-e 0 pos.trTime=39c3
 c 14795 0 3 4 0 0 0 0 0
 c 14809 0 3 4 0 0 0 0 0
 p 6
 c 14822 0 3 4 0 0 0 0 0
 c 14835 0 3 4 0 0 0 0 0
 s 151 14850 commandTime=39d9
-e 0 pos.trTime=39e6
 c 14846 0 3 4 0 0 0 0 0
 p 6
 c 14858 0 3 4 0 0 0 0 0
@@ -1155,14 +962,12 @@ c 14882 0 3 4 0 0 0 0 0
 p 6
 c 14895 0 3 4 0 0 0 0 0
 s 152 14900 commandTime=3a22
-e 0 pos.trTime=3a30
 c 14907 0 3 4 0 0 0 0 0
 c 14920 0 3 4 0 0 0 0 0
 p 6
 c 14932 0 3 4 0 0 0 0 0
 c 14944 0 3 4 0 0 0 0 0
 s 153 14950 commandTime=3a48
-e 0 pos.trTime=3a54
 c 14957 0 3 4 0 0 0 0 0
 p 6
 c 14969 0 3 4 0 0 0 0 0
@@ -1170,21 +975,18 @@ c 14980 0 3 4 0 0 0 0 0
 c 14992 0 3 4 0 0 0 0 0
 p 6
 s 154 15000 commandTime=3a90
-e 0 pos.trTime=3a77
 c 15005 0 3 4 0 0 0 0 0
 c 15018 0 3 4 0 0 0 0 0
 c 15030 0 3 4 0 0 0 0 0
 p 6
 c 15041 0 3 4 0 0 0 0 0
 s 155 15050 commandTime=3ab6
-e 0 pos.trTime=3ac3
 c 15053 0 3 4 0 0 0 0 0
 c 15065 0 3 4 0 0 0 0 0
 p 6
 c 15076 0 3 4 0 0 0 0 0
 c 15088 0 3 4 0 0 0 0 0
 s 156 15100 commandTime=3ad9
-e 0 pos.trTime=3ae7
 c 15100 0 3 4 0 0 0 0 0
 p 6
 c 15112 0 3 4 0 0 0 0 0
@@ -1193,20 +995,17 @@ c 15135 0 3 4 0 0 0 0 0
 p 6
 c 15148 0 3 4 0 0 0 0 0
 s 157 15150 commandTime=3b1f
-e 0 pos.trTime=3b2e
 c 15160 0 3 4 0 0 0 0 0
 c 15173 0 3 4 0 0 0 0 0
 p 6
 c 15185 0 3 4 0 0 0 0 0
 s 158 15200 commandTime=3b45
-e 0 pos.trTime=3b54
 c 15197 0 3 4 0 0 0 0 0
 c 15210 0 3 4 0 0 0 0 0
 p 6
 c 15223 0 3 4 0 0 0 0 0
 c 15237 0 3 4 0 0 0 0 0
 s 159 15250 commandTime=3b6a
-e 0 pos.trTime=3b78
 c 15250 0 3 4 0 0 0 0 0
 p 6
 c 15261 0 3 4 0 0 0 0 0
@@ -1214,21 +1013,18 @@ c 15273 0 3 4 0 0 0 0 0
 c 15284 0 3 4 0 0 0 0 0
 p 6
 s 160 15300 commandTime=3bb4
-e 0 pos.trTime=3bbf
 c 15301 0 3 4 0 0 0 0 0
 c 15313 0 3 4 0 0 0 0 0
 c 15327 0 3 4 0 0 0 0 0
 p 6
 c 15339 0 3 4 0 0 0 0 0
 s 161 15350 commandTime=3bdf
-e 0 pos.trTime=3be4
 c 15352 0 3 4 0 0 0 0 0
 c 15365 0 3 4 0 0 0 0 0
 p 6
 c 15378 0 3 4 0 0 0 0 0
 c 15390 0 3 4 0 0 0 0 0
 s 162 15400 commandTime=3c05
-e 0 pos.trTime=3c08
 c 15403 0 3 4 0 0 0 0 0
 p 6
 c 15417 0 3 4 0 0 0 0 0
@@ -1236,21 +1032,18 @@ c 15429 0 3 4 0 0 0 0 0
 c 15441 0 3 4 0 0 0 0 0
 p 6
 s 163 15450 commandTime=3c51
-e 0 pos.trTime=3c52
 c 15453 0 3 4 0 0 0 0 0
 c 15466 0 3 4 0 0 0 0 0
 c 15478 0 3 4 0 0 0 0 0
 p 6
 c 15490 0 3 4 0 0 0 0 0
 s 164 15500 commandTime=3c76
-e 0 pos.trTime=3c78
 c 15502 0 3 4 0 0 0 0 0
 c 15513 0 3 4 0 0 0 0 0
 p 6
 c 15525 0 3 4 0 0 0 0 0
 c 15537 0 3 4 0 0 0 0 0
 s 165 15550 commandTime=3c99
-e 0 pos.trTime=3c9a
 c 15549 0 3 4 0 0 0 0 0
 p 6
 c 15561 0 3 4 0 0 0 0 0
@@ -1258,7 +1051,6 @@ c 15574 0 3 4 0 0 0 0 0
 c 15587 0 3 4 0 0 0 0 0
 p 6
 s 166 15600 commandTime=3ce3
-e 0 pos.trTime=3ce4
 c 15598 0 3 4 0 0 0 0 0
 c 15610 0 3 4 0 0 0 0 0
 c 15622 0 3 4 0 0 0 0 0
@@ -1266,7 +1058,6 @@ p 6
 c 15633 0 3 4 0 0 0 0 0
 c 15644 0 3 4 0 0 0 0 0
 s 167 15650 commandTime=3d06
-e 0 pos.trTime=3d0a
 c 15657 0 3 4 0 0 0 0 0
 p 6
 c 15670 0 3 4 0 0 0 0 0
@@ -1274,21 +1065,18 @@ c 15683 0 3 4 0 0 0 0 0
 c 15696 0 3 4 0 0 0 0 0
 p 6
 s 168 15700 commandTime=3d50
-e 0 pos.trTime=3d31
 c 15709 0 3 4 0 0 0 0 0
 c 15721 0 3 4 0 0 0 0 0
 c 15734 0 3 4 0 0 0 0 0
 p 6
 c 15745 0 3 4 0 0 0 0 0
 s 169 15750 commandTime=3d76
-e 0 pos.trTime=3d7d
 c 15756 0 3 4 0 0 0 0 0
 c 15769 0 3 4 0 0 0 0 0
 p 6
 c 15782 0 3 4 0 0 0 0 0
 c 15794 0 3 4 0 0 0 0 0
 s 170 15800 commandTime=3d99
-e 0 pos.trTime=3da4
 c 15806 0 3 4 0 0 0 0 0
 p 6
 c 15817 0 3 4 0 0 0 0 0
@@ -1296,21 +1084,18 @@ c 15830 0 3 4 0 0 0 0 0
 c 15842 0 3 4 0 0 0 0 0
 p 6
 s 171 15850 commandTime=3de2
-e 0 pos.trTime=3dc8
 c 15853 0 3 4 0 0 0 0 0
 c 15865 0 3 4 0 0 0 0 0
 c 15877 0 3 4 0 0 0 0 0
 p 6
 c 15890 0 3 4 0 0 0 0 0
 s 172 15900 commandTime=3e05
-e 0 pos.trTime=3e14
 c 15903 0 3 4 0 0 0 0 0
 c 15915 0 3 4 0 0 0 0 0
 p 6
 c 15929 0 3 4 0 0 0 0 0
 c 15942 0 3 4 0 0 0 0 0
 s 173 15950 commandTime=3e2b
-e 0 pos.trTime=3e3b
 c 15956 0 3 4 0 0 0 0 0
 p 6
 c 15968 0 3 4 0 0 0 0 0
@@ -1318,21 +1103,18 @@ c 15980 0 3 4 0 0 0 0 0
 c 15993 0 3 4 0 0 0 0 0
 p 6
 s 174 16000 commandTime=3e79
-e 0 pos.trTime=3e5f
 c 16005 0 3 4 0 0 0 0 0
 c 16017 0 3 4 0 0 0 0 0
 c 16029 0 3 4 0 0 0 0 0
 p 6
 c 16041 0 3 4 0 0 0 0 0
 s 175 16050 commandTime=3e9d
-e 0 pos.trTime=3ea7
 c 16053 0 3 4 0 0 0 0 0
 c 16066 0 3 4 0 0 0 0 0
 p 6
 c 16078 0 3 4 0 0 0 0 0
 c 16090 0 3 4 0 0 0 0 0
 s 176 16100 commandTime=3ec2
-e 0 pos.trTime=3ecc
 c 16103 0 3 4 0 0 0 0 0
 p 6
 c 16115 0 3 4 0 0 0 0 0
@@ -1340,21 +1122,18 @@ c 16129 0 3 4 0 0 0 0 0
 c 16141 0 3 4 0 0 0 0 0
 p 6
 s 177 16150 commandTime=3f0d
-e 0 pos.trTime=3ef2
 c 16153 0 3 4 0 0 0 0 0
 c 16165 0 3 4 0 0 0 0 0
 c 16177 0 3 4 0 0 0 0 0
 p 6
 c 16189 0 3 4 0 0 0 0 0
 s 178 16200 commandTime=3f31
-e 0 pos.trTime=3f40
 c 16202 0 3 4 0 0 0 0 0
 c 16216 0 3 4 0 0 0 0 0
 p 6
 c 16228 0 3 4 0 0 0 0 0
 c 16241 0 3 4 0 0 0 0 0
 s 179 16250 commandTime=3f58
-e 0 pos.trTime=3f66
 c 16253 0 3 4 0 0 0 0 0
 p 6
 c 16266 0 3 4 0 0 0 0 0
@@ -1362,21 +1141,18 @@ c 16280 0 3 4 0 0 0 0 0
 c 16292 0 3 4 0 0 0 0 0
 p 6
 s 180 16300 commandTime=3fa4
-e 0 pos.trTime=3f8c
 c 16306 0 3 4 0 0 0 0 0
 c 16317 0 3 4 0 0 0 0 0
 c 16329 0 3 4 0 0 0 0 0
 p 6
 c 16341 0 3 4 0 0 0 0 0
 s 181 16350 commandTime=3fc9
-e 0 pos.trTime=3fd6
 c 16352 0 3 4 0 0 0 0 0
 c 16366 0 3 4 0 0 0 0 0
 p 6
 c 16379 0 3 4 0 0 0 0 0
 c 16391 0 3 4 0 0 0 0 0
 s 182 16400 commandTime=3fee
-e 0 pos.trTime=3ffc
 c 16404 0 3 4 0 0 0 0 0
 p 6
 c 16417 0 3 4 0 0 0 0 0
@@ -1384,21 +1160,18 @@ c 16430 0 3 4 0 0 0 0 0
 c 16442 0 3 4 0 0 0 0 0
 p 6
 s 183 16450 commandTime=403a
-e 0 pos.trTime=401f
 c 16455 0 3 4 0 0 0 0 0
 c 16466 0 3 4 0 0 0 0 0
 c 16478 0 3 4 0 0 0 0 0
 p 6
 c 16489 0 3 4 0 0 0 0 0
 s 184 16500 commandTime=405e
-e 0 pos.trTime=406b
 c 16502 0 3 4 0 0 0 0 0
 c 16514 0 3 4 0 0 0 0 0
 p 6
 c 16526 0 3 4 0 0 0 0 0
 c 16538 0 3 4 0 0 0 0 0
 s 185 16550 commandTime=4082
-e 0 pos.trTime=4090
 c 16550 0 3 4 0 0 0 0 0
 p 6
 c 16562 0 3 4 0 0 0 0 0
@@ -1406,21 +1179,18 @@ c 16575 0 3 4 0 0 0 0 0
 c 16586 0 3 4 0 0 0 0 0
 p 6
 s 186 16600 commandTime=40ca
-e 0 pos.trTime=40b3
 c 16600 0 3 4 0 0 0 0 0
 c 16612 0 3 4 0 0 0 0 0
 c 16625 0 3 4 0 0 0 0 0
 p 6
 c 16639 0 3 4 0 0 0 0 0
 s 187 16650 commandTime=40f1
-e 0 pos.trTime=40fe
 c 16652 0 3 4 0 0 0 0 0
 c 16664 0 3 4 0 0 0 0 0
 p 6
 c 16676 0 3 4 0 0 0 0 0
 c 16688 0 3 4 0 0 0 0 0
 s 188 16700 commandTime=4118
-e 0 pos.trTime=4121
 c 16700 0 3 4 0 0 0 0 0
 p 6
 c 16711 0 3 4 0 0 0 0 0
@@ -1428,7 +1198,6 @@ c 16723 0 3 4 0 0 0 0 0
 c 16735 0 3 4 0 0 0 0 0
 p 6
 s 189 16750 commandTime=415f
-e 0 pos.trTime=4146
 c 16747 0 3 4 0 0 0 0 0
 c 16759 0 3 4 0 0 0 0 0
 c 16771 0 3 4 0 0 0 0 0
@@ -1436,13 +1205,11 @@ p 6
 c 16783 0 3 4 0 0 0 0 0
 c 16795 0 3 4 0 0 0 0 0
 s 190 16800 commandTime=4183
-e 0 pos.trTime=4191
 c 16808 0 3 4 0 0 0 0 0
 p 6
 c 16820 0 3 4 0 0 0 0 0
 c 16832 0 3 4 0 0 0 0 0
 s 191 16850 commandTime=41a8
-e 0 pos.trTime=41b6
 c 16845 0 3 4 0 0 0 0 0
 p 6
 c 16857 0 3 4 0 0 0 0 0
@@ -1451,14 +1218,12 @@ c 16881 0 3 4 0 0 0 0 0
 p 6
 c 16893 0 3 4 0 0 0 0 0
 s 192 16900 commandTime=41f1
-e 0 pos.trTime=41fc
 c 16905 0 3 4 0 0 0 0 0
 c 16917 0 3 4 0 0 0 0 0
 p 6
 c 16928 0 3 4 0 0 0 0 0
 c 16939 0 3 4 0 0 0 0 0
 s 193 16950 commandTime=4215
-e 0 pos.trTime=421f
 c 16952 0 3 4 0 0 0 0 0
 p 6
 c 16965 0 3 4 0 0 0 0 0
@@ -1466,27 +1231,23 @@ c 16979 0 3 4 0 0 0 0 0
 c 16992 0 3 4 0 0 0 0 0
 p 6
 s 194 17000 commandTime=4260
-e 0 pos.trTime=4265
 c 17005 0 3 4 0 0 0 0 0
 c 17019 0 3 4 0 0 0 0 0
 c 17031 0 3 4 0 0 0 0 0
 p 6
 c 17044 0 3 4 0 0 0 0 0
 s 195 17050 commandTime=4287
-e 0 pos.trTime=4289
 c 17057 0 3 4 0 0 0 0 0
 c 17070 0 3 4 0 0 0 0 0
 p 6
 c 17083 0 3 4 0 0 0 0 0
 c 17097 0 3 4 0 0 0 0 0
 s 196 17100 commandTime=42ae
-e 0 pos.trTime=42ac
 c 17109 0 3 4 0 0 0 0 0
 p 6
 c 17121 0 3 4 0 0 0 0 0
 c 17136 0 3 4 0 0 0 0 0
 s 197 17150 commandTime=42d5
-e 0 pos.trTime=42f6
 c 17147 0 3 4 0 0 0 0 0
 p 6
 c 17160 0 3 4 0 0 0 0 0
@@ -1494,21 +1255,18 @@ c 17172 0 3 4 0 0 0 0 0
 c 17185 0 3 4 0 0 0 0 0
 p 6
 s 198 17200 commandTime=4321
-e 0 pos.trTime=4319
 c 17199 0 3 4 0 0 0 0 0
 c 17211 0 3 4 0 0 0 0 0
 c 17225 0 3 4 0 0 0 0 0
 p 6
 c 17237 0 3 4 0 0 0 0 0
 s 199 17250 commandTime=4349
-e 0 pos.trTime=433d
 c 17249 0 3 4 0 0 0 0 0
 c 17262 0 3 4 0 0 0 0 0
 p 6
 c 17274 0 3 4 0 0 0 0 0
 c 17286 0 3 4 0 0 0 0 0
 s 200 17300 commandTime=436e
-e 0 pos.trTime=4386
 c 17299 0 3 4 0 0 0 0 0
 p 6
 c 17310 0 3 4 0 0 0 0 0
@@ -1516,21 +1274,18 @@ c 17322 0 3 4 0 0 0 0 0
 c 17335 0 3 4 0 0 0 0 0
 p 6
 s 201 17350 commandTime=43b7
-e 0 pos.trTime=43aa
 c 17347 0 3 4 0 0 0 0 0
 c 17358 0 3 4 0 0 0 0 0
 c 17372 0 3 4 0 0 0 0 0
 p 6
 c 17386 0 3 4 0 0 0 0 0
 s 202 17400 commandTime=43dc
-e 0 pos.trTime=43f3
 c 17399 0 3 4 0 0 0 0 0
 c 17411 0 3 4 0 0 0 0 0
 p 6
 c 17423 0 3 4 0 0 0 0 0
 c 17436 0 3 4 0 0 0 0 0
 s 203 17450 commandTime=4403
-e 0 pos.trTime=4419
 c 17450 1000 3 4 0 0 0 0 0
 p 6
 c 17463 1000 3 4 0 0 0 0 0
@@ -1538,21 +1293,18 @@ c 17475 1000 3 4 0 0 0 0 0
 c 17486 1000 3 4 0 0 0 0 0
 p 6
 s 204 17500 commandTime=444e legsAnim=298 pm_flags=a00140 fWeaponPosFrac=3e2aaaab
-e 0 pos.trTime=443e
 c 17500 1000 3 4 0 0 0 0 0
 c 17512 1000 3 4 0 0 0 0 0
 c 17524 1000 3 4 0 0 0 0 0
 p 6
 c 17536 1000 3 4 0 0 0 0 0
 s 205 17550 commandTime=4474 fWeaponPosFrac=3e962fc9
-e 0 pos.trTime=4487
 c 17550 1000 3 4 0 0 0 0 0
 c 17562 1000 3 4 0 0 0 0 0
 p 6
 c 17574 1000 3 4 0 0 0 0 0
 c 17587 1000 3 4 0 0 0 0 0
 s 206 17600 commandTime=449a fWeaponPosFrac=3ed70a3d
-e 0 pos.trTime=44ac
 c 17600 1000 3 4 0 0 0 0 0
 p 6
 c 17612 1000 3 4 0 0 0 0 0
@@ -1560,21 +1312,18 @@ c 17624 1000 3 4 0 0 0 0 0
 c 17636 1000 3 4 0 0 0 0 0
 p 6
 s 207 17650 commandTime=44e4 fWeaponPosFrac=3f2aaaac
-e 0 pos.trTime=44cf
 c 17648 1000 3 4 0 0 0 0 0
 c 17661 1000 3 4 0 0 0 0 0
 c 17673 1000 3 4 0 0 0 0 0
 p 6
 c 17687 1000 3 4 0 0 0 0 0
 s 208 17700 commandTime=4509 fWeaponPosFrac=3f4a3d73
-e 0 pos.trTime=4518
 c 17699 1000 3 4 0 0 0 0 0
 c 17710 1000 3 4 0 0 0 0 0
 p 6
 c 17722 1000 3 4 0 0 0 0 0
 c 17735 1000 3 4 0 0 0 0 0
 s 209 17750 commandTime=452e fWeaponPosFrac=3f69d03a
-e 0 pos.trTime=453e
 c 17747 1000 3 4 0 0 0 0 0
 p 6
 c 17760 1000 3 4 0 0 0 0 0
@@ -1583,20 +1332,17 @@ c 17785 1000 3 4 0 0 0 0 0
 p 6
 c 17798 1000 3 4 0 0 0 0 0
 s 210 17800 commandTime=4579 fWeaponPosFrac=3f800000
-e 0 pos.trTime=4567
 c 17810 1000 3 4 0 0 0 0 0
 c 17822 1000 3 4 0 0 0 0 0
 p 6
 c 17834 1000 3 4 0 0 0 0 0
 s 211 17850 commandTime=459e
-e 0 pos.trTime=45b1
 c 17849 1000 3 4 0 0 0 0 0
 c 17862 1000 3 4 0 0 0 0 0
 p 6
 c 17875 1000 3 4 0 0 0 0 0
 c 17887 1000 3 4 0 0 0 0 0
 s 212 17900 commandTime=45c6
-e 0 pos.trTime=45d5
 c 17899 1000 3 4 0 0 0 0 0
 p 6
 c 17913 1000 3 4 0 0 0 0 0
@@ -1604,7 +1350,6 @@ c 17926 1000 3 4 0 0 0 0 0
 c 17938 1000 3 4 0 0 0 0 0
 p 6
 s 213 17950 commandTime=4612
-e 0 pos.trTime=45fe
 c 17949 1000 3 4 0 0 0 0 0
 c 17961 1000 3 4 0 0 0 0 0
 c 17973 1000 3 4 0 0 0 0 0
@@ -1612,13 +1357,11 @@ p 6
 c 17985 1000 3 4 0 0 0 0 0
 c 17997 1000 3 4 0 0 0 0 0
 s 214 18000 commandTime=4635
-e 0 pos.trTime=4649
 c 18010 1000 3 4 0 0 0 0 0
 p 6
 c 18022 1000 3 4 0 0 0 0 0
 c 18034 1000 3 4 0 0 0 0 0
 s 215 18050 commandTime=465a
-e 0 pos.trTime=466d
 c 18046 1000 3 4 0 0 0 0 0
 p 6
 c 18058 1001 3 4 0 0 0 0 0
@@ -1627,11 +1370,6 @@ c 18081 1001 3 4 0 0 0 0 0
 p 6
 c 18093 1001 3 4 0 0 0 0 0
 s 216 18100 commandTime=46a1 eventSequence=1 weaponTime=133 pm_flags=800140 events[0]=9e weapAnim=205 torsoTimer=550 torsoAnim=31d eFlags=42 weaponstate=3 weaponrechamber[0]=8 C[2]=4
-e 64 pos.trBase[1]=44dd0000 pos.trBase[0]=44f12000 apos.trBase[1]=42abfdb0 pos.trBase[2]=42804000 legsAnim=22a eType=2 eFlags=a0002 torsoAnim=200 groundEntityNum=3fe pos.trType=1
-e 72 pos.trBase[1]=44dcc000 pos.trBase[0]=44f10000 pos.trBase[2]=42f00000 eType=c1 otherEntityNum=1 surfType=7 eventParm=68 scale=68
-e 74 eType=d0 eventParm=3 attackerEntityNum=1
-e 75 pos.trBase[1]=44dcc000 pos.trBase[0]=44f10000 pos.trBase[2]=42f00000 eType=c1 otherEntityNum=1 surfType=7 eventParm=6a scale=53
-e- 0
 c 18104 1001 3 4 0 0 0 0 0
 c 18116 1001 3 4 0 0 0 0 0
 p 6
@@ -1670,9 +1408,6 @@ c 18372 1000 3 4 0 0 0 0 0
 p 6
 c 18384 1000 3 4 0 0 0 0 0
 s 222 18400 commandTime=47c4 weaponTime=10 torsoTimer=42d
-e- 72
-e- 74
-e- 75
 c 18397 1000 3 4 0 0 0 0 0
 c 18410 1000 3 4 0 0 0 0 0
 p 6
@@ -1687,13 +1422,11 @@ c 18482 1000 3 4 0 0 0 0 0
 p 6
 c 18494 1000 3 4 0 0 0 0 0
 s 224 18500 commandTime=4832 weaponTime=3a0 torsoTimer=3bf weaponDelay=241
-e 64 pos.trBase[1]=44dd446e pos.trBase[0]=44f124ca
 c 18507 1000 3 4 0 0 0 0 0
 c 18521 1000 3 4 0 0 0 0 0
 p 6
 c 18534 1000 3 4 0 0 0 0 0
 s 225 18550 commandTime=4859 weaponTime=379 torsoTimer=398 weaponDelay=21a
-e 64 pos.trBase[1]=44dd88dc pos.trBase[0]=44f12994
 c 18547 1000 3 4 0 0 0 0 0
 c 18559 1000 3 4 0 0 0 0 0
 p 6
@@ -1702,21 +1435,18 @@ c 18582 1000 3 4 0 0 0 0 0
 c 18594 1000 3 4 0 0 0 0 0
 p 6
 s 226 18600 commandTime=48a2 weaponTime=330 torsoTimer=34f weaponDelay=1d1
-e 64 pos.trBase[1]=44ddcd4a pos.trBase[0]=44f12e5e
 c 18606 1000 3 4 0 0 0 0 0
 c 18617 1000 3 4 0 0 0 0 0
 c 18629 1000 3 4 0 0 0 0 0
 p 6
 c 18642 1000 3 4 0 0 0 0 0
 s 227 18650 commandTime=48c5 weaponTime=30d torsoTimer=32c weaponDelay=1ae
-e 64 pos.trBase[1]=44de11b8 pos.trBase[0]=44f13328
 c 18655 1000 3 4 0 0 0 0 0
 c 18668 1000 3 4 0 0 0 0 0
 p 6
 c 18680 1000 3 4 0 0 0 0 0
 c 18692 1000 3 4 0 0 0 0 0
 s 228 18700 commandTime=48ec weaponTime=2e6 torsoTimer=305 weaponDelay=187
-e 64 pos.trBase[1]=44de5626 pos.trBase[0]=44f137f2
 c 18704 1000 3 4 0 0 0 0 0
 p 6
 c 18718 1000 3 4 0 0 0 0 0
@@ -1724,21 +1454,18 @@ c 18729 1000 3 4 0 0 0 0 0
 c 18743 1000 3 4 0 0 0 0 0
 p 6
 s 229 18750 commandTime=4937 weaponTime=29b torsoTimer=2ba weaponDelay=13c
-e 64 pos.trBase[1]=44de9a94 pos.trBase[0]=44f13cbc
 c 18754 1000 3 4 0 0 0 0 0
 c 18766 1000 3 4 0 0 0 0 0
 c 18777 1000 3 4 0 0 0 0 0
 p 6
 c 18789 1000 3 4 0 0 0 0 0
 s 230 18800 commandTime=4959 weaponTime=279 torsoTimer=298 weaponDelay=11a
-e 64 pos.trBase[1]=44dedf02 pos.trBase[0]=44f14186
 c 18801 1000 3 4 0 0 0 0 0
 c 18812 1000 3 4 0 0 0 0 0
 p 6
 c 18824 1000 3 4 0 0 0 0 0
 c 18836 1000 3 4 0 0 0 0 0
 s 231 18850 commandTime=497c weaponTime=256 torsoTimer=275 weaponDelay=f7
-e 64 pos.trBase[1]=44df2370 pos.trBase[0]=44f14650
 c 18848 1000 3 4 0 0 0 0 0
 p 6
 c 18860 1000 3 4 0 0 0 0 0
@@ -1747,20 +1474,17 @@ c 18883 1000 3 4 0 0 0 0 0
 p 6
 c 18895 1000 3 4 0 0 0 0 0
 s 232 18900 commandTime=49c3 weaponTime=20f torsoTimer=22e weaponDelay=b0
-e 64 pos.trBase[1]=44df67de pos.trBase[0]=44f14b1a
 c 18909 1000 3 4 0 0 0 0 0
 c 18922 1000 3 4 0 0 0 0 0
 p 6
 c 18934 1000 3 4 0 0 0 0 0
 s 233 18950 commandTime=49ea weaponTime=1e8 torsoTimer=207 weaponDelay=89
-e 64 pos.trBase[1]=44dfac4c pos.trBase[0]=44f14fe4
 c 18947 1000 3 4 0 0 0 0 0
 c 18959 1000 3 4 0 0 0 0 0
 p 6
 c 18972 1000 3 4 0 0 0 0 0
 c 18984 1000 3 4 0 0 0 0 0
 s 234 19000 commandTime=4a0f weaponTime=1c3 torsoTimer=1e2 weaponDelay=64
-e 64 pos.trBase[1]=44dff0ba pos.trBase[0]=44f154ae
 c 18998 1000 3 4 0 0 0 0 0
 p 6
 c 19010 1000 3 4 0 0 0 0 0
@@ -1769,14 +1493,12 @@ c 19033 1000 3 4 0 0 0 0 0
 p 6
 c 19045 1000 3 4 0 0 0 0 0
 s 235 19050 commandTime=4a59 weaponTime=179 torsoTimer=198 weaponDelay=1a
-e 64 pos.trBase[1]=44e03528 pos.trBase[0]=44f15978
 c 19056 1000 3 4 0 0 0 0 0
 c 19068 1000 3 4 0 0 0 0 0
 p 6
 c 19080 1000 3 4 0 0 0 0 0
 c 19093 1000 3 4 0 0 0 0 0
 s 236 19100 commandTime=4a7c eventSequence=3 weaponTime=156 events[2]=a2 torsoTimer=175 weaponDelay=0 weaponrechamber[0]=0
-e 64 pos.trBase[1]=44e07996 pos.trBase[0]=44f15e42
 c 19104 1000 3 4 0 0 0 0 0
 p 6
 c 19116 1000 3 4 0 0 0 0 0
@@ -1784,21 +1506,18 @@ c 19127 1000 3 4 0 0 0 0 0
 c 19139 1000 3 4 0 0 0 0 0
 p 6
 s 237 19150 commandTime=4ac3 weaponTime=10f torsoTimer=12e
-e 64 pos.trBase[1]=44e0be04 pos.trBase[0]=44f1630c
 c 19151 1000 3 4 0 0 0 0 0
 c 19162 1000 3 4 0 0 0 0 0
 c 19175 1000 3 4 0 0 0 0 0
 p 6
 c 19187 1000 3 4 0 0 0 0 0
 s 238 19200 commandTime=4ae7 weaponTime=eb torsoTimer=10a
-e 64 pos.trBase[1]=44e10272 pos.trBase[0]=44f167d6
 c 19199 1000 3 4 0 0 0 0 0
 c 19211 1000 3 4 0 0 0 0 0
 p 6
 c 19223 1000 3 4 0 0 0 0 0
 c 19235 1000 3 4 0 0 0 0 0
 s 239 19250 commandTime=4b0b weaponTime=c7 torsoTimer=e6
-e 64 pos.trBase[1]=44e146e0 pos.trBase[0]=44f16ca0
 c 19248 1000 3 4 0 0 0 0 0
 p 6
 c 19259 1000 3 4 0 0 0 0 0
@@ -1807,14 +1526,12 @@ c 19283 1000 3 4 0 0 0 0 0
 p 6
 c 19295 1000 3 4 0 0 0 0 0
 s 240 19300 commandTime=4b53 weaponTime=7f torsoTimer=9e
-e 64 pos.trBase[1]=44e18b4e pos.trBase[0]=44f1716a
 c 19306 1000 3 4 0 0 0 0 0
 c 19319 1000 3 4 0 0 0 0 0
 p 6
 c 19332 1000 3 4 0 0 0 0 0
 c 19343 1000 3 4 0 0 0 0 0
 s 241 19350 commandTime=4b77 weaponTime=5b torsoTimer=7a
-e 64 pos.trBase[1]=44e1cfbc pos.trBase[0]=44f17634
 c 19355 1000 3 4 0 0 0 0 0
 p 6
 c 19367 1000 3 4 0 0 0 0 0
@@ -1822,21 +1539,18 @@ c 19378 1000 3 4 0 0 0 0 0
 c 19391 1000 3 4 0 0 0 0 0
 p 6
 s 242 19400 commandTime=4bbf weaponTime=13 torsoTimer=32
-e 64 pos.trBase[1]=44e2a247 pos.trBase[0]=44f19315
 c 19403 1000 3 4 0 0 0 0 0
 c 19416 1000 3 4 0 0 0 0 0
 c 19429 1000 3 4 0 0 0 0 0
 p 6
 c 19441 1000 3 4 0 0 0 0 0
 s 243 19450 commandTime=4be5 weaponTime=0 torsoTimer=c torsoAnim=0 weaponstate=0
-e 64 pos.trBase[1]=44e3bbe0 pos.trBase[0]=44f1bc01
 c 19455 1000 3 4 0 0 0 0 0
 c 19468 1000 3 4 0 0 0 0 0
 p 6
 c 19480 1000 3 4 0 0 0 0 0
 c 19492 1000 3 4 0 0 0 0 0
 s 244 19500 commandTime=4c0c torsoTimer=0
-e 64 pos.trBase[1]=44e4d579 pos.trBase[0]=44f1e4ed
 c 19504 1000 3 4 0 0 0 0 0
 p 6
 c 19518 1000 3 4 0 0 0 0 0
@@ -1844,21 +1558,18 @@ c 19529 1000 3 4 0 0 0 0 0
 c 19542 1000 3 4 0 0 0 0 0
 p 6
 s 245 19550 commandTime=4c56
-e 64 pos.trBase[1]=44e57622 pos.trBase[0]=44f20155
 c 19555 1000 3 4 0 0 0 0 0
 c 19568 1000 3 4 0 0 0 0 0
 c 19579 1000 3 4 0 0 0 0 0
 p 6
 c 19590 1000 3 4 0 0 0 0 0
 s 246 19600 commandTime=4c7b
-e 64 pos.trBase[1]=44e51d0b pos.trBase[0]=44f20507
 c 19603 1000 3 4 0 0 0 0 0
 c 19615 1000 3 4 0 0 0 0 0
 p 6
 c 19627 1000 3 4 0 0 0 0 0
 c 19639 1000 3 4 0 0 0 0 0
 s 247 19650 commandTime=4c9f
-e 64 pos.trBase[1]=44e4bf07 pos.trBase[0]=44f208ee
 c 19652 0 3 4 0 0 0 0 127
 p 6
 c 19664 0 3 4 0 0 0 0 127
@@ -1866,14 +1577,12 @@ c 19676 0 3 4 0 0 0 0 127
 c 19689 0 3 4 0 0 0 0 127
 p 6
 s 248 19700 commandTime=4ce9 origin[1]=44f8e390 origin[0]=44f2ab34 bobCycle=1 velocity[1]=40800000 velocity[0]=c2440000 movementDir=ffffffa6 legsAnim=7c aimSpreadScale=423cb333 pm_flags=800000 fWeaponPosFrac=3f600000
-e 64 pos.trBase[1]=44e46ecb pos.trBase[0]=44f20c42
 c 19701 0 3 4 0 0 0 0 127
 c 19712 0 3 4 0 0 0 0 127
 c 19724 0 3 4 0 0 0 0 127
 p 6
 c 19737 0 3 4 0 0 0 0 127
 s 249 19750 commandTime=4d0c origin[1]=44f8e904 origin[0]=44f25ed1 bobCycle=4 velocity[1]=40c00000 velocity[0]=c29c0000 aimSpreadScale=42b7999a fWeaponPosFrac=3f49999b
-e 64 pos.trBase[1]=44e445f0 pos.trBase[0]=44f20df4
 c 19751 0 3 4 0 0 0 0 127
 c 19764 0 3 4 0 0 0 0 127
 p 6
@@ -1899,7 +1608,6 @@ p 6
 c 19924 0 3 4 0 0 0 0 127
 c 19936 0 3 4 0 0 0 0 127
 s 253 19950 commandTime=4dc9 origin[1]=44f89588 origin[0]=44f0ae7c velocity[1]=0 aimSpreadScale=432c2000 fWeaponPosFrac=3ea147b0
-e 64 eFlags=20002
 c 19948 0 3 4 0 0 0 0 127
 p 6
 c 19959 0 3 4 0 0 0 0 127
