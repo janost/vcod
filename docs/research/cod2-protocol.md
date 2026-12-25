@@ -2528,9 +2528,11 @@ otherwise.
   `CS_ZOMBIE` and not loopback gets `e "<reason>"` and a reliable
   `w "<reason>"` and a snapshot, twice; the masters' flatline, the game's
   shutdown, every client dropped, `svs` cleared, so `svs.time` restarts at 0)
-  then `Com_Restart`. VERIFIED, the calls. Not done in vcod: no whole-engine
-  restart for `Com_Restart` and the `svs` clear, and none of the seven
-  counters. Its `time_ms` is an `i32` that wraps at 24.8 days.
+  then `Com_Restart`. VERIFIED, the calls. The clear is 0x1d10c bytes from
+  0x8423080 (0x809438b), so the challenges and the temporary bans (0x844010c)
+  go too. VERIFIED (disassembly). vcod runs the clock's test alone
+  (`engine::tick`): the shutdown, its clock and the times kept on it cleared,
+  the map. It has none of the seven counters.
 - vcod's `engine::tick` over `Cod2Game` runs retail's order and keeps the
   killcam archive (between owed frames and after the snapshots) and vcod's own
   bots, which retail has not. Read off `VCOD_TICK_TRACE` on `bot_match`:

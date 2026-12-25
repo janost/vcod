@@ -186,7 +186,8 @@ cmd_run() {
 		echo "== $i $sc on $map, $((secs + 10)) s of play"
 		env "${env[@]}" SESSION=1 SIZE="$size" SKIP_SECS=10 BIN="$ROOT/target/release" \
 			SERVER_ARGS="--set net_ip=127.0.0.1" \
-			"$HERE/cod4_perf.sh" "$d" "$map" $((secs + 10)) > "$d.txt" 2>&1
+			"$HERE/cod4_perf.sh" "$d" "$map" $((secs + 10)) > "$d.txt" 2>&1 ||
+			die "$i $sc failed: $(tail -n 1 "$d.txt")"
 		mv "$d.txt" "$d/summary.txt" 2> /dev/null
 		python3 -I "$HERE/cod4_perf.py" --json --skip-secs 10 "$d" > "$d/summary.json" 2> /dev/null
 	done
