@@ -142,7 +142,7 @@ pub fn client_name(c: &ClientState) -> String {
         .flat_map(|k| client_u32(c, &format!("name[{}]", 4 * k)).to_le_bytes())
         .take_while(|&b| b != 0)
         .collect();
-    String::from_utf8_lossy(&bytes).into_owned()
+    vcod_common::text::latin1(&bytes)
 }
 
 pub(crate) fn ps_f32(ps: &PlayerState, name: &str) -> f32 {
@@ -156,7 +156,7 @@ pub(crate) fn vec3(f: impl Fn(usize) -> f32) -> Vec3 {
 /// An info string's value (`\key\value\...`). Unlike common's
 /// `info_value_for_key` the key matches case-blind and the bytes read lossy.
 pub fn info_value(info: &[u8], key: &str) -> Option<String> {
-    let s = String::from_utf8_lossy(info);
+    let s = vcod_common::text::latin1(info);
     let parts: Vec<&str> = s.split('\\').collect();
     parts
         .iter()
@@ -476,7 +476,7 @@ impl Cod4Session {
         if self.systeminfo_seen.as_deref() == Some(si) {
             return None;
         }
-        let out = String::from_utf8_lossy(si).into_owned();
+        let out = vcod_common::text::latin1(si);
         self.systeminfo_seen = Some(si.to_vec());
         Some(out)
     }
@@ -747,9 +747,7 @@ impl Cod4Session {
     /// it plays off the iwds there are.
     fn iwd_lists(&self) -> vcod_cod4::net::pure::IwdLists {
         match self.gamestate() {
-            Some(gs) if !self.is_demo() => {
-                vcod_cod4::net::pure::IwdLists::of(&String::from_utf8_lossy(gs.configstring(1)))
-            }
+            Some(gs) if !self.is_demo() => vcod_cod4::net::pure::IwdLists::of(&gs.text(1)),
             _ => Default::default(),
         }
     }
@@ -761,7 +759,7 @@ impl Cod4Session {
         };
         EntityAssets {
             models: (1..MAX_MODELS)
-                .map(|i| String::from_utf8_lossy(gs.configstring(CS_MODELS + i)).into_owned())
+                .map(|i| gs.text(CS_MODELS + i))
                 .filter(|s| !s.is_empty())
                 .collect(),
             weapons: weapon_list(gs).to_vec(),
@@ -898,7 +896,7 @@ impl Cod4Session {
                             Op::ServerCommand { text, .. } => {
                                 log::debug!(
                                     "cod4: server command {}",
-                                    String::from_utf8_lossy(text)
+                                    vcod_common::text::latin1(text)
                                 )
                             }
                             _ => {}
@@ -1057,11 +1055,12 @@ impl Cod4Session {
         }
     }
 
-    /// A new `name` dvar: the userinfo goes again (`CL_CheckUserinfo`,
-    /// [`Conn::set_name`]); a capture or a demo sends nothing.
-    pub fn set_name(&mut self, name: &str) {
+    /// The userinfo dvars: a changed one sends the userinfo again
+    /// (`CL_CheckUserinfo`, [`Conn::set_userinfo`]); a capture or a demo
+    /// sends nothing.
+    pub fn set_userinfo(&mut self, info: &vcod_common::net::Userinfo) {
         if let Source::Live { conn, .. } = &mut self.source {
-            conn.set_name(name);
+            conn.set_userinfo(info);
         }
     }
 
@@ -1165,7 +1164,7 @@ pub fn weapon_list(gs: &Gamestate) -> std::sync::Arc<[String]> {
     let cs = gs.configstring(CS_WEAPONS);
     LAST.with_borrow_mut(|(bytes, list)| {
         if bytes.as_slice() != cs {
-            *list = String::from_utf8_lossy(cs)
+            *list = vcod_common::text::latin1(cs)
                 .split_whitespace()
                 .map(str::to_string)
                 .collect();

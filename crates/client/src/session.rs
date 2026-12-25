@@ -653,8 +653,7 @@ impl Session {
     pub(crate) fn set_userinfo(&mut self, info: &vcod_common::net::Userinfo) {
         match self {
             Session::Cod2(c) => c.set_userinfo(info),
-            // CoD4's userinfo carries only `name` of these (`Conn::set_name`).
-            Session::Cod4(c) => c.session.set_name(&info.name),
+            Session::Cod4(c) => c.session.set_userinfo(info),
             Session::Cod1 | Session::Cod4Menu(_) => {}
         }
     }

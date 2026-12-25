@@ -402,7 +402,7 @@ pub fn is_looking_at(
 ) -> Result<Value, ErrorKind> {
     let slot = client_receiver(host, recv)?.index();
     let looking = match args.first() {
-        Some(Value::Entity(id)) => host.clients[slot].lookat == Some(*id),
+        Some(Value::Entity(id)) => host.clients[slot].life.lookat == Some(*id),
         _ => false,
     };
     Ok(Value::Int(i32::from(looking)))
@@ -549,9 +549,7 @@ fn script_say(
     let slot = client_receiver(host, recv)?.index();
     let mut text = format!("\u{14}{}", super::message::construct(host, cx, args));
     // The 0x3ff-byte buffer behind the leading byte.
-    while text.len() > 0x3ff {
-        text.pop();
-    }
+    vcod_common::text::truncate_bytes(&mut text, 0x3ff);
     host.say(cx, slot, None, mode, &text);
     Ok(Value::Undefined)
 }
@@ -1557,14 +1555,14 @@ mod tests {
             let recv = Some(Target::Entity(c));
             let zone = host.ents.spawn(cx).unwrap();
             let other = host.ents.spawn(cx).unwrap();
-            host.clients[0].lookat = Some(zone);
+            host.clients[0].life.lookat = Some(zone);
             let ask = |host: &mut GameHost, cx: &mut Cx, args: &[Value]| {
                 is_looking_at(host, cx, recv, args).unwrap()
             };
             assert_eq!(ask(&mut host, cx, &[Value::Entity(zone)]), Value::Int(1));
             assert_eq!(ask(&mut host, cx, &[Value::Entity(other)]), Value::Int(0));
             assert_eq!(ask(&mut host, cx, &[Value::Int(3)]), Value::Int(0));
-            host.clients[0].lookat = None;
+            host.clients[0].life.lookat = None;
             assert_eq!(ask(&mut host, cx, &[Value::Entity(zone)]), Value::Int(0));
 
             let non_client = Some(Target::Entity(other));
@@ -1743,11 +1741,7 @@ mod tests {
     fn a_localized_value_carries_its_substitution_arguments() {
         let (mut vm, mut host) = fixture();
         vm.with_cx(|cx| {
-            let e = host.ents.spawn_client(cx, 0, None).unwrap();
-            let name = Value::String(cx.intern_exact("vcod"));
-            if let Some(c) = host.ents.get_mut(e).and_then(|x| x.client.as_mut()) {
-                c[0] = name;
-            }
+            let e = host.connect_client(cx, 0, "vcod").unwrap();
             let cvar = Value::String(cx.intern_exact("cg_objectiveText"));
             let text = Value::Localized(cx.intern_exact("MPSCRIPT_WINS"));
             set_client_cvar(

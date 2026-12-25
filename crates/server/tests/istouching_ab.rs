@@ -40,7 +40,7 @@ fn ours(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
     )
 }
 
-fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>) {
     let Some(fs) = fs else {
         return;
     };
@@ -50,7 +50,7 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
             eprintln!("{l}");
         }
     }
-    let retail = std::fs::read_to_string(format!("tests/fixtures/istouching/{fixture}"))
+    let retail = std::fs::read_to_string("tests/fixtures/istouching/mp_carentan-1.1.txt")
         .expect("the capture");
     assert_eq!(
         probe_lines(ours.iter().map(String::as_str)),
@@ -61,17 +61,17 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
 /// Needs `COD_DIR` at a 1.1 install.
 #[test]
 fn is_touching_follows_the_stance_box_like_retail_1_1() {
-    check(vcod_common::testing::game_fs_11(), "mp_carentan-1.1.txt");
+    check(vcod_common::testing::game_fs_11());
 }
 
 /// Needs `COD_DIR` at a 1.5 install.
 #[test]
 fn is_touching_follows_the_stance_box_like_retail_1_5() {
-    check(vcod_common::testing::game_fs_15(), "mp_carentan-1.5.txt");
+    check(vcod_common::testing::game_fs_15());
 }
 
 /// Needs `COD_DIR` at a UO install.
 #[test]
 fn is_touching_follows_the_stance_box_like_retail_uo() {
-    check(vcod_common::testing::uo_fs(), "mp_carentan-uo.txt");
+    check(vcod_common::testing::uo_fs());
 }

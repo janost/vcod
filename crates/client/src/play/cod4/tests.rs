@@ -222,7 +222,7 @@ fn replay_av(name: &str) -> Option<AvCounts> {
         let fired = s.take_fired();
         let Some(gs) = s.gamestate() else { continue };
         let weapons = weapon_list(gs);
-        let cs = |k: u16| String::from_utf8_lossy(gs.configstring(k)).into_owned();
+        let cs = |k: u16| gs.text(k);
         for f in &fired {
             for c in sounds.cues(f, &weapons, &cs) {
                 *n.sounds.entry(c.alias).or_default() += 1;

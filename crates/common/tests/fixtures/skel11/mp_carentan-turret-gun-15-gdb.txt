@@ -1,4 +1,6 @@
-# Retail 1.5b's gun skeleton at the turret round's muzzle, under gdb.
+# Retail 1.5b's gun skeleton at the turret round's muzzle, under gdb. UO 1.51b's
+# (`-hitgrid-uo`, stops at 0x79188 and 0x5aa90, `r.currentOrigin` 0x13c,
+# `r.currentAngles` 0x148) reads the same words.
 # Recipe: the `-hitgrid-15` recipe (cod11-turrets.md 13.6) on mp_carentan,
 # the server under gdb with two breakpoints that only read: after
 # `trap_DObjGetMatrixArray` in `G_DObjGetLocalTagMatrix` (game.mp

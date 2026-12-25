@@ -1568,16 +1568,35 @@ vcod change:
 
 The allow list (`ALLOWED`), what vcod still draws unlike retail:
 
-- `wc_ambient_t0c0` (119): `vertcol_shaded_fog.hlsl` lerps the colour to
-  `materialColor.rgb` by `materialColor.a`. VERIFIED (bytecode, mp_creek).
-  vcod draws the colour map times the vertex colour.
 - Material stubs (`,mc/lambert1`, 55 static model surfaces on 7 maps):
   the material lives in another zone, which the map load does not read.
 
 `cod4_weapon_and_effect_materials_draw_as_retail` allows no weapon or
 entity set past those (`ENTITY_ALLOWED` is empty: the entity passes bind
-the probes, 9.7); its effect list allows the fx pass's (InvDestColor,
-One) drawn as a plain add (cod4-effects.md 9).
+the probes, 9.7), and no effect.
+
+`wc_ambient_t0c0` (119) draws the colour map times the vertex colour.
+`vertcol_shaded_fog.hlsl` lerps that to `materialColor.rgb` by
+`materialColor.a`, and the alpha is 0 in the world's passes:
+
+- `materialColor` is not a material's constant but code constant 0x28 (an
+  argument of type 5 onto c1), and no material of the 21 maps or
+  `common_mp` holds one of that name. VERIFIED (bytecode and arguments,
+  mp_creek; the zones).
+- A code constant lies at + 0x800 + 16 times its index in the command
+  buffer's source state (0x63b6e0). Constant 0x28 has two writers, both
+  on the global state at 0xd53f5f0: the render command handler 0x6136e0
+  (0x6136f9-0x61371c) and 0x633a00, which stores ones
+  (0x633a5f-0x633a76). VERIFIED (the instructions).
+- A world pass sets its state up anew: 0x633430 clears it and copies 0x430
+  bytes from the view's input at `GfxViewInfo` + 0x6380 (0x649af2,
+  0x64ad91) onto + 0x800, and keeps constant 0x28 as copied (index 0x20
+  up, 2 in the table at 0x6afde8). VERIFIED (the instructions,
+  0x63343c-0x6334ab).
+- No store reaches the view input's + 0x280, and the views lie in the
+  executable's zeroed data (0xcedc500, `imul 0x19ec0` at 0x5f64f0), so the
+  constant is (0, 0, 0, 0) and the lerp keeps the colour. INFERRED (the
+  absence of a store).
 
 ### 9.6 Normal, specular and detail maps
 
@@ -1933,7 +1952,7 @@ L8 height map at the frame's time, bound as its normal map. Gates:
 - The vertex layer data.
 - Entities marking their primary light used for the spot history (3.5);
   the view model's sun shadow map (3.6).
-- The census's allow list (9.5): `wc_ambient_t0c0`'s tint, material stubs.
+- The census's allow list (9.5): material stubs.
   `wc_l_sm_a0c0` (12 surfaces) draws (One, One) without its vertex alpha
   (8.1).
 - Water: the sampler state retail sets on the height map and the probe

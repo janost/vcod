@@ -394,10 +394,8 @@ impl ScriptRuntime {
         now_ms: i32,
     ) {
         let host = &mut self.host;
-        let spawned = self.vm.with_cx(|cx| {
-            host.missiles.fire_grenade(
-                &mut host.ents,
-                &mut host.holdrand,
+        self.vm.with_cx(|cx| {
+            host.fire_grenade(
                 cx,
                 model,
                 owner,
@@ -409,21 +407,6 @@ impl ScriptRuntime {
                 now_ms,
             )
         });
-        match spawned {
-            Ok(id) => {
-                let (kind, take_damage) =
-                    host.weapons.get(weapon as usize).map_or((0, false), |d| {
-                        (
-                            crate::game::missile::explosion_type(&d.proj_explosion_type),
-                            d.take_damage,
-                        )
-                    });
-                if host.missiles.set_uo_kind(id, kind, take_damage, now_ms) {
-                    host.link_shootable(id);
-                }
-            }
-            Err(e) => log::warn!("the grenade client {owner} threw was not spawned: {e:?}"),
-        }
     }
 
     /// `fire_artillery_barrage` (game.mp.uo 0x601fb) for a strike `owner`

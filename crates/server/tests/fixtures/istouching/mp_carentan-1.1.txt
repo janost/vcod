@@ -1,4 +1,4 @@
-# client-probes/probe_istouching on retail 1.1d, mp_carentan, 2026-10-21: one --probe-uo-weapon direct axis client (recipe in the client probes' README).
+# client-probes/probe_istouching on retail 1.1d, 1.5b and UO 1.51b, the same lines on all three, mp_carentan, 2026-10-21: one --probe-uo-weapon direct axis client (recipe in the client probes' README).
 PROBE site (932.00, -376.00, -151.88) default
 PROBE phase stand playing (932.00, -376.00, -151.88)
 PROBE edge stand bottom 0 11

@@ -146,24 +146,27 @@ impl ConnectOpts {
     }
 
     /// The userinfo string: CoD2's stock keys (cod2-protocol.md 1.2), the
-    /// values stripped of `\`, `;` and `"`, which an info string cannot
-    /// carry. `connect` adds `protocol`, `challenge` and `qport`.
+    /// values [`vcod_common::net::Userinfo::cleaned`]. `connect` adds
+    /// `protocol`, `challenge` and `qport`.
     pub fn userinfo(&self) -> String {
-        let clean = |v: &str| -> String {
-            v.chars()
-                .filter(|c| !matches!(c, '\\' | ';' | '"'))
-                .collect()
-        };
+        let v = vcod_common::net::Userinfo {
+            name: self.name.clone(),
+            rate: self.rate.clone(),
+            snaps: self.snaps.clone(),
+            password: self.password.clone(),
+            ..Default::default()
+        }
+        .cleaned();
         let mut ui = format!(
             "\\name\\{}\\rate\\{}\\snaps\\{}\\cl_punkbuster\\0\\cl_voice\\{}\\cl_wwwDownload\\{}",
-            clean(&self.name),
-            clean(&self.rate),
-            clean(&self.snaps),
+            v.name,
+            v.rate,
+            v.snaps,
             u8::from(self.voice),
             u8::from(self.www_download)
         );
-        if !self.password.is_empty() {
-            ui.push_str(&format!("\\password\\{}", clean(&self.password)));
+        if !v.password.is_empty() {
+            ui.push_str(&format!("\\password\\{}", v.password));
         }
         ui
     }
@@ -492,26 +495,17 @@ fn ask_keyed_paced<T>(
 mod tests {
     use super::*;
 
-    /// A loopback server answering each `getchallenge` with `reply`: what
-    /// the challenge ask comes back with, with and without a key.
-    fn challenge_with(reply: &'static str, key: Option<CdKey>) -> anyhow::Result<i32> {
+    /// What the challenge ask of a loopback server comes back with, `reply` in
+    /// the socket before the ask so that no thread has to run in time.
+    fn challenge_with(reply: &str, key: Option<CdKey>) -> anyhow::Result<i32> {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         let addr = server.local_addr().unwrap();
-        std::thread::spawn(move || {
-            let mut buf = [0u8; 256];
-            server
-                .set_read_timeout(Some(Duration::from_secs(6)))
-                .unwrap();
-            while let Ok((n, from)) = server.recv_from(&mut buf) {
-                if buf[..n].starts_with(b"\xff\xff\xff\xffgetchallenge") {
-                    let _ = server.send_to(&oob::packet(reply), from);
-                }
-            }
-        });
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
         sock.connect(addr).unwrap();
         sock.set_read_timeout(Some(Duration::from_millis(5)))
             .unwrap();
+        let me = sock.local_addr().unwrap();
+        server.send_to(&oob::packet(reply), me).unwrap();
         let auth = KeyAuth {
             server: sock.peer_addr().ok(),
             key,
@@ -520,14 +514,12 @@ mod tests {
             Reply::Challenge(c) => Some(*c),
             _ => None,
         };
-        ask_keyed_paced(
-            &sock,
-            &oob::getchallenge(None),
-            Some(&auth),
-            &Cancel::new(None, addr),
-            want,
-            Duration::from_millis(10),
-        )
+        let ask = oob::getchallenge(None);
+        let cancel = Cancel::new(None, addr);
+        let wait = Duration::from_millis(10);
+        let r = ask_keyed_paced(&sock, &ask, Some(&auth), &cancel, want, wait);
+        assert_eq!(packet(&server, "getchallenge"), me);
+        r
     }
 
     #[test]

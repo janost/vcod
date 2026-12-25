@@ -1360,8 +1360,8 @@ off that order: `FireWeapon` reads a truncated origin, so the muzzle is
 `trunc(trunc(origin) + (0, 0, viewHeightCurrent) + lean)`, which differs from
 `trunc(eye)` by one unit on z wherever the feet sit at a negative fractional
 height. VERIFIED: both throws of the pair capture
-(`mp_carentan-tdm-grenade-shooter.txt`) stand at z -23.9 and leave from
-`trBase` z 37, where `trunc(eye)` is 36 (11.4).
+(`mp_carentan-tdm-grenade-shooter.txt`, in git at 3d5a0e8a4) stand at z -23.9
+and leave from `trBase` z 37, where `trunc(eye)` is 36 (11.4).
 
 VERIFIED: the melee swing's muzzle is built by `FireWeaponMelee` (`0x69504`),
 which calls `Weapon_Melee` (`0x69614`): the same `ps+0xD0` add (`0x6957e`),
@@ -2380,7 +2380,7 @@ yaw, holds the whole collision mesh, so the reject only saves work there.
 
 VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b, mp_carentan,
 `client-probes/probe_modelbounds`, fixtures
-`mp_carentan-scriptmodel-bounds{,-1.5,-uo}.txt`, recipe in each header):
+`mp_carentan-scriptmodel-bounds{,-1.5}.txt`, recipe in each header):
 level `bulletTrace`s across a `vehicle_car` 200 above the first tdm spawn
 stop on it at its nose's 94 and not at 95 or past, at yaw 0, 90 and 180;
 at yaw 45 they stop on it out to 98 along its forward (69 on each axis,
@@ -2484,7 +2484,7 @@ past that hit, though its own fraction, backed off 0.125 units, is smaller.
 
 **Measured.** VERIFIED, live (retail 1.1d, 1.5b and UO 1.51b, 2026-11-26,
 mp_brecourt, `client-probes/probe_scriptmodel`'s surfs part, fixtures
-`mp_brecourt-scriptmodel-surfs{,-1.5,-uo,-panzeriv-uo}.txt`, recipe in
+`mp_brecourt-scriptmodel-surfs{,-panzeriv-uo}.txt`, recipe in
 each header): a `vehicle_german_kubelwagen` (17 surfaces, each on its own
 bone) and, on UO, an `mp_vehicle_panzeriv` (5) are spawned 300 over a
 spawn point at yaw 0 and then 90, and `bulletTrace`s run along segments
@@ -5197,10 +5197,10 @@ the sentinel for "the damage carried no direction".
 whose pitch is `-atan2(z, |xy|)` and whose two angles are both wrapped
 into [0, 360) (14.8, "`vectorToAngles`"), so a direction a little up reads a
 pitch just under 360. VERIFIED, `mp_carentan-tdm-grenade-target.txt`
-(ms 9557): a frag going off under the standing target knocked him
-(-86.9, -0.6, 14.0) and wrote `damageYaw` 128 and `damagePitch` 249, 350.9
-degrees, about 9 up; Q3's `vectoangles` (pitch `+atan2`) would have written
-6. VERIFIED, `mp_carentan-tdm-hit-target.txt`: a level carbine hit with
+(in git at 3d5a0e8a4, ms 9557): a frag going off under the standing target
+knocked him (-86.9, -0.6, 14.0) and wrote `damageYaw` 128 and `damagePitch`
+249, 350.9 degrees, about 9 up; Q3's `vectoangles` (pitch `+atan2`) would have
+written 6. VERIFIED, `mp_carentan-tdm-hit-target.txt`: a level carbine hit with
 knockback z 0.1 wrote `damagePitch` 255. vcod:
 `a_blast_from_below_writes_the_capture_s_pitch_byte` pins the grenade line
 (Q3's sign is the trap).
@@ -5247,14 +5247,15 @@ in `crates/server/tests/fixtures/playerstate/`.
 
 It takes two runs, because one gametype cannot give both halves:
 
-- `mp_carentan-dm-hit-target.txt` and `-hit-shooter.txt` hold the **death
-  half**. VERIFIED: in every deathmatch run the two probes stood 2000 to 4500
-  units apart, the shooter's walk never closed it inside its 150 s limit, its
-  fixture carries `# BROKEN no line of sight`, and the target's `damageEvent`
-  never moves. INFERRED: the distance is deathmatch's spawn picker placing a
-  respawning client away from the other one. VERIFIED: that pair was taken
-  before the probe's aim was corrected, so its shooter `viewangles` column does
-  not point at the target; nothing in the death half reads that column.
+- `mp_carentan-dm-hit-target.txt` and `-hit-shooter.txt` (in git at 3d5a0e8a4)
+  hold the **death half**. VERIFIED: in every deathmatch run the two probes
+  stood 2000 to 4500 units apart, the shooter's walk never closed it inside
+  its 150 s limit, its fixture carries `# BROKEN no line of sight`, and the
+  target's `damageEvent` never moves. INFERRED: the distance is deathmatch's
+  spawn picker placing a respawning client away from the other one. VERIFIED:
+  that pair was taken before the probe's aim was corrected, so its shooter
+  `viewangles` column does not point at the target; nothing in the death half
+  reads that column.
 - `mp_carentan-tdm-hit-target.txt` and `-hit-shooter.txt` hold the **hit
   half**, captured with `+set g_gametype tdm +set scr_friendlyfire 1` and both
   probes on `allies`. VERIFIED: in team deathmatch the two spawned 143 to 563
@@ -5475,7 +5476,7 @@ probe logging `D;...;head` and `MOD_HEAD_SHOT`, and ADS and reload by eye.
 ### 9.1 What matches
 
 VERIFIED, `mp_carentan` `dm`, field for field against
-`mp_carentan-dm-hit-target.txt`:
+`mp_carentan-dm-hit-target.txt` (in git at 3d5a0e8a4):
 
 | frame | fields that match |
 |---|---|
@@ -6247,7 +6248,8 @@ missile does not move in that cmd, and its first `G_RunMissile` is the next
 `G_RunFrame`'s, which evaluates the arc one frame past `trTime`. The fuse
 counts from the same previous-frame `level.time`.
 
-VERIFIED, the pair capture `mp_carentan-tdm-grenade-shooter.txt`: the first
+VERIFIED, the pair capture `mp_carentan-tdm-grenade-shooter.txt` (in git at
+3d5a0e8a4): the first
 throw's missile first reaches the wire on the snapshot at `serverTime`
 1193050 reading `trTime` 1193000, `trBase` (1443, 3394, 37) and `trDelta`
 (-873, -342, -85), and its `origin` there, 1399.3 on x, is the arc evaluated
@@ -6640,7 +6642,8 @@ field only.
 
 VERIFIED, live (retail 1.1d, 2026-11-14, the same recipe with both
 clients' `CMDS` lines kept: `mp_carentan-scriptmodel-prone-rest-cmds.txt`,
-`mp_brecourt-scriptmodel-prone-rest-cmds.txt`): the carentan rest moves
+`mp_brecourt-scriptmodel-prone-rest-cmds.txt`, the latter in git at
+3d5a0e8a4): the carentan rest moves
 with the cmd timing, (1459.23, 2701.89, -1.08) against the older
 capture's (1459.67, 2702.32, -1.35). With each client's cmds sent on
 their logged stamps, three a frame as the net probe sends them, ours
@@ -7272,7 +7275,7 @@ VERIFIED: on the committed take the first traces of `cook_release`
 it the other way round, `pin_out` alone opening on the pullback).
 VERIFIED: `to_frag`'s last trace is `serverTime` 16700 at `weaponstate` 0,
 so no snapshot is missing between the two steps. INFERRED, off
-`CombatProbe::step` in `crates/client/src/probe/combat.rs`: a step's clock starts
+`CombatProbe::step` in `crates/client/src/probe/combat.rs` at commit 33aed57a1: a step's clock starts
 on the probe's first iteration after the step before it ended, and a
 snapshot already traced is not traced again, so a step's first trace is
 whichever snapshot arrives next, before or after its first cmd reached the
@@ -7837,8 +7840,8 @@ players in range. INFERRED: the builtin's write of 0 lands on its own copy,
 and the flag stays set until script clears it.
 
 What is left of the `radiusDamage` divergence entry in
-`cod11-gsc-language.md` after this: the victim walk's order and reach, the
-standing box the builtin measures a victim with. The flag is not among them,
+`cod11-gsc-language.md` after this: the victim walk's order and reach.
+The flag is not among them,
 and neither is the attacker: vcod hands the callbacks the world entity too.
 
 ### 14.3 `CanDamage`
@@ -7894,6 +7897,13 @@ the body centre plus four points at the corners of a 30-unit-wide, body-tall
 rectangle held broadside to the blast. UNVERIFIED: which of the four corners
 gets which sign pair, which the register shuffling did not make legible and
 which does not matter to a symmetric set.
+
+VERIFIED (the instructions): 1.5b and UO add the same field of the target's
+own playerstate, 1.1d's `client+0xD0` at 0x4a0d9, 1.5b's `+0xd0` at
+0x47613, UO's `+0xf8` at 0x50460, each ahead of its `G_AddLean` call.
+INFERRED: it is `viewHeightCurrent`, so a crouched or prone player behind
+low cover is probed no higher than his eye, by a script's blast as by a
+grenade's.
 
 **Which origin a client is read at.** The muzzle starts from the snapped
 origin because `FireWeapon` runs inside the window where
@@ -7958,8 +7968,11 @@ any of this, which 4.6 already said.
 `Cod1Module::run_frame_cod1` walking each of the frame's explosions where it delivers
 damage, so a grenade damages on the frame it goes off, and the
 `radiusDamage` builtin (`builtins/combat.rs`) walking the same `Blast` for a
-script's own; both walks are 14.5's. The divergences left are listed in
-`cod11-gsc-language.md`'s `radiusDamage` entry. Every victim is measured
+script's own; both walks are 14.5's. The builtin takes the box and the eye
+off `HostClient::height` and `eye_offset`, mirrored from the sim after the
+tick's cmds (`a_script_s_blast_measures_a_player_in_his_stance`). The
+divergences left are listed in `cod11-gsc-language.md`'s `radiusDamage`
+entry. Every victim is measured
 and probed at its unsnapped origin, and the second chance's midpoint is
 taken at `BlastVictim::link_origin`: `ClientSim::link_origin` for a
 grenade's blast, the truncated origin unless the client is linked or its last
@@ -9101,8 +9114,8 @@ the same lines (`a_round_on_a_script_spawned_trigger_damage_matches_retail_uo`).
 belltower was captured on 2026-11-28 (14.8.3). A grenade blast's charges were open until the 2026-11-28 retake
 below (a 2026-11-14 UO recapture of
 `probe_dmgshot` with the client's cmd times,
-`fixtures/triggers/mp_uo_stanjel-dmgshot-uo.txt`, replayed on them by
-`tests/common`'s `direct_replay`, holds every round and swing line, but
+`triggers/mp_uo_stanjel-dmgshot-uo.txt`, in git at 3d5a0e8a4, replayed on them
+by `tests/common`'s `direct_replay`, holds every round and swing line, but
 ours' frag rests 3 units off retail's and charges one bush 27 against 26:
 it leaves (-1853.50, 3240.49, 37.16) where retail's left (-1853.47,
 3244.39, 34.04), the same along x, 3.9 apart along the view's right and
@@ -9719,7 +9732,7 @@ centre.
 
 ### 15.6 Measured: the scoped kar98k on retail, and on ours
 
-The `--probe-sway` run: join axis on `mp_carentan` under `tdm` with
+The `--probe-sway` run (a probe mode of commit 33aed57a1): join axis on `mp_carentan` under `tdm` with
 `kar98k_sniper_mp`, turn to the longest clear sightline from the spawn, raise
 the sight, tap eight shots standing still, and print every bullet-impact
 temp entity's origin beside the eye and view. The file spells `adsSpread 0`,
@@ -11061,9 +11074,8 @@ steps the sway, the angles and the movement term once a frame, called by
 posed (not on pm_type 4 or 5, dead or on a mounted gun; vcod has no
 `cg_thirdPerson`), and returns a `GunPose`; `OnlineView::frame` adds the lean, the landing's quarter and
 draws the model with `AnglesToAxis(angles)` as its axes in the view's
-frame. The scope overlay centres on the same step's angles. `--walk`
-draws off `GunAim` too, without lean or landing. `OnlineView::draw_gun`
-carries `cg_drawGun`.
+frame. The scope overlay centres on the same step's angles.
+`OnlineView::draw_gun` carries `cg_drawGun`.
 
 ### 17.5 The landing dip
 

@@ -363,7 +363,7 @@ impl Server {
                 self.print(&format!("execing {arg}\n"));
                 self.core
                     .console
-                    .push_front(String::from_utf8_lossy(&bytes).into_owned());
+                    .push_front(vcod_common::text::utf8_or_latin1(bytes));
             }
             None => self.print(&format!("couldn't exec {arg}\n")),
         }
@@ -1028,7 +1028,7 @@ mod tests {
             return None;
         };
         for (name, text) in files {
-            fs.overlay(name, text.as_bytes().to_vec());
+            fs.overlay(name, vcod_common::text::latin1_bytes(text));
         }
         let fs = Rc::new(fs);
         let mut sv = Server::new(
@@ -1068,7 +1068,7 @@ mod tests {
     fn uo_rotation_exec_runs_the_file_after_a_noautoexec_map() {
         let mut now = Instant::now();
         let files = [
-            ("rot_a.cfg", "set vc_cfg rot_a\n"),
+            ("rot_a.cfg", "set vc_cfg \"r\u{f6}t_a\"\n"),
             ("mp_carentan_tdm.cfg", "set vc_cfg tdm\n"),
         ];
         let Some(mut sv) = uo_carentan(&files, now) else {
@@ -1076,7 +1076,10 @@ mod tests {
         };
         let (out, queue) = rotate_once(&mut sv, "exec rot_a map mp_carentan", now);
         assert_eq!(out, "print\nexecing rot_a\n");
-        assert_eq!(queue, ["map mp_carentan noautoexec", "set vc_cfg rot_a\n"]);
+        assert_eq!(
+            queue,
+            ["map mp_carentan noautoexec", "set vc_cfg \"r\u{f6}t_a\"\n"]
+        );
         let (out, queue) = rotate_once(&mut sv, "exec nothere map mp_carentan", now);
         assert_eq!(out, "print\ncouldn't exec nothere\n");
         assert_eq!(queue, ["map mp_carentan noautoexec"]);
@@ -1089,7 +1092,7 @@ mod tests {
         sv.push_console("map_rotate");
         now += Duration::from_secs(1);
         sv.tick(now);
-        assert_eq!(sv.level_cvar("vc_cfg").as_deref(), Some("rot_a"));
+        assert_eq!(sv.level_cvar("vc_cfg").as_deref(), Some("r\u{f6}t_a"));
     }
 
     /// `allow_jeeps <v>`: a forced `Cvar_Set` the running level reads at

@@ -32,12 +32,11 @@ The game is the detected install's (or `--game`'s).
 | CoD1, UO | `vcod <map>` | flies over the map |
 | CoD2 | bare `vcod` | CoD2's main menu (`cod2_front.rs`); its `connect` joins |
 | CoD2 | `--connect` | spectates or plays through `play::cod2`, not `NetClient` (`Mode::Cod2`) |
-| CoD2 | `vcod <map>` | flies (`Mode::Fly`); no walk |
+| CoD2 | `vcod <map>` | flies (`Mode::Fly`) |
 | CoD4 | bare `vcod` | 1.7's main menu (`cod4_front`, `Session::Cod4Menu`) |
 | CoD4 | `--connect` | plays or spectates through `play::cod4` (script menus `play::cod4_menus`, keys `play::cod4_input`) |
 | CoD4 | `--capture <file>` | watches a committed datagram capture |
 | CoD4 | `vcod <map>` | flies over the map's zone (`cod4_fly`) |
-| CoD1, UO | `vcod <map> --walk` | debug only: an early offline walk mode |
 
 - The client joins 1.1, 1.5 (protocol 6, `net::protocol::PROTOCOL_V6`,
   `cod15-protocol-diff.md`) and UO 1.51 servers, vehicles included (protocol

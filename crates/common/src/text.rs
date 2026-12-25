@@ -82,6 +82,29 @@ pub fn latin1_bytes(s: &str) -> Vec<u8> {
     s.chars().map(|c| u8::try_from(c).unwrap_or(b'.')).collect()
 }
 
+/// The bytes a client sends a reliable command as: [`latin1_bytes`] with
+/// 0x92 as `'`, which is how the server's reader keeps it. Both sides key
+/// the scramble on this copy (cod2-protocol.md 2.4).
+pub fn client_command_bytes(s: &str) -> Vec<u8> {
+    let mut bytes = latin1_bytes(s);
+    for b in bytes.iter_mut().filter(|b| **b == 0x92) {
+        *b = b'\'';
+    }
+    bytes
+}
+
+/// Bytes `start..end` of a retail string, one char here each, clamped to
+/// its length.
+pub fn byte_slice(s: &str, start: usize, end: usize) -> &str {
+    let at = |n: usize| s.char_indices().nth(n).map_or(s.len(), |(i, _)| i);
+    &s[at(start)..at(end.max(start))]
+}
+
+/// Cuts `s` to its first `n` retail bytes ([`byte_slice`]).
+pub fn truncate_bytes(s: &mut String, n: usize) {
+    s.truncate(byte_slice(s, 0, n).len());
+}
+
 /// `Q_CleanStr` (CoD2's `I_CleanStr`): colour codes out (`^` and the
 /// character after it, unless that is another `^`), then anything outside
 /// printable ASCII.

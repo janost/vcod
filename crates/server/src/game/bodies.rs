@@ -419,7 +419,7 @@ mod tests {
 
     /// Nothing frees a body on a timer; only the ninth death does. The dm
     /// hit fixture's first corpse is still on the wire 190 s after it died
-    /// (`crates/server/tests/fixtures/playerstate/mp_carentan-dm-hit-target.txt`).
+    /// (`playerstate/mp_carentan-dm-hit-target.txt`, in git at 3d5a0e8a4).
     #[test]
     fn a_body_outlives_any_timer_and_only_reuse_frees_it() {
         let p = &PROTOCOL_V1;

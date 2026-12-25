@@ -1,5 +1,5 @@
 //! A `spawnTriggerMount` on a United Offensive server against retail's
-//! capture of the same mount: `mp_foy-dm-slope-8ms-uofoot-mount.txt`, a
+//! capture of the same mount: `mp_foy-dm-slope-8ms-uofoot-mount-fires.txt`, a
 //! `--save-slope --probe-uofoot` client holding `mg30cal_mp` in front of
 //! `client-probes/probe_uofoot`'s crouched script trigger
 //! (docs/research/coduo-movement.md 11). Ours runs the same probe gametype,
@@ -7,8 +7,8 @@
 //! compares the run of states the snapshots carried: `pm_flags` (the
 //! bipod's sight bit and the stance), `serverCursorHint` and its value.
 //!
-//! The `-mount-fires` capture of the same script under `probe_fires 1`
-//! logs each `"trigger"` the mount raised (`mp_foy-uofoot-mount-fires-uo.txt`):
+//! That capture ran under `probe_fires 1`, whose server log
+//! (`mp_foy-uofoot-mount-fires-uo.txt`) holds each `"trigger"` the mount raised:
 //! one per cmd the server ran, which ours has to match.
 //!
 //! `MOUNT_REPORT=1` prints both runs. Needs `COD_DIR` at a UO install;
@@ -240,11 +240,11 @@ fn runs(states: &[State]) -> Vec<(State, usize)> {
 /// Both sides' runs, `MOUNT_REPORT=1` printing them, compared: the same
 /// states in the same order, each about as long (the cmds are retail's, the
 /// snapshot grid is not).
-fn check(spot: (&str, [f32; 2])) {
+fn check(spot: (&str, [f32; 2]), tag: &str) {
     if vcod_common::testing::uo_fs().is_none() {
         return;
     }
-    let (retail_states, cmds) = retail(spot.0);
+    let (retail_states, cmds) = retail(tag);
     let ours_states = ours(spot, &cmds);
     let (retail, ours) = (runs(&retail_states), runs(&ours_states));
     if std::env::var_os("MOUNT_REPORT").is_some() {
@@ -274,7 +274,7 @@ fn check(spot: (&str, [f32; 2])) {
 /// (`pm_flags` 0xa2) with no hint, a crouched hint 7 between.
 #[test]
 fn a_script_mount_deploys_as_on_uo() {
-    check(MOUNT);
+    check(MOUNT, "mount-fires");
 }
 
 /// A mount raises `"trigger"` once per cmd the server runs, on the clock
@@ -324,11 +324,11 @@ fn a_script_mount_fires_once_per_cmd_as_on_uo() {
 /// deploy standing.
 #[test]
 fn the_standing_mount_brush_deploys_as_on_uo() {
-    check(STAND);
+    check(STAND, "stand");
 }
 
 /// And on the `hmgcrouching` ones, deployed crouched.
 #[test]
 fn the_crouching_mount_brush_deploys_as_on_uo() {
-    check(CROUCH);
+    check(CROUCH, "crouch");
 }

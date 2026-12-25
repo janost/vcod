@@ -338,6 +338,54 @@ fn pos(log: &[String], what: &str) -> usize {
         .unwrap_or_else(|| panic!("no {what:?} in {log:#?}"))
 }
 
+/// cod2-protocol.md 3.4.3: dm sets `auto_change`, sd `manual_change`, which
+/// holds a name until the next level.
+#[test]
+fn a_cod2_rename_reaches_every_reader_or_none() {
+    for (gametype, held) in [("dm", false), ("sd", true)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().display().to_string();
+        let sets = [("fs_homepath", home.as_str()), ("g_logSync", "1")];
+        let Some(mut rig) = Rig::new("mp_toujane", gametype, &sets) else {
+            return;
+        };
+        // Past sd's match start, whose restart connects everybody again.
+        rig.run(12.0);
+        let rename = |rig: &mut Rig, name: &str| {
+            let ui = format!("userinfo \"\\name\\{name}\\rate\\25000\\snaps\\20\"");
+            rig.players[0].cl.add_reliable(&ui);
+            rig.run(1.0);
+            rig.players[0].cl.add_reliable("say hello");
+            rig.run(1.0);
+        };
+        rename(&mut rig, "x\nsay;1;0");
+        let status = rig.sv.svc_status("x");
+        assert!(status.contains(" \"xsay;1;0\"\n"), "{status}");
+        assert_eq!(status.lines().count(), 4, "{status}");
+        rename(&mut rig, "  Bob");
+        let (name, other) = if held { ("p0", "Bob") } else { ("Bob", "p0") };
+        assert_eq!(rig.sv.client_states()[0].name(), name, "{gametype}");
+        for (who, found) in [(other, false), (name, true)] {
+            rig.players[1].log.clear();
+            let vote = format!("callvote kick {who}");
+            rig.players[1].cl.add_reliable(&vote);
+            rig.run(0.5);
+            let log = &rig.players[1].log;
+            let refused = log.iter().any(|l| l.contains("GAME_CLIENTNOTONSERVER"));
+            assert_ne!(refused, found, "{gametype} {who}: {log:#?}");
+        }
+        rig.console("map_restart");
+        rig.run(3.0);
+        assert_eq!(rig.sv.client_states()[0].name(), "Bob");
+        let log = std::fs::read_to_string(tmp.path().join("main/games_mp.log")).unwrap();
+        let lines: Vec<&str> = log.lines().map(|l| &l[7..]).collect();
+        let has = |l: &str| lines.contains(&l);
+        assert!(has("J;0;0;p0") && has("J;0;0;Bob"), "{log}");
+        assert!(has(&format!("say;0;0;{name};hello")), "{log}");
+        assert!(!lines.iter().any(|l| l.starts_with("say;1")), "{log}");
+    }
+}
+
 /// The console's four level commands on dm, as retail's capture runs
 /// them: `fast_restart` sends `B` with no gamestate and the new id as
 /// `d 1` after it; `map_restart`, `map` and `map_rotate` send the OOB

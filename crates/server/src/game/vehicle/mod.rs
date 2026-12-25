@@ -1315,66 +1315,34 @@ pub fn vehicle_damage(
     notifies
 }
 
-/// `VEH_GetMinsMaxs`' box about the vehicle's origin, yaw only.
-fn vehicle_box(host: &GameHost, id: EntId, origin: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
-    let v = host.vehicles.live.get(&id)?;
-    let info = host.vehicles.info_of(v);
-    Some((
-        std::array::from_fn(|i| origin[i] + info.mins[i]),
-        std::array::from_fn(|i| origin[i] + info.maxs[i]),
-    ))
-}
-
-fn boxes_touch(a: ([f32; 3], [f32; 3]), b: ([f32; 3], [f32; 3])) -> bool {
-    (0..3).all(|i| a.0[i] <= b.1[i] && b.0[i] <= a.1[i])
-}
-
-/// `verifyPosition` on a vehicle (0x692e8): no player and no other vehicle
-/// in its box.
-pub fn position_clear(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
-    let origin = host.vec_field(cx, id, "origin").to_array();
-    let Some(me) = vehicle_box(host, id, origin) else {
-        return true;
-    };
-    for body in host.clients.iter().filter_map(|c| c.body.as_ref()) {
-        let o = body.origin;
-        let b = ((o + body.mins).to_array(), (o + body.maxs).to_array());
-        if boxes_touch(me, b) {
-            return false;
-        }
-    }
-    let others: Vec<EntId> = host
-        .vehicles
-        .live
-        .keys()
-        .copied()
-        .filter(|&o| o != id)
-        .collect();
-    for o in others {
-        if host.ents.get(o).is_some_and(|e| e.unlinked) {
-            continue;
-        }
-        let at = host.vec_field(cx, o, "origin").to_array();
-        if vehicle_box(host, o, at).is_some_and(|b| boxes_touch(me, b)) {
-            return false;
-        }
-    }
-    true
-}
-
 /// `VEH_GetMinsMaxs` (UO 0x8d5a6): the vehicle file's box scaled by 1.2
 /// (0xa75f4) and padded by 50 across and 20 up (`tv(-50, -50, 0)`,
-/// `tv(50, 50, 20)`), about `origin`. `clearVehiclePosition` and
-/// `verifyPosition` both search it (coduo-vehicles.md 16).
-fn search_box(host: &GameHost, id: EntId, origin: [f32; 3]) -> Option<([f32; 3], [f32; 3])> {
+/// `tv(50, 50, 20)`), relative to its origin (coduo-vehicles.md 16).
+fn search_box(host: &GameHost, id: EntId) -> Option<([f32; 3], [f32; 3])> {
     let v = host.vehicles.live.get(&id)?;
     let info = host.vehicles.info_of(v);
     const LO: [f32; 3] = [-50.0, -50.0, 0.0];
     const HI: [f32; 3] = [50.0, 50.0, 20.0];
     Some((
-        std::array::from_fn(|i| origin[i] + (info.mins[i] * 1.2 + LO[i])),
-        std::array::from_fn(|i| origin[i] + (info.maxs[i] * 1.2 + HI[i])),
+        std::array::from_fn(|i| info.mins[i] * 1.2 + LO[i]),
+        std::array::from_fn(|i| info.maxs[i] * 1.2 + HI[i]),
     ))
+}
+
+/// `verifyPosition` on a vehicle (0x692e8): nothing but itself under mask
+/// 0x2800000 (players and collmaps) in [`search_box`] times 1.2 again
+/// (0xa2e08), its bottom 32 lower (0xa2e0c).
+pub fn position_clear(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
+    const MASK: i32 = vcod_common::movetrace::CONTENTS_BODY as i32 | CONTENTS_COLLMAP_BIT;
+    let origin = host.vec_field(cx, id, "origin").to_array();
+    let Some((lo, hi)) = search_box(host, id) else {
+        return true;
+    };
+    let mut lo: [f32; 3] = std::array::from_fn(|i| lo[i] * 1.2 + origin[i]);
+    lo[2] -= 32.0;
+    let hi = std::array::from_fn(|i| hi[i] * 1.2 + origin[i]);
+    let found = host.area.entities_in_box(lo, hi, MASK);
+    found.into_iter().all(|n| n == id.0)
 }
 
 /// `clearVehiclePosition`'s victims (0x6950e): `trap_EntitiesInBox` over
@@ -1383,9 +1351,11 @@ fn search_box(host: &GameHost, id: EntId, origin: [f32; 3]) -> Option<([f32; 3],
 pub fn clutter_in_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Vec<EntId> {
     const MASK: i32 = 0x4000100;
     let origin = host.vec_field(cx, id, "origin").to_array();
-    let Some((lo, hi)) = search_box(host, id, origin) else {
+    let Some((lo, hi)) = search_box(host, id) else {
         return Vec::new();
     };
+    let lo = std::array::from_fn(|i| lo[i] + origin[i]);
+    let hi = std::array::from_fn(|i| hi[i] + origin[i]);
     host.area
         .entities_in_box(lo, hi, MASK)
         .into_iter()

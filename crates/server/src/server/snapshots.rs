@@ -168,7 +168,9 @@ impl Server {
             .filter_map(|(i, c)| {
                 let c = c.as_ref()?;
                 let (model, attachments, team) = &per_slot[i];
-                let mut cs = msg::ClientState::named(self.game.proto, 0, *team, &c.name);
+                let script = self.game.module.script.as_ref();
+                let name = script.map_or(c.name.as_str(), |rt| rt.host.client_name(i));
+                let mut cs = msg::ClientState::named(self.game.proto, 0, *team, name);
                 let p = self.game.proto;
                 cs.set(p, CsField::Modelindex, *model);
                 let slots = CsField::ATTACH_MODEL_INDEX

@@ -78,7 +78,7 @@ enum Outdoor {
 
 pub(super) struct CloudPass {
     /// Indexed by `FxBlend as usize`, as the fx pass's.
-    pipelines: [wgpu::RenderPipeline; 4],
+    pipelines: [wgpu::RenderPipeline; 5],
     vertex_buf: wgpu::Buffer,
     index_buf: wgpu::Buffer,
     instance_buf: wgpu::Buffer,
@@ -271,6 +271,11 @@ impl CloudPass {
                 "cloud screen pipeline",
                 "fs_cloud_screen",
                 blend(FxBlend::Screen),
+            ),
+            make(
+                "cloud inverse add pipeline",
+                "fs_cloud_additive",
+                blend(FxBlend::AddInvDst),
             ),
             make("cloud opaque pipeline", "fs_cloud", blend(FxBlend::Opaque)),
         ];

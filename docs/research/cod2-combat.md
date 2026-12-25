@@ -204,8 +204,10 @@ VERIFIED, the stores:
   tests.
 - `PM_UpdateAimDownSightLerp` (Mac 0x7c762): `fWeaponPosFrac` moves by
   `msec * adsTransInRate` toward 1 while sighted, back by
-  `adsTransOutRate`. A reload past `adsReloadTransTime` and an unsighted
-  rechamber hold it at the hip; an `adsFire` delay pulls it in.
+  `adsTransOutRate`. A reload whose `weaponTime` is past
+  `adsReloadTransTime` (+0x524) and an unsighted rechamber hold it at the
+  hip; a `segmentedReload` (+0x35c) holds it so through states 5 to 8 and
+  tests the time in 9 only. An `adsFire` delay pulls it in.
   `player_adsExitDelay` (0) can hold it at 1. VERIFIED, the tests and
   stores.
 - `PM_AdjustAimSpreadScale` (lnxded 0x80ee9ee): `aimSpreadScale` += 255 *
@@ -1591,8 +1593,19 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   inside `g_friendlyfireDist` (default 256), or 0x200000 for anyone else
   inside the held weapon's `enemyCrosshairRange` (def +0x260). VERIFIED,
   the decompile and the target's 0xa00000 while the shooter stands in its
-  view. The smoke test (`SV_FX_GetVisibility` 0.2) is open in vcod. The
-  trace's cost on a full server is in `cod4-server-frame.md` 10.
+  view. The smoke test (`SV_FX_GetVisibility` 0.2) is open in vcod.
+  `isLookingAt` compares its argument with `gclient+0x282c` (lnxded
+  0x80fd976), which the same function zeroes (0x8122039) and fills: an
+  entity of classname `trigger_lookat` (contents 0x20000000 alone, 0x811d246)
+  met by the trace is stored (0x8122183) and goes through `G_Trigger`
+  (0x8122196), and a second trace under 0x2802801 (0x81221d1) finds the body
+  behind it for the flags. With nothing stored yet the body met is
+  (0x8122299, 0x812233f): a teammate inside `g_friendlyNameDist` (0x87a24bc,
+  default 15000), anyone else inside `enemyCrosshairRange`. VERIFIED (the
+  instructions). CoD4 has no `isLookingAt`, and the store at 0x80a405e is
+  the one direct reference to its `trigger_lookat` constant (`cod4_lnxded`
+  0x836f164). VERIFIED. INFERRED: CoD4's never fires. The trace's
+  cost on a full server is in `cod4-server-frame.md` 10.
 - The knockback's `pm_time` (`knockback * 2` in 50..200) and the velocity
   after it match to the bit once the two clients' packets run in send
   order. VERIFIED, the gate. The push runs along the shot's forward (9.6)

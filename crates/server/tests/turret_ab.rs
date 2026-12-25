@@ -1440,8 +1440,8 @@ fn the_first_locked_snapshot_is_already_placed() {
 // is the gunner's side (every cmd, every snapshot, the gun's entity, every
 // drained event and impact) and its `-script.txt` the server's log, both from
 // one run (`docs/research/cod11-turrets.md` 12, 13.4). The first captures
-// (`-turret.txt`, `-15`, `-uo`, `-victim-15`, `-victim-uo`) logged neither the
-// target's spawn time nor its cmds and are not replayed: the `-spawn` captures
+// (`-turret.txt`, `-15`, `-uo`) logged neither the target's spawn time nor
+// its cmds and are not replayed: the `-spawn` captures
 // of the same recipe carry both and match on all three servers (13.4). The rig numbers
 // the clients as retail did, target 0 and gunner 1, since a victim numbered
 // below its gunner takes its pain a frame late (12.5).

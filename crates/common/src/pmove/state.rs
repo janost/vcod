@@ -6,7 +6,7 @@
 use super::angles::angle_normalize180;
 use super::ground::Takeoff;
 use super::ladder::LADDER_YAWCAP;
-use super::prone::{LMG_YAWCAP, ProneBody};
+use super::prone::{LMG_YAWCAP, PRONE_YAWCAP, ProneBody};
 use super::stance::view_lerp_length;
 use super::{
     GRAVITY, HALF_WIDTH, HEIGHT_CROUCH, HEIGHT_PRONE, HEIGHT_STAND, SCALE_CROUCH, SCALE_PRONE,
@@ -466,14 +466,17 @@ impl BobCvars {
 }
 
 /// The game module's movement cvars pmove reads, each as its
-/// `vmCvar.integer`: `bg_ladder_yawcap` (all three patches), and on United
-/// Offensive `bg_lmg_yawcap` and `bg_nofatigue`. The server reads its own;
-/// the cgame's come over the 140/204 mirror (cod11-mantle.md, "The ladder
-/// yaw cap"; coduo-movement.md 1, 7).
+/// `vmCvar.integer`. The server reads its own; the cgame's come over the
+/// 140/204 mirror (cod11-mantle.md, "The ladder yaw cap", "The body swing
+/// and the yaw cap"; coduo-movement.md 1, 7).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BgCvars {
     /// `bg_ladder_yawcap`; 0 lifts the cap.
     pub ladder_yawcap: i32,
+    /// `bg_prone_yawcap`.
+    pub prone_yawcap: i32,
+    /// `bg_prone_softyawedge`, which only 1.1 registers and reads.
+    pub prone_softyawedge: bool,
     /// `bg_lmg_yawcap`.
     pub lmg_yawcap: i32,
     /// `bg_nofatigue`: a sprint drains nothing. UO's cgame never registers
@@ -485,6 +488,8 @@ impl Default for BgCvars {
     fn default() -> Self {
         BgCvars {
             ladder_yawcap: LADDER_YAWCAP as i32,
+            prone_yawcap: PRONE_YAWCAP as i32,
+            prone_softyawedge: true,
             lmg_yawcap: LMG_YAWCAP as i32,
             nofatigue: false,
         }
@@ -492,13 +497,15 @@ impl Default for BgCvars {
 }
 
 impl BgCvars {
-    /// The three out of a side's cvars through `atoi`; a missing one keeps
+    /// Reads them out of a side's cvars through `atoi`; a missing one keeps
     /// its default.
     pub fn from_cvars(get: impl Fn(&str) -> Option<String>) -> Self {
         let d = BgCvars::default();
         let read = |name: &str, default: i32| get(name).map_or(default, |v| crate::text::atoi(&v));
         BgCvars {
             ladder_yawcap: read("bg_ladder_yawcap", d.ladder_yawcap),
+            prone_yawcap: read("bg_prone_yawcap", d.prone_yawcap),
+            prone_softyawedge: read("bg_prone_softyawedge", 1) != 0,
             lmg_yawcap: read("bg_lmg_yawcap", d.lmg_yawcap),
             nofatigue: read("bg_nofatigue", 0) != 0,
         }

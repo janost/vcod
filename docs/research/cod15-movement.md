@@ -56,7 +56,7 @@ snapshot's decoded playerstate logged. They show, each VERIFIED from the logs:
 - Prone entry on 1.5 sets 0x2000 with `pm_time` 1800 (less the cmd).
 
 `...-turns-1.1.txt` and `...-turns-1.5.txt`: `turns_script`
-(`--probe-turns`) from the same placement facing world yaw 90: a crawl
+(`--probe-turns`, in the client at commit 33aed57a1) from the same placement facing world yaw 90: a crawl
 back until the legs near the kerb, quarter turns each way, a crawl with
 the view swinging, a turn past the yaw cap, then a run, lean runs, a lean
 strafe, a sighted walk and a leaning crouch walk. VERIFIED: 1.5 reads
@@ -258,7 +258,7 @@ stance, so the target and `eFlags` step to the gun's stance on the mount
     body a degree at a time (the full remainder within a degree), each
     turn pushed into `delta_angles[1]` and marked a refusal; the heading
     moves by the new `d` whenever the 45-unit test failed;
-  - cap: 1.1's 85, measured on the last `d`, placing the view off the new
+  - cap: 1.1's `bg_prone_yawcap`, measured on the last `d`, placing the view off the new
     heading;
   - a refusal sets 0x8000. When the final view is within a degree of the
     view before the cmd and on the same side as the cmd's own view, 0.98

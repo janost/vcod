@@ -7,12 +7,9 @@
 //! vehicle and every seated player. Writes no fixture of its own: pair it
 //! with `--save-snapshots --capture-tag <tag>` on one of the two.
 //!
-//! `--probe-uo-weapon arty|smoke|mg` runs the same step machine on foot:
-//! it takes the server's `a` select (`client-probes/probe_uofx` hands the
-//! weapon over and switches to it a second after the spawn), then sights
-//! and fires the artillery binoculars, throws the smoke grenade, or
-//! deploys the bipod and holds the trigger; `hold` sights and holds the
-//! trigger wherever the gsc aims it.
+//! `--probe-uo-weapon` runs the same step machine on foot: it takes the
+//! server's `a` select, then `hold` sights and holds the trigger wherever
+//! the gsc aims it.
 
 use std::time::Instant;
 use vcod_common::net::flags::ET_MISSILE;
@@ -58,13 +55,6 @@ pub enum VehicleRole {
 /// `--probe-uo-weapon`: the scripts on foot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum WeaponScript {
-    /// `binoculars_artillery_mp`: sight, fire, hold the sight.
-    Arty,
-    /// `smokegrenade_mp`: pull back, throw.
-    Smoke,
-    /// A bipod MG (`mg34_mp`): sight to deploy, hold the trigger, release,
-    /// fire from the hip.
-    Mg,
     /// Sight and hold the trigger for a minute, aimed by the gsc
     /// (`client-probes/probe_vehicle_armor` keeps the clip full).
     Hold,
@@ -79,7 +69,7 @@ pub enum WeaponScript {
     /// `probe_spawnbody`): the gsc sets the lean, the stance, the keys and
     /// every trigger pull on the server's clock.
     Direct,
-    /// [`Self::Smoke`]'s pullback and throw at the newest snapshot's view,
+    /// A pullback of a second and a throw at the newest snapshot's view,
     /// twice, 7 s apart: the grenade part of
     /// `client-probes/probe_scriptmodel`, any patch.
     Throw,
@@ -328,25 +318,6 @@ const BAIL: &[Step] = &[
     step("hold", 60_000, 0, 0, 0, [0.0, 0.0]),
 ];
 
-/// From the spawn (the select lands a second in, the raise half a second
-/// later): sight down 12 degrees for the binoculars' 0.8 s transition, fire,
-/// hold the sight while the barrage comes in.
-const ARTY: &[Step] = &[
-    foot("settle", 3000, 0, [12.0, 0.0]),
-    foot("sight", 1500, BUTTON_ADS, [12.0, 0.0]),
-    foot("fire", 200, BUTTON_ADS | BUTTON_ATTACK, [12.0, 0.0]),
-    foot("sighted", 3000, BUTTON_ADS, [12.0, 0.0]),
-    foot("hold", 60_000, 0, [12.0, 0.0]),
-];
-
-/// Pull back for a second, throw 10 degrees up, watch the cloud.
-const SMOKE: &[Step] = &[
-    foot("settle", 3000, 0, [-10.0, 0.0]),
-    foot("pullback", 1000, BUTTON_ATTACK, [-10.0, 0.0]),
-    foot("thrown", 2000, 0, [-10.0, 0.0]),
-    foot("hold", 60_000, 0, [-10.0, 0.0]),
-];
-
 /// Two pullbacks of a second, each let go, 7 s apart.
 const THROW: &[Step] = &[
     foot("settle", 3000, 0, [0.0, 0.0]),
@@ -371,19 +342,6 @@ const MELEE: &[Step] = &[
 const HOLD: &[Step] = &[
     foot("settle", 1000, 0, [0.0, 0.0]),
     foot("fire", 120_000, BUTTON_ADS | BUTTON_ATTACK, [0.0, 0.0]),
-];
-
-/// Sight (the deploy: an lmg sighted in the open goes prone,
-/// docs/research/coduo-diff.md 11), three seconds on the trigger, let go
-/// of it, of the sight (the breakdown), and fire once from the hip.
-const MG: &[Step] = &[
-    foot("settle", 3000, 0, [0.0, 0.0]),
-    foot("deploy", 3000, BUTTON_ADS, [0.0, 0.0]),
-    foot("burst", 3000, BUTTON_ADS | BUTTON_ATTACK, [0.0, 0.0]),
-    foot("deployed", 2000, BUTTON_ADS, [0.0, 0.0]),
-    foot("breakdown", 3000, 0, [0.0, 0.0]),
-    foot("hip", 1000, BUTTON_ATTACK, [0.0, 0.0]),
-    foot("hold", 60_000, 0, [0.0, 0.0]),
 ];
 
 pub struct VehicleProbe {
@@ -431,9 +389,6 @@ impl VehicleProbe {
         );
         let direct = (script == WeaponScript::Direct).then_some(DirectInput::default());
         let script = match script {
-            WeaponScript::Arty => ARTY,
-            WeaponScript::Smoke => SMOKE,
-            WeaponScript::Mg => MG,
             WeaponScript::Hold | WeaponScript::Aim | WeaponScript::Direct => HOLD,
             WeaponScript::Throw => THROW,
             WeaponScript::Melee => MELEE,

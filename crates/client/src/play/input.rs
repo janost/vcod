@@ -890,8 +890,8 @@ impl PlayInput {
         )
     }
 
-    /// `-mlook` under `cl_freelook` 0 (CoDMP.exe 0x40a460): the view's
-    /// pitch levelled, `cl.viewangles[PITCH] = -SHORT2ANGLE(delta_angles)`.
+    /// `centerview` (CoDMP.exe 0x40ab60) and `-mlook` under `cl_freelook` 0
+    /// (0x40a460): `cl.viewangles[PITCH] = -SHORT2ANGLE(delta_angles)`.
     pub fn center_view(&mut self, delta_pitch: i32) {
         self.raw_angles[0] = delta_pitch.wrapping_neg();
         self.mouse_rest[0] = 0.0;

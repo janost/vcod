@@ -59,6 +59,54 @@ silently falls back to `dm` past that.
 `COD_LNXDED_HOME` must be an absolute path with no `+` in it — the engine
 splits its own command line on `+`.
 
+## Modes that left the probe
+
+These `--net-probe` modes are closed: a gate replays what each one captured.
+The recipes that name them, here, in the fixture headers and in the research
+docs, run at commit `33aed57a1`, the last on master that has the modes. The
+gsc halves stay here.
+Fixtures are under `crates/server/tests/fixtures/`, `net/` under
+`crates/common/tests/fixtures/`. The last column lists the builds whose
+answer nobody captured; "ran" means a run left no fixture. `--probe-moves`
+stays: `tools/cod1_retail_demo.sh` walks it.
+
+| Flag | Fixtures | Never captured |
+|---|---|---|
+| `--probe-plant`, `--probe-defuse` | `playerstate/mp_carentan-sd-{plant-attacker,defuse-defender}.txt`, `triggers/mp_carentan-sd-lookat.txt`, `net/*-sd-far.bin` | 1.5, UO |
+| `--save-pickup` | `items/mp_carentan-dm-pickup{,-script}.txt` | 1.5, UO |
+| `--probe-triggers` | `triggers/mp_pavlov-dm-triggers.txt` (the server's log) | 1.5, UO |
+| `--save-motion` | `playerstate/{mp_carentan,mp_pavlov}-dm-motion.txt` | 1.5, UO (ran) |
+| `--save-entities`, `--probe-pvs` | `entities/{mp_carentan-dm,mp_carentan-dm-players,mp_pavlov-dm}.txt` | 1.5, UO (`--probe-pvs` ran) |
+| `--save-slope` without a script, `--probe-slope` | `playerstate/mp_carentan-dm-slope-{8,25}ms.txt`; the walkers of `net/*-demo*.bin` and `net/demo*.dm_*` | 1.5, UO |
+| `--save-mapchange` | `netchan/mp_carentan-dm-mapchange.txt` | 1.5, UO |
+| `--save-roundrestart` | `netchan/mp_carentan-sd-roundrestart-{shooter,target}.txt` | 1.5, UO |
+| `--save-shock` | `shellshock/mp_carentan-dm-shock{,-client}.txt` | 1.5, UO |
+| `--probe-pitch-flip` | `turret/mp_carentan-dm-pitch-ease.txt` (the server's log) | 1.5, UO |
+| `--save-bump`, `--probe-bump-target` | `playerstate/mp_carentan-dm-bump-*{walker,script}.txt` | the overlap runs on UO, the one at the wall on 1.5 |
+| `--probe-ladder`, `--save-ladder` | `playerstate/mp_ship-dm-ladder*.txt` | the crow's nest on 1.5, UO |
+| `--probe-weapsel` | `playerstate/mp_carentan-dm-weapsel{,-raise}.txt`; the shooters of `net/*-panzer{,-wall}.bin` and `net/*-uo-{flame,bazooka,bazooka-draw}.bin` | 1.5, UO (ran) |
+| `--save-turret`, `--probe-turret-target-ms` | `turret/mp_carentan-dm-turret*.txt`, `turret/mp_carentan-dm-pitch-ease.txt`, `seatspawn/mp_carentan-turret{,-uo}.txt`, `net/*-{15-turret,uo-turret,turret-hit}.bin` | none |
+| `--save-legs` | `movers/mp_carentan-dm-{legs,torso,both,jump}*.txt` but the `-gdb` ones | `stopgo` on 1.1 |
+| `--save-combat` | `playerstate/{mp_carentan,mp_pavlov}-dm-combat.txt`, `playerstate/mp_carentan-dm-combat-15*.txt`, `playerstate/mp_cassino-dm-combat-uo*.txt`; the shooter of `net/*-uo-quake.bin` | none |
+| `--save-ads` | `playerstate/{mp_carentan,mp_pavlov}-dm-ads.txt`, `playerstate/mp_carentan-tdm-ads-sniper.txt` | 1.5, UO |
+| `--save-lean` | `playerstate/mp_carentan-tdm-lean.txt` | 1.5, UO |
+| `--save-grenade` | `playerstate/mp_carentan-tdm-grenade{,-knock}.txt` | 1.5, UO (ran) |
+| `--probe-melee`, `--probe-grenade`, `--probe-grenade-death` | `playerstate/mp_carentan-tdm-{melee,grenade,grenade-death}-{shooter,target}.txt` (the headers name `--save-hit` and `--probe-target` alone) | 1.5, UO |
+| `--probe-sway` | none, the table is `cod11-combat.md` 15.6 | 1.5, UO |
+| `--probe-killcam`, `--probe-killcam-skip-ms` | none, the readings are `cod11-spectator-follow.md` 12 | 1.5, UO |
+| `--probe-prone` | `playerstate/mp_carentan-dm-slope-8ms-prone-{mound,street}{,-1.1}.txt` | 1.5, UO |
+| `--probe-turns` | `playerstate/mp_carentan-dm-slope-8ms-turns-*.txt` | UO |
+| `--probe-sprint` | `playerstate/mp_carentan-dm-slope-8ms-sprint-uo.txt` | none (UO's alone) |
+| `--probe-autofire` | `playerstate/mp_carentan-dm-slope-8ms-{gunkick,autofire,springfield-held}-*.txt` | none |
+| `--probe-talk` | `playerstate/mp_carentan-dm-slope-8ms-talk-*.txt` | none |
+| `--probe-moveshot` | `playerstate/mp_carentan-dm-slope-8ms-moveshot-*.txt` | 1.1 |
+| `--probe-pronemove` | `playerstate/mp_carentan-dm-slope-8ms-pronemove-*.txt` | none |
+| `--probe-uofoot` | `playerstate/mp_foy-dm-slope-8ms-uofoot-*.txt` | none (UO's alone) |
+| `--probe-uoturret`, `--probe-uoturret-crouch` | `playerstate/mp_carentan-dm-slope-8ms-uoturret-*.txt` | 1.1; standing on 1.5 |
+| `--probe-crouchjump`, `--probe-crouchjump-stand` | `playerstate/{mp_cassino,mp_streets}-dm-slope-*ms-crouchjump-*.txt` | 1.1, 1.5 |
+| `--probe-patchwalk` | `playerstate/mp_carentan-dm-slope-8ms-patchwalk-*.txt` | none |
+| `--probe-uo-weapon arty`, `smoke`, `mg` | `net/*-uo-{arty,smoke,mg,satchel}.bin` | none (UO's alone) |
+
 ## probe_pers
 
 Run 2026-08-31 against the retail 1.1d dedicated server, `dm`-shaped probe
@@ -2275,8 +2323,8 @@ COD_LNXDED_HOME=<absolute, no '+'> PORT=33881 SECS=20 \
 The 2026-10-20 run is
 `crates/server/tests/fixtures/movers/mp_carentan-dm-moverreads.txt`;
 `crates/server/tests/ride_ab.rs` replays it. The same recipe under
-`COD_VERSION=1.5` and `COD_VERSION=uo` wrote `-moverreads-1.5.txt` and
-`-moverreads-uo.txt` (2026-10-20), replayed by the same file.
+`COD_VERSION=1.5` and `COD_VERSION=uo` both wrote `-moverreads-1.5.txt`
+(2026-10-20), replayed by the same file.
 
 ## probe_sinecrush
 
@@ -2362,12 +2410,12 @@ for 3 s, which needs the slab's `"dmg" "1000"` replaced by `"life" "2.5"`
 (same length) in a `zzz_hurtlife.pk3` in the homepath's game dir
 (`uo/` on UO); `hurtlife_bsp` in `crates/server/tests/hurtfall_ab.rs`
 applies the same edit. The 2026-10-21 runs on 1.1d, 1.5b and UO are
-`crates/server/tests/fixtures/triggers/mp_carentan-dm-useby*.txt` and
-`-hurtlife*.txt`; `hurtfall_ab.rs` replays them.
+`crates/server/tests/fixtures/triggers/mp_carentan-dm-useby.txt` and
+`-hurtlife.txt`; `hurtfall_ab.rs` replays them.
 
 Three more runs, each alone: `+set probe_sine 1` uses a script-spawned
 `func_bobbing` and `func_pendulum` twice each and logs their `origin` and
-`angles` every frame (`-usesine*.txt`); `+set probe_spawner 1` uses a
+`angles` every frame (`-usesine.txt`); `+set probe_spawner 1` uses a
 script-spawned `misc_spawner` and the map's, which needs mp_carentan's
 `mp_retrieval_spawn_axis` at (904 2896 100) made a `misc_spawner` of
 `item_health` in a `zzz_spawner.pk3` (`spawner_bsp` in `hurtfall_ab.rs`),
@@ -2746,8 +2794,7 @@ VCOD_NETSIM="ping=40,jitter=70" cargo run -p vcod -- --net-probe 127.0.0.1:<p> \
 
 The 2026-10-20 run (port 34213) is
 `crates/server/tests/fixtures/movers/mp_carentan-dm-crush.txt`: the `PROBE`
-lines, then the client's `RIDE` and trajectory lines and its `CMDS` lines,
-which carry the `commandTime` of every snapshot it parsed. `ride_ab.rs`'s
+lines, then the client's `CMDS` lines, which carry the `commandTime` of every snapshot it parsed. `ride_ab.rs`'s
 `a_blocked_slab_moves_on_a_frame_without_a_cmd_like_retail` replays the
 cmds (cod11-movers.md 12.3).
 

@@ -4,9 +4,7 @@
 //! `sv_mapRotation` (`SV_MapRotate_f` 0x816dae2, the script's
 //! `exitLevel`) and the spawn they end in (`SV_SpawnServer` 0x81748da).
 
-use super::{
-    Cod4Server, LoadedMap, SNAPFLAG_SERVERCOUNT, SPAWN_FRAME_MS, SPAWN_FRAMES, State, game_name,
-};
+use super::{Cod4Server, LoadedMap, SNAPFLAG_SERVERCOUNT, SPAWN_FRAME_MS, SPAWN_FRAMES, State};
 use crate::rcon::Redirect;
 use anyhow::Context;
 use vcod_cod4::install::Install;
@@ -123,7 +121,7 @@ impl Cod4Server {
             c.pure = None;
             let (addr, name, guid, bot) = (
                 c.link.addr,
-                game_name(&c.link.userinfo),
+                c.link.raw_name().to_string(),
                 c.extra.guid.clone(),
                 c.bot,
             );
@@ -282,7 +280,7 @@ impl Cod4Server {
             };
             let (active, name, stats, guid, bot) = (
                 c.state == State::Active,
-                game_name(&c.link.userinfo),
+                c.link.raw_name().to_string(),
                 (c.extra.stat_packets == 0x7f)
                     .then(|| kept.unwrap_or_else(|| c.extra.stats.clone())),
                 c.extra.guid.clone(),

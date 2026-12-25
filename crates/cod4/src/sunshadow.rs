@@ -21,9 +21,6 @@ pub const PARTITION: u32 = 1024;
 pub const RATIO: f32 = 4.0;
 /// `sm_sunSampleSizeNear`'s default: world units a near texel.
 pub const SAMPLE_SIZE_NEAR: f32 = 0.25;
-/// `sm_polygonOffsetBias` and `sm_polygonOffsetScale`'s defaults.
-pub const POLYGON_OFFSET_BIAS: f32 = 0.5;
-pub const POLYGON_OFFSET_SCALE: f32 = 2.0;
 /// `sm_sunShadowScale`'s range (0x62c3da, 0x62c3e3).
 pub const SHADOW_SCALE_MIN: f32 = 0.25;
 
@@ -36,6 +33,9 @@ pub struct Settings {
     pub scale: f32,
     /// `sm_sunShadowCenter`: the far partition's centre when not 0 0 0.
     pub center: Vec3,
+    /// `sm_polygonOffsetBias`, `sm_polygonOffsetScale`.
+    pub offset_bias: f32,
+    pub offset_scale: f32,
 }
 
 impl Default for Settings {
@@ -44,6 +44,8 @@ impl Default for Settings {
             sample_size_near: SAMPLE_SIZE_NEAR,
             scale: 1.0,
             center: Vec3::ZERO,
+            offset_bias: 0.5,
+            offset_scale: 2.0,
         }
     }
 }
@@ -542,8 +544,8 @@ pub fn setup(view: &View, to_sun: Vec3, bounds: (Vec3, Vec3), settings: &Setting
             view_proj,
             viewport: [x.start[p], y.start[p], x.len[p], y.len[p]],
             polygon_offset: Vec4::new(
-                POLYGON_OFFSET_BIAS * 0.25 * depth_scale,
-                POLYGON_OFFSET_SCALE,
+                settings.offset_bias * 0.25 * depth_scale,
+                settings.offset_scale,
                 0.0,
                 0.0,
             ),
@@ -881,10 +883,10 @@ mod tests {
         );
     }
 
-    /// At half scale the far partition draws in the middle 512 square and
-    /// its edge fades twice as fast in the lookup's units.
+    /// Half scale draws the far partition in the middle 512 square and
+    /// fades its edge twice as fast in the lookup's units.
     #[test]
-    fn a_half_scale_shrinks_the_far_square() {
+    fn each_dvar_moves_the_partitions() {
         let st = Settings {
             scale: 0.5,
             ..Settings::default()
@@ -904,5 +906,20 @@ mod tests {
         };
         let sh = setup(&view(), to_sun(), bounds(), &st);
         assert_eq!(sh.partitions[1].viewport, [0, 0, 1024, 1024]);
+        // 0x65ad10: a quarter of the bias in depth, the slope's scale as is
+        let st = Settings {
+            offset_bias: 4.0,
+            offset_scale: 6.0,
+            ..Settings::default()
+        };
+        let sh = setup(&view(), to_sun(), bounds(), &st);
+        for p in &sh.partitions {
+            let depth = p.view_proj.row(2).truncate().length();
+            let o = p.polygon_offset;
+            assert!(
+                (o.x / depth - 1.0).abs() < 1e-3 && o.y == 6.0,
+                "the polygon offset dvars: {o} at depth scale {depth}"
+            );
+        }
     }
 }

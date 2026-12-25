@@ -2,14 +2,14 @@
 //! read under gdb at the round's muzzle (`fixtures/skel11/`, each header
 //! the recipe): every built bone's matrix, `tag_player`'s and
 //! `tag_flash`'s world matrices word for word (cod11-turrets.md 13.8).
-//! Needs a 1.5 `COD_DIR` for the 1.5b dump and a UO one for UO's.
+//! Both servers wrote the same dump. Needs `COD_DIR` at a 1.5 or a UO
+//! install.
 
 use glam::Vec3;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::turretpose::{GunSkel, WorldTag};
 
-const DUMP_15: &str = include_str!("fixtures/skel11/mp_carentan-turret-gun-15-gdb.txt");
-const DUMP_UO: &str = include_str!("fixtures/skel11/mp_carentan-turret-gun-uo-gdb.txt");
+const DUMP: &str = include_str!("fixtures/skel11/mp_carentan-turret-gun-15-gdb.txt");
 
 fn words(t: &[&str]) -> Vec<u32> {
     t.iter()
@@ -101,7 +101,7 @@ mod uo {
         let Some(fs) = vcod_common::testing::game_fs_15() else {
             return;
         };
-        gate(&fs, DUMP_15);
+        gate(&fs, DUMP);
     }
 
     #[test]
@@ -109,6 +109,6 @@ mod uo {
         let Some(fs) = vcod_common::testing::uo_fs() else {
             return;
         };
-        gate(&fs, DUMP_UO);
+        gate(&fs, DUMP);
     }
 }
