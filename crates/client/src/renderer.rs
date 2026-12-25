@@ -779,7 +779,7 @@ impl Renderer {
         });
         let shadow_off = shadows::ReceiveOff::new(&device);
         let tex_samplers = TexSamplers::new(&device, textures.filter);
-        let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, width, height);
+        let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, 1, 1);
         let sun_shadow = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         let camera_bg = camera_bind_group(
             &device,

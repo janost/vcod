@@ -232,7 +232,9 @@ mod tests {
         let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (max, 64)) else {
             return;
         };
+        let depth = r.depth_view.clone();
         r.resize(max + 1, 64);
+        assert_eq!(r.depth_view, depth, "the same size keeps its targets");
         frame(&mut r);
         assert_eq!(r.screen_size(), (max as f32, 64.0));
         assert_eq!(*errors.lock().unwrap(), Vec::<String>::new());

@@ -1861,6 +1861,7 @@ impl Renderer {
             }),
             shadow_casters: None,
         });
+        self.fit_dynamic_shadows();
         self.dynamic.materials.set_shader_list(shader_list);
         // the materials were dropped with the old map
         self.resolve_viewmodel_skins(fs);
@@ -1983,6 +1984,7 @@ impl Renderer {
         self.dynamic.ent_sorted = Default::default();
         self.dynamic.lighting = None;
         self.dynamic.cod2_light = None;
+        self.fit_dynamic_shadows();
         self.dynamic.cod4_light = None;
         self.dynamic.materials.clear();
         self.dynamic.skin_images.clear();

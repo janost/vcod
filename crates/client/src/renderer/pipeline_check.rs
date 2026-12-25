@@ -1271,6 +1271,23 @@ fn cod2_renderer_builds_and_draws_without_validation_errors() {
         r.cookies.live()
     );
     assert!(r.cookies.live() > 0 && shaded > 0);
+
+    // the window at another size: the receivers draw over the new prepass
+    let (w, h) = (r.config.width / 2, r.config.height / 2);
+    r.resize(w, h);
+    r.target = Target::Offscreen(gpu_util::plain_texture(
+        &r.device,
+        None,
+        (w, h),
+        r.config.format,
+        gpu_util::TARGET,
+    ));
+    draw_frames(&mut r, &fs, (eye, yaw), &[], || None);
+    assert_clean(&errors, "CoD2 mp_toujane frame after a resize");
+    assert!(r.dyn_shadows.shaded(&r.device, &r.queue) > 0, "resized");
+    r.unload_world();
+    draw_frames(&mut r, &fs, (eye, yaw), &[], || None);
+    assert_clean(&errors, "no map after CoD2's");
 }
 
 /// At the default cvars, written under `VCOD_C4_SHOTS` for a byte compare of a

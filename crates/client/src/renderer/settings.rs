@@ -46,11 +46,12 @@ impl Renderer {
         }
         let max = self.device.limits().max_texture_dimension_2d;
         let (w, h) = (w.min(max), h.min(max));
+        if (w, h) == (self.config.width, self.config.height) {
+            return;
+        }
         self.config.width = w;
         self.config.height = h;
-        if let Target::Surface(s) = &self.target {
-            s.configure(&self.device, &self.config);
-        }
+        self.reconfigure();
         self.msaa_view = create_msaa_view(&self.device, self.world_format, w, h, self.samples);
         self.depth_view = create_depth_view(&self.device, w, h, self.samples);
         self.gamma.resize(&self.device, w, h);
@@ -70,8 +71,21 @@ impl Renderer {
         self.shafts
             .resize(&self.device, src, &self.depth_view, w, h);
         self.screen_blend.resize(&self.device, w, h);
-        self.dyn_shadows = cod2_cookie::DynamicShadows::new(&self.device, &self.queue, w, h);
-        self.rebuild_camera_bg();
+        self.fit_dynamic_shadows();
+    }
+
+    /// The dynamic shadow is the screen's size on a CoD2 map, as the prepass depth its receivers
+    /// test, and one white texel elsewhere.
+    pub(super) fn fit_dynamic_shadows(&mut self) {
+        let (w, h) = match self.dynamic.cod2_light {
+            Some(_) => (self.config.width, self.config.height),
+            None => (1, 1),
+        };
+        let t = self.dyn_shadows.view().texture();
+        if (t.width(), t.height()) != (w, h) {
+            self.dyn_shadows = cod2_cookie::DynamicShadows::new(&self.device, &self.queue, w, h);
+            self.rebuild_camera_bg();
+        }
     }
 
     /// The shellshock's screen blend for the next frame
@@ -269,9 +283,7 @@ impl Renderer {
         };
         if self.config.present_mode != mode {
             self.config.present_mode = mode;
-            if let Target::Surface(s) = &self.target {
-                s.configure(&self.device, &self.config);
-            }
+            self.reconfigure();
         }
     }
 
@@ -313,10 +325,11 @@ impl Renderer {
         self.captured.take()
     }
 
-    /// For an outdated swapchain.
-    pub fn reconfigure(&mut self) {
-        let (w, h) = (self.config.width, self.config.height);
-        self.resize(w, h);
+    /// The surface to the config, at once or for an outdated swapchain.
+    pub(super) fn reconfigure(&self) {
+        if let Target::Surface(s) = &self.target {
+            s.configure(&self.device, &self.config);
+        }
     }
 
     /// The dynamic models' LOD pick, for the debug overlay.
