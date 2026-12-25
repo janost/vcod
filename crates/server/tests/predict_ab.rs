@@ -1075,6 +1075,7 @@ fn predictor_matches_the_1_1_server_step() {
         return;
     };
     let failures: Vec<String> = [
+        "mp_carentan-dm-slope-8ms-moves-1.1.txt",
         "mp_carentan-dm-slope-8ms-states-1.1.txt",
         "mp_carentan-dm-slope-8ms-deadlink-1.1.txt",
     ]
