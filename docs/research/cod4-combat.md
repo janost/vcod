@@ -2462,12 +2462,9 @@ those anims.
 
 - A rocket's flight, the live grenade's throw back, a prone death's torso
   and a `killcamentity` killcam are gated against retail captures (15),
-  which tolerate nothing: their `GAPS` are empty. The tag and trace read
-  gates' few rows are cod4-server-gaps.md's Open list.
-- The use key's weapon swap is gated against its retail capture
-  (cod4-gsc.md 9.1.1, 9.1.2), the killcam's archived angles in its
-  `GAPS`; the mounted SAW's pair is gated, a few ulps in its `GAPS`
-  (cod4-gsc.md 9.2.1).
+  which tolerate nothing: their `GAPS` are empty.
+- The use key's weapon swap (cod4-gsc.md 9.1.1, 9.1.2) and the mounted
+  SAW's pair (9.2.1) are gated against retail captures too, with no `GAPS`.
 - The terrain triangle normal's last bit: closed. The frag's bounce off a
   terrain triangle takes 1.7's point sweep (cod4-collision.md 3) and
   `FRAG_GAPS` is empty (10.2).
@@ -2716,9 +2713,9 @@ VERIFIED (the gates).
 - The corpse runs (`play-1.7-csb0corpse-*`, `-csb0drag-*`, 5.3) under
   `sv_clientSideBullets 0`: `cod4_corpse_rounds_ab` and
   `cod4_corpse_drag_ab` match every corpse word and every impact, with
-  empty `GAPS`. VERIFIED (the gates). What closed the killcam's pitch,
-  the target's second spawn and the floor run's dropped rifle:
-  cod4-server-gaps.md, Closed.
+  empty `GAPS`. VERIFIED (the gates). The rules behind the killcam's
+  pitch (7), the target's second spawn (cod4-gsc.md 7) and the floor run's
+  dropped rifle (6.1) stand in their sections.
 - Night vision (`play-1.7-nvg-wearer.txt`, one probe, 10.2.3.1):
   `cod4_night_vision_ab` matches every playerstate word and the notifies'
   prints, `NVG_GAPS` empty. VERIFIED (the gate).

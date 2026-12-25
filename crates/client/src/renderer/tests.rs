@@ -490,54 +490,6 @@ fn hud_texture_path_resolves_the_white_and_black_built_ins() {
     assert_eq!(hud_texture_path("black", &no_mapping, &fs), HudTex::Black);
 }
 
-/// UO's health back is `hud@health.dds` in pakuo00; 1.1's pak5
-/// `hud@health.tga`, the name hud.menu gives, is a white disc.
-#[test]
-fn uo_health_back_is_the_uo_dds() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    assert_eq!(
-        hud_texture_path("gfx/hud/hud@health.tga", &HashMap::new(), &fs),
-        HudTex::Path("gfx/hud/hud@health.dds".to_string())
-    );
-}
-
-/// UO's `nofog` fx materials (`scripts/flamethrower.shader`,
-/// `fxshaders/smoke.shader`) draw unfogged, each on its own blend; the
-/// impacts draw their base stages, not the `perLight` overlay
-/// (`fxshaders/impact.shader`).
-#[test]
-fn uo_fx_materials_draw_their_base_stages_on_their_blends() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    let lib = ShaderLib::load(&fs).materials();
-    let alpha = (FxBlend::Alpha, 0);
-    for (name, want) in [
-        ("flamethrowerFire12", vec![(FxBlend::Screen, FX_VERT_NOFOG)]),
-        ("flameSmoke1", vec![(FxBlend::Alpha, FX_VERT_NOFOG)]),
-        ("smoke/smk_t_fire_a", vec![(FxBlend::Add, FX_VERT_NOFOG)]),
-        ("impact/bullet_dirt_a", vec![alpha]),
-        ("impact/bullet_sand_a", vec![alpha]),
-        ("impact/bullet_fabric_a", vec![alpha, (FxBlend::Add, 0)]),
-    ] {
-        let sh = lib.get(name);
-        assert!(sh.is_some(), "{name} has no script");
-        let got: Vec<(FxBlend, u32)> = fx_stage_draws(sh, name, 0.0)
-            .iter()
-            .map(|d| (d.blend, d.flags & !(FX_VERT_CLAMP_S | FX_VERT_CLAMP_T)))
-            .collect();
-        assert_eq!(got, want, "{name}");
-    }
-    // rgbgen identity: white and opaque whatever the sprite's fade
-    let sand = lib.get("impact/bullet_sand_a").unwrap();
-    assert_eq!(
-        fx_stage_rgba(Some(&sand.stages[0]), [0.5, 0.5, 0.5, 0.2], 0.5, 0.0),
-        [1.0; 4]
-    );
-}
-
 #[test]
 fn hud_texture_path_resolves_a_material_a_plain_path_and_a_miss() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1533,21 +1485,71 @@ fn capabilities() -> wgpu::naga::valid::Capabilities {
         | C::TEXTURE_AND_SAMPLER_BINDING_ARRAY_NON_UNIFORM_INDEXING
 }
 
-/// Each of [`wgsl_modules`] parses and validates with no GPU; every `.wgsl`
-/// file under src is part of one of them.
-#[test]
-fn wgsl_modules_validate() {
+/// Each of [`wgsl_modules`] parsed and validated at 1 and 4 samples, with no
+/// GPU: its name, the samples, the module and its info.
+fn validated() -> Vec<(
+    &'static str,
+    u32,
+    wgpu::naga::Module,
+    wgpu::naga::valid::ModuleInfo,
+)> {
     use wgpu::naga;
-    let modules = wgsl_modules();
-    for (name, src) in &modules {
-        for (samples, src) in [(4, depth_wgsl(src, 4)), (1, depth_wgsl(src, 1))] {
+    let mut out = Vec::new();
+    for (name, src) in wgsl_modules() {
+        for samples in [4, 1] {
+            let src = depth_wgsl(&src, samples);
             let module = naga::front::wgsl::parse_str(&src)
                 .unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(&src)));
-            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities())
-                .validate(&module)
-                .unwrap_or_else(|e| panic!("{name} at {samples}x: {}", e.emit_to_string(&src)));
+            let info =
+                naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities())
+                    .validate(&module)
+                    .unwrap_or_else(|e| panic!("{name} at {samples}x: {}", e.emit_to_string(&src)));
+            out.push((name, samples, module, info));
         }
     }
+    out
+}
+
+/// DX12's HLSL of each module, which naga writes on Windows only.
+#[cfg(windows)]
+#[test]
+fn wgsl_modules_translate() {
+    use wgpu::naga::back::{hlsl, pipeline_constants::process_overrides};
+    for (name, samples, module, info) in validated() {
+        let (module, info) = process_overrides(&module, &info, None, &Default::default()).unwrap();
+        let options = hlsl::Options::default();
+        let pipeline = hlsl::PipelineOptions {
+            entry_point: None,
+            multisampled: samples > 1,
+        };
+        let mut out = String::new();
+        hlsl::Writer::new(&mut out, &options, &pipeline)
+            .write(&module, &info, None)
+            .unwrap_or_else(|e| panic!("{name} at {samples}x: {e}"));
+    }
+}
+
+/// Metal's MSL of each module, which naga writes on Apple targets only.
+#[cfg(target_os = "macos")]
+#[test]
+fn wgsl_modules_translate() {
+    use wgpu::naga::back::{msl, pipeline_constants::process_overrides};
+    for (name, samples, module, info) in validated() {
+        let (module, info) = process_overrides(&module, &info, None, &Default::default()).unwrap();
+        let options = msl::Options {
+            lang_version: (3, 0),
+            ..Default::default()
+        };
+        msl::write_string(&module, &info, &options, &msl::PipelineOptions::default())
+            .unwrap_or_else(|e| panic!("{name} at {samples}x: {e}"));
+    }
+}
+
+/// Every module is valid, and every `.wgsl` file under src is part of one.
+#[test]
+fn wgsl_modules_validate() {
+    validated();
+    let modules = wgsl_modules();
     let mut dirs = vec![std::path::Path::new(vcod_common::manifest_dir!()).join("src")];
     let mut files = 0;
     while let Some(dir) = dirs.pop() {
@@ -1576,14 +1578,9 @@ fn wgsl_modules_validate() {
 /// where it lives (`light_sets[i].lights[k]`).
 #[test]
 fn wgsl_indexes_no_array_value_at_run_time() {
-    use wgpu::naga::{self, Expression as E, TypeInner};
+    use wgpu::naga::{Expression as E, TypeInner};
     let mut found = Vec::new();
-    for (name, src) in &wgsl_modules() {
-        let src = depth_wgsl(src, 4);
-        let module = naga::front::wgsl::parse_str(&src).unwrap();
-        let info = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), capabilities())
-            .validate(&module)
-            .unwrap();
+    for (name, _, module, info) in validated().into_iter().filter(|v| v.1 == 4) {
         let functions = module.functions.iter().map(|(h, f)| (f, &info[h]));
         let entries = (module.entry_points.iter().enumerate())
             .map(|(i, ep)| (&ep.function, info.get_entry_point(i)));
@@ -3511,4 +3508,56 @@ fn an_own_texture_fills_from_its_layer() {
         tops.push(read(t, 0, 0));
     }
     assert_ne!(tops[0], tops[1], "each own texture takes its own layer");
+}
+
+mod uo {
+    use super::*;
+
+    /// UO's health back is `hud@health.dds` in pakuo00; 1.1's pak5
+    /// `hud@health.tga`, the name hud.menu gives, is a white disc.
+    #[test]
+    fn uo_health_back_is_the_uo_dds() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        assert_eq!(
+            hud_texture_path("gfx/hud/hud@health.tga", &HashMap::new(), &fs),
+            HudTex::Path("gfx/hud/hud@health.dds".to_string())
+        );
+    }
+
+    /// UO's `nofog` fx materials (`scripts/flamethrower.shader`,
+    /// `fxshaders/smoke.shader`) draw unfogged, each on its own blend; the
+    /// impacts draw their base stages, not the `perLight` overlay
+    /// (`fxshaders/impact.shader`).
+    #[test]
+    fn uo_fx_materials_draw_their_base_stages_on_their_blends() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let lib = ShaderLib::load(&fs).materials();
+        let alpha = (FxBlend::Alpha, 0);
+        for (name, want) in [
+            ("flamethrowerFire12", vec![(FxBlend::Screen, FX_VERT_NOFOG)]),
+            ("flameSmoke1", vec![(FxBlend::Alpha, FX_VERT_NOFOG)]),
+            ("smoke/smk_t_fire_a", vec![(FxBlend::Add, FX_VERT_NOFOG)]),
+            ("impact/bullet_dirt_a", vec![alpha]),
+            ("impact/bullet_sand_a", vec![alpha]),
+            ("impact/bullet_fabric_a", vec![alpha, (FxBlend::Add, 0)]),
+        ] {
+            let sh = lib.get(name);
+            assert!(sh.is_some(), "{name} has no script");
+            let got: Vec<(FxBlend, u32)> = fx_stage_draws(sh, name, 0.0)
+                .iter()
+                .map(|d| (d.blend, d.flags & !(FX_VERT_CLAMP_S | FX_VERT_CLAMP_T)))
+                .collect();
+            assert_eq!(got, want, "{name}");
+        }
+        // rgbgen identity: white and opaque whatever the sprite's fade
+        let sand = lib.get("impact/bullet_sand_a").unwrap();
+        assert_eq!(
+            fx_stage_rgba(Some(&sand.stages[0]), [0.5, 0.5, 0.5, 0.2], 0.5, 0.0),
+            [1.0; 4]
+        );
+    }
 }

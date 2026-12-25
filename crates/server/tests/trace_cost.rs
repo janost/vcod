@@ -90,7 +90,7 @@ fn cod1_family(fs: &vcod_common::pk3::Pk3Fs, family: &str, map: &str, rules: Mov
 }
 
 #[test]
-#[ignore = "times shot traces on one stock map per game family, builds each nav graph: run alone, in release, with the installs set"]
+#[ignore = "tool: times shot traces on one stock map per game family, builds each nav graph: run alone, in release, with the installs set"]
 fn trace_cost() {
     if let Some(fs) = vcod_common::testing::stock_maps_fs() {
         cod1_family(&fs, "cod1", "mp_carentan", MoveRules::V1_1);

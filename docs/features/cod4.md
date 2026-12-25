@@ -552,9 +552,7 @@ Most need `COD4_DIR` and pass vacuously without it.
 
 ## Missing compared to retail
 
-Ranked by how much a player notices. The research-side lists are
-[cod4-gaps.md](../research/cod4-gaps.md) (client) and
-[cod4-server-gaps.md](../research/cod4-server-gaps.md) (server).
+Ranked by how much a player notices.
 
 1. **CoD4x servers.** Most public CoD4 servers run CoD4x, which parks a
    1.7 client and hands it to CoD4x's own update backend. vcod joins a

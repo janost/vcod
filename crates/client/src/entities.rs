@@ -3787,184 +3787,6 @@ mod tests {
         assert!(pending.attachment_parts.iter().all(Option::is_none));
     }
 
-    /// Each rider in the UO seat captures draws as vcod-server poses him:
-    /// the seat tag off the drawn vehicle is the one the server places him
-    /// at (its hull-only pose, `vehicle::seat::posed_as`), and the
-    /// controllers and seat blend the draw path hands `pose_player` are the
-    /// server's `BodyPose` ones but for the cgame's steer scale.
-    #[test]
-    fn a_drawn_rider_is_posed_as_the_server_poses_him() {
-        use vcod_common::animtree::PlayerAnims;
-        use vcod_common::net::protocol::PROTOCOL_V22;
-        use vcod_common::playerpose::{STEER_FULL_CGAME, seat_inputs};
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        let anims = PlayerAnims::load(&fs).expect("the player anims");
-        let p = &PROTOCOL_V22;
-        let mut skels: HashMap<String, Skeleton> = HashMap::new();
-        let mut seats = std::collections::BTreeMap::new();
-        let mut worst_at = 0.0f32;
-        for tag in ["-uo-jeep", "-uo-tank", "-uo-overheat"] {
-            let gs = vcod_common::testing::fixture_gamestate(p, &format!("net/gamestate{tag}.bin"));
-            for frame in vcod_common::testing::fixture_frames(
-                p,
-                &format!("net/gamestate{tag}.bin"),
-                &format!("net/snapshots{tag}.bin"),
-            ) {
-                let s = &frame.snapshot;
-                for e in s.entities.values() {
-                    let eflags = e.field_i32(p, "eFlags");
-                    if e.field_i32(p, "eType") != ET_PLAYER || eflags & EF_IN_VEHICLE_V22 == 0 {
-                        continue;
-                    }
-                    let Some(ve) = s.entities.get(&(e.field_i32(p, "otherEntityNum") as u32))
-                    else {
-                        continue;
-                    };
-                    let EntityVisual::Vehicle(model) =
-                        resolve_visual(ve, &BTreeMap::new(), &gs.configstrings, p)
-                    else {
-                        continue;
-                    };
-                    let skel = skels.entry(model.clone()).or_insert_with(|| {
-                        Skeleton::build(&[&model::load(&fs, &model).expect("the vehicle")])
-                    });
-                    let v3 = |k: &str| {
-                        Vec3::new(
-                            e.field_f32(p, &format!("{k}[0]")),
-                            e.field_f32(p, &format!("{k}[1]")),
-                            e.field_f32(p, &format!("{k}[2]")),
-                        )
-                    };
-                    let vv3 = |k: &str| {
-                        Vec3::new(
-                            ve.field_f32(p, &format!("{k}[0]")),
-                            ve.field_f32(p, &format!("{k}[1]")),
-                            ve.field_f32(p, &format!("{k}[2]")),
-                        )
-                    };
-                    let fields = VehicleFields::read(ve, p);
-                    let v = VehicleFrame::posed(
-                        skel,
-                        model,
-                        (vv3("pos.trBase"), vv3("apos.trBase")),
-                        (&fields, &fields, 0.0),
-                        |_| {},
-                    );
-                    let (surf, weapon) = (e.field_i32(p, "surfType"), e.field_i32(p, "weapon"));
-                    let Some((at, _, drawn)) = rider_frame(skel, &v, surf, weapon) else {
-                        continue;
-                    };
-                    let seat = vehiclepose::rider_seat(surf);
-                    let mut hull = PoseBuffer::new(skel);
-                    vehiclepose::apply_hull(&mut hull, skel, &v.pose);
-                    let (served_at, r) = vehiclepose::seat_frame(
-                        skel,
-                        &hull.bone_worlds(skel),
-                        (v.pos, v.rot),
-                        v.pose.kind,
-                        seat,
-                    )
-                    .expect("the server's seat");
-                    let served = BodySeat::new(quat_angles(r), v.pose.kind, seat, fields.steer)
-                        .armed(weapon);
-                    assert!((at - served_at).length() < 1e-3, "{at} {served_at}");
-                    for i in 0..3 {
-                        assert!(
-                            vcod_common::pmove::aim::angle_subtract(
-                                drawn.angles[i],
-                                served.angles[i]
-                            )
-                            .abs()
-                                < 1e-3,
-                            "{:?} {:?}",
-                            drawn.angles,
-                            served.angles
-                        );
-                    }
-                    // Retail sent the origin truncated, off the controls
-                    // the frame started from: a turning turret carries the
-                    // tank gunner up to 5 units (coduo-vehicles.md 11.4).
-                    worst_at = worst_at.max((at - v3("pos.trBase")).abs().max_element());
-
-                    let legs = e.field_i32(p, "legsAnim");
-                    let input = BodyInput {
-                        view: v3("apos.trBase").to_array(),
-                        movement_dir: e.field_f32(p, "angles2[1]"),
-                        eflags,
-                        legs: anims.record(legs),
-                        seat_weapon: SeatWeapon::of(v.pose.kind, seat, weapon, served.angles[1]),
-                    };
-                    let slope = BodySlope {
-                        lean: e.field_f32(p, "leanf"),
-                        torso_height: e.field_f32(p, "fTorsoHeight"),
-                        torso_pitch: e.field_f32(p, "fTorsoPitch"),
-                        waist_pitch: e.field_f32(p, "fWaistPitch"),
-                    };
-                    let body = vcod_server::game::combat::BodyPose {
-                        legs,
-                        torso: e.field_i32(p, "torsoAnim"),
-                        input,
-                        slope,
-                        seat: Some(BodySeat {
-                            steer_full: STEER_FULL_CGAME,
-                            ..served
-                        }),
-                        es: vcod_server::game::combat::HookEs {
-                            seat: Some((v.pose.kind, seat)),
-                            weapon,
-                            eflags: None,
-                        },
-                        ci_seat_angles: served.angles,
-                        ..Default::default()
-                    };
-                    let server = body.pose_inputs(&anims, s.server_time.raw());
-                    let client = body_controllers(
-                        MoveRules::Uo,
-                        Some(&drawn),
-                        &BodyAngles::default(),
-                        &input,
-                        &slope,
-                    )
-                    .expect("a rider's controllers");
-                    let c = server.controllers.expect("the server's controllers");
-                    let near = |a: [f32; 3], b: [f32; 3]| {
-                        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3)
-                    };
-                    for (a, b) in [
-                        (client.origin, c.origin),
-                        (client.pelvis, c.pelvis),
-                        (client.back_low, c.back_low),
-                        (client.back_mid, c.back_mid),
-                        (client.back_up, c.back_up),
-                        (client.neck, c.neck),
-                        (client.head, c.head),
-                    ] {
-                        assert!(near(a, b), "{client:?} {c:?}");
-                    }
-                    let leaves = seat_inputs(&anims, legs, &drawn);
-                    // The server's list carries the node a seat change left
-                    // after this seat's.
-                    match &leaves {
-                        Some(l) => assert_eq!(server.seat_leaves.first(), Some(l)),
-                        None => {
-                            let node = anims.index.node_id(legs);
-                            assert!(server.seat_leaves.iter().all(|l| Some(l.0) != node));
-                        }
-                    }
-                    *seats
-                        .entry((v.pose.kind, seat, leaves.is_some()))
-                        .or_insert(0) += 1;
-                }
-            }
-        }
-        println!("riders by (kind, seat, blended): {seats:?}; origin off retail's by {worst_at}");
-        // The jeep's and the tank's gunners, each in his seat blend.
-        assert!(seats.contains_key(&(1, 2, true)) && seats.contains_key(&(2, 2, true)));
-        assert!(worst_at < 5.0, "{worst_at}");
-    }
-
     /// Only a four-wheel's seat 3 draws the rider's own weapon (0x300058f0).
     #[test]
     fn a_rider_draws_a_weapon_in_the_passengers_seat_only() {
@@ -3999,5 +3821,195 @@ mod tests {
         // The own gunner's gun follows the view on his vehicle only.
         assert!(own_gunner(&gunner, 90, p) && !own_gunner(&gunner, 91, p));
         assert!(!own_gunner(&ps, 90, p), "the driver");
+    }
+
+    mod uo {
+        use super::*;
+
+        /// Each rider in the UO seat captures draws as vcod-server poses him:
+        /// the seat tag off the drawn vehicle is the one the server places him
+        /// at (its hull-only pose, `vehicle::seat::posed_as`), and the
+        /// controllers and seat blend the draw path hands `pose_player` are the
+        /// server's `BodyPose` ones but for the cgame's steer scale.
+        #[test]
+        fn a_drawn_rider_is_posed_as_the_server_poses_him() {
+            use vcod_common::animtree::PlayerAnims;
+            use vcod_common::net::protocol::PROTOCOL_V22;
+            use vcod_common::playerpose::{STEER_FULL_CGAME, seat_inputs};
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            let anims = PlayerAnims::load(&fs).expect("the player anims");
+            let p = &PROTOCOL_V22;
+            let mut skels: HashMap<String, Skeleton> = HashMap::new();
+            let mut seats = std::collections::BTreeMap::new();
+            let mut worst_at = 0.0f32;
+            for tag in ["-uo-jeep", "-uo-tank", "-uo-overheat"] {
+                let gs =
+                    vcod_common::testing::fixture_gamestate(p, &format!("net/gamestate{tag}.bin"));
+                for frame in vcod_common::testing::fixture_frames(
+                    p,
+                    &format!("net/gamestate{tag}.bin"),
+                    &format!("net/snapshots{tag}.bin"),
+                ) {
+                    let s = &frame.snapshot;
+                    for e in s.entities.values() {
+                        let eflags = e.field_i32(p, "eFlags");
+                        if e.field_i32(p, "eType") != ET_PLAYER || eflags & EF_IN_VEHICLE_V22 == 0 {
+                            continue;
+                        }
+                        let Some(ve) = s.entities.get(&(e.field_i32(p, "otherEntityNum") as u32))
+                        else {
+                            continue;
+                        };
+                        let EntityVisual::Vehicle(model) =
+                            resolve_visual(ve, &BTreeMap::new(), &gs.configstrings, p)
+                        else {
+                            continue;
+                        };
+                        let skel = skels.entry(model.clone()).or_insert_with(|| {
+                            Skeleton::build(&[&model::load(&fs, &model).expect("the vehicle")])
+                        });
+                        let v3 = |k: &str| {
+                            Vec3::new(
+                                e.field_f32(p, &format!("{k}[0]")),
+                                e.field_f32(p, &format!("{k}[1]")),
+                                e.field_f32(p, &format!("{k}[2]")),
+                            )
+                        };
+                        let vv3 = |k: &str| {
+                            Vec3::new(
+                                ve.field_f32(p, &format!("{k}[0]")),
+                                ve.field_f32(p, &format!("{k}[1]")),
+                                ve.field_f32(p, &format!("{k}[2]")),
+                            )
+                        };
+                        let fields = VehicleFields::read(ve, p);
+                        let v = VehicleFrame::posed(
+                            skel,
+                            model,
+                            (vv3("pos.trBase"), vv3("apos.trBase")),
+                            (&fields, &fields, 0.0),
+                            |_| {},
+                        );
+                        let (surf, weapon) = (e.field_i32(p, "surfType"), e.field_i32(p, "weapon"));
+                        let Some((at, _, drawn)) = rider_frame(skel, &v, surf, weapon) else {
+                            continue;
+                        };
+                        let seat = vehiclepose::rider_seat(surf);
+                        let mut hull = PoseBuffer::new(skel);
+                        vehiclepose::apply_hull(&mut hull, skel, &v.pose);
+                        let (served_at, r) = vehiclepose::seat_frame(
+                            skel,
+                            &hull.bone_worlds(skel),
+                            (v.pos, v.rot),
+                            v.pose.kind,
+                            seat,
+                        )
+                        .expect("the server's seat");
+                        let served = BodySeat::new(quat_angles(r), v.pose.kind, seat, fields.steer)
+                            .armed(weapon);
+                        assert!((at - served_at).length() < 1e-3, "{at} {served_at}");
+                        for i in 0..3 {
+                            assert!(
+                                vcod_common::pmove::aim::angle_subtract(
+                                    drawn.angles[i],
+                                    served.angles[i]
+                                )
+                                .abs()
+                                    < 1e-3,
+                                "{:?} {:?}",
+                                drawn.angles,
+                                served.angles
+                            );
+                        }
+                        // Retail sent the origin truncated, off the controls
+                        // the frame started from: a turning turret carries the
+                        // tank gunner up to 5 units (coduo-vehicles.md 11.4).
+                        worst_at = worst_at.max((at - v3("pos.trBase")).abs().max_element());
+
+                        let legs = e.field_i32(p, "legsAnim");
+                        let input = BodyInput {
+                            view: v3("apos.trBase").to_array(),
+                            movement_dir: e.field_f32(p, "angles2[1]"),
+                            eflags,
+                            legs: anims.record(legs),
+                            seat_weapon: SeatWeapon::of(
+                                v.pose.kind,
+                                seat,
+                                weapon,
+                                served.angles[1],
+                            ),
+                        };
+                        let slope = BodySlope {
+                            lean: e.field_f32(p, "leanf"),
+                            torso_height: e.field_f32(p, "fTorsoHeight"),
+                            torso_pitch: e.field_f32(p, "fTorsoPitch"),
+                            waist_pitch: e.field_f32(p, "fWaistPitch"),
+                        };
+                        let body = vcod_server::game::combat::BodyPose {
+                            legs,
+                            torso: e.field_i32(p, "torsoAnim"),
+                            input,
+                            slope,
+                            seat: Some(BodySeat {
+                                steer_full: STEER_FULL_CGAME,
+                                ..served
+                            }),
+                            es: vcod_server::game::combat::HookEs {
+                                seat: Some((v.pose.kind, seat)),
+                                weapon,
+                                eflags: None,
+                            },
+                            ci_seat_angles: served.angles,
+                            ..Default::default()
+                        };
+                        let server = body.pose_inputs(&anims, s.server_time.raw());
+                        let client = body_controllers(
+                            MoveRules::Uo,
+                            Some(&drawn),
+                            &BodyAngles::default(),
+                            &input,
+                            &slope,
+                        )
+                        .expect("a rider's controllers");
+                        let c = server.controllers.expect("the server's controllers");
+                        let near = |a: [f32; 3], b: [f32; 3]| {
+                            a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-3)
+                        };
+                        for (a, b) in [
+                            (client.origin, c.origin),
+                            (client.pelvis, c.pelvis),
+                            (client.back_low, c.back_low),
+                            (client.back_mid, c.back_mid),
+                            (client.back_up, c.back_up),
+                            (client.neck, c.neck),
+                            (client.head, c.head),
+                        ] {
+                            assert!(near(a, b), "{client:?} {c:?}");
+                        }
+                        let leaves = seat_inputs(&anims, legs, &drawn);
+                        // The server's list carries the node a seat change left
+                        // after this seat's.
+                        match &leaves {
+                            Some(l) => assert_eq!(server.seat_leaves.first(), Some(l)),
+                            None => {
+                                let node = anims.index.node_id(legs);
+                                assert!(server.seat_leaves.iter().all(|l| Some(l.0) != node));
+                            }
+                        }
+                        *seats
+                            .entry((v.pose.kind, seat, leaves.is_some()))
+                            .or_insert(0) += 1;
+                    }
+                }
+            }
+            println!(
+                "riders by (kind, seat, blended): {seats:?}; origin off retail's by {worst_at}"
+            );
+            // The jeep's and the tank's gunners, each in his seat blend.
+            assert!(seats.contains_key(&(1, 2, true)) && seats.contains_key(&(2, 2, true)));
+            assert!(worst_at < 5.0, "{worst_at}");
+        }
     }
 }
