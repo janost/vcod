@@ -330,19 +330,7 @@ impl CollisionWorld {
         let mut trace = Trace::clear(end);
         trace.fraction = limit;
         let capsule = Capsule::of(Vec3::ZERO, Vec3::ZERO);
-        let sw = TraceInput {
-            start,
-            end,
-            mins: Vec3::ZERO,
-            maxs: Vec3::ZERO,
-            capsule,
-            mask,
-            skip: None,
-            world_only: false,
-            boxed: false,
-            sphere: capsule.offset,
-            sight: false,
-        };
+        let sw = TraceInput::new(start, end, Vec3::ZERO, Vec3::ZERO, capsule, mask);
         self.walk_tree(sw, &mut trace);
         self.trace_moved(&sw, None, &mut trace);
         (trace.fraction < limit).then(|| {
