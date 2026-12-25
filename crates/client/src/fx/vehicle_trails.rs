@@ -109,11 +109,9 @@ impl Default for VehicleTrails {
 }
 
 impl VehicleTrails {
-    /// The effects this frame's wheels play. `ground` is the wheel trace
-    /// (mask 0x211, the world and then the entity clip past the vehicle
-    /// whose number it is handed): the struck surface's flags, or `None`
-    /// for no hit. With `enabled` off nothing moves, as the callback
-    /// skips the whole step.
+    /// The effects this frame's wheels play. `ground` is the wheel trace past
+    /// the vehicle whose number it takes: the struck surface's flags. Without
+    /// `enabled` nothing moves, as retail's callback skips the whole step.
     pub fn frame(
         &mut self,
         enabled: bool,
@@ -305,10 +303,7 @@ mod tests {
         );
     }
 
-    /// The wheel trace meets another vehicle's collmap where that vehicle
-    /// is drawn and passes its own: a tank's wheel inside its own hull reads
-    /// the floor, one over the second tank its roof. Both tanks share
-    /// inline model 1, as every vehicle of a model shares its collmap.
+    /// Both tanks share inline model 1, as every vehicle of a model does.
     #[test]
     fn a_wheel_reads_another_vehicles_collmap_and_never_its_own() {
         let world = vcod_common::collision::submodel_test_world(
@@ -339,11 +334,8 @@ mod tests {
     mod uo {
         use super::*;
 
-        /// The driver captures (`*-uo-tank.bin` on mp_cassino, `*-uo-jeep.bin`
-        /// on mp_peaks) replayed through the posed wheels over each map's own
-        /// ground, ten frames a snapshot: the driven vehicle throws its kind's
-        /// dust on the surface under it, the parked ones none, and every effect
-        /// the table names is in the paks. Needs `COD_DIR` at a UO install.
+        /// `*-uo-tank.bin` on mp_cassino and `*-uo-jeep.bin` on mp_peaks, ten
+        /// frames a snapshot. Needs `COD_DIR` at a UO install.
         #[test]
         fn the_uo_driver_captures_throw_dust_off_the_ground_they_cross() {
             use crate::entities::{EntityVisual, resolve_visual};

@@ -2,10 +2,9 @@
 
 use super::*;
 
-/// A bot's own route noise ([`Search::noisy`]): each [`NOISE_CELL`]-wide
-/// square of the map costs it up to this fraction more or less, so a
-/// team's plans split over ways of near the same length. Drawn per square,
-/// not per edge: a path's many short edges would average a per-edge draw out.
+/// A bot's own route noise ([`Search::noisy`]): each [`NOISE_CELL`]-wide square of the map costs it
+/// up to this fraction more or less, so a team's plans split over ways of near the same length. A
+/// draw per edge would average out.
 pub const ROUTE_NOISE: f32 = 0.25;
 
 pub const NOISE_CELL: f32 = 384.0;
@@ -68,10 +67,9 @@ impl From<&[(u32, u32)]> for Crowd {
     }
 }
 
-/// An A* under way, over the directed edges at their lengths and the costs
-/// on top of them, with a Euclidean heuristic. [`Search::run`] expands at
-/// most its budget per call, so a long plan spreads over ticks rather than
-/// stalling one.
+/// An A* under way over the directed edges, at their lengths and the costs on top of them, with a
+/// Euclidean heuristic. [`Search::run`] expands at most its budget per call, so a long plan spreads
+/// over ticks.
 #[derive(Clone)]
 pub struct Search {
     pub(super) from: u32,
@@ -93,10 +91,8 @@ pub struct Search {
     risks: bool,
     cost: Vec<f32>,
     came: Vec<u32>,
-    /// Expanded nodes, never opened again, so a search expands each node
-    /// once at most. Under [`ROUTE_NOISE`] an edge costs down to 0.75 of
-    /// the straight line the heuristic reads; reopened, mp_brecourt's plans
-    /// across the map spent 40 000 expansions on 1 100 nodes and failed.
+    /// Expanded nodes, never opened again: under [`ROUTE_NOISE`] an edge costs less than the
+    /// straight line the heuristic reads, and reopened nodes blow a search up.
     closed: Vec<bool>,
     open: BinaryHeap<Open>,
 }
@@ -139,9 +135,8 @@ impl Search {
         self
     }
 
-    /// The search with every edge's length under the bot's own
-    /// [`ROUTE_NOISE`] drawn from `seed`; 0 leaves the lengths alone. The
-    /// heuristic stays the straight line, so a noisy plan is near its
+    /// The search with every edge's length under the bot's own [`ROUTE_NOISE`] drawn from `seed`; 0
+    /// leaves the lengths alone. The heuristic stays the straight line, so a noisy plan is near its
     /// cheapest, not always it.
     pub fn noisy(mut self, seed: u64) -> Search {
         self.noise = seed;
@@ -239,15 +234,8 @@ impl Search {
                 }
                 let kills = g.fall(node, next) >= self.fall_kills;
                 let risk = if risky || kills {
-                    // Round a stuck edge, never down a risky drop: with the
-                    // ladder off mp_ship's crow's nest avoided after a
-                    // meeting at its head, plans took the drop down its
-                    // hatch, and a bot fell past the rungs to its death
-                    // (seed 969). The plan
-                    // through the stuck edge comes next, and round only the
-                    // dead ones it may take the drop: mp_ship's deck pocket
-                    // at (3560, -60, 352) has one plain way out, and with
-                    // it dead the bots stood there 10 s a time.
+                    // Round a stuck edge, never down a risky drop: the next plan goes through the
+                    // edge. Round only the dead ones ([`Search::risking`]) it may take the drop.
                     if !self.risks && (!self.avoid.is_empty() || !self.shun.is_empty()) {
                         continue;
                     }
@@ -285,11 +273,9 @@ impl Search {
 }
 
 impl NavGraph {
-    /// A destination away from `threat`: of a handful of random nodes in
-    /// [`Self::roam_pool`] of node `start`, which stands at `from`, the one
-    /// farthest from the threat among those nearer the bot than the threat
-    /// (a way there that runs past the threat is no escape), else the
-    /// farthest of all.
+    /// A destination away from `threat`: of a few random nodes of [`Self::roam_pool`], the one
+    /// farthest from the threat among those nearer the bot than the threat (a way past it is no
+    /// escape), else the farthest of all.
     pub(super) fn flee_from(
         &self,
         start: u32,
@@ -311,17 +297,14 @@ impl NavGraph {
     }
 }
 
-/// What a mantle costs a run from a frag over its length: about two seconds
-/// at the graph's 190 units/s. A body off the edge's foot slides along the
-/// wall before pmove offers the climb (traps.md, Bots).
+/// What a mantle costs a run from a frag over its length: about two seconds at the graph's 190
+/// units/s. A body off the edge's foot slides along the wall before pmove offers the climb.
 const RUN_MANTLE_COST: f32 = 400.0;
 
 impl NavGraph {
-    /// The way to run from a live frag, node `start` first: the cheapest one
-    /// to a node that is `out` of its reach, past the frag where that is the
-    /// way out. Up no ladder, over no leap (the body rests at its foot
-    /// first) or crouched jump, down no risky drop, and by no edge `shut`
-    /// (with the node it leaves). Adds the nodes it opens to `opened`.
+    /// The cheapest way for a run from a live frag to a node `out` of its reach, `start` first,
+    /// past the frag where that is the way out. Up no ladder, over no leap or crouched jump, down
+    /// no risky drop, by no edge `shut`. Adds the nodes it opens to `opened`.
     pub(super) fn way_out(
         &self,
         start: u32,
@@ -417,11 +400,9 @@ impl NavGraph {
         best.map(|(_, m)| m)
     }
 
-    /// The node a point goal at `p` is walked to: [`Self::nearest`],
-    /// unless that is one of [`Self::perches`] and a node off them stands
-    /// within [`RETARGET`] of `p`, the nearest such then. A chase or a
-    /// pickup on mp_ship's crow's nest rails otherwise ends at a run on a
-    /// rail two units from its edge, as roams did.
+    /// The node a point goal at `p` is walked to: [`Self::nearest`], or where that is one of
+    /// [`Self::perches`] the nearest off them within [`RETARGET`]. A chase that ends on a rail at a
+    /// run goes off it.
     pub fn goal_node(&self, p: [f32; 3]) -> Option<u32> {
         let n = self.nearest(p)?;
         if !self.perches.contains(&n) {
@@ -453,10 +434,8 @@ impl NavGraph {
         Some(best.map_or(n, |(_, m)| m))
     }
 
-    /// A* from `from` to `to` over the directed edges, at [`Search`]'s costs
-    /// with a Euclidean heuristic. The node list runs from `from` to `to`
-    /// inclusive; `None` when `to` is unreachable or the search runs past its
-    /// budget.
+    /// A* from `from` to `to`, both in the list, at [`Search`]'s costs; `None` when `to` is
+    /// unreachable or the search runs past its budget.
     pub fn path(&self, from: u32, to: u32) -> Option<Vec<u32>> {
         self.path_avoiding(from, to, &[])
     }
@@ -472,10 +451,8 @@ impl NavGraph {
         }
     }
 
-    /// [`Self::path`], or when `to` is out of reach, the path to the
-    /// reachable node nearest it: a goal the graph does not reach (an
-    /// objective down a bunker's stairs, on a pitch too coarse for them)
-    /// is still closed in on along the graph, not wandered at.
+    /// [`Self::path`], or when `to` is out of reach, the path to the reachable node nearest it:
+    /// such a goal is still closed in on along the graph, not wandered at.
     pub fn path_toward(&self, from: u32, to: u32) -> Option<Vec<u32>> {
         if from as usize >= self.nodes.len() || to as usize >= self.nodes.len() {
             return None;
@@ -483,13 +460,9 @@ impl NavGraph {
         self.path(from, self.nearest_reached(from, to)?)
     }
 
-    /// A roam destination: of a handful of random nodes in
-    /// [`Self::roam_pool`] of node `start`, which stands at `from`, the
-    /// first at least [`ROAM_MIN`] away, else the farthest; never one of
-    /// [`Self::perches`], nor, from a start in [`Self::safe`], one outside
-    /// it. With `pulls`, all 8 are drawn and the one the pulls score
-    /// highest is taken ([`roam_score`]), the first drawn on a tie; with
-    /// every score 0, the same rule over those draws.
+    /// A roam destination from `start`, at `from`: of 8 random nodes of [`Self::roam_pool`] the
+    /// first [`ROAM_MIN`] away, else the farthest; with `pulls`, the one they score highest
+    /// ([`roam_score`]). Never a perch, nor an unsafe node from a safe start ([`Self::safe`]).
     pub(super) fn roam_from(
         &self,
         start: u32,
@@ -597,9 +570,8 @@ mod tests {
         }
     }
 
-    /// A run from a frag at the mouth of a dead end goes out past it, where
-    /// a run straight away stays in; with no way out there is none. A
-    /// mantle out is taken only where it saves its two seconds.
+    /// The frag lies at the mouth of a dead end. A mantle out is taken only where it saves its two
+    /// seconds.
     #[test]
     fn a_way_out_of_a_dead_end_runs_past_the_frag() {
         // 0 the end, a row to 9, 64 apart; the frag by node 2.
@@ -634,9 +606,7 @@ mod tests {
         assert_eq!((over(false), over(true)), (2, 10));
     }
 
-    /// A way out takes no ladder up, no leap, no crouched jump and no risky
-    /// drop: with one of them the short way it goes round, and with nothing
-    /// else there is none. A drop with no risk is taken.
+    /// With one of those edges the short way the run goes round; with nothing else there is none.
     #[test]
     fn a_way_out_leaves_the_slow_and_risky_edges() {
         let up = Vec3::new(64.0, 0.0, 200.0);
@@ -682,8 +652,6 @@ mod tests {
         }
     }
 
-    /// Route noise splits plans over two ways of one length by the seed,
-    /// and never takes one over twice as long.
     #[test]
     fn route_noise_splits_plans_over_ways_of_a_length() {
         let even = two_ways(800.0, 800.0);
@@ -705,9 +673,7 @@ mod tests {
         }
     }
 
-    /// A teammate's way costs a plan [`CROWD_COST`] more, a flanker's
-    /// [`FLANK_COST`]: a way round 2.2 times as long is taken by the
-    /// flanker only.
+    /// The way round is 2.2 times as long: [`FLANK_COST`] takes it, [`CROWD_COST`] does not.
     #[test]
     fn a_flanker_goes_round_the_main_groups_way() {
         let g = two_ways(800.0, 4000.0);
@@ -721,11 +687,8 @@ mod tests {
         assert!(!north(&g, plan(FLANK_COST)));
     }
 
-    /// Under route noise an edge costs less than the straight line the
-    /// heuristic reads, so a node can be reached cheaper after its
-    /// expansion. Reopened, mp_brecourt's plans across the map spent 40 000
-    /// expansions on 1 100 nodes; closed, a
-    /// search expands each node once at most and still finds its way.
+    /// Under route noise an edge costs less than the straight line, so a node can be reached
+    /// cheaper after its expansion.
     #[test]
     fn a_noisy_search_expands_each_node_once_at_most() {
         let side = 120;
@@ -740,9 +703,7 @@ mod tests {
         }
     }
 
-    /// A drop as deep as the fall that kills the bot at its health is taken
-    /// only where there is no way round, one down a risky drop included. A
-    /// back down a ladder as deep is no fall.
+    /// One down a risky drop counts as a way round. A back down a ladder as deep is no fall.
     #[test]
     fn a_hurt_bot_plans_round_a_drop_that_kills_it() {
         // 0 drops 300 to 1, or walks there by 2, 1000 longer.
@@ -771,9 +732,7 @@ mod tests {
         assert!(matches!(s.run(&g, &mut 10), Plan::Found(p) if p == [0, 2, 1]));
     }
 
-    /// A jump down comes to rest on its foot first: a plan walks round by up
-    /// to [`JUMP_DOWN_COST`] more, and past that takes the jump. A jump with
-    /// no such drop costs its length.
+    /// A jump with no such drop costs its length.
     #[test]
     fn a_jump_down_costs_the_rest_it_is_taken_from() {
         // 0 jumps to 1, or walks there by 2, `round` units longer.
@@ -796,10 +755,8 @@ mod tests {
         assert!(jumps(0.0, 32.0));
     }
 
-    /// 1.1 mp_carentan's house at (900, 500): the plan off its upper floor
-    /// walks down the one stair. Over the stair's rail it was 120 units
-    /// shorter, and at 60 bots `tdm` the bots spawned up there jammed on the
-    /// landing, each waiting its turn to jump.
+    /// Over the stair's rail the plan was 120 units shorter, and bots that spawned upstairs jammed
+    /// on the landing, each waiting its turn to jump.
     #[test]
     fn a_plan_off_carentans_upper_floor_walks_down_the_stair() {
         let Some(world) = crate::nav::build::tests::map_world("mp_carentan") else {

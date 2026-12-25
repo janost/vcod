@@ -1,13 +1,7 @@
-//! Draws the cgame's impact marks (`crate::marks`) through shader.wgsl's
-//! stage shader: each mark shader per lightmap page is its own material,
-//! as the renderer copies the shader per surface lightmap (CoDMP.exe
-//! 0x4e9369), and its draws take the shader's sort in the frame's list.
-//! Unlike the world's stage pipelines, a mark's pipeline carries its
-//! stage's exact blend pair and its shader's own polygon offset (the
-//! stock decals' `polygonOffset2`, `markShadow`'s `GL_ZERO
-//! GL_ONE_MINUS_SRC_COLOR`). The world's corona sprites (`crate::corona`)
-//! ride the same buffers, pipelines and runs, rebuilt every view after the
-//! marks.
+//! Draws the cgame's impact marks (`crate::marks`) and the coronas
+//! (`crate::corona`) through shader.wgsl's stage shader. Each mark shader per
+//! lightmap page is its own material (CoDMP.exe 0x4e9369), and its pipeline has
+//! its stage's exact blend pair and polygon offset.
 
 use std::collections::HashMap;
 
@@ -77,10 +71,9 @@ struct MarkShader {
     rank: u32,
 }
 
-/// Where a (shader, lightmap) run of marks draws among runs: retail keys a
-/// mark by its lightmap copy's sorted index, which R_SortNewShader
-/// (0x4fb790) orders by sort, then the decal image's number, then the
-/// lightmap page's, a page-less mark's base shader first (events doc 9.6).
+/// Retail keys a mark by its lightmap copy's sorted index: by sort, then the
+/// decal image's number, then the lightmap page's, a page-less mark first
+/// (0x4fb790, events doc 9.6).
 fn run_order(sort: f32, rank: u32, lightmap: u16) -> (f32, u32, i32) {
     let page = if lightmap == bsp::NO_LIGHTMAP {
         -1
@@ -229,7 +222,7 @@ impl MarkPass {
         }
     }
 
-    /// A new map: its triangles and lightmap pages; the old map's marks go.
+    /// The old map's marks go.
     pub(super) fn load(&mut self, world: MarkWorld, lightmaps: Vec<LightmapPage>) {
         self.unload();
         self.world = world;
@@ -271,11 +264,9 @@ impl MarkPass {
         self.runs.clear();
     }
 
-    /// One frame of `CG_ImpactMark` and `CG_AddMarks`: place `requests`,
-    /// drop the expired, fade the rest and upload them newest first after
-    /// this frame's `temporary` marks, one run per (shader, lightmap)
-    /// ordered by [`run_order`]. With `cg_marks 0` the cgame neither places nor
-    /// draws nor expires marks, temporary ones included.
+    /// One frame of `CG_ImpactMark` and `CG_AddMarks`: `temporary` marks draw
+    /// this frame only, the newest first, a run per (shader, lightmap). With
+    /// `cg_marks 0` the cgame neither places, draws nor expires any.
     pub(super) fn update(
         &mut self,
         ctx: &MarkCtx,
@@ -591,11 +582,9 @@ impl MarkPass {
         self.shaders.len()
     }
 
-    /// Registers each shader of `names` and builds its stages unlit
-    /// (`NO_LIGHTMAP`): the images, bind groups and pipelines a first mark
-    /// would build in its frame.
-    /// Their stages' pipelines are built first, all at once
-    /// (`par_build`), registered in the same order a first mark would.
+    /// Builds ahead what a first mark of each shader would build in its frame,
+    /// unlit (`NO_LIGHTMAP`): the pipelines all at once (`par_build`),
+    /// registered in the same order.
     pub(super) fn prewarm<'a>(&mut self, ctx: &MarkCtx, names: impl IntoIterator<Item = &'a str>) {
         let names: Vec<&str> = names.into_iter().collect();
         let mut fresh: Vec<PipeKey> = Vec::new();
@@ -678,8 +667,7 @@ impl MarkPass {
         })
     }
 
-    /// Draws run `ri`'s stages back to back, the caller having bound the
-    /// world camera at group 0; the number of draws.
+    /// The caller has bound the world camera at group 0. Returns the draws.
     pub(super) fn draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -706,10 +694,9 @@ impl MarkPass {
         batches.len() as u32
     }
 
-    /// Run `ri`'s dlight stages once per light of `lights` that touches
-    /// its vertices (`dlight::touches`), each over the whole run on the
-    /// world axes (shader doc 3.1.5), the caller
-    /// having bound the world camera at group 0; the number of draws.
+    /// Run `ri`'s dlight stages once per light that touches its vertices, over
+    /// the whole run on the world axes (shader doc 3.1.5). The caller has bound
+    /// the world camera at group 0. Returns the draws.
     pub(super) fn draw_dlights(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -815,10 +802,8 @@ fn implicit_mark_shader(name: &str) -> Material {
 }
 
 impl Renderer {
-    /// One frame of impact marks: `requests` placed at `time` (the fx
-    /// clock, seconds), the pool expired, faded and uploaded after this
-    /// frame's `temporary` marks (`crate::blob_shadow`). `enabled` is
-    /// `cg_marks`.
+    /// `time` is the fx clock in seconds, `temporary` this frame's own marks
+    /// (`crate::blob_shadow`), `enabled` `cg_marks`.
     pub fn set_marks(
         &mut self,
         fs: &Pk3Fs,
@@ -895,8 +880,6 @@ impl Renderer {
 mod tests {
     use super::*;
 
-    /// Runs order by sort, then the shader's registration, then the page,
-    /// a page-less run first; recency plays no part.
     #[test]
     fn mark_runs_order_by_sort_then_image_then_page() {
         let mut keys = [
@@ -919,8 +902,6 @@ mod tests {
         );
     }
 
-    /// The buffers rebuild on a frame that adds or expires a mark and not
-    /// on one where nothing changed or only a fade-free mark ages.
     #[test]
     fn marks_rebuild_only_when_the_set_or_a_fade_changes() {
         let fs = Pk3Fs::empty();

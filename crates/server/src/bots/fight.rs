@@ -43,10 +43,8 @@ const HIT_BY_ERROR: f32 = 0.75;
 /// Salts [`lost_hold`]'s draw.
 const HOLD_SALT: u32 = 0x686f_6c64;
 
-/// How many ticks the bot in `slot` holds a target it lost at `clock`: a
-/// fifth of `forget` to all of it, its own draw each time, so teammates
-/// who lose one target together (he dies, or steps behind a wall) let go
-/// of him apart.
+/// How many ticks the bot in `slot` holds a target it lost at `clock`: a fifth of `forget` to all
+/// of it, its own draw each time, so teammates who lose one target together let go of him apart.
 fn lost_hold(slot: usize, clock: u32, forget: u32) -> u32 {
     let least = forget / 5;
     least + (super::posts::draw(slot, clock, HOLD_SALT) % u64::from(forget - least + 1)) as u32
@@ -78,10 +76,8 @@ pub(super) struct Target {
 }
 
 impl Bot {
-    /// An enemy in sight whom no round has gone at for [`FUTILE_TICKS`] is
-    /// given up on for [`IGNORE_TICKS`]: a UO bot with only an LMG it
-    /// could not deploy on a stair, and one with a dry pistol and rockets
-    /// (none go at players), stood facing each other for twenty minutes.
+    /// An enemy in sight whom no round has gone at for [`FUTILE_TICKS`] is given up on for
+    /// [`IGNORE_TICKS`]: two bots that cannot fire at each other would stand there for good.
     pub(super) fn count_futile(&mut self, view: &BotView, cmd: &UserCmd) {
         if let Some((slot, left)) = self.ignored {
             self.ignored = (left > 1).then_some((slot, left - 1));
@@ -117,18 +113,14 @@ impl Bot {
         self.ignored.is_some_and(|(s, _)| s == slot)
     }
 
-    /// A held rocket launcher fires at no player (`trigger`): rockets are
-    /// for the bases and for vehicles (`Bot::think_armor`). With a 320-unit floor on the range, a rocket at a
-    /// moving body still burst on cover by the shooter often enough that a
-    /// bot killed itself in most four-bot rounds.
+    /// A held rocket launcher fires at no player (`trigger`): it bursts on cover by the shooter too
+    /// often. Rockets are for the bases and vehicles (`Bot::think_armor`).
     fn launcher_in_hand(view: &BotView) -> bool {
         view.rocket.is_some_and(|r| r == view.weapon)
     }
 
-    /// The gun, else the pistol, comes out over a held rocket launcher
-    /// with an enemy in sight: rockets are for the bases and vehicles,
-    /// and one at an enemy is a splash on the shooter as often as not. The
-    /// breach and a vehicle draw the launcher again.
+    /// The gun, else the pistol, comes out over a held rocket launcher with an enemy in sight
+    /// ([`Self::launcher_in_hand`]). The breach and a vehicle draw the launcher again.
     pub(super) fn off_launcher(&mut self, view: &BotView) {
         if view.enemy.is_none()
             || self.rider.at_armor
@@ -164,11 +156,9 @@ impl Bot {
         }
     }
 
-    /// The pistol comes out when the held weapon runs dry with an enemy
-    /// close and the draw beats the reload to the next shot, or when the
-    /// held weapon has nothing left to reload. It goes back once no enemy
-    /// has been in sight for [`HOLSTER_TICKS`], or at once when the pistol
-    /// is spent, as long as the primary has a round left.
+    /// The pistol comes out when the held weapon runs dry with an enemy close and the draw beats
+    /// the reload, or has nothing left to reload. It goes back after [`HOLSTER_TICKS`] with no
+    /// enemy in sight, or at once when spent, while the primary has a round left.
     pub(super) fn sidearm(&mut self, view: &BotView) {
         let Some(pistol) = view.pistol else {
             return;
@@ -212,13 +202,9 @@ impl Bot {
         }
     }
 
-    /// Keeps [`Bot::target`] in step with the server's enemy: a new slot is
-    /// a new target, one out of sight past its hold ([`lost_hold`], at most
-    /// `forget_ticks`) is dropped. A new target starts with the full
-    /// reaction delay, stretched by its [`EnemyView::slow`], and aim error,
-    /// less for one the bot let go of
-    /// within `forget_ticks` (it keeps most of the error it had) or one who
-    /// just hit it.
+    /// Keeps [`Bot::target`] in step with the server's enemy; one out of sight past its hold
+    /// ([`lost_hold`]) is dropped. A new one starts with the full reaction delay, stretched by its
+    /// [`EnemyView::slow`], and aim error; less for one just let go or one who just hit the bot.
     pub(super) fn track(&mut self, view: &BotView) {
         if let Some(p) = self.prior.as_mut() {
             p.2 += 1;
@@ -297,10 +283,9 @@ impl Bot {
         self.prone_ticks = 0;
     }
 
-    /// Hit by an enemy not in sight: the view turns toward where the hit
-    /// came from, at the bot's turn rate, for [`HURT_LOOK_MS`], so the
-    /// sight cone sweeps over him. The path's keys follow the turn. Not on
-    /// a mantle edge, whose climb wants the view on the wall.
+    /// Hit by an enemy not in sight: the view turns toward where the hit came from for
+    /// [`HURT_LOOK_MS`], so the sight cone sweeps over him, the path's keys following. Not on a
+    /// mantle edge, whose climb wants the view on the wall.
     pub(super) fn face_hurt(
         &self,
         view: &BotView,
@@ -467,14 +452,9 @@ impl Bot {
         Some(aim)
     }
 
-    /// A United Offensive LMG fires only with its bipod down and the sight
-    /// fully up (coduo-movement.md 6, 7): the sight button deploys it where
-    /// the bot stands, on a mount or prone, and the body holds still. A
-    /// deploy the engine refuses, or a target past the yaw cap round the
-    /// deploy's facing, lets the button go for a while: the breakdown, then
-    /// a fresh deploy facing the target. A target past the deploy's pitch
-    /// clamp rests the button too, so the pistol comes out: the pinned view
-    /// fires under the line. Whether the trigger may go down.
+    /// A UO LMG fires only with its bipod down and the sight fully up (coduo-movement.md 6, 7): the
+    /// sight button deploys it, and the body holds still. A refused deploy, or a target past the
+    /// yaw cap or the pitch clamp, rests the button. Whether the trigger may go down.
     fn bipod(&mut self, view: &BotView, want: [f32; 2], cmd: &mut UserCmd) -> bool {
         self.lmg_linger = LMG_LINGER_TICKS;
         cmd.forward = 0;
@@ -483,8 +463,8 @@ impl Bot {
         if self.lmg_rest > 0 || self.switch_to.is_some() {
             return false;
         }
-        // Laid down where a standing box starts solid, the body never rose
-        // again: the deploy is refused up front.
+        // The deploy is refused where a standing box starts solid: laid down there, the body never
+        // rises again.
         if !view.deployed && Self::no_rise(view) {
             self.lmg_rest = LMG_REST_TICKS;
             return false;
@@ -531,11 +511,9 @@ impl Bot {
         }
     }
 
-    /// Semi-autos tap, at least `fire_time_ms` apart (combat doc 1.4); automatics
-    /// hold the bit for a burst, shorter at range.
-    /// Inside the cone the trigger goes down; past it, with a chance that
-    /// falls to none at the weapon's reach ([`REACH_AUTO`]), so a settling
-    /// aim fires before it has settled.
+    /// Semi-autos tap, at least `fire_time_ms` apart (combat doc 1.4); automatics hold the bit for
+    /// a burst, shorter at range. Past the cone the trigger goes down with a chance that falls to
+    /// none at the weapon's reach ([`REACH_AUTO`]).
     fn trigger(
         &mut self,
         view: &BotView,
@@ -596,12 +574,9 @@ impl Bot {
         }
     }
 
-    /// Strafe in spells and crouch now and then while engaging; close in
-    /// only past the weapon's working range. On the sights a spell moves
-    /// only with [`Skill::footwork`]'s chance: a slow strafe, or with a bolt
-    /// rifle inside [`BACK_OFF_RANGE`] a step back; at range it may lie
-    /// down instead. A scope holds still. Off ([`Bot::footwork`]), sighted
-    /// shots always stand still, since moving widens the error.
+    /// Strafe in spells and crouch now and then; close in only past the weapon's working range. On
+    /// the sights a spell moves only with [`Skill::footwork`]'s chance: a slow strafe, a bolt
+    /// rifle's step back inside [`BACK_OFF_RANGE`], or at range lying down. A scope holds still.
     pub(super) fn footwork(&mut self, view: &BotView, dist: f32, ads: bool, cmd: &mut UserCmd) {
         if self.strafe_ticks == 0 {
             self.strafe = if self.rand() % 2 == 0 { 127 } else { -127 };
@@ -687,18 +662,9 @@ impl Bot {
     }
 }
 
-/// The footwork's keys `(forward, right)` at view `yaw`, turned off a
-/// drop: `clear` says whether a flat unit heading is free of one. The keys
-/// stand if their own heading is clear; else the strafe turns the other
-/// way, then the close-in or back-off alone, then a strafe alone either
-/// way (`side` when the keys hold none). With none clear the body stands.
-/// A body moving over [`BRAKE_PACE`] more than an octant off the keys'
-/// heading, at a drop along its `velocity`, brakes instead, the keys
-/// against it. The keys' heading probes on every such tick, and so does
-/// the velocity's on every tick the body drifts over [`BRAKE_PACE`] more
-/// than an octant off it; the other tries probe only at a drop. Closing in
-/// or strafing at an enemy below, bots ran off mp_ship's decks away from
-/// its ladder heads.
+/// The footwork's keys `(forward, right)` at view `yaw`, turned off a drop (`clear`: a flat unit
+/// heading is free of one): the other strafe, the close-in alone, a strafe alone (`side` where the
+/// keys hold none), else none. A body drifting over [`BRAKE_PACE`] at a drop brakes.
 pub(crate) fn turn_off_drop(
     yaw: f32,
     (forward, right): (i8, i8),
@@ -732,13 +698,9 @@ pub(crate) fn turn_off_drop(
     (0, 0)
 }
 
-/// The keys against the `velocity` of a body whose own momentum takes it at
-/// a drop: over [`BRAKE_PACE`] faster than its keys `(forward, right)` ask
-/// for under view `yaw`, full ones the pace `run`, or that much on a way
-/// more than an octant off theirs, and the way it coasts not `clear`, a flat
-/// unit heading and how far along it to look. `None` leaves the keys. Let go
-/// at 190 units/s a body coasts some 20 units: bots that stopped or turned
-/// on a node by a lip, stood to shoot or put a frag away there slid over it.
+/// The keys against a body that coasts at a drop faster than its keys `(forward, right)` ask for
+/// under view `yaw`, full ones the pace `run`; `None` leaves the keys. `clear` gets a flat unit
+/// heading and how far along it to look: let go at 190 units/s, a body coasts some 20 units.
 pub(crate) fn brake_at_drop(
     yaw: f32,
     (forward, right): (i8, i8),
@@ -775,14 +737,9 @@ fn key_heading(yaw: f32, forward: i8, right: i8) -> f32 {
     (f * s - r * c).atan2(f * c + r * s).to_degrees()
 }
 
-/// The last keys, whatever set them (footwork, cover, a give way, retreat,
-/// flight, a duck, a frag's dodge), turned to `yaw`, by a ladder's head
-/// with a drop that hurts ([`BotView::brink`]): keys toward the drop, or any
-/// but keys against a drift toward it, stand still without a jump, and a
-/// body moving at it over
-/// [`BRAKE_PACE`] brakes, the keys against its velocity. On mp_ship's deck
-/// by the ladder heads at x 3354 every one of those ran bots off into the
-/// shaft, 296 to the floor; keys only let go at the lip slid a run off it.
+/// By a ladder's head with a drop that hurts ([`BotView::brink`]) the last keys, whatever set them,
+/// step no way toward it: they stand still, but for keys against a drift at it. A body moving at it
+/// over [`BRAKE_PACE`] brakes: with the keys only let go, a run slides off the lip.
 pub(super) fn keep_off_brink(view: &BotView, yaw: f32, cmd: &mut UserCmd) {
     if !view.brink.contains(&true) {
         return;
@@ -814,9 +771,9 @@ pub(super) fn keep_off_brink(view: &BotView, yaw: f32, cmd: &mut UserCmd) {
     }
 }
 
-/// Over this horizontal pace (units/s) a body heading for a brink brakes
-/// rather than coasts: a 50 ms frame's friction takes 27.5 off a body
-/// under `PM_STOPSPEED`, so one at 40 comes to rest within 3 units.
+/// Over this horizontal pace (units/s) a body heading for a brink brakes rather than coasts: a
+/// frame's friction takes 27.5 off a body under `PM_STOPSPEED`, so one at 40 comes to rest within 3
+/// units.
 const BRAKE_PACE: f32 = 40.0;
 
 /// The pistol comes out against an enemy this close with the primary dry.
@@ -857,8 +814,6 @@ mod tests {
     use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, WBUTTON_PRONE, WBUTTON_RELOAD};
     use vcod_common::pmove::SPEED_RUN;
 
-    /// Teammates who lose one target on the same tick let go of it on ticks
-    /// of their own, each within its hold's bounds.
     #[test]
     fn teammates_let_go_of_one_lost_target_on_their_own_ticks() {
         let let_go = |slot: usize| {
@@ -880,8 +835,6 @@ mod tests {
         assert_ne!(let_go(1), let_go(2));
     }
 
-    /// A lost target is held from a fifth of `forget_ticks` to all of it,
-    /// every tick count in between drawn.
     #[test]
     fn a_lost_targets_hold_stays_within_its_bounds() {
         for forget in [0, 16, 20, 30, 40] {
@@ -893,10 +846,8 @@ mod tests {
         }
     }
 
-    /// The sight button stays down through a rechamber: 1.1 keeps the
-    /// scope up through it, and 1.5 and UO lower it for the bolt and raise
-    /// it again on the held button (cod15-movement.md 6), as a player's.
-    /// No round leaves while the sight comes back up.
+    /// 1.1 keeps the scope up through it; 1.5 and UO lower it for the bolt and raise it again on
+    /// the held button (cod15-movement.md 6).
     #[test]
     fn a_scoped_bot_holds_the_sight_through_a_rechamber() {
         let (mut bot, mut v) = engaged(3);
@@ -917,11 +868,8 @@ mod tests {
         }
     }
 
-    /// A scoped bot puts the swayed gun on the target, not the view, and
-    /// fires on the view its last cmd left, which the round leaves along
-    /// (combat doc 15.1). The old aim took the whole offset back at once;
-    /// the hand takes `recoil_share` of it, `recoil_ticks` late, and fires
-    /// once that brings the gun inside the cone.
+    /// It fires on the view its last cmd left, which the round leaves along (combat doc 15.1). The
+    /// hand takes `recoil_share` of the offset back, `recoil_ticks` late.
     #[test]
     fn a_scoped_bot_aims_the_swayed_gun() {
         for human in [false, true] {
@@ -965,9 +913,7 @@ mod tests {
         }
     }
 
-    /// An LMG bot holds the sight button to deploy, keeps its feet still,
-    /// and fires only once the bipod is down and the sight up; a deploy
-    /// the engine refuses lets the button go for a rest.
+    /// A deploy the engine refuses lets the button go for a rest.
     #[test]
     fn an_lmg_bot_deploys_its_bipod_before_it_fires() {
         let (mut bot, mut v) = engaged(3);
@@ -997,8 +943,7 @@ mod tests {
         assert!(held[0] && !*held.last().unwrap(), "{held:?}");
     }
 
-    /// A standing LMG bot whose standing box starts solid where it stands
-    /// presses no deploy: laid down there, it could not rise again. One already deployed keeps the button.
+    /// One already deployed keeps the button.
     #[test]
     fn an_lmg_bot_does_not_deploy_where_it_could_not_stand_again() {
         let (mut bot, mut v) = engaged(3);
@@ -1025,8 +970,6 @@ mod tests {
         );
     }
 
-    /// A target that left the yaw cap round the deploy's facing breaks the
-    /// bipod down, for a fresh deploy facing it.
     #[test]
     fn an_lmg_target_past_the_yaw_cap_breaks_the_bipod_down() {
         let (mut bot, mut v) = engaged(3);
@@ -1038,11 +981,7 @@ mod tests {
         assert_eq!(cmd.buttons & (BUTTON_ADS | BUTTON_ATTACK), 0);
     }
 
-    /// A target past the deployed view's pitch clamp breaks the bipod down
-    /// rather than firing from the pinned view under the line: on mp_foy
-    /// (bas, seed 21) a planter in the allied charge room emptied an MG34
-    /// at a defender 53 degrees up through the hole over it, every round
-    /// into the lip.
+    /// The pinned view would fire under the line.
     #[test]
     fn an_lmg_target_past_the_pitch_clamp_breaks_the_bipod_down() {
         let (mut bot, mut v) = engaged(3);
@@ -1060,10 +999,8 @@ mod tests {
         }
     }
 
-    /// The clamp measures from `proneTorsoPitch`, not level: prone on a
-    /// slope rising toward him, a target 53 degrees up lies 33 off the
-    /// torso and is fired at; laid down a slope, one 35 up lies 55 off and
-    /// breaks the bipod down (coduo-movement.md 7).
+    /// A target 53 degrees up lies 33 off the torso on a slope rising toward him; one 35 up lies 55
+    /// off down a slope (coduo-movement.md 7).
     #[test]
     fn an_lmg_pitch_clamp_measures_from_the_prone_torso() {
         let fire = |torso: f32, z: f32| {
@@ -1112,9 +1049,8 @@ mod tests {
         }
     }
 
-    /// Back to a target it let go of, the bot keeps most of its settled
-    /// aim and a third of the delay; onto one who just hit it, half the
-    /// delay and three quarters of the first error.
+    /// One it let go of: most of its settled aim and a third of the delay. One who just hit it:
+    /// half the delay and three quarters of the first error.
     #[test]
     fn a_known_target_is_taken_again_quicker() {
         let (mut bot, v) = engaged(7);
@@ -1145,8 +1081,7 @@ mod tests {
         assert_eq!(t.error, bot.skill.error_start * HIT_BY_ERROR);
     }
 
-    /// The eyes' `held` counts the thinks since the target started, only
-    /// with the switch part on: a new target starts it again.
+    /// Only with the switch part on.
     #[test]
     fn the_switch_holds_from_the_target_s_start() {
         use crate::bots::eyes::{Part, Parts};
@@ -1170,9 +1105,8 @@ mod tests {
         assert_eq!(held(&bot), None, "switch off");
     }
 
-    /// A target seen by its eye alone ([`EnemyView::slow`] 4) stretches
-    /// the full delay by 4 ticks, before the third a known target takes
-    /// and the half the attacker does.
+    /// [`EnemyView::slow`] 4 stretches the delay before the third a known target takes and the half
+    /// the attacker does.
     #[test]
     fn an_eye_only_target_reacts_four_ticks_later() {
         let react = |slow: u8, again: bool, hurt: bool| {
@@ -1206,8 +1140,6 @@ mod tests {
         assert_eq!((react(0, false, true), react(4, false, true)), (4, 6));
     }
 
-    /// Shot from behind by nobody in sight, the bot comes round toward
-    /// where the round came from at its turn rate.
     #[test]
     fn a_hit_from_out_of_sight_turns_the_view_toward_it() {
         let (mut bot, mut v) = engaged(3);
@@ -1233,8 +1165,8 @@ mod tests {
         assert!(bot.face_hurt(&v, &mut cmd, 0.0).is_none());
     }
 
-    /// A flick turns `turn_deg` a tick on the mean and 1.875 times that
-    /// at its peak (the drift moves the want a little besides).
+    /// A flick turns `turn_deg` a tick on the mean and 1.875 times that at its peak; the drift
+    /// moves the want a little besides.
     #[test]
     fn the_view_turns_a_bounded_step_per_tick() {
         let (mut bot, mut v) = engaged(3);
@@ -1263,9 +1195,7 @@ mod tests {
         assert!(yaw_diff(180.0, yaw).abs() < 5.0, "never came round: {yaw}");
     }
 
-    /// A crouched bot's round leaves 40 over its feet, not 60: aimed off
-    /// the standing eye, a crouched sniper put every round 20 units low at
-    /// 900 and hit legs and low walls.
+    /// A crouched bot's round leaves 40 over its feet, not 60.
     #[test]
     fn a_crouched_bot_aims_from_its_own_eye() {
         let mut v = view();
@@ -1320,8 +1250,6 @@ mod tests {
         assert!(count >= 3, "a semi-auto tapped {count} times in 3 s");
     }
 
-    /// Easy lets the trigger up past a semi-auto's tap spacing; normal
-    /// taps again as soon as it allows.
     #[test]
     fn an_easy_bot_lets_the_trigger_up_between_taps() {
         let least_gap = |level: u8| {
@@ -1362,9 +1290,7 @@ mod tests {
         }
     }
 
-    /// Blocked by a teammate with a clear spot to the left (+y, the enemy
-    /// down +x): the bot holds fire and walks there off its sights, every
-    /// tick, instead of strafing at random.
+    /// The enemy is down +x, the clear spot to the left at +y; it walks there off its sights.
     #[test]
     fn a_blocked_bot_steps_aside_to_clear_the_line() {
         for seed in [3, 9, 21] {
@@ -1393,8 +1319,7 @@ mod tests {
         }
     }
 
-    /// A spot off the view's diagonal is walked to at full speed: the
-    /// larger key at 127, the keys still pointing at the spot.
+    /// The larger key at 127.
     #[test]
     fn a_sidestep_off_the_diagonal_runs_at_full_speed() {
         let (mut bot, mut v) = engaged(3);
@@ -1419,8 +1344,7 @@ mod tests {
         }
     }
 
-    /// A fresh target behind a teammate: the step aside starts through the
-    /// reaction delay, at full speed, and the trigger still waits on it.
+    /// The trigger still waits on the delay.
     #[test]
     fn a_sidestep_starts_through_the_reaction_delay() {
         let (_, mut v) = engaged(7);
@@ -1442,10 +1366,7 @@ mod tests {
         }
     }
 
-    /// The old aim: a target running across the line widens the miss by
-    /// its speed times `track_lag`; one running along the line adds
-    /// nothing. The hand trails a crossing target instead: its yaw sits
-    /// behind his run by about his speed times `track_lag`.
+    /// By its speed times `track_lag` with the plain aim; the hand trails it by about as much.
     #[test]
     fn a_target_crossing_the_line_is_missed_by_more() {
         // Mean (unsigned miss, signed yaw lead) over ticks 10..40, degrees.
@@ -1504,8 +1425,6 @@ mod tests {
         );
     }
 
-    /// Off the cone the trigger may still go down: an automatic sprays at a
-    /// line a bolt rifle waits on.
     #[test]
     fn an_automatic_fires_off_the_cone_where_a_bolt_rifle_waits() {
         let fired = |automatic: bool, fire_time_ms: i32| {
@@ -1537,9 +1456,7 @@ mod tests {
         assert!(fired(true, 100) > 0, "an automatic never fired");
     }
 
-    /// The fight's keys are off the path: a body that holds its ground
-    /// strafing and firing starts no spell and gives up no edge; once the
-    /// walk has the keys again the stall circle counts.
+    /// Once the walk has the keys again the stall circle counts.
     #[test]
     fn a_fight_on_the_spot_is_no_stall() {
         let (mut bot, mut v) = engaged(9);
@@ -1561,8 +1478,6 @@ mod tests {
         assert!(stuck, "the walk never counted the stall");
     }
 
-    /// Footwork on the sights: a bolt rifle backs off a close target and
-    /// lies down at range; off, the body never does either.
     #[test]
     fn footwork_backs_a_bolt_rifle_off_and_lies_down_at_range() {
         let keys = |on: bool, dist: f32| {
@@ -1590,10 +1505,7 @@ mod tests {
         assert!(!keys(false, 1200.0).iter().any(prone));
     }
 
-    /// By a ladder's head the footwork steps no way a drop that hurts
-    /// lies (`BotView::brink`): mp_ship's shaft beside the heads at x 3354
-    /// lies east of the deck, and bots closing in or strafing ran off into
-    /// it.
+    /// `BotView::brink`: the shaft lies east of the deck.
     #[test]
     fn footwork_steps_no_way_a_drop_lies_by_a_ladders_head() {
         let keys = |dist: f32, brink: &[usize]| {
@@ -1635,9 +1547,7 @@ mod tests {
         );
     }
 
-    /// By a ladder's head a body already moving at a drop brakes, the keys
-    /// against its velocity, and one drifting at it takes no strafe: let go
-    /// at the lip, a run slid off mp_ship's deck short of the ledge.
+    /// One drifting at the drop takes no strafe toward it.
     #[test]
     fn by_a_ladders_head_a_body_moving_at_the_drop_brakes() {
         let keys = |velocity: [f32; 3], brink: &[usize]| {
@@ -1681,8 +1591,7 @@ mod tests {
         assert!(bot.keys_off());
     }
 
-    /// Keys against a drift toward the drop are kept; keys across it are
-    /// not.
+    /// Keys across it are not.
     #[test]
     fn by_a_ladders_head_keys_against_a_drift_at_the_drop_stand() {
         let mut v = crate::bots::tests::view();
@@ -1703,10 +1612,7 @@ mod tests {
         assert_eq!(keyed(127, 0), (0, 0), "stepping at the drop");
     }
 
-    /// The brink holds whatever set the keys, not the footwork alone: a
-    /// give way's step east, toward a drop east, stands still. On mp_ship's
-    /// deck by the ladder heads a duck's, a frag dodge's and a retreat's
-    /// keys walked bots off into the shaft.
+    /// A give way's step east, toward a drop east.
     #[test]
     fn by_a_ladders_head_no_key_source_steps_at_the_drop() {
         let keys = |brink: bool| {
@@ -1722,9 +1628,7 @@ mod tests {
         );
     }
 
-    /// A body faster than its keys ask for, or running on past a turn,
-    /// brakes where it coasts at a drop, whatever way its view is turned; one
-    /// at a run on its keys, a slow one and one with floor ahead keep theirs.
+    /// One at a run on its keys, a slow one and one with floor ahead keep theirs.
     #[test]
     fn a_body_coasting_at_a_drop_brakes() {
         let drop = |_: [f32; 2], _: f32| false;
@@ -1777,12 +1681,8 @@ mod tests {
         assert!((20.0..40.0).contains(&look), "{look}");
     }
 
-    /// Footwork keys that would step off a drop turn rather than stop: a
-    /// strafe at the drop flips and keeps the flip for its spell, a
-    /// diagonal gives way to the close-in alone, the close-in to a strafe
-    /// (halved on the sights), a drift at a drop brakes, and only a drop
-    /// every way stands the body. A clear heading costs one probe; the
-    /// walk's keys are never felt.
+    /// A strafe flips and keeps the flip for its spell, a diagonal gives way to the close-in alone,
+    /// the close-in to a strafe. A clear heading costs one probe; the walk's keys are never felt.
     #[test]
     fn footwork_turns_off_a_drop_rather_than_standing() {
         // At yaw 0, `right` 127 steps south and -127 north.
@@ -1873,8 +1773,7 @@ mod tests {
         assert!((0..40).any(|_| bot.think(&v).buttons & BUTTON_ATTACK != 0));
     }
 
-    /// The eye easing up out of a crouch: a round fired now leaves above
-    /// the eye the aim was taken from, so the trigger waits for it.
+    /// It eases up out of a crouch: a round fired now leaves above the eye the aim was taken from.
     #[test]
     fn the_trigger_waits_for_the_eye_to_settle() {
         let (mut bot, mut v) = engaged(11);
@@ -1928,8 +1827,7 @@ mod tests {
         assert!(back, "the pistol stayed out");
     }
 
-    /// A reload quicker than the draw (a Garand's 1.6 s against a slow
-    /// putaway) keeps the primary up even point blank.
+    /// A Garand's 1.6 s against a slow putaway.
     #[test]
     fn a_quick_reload_beats_a_slow_draw() {
         let (mut bot, mut v) = engaged(21);
@@ -1943,9 +1841,7 @@ mod tests {
         assert!(cmd.wbuttons & WBUTTON_RELOAD != 0);
     }
 
-    /// A primary with nothing left goes away for the pistol with nobody in
-    /// sight, presses no reload, and is not drawn again while it stays
-    /// empty; a spent pistol hands back to a primary that has rounds.
+    /// It presses no reload; a spent pistol hands back to a primary that has rounds.
     #[test]
     fn an_empty_primary_is_swapped_and_not_redrawn() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2020,8 +1916,7 @@ mod tests {
         assert!(cmd.wbuttons & WBUTTON_RELOAD != 0, "a dry clip reloads");
     }
 
-    /// A clip under half reloads once no enemy has been in sight for
-    /// [`QUIET_RELOAD_TICKS`]; half or more, or in a fight, it does not.
+    /// After [`QUIET_RELOAD_TICKS`] with no enemy in sight.
     #[test]
     fn a_bot_reloads_a_short_clip_between_fights() {
         let mut v = view();
@@ -2088,9 +1983,7 @@ mod tests {
         assert!((70..=130).contains(&n), "{n} of 200 at a chance of 0.5");
     }
 
-    /// An enemy no round goes at (an LMG that will not deploy, here) is
-    /// given up on after [`FUTILE_TICKS`] for [`IGNORE_TICKS`]; one being
-    /// shot at is not.
+    /// After [`FUTILE_TICKS`], for [`IGNORE_TICKS`]; one being shot at is not.
     #[test]
     fn an_enemy_no_round_goes_at_is_given_up_on() {
         let (mut bot, mut v) = engaged(21);
@@ -2115,8 +2008,7 @@ mod tests {
         assert!(!bot.ignores(3), "back in view after {IGNORE_TICKS} ticks");
     }
 
-    /// A rocket launcher in hand fires at no enemy, near or far; the
-    /// pistol comes out against one, the gun first when there is one.
+    /// The pistol comes out against one, the gun first when there is one.
     #[test]
     fn no_rocket_goes_at_an_enemy() {
         let (mut bot, mut v) = engaged(21);

@@ -41,10 +41,9 @@ pub struct VideoMode {
     pub refresh_hz: Option<u32>,
 }
 
-/// What the cvars ask for. `r_mode` -1 is the custom size, as in
-/// `R_GetModeInfo`, when both its sides are set; vcod registers them 0, its
-/// own window size. Any other mode past the table keeps the window's size.
-/// CoD2's `r_mode` is the mode's name, `WxH` ([`cod2_mode_lists`]).
+/// `r_mode` -1 is the custom size when both its sides are set (vcod registers
+/// them 0), and any other mode past the table keeps the window's size. CoD2's
+/// `r_mode` is the mode's name, `WxH` ([`cod2_mode_lists`]).
 pub fn video_mode(r_mode: &str, r_fullscreen: i32, custom: (i32, i32)) -> VideoMode {
     let named = parse_size(r_mode);
     let index = vcod_common::text::cvar_float(r_mode) as i32;
@@ -102,10 +101,9 @@ pub struct MonitorMode {
     pub bit_depth: u16,
 }
 
-/// CoD2's `r_mode` and `r_displayRefresh` domains off the display's modes
-/// (`R_BeginRegistration`, Mac 0xcb5f6): the modes sorted by width, height
-/// and refresh; each size of at least 640 x 480 once, as `%ix%i`; each
-/// refresh rate once in that order, as `%i Hz`.
+/// CoD2's `r_mode` and `r_displayRefresh` domains (`R_BeginRegistration`, Mac
+/// 0xcb5f6): each size of at least 640 x 480 once, as `%ix%i`, and each refresh
+/// rate once, as `%i Hz`, in size order.
 pub fn cod2_mode_lists(modes: &[MonitorMode]) -> (Vec<String>, Vec<String>) {
     let hz = |m: &MonitorMode| (m.refresh_mhz + 500) / 1000;
     let mut sorted: Vec<(u32, u32, u32)> =
@@ -138,11 +136,9 @@ pub fn cod2_mode_lists(modes: &[MonitorMode]) -> (Vec<String>, Vec<String>) {
     )
 }
 
-/// The index in `modes` of the one closest to `want`: the same size if
-/// the monitor has it, else the least difference in area, then in aspect;
-/// among equals the highest refresh rate, then the deepest colour.
-/// Among equal sizes the refresh rate nearest `hz` comes first when one is
-/// asked for.
+/// The mode closest to `want`: the same size, else the least difference in
+/// area, then in aspect; among equals the refresh rate nearest `hz`, else the
+/// highest, then the deepest colour.
 pub fn closest_mode_at(want: (u32, u32), hz: Option<u32>, modes: &[MonitorMode]) -> Option<usize> {
     let off_hz = |m: &MonitorMode| {
         hz.map_or(0, |hz| {
@@ -163,9 +159,8 @@ pub fn closest_mode_at(want: (u32, u32), hz: Option<u32>, modes: &[MonitorMode])
     (0..modes.len()).min_by_key(|&i| key(&modes[i]))
 }
 
-/// Alt+Enter (CoDMP.exe 0x466e52, `WM_SYSKEYDOWN` with `VK_RETURN`): the
-/// `r_fullscreen` it sets, `!r_fullscreen`, before it queues `vid_restart`.
-/// Retail skips it while a map loads (`cls.state` 4).
+/// Alt+Enter (CoDMP.exe 0x466e52): the `r_fullscreen` it sets before it queues
+/// `vid_restart`. Retail skips it while a map loads (`cls.state` 4).
 pub fn toggled(r_fullscreen: i32) -> i32 {
     i32::from(r_fullscreen == 0)
 }
@@ -219,7 +214,6 @@ mod tests {
         assert_eq!(closest_mode_at((640, 480), None, &[]), None);
     }
 
-    /// `r_displayRefresh` picks among the asked size's rates.
     #[test]
     fn a_refresh_rate_picks_among_equal_sizes() {
         let m = |w, h, hz: u32| MonitorMode {
@@ -260,8 +254,7 @@ mod tests {
         assert_eq!(video_mode("800x600", 0, (0, 0)).size, Some((800, 600)));
     }
 
-    /// A display that reports only its own mode (a Wayland output) lists
-    /// the standard sizes that fit inside it too.
+    /// As a Wayland output does.
     #[test]
     fn a_lone_mode_lists_the_standard_sizes_under_it() {
         let modes = [MonitorMode {

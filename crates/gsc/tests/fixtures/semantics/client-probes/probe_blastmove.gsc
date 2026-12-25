@@ -1,13 +1,16 @@
 //	What a blast victim's damage callback does to the victims the walk has
 //	not reached yet (combat doc 14.5). dm rules, 1000 health, every hit
-//	logged and none landed but where a row kills on purpose. The first
-//	three players run the radiusDamage rows; the fourth to spawn is the
+//	logged and none landed but where a row kills on purpose. The first three
+//	players run the radiusDamage rows; the fourth to spawn is the
 //	--save-grenade thrower, and every frame after that the first three stand
 //	glued round its grenade in flight (round the thrower between throws) so
 //	each grenade's walk has them in reach: the first victim of each grenade
 //	walk parks the other two. The glue alternates its link order by frame
 //	parity, so the first victim names the frame whose links the walk saw.
-//	Recipe: README.md.
+//	Run: PROBE_SECS=120, mp_carentan +set scr_forcerespawn 1. Three
+//	--probe-team clients 2 s apart, --probe-secs 100; 35 s later the thrower,
+//	--save-grenade --capture-tag <tag> --probe-secs 60. Its fixture is no
+//	evidence: delete it.
 
 main()
 {

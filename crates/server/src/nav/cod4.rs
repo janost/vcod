@@ -1,7 +1,6 @@
-//! What CoD4's graph is built by: the bots' world over the clip map and the
-//! brush entities, the rules and fall heights its walks move by and the
-//! mantles 1.7's own pmove climbs. Kept graphs are keyed on this file
-//! (`nav_sources.rs`).
+//! What CoD4's graph is built by: the bots' world over the clip map and the brush entities, the
+//! rules and fall heights its walks move by and the mantles 1.7's own pmove climbs. Kept graphs are
+//! keyed on this file (`nav_sources.rs`).
 
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,10 +21,8 @@ use crate::world::World;
 /// graph walks under 1.5's ([`super::cod2::GRAPH_RULES`]).
 pub const GRAPH_RULES: MoveRules = MoveRules::V1_5;
 
-/// 1.7's `bg_fallDamageMinHeight` and `MaxHeight` (cod4-pmove.md's dvar
-/// table, `vcod_cod4::pmove::Rules`' defaults): the graph's walks and the
-/// bots judge a drop by them ([`super::with_falls`]), not CoD1's 256
-/// and 480.
+/// 1.7's `bg_fallDamageMinHeight` and `MaxHeight` (cod4-pmove.md's dvar table): the graph's walks
+/// and the bots judge a drop by them ([`super::with_falls`]), not by CoD1's 256 and 480.
 pub const FALLS: FallHeights = FallHeights {
     min: 128.0,
     max: 300.0,
@@ -42,11 +39,9 @@ pub fn moving<R>(f: impl FnOnce() -> R) -> R {
 /// kept only as plain jumps (`NavGraph::build_opts`).
 pub const LIP: bool = false;
 
-/// The bots' world over the level's clip map and the brush entities
-/// `brushes` (the level's solid ones once its gametype has set them up,
-/// `Cod4Level::brushes`): every trace through it
-/// (`CollisionWorld::set_world_clip`, as `game::cod4::clip::level_world`),
-/// the graph flooded from the map's spawn points.
+/// The bots' world over the level's clip map and its solid brush entities `brushes`, once the
+/// gametype has set them up: every trace goes through it (`CollisionWorld::set_world_clip`), and
+/// the graph is flooded from the map's spawn points.
 pub fn bot_world(
     clip: Arc<ClipMap>,
     entities: &[Vec<(String, String)>],
@@ -103,10 +98,8 @@ pub fn spawns(entities: &[Vec<(String, String)>]) -> Vec<super::Spawn> {
         .collect()
 }
 
-/// The stock gametypes' objective triggers' boxes: `koth`'s radios,
-/// `dom`'s flags, `sd`'s and `sab`'s bomb zones and `sab`'s bomb. The
-/// graph floods on into each its spawns' flood left without a node
-/// (`World::nav_goals`).
+/// The boxes of the stock gametypes' objective triggers: the graph floods on into each that the
+/// spawns' flood left without a node (`World::nav_goals`).
 pub fn goal_zones(clip: &ClipMap, entities: &[Vec<(String, String)>]) -> Vec<([f32; 3], [f32; 3])> {
     const GOALS: [&str; 6] = [
         "radiotrigger",
@@ -154,11 +147,8 @@ pub(crate) fn brush_key(brushes: &[Brush4]) -> String {
     format!(" (brushes {:016x})", h.finish())
 }
 
-/// The clip map and the level's solid brush entities, as a bot's pmove
-/// clips them ([`Cod4Clip`]): the bots' world.
-/// Over the clip map alone the graph's CoD1 walks proved mp_cargoship's
-/// jump up the deck's step at (1313, 36, 80) under `pipe_shootable`,
-/// which a live bot hits its head on.
+/// The clip map and the level's solid brush entities, as a bot's pmove clips them ([`Cod4Clip`]).
+/// Over the clip map alone the graph proves jumps a live bot hits its head on.
 struct BrushedClip {
     clip: Arc<ClipMap>,
     /// Each brush entity with its world box (its submodel's bounding
@@ -235,13 +225,9 @@ impl vcod_common::collision::WorldClip for BrushedClip {
 const MANTLE_AGREE_XY: f32 = 16.0;
 const MANTLE_AGREE_Z: f32 = 18.0;
 
-/// The graph's mantle probe ([`MantleProbe`]): [`mantle_walk`] over the
-/// clip map, under the level's `rules`, kept only when a bot facing its
-/// landing climbs it too ([`climbs_facing`]). On mp_crash a climb found
-/// facing 315 off (672, 964, 174) slid along a stair into the few units of
-/// wall that offer it; a bot facing the landing (800, 964, 139) was never
-/// offered it and ran at the wall for the rest of the round. The probe's own
-/// world argument is the same clip map behind the shared hook.
+/// The graph's mantle probe: [`mantle_walk`], kept only when a bot facing its landing climbs it too
+/// ([`climbs_facing`]), since a climb can be offered only to a body that slid along a wall into it.
+/// The probe's world argument is the same clip map.
 pub fn mantle_probe(clip: Arc<ClipMap>, rules: Rules) -> MantleProbe {
     MantleProbe::new(Sources::Cod4, &rules, move |_, from, yaw| {
         let q = mantle_walk(&clip, rules, from, yaw)?;
@@ -287,11 +273,9 @@ pub fn mantle_walk(clip: &ClipMap, rules: Rules, from: Vec3, yaw: f32) -> Option
     )
 }
 
-/// A cmd angle as 1.7's server makes its cmd base: `(int)` of the stored
-/// float `deg * 182.04445f + 0.5f`, masked (`cod4_lnxded`
-/// 0x8130adc..0x8130b29). The client truncates the double, never stored
-/// ([`vcod_cod4::net::conn::cmd_angles`]); CoD2 1.3 truncates without the
-/// half ([`vcod_common::x87::angle_shorts`]).
+/// A cmd angle as 1.7's server makes its cmd base: `(int)` of the stored float `deg * 182.04445f +
+/// 0.5f`, masked (`cod4_lnxded` 0x8130adc..0x8130b29). The client truncates the double
+/// ([`vcod_cod4::net::conn::cmd_angles`]), CoD2 1.3 without the half.
 pub(crate) fn cmd_short(deg: f32) -> u16 {
     (cmd_angle(f64::from(deg)) & 0xffff) as u16
 }

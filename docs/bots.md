@@ -430,10 +430,15 @@ Behaviour differs by game, never by map.
   do not split up at all.
   A bot throws a frag into a charge room where a teammate just died
   before it goes in, when it finds a lob in.
+- To breach a `bas` base an attacker fetches a bazooka or panzerschreck, or
+  takes a tank, and fires from a spot with a shot at it. The graph is built
+  again when the script deletes the breached walls.
 - UO grenades are cooked; 1.1 has none to cook. A UO bot sprints on long
   level runs with no enemy in view (a `ctf` carrier also sprints from
   one), and gentle bends and a step aside to a parallel lane do not stop
-  it.
+  it. It hears a sprinting enemy from farther off than a running one.
+- A UO bot deploys an LMG's bipod to fire it, and jumps through a window too
+  low for a standing body with crouch held in the air.
 - UO vehicles: a bot with nothing nearer to do boards a vehicle near it.
   One shut in by parked vehicles gets into one at its side, drives it
   clear and walks on.
@@ -487,8 +492,8 @@ Cannot:
   and adds every mantle CoD2's own pmove climbs.
 - Weapons: automatics fire bursts, and a scoped bot holds its breath.
   Frags go through the offhand key. Smoke
-  is thrown as cover and blocks every bot's sight, but not a human's
-  crosshair names.
+  is thrown to cover a plant, a defuse or a retreat. It blocks every bot's
+  sight, but not a human's crosshair names.
 - It mans mounted guns in `dm` and `tdm`, and with every gun dry it takes
   a loaded one lying near it.
 

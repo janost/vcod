@@ -34,6 +34,10 @@
 //	host moved by `setOrigin` in the spawn's frame, ahead of the `spawn`:
 //	`moved_in` from 200 ahead onto the spot, `moved_out` off it to 200
 //	ahead.
+//
+//	Run: PROBE_SECS=85, mp_carentan. 8 s later the host, 4 s after it the
+//	spawner, both --probe-uo-weapon direct --probe-team allies, --probe-secs
+//	74 and 70. With +set probe_moved 1 it is 105, 94 and 90.
 
 main()
 {

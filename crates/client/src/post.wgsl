@@ -1,9 +1,5 @@
-// A CoD4 vision set's film tweak, then vc_hdr's tonemap and vc_grade /
-// vc_vignette / vc_grain (crate::post): the world target in, retail's
-// framebuffer bytes out, before the HUD draws.
-// Everything here works on the display value at gamma 1, framebuffer /
-// identityLight, and writes framebuffer units back, so the gamma pass's
-// ramp (r_gamma, the overbright doubling) still runs after it.
+// A CoD4 vision set's film, then vc_hdr, vc_grade, vc_vignette and vc_grain
+// (crate::post), on the display value, framebuffer / identityLight.
 struct Params {
     // x: identityLight, y: 1 with vc_hdr, z: vc_grade, w: vc_vignette
     a: vec4<f32>,
@@ -29,10 +25,8 @@ fn vs_main(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
 }
 
-// Display values up to KNEE pass unchanged (retail's look); above it a
-// Reinhard-extended shoulder, C1 at the knee, takes WHITE to display white
-// where retail clips at 1. Full screen one opaque draw reaches 2.0, and
-// most stacked blends (the sun, flares, fx) land between 1 and 2.
+// Up to KNEE unchanged (retail's look); above it a Reinhard-extended shoulder, C1 at the
+// knee, takes WHITE to display white. Most stacked blends land between 1 and 2.
 const KNEE: f32 = 0.9;
 const WHITE: f32 = 2.0;
 
@@ -57,9 +51,7 @@ fn grade(c: vec3<f32>) -> vec3<f32> {
     return g;
 }
 
-// postfx_color.hlsl (cod4-world.md 11): the colour pulled toward its luma
-// by the desaturation, times the tint between dark and light by luma, plus
-// the bias; the 8-bit target it writes clamps.
+// postfx_color.hlsl (cod4-world.md 11); the 8-bit target it writes clamps.
 fn film(c: vec3<f32>) -> vec3<f32> {
     let l = luma(c);
     let tint = params.film_delta.rgb * l + params.film_base.rgb;

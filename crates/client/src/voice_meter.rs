@@ -1,7 +1,6 @@
 //! The voice options page's record level meter (`UI_OwnerDraw` 265,
-//! cod4-voice.md 4.1): retail averages the mean absolute sample of the
-//! last six capture batches and draws a 1 unit white frame with a bar
-//! inside. Retail records all the time; vcod opens the microphone while an
+//! cod4-voice.md 4.1): the mean absolute sample of the last six capture
+//! batches. Retail records all the time; vcod opens the microphone while an
 //! item is painted and closes it after [`IDLE`] without one.
 
 use std::cell::RefCell;
@@ -42,9 +41,8 @@ impl Ring {
     }
 }
 
-/// The meter's rects in the item's units for a `level` of 0..1: the bar
-/// when it is wider than 0, then the frame's top, bottom, left and right
-/// lines (0x5443a0). All draw white.
+/// In the item's units for a `level` of 0..1: the bar when it is wider than 0,
+/// then the frame's four lines (0x5443a0), all white.
 pub fn rects(level: f32, [x, y, w, h]: [f32; 4]) -> Vec<[f32; 4]> {
     let bar = level * w - 4.0;
     let mut out = Vec::with_capacity(5);

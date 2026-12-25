@@ -1,11 +1,6 @@
-//! The passes, copies and uploads of a CoD4 frame (cod4-client-perf.md
-//! 24): vcod-server's war on mp_crossfire with us joined, the session's
-//! renderer at 1920 x 1080 and one sample, at CoD4's defaults (the
-//! depth prepass on, the sun shadow on, the map's vision set), the eye
-//! held at the census views of `cod4_draws_live`. Per view it prints the
-//! frame's [`FrameWrite`] log and a hash of the frame, and holds the
-//! frame still across three draws. Needs `COD4_DIR` and an adapter with
-//! BC textures (lavapipe will do).
+//! The passes, copies and uploads of a CoD4 frame (cod4-client-perf.md 24) at
+//! the views of `cod4_draws_live`. Prints per view the frame's [`FrameWrite`]
+//! log and a hash, and holds the frame still across three draws.
 
 use super::cod4_worldfx_live::session_sized;
 use super::*;

@@ -1,9 +1,7 @@
-//! `mss_khz` for streamed aliases. Retail opens every stream on the digital
-//! driver `mss_khz` picked (CoDMP.exe 0x44cf50), so music, ambients and
-//! dialog mix at that rate like loaded sounds (research doc, section 10).
-//! kira mixes at the device's rate, so a stream above the mixer rate goes
-//! through [`Resampled`], which takes it down chunk by chunk with the same
-//! linear interpolation `bank` applies to a loaded file at decode.
+//! `mss_khz` for streamed aliases: retail opens every stream on the driver it
+//! picked (CoDMP.exe 0x44cf50; research doc, section 10), kira mixes at the
+//! device's rate, so [`Resampled`] takes a stream above the mixer rate down
+//! chunk by chunk.
 
 use kira::Frame;
 use kira::sound::FromFileError;
@@ -143,9 +141,9 @@ pub fn open(bytes: Vec<u8>, rate: u32) -> Result<Resampled<FileDecoder>, FromFil
     Ok(Resampled::new(d, rate))
 }
 
-/// The frames `bytes` decode to, read off the default track's packet
-/// durations without decoding; `None` when no probe takes the file. Stops
-/// counting at the first bad packet, as a decode would.
+/// The frames `bytes` decode to, off the default track's packet durations;
+/// `None` when no probe takes the file. Stops at the first bad packet, as a
+/// decode would.
 pub fn frame_count(bytes: Vec<u8>) -> Option<u64> {
     let mss = MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes)), Default::default());
     let mut reader = symphonia::default::get_probe()

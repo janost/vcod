@@ -58,10 +58,8 @@ impl PropRelight {
         PropRelight { base, placements }
     }
 
-    /// This frame's vertex writes: (first vertex in the map's buffer, the
-    /// run). A placement a light of `scene` reaches is lit again whenever
-    /// the lights reaching it change, and one no light reaches any more
-    /// takes its baked colours back.
+    /// This frame's vertex writes: (first vertex in the map's buffer, the run).
+    /// A placement no light reaches any more takes its baked colours back.
     pub(super) fn frame(
         &mut self,
         lighting: &mut StaticLighting,
@@ -139,9 +137,6 @@ mod tests {
     use super::*;
     use vcod_common::static_light::SceneLight;
 
-    /// On mp_carentan a light at a prop's centre relights it from the pick
-    /// with the light in its eight slots, an unchanged light writes nothing,
-    /// and once the light is gone the baked colours go back.
     #[test]
     fn a_reached_prop_relights_and_then_takes_its_cache_back() {
         let Some(fs) = vcod_common::testing::game_fs() else {

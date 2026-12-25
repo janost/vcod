@@ -1,27 +1,13 @@
-//! Builds the bot navigation graph on stock maps and prints its size, its
-//! build time and how many spawn points reach each other through it.
-//! Run: COD_DIR=<install> cargo run --release -p vcod-server --example nav_build [map...]
-//! `UO=1` reads United Offensive's `uo/` over `main/` and proves the walks
-//! under UO's movement, as a UO server builds the graph; `RULES=1.1`,
-//! `1.5` or `uo` picks the movement on its own. `NEAR=x,y,r` lists the
-//! nodes within `r` across of `(x, y)`, with their edge counts (`EDGES=1`
-//! lists each node's edges, tagged jump, leap, crouch or risky), and
-//! `ROUTE=x,y,z,x,y,z` the route between the nodes nearest two points.
-//! `GAMETYPE=tdm` unlinks the other gametypes' script brushes as the
-//! census does, in place of the `bas` rubble. `LOST=1` lists the spawns
-//! that do not reach the census's main component, with their nodes, and
-//! `CROUCH=1` every crouched jump edge, `BACKED=1` the plain drops more
-//! than a step and no more than 64 down that a forward walk misses,
-//! `JUMPS=x,y,r` the jump edges out of nodes within `r` across of
-//! `(x, y)`, with the aim a bot steers at.
-//! `UNLINK=n,...` builds with those submodels out, as a script's
-//! `delete` leaves them. The `digest` is an FNV-1a hash over the nodes,
-//! the edges and the jump, leap, risky and perch sets: two builds that
-//! print one digest built the same graph. `GAME=cod4` builds the graph a
-//! CoD4 server's bots walk (`COD4_DIR=<install>`, maps `mp_crash` by
-//! default) and adds its mantle count. `GAME=cod2` builds the graph a
-//! CoD2 server's bots walk (`COD2_DIR=<install>`, maps `mp_toujane` by
-//! default, `GAMETYPE` the level's, `tdm` unset), as its bots' build.
+//! Builds the bots' nav graph of each map and prints its size, its build time, how many spawns
+//! reach each other, and a `digest` that two builds share only when they built the same graph.
+//! `COD_DIR=<install> cargo run --release -p vcod-server --example nav_build [map...]`
+//! `GAME=cod2|cod4`: that game's graph (`COD2_DIR`, `COD4_DIR`). `UO=1`: UO's, `uo/` over `main/`.
+//! `RULES=1.1|1.5|uo`: the movement alone. `UNLINK=<n,...>`: without those submodels.
+//! `GAMETYPE=<name>`: without the other gametypes' script brushes; unset, without `bas`'s rubble.
+//! `NEAR=x,y,r`: the nodes within `r`, their edges under `EDGES=1`. `JUMPS=x,y,r`: their jumps.
+//! `ROUTE=x,y,z,x,y,z`: the route between the nodes nearest two points.
+//! `LOST=1`: the spawns off the main component. `CROUCH=1`: the crouched jumps. `BACKED=1`: the
+//! plain drops, more than a step and at most 64 down, that a forward walk misses.
 
 use std::time::Instant;
 use vcod_common::pmove::MoveRules;
@@ -134,7 +120,6 @@ fn main() {
     }
 }
 
-/// `ROUTE=`, `JUMPS=` and `NEAR=` (`EDGES=1`) over a built graph.
 fn inspect(g: &NavGraph) {
     if let Ok(route) = std::env::var("ROUTE") {
         let v: Vec<f32> = route
@@ -224,9 +209,7 @@ fn digest(g: &NavGraph) -> u64 {
     h
 }
 
-/// `GAME=cod4`: the graph CoD4's bots build (`vcod_server::bots::cod4`)
-/// over each map's clip map, from its spawn points, with the mantles, in
-/// the same line as CoD1's plus the mantle count.
+/// The graph CoD4's bots build, over each map's clip map from its spawn points.
 fn cod4_main() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         eprintln!("no CoD4 install (set COD4_DIR)");
@@ -292,9 +275,7 @@ fn cod4_main() {
     }
 }
 
-/// `GAME=cod2`: the graph CoD2's bots build (`vcod_server::nav::cod2`)
-/// over each level's world as the server loads it for `GAMETYPE`, with the
-/// mantles, in the same line as CoD4's.
+/// The graph CoD2's bots build, over each level's world as the server loads it for `GAMETYPE`.
 fn cod2_main() {
     use std::rc::Rc;
     use vcod_server::cod2::{Cod2Config, Cod2Server};

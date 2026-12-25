@@ -15,16 +15,14 @@ use vcod_common::pmove::MoveRules;
 use super::{MantleProbe, Sources};
 use crate::bots::bridge;
 
-/// The movement rules the graph's walks run under: CoD2's movement is
-/// 1.5's plus the mantle, the inertia clamp and the jump cap
-/// (cod2-movement.md, opening). Walked under CoD2's own pmove instead
-/// (`bots::cod2::Cod2Walk`), the graph changed by under 1% and its bots stalled more, so the walks stay on these.
+/// The rules the graph's walks run under: CoD2's movement is 1.5's plus the mantle, the inertia
+/// clamp and the jump cap (cod2-movement.md, opening). Walks under CoD2's own pmove changed the
+/// graph by under 1% and its bots stalled more.
 pub const GRAPH_RULES: MoveRules = MoveRules::V1_5;
 
-/// Whether the graph is built for bots that read a leap's lip: CoD2's
-/// route has no pmove probes (`BotWorld::PMOVE_PROBES`), so a bot on a
-/// leap never jumped and paced mp_decoy's pit at (8650, -12570, -530);
-/// its leaps are kept only as plain jumps (`NavGraph::build_opts`), as CoD4's are.
+/// Whether the graph is built for bots that read a leap's lip. CoD2's route has no pmove probes
+/// (`BotWorld::PMOVE_PROBES`), so its bots never jump on a leap: leaps are kept only as plain jumps
+/// (`NavGraph::build_opts`).
 pub const LIP: bool = false;
 
 /// The collision a CoD2 level plays and its graph is walked over: the

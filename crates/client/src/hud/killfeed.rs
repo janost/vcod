@@ -47,13 +47,9 @@ pub fn decode_obituary(ev: &GameEvent) -> Obituary {
     }
 }
 
-/// `CG_Obituary`'s icon switch on a bit-7 parm: the material each case
-/// names, `killIconDied` for any other (doc section 2). The `killIcon*`
-/// materials are pak4's `scripts/hud.shader` (drown and slime draw
-/// `death_died`) and UO's `scripts/gmi_hud.shader`. 1.5's switch is 1.1's
-/// (`cgame_mp_x86.dll` 0x3001e9f5); UO renumbered the ids and added
-/// artillery, the tank and jeep crush and binoculars (`uo_cgame_mp_x86.dll`
-/// 0x3002231e, coduo-diff.md 12).
+/// `CG_Obituary`'s icon switch, `killIconDied` for a case it lacks (doc section
+/// 2; 1.1 and 1.5 cgame 0x3001e9f5). UO renumbered the ids and added its own
+/// (uo cgame 0x3002231e, coduo-diff.md 12).
 fn mod_icon(mod_: i32, uo: bool) -> &'static str {
     match (uo, mod_) {
         (_, 7) => "killIconMelee",
@@ -71,8 +67,7 @@ fn mod_icon(mod_: i32, uo: bool) -> &'static str {
     }
 }
 
-/// The weapon's `killIcon` when non-empty, else the MOD icon. `kill_icon` is
-/// resolved by the caller, which has filesystem access; `uo` picks United
+/// The weapon's `killIcon` when non-empty, else the MOD icon; `uo` picks United
 /// Offensive's switch.
 pub fn icon_for(ob: &Obituary, kill_icon: Option<&str>, uo: bool) -> String {
     if let Some(icon) = kill_icon.filter(|s| !s.is_empty()) {
@@ -161,7 +156,7 @@ mod tests {
         assert_eq!(icon_for(&ob, Some(""), false), "killIconDied");
     }
 
-    /// 1.1's ids against UO's: UO's 15 is the drown, 1.1's the airstrike.
+    /// UO's 15 is the drown, 1.1's the airstrike.
     #[test]
     fn each_protocol_reads_its_own_means_of_death() {
         let icon = |m, uo| mod_icon(m, uo);
@@ -196,8 +191,6 @@ mod tests {
         }
     }
 
-    /// Every icon the switch names has art: a shader script's image or a
-    /// file of its own.
     #[test]
     fn every_mod_icon_resolves_to_an_image() {
         if let Some(fs) = vcod_common::testing::game_fs_11() {

@@ -1,16 +1,14 @@
-//! Fixture writers the modes share: gamestate, snapshots, configstrings, playerstate, scripted, and
-//! the one write every mode's fixture goes through ([`write_fixture_file`], [`write_capture`]),
-//! which refuses to replace a fixture.
+//! Fixture writers the modes share. Every write goes through
+//! [`write_fixture_file`] or [`write_capture`], which refuse to replace a
+//! fixture.
 
 use super::join::SPAWN_SETTLE;
 use super::*;
 use vcod_common::net::msg::PsField;
 
-/// `save_fixture` writes gamestate.bin; `save_snapshots` writes snapshots.bin
-/// only and sends the gamestate capture to tmp/, so the pinned gamestate is
-/// safe to refresh snapshots against. A `--capture-tag` names a pair beside
-/// them (`gamestate-<tag>.bin`, `snapshots-<tag>.bin`), both written, and
-/// refuses to replace one without `--overwrite-fixture`.
+/// `save_snapshots` writes snapshots.bin only and sends the gamestate to tmp/,
+/// so the pinned gamestate stays. A `--capture-tag` names a pair beside them,
+/// both written.
 pub(super) fn finish_probe(
     client: &mut NetClient<UdpTransport>,
     save_fixture: bool,
@@ -75,9 +73,8 @@ pub(super) fn finish_probe(
 static CONFIGSTRINGS_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../server/tests/fixtures/configstrings");
 
-/// Writes the non-empty configstring table to
-/// `<map>-<gametype>.txt`. The map, gametype, client count and pureness come
-/// out of cs 0 (serverinfo) itself, so nothing here is hand-typed.
+/// The map, gametype, client count and pureness come out of cs 0 (serverinfo)
+/// itself.
 pub(super) fn write_configstrings_fixture(
     configstrings: &[String],
     tag: Option<&str>,
@@ -135,9 +132,8 @@ fn configstrings_text(configstrings: &[String]) -> (String, usize) {
 pub(super) static PLAYERSTATE_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../server/tests/fixtures/playerstate");
 
-/// Writes a text fixture as `dir/name`, the write every `--save-*` mode's fixture takes: refuses
-/// a name that leaves `dir`, creates `dir` and refuses to replace a file without
-/// `--overwrite-fixture` ([`write_capture`]). Returns the path for the mode's summary line.
+/// Writes a text fixture as `dir/name`, refused when `name` leaves `dir`.
+/// Returns the path for the mode's summary line.
 pub(crate) fn write_fixture_file(
     dir: &str,
     name: &str,
@@ -160,12 +156,9 @@ pub(super) fn serverinfo_key<'a>(configstrings: &'a [String], key: &str) -> &'a 
     net::info_value_for_key(serverinfo, key).unwrap_or("?")
 }
 
-/// Writes a fixture, creating its directory, and refuses to land on a file that is already
-/// there unless `--overwrite-fixture` says to. The fixed names hold retail
-/// evidence, and a tag is free text that can spell one of them:
-/// a capture against vcod's own server silently replacing the oracle is the
-/// one mistake these directories cannot survive. A refused capture is kept
-/// under `tmp/` rather than thrown away.
+/// Refuses to land on a file that is there without `--overwrite-fixture`, as
+/// the directories hold retail's evidence and a tag can spell a fixture's name.
+/// A refused capture is kept under `tmp/`.
 pub(super) fn write_capture(
     path: &str,
     out: impl AsRef<[u8]>,
@@ -174,7 +167,6 @@ pub(super) fn write_capture(
     write_capture_in(path, out.as_ref(), overwrite, std::path::Path::new("tmp"))
 }
 
-/// [`write_capture`] keeping a refused capture in `keep` instead of `tmp/`.
 fn write_capture_in(
     path: &str,
     out: &[u8],
@@ -242,8 +234,8 @@ pub(super) fn vec_str(v: [f32; 3]) -> String {
     format!("{:.1},{:.1},{:.1}", v[0], v[1], v[2])
 }
 
-/// A sent usercmd as the `!cmd` lines carry it: `st= buttons= wbuttons= weapon= up= forward=
-/// right= angles=p,y,r`. The caller puts the line's head before it and its extras after.
+/// A sent usercmd as the `!cmd` lines carry it. The caller puts the line's head
+/// before it and its extras after.
 pub(crate) fn cmd_fields(c: &net::msg::UserCmd) -> String {
     format!(
         "st={} buttons={} wbuttons={} weapon={} up={} forward={} right={} angles={},{},{}",
@@ -264,9 +256,7 @@ pub(crate) fn cmd_fields(c: &net::msg::UserCmd) -> String {
 static GAMETYPES_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../server/tests/fixtures/gametypes");
 
-/// Writes the scripted gametype capture to
-/// `<map>-<gametype>-<role>.txt`, the gametype as the stock name the gsc
-/// probe wraps. The recipe in the header is the one the gate's doc names.
+/// The gametype is the stock name the gsc probe wraps.
 pub(super) fn write_scripted_fixture(
     role: &str,
     configstrings: &[String],
@@ -324,9 +314,8 @@ pub(super) fn write_scripted_fixture(
     Ok(())
 }
 
-/// Writes the spawned player's wire state to `<map>-<gametype>.txt`. The map
-/// and gametype come out of cs 0 (serverinfo); the server settings line is
-/// fixed text, not read off the server.
+/// The map and gametype come out of cs 0; the server settings line is fixed
+/// text, not read off the server.
 pub(super) fn write_playerstate_fixture(
     snap: &net::snapshot::Snapshot,
     configstrings: &[String],
@@ -408,9 +397,6 @@ pub(super) fn write_playerstate_fixture(
 mod tests {
     use super::*;
 
-    /// A fixture name already on disk, tagged or not, is refused without
-    /// `--overwrite-fixture`, and the refused capture is kept under `tmp/`.
-    /// The first write creates the fixture's directory.
     #[test]
     fn a_write_refuses_to_replace_a_fixture() {
         let dir = tempfile::tempdir().unwrap();
@@ -431,7 +417,6 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path).unwrap(), "ours");
     }
 
-    /// The committed fixtures under `crates/server/tests/fixtures`, with their paths.
     fn committed_fixtures() -> Vec<(std::path::PathBuf, String)> {
         let root =
             std::path::Path::new(vcod_common::manifest_dir!()).join("../server/tests/fixtures");
@@ -450,9 +435,7 @@ mod tests {
         out
     }
 
-    /// Every committed `!cmd`, `!pcmd` and `!wcmd` line in [`cmd_fields`]'s order reads back
-    /// into a usercmd that [`cmd_fields`] writes out again byte for byte, across the item,
-    /// turret, bump, ladder, weapsel, slope, sd and legs fixtures the probe wrote.
+    /// Across every fixture the probe wrote.
     #[test]
     fn cmd_fields_writes_every_committed_cmd_line_back() {
         const NAMES: [&str; 8] = [
@@ -519,9 +502,7 @@ mod tests {
         }
     }
 
-    /// The configstring table round-trips: the table read out of a committed fixture comes out
-    /// of [`configstrings_text`] with the same first header line and the same slot lines. The
-    /// other header lines are older than the writer and say the same with other words.
+    /// The fixtures' other header lines are older than the writer.
     #[test]
     fn configstrings_text_writes_a_committed_table_back() {
         let committed =

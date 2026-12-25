@@ -91,9 +91,8 @@ pub(crate) fn playback_rate(rate: f64) -> f64 {
     }
 }
 
-/// Applies gain, pan, pitch, start time, start position (seconds) and loop flag to `$data` and starts
-/// it as `Handle::$variant`. The error is stringified so both kinds share a
-/// type.
+/// `$start` is the start time, `$from_s` the position in seconds. The error is
+/// stringified so both kinds share a type.
 macro_rules! start_sound {
     ($manager:expr, $data:expr, $variant:ident, $db:expr, $pan:expr, $pitch:expr, $start:expr, $from_s:expr, $looping:expr) => {{
         let mut data = $data

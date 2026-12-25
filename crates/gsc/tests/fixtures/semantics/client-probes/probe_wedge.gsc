@@ -1,9 +1,10 @@
-//	Where a body comes to rest in a terrain crease on mp_hurtgen.
-//	Under probe_teleport 1
-//	it respawns every allied player at each trial spot, at rest, 3 s apart,
-//	and logs the origin every frame for 2 s. Run by tools/run_probe.sh with a
-//	--probe-fall --probe-team allies client (standing still, or walking at
-//	a yaw with --probe-fall-walk).
+//	Where a body comes to rest in a terrain crease on mp_hurtgen. Under
+//	probe_teleport 1 it respawns every allied player at each trial spot 3 s
+//	apart (a `spawn`: a `setOrigin` keeps the walk's velocity) and logs the
+//	origin every frame for 2 s. Run: PROBE_SECS=55, mp_hurtgen +set
+//	probe_teleport 1. 9 s later --probe-team allies --probe-fall
+//	[--probe-fall-walk 45] --probe-secs 40. cod11-player-clip.md 14 reads the
+//	runs.
 
 main()
 {

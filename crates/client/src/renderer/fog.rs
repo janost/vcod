@@ -34,11 +34,9 @@ impl FogLive {
     }
 }
 
-/// Global fog from configstring 12, faded toward each new target. Same-mode
-/// transitions lerp over the script's fade time; cross-mode changes snap and
-/// linear fog clears to the fog colour (docs/protocol-1.1.md, configstring
-/// 12: the clear is VERIFIED there; the fade and snap follow RTCW-MP's
-/// R_SetFog and are unverified against retail).
+/// Global fog from configstring 12 (docs/protocol-1.1.md). The same mode lerps
+/// over the script's fade time and a change of mode snaps, as RTCW-MP's
+/// R_SetFog; not measured against retail.
 #[derive(Default)]
 pub(super) struct FogState {
     pub(super) set: bool,
@@ -123,8 +121,7 @@ impl Renderer {
         }
     }
 
-    /// [`Self::set_fog`] with a fade starting at the last frame's time,
-    /// for a caller that does not hold the frame clock (CoD2's session).
+    /// [`Self::set_fog`] with the fade starting at the last frame's time.
     pub fn set_fog_now(&mut self, fog: Option<FogParams>) {
         let now = self.level.fog.clock;
         self.set_fog(fog, now);

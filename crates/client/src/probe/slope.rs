@@ -6,9 +6,7 @@ use super::fixture::{
 use super::*;
 use vcod_common::net::msg::{EsField, PsField};
 
-/// What `--save-slope` records: every usercmd as it went on the wire and every
-/// snapshot's movement fields, in the order they happened, from the first
-/// spawned snapshot on.
+/// What `--save-slope` records, from the first spawned snapshot on.
 #[derive(Default)]
 pub(super) struct SlopeCapture {
     /// Every `pm_type`'s snapshots, not only a playing or linked body's.
@@ -18,10 +16,9 @@ pub(super) struct SlopeCapture {
     pub(super) cmds: Vec<net::msg::UserCmd>,
     /// `(index into cmds at which the snapshot arrived, the line)`.
     pub(super) snaps: Vec<(usize, String)>,
-    /// The last cmds sent before the first snapshot was logged, which go
-    /// in ahead of it: the one its `commandTime` names is the replay's
-    /// base for the first pair (a teleport's view and `delta_angles` hide
-    /// its angles).
+    /// The last cmds sent before the first snapshot was logged: the one its
+    /// `commandTime` names is the replay's base for the first pair, as a
+    /// teleport hides its angles.
     pub(super) before: std::collections::VecDeque<net::msg::UserCmd>,
 }
 
@@ -115,9 +112,8 @@ impl SlopeCapture {
             i(PsField::MovementDir),
             events.join(","),
         );
-        // The whole playerstate as decoded, so a replay can rebuild every
-        // field the predictor reads: each non-zero netfield by name, then the
-        // non-zero ammo and clip slots.
+        // The whole playerstate, so a replay can rebuild every field the
+        // predictor reads.
         let wire: Vec<String> = p
             .player_fields
             .iter()
@@ -160,9 +156,8 @@ impl SlopeCapture {
                 format!(" veh={}", fields.join(","))
             })
             .unwrap_or_default();
-        // Every bullet-impact temp entity on the snapshot, `num:x,y,z`
-        // `;`-separated: where the probe's own rounds struck. One impact
-        // rides several snapshots.
+        // Where the probe's own rounds struck, `num:x,y,z` `;`-separated. One
+        // impact rides several snapshots.
         let impacts: Vec<String> = snap
             .entities
             .iter()
@@ -206,11 +201,9 @@ pub(super) enum SlopeWalk {
     OnFoot,
 }
 
-/// Writes the walk as `<map>-<gametype>-slope-<cmd_ms>ms.txt`: `!cmd`
-/// lines carry the usercmd as sent, `!snap` lines the playerstate the server
-/// answered with, interleaved in the order the probe saw them. The header's
-/// server settings and its `<probe>`, `<script>` and `<type>` are a
-/// template the committer fills in, not what the run used.
+/// `!cmd` and `!snap` lines in the order the probe saw them. The header's
+/// server settings, `<probe>`, `<script>` and `<type>` are a template the
+/// committer fills in, not what the run used.
 pub(super) fn write_slope_fixture(
     configstrings: &[String],
     join: &JoinProbe,

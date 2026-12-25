@@ -47,8 +47,7 @@ use player::{DamageFeedback, PlayerHud, PlayerView};
 use scope::GunPose;
 use scoreboard::Scoreboard;
 
-/// Resolution knob on top of `Font::unit_scale`; a HUD-scale setting would
-/// change only this.
+/// A HUD-scale setting would change only this.
 pub const HUD_SCALE: f32 = 1.0;
 
 /// One screen-space textured quad, pixel coordinates with the origin at
@@ -136,7 +135,6 @@ pub struct Hud {
     hud_menu: hudmenu::HudMenu,
     /// 1.5's match timeout banner.
     timeout: timeout::MatchTimeout,
-    /// The vote lines.
     vote: vote::Vote,
     complaint: vote::Complaint,
     /// The newest snapshot's `(clientNum, stats[5])` ([`Self::track_spawn`]);
@@ -254,8 +252,8 @@ impl Hud {
         }
     }
 
-    /// A download reopened the search path: reload the fonts and `hud.menu`.
-    /// A font the new paks do not parse keeps the old one.
+    /// A download reopened the search path. A font the new paks do not parse
+    /// keeps the old one.
     pub fn reopen(&mut self, fs: &Pk3Fs) -> Result<(), String> {
         self.fonts = UiFonts::load(fs)?;
         self.hud_menu = hudmenu::HudMenu::load(fs);
@@ -337,12 +335,9 @@ impl Hud {
         self.player.weapon_name.cycle_allowed(delay_ms)
     }
 
-    /// `CG_MapRestart`'s HUD words (0x3002ca60, events doc 9.8): the
-    /// centre print, the complaint and the vote lines, the weapon strip's
-    /// slot scales and clock, the hit icons and flash, a held scoreboard;
-    /// and `cg.mapRestart`, so the next snapshot runs the respawn reset.
-    /// The engine's own `n`/`B` case empties the message windows first
-    /// (cod11-hud-protocol.md 1.1).
+    /// `CG_MapRestart`'s HUD words (0x3002ca60, events doc 9.8), and `cg.mapRestart`, so
+    /// the next snapshot runs the respawn reset. The engine's own `n`/`B` case empties
+    /// the message windows first (cod11-hud-protocol.md 1.1).
     fn on_map_restart(&mut self, now: f64) {
         self.game_messages.clear();
         self.bold_messages.clear();
@@ -356,10 +351,8 @@ impl Hud {
         self.spawn = None;
     }
 
-    /// The newest snapshot's `(clientNum, stats[5])`. A new pair, or any
-    /// pair after a restart, is the respawn reset (`0x30028a70`, combat doc
-    /// 17.1): the hit icons and the gun's sway, tilt, movement and damage
-    /// kick go back to zero.
+    /// The newest snapshot's `(clientNum, stats[5])`: a new pair, or any after
+    /// a restart, is the respawn reset (`0x30028a70`, combat doc 17.1).
     pub fn track_spawn(&mut self, spawn: (i32, i32)) {
         if self.spawn.replace(spawn) != Some(spawn) {
             self.player.damage.clear(false);
@@ -382,10 +375,9 @@ impl Hud {
         self.spawn = None;
     }
 
-    /// A fresh cgame, on a map load, an in-game `vid_restart` or a
-    /// disconnect: a gamestate's resets, and the chat ring and the rest of
-    /// the cgame's statics, which go with the freed DLL (cod11-chat.md 3.2,
-    /// cod11-front-end.md section 17, "The cgame restart").
+    /// A fresh cgame, on a map load, an in-game `vid_restart` or a disconnect:
+    /// a gamestate's resets and the statics that go with the freed DLL
+    /// (cod11-chat.md 3.2, cod11-front-end.md section 17, "The cgame restart").
     pub fn restart_cgame(&mut self) {
         self.on_gamestate();
         self.chat = Chat::new();
@@ -448,13 +440,9 @@ impl Hud {
         self.player.gun.shock_left_ms = ms;
     }
 
-    /// Steps the gun's aim once for this frame, as `0x300371f0` does before
-    /// the 2D pass: the view weapon draws off the result and the scope
-    /// overlay centres on it (combat doc 17.4). `gun_kick` is this frame's
-    /// spring. Nothing steps, and no pose comes back, on a pm_type 4 or 5,
-    /// dead (`cg.renderingThirdPerson`, `[0x30207158]`, set at `0x30033d39`
-    /// for a snapshot pm_type of 6 or more) or on a mounted gun
-    /// (`0x30037210`-`0x30037274`).
+    /// Steps the gun's aim once a frame, as `0x300371f0` does before the 2D pass (combat
+    /// doc 17.4); `gun_kick` is this frame's spring. `None` for a spectator, a dead
+    /// player (`0x30033d39`) and on a mounted gun (`0x30037210`..`0x30037274`).
     pub fn step_gun(
         &mut self,
         p: &Cod1Wire,
@@ -479,7 +467,7 @@ impl Hud {
         self.player.gun_pose
     }
 
-    /// This frame's quads from every element, at [`HUD_SCALE`].
+    /// This frame's quads from every element.
     pub fn build(&mut self, f: &HudFrame) -> Vec<HudQuad> {
         font::set_team_colours(f.protocol.team_colour_codes, f.cvar);
         let mut out = Vec::new();
@@ -539,9 +527,8 @@ impl Hud {
         // `CG_Draw2D` returns for intermission (pm_type 5) after the board:
         // no chat, votes, messages or say field (cod11-hud-protocol.md 9.1).
         let intermission = f.ps.is_some_and(|ps| pm_type(ps) == 5);
-        // The board goes over everything; while it is up the cgame skips
-        // the spectator lines (0x300188b8), and the centre print, the game
-        // and bold message windows and the say field (0x300188e4).
+        // While the board is up the cgame skips the spectator lines (0x300188b8), the
+        // centre print, the message windows and the say field (0x300188e4).
         let mut board = Vec::new();
         let board_up = self.build_scoreboard(f, &v, &mut board);
         let board_down = !board_up && !intermission;
@@ -790,11 +777,9 @@ impl ChatField {
     }
 }
 
-/// The cgame's `[{command}]` pass over a localized message (1.1
-/// 0x300229b0, 1.5 and UO the same shape): the first `[{` with a `}]`
-/// after it has the command between them replaced by its key text
-/// (`bound`, 0x30046940), the brackets kept. An unbound command, a later
-/// `[{`, or a result past 1023 bytes leaves the text as written.
+/// The cgame's `[{command}]` pass (1.1 0x300229b0): only the first is filled,
+/// by its key text (`bound`, 0x30046940), the brackets kept. An unbound command
+/// or a result past 1023 bytes leaves the text as written.
 pub fn bind_keys(text: &str, bound: &dyn Fn(&str) -> Option<String>) -> String {
     let b = text.as_bytes();
     // The scan stops with fewer than five bytes left from the `[`.
@@ -874,18 +859,16 @@ fn draws_native_hud(pm_type: i32) -> bool {
     !matches!(pm_type, 4 | 5)
 }
 
-/// `0x300371f0`'s skip gates on the drawn playerstate: spectator or
-/// intermission, dead (`cg_thirdPerson`, which vcod lacks, takes the same
-/// gate), or a mounted gun. `[0x3020cad4]`, the other gate, is never
-/// written (combat doc 17.4).
+/// `0x300371f0`'s gates on the drawn playerstate: spectator or intermission,
+/// dead (or `cg_thirdPerson`, which CoD1 lacks here), or a mounted gun (combat
+/// doc 17.4).
 fn steps_gun(pm_type: i32, e_flags: i32) -> bool {
     draws_native_hud(pm_type) && pm_type < PM_DEAD && e_flags & 0xc000 == 0
 }
 
-/// The playerstate the gun's aim and the damage kick run on, and its clock:
-/// the replay at its own clock, or `ps` at the render clock, which for a
-/// follower is the lerped pair (`play::view::interpolated_ps`). Retail runs
-/// both on whichever playerstate it draws.
+/// The playerstate the gun's aim and the damage kick run on, and its clock: the
+/// replay at its own, or `ps` at the render clock
+/// (`play::view::interpolated_ps`). Retail runs both on whichever it draws.
 fn gun_clock(
     p: &Cod1Wire,
     ps: &PlayerState,
@@ -905,15 +888,9 @@ fn gun_clock(
 }
 
 impl Hud {
-    /// `CG_TransitionPlayerState`'s damage half (`0x30028d2c` after the
-    /// prediction, `0x3002fc5e` at a followed snapshot's transition): a
-    /// new `damageEvent` on `ps`, the newest snapshot's, kicks, flashes and
-    /// adds a hit icon. Runs every frame ahead of the view, mounted, dead
-    /// or HUD hidden alike; the kick splits along last frame's
-    /// [`Self::drawn_view`] (the refdef's axis), the playerstate's view
-    /// before the first. `server_time` is the render clock (`cg.time`),
-    /// `snap_time` `cg.snap`'s `serverTime`, which stamps the kick
-    /// (`0x30028a58`).
+    /// `CG_TransitionPlayerState`'s damage half (`0x30028d2c`, `0x3002fc5e`), every
+    /// frame, drawn or not. The kick splits along last frame's [`Self::drawn_view`].
+    /// `server_time` is `cg.time`, `snap_time` stamps the kick (`0x30028a58`).
     pub fn feed_damage(
         &mut self,
         p: &Cod1Wire,
@@ -927,10 +904,8 @@ impl Hud {
     }
 
     /// The damage kick and the sight's walk bob on the drawn view, wire
-    /// degrees: `CG_OffsetFirstPersonView`'s first adds (cgame
-    /// `0x30032b58`-`0x30032b9c`, combat doc 15.5). `ps` is the newest
-    /// snapshot's, `predicted` the replay when it is ours; the kick is
-    /// [`Self::feed_damage`]'s.
+    /// degrees: `CG_OffsetFirstPersonView`'s first adds (cgame `0x30032b58`,
+    /// combat doc 15.5). `predicted` is the replay when `ps` is ours.
     pub fn view_kick(
         &mut self,
         p: &Cod1Wire,
@@ -959,10 +934,9 @@ impl Hud {
         out
     }
 
-    /// The walk bob `CG_OffsetFirstPersonView` adds to the eye after the
-    /// kick (`aim::eye_bob`), on the same playerstate the kick reads; none on
-    /// a mounted gun (cgame 0x30032bb4). The caller skips intermission.
-    /// `view` is the kicked view, wire degrees.
+    /// The walk bob on the eye, after the kick (`aim::eye_bob`); none on a
+    /// mounted gun (cgame 0x30032bb4). `view` is the kicked view, wire degrees.
+    /// The caller skips intermission.
     pub fn eye_bob(
         &self,
         p: &Cod1Wire,
@@ -1071,11 +1045,8 @@ fn player_view<'a>(
                 | u64::from(int(PsField::Weapons1) as u32) << 32
         }
     };
-    // The name and the mode icon read the selection while it is carried
-    // and below the weapon count (0x30023c30, 0x30023e90); the count reads
-    // it from our own view whenever it is below the weapon count, carried
-    // or not, and `cent->currentState.weapon` otherwise (0x30025ab0). The
-    // count is the highest weapon number, so the last one never qualifies.
+    // The name and icon read a carried selection (0x30023c30), the count any
+    // (0x30025ab0). `count` is the highest number, so the last never qualifies.
     let select = usize::from(f.weapon_select);
     let count = f.weapons.len().saturating_sub(1);
     let name_weapon = if select < count.min(64) && held & 1 << select != 0 {
@@ -1176,9 +1147,8 @@ fn uo_view(ps: &PlayerState, eflags: i32, f: &HudFrame) -> uo::UoView {
 }
 
 /// `CG_PLAYER_COMPASS_TANKS`' feed (uo cgame 0x30016c00): every vehicle a
-/// teammate drives, by its slot in the game's vehicle pool
-/// (`attackerEntityNum`), and the one `iCompassTankInfo` packs. Nothing
-/// for a spectator or a client on no team.
+/// teammate drives, by its slot in the vehicle pool (`attackerEntityNum`), and
+/// the one `iCompassTankInfo` packs. Nothing off a team.
 fn compass_vehicles(ps: &PlayerState, f: &HudFrame) -> Vec<uo::VehicleSighting> {
     use vcod_common::net::flags::ET_VEHICLE_V22;
     let p = f.protocol;
@@ -1230,8 +1200,7 @@ pub(crate) mod tests {
     use super::*;
     use vcod_common::net::protocol::PROTOCOL_V22;
 
-    /// 0x300229b0: the first `[{command}]` takes the command's key text;
-    /// an unbound command, an unclosed one or a later one stays as written.
+    /// 0x300229b0.
     #[test]
     fn bind_keys_fills_the_first_bound_command() {
         let bound = |c: &str| match c {
@@ -1279,7 +1248,7 @@ pub(crate) mod tests {
         assert_eq!(team_rgb(3, &cvar), [1.0; 3]);
     }
 
-    /// Each cgame's bind table, as many rows as its loop bound.
+    /// As many rows as each cgame's loop bound.
     #[test]
     fn the_bind_tables_hold_retails_rows() {
         use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6};
@@ -1345,8 +1314,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The weapon name follows `cg.weaponSelect` while the playerstate
-    /// holds it, and the playerstate's weapon otherwise (0x30023c30).
+    /// 0x30023c30.
     #[test]
     fn the_weapon_name_shows_the_held_selection() {
         let p = &PROTOCOL_V1;
@@ -1380,9 +1348,7 @@ pub(crate) mod tests {
         assert_eq!(named(4).as_deref(), Some("rifle"), "the last weapon");
     }
 
-    /// The ammo count reads the selection from our own view, carried or
-    /// not, while it is below the weapon count, and the playerstate's
-    /// weapon otherwise (0x30025ab0).
+    /// 0x30025ab0.
     #[test]
     fn the_ammo_count_reads_the_selection_from_our_own_view() {
         let p = &PROTOCOL_V1;
@@ -1485,7 +1451,7 @@ pub(crate) mod tests {
             (4, 50.0, 0x10 | EF_CROUCH)
         );
 
-        // A hostile lerp time wraps as retail's int does (SEC-100).
+        // A hostile lerp time wraps as retail's int does.
         ps.fields[PlayerState::field_index(p, "viewHeightLerpTime").unwrap()] = i32::MIN;
         let wrapped = player_view(
             &ps,
@@ -1555,8 +1521,7 @@ pub(crate) mod tests {
         assert!(hud.build(&loading).iter().all(|q| q.texture != header));
     }
 
-    /// A retail 1.1 client drew a level and a client hudelem alive and
-    /// neither at intermission, with both still in the snapshot.
+    /// The snapshot still carries both.
     #[test]
     fn the_intermission_capture_draws_no_hudelems() {
         let fixture = include_str!("../../tests/fixtures/retail-client-intermission.txt");
@@ -1632,9 +1597,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The 2D pass draws only the board at pm_type 5 (0x3001885c): no chat
-    /// lines, message windows or say field, board reply or not; the say
-    /// field also goes under the board (0x300188e4).
+    /// 0x3001885c, 0x300188e4.
     #[test]
     fn intermission_draws_no_chat_messages_or_say_field() {
         let (loc, clients) = (Localized::default(), BTreeMap::new());
@@ -1700,8 +1663,7 @@ pub(crate) mod tests {
         assert_eq!(silent(&PROTOCOL_V1, 5, 0), (0, false), "at intermission");
     }
 
-    /// The three games' fields scroll: a long line shows its end and the
-    /// cursor, and its label stays (cod11-chat.md 4).
+    /// cod11-chat.md 4.
     #[test]
     fn a_long_typed_line_stays_inside_the_field() {
         let fonts = hudelem::tests::test_fonts();
@@ -1740,8 +1702,7 @@ pub(crate) mod tests {
         assert_eq!(field.shown(|t| t.len() as f32).len(), 100);
     }
 
-    /// The follow key lines start at x 240 while the board is down and
-    /// `cg_descriptiveText` is set (0x300188bf, 0x30018553).
+    /// 0x300188bf, 0x30018553.
     #[test]
     fn the_spectator_key_lines_draw_under_no_board() {
         let (loc, clients) = (Localized::default(), BTreeMap::new());
@@ -1863,9 +1824,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// `CG_MapRestart`'s HUD words go on `n`, and the next snapshot runs
-    /// the respawn reset with the same spawn count; a respawn alone clears
-    /// the hit icons but not the centre print.
+    /// A respawn alone clears the hit icons but not the centre print.
     #[test]
     fn a_restart_clears_the_hud_words_and_rearms_the_respawn_reset() {
         let mut hud = bare_hud();
@@ -1907,10 +1866,7 @@ pub(crate) mod tests {
         assert_eq!(icons(&hud), 0, "cg.mapRestart takes the same spawn through");
     }
 
-    /// `CG_TransitionPlayerState` feeds a hit whatever the frame draws:
-    /// on a mounted gun, with the HUD hidden, the kick and the flash come
-    /// from `feed_damage` alone. The kick splits along the drawn view, not
-    /// the playerstate's.
+    /// The kick splits along the drawn view, not the playerstate's.
     #[test]
     fn a_hit_feeds_the_kick_and_the_flash_on_a_mounted_gun() {
         let p = &PROTOCOL_V1;
@@ -1947,9 +1903,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// A fresh cgame after a session whose clock ran past the next one's
-    /// (a reconnect, a demo played again): the old hit's flash, its damage
-    /// baseline and the weapon name's stamp are gone.
+    /// The last session's clock ran past the next one's, as on a reconnect.
     #[test]
     fn a_fresh_cgame_forgets_the_last_sessions_statics() {
         let p = &PROTOCOL_V1;
@@ -2012,7 +1966,6 @@ pub(crate) mod tests {
         assert!(!hud.chat.is_empty());
     }
 
-    /// `n` and `B` empty both message windows, kill lines included.
     #[test]
     fn a_restart_empties_the_message_windows() {
         let mut hud = bare_hud();
@@ -2029,8 +1982,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// An obituary becomes a kill line in the game message window, names
-    /// stripped of colour codes and coloured by team.
     #[test]
     fn an_obituary_goes_to_the_game_message_window() {
         use vcod_common::net::events::GameEvent;
@@ -2087,8 +2038,6 @@ pub(crate) mod tests {
         assert_eq!(strip.rgba[..3], team, "the chat strip in the viewer's");
     }
 
-    /// A weapon kill's icon is its def's `killIcon` from the frame's
-    /// configstring 7 table, wide when the def says so.
     #[test]
     fn a_weapon_kill_draws_the_frames_kill_icon() {
         use vcod_common::net::events::GameEvent;
@@ -2135,8 +2084,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// `CG_Obituary` centre prints a kill by the drawn player only, with
-    /// the teammate form for a kill on its own team; UO skips a follower's.
+    /// UO skips a follower's.
     #[test]
     fn a_kill_by_the_drawn_player_centre_prints() {
         use vcod_common::net::events::GameEvent;

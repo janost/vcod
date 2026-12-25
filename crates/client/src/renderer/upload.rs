@@ -117,10 +117,9 @@ fn bucket_copy(
     (h, shape)
 }
 
-/// Stage image `path`'s layer in its bucket under the world's colour key,
-/// loaded as [`upload_bundle_view`] loads it: copied from the load's own
-/// texture of it when a bind group made one, else decoded straight into
-/// the layer. Its handle and shape.
+/// Stage image `path`'s layer in its bucket under the world's colour key:
+/// copied from the load's own texture when a bind group made one, else decoded
+/// into the layer.
 pub(super) fn bundle_layer(
     images: &mut image_buckets::ImageBuckets,
     gpu: (&wgpu::Device, &wgpu::Queue),

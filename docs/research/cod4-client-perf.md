@@ -347,6 +347,8 @@ compiles every key before the first frame, on eight threads.
 
 `lit_pipeline_register_census` (ignored) builds each path behind a
 `LIT_REGS` line for a driver that prints shader statistics.
+RADV does without a card under `VK_DRIVER_FILES=<radeon_icd.json>
+RADV_FORCE_FAMILY=navi21 RADV_DEBUG=shaderstats`.
 `VCOD_LIT_SPLIT=0` at load keeps the one shader.
 
 ## 30. No gamma pass at an identity ramp
@@ -684,6 +686,11 @@ clears the scratch but holds the set in every register. VERIFIED
 (`RADV_DEBUG=shaderstats` and live runs, ours).
 `renderer::tests::wgsl_indexes_no_array_value_at_run_time` fails on the
 pattern.
+
+A WGSL `const` array indexed at run time costs a copy too: naga copies it
+into a local at every index, 80 copies in one `noise_get4f`, and lavapipe
+then took 2 to 4 s a stage pipeline, 19 s for all. `noise.wgsl` keeps its
+tables in private variables. VERIFIED (timed builds, ours).
 
 ## 45. The turned view's walk
 

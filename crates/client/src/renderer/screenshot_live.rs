@@ -1,12 +1,7 @@
-//! `screenshot`, `screenshotJPEG` and `cl_avidemo` through the real
-//! renderer, a game each: the console line's effect read as `main` reads
-//! it, the frame drawn headless with the capture asked for, and the file
-//! written as `main` writes it, its header and size checked. CoD1 draws
-//! mp_carentan as `main` loads it, CoD2 plays the retail mp_toujane demo
-//! under `cl_avidemo` on the frame clock, CoD4 draws mp_crash as a joined
-//! session hands it over. Each needs its install (`COD_DIR`, `COD2_DIR`,
-//! `COD4_DIR`) and an adapter with BC textures (lavapipe will do), and
-//! passes vacuously without them.
+//! `screenshot`, `screenshotJPEG` and `cl_avidemo` through the real renderer, a
+//! game each: the console line's effect, the frame drawn headless and the file
+//! written, its header and size checked. CoD2 plays the retail mp_toujane demo
+//! under `cl_avidemo` on the frame clock.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -20,7 +15,7 @@ use crate::screenshot::{self, Format, Request, Shooter};
 
 const SIZE: (u32, u32) = (320, 192);
 
-/// `line` through the console as `main` applies it: the request it queues.
+/// `line` through the console: the request it queues.
 fn command(line: &str) -> Request {
     let effects = Shell::new().execute(line);
     let Some(Effect::Screenshot { jpeg, args }) = effects.into_iter().next() else {

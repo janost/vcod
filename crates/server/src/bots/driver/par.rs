@@ -1,6 +1,4 @@
-//! The bots' pass on worker threads (docs/dev/server-tick.md, "The bots'
-//! threads"): how many, and a map over per-bot work run on them under the
-//! ticking thread's walk rules. CoD4's end-frame poses run on them too.
+//! The bots' pass on worker threads (docs/dev/server-tick.md, "The bots' threads").
 
 #![allow(unsafe_code)]
 
@@ -8,9 +6,8 @@ use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// The most threads a pass runs on unless `VCOD_BOT_THREADS` says more:
-/// a dozen bots' pass took as long on eight, its slowest bot's plan the
-/// floor.
+/// The most threads a pass runs on unless `VCOD_BOT_THREADS` says more: eight gained nothing
+/// (cod4-server-frame.md 14).
 const MAX_THREADS: usize = 4;
 
 thread_local! {
@@ -18,10 +15,8 @@ thread_local! {
     static FORCED: Cell<Option<usize>> = const { Cell::new(None) };
 }
 
-/// The threads a bots' pass runs on, the ticking one among them: 1 runs it
-/// all on the ticking thread, as before the pass had workers.
-/// `VCOD_BOT_THREADS=<n>`, else the cores up to [`MAX_THREADS`]; never more
-/// than the cores.
+/// The threads a bots' pass runs on, the ticking one among them. `VCOD_BOT_THREADS=<n>`, else the
+/// cores up to [`MAX_THREADS`]; never more than the cores.
 pub(crate) fn threads() -> usize {
     static ENV: OnceLock<usize> = OnceLock::new();
     FORCED.get().unwrap_or_else(|| {
@@ -45,10 +40,8 @@ pub fn with_threads<R>(n: usize, f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// `f` over `items` on up to [`threads`] threads, this one among them,
-/// each under this thread's walk rules (`nav::WalkRules`) and trials
-/// (`bots::trial`); the results in item order. One item, or one thread,
-/// runs here alone.
+/// `f` over `items` on up to [`threads`] threads, this one among them, each under this thread's
+/// walk rules (`nav::WalkRules`) and trials (`bots::trial`); the results in item order.
 pub(crate) fn map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let n = threads();
     if n.min(items.len()) <= 1 {
@@ -98,10 +91,8 @@ thread_local! {
     static POOL: RefCell<Option<Pool>> = const { RefCell::new(None) };
 }
 
-/// Wakes this thread's workers ahead of the pass's first [`map`], so they
-/// are on a core by then: a worker woken by the job itself joined it a
-/// third of a millisecond late, past most of the work. They spin until
-/// [`rest`] or [`SPIN`].
+/// Wakes this thread's workers ahead of the pass's first [`map`]: woken by the job itself, they
+/// join it past most of the work. They spin until [`rest`] or [`SPIN`].
 pub(crate) fn wake() {
     if threads() > 1 {
         POOL.with_borrow(|p| p.iter().for_each(Pool::wake));
@@ -119,9 +110,8 @@ pub(crate) fn rest() {
 /// How long a woken worker spins for a job before it parks.
 const SPIN: std::time::Duration = std::time::Duration::from_millis(4);
 
-/// A ticking thread's worker threads, parked between its passes: a pass's
-/// worth of threads started afresh each tick cost more than the plans they
-/// ran, each new thread's first traces filling its own scratch.
+/// A ticking thread's worker threads, parked between its passes: started afresh each tick, they
+/// cost more than the plans they run.
 struct Pool {
     shared: Arc<PoolState>,
     workers: Vec<std::thread::JoinHandle<()>>,
@@ -134,10 +124,9 @@ struct PoolState {
     /// set before `epoch` moves and kept until the job is `closed` and
     /// `busy` is 0.
     job: AtomicPtr<()>,
-    /// Workers in the job. A worker joins it by counting itself in, then
-    /// finding it open; the job closes, then waits for the count to drain:
-    /// one of the two sees the other's write, so a worker woken too late
-    /// stays out of a job already gone.
+    /// Workers in the job. A worker counts itself in, then finds the job open; the job closes, then
+    /// waits for the count to drain. One of the two sees the other's write, so a worker woken too
+    /// late stays out of a job already gone.
     busy: AtomicUsize,
     closed: AtomicBool,
     /// Spin for the next job rather than park.
@@ -260,8 +249,6 @@ mod tests {
         POOL.with_borrow(|p| p.as_ref().map_or(0, |p| p.workers.len()))
     }
 
-    /// Results come back in item order on one thread and on four, pass
-    /// after pass, many items or few.
     #[test]
     fn map_keeps_item_order_pass_after_pass() {
         for n in [1, 4] {
@@ -275,8 +262,6 @@ mod tests {
         }
     }
 
-    /// A panic in `f` reaches the caller whichever thread ran the item,
-    /// and the pool runs the next pass whole.
     #[test]
     fn a_panic_in_a_pass_reaches_the_caller_and_the_pool_goes_on() {
         with_threads(4, || {
@@ -294,8 +279,7 @@ mod tests {
         });
     }
 
-    /// `with_threads` sizes this thread's pool to its count less the
-    /// ticking thread, and restores the outer count after.
+    /// The pool is its count less the ticking thread.
     #[test]
     fn with_threads_resizes_the_pool() {
         let items: Vec<u32> = (0..16).collect();

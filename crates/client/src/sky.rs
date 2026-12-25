@@ -25,10 +25,9 @@ const ST_TO_VEC: [[i8; 3]; 6] = [
     [2, -1, -3], // look straight down
 ];
 
-/// Cube axis -> env-image suffix. ParseSkyParms loads suffixes
-/// {rt, bk, lf, ft, up, dn} into outerbox[0..5] and DrawSkyBox renders axis i
-/// with outerbox[sky_texorder[i]] ({0,2,1,3,4,5}), so by axis:
-/// +x rt, -x lf, +y bk, -y ft, +z up, -z dn.
+/// Cube axis to env-image suffix: ParseSkyParms loads {rt, bk, lf, ft, up, dn}
+/// into outerbox[0..5] and DrawSkyBox renders axis i with
+/// outerbox[{0,2,1,3,4,5}[i]].
 pub const AXIS_SUFFIX: [&str; 6] = ["rt", "lf", "bk", "ft", "up", "dn"];
 
 /// MakeSkyVec's box distance: zFar/1.75 ("div sqrt(3)"), never near-clipped.
@@ -58,11 +57,8 @@ fn box_uv(s: f32, t: f32) -> [f32; 2] {
     [s, t]
 }
 
-/// Cloud-layer uv for a ray direction, verbatim from R_InitSkyTexCoords
-/// (tr_sky.c :749): intersect with the sphere of radius RADIUS_WORLD+height
-/// centred at (0, 0, -RADIUS_WORLD), shift down to origin-centred, normalize,
-/// then acos of x and y. The raw radians are the uv; stage tcMods scale them
-/// onto the repeating cloud texture.
+/// Cloud-layer uv for a ray direction, from R_InitSkyTexCoords (tr_sky.c :749),
+/// in raw radians: stage tcMods scale them onto the repeating cloud texture.
 pub fn cloud_uv(dir: [f32; 3], height: f32) -> [f32; 2] {
     let sq = |a: f32| a * a;
     let [x, y, z] = dir;
@@ -198,8 +194,7 @@ mod tests {
         assert!(v(0.0, 0.0, 5)[2] < -1.0 + eps);
     }
 
-    /// The zenith ray hits the cloud plane directly overhead and lands at
-    /// (pi/2, pi/2); a horizontal ray yields an extreme (smaller) angle.
+    /// The zenith lands at (pi/2, pi/2).
     #[test]
     fn cloud_uv_zenith_and_horizon() {
         let h = 512.0;

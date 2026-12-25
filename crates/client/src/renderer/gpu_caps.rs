@@ -10,7 +10,6 @@ pub(crate) const MAX_PROBES: u32 = 256;
 /// Storage buffers a shader stage reads: the tables' share of them.
 pub(crate) const MIN_STORAGE_BUFFERS: u32 = 16;
 
-/// The device features every renderer device requires.
 pub(crate) fn required_features() -> wgpu::Features {
     wgpu::Features::TEXTURE_COMPRESSION_BC
         | wgpu::Features::TEXTURE_BINDING_ARRAY

@@ -1,12 +1,12 @@
 //	What `G_MoverPush`'s candidate trace (game.mp 0x554ee) lets through
 //	besides the pusher (movers doc 12, "The candidate trace"). mp_carentan,
 //	dm rules, two clients. Keeps the bombzone_A brush model *5 (probe_ride's
-//	slab) and runs one-frame movey's into players set down in its path:
-//	two stacked on one spot, two overlapping by half a box, one sunk into
-//	the floor, and one standing clear as the control. Every frame of a push
-//	logs the slab's origin and both players'. A third client connected as a spectator keeps
-//	`StuckInClient` off (player-clip doc 6.2), so the stacked pair keeps its
-//	BODY contents and stays put. Recipe: README.md.
+//	slab) and runs one-frame movey's into players set down in its path: two
+//	stacked on one spot, two overlapping by half a box, one sunk into the
+//	floor, and one standing clear as the control. Every frame of a push logs
+//	the slab's origin and both players'. A third client connected as a
+//	spectator keeps `StuckInClient` off (player-clip doc 6.2), so the stacked
+//	pair keeps its BODY contents and stays put. Recipe: the fixture's header.
 
 main()
 {

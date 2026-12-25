@@ -44,16 +44,9 @@ fn cache() -> std::sync::MutexGuard<'static, Cache> {
     CACHE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The key carries the collision's counts and the spawn points too, so a
-/// test world built without the static props is a different graph from the
-/// real one, and which submodels clip: each gametype deletes the others'
-/// brushes (`_gameobjects.gsc`), so one map's graph differs by gametype.
-/// Where the movers and world copies stand is in it as well: a rebuild
-/// walks round them, and two servers on one map hold them apart, so a
-/// graph keyed without them made a gate's result ride which test built
-/// first. A job's copy holds no vehicles ([`job_collision`]). Fall heights
-/// other than CoD1's ([`with_falls`]) name themselves in the map's part, so
-/// CoD1's keys stay as they were.
+/// The key holds the collision's counts, the spawn points, which submodels clip (each gametype
+/// deletes the others' brushes, `_gameobjects.gsc`) and where movers and world copies stand. Fall
+/// heights other than CoD1's ([`with_falls`]) are part of the map's name.
 fn cache_key(
     map: &str,
     c: &CollisionWorld,
@@ -110,15 +103,13 @@ fn hazards_hash(hazards: &[BrushHull]) -> u64 {
     disk::fnv(disk::FNV_BASIS, &bytes)
 }
 
-/// The heap [`Cache::memos`] keeps at most, the newest always: mp_foy's
-/// memo is 37 MB, mp_rhinevalley's, the largest stock one, 142 MB.
+/// The heap [`Cache::memos`] keeps at most, the newest always: the largest stock map's memo
+/// (mp_rhinevalley) is 142 MB.
 const MEMO_BYTES: usize = 256 << 20;
 
-/// `key` without the spawn points, cover, goals, links and placements, and
-/// with the map file's checksum: the graphs one memo serves. The first
-/// three only pick which walks a build asks for and the last two are
-/// checked walk by walk ([`memo::build_reusing`]), so every gametype's
-/// graph of a map shares one memo.
+/// `key` without what only picks a build's walks (spawn points, cover, goals) or is checked walk by
+/// walk ([`memo::build_reusing`]: links, placements), with the map file's checksum: every
+/// gametype's graph of a map shares one memo.
 fn memo_base(key: &CacheKey, source: u64) -> CacheKey {
     let mut base = key.clone();
     base.0.push_str(&format!(" #{source:016x}"));
@@ -130,10 +121,9 @@ fn memo_base(key: &CacheKey, source: u64) -> CacheKey {
     base
 }
 
-/// `build`'s graph (a build over `collision` moving by `rules`, by a game's
-/// own step when `stepped`), its walks taken from the last memo kept for
-/// `key`'s map where they still hold ([`memo::build_reusing`]); keeps the
-/// memo it leaves.
+/// `build`'s graph over `collision`, its walks taken from the last memo kept for `key`'s map where
+/// they still hold ([`memo::build_reusing`]); keeps the memo it leaves. `stepped`: the bodies move
+/// by a game's own step.
 fn build_memoized(
     key: &CacheKey,
     collision: &CollisionWorld,
@@ -161,12 +151,9 @@ fn build_memoized(
     g
 }
 
-/// The cached graph under `key`, else `build`'s, cached: the graph and
-/// how it came (`built`, or `loaded` off disk). The build runs outside the
-/// lock under a mark on its key: a second asker for the same key waits for
-/// it, so two servers asking at once build it once, and one asking for
-/// another key goes on. A build that panics or is cancelled
-/// ([`NavJob`]'s drop) takes its mark with it, and a waiter builds.
+/// The graph cached under `key`, else `build`'s, and how it came (`built`, or `loaded` off disk).
+/// The build runs outside the lock under a mark on its key: a second asker for that key waits. One
+/// that panics or is cancelled takes its mark with it, and a waiter builds.
 fn cached(key: CacheKey, build: impl FnOnce() -> (NavGraph, &'static str)) -> Arc<NavGraph> {
     let mut c = cache();
     loop {
@@ -199,9 +186,8 @@ fn cached(key: CacheKey, build: impl FnOnce() -> (NavGraph, &'static str)) -> Ar
         g.spacing,
         t.elapsed().as_millis()
     );
-    // A rebuild keys on the links and where the movers stood, so it is
-    // seldom asked for again; the oldest go once the cache holds
-    // CACHE_GRAPHS.
+    // A rebuild keys on the links and where the movers stood, so it is seldom asked for again: the
+    // oldest go first.
     let mut c = cache();
     if c.graphs.len() >= CACHE_GRAPHS {
         c.graphs.remove(0);
@@ -236,9 +222,8 @@ pub fn graph_for(map: &str, world: &crate::world::World) -> Arc<NavGraph> {
     })
 }
 
-/// Where a mantle off a node lands: the body's feet at the node, facing the
-/// yaw (degrees), and the feet where the climb leaves it standing, if the
-/// wall ahead takes one. CoD2's and CoD4's bots hand one in
+/// Where a mantle off a node lands: a body at the node facing the yaw (degrees) ends at the feet
+/// returned, if the wall ahead takes a climb. CoD2's and CoD4's bots hand one in
 /// ([`cod2::mantle_probe`], [`cod4::mantle_probe`]); CoD1 has no mantle.
 type Land = dyn Fn(&CollisionWorld, Vec3, f32) -> Option<Vec3> + Send + Sync;
 
@@ -284,10 +269,9 @@ pub(super) fn job_collision(world: &crate::world::World) -> CollisionWorld {
     collision
 }
 
-/// A graph on its way: built on a thread of its own over a snapshot of the
-/// collision, so the server keeps ticking through a build of a second or
-/// more. Dropped before it lands (a map
-/// change), it cancels the build at the next pass ([`par_map`]).
+/// A graph on its way: built on a thread of its own over a snapshot of the collision, so the server
+/// keeps ticking. Dropped before it lands (a map change), it cancels the build at the next pass
+/// ([`par_map`]).
 pub struct NavJob {
     ready: Option<Arc<NavGraph>>,
     building: Option<std::thread::JoinHandle<Arc<NavGraph>>>,
@@ -305,19 +289,15 @@ impl Drop for NavJob {
 pub(super) struct Cancelled;
 
 impl NavJob {
-    /// The cached graph when there is one, else a build started over
-    /// [`job_collision`]: the links and poses scripts change later never
-    /// reach the build. The walks move by `rules` and judge drops by the
-    /// calling thread's fall heights ([`with_falls`]). The build thread
-    /// first looks for the graph on disk ([`set_disk_cache`]), keyed by the
-    /// world's map file (`CollisionWorld::source`).
+    /// The cached graph, else one off disk ([`set_disk_cache`]) or a build started over
+    /// [`job_collision`]: links and poses scripts change later never reach it. The walks move by
+    /// `rules` and judge drops by the calling thread's fall heights ([`with_falls`]).
     pub fn start(map: &str, world: &crate::world::World, rules: MoveRules) -> NavJob {
         Self::start_opts(map, world, rules, None, None, true)
     }
 
-    /// [`Self::start`] for a graph with mantle edges off `mantle`, its
-    /// bodies moving by `step` ([`NavGraph::build_with`]), for bots that
-    /// read a leap's lip or not ([`NavGraph::build_opts`]).
+    /// [`Self::start`] for a graph with mantle edges off `mantle`, its bodies moving by `step`, for
+    /// bots that read a leap's lip or not ([`NavGraph::build_opts`]).
     pub fn start_opts(
         map: &str,
         world: &crate::world::World,
@@ -431,8 +411,6 @@ mod tests {
         )
     }
 
-    /// A build that panics takes its key's mark with it: the next asker
-    /// builds instead of waiting for good.
     #[test]
     fn a_panicked_build_leaves_its_key_free() {
         let key = test_key("panicked build");
@@ -442,7 +420,6 @@ mod tests {
         assert_eq!(cached(key, || (tiny(), "built")).len(), 5);
     }
 
-    /// A build in progress holds no lock: another key is served meanwhile.
     #[test]
     fn a_build_in_progress_does_not_hold_other_keys() {
         let (go, wait) = std::sync::mpsc::channel::<()>();
@@ -463,8 +440,6 @@ mod tests {
         assert_eq!(slow.join().unwrap().len(), 5);
     }
 
-    /// A job whose build panicked polls empty, its bots on their own,
-    /// instead of taking the tick down.
     #[test]
     fn a_panicked_job_polls_empty() {
         let mut job = NavJob {
@@ -481,7 +456,6 @@ mod tests {
         assert!(job.poll(false).is_none());
     }
 
-    /// A dropped job's flag stops its build at the next pass.
     #[test]
     fn a_cancelled_build_unwinds_at_its_next_pass() {
         let job = NavJob {
@@ -499,10 +473,6 @@ mod tests {
         assert!(ran.unwrap_err().is::<Cancelled>());
     }
 
-    /// A rebuild walks round the movers and world copies where they stand,
-    /// so the cache keys on each and on any vehicle in the collision it is
-    /// handed: keyed without them, a bas gate got whichever graph a test
-    /// beside it built first.
     #[test]
     fn the_cache_key_covers_every_placement() {
         let Some(world) = map_world("mp_carentan") else {
@@ -530,10 +500,6 @@ mod tests {
         assert_ne!(key(c), bare, "another engine's arithmetic");
     }
 
-    /// A map's memo serves its graphs over any placement, link, spawn,
-    /// cover spot or goal, so another gametype's graph or a rebuild after a
-    /// vehicle moved reuses the last build's walks; other rules get their
-    /// own.
     #[test]
     fn the_memo_key_leaves_out_what_only_picks_the_walks() {
         let Some(mut world) = map_world("mp_carentan") else {
@@ -553,8 +519,6 @@ mod tests {
         assert_ne!(base(&world, MoveRules::V1_5), bare);
     }
 
-    /// A job builds without the vehicles, so where one stands, or whether
-    /// it has spawned yet, never changes the graph a job gets.
     #[test]
     fn a_jobs_graph_leaves_the_vehicles_out() {
         let Some(world) = map_world("mp_carentan") else {

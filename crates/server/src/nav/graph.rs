@@ -22,19 +22,15 @@ pub struct Edge {
     /// until the body lands ([`Gait::CrouchJump`]), through a window too
     /// low for a standing body ([`NavGraph::link_pockets`]).
     pub crouched: bool,
-    /// A drop deeper than a jump whose walk from 4 units aside of its node
-    /// falls, a walk down beside a fall that hurts whose forward walk
-    /// does, or a walk up or down across a ladder's shaft that hurts: a
-    /// plan takes one only where there is no other way
-    /// ([`RISK_COST`], [`NavGraph::mark_risky`]).
+    /// A body a few units off the edge's line falls ([`NavGraph::mark_risky`]): a plan takes one
+    /// only where there is no other way ([`RISK_COST`]).
     pub risky: bool,
     /// Only a CoD2 or CoD4 mantle climbs it ([`NavGraph::link_mantles`]): a
     /// bot on one runs at the wall and jumps once pmove offers the climb.
     pub mantle: bool,
-    /// A jump whose walk lands only aimed beside its top
-    /// ([`NavGraph::reprove_jumps`]), or a walk that arrives only aimed
-    /// beside its far node ([`NavGraph::link_back`]), and the point it
-    /// aimed at: a bot on one steers there ([`NavGraph::aim`]).
+    /// The point beside its top or far node that a jump ([`NavGraph::reprove_jumps`]) or a walk
+    /// ([`NavGraph::link_back`]) lands only aimed at: a bot on the edge steers there
+    /// ([`NavGraph::aim`]).
     pub aim: Option<glam::Vec2>,
     /// A mantle's landing as its probe proved it, which may stand a cell
     /// off the node the edge ends at: a body run at the node need not be
@@ -61,10 +57,8 @@ pub struct NavGraph {
     /// Nodes whose middle stands over a fall that kills, on a rail or a
     /// spar's edge: a roam never ends on one ([`NavGraph::mark_perches`]).
     pub perches: HashSet<u32>,
-    /// The nodes the flood started from at the spawn points. A ladder's
-    /// ends seed a flood of their own, which may never meet the spawns'
-    /// floors: mp_shipment's grounds round the yard, out of bounds, are
-    /// the larger part of its graph.
+    /// The nodes the flood started from at the spawn points. A ladder's ends seed a flood of their
+    /// own, which may never meet the spawns' floors.
     pub(super) seeds: Vec<u32>,
     /// The grid pitch the graph was built on.
     pub spacing: f32,
@@ -80,9 +74,8 @@ pub struct NavGraph {
     /// included): an unreachable goal fails before any search. A stock map
     /// has 1 to 13 components.
     pub(super) reach: Vec<Vec<u64>>,
-    /// The largest strongly connected component with the [`Self::risky`]
-    /// edges left out that holds a spawn's seed ([`Self::seeds`]): a roam
-    /// from inside it never ends where only a risky edge leads
+    /// The largest strongly connected component without the risky edges that holds a spawn's seed
+    /// ([`Self::seeds`]): a roam from inside it never ends where only a risky edge leads
     /// ([`Self::roam_from`]).
     pub(super) safe: Vec<bool>,
     /// The world's ladders ([`ladders`]), for the build.
@@ -116,19 +109,15 @@ pub(super) fn in_zone(n: Vec3, mins: [f32; 3], maxs: [f32; 3]) -> bool {
 }
 
 impl NavGraph {
-    /// The spawn points in the strongly connected component holding the most
-    /// of them: the census counts. Each spawn is
-    /// looked up from where a body dropped at it lands, where a bot spawned
-    /// there stands; from the spawn's own origin, often 100 units up, the
-    /// nearest node can be one on a crate beside it.
+    /// The spawn points in the strongly connected component holding the most of them. Each is
+    /// looked up from where a body dropped at it lands: from the spawn's own origin, often 100
+    /// units up, the nearest node can be one on a crate beside it.
     pub fn spawns_in_one_component(&self, world: &CollisionWorld, spawns: &[[f32; 3]]) -> usize {
         self.spawn_census(world, spawns).0
     }
 
-    /// [`Self::spawns_in_one_component`], and the spawn points whose node
-    /// reaches that component: a United Offensive base's spawns mostly
-    /// stand behind a drop out of it, which a bot spawned there leaves by
-    /// and never comes back up.
+    /// [`Self::spawns_in_one_component`], and the spawn points whose node reaches that component: a
+    /// UO base's spawns mostly stand behind a drop no bot climbs back up.
     pub fn spawn_census(&self, world: &CollisionWorld, spawns: &[[f32; 3]]) -> (usize, usize) {
         let (most, lost) = self.census_lost(world, spawns);
         (most, spawns.len() - lost.len())
@@ -142,9 +131,8 @@ impl NavGraph {
         })
     }
 
-    /// The plain edges down more than a step and no more than 64 whose
-    /// forward walk node to node does not arrive, so a back down or a creep
-    /// proved them: (from, to, within [`LADDER_NEAR`] of a ladder)
+    /// The plain edges down more than a step and no more than 64 that no forward walk lands, so a
+    /// back down or a creep proved them: (from, to, within [`LADDER_NEAR`] of a ladder)
     /// (`nav_build`'s `BACKED=1`).
     pub fn census_backed(&self, world: &CollisionWorld) -> Vec<(Vec3, Vec3, bool)> {
         let mut out = Vec::new();
@@ -350,10 +338,9 @@ impl NavGraph {
             .collect()
     }
 
-    /// Where a run from node `n` toward column `c`'s centre comes to rest,
-    /// skipping the walk when the graph already proves the answer: a level
-    /// cardinal edge already walked the other way (half a flood's walks), or
-    /// a level diagonal across a square whose four sides run both ways.
+    /// Where a run from node `n` toward column `c`'s centre comes to rest. No walk where the graph
+    /// proves the answer: a level cardinal edge walked the other way, or a level diagonal across a
+    /// square whose four sides run both ways.
     pub(super) fn step(
         &self,
         world: &CollisionWorld,
@@ -581,11 +568,9 @@ impl NavGraph {
         best.map(|(_, n)| n)
     }
 
-    /// Where a bot at `from` whose line of fire along `line` a teammate
-    /// blocks steps to: a node one or two level edges (no jump, no drop)
-    /// from the nearest, [`SIDESTEP_MIN`] to [`SIDESTEP_MAX`] units off and
-    /// more across the line than along it, nearest first, the first that
-    /// `clear` passes.
+    /// Where a bot at `from` steps when a teammate blocks its fire along `line`: the nearest node
+    /// one or two level edges off, [`SIDESTEP_MIN`] to [`SIDESTEP_MAX`] units away and more across
+    /// the line than along it, that `clear` passes.
     pub fn sidestep(&self, from: Vec3, line: Vec3, clear: impl Fn(Vec3) -> bool) -> Option<Vec3> {
         let start = self.nearest(from.into())?;
         let line = line.truncate().normalize_or_zero();
@@ -624,22 +609,16 @@ impl NavGraph {
         spots.into_iter().map(|(_, p)| p).find(|p| clear(*p))
     }
 
-    /// Whether [`Self::nearest`] to `p` has no edge out: a ledge the flood
-    /// found no way off but a fall (mp_ship's bow gutters at y -152 and 281,
-    /// z 312, under a roof too steep to climb and over a drop of 376).
+    /// Whether [`Self::nearest`] to `p` has no edge out: a ledge the flood found no way off but a
+    /// fall.
     pub fn dead_end(&self, p: [f32; 3]) -> bool {
         self.nearest(p)
             .is_some_and(|n| self.edges[n as usize].is_empty())
     }
 
-    /// Whether [`Self::nearest`] to `p`, on its floor, reaches no node of
-    /// the largest component, and no spawn cut off the same way reaches it:
-    /// a pit only a fall from the fight leads into, whose roam pool is the
-    /// pit itself. mp_foy's hollow at (4620, -2225, -14) is dropped into
-    /// from rims 38 to 58 up and left by no walk or jump. A room a cut-off
-    /// spawn leads to is a place to be whose way out the graph missed:
-    /// mp_italy's allied bunker spawns (6682, -2624, -706) and the charge
-    /// room under them reach no node of it under `bas`.
+    /// Whether `p` stands in a pit, on its floor: its node reaches no node of the largest
+    /// component, and no spawn cut off the same way reaches it (a room whose way out the graph
+    /// missed is no pit).
     pub fn pit(&self, p: [f32; 3], spawns: &[[f32; 3]]) -> bool {
         let Some(n) = self.nearest(p) else {
             return false;
@@ -669,15 +648,8 @@ impl NavGraph {
             .is_some_and(|n| (self.nodes[n as usize].z - p.z).abs() > vcod_common::pmove::STEPSIZE)
     }
 
-    /// For a body on a ladder, [`Self::nearest`] among the ends of the
-    /// climbs around it: nodes an edge neither jump nor mantle climbs more
-    /// than a jump from or to. The nearest node to a body on the rungs is
-    /// often a floor behind its back, which a ladder move does not reach
-    /// (mp_ship's ladder at x 3354, where a plan from the floor at (3427,
-    /// 546, 128) held a climber on the rungs for 100 ticks). A mantle's or
-    /// a jump's ends are no ladder's: on mp_crash a climber at (-91, -884,
-    /// 220) planned from the foot of the mantle at (-31, -868, 272), off
-    /// the ladder's top, and slid on the rungs. `nearest` when there is none.
+    /// For a body on a ladder: the nearest end of a climb that is neither jump nor mantle, else
+    /// [`Self::nearest`], which is often a floor behind its back that no ladder move reaches.
     pub fn nearest_ladder_end(&self, p: Vec3) -> Option<u32> {
         let score = |n: u32| {
             let d = self.nodes[n as usize] - p;
@@ -689,14 +661,9 @@ impl NavGraph {
             .or_else(|| self.nearest(p.into()))
     }
 
-    /// The ends of the climbs around `p` ([`Self::nearest_ladder_end`]'s
-    /// candidates), within two columns of it: only those of the climbs whose
-    /// foot `p` stands over, within a column across and between the ends'
-    /// heights, where there are any. On mp_ship's ladder at (3454, 340), 352
-    /// to 480, a body on the rungs at 424 scored a ledge at (3491, 288, 424)
-    /// beside it nearest, the foot of a 56-unit rise to 480 that counts as a
-    /// climb, which no ladder move reaches, and pressed for it on the rungs
-    /// while its goal moved.
+    /// The ends of the climbs within two columns of `p`; where `p` is on one (over its foot within
+    /// a column, between the ends' heights), only that one's. A ledge beside the rungs can be
+    /// nearer, and no ladder move reaches it.
     pub fn ladder_ends(&self, p: Vec3) -> Vec<u32> {
         use vcod_common::pmove::JUMP_HEIGHT;
         let (cx, cy) = self.column(p);
@@ -726,25 +693,16 @@ impl NavGraph {
         ends.into_iter().filter(|n| near.contains(n)).collect()
     }
 
-    /// [`Self::nearest`], or of its nearest few by the same score the first
-    /// a walk from `p` arrives at on its floor without a jump (a bot jumps
-    /// only on a jump edge, never to its first node): a body that fell off its
-    /// path can stand where the nearest node is a wall away. mp_ship's lip at
-    /// (5424, -187, 344), under the shelf at 396 and over a stair, has the
-    /// floor at 352 beyond the shelf's side nearest; the stair node at 320
-    /// is a walk off the lip. Where none of those arrives, the nearest few
-    /// more than a jump below, flat, get the same walk: a pit off the graph
-    /// whose way out is a drop scores the floors over its rim nearest
-    /// (mp_ship's boat at (5250, -500, 27)).
+    /// [`Self::walkable_start`] at the walk's own pace: a body that fell off its path can stand
+    /// where the nearest node is a wall away.
     pub fn nearest_walkable(&self, world: &CollisionWorld, p: Vec3) -> Option<u32> {
         self.walkable_start(world, p, None, &|_| true)
             .map(|(n, _)| n)
     }
 
-    /// Whether `p` stands within [`LADDER_NEAR`] across of a ladder's box,
-    /// between a standing height under its foot and one over its head:
-    /// there the ladder yields part bodies, not the plan round them or a
-    /// give way.
+    /// Whether `p` stands within [`LADDER_NEAR`] of a ladder's box across, between a standing
+    /// height under its foot and one over its head: there the ladder yields part bodies, not a plan
+    /// round them or a give way.
     pub fn by_ladder(&self, p: Vec3) -> bool {
         use vcod_common::pmove::HEIGHT_STAND;
         self.ladder_boxes.iter().any(|b| {
@@ -752,12 +710,9 @@ impl NavGraph {
         })
     }
 
-    /// Whether `p` stands within [`HEAD_NEAR`] across, on its floor, of a
-    /// ladder's head that a walk leaves down onto a ledge across the
-    /// ladder's shaft ([`Self::ladder_ledge`]). On 1.1 mp_ship only the
-    /// heads at (3359, 512, 352) and (3359, -384, 352) are such: their
-    /// walks down onto the 320 ledges cross the shaft, and a body that
-    /// steps off the deck short of the ledge falls 296 to the floor.
+    /// Whether `p` stands within [`HEAD_NEAR`], on its floor, of a ladder's head that a walk leaves
+    /// down onto a ledge across the shaft ([`Self::ladder_ledge`]): a body that steps off short of
+    /// the ledge falls to the ladder's foot.
     pub fn by_ladder_ledge(&self, p: Vec3, hurts: f32) -> bool {
         let (cx, cy) = self.column(p);
         (-2..=2)
@@ -772,12 +727,9 @@ impl NavGraph {
             })
     }
 
-    /// Whether node `n` stands within [`HEAD_NEAR`] of a ladder box whose
-    /// top is level with it and whose foot lies more than `hurts` under
-    /// it, has a way down more than `hurts` (the back down the rungs) and
-    /// a walk down more than a step and no more than a jump, neither jump,
-    /// leap nor mantle, whose far node lies the way the back down's does:
-    /// across the shaft.
+    /// Whether node `n` is a ladder's head over a shaft deeper than `hurts`, level with the box's
+    /// top, with a way down the rungs and a plain walk down more than a step and at most a jump
+    /// whose far node lies the way the rungs' does: across the shaft.
     fn ladder_ledge(&self, n: u32, hurts: f32) -> bool {
         use vcod_common::pmove::{JUMP_HEIGHT, STEPSIZE};
         let head = self.nodes[n as usize];
@@ -804,22 +756,9 @@ impl NavGraph {
                 })
     }
 
-    /// [`Self::nearest_walkable`], and whether the walk there takes a jump:
-    /// `None` where neither a walk nor a jump arrives and the node is the
-    /// nearest.
-    /// Where no walk arrives without one, the first of the nearest few a
-    /// bot's walk ([`as_a_bot`]) arrives at with its jump: a dent off the
-    /// graph walled higher than a step all round has no other way out, and
-    /// the bot runs that first leg as a jump edge ([`Follower::jumping`]).
-    /// mp_cassino's roof dent at (4948, -1413, 280), 23 under the roof
-    /// round it, held a bot pressing at the node at 280 beyond its wall for
-    /// 12 s. The node may stand as low as the feet:
-    /// mp_cassino's pocket at (5882, -2038, -8), 30 under the steps round
-    /// it, is ringed by nodes on its own floor beyond the walls. Only nodes `keep` passes are scored,
-    /// unless it passes none or none it passes is walked or jumped to. A walk sets off at `pace`, the body's own
-    /// (`None`: the walk's running start at the node): from rest in the
-    /// crease at mp_ship's (2189, -290, -48) only a jump gets out, and a
-    /// running start's walk sent the bot pressing at the rib's node 43 off.
+    /// The node a plan from a body at `p` starts at: of the nearest few `keep` passes, then those a
+    /// jump and more below, the first a walk at `pace` (`None`: a run) reaches (`Some(false)`),
+    /// else a bot's jump from rest (`Some(true)`), else the nearest (`None`).
     pub fn walkable_start(
         &self,
         world: &CollisionWorld,
@@ -847,9 +786,8 @@ impl NavGraph {
                 Walked::Arrived(_, false)
             )
         };
-        // Out of it with a jump, from rest: a body that found no walk out
-        // stands. The node may stand no higher than the feet: a pit's way
-        // out is over its rim to the floor beyond.
+        // Out of it with a jump, from rest: a body that found no walk out stands. The node may
+        // stand no higher than the feet: a pit's way out is over its rim.
         let jumps = |n: u32| {
             let to = self.nodes[n as usize];
             matches!(
@@ -886,10 +824,8 @@ impl NavGraph {
                         .map(|&(_, n)| (n, Some(true)))
                 })
         };
-        // Past `keep` when no node it passes is walked or jumped to: mid-way
-        // down mp_arnhem's one-wide stair no node stands within a step of
-        // the feet, and a plan round a body on it started behind the
-        // stair's wall, where the bot pressed for 40 ticks.
+        // Past `keep` when none it passes is walked or jumped to: partway down a one-wide stair, a
+        // plan round a body on it would start behind the stair's wall.
         if kept.is_empty() {
             pick(&near).or(near.first().map(|&(_, n)| (n, None)))
         } else {
@@ -899,11 +835,9 @@ impl NavGraph {
         }
     }
 
-    /// Where a bot stands in a zone `mins`..`maxs` (a bombzone, a goal
-    /// trigger): the node 16 units inside the bounds nearest their middle
-    /// at the floor, from the component holding the most nodes of those a
-    /// spawn's seed is in ([`Self::seeds`]) so a bot anywhere can reach it,
-    /// else the nearest such node to the middle.
+    /// Where a bot stands in a zone `mins`..`maxs` (a bombzone, a goal trigger): the node 16 units
+    /// inside the bounds nearest their middle at the floor, from the largest component with a
+    /// spawn's seed ([`Self::seeds`]), else the nearest such node.
     pub fn zone_stand(&self, mins: [f32; 3], maxs: [f32; 3]) -> Option<[f32; 3]> {
         let mid = Vec3::new(
             (mins[0] + maxs[0]) * 0.5,
@@ -1071,10 +1005,9 @@ impl NavGraph {
             <= vcod_common::pmove::STEPSIZE
     }
 
-    /// For a body at `p` on a ladder, the point level with it across the
-    /// face and at the middle of the ladder along it: a climb strafes
-    /// toward it, since what overhangs a ladder (a spar, a hatch's rim)
-    /// mostly pins a body at its edge.
+    /// For a body at `p` on a ladder, the point level with it across the face and at the ladder's
+    /// middle along it: a climb strafes toward it, since what overhangs a ladder mostly pins a body
+    /// at its edge.
     pub fn ladder_middle(&self, p: Vec3) -> Option<glam::Vec2> {
         self.ladder_boxes
             .iter()
@@ -1092,12 +1025,9 @@ impl NavGraph {
             .map(|x| x.1)
     }
 
-    /// The point a climb from the ladder foot `foot` runs at: straight into
-    /// the nearest ladder face it stands square in front of, as the climb
-    /// in [`rung`] did from there. The heading at the head instead drifts
-    /// along the face from a foot a few units aside and grabs the rungs at
-    /// their edge. A foot off to the side (a flood walk that
-    /// met the ladder) keeps the heading its walk proved.
+    /// The point a climb from the ladder foot `foot` runs at: straight into the nearest face it
+    /// stands square in front of, as [`rung`] climbed; the heading at the head drifts along the
+    /// face. A foot off to the side keeps the heading its walk proved.
     pub(super) fn face_ahead(&self, foot: Vec3) -> Option<glam::Vec2> {
         self.ladder_boxes
             .iter()
@@ -1124,13 +1054,9 @@ impl NavGraph {
             .map(|x| x.1)
     }
 
-    /// The nodes a roam or a flight from node `start` picks among: the
-    /// largest component the start reaches, its own included. A pick the
-    /// start cannot reach would cost a search of everything it can; one in
-    /// its own component alone keeps a bot spawned on an island with only
-    /// drops off it (`mp_depot`'s platform at z 27) pacing it for good, and
-    /// one in any reached component lets a bot roam into a pit it never
-    /// leaves.
+    /// The nodes a roam or a flight from `start` picks among: the largest component it reaches, its
+    /// own included. Its own alone keeps a bot on an island with only drops off it; any reached one
+    /// lets it into a pit it never leaves.
     pub(super) fn roam_pool(&self, start: u32) -> Option<&[u32]> {
         let own = *self.comp.get(start as usize)? as usize;
         let bits = &self.reach[own];
@@ -1166,8 +1092,7 @@ pub(super) mod tests {
         )
     }
 
-    /// A row across x with a node ahead on the line of fire (+y) and one
-    /// down a drop: the step goes across, to the nearest spot `clear` lets.
+    /// A row across x with a node ahead on the line of fire (+y) and one down a drop.
     #[test]
     fn a_sidestep_goes_across_the_line_on_level_edges() {
         let g = NavGraph::from_parts(
@@ -1254,10 +1179,7 @@ pub(super) mod tests {
         NavGraph::from_parts(nodes, edges)
     }
 
-    /// `keep` passes only node 0, behind a wall from the body: the start is
-    /// node 1, which the body walks to, not node 0 it presses at. Mid-way
-    /// down mp_arnhem's one-wide stair, a plan round a body on it started
-    /// behind the stair's wall.
+    /// `keep` passes only node 0, behind a wall from the body.
     #[test]
     fn a_start_keep_passes_only_behind_a_wall_is_not_taken() {
         let world = vcod_common::collision::test_world(&[(
@@ -1328,10 +1250,6 @@ pub(super) mod tests {
         NavGraph::from_parts(nodes, edges)
     }
 
-    /// A ladder whose head is right above its foot: the follower keeps the
-    /// head as its waypoint up the climb, though the climb never closes in
-    /// flat, and does not skip it for the next node from a floor below.
-    /// A goal the graph does not reach is closed in on as far as it goes.
     #[test]
     fn a_path_toward_an_island_ends_at_the_node_nearest_it() {
         let g = NavGraph::from_parts(
@@ -1348,8 +1266,7 @@ pub(super) mod tests {
         assert_eq!(g.path_toward(3, 0), None, "nowhere to go from the island");
     }
 
-    /// A jump edge stays a jump until a walk proves it without one, and a
-    /// jump one way is no proof of a plain walk the other.
+    /// A jump one way is no proof of a plain walk the other.
     #[test]
     fn a_plain_walk_clears_a_jump_edge() {
         let mut g = row();
@@ -1364,8 +1281,7 @@ pub(super) mod tests {
         assert!(!g.has(2, 4, |k| k.jump), "a plain edge stays plain");
     }
 
-    /// A roam picks among the nodes its start reaches both ways: two rows
-    /// with no edge between them, and a pick that would land in the other.
+    /// Two rows with no edge between them, and a pick that would land in the other.
     #[test]
     fn a_roam_stays_in_its_component() {
         let nodes = (0..6)
@@ -1379,9 +1295,6 @@ pub(super) mod tests {
         assert!(d.is_some_and(|d| d < 3), "picked {d:?}");
     }
 
-    /// From an island whose only ways off are drops, a roam picks in the
-    /// largest component below; from there it never picks the pit the
-    /// largest one drops into.
     #[test]
     fn a_roam_leaves_an_island_and_keeps_out_of_a_pit() {
         // 0-1 island, drops to 2; 2-5 a row; 5 drops to the pit 6.
@@ -1407,11 +1320,8 @@ pub(super) mod tests {
         }
     }
 
-    /// A roam never ends over a fall that kills: mp_ship's crow's nest
-    /// rails stand a body 2 units from the edge, and bots whose roam ended
-    /// on one at a run went on off it (seeds 743, 1319). The rails are
-    /// perches; the rim inside them is not, and a pick of a perch is passed
-    /// over.
+    /// The crow's nest rails stand a body 2 units from the edge and are perches; the rim inside
+    /// them is not.
     #[test]
     fn a_roam_never_ends_over_a_fall_that_kills() {
         let nodes = (0..3)
@@ -1435,10 +1345,8 @@ pub(super) mod tests {
         assert!(!g.perches.contains(&node([4963.9, 35.5, 1219.125])));
     }
 
-    /// mp_ship's ladder heads at x 3354 walk down onto the 320 ledges across
-    /// the shaft: the deck beside them counts, the ladders' foot, the deck
-    /// past [`HEAD_NEAR`] and the crow's nest plate, whose ladder has no
-    /// such walk, do not.
+    /// The deck beside the heads counts; the ladders' foot, the deck past [`HEAD_NEAR`] and the
+    /// crow's nest plate, whose ladder has no such walk, do not.
     #[test]
     fn a_ladder_head_with_a_walk_down_onto_a_ledge() {
         let Some(world) = map_world("mp_ship") else {
@@ -1462,14 +1370,8 @@ pub(super) mod tests {
         }
     }
 
-    /// A roam from the graph's safe part never ends where only a risky
-    /// edge leads: mp_ship's ledge at (3686, -354, 400), narrow over the
-    /// hold at 92, is reached only by the risky back down from (3647, -353,
-    /// 611), and three bots that roamed to it on seeds 2305-4607 missed it
-    /// and died. A start already past such an edge roams as before. Since
-    /// the air accelerate's floor (cod11-mantle.md, "The walk's accel
-    /// floor") the drops onto (3647, -353, 611) read risky too; its deck
-    /// neighbour at (3648, -317, 618) is in the safe part.
+    /// Only risky drops lead to the ledge and to the node over it (cod11-mantle.md, "The walk's
+    /// accel floor"): the safe node checked is that one's deck neighbour.
     #[test]
     fn a_roam_never_ends_where_only_a_risky_edge_leads() {
         let nodes = (0..3)
@@ -1497,10 +1399,8 @@ pub(super) mod tests {
         assert!(g.safe[node([3647.9, -316.9, 618.5]) as usize]);
     }
 
-    /// mp_ship's ladders at x 3354 (y 496-520) and x 3369 (y -368 to -379),
-    /// climbed on their east side: a body on the rungs is nearest a floor
-    /// behind its back, at 128 or 320, which no ladder move reaches. A plan
-    /// from the rungs starts at the ladder's foot or head instead.
+    /// On the rungs the nearest node is a floor behind the body's back, which no ladder move
+    /// reaches.
     #[test]
     fn a_plan_from_the_rungs_starts_at_a_ladders_end() {
         let Some(world) = map_world("mp_ship") else {
@@ -1530,9 +1430,8 @@ pub(super) mod tests {
         );
     }
 
-    /// A body on the rungs 30 under a ladder's head, beside a mantle and a
-    /// jump up off ledges level with it: its plan starts at the head, not
-    /// at either one's foot (mp_crash's ladder at (-91, -884)).
+    /// A body on the rungs 30 under the head, beside a mantle and a jump up off ledges level with
+    /// it.
     #[test]
     fn a_mantle_or_a_jump_is_no_ladder_end() {
         let mut g = NavGraph::from_parts(
@@ -1552,10 +1451,8 @@ pub(super) mod tests {
         assert_eq!(g.nearest_ladder_end(Vec3::new(0.0, 0.0, 120.0)), Some(1));
     }
 
-    /// mp_ship's ladder at (3454, 340), from the deck at 352 to 480, climbed
-    /// on its east side, and a ledge at 424 beside it whose rise to 480 is
-    /// a climb too: a body on the rungs level with the ledge starts its
-    /// plan at the ladder's head, not at the ledge it cannot step onto.
+    /// A ledge beside the rungs has a rise that counts as a climb too; no ladder move steps onto
+    /// it.
     #[test]
     fn a_plan_from_the_rungs_starts_on_the_climb_it_is_on() {
         let g = NavGraph::from_parts(
@@ -1572,7 +1469,6 @@ pub(super) mod tests {
         assert!(!g.ladder_ends(at).contains(&2));
     }
 
-    /// A plan takes a risky drop only where there is no other way.
     #[test]
     fn a_plan_goes_round_a_risky_drop() {
         let mut g = NavGraph::from_parts(
@@ -1591,9 +1487,6 @@ pub(super) mod tests {
         assert_eq!(g.path(0, 1), Some(vec![0, 1]), "the only way");
     }
 
-    /// A drop from the main component into two nodes that reach only each
-    /// other: a pit on its floor, not from the rim over it, nor with a
-    /// spawn in it or over it that is cut off too.
     #[test]
     fn a_pair_dropped_into_with_no_way_out_is_a_pit() {
         let g = NavGraph::from_parts(
@@ -1626,9 +1519,7 @@ pub(super) mod tests {
         assert_eq!(tiny().cut_off(&HashSet::new()), vec![4]);
     }
 
-    /// Node 4, left only by a leap back to node 2 ([`NavGraph::link_leaps`]),
-    /// is still cut off: `link_pockets` runs from it as it did before the
-    /// leap, and the ground those runs find is still built.
+    /// Node 4 is left only by a leap back to node 2: `link_pockets` still runs from it.
     #[test]
     fn a_pocket_left_only_by_a_leap_back_is_cut_off() {
         let g = tiny();
@@ -1639,14 +1530,8 @@ pub(super) mod tests {
         assert_eq!(g.cut_off(&HashSet::from([(4, 2)])), vec![4]);
     }
 
-    /// mp_ship's corners at (5375.1, 321.1, 352.1) and (5375.1, -193.1,
-    /// 352.1): at rest against the shelf's face, the run at the node
-    /// west-south-west (north-west) does not move the body; due west frees
-    /// it.
-    /// mp_ship's boat at (5250, -500, 27): a dish off the graph that a bot
-    /// falls into from the deck at 375, walled off from the deck at 56
-    /// beside it, its way out a drop over its rim to the floor at -64.
-    /// The deck nodes score nearest; the plan starts under the rim.
+    /// A dish off the graph whose way out is a drop over its rim; the deck nodes past its wall
+    /// score nearest.
     #[test]
     fn a_body_in_a_pit_off_the_graph_plans_from_the_floor_over_its_rim() {
         let Some(world) = map_world("mp_ship") else {
@@ -1666,10 +1551,8 @@ pub(super) mod tests {
         assert_eq!(g.nearest_walkable(&world.collision, body), Some(3));
     }
 
-    /// mp_ship's lip at (5424, -187, 344): the 396 shelf's side and the
-    /// slope under it stand between a body there and the floor at 352
-    /// beyond, the nearest nodes by height; the stair node at 320 is a
-    /// walk off the lip.
+    /// A shelf's side and a slope stand between the body and the nodes nearest by height; the stair
+    /// node under it is a walk off the lip.
     #[test]
     fn a_plan_starts_at_a_node_the_body_walks_to() {
         let Some(world) = map_world("mp_ship") else {
@@ -1689,11 +1572,7 @@ pub(super) mod tests {
         assert_eq!(g.nearest_walkable(&world.collision, lip), Some(5));
     }
 
-    /// mp_ship's crease at (2189, -289, -48), between wall faces at x 2204
-    /// and y -274 and the hold beam's slope: the walk's running start
-    /// slides up out of it onto the rib's node at (2214, -325, -48), and
-    /// from rest only a jump gets there. The plan's first leg from a body at
-    /// rest is a jump.
+    /// The walk's running start slides up out of the crease; from rest only a jump gets out.
     #[test]
     fn a_start_is_walked_at_the_bodys_own_pace() {
         let Some(world) = map_world("mp_ship") else {
@@ -1769,9 +1648,8 @@ pub(super) mod tests {
         (pick, taken)
     }
 
-    /// With no pull a roam picks as it always has: of up to 8 draws past
-    /// the perches and the unsafe nodes, the first [`ROAM_MIN`] away, else
-    /// the farthest, and it stops drawing at that first.
+    /// Of up to 8 draws past the perches and the unsafe nodes, the first [`ROAM_MIN`] away, at
+    /// which it stops drawing, else the farthest.
     #[test]
     fn an_empty_pull_list_picks_as_today() {
         let g = roam_row();
@@ -1805,8 +1683,6 @@ pub(super) mod tests {
         }
     }
 
-    /// The pick nearest the heaviest pull wins over the first draw past
-    /// [`ROAM_MIN`], and all 8 draws are taken.
     #[test]
     fn pulls_pick_the_candidate_nearest_the_heaviest_contact() {
         let g = roam_row();
@@ -1818,9 +1694,8 @@ pub(super) mod tests {
         assert_eq!(roam_draws(&g, &draws, &pulls).0, Some(8));
     }
 
-    /// A pick nearer than [`ROAM_MIN`] scores half: node 2 (500 away)
-    /// loses to node 6 (1500) with the pull at 900, which it would win at
-    /// full score, and wins with the pull at 600.
+    /// Node 2 (500 away) loses to node 6 (1500) with the pull at 900, which it would win at full
+    /// score, and wins with it at 600.
     #[test]
     fn a_candidate_under_roam_min_scores_half() {
         let g = roam_row();
@@ -1832,8 +1707,6 @@ pub(super) mod tests {
         assert_eq!(roam_draws(&g, &[2, 6], &[at(600.0)]).0, Some(2));
     }
 
-    /// A pull on a perch or on a node outside the safe component does not
-    /// make it the pick; the next node scored is taken.
     #[test]
     fn perches_and_unsafe_nodes_stay_out_with_pulls() {
         let g = roam_row();
@@ -1842,8 +1715,6 @@ pub(super) mod tests {
         assert_eq!(roam_draws(&g, &[5, 7], &pulls).0, None);
     }
 
-    /// With every pull out of reach the pick is today's over the 8 draws:
-    /// the first [`ROAM_MIN`] away, else the farthest.
     #[test]
     fn zero_scores_fall_back_to_draw_order() {
         let g = roam_row();

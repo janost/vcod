@@ -1,11 +1,7 @@
-//! The transport the two server browsers (CoD1 and CoD2's
-//! [`super::browser`], CoD4's `play::cod4_menus::browser`) and CoD1's server
-//! info popup share: one non-blocking broadcast socket, the master's name
-//! resolved on a helper thread, its `getservers` held until
-//! [`master_send_allowed`], the LAN broadcast, and the connectionless
-//! replies sorted by kind. Each browser keeps its lists, ping pacing,
-//! protocol filter, sort and cache codec (cod11-front-end.md "Master
-//! query", "Local servers"; cod4-handshake.md 12).
+//! The transport the browsers of all games and the server info popup share: a
+//! non-blocking broadcast socket, the master's name resolved on a helper
+//! thread, the LAN broadcast and the replies sorted by kind (cod11-front-end.md
+//! "Master query", "Local servers"; cod4-handshake.md 12).
 
 use std::net::{SocketAddr, SocketAddrV4, UdpSocket};
 use std::sync::mpsc;
@@ -23,7 +19,6 @@ pub const MASTER_TIMEOUT: Duration = Duration::from_secs(5);
 /// What the player is told (`App::tell_player`) when no list came back.
 pub const NO_MASTER: &str = "The server list did not answer. Check your internet connection and \
                              refresh again. Your favourites and a server's address still work.";
-/// No socket for the browser's queries.
 pub const NO_SOCKET: &str = "The server browser cannot use the network. Check that your firewall \
                              lets vcod through and refresh again.";
 
@@ -134,7 +129,7 @@ impl ServerScan {
         }
     }
 
-    /// A fresh socket in place of the old one, which stays when none opens.
+    /// The old socket stays when none opens.
     pub fn reopen(&mut self) -> bool {
         match open_socket(self.tag) {
             Some(s) => {
@@ -192,8 +187,7 @@ impl ServerScan {
         }
     }
 
-    /// Starts resolving the master `host` on a helper thread; the last
-    /// master's answers are no longer taken.
+    /// The last master's answers are no longer taken.
     pub fn ask_master(&mut self, host: &str, port: u16) {
         self.resolve = Some(Lookup::start(&format!("{host}:{port}")));
         self.master = None;
@@ -222,10 +216,8 @@ impl ServerScan {
         self.master.is_some()
     }
 
-    /// Once a frame: the master's resolve, then its `getservers` for
-    /// `protocol` (`None` holds it) once the master's host is out of its
-    /// last second. One a refresh: a list in several packets is not asked
-    /// again. False when the name did not resolve.
+    /// Once a frame. `None` holds the `getservers`; a list in several packets
+    /// is not asked again. False when the name did not resolve.
     pub fn poll_master(&mut self, protocol: Option<u32>) -> bool {
         if let Some(lookup) = &self.resolve
             && let Some(addr) = lookup.poll()
@@ -287,8 +279,6 @@ impl ServerScan {
 mod tests {
     use super::*;
 
-    /// Only the master asked has its list taken; info and status replies
-    /// come from anyone, in arrival order.
     #[test]
     fn replies_sort_by_kind_and_the_master_list_needs_the_master() {
         let peer = UdpSocket::bind("127.0.0.1:0").unwrap();

@@ -1,14 +1,8 @@
 //! Voice chat on the client, CoD2 1.3's and CoD4 1.7's
-//! (docs/research/cod2-voice.md, cod4-voice.md): push to talk on `+talk`,
-//! the microphone at the game's rate (CoD2 8192 Hz, CoD4 8000) through
-//! Speex narrowband, the frames batched out of band to the server, and the
-//! server's relayed frames decoded and played, one stream a talker.
-//!
-//! [`VoiceLink`] is the session's half (no audio): what was heard and
-//! when, who is talking, and the outgoing batch on `CL_VoiceTransmit`'s
-//! clock. [`VoiceChat`] is the app's: the codec, the microphone and the
-//! playback. Speex is opened at run time (`libspeex`), so a build without
-//! it still joins and relays; it then neither sends nor plays.
+//! (docs/research/cod2-voice.md, cod4-voice.md): [`VoiceLink`] is the session's
+//! half, who talks and the outgoing batch; [`VoiceChat`] the app's, the codec,
+//! the microphone and the playback. Speex is opened at run time (`libspeex`):
+//! without it the client still joins and relays, but neither sends nor plays.
 
 #![allow(unsafe_code)]
 
@@ -80,9 +74,8 @@ impl Default for VoiceLink {
 }
 
 impl VoiceLink {
-    /// `CL_VoicePacket`: each frame of an unmuted talker, with `cl_voice`
-    /// on, stamps the talker (`Voice_IncomingVoiceData`) and waits to be
-    /// played.
+    /// `CL_VoicePacket`: each frame of an unmuted talker stamps the talker and
+    /// waits to be played.
     pub fn hear(&mut self, packets: Talked, now_ms: f64, muted: impl Fn(u32) -> bool) {
         for (talker, f) in packets {
             if muted(u32::from(talker)) || !self.enabled {
@@ -108,12 +101,9 @@ impl VoiceLink {
         }
     }
 
-    /// `CL_VoiceTransmit`: 200 ms past the last transmit, or ten frames
-    /// waiting, sends what waits (if anything) and restarts the clock. On
-    /// CoD4 (`iw3mp.exe` 0x46c780) an empty batch restarts it too, so a
-    /// first frame waits out the rest of 200 ms; on CoD2 (Mac 0x147a9e,
-    /// `Client_SendVoiceData` 0x14a868) it does not, and a first frame
-    /// after a silence goes at once.
+    /// `CL_VoiceTransmit`: sends what waits 200 ms past the last transmit, or at ten
+    /// frames. An empty batch restarts the clock on CoD4 (`iw3mp.exe` 0x46c780), not on
+    /// CoD2 (Mac 0x147a9e, 0x14a868), where a first frame after a silence goes at once.
     pub fn due(&mut self, now_ms: f64) -> Option<Vec<Vec<u8>>> {
         if now_ms - self.last_transmit < f64::from(wire::TRANSMIT_MS)
             && self.outgoing.len() < wire::TRANSMIT_PACKETS
@@ -140,9 +130,8 @@ impl VoiceLink {
             .is_some_and(|t| now_ms - t < f64::from(wire::TALKING_MS))
     }
 
-    /// The talking clients by number but `own` (CoD4's
-    /// `UI_GetTalkerClientNum`); CoD2's talker list skips nobody
-    /// (`UI_OwnerDraw` 267..270, Mac 0x1536b2), so it passes none.
+    /// The talking clients but `own` (CoD4's `UI_GetTalkerClientNum`); CoD2's
+    /// talker list skips nobody (Mac 0x1536b2), so it passes none.
     pub fn talkers(&self, own: Option<u32>, now_ms: f64) -> Vec<u32> {
         (0..64)
             .filter(|&c| Some(c) != own && self.talking(c, now_ms))
@@ -157,9 +146,8 @@ pub fn own_talking(talk_held: bool, sv_voice: bool, cl_voice: bool, state: Voice
     talk_held && (sv_voice || cl_voice) && state == VoiceState::Ready
 }
 
-/// CoD2's `UI_AMITALKING` (owner draw 266, `UI_OwnerDraw` Mac 0x1536b2):
-/// the talk key held with the server's `sv_voice` and our `cl_voice` both
-/// on; `state` as in [`own_talking`].
+/// CoD2's `UI_AMITALKING` (owner draw 266, Mac 0x1536b2); `state` as in
+/// [`own_talking`].
 pub fn cod2_own_talking(
     talk_held: bool,
     sv_voice: bool,
@@ -169,15 +157,11 @@ pub fn cod2_own_talking(
     talk_held && sv_voice && cl_voice && state == VoiceState::Ready
 }
 
-/// `Voice_SendVoiceData` (CoD4 0x46c850, CoD2 Mac 0x147ae8) with the talk
-/// key's test from `Record_QueueAudioDataForEncoding`: frames are encoded
-/// only while the key is held, in the world, with `sv_voice`, `cl_voice`
-/// and a `rate` of 5000 or more.
+/// `Voice_SendVoiceData` (CoD4 0x46c850, CoD2 Mac 0x147ae8), with the talk
+/// key's test from `Record_QueueAudioDataForEncoding`.
 pub fn may_send(talk_held: bool, active: bool, sv_voice: bool, cl_voice: bool, rate: i32) -> bool {
     talk_held && active && sv_voice && cl_voice && rate >= 5000
 }
-
-// ---- Speex, opened at run time ------------------------------------------
 
 #[repr(C)]
 struct SpeexBits {
@@ -212,11 +196,9 @@ type WriteFn = unsafe extern "C" fn(*mut SpeexBits, *mut c_char, c_int) -> c_int
 type ReadFn = unsafe extern "C" fn(*mut SpeexBits, *const c_char, c_int);
 type DecodeFn = unsafe extern "C" fn(*mut c_void, *mut SpeexBits, *mut i16) -> c_int;
 
-/// One encoder and one decoder, as retail keeps one of each
-/// (`g_encoder`, `g_decoder`): narrowband at the game's rate, the encoder
-/// with VAD and DTX, the decoder with the perceptual enhancer
-/// (`Encode_SetOptions` CoD4 0x4ec9c0, CoD2 Mac 0x1eab70; `Decode_Init`
-/// CoD4 0x4ec880, CoD2 Mac 0x1ea9e0).
+/// One encoder and one decoder, as retail keeps: narrowband at the game's rate, VAD and
+/// DTX on, the decoder with the perceptual enhancer (`Encode_SetOptions` CoD4 0x4ec9c0,
+/// CoD2 Mac 0x1eab70; `Decode_Init` CoD4 0x4ec880, CoD2 Mac 0x1ea9e0).
 pub struct Speex {
     enc: *mut c_void,
     dec: *mut c_void,
@@ -236,10 +218,9 @@ pub struct Speex {
     _lib: libloading::Library,
 }
 
-/// The names `libspeex` is opened by. `dlopen` searches no working
-/// directory for a bare name on Linux; macOS's does, so its are absolute
-/// (Homebrew's and the system's), and Windows loads beside `vcod.exe` and
-/// from System32 only ([`load_speex`]).
+/// macOS's `dlopen` searches the working directory for a bare name, so its
+/// names are absolute (Homebrew's and the system's). Windows loads beside
+/// `vcod.exe` and from System32 only ([`load_speex`]).
 #[cfg(target_os = "macos")]
 const SPEEX_LIBS: &[&str] = &[
     "/opt/homebrew/lib/libspeex.1.dylib",
@@ -359,9 +340,8 @@ impl Speex {
         }
     }
 
-    /// `Encode_Sample`: one 160-sample frame at `quality`
-    /// (`sv_voiceQuality`, set when it changed), its bytes; empty when
-    /// DTX sent nothing.
+    /// `Encode_Sample`: one 160-sample frame's bytes; empty when DTX sent
+    /// nothing.
     pub fn encode(&mut self, pcm: &[i16; FRAME_SAMPLES], quality: i32) -> Vec<u8> {
         let mut buf = [0u8; wire::MAX_PACKET];
         let mut pcm = *pcm;
@@ -393,10 +373,9 @@ impl Speex {
         b
     }
 
-    /// `Voice_IncomingVoiceData` / `Decode_Sample`: one decode per
-    /// packet's first 160 bytes (retail reads the packet in
-    /// `g_frame_size` byte chunks, each one frame), 160 samples a frame;
-    /// a bad frame decodes to nothing.
+    /// `Decode_Sample`: one decode per packet's first 160 bytes (retail reads
+    /// the packet in `g_frame_size` byte chunks), 160 samples a frame; a bad
+    /// frame decodes to nothing.
     pub fn decode(&mut self, packet: &[u8]) -> Vec<i16> {
         let mut out = Vec::new();
         for chunk in packet.chunks(FRAME_SAMPLES) {
@@ -430,8 +409,6 @@ impl Drop for Speex {
     }
 }
 
-// ---- the microphone ------------------------------------------------------
-
 /// Mono samples at the codec's rate from wherever they come.
 pub trait VoiceInput {
     /// Everything captured since the last call.
@@ -458,7 +435,6 @@ impl Tone {
         }
     }
 
-    /// `n` samples of the tone.
     pub fn samples(&mut self, n: usize) -> Vec<i16> {
         (0..n)
             .map(|_| {
@@ -480,9 +456,8 @@ impl VoiceInput for Tone {
     }
 }
 
-/// The default input device through cpal, mixed to mono and taken down
-/// to the codec's rate by averaging (retail records at it itself,
-/// `DSOUNDRecord_Init`: CoD4 8000 Hz, CoD2 8192).
+/// The default input device, mixed to mono and averaged down to the codec's
+/// rate (retail records at it itself, `DSOUNDRecord_Init`).
 pub struct Mic {
     stream: cpal::Stream,
     buf: Arc<Mutex<VecDeque<i16>>>,
@@ -626,15 +601,12 @@ impl Downsample {
     }
 }
 
-// ---- playback ------------------------------------------------------------
-
 /// A talker's decoded samples, which a [`VoiceStream`] plays.
 type Ring = Arc<Mutex<VecDeque<f32>>>;
 
-/// A kira sound that plays a talker's ring at the codec's rate, silent
-/// while it is empty, finished once its [`VoiceChat`] is gone. Retail plays each talker on a
-/// sample of its own at full volume (`DSound_NewSample`, CoD2 Mac
-/// 0x1f888e: volume 255 of 255, pan 128).
+/// Plays a talker's ring at the codec's rate, silent while it is empty,
+/// finished once its [`VoiceChat`] is gone. Retail plays each talker on its own
+/// sample at full volume (`DSound_NewSample`, CoD2 Mac 0x1f888e).
 struct VoiceStream {
     ring: Ring,
     rate: u32,
@@ -707,10 +679,9 @@ pub struct VoiceFrame {
     pub save: Option<std::path::PathBuf>,
 }
 
-/// `winvoice_save_voice`: the frame a heard packet decoded to, appended as
-/// raw little-endian 16-bit mono samples (no header) to `voice.wav` in
-/// `dir`, which `Voice_IncomingVoiceData` does with `fopen("voice.wav",
-/// "ab")` in the working directory (cod4-voice.md 4.1).
+/// `winvoice_save_voice`: a decoded frame appended as raw little-endian 16-bit
+/// mono samples to `voice.wav`, as `Voice_IncomingVoiceData` does
+/// (cod4-voice.md 4.1).
 pub fn append_voice(dir: &std::path::Path, pcm: &[i16]) -> std::io::Result<()> {
     use std::io::Write;
     let Some(path) = vcod_common::game_dir::confined(dir, "voice.wav") else {
@@ -742,9 +713,8 @@ impl Default for MicGain {
 }
 
 impl MicGain {
-    /// One captured sample. The level stands in for the Windows mixer's
-    /// recording volume, which vcod does not touch; the scaler is
-    /// `Record_QueueAudioDataForEncoding`'s (`iw3mp.exe` 0x4ed14a):
+    /// The level stands in for the Windows mixer's recording volume. The scaler
+    /// is `Record_QueueAudioDataForEncoding`'s (`iw3mp.exe` 0x4ed14a):
     /// `(short)ftol(sample * scaler)`, wrapping past 16 bits.
     pub fn apply(self, sample: i16) -> i16 {
         let s = (f32::from(sample) * self.level) as i16;
@@ -765,21 +735,17 @@ pub fn shell_mic_gain(shell: &crate::console::shell::Shell) -> MicGain {
     )
 }
 
-/// `winvoice_mic_reclevel` and `winvoice_mic_scaler` as the capture reads
-/// them. 1.3 and 1.7 hand the level, truncated to 16 bits, to the mixer's
-/// `Mic` recording line (`CoD2MP_s.exe` 0x4b96a0, `iw3mp.exe` 0x57b1d0);
-/// vcod scales by it over 65535 instead. The scaler holds 0.5 below 0.5
-/// and at most 1.5 (`Voice_GetLocalVoiceData`, `iw3mp.exe` 0x57aedb).
+/// `reclevel` truncates to 16 bits, as 1.3 and 1.7 hand it to the mixer
+/// (`CoD2MP_s.exe` 0x4b96a0, `iw3mp.exe` 0x57b1d0). The scaler holds 0.5 below
+/// 0.5 and at most 1.5 (`Voice_GetLocalVoiceData`, `iw3mp.exe` 0x57aedb).
 pub fn mic_gain(reclevel: f32, scaler: f32) -> MicGain {
     let level = f32::from(reclevel as i32 as u16) / 65535.0;
     let scaler = if scaler < 0.5 { 0.5 } else { scaler.min(1.5) };
     MicGain { level, scaler }
 }
 
-/// One session frame of voice: `chat`, started at `sample_rate` on first
-/// use, sends while `sending` ([`may_send`]) at `quality` and plays what
-/// `link` heard. Each game reads its own settings. A line for the player
-/// when his voice cannot go out ([`VoiceChat::frame`]).
+/// One session frame of voice; each game reads its own settings. Returns a line
+/// for the player when his voice cannot go out ([`VoiceChat::frame`]).
 pub fn step(
     chat: &mut Option<VoiceChat>,
     sample_rate: u32,
@@ -826,9 +792,8 @@ pub struct VoiceChat {
 }
 
 impl VoiceChat {
-    /// Speex at `rate`, opened when voice is first sent or heard, so a
-    /// server or a player with voice off never loads it; the input opens
-    /// on the first talk.
+    /// The codec opens when voice is first sent or heard, so a session with
+    /// voice off never loads it; the input opens on the first talk.
     pub fn new(rate: u32) -> VoiceChat {
         VoiceChat {
             speex: None,
@@ -850,9 +815,8 @@ impl VoiceChat {
         }
     }
 
-    /// The talk key's frames onto `link` while sending, and the heard
-    /// frames decoded onto their talkers' streams, each started on
-    /// `audio` when it first speaks. What to tell the player the first time
+    /// The talk key's frames onto `link` while sending, the heard ones onto
+    /// their talkers' streams. Returns what to tell the player the first time
     /// he talks with no codec or no microphone.
     pub fn frame(
         &mut self,
@@ -989,8 +953,6 @@ mod tests {
     const COD4_RATE: u32 = vcod_cod4::net::voice::SAMPLE_RATE;
     const COD2_RATE: u32 = vcod_cod2::net::voice::SAMPLE_RATE;
 
-    /// A talker's stream plays while its VoiceChat lives and finishes once
-    /// the session that owned it is dropped.
     #[test]
     fn a_talkers_stream_finishes_with_its_voice_chat() {
         use kira::sound::SoundData;
@@ -1005,7 +967,6 @@ mod tests {
         assert!(sound.finished());
     }
 
-    /// A talker is heard again on the mixer a new output device brings.
     #[test]
     fn a_talkers_stream_starts_again_on_a_new_device() {
         let fs = vcod_common::pk3::Pk3Fs::empty();
@@ -1026,8 +987,6 @@ mod tests {
         assert_eq!(Arc::strong_count(&again), 3, "the slot, the mixer, here");
     }
 
-    /// A second of device audio comes down to the codec's rate, a
-    /// constant level staying constant (TEST-049).
     #[test]
     fn the_downsampler_yields_the_codec_rate() {
         for (device, rate, channels) in [(48000, 8000, 2), (44100, 8192, 1)] {
@@ -1048,9 +1007,7 @@ mod tests {
         }
     }
 
-    /// A talker's stream steps its ring at the codec's rate between
-    /// samples, plays silence on an empty ring, and holds the last sample
-    /// while the window's thread has the ring (TEST-049, PERF-069).
+    /// It holds the last sample while the window's thread has the ring.
     #[test]
     fn a_talkers_stream_interpolates_its_ring() {
         use kira::sound::SoundData;
@@ -1072,8 +1029,6 @@ mod tests {
         assert_eq!(out[5].left, 0.0, "an empty ring runs out to silence");
     }
 
-    /// The codec loads only once a frame is sent or heard: a session with
-    /// voice off never opens libspeex (SEC-110).
     #[test]
     fn libspeex_opens_on_the_first_frame_sent_or_heard() {
         let mut v = VoiceChat::new(COD4_RATE);
@@ -1091,8 +1046,6 @@ mod tests {
         assert!(v.speex.is_some());
     }
 
-    /// With no codec the talk key says so once and shows no icon, on either
-    /// game's test.
     #[test]
     fn a_voice_that_cannot_go_out_is_told_and_shows_no_icon() {
         let mut v = VoiceChat::with(COD4_RATE, None, None);
@@ -1114,8 +1067,6 @@ mod tests {
         assert_eq!(v.frame(&mut link, &frame(true), None), None, "told once");
     }
 
-    /// Each OS's names: macOS's absolute (its `dlopen` searches the working
-    /// directory for a bare one), none of another OS's.
     #[test]
     fn libspeex_names_suit_the_os() {
         for n in SPEEX_LIBS {
@@ -1145,8 +1096,6 @@ mod tests {
         assert_eq!(l.due(1000.0), None);
     }
 
-    /// CoD2's clock moves only on a send: the first frame after a silence
-    /// goes at once, the next waits out 200 ms or ten frames.
     #[test]
     fn cod2_voice_transmit_keeps_its_clock_while_idle() {
         let mut l = VoiceLink::cod2();
@@ -1163,7 +1112,6 @@ mod tests {
         assert_eq!(l.due(5202.0).map(|b| b.len()), Some(10));
     }
 
-    /// `winvoice_save_voice` appends raw little-endian samples, no header.
     #[test]
     fn save_voice_appends_raw_samples_to_voice_wav() {
         let dir = tempfile::tempdir().unwrap();
@@ -1173,9 +1121,7 @@ mod tests {
         assert_eq!(bytes, [1, 0, 0xfe, 0xff, 0x34, 0x12, 0x00, 0x80]);
     }
 
-    /// The voice options' level and scaler (cod2-voice.md 4): the scaler
-    /// held to 0.5..1.5 and wrapping past 16 bits, the level a fraction of
-    /// 65535 truncated to 16 bits.
+    /// cod2-voice.md 4.
     #[test]
     fn the_mic_level_and_scaler_scale_each_sample() {
         assert_eq!(mic_gain(65535.0, 1.0), MicGain::default());
@@ -1223,8 +1169,6 @@ mod tests {
         assert!(own_talking(true, false, true, ready));
     }
 
-    /// The input records only while the talk key is down: one start on the
-    /// press, one stop on the release, nothing while it stays up.
     #[test]
     fn the_input_records_only_while_talking() {
         use std::cell::RefCell;
@@ -1256,9 +1200,8 @@ mod tests {
         assert_eq!(*log.borrow(), [true, false, true]);
     }
 
-    /// With the system's libspeex, a second of the tone at quality 3
-    /// (1.7's `sv_voiceQuality`) is 50 frames of 20 bytes, 8000 bit/s, and
-    /// decodes back to 160 samples a frame.
+    /// Quality 3 is 1.7's `sv_voiceQuality`: 8000 bit/s. Needs the system's
+    /// libspeex.
     #[test]
     fn cod4_voice_speex_frames_the_tone() {
         let Some(mut s) = Speex::open(COD4_RATE) else {
@@ -1280,10 +1223,8 @@ mod tests {
         assert_eq!(s.decode(&frames[10]).len(), FRAME_SAMPLES);
     }
 
-    /// CoD2's codec: narrowband at 8192 Hz and quality 1 (1.3's
-    /// `sv_voiceQuality`), 51.2 frames a second of 10 bytes (79 bits,
-    /// Speex's 3950 bit/s mode reported at 8192 Hz), each decoding back to
-    /// 160 samples that still carry the tone.
+    /// Quality 1 is 1.3's `sv_voiceQuality`: 79 bits a frame, Speex's 3950
+    /// bit/s mode at 8192 Hz.
     #[test]
     fn cod2_voice_speex_frames_the_tone_at_8192_hz() {
         let Some(mut s) = Speex::open(COD2_RATE) else {

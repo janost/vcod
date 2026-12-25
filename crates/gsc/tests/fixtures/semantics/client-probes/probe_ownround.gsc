@@ -16,6 +16,13 @@
 //	`victim` and `attacker` are `target` or `shooter`. Then each phase whose
 //	round struck three times or more runs again as `<name>k`: the target has
 //	1 health and the stock callback runs for him, so the first leg kills him.
+//
+//	Run: PROBE_SECS=150 PROBE_UNTIL='PROBE done', mp_carentan. 8 s later the
+//	target, --probe-team axis --probe-uo-weapon direct --probe-secs 135; 3 s
+//	after it the shooter, --probe-team allies --probe-weapon m1garand_mp
+//	--probe-uo-weapon direct --probe-secs 132. The two walk into contact
+//	because a setOrigin into each other leaves neither a body a trace can
+//	meet (cod11-player-clip.md 6).
 
 main()
 {

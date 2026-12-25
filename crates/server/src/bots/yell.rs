@@ -1,9 +1,6 @@
-//! Combat yells. A bot picks a stock quick message as a player does from
-//! the `V` menu (CoD4's `B`): an `mr` on the `quickcommands`,
-//! `quickstatements` or `quickresponses` script menu. The gametype script
-//! plays the team's voice line, sets the head icon and prints the team chat
-//! line (cod11-quick-chat.md, "The quick message menu"). Which row says
-//! what is the game's own ([`Rows`]).
+//! Combat yells. A bot picks a stock quick message as a player does from the `V` menu (CoD4's `B`):
+//! an `mr` on a script menu (cod11-quick-chat.md, "The quick message menu"). Which row says what is
+//! the game's own ([`Rows`]).
 
 use std::collections::BTreeMap;
 
@@ -147,10 +144,9 @@ impl Gate {
         quiet(last, wait + 1, now)
     }
 
-    /// The row of `rows` that says `yell`, which the bot in `slot` sends at
-    /// `now` (level ms), or `None`: the game has no line for it, the bot is
-    /// not on a side (DM's `none`), quiet after its own or its team's last
-    /// yell, or the roll said no.
+    /// The row of `rows` that says `yell`, which the bot in `slot` sends at `now` (level ms), or
+    /// `None`: the game has no line for it, the bot is on no side, quiet after its own or its
+    /// team's last yell, or the roll said no.
     pub(crate) fn pass(
         &mut self,
         slot: usize,
@@ -242,7 +238,6 @@ mod tests {
         assert_eq!(Yell::Yes.menu(), "quickresponses");
     }
 
-    /// A yell the game has no line for keeps nobody quiet and draws no roll.
     #[test]
     fn a_yell_without_a_line_leaves_the_gate_alone() {
         let mut g = Gate::default();
@@ -253,8 +248,6 @@ mod tests {
         assert_eq!(g.pass(1, TEAM_AXIS, Yell::Yes, &COD4, 200), Some(1));
     }
 
-    /// The script's menu loop is held for its `wait 2`, by the bot's own
-    /// yell alone.
     #[test]
     fn a_yell_holds_the_bots_menus_for_2_s() {
         let (g, now) = after_a_yell();
@@ -264,8 +257,6 @@ mod tests {
         assert!(!held(6, now));
     }
 
-    /// A `map_restart` ends the wait with the thread that ran it; the bot
-    /// still keeps quiet.
     #[test]
     fn a_restart_ends_the_hold_and_not_the_quiet() {
         let (mut g, now) = after_a_yell();
@@ -277,7 +268,6 @@ mod tests {
         assert!(g.holds_menus(7, later + 50, MENU_WAIT_MS));
     }
 
-    /// "Yes sir" always passes the roll: only the quiet holds it.
     #[test]
     fn a_yes_passes_every_roll() {
         let mut g = Gate::default();

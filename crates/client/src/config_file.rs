@@ -42,7 +42,7 @@ impl ConfigFile {
         &self.path
     }
 
-    /// Another file from now on. The caller flushed this one first.
+    /// The caller flushed the old one first.
     pub fn switch(&mut self, path: PathBuf) {
         self.path = path;
         self.locked = false;
@@ -159,8 +159,6 @@ mod tests {
         std::fs::read_to_string(c.path()).unwrap()
     }
 
-    /// Ten `v rate N` in a frame are one write, of the last value, and the
-    /// next change waits out the second.
     #[test]
     fn a_server_that_sets_cvars_all_frame_makes_one_write() {
         let dir = tempfile::tempdir().unwrap();
@@ -191,8 +189,7 @@ mod tests {
         assert!(on_disk(&config).contains("seta rate \"12000\""));
     }
 
-    /// A config that is there but cannot be read (here a directory) is not
-    /// replaced by this run's values; another file is written again.
+    /// A directory in the file's place.
     #[test]
     fn a_config_that_cannot_be_read_is_never_written() {
         let dir = tempfile::tempdir().unwrap();
@@ -215,8 +212,6 @@ mod tests {
         assert!(config.path().exists());
     }
 
-    /// A folder that takes no file is told once at the start, and once for
-    /// the run when a write fails.
     #[test]
     fn a_folder_that_takes_no_file_is_told_once() {
         let dir = tempfile::tempdir().unwrap();

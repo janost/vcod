@@ -45,9 +45,9 @@ impl VfCurve {
         }
     }
 
-    /// `Com_LoadVolumeFalloffCurve` (Mac 0xb718a): `SNDCURVE`, the knot
-    /// count, then that many `x y` pairs, each in 0..1. Endpoints other
-    /// than `(0, 1)` and `(1, 0)` are put there, as retail warns and does.
+    /// `Com_LoadVolumeFalloffCurve` (Mac 0xb718a): `SNDCURVE`, the knot count,
+    /// then that many `x y` pairs in 0..1. Missing endpoints `(0, 1)` and `(1,
+    /// 0)` are put there, as retail warns and does.
     pub fn parse(name: &str, text: &str) -> Result<VfCurve, String> {
         let body = text
             .strip_prefix("SNDCURVE")
@@ -142,8 +142,8 @@ impl VfCurve {
     }
 }
 
-/// `Com_Parse` outside csv mode, as the curve and group files are read:
-/// whitespace-split tokens, `//` comments to the line's end skipped.
+/// `Com_Parse` outside csv mode: whitespace-split tokens, `//` comments skipped
+/// to the line's end.
 fn tokens(text: &str) -> Vec<String> {
     text.lines()
         .map(|l| l.split("//").next().unwrap_or(""))
@@ -152,13 +152,11 @@ fn tokens(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// C's `atof` ([`vcod_common::text::atof`]) stored as a float.
 pub(crate) fn atof(s: &str) -> f32 {
     vcod_common::text::atof(s) as f32
 }
 
-/// `soundaliases/volumemodgroups.def`: `VOLUMEMODGROUPS`, then name and
-/// value pairs (`Com_LoadSoundAliasFile`'s first call, Mac 0xb969a).
+/// `VOLUMEMODGROUPS`, then name and value pairs (Mac 0xb969a).
 pub fn parse_volume_mod_groups(text: &str) -> Result<Vec<(String, f32)>, String> {
     let body = text
         .strip_prefix("VOLUMEMODGROUPS")
@@ -179,9 +177,8 @@ pub fn parse_volume_mod_groups(text: &str) -> Result<Vec<(String, f32)>, String>
     Ok(out)
 }
 
-/// The columns `Com_LoadSoundAliasField` (Mac 0xb78fa) knows, in
-/// `g_pszSndAliasKeyNames` order (Mac `.data` 0x348780); index 0 is a
-/// column it ignores (`compression`).
+/// `Com_LoadSoundAliasField`'s columns (Mac 0xb78fa) in `g_pszSndAliasKeyNames`
+/// order (Mac `.data` 0x348780); index 0 is one it ignores (`compression`).
 const KEYS: [&str; 24] = [
     "",
     "name",
@@ -209,8 +206,6 @@ const KEYS: [&str; 24] = [
     "lfe percentage",
 ];
 
-/// An alias or secondary alias name the loader accepts: under 63 bytes,
-/// letters, digits and `_`.
 fn valid_name(s: &str) -> bool {
     s.len() < MAX_NAME && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
@@ -221,10 +216,9 @@ pub struct Ctx<'a> {
     pub curves: &'a [Arc<VfCurve>],
 }
 
-/// One csv, `Com_LoadSoundAliasFile` (Mac 0xb969a), every row kept
-/// whatever its `loadspec` ([`for_map`] applies it). A row with a bad
-/// field is dropped and its error listed; a row missing its name or file
-/// ends the file, as retail's does.
+/// One csv (`Com_LoadSoundAliasFile`, Mac 0xb969a), every row kept whatever its
+/// `loadspec`. A row with a bad field is dropped and listed; one missing its
+/// name or file ends the file, as retail's does.
 pub fn parse_csv(text: &str, source: &str, ctx: &Ctx) -> AliasTable {
     let mut table = AliasTable {
         cod2: true,
@@ -477,11 +471,9 @@ fn parse_row(cells: &[String], cols: &[usize], source: &str, ctx: &Ctx) -> Row {
     })
 }
 
-/// Whether a `loadspec` cell admits `map` on the client's load (`all_mp`,
-/// `CL_LoadSoundAliases`, Mac 0x17ae88), `Com_LoadSoundAliasField`'s
-/// case 16. A `!` cell starts out excluding and any other including; the
-/// map named as a whole word keeps that, otherwise it flips, unless the
-/// rest of the cell is `all_mp`.
+/// Case 16 of `Com_LoadSoundAliasField` (on the client `all_mp`, Mac 0x17ae88).
+/// A `!` cell starts out excluding, any other including; `map` as a whole word
+/// keeps that, else it flips, unless the rest of the cell is `all_mp`.
 pub fn loadspec_admits(cell: &str, map: &str) -> bool {
     if cell.is_empty() {
         return map != "menu";
@@ -506,11 +498,9 @@ pub fn loadspec_admits(cell: &str, map: &str) -> bool {
     admit
 }
 
-/// The rows `map` loads: [`loadspec_admits`], then
-/// `Com_SortTempSoundAliases_r` (Mac 0xb6924) by name and sequence. Two
-/// rows of one name and sequence from one csv are both dropped
-/// (`duplicate alias`); from two csvs, the csv whose name sorts later
-/// wins.
+/// [`loadspec_admits`], then `Com_SortTempSoundAliases_r` (Mac 0xb6924). Two
+/// rows of one name and sequence are both dropped within one csv; across two,
+/// the csv whose name sorts later wins.
 pub fn for_map(all: &AliasTable, map: &str) -> AliasTable {
     let mut out = AliasTable {
         cod2: true,
@@ -608,9 +598,8 @@ pub fn load(fs: &dyn AssetSource) -> AliasTable {
     table
 }
 
-/// One priority's environment (`SND_SetEnvironmentEffects`, Mac 0x4a782):
-/// the room name, and the dry and wet levels each as (current, target,
-/// change per ms).
+/// One priority's room (`SND_SetEnvironmentEffects`, Mac 0x4a782); the levels
+/// are (current, target, change per ms).
 #[derive(Clone, Debug, PartialEq)]
 struct Env {
     room: String,
@@ -619,13 +608,9 @@ struct Env {
     active: bool,
 }
 
-/// CoD2's three environment priorities (default, `snd_enveffectsprio_level`
-/// 1, `snd_enveffectsprio_shellshock` 2) and the one in force: the highest
-/// active (`g_snd` +0x2d8 points at it). Slot 0 is `SND_Init`'s room 0,
-/// dry 1, wet 0 (Mac 0x4b496), and nothing deactivates it. The wet level
-/// is the reverb send every voice but a `nowetlevel` row gets
-/// (`SND_Update3DChannelReverb`, Mac 0x568fa); the dry level fades and is
-/// read by no mixer path (cod2-sound.md 7.12).
+/// CoD2's environment priorities (default, 1 level, 2 shellshock) and the one in force:
+/// the highest active, slot 0 always on (Mac 0x4b496). The wet level is the reverb send
+/// (Mac 0x568fa); no mixer path reads the dry one (cod2-sound.md 7.12).
 #[derive(Clone, Debug, PartialEq)]
 pub struct EnvEffects {
     slots: [Env; 3],
@@ -647,9 +632,8 @@ impl Default for EnvEffects {
 }
 
 impl EnvEffects {
-    /// `SND_SetEnvironmentEffects` (Mac 0x4a782): `prio`'s levels fade from
-    /// the ones in force to `dry` and `wet` over `fade_ms` (at once under
-    /// 1), and it takes over unless a higher priority is active.
+    /// `SND_SetEnvironmentEffects` (Mac 0x4a782): `prio` fades from the levels
+    /// in force over `fade_ms` and takes over unless a higher one is active.
     pub fn set(&mut self, prio: usize, room: &str, dry: f32, wet: f32, fade_ms: i32) {
         if prio > 2 {
             return;
@@ -669,9 +653,8 @@ impl EnvEffects {
         }
     }
 
-    /// `SND_DeactivateEnvironmentEffects` (Mac 0x4a682): `prio` goes off;
-    /// if it was in force, the next lower active one takes over, its
-    /// levels fading from the ones just in force over `fade_ms`.
+    /// `SND_DeactivateEnvironmentEffects` (Mac 0x4a682): the next lower active
+    /// one takes over, fading from the levels just in force over `fade_ms`.
     pub fn deactivate(&mut self, prio: usize, fade_ms: i32) {
         if prio > 2 {
             return;
@@ -875,9 +858,7 @@ mod tests {
         assert!(matches!(t.pick("n", 0.9, None).0, Pick::Row(r) if r.file == "b.wav"));
     }
 
-    /// Every stock csv, curve and group under `COD2_DIR` loads without
-    /// an error on every stock MP map, and every file a row names is in
-    /// the iwds.
+    /// Needs `COD2_DIR`.
     #[test]
     fn stock_cod2_aliases_load_and_resolve() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -941,8 +922,6 @@ mod tests {
         }
     }
 
-    /// Leaving a game asks for the menu's rows with no map name; that
-    /// once panicked walking past the end of the cell.
     #[test]
     fn an_empty_map_name_reads_as_the_menu() {
         assert_eq!(
@@ -955,9 +934,6 @@ mod tests {
         );
     }
 
-    /// `setReverb` at the level priority fades the wet level in; the
-    /// shellshock priority overrides it while active, and deactivating it
-    /// fades back to the level's from where it was.
     #[test]
     fn environment_priorities_fade_and_hand_back() {
         let mut e = EnvEffects::default();
@@ -989,7 +965,6 @@ mod tests {
         assert_eq!((e.wet(), e.room()), (0.0, ""));
     }
 
-    /// The `subtitle` and `reverb` cells reach the row.
     #[test]
     fn subtitle_and_nowetlevel_reach_the_row() {
         let ctx = Ctx {

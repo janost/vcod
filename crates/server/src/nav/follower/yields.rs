@@ -11,15 +11,9 @@ const MANTLE_HELD_NEAR: f32 = 96.0;
 const MANTLE_HELD_STILL: f32 = 10.0;
 
 impl Follower {
-    /// Whether the body under the landing of the mantle edge it follows,
-    /// on the ground or in the jump that starts the climb, would climb
-    /// into another standing still there (`others`, off the rungs: origin
-    /// and velocity): the climb ends in him, the two boxes push apart and
-    /// the climber falls back to climb again (mp_crash's ledge at (1403,
-    /// 196, 188)). 1.7's pmove
-    /// offers that climb too. Not once the climb
-    /// is under way ([`Self::climbing`]). The caller plans round the edge
-    /// ([`Self::stuck`]).
+    /// Whether the body under its mantle edge's landing, on the ground or in the jump that starts
+    /// the climb, would climb into another standing still there (`others`, off the rungs: origin,
+    /// velocity) and be pushed off. The caller plans round the edge ([`Self::stuck`]).
     pub fn mantle_held(&self, g: &NavGraph, at: Vec3, others: &[(Vec3, Vec3)]) -> bool {
         use vcod_common::pmove::STEPSIZE;
         let Some(edge) = self.mantle_edge(g) else {
@@ -36,14 +30,9 @@ impl Follower {
             })
     }
 
-    /// Where to wait instead of following the path: the bot is at one end
-    /// of the ladder its path takes next, off the rungs, and another player
-    /// on those rungs is about to step off there or hangs there. Two players
-    /// meeting head-on at a ladder pin each other. The bot steps to the neighbour of
-    /// its end farthest from the ladder until the rungs clear, at most
-    /// [`YIELD_TICKS`] ([`YIELD_HUNG`] of them with the climber still).
-    /// `climbers` are the other players on a ladder, as (origin, velocity);
-    /// `off_rungs` the others off one, as the same.
+    /// Where to wait aside while another player on the rungs of the ladder the path takes next is
+    /// about to step off at the bot's end or hangs there: two meeting head-on pin each other.
+    /// `climbers` are the others on a ladder, as (origin, velocity); `off_rungs` those off one.
     pub fn ladder_yield(
         &mut self,
         g: &NavGraph,
@@ -58,10 +47,8 @@ impl Follower {
             && self.yield_ticks < YIELD_TICKS
             && self.yield_hung < YIELD_HUNG
         {
-            // Passed already: the end is the waypoint again once the wait
-            // is over. Headed straight for the foot from the spot aside,
-            // bots backed down off mp_ship's crow's nest rim beside the
-            // plate and fell past the rungs.
+            // Passed already: the end is the waypoint again once the wait is over. Straight for the
+            // foot from the spot aside, a body backs down off the rim and misses the rungs.
             if under_way {
                 self.next -= 1;
             }
@@ -82,16 +69,9 @@ impl Follower {
         None
     }
 
-    /// Whether the body, climbing toward a ladder's head on the rungs, lets
-    /// another climber beside it go first: one within two half-widths flat
-    /// and a body's height in z that is higher, or level and first in
-    /// (y, x) order, so of two abreast exactly one gives way; only to one
-    /// still climbing, or a climber that hangs would hold it off for good.
-    /// mp_ship's ladder at x 3792 is 25 wide and the hatch over its top
-    /// lets a body through only between y 58 and 72; two bots that climbed
-    /// it abreast at y 46 and 76, 30 apart, each pressed at the lane the
-    /// other's capsule stood in and neither moved again. The one that gives way climbs down until the other is
-    /// off the rungs. `climbers` as in [`Self::ladder_yield`].
+    /// Whether the body, climbing, lets a climber abreast of it go first, still climbing and
+    /// higher, or level and first in (y, x): a hatch can let only one through. It climbs down until
+    /// the other is off the rungs. `climbers` as in [`Self::ladder_yield`].
     pub fn abreast_yield(
         &self,
         g: &NavGraph,
@@ -112,11 +92,9 @@ impl Follower {
         })
     }
 
-    /// On the rungs backing down a ladder with another climber coming up
-    /// under the body: the head to climb back to. A body backing down
-    /// onto a climber's head stands on it and slides off; down mp_ship's
-    /// crow's nest ladder that is a fall to the deck at 400. At the head the bot waits aside ([`Self::ladder_yield`]).
-    /// `climbers` as in [`Self::ladder_yield`].
+    /// On the rungs backing down with a climber coming up under the body: the head to climb back
+    /// to, where the bot waits aside ([`Self::ladder_yield`]). A body that backs down onto a
+    /// climber's head slides off it and falls. `climbers` as in [`Self::ladder_yield`].
     pub fn head_on_yield(
         &self,
         g: &NavGraph,
@@ -149,20 +127,9 @@ impl Follower {
             .then_some(head)
     }
 
-    /// Whether the body, climbing toward a ladder's head on the rungs, holds
-    /// still under another body over it on them: within [`HEAD_ON`] above,
-    /// two half-widths flat, and not rising. A bot climbing back to the head
-    /// off a climber ([`Self::head_on_yield`]) can bob under the lip and fall
-    /// back; the climber rising under it stood it on his head and the two
-    /// boxes pushed apart (`game::stuck::stuck_in_client`): up mp_ship's
-    /// crow's nest the climber was pushed off the rungs at (4964, 86, 1141)
-    /// and fell to 568. Not under one standing still on the head's floor:
-    /// that is a bot waiting for this climb ([`Self::ladder_yield`]), and
-    /// held under it on mp_ship's crow's nest the climber's hold and the
-    /// waiter's wait ran out on the same tick; the waiter backed down the
-    /// hatch onto the climber and fell to the deck. At most
-    /// [`RISING_TICKS`]: a body that stands still over the rungs holds no
-    /// one for good. `others` are every other player, on the rungs or off.
+    /// Whether a climber holds still under a body (`others`: every player) over it on the rungs
+    /// that is not rising, at most [`RISING_TICKS`]: the two would be pushed apart
+    /// (`game::stuck::stuck_in_client`). Not under one on the head's floor, waiting for this climb.
     pub fn under_hold(
         &mut self,
         g: &NavGraph,
@@ -193,19 +160,9 @@ impl Follower {
         true
     }
 
-    /// Where to stand instead of heading for `waypoint`: the body is on the
-    /// ground off the rungs, a climber rises under it with its top less
-    /// than [`RISING_BELOW`] under the feet, and the step toward the
-    /// waypoint closes on it inside [`RISING_REACH`] flat. Two players'
-    /// boxes that overlap are pushed apart at their speed
-    /// (`game::stuck::stuck_in_client`, cod11-player-clip.md 6): a bot
-    /// that stepped toward mp_ship's crow's nest rim over a climber coming
-    /// up the hatch was thrown 190 units/s west off the top's far side
-    /// (seed 1307). At most [`RISING_TICKS`],
-    /// and not toward a waypoint more than a jump down: a body bound down
-    /// the climber's own ladder is [`Self::ladder_yield`]'s, and held at
-    /// mp_ship's x 3793 head it stood in the climber's way off (seed 3223).
-    /// `climbers` as in [`Self::ladder_yield`].
+    /// Where to stand while a step toward `waypoint` would meet a climber rising under the body:
+    /// overlapping boxes are thrown apart (cod11-player-clip.md 6). At most [`RISING_TICKS`]; not
+    /// toward a waypoint more than a jump down, [`Self::ladder_yield`]'s.
     pub fn rising_hold(
         &mut self,
         at: Vec3,
@@ -240,30 +197,9 @@ impl Follower {
         Some(at)
     }
 
-    /// Another body (`others`, off the rungs: origin and velocity) in
-    /// the way: the body on the ground, off the rungs, slower than
-    /// [`BODY_HELD_SPEED`] for [`BODY_TICKS`] with another within
-    /// [`BODY_REACH`] across and [`BODY_RISE`] up or down, toward its next
-    /// node. The plan is made again keeping off the nodes the others' boxes
-    /// stand over ([`NavGraph::nodes_in_box`]) for [`SHUN_TICKS`], or through
-    /// them when no way goes round, and not again until those run out.
-    /// Before, the follower took one edge out of its plans after
-    /// [`STUCK_TICKS`] without closing, and the next plan took the edge
-    /// beside it past the same body. The nodes are let go, and the plan made again, once
-    /// no body stands within two half-widths of where each of them stood:
-    /// kept for their ticks, a bot pinned in mp_dawnville's nook stood out a
-    /// guard that had given way. Not while
-    /// another body keeps off where this one stood when it was held up
-    /// (`rounding`: the spots the others' plans keep off, their own
-    /// shunned bodies): two met head-on each walked its plan round the
-    /// other, let go together and met again. Nor while a body
-    /// stands on the way it was held up on ([`Self::held_way_taken`]): a
-    /// teammate shifting on mp_arnhem's stair was let go every 5 to 10
-    /// ticks, and the bot turned back to meet him again. Past
-    /// [`LET_GO_REACH`] from where it was held the plan round is kept, as
-    /// when [`SHUN_TICKS`] run out: let go 190 units down mp_arnhem's rise,
-    /// a bot turned back up it to the stair it had left. Returns
-    /// whether the plan was dropped.
+    /// Plans round a body (`others`, off the rungs) that held this one up for [`BODY_TICKS`];
+    /// returns whether the plan was dropped. Its nodes are kept off for [`SHUN_TICKS`], or until it
+    /// has left the spot and the way and no one's plan keeps off this body's spot (`rounding`).
     pub fn bodies_in_way(
         &mut self,
         g: &NavGraph,
@@ -369,15 +305,9 @@ impl Follower {
         true
     }
 
-    /// Whether another body (`others`) stands on the way the bodies held the
-    /// body up on ([`Self::held_way`]), ahead of where it was held, on a
-    /// leg that starts within [`HELD_WAY_REACH`] along the way: two
-    /// half-widths across of the leg, and between a step under its lower
-    /// end and a step over its higher. One that moved off the spot it held
-    /// the body up from but not off the way still holds it up there; one
-    /// walking on down the leg faster than [`BODY_HELD_SPEED`] does not:
-    /// kept off, a bot that met a teammate setting off down mp_arnhem's
-    /// stair turned back the long way round.
+    /// Whether another body stands on the way this one was held up on ([`Self::held_way`]), within
+    /// [`HELD_WAY_REACH`] along it: off the spot but not off the way, it holds the body up again.
+    /// One walking on down the way faster than [`BODY_HELD_SPEED`] does not count.
     fn held_way_taken(&self, g: &NavGraph, others: &[(Vec3, Vec3)]) -> bool {
         use vcod_common::pmove::{HALF_WIDTH, STEPSIZE};
         let Some(&first) = self.held_way.first() else {
@@ -407,19 +337,9 @@ impl Follower {
         false
     }
 
-    /// Where to stand aside for an oncoming body in a way with no room to
-    /// pass: the plan found no way round the bodies in the way
-    /// ([`Self::bodies_in_way`]), and one of `oncoming`'s (origin, and the
-    /// way it heads: the bodies this one gives way to; read only past the
-    /// tests on this body, at most once) stands in the way,
-    /// heading at the body. The spot is a node one or two level edges off
-    /// across the line between them ([`NavGraph::sidestep`]), clear of
-    /// that line by two half-widths, else [`ASIDE_BACK`] straight back
-    /// from the other. The bot rests there until no oncoming body is
-    /// ahead of it within two reaches across the way it came, or for
-    /// [`ASIDE_TICKS`], then plans again; not again for
-    /// [`ASIDE_REST`]. Pressed in a corridor, two bots each planned
-    /// through the other and paced until an unstick spell parted them.
+    /// Where to stand aside for an oncoming body where no plan goes round: a node clear of the line
+    /// between them, else [`ASIDE_BACK`] back, until it has passed or for [`ASIDE_TICKS`].
+    /// `oncoming`: origin and way of those this body gives way to, read at most once and last.
     pub fn stand_aside(
         &mut self,
         g: &NavGraph,
@@ -481,11 +401,9 @@ impl Follower {
         Some(spot)
     }
 
-    /// Whether `path`, from a body at `here`, runs into one of the bodies
-    /// [`Self::shun`] keeps off on its first two legs: the plan's start
-    /// can be a node beside or under one of them, which the search never
-    /// keeps off (mp_uo_stanjel's slope at (1, 2885, -154), two bots each
-    /// planning from the node between them).
+    /// Whether `path`, from a body at `here`, runs into one of the bodies [`Self::shun`] keeps off
+    /// on its first two legs: the search never keeps off the plan's start, which can be a node
+    /// beside or under one.
     pub(super) fn meets_shunned(&self, g: &NavGraph, here: Vec3, path: &[u32]) -> bool {
         let pts: Vec<Vec3> = std::iter::once(here)
             .chain(path.iter().take(2).map(|&n| g.nodes[n as usize]))
@@ -497,17 +415,9 @@ impl Follower {
         })
     }
 
-    /// Whether a plan round the bodies [`Self::shun`] keeps off may start
-    /// at node `n` from a body at `here`. Any node while none is kept off,
-    /// one of them moves, or the bot or one of them stands by a ladder;
-    /// else one within a step of `here`'s height, not one they stand over,
-    /// and not one the leg to which comes nearer one of them than two
-    /// half-widths and than `here` stands. The search never keeps off its
-    /// start, and a guard posted on the node nearest a bot it held up was
-    /// planned through again and again (mp_rocket `re` seed 33). On mp_ship's crow's nest head the plan
-    /// through the climber just off the rungs is what gives way to him
-    /// ([`Self::stand_aside`]); planned round him, the climber was pressed
-    /// back through the hatch.
+    /// Whether a plan round the still bodies [`Self::shun`] keeps off may start at node `n`: on
+    /// `here`'s floor, neither under one of them nor past it. The search never keeps off its start.
+    /// By a ladder any node: the plan through a climber is what gives way to him.
     pub(super) fn starts_clear(&self, g: &NavGraph, here: Vec3, n: u32) -> bool {
         use vcod_common::pmove::{HALF_WIDTH, STEPSIZE};
         let to = g.nodes[n as usize];
@@ -542,18 +452,9 @@ impl Follower {
         self.last.filter(|_| self.waited == 0)
     }
 
-    /// Where to step instead of heading for `waypoint`: the body and
-    /// another off the rungs stand pressed together on the ground (within
-    /// two half-widths and 2 flat, a step in z), both slower than
-    /// [`UNPIN_SPEED`] for [`PRESSED_TICKS`], the body within two reaches
-    /// of its waypoint and farther from it than the other is from the
-    /// body's waypoint (of two level, the later in (y, x)). It steps
-    /// [`GIVE_STEP`] back from the other for [`GIVE_TICKS`]. Neither moves
-    /// otherwise: `unpin_yaw` traces the world only. Two bots off mp_ship's
-    /// ladder at x 3792 onto the plate at x 3800, at y 45 and y 79, each
-    /// held the other out of the hatch's lane at y 58-72 for 180 ticks
-    /// (seed 3223). `off_rungs` as in
-    /// [`Self::ladder_yield`].
+    /// Where to step for [`GIVE_TICKS`] when the body and another stand pressed together on the
+    /// ground for [`PRESSED_TICKS`]: [`GIVE_STEP`] back from the other. The one farther from the
+    /// body's waypoint gives way (level: the later in (y, x)). `off_rungs`: [`Self::ladder_yield`].
     pub fn pressed_yield(
         &mut self,
         at: Vec3,
@@ -618,8 +519,7 @@ impl Follower {
                 (g.nodes[b as usize].z - g.nodes[a as usize].z).abs() > JUMP_HEIGHT
             })?;
         let (end, far) = (g.nodes[e as usize], g.nodes[f as usize]);
-        // The nearest: the crow's nest's ladder on mp_ship has another
-        // under the deck at its foot within reach of both ends.
+        // The nearest: another ladder can stand within reach of both ends.
         let near_both = |b: &&(Vec3, Vec3)| box_flat(b, end) + box_flat(b, far);
         let rungs = *g
             .ladder_boxes
@@ -630,10 +530,8 @@ impl Follower {
         if (at.z - end.z).abs() > STEPSIZE || (!waiting && box_flat(&rungs, at) > YIELD_NEAR) {
             return None;
         }
-        // At the head of a ladder a fall off kills, the bot backs down
-        // onto a climber coming up from [`HEAD_ON`] under it: from 70 to
-        // 100 under mp_ship's crow's nest plate, the back down met the
-        // climber's head and slid off the rungs down the hatch.
+        // At the head of a ladder a fall off kills, a climber counts from [`HEAD_ON`] under it: a
+        // body that backs down onto his head slides off the rungs.
         let deadly_head = end.z - far.z > self.deadly_fall();
         let close = if deadly_head { HEAD_ON } else { CLIMBER_CLOSE };
         let floor = |m: &u32| (g.nodes[*m as usize].z - end.z).abs() < STEPSIZE;
@@ -646,19 +544,15 @@ impl Follower {
             |ms: &[u32]| -> Vec<u32> { ms.iter().flat_map(|&m| g.next(m).filter(floor)).collect() };
         let two = on(&near().collect::<Vec<_>>());
         let three = if deadly_head { on(&two) } else { Vec::new() };
-        // Where a fall off kills, a body's width clear of every exit too: a
-        // bot waiting 21 off the crow's nest's exit held the climber on the
-        // plate over the hatch.
+        // Where a fall off kills, a body's width clear of every exit too, or the waiter holds the
+        // climber over the hatch.
         let exits: Vec<Vec3> = near().map(|m| g.nodes[m as usize]).collect();
         let clear = |m: &u32| {
             let q = g.nodes[*m as usize];
             !deadly_head || exits.iter().all(|x| x.distance(q) >= 2.0 * HALF_WIDTH)
         };
-        // A neighbour clear of the rungs or, where none is, the node two
-        // steps off on the same floor farthest from them, or at such a head
-        // three: the crow's nest's head on mp_ship has its exits 26 from the
-        // ladder and the nodes past them 29, and with no spot the bot backed
-        // down onto the climber.
+        // A neighbour clear of the rungs, else the node two steps off on the same floor farthest
+        // from them, or at such a head three: with no spot the bot backs down onto the climber.
         let spot = farthest(&mut near())
             .filter(|q| box_flat(&rungs, *q) >= YIELD_CLEAR)
             .or_else(|| farthest(&mut two.iter().copied().filter(clear)))
@@ -671,20 +565,14 @@ impl Follower {
                     && c.z > rungs.0.z - STEPSIZE
                     && c.z < rungs.1.z + STEPSIZE
                     && (end.z - c.z).abs() < close
-                    // Or bobbing under such a head: the rungs let go under
-                    // the crow's nest plate and the body falls back onto them.
+                    // Or bobbing under such a head: the rungs let go there and the body falls back
+                    // onto them.
                     && ((end.z - c.z) * v.z >= 0.0 || (deadly_head && end.z - c.z < JUMP_HEIGHT))
             })
             .map(|&(_, v)| v.z.abs() > 1.0)
             .peekable();
-        // A wait under way at such a head lasts while a body off the rungs
-        // stands, or bobs, between the spot and the rungs: let go when the
-        // climber stepped off, mp_ship's waiting bots walked back onto the
-        // crow's nest's exit and shoved it off the plate down the hatch.
-        // Not one pressed against the waiter where a fall off is no death:
-        // it stepped off and is on its way out through the spot. At mp_ship's
-        // x 3793 head the climber pressed on the bot waiting at
-        // (3751, -4, 616) on its way south until the wait ran out (seed 761).
+        // A wait at such a head lasts while a body off the rungs stands between the spot and the
+        // rungs, or it is shoved down the hatch. One pressed on the waiter is on its way out.
         let mut on_head = off_rungs
             .iter()
             .filter(|&&(c, _)| {
@@ -699,13 +587,8 @@ impl Follower {
             return None;
         }
         let moving = coming.chain(on_head).any(|m| m);
-        // A body well past the head toward the rungs (backing down over
-        // the lip) steps back onto the head first: headed straight for the
-        // spot, a bot on mp_ship's hatch at (3806, 60, 623) slid along the
-        // hatch's side and fell through it to the deck at 304.
-        // Not from beside the head: a bot that came to rest 5 units past
-        // mp_ship's (3337, -440, 56) toward its rungs went on asking for
-        // the head and stood in the climber's way off it (seed 3769).
+        // Well past the head toward the rungs, back onto the head first: straight for the spot the
+        // body slides down the hatch. Not from beside the head, in the climber's way.
         let p = if box_flat(&rungs, at) + HALF_WIDTH < box_flat(&rungs, end) {
             end
         } else {
@@ -720,9 +603,7 @@ mod tests {
     use super::*;
     use crate::nav::build::tests::map_world;
 
-    /// A mantle edge up 60 onto a ledge: a body standing still on its
-    /// landing holds the climb, one walking past or off to the side does
-    /// not, and neither does one on the next edge.
+    /// One walking past, off to the side or on the next edge does not.
     #[test]
     fn a_body_still_on_a_mantle_landing_holds_the_climb() {
         let (foot, top, on) = (
@@ -757,9 +638,8 @@ mod tests {
         assert!(!f.mantle_held(&g, at, &still(mate)));
     }
 
-    /// Two bodies meet head-on in a corridor along +x with an alcove off
-    /// node 1: the one whose plan goes through the other stands aside in
-    /// the alcove until the other has passed it, then plans again.
+    /// The one whose plan goes through the other stands in the alcove off node 1 until the other
+    /// has passed, then plans again.
     #[test]
     fn a_body_met_head_on_in_a_corridor_is_stood_aside_for() {
         use crate::bots::Goal;
@@ -838,9 +718,6 @@ mod tests {
         assert_eq!(f.path, [0, 1, 2, 3, 4, 5]);
     }
 
-    /// Once the bodies it kept off are gone, by a let-go or at the end of a
-    /// wait aside, the bot plans the direct way again and is not led back
-    /// onto the way round that it had left.
     #[test]
     fn a_let_go_drops_the_way_round_the_body_left() {
         let nodes = (0..4).map(|i| Vec3::X * 64.0 * i as f32).collect();
@@ -861,13 +738,8 @@ mod tests {
         assert!(f.tail.is_empty(), "after a wait aside: {:?}", f.tail);
     }
 
-    /// Two bodies met head-on in a corridor along +x, each keeping off the
-    /// other: once both have backed off on their plans round, the other is
-    /// gone from where he stood and off the way, and the shun holds while
-    /// he keeps off where this one stood. A body gone with no one keeping
-    /// off that spot is let go. Let go on the first, two bots on mp_ship
-    /// each walked round the other, let go together and met again every 17
-    /// ticks.
+    /// The shun holds while the other keeps off where this one stood; let go before, the two walk
+    /// round each other, let go together and meet again.
     #[test]
     fn a_body_met_head_on_is_not_let_go_while_it_walks_round_this_one() {
         let nodes: Vec<Vec3> = (0..6)
@@ -899,12 +771,8 @@ mod tests {
         assert!(!f.shuns(1));
     }
 
-    /// A one-body-wide way along +x: the body that held the bot up steps on
-    /// along it, off the spot he stood on, and the plan round him holds;
-    /// it is let go once he stands off the way, past [`HELD_WAY_REACH`]
-    /// along it, or walks on down it. Let go as he shifted on mp_arnhem's
-    /// stair at (246, 1824, 152), the bot turned back to the stair every 5
-    /// to 10 ticks and met him again.
+    /// He steps on along the way, off the spot he stood on. Off the way, past [`HELD_WAY_REACH`]
+    /// along it or walking on down it, he is let go.
     #[test]
     fn a_body_still_on_the_held_way_is_not_let_go() {
         let nodes: Vec<Vec3> = (0..10)
@@ -961,10 +829,7 @@ mod tests {
         assert!(!f.shuns(1));
     }
 
-    /// Along +x, the plan round a body kept once he is let go with the bot
-    /// past [`LET_GO_REACH`] from where he held it up, as when the shun runs
-    /// out; within it, dropped for a plan through. Let go 190 units down
-    /// mp_arnhem's rise, a bot turned back up it to the stair it had left.
+    /// Within [`LET_GO_REACH`] of where he held the bot up the plan is made again.
     #[test]
     fn a_body_let_go_far_off_on_the_way_round_keeps_the_plan_round() {
         let nodes: Vec<Vec3> = (0..6)
@@ -1007,12 +872,8 @@ mod tests {
         }
     }
 
-    /// A corridor two nodes wide along +x, a guard standing still over node
-    /// 2 and the bot pressed against him nearer node 2 than any other: the
-    /// plan round him starts at node 1 behind the bot, not at the node
-    /// under him or at node 6 past his side, and never takes node 2
-    /// (mp_rocket `re` seed 33). Once he has left,
-    /// the plan takes node 2 again.
+    /// The guard stands over node 2, the bot nearest it: the plan starts at node 1 behind the bot,
+    /// not under him or at node 6 past his side.
     #[test]
     fn a_plan_round_a_body_does_not_start_under_him() {
         use crate::bots::Goal;
@@ -1063,8 +924,7 @@ mod tests {
         assert_eq!(f.path.first(), Some(&1), "{:?}", f.path);
         assert!(!f.path.contains(&2), "{:?}", f.path);
         assert!(!f.shun_through);
-        // Kept while he stands; let go once he has left, and the plan
-        // takes node 2 again.
+        // Kept while he stands; let go once he has left, and the plan takes node 2 again.
         assert!(!f.bodies_in_way(&g, at.into(), Footing::STANDING, &guard, &[]));
         assert!(f.shuns(2));
         let gone = [(Vec3::new(102.0, 96.0, 0.0), Vec3::ZERO)];
@@ -1074,10 +934,8 @@ mod tests {
         assert_eq!(f.path, [2, 3]);
     }
 
-    /// Two climbers abreast on the rungs, 30 apart: exactly one gives way,
-    /// the lower, or of two level the later in (y, x) order. One a body's
-    /// height above, or off to the side, or a bot not climbing, changes
-    /// nothing (mp_ship's hatch over the ladder at x 3792, seed 417).
+    /// The lower, or of two level the later in (y, x). One a body's height above, off to the side
+    /// or not climbing changes nothing.
     #[test]
     fn of_two_climbers_abreast_one_gives_way() {
         let g = NavGraph::from_parts(
@@ -1133,11 +991,8 @@ mod tests {
         );
     }
 
-    /// mp_ship's hold ladder, seed 1327: a bot at the head of a 296-unit
-    /// ladder backed off onto a climber 70-90 under it and fell to its
-    /// death, hurt. A hurt bot treats the ladder as one whose fall kills and
-    /// waits for a climber from two bodies' height under the head; a whole
-    /// one only from 64, as before.
+    /// A 296-unit fall kills the hurt bot: it waits from two bodies' height under the head, a whole
+    /// one from 64.
     #[test]
     fn a_hurt_bot_waits_for_a_climber_further_down() {
         let nodes = vec![
@@ -1169,12 +1024,8 @@ mod tests {
         }
     }
 
-    /// mp_ship's hold ladder (3369, -379), seed 1337: its head node stands
-    /// west of a doorway the climber walks through off the rungs. The wait
-    /// holds at a spot farther than [`YIELD_NEAR`] from the rungs, and
-    /// lasts while the climber, off them, walks between the spot and the
-    /// rungs: let go there, two bots went for the doorway as the climber
-    /// came out of it and the three pinned each other for 12 s.
+    /// The spot lies farther than [`YIELD_NEAR`] from the rungs, past a doorway the climber walks
+    /// through.
     #[test]
     fn a_wait_aside_lasts_until_the_climber_is_past_the_spot() {
         let nodes = vec![
@@ -1215,11 +1066,7 @@ mod tests {
         );
     }
 
-    /// A ladder's head at 352 with its foot at 56 east of the rungs, and
-    /// two deck nodes west of the head: a bot at the head about to back
-    /// down waits at the far one while a climber comes up near the top,
-    /// not while it goes down or is far below, and never on the rungs
-    /// itself.
+    /// Never on the rungs themselves, nor while the climber goes down or is far below.
     #[test]
     fn a_bot_at_a_ladders_end_waits_aside_for_a_climber() {
         let nodes = vec![
@@ -1243,8 +1090,7 @@ mod tests {
         let up = [(Vec3::new(20.0, 0.0, 300.0), Vec3::new(0.0, 0.0, 60.0))];
         let hung = [(Vec3::new(20.0, 10.0, 352.5), Vec3::ZERO)];
         let down = [(Vec3::new(20.0, 0.0, 300.0), Vec3::new(0.0, 0.0, -60.0))];
-        // Far down the rungs, the climb is the time it takes; the two pass
-        // on the ladder.
+        // Far down the rungs: the two pass on the ladder.
         let low = [(Vec3::new(20.0, 0.0, 200.0), Vec3::new(0.0, 0.0, 60.0))];
         assert_eq!(f.ladder_yield(&g, at, body, &low, &[]), None);
         assert_eq!(f.ladder_yield(&g, at, body, &up, &[]), Some(g.nodes[2]));
@@ -1276,9 +1122,6 @@ mod tests {
         assert_eq!(waited.count() as u32, YIELD_HUNG);
     }
 
-    /// Backing down a ladder with a climber coming up under it, a body
-    /// climbs back to the head: one that met the climber stood on its head
-    /// and slid off mp_ship's crow's nest ladder to the deck.
     #[test]
     fn a_bot_backing_down_onto_a_climber_climbs_back_up() {
         let head = Vec3::new(0.0, 0.0, 1219.0);
@@ -1324,8 +1167,7 @@ mod tests {
         // Climbing up, the climber below is behind.
         f.path = vec![1, 0];
         assert_eq!(f.head_on_yield(&g, at, rungs, &up(1054.0)), None);
-        // Off a ladder no fall off kills, a body slides off the climber's
-        // head and lives.
+        // Off a ladder no fall off kills, a body slides off the climber's head and lives.
         f.path = vec![0, 1];
         let short = NavGraph::from_parts(
             vec![head, foot.with_z(1219.0 - 296.0)],
@@ -1334,11 +1176,8 @@ mod tests {
         assert_eq!(f.head_on_yield(&short, at, rungs, &up(1054.0)), None);
     }
 
-    /// Climbing toward a head with a body over it on the rungs that is not
-    /// rising, a climber holds still: one that kept climbing under a bot
-    /// that bobbed under mp_ship's crow's nest plate was stood on and
-    /// pushed off the rungs. Not for one rising, one far above or aside,
-    /// one below, one standing on the head, and not past [`RISING_TICKS`].
+    /// Not for one rising, far above, aside, below or standing on the head, and not past
+    /// [`RISING_TICKS`].
     #[test]
     fn a_climber_holds_under_a_body_over_it_that_is_not_rising() {
         let foot = Vec3::new(-4.0, 0.0, 692.0);
@@ -1370,8 +1209,8 @@ mod tests {
         assert!(!f.under_hold(&g, at, rungs, &over(aside, 0.0)), "aside");
         let below = Vec3::new(-4.0, 0.0, 1040.0);
         assert!(!f.under_hold(&g, at, rungs, &over(below, 0.0)), "below");
-        // Waiting on the head's floor for this climber, which held under
-        // it until both gave up at once and met in the hatch.
+        // Waiting on the head's floor for this climber: under a hold both would give up at once and
+        // meet in the hatch.
         let waiting = Vec3::new(4.0, -24.0, 1219.1);
         assert!(
             !f.under_hold(&g, at, rungs, &over(waiting, 0.0)),
@@ -1392,11 +1231,7 @@ mod tests {
         assert_eq!(held as u32, RISING_TICKS, "at most RISING_TICKS on end");
     }
 
-    /// At the head of a ladder a fall off kills, a bot about to back down
-    /// waits aside for a climber coming up from two bodies' height under
-    /// it: from 70 to 100 under mp_ship's crow's nest plate, the back down
-    /// met the climber's head and slid off the rungs down the hatch. At the
-    /// foot, and on a shorter ladder, the window stays 64.
+    /// At the foot, and on a shorter ladder, the window stays 64.
     #[test]
     fn a_bot_at_a_ladders_head_waits_for_a_climber_two_bodies_down() {
         let nodes = vec![
@@ -1449,10 +1284,7 @@ mod tests {
         );
     }
 
-    /// mp_ship's crow's nest head has its two exits on the hatch's rim 26
-    /// units from the ladder, none clear of it: with no spot to wait at, a
-    /// bot backed down onto a climber and slid off the rungs. It waits two
-    /// steps off on the rim, and goes back onto the head after.
+    /// Its two exits on the hatch's rim stand 26 from the ladder, none clear of it.
     #[test]
     fn the_crows_nest_head_has_a_spot_to_wait_at() {
         let Some(world) = map_world("mp_ship") else {
@@ -1476,8 +1308,8 @@ mod tests {
         let spot = f.ladder_yield(&g, at, body, &up, &[]).expect("a spot");
         assert!((spot.z - 1219.125).abs() < 1.0, "on the rim: {spot}");
         assert!(spot.distance(g.nodes[head as usize]) > 2.0 * vcod_common::pmove::HALF_WIDTH);
-        // A body's width clear of both exits: one 21 off the south exit
-        // held the climber on the plate over the hatch.
+        // A body's width clear of both exits: 21 off one, the waiter holds the climber on the plate
+        // over the hatch.
         for exit in [[4963.9, 35.5, 1219.125], [4963.9, 92.5, 1219.125]] {
             let exit = g.nodes[g.nearest(exit).unwrap() as usize];
             assert!(
@@ -1485,17 +1317,12 @@ mod tests {
                 "{spot} by {exit}"
             );
         }
-        // The head was passed: it is the waypoint again after the wait, or
-        // the bot backs down off the rim from the spot aside.
+        // The head was passed: it is the waypoint again after the wait.
         assert_eq!(f.current().0, Some(head));
     }
 
-    /// mp_ship's crow's nest: a bot waiting aside at the head walked back
-    /// for it the tick the climber stepped off the rungs onto the plate,
-    /// and shoved it off the plate down the hatch (seeds 81, 383, 1273). The
-    /// wait lasts while the climber bobs under the plate, stands on it or
-    /// on an exit, and ends once it is up on the rail or off the rim's
-    /// end; a body on the plate starts no wait.
+    /// The climber bobs under the plate, stands on it or on an exit; a body on the plate starts no
+    /// wait.
     #[test]
     fn a_wait_at_the_crows_nest_lasts_until_the_climber_is_off_the_head() {
         let Some(world) = map_world("mp_ship") else {
@@ -1557,11 +1384,8 @@ mod tests {
         );
     }
 
-    /// mp_ship's ladder at x 3793: a bot backing down over its hatch's
-    /// lip at (3806, 60, 623) met a climber, headed straight for the spot
-    /// aside, slid along the hatch's side and fell through to the deck at
-    /// 304 (seed 1795, the bot hurt). Well past the head toward the rungs it
-    /// steps back onto the head first; from the head it goes on to the spot.
+    /// Straight for the spot the body slides along the hatch's side and falls through; from the
+    /// head it goes on to the spot.
     #[test]
     fn a_yield_from_over_the_lip_steps_back_onto_the_head_first() {
         let Some(world) = map_world("mp_ship") else {
@@ -1575,8 +1399,7 @@ mod tests {
             still: false,
             ..Footing::STANDING
         };
-        // Hurt: a fall of 300 kills, so the head's climber is looked for
-        // [`HEAD_ON`] under it.
+        // Hurt: a fall of 300 kills, so the head's climber is looked for [`HEAD_ON`] under it.
         let up = [(Vec3::new(3808.1, 63.1, 485.6), Vec3::new(0.0, 0.0, 95.0))];
         let mut f = Follower {
             path: vec![head, foot],
@@ -1593,18 +1416,13 @@ mod tests {
             .ladder_yield(&g, g.nodes[head as usize], body, &up, &[])
             .expect("a spot");
         assert_ne!(spot, g.nodes[head as usize]);
-        // Come to rest just past the head, it goes on to the spot: asking
-        // for the head from there, a bot on mp_ship's (3337, -440, 56)
-        // stood in its climber's way off the rungs (seed 3769).
+        // Come to rest just past the head, it goes on to the spot: at the head it would stand in
+        // the climber's way off the rungs.
         let beside = g.nodes[head as usize] + Vec3::X * 5.0;
         assert_eq!(f.ladder_yield(&g, beside, body, &up, &[]), Some(spot));
     }
 
-    /// mp_ship's ladder at x 3793: the climber stepped off the head and
-    /// pressed on the bot waiting aside at (3751, 2, 616), the way south
-    /// it was headed, and the wait held for the body between the spot and
-    /// the rungs until it ran out (seed 761, 26 stalled bot-ticks). A body
-    /// on the head holds the wait; one pressed on the waiter ends it.
+    /// The waiter stands on the climber's way out. A body on the head holds the wait.
     #[test]
     fn a_climber_pressed_on_the_waiter_ends_the_wait() {
         let Some(world) = map_world("mp_ship") else {
@@ -1639,10 +1457,7 @@ mod tests {
         assert_eq!(f.ladder_yield(&g, at, body, &[], &[pressed]), None);
     }
 
-    /// mp_ship's crow's nest top at 1254: a bot stepping toward the rim
-    /// over a climber coming up the hatch met its box, and `StuckInClient`
-    /// threw it 190 units/s west off the top's far side (seed 1307). It
-    /// holds still while the step closes on the climber, and only then.
+    /// `StuckInClient` throws two overlapping bodies apart at 190 units/s.
     #[test]
     fn a_body_holds_still_over_a_climber_rising_under_it() {
         let at = Vec3::new(4936.2, 56.0, 1254.125);
@@ -1674,10 +1489,8 @@ mod tests {
         assert_eq!(f.rising_hold(at, rim, body, &[climber]), None);
     }
 
-    /// mp_ship's plate over the ladder at x 3792: two bots off the rungs at
-    /// y 49 and y 79, each pressed on the other out of the hatch's lane
-    /// (y 58-72) toward the same waypoint, stood 180 ticks (seed 3223).
-    /// After `PRESSED_TICKS` one of the two steps back from the other.
+    /// Two bots off the rungs, each pressed on the other out of the hatch's lane toward the same
+    /// waypoint.
     #[test]
     fn of_two_bodies_pressed_together_one_gives_way() {
         let wp = Vec3::new(3779.0, 64.0, 623.125);

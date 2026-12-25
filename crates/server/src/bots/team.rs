@@ -23,10 +23,9 @@ pub const ESCORTS: usize = 1;
 pub const ANSWERS: usize = 2;
 
 impl super::Bot {
-    /// The bot carries a retrieval objective, CoD4's bomb or, with
-    /// `ctf_carry` on, the other `ctf` flag: it keeps running for the
-    /// goal, the keys on the path, and fights on the way (as a `bas` bot
-    /// clearing a charge's blast does) rather than close on what it sees.
+    /// The bot carries a retrieval objective, CoD4's bomb or, with `ctf_carry` on, the other `ctf`
+    /// flag: the keys stay on the path to the goal, and it fights on the way rather than close on
+    /// what it sees.
     pub(super) fn carrying(&self, view: &super::BotView) -> bool {
         self.team_play
             && (self.ctf_carry
@@ -52,10 +51,9 @@ fn mix(round: u32, team: i32, slot: usize) -> u64 {
     z ^ (z >> 31)
 }
 
-/// A bot's place among its team's bots (`mates`, itself included) this
-/// round: the team shuffled by `round` (the level's `sv_serverid`, which
-/// every `map_restart` moves on), so the sites and objectives dealt out
-/// by rank go to other bots each round.
+/// A bot's place among its team's bots (`mates`, itself included) this round: the team shuffled by
+/// `round` (`sv_serverid`, which every `map_restart` moves on), so what is dealt out by rank goes
+/// to other bots each round.
 pub fn round_rank(slot: usize, mates: &[usize], team: i32, round: u32) -> usize {
     let key = |s: usize| (mix(round, team, s), s);
     mates.iter().filter(|&&m| key(m) < key(slot)).count()
@@ -159,10 +157,9 @@ pub enum Squad {
     Rear,
 }
 
-/// A bot's hold at the start of a one-life round, ticks: drawn from
-/// `0..START_HOLD`, from `FLANK_HOLD..START_HOLD` for a flanker (the main
-/// group has planned by then, so its paths are there to plan round), and
-/// `REAR_HOLD..2 * REAR_HOLD` for the rear guard.
+/// A bot's hold at the start of a one-life round, ticks: drawn from `0..START_HOLD`, from
+/// `FLANK_HOLD..START_HOLD` for a flanker (by then the main group's paths are there to plan round),
+/// and `REAR_HOLD..2 * REAR_HOLD` for the rear guard.
 pub const START_HOLD: u32 = 40;
 pub const FLANK_HOLD: u32 = 10;
 pub const REAR_HOLD: u32 = 40;
@@ -244,10 +241,9 @@ pub fn site_rank(attack: bool, slot: usize, mates: &[usize], team: i32, round: u
     }
 }
 
-/// Whether a bot at `at` goes to `noise`, gunfire or a blast: fewer than
-/// [`ANSWERS`] of its teammates (`mates`, each slot and feet, the bot
-/// itself left out) stand nearer it, the one who made it aside. A step is
-/// never answered.
+/// Whether a bot at `at` goes to `noise`, gunfire or a blast: fewer than [`ANSWERS`] of its
+/// teammates (`mates`: slot and feet, the bot itself left out) stand nearer it, the one who made it
+/// aside.
 pub fn answers(at: [f32; 3], noise: &super::Noise, mates: &[(usize, [f32; 3])]) -> bool {
     if !noise.kind.fight() {
         return false;
@@ -286,12 +282,9 @@ pub fn escorts(carrier: [f32; 3], mates: &[(usize, [f32; 3])]) -> Vec<usize> {
 /// stand than the one holding it to take the hold over ([`goal_holder`]).
 pub const HOLD_MARGIN: f32 = 512.0;
 
-/// Of the defenders that may hold a carried objective's goal (`open`, each
-/// slot and its feet), the nearest `goal`, lower slot first on a tie; but
-/// `held`, last tick's holder, keeps it while still open and no more than
-/// [`HOLD_MARGIN`] farther. Without the margin two defenders about as far
-/// off traded the hold every 15 to 45 ticks, and the one that lost it
-/// turned back to sweep (mp_rocket `re` seed 46).
+/// Of the defenders that may hold a carried objective's goal (`open`: slot and feet), the nearest
+/// `goal`, lower slot first on a tie; but `held`, last tick's holder, keeps it while still open and
+/// no more than [`HOLD_MARGIN`] farther, or two would trade the hold.
 pub fn goal_holder(
     goal: [f32; 3],
     open: &[(usize, [f32; 3])],
@@ -313,8 +306,6 @@ pub fn goal_holder(
 mod tests {
     use super::*;
 
-    /// The nearest defender takes the hold; last tick's holder keeps it
-    /// until another stands [`HOLD_MARGIN`] nearer, or it drops out.
     #[test]
     fn the_goal_holder_keeps_the_hold_inside_the_margin() {
         let goal = [0.0, 0.0, 0.0];

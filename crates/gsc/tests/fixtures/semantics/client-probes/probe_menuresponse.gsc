@@ -1,7 +1,8 @@
 //	What `Cmd_MenuResponse_f` hands the script for each shape of `mr`
 //	(docs/research/cod11-gsc-language.md 6). One plain `--net-probe` client
-//	sends the lines; every `menuresponse` its entity hears is logged. See
-//	this directory's README.md, "probe_menuresponse".
+//	sends the lines; every `menuresponse` its entity hears is logged. Run:
+//	PROBE_SECS=50, mp_pavlov; one client, --probe-secs 25, with the lines of
+//	the doc's table, one a second: --probe-say "3:mr {sid} 0 hello".
 
 main()
 {

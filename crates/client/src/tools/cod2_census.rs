@@ -1,17 +1,10 @@
-//! Every stock CoD2 MP map end to end, one at a time: vcod-server loads it
-//! on a thread of the process, the client joins as a spectator through
-//! [`Cod2Session`] (the `--net-probe` path: snapshots, events, sounds and
-//! the map's `_fx` effects), loads the world into a headless renderer and
-//! draws a frame from the first spawn, and a body walks from every spawn
-//! over the server's collision world. Prints a table and writes each
-//! frame, as a PPM, and each map's warnings under `VCOD_CENSUS_OUT`
-//! (default `tmp/cod2-map-census` at the workspace root).
+//! Every stock CoD2 MP map end to end (docs/dev/testing.md, "CoD2 map census"):
+//! vcod-server loads it, a client joins as a spectator, a frame is drawn from
+//! the first spawn and a body walks from every spawn. The table, frames and
+//! warnings go to `VCOD_CENSUS_OUT` (default `tmp/cod2-map-census`).
 //!
-//! With `COD2_DIR=...` set:
-//! `cargo run -p vcod --features testing --example client_tools -- cod2_map_census`.
-//! The frames need an adapter with BC textures; under lavapipe set
-//! `VK_DRIVER_FILES`, `WGPU_BACKEND=vulkan` and `GALLIVM_PERF=nopt`, and
-//! run it `nice`d. `VCOD_CENSUS_MAPS=mp_a,mp_b` limits the maps,
+//! `COD2_DIR=... cargo run -p vcod --features testing --example client_tools --
+//! cod2_map_census`. `VCOD_CENSUS_MAPS=mp_a,mp_b` limits the maps,
 //! `VCOD_CENSUS_SECS` sets the spectated seconds (6), `VCOD_CENSUS_FRAMES=0`
 //! skips the renderer.
 
@@ -71,7 +64,6 @@ fn is_missing(line: &str) -> bool {
     .any(|w| l.contains(w))
 }
 
-/// One map's row.
 #[derive(Default)]
 struct Row {
     map: String,
@@ -80,27 +72,22 @@ struct Row {
     warn_client: usize,
     warn_server: usize,
     missing: usize,
-    // world
     materials: usize,
     sky: bool,
     light_grid: bool,
     fog: bool,
-    // session
     snapshots: usize,
     most_ents: usize,
     models: usize,
     events: usize,
     effects: usize,
     particles: usize,
-    // frame
     frame: Option<FrameStats>,
     validation: usize,
-    // vis
     cell: Option<usize>,
     cells: (usize, usize),
     soups: (usize, usize),
     props: (usize, usize),
-    // walk
     spawns: usize,
     fell: usize,
     stuck: usize,

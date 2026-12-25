@@ -25,9 +25,8 @@ impl Default for Listener {
     }
 }
 
-/// `1` inside `dist_min`, linear to `0` at `dist_max`, `0` beyond. Linear in
-/// amplitude, `FUN_0044cb90` @ `CoDMP.exe 0x44cb90` (research doc, section
-/// 3). `dist_max <= 0` is defensive; the parser never yields it.
+/// 1 inside `dist_min`, linear in amplitude to 0 at `dist_max` (CoDMP.exe
+/// 0x44cb90; research doc, section 3).
 pub fn falloff(dist: f32, dist_min: f32, dist_max: f32) -> f32 {
     // A NaN wire position; keep it out of the gain.
     if !dist.is_finite() {

@@ -47,10 +47,8 @@ thread_local! {
         const { std::cell::Cell::new(&net::protocol::PROTOCOL_V1) };
 }
 
-/// The protocol the probe's connection speaks, which every mode reads its
-/// snapshots, events and configstrings through. One probe is one connection;
-/// [`probe`] sets it each frame from [`NetClient::protocol`]. 1.1 until then,
-/// and in the unit tests.
+/// The protocol the probe's connection speaks. [`probe`] sets it each frame
+/// from [`NetClient::protocol`]; 1.1 until then, and in the unit tests.
 pub(crate) fn wire() -> &'static net::protocol::Cod1Wire {
     WIRE.with(|w| w.get())
 }
@@ -95,7 +93,7 @@ fn check_fixture_names(writes_fixture: bool, serverinfo: &str) -> anyhow::Result
     Ok(())
 }
 
-/// `dir/name` for a fixture file, refused when `name` would leave `dir`.
+/// Refused when `name` would leave `dir`.
 pub(crate) fn fixture_path(dir: &str, name: &str) -> anyhow::Result<String> {
     vcod_common::game_dir::confined_component(std::path::Path::new(dir), name)
         .map(|p| p.to_string_lossy().into_owned())
@@ -132,16 +130,13 @@ fn drain_v1(
     events
 }
 
-/// An event id off a raw `events[]` slot in vcod's (1.1's) numbering, the
-/// one every probe line and capture prints, as `pm_flags` and `eFlags`
-/// already are once decoded.
+/// An event id off a raw `events[]` slot in 1.1's numbering, the one every
+/// probe line and capture prints.
 fn ev_v1(raw: i32) -> i32 {
     nearest_v1((wire().event_to_v1)(raw))
 }
 
-/// The 1.1 event a United Offensive one the client keeps apart stands
-/// for in a probe line: its bullet hit as the small one, its projectile
-/// explodes as the grenade's and the rocket's no-marks one.
+/// The 1.1 event a United Offensive one stands for in a probe line.
 fn nearest_v1(event: i32) -> i32 {
     use net::event_ids::*;
     match event {
@@ -152,92 +147,59 @@ fn nearest_v1(event: i32) -> i32 {
     }
 }
 
-/// Every `--net-probe` flag, flattened into the client's `Args` under its own
-/// help heading. The group needs `--net-probe`: a probe flag given alone is an
-/// error rather than ignored. [`probe`] takes the whole struct.
+/// A probe flag given without `--net-probe` is an error rather than ignored.
 #[derive(clap::Args, Clone, Debug)]
 #[command(next_help_heading = "Probe flags (all need --net-probe)")]
 #[group(id = "probe_args", requires = "net_probe")]
 pub struct ProbeArgs {
-    /// Overwrite the committed gamestate.bin fixture with the --net-probe capture.
-    /// Off by default: the parser tests pin that file, and a capture from another
-    /// map or a mid-round server is not a drop-in. Otherwise the probe writes to tmp/.
+    /// Overwrite the committed gamestate.bin fixture, which the parser tests
+    /// pin, with the capture. Without it the probe writes to tmp/.
     #[arg(long)]
     save_fixture: bool,
     /// Overwrite the committed snapshots.bin fixture only; gamestate.bin stays pinned.
     #[arg(long)]
     save_snapshots: bool,
     /// Run `record` from the first snapshot into tmp/probe-<tag>.dm_<n> and
-    /// write every server message past the gamestate (not only the snapshot
-    /// ones) as the `--capture-tag` pair in crates/common/tests/fixtures/net/,
-    /// what `net::tests::a_retail_framed_demo_plays_and_vcod_writes_it_alike`
-    /// frames as retail does (cod11-demos.md 10). Needs `--capture-tag`.
+    /// write every server message past the gamestate as the --capture-tag pair
+    /// (docs/dev/retail.md). Needs --capture-tag.
     #[arg(long)]
     save_demo: bool,
-    /// Write the retail server's non-empty configstring table to
-    /// crates/server/tests/fixtures/configstrings/<map>-<gametype>.txt, the
-    /// fixture crates/server/tests/configstrings_ab.rs diffs against. Separate
-    /// from --save-fixture because that pair pins the parser's byte-exact
-    /// captures and this one pins the game module's table.
+    /// Write the server's non-empty configstrings to
+    /// crates/server/tests/fixtures/configstrings/<map>-<gametype>.txt.
     #[arg(long)]
     save_configstrings: bool,
-    /// Join a team through the stock menu and write the retail playerstate to
-    /// crates/server/tests/fixtures/playerstate/<map>-<gametype>.txt, the
-    /// fixture crates/server/tests/playerstate_ab.rs diffs against.
+    /// Join a team through the stock menu and write the playerstate to
+    /// crates/server/tests/fixtures/playerstate/<map>-<gametype>.txt.
     #[arg(long)]
     save_playerstate: bool,
-    /// The shooter half of the hit capture: join a team, walk toward the other
-    /// player until the eye-to-eye trace through the map's collision is clear,
-    /// then fire a single shot, a burst and until the target dies, and watch
-    /// the corpse and the respawn. Writes
-    /// crates/server/tests/fixtures/playerstate/<map>-<gametype>-hit-shooter.txt.
-    /// Run it against a server that already has a --probe-target on it, on the
-    /// other team. A run that never finds a line of sight says so in the
-    /// fixture header and still records the shots, which then hit the map.
+    /// The shooter half of the hit capture: walk to the --probe-target on the
+    /// other team, shoot it, and write <map>-<gametype>-hit-shooter.txt.
     #[arg(long)]
     save_hit: bool,
-    /// The target half of the hit capture: join a team, stand still, kill
-    /// itself 10 s in, press use 3 s after each death and record every
-    /// snapshot that moves a damage or death field, plus the obituaries, the
-    /// corpses and the scoreboards. Writes
-    /// crates/server/tests/fixtures/playerstate/<map>-<gametype>-hit-target.txt.
-    /// Separate from --save-hit because the two roles are two probes: this one
-    /// is the victim, and its `kill` is what makes the death, the corpse and
-    /// the respawn land whether or not the shooter ever gets a shot off.
+    /// The target half of the hit capture: stand still, `kill` itself 10 s in,
+    /// respawn, and write <map>-<gametype>-hit-target.txt.
     #[arg(long)]
     probe_target: bool,
-    /// With --probe-target: each `kill` goes out with exactly N usercmds
-    /// behind it, one message each, sent back to back so they reach the
-    /// server inside one frame, and then no cmd for 150 ms, so the next one
-    /// lands past the frame's end. The list is cycled kill by kill (`1,3`),
-    /// a kill every 8 s. Measures how many of a death frame's cmds run
-    /// before `ClientEndFrame` makes the player dead (combat doc 9.2).
-    /// Writes the target fixture with a `!kill` line per kill; tag it
-    /// `killcmds`, `killcmds-1.5` or `killcmds-uo`.
+    /// With --probe-target: send exactly N usercmds behind each `kill`, then
+    /// none for 150 ms. The list is cycled (`1,3`), a kill every 8 s
+    /// (docs/research/cod11-combat.md 9.2).
     #[arg(long, requires = "probe_target", value_delimiter = ',')]
     probe_kill_cmds: Vec<usize>,
-    /// With `--net-probe`: stay a spectator and press the follow buttons
-    /// (attack, attack, melee, the sight held 2 s, attack, 6 s apart from 8 s
-    /// in), printing every snapshot whose clientNum, pm_type, pm_flags or
-    /// eFlags moved. Writes no fixture.
+    /// Stay a spectator, press the follow buttons and print every snapshot
+    /// whose clientNum, pm_type, pm_flags or eFlags moved. Writes no fixture.
     #[arg(long)]
     probe_follow: bool,
-    /// With `--net-probe` and `--probe-team`: stand still and print a `FALL`
-    /// line per snapshot whose ground entity, `pm_flags`, `pm_time`, events
-    /// or health moved, a `CMDS` line of the `serverTime`s it sent every 60
-    /// cmds, and a `SPAWNED` line at the first spawned snapshot (time,
-    /// `commandTime`, origin, view, velocity); `client-probes/probe_fall`
-    /// does the dropping. Writes no fixture.
+    /// With --probe-team: stand still and print FALL, CMDS and SPAWNED lines
+    /// (docs/dev/retail.md, "Probe timing modes"), beside
+    /// client-probes/probe_fall. Writes no fixture.
     #[arg(long)]
     probe_fall: bool,
-    /// With `--probe-fall`: hold forward on every cmd at this world yaw, so
-    /// each landing's stun walks the player into whatever is in the way.
-    /// The stun-slide capture walks 315 into the street's south wall.
+    /// With --probe-fall: hold forward on every cmd at this world yaw, so each
+    /// landing's stun walks the player into what is in the way.
     #[arg(long, value_name = "YAW", requires = "probe_fall")]
     probe_fall_walk: Option<f32>,
-    /// With `--probe-fall`: hold prone on every cmd at this world yaw, the
-    /// client half of `client-probes/probe_pronedrop` (the airborne prone
-    /// refusal, docs/research/cod11-mantle.md, "Prone Blocked").
+    /// With --probe-fall: hold prone on every cmd at this world yaw, beside
+    /// client-probes/probe_pronedrop.
     #[arg(
         long,
         value_name = "YAW",
@@ -245,68 +207,38 @@ pub struct ProbeArgs {
         conflicts_with = "probe_fall_walk"
     )]
     probe_fall_prone: Option<f32>,
-    /// With `--net-probe`: hold this world yaw on every cmd no other mode
-    /// steers, where the plain probe holds 0 (`delta_angles` taken off), so a
-    /// script's turn holds. `client-probes/probe_dyingpose` stands its body
-    /// at 90 with it.
+    /// Hold this world yaw on every cmd no other mode steers, not 0, so a
+    /// script's turn holds.
     #[arg(long, value_name = "YAW")]
     probe_yaw: Option<f32>,
-    /// With `--net-probe` and `--probe-team`: stand still and print a `RIDE`
-    /// line per snapshot with the origin, velocity, ground entity and view
-    /// yaw, the mover push and ride capture's wire half, and a `RIDE_NEW`
-    /// line per entity that enters the snapshot, and `--probe-fall`'s `CMDS`
-    /// lines; `client-probes/probe_ride` and `probe_worldcopy` move a brush
-    /// model under the player. Writes no fixture.
+    /// With --probe-team: stand still and print a RIDE line per snapshot,
+    /// RIDE_NEW lines and CMDS lines, beside client-probes/probe_ride or
+    /// probe_worldcopy. Writes no fixture.
     #[arg(long)]
     probe_ride: bool,
-    /// With `--net-probe` and `--probe-team`: stand still and print an `ITEM`
-    /// line per snapshot an item entity appeared, changed or left, with its
-    /// index, owner, ground, both trajectories and its event ring, and its
-    /// cmds as `SPAWNED` and `CMDS` lines (`--probe-fall`'s);
-    /// `client-probes/probe_itemdrop` drops, spawns and respawns the items.
-    /// Writes no fixture.
+    /// With --probe-team: stand still and print an ITEM line when an item
+    /// entity appears, changes or leaves, and CMDS lines, beside
+    /// client-probes/probe_itemdrop. Writes no fixture.
     #[arg(long)]
     probe_items: bool,
-    /// With `--net-probe` and `--probe-team`: stand still and print a
-    /// `COMPASS` line per snapshot whose `iCompassFriendInfo`, eye or player
-    /// list changed, the field decoded as the cgame reads it. Two on one team
-    /// measure the out-of-view teammate the server packs there. On a United
-    /// Offensive server the line adds `iCompassTankInfo` and the vehicles
-    /// in the snapshot (`client-probes/probe_tankcompass`). Writes no
-    /// fixture.
+    /// With --probe-team: stand still and print a COMPASS line when
+    /// iCompassFriendInfo, the eye or the player list changes; on United
+    /// Offensive with the vehicles. Writes no fixture.
     #[arg(long)]
     probe_compass: bool,
-    /// With `--net-probe`, `--probe-team` and a United Offensive
-    /// `--game-dir`: a flamethrower victim. Runs the play client's flame
-    /// report (`fx::flame`) off each firing body's eye, holds `wbuttons`
-    /// 0x1 while it does and sends its `fdc`, printing a `FLAME` line per
-    /// `fdc`, flag change and health change. Pairs with
-    /// `client-probes/probe_flame` (docs/research/coduo-diff.md 19). Writes
-    /// no fixture.
+    /// With --probe-team, on United Offensive: a flamethrower victim that
+    /// reports its burns as the play client does and prints FLAME lines, beside
+    /// client-probes/probe_flame. Writes no fixture.
     #[arg(long)]
     probe_flame: bool,
-    /// With `--net-probe` and `--probe-team`: a United Offensive tank crew
-    /// member. `client-probes/probe_vehicle` puts client 0 and 1 beside the
-    /// first tank; `driver` (start it first) climbs in 2 s after its spawn,
-    /// drives, turns, fires the main gun and the coaxial MG, `gunner` climbs
-    /// in 4 s after its spawn and sweeps and fires its MG; `overheat` is the
-    /// gunner holding its MG for 6 s; `sit` (alone, beside
-    /// `client-probes/probe_vehicle_armor`) sits still in each seat in turn
-    /// and gets out. Prints a `VEH`
-    /// line per snapshot per vehicle and seated player. Writes no fixture;
-    /// add `--save-snapshots --capture-tag <tag>` for one.
+    /// With --probe-team: a United Offensive tank crew member, beside
+    /// client-probes/probe_vehicle or the script its role names. Prints VEH
+    /// lines; add --save-snapshots --capture-tag for a fixture.
     #[arg(long, value_enum, value_name = "ROLE")]
     probe_vehicle: Option<crate::vehicle_probe::VehicleRole>,
-    /// With `--net-probe` and `--probe-team`: a United Offensive weapon on
-    /// foot, beside `client-probes/probe_uofx` with `probe_weapon` naming
-    /// it. Takes the script's `a` select, then `hold` sights and holds the
-    /// trigger (`client-probes/probe_vehicle_armor` aims it), `aim` holds it
-    /// at the view the gsc sets every frame, `throw` pulls a grenade back and lets go twice at that view (`aim` and
-    /// `throw` run on any patch: `client-probes/probe_scriptmodel`), and
-    /// `direct` holds that view with the buttons, lean, stance and keys the
-    /// gsc sends it (`client-probes/probe_leanhit`, `probe_spawnbody`).
-    /// Writes no fixture; a following spectator records it (recipe in
-    /// docs/research/coduo-diff.md section 19).
+    /// With --probe-team: a weapon on foot, beside the client-probes script
+    /// that aims it (docs/dev/retail.md, "Probe timing modes"). Writes no
+    /// fixture; a following spectator records it.
     #[arg(
         long,
         value_enum,
@@ -314,123 +246,76 @@ pub struct ProbeArgs {
         conflicts_with = "probe_vehicle"
     )]
     probe_uo_weapon: Option<crate::vehicle_probe::WeaponScript>,
-    /// With `--net-probe`: stay a quiet spectator and print a `CLOCK` line a
-    /// second, the client clock's lag behind the newest snapshot, how often
-    /// it ran past it and how evenly it stepped, beside the same for the
-    /// clock it replaced (`OLD`). `--probe-cmd-ms` is the frame time;
-    /// `VCOD_NETSIM` adds a bad link. Writes no fixture.
+    /// Stay a spectator and print a CLOCK line a second: the client clock's
+    /// lag, overruns and unevenness, and the fixed 100 ms clock's as OLD.
+    /// VCOD_NETSIM adds a bad link. Writes no fixture.
     #[arg(long)]
     pub probe_clock: bool,
-    /// With `--net-probe`: a spectator that keeps decoding where a client
-    /// would stop, for the server's edge cases: `silence` (the `sv_timeout`
-    /// drop), `zombie` (a disconnect before entering the world),
-    /// `zombie-active` (one after), `reconnect` (a connect again into the
-    /// held slot), `lean-fly` (the lean bits on a spectator's flight),
-    /// `spec-fly` (forward held, every origin printed, beside
-    /// `client-probes/probe_specspawn`) and `watch` (the entity list as it
-    /// changes).
-    /// Prints `EDGE` lines; writes no fixture (`edge_probe.rs`).
+    /// A spectator that keeps decoding where a client would stop, for the
+    /// server's edge cases. Prints EDGE lines. Writes no fixture.
     #[arg(long, value_enum)]
     pub probe_edge: Option<crate::edge_probe::EdgeMode>,
-    /// With `--net-probe` and `--probe-team`: the scripted gametype capture.
-    /// Presses use as the gsc probe's `setClientCvar("probe_use", ...)` says
-    /// (`tap`, `hold`, `0`), keeps the view the server set, sends `score`
-    /// every 2 s and writes every serverCommand and every snapshot whose
-    /// HUD, objectives, roster or players moved to
-    /// crates/server/tests/fixtures/gametypes/<map>-<gametype>-<ROLE>.txt,
-    /// the gametype without its `probe_` prefix. Pairs with
-    /// `client-probes/probe_re` and `probe_bel`; the fixture header carries
-    /// the recipe. Refuses to replace a fixture without --overwrite-fixture.
+    /// With --probe-team: the scripted gametype capture, beside client-probes/probe_re or
+    /// probe_bel. Presses use as the script says and writes
+    /// crates/server/tests/fixtures/gametypes/<map>-<gametype>-<ROLE>.txt.
     #[arg(long, value_name = "ROLE")]
     save_scripted: Option<String>,
-    /// With --net-probe: take the download path a joining client takes.
-    /// Every referenced pak no installed pak matches by checksum is fetched
-    /// into DIR/<game>/ (a scratch directory, never the install), named as
-    /// retail names it, then `donedl`; each prints its checksum beside the
-    /// server's `sv_referencedPaks` entry. Writes no fixture. Under
-    /// --vanilla it fetches nothing and searches only the stock paks.
+    /// Take the download path a joining client takes into DIR/<game>/, a
+    /// scratch directory, and print each pak's checksum. Under --vanilla it
+    /// fetches nothing and searches only the stock paks. Writes no fixture.
     #[arg(long, value_name = "DIR")]
     probe_download: Option<std::path::PathBuf>,
     /// With --probe-moves, --probe-vehicle or --probe-uo-weapon: write every
-    /// usercmd sent and every snapshot's movement fields to
-    /// crates/server/tests/fixtures/playerstate/<map>-<gametype>-slope-<ms>ms.txt,
-    /// which predict_ab.rs replays on our mover, origin for origin.
-    /// Retail evidence when taken against tools/run_server.sh; a run against
-    /// vcod-server overwrites it.
+    /// usercmd and every snapshot's movement fields to
+    /// <map>-<gametype>-slope-<ms>ms.txt, a fixture predict_ab replays.
     #[arg(long)]
     pub save_slope: bool,
-    /// With --save-slope: keep the snapshots of every `pm_type` (dead,
-    /// spectator, intermission), not only a playing or linked body's. For
-    /// `predict_ab`'s state changes beside `client-probes/probe_uostates`.
+    /// With --save-slope: keep the snapshots of every pm_type (dead, spectator,
+    /// intermission), not only a playing or linked body's.
     #[arg(long, requires = "save_slope")]
     slope_every_state: bool,
-    /// With --save-slope: log from the first playing snapshot, not 3 s
-    /// past the weapon pick, so a `--probe-vehicle` capture holds the
-    /// spawn, the placement and the boarding.
+    /// With --save-slope: log from the first playing snapshot, not 3 s past the
+    /// weapon pick, so a vehicle capture holds the spawn and the boarding.
     #[arg(long, requires = "save_slope")]
     slope_from_spawn: bool,
-    /// The movement script, from where `client-probes/probe_prone` puts the
-    /// player on mp_carentan's street (`+set probe_teleport 1 +set probe_spot
-    /// street`), facing world yaw 0 along it: standing jumps inside and past
-    /// patch 1.5's jump penalty, running jumps, a held jump, crouch and
-    /// prone with their walks, the prone press while running (1.1's dive),
-    /// diagonal runs and semi-automatic shots at the hip and down the sight.
-    /// Tag the fixture with --capture-tag (`moves-1.1`, `moves-1.5`), which
-    /// predict_ab.rs replays through the predictor under that version's
-    /// movement rules.
+    /// The movement script on mp_carentan's street, beside client-probes/probe_prone with
+    /// probe_teleport 1 and probe_spot street: jumps, stances, the dive, runs and shots.
+    /// Tag it with --capture-tag (moves-1.1, moves-1.5).
     #[arg(long)]
     probe_moves: bool,
-    /// Milliseconds between usercmds the probe sends. A retail client at 125
-    /// fps sends one every 8 ms; the default is what every capture so far
-    /// was taken with.
+    /// Milliseconds between usercmds. A retail client at 125 fps sends one
+    /// every 8 ms.
     #[arg(long, default_value_t = 16)]
     pub probe_cmd_ms: u64,
-    /// Turns --save-hit into a measurement instead of a capture: the shooter
-    /// taps once per entry of a static table of pitch offsets around the aim
-    /// at the target's eye, echoing the offset on each !trace line, and writes
-    /// no fixture. Pair those lines with the sHitLoc the server's own
-    /// games_mp.log D; records carry and every vertical hit-location boundary
-    /// falls out of the two. Give both probes a long --probe-secs: the sweep
-    /// spends an offset only on a tap that had a live target to hit.
+    /// With --save-hit: one tap per pitch offset around the target's eye,
+    /// printed as !trace lines for tools/pair_sweep.py. Writes no fixture; give
+    /// both probes a long --probe-secs.
     #[arg(long)]
     probe_sweep: bool,
-    /// Suffix for a fixture's name, so a capture taken under different
-    /// conditions lands beside the plain one rather than on top of it:
-    /// --capture-tag players writes <map>-<gametype>-players.txt. With --save-snapshots it writes the
-    /// gamestate-<tag>.bin and snapshots-<tag>.bin pair and captures for
-    /// all of --probe-secs (the 1.5 pair is tagged 1.5). A tagged write
-    /// refuses a path that already exists, since a tag can spell a
-    /// committed fixture's name; --overwrite-fixture is how you mean it.
+    /// Suffix for a fixture's name: `players` writes <map>-<gametype>-players.txt, and
+    /// with --save-snapshots gamestate-<tag>.bin and snapshots-<tag>.bin. An existing
+    /// file is refused without --overwrite-fixture.
     #[arg(long)]
     capture_tag: Option<String>,
     /// Let a --capture-tag write replace a fixture that is already there.
-    /// Without it the run fails rather than putting a capture taken against
-    /// vcod's own server where the retail oracle lives.
     #[arg(long)]
     overwrite_fixture: bool,
-    /// Which team --net-probe answers the stock team menu with: allies, axis,
-    /// autoassign or spectator. On its own it makes the probe join and then
-    /// report the roster once a second, which is how two probes on opposite
-    /// teams measured what clientState.team carries.
+    /// The answer to the stock team menu: allies, axis, autoassign or
+    /// spectator. On its own the probe joins and prints the roster once a
+    /// second.
     #[arg(long)]
     pub probe_team: Option<String>,
-    /// What --net-probe answers the stock weapon menu with, instead of the
-    /// nationality's default rifle: any weapon that menu allows, e.g.
-    /// kar98k_sniper_mp on axis. A weapon the menu refuses reopens it and the
-    /// probe never spawns.
+    /// The answer to the stock weapon menu, instead of the nationality's
+    /// default rifle, e.g. kar98k_sniper_mp on axis. A weapon the menu refuses
+    /// keeps the probe from spawning.
     #[arg(long)]
     pub probe_weapon: Option<String>,
     /// Seconds --net-probe stays connected; an SD round boundary needs a few minutes
     #[arg(long, default_value_t = 65)]
     pub probe_secs: u64,
-    /// With --net-probe: `SECS:COMMAND`, a client command sent SECS seconds
-    /// after the gamestate, e.g. `5:say_team hello`. Repeatable; keep them
-    /// 800 ms apart or retail's flood window drops the later one. With
-    /// --probe-team the probe joins first, so `kill` between two says
-    /// measures a dead speaker. `{sid}` in COMMAND becomes the current
-    /// serverId, so `12:mr {sid} 0 spectator` answers a menu. Every `h`/`i`
-    /// chat line that comes back is printed with its control bytes escaped.
-    /// Writes no fixture.
+    /// `SECS:COMMAND`, a client command sent SECS seconds after the gamestate,
+    /// e.g. `5:say_team hello`. Repeatable, 800 ms apart or retail's flood
+    /// window drops the later one. `{sid}` becomes the current serverId.
     #[arg(long, value_name = "SECS:COMMAND", value_parser = crate::parse_probe_say)]
     probe_say: Vec<(f32, String)>,
     /// With --net-probe: the userinfo `rate` the probe connects with instead
@@ -463,21 +348,9 @@ impl ProbeArgs {
     }
 }
 
-/// Connects, drives the client to `Active`, prints a summary per second and
-/// nudges forward now and then to prove the server applies moves. With `fs`
-/// it resolves drained events into sound cues; weapon-file cues (fire,
-/// reload) are not resolved, the probe loads no weapon files.
-///
-/// `save_playerstate` turns it into the playerstate capture instead: it answers
-/// the stock team and weapon menus, writes the fixture once the spawn has
-/// settled and exits. It sends no nudge, which would walk the capture off the
-/// spawn point.
-///
-/// `target` and `hit` are the two halves of the hit capture, one probe each:
-/// the target stands still, kills itself at 10 s and records what the server
-/// does to it, and the shooter walks up to it and shoots it. Both write their
-/// own fixture, and the target's `kill` is what makes the death half
-/// independent of whether the shooter ever finds a line of sight.
+/// Prints a summary per second; the save modes write their fixture and exit. `fs`
+/// resolves events into sound cues, but no weapon-file ones, as no weapon files load.
+/// Only the plain probe nudges forward: a capture must stay on its spawn point.
 pub fn probe(
     addr: &str,
     args: ProbeArgs,
@@ -557,9 +430,7 @@ pub fn probe(
         || probe_vehicle.is_some()
         || uo_weapon.is_some()
         || team.is_some();
-    // A sweep is a measurement, not a fixture: it walks a table of pitch
-    // offsets instead of aiming at the eye, so the numbers it produces are not
-    // what the committed shooter fixture holds.
+    // A sweep is a measurement: it writes no fixture.
     let sweep = probe_sweep && save_hit;
     // The modes that write a capture into a committed fixture directory.
     let writes_fixture = save_fixture
@@ -665,9 +536,8 @@ pub fn probe(
                         client.disconnect();
                         return Err(e);
                     }
-                    // Retail reruns `ClientConnect` on the new map, which
-                    // offers the team menu again: a probe that does not
-                    // re-answer it never spawns past the first map.
+                    // Retail reruns `ClientConnect` on the new map and offers
+                    // the team menu again.
                     if gamestates > 1 {
                         println!("JOIN: gamestate {gamestates}, re-arming the menu answers");
                         join.rearm();
@@ -681,13 +551,8 @@ pub fn probe(
                                 .unwrap_or("?"),
                         );
                     }
-                    // The `cp` a pure server waits for before the first cmd;
-                    // the map's pak stands in for what a client reads loading it.
-                    // Retail sends it once the downloads are over
-                    // (`CL_DownloadsComplete`); an early one fails the check
-                    // and the server drops the client on its next message.
-                    // Under `--probe-download` the scratch directory is on
-                    // the search path it reads.
+                    // The `cp` a pure server waits for before the first cmd. Sent before
+                    // the downloads are over it fails and gets the client dropped.
                     let cp_fs = download.as_ref().and_then(DownloadProbe::fs).or(fs);
                     if let Some(fs) = cp_fs
                         && download.as_ref().is_none_or(|d| !d.holds_cmds())
@@ -790,9 +655,8 @@ pub fn probe(
                             );
                         }
                     }
-                    // The join is entered by the first usercmd of the loop
-                    // below, the way a retail client enters; nothing is sent
-                    // here to start it.
+                    // The first usercmd below enters the world, as a retail
+                    // client's does.
                     say_from.get_or_insert(now);
                 }
                 NetEvent::Chat { text, team } => {
@@ -862,9 +726,8 @@ pub fn probe(
                     }
                     println!("serverCommand: {tokens:?}");
                     if joining {
-                        // `n` is retail's map restart (`B` on 1.5). It
-                        // reruns `ClientConnect` too, and the menu it may
-                        // reopen carries the indices the last one used.
+                        // `n` is retail's map restart (`B` on 1.5). It reruns
+                        // `ClientConnect` too.
                         if matches!(tokens.first().map(String::as_str), Some("n" | "B")) {
                             join.reopen_menus();
                         }
@@ -935,9 +798,8 @@ pub fn probe(
             .snapshots()
             .newest()
             .map_or(0, |s| s.ps.get(client.protocol(), PsField::Weapon) as u8);
-        // A step or a phase asking for a weapon switch: an index that differs
-        // from `ps.weapon`, which is what retail reads as the request. It
-        // overrides the follow below until the switch lands.
+        // An index that differs from `ps.weapon` is what retail reads as a
+        // switch. It overrides the follow below until the switch lands.
         let mut weapon_switch: Option<u8> = None;
         if let Some(s) = client.snapshots().newest()
             && !say.is_empty()
@@ -989,9 +851,8 @@ pub fn probe(
                 client.snapshots().newest(),
             );
         } else if save_hit && hit.running() {
-            // The aim is absolute: the shooter's own
-            // `viewangles` measured against the bearing say the server takes
-            // the usercmd word as the view.
+            // The aim is absolute: the server takes the usercmd word as the
+            // view.
             cmd = hit.cmd(now);
         } else if save_target && target_probe.running() {
             cmd = target_probe.cmd();
@@ -1024,17 +885,11 @@ pub fn probe(
             // Absolute: `send_frame` takes `delta_angles` off.
             cmd.angles[1] = deg_to_short(yaw);
         }
-        // A retail client sends the weapon it is holding on every cmd, and
-        // so does the probe: retail's weapon-change check reads a
-        // `cmd.weapon` that differs from `ps.weapon` as a request to holster
-        // (docs/research/cod11-combat.md, section 1.8), so a zero would
-        // carry putaways the input never asked for. The
-        // byte only travels in the full usercmd branch, which a `wbuttons`,
-        // `upmove` or `weapon` change forces (docs/protocol-1.1.md).
+        // A `cmd.weapon` other than `ps.weapon` is a request to holster (combat
+        // doc 1.8), so the held weapon rides every cmd.
         cmd.weapon = weapon_switch.unwrap_or(ps_weapon);
-        // A retail client stays `CA_CONNECTED` until its downloads end and
-        // creates no usercmds before `CA_PRIMED`, so nothing enters the
-        // world mid-download.
+        // A retail client creates no usercmds before `CA_PRIMED`, so nothing
+        // enters the world mid-download.
         let sent = if download.as_ref().is_some_and(DownloadProbe::holds_cmds)
             || quiet_until.is_some_and(|t| now < t)
         {
@@ -1044,9 +899,7 @@ pub fn probe(
         };
         last_sent = sent.or(last_sent);
         if let Some(c) = sent {
-            // `--probe-vehicle`, `--probe-uo-weapon`, `--probe-ride` and
-            // `--probe-items` log their cmd times too, which a gate replays
-            // where a landing rides the split.
+            // These modes log their cmd times too, for the gates.
             if probe_fall || probe_ride || probe_items || vehicle.is_some() {
                 fall.spawned(client.snapshots().newest());
                 fall.record_cmd(
@@ -1119,9 +972,8 @@ pub fn probe(
                     + (o[1] - base[1]).powi(2)
                     + (o[2] - base[2]).powi(2))
                 .sqrt();
-                // `cmdLag` is serverTime minus the echoed ps.commandTime: how
-                // far behind the server's execution of our usercmds runs. A
-                // healthy live connection stays under ~100 ms.
+                // `cmdLag` is how far behind the server's execution of our
+                // usercmds runs; a healthy connection stays under ~100 ms.
                 println!(
                     "[{:>3}s] {:?} sid={} snap #{} delta={} t={} cmdLag={} ps.origin=[{:.0},{:.0},{:.0}] moved {:.0}u, {} entities",
                     now.duration_since(start).as_secs(),
@@ -1158,11 +1010,8 @@ pub fn probe(
             }
         }
 
-        // The hit capture is the one mode that runs across a death, so it is
-        // not gated on `pm_type` the way the settled captures below are: what
-        // the server does to a dead player is what it is here to record. It
-        // still waits for the first spawn, so the script does not start while
-        // the join is still on the menus.
+        // The hit capture runs across a death, so it is not gated on `pm_type`
+        // as the settled captures below are.
         if (save_hit || save_target) && join.settled(now) && !wrote_hit {
             let done = match client.snapshots().newest() {
                 Some(s) => {
@@ -1219,9 +1068,8 @@ pub fn probe(
             }
         }
 
-        // A refused weapon reopens the same menu, which the probe answers
-        // once and then ignores, so a sent answer is not an accepted one; the
-        // playerstate is what tells a spawn from a still-spectating client.
+        // A sent answer is not an accepted one (a refused weapon reopens the
+        // menu): only the playerstate tells a spawn.
         if join.settled(now)
             && let Some(s) = client.snapshots().newest()
             && s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL
@@ -1254,9 +1102,7 @@ pub fn probe(
                 wrote_playerstate = true;
                 break;
             }
-            // `--probe-team` on its own writes nothing: it stays on
-            // and reports the roster, which is what a second probe on
-            // the other team needs to be seen by.
+            // `--probe-team` on its own stays on and reports the roster.
         }
         // `record` is refused until `CA_ACTIVE`, the first snapshot in
         // (CoDMP.exe 0x40e540); the earliest it can start is right after.
@@ -1436,9 +1282,7 @@ mod tests {
     use super::*;
     use vcod_common::net::Msec;
 
-    /// The aim is what decides whether the shooter's shots reach the target at
-    /// all, and its two sign conventions (yaw counter-clockwise from +x, pitch
-    /// positive-down) are the two things easiest to get backwards.
+    /// Yaw is counter-clockwise from +x, pitch positive down.
     #[test]
     fn hit_aim_points_at_the_target() {
         let eye = [0.0, 0.0, 60.0];
@@ -1457,7 +1301,6 @@ mod tests {
         );
     }
 
-    /// A fixture-writing mode off 1.1 needs a tag; watching does not.
     #[test]
     fn another_protocol_needs_a_capture_tag_to_write() {
         use net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
@@ -1468,8 +1311,6 @@ mod tests {
         assert!(check_capture_tag(&PROTOCOL_V22, false, None).is_ok());
     }
 
-    /// A server's mapname or g_gametype names the fixture file; one that
-    /// could leave the fixture directory ends the run.
     #[test]
     fn a_hostile_map_name_cannot_name_a_fixture() {
         let info = |map: &str, gt: &str| format!("\\mapname\\{map}\\g_gametype\\{gt}");
@@ -1498,8 +1339,6 @@ mod tests {
         }
     }
 
-    /// Under UO's protocol an event ring slot, an obituary's means of death
-    /// and the header's build read as 1.1's ids and UO's name.
     #[test]
     fn a_uo_capture_prints_1_1_ids() {
         use net::event_ids::{EV_GRENADE_EXPLODE, EV_OBITUARY};

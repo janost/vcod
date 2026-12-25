@@ -16,6 +16,8 @@
 //	An attacker is `player`, `world` or a classname; a round's or a swing's
 //	damage carries no mod (`-`). crates/server/tests/dmgtrig_ab.rs holds
 //	retail's lines.
+//
+//	Run: SECS=60, 6 s later the client, --probe-secs 48.
 
 main()
 {

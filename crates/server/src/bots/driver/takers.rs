@@ -1,17 +1,14 @@
-//! The takers' deal: per side, only so many bots take each objective its
-//! mode wants, nearest first and kept while they live, and the others hold
-//! posts round it (far, but in a `bas` charge's room), in `dom` and a `bas`
-//! plant only so many a point ([`BotView::take_part`]). Each mode's arm says
-//! which bots are dealt (`Bot::dom_take`, `Bot::bas_take`); the rest play as
-//! before.
+//! The takers' deal: per side, only so many bots take each objective its mode wants, nearest first
+//! and kept while they live, and the others hold posts round it ([`BotView::take_part`]).
+//! `Bot::dom_take` and `Bot::bas_take` say which bots are dealt; the rest play their own part.
 
 use super::super::objective::{BAS_DEFUSE_NEAR, BAS_DEFUSE_TICKS, BAS_RUN_SPEED, tank_base};
 use super::super::{Bot, BotView, TakePart, UoView, dist_sq, posts};
 use super::BotWorld;
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
 
-/// The most posts round one `dom` point; the side's bots past the takers
-/// and the posts occupy as before.
+/// The most posts round one `dom` point; the side's bots past the takers and the posts pick their
+/// goal by rank.
 pub(crate) const DOM_POST_CAP: u8 = 2;
 const _: () = assert!(DOM_POST_CAP > 0);
 /// The least and most a bot waits after its part changes before it plays
@@ -20,14 +17,9 @@ pub(crate) const TAKE_DELAY_MS: (i32, i32) = (200, 1000);
 /// Salts the part delay apart from the other `posts::draw`s.
 const TAKE_SALT: u32 = 0x7461_6b65;
 
-/// What a side's mode asks this tick: per objective its index, point and
-/// takers, in the order they are filled, and the points the others hold far
-/// posts round, the first `urgent` of them filled first (none: the others
-/// play as before). Uncapped (a `bas` defuse), every other bot takes the
-/// first. Capped, a post is kept while its point is still wanted and under
-/// `post_cap`, and the vacancies are filled by rank, the urgent points to
-/// the cap first, then the rest round-robin; those left over play as
-/// before.
+/// What a side's mode asks this tick. Uncapped (a `bas` defuse), every other bot takes the first
+/// post. Capped, a post is kept while its point is still wanted and under `post_cap`; the vacancies
+/// go by rank, the `urgent` points to the cap first, then the rest round-robin.
 pub(crate) struct Want {
     pub objectives: Vec<(usize, [f32; 3], u8)>,
     pub posts: Vec<[f32; 3]>,
@@ -62,12 +54,9 @@ impl TakeMode {
     }
 }
 
-/// `dom` (not `koth`), off one bot's view of its side and the feet of its
-/// dealt bots `side`: each flag the side does not hold wants `takers`
-/// (the engine's [`BotWorld::DOM_TAKERS`]), the flag nearest any of `side`
-/// first, so a small side takes the near flags. The posts, [`DOM_POST_CAP`] each: the held flags
-/// shown `losing` first, then the other held flags; with none held, the
-/// wanted flag nearest the side. Every flag held wants nothing.
+/// `dom` (not `koth`): each flag the side does not hold wants `takers`, the flag nearest any of
+/// `side` first. The posts, [`DOM_POST_CAP`] each: the held flags shown `losing`, then the other
+/// held ones; with none held, the wanted flag nearest the side.
 pub(crate) fn want_dom(view: &BotView, side: &[[f32; 3]], takers: u8) -> Option<Want> {
     let d = match view.uo.as_ref()? {
         UoView::Dom(d) if !d.koth => d,
@@ -101,15 +90,14 @@ pub(crate) fn want_dom(view: &BotView, side: &[[f32; 3]], takers: u8) -> Option<
 
 /// Takers of a `bas` charge: one plants or defuses it.
 pub(crate) const BAS_TAKERS: u8 = 1;
-/// The most posts round a `bas` charge to plant; the attack half past
-/// the planter and the posts plays as before.
+/// The most posts round a `bas` charge to plant; the attack half past the planter and the posts
+/// goes by rank.
 pub(crate) const BAS_POST_CAP: u8 = 2;
 const _: () = assert!(BAS_POST_CAP > 0);
 
-/// What a `bas` side's deal is for, by base index in the view: a charge
-/// ticking on one of its bases that a defuse can still beat (its spot and
-/// seconds left), else each base of the other side breached with no
-/// charge, at their charge spots.
+/// What a `bas` side's deal is for, by base index in the view: a charge on one of its bases that a
+/// defuse can still beat (its spot and seconds left), else each base of the other side breached
+/// with no charge, at their charge spots.
 enum BasCase {
     Defuse(usize, [f32; 3], Option<f32>),
     Plant(Vec<(usize, [f32; 3])>),
@@ -139,11 +127,9 @@ fn bas_case(view: &BotView) -> Option<BasCase> {
     (!bare.is_empty()).then_some(BasCase::Plant(bare))
 }
 
-/// `bas`, off one bot's view of its side: a charge ticking on one of its
-/// bases that a defuse can still beat wants [`BAS_TAKERS`], every other
-/// dealt bot posted in its room; else each base of the other side breached
-/// with no charge wants [`BAS_TAKERS`] to plant, [`BAS_POST_CAP`] posts in
-/// each one's room. Neither wants nothing.
+/// `bas`: a charge a defuse can still beat wants [`BAS_TAKERS`], every other dealt bot in its room;
+/// else each breached base of the other side with no charge wants [`BAS_TAKERS`] to plant and
+/// [`BAS_POST_CAP`] posts in its room.
 pub(crate) fn want_bas(view: &BotView) -> Option<Want> {
     let (bases, post_cap) = match bas_case(view)? {
         BasCase::Defuse(i, at, _) => (vec![(i, at)], None),
@@ -157,14 +143,9 @@ pub(crate) fn want_bas(view: &BotView) -> Option<Want> {
     })
 }
 
-/// Whether `takers_in` may deal a bot its mode's arm is on for: never a
-/// player's escort, whose goal comes before the part, so nobody would play it;
-/// on `bas` those `uo_target` sends at the charge: for a defuse the defend
-/// half, any bot near it, or all with none of the other side's bases left,
-/// each only while its run and the hold fit in the time left (a kept defuser
-/// that falls behind hands the defuse on); for a plant the attack half. Nor a
-/// tank's driver with a base to shell ([`tank_base`]), which comes before the
-/// part too.
+/// Whether `takers_in` may deal the bot: never a player's escort or a tank's driver with a base to
+/// shell, whose goals come before the part, so nobody would play it. On `bas` only those
+/// `uo_target` sends at the charge, a defuser only while its run and the hold fit in the time left.
 fn dealable(v: &BotView) -> bool {
     if v.follow.is_some() {
         return false;
@@ -186,8 +167,8 @@ fn dealable(v: &BotView) -> bool {
     }
 }
 
-/// A dealt bot's part, the ms it was dealt, and the part it plays until
-/// its [`delay`] from then passes (`None`: as before).
+/// A dealt bot's part, the ms it was dealt, and the part it plays until its [`delay`] from then
+/// passes (`None`: its own).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Dealt {
     slot: usize,
@@ -231,8 +212,7 @@ fn delay(slot: usize, at: i32) -> i32 {
     lo + (posts::draw(slot, at as u32, TAKE_SALT) % (hi - lo + 1) as u64) as i32
 }
 
-/// The deal over the world: each side's bots with their mode's arm on
-/// ([`takers_in`]). While none has it on nothing runs and nothing is kept.
+/// The deal over the world: each side's bots with their mode's arm on ([`takers_in`]).
 pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)], teams: &[i32]) {
     if !w
         .driver()
@@ -262,12 +242,9 @@ pub(super) fn deal_takers<W: BotWorld>(w: &mut W, views: &mut [(usize, BotView)]
     w.driver_mut().takers = kept;
 }
 
-/// [`deal_takers`] past its reads of the world: per side (axis 0, allies
-/// 1), its playing bots with `arm` on for their view's [`TakeMode`] that it
-/// may deal ([`dealable`]), are dealt against the want the first one's view
-/// reads ([`want_dom`] with `dom_takers` a flag, [`want_bas`]), and each
-/// one's [`BotView::take_part`] set to the part it plays. A new round, or no
-/// want, clears the side.
+/// [`deal_takers`] past its reads of the world: per side (axis 0, allies 1) its [`dealable`] bots
+/// with `arm` on are dealt against the want the first one's view reads ([`want_dom`],
+/// [`want_bas`]). A new round, or no want, clears the side.
 pub(super) fn takers_in(
     kept: &mut [Takers; 2],
     now: i32,
@@ -869,7 +846,7 @@ mod tests {
             tick(&mut kept, t + LATE, &mut views, &teams),
             vec![(1, taker(2)), (2, taker(2)), (3, taker(1)), (4, taker(1))]
         );
-        // Every flag held: no deal, today's play.
+        // Every flag held: no deal.
         set_flags(&mut views, &[HELD; 3]);
         let held = tick(&mut kept, 5000, &mut views, &teams);
         assert!(held.iter().all(|p| p.1.is_none()), "{held:?}");
@@ -914,8 +891,7 @@ mod tests {
 
     #[test]
     fn posts_round_one_point_are_capped() {
-        // Nothing held, one flag open: two take it, two cover it, and the
-        // rest play as today.
+        // Nothing held, one flag open: two take it, two cover it, and the rest get no part.
         let xs = [100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0];
         let (mut views, teams) = dom_side(&xs, &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
@@ -927,9 +903,8 @@ mod tests {
 
     #[test]
     fn extras_past_the_capped_posts_get_no_part() {
-        // Two held, two open, ten bots: four take, two cover each held
-        // flag, and the two highest ranks have no part (`uo.rs` then picks
-        // an open flag by rank as before).
+        // Two held, two open, ten bots: four take, two cover each held flag, and the two highest
+        // ranks have no part.
         let flags = [HELD, HELD, OPEN, OPEN];
         let xs = [
             0.0, 50.0, 100.0, 150.0, 1000.0, 1050.0, 2000.0, 2050.0, 3000.0, 3050.0,
@@ -1019,9 +994,8 @@ mod tests {
                 Some(BAS_POST_CAP)
             )
         );
-        // The attack half (even ranks: slots 1, 3, 5, 7) is dealt; slot 5,
-        // nearest the charge, plants and two more hold its room. The
-        // defend half and the attacker past the cap play as before.
+        // The attack half (even ranks: slots 1, 3, 5, 7) is dealt: slot 5, nearest the charge,
+        // plants and two more hold its room.
         let xs = [0.0, 2900.0, 1000.0, 2800.0, 2500.0, 2950.0, 500.0];
         let (mut views, teams) = bas_side(&xs, true, None);
         let mut kept = <[Takers; 2]>::default();
@@ -1059,9 +1033,8 @@ mod tests {
             (w.objectives, w.posts, w.post_cap),
             (vec![(0, OUR_CHARGE, BAS_TAKERS)], vec![OUR_CHARGE], None)
         );
-        // The defend half (slots 2, 4, 6) and the attackers near the charge
-        // (slot 3) are dealt: slot 4, nearest, defuses and the rest hold
-        // the room. Slots 1 and 5, attackers far off, play as before.
+        // The defend half (slots 2, 4, 6) and the attacker near the charge (slot 3) are dealt: slot
+        // 4, nearest, defuses and the rest hold the room.
         let xs = [2000.0, -500.0, -2000.0, -2900.0, 1500.0, 0.0];
         let (mut views, teams) = bas_side(&xs, true, Some(40.0));
         let mut kept = <[Takers; 2]>::default();

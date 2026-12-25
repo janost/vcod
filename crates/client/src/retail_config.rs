@@ -67,8 +67,6 @@ mod tests {
         seta m_pitch \"-0.022\"\nseta snd_volume \"0.4\"\nseta r_mode \"3\"\n\
         seta rate \"5000\"\nseta com_maxfps \"85\"\nexec other.cfg\nquit\n";
 
-    /// The name, the inverted mouse and the keys arrive, a key the player
-    /// cleared stays clear, and the video mode, rate and frame cap do not.
     #[test]
     fn name_mouse_and_keys_are_taken_and_the_rest_is_not() {
         let mut shell = Shell::new();
@@ -92,8 +90,6 @@ mod tests {
         assert_eq!(shell.bind("F"), Some("say \"nade  out\""));
     }
 
-    /// The file beside vcod's config is read, UO's under its own name, and
-    /// left as it was; with none, nothing changes.
     #[test]
     fn each_games_own_file_is_read() {
         let dir = tempfile::tempdir().unwrap();

@@ -1,16 +1,8 @@
-//! Candidate rules on trial: a rule a branch is still judging, read with
-//! [`on`] and off unless a test turns it on (`Server::test_bot_trial`, a
-//! scenario line's `trial=`, `bot_match`'s `TRIAL=`). A replay line then
-//! plays the census's match to the stall window without the rule and the
-//! window with it (docs/dev/testing.md, "Bot
-//! scenarios"). Master lists none: a rule merges unconditional. Without
-//! the `testing` feature [`on`] is `false` and the bots' pass sets nothing.
-//!
-//! The control is not a rule: [`Trials::CONTROL`] (a replay line's
-//! `control=1`, `bot_match`'s `CONTROL=1`) makes [`control`] true, and
-//! `Bot::rand` then steps its generator once more on each draw. Nothing
-//! else changes, so a line it frees is a line any change to the bots' play
-//! frees.
+//! Candidate rules on trial: a rule a branch is still judging, read with [`on`] and off unless a
+//! test, a scenario line's `trial=` or `bot_match`'s `TRIAL=` turns it on (docs/dev/testing.md,
+//! "Bot scenarios"). Master lists none. [`Trials::CONTROL`] (a line's `control=1`) is no rule: it
+//! makes `Bot::rand` step its generator once more a draw, so a line it frees is one any change to
+//! the bots' play frees.
 
 /// Every candidate's name, one bit each in [`Trials`]. A branch adds its
 /// own here and reads it with [`on`].
@@ -91,7 +83,6 @@ pub(crate) fn here() -> Trials {
     Trials::default()
 }
 
-/// Runs `f` with `t` on.
 pub(crate) fn enter<R>(t: Trials, f: impl FnOnce() -> R) -> R {
     #[cfg(any(test, feature = "testing"))]
     {
@@ -111,7 +102,6 @@ pub(crate) fn enter<R>(t: Trials, f: impl FnOnce() -> R) -> R {
 mod tests {
     use super::*;
 
-    /// The control is read inside [`enter`] only and is no named rule:
     /// [`on`] stays quiet for it with [`TRIALS`] empty.
     #[test]
     fn the_control_is_on_only_inside_its_pass() {

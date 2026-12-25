@@ -1,12 +1,6 @@
-//! Server-side bots: synthetic clients in `Server::clients` whose brains
-//! live here. A bot joins through the stock menus like any client (the
-//! driver in `server.rs` feeds this module the reliable server commands and
-//! sends back the `mr` replies), then sends real usercmds through pmove.
-//!
-//! The brain is pure: [`Bot::observe`] consumes server commands and returns
-//! `mr` replies, [`Bot::think`] returns the tick's usercmd from a read-only
-//! [`BotView`] the server fills. Everything wire- and VM-shaped stays in
-//! `server.rs`.
+//! The bots' brain. [`Bot::observe`] turns server commands into menu answers, [`Bot::think`] a
+//! read-only [`BotView`] into the tick's usercmd. `bots/driver.rs` feeds it through `BotWorld`, one
+//! impl a game.
 
 pub mod board;
 pub(crate) mod body;
@@ -174,9 +168,8 @@ pub struct Skill {
     /// `reaction_min + rand(reaction_spread)`.
     pub reaction_min: u32,
     pub reaction_spread: u32,
-    /// Ticks out of sight after which a returning target counts as new,
-    /// and the most a lost target is held (each loss holds it for a share
-    /// of its own, [`Bot::track`]).
+    /// Ticks out of sight after which a returning target counts as new, and the most a lost target
+    /// is held ([`Bot::track`] draws each loss's share).
     pub forget_ticks: u32,
     /// The most a look turns the view in one tick (`Bot::turn_toward`),
     /// degrees; on a target, a flick's mean a tick, 1.875 times it at its
@@ -233,13 +226,11 @@ pub struct Skill {
     pub open_reload: f32,
     /// Ticks a heard noise is kept before the walking view turns to it.
     pub noise_turn_ticks: u32,
-    /// The chance per mille a still, standing enemy near the edge of the
-    /// view, or far off in a moving looker's central view, is spotted on a
-    /// sight refresh, before its size and motion ([`eyes::spot`]); read
-    /// only with [`Bot::eyes`] on.
+    /// The chance per mille a still, standing enemy near the edge of the view, or far off in a
+    /// moving looker's central view, is spotted on a sight refresh, before its size and motion
+    /// ([`eyes::spot`]).
     pub spot_base: u16,
-    /// The share of lives that cross the last stretch to a site quietly
-    /// ([`Bot::quiet_stretch`]); read only with [`Bot::quiet`] on.
+    /// The share of lives that cross the last stretch to a site quietly ([`Bot::quiet_stretch`]).
     pub quiet_in: f32,
 }
 
@@ -277,7 +268,6 @@ impl Default for Skill {
     }
 }
 
-/// Why the brain asks for a respawn ([`Bot::take_kill`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Respawn {
     /// Held in a crease or stranded ([`Bot::wedged`]).
@@ -335,53 +325,38 @@ pub struct Bot {
     pub skill: Skill,
     /// Fighting from cover ([`cover`]).
     pub cover: cover::Cover,
-    /// Shares out an objective round with its team ([`team`]); off, it
-    /// plays as before team play did (a `bot_match` measuring arm).
+    /// Leads an own part in an objective round ([`team`]). A `bot_match` arm, as the switches
+    /// below.
     pub team_play: bool,
-    /// With [`Self::team_play`], keeps apart from its team on an objective
-    /// level: its own route noise, a walk behind a teammate just ahead,
-    /// a staggered round start and the S&D and `re` attack's flank and
-    /// rear ([`team::Squad`]); off, it moves as before
-    /// (a `bot_match` measuring arm).
+    /// With [`Self::team_play`], keeps apart from its team on an objective level: its own route
+    /// noise, a walk behind a teammate just ahead, a staggered round start and the attack's flank
+    /// and rear ([`team::Squad`]).
     pub squad: bool,
-    /// With [`Self::team_play`], plays its objective by posts: guards of
-    /// one objective spread over posts with cover round it and move between
-    /// them ([`posts`]); off, it guards from the
-    /// first spot in reach as before (a `bot_match` measuring arm).
+    /// With [`Self::team_play`], plays its objective by posts: one objective's guards spread over
+    /// posts with cover round it and move between them ([`posts`]).
     pub tactics: bool,
-    /// With [`Self::team_play`], an S&D defender goes to the site an enemy
-    /// was seen near ([`SdView::hot`]); off, it keeps its own site (a
-    /// `bot_match` measuring arm).
+    /// With [`Self::team_play`], an S&D defender goes to the site an enemy was seen near
+    /// ([`SdView::hot`]).
     pub converge: bool,
-    /// With [`Self::team_play`], walks to its objective by the way in the
-    /// driver dealt it ([`BotView::lane`]); off, straight there as before
-    /// (a `bot_match` measuring arm).
+    /// With [`Self::team_play`], walks to its objective by the way in the driver dealt it
+    /// ([`BotView::lane`]).
     pub lanes: bool,
-    /// With [`Self::tactics`], guards an objective from the ways in, with
-    /// at most one teammate near it, and leaves a post it was seen or shot
-    /// on ([`GuardHold::Far`]); off, round the
-    /// objective as with [`Self::tactics`] alone (a `bot_match` measuring arm).
+    /// With [`Self::tactics`], guards an objective from the ways in, with at most one teammate near
+    /// it, and leaves a post it was seen or shot on ([`GuardHold::Far`]).
     pub far: bool,
-    /// With [`Self::far`], a share of the guards walks back to the
-    /// objective with care on a cue (an enemy seen or heard near it, a
-    /// teammate killed there, an enemy on it), S&D defenders make for a
-    /// planted bomb with care, and on `ctf` the nearest teammates go for
-    /// the enemy carrying their flag when one of them sees him; off, they hold (a `bot_match` arm).
+    /// With [`Self::far`], a share of the guards walks back to the objective with care on a cue,
+    /// S&D defenders make for a planted bomb with care, and on `ctf` the nearest teammates go for
+    /// the enemy carrying their flag once one sees him.
     pub cues: bool,
-    /// With [`Self::squad`], walks farther behind a teammate ahead and
-    /// takes a way in from nearer its objective;
-    /// off, as with [`Self::squad`] alone (a `bot_match` arm).
+    /// With [`Self::squad`], walks farther behind a teammate ahead and takes a way in from nearer
+    /// its objective.
     pub travel: bool,
-    /// A `ctf` carrier keeps for its goal through a fight, and while its
-    /// own flag is away returns it from near or waits in cover near the
-    /// goal; off, it closes on what it sees and
-    /// stands in the goal (a `bot_match` arm).
+    /// A `ctf` carrier keeps for its goal through a fight, and while its own flag is away returns
+    /// it from near or waits in cover near the goal.
     pub ctf_carry: bool,
-    /// Experiments on a `ctf` carrier's run
-    /// home, off by default (none raised captures past the seed spread),
-    /// each switched on by its `bot_match` arm. `ctf_escort`: the
-    /// teammates nearest the carrier, and one of his flag's holders, walk
-    /// one ahead along his path and the rest behind his shoulders.
+    /// Off by default, as the next three: none raised captures past the seed spread. The teammates
+    /// nearest a `ctf` carrier, and one of his flag's holders, walk one ahead along his path and
+    /// the rest behind his shoulders.
     pub ctf_escort: bool,
     /// The carrier plans round where his side saw enemies of late and
     /// round the outposts by the flag he took.
@@ -391,11 +366,8 @@ pub struct Bot {
     /// On United Offensive the carrier sprints on from an enemy in sight
     /// behind or beside him instead of turning the gun on him.
     pub ctf_sprint: bool,
-    /// Experiments on a `ctf` flag's guards
-    /// once the flag is taken, off by default (none raised captures past
-    /// the seed spread). `ctf_watch`: a guard near the flag's home holds
-    /// the outpost nearest it that sees the carrier's way out, looking at
-    /// that way, instead of making for his goal.
+    /// Off by default, as the next two. A guard near a taken `ctf` flag's home holds the outpost
+    /// nearest it that sees the carrier's way out, instead of making for his goal.
     pub ctf_watch: bool,
     /// The guards near the flag's home close on the carrier along his way
     /// out instead of making for his goal.
@@ -403,18 +375,14 @@ pub struct Bot {
     /// The guards of a `ctf` flag at home hold outposts from a band
     /// nearer it ([`posts::CTF_NEAR_BAND`]).
     pub ctf_near: bool,
-    /// A near miss ([`BotView::near_miss`]) makes it duck where it stands,
-    /// turn its watch to the shooter and leave the outpost it holds
-    /// ([`Bot::hear_near_miss`]); a `bot_match` arm.
+    /// A near miss ([`BotView::near_miss`]) makes it duck where it stands, turn its watch to the
+    /// shooter and leave the outpost it holds ([`Bot::hear_near_miss`]).
     pub duck: bool,
-    /// Ticks left on a near miss's crouch, and its look: the shooter's
-    /// bearing and the ticks left.
+    /// Ticks left on a near miss's crouch, and its look: the shooter's bearing and the ticks left.
     duck_ticks: u32,
     duck_look: Option<(f32, u32)>,
-    /// Hears enemy steps ([`BotView::step`]) and turns its watch, or a
-    /// walker's view within its glance cap, toward them
-    /// ([`Bot::hear_step`]); a `bot_match` arm, on by default. The posts'
-    /// contact cue hears steps either way.
+    /// Turns its watch, or a walker's view within its glance cap, toward enemy steps
+    /// ([`Bot::hear_step`]). The posts' contact cue hears steps either way.
     pub steps: bool,
     /// The heard step's look under way.
     step_look: Option<StepLook>,
@@ -424,19 +392,13 @@ pub struct Bot {
     /// The walking contact look turned the view last think, or its
     /// hand-back runs: the look may go on through its own hand-back.
     contact_turned: bool,
-    /// The driver probed the watch walls for this think's `enemy_from`
-    /// draw ([`Bot::reads_watch_walls`], read at the think's start as the
-    /// driver read it).
+    /// The driver probed the watch walls for this think's `enemy_from` draw
+    /// ([`Bot::reads_watch_walls`]).
     from_probed: bool,
-    /// Spots an enemy at the edge of its view, or past 600 units anywhere
-    /// in it while it moves, by chance, by its size and its motion across
-    /// the view, and reacts later to a small one or a
-    /// head alone ([`eyes::spot`], [`eyes::slow`]); off, every enemy in the
-    /// sight cone is spotted at once. On by default; a `bot_match` arm.
-    /// Each of its parts acts only where [`Self::eyes_parts`] has it on
-    /// ([`Self::sees`]).
+    /// Spots an enemy at the edge of its view, or past 600 units anywhere in it while it moves, by
+    /// chance ([`eyes::spot`], [`eyes::slow`]); off, every enemy in the sight cone at once. Each
+    /// part acts only where [`Self::eyes_parts`] has it on.
     pub eyes: bool,
-    /// [`Self::eyes`]'s parts, all on by default.
     pub eyes_parts: eyes::Parts,
     /// With [`Self::eyes`], a walker's watch on the openings beside its
     /// path ([`eyes::Openings`]).
@@ -449,32 +411,26 @@ pub struct Bot {
     /// The way in its post's watch last looked at
     /// ([`GuardPost::approach`]): another draws the watch again.
     watched_way: Option<[f32; 3]>,
-    /// Answers a teammate's "Follow me": walks behind him and watches his
-    /// back ([`BotView::follow`]). On by default; `vc_bot_follow` and the
-    /// `bot_match` arm set it ([`Bot::follow_cvar`]).
+    /// Answers a teammate's "Follow me" ([`BotView::follow`]). `vc_bot_follow` sets it
+    /// ([`Bot::follow_cvar`]).
     pub follow: bool,
     /// The `vc_bot_follow` value [`Bot::follow_cvar`] last applied.
     follow_seen: bool,
-    /// An S&D attacker's guards round a planter each watch a way a retake
-    /// comes by; round the planted bomb the near guard stays at it, from
-    /// three guards up the next holds a post with a line to it, and the
-    /// rest the retake's lanes first (`driver::deal_far`). On by default;
-    /// a `bot_match` arm.
+    /// An S&D attacker's guards round a planter each watch a way a retake comes by; round the
+    /// planted bomb the near guard stays at it, from three guards up the next holds a post with a
+    /// line to it, and the rest the retake's lanes (`driver::deal_far`).
     pub plant_watch: bool,
     /// The escort's watch turned the view last think, or its hand-back
     /// runs: the watch may go on through its own hand-back.
     escort_turned: bool,
-    /// Retakes a planted bomb with its side: gathers behind a way in, goes
-    /// in on its go, and as the defuser goes second ([`SdView::retake`]).
-    /// On by default; a `bot_match` arm.
+    /// Retakes a planted bomb with its side: gathers behind a way in, goes in on its go, and as the
+    /// defuser goes second ([`SdView::retake`]).
     pub retake: bool,
-    /// Attacks a site as a side: holds at its way in while a teammate goes
-    /// through it ([`BotView::entry_hold`]), and looks at the spots a
-    /// defender may hold on its way in ([`BotView::preaim`]). On by
-    /// default; a `bot_match` arm.
+    /// Attacks a site as a side: holds at its way in while a teammate goes through it
+    /// ([`BotView::entry_hold`]), and looks at the spots a defender may hold on its way in
+    /// ([`BotView::preaim`]).
     pub push: bool,
-    /// [`Self::push`]'s parts, each on unless `bot_match`'s `PUSH_ENTRY=0`
-    /// or `PUSH_AIM=0`: the held entry, and the pre-aim look.
+    /// [`Self::push`]'s parts: the held entry, and the pre-aim look.
     pub push_entry: bool,
     pub push_aim: bool,
     /// Ticks held for a teammate's entry this life
@@ -490,28 +446,21 @@ pub struct Bot {
     /// The pre-aim look turned the view last think, or its hand-back runs:
     /// the look may go on through its own hand-back.
     preaim_turned: bool,
-    /// Crosses the last stretch to a site crouched, with no step sound, in
-    /// the lives [`Skill::quiet_in`] picks ([`Bot::quiet_stretch`]). A
-    /// `bot_match` arm, on by default.
+    /// Crosses the last stretch to a site crouched, with no step sound, in the lives
+    /// [`Skill::quiet_in`] picks ([`Bot::quiet_stretch`]).
     pub quiet: bool,
-    /// In `tdm` and `war` a roam is drawn toward what its side's board
-    /// holds: the contacts it reads and where enemies kept turning up
-    /// (`board::Board::roam_pulls`). On by default; a `bot_match` arm.
+    /// In `tdm` and `war` a roam is drawn toward what its side's board holds: the contacts it reads
+    /// and where enemies kept turning up (`board::Board::roam_pulls`).
     pub roam_board: bool,
-    /// In `dom` (not CoD4 `koth`), dealt a part by its side's takers' deal:
-    /// two (three on CoD4) take each flag the side does not hold, two hold
-    /// far posts round each it holds (with none held, round the open flag
-    /// nearest the side), and the rest play as before
-    /// ([`BotView::take_part`]). On by default; a `bot_match` arm.
+    /// In `dom` (not CoD4 `koth`) two (three on CoD4) take each flag the side does not hold, two
+    /// hold far posts round each it holds, or round the open flag nearest it while it holds none,
+    /// and the rest play their own part ([`BotView::take_part`]).
     pub dom_take: bool,
-    /// In `bas`, dealt a part by its side's takers' deal at a charge: one
-    /// plants the other side's bare breached base or defuses a charge on
-    /// its own, and others hold the charge's room
-    /// ([`BotView::take_part`]). Read with `shoot` on only
-    /// ([`Self::deals_bas`]). On by default; a `bot_match` arm.
+    /// In `bas` one plants the other side's bare breached base or defuses a charge on its own, and
+    /// others hold the charge's room ([`BotView::take_part`]). Read with `shoot` on only
+    /// ([`Self::deals_bas`]).
     pub bas_take: bool,
-    /// This life crosses quietly: a hash of [`Self::slot`] and
-    /// [`Self::lives`] under [`Skill::quiet_in`], never a draw.
+    /// A hash of [`Self::slot`] and [`Self::lives`] under [`Skill::quiet_in`], never a draw.
     quiet_life: bool,
     /// Lives begun, a survivor's new round among them.
     lives: u32,
@@ -524,16 +473,13 @@ pub struct Bot {
     /// ([`Bot::reads_board_in`]).
     #[cfg(test)]
     pub board_probe: bool,
-    /// With [`Self::tactics`], a side's guards are dealt cover posts
-    /// ([`posts::Posts::covers`]): they crouch only hull down, watch the
-    /// nearest way in, and step out from a corner and back
-    /// ([`posts::peek`]); off, the plain posts (a `bot_match` arm).
+    /// With [`Self::tactics`], a side's guards are dealt cover posts ([`posts::Posts::covers`]):
+    /// they crouch only hull down, watch the nearest way in, and step out from a corner and back
+    /// ([`posts::peek`]).
     pub posts: bool,
-    /// With [`Self::tactics`], a side's guards patrol: drawn holds
-    /// ([`posts::patrol_hold`]), the next post on the same lane walked at
-    /// walk pace, glances off the watch ([`Bot::patrol_watch`]), and the
-    /// spare far guards on a circuit ([`posts::deal_circuit`]); off,
-    /// the plain holds and watch (a `bot_match` arm).
+    /// With [`Self::tactics`], a side's guards patrol: drawn holds ([`posts::patrol_hold`]), the
+    /// next post on the same lane at walk pace, glances off the watch ([`Bot::patrol_watch`]), and
+    /// the spare far guards on a circuit ([`posts::deal_circuit`]).
     pub patrol: bool,
     /// The point its objective centres on, read at the top of the last
     /// think ([`Bot::objective_point`]).
@@ -546,22 +492,17 @@ pub struct Bot {
     /// Ticks left on the hold a one-life round starts with
     /// ([`team::START_HOLD`]).
     start_hold: u32,
-    /// Moves while it fights: strafes on the sights, backs off a close
-    /// enemy with a bolt rifle, lies down at range ([`Bot::footwork`]);
-    /// off, it stands still on the sights as before (a `bot_match` arm).
+    /// Moves while it fights: strafes on the sights, backs off a close enemy with a bolt rifle,
+    /// lies down at range ([`Bot::footwork`]).
     pub footwork: bool,
-    /// Knows who shot it and keeps its target ([`pick_enemy`],
-    /// [`Bot::track`], [`Bot::face_hurt`]) and sees in a cone
-    /// ([`Skill::fov_deg`]); off, it fights the nearest enemy in sight all
-    /// round, as before (a `bot_match` measuring arm).
+    /// Knows who shot it and keeps its target ([`pick_enemy`], [`Bot::track`], [`Bot::face_hurt`])
+    /// and sees in a cone ([`Skill::fov_deg`]).
     pub aware: bool,
-    /// Varies its peeks from cover and comes at a lost enemy's spot from a
-    /// vantage over it ([`cover`], [`hunt`]); off, it peeks the one way
-    /// and walks onto the spot, as before (a `bot_match` measuring arm).
+    /// Varies its peeks from cover and comes at a lost enemy's spot from a vantage over it
+    /// ([`cover`], [`hunt`]).
     pub wary: bool,
-    /// Aims as a hand does ([`aim`]); off, the old aim:
-    /// straight turns, a jittered error, every sway and kick taken back at
-    /// once (a `bot_match` measuring arm).
+    /// Aims as a hand does ([`aim`]); off: straight turns, a jittered error, every sway and kick
+    /// taken back at once.
     pub human_aim: bool,
     /// Thinks run, so the aim knows a want from last tick.
     clock: u32,
@@ -570,26 +511,22 @@ pub struct Bot {
     /// The ticks this bot hunts the enemy it last lost, drawn while it saw
     /// him ([`hunt::SEARCH_SPREAD`]); 0 hunts for [`Bot::hunt_ticks`].
     search_ticks: u32,
-    /// The team the team menu is answered with.
     team: String,
     /// The menu retail last named in `v g_scriptMainMenu`; the `t` that
     /// follows opens it.
     main_menu: String,
-    /// The menu index answered last: a script that refuses the answer
-    /// reopens the menu, which gets no second one. Another menu in between
-    /// makes it a new question (a team move and one back).
+    /// The menu index answered last: a script that refuses the answer reopens the menu, which gets
+    /// no second one. Another menu in between makes it a new question.
     answered: Option<i32>,
     /// The menu index opened while [`Self::menus_held`], still to answer.
     unanswered: Option<i32>,
     /// The script's menu loop waits out the bot's yell and would lose an
     /// answer; the driver sets it ahead of [`Self::observe`] each tick.
     menus_held: bool,
-    // The tick's usercmd is stamped with the server's own clock; the driver
-    // stamps it, so the brain carries only the input state below.
-    /// The bot's own generator: its brain's draws and its path's
-    /// (`nav::Follower::waypoint`), never the server's shared `rand()`
-    /// the spread, the recoil and the melee roll take, so one bot's
-    /// choices never move another's.
+    // The driver stamps the tick's usercmd with the server's clock, so the brain carries only the
+    // input state below.
+    /// The bot's own generator, for its brain's draws and its path's (`nav::Follower::waypoint`):
+    /// never the server's shared `rand()`, so one bot's choices move no other's.
     pub(crate) rng: u64,
     /// Wander heading, degrees, wire convention.
     heading: f32,
@@ -648,10 +585,9 @@ pub struct Bot {
     /// The last think's view was set by a fight, a hurt look, a cover
     /// peek, a recalled spot, a throw or a retreat, not the walk.
     view_owned: bool,
-    /// The walking view is on its way back to the path's heading at
-    /// `walk_turn_deg` a tick since an owner let it go ([`Bot::view_owned`]),
-    /// until it faces the heading or the walk takes it there at once. False
-    /// while an owner holds the view, and over a death.
+    /// The walking view is on its way back to the path's heading at `walk_turn_deg` a tick since an
+    /// owner let it go ([`Bot::view_owned`]), until it faces the heading or the walk takes it there
+    /// at once.
     handing_back: bool,
     /// Ticks since the body was last on the rungs, and whether the spell
     /// under way began within [`RUNG_GRACE`] of them.
@@ -673,9 +609,8 @@ pub struct Bot {
     target: Option<Target>,
     /// Where to go looking once nothing is in sight.
     recall: Option<Recall>,
-    /// Engagement footwork: the strafe direction (`right`), the ticks left
-    /// on it, and the ticks left on a crouch; whether the spell moves on
-    /// the sights, and the ticks left lying down.
+    /// The strafe direction (`right`), the ticks left on it and on a crouch, whether the spell
+    /// moves on the sights, and the ticks left lying down.
     strafe: i8,
     strafe_ticks: u32,
     crouch_ticks: u32,
@@ -703,19 +638,15 @@ pub struct Bot {
     switch_idle: u32,
     /// The weapon a grenade throw hands back to.
     rifle: u8,
-    /// The last weapon `ps.weapon` held, which the cmd keeps asking for
-    /// while the hands are empty: a real client's byte is its selection,
-    /// and after `enableWeapon` the pickup reads only the byte
-    /// (coduo-diff.md 22).
+    /// The last weapon `ps.weapon` held, which the cmd keeps asking for while the hands are empty:
+    /// after `enableWeapon` the pickup reads only the byte (coduo-diff.md 22).
     armed: u8,
-    /// A weapon switch under way: the byte every cmd carries until
-    /// `ps.weapon` reads it (docs/dev/traps.md, "Wire and netcode", "The cmd's
-    /// weapon byte").
+    /// The byte every cmd carries until `ps.weapon` reads it (docs/dev/traps.md, "Wire and
+    /// netcode", "The cmd's weapon byte").
     switch_to: Option<u8>,
-    /// `bas` launchers tapped for with nothing taken, and health items and
-    /// heard or remembered spots no body reaches (`Bot::track_heal`,
-    /// `Bot::track_recall`), and the ticks each stays passed over
-    /// ([`SHUN_TICKS`]); the last launcher tapped and its taps.
+    /// Launchers that gave nothing, and health items and spots no body reaches (`Bot::track_heal`,
+    /// `Bot::track_recall`), with the ticks each stays passed over ([`SHUN_TICKS`]); the last
+    /// launcher tapped and its taps.
     shunned: Vec<([f32; 3], u32)>,
     tapped: Option<([f32; 3], u32)>,
     /// The `bas` launcher walked to, the nearest the body has come to it
@@ -784,10 +715,9 @@ pub struct Bot {
     own_frag: Option<([f32; 3], u32)>,
     /// The live frags it remembers, nearest first ([`Bot::keep_frags`]).
     frags: Vec<LiveFrag>,
-    /// A yell for the driver to send as a quick message (`yell`), and
-    /// whether the body played last think and a round restart came since
-    /// ([`Bot::rearm`]): the first think alive after either starts a
-    /// round of a one-life gametype.
+    /// A yell for the driver to send as a quick message (`yell`), and whether the body played last
+    /// think and a round restart came since: the first think alive after either starts a round of a
+    /// one-life gametype.
     yell: Option<yell::Yell>,
     alive: bool,
     round_start: bool,
@@ -812,9 +742,8 @@ pub struct Bot {
     ignored: Option<(usize, u32)>,
     /// Ticks the bipod stays down with no enemy.
     lmg_linger: u32,
-    /// A throw turned away from an enemy that came inside the blast: the
-    /// yaw it goes to. And the ticks a throw has been held past its release
-    /// for the view to come round onto its yaw.
+    /// The yaw a throw goes to, turned away from an enemy inside the blast; and the ticks it has
+    /// been held past its release for the view to come round.
     throw_away: Option<f32>,
     /// Ticks the hold has waited for the pin ([`PIN_WAIT_TICKS`]).
     pin_wait: u32,
@@ -848,9 +777,8 @@ pub struct Bot {
     pub(crate) last_seen_seq: i32,
     /// The client-command sequence the bot's own replies use.
     pub(crate) next_command_seq: i32,
-    /// The retreat (`bots/retreat.rs`): whether this bot retreats at all,
-    /// the one under way, the health the last hurt one started at, and
-    /// whether this dry clip already had its retreat.
+    /// The retreat (`bots/retreat.rs`): whether this bot retreats at all, the one under way, the
+    /// health the last hurt one started at, and whether this dry clip already had its retreat.
     retreat_on: bool,
     /// `vc_bot_retreat`, applied by the bot pass ([`Bot::allow_retreat`]).
     retreat_cvar: bool,
@@ -941,7 +869,6 @@ impl Bot {
         crate::game::host::rand_int(&mut self.rng)
     }
 
-    /// The team the team menu is answered with.
     pub fn team(&self) -> &str {
         &self.team
     }
@@ -981,13 +908,9 @@ impl Bot {
         self.eyes && self.eyes_parts.has(p)
     }
 
-    /// Reads its side's threat board ([`board::Board`]) on a level that is
-    /// S&D or not (`sd`): the driver writes a side's board only while one
-    /// of its bots does (`driver::write_boards`). In S&D the retake prices
-    /// its ways off it, and the push takes the sightings by its site first
-    /// ([`BotView::preaim`]). In every mode a still bot's look reads it
-    /// ([`BotView::contact`]), and with [`Self::roam_board`] its roam does
-    /// (acting in `tdm` and `war` only).
+    /// The driver writes a side's board ([`board::Board`]) only while one of its bots reads it
+    /// (`driver::write_boards`): a still bot's look in every mode ([`BotView::contact`]), a roam
+    /// ([`Self::roam_board`]), and in S&D (`sd`) the retake's ways and the push.
     pub(crate) fn reads_board_in(&self, sd: bool) -> bool {
         #[cfg(test)]
         if self.board_probe {
@@ -1029,10 +952,9 @@ impl Bot {
         self.push_site(view).map(objective::site_ring)
     }
 
-    /// The bot may hold at its way in for a teammate's entry
-    /// ([`BotView::entry_hold`]): no enemy in view, no hit since
-    /// [`fight::HURT_LOOK_MS`], no seen enemy remembered (a heard noise
-    /// holds), and no bomb to carry.
+    /// May hold at its way in for a teammate's entry ([`BotView::entry_hold`]): no enemy in view,
+    /// no hit since [`fight::HURT_LOOK_MS`], no seen enemy remembered (a heard noise holds), and no
+    /// bomb to carry.
     pub(crate) fn entry_free(&self, view: &BotView) -> bool {
         view.enemy.is_none()
             && !view.hurt.is_some_and(|h| h.ago_ms < fight::HURT_LOOK_MS)
@@ -1045,15 +967,12 @@ impl Bot {
         self.entry_held
     }
 
-    /// The bot holds for a teammate's entry ([`BotView::entry_hold`]).
     pub(super) fn entry_holds(&self, view: &BotView) -> bool {
         self.push && self.push_entry && view.entry_hold.is_some() && self.entry_free(view)
     }
 
-    /// Where the bot wants to be this tick: the enemy it sees, else the
-    /// spot it remembers or heard, else anywhere far. Asked before
-    /// [`Bot::think`], which then follows the waypoint the server planned
-    /// toward it.
+    /// The enemy it sees, else the spot it remembers or heard, else anywhere far. Asked before
+    /// [`Bot::think`], which then follows the waypoint the server planned toward it.
     pub fn goal(&self, view: &BotView) -> Goal {
         match self.goal_any(view) {
             // A burning hull's second blast went off where the bot's noise
@@ -1064,10 +983,9 @@ impl Bot {
         }
     }
 
-    /// A live frag past the flight's reach but within [`FLEE_WAIT`], with
-    /// the point goal `p` nearer it across than the bot: the bot stands
-    /// until it goes off. Walked on, the bot came into the reach, ran out
-    /// of it and turned back, a tick or two each.
+    /// The point goal `p` lies past a live frag beyond the flight's reach but within [`FLEE_WAIT`]:
+    /// the bot stands until it goes off. Walked on, it comes into the reach, runs out and turns
+    /// back every few ticks.
     fn frag_ahead(view: &BotView, p: [f32; 3]) -> bool {
         view.frag_wait.is_some_and(|f| {
             let across = |a: [f32; 3]| (a[0] - f[0]).hypot(a[1] - f[1]);
@@ -1100,7 +1018,6 @@ impl Bot {
         Self::escort_holds(view) && self.goal_any(view) == Goal::Hold
     }
 
-    /// The bot stands for a frag ahead ([`Self::frag_ahead`]).
     pub(super) fn waits_on_frag(&self, view: &BotView) -> bool {
         view.frag_wait.is_some()
             && matches!(self.goal_any(view), Goal::To(p) if Self::frag_ahead(view, p))
@@ -1179,10 +1096,9 @@ impl Bot {
         Goal::Roam
     }
 
-    /// `bot_match`'s still split: what the last think's goal came from, in
-    /// [`Self::goal_any`]'s order, a near miss's crouch and an unstick
-    /// spell over it. A post held reads `post`, which the driver splits by
-    /// kind (`BotDriver::still_why`). Recorded only with [`STILL_BY`] on.
+    /// `bot_match`'s still split: what the last think's goal came from, in [`Self::goal_any`]'s
+    /// order, a near miss's crouch and an unstick spell over it. A post held reads `post`, which
+    /// the driver splits by kind (`BotDriver::still_why`).
     #[cfg(any(test, feature = "testing"))]
     pub fn why(&self) -> &'static str {
         self.why
@@ -1375,12 +1291,9 @@ impl Bot {
         &self.frags
     }
 
-    /// Remembers the frags of `view` within the bot's reach ([`FLEE_WAIT`]
-    /// across, [`FLEE_HEIGHT`] up or down), each where it last saw it, until
-    /// it has gone off or the bot is dead or out of the play: the next view
-    /// starts from them ([`live_frags`]). The driver does it as it builds the
-    /// view. One it knows of is kept at any distance, or it would know anew
-    /// where that one rolled to.
+    /// Remembers the live frags within reach ([`FLEE_WAIT`] across, [`FLEE_HEIGHT`] up or down),
+    /// each where it last saw it, until it has gone off. One it knows of is kept at any distance,
+    /// or it would know anew where that one rolled to.
     pub(crate) fn keep_frags(&mut self, view: &BotView) {
         self.frags.clear();
         if view.dead || !view.playing {
@@ -1393,10 +1306,9 @@ impl Bot {
         self.frags.truncate(MOST_FRAGS);
     }
 
-    /// Marks this life's frag in the air ([`Self::own_frag`]) in `view` as a
-    /// live one at its target, the nearest where the view holds none. The
-    /// driver does it as it builds the view, so the way the server plans and
-    /// the think run from the same frags. Why: `docs/dev/traps.md`, Bots.
+    /// Marks this life's frag in the air ([`Self::own_frag`]) in `view` as a live one at its
+    /// target, the nearest where the view holds none, so the server's plan and the think run from
+    /// the same frags (`docs/dev/traps.md`, Bots).
     pub(crate) fn mark_own_frag(&self, view: &mut BotView) {
         let Some((at, _)) = (self.own_frag).filter(|f| f.1 > 0 && view.playing && !view.dead)
         else {
@@ -1475,9 +1387,7 @@ impl Bot {
         if self.fight_left == Some(keys) {
             self.fight_left = Some((cmd.forward, cmd.right));
         }
-        // Overlapping a terrain patch the move lets it walk into, a body
-        // that ducked could never stand again: mp_cassino's ledge at
-        // (5779, -1990, 82) held one prone for 100 s.
+        // No stance key where a standing box starts solid: it could not rise again.
         if Self::no_rise(view) {
             cmd.wbuttons &= !(msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE);
             cmd.up = cmd.up.max(0);
@@ -1499,9 +1409,8 @@ impl Bot {
             }
         }
         self.alive = living;
-        // The walk asks for the contact look only while the bot stands or
-        // walks in, so its end is read here, on the state the next tick's
-        // contact reads.
+        // The walk asks for the contact look only while the bot stands or walks in, so its end is
+        // read here, on the state the next tick's contact reads.
         if self.still_looks() && !(self.still_free(view) && self.reads_contact(view)) {
             self.end_still_look();
         }
@@ -1527,13 +1436,9 @@ impl Bot {
             && view.seat.is_none()
     }
 
-    /// With [`Bot::duck`] on, ahead of the brain: a near miss starts the
-    /// crouch of a body standing at rest ([`DUCK_REST_SPEED`]),
-    /// [`DUCK_TICKS`] plus a draw of [`DUCK_SPREAD`], and turns the
-    /// standing watch to the shooter's eye for [`DUCK_LOOK_TICKS`]
-    /// ([`Bot::duck_watch`]); the driver burns the outpost it holds. Both
-    /// run out by the tick, used or not. A body on the move keeps its pace
-    /// (docs/dev/traps.md, "Bots").
+    /// A near miss crouches a body at rest ([`DUCK_REST_SPEED`]) and turns the standing watch to
+    /// the shooter's eye for [`DUCK_LOOK_TICKS`] ([`Bot::duck_watch`]). A body on the move keeps
+    /// its pace: crouched, it jams the teammates behind it.
     fn hear_near_miss(&mut self, view: &BotView) {
         if !self.duck {
             return;
@@ -1559,11 +1464,9 @@ impl Bot {
         self.duck_look = Some((flat_yaw(view.origin, eye), DUCK_LOOK_TICKS));
     }
 
-    /// With [`Bot::steps`] on, ahead of the brain: a heard step
-    /// ([`BotView::step`]) starts a look at it held [`STEP_HOLD_TICKS`] by
-    /// skill past the turn's delay, and a later one moves it, at most every
-    /// [`STEP_MOVE_TICKS`]. Off the ground's play, or with the arm off, it
-    /// ends.
+    /// A heard step ([`BotView::step`]) starts a look at it held [`STEP_HOLD_TICKS`] by skill past
+    /// the turn's delay; a later one moves it, at most every [`STEP_MOVE_TICKS`]. Off the ground's
+    /// play, or with the arm off, it ends.
     fn hear_step(&mut self, view: &BotView) {
         if !self.steps {
             self.step_look = None;
@@ -1606,14 +1509,9 @@ impl Bot {
         Some(flat_yaw(view.origin, l.at))
     }
 
-    /// The yaw a still bot watches this think, `None` to keep the walk's
-    /// own: toward the contact its side met the enemy at
-    /// ([`BotView::contact`]), held [`BOARD_LOOK_HOLD_TICKS`] by skill
-    /// ([`Self::start_look`]). A walker's look toward `enemy_from` ends
-    /// here: a still bot draws its heading toward it instead. The walk asks
-    /// only while the bot stands; [`Self::still_free`] ends it, and so does
-    /// [`Self::think`] once the bot neither stands nor walks in
-    /// ([`Self::reads_contact`]).
+    /// The yaw a still bot watches this think, `None` for the walk's own: toward its side's contact
+    /// ([`BotView::contact`]), held [`BOARD_LOOK_HOLD_TICKS`] by skill. [`Self::still_free`] ends
+    /// it, and so does a bot that neither stands nor walks in ([`Self::think`]).
     fn still_yaw(&mut self, view: &BotView) -> Option<f32> {
         let free = self.still_free(view);
         if !free || self.still_look.is_some_and(|l| l.since == FROM_SINCE) {
@@ -1628,13 +1526,9 @@ impl Bot {
         self.look_yaw(view)
     }
 
-    /// The yaw a walker to its post or along its lane ([`Self::walks_in`])
-    /// glances toward this think: its side's contact, else where the enemy
-    /// comes from, under [`Self::start_look`]'s rules. `glance` maps a yaw
-    /// to the one the walk turns to, `None` where it cannot turn to it; a
-    /// cue it cannot turn to starts no look, so the bot still looks at it
-    /// once still, and a look already held runs out first. `None` keeps
-    /// the walk's own look.
+    /// The yaw a walker glances toward: its side's contact, else where the enemy comes from
+    /// ([`Self::start_look`]). `glance` maps a yaw to the one the walk turns to; a cue it cannot
+    /// turn to starts no look, so the bot still looks at it once still.
     fn walk_look_yaw(
         &mut self,
         view: &BotView,
@@ -1655,11 +1549,9 @@ impl Bot {
         self.look_yaw(view).and_then(glance)
     }
 
-    /// A cue first written at another time than the held look's, or
-    /// [`BOARD_LOOK_MOVE`] from its spot, starts a look held
-    /// [`BOARD_LOOK_HOLD_TICKS`] by skill; the one already looked at starts
-    /// none. A walker starts only a look it can turn to
-    /// ([`Self::walk_look_yaw`]).
+    /// A cue first written at another time than the held look's, or [`BOARD_LOOK_MOVE`] from its
+    /// spot, starts a look held [`BOARD_LOOK_HOLD_TICKS`] by skill. A walker starts only a look it
+    /// can turn to ([`Self::walk_look_yaw`]).
     fn start_look(&mut self, at: [f32; 3], since: i32) {
         if self.starts_look(at, since) {
             let hold = skill::by_level(&BOARD_LOOK_HOLD_TICKS, self.skill.level);
@@ -1696,7 +1588,6 @@ impl Bot {
             && !self.recall.is_some_and(|r| r.look.is_some_and(|n| n > 0))
     }
 
-    /// A still look is under way ([`Self::still_yaw`]).
     fn still_looks(&self) -> bool {
         self.still_look.is_some_and(|l| self.clock < l.until)
     }
@@ -1794,15 +1685,13 @@ impl Bot {
             self.armed = w;
         }
         cmd.weapon = self.armed;
-        // Death and spectatorship outrank the stage machine: a corpse still
-        // in a grenade phase must reach the respawn press below, not sit in
-        // `think_cook` forever.
+        // Death and spectating outrank the stage machine: a corpse in a grenade phase must reach
+        // the respawn press below.
         if view.dead {
             if self.respawn_ticks == 0 {
                 self.deaths = self.deaths.wrapping_add(1);
-                // Killed with the pin out, it drops the frag live, in all four
-                // games (cod11-combat.md 5.1 step 5). On CoD2 and CoD4 the pin
-                // follows the key to the frag.
+                // Killed with the pin out, it drops the frag live, in all four games
+                // (cod11-combat.md 5.1 step 5). On CoD2 and CoD4 the pin follows the key.
                 let live = match self.stage {
                     Stage::Cook { .. } => true,
                     Stage::ToGrenade => !view.frag_put_back,
@@ -1812,8 +1701,7 @@ impl Bot {
                     self.own_frag = Some((view.origin, grenade::OWN_FRAG_TICKS));
                 }
             }
-            // Not while its own frag is live: the spawn the script picks may
-            // lie beside it (traps.md, Bots).
+            // Not while its own frag is live: the spawn the script picks may lie beside it.
             if self.own_frag.is_none() || self.respawn_ticks < RESPAWN_DELAY - 1 {
                 self.respawn_ticks += 1;
             }
@@ -1825,10 +1713,8 @@ impl Bot {
             self.recall = None;
             self.end_life();
             self.vehicle_life_over();
-            // The stock death flow polls the use key only after its own
-            // `wait 2` (dm.gsc, `waitRespawnButton`), so a one-shot press
-            // lands before any poll reads it; retry every second, the way
-            // the probe's target does.
+            // The stock death flow polls the use key only after its own `wait 2` (dm.gsc,
+            // `waitRespawnButton`): a one-shot press lands before any poll, so press each second.
             let since_death = self.respawn_ticks.saturating_sub(RESPAWN_DELAY);
             if self.respawn_ticks >= RESPAWN_DELAY && since_death % RESPAWN_RETRY < 2 {
                 cmd.buttons = msg::BUTTON_USE;
@@ -1851,9 +1737,8 @@ impl Bot {
         if view.seat.is_some() {
             self.retreat = None;
         }
-        // The memory runs in a seat and on the walk to one too: without it a
-        // driver's goal was the tick's raw noise, gone on the next, and each
-        // flip planned the hull a new route.
+        // Runs in a seat and on the walk to one too, so a driver's goal holds between noises: each
+        // flip plans the hull a new route.
         self.remember(view);
         if let Some(cmd) = self.think_vehicle(view, cmd) {
             return cmd;
@@ -1861,9 +1746,8 @@ impl Bot {
         if self.wedged(view) && !view.one_life {
             self.kill = Some(Respawn::Stuck);
         }
-        // Nothing left to fire: a respawn brings the kit back. A `bas`
-        // defender stood dry at its base for twenty minutes, an attacker
-        // in its sight. Not while a `bas` bot fetches a weapon lying near.
+        // Nothing left to fire: a respawn brings the kit back. Not while a `bas` bot fetches a
+        // weapon lying near.
         self.dry_ticks = if Self::dry(view) {
             self.dry_ticks + 1
         } else {
@@ -1890,11 +1774,8 @@ impl Bot {
             self.marker_reached = Some(m);
             self.marker_near = None;
         }
-        // A switch the weapon machine sits idle on never lands: the rungs
-        // hold the hands empty (`ps.weapon` 0) for as long as the body is on
-        // them, and a throw that waited there with its keys off hung on
-        // mp_ship's hold ladder for 3000 ticks, out of reach of the stall
-        // circle below. Give the throw up.
+        // A switch that never lands ends the throw: the rungs hold the hands empty (`ps.weapon` 0)
+        // for as long as the body is on them.
         let want = match self.stage {
             Stage::ToGrenade | Stage::Cook { .. } => view.grenade,
             Stage::BackToRifle { weapon } => Some(weapon),
@@ -1915,9 +1796,7 @@ impl Bot {
             }
             cmd.angles = self.lob_angles(view);
         }
-        // A throw under way runs from a live frag too: one that came back
-        // off a wall rolled to a bot standing through the switch back to
-        // its rifle.
+        // A throw under way runs from a live frag too: one can come back off a wall.
         let mut staged = match self.stage {
             Stage::ToGrenade => self.think_grenade(view, cmd),
             Stage::Cook { left, spoon } => self.think_cook(view, cmd, left, spoon),
@@ -2007,9 +1886,8 @@ impl Bot {
         self.target.is_some() || self.seated_fight()
     }
 
-    /// The last think's keys were off the path on purpose: a held cover
-    /// spot, or the fight's own (its footwork, standing still on the
-    /// sights included). Neither the stall circle nor the follower
+    /// The last think's keys were off the path on purpose: a held cover spot, or the fight's own,
+    /// standing still on the sights included. Neither the stall circle nor the follower
     /// ([`crate::nav::Follower::keys_off`]) reads them as stuck.
     pub fn keys_off(&self) -> bool {
         self.holds_cover() || self.fight_keys
@@ -2127,9 +2005,7 @@ mod tests {
         (bot, v)
     }
 
-    /// A switch to a weapon past the 64-bit held mask (a modded level's
-    /// `a <n>`) ends as a weapon not held, with no shift overflow
-    /// (BUG-156).
+    /// A modded level's `a <n>` can name a weapon past the 64-bit held mask.
     #[test]
     fn a_switch_past_the_held_mask_ends() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2140,7 +2016,6 @@ mod tests {
         assert_eq!(bot.switch_to, None);
     }
 
-    /// On the rungs a near miss neither crouches the bot nor turns it.
     #[test]
     fn a_bot_on_a_ladder_ignores_a_near_miss() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2156,8 +2031,7 @@ mod tests {
         assert_eq!(bot.duck_watch(), None);
     }
 
-    /// A body running at the graph's pace keeps it: a near miss turns its
-    /// standing watch but starts no crouch. At rest, the same miss does.
+    /// At rest, the same miss crouches it.
     #[test]
     fn a_running_bot_is_not_crouched_by_a_near_miss() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2177,8 +2051,7 @@ mod tests {
         assert_ne!(cmd.wbuttons & msg::WBUTTON_CROUCH, 0);
     }
 
-    /// On a mounted gun the gun step owns the keys and the view: no
-    /// crouch, no look, no draw off the bot's generator.
+    /// The gun step owns the keys and the view.
     #[test]
     fn a_bot_on_a_mounted_gun_ignores_a_near_miss() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2191,10 +2064,7 @@ mod tests {
         assert_eq!((bot.duck_ticks, bot.duck_look, bot.rng), (0, None, rng));
     }
 
-    /// Dead, spectating, in a seat, on a mounted gun or mantling, a bot
-    /// takes no near miss ([`Bot::duck_free`], which also gates the
-    /// driver's `near_miss` and so the burn): no crouch, no look, no draw
-    /// off its generator, and the crouch it had drawn is dropped.
+    /// [`Bot::duck_free`] also gates the driver's `near_miss`, and so the burn.
     #[test]
     fn a_body_not_free_takes_no_near_miss() {
         for case in ["dead", "spectating", "seat", "mounted", "mantle"] {
@@ -2221,8 +2091,6 @@ mod tests {
         }
     }
 
-    /// A bot stepping aside off a teammate in its line stands for it: a
-    /// near miss that tick neither crouches it nor holds its keys up.
     #[test]
     fn a_sidestep_is_not_crouched_by_a_near_miss() {
         let (mut bot, mut v) = engaged(1);
@@ -2238,9 +2106,8 @@ mod tests {
         assert!(bot.duck_ticks > 0, "the crouch was drawn and yields");
     }
 
-    /// A heard step's look starts on the tick heard, holds 90 ticks at
-    /// level 1 (60 at level 0, 160 at level 3), and a later step moves it
-    /// at most every 10 ticks, each move holding it afresh.
+    /// 90 ticks at level 1; a later step moves the look at most every 10 ticks, each move holding
+    /// it afresh.
     #[test]
     fn a_heard_step_is_looked_at_for_its_hold() {
         for (level, hold) in [(0, 60), (1, 90), (3, 160)] {
@@ -2275,7 +2142,6 @@ mod tests {
         }
     }
 
-    /// A re-arm (a new level or round) and a death end a heard step's look.
     #[test]
     fn rearm_and_death_clear_the_step_look() {
         let heard = || {
@@ -2302,8 +2168,6 @@ mod tests {
         assert!(!bot.listens(), "dead with the arm off");
     }
 
-    /// A re-arm (a new level or round) and a death forget the still look,
-    /// so a new life looks at the same contact again.
     #[test]
     fn death_and_restart_clear_the_still_look() {
         let looking = || {
@@ -2325,9 +2189,7 @@ mod tests {
         assert!(bot.still_looks(), "a new life");
     }
 
-    /// A level changed mid-look (`vc_bot_skill`) keeps the point's move
-    /// pace: the move reads the think the look last moved on, not the
-    /// live skill's hold.
+    /// The move reads the think the look last moved on, not the live skill's hold.
     #[test]
     fn a_skill_change_mid_look_keeps_the_moves_pace() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2347,8 +2209,7 @@ mod tests {
         assert_eq!(bot.step_look.unwrap().at, [0.0, 100.0, 124.0]);
     }
 
-    /// An arm turned off mid-look ends the look, so a guard holding for it
-    /// takes its next post.
+    /// A guard holding for the look takes its next post.
     #[test]
     fn an_arm_turned_off_ends_the_step_look() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2362,8 +2223,6 @@ mod tests {
         assert!(!bot.listens());
     }
 
-    /// With [`Bot::steps`] off a heard step changes nothing: the cmds match
-    /// a bot's with no step, standing and walking.
     #[test]
     fn steps_off_is_todays_brain() {
         for walking in [false, true] {
@@ -2390,9 +2249,7 @@ mod tests {
         }
     }
 
-    /// A wandering bot walks on along its heading: the near miss turns
-    /// only the standing watch. Standing (the round's start hold), the
-    /// view comes round to the shooter.
+    /// A standing bot's view comes round to the shooter.
     #[test]
     fn a_near_miss_leaves_the_walking_heading_alone() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2569,8 +2426,7 @@ mod tests {
         (bot, v)
     }
 
-    /// A switch whose weapon leaves the kit before it lands stops riding
-    /// the cmds; the byte would otherwise read as a holster for good.
+    /// The byte would otherwise read as a holster for good.
     #[test]
     fn a_switch_to_a_weapon_no_longer_held_is_dropped() {
         let (mut bot, mut v) = engaged(21);
@@ -2600,8 +2456,6 @@ mod tests {
         panic!("a dead bot never pressed use");
     }
 
-    /// "Enemy spotted" on a new target, not on one the bot let go of a
-    /// moment ago, nor every tick it keeps the same one.
     #[test]
     fn a_new_target_is_yelled_and_a_reacquired_one_is_not() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2630,9 +2484,7 @@ mod tests {
         assert_eq!(bot.take_yell(), None, "reacquired");
     }
 
-    /// "Follow me" or "Move in" on the first think alive of a one-life
-    /// round: after a death, and after a restart that never killed the
-    /// body. Not on a respawn gametype.
+    /// After a death, and after a restart that never killed the body. Not on a respawn gametype.
     #[test]
     fn a_one_life_round_start_is_yelled() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2662,10 +2514,7 @@ mod tests {
         assert_eq!(bot.take_yell(), None, "a respawn");
     }
 
-    /// An S&D bot away from its site holds still at the start of a round
-    /// for a draw of its own (`team::START_HOLD`), the rear guard for
-    /// longer; an enemy in sight ends it, and with `Bot::squad` off there
-    /// is none.
+    /// The rear guard holds for longer; an enemy in sight ends it.
     #[test]
     fn a_one_life_round_starts_with_a_staggered_hold() {
         let held = |seed: u64, squad: team::Squad, on: bool| {
@@ -2716,9 +2565,8 @@ mod tests {
         assert_ne!(bot.goal(&v), Goal::Hold, "a fight ends the hold");
     }
 
-    /// A burning hull: inside its reach the goal is away from it, fight or
-    /// no fight; outside, a point goal inside its reach waits and one past
-    /// it stands.
+    /// Inside its reach the goal is away from it, fight or no fight; outside, a point goal inside
+    /// its reach waits and one past it stands.
     #[test]
     fn a_bot_keeps_out_of_a_burning_hull() {
         let (mut bot, mut v) = engaged(3);
@@ -2731,9 +2579,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 64.0]));
     }
 
-    /// A live frag past the flight's reach with the point goal on its side:
-    /// the bot stands until it goes off, past the stall check's ten ticks.
-    /// A goal the other way is walked to.
+    /// Past the stall check's ten ticks. A goal the other way is walked to.
     #[test]
     fn a_bot_waits_for_a_live_frag_on_its_goals_side() {
         let mut bot = Bot::new("allies", true, 1);
@@ -2748,9 +2594,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::To([-600.0, 0.0, 64.0]));
     }
 
-    /// A hull's blast heard from outside its reach is not remembered, and
-    /// a spot remembered before the hull burned is let go: the bot roams
-    /// instead of holding short of the hull for the noise's memory.
+    /// A spot remembered before the hull burned is let go too.
     #[test]
     fn a_noise_at_a_burning_hull_is_not_remembered() {
         let (mut bot, mut v) = engaged(3);
@@ -2768,9 +2612,8 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Roam);
     }
 
-    /// Base assault with the bot's one base at home and the other side's
-    /// standing 2000 units off down +x, a launcher lying in its bunker and
-    /// another near the bot.
+    /// Base assault with the bot's one base at home and the other side's standing 2000 units off
+    /// down +x, a launcher in its bunker and another near the bot.
     pub(super) fn bas_view() -> BotView {
         let mut v = view();
         let base = |at: [f32; 3], ours: bool| BasBaseView {
@@ -2839,8 +2682,6 @@ mod tests {
         v
     }
 
-    /// `vc_bot_vehicles 0` gets a seated bot out: the keys go, and use
-    /// lands on the seat's own exit frame.
     #[test]
     fn vehicles_off_gets_a_seated_bot_out() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2854,10 +2695,8 @@ mod tests {
         assert_ne!(cmd.buttons & BUTTON_USE, 0, "presses use on frame 0");
     }
 
-    /// A tank's driver drives at the other side's standing base, and with a
-    /// shot at it holds the hull, lays the view from the chase camera on
-    /// the aim and fires once the server finds the shell's line on the
-    /// base, shooting off or on.
+    /// It lays the view from the chase camera on the aim and fires once the server finds the
+    /// shell's line on the base, shooting off or on.
     #[test]
     fn a_bas_tank_driver_shells_a_standing_base() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2883,9 +2722,8 @@ mod tests {
         assert_eq!(bot.think(&v).buttons & BUTTON_ATTACK, 0);
     }
 
-    /// The SU-152's and the Elefant's gun points the hull's way: the
-    /// driver holds `upmove`, which turns the hull to the view
-    /// (coduo-vehicles.md 2).
+    /// The SU-152's and the Elefant's gun points the hull's way: `upmove` turns the hull to the
+    /// view (coduo-vehicles.md 2).
     #[test]
     fn a_turretless_tank_turns_its_hull_onto_the_base() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2897,8 +2735,7 @@ mod tests {
         assert_eq!(bot.think(&v).up, 0);
     }
 
-    /// A gun that never lies on the base gets the driver out after
-    /// `SHELL_WAIT_TICKS`; the 90 s ride clock does not while it shells.
+    /// After `SHELL_WAIT_TICKS`; the 90 s ride clock does not run while it shells.
     #[test]
     fn a_tank_whose_line_never_comes_gets_out() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2918,8 +2755,7 @@ mod tests {
         assert_eq!(out, None, "left a tank laid on the base");
     }
 
-    /// The stock script holds the other side's tank 15 s for its capture:
-    /// its new driver sends no keys and does not give it up meanwhile.
+    /// The stock script holds the other side's tank 15 s for its capture.
     #[test]
     fn a_driver_waits_out_a_tank_capture() {
         let mut bot = Bot::new("allies", false, 1);
@@ -2935,8 +2771,7 @@ mod tests {
         assert_eq!(bot.think(&v).forward, 127, "drives once it is his");
     }
 
-    /// A `bas` bot on its way to fetch a launcher walks to a tank 800 units
-    /// off; another vehicle that far it passes by.
+    /// It passes by another vehicle that far off.
     #[test]
     fn a_bas_attacker_takes_a_tank_over_a_launcher() {
         let mut v = bas_view();
@@ -2987,8 +2822,7 @@ mod tests {
         v
     }
 
-    /// A jeep's driver steers off its route at an enemy on foot ahead, and
-    /// keeps the route for one behind it.
+    /// It keeps the route for an enemy behind it.
     #[test]
     fn a_jeep_driver_runs_an_enemy_ahead_over() {
         let mut v = driving(Crowd::default());
@@ -3004,8 +2838,6 @@ mod tests {
         assert_eq!(bot.think(&v).right, 0, "behind: the route");
     }
 
-    /// A driver remembers a noise as a bot on foot does: its goal holds on
-    /// the ticks the noise is not heard, and the hull's route with it.
     #[test]
     fn a_driver_keeps_a_noise_it_heard_as_its_goal() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3049,8 +2881,6 @@ mod tests {
         assert_eq!(bot.think(&v).right, 0);
     }
 
-    /// Hemmed in at a back corner, a turn in place rolls on ahead when the
-    /// way ahead is clear.
     #[test]
     fn a_turn_held_from_behind_rolls_on_ahead() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3064,9 +2894,7 @@ mod tests {
         assert!(rolls.is_some(), "the hull never rolled on");
     }
 
-    /// At a route's end short of a goal the hull cannot reach, the driver
-    /// gets out at once; at a route's end on its goal it sits out the idle
-    /// wait first.
+    /// At a route's end on its goal it sits out the idle wait first.
     #[test]
     fn a_driver_short_of_a_goal_it_cannot_reach_gets_out() {
         let out = |short: bool| {
@@ -3085,9 +2913,7 @@ mod tests {
         assert!(out(false).is_some_and(|i| i >= 100), "{:?}", out(false));
     }
 
-    /// A driver whose route ran out by a `dom` zone, short of its stand or
-    /// in the zone, gets out once the hull stops and walks it; out of the
-    /// objective's goal it sits out the idle wait.
+    /// Short of its stand or in the zone; out of the objective's goal it sits out the idle wait.
     #[test]
     fn a_driver_at_the_end_of_its_route_by_the_objective_gets_out() {
         let out = |at: [f32; 3], dom: bool, speed: f32| {
@@ -3127,8 +2953,7 @@ mod tests {
         assert!(roam.is_some_and(|i| i >= 100), "a roam's end: {roam:?}");
     }
 
-    /// A tank whose route ran out by a lost enemy's spot, out of a body's
-    /// arrival there, gives the spot up at once rather than sit idle by it.
+    /// The hull stops out of a body's arrival at the spot.
     #[test]
     fn a_driver_at_the_end_of_its_route_by_a_lost_enemys_spot_gives_it_up() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3150,9 +2975,8 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Roam, "the hull sat by the spot");
     }
 
-    /// A hull wedged on something bounces off it, so its speed never
-    /// reads stalled: its unbroken contact backs it off, and gets the
-    /// driver out before the seven seconds that destroy it (seed 9).
+    /// A wedged hull bounces, so its speed never reads stalled; seven seconds of contact destroy
+    /// it.
     #[test]
     fn a_driver_backs_off_and_then_leaves_a_hull_wedged_in_contact() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3174,9 +2998,7 @@ mod tests {
         v
     }
 
-    /// A four-wheel with its waypoint far behind backs round on the
-    /// opposite lock when the way back is clear, and drives round it when
-    /// not.
+    /// When the way back is clear; it drives round it when not.
     #[test]
     fn a_four_wheel_backs_round_toward_a_waypoint_behind_it() {
         let cmd = Bot::new("allies", false, 1).think(&jeep_backing(true));
@@ -3186,8 +3008,6 @@ mod tests {
         assert_eq!((cmd.forward, cmd.right), (127, -127));
     }
 
-    /// A four-wheel whose contact runs on while it backs round backs off
-    /// forward.
     #[test]
     fn a_four_wheel_in_contact_backing_round_backs_off_forward() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3197,8 +3017,7 @@ mod tests {
         assert_eq!(bot.think(&v).forward, 127);
     }
 
-    /// A gunner with nobody to shoot gets out of a hull that makes no
-    /// headway with its driver, not after him.
+    /// He gets out with its driver, not after him.
     #[test]
     fn a_gunner_leaves_a_ride_that_makes_no_headway() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3224,8 +3043,7 @@ mod tests {
         assert_eq!(out, None);
     }
 
-    /// A tank's ground made counts from where a fight's hold left it: the
-    /// way back across an older spot is no headway (seed 25).
+    /// The way back across an older spot is no headway.
     #[test]
     fn a_tank_counts_its_headway_from_where_a_fight_held_it() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3257,8 +3075,7 @@ mod tests {
         assert!(out.is_some_and(|f| f < 175), "{out:?}");
     }
 
-    /// Leaving riders press use on their own seat's frames: two never get
-    /// out of one vehicle on one frame (seed 15).
+    /// Two out on one frame break the stock `deactivated` loop.
     #[test]
     fn riders_leave_a_vehicle_on_frames_of_their_own() {
         let presses = |seat: usize| -> Vec<i32> {
@@ -3278,8 +3095,7 @@ mod tests {
         assert!(d.iter().all(|f| !g.contains(f)), "{d:?} {g:?}");
     }
 
-    /// A tank turning in place between walls shrugs a few degrees each
-    /// way: a window that turned it under 15 degrees backs it off.
+    /// It shrugs a few degrees each way: a window that turned it under 15 degrees backs it off.
     #[test]
     fn a_tank_that_cannot_turn_in_place_backs_off() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3297,10 +3113,8 @@ mod tests {
         assert_eq!(backs, None);
     }
 
-    /// A gunner whose driver's seat stands empty asks for it with
-    /// `prevvehslot`, every 2 s for three tries, and gets out only once
-    /// they are spent; a jeep's gunner with an enemy to shoot stays on the
-    /// gun.
+    /// `prevvehslot` every 2 s for three tries, then out; a jeep's gunner with an enemy to shoot
+    /// stays on the gun.
     #[test]
     fn a_gunner_moves_to_an_empty_drivers_seat() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3326,9 +3140,8 @@ mod tests {
         assert_eq!(bot.take_seat_change(), None);
     }
 
-    /// A gunner 6.5 s in a hull that made no ground gets out when the
-    /// driver's seat empties rather than take a wheel its headway window
-    /// would get it out of past the change's hold.
+    /// At 6.5 s with no ground made, its headway window would get it out of the wheel past the
+    /// change's hold.
     #[test]
     fn a_gunner_with_its_rides_headway_spent_leaves_the_empty_wheel() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3347,9 +3160,7 @@ mod tests {
         assert!(out.is_some_and(|i| i > 130), "{out:?}");
     }
 
-    /// A turn in place is judged from where the hull stopped rolling: a
-    /// tank braking from a drive while its spin comes round, then turning
-    /// freely, is no stall.
+    /// The tank brakes from a drive while its spin comes round, then turns freely.
     #[test]
     fn a_tank_turning_in_place_from_a_drive_is_judged_once_it_stops() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3371,9 +3182,7 @@ mod tests {
         }
     }
 
-    /// A turn in place that strikes a wall is judged on its ticks in
-    /// contact: the free swing before it does not carry the window, and the
-    /// tank backs off 1.5 s into the contact, not at 2.5 s.
+    /// The free swing before the contact does not count: back off 1.5 s into it, not at 2.5 s.
     #[test]
     fn a_tank_whose_turn_a_wall_stops_backs_off_before_its_contact_runs_out() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3405,10 +3214,8 @@ mod tests {
         assert_eq!(backs, Some(50));
     }
 
-    /// A tank whose keys flip between turning and driving against a wall,
-    /// its waypoint swinging across both edges of `TURN_IN_PLACE`, is judged
-    /// on its contact ticks whatever the keys: it backs off 1.5 s into the
-    /// contact, not at 2.5 s.
+    /// Its waypoint swings across both edges of `TURN_IN_PLACE`: judged on its contact ticks
+    /// whatever the keys.
     #[test]
     fn a_tank_flipping_between_turn_and_drive_against_a_wall_backs_off() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3428,9 +3235,7 @@ mod tests {
         assert_eq!(backs, Some(30));
     }
 
-    /// A tank turns in place past `TURN_IN_PLACE` and drives on only once
-    /// within `TURN_IN_PLACE_END`: a wall bouncing its nose a few degrees
-    /// each way of the first edge no longer flips its keys.
+    /// A wall can bounce the nose a few degrees each way of the first edge.
     #[test]
     fn a_tank_turning_in_place_drives_on_only_well_inside_the_edge() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3448,9 +3253,8 @@ mod tests {
         assert_eq!(keys, [0, 0, 0, 0, 127, 127, 0]);
     }
 
-    /// A tank driving along a wall in contact, 60 units in a window, is no
-    /// stall: it backs off only at the contact's 2.5 s. One held to 30
-    /// units backs off on its window.
+    /// 60 units in a window: it backs off only at the contact's 2.5 s. One held to 30 units backs
+    /// off on its window.
     #[test]
     fn a_tank_sliding_along_a_wall_in_contact_is_no_stall() {
         let backs = |step: f32| {
@@ -3467,9 +3271,7 @@ mod tests {
         assert_eq!(backs(1.0), Some(30));
     }
 
-    /// A four-wheel keeps the drive's own window in contact: one that ran
-    /// free into a wall backs off when that window closes, where a tank's
-    /// contact window closes first.
+    /// A tank's contact window would close first.
     #[test]
     fn a_four_wheel_in_contact_is_judged_on_its_drive_window() {
         let backs = |tank: bool| {
@@ -3489,9 +3291,7 @@ mod tests {
         assert_eq!(backs(false), Some(60));
     }
 
-    /// A drive into a wall blocked again after a back-off that made no
-    /// ground backs off again: only a blocked turn in place gets the crew
-    /// out early.
+    /// Only a blocked turn in place gets the crew out early.
     #[test]
     fn a_tank_whose_drive_a_wall_blocks_again_backs_off_again() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3508,18 +3308,15 @@ mod tests {
         assert!(cmds.iter().all(|c| c.buttons & msg::BUTTON_USE == 0));
     }
 
-    /// A back-off that ends with the hull still in contact is followed by
-    /// its turn, not by another back-off at once: the contact back-off
-    /// counts from where the last one ended.
+    /// The contact back-off counts from where the last one ended.
     #[test]
     fn a_tank_still_in_contact_after_a_back_off_tries_its_turn_again() {
         let mut bot = Bot::new("allies", false, 1);
         let mut v = driving(Crowd::default());
         v.waypoint = Some([0.0, 1000.0, 64.0]);
         v.seat.as_mut().unwrap().speed = 0.0;
-        // A turn that a wall holds from its first tick: backed off at 1.5 s
-        // of contact, it ends the back-off 90 units back at 3 s still in
-        // contact.
+        // A turn a wall holds from its first tick: backed off at 1.5 s of contact, it is 90 units
+        // back at 3 s, still in contact.
         let keys: Vec<i8> = (0..91)
             .map(|i| {
                 let seat = v.seat.as_mut().unwrap();
@@ -3537,10 +3334,8 @@ mod tests {
         assert!(keys[90] < 0, "{keys:?}");
     }
 
-    /// A tank whose turn a wall holds, and whose back-off made no ground in
-    /// contact all along, is wedged front and back: its driver gets out on
-    /// the next blocked turn, short of the 5 s of contact that gets every
-    /// rider out.
+    /// Its back-off made no ground in contact all along: out short of the 5 s of contact that gets
+    /// every rider out.
     #[test]
     fn a_tank_wedged_front_and_back_gets_out_on_its_next_blocked_turn() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3556,9 +3351,7 @@ mod tests {
         assert_eq!(out, Some(92));
     }
 
-    /// A stall window is judged by the keys it opened under: a tank that
-    /// turns in place and then drives off is no stall when the window
-    /// closes on its first units of ground.
+    /// The window is judged by the keys it opened under.
     #[test]
     fn a_tank_that_pivots_and_then_drives_off_is_no_stall() {
         let mut bot = Bot::new("allies", false, 1);
@@ -3619,8 +3412,7 @@ mod tests {
         assert_eq!(bot.think(&v).buttons & BUTTON_ATTACK, 0);
     }
 
-    /// A wall in the cone by the muzzle holds the rocket, and the feet keep
-    /// walking: the view lies on the hull and the keys still run the path.
+    /// The view lies on the hull and the keys still run the path.
     #[test]
     fn a_launcher_with_a_wall_by_its_muzzle_holds_its_rocket() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3636,9 +3428,7 @@ mod tests {
         assert_eq!(bot.rockets_at_armor(), 0);
     }
 
-    /// The feet's own walk opens the hip cone onto the ground by the
-    /// muzzle: a bot whose cone would lie clear at rest stands still until
-    /// it does, and fires then.
+    /// The feet's own walk opens the hip cone onto the ground by the muzzle.
     #[test]
     fn a_launcher_whose_cone_settles_clear_stands_for_it_and_fires() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3663,8 +3453,7 @@ mod tests {
         v
     }
 
-    /// Behind a teammate in the rocket's line a bot walks on, its view on the
-    /// hull: standing, it would wait there as long as he does.
+    /// Standing, it would wait there as long as he does.
     #[test]
     fn a_launcher_behind_a_teammate_walks_on() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3681,8 +3470,7 @@ mod tests {
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "no rocket");
     }
 
-    /// In the air a bot keeps its walk's keys: a jump or a fall opens the
-    /// cone too, and it settles only on the ground.
+    /// A jump or a fall opens the cone too, and it settles only on the ground.
     #[test]
     fn a_launcher_in_the_air_keeps_the_walks_keys() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3696,7 +3484,6 @@ mod tests {
         assert_eq!((cmd.forward, cmd.right), (0, 0));
     }
 
-    /// The stand for a rocket is no stall, however long the reload keeps it.
     #[test]
     fn a_bot_standing_for_its_rocket_is_not_stuck() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3739,8 +3526,6 @@ mod tests {
         bot
     }
 
-    /// A tank's gun waits out the reaction delay before it lays on a new
-    /// enemy hull and fires.
     #[test]
     fn a_tank_gun_holds_through_the_reaction_delay() {
         let mut bot = steady();
@@ -3792,9 +3577,7 @@ mod tests {
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the laid gun did not fire");
     }
 
-    /// A tank's main gun lays the view from the chase camera onto the hull,
-    /// as onto a base: the shell bends toward where that view meets the
-    /// world.
+    /// The shell bends toward where that view meets the world.
     #[test]
     fn a_tank_gun_aims_at_a_hull_from_the_chase_camera() {
         let mut bot = steady();
@@ -3819,10 +3602,8 @@ mod tests {
         assert!(want[0] > pitch, "the camera's view looks further down");
     }
 
-    /// A gun laid on an enemy hull in yaw whose shell would miss it (over
-    /// it, into a wall past it: mp_cassino) holds
-    /// its fire, and after 10 s the tank drives on with the gun still on
-    /// the hull, firing once the line meets it.
+    /// Laid in yaw, the shell passes over the hull or into a wall past it. After 10 s the tank
+    /// drives on with the gun still on the hull.
     #[test]
     fn a_tank_gun_with_no_line_on_an_enemy_hull_holds_its_fire() {
         let mut bot = steady();
@@ -3867,12 +3648,8 @@ mod tests {
         assert_eq!(bot.think(&v).forward, 0, "drives on past its shot");
     }
 
-    /// An enemy on foot in the driver's sight whom a shell fired now would
-    /// neither strike nor hurt with its blast (it meets a wall beside the
-    /// tank: mp_berlin) gets none, and after 10 s the tank drives on. While
-    /// the view still names him the gun stays on him and fires once the
-    /// line reaches him; in a match the driver gives him up about then
-    /// (`count_futile`).
+    /// The shell meets a wall beside the tank. After 10 s the tank drives on; the gun stays on him
+    /// and fires once the line reaches him.
     #[test]
     fn a_tank_gun_with_no_line_on_an_enemy_on_foot_holds_its_fire() {
         let mut bot = steady();
@@ -3922,11 +3699,8 @@ mod tests {
         longest
     }
 
-    /// Ten seconds with no shell end a driver's hold for an enemy, whatever
-    /// keeps the shell in the gun. A teammate in the line counted on no
-    /// clock, a line the gun was not laid along or had no shell for began
-    /// the ten seconds again, and so did each change between an enemy and a
-    /// `bas` base.
+    /// A teammate in the line, a line the gun is not laid along or has no shell for, and a change
+    /// between an enemy and a `bas` base run on the same clock.
     #[test]
     fn a_tank_holds_ten_seconds_at_most_with_no_shell_sent() {
         // Dead ahead, where the gun lies.
@@ -3961,10 +3735,8 @@ mod tests {
         assert!(turns <= 2 * vehicle::SHELL_WAIT_TICKS, "{turns} ticks");
     }
 
-    /// The time a driver's gun has lain on a `bas` base with no line is not
-    /// taken from an enemy tank that comes into the open: he turns the gun to
-    /// it, 60 degrees at 1.5 a tick, and fires. On the enemy's own clock he
-    /// got out of the tank in front of it.
+    /// He turns the gun 60 degrees at 1.5 a tick and fires. On the enemy's own clock he would get
+    /// out of the tank in front of it.
     #[test]
     fn time_on_a_base_is_not_taken_from_an_enemy() {
         const HULL: [f32; 3] = [1000.0, 1905.0, 100.0];
@@ -3993,9 +3765,7 @@ mod tests {
         panic!("no shell at the enemy");
     }
 
-    /// A driver whose ten seconds are over holds again for a line that comes
-    /// once he has moved, his gun not laid along it yet; where he stood he
-    /// drives on.
+    /// The gun is not laid along it yet; where he stood he drives on.
     #[test]
     fn a_tank_that_drove_on_holds_again_for_a_line_from_a_new_spot() {
         let mut bot = steady();
@@ -4017,9 +3787,7 @@ mod tests {
         assert_eq!(line(&mut v, 60.0, true), 0, "a line from a new spot");
     }
 
-    /// A driver with a `bas` base in shot turns to it once an enemy has had
-    /// his ten seconds, with ten of its own for its line to come. He got out
-    /// of the tank beside it: with a base in shot he has nowhere to drive.
+    /// The base's line gets ten seconds of its own: with a base in shot he has nowhere to drive.
     #[test]
     fn a_tank_driver_takes_a_base_after_ten_silent_seconds_at_an_enemy() {
         const HULL: [f32; 3] = [1500.0, 300.0, 100.0];
@@ -4060,8 +3828,7 @@ mod tests {
         }
     }
 
-    /// An enemy in sight comes before the escort's point; with none the
-    /// escort walks to the point, and holds there once the leader stands.
+    /// With none it walks to the point, and holds there once the leader stands.
     #[test]
     fn an_enemy_in_sight_outranks_the_escort() {
         let (bot, mut v) = engaged(1);
@@ -4079,8 +3846,6 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold);
     }
 
-    /// An escort is no guard: no post, no near role and no lane while the
-    /// driver deals it a leader, whatever its objective.
     #[test]
     fn an_escort_gets_no_post_lane_or_near_role() {
         let bot = Bot::new("allies", true, 1);
@@ -4095,8 +3860,7 @@ mod tests {
         assert!(!bot.lane_target(&v));
     }
 
-    /// `vc_bot_follow` sets `Bot::follow` when it moves; while it holds
-    /// still the arm's own setting stands.
+    /// While the cvar holds still the arm's own setting stands.
     #[test]
     fn vc_bot_follow_sets_follow() {
         let mut bot = Bot::new("allies", true, 1);
@@ -4149,9 +3913,7 @@ mod tests {
         assert!(bot.reads_board_in(false) && bot.reads_board_in(true));
     }
 
-    /// A pusher held at its way in stands there (`entry wait`), and turns
-    /// to the nearest pre-aim spot; contact, a fresh hit or a seen enemy's
-    /// recall end the hold.
+    /// Contact, a fresh hit or a seen enemy's recall end the hold.
     #[test]
     fn an_entry_hold_reads_entry_wait() {
         let mut bot = Bot::new("allies", true, 1);
@@ -4188,8 +3950,6 @@ mod tests {
         assert_ne!(bot.goal(&entry_view()), Goal::Hold, "a recall");
     }
 
-    /// A heard noise's recall leaves the bot free to hold for an entry; a
-    /// seen enemy's does not.
     #[test]
     fn only_a_seen_recall_ends_an_entry_hold() {
         let mut bot = Bot::new("allies", true, 1);
@@ -4210,8 +3970,7 @@ mod tests {
         assert_ne!(bot.goal(&v), Goal::Hold, "a seen enemy");
     }
 
-    /// The ticks held count on the bot for its life, a tick the driver
-    /// deals no hold included; death clears them.
+    /// A tick the driver deals no hold counts too; death clears them.
     #[test]
     fn an_entry_hold_counts_its_life_on_the_bot() {
         let mut bot = Bot::new("allies", true, 1);
@@ -4230,8 +3989,6 @@ mod tests {
         assert_eq!(bot.entry_held(), 0, "a new life");
     }
 
-    /// A CoD4 key bomb: its carrier is never free to hold for an entry, a
-    /// teammate is.
     #[test]
     fn a_carrier_is_never_free_to_hold() {
         let mut bot = Bot::new("allies", true, 1);
@@ -4250,10 +4007,8 @@ mod tests {
         assert!(bot.entry_free(&v));
     }
 
-    /// On a key-bomb game the carrier's teammates walk to its site's stand
-    /// as guards: that is their push site, on the carrier's ring of
-    /// posts, and they pre-aim on the way. A guard covering the carrier
-    /// is not.
+    /// The carrier's teammates walk to its site's stand as guards; a guard covering the carrier is
+    /// none of them.
     #[test]
     fn a_key_bomb_teammate_pushes_the_carriers_site() {
         let key = |mine| KeyBomb {
@@ -4289,7 +4044,6 @@ mod tests {
         assert_eq!(bot.push_site(&v), None, "push off");
     }
 
-    /// `PUSH_ENTRY=0` leaves the pre-aim, `PUSH_AIM=0` the held entry.
     #[test]
     fn push_entry_and_push_aim_turn_off_alone() {
         let mut bot = Bot::new("allies", true, 1);
@@ -4314,8 +4068,7 @@ mod tests {
         assert_eq!(bot.goal(&entry_view()), Goal::Hold, "the held entry");
     }
 
-    /// With the arm off, what the push deals changes nothing: the bot
-    /// thinks as one dealt none, probes nothing and reads no board.
+    /// It probes nothing and reads no board.
     #[test]
     fn push_off_is_todays_attack() {
         let mut off = Bot::new("allies", true, 7);
