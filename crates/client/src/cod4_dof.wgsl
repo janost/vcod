@@ -1,6 +1,5 @@
-// CoD4's depth of field (crate::cod4_dof, cod4-client-view.md 12): 1.7's
-// `dof_downsample`, the gaussian, `dof_near_coc`, `small_blur` and
-// `postfx_dof` pixel shaders over the resolved world.
+// CoD4's depth of field (cod4-client-view.md 12): `dof_downsample`, the gaussian, `dof_near_coc`,
+// `small_blur` and `postfx_dof` over the resolved world.
 
 struct Params {
     // dofEquationScene: near scale, far scale, near bias, far bias
@@ -126,10 +125,8 @@ fn fs_small_blur(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return s * 0.25;
 }
 
-// postfx_dof.hlsl: the scene (src0) sharp, through its 17-texel small
-// blur, the quarter's medium blur (src1) and the gaussian's large one
-// (src2), weighted by the pixel's blur: the near one the quarter carries,
-// widened by its own far one on anything nearer than the sky
+// postfx_dof.hlsl: the scene sharp (src0), its 17-texel small blur, the quarter's medium blur
+// (src1) and the gaussian's large one (src2), weighted by the pixel's blur.
 @fragment
 fn fs_composite(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let size = vec2<f32>(textureDimensions(src0));

@@ -1,11 +1,5 @@
-// CoD4's flag vertex shaders (`lp_flag_*_s_tc0n0*`, cod4-world.md 3.4),
-// appended to dynamic_model.wgsl and cod2_world.wgsl: three sine waves
-// over (1 - u, 1 - v) and the clock push the vertex along its normal by
-// up to 12.2 units times `amount` (the vertex colour's alpha) and tilt the
-// normal along the tangent and the binormal by their slopes. The binormal
-// the waves read is cross(N, T) times the frame's handedness, the one
-// handed on cross(tilted N, T) times it. Each phase is wrapped into
-// [-pi, pi) as the bytecode does before `sincos`.
+// CoD4's flag vertex shaders (`lp_flag_*_s_tc0n0*`, cod4-world.md 3.4); `amount` is the vertex
+// colour's alpha. The binormal handed on is cross(tilted N, T) times the handedness.
 struct Cod4Waved {
     pos: vec3<f32>,
     normal: vec3<f32>,

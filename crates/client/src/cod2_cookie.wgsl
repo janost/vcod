@@ -1,12 +1,7 @@
-// CoD2's shadow cookies (renderer/cod2_cookie.rs, cod2-materials.md 9.8):
-// the casters' depth along the sun into an atlas tile
-// (shadowcookie_caster.hlsl), the blur (shadowcookie_blur.hlsl) and the
-// receivers' darkening of the screen's dynamic shadow
-// (shadowcookie_receiver.hlsl), which the lit world and models read.
+// CoD2's shadow cookies (cod2-materials.md 9.8): shadowcookie_caster.hlsl, shadowcookie_blur.hlsl
+// and shadowcookie_receiver.hlsl.
 
-// ---- caster: an entity surface skinned as dynamic_model.wgsl does ----
-// A draw's instances are its records (tables.wgsl's `ent_records`), which
-// the module takes first (cod2_cookie::cookie_wgsl).
+// ---- caster: a draw's instances are its records (tables.wgsl's `ent_records`) ----
 
 // the cookie's caster matrix, world to its clip space
 @group(0) @binding(0) var<uniform> caster_vp: mat4x4<f32>;
@@ -118,12 +113,8 @@ fn vs_receive(@location(0) pos: vec3<f32>, @builtin(instance_index) mask: u32) -
     return out;
 }
 
-// The dynamic shadow at the pixel, as retail's: the white it
-// clears to after its blend (Zero, InvSrcColor) of each cookie's
-// `alpha * fade * clip` in turn. Off a cookie its clamped sample is the
-// cleared ring, alpha 0, so that cookie is skipped. A cookie off the draw's
-// mask is skipped without the test: its square misses the draw's box, so
-// every pixel there would skip it. The rest multiply in cookie order.
+// White times `1 - alpha * fade * clip` of each cookie in turn, retail's Zero, InvSrcColor blend.
+// Off a cookie its clamped sample is the cleared ring, alpha 0.
 @fragment
 fn fs_receive(in: RecvOut) -> @location(0) vec4<f32> {
     var keep = 1.0;
