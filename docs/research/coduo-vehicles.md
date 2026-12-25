@@ -1228,8 +1228,9 @@ that move, alias and snapped origin (`compare_impacts`).
   (`Server::test_set_client_velocity`). The first drop then matches
   retail's to the hundredth on every standing and prone-teammate run
   tried, the spawn's velocity included. VERIFIED, the gate. The fixture
-  `mp_kharkov-jeep-runover-prone-team-uo.txt` was such a run, its gap
-  gone; a 2026-11-28 recapture under gdb has since replaced it (11.6.1).
+  `mp_kharkov-jeep-runover-prone-team-uo.txt` was such a
+  run, its gap gone; a 2026-11-28 recapture under gdb replaced it (11.6.1; in git
+  at 3d5a0e8a4), and the 2026-11-29 `-prone-team-mv` take that one.
 
   The driver's `CMDS` lines replay too (2026-11-15): his cmds on their
   times, his use taps on the cmds that carried them (`in=` 64), and the
