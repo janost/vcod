@@ -163,7 +163,7 @@ impl GameHost {
             SayMode::All => (format!("{status}{name}^7: "), '7'),
             SayMode::Tell => (format!("{status}[{name}]^7: "), '3'),
         };
-        let body = truncate(text, MAX_SAY_TEXT);
+        let body = vcod_common::text::byte_slice(text, 0, MAX_SAY_TEXT);
         log::info!("say: {name}: {}", log_text(body));
         let letter = if mode == SayMode::Team { 'i' } else { 'h' };
         let cmd = format!("{letter} \"\u{15}{head}^{colour}{body}\"");
@@ -242,17 +242,6 @@ pub(crate) fn clean_name(name: &str) -> String {
     out
 }
 
-fn truncate(s: &str, max: usize) -> &str {
-    if s.len() <= max {
-        return s;
-    }
-    let mut end = max;
-    while !s.is_char_boundary(end) {
-        end -= 1;
-    }
-    &s[..end]
-}
-
 /// A client command's arguments joined the way `Cmd_Say_f` (0x47050) joins
 /// `argv[1..]`: tokenized, one space between, capped at 0x3fe bytes. `None`
 /// with no argument at all, which `Cmd_Say_f` ignores; `say ""` says nothing
@@ -263,10 +252,14 @@ pub fn concat_args(args: &str) -> Option<String> {
         return None;
     }
     let mut out = String::new();
+    // Retail's `strlen`s: one char here is one of its bytes.
+    let mut len = 0;
     for tok in tokens {
-        if out.len() + tok.len() > 0x3fe {
+        let n = tok.chars().count();
+        if len + n > 0x3fe {
             break;
         }
+        len += n + usize::from(!out.is_empty());
         if !out.is_empty() {
             out.push(' ');
         }
@@ -384,6 +377,20 @@ mod tests {
             std::mem::take(&mut host.client_commands),
             [(one(0), team.clone()), (one(2), team)]
         );
+    }
+
+    /// Retail keeps 149 bytes of a line, one a letter in any code page.
+    #[test]
+    fn a_say_keeps_149_letters_whatever_they_are() {
+        let mut vm = vcod_gsc::Vm::new();
+        let mut host = host(&mut vm, &["allies"]);
+        for letter in ["o", "\u{f6}"] {
+            say(&mut vm, &mut host, 0, SayMode::All, &letter.repeat(160));
+            let line = host.client_commands.take().pop().unwrap().1;
+            assert_eq!(line.matches(letter).count(), 149, "{line}");
+        }
+        let long = "\u{f6}".repeat(700);
+        assert_eq!(concat_args(&format!("\"{long}\"")), Some(long));
     }
 
     #[test]

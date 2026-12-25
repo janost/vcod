@@ -549,9 +549,7 @@ fn script_say(
     let slot = client_receiver(host, recv)?.index();
     let mut text = format!("\u{14}{}", super::message::construct(host, cx, args));
     // The 0x3ff-byte buffer behind the leading byte.
-    while text.len() > 0x3ff {
-        text.pop();
-    }
+    vcod_common::text::truncate_bytes(&mut text, 0x3ff);
     host.say(cx, slot, None, mode, &text);
     Ok(Value::Undefined)
 }

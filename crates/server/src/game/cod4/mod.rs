@@ -578,10 +578,10 @@ impl ScriptSource for Cod4Scripts {
             && let Some(rel) = vcod_common::game_dir::confined_rel_path(&path)
             && let Ok(text) = std::fs::read(dir.join(rel))
         {
-            return Some(String::from_utf8_lossy(&text).into_owned());
+            return Some(vcod_common::text::latin1(&text));
         }
         let bytes = self.assets.read(&path)?;
-        Some(String::from_utf8_lossy(&bytes).into_owned())
+        Some(vcod_common::text::latin1(&bytes))
     }
 }
 

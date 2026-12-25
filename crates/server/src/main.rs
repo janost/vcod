@@ -722,9 +722,8 @@ fn gametype_overlay(args: &Args) -> Result<(String, Option<(String, String)>)> {
         .and_then(|s| s.to_str())
         .context("--gametype-script needs a file name")?
         .to_string();
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    Ok((stem.clone(), Some((stem, text))))
+    let text = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    Ok((stem.clone(), Some((stem, vcod_common::text::latin1(&text)))))
 }
 
 /// The wall clock in nanoseconds: the server's seed, as retail seeds off

@@ -1870,7 +1870,7 @@ fn iwd_cfg(fs: &dyn vcod_common::asset_source::AssetSource, name: &str, depth: u
         return String::new();
     };
     let mut out = String::new();
-    for line in String::from_utf8_lossy(&raw).lines() {
+    for line in vcod_common::text::utf8_or_latin1(raw).lines() {
         let t = crate::game::say::tokenize(line);
         match t.as_slice() {
             [exec, file, ..] if exec.eq_ignore_ascii_case("exec") && depth < 8 => {

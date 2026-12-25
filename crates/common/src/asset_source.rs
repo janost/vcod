@@ -151,9 +151,13 @@ impl RawFile {
         &self.bytes
     }
 
-    /// The bytes as text, invalid UTF-8 replaced (`from_utf8_lossy`).
+    /// The bytes as text, one char a byte ([`crate::text::latin1`]): what
+    /// the VM's string sizes and the wire count.
     pub fn text(&self) -> std::borrow::Cow<'_, str> {
-        String::from_utf8_lossy(&self.bytes)
+        match std::str::from_utf8(&self.bytes) {
+            Ok(s) if s.is_ascii() => s.into(),
+            _ => crate::text::latin1(&self.bytes).into(),
+        }
     }
 }
 
@@ -365,12 +369,13 @@ mod tests {
     #[test]
     fn raw_files_mark_their_pak_after_each_clear() {
         let dir = tempfile::tempdir().unwrap();
-        let pk3 = crate::testing::pk3_with(&[("maps/MP/a.gsc", b"main() {}")]);
+        let pk3 = crate::testing::pk3_with(&[("maps/MP/a.gsc", b"// Sch\xf6n")]);
         std::fs::write(dir.path().join("pak0.pk3"), pk3).unwrap();
         let fs = Pk3Fs::open(dir.path()).unwrap();
         let referenced = |fs: &Pk3Fs| fs.referenced_paks().len();
         let a = fs.load::<RawFile>("maps/mp/a.gsc").unwrap();
-        assert_eq!((a.text().as_ref(), referenced(&fs)), ("main() {}", 1));
+        assert_eq!(a.text(), "// Sch\u{f6}n", "one char a byte");
+        assert_eq!(referenced(&fs), 1);
         fs.clear_references();
         assert_eq!(referenced(&fs), 0);
         let b = fs.load::<RawFile>("MAPS/mp/a.gsc").unwrap();

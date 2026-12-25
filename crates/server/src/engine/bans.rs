@@ -173,8 +173,8 @@ impl BanFile {
     /// file, else the count cut.
     pub fn unban(&mut self, name: &str) -> Option<usize> {
         let text = self.read()?;
-        let mut b = text.into_bytes();
-        let want = name.as_bytes();
+        let mut b = vcod_common::text::latin1_bytes(&text);
+        let want = &vcod_common::text::latin1_bytes(name)[..];
         let (mut pos, mut n) = (0, 0);
         loop {
             let start = pos;
@@ -400,6 +400,10 @@ mod tests {
         assert!(again.is_banned(-889163513) && again.is_banned(42));
         assert_eq!(again.unban("some one"), Some(1));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "42 Two\r\n");
+        std::fs::write(&path, b"7 J\xf6rg\r\n42 Two\r\n").unwrap();
+        assert_eq!(BanFile::open(path.clone()).unban("two"), Some(1));
+        let left = std::fs::read(&path).unwrap();
+        assert_eq!(left, b"7 J\xf6rg\r\n", "a line past ASCII is kept");
     }
 
     /// A list vcod wrote as `<ip> <name>` before the guid file is read on,

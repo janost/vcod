@@ -58,10 +58,11 @@ impl GameLog {
         }
     }
 
-    /// `G_LogPrintf`: the stamp, then `text` as given (the caller's `\n`).
+    /// `G_LogPrintf`: the stamp, then `text` as given (the caller's `\n`),
+    /// a byte a char as retail writes it.
     pub fn print(&mut self, level_time_ms: i32, text: &str) {
         let line = format!("{}{text}", stamp(level_time_ms));
-        if let Err(e) = self.out.write_all(line.as_bytes()) {
+        if let Err(e) = self.out.write_all(&vcod_common::text::latin1_bytes(&line)) {
             log::warn!("{}: {e}", self.path.display());
         }
         if self.sync {
@@ -169,10 +170,10 @@ mod tests {
         let home = tmp.path().to_path_buf();
         for _ in 0..2 {
             let mut log = GameLog::open(&home, "", "games_mp.log", false).unwrap();
-            log.print(1000, "x\n");
+            log.print(1000, "J\u{f6}rg\n");
         }
-        let text = std::fs::read_to_string(home.join("main/games_mp.log")).unwrap();
-        assert_eq!(text, "  0:01 x\n  0:01 x\n");
+        let text = std::fs::read(home.join("main/games_mp.log")).unwrap();
+        assert_eq!(text, b"  0:01 J\xf6rg\n  0:01 J\xf6rg\n");
         let log = GameLog::open(&home, "mods/m", "games_mp.log", true).unwrap();
         assert_eq!(log.path, home.join("mods/m/games_mp.log"));
     }

@@ -61,7 +61,7 @@ pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
                 // and joins as one; anything else is a substitution argument
                 // for the key before it (0x5985c).
                 if !plain
-                    && text.chars().any(char::is_alphabetic)
+                    && text.chars().any(|c| c.is_ascii_alphabetic())
                     && !matches!(other, Value::Entity(_))
                 {
                     if !out.is_empty() {

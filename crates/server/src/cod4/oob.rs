@@ -1064,7 +1064,7 @@ impl Cod4Server {
                 }
             },
         };
-        let text = String::from_utf8_lossy(&text).into_owned();
+        let text = vcod_common::text::utf8_or_latin1(text);
         self.core.inserted = text
             .lines()
             .flat_map(crate::console::split_commands)

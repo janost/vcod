@@ -653,7 +653,7 @@ impl BotWorld for Cod4Server {
         else {
             return;
         };
-        self.client_command(slot, seq, text.as_bytes(), false);
+        self.client_command(slot, seq, &vcod_common::text::latin1_bytes(&text), false);
     }
 
     /// Off the table `openMenu` precached into, as it looks menus up.
