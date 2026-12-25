@@ -1881,7 +1881,8 @@ impl GameHost {
         }
         let (tris, paths) = logged(|| {
             self.fs.as_ref().and_then(|fs| {
-                let model = vcod_common::model::load(&**fs, name.strip_prefix("xmodel/")?).ok()?;
+                let model = vcod_common::model::load(&**fs, name.strip_prefix("xmodel/")?);
+                let model = vcod_common::asset_source::warn_broken(&**fs, name, model)?;
                 let (tris, surfs) = vcod_common::props::bind_collision_surfs(&model);
                 (!tris.is_empty()).then(|| (tris.into(), surfs.into()))
             })

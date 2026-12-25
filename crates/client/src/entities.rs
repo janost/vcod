@@ -718,7 +718,7 @@ impl EntityScene {
     ) -> usize {
         use vcod_common::net::protocol::CsRange;
         if self.anims.is_none() {
-            self.anims = Some(PlayerAnims::load(fs).ok());
+            self.anims = Some(load_anims(fs));
         }
         let (first, last) = p.cs.bounds(CsRange::Model);
         let mut names: Vec<String> = configstrings
@@ -1192,6 +1192,12 @@ fn resolve_vehicle_rig<'a>(
     cache.get(name).unwrap().as_ref()
 }
 
+fn load_anims(fs: &Pk3Fs) -> Option<PlayerAnims> {
+    PlayerAnims::load(fs)
+        .inspect_err(|e| log::warn!("player animtree: {e:#}, players will draw in bind pose"))
+        .ok()
+}
+
 /// Loads the weapon file for a CS 7 name, caching failures as `None`.
 fn resolve_weapon_def<'a>(
     cache: &'a mut HashMap<String, Option<vcod_common::weapon::WeaponDef>>,
@@ -1610,15 +1616,7 @@ pub fn build_instances(
     drop_departed(states, cg_snap, a.snap);
     let frametime_ms = last_render_ms.map_or(0, |t| (render_time - t).max(0));
     *last_render_ms = Some(render_time);
-    let anims = anims
-        .get_or_insert_with(|| match PlayerAnims::load(fs) {
-            Ok(a) => Some(a),
-            Err(e) => {
-                log::warn!("player animtree: {e:#}, players will draw in bind pose");
-                None
-            }
-        })
-        .as_ref();
+    let anims = anims.get_or_insert_with(|| load_anims(fs)).as_ref();
 
     // split once per frame, shared by the ET_ITEM and held-weapon lookups
     let weapon_names = split_weapon_list(configstrings.get(7).map(String::as_str).unwrap_or(""));

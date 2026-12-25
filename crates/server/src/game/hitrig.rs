@@ -2,10 +2,10 @@
 //! grafted the way the client draws it, cached per assembly, and the xanim
 //! clips it is posed with. `docs/research/cod11-combat.md` section 3.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use vcod_common::asset_source::AssetSource;
-use vcod_common::model;
+use vcod_common::asset_source::{AssetSource, warn_broken};
+use vcod_common::model::{self, Bone};
 use vcod_common::skeleton::Skeleton;
 use vcod_common::xanim::{self, XAnim};
 
@@ -101,6 +101,8 @@ pub struct HitRigs {
     rigs: HashMap<String, Option<Rc<Skeleton>>>,
     clips: HashMap<String, Option<std::sync::Arc<XAnim>>>,
     roots: HashMap<String, Option<String>>,
+    /// Models that would not load: warned once, not read again.
+    broken: HashSet<String>,
 }
 
 impl HitRigs {
@@ -116,7 +118,7 @@ impl HitRigs {
         if let Some(hit) = self.rigs.get(&key) {
             return hit.clone();
         }
-        let built = build(fs, assembly);
+        let built = build(fs, assembly, &mut self.broken);
         if built.is_none() {
             log::warn!("hit rig '{key}': the body model would not load, hits read no location");
         }
@@ -159,7 +161,7 @@ impl HitRigs {
         self.roots
             .entry(name.to_string())
             .or_insert_with(|| {
-                let bones = model::load_bones(fs, name).ok()?;
+                let bones = bones_of(fs, name, &mut self.broken)?;
                 bones.first().map(|b| b.name.clone())
             })
             .clone()
@@ -182,12 +184,27 @@ impl HitRigs {
     }
 }
 
+fn bones_of(fs: &dyn AssetSource, name: &str, broken: &mut HashSet<String>) -> Option<Vec<Bone>> {
+    if broken.contains(name) {
+        return None;
+    }
+    let bones = model::load_bones(fs, name);
+    if bones.is_err() {
+        broken.insert(name.to_string());
+    }
+    warn_broken(fs, &format!("xmodel/{name}"), bones)
+}
+
 /// A model's skeleton alone: a rig reads the bones and the name, never the
 /// surfaces, so no `xmodelsurfs` is parsed or baked.
-fn bones_only(fs: &dyn AssetSource, name: &str) -> anyhow::Result<model::Model> {
-    Ok(model::Model {
+fn bones_only(
+    fs: &dyn AssetSource,
+    name: &str,
+    broken: &mut HashSet<String>,
+) -> Option<model::Model> {
+    Some(model::Model {
         name: name.to_string(),
-        bones: model::load_bones(fs, name)?,
+        bones: bones_of(fs, name, broken)?,
         lods: Vec::new(),
         collision: Vec::new(),
     })
@@ -195,14 +212,18 @@ fn bones_only(fs: &dyn AssetSource, name: &str) -> anyhow::Result<model::Model> 
 
 /// An attachment that will not load is left out, the way the client leaves it
 /// undrawn; a body that will not load has no rig at all.
-fn build(fs: &dyn AssetSource, assembly: &Assembly) -> Option<Rc<Skeleton>> {
-    let body = bones_only(fs, &assembly.body).ok()?;
+fn build(
+    fs: &dyn AssetSource,
+    assembly: &Assembly,
+    broken: &mut HashSet<String>,
+) -> Option<Rc<Skeleton>> {
+    let body = bones_only(fs, &assembly.body, broken)?;
     let parts: Vec<(model::Model, Option<&str>)> = assembly
         .attachments
         .iter()
         .enumerate()
         .filter_map(|(i, (name, tag))| {
-            let mut model = bones_only(fs, name).ok()?;
+            let mut model = bones_only(fs, name, broken)?;
             // The engine's hit-box walk skips a flagged model's boxes
             // (docs/research/cod15-protocol-diff.md, `getAttachIgnoreCollision`).
             if assembly.ignore_collision >> i & 1 != 0 {

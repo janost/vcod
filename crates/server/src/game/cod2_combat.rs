@@ -284,7 +284,13 @@ impl Combat {
     pub fn tables(fs: Option<&dyn AssetSource>) -> ([f32; 19], Option<PlayerAnimSet>) {
         let hitloc_mult = fs
             .and_then(|fs| fs.load::<RawFile>("info/mp_lochit_dmgtable").ok())
-            .and_then(|b| parse_hitloc_table(&b.text()))
+            .and_then(|b| {
+                let table = parse_hitloc_table(&b.text());
+                if table.is_none() {
+                    log::warn!("info/mp_lochit_dmgtable does not parse, full damage everywhere");
+                }
+                table
+            })
             .unwrap_or([1.0; 19]);
         let anims = fs.and_then(|fs| match PlayerAnimSet::load(fs) {
             Ok(a) => Some(a),
