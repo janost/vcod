@@ -118,7 +118,7 @@ fn cod4_console_say_tell_and_kick_all() {
     let Some((mut sv, mut probes, mut now)) = two_playing() else {
         return;
     };
-    let bot = sv.add_bots(1, false)[0];
+    let bot = sv.add_peaceful_bots(1)[0];
     let bot_name = client_name(&sv.core.clients[bot].as_ref().unwrap().link.userinfo);
     console(&mut sv, "say hello there");
     console(&mut sv, "tell 1 just you");
@@ -263,7 +263,7 @@ fn cod4_a_bot_has_no_guid_to_ban() {
     let Some((mut sv, _, _)) = two_playing() else {
         return;
     };
-    let bot = sv.add_bots(1, false)[0];
+    let bot = sv.add_peaceful_bots(1)[0];
     let name = client_name(&sv.core.clients[bot].as_ref().unwrap().link.userinfo);
     let text = console(&mut sv, "status");
     let row = text

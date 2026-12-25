@@ -181,7 +181,7 @@ fn a_bomb_blast_credits_its_attacker() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
         return;
     };
-    let slot = sv.add_bots(1, false)[0];
+    let slot = sv.add_peaceful_bots(1)[0];
     run(&mut sv, &mut now, 8000);
     let rt = &mut sv.game.level.as_mut().unwrap().rt;
     assert_eq!(
@@ -214,7 +214,7 @@ fn a_blast_with_no_attacker_names_the_world() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
         return;
     };
-    let slot = sv.add_bots(1, false)[0];
+    let slot = sv.add_peaceful_bots(1)[0];
     run(&mut sv, &mut now, 8000);
     let rt = &mut sv.game.level.as_mut().unwrap().rt;
     let me = rt.client_entity(slot).unwrap();
@@ -242,7 +242,7 @@ fn a_spectators_new_attachment_tag_takes_its_index() {
     let Some((mut sv, mut now)) = level("mp_crash", "sd", 100) else {
         return;
     };
-    let slot = sv.add_bots(1, false)[0];
+    let slot = sv.add_peaceful_bots(1)[0];
     run(&mut sv, &mut now, 8000);
     let rt = &mut sv.game.level.as_mut().unwrap().rt;
     let me = rt.client_entity(slot).unwrap();
@@ -281,7 +281,7 @@ fn a_dropped_weapon_is_notified_touch_then_trigger() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
         return;
     };
-    let slot = sv.add_bots(1, false)[0];
+    let slot = sv.add_peaceful_bots(1)[0];
     run(&mut sv, &mut now, 8000);
     let rt = &mut sv.game.level.as_mut().unwrap().rt;
     let me = rt.client_entity(slot).unwrap();
@@ -324,7 +324,7 @@ fn a_weapon_on_the_same_ammo_slot_takes_the_stock_only() {
     let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
         return;
     };
-    let slot = sv.add_bots(1, false)[0];
+    let slot = sv.add_peaceful_bots(1)[0];
     run(&mut sv, &mut now, 8000);
     let level = sv.game.level.as_mut().unwrap();
     let w = level.pm_state(slot).unwrap().weapon as usize;

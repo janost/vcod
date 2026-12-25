@@ -237,7 +237,7 @@ fn crash_war(
     sv.set_cvar("scr_game_playerwaittime", "1");
     sv.load(Some(install)).unwrap();
     if bots > 0 {
-        sv.add_bots(bots, false);
+        sv.add_peaceful_bots(bots);
     }
     sv
 }

@@ -9,6 +9,7 @@ pub mod animtree;
 pub mod asset_source;
 pub mod assets;
 pub mod bonetrace;
+pub mod bounds;
 pub mod bsp;
 pub mod clipmap;
 pub mod collision;

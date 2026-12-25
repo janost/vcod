@@ -1,12 +1,47 @@
 //! What CoD2's and CoD4's bots on a mounted gun share ([`super::cod2`]'s and
 //! [`super::cod4`]'s `gun`): the gun's arc, the spot behind it and the
-//! straight walk there, the barrel's turn and the enemy in the arc. Which
-//! gun a bot takes and when it lets go stay each game's own.
+//! straight walk there, the barrel's turn, the enemy in the arc and the
+//! gunner's cmd. Which gun a bot takes and when it lets go stay each game's
+//! own.
 
 use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
 
+use super::BotView;
+use super::body::{BotCmd, MoveKeys};
 use crate::game::cod2_turret::GunInfo;
+
+/// What the gun step makes of the brain's cmd.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum GunCmd {
+    /// Walking to the gun: use on this cmd or not.
+    Approach { press: bool },
+    /// On the gun: the view, the trigger, a use press to let go.
+    Man {
+        view: [f32; 2],
+        fire: bool,
+        release: bool,
+    },
+}
+
+/// The gun step's cmd over the brain's: on the gun nothing but the view,
+/// the trigger and the release's use; on the way a use press added.
+pub(crate) fn apply(c: &mut BotCmd, step: &GunCmd, view: &BotView) {
+    let bits = &c.rules.bits;
+    match *step {
+        GunCmd::Approach { press } => c.set(bits.use_key, press),
+        GunCmd::Man {
+            view: look,
+            fire,
+            release,
+        } => {
+            c.buttons = 0;
+            c.set(bits.attack, fire);
+            c.set(bits.use_key, release);
+            c.turn_cmd(view, look, MoveKeys::Off);
+        }
+    }
+}
 
 /// The most a bot's feet and the spot's may differ in height for the
 /// straight walk.
@@ -149,6 +184,34 @@ mod tests {
         assert!(!in_arc(&g, Vec3::new(100.0, -500.0, 0.0)));
         let spot = mount_spot(&g, 40.0);
         assert!((spot - Vec3::new(100.0, -40.0, 0.0)).length() < 1e-3);
+    }
+
+    #[test]
+    fn a_gunner_cmd_holds_still_and_fires_or_lets_go() {
+        use crate::bots::{cod2, cod4, tests};
+        use vcod_common::net::msg;
+        for rules in [&cod2::RULES, &cod4::RULES] {
+            let brain = msg::UserCmd {
+                forward: 127,
+                buttons: msg::BUTTON_USE,
+                wbuttons: msg::WBUTTON_CROUCH,
+                ..msg::NULL_USERCMD
+            };
+            let mut v = tests::view();
+            v.delta_angles = [0x4000, 0, 0];
+            let step = |fire: bool, release: bool| GunCmd::Man {
+                view: [90.0, 0.0],
+                fire,
+                release,
+            };
+            let mut c = BotCmd::new(&brain, rules);
+            apply(&mut c, &step(true, false), &v);
+            assert_eq!(c.buttons, rules.bits.attack);
+            let sent = c.cmd2(0);
+            assert_eq!((sent.forward_move, sent.angles[0]), (0, 0));
+            apply(&mut c, &step(false, true), &v);
+            assert_eq!(c.buttons, rules.bits.use_key);
+        }
     }
 
     #[test]

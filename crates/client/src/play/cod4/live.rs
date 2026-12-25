@@ -250,7 +250,7 @@ pub(crate) fn live_join_with<T: Send + 'static>(
             }
             Ok(Ctl::PinShooter(at)) => pin = Some((at, true)),
             Ok(Ctl::MountBot(eye, gun)) => {
-                mounting = Some((sv.add_bots(2, false)[1], eye, gun));
+                mounting = Some((sv.add_peaceful_bots(2)[1], eye, gun));
             }
             Ok(Ctl::Shots(tx)) => {
                 let l = sv.game.level.as_ref().unwrap();
@@ -268,7 +268,7 @@ pub(crate) fn live_join_with<T: Send + 'static>(
                 let _ = back.send(l.stats(0).unwrap().clone());
             }
             Ok(Ctl::AddBot(back)) => {
-                let bot = sv.add_bots(1, false)[0];
+                let bot = sv.add_peaceful_bots(1)[0];
                 let l = sv.game.level.as_ref().unwrap();
                 let _ = back.send(l.client_name(bot).to_string());
             }
@@ -302,7 +302,7 @@ pub(crate) fn live_join_with<T: Send + 'static>(
             // one stepped a frame off its pin before every shot, and an
             // allied one crossed the line of fire.
             let add = |sv: &mut vcod_server::cod4::Cod4Server| match shoot {
-                true => sv.add_bots(2, true)[1],
+                true => sv.add_bots(2)[1],
                 false => sv.add_held_bot_for_test(true).unwrap(),
             };
             let bot = pinned.map_or_else(|| add(sv), |p| p.0);
@@ -387,7 +387,7 @@ pub(crate) fn live_spectate<T: Send + 'static>(
         sv.set_cvar(k, v);
     }
     sv.load(Some(&install)).unwrap();
-    let bot = sv.add_bots(1, false)[0];
+    let bot = sv.add_peaceful_bots(1)[0];
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_nonblocking(true).unwrap();
     let addr = sock.local_addr().unwrap();
