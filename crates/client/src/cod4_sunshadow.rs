@@ -1030,13 +1030,8 @@ impl SunShadowPass {
         solid.sort_by(|a, b| top(b).total_cmp(&top(a)));
         let m0 = bsp.models.first()?;
         let tris = indices.len() as u32 / 3;
-        let tested = cut_of.len();
         let longest = |m: &SmodelRuns| m.lods.iter().map(Vec::len).max().unwrap_or(0);
         let max_draws = solid.len() + cuts.len() + smodels.iter().map(longest).sum::<usize>();
-        log::info!(
-            "cod4 sun shadow casters: {tris} triangles in {} cells, {tested} alpha-tested materials",
-            solid.len() + cuts.len()
-        );
         Some(Casters {
             id: CASTERS_ID.fetch_add(1, Ordering::Relaxed),
             smodels,

@@ -679,7 +679,6 @@ pub struct StaticLighting {
     /// What a cache miss traces through: world brushes only. `None` on a
     /// map without leaf lights, which never samples.
     collision: Option<Arc<CollisionWorld>>,
-    pub misses: usize,
 }
 
 impl StaticLighting {
@@ -715,7 +714,6 @@ impl StaticLighting {
             sun,
             cache: VisCache::from_lump(&bsp.light_vis),
             collision,
-            misses: 0,
         }
     }
 
@@ -821,10 +819,8 @@ impl StaticLighting {
                     continue;
                 };
                 let bsp = &self.bsp;
-                let misses = &mut self.misses;
                 let ids = &ids;
                 self.cache.lookup(x, y, z, cluster, || {
-                    *misses += 1;
                     trace_sample(
                         world,
                         bsp,
@@ -1307,9 +1303,8 @@ mod tests {
             std::hint::black_box(s.entity_lights(p, &[]));
         }
         eprintln!(
-            "entity pick: {:.2} us each, {} traced samples",
-            t.elapsed().as_secs_f64() * 1e6 / n as f64,
-            s.misses
+            "entity pick: {:.2} us each",
+            t.elapsed().as_secs_f64() * 1e6 / n as f64
         );
     }
 

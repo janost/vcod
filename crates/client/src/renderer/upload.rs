@@ -540,20 +540,6 @@ pub(super) struct BundleViews<'a> {
     pub(super) prefetched: Option<&'a assets::DecodedImages>,
 }
 
-pub(super) fn fallback_pixels() -> Vec<u8> {
-    match assets::default_image().data {
-        ImageData::Rgba8(px) => px,
-        _ => Vec::new(),
-    }
-}
-
-/// True for `load_material_image`'s default-image placeholder.
-pub(super) fn is_fallback(img: &Image, fallback_px: &[u8]) -> bool {
-    img.width == 16
-        && img.height == 16
-        && matches!(&img.data, ImageData::Rgba8(px) if px == fallback_px)
-}
-
 /// A running hash of every texture the load uploads, label and bytes in
 /// upload order, for the load profile to show a faster load uploads the
 /// same textures. Off unless a test or profile turns it on.

@@ -381,9 +381,6 @@ impl WaterBuilder {
     /// The load's waters, their new pipelines built on every core, and
     /// what the next load reuses.
     pub fn finish(mut self, device: &wgpu::Device) -> (Waters, WaterKeep) {
-        if !self.sims.is_empty() {
-            log::info!("cod2 water: {} materials", self.sims.len());
-        }
         let (module, layout, todo) = (&self.module, &self.layout, &self.todo);
         let built = super::par_build_on(8, todo.len(), |i| {
             let ((_, two_sided, offset), blend, depth_write, target) = todo[i];

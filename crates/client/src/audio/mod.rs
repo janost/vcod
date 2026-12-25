@@ -732,7 +732,6 @@ impl AudioSystem {
         // Not in `stop_all`, which a `soundFade` to 0 runs inside a level.
         self.env = cod2::EnvEffects::default();
         self.subtitles.clear();
-        log::info!("audio: {} aliases apply on {map}", self.aliases.len());
     }
 
     /// Stops every voice, the ambient and the entity loops included:

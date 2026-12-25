@@ -602,12 +602,6 @@ pub fn load(fs: &dyn AssetSource) -> AliasTable {
     for e in &table.errors {
         log::warn!("sound aliases: {e}");
     }
-    log::info!(
-        "sound aliases: {} CoD2 names, {} curves, {} volume groups",
-        table.len(),
-        curves.len(),
-        groups.len()
-    );
     table
 }
 

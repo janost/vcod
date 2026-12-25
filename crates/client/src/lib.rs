@@ -1275,9 +1275,6 @@ fn run() -> Result<()> {
         } else {
             cod4_fog
         };
-        if let Some(f) = fog {
-            log::info!("{map}: script fog {f:?}");
-        }
         // No server to send configstring 3; every stock MP map ships an
         // `ambient_<map>` alias (iw_sound.csv), unknown names just stay silent.
         // CoD2's are named by the map script's `ambientPlay`.
@@ -1600,11 +1597,6 @@ fn set_cod2_mode_lists(
         })
         .unwrap_or_default();
     let (sizes, rates) = video::cod2_mode_lists(&modes);
-    log::debug!(
-        "cod2: {} video modes, {} refresh rates",
-        sizes.len(),
-        rates.len()
-    );
     shell.set_enum_domain("r_mode", sizes);
     if shell.cvar("r_displayRefresh").is_none() {
         shell.execute(&format!(

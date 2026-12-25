@@ -440,14 +440,6 @@ fn walk_level(
             anyhow::Ok(cache.walked(&path, true, walk)?.assets)
         })
         .transpose()?;
-    if let Some(z) = &mod_zone {
-        log::info!(
-            "cod4: fs_game {}: mod.ff, {} menus, {} materials",
-            at.fs_game.as_deref().unwrap_or_default(),
-            z.menus.len(),
-            z.materials.len()
-        );
-    }
     let used: Vec<&Arc<Assets>> = [&walked, &common]
         .into_iter()
         .chain(&sound)
@@ -507,7 +499,6 @@ fn level_assets(
     visions.extend(vcod_cod4::look::visions(&zones.map.raw_files));
     let Mode::Session(ents) = mode else {
         let fog = vcod_cod4::look::map_fog(&zones.map.raw_files, map);
-        log::info!("{map}: script fog {fog:?}");
         let (av, sound_files) = sound_and_fx(m, &by_priority, map, &zones.sound, &[])?;
         return Ok(LevelAssets {
             models: HashMap::new(),
@@ -533,7 +524,6 @@ fn level_assets(
     let (models, weapons, parts) = entity_models(m, &by_priority, ents);
     laps.lap("entity models");
     let bodies = vcod_cod4::anim::BodySource::from_zones(&by_priority, models.clone())
-        .inspect(|b| log::info!("cod4: {} player clips", b.clip_count()))
         .inspect_err(|e| log::warn!("cod4: player anims: {e:#}, players stay unposed"))
         .ok();
     laps.lap("player anims");
@@ -547,10 +537,6 @@ fn level_assets(
         }
         None => Vec::new(),
     };
-    if !weapon_files.is_empty() {
-        let n = weapon_files.len();
-        log::info!("cod4: {n} weapon files read off the search path");
-    }
     hud.overlay_weapon_files(&weapon_files);
     let (av, sound_files) = sound_and_fx(m, &by_priority, map, &zones.sound, &weapon_files)?;
     laps.lap("sound and fx");
@@ -670,7 +656,7 @@ fn build_world(
         })
         .collect::<Result<Vec<_>>>()?;
     laps.lap("lightmap images");
-    let (mut bsp, built) = to_mapworld(m, &lightmaps).with_context(|| map.to_string())?;
+    let (mut bsp, _) = to_mapworld(m, &lightmaps).with_context(|| map.to_string())?;
     laps.lap("mapworld");
     // Whether the clip map blocks sight between two points.
     let blocked = Arc::new(move |a: [f32; 3], b: [f32; 3]| {
@@ -692,13 +678,6 @@ fn build_world(
             .ok()
     });
     laps.lap("probes, lights");
-    log::info!(
-        "{map}: {} soups ({} static model), {} lightmap pages, {} cells",
-        bsp.soups.len(),
-        built.static_soups,
-        built.tiles,
-        bsp.cells.len()
-    );
     Ok(bsp)
 }
 
@@ -788,15 +767,9 @@ fn load_zone(
     };
     src.add_zone_flagged(walked.assets, vcod_cod4::install::zone_flags::LOAD);
     let name = src.material_image("$levelbriefing")?;
-    let img = src
-        .image(&name)
+    src.image(&name)
         .inspect_err(|e| log::warn!("cod4: {map}'s loading screen {name}: {e:#}"))
         .ok()?;
-    log::info!(
-        "cod4: {map}_load: loading screen {name} {}x{}",
-        img.width,
-        img.height
-    );
     Some(name)
 }
 
@@ -981,11 +954,6 @@ fn sound_and_fx(
             }
         }
     }
-    log::info!(
-        "cod4: {} sound aliases, {} loaded sounds",
-        set.aliases.len(),
-        files.len()
-    );
     Ok(((sounds, effects), files))
 }
 
@@ -1207,7 +1175,6 @@ fn entity_models(
             }
         }
     }
-    let mut missing = std::collections::HashSet::new();
     for name in wanted {
         if name.is_empty() || models.contains_key(&name) {
             continue;
@@ -1218,7 +1185,6 @@ fn entity_models(
         });
         let Some((a, x)) = found else {
             log::debug!("cod4: no zone holds xmodel {name}");
-            missing.insert(name);
             continue;
         };
         let skinned = vcod_cod4::anim::model_parts(a, x, [0; 4], |id| {
@@ -1238,12 +1204,6 @@ fn entity_models(
             Err(e) => log::warn!("cod4: xmodel {name}: {e:#}"),
         }
     }
-    log::info!(
-        "cod4: {} entity models, {} weapons, {} models in no zone",
-        models.len(),
-        weapons.len(),
-        missing.len()
-    );
     (models, weapons, parts)
 }
 

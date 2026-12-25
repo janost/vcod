@@ -314,18 +314,11 @@ impl CloudPass {
             let name = map.to_string();
             let job = std::thread::spawn(move || {
                 vcod_common::contain::job();
-                let t0 = std::time::Instant::now();
                 let built = src
                     .ok_or_else(|| anyhow::anyhow!("the load kept no collision"))
                     .map(|(clip, mins, maxs)| OutdoorMap::generate(&clip, mins, maxs));
                 match built {
-                    Ok(m) => {
-                        log::info!(
-                            "cod2: {name}'s outdoor map in {:.0} ms",
-                            t0.elapsed().as_secs_f64() * 1000.0
-                        );
-                        Some(m)
-                    }
+                    Ok(m) => Some(m),
                     Err(e) => {
                         log::warn!("cod2: no outdoor map for {name}, clouds draw untested: {e:#}");
                         None

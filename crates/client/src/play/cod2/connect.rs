@@ -362,7 +362,6 @@ impl Cod2Session {
         ask_keyed(&sock, &connect, None, &cancel, |r| {
             matches!(r, Reply::Connect).then_some(())
         })?;
-        log::info!("cod2: connected to {addr}, challenge {challenge}");
         let mut s = Cod2Session::new(Some(sock), Client::new(qport, challenge));
         s.opts = opts.clone();
         s.progress = progress;

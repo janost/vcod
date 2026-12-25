@@ -853,8 +853,8 @@ evening on the 4080 ran at half the later ones' rate: leave it out. VERIFIED
   each waited on: 86 MiB over, for about 20 ms more. VERIFIED (wgpu's
   `texture_memory` counter on a Renoir iGPU, ours).
 - An image placed after the fit doubles its bucket again. Runs of CoD1, UO
-  and CoD2 saw that once, two buckets in under 2 ms. VERIFIED (the client
-  logs, lavapipe).
+  and CoD2 saw that once, two buckets in under 2 ms. VERIFIED (a log line
+  of the time, since removed; lavapipe).
 
 ### 54.9 The record index in the fragment stage
 

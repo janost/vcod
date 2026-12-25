@@ -580,8 +580,8 @@ impl Cod2Draw {
     /// (0x1d85cc) each CS 7 weapon's world and projectile models
     /// (cod2-client-perf.md, "The soak"). Every pipeline a stock model
     /// draws with is built first, so a later level's new model builds none
-    /// (`COD2_MODEL_PIPELINES`). Returns the models loaded.
-    pub fn preload(&mut self, cs: &ConfigStrings, fs: &Pk3Fs, r: &mut Renderer) -> usize {
+    /// (`COD2_MODEL_PIPELINES`).
+    pub fn preload(&mut self, cs: &ConfigStrings, fs: &Pk3Fs, r: &mut Renderer) {
         r.prewarm_entity_pipelines(&crate::entity_material::COD2_MODEL_PIPELINES);
         let scene = &mut self.scene;
         let mut names: Vec<String> = (1..256)
@@ -595,10 +595,9 @@ impl Cod2Draw {
         }
         names.retain(|n| !n.is_empty());
         crate::entities::resolve_models(&mut scene.models, r, fs, &names);
-        names
-            .iter()
-            .filter(|n| resolve_model(&mut scene.models, r, fs, n).is_some())
-            .count()
+        for n in &names {
+            resolve_model(&mut scene.models, r, fs, n);
+        }
     }
 
     /// Whether `name` (the configstring's, `xmodel/` and all) is loaded.

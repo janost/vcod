@@ -500,7 +500,6 @@ fn build_with(
     let mut vert_smodel: Vec<bool> = Vec::new();
     let mut vert_tangent: Vec<[[f32; 3]; 2]> = Vec::new();
     let mut groups: BTreeMap<GroupKey, Vec<u32>> = BTreeMap::new();
-    let mut drawn = 0usize;
 
     // per placement and LOD: skin -> (offset in the group, count); plus bounds
     let mut runs: Vec<(u32, u8, GroupKey, u32, u32)> = Vec::new();
@@ -543,7 +542,6 @@ fn build_with(
             lods.push(lod);
             continue;
         }
-        drawn += 1;
         lod.dists = model.lod_dists();
         lods.push(lod);
         let rot = rotation(p.angles);
@@ -625,7 +623,6 @@ fn build_with(
     // so in reverse entity order; that order fills the grid cache.
     let mut model_lights: Vec<Option<ModelLights>> = vec![None; placements.len()];
     if let Some(l) = lighting.as_mut() {
-        let t = std::time::Instant::now();
         for pi in (0..placements.len()).rev() {
             let (lo, hi) = bounds[pi];
             if lo == hi {
@@ -633,11 +630,6 @@ fn build_with(
             }
             model_lights[pi] = Some(l.model_lights((lo + hi) * 0.5));
         }
-        log::info!(
-            "props: lit in {:.0} ms, {} light grid samples traced",
-            t.elapsed().as_secs_f64() * 1000.0,
-            l.misses
-        );
     }
     // Vertex alpha 255 marks a `lightingDiffuse` skin, which dynamic lights
     // relight (the client's `prop_relight`); the other gens read 0,
@@ -701,13 +693,6 @@ fn build_with(
             )
         })
         .collect();
-    log::info!(
-        "props: {drawn}/{} placements over {} models, {} vertices in {} skin batches",
-        placements.len(),
-        cache.values().filter(|m| m.is_some()).count(),
-        verts.len(),
-        batches.len()
-    );
     Props {
         verts,
         vert_placement,
@@ -814,17 +799,9 @@ impl Placed {
     /// CoD2's `CollisionWorld::build`, which clips them a triangle at a time.
     pub fn collision_tris(&self) -> Vec<ModelTri> {
         let mut out = Vec::new();
-        let mut collidable = 0usize;
         for (p, model) in self.each() {
-            let before = out.len();
             placed_collision_tris(p, model, &mut out);
-            collidable += (out.len() > before) as usize;
         }
-        log::info!(
-            "props: {collidable}/{} placements collide, {} triangles",
-            self.placements.len(),
-            out.len()
-        );
         out
     }
 
@@ -866,13 +843,6 @@ impl Placed {
                 surfs: run,
             });
         }
-        log::info!(
-            "props: {}/{} placements collide, {} triangles in {} models",
-            out.placed.len(),
-            self.placements.len(),
-            out.tris.len(),
-            runs.values().filter(|r| !r.is_empty()).count()
-        );
         out
     }
 

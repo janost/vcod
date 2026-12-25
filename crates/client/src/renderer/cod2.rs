@@ -699,8 +699,6 @@ pub(super) struct Cod2Builder<'a> {
     light_kinds: Vec<i8>,
     /// The pipelines the binds asked for, made at the finish.
     made: HashMap<Key, MadeKey>,
-    /// Time spent making pipelines this load, for the load's log line.
-    compile: std::time::Duration,
     /// Whether lit sets take split pipelines (`VCOD_LIT_SPLIT=0` keeps
     /// the one shader with its uniform branches, to measure against).
     split: bool,
@@ -866,7 +864,6 @@ impl<'a> Cod2Builder<'a> {
                 colour: s.colour,
             },
         );
-        log::info!("cod2 sun: dir {:?} colour {:?}", sun.dir, sun.colour);
         let sun = SunUniform::of(&sun);
         let sun_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("cod2 sun"),
@@ -916,7 +913,6 @@ impl<'a> Cod2Builder<'a> {
             paths: Vec::new(),
             light_kinds: Vec::new(),
             made: HashMap::new(),
-            compile: Default::default(),
             split: std::env::var_os("VCOD_LIT_SPLIT").is_none_or(|v| v != "0"),
             shared,
         }
@@ -1367,7 +1363,6 @@ impl<'a> Cod2Builder<'a> {
             .collect();
         let (device, module, layout) = (self.device, &self.module, &self.layout);
         let samples = self.target.1;
-        let t = std::time::Instant::now();
         let built = par_compile(&fresh, |&(two_sided, atest)| {
             make_floatz_pipeline(device, module, layout, samples, two_sided, atest)
         });
@@ -1376,21 +1371,11 @@ impl<'a> Cod2Builder<'a> {
             self.shared.water = Some(keep);
             waters
         });
-        self.compile += t.elapsed();
         self.shared.floatz.extend(fresh.into_iter().zip(built));
         let floatz: HashMap<(bool, bool), wgpu::RenderPipeline> = keys
             .iter()
             .map(|k| (*k, self.shared.floatz[k].clone()))
             .collect();
-        log::info!(
-            "cod2 lit: {} materials, {} lightmap pages, {} pipelines ({} split), {} prepass, {:.0} ms compiling",
-            self.waves.len(),
-            self.light_kinds.len(),
-            pipelines.len(),
-            pipelines.keys().filter(|k| k.3.1.is_some()).count(),
-            prepass.len(),
-            self.compile.as_secs_f64() * 1000.0
-        );
         let world = Cod2World {
             tangent_buf: self
                 .device
@@ -1443,11 +1428,9 @@ impl<'a> Cod2Builder<'a> {
             .collect();
         let (device, module, layout, target) =
             (self.device, &self.module, &self.layout, self.target);
-        let t = std::time::Instant::now();
         let built = par_compile(&fresh, |&(two_sided, fs)| {
             make_prepass_pipeline(device, module, layout, target, two_sided, fs)
         });
-        self.compile += t.elapsed();
         self.shared.prepass.extend(fresh.into_iter().zip(built));
         keys.into_iter()
             .map(|key| (key, self.shared.prepass[&key].clone()))
@@ -1467,9 +1450,7 @@ impl<'a> Cod2Builder<'a> {
             .collect();
         let (device, module, layout, target) =
             (self.device, &self.module, &self.layout, self.target);
-        let t = std::time::Instant::now();
         let built = par_compile(&fresh, |&m| build_made(device, module, layout, target, m));
-        self.compile += t.elapsed();
         self.shared.pipelines.extend(fresh.into_iter().zip(built));
         self.made
             .iter()
@@ -2222,12 +2203,6 @@ pub(super) fn build_sky_cube(
         }],
     });
     let pipeline = make_sky_pipeline(device, target, camera_layout, &tex_layout, &eye_layout);
-    log::info!(
-        "cod2 sky: {path} {}x{}, {} levels",
-        faces[0].width,
-        faces[0].height,
-        view.texture().mip_level_count()
-    );
     Some(SkyBox {
         pipeline,
         vertex_buf,

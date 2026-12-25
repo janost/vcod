@@ -148,7 +148,7 @@ fn probe_load(s: Box<Cod2Session>, map: &str, fs: &Pk3Fs, stall: u64) -> Box<Cod
         t0.elapsed().as_secs_f32()
     );
     if let Some((_, cw)) = world {
-        s.install_world(fs, map, cw, t0);
+        s.install_world(fs, map, cw);
     }
     s
 }

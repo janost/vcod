@@ -225,13 +225,11 @@ impl App {
             let up = std::thread::scope(|sc| {
                 let collision = session.then(|| {
                     sc.spawn(move || {
-                        let t0 = std::time::Instant::now();
-                        let built = crate::fatal::contained("the collision", || {
+                        crate::fatal::contained("the collision", || {
                             let clip = std::sync::Arc::new(file.clip()?);
                             let cw = crate::play::cod2::prediction_world(world, clip.clone());
                             Ok((cw, clip))
-                        });
-                        (built, t0)
+                        })
                     })
                 });
                 let up = match &mut self.renderer {
@@ -246,7 +244,7 @@ impl App {
             });
             // The snow's `$outdoor` build traces the prediction's clip.
             let clip = match &predict_world {
-                Some((Ok((_, clip)), _)) => Some(clip.clone()),
+                Some(Ok((_, clip))) => Some(clip.clone()),
                 _ => None,
             };
             if let Some(r) = &mut self.renderer {
@@ -267,8 +265,8 @@ impl App {
         });
         if let Some(p) = pump {
             let mut s = p.finish();
-            if let Some((built, t0)) = predict_world {
-                s.install_world(&self.fs, map, built.map(|(cw, _)| cw), t0);
+            if let Some(built) = predict_world {
+                s.install_world(&self.fs, map, built.map(|(cw, _)| cw));
             }
             if let Some(c) = self.session.cod2_mut() {
                 c.session = Some(s);

@@ -448,7 +448,6 @@ impl AliasTable {
                 None => log::warn!("{path}: listed but unreadable"),
             }
         }
-        log::info!("sound aliases: {} names", table.len());
         table
     }
 

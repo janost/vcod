@@ -99,7 +99,6 @@ impl Cod4Session {
             }
         }
         for a in answers {
-            log::info!("cod4: {a}");
             self.command(&a);
         }
         self.take_own_view();
