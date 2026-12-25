@@ -52,6 +52,7 @@ struct CloudParams {
 /// What a CoD2 load hands the outdoor build: the level's one `ClipMap`
 /// (the one prediction traces) and the box the image spans
 /// (`MapFile::outdoor_bounds`), so the build reads no map again.
+#[derive(Clone)]
 pub struct OutdoorSource {
     pub map: String,
     pub clip: Arc<ClipMap>,
@@ -547,6 +548,38 @@ mod tests {
         assert_eq!(fits(9, 5, 2), 4);
         assert_eq!(fits(0, 5, 1), 0);
         assert_eq!(fits(7, 3, 0), 3);
+    }
+
+    /// mp_harbor's join, then the renderer a `vid_restart` builds.
+    #[test]
+    fn a_rebuilt_renderer_still_keeps_the_snow_out() {
+        const MAP: &str = "mp_harbor";
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let Some((first, _errors)) = Renderer::headless(&fs, false, 1) else {
+            return;
+        };
+        let roofed = |r: &mut Renderer| {
+            while !r.fx.clouds.outdoor_ready(&r.queue, Some(MAP)) {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            r.fx.clouds.has_outdoor()
+        };
+        let mut app = crate::play::cod2::tests::app_in_match();
+        app.fs = fs;
+        app.renderer = Some(first);
+        app.session.cod2_mut().unwrap().pending_level = Some(crate::cod2_client::PendingLevel {
+            map: MAP.into(),
+            joined: None,
+            drawn: true,
+        });
+        app.cod2_level().unwrap();
+        assert!(roofed(app.renderer.as_mut().unwrap()), "the join's");
+        app.renderer = None;
+        let (mut second, _errors) = Renderer::headless(&app.fs, false, 1).unwrap();
+        app.give_level(&mut second).unwrap();
+        assert!(roofed(&mut second), "the rebuilt one's");
     }
 
     fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {

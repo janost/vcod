@@ -17,6 +17,7 @@ use crate::cod2_viewmodel::view_weapon_index;
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_gun::{GunKeys, GunPose, GunState};
 use crate::play::cod2_input::spawn_key;
+use crate::play::cod2_predict::interpolated;
 use crate::play::cod2_shock;
 use crate::play::quake::{Quake, Quakes};
 use crate::play::shock::{ShellShock, ShockFrame, kicked_angles};
@@ -397,7 +398,10 @@ impl ViewFx {
         let def = defs.map(|(d, _)| d);
         let ps = &f.snap.ps;
         let pos = crate::cod2_viewmodel::pos_frac(f, predicted);
-        let mut pm = PlayerState::from_wire(&ps.raw);
+        let mut pm = match predicted {
+            true => PlayerState::from_wire(&ps.raw),
+            false => interpolated(f),
+        };
         pm.view_angles = angles;
         let mut ws = WeaponState::from_wire(&ps.raw);
         ws.pos_frac = pos;
@@ -670,22 +674,33 @@ mod tests {
         kick: &DamageKick,
         now: i32,
     ) -> [f32; 3] {
+        drawn(fx, &body(life, words), None, kick, now).angles
+    }
+
+    /// One 16 ms frame on `raw`, halfway from `from` when the body is a followed one.
+    fn drawn(
+        fx: &mut ViewFx,
+        raw: &PlayerState2,
+        from: Option<&PlayerState2>,
+        kick: &DamageKick,
+        now: i32,
+    ) -> ViewOut {
         use vcod_cod2::net::view::{PlayerView, SnapshotView};
         let weapons = scoped_rifle();
-        let raw = body(life, words);
-        let snap = SnapshotView {
+        let snap = |raw| SnapshotView {
             message_num: 0,
             server_time: vcod_common::net::Msec::from_raw(now),
             snap_flags: 0,
-            ps: PlayerView::new(&raw, 0),
+            ps: PlayerView::new(raw, 0),
             entities: Vec::new(),
             clients: Vec::new(),
         };
+        let prev = from.map(snap);
         let f = Frame {
-            snap: &snap,
-            prev: None,
+            snap: &snap(raw),
+            prev: prev.as_ref(),
             time_ms: now,
-            frac: 0.0,
+            frac: 0.5,
             configstrings: &crate::play::cod2_weapons::tests::cs_weapons("scope_mp"),
         };
         let view = (Vec3::ZERO, [0.0; 3]);
@@ -701,11 +716,34 @@ mod tests {
             80.0,
             (now, 16),
             [0.0; 2],
-            true,
+            from.is_none(),
             0.0,
             bob,
         )
-        .angles
+    }
+
+    /// `CG_InterpolatePlayerState` (Mac 0x1dd8b2).
+    #[test]
+    fn a_followed_players_gun_moves_between_snapshots() {
+        let at = |bob: u32, height: f32, lean: f32, speed: f32| {
+            let words = [
+                ("bobCycle", bob),
+                ("viewHeightCurrent", height.to_bits()),
+                ("viewHeightTarget", 60),
+                ("leanf", lean.to_bits()),
+                ("velocity[0]", speed.to_bits()),
+            ];
+            body(1, &words)
+        };
+        let gun = |raw: &PlayerState2, from: Option<&PlayerState2>| {
+            let kick = DamageKick::default();
+            let out = drawn(&mut ViewFx::default(), raw, from, &kick, 1000);
+            out.gun.expect("a gun in hand")
+        };
+        let (old, new) = (at(40, 40.0, 0.0, 100.0), at(80, 60.0, 1.0, 200.0));
+        let mid = gun(&at(60, 50.0, 0.5, 150.0), None);
+        assert_ne!(gun(&new, None), mid);
+        assert_eq!(gun(&new, Some(&old)), mid, "halfway, followed");
     }
 
     #[test]

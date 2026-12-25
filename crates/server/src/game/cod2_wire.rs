@@ -773,6 +773,7 @@ pub(crate) fn cod2_elem_type(t: i32) -> i32 {
     match t {
         3 => 6,
         4..=9 => t + 3,
+        14..=16 => t - 11,
         t => t,
     }
 }

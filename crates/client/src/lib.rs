@@ -325,6 +325,8 @@ struct World {
     /// A CoD4 map's own materials (`cod4_fly`), which the renderer draws
     /// with in place of the game's library.
     materials: Option<vcod_common::material::MaterialLib>,
+    /// A joined CoD2 level's collision, which its snow is tested against.
+    outdoor: Option<renderer::OutdoorSource>,
 }
 
 impl World {
@@ -338,6 +340,7 @@ impl World {
             name,
             fog: None,
             materials: None,
+            outdoor: None,
         }
     }
 }
@@ -3519,6 +3522,12 @@ impl App {
             self.ignore_hw_gamma,
             self.fs.game(),
         ));
+        self.give_level(&mut r)?;
+        Ok(r)
+    }
+
+    /// The world and the view weapon, into a renderer that has neither.
+    fn give_level(&mut self, r: &mut Renderer) -> Result<()> {
         if let Some(w) = &mut self.world {
             if let Some(lib) = &w.materials {
                 r.set_material_lib(lib.clone());
@@ -3529,6 +3538,7 @@ impl App {
                 None => w.source.read(&self.fs, &self.game_dir)?,
             };
             r.load_world(&bsp, &self.fs)?;
+            r.set_outdoor_source(w.outdoor.clone());
             if w.fog.is_some() {
                 r.set_fog(w.fog, 0.0);
             }
@@ -3545,7 +3555,7 @@ impl App {
         if !self.viewmodel.is_empty() {
             r.set_viewmodel(&self.fs, &self.viewmodel);
         }
-        Ok(r)
+        Ok(())
     }
 
     /// Rebuilds the renderer and the entity scene, whose model handles index the old one; a live
