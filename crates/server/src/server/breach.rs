@@ -10,17 +10,12 @@ pub(super) const BREACH_STAND_FAR: f32 = 1000.0;
 pub(super) const BREACH_STAND_IDEAL: f32 = 600.0;
 
 /// Script models and vehicles this near a base are in its breach traces:
-/// anywhere between it and a stand. A rocket from mp_italy's stand by the
-/// allied spawn struck the Sherman parked 190 units on, 1290 from the
-/// base, and killed its shooter.
+/// anywhere between it and a stand.
 pub(super) const BREACH_MODEL_NEAR: f32 = crate::bots::BREACH_RANGE + 64.0;
 
-/// Where a rocket from `muzzle` is aimed at a base whose script model
-/// stands at `base`, from [`crate::bots::BREACH_MIN`] to
-/// [`crate::bots::BREACH_RANGE`] off: a point on the model's mesh the
-/// rocket strikes first (`G_MissileImpact`'s direct `G_Damage`), or one
-/// whose burst on the world lands within [`crate::bots::BREACH_NEAR`] of
-/// the origin (the splash). Tried up the bunker, then at its foot.
+/// Where a rocket from `muzzle` is aimed at a base whose model stands at `base`,
+/// [`crate::bots::BREACH_MIN`] to [`crate::bots::BREACH_RANGE`] off: at the model's mesh, or at a
+/// burst on the world within [`crate::bots::BREACH_NEAR`]. Tried up the bunker, then at its foot.
 pub(super) fn breach_aim(
     world: &vcod_common::collision::CollisionWorld,
     models: &[crate::game::combat::PlacedModel],
@@ -48,11 +43,9 @@ pub(super) fn breach_aim(
     })
 }
 
-/// Whether a round from `muzzle` toward `end` strikes the mesh of the
-/// base at `base` or bursts on the world within
-/// [`crate::bots::BREACH_NEAR`] of it, past [`crate::bots::BREACH_CLEAR`]:
-/// the base's mesh reaches out toward the shooter, and a strike on it
-/// inside the rocket's own splash took the shooter too.
+/// Whether a round from `muzzle` toward `end` strikes the mesh of the base at
+/// `base` or bursts on the world within [`crate::bots::BREACH_NEAR`] of it,
+/// past [`crate::bots::BREACH_CLEAR`], the rocket's own splash.
 fn breach_line(
     world: &vcod_common::collision::CollisionWorld,
     models: &[crate::game::combat::PlacedModel],
@@ -81,12 +74,9 @@ fn breach_line(
         }
 }
 
-/// Where a tank's shell from `muzzle` at `speed` is aimed at a base whose
-/// script model stands at `base`, [`crate::bots::BREACH_MIN`] to
-/// [`SHELL_RANGE`] off, as [`breach_aim`] finds a rocket's: a shell has no
-/// spread to clear, but it falls (`TR_GRAVITY`), so the aim is lifted by
-/// the fall over the flight and the arc is traced ([`shell_lands`]). `hull`
-/// is the tank, which its own shell passes.
+/// Where a tank's shell from `muzzle` at `speed` is aimed at a base, as [`breach_aim`] does
+/// a rocket: it has no spread but falls (`TR_GRAVITY`), so the aim is lifted by the fall
+/// and the arc traced. Its own `hull` lets it pass.
 pub(super) fn shell_aim(
     world: &vcod_common::collision::CollisionWorld,
     models: &[crate::game::combat::PlacedModel],
@@ -109,10 +99,8 @@ pub(super) fn shell_aim(
     })
 }
 
-/// Whether a shell from `muzzle` along `dir` at `speed` strikes the base
-/// at `base` as [`breach_line`] takes it ([`shell_strike`]). A straight
-/// line grazed the rise in front of mp_foy's western axis bunker, where
-/// every shell from the south fell into it 345 units short.
+/// Whether a shell from `muzzle` along `dir` at `speed` strikes the base at
+/// `base` as [`breach_line`] takes it, along its arc ([`shell_strike`]).
 pub(super) fn shell_lands(
     world: &vcod_common::collision::CollisionWorld,
     models: &[crate::game::combat::PlacedModel],
@@ -133,10 +121,9 @@ pub(super) fn shell_lands(
         }
 }
 
-/// Where a shell from `muzzle` along `dir` at `speed`, falling at
-/// `DEFAULT_GRAVITY`, first strikes the world or one of `models` but its
-/// own `hull` within `reach` units of flight; `None` when it strikes
-/// nothing. Traced along its arc in [`SHELL_ARC_STEPS`] chords.
+/// Where a shell from `muzzle` along `dir` at `speed`, falling at `DEFAULT_GRAVITY`, first
+/// strikes the world or one of `models` but its own `hull` within `reach`; `None` for
+/// nothing. Traced in [`SHELL_ARC_STEPS`] chords.
 pub(super) fn shell_strike<'m>(
     world: &vcod_common::collision::CollisionWorld,
     models: &'m [crate::game::combat::PlacedModel],
@@ -195,12 +182,8 @@ const SHELL_ARC_STEPS: usize = 8;
 /// falls under 16 units on the way.
 const SHELL_RANGE: f32 = 2000.0;
 
-/// Per group, the index of its first item `pass` takes, as a search of
-/// each group in order would find it, on up to [`BREACH_THREADS`] threads:
-/// [`Server::breach_stands`]' sectors. The items go out by their place in
-/// their group, every group's first, then every group's second, and one
-/// behind a pass its group already found is skipped. One sector after
-/// another the traces held a `bas` tick 25 to 30 ms (map-cycle doc 4.9).
+/// Per group, the index of its first item `pass` takes, as a serial search
+/// would find it, on up to [`BREACH_THREADS`] threads (map-cycle doc 4.9).
 pub(super) fn first_passes<T: Sync>(
     groups: &[&[T]],
     pass: impl Fn(&T) -> bool + Sync,
@@ -261,12 +244,9 @@ pub(super) fn held_rocket(hand: u8, loaded: u64, launcher: impl Fn(u8) -> bool) 
 /// bazooka and the panzerschreck, 3.5 for the panzerfaust).
 const BREACH_SPREAD_DEG: f32 = 4.0;
 
-/// Whether rockets along `dir` and the edge of a `spread_deg` cone round
-/// it meet nothing within `reach` of the muzzle. A breach stand checks the
-/// sighted cone out to [`crate::bots::BREACH_CLEAR`]: the line's middle
-/// alone left a bot now and then killed by a rocket the spread carried
-/// into the cover by its stand. Only the near part of the cone counts;
-/// where the rest bursts the base's checks already rule.
+/// Whether rockets along `dir` and the edge of a `spread_deg` cone round it
+/// meet nothing within `reach` of the muzzle: only the near part of the cone,
+/// where a burst would take the shooter.
 pub(crate) fn cone_clear(
     world: &vcod_common::collision::CollisionWorld,
     models: &[crate::game::combat::PlacedModel],
@@ -299,10 +279,8 @@ pub(crate) fn cone_clear(
 mod tests {
     use super::*;
 
-    /// A shell falls: one laid level grazes a lip in front of the base
-    /// and bursts on it 400 units short, while the aim lifted by the fall
-    /// clears the lip and lands on the wall by the base (mp_foy's western
-    /// axis bunker from the south).
+    /// Laid level it grazes a lip and bursts short; lifted by the fall it
+    /// clears it.
     #[test]
     fn a_shell_aim_clears_a_lip_its_fall_would_strike() {
         use glam::Vec3;
@@ -335,9 +313,7 @@ mod tests {
         ));
     }
 
-    /// The threaded search finds each group's first pass, as one group
-    /// after another searched in order would, and nothing for a group with
-    /// none.
+    /// And nothing for a group with none.
     #[test]
     fn first_passes_finds_what_a_serial_search_finds() {
         let groups: Vec<Vec<u32>> = (0..16u32)
@@ -350,8 +326,7 @@ mod tests {
         assert_eq!(first_passes(&views, pass), serial);
     }
 
-    /// A loaded launcher counts whatever else is carried: an empty bazooka
-    /// beside a loaded panzerschreck, the pistol in hand.
+    /// An empty bazooka beside a loaded panzerschreck, the pistol in hand.
     #[test]
     fn a_loaded_launcher_beside_an_empty_one_is_the_rocket() {
         let launcher = |w: u8| w == 5 || w == 43;
@@ -362,10 +337,8 @@ mod tests {
         assert_eq!(held_rocket(9, 1 << 9, launcher), None);
     }
 
-    /// A launcher's widest hip cone (12 degrees) out to its 256 splash and
-    /// the margin (`Server::armor_view`): a wall 200 ahead of the muzzle
-    /// fails it, one 400 ahead does not, and neither does the floor under
-    /// a standing body's level view.
+    /// The widest hip cone (12 degrees) out to the 256 splash and the margin: a
+    /// wall 200 ahead fails it, one 400 ahead and the floor do not.
     #[test]
     fn a_wall_inside_the_splash_by_the_muzzle_closes_the_cone() {
         let muzzle = glam::Vec3::new(0.0, 0.0, 64.0);

@@ -28,17 +28,17 @@ use crate::world::World;
 const ALL_STATS: u8 = (1 << vcod_cod4::net::stats::STAT_PACKETS) - 1;
 
 impl Cod4Server {
-    /// Test-facing: the guard posts' builds for every anchor asked for,
-    /// made again and timed: name, ms, instructions, traces, posts, digest
+    /// The guard posts' builds for every anchor asked for, made again and
+    /// timed: name, ms, instructions, traces, posts, digest
     /// (`bots::posts::build_times`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_post_build_times(&self) -> Vec<(String, f64, u64, u64, usize, u64)> {
         crate::bots::driver::post_build_times(self)
     }
 
-    /// Test-facing: one bot on axis (else allies) that holds still: its
-    /// cmds carry no move and no button, and the view its first one took,
-    /// so a body put somewhere stands there as put. Its slot.
+    /// One bot on axis (else allies) that holds still: its cmds carry no move
+    /// and no button, and the view its first one took, so a body put somewhere
+    /// stands there as put. Its slot.
     #[cfg(any(test, feature = "testing"))]
     pub fn add_held_bot_for_test(&mut self, axis: bool) -> Option<usize> {
         use crate::botmgmt::Side;
@@ -50,23 +50,21 @@ impl Cod4Server {
         Some(slot)
     }
 
-    /// Test-facing: the collision world the bots trace in, once their
-    /// first tick built it.
+    /// The collision world the bots trace in, once their first tick built it.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_collision(&self) -> Option<&vcod_common::collision::CollisionWorld> {
         self.game.bots.as_ref()?.world().map(|w| &w.collision)
     }
 
-    /// Test-facing: a bot's view angles in degrees, as its playerstate
-    /// holds them.
+    /// A bot's view angles in degrees, as its playerstate holds them.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_view(&self, slot: usize) -> Option<[f32; 3]> {
         self.game.bots.as_ref()?.bots().get(&slot)?;
         Some(self.game.level.as_ref()?.pm_state(slot)?.view_angles)
     }
 
-    /// Test-facing: whether the bot in `from` has a line to the client in
-    /// `to` that its sight would aim along (`Cod4Bots::test_sight_line`).
+    /// Whether the bot in `from` has a line to the client in `to` that its
+    /// sight would aim along (`Cod4Bots::test_sight_line`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sight_line(&self, from: usize, to: usize) -> bool {
         self.game
@@ -75,20 +73,20 @@ impl Cod4Server {
             .is_some_and(|b| b.test_sight_line(from, to))
     }
 
-    /// Test-facing: a client's eye and chest ([`Self::test_sight_line`]'s points).
+    /// A client's eye and chest ([`Self::test_sight_line`]'s points).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sight_pose(&self, slot: usize) -> Option<[[f32; 3]; 2]> {
         self.game.bots.as_ref()?.test_sight_pose(slot)
     }
 
-    /// Test-facing: whether the eye of the client in `slot`
-    /// ([`Self::test_sight_pose`]) sees `point` (`Cod4Bots::test_line_to`).
+    /// Whether the eye of the client in `slot` ([`Self::test_sight_pose`]) sees
+    /// `point` (`Cod4Bots::test_line_to`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_line_to(&self, slot: usize, point: [f32; 3]) -> bool {
         (self.game.bots.as_ref()).is_some_and(|b| b.test_line_to(slot, point))
     }
 
-    /// Test-facing: the `sd` round as the script holds it, `None` off `sd`
+    /// The `sd` round as the script holds it, `None` off `sd`
     /// (`Cod4Bots::test_sd_probe`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_sd_state(&mut self) -> Option<crate::bots::SdProbe> {
@@ -99,43 +97,42 @@ impl Cod4Server {
         Some(p)
     }
 
-    /// Test-facing: `dom`, `koth` or `sab` as the script holds it, `None` on any
-    /// other gametype (`Cod4Bots::test_obj_probe`).
+    /// `dom`, `koth` or `sab` as the script holds it, `None` on any other
+    /// gametype (`Cod4Bots::test_obj_probe`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_obj_state(&mut self) -> Option<crate::bots::ObjProbe> {
         let level = self.game.level.as_mut()?;
         self.game.bots.as_ref()?.test_obj_probe(level)
     }
 
-    /// Test-facing: the heard point of the step look the bot in `slot`
-    /// holds (`Bot::test_step_look`).
+    /// The heard point of the step look the bot in `slot` holds
+    /// (`Bot::test_step_look`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_step_look(&self, slot: usize) -> Option<[f32; 3]> {
         self.game.bots.as_ref()?.bots().get(&slot)?.test_step_look()
     }
 
-    /// Test-facing: `slot` is a retaker whose side's retake go came
+    /// `slot` is a retaker whose side's retake go came
     /// (`BotDriver::test_retake_went`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_retake_went(&self, slot: usize) -> bool {
         (self.game.bots.as_ref()).is_some_and(|b| b.driver.test_retake_went(slot))
     }
 
-    /// Test-facing: the last tick's steps an enemy bot hearing steps heard
+    /// The last tick's steps an enemy bot hearing steps heard
     /// (`BotDriver::test_heard_steps`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_heard_steps(&mut self) -> Vec<(usize, [f32; 3])> {
         (self.game.bots.as_mut()).map_or_else(Vec::new, |b| b.driver.test_heard_steps())
     }
 
-    /// Test-facing: how the loop took the routes walked ahead
-    /// (`BotDriver::route_plans`).
+    /// How the loop took the routes walked ahead (`BotDriver::route_plans`).
     #[cfg(any(test, feature = "testing"))]
     pub fn test_route_plans(&self) -> [u32; 6] {
         (self.game.bots.as_ref()).map_or([0; 6], |b| b.driver.route_plans)
     }
 
-    /// Test-facing: the bot's fight code aims at its target this tick.
+    /// The bot's fight code aims at its target this tick.
     #[cfg(any(test, feature = "testing"))]
     pub fn test_bot_aimed(&self, slot: usize) -> bool {
         self.game

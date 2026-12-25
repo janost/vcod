@@ -928,9 +928,9 @@ impl Cod2Server {
         self.core.sv_time_ms
     }
 
-    /// Test-facing: every level's `G_InitGame` seeds `srand` and the
-    /// script's draws with `seed`, as retail's took its wall clock's
-    /// milliseconds (cod2-combat.md 9.6).
+    /// Every level's `G_InitGame` seeds `srand` and the script's draws with
+    /// `seed`, as retail's took its wall clock's milliseconds (cod2-combat.md
+    /// 9.6).
     pub fn pin_game_seed(&mut self, seed: u32) {
         self.game.game_seed = Some(seed);
     }

@@ -1,9 +1,7 @@
 //! Bot management for every server (`crate::botmgmt` holds the rules):
-//! the `addbot`, `removebot` and `listbots` console commands, and the pass
-//! that keeps the bot count, the names and the teams where the
-//! `vc_bot_*` cvars say. The pass and the commands are written once over
-//! [`AdminHost`]; CoD1's `Server` implements it here, `Cod2Server` and
-//! `Cod4Server` once in `engine/bots.rs`.
+//! `addbot`, `removebot`, `listbots` and the pass that keeps the bot count,
+//! names and teams where the `vc_bot_*` cvars say, written once over
+//! [`AdminHost`].
 
 use super::*;
 use crate::botmgmt::{self, Action, Member, Settings, Side, cvar};
@@ -78,11 +76,9 @@ pub(super) fn seed_stream(seed: u64) -> u64 {
     (seed ^ 0xd1b5_4a32_d192_ed03) | 1
 }
 
-/// What the shared pass and commands ask of a server. Retail ships no bots
-/// on either game, so every hook is vcod's; they differ where the engines
-/// under them do (cvar registry, client table, configstring layout) and
-/// where each server's bots were built differently (seeds, naming, team
-/// replies), which this stage keeps as it was.
+/// What the shared pass and commands ask of a server: the engines differ in
+/// cvar registry, client table and configstring layout, and each builds its
+/// bots its own way.
 pub(crate) trait AdminHost {
     /// Where a command's reply goes: CoD1's `Com_Printf` needs nothing,
     /// CoD2's and CoD4's take the rcon `Redirect`.
@@ -148,10 +144,9 @@ pub(crate) fn roster_side(team: &str, asked: Option<&str>, joining: bool) -> Sid
     }
 }
 
-/// The bot pass, at the top of each server's bot frame: applies the cvars,
-/// then joins, drops and moves bots toward what the manual count, the
-/// floor and balance ask for. Runs every [`PASS_MS`], or on the next tick
-/// after a console command.
+/// The bot pass, at the top of each server's bot frame: applies the cvars, then
+/// joins, drops and moves bots toward the wanted count and balance. Runs every
+/// [`PASS_MS`], or on the next tick after a console command.
 pub(crate) fn manage<H: AdminHost>(h: &mut H) {
     if !h.admin_ready() {
         return;
@@ -198,10 +193,9 @@ pub(crate) fn manage<H: AdminHost>(h: &mut H) {
     }
 }
 
-/// `addbot [allies|axis|auto] [count] [skill N]`, the words in any
-/// order. A named side pins the bots there; `auto` (the default) raises
-/// the count the pass deals out by balance. `skill N` sets the bots'
-/// level (a decimal from 0 to 3), which `vc_bot_skill` then leaves alone.
+/// `addbot [allies|axis|auto] [count] [skill N]`, the words in any order. A named side pins
+/// the bots there; `auto`, the default, raises the count the pass deals out. `skill N` (0
+/// to 3, decimals too) pins their level against `vc_bot_skill`.
 pub(crate) fn add_bot_command<H: AdminHost>(h: &mut H, args: &[String], out: &mut H::Out) {
     const USAGE: &str = "usage: addbot [allies|axis|auto] [count] [skill 0-3]\n";
     let mut side = Side::None;
@@ -363,7 +357,7 @@ impl Server {
         Some(self.game.module.driver.bots.get(&slot)?.skill.level)
     }
 
-    /// Test-facing, for the bot harness: the team scores, [axis, allies].
+    /// The team scores, [axis, allies].
     pub fn team_scores(&mut self) -> [i32; 2] {
         self.game
             .module
@@ -373,9 +367,8 @@ impl Server {
     }
 
     /// Connects one bot in the first free public slot, asking for `side`
-    /// (allies on `Side::None`), at skill `level` (pinned) or the cvar's.
-    /// Its two draws come off the bots' own seed stream, never the
-    /// server's `rand()`.
+    /// (allies on `Side::None`), at `level` (pinned) or the cvar's. Its draws
+    /// come off the bots' own seed stream, never the server's `rand()`.
     fn add_bot(&mut self, side: Side, s: Settings, level: Option<f32>) -> Option<usize> {
         let private = self.private_clients().max(0) as usize;
         let Some(slot) = self.free_slot_from(private) else {
@@ -597,10 +590,9 @@ impl AdminHost for Server {
         self.drop_client(slot, "EXE_PLAYERKICKED");
     }
 
-    /// The stock handlers switch a dead or spectating player and reopen the
-    /// weapon menu, which the bot answers again. The reply goes out with
-    /// the bots' own replies, but not while the script's menu loop waits
-    /// out the bot's yell and would lose it: a later pass moves the bot.
+    /// The stock handlers reopen the weapon menu, which the bot answers again.
+    /// Not while the script's menu loop waits out the bot's yell, which would
+    /// lose the reply: a later pass moves the bot.
     fn move_bot(&mut self, slot: usize, side: Side) {
         use crate::bots::driver::BotWorld;
         let (now, wait) = (BotWorld::now(self), self.menu_wait_ms());
@@ -631,8 +623,7 @@ impl AdminHost for Server {
 mod tests {
     use super::*;
 
-    /// Adding bots leaves the server's shared `rand()` where it was, and
-    /// each bot draws off a stream of its own.
+    /// Each bot draws off a stream of its own.
     #[test]
     fn adding_a_bot_draws_nothing_off_the_shared_rand() {
         let cfg = ServerConfig {
@@ -658,9 +649,8 @@ mod tests {
         );
     }
 
-    /// A bot kicked outside `removebot` loses its brain with its slot, so
-    /// a client that takes the slot before the next bot step is not
-    /// driven by it (BUG-040).
+    /// A client that takes the slot before the next bot step is not driven by
+    /// it.
     #[test]
     fn a_kicked_bot_takes_its_brain_with_it() {
         let cfg = ServerConfig {
@@ -683,9 +673,8 @@ mod tests {
         assert_eq!(sv.bot_count(), 0);
     }
 
-    /// On `bel` every bot answers the team menu with axis and the script
-    /// deals out the allied places: the side logged is `pers["team"]`,
-    /// never the side the bot was added for.
+    /// On `bel` the script deals out the allied places: the side logged is
+    /// `pers["team"]`, never the one the bot was added for.
     #[test]
     fn a_bel_bot_lands_where_the_script_puts_it() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {

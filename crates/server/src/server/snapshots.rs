@@ -15,13 +15,9 @@ pub(super) fn fog_cull_of(p: &Cod1Wire, configstrings: &[String]) -> Option<f32>
 /// compass pass changes nothing it is built from.
 type FriendLink = crate::world::EntityLink;
 
-/// `ClientEndFrame`'s call of `G_GetNonPVSFriendlyInfo` for `slot`
-/// (`crate::compass`): `None` when its session takes no end frame that
-/// makes the call (spectator, intermission), else the packed teammate, its
-/// slot and its ping bit, or `Some(None)` for nobody. The viewer needs a
-/// team other than none or spectator; a candidate is a playing client on
-/// it whose entity is not in a snapshot from the viewer's leaned eye.
-/// `broadcast` is [`script::ScriptRuntime::in_snapshot_broadcast`] by slot.
+/// `G_GetNonPVSFriendlyInfo` for `slot` (`crate::compass`): the packed teammate, its slot and its
+/// ping bit. `None`: this session has no such call (spectator, intermission); `Some(None)`:
+/// nobody. `broadcast` is [`script::ScriptRuntime::in_snapshot_broadcast`] by slot.
 pub(super) fn compass_friend(
     clients: &[Option<Client>],
     slot: usize,
@@ -108,18 +104,16 @@ impl Server {
         }
     }
 
-    /// A body born since the last build is re-read from its source client's
-    /// sim once, here: the script clones the player before it raises the
-    /// death animation, so the state the clone copied is a frame stale
+    /// A body born since the last build is read from its client's sim again,
+    /// once: the script clones the player before it raises the death anim
     /// (`crate::game::bodies`).
     fn refresh_newborn_bodies(&mut self) {
         let proto = self.game.proto;
         let collision = self.game.world.as_ref().map(|w| &w.collision);
         let clients = &self.core.clients;
         if let Some(rt) = self.game.module.script.as_mut() {
-            // Straight off the sim, not the client's entity: the source is
-            // dead by now and has none. One dropped since it died left its
-            // sim with its zombie.
+            // Off the sim: the source is dead and has no entity. A dropped one
+            // left it with its zombie.
             let zombies = &self.game.zombies;
             rt.host.bodies.refresh_newborn(
                 |slot| {
@@ -136,16 +130,8 @@ impl Server {
     /// What every snapshot of this frame takes its entities and roster
     /// from, and what `SV_ArchiveSnapshot` keeps of the frame.
     pub(super) fn build_world_frame(&mut self) -> crate::archive::WorldFrame {
-        // One clientState entry per online client, rebuilt each frame; slot ==
-        // index. `snapshot::write` deltas this against each client's own
-        // base roster, or sends it full when that client has none.
-        // The body model rides here, not on the entity: without it another
-        // client is sent a player it can name but cannot draw
-        // (`docs/research/clientstate-wire-format.md`).
-        // The team rides here too: it is what the receiving client colours
-        // names and tells friend from foe with, and script owns it through
-        // `.sessionteam`. Without a script there is nothing to ask, so the
-        // slot keeps the value retail's `ClientConnect` leaves in the field.
+        // One clientState entry per online client, slot == index: the body model and the team
+        // (clientstate-wire-format.md). Without a script the team is what `ClientConnect` leaves.
         type Roster = (i32, Vec<(i32, i32)>, i32);
         let per_slot: Vec<Roster> = match self.game.module.script.as_mut() {
             Some(rt) => (0..self.core.clients.len())
@@ -182,10 +168,7 @@ impl Server {
                 Some((i as u32, cs))
             })
             .collect();
-        // The map's own entities, plus whatever --test-entities adds: the
-        // scripted ones exist to drive the wire path and have no gameplay
-        // meaning, so they sit beside the object table's rather than
-        // replacing it.
+        // The map's own, and `--test-entities`' scripted ones beside them.
         let mut entities: BTreeMap<u32, msg::EntityState> = self
             .game
             .module
@@ -196,9 +179,7 @@ impl Server {
             entities.extend(te.at(self.game.proto, self.core.sv_time_ms));
         }
 
-        // One entity per client with a sim, so a client can be told what the
-        // others are doing. The receiver's own is dropped below: retail sends
-        // a client no entity for itself.
+        // The receiver's own is dropped below.
         let client_entities: BTreeMap<u32, msg::EntityState> = self
             .core
             .clients
@@ -206,14 +187,8 @@ impl Server {
             .enumerate()
             .filter_map(|(i, c)| {
                 let sim = c.as_ref()?.sim.as_ref()?;
-                // A spectator, an intermission camera and a dead player are
-                // each unlinked or `SVF_NOCLIENT`, so nobody is sent an
-                // entity for one ([`crate::spectate::ClientSim::linked`]).
-                // The state this frame's own end frame copied, which a
-                // higher slot's turret round after it changes only in the
-                // playerstate: its knockback, and a death, which still goes
-                // out that frame, `player_die`'s relink as a corpse clearing
-                // `solid` (combat doc 5.1 step 13, 5.4; turrets doc 13.1).
+                // An unlinked player has no entity. The end frame's copy wins over the sim, which
+                // a higher slot's turret may have hit since (combat doc 5.4; turrets doc 13.1).
                 let copied = sim
                     .end_frame_entity
                     .as_ref()
@@ -261,11 +236,8 @@ impl Server {
             })
             .unwrap_or_default();
 
-        // What every snapshot this frame takes its entities from, and what
-        // the archive keeps of the frame. A missile carries `SVF_BROADCAST`
-        // (combat doc, 11.1), so it skips the cull the way a broadcast temp
-        // entity does.
-        // So does anything `playSound` touched, a player included.
+        // What every snapshot this frame takes its entities from. A missile (`SVF_BROADCAST`,
+        // combat doc 11.1) and anything `playSound` touched skip the cull.
         let entity = |e| crate::archive::FrameEntity::new(e, proto);
         let mut culled: BTreeMap<u32, crate::archive::FrameEntity> =
             entities.into_iter().map(|(n, e)| (n, entity(e))).collect();
@@ -289,10 +261,8 @@ impl Server {
                 }
             }
         }
-        // A tank's driver is sent to no one unless the broadcast tests
-        // ahead of the skip took him (coduo_lnxded 0x8096d6b..0x8096db8:
-        // `eType` 1, `eFlags` 0x100000, his `r.ownerNum`'s `surfType` 2,
-        // his own `surfType & 7` 1; coduo-diff.md 9).
+        // A tank's driver is sent to no one unless the broadcast tests ahead of
+        // the skip took him (UO 0x8096d6b..0x8096db8; coduo-diff.md 9).
         for (slot, c) in self.core.clients.iter().enumerate() {
             let seat = c.as_ref().and_then(|c| c.sim.as_ref()).and_then(|s| s.seat);
             if seat.is_some_and(|s| crate::game::vehicle::seat::hidden_rider(s.kind, s.pos)) {
@@ -321,13 +291,9 @@ impl Server {
         }
     }
 
-    /// `SV_SendClientMessages`' head ([`crate::engine::send_messages`]):
-    /// every entity state built once from the world the moves and the
-    /// script frame left, to be culled and written per client, and each
-    /// client's follow frame and archive source. `moved` and `wall` are
-    /// `--trace`'s: what each slot replayed, the wall gap since the last
-    /// tick and the frames this tick ran, so a catch-up tick's gap reads
-    /// against them.
+    /// `SV_SendClientMessages`' head: every entity state built once, to be
+    /// culled and written per client, and each client's follow frame and
+    /// archive source. `moved` and `wall` are `--trace`'s.
     pub(super) fn snapshots_begin(
         &mut self,
         moved: Vec<MoveSummary>,
@@ -351,13 +317,8 @@ impl Server {
             })
             .collect();
 
-        // A follower's frame is the followed client's: its playerstate with
-        // the follow flags patched in, its eye for the cull and its number
-        // for the single-client scopes (`SpectatorClientEndFrame` 0x40896,
-        // `SV_BuildClientSnapshot` 0x808f25f). A copy the end frame took out
-        // of the archive is that frame's, its times shifted by the age
-        // (0x808ef7c). Built up front, since the loop below holds each slot
-        // mutably.
+        // `SpectatorClientEndFrame` 0x40896, `SV_BuildClientSnapshot` 0x808f25f; an archived
+        // copy's times are shifted (0x808ef7c). The loop below holds each slot mutably.
         let now = self.core.sv_time_ms;
         // Each client's own playerstate, built once for its snapshot, its
         // followers and the archive.
@@ -421,10 +382,8 @@ impl Server {
             sim.ring_before_pain = None;
         }
 
-        // `SV_BuildClientSnapshot` reads each client's `archivetime` again and
-        // takes the entities and the roster from the frame it names, times
-        // shifted by the age, whether or not the client follows anyone
-        // (0x808f1ab..0x808f211); the trim is written back as it is there.
+        // `SV_BuildClientSnapshot` takes the entities and the roster from the frame `archivetime`
+        // names, following or not (0x808f1ab..0x808f211), and writes the trim back.
         let sources: Vec<Option<(i32, i32)>> = (0..self.core.clients.len())
             .map(|slot| {
                 let rt = self.game.module.script.as_mut()?;
@@ -455,11 +414,9 @@ impl Server {
         }
     }
 
-    /// Whether `slot` takes a turn in `SV_SendClientMessages` (0x809045c):
-    /// a client with a socket, in the world or not, or a zombie, once its
-    /// `nextSnapshotTime` came. A bot has no socket to write to; its slot
-    /// still counts toward the roster and entity lists the real clients
-    /// are sent.
+    /// Whether `slot` takes a turn in `SV_SendClientMessages` (0x809045c): a
+    /// client with a socket or a zombie, once its `nextSnapshotTime` came. A
+    /// bot has no socket.
     pub(super) fn message_due(&self, slot: usize) -> bool {
         let svs_ms = self.svs_time_ms();
         match (&self.core.clients[slot], &self.game.zombies[slot]) {
@@ -480,12 +437,9 @@ impl Server {
         c.next_fragment(svs_ms, rate).map(|pkt| (c.link.addr, pkt))
     }
 
-    /// `SV_SendClientSnapshot` (0x808f844), which serves every state: a
-    /// zombie's message ([`Self::send_zombie`]), a client not in the
-    /// world's ([`Self::send_unentered`]), or for a client in the world a
-    /// delta against the frame it last acked when one is still in its
-    /// ring, uncompressed otherwise, culled to what it can see, then its
-    /// download's blocks.
+    /// `SV_SendClientSnapshot` (0x808f844): a zombie's message, one for a
+    /// client not in the world, or a snapshot against the frame last acked,
+    /// culled to what the client can see, then its download's blocks.
     pub(super) fn send_client_snapshot(&mut self, slot: usize, snaps: &mut Cod1Snapshots) {
         match &self.core.clients[slot] {
             None => return self.send_zombie(slot, snaps.max_rate),
@@ -517,10 +471,8 @@ impl Server {
             let Some(sim) = c.sim.as_ref() else {
                 return;
             };
-            // Exactly the serverTime of the last cmd the sim consumed, and
-            // nothing else: the client replays everything past it, so a
-            // commandTime we never simulated drops that slice of its input
-            // and its prediction judders (docs/protocol-1.1.md).
+            // Exactly the last cmd the sim consumed: the client replays
+            // everything past it (protocol-1.1.md).
             c.link.was_active = true;
             let command_time = c.last_processed_st;
             let message_num = c.link.netchan.outgoing_sequence;
@@ -528,9 +480,8 @@ impl Server {
             // against and whose entity the frame leaves out.
             let client_num = follow_frame.map_or(slot, |f| f.target);
 
-            // Retail sends a client only what its own position can see, so
-            // the list is per client rather than one list cloned into every
-            // frame (docs/protocol-1.1.md, "Which entities a client is sent").
+            // A client is sent only what its own position can see
+            // (protocol-1.1.md, "Which entities a client is sent").
             let eye = follow_frame.map_or_else(|| sim.eye_origin(), |f| f.eye);
             let (world, links, shift) = match sources[slot] {
                 Some((index, shift)) => (
@@ -560,12 +511,8 @@ impl Server {
             };
             let pm = PsField::PmFlags.slot(self.game.proto).unwrap();
             ps.fields[pm] |= sim.spectate_flags;
-            // The script's HUD elements, filtered for this client the way
-            // `HudElem_UpdateClient` filters them; retail rebuilds both
-            // arrays into the playerstate once per client per frame, so
-            // they are read here rather than carried on the sim. A follower
-            // keeps the followed client's archived half and objectives, which
-            // ride the copied playerstate, and gets its own unarchived half.
+            // `HudElem_UpdateClient`: a follower keeps the followed client's archived half
+            // and objectives, which ride the copy, and gets its own unarchived half.
             let team_of = |s: usize| teams.get(s).copied().unwrap_or(script::TEAM_SPECTATOR);
             let team = team_of(slot);
             if let Some(rt) = self.game.module.script.as_mut() {
@@ -624,13 +571,8 @@ pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
                 valid: true,
             };
 
-            // The base is the frame the client's last move acked, unless it
-            // asked for none, if it is still in the ring and close enough for
-            // the byte-wide deltaNum offset.
-            // Safe at a full SV_PACKET_BACKUP depth (no margin, unlike
-            // retail's SV_WriteSnapshotToClient, which keeps PACKET_BACKUP -
-            // 3) only because both this ring and the client's own read a slot
-            // before either side can overwrite it.
+            // The last acked frame, if still in the ring and within the byte-wide deltaNum.
+            // No margin of 3 as retail's: both rings read a slot before it is overwritten.
             let base = u32::try_from(c.delta_message)
                 .ok()
                 .and_then(|n| c.sent_frame(n))
@@ -659,11 +601,8 @@ pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
             let ops = w.into_ops();
 
             if self.game.cfg.trace {
-                // The prediction contract: a client replays every usercmd
-                // newer than ps.commandTime, so `lead` at or below zero means
-                // we claim to have simulated past our own frame clock and the
-                // client has nothing left to replay. Retail's captures run a
-                // lead of 0..34 ms, never negative (protocol-1.1.md).
+                // A client replays every usercmd newer than `ps.commandTime`: at a `lead`
+                // of zero or less it has none. Retail's runs 0..34 ms (protocol-1.1.md).
                 let lead = self.core.sv_time_ms - command_time;
                 let queued = c.pending.len();
                 let m = moved.get(slot).copied().unwrap_or_default();
@@ -725,11 +664,9 @@ cmds {processed} span {span} queued {queued} ack {} behind {ack_behind} {base_de
         self.archive_frame(snaps.live, true);
     }
 
-    /// `SV_ArchiveSnapshot` (`cod_lnxded` 0x808fb84), after the frame's
-    /// snapshots: the entities and roster they were built from, and every
-    /// client's own view as `GetFollowPlayerState` would answer it, which a
-    /// spectating or intermission client has none of. `sent` is whether this
-    /// frame's [`Self::snapshots_begin`] ran, whose playerstates it keeps.
+    /// `SV_ArchiveSnapshot` (0x808fb84), after the frame's snapshots: their entities and
+    /// roster, and every client's own view as `GetFollowPlayerState` would answer it.
+    /// `sent` is whether [`Self::snapshots_begin`] ran this frame.
     pub(super) fn archive_frame(&mut self, world: crate::archive::WorldFrame, sent: bool) {
         if !self.game.archive.is_on() {
             return;
@@ -768,9 +705,8 @@ mod tests {
     use super::*;
     use crate::server::tests::*;
 
-    /// Every bot's cmds of a tick go in as one packet, so `replay_moves`
-    /// poses the bodies their rounds meet under one DObj stamp, as retail's
-    /// single bump ahead of `SV_Frame`'s bot pass does (movers doc 15).
+    /// `replay_moves` poses the bodies under one DObj stamp, as retail's single
+    /// bump ahead of `SV_Frame`'s bot pass does (movers doc 15).
     #[test]
     fn every_bots_cmds_of_a_tick_share_one_packet() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -803,9 +739,8 @@ mod tests {
         assert!(packets.iter().all(|&p| p == before + 1), "{packets:?}");
     }
 
-    /// A tank driver goes to no one, but the broadcast tests run ahead of
-    /// that skip, so a sound on him sends him to everyone while it lasts
-    /// (coduo_lnxded 0x8096d0a..0x8096db8, coduo-diff.md 9).
+    /// The broadcast tests run ahead of the skip (UO 0x8096d0a..0x8096db8,
+    /// coduo-diff.md 9).
     #[test]
     fn a_tank_driver_is_sent_only_while_broadcast() {
         use crate::game::script::{CALLBACK_SETUP, ScriptRuntime};
@@ -848,9 +783,8 @@ mod tests {
         assert_eq!(sent(&mut sv), (false, true), "driving under a loop sound");
     }
 
-    /// `r.broadcastTime` is held to the game clock, not `svs.time`: through
-    /// a 1.5 match timeout, the game clock standing, a sound's 300 ms
-    /// never pass (1.5b 0x8095d98, UO 0x8096d25; cod15-protocol-diff.md 15).
+    /// Not to `svs.time`: through a 1.5 match timeout a sound's 300 ms never
+    /// pass (1.5b 0x8095d98, UO 0x8096d25; cod15-protocol-diff.md 15).
     #[test]
     fn a_broadcast_time_waits_on_the_game_clock() {
         use crate::game::script::{CALLBACK_SETUP, ScriptRuntime};
@@ -938,10 +872,8 @@ mod tests {
         assert!(moved > 1.0, "should have flown +X, dx {moved}");
     }
 
-    /// A script's `playSound` on a player reaches that client's own event
-    /// ring, and through it the playerstate: the builtin only queues a
-    /// `SimOp`, so the drain after `run_frame` is what completes the path.
-    /// `_minefields.gsc`'s warning click is exactly this call.
+    /// The builtin queues a `SimOp`, which the drain after `run_frame`
+    /// completes.
     #[test]
     fn a_script_playsound_on_a_player_reaches_that_client_s_ring() {
         let now = Instant::now();
@@ -977,10 +909,8 @@ mod tests {
         assert_eq!(sv.configstring(alias), "minefield_click");
     }
 
-    /// `SV_SendClientMessages` (0x809045c) is one pass in slot order
-    /// whatever each slot's state: a client not in the world at slot 0,
-    /// or a zombie there, is sent its message before slot 1's snapshot
-    /// (cod11-server-handshake.md, "The order of a frame's messages").
+    /// `SV_SendClientMessages` (0x809045c) is one pass, whatever each slot's
+    /// state (cod11-server-handshake.md, "The order of a frame's messages").
     #[test]
     fn a_frames_messages_go_out_in_slot_order() {
         let t = Instant::now();

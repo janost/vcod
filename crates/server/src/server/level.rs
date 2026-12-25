@@ -2,11 +2,9 @@
 
 use super::*;
 
-/// What a restart loads under (map-cycle doc 5.5.2): `cvar` is the
-/// `g_gametype` the level's table starts with, `script` the gametype whose
-/// scripts load. The two differ when a persisting restart skips
-/// `G_RegisterCvars` and the game's own copy still holds a script's
-/// `setCvar`.
+/// What a restart loads under (map-cycle doc 5.5.2): `cvar` is the `g_gametype`
+/// its table starts with, `script` the gametype whose scripts load. They differ
+/// when a persisting restart skips `G_RegisterCvars`.
 #[derive(Clone, Debug)]
 pub struct RestartGametype {
     pub cvar: String,
@@ -38,26 +36,9 @@ impl Server {
         self.game.module.bot_drives = Default::default();
     }
 
-    /// The cvar table a gametype script starts with: the engine defaults,
-    /// then `default_mp.cfg`, then `g_gametype` and `sv_maxclients`
-    /// mirroring this run's `ServerConfig` (`sv_hostname` too, at the first
-    /// load only), and the engine
-    /// cvars `Server` keeps in its own fields. None of
-    /// them are flagged into the 140/204 mirror; only `makeCvarServerInfo`
-    /// does that.
-    ///
-    /// `default_mp.cfg` is where the stock `scr_*` values come from, and
-    /// its `scr_allow_fg42 0` is the one the scripts' defaults disagree with
-    /// (cod11-gsc-object-model.md 17). It is not cosmetic: it makes
-    /// `_teams::restrictPlacedWeapons` `delete()` the map's placed fg42s, so
-    /// the value moves entity numbering as well as the mirror.
-    ///
-    /// Past the first level the table comes from the one the outgoing level
-    /// left ([`Self::carried_cvars`]) rather than from `default_mp.cfg`
-    /// again: retail's is process-global and a script's `setCvar` survives
-    /// both boundaries. The `--set`s go in at the first load only, as
-    /// `Com_StartupVariable` runs once; [`Self::set_cvar`] writes the
-    /// running table after that.
+    /// The cvar table a level starts with (map-cycle doc 4.5): the outgoing level's, or at the
+    /// first load the engine defaults, `default_mp.cfg` and the `--set` list; then the values the
+    /// engine owns. `scr_allow_fg42 0` in that cfg moves the entity numbers: the map's fg42s go.
     fn cvars(&self, fs: &dyn vcod_common::asset_source::AssetSource) -> crate::cvars::Cvars {
         let mut cvars = match self.game.carried_cvars.clone() {
             Some(c) => c,
@@ -95,10 +76,8 @@ impl Server {
         cvars.set("sv_running", "1");
         cvars.set("sv_serverid", &self.game.server_id.to_string());
         cvars.set("sv_cheats", if self.game.cheats { "1" } else { "0" });
-        // `Com_StartupVariable` runs from `Com_Init` only, never from
-        // `SV_SpawnServer`, so the command line's sets go in once, over
-        // `default_mp.cfg`; past that a script's `setCvar` stands
-        // (map-cycle doc 4.5).
+        // `Com_StartupVariable` runs from `Com_Init` only: the sets go in once,
+        // and a script's later `setCvar` stands (map-cycle doc 4.5).
         if self.game.carried_cvars.is_none() {
             cvars.set("sv_hostname", &self.game.cfg.hostname);
             for (name, value) in &self.game.cvar_overrides {
@@ -111,11 +90,9 @@ impl Server {
         cvars
     }
 
-    /// 1.5b's and UO's `map` of a running server and `map_restart` put a
-    /// `timescale` at or under 0 back to 1 (`Cvar_SetValue`, 1.5b
-    /// 0x80876aa and 0x8087777), which ends a match timeout a level boundary
-    /// cut short. 1.1d has no such write, and neither has the first load
-    /// (cod15-protocol-diff.md 12.2).
+    /// 1.5b's and UO's `map` of a running server and `map_restart` put a `timescale` at or
+    /// under 0 back to 1 (1.5b 0x80876aa, 0x8087777), which ends a match timeout. 1.1d and
+    /// the first load do not (cod15-protocol-diff.md 12.2).
     pub(super) fn reset_timescale(&mut self) {
         if !self.v15() {
             return;
@@ -206,19 +183,9 @@ impl Server {
         )
     }
 
-    /// Loads and runs the gametype and map scripts. Called once per level,
-    /// before any client is let back in. The script keeps allocating
-    /// configstrings after that (any `setModel`, `loadFX`, `playSound` or
-    /// `ambientPlay` from a thread that has passed a `wait`), so the table is
-    /// not final at gamestate time; `tick` copies the script's table back
-    /// every frame and [`Self::broadcast_configstring_changes`] is what
-    /// carries a later allocation to a client that already has its gamestate.
-    ///
-    /// The table is cloned in, not moved: `ScriptRuntime::load` fails on a
-    /// missing `.gsc`, an unresolvable map, a bad BSP or a failed entity
-    /// spawn, and the error path has to leave `self.core.configstrings` exactly as
-    /// it was, so the error the caller reports is about the script rather
-    /// than about a half-cleared table. `main.rs` exits on it.
+    /// Loads and runs the gametype and map scripts, once a level, before any
+    /// client is let in. On an error `core.configstrings` is as it was: the
+    /// table is cloned in, not moved.
     pub fn load_scripts(&mut self, fs: Rc<vcod_common::pk3::Pk3Fs>) -> anyhow::Result<()> {
         // The first map comes through `SV_Map_f` too, so UO execs its config.
         self.game.fs = Some(fs.clone());
@@ -236,12 +203,9 @@ impl Server {
         Ok(())
     }
 
-    /// The test seam for a gametype script that ships in no pak: `path` is a
-    /// canonical script path (no extension) and `text` its source, answered
-    /// instead of the paks on every later level load. `--gametype-script`
-    /// uses it to run a client probe as the gametype, and the tests that need
-    /// the real console and restart paths under a probe script call it
-    /// directly.
+    /// Answers script `path` (canonical, no extension) with `text` instead of
+    /// the paks' on every later level load: `--gametype-script` and the tests
+    /// run a probe as the gametype through it.
     pub fn overlay_script(&mut self, path: &str, text: &str) {
         self.game.module.script_overlay = Some((path.to_string(), text.to_string()));
         // A restart reuses the running level's compile; new text needs a new one.
@@ -250,9 +214,9 @@ impl Server {
         }
     }
 
-    /// Every line the running level's script has passed to `logPrint`.
-    /// Test-facing: a new level starts a new log, so a caller spanning a
-    /// restart collects this per level.
+    /// Every line the running level's script has passed to `logPrint`. A new
+    /// level starts a new log, so a caller spanning a restart collects this per
+    /// level.
     pub fn script_log(&self) -> &[String] {
         self.game
             .module
@@ -266,21 +230,9 @@ impl Server {
         self.game.killed
     }
 
-    /// `SV_InitGameProgs(savePersist)` (docs/research/cod11-map-cycle.md,
-    /// section 3 step 19): [`Self::load_scripts`] with retail's
-    /// `G_InitGame(levelTime, seed, restart, savePersist)` arguments and the
-    /// two tables `savePersist` decides the fate of, `game[]` and one
-    /// `pers[]` per client slot. `save_persist` is the whole of that
-    /// decision: both boundaries lift the two tables and both drop them
-    /// here when the outgoing level did not ask for them (section 1, and
-    /// the three `probe_persist_*` captures).
-    ///
-    /// `restart` names the gametype a restart loads under (`None` for a map
-    /// load, which takes `cfg.gametype`) and skips re-reading what a
-    /// restart cannot have changed: the paks are the same and so is the
-    /// map, so the animtree, the weapon files and the hit-location table
-    /// stay as they are. Retail's difference is the game module it keeps
-    /// loaded (section 4.1).
+    /// `SV_InitGameProgs(savePersist)` (cod11-map-cycle.md 3 step 19). `save_persist` keeps
+    /// `game[]` and the `pers[]`; `restart` names the gametype a restart loads under and
+    /// keeps what one cannot change: the paks, animtree, weapon files and hit locations.
     pub fn load_scripts_with(
         &mut self,
         fs: Rc<vcod_common::pk3::Pk3Fs>,
@@ -289,9 +241,8 @@ impl Server {
         save_persist: bool,
     ) -> anyhow::Result<()> {
         let mut cvars = self.cvars(&*fs);
-        // A restart keeps the level's client count: a `set` of it stays
-        // latched for the next spawn (map-cycle doc 5.5.1). Its gametype is
-        // the caller's.
+        // A restart keeps the level's client count: a `set` of it waits for the
+        // next spawn (map-cycle doc 5.5.1).
         let gametype = match restart.clone() {
             Some(gt) => {
                 cvars.set("g_gametype", &gt.cvar);
@@ -301,9 +252,8 @@ impl Server {
                 gt.script
             }
             None => {
-                // 1.5's and UO's `SV_SpawnServer` store the gametype lower
-                // case and write it back (0x8090c9a, map-cycle doc 5.5.1
-                // step 8); 1.1 keeps the case.
+                // 1.5's and UO's `SV_SpawnServer` store the gametype lower case
+                // and write it back (0x8090c9a, map-cycle doc 5.5.1 step 8).
                 if self.v15() {
                     let lower = self.game.cfg.gametype.to_ascii_lowercase();
                     if lower != self.game.cfg.gametype {
@@ -359,10 +309,8 @@ impl Server {
                 Rc::new(crate::weapons::WeaponTable::load(&*fs, self.defs()));
             self.game.module.hitlocs = crate::game::combat::HitLocTable::load(&*fs);
         }
-        // `game[]` and `pers[]` are the script's and go only under
-        // `savePersist`; the item registry is the engine's and survives a
-        // restart either way, and a map change builds a fresh one (the
-        // spawn path hands an empty `Carry`).
+        // `game[]` and `pers[]` go only under `savePersist`; the item registry
+        // is the engine's and survives a restart either way.
         let carry = crate::game::script::Carry {
             game: carry.game.filter(|_| save_persist),
             pers: if save_persist { carry.pers } else { Vec::new() },
@@ -467,10 +415,8 @@ impl Server {
         use vcod_common::net::protocol::PROTOCOL_V6;
         // 1.1 lists every pak, read or not.
         if !self.game.proto.is_v1() {
-            // `G_ModelIndex` precaches each model as it indexes it, which
-            // reads the descriptor and LOD 0's `xmodelparts`; vcod reads
-            // them when it needs them, so the reads that flag their paks
-            // are made here.
+            // `G_ModelIndex` reads each model as it indexes it, vcod when it
+            // needs it: the reads that flag their paks are made here.
             let (first, last) = rt
                 .host
                 .allocators
@@ -482,8 +428,7 @@ impl Server {
                 }
             }
             // So does the load's sound alias pass: every `soundaliases/*.csv`
-            // on 1.5; on UO the map's sound load spec, or the default one
-            // when the map ships none, whose aliases UO leaves unflagged.
+            // on 1.5, the map's sound load spec or the default one on UO.
             if self.game.proto.transport.version == PROTOCOL_V6.transport.version {
                 for name in fs.list_prefix("soundaliases/") {
                     if name.ends_with(".csv") {
@@ -514,10 +459,8 @@ impl Server {
         paks
     }
 
-    /// Every script thread that has died of an error, rendered
-    /// `file::func:line: text`. Empty is the healthy reading: a thread that
-    /// aborts stops running, silently as far as the wire is concerned, so
-    /// this is what a test checks a clean bootstrap against.
+    /// Every script thread that has died of an error, as `file::func:line:
+    /// text`. Empty is healthy.
     pub fn script_aborts(&self) -> Vec<String> {
         self.game
             .module
@@ -526,11 +469,8 @@ impl Server {
             .map_or_else(Vec::new, |rt| rt.aborts())
     }
 
-    /// One field off a client's script entity, rendered as text. `None` when
-    /// no script is loaded or the slot holds no client entity. This is the
-    /// only way into a joined client's script state from outside the crate,
-    /// and the tests that assert what the stock scripts left there are its
-    /// only callers.
+    /// One field of a client's script entity as text; `None` with no script or
+    /// no such client. For tests.
     pub fn client_field(&mut self, slot: usize, name: &str) -> Option<String> {
         self.game.module.script.as_mut()?.client_field(slot, name)
     }
@@ -540,11 +480,8 @@ impl Server {
         self.game.module.script.as_mut()?.client_pers(slot, key)
     }
 
-    /// One cvar as the running script reads it. `None` before
-    /// `load_scripts`. Test-facing: `cfg.gametype` picks which gametype
-    /// script loads and this table is what that script's own `getCvar`
-    /// answers from, so a rotation that wrote only one of the two is
-    /// invisible everywhere else.
+    /// One cvar as the running script reads it; `None` before `load_scripts`.
+    /// For tests.
     pub fn script_cvar(&self, name: &str) -> Option<String> {
         Some(
             self.game
@@ -557,24 +494,18 @@ impl Server {
         )
     }
 
-    /// `Cvar_Set`: before the first load a `+set` for it to stamp
-    /// (`Com_StartupVariable`), after it a write to the running table, or to
-    /// the carried one between levels. `g_gametype` and `sv_maxclients` are
-    /// latched and wait for the next load. `sv_mapRotation` and `g_gametype`
-    /// also mirror into their own fields, so `--set` and `map_rotate`'s
-    /// `gametype` token both work through one value
-    /// (docs/research/cod11-map-cycle.md section 5).
+    /// `Cvar_Set`: before the first load a `+set` for it to stamp, else a write
+    /// to the running or the carried table. `g_gametype` and `sv_maxclients`
+    /// wait for the next load (cod11-map-cycle.md 5).
     pub fn set_cvar(&mut self, name: &str, value: &str) {
-        // 1.5b registers `sv_punkbuster` read-only ahead of the command
-        // line's `+set`s, so the server runs without PunkBuster
-        // (cod15-protocol-diff.md, "PunkBuster").
+        // 1.5b registers `sv_punkbuster` read-only ahead of the command line's
+        // `+set`s (cod15-protocol-diff.md, "PunkBuster").
         if self.v15() && name.eq_ignore_ascii_case("sv_punkbuster") {
             log::info!("{name} is read only.");
             return;
         }
-        // In place when the name is already there, so the last write wins
-        // whether it came from `--set` or from a rotation token, and a
-        // rotation running for days does not grow the list a map at a time.
+        // In place when the name is already there: a rotation that runs for
+        // days must not grow the list.
         let mut overrides = self.game.cvar_overrides.iter_mut();
         match overrides.find(|(n, _)| n.eq_ignore_ascii_case(name)) {
             Some((_, v)) => *v = value.to_string(),
@@ -602,11 +533,9 @@ impl Server {
         }
     }
 
-    /// A script's `setCvar("g_gametype", x)` is `trap_Cvar_Register` then a
-    /// forced `Cvar_Set` on every build: `x` goes live and a console `set`
-    /// waiting in the latch is gone (map-cycle doc 5.5.2). The script writes
-    /// its own table alone, so the engine's pending value takes it from
-    /// there before anything reads the latch.
+    /// A script's `setCvar("g_gametype", x)` is a forced `Cvar_Set`: `x` goes live and a
+    /// console `set` waiting in the latch is gone (map-cycle doc 5.5.2). The script writes
+    /// its own table alone, so the engine's pending value follows here.
     pub(super) fn adopt_script_gametype(&mut self) {
         let Some(live) = self.level_cvar("g_gametype") else {
             return;
@@ -616,10 +545,8 @@ impl Server {
         }
     }
 
-    /// `G_UpdateCvars` at the top of `G_RunFrame` (1.1d `game.mp.i386.so`
-    /// 0x504b8..0x50529; 1.5b's engine calls it as `vmMain` 11 ahead of each
-    /// frame, 0x809407f): the game's copy of `g_gametype` catches up with
-    /// the table.
+    /// `G_UpdateCvars` at the top of `G_RunFrame` (1.1d 0x504b8..0x50529; 1.5b
+    /// 0x809407f): the game's copy of `g_gametype` catches up with the table.
     pub(super) fn update_game_cvars(&mut self) {
         if let Some(live) = self.level_cvar("g_gametype") {
             self.game.gametype_copy = Some(live);
@@ -654,10 +581,9 @@ impl Server {
         }
     }
 
-    /// `Cvar_InfoString(CVAR_SERVERINFO)`: the running level's table, so a
-    /// script `setCvar` of a serverinfo cvar shows as a console write does.
-    /// With no level, the config and the `--set`s the first load stamps.
-    /// `sv_pure` is the one the paks were listed under.
+    /// `Cvar_InfoString(CVAR_SERVERINFO)` off the running level's table; with
+    /// no level, the config and the `--set`s. `sv_pure` is the one the paks
+    /// were listed under.
     pub(super) fn serverinfo(&self) -> Info {
         let mut i = match self.game.module.script.as_ref() {
             Some(rt) => {
@@ -688,12 +614,8 @@ impl Server {
         }
     }
 
-    /// `SV_Frame`'s cvar flush, the serverinfo half: a write to a cvar the
-    /// serverinfo string carries is followed by
-    /// `SV_SetConfigstring(0, Cvar_InfoString(CVAR_SERVERINFO))`
-    /// (docs/research/cod11-map-cycle.md, 4.3). Both tables, because the
-    /// script owns its own copy between level loads and `tick` reads that one
-    /// back over this one every frame.
+    /// `SV_Frame`'s cvar flush of configstring 0 (cod11-map-cycle.md 4.3), into
+    /// both tables: the script's is copied over the server's every frame.
     fn refresh_serverinfo(&mut self) {
         let info = self.serverinfo().to_string();
         if let Some(slot) = self.core.configstrings.get_mut(0) {
@@ -704,10 +626,9 @@ impl Server {
         }
     }
 
-    /// `G_UpdateCvars` for the two fall bounds and `SV_Frame`'s systeminfo
-    /// flush behind them: the moves read the values the script's table holds
-    /// now, and slot 1 carries them to the clients that predict with them.
-    /// Both tables, as [`Self::refresh_serverinfo`] writes both.
+    /// `G_UpdateCvars` for the two fall bounds, and `SV_Frame`'s systeminfo
+    /// flush, which carries them in slot 1 to the clients that predict with
+    /// them. Both tables, as [`Self::refresh_serverinfo`].
     pub(super) fn refresh_fall_heights(&mut self) {
         use crate::game::builtins::cvar::atof;
         let v6 = self.systeminfo_v6();
@@ -783,8 +704,7 @@ mod tests {
     use super::*;
     use crate::server::tests::*;
 
-    /// The 1.5 `ui_*` rows ride configstring 1 in folded-name order, with
-    /// no `timescale`, as the 1.5b gamestate's does.
+    /// The 1.5 `ui_*` rows in folded-name order, with no `timescale`.
     #[test]
     fn protocol_6_systeminfo_carries_the_15_rows() {
         let sv = v6_server(Instant::now());
@@ -843,11 +763,8 @@ mod tests {
         assert!(sv.configstring(7).contains("kar98k_mp"));
     }
 
-    /// The `weaponClass` table the animation machine reads every frame, and
-    /// the seam it is built across: `WEAPON_LIST` is 1-based on the wire, so
-    /// `items::item_name` subtracts one to name it. Misaligned by one, every
-    /// pistol player animates as a rifleman and nothing says so. Needs the
-    /// paks: the classes come from the weapon files.
+    /// `WEAPON_LIST` is 1-based on the wire: off by one, a pistol animates as a
+    /// rifle.
     #[test]
     fn the_weapon_class_table_lines_up_with_the_wire_index() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -881,9 +798,7 @@ mod tests {
         );
     }
 
-    /// A failed load reports the error and leaves the table untouched; the
-    /// caller (`main.rs`) exits on it rather than serving on: the table is
-    /// mostly script output.
+    /// `main.rs` exits on the error.
     #[test]
     fn a_failed_script_load_reports_and_changes_nothing() {
         let mut sv = Server::new(cfg(), Instant::now());
@@ -896,8 +811,7 @@ mod tests {
         assert!(sv.configstring(7).contains("kar98k_mp"));
     }
 
-    /// The level script's cvar table carries `mapname`, the probes' only way
-    /// to tell which map they run on; it used to read "".
+    /// The probes' only way to tell which map they run on.
     #[test]
     fn a_level_script_reads_the_map_name_cvar() {
         let sv = Server::new(cfg(), Instant::now());
@@ -905,11 +819,8 @@ mod tests {
         assert_eq!(cvars.get("mapname"), "mp_carentan");
     }
 
-    /// Doc 4.5: `Com_StartupVariable` runs from `Com_Init` only, so a
-    /// `--set` goes into the first level's table and a script's later
-    /// `setCvar` of it survives a restart and a map change. Each load of
-    /// this gametype appends to the cvar; a replay of the `--set` at each
-    /// load would keep resetting it to one `x`.
+    /// Doc 4.5. Each load of this gametype appends to the cvar: a replayed
+    /// `--set` would reset it to one `x`.
     #[test]
     fn a_set_applies_once_and_a_scripts_write_outlives_later_loads() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -947,9 +858,7 @@ mod tests {
         assert_eq!(sv.script_cvar("vc_trail").as_deref(), Some("bx"));
     }
 
-    /// `Server::test_seed_rng` reaches the script's `holdrand`, so each seed
-    /// of a test draws its own spawns; seeded with `glibc rand()` alone,
-    /// every seed drew alike.
+    /// `Server::test_seed_rng` reaches the script's `holdrand`.
     #[test]
     fn a_test_seed_reaches_the_scripts_draws() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -982,9 +891,7 @@ mod tests {
         assert_ne!(draws(1), draws(2));
     }
 
-    /// `sv_hostname` is a cvar like any other: the config's goes in at the
-    /// first load and a script's `setCvar` of it outlives a restart and a
-    /// map change (map-cycle doc 4.5).
+    /// The config's goes in at the first load only (map-cycle doc 4.5).
     #[test]
     fn a_scripts_hostname_outlives_later_loads() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1025,10 +932,7 @@ mod tests {
         );
     }
 
-    /// Doc 4.5: a `+set` after `+map` runs again once the level is up
-    /// (`Com_AddStartupCommands`), so it outranks the script's load-time
-    /// write, as `scr_allow_vote 0` read back on 1.1d over `dm.gsc`'s
-    /// `setCvar("scr_allow_vote", level.allowvote)`.
+    /// Doc 4.5: `Com_AddStartupCommands` runs it again once the level is up.
     #[test]
     fn a_set_after_the_map_outranks_the_scripts_load_time_write() {
         // 1.1's dm.gsc writes scr_allow_vote at load; UO's does not.
@@ -1066,10 +970,8 @@ mod tests {
         assert_eq!(sv.script_cvar("scr_allow_vote").as_deref(), Some("0"));
     }
 
-    /// `map_rotate`'s `gametype` token is a `Cvar_Set` (doc section 5.2), so
-    /// it has to outrank an earlier `--set g_gametype`: the token picks which
-    /// gametype script loads, and the cvar table is what that script's own
-    /// `getCvar` answers from. Writing only `cfg.gametype` splits the two.
+    /// Doc 5.2: the token picks the script that loads and must be what its
+    /// `getCvar` answers.
     #[test]
     fn a_rotation_gametype_token_outranks_an_earlier_set() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1104,9 +1006,8 @@ mod tests {
         );
     }
 
-    /// Doc section 5.2: a script's `setCvar("sv_mapRotation", ...)` is the
-    /// rotation the next `map_rotate` runs, and the queue it leaves is
-    /// `sv_mapRotationCurrent` in the same table.
+    /// Doc 5.2: the queue it leaves is `sv_mapRotationCurrent` in the same
+    /// table.
     #[test]
     fn a_rotation_a_script_set_drives_map_rotate() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -1141,9 +1042,8 @@ mod tests {
         );
     }
 
-    /// `sv_pure` is retail's 1 on the binary's server (cod11-server-handshake.md,
-    /// "The four cvars", "Defaults and order"), 0 on the test constructor, and
-    /// a set holds past the first level, as the carried table keeps it.
+    /// 1 on the binary's server (cod11-server-handshake.md, "The four cvars",
+    /// "Defaults and order"), 0 on the test constructor.
     #[test]
     fn sv_pure_defaults_to_retails_and_a_set_outlives_the_level() {
         let fs = vcod_common::pk3::Pk3Fs::empty();

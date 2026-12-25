@@ -11,9 +11,8 @@ use vcod_common::pmove::PmEvent;
 /// The tables one tick's replay reads and writes across every cmd, built
 /// once ahead of the first.
 struct Think {
-    /// Every linked client's body, the mover's own rewritten after each
-    /// of its steps: retail relinks after each `Pmove`. A blocked push
-    /// leaves its pair out of the tree until each one's next cmd
+    /// Every linked client's body, the mover's own written again after each of
+    /// its steps. A blocked push leaves its pair out until each one's next cmd
     /// (movers doc 12.5).
     bodies: Vec<Body>,
     /// The server's pmove point contents meet the mount triggers
@@ -40,21 +39,15 @@ struct Think {
 }
 
 impl Cod1Module {
-    /// `SV_ExecuteClientMessage` for every packet since the last tick, in the
-    /// order they arrived: a packet's `kill` first, then one pmove step per
-    /// usercmd, dt off the cmd clocks, matching the client's own prediction.
-    /// Each cmd is `ClientThink_real`: the move, then the shots and swings it
-    /// raised, traced and delivered to the damage callback there and then
-    /// against every client as its own packets so far left it, then the touch
-    /// pass (combat doc, 16). A throw spawns its missile there too. Returns
-    /// what each slot replayed, for the trace line `send_client_snapshot` writes.
+    /// `SV_ExecuteClientMessage` for every packet since the last tick, in arrival order: a
+    /// packet's `kill`, then per cmd `ClientThink_real`: the move, its shots, traced and
+    /// delivered at once, the touch pass (combat doc 16). Returns what each slot replayed.
     pub(super) fn client_think_cod1(&mut self, eng: &mut Lend<'_>) -> Vec<MoveSummary> {
         let mut tick = self.think_tables(eng);
         let mut stamp_packet: Option<u64> = None;
         while let Some((packet, is_cmd, slot)) = self.next_item(eng) {
-            // `SV_PacketEvent` bumps the skeleton stamp ahead of each
-            // packet (`cod_lnxded` 0x0808c870): the rounds its cmds fire
-            // pose the bodies under a build of their own (movers doc 15).
+            // `SV_PacketEvent` bumps the skeleton stamp ahead of each packet (`cod_lnxded`
+            // 0x0808c870): its rounds pose the bodies anew (movers doc 15).
             if stamp_packet != Some(packet) {
                 stamp_packet = Some(packet);
                 if let Some(rt) = self.script.as_mut() {
@@ -209,9 +202,8 @@ impl Cod1Module {
         } else {
             self.aim_and_overlap(eng, tick, slot, dt_ms)
         };
-        // The run-over and the prone 10 land ahead of the pmove, before
-        // anything the cmd raises: a kill there runs this cmd's pmove on
-        // the corpse (coduo-vehicles.md 11.6).
+        // Ahead of the pmove: a kill here runs this cmd's pmove on the corpse
+        // (coduo-vehicles.md 11.6).
         if let Some(o) = overlap.filter(|o| o.struck.is_some() || o.prone) {
             self.vehicle_overlap_hits(
                 eng,
@@ -253,9 +245,7 @@ impl Cod1Module {
             take,
             &pm,
         );
-        // The anim draws belong to the pmove: `PM_Weapon`'s fire event
-        // (1.5b 0x2fc8e) and `PM_Footsteps` (1.1d 0x34336, after
-        // `PM_Weapon` 0x34331) run inside `PmoveSingle`, ahead of
+        // `PM_Weapon`'s and `PM_Footsteps`' anim draws run inside `PmoveSingle`, ahead of
         // `G_PlayerEvent`'s recoil draws (cod15-movement.md 6.1).
         self.flush_anims(eng, slot, &mut tick.rounds[slot]);
         player_events(eng, &tick.weapons, slot, &raised);
@@ -292,9 +282,8 @@ impl Cod1Module {
     ) -> Option<crate::spectate::VehicleOverlap> {
         let collision = eng.world.as_ref().map(|w| &w.collision);
         let sim = eng.clients[slot].as_mut().unwrap().sim.as_mut().unwrap();
-        // The aim block runs once per cmd, on the whole cmd, before
-        // the chop (`ClientThink_real` 0x40169-0x40456), on the last
-        // frame's `level.time` (combat doc 15.1).
+        // Once a cmd, on the whole of it, ahead of the chop (`ClientThink_real`
+        // 0x40169-0x40456), on the last frame's `level.time` (combat doc 15.1).
         sim.update_aim(dt_ms, tick.level_ms, tick.weapons.defs());
         // A UO body inside a vehicle's collmap: the vehicle may sit
         // out this cmd's pmove (coduo-vehicles.md 11.6).
@@ -313,12 +302,9 @@ impl Cod1Module {
         }
     }
 
-    /// `ClientEvents` (0x3fd24): this cmd's shots, swings, throws and
-    /// falls, in the order it raised them, fired by the caller before its
-    /// touch pass. Also the `clipOnly` weapon the last shot emptied, and,
-    /// while the server has a bot, the cmd's steps as one noise at the feet
-    /// ([`step_event`]), which the caller lands after the shots' lines
-    /// ([`land_noises`]).
+    /// `ClientEvents` (0x3fd24): this cmd's shots, swings, throws and falls in order, ahead of the
+    /// touch pass. Returns the `clipOnly` weapon the last shot emptied and, with a bot on the
+    /// server, the cmd's steps as one noise for the caller to land after the shots' lines.
     fn client_events(
         &mut self,
         eng: &mut Lend<'_>,
@@ -354,9 +340,8 @@ impl Cod1Module {
                 .get(weapon as usize)
                 .is_some_and(|d| d.weapon_type == "projectile");
             match e.event {
-                // UO's `FireWeapon` (game.mp.uo 0x7bd05) does nothing
-                // for weapon type 4, `gas`: the flamethrower's damage is
-                // the burnt client's `fdc` report (coduo-diff.md 21).
+                // UO's `FireWeapon` (0x7bd05) skips weapon type 4, `gas`: the burnt
+                // client's `fdc` report does the damage (coduo-diff.md 21).
                 EV_FIRE_WEAPON | EV_FIRE_WEAPON_LASTSHOT if gas => {}
                 EV_FIRE_WEAPON | EV_FIRE_WEAPON_LASTSHOT if spotter => {
                     attacks.push(Attack::Strike(Shot {
@@ -437,11 +422,8 @@ impl Cod1Module {
                 }
                 _ => {}
             }
-            // A `clipOnly` weapon with nothing left is taken away (combat
-            // doc, 1.5 step 9), and 1.8's switch path then takes
-            // `ps.weapon` to 0 on its own. Hung off the last shot, not
-            // off `EV_NOAMMO`, which a dry trigger raises too and keeps
-            // the weapon.
+            // An empty `clipOnly` weapon is taken away (combat doc 1.5 step 9). Off the
+            // last shot: a dry trigger raises `EV_NOAMMO` too and keeps the weapon.
             if e.event == EV_FIRE_WEAPON_LASTSHOT
                 && let Some(def) = weapons.get(weapon as usize)
                 && def.clip_only
@@ -477,8 +459,7 @@ impl Cod1Module {
             // itself moves the host's copy as it grabs.
             mirror_for_callback(rt, sim, proto, t.slot, c.last_processed_st);
             // `r.currentOrigin` is the snapped `s.pos.trBase` through
-            // `ClientEvents` and `G_TouchTriggers` (combat doc 2.1, 5.5):
-            // what a callback or a death drop in them reads of the mover.
+            // `ClientEvents` and `G_TouchTriggers` (combat doc 2.1, 5.5).
             rt.set_client_origin(t.slot, glam::Vec3::from(t.origin).trunc().into());
             if let Some(yaw) = t.yaw {
                 rt.set_client_yaw(t.slot, yaw);
@@ -521,10 +502,8 @@ impl Cod1Module {
     /// trigger half, and the use key after both.
     fn touch_pass(&mut self, eng: &mut Lend<'_>, now_ms: i32, t: &Touched) {
         if let Some(rt) = self.script.as_mut() {
-            // The link sits between `ClientEvents`, whose shots traced
-            // against the last links, and `G_TouchTriggers` (0x40595).
-            // `ps.origin` as a callback in `ClientEvents` left it: a
-            // `setOrigin` there moved him (player-clip doc 13.6).
+            // The link sits between `ClientEvents` and `G_TouchTriggers` (0x40595), at the
+            // `ps.origin` a callback's `setOrigin` left (player-clip doc 13.6).
             let mut origin = t.origin;
             let mut fall = 0.0;
             if let Some(sim) = eng.clients[t.slot].as_ref().and_then(|c| c.sim.as_ref()) {
@@ -536,9 +515,8 @@ impl Cod1Module {
             let eye = (glam::Vec3::from(t.eye) + shift).to_array();
             mirror_roster(eng.clients, rt);
             rt.touch_triggers_at(t.slot, now_ms, origin);
-            // `ps.origin` back into `r.currentOrigin` past the touch
-            // (0x405c7), ahead of the use key's `Cmd_Activate_f`. The
-            // item half reads `ps.origin` either way.
+            // `ps.origin` back into `r.currentOrigin` past the touch (0x405c7),
+            // ahead of the use key's `Cmd_Activate_f`.
             rt.set_client_origin(t.slot, origin);
             // `ClientImpacts` (0x40614), between the two.
             rt.host.client_impacts(t.slot, &t.impacts);
@@ -600,13 +578,9 @@ impl Cod1Module {
         self.land_queued_ops(eng, &mut tick.bodies, &tick.weapons);
     }
 
-    /// The state each player ended the tick in, mirrored onto the host for
-    /// `cloneplayer` and for the bodies a scripted blast traces: a builtin
-    /// cannot reach a sim, and the corpse is the dying player's entity
-    /// state (`crate::game::bodies`). Written here,
-    /// before the script frame, because that is the frame the script clones
-    /// in; `snapshots_begin` re-reads a newborn body afterwards so the death
-    /// animation the script raised after the clone still lands on it.
+    /// The state each player ended the tick in, mirrored onto the host for `cloneplayer`
+    /// and scripted blasts, ahead of the script frame that clones. `snapshots_begin` reads
+    /// a newborn body again, for the death anim raised after the clone.
     fn mirror_tick_end(&mut self, eng: &mut Lend<'_>) {
         let proto = eng.proto;
         if let Some(rt) = self.script.as_mut() {
@@ -616,9 +590,7 @@ impl Cod1Module {
                     .and_then(|c| Some((c.sim.as_ref()?, c.last_processed_st)));
                 let mirror = &mut rt.host.clients[slot];
                 mirror.entity_state = sim.map(|(s, st)| s.to_entity(proto, slot, st));
-                // The cook a death drops, off the same state: both kill paths
-                // run later in this tick, so what they read is this frame's
-                // and not the last one's.
+                // Both kill paths run later in this tick and read it.
                 mirror.grenade_ms = sim.map_or(0, |(s, _)| s.ps.grenade_time_left_ms);
                 mirror.body = sim.and_then(|(s, _)| s.hit_body(slot));
                 mirror.dobj = sim.and_then(|(s, _)| s.dobj(slot));
@@ -653,9 +625,8 @@ impl Cod1Module {
         let Some(sim) = eng.clients[slot].as_mut().and_then(|c| c.sim.as_mut()) else {
             return;
         };
-        // The pickup half moves the anim conditions to the new weapon unless
-        // the hands were empty: a raise from weapon 0 selects as unarmed for
-        // the rest of its cmd (cod11-movers.md 15.8).
+        // The pickup moves the anim conditions to the new weapon unless the hands were empty: a
+        // raise from weapon 0 selects as unarmed for the rest of its cmd (cod11-movers.md 15.8).
         let weapon_in = round.weapon_in.take();
         let index = match weapon_in {
             Some(0) => 0,
@@ -695,10 +666,9 @@ impl Cod1Module {
         }
     }
 
-    /// `Cmd_Kill_f`, and what it did to the sim before the cmds behind it
-    /// run: the drop takes the weapon they switch away from, and `EV_DEATH`
-    /// goes on the ring ahead of their events. `pm_type` stays until the end
-    /// frame, so they still move alive (combat doc, 9.2).
+    /// `Cmd_Kill_f` ahead of the cmds behind it: the drop takes the weapon they
+    /// switch away from and `EV_DEATH` goes ahead of their events, but they
+    /// still move alive (combat doc 9.2).
     fn run_kill(&mut self, eng: &mut Lend<'_>, slot: usize, weapons: &crate::weapons::WeaponTable) {
         self.callback(
             eng,
@@ -710,13 +680,9 @@ impl Cod1Module {
         );
     }
 
-    /// A damage or kill callback for `slot` inside a cmd, in the bracket
-    /// retail's builtins meet it in: the roster and the slot's sim mirrored
-    /// onto the host, `deliver`, then what the callback queued landed on the
-    /// sim. `prepare` runs on the sim ahead of the mirror. A missing host,
-    /// client or sim, `None` from `prepare` or `false` from `deliver` ends
-    /// the bracket there. With `bodies`, the slot is relinked and every
-    /// client's queued ops land after.
+    /// A damage or kill callback for `slot` inside a cmd: `prepare`, the sim mirrored onto the
+    /// host, `deliver`, then what the callback queued landed on the sim. A `None` or `false` ends
+    /// it. With `bodies` the slot is relinked and every client's queued ops land after.
     fn callback<T>(
         &mut self,
         eng: &mut Lend<'_>,
@@ -759,10 +725,9 @@ impl Cod1Module {
         }
     }
 
-    /// What a callback inside a cmd queued for any other client, on that
-    /// client's sim and body before the next cmd runs: retail's builtins
-    /// write the playerstate there and then, so a player a callback moved
-    /// meets the cmds behind it where it now stands (player-clip doc 13.6).
+    /// What a callback inside a cmd queued for any other client, on his sim and
+    /// body before the next cmd runs: retail's builtins write the playerstate
+    /// at once (player-clip doc 13.6).
     fn land_queued_ops(
         &mut self,
         eng: &mut Lend<'_>,
@@ -816,9 +781,7 @@ impl Cod1Module {
         let (origin, velocity) = crate::game::missile::throw_velocity(&me.ps, aim, def);
         let carried = me.ps.velocity;
         // The projectile's model, indexed when the item was registered
-        // (`GameHost::register_item`). A miss means the map load stopped
-        // registering it and the client has no model to draw the grenade
-        // with, which is silent on the wire.
+        // (`GameHost::register_item`): without it the client has no grenade to draw, silently.
         let name = def.projectile_model.as_deref().unwrap_or_default();
         let model =
             crate::configstrings::weapon_model_index(eng.configstrings, &eng.proto.cs, name);
@@ -841,9 +804,8 @@ impl Cod1Module {
     }
 
     /// `Weapon_RocketLauncher_Fire` (0x68c40, combat doc 13.6): a rocket from
-    /// the muzzle along the spread aim 16 out (`combat::rocket_aim`), stamped
-    /// with the `level.time` a cmd runs under, then the shooter pushed 64
-    /// back along the view.
+    /// the muzzle along the spread aim 16 out, stamped with the cmd's
+    /// `level.time`, then the shooter pushed 64 back along the view.
     fn launch(&mut self, eng: &mut Lend<'_>, shot: Shot, weapons: &crate::weapons::WeaponTable) {
         let Some(def) = weapons.get(shot.weapon as usize) else {
             return;
@@ -891,10 +853,9 @@ impl Cod1Module {
         });
     }
 
-    /// `Weapon_ArtilleryStrike_Fire` (game.mp.uo 0x7b758): the aim traced
-    /// 10000 out with the weapon's spread; ground starts a barrage there,
-    /// a miss gives the round back (`Add_Ammo(1)`; coduo-diff.md 21). Runs
-    /// on the `level.time` a cmd runs under.
+    /// `Weapon_ArtilleryStrike_Fire` (UO 0x7b758; coduo-diff.md 21): the aim
+    /// traced 10000 out with the weapon's spread. Ground starts a barrage
+    /// there, a miss gives the round back.
     fn strike(&mut self, eng: &mut Lend<'_>, shot: Shot, weapons: &crate::weapons::WeaponTable) {
         let Some(def) = weapons.get(shot.weapon as usize) else {
             return;
@@ -964,10 +925,9 @@ impl Cod1Module {
         }
     }
 
-    /// `ClientEvents`' landing-pain arm (player-clip doc, 8.8), inside the cmd
-    /// that landed: `pain_debounce_time` to `level.time + 200`, which keeps
-    /// the end frame's `EV_PAIN` off a fall, then `G_Damage` with the percent
-    /// taken of `ps.stats[2]` and no inflictor, attacker, point or direction.
+    /// `ClientEvents`' landing-pain arm (player-clip doc 8.8), inside the cmd:
+    /// `pain_debounce_time` to `level.time + 200`, which keeps `EV_PAIN` off a fall, then
+    /// `G_Damage` with the percent of `ps.stats[2]` and nobody behind it.
     fn fall(
         &mut self,
         eng: &mut Lend<'_>,
@@ -1005,13 +965,9 @@ impl Cod1Module {
         );
     }
 
-    /// The damage `ClientThink_real` deals a body inside a vehicle ahead of
-    /// its pmove (game.mp.uo 0x415e4..0x419c3, coduo-vehicles.md 11.6): a
-    /// moving vehicle's run-over ([`run_over`]), and to a prone body, every
-    /// cmd, `VEH_PlayerDamage(player, vehicle, 10)`, then `(player, player,
-    /// 10)` when the first left his health alone. Its clock,
-    /// `client+0x472c`, is written nowhere, so past the level's first
-    /// 500 ms nothing holds it back.
+    /// What `ClientThink_real` deals a body inside a vehicle ahead of its pmove (UO
+    /// 0x415e4..0x419c3, coduo-vehicles.md 11.6): a moving one's run-over ([`run_over`]), and to a
+    /// prone body 10 a cmd from the vehicle, then 10 from himself when that left his health alone.
     fn vehicle_overlap_hits(
         &mut self,
         eng: &mut Lend<'_>,
@@ -1064,13 +1020,9 @@ impl Cod1Module {
         );
     }
 
-    /// `FireWeapon` inside the cmd that raised it: the trace against the
-    /// world and every client as it stands now, and each impact and damage
-    /// callback in the order the round met them, so a player one round kills
-    /// is out of the way of the next (combat doc, 16), and one a leg kills
-    /// of the round's own next leg (2.4). A throw spawns its
-    /// missile here instead (11.4). Returns a bullet's line, the muzzle to
-    /// where its last leg stopped, for the bots' near miss.
+    /// `FireWeapon` inside its cmd: the trace against every client as it stands now, each
+    /// damage callback before the next leg (combat doc 2.4, 16). A throw spawns its missile
+    /// instead (11.4). Returns a bullet's line up to its last leg, for the bots' near miss.
     fn fire(
         &mut self,
         eng: &mut Lend<'_>,
@@ -1296,9 +1248,8 @@ fn take_cmd(
     let c = eng.clients[slot].as_mut().unwrap();
     let m = &mut tick.moved[slot];
     if m.processed >= MAX_CMDS_PER_TICK && !tick.capped[slot] {
-        // vcod's own bound, not retail's: only the newest cmd runs
-        // on, and its chop covers the dropped span once from the
-        // untouched `last_processed_st`.
+        // vcod's own bound: only the newest cmd runs on, and its chop covers
+        // the dropped span once.
         c.pending.drain(..c.pending.len() - 1);
         tick.capped[slot] = true;
         return None;
@@ -1312,9 +1263,8 @@ fn take_cmd(
     if fresh {
         c.last_usercmd_st = cmd.server_time;
     }
-    // `ClientThink_real` holds the cmd's clock within 1000 ms behind
-    // and 200 ms ahead of the `level.time` it runs on, the last
-    // frame's (player-clip doc 8.12).
+    // Held within 1000 ms behind and 200 ms ahead of the last frame's
+    // `level.time` (player-clip doc 8.12).
     cmd.server_time = crate::game::hold_cmd_time(cmd.server_time, tick.level_ms);
     // Stale cmds (dt <= 0) are skipped whole; a long one is chopped
     // rather than clamped away.
@@ -1403,10 +1353,9 @@ fn pmove(
     (raised, raised_movetype)
 }
 
-/// `BG_PlayerStateToEntityState` hands each new event to
-/// `G_PlayerEvent` after `Pmove`, ahead of `ClientEvents`: on 1.5
-/// and UO a fire event kicks the gun spring the next cmd's aim
-/// reads (cod15-movement.md 6).
+/// `BG_PlayerStateToEntityState` hands each new event to `G_PlayerEvent` ahead
+/// of `ClientEvents`: on 1.5 and UO a fire event kicks the gun spring the next
+/// cmd's aim reads (cod15-movement.md 6).
 fn player_events(
     eng: &mut Lend<'_>,
     weapons: &crate::weapons::WeaponTable,
@@ -1490,11 +1439,9 @@ fn end_move(
     t
 }
 
-/// Whether CoD1's pmove event `event` is a sound of the feet, and
-/// sprinted: a footstep run (a ladder rung's among them), walked or prone,
-/// the water's among them, or a landing, soft or hurt. On UO a sprinted
-/// step is the jump's group with `ps.sprinting` set (`sprinting`); a jump
-/// without it is none.
+/// Whether CoD1's pmove event `event` is a sound of the feet, and sprinted: a
+/// footstep, a landing, or a UO sprinted step, which is the jump's group with
+/// `sprinting` set.
 pub(crate) fn step_event(event: i32, sprinting: bool) -> Option<bool> {
     use vcod_common::net::event_ids::{
         EV_FOOTSTEP_PRONE_BASE, EV_FOOTSTEP_RUN_BASE, EV_FOOTSTEP_WALK_BASE, EV_JUMP_BASE,
@@ -1517,10 +1464,9 @@ pub(crate) fn step_event(event: i32, sprinting: bool) -> Option<bool> {
     }
 }
 
-/// Lands one cmd's noises: `client_events` pushed a noise for each shot
-/// and rocket from `heard` on, in order, and `lines` holds each one's line
-/// as fired. The lines pair with them by index, so the cmd's step goes on
-/// after them, never between (docs/dev/traps.md, "Bots").
+/// Lands one cmd's noises: the shots' from `heard` on pair with `lines` by
+/// index, so the cmd's step goes on after them, never between
+/// (docs/dev/traps.md, "Bots").
 fn land_noises(
     noises: &mut Vec<crate::bots::Noise>,
     heard: usize,
@@ -1539,8 +1485,7 @@ mod tests {
     use crate::bots::NoiseKind;
     use vcod_common::net::event_ids::EV_JUMP_BASE;
 
-    /// A UO cmd that sprints a step and fires: the shot's noise takes the
-    /// shot's line and the step none, however the events fell.
+    /// The shot's noise takes the shot's line, however the events fell.
     #[test]
     fn a_step_never_takes_a_shots_line() {
         let mat = 4;
@@ -1571,8 +1516,7 @@ mod tests {
         assert_eq!((noises[1].kind, noises[1].line), (NoiseKind::Step, None));
     }
 
-    /// Run, walk, prone, water and landing ids are steps; a jump is one only
-    /// sprinted (UO), and no other event is.
+    /// A jump is one only sprinted (UO).
     #[test]
     fn the_feets_events_are_steps() {
         use vcod_common::net::event_ids::*;

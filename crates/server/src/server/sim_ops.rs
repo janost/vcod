@@ -2,11 +2,9 @@
 
 use super::*;
 
-/// `ClientEvents`' fall damage before `G_Damage`'s location multiplier: the
-/// landing pain's percent of `max_health` (`ps.stats[2]`), 1.1 past 99,
-/// truncated (player-clip doc 8.8). 1.1's x87 product is exact in `f64`,
-/// which is what keeps 25 percent of 100 at 24; 1.5 and UO store the share
-/// and the product as floats first (`stored`), which puts 21 percent at 21.
+/// `ClientEvents`' fall damage: the landing pain's percent of `max_health`, 1.1 past 99,
+/// truncated (player-clip doc 8.8). 1.1's x87 product is exact in `f64` (25 percent of 100
+/// is 24); 1.5 and UO store share and product as floats (`stored`).
 pub(super) fn fall_damage(percent: i32, max_health: i32, stored: bool) -> i32 {
     let share = if percent > 99 {
         f64::from(1.1f32)
@@ -109,9 +107,8 @@ fn apply_sim_op(
     use crate::game::host::SimOp;
     match op {
         SimOp::Event { event, parm } => sim.add_event(event, parm),
-        // The host's copy too: the weapon mirror put the pre-teleport
-        // origin back over the builtin's write, and a callback ahead of the
-        // client's next cmd reads it.
+        // The host's copy too: the weapon mirror put the old origin back over the builtin's
+        // write, and a callback ahead of the client's next cmd reads it.
         SimOp::SetOrigin { origin } => {
             sim.teleport(origin);
             rt.set_client_origin(slot, sim.origin());
@@ -177,14 +174,9 @@ pub(super) struct GunCtx<'a> {
     pub(super) now_ms: i32,
 }
 
-/// A turret's or a UO vehicle gun's round, each leg delivered before the
-/// next is traced (combat doc 2.4, "The callback comes first"). `mark` puts
-/// the gun on a leg's effects before they land. A victim above the gunner
-/// takes its feedback this frame, once for the whole round, as its own
-/// `ClientEndFrame` runs after the gunner's; one below had its end frame
-/// already and takes it on the next, and a gunner below that dies keeps the
-/// gun until its own next turn releases it. Returns whether the round
-/// struck a player.
+/// A turret's or a UO vehicle gun's round, each leg delivered before the next is traced
+/// (combat doc 2.4). `mark` puts the gun on a leg's effects. A victim above the gunner
+/// takes its feedback this frame, one below on the next. Whether it struck a player.
 pub(super) fn fly_gun_round(
     clients: &mut [Option<Client>],
     rt: &mut script::ScriptRuntime,
@@ -247,11 +239,8 @@ pub(super) fn fly_gun_round(
     !struck.is_empty()
 }
 
-/// Effects delivered inside a `ClientEndFrame`, as `turret_think_client` ->
-/// `Bullet_Fire` -> `G_Damage` runs the callback there (combat doc 16.2):
-/// what it queued is applied before the round's next leg and the next
-/// slot's turn, so a later trace passes a corpse it made and a higher
-/// slot's aim trace and pose read the move.
+/// Effects delivered inside a `ClientEndFrame` (combat doc 16.2): what they
+/// queued is applied before the round's next leg and the next slot's turn.
 pub(super) fn deliver_in_end_frame(
     clients: &mut [Option<Client>],
     rt: &mut script::ScriptRuntime,
@@ -374,10 +363,8 @@ fn mirror_vitals_of(sim: &mut ClientSim, rt: &script::ScriptRuntime, slot: usize
     sim.gravity = rt.host.client_gravity();
     sim.knockback = crate::game::builtins::cvar::atof(rt.host.cvars.get("g_knockback"));
     sim.ps.bg = rt.host.bg_cvars();
-    // Health onto a playing sim only. Neither `ClientEndFrame`'s intermission
-    // arm nor `SpectatorClientEndFrame` copies `ent->health` into the
-    // playerstate, so both keep the zero their own spawn left (map-cycle doc,
-    // 6.2; `spectate.rs`, `become_spectator`).
+    // Only a playing sim: the intermission and spectator end frames copy no
+    // health (map-cycle doc 6.2).
     if sim.pm_type != crate::spectate::PmType::Normal {
         return;
     }
@@ -434,16 +421,9 @@ pub(super) fn apply_callback_ops(
     mirror_vitals_of(sim, rt, slot);
 }
 
-/// `G_RunClient` (0x40660) for a linked client on its turn in the entity
-/// pass: its origin is the parent's plus the offset it linked at, turned by
-/// the parent's angles (`G_SetFixedLink`'s mode 2), and a held walk input
-/// moves it not at all; then the relink (0x40713). The parent has had its
-/// own turn (movers doc, section 13). Its velocity is whatever it linked
-/// with: retail's plant capture holds 184,27 across the abort's two linked
-/// seconds and 0 under 92 forward cmds (object-model doc 23.2). A parent
-/// that is gone releases the link: `sd.gsc`'s plant success never unlinks,
-/// the bombzone's `delete()` is what frees the record. This tick's per-cmd
-/// touch passes already ran at the last frame's anchor, as retail's do.
+/// `G_RunClient` (0x40660) for a linked client: the parent's origin plus the turned offset
+/// (movers doc 13), the velocity it linked with (object-model doc 23.2), then the relink
+/// (0x40713). A parent that is gone releases the link: `sd.gsc`'s plant never unlinks.
 pub(super) fn run_client_link(rt: &mut script::ScriptRuntime, slot: usize, sim: &mut ClientSim) {
     if let (None, Some(seat)) = (sim.link_to, sim.seat) {
         run_rider_link(rt, slot, sim, seat);
@@ -465,11 +445,9 @@ pub(super) fn run_client_link(rt: &mut script::ScriptRuntime, slot: usize, sim: 
     }
 }
 
-/// `G_RunClient` (game.mp.uo 0x41dfc) on a seated rider: `G_SetFixedLink`
-/// mode 2 puts `r.currentOrigin` and `ps.origin` at the seat tag of the
-/// vehicle as it stands, shifted by the link's own offset, and links him
-/// there unsnapped. His end frame puts `ps.origin` and `r.currentOrigin` back on the
-/// seat (coduo-vehicles.md 13.7, "The tank driver's link offset").
+/// `G_RunClient` (UO 0x41dfc) on a seated rider: linked unsnapped at the vehicle's seat
+/// tag, shifted by the link's own offset, until his end frame puts him on the seat
+/// (coduo-vehicles.md 13.7, "The tank driver's link offset").
 fn run_rider_link(
     rt: &mut script::ScriptRuntime,
     slot: usize,
@@ -546,9 +524,8 @@ pub(super) fn link_client(rt: &mut script::ScriptRuntime, slot: usize, sim: &Cli
     }
     let playing = sim.pm_type == crate::spectate::PmType::Normal && !sim.dead;
     let bounds = (sim.ps.mins().into(), sim.ps.maxs().into());
-    // A death earlier this tick linked `player_die`'s corpse contents, which
-    // `r.contents` holds until the end frame and the sim takes only at the
-    // next mirror.
+    // `r.contents` holds `player_die`'s corpse contents until the end frame,
+    // the sim only from the next mirror.
     let contents = if rt.client_vitals(slot).dead && !sim.dead {
         rt.host.area.contents(slot as u32)
     } else {
@@ -575,10 +552,8 @@ pub(super) fn relink(
 mod tests {
     use super::*;
 
-    /// The landings of the earlier pair of retail runs (2026-10-05), parm
-    /// and maxhealth to damage; player-clip doc 8.10 tables the later pair.
-    /// The float `0.01` keeps each whole share just under, and past 99 the
-    /// fall does 110 percent.
+    /// The landings of the earlier pair of retail runs, parm and maxhealth to damage; player-clip
+    /// doc 8.10 has the later pair. The float `0.01` keeps each whole share just under.
     #[test]
     fn fall_damage_is_retails_share_of_max_health() {
         for (percent, max, damage) in [
