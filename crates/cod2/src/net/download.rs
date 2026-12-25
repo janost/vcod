@@ -4,7 +4,7 @@
 //! (`CL_BeginDownload`, `CL_ParseDownload`, `CL_NextDownload`; Mac 0x14d668,
 //! 0x1d59c8, 0x14d784).
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
@@ -104,10 +104,12 @@ pub fn referenced_iwds(systeminfo: &str) -> Vec<(String, i32)> {
 
 /// `FS_CompareIwds` (0x80654a0) with its download flag: every referenced iwd that is neither a
 /// stock one (`FS_iwIwd`, base `main`) nor a `_svr_` one and whose checksum `have` does not hold,
-/// as the `<name>.iwd` the client asks for.
+/// as the `<name>.iwd` the client asks for. A name's first entry counts: `download` brings it.
 pub fn missing_iwds(systeminfo: &str, have: impl Fn(i32) -> bool) -> Vec<String> {
+    let mut seen = HashSet::new();
     referenced_iwds(systeminfo)
         .into_iter()
+        .filter(|(name, _)| seen.insert(name.to_lowercase()))
         .filter(|(name, sum)| {
             !name.is_empty() && !fs_iw_iwd(name, "main") && !fs_svr_iwd(name) && !have(*sum)
         })
@@ -473,6 +475,14 @@ mod tests {
     fn missing_iwds_skips_stock_svr_and_held_ones() {
         let si = "\\sv_referencedIwds\\1 2 3 4 \\sv_referencedIwdNames\\main/iw_15 main/zzz_a main/x_svr_y main/zzz_b";
         assert_eq!(missing_iwds(si, |s| s == 4), vec!["main/zzz_a.iwd"]);
+        let si = "\\sv_referencedIwds\\1 1 2 \\sv_referencedIwdNames\\main/z main/z MAIN/Z";
+        let one = missing_iwds(si, |_| false);
+        assert_eq!(one, ["main/z.iwd"], "an iwd listed twice is one download");
+        let none = missing_iwds(si, |s| s == 1);
+        assert!(
+            none.is_empty(),
+            "the server sends the version it lists first"
+        );
     }
 
     #[test]

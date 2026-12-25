@@ -31,8 +31,7 @@ impl LevelWeapon {
     }
 }
 
-/// Weapon `n` is `CS_WEAPONS`' `n`th name. [`Self::ensure`] rebuilds the table when CS 7 changes;
-/// the session [`Self::clear`]s it at a gamestate and when the search path opens again.
+/// Weapon `n` is `CS_WEAPONS`' `n`th name. [`Self::ensure`] rebuilds the table when CS 7 changes.
 #[derive(Default)]
 pub struct LevelWeapons {
     /// `None` before a build.
@@ -44,11 +43,6 @@ pub struct LevelWeapons {
 }
 
 impl LevelWeapons {
-    /// Forget every file: the next [`Self::ensure`] reads them again.
-    pub fn clear(&mut self) {
-        *self = LevelWeapons::default();
-    }
-
     /// Reads `cs`'s weapon files unless the table holds them already.
     pub fn ensure(&mut self, fs: &dyn AssetSource, cs: &ConfigStrings) {
         let cs7 = cs.get(vcod_cod2::net::protocol::CS_WEAPONS);
