@@ -175,10 +175,6 @@ impl Casters {
             |(a, b), c| (a.min(c.1), b.max(c.2)),
         );
         let tris = (indices.len() as u32 - deformed.0.indices()) / 3;
-        log::info!(
-            "shadow casters: {tris} tris, {} alpha-tested",
-            cut_indices / 3
-        );
         // a buffer can't be empty
         indices.resize(indices.len().max(3), 0);
         use wgpu::util::DeviceExt;

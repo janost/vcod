@@ -109,23 +109,9 @@ pub(super) fn draw_frames(
     );
     let fov = 80.0;
     for time in [1.0, 1.05] {
-        let (fwd, _, up) = crate::camera::basis(yaw.to_radians(), 0.0);
         let frame = Frame {
-            view_proj: crate::camera::view_proj_from(
-                eye,
-                yaw.to_radians(),
-                0.0,
-                0.0,
-                fov,
-                r.aspect(),
-            ),
-            eye,
-            fwd,
-            up,
-            time,
-            fov_x: fov,
-            cull: CullMode::On,
             hud_lines: vec!["pipeline check".into()],
+            ..Frame::new(eye, (yaw.to_radians(), 0.0), fov, r.aspect(), time)
         };
         r.render(frame, vm().map(|v| VmDraw { fov_x: fov, ..v }));
     }

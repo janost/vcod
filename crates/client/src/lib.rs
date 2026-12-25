@@ -668,22 +668,17 @@ impl ViewTail<'_> {
 
 /// F3 overlay text, top line first. A free function because the caller holds
 /// the renderer borrowed out of `App`.
-#[expect(clippy::too_many_arguments)]
 fn hud_lines(
     mode: &Mode,
     // `Mode::Cod2`'s camera tag: the game the session plays.
     cam_tag: &str,
-    // The online entity scene; fly has none.
-    scene: Option<&entities::EntityScene>,
     stats: &hud_text::HudStats,
     // (build_instances, render, fx step+build_quads) ms
     cpu_ms: (f32, f32, f32),
-    // (events drained, of those unrecognized)
-    ev_counts: (u64, u64),
     // (particles, pending marks, lights)
     fx_counts: (usize, usize, usize),
-    // (hud quads, hud build+upload ms, Hud::unknown); zeros outside Online
-    hud_counts: (usize, f32, u64),
+    // (hud quads, hud build+upload ms); zeros outside Online
+    hud_counts: (usize, f32),
     audio: audio::AudioStats,
     r: &Renderer,
 ) -> Vec<String> {
@@ -732,8 +727,8 @@ fn hud_lines(
         vc.portals_occluded,
         vc.gather_ms
     ));
-    let (hud_quads, hud_ms, hud_unknown) = hud_counts;
-    lines.push(format!("hud q{hud_quads} {hud_ms:.2}ms unk {hud_unknown}"));
+    let (hud_quads, hud_ms) = hud_counts;
+    lines.push(format!("hud q{hud_quads} {hud_ms:.2}ms"));
     let (stage_draws, dlight_draws, dropped, warns) = r.shader_stats();
     lines.push(format!(
         "shader: sky {}  stages {stage_draws}  dlight {dlight_draws}  dropped {dropped}  warns {warns}",
@@ -808,23 +803,6 @@ fn hud_lines(
                     net.snapshot_age().as_millis()
                 ));
             }
-            lines.push(format!(
-                "interp miss/s {:4.1}  anim restarts/s {:4.1}",
-                stats.misses_per_s, stats.restarts_per_s
-            ));
-            if let Some(scene) = scene
-                && scene.stats.pending_assemblies > 0
-            {
-                lines.push(format!(
-                    "loading: {} assemblies pending",
-                    scene.stats.pending_assemblies
-                ));
-            }
-            if let Some((got, size)) = net.download_progress() {
-                lines.push(format!("download: {got}/{size} bytes"));
-            }
-            let (ev_seen, ev_unknown) = ev_counts;
-            lines.push(format!("ev {ev_seen} unk {ev_unknown}"));
         }
     }
     lines
@@ -1261,28 +1239,22 @@ fn run() -> Result<()> {
     // without a session.
     let cod4_fog = cod4_map
         .as_ref()
-        .and_then(|c| c.look.fly_fog)
+        .and_then(|c| c.level.look.fly_fog)
         .map(|f| f.params());
     let cod4_fly = match cod4_session {
         None => cod4_map.as_mut().and_then(|c| {
-            let look = std::mem::take(&mut c.look);
-            Some(cod4_fly::FlyAv::new(c.av.take()?, c.ambient.take(), look))
+            let look = std::mem::take(&mut c.level.look);
+            Some(cod4_fly::FlyAv::new(
+                c.level.av.take()?,
+                c.ambient.take(),
+                look,
+            ))
         }),
         Some(_) => None,
     };
-    let cod4_ents = cod4_map
+    let cod4_level = cod4_map
         .as_mut()
-        .map(|c| {
-            (
-                std::mem::take(&mut c.models),
-                std::mem::take(&mut c.weapons),
-                c.bodies.take(),
-                c.av.take(),
-                c.world.take(),
-                std::mem::take(&mut c.look),
-                std::mem::take(&mut c.parts),
-            )
-        })
+        .map(|c| std::mem::take(&mut c.level))
         .unwrap_or_default();
     let (mode, world, title) = if let Some(net) = net_client {
         (
@@ -1300,9 +1272,6 @@ fn run() -> Result<()> {
         } else {
             cod4_fog
         };
-        if let Some(f) = fog {
-            log::info!("{map}: script fog {f:?}");
-        }
         // No server to send configstring 3; every stock MP map ships an
         // `ambient_<map>` alias (iw_sound.csv), unknown names just stay silent.
         // CoD2's are named by the map script's `ambientPlay`.
@@ -1363,16 +1332,9 @@ fn run() -> Result<()> {
         cod4_fly,
         cod4_loading,
         session: match (cod2, cod4_session) {
-            (_, Some(s)) => session::Session::Cod4(Box::new(cod4_client::Cod4Client::new(
-                s,
-                cod4_ents.0,
-                cod4_ents.6,
-                cod4_ents.1,
-                cod4_ents.2,
-                cod4_ents.3,
-                cod4_ents.4,
-                cod4_ents.5,
-            ))),
+            (_, Some(s)) => {
+                session::Session::Cod4(Box::new(cod4_client::Cod4Client::new(s, cod4_level)))
+            }
             (true, None) => session::Session::Cod2(Box::new(cod2_client::Cod2Client::new(None))),
             (false, None) if cod4_menu => session::Session::Cod4Menu(Box::new(
                 cod4_front::Cod4Front::new(args.game_dir.clone()),
@@ -1625,11 +1587,6 @@ fn set_cod2_mode_lists(
         })
         .unwrap_or_default();
     let (sizes, rates) = video::cod2_mode_lists(&modes);
-    log::debug!(
-        "cod2: {} video modes, {} refresh rates",
-        sizes.len(),
-        rates.len()
-    );
     shell.set_enum_domain("r_mode", sizes);
     if shell.cvar("r_displayRefresh").is_none() {
         shell.execute(&format!(
@@ -2429,12 +2386,6 @@ struct App {
     debug_overlay: bool,
     cull_mode: renderer::CullMode,
     hud_stats: hud_text::HudStats,
-    /// Online frames without a straddling snapshot pair. Cumulative; the
-    /// overlay shows the rate.
-    interp_misses: u64,
-    /// Cumulative events drained, and those with an unrecognized code.
-    ev_seen: u64,
-    ev_unknown: u64,
     /// Another protocol's events with no 1.1 counterpart, logged once each.
     foreign_events: HashSet<i32>,
     build_ms: f32,
@@ -2584,9 +2535,6 @@ impl App {
             debug_overlay: args.debug_overlay,
             cull_mode: renderer::CullMode::On,
             hud_stats: hud_text::HudStats::new(),
-            interp_misses: 0,
-            ev_seen: 0,
-            ev_unknown: 0,
             foreign_events: HashSet::new(),
             build_ms: 0.0,
             render_ms: 0.0,
@@ -4531,16 +4479,7 @@ impl App {
         for (path, wav) in std::mem::take(&mut map.sound_files) {
             self.fs.overlay(&path, wav);
         }
-        let mut client = cod4_client::Cod4Client::new(
-            session,
-            std::mem::take(&mut map.models),
-            std::mem::take(&mut map.parts),
-            std::mem::take(&mut map.weapons),
-            map.bodies.take(),
-            map.av.take(),
-            map.world.take(),
-            std::mem::take(&mut map.look),
-        );
+        let mut client = cod4_client::Cod4Client::new(session, std::mem::take(&mut map.level));
         client.install_hud(hud);
         // The front end waits for the game to end (`cod4_front`); its music
         // ends with it.
@@ -5728,16 +5667,8 @@ mod tests {
         app.renderer = Some(r);
         arm(Site::Draw);
         assert!(contained(&mut app, |app| {
-            let frame = renderer::Frame {
-                view_proj: glam::Mat4::IDENTITY,
-                eye: Vec3::ZERO,
-                fwd: Vec3::X,
-                up: Vec3::Z,
-                time: 0.0,
-                fov_x: camera::DEFAULT_FOV_DEG,
-                cull: renderer::CullMode::On,
-                hud_lines: Vec::new(),
-            };
+            let frame =
+                renderer::Frame::new(Vec3::ZERO, (0.0, 0.0), camera::DEFAULT_FOV_DEG, 1.0, 0.0);
             app.renderer.as_mut().unwrap().render(frame, None);
         }));
         assert!(app.renderer.is_none());
@@ -5896,11 +5827,7 @@ mod tests {
         let mut fs = Pk3Fs::open(dir.path()).unwrap();
         let mut s = Reopened::load(&fs);
         assert!(s.hud.is_none(), "no fonts in the old paks");
-        let shout = || Cue {
-            alias: "mod_shout".to_string(),
-            source: Source::Point(Vec3::ZERO),
-            delay_s: 0.0,
-        };
+        let shout = || Cue::new("mod_shout", Source::Point(Vec3::ZERO));
         s.audio.play(&fs, shout());
         assert_eq!(s.audio.stats().misses, 1);
         let at = fx::sim::SpawnAt::Point { pos: Vec3::ZERO };

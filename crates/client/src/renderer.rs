@@ -245,6 +245,29 @@ pub struct Frame {
     pub hud_lines: Vec<String>,
 }
 
+impl Frame {
+    /// A view without roll from `eye`, its yaw and pitch in radians, culled
+    /// and with no overlay lines.
+    pub fn new(
+        eye: glam::Vec3,
+        (yaw, pitch): (f32, f32),
+        fov_x: f32,
+        aspect: f32,
+        time: f64,
+    ) -> Frame {
+        Frame {
+            view_proj: crate::camera::view_proj_from(eye, yaw, pitch, 0.0, fov_x, aspect),
+            eye,
+            fwd: crate::camera::basis(yaw, pitch).0,
+            up: crate::camera::up_hint(yaw, pitch, 0.0),
+            time,
+            fov_x,
+            cull: CullMode::On,
+            hud_lines: Vec::new(),
+        }
+    }
+}
+
 /// Drawn/total per frame for the F3 `vis` line.
 #[derive(Clone, Debug, Default)]
 pub struct VisCounts {

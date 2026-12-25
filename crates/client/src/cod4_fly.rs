@@ -34,14 +34,11 @@ pub type Parts = HashMap<String, Vec<[u32; 4]>>;
 /// `(path, bytes)` files for the search path's overlay.
 pub type OverlayFiles = Vec<(String, Vec<u8>)>;
 
-/// A loaded CoD4 map: the world, its materials and where the camera starts.
-pub struct Cod4Map {
-    pub bsp: MapWorld,
-    pub materials: MaterialLib,
-    /// The first `mp_tdm_spawn`'s origin and yaw, else the bounds' centre.
-    pub spawn: ([f32; 3], f32),
+/// What a session draws and predicts a level's entities with.
+#[derive(Default)]
+pub struct LevelParts {
     /// The entity models asked for that a zone holds, by name, their
-    /// materials in `materials`.
+    /// materials in [`Cod4Map::materials`].
     pub models: HashMap<String, vcod_common::model::Model>,
     /// Each of `models`' surfaces' `partBits`, by model name: what an
     /// entity's `hidePart`s take off it (`Cod4Client::handle`).
@@ -55,18 +52,27 @@ pub struct Cod4Map {
     /// The sounds and effects (`cod4_audio`, `cod4_fx`): a watched
     /// session's, or fly mode's ([`FlyAv`]).
     pub av: Option<Av>,
-    /// The map script's `ambientPlay` alias, which a server sends as
-    /// configstring 821; fly mode plays it.
-    pub ambient: Option<String>,
-    /// The zones' loaded sounds as `.wav` files, for the search path's
-    /// overlay (`cod4_audio::overlay_files`).
-    pub sound_files: OverlayFiles,
     /// What a watched session predicts its own body through; `None` in
     /// fly mode.
     pub world: Option<Arc<crate::play::cod4_predict::Cod4World>>,
     /// The fog and vision sets (`cod4_look`): fly mode's from the map's
     /// script, a session's from its configstrings.
     pub look: crate::cod4_look::Cod4Look,
+}
+
+/// A loaded CoD4 map: the world, its materials and where the camera starts.
+pub struct Cod4Map {
+    pub bsp: MapWorld,
+    pub materials: MaterialLib,
+    /// The first `mp_tdm_spawn`'s origin and yaw, else the bounds' centre.
+    pub spawn: ([f32; 3], f32),
+    pub level: LevelParts,
+    /// The map script's `ambientPlay` alias, which a server sends as
+    /// configstring 821; fly mode plays it.
+    pub ambient: Option<String>,
+    /// The zones' loaded sounds as `.wav` files, for the search path's
+    /// overlay (`cod4_audio::overlay_files`).
+    pub sound_files: OverlayFiles,
     /// What the HUD draws with, off the zones this load walked
     /// ([`hud_assets`]); `None` in fly mode.
     pub hud: Option<vcod_cod4::hud::HudAssets>,
@@ -336,8 +342,9 @@ fn load_from_in(
 ) -> Result<Cod4Map> {
     let mut laps = vcod_common::laps::Laps::new(format!("cod4 map {map}"));
     let (install, mut m, zones) = walk_level(cache, game_dir, at, map, stock, &mut laps)?;
+    let ambient = map_ambient(&zones.map, map);
     let mut src = Cod4Source::open(&install)?;
-    let level = level_assets(
+    let (level, hud, sound_files) = level_assets(
         &mut m,
         &zones,
         map,
@@ -352,31 +359,13 @@ fn load_from_in(
     m.resolve_material_orders(&zones.by_priority());
     let (bsp, spawn) = build_level(&install, map, &m, zones, &mut src, &level, load, &mut laps)?;
     laps.finish();
-    let LevelAssets {
-        models,
-        parts,
-        weapons,
-        bodies,
-        av,
-        sound_files,
-        world,
-        look,
-        hud,
-        ambient,
-    } = level;
     Ok(Cod4Map {
         bsp,
         materials: vcod_cod4::materials::material_lib(&m),
         spawn,
-        models,
-        parts,
-        weapons,
-        bodies,
-        av,
+        level,
         ambient,
         sound_files,
-        world,
-        look,
         hud,
     })
 }
@@ -440,14 +429,6 @@ fn walk_level(
             anyhow::Ok(cache.walked(&path, true, walk)?.assets)
         })
         .transpose()?;
-    if let Some(z) = &mod_zone {
-        log::info!(
-            "cod4: fs_game {}: mod.ff, {} menus, {} materials",
-            at.fs_game.as_deref().unwrap_or_default(),
-            z.menus.len(),
-            z.materials.len()
-        );
-    }
     let used: Vec<&Arc<Assets>> = [&walked, &common]
         .into_iter()
         .chain(&sound)
@@ -474,20 +455,6 @@ fn map_zone(cache: &ZoneCache, install: &Install, map: &str) -> Result<(Map, Arc
     Ok((m, a))
 }
 
-/// [`Cod4Map`]'s fields past the world, as `mode` asks for them.
-struct LevelAssets {
-    models: HashMap<String, vcod_common::model::Model>,
-    parts: Parts,
-    weapons: HashMap<String, WeaponModels>,
-    bodies: Option<vcod_cod4::anim::BodySource>,
-    av: Option<Av>,
-    sound_files: OverlayFiles,
-    world: Option<Arc<crate::play::cod4_predict::Cod4World>>,
-    look: crate::cod4_look::Cod4Look,
-    hud: Option<vcod_cod4::hud::HudAssets>,
-    ambient: Option<String>,
-}
-
 /// The look, sounds and effects every level loads, and a session's HUD
 /// assets, entity models, bodies and prediction world, whose weapon files
 /// and `ragdoll.cfg` read off `src`'s iwds.
@@ -499,28 +466,20 @@ fn level_assets(
     fs_game: Option<&str>,
     src: &Cod4Source,
     laps: &mut vcod_common::laps::Laps,
-) -> Result<LevelAssets> {
-    let ambient = map_ambient(&zones.map, map);
+) -> Result<(LevelParts, Option<vcod_cod4::hud::HudAssets>, OverlayFiles)> {
     let by_priority = zones.by_priority();
     // the maps after the first release carry their vision set in their zone
     let mut visions = vcod_cod4::look::visions(&zones.common.raw_files);
     visions.extend(vcod_cod4::look::visions(&zones.map.raw_files));
     let Mode::Session(ents) = mode else {
         let fog = vcod_cod4::look::map_fog(&zones.map.raw_files, map);
-        log::info!("{map}: script fog {fog:?}");
         let (av, sound_files) = sound_and_fx(m, &by_priority, map, &zones.sound, &[])?;
-        return Ok(LevelAssets {
-            models: HashMap::new(),
-            parts: Parts::new(),
-            weapons: HashMap::new(),
-            bodies: None,
+        let level = LevelParts {
             av: Some(av),
-            sound_files,
-            world: None,
             look: crate::cod4_look::Cod4Look::fly(visions, map, fog),
-            hud: None,
-            ambient,
-        });
+            ..Default::default()
+        };
+        return Ok((level, None, sound_files));
     };
     let stock = std::iter::once(("common_mp", &*zones.common)).chain(
         SOUND_ZONES
@@ -533,7 +492,6 @@ fn level_assets(
     let (models, weapons, parts) = entity_models(m, &by_priority, ents);
     laps.lap("entity models");
     let bodies = vcod_cod4::anim::BodySource::from_zones(&by_priority, models.clone())
-        .inspect(|b| log::info!("cod4: {} player clips", b.clip_count()))
         .inspect_err(|e| log::warn!("cod4: player anims: {e:#}, players stay unposed"))
         .ok();
     laps.lap("player anims");
@@ -547,10 +505,6 @@ fn level_assets(
         }
         None => Vec::new(),
     };
-    if !weapon_files.is_empty() {
-        let n = weapon_files.len();
-        log::info!("cod4: {n} weapon files read off the search path");
-    }
     hud.overlay_weapon_files(&weapon_files);
     let (av, sound_files) = sound_and_fx(m, &by_priority, map, &zones.sound, &weapon_files)?;
     laps.lap("sound and fx");
@@ -564,18 +518,16 @@ fn level_assets(
             }
             Arc::new(w)
         });
-    Ok(LevelAssets {
+    let level = LevelParts {
         models,
         parts,
         weapons,
         bodies,
         av: Some(av),
-        sound_files,
         world,
         look: crate::cod4_look::Cod4Look::new(visions),
-        hud: Some(hud),
-        ambient,
-    })
+    };
+    Ok((level, Some(hud), sound_files))
 }
 
 /// The world `m` draws as and where the camera starts: the zones join
@@ -588,7 +540,7 @@ fn build_level(
     m: &Map,
     zones: LevelZones,
     src: &mut Cod4Source,
-    level: &LevelAssets,
+    level: &LevelParts,
     load: Option<LoadZone>,
     laps: &mut vcod_common::laps::Laps,
 ) -> Result<(MapWorld, ([f32; 3], f32))> {
@@ -670,7 +622,7 @@ fn build_world(
         })
         .collect::<Result<Vec<_>>>()?;
     laps.lap("lightmap images");
-    let (mut bsp, built) = to_mapworld(m, &lightmaps).with_context(|| map.to_string())?;
+    let (mut bsp, _) = to_mapworld(m, &lightmaps).with_context(|| map.to_string())?;
     laps.lap("mapworld");
     // Whether the clip map blocks sight between two points.
     let blocked = Arc::new(move |a: [f32; 3], b: [f32; 3]| {
@@ -692,13 +644,6 @@ fn build_world(
             .ok()
     });
     laps.lap("probes, lights");
-    log::info!(
-        "{map}: {} soups ({} static model), {} lightmap pages, {} cells",
-        bsp.soups.len(),
-        built.static_soups,
-        built.tiles,
-        bsp.cells.len()
-    );
     Ok(bsp)
 }
 
@@ -788,15 +733,9 @@ fn load_zone(
     };
     src.add_zone_flagged(walked.assets, vcod_cod4::install::zone_flags::LOAD);
     let name = src.material_image("$levelbriefing")?;
-    let img = src
-        .image(&name)
+    src.image(&name)
         .inspect_err(|e| log::warn!("cod4: {map}'s loading screen {name}: {e:#}"))
         .ok()?;
-    log::info!(
-        "cod4: {map}_load: loading screen {name} {}x{}",
-        img.width,
-        img.height
-    );
     Some(name)
 }
 
@@ -981,11 +920,6 @@ fn sound_and_fx(
             }
         }
     }
-    log::info!(
-        "cod4: {} sound aliases, {} loaded sounds",
-        set.aliases.len(),
-        files.len()
-    );
     Ok(((sounds, effects), files))
 }
 
@@ -1207,7 +1141,6 @@ fn entity_models(
             }
         }
     }
-    let mut missing = std::collections::HashSet::new();
     for name in wanted {
         if name.is_empty() || models.contains_key(&name) {
             continue;
@@ -1218,7 +1151,6 @@ fn entity_models(
         });
         let Some((a, x)) = found else {
             log::debug!("cod4: no zone holds xmodel {name}");
-            missing.insert(name);
             continue;
         };
         let skinned = vcod_cod4::anim::model_parts(a, x, [0; 4], |id| {
@@ -1238,12 +1170,6 @@ fn entity_models(
             Err(e) => log::warn!("cod4: xmodel {name}: {e:#}"),
         }
     }
-    log::info!(
-        "cod4: {} entity models, {} weapons, {} models in no zone",
-        models.len(),
-        weapons.len(),
-        missing.len()
-    );
     (models, weapons, parts)
 }
 
@@ -1598,7 +1524,7 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(m.hud.is_some() && m.world.is_some() && m.bodies.is_some());
+        assert!(m.hud.is_some() && m.level.world.is_some() && m.level.bodies.is_some());
         assert!(m.ambient.is_some());
     }
 
@@ -1630,7 +1556,7 @@ mod tests {
             .unwrap_or_else(|e| panic!("{map}: {e:#}"));
             assert!(!m.bsp.soups.is_empty(), "{map}: no world geometry");
             assert!(
-                m.hud.is_some() && m.world.is_some() && m.bodies.is_some(),
+                m.hud.is_some() && m.level.world.is_some() && m.level.bodies.is_some(),
                 "{map}"
             );
         }

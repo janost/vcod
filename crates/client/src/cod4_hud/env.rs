@@ -89,13 +89,13 @@ impl Cod4Hud {
     }
 
     /// Menu `name`'s `visible when`, as the HUD's context reads it; `None`
-    /// before the zones load or when it does not evaluate.
+    /// before the zones load.
     pub(super) fn menu_visible(&self, l: &Loaded, name: &str, env: &HudEnv) -> Option<bool> {
         let layout = l.script_menus.get(name)?.layout.as_ref()?;
         if layout.visible.is_empty() {
             return Some(true);
         }
-        vcod_cod4::menuexp::truth(&layout.visible, env).ok()
+        Some(vcod_cod4::menuexp::truth(&layout.visible, env))
     }
 
     /// A server message's text (`SEH_LocalizeTextMessage`); its key as

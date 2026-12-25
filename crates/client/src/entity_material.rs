@@ -531,9 +531,6 @@ impl EntityMaterials {
     /// Forgets every material and stage image, for a map change (retail
     /// reloads them too).
     pub(crate) fn clear(&mut self) {
-        if self.next_slot > 1 {
-            log::info!("entity materials: {} stage slots used", self.next_slot);
-        }
         self.by_skin.clear();
         self.loaded.clear();
         self.animated.clear();

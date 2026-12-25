@@ -733,7 +733,6 @@ impl AudioSystem {
         // Not in `stop_all`, which a `soundFade` to 0 runs inside a level.
         self.env = cod2::EnvEffects::default();
         self.subtitles.clear();
-        log::info!("audio: {} aliases apply on {map}", self.aliases.len());
     }
 
     /// Stops every voice, the ambient and the entity loops included:
@@ -850,14 +849,7 @@ impl AudioSystem {
         } else {
             self.set_room_wet(wet);
         }
-        let shock_cue = |alias: &str, pos: Vec3| Cue {
-            alias: alias.to_string(),
-            source: Source::Entity {
-                num: SHOCK_ENTITY,
-                pos,
-            },
-            delay_s: 0.0,
-        };
+        let shock_cue = |alias: &str, pos: Vec3| Cue::on(alias, SHOCK_ENTITY, pos);
         match looping {
             Some((alias, blend)) => {
                 let live = self
@@ -1085,14 +1077,7 @@ impl AudioSystem {
                 }
                 self.fire_loops.remove(&ent);
                 if let Some(alias) = stop {
-                    self.play(
-                        fs,
-                        Cue {
-                            alias,
-                            source,
-                            delay_s: 0.0,
-                        },
-                    );
+                    self.play(fs, Cue::new(alias, source));
                 }
                 continue;
             }
@@ -1100,14 +1085,7 @@ impl AudioSystem {
             if let (Some(id), Some(alias)) = (live, looped.as_deref()) {
                 self.refresh_loop(id, alias, source);
             } else if let Some(alias) = looped {
-                let id = self.play(
-                    fs,
-                    Cue {
-                        alias,
-                        source,
-                        delay_s: 0.0,
-                    },
-                );
+                let id = self.play(fs, Cue::new(alias, source));
                 if let Some(l) = self.fire_loops.get_mut(&ent) {
                     l.voice = id;
                 }
@@ -1126,11 +1104,7 @@ impl AudioSystem {
     /// ends the voice, so the voice stops here and the owner restarts it
     /// once the origin is back in range.
     fn refresh_loop(&mut self, id: VoiceId, alias: &str, source: Source) {
-        let cue = Cue {
-            alias: alias.to_string(),
-            source,
-            delay_s: 0.0,
-        };
+        let cue = Cue::new(alias, source);
         let Some(r) = self.pick_row(&cue, false) else {
             return;
         };
@@ -1206,16 +1180,10 @@ impl AudioSystem {
                 num: s.entity,
                 pos: s.pos,
             };
-            let rows = s.aliases.clone().map(|alias| {
-                self.pick_row(
-                    &Cue {
-                        alias,
-                        source,
-                        delay_s: 0.0,
-                    },
-                    false,
-                )
-            });
+            let rows = s
+                .aliases
+                .clone()
+                .map(|alias| self.pick_row(&Cue::new(alias, source), false));
             let [Some(r1), Some(r2)] = rows else {
                 continue;
             };
@@ -1305,11 +1273,7 @@ impl AudioSystem {
         {
             return;
         }
-        let cue = Cue {
-            alias: alias.to_string(),
-            source: Source::Entity { num: ent, pos },
-            delay_s: 0.0,
-        };
+        let cue = Cue::on(alias, ent, pos);
         match self.play(fs, cue) {
             Some(id) => {
                 self.held.insert(ent, id);
@@ -1875,14 +1839,7 @@ impl AudioSystem {
             .cod2_ambient
             .as_ref()
             .map_or(cues::AMBIENT_ENTITY_2, |(_, e)| *e);
-        let cue = Cue {
-            alias: alias.to_string(),
-            source: Source::Entity {
-                num: slot,
-                pos: self.listener.pos,
-            },
-            delay_s: 0.0,
-        };
+        let cue = Cue::on(alias, slot, self.listener.pos);
         let Some(row) = self.pick_row(&cue, false) else {
             return;
         };
@@ -2004,15 +1961,8 @@ impl AudioSystem {
         if alias.is_empty() {
             return;
         }
-        let cue = Cue {
-            alias: alias.to_string(),
-            // The row is 2D; the position is never read.
-            source: Source::Entity {
-                num: cues::AMBIENT_ENTITY,
-                pos: self.listener.pos,
-            },
-            delay_s: 0.0,
-        };
+        // The row is 2D; the position is never read.
+        let cue = Cue::on(alias, cues::AMBIENT_ENTITY, self.listener.pos);
         if let Some(id) = self.play(fs, cue) {
             if self.ambient_asked.as_deref() != Some(alias) {
                 log::info!("audio: ambient {alias}");
@@ -2157,11 +2107,7 @@ impl AudioSystem {
             } else {
                 Source::Entity { num: ent, pos }
             };
-            let cue = Cue {
-                alias: alias.clone(),
-                source,
-                delay_s: 0.0,
-            };
+            let cue = Cue::new(alias.clone(), source);
             // Silent pick, cull or decode failure; the next snapshot retries.
             // When a voice starts rides its last one's end and the picks'
             // draws, so the digest takes `wanted` instead.
@@ -2200,28 +2146,14 @@ impl AudioSystem {
     /// A menu's sound: `alias` from the menu set on the listener, as UI
     /// syscall 0x27 (CoDMP.exe 0x44d9c0) plays it.
     pub fn play_menu(&mut self, fs: &dyn AssetSource, alias: &str) -> Option<VoiceId> {
-        let cue = Cue {
-            alias: alias.to_string(),
-            source: Source::Entity {
-                num: self.ps_entity,
-                pos: self.listener.pos,
-            },
-            delay_s: 0.0,
-        };
+        let cue = Cue::on(alias, self.ps_entity, self.listener.pos);
         self.play_inner(fs, cue, true, true)
     }
 
     /// `alias` on the viewer, the way `CG_LocalSound` and the chat and game
     /// message beeps play.
     pub fn play_local(&mut self, fs: &dyn AssetSource, alias: &str) -> Option<VoiceId> {
-        let cue = Cue {
-            alias: alias.to_string(),
-            source: Source::Entity {
-                num: self.ps_entity,
-                pos: self.listener.pos,
-            },
-            delay_s: 0.0,
-        };
+        let cue = Cue::on(alias, self.ps_entity, self.listener.pos);
         self.play(fs, cue)
     }
 
@@ -2311,14 +2243,7 @@ impl AudioSystem {
                 );
             }
         }
-        let cue = Cue {
-            alias: alias.to_string(),
-            source: Source::Entity {
-                num: cues::MUSIC_ENTITY,
-                pos: self.listener.pos,
-            },
-            delay_s: 0.0,
-        };
+        let cue = Cue::on(alias, cues::MUSIC_ENTITY, self.listener.pos);
         self.music = self.play(fs, cue).map(|id| Music { id, fade: None });
     }
 
@@ -2655,28 +2580,13 @@ mod tests {
         a.on_gamestate("mp_carentan");
         a.play(
             &fs,
-            Cue {
-                alias: "weap_thompson_fire".into(),
-                source: Source::Point(Vec3::ZERO),
-                delay_s: 0.0,
-            },
+            Cue::new("weap_thompson_fire", Source::Point(Vec3::ZERO)),
         );
-        a.play(
-            &fs,
-            Cue {
-                alias: "no_such_alias".into(),
-                source: Source::Point(Vec3::ZERO),
-                delay_s: 0.0,
-            },
-        );
+        a.play(&fs, Cue::new("no_such_alias", Source::Point(Vec3::ZERO)));
         // Out of range, so culled rather than missed.
         a.play(
             &fs,
-            Cue {
-                alias: "step_run_dirt".into(),
-                source: Source::Point(Vec3::splat(100_000.0)),
-                delay_s: 0.0,
-            },
+            Cue::new("step_run_dirt", Source::Point(Vec3::splat(100_000.0))),
         );
         a.step(&HashMap::new(), &HashMap::new(), None);
         let s = a.stats();
@@ -2776,14 +2686,7 @@ mod tests {
         assert!(a.aliases.get("step_run_dirt").unwrap().len() >= 3);
         let mut picks = Vec::new();
         for _ in 0..3 {
-            a.play(
-                &fs,
-                Cue {
-                    alias: "step_run_dirt".into(),
-                    source: Source::Point(Vec3::ZERO),
-                    delay_s: 0.0,
-                },
-            );
+            a.play(&fs, Cue::new("step_run_dirt", Source::Point(Vec3::ZERO)));
             picks.push(a.last_pick["step_run_dirt"]);
         }
         assert_ne!(picks[0], picks[1], "picks: {picks:?}");
@@ -2905,11 +2808,7 @@ mod tests {
         a.on_gamestate("mp_crash");
         a.mock_mixer();
         assert!(a.enabled());
-        let cue = |alias: &str| Cue {
-            alias: alias.into(),
-            source: Source::Point(Vec3::X * 50.0),
-            delay_s: 0.0,
-        };
+        let cue = |alias: &str| Cue::new(alias, Source::Point(Vec3::X * 50.0));
         let shot = a.play(&fs, cue("shot")).unwrap();
         let hum = a.play(&fs, cue("hum")).unwrap();
         assert_eq!(a.handles.len(), 2, "both started on the mixer");
@@ -3064,11 +2963,7 @@ mod tests {
             r.secondary = Some("veh_loop_layer".into());
         }
         a.on_gamestate("mp_crash");
-        let cue = |alias: &str| Cue {
-            alias: alias.into(),
-            source: Source::Point(Vec3::X * 100.0),
-            delay_s: 0.0,
-        };
+        let cue = |alias: &str| Cue::new(alias, Source::Point(Vec3::X * 100.0));
         let stray = a.play(&fs, cue("veh_loop")).unwrap();
         let shot = a.play(&fs, cue("shot")).unwrap();
         a.set_loop_aliases(
@@ -3105,14 +3000,7 @@ mod tests {
         a.aliases_all = AliasTable::parse_csv(csv, "loops.csv");
         a.profile.entity_offsets = true;
         a.on_gamestate("mp_crash");
-        let on = |num: u32| Cue {
-            alias: "shot".into(),
-            source: Source::Entity {
-                num,
-                pos: Vec3::X * 100.0,
-            },
-            delay_s: 0.0,
-        };
+        let on = |num: u32| Cue::on("shot", num, Vec3::X * 100.0);
         // A brush model's loop 32 above its origin at 0.
         let wanted = HashMap::from([(5u32, (3, Some("veh_loop".to_string()), Vec3::Z * 32.0))]);
         a.mock_mixer();
@@ -3562,17 +3450,7 @@ mod tests {
         // `player_out_of_ammo` has a `local` row; on a shared
         // `(ps_entity, Local)` identity it would replace the ambient.
         for _ in 0..8 {
-            a.play(
-                &fs,
-                Cue {
-                    alias: "player_out_of_ammo".into(),
-                    source: Source::Entity {
-                        num: 5,
-                        pos: Vec3::ZERO,
-                    },
-                    delay_s: 0.0,
-                },
-            );
+            a.play(&fs, Cue::on("player_out_of_ammo", 5, Vec3::ZERO));
         }
         assert!(a.table.looping(id).is_some(), "the ambient was replaced");
 
@@ -3633,24 +3511,10 @@ mod tests {
             },
         );
         a.on_gamestate("mp_carentan");
+        a.play(&fs, Cue::new("step_run_dirt", Source::Point(Vec3::NAN)));
         a.play(
             &fs,
-            Cue {
-                alias: "step_run_dirt".into(),
-                source: Source::Point(Vec3::NAN),
-                delay_s: 0.0,
-            },
-        );
-        a.play(
-            &fs,
-            Cue {
-                alias: "step_run_dirt".into(),
-                source: Source::Entity {
-                    num: 7,
-                    pos: Vec3::new(0.0, f32::INFINITY, 0.0),
-                },
-                delay_s: 0.0,
-            },
+            Cue::on("step_run_dirt", 7, Vec3::new(0.0, f32::INFINITY, 0.0)),
         );
         let s = a.stats();
         assert_eq!((s.culled, s.misses, s.plays), (2, 0, 0));
@@ -4506,11 +4370,7 @@ mod tests {
                    vo_a,vo/a.wav,SUBTITLE_VO_A,local\n\
                    vo_b,vo/a.wav,,local\n";
         let mut a = cod2_silent(csv);
-        let cue = |alias: &str| Cue {
-            alias: alias.to_string(),
-            source: Source::Point(Vec3::ZERO),
-            delay_s: 0.0,
-        };
+        let cue = |alias: &str| Cue::new(alias, Source::Point(Vec3::ZERO));
         assert!(a.play(&fs, cue("vo_a")).is_some());
         assert!(a.play(&fs, cue("vo_b")).is_some());
         assert_eq!(

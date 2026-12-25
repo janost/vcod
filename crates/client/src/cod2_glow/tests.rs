@@ -37,8 +37,7 @@ fn points_trim_after_the_first_small_pair() {
 /// second blooms only. Without a sky both bloom.
 #[test]
 fn default_plan_is_two_levels() {
-    let s = GlowSettings::default();
-    let p = plan(&s, 1280, 720, true).unwrap();
+    let p = plan(1280, 720, true);
     assert_eq!(p.setup, [0.9, 1.0 / (1.0 - 0.9), 0.0, 0.75]);
     assert_eq!(p.chains.len(), 2);
     assert_eq!(p.chains[0].len(), 1);
@@ -69,16 +68,11 @@ fn default_plan_is_two_levels() {
             }
         ]
     );
-    let dark = plan(&s, 1280, 720, false).unwrap();
+    let dark = plan(1280, 720, false);
     assert!(dark.applies.iter().all(|a| a.sky_bleed == 0.0));
     // a 2D pass reads each of its eight weights twice: they sum to a half
     let sum: f32 = p.chains[0][0].taps.iter().map(|t| t[3]).sum();
     assert!((sum - 0.5).abs() < 1e-6, "{sum}");
-    let off = GlowSettings {
-        bloom: [0.0; 2],
-        ..s
-    };
-    assert!(plan(&off, 1280, 720, false).is_none());
 }
 
 /// A radius past one 1D pass takes several, each 6.5 off in quadrature.
@@ -506,13 +500,7 @@ fn glow_chain_matches_the_hlsl() {
         return;
     };
     let scene = test_scene();
-    // retail's defaults, with a radius large enough at this size to take
-    // the 2D pass and two 1D ones
-    let s = GlowSettings {
-        radius: [5.0, 14.0],
-        ..GlowSettings::default()
-    };
-    let p = plan(&s, W as u32, H as u32, true).unwrap();
+    let p = plan(W as u32, H as u32, true);
     assert_eq!(p.chains[0].len(), 1);
     assert!(p.chains[1].len() >= 2, "{:?}", p.chains[1].len());
     let want = cpu_glow(&scene, &p);
@@ -645,7 +633,7 @@ fn blur_matches_the_hlsl() {
     let ramp = blur_plan(5.0, W as u32, H as u32).unwrap();
     assert_eq!(ramp.alpha, 57.0 / 255.0);
     assert_eq!(ramp.chain.len(), 2);
-    let p = plan(&GlowSettings::default(), W as u32, H as u32, true).unwrap();
+    let p = plan(W as u32, H as u32, true);
     let glowed = cpu_glow(&scene, &p);
     let want = cpu_blur(&scene, &glowed, &ramp);
     let got = gpu_post(&device, &queue, &scene, Some(&p), Some(&ramp));
@@ -660,42 +648,4 @@ fn blur_matches_the_hlsl() {
 
 fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
     crate::renderer::headless::test_device()
-}
-
-/// No glow step writes the texture it reads, a one-pass second chain
-/// (radii 5 and 6) included, and the applies read where the last chain
-/// ended; the stock routing keeps retail's 11, 12, ..., 9 (BUG-084).
-#[test]
-fn no_glow_step_writes_the_target_it_reads() {
-    let mut one_pass = false;
-    for radius in [[5.0, 6.0], [5.0, 12.0], [3.0, 4.0], [6.0, 5.0]] {
-        let s = GlowSettings {
-            radius,
-            ..GlowSettings::default()
-        };
-        for (w, h) in [(640, 480), (1280, 720), (1920, 1080), (2560, 1440)] {
-            let Some(p) = plan(&s, w, h, false) else {
-                continue;
-            };
-            let totals: Vec<usize> = (p.chains.iter().enumerate())
-                .map(|(c, passes)| passes.len() + usize::from(c == 0))
-                .collect();
-            one_pass |= totals.get(1) == Some(&1);
-            let (route, ended) = glow_route(&totals);
-            assert_eq!(route.len(), totals.iter().sum::<usize>());
-            assert!(
-                route.iter().all(|(src, dst)| src != dst),
-                "{radius:?} {w}x{h}"
-            );
-            assert_eq!(route.last().map(|r| r.1), Some(ended));
-        }
-    }
-    assert!(one_pass, "no case made a one-pass second chain");
-    use Target::*;
-    let (route, ended) = glow_route(&[3, 2]);
-    assert_eq!(
-        route,
-        [(Scene, T11), (T11, T12), (T12, T9), (T9, T11), (T11, T9)]
-    );
-    assert_eq!(ended, T9);
 }

@@ -224,16 +224,7 @@ mod tests {
         r.set_gamma(1.0, 0);
         let fov = crate::camera::DEFAULT_FOV_DEG;
         r.render(
-            super::super::Frame {
-                view_proj: crate::camera::view_proj_from(Vec3::ZERO, 0.0, 0.0, 0.0, fov, 1.0),
-                eye: Vec3::ZERO,
-                fwd: Vec3::X,
-                up: Vec3::Z,
-                time: 1.0,
-                fov_x: fov,
-                cull: super::super::CullMode::On,
-                hud_lines: Vec::new(),
-            },
+            super::super::Frame::new(Vec3::ZERO, (0.0, 0.0), fov, 1.0, 1.0),
             None,
         );
         let (w, h, px) = r.read_offscreen().unwrap();

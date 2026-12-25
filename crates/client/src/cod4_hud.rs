@@ -518,7 +518,7 @@ pub(crate) mod tests {
 
     use super::*;
 
-    pub(super) fn close<const N: usize>(got: [f32; N], want: [f32; N]) {
+    pub(crate) fn close<const N: usize>(got: [f32; N], want: [f32; N]) {
         let off = got.iter().zip(&want).any(|(g, w)| (g - w).abs() > 1e-3);
         assert!(!off, "{got:?} != {want:?}");
     }
@@ -601,32 +601,11 @@ pub(crate) mod tests {
         assert!(sounds.iter().all(|s| s.1));
     }
 
-    /// Chat and server texts to wrap: colour codes, long words, runs of
-    /// spaces and localized (multibyte) text.
-    pub(crate) fn wrap_corpus() -> Vec<String> {
-        let mut v: Vec<String> = [
-            "",
-            "short",
-            "^",
-            "trailing caret^",
-            "^^1 caret pair ^x not a code",
-            "  leading and trailing spaces  ",
-        ]
-        .map(String::from)
-        .to_vec();
-        v.push(format!("^1{} tail", "word ".repeat(12)));
-        for n in [40, 41, 42, 52, 53, 54, 58, 59, 60, 120] {
-            v.push("a".repeat(n));
-        }
-        v.push(format!("{} {}", "x".repeat(50), "y".repeat(30)));
-        v.push(format!("{} ^3{}", "a".repeat(50), "b".repeat(60)));
-        v.push("^1a^2b^3c^4d^5e^6f^7g^8h^9i^0j ".repeat(6));
-        v.push(format!("{}   {}", "c".repeat(45), "d".repeat(45)));
-        v.push(format!("{} {}", "c".repeat(30), "d".repeat(40)));
-        v.push("Привет мир, это длинное сообщение ".repeat(3));
-        v.push("日本語のテキストは空白がない".repeat(4));
-        v.push(format!("{}ä{}", "e".repeat(57), "f".repeat(10)));
-        v.push("^2Shooter^7: ^7gg, nice shot from across the whole map, really nice one".into());
-        v
+    /// A quad's middle off the screen's, in grid units.
+    pub(crate) fn middle(q: &HudQuad, sp: &ScreenPlacement) -> [f32; 2] {
+        std::array::from_fn(|k| {
+            let sum: f32 = q.verts.iter().map(|v| v[k]).sum();
+            (sum / 4.0 - sp.real_size[k] / 2.0) / sp.virtual_to_real[k]
+        })
     }
 }

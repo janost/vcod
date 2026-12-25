@@ -85,8 +85,7 @@ impl Cod4Hud {
         };
         for it in &layout.items {
             if it.dynamic_flags & vcod_cod4::scriptmenu::WINDOW_VISIBLE == 0
-                || !(it.exps.visible.is_empty()
-                    || menuexp::truth(&it.exps.visible, env).unwrap_or(false))
+                || !(it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, env))
             {
                 continue;
             }

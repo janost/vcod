@@ -73,16 +73,7 @@ pub(crate) fn rig(root: &Path, map: &str, addr: std::net::SocketAddr) -> anyhow:
     // the sweep's sounds start, play out and reap as on a device
     audio.mock_mixer();
     let mut fx = crate::fx::sim::FxSystem::new();
-    let mut c = crate::cod4_client::Cod4Client::new(
-        s,
-        std::mem::take(&mut m.models),
-        std::mem::take(&mut m.parts),
-        std::mem::take(&mut m.weapons),
-        m.bodies.take(),
-        m.av.take(),
-        m.world.take(),
-        std::mem::take(&mut m.look),
-    );
+    let mut c = crate::cod4_client::Cod4Client::new(s, std::mem::take(&mut m.level));
     // The level's first-use builds behind the load, as `main`'s join runs
     // them (`App::cod4_prewarm`).
     if let Some((r, _)) = &mut renderer {

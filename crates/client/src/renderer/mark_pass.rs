@@ -232,10 +232,6 @@ impl MarkPass {
     /// A new map: its triangles and lightmap pages; the old map's marks go.
     pub(super) fn load(&mut self, world: MarkWorld, lightmaps: Vec<LightmapPage>) {
         self.unload();
-        log::info!(
-            "marks: {} world triangles take marks",
-            world.triangle_count()
-        );
         self.world = world;
         self.lightmaps = lightmaps;
     }

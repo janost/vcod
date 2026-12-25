@@ -148,15 +148,6 @@ impl Renderer {
             }
             SunKeepState::Running(job) if job.is_finished() => {
                 let k = job.join().ok().flatten().map(Arc::new);
-                if let Some(k) = &k {
-                    log::info!(
-                        "vc_shadows: lightmaps measure {:?}, {} cells of their own",
-                        k.whole,
-                        k.keeps.iter().flatten().count()
-                    );
-                } else {
-                    log::info!("vc_shadows: lightmaps measure nothing");
-                }
                 world.sun_keep = SunKeepState::Done(k.clone());
                 k
             }
@@ -594,18 +585,5 @@ pub(super) fn shadow_casters(device: &wgpu::Device, world: &WorldGpu) -> shadows
             }
         }
     }
-    let count = |c: ShadowCast| world.shadow_cast.iter().filter(|&&s| s == c).count();
-    let staged = world
-        .shadow_cast
-        .iter()
-        .filter(|s| matches!(s, ShadowCast::Stage(_)))
-        .count();
-    log::info!(
-        "shadow casters: {} solid, {} implicit cutout, {} staged cutout batches, {} deformed casters",
-        count(ShadowCast::Solid),
-        count(ShadowCast::Cut),
-        staged,
-        deformed.len()
-    );
     shadows::Casters::build(device, &world.cpu_indices, &flat, &models, &deformed)
 }

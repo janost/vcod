@@ -64,6 +64,7 @@ use vcod_cod2::net::flags::EF_TURRET_STANCE;
 use vcod_cod2::net::oob::{self, Reply};
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_cod2::net::{Client, Frame, NetView, UserCmd2};
+use vcod_cod2::ps;
 use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::net::cdkey::{self, CdKey, KeyGame};
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
@@ -87,14 +88,6 @@ use std::collections::{HashMap, VecDeque};
 use vcod_cod2::net::{PlayerView, SnapshotView};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::protocol::CsRange;
-
-// Netfield indices, resolved at compile time.
-const PS_VIEWLOCKED: usize =
-    vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, "viewlocked");
-const PS_VIEWLOCKED_ENT_NUM: usize = vcod_cod2::field!(
-    vcod_cod2::net::fields::PLAYER_STATE_FIELDS,
-    "viewlocked_entNum"
-);
 
 mod connect;
 mod demo;
@@ -228,8 +221,6 @@ pub struct Cod2Session {
     max_packets: i32,
     /// The gamestate whose view the camera took its angles from.
     aimed_for: u32,
-    /// The last [`Self::fly`] status line.
-    last_log: Instant,
     /// A gamestate came in whose `cp` is not queued yet: no cmd goes out
     /// until it is, or a pure server drops us at the first `clc_move`.
     cp_owed: bool,
@@ -417,7 +408,6 @@ impl Cod2Session {
             packet_dup: DEFAULT_PACKET_DUP,
             max_packets: DEFAULT_MAX_PACKETS,
             aimed_for: 0,
-            last_log: now - Duration::from_secs(10),
             cp_owed: false,
             downloads: None,
             opts: ConnectOpts {
@@ -631,12 +621,7 @@ impl Cod2Session {
                     }
                     // `CL_ConnectionlessPacket` puts the client back in
                     // `CA_CONNECTED` (`CoD2MP_s.exe` 0x40f18f).
-                    Reply::LoadingNewMap(m) => {
-                        log::info!(
-                            "cod2: loadingnewmap {} at {:.0}",
-                            m.replace('\n', " "),
-                            self.real_ms()
-                        );
+                    Reply::LoadingNewMap(_) => {
                         self.await_gamestate = true;
                     }
                     r => log::debug!("cod2 oob: {r:?}"),
@@ -777,7 +762,7 @@ impl Cod2Session {
         if ps.eflags & EF_TURRET_STANCE == 0 {
             return None;
         }
-        let n = ps.raw.i32_at(PS_VIEWLOCKED_ENT_NUM) as u32;
+        let n = ps.raw.i32_at(ps!("viewlocked_entNum")) as u32;
         let e = f.snap.entity(n)?;
         let model = f.configstrings.model(e.model_index)?;
         let model = model.strip_prefix("xmodel/").unwrap_or(model);
@@ -841,7 +826,6 @@ impl Cod2Session {
             return;
         }
         if text == b"B" || text == b"n" {
-            log::info!("cod2: fast_restart ({})", text[0] as char);
             self.stats.restarts += 1;
             self.restart_pending = true;
             self.answered.clear();
@@ -882,15 +866,14 @@ impl Cod2Session {
             .configstrings
             .script_menu(n)
             .filter(|_| !self.answered.contains(&n))
-            .and_then(|menu| Some((menu, self.join.as_ref()?.response(menu)?)));
-        let Some((menu, response)) = answer else {
+            .and_then(|menu| self.join.as_ref()?.response(menu));
+        let Some(response) = answer else {
             // Answered once already, or one no join answers: the player's.
             self.menu_commands.push(words);
             return;
         };
         self.answered.push(n);
         let mr = format!("mr {} {n} {response}", self.client.server_id());
-        log::info!("cod2: {menu}: {mr}");
         self.client.add_reliable(&mr);
         self.stats.menu_replies += 1;
     }
@@ -916,7 +899,6 @@ impl Cod2Session {
             })
             .map_or(-1, |i| i as i32);
         let mr = format!("mr {} {index} {response}", self.client.server_id());
-        log::info!("cod2: {mr}");
         self.client.add_reliable(&mr);
     }
 
@@ -952,7 +934,6 @@ impl Cod2Session {
             fs.touch(&format!("maps/mp/{map}.d3dbsp"));
         }
         let cp = vcod_cod2::net::pure::pure_command(fs, gs.checksum_feed, gs.configstring(1));
-        log::info!("cod2: {}", cp.trim_end());
         self.client.add_reliable(&cp);
         self.cp_owed = false;
     }
@@ -1259,10 +1240,12 @@ impl Cod2Session {
                 return [0.0; 2];
             };
             let ps = &f.snap.ps;
-            if ps.eflags & EF_TURRET_STANCE == 0 || ps.raw.i32_at(PS_VIEWLOCKED) != 2 {
+            if ps.eflags & EF_TURRET_STANCE == 0 || ps.raw.i32_at(ps!("viewlocked")) != 2 {
                 return [0.0; 2];
             }
-            let gun = f.snap.entity(ps.raw.i32_at(PS_VIEWLOCKED_ENT_NUM) as u32);
+            let gun = f
+                .snap
+                .entity(ps.raw.i32_at(ps!("viewlocked_entNum")) as u32);
             match gun.filter(|e| f.configstrings.weapon_name(e.weapon).is_some()) {
                 Some(e) => e.weapon,
                 None => return [0.0; 2],
@@ -1389,32 +1372,21 @@ impl Cod2Session {
         {
             return;
         }
-        let t0 = Instant::now();
         let built = (|| -> anyhow::Result<CollisionWorld> {
             let map = vcod_cod2::map::LoadedMap::find(fs, &map)?;
             Ok(prediction_world(&map.world, map.clip))
         })();
-        self.install_world(fs, &map, built, t0);
+        self.install_world(fs, &map, built);
     }
 
-    /// `map`'s collision for prediction, `built` since `t0`; the load
+    /// `map`'s collision for prediction; the load
     /// builds it beside the renderer's upload (`cod2_front`) and hands it
     /// over here, so the first predicted frame reads no map again.
-    pub fn install_world(
-        &mut self,
-        fs: &Pk3Fs,
-        map: &str,
-        built: anyhow::Result<CollisionWorld>,
-        t0: Instant,
-    ) {
+    pub fn install_world(&mut self, fs: &Pk3Fs, map: &str, built: anyhow::Result<CollisionWorld>) {
         // The mantle's anims, which the predictor climbs along.
         self.predictor.rules.mantle_anims = vcod_cod2::pmove::mantle::anims(fs);
         match built {
             Ok(cw) => {
-                log::info!(
-                    "cod2: {map}'s collision for prediction in {:.0} ms",
-                    t0.elapsed().as_secs_f64() * 1000.0
-                );
                 self.world = Some((map.to_string(), cw));
                 self.world_failed = None;
             }
@@ -1621,28 +1593,10 @@ impl Cod2Session {
         }
         self.predict(fs, draw_cmd);
         self.jitter = self.gun_jitter(fs);
-        let log_due = since(self.last_log) >= Duration::from_secs(10);
         if let Some((eye, _)) = self.view() {
             cam.pos = eye;
         } else if let Some(f) = self.frame() {
             cam.pos = self.snapshot_eye(&f);
-        }
-        if log_due && let Some(f) = self.frame() {
-            let st = self.stats;
-            log::info!(
-                "cod2: serverTime {} snapshots {} ({} deltas) ents {} eye {:?} parse errors {} \
-                 predicted {}",
-                f.snap.server_time,
-                st.snapshots,
-                st.deltas,
-                f.snap.entities.len(),
-                cam.pos,
-                st.parse_errors,
-                self.predicted.is_some(),
-            );
-        }
-        if log_due {
-            self.last_log = clock_now();
         }
     }
 
@@ -2019,7 +1973,6 @@ impl Cod2Session {
                 crate::harness::sim::install(clock);
             }
             let mut s = self;
-            let (start, messages) = (Instant::now(), s.stats.messages);
             while !flag.load(Ordering::Relaxed) {
                 // A panic here would lose the session and take the main
                 // thread's join down with it: the game ends with an error
@@ -2038,11 +1991,6 @@ impl Cod2Session {
                 }
                 std::thread::sleep(Duration::from_millis(2));
             }
-            log::info!(
-                "cod2: kept the connection through {:.1} s of loading, {} messages",
-                start.elapsed().as_secs_f32(),
-                s.stats.messages - messages
-            );
             s
         });
         Pump {

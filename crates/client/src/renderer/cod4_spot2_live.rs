@@ -120,16 +120,7 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
         Default::default(),
     );
     let mut fx = crate::fx::sim::FxSystem::new();
-    let mut c = crate::cod4_client::Cod4Client::new(
-        s,
-        map.models,
-        map.parts,
-        map.weapons,
-        map.bodies,
-        map.av,
-        map.world,
-        map.look,
-    );
+    let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
     let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
     let mut seen = Seen::default();
     let start = clk_now();
@@ -177,19 +168,7 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
             .unwrap()
             .1;
         let pitch = (-20f32).to_radians();
-        let frame = |t: f64| {
-            let (fwd, _, up) = crate::camera::basis(yaw, pitch);
-            Frame {
-                view_proj: crate::camera::view_proj_from(eye, yaw, pitch, 0.0, view.fov, aspect),
-                eye,
-                fwd,
-                up,
-                time: t,
-                fov_x: view.fov,
-                cull: CullMode::On,
-                hud_lines: Vec::new(),
-            }
-        };
+        let frame = |t: f64| Frame::new(eye, (yaw, pitch), view.fov, aspect, t);
         let s = |n| crate::cod4_spotshadow::Settings {
             max_lights: n,
             ..Default::default()

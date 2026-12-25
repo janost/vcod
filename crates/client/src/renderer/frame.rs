@@ -347,12 +347,11 @@ impl Renderer {
             .then(|| match &glow4 {
                 Some((p, _)) => Some(p.clone()),
                 None if self.level.look.is_some() => None,
-                None => crate::cod2_glow::plan(
-                    &Default::default(),
+                None => Some(crate::cod2_glow::plan(
                     self.config.width,
                     self.config.height,
                     sky_cube.is_some(),
-                ),
+                )),
             })
             .flatten();
         // a `blurWorld` menu's blur, after the glow (cod2-materials.md 9.13)

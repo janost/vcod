@@ -12,6 +12,7 @@ use vcod_common::fguard;
 use glam::Vec3;
 use vcod_cod2::net::Frame;
 use vcod_cod2::net::events::{EV_EARTHQUAKE, EV_FIRE_WEAPON_MG42};
+use vcod_cod2::ps;
 use vcod_cod2::weapon::WeaponDef;
 use vcod_common::pk3::Pk3Fs;
 
@@ -30,40 +31,6 @@ use vcod_cod2::net::flags::{
 };
 use vcod_cod2::pmove::Bob;
 use vcod_cod2::pmove::pm_type::{INTERMISSION as PM_INTERMISSION, SPECTATOR as PM_SPECTATOR};
-
-// Netfield indices, resolved at compile time.
-const PS_BOB_CYCLE: usize =
-    vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, "bobCycle");
-const PS_HOLD_BREATH_SCALE: usize = vcod_cod2::field!(
-    vcod_cod2::net::fields::PLAYER_STATE_FIELDS,
-    "holdBreathScale"
-);
-const PS_LEANF: usize = vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, "leanf");
-const PS_OFF_HAND_INDEX: usize =
-    vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, "offHandIndex");
-const PS_SHELLSHOCK_DURATION: usize = vcod_cod2::field!(
-    vcod_cod2::net::fields::PLAYER_STATE_FIELDS,
-    "shellshockDuration"
-);
-const PS_SHELLSHOCK_INDEX: usize = vcod_cod2::field!(
-    vcod_cod2::net::fields::PLAYER_STATE_FIELDS,
-    "shellshockIndex"
-);
-const PS_SHELLSHOCK_TIME: usize = vcod_cod2::field!(
-    vcod_cod2::net::fields::PLAYER_STATE_FIELDS,
-    "shellshockTime"
-);
-const PS_SPEED: usize = vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, "speed");
-const PS_VIEW_HEIGHT_CURRENT: usize = vcod_cod2::field!(
-    vcod_cod2::net::fields::PLAYER_STATE_FIELDS,
-    "viewHeightCurrent"
-);
-const PS_VIEW_HEIGHT_TARGET: usize = vcod_cod2::field!(
-    vcod_cod2::net::fields::PLAYER_STATE_FIELDS,
-    "viewHeightTarget"
-);
-const PS_WEAPONSTATE: usize =
-    vcod_cod2::field!(vcod_cod2::net::fields::PLAYER_STATE_FIELDS, "weaponstate");
 
 /// What the view reads of the weapon `BG_GetViewmodelWeaponIndex` names.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -598,7 +565,7 @@ impl ViewFx {
     pub fn sight_def(f: &Frame, weapons: &LevelWeapons) -> Option<(SightDef, GunKeys)> {
         let ps = &f.snap.ps;
         let w = if ps.pm_flags & PMF_OFFHAND != 0 {
-            ps.raw.i32_at(PS_OFF_HAND_INDEX)
+            ps.raw.i32_at(ps!("offHandIndex"))
         } else {
             ps.weapon
         };
@@ -646,9 +613,9 @@ impl ViewFx {
             let vps = ViewPs {
                 pos_frac: pos,
                 eflags: ps.eflags,
-                view_height_target: ps.raw.i32_at(PS_VIEW_HEIGHT_TARGET),
-                bob_cycle: ps.raw.i32_at(PS_BOB_CYCLE) as u8,
-                hold_breath_scale: ps.raw.f32_at(PS_HOLD_BREATH_SCALE),
+                view_height_target: ps.raw.i32_at(ps!("viewHeightTarget")),
+                bob_cycle: ps.raw.i32_at(ps!("bobCycle")) as u8,
+                hold_breath_scale: ps.raw.f32_at(ps!("holdBreathScale")),
                 xyspeed: Vec3::from(ps.velocity).truncate().length(),
                 bob,
             };
@@ -673,9 +640,9 @@ impl ViewFx {
         // the console's record.
         let raw = &ps.raw;
         let fields = (
-            raw.i32_at(PS_SHELLSHOCK_INDEX),
-            raw.i32_at(PS_SHELLSHOCK_TIME),
-            raw.i32_at(PS_SHELLSHOCK_DURATION),
+            raw.i32_at(ps!("shellshockIndex")),
+            raw.i32_at(ps!("shellshockTime")),
+            raw.i32_at(ps!("shellshockDuration")),
         );
         let cs = f.configstrings;
         let mut shock = self.shock.frame(
@@ -700,14 +667,14 @@ impl ViewFx {
                 let gps = GunPs {
                     view: angles,
                     pos_frac: pos,
-                    leanf: raw.f32_at(PS_LEANF),
+                    leanf: raw.f32_at(ps!("leanf")),
                     eflags: ps.eflags,
-                    weaponstate: raw.i32_at(PS_WEAPONSTATE),
-                    view_height_target: raw.i32_at(PS_VIEW_HEIGHT_TARGET),
-                    view_height_current: raw.f32_at(PS_VIEW_HEIGHT_CURRENT),
-                    speed: raw.i32_at(PS_SPEED) as f32,
+                    weaponstate: raw.i32_at(ps!("weaponstate")),
+                    view_height_target: raw.i32_at(ps!("viewHeightTarget")),
+                    view_height_current: raw.f32_at(ps!("viewHeightCurrent")),
+                    speed: raw.i32_at(ps!("speed")) as f32,
                     xyspeed: Vec3::from(ps.velocity).truncate().length(),
-                    bob_cycle: raw.i32_at(PS_BOB_CYCLE) as u8,
+                    bob_cycle: raw.i32_at(ps!("bobCycle")) as u8,
                     bob,
                 };
                 let input = GunInput {

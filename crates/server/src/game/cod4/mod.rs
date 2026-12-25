@@ -371,7 +371,6 @@ impl Cod4Zones {
         // `Mantle_CreateAnims`: the clips pmove's `Rules` take.
         let mantle = vcod_cod4::pmove::mantle::install(&refs);
         let bodies = vcod_cod4::anim::BodySource::from_zones(&refs, skeletons)
-            .inspect(|b| log::info!("cod4: {} player clips for the hit poses", b.clip_count()))
             .inspect_err(|e| log::warn!("cod4: player anims: {e:#}, shots meet no body"))
             .ok()
             .map(std::sync::Arc::new);
@@ -552,7 +551,6 @@ fn weapon_files_on_disk(
         zone.remove(&name);
         out.insert(name, Rc::new(f));
     }
-    log::info!("cod4: {} weapon files read off the search path", out.len());
     out.extend(zone);
     out
 }

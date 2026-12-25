@@ -1702,22 +1702,13 @@ pub(crate) mod tests {
     /// install's search path on a `w` x `h` target: the frame's BGRA
     /// bytes, after asserting no validation error. `None` with no adapter.
     fn render(f: &Cod4Front, (w, h): (u32, u32)) -> Option<Vec<u8>> {
-        use crate::renderer::{CullMode, Frame, Renderer};
+        use crate::renderer::{Frame, Renderer};
         let fs = cod4_fly::open_fs(&f.root, None, None).unwrap();
         let (mut r, errors) = Renderer::headless_sized(&fs, false, 1, (w, h))?;
         r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
         r.set_hud_quads(&fs, f.quads((w as f32, h as f32)));
         r.render(
-            Frame {
-                view_proj: glam::Mat4::IDENTITY,
-                eye: Vec3::ZERO,
-                fwd: Vec3::X,
-                up: Vec3::Z,
-                time: 0.0,
-                fov_x: 80.0,
-                cull: CullMode::On,
-                hud_lines: Vec::new(),
-            },
+            Frame::new(Vec3::ZERO, (0.0, 0.0), 80.0, r.aspect(), 0.0),
             None,
         );
         let (_, _, bgra) = r.read_offscreen().unwrap();

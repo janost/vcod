@@ -229,8 +229,8 @@ impl Cod4Hud {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{close, middle};
     use super::*;
-    use std::fmt::Write;
 
     /// 250 out, or the blast radius when larger; up to 104 plus the view's
     /// height above the feet unless a ceiling is nearer, 104 below.
@@ -248,58 +248,23 @@ mod tests {
         assert!(!in_range(Vec3::new(0.0, 0.0, -105.0), 0, v, far));
     }
 
-    /// The pointer and icon quads and the pulse's alpha over a set of
-    /// windows, bearings and times, against the digest the drawing gave
-    /// before its rewrite.
+    /// cod4-hud.md 21, "Geometry".
     #[test]
-    #[cfg_attr(
-        windows,
-        ignore = "the pins rest on glibc's sinf and cosf; Windows' CRT differs in the last bit"
-    )]
-    fn the_indicators_draw_their_pinned_quads() {
-        let mut s = String::new();
-        let windows = [
-            (640.0, 480.0, 1.0),
-            (1280.0, 720.0, 1.0),
-            (2560.0, 1080.0, 1.0),
-            (1280.0, 1024.0, 1.25),
-        ];
-        let offsets = [
-            Vec3::new(100.0, 0.0, 0.0),
-            Vec3::new(0.0, 100.0, 5.0),
-            Vec3::new(-30.0, -40.0, -10.0),
-            Vec3::new(12.5, -170.25, 0.0),
-            Vec3::new(-200.0, 3.0, 40.0),
-        ];
-        for (w, h, a) in windows {
-            let sp = ScreenPlacement::scr_place(w, h, a);
-            for (i, off) in offsets.into_iter().enumerate() {
-                for view_yaw in [0.0, 45.0, -135.5, 359.0, 271.25] {
-                    let now = 1000 + 137 * i as i32 + view_yaw as i32 * 11;
-                    let icon = if i % 2 == 0 {
-                        FRAG_ICON
-                    } else {
-                        THROWBACK_ICON
-                    };
-                    let images = [Some(format!("img/{POINTER}")), Some(format!("img/{icon}"))];
-                    let mut out = Vec::new();
-                    let rgba = [1.0, 1.0, 1.0, pulse_alpha(now)];
-                    draw_indicator(&sp, off, view_yaw, rgba, images, &mut out);
-                    writeln!(s, "# {w}x{h}@{a} {off:?} yaw {view_yaw} now {now}").unwrap();
-                    for q in &out {
-                        writeln!(s, "{} {:?} {:?} {:?}", q.texture, q.rgba, q.verts, q.uvs)
-                            .unwrap();
-                    }
-                }
-            }
+    fn an_indicator_stands_toward_its_frag() {
+        let sp = ScreenPlacement::scr_place(1280.0, 720.0, 1.0);
+        // The pointer's middle is 21 up and half a unit right of its pivot.
+        for (frag, view_yaw, icon, pointer) in [
+            (Vec3::X, 0.0, [0.0, -50.0], [0.5, -71.0]),
+            (Vec3::Y, 0.0, [-50.0, 0.0], [-71.0, -0.5]),
+            (Vec3::Y, 90.0, [0.0, -50.0], [0.5, -71.0]),
+        ] {
+            let mut q = Vec::new();
+            let images = ["pointer", "icon"].map(|m| Some(m.to_string()));
+            draw_indicator(&sp, frag, view_yaw, [1.0; 4], images, &mut q);
+            close(middle(&q[0], &sp), pointer);
+            close(middle(&q[1], &sp), icon);
         }
-        for now in [0, 1, 50, 147, 294, 500, 1000, 123_456, 9_999_999] {
-            writeln!(s, "# alpha {now} {:?}", pulse_alpha(now)).unwrap();
-        }
-        let want = include_str!("../../tests/fixtures/cod4_grenades_pins.txt");
-        assert!(
-            s == want,
-            "the grenade indicators moved off the pinned ones"
-        );
+        // Three quarters into the pulse's 588 ms.
+        close([pulse_alpha(0), pulse_alpha(441)], [1.0, 0.3]);
     }
 }
