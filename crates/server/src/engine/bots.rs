@@ -139,12 +139,6 @@ impl<G: BotGame> Engine<G> {
             applied.unwrap_or(f32::from(crate::bots::DEFAULT_LEVEL))
         })
     }
-
-    /// The slots past `sv_privateClients`.
-    fn public_slots(&self) -> std::ops::Range<usize> {
-        let n = self.core.clients.len();
-        (self.int("sv_privateClients").max(0) as usize).min(n)..n
-    }
 }
 
 /// Every reliable command sent to a bot's slot since it last read, read

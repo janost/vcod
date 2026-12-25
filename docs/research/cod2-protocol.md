@@ -3549,7 +3549,7 @@ not the guard. CoD1, UO and CoD4 are unchanged: their own
   parked again in that wake order, the order was `_teams`, `_weapons`,
   `_grenadeindicators`. VERIFIED live, both captures; the mechanism, a list
   the newest `waittill` heads, is INFERRED. 1.1's notify wakes in start order
-  (cod11-gsc-language.md 9). vcod: `Vm::set_newest_waiter_first`, on for CoD2.
+  (cod11-gsc-language.md 9). vcod: `VmProfile::newest_waiter_first`, on for CoD2.
 
 ### 15.6 Entity and playerstate fields
 
@@ -3678,7 +3678,7 @@ labelled):
   `_fx::soundfx` writes `ent.delay` on
   `level thread createfx_showOrigin(..)`'s struct; reading undefined there
   fails and loses the rest of mp_burgundy's `main` (its fog, ambient, `_load`
-  and `level.xenon`, so `_menus` fails too). vcod: `Vm::set_thread_returns`,
+  and `level.xenon`, so `_menus` fails too). vcod: `VmProfile::thread_returns`,
   on for CoD2.
 - `ScrCmd_PlayLoopSound` (lnxded 0x8111e0c) sets `r.broadcastTime` to -1 and
   `ScrCmd_StopLoopSound` (0x8111e5a) to `level.time + 300`.
@@ -4062,7 +4062,7 @@ the test client back through the menus. VERIFIED live. Stock tdm's
 `self notify("spawned")` ends the callback's thread while it sits under the
 `thread` call, before its `logPrint("K;...")`. A VM that runs such a thread on
 to its next suspend (CoD1's rule, cod11-gsc-language.md 10) writes the `K;`
-line. A CoD2 level stops it at once (`Vm::set_kill_mid_step`, test
+line. A CoD2 level stops it at once (`VmProfile::kill_mid_step`, test
 `sched::tests::cod2_a_thread_killed_by_a_nested_spawn_s_notify_stops_at_once`);
 vcod's tdm then logged `W;` and `L;` only and named the next level's test
 client `bot1`, as retail did. VERIFIED live.
@@ -4717,10 +4717,10 @@ vcod (`engine::bans`, shared with 1.5 and UO, whose `ban.txt` is this one;
 server, so an off-LAN client's guid is its IPv4 address read as a big-endian
 `i32` (`engine::bans::guid_of`) and a LAN client's is 0, as on retail;
 `status`, the prints and `ban.txt` carry that number. The two checks run at
-`getchallenge`, which vcod answers at once, with retail's prints and refusals.
-`ban.txt` is the `--ban-file` path, read and written at every use as retail
-does; without the flag the file lives for the run (retail's is
-`<fs_homepath>/main/ban.txt`). The script's `getGuid` stays 0. Gates:
+`getchallenge`, which vcod answers at once, and again at the `connect`, with
+retail's prints and refusals.
+`ban.txt` is retail's `<fs_homepath>/main/ban.txt` unless `--ban-file` names
+another, written at every ban and read again when its time or length changed. The script's `getGuid` stays 0. Gates:
 `house_tests::ban_txt_refuses_a_banned_guid_until_unbanned`,
 `kick_bans_a_guid_for_sv_kick_ban_time`, and `engine/bans.rs`'s unit tests.
 
@@ -4834,7 +4834,7 @@ counted lost, and nothing reset; down for 15 s under `VCOD_COD2_TIMEOUT=8`
 ended `EXE_ERR_SERVER_TIMEOUT` 8 s in. vcod-server gave the same.
 
 vcod: `Cod2Session::interrupted`, drawn by `cod2_hud::connection_interrupted`;
-`timeout_frames`; a packet goes even with no new cmd, its newest cmd again, at
+`SilentFrames`; a packet goes even with no new cmd, its newest cmd again, at
 most at the off-LAN pace. Trap: sending only on a new cmd stops the packets 5
 s into an outage (the held clock), and the server hears nothing after the link
 comes back.

@@ -260,7 +260,12 @@ pub(crate) fn view_from_ful(v: Vec3) -> Vec3 {
 /// `AnglesToAxis(angles)` in the view's frame (`0x30037480`-`0x300374aa`
 /// multiply it onto the view's axis), at `pos`.
 pub(crate) fn gun_transform(pos: Vec3, angles: [f32; 3]) -> Mat4 {
-    let [f, l, u] = aim::angles_to_axis_msvc(angles).map(|r| view_from_ful(Vec3::from(r)));
+    axis_transform(pos, aim::angles_to_axis_msvc(angles).map(Vec3::from))
+}
+
+/// [`gun_transform`] by the model's axes themselves.
+pub(crate) fn axis_transform(pos: Vec3, axis: [Vec3; 3]) -> Mat4 {
+    let [f, l, u] = axis.map(view_from_ful);
     Mat4::from_translation(pos)
         * Mat4::from_cols(f.extend(0.0), l.extend(0.0), u.extend(0.0), glam::Vec4::W)
 }

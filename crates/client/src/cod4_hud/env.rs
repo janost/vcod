@@ -64,6 +64,7 @@ impl Cod4Hud {
             }
         }
         g.action_slots = std::array::from_fn(|k| action_slot(s, snap, k).usable);
+        (g.flashbanged, g.scoped) = self.flashed_and_scoped(s, now);
         g.fade_dpad = if u("weapFlags") & 0x80 != 0 { 0.0 } else { 1.0 };
         g
     }
@@ -319,16 +320,15 @@ mod tests {
     use super::super::tests::{replay, replay_in};
     use super::super::weapon_info::{DPAD_MENU, NVG_ICON, OwnerDraw};
 
-    /// The walk capture's spawn gives slot 1 night vision and slot 3 the
-    /// M16's grenade launcher (`actionSlotType` 3 and 2): the `dpad` menu
-    /// draws the goggles' icon, the launcher's `dpadIcon` with its rounds
-    /// and the `[key]` under each, and nothing on slots 2 and 4.
+    /// The `dpad` draws slot 1's goggles, slot 3's launcher with its rounds
+    /// and their keys. Under a sniper's scope it goes, and the compass too.
     #[test]
     fn walk_capture_draws_the_action_slots() {
         if vcod_cod4::testing::cod4_install().is_none() {
             return;
         }
         let mut seen: Vec<OwnerDraw> = Vec::new();
+        let mut scoped = 0;
         let mut shell = Shell::new();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         replay_in("play-1.7-walk.txt", true, |hud, s, now| {
@@ -340,6 +340,23 @@ mod tests {
                 let d = hud.dpad(l, s, snap, &env);
                 if !d.is_empty() {
                     seen = d;
+                }
+                if hud.menu_visible(l, h::COMPASS_MENU, &env) != Some(true) {
+                    return;
+                }
+                scoped += 1;
+                let list = crate::play::cod4::weapon_list(s.gamestate().unwrap());
+                let m40 = list.iter().position(|w| w == "m40a3_mp").unwrap();
+                s.drawn_view = s.drawn_view.map(|v| crate::cod4_viewmodel::ViewPs {
+                    weapon: m40 as u32 + 1,
+                    weap_flags: 0,
+                    pos_frac: 1.0,
+                    ..v
+                });
+                let env = hud.env(s, now, &shell);
+                for menu in [DPAD_MENU, h::COMPASS_MENU] {
+                    let got = hud.menu_visible(l, menu, &env);
+                    assert_eq!(got, Some(false), "{menu} under the M40A3's scope");
                 }
             }
         });
@@ -358,6 +375,7 @@ mod tests {
             })
             .collect();
         println!("{pics:?} {texts:?}");
+        assert!(scoped > 0, "no frame with both the dpad and the compass");
         assert_eq!(pics.len(), 2, "{pics:?}");
         assert_eq!(pics[0], NVG_ICON);
         // `BG_WeaponAmmo`: the launcher's clip and its reserve, one each.

@@ -203,12 +203,12 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     call.
 - `cod2/`: the CoD2 engine, `Cod2Game` in `cod2/mod.rs`: handshake,
   gamestate, snapshots, spectators. `house.rs`: zombies, the download's first write,
-  heartbeat. `voice.rs`: the voice relay.
-- `voice.rs`: the voice queue, mute list and relay rules CoD2 and CoD4
-  share.
+  heartbeat. `voice.rs`: who wants voice.
+- `voice.rs`: the voice relay CoD2 and CoD4 share: packets in, the rules,
+  the queue, the mute list.
 - `cod4/`: the CoD4 1.7 engine, `Cod4Game`: handshake with stats and pure,
   gamestate, snapshots, downloads (`download.rs`), the console and OOB
-  (`oob.rs`), voice relay (`voice.rs`), map cycle (`cycle.rs`), bots
+  (`oob.rs`), who wants voice (`voice.rs`), map cycle (`cycle.rs`), bots
   (`bots.rs`), its server-command types and squash. The level's clients go
   through `game::cod4::level::Cod4Level`. Its wire is
   `vcod_cod4::net::wire::PROTOCOL_17`.

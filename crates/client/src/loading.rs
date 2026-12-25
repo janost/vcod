@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use vcod_common::net::NetEvent;
+use vcod_common::net::{JoinError, NetEvent};
 
 /// Bytes so far of pak `pak` (1-based) of `paks`; `size` is 0 until the
 /// first block names it.
@@ -33,8 +33,6 @@ pub enum Action {
 
 /// A download with no progress for this long fails. vcod's own value.
 const STALL: Duration = Duration::from_secs(30);
-/// How long to wait for the re-sent gamestate after `donedl`.
-const REGAMESTATE: Duration = Duration::from_secs(10);
 /// Referenced paks fetched per map once the map resolves. All of them are
 /// wanted, not just the one that carries the .bsp, and retail fetches them
 /// all; the cap only bounds what a server can make the client pull in one
@@ -49,9 +47,9 @@ enum State {
         received: u64,
     },
     Reopening,
-    AwaitGamestate {
-        since: Instant,
-    },
+    /// The gamestate `donedl` asked for; the connection's own timeout ends
+    /// the wait.
+    AwaitGamestate,
     Done,
 }
 
@@ -158,7 +156,7 @@ impl MapLoader {
                     }));
                 }
                 if self.downloaded > 0 {
-                    self.state = State::AwaitGamestate { since: now };
+                    self.state = State::AwaitGamestate;
                     return Action::FinishDownloads;
                 }
                 self.state = State::Done;
@@ -184,10 +182,9 @@ impl MapLoader {
                 }
                 if now.duration_since(*last_progress) > STALL {
                     self.state = State::Done;
-                    return Action::Failed(format!(
-                        "download of {} stalled",
-                        self.candidates[idx].0
-                    ));
+                    let why = format!("nothing came for {} s", STALL.as_secs());
+                    let e = JoinError::download(&self.candidates[idx].0, why);
+                    return Action::Failed(e.to_string());
                 }
                 Action::Wait(Some(Progress {
                     pak: idx + 1,
@@ -201,14 +198,10 @@ impl MapLoader {
                 self.state = State::Resolve;
                 self.step(&[], None, map_resolves, now)
             }
-            State::AwaitGamestate { since } => {
+            State::AwaitGamestate => {
                 if events.iter().any(|e| matches!(e, NetEvent::GamestateReady)) {
                     self.state = State::Done;
                     return Action::Ready;
-                }
-                if now.duration_since(since) > REGAMESTATE {
-                    self.state = State::Done;
-                    return Action::Failed("no gamestate after the download".into());
                 }
                 Action::Wait(None)
             }
@@ -287,15 +280,16 @@ mod tests {
             Action::FinishDownloads
         );
         assert_eq!(
-            l.step(&[], None, true, t0 + Duration::from_secs(3)),
-            Action::Wait(None)
+            l.step(&[], None, true, t0 + Duration::from_secs(60)),
+            Action::Wait(None),
+            "a slow gamestate is the connection's to give up on"
         );
         assert_eq!(
             l.step(
                 &[NetEvent::GamestateReady],
                 None,
                 true,
-                t0 + Duration::from_secs(4)
+                t0 + Duration::from_secs(61)
             ),
             Action::Ready
         );
@@ -371,24 +365,6 @@ mod tests {
         l.step(&[], None, false, t0);
         assert!(matches!(
             l.step(&[NetEvent::Dropped("bye".into())], None, false, t0),
-            Action::Failed(_)
-        ));
-    }
-
-    #[test]
-    fn no_gamestate_after_donedl_fails() {
-        let t0 = Instant::now();
-        let mut l = MapLoader::new("mp_x".into(), cands(1));
-        l.step(&[], None, false, t0);
-        l.step(
-            &[NetEvent::DownloadComplete("main/zzz_0.pk3".into())],
-            None,
-            false,
-            t0,
-        );
-        assert_eq!(l.step(&[], None, true, t0), Action::FinishDownloads);
-        assert!(matches!(
-            l.step(&[], None, true, t0 + Duration::from_secs(11)),
             Action::Failed(_)
         ));
     }

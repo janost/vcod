@@ -1,11 +1,18 @@
 //! The voice relay CoD2 1.3 and CoD4 1.7 share (docs/research/cod2-voice.md
 //! 3, cod4-voice.md 3): each client's queue, mute list and `sendVoice`, and
 //! `G_BroadcastVoice`'s test of one listener. Each game's server reads its
-//! packets and fills [`Voicer`]s (`cod2::voice`, `cod4::voice`). CoD2 has no
+//! wants-voice rule is its own (`cod2::voice`, `cod4::voice`). CoD2 has no
 //! Eavesdrop: its `G_BroadcastVoice` (`cod2_lnxded` 0x80f9976) is CoD4's
 //! without the perk branch, so a CoD2 [`Voicer`] carries no perks.
 
+use std::net::SocketAddr;
+
 use vcod_common::net::voice as wire;
+
+use crate::engine::Engine;
+use crate::engine::conn::ConnGame;
+use crate::engine::slot::State;
+use crate::game::builtins::cvar::atof;
 
 /// One client's voice state (`client_t.voicePackets`, `muteList`,
 /// `sendVoice`).
@@ -57,6 +64,101 @@ impl ClientVoice {
         let p = wire::server_packet(&self.queued);
         self.queued.clear();
         Some(p)
+    }
+}
+
+impl<G: ConnGame> Engine<G> {
+    /// `SV_VoicePacket` (CoD2 0x8094b56, CoD4 0x817771f). vcod takes it from
+    /// the slot's own port only: retail matches the address and qport, so
+    /// anyone behind the talker's NAT who walks the qport speaks as him.
+    pub(crate) fn voice_packet(&mut self, from: SocketAddr, body: &[u8]) {
+        let Some(qport) = body.get(..2).map(|q| u16::from_le_bytes([q[0], q[1]])) else {
+            return;
+        };
+        if G::VOICE_QPORT_SIGNED && qport >= 0x8000 {
+            return;
+        }
+        let Some(slot) = self.core.clients.iter().position(|c| {
+            c.as_ref().is_some_and(|c| {
+                c.state != State::Zombie && c.link.addr == from && c.link.netchan.qport == qport
+            })
+        }) else {
+            return;
+        };
+        let svs = self.core.sv_time_ms;
+        let c = self.core.clients[slot].as_mut().unwrap();
+        c.link.last_packet_ms = svs;
+        let active = c.state == State::Active;
+        if self.int("sv_voice") == 0 {
+            return;
+        }
+        let read = match active {
+            true => wire::parse_client(body),
+            false => wire::parse_client_pregame(body),
+        };
+        let mut frames = read.map_or_else(Vec::new, |(_, f)| f);
+        // Past these every listener's queue is full.
+        frames.truncate(wire::MAX_QUEUED);
+        if active {
+            self.broadcast_voice(slot, &frames);
+        } else {
+            for f in &frames {
+                self.pre_game_voice(slot, f);
+            }
+        }
+    }
+
+    /// `SV_UserVoice` (CoD2 0x809c2ee, CoD4 0x817b95e) into
+    /// `G_BroadcastVoice` (0x80f9976, 0x80a7170) for a packet's frames, which
+    /// all meet the same rules and listeners.
+    fn broadcast_voice(&mut self, talker: usize, frames: &[Vec<u8>]) {
+        if frames.is_empty() {
+            return;
+        }
+        let rules = Rules {
+            global: self.int("voice_global") != 0,
+            local_echo: self.int("voice_localEcho") != 0,
+            dead_chat: self.int("voice_deadChat") != 0,
+            parabolic_radius: atof(G::cvar(self, "perk_parabolicRadius")),
+            parabolic_angle: atof(G::cvar(self, "perk_parabolicAngle")),
+        };
+        if let Some(rt) = G::script(self) {
+            rt.host.voice_talked(talker);
+        }
+        let voicers: Vec<Option<Voicer>> = (0..self.core.clients.len())
+            .map(|i| {
+                let seat = G::voicer(self, i)?;
+                let c = self.core.clients[i].as_ref()?;
+                let (muted, wants) = (c.voice.muted[talker], c.voice.send);
+                let rt = G::script(self)?;
+                let mut field = |n: &str| rt.client_field(i, n).unwrap_or_default();
+                Some(Voicer {
+                    session: session_of(&field("sessionstate")),
+                    team: team_of(&field("sessionteam")),
+                    muted,
+                    wants,
+                    ..seat
+                })
+            })
+            .collect();
+        for frame in frames {
+            self.queue_voice(talker, frame, &rules, &voicers);
+        }
+    }
+
+    /// `SV_SendClientVoiceData` (CoD2 0x809c0a2, CoD4 0x817bab2), after the
+    /// slot's message: an active client's queue in one out-of-band `v`.
+    pub(crate) fn send_voice(&mut self, slot: usize) {
+        let Some(c) = self.core.clients[slot].as_mut() else {
+            return;
+        };
+        if c.state != State::Active || c.bot {
+            return;
+        }
+        if let Some(p) = c.voice.take_packet() {
+            let to = c.link.addr;
+            self.core.outbox.push((to, p));
+        }
     }
 }
 

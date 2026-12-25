@@ -48,6 +48,22 @@ pub fn atoi_msvc(s: &str) -> i32 {
     if neg { n.wrapping_neg() } else { n }
 }
 
+/// How many letters to insert, drop or change to get from `a` to `b`,
+/// ASCII case folded.
+pub fn edit_distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.iter().enumerate() {
+            let change = diagonal + usize::from(!x.eq_ignore_ascii_case(y));
+            diagonal = row[j + 1];
+            row[j + 1] = change.min(diagonal + 1).min(row[j] + 1);
+        }
+    }
+    row[b.len()]
+}
+
 /// Bytes as a Latin-1 `String`, one char per byte, so nothing is lost
 /// and a byte's glyph index survives the round trip.
 pub fn latin1(b: &[u8]) -> String {

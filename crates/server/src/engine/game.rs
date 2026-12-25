@@ -85,6 +85,25 @@ impl<G: GameModule> Engine<G> {
         self.core.console.push_back(line.to_string());
     }
 
+    /// The `+set`s given after `+map`, as console lines where the load left
+    /// another value (map-cycle doc 4.5).
+    pub fn set_again<S: AsRef<str>>(&mut self, sets: &[(S, S)]) {
+        for (name, value) in sets {
+            let (name, value) = (name.as_ref(), value.as_ref());
+            if G::cvars(self).is_none_or(|c| c.get(name) != value) {
+                self.push_console(&format!("set {name} \"{value}\""));
+            }
+        }
+    }
+
+    /// The line for a `+set` of `name` that does nothing, once the level's
+    /// scripts have loaded ([`crate::cvars::Cvars::idle_set`]).
+    pub fn idle_set(&self, name: &str) -> Option<String> {
+        let rt = G::level_script(self)?;
+        let game = G::wire(self).id().game;
+        rt.cvars().idle_set(game, name, rt.names(name))
+    }
+
     /// The datagrams queued since the last call.
     pub fn take_outgoing(&mut self) -> Vec<(SocketAddr, Vec<u8>)> {
         std::mem::take(&mut self.core.outbox)
@@ -307,6 +326,10 @@ pub trait GameModule: Sized {
     fn map_exists(e: &Engine<Self>, name: &str) -> bool;
     /// Whether a load finds the script of the gametype `name`.
     fn gametype_exists(e: &Engine<Self>, name: &str) -> bool;
+    /// The running level's script.
+    fn level_script(e: &Engine<Self>) -> Option<&crate::game::script::ScriptRuntime>;
+    /// The cvar table: the level's, or the one the last level left.
+    fn cvars(e: &Engine<Self>) -> Option<&crate::cvars::Cvars>;
     /// `sv_mapRotation`.
     fn rotation(e: &Engine<Self>) -> &str;
     /// How `map_rotate` reads the rotation.
@@ -600,6 +623,12 @@ mod tests {
         }
         fn gametype_exists(_e: &Engine<Self>, _name: &str) -> bool {
             true
+        }
+        fn level_script(_e: &Engine<Self>) -> Option<&crate::game::script::ScriptRuntime> {
+            None
+        }
+        fn cvars(_e: &Engine<Self>) -> Option<&crate::cvars::Cvars> {
+            None
         }
         fn rotation(_e: &Engine<Self>) -> &str {
             ""
