@@ -99,9 +99,9 @@ impl Rig {
                     let base = p.cl.parser.snapshot().map_or(0, |s| s.server_time.raw());
                     let mut cmd = p.cl.idle_cmd(base + FRAME_MS);
                     cmd.buttons = p.buttons;
-                    p.cl.build_packet(&[cmd]).unwrap()
+                    p.cl.build_packets(&[cmd]).unwrap().concat()
                 } else {
-                    p.cl.build_packet(&[]).unwrap()
+                    p.cl.build_packets(&[]).unwrap().concat()
                 };
                 self.sv.handle_packet(p.addr, &pkt, self.now);
             }

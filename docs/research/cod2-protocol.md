@@ -444,7 +444,12 @@ VERIFIED: `Netchan_TransmitNextFragment` writes `MSG_WriteLong` then
 `MSG_ReadShort`. The retail gamestate arrived in six fragments starting 0,
 1300, ..., 6500. VERIFIED live (9). `MAX_MSGLEN` is 0x20000 (131072), up from
 32768: `Netchan_Transmit` errors past it, and `Netchan_Process` drops a
-fragment that would grow the reassembly past it. VERIFIED.
+fragment that would grow the reassembly past it. VERIFIED. A client's message
+goes the same way, every fragment at once: `CL_WritePacket` (Mac 0x188154)
+calls `Netchan_TransmitNextFragment` (Mac 0x158d9e) until none is left.
+VERIFIED (the decompilation). Retail `cod2_lnxded` ran forty commands vcod's
+client sent in one message of two fragments. VERIFIED live. vcod's server
+joins 16384 bytes of a client's at most, and its client sends no more.
 
 ### 2.4 The XOR scramble
 

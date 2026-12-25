@@ -173,8 +173,8 @@ pub fn kept_userinfo(sent: &str) -> String {
 pub enum Incoming {
     /// No slot holds the address and qport.
     NoSlot,
-    /// Short, out of order, a fragment, or acknowledging what was never
-    /// sent: dropped, nothing kept.
+    /// Short, out of order, a fragment short of its message, or acknowledging
+    /// what was never sent.
     Dropped,
     /// The slot's next message, not yet committed ([`commit`]).
     Message(usize, ClientMessage),

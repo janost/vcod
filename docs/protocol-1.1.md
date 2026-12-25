@@ -79,7 +79,8 @@ Standard Q3 netchan. The sequence number is the first 4 bytes, little-endian. `F
 
 - Client to server: `[u32 sequence][u16 qport][payload]`. The `qport` is the client's port id; vcod uses `0x2000 | (pid & 0x0fff)`.
 - Server to client: `[u32 sequence][payload]`, no qport.
-- Fragmented: `FRAGMENT_BIT` set, then `[u16 fragmentStart][u16 fragmentLength]`. A fragment shorter than `FRAGMENT_SIZE` ends the set; reassemble in order. A message whose length is an exact multiple of `FRAGMENT_SIZE` gets a zero-length terminator fragment (RTCW `net_chan.c:152`; retail does the same). The gamestate is always fragmented, for example 6 packets (5x1300 + 404) under one sequence. Drop stale and duplicate sequences; a fragment of a new sequence resets the buffer. The largest reassembled message is 32768 (`MAX_MSGLEN`).
+- Fragmented: `FRAGMENT_BIT` set, then `[u16 fragmentStart][u16 fragmentLength]`, a client's after its qport. `Netchan_Transmit` (`cod_lnxded` `0x8080320`, `CoDMP.exe` `0x448b70`) splits a message of `FRAGMENT_SIZE` bytes or more. VERIFIED (the instructions). A fragment shorter than `FRAGMENT_SIZE` ends the set; reassemble in order. A message whose length is an exact multiple of `FRAGMENT_SIZE` gets a zero-length terminator fragment (RTCW `net_chan.c:152`; retail does the same). The gamestate is always fragmented, for example 6 packets (5x1300 + 404) under one sequence. Drop stale and duplicate sequences; a fragment of a new sequence resets the buffer. The largest reassembled message is 16384 on 1.1 and 1.5 (`Netchan_Process`, `cod_lnxded` `0x80804f0`, `CoDMP.exe` `0x448fa9`; 1.5b's `0x8083b7d`) and 32768 on UO (`coduo_lnxded` `0x8084665`); `Netchan_Transmit` calls `Com_Error` with code 1 past it. VERIFIED (the instructions).
+- A client sends every fragment at once: `CL_WritePacket` (`CoDMP.exe` `0x40ba50`) calls `Netchan_TransmitNextFragment` (`0x448980`) until none is left. VERIFIED (the instructions). The retail 1.1d, 1.5b and UO 1.51b servers each ran forty commands vcod's client sent in one message of two fragments. VERIFIED live.
 
 The sequence header bytes are plain; the payload is the compressed, scrambled block.
 
@@ -660,7 +661,7 @@ clc_move / clc_moveNoDelta: 2-bit op, byte count, <delta usercmds>
 clc_EOF
 ```
 
-Retail fragments a client message past `FRAGMENT_SIZE` like any other. vcod's client does not: an oversized message carries the oldest unacked reliables that fit beside the newest cmd, then as many of the newest cmds as still fit, and resends that prefix until the server acks it (`NetClient::send_message`). A prefix keeps the server's in-order rule: a sequence past `lastClientCommand + 1` drops the client.
+Every unacknowledged reliable goes in each message, oldest first: a sequence past `lastClientCommand + 1` drops the client. A message of `FRAGMENT_SIZE` bytes or more is fragmented like any other ("Netchan framing"), by vcod's client too (`NetClient::send_message`); one past 16384 bytes ends its connection.
 
 `usercmd_t`, checked against the game's struct:
 
@@ -1037,7 +1038,7 @@ Cmds are still built every frame. A packet carries every cmd since the one sent 
 | `MAX_CONFIGSTRINGS` | 2048 |
 | `MAX_CLIENTS` | 64 |
 | `FRAGMENT_SIZE` | 1300 |
-| `MAX_MSGLEN` | 32768 |
+| `MAX_MSGLEN` | 16384 (32768 on UO) |
 | entity netfields | 59 |
 | playerState netfields | 103 |
 | `entityState_t` size | 240 bytes |
@@ -1087,7 +1088,7 @@ Anti-abuse checks, two timing differences, a LAN test and a default; the wire fo
 - One public address holds at most `vc_maxClientsPerIP` slots (default 4, 0 off; loopback, RFC 1918 and link-local exempt), on all three games: past it a `getchallenge` from a new socket and a `connect` into a new slot are refused. A slot its client has left counts for the 2 s of `sv_zombietime`, against twice the cap (half the server where that is less, the cap at least) (`docs/research/cod11-server-handshake.md`, "The challenge table"). Retail has no cap.
 - A `connect` meets `ban.txt` and the temporary bans in all four games, as the `getchallenge` before it does, and a refusal clears the challenge. Retail's connect reads no ban: the authorize server stands in front, which vcod never asks, and a challenge has no expiry.
 - A challenge is retail's `rand()` draw xored with a keyed hash of the address under a per-process secret, so it cannot be predicted; the draws themselves stay retail's.
-- A client netchan packet past `MAX_PACKETLEN` (1400) or with more than twice the reliable ring's commands (128 on CoD1, 256 on CoD2 and CoD4) is dropped unread, and the reader drops any datagram past 32768 bytes. No client sends either: retail fragments past `FRAGMENT_SIZE`, and its ring holds at most 64 unacknowledged commands (128 on CoD2 and CoD4).
+- A client netchan packet past `MAX_PACKETLEN` (1400) or a message with more than twice the reliable ring's commands (128 on CoD1, 256 on CoD2 and CoD4) is dropped unread, and the reader drops any datagram past 32768 bytes. No client sends either: retail fragments from `FRAGMENT_SIZE` on, and its ring holds at most 64 unacknowledged commands (128 on CoD2 and CoD4). A client's fragments join up to 16384 bytes on every game (`ServerNetchan::process_in`), 1.1's and 1.5's own bound; retail takes 32768 on UO, 131072 on CoD2 and 2048 on CoD4.
 - Past the flood rule a client runs at most 16 game commands in a server frame on all three games (`GameCommands` in `crates/server/src/engine/commands.rs`), one of them a `score`: `mr`, `score ` and `team ` are exempt from the 800 ms window, and a reply to a second `score` would take the first one's unsent place. One past the limit is acknowledged and not run. A client not yet `CS_ACTIVE`, whom retail's rule lets through, gets a window of its own with the same exemptions (CoD4: `sv_floodprotect` commands a window; `sv_floodProtect` 0 turns it off on CoD2 and CoD4); an engine command such as `cp` does not open it. Bots are not counted. A stock client asks for the scoreboard every 2 s and sends a menu answer or two at a time.
 - A netchan message is parsed in full (header checks, `serverId`, every command and every usercmd) before anything about the client is updated. Retail commits the sequence number, the address and the timeout stamp first, so one spoofed packet with a client's IP and qport and a huge sequence number stalls that client until it times out. vcod's CoD2 and CoD4 servers keep the same rule.
 - A `connect` that matches a live client's address and qport may replace it only when it carries that client's challenge, or when the slot has been silent for `sv_reconnectlimit` (3 s). Retail hands the slot over on the address match alone.
