@@ -1,13 +1,15 @@
 //! CoD2 1.3's keys -> `UserCmd2` buttons, moves and weapon bytes, as `CL_CreateCmd` (Mac 0x189f0e)
 //! builds them (cod2-protocol.md 4.2).
 //!
-//! Not modelled: `+stance`'s hold timer, the binoculars' sight, the weapon cycle's delay and flag
-//! tests and the offhand switch command.
+//! Not modelled: `+stance`'s hold timer, the sight bit the binoculars add to the cmd and the offhand
+//! switch command.
 
 use vcod_cod2::net::PlayerState2;
+use vcod_cod2::net::flags::{PMF_FROZEN, PMF_OWN_VIEW};
+use vcod_cod2::pmove::weapon::{WeaponParams, WeaponState};
 use vcod_cod2::ps;
 
-use super::input::{Action, KeyState, StanceBits};
+use super::input::{Action, Held, KeyState, MAX_HELD, StanceBits};
 use crate::console::shell::Effect;
 
 /// `weaponslots[0]` and `[4]`, the two words of the slot bytes.
@@ -72,6 +74,52 @@ fn slot_weapon(ps: &PlayerState2, slot: usize) -> u8 {
     (word >> (8 * (slot % 4))) as u8
 }
 
+/// What the weapon keys read of the drawn playerstate.
+pub struct Binds {
+    pub held: Held,
+    pub frozen: bool,
+    pub cycle_delay_ms: i32,
+}
+
+impl Binds {
+    pub fn of(ps: &PlayerState2, defs: &[Option<WeaponParams>], cycle_delay_ms: i32) -> Binds {
+        Binds {
+            held: held(ps, defs),
+            frozen: ps.i32_at(ps!("pm_flags")) & PMF_FROZEN != 0,
+            cycle_delay_ms,
+        }
+    }
+}
+
+/// The `item` index of `weaponClass`.
+const CLASS_ITEM: i32 = 9;
+
+/// `owned` leaves out the offhands and the items, which no cycle selects (`BG_DoesWeaponNeedSlot`,
+/// Mac 0x7a662).
+pub fn held(ps: &PlayerState2, defs: &[Option<WeaponParams>]) -> Held {
+    let ws = WeaponState::from_wire(ps);
+    let mut h = Held {
+        weapon: ws.weapon,
+        slots: std::array::from_fn(|n| slot_weapon(ps, n)),
+        owned: ws.held,
+        alt: vec![0; defs.len()],
+        own_view: ps.i32_at(ps!("pm_flags")) & PMF_OWN_VIEW != 0,
+        slot_count: 2,
+        ..Held::default()
+    };
+    for (n, def) in defs.iter().enumerate().take(MAX_HELD) {
+        let Some(def) = def else { continue };
+        if def.weap_class == CLASS_ITEM || def.offhand_class != 0 {
+            h.owned &= !(1 << n);
+        }
+        if ws.rounds(def) != 0 {
+            h.loaded |= 1 << n;
+        }
+        h.alt[n] = def.alt_index;
+    }
+    h
+}
+
 impl Cod2Input {
     /// Whether `action`'s key is held (`+talk` for voice chat).
     pub fn held(&self, action: Action) -> bool {
@@ -86,21 +134,26 @@ impl Cod2Input {
     /// A one-shot bind; false for one CoD2 has no use for. The stance ones (`IN_GoStandDown`,
     /// `IN_UpDown`, Mac 0x187e98, 0x187732, 0x187d64..0x187e6e) are gated on the held `+prone` and
     /// `+movedown`.
-    pub fn impulse(&mut self, action: Action, ps: Option<&PlayerState2>) -> bool {
+    pub fn impulse(&mut self, action: Action, binds: Option<&Binds>) -> bool {
         if self.keys.stance_or_sight(action) {
             return true;
         }
         match action {
             Action::NextWeapon | Action::PrevWeapon => {
-                if let Some(ps) = ps {
-                    self.cycle(ps, action == Action::NextWeapon);
+                if let Some(b) = binds
+                    && !b.frozen
+                    && b.held.own_view
+                    && self.keys.may_cycle(b.cycle_delay_ms)
+                {
+                    let forward = action == Action::NextWeapon;
+                    self.select(b.held.cycled(self.keys.selected, forward, false));
                 }
             }
             Action::Slot(n) => {
-                if let Some(ps) = ps
+                if let Some(b) = binds
                     && (1..=2).contains(&n)
                 {
-                    let w = slot_weapon(ps, n);
+                    let w = b.held.slots[n];
                     if w != 0 {
                         self.select(w);
                     }
@@ -112,11 +165,11 @@ impl Cod2Input {
     }
 
     /// True when the console effect a key's bind raised was the input's.
-    pub fn effect(&mut self, effect: &Effect, ps: Option<&PlayerState2>) -> bool {
+    pub fn effect(&mut self, effect: &Effect, binds: Option<&Binds>) -> bool {
         match effect {
             Effect::Button(action, down) => self.key(*action, *down),
             Effect::Impulse(action) => {
-                self.impulse(*action, ps);
+                self.impulse(*action, binds);
             }
             _ => return false,
         }
@@ -131,16 +184,6 @@ impl Cod2Input {
     /// `CG_SelectWeaponIndex` (Mac 0x1d7ef6): another weapon drops the sight toggle.
     pub fn select(&mut self, w: u8) {
         self.keys.select(w);
-    }
-
-    /// `CG_CycleWeap` over the two weapon slots: the other slot's weapon.
-    fn cycle(&mut self, ps: &PlayerState2, forward: bool) {
-        let slots: Vec<u8> = [1, 2]
-            .map(|s| slot_weapon(ps, s))
-            .into_iter()
-            .filter(|&w| w != 0)
-            .collect();
-        self.keys.cycle(&slots, forward);
     }
 
     /// `CG_Respawn` (a new [`spawn_key`]) takes the selection and the offhand from the playerstate;
@@ -207,10 +250,15 @@ mod tests {
     use vcod_cod2::net::delta::field_index;
     use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
 
+    fn binds(ps: &PlayerState2, cycle_delay_ms: i32) -> Binds {
+        Binds::of(ps, &[], cycle_delay_ms)
+    }
+
     fn ps(weapon: u32, slots: [u8; 2]) -> PlayerState2 {
         let mut p = PlayerState2::default();
         let mut set = |n: &str, v: u32| p.f[field_index(&PLAYER_STATE_FIELDS, n)] = v;
         set("weapon", weapon);
+        set("pm_flags", PMF_OWN_VIEW as u32);
         set("weapons[0]", (1 << slots[0]) | (1 << slots[1]));
         set(
             "weaponslots[0]",
@@ -282,10 +330,11 @@ mod tests {
     fn the_weapon_byte_is_the_selection() {
         let mut i = Cod2Input::default();
         let p = ps(3, [3, 9]);
+        let b = binds(&p, 0);
         i.sync(&p);
         assert_eq!(i.weapons().0, 3);
         i.impulse(Action::ToggleAds, None);
-        i.impulse(Action::NextWeapon, Some(&p));
+        i.impulse(Action::NextWeapon, Some(&b));
         assert_eq!(i.weapons().0, 9);
         assert_eq!(
             i.buttons(0, false) & bit::ADS,
@@ -294,10 +343,24 @@ mod tests {
         );
         i.sync(&p);
         assert_eq!(i.weapons().0, 9, "never an echo of ps.weapon");
-        i.impulse(Action::NextWeapon, Some(&p));
+        i.impulse(Action::NextWeapon, Some(&b));
         assert_eq!(i.weapons().0, 3);
-        i.impulse(Action::Slot(2), Some(&p));
+        i.impulse(Action::Slot(2), Some(&b));
         assert_eq!(i.weapons().0, 9);
+        for (why, flags) in [
+            ("frozen", PMF_OWN_VIEW | PMF_FROZEN),
+            ("not the own view", 0),
+        ] {
+            let mut q = p.clone();
+            q.f[field_index(&PLAYER_STATE_FIELDS, "pm_flags")] = flags as u32;
+            i.impulse(Action::NextWeapon, Some(&binds(&q, 0)));
+            assert_eq!(i.weapons().0, 9, "{why}");
+        }
+        for (time, w) in [(1000, 3), (1400, 3), (1500, 9)] {
+            i.keys.time = time;
+            i.impulse(Action::NextWeapon, Some(&binds(&p, 500)));
+            assert_eq!(i.weapons().0, w, "cg_weaponCycleDelay 500 at {time}");
+        }
         // A respawn takes the playerstate's.
         let mut q = ps(3, [3, 9]);
         q.stats[5] = 1;
@@ -312,11 +375,12 @@ mod tests {
         let mut sh = Shell::new();
         sh.use_stock_binds(vcod_common::game::Game::Cod2, false, false);
         let p = ps(3, [3, 9]);
+        let b = binds(&p, 0);
         let mut i = Cod2Input::default();
         i.sync(&p);
         let mut press = |i: &mut Cod2Input, key: &str, down: bool| {
             for e in sh.key_event(key, down) {
-                assert!(i.effect(&e, Some(&p)), "{key}: {e:?} not the input's");
+                assert!(i.effect(&e, Some(&b)), "{key}: {e:?} not the input's");
             }
         };
         for (key, b) in [

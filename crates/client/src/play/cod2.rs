@@ -14,7 +14,8 @@ use anyhow::{Context, bail};
 use glam::Vec3;
 use std::path::{Path, PathBuf};
 use vcod_cod2::net::download::{DownloadEvent, Downloads, Progress};
-use vcod_cod2::net::flags::EF_TURRET_STANCE;
+use vcod_cod2::net::events::EV_NOAMMO;
+use vcod_cod2::net::flags::{EF_TURRET_STANCE, PMF_FIRST_PERSON};
 use vcod_cod2::net::oob::{self, Reply};
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_cod2::net::{Client, Frame, NetView, UserCmd2};
@@ -31,7 +32,7 @@ use crate::play::clock::ServerClock;
 use crate::play::cmds::{CmdClock, KEPT_CMDS};
 use crate::play::cod2_events::{Event2, EventTracker};
 use crate::play::cod2_fx::{Cod2Fx, FxPlay};
-use crate::play::cod2_input::Cod2Input;
+use crate::play::cod2_input::{self, Binds, Cod2Input};
 use crate::play::cod2_net::{Lagometer, LerpStats, NetMeter};
 use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
@@ -1470,6 +1471,7 @@ impl Cod2Session {
     /// one's, whose view turned the camera past the last cmd the server read; else by the change of
     /// `delta_angles` (a spawn, the pitch cap).
     fn turn_to_snapshot(&mut self, cam: &mut FlyCamera) {
+        self.input.keys.time = self.render_time().unwrap_or(0);
         let Some(s) = &self.view.snap else {
             return;
         };
@@ -1595,7 +1597,24 @@ impl Cod2Session {
             None => Vec::new(),
         };
         out.append(&mut self.predicted_events);
+        if let Some(f) = self.frame()
+            && f.snap.ps.pm_flags & PMF_FIRST_PERSON != 0
+            && out
+                .iter()
+                .any(|e| e.event == EV_NOAMMO && e.entity as i32 == f.snap.ps.client_num)
+        {
+            let held = cod2_input::held(&f.snap.ps.raw, self.weapons.params());
+            let w = held.out_of_ammo(self.input.weapons().0);
+            self.input.select(w);
+        }
         out
+    }
+
+    /// What the weapon keys read this frame; `cycle_delay_ms` is `cg_weaponCycleDelay`.
+    pub fn binds(&self, cycle_delay_ms: i32) -> Option<Binds> {
+        let f = self.frame()?;
+        let defs = self.weapons.params();
+        Some(Binds::of(&f.snap.ps.raw, defs, cycle_delay_ms))
     }
 
     /// After [`Self::take_events`]: own shots kick, own landings dip the eye and the gun, own
@@ -2495,6 +2514,65 @@ mod tests {
         assert_eq!(s.input.weapons().0, 6);
         s.input.sync(&ps(6, 0x60, 0x50600));
         assert_eq!(s.input.weapons().0, 6);
+    }
+
+    /// `CG_OutOfAmmoChange` (cod2-protocol.md 4.2).
+    #[test]
+    fn a_click_on_an_empty_gun_asks_for_a_loaded_one() {
+        use vcod_cod2::net::PlayerState2;
+        use vcod_cod2::net::delta::field_index;
+        use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
+        let file = |name: &'static str| {
+            let class = if name == "frag" {
+                "grenade\\offhandClass\\Frag Grenade"
+            } else {
+                "rifle"
+            };
+            let slot = if name == "frag" { "none" } else { "primary" };
+            let keys = format!(
+                "\\weaponClass\\{class}\\weaponSlot\\{slot}\\ammoName\\{name}\\clipName\\{name}"
+            );
+            (name, keys)
+        };
+        let files = ["frag", "rifle", "pistol"].map(file);
+        let files: Vec<(&str, &str)> = files.iter().map(|(n, k)| (*n, k.as_str())).collect();
+        // Our weapon and the weapons held, then the rounds of the frag, the rifle and the pistol.
+        let pick = |held: u32, rounds: [i32; 3], entity: u32| {
+            let mut s = session(None);
+            s.weapons = crate::play::cod2_weapons::tests::level(&files);
+            let mut ps = PlayerState2::default();
+            let mut set = |n: &str, v: u32| ps.f[field_index(&PLAYER_STATE_FIELDS, n)] = v;
+            set("pm_flags", vcod_cod2::net::flags::PMF_OWN_VIEW as u32);
+            set("weapon", 2);
+            set("weapons[0]", held);
+            set("weaponslots[0]", 2 << 8 | 3 << 16);
+            for (def, n) in s.weapons.params().iter().flatten().zip(rounds) {
+                ps.ammo[def.ammo_index] = n;
+            }
+            s.input.sync(&ps);
+            s.view.snap = Some(SnapshotView {
+                message_num: 1,
+                server_time: Msec::from_raw(1000),
+                snap_flags: 0,
+                ps: PlayerView::new(&ps, 0),
+                entities: Vec::new(),
+                clients: Vec::new(),
+            });
+            s.predicted_events.push(Event2 {
+                event: EV_NOAMMO,
+                ..crate::play::cod2_recoil::tests::shot(entity)
+            });
+            s.take_events();
+            s.input.weapons().0
+        };
+        assert_eq!(pick(0b1110, [1, 0, 7], 0), 3);
+        assert_eq!(pick(0b1110, [1, 0, 7], 4), 2, "another player's click");
+        assert_eq!(pick(0b1110, [1, 0, 0], 0), 2, "nothing loaded but a frag");
+        assert_eq!(
+            pick(0b1010, [1, 0, 7], 0),
+            3,
+            "a spent rocket launcher, taken"
+        );
     }
 
     #[test]

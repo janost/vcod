@@ -57,7 +57,6 @@ impl ProbeScript {
         if within(3.0, 4.5) {
             cam.look([0.0, 0.3]);
         }
-        let ps = s.view.snap.as_ref().map(|v| v.ps.raw.clone());
         for (at, a) in [
             (6.0, Action::Crouch),
             (10.0, Action::ToggleAds),
@@ -66,7 +65,7 @@ impl ProbeScript {
             let key = (at * 10.0) as u32;
             if p >= at && !self.done.contains(&key) {
                 self.done.push(key);
-                s.input.impulse(a, ps.as_ref());
+                s.input.impulse(a, None);
             }
         }
         // The keys as `input_events.rs` routes them: bind, effect, input.
@@ -74,9 +73,9 @@ impl ProbeScript {
             let key = (at * 10.0) as u32;
             if p >= at && !self.done.contains(&key) {
                 self.done.push(key);
-                let ps = s.frame().map(|f| f.snap.ps.raw.clone());
+                let binds = s.binds(0);
                 for e in self.shell.key_event(k, true) {
-                    s.input.effect(&e, ps.as_ref());
+                    s.input.effect(&e, binds.as_ref());
                 }
                 println!("cod2: pressed {k}, selected {}", s.input.weapons().0);
             }

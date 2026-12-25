@@ -1235,9 +1235,9 @@ clears the sight toggle unless it is the old weapon's alternate
 (`CG_SelectWeaponIndex` Mac 0x1d7ef6, `CL_SetADS(0)`). VERIFIED.
 
 vcod's client (`crates/client/src/play/cod2_input.rs`) sends all of the above
-except `+stance`'s hold timer (`IN_Stance_Down` 0x187c94), the binoculars'
-sight, the cycle's delay and flag tests, its step to a weapon in no slot and
-`CG_OutOfAmmoChange`. It builds one cmd every 8 ms of
+except `+stance`'s hold timer (`IN_Stance_Down` 0x187c94) and the binoculars'
+sight bit, which pmove does not need (cod2-combat.md 1.6). It builds one cmd
+every 8 ms of
 its clock (`play::cmds::CMD_MS`). Its stock binds on a CoD2 install are
 `default_mp.cfg`'s (`iw_00.iwd`): SHIFT `+melee_breath`, MOUSE2 `toggleads`, 1
 and 2 `weapnext`, G and MOUSE3 `+frag`, 4 `+smoke`, B `+binoculars`, X
@@ -1249,7 +1249,10 @@ byte at `cg.snap + 0x1a` has 0x80; `CG_NextWeapon_f` / `CG_PrevWeapon_f` also
 want the short at `ps + 0xc` non-negative. VERIFIED, the tests. That these are
 `pm_flags` 0x800000 (set on every playing snapshot captured) and `pm_flags`
 0x8000 clear is INFERRED from the layout (`ps` at `snap + 0xc`, `pm_flags` at
-`ps + 0xc`). vcod's cycle tests neither. The cycle walks `weaponslots` bytes 1
+`ps + 0xc`). 0x8000 is the frozen body's (`freezeControls`). Both commands then
+want `cg.time` at least `cg_weaponCycleDelay` past `cg + 0x2be54`, and stamp it;
+every select stamps it too (`CG_SelectWeaponIndex`, before it compares the
+weapon), and `CG_Respawn`. VERIFIED (the stores). The cycle walks `weaponslots` bytes 1
 and 2 (`cg + 0x26118` is `ps + 0x554`, the field at 1364), then
 `CG_SelectFirstWeaponNotInSlot` for held weapons in no slot. VERIFIED.
 
@@ -1262,8 +1265,13 @@ VERIFIED (the instructions). Only `CG_OutOfAmmoChange` (Mac 0x1dc0c2) passes
 1. `EV_NOAMMO` on the view's own body calls it, and it selects, in this order:
 for a held weapon whose def has the word at +0x88 set, the first held weapon
 with that word and the same word at +0x80 that has ammo; with the held weapon
-in a slot, the first slot of `iSlotPreferenceOrder` (Mac 0x127068) whose
-weapon has ammo; else `CG_CycleWeap(1, 1)`. VERIFIED (the decompile).
+in a slot, the first slot of `iSlotPreferenceOrder` (Mac 0x33c5e0: 1, 2) whose
+weapon has ammo; else `CG_CycleWeap(1, 1)`. VERIFIED (the decompile, the
+words). +0x88 is `slotStackable`, which no stock weapon file sets: past that
+arm the order is 1.1's 0x300381b0, and `CG_CycleWeap` is its 0x30038570 over two
+slots, less the `item` class and the offhands (`BG_DoesWeaponNeedSlot`, Mac
+0x7a662). VERIFIED (the decompiles, the files). vcod: `Held::out_of_ammo` and
+`Held::cycled` for both games, without the stackable arm.
 
 The probe (`vcod --net-probe ... --game cod2 --probe-team allies`) pressed 2
 and then turned the wheel up through the stock binds (`Shell::key_event`, the

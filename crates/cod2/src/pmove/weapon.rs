@@ -498,6 +498,11 @@ impl WeaponState {
         self.ammo[w.ammo_index]
     }
 
+    /// `BG_WeaponAmmo` (Mac 0x7a8f4): the clip and the reserve.
+    pub fn rounds(&self, w: &WeaponParams) -> i32 {
+        self.clip_of(w) + self.ammo_of(w)
+    }
+
     fn owes_rechamber(&self, weapon: u8) -> bool {
         weapon < 128 && self.rechamber >> weapon & 1 != 0
     }

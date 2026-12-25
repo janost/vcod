@@ -21,7 +21,7 @@ pub use vcod_common::net::flags::{EF_CROUCH, EF_PRONE};
 const SHORT_PER_DEG: f32 = 65536.0 / 360.0;
 /// UO's `MAX_WEAPONS`, the most weapon bits a playerstate carries (1.1's and
 /// 1.5's 64 read their upper words 0; coduo-diff.md 12).
-const MAX_HELD: usize = 128;
+pub(super) const MAX_HELD: usize = 128;
 
 /// `CL_MouseMove` (CoDMP.exe 0x40b240; docs/research/cod11-console.md, section 5): `cl_freelook` 0
 /// turns the vertical motion into `forwardmove` unless `+mlook` is held, `+strafe` the horizontal
@@ -331,6 +331,10 @@ pub struct KeyState<S> {
     /// `cg_weaponSelect`, the weapon every cmd asks for.
     pub selected: u8,
     pub offhand: u8,
+    /// `cg.time`, which the session sets each frame.
+    pub time: i32,
+    /// `cg.time` at the last select, cycle key or respawn.
+    selected_at: i32,
     spawn: Option<S>,
 }
 
@@ -343,6 +347,8 @@ impl<S> Default for KeyState<S> {
             jump_by: HashSet::new(),
             selected: 0,
             offhand: 0,
+            time: 0,
+            selected_at: 0,
             spawn: None,
         }
     }
@@ -410,10 +416,21 @@ impl<S: Copy + PartialEq> KeyState<S> {
 
     /// `CG_SelectWeaponIndex`: another weapon drops the sight toggle.
     pub fn select(&mut self, w: u8) {
+        self.selected_at = self.time;
         if w != self.selected {
             self.selected = w;
             self.ads_toggle = false;
         }
+    }
+
+    /// `weapnext` and `weapprev`: whether `cg_weaponCycleDelay` ms ran since the last select. One
+    /// that may cycle starts them again.
+    pub fn may_cycle(&mut self, delay_ms: i32) -> bool {
+        let may = self.time.wrapping_sub(self.selected_at) >= delay_ms;
+        if may {
+            self.selected_at = self.time;
+        }
+        may
     }
 
     /// `CG_NextWeapon_f` / `CG_PrevWeapon_f` over `weapons`: the first when the selection is none
@@ -439,6 +456,7 @@ impl<S: Copy + PartialEq> KeyState<S> {
             self.offhand = offhand;
             self.stance = Stance::Stand;
             self.ads_toggle = false;
+            self.selected_at = self.time;
         } else if !holds_selected && weapon != 0 {
             self.selected = weapon;
         }
@@ -447,6 +465,7 @@ impl<S: Copy + PartialEq> KeyState<S> {
     /// The next playerstate is a respawn.
     pub fn forget_spawn(&mut self) {
         self.spawn = None;
+        self.selected_at = 0;
     }
 
     /// The cmd's `weapon` and `offHandIndex`.
@@ -530,9 +549,9 @@ pub struct Held {
     /// The server speaks United Offensive's protocol, whose cmd carries the
     /// sprint button.
     pub sprint_button: bool,
-    /// United Offensive's seven weapon slots (`satchel` 6, `binocular` 7),
-    /// against 1.1's and 1.5's five (cod11-hud-protocol.md, "Weapon slots").
-    pub uo_slots: bool,
+    /// The last weapon slot: 5 on 1.1 and 1.5, UO's 7 (`satchel` 6, `binocular` 7;
+    /// cod11-hud-protocol.md, "Weapon slots"), CoD2's 2.
+    pub slot_count: usize,
     /// A UO seat whose rider may not fire his own weapon: `weaponslot` refuses (uo cgame
     /// 0x3004776c). The seat bit is the predicted `eFlags`; `vehType` and `vehPos` are `cg.snap`'s
     /// ([`Held::cg_snap`]).
@@ -583,7 +602,7 @@ impl Held {
             spawn: Some((ps.get(p, PsField::ClientNum), ps.arrays.stats[5])),
             mounted: ps.get(p, PsField::EFlags) & EF_MOUNTED != 0,
             sprint_button: p.is_uo(),
-            uo_slots: p.is_uo(),
+            slot_count: if p.is_uo() { 7 } else { 5 },
             seat_refuses_slot: seat_refuses(p, ps, ps),
             seat_refuses_alt: seat_refuses(p, ps, ps),
         }
@@ -618,14 +637,9 @@ impl Held {
         }
     }
 
-    /// The weapon slots, 1..=5 (`0x300382f0`) or UO's 1..=7 (uo cgame
-    /// 0x30047750); 0 is `none`.
+    /// The weapon slots (`0x300382f0`, uo cgame 0x30047750); 0 is `none`.
     fn slot_range(&self) -> std::ops::RangeInclusive<usize> {
-        1..=self.slot_count()
-    }
-
-    fn slot_count(&self) -> usize {
-        if self.uo_slots { 7 } else { 5 }
+        1..=self.slot_count
     }
 
     pub fn owns(&self, w: u8) -> bool {
@@ -662,6 +676,27 @@ impl Held {
     /// 0x30038661, which skips the selection's other modes).
     fn alt_mode_of(&self, w: u8, of: u8) -> bool {
         alt_chain(w, |a| self.alt_of(a)).any(|at| at == of)
+    }
+
+    /// 0x30038570, CoD2's `CG_CycleWeap` (Mac 0x1dbac4): the selection a cycle from `selected`
+    /// leaves, 0 for one no longer carried. `need_ammo` skips the empty weapons.
+    pub fn cycled(&self, selected: u8, forward: bool, need_ammo: bool) -> u8 {
+        if !self.own_view {
+            return selected;
+        }
+        let w = cycle_pick(self, selected, forward, need_ammo).unwrap_or(selected);
+        if self.owns(w) { w } else { 0 }
+    }
+
+    /// 0x300381b0, CoD2's `CG_OutOfAmmoChange` (Mac 0x1dc0c2): with the held weapon in a slot, the
+    /// first slot from 1 whose weapon has a round left, else the cycle forward over loaded weapons.
+    pub fn out_of_ammo(&self, selected: u8) -> u8 {
+        let slotted = self
+            .slot_range()
+            .map(|n| self.slots[n])
+            .find(|&w| w != 0 && self.usable(w, true))
+            .filter(|_| self.slot_of(self.weapon) != 0);
+        slotted.unwrap_or_else(|| self.cycled(selected, true, true))
     }
 }
 
@@ -766,8 +801,8 @@ impl PlayInput {
         }
         match action {
             Action::Slot(n) => self.weapon_slot(n),
-            Action::NextWeapon => self.cycle(true, false),
-            Action::PrevWeapon => self.cycle(false, false),
+            Action::NextWeapon => self.cycle(true),
+            Action::PrevWeapon => self.cycle(false),
             _ => {}
         }
     }
@@ -968,20 +1003,9 @@ impl PlayInput {
         self.held.predicted(ps, weapons);
     }
 
-    /// 0x300381b0: with the held weapon in a slot, the first slot from 1 whose weapon has a round
-    /// left, else the cycle forward over loaded weapons.
+    /// [`Held::out_of_ammo`]'s pick becomes the selection.
     pub fn out_of_ammo(&mut self) {
-        let h = &self.held;
-        if h.slot_of(h.weapon) != 0
-            && let Some(w) = h
-                .slot_range()
-                .map(|n| h.slots[n])
-                .find(|&w| w != 0 && h.usable(w, true))
-        {
-            self.select(w);
-            return;
-        }
-        self.cycle(true, true);
+        self.select(self.held.out_of_ammo(self.selected));
     }
 
     /// `weaponslot` (0x300382f0). Slot 0 and one past the protocol's last do nothing.
@@ -996,20 +1020,9 @@ impl PlayInput {
         }
     }
 
-    /// `weapnext` (`forward`) and `weapprev` (0x30038040, 0x300380b0), and the out-of-ammo fallback
-    /// with `need_ammo`: 0x30038570.
-    fn cycle(&mut self, forward: bool, need_ammo: bool) {
-        if !self.held.own_view {
-            return;
-        }
-        if let Some(w) = cycle_pick(&self.held, self.selected, forward, need_ammo) {
-            self.select(w);
-        }
-        // 0x300387d3: what is left selected is dropped once no longer carried.
-        if self.selected != 0 && !self.held.owns(self.selected) {
-            self.selected = 0;
-            self.run_reset = true;
-        }
+    /// `weapnext` (`forward`) and `weapprev` (0x30038040, 0x300380b0).
+    fn cycle(&mut self, forward: bool) {
+        self.select(self.held.cycled(self.selected, forward, false));
     }
 
     /// The cgame's `trap_SetViewAngles` (uo cgame trap 0xf7): the view put
@@ -1194,7 +1207,7 @@ fn cycle_pick(h: &Held, from: u8, forward: bool, need_ammo: bool) -> Option<u8> 
         }
     }
     // UO wraps over its seven slots (uo cgame 0x300479d8).
-    let count = h.slot_count() as i32;
+    let count = h.slot_count as i32;
     let end = if forward { 1 } else { count };
     let mut s = slot as i32;
     loop {
@@ -1231,7 +1244,7 @@ mod tests {
             spawn: Some((0, 1)),
             mounted: false,
             sprint_button: false,
-            uo_slots: false,
+            slot_count: 5,
             seat_refuses_slot: false,
             seat_refuses_alt: false,
         }
@@ -1388,7 +1401,7 @@ mod tests {
             ..five
         };
         let seven = Held {
-            uo_slots: true,
+            slot_count: 7,
             ..five.clone()
         };
         let pick = |h: &Held, a: Action| {
