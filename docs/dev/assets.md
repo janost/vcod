@@ -42,7 +42,8 @@ and walks the rest; once its zones are in hand the cache keeps those alone,
 so between loads it holds one level's zones, about 220 MB of heap on a
 stock map. The level's `Cod4Source` shares the same `Arc`s. The `_load`
 zone is walked each time, and the front end's zones when the menu first
-comes up and when its mod changes. The cache is off in the client's unit tests (cod4-client-perf.md 34.7).
+comes up and when its mod changes. The cache is off in the client's unit
+tests (cod4-client-perf.md 34.7).
 
 Every loader walks a zone file through `vcod_cod4::walk::walk_file`. In a
 test build it hands out one walk a process of the five stock zones under

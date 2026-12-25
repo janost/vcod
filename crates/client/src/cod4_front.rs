@@ -414,6 +414,7 @@ impl App {
     /// brings the menu back.
     pub(crate) fn connect_cod4(&mut self, addr: String, password: String) {
         self.lookup = None;
+        self.leave_cod4_viewer();
         if matches!(self.session, Session::Cod4(_)) {
             self.disconnect(None);
         }
@@ -452,6 +453,16 @@ impl App {
         self.start_cod4_loading(l);
     }
 
+    /// The map viewer's map ends for the join or the demo that follows.
+    fn leave_cod4_viewer(&mut self) {
+        if matches!(self.mode, Mode::Fly(_)) {
+            self.unload_world();
+            self.cod4_fly = None;
+            self.mode = Mode::Idle;
+            self.set_grab(false);
+        }
+    }
+
     /// `l` becomes the join in flight, reading the connect screen's zones
     /// itself when no front end holds them.
     fn start_cod4_loading(&mut self, l: Loader) {
@@ -479,6 +490,7 @@ impl App {
     /// loaded behind the connect screen, then played as a watched session.
     /// A missing file is `EXE_ERR_NOT_FOUND`.
     pub(crate) fn play_cod4_demo(&mut self, name: &str, timedemo: bool) {
+        self.leave_cod4_viewer();
         if matches!(self.session, Session::Cod4(_)) {
             self.disconnect(None);
         }
@@ -1932,14 +1944,22 @@ pub(crate) mod tests {
         assert!(names(&f).contains(&why), "{why:?} in {:?}", names(&f));
     }
 
-    /// `connect` in the menu draws the connect screen from the first frame,
-    /// with the zones the menu holds.
+    /// `connect` in the map viewer ends its map, in the menu draws the
+    /// connect screen from the first frame, with the zones the menu holds.
     #[test]
-    fn cod4_connect_draws_its_screen_at_once() {
+    fn cod4_connect_starts_from_the_viewer_and_the_menu() {
         use crate::tests::bare_app_on;
         use vcod_common::{game::Game, pk3::Pk3Fs};
         let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let addr = silent.local_addr().unwrap().to_string();
+        let mut app = bare_app_on(Game::Cod4, Pk3Fs::empty());
+        app.mode = Mode::Fly(crate::camera::FlyCamera::new(glam::Vec3::ZERO, 0.0));
+        app.connect(addr.clone());
+        assert!(app.cod4_loading.is_some(), "a join from the viewer");
+        assert!(matches!(app.mode, Mode::Idle), "the viewer's map ended");
+        assert!(app.cancel_cod4_join());
+        assert!(matches!(app.session, Session::Cod4Menu(_)), "Esc: the menu");
+
         let Some((f, _, _players)) = front() else {
             return;
         };

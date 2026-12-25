@@ -4317,17 +4317,13 @@ impl App {
         {
             self.stop_joined_server();
         }
-        // A CoD4 install's search path reads as CoD2's (`iw_*.iwd`); its
-        // session says which it is.
-        if matches!(
-            self.session,
-            session::Session::Cod4(_) | session::Session::Cod4Menu(_)
-        ) {
-            let password = self.shell.cvar("password").unwrap_or("").to_string();
-            return self.connect_cod4(addr, password);
-        }
-        if self.fs.game() == vcod_common::game::Game::Cod2 {
-            return self.connect_cod2(addr);
+        match self.game {
+            vcod_common::game::Game::Cod1 => {}
+            vcod_common::game::Game::Cod2 => return self.connect_cod2(addr),
+            vcod_common::game::Game::Cod4 => {
+                let password = self.shell.cvar("password").unwrap_or("").to_string();
+                return self.connect_cod4(addr, password);
+            }
         }
         let install = net::protocol::install_protocol(&self.fs);
         let mut net = match net::NetClient::connect_from(&to.to_string(), install) {
@@ -4476,11 +4472,7 @@ impl App {
         }
         self.unload_world();
         // CoD4's search path is its own (`cod4_front::leave_cod4`).
-        let cod4 = matches!(
-            self.session,
-            session::Session::Cod4(_) | session::Session::Cod4Menu(_)
-        );
-        if !cod4 {
+        if self.game != vcod_common::game::Game::Cod4 {
             self.leave_fs_game();
         }
         self.mode = Mode::Idle;
