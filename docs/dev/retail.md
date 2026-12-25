@@ -149,7 +149,7 @@ neither side prints `EXE_SERVER_IS_DIFFERENT_VER`.
 
 | Symptom | Suspect |
 |---|---|
-| `usercmd not parsed` at debug level | the full-field usercmd branch, INFERRED from disassembly only; table in `tools/re/net-notes.md` |
+| `usercmd not parsed` at debug level | the full-field usercmd branch, INFERRED from disassembly only; table in `docs/protocol-1.1.md` |
 | `Illegible server message N` right after the map loads | the missing `svc_EOF` terminator (`ServerNetchan::transmit`) |
 | the client disconnects right after the gamestate with another error | the configstring table in `crates/server/src/configstrings.rs` |
 | no `connectResponse` | `parse_connect` (`crates/common/src/net/connectionless.rs`) |

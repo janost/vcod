@@ -22,9 +22,9 @@ binary:
   reads straight. It has no symbol table, so **no engine name below is a
   symbol**. Three are established elsewhere and used unqualified:
   `SV_DropClient` (`0x8085cf4`), `SV_ClientEnterWorld` (`0x80877d8`) and
-  `SV_ExecuteClientMessage` (`0x80872ec`), all in `docs/protocol-1.1.md`
-  and `tools/re/net-notes.md`. Every other engine name is the Q3 or RTCW
-  name for what the bytes do, a label rather than a recovered one:
+  `SV_ExecuteClientMessage` (`0x80872ec`), all in `docs/protocol-1.1.md`.
+  Every other engine name is the Q3 or RTCW name for what the bytes do, a
+  label rather than a recovered one:
   `SV_SpawnServer`, `SV_MapRestart_f`, `SV_MapRotate_f`, `SV_Map_f`,
   `NextToken`, `SV_RestartGameProgs`, `SV_InitGameProgs`,
   `SV_ShutdownGameProgs`, `SV_SetConfigstring`, `SV_SendServerCommand`,
