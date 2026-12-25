@@ -80,6 +80,47 @@ fn a_script_trace_stops_at_a_player_s_capsule() {
     assert_no_script_errors(&mut f);
 }
 
+/// `Scr_Delete` 0x8111ea2 ends in `G_FreeEntity` (0x811ee50).
+#[test]
+fn a_deleted_grenade_never_goes_off() {
+    let Some(mut f) = fight() else {
+        return;
+    };
+    f.face_off();
+    f.level.rt.install_for_test(
+        "look() { level.at = getEntArray(\"grenade\", \"classname\")[0].origin; }\n\
+         remove() { getEntArray(\"grenade\", \"classname\")[0] delete(); }\n",
+    );
+    let weapon = f.level.rt.with_host(|h, _| {
+        let all = ["frag_grenade_german_mp", "frag_grenade_british_mp"];
+        let held = all.iter().find_map(|n| h.weapon_index(n));
+        held.expect("a side's frag") as u8
+    });
+    let ent = f.level.rt.client_entity(0).unwrap();
+    for deleted in [true, false] {
+        let at = f.level.players[1].as_ref().unwrap().ps.origin + Vec3::Z * 40.0;
+        let toss = Vec3::new(20.0, 0.0, 150.0);
+        f.level.fire_grenade(Some(0), weapon, at, toss, 250);
+        for flown in [0, 2] {
+            f.frames(flown);
+            let origin = f.level.combat.missiles[0].origin;
+            f.level.rt.start_thread_for_test(ent, "look");
+            f.frame();
+            let seen = f.level.rt.level_field("at");
+            assert_eq!(seen, Value::Vector(origin.to_array()), "{flown} frames on");
+        }
+        // In the frame of its fuse.
+        if deleted {
+            f.level.rt.start_thread_for_test(ent, "remove");
+        }
+        f.frame();
+        assert_eq!(f.level.combat.missiles.is_empty(), deleted);
+        f.frames(10);
+        assert_eq!(f.level.combat.hits.is_empty(), deleted, "deleted {deleted}");
+    }
+    assert_no_script_errors(&mut f);
+}
+
 /// `hit-rocket-cover`'s spots (cod2-combat.md 9.7): the target behind mp_toujane's static panzer.
 #[test]
 fn radius_damage_stops_on_a_static_model() {
