@@ -516,15 +516,16 @@ step 2 (`0x38bbc`), so a dry trigger has already stored `fireTime` into
 `weaponTime`, 3 into `weaponstate` and the weapon's `weaponrechamber` bit
 (for a `boltAction` weapon) when step 2 adds its 500. VERIFIED, `0x38c46`:
 step 2's idle write is the index-preserving one (`weapAnim & ~0x200` tested
-first). VERIFIED, live, `mp_carentan-dm-weapsel.txt` (local 1.1d,
+first). VERIFIED, live, `mp_carentan-dm-weapsel-raise.txt` (local 1.1d,
 `client-probes/probe_weapsel`): the first dry pull's snapshot reads
-`EV_NOAMMO`, `weaponstate` 3, `weaponTime` 615 and `weapAnim` 0 on the
-carbine (`fireTime` 0.135 plus 500, 20 ms in; another run read 618), and
-state 3 holds until the time runs out. Trap: step 2 alone leaves
+`EV_NOAMMO`, `weaponstate` 3, `weaponTime` 635 and `weapAnim` 0 on the
+carbine (`fireTime` 0.135 plus 500; two runs a cmd further in read 618 and
+615), and state 3 holds until the time runs out. Trap: step 2 alone leaves
 `weaponstate` 0, `weaponTime` 500 less a frame and the idle written with the
 toggle flipped. vcod: `pmove::weapon::fire`, pinned by
 `an_empty_weapon_with_no_reserve_clicks` and `weapsel_ab`'s
-`the_dry_pull_holds_the_firing_state`. INFERRED: step 7's condition is what
+`the_weapon_selection_matches_retail_on_mp_carentan`. INFERRED: step 7's
+condition is what
 `player-model-anim-system.md` observed on the mosin's fifth round.
 
 VERIFIED: `EV_EMPTYCLIP` (150) is never pushed as an event argument anywhere in
@@ -674,8 +675,8 @@ conditions.
   the next snapshot (45696) reads state 2, `weaponTime` 349 (the
   thompson's `dropTime` 0.35, `weapon::stored_ms`) and `WEAP_DROP`, so a
   running raise is cut short; the pistol is up at 46058 and idle at 46443.
-  vcod: `begin_change` lets state 1 through, and `weapsel_ab` replays both
-  captures.
+  vcod: `begin_change` lets state 1 through, and `weapsel_ab` replays the
+  capture.
 - Same function: with `pm_flags & 0x10` set and `ps->weapon` non-zero it
   begins a change to weapon 0. VERIFIED, cgame `0x300112e0`: with the bit set
   and `ps->weapon` 0 it returns before `cmd.weapon` is read, so a climber
@@ -5972,7 +5973,8 @@ of its modes stands in and drops the whole chain. vcod:
 `PlayerWeapons::give_chain` / `take_chain`, with `WeaponTable::load` linking
 `altWeapon`.
 
-VERIFIED, live, `mp_carentan-dm-weapsel.txt` (local 1.1d): `probe_weapsel`
+VERIFIED, live, `mp_carentan-dm-weapsel.txt` (local 1.1d, in git at 3d5a0e8a4;
+`-weapsel-raise.txt` is the recipe's kept run): `probe_weapsel`
 puts a loaded thompson in the primary slot and switches to it; the client's
 `weapalt` sends `thompson_semi_mp` (32) from the thompson (31). The next
 snapshot reads `EV_WEAPON_ALT` (157) with parm 0, `weaponstate` 2,
@@ -5989,7 +5991,7 @@ written back to the script host (`ScriptRuntime::set_client_slots`).
 `weapsel_ab` replays the capture's cmds verbatim and matches every
 transition.
 
-VERIFIED, the 2026-11-14 recapture (the fixture since, its `!trace` lines
+VERIFIED, the 2026-11-14 recapture (that file, its `!trace` lines
 carrying `commandTime`): every time above lands 3450 ms earlier (the
 putaway at 11350, the colt's raise at 12000, the dry pull at 25700 with
 `weaponTime` 618, the two `weapalt`s at 36300 and 40300 with 682 and 699).
