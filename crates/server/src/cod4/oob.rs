@@ -33,6 +33,7 @@ pub(super) const ENGINE_CVARS: &[(&str, &str)] = &[
     ("sv_maxRate", "5000"),
     ("sv_minPing", "0"),
     ("sv_privateClients", "0"),
+    ("sv_privatePassword", ""),
     ("sv_punkbuster", "0"),
     ("sv_pure", "1"),
     ("sv_voice", "0"),

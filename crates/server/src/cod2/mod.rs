@@ -466,29 +466,10 @@ impl conn::ConnGame for Cod2Game {
     fn modded(e: &Cod2Server) -> bool {
         e.modded()
     }
-    /// The public slots plus the private ones in use (17.1).
-    fn shown_slots(e: &Cod2Server) -> usize {
-        let private = (e.int("sv_privateClients").max(0) as usize).min(e.core.clients.len());
-        let private_used = e.core.clients[..private]
-            .iter()
-            .flatten()
-            .filter(|c| c.state >= State::Connected)
-            .count();
-        e.core.clients.len() - (private - private_used)
-    }
     fn status_name(c: &Client) -> String {
         vcod_common::net::info_value_for_key(&c.link.userinfo, "name")
             .unwrap_or("")
             .to_string()
-    }
-    /// `password` against `sv_privatePassword` (`strcmp`, so an empty one
-    /// matches an empty one) starts at 0, else past the private slots.
-    fn first_slot(e: &Cod2Server, password: &str) -> usize {
-        if password == e.game.cvars().get("sv_privatePassword") {
-            0
-        } else {
-            e.int("sv_privateClients").max(0) as usize
-        }
     }
     const VOICE_QPORT_SIGNED: bool = true;
     fn voicer(e: &Cod2Server, slot: usize) -> Option<crate::voice::Voicer> {

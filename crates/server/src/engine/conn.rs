@@ -94,10 +94,6 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     fn systeminfo(e: &Engine<Self>) -> String {
         e.core.configstrings[1].clone()
     }
-    /// `getinfo`'s `sv_maxclients`.
-    fn shown_slots(e: &Engine<Self>) -> usize {
-        e.core.clients.len()
-    }
     /// The score of `getstatus`' line for `slot`.
     fn status_score(_e: &mut Engine<Self>, _slot: usize) -> i32 {
         0
@@ -107,10 +103,6 @@ pub trait ConnGame: GameModule<Client = Conn<Self::Frame, Self::Extra>> {
     /// Whether rcon's output goes back (CoD4's `killserver` ends it).
     fn answers(_e: &Engine<Self>) -> bool {
         true
-    }
-    /// Where a new client's slot search starts (`sv_privateClients`).
-    fn first_slot(_e: &Engine<Self>, _password: &str) -> usize {
-        0
     }
     /// CoD2 reads a voice packet's qport as a signed short, so a client on
     /// 0x8000 or more is never heard (cod2-voice.md 3).
@@ -349,6 +341,12 @@ impl<G: ConnGame> Engine<G> {
     /// An engine dvar as `atoi` reads it.
     pub(crate) fn int(&self, name: &str) -> i32 {
         crate::game::builtins::cvar::atoi(G::cvar(self, name))
+    }
+
+    /// The slots past `sv_privateClients`.
+    pub(crate) fn public_slots(&self) -> std::ops::Range<usize> {
+        let n = self.core.clients.len();
+        (self.int("sv_privateClients").max(0) as usize).min(n)..n
     }
 
     /// Whether `from`'s address holds its share of slots
@@ -810,7 +808,10 @@ impl<G: ConnGame> Engine<G> {
         if clients > 0 {
             i.set("clients", clients);
         }
-        let shown = G::shown_slots(self);
+        // A private slot shows while it is in use (cod2-protocol.md 17.1).
+        let public = self.public_slots();
+        let private = self.core.clients[..public.start].iter().flatten();
+        let shown = public.len() + private.filter(|c| c.state >= State::Connected).count();
         if shown > 0 {
             i.set("sv_maxclients", shown);
         }
@@ -994,7 +995,12 @@ impl<G: ConnGame> Engine<G> {
                 if self.refuse_per_ip(from, false) {
                     return None;
                 }
-                let start = G::first_slot(self, key("password")).min(self.core.clients.len());
+                // `strcmp`, so an empty one matches an empty one.
+                let start = if key("password") == G::cvar(self, "sv_privatePassword") {
+                    0
+                } else {
+                    self.public_slots().start
+                };
                 let Some(slot) =
                     (start..self.core.clients.len()).find(|&i| self.core.clients[i].is_none())
                 else {
