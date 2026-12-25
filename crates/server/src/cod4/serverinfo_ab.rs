@@ -1,8 +1,7 @@
-//! A script's `setDvar` and `makeDvarServerInfo` mid-level against
-//! `getstatus`, the console's `serverinfo` and `systeminfo` and a client's
-//! configstrings 0, 1 and the dvar mirror: retail 1.7's take
-//! (`net/serverinfo-1.7.txt`, cod4-handshake.md 2.1) replayed on the same
-//! probe, one in-process client joined. Needs `COD4_DIR`.
+//! A script's `setDvar` and `makeDvarServerInfo` mid-level against `getstatus`,
+//! `serverinfo`, `systeminfo` and a client's configstrings 0, 1 and the dvar
+//! mirror: retail's take `net/serverinfo-1.7.txt` (cod4-handshake.md 2.1)
+//! replayed on the same probe.
 
 use std::time::Instant;
 
@@ -69,10 +68,9 @@ fn bare_lines(reply: &str) -> String {
         .collect()
 }
 
-/// The `d` commands: 0 without the setup's pairs, 1 as its index alone,
-/// the ambient's 821 without its time (the level time `ambientPlay` ran
-/// at, which the runs differ in by how long the server had been up), the
-/// rest as they are.
+/// The `d` commands: 0 without the setup's pairs, 1 as its index alone, the
+/// ambient's 821 without its time, which the runs differ in, the rest as they
+/// are.
 fn info_commands<'a>(cmds: impl Iterator<Item = &'a str>) -> Vec<String> {
     cmds.filter_map(|c| {
         let (i, v) = c.strip_prefix("d ")?.split_once(' ')?;
@@ -98,9 +96,8 @@ fn retail_mirror() -> Vec<String> {
     block
 }
 
-/// The engine's mirror at a spawn whose scripts made no mirrored dvar is
-/// retail's on the probe level slot for slot: the 90 engine dvars sorted
-/// at their defaults, 110 on empty (cod4-handshake.md 2.1.2).
+/// cod4-handshake.md 2.1.2: the 90 engine dvars sorted at their defaults, 110
+/// on empty.
 #[test]
 fn a_bare_levels_mirror_is_the_engines_like_retail() {
     let mut sv = Cod4Server::new(
@@ -116,18 +113,8 @@ fn a_bare_levels_mirror_is_the_engines_like_retail() {
     assert_eq!(sv.core.configstrings[20..276], retail_mirror()[..]);
 }
 
-/// Retail's take on the same probe: `getstatus` and the console read the
-/// dvars at once, a script's mark included; configstrings 0, 1 and the
-/// mirror go out again at the next frame's head only when a write changed
-/// a dvar with that bit, the mirror one dvar's name then its value; a
-/// fresh dvar's registration changes none, and at the next mirrored write
-/// it takes the first empty slot; a value that is a constant configstring's
-/// text writes past that slot; a `fast_restart` clears every mark and
-/// writes neither configstring, its new server id going out in `d 1` at the
-/// head after, and of the level's own slots sends only the two its
-/// `G_InitGame` changed, fog 9 and the ambient 821: not 11, which only
-/// `setGameEndTime` writes, nor the weapon list 2258 and items 2314, which
-/// keep their text (cod4-handshake.md 2.1.3).
+/// cod4-handshake.md 2.1.3: the configstrings go out at the next frame's head, and only when a
+/// write changed a flagged dvar. A `fast_restart` clears every mark and writes neither.
 #[test]
 fn a_scripts_serverinfo_dvar_reaches_getstatus_and_configstrings_like_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {

@@ -1,11 +1,7 @@
-//! `fs_game mods/ModWarfare`, the install's stock example mod, against
-//! retail: `handshake-1.7-mod.txt` is a probe's join on a retail
-//! `cod4_lnxded` 1.7 started with `+set fs_game mods/ModWarfare`
-//! (recipe in cod4-fastfile.md 13). The level boots its gametype scripts
-//! out of the mod's iwd over `common_mp`'s, reads the weapon files off
-//! the iwds, and configstrings 0 and 1 name the mod as retail's do, the
-//! referenced iwds included. Passes vacuously without `COD4_DIR` or without
-//! the mod in it.
+//! `fs_game mods/ModWarfare`, the install's stock example mod, against retail's
+//! `handshake-1.7-mod.txt` (cod4-fastfile.md 13): its gametype scripts and
+//! weapon files win over `common_mp`'s, and configstrings 0 and 1 name it, the
+//! referenced iwds included.
 
 use super::test_harness::test_cfg;
 use super::vote_tests::{run_ms, two_playing_with};
@@ -74,9 +70,7 @@ fn modwarfare_boots_its_own_scripts_and_names_the_mod_as_retail() {
     );
 }
 
-/// With many mod iwds a `fast_restart` sends the systeminfo in pieces of
-/// at most the 1023 bytes a 1.7 client keeps (cod4-handshake.md 5); the
-/// client joins them and has the new `sv_serverid`.
+/// At most the 1023 bytes a 1.7 client keeps (cod4-handshake.md 5).
 #[test]
 fn cod4_a_long_systeminfo_goes_in_chunks() {
     let Some((mut sv, mut probes, mut now)) = two_playing_with(&[]) else {

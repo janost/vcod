@@ -1,15 +1,8 @@
-//! Grenade arms the A/B gates never reach, pinned on ours: a launcher
-//! dud coming to rest (`EV_CHANGE_TO_DUD`), a frag bouncing off a body
-//! as off flesh, a smoke grenade whose fuse runs out in the air, a
-//! claymore's damage cone, a flashbang's shares, and a frag's blast on
-//! mp_backlot's destructible sedans (`CanDamage` on an entity), rounds
-//! and a frag meeting a C4 (cod4-collision.md 3.4.1.4), and a blast, a
-//! knife and a blast's line meeting one (3.4.1.5), a knife on a sedan
-//! (3.4.1.5.2), and a knife and rounds meeting a fresh corpse (3.4.1.8,
-//! 3.4.1.8.1), and a respawned idle's
-//! phase after a spell as a spectator (3.4.1.8.2.1). The kill pair's join
-//! (`test_harness::ours_hooked`) with the shooter held still; needs
-//! `COD4_DIR` (docs/research/cod4-combat.md 10.2, 10.3, 13).
+//! Grenade, C4, claymore, flashbang and knife arms the A/B gates never reach
+//! (cod4-combat.md 10.2, 10.3, 13; cod4-collision.md 3.4.1.4 to 3.4.1.8): the
+//! kill pair's join (`test_harness::ours_hooked`) with the shooter held still,
+//! some against retail takes of `cod4_probe` runs (`c4-*`, `knife-sedan-*`, the
+//! clone take).
 
 use std::time::{Duration, Instant};
 
@@ -113,9 +106,8 @@ fn rings(log: &[Seen]) -> Vec<(u32, [u32; 4], [u32; 4])> {
     out
 }
 
-/// The M16's launcher grenade dropped onto the floor inside its arming
-/// distance bounces as a dud, comes to rest and goes as `EV_CHANGE_TO_DUD`
-/// (51) with the floor's normal, then is freed 300 ms on.
+/// Dropped inside its arming distance: `EV_CHANGE_TO_DUD` (51) with the floor's
+/// normal, freed 300 ms on.
 #[test]
 fn a_dud_at_rest_changes_to_a_dud() {
     let Some((log, _)) = flight(
@@ -138,9 +130,8 @@ fn a_dud_at_rest_changes_to_a_dud() {
 
 const DUD_RINGS: &str = "[(0, [0, 0, 0, 0], [0, 0, 0, 0]), (1, [51, 0, 0, 0], [5, 0, 0, 0])]";
 
-/// A frag a script `delete()`s goes with the call's unlink: its row leaves
-/// the missile list at once, and its fuse runs out with no burst and no
-/// splash (cod4-combat.md 14).
+/// The call unlinks it: its row leaves the missile list at once (cod4-combat.md
+/// 14).
 #[test]
 fn a_deleted_frag_neither_flies_nor_bursts() {
     let mut id = None;
@@ -181,7 +172,6 @@ fn a_deleted_frag_neither_flies_nor_bursts() {
     assert_eq!(health, 100);
 }
 
-/// A frag thrown into the target's chest bounces off him as off flesh:
 /// `EV_GRENADE_BOUNCE` with surface type 7.
 #[test]
 fn a_frag_bounces_off_a_body_as_off_flesh() {
@@ -210,9 +200,8 @@ fn a_frag_bounces_off_a_body_as_off_flesh() {
 
 const FLESH_LOG: &str = "[(47450, 0, [0, 0, 0, 0], [0, 0, 0, 0], 5, 0, [1176, 18328, 2209]), (47500, 0, [0, 0, 0, 0], [0, 0, 0, 0], 5, 1023, [1416, 18328, 2201]), (47550, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1574, 18328, 2185]), (47600, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1545, 18366, 2170]), (47650, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1516, 18404, 2139]), (47700, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1487, 18442, 2092]), (47750, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1458, 18480, 2029]), (47800, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1428, 18518, 1950]), (47850, 2, [44, 44, 0, 0], [7, 5, 0, 0], 5, 1022, [1410, 18542, 1901]), (47900, 2, [44, 44, 0, 0], [7, 5, 0, 0], 5, 1023, [1401, 18553, 1919]), (47950, 2, [44, 44, 0, 0], [7, 5, 0, 0], 5, 1023, [1393, 18564, 1921]), (48000, 2, [44, 44, 0, 0], [7, 5, 0, 0], 5, 1023, [1384, 18575, 1906])] [100, 100, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85]";
 
-/// A smoke grenade whose fuse runs out in the air waits a frame at a time
-/// (`nextthink` 50) and bursts only once it lies on something: its cloud
-/// carries `eFlags` 0x90020 and lives 61 s.
+/// In the air it waits a frame at a time (`nextthink` 50); its cloud carries
+/// `eFlags` 0x90020 and lives 61 s.
 #[test]
 fn a_smoke_grenade_bursts_only_on_the_ground() {
     let mut id = None;
@@ -263,13 +252,8 @@ fn a_smoke_grenade_bursts_only_on_the_ground() {
 
 const SMOKE_CLOUD: &str = "(47950, 49, 589856, Some(108950)) [(47450, 0, [1016, 18328, 2049]), (47500, 1023, [976, 18328, 2101]), (47550, 1023, [936, 18328, 2137]), (47600, 1023, [896, 18328, 2157]), (47650, 1023, [856, 18328, 2161]), (47700, 1023, [816, 18328, 2149]), (47750, 1023, [776, 18328, 2121]), (47800, 1023, [736, 18328, 2077]), (47850, 1023, [696, 18328, 2017]), (47900, 1023, [656, 18328, 1941])]";
 
-/// A burst at x -0.5 goes out at x +0: `G_TempEntity` makes its point
-/// whole through an integer (0x80cbdea..0x80cbe05), where `f32::trunc`
-/// keeps -0 and the entity carries a word its baseline does not.
-///
-/// No frame of the run leaves the blast noises (a script `radiusDamage`'s)
-/// or the weapon ops (the spawns' `TakeAll`s) the shared builtins queue for
-/// CoD1's engine.
+/// `G_TempEntity` makes its point whole through an integer (0x80cbdea..0x80cbe05), where
+/// `f32::trunc` keeps -0 and sends a word its baseline does not have.
 #[test]
 fn a_burst_point_under_zero_goes_out_at_plus_zero() {
     let mut origin = None;
@@ -298,11 +282,9 @@ fn a_burst_point_under_zero_goes_out_at_plus_zero() {
     assert_eq!((got.y, got.z), (want.y, want.z));
 }
 
-/// The splash a claymore planted at `off` from the target's origin hands
-/// each player when it bursts a frame later, `(victim, damage)`, and the
-/// target's health after. Planted with no move, it faces straight down
-/// (`vectoangles` of a zero vector reads pitch 90). [`run`] asserts no
-/// script aborted.
+/// The splash a claymore planted at `off` from the target's origin hands each
+/// player when it bursts a frame later, `(victim, damage)`, and the target's
+/// health after. Planted with no move it faces straight down.
 fn claymore(off: Vec3) -> Option<(Vec<(usize, i32)>, i32)> {
     let mut got = Vec::new();
     let mut id = None;
@@ -323,12 +305,8 @@ fn claymore(off: Vec3) -> Option<(Vec<(usize, i32)>, i32)> {
     Some((got, health))
 }
 
-/// A claymore's blast reaches only inside its `damageConeAngle` (60):
-/// the target under it takes the falloff times how many of the five
-/// points fall inside the cone, one beside it none. One run plants a
-/// claymore at every offset, as [`claymore`] does, and sets each off in
-/// turn on the next frame, both players healed before each burst so
-/// none dies of the one before.
+/// `damageConeAngle` 60: the falloff times how many of the target's five points
+/// fall inside. Both players are healed before each burst.
 #[test]
 fn a_claymore_blasts_only_inside_its_cone() {
     let offsets = [
@@ -374,11 +352,8 @@ fn a_claymore_blasts_only_inside_its_cone() {
 /// thrower (slot 1) ahead of the target here.
 const CLAYMORE: &str = "[[(1, 42), (0, 129)], [], [], [(0, 127)], [(1, 53), (0, 125)], [(0, 125)], [(1, 46), (0, 125)], [(0, 159)], [(0, 161)], []]";
 
-/// The `flashbang` notifies a flashbang bursting at each offset from the
-/// target's origin raises, `(player entity, distance share, view share,
-/// thrower)`: inside `explosionRadiusMin` (200) the share is 1, past it
-/// it falls toward the outer 800, and the view share is how much the eye
-/// faces the burst.
+/// `(player entity, distance share, view share, thrower)` a burst: 1 inside `explosionRadiusMin`
+/// (200), falling toward the outer 800; the view share is how much the eye faces the burst.
 #[test]
 fn a_flashbang_shares_out_by_distance_and_view() {
     let offsets = [
@@ -440,10 +415,8 @@ fn sedans(level: &mut Cod4Level) -> Vec<(EntId, Vec3)> {
     })
 }
 
-/// Frags bursting around one of mp_backlot's sedans, one a second: the
-/// `damage` each raises on a script entity, `(burst, entity, damage)`.
-/// `CanDamage` on the car's bounds scales each by the share of its five
-/// traces through.
+/// `CanDamage` on the car's bounds scales each by the share of its five traces
+/// through.
 #[test]
 fn frags_blast_a_sedan_by_its_bounds() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -520,10 +493,8 @@ fn frags_blast_a_sedan_by_its_bounds() {
 
 const SEDAN_HITS: &str = "[(0, 125, 191), (1, 125, 184), (2, 125, 182)]";
 
-/// A claymore kill at full health runs `Callback_PlayerKilled` clean: the
-/// planted claymore's `owner` (`_weapons.gsc` `watchClaymores`) lets
-/// `Callback_PlayerDamage` fill `explosiveInfo["bulletPenetrationKill"]`,
-/// which `_missions.gsc` `ch_kills` reads (cod4-combat.md 13).
+/// The claymore's `owner` fills `explosiveInfo["bulletPenetrationKill"]`, which
+/// `_missions.gsc` `ch_kills` reads (cod4-combat.md 13).
 #[test]
 fn a_claymore_kill_runs_the_kill_scripts_clean() {
     let Some((splash, health)) = claymore(Vec3::new(0.0, 0.0, 70.0)) else {
@@ -536,7 +507,6 @@ fn a_claymore_kill_runs_the_kill_scripts_clean() {
     assert!(health <= 0, "{health}");
 }
 
-/// `damageConeTrace` runs a blast's lines, which a car stops;
 /// `sightConeTrace`'s mask meets no script model (cod4-gsc.md 3.1).
 #[test]
 fn a_car_hides_a_player_from_a_claymores_cone_trace() {
@@ -611,10 +581,8 @@ fn health_of(level: &mut Cod4Level, id: EntId) -> Value {
     })
 }
 
-/// Rounds meet a C4 by its model's collision as the retail take's did
-/// (`c4-shot-mp_crash-1.7.txt`: 40, `MOD_RIFLE_BULLET`, `tag_origin`),
-/// the shooter's own as well as the target's, and `_weapons.gsc`'s
-/// `c4Damage` sets each off (cod4-collision.md 3.4.1.4).
+/// `c4-shot-mp_crash-1.7.txt` (cod4-collision.md 3.4.1.4): the shooter's own
+/// too.
 #[test]
 fn rounds_meet_a_c4_and_set_it_off() {
     let mut c4s = Vec::new();
@@ -653,10 +621,8 @@ fn rounds_meet_a_c4_and_set_it_off() {
     assert_eq!(gone, vec![true, true]);
 }
 
-/// A flying grenade passes through its own thrower's C4 to the floor (the
-/// record's owned-by test) and meets another player's, bouncing off it,
-/// the C4 taking the frag's `damage` (the take's 15, `MOD_IMPACT`;
-/// cod4-collision.md 3.4.1.4).
+/// The record's owned-by test; the other's C4 takes the frag's `damage` (15,
+/// `MOD_IMPACT`; cod4-collision.md 3.4.1.4).
 #[test]
 fn a_frag_meets_another_players_c4_but_not_its_throwers() {
     let mut c4s = Vec::new();
@@ -690,9 +656,8 @@ fn a_frag_meets_another_players_c4_but_not_its_throwers() {
                 {
                     bounce[k] = Some(m.origin.z - at.z);
                 }
-                // The last read before a struck C4 goes off, and before the
-                // next frag's: the target's C4 going off reaches the
-                // shooter's 60 units away (3.4.1.5).
+                // Ahead of the struck C4's burst and of the next frag's: the
+                // target's C4 reaches the shooter's 60 units away (3.4.1.5).
                 if svs < ACT_MS + 800 + 600 * k as i32
                     && let v @ Value::Int(_) = health_of(level, id)
                 {
@@ -754,11 +719,8 @@ fn splash(inner: i32, outer: i32, dist: f32) -> i32 {
     ((inner - outer) as f32 * (1.0 - dist / 256.0) + outer as f32) as i32
 }
 
-/// A frag bursting 150 off another player's C4 sets it off as the retail
-/// take's did (`c4-blast-mp_crash-1.7.txt`, run frag: 120 at 204 units,
-/// `MOD_GRENADE_SPLASH`, flags 5): the blast reaches the C4 by its link
-/// box, at the frag's point made whole, and `c4Damage` detonates it
-/// (cod4-collision.md 3.4.1.5).
+/// `c4-blast-mp_crash-1.7.txt`, run frag (cod4-collision.md 3.4.1.5): the blast
+/// reaches the C4 by its link box, at the frag's point made whole.
 #[test]
 fn a_frag_beside_a_c4_sets_it_off() {
     let mut c4 = None;
@@ -796,12 +758,8 @@ fn a_frag_beside_a_c4_sets_it_off() {
     assert_eq!(gone, Some(true));
 }
 
-/// A C4 between a C4's blast and a script model shields the model as the
-/// retail take's did (`c4-blast-mp_crash-1.7.txt`, run shield): the blast
-/// 40 off the shooter's C4 damages that C4 and a model-less script model
-/// 20 to its side, not the one 20 past it on the line, which takes the
-/// shielding C4's own blast once `c4Damage` sets it off (cod4-collision.md
-/// 3.4.1.5).
+/// The take's run shield (cod4-collision.md 3.4.1.5): a model 20 past the C4 on
+/// the line takes only that C4's own blast.
 #[test]
 fn a_c4_between_a_blast_and_its_target_shields_it() {
     let mut set = None;
@@ -857,12 +815,8 @@ fn a_c4_between_a_blast_and_its_target_shields_it() {
     assert!(later[0] > 0 && later[1] == 0, "{later:?}");
 }
 
-/// The shield run of the retail take (`c4-blast-mp_crash-1.7.txt`) at its
-/// own points, the shielding C4 and the targets spawned in its order: all
-/// three share one node of 1.7's world sector tree, so the blast's walk
-/// meets the C4 (315) before `aside` (323). The take prints them the other
-/// way round, its `waittill` threads resuming newest first
-/// (cod4-collision.md 3.4.1.5.1).
+/// All three share one node of 1.7's world sector tree. The take prints them the other way
+/// round: its `waittill` threads resume newest first (cod4-collision.md 3.4.1.5.1).
 #[test]
 fn the_c4_shield_blast_meets_its_victims_in_retails_order() {
     let mut set = None;
@@ -919,11 +873,8 @@ fn the_c4_shield_blast_meets_its_victims_in_retails_order() {
     );
 }
 
-/// A knife swing meets another player's C4 by its model's collision and
-/// sets it off as the retail take's did (`c4-blast-mp_crash-1.7.txt`, run
-/// knife: 139, `MOD_MELEE`, flags 0), the miss event naming the C4; the
-/// swinger's own C4 in the same place is passed (cod4-collision.md
-/// 3.4.1.5).
+/// The take's run knife (139, `MOD_MELEE`; cod4-collision.md 3.4.1.5): the miss
+/// event names the C4.
 #[test]
 fn a_knife_sets_off_another_players_c4_but_passes_its_own() {
     let mut c4s = Vec::new();
@@ -975,10 +926,9 @@ fn a_knife_sets_off_another_players_c4_but_passes_its_own() {
     assert_eq!(gone, vec![false, true]);
 }
 
-/// The knife take on a sedan (`knife-sedan-mp_crash-1.7.txt`): the car's
-/// origin and angles, the gunner's origin and view, the miss events'
-/// `(otherEntityNum, parm, origin)` and the open car's `damage` lines
-/// `(amount, means, point, dir, [model, tag, part], iDFlags)`.
+/// The knife take on a sedan (`knife-sedan-mp_crash-1.7.txt`): the car's and the gunner's
+/// pose, the miss events' `(otherEntityNum, parm, origin)` and the open car's `damage`
+/// lines `(amount, means, point, dir, [model, tag, part], iDFlags)`.
 struct KnifeTake {
     car: (u32, Vec3, Vec3),
     gunner: (Vec3, Vec3),
@@ -1035,13 +985,8 @@ fn knife_take() -> KnifeTake {
     }
 }
 
-/// The knife take on a sedan on ours (cod4-collision.md 3.4.1.5.2): the
-/// car at retail's origin and angles, the swinger at the gunner's origin
-/// and view. Not open to damage, the swing stops on the car: the miss
-/// event names it at retail's point and no `damage` follows. Open, the
-/// same event, and the car takes `meleeDamage` plus `G_rand() % 5`,
-/// `MOD_MELEE` at retail's point along the view, the base model's empty
-/// model and tag and the struck surface's bone, flags 0.
+/// cod4-collision.md 3.4.1.5.2. A car not open to damage is named by the same
+/// miss event, and no `damage` follows.
 #[test]
 fn a_knife_meets_a_sedan_as_retails_did() {
     let take = knife_take();
@@ -1127,10 +1072,8 @@ fn a_knife_meets_a_sedan_as_retails_did() {
     assert!(dir.abs_diff_eq(retail.3, 1e-5), "{dir} {}", retail.3);
 }
 
-/// A knife swing meets a fresh corpse (`G_LocationalTrace` under
-/// 0x2806891 meets the clone's 0x4004000 by its hit boxes): the miss event
-/// names the corpse, which takes no damage; once `BodyEnd` clears the
-/// fresh bit the same swing meets nothing (cod4-collision.md 3.4.1.8).
+/// `G_LocationalTrace` under 0x2806891 meets the clone's 0x4004000 by its hit
+/// boxes; `BodyEnd` clears the bit (cod4-collision.md 3.4.1.8).
 #[test]
 fn a_knife_meets_a_fresh_corpse_until_its_fresh_bit_goes() {
     let mut met = Vec::new();
@@ -1319,16 +1262,8 @@ fn stand_at_view(level: &mut Cod4Level, slot: usize, origin: Vec3, angles: Vec3)
     level.set_view_pos(slot, [origin.x, origin.y, z], angles.to_array());
 }
 
-/// The clone take's round rows on ours (cod4-collision.md 3.4.1.8.1,
-/// 3.4.1.8.2, 3.4.1.8.2.2): the victim dies once, respawns 500 ms before
-/// the kill as the probe's does, and dies on retail's ground point with the
-/// death anim its clone played; the third client stands where retail's
-/// stood, and each round's legs are traced on the same frames past the
-/// kill. The clone lands and drags onto retail's origin bits, its tree holds the leaves take 4 dumped at
-/// each round bit for bit, every leg meets what retail's met, the clone's
-/// entry and exit lie within 0.01 of retail's along the leg and the third
-/// client takes retail's damage, from the first round (50 ms past the
-/// kill) on.
+/// The clone take (cod4-collision.md 3.4.1.8.1, 3.4.1.8.2): the clone's drag and tree
+/// leaves to the bit, its entry and exit within 0.01, the third client's damage exact.
 #[test]
 fn rounds_through_a_fresh_clone_meet_it_as_retails() {
     const TAKE: &str =
@@ -1384,9 +1319,8 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                 *choices = drawn;
                 stand_at(level, 0, ground);
                 assert_eq!(level.kill_command(0), None);
-                // Retail's `suicide` ran in the script pass of the frame
-                // its clone first moved in, `trTime` that frame's; ours ran
-                // between frames.
+                // Retail's `suicide` ran in the script pass of the frame its
+                // clone first moved in, ours between frames.
                 let next = level.level_time() + 50;
                 let n = level
                     .rt
@@ -1421,9 +1355,8 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
                     k + 1
                 ));
             }
-            // A round no retail leg met the third on finds it off the line
-            // here too: the knockback the earlier rounds gave it took
-            // retail's aside.
+            // Off the line here too where no retail leg met the third: the
+            // earlier rounds' knockback had moved it.
             let third = take.rounds[0].third.unwrap() + Vec3::new(0.0, 0.0, 200.0);
             stand_at(level, 1, round.third.unwrap_or(third));
             if let Some(want) = &round.leaves {
@@ -1502,12 +1435,8 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
     }
 }
 
-/// The spectator end frame probe on ours (cod4-collision.md 3.4.1.8.2.1):
-/// a spectator's end frame runs no anim. A client dead 500 ms and then a
-/// spectator holds his death anim and restarts the idle at the respawn, as
-/// a dead one does; one made a spectator in the frame he dies never takes
-/// the death anim, and his last life's idle runs on into the next. A second
-/// past each respawn the idle's node time is retail's.
+/// cod4-collision.md 3.4.1.8.2.1: a client dead 500 ms and then a spectator holds his death anim;
+/// one made a spectator in the frame he dies never takes it, and his last idle runs on.
 #[test]
 fn a_spectators_end_frame_leaves_his_tree_to_the_respawn() {
     let ground = Vec3::new(429.0, 126.0, f32::from_bits(0x4306_a455));
@@ -1554,9 +1483,7 @@ fn a_spectators_end_frame_leaves_his_tree_to_the_respawn() {
     );
 }
 
-/// A frag thrown at a wall a short way off goes off where the bots' lob
-/// probe flies it (`bots::flight`) through the bots' own world: off the
-/// wall and back, not where it first met the wall.
+/// `bots::flight` through the bots' own world: off the wall and back.
 #[test]
 fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {

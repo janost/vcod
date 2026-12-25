@@ -39,11 +39,9 @@ impl DownloadWire for Cod4Game {
 }
 
 impl Download {
-    /// `SV_WriteDownloadToClient` (0x816f774): on the first call the
-    /// refusals (`sv_allowDownload`, a stock iwd, no file), then the www
-    /// redirect when the server and the client want one, then up to `budget`
-    /// blocks inside the window. `open` opens a file, `None` when there is
-    /// none.
+    /// `SV_WriteDownloadToClient` (0x816f774): on the first call the refusals, then the www
+    /// redirect when both sides want one, then up to `budget` blocks inside the window.
+    /// `open` opens a file, `None` when there is none.
     pub fn write(
         &mut self,
         w: &mut MsgWriter,
@@ -191,9 +189,8 @@ mod tests {
         assert!(matches!(msgs(w)[..], [DownloadMsg::Block { block: 0, .. }]));
     }
 
-    /// Retail's blocks for ModWarfare's iwd and mod.ff, one a message at
-    /// `rate 25000` under `sv_maxRate 5000` (the decoded capture,
-    /// cod4-handshake.md 11), against ours for files of those sizes.
+    /// One a message at `rate 25000` under `sv_maxRate 5000` (cod4-handshake.md
+    /// 11), against files of the captured sizes.
     #[test]
     fn blocks_match_the_retail_capture() {
         let text = include_str!("../../../cod4/tests/fixtures/net/download-1.7.txt");

@@ -27,11 +27,8 @@ fn step(sv: &mut Cod4Server, p: &mut Probe, now: &mut Instant) {
     }
 }
 
-/// A 1.7 client writes a move's first cmd off `MSG_SetDefaultUserCmd` of
-/// its newest snapshot's playerstate and the server reads it off its own
-/// (`SV_UserMove` 0x8172664, cod4-netfields.md 14.5): once a crouching
-/// player's snapshot shows the crouch, his cmd that holds it sends only its
-/// time, and the server thinks it crouched.
+/// `MSG_SetDefaultUserCmd` off the newest snapshot (`SV_UserMove` 0x8172664, cod4-netfields.md
+/// 14.5): a cmd that holds the crouch the snapshot shows sends only its time.
 #[test]
 fn a_cod4_first_cmd_reads_off_the_servers_playerstate() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -91,9 +88,7 @@ fn a_cod4_first_cmd_reads_off_the_servers_playerstate() {
     assert_eq!(held.buttons, crouch, "{held:?}");
 }
 
-/// `stats` from another port of the client's address under its qport
-/// changes nothing: no stats chunk, no keep-alive. A `stats` from the
-/// client itself once it is in the world is answered with its mask and
+/// One from the client itself once in the world is answered with its mask and
 /// leaves the block the scripts read alone.
 #[test]
 fn a_cod4_stats_packet_off_another_port_changes_no_slot() {
@@ -121,8 +116,7 @@ fn a_cod4_stats_packet_off_another_port_changes_no_slot() {
     assert_eq!(block(&sv), fresh);
 }
 
-/// A message carrying more commands than twice the 128-slot ring does not
-/// read: none of them runs.
+/// Twice the 128-slot ring.
 #[test]
 fn a_cod4_message_past_the_command_cap_runs_nothing() {
     for (sent, run) in [(257, 0), (256, 256)] {
@@ -141,9 +135,8 @@ fn a_cod4_message_past_the_command_cap_runs_nothing() {
     }
 }
 
-/// `SV_UserMove` refuses a move message of more than 32 cmds or none
-/// (0x81725bd `cmdCount < 1`, 0x81725c3 `cmdCount > MAX_PACKET_USERCMDS`)
-/// before it reads one (BUG-102).
+/// `SV_UserMove` 0x81725bd (`cmdCount < 1`), 0x81725c3 (`cmdCount >
+/// MAX_PACKET_USERCMDS`).
 #[test]
 fn a_cod4_move_of_33_cmds_or_none_is_refused() {
     let (mut sv, _p, _now) = joined();
@@ -165,9 +158,8 @@ fn a_cod4_move_of_33_cmds_or_none_is_refused() {
     assert_eq!(last(&sv), t0 + 32);
 }
 
-/// `SV_UserMove` takes a primed client into the world with its first cmd
-/// as the last thought (0x817288e..0x81728a2, cod4-netfields.md 14.3.3):
-/// a new level's cmds run from there, however far the last level's ran.
+/// `SV_UserMove` 0x817288e..0x81728a2 (cod4-netfields.md 14.3.3), however far
+/// the last level's ran.
 #[test]
 fn a_primed_clients_first_cmd_is_its_last_thought() {
     let (mut sv, _p, _now) = joined();
@@ -186,10 +178,8 @@ fn a_primed_clients_first_cmd_is_its_last_thought() {
     assert_eq!(sv.core.clients[0].as_ref().unwrap().last_cmd_time, t0);
 }
 
-/// `sv_floodprotect` 4 (`cod4_lnxded` 0x8170c97..0x8170f97): an active
-/// client's fifth game command inside the window reaches no game; `team `,
-/// `score` and `mr ` never count, case for case; a refused one moves the
-/// window on, and one 800 ms past the last counted one refills the count.
+/// `sv_floodprotect` 4 (0x8170c97..0x8170f97): the fifth is refused and moves
+/// the window on; `team `, `score` and `mr ` never count.
 #[test]
 fn cod4_flood_protect_counts_game_commands_in_the_window() {
     let (mut sv, _, _) = joined();
@@ -220,9 +210,8 @@ fn cod4_flood_protect_counts_game_commands_in_the_window() {
     assert!(flood_check(c, 4, 2607, "say j"), "not in the world");
 }
 
-/// However many `score`s come in a frame, one scoreboard is built; and a
-/// client that has yet to send a move says `sv_floodprotect` (4) lines a
-/// window. Needs `COD4_DIR`.
+/// One scoreboard for however many `score`s, and `sv_floodprotect` (4) lines a
+/// window from a client yet to move.
 #[test]
 fn a_cod4_command_flood_runs_a_command_a_frame() {
     let Some((mut sv, _probes, _)) = super::vote_tests::two_playing() else {
@@ -253,9 +242,8 @@ fn a_cod4_command_flood_runs_a_command_a_frame() {
     assert_eq!(heard(&sv) - before, 4);
 }
 
-/// `MSG_WriteDeltaPlayerstate` leaves origin out only for a move's
-/// predicted origin within 0.1 of the playerstate's at its own
-/// `commandTime` (`cod4_lnxded` 0x813f5b5..0x813f615).
+/// `MSG_WriteDeltaPlayerstate` (0x813f5b5..0x813f615): within 0.1 of the
+/// playerstate's at its own `commandTime`.
 #[test]
 fn origin_goes_out_unless_the_move_predicted_it() {
     let mut ps = PlayerState::default();
@@ -271,11 +259,8 @@ fn origin_goes_out_unless_the_move_predicted_it() {
     assert!(!origin_echoed(&ps, ([f32::NAN, -200.0, 30.0], 5000)));
 }
 
-/// A still client whose moves carry the newest snapshot's origin at its
-/// newest cmd's time (`Probe::echo_origin`, a 1.7 client predicting
-/// nothing) gets its playerstate without origin and reads it back off its
-/// own archive; one sending the far origin always gets it
-/// (cod4-netfields.md 13).
+/// `Probe::echo_origin`, a client that predicts nothing: it reads the origin
+/// back off its own archive (cod4-netfields.md 13).
 #[test]
 fn a_still_client_echoing_its_origin_gets_playerstates_without_it() {
     let (mut sv, mut p, mut now) = joined();
@@ -301,9 +286,7 @@ fn a_still_client_echoing_its_origin_gets_playerstates_without_it() {
     );
 }
 
-/// The script strings one address may add in a level go with it, not with
-/// the slot: whoever holds the slot from another address has his own.
-/// Needs `COD4_DIR`.
+/// Whoever holds the slot from another address has his own.
 #[test]
 fn a_cod4_spent_string_budget_stays_with_its_address() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -351,8 +334,7 @@ fn a_cod4_spent_string_budget_stays_with_its_address() {
     assert!(mr(&mut sv, &text("b")));
 }
 
-/// A quoted `userinfo` may hold a newline: it stays out of the name, which
-/// the scripts write into games_mp.log and the server into its own.
+/// A quoted `userinfo` may hold a newline.
 #[test]
 fn a_cod4_name_cannot_start_a_line_of_the_log() {
     let (mut sv, _, _) = joined();
@@ -364,9 +346,8 @@ fn a_cod4_name_cannot_start_a_line_of_the_log() {
     assert_eq!(c.link.userinfo, "\\name\\aK;0\\rate\\9000");
 }
 
-/// `SV_Shutdown` (0x81743a8): a client off the LAN whose next message is a
-/// second away reads all of its last one, fragments too, and a server at
-/// `dedicated 2` flatlines. After it nothing answers or beats.
+/// `SV_Shutdown` (0x81743a8): one whose next message is a second away reads all
+/// of its last one. After it nothing answers or beats.
 #[test]
 fn a_cod4_shutdown_reaches_every_client_and_the_master() {
     for (line, reason) in [
@@ -407,8 +388,7 @@ fn a_cod4_shutdown_reaches_every_client_and_the_master() {
     }
 }
 
-/// A panic in a command run over rcon counts as a level panic: it is
-/// answered, and the map loads again through the console.
+/// It counts as a level panic.
 #[test]
 fn a_panic_over_cod4_rcon_loads_the_map_again() {
     use crate::engine::contain::{self, inject};

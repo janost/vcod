@@ -1,12 +1,9 @@
 //! The engine half of CoD4 bots (`crate::bots::cod4` holds what feeds the
-//! brains): a bot is a client with no address that enters the world on
-//! the frame after its `ClientConnect`, reads its reliable server commands
-//! straight off the ring, answers them through [`Cod4Server::client_command`]
-//! and moves by its cmds through the level's `ClientThink`, once per frame
-//! in `SV_PreFrame`'s bot slot, as a client's packet between two frames
-//! would. The management pass (`vc_bot_*`) is the shared
-//! `server/bot_admin.rs` over `engine/bots.rs`, which CoD2 shares; this
-//! file holds what CoD4 does its own way, as `cod2/bots.rs` holds CoD2's.
+//! brains), as `cod2/bots.rs` is CoD2's: a bot is a client with no address that
+//! reads its reliable commands straight off the ring, answers them through
+//! [`Cod4Server::client_command`] and moves by its cmds once a frame in
+//! `SV_PreFrame`'s bot slot. The management pass is `server/bot_admin.rs` over
+//! `engine/bots.rs`.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -155,9 +152,8 @@ impl Cod4Server {
     }
 
     /// The frame's bots, in `SV_PreFrame`'s bot slot: the admin, then the
-    /// shared driver (`bots::driver::step`): a bot connected since enters
-    /// the world, then every bot reads its new server commands, answers
-    /// them and sends its cmds.
+    /// shared driver (`bots::driver::step`). A bot connected since enters the
+    /// world first.
     pub(super) fn step_bots(&mut self) {
         {
             let _p = crate::tick_profile::phase("head/bots/admin");
@@ -210,10 +206,9 @@ impl Cod4Server {
             .collect()
     }
 
-    /// A bot connected since its last tick enters the world
-    /// (`ClientBegin`) once the level has run `BOT_LOAD_MS`; every bot in
-    /// it reads all its reliable commands and acknowledges them. A dropped
-    /// bot's brain goes.
+    /// A bot connected since its last tick enters the world once the level has
+    /// run `BOT_LOAD_MS`; every bot in it reads and acknowledges its reliable
+    /// commands. A dropped bot's brain goes.
     fn enter_bots(&mut self) {
         let mut inbox: BTreeMap<usize, Vec<String>> = BTreeMap::new();
         let loaded = match (self.game.level.as_ref(), self.game.bots.as_mut()) {
@@ -426,11 +421,9 @@ impl BotWorld for Cod4Server {
             .collect()
     }
 
-    /// 1.7's `kill` wants `sv_cheats` (`Cod4Level::kill_command`). Without
-    /// it a player held in a crease still has the team menu: spectator,
-    /// whose stock `menuSpectator` suicides a living player, then its team
-    /// again, whose class menu the bot answers ([`Self::take_orders`]). A
-    /// dry bot's `kill` goes out as it is and is refused.
+    /// 1.7's `kill` wants `sv_cheats`. Without it a player held in a crease goes through
+    /// the team menu: spectator, whose stock `menuSpectator` suicides him, then his team
+    /// again. A dry bot's `kill` goes out as it is and is refused.
     fn respawn(&mut self, slot: usize, team: i32, why: Respawn) -> Vec<String> {
         let cheats = crate::game::builtins::cvar::atoi(self.cvar("sv_cheats")) != 0;
         let menu = <super::Cod4Game as BotGame>::team_menu(self);
@@ -700,9 +693,8 @@ impl BotGame for super::Cod4Game {
         &self.cfg.gametype
     }
 
-    /// With a fresh profile's stats, as a new player's client sends them:
-    /// `Callback_PlayerConnect` kicks a client whose class stats read 0
-    /// (`_globallogic.gsc`'s stat integrity check), and a `fast_restart`
+    /// With a fresh profile's stats: `Callback_PlayerConnect` kicks a client
+    /// whose class stats read 0 (`_globallogic.gsc`), and a `fast_restart`
     /// hands the level the slot's own block.
     fn admit_bot(e: &mut Cod4Server, slot: usize, userinfo: &str) {
         e.admit(
@@ -739,9 +731,8 @@ mod tests {
     use std::rc::Rc;
     use std::time::{Duration, Instant};
 
-    /// A round restart under the same gametype keeps the bots' world (and
-    /// the graph over it); another gametype on the same map, whose brush
-    /// entities differ, builds it again (BUG-057). Needs `COD4_DIR`.
+    /// Its brush entities differ. A round restart under the same gametype keeps
+    /// the world and its graph.
     #[test]
     fn cod4_bots_rebuild_their_world_for_another_gametype_on_the_map() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -782,11 +773,8 @@ mod tests {
         assert!(!Rc::ptr_eq(&sd, &war), "the war world stayed under sd");
     }
 
-    /// Two bots on a fresh mp_crash `koth` level enter it as a loading
-    /// client would ([`crate::bots::cod4::BOT_LOAD_MS`]): by their first
-    /// spawn `spawnPerFrameUpdate` has reached every spawn point, so
-    /// `getSpawnpoint_NearTeam` runs clean, and both spawn. Needs
-    /// `COD4_DIR`.
+    /// They enter as a loading client would ([`crate::bots::cod4::BOT_LOAD_MS`]):
+    /// `spawnPerFrameUpdate` has reached every spawn point by then.
     #[test]
     fn cod4_bots_spawn_clean_on_a_fresh_koth_level() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1005,11 +993,8 @@ mod tests {
         }
     }
 
-    /// The client picks "Follow me" (`quickcommands` row 1):
-    /// `_quickmessages.gsc` plays `UK_mp_cmd_followme` on him, the bots'
-    /// pass reads the call and a bot escorts him. The escort answers "Yes
-    /// sir": the client hears `UK_mp_rsp_yessir` from its body and reads
-    /// its team chat line. Needs `COD4_DIR`.
+    /// `quickcommands` row 1: the bots' pass reads the call
+    /// `_quickmessages.gsc` plays on him.
     #[test]
     fn a_cod4_follow_me_draws_an_escort_and_a_yes_sir() {
         let Some(mut y) = Yard::new() else {
@@ -1038,9 +1023,7 @@ mod tests {
         assert!(y.told(dealt, "QUICKMESSAGE_YES_SIR"), "no chat line");
     }
 
-    /// Each quick message a CoD4 bot yells with, as the client hears and
-    /// reads it: every row of [`yell::COD4`] says the line its yell means,
-    /// and none is dropped. Needs `COD4_DIR`.
+    /// Every row of [`yell::COD4`], and none is dropped.
     #[test]
     fn a_cod4_bots_yells_say_what_they_mean() {
         use yell::Yell::*;
@@ -1071,10 +1054,8 @@ mod tests {
         }
     }
 
-    /// A bot that has just yelled still leaves a crease through the team
-    /// menu: `_quickmessages.gsc`'s `wait 2` holds the script's menu loop,
-    /// and an answer sent into it is lost. The wait is 40 frames, so 4 s at
-    /// `sv_fps` 10. Needs `COD4_DIR`.
+    /// `_quickmessages.gsc`'s `wait 2` holds the menu loop, which loses an
+    /// answer sent into it. 40 frames, so 4 s at `sv_fps` 10.
     #[test]
     fn a_cod4_bot_that_yelled_still_answers_the_team_menu() {
         let Some(mut y) = Yard::new() else {
@@ -1097,9 +1078,8 @@ mod tests {
         assert!(y.playing(bot), "the bot never came back at sv_fps 10");
     }
 
-    /// The way out of a crease that waits behind a yell is dropped once the
-    /// bot came free of the spot or died: it keeps its life, or takes the
-    /// plain respawn. Needs `COD4_DIR`.
+    /// Its way out waits behind the yell and is dropped: it keeps its life, or
+    /// takes the plain respawn.
     #[test]
     fn a_cod4_bot_that_yelled_and_came_free_stays_on_its_team() {
         let Some(mut y) = Yard::new() else {
@@ -1126,10 +1106,8 @@ mod tests {
         assert!(y.playing(died), "no respawn");
     }
 
-    /// A bot stranded in a pit walks and jumps about in it. Its way out
-    /// waits behind a yell through both. It does not go out while the bot is
-    /// up where the graph reads no pit, and goes out as it comes down.
-    /// Needs `COD4_DIR`.
+    /// Its way out waits behind the yell through walks and jumps, and goes out
+    /// as it comes down, where the graph reads the pit again.
     #[test]
     fn a_cod4_bot_that_yelled_and_jumped_in_a_pit_still_leaves() {
         let Some(mut y) = Yard::new() else {
@@ -1189,9 +1167,7 @@ mod tests {
         assert_eq!(y.teams(bot), [away, TEAM_ALLIES]);
     }
 
-    /// The balancer moves a bot that yelled and died once the script's menu
-    /// loop reads its team answer again, so the bot is on the side its
-    /// brain answers for. Needs `COD4_DIR`.
+    /// Once the menu loop reads its team answer again.
     #[test]
     fn a_cod4_bot_that_yelled_and_died_moves_when_its_menus_answer() {
         let Some(mut y) = Yard::new() else {
@@ -1224,9 +1200,7 @@ mod tests {
         );
     }
 
-    /// The roster's bot flag, which keeps a bot out of `numVotingClients`,
-    /// survives `fast_restart` and a map change (BUG-042: each level's
-    /// `ClientConnect` cleared it).
+    /// The flag keeps a bot out of `numVotingClients`.
     #[test]
     fn cod4_bots_stay_marked_across_restarts_and_map_changes() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1256,12 +1230,8 @@ mod tests {
         assert!(marked(&sv), "after the map change");
     }
 
-    /// Four shooting bots on mp_crash `war` for 100 s: every one comes
-    /// through the team and class menus to a spawn, the graph carries
-    /// mantles, a bot mantles, and somebody kills somebody else. Then
-    /// `map mp_crash` loads the level again and every bot plays again
-    /// through the menus it reopens. Needs `COD4_DIR`; ~15 s in the test
-    /// profile, the graph's build included.
+    /// Four shooting bots on `war` for 100 s, then `map mp_crash` loads the
+    /// level again and they come back through its menus.
     #[test]
     #[ignore = "a 100 s match and a map change, ~15 s"]
     fn cod4_bots_join_roam_mantle_fight_and_rejoin_on_mp_crash() {
@@ -1367,10 +1337,8 @@ mod tests {
         Some(None)
     }
 
-    /// A bot on mp_backlot's ground floor under the upstairs crouch SAW
-    /// (393), its team having seen an enemy down the gun's lane: no
-    /// straight walk reaches the spot behind the gun, so it walks there
-    /// over the graph, up the stairs, and mans it. Needs `COD4_DIR`.
+    /// No straight walk reaches the spot behind the gun; the team has seen an
+    /// enemy down its lane.
     #[test]
     fn cod4_bot_walks_upstairs_to_backlots_saw() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1432,9 +1400,7 @@ mod tests {
         assert!(manned - placed < 300, "manned {} ticks on", manned - placed);
     }
 
-    /// A bot at rest in mp_strike's crease at (-1763.1, -905.7, 22.0),
-    /// which holds a body under every key on retail 1.7 too, leaves it through the team menu
-    /// without `sv_cheats`, which 1.7's `kill` wants. Needs `COD4_DIR`.
+    /// The crease holds a body under every key, on retail 1.7 too.
     #[test]
     fn cod4_bot_held_in_a_crease_respawns_without_cheats() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1490,11 +1456,8 @@ mod tests {
         assert_eq!(after, team, "the bot came back on another team");
     }
 
-    /// mp_citystreets' curb pin at (4735.39, 612.63, -3.63): the body rests
-    /// off the ground between the curb's slope and the face north of it,
-    /// and no move key frees it, on retail as on ours; only a jump into
-    /// the climb pmove offers there does. A bot
-    /// placed there gets out on its own. Needs `COD4_DIR`.
+    /// No move key frees the body, on retail as on ours: only a jump into the
+    /// climb pmove offers there.
     #[test]
     fn cod4_bot_held_by_citystreets_curb_climbs_out() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1546,9 +1509,7 @@ mod tests {
         assert!(out - placed < 300, "out {} ticks on", out - placed);
     }
 
-    /// Two bots on mp_crash `sd`, neither shooting: an attacker walks into
-    /// the bomb, carries it to a zone and plants it through the use key and
-    /// the briefcase, and the defender defuses it.
+    /// Neither shoots.
     #[test]
     fn cod4_bots_take_plant_and_defuse_the_sd_bomb() {
         let mut planted = false;
@@ -1564,9 +1525,6 @@ mod tests {
         assert!(t.is_some(), "planted {planted}");
     }
 
-    /// Two bots on mp_crash `sab`: one walks into the neutral bomb in the
-    /// middle, carries it to the other side's zone and plants it, and the
-    /// other side's bot defuses it.
     #[test]
     fn cod4_bots_take_plant_and_defuse_the_sab_bomb() {
         let mut planted = false;
@@ -1582,9 +1540,7 @@ mod tests {
         assert!(t.is_some(), "planted {planted}");
     }
 
-    /// Two bots on mp_crash `dom`: each team takes a flag by standing in
-    /// its zone, and a playerstate shows a sprint on the way
-    /// (`PMF_SPRINTING`), the key worked by `bots::cod4::sprint_key`.
+    /// `PMF_SPRINTING`, the key worked by `bots::cod4::sprint_key`.
     #[test]
     fn cod4_bots_sprint_to_dom_flags_and_capture_them() {
         let mut sprinted = false;
@@ -1605,9 +1561,8 @@ mod tests {
         assert!(sprinted, "no bot sprinted");
     }
 
-    /// A bot on mp_crash `koth` takes the radio: its stand is on the floor
-    /// inside the trigger, not the stair under it whose head only reaches
-    /// in.
+    /// Its stand is on the floor inside the trigger, not the stair under it
+    /// whose head only reaches in.
     #[test]
     fn cod4_bots_capture_the_koth_radio_on_mp_crash() {
         let Some(t) = objective_run("mp_crash", "koth", 1, 4000, |o, _| {
@@ -1621,13 +1576,8 @@ mod tests {
         assert!(t.is_some());
     }
 
-    /// The use key on a dropped weapon (`Player_GetUseList`'s item arm):
-    /// on mp_crash `war` a bot drops its gun through the stock
-    /// `dropWeaponForDeath`, another player stands over it looking down
-    /// and holds use; he takes it, hands over the weapon in hand as a new
-    /// item, and the dropped one is gone. Each gun keeps its camo: the item
-    /// sends `weapon + 128 * model` and the taker holds it on the dropper's
-    /// slot (cod4-client-view.md 4.7).
+    /// `Player_GetUseList`'s item arm. Each gun keeps its camo: the item sends
+    /// `weapon + 128 * model` (cod4-client-view.md 4.7).
     #[test]
     fn cod4_use_key_swaps_a_held_gun_for_a_dropped_one() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1806,8 +1756,7 @@ mod tests {
         n.parse::<i32>().expect("whole seconds") * 1000
     }
 
-    /// The bots' S&D fuse is the running script's `level.bombTimer`, which
-    /// stock `sd.gsc` sets from dvar `bombtimer`, 45 unless set.
+    /// `level.bombTimer`, off dvar `bombtimer`, 45 unless set.
     #[test]
     #[ignore = "loads a CoD4 sd level, ~2 s; run with --ignored"]
     fn the_fuse_matches_the_stock_script() {
@@ -1818,7 +1767,6 @@ mod tests {
         assert_eq!(BotWorld::bomb_fuse_ms(&sv), Some(stock));
     }
 
-    /// The bots' S&D defuse hold is the running script's
     /// `level.defuseTime`, dvar `defusetime`, 5 unless set.
     #[test]
     #[ignore = "loads a CoD4 sd level, ~2 s; run with --ignored"]

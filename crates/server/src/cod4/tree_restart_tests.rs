@@ -47,10 +47,8 @@ fn probe_rounds() -> Option<Vec<String>> {
     panic!("no `PROBE tree done` in 20 s");
 }
 
-/// Retail's take (cod4-collision.md 3.4.1.5.1.1): round 2's order differs
-/// from round 1's at five of the six spots, from the static models round 1
-/// pushed down. A tree built afresh at the restart logs round 1's order
-/// again.
+/// cod4-collision.md 3.4.1.5.1.1: round 2 differs at five of the six spots, from the static
+/// models round 1 pushed down. A tree built afresh logs round 1's order again.
 #[test]
 fn the_tree_restart_probe_logs_retails_two_rounds() {
     let Some(ours) = probe_rounds() else { return };

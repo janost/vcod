@@ -1,18 +1,8 @@
-//! The engine side of a CoD4 1.7 server (protocol 6 of `Game::Cod4`). The
-//! handshake (challenge, connect, the seven
-//! stats packets, the gamestate, the pure check) and the snapshots follow
-//! docs/research/cod4-handshake.md; the frame order is 1.7's `SV_Frame`
-//! (cod4-server-frame.md) through [`Cod4Game`]'s constants.
-//!
-//! The load walks the five common zones and the map's, and runs the level
-//! (`game::cod4::level::Cod4Level`): the gametype's bootstrap, whose
-//! configstrings and mirrored dvars go out in the gamestate, then each
-//! client's `ClientConnect`, `ClientBegin` on its first move, its `mr` menu
-//! answers, the spawns the script makes, and each cmd's pmove as it
-//! arrives. A snapshot carries the level's playerstate, the script's
-//! entities but the hidden ones and the playing clients' bodies, unculled
-//! as retail's, and the roster (docs/research/cod4-pmove.md 15). Without an
-//! install the level is bare: spectators float at the origin.
+//! The engine side of a CoD4 1.7 server (protocol 6 of `Game::Cod4`;
+//! cod4-handshake.md, cod4-server-frame.md): `Engine<Cod4Game>`, whose level is
+//! `game::cod4::level::Cod4Level`. Snapshots go out unculled, as retail's
+//! (cod4-pmove.md 15). Without an install the level is bare: spectators float
+//! at the origin.
 
 mod bots;
 mod cycle;
@@ -219,11 +209,8 @@ pub type Cod4Server = crate::engine::Engine<Cod4Game>;
 /// Every snapshot of a turn is built from one roster.
 type Cod4Snapshots = Option<(Vec<ClientState>, BTreeMap<u32, EntityState>)>;
 
-/// 1.7's `SV_FrameInternal` (0x8177010, cod4-server-frame.md): pings, then
-/// `SV_PreFrame` (bots, configstrings 0 and 1, the mirror), then per owed
-/// frame `G_RunFrame`, `SV_CheckTimeouts`, `SV_SendClientMessages` (the
-/// fragments of every slot first, then the new messages, the archive at its
-/// tail) and the heartbeat. Each cmd is thought as its packet arrives.
+/// 1.7's `SV_FrameInternal` (0x8177010) in the order of cod4-server-frame.md.
+/// Each cmd is thought as its packet arrives.
 impl crate::engine::GameModule for Cod4Game {
     type Client = Client;
     type Wire = Cod4Wire;
@@ -331,10 +318,8 @@ impl crate::engine::GameModule for Cod4Game {
         if snaps.is_none() {
             let _p = crate::tick_profile::phase("messages/snapshot world");
             let roster = e.roster();
-            // The roster's tag indices (`client_attachments`) are
-            // `G_UpdateClientInfo`'s `G_TagIndex` inside retail's frame, so
-            // their `d` goes out ahead of the snapshot that names them
-            // (cod4-player-anims.md 5).
+            // `G_UpdateClientInfo`'s `G_TagIndex` runs inside retail's frame, so the tags'
+            // `d` goes ahead of the snapshot that names them (cod4-player-anims.md 5).
             e.flush_game_commands();
             let world = e.game.level.as_mut().map_or_else(BTreeMap::new, |l| {
                 // The angles as 1.7's writer rounds them (`angle16_sent`).
@@ -352,13 +337,11 @@ impl crate::engine::GameModule for Cod4Game {
         let (roster, mut world) = (roster.clone(), world.clone());
         if let Some(l) = e.game.level.as_ref() {
             match l.killcam_entities(slot) {
-                // A killcam's follower sees the world as it was at the look
-                // back, each temp entity by the mask it was archived with
-                // (0x817a5b3), never a live one's.
+                // A killcam's follower sees the world at the look back, each
+                // temp entity by the mask it was archived with (0x817a5b3).
                 Some(old) => world = old,
-                // The temp entities a single-client scope keeps from the
-                // client the playerstate views as (`r.clientMask`,
-                // cod4-combat.md 4).
+                // Without the temp entities scoped to another client than the
+                // one viewed as (`r.clientMask`, cod4-combat.md 4).
                 None => {
                     let viewer = l
                         .playerstate(slot)
@@ -479,10 +462,9 @@ impl conn::ConnGame for Cod4Game {
             .netchan
             .transmit_block(c.link.last_client_command, &block)
     }
-    /// 0x8178aff..0x8178c98: a client in the world more than 28 messages
-    /// past its last acknowledge, LAN or not, is due `irand(0, 2^n) *
-    /// snapshotMsec` on, n counting such messages from 0 up to 8 and back
-    /// to 0 on any other (cod4-server-frame.md 12).
+    /// 0x8178aff..0x8178c98: a client in the world more than 28 messages past its last
+    /// acknowledge is due `irand(0, 2^n) * snapshotMsec` on, n counting such messages up to
+    /// 8 and back to 0 on any other (cod4-server-frame.md 12).
     fn back_off(e: &mut Cod4Server, slot: usize, sequence: i32) -> bool {
         let svs = e.core.sv_time_ms;
         let c = e.core.clients[slot].as_mut().unwrap();
@@ -700,17 +682,12 @@ impl Cod4Server {
         }
     }
 
-    /// `SV_SpawnServer`: the zones (the five common ones, then the map's),
-    /// `default_mp.cfg`, the level (the gametype's bootstrap over the
-    /// zones, the engine's cvars handed to it), three 100 ms frames, the
-    /// baselines, the intermission spot off the map's entities and the
-    /// pure lists. `None` runs a bare server: no script, the spectators
-    /// float at the origin and nothing is pure.
+    /// `SV_SpawnServer`: the zones, `default_mp.cfg`, the level, three 100 ms
+    /// frames, the baselines, the intermission spot and the pure lists. `None`
+    /// runs a bare server.
     pub fn load(&mut self, install: Option<&Install>) -> anyhow::Result<()> {
-        // `fs_game` (a `+set` ahead of the load) picks the mod's zone and
-        // iwds (cod4-fastfile.md 13).
-        // The Linux server keeps `fs_game` lowercased (VERIFIED live,
-        // cod4-fastfile.md 13).
+        // `fs_game` picks the mod's zone and iwds; the Linux server keeps it
+        // lowercased (cod4-fastfile.md 13).
         let fs_game = self.game.cvars().get("fs_game").to_ascii_lowercase();
         self.game.cvars_mut().set("fs_game", &fs_game);
         self.game.install = install.map(|i| i.clone().with_fs_game(Some(&fs_game)));
@@ -740,10 +717,8 @@ impl Cod4Server {
             self.game.cvars.constrain(name, domain, flags);
         }
         self.game.cvars.apply_latched_of(&["ui_maxclients"]);
-        // 1.7 only reads the new value (0x8174a68..0x8174a87) and its loops
-        // stop there, leaving a client past it unheard till he times out;
-        // CoD2's rule keeps him (cod4-map-cycle.md 1), and the raise is not
-        // a change the next round restart spawns for.
+        // 1.7 only reads the new value (0x8174a68..0x8174a87) and leaves a client past it
+        // unheard till he times out; CoD2's rule keeps him (cod4-map-cycle.md 1).
         self.game.cfg.max_clients = self.change_max_clients(|_| true);
         self.game.cvars.clear_modified("sv_maxclients");
         self.game.cfg.gametype = self.game.cvars.get("g_gametype").to_string();
@@ -781,10 +756,8 @@ impl Cod4Server {
         };
         zones.push(walked.assets);
         self.game.zones = zones;
-        // The engine's `default_mp.cfg` under the command line's sets, as
-        // CoD2's server runs its own (cod2-protocol.md 15.4). Retail execs
-        // it and its `exec`s "from disk", out of the iwds, before any zone
-        // loads (cod4-gsc.md 7).
+        // Under the command line's sets. Retail execs it and its `exec`s out of
+        // the iwds, before any zone loads (cod4-gsc.md 7).
         let dirs = install.iwd_dirs();
         let iwds = vcod_common::pk3::Pk3Fs::open_iwd_layers(&dirs[0], &dirs[1..])?;
         let cfg = iwd_cfg(&iwds, "default_mp.cfg", 0);
@@ -934,10 +907,9 @@ impl Cod4Server {
         self.int("sv_pure") != 0
     }
 
-    /// Configstrings 0, 1 and 2 and the dvar mirror (20..147, 148..275),
-    /// written at a spawn, which clears their modified bits (0x8174fe4..
-    /// 0x8175033). The spawn emptied every slot first (0x8174ba1..
-    /// 0x8174bce), so the block comes out sorted.
+    /// Configstrings 0, 1 and 2 and the dvar mirror (20..147, 148..275), written at a
+    /// spawn, which clears their modified bits (0x8174fe4..0x8175033). The spawn emptied
+    /// every slot first (0x8174ba1..0x8174bce), so the block comes out sorted.
     fn write_engine_configstrings(&mut self) {
         use crate::cvars::flag;
         self.core.configstrings[0] = self.serverinfo();
@@ -962,11 +934,9 @@ impl Cod4Server {
             .take_modified_flags(flag::ANY_SERVERINFO | flag::SYSTEMINFO | flag::MIRRORED);
     }
 
-    /// `SV_PreFrame`'s configstrings (0x8176f5d..0x8176fd4): 0 again when
-    /// a write changed a serverinfo dvar (4, or a script's 0x400) since the
-    /// last frame, 1 when a systeminfo one (8), the mirror when a mirrored
-    /// one, each sent at once and only where it changed
-    /// (cod4-handshake.md 2.1, 2.1.1).
+    /// `SV_PreFrame`'s configstrings (0x8176f5d..0x8176fd4): 0 and 1 and the mirror again
+    /// when a write changed a dvar flagged 4 (or a script's 0x400), 8 or mirrored since the
+    /// last frame, only where it changed (cod4-handshake.md 2.1, 2.1.1).
     fn refresh_info_configstrings(&mut self) {
         use crate::cvars::flag;
         if self
@@ -1000,11 +970,9 @@ impl Cod4Server {
         serverinfo_of(self.game.cvars())
     }
 
-    /// `G_InitGame`'s log (0x80b5782..0x80b5ac7): `g_log` empty prints
-    /// `Not logging to disk.`; else the file opens (`g_logSync`'s mode)
-    /// and takes the separator and `InitGame: <serverinfo>` at `now`, the
-    /// new `level.time` (VERIFIED live, games_mp.log). With no home path
-    /// (a test's server) nothing is written.
+    /// `G_InitGame`'s log (0x80b5782..0x80b5ac7): an empty `g_log` prints `Not logging to
+    /// disk.`, else the file takes the separator and `InitGame: <serverinfo>` at `now`, the
+    /// new `level.time`. With no home path nothing is written.
     fn init_game_log(&mut self, info: &str, now: i32) {
         let cv = match &self.game.level {
             Some(l) => &l.rt.host.cvars,
@@ -1109,11 +1077,9 @@ impl Cod4Server {
         info_sorted(pairs.into_iter())
     }
 
-    /// `SV_MasterHeartbeat("COD-4")` (0x81780e4): at `dedicated 2` only,
-    /// every 180 s (cod4-server-frame.md 5), to `sv_master1..5`, with
-    /// `master.cod.pm` while `sv_master1` is empty, on the CoD4 port,
-    /// through the masters every game beats ([`crate::master::Masters`]);
-    /// `flatline` is `SV_Shutdown`'s, past the timer (0x817847a).
+    /// `SV_MasterHeartbeat("COD-4")` (0x81780e4): at `dedicated 2` only, every 180 s
+    /// (cod4-server-frame.md 5), to `sv_master1..5`, with `master.cod.pm` while
+    /// `sv_master1` is empty. `flatline` is `SV_Shutdown`'s, past the timer (0x817847a).
     fn heartbeat(&mut self, flatline: bool) {
         let cvars = self.game.cvars();
         self.core
@@ -1142,9 +1108,8 @@ impl Cod4Server {
         let restarted = i32::from(m.server_id) & 0xf0 == self.game.server_id & 0xf0;
         let c = self.core.clients[slot].as_ref().unwrap();
         let resend = m.message_ack > c.gamestate_message;
-        // A message of the running level reads to its `clc_EOF` before the
-        // netchan takes it (`engine::conn::incoming`): a forged or garbled
-        // one runs nothing and moves neither the sequence nor the address.
+        // Read to its `clc_EOF` before the netchan takes it: a forged or garbled one runs
+        // nothing and moves neither the sequence nor the address.
         let ops = if c.state > State::Connected && !stale {
             let key = clmsg::usercmd_key(
                 self.core.checksum_feed,
@@ -1220,9 +1185,8 @@ impl Cod4Server {
             return;
         }
         if stale && restarted {
-            // A message from before a `fast_restart` (0x816c466 kept the
-            // high nibble): nothing read, a loading client into the world
-            // (`SV_ExecuteClientMessage`, cod4-map-cycle.md 2).
+            // From before a `fast_restart` (0x816c466 kept the high nibble): nothing read,
+            // a loading client into the world (cod4-map-cycle.md 2).
             self.enter_world(slot);
             return;
         }
@@ -1264,10 +1228,9 @@ impl Cod4Server {
         }
     }
 
-    /// One `clc_clientCommand`. False when the client was dropped. One
-    /// from the last level's messages (`from_old`) runs only the engine's
-    /// `disconnect` and `userinfo` (Q3's `SV_ExecuteClientCommand` rule,
-    /// INFERRED).
+    /// One `clc_clientCommand`; false when the client was dropped. One from the
+    /// last level (`from_old`) runs only `disconnect` and `userinfo` (Q3's
+    /// rule, not measured).
     fn client_command(&mut self, slot: usize, seq: i32, text: &[u8], from_old: bool) -> bool {
         let text: String = text.iter().map(|&b| char::from(b)).collect();
         match self.take_client_command(slot, seq, &text) {
@@ -1309,9 +1272,8 @@ impl Cod4Server {
             // `ClientUserinfoChanged` (0x80a8068) for the game's name.
             Some("userinfo") => {
                 c.set_userinfo(args.get(1).map_or("", String::as_str));
-                // Never the LAN rate: `SV_UserinfoChanged` gives it only
-                // below `dedicated 2` (0x817038f), which cod4_lnxded's
-                // read-only `dedicated` never is (cod4-handshake.md 15).
+                // Never the LAN rate: `SV_UserinfoChanged` gives it only below `dedicated
+                // 2` (0x817038f), which cod4_lnxded never is (cod4-handshake.md 15).
                 c.rates = link::Rates::of(&c.link.userinfo, false, 1);
                 c.voice.send = voice::wants_voice(&c.link.userinfo);
                 if let Some(level) = self.game.level.as_mut() {
@@ -1389,10 +1351,9 @@ impl Cod4Server {
         true
     }
 
-    /// `ClientCommand` for what the engine leaves to the game: `mr`
-    /// (`mr <serverId> <menu> <response>`, the walk capture's `mr 16 8
-    /// allies`, cod4-netfields.md 8), `say`, `say_team`, `score`, `kill`,
-    /// the votes and `setviewpos`.
+    /// `ClientCommand` for what the engine leaves to the game: `mr <serverId>
+    /// <menu> <response>` (cod4-netfields.md 8), `say`, `say_team`, `score`,
+    /// `kill`, the votes and `setviewpos`.
     fn game_command(&mut self, slot: usize, args: &[String], text: &str) {
         let server_id = self.game.server_id;
         let pings: Vec<Option<i32>> = self
@@ -1489,10 +1450,9 @@ impl Cod4Server {
         self.flush_game_commands();
     }
 
-    /// `SV_UserMove` (0x8172560): the delta base and ping, a primed client
-    /// into the world with its first cmd as the last thought, the pure check (0x81727b8: no `cp` drops with
-    /// `EXE_CANNOTVALIDATEPURECLIENT`, a failed one `EXE_UNPURECLIENTDETECTED`,
-    /// cod4-handshake.md 8), then each cmd newer than the last thought.
+    /// `SV_UserMove` (0x8172560): the delta base and ping, a primed client into
+    /// the world, the pure check (0x81727b8, cod4-handshake.md 8), then each
+    /// cmd newer than the last thought.
     fn user_move(
         &mut self,
         slot: usize,
@@ -1516,9 +1476,8 @@ impl Cod4Server {
             c.link.ping_ring[message_ack as usize % PACKET_BACKUP].1 = now;
         }
         if c.state == State::Primed {
-            // `SV_ClientEnterWorld(cl, &cmds[0])`: the first cmd is the
-            // last thought, whatever the last level's was (0x817288e..
-            // 0x81728a2, cod4-netfields.md 14.3.3).
+            // `SV_ClientEnterWorld(cl, &cmds[0])`: the first cmd is the last
+            // thought (0x817288e..0x81728a2, cod4-netfields.md 14.3.3).
             c.last_cmd_time = cmds[0].server_time;
             self.enter_world(slot);
         }
@@ -1544,7 +1503,6 @@ impl Cod4Server {
                 continue;
             }
             c.last_cmd_time = cmd.server_time;
-            // No pmove yet: the cmd moves the clock and the view.
             c.extra.command_time = cmd.server_time;
             if let Some(level) = self.game.level.as_mut() {
                 use crate::game::cod4::level::Inactivity;
@@ -1595,13 +1553,9 @@ impl Cod4Server {
         self.transmit_gamestate(slot, w.into_ops());
     }
 
-    /// `SV_DropClient` (0x817096e): the slot turns `CS_ZOMBIE`; everyone
-    /// else reads `e "\x15<name>^7 \x14<reason>"` (`EXE_LEFTGAME` for a
-    /// disconnect; no `\x14` for a reason the server's strings lack,
-    /// cod4-handshake.md 2) and `K <slot>`; a client in the world its reason as
-    /// `w "<reason>"` on the zombie's next message (VERIFIED live for
-    /// `EXE_CANNOTVALIDATEPURECLIENT`), one still loading as an OOB
-    /// `disconnect <reason>`.
+    /// `SV_DropClient` (0x817096e; cod4-handshake.md 2): the slot turns `CS_ZOMBIE`, everyone else
+    /// reads `e "\x15<name>^7 \x14<reason>"` (no `\x14` for a reason the server's strings lack)
+    /// and `K <slot>`, the client his `w` or, still loading, an OOB `disconnect`.
     fn drop_client(&mut self, slot: usize, reason: &str) {
         let Some(c) = self.core.clients[slot].as_mut() else {
             return;
@@ -1649,10 +1603,9 @@ impl Cod4Server {
             .is_some_and(|z| z.localize.iter().any(|l| l.name.eq_ignore_ascii_case(key)))
     }
 
-    /// `SV_CheckTimeouts` (0x8175830, cod4-server-frame.md 3): a future
-    /// `lastPacketTime` clamped, a zombie silent `sv_zombietime` freed, a
-    /// client silent past `sv_timeout` (`sv_connectTimeout` while loading)
-    /// dropped on its sixth stale call.
+    /// `SV_CheckTimeouts` (0x8175830, cod4-server-frame.md 3): a zombie silent
+    /// `sv_zombietime` is freed, a client silent past `sv_timeout`
+    /// (`sv_connectTimeout` while loading) dropped on his sixth stale call.
     fn check_timeouts(&mut self) {
         let svs = self.core.sv_time_ms;
         let active = svs - self.int("sv_timeout") * 1000;
@@ -1824,9 +1777,8 @@ impl Cod4Server {
             level.connect(slot, link.raw_name(), self.game.spot);
             level.set_guid(slot, &guid);
         }
-        // `Sys_IsLANAddress` with the subnet table (0x81d59c8), the
-        // pacing's and the ping limits' test; only the challenge takes
-        // the subnet-blind one (cod4-handshake.md 15).
+        // `Sys_IsLANAddress` with the subnet table (0x81d59c8); only the
+        // challenge takes the subnet-blind test (cod4-handshake.md 15).
         let lan = link::Lan::Cod2.is_lan(from.ip());
         self.core.clients[slot] = Some(Client::connected(
             link,
@@ -1879,12 +1831,9 @@ fn serverinfo_of(cvars: &crate::cvars::Cvars) -> String {
     )
 }
 
-/// A config file out of the iwds with each `exec <name>` line replaced by
-/// that file's text, as `Cbuf` runs it; a file no iwd holds reads as
-/// empty. `server_map.cfg` (in `iw_00.iwd`) sets `sv_mapRotation`. `iw_00.iwd` holds two
-/// `default_mp_gamesettings.cfg`, and retail reads the later one: no
-/// `scr_game_playerwaittime` line, so the prematch waits the script's 15 s
-/// (VERIFIED live, rcon and the game end time 619800).
+/// A config file out of the iwds with each `exec <name>` line replaced by that file's text; one no
+/// iwd holds reads as empty. `iw_00.iwd` holds two `default_mp_gamesettings.cfg`, and retail reads
+/// the later: no `scr_game_playerwaittime` line, so the prematch waits 15 s.
 fn iwd_cfg(fs: &dyn vcod_common::asset_source::AssetSource, name: &str, depth: u32) -> String {
     let Some(raw) = fs.read(name) else {
         return String::new();
@@ -1905,12 +1854,9 @@ fn iwd_cfg(fs: &dyn vcod_common::asset_source::AssetSource, name: &str, depth: u
     out
 }
 
-/// Whether a command goes `SV_CMD_CAN_IGNORE`, read off its letter: the
-/// menu notify `J` (the walk capture's four `J "1"` in a row, never
-/// squashed, VERIFIED live), the team and player scores `G`, `H`, `I`, the
-/// game messages `c`, `e`, `f`, `g` and the `iPrintLn` whose letter a
-/// player argument cost it (the capture's ` "MP_CONNECTED\x15walker^7"`),
-/// the chat lines `h`, `i`. Everything else is `SV_CMD_RELIABLE`.
+/// Whether a command goes `SV_CMD_CAN_IGNORE`, by letter: the menu notify `J`, the scores
+/// `G`, `H`, `I`, the game messages `c`, `e`, `f`, `g`, the `iPrintLn` whose letter a
+/// player argument cost it, and the chat lines `h`, `i`.
 fn ignorable(text: &str) -> bool {
     matches!(
         text.as_bytes().first(),
@@ -1941,9 +1887,8 @@ fn new_commands(ops: &[ClOp], last: i32) -> Option<i32> {
 }
 
 /// `MSG_WriteDeltaPlayerstate`'s test for leaving origin and velocity out
-/// (`cod4_lnxded` 0x813f5b5..0x813f615): the move's predicted origin within
-/// 0.1 of `ps`'s (its square at most the float 0.01 at 0x8209644) and its
-/// time `commandTime` (cod4-netfields.md 3).
+/// (0x813f5b5..0x813f615): the move's predicted origin within 0.1 of `ps`'s (its square at
+/// most the float 0.01 at 0x8209644) and its time `commandTime` (cod4-netfields.md 3).
 fn origin_echoed(ps: &PlayerState, (origin, time): ([f32; 3], i32)) -> bool {
     let at = vcod_cod4::ps_word!(3 "origin");
     let d2: f64 = (0..3)
@@ -1954,10 +1899,7 @@ fn origin_echoed(ps: &PlayerState, (origin, time): ([f32; 3], i32)) -> bool {
 }
 
 /// A spectator floating at the intermission spot: the fields the retail
-/// spectator's first snapshot carries (`play-1.7-spec.txt`, VERIFIED live:
-/// `pm_type` 4, `eFlags` 2, gravity 800, `moveSpeedScaleMultiplier` 1, the
-/// depth of field's 6 and 1.8, `throwBackGrenadeOwner` and
-/// `viewlocked_entNum` 1023, `stats[3]` 63, `stats[4]` 1).
+/// spectator's first snapshot carries (`play-1.7-spec.txt`).
 fn spectator_ps(slot: usize, origin: [f32; 3], angles: [f32; 3], command_time: i32) -> PlayerState {
     let mut ps = PlayerState::default();
     let mut set = |name: &str, v: u32| {
@@ -2015,12 +1957,9 @@ fn intermission_spot(ents: &[Vec<(String, String)>]) -> Option<([f32; 3], [f32; 
     Some((vec("origin")?, vec("angles").unwrap_or([0.0; 3])))
 }
 
-/// `sv_referencedFFNames` and their byte sizes: `code_post_gfx_mp`, the
-/// map, `common_mp` on every 1.7 capture (VERIFIED, cod4-handshake.md 8),
-/// then a mod's `<fs_game>/mod`; a usermap as `usermaps/<map>` and, when
-/// it has one, `usermaps/<map>_load`, both sizes under its slot. The mod's
-/// and the usermap's shapes are `DB_ReferencedFastFiles`', INFERRED
-/// (cod4-fastfile.md 13).
+/// `sv_referencedFFNames` and their byte sizes: `code_post_gfx_mp`, the map,
+/// `common_mp` (cod4-handshake.md 8), then a mod's `<fs_game>/mod`; a usermap
+/// under `usermaps/<map>`. The last two are not measured (cod4-fastfile.md 13).
 fn referenced_fastfiles(install: &Install, lang: &str, map: &str) -> Vec<(String, String)> {
     use vcod_cod4::install::ZoneOrigin;
     let size = |p: &Path| std::fs::metadata(p).map_or(0, |m| m.len());
@@ -2052,11 +1991,8 @@ fn referenced_fastfiles(install: &Install, lang: &str, map: &str) -> Vec<(String
 }
 
 /// The non-localized iwds of `iwds` a file was read from, lowest priority
-/// first (`main/iw_11 mods/modwarfare/z_modwarfare` on retail, VERIFIED
-/// live), each as `<game>/<name>` and its checksum; the `fs_game`
-/// directory's named under `fs_game`, a usermap's (`usermap`) under
-/// `usermaps/<map>` (`FS_AddGameDirectory`'s name for it,
-/// INFERRED).
+/// first, each as `<game>/<name>` and its checksum: the mod's under `fs_game`,
+/// a usermap's under `usermaps/<map>` (not measured).
 fn referenced_iwds(
     iwds: &vcod_common::pk3::Pk3Fs,
     fs_game: &str,
@@ -2082,11 +2018,9 @@ fn referenced_iwds(
     out
 }
 
-/// `FS_LoadedIwdChecksums` and `FS_LoadedIwdNames` over the non-localized
-/// iwds of [`Install::iwd_dirs`] (lowest priority first), search order
-/// first: the mod's, a usermap's, then `main`'s last name first (`iw_13`
-/// leads, VERIFIED live), and each sum keyed with the gamestate's feed
-/// for the `cp` check.
+/// `FS_LoadedIwdChecksums` and `FS_LoadedIwdNames` over the non-localized iwds,
+/// search order first: the mod's, a usermap's, then `main`'s last name first;
+/// and each sum keyed with the gamestate's feed for the `cp` check.
 fn pure_lists(dirs: &[PathBuf], feed: i32) -> anyhow::Result<Iwds> {
     let mut out = Iwds::default();
     for dir in dirs.iter().rev() {
@@ -2147,14 +2081,9 @@ fn flood_exempt(text: &str) -> bool {
         .any(|p| text.as_bytes().starts_with(p))
 }
 
-/// `SV_ClientCommand`'s flood rule (`cod4_lnxded` 0x8170c97..0x8170f97,
-/// cod4-handshake.md 16): whether `text` may reach the game. Under
-/// `sv_floodprotect` n, an active client's command other than one opening
-/// `team `, `score` or `mr ` (case for case) is refused when no count is
-/// left and it comes inside 800 ms of the last counted one; each counted
-/// one, refused or not, sets the count to n - 1 past the window or takes
-/// one off it inside, and opens a new window. The engine's own commands
-/// run either way.
+/// `SV_ClientCommand`'s flood rule (0x8170c97..0x8170f97, cod4-handshake.md 16): whether
+/// `text` may reach the game. `team `, `score` and `mr ` never count; each counted command,
+/// refused or not, opens a new 800 ms window. The engine's own run either way.
 fn flood_check(c: &mut Client, floodprotect: i32, svs: i32, text: &str) -> bool {
     if floodprotect == 0 || c.state != State::Active || flood_exempt(text) {
         return true;
@@ -2246,10 +2175,8 @@ mod heartbeat_tests {
         }
     }
 
-    /// An empty `sv_master1` beats `master.cod.pm` on 20810 at `dedicated
-    /// 2`, and nothing at the default `dedicated 1`; a resolved name takes
-    /// the CoD4 port, and a set `sv_master1` beats its host at the next
-    /// beat the `heartbeat` command forces.
+    /// On 20810 at `dedicated 2`, nothing at the default 1. A set `sv_master1`
+    /// beats its host at the beat the `heartbeat` command forces.
     #[test]
     fn dedicated_2_beats_master_cod_pm_by_default() {
         let cfg = Cod4Config {

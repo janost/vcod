@@ -1,10 +1,7 @@
 //! The killstreak hardpoints on ours over the kill pair's join
-//! (`test_harness::ours_hooked`, mp_crash `war`): the axis shooter calls in
-//! the stock scripts' airstrike (`_hardpoints.gsc`'s `useAirstrike`, what
-//! a confirmed location runs) and helicopter (`triggerHardpoint
-//! ("helicopter_mp")`, what selecting the item runs) on the allied target,
-//! and the target's snapshots carry the planes and the helicopter while
-//! the damage lands (docs/research/cod4-gsc.md 3.2). Needs `COD4_DIR`.
+//! (`test_harness::ours_hooked`): the axis shooter calls in the stock scripts'
+//! airstrike and helicopter on the allied target, whose snapshots carry the
+//! planes and the helicopter while the damage lands (cod4-gsc.md 3.2).
 
 use glam::Vec3;
 use vcod_gsc::{EntId, Host, Value};
@@ -32,11 +29,9 @@ struct Seen {
 type Call<'a> = &'a dyn Fn(&mut Cod4Level, EntId, Vec3);
 type Each<'a> = &'a mut dyn FnMut(&mut Cod4Level, &mut [Probe], i32);
 
-/// The pair joined, the shooter held still, the target moved to
-/// [`TARGET_EYE`], `cvars` set 2 s before [`CALL_MS`] (past a second of
-/// `heli_update_global_dvars`' loop), `call` run on the level at
-/// [`CALL_MS`] with the shooter's entity and the target's origin, `each`
-/// after it every tick with the probes, and the server run to `until`.
+/// The pair joined, the shooter held still, the target moved to [`TARGET_EYE`], `cvars` set
+/// 2 s before [`CALL_MS`] (past `heli_update_global_dvars`' loop), `call` run at
+/// [`CALL_MS`], `each` after it every tick, and the server run to `until`.
 fn run(until: i32, cvars: &[(&str, &str)], call: Call, each: Each) -> Option<Seen> {
     let classes = ["mr {sid} 15 assault_mp,0"; 2];
     run_classes(until, cvars, classes, &mut |_, _, _| {}, call, each)
@@ -147,10 +142,8 @@ fn new_bomb(level: &mut Cod4Level) -> Option<(Vec3, Vec3)> {
     })
 }
 
-/// The airstrike: three `ET_PLANE`s with the shooter's team (axis, 1) and
-/// slot (1) in `teamAndOwnerIndex` fly over, and the bombs'
-/// `losRadiusDamage` hurts the target, stood where the first bomblet's
-/// trace (55 down the bomb's heading) meets the ground as the bomb opens.
+/// The target stands where the first bomblet's trace meets the ground, 55 down
+/// the bomb's heading; `losRadiusDamage` hurts him.
 #[test]
 fn an_airstrike_flies_three_planes_and_hurts_the_target() {
     let mut placed = false;
@@ -239,11 +232,8 @@ fn in_view(level: &mut Cod4Level) -> bool {
     true
 }
 
-/// The helicopter on its path: an `ET_HELICOPTER` with its owner and
-/// model reaches the target's snapshots and flies (its origin moves a
-/// long way), its gun fires on the target, stood in its view once it
-/// spawns (`EV_FIRE_WEAPON` on its entity, the target hurt), it leaves,
-/// and no thread dies.
+/// It reaches the target's snapshots with its owner and model, moves a long
+/// way, fires on him and leaves.
 #[test]
 fn a_helicopter_flies_its_path_and_fires() {
     let mut placed = false;
@@ -316,14 +306,8 @@ fn heli_mid(level: &Cod4Level) -> Option<(Vec3, String)> {
     Some((h.origin + h.quat() * ((lo + hi) * 0.5), h.model.clone()))
 }
 
-/// Shot down: the allied target, held 400 under and 300 beside the axis
-/// shooter's helicopter and kept alive, fires its rifle at the
-/// helicopter's middle every other frame. The rounds meet the model's
-/// collision, `heli_damage_monitor` adds them up, `heli_health` smokes it
-/// (`setDamageStage` 3 down to 1 on the wire) and `heli_crash` flies the
-/// crash path (stage 0) and blows it up: the entity goes long before its
-/// loop would end. No thread dies. `scr_heli_maxhealth` and
-/// `scr_heli_armor` are lowered so a clip or two does it.
+/// `heli_damage_monitor`, `heli_health` (`setDamageStage` 3 down to 1) and `heli_crash` (stage 0),
+/// with `scr_heli_maxhealth` and `scr_heli_armor` lowered so that a clip or two does it.
 #[test]
 fn a_helicopter_shot_down_crashes() {
     let mut fired = 0;
@@ -397,12 +381,8 @@ fn a_helicopter_shot_down_crashes() {
     assert!(last + 10_000 < end, "still there at {last} of {end}");
 }
 
-/// `bulletTrace` meets a player as its capsule (cod4-gsc.md 3.3): a
-/// segment through the middle of the target's head box names the target
-/// (not when it passes him), and his posed `j_head` sits by that box; a
-/// segment across the target's capsule wide of the body names him as a
-/// plain trace does; a segment through the helicopter's middle names the
-/// helicopter.
+/// A player as his capsule (cod4-gsc.md 3.3), across it wide of the body too,
+/// and his posed `j_head` by the head box.
 #[test]
 fn bullet_traces_meet_bodies_and_the_helicopter() {
     let mut checked = (false, false);
@@ -492,12 +472,9 @@ fn bullet_traces_meet_bodies_and_the_helicopter() {
     assert!(seen.aborts.is_empty(), "{:?}", seen.aborts);
 }
 
-/// One RPG flight at the helicopter: the allied target, on a custom class
-/// with RPG x2 (`specialty_weapon_rpg`), held 1500 behind and 600 under
-/// the axis shooter's helicopter, raises the RPG and fires once along a
-/// view `off` degrees to the side of the body's middle. Each frame's
-/// rocket (origin, velocity) and the helicopter's middle then. `cvars`
-/// as [`run`]'s.
+/// One RPG flight: the target, held 1500 behind and 600 under the shooter's helicopter,
+/// fires once along a view `off` degrees beside the body's middle. Each frame's rocket
+/// (origin, velocity) and the helicopter's middle. `cvars` as [`run`]'s.
 struct RpgFlight {
     rows: Vec<(Vec3, Vec3, Vec3)>,
     aborts: Vec<String>,
@@ -585,13 +562,8 @@ fn rpg_at_heli(cvars: &[(&str, &str)], off: f32) -> Option<RpgFlight> {
     })
 }
 
-/// The helicopter's attractor (`missile_createAttractorEnt(chopper,
-/// scr_heli_attract_strength, scr_heli_attract_range)`) bends an RPG fired
-/// 20 degrees wide of it toward the body: against the same flight with
-/// the strength 0 (the same wobble draws, the level's one `rand()`), the
-/// rocket flies the same until its first wobble (`destabilizeDistance`
-/// 300 at 1500 a second), then passes nearer (`G_RunMissile`'s
-/// attractors, cod4-gsc.md 3.2).
+/// `G_RunMissile`'s attractors (cod4-gsc.md 3.2): the flight of strength 0 until the first
+/// wobble (`destabilizeDistance` 300 at 1500 a second), then a nearer pass.
 #[test]
 fn the_helicopter_pulls_a_wide_rpg_in() {
     let Some(pulled) = rpg_at_heli(&[], 20.0) else {
@@ -619,9 +591,8 @@ fn the_helicopter_pulls_a_wide_rpg_in() {
 /// A flight's frames: the rocket's origin and velocity.
 type Flight = Vec<(Vec3, Vec3)>;
 
-/// One `hind_FFAR_mp` from the helicopter's `fire_missile("ffar", 1,
-/// target)` once ground 4000 ahead of it is in its sight, the allied
-/// target held there (`guided` false: no target given). Each frame's
+/// One `hind_FFAR_mp` off the helicopter's `fire_missile`, the target held on
+/// the ground 4000 ahead; `guided` false gives it no target. Each frame's
 /// rocket (origin, velocity) and the target's eye.
 fn ffar(guided: bool) -> Option<(Flight, Vec3, Vec<String>)> {
     let mut rows = Vec::new();
@@ -708,12 +679,8 @@ fn ffar(guided: bool) -> Option<(Flight, Vec3, Vec<String>)> {
     Some((rows, spot, seen.aborts))
 }
 
-/// The helicopter's FFAR (`hind_FFAR_mp`: `Sidewinder`, `timeToAccelerate`
-/// 1, `maxSteeringAccel` 2000, speed 6000, curvature 10) leaves at the
-/// body's velocity and gains 300 a frame along its facing, curving; from
-/// a second past the shot it steers at the target it was given and passes
-/// nearer it than the same rocket with none (the missile trajectory step,
-/// cod4-gsc.md 3.2).
+/// From a second past the shot (`timeToAccelerate` 1), at the body's velocity
+/// plus 300 a frame along its facing (cod4-gsc.md 3.2).
 #[test]
 fn the_helicopter_guides_its_rocket() {
     let Some((guided, eye, aborts)) = ffar(true) else {
@@ -754,16 +721,8 @@ pub(crate) fn call_builtin(
     (level.rt).with_host(|h, cx| f(h, cx, recv.map(vcod_gsc::Target::Entity), &args).unwrap())
 }
 
-/// `physicsLaunch`, `physicsExplosionSphere`, `..Cylinder` and `physicsJitter` on the running level: a
-/// solid, damageable script model of the map launched with a contact
-/// point and a force goes out with both trajectories `TR_PHYSICS` (8),
-/// the launch time, the contact in `pos.trDelta` and the force in
-/// `apos.trDelta`, and stops clipping and taking damage; the sphere's
-/// event entity (`EV_PHYS_EXPLOSION_SPHERE`, 57) carries the outer radius
-/// as its parm and the inner radius and the magnitude in `lerp.u` words 0
-/// and 1 (cod4-gsc.md 3.2); `physicsJitter`'s (60) its outer radius
-/// and its inner radius and two pushes in words 0 to 2 (cod4-world.md
-/// 13.8).
+/// `TR_PHYSICS` (8): the contact in `pos.trDelta`, the force in `apos.trDelta`. Event 57 is
+/// the sphere's (cod4-gsc.md 3.2), 60 the jitter's (cod4-world.md 13.8).
 #[test]
 fn physics_launch_and_the_explosion_sphere_go_out() {
     let mut launched = None;

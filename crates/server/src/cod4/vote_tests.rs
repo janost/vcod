@@ -108,11 +108,8 @@ pub(super) fn run_ms(sv: &mut Cod4Server, probes: &mut [Probe], now: &mut Instan
     }
 }
 
-/// A `map_restart` vote: the call's configstrings (13 the end and the
-/// server id, 14 the text, 15 and 16 the counts), the second client's yes
-/// passing it at once, the counts and `GAME_VOTEPASSED`, then the
-/// `fast_restart` 3 s on (the low nibble steps); a bad kind is refused
-/// with the usage line.
+/// Configstrings 13 (the end and the server id), 14 (the text), 15 and 16 (the counts); the
+/// restart 3 s after the passing yes. A bad kind is refused with the usage line.
 #[test]
 fn cod4_a_restart_vote_passes_and_restarts() {
     let Some((mut sv, mut probes, mut now)) = two_playing() else {
@@ -185,8 +182,7 @@ fn cod4_a_restart_vote_passes_and_restarts() {
     assert_eq!(sv.server_id(), crate::engine::conn::restart_server_id(id));
 }
 
-/// A `map` vote that passes runs `map <name>`: a spawn, the high nibble
-/// stepped, and both back in on the new gamestate.
+/// `map <name>`: the serverId's high nibble steps.
 #[test]
 fn cod4_a_map_vote_changes_the_map() {
     let Some((mut sv, mut probes, mut now)) = two_playing() else {
@@ -213,9 +209,8 @@ fn cod4_a_map_vote_changes_the_map() {
     assert_eq!(active, 2);
 }
 
-/// A zone that is no multiplayer map (a loading screen's, a common one, a
-/// single-player map's) and a name with a path in it leave the level up,
-/// by vote and from the console; so does a map without a script.
+/// A loading screen's, a common one, a single-player map's, a name with a path,
+/// and a map without a script, by vote and from the console.
 #[test]
 fn cod4_a_zone_that_is_no_map_keeps_the_level() {
     let Some((mut sv, mut probes, mut now)) = two_playing() else {
@@ -261,8 +256,7 @@ fn cod4_a_zone_that_is_no_map_keeps_the_level() {
     }
 }
 
-/// A map outside `zone/english/` is found in `usermaps/<map>/`, by a vote
-/// and by the console alike.
+/// `usermaps/<map>/`.
 #[test]
 #[cfg(unix)]
 fn cod4_the_console_changes_to_a_usermap() {
@@ -302,13 +296,8 @@ fn cod4_the_console_changes_to_a_usermap() {
     assert_eq!(sv.game.cvars().get("mapname"), "mp_test");
 }
 
-/// A passed `map` vote on a full server while both clients take 15 s to
-/// load: a loading client sends nothing, and the 50 bots reconnecting
-/// send it their prints. A client not `CS_ACTIVE` is queued only its
-/// reliable commands (`SV_AddServerCommand` 0x81769b2), so neither is
-/// dropped and both are back in on the new gamestate. (CoD4's ring held
-/// 52 here with every command kept, so it never overflowed; CoD2's did,
-/// `a_voted_map_change_keeps_a_slow_loading_client`.)
+/// A client not `CS_ACTIVE` is queued only its reliable commands
+/// (`SV_AddServerCommand` 0x81769b2), not the 50 bots' reconnect prints.
 #[test]
 fn cod4_a_map_vote_keeps_a_slow_loading_client() {
     let Some((mut sv, mut probes, mut now)) = two_playing_in(52, &[]) else {
@@ -353,9 +342,8 @@ fn cod4_a_map_vote_keeps_a_slow_loading_client() {
     assert_eq!(active, 2);
 }
 
-/// `SV_SpawnServer`'s `loadingnewmap` leaves through the socket before the
-/// load, one to each client in the world, then the loop sleeps 250 ms
-/// (`cod4_lnxded` 0x81751f0, 0x817525a; cod4-map-cycle.md 1).
+/// 0x81751f0, 0x817525a (cod4-map-cycle.md 1): one to each client in the world,
+/// 250 ms.
 #[test]
 fn cod4_a_map_change_sends_loadingnewmap_then_sleeps() {
     use std::cell::RefCell;
@@ -389,12 +377,8 @@ fn cod4_a_map_change_sends_loadingnewmap_then_sleeps() {
     assert_eq!(left.count(), 0);
 }
 
-/// The team menu's answer and the class menu's in one packet: the class
-/// is lost, on a first join and back from the spectators, so the player
-/// never spawns. Retail does the same (`play-1.7-menus-together.txt`):
-/// the team answer's notify wakes `onMenuResponse` for the next thread
-/// pass, and the class answer's, read in the same message, finds no
-/// thread waiting (cod4-map-cycle.md 5).
+/// `play-1.7-menus-together.txt`: the team answer wakes `onMenuResponse` for the next thread pass,
+/// so the class answer of the same message finds no thread waiting (cod4-map-cycle.md 5).
 #[test]
 fn cod4_a_class_answered_with_the_team_is_lost() {
     use vcod_cod4::net::capture::{Item, Session};

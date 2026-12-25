@@ -1,15 +1,9 @@
-//! `cod4_combat_ab`: the kill capture (`play-1.7-kill-target.txt`,
-//! `-shooter.txt`, cod4-netfields.md 10) on ours. Its two `cod4_probe`
-//! clients join [`Cod4Server`] in process on retail's level clock as
-//! `wire_ab`'s do (`target` slot 0 on allies, `shooter` slot 1 on axis,
-//! each on its retail spawn spot, each sending its `setviewpos` when its
-//! twin did) and from their spawns send their captures' own cmds. Then the
-//! shooter's weapon playerstate, the target's damage feedback, health and
-//! death, the round's flesh events, the corpse, the dropped rifle, the
-//! obituary and the killcam window are compared with retail's, snapshot
-//! time by snapshot time (docs/research/cod4-combat.md 8). What still
-//! differs is [`GAPS`]. Needs `COD4_DIR`.
-//!
+//! The kill capture (`play-1.7-kill-target.txt`, `-shooter.txt`,
+//! cod4-netfields.md 10) on ours: both clients join in process on retail's
+//! level clock as `wire_ab`'s do and send their captures' own cmds. The
+//! shooter's weapon playerstate, the target's damage feedback and death, the
+//! corpse, the dropped rifle, the obituary and the killcam window are compared
+//! snapshot by snapshot (cod4-combat.md 8); [`GAPS`] is what still differs.
 //! `COMBAT_REPORT=1` prints every row.
 
 use std::collections::VecDeque;
@@ -282,12 +276,8 @@ fn cod4_combat_ab() {
     assert!(unused.is_empty(), "GAPS rows matching nothing: {unused:?}");
 }
 
-/// The live client's three weapon inputs on ours, as `vcod --game cod4`
-/// sends them (`play::cod4_input`): the sight key (0x800) brings
-/// `fWeaponPosFrac` to 1 and `PMF_SIGHT`, the attack key (1) fires
-/// the M16's burst out of its clip with `EV_FIRE_WEAPON`, and a weapon
-/// byte of the held pistol (`weapnext`'s `cg_weaponSelect`) drops the rifle
-/// and raises it (cod4-combat.md 2).
+/// As `play::cod4_input` sends them: the sight key 0x800, the attack key 1, and
+/// the held pistol's weapon byte (cod4-combat.md 2).
 #[test]
 fn the_sight_the_trigger_and_a_switch_drive_the_weapon() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -355,12 +345,8 @@ fn the_sight_the_trigger_and_a_switch_drive_the_weapon() {
     );
 }
 
-/// The `score` reply (the scoreboard reply) against the score capture's twelve
-/// (`play-1.7-score-target.txt`, the kill recipe with the target's probe
-/// sending `score` every 2 s, cod4-hud.md 7): the kill pair replays as
-/// [`cod4_combat_ab`] does and the target sends `score` at the capture's
-/// times past its first snapshot. Each reply is compared word for word but
-/// the pings, which are the link's.
+/// Against `play-1.7-score-target.txt`'s twelve replies (cod4-hud.md 7), word
+/// for word but the pings.
 #[test]
 fn the_score_command_answers_as_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -425,10 +411,8 @@ fn the_score_command_answers_as_retail() {
             .collect::<Vec<_>>()
             .join(" ")
     };
-    // Reply 1 came 4.6 s past the score run's first snapshot, before its
-    // kill; the kill capture's shooter (a run of its own) killed 4.65 s
-    // past its first, so ours answers after the kill. A difference of the
-    // two retail runs' timing, not of the board.
+    // Reply 1 came before the score run's kill; the kill capture's shooter
+    // killed 50 ms later into his run, so ours answers after it.
     const TIMING: &[usize] = &[1];
     let mut wrong = Vec::new();
     for (k, r) in replies.iter().enumerate() {
@@ -450,11 +434,8 @@ fn the_score_command_answers_as_retail() {
     assert!(wrong.is_empty(), "replies differ:\n{}", wrong.join("\n"));
 }
 
-/// A shot aimed at the head scores the head: the kill pair's target stands
-/// where its `setviewpos` put it, and from 47450 the shooter's cmd views
-/// the centre of the target's posed head box (its eye and `delta_angles`
-/// as the shooter's playerstate holds them, the sight up), then taps the
-/// trigger once. The M16's first round lands in the head (hit location 2).
+/// The shooter's cmd views the centre of the target's posed head box with the
+/// sight up, then taps the trigger once.
 #[test]
 fn a_shot_at_the_head_scores_the_head() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -498,10 +479,8 @@ fn a_shot_at_the_head_scores_the_head() {
     assert_eq!(first.map(|h| h.2), Some(2), "{hits:?}");
 }
 
-/// The melee key swings and hurts: the target is put 40 units ahead of the
-/// shooter, who views its chest and presses the melee key (0x4) once; the
-/// swing (`EV_MELEE_SWIPE`, then `EV_FIRE_MELEE` at `meleeDelay`) scores a
-/// hit on the target (cod4-combat.md 10.4).
+/// `EV_MELEE_SWIPE`, then `EV_FIRE_MELEE` at `meleeDelay`, on a target 40 ahead
+/// (cod4-combat.md 10.4).
 #[test]
 fn the_melee_key_swings_and_hits() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -553,10 +532,8 @@ fn the_melee_key_swings_and_hits() {
     assert!(hits.iter().any(|h| h.0 == 1 && h.1 == 0), "{hits:?}");
 }
 
-/// `kill` under `sv_cheats` (`+devmap`) kills its sender: the target sends
-/// it 3.6 s past its first snapshot, before the shooter's first round; its
-/// playerstate goes dead and its corpse (`ET_PLAYER_CORPSE`, the body queue
-/// from 64) carries a death anim.
+/// Under `sv_cheats`, before the shooter's first round. The corpse is
+/// `ET_PLAYER_CORPSE`, the body queue from 64.
 #[test]
 fn the_kill_command_kills_its_sender() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -586,10 +563,8 @@ fn the_kill_command_kills_its_sender() {
     assert!(legs.is_some_and(|l| l & 0x1ff != 0), "{legs:?}");
 }
 
-/// A dropped rifle hands its ammo over: once the target's M16 lies at rest,
-/// the shooter (an M16 too) is put on it; it takes the stock and clip
-/// `dropWeaponForDeath` set into its reserve (`EV_ITEM_PICKUP`, 9) and the
-/// item goes (cod4-combat.md 6).
+/// `EV_ITEM_PICKUP` (9) with the stock and clip `dropWeaponForDeath` set
+/// (cod4-combat.md 6).
 #[test]
 fn a_dropped_rifle_hands_its_ammo_over() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -625,10 +600,7 @@ fn a_dropped_rifle_hands_its_ammo_over() {
     assert!(after.iter().sum::<i32>() > before.unwrap().iter().sum::<i32>());
 }
 
-/// The grenade launcher fires its grenade: the shooter switches to the
-/// M16's alt (`gl_m16_mp`, the weapon byte the alt's number), and its
-/// trigger puts an `ET_MISSILE` of that weapon in the world (cod4-combat.md
-/// 10.3).
+/// `gl_m16_mp`, the M16's alt (cod4-combat.md 10.3).
 #[test]
 fn the_grenade_launcher_fires_its_grenade() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -675,11 +647,8 @@ fn the_grenade_launcher_fires_its_grenade() {
     assert!(seen.iter().any(|m| m.0 == alt), "no launcher grenade");
 }
 
-/// The corpse's `startRagdoll` (cod4-combat.md 5.1): each time its `pos`
-/// and `apos` types change, on both clients, live and in the killcam's
-/// replay. Retail turns 1 and 0 into 11 and 9 at 49550, the stock
-/// `delayStartRagdoll`'s 0.2 s and `start_ragdoll` fraction of the death
-/// anim past the clone.
+/// cod4-combat.md 5.1: `pos` and `apos` types 1 and 0 turn 11 and 9 at the stock
+/// `delayStartRagdoll`'s 0.2 s and `start_ragdoll`, live and in the killcam.
 #[test]
 fn the_corpse_turns_ragdoll_when_retails_did() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -706,12 +675,8 @@ fn the_corpse_turns_ragdoll_when_retails_did() {
     assert_eq!(changes(&os), changes(&rs), "shooter");
 }
 
-/// The corpse's own move (cod4-combat.md 5.2): `clonePlayer` launches it
-/// under gravity, the frame's corpse pass lands it and its death anim's
-/// root motion drags it on until the per-frame move falls to a unit. Its
-/// `pos.trBase` as the wire rounds it, each time it changes, on the
-/// target's client: retail's drifts from (208, 2294) to (214, 2310) over
-/// 48000..48650 and again in the killcam's replay.
+/// cod4-combat.md 5.2: launched under gravity, landed by the corpse pass, then dragged by
+/// its death anim's root motion until the move falls to a unit a frame.
 #[test]
 fn the_corpse_drifts_on_its_death_anim_as_on_retail() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -746,10 +711,8 @@ fn the_corpse_drifts_on_its_death_anim_as_on_retail() {
     assert_eq!(path(&ot), want);
 }
 
-/// `self.killcamentity` rides the killcam's playerstate as
-/// `killCamEntity`, 1023 for -1 (cod4_lnxded 0x80a4a9b, cod4-combat.md 7):
-/// the stock killcam writes -1 for a rifle kill, and a value held on it
-/// from then on reaches the follower's frames.
+/// `killCamEntity`, 1023 for the stock -1 of a rifle kill (0x80a4a9b,
+/// cod4-combat.md 7).
 #[test]
 fn a_killcam_entity_rides_the_killcam_playerstate() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
