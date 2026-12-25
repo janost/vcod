@@ -397,9 +397,8 @@ fn bob_angles(ps: &PlayerState, k: &AimKeys, xyspeed: f32) -> [f64; 3] {
 impl AimState {
     /// `BG_CalculateViewAngles` (0x806523e): the damage kick, an overlay
     /// weapon's idle drift and walk bob up the sight, and the sighted view
-    /// bob (`adsViewBobMult` of the bob at the flat speed, capped at 45)
-    /// off a turret.
-    fn view_offsets(
+    /// bob off a turret. The client's 0x41bf10 is the same (cod4-client-view.md 17).
+    pub fn view_offsets(
         &mut self,
         ps: &PlayerState,
         k: &AimKeys,
@@ -413,11 +412,15 @@ impl AimState {
         if k.overlay {
             let (amount, speed) = idle_amount(k, frac);
             let target = idle_target(k, ps);
+            // Both callers drop the eased factor: only the gun's half keeps
+            // one (0x80a5fda reads the gclient's again).
+            let mut factor = self.idle_factor;
             if frac != 0.0 {
-                ease_idle_factor(&mut self.idle_factor, target, dt);
+                ease_idle_factor(&mut factor, target, dt);
             }
-            let scale = amount * self.idle_factor * frac * ps.hold_breath_scale;
-            self.idle_time += (ps.hold_breath_scale * dt * 1000.0 * speed) as i32;
+            let scale = amount * factor * frac * ps.hold_breath_scale;
+            let ran = (ps.hold_breath_scale * dt * 1000.0 * speed) as i32;
+            self.idle_time = self.idle_time.wrapping_add(ran);
             let t = self.idle_time as f32;
             a[1] = (d((0.0007f32 * t).sin()) * d(scale) * 0.01 + d(a[1])) as f32;
             a[0] = (d(scale) * d((0.001f32 * t).sin()) * 0.01 + d(a[0])) as f32;
@@ -539,7 +542,7 @@ impl AimState {
         if k.overlay {
             scale *= 1.0 - frac;
         }
-        self.idle_time += (dt * 1000.0 * speed) as i32;
+        self.idle_time = self.idle_time.wrapping_add((dt * 1000.0 * speed) as i32);
         let t = self.idle_time as f32;
         a[2] = (d((0.0005f32 * t).sin()) * d(scale) * 0.01 + d(a[2])) as f32;
         a[1] = (d((0.0007f32 * t).sin()) * d(scale) * 0.01 + d(a[1])) as f32;
@@ -783,6 +786,34 @@ mod tests {
         );
     }
 
+    /// Crouching up a scope does not steady it: the factor stays the one
+    /// the hip left (cod4-client-view.md 17).
+    #[test]
+    fn a_scope_keeps_the_idle_factor_of_the_hip() {
+        let k = AimKeys {
+            ads: true,
+            overlay: true,
+            idle_crouch: 0.5,
+            ..AimKeys::default()
+        };
+        let crouched = |frac: f32| {
+            let mut s = AimState {
+                idle_factor: 1.0,
+                ..AimState::default()
+            };
+            let ps = PlayerState {
+                e_flags: ef::CROUCH,
+                weapon_pos_frac: frac,
+                ..PlayerState::default()
+            };
+            for t in 0..100 {
+                s.fire_angles(&ps, &k, &k, 1000 + 16 * t, 16);
+            }
+            s.idle_factor
+        };
+        assert_eq!((crouched(1.0), crouched(0.0)), (1.0, 0.5));
+    }
+
     /// A NaN or out-of-range sight fraction and a weapon's negative or NaN
     /// sway and spring maxima step the block without a panic; a view of
     /// 1e30 without a hang (SEC-031).
@@ -797,6 +828,9 @@ mod tests {
             hip_gun_kick: [10.0, 20.0, -5.0, 5.0],
             ads_gun_kick: [10.0, 20.0, -5.0, 5.0],
             gun_max: [10.0, 10.0],
+            overlay: true,
+            ads_idle_speed: 1.0,
+            hip_idle_speed: 1.0,
             ..AimKeys::default()
         };
         for frac in [0.0, 0.5, 5.0, -1.0, f32::NAN] {
@@ -804,6 +838,7 @@ mod tests {
                 let ps = PlayerState {
                     view_angles: view,
                     weapon_pos_frac: frac,
+                    hold_breath_scale: 1e30,
                     ..PlayerState::default()
                 };
                 let mut s = AimState::default();

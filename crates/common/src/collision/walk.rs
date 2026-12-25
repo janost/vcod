@@ -3,12 +3,14 @@
 //!
 //! The BVH walk and the leaf-order replay.
 
+use super::build::BvhNode;
 use super::clip::NEAR_TIE;
 use super::clip::{
     Capsule, TIE_WINDOW, capsule_sweep, clip_brush_box, clip_brush_capsule, clip_patch,
     patch_meets, sight_meets_brush, sight_patch,
 };
 use super::{CollisionWorld, Prim, Trace};
+use crate::bounds::Bounds;
 use crate::leafwalk::{Item, LeafWalk, Listing};
 use crate::patch::Arith;
 use crate::terrain::CapsuleSweep;
@@ -17,32 +19,13 @@ use glam::Vec3;
 impl CollisionWorld {
     /// The tree's half of a trace.
     pub(super) fn walk_tree(&self, sweep: TraceInput, trace: &mut Trace) {
-        if self.nodes.is_empty() {
+        if self.world_root == u32::MAX {
             return;
         }
-        // Brushes, then the partitions: retail's leaf walk clips a
-        // leaf's brushes before its partitions (`cod_lnxded` 0x8055608),
-        // and a contact at fraction 0 ends the walk, so a box resting on
-        // a brush floor beside a patch reads the floor. The brush walk
-        // records the leaves it enters; the partition pass visits a
-        // subsequence of them in the same order (its fraction is never
-        // larger), so it replays the list instead of walking again.
         let entry = *trace;
         NEAR_TIE.set(false);
-        let mut walk = Walk::new(sweep, true, false);
-        self.trace_node(0, &mut walk, true, trace);
-        if walk.logged <= LEAF_LOG && !two_walks() {
-            for &leaf in &walk.leaves[..walk.logged] {
-                // A met patch throws this pass away.
-                if walk.patch_met.get() {
-                    break;
-                }
-                self.clip_leaf(leaf, &walk, false, trace);
-            }
-        } else {
-            walk.logged = usize::MAX;
-            self.trace_node(0, &mut walk, false, trace);
-        }
+        let mut walk = Walk::new(sweep, false);
+        self.trace_world(&mut walk, trace);
         // A sweep that meets a patch starts over: model 0 in retail's leaf
         // order, then the submodels as before. So
         // does one whose contact nearly ties another, as a capsule standing
@@ -54,7 +37,7 @@ impl CollisionWorld {
         // no leaf on its walk lists, which retail never clips, and one
         // stopped on any model-0 brush (bsp-ibsp59-format.md, "The leaf
         // walk"). The cheap tests go first.
-        let replay = walk.patch_met.get()
+        let replay = walk.patch_met
             || trace.fraction < 1.0
                 && (NEAR_TIE.get()
                     || self.on_world_brush(trace)
@@ -64,9 +47,31 @@ impl CollisionWorld {
         if replay && let Some(leaves) = &self.leaf_walk {
             *trace = entry;
             self.clip_leaf_walk(leaves, &sweep, trace);
-            let mut rest = Walk::new(sweep, false, true);
-            self.trace_node(0, &mut rest, true, trace);
-            self.trace_node(0, &mut rest, false, trace);
+            self.trace_world(&mut Walk::new(sweep, true), trace);
+        }
+    }
+
+    /// Brushes, then the partitions, as retail's leaf walk clips a leaf
+    /// (`cod_lnxded` 0x8055608). The partition pass enters a subsequence of
+    /// the leaves the brush walk logs, its fraction being never larger.
+    pub(super) fn trace_world(&self, walk: &mut Walk, trace: &mut Trace) {
+        self.trace_node(self.world_root, walk, true, trace);
+        if walk.logged <= LEAF_LOG && !two_walks() {
+            for k in 0..walk.logged {
+                // A met patch throws this pass away.
+                if walk.patch_met || trace.fraction <= 0.0 {
+                    break;
+                }
+                let leaf = walk.leaves[k];
+                let node = &self.nodes[leaf as usize];
+                walk.cut(trace.fraction);
+                if walk.swept.meets(&node.bounds) {
+                    self.clip_leaf(leaf, walk, false, trace);
+                }
+            }
+        } else {
+            walk.logged = usize::MAX;
+            self.trace_node(self.world_root, walk, false, trace);
         }
     }
 
@@ -109,7 +114,8 @@ impl CollisionWorld {
             (sw.maxs - mid).to_array(),
             sw.mins == Vec3::ZERO && sw.maxs == Vec3::ZERO,
             trace.fraction,
-            |leaf, _| {
+            |_| Bounds::ALL,
+            |leaf, _, _| {
                 listed |= lists(leaf);
                 // A listing ends the walk.
                 if listed { 0.0 } else { trace.fraction }
@@ -147,11 +153,11 @@ impl CollisionWorld {
                 model(t.hit),
             )
         };
-        let (lo, hi) = sw.bounds(0.0);
-        let mut stack = crate::leafwalk::WalkStack::new(0u32);
+        let start = sw.bounds(0.0);
+        let mut stack = crate::leafwalk::WalkStack::new(self.world_root);
         while let Some(i) = stack.pop() {
             let node = &self.nodes[i as usize];
-            if i == self.models_root || !(lo.cmple(node.hi).all() && hi.cmpge(node.lo).all()) {
+            if !start.meets(&node.bounds) {
                 continue;
             }
             if node.count == 0 {
@@ -160,8 +166,8 @@ impl CollisionWorld {
                 continue;
             }
             let first = node.first as usize;
-            for &(prim, plo, phi) in &self.prims[first..first + node.count as usize] {
-                if !(lo.cmple(phi).all() && hi.cmpge(plo).all()) || Some(prim) == trace.hit {
+            for &(prim, bounds) in &self.prims[first..first + node.count as usize] {
+                if !start.meets(&bounds) || Some(prim) == trace.hit {
                     continue;
                 }
                 if let Prim::Patch(p) = prim
@@ -199,80 +205,72 @@ impl CollisionWorld {
 impl CollisionWorld {
     /// Nearest child first; the sweep box shrinks with `trace.fraction`, so
     /// prims past the current hit and its tie window are never clipped.
-    /// Clips the brushes or everything else, and logs each leaf it enters
-    /// while `walk.logged` is not `usize::MAX`.
+    /// Clips the brushes or everything else, and logs each leaf with
+    /// partitions it enters while `walk.logged` is not `usize::MAX`.
     pub(super) fn trace_node(&self, i: u32, walk: &mut Walk, brushes: bool, trace: &mut Trace) {
-        if self.enters(i, walk, trace.fraction) {
+        walk.cut(trace.fraction);
+        if self.enters(i, walk) {
             self.trace_entered(i, walk, brushes, trace);
         }
     }
 
-    /// Whether the walk goes into node `i` with the trace at `fraction`.
-    /// The static pass clips the static models after the world, and the
-    /// rest walk only the subtrees with a submodel's prim. A node passed by
-    /// at a fraction is passed by at every smaller one: the box shrinks
-    /// with it, and [`TraceInput::misses`] reads the whole segment.
-    fn enters(&self, i: u32, walk: &Walk, fraction: f32) -> bool {
-        if i == self.models_root {
-            return false;
-        }
+    /// Whether the walk goes into node `i` as last [`Walk::cut`]. A node
+    /// passed by at a fraction is passed by at every smaller one: the box
+    /// shrinks with it, and [`TraceInput::misses`] reads the whole segment.
+    fn enters(&self, i: u32, walk: &Walk) -> bool {
         let node = &self.nodes[i as usize];
-        if walk.rest && !node.rest {
-            return false;
-        }
-        let (lo, hi) = walk.reach(fraction);
-        lo.cmple(node.hi).all()
-            && hi.cmpge(node.lo).all()
-            && (node.loose || !walk.sweep.misses(node.lo, node.hi))
+        walk.swept.meets(&node.bounds)
+            && node.kinds & walk.kinds != 0
+            && (!walk.sweep.long
+                || node.kinds & BvhNode::LOOSE != 0
+                || !walk.sweep.misses(&node.bounds))
     }
 
     /// [`Self::trace_node`] into a node it [`Self::enters`]. A child it
     /// would pass by is never ordered: only two entered children are, and
     /// the far one is tested again once the near one is walked.
-    fn trace_entered(&self, i: u32, walk: &mut Walk, brushes: bool, trace: &mut Trace) {
-        let node = &self.nodes[i as usize];
-        if node.count > 0 {
-            if walk.logged != usize::MAX {
-                if let Some(slot) = walk.leaves.get_mut(walk.logged) {
-                    *slot = i;
+    fn trace_entered(&self, mut i: u32, walk: &mut Walk, brushes: bool, trace: &mut Trace) {
+        loop {
+            let node = &self.nodes[i as usize];
+            if node.count > 0 {
+                if walk.logged != usize::MAX
+                    && node.kinds & walk.kinds & (BvhNode::PART | BvhNode::MODEL_PART) != 0
+                {
+                    if let Some(slot) = walk.leaves.get_mut(walk.logged) {
+                        *slot = i;
+                    }
+                    walk.logged += 1;
                 }
-                walk.logged += 1;
+                self.clip_leaf(i, walk, brushes, trace);
+                return;
             }
-            self.clip_leaf(i, walk, brushes, trace);
-            return;
-        }
-        let (a, b) = (node.first, node.second);
-        match (
-            self.enters(a, walk, trace.fraction),
-            self.enters(b, walk, trace.fraction),
-        ) {
-            (false, false) => {}
-            (true, false) => self.trace_entered(a, walk, brushes, trace),
-            (false, true) => self.trace_entered(b, walk, brushes, trace),
-            (true, true) => {
-                let (start, dir) = (walk.sweep.start, walk.sweep.end - walk.sweep.start);
-                let along = |n: u32| {
-                    let node = &self.nodes[n as usize];
-                    ((node.lo + node.hi) * 0.5 - start).dot(dir)
-                };
-                let (near, far) = if along(a) <= along(b) { (a, b) } else { (b, a) };
-                self.trace_entered(near, walk, brushes, trace);
-                self.trace_node(far, walk, brushes, trace);
-            }
+            let (a, b) = (node.first, node.second);
+            i = match (self.enters(a, walk), self.enters(b, walk)) {
+                (false, false) => return,
+                (true, false) => a,
+                (false, true) => b,
+                (true, true) => {
+                    let (start, dir) = (walk.sweep.start, walk.sweep.end - walk.sweep.start);
+                    let along = |n: u32| (self.nodes[n as usize].mid - start).dot(dir);
+                    let (near, far) = if along(a) <= along(b) { (a, b) } else { (b, a) };
+                    self.trace_entered(near, walk, brushes, trace);
+                    walk.cut(trace.fraction);
+                    if !self.enters(far, walk) {
+                        return;
+                    }
+                    far
+                }
+            };
         }
     }
 
-    /// Leaf `i`'s brushes, or its other prims, against `sw`; nothing when
-    /// the leaf's box misses the sweep cut at the current fraction.
-    fn clip_leaf(&self, i: u32, walk: &Walk, brushes: bool, trace: &mut Trace) {
+    /// Leaf `i`'s brushes, or its other prims, against the sweep as `walk`
+    /// was last cut.
+    fn clip_leaf(&self, i: u32, walk: &mut Walk, brushes: bool, trace: &mut Trace) {
         let sw = &walk.sweep;
         let node = &self.nodes[i as usize];
-        let (lo, hi) = walk.reach(trace.fraction);
-        if !(lo.cmple(node.hi).all() && hi.cmpge(node.lo).all()) {
-            return;
-        }
         let first = node.first as usize;
-        for (prim, plo, phi) in &self.prims[first..first + node.count as usize] {
+        for (prim, bounds) in &self.prims[first..first + node.count as usize] {
             // Retail's leaf walk stops once the fraction reaches 0
             // (`cod_lnxded` 0x8055608, 0x8055fe0).
             if trace.fraction <= 0.0 {
@@ -281,9 +279,9 @@ impl CollisionWorld {
             // The node test once more per prim: a leaf's box is the union
             // of up to four, and setting up a brush's planes costs far
             // more than this.
-            if !(lo.cmple(*phi).all() && hi.cmpge(*plo).all())
+            if !walk.swept.meets(bounds)
                 || brushes != matches!(prim, Prim::Brush(_))
-                || (TraceInput::tight(*prim) && sw.misses(*plo, *phi))
+                || (sw.long && TraceInput::tight(*prim) && sw.misses(bounds))
             {
                 continue;
             }
@@ -311,7 +309,7 @@ impl CollisionWorld {
                             self.uo_client(),
                         )
                     {
-                        walk.patch_met.set(true);
+                        walk.patch_met = true;
                         return;
                     }
                 }
@@ -323,7 +321,7 @@ impl CollisionWorld {
     /// One prim against `sw`, whatever its box: the mask and link tests,
     /// then its clip.
     fn clip_prim(&self, prim: Prim, sw: &TraceInput, trace: &mut Trace) {
-        let TraceInput {
+        let &TraceInput {
             start,
             end,
             mins,
@@ -335,7 +333,8 @@ impl CollisionWorld {
             boxed,
             sphere,
             sight,
-        } = *sw;
+            ..
+        } = sw;
         match prim {
             Prim::Brush(b) => {
                 let brush = &self.brushes[b as usize];
@@ -370,10 +369,9 @@ impl CollisionWorld {
                         same_model,
                     );
                 } else {
-                    let sweep = capsule_sweep(start, end, mins, maxs);
                     clip_brush_capsule(
                         trace,
-                        &sweep,
+                        &sw.swept,
                         sphere,
                         &brush.planes,
                         &brush.side_surface_flags,
@@ -387,7 +385,7 @@ impl CollisionWorld {
                 if !self.model_clips(self.terrain_model[p as usize], sw) {
                     return;
                 }
-                self.clip_terrain(p, start, end, mins, maxs, capsule, mask, trace);
+                self.clip_terrain(p, sw, trace);
             }
             Prim::Tri(_) => unreachable!("the BVH holds partitions"),
             Prim::Patch(p) => {
@@ -439,20 +437,14 @@ impl CollisionWorld {
                 (sw.maxs - mid).to_array(),
                 sw.mins == Vec3::ZERO && sw.maxs == Vec3::ZERO,
                 trace.fraction,
-                |leaf, _| {
-                    let (mut lo, mut hi) = sw.bounds(trace.fraction);
-                    for &Listing {
-                        item,
-                        lo: plo,
-                        hi: phi,
-                    } in leaves.items(leaf)
-                    {
-                        // The BVH's box test: a prim clear of the sweep cut
-                        // at the fraction can neither start it solid nor cut
-                        // it shorter, here or in a later leaf.
-                        if !(lo.cmple(Vec3::from_array(phi)).all()
-                            && hi.cmpge(Vec3::from_array(plo)).all())
-                        {
+                // A prim clear of the sweep cut at the fraction can neither
+                // start it solid nor cut it shorter, here or later.
+                |fraction| sw.bounds(fraction),
+                |leaf, _, swept| {
+                    let mut swept = *swept;
+                    let mut at = trace.fraction;
+                    for &Listing { item, bounds } in leaves.items(leaf) {
+                        if !swept.meets(&bounds) {
                             continue;
                         }
                         let (slot, prim) = match item {
@@ -468,7 +460,10 @@ impl CollisionWorld {
                         if trace.fraction <= 0.0 {
                             break;
                         }
-                        (lo, hi) = sw.bounds(trace.fraction);
+                        if trace.fraction != at {
+                            at = trace.fraction;
+                            swept = sw.bounds(at);
+                        }
                     }
                     trace.fraction
                 },
@@ -481,18 +476,14 @@ impl CollisionWorld {
     /// (`terrain.rs`), or for a point trace its point arm (0x8052894) on each
     /// triangle. A trace already at fraction 0 has stopped, as retail's tree
     /// walk does.
-    #[expect(clippy::too_many_arguments)]
-    pub(super) fn clip_terrain(
-        &self,
-        part: u32,
-        start: Vec3,
-        end: Vec3,
-        mins: Vec3,
-        maxs: Vec3,
-        capsule: Capsule,
-        mask: u32,
-        trace: &mut Trace,
-    ) {
+    pub(super) fn clip_terrain(&self, part: u32, sw: &TraceInput, trace: &mut Trace) {
+        let &TraceInput {
+            start,
+            end,
+            capsule,
+            mask,
+            ..
+        } = sw;
         let tp = self.terrain.parts[part as usize];
         let first = tp.first as usize;
         if self.tris_contents[first] & mask == 0 || trace.fraction <= 0.0 {
@@ -521,7 +512,7 @@ impl CollisionWorld {
         }
         let sweep = CapsuleSweep {
             radius: capsule.radius,
-            ..capsule_sweep(start, end, mins, maxs)
+            ..sw.swept
         };
         if !tp.touches(&sweep) {
             return;
@@ -568,20 +559,18 @@ impl CollisionWorld {
     /// Only the tests call this now; `box_trace` walks the BVH itself via `trace_node`.
     #[cfg(test)]
     pub(super) fn candidates(&self, lo: Vec3, hi: Vec3, out: &mut Vec<Prim>) {
-        if self.nodes.is_empty() {
+        if self.world_root == u32::MAX {
             return;
         }
-        // the root is nodes[0]: the one tree's root, or with static models
-        // the synthetic node over the world's and the models' subtrees
-        let mut stack = vec![0u32];
+        let mut stack = vec![self.world_root];
         while let Some(i) = stack.pop() {
             let node = &self.nodes[i as usize];
-            if !(lo.cmple(node.hi).all() && hi.cmpge(node.lo).all()) {
+            if !Bounds::new(lo, hi).meets(&node.bounds) {
                 continue;
             }
             if node.count > 0 {
                 let start = node.first as usize;
-                for (prim, _, _) in &self.prims[start..start + node.count as usize] {
+                for (prim, _) in &self.prims[start..start + node.count as usize] {
                     out.push(*prim);
                 }
             } else {
@@ -614,9 +603,41 @@ pub(super) struct TraceInput {
     /// A point sight trace: brushes take [`sight_meets_brush`] in place of
     /// the box clip, patches [`sight_patch`].
     pub(super) sight: bool,
+    /// The sweep as retail's trace set-up hands it to the capsule clips.
+    pub(super) swept: CapsuleSweep,
+    /// Long enough for [`Self::misses`] to test it.
+    pub(super) long: bool,
 }
 
 impl TraceInput {
+    /// `mins..maxs` swept from `start` to `end` as `capsule`, against every
+    /// model.
+    pub(super) fn new(
+        start: Vec3,
+        end: Vec3,
+        mins: Vec3,
+        maxs: Vec3,
+        capsule: Capsule,
+        mask: u32,
+    ) -> TraceInput {
+        const LONG: f32 = 256.0;
+        TraceInput {
+            start,
+            end,
+            mins,
+            maxs,
+            capsule,
+            mask,
+            skip: None,
+            world_only: false,
+            boxed: false,
+            sphere: capsule.offset,
+            sight: false,
+            swept: capsule_sweep(start, end, mins, maxs),
+            long: (end - start).length_squared() >= LONG * LONG,
+        }
+    }
+
     /// A prim nothing meets off its box, so [`Self::misses`] may cull it:
     /// a static model or a terrain partition. A model-0 patch's leaf-walk
     /// clip met mp_carentan's patch 9 56 units outside its box, and a
@@ -628,9 +649,9 @@ impl TraceInput {
     }
 
     /// The box the sweep covers up to `fraction`, padded a unit.
-    fn bounds(&self, fraction: f32) -> (Vec3, Vec3) {
+    fn bounds(&self, fraction: f32) -> Bounds {
         let cur_end = self.start + (self.end - self.start) * fraction;
-        (
+        Bounds::new(
             self.start.min(cur_end) + self.mins - Vec3::ONE,
             self.start.max(cur_end) + self.maxs + Vec3::ONE,
         )
@@ -640,7 +661,7 @@ impl TraceInput {
     /// contact lands just past the hit cannot cut the trace, but clipped
     /// it notes the near tie that sends the sweep through retail's leaf
     /// order (`note_contact`), where it may be met first.
-    pub(super) fn reach(&self, fraction: f32) -> (Vec3, Vec3) {
+    pub(super) fn reach(&self, fraction: f32) -> Bounds {
         self.bounds((f64::from(fraction) + TIE_WINDOW).min(1.0) as f32)
     }
 
@@ -654,12 +675,12 @@ impl TraceInput {
     /// spares a long ray (the 15000-unit look-at trace, a sight line) the
     /// prims its box takes in off its line. Only [`Self::tight`] prims
     /// are culled.
-    pub(super) fn misses(&self, lo: Vec3, hi: Vec3) -> bool {
-        const LONG: f32 = 256.0;
-        let d = self.end - self.start;
-        if d.length_squared() < LONG * LONG {
+    pub(super) fn misses(&self, bounds: &Bounds) -> bool {
+        if !self.long {
             return false;
         }
+        let (lo, hi) = (Vec3::from(bounds.lo), Vec3::from(bounds.hi));
+        let d = self.end - self.start;
         let pad = Vec3::splat(1.0 + 0.01 * (hi - lo).max_element() + self.sphere.length());
         let (lo, hi) = (lo - self.maxs - pad, hi - self.mins + pad);
         let (mut t0, mut t1) = (0.0f32, 1.0f32);
@@ -708,39 +729,43 @@ pub(super) struct Walk {
     pub(super) logged: usize,
     /// Set when the sweep meets a patch of model 0, which `walk_tree`
     /// then clips in retail's leaf order instead.
-    pub(super) patch_met: std::cell::Cell<bool>,
+    pub(super) patch_met: bool,
     /// After that leaf walk: clips only what it does not, the submodels'
-    /// brushes.
+    /// brushes and partitions.
     pub(super) rest: bool,
-    /// The last [`TraceInput::reach`] asked for, by its fraction's bits: the
+    /// The [`BvhNode::kinds`] the walk enters.
+    kinds: u8,
+    /// The [`TraceInput::reach`] at the fraction `at` (its bits): the
     /// fraction changes at a contact, the box is read at every node.
-    reach: std::cell::Cell<Option<(u32, Vec3, Vec3)>>,
+    swept: Bounds,
+    at: u32,
 }
 
 impl Walk {
-    /// A walk of `sweep` that logs the leaves it enters when `log`, the
-    /// submodels' walk after the leaf walk when `rest`.
-    pub(super) fn new(sweep: TraceInput, log: bool, rest: bool) -> Walk {
+    /// A walk of `sweep`: the submodels' walk after the leaf walk when
+    /// `rest`.
+    pub(super) fn new(sweep: TraceInput, rest: bool) -> Walk {
         Walk {
+            swept: sweep.reach(1.0),
             sweep,
             leaves: [0; LEAF_LOG],
-            logged: if log { 0 } else { usize::MAX },
-            patch_met: std::cell::Cell::new(false),
+            logged: 0,
+            patch_met: false,
             rest,
-            reach: std::cell::Cell::new(None),
+            kinds: if rest {
+                BvhNode::MODEL_BRUSH | BvhNode::MODEL_PART
+            } else {
+                BvhNode::BRUSH | BvhNode::PART
+            },
+            at: 1.0f32.to_bits(),
         }
     }
 
-    /// [`TraceInput::reach`] at `fraction`.
-    fn reach(&self, fraction: f32) -> (Vec3, Vec3) {
-        let bits = fraction.to_bits();
-        if let Some((at, lo, hi)) = self.reach.get()
-            && at == bits
-        {
-            return (lo, hi);
+    /// Moves the box to the sweep's [`TraceInput::reach`] at `fraction`.
+    fn cut(&mut self, fraction: f32) {
+        if fraction.to_bits() != self.at {
+            self.swept = self.sweep.reach(fraction);
+            self.at = fraction.to_bits();
         }
-        let (lo, hi) = self.sweep.reach(fraction);
-        self.reach.set(Some((bits, lo, hi)));
-        (lo, hi)
     }
 }

@@ -75,9 +75,8 @@ pub fn from_stype(skin: &str, text: &str, warns: &mut WarnSet) -> Option<Shader>
 /// when that cannot be built (0x4fc5c0). A CoD2 model names its compiled
 /// material directly ([`cod2`]).
 pub fn load(fs: &dyn AssetSource, lib: &MaterialLib, skin: &str, warns: &mut WarnSet) -> Material {
-    if fs.game() == vcod_common::game::Game::Cod2 {
-        // CoD4's search path is iwds too, so `fs` reads as CoD2's: a CoD4
-        // set is told by its compiled `Cod4Lit`
+    if fs.game().uses_iwds() {
+        // a CoD4 set is told by its compiled `Cod4Lit`
         return match lib.get(skin) {
             Some(m) if is_cod4_set(m) && !m.stages.is_empty() => cod4(m),
             _ => cod2(lib, skin),

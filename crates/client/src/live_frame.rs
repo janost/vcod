@@ -209,6 +209,14 @@ impl App {
             });
         let client_cvar = |c: &str| join.cvars.get(c, net.configstrings(), &self.shell);
         let server_address = net.transport().peer().map(|a| a.to_string());
+        // `cg.snap`: the older of the two snapshots the frame draws between.
+        let drawn_ps = render_time.and_then(|t| net.snapshots().two_for_time(t));
+        let interrupted = !viewer.demo
+            && render_time.zip(drawn_ps).is_some_and(|(now, (snap, _))| {
+                // `CMD_BACKUP`
+                let kept = if p.is_v1() { 64 } else { 128 };
+                ring.interrupted(kept, snap.ps.get(p, PsField::CommandTime), now)
+            });
         let hud_frame = hud::HudFrame {
             now: time,
             screen_w,
@@ -219,9 +227,7 @@ impl App {
             // The render clock, so hudelem tweens and
             // timers move between snapshots.
             server_time: render_time.unwrap_or(0),
-            snap_time: render_time
-                .and_then(|t| net.snapshots().two_for_time(t))
-                .map_or(0, |(a, _)| a.server_time.raw()),
+            snap_time: drawn_ps.map_or(0, |(a, _)| a.server_time.raw()),
             ps: newest.map(|s| &s.ps),
             entities: newest.map_or(&no_entities, |s| &s.entities),
             predicted: predicted.as_ref().filter(|_| local_player).map(|v| &v.pred),
@@ -244,6 +250,7 @@ impl App {
                 .gamestate()
                 .and_then(|g| u32::try_from(g.client_num).ok()),
             server_address: server_address.as_deref(),
+            interrupted,
         };
 
         cx.events(

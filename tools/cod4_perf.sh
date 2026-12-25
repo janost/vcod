@@ -218,7 +218,7 @@ VCOD_FRAME_PROFILE="$OUT/profile.txt" \
 cp=$!
 # The join: the first profiled frame that draws a model (`models`, found
 # by its place in the `# counts` header; the counts end each frame line).
-joined= fail=
+joined='' fail=''
 for _ in $(seq 1200); do
 	awk '$1 == "#" && $2 == "counts" { n = NF - 2; for (i = 3; i <= NF; i++) if ($i == "models") m = i - 2 }
 		$1 == "f" && m && $(NF - n + m) > 0 { found = 1; exit } END { exit !found }' \

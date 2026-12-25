@@ -515,7 +515,7 @@ impl Server {
     }
 
     /// Every script thread that has died of an error, rendered
-    /// `file::func:line: Kind`. Empty is the healthy reading: a thread that
+    /// `file::func:line: text`. Empty is the healthy reading: a thread that
     /// aborts stops running, silently as far as the wire is concerned, so
     /// this is what a test checks a clean bootstrap against.
     pub fn script_aborts(&self) -> Vec<String> {

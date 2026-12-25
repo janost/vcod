@@ -449,7 +449,7 @@ fn menu_expression_values_hold() {
     let mut lines = Vec::new();
     for (zones, a) in [
         ("hud", HudAssets::load(&install, "mp_crash").unwrap()),
-        ("front", HudAssets::load_front(&install).unwrap()),
+        ("front", HudAssets::load_front(&install).unwrap().0),
     ] {
         let mut names: Vec<_> = a.script_menus.keys().collect();
         names.sort();

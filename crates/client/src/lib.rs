@@ -1197,7 +1197,7 @@ fn run() -> Result<()> {
             // 1.7's (cod4-handshake.md 11).
             let allow = shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
             let www = shell.cvar("cl_wwwDownload").is_none_or(|v| v != "0");
-            cod4_loading = Some(cod4_loading::Loader::start(cod4_loading::JoinArgs {
+            let join = cod4_loading::Loader::start(cod4_loading::JoinArgs {
                 addr,
                 server,
                 name,
@@ -1210,7 +1210,8 @@ fn run() -> Result<()> {
                 allow_download: allow,
                 www_download: www,
                 max_packets: shell.cvar_f32("cl_maxpackets") as i32,
-            }));
+            });
+            cod4_loading = Some(join.with_hud(&args.game_dir));
             None
         }
         (None, None) => None,
@@ -1327,12 +1328,7 @@ fn run() -> Result<()> {
         volume: shell.cvar_f32("mss_volume"),
         rate: audio::bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
     };
-    // CoD4's aliases come off its zones (`cod4_audio`) once the session
-    // runs; its search path has no `soundaliases/`.
-    let mut audio = match game {
-        Game::Cod4 => audio::AudioSystem::with_aliases(&fs, audio_opts, Default::default()),
-        _ => audio::AudioSystem::new(&fs, audio_opts),
-    };
+    let mut audio = audio::AudioSystem::new(&fs, audio_opts);
     if !audio.enabled() {
         println!("audio: silent (no output device, or --no-audio)");
     }
@@ -1466,7 +1462,7 @@ fn run() -> Result<()> {
             )),
             (false, None) => session::Session::Cod1,
         },
-        ..App::new(&args, game, fs, shell, config, audio)
+        ..App::new(&args, fs, shell, config, audio)
     };
     // A CoD2 `--connect` runs the handshake and its downloads beside the
     // window, as the console's `connect` does, under the connect screen.
@@ -1607,7 +1603,7 @@ fn image_gamma(
 ) -> Option<[u8; 256]> {
     let scale = match game {
         vcod_common::game::Game::Cod1 => shell.cvar_f32("r_intensity"),
-        _ => 1.0,
+        vcod_common::game::Game::Cod2 | vcod_common::game::Game::Cod4 => 1.0,
     };
     gamma::texture_table(scale, ignore_hw.then(|| gamma_cvar(shell)))
 }
@@ -2056,52 +2052,23 @@ fn view_muzzle(cam_pos: Vec3, forward: Vec3, right: Vec3, up: Vec3) -> (Vec3, Ve
     (cam_pos + forward * 20.0 + right * 4.0 - up * 3.0, forward)
 }
 
-/// Leave the live map and enter Loading for the server's new map: drop the
-/// GPU world and per-map state, reset what a gamestate invalidates, and list
-/// the paks the client is missing.
-#[expect(clippy::too_many_arguments)]
-fn start_loading(
+/// The load of `map`: the paks its gamestate references and the client lacks,
+/// and what the player reads when no pak holds the map.
+fn map_loader(
     net: &net::NetClient<net::UdpTransport>,
-    hud: &mut Option<hud::Hud>,
-    audio: &mut audio::AudioSystem,
-    fx: &mut fx::sim::FxSystem,
-    world: &mut Option<World>,
-    r: &mut Renderer,
-    window: Option<&Window>,
-    title: &mut String,
+    map: &str,
     game_dir: &std::path::Path,
     dirs: &[&str],
     allow_download: bool,
     vanilla: bool,
-) -> Result<Phase> {
-    let map = net::info_value_for_key(net.configstring(0), "mapname")
-        .map(str::to_string)
-        .context("the server sent no mapname in its serverinfo")?;
-    r.unload_world();
-    *world = None;
-    if let Some(hud) = hud {
-        hud.on_gamestate();
-    }
-    // The server's team colours reach `^8`/`^9` from the first HUD frame;
-    // until then they draw white, as a fresh 1.5 or UO client's do.
-    hud::font::set_team_colours(net.protocol().team_colour_codes, &|_| None);
-    audio.set_protocol(net.protocol());
-    audio.on_gamestate(&map);
-    fx.restart_cgame();
-    *title = format!("{} — loading {map}", version_tag());
-    fatal::playing(|p| p.title.clone_from(title));
-    if let Some(window) = window {
-        window.set_title(title);
-    }
+) -> loading::MapLoader {
     // A demo sets no pak list (`CL_SystemInfoChanged` returns first while
     // one plays, CoDMP.exe 0x415eb0), so nothing is fetched, and a map
     // missing here fails as `CM_LoadMap` does (0x419c90).
     let systeminfo = net.configstring(1).to_string();
     if net.is_demo() {
-        return Ok(Phase::Loading {
-            loader: loading::MapLoader::without_downloads(map.clone(), couldnt_load(&map))
-                .for_systeminfo(systeminfo),
-        });
+        return loading::MapLoader::without_downloads(map.to_string(), couldnt_load(map))
+            .for_systeminfo(systeminfo);
     }
     // The pak candidates in search order; `MapLoader` caps them.
     let exists = |rel: &std::path::Path| resolve_ci(game_dir, rel).exists();
@@ -2151,12 +2118,11 @@ fn start_loading(
                 format!(" (the server uses {})", missing.join(" "))
             }
         );
-        return Ok(Phase::Loading {
-            loader: loading::MapLoader::without_downloads(map, why).for_systeminfo(systeminfo),
-        });
+        return loading::MapLoader::without_downloads(map.to_string(), why)
+            .for_systeminfo(systeminfo);
     }
     let candidates = if allow_download {
-        net::download::candidates_for_map(&systeminfo, proto, &map, dirs, have, exists)
+        net::download::candidates_for_map(&systeminfo, proto, map, dirs, have, exists)
             .into_iter()
             .map(|(name, rel)| (format!("{name}.pk3"), resolve_ci(game_dir, &rel)))
             .collect()
@@ -2173,9 +2139,7 @@ fn start_loading(
         }
         Vec::new()
     };
-    Ok(Phase::Loading {
-        loader: loading::MapLoader::new(map, candidates).for_systeminfo(systeminfo),
-    })
+    loading::MapLoader::new(map.to_string(), candidates).for_systeminfo(systeminfo)
 }
 
 /// `CM_LoadMap`'s drop for a map no pak holds (CoDMP.exe 0x419c90): the
@@ -2207,11 +2171,11 @@ fn restart_ui(
 /// The front end off `fs`, with the favourites file and the Mods menu's
 /// directory listing under `game_dir`.
 fn new_ui(fs: &Pk3Fs, game_dir: &std::path::Path, mod_dir: &str, language: &str) -> frontend::Ui {
+    use vcod_common::game::Game;
     use vcod_common::net::server_cache::Layout;
     // Each game's own cache file and shape (cod11-front-end.md 8).
     let layout = match fs.game() {
-        vcod_common::game::Game::Cod2 => Layout::Cod2,
-        _ => match vcod_common::net::protocol::install_protocol(fs)
+        Game::Cod1 => match vcod_common::net::protocol::install_protocol(fs)
             .transport
             .version
         {
@@ -2219,10 +2183,12 @@ fn new_ui(fs: &Pk3Fs, game_dir: &std::path::Path, mod_dir: &str, language: &str)
             22 => Layout::Uo,
             _ => Layout::Cod11,
         },
+        Game::Cod2 => Layout::Cod2,
+        Game::Cod4 => return frontend::Ui::without_menus(fs),
     };
     let mut ui = frontend::Ui::new(fs, language)
         .with_server_cache(game_dir.join(layout.file_name()), layout);
-    if fs.game() == vcod_common::game::Game::Cod2 {
+    if fs.game() == Game::Cod2 {
         ui.set_profiles_dir(game_dir.join(mod_dir).join("players"));
     }
     // `--vanilla` loads no mod, so the Mods menu lists none.
@@ -2274,10 +2240,11 @@ fn reopen_fs(
     fx: &mut fx::sim::FxSystem,
     quick_chat: &mut quick_chat::QuickChat,
 ) -> Result<()> {
-    let cod2 = fs.game() == vcod_common::game::Game::Cod2;
-    let new = match cod2 {
-        true => Pk3Fs::open_iwd(base, game)?,
-        false => Pk3Fs::open_search(base, game, pure, fs.vanilla())?,
+    use vcod_common::game::Game;
+    let new = match fs.game() {
+        Game::Cod1 => Pk3Fs::open_search(base, game, pure, fs.vanilla())?,
+        Game::Cod2 => Pk3Fs::open_iwd(base, game)?,
+        Game::Cod4 => Pk3Fs::open_iwd_layers(base, &Vec::from_iter(game.map(Into::into)))?,
     };
     new.keep_fake_checksum(fs);
     *fs = new;
@@ -2288,7 +2255,7 @@ fn reopen_fs(
                 log::warn!("hud: {e}, keeping the fonts already loaded");
             }
         }
-        None if !cod2 => *hud = hud::Hud::new(fs).ok(),
+        None if fs.game() == Game::Cod1 => *hud = hud::Hud::new(fs).ok(),
         None => {}
     }
     audio.reopen(fs);
@@ -2469,72 +2436,6 @@ fn load_map(
     Ok(phase)
 }
 
-/// The between-maps frame: the status text over an empty view, with chat
-/// still flowing through the normal HUD build (no snapshot clients).
-#[expect(clippy::too_many_arguments)]
-fn loading_frame(
-    r: &mut Renderer,
-    localized: &vcod_common::localize::Localized,
-    hud: &mut Option<hud::Hud>,
-    now: f64,
-    aspect: f32,
-    cull: renderer::CullMode,
-    configstrings: &[String],
-    text: String,
-    hud_quads: &mut Vec<hud::HudQuad>,
-) -> renderer::Frame {
-    if let Some(hud) = hud {
-        let (screen_w, screen_h) = r.screen_size();
-        let no_clients = BTreeMap::new();
-        let f = hud::HudFrame {
-            now,
-            screen_w,
-            screen_h,
-            configstrings,
-            clients: &no_clients,
-            protocol: &net::protocol::PROTOCOL_V1,
-            server_time: 0,
-            snap_time: 0,
-            ps: None,
-            entities: &BTreeMap::new(),
-            predicted: None,
-            weapons: &[],
-            localized,
-            view_yaw: 0.0,
-            eye: [0.0; 3],
-            fov: camera::DEFAULT_FOV_DEG,
-            entity_origin: &|_| None,
-            turret_weapon: None,
-            vehicle_turret_yaw: None,
-            cvar: &|_| None,
-            bound_key: &|_| None,
-            draw: hud::DrawToggles::default(),
-            weapon_select: 0,
-            own_client: None,
-            server_address: None,
-        };
-        *hud_quads = hud.build(&f);
-    }
-    renderer::Frame {
-        // Nothing is drawn, so any projection works.
-        view_proj: camera::view_proj_from(
-            Vec3::ZERO,
-            0.0,
-            0.0,
-            0.0,
-            camera::DEFAULT_FOV_DEG,
-            aspect,
-        ),
-        eye: Vec3::ZERO,
-        fwd: camera::basis(0.0, 0.0).0,
-        up: Vec3::Z,
-        time: now,
-        fov_x: camera::DEFAULT_FOV_DEG,
-        cull,
-        hud_lines: vec![text],
-    }
-}
-
 /// `size == 0` means no block has named the pak's size yet.
 fn loading_text(map: &str, progress: Option<loading::Progress>) -> String {
     match progress {
@@ -2620,9 +2521,6 @@ fn walk_mode(
 struct App {
     title: String,
     world: Option<World>,
-    /// The install's game. A CoD4 search path is an iwd one, whose
-    /// `Pk3Fs::game` reads CoD2, so a CoD4 check reads this.
-    game: vcod_common::game::Game,
     fs: Pk3Fs,
     /// Where downloads land and the pk3 path reopens from.
     game_dir: std::path::PathBuf,
@@ -2778,14 +2676,12 @@ impl App {
     /// command line starts.
     fn new(
         args: &Args,
-        game: vcod_common::game::Game,
         fs: Pk3Fs,
         shell: console::shell::Shell,
         config: config_file::ConfigFile,
         audio: audio::AudioSystem,
     ) -> App {
-        use vcod_common::game::Game;
-        let console = if game == Game::Cod4 {
+        let console = if fs.game() == vcod_common::game::Game::Cod4 {
             let font = fs.dirs().first().and_then(|d| cod4_hud::console_font(d));
             if font.is_none() {
                 log::warn!("console: the zones lack fonts/consoleFont, drawing no text");
@@ -2796,15 +2692,11 @@ impl App {
         };
         let language = shell.cvar("cl_language").unwrap_or("").to_string();
         // Retail keeps the favourites beside CoDMP.exe; vcod shares the file.
-        let ui = match game {
-            Game::Cod4 => frontend::Ui::without_menus(&fs),
-            _ => new_ui(&fs, &args.game_dir, &args.mod_dir, &language),
-        };
+        let ui = new_ui(&fs, &args.game_dir, &args.mod_dir, &language);
         let localized = vcod_common::localize::Localized::load(&fs, "english");
         App {
             title: version_tag(),
             world: None,
-            game,
             fs,
             game_dir: args.game_dir.clone(),
             mod_dir: args.mod_dir.clone(),
@@ -3550,15 +3442,11 @@ impl App {
                     }
                     _ => console::log::print("Not recording a demo."),
                 },
-                Effect::Demo { name, timedemo } => {
-                    if self.game == vcod_common::game::Game::Cod4 {
-                        self.play_cod4_demo(&name, timedemo);
-                    } else if self.fs.game() == vcod_common::game::Game::Cod2 {
-                        self.play_cod2_demo(&name, timedemo);
-                    } else {
-                        self.play_demo(&name);
-                    }
-                }
+                Effect::Demo { name, timedemo } => match self.fs.game() {
+                    vcod_common::game::Game::Cod1 => self.play_demo(&name),
+                    vcod_common::game::Game::Cod2 => self.play_cod2_demo(&name, timedemo),
+                    vcod_common::game::Game::Cod4 => self.play_cod4_demo(&name, timedemo),
+                },
                 // A CoD4 session's `disconnect` (Leave Game's Yes) leaves
                 // the server for the main menu.
                 Effect::Disconnect if matches!(self.session, session::Session::Cod4(_)) => {
@@ -3901,7 +3789,7 @@ impl App {
     /// vcod reloads by rebuilding the renderer, as a `vid_restart` that
     /// moved an image setting does.
     fn apply_picmip(&mut self, event_loop: &ActiveEventLoop) {
-        if self.game != vcod_common::game::Game::Cod4 {
+        if self.fs.game() != vcod_common::game::Game::Cod4 {
             return;
         }
         self.shell.cod4_set_picmip();
@@ -3936,7 +3824,7 @@ impl App {
     /// UO's filters the level.
     fn texture_settings(&self) -> texture_settings::TextureSettings {
         let mut t = texture_cvars(&self.shell, self.textures.filter);
-        let cod1 = self.game == vcod_common::game::Game::Cod1;
+        let cod1 = self.fs.game() == vcod_common::game::Game::Cod1;
         t.refuse_bad_levels = cod1 && !net::protocol::install_protocol(&self.fs).is_uo();
         // 0x4ebf20 reads its integer (0x4ec256)
         t.color_mips = cod1 && self.shell.cvar_f32("r_colorMipLevels") as i32 != 0;
@@ -4305,17 +4193,13 @@ impl App {
         {
             self.stop_joined_server();
         }
-        // A CoD4 install's search path reads as CoD2's (`iw_*.iwd`); its
-        // session says which it is.
-        if matches!(
-            self.session,
-            session::Session::Cod4(_) | session::Session::Cod4Menu(_)
-        ) {
-            let password = self.shell.cvar("password").unwrap_or("").to_string();
-            return self.connect_cod4(addr, password);
-        }
-        if self.fs.game() == vcod_common::game::Game::Cod2 {
-            return self.connect_cod2(addr);
+        match self.fs.game() {
+            vcod_common::game::Game::Cod1 => {}
+            vcod_common::game::Game::Cod2 => return self.connect_cod2(addr),
+            vcod_common::game::Game::Cod4 => {
+                let password = self.shell.cvar("password").unwrap_or("").to_string();
+                return self.connect_cod4(addr, password);
+            }
         }
         let install = net::protocol::install_protocol(&self.fs);
         let mut net = match net::NetClient::connect_from(&to.to_string(), install) {
@@ -4388,7 +4272,7 @@ impl App {
             // A menu script or an exec cut short leaves its count of
             // nested ones up, which would refuse the error popup.
             self.ui.close_all();
-            if self.game != vcod_common::game::Game::Cod4 {
+            if self.fs.game() != vcod_common::game::Game::Cod4 {
                 restart_ui(
                     &mut self.ui,
                     &mut self.shell,
@@ -4464,11 +4348,7 @@ impl App {
         }
         self.unload_world();
         // CoD4's search path is its own (`cod4_front::leave_cod4`).
-        let cod4 = matches!(
-            self.session,
-            session::Session::Cod4(_) | session::Session::Cod4Menu(_)
-        );
-        if !cod4 {
+        if self.fs.game() != vcod_common::game::Game::Cod4 {
             self.leave_fs_game();
         }
         self.mode = Mode::Idle;
@@ -4496,7 +4376,7 @@ impl App {
             None => 1.0,
         };
         let f = screenshot::avidemo(
-            self.game,
+            self.fs.game(),
             net::protocol::install_protocol(&self.fs).is_uo(),
             frames,
             timescale,
@@ -4531,6 +4411,35 @@ impl App {
         net::download::mod_dir(self.shell.cvar("fs_game").unwrap_or(""), &self.mod_dir)
     }
 
+    /// The search path opened again over `game`, the `fs_game` directory, under
+    /// the pure list `pure`, and all that was read off the old one dropped or
+    /// read again ([`reopen_fs`]). The fake checksum, the menus and the map
+    /// are the caller's.
+    fn reopen_search_path(&mut self, game: Option<String>, pure: Option<Vec<i32>>) -> Result<()> {
+        self.fs_game = game;
+        self.fs_pure = pure;
+        let (base, game) = search_dirs(&self.game_dir, &self.mod_dir, &self.fs_game);
+        reopen_fs(
+            &base,
+            game.as_deref(),
+            self.fs_pure.as_deref(),
+            &mut self.fs,
+            &self.shell,
+            &mut self.localized,
+            &mut self.hud,
+            &mut self.audio,
+            &mut self.fx,
+            &mut self.quick_chat,
+        )?;
+        if let Some(r) = &mut self.renderer {
+            r.reopen(&self.fs);
+        }
+        if let Mode::Online { view, .. } = &mut self.mode {
+            view.reopen();
+        }
+        Ok(())
+    }
+
     /// Reopens the search path over `game` (no pure list) and rebuilds the
     /// front end off it, as retail's `FS_Restart` and UI reload do. Nothing
     /// happens when that is the search path already.
@@ -4542,26 +4451,10 @@ impl App {
         // `vid_restart` restarts on a modified `fs_game`; a disconnect
         // leaving the pure list does not.
         let restart = self.fs_game != game;
-        self.fs_game = game;
-        let (base, game) = search_dirs(&self.game_dir, &self.mod_dir, &self.fs_game);
-        match reopen_fs(
-            &base,
-            game.as_deref(),
-            None,
-            &mut self.fs,
-            &self.shell,
-            &mut self.localized,
-            &mut self.hud,
-            &mut self.audio,
-            &mut self.fx,
-            &mut self.quick_chat,
-        ) {
+        match self.reopen_search_path(game, None) {
             Ok(()) => {
                 if restart {
                     self.fs.restart_fake_checksum();
-                }
-                if let Some(r) = &mut self.renderer {
-                    r.reopen(&self.fs);
                 }
                 // Only a disconnect switches with a game up, and it drops
                 // the game anyway.
@@ -4636,27 +4529,11 @@ impl App {
             return;
         }
         if game != self.fs_game {
-            self.fs_game = game;
-            let (base, game) = search_dirs(&self.game_dir, &self.mod_dir, &self.fs_game);
-            if let Err(e) = reopen_fs(
-                &base,
-                game.as_deref(),
-                self.fs_pure.as_deref(),
-                &mut self.fs,
-                &self.shell,
-                &mut self.localized,
-                &mut self.hud,
-                &mut self.audio,
-                &mut self.fx,
-                &mut self.quick_chat,
-            ) {
-                self.disconnect(Some(format!("cannot reopen {}: {e:#}", base.display())));
+            if let Err(e) = self.reopen_search_path(game, self.fs_pure.clone()) {
+                self.disconnect(Some(unopened(&e)));
                 return;
             }
             self.fs.restart_fake_checksum();
-            if let Some(r) = &mut self.renderer {
-                r.reopen(&self.fs);
-            }
             if let Err(e) = fatal::contained("the map", || self.reload_live_map()) {
                 self.disconnect(Some(format!("{e:#}")));
                 return;
@@ -4757,29 +4634,6 @@ impl App {
         if let Err(e) = cgame_init(view, join, &mut self.shell, &self.fs, net, &mut self.config) {
             self.disconnect(Some(e));
         }
-    }
-
-    /// A CoD2 session's level change, before the frame: a server drop ends
-    /// the game with its reason (the caller's error popup), and a gamestate for another map loads
-    /// that map with the session on its pump (play::cod2).
-    fn cod2_level(&mut self) -> Result<()> {
-        let Some(map) = self.session.take_level_change()? else {
-            return Ok(());
-        };
-        vcod_common::laps::begin_load(format!("cod2 map change {map}"));
-        self.reopen_cod2_fs()?;
-        let bsp = self.load_cod2_map(&map)?;
-        self.world = Some(World::new(
-            map_base_name(&map),
-            bsp,
-            self.renderer.is_none(),
-            MapSource::Cod2(map.clone()),
-        ));
-        self.fx.clear();
-        self.session.reset_view_fx();
-        self.audio.on_gamestate(&map);
-        self.set_title(format!("{} — {map}", version_tag()));
-        Ok(())
     }
 
     /// A CoD4 session's map change, before the frame: a gamestate naming
@@ -4985,7 +4839,7 @@ impl App {
     /// CoDMP.exe's with no game: the main menu, or the console over it.
     fn cod1_front_end(&self) -> bool {
         matches!(self.mode, Mode::Idle)
-            && self.game == vcod_common::game::Game::Cod1
+            && self.fs.game() == vcod_common::game::Game::Cod1
             && self.cod4_loading.is_none()
     }
 
@@ -5667,12 +5521,12 @@ mod tests {
     }
 
     /// An app over an empty search path: no window, no renderer, no menus.
-    fn bare_app(game: vcod_common::game::Game) -> App {
-        bare_app_on(game, Pk3Fs::empty())
+    pub(crate) fn bare_app(game: vcod_common::game::Game) -> App {
+        bare_app_on(Pk3Fs::empty_of(game))
     }
 
     /// [`bare_app`] over `fs`.
-    pub(crate) fn bare_app_on(game: vcod_common::game::Game, fs: Pk3Fs) -> App {
+    pub(crate) fn bare_app_on(fs: Pk3Fs) -> App {
         // A folder that is not there: nothing of it is read or written.
         let dir = std::path::Path::new("/nonexistent/vcod-test");
         let args = Args::parse_from(["vcod".as_ref(), "--game-dir".as_ref(), dir.as_os_str()]);
@@ -5681,10 +5535,10 @@ mod tests {
             volume: 1.0,
             rate: 0,
         };
-        let audio = audio::AudioSystem::with_aliases(&fs, opts, Default::default());
+        let audio = audio::AudioSystem::new(&fs, opts);
         let shell = console::shell::Shell::new();
         let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
-        App::new(&args, game, fs, shell, config, audio)
+        App::new(&args, fs, shell, config, audio)
     }
 
     /// The quit writes the config and says `disconnect` once, however often
@@ -5897,6 +5751,31 @@ mod tests {
             Some(""),
             "no error for one called off"
         );
+
+        // No pak holds these maps: a load is its error.
+        let loads_once_announced = |app: &mut App, map: &str| {
+            assert!(app.cod2_level().is_ok(), "{map} loads with no frame drawn");
+            let lines = app.session.connect_lines(&app.localized);
+            assert_eq!(lines, [format!("Loading {map}")]);
+            let quads = app.connect_quads((640.0, 480.0));
+            assert_eq!(quads[0].rgba, [0.0, 0.0, 0.0, 1.0], "{map}");
+            app.session.level_drawn();
+            let why = app.cod2_level().expect_err(map).to_string();
+            assert!(why.contains(&format!("maps/mp/{map}.d3dbsp")), "{why}");
+        };
+        let next_map = |app: &mut App, map: &str| {
+            let c = app.session.cod2_mut().unwrap();
+            c.session.as_mut().unwrap().name_map(map);
+        };
+        let joined = play::cod2::Cod2Session::joined_on("mp_x");
+        app.enter_cod2(joined).unwrap();
+        assert!(app.joining() && !app.session.live());
+        loads_once_announced(&mut app, "mp_x");
+        next_map(&mut app, "mp_y");
+        loads_once_announced(&mut app, "mp_y");
+        next_map(&mut app, "mp_y");
+        assert!(app.cod2_level().is_ok());
+        assert!(!app.session.level_pending(), "the same map stays loaded");
     }
 
     /// A setting changed just before a panic is on disk after it, with a game
@@ -5954,7 +5833,7 @@ mod tests {
             return;
         };
         let (game, _server) = app_in_game();
-        let mut app = bare_app_on(vcod_common::game::Game::Cod1, fs);
+        let mut app = bare_app_on(fs);
         app.mode = game.mode;
         assert!(contained(&mut app, |app| {
             app.ui.cut_short();

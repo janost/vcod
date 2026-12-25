@@ -42,7 +42,7 @@ impl Localized {
     pub fn load(fs: &(impl AssetSource + ?Sized), language: &str) -> Localized {
         let dir = match fs.game() {
             Game::Cod1 => format!("localizedstrings/{}/", language.to_ascii_lowercase()),
-            _ => "localizedstrings/".to_string(),
+            Game::Cod2 | Game::Cod4 => "localizedstrings/".to_string(),
         };
         let mut l = Localized::default();
         let files = fs.list(&dir, ".str");
@@ -404,7 +404,7 @@ mod tests {
                 "EXE_SERVER_IS_DIFFERENT_VER\u{15}1.1",
                 "Server is a different version:\n1.1",
             ),
-            ("server timed out", "server timed out"),
+            ("no key at all", "no key at all"),
             // `CL_ParseDownload`'s refusals (CoDMP.exe 0x416394,
             // cod11-server-handshake.md, downloads).
             (

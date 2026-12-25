@@ -2931,8 +2931,8 @@ Where the key lives:
 vcod (`vcod_common::net::cdkey`) sends the same packet to the same host on its
 own socket and thread, for an off-LAN server, before each `getchallenge`.
 `needcdkey` without a key ends the connect with `EXE_ERR_INVALID_CD_KEY`
-(retail always has a key); with one it resends, and a timeout reads
-`EXE_AWAITINGCDKEYAUTH`. The key is `VCOD_CDKEY`, else (1.1 and 1.5) the
+(retail always has a key); with one it resends, and a timeout says that the
+server could not check the key (`JoinError::KeyNotChecked`). The key is `VCOD_CDKEY`, else (1.1 and 1.5) the
 install's `main/codkey`; no registry, no `Com_AppendCDKey` mod key, no CoD2
 5-minute re-send.
 

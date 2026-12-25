@@ -65,23 +65,23 @@ pub(crate) fn glow_text(
 ) -> f32 {
     let from = out.len();
     let w = text(f, s, x, y, scale, rgba, out);
+    push_glow(f, from, scale, glow, out);
+    w
+}
+
+/// [`glow_text`]'s glow over the text quads from `from` on.
+pub(super) fn push_glow(f: &Font, from: usize, scale: f32, glow: [f32; 4], out: &mut Vec<HudQuad>) {
     if glow[3] == 0.0 {
-        return w;
+        return;
     }
     let px = f.glyph_scale * f.unit_scale() * scale;
     // `font::layout` pushes each glyph after its shadow.
-    let glyphs: Vec<([f32; 4], [[f32; 2]; 4], f32)> = out[from..]
-        .iter()
-        .skip(1)
-        .step_by(2)
-        .map(|q| {
-            let [x0, y0] = q.verts[0];
-            let [x1, y1] = q.verts[2];
-            ([x0, y0, x1 - x0, y1 - y0], q.uvs, q.rgba[3])
-        })
-        .collect();
-    let page = format!("{}{}", crate::hud::ADDITIVE, f.page);
-    for ([gx, gy, gw, gh], uvs, a) in glyphs {
+    for i in (from + 1..out.len()).step_by(2) {
+        let q = &out[i];
+        let ([gx, gy], [x1, y1]) = (q.verts[0], q.verts[2]);
+        let (gw, gh) = (x1 - gx, y1 - gy);
+        let (uvs, a) = (q.uvs, q.rgba[3]);
+        let page = format!("{}{}", crate::hud::ADDITIVE, q.texture);
         let (w, h) = (gw * 1.75, gh * 1.125);
         for (ox, oy) in GLOW_OFFSETS {
             let qx = gx - 0.375 * gw + ox * 2.0 * px;
@@ -93,7 +93,6 @@ pub(crate) fn glow_text(
             });
         }
     }
-    w
 }
 
 /// The glow pass's four offsets in glyph pixels times 2 (`iw3mp.exe`

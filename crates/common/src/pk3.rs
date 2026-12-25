@@ -189,7 +189,7 @@ pub struct Pk3Fs {
     overlay: HashMap<String, Vec<u8>>,
     /// `--vanilla`: only [`is_vanilla_pak`]s are on the search path.
     vanilla: bool,
-    kind: ArchiveKind,
+    game: crate::game::Game,
     assets: crate::asset_source::AssetCache,
 }
 
@@ -658,7 +658,7 @@ impl Pk3Fs {
             pure,
             ..ServerPaks::default()
         };
-        Self::open_archives(dirs, lists, vanilla, ArchiveKind::Pk3)
+        Self::open_archives(dirs, lists, vanilla, crate::game::Game::Cod1)
     }
 
     /// A CoD2 search path: `base`'s `.iwd`s, then `game`'s on top of them.
@@ -684,11 +684,12 @@ impl Pk3Fs {
         }
         let mut dirs = vec![base.to_path_buf()];
         dirs.extend(game.filter(|g| g.is_dir()).map(Path::to_path_buf));
-        Self::open_archives(dirs, ServerPaks::default(), stock, ArchiveKind::Iwd)
+        let game = crate::game::Game::Cod2;
+        Self::open_archives(dirs, ServerPaks::default(), stock, game)
     }
 
-    /// [`Self::open_iwd`] with any number of directories over `base`, each
-    /// over the last (CoD4's `usermaps/<map>/` then `fs_game`).
+    /// A CoD4 search path: `base`'s `.iwd`s, then each directory's over the
+    /// last (`usermaps/<map>/`, `fs_game`).
     pub fn open_iwd_layers(base: &Path, over: &[PathBuf]) -> Result<Self> {
         Self::open_iwd_layers_on(base, over, ServerPaks::default())
     }
@@ -704,21 +705,26 @@ impl Pk3Fs {
         }
         let mut dirs = vec![base.to_path_buf()];
         dirs.extend(over.iter().filter(|g| g.is_dir()).cloned());
-        Self::open_archives(dirs, lists, false, ArchiveKind::Iwd)
+        Self::open_archives(dirs, lists, false, crate::game::Game::Cod4)
     }
 
     fn open_archives(
         dirs: Vec<PathBuf>,
         lists: ServerPaks,
         vanilla: bool,
-        kind: ArchiveKind,
+        game: crate::game::Game,
     ) -> Result<Self> {
+        use crate::game::Game;
+        let kind = match game.uses_iwds() {
+            true => ArchiveKind::Iwd,
+            false => ArchiveKind::Pk3,
+        };
         let base = dirs.first().cloned().unwrap_or_default();
         let dir_refs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
         let mut paks = scan_archives(&dir_refs, kind)?;
-        let rule = match kind {
+        let rule = match game {
             _ if vanilla => loose::Rule::Off,
-            ArchiveKind::Pk3 => {
+            Game::Cod1 => {
                 let proto = crate::net::protocol::install_protocol_of(&paks);
                 match proto.transport.version == crate::net::protocol::PROTOCOL_V1.transport.version
                 {
@@ -726,13 +732,8 @@ impl Pk3Fs {
                     false => loose::Rule::Cod15,
                 }
             }
-            ArchiveKind::Iwd => {
-                let root = base.parent().unwrap_or(Path::new(""));
-                match crate::game::Game::detect(root) {
-                    crate::game::Game::Cod4 => loose::Rule::Cod4,
-                    _ => loose::Rule::Cod2,
-                }
-            }
+            Game::Cod2 => loose::Rule::Cod2,
+            Game::Cod4 => loose::Rule::Cod4,
         };
         if vanilla {
             let proto = crate::net::protocol::install_protocol_of(&paks);
@@ -825,7 +826,7 @@ impl Pk3Fs {
             open,
             overlay: HashMap::new(),
             vanilla,
-            kind,
+            game,
             assets: Default::default(),
         })
     }
@@ -835,12 +836,9 @@ impl Pk3Fs {
         self.vanilla
     }
 
-    /// The game whose archives these are: CoD2's for iwds, else CoD1's.
+    /// The game whose search path was opened.
     pub fn game(&self) -> crate::game::Game {
-        match self.kind {
-            ArchiveKind::Pk3 => crate::game::Game::Cod1,
-            ArchiveKind::Iwd => crate::game::Game::Cod2,
-        }
+        self.game
     }
 
     /// What `Pk3Fs::load` loaded from this search path.
@@ -995,6 +993,11 @@ impl Pk3Fs {
     /// A filesystem with no archives; every lookup misses. For tests that
     /// need the type but not the game.
     pub fn empty() -> Self {
+        Self::empty_of(crate::game::Game::Cod1)
+    }
+
+    /// [`Self::empty`] of `game`'s kind.
+    pub fn empty_of(game: crate::game::Game) -> Self {
         Self {
             dirs: Vec::new(),
             archives: Vec::new(),
@@ -1009,7 +1012,7 @@ impl Pk3Fs {
             open: Vec::new(),
             overlay: HashMap::new(),
             vanilla: false,
-            kind: ArchiveKind::Pk3,
+            game,
             assets: Default::default(),
         }
     }
@@ -1256,11 +1259,11 @@ impl Pk3Fs {
         out
     }
 
-    /// A map file's extension: CoD1's `.bsp`, CoD2's `.d3dbsp`.
+    /// A map file's extension: `.bsp`, or `.d3dbsp` beside iwds.
     fn map_ext(&self) -> &'static str {
-        match self.kind {
-            ArchiveKind::Pk3 => ".bsp",
-            ArchiveKind::Iwd => ".d3dbsp",
+        match self.game.uses_iwds() {
+            false => ".bsp",
+            true => ".d3dbsp",
         }
     }
 
@@ -2167,6 +2170,7 @@ mod tests {
         }
         std::fs::write(m.join("images/mod.iwi"), "").unwrap();
         let fs = Pk3Fs::open_iwd_layers(&main, std::slice::from_ref(&m)).unwrap();
+        assert_eq!(fs.game(), crate::game::Game::Cod4);
         assert!(fs.contains("x.cfg") && fs.contains("ban.txt"));
         assert!(!fs.contains("images/main.iwi"));
         assert!(fs.contains("images/mod.iwi"));
