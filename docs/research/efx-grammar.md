@@ -270,6 +270,8 @@ The binary's arithmetic for the keys that decide what is drawn and where.
 | 6 | `sound` | 0xd | (unused, string @ 0x559db8) |
 | 7 | `decal` | | |
 
+VERIFIED (the calls): the block loop (0x4931b0, from 0x493208), the key handler 0x49d8b0 and the `flags`, `spawnFlags` and curve `flags` parsers compare every keyword through 0x53549f, `stricmp`, so a file may write them in any letter case. The loader refuses a file of 0xffff bytes or more (0x4930cf, "file too large"; CoDUOMP.exe 0x4a682d the same).
+
 A template is 0x25c bytes. The census's 10 keywords are a subset; `electricity` parses but its renderer is a stub (`"FXPORT RT_ELECTRICITY TDB\n"` at 0x5128a0).
 
 ## R2. `size` is really `width`, `length` is really `height`
