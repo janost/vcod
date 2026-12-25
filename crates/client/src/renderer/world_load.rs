@@ -488,8 +488,8 @@ impl Renderer {
         laps.lap("batches");
         let mut lighting = StaticLighting::with_collision(bsp, light_world);
         let lib = &self.shader_lib;
-        let cod2 = fs.game() == vcod_common::game::Game::Cod2;
-        self.level.fog.radial = cod2;
+        let iwds = fs.game().uses_iwds();
+        self.level.fog.radial = iwds;
         // The light grid's sight traces' world builds beside the props.
         let (mut props, light_clip) = std::thread::scope(|sc| {
             let clip = bsp
@@ -497,7 +497,7 @@ impl Renderer {
                 .is_some()
                 .then(|| sc.spawn(|| vcod_common::collision::CollisionWorld::build(bsp, &[])));
             let skin_draw = |skin: &str| {
-                let script = prop_material(lib, cod2, skin);
+                let script = prop_material(lib, iwds, skin);
                 props::SkinDraw {
                     sprite: script.and_then(|sh| sh.sprite),
                     reflects: match script.filter(|sh| !sh.stages.is_empty()) {
@@ -506,12 +506,12 @@ impl Renderer {
                             matches!(prop_skin_draw(fs, skin), PropSkinDraw::Stages(sh) if sh.reflects())
                         }
                     },
-                    model_colour: cod2 && script.is_some_and(cod2_model_colour),
+                    model_colour: iwds && script.is_some_and(cod2_model_colour),
                     ambient: script.is_some_and(|m| m.model_light == ModelLight::Ambient),
-                    smodel: cod2
+                    smodel: iwds
                         && !bsp.lightmap_basis.is_empty()
                         && script.is_some_and(cod2_smodel),
-                    skip: cod2 && script.is_some_and(|m| m.model_light == ModelLight::Objective),
+                    skip: iwds && script.is_some_and(|m| m.model_light == ModelLight::Objective),
                 }
             };
             let props = match placed {
@@ -593,7 +593,7 @@ impl Renderer {
         });
         let mut s_axes = dlight::soup_s_axes(&bsp.soups, &bsp.verts, &bsp.indices);
         s_axes.resize(vertices.len(), [0.0; 3]);
-        let cod2_tangents = cod2.then(|| {
+        let cod2_tangents = iwds.then(|| {
             let mut t = cod2::tangent_stream(bsp, vertices.len() - props.verts.len());
             t.extend_from_slice(&props.vert_tangent);
             t
@@ -613,7 +613,7 @@ impl Renderer {
         // CoD2's images, decoded on every core before the loops below take
         // them one by one in their own order.
         let prefetched = assets::DecodedImages::default();
-        if cod2 {
+        if iwds {
             let mats = bsp
                 .materials
                 .iter()
@@ -622,7 +622,7 @@ impl Renderer {
                     props
                         .batches
                         .iter()
-                        .filter_map(|b| prop_material(&self.shader_lib, cod2, &b.skin)),
+                        .filter_map(|b| prop_material(&self.shader_lib, iwds, &b.skin)),
                 );
             prefetched.prefetch(fs, prefetch_paths(fs, mats));
         }
@@ -655,7 +655,7 @@ impl Renderer {
         });
         for m in staged {
             let name = &bsp.materials[m as usize].name;
-            if cod2 {
+            if iwds {
                 mark_colour_map(fs, lib.get(name));
             } else {
                 assets::mark_material_image(fs, &shaders, name);
@@ -666,7 +666,7 @@ impl Renderer {
         // (`assets::decode_chunks`), uploaded in first-use order
         let sizes = |&m: &u16| {
             let name = &bsp.materials[m as usize].name;
-            if cod2 {
+            if iwds {
                 colour_map_path(lib.get(name)).map_or(0, |p| assets::decoded_size(fs, p))
             } else {
                 assets::material_image_size(fs, &shaders, name)
@@ -677,7 +677,7 @@ impl Renderer {
                 let mat = &bsp.materials[m as usize];
                 let name = &mat.name;
                 let sh = lib.get(name);
-                let mut img = if cod2 {
+                let mut img = if iwds {
                     colour_map_image(fs, sh, &prefetched)
                 } else {
                     assets::load_material_image(fs, &shaders, name)
@@ -841,7 +841,7 @@ impl Renderer {
             if plan_of.contains_key(skin) {
                 continue;
             }
-            let scripted = prop_material(lib, cod2, skin).is_some_and(|sh| !sh.stages.is_empty());
+            let scripted = prop_material(lib, iwds, skin).is_some_and(|sh| !sh.stages.is_empty());
             let (mut template, mut opaque, mut flip) = (None, false, false);
             if !scripted {
                 match prop_skin_draw(fs, skin) {
@@ -894,8 +894,8 @@ impl Renderer {
         let sizes = |p: &SkinPlan| {
             if p.staged {
                 0
-            } else if cod2 {
-                let path = colour_map_path(prop_material(lib, cod2, p.skin));
+            } else if iwds {
+                let path = colour_map_path(prop_material(lib, iwds, p.skin));
                 path.map_or(0, |p| assets::decoded_size(fs, p))
             } else {
                 assets::decoded_size(fs, &assets::skin_image_path(fs, p.skin))
@@ -904,15 +904,15 @@ impl Renderer {
         for chunk in assets::decode_chunks(&plans, sizes) {
             let prepared = vcod_common::laps::par_map(chunk, |p| {
                 if p.staged {
-                    if cod2 {
-                        mark_colour_map(fs, prop_material(lib, cod2, p.skin));
+                    if iwds {
+                        mark_colour_map(fs, prop_material(lib, iwds, p.skin));
                     } else {
                         assets::mark_skin_image(fs, p.skin);
                     }
                     return None;
                 }
-                let mut img = if cod2 {
-                    colour_map_image(fs, prop_material(lib, cod2, p.skin), &prefetched)
+                let mut img = if iwds {
+                    colour_map_image(fs, prop_material(lib, iwds, p.skin), &prefetched)
                 } else {
                     assets::load_skin_image(fs, p.skin)
                 };
@@ -1007,7 +1007,7 @@ impl Renderer {
         let cod2_lit: HashMap<&str, Material> = props
             .batches
             .iter()
-            .filter(|_| cod2)
+            .filter(|_| iwds)
             .filter_map(|b| {
                 let m = self.shader_lib.get(&b.skin)?;
                 let lit = matches!(m.model_light, ModelLight::Probe | ModelLight::Ambient);
@@ -1017,7 +1017,7 @@ impl Renderer {
             .collect();
         let prop_script = |b: &props::Batch, template: Option<usize>| {
             cod2_lit.get(b.skin.as_str()).or_else(|| {
-                prop_material(&self.shader_lib, cod2, &b.skin)
+                prop_material(&self.shader_lib, iwds, &b.skin)
                     .filter(|sh| !sh.stages.is_empty())
                     .or_else(|| template.map(|i| &prop_templates[i]))
             })
@@ -1166,7 +1166,7 @@ impl Renderer {
             .map(|sh| sh.dropped_stages)
             .sum();
         // CoD2's lit draws, over the map's basis pages
-        let mut lit = (cod2 && !bsp.lightmap_basis.is_empty()).then(|| {
+        let mut lit = (iwds && !bsp.lightmap_basis.is_empty()).then(|| {
             let mut b = cod2::Cod2Builder::with_shared(
                 device,
                 queue,
@@ -1487,7 +1487,7 @@ impl Renderer {
             );
             // no box when outerbox[0] fails to load (`SkyBox`)
             let mut farbox = None;
-            if cod2 {
+            if iwds {
                 farbox = cod2::build_sky_cube(
                     device,
                     queue,
@@ -2236,13 +2236,14 @@ pub(super) fn stype_draws_opaque(text: &str) -> bool {
 /// The materials `fs` draws with: CoD1's shader scripts, or CoD2's
 /// compiled binary materials (empty, logged, when they fail).
 pub(super) fn material_lib(fs: &dyn AssetSource) -> MaterialLib {
+    use vcod_common::game::Game;
     match fs.game() {
-        // `compile_all` fails only on a search path with no `materials/`:
-        // a CoD4 install's, whose zones hand theirs over (`set_material_lib`).
-        vcod_common::game::Game::Cod2 => vcod_cod2::materials::load_lib(fs).unwrap_or_else(|e| {
+        Game::Cod1 => ShaderLib::load(fs).materials(),
+        Game::Cod2 => vcod_cod2::materials::load_lib(fs).unwrap_or_else(|e| {
             log::debug!("cod2 materials: {e:#}");
             MaterialLib::default()
         }),
-        _ => ShaderLib::load(fs).materials(),
+        // its zones hand theirs over (`set_material_lib`)
+        Game::Cod4 => MaterialLib::default(),
     }
 }

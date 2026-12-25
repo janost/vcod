@@ -32,7 +32,7 @@ impl App {
         // CoD4's `monkeytoy` 1 (Enable Console No) keeps a closed
         // console closed (iw3mp.exe 0x467fb9; cod4-front-end.md 9).
         if code == KeyCode::Backquote {
-            let restricted = self.game == vcod_common::game::Game::Cod4
+            let restricted = self.fs.game() == vcod_common::game::Game::Cod4
                 && !self.console.open
                 && self.shell.cvar_f32("monkeytoy") != 0.0;
             if pressed && !event.repeat && !restricted {

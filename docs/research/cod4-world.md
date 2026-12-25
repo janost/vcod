@@ -342,10 +342,9 @@ frame. The view weapon is lit at the eye before its floor
 `cod4_client::light_origin`. The set carries the model's reflection probe
 (9.7), whose cube the specular adds; a spot or omni light the lookup
 settles on lights it in the sun's place (3.5). Entities receive the sun
-and spot shadow maps (3.5, 3.6). The install's iwd search path reads as
-CoD2's (`Pk3Fs::game`), so `entity_material::load` tells a CoD4 set by its
-compiled `Cod4Lit`; trap: without that every CoD4 model material takes
-CoD2's path and draws unlit. Gates:
+and spot shadow maps (3.5, 3.6). `entity_material::load` takes both games
+with iwds and tells a CoD4 set by its compiled `Cod4Lit`; trap: without
+that every CoD4 model material takes CoD2's path and draws unlit. Gates:
 `cod4_entity_set_lights_a_normal_mapped_sphere_as_the_hlsl_does`
 (lavapipe, against the HLSL), the census (9.5, through
 `entity_material::load` on the iwd path), `cod4_live`'s gun and body lit

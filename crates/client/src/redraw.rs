@@ -202,7 +202,7 @@ impl App {
             frame_digest::view(&frame, vm.as_ref(), !self.session.live());
         }
         if self.shot.is_some() {
-            r.request_capture(screenshot::pre_gamma(self.game, overbright));
+            r.request_capture(screenshot::pre_gamma(self.fs.game(), overbright));
         }
         let t0 = Instant::now();
         r.render(frame, vm);
@@ -215,7 +215,7 @@ impl App {
                 Some(cap) => {
                     let dir = self.gamedir();
                     let map = self.world.as_ref().map(|w| w.name.as_str());
-                    self.shooter.run(self.game, &dir, map, &req, &cap)
+                    self.shooter.run(self.fs.game(), &dir, map, &req, &cap)
                 }
                 None => vec!["^1ERROR: cannot take screenshot".into()],
             };
@@ -336,7 +336,7 @@ impl App {
         r.set_swap_interval(self.shell.cvar_f32("r_swapInterval") as i32 != 0);
         // CoD4's Model Detail sets the rigid pair (iw3mp.exe
         // 0x62a29c; cod4-front-end.md 9); vcod has one LOD scale.
-        let (lod_scale, lod_bias) = if self.game == vcod_common::game::Game::Cod4 {
+        let (lod_scale, lod_bias) = if self.fs.game() == vcod_common::game::Game::Cod4 {
             ("r_lodScaleRigid", "r_lodBiasRigid")
         } else {
             ("r_lodscale", "r_lodbias")
@@ -345,7 +345,7 @@ impl App {
             self.shell.cvar_f32(lod_scale),
             self.shell.cvar_f32(lod_bias),
         );
-        let cod1 = self.game == vcod_common::game::Game::Cod1;
+        let cod1 = self.fs.game() == vcod_common::game::Game::Cod1;
         let f = |n: &str| self.shell.cvar_f32(n);
         r.set_zfar(if cod1 { f("r_zfar") } else { 0.0 });
         r.set_lod_force(if cod1 {
@@ -367,7 +367,7 @@ impl App {
         // CoD4's views project at `r_aspectRatio`'s aspect, the
         // value its last `vid_restart` latched, and its 2D layer
         // places by the same `vidConfig` (camera::Cod4Screen)
-        r.set_view_aspect((self.game == vcod_common::game::Game::Cod4).then(|| {
+        r.set_view_aspect((self.fs.game() == vcod_common::game::Game::Cod4).then(|| {
             let (w, h) = r.screen_size();
             let setting = self.shell.cvar("r_aspectRatio").unwrap_or_default();
             let screen = camera::Cod4Screen::of(

@@ -1380,7 +1380,7 @@ impl Renderer {
     /// CoD2 model `skins`' images and their stage images decoded on every
     /// core into [`Self::model_images`], ahead of the uploads that take them.
     pub(super) fn prefetch_skins<'s>(&self, fs: &Pk3Fs, skins: impl Iterator<Item = &'s String>) {
-        if fs.game() != vcod_common::game::Game::Cod2 {
+        if !fs.game().uses_iwds() {
             return;
         }
         let lib = &self.shader_lib;
@@ -1475,7 +1475,7 @@ impl Renderer {
     /// [`Self::prepared_skins`], up to [`assets::DECODED_BUDGET`] bytes of
     /// them: the rest decode as they upload ([`Self::skin_image`]).
     pub(super) fn prepare_skins(&mut self, fs: &Pk3Fs, skins: &[String]) {
-        if fs.game() == vcod_common::game::Game::Cod2 {
+        if fs.game().uses_iwds() {
             self.prefetch_skins(fs, skins.iter());
             return;
         }
@@ -1665,7 +1665,7 @@ impl Renderer {
         materials: &[String],
     ) -> Option<usize> {
         let gamma = self.image_gamma;
-        let cod2 = fs.game() == vcod_common::game::Game::Cod2;
+        let iwds = fs.game().uses_iwds();
         // Stages bind their images by path: a skin image only a
         // `$texturename` stage or the fallback reads uploads, the others
         // bind white. Built in surface order, as the upload's loop
@@ -1688,7 +1688,7 @@ impl Renderer {
                 false => {
                     // CoD2's pak read of the colour map is marked; CoD1's
                     // retail never opens a scripted skin's own image
-                    if cod2 {
+                    if iwds {
                         super::prop_skin::mark_colour_map(fs, self.shader_lib.get(&skin));
                     }
                     WHITE

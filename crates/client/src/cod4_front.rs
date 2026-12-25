@@ -1948,11 +1948,11 @@ pub(crate) mod tests {
     /// connect screen from the first frame, with the zones the menu holds.
     #[test]
     fn cod4_connect_starts_from_the_viewer_and_the_menu() {
-        use crate::tests::bare_app_on;
-        use vcod_common::{game::Game, pk3::Pk3Fs};
+        use crate::tests::bare_app;
+        use vcod_common::game::Game;
         let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let addr = silent.local_addr().unwrap().to_string();
-        let mut app = bare_app_on(Game::Cod4, Pk3Fs::empty());
+        let mut app = bare_app(Game::Cod4);
         app.mode = Mode::Fly(crate::camera::FlyCamera::new(glam::Vec3::ZERO, 0.0));
         app.connect(addr.clone());
         assert!(app.cod4_loading.is_some(), "a join from the viewer");
@@ -1963,7 +1963,7 @@ pub(crate) mod tests {
         let Some((f, _, _players)) = front() else {
             return;
         };
-        let mut app = bare_app_on(Game::Cod4, Pk3Fs::empty());
+        let mut app = bare_app(Game::Cod4);
         app.session = Session::Cod4Menu(Box::new(f));
         app.connect(addr);
         let l = app.cod4_loading.as_mut().expect("a join");

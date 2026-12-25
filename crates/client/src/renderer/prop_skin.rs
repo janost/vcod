@@ -58,10 +58,10 @@ pub(super) fn prop_skin_two_sided(fs: &dyn AssetSource, skin: &str) -> bool {
 /// block, or the CoD2 material the model names.
 pub(super) fn prop_material<'a>(
     lib: &'a MaterialLib,
-    cod2: bool,
+    iwds: bool,
     skin: &str,
 ) -> Option<&'a Material> {
-    if cod2 {
+    if iwds {
         lib.get(skin)
     } else {
         props::skin_script(skin).and_then(|n| lib.get(&n))
@@ -92,7 +92,7 @@ pub(super) fn model_skin_image(
     decoded: &assets::DecodedImages,
     skin: &str,
 ) -> Image {
-    if fs.game() == vcod_common::game::Game::Cod2 {
+    if fs.game().uses_iwds() {
         colour_map_image(fs, lib.get(skin), decoded)
     } else {
         assets::load_skin_image(fs, skin)
