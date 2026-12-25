@@ -22,7 +22,15 @@ impl Asset for Effect {
         };
         match src.game() {
             Game::Cod2 | Game::Cod4 => crate::fx::cod2::load(src, path),
-            Game::Cod1 => parse(&latin1(&bytes)),
+            // CoDMP.exe 0x4930cf, CoDUOMP.exe 0x4a682d.
+            Game::Cod1 if bytes.len() >= 0xffff => Err("file too large".into()),
+            Game::Cod1 => parse(&latin1(&bytes)).inspect(|e| {
+                let unknown = e.emitters.iter().flat_map(|em| &em.unknown_keys);
+                let unknown: Vec<_> = unknown.collect();
+                if !unknown.is_empty() {
+                    log::debug!("fx {path}: unknown keys {unknown:?}");
+                }
+            }),
         }
         .map_err(anyhow::Error::msg)
     }
@@ -81,22 +89,23 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// The block keyword as written; anything unknown is [`Kind::Other`].
+    /// The block keyword in any letter case (CoDMP.exe 0x4931b0); anything unknown is
+    /// [`Kind::Other`].
     pub fn parse(word: &str) -> Kind {
-        match word {
-            "Particle" => Kind::Particle,
-            "OrientedParticle" => Kind::OrientedParticle,
-            "Cylinder" => Kind::Cylinder,
-            "Cloud" => Kind::Cloud,
-            "Decal" => Kind::Decal,
-            "Tail" => Kind::Tail,
-            "Line" => Kind::Line,
-            "Light" => Kind::Light,
-            "Emitter" => Kind::Emitter,
-            "FxRunner" => Kind::FxRunner,
-            "Sound" => Kind::Sound,
-            "CameraShake" => Kind::CameraShake,
-            "Flash" => Kind::Flash,
+        match word.to_ascii_lowercase().as_str() {
+            "particle" => Kind::Particle,
+            "orientedparticle" => Kind::OrientedParticle,
+            "cylinder" => Kind::Cylinder,
+            "cloud" => Kind::Cloud,
+            "decal" => Kind::Decal,
+            "tail" => Kind::Tail,
+            "line" => Kind::Line,
+            "light" => Kind::Light,
+            "emitter" => Kind::Emitter,
+            "fxrunner" => Kind::FxRunner,
+            "sound" => Kind::Sound,
+            "camerashake" => Kind::CameraShake,
+            "flash" => Kind::Flash,
             _ => Kind::Other,
         }
     }
@@ -550,10 +559,10 @@ fn parse_curve_body(p: &mut Cursor, em: &mut Emitter) -> Result<CurveRaw, String
             }
             _ => {
                 let vals = p.take_same_line_values(line);
-                match key {
+                match key.to_ascii_lowercase().as_str() {
                     "start" => raw.start = Some(parse_f32_list(&vals, line)?),
                     "end" => raw.end = Some(parse_f32_list(&vals, line)?),
-                    "flags" => raw.linear = vals.contains(&"linear"),
+                    "flags" => raw.linear = vals.iter().any(|v| v.eq_ignore_ascii_case("linear")),
                     "parm" => {} // wave-mode parameters, not modeled
                     _ => em.unknown_keys.push(key.to_string()),
                 }
@@ -613,7 +622,7 @@ fn curve_v3_from_raw(
 fn dispatch_curve(p: &mut Cursor, em: &mut Emitter, key: &str, line: usize) -> Result<(), String> {
     let raw = parse_curve_body(p, em)?;
     // Per-curve defaults: grammar doc, section 4.
-    match key {
+    match key.to_ascii_lowercase().as_str() {
         "rgb" => em.rgb = curve_v3_from_raw(raw, [1.0; 3], line)?,
         "alpha" => em.alpha = curve_from_raw(raw, 1.0, line)?,
         "size" => em.size = curve_from_raw(raw, 0.0, line)?,
@@ -625,7 +634,7 @@ fn dispatch_curve(p: &mut Cursor, em: &mut Emitter, key: &str, line: usize) -> R
 }
 
 fn dispatch_list(em: &mut Emitter, key: &str, items: Vec<String>) {
-    match key {
+    match key.to_ascii_lowercase().as_str() {
         "shaders" => em.shaders = items.into_iter().map(Into::into).collect(),
         "sounds" => em.sounds = items,
         "models" => em.models = items,
@@ -638,23 +647,26 @@ fn dispatch_list(em: &mut Emitter, key: &str, items: Vec<String>) {
 }
 
 fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> Result<(), String> {
-    match key {
+    match key.to_ascii_lowercase().as_str() {
         "name" => em.name = Some(vals.join(" ")),
         // A repeated key replaces its own tokens only.
         "flags" => {
             em.flags &= SPAWN_ATTR;
             for &v in vals {
-                match FLAG_BITS.iter().find(|(n, _)| *n == v) {
+                match FLAG_BITS.iter().find(|(n, _)| n.eq_ignore_ascii_case(v)) {
                     Some((_, bit)) => em.flags |= bit,
                     None => em.unknown_keys.push(v.to_string()),
                 }
             }
         }
-        "spawnFlags" => {
+        "spawnflags" => {
             em.flags &= !SPAWN_ATTR;
             em.spawn_flags = 0;
             for &v in vals {
-                match SPAWN_BITS.iter().find(|(n, _, _)| *n == v) {
+                match SPAWN_BITS
+                    .iter()
+                    .find(|(n, _, _)| n.eq_ignore_ascii_case(v))
+                {
                     Some((_, a, s)) => {
                         em.flags |= a;
                         em.spawn_flags |= s;
@@ -672,16 +684,16 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
         "acceleration" => em.accel = r3_from_tokens(vals, line)?,
         "gravity" => em.gravity = r1_from_tokens(vals, line)?,
         "rotation" => em.rotation = r1_from_tokens(vals, line)?,
-        "rotationDelta" => em.rotation_delta = r1_from_tokens(vals, line)?,
+        "rotationdelta" => em.rotation_delta = r1_from_tokens(vals, line)?,
         "cullrange" => em.cullrange = scalar_from_tokens(vals, line)?,
         "origin" => em.origin = r3_from_tokens(vals, line)?,
         "angle" => em.angle = r3_from_tokens(vals, line)?,
-        "angleDelta" => em.angle_delta = r3_from_tokens(vals, line)?,
+        "angledelta" => em.angle_delta = r3_from_tokens(vals, line)?,
         "bounce" => em.bounce = Some(r1_from_tokens(vals, line)?),
         "intensity" => em.intensity = Some(r1_from_tokens(vals, line)?),
         "density" => em.density = r1_from_tokens(vals, line)?,
         "variance" => em.variance = r1_from_tokens(vals, line)?,
-        "nonUniformScale" => {
+        "nonuniformscale" => {
             em.non_uniform_scale = atoi_msvc(vals.first().copied().unwrap_or("")) != 0
         }
         // Census keys without a field, kept out of unknown_keys.
@@ -859,13 +871,41 @@ Tail
         );
     }
 
+    /// CoDMP.exe 0x4931b0 and 0x49d8b0 compare with `stricmp`.
     #[test]
-    fn non_finite_numbers_refuse_the_file() {
+    fn keywords_read_in_any_letter_case() {
+        let text = format!(
+            "{TRACER}FxRunner\n{{\nrotationDelta 1\nangleDelta 1 2 3\nnonUniformScale 1\n}}\n"
+        );
+        let read = |t: &str| format!("{:?}", parse(t).unwrap().emitters);
+        assert_eq!(read(&text.to_lowercase()), read(&text), "lower case");
+        let upper = read(&text.to_uppercase()).to_lowercase();
+        assert_eq!(upper, read(&text).to_lowercase(), "upper case");
+    }
+
+    #[test]
+    fn non_finite_numbers_and_a_huge_file_are_refused() {
         for v in ["inf", "-inf", "nan", "1e39"] {
             let text = format!("FxRunner\n{{\n\tdelay\t{v}\n}}\n");
             assert!(parse(&text).is_err(), "{v}");
         }
         assert!(parse("FxRunner\n{\n\tdelay\t1e30\n}\n").is_ok());
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let mut found = |size: usize| {
+            fs.overlay(
+                "fx/a.efx",
+                TRACER.bytes().chain(vec![b'\n'; size]).take(size).collect(),
+            );
+            Effect::find(&fs, "fx/a.efx")
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        };
+        assert_eq!(found(0xfffe), Ok(()));
+        assert_eq!(
+            found(0xffff),
+            Err("file too large".into()),
+            "retail's limit"
+        );
     }
 
     /// `fx/impacts/blast_flash2.efx`'s flash.

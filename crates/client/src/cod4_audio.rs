@@ -132,8 +132,7 @@ pub fn penetration_table(text: &str) -> Option<[[f32; 29]; 4]> {
     Some(t)
 }
 
-/// The first zone holding a weapon wins, then `files` (`weapon_file::load_overlay`'s). A file
-/// carries no effect names, so an overlaid weapon keeps its zone's.
+/// The first zone holding a weapon wins, then `files` (`weapon_file::load_overlay`'s).
 pub fn weapons_from(
     zones: &[&Assets],
     files: &[(String, TextWeapon)],
@@ -163,10 +162,8 @@ pub fn weapons_from(
         .map(|n| (n.to_ascii_lowercase(), n.clone()))
         .collect();
     for (name, t) in files {
-        let av = out
-            .entry(spelled.get(name).unwrap_or(name).clone())
-            .or_default();
-        *av = WeaponAv::of(&t.weapon, &table, std::mem::take(&mut av.effects));
+        let name = spelled.get(name).unwrap_or(name).clone();
+        out.insert(name, WeaponAv::of(&t.weapon, &table, t.effects.clone()));
     }
     out
 }
@@ -775,13 +772,14 @@ mod tests {
     use super::*;
     use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
 
-    /// The effects, which a file does not carry, stay the zone's.
     #[test]
     fn a_mods_weapon_file_gives_the_sounds_and_the_impact() {
         use vcod_cod4::assets::{Id, fx::Fx};
         let file = |sound: &str, impact: &str| {
-            let text =
-                format!("WEAPONFILE\\fireSound\\{sound}\\impactType\\{impact}\\explosionRadius\\7");
+            let text = format!(
+                "WEAPONFILE\\fireSound\\{sound}\\impactType\\{impact}\\explosionRadius\\7\
+                 \\viewFlashEffect\\muzzleflashes/mine"
+            );
             vcod_cod4::weapon_file::parse("ak47_mp", text.as_bytes(), &[]).unwrap()
         };
         let mut zone = Assets::default();
@@ -800,12 +798,14 @@ mod tests {
         let of = |files: &[(String, TextWeapon)]| {
             let w = weapons_from(&[&zone], files).remove("ak47_mp").unwrap();
             let sound = w.sound("fireSound").unwrap().to_string();
-            assert_eq!(w.effects["worldFlashEffect"], "muzzleflashes/ak47");
-            (sound, w.impact_type)
+            let effects: Vec<_> = w.effects.into_iter().collect();
+            (sound, w.impact_type, effects)
         };
-        assert_eq!(of(&[]), ("weap_ak47_fire".into(), 1));
+        let zones = vec![("worldFlashEffect", "muzzleflashes/ak47".to_string())];
+        assert_eq!(of(&[]), ("weap_ak47_fire".into(), 1, zones));
         let files = [("ak47_mp".into(), file("my_fire", "shotgun"))];
-        assert_eq!(of(&files), ("my_fire".into(), 4));
+        let own = vec![("viewFlashEffect", "muzzleflashes/mine".to_string())];
+        assert_eq!(of(&files), ("my_fire".into(), 4, own));
     }
 
     /// 64 clear of both ends, 140 from the line.

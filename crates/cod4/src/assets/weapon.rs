@@ -132,15 +132,20 @@ impl Weapon {
         (self.f32_at(2028), self.f32_at(2032))
     }
 
-    /// `notetrackSoundMap`: 16 key and 16 value script strings at +232 and
-    /// +264, as (key, value) pairs; 0 past [`Self::raw`].
-    pub fn notetrack_sound_map(&self) -> [(u16, u16); 16] {
+    /// `notetrackSoundMap` (+232 keys, +264 values, script strings of the zone `a`): a notetrack,
+    /// lower case, and its sound alias, up to the first empty key (`iw3mp.exe` 0x454a70).
+    pub fn note_sounds(&self, a: &super::Assets) -> Vec<(String, String)> {
         let at = |o: usize| {
-            self.raw
-                .get(o..o + 2)
-                .map_or(0, |b| u16::from_le_bytes([b[0], b[1]]))
+            let b = self.raw.get(o..o + 2)?;
+            Some(u16::from_le_bytes([b[0], b[1]])).filter(|&n| n != 0)
         };
-        std::array::from_fn(|k| (at(232 + 2 * k), at(264 + 2 * k)))
+        (0..16)
+            .map_while(|k| Some((at(232 + 2 * k)?, at(264 + 2 * k))))
+            .filter_map(|(key, value)| {
+                let s = |i| crate::anim::script_string(a, i);
+                Some((s(key).to_ascii_lowercase(), s(value?).to_string()))
+            })
+            .collect()
     }
 
     /// `hideTags[8]` at 216: the gun model's bones whose surfaces the view

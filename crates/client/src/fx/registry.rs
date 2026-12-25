@@ -36,7 +36,6 @@ enum ImpactKind {
     GrenadeExplode,
     RocketExplode,
     MolotovExplodeNormal,
-    MolotovExplodeReflect,
     /// `(ammoType row, reflect)`: UO's bullet hits, by the shooter's
     /// weapon's `ammoType` (smg 0, pistol 1, rifle 2, lmg 3, hmg 4, umg 5).
     Bullet(u8, bool),
@@ -89,7 +88,6 @@ impl ImpactKind {
             "bullet_large_normal" => ImpactKind::BulletLargeNormal,
             "bullet_large_reflect" => ImpactKind::BulletLargeReflect,
             "grenade_bounce" => ImpactKind::GrenadeBounce,
-            "molotov_explode_reflect" => ImpactKind::MolotovExplodeReflect,
             _ => return None,
         })
     }
@@ -132,10 +130,10 @@ impl ImpactTable {
                 continue;
             };
             let path = cols.next().unwrap_or("").trim();
-            let Some(kind) = ImpactKind::parse(kind_s.trim()) else {
+            let Some(kind) = ImpactKind::parse(&kind_s.trim().to_ascii_lowercase()) else {
                 continue;
             };
-            let surf = match surf_s.trim() {
+            let surf = match surf_s.trim().to_ascii_lowercase().as_str() {
                 "vehicle" => SURF_VEHICLE,
                 s => match SURFACE_NAMES.iter().position(|n| *n == s) {
                     Some(i) => i as u8,
@@ -266,6 +264,18 @@ pub enum Resolved {
     Unknown,
 }
 
+impl Resolved {
+    fn spawn(path: impl Into<String>, at: SpawnAt, nomarks: bool) -> Resolved {
+        Resolved::Spawn {
+            path: path.into(),
+            at,
+            nomarks,
+            bolt: None,
+            brass: false,
+        }
+    }
+}
+
 pub struct ResolveCtx<'a> {
     /// Entity number to (world muzzle position, forward) this frame. Missing
     /// means the shooter's model has not loaded yet.
@@ -373,10 +383,7 @@ fn eject_brass(ev: &GameEvent, ctx: &ResolveCtx) -> Option<Resolved> {
     if !ctx.eject_brass {
         return None;
     }
-    let def = ctx
-        .weapons
-        .get(usize::try_from(ev.weapon).ok().filter(|&w| w != 0)?)?
-        .as_ref()?;
+    let def = weapon_def(ctx, ev.weapon)?;
     let path = def
         .last_shot_eject_effect
         .as_ref()
@@ -396,10 +403,7 @@ fn eject_brass(ev: &GameEvent, ctx: &ResolveCtx) -> Option<Resolved> {
 /// `boltAction` (cgame 0x30038ce6); a bolt-action's comes on
 /// `EV_EJECT_BRASS` instead.
 fn fire_ejects_brass(ev: &GameEvent, ctx: &ResolveCtx) -> bool {
-    usize::try_from(ev.weapon)
-        .ok()
-        .and_then(|w| ctx.weapons.get(w)?.as_ref())
-        .is_some_and(|def| !def.bolt_action)
+    weapon_def(ctx, ev.weapon).is_some_and(|def| !def.bolt_action)
 }
 
 /// The flesh hit `cg_blood 0` draws.
@@ -656,55 +660,72 @@ pub fn resolve(ev: &GameEvent, ctx: &ResolveCtx) -> Vec<Resolved> {
     with_table(|table| resolve_with(ev, table, ctx))
 }
 
+/// The csv surface of an event's `surfType`.
+fn surface(ev: &GameEvent) -> u8 {
+    ev.surf_type.clamp(0, SURFACE_NAMES.len() as i32 - 1) as u8
+}
+
+/// `CG_BulletHitWall` (cgame 0x30039640, 1.5's 0x3003ad90, UO's 0x30048e60): the normal row along
+/// the byte dir in `eventParm`, the reflect row along `es.scale`'s, and the shooter's tracer.
+fn bullet_hit(
+    ev: &GameEvent,
+    table: &ImpactTable,
+    ctx: &ResolveCtx,
+    rows: Option<(ImpactKind, ImpactKind)>,
+    heavy: bool,
+    tracer: bool,
+) -> Vec<Resolved> {
+    let surf = surface(ev);
+    let impact = Vec3::from(ev.pos);
+    let flesh = SURFACE_NAMES[surf as usize] == "flesh";
+    let mut out = Vec::new();
+    if let Some((normal, reflect)) = rows {
+        let paths = match flesh && !ctx.blood {
+            true => [Some(FLESH_NOBLOOD), None],
+            false => [table.get(normal, surf), table.get(reflect, surf)],
+        };
+        for (path, dir) in paths.into_iter().zip([ev.parm, ev.scale]) {
+            if let Some(path) = path {
+                let at = SpawnAt::Surface {
+                    pos: impact,
+                    normal: Vec3::from(byte_to_dir(dir)),
+                };
+                out.push(Resolved::spawn(path, at, false));
+            }
+        }
+    }
+    // Every surface type, flesh included (doc section 6). `fx/tagged/tracers.efx` is the AA
+    // gun's tracer.
+    let muzzle = shot_origin(ctx.muzzles, ctx.shot_fallbacks, ev.other_entity_num)
+        .filter(|_| tracer && ctx.view_body != Some(ev.other_entity_num));
+    if let Some(muzzle) = muzzle {
+        out.push(Resolved::Tracer {
+            muzzle,
+            impact,
+            flesh,
+            heavy,
+            roll: true,
+        });
+    }
+    known_or(out)
+}
+
 fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Resolved> {
     match ev.event {
         EV_NONE => vec![Resolved::Known],
 
-        // The parm is the normal, `other_entity_num` the shooter; `ev.dir` is zero (doc
-        // section 2). Retail draws the tracer from the hit (doc section 6).
+        // The client-hit events draw only the tracer (doc section 2).
         EV_BULLET_HIT_SMALL
         | EV_BULLET_HIT_LARGE
         | EV_BULLET_HIT_CLIENT_SMALL
         | EV_BULLET_HIT_CLIENT_LARGE => {
-            let mut out = Vec::new();
-            let kind = match ev.event {
-                EV_BULLET_HIT_SMALL => Some(ImpactKind::BulletSmallNormal),
-                EV_BULLET_HIT_LARGE => Some(ImpactKind::BulletLargeNormal),
+            use ImpactKind::*;
+            let rows = match ev.event {
+                EV_BULLET_HIT_SMALL => Some((BulletSmallNormal, BulletSmallReflect)),
+                EV_BULLET_HIT_LARGE => Some((BulletLargeNormal, BulletLargeReflect)),
                 _ => None,
             };
-            let surf = ev.surf_type.clamp(0, SURFACE_NAMES.len() as i32 - 1) as u8;
-            let impact = Vec3::from(ev.pos);
-            let flesh = SURFACE_NAMES.get(surf as usize) == Some(&"flesh");
-            let path = kind.and_then(|kind| match flesh && !ctx.blood {
-                true => Some(FLESH_NOBLOOD),
-                false => table.get(kind, surf),
-            });
-            if let Some(path) = path {
-                out.push(Resolved::Spawn {
-                    path: path.to_string(),
-                    at: SpawnAt::Surface {
-                        pos: impact,
-                        normal: Vec3::from(byte_to_dir(ev.parm)),
-                    },
-                    nomarks: false,
-                    bolt: None,
-                    brass: false,
-                });
-            }
-            // Every surface type, flesh included (doc section 6).
-            // `fx/tagged/tracers.efx` is the AA gun's tracer.
-            let muzzle = shot_origin(ctx.muzzles, ctx.shot_fallbacks, ev.other_entity_num)
-                .filter(|_| ctx.view_body != Some(ev.other_entity_num));
-            if let Some(muzzle_pos) = muzzle {
-                out.push(Resolved::Tracer {
-                    muzzle: muzzle_pos,
-                    impact,
-                    flesh,
-                    heavy: false,
-                    roll: true,
-                });
-            }
-            known_or(out)
+            bullet_hit(ev, table, ctx, rows, false, true)
         }
 
         // A flash, and a spent case unless the weapon works a bolt.
@@ -734,7 +755,7 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
                 EV_GRENADE_EXPLODE => ImpactKind::GrenadeExplode,
                 _ => ImpactKind::RocketExplode,
             };
-            let surf = ev.surf_type.clamp(0, SURFACE_NAMES.len() as i32 - 1) as u8;
+            let surf = surface(ev);
             let at = SpawnAt::Surface {
                 pos: Vec3::from(ev.pos),
                 normal: Vec3::from(byte_to_dir(ev.parm)),
@@ -742,26 +763,14 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
             let nomarks = ev.event == EV_ROCKET_EXPLODE_NOMARKS;
             let mut out = Vec::new();
             if let Some(path) = table.get(kind, surf) {
-                out.push(Resolved::Spawn {
-                    path: path.to_string(),
-                    at,
-                    nomarks,
-                    bolt: None,
-                    brass: false,
-                });
+                out.push(Resolved::spawn(path, at, nomarks));
             }
             let own = (kind != ImpactKind::GrenadeBounce)
                 .then(|| weapon_def(ctx, ev.weapon))
                 .flatten()
                 .and_then(|d| d.proj_explosion_effect.clone());
             if let Some(path) = own {
-                out.push(Resolved::Spawn {
-                    path,
-                    at,
-                    nomarks,
-                    bolt: None,
-                    brass: false,
-                });
+                out.push(Resolved::spawn(path, at, nomarks));
             }
             known_or(out)
         }
@@ -780,13 +789,7 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
                 },
                 _ => SpawnAt::Point { pos },
             };
-            vec![Resolved::Spawn {
-                path: path.to_string(),
-                at,
-                nomarks: false,
-                bolt: None,
-                brass: false,
-            }]
+            vec![Resolved::spawn(path, at, false)]
         }
 
         // Played where the caller poses the tag on the event's own entity
@@ -821,59 +824,28 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
             }]
         }
 
-        // United Offensive's bullet hit (0x30048e60), the reflection on the
-        // byte dir in `es.scale`; no tracer for a grenade or a projectile.
+        // United Offensive's bullet hit (0x30048e60); no tracer for a grenade
+        // or a projectile.
         EV_UO_BULLET_HIT => {
             let def = weapon_def(ctx, ev.weapon);
             let row = def.and_then(|d| UO_BULLET_ROWS.iter().position(|r| *r == d.ammo_type));
-            let surf = ev.surf_type.clamp(0, SURFACE_NAMES.len() as i32 - 1) as u8;
-            let impact = Vec3::from(ev.pos);
-            let flesh = SURFACE_NAMES.get(surf as usize) == Some(&"flesh");
-            let mut out = Vec::new();
-            if let Some(row) = row {
-                let (normal, reflect) = match flesh && !ctx.blood {
-                    true => (Some(FLESH_NOBLOOD), None),
-                    false => (
-                        table.get(ImpactKind::Bullet(row as u8, false), surf),
-                        table.get(ImpactKind::Bullet(row as u8, true), surf),
-                    ),
-                };
-                for (path, dir) in [(normal, ev.parm), (reflect, ev.scale)] {
-                    if let Some(path) = path {
-                        out.push(Resolved::Spawn {
-                            path: path.to_string(),
-                            at: SpawnAt::Surface {
-                                pos: impact,
-                                normal: Vec3::from(byte_to_dir(dir)),
-                            },
-                            nomarks: false,
-                            bolt: None,
-                            brass: false,
-                        });
-                    }
-                }
-            }
+            let rows = row.map(|row| {
+                let row = row as u8;
+                (
+                    ImpactKind::Bullet(row, false),
+                    ImpactKind::Bullet(row, true),
+                )
+            });
             let tracer =
                 !def.is_some_and(|d| matches!(d.weapon_type.as_str(), "grenade" | "projectile"));
-            let muzzle = shot_origin(ctx.muzzles, ctx.shot_fallbacks, ev.other_entity_num)
-                .filter(|_| tracer && ctx.view_body != Some(ev.other_entity_num));
-            if let Some(muzzle_pos) = muzzle {
-                out.push(Resolved::Tracer {
-                    muzzle: muzzle_pos,
-                    impact,
-                    flesh,
-                    heavy: def.is_some_and(heavy_round),
-                    roll: true,
-                });
-            }
-            known_or(out)
+            bullet_hit(ev, table, ctx, rows, def.is_some_and(heavy_round), tracer)
         }
 
         // United Offensive's explodes (0x30023355): the row for the type in
         // `es.scale` (8 has none), then the weapon's `projExplosionEffect`.
         EV_UO_PROJECTILE_EXPLODE | EV_UO_PROJECTILE_EXPLODE_NOMARKS => {
             let nomarks = ev.event == EV_UO_PROJECTILE_EXPLODE_NOMARKS;
-            let surf = ev.surf_type.clamp(0, SURFACE_NAMES.len() as i32 - 1) as u8;
+            let surf = surface(ev);
             let at = SpawnAt::Surface {
                 pos: Vec3::from(ev.pos),
                 normal: Vec3::from(byte_to_dir(ev.parm)),
@@ -894,25 +866,13 @@ fn resolve_with(ev: &GameEvent, table: &ImpactTable, ctx: &ResolveCtx) -> Vec<Re
                     .filter(|_| ev.eflags & EF_IN_VEHICLE_V22 != 0)
                     .or_else(|| table.get(kind, surf));
                 if let Some(path) = path {
-                    out.push(Resolved::Spawn {
-                        path: path.to_string(),
-                        at,
-                        nomarks,
-                        bolt: None,
-                        brass: false,
-                    });
+                    out.push(Resolved::spawn(path, at, nomarks));
                 }
             }
             if let Some(path) =
                 weapon_def(ctx, ev.weapon).and_then(|d| d.proj_explosion_effect.clone())
             {
-                out.push(Resolved::Spawn {
-                    path,
-                    at,
-                    nomarks,
-                    bolt: None,
-                    brass: false,
-                });
+                out.push(Resolved::spawn(path, at, nomarks));
             }
             known_or(out)
         }
@@ -1035,28 +995,37 @@ mod tests {
         }
     }
 
+    /// `CG_BulletHitWall` 0x30039640: the normal effect along the parm, the
+    /// reflect one along the scale.
     #[test]
     fn bullet_hit_resolves_to_surface_impact() {
-        let mut table = ImpactTable::default();
-        table.map.insert(
-            (ImpactKind::BulletSmallNormal, 1),
-            "fx/impacts/test.efx".to_string(),
+        let table = parse_impacts_csv(
+            "bullet_small_normal,bark,fx/impacts/test.efx\n\
+             Bullet_Small_REFLECT,Bark,fx/impacts/ricochet.efx\n",
         );
-        let e = ev(EV_BULLET_HIT_SMALL, 0, 1, [10.0, 20.0, 30.0]);
+        let mut e = ev(EV_BULLET_HIT_SMALL, 5, 1, [10.0, 20.0, 30.0]);
+        e.scale = 32;
         let rs = resolve_with(&e, &table, &empty_ctx());
-        assert_eq!(rs.len(), 1, "{rs:?}"); // no shooter muzzle known: no tracer
-        match &rs[0] {
-            Resolved::Spawn {
-                path,
-                at: SpawnAt::Surface { pos, normal },
-                ..
-            } => {
-                assert_eq!(path, "fx/impacts/test.efx");
-                assert_eq!(*pos, Vec3::new(10.0, 20.0, 30.0));
-                assert_eq!(*normal, Vec3::from(BYTE_DIRS[0]));
-            }
-            other => panic!("{other:?}"),
-        }
+        let spawns: Vec<_> = rs
+            .iter()
+            .map(|r| match r {
+                Resolved::Spawn {
+                    path,
+                    at: SpawnAt::Surface { pos, normal },
+                    ..
+                } => (path.as_str(), *pos, *normal),
+                other => panic!("no muzzle is known, so no tracer: {other:?}"),
+            })
+            .collect();
+        let pos = Vec3::new(10.0, 20.0, 30.0);
+        assert_eq!(
+            spawns,
+            [
+                ("fx/impacts/test.efx", pos, Vec3::from(BYTE_DIRS[5])),
+                ("fx/impacts/ricochet.efx", pos, Vec3::from(BYTE_DIRS[32])),
+            ],
+            "the reflect row, its names in another letter case"
+        );
     }
 
     #[test]

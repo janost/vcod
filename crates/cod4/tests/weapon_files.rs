@@ -9,9 +9,16 @@ use std::collections::BTreeMap;
 use vcod_cod4::source::Cod4Source;
 use vcod_cod4::testing::cod4_install;
 use vcod_cod4::walk::walk;
-use vcod_cod4::weapon_file::{self, FIELDS};
+use vcod_cod4::weapon_file::{self, FIELDS, TextWeapon};
 use vcod_cod4::zone::Zone;
 use vcod_common::asset_source::AssetSource;
+
+/// A weapon's effects by slot, hide tags and notetrack sounds.
+type Drawn = (
+    BTreeMap<&'static str, String>,
+    Vec<String>,
+    Vec<(String, String)>,
+);
 
 #[test]
 fn stock_weapon_files_read_as_the_zone_compiled_them() {
@@ -142,6 +149,17 @@ fn stock_weapon_files_read_as_the_zone_compiled_them() {
             {
                 misses.entry((*k).into()).or_default().push(w.name.clone());
             }
+        }
+        let z = TextWeapon::of_zone(a, w);
+        let folded = |t: &TextWeapon| {
+            let names = t.effects.iter();
+            let names = names.map(|(&k, v)| (k, v.to_ascii_lowercase()));
+            (names.collect(), t.hide_tags.clone(), t.note_sounds.clone())
+        };
+        let (z, f): (Drawn, Drawn) = (folded(&z), folded(&t));
+        if z != f {
+            let e = misses.entry("effects, tags, notes".into()).or_default();
+            e.push(format!("{} zone {z:?} file {f:?}", w.name));
         }
         for (k, list) in &w.model_lists {
             let z: Vec<Option<String>> = list

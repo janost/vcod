@@ -4,7 +4,10 @@
 //! loader's field table ([`FIELDS`]) into the same 0x878-byte struct a
 //! zone carries, so [`Weapon::raw`] reads alike either way.
 
+use crate::assets::model::XModel;
 use crate::assets::weapon::{SlotKind, Weapon, slot_at};
+use crate::assets::{Assets, Id};
+use crate::map::stub_name;
 use anyhow::{Result, anyhow, bail};
 use std::collections::HashMap;
 use vcod_common::asset_source::AssetSource;
@@ -14,14 +17,41 @@ use vcod_common::text::atoi;
 const SIZE: usize = 0x878;
 
 /// A weapon file's struct: the [`Weapon`] its numbers, strings, sound
-/// aliases and anims fill, and the xmodels and materials it names, which a
-/// zone would carry as ids, by the struct's field name.
+/// aliases and anims fill, and the xmodels, materials and effects it names,
+/// which a zone would carry as ids, by the struct's field name.
 pub struct TextWeapon {
     pub weapon: Weapon,
     pub models: HashMap<&'static str, String>,
     pub materials: HashMap<&'static str, String>,
     /// `gunModel` and `worldModel`, sixteen each.
     pub model_lists: HashMap<&'static str, Vec<Option<String>>>,
+    pub effects: HashMap<&'static str, String>,
+    /// `hideTags`, lower case, at most eight.
+    pub hide_tags: Vec<String>,
+    /// `notetrackSoundMap`: a notetrack, lower case, and its sound alias, at most sixteen.
+    pub note_sounds: Vec<(String, String)>,
+}
+
+impl TextWeapon {
+    /// Zone `a`'s weapon `w` with the names its ids stand for.
+    pub fn of_zone(a: &Assets, w: &Weapon) -> TextWeapon {
+        let model = |id: &Id<XModel>| stub_name(&a.xmodels[id.index()].name).to_string();
+        let slots =
+            |l: &Vec<Option<Id<XModel>>>| l.iter().map(|id| id.as_ref().map(model)).collect();
+        TextWeapon {
+            weapon: w.clone(),
+            models: w.models.iter().map(|(&k, id)| (k, model(id))).collect(),
+            materials: (w.materials.iter())
+                .map(|(&k, id)| (k, stub_name(&a.materials[id.index()].name).to_string()))
+                .collect(),
+            model_lists: w.model_lists.iter().map(|(&k, l)| (k, slots(l))).collect(),
+            effects: (w.effects.iter())
+                .map(|(&k, id)| (k, stub_name(&a.fx[id.index()].name).to_string()))
+                .collect(),
+            hide_tags: w.hide_tags(a),
+            note_sounds: w.note_sounds(a),
+        }
+    }
 }
 
 /// `BG_ParseWeaponDefSpecificFieldType`'s name tables, by field type (cod4_lnxded 1.7 0x826b8e8..);
@@ -138,6 +168,8 @@ pub fn parse(name: &str, text: &[u8], anim_types: &[&str]) -> Result<TextWeapon>
     weapon.strings.insert("name", name.to_string());
     let mut models = HashMap::new();
     let mut materials = HashMap::new();
+    let mut effects = HashMap::new();
+    let (mut hide_tags, mut note_sounds) = (Vec::new(), Vec::new());
     let mut model_lists: HashMap<&'static str, Vec<Option<String>>> = HashMap::new();
     let put = |raw: &mut [u8], at: usize, v: u32| raw[at..at + 4].copy_from_slice(&v.to_le_bytes());
     for &(key, at, ty) in FIELDS.iter() {
@@ -171,9 +203,13 @@ pub fn parse(name: &str, text: &[u8], anim_types: &[&str]) -> Result<TextWeapon>
                 }
                 Some((SlotKind::Material, field, _)) => {
                     materials.insert(field, v.to_string());
+                    // `Weapon::has_ads_overlay_shader` asks it.
+                    put(&mut raw, at, 1);
                 }
-                // Effects, which the server never registers.
-                _ => {}
+                Some((SlotKind::Fx, field, _)) => {
+                    effects.insert(field, v.to_string());
+                }
+                None => {}
             },
             4 => put(&mut raw, at, atoi(v) as u32),
             5 => put(&mut raw, at, u32::from(atoi(v) != 0)),
@@ -195,9 +231,25 @@ pub fn parse(name: &str, text: &[u8], anim_types: &[&str]) -> Result<TextWeapon>
                     .map(|s| Some(format!("{v}_{s}")))
                     .collect();
             }
-            // Script strings and the notetrack map, which nothing the
-            // server reads off a weapon uses.
-            33 | 34 => {}
+            // 0x80681e0; a ninth tag drops the load in retail.
+            33 => {
+                hide_tags = v
+                    .split_whitespace()
+                    .take(8)
+                    .map(str::to_ascii_lowercase)
+                    .collect();
+            }
+            // 0x806828e; a last notetrack without a sound is dropped.
+            34 => {
+                let words: Vec<&str> = v.split_whitespace().collect();
+                note_sounds = words
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .take(16)
+                    .map(|[key, alias]| (key.to_ascii_lowercase(), alias.to_string()))
+                    .collect();
+            }
             _ => {
                 let table = names(ty).ok_or_else(|| anyhow!("bad field type {ty}"))?;
                 let i = lookup(table.iter().copied(), v)
@@ -206,22 +258,35 @@ pub fn parse(name: &str, text: &[u8], anim_types: &[&str]) -> Result<TextWeapon>
             }
         }
     }
-    finish(&mut weapon, &mut raw);
+    finish(&mut weapon, &mut raw, &mut effects);
     weapon.raw = raw;
     Ok(TextWeapon {
         weapon,
         models,
         materials,
         model_lists,
+        effects,
+        hide_tags,
+        note_sounds,
     })
 }
 
-/// The loader's last steps (0x8066eb1..0x806705f): stock sound aliases (0x8066f16..0x8066f4c),
-/// inverse sight times, a range of 0 or less unlimited, lower-case ammo and clip names. The
-/// last-shot eject effect's default (0x8066ecc..0x8066ee8) is not kept here.
-fn finish(weapon: &mut Weapon, raw: &mut [u8]) {
-    // 0x8066eb1 skips this for `defaultweapon_mp`, but 1.7's `common_mp` carries the aliases on it
-    // too.
+/// The loader's last steps (0x8066eb1..0x806705f): a last shot's eject effect off the shell's
+/// (0x8066ecc..0x8066ee8), stock sound aliases (0x8066f16..0x8066f4c), inverse sight times, a range
+/// of 0 or less unlimited, lower-case ammo and clip names.
+fn finish(weapon: &mut Weapon, raw: &mut [u8], effects: &mut HashMap<&'static str, String>) {
+    // 0x8066eb1 skips this for `defaultweapon_mp`, but 1.7's `common_mp` carries the aliases and
+    // the eject effects on it too.
+    for (last, shell) in [
+        ("viewLastShotEjectEffect", "viewShellEjectEffect"),
+        ("worldLastShotEjectEffect", "worldShellEjectEffect"),
+    ] {
+        if !effects.contains_key(last)
+            && let Some(e) = effects.get(shell).cloned()
+        {
+            effects.insert(last, e);
+        }
+    }
     for (key, alias) in [
         ("raiseSound", "weap_raise"),
         ("putawaySound", "weap_putaway"),
@@ -879,7 +944,8 @@ mod tests {
         let w = parsed(
             "\\displayName\\WEAPON_T\\FIRETIME\\0.065\\fireTime\\9\\impactType\\BULLET_AP\
              \\fireType\\3-Round Burst\\playerAnimType\\smg\\maxDamageRange\\1500\
-             \\clipSize\\\\ammoName\\Ammo_T",
+             \\clipSize\\\\ammoName\\Ammo_T\\adsOverlayShader\\scope\\viewShellEjectEffect\\shell\
+             \\hideTags\\TAG_A\r\n2 3 4 5 6 7 8 9\\notetrackSoundMap\\Lift a_Lift\r\nodd",
         );
         let raw = &w.weapon.raw;
         assert_eq!(word(raw, 876), 65, "fireTime: 0.065 s stores as 65 ms");
@@ -890,6 +956,11 @@ mod tests {
         assert_eq!(w.weapon.strings["displayName"], "WEAPON_T");
         assert_eq!(w.weapon.strings["ammoName"], "ammo_t", "lowercased");
         assert_eq!(w.weapon.strings["name"], "t_mp");
+        assert!(w.weapon.has_ads_overlay_shader(), "a named material");
+        assert_eq!(w.effects["viewLastShotEjectEffect"], "shell", "its default");
+        assert_eq!(w.hide_tags.len(), 8, "a ninth tag");
+        assert_eq!(w.hide_tags[0], "tag_a");
+        assert_eq!(w.note_sounds, [("lift".into(), "a_Lift".into())]);
     }
 
     #[test]
@@ -943,7 +1014,8 @@ mod tests {
     fn a_hostile_weapon_file_never_panics() {
         let good = file(
             "\\displayName\\W\\fireTime\\0.1\\impactType\\shotgun\\playerAnimType\\smg\
-             \\bounceSound\\b\\gunModel3\\m\\idleAnim\\a\\clipSize\\30",
+             \\bounceSound\\b\\gunModel3\\m\\idleAnim\\a\\clipSize\\30\
+             \\hideTags\\tag_a\\notetrackSoundMap\\a b",
         );
         vcod_common::testing::fuzz("weapon file", &good, 3000, |b| {
             let _ = parse("t_mp", b, &PLAYER_ANIM_TYPES);

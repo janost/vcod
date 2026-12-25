@@ -711,9 +711,21 @@ vcod refuses a zone past these bounds before it allocates anything: a
   bounce sounds and the night vision anims' presence
   (`cod4_audio::weapons_from`), so a mod's gun sounds and pierces as on its
   server. VERIFIED (`a_mods_weapon_file_gives_the_sounds_and_the_impact`).
-- Not done: a weapon file's effect names and view and world models. The
-  parser keeps no effect names, so an overlaid weapon plays its zone
-  weapon's effects, and the view weapon's rig comes off the zone's def.
+- And its effects, `gunModel`, `worldModel`, hand, knife, rocket and
+  projectile models, view anims, `hideTags` and `notetrackSoundMap`, loaded
+  with the level; a weapon that only a file names draws too
+  (`cod4_fly::settle_names`, `entity_models`). `hideTags` is up to eight
+  words, lowercased (cod4_lnxded 0x80681e0, a ninth is `Com_Error`),
+  `notetrackSoundMap` up to sixteen pairs of a notetrack and an alias
+  (0x806828e). A last shot's eject effect left out is the shell's
+  (0x8066ecc..0x8066ee8). VERIFIED (the instructions, and
+  `crates/cod4/tests/weapon_files.rs`: each stock file gives the names the
+  zone compiled). Under ModWarfare every stock weapon draws and sounds as
+  without it, but for 471 anim times one ms over. VERIFIED (a dump of both
+  loads).
+- A model, anim or effect that no loaded zone holds stays the zone weapon's,
+  nothing for a weapon without one, with one warning a name at the load.
+  vcod's choice: 1.7 takes the asset type's default there. INFERRED.
 - Downloads: `cod4-handshake.md` 11.
 - Not done: the HUD's other map-dependent
   assets on a map change under one `fs_game`.
