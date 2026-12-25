@@ -636,7 +636,7 @@ The 85 stock zones pass unchanged.
   INFERRED (the referenced list against the iwd's contents).
 - The recipe: the section 7 tree plus `mods/modwarfare` linked to the
   mod's directory, `+set fs_game mods/ModWarfare` before `+map mp_crash`,
-  then `tools/cod4_handshake_probe.py` as in section 7.
+  then the probe of cod4-handshake.md 7.
 - Weapon files. `BG_LoadWeaponDef` reads `weapons/mp/<name>` off the
   search path when `fs_game` is set (or the build loads no fastfiles) and
   the zone's `WeaponDef` otherwise; a file that is missing or fails to

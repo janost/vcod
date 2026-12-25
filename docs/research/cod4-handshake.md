@@ -6,7 +6,7 @@ What a CoD4 1.7 client sees from `cod4_lnxded` between `getinfo` and the end of 
 
 - `cod4_lnxded` from the 1.7 Linux server package: ELF i386, stripped, built `Jun 28 2008` (string at 0x8219c14), console banner `CoD4 MP 1.7 build linux-i386 Jun 28 2008`. Addresses without a module name are in it. An INFERRED claim that names no 1.7 address is not yet confirmed on 1.7. The package also holds `cod4_lnxded-bin`, a different build dated `May 20 2008`; only `cod4_lnxded` was run.
 - `iw3mp.exe` 1.7 for the client half (image base 0x400000).
-- Two captures, written by `tools/cod4_handshake_probe.py` and read by `cargo run -p vcod-common --example cod4_capture`: `crates/cod4/tests/fixtures/net/handshake-1.7.txt` (the full walk, a refused connect included) and `handshake-1.7-cmds.txt` (an earlier run whose gamestate carries two server commands; cut at 3.3 s). Each line is `<ms> <c2s|s2c|auth> <peer> <hex>`, every datagram raw. Facts read from them are VERIFIED live.
+- Two captures, written by `tools/cod4_handshake_probe.py` at commit `e4203eef5` and printed by `cargo run -p vcod-cod4 --example play_dump`: `crates/cod4/tests/fixtures/net/handshake-1.7.txt` (the full walk, a refused connect included) and `handshake-1.7-cmds.txt` (an earlier run whose gamestate carries two server commands; cut at 3.3 s). Each line is `<ms> <c2s|s2c|auth> <peer> <hex>`, every datagram raw. Facts read from them are VERIFIED live.
 
 ## 1. Running the retail server
 
@@ -233,10 +233,12 @@ unshare -rnm bash -c '
     +set net_ip 127.0.0.1 +set net_port 28960 +set dedicated 1 +set sv_punkbuster 0 \
     +set logfile 2 +set sv_maxclients 8 +map mp_crash &
   sleep 35
-  python3 -I <checkout>/tools/cod4_handshake_probe.py 127.0.0.1:28960 out.txt --auth 127.0.0.2
+  <checkout>/target/debug/examples/cod4_probe 127.0.0.1:28960 out.txt --auth 127.0.0.2
   kill $!'
-cargo run -p vcod-common --example cod4_capture -- out.txt --strings
+cargo run -p vcod-cod4 --example play_dump -- out.txt --cs
 ```
+
+`cod4_probe` (`cargo build -p vcod-cod4 --example cod4_probe`) sends no `getinfo`, no `getstatus` and no `connect` with a wrong protocol number, which `handshake-1.7.txt` holds and `cod4::oob_ab` replays; `tools/cod4_handshake_probe.py` at commit `e4203eef5` does, and `tools/oob_poll.py` under `tools/lo_capture.py` polls the first two.
 
 ## 8. The pure check
 
