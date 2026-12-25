@@ -1,9 +1,10 @@
 //	Airborne prone refusal capture's server half. Under probe_teleport 1 it
 //	lifts every allied player 100 units over the mp_carentan street, facing
 //	north, alternately at (900 1680), where the wall to the south leaves no
-//	room behind the body, and at (900 1930), in the open, 6 s apart. Run by
-//	tools/run_probe.sh with a --probe-fall --probe-fall-prone 90
-//	--probe-team allies client, which lies down before the first lift.
+//	room behind the body, and at (900 1930), in the open, 6 s apart. Run:
+//	PROBE_SECS=70, mp_carentan +set probe_teleport 1. 10 s later --probe-team
+//	allies --probe-fall --probe-fall-prone 90 --probe-secs 50, which lies
+//	down before the first lift.
 
 main()
 {

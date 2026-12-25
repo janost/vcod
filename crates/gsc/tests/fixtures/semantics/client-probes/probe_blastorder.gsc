@@ -4,7 +4,8 @@
 //	the open around it, so every callback runs and the cb lines read the
 //	walk. Between blasts one player is set down somewhere else: within the
 //	node it already sits in (where a relink keeps its place), into that node
-//	from another, and out of it. Recipe: README.md.
+//	from another, and out of it. Run: probe_bomb's, with PROBE_SECS=100 and
+//	--probe-secs 85.
 
 main()
 {

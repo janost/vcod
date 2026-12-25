@@ -82,28 +82,9 @@ still missing against retail, and what vcod adds that retail never had.
 ### Bots
 
 `vcod-server --bots N [--bots-peaceful]` and rcon's `addbot`, `removebot`
-and `listbots` work in all four games. One driver runs them over a nav
-graph built from each game's own pmove; they join through the stock
-menus, play the objectives, patrol covered posts round them, fight, and
-hear running enemies and turn toward them. They spot an enemy at the
-edge of their view by his motion, stance and range, glance into side
-streets, face where their side last met the enemy, and in a fight turn
-on an enemy who walks into view at about its target's range or
-nearer; S&D attackers often crouch
-the last stretch to a site so defenders hear no steps. In `dom` a few
-bots take each open flag, two guard each held one, and the rest play
-the flags as before. In UO's `bas` one bot plants while up to two
-teammates hold the room, and one defuses while others guard it. In
-team deathmatch a bot with nothing to do heads toward where its side
-last saw or heard the enemy. In S&D the
-attackers enter a site a few seconds apart and check the defenders'
-spots, cover a planter and the planted bomb, and the defenders retake it
-together. They answer a player's "Follow me" with one or two escorts,
-and yell the stock quick messages ("Follow me!", "Enemy spotted!").
-Their routes, cover
-and probes are worked out on up to four threads beside the server's own,
-moving every bot as one thread would. Retail has no
-bots, so they have no retail reference ([bots.md](bots.md)).
+and `listbots` work in all four games. Bots join through the stock menus,
+find their way over a graph built from the game's own movement, play the
+objectives and fight ([bots.md](bots.md)). Retail has no bots.
 
 ### Measuring against retail
 

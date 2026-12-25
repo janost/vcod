@@ -1,7 +1,9 @@
-//	Which queued server commands `SV_AddServerCommand` (cod_lnxded
-//	0x808b680) squashes or drops. Needs one plain `--net-probe` client; its
+//	Which queued server commands `SV_AddServerCommand` (cod_lnxded 0x808b680)
+//	squashes or drops. Needs one plain `--net-probe` client; its
 //	`serverCommand` lines are the measurement, the `PROBE step` lines say
-//	what each burst queued. See this directory's README.md, "probe_squash".
+//	what each burst queued. Run: PROBE_SECS=40, mp_carentan; one client,
+//	--probe-secs 25. protocol-1.1.md, "The server command queue", has what
+//	arrived.
 
 main()
 {

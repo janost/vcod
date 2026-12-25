@@ -1,15 +1,18 @@
 //	Which links a grenade's blast walk meets (combat doc 14.7, "One entity
 //	pass"). dm rules. A script_origin parent moves 8 units up or down every
-//	frame, so it stays put on average; the map's spawn points (numbered
-//	below any grenade) hang off it from the start, and 8 spawned
-//	script_origins (numbered above the first grenade) once a grenade is
-//	live. The first player to spawn is the victim, held at 1000 health and
-//	glued 60 over each grenade in flight; the second is the --save-grenade
-//	thrower, parked out of reach while a grenade is live. On each hit the
-//	victim's callback logs, per child, its number, the grenade's and how far
-//	the child is off the gap it linked at: 0 when the entity pass
-//	re-anchored it before the blast, 8 either way when it still sits on the
-//	last frame's anchor. Recipe: README.md.
+//	frame, so it stays put on average; the map's spawn points (numbered below
+//	any grenade) hang off it from the start, and 8 spawned script_origins
+//	(numbered above the first grenade) once a grenade is live. The first
+//	player to spawn is the victim, held at 1000 health and glued 60 over each
+//	grenade in flight; the second is the --save-grenade thrower, parked out
+//	of reach while a grenade is live. On each hit the victim's callback logs,
+//	per child, its number, the grenade's and how far the child is off the gap
+//	it linked at: 0 when the entity pass re-anchored it before the blast, 8
+//	either way when it still sits on the last frame's anchor. Run: SECS=110,
+//	mp_carentan +set scr_forcerespawn 1. 10 s later the victim, --probe-team
+//	allies --probe-secs 95; 4 s after it the thrower, --probe-team allies
+//	--save-grenade --capture-tag blastlink --probe-secs 80. Its fixture is no
+//	evidence: delete it.
 
 main()
 {

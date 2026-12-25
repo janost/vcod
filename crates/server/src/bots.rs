@@ -1813,7 +1813,7 @@ impl Bot {
                 }
             }
             // Not while its own frag is live: the spawn the script picks may
-            // lie beside it (traps.md, Bots).
+            // lie beside it.
             if self.own_frag.is_none() || self.respawn_ticks < RESPAWN_DELAY - 1 {
                 self.respawn_ticks += 1;
             }

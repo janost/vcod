@@ -1,11 +1,12 @@
 //	The clock a spawn woken by a menu answer runs on, against the client's
 //	first playing snapshot, and a spawn off a callback's `wait`
 //	(docs/research/cod11-gametypes-re-bel.md 8.7). One `--net-probe
-//	--save-scripted` client sits as a spectator until its `mr`, whose
-//	waiter spawns it; each `kill` respawns it half a second later from
-//	the callback. Each spawn logs `PROBE spawned` and, a `wait 0.05` after
-//	its "spawned" notify, `PROBE placed`, as `probe_bel` does. See this
-//	directory's README.md, "probe_menuclock".
+//	--save-scripted` client sits as a spectator until its `mr`, whose waiter
+//	spawns it; each `kill` respawns it half a second later from the callback.
+//	Each spawn logs `PROBE spawned` and, a `wait 0.05` after its "spawned"
+//	notify, `PROBE placed`, as `probe_bel` does. The recipe is in the header
+//	of threadorder/menuclock-first.txt; its sv_floodProtect 0 keeps the
+//	capture's `score`s from dropping a `kill`.
 
 main()
 {

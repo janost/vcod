@@ -20,7 +20,7 @@
 #
 #   COD4_DIR=<1.7 install> TRACE_OUT=$PWD/tmp/traces.txt TRACE_N=400 \
 #       GDB_PY=$PWD/tools/re/cod4_trace_client_gdb.py \
-#       PROBE_GSC=crates/cod4/tests/fixtures/gsc/border_take/probe.gsc \
+#       PROBE_GSC=<probe.gsc> \
 #       tools/cod4_wine/run.sh +set g_gametype war +devmap mp_crash
 #
 # The map loads and the probe runs before gdb is attached, so once the

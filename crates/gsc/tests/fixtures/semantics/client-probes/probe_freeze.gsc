@@ -1,7 +1,8 @@
 //	freezeControls capture's server half. Every player that spawns is frozen
 //	with freezeControls(true) on its first frame alive and logged as `PROBE
-//	freeze <time> <name>`. Run by tools/run_probe.sh with a --save-motion
-//	--capture-tag client, which holds lean, crouch, prone and the runs in turn.
+//	freeze <time> <name>`. Run: PROBE_SECS=75, mp_carentan. 10 s later
+//	--save-motion, which holds lean, crouch, prone and the runs in turn. Its
+//	fixture is no evidence: delete it.
 
 main()
 {

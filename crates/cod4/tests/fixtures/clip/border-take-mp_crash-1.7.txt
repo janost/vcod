@@ -1,9 +1,10 @@
 # Retail cod4_lnxded 1.7 on mp_crash (war), 2026-11-29: the 400
-# playerPhysicsTrace sweeps of tests/fixtures/gsc/border_take/probe.gsc, the
+# playerPhysicsTrace sweeps below, one call a line in a probe that is gone
+# (crates/cod4/tests/fixtures/gsc/border_take/probe.gsc at 3d5a0e8a4), the
 # player's box (-15,-15,0)..(15,15,70) under mask 0x820011, logged by
 # tools/re/cod4_trace_gdb.py:
 #   GDB_PY=$PWD/tools/re/cod4_trace_gdb.py TRACE_OUT=<this file> \
-#     tools/run_probe_cod4_gsc.sh crates/cod4/tests/fixtures/gsc/border_take/probe.gsc
+#     tools/run_probe_cod4_gsc.sh <probe.gsc>
 # A line: kind (b, the box), the arm that wrote the fraction last, start,
 # end, fraction, normal, the flags word (allsolid, startsolid, walkable a
 # byte each), contents, surface flags, the point the builtin returned; floats

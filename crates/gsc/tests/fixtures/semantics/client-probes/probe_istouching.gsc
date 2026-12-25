@@ -26,6 +26,9 @@
 //	frame for eight frames:
 //
 //	PROBE fall <frame> <x> <y> <z>
+//
+//	Run: SECS=40, mp_carentan. 8 s later --probe-team axis --probe-weapon
+//	kar98k_mp --probe-uo-weapon direct --probe-secs 30.
 
 main()
 {

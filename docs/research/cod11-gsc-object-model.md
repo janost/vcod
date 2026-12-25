@@ -206,7 +206,7 @@ What the field does is `cod11-spectator-follow.md`.
 
 The engine puts the `pers` handle there. VERIFIED live on retail 1.1d with
 `crates/gsc/tests/fixtures/semantics/client-probes/probe_pers.gsc`,
-2026-08-31, mp_pavlov, one client (recipe and log in that directory's README):
+2026-08-31, mp_pavlov, one client (recipe in its header):
 inside `Callback_PlayerConnect`, before `waittill("begin")`,
 `isdefined(self.pers)` is true, `isdefined(self.pers["team"])` false, and
 `self.name` holds the userinfo name. VERIFIED, same run: indexing a genuinely
@@ -3035,8 +3035,7 @@ zone (`docs/research/cod11-combat.md` 2.7), putting the charge near
 
 ### 23.7 The probe pair against ours
 
-Three live runs of the retail recipe (`client-probes/probe_lookat`'s README
-section) against `vcod-server` on 2026-09-22, not kept in the repo. Ours reads
+Three live runs of the retail recipe (`client-probes/probe_lookat`) against `vcod-server` on 2026-09-22, not kept in the repo. Ours reads
 scripts only from `.pk3` archives, so `probe_lookat.gsc` and its `.txt` went
 into a `zzz_` pak in a scratch game directory, the server run with
 `--gametype probe_lookat --set probe_teleport=1`. Retail's side is the

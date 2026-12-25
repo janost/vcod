@@ -13,6 +13,11 @@
 //	Run by tools/run_probe.sh with a --save-slope --probe-moveshot client:
 //
 //	PROBE place <time> <entnum> <spot> <yaw>
+//
+//	Run: SECS=80, 6 s later the client the fixture header names, --probe-secs
+//	65. The server's homepath holds the weapon file with STEADY_WEAPON
+//	(crates/server/tests/common/mod.rs) applied, so that a round leaves along
+//	the view.
 
 main()
 {

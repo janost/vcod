@@ -1,7 +1,17 @@
 //	Mounted MG's server half: places a gunner behind mp_carentan's turret at
 //	(1712 1830 8) and a target in front of it, logs every turret once. The
-//	hits themselves are the engine's D;/K; lines. Run by tools/run_probe.sh
-//	with a --save-turret client (allies) and a --probe-team axis client.
+//	hits themselves are the engine's D;/K; lines. Run: PROBE_SECS=200,
+//	mp_carentan +set probe_teleport 1. 15 s later the target, --probe-team
+//	axis --probe-secs 180, then the gunner, --save-turret --probe-secs 170.
+//
+//	The cvars that change a run are described at the functions that read
+//	them. Their recipes are in the headers of crates/server/tests/fixtures:
+//	turret/ (probe_pose: mp_carentan-dm-pitch-ease.txt), seatspawn/
+//	(probe_respawn 1: the gunner is spawned again as a player 40 units behind
+//	his placement a second after he is on the gun) and
+//	playerstate/*-uoturret-*.txt (one allied client that mounts, sweeps,
+//	fires and lets go: PROBE_SECS=75, 10 s later --probe-uoturret 229
+//	--probe-secs 60).
 
 main()
 {
