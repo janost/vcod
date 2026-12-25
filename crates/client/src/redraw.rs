@@ -123,28 +123,7 @@ impl App {
             self.audio.step(&HashMap::new(), &HashMap::new(), None);
         }
         let (mut frame, vm) = match &mut self.mode {
-            Mode::Idle => (
-                renderer::Frame {
-                    // `Renderer::unload_world` left nothing in the world to
-                    // draw, so any projection works.
-                    view_proj: camera::view_proj_from(
-                        Vec3::ZERO,
-                        0.0,
-                        0.0,
-                        0.0,
-                        camera::DEFAULT_FOV_DEG,
-                        aspect,
-                    ),
-                    eye: Vec3::ZERO,
-                    fwd: camera::basis(0.0, 0.0).0,
-                    up: Vec3::Z,
-                    time,
-                    fov_x: camera::DEFAULT_FOV_DEG,
-                    cull,
-                    hud_lines: Vec::new(),
-                },
-                None,
-            ),
+            Mode::Idle => (empty_frame(&tick), None),
             Mode::Fly(_) => self.fly_frame(&tick, &mut hud_quads),
             Mode::Cod2(_) => self.cod2_frame(&tick, &mut hud_quads),
             Mode::Online { .. } => {
@@ -1029,6 +1008,28 @@ impl App {
             quads.extend(self.console.screen_text(line, 24.0, y, w, h));
         }
         quads
+    }
+}
+
+/// A frame of no world: `Renderer::unload_world` left nothing to draw, so any
+/// projection works.
+pub(crate) fn empty_frame(tick: &Tick) -> renderer::Frame {
+    renderer::Frame {
+        view_proj: camera::view_proj_from(
+            Vec3::ZERO,
+            0.0,
+            0.0,
+            0.0,
+            camera::DEFAULT_FOV_DEG,
+            tick.aspect,
+        ),
+        eye: Vec3::ZERO,
+        fwd: camera::basis(0.0, 0.0).0,
+        up: Vec3::Z,
+        time: tick.time,
+        fov_x: camera::DEFAULT_FOV_DEG,
+        cull: tick.cull,
+        hud_lines: Vec::new(),
     }
 }
 

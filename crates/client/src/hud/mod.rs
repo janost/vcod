@@ -1172,7 +1172,7 @@ fn compass_vehicles(ps: &PlayerState, f: &HudFrame) -> Vec<uo::VehicleSighting> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use vcod_common::net::protocol::PROTOCOL_V22;
 
@@ -1230,7 +1230,7 @@ mod tests {
 
     /// A HUD over in-memory fonts and no paks: no `hud.menu`, no game
     /// types. The state a HUD keeps across frames needs nothing more.
-    fn bare_hud() -> Hud {
+    pub(crate) fn bare_hud() -> Hud {
         Hud::with_fonts(hudelem::tests::test_fonts(), &Pk3Fs::empty())
     }
 
