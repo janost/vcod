@@ -24,7 +24,7 @@ use glam::Vec3;
 use vcod_common::rng::MsvcRand;
 
 use super::geom::Geom;
-use super::joint::contact::{APPROX1_1, APPROX1_2, BOUNCE, Contact, SOFT_CFM, SOFT_ERP, Surface};
+use super::joint::contact::{Contact, Surface};
 use super::math::{M3, V3, cross, dot, normalize3, sub};
 use super::world::{BodyId, World};
 
@@ -51,9 +51,6 @@ pub const MAX_CONTACTS: usize = 0x80;
 /// at 0x5a2a34 and 0x5a2a43): past either the pass prints `Maximum number
 /// of ODE physics contact points exceeded.` and stops.
 pub const MAX_JOINTS: usize = 0x1000;
-/// The contacts' mode, 0x301c (0x5a6040, 0x5a2ba0): bounce, soft ERP and
-/// CFM, the friction pyramid.
-pub const MODE: u32 = BOUNCE | SOFT_ERP | SOFT_CFM | APPROX1_1 | APPROX1_2;
 /// `bounce_vel` on every contact (the float at 0x6b72dc).
 pub const BOUNCE_VEL: f32 = 0.1;
 /// Two contacts face each other under this dot of their normals (the
@@ -104,8 +101,8 @@ pub const RAGDOLL_WORLD: usize = 2;
 
 /// The near callback's surface (0x5a5fbd..0x5a60a4) for a body against
 /// the world: `mu` its friction (plus the world's 0) times
-/// `phys_frictionScale`, `mu2` 0, bounce the lesser of its own and 1
-/// (0x409400), `bounce_vel` 0.1, and the world's contact ERP and CFM.
+/// `phys_frictionScale`, bounce the lesser of its own and 1 (0x409400),
+/// `bounce_vel` 0.1, and the world's contact ERP and CFM.
 pub(crate) fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
     let f = (w(obj.friction) + 0.0) as f32;
     let bounce = if ((1.0 - w(obj.bounce)) as f32) < 0.0 {
@@ -119,14 +116,11 @@ pub(crate) fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
         (dv.contact_erp, dv.contact_cfm)
     };
     Surface {
-        mode: MODE,
         mu: (w(dv.friction_scale) * w(f)) as f32,
-        mu2: 0.0,
         bounce,
         bounce_vel: BOUNCE_VEL,
         soft_erp,
         soft_cfm,
-        ..Surface::default()
     }
 }
 
@@ -559,8 +553,13 @@ pub(crate) fn contact_pass(
             break;
         }
         world.create_contact(
-            Contact::new(surface, g.pos, g.normal, g.depth),
-            ids[0],
+            Contact {
+                surface,
+                pos: g.pos,
+                normal: g.normal,
+                depth: g.depth,
+            },
+            ids[0].expect("a contact's first end is a body"),
             ids[1],
         );
     }
