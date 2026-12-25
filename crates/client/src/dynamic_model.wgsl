@@ -1,9 +1,5 @@
-// Snapshot entities: GPU-skinned xmodel instances in world space. A
-// material stage is lit per vertex by its light set as retail's GL lighting
-// does, or draws its constant or wave colour
-// (cod11-light-grid-and-leaf-lights.md, section 13). A draw's instances
-// are records (tables.wgsl's `ent_records`, found by `instance_index`): each
-// names its instance, its stage's row in `stages` and its image.
+// Snapshot entities: skinned xmodel instances in world space, lit per vertex by
+// a light set as retail's GL lighting (cod11-light-grid-and-leaf-lights.md 13).
 
 struct Camera {
     view_proj: mat4x4<f32>,
@@ -19,10 +15,8 @@ struct Camera {
     view_fwd: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
-// CoD2's screen dynamic shadow (renderer::cod2_cookie::DynamicShadows), the
-// share of the sun the shadow cookies leave, 1 where none reaches; a CoD2
-// probe stage's sun takes it at the pixel (lib/lightprobe.hlsl's
-// dynamicShadowSampler).
+// CoD2's screen dynamic shadow (renderer::cod2_cookie::DynamicShadows), the share of the
+// sun left at the pixel (lib/lightprobe.hlsl's dynamicShadowSampler).
 @group(0) @binding(17) var t_dyn_shadow: texture_2d<f32>;
 
 // `tex2Dproj( dynamicShadowSampler, screenCoords )`: `sc` the vertex's
@@ -31,9 +25,8 @@ fn dyn_shadow(sc: vec4<f32>) -> f32 {
     return textureSampleLevel(t_dyn_shadow, s_lin_clamp, sc.xy / sc.w, 0.0).r;
 }
 
-// `Transform_ClipSpacePosToTexCoords` (lib/transform.hlsl): the clip
-// position to the screen's texture coordinates times w, for a projective
-// read in the pixel.
+// `Transform_ClipSpacePosToTexCoords` (lib/transform.hlsl): the screen's
+// texture coordinates times w, for a projective read in the pixel.
 fn screen_coords(clip: vec4<f32>) -> vec4<f32> {
     return vec4<f32>(0.5 * (clip.x + clip.w), 0.5 * (clip.w - clip.y), 0.0, clip.w);
 }
@@ -56,11 +49,8 @@ struct LightSet {
     lights: array<EntLight, 8>,
 };
 // @end ent_light
-// The frame's light sets; an instance names its own.
+// An instance names its own.
 @group(2) @binding(1) var<storage, read> light_sets: array<LightSet>;
-
-// The drawn record's stage row and its accessors: stage_record.wgsl and
-// deform_record.wgsl.
 
 // @region light_model
 const F_AF_GT0: u32 = 16u;
@@ -88,12 +78,8 @@ const F_AUTOSPRITE2: u32 = 2097152u;
 const COD2_FLAG: u32 = 1u;
 
 // @end light_model
-// GL_LIGHTING's vertex colour: the light model ambient plus each light's
-// attenuated ambient and diffuse, clamped to 1. White material, no
-// specular, one-sided. A CoD2 probe set takes probe_lighting instead.
-// The lights read from the buffer: a run-time index into a set copied by
-// value put the whole set in scratch memory on RADV (cod4-client-perf.md
-// 44).
+// GL_LIGHTING's vertex colour, clamped to 1: white material, no specular. Indexed in the
+// buffer: a set copied by value goes to scratch memory on RADV (cod4-client-perf.md 44).
 fn gl_lighting(set_index: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let ambient = light_sets[set_index].ambient;
     if (ambient.w < 0.0) {
@@ -124,9 +110,8 @@ fn gl_lighting(set_index: u32, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return clamp(c, vec3(0.0), vec3(1.0));
 }
 
-// tcGen environment (RB_CalcEnvironmentTexCoords, CoDMP.exe 0x514d40): the
-// unit vector to the eye reflected about the normal, both in the model's
-// frame; s from its y, t from its z.
+// tcGen environment (RB_CalcEnvironmentTexCoords, CoDMP.exe 0x514d40), in the
+// model's frame: s from the reflected vector's y, t from its z.
 fn env_uv(to_eye: vec3<f32>, n: vec3<f32>) -> vec2<f32> {
     let v = normalize(to_eye);
     let r = 2.0 * dot(n, v) * n - v;
@@ -155,9 +140,8 @@ struct VsOut {
     @location(11) fog: f32,
     // CoD2's dynamic shadow lookup (`screen_coords`)
     @location(12) screen: vec4<f32>,
-    // the draw's stage row, image handle and stage flags, read from its
-    // record by `vs_main`: a fragment stage that reads the tables at a flat
-    // index chains per-lane loads (cod4-client-perf.md 54.9)
+    // the record's stage row, image and flags, read by `vs_main`: tables read at a flat
+    // index in the fragment stage chain loads (cod4-client-perf.md 54.9)
     @location(13) @interpolate(flat) ent: vec3<u32>,
 };
 
@@ -221,10 +205,8 @@ fn vs_main(
     p = vec4<f32>(d.pos, 1.0);
     n = d.normal;
     var world = model * p;
-    // the sprites (renderer::encode_entity_sprite) step out in the entity's
-    // frame, as retail's do (cod11-shader-scripts.md 8.1.1); the offset
-    // shares no operation with the normal or the env axes, which would
-    // otherwise join the invariant position and round apart
+    // the sprites step out in the entity's frame (cod11-shader-scripts.md 8.1.1); sharing
+    // an operation with the normal would make the invariant position round apart
     let sprite = (stage.flags & (F_AUTOSPRITE | F_AUTOSPRITE2)) != 0u;
     if (sprite) {
         let rot = mat3x3<f32>(m0.xyz, m1.xyz, m2.xyz);
@@ -249,9 +231,8 @@ fn vs_main(
     }
     out.uv = stage.uv0 * vec3<f32>(base, 1.0);
     if (time_offset != 0.0) {
-        // the stage's own clock runs `time_offset` further: a scroll
-        // slides on, a rotate (RB_CalcRotateTexCoords, negated degrees)
-        // turns on about the centre
+        // the stage's own clock runs `time_offset` further; a rotate
+        // (RB_CalcRotateTexCoords) turns by negated degrees about the centre
         var uv = out.uv + vec2<f32>(stage.rate_s, stage.rate_t) * time_offset;
         if (stage.rate_rot != 0.0) {
             let a = radians(-stage.rate_rot * time_offset);
@@ -292,12 +273,8 @@ fn vs_main(
     return out;
 }
 
-// An entity sprite corner's step from its encoded centre or end midpoint,
-// in the entity's frame: the view's axes brought in through the entity's
-// axes (CoDMP.exe 0x514010) and made unit (0x51425b's 1 / |axis|), then
-// autosprite's stamp corner (0x514080) or autosprite2's side across the
-// axis `n` (0x514330), `r` its half-width or signed half end; `flags` the
-// stage's.
+// An entity sprite corner's step off its encoded centre, in the entity's frame (0x514010,
+// 0x51425b): autosprite's corner (0x514080) or autosprite2's (0x514330).
 fn sprite_offset(rot: mat3x3<f32>, n: vec3<f32>, uv: vec2<f32>, r: f32, flags: u32) -> vec3<f32> {
     let to_local = transpose(rot);
     if ((flags & F_AUTOSPRITE) != 0u) {
@@ -313,8 +290,8 @@ fn sprite_offset(rot: mat3x3<f32>, n: vec3<f32>, uv: vec2<f32>, r: f32, flags: u
     return vec3<f32>(0.0);
 }
 
-// glFog GL_EXP / GL_LINEAR factors (see shader.wgsl); depth along the view
-// forward, the fixed-function fog coordinate without GL_NV_fog_distance.
+// glFog GL_EXP / GL_LINEAR factors; depth along the view forward, the
+// fixed-function fog coordinate without GL_NV_fog_distance.
 fn fog_amount(world_pos: vec3<f32>) -> f32 {
     let mode = camera.eye_fog_mode.w;
     if (mode == 0.0) {
@@ -332,11 +309,8 @@ fn fog_amount(world_pos: vec3<f32>) -> f32 {
     return clamp((d - camera.fog_range.x) / span, 0.0, 1.0);
 }
 
-// A stage's colour before fog: the texel times the light set's colour
-// (`lightingDiffuse`) or the tint, times the model's vertex colour where
-// the stage reads it. A CoD2 probe's light multiplies the vertex colour
-// too: `lprobe*.hlsl` light `colour map * vertex colour` (cod2-materials.md
-// 9.2). `rgbGen vertex` (the half) stays the tint: no CoD1 model stores a
+// A stage's colour before fog. A CoD2 probe's light multiplies the vertex colour too
+// (cod2-materials.md 9.2); `rgbGen vertex` stays the tint, as no CoD1 model stores a
 // colour.
 // @region stage_colour
 fn stage_colour(tex: vec4<f32>, light: vec3<f32>, vcol: vec4<f32>, flags: u32, tint: vec4<f32>, identity: f32) -> vec4<f32> {
@@ -360,8 +334,7 @@ fn stage_colour(tex: vec4<f32>, light: vec3<f32>, vcol: vec4<f32>, flags: u32, t
 }
 
 // @end stage_colour
-// alphaFunc decode of the stage's `flags`, as shader.wgsl's; GE128 carries
-// both low bits.
+// GE128 carries both low bits, so test the pair first.
 fn alphafunc_pass(a: f32, flags: u32) -> bool {
     if ((flags & F_AF_GE128) == F_AF_GE128) {
         return a >= ATEST128;
@@ -376,7 +349,6 @@ fn alphafunc_pass(a: f32, flags: u32) -> bool {
 }
 
 // @region light_float
-// The light set `fs_main` draws with, for `light_float`.
 var<private> frag_light_set: u32;
 
 // Float `i` (4 or past) of the drawn light set (cod2_model.wgsl's
@@ -429,9 +401,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(mix(rgb, camera.fog_color_density.rgb, fog_amount(in.world_pos)), a);
 }
 
-// The depth prepass's `floatZ` write on a CoD4 frame a feather reads
-// (cod2_world.wgsl's `fs_floatz`): an opaque first stage's view depth,
-// after its alpha test where it has one.
+// The prepass's `floatZ` write on a CoD4 frame a feather reads: an opaque first
+// stage's view depth, after its alpha test.
 override FLOATZ_NEAR: f32 = 4.0;
 override FLOATZ_FAR: f32 = 60000.0;
 

@@ -32,9 +32,8 @@ fn tap(uv: vec2<f32>) -> vec3<f32> {
     return textureSampleLevel(src, samp, uv, 0.0).rgb;
 }
 
-// The part of a framebuffer colour above the threshold, measured on the
-// display value at gamma 1 (framebuffer / identityLight, capped at white),
-// so windowed and full screen bloom the same pixels.
+// The part above the threshold, on the display value at gamma 1 (framebuffer /
+// identityLight), so windowed and full screen bloom the same pixels.
 fn bright(c: vec3<f32>) -> vec3<f32> {
     if (params.p.w > 0.5) {
         return bright_hdr(c);
@@ -46,10 +45,8 @@ fn bright(c: vec3<f32>) -> vec3<f32> {
     return d * e * e;
 }
 
-// vc_hdr: the scene holds display values past white, uncapped. The knee
-// sits past 1.0 on the display value (the windowed/full-screen rule above),
-// so only what retail would clip glows; a quadratic soft knee that keeps the
-// hue. The cap keeps one stacked flash from swamping the chain.
+// vc_hdr: display values past white, uncapped, so the knee sits past 1.0; a quadratic
+// soft knee that keeps the hue. The cap keeps one stacked flash from swamping the chain.
 fn bright_hdr(c: vec3<f32>) -> vec3<f32> {
     let d = clamp(c, vec3<f32>(0.0), vec3<f32>(16.0)) * params.p.y;
     let m = max(d.r, max(d.g, d.b));
@@ -104,8 +101,7 @@ fn fs_up(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(s / 12.0, 1.0);
 }
 
-// Back into framebuffer units (identityLight), so the ramp shows the added
-// display value in either window mode.
+// Back into framebuffer units (identityLight).
 @fragment
 fn fs_composite(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(tap(in.uv) * params.p.z, 0.0);

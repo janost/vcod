@@ -1,10 +1,5 @@
-// vc_shadows caster passes (crate::shadows): depth from the sun's side.
-// World soups and moved brush models through `vs_world`, snapshot
-// entities skinned and deformed as dynamic_model.wgsl does, alpha-tested by
-// their first depth-writing stage. An entity draw's instances are its
-// records (tables.wgsl's `ent_records`): the instance, the stage and its
-// image. noise.wgsl, deform_record.wgsl and deform.wgsl ride along after
-// the tables (shadows::shadow_cast_wgsl).
+// vc_shadows caster passes (crate::shadows): world soups and moved brush models
+// through `vs_world`, entities skinned, deformed and cut as the main pass does.
 
 // The light's view-projection, times a moved brush model's pose.
 @group(0) @binding(0) var<uniform> light_vp: mat4x4<f32>;

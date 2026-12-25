@@ -1,6 +1,5 @@
-// vc_ssao (crate::ssao): GTAO at half resolution off the MSAA depth's
-// sample 0, a separable depth-aware blur, and a multiply into the MSAA
-// colour between the opaque and the blended halves of the frame.
+// vc_ssao (crate::ssao): GTAO at half resolution, a separable depth-aware blur,
+// and a multiply into the MSAA colour.
 
 struct Params {
     // x, y: the projection's x and y scales; z near; w far
@@ -56,9 +55,8 @@ fn load_z(c: vec2<i32>) -> f32 {
     return textureLoad(t_in, clamp(c, vec2<i32>(0), half_size() - 1), 0).r;
 }
 
-// Pass 1: linear depth at half resolution off sample 0 of the top-left
-// pixel of each 2x2 block. A resolve would average a silhouette's two
-// surfaces into a depth neither has; sample 0 is always a real surface.
+// Pass 1: linear depth off sample 0 of the top-left pixel of each 2x2 block. A
+// resolve would average a silhouette's two surfaces into a depth neither has.
 @fragment
 fn fs_depth(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let full = vec2<i32>(p.size.xy);
@@ -70,9 +68,8 @@ fn interleaved_noise(c: vec2<f32>) -> f32 {
     return fract(52.9829189 * fract(dot(c, vec2<f32>(0.06711056, 0.00583715))));
 }
 
-// Pass 2: ground-truth AO (Jimenez et al. 2016, after XeGTAO's slice
-// integral): per slice the two horizons within `radius`, cosine-weighted
-// against the normal projected into the slice. Out: (visibility, z).
+// Pass 2: ground-truth AO (Jimenez et al. 2016, after XeGTAO's slice integral).
+// Out: (visibility, z).
 @fragment
 fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let c = vec2<i32>(pos.xy);
@@ -176,8 +173,8 @@ fn fs_ao(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(clamp(visibility / f32(SLICES), 0.0, 1.0), z, 0.0, 0.0);
 }
 
-// Pass 3, horizontal then vertical: 5 taps with half-weight rims, one
-// period of the 4x4 noise, skipping taps off the centre's surface.
+// Pass 3, horizontal then vertical: 5 taps with half-weight rims, one period of
+// the 4x4 noise.
 fn blur(pos: vec4<f32>, dir: vec2<i32>) -> vec4<f32> {
     let c = vec2<i32>(pos.xy);
     let z = textureLoad(t_in, c, 0).g;
@@ -219,19 +216,16 @@ fn fog_amount(z: f32) -> f32 {
     return 0.0;
 }
 
-// Pass 4's triangle sits at the viewmodel's far depth and passes only
-// where the stored depth is further, so the depth test keeps the gun's
-// samples out one by one.
+// Pass 4's triangle sits at the viewmodel's far depth and passes only where the
+// stored depth is further, which keeps the gun's samples out.
 @vertex
 fn vs_apply(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     let q = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
     return vec4<f32>(q * 2.0 - 1.0, GUN_DEPTH, 1.0);
 }
 
-// Pass 4, per pixel: a joint bilateral upsample of the blurred AO at
-// sample 0's depth, multiplied into the colour (blend dst * src). The sky,
-// the viewmodel and a pixel with no matching half-res texel keep their
-// colour; fog fades the darkening out with its own factor.
+// Pass 4, per pixel: a joint bilateral upsample of the blurred AO, multiplied
+// into the colour. A pixel with no matching half-res texel keeps its own.
 @fragment
 fn fs_apply(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
     let z = linear_z(textureLoad(t_depth, vec2<i32>(pos.xy), 0));

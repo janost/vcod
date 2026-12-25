@@ -1,8 +1,5 @@
-// vc_shadows mask (crate::shadows): a full-screen pass over the opaque
-// scene that multiplies each pixel by one minus the sun's share of its
-// light where a dynamic caster hides the sun and the static world does
-// not. The static layer stands in for the lightmap's own shadow, so a
-// point the bake already shadowed is not darkened twice.
+// vc_shadows' mask (crate::shadows): takes the sun's share off a pixel where a dynamic
+// caster hides the sun and the static world, the lightmap's stand-in, does not.
 
 struct Mask {
     inv_view_proj: mat4x4<f32>,
@@ -20,13 +17,11 @@ struct Mask {
     fog_color_density: vec4<f32>,
     fog_range: vec4<f32>,
     view_fwd: vec4<f32>,
-    // the static layer, which wraps and holds a margin past the window:
-    // xy the window's corner in its uv, z the window's side in its uv,
-    // w one texel
+    // the static layer, which wraps: xy the window's corner in its uv, z the
+    // window's side in its uv, w one texel
     static_at: vec4<f32>,
-    // the texels the static layer holds, in the window's uv: x0 y0 x1 y1;
-    // what it does not hold yet (filling in after a start-over) is left
-    // unshadowed
+    // the texels the static layer holds, in the window's uv: x0 y0 x1 y1; the
+    // rest is left unshadowed
     static_valid: vec4<f32>,
     // world xy to the regional keep's uv: xy * x + yz (shadows::keep_texels)
     keep_at: vec4<f32>,

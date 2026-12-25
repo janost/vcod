@@ -1,11 +1,5 @@
-// First-person viewmodel: the world's fov with its own near plane, bind pose
-// baked into the vertices, placed in view space by the motion transform.
-// Each stage of a surface's material draws as dynamic_model.wgsl draws an
-// entity's: lit per vertex by its light set (here in view space), or its
-// rgbGen colour, with alphaGen, alphaFunc, tcMods and tcGen environment.
-// A draw's stage is its record (tables.wgsl's `ent_records`, found by
-// `instance_index`): its row in `stages` and its image; the view model has
-// no instance, so the record's `instance` is unread.
+// First-person viewmodel, placed in view space by the motion transform and lit there as
+// dynamic_model.wgsl lights an entity. The record's `instance` is unread.
 
 // One GL light; `entity_light::GpuLight`.
 struct EntLight {
@@ -33,8 +27,6 @@ struct VmUniform {
 @group(0) @binding(0) var<uniform> u: VmUniform;
 // View-space skin matrices; identity reproduces the baked bind pose.
 @group(2) @binding(0) var<uniform> bones: array<mat4x4<f32>, 128>;
-
-// The stage: deform_record.wgsl's `cur_stage`.
 
 const F_AF_GT0: u32 = 16u;
 const F_AF_LT128: u32 = 32u;
@@ -160,9 +152,8 @@ fn vs_main(
     out.rec = rec;
     out.reflex_uv = vec2<f32>(0.0);
     if (stage.deform_kinds.w == COD4_REFLEX) {
-        // `reflexsight.hlsl`'s vertex shader: the eye-to-vertex direction
-        // against the lens's binormal and tangent, so the dot sits at
-        // infinity (cod4-client-view.md 4.5)
+        // `reflexsight.hlsl`'s vertex shader (cod4-client-view.md 4.5): the eye-to-vertex
+        // direction against the lens's axes, so the dot sits at infinity
         let r = mat3x3<f32>(u.model[0].xyz, u.model[1].xyz, u.model[2].xyz);
         let dir = normalize(view.xyz);
         out.reflex_uv = vec2<f32>(dot(r * b, dir), dot(r * t, dir)) * stage.skip[4].xy + vec2<f32>(0.5);
@@ -231,9 +222,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(tex.rgb * c, a);
 }
 
-// A CoD2 stage, as dynamic_model.wgsl draws an entity's: a probe stage per
-// pixel, an objective pulse, else the tint or the probe at the vertex
-// times the vertex colour where the stage reads it. The view looks down
+// A CoD2 stage, as dynamic_model.wgsl draws an entity's. The view looks down
 // view space's -z, so the facing reads the world normal against that.
 fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
     let stage = &stages[cur_stage].params;
@@ -271,12 +260,8 @@ fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
     return lit;
 }
 
-// A CoD4 reflex sight's dot, `reflexsight.hlsl`'s pixel shader: the clamped
-// colour map at the dot coordinates gives m, the colour (2m, 1.2(m - 0.2),
-// 1.2(m - 0.2)) and alpha 1.2m, saturated. Retail blends that premultiplied
-// (One, InvSrcAlpha); the stage draws (SrcAlpha, InvSrcAlpha), so the colour
-// goes out divided by its alpha. Left out: the detail map's mask, which
-// needs a second texture (cod4-client-view.md 4.5).
+// `reflexsight.hlsl`'s pixel shader (cod4-client-view.md 4.5), divided by its
+// alpha, as retail blends it premultiplied. The detail map's mask is left out.
 fn reflex_fragment(in: VsOut) -> vec4<f32> {
     let flags = stages[cur_stage].params.flags;
     let m = sample_handle(ent_records[in.rec].image, clamp(in.reflex_uv, vec2<f32>(0.0), vec2<f32>(1.0)), flags).r;

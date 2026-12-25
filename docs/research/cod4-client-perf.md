@@ -687,6 +687,11 @@ clears the scratch but holds the set in every register. VERIFIED
 `renderer::tests::wgsl_indexes_no_array_value_at_run_time` fails on the
 pattern.
 
+A WGSL `const` array indexed at run time costs a copy too: naga copies it
+into a local at every index, 80 copies in one `noise_get4f`, and lavapipe
+then took 2 to 4 s a stage pipeline, 19 s for all. `noise.wgsl` keeps its
+tables in private variables. VERIFIED (timed builds, ours).
+
 ## 45. The turned view's walk
 
 - The walk visits a cell once for each portal into it that it opens, and

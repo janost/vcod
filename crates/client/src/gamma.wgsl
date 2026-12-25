@@ -1,6 +1,5 @@
-// r_gamma and the overbright doubling: retail's hardware gamma ramp as a
-// final pass (crate::gamma). The scene holds retail's framebuffer bytes;
-// the 256-entry table is the ramp, shifted by the overbright bits.
+// r_gamma and the overbright doubling: retail's hardware gamma ramp as a final
+// pass (crate::gamma).
 @group(0) @binding(0) var scene: texture_2d<f32>;
 @group(0) @binding(1) var ramp: texture_2d<f32>;
 

@@ -1,8 +1,5 @@
-// The image samplers over the tables' images (tex_samplers.wgsl's
-// `sample_mipped` and `sample_image` of a handle), for a module of
-// `renderer::tables::table_shader` that also takes tex_samplers.wgsl.
+// tex_samplers.wgsl's image samplers over the tables' images, by handle.
 
-// `sample_mipped` (tex_samplers.wgsl) of image `h`.
 fn sample_img(h: u32, uv: vec2<f32>, flags: u32, mipped: bool) -> vec4<f32> {
     let clamp = flags & F_CLAMP;
     if (clamp == F_CLAMP) {

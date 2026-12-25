@@ -1,10 +1,5 @@
-// The shellshock screen blend (crate::screen_blend): retail's render
-// commands 9 and 10. fs_blend draws the last capture over the finished 3D
-// view at alpha params.x with the `<screen>` shader's SRC_ALPHA,
-// ONE_MINUS_SRC_ALPHA (state 0x65), its colour params.y of the way to its
-// luminance (CoD2's and CoD4's shell_shock.hlsl). fs_flash is CoD4's
-// shell_shock_flashed.hlsl: the capture times params.x plus params.y, drawn
-// ONE, ONE (state 0x922).
+// The shellshock screen blend (crate::screen_blend). fs_blend: alpha params.x, colour
+// params.y of the way to its luminance; fs_flash: times params.x plus params.y.
 @group(0) @binding(0) var src: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> params: vec4<f32>;
 
