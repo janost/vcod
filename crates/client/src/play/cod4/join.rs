@@ -64,8 +64,8 @@ impl Cod4Session {
         let www = downloads.as_ref().is_some_and(|d| d.www);
         info.www_download = u8::from(www).to_string();
         let qport = new_qport();
-        // A reconnect a disconnected fetch, each one landing a file.
-        for _ in 0..16 {
+        // A round a disconnected fetch. Each lands a file `fetched` did not hold, or fails.
+        loop {
             // The profile's stats under the server's `fs_game`, as 1.7
             // loads them on `connectResponse` (cod4-front-end.md 6).
             let under: Arc<std::sync::Mutex<Option<_>>> = Arc::new(std::sync::Mutex::new(None));
@@ -113,8 +113,6 @@ impl Cod4Session {
             s.set_loaded();
             return Ok(s);
         }
-        log::warn!("cod4: {addr}: still missing files after 16 reconnects");
-        Err(JoinError::FilesChanging.into())
     }
 
     /// The connect and its first gamestate. No `cp` goes here: a join a disconnected fetch leaves

@@ -21,8 +21,6 @@ pub enum JoinError {
         file: String,
         why: String,
     },
-    /// Each file that landed brought another one to fetch.
-    FilesChanging,
     /// The server's (or the engine's) own text or key.
     Refused(String),
 }
@@ -62,9 +60,6 @@ impl std::fmt::Display for JoinError {
                     "Could not download {file}: {}.",
                     why.trim_end_matches('.')
                 )
-            }
-            JoinError::FilesChanging => {
-                f.write_str("The server's files keep changing; the download never finished.")
             }
             JoinError::Refused(text) => f.write_str(text),
         }
