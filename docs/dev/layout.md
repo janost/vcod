@@ -439,6 +439,6 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
     (`cmd_fields`); `watch.rs` the default run's `ProbeWatch`; `join.rs`
     the menu handshake; `download.rs` `--probe-download`.
   - `hit.rs` the shooter and the target of `--save-hit`, with their fixture.
-  - `slope.rs` the `--save-slope` capture; `scripts.rs` the walks it runs
-    (`InputStep`, `InputScript`, `moves_script` and the rest).
+  - `slope.rs` the `--save-slope` capture; `scripts.rs` the `--probe-moves`
+    walk.
   - `observe.rs` the print-only modes: follow, fall, compass, items, ride.

@@ -27,12 +27,7 @@ use hit::{
 };
 use join::JoinProbe;
 use observe::{CompassProbe, FallProbe, FollowProbe, ItemsProbe, RideProbe};
-use scripts::{
-    InputScript, UOFOOT_SWITCHES, autofire_script, crouchjump_script, moves_script,
-    moveshot_script, patchwalk_script, prone_script, pronemove_script, sprint_script, talk_script,
-    turns_script, uofoot_script, uoturret_script,
-};
-pub use scripts::{MoveShot, ProneMove};
+use scripts::MovesScript;
 use slope::{SlopeCapture, SlopeWalk, write_slope_fixture};
 use watch::{CS_SOUNDS_COUNT, ProbeWatch, sound_cs_alias};
 
@@ -304,12 +299,9 @@ pub struct ProbeArgs {
     probe_vehicle: Option<crate::vehicle_probe::VehicleRole>,
     /// With `--net-probe` and `--probe-team`: a United Offensive weapon on
     /// foot, beside `client-probes/probe_uofx` with `probe_weapon` naming
-    /// it. Takes the script's `a` select, then `arty` sights and fires the
-    /// artillery binoculars, `smoke` throws the smoke grenade, `mg` sights
-    /// to deploy the bipod, holds the trigger 3 s and breaks it down, `hold`
-    /// sights and holds the trigger (`client-probes/probe_vehicle_armor`
-    /// aims it), `aim` holds it at the view the gsc sets every frame, `throw`
-    /// pulls a grenade back and lets go twice at that view (`aim` and
+    /// it. Takes the script's `a` select, then `hold` sights and holds the
+    /// trigger (`client-probes/probe_vehicle_armor` aims it), `aim` holds it
+    /// at the view the gsc sets every frame, `throw` pulls a grenade back and lets go twice at that view (`aim` and
     /// `throw` run on any patch: `client-probes/probe_scriptmodel`), and
     /// `direct` holds that view with the buttons, lean, stance and keys the
     /// gsc sends it (`client-probes/probe_leanhit`, `probe_spawnbody`).
@@ -359,10 +351,10 @@ pub struct ProbeArgs {
     /// --vanilla it fetches nothing and searches only the stock paks.
     #[arg(long, value_name = "DIR")]
     probe_download: Option<std::path::PathBuf>,
-    /// Walk the --probe-slope route and write every usercmd sent and every
-    /// snapshot's movement fields to
+    /// With --probe-moves, --probe-vehicle or --probe-uo-weapon: write every
+    /// usercmd sent and every snapshot's movement fields to
     /// crates/server/tests/fixtures/playerstate/<map>-<gametype>-slope-<ms>ms.txt,
-    /// which playerstate_slope_ab.rs replays on our mover, origin for origin.
+    /// which predict_ab.rs replays on our mover, origin for origin.
     /// Retail evidence when taken against tools/run_server.sh; a run against
     /// vcod-server overwrites it.
     #[arg(long)]
@@ -377,19 +369,9 @@ pub struct ProbeArgs {
     /// spawn, the placement and the boarding.
     #[arg(long, requires = "save_slope")]
     slope_from_spawn: bool,
-    /// With --save-slope or --probe-slope: a prone crawl instead of the
-    /// route, from where `client-probes/probe_prone` puts the player on
-    /// mp_carentan (`+set probe_teleport 1`, `probe_spot` street or mound),
-    /// with the value the world yaw up the grade (90 on the street, 270 on
-    /// the mound): prone, crawl up, down and across the grade, turn past the
-    /// prone yaw cap, sweep the pitch past the prone pitch clamp, crawl
-    /// looking down and downhill, stand. Tag the fixture with --capture-tag.
-    #[arg(long, value_name = "UPHILL_YAW")]
-    probe_prone: Option<f32>,
-    /// With --save-slope: the movement script instead of the route, from
-    /// where `client-probes/probe_prone` puts the player on mp_carentan's
-    /// street (`+set probe_teleport 1 +set probe_spot street`), facing world
-    /// yaw 0 along it: standing jumps inside and past
+    /// The movement script, from where `client-probes/probe_prone` puts the
+    /// player on mp_carentan's street (`+set probe_teleport 1 +set probe_spot
+    /// street`), facing world yaw 0 along it: standing jumps inside and past
     /// patch 1.5's jump penalty, running jumps, a held jump, crouch and
     /// prone with their walks, the prone press while running (1.1's dive),
     /// diagonal runs and semi-automatic shots at the hip and down the sight.
@@ -398,119 +380,6 @@ pub struct ProbeArgs {
     /// movement rules.
     #[arg(long)]
     probe_moves: bool,
-    /// With --save-slope: the prone turn and gait script instead of the
-    /// route, from the street placement of `client-probes/probe_prone`
-    /// (`+set probe_teleport 1 +set probe_spot street`), facing world yaw 90:
-    /// a crawl back toward the kerb, quarter turns there and while crawling,
-    /// a turn past the prone yaw cap, then a run, lean runs, a lean strafe, a
-    /// sighted walk and a leaning crouch walk. Tag the fixture with
-    /// --capture-tag (`turns-1.1`, `turns-1.5`), which moves_ab.rs replays
-    /// under that version's rules.
-    #[arg(long)]
-    probe_turns: bool,
-    /// With --save-slope, on a United Offensive server: the sprint and
-    /// bipod script instead of the route, from the street placement of
-    /// `client-probes/probe_prone` (`+set probe_teleport 1 +set probe_spot
-    /// street`), facing world yaw 0, with --probe-weapon mg30cal_mp: a
-    /// sprint to exhaustion, its regeneration, sprint with each other gait,
-    /// and the bipod deployed prone and swung past its yaw cap. Tag the
-    /// fixture `sprint-uo`; moves_ab.rs replays it under UO's rules.
-    #[arg(long)]
-    probe_sprint: bool,
-    /// With --save-slope, on a United Offensive server: an automatic held
-    /// from the hip, then down the sight, then tapped, from the street
-    /// placement of `client-probes/probe_prone`, facing world yaw 0, with
-    /// --probe-weapon naming the automatic (`mp44_mp`). Tag the fixture
-    /// `autofire-uo`; moves_ab.rs replays it under UO's rules. On 1.1 with
-    /// `--probe-weapon springfield_mp` it holds a bolt-action's trigger
-    /// through the shot and the rechamber (tag `springfield-held-1.1`).
-    #[arg(long)]
-    probe_autofire: bool,
-    /// With --save-slope: the talk bit (the console or the chat line up)
-    /// held over the sight, a run, a lean, a shot, a jump, a crouch and a
-    /// prone crawl, from the street placement of `client-probes/probe_prone`,
-    /// facing world yaw 0. Tag the fixture `talk-1.1`, `talk-1.5` or
-    /// `talk-uo`; moves_ab.rs replays each under its rules.
-    #[arg(long)]
-    probe_talk: bool,
-    /// With --save-slope, on a 1.5 or United Offensive server: shots whose
-    /// muzzle moves, from a placement of `client-probes/probe_moveshot` on
-    /// mp_carentan facing world yaw 0. `walk` (`+set probe_spot street`,
-    /// --probe-weapon thompson_mp) fires bursts strafing, running,
-    /// crouched, sighted and leaning; `bipod` (UO, `+set probe_spot wall`,
-    /// --probe-weapon mg30cal_mp) from the bipod deployed short of a wall
-    /// with the view swung off it. The wait before the script goes in as
-    /// `!wsnap` and `!wcmd` lines. Tag the fixture `moveshot-<part>-1.5` or
-    /// `-uo`; moveshot_ab.rs replays it (cod11-combat.md 2.1).
-    #[arg(long, value_enum, value_name = "PART")]
-    probe_moveshot: Option<MoveShot>,
-    /// With --save-slope: a move key pressed on a prone body, from the
-    /// street placement of `client-probes/probe_prone` (`+set
-    /// probe_teleport 1 +set probe_spot street`), facing world yaw 0.
-    /// `rifle` (any server, --probe-weapon springfield_mp) presses one
-    /// under the sight, in a rechamber and in a swing's windup, then a
-    /// prone press from a crouched walk back; `lmg` (United Offensive,
-    /// --probe-weapon mg30cal_mp) on the deployed bipod, through its
-    /// breakdown, and with the binoculars; `deploy` (United Offensive,
-    /// --probe-weapon mg30cal_mp, `client-probes/probe_uofoot` with `+set
-    /// probe_spot mound`) deployed standing after a prone up and a prone
-    /// down the mound, pitched past the clamp; `deploy-crouch` the same
-    /// crouched (`probe_spot moundcrouch`). Tag the fixture
-    /// `pronemove-<part>-<version>`; moves_ab.rs and animtimers_ab.rs
-    /// replay it.
-    #[arg(long, value_enum, value_name = "PART")]
-    probe_pronemove: Option<ProneMove>,
-    /// With --save-slope, on a United Offensive server: the bipod and
-    /// grenade cook script from a placement of
-    /// `client-probes/probe_uofoot` on mp_foy (`+set probe_teleport 1
-    /// +set probe_spot stand|crouch|mount`), facing the mount the gsc
-    /// faces, with --probe-weapon mg30cal_mp: the bipod deployed on
-    /// the mount, swung past its cap, fired, broken down, then the frag
-    /// thrown plain, cooked and cooked out. The value is the world yaw
-    /// to face (the probe's view overrides the gsc's): 90 for stand and
-    /// mount, 0 for crouch. Tag the fixture `uofoot-<spot>`; moves_ab.rs
-    /// replays it under UO's rules.
-    #[arg(long, allow_negative_numbers = true)]
-    probe_uofoot: Option<f32>,
-    /// With --save-slope, on a 1.5 or United Offensive server: the mounted MG
-    /// script from a `client-probes/probe_turret` placement on mp_carentan
-    /// (`+set probe_teleport 1`, 40 units behind the gun at (1712 1830)):
-    /// the use tap onto the gun, the view swept past both arcs, a burst,
-    /// the move, jump and stance keys pushed against the mount, the use tap
-    /// off it and a walk away. The value is the gun's world yaw (229 there).
-    /// Tag the fixture `uoturret-uo`; predict_ab.rs replays it under UO's
-    /// rules.
-    #[arg(long, allow_negative_numbers = true)]
-    probe_uoturret: Option<f32>,
-    /// With --probe-uoturret: crouch held from the start through the burst,
-    /// so the mount and the fire are crouched (tag `uoturret-crouch-15` or
-    /// `uoturret-crouch-uo`).
-    #[arg(long, requires = "probe_uoturret")]
-    probe_uoturret_crouch: bool,
-    /// With --save-slope, on a United Offensive server: a run at the wall
-    /// under a window too low for a standing body, a jump and crouch held
-    /// in the air, from a placement of `client-probes/probe_crouchjump`
-    /// (`+set probe_teleport 1 +set probe_spot cassino|streets|low`). The
-    /// value is the world yaw to face: -128 for cassino, 180 for streets,
-    /// -90 for low. Tag the fixture `crouchjump-<spot>`; moves_ab.rs
-    /// replays it under UO's rules.
-    #[arg(long, allow_negative_numbers = true)]
-    probe_crouchjump: Option<f32>,
-    /// With --probe-crouchjump: the same run and jump with no crouch, the
-    /// control (tag `crouchjump-<spot>-stand`).
-    #[arg(long, requires = "probe_crouchjump")]
-    probe_crouchjump_stand: bool,
-    /// With --save-slope: runs into a patch, slides along it both ways,
-    /// runs at it turned, jumps at it, crouch walks and crawls along it and
-    /// stands up beside it, from a placement of
-    /// `client-probes/probe_patchwalk` on mp_carentan (`+set
-    /// probe_teleport 1 +set probe_spot pole|pillar|kerb`). The value is
-    /// the world yaw to face, which the gsc logs with the placement. Tag
-    /// the fixture `patchwalk-<spot>-<1.1|1.5|uo>`; moves_ab.rs replays it
-    /// under that version's rules (bsp-ibsp59-format.md, "Patch collision
-    /// on 1.5 and UO").
-    #[arg(long, allow_negative_numbers = true)]
-    probe_patchwalk: Option<f32>,
     /// Milliseconds between usercmds the probe sends. A retail client at 125
     /// fps sends one every 8 ms; the default is what every capture so far
     /// was taken with.
@@ -527,8 +396,7 @@ pub struct ProbeArgs {
     probe_sweep: bool,
     /// Suffix for a fixture's name, so a capture taken under different
     /// conditions lands beside the plain one rather than on top of it:
-    /// --capture-tag players writes
-    /// <map>-<gametype>-players.txt. With --save-snapshots it writes the
+    /// --capture-tag players writes <map>-<gametype>-players.txt. With --save-snapshots it writes the
     /// gamestate-<tag>.bin and snapshots-<tag>.bin pair and captures for
     /// all of --probe-secs (the 1.5 pair is tagged 1.5). A tagged write
     /// refuses a path that already exists, since a tag can spell a
@@ -642,20 +510,7 @@ pub fn probe(
         save_slope,
         slope_every_state,
         slope_from_spawn,
-        probe_prone: prone_uphill,
         probe_moves,
-        probe_turns,
-        probe_sprint,
-        probe_autofire,
-        probe_talk,
-        probe_moveshot,
-        probe_pronemove,
-        probe_uofoot,
-        probe_uoturret,
-        probe_uoturret_crouch: uoturret_crouch,
-        probe_crouchjump,
-        probe_crouchjump_stand: crouchjump_stand,
-        probe_patchwalk,
         probe_cmd_ms: cmd_ms,
         probe_sweep,
         capture_tag: tag,
@@ -673,51 +528,18 @@ pub fn probe(
     let mut vehicle = probe_vehicle
         .map(crate::vehicle_probe::VehicleProbe::new)
         .or(uo_weapon.map(crate::vehicle_probe::VehicleProbe::on_foot));
-    // The prone crawl is the slope capture on another script.
-    let prone_crawl = prone_uphill.is_some()
-        || probe_moves
-        || probe_turns
-        || probe_sprint
-        || probe_autofire
-        || probe_talk
-        || probe_moveshot.is_some()
-        || probe_pronemove.is_some()
-        || probe_uofoot.is_some()
-        || probe_uoturret.is_some()
-        || probe_crouchjump.is_some()
-        || probe_patchwalk.is_some();
     anyhow::ensure!(
-        !save_slope || prone_crawl || vehicle.is_some(),
-        "--save-slope records a walk: give it a script, --probe-vehicle or --probe-uo-weapon"
+        !save_slope || probe_moves || vehicle.is_some(),
+        "--save-slope records a walk: add --probe-moves, --probe-vehicle or --probe-uo-weapon"
     );
-    let mut prone = if probe_moves {
-        InputScript::new(0.0, moves_script())
-    } else if probe_turns {
-        InputScript::new(90.0, turns_script())
-    } else if probe_sprint {
-        InputScript::new(0.0, sprint_script())
-    } else if probe_autofire {
-        InputScript::new(0.0, autofire_script())
-    } else if probe_talk {
-        InputScript::new(0.0, talk_script())
-    } else if let Some(part) = probe_moveshot {
-        InputScript::new(0.0, moveshot_script(part))
-    } else if let Some(part) = probe_pronemove {
-        InputScript::switching(0.0, pronemove_script(part), part.switches())
-    } else if let Some(yaw) = probe_uofoot {
-        InputScript::switching(yaw, uofoot_script(), UOFOOT_SWITCHES)
-    } else if let Some(yaw) = probe_uoturret {
-        InputScript::new(yaw, uoturret_script(uoturret_crouch))
-    } else if let Some(yaw) = probe_crouchjump {
-        InputScript::new(yaw, crouchjump_script(!crouchjump_stand))
-    } else if let Some(yaw) = probe_patchwalk {
-        InputScript::new(yaw, patchwalk_script())
-    } else {
-        InputScript::new(prone_uphill.unwrap_or(0.0), prone_script())
+    let mut moves = MovesScript::default();
+    let slope_walk = match (probe_moves, probe_vehicle) {
+        (true, _) => SlopeWalk::Moves,
+        (_, Some(_)) => SlopeWalk::Vehicle,
+        _ => SlopeWalk::OnFoot,
     };
     let mut slope_capture = SlopeCapture {
         every_state: slope_every_state,
-        wait_log: probe_moveshot.is_some(),
         ..SlopeCapture::default()
     };
     // Every mode that needs a spawned player drives the same stock-menu join;
@@ -725,7 +547,7 @@ pub fn probe(
     let joining = save_playerstate
         || save_hit
         || save_target
-        || prone_crawl
+        || probe_moves
         || probe_fall
         || probe_ride
         || probe_items
@@ -1186,10 +1008,8 @@ pub fn probe(
             cmd = flame.cmd();
         } else if probe_follow && client.state() == NetState::Active {
             cmd = follow.cmd(now);
-        } else if prone_crawl && prone.running() {
-            // The script's angles are world angles: `send_frame` rebases them.
-            cmd = prone.cmd(now);
-            weapon_switch = prone.weapon_byte(now, ps_weapon, client.configstrings());
+        } else if probe_moves && moves.running() {
+            cmd = moves.cmd(now);
         } else if let Some(yaw) = fall_prone.filter(|_| client.state() == NetState::Active) {
             // Held as a retail client holds `cl_stance` 2, whatever the
             // server forces: a refusal repeats on every cmd.
@@ -1255,11 +1075,8 @@ pub fn probe(
         // Every iteration, not once a second; the event rings hold four slots
         // and `loopSound` can come and go between summaries.
         if let Some(s) = client.snapshots().newest() {
-            if save_slope {
-                slope_capture.observe_wait(s);
-            }
             let open = if join.settled(now) {
-                !prone_crawl || prone.recording()
+                !probe_moves || moves.recording()
             } else {
                 slope_from_spawn
             };
@@ -1402,16 +1219,6 @@ pub fn probe(
             }
         }
 
-        // `uofoot_script` ends in the hand-held frag's kill: the run is over.
-        if probe_uofoot.is_some()
-            && prone.recording()
-            && let Some(s) = client.snapshots().newest()
-            && s.ps.get(client.protocol(), PsField::PmType) == PM_DEAD
-        {
-            println!("uofoot: the cooked frag killed the thrower, ending the run");
-            break;
-        }
-
         // A refused weapon reopens the same menu, which the probe answers
         // once and then ignores, so a sent answer is not an accepted one; the
         // playerstate is what tells a spawn from a still-spectating client.
@@ -1419,39 +1226,15 @@ pub fn probe(
             && let Some(s) = client.snapshots().newest()
             && s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL
         {
-            if prone_crawl {
-                if prone.step(now, s) {
+            if probe_moves {
+                if moves.step(now, s) {
                     if save_slope {
                         write_slope_fixture(
                             client.configstrings(),
                             &join,
                             &slope_capture,
                             cmd_ms,
-                            if probe_moves {
-                                SlopeWalk::Moves
-                            } else if probe_turns {
-                                SlopeWalk::Turns
-                            } else if probe_sprint {
-                                SlopeWalk::Sprint
-                            } else if probe_autofire {
-                                SlopeWalk::Autofire
-                            } else if probe_talk {
-                                SlopeWalk::Talk
-                            } else if let Some(part) = probe_moveshot {
-                                SlopeWalk::MoveShot(part)
-                            } else if let Some(part) = probe_pronemove {
-                                SlopeWalk::ProneMove(part)
-                            } else if probe_uofoot.is_some() {
-                                SlopeWalk::UoFoot
-                            } else if probe_uoturret.is_some() {
-                                SlopeWalk::UoTurret
-                            } else if probe_crouchjump.is_some() {
-                                SlopeWalk::CrouchJump
-                            } else if probe_patchwalk.is_some() {
-                                SlopeWalk::PatchWalk
-                            } else {
-                                SlopeWalk::Prone
-                            },
+                            slope_walk,
                             client.protocol(),
                             tag.as_deref(),
                             overwrite,
@@ -1513,33 +1296,7 @@ pub fn probe(
             &join,
             &slope_capture,
             cmd_ms,
-            if probe_moves {
-                SlopeWalk::Moves
-            } else if probe_turns {
-                SlopeWalk::Turns
-            } else if probe_sprint {
-                SlopeWalk::Sprint
-            } else if probe_autofire {
-                SlopeWalk::Autofire
-            } else if probe_talk {
-                SlopeWalk::Talk
-            } else if let Some(part) = probe_moveshot {
-                SlopeWalk::MoveShot(part)
-            } else if let Some(part) = probe_pronemove {
-                SlopeWalk::ProneMove(part)
-            } else if probe_uofoot.is_some() {
-                SlopeWalk::UoFoot
-            } else if probe_uoturret.is_some() {
-                SlopeWalk::UoTurret
-            } else if probe_crouchjump.is_some() {
-                SlopeWalk::CrouchJump
-            } else if probe_patchwalk.is_some() {
-                SlopeWalk::PatchWalk
-            } else if prone_crawl {
-                SlopeWalk::Prone
-            } else {
-                SlopeWalk::Vehicle
-            },
+            slope_walk,
             client.protocol(),
             tag.as_deref(),
             overwrite,

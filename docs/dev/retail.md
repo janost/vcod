@@ -586,8 +586,8 @@ CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
 - Build a new mode on the probe's helpers, which encode retail's input rules:
   - the loop echoes `ps.weapon` in every cmd (a different byte reads as a
     holster request);
-  - a switch holds its byte until `ps.weapon` carries it
-    (`InputScript::weapon_byte`);
+  - a weapon switch rides every cmd until `ps.weapon` carries it
+    (`VehicleProbe::weapon`);
   - fire is tapped at least `fireTime` apart (`HitProbe::cmd`; stock rifles
     and pistols are semi-automatic);
   - joining goes through `JoinProbe`, which re-answers the team menu after

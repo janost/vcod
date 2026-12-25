@@ -67,7 +67,8 @@ docs, run at commit `33aed57a1`, the last on master that has the modes. The
 gsc halves stay here.
 Fixtures are under `crates/server/tests/fixtures/`, `net/` under
 `crates/common/tests/fixtures/`. The last column lists the builds whose
-answer nobody captured; "ran" means a run left no fixture.
+answer nobody captured; "ran" means a run left no fixture. `--probe-moves`
+stays: `tools/cod1_retail_demo.sh` walks it.
 
 | Flag | Fixtures | Never captured |
 |---|---|---|
@@ -94,7 +95,6 @@ answer nobody captured; "ran" means a run left no fixture.
 | `--probe-sway` | none, the table is `cod11-combat.md` 15.6 | 1.5, UO |
 | `--probe-killcam`, `--probe-killcam-skip-ms` | none, the readings are `cod11-spectator-follow.md` 12 | 1.5, UO |
 | `--probe-prone` | `playerstate/mp_carentan-dm-slope-8ms-prone-{mound,street}{,-1.1}.txt` | 1.5, UO |
-| `--probe-moves` | `playerstate/mp_carentan-dm-slope-8ms-{moves,speedgrav,states,uostates,deadlink}-*.txt`, `playerstate/mp_carentan-dm-slope-8ms-springfield-1.1.txt` | none |
 | `--probe-turns` | `playerstate/mp_carentan-dm-slope-8ms-turns-*.txt` | UO |
 | `--probe-sprint` | `playerstate/mp_carentan-dm-slope-8ms-sprint-uo.txt` | none (UO's alone) |
 | `--probe-autofire` | `playerstate/mp_carentan-dm-slope-8ms-{gunkick,autofire,springfield-held}-*.txt` | none |
