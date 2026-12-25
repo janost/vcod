@@ -238,7 +238,7 @@ fn a_prone_view_swings_the_body_and_is_capped() {
     tick(&mut ps, &prone, &w, 20);
     assert_eq!(ps.stance, Stance::Prone);
     assert!((ps.prone_direction).abs() < 0.01);
-    let lying = ps.clone();
+    let lying = ps;
 
     // Inside the soft edge the body does not move and nothing is clamped.
     ps.yaw = 60f32.to_radians();
@@ -274,7 +274,7 @@ fn a_prone_view_swings_the_body_and_is_capped() {
 
     // The body's yaw and the view's after one frame at `view`.
     let turned = |rules: MoveRules, cvar: (&str, &str), view: f32| {
-        let mut ps = lying.clone();
+        let mut ps = lying;
         ps.rules = rules;
         ps.bg = BgCvars::from_cvars(|n| (n == cvar.0).then(|| cvar.1.to_owned()));
         ps.yaw = view.to_radians();
