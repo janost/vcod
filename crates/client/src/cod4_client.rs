@@ -585,7 +585,7 @@ impl Cod4Client {
             cx.shell.cvar_f32("cl_nodelta") != 0.0,
         );
         if let Err(e) = self.session.step(now) {
-            log::warn!("cod4: {e:#}");
+            self.session.fail(&e);
         }
         self.map_restart(cx);
         if self.session.is_live() {

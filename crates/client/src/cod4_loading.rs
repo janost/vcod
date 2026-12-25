@@ -228,9 +228,18 @@ pub(crate) struct Loader<T = Joined> {
     loaded_hud: Option<Cod4Hud>,
     /// The download's time-left estimates.
     time_left: crate::cod4_hud::connect::TimeLeft,
-    /// Set by [`Loader::cancel`]; the worker's reads stop on it.
+    /// Set by [`Loader::cancel`] and the drop; the join's reads and the map's load stop on it.
     cancel: Arc<AtomicBool>,
     held: Held,
+}
+
+impl<T> Drop for Loader<T> {
+    fn drop(&mut self) {
+        // A session [`Loader::poll`] handed over reads the flag for as long as it lives.
+        if self.job.is_some() {
+            self.cancel.store(true, Ordering::Relaxed);
+        }
+    }
 }
 
 /// Held while the worker loads the map, where the window's thread can take it to say `disconnect`.
@@ -297,8 +306,8 @@ impl Loader {
     }
 
     /// Esc on the connect screen (`CL_Disconnect`, cod4-front-end.md 7): a connection past its
-    /// gamestate says `disconnect`, the map's load runs out unheard. [`Loader::poll`] then reads
-    /// `conn::Cancelled`.
+    /// gamestate says `disconnect`, the map's load ends at its next progress report.
+    /// [`Loader::poll`] then reads `conn::Cancelled`.
     pub fn cancel(&self) {
         self.call_off();
     }
@@ -343,9 +352,9 @@ impl Loader<MapLoaded> {
             gametype,
             ..Status::default()
         };
-        Self::start_job(status, move |p, _, _| {
+        Self::start_job(status, move |p, flag, _| {
             let t0 = Instant::now();
-            let (mut m, hud) = load_zones(&dir, &at, &map, &ents, None, p)?;
+            let (mut m, hud) = load_zones(&dir, &at, &map, &ents, None, p, flag)?;
             vcod_common::laps::span(t0, || "cod4 map".into());
             // The image search path follows the new level's `fs_game` and
             // usermap, as the zones do (cod4-fastfile.md 13).
@@ -482,7 +491,7 @@ fn load_level(
         if cancelled() {
             return Err(vcod_cod4::net::conn::Cancelled.into());
         }
-        let loaded = load_zones(game_dir, &at, &map_name, &ents, stock(), p);
+        let loaded = load_zones(game_dir, &at, &map_name, &ents, stock(), p, cancel);
         if cancelled() {
             return Err(vcod_cod4::net::conn::Cancelled.into());
         }
@@ -535,9 +544,16 @@ fn load_zones(
     ents: &crate::cod4_fly::EntityAssets,
     stock: Option<crate::cod4_fly::StockZones>,
     p: &LoadProgress,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<(crate::cod4_fly::Cod4Map, crate::cod4_hud::LevelZones)> {
-    let report = p.clone();
-    crate::cod4_fly::set_load_report(Some(Box::new(move |f| report.set_loaded(f))));
+    let (report, cancel) = (p.clone(), cancel.clone());
+    crate::cod4_fly::set_load_report(Some(Box::new(move |f| {
+        let go_on = !cancel.load(Ordering::Relaxed);
+        if go_on {
+            report.set_loaded(f);
+        }
+        go_on
+    })));
     let loaded = crate::fatal::contained("the zones", || {
         // The connect screen's levelshot first; the load takes the walk.
         let load = crate::cod4_fly::walk_load_zone(game_dir, at.fs_game.as_deref(), map);
@@ -658,8 +674,14 @@ mod tests {
                 }
                 std::thread::sleep(Duration::from_millis(5));
             };
+            drop(l);
             (
-                done.map(|j| (j.map_name, j.session.is_live())),
+                done.map(|mut j| {
+                    j.session
+                        .step(0.0)
+                        .expect("the dropped loader cut the session");
+                    (j.map_name, j.session.is_live())
+                }),
                 stages,
                 fills,
                 shot,
@@ -749,6 +771,18 @@ mod tests {
         assert_eq!(done.fs.dirs(), want_fs.dirs());
         // The zones' sounds went onto the worker's search path.
         assert!(done.map.sound_files.is_empty());
+
+        let at = ServerPath::default();
+        let left = Loader::start_map(dir, "mp_crash".into(), None, at, ents);
+        let progress = left.progress.clone();
+        drop(left);
+        let t0 = Instant::now();
+        while Arc::strong_count(&progress.0) > 1 {
+            assert!(t0.elapsed() < Duration::from_secs(120), "the worker hangs");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let loaded = progress.status().loaded;
+        assert!(loaded < 0.5, "a dropped map change loaded on to {loaded}");
     }
 
     fn args(addr: std::net::SocketAddr, game_dir: PathBuf) -> JoinArgs {
@@ -949,6 +983,8 @@ mod tests {
                     .is_some(),
                 "{e:#}"
             );
+            let loaded = l.progress.status().loaded;
+            assert!(loaded < 0.5, "the called off load went on to {loaded}");
         }
     }
 
