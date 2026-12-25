@@ -7,7 +7,9 @@ use vcod_cod4::ps_word as ps;
 
 use crate::game::cod4::level::Cod4Level;
 use crate::game::player_methods::Want::{By, Is, Moves};
-use crate::game::player_methods::{Players, Row, answer, assert_covered, rows, run, sent};
+use crate::game::player_methods::{
+    Players, Row, answer, assert_covered, off_body, rows, run, sent,
+};
 use crate::game::script::ScriptRuntime;
 
 use super::*;
@@ -183,6 +185,14 @@ fn held_down(t: &mut Two) -> i32 {
 
 const SETUP: &str = "level.gun = self getCurrentWeapon(); level.body = self.model;";
 
+/// How far the view stands off the prone body ([`off_body`]).
+fn prone_view(t: &mut Two) -> i32 {
+    let script = t.level.rt.level_field("view");
+    let ps = t.level.pm_state(0).unwrap();
+    let body = [ps.prone_torso_pitch, ps.prone_direction];
+    off_body(script, ps.view_angles, body)
+}
+
 const ROWS: &[Row<Two>] = rows! {
     getentitynumber: "level.r = self getEntityNumber();" => answer, Is(0);
     getguid: "level.guid = self getGuid();"
@@ -291,6 +301,9 @@ const ROWS: &[Row<Two>] = rows! {
     takeweapon: "self takeWeapon(\"frag_grenade_mp\");" => guns, By(-1);
     takeallweapons: "self takeAllWeapons();" => guns, Is(0);
     viewkick: "self viewKick(40, self.origin + (100, 0, 0));" => kicked, Is(40_128_100);
+    setplayerangles [button::PRONE]:
+        "self setPlayerAngles((60, self.angles[1] + 180, 0)); level.view = self getPlayerAngles();"
+        => prone_view, Is(85_045);
     // Last, what ends the life.
     finishplayerdamage: "self finishPlayerDamage(self, self, 20, 0, \"MOD_FALLING\", \
          \"none\", self.origin, (0, 0, 1), \"none\", 0);"

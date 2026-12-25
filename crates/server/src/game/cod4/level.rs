@@ -1247,9 +1247,10 @@ impl Cod4Level {
                 // `setPlayerAngles`' `SetClientViewAngle`: the view
                 // and `delta_angles` off the last cmd, where it stands.
                 SimOp::SetViewAngles { angles } => {
-                    let o = std::array::from_fn(|k| f32::from_bits(p.ps.word(ps!(3 "origin")[k])));
+                    let ps = pmove::PlayerState::from_wire(&p.ps);
+                    let angles = pmove::prone_view_angle(&ps, self.rules.prone_yawcap, angles);
                     let cmd = p.cmd;
-                    place(&mut p.ps, o, angles, Some(&cmd));
+                    place(&mut p.ps, ps.origin.to_array(), angles, Some(&cmd));
                     continue;
                 }
                 SimOp::ViewKick { damage, from } => {
@@ -1789,6 +1790,8 @@ impl Cod4Level {
         let e = p.ps.word(ps!("eFlags")) ^ 2;
         p.ps.set(ps!("eFlags"), e);
         let cmd = p.cmd;
+        let ps = pmove::PlayerState::from_wire(&p.ps);
+        let angles = pmove::prone_view_angle(&ps, self.rules.prone_yawcap, angles);
         place(&mut p.ps, o, angles, Some(&cmd));
         let ps = pmove::PlayerState::from_wire(&p.ps);
         self.relink(slot, &ps);
