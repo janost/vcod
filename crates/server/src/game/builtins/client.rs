@@ -800,18 +800,12 @@ pub fn give_weapon(
     if let Some(def) = weapons.get(index) {
         host.weapon_op(
             slot,
-            WeaponOp::SetClip {
-                clip_index: def.clip_index,
-                rounds: def.clip_size as i16,
-            },
+            WeaponOp::SetClip(def.clip_index, def.clip_size as i16),
         );
         if !def.clip_only {
             host.weapon_op(
                 slot,
-                WeaponOp::SetAmmo {
-                    ammo_index: def.ammo_index,
-                    rounds: def.start_ammo as i16,
-                },
+                WeaponOp::SetAmmo(def.ammo_index, def.start_ammo as i16),
             );
         }
     }
@@ -857,20 +851,11 @@ pub fn give_max_ammo(
         // `clipOnly 1` with `maxAmmo 3`, and retail's spawn line carries
         // `clip=6:3` with no `ammo` entry for index 6 (combat doc, 9.2).
         if !def.clip_only {
-            host.weapon_op(
-                slot,
-                WeaponOp::SetAmmo {
-                    ammo_index: def.ammo_index,
-                    rounds: def.max_ammo as i16,
-                },
-            );
+            host.weapon_op(slot, WeaponOp::SetAmmo(def.ammo_index, def.max_ammo as i16));
         }
         host.weapon_op(
             slot,
-            WeaponOp::SetClip {
-                clip_index: def.clip_index,
-                rounds: def.clip_size as i16,
-            },
+            WeaponOp::SetClip(def.clip_index, def.clip_size as i16),
         );
     }
     Ok(Value::Undefined)
@@ -938,20 +923,8 @@ pub fn take_weapon(
     let weapons = host.weapons.clone();
     if let Some(def) = weapons.get(index) {
         let (clip_index, ammo_index) = (def.clip_index, def.ammo_index);
-        host.weapon_op(
-            slot,
-            WeaponOp::SetAmmo {
-                ammo_index,
-                rounds: 0,
-            },
-        );
-        host.weapon_op(
-            slot,
-            WeaponOp::SetClip {
-                clip_index,
-                rounds: 0,
-            },
-        );
+        host.weapon_op(slot, WeaponOp::SetAmmo(ammo_index, 0));
+        host.weapon_op(slot, WeaponOp::SetClip(clip_index, 0));
     }
     host.clients[slot].weapons.take_chain(&weapons, index);
     Ok(Value::Undefined)
@@ -1086,20 +1059,8 @@ fn cod2_add_ammo(
     }
     ammo = ammo.min(def.max_ammo as i32);
     let r = |n: i32| n.clamp(i16::MIN.into(), i16::MAX.into()) as i16;
-    host.weapon_op(
-        client,
-        WeaponOp::SetClip {
-            clip_index: ci,
-            rounds: r(clip),
-        },
-    );
-    host.weapon_op(
-        client,
-        WeaponOp::SetAmmo {
-            ammo_index: ai,
-            rounds: r(ammo),
-        },
-    );
+    host.weapon_op(client, WeaponOp::SetClip(ci, r(clip)));
+    host.weapon_op(client, WeaponOp::SetAmmo(ai, r(ammo)));
 }
 
 /// `self setWeaponSlotAmmo(slot, rounds)` (player method 35, 0x44130): the
@@ -1121,15 +1082,9 @@ pub fn set_weapon_slot_ammo(
     let index = host.clients[client].weapons.slots[slot] as usize;
     if let Some(def) = host.weapons.get(index) {
         let op = if def.clip_only {
-            WeaponOp::SetClip {
-                clip_index: def.clip_index,
-                rounds: clamp_rounds(rounds, def.clip_size),
-            }
+            WeaponOp::SetClip(def.clip_index, clamp_rounds(rounds, def.clip_size))
         } else {
-            WeaponOp::SetAmmo {
-                ammo_index: def.ammo_index,
-                rounds: clamp_rounds(rounds, def.max_ammo),
-            }
+            WeaponOp::SetAmmo(def.ammo_index, clamp_rounds(rounds, def.max_ammo))
         };
         host.weapon_op(client, op);
     }
@@ -1151,10 +1106,7 @@ pub fn set_weapon_slot_clip_ammo(
     let (client, slot, rounds) = slot_and_rounds(host, cx, recv, args)?;
     let index = host.clients[client].weapons.slots[slot] as usize;
     if let Some(def) = host.weapons.get(index) {
-        let op = WeaponOp::SetClip {
-            clip_index: def.clip_index,
-            rounds: clamp_rounds(rounds, def.clip_size),
-        };
+        let op = WeaponOp::SetClip(def.clip_index, clamp_rounds(rounds, def.clip_size));
         host.weapon_op(client, op);
     }
     Ok(Value::Undefined)
@@ -1386,20 +1338,8 @@ mod tests {
     fn a_weapon_op_updates_the_ammo_mirror_in_the_same_frame() {
         use crate::game::host::AmmoArrays;
         let (_vm, mut host) = fixture();
-        host.weapon_op(
-            0,
-            WeaponOp::SetAmmo {
-                ammo_index: 10,
-                rounds: 400,
-            },
-        );
-        host.weapon_op(
-            0,
-            WeaponOp::SetClip {
-                clip_index: 10,
-                rounds: 15,
-            },
-        );
+        host.weapon_op(0, WeaponOp::SetAmmo(10, 400));
+        host.weapon_op(0, WeaponOp::SetClip(10, 15));
         assert_eq!(host.clients[0].ammo.ammo[10], 400);
         assert_eq!(host.clients[0].ammo.clip[10], 15);
         assert_eq!(host.client_weapon_ops.len(), 2);
@@ -2199,20 +2139,8 @@ mod tests {
             assert_eq!(
                 host.client_weapon_ops,
                 vec![
-                    (
-                        0,
-                        WeaponOp::SetAmmo {
-                            ammo_index,
-                            rounds: 400
-                        }
-                    ),
-                    (
-                        0,
-                        WeaponOp::SetClip {
-                            clip_index,
-                            rounds: 15
-                        }
-                    ),
+                    (0, WeaponOp::SetAmmo(ammo_index, 400)),
+                    (0, WeaponOp::SetClip(clip_index, 15)),
                 ]
             );
 

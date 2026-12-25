@@ -269,12 +269,12 @@ pub(crate) fn apply_weapon_op(
     use crate::game::host::WeaponOp;
     let ps = &mut sim.ps;
     match op {
-        WeaponOp::SetClip { clip_index, rounds } => {
+        WeaponOp::SetClip(clip_index, rounds) => {
             if let Some(slot) = ps.ammoclip.get_mut(clip_index) {
                 *slot = rounds;
             }
         }
-        WeaponOp::SetAmmo { ammo_index, rounds } => {
+        WeaponOp::SetAmmo(ammo_index, rounds) => {
             if let Some(slot) = ps.ammo.get_mut(ammo_index) {
                 *slot = rounds;
             }

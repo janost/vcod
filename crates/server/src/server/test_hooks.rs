@@ -267,20 +267,12 @@ impl Server {
             return false;
         };
         if !def.clip_only {
-            rt.host.weapon_op(
-                slot,
-                WeaponOp::SetAmmo {
-                    ammo_index: def.ammo_index,
-                    rounds: def.max_ammo as i16,
-                },
-            );
+            rt.host
+                .weapon_op(slot, WeaponOp::SetAmmo(def.ammo_index, def.max_ammo as i16));
         }
         rt.host.weapon_op(
             slot,
-            WeaponOp::SetClip {
-                clip_index: def.clip_index,
-                rounds: def.clip_size as i16,
-            },
+            WeaponOp::SetClip(def.clip_index, def.clip_size as i16),
         );
         true
     }
@@ -522,10 +514,7 @@ impl Server {
         rt.host.clients[slot].weapons.current = index as _;
         rt.host.weapon_op(
             slot,
-            WeaponOp::SetClip {
-                clip_index: def.clip_index,
-                rounds: def.clip_size as i16,
-            },
+            WeaponOp::SetClip(def.clip_index, def.clip_size as i16),
         );
         let sim = self.core.clients[slot]
             .as_mut()

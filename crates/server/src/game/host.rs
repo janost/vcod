@@ -367,14 +367,10 @@ pub enum SpawnMode {
 /// here; those are state the host owns and `Server` mirrors every frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WeaponOp {
-    SetClip {
-        clip_index: usize,
-        rounds: i16,
-    },
-    SetAmmo {
-        ammo_index: usize,
-        rounds: i16,
-    },
+    /// Index into `ps.ammoclip`, rounds.
+    SetClip(usize, i16),
+    /// Index into `ps.ammo`, rounds.
+    SetAmmo(usize, i16),
     /// `takeAllWeapons`, whose host half (clearing `HostClient::weapons`) reaches
     /// the sim through the frame mirror; this is the playerstate half, the
     /// ammo and clip arrays emptied.
@@ -407,12 +403,12 @@ impl Default for AmmoArrays {
 impl AmmoArrays {
     pub fn apply(&mut self, op: WeaponOp) {
         match op {
-            WeaponOp::SetClip { clip_index, rounds } => {
+            WeaponOp::SetClip(clip_index, rounds) => {
                 if let Some(c) = self.clip.get_mut(clip_index) {
                     *c = rounds;
                 }
             }
-            WeaponOp::SetAmmo { ammo_index, rounds } => {
+            WeaponOp::SetAmmo(ammo_index, rounds) => {
                 if let Some(a) = self.ammo.get_mut(ammo_index) {
                     *a = rounds;
                 }

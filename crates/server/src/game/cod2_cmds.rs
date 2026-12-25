@@ -471,22 +471,14 @@ impl Cod2Level {
             return;
         };
         if let Some(rounds) = ammo {
-            self.rt.host.weapon_op(
-                slot,
-                WeaponOp::SetAmmo {
-                    ammo_index: def.ammo_index,
-                    rounds: rounds as i16,
-                },
-            );
+            self.rt
+                .host
+                .weapon_op(slot, WeaponOp::SetAmmo(def.ammo_index, rounds as i16));
         }
         if let Some(rounds) = clip {
-            self.rt.host.weapon_op(
-                slot,
-                WeaponOp::SetClip {
-                    clip_index: def.clip_index,
-                    rounds: rounds as i16,
-                },
-            );
+            self.rt
+                .host
+                .weapon_op(slot, WeaponOp::SetClip(def.clip_index, rounds as i16));
         }
     }
 

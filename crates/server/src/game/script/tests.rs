@@ -8,20 +8,8 @@ fn the_per_tick_ammo_copy_keeps_a_queued_op() {
     use crate::game::host::WeaponOp;
     use vcod_common::pmove::weapon::NUM_AMMO;
     let mut rt = ScriptRuntime::for_test("main() {}");
-    rt.host.weapon_op(
-        0,
-        WeaponOp::SetAmmo {
-            ammo_index: 10,
-            rounds: 400,
-        },
-    );
-    rt.host.weapon_op(
-        1,
-        WeaponOp::SetClip {
-            clip_index: 3,
-            rounds: 7,
-        },
-    );
+    rt.host.weapon_op(0, WeaponOp::SetAmmo(10, 400));
+    rt.host.weapon_op(1, WeaponOp::SetClip(3, 7));
     let mut clip = [0; NUM_AMMO];
     clip[3] = 2;
     rt.set_client_ammo(0, [0; NUM_AMMO], clip);
