@@ -491,7 +491,7 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
             let fired = s.take_fired();
             let now = s.scene().map_or(0, |x| x.render_time);
-            hud.update(s, &fired, now);
+            hud.update(s, &fired, now, (1280.0, 960.0));
             clk_sleep(Duration::from_millis(16));
             now
         };

@@ -604,10 +604,10 @@ impl Frame<'_> {
     /// Where an entity of [`Self::snap`] is drawn, origin and angles
     /// (degrees). An interpolated one sits at the lerp of its two states,
     /// each evaluated at its own snapshot's time
-    /// (`CG_InterpolateEntityPosition`, Mac 0x1636d2); one new in `snap`
-    /// at its state there. Anything else evaluates its older state at the
-    /// render time, carried by the script mover it stands on
-    /// (`CG_AdjustPositionForMover`, Mac 0x163b00, translation only).
+    /// (`CG_InterpolateEntityPosition`, Mac 0x1636d2). Anything else
+    /// evaluates its older state at the render time, carried by the script
+    /// mover it stands on (`CG_AdjustPositionForMover`, Mac 0x163b00,
+    /// translation only).
     /// Retail then hands a player's yaw to his client info and zeroes the
     /// pitch and roll; that is the player drawer's.
     pub fn entity_place(&self, e: &EntityView) -> (Vec3, Vec3) {
@@ -617,9 +617,6 @@ impl Frame<'_> {
                 e.pos.evaluate_f32(self.snap.server_time.raw()),
                 e.apos.evaluate_f32(self.snap.server_time.raw()),
             );
-            if std::ptr::eq(cur, e) {
-                return (pos, ang);
-            }
             let from = self.older_ms().raw();
             return (
                 cur.pos.evaluate_f32(from).lerp(pos, self.frac),
@@ -732,6 +729,11 @@ mod tests {
         assert_eq!(at(vec![body(0.0, 0)], body(100.0, EF_TELEPORT_BIT)), 100.0);
         assert_eq!(at(vec![body(0.0, EF_TELEPORT_BIT)], body(100.0, 0)), 100.0);
         assert_eq!(at(vec![], body(100.0, 0)), 100.0);
+        let mut runner = body(100.0, 0);
+        runner.pos.tr_time = 1020;
+        runner.pos.tr_duration = 50;
+        runner.pos.delta.x = 200.0;
+        assert_eq!(at(vec![], runner), 103.0, "entering, carried 6 at 1050");
         assert!(teleported(0x42, 0x40));
         assert!(!teleported(0x42, 0x2));
     }

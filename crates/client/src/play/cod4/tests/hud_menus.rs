@@ -16,7 +16,7 @@ fn run(s: &mut Cod4Session, hud: &mut Cod4Hud, t0: Instant, ms: u64) -> i32 {
         s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
         let fired = s.take_fired();
         now = s.scene().map_or(now, |x| x.render_time);
-        hud.update(s, &fired, now);
+        hud.update(s, &fired, now, (1280.0, 960.0));
         clk_sleep(Duration::from_millis(16));
         if since(t0) >= end {
             return now;

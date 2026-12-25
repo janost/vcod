@@ -226,7 +226,7 @@ impl PhysWorld {
         let b = self.world.body_mut(id);
         if self.id == WorldId::Ragdoll {
             b.flags &= !3;
-            b.set_finite_rotation(true);
+            b.set_finite_rotation();
         }
         b.pos = pos;
         b.lvel = vel;

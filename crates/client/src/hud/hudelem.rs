@@ -531,8 +531,9 @@ pub fn unpack_color(rgba: i32) -> [f32; 4] {
     rgba.to_le_bytes().map(|b| b as f32 / 255.0)
 }
 
-/// The ms a timer or clock element (types 4 to 9) shows, never below 0.
-fn timer_ms(ty: i32, time: i32, now: i32) -> i32 {
+/// The ms a timer or clock element (types 4 to 9; CoD2's 7 to 12 less 3)
+/// shows, never below 0.
+pub(crate) fn timer_ms(ty: i32, time: i32, now: i32) -> i32 {
     let ms = match ty {
         4 => time.wrapping_sub(now).wrapping_add(999),
         6 => time.wrapping_sub(now).wrapping_add(99),
