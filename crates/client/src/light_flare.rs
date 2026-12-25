@@ -1,9 +1,7 @@
-//! `r_flares` 2 and 3: a flare per scene dlight (CoDMP.exe 0x4d8fd0), on
-//! the flare list the sun's flare rides (`sun_flare.rs`): probed against
-//! the depth at the light's pixel, faded by `r_flareFadeIn` and
-//! `r_flareFadeOut`, drawn in screen space over the finished scene with
-//! `flareShader` (docs/research/cod11-shader-scripts.md 8.6.1). Like the
-//! sun's, each probe is an occlusion query read a frame or two late.
+//! `r_flares` 2 and 3: a flare per scene dlight (CoDMP.exe 0x4d8fd0;
+//! docs/research/cod11-shader-scripts.md 8.6.1), probed against the depth at
+//! the light's pixel and drawn over the finished scene. Like the sun's, each
+//! probe is an occlusion query read a frame or two late.
 
 use glam::{Vec3, Vec4};
 
@@ -93,10 +91,9 @@ pub struct FrameOut {
 pub struct LightFlareSim {
     /// Newest first, as 0x4d8ca0 links a new flare at the head.
     flares: Vec<Flare>,
-    /// Per queue slot, the newest measured fraction of its pixel's samples
-    /// the light stood in front of. It outlives the slot's flare: a new
-    /// flare's probe lands a frame or more after its first step, which
-    /// reads the slot's last result.
+    /// Per queue slot, the newest measured fraction of its pixel's samples. It
+    /// outlives the slot's flare, as a new flare's first step reads the slot's
+    /// last result.
     pub measured: [f32; MAX_DLIGHTS],
 }
 
@@ -224,8 +221,6 @@ impl LightFlareSim {
         out
     }
 }
-
-// ---- GPU side ----
 
 /// One mappable copy of the frame's probe results, the slots they were
 /// for and the full sample count of one probe.
@@ -496,7 +491,7 @@ mod tests {
         let off = Vec4::new(1.5, 0.0, 0.5, 1.0);
         let out = step(&mut sim, &[(behind, Vec3::ONE), (off, Vec3::ONE)], 0.0);
         assert!(out.probes.is_empty() && sim.flares.is_empty());
-        // an old flare whose window slides off the screen reads visible
+        // a flare whose window slides off the screen reads visible
         sim.measured[0] = 1.0;
         step(&mut sim, &[(centre(), Vec3::ONE)], 0.0);
         let out = step(&mut sim, &[(off, Vec3::ONE)], 100.0);

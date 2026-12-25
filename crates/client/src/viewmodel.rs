@@ -20,9 +20,8 @@ pub struct ViewWeapon {
     pub anims: Arc<ViewAnims>,
 }
 
-/// Every rig loaded this session, keyed by weapon file and hands override,
-/// so a weapon switch reuses the parsed models and clips instead of reading
-/// and parsing them again. A failed load is remembered too.
+/// Every rig loaded this session, by weapon file and hands override. A failed
+/// load is remembered too.
 #[derive(Default)]
 pub struct RigCache {
     /// Keyed by (weapon file, hands override).
@@ -30,9 +29,8 @@ pub struct RigCache {
     parts: Parts,
 }
 
-/// Parsed files by name, shared across rigs: a hands model sits under every
-/// weapon, and a weapon's file, gun and clips under every hands model. A
-/// failed read or parse is remembered as `None`.
+/// Parsed files by name, shared across rigs. A failed read or parse is
+/// remembered as `None`.
 #[derive(Default)]
 struct Parts {
     weapons: HashMap<String, Option<Arc<xmodel::WeaponKeys>>>,
@@ -129,11 +127,9 @@ pub fn load_view_weapon(
     load_with(&mut Parts::default(), fs, name, hands_model)
 }
 
-/// Hands first so the gun draws over them and the shared skeleton takes the
-/// hands' bones as its base. `None` if a model is missing; the inner `None` means the models loaded but the anims did not.
-/// `hands_model`, when given, replaces the file's `handModel`: retail draws the hands `ps.viewmodelIndex` names
-/// (docs/research/cod11-gsc-object-model.md, "`setViewmodel` reaches
-/// `ps.viewmodelIndex`"). The `xmodel/` prefix is optional.
+/// `None` if a model is missing; the inner `None` means only the anims are. `hands_model`
+/// replaces the file's `handModel`, as `ps.viewmodelIndex` names the hands
+/// (cod11-gsc-object-model.md, "`setViewmodel` reaches `ps.viewmodelIndex`").
 fn load_with(
     parts: &mut Parts,
     fs: &dyn AssetSource,
@@ -153,9 +149,8 @@ fn load_with(
     Some((models, animated))
 }
 
-/// A clip that is unnamed or fails to load is skipped and its state plays
-/// idle. Without idle there is no fallback, so the rig is dropped and the
-/// viewmodel draws in bind pose.
+/// A clip that is unnamed or fails to load plays idle. Without idle the rig is
+/// dropped and the viewmodel draws in bind pose.
 fn load_anims(
     parts: &mut Parts,
     fs: &dyn AssetSource,
@@ -166,9 +161,7 @@ fn load_anims(
         return None;
     };
     // Same order as set_viewmodel, so bone_sets[i] matches model i. The gun
-    // hangs off `tag_weapon` whatever its root is called: the carbine's root
-    // is `tag_origin` (docs/research/xmodel-v14-format.md, "Model space and
-    // the view basis").
+    // hangs off `tag_weapon` whatever its root: the carbine's is `tag_origin`.
     let skeleton = skeleton::Skeleton::build_grafted(&[(hands, None), (gun, Some("tag_weapon"))]);
 
     let mut anims = ViewAnims::new();
@@ -220,15 +213,9 @@ impl ViewWeapon {
         ViewWeapon::new(self.skeleton.clone(), self.anims.clone(), self.def.clone())
     }
 
-    /// Poses the sight layer and the main clip as sibling nodes of the view
-    /// tree, each at weight 1 ([`skeleton::PoseBuffer::blend_nodes`]): a bone
-    /// one of them keys takes its pose, a bone both key their blend. The
-    /// sight layer is `AdsUp` at `frac` while `raising`, else `AdsDown` at
-    /// `1 - frac`, so the hip is `AdsDown`'s last frame, not the bind pose
-    /// (docs/research/xanim-v14-format.md, "The sight layer"). A main clip
-    /// of `AdsUp` or `AdsDown` plays idle, as the wire's `weapAnim` 0 does. A clip not loaded plays idle. A UO bipod
-    /// weapon has no sight layer: its deploy clips carry the gun to the
-    /// sight (UO cgame 0x30042d30, coduo-movement.md 7.1).
+    /// The sight layer and the main clip, each at weight 1 (xanim-v14-format.md, "The
+    /// sight layer"): `AdsUp` at `frac` while `raising`, else `AdsDown` at `1 - frac`. A
+    /// UO bipod weapon has no sight layer (UO cgame 0x30042d30).
     pub fn pose(&mut self, frac: f32, raising: bool, main: weapon::WeaponAnim, main_pos: f32) {
         use weapon::WeaponAnim;
         let (which, t) = if raising {
@@ -310,9 +297,8 @@ mod tests {
         w.pose.bone_world(&w.skeleton, bi).0
     }
 
-    /// At the hip the muzzle sits right of and below the eye; with the sight
-    /// up it is on the view axis. The carbine's gun root is `tag_origin`, so
-    /// it moves at all only through the `tag_weapon` graft.
+    /// The carbine's gun root is `tag_origin`, so it moves only through the
+    /// `tag_weapon` graft.
     #[test]
     fn hip_holds_the_gun_low_right_and_the_sight_centres_it() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -331,11 +317,8 @@ mod tests {
         }
     }
 
-    /// Every stock weapon file at rest (sight layer down, idle on top) holds
-    /// the gun ahead of, right of and below the eye. A rig that leaves
-    /// `tag_torso` at its zeroed bind puts `tag_weapon` behind the eye, the
-    /// receiver in the camera's face (docs/research/xanim-v14-format.md,
-    /// "The sight layer").
+    /// A rig that leaves `tag_torso` at its zeroed bind puts `tag_weapon`
+    /// behind the eye (docs/research/xanim-v14-format.md, "The sight layer").
     #[test]
     fn every_stock_weapon_rests_ahead_right_and_below() {
         let Some(fs) = vcod_common::testing::game_fs_11() else {
@@ -359,11 +342,8 @@ mod tests {
         assert!(checked >= 20, "only {checked} stock weapons had a rig");
     }
 
-    /// The MP44's raise is cut at `raiseTime` (0.35 s) before its pullout
-    /// clip ends (0.4 s), with `tag_weapon` still turned a few degrees, and
-    /// its idle keys no rotation on `tag_weapon`. Idle after the cut raise
-    /// must hold the gun where a fresh idle does, or the gun stays turned
-    /// out of the hands (issue 5).
+    /// The MP44's raise is cut before its pullout clip ends, with `tag_weapon`
+    /// still turned, and its idle keys no rotation on it.
     #[test]
     fn idle_after_a_cut_raise_puts_the_gun_back_in_the_hands() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -390,9 +370,6 @@ mod tests {
         );
     }
 
-    /// A second load of the same weapon and hands reuses the parsed models
-    /// and clips but starts its own pose; other hands are their
-    /// own entry.
     #[test]
     fn rig_cache_shares_the_load_and_hands_out_fresh_rigs() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -415,8 +392,6 @@ mod tests {
         assert!(cache.load(&fs, "no_such_weapon_mp", None).is_none());
     }
 
-    /// Two hands under one weapon parse its clips once, and one hands model
-    /// under two weapons is parsed once.
     #[test]
     fn rigs_share_parsed_parts_by_name() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -438,8 +413,7 @@ mod tests {
         assert_eq!(cache.parts.weapons.len(), 2);
     }
 
-    /// A sight already rising on the rig's first frame keys only `tag_torso`;
-    /// the arms still hold the idle pose instead of the zeroed bind.
+    /// Such a sight keys only `tag_torso`.
     #[test]
     fn a_fresh_rig_holds_the_idle_arms() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -459,8 +433,6 @@ mod tests {
         );
     }
 
-    /// The nationality hands replace the file's `handModel`; the gun and the
-    /// clips still come from the weapon file.
     #[test]
     fn hands_override_replaces_the_file_hand_model() {
         let Some(fs) = vcod_common::testing::game_fs() else {
@@ -484,9 +456,8 @@ mod tests {
     mod uo {
         use super::*;
 
-        /// United Offensive's newer rigs key `tag_torso` in every clip at the hip
-        /// and author the sight clips to centre the gun only in the blend with
-        /// idle: `adsUpAnim` alone ends 3 units left of the eye and 2 up.
+        /// They key `tag_torso` in every clip: `adsUpAnim` alone ends 3 units
+        /// left of the eye and 2 up.
         #[test]
         fn uo_rigs_centre_the_sight_in_the_blend_with_idle() {
             let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -505,8 +476,7 @@ mod tests {
             }
         }
 
-        /// The dp28 names its deploy clip as `adsUpAnim` too, but a bipod weapon
-        /// has no sight layer: a raised fraction leaves the main clip's pose.
+        /// The dp28 names its deploy clip as `adsUpAnim` too.
         #[test]
         fn a_uo_bipod_weapon_takes_no_sight_layer() {
             let Some(fs) = vcod_common::testing::uo_fs() else {

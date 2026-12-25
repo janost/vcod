@@ -20,9 +20,8 @@ const BITS: StanceBits<u8> = StanceBits {
 };
 
 /// The fly camera's keys. Rise and sink as a spectator's `upmove`
-/// (`CL_KeyMove`, CoDMP.exe 0x40afc2..0x40b010): a held `+gostand` or
-/// `+moveup` rises, a crouched or prone stance, kept or held, sinks.
-/// `+sprint` (CoD4's `+breath_sprint`) boosts.
+/// (`CL_KeyMove`, CoDMP.exe 0x40afc2): a held `+gostand` or `+moveup` rises, a
+/// crouched or prone stance, kept or held, sinks. `+sprint` boosts.
 pub(crate) fn fly(keys: &OfflineKeys) -> InputState {
     let bits = keys.stance_and_jump_bits(vcod_common::net::flags::PM_SPECTATOR, &BITS);
     let [forward, right] = keys.move_axes();
@@ -57,8 +56,6 @@ mod tests {
         assert!(!i.forward && !i.boost && i.left);
     }
 
-    /// `gocrouch` keeps the camera sinking until `+gostand` stands it, as
-    /// a spectator's kept stance does; the held `+gostand` then rises.
     #[test]
     fn fly_sinks_on_a_kept_stance_and_rises_on_gostand() {
         let mut k = OfflineKeys::default();

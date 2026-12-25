@@ -56,12 +56,9 @@ pub fn touches(light: &Dlight, verts: &[[f32; 3]]) -> bool {
         .any(|&p| (Vec3::from(p) - light.origin).length_squared() < r2)
 }
 
-/// Per vertex of `bsp.verts`, the s axis of the tangent frame the loader
-/// builds for every soup (0x4da2e0 calling 0x515680): each triangle's
-/// direction of constant t, `(t1 - t2) P0 + (t2 - t0) P1 + (t0 - t1) P2`
-/// normalized (0x5155d0), summed into its three vertices, and the sum
-/// normalized where more than one triangle met. The t axis is `N x S`,
-/// normalized, which the vertex shader rebuilds.
+/// Per vertex, the s axis of the loader's tangent frame (0x4da2e0, 0x5155d0):
+/// each triangle's direction of constant t, summed into its vertices and
+/// normalized where more than one met. The vertex shader rebuilds t as `N x S`.
 pub fn soup_s_axes(soups: &[TriangleSoup], verts: &[DrawVert], indices: &[u16]) -> Vec<[f32; 3]> {
     let mut out = vec![[0.0f32; 3]; verts.len()];
     let mut count = vec![0u32; verts.len()];
@@ -101,12 +98,9 @@ pub fn soup_bounds(bsp: &MapWorld) -> Vec<(Vec3, Vec3)> {
         .collect()
 }
 
-/// The single-stage shaders the pass draws over a material's surfaces
-/// (`Material::dlight`), each keeping the material's deform and
-/// culling. Fog is the drawn stage's own state bit (0x200000, set at
-/// 0x4fbc71 unless the shader is `nofog`): a `perLight` stage or the copy
-/// keeps the material's, `dlightshader`'s blob takes that shader's
-/// `nofog` (shader doc 3).
+/// The single-stage shaders the pass draws over a material's surfaces, each with the
+/// material's deform and culling. A `perLight` stage or the copy fogs as the material
+/// does (0x4fbc71), `dlightshader`'s blob by its own `nofog` (shader doc 3).
 pub fn stage_shaders(material: &Material, blob: Option<&Material>) -> Vec<Material> {
     let single = |st: Stage, nofog: bool| Material {
         nofog,
@@ -148,9 +142,9 @@ impl DlightUniform {
     }
 }
 
-/// The pass's blends (shader doc 3): the `perLight` stages and the
-/// automatic copy add onto `GL_ONE`, `dlightshader` is `GL_DST_COLOR
-/// GL_ONE` under `depthFunc equal`.
+/// The `perLight` stages and the automatic copy add onto `GL_ONE`,
+/// `dlightshader` is `GL_DST_COLOR GL_ONE` under `depthFunc equal` (shader doc
+/// 3).
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub enum DlightBlend {
     One,
@@ -171,8 +165,7 @@ impl DlightBlend {
 
 const UNIFORM_SIZE: u64 = std::mem::size_of::<DlightUniform>() as u64;
 
-/// The pass's device state: `vs_dlight`/`fs_dlight` pipelines over the
-/// stage pipelines' groups 0..2 plus group 3, the light slots (one per
+/// The stage pipelines' groups 0..2 plus group 3, the light slots (one per
 /// dynamic offset) and the dlight image. Nothing writes depth; the blob's
 /// `depthFunc equal` relies on `@invariant` positions.
 pub struct DlightPass {
@@ -397,9 +390,7 @@ mod tests {
         soup_s_axes(&[soup], &verts, &indices)
     }
 
-    /// A floor quad textured with s along x and t along y: the axis of
-    /// constant t is x, summed over both triangles and normalized; a
-    /// vertex in one triangle keeps that triangle's axis as is.
+    /// s along x, t along y: the axis of constant t is x.
     #[test]
     fn s_axis_runs_along_constant_t() {
         let s = s_axes(
@@ -460,7 +451,6 @@ mod tests {
         assert!(reaches(&l, l.origin, corner, corner + 1.0));
     }
 
-    /// A sphere, not the soups' cube, and its rim is out.
     #[test]
     fn a_poly_takes_a_light_one_vertex_lies_within() {
         let l = Dlight {
@@ -480,9 +470,6 @@ mod tests {
         Material::from_shader(&parse_shader(&name, &body, &mut WarnSet::new()))
     }
 
-    /// The copy and `perLight` stages fog as their material does; the blob
-    /// is `dlightshader`'s stage under that shader's `nofog`, whatever the
-    /// material says.
     #[test]
     fn a_dlight_stage_fogs_by_its_own_shader() {
         let blob = shader(

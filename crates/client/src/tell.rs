@@ -83,9 +83,6 @@ mod tests {
         app.ui.cvar("com_errorMessage", &app.shell)
     }
 
-    /// CoD1's and CoD2's front ends: a server's name nobody knows and
-    /// settings that do not save are popups over the main menu, one after
-    /// the other, each read before the next.
     #[test]
     fn a_failure_is_a_popup_over_the_cod1_and_cod2_menus() {
         let fs = [
@@ -131,7 +128,6 @@ mod tests {
         }
     }
 
-    /// CoD4's: a picked profile whose folder is gone.
     #[test]
     fn a_failure_is_a_popup_over_the_cod4_menu() {
         let Some((front, _, _players)) = crate::cod4_front::tests::front() else {
@@ -154,9 +150,7 @@ mod tests {
         assert_eq!(top(&mut app), ("main_text".into(), String::new()));
     }
 
-    /// In a game nothing covers the view: the line waits for the map and
-    /// then goes to the game's message window. An open console has it
-    /// already.
+    /// The line waits for the map; an open console has it already.
     #[test]
     fn a_failure_in_a_game_is_a_message_line() {
         let Some(fs) = vcod_common::testing::game_fs() else {
