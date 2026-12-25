@@ -1,7 +1,6 @@
 //! The scripted walks `--save-slope` runs (prone, moves, turns, sprint, turret, patch and the rest)
 //! and their runner.
 
-use super::combat::{WeaponSwitch, weapon_cs_index};
 use super::*;
 
 /// One step of an [`InputScript`] walk ([`prone_script`] and the rest): from
@@ -949,6 +948,13 @@ pub(super) const UOFOOT_SWITCHES: &[(u64, &str)] = &[(23500, "fraggrenade_mp")];
 /// and the fall onto the grade settles well inside the rest.
 const PRONE_PLACE_WAIT: Duration = Duration::from_millis(3000);
 
+/// A weapon's `cmd.weapon` byte: its slot in configstring 7, 1-based
+/// (docs/protocol-1.1.md, "Configstring 7"). `None` when the list lacks it.
+fn weapon_cs_index(configstrings: &[String], name: &str) -> Option<u8> {
+    let list = crate::entities::split_weapon_list(configstrings.get(7)?);
+    Some(list.iter().position(|w| w == name)? as u8 + 1)
+}
+
 /// Runs one slope walk's steps ([`prone_script`], [`moves_script`] and the
 /// rest `--save-slope` picks) with their yaws off `uphill`. The angles are world
 /// view angles, which `send_frame` rebases on each snapshot's
@@ -956,9 +962,11 @@ const PRONE_PLACE_WAIT: Duration = Duration::from_millis(3000);
 /// that pushes it, the way `hold_view_yaw` holds the route's.
 pub(super) struct InputScript {
     uphill: f32,
-    /// Weapons asked for by name from `at_ms` on, through [`WeaponSwitch`].
+    /// Weapons asked for by name from `at_ms` on.
     switches: &'static [(u64, &'static str)],
-    switch: WeaponSwitch,
+    /// The index asked for, on every cmd until `ps.weapon` carries it: retail
+    /// reads `cmd.weapon` again when the putaway ends (cod11-combat.md 1.8).
+    pending: Option<u8>,
     switched: usize,
     first_spawned: Option<Instant>,
     started: Option<Instant>,
@@ -971,7 +979,7 @@ impl InputScript {
         Self {
             uphill,
             switches: &[],
-            switch: WeaponSwitch::default(),
+            pending: None,
             switched: 0,
             first_spawned: None,
             started: None,
@@ -1004,13 +1012,13 @@ impl InputScript {
             && now.duration_since(started).as_millis() as u64 >= at
         {
             self.switched += 1;
-            self.switch.rearm();
-            let idx = weapon_cs_index(configstrings, name).map_or(0, |(i, _)| i);
-            if self.switch.ask(idx) {
-                println!("PRONE asking for {name} ({idx})");
-            }
+            self.pending = weapon_cs_index(configstrings, name);
+            println!("PRONE asking for {name} ({:?})", self.pending);
         }
-        self.switch.byte(ps_weapon)
+        if self.pending == Some(ps_weapon) {
+            self.pending = None;
+        }
+        self.pending
     }
 
     pub(super) fn running(&self) -> bool {

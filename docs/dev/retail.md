@@ -586,9 +586,10 @@ CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
 - Build a new mode on the probe's helpers, which encode retail's input rules:
   - the loop echoes `ps.weapon` in every cmd (a different byte reads as a
     holster request);
-  - a switch goes through `WeaponSwitch`;
-  - fire goes through `Pulse` (stock rifles and pistols are semi-automatic,
-    so taps at least `fireTime` apart);
+  - a switch holds its byte until `ps.weapon` carries it
+    (`InputScript::weapon_byte`);
+  - fire is tapped at least `fireTime` apart (`HitProbe::cmd`; stock rifles
+    and pistols are semi-automatic);
   - joining goes through `JoinProbe`, which re-answers the team menu after
     every gamestate and `n`.
 
@@ -674,7 +675,9 @@ the wire's numbering.
   (`coduo-vehicles.md` 13).
 - `--probe-uo-weapon direct` does the same and takes its buttons, lean and
   stance from the gsc's `iPrintLn("PROBE_IN ...")` lines, so a phase starts on
-  the server's clock (`client-probes/probe_leanhit`).
+  the server's clock (`client-probes/probe_leanhit`). Take a new combat scene
+  this way: the script places the players, turns their view and pulls their
+  triggers. `client-probes/probe_ownline` mounts and sweeps a gunner.
 - `--probe-vehicle seats|drive --save-slope` writes a seated capture whose
   snapshot lines carry the vehicle's whole entity state (`veh=`), what
   `vehicle_ab` replays on vcod (recipe in `coduo-vehicles.md` 8 and 14). It
@@ -709,8 +712,7 @@ one `recv` line per packet in the order the server ran them
 captures that checked it).
 
 - The print names no client. Each probe's `CMDS` lines carry the netchan
-  sequence of each cmd's message (`q=`, `--save-turret`'s `!cmd` lines
-  too), and the line's `s=` is that sequence; two clients joined seconds
+  sequence of each cmd's message (`q=`), and the line's `s=` is that sequence; two clients joined seconds
   apart sit about 180 sequences apart. `Client <n> connecting` marks
   where slot n's sequences start.
 - `tools/recv_order.sh <homepath>/<game dir>/console_mp_server.log`
@@ -736,17 +738,11 @@ ring and temp entities, means of death.
   `mapname` or `g_gametype` holds anything but letters, digits and `_`: the
   two name the fixture file.
 - Run on both retail servers: the join, `--save-playerstate`,
-  `-combat`, `-grenade`, `-configstrings`, `--probe-target` with
-  `--save-hit`, `--probe-follow`, `--probe-compass`, `--probe-edge watch`. On 1.5 also `--probe-items` beside
+  `--save-configstrings`, `--probe-target` with `--save-hit`,
+  `--probe-follow`, `--probe-compass`, `--probe-edge watch`. On 1.5 also `--probe-items` beside
   `COD_VERSION=1.5 tools/run_probe.sh client-probes/probe_itemdrop`.
 - `run_probe.sh` takes `COD_VERSION=uo`. Of the modes that pair with a
   `client-probes/` gametype these have run there:
-  - `--save-combat` beside `probe_uofx`;
-  - `--save-turret` beside `probe_turret` (its
-    `mp_carentan-dm-turret-uo.txt` committed, as 1.5's `-15.txt`, and
-    `-victim-uo.txt`, which logs the target's entity) and beside
-    `probe_turretheat`, UO's alone, whose server log is
-    `mp_carentan-dm-turret-heat-uo.txt` (`coduo-diff.md` 21.3.1);
   - `--probe-flame` beside `probe_flame` (`coduo-diff.md` 19, "The flame
     report");
   - `--probe-items` beside `probe_itemdrop`, `probe_respawnsign` and `probe_fragcount`
@@ -758,8 +754,6 @@ ring and temp entities, means of death.
     `probe_menuclock`;
   - `--probe-say` beside `probe_threadorder`;
   - `--probe-uo-weapon direct` beside `probe_rise`.
-- On UO's mp_carentan the grenade script throws its one frag and the steps
-  after it hold nothing.
 
 ## The A/B gates
 

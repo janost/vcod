@@ -162,8 +162,7 @@ pub(super) fn serverinfo_key<'a>(configstrings: &'a [String], key: &str) -> &'a 
 
 /// Writes a fixture, creating its directory, and refuses to land on a file that is already
 /// there unless `--overwrite-fixture` says to. The fixed names hold retail
-/// evidence, and a tag is free text that can spell one of them
-/// (`--save-ads --capture-tag sniper` is the scoped-rifle fixture's path):
+/// evidence, and a tag is free text that can spell one of them:
 /// a capture against vcod's own server silently replacing the oracle is the
 /// one mistake these directories cannot survive. A refused capture is kept
 /// under `tmp/` rather than thrown away.
@@ -243,13 +242,6 @@ pub(super) fn vec_str(v: [f32; 3]) -> String {
     format!("{:.1},{:.1},{:.1}", v[0], v[1], v[2])
 }
 
-/// A vector as the shortest decimals that read back as the same f32: a pose
-/// a gate places its client at. One decimal put a spawn's -138.0048 view (short
-/// 40413) a short off when read back.
-pub(super) fn vec_exact(v: [f32; 3]) -> String {
-    format!("{},{},{}", v[0], v[1], v[2])
-}
-
 /// A sent usercmd as the `!cmd` lines carry it: `st= buttons= wbuttons= weapon= up= forward=
 /// right= angles=p,y,r`. The caller puts the line's head before it and its extras after.
 pub(crate) fn cmd_fields(c: &net::msg::UserCmd) -> String {
@@ -266,50 +258,6 @@ pub(crate) fn cmd_fields(c: &net::msg::UserCmd) -> String {
         c.angles[1],
         c.angles[2]
     )
-}
-
-/// A capture phase the turret fixture groups its lines by.
-pub(super) trait FixturePhase: Copy + PartialEq {
-    /// The phase's place in the file.
-    fn order(self) -> u8;
-    /// `<label>` in `[phase <label>]`.
-    fn label(self) -> &'static str;
-}
-
-/// One `[phase <label>]` block per phase a cmd row or a line names, in phase order: the phase's
-/// `!station` lines, then its cmd rows and lines interleaved by ms. The sort is stable and cmd
-/// rows go in first, so a cmd keeps its place before a line of the same ms and a `!trace` keeps
-/// the lines recorded after it. The turret fixture.
-pub(super) fn write_phase_blocks<P: FixturePhase>(
-    out: &mut String,
-    stations: &[(P, [f32; 3], [f32; 3])],
-    cmds: &[(P, u128, String)],
-    lines: &[(P, u128, String)],
-) {
-    let mut phases: Vec<P> = Vec::new();
-    for p in cmds.iter().chain(lines).map(|r| r.0) {
-        if !phases.contains(&p) {
-            phases.push(p);
-        }
-    }
-    phases.sort_by_key(|p| p.order());
-    for phase in phases {
-        out.push_str(&format!("[phase {}]\n", phase.label()));
-        for (_, o, v) in stations.iter().filter(|s| s.0 == phase) {
-            out.push_str(&format!(
-                "!station origin={} viewangles={}\n",
-                vec_str(*o),
-                vec_str(*v)
-            ));
-        }
-        let mut rows: Vec<&(P, u128, String)> =
-            cmds.iter().chain(lines).filter(|r| r.0 == phase).collect();
-        rows.sort_by_key(|r| r.1);
-        for (_, _, r) in rows {
-            out.push_str(r);
-            out.push('\n');
-        }
-    }
 }
 
 /// Where `--save-scripted` writes.
@@ -455,10 +403,6 @@ pub(super) fn write_playerstate_fixture(
     );
     Ok(())
 }
-
-/// Where the mover and link fixtures live.
-pub(super) static MOVERS_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
-    vcod_common::manifest_const!("/../server/tests/fixtures/movers");
 
 #[cfg(test)]
 mod tests {

@@ -1,15 +1,26 @@
 //! `--save-hit` and `--probe-target`: the shooter, the target and their fixtures.
 
-use super::combat::{
-    FRAG_WEAPON, MissileSample, MissileWatch, PULSE_HOLD, PULSE_MARGIN, PULSE_PERIOD, WeaponSwitch,
-    data_secs, weapon_cs_index,
-};
 use super::fixture::{
     PLAYERSTATE_FIXTURE_DIR, nonzero_pairs, pairs_str, serverinfo_key, tagged_name, vec_str,
     write_fixture_file,
 };
 use super::*;
 use vcod_common::net::msg::{EsField, PsField};
+
+/// How long a tap is held down, and the floor on how often one starts: two
+/// frames down, six up at the probe's 60 Hz send rate, which is what fires
+/// cleanly on retail. The gap is raised to clear the weapon file's `fireTime`
+/// when that is longer, so a tap edge never races the shot before it;
+/// m1carbine_mp's is 0.135 s, past the floor.
+const PULSE_HOLD: Duration = Duration::from_millis(32);
+const PULSE_PERIOD: Duration = Duration::from_millis(128);
+const PULSE_MARGIN: Duration = Duration::from_millis(48);
+
+/// A weapon file's seconds as a `Duration`; `None` for a negative or
+/// non-finite one, which a mod's file can hold.
+fn data_secs(s: f32) -> Option<Duration> {
+    Duration::try_from_secs_f32(s).ok()
+}
 
 /// The target's script. It kills itself rather than waiting to be shot, so the
 /// death half of the capture stands whether or not the shooter ever finds a
@@ -445,45 +456,8 @@ const FINISH_LIMIT: Duration = Duration::from_secs(15);
 
 const WATCH_HOLD: Duration = Duration::from_secs(25);
 
-/// The trigger held before the first throw, and the shorter hold of the second
-/// one, which goes out barely cooked at the ground.
-const COOK_HOLDS: [Duration; 2] = [Duration::from_millis(1000), Duration::from_millis(150)];
-
-/// How long a cook waits for the switch to the frag before it throws anyway,
-/// so a refused switch costs the throw and not the run.
-const COOK_LIMIT: Duration = Duration::from_secs(8);
-
-/// Long enough for the release and the frames the missile spawns on.
-const THROW_HOLD: Duration = Duration::from_millis(600);
-
-/// A grenade's fuse is about 4 s from the pull, so the watch has to outlast
-/// the flight, the bounces and the explode.
-const GRENADE_WATCH_HOLD: Duration = Duration::from_secs(8);
-
-const GRENADE_THROWS: u32 = 2;
-
-/// How far into the cook `--probe-grenade-death` kills itself, which is what
-/// puts the death drop's missile on the wire.
-const GRENADE_DEATH_AT: Duration = Duration::from_millis(500);
-
 /// A trace that gets this far is clear enough to shoot along.
 const LOS_FRACTION: f32 = 0.99;
-
-/// The events the shooter records with their entity, which is what says
-/// whether retail put one on a temp entity or on the missile's own ring: the
-/// pullback, the melee swing and its hit or miss, the grenade's bounces and
-/// every explode (docs/research/cod11-combat.md, sections 2.5, 12 and 13).
-const TRACKED_EVENTS: [i32; 9] = [
-    crate::fx::registry::EV_PULLBACK_WEAPON,
-    crate::fx::registry::EV_MELEE_SWIPE,
-    crate::fx::registry::EV_FIRE_MELEE,
-    crate::fx::registry::EV_MELEE_HIT,
-    crate::fx::registry::EV_MELEE_MISS,
-    crate::fx::registry::EV_GRENADE_BOUNCE,
-    crate::fx::registry::EV_GRENADE_EXPLODE,
-    crate::fx::registry::EV_ROCKET_EXPLODE,
-    crate::fx::registry::EV_ROCKET_EXPLODE_NOMARKS,
-];
 
 /// Prints a bullet impact (173 to 176) with the fields that say who it was
 /// for: which of the pair a client is sent is the single-client rule
@@ -510,14 +484,12 @@ fn print_bullet_hit(ms: u128, ev: &vcod_common::net::events::GameEvent) {
 /// capture spent its taps that way from 3200 units out and another from 1950,
 /// and neither moved the target's `damageEvent`. The approach limit is what
 /// gets the trigger pulled when the walk cannot close this.
-pub(super) const ENGAGE_RANGE: f32 = 700.0;
+const ENGAGE_RANGE: f32 = 700.0;
 
 /// How close a `--probe-sweep` walks first. Its taps are a height ruler on
 /// the target, and the hip cone at 350 units is a nine-unit blur that reads
 /// nothing; the retail sweep that pinned the head line stood at 36 to 118.
-pub(super) const SWEEP_RANGE: f32 = 120.0;
-
-pub(super) use vcod_common::net::event_ids::{EV_BULLET_HIT_LARGE, EV_BULLET_HIT_SMALL};
+const SWEEP_RANGE: f32 = 120.0;
 
 /// Heights up the target's body the line-of-sight trace tries. Only the eye is
 /// aimed at, but a target behind a low wall is one a shot can still reach.
@@ -679,10 +651,6 @@ enum HitPhase {
     Burst,
     /// Tap until the target's entity stops being a player, or a cap hits.
     Finish,
-    /// Grenade only: switch to the frag and hold the trigger down.
-    Cook,
-    /// Grenade only: the release, and the frames the missile spawns on.
-    Throw,
     /// Idle, watching the corpse and the respawn.
     Watch,
     Done,
@@ -696,8 +664,6 @@ impl HitPhase {
             HitPhase::Sweep => "sweep",
             HitPhase::Burst => "burst",
             HitPhase::Finish => "finish",
-            HitPhase::Cook => "cook",
-            HitPhase::Throw => "throw",
             HitPhase::Watch => "watch",
             HitPhase::Done => "done",
         }
@@ -730,8 +696,7 @@ impl HitPhase {
         use crate::entities::ET_PLAYER;
         let engaged = cx.ready || in_phase >= APPROACH_LIMIT;
         match self {
-            HitPhase::Approach if engaged && cx.script == ShooterScript::Sweep => HitPhase::Sweep,
-            HitPhase::Approach if engaged && cx.script.throws_grenades() => HitPhase::Cook,
+            HitPhase::Approach if engaged && cx.sweep => HitPhase::Sweep,
             HitPhase::Approach if engaged => HitPhase::SingleShot,
             HitPhase::Sweep
                 if cx.taps >= SWEEP_PITCH_OFFSETS.len() as u32 || in_phase >= SWEEP_LIMIT =>
@@ -747,21 +712,7 @@ impl HitPhase {
             {
                 HitPhase::Watch
             }
-            // The cook gives up rather than hanging when the switch is refused.
-            HitPhase::Cook if cx.cook_done || in_phase >= COOK_LIMIT => HitPhase::Throw,
-            HitPhase::Throw if in_phase >= THROW_HOLD => HitPhase::Watch,
-            // A grenade run watches its missile out and then throws a second,
-            // uncooked one at the ground; a bullet run just watches.
-            HitPhase::Watch if cx.script.throws_grenades() && in_phase >= GRENADE_WATCH_HOLD => {
-                if cx.throws >= GRENADE_THROWS {
-                    HitPhase::Done
-                } else {
-                    HitPhase::Cook
-                }
-            }
-            HitPhase::Watch if !cx.script.throws_grenades() && in_phase >= WATCH_HOLD => {
-                HitPhase::Done
-            }
+            HitPhase::Watch if in_phase >= WATCH_HOLD => HitPhase::Done,
             p => p,
         }
     }
@@ -769,18 +720,15 @@ impl HitPhase {
 
 /// What [`HitPhase::advance`] needs beyond the phase's own clock.
 struct PhaseCtx {
-    /// The target is in the PVS, the trace to it is clear and it is inside the
-    /// script's engagement range.
+    /// The target is in the PVS, the trace to it is clear and it is inside
+    /// [`HitProbe::engage_range`].
     ready: bool,
     /// The aimed-at entity's eType; `None` when the server sent none, which is
     /// not a reason to stop shooting.
     target_etype: Option<i32>,
     taps: u32,
-    script: ShooterScript,
-    /// The trigger has been held down long enough for this throw.
-    cook_done: bool,
-    /// Throws released so far, which is what ends a grenade run.
-    throws: u32,
+    /// A `--probe-sweep` run.
+    sweep: bool,
 }
 
 /// One snapshot's worth of the shooter's side, with what it could see of the
@@ -817,8 +765,6 @@ struct ShooterSample {
     /// What is left of the cook, ms, and the weapon machine's own delay.
     grenade_time_left: i32,
     weapon_delay: i32,
-    /// Every missile on the wire in this snapshot.
-    missiles: Vec<MissileSample>,
 }
 
 impl ShooterSample {
@@ -938,26 +884,11 @@ pub(super) struct HitProbe {
     /// index of the one it is firing, and the tap period it was spent in.
     sweep_index: usize,
     sweep_period: Option<u128>,
-    /// Which phases the shooter runs and what its fixture is named.
-    script: ShooterScript,
-    /// The frag's configstring 7 index, the byte the cook's switch asks for.
-    frag_index: u8,
-    /// Set once this Cook's `ps.weapon` first read the frag; the trigger goes
-    /// down from then, so the cook is not spent on the switch animation.
-    cook_armed: Option<Instant>,
-    switch: WeaponSwitch,
-    /// Throws released, which is what ends a grenade run.
-    throws: u32,
-    /// `--probe-grenade-death` has sent its `kill`.
-    killed_self: bool,
-    /// Reliable commands the loop sends once its snapshot borrow is done.
-    pub(super) pending: Vec<String>,
+    /// `--probe-sweep`: one tap per pitch offset instead of the shots.
+    sweep: bool,
     /// Held for the one frame a respawn press falls on.
     press_use: bool,
     used_at: Option<Instant>,
-    /// `(ms, event, parm, entity)` for every melee, grenade and death event.
-    events: Vec<(u128, i32, i32, u32)>,
-    missiles: MissileWatch,
 }
 
 impl Default for HitProbe {
@@ -990,25 +921,17 @@ impl Default for HitProbe {
             killed: false,
             sweep_index: 0,
             sweep_period: None,
-            script: ShooterScript::Hit,
-            frag_index: 0,
-            cook_armed: None,
-            switch: WeaponSwitch::default(),
-            throws: 0,
-            killed_self: false,
-            pending: Vec::new(),
+            sweep: false,
             press_use: false,
             used_at: None,
-            events: Vec::new(),
-            missiles: MissileWatch::default(),
         }
     }
 }
 
 impl HitProbe {
-    pub(super) fn new(script: ShooterScript) -> Self {
+    pub(super) fn new(sweep: bool) -> Self {
         HitProbe {
-            script,
+            sweep,
             ..Self::default()
         }
     }
@@ -1017,31 +940,13 @@ impl HitProbe {
         self.phase != HitPhase::Done
     }
 
-    /// The frag's `cmd.weapon` byte, out of configstring 7 at gamestate.
-    pub(super) fn use_configstrings(&mut self, configstrings: &[String]) {
-        self.frag_index = weapon_cs_index(configstrings, FRAG_WEAPON).map_or(0, |(i, _)| i);
-        if self.script.throws_grenades() {
-            println!(
-                "HIT: configstring 7 index {} for {FRAG_WEAPON}",
-                self.frag_index
-            );
+    /// How close the approach walks before it stops closing.
+    fn engage_range(&self) -> f32 {
+        if self.sweep {
+            SWEEP_RANGE
+        } else {
+            ENGAGE_RANGE
         }
-    }
-
-    /// The `cmd.weapon` this cmd carries, `None` to follow `ps.weapon`. The
-    /// cook is the one phase that switches; see [`WeaponSwitch`] for why the
-    /// byte is held rather than sent once.
-    pub(super) fn weapon_override(&mut self, ps_weapon: u8) -> Option<u8> {
-        if self.phase == HitPhase::Cook && self.switch.ask(self.frag_index) {
-            println!("HIT: cook, asking for weapon {}", self.frag_index);
-        }
-        self.switch.byte(ps_weapon)
-    }
-
-    /// How long this throw's cook holds the trigger; the second one is short,
-    /// so it goes out with most of its fuse left.
-    fn cook_hold(&self) -> Duration {
-        COOK_HOLDS[(self.throws as usize).min(COOK_HOLDS.len() - 1)]
     }
 
     fn elapsed_ms(&self, now: Instant) -> u128 {
@@ -1121,24 +1026,13 @@ impl HitProbe {
     /// spent on a dead or hidden target, and it ends on its table rather than
     /// on the clock.
     pub(super) fn cmd(&self, now: Instant) -> net::msg::UserCmd {
-        use net::msg::BUTTON_MELEE;
         let mut cmd = self.phase.base();
         if let Some((yaw, pitch)) = self.aim {
             cmd.angles[1] = yaw;
             cmd.angles[0] = (pitch + deg_to_short(self.pitch_offset())) & 0xffff;
         }
-        // A dead shooter presses use to respawn: `--probe-grenade-death` kills
-        // itself, and its second throw needs a body to throw from.
         if self.press_use {
             cmd.buttons |= BUTTON_USE;
-        }
-        // The cook is a held trigger, not a tap, and it starts once the switch
-        // to the frag has actually landed.
-        if self.phase == HitPhase::Cook {
-            if self.cook_armed.is_some() {
-                cmd.buttons |= BUTTON_ATTACK;
-            }
-            return cmd;
         }
         let Some(t) = self.phase_started else {
             return cmd;
@@ -1149,11 +1043,7 @@ impl HitProbe {
         let within = sweeping || ms / period < u128::from(self.phase.taps());
         let allowed = !sweeping || self.shootable();
         if within && allowed && ms % period < PULSE_HOLD.as_millis() {
-            cmd.buttons |= if self.script == ShooterScript::Melee {
-                BUTTON_MELEE
-            } else {
-                BUTTON_ATTACK
-            };
+            cmd.buttons |= BUTTON_ATTACK;
         }
         cmd
     }
@@ -1208,18 +1098,7 @@ impl HitProbe {
 
         if let Some((_, _, o)) = self.target {
             let target_eye = [o[0], o[1], o[2] + EYE_HEIGHT];
-            let throwing = matches!(self.phase, HitPhase::Cook | HitPhase::Throw);
-            // A grenade is thrown at the target's feet, not its eye; the
-            // second one goes at the ground off to the side instead, which is
-            // the wall-and-floor bounce the first throw does not show.
-            let (yaw, pitch) = if throwing && self.throws == 0 {
-                aim_at(eye, o)
-            } else if throwing {
-                let (yaw, _) = aim_at(eye, o);
-                (yaw + deg_to_short(90.0), deg_to_short(45.0))
-            } else {
-                aim_at(eye, target_eye)
-            };
+            let (yaw, pitch) = aim_at(eye, target_eye);
             // The approach walks where it looks, so its heading is the steered
             // one; the firing phases look straight at the target.
             let yaw = if self.phase == HitPhase::Approach {
@@ -1254,27 +1133,6 @@ impl HitProbe {
             self.in_range = false;
         }
 
-        // The cook's clock starts when the switch has landed, not when the
-        // phase did: the frag's raise is dead time no fuse counts down in.
-        if self.phase == HitPhase::Cook
-            && self.cook_armed.is_none()
-            && snap.ps.get(p, PsField::Weapon) == i32::from(self.frag_index)
-        {
-            println!("HIT: frag in hand at +{ms}ms, cooking");
-            self.cook_armed = Some(now);
-        }
-        // The suicide of `--probe-grenade-death`, into a cook that has started:
-        // what it captures is the grenade the death drops.
-        if self.script == ShooterScript::GrenadeDeath
-            && !self.killed_self
-            && self
-                .cook_armed
-                .is_some_and(|t| now.duration_since(t) >= GRENADE_DEATH_AT)
-        {
-            println!("HIT: sending kill at +{ms}ms, {GRENADE_DEATH_AT:?} into the cook");
-            self.pending.push("kill".to_string());
-            self.killed_self = true;
-        }
         // The respawn press, retried once a second while dead.
         self.press_use = false;
         if snap.ps.get(p, PsField::PmType) != PM_NORMAL
@@ -1346,36 +1204,19 @@ impl HitProbe {
                 origin: snap.ps.origin(p),
                 grenade_time_left: f(PsField::GrenadeTimeLeft),
                 weapon_delay: f(PsField::WeaponDelay),
-                missiles: self.missiles.sample(snap),
             };
-            // Every snapshot while shooting or while a grenade is in the air;
-            // the walk and the watch collapse to their transitions and a
-            // heartbeat.
+            // Every snapshot while shooting; the walk and the watch collapse
+            // to their transitions and a heartbeat.
             let firing = matches!(
                 self.phase,
-                HitPhase::SingleShot
-                    | HitPhase::Burst
-                    | HitPhase::Finish
-                    | HitPhase::Sweep
-                    | HitPhase::Cook
-                    | HitPhase::Throw
-            ) || !s.missiles.is_empty();
+                HitPhase::SingleShot | HitPhase::Burst | HitPhase::Finish | HitPhase::Sweep
+            );
             if firing || keep_sample(&mut self.last_kept, s.watched(), ms) {
                 println!("  {}", s.line().trim_end());
-                for m in &s.missiles {
-                    println!("  {}", m.line(ms).trim_end());
-                }
                 self.trace.push(s);
             }
             for ev in drain_v1(&mut self.tracker, snap, p) {
                 print_bullet_hit(ms, &ev);
-                if TRACKED_EVENTS.contains(&ev.event) {
-                    println!(
-                        "  event +{ms}ms ev {} parm {} entity {}",
-                        ev.event, ev.parm, ev.entity_num
-                    );
-                    self.events.push((ms, ev.event, ev.parm, ev.entity_num));
-                }
                 if ev.event == EV_OBITUARY {
                     println!(
                         "  obituary +{ms}ms victim {} attacker {} parm {}",
@@ -1406,16 +1247,12 @@ impl HitProbe {
         };
         // The approach keeps walking until it is close; the stop overshoots by
         // a stride or two, which is why the taps themselves are not gated on it.
-        let ready = shootable && self.range <= self.script.engage_range();
+        let ready = shootable && self.range <= self.engage_range();
         let cx = PhaseCtx {
             ready,
             target_etype: self.target.filter(|_| self.target_seen).map(|t| t.1),
             taps,
-            script: self.script,
-            cook_done: self
-                .cook_armed
-                .is_some_and(|t| now.duration_since(t) >= self.cook_hold()),
-            throws: self.throws,
+            sweep: self.sweep,
         };
         let next = self.phase.advance(in_phase, &cx);
         if next != self.phase {
@@ -1431,13 +1268,6 @@ impl HitProbe {
                 self.engaged_at = Some(self.range);
                 self.engaged_los = self.los;
             }
-            if self.phase == HitPhase::Throw {
-                self.throws += 1;
-            }
-            if next == HitPhase::Cook {
-                self.cook_armed = None;
-                self.switch.reset();
-            }
             self.phase = next;
             self.phase_started = Some(now);
         }
@@ -1446,8 +1276,7 @@ impl HitProbe {
 }
 
 /// Writes one role's half of the hit capture to `<map>-<gametype>-<role>.txt`,
-/// where `role` is the script's own prefix and the half: `hit-shooter`,
-/// `grenade-target` and so on. Both halves carry the same header keys, so a
+/// where `role` is `hit-shooter` or `hit-target`. Both halves carry the same header keys, so a
 /// gate reads either the same way; `body` is the role's own section.
 fn write_hit_fixture(
     role: &str,
@@ -1519,7 +1348,6 @@ fn write_hit_fixture(
 /// The target's half: the trace, the events, the corpse edges and the
 /// scoreboards.
 pub(super) fn write_target_fixture(
-    script: ShooterScript,
     configstrings: &[String],
     join: &JoinProbe,
     target: &TargetProbe,
@@ -1589,9 +1417,8 @@ and carries nothing about what a shot does to a player."
         target.trace.len(),
         target.elapsed_ms(now) / 1000
     );
-    let role = format!("{}-target", script.prefix());
     write_hit_fixture(
-        &role,
+        "hit-target",
         configstrings,
         join,
         &taken,
@@ -1613,23 +1440,11 @@ pub(super) fn write_shooter_fixture(
     overwrite: bool,
 ) -> anyhow::Result<()> {
     let mut notes = Vec::new();
-    let missiles: usize = hit.trace.iter().map(|s| s.missiles.len()).sum();
     if !hit.los_ever {
         notes.push(format!(
             "# BROKEN no line of sight after {} s: the shots in this file hit the map, not a player.",
             APPROACH_LIMIT.as_secs()
         ));
-    } else if hit.script.throws_grenades() {
-        // A grenade at the target's feet is not meant to kill it; what says
-        // the throw worked is a missile on the wire, and what says it landed
-        // is the target fixture's health.
-        if missiles == 0 {
-            notes.push(
-                "# BROKEN no missile ever reached the wire: the frag switch or the throw \
-failed, so this file measures nothing about a grenade."
-                    .to_string(),
-            );
-        }
     } else if !hit.killed {
         notes.push(format!(
             "# BROKEN no kill: the shots went out at {:.0} units with los {} and the target never \
@@ -1641,31 +1456,19 @@ is what says so.",
     }
     let mut body = String::from("[section shooter]\n");
     body.push_str(&format!(
-        "!observed script={:?} reached={} los_found={} engaged_los={} killed={} engaged_at={:.0} \
-traced={} throws={} missile_samples={} events={} obituaries={} corpse_edges={}\n",
-        hit.script,
+        "!observed reached={} los_found={} engaged_los={} killed={} engaged_at={:.0} \
+traced={} obituaries={} corpse_edges={}\n",
         hit.phase.label(),
         hit.los_ever as i32,
         hit.engaged_los as i32,
         hit.killed as i32,
         hit.engaged_at.unwrap_or(hit.range),
         hit.trace.len(),
-        hit.throws,
-        missiles,
-        hit.events.len(),
         hit.obituaries.len(),
         hit.corpses.len(),
     ));
     for s in &hit.trace {
         body.push_str(&s.line());
-        for m in &s.missiles {
-            body.push_str(&m.line(s.elapsed_ms));
-        }
-    }
-    for (ms, ev, parm, ent) in &hit.events {
-        body.push_str(&format!(
-            "!event ms={ms} event={ev} parm={parm} entity={ent}\n"
-        ));
     }
     for (ms, victim, attacker, parm) in &hit.obituaries {
         body.push_str(&format!(
@@ -1683,9 +1486,8 @@ traced={} throws={} missile_samples={} events={} obituaries={} corpse_edges={}\n
         hit.trace.len(),
         hit.elapsed_ms(now) / 1000
     );
-    let role = format!("{}-shooter", hit.script.prefix());
     write_hit_fixture(
-        &role,
+        "hit-shooter",
         configstrings,
         join,
         &taken,
@@ -1700,15 +1502,23 @@ traced={} throws={} missile_samples={} events={} obituaries={} corpse_edges={}\n
 mod tests {
     use super::*;
 
+    /// A weapon file's negative or non-finite time is no duration, not a
+    /// panic.
+    #[test]
+    fn a_weapon_time_that_is_no_duration_is_refused() {
+        for bad in [-1.0, f32::NAN, f32::INFINITY] {
+            assert_eq!(data_secs(bad), None);
+        }
+        assert_eq!(data_secs(0.5), Some(Duration::from_millis(500)));
+    }
+
     /// The phase context a test varies one field of at a time.
-    fn ctx(ready: bool, script: ShooterScript) -> PhaseCtx {
+    fn ctx(ready: bool, sweep: bool) -> PhaseCtx {
         PhaseCtx {
             ready,
             target_etype: Some(crate::entities::ET_PLAYER),
             taps: 0,
-            script,
-            cook_done: false,
-            throws: 0,
+            sweep,
         }
     }
 
@@ -1717,12 +1527,11 @@ mod tests {
     /// still records its shots.
     #[test]
     fn hit_approach_ends_on_a_clear_trace_or_at_the_limit() {
-        let hit = ShooterScript::Hit;
-        let blocked = HitPhase::Approach.advance(Duration::from_secs(30), &ctx(false, hit));
+        let blocked = HitPhase::Approach.advance(Duration::from_secs(30), &ctx(false, false));
         assert_eq!(blocked, HitPhase::Approach);
-        let clear = HitPhase::Approach.advance(Duration::from_secs(30), &ctx(true, hit));
+        let clear = HitPhase::Approach.advance(Duration::from_secs(30), &ctx(true, false));
         assert_eq!(clear, HitPhase::SingleShot);
-        let out_of_time = HitPhase::Approach.advance(APPROACH_LIMIT, &ctx(false, hit));
+        let out_of_time = HitPhase::Approach.advance(APPROACH_LIMIT, &ctx(false, false));
         assert_eq!(out_of_time, HitPhase::SingleShot);
     }
 
@@ -1731,9 +1540,8 @@ mod tests {
     /// not, or the shooter would stop firing every time PVS blinked.
     #[test]
     fn hit_finish_ends_when_the_target_stops_being_a_player() {
-        let hit = ShooterScript::Hit;
         let one = Duration::from_secs(1);
-        let mut cx = ctx(true, hit);
+        let mut cx = ctx(true, false);
         cx.taps = 3;
         assert_eq!(HitPhase::Finish.advance(one, &cx), HitPhase::Finish);
         cx.target_etype = None;
@@ -1741,7 +1549,7 @@ mod tests {
         assert_eq!(HitPhase::Finish.advance(one, &cx), HitPhase::Finish);
         cx.target_etype = Some(crate::entities::ET_CORPSE);
         assert_eq!(HitPhase::Finish.advance(one, &cx), HitPhase::Watch);
-        let mut spent = ctx(true, hit);
+        let mut spent = ctx(true, false);
         spent.taps = FINISH_TAPS;
         assert_eq!(HitPhase::Finish.advance(one, &spent), HitPhase::Watch);
     }
@@ -1751,76 +1559,14 @@ mod tests {
     #[test]
     fn hit_sweep_takes_the_approach_and_ends_on_its_table() {
         let t = Duration::from_secs(30);
-        let plain = HitPhase::Approach.advance(t, &ctx(true, ShooterScript::Hit));
+        let plain = HitPhase::Approach.advance(t, &ctx(true, false));
         assert_eq!(plain, HitPhase::SingleShot);
-        let mut cx = ctx(true, ShooterScript::Sweep);
+        let mut cx = ctx(true, true);
         assert_eq!(HitPhase::Approach.advance(t, &cx), HitPhase::Sweep);
         cx.taps = 3;
         assert_eq!(HitPhase::Sweep.advance(t, &cx), HitPhase::Sweep);
         cx.taps = SWEEP_PITCH_OFFSETS.len() as u32;
         assert_eq!(HitPhase::Sweep.advance(t, &cx), HitPhase::Watch);
-    }
-
-    /// A grenade run cooks instead of shooting, and ends after its second
-    /// throw rather than on the watch clock the bullet run ends on.
-    #[test]
-    fn grenade_run_cooks_throws_twice_and_stops() {
-        let t = Duration::from_secs(30);
-        let mut cx = ctx(true, ShooterScript::Grenade);
-        assert_eq!(HitPhase::Approach.advance(t, &cx), HitPhase::Cook);
-        // The cook holds the trigger until the hold is spent, not on a clock.
-        assert_eq!(
-            HitPhase::Cook.advance(Duration::from_secs(1), &cx),
-            HitPhase::Cook
-        );
-        cx.cook_done = true;
-        assert_eq!(
-            HitPhase::Cook.advance(Duration::from_secs(1), &cx),
-            HitPhase::Throw
-        );
-        assert_eq!(HitPhase::Throw.advance(THROW_HOLD, &cx), HitPhase::Watch);
-        cx.throws = 1;
-        assert_eq!(
-            HitPhase::Watch.advance(GRENADE_WATCH_HOLD, &cx),
-            HitPhase::Cook
-        );
-        cx.throws = GRENADE_THROWS;
-        assert_eq!(
-            HitPhase::Watch.advance(GRENADE_WATCH_HOLD, &cx),
-            HitPhase::Done
-        );
-    }
-
-    /// The melee script is the bullet script with another bit: it takes the
-    /// same phases, and every tap of them swings instead of shooting. A tap
-    /// that still carried `BUTTON_ATTACK` would fire the rifle and the
-    /// capture would measure a bullet.
-    #[test]
-    fn melee_run_takes_the_bullet_phases_and_swings_on_every_tap() {
-        let t = Duration::from_secs(30);
-        let cx = ctx(true, ShooterScript::Melee);
-        assert_eq!(HitPhase::Approach.advance(t, &cx), HitPhase::SingleShot);
-        assert_eq!(
-            HitPhase::SingleShot.advance(SINGLE_SHOT_HOLD, &cx),
-            HitPhase::Burst
-        );
-        // The head of a tap period, where the bit is down.
-        let now = Instant::now();
-        for phase in [HitPhase::SingleShot, HitPhase::Burst, HitPhase::Finish] {
-            let mut melee = HitProbe::new(ShooterScript::Melee);
-            melee.phase = phase;
-            melee.phase_started = Some(now);
-            let bits = melee.cmd(now).buttons;
-            assert_eq!(bits & net::msg::BUTTON_MELEE, net::msg::BUTTON_MELEE);
-            assert_eq!(bits & BUTTON_ATTACK, 0, "{phase:?} fired the rifle");
-
-            let mut bullet = HitProbe::new(ShooterScript::Hit);
-            bullet.phase = phase;
-            bullet.phase_started = Some(now);
-            let bits = bullet.cmd(now).buttons;
-            assert_eq!(bits & BUTTON_ATTACK, BUTTON_ATTACK);
-            assert_eq!(bits & net::msg::BUTTON_MELEE, 0);
-        }
     }
 
     /// A trace 20 samples a second for minutes is unreadable and huge, and a

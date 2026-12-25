@@ -432,16 +432,13 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   the microphone and the talkers' streams.
 - `probe.rs`: the headless probe client (`docs/dev/retail.md`): `probe()`'s
   loop, `Save`, the wire it speaks and the helpers the modes share
-  (`hold_view_yaw`, `aim_at`, `escape_ctl`). Each mode lives in `probe/`:
+  (`aim_at`, `escape_ctl`). Each mode lives in `probe/`:
   - `fixture.rs` the shared writers (gamestate, snapshots, configstrings,
     playerstate, scripted), the one file write every fixture takes
     (`write_fixture_file`, `write_capture`), the `!cmd` usercmd fields
-    (`cmd_fields`) and the turret `[phase]` blocks; `watch.rs` the
-    default run's `ProbeWatch`; `join.rs` the menu handshake;
-    `download.rs` `--probe-download`.
-  - `combat.rs` (combat, ADS, sway, lean, grenade), `hit.rs` (shooter and
-    target), `turret.rs`: one capture each, with its fixture writer.
+    (`cmd_fields`); `watch.rs` the default run's `ProbeWatch`; `join.rs`
+    the menu handshake; `download.rs` `--probe-download`.
+  - `hit.rs` the shooter and the target of `--save-hit`, with their fixture.
   - `slope.rs` the `--save-slope` capture; `scripts.rs` the walks it runs
     (`InputStep`, `InputScript`, `moves_script` and the rest).
-  - `observe.rs` the print-only modes: follow, fall, compass, items, ride,
-    killcam.
+  - `observe.rs` the print-only modes: follow, fall, compass, items, ride.

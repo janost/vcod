@@ -62,7 +62,6 @@ mod head_icon;
 mod hud;
 mod hud_text;
 mod input_events;
-mod legs_probe;
 mod light_flare;
 mod lightmap_blocks;
 mod live_frame;
