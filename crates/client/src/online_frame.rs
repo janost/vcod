@@ -790,7 +790,7 @@ mod tests {
         let data = w.finish().unwrap();
         let net = net::NetClient::play_demo(net::UdpTransport::none(), Instant::now(), p, data);
         let fs = Pk3Fs::empty();
-        let mut app = crate::tests::bare_app_on(vcod_common::game::Game::Cod1, fs);
+        let mut app = crate::tests::bare_app_on(fs);
         app.mode = online_mode(net, None, None);
         app
     }

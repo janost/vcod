@@ -22,8 +22,8 @@ impl Asset for Effect {
             anyhow::bail!("not found");
         };
         match src.game() {
-            Game::Cod2 => crate::fx::cod2::load(src, path),
-            _ => parse(&String::from_utf8_lossy(&bytes)),
+            Game::Cod2 | Game::Cod4 => crate::fx::cod2::load(src, path),
+            Game::Cod1 => parse(&String::from_utf8_lossy(&bytes)),
         }
         .map_err(anyhow::Error::msg)
     }

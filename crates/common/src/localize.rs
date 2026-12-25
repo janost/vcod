@@ -42,7 +42,7 @@ impl Localized {
     pub fn load(fs: &(impl AssetSource + ?Sized), language: &str) -> Localized {
         let dir = match fs.game() {
             Game::Cod1 => format!("localizedstrings/{}/", language.to_ascii_lowercase()),
-            _ => "localizedstrings/".to_string(),
+            Game::Cod2 | Game::Cod4 => "localizedstrings/".to_string(),
         };
         let mut l = Localized::default();
         let files = fs.list(&dir, ".str");

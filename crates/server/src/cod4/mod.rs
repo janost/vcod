@@ -769,11 +769,8 @@ impl Cod4Server {
         let lang = "english";
         if self.game.common.is_empty() {
             let mod_zone = install.mod_zone().map(|_| "mod");
-            for name in COMMON_ZONES.into_iter().chain(mod_zone) {
-                let path = install.zone_path(lang, name)?;
-                let zone = vcod_cod4::walk::walk_file(&path, Default::default())?;
-                self.game.common.push(zone.assets);
-            }
+            let zones: Vec<&str> = COMMON_ZONES.into_iter().chain(mod_zone).collect();
+            self.game.common = vcod_cod4::walk::walk_zones(install, &zones, |_| false)?;
         }
         let mut zones = self.game.common.clone();
         let (map, walked) = match zone {

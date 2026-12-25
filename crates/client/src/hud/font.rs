@@ -142,7 +142,7 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
 }
 
 pub fn load_font(fs: &dyn AssetSource, size: u32) -> Result<Font, String> {
-    if fs.game() == vcod_common::game::Game::Cod2 {
+    if fs.game().uses_iwds() {
         return load_cod2_font(fs, size);
     }
     let name = format!("fonts/fontImage_{size}.dat");
