@@ -2486,7 +2486,7 @@ pub(super) mod tests {
     /// RADV_FORCE_FAMILY=navi21 RADV_DEBUG=shaderstats`, prints each
     /// fragment shader's registers and waves after its line.
     #[test]
-    #[ignore = "a driver's shader statistics; run by hand"]
+    #[ignore = "tool: a driver's shader statistics"]
     fn lit_pipeline_register_census() {
         let Some((device, queue)) = headless() else {
             eprintln!("no adapter; skipped");
@@ -2530,7 +2530,7 @@ pub(super) mod tests {
     /// ones are `fs_cast_cut` and `fs_cast_sun_cut`). RADV's
     /// `RADV_DEBUG=shaders` names each block's entry point.
     #[test]
-    #[ignore = "a driver's shader statistics; run by hand"]
+    #[ignore = "tool: a driver's shader statistics"]
     fn table_pipeline_register_census() {
         let Some((device, queue)) = headless() else {
             eprintln!("no adapter; skipped");
