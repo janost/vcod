@@ -268,11 +268,7 @@ Where the cut comes from, and why 1.5 and UO have none:
 
 vcod-server bounds the systeminfo at 1023 on protocol 1 (trimming paks, never
 `sv_serverid`) and at 8191 on 6 and 22, and sends every configstring of 1000
-bytes or more as `x`/`y`/`z` (`net::configstring_commands`). vcod's client
-joins them; 1.1's retail client fails on them, as above. The UO gate
-`a_pure_server_s_systeminfo_matches_uo` matches mp_cassino's pure capture
-byte for byte, `sv_serverid` included. It loads the recipe's first map, then
-the captured one, since the capture was a second map load (32).
+bytes or more as `x`/`y`/`z`, which 1.1's retail client fails on, as above.
 
 **Deviation from retail.** On protocol 1 vcod-server never sends a
 systeminfo of 1000 bytes or more past the gamestate. A client that has its
@@ -493,11 +489,10 @@ spare port, a UDP listener as the master, `vcod --net-probe` as the client,
 `rcon status` polled every 0.5-0.6 s for zombie timing. Each claim carries its
 own label.
 
-vcod's port: `crates/server/src/master.rs`, `crates/server/src/rcon.rs`, the
-zombie half of `Server::drop_client`. vcod heartbeats `master.cod.pm`
-(`sv_master1`'s default; its operator allowed it) on the protocol's port,
-20510 or UO's 20610 (retail 1.1 and 1.5: always 20510; UO's one master is
-on 20610, `coduo-diff.md` 25), at most one packet per master host a second.
+vcod heartbeats `master.cod.pm` (`sv_master1`'s default; its operator allowed
+it) on the protocol's port, 20510 or UO's 20610 (retail 1.1 and 1.5: always
+20510; UO's one master is on 20610, `coduo-diff.md` 25), at most one packet
+per master host a second.
 
 ### Master heartbeat (`SV_MasterHeartbeat`, 0x808ba0c)
 
@@ -568,18 +563,10 @@ on 20610, `coduo-diff.md` 25), at most one packet per master host a second.
   (Q3's `Com_Milliseconds`). INFERRED (shape).
 - With the 5 ms socket read ("Pings"): 505 ms apart answered 20/20, 490 ms
   0/10. VERIFIED (live, 1.1d, 2026-10-17).
-- vcod keeps the 500 ms window per source address, so a flood from one
-  address cannot hold the admin's requests out, and drops an address that
-  sends 8 wrong passwords in a burst, its count draining one per 30 s
-  (`rcon::Rcon`, the same on CoD2 and CoD4). It tracks 4096 addresses at
-  once; past that a wrong password from a new address gets no answer. From
-  one address the timing above is unchanged. vcod's own: retail has one
-  window for the whole server and no count.
-- vcod-server rebuilds that moment (`handle_queued` in `main.rs`,
-  `engine::Arrival::read`): the arrival, or the end of the previous packet's
-  handling when later (an rcon `map_restart`); the tick is not counted, as
-  retail's frame takes well under 1 ms. Debug build: same 20/20 and 0/10 (a
-  tick-start read gave 10/20 at 505 ms). VERIFIED (live).
+- vcod keeps the 500 ms window per source address, so a flood from one address
+  cannot hold the admin's requests out, and drops an address that sends 8
+  wrong passwords in a burst (`rcon::Rcon`, the same on CoD2 and CoD4). Retail
+  has one window for the whole server and no count.
 - Replies. VERIFIED (capture):
 
 | case | reply |
@@ -660,10 +647,6 @@ What it is sent:
   s apart off the LAN (`0x808f806..0x808f824`). VERIFIED (code). The "Message
   pacing" capture (2026-10-11): 136-byte messages 997 ms apart. VERIFIED
   (capture).
-- vcod: `zombie_message` writes the ring slot the same way;
-  `Server::send_zombie` paces through `Client::pace`. Same captures: two
-  messages 1000 ms apart, same layout, 136 bytes. VERIFIED (capture,
-  2026-10-12, sizes only).
 - Trap: retail's zombie `velocity[2]` reads -0.0 after the stop (from
   `PM_SlideMove`'s crease and the axial brush normals, kept by an idle
   `PM_FlyMove`; protocol doc, "Spectator"). A +0.0 cost 4 bytes against the
@@ -682,8 +665,6 @@ When it goes:
 - After `clientkick` (which stamps the time) the row read `ZMBI` 500, 1050,
   1550 ms at 0.51, 1.03, 1.53 s, gone at 2.04 s; after a client's own
   disconnect, last `ZMBI` 1550 ms, free 510 ms later. VERIFIED (capture).
-- vcod: `check_timeouts` frees off `Client::last_packet_ms` on the advanced
-  clock, before any message.
 
 A silent client:
 
@@ -705,19 +686,13 @@ A silent client:
   the sixth, which drops before its message. A check ahead of the clock
   advance would read a frame later; a first-stale-frame drop 250 ms earlier.
   INFERRED (totals; clock order and compare not separable).
-- vcod: the same pass in `check_timeouts`, before the snapshots. Against
-  vcod-server: T + 1250 (4 runs), T + 2250 (2 of 3; the third, T + 2300,
-  landed a frame late on a loaded host). Pinned by
-  `a_silent_client_is_dropped_on_its_sixth_stale_frame` and
-  `engine::contract_tests::a_silent_client_times_out`. Trap: a wall-clock check ahead of the
-  clock advance drops on the first stale frame.
-- vcod: a slot no netchan message has been taken from yet is held to 15 s
-  when `sv_timeout` is longer (`engine::slot::NO_NETCHAN_TIMEOUT_S`, shared
-  with CoD2, `engine::contract_tests::a_silent_client_times_out`).
-  vcod's (SEC-066): retail holds it the whole `sv_timeout`, so a host that
-  sends `getchallenge` and `connect` from many ports keeps the slots four
-  minutes. That a retail client sends its first netchan message well
-  inside 15 s of `connectResponse` is INFERRED (Q3's connect flow).
+- Trap: a wall-clock check ahead of the clock advance drops on the first stale
+  frame.
+- vcod holds a slot no netchan message has been taken from yet to 15 s when
+  `sv_timeout` is longer (`engine::slot::NO_NETCHAN_TIMEOUT_S`). Retail holds
+  it the whole `sv_timeout`, so a host that connects from many ports keeps the
+  slots four minutes. That a retail client sends its first netchan message
+  well inside 15 s of `connectResponse` is INFERRED (Q3's connect flow).
 
 A zombie never active:
 
@@ -731,9 +706,6 @@ A zombie never active:
 - `--probe-edge zombie-active` (5 s in the world, then `disconnect`): the same
   40 with `snapFlags` 4 and the playerstate of 32 messages earlier. VERIFIED
   (capture).
-- vcod-server: the same 40, flags 6 and 4.
-  `a_never_active_zombie_is_sent_not_active_snapshots_for_two_seconds` pins
-  the first.
 
 ### The order of a frame's messages (`SV_SendClientMessages`)
 
@@ -771,14 +743,8 @@ INFERRED (control flow of the three `SV_SendClientMessages` below).
 - A zombie at slot 0 (`--probe-edge zombie-active` first, a plain probe
   second, the first leaving after 5 s): its 124-136 byte message preceded slot
   1's snapshot every frame for two seconds, on all three. VERIFIED (capture).
-- vcod-server runs one pass too: `Server::message_due` takes every socketed
-  slot, zombies included; `send_client_snapshot` sends by state;
-  `check_timeouts` frees stale zombies first. On 1.1: slot 0's 9-byte message
-  first in 300/300 frames (the one burst out of order held an rcon reply), the
-  zombie's 124-125 bytes first in all 40 frames. VERIFIED (capture,
-  2026-10-24). `a_frames_messages_go_out_in_slot_order` pins both. Trap:
-  separate in-world, unentered and zombie passes sent slot 1's snapshot first
-  in 294/300 frames.
+- Trap: separate in-world, unentered and zombie passes put slot 1's snapshot
+  ahead of slot 0's message.
 
 ### Receive order (`SV_PacketEvent`, 1.1d 0x808c870)
 
@@ -852,16 +818,8 @@ How to read the order off a run (`q=`, `s=`, `tools/recv_order.sh`):
   pm_type 4, pm_flags 0), with slot 0 still followable (the next attack
   followed it). VERIFIED (capture). vcod's server gave the same three
   sequences under the same run. VERIFIED (capture).
-- vcod: `Server::drop_client` runs `ScriptRuntime::client_disconnect` inside
-  the drop (after the notice on 1.1, before on 1.5/UO) with the slot already
-  out of `clients`, sending its commands and configstrings at once; waiters
-  run in the next frame's first pass (`Vm::notify`); the disconnect sets
-  `ranks_dirty`. Same lines and layout as retail. Pinned by
-  `a_timed_out_clients_callback_lines_go_out_with_its_drop_notice`,
-  `a_drop_notifies_menuresponse_for_the_next_frame`,
-  `a_dropped_client_stops_its_followers_on_1_5`. Trap: queueing the disconnect
-  for the next packet pass sends a timeout's line a message after the notice
-  and never notifies `menuresponse`.
+- Trap: queueing the disconnect for the next packet pass sends a timeout's
+  line a message after the notice and never notifies `menuresponse`.
 - A command the callback sends the leaver: no engine tests the slot's state on
   the way in. 1.1d's `SV_GameSendServerCommand` (0x80894bc) hands any slot to
   `SV_SendServerCommand`; `SV_AddServerCommand` (0x808b680) only squashes. A
@@ -873,10 +831,6 @@ How to read the order off a run (`q=`, `s=`, `tools/recv_order.sh`):
   iPrintLn` and `self setClientCvar("probe_self", n)`, a `zombie-active`
   client: the zombie's message holds `v probe_self "2"` then `w
   "EXE_DISCONNECTED"`, no print, on all three. VERIFIED (capture).
-- vcod: `Server::client_disconnect` returns the leaver's commands;
-  `drop_client` queues them on the zombie and squashes the ignorable ones
-  (`Client::squash_ignorable`) before the `w`. Same two commands.
-  `a_leavers_zombie_keeps_the_callbacks_reliable_commands_only` pins it.
 
 ### A reconnect into a held slot (`SV_DirectConnect`)
 
@@ -921,16 +875,8 @@ A connect from a held slot's address and qport (or port), past
   memset cleared; the gun keeps its `r.ownerNum` and busy byte until a
   `useby` mounts it again. INFERRED (control flow; the release's
   `TeleportPlayer` flip, which the capture would show, never came).
-- vcod released by the gun record's owner slot instead, so its spawn
-  teleported the new player off the gun and his `eFlags` read 0x10 and
-  0xc010. It now releases on a spawn only off a mounted sim and runs the
-  turret think only for one, and reads retail's sequence on all three
-  (`an_unmounted_owner_leaves_the_gun_owned`). VERIFIED (capture).
-- vcod: the reconnect arm runs `Server::client_disconnect` inside the connect
-  on 1.5/UO; on 1.1 none, and `ObjectTable::spawn_client` keeps the held
-  player's script object (threads, script fields) with fresh engine fields and
-  `pers`. `a_reconnect_into_a_held_slot_follows_the_protocol` pins it; same
-  lines as retail.
+- Trap: a release by the gun record's owner slot instead teleports the new
+  player off the gun at his spawn, and his `eFlags` read 0x10 and 0xc010.
 - On 1.1 the area tree entry stays: the link is the engine's svEntity
   (cod11-combat.md 14.7) and `SV_UnlinkEntity` (0x8091f94) is not called.
   Walks read the zeroed `r.contents` and box and skip it; the next link
@@ -950,10 +896,8 @@ A connect from a held slot's address and qport (or port), past
   after `waittill("begin")` reads the client's first snapshot's `serverTime`,
   a frame after the entering packet; the waiter runs in the next frame's
   thread pass like other engine notifies. VERIFIED (capture).
-- vcod: `ClientEvent::Begin` notifies via `Vm::notify` and sets `ranks_dirty`
-  (as `ClientConnect`'s closing `CalculateRanks` at 0x42677 does), printing
-  the same `serverTime`. A packet-pass waiter reads 50 ms early.
-  `the_begin_waiter_runs_on_the_next_frames_clock` pins it.
+- `ClientConnect` closes with `CalculateRanks` at 0x42677. Trap: a waiter run
+  in the packet pass reads 50 ms early.
 
 ### Console commands over rcon
 
@@ -1021,9 +965,6 @@ Cvars:
 - The latch (on `g_gametype`, `sv_maxclients`, `g_useGear`): a value other
   than the live and waiting ones prints that line and waits; the waiting value
   again is silent; the live value is silent and clears the wait. VERIFIED.
-- vcod latches `g_gametype` and `sv_maxclients` (the two `SV_MapRestart_f`
-  escalates on, map-cycle doc 4) in its own fields and every other `L` cvar in
-  the cvar table, applied at a level load.
 - `Cvar_Set2`'s other refusals, name as typed. VERIFIED (rcon). vcod applies
   all four from the table's flags.
 
@@ -1106,10 +1047,6 @@ Map commands:
   `G_SpawnEntitiesFromString`, before `Scr_InitSystem` and the gametype load.
   VERIFIED.
 - `fast_restart` answered an empty `print\n`. VERIFIED.
-- vcod prints the head of the block before the script load
-  (`restart_game_banner`, `game_init_head` in `server/map_cycle.rs`, with
-  1.5's and UO's name and date) and `G_FindTeams`' line and the dashes after
-  the spawn (`game_init_tail`, off `game::teams::find_teams`).
 - `G_FindTeams` (1.1d 0x4f9c4), Q3's: VERIFIED, the disassembly. Over
   entities 1 up to `level.num_entities` it takes one in use (`+0x160`), with
   a `team` key (`+0x1d8`, a string index) and not yet a slave (`+0x17c` bit
@@ -1174,13 +1111,6 @@ Map commands:
   count is taken before `FinishSpawningItem`'s think frees a startsolid
   item, which a run with one such item showed: it still counted (VERIFIED,
   the console, `startsolid` printed after the block).
-- vcod: `game::teams::find_teams` chains the lump's entities after the
-  spawn pass on all three (`SpawnRules::find_teams`) and the banner prints
-  its counts; `game::teams_ab` holds the line to the three captures.
-  `func_door`, `func_door_rotating` and `func_rotating` are built and a
-  door team moves as one (`Think_MatchTeam`, `G_MoverTeam` over the chain,
-  cod11-movers.md 26). A startsolid item is freed after the count, as
-  retail's is (cod11-items.md 14.9).
 - `map mp_harbor` over rcon from mp_carentan, 2026-11-16 on 1.1d: one
   2248-byte packet, `print\n` then `==== ShutdownGame ====`, `------ Server
   Initialization ------`, `Server: mp_harbor`, `Hunk_Clear: reset the hunk
@@ -1193,13 +1123,8 @@ Map commands:
   The counts are the zip's entries, directories included: 12828 for the
   stock 1.1 `pak0.pk3`, whose directory holds 6443 directory entries.
   VERIFIED (the pak).
-- vcod prints the same lines off its own search path, a pak's count from
-  the end of central directory record (`pak_checksum::entry_count`), with no
-  `Hunk_Clear` or `Sys_LoadDll` line: it has no hunk and loads no module
-  (`spawn_server_banner` in `server/map_cycle.rs`;
-  `a_map_change_over_rcon_prints_the_spawn_and_the_search_path`). Against
-  the same install its search path lines matched retail's install half line
-  for line. VERIFIED (capture).
+- vcod prints no `Hunk_Clear` or `Sys_LoadDll` line: it has no hunk and loads
+  no module.
 - `quit` gets no reply: `Com_Quit_f` exits inside the redirect. VERIFIED (no
   packet).
 
@@ -1237,7 +1162,6 @@ probe in the game, a socket on 127.0.0.1:20510 as the master.
   `\xff\xff\xff\xffgameCompleteStatus\n\g_gametype\dm\gamename\main\mapname\mp_carentan\protocol\1\shortversion\1.1\sv_allowAnonymous\0\sv_floodProtect\1\sv_hostname\CoDHost\sv_maxclients\8\sv_maxPing\0\sv_maxRate\0\sv_minPing\0\sv_privateClients\0\sv_pure\0\challenge\abc\n0
   0 "vcod"\n`. No argument, no `challenge` key (empty values are dropped); no
   `pswrd`. VERIFIED.
-- vcod adds the `demo` keyword as for `statusResponse` ("`fs_restrict`").
 
 `scriptUsage` (0x8084d64 -> 0x809d2d0, ported in shape):
 
@@ -1272,11 +1196,6 @@ probe in the game, a socket on 127.0.0.1:20510 as the master.
   those: a thread is 1 plus each frame's 1 plus its defined locals, an array
   local 1 plus its usage over its holders, and an endon object 1 plus one
   per endon.
-- vcod (`Vm::thread_usage`, `game::usage`) counts the same over its frames:
-  a frame's defined locals, an array's holders counted over every frame,
-  struct field and array element (garbage since the last sweep too), and `1 + n`
-  for `n` endons; `script_usage_counts_as_retail` matches the capture byte
-  for byte, the entity and HUD element lines included.
 - Order: a thread's record is its code positions innermost first (current,
   then callers from the stack's type-6 entries); `qsort` with 0x80a2218
   compares them pointer by pointer, a shorter record first on a shared prefix;
@@ -1323,20 +1242,11 @@ probe in the game, a socket on 127.0.0.1:20510 as the master.
   under the path's first segment; of a method call through a pointer
   (`self [[ptr]]();`) under `ptr`; of a call through `[[level.callbackStartGameType]]`
   under `callbackStartGameType`.
-- vcod's compiler keeps a position per instruction (`Function::at`, the
-  lexer's `Spanned::col`): a statement's first token, and for every
-  instruction a call emits the call's name, a path's first segment, a
-  method's name after its receiver, or the last name inside `[[ ]]` (the
-  first token when the pointer expression ends in no name, INFERRED). The
-  VM runs as before; `scriptUsage` reads the line and column. At
-  `developer` 1 at the load (`ScriptRuntime::developer`) each position
-  prints its source line and caret from the loader's text
-  (`CompiledScripts::sources`); at 0 `@ <offset>`, the offset vcod's own:
-  every installed function's instructions counted in install order
-  (`UsagePos::offset`), not retail's bytes. `script_usage_prints_offsets_at_developer_0`
-  checks the shape and that the offsets order as retail's
-  (`tests/fixtures/usage/mp_brecourt-probe_usage-dev0.txt`: `probe_usage`
-  184 to 562, `tdm` 7803 and 9302, `_minefields` 44377).
+- vcod's offsets at `developer` 0 are its own: every installed function's
+  instructions counted in install order (`UsagePos::offset`), not retail's
+  bytes. They order as retail's
+  (`tests/fixtures/usage/mp_brecourt-probe_usage-dev0.txt`: `probe_usage` 184
+  to 562, `tdm` 7803 and 9302, `_minefields` 44377).
 
 The entity line:
 
@@ -1394,21 +1304,6 @@ The entity line:
   `script_model` with a model has an object with no script near it. With
   no items placed and `_load.gsc` reaching the `script_model`s, the
   turret is the only one `probe_usage_ents` sees.
-- vcod (`Vm::objects_usage`, `GameHost`'s `read_route` and `store_script`):
-  a read of an unset script field leaves an undefined field
-  (`Cx::touch_field`), a write of `undefined` removes the field, a field
-  counts when its name was interned by the compile (`Program::atom_count`,
-  standing for retail's canonical strings), and each thread's `waittill`
-  and `endon` on the entity are counted as above. vcod counts an entity
-  or HUD element once the VM was handed it (`Heap::reach`: a builtin's
-  return, an entity field's read, a thread's `self` or argument and a
-  notify's argument from the host, an entity the host stores in a struct
-  or array) or a named radiant key was stored on it, and from the spawn a
-  map's `misc_mg42`/`misc_turret` (`misc_turret` takes the same
-  `SP_turret`), a map item and a `script_model` whose `model` key names no
-  brush model, and every launched item (`item::launch`).
-  `script_usage_entities_as_retail` matches count and var usage under
-  every `probe_mode` above and `probe_usage_keys`.
 
 `stringUsage` (0x8084d74 -> 0x809a780, ported in shape):
 
@@ -1419,10 +1314,8 @@ The entity line:
   buckets: %d\n` (65535 minus allocated). VERIFIED (strings, loop).
 - Captured: `total memory alloc buckets: 4580 (1158 instances)`, `total memory
   free buckets: 60955`. VERIFIED.
-- vcod has no tree: instances are the VM interner's live strings,
-  each four header bytes plus text and NUL rounded as `MT_GetSize` does; free
-  buckets list one block per set bit. vcod's own model; 4171 buckets, 1010
-  strings on mp_carentan.
+- vcod has no tree: its counts come from a model of its own over the VM
+  interner's live strings and differ from retail's.
 - The four-byte header. INFERRED (Q3's `RefString`).
 
 ### The stdin console (`Sys_ConsoleInput`, 0x80c5898)
@@ -1541,13 +1434,6 @@ reads `tty_erase` before the copy as 1.1d does (0x80d365a). INFERRED
   `Shutdown tty console` (0x80c6b24) and put back the saved settings with
   `tcsetattr(0, TCSADRAIN)` (0x80c6b35). VERIFIED.
 
-vcod (`crates/server/src/stdin_console.rs`): a thread reads stdin a line at
-a time and the frame loop pushes each non-blank line into the console queue
-(`EngineCore::console`) ahead of `drain_console`. So a line runs on the
-server thread like an rcon or Ctrl-C `quit`, in all three games. vcod ignores
-`SIGTTIN` and `SIGTTOU` as retail does. EOF ends the thread. A read error
-(`EIO` for a background process on its terminal) is retried once a second.
-
 Under CoD1, on a terminal, with `ttycon` not set to 0 (`--set ttycon=0`),
 `crates/server/src/tty_console.rs` runs the editor above instead: the same
 raw mode, keys, history, flushes, completion, prints and exit restore. Its
@@ -1569,12 +1455,6 @@ keep the line reader, as their `ttycon` is forced off (cod2-protocol.md
   `quit`, Ctrl-C, `SIGTERM` and a crash all restore it.
 - `--no-console` leaves stdin unread. Retail has no switch for that:
   `ttycon 0` only turns the line editor off.
-
-Gates: `stdin_console::tests` (a pipe's line arrives, its EOF stops only
-the reading, a line reaches CoD2's and CoD4's servers),
-`server::console_cmds::tests::a_stdin_line_runs_on_the_console` (CoD1),
-`tty_console::tests` (keys to line, history, flushes and completion) and
-`server::console_cmds::tests::a_tab_gets_the_commands_and_cvars`.
 
 ### Pings (`SV_CalcPings`, 0x808cab8)
 
@@ -1626,14 +1506,8 @@ The read schedule:
 - The overwrite matters because the last move acking frame N is sent just
   before the client reads N + 1; stamped with N + 1's time it reads 50.
   Retail's window for that is its frame run. INFERRED.
-- vcod: `Client::stamp_sent` / `stamp_acked` / `calc_ping`,
-  `Server::calc_pings`. A reader thread stamps arrivals, the tick handles them
-  in order at its start, and `Server::ack_stamp` stamps an ack with the newest
-  frame whose messages had gone out at arrival (`Server::frame_sent`),
-  treating retail's frame as instant. A packet held past
-  `MAX_PACKETS_PER_FRAME` from an earlier tick takes the last frame's time.
-  vcod bots read 0 (Q3's rule; retail has no bots).
-- Trap: stamping with the tick's time widens the window to the whole tick. A
+- vcod's bots read 0 (Q3's rule; retail has no bots).
+- Trap: stamping an ack with the tick's time widens the window to the whole tick. A
   loopback `--net-probe` (16 ms cmds) then read 21-50 on the debug build (25
   ms mean tick, loaded host), samples alternating 0 and 50. VERIFIED (capture,
   2026-10-08).
@@ -1723,9 +1597,8 @@ Callers. VERIFIED:
 No browser path calls it; the Local source is a broadcast `getinfo xxx`
 (`CL_LocalServers_f` `0x413710`). VERIFIED.
 
-vcod (`vcod_common::net::lan`) runs the same match on both sides against the
-host's interface addresses (`getifaddrs` on Unix, loopback included) instead
-of the hostname, so a 127.0.1.1 host still sees its LAN; on Windows it
+vcod (`vcod_common::net::lan`) matches against the host's interface addresses
+instead of the hostname, so a 127.0.1.1 host still sees its LAN; on Windows it
 resolves `COMPUTERNAME` as retail does.
 
 ### Bans (`SV_BanUser_f` 0x8084394, `SV_BanNum_f` 0x8084524)
@@ -1753,9 +1626,10 @@ resolves `COMPUTERNAME` as retail does.
   (`BANNED_CDKEY` included). INFERRED (0x8085339..0x80853d9). The reason for a
   banned address cannot be measured; the server no longer answers.
 - vcod: no authorize detour; its list is 1.5's `ban.txt` (`engine::bans`), a line per client of its guid stand-in (off-LAN
-  IPv4 as a big-endian `i32`, LAN 0) and cleaned name. A banned guid's
-  `getchallenge` or `connect` gets `error\nEXE_ERR_BAD_CDKEY`; a LAN client has no guid and
-  is never refused, as on retail. No `Resolving` lines.
+  - vcod makes no authorize detour. An off-LAN IPv4 address as a big-endian
+    `i32` stands in for the guid, its list is 1.5's `ban.txt`
+    (`engine::bans`), and a LAN client has no guid and is never refused, as on
+    retail.
 
 ### Temporary bans on 1.5 (`tempBanUser` 0x8087f2a, `tempBanClient` 0x8088087)
 
@@ -1788,12 +1662,9 @@ cod_lnxded 1.5b, from the asm.
   (0x80de1e0). VERIFIED (strings).
 - The cvar is read at the check, so a change rescales existing bans; nothing
   empties an entry. INFERRED.
-- vcod: an off-LAN address stands in for the guid (`engine::bans::guid_of`); a
-  LAN client is kicked, not banned; the refusal is retail's string at
-  `getchallenge` (`Server::temp_ban_slot`, `engine::bans::TempBans`, shared
-  with CoD2, whose table is the same). The prints carry the stand-in; script
-  `getGuid` stays 0. The table runs on the game clock as retail's (the
-  unscaled clock would age a ban through a match timeout).
+- In vcod an off-LAN address stands in for the guid (`engine::bans::guid_of`),
+  and a LAN client is kicked, not banned; script `getGuid` stays 0. Trap: on
+  the unscaled clock a ban would age through a match timeout.
 
 ### Permanent bans on 1.5 (`banUser` 0x8087f73, `banClient` 0x8087fc7, `unbanUser` 0x808801b)
 
@@ -1844,18 +1715,10 @@ UO. INFERRED (the match).
   dup\r\n3 Other\n4 Baz` lost both dups (`unbanned 2`) and `baz` on an
   unterminated last line was not found; `5   Spaced Name\r\n` went for
   `"spaced name"`; no file gave an empty `print\n`.
-- vcod: 1.5/UO `banUser`/`banClient` use an off-LAN address as the guid
-  (big-endian `i32`) and leave LAN clients alone, as retail does guid 0. The
-  file is retail's format and handling (`engine::bans::BanFile`, also CoD2's
-  `ban.txt`, `cod2-protocol.md` 17.7, in the home path's game folder unless
-  `--ban-file` moves it), checked at
-  `getchallenge` and at the `connect` before the temporary bans with retail's
-  print and refusal;
-  `unbanUser` gives retail's three replies (empty for no file). A ban appended
-  to an unterminated last line runs into it, as on retail. An unban writes
-  the file only when it cut a line; a check reads it again when its time or
-  length changed. Old vcod `<ip>
-  <name>` lines are rewritten as guid lines on open.
+- vcod's guid is the off-LAN address, as above; the file is retail's format
+  and handling (`engine::bans::BanFile`, also CoD2's `ban.txt`,
+  `cod2-protocol.md` 17.7). Old vcod `<ip> <name>` lines are rewritten as guid
+  lines on open.
 
 ### Shutdown (`SV_Shutdown` 0x808ad8c)
 
@@ -1882,15 +1745,9 @@ UO. INFERRED (the match).
   not moved, and the playerstate carries the cmds `SV_UserMove` thought on
   arrival (the probe's two packets after the frame) before the `rcon quit`
   was read. INFERRED (the capture against the Q3 order of a packet's think).
-- vcod (`Server::final_message`) runs the cmds it still holds for the next
-  tick (`replay_moves`, protocol-1.1.md "Clients' cmds run at the tick"),
-  then builds both passes' frames as the snapshot pass does. Before that it
-  repeated the last frame unchanged, which made each message 4 bytes short
-  (43 and 70: no commandTime long). Under the same run it now sends 47 and
-  74 bytes with retail's ops, bit for bit but the clock values. Our
-  plaintext with retail's times in it compresses to retail's 65-byte block,
-  so the one byte is the Huffman codes of the times. VERIFIED (capture and
-  `Huffman::compress_block`).
+- Trap: a final message that repeats the last frame without the cmds still
+  held has no commandTime long and is 4 bytes short (43 and 70). The
+  compressed size also moves by a byte with the Huffman codes of the times.
 - `killserver` (0x8084d3c) calls `0x806dc68`: `SV_Shutdown` between the hunk
   calls, then return; no exit. `SV_Frame` does the same on `sv_killserver` and
   resets it. With `sv_running` (0x833efc0) 0 the event loop skips
@@ -1909,9 +1766,6 @@ UO. INFERRED (the match).
   (`engine::tick`); it has none of the counters.
 - The stdin read's tests are `dedicated` and `stdin_active` (above), which
   `SV_Shutdown` leaves alone, so stdin keeps being read. INFERRED.
-- vcod: the same. Checked 2026-11-13 on a pty and on a pipe: after
-  `killserver` on stdin `getinfo` went unanswered, and a stdin `map
-  mp_harbor` (CoD4: `map mp_crash`) brought the server back.
 
 ### Out-of-band `disconnect`
 
@@ -1932,9 +1786,6 @@ UO. INFERRED (the match).
   playback (0x40eac4); never by a connectionless packet. INFERRED.
 - So a forged `disconnect` cannot cut a fed link, and one arriving while
   challenging reads a stale or zero stamp and drops at once.
-- vcod's client (`NetClient::handle_oob`, `crates/common/src/net/mod.rs`,
-  `DISCONNECT_GUARD`) has the same guard and stamps at the same two live
-  points. Never run against CoDMP.exe: nothing sends this packet.
 
 ### The challenge key (`SV_ConnectionlessPacket` 0x808c63c, `Info_SetValueForKey` 0x80827d4)
 
@@ -1982,13 +1833,6 @@ case alike. VERIFIED (captures).
   and go on: a 1000-byte `getinfo` came back `\challenge\<1000>\protocol\6`
   alone; a 1000-byte `getstatus` as the serverinfo without `challenge`,
   `\pswrd\0\mod\1` still at the end. VERIFIED.
-- vcod (`oob_argv` and `Server::info_pairs` in
-  `crates/server/src/server/connectionless.rs`, `Info::set_value_for_key` in
-  `crates/common/src/net/connectionless.rs`) reads, tokenizes and strips the
-  same, skips an overflowing pair on 1.5/UO, and on 1.1 sends no reply and
-  keeps its level. A loopback A/B of these cases matched retail byte for byte
-  on all three protocols, except 1.5b's archived `g_timeoutsAllowed 2` from
-  its homepath config.
 
 ### `fs_restrict`
 
@@ -2021,12 +1865,8 @@ unless named.
 - `SV_AuthorizeIpPacket` (0x808514c) answers an authorize `demo` verdict with
   `challengeResponse` when restricted, `error\nEXE_ERR_NOT_A_DEMO_SERVER`
   otherwise. INFERRED (decompile).
-- vcod-server (`main.rs`): a non-zero `--set fs_restrict` searches `demomain`
-  for `main` (UO's `uo` stays) and stops with `Corrupted pak0.pk3: %u` on the
-  first non-demo pak, or `Couldn't load default_mp.cfg` without one (the stock
-  1.1 install printed the same `1252304247`). The status builders add `demo`.
-  No authorize, so no `ipAuthorize` branch; the directory filter is not
-  ported, as no restricted vcod-server gets past its paks.
+- vcod does not port the directory filter: no restricted vcod-server gets past
+  its paks.
 
 ### Private slots (`SV_DirectConnect` 0x8085498)
 
@@ -2066,10 +1906,6 @@ with chosen `password` values in turn, `rcon status` for the slots.
   `sv_privateClients 12` read `sv_maxclients -4`).
 - `SV_AddTestClient` searches from 0 (0x8087548), ignoring private slots.
   INFERRED. vcod's bots too.
-- vcod: `svc_direct_connect` keeps its reconnect and zombie arms and searches
-  from `Server::private_clients` unless `password` matches; `svc_info` and the
-  serverinfo follow the cvars live. Same slots, refusals and `getinfo` as
-  retail.
 
 ### The serverinfo string follows every write
 
@@ -2085,10 +1921,6 @@ with chosen `password` values in turn, `rcon status` for the slots.
   `crates/server/src/cvars/registry.rs` are the capture's keys plus those
   two).
 - `SVC_Info` reads the live `sv_hostname->string`. INFERRED (Q3 lineage).
-- vcod: `Server::serverinfo` builds the string from the level's cvar table
-  (every `S` cvar with a value, case-folded order, `sv_pure` from the pak
-  lists); `Server::flush_serverinfo` compares it with configstring 0 once a
-  tick after the script; `getinfo` reads the live `sv_hostname`.
 
 ### Ping limits (`SV_DirectConnect` 0x8085498)
 
@@ -2117,10 +1949,7 @@ with chosen `password` values in turn, `rcon status` for the slots.
   non-zero) after `pure`, then `game` (`fs_game`, when set),
   `sv_allowAnonymous`, `pswrd` (key pushes at `0x808c318`, `0x808c344`).
   VERIFIED (code).
-- vcod: `svc_direct_connect` keeps the first connect's ping on the challenge
-  and runs both tests off the LAN; `svc_info` writes both keys, and `game`
-  under `--set fs_game` (matched against retail, `cod11-front-end.md` 18,
-  "vcod"). Without the authorize detour, vcod's ping is the
+- Without the authorize detour, vcod's ping is the
   `challengeResponse`-to-`connect` round trip.
 
 ### The challenge table (1.1d `SV_GetChallenge` 0x8084d90, `SV_DirectConnect` 0x8085498, `SV_DropClient` 0x8085cf4)
@@ -2175,29 +2004,17 @@ writes).
 - 1.5b and UO time slots on the unscaled clock (0x83ccd88, the pacing's,
   `cod15-protocol-diff.md` 12) and xor with the scaled one (0x83ccd84).
   VERIFIED (operands).
-- vcod: `engine::challenge::Challenges` serves both servers, timed on
-  `svs_time_ms()` (CoD1) and `svs.time` (CoD2); the draw is `(rand() << 16) ^
-  rand() ^ sv_time_ms` (the game clock, 1.5's 0x83ccd84), CoD2's on
-  `svs.time`. Address and port must match, so a connect from another port is
-  refused, as on retail.
-- vcod's own, on all four: what goes out is the draw xored with a SipHash of
-  the address and the draw under a per-process key from the OS
+- vcod's own, on all four games: what goes out is the draw xored with a
+  SipHash of the address and the draw under a per-process key
   (`Challenges::issue`), so a challenge tells nothing of the `rand()` stream
   and one issued to a spoofed address cannot be guessed. The draws and their
-  count are retail's, so the game's stream stays in step (cod2-combat.md
-  9.6, cod4-combat.md 10.9); only the number sent differs.
-- vcod's own, on all four: `vc_maxClientsPerIP` (default 4, 0 off) caps the
-  slots one address holds, connected or on its way in. Past it a
-  `getchallenge` from a socket that holds no slot and a `connect` into a new
-  slot get `error\n\x15Too many clients from your address`, before the
-  challenge or the client slot is taken. Loopback, RFC 1918 and link-local
-  addresses are exempt; bots hold none. Zombies count for a new slot too: an
-  address is refused as well once its live slots and zombies together reach
-  twice the cap, or half the server where that is less but no less than the
-  cap (`engine::link::per_ip_full`). A zombie keeps its slot from everybody
-  else for `sv_zombietime`, so connecting and leaving on one port after
-  another would fill the server under a cap of live slots. Retail has no cap; off the LAN its
-  authorize server stands in front of the challenge, which vcod skips.
+  count are retail's (cod2-combat.md 9.6, cod4-combat.md 10.9).
+- vcod's own, on all four games: `vc_maxClientsPerIP` (default 4, 0 off) caps
+  the slots one address holds, zombies included (`engine::link::per_ip_full`),
+  since a zombie keeps its slot from everybody else for `sv_zombietime`.
+  Loopback, RFC 1918 and link-local addresses are exempt. Retail has no cap;
+  off the LAN its authorize server stands in front of the challenge, which
+  vcod skips.
 
 ### Message pacing (`SV_SendClientMessages` 0x809045c)
 
@@ -2235,12 +2052,8 @@ writes).
   playerstate from null (720 bits), twelve entities at 1-2 bytes against their
   baselines, the two turrets at 8-9 (barrels moved: `angles2[0]` -20 to -63
   and -72), one client. VERIFIED (capture).
-- vcod baselines what it sends after the settle frames (map-cycle doc 3.3);
-  its first snapshot decodes to retail's 2448 bits (293-294 bytes). Trap:
-  without baselines every entity goes against null at 12-34 bytes, 566 in all.
-- vcod: `Client::pace`, `Client::first_packet` and `Client::next_fragment`
-  apply these rules to every message: frame-loop snapshots and downloads, and
-  the gamestate.
+- Trap: without baselines every entity goes against null at 12-34 bytes, 566
+  in all.
 
 ### Clients not in the world: the bare message and the 1 s keepalive
 
@@ -2271,13 +2084,8 @@ writes).
     first, the rest 98-102 ms apart (rate); a 9-byte message 51 ms after the
     last, then every 1000 ms while primed; the first snapshot 15 ms after the
     entering cmd.
-- vcod: `Server::send_unentered` sends a connected or primed client its
-  fragment, blocks or bare message on its turn, paced by `Client::pace`;
-  `enter_world` makes it due at once. Both captures matched: a 9-byte message
-  a frame on loopback; off the LAN 1000 ms apart in both states, the second
-  fragment 926 ms after the first, the first snapshot a tick after the
-  entering cmd. (vcod answers at the next tick start, retail between frames;
-  both add 1000 to the last frame's time.) VERIFIED (capture, same relay).
+- vcod answers at the next tick's start, retail between frames; both add 1000
+  to the last frame's time.
 - 2026-10-18, `--probe-edge watch` joining 1.1d on loopback: gamestate is
   message 1, first snapshot message 2, as retail handles the connect and the
   first client message on arrival between frames and the client answers each
@@ -2321,20 +2129,12 @@ writes).
   48`, as `0x80904d9`..`0x8090546` reads), and the first's off the whole
   message (1548 ms, past the 1 s floor). The first snapshot came 52 ms after
   the last fragment at every rate (the entering cmd makes the client due).
-- vcod-server, same rates: the same gaps within 3 ms. With baselines
-  (2026-10-12) its gamestate is 5 x 1308 + 250 against retail's 5 x 1308 +
-  652: the retail homepath's extra pak lists in configstring 1 (326 bytes) and
-  seven baselines vcod then lacked (77). VERIFIED (capture). vcod writes those
-  baselines (map-cycle doc 3.3).
 - 2026-10-09, a loopback probe on 1.1d `mp_carentan`: six fragments under one
   sequence (5 x 1300 + 645), the first right after the `connect` reply, the
   rest 41, 56, 47, 48, 51 ms apart, one a frame; before them one 9-byte
   `CS_CONNECTED` message. VERIFIED (capture, logging relay).
-- vcod: `Server::send_gamestate` flushes old fragments, sends the first and
-  paces the client; the frame loop sends the rest one a turn. The same probe
-  got the 6718-byte gamestate in five fragments, one a frame. VERIFIED
-  (capture). Past 16384 plain bytes (32768 on UO, whose buffer is double,
-  `coduo-diff.md` 7) vcod warns and sends it whole.
+- Past 16384 plain bytes (32768 on UO, whose buffer is double, `coduo-diff.md`
+  7) vcod warns and sends the gamestate whole.
 
 ### `snaps` (`SV_UserinfoChanged` 0x8086ab4)
 
@@ -2350,7 +2150,6 @@ writes).
   99999): 11394-11496-byte messages at `snaps 10` (five blocks), 4541-4572 at
   `snaps 30` (two). vcod-server sent the same sizes byte for byte. VERIFIED
   (capture, relay, a scratch probe build taking `snaps` from the environment).
-- vcod: `Client::snapshot_msec`, used by the pace and the block count.
 
 ### `g_password` (`ClientConnect`, game.mp.i386.so 0x4246c)
 
@@ -2392,11 +2191,6 @@ with chosen userinfo) and `vcod --net-probe` for the level-boundary drops.
   rcon set `secret`, and both `map_restart` and `map mp_harbor` dropped it
   with `w "GAME_INVALIDPASSWORD"`; the restart also printed `SV_MapRestart_f:
   dropped client 3 - denied!` per client).
-- vcod (`Server::password_denied`,
-  `crates/server/src/server/connectionless.rs`) reads `g_password` from the
-  level's cvar table and tests in `svc_direct_connect` after the full-server
-  check and at both level boundaries before the script's reconnect; its bots
-  are exempt like retail's test clients.
 
 ## Pak checksums and pure servers
 
@@ -2636,11 +2430,6 @@ clients unless named.
   VERIFIED (the instructions). So a 1.1 client that read such a file in
   the menu and reconnects to a pure server on the same map (same feed, no
   restart) sends it. INFERRED.
-- vcod models the fake checksum for CoD1 (`Pk3Fs::fake_checksum`, the
-  `cp` of `pak_checksum::pure_command`): a search path reopen hands it on,
-  and the client clears it at retail's points, 1.1's off the gamestate's
-  feed and `fs_game`, after a download and at an `fs_game` switch, 1.5's
-  and UO's at a new pure list.
 - UO also remembers the last pak that held the name but failed
   `FS_PakIsPure`, and when nothing on the path gave the file it drops the
   game: `Com_Error(1, "EXE_UNPURECLIENTDETECTED\x15\n%s")` with the pak's
@@ -2652,13 +2441,10 @@ clients unless named.
   vcod's are its own (existence probes, parallel prefetch, reads retail
   never makes), so a player with a third-party pak would be dropped where
   retail keeps him and kept where retail drops him.
-- vcod (`pk3::Pk3Fs`): the directories' files are indexed at open, keyed
-  case-blind as the paks are, and ranked as above; a pure search path
-  (`sv_paks` given) takes 1.1's suffixes or 1.5 and UO's extensions and
-  lists no directory but for `svg`. A loose file marks no pak referenced.
-  `--vanilla` and the tests' stock trees read none. A file written after
-  the open is not seen until the next one; retail opens it live. On Linux
-  the dedicated servers' `fopen` matches case; vcod matches case-blind.
+- vcod indexes the directories' files at open, so a file written later is not
+  seen until the next one; retail opens it live. On Linux the dedicated
+  servers' `fopen` matches case; vcod matches case-blind. `--vanilla` and the
+  tests' stock trees read no loose file.
 
 ### The server's check
 
@@ -2725,17 +2511,9 @@ clients unless named.
   it was quit (VERIFIED, by eye in the session). The same probe against
   that vcod-server read 40 zombie messages with `snapFlags` 6 and no
   snapshot before them. VERIFIED (capture).
-- vcod: `Server::send_forced_snapshot` runs before the drop. It sets the
-  slot `Active` and `was_active`, sends an active snapshot at once and files
-  it in the ring. Its playerstate is null and it carries no entities: vcod
-  has no playerstate for a client that never entered the world, and the
-  client only has to leave `CA_PRIMED`. vcod's own.
-  `an_unpure_client_still_loading_is_sent_an_active_snapshot_before_its_w`
-  pins the flags. The same probe against it read the forced snapshot
-  (`snapFlags` 4, no entities) 2 ms after the `cp`, then 40 zombie messages
-  with `w "EXE_UNPURECLIENTDETECTED"` and `snapFlags` 4. VERIFIED (capture,
-  2026-11-24). Whether a retail client now leaves the loading screen and
-  shows the reason is a check for the owner.
+- vcod's `Server::send_forced_snapshot` sends the still loading client one
+  active snapshot before the drop, with a null playerstate and no entities:
+  the client only has to leave `CA_PRIMED`. Not checked on a retail client.
 
 ### Serving a download
 
@@ -2743,12 +2521,10 @@ clients unless named.
   name), `nextdl` (`0x8086168`), `stopdl` (`0x8087960`), `donedl`
   (`0x80879fc`: `SV_SendClientGameState`), `retransdl` (`0x8087a2c`).
   VERIFIED.
-- vcod builds no second gamestate for a `donedl` (or a redirect's
-  `wwwdl done`) while the gamestate is still the last message it sent the
-  client (`Client::gamestate_last`): one message of pipelined `donedl`s
-  would otherwise queue a whole gamestate each. A client's single `donedl`
-  after its download never meets it. vcod's own, as CoD2's and CoD4's
-  (cod2-protocol.md 14).
+- vcod builds no second gamestate for a `donedl` (or a redirect's `wwwdl
+  done`) while the gamestate is still the last message it sent the client: one
+  message of pipelined `donedl`s would otherwise queue a whole gamestate each.
+  The same on CoD2 and CoD4 (cod2-protocol.md 14).
 - `SV_WriteDownloadToClient` (`0x8086290`) opens the file on the next message.
   A refusal is `svc_download`, block 0, size -1, the string with the name
   after `\x15`. VERIFIED (strings `0x80d4838`, `0x80d48c2`, `0x80d48a0`,
@@ -2927,13 +2703,10 @@ Where the key lives:
   `localized_english_iw09.iwd`). CoD4's `localized_code_post_gfx_mp.ff` has
   the same four names. VERIFIED.
 
-vcod (`vcod_common::net::cdkey`) sends the same packet to the same host on its
-own socket and thread, for an off-LAN server, before each `getchallenge`.
-`needcdkey` without a key ends the connect with `EXE_ERR_INVALID_CD_KEY`
-(retail always has a key); with one it resends, and a timeout says that the
-server could not check the key (`JoinError::KeyNotChecked`). The key is `VCOD_CDKEY`, else (1.1 and 1.5) the
-install's `main/codkey`; no registry, no `Com_AppendCDKey` mod key, no CoD2
-5-minute re-send.
+vcod (`vcod_common::net::cdkey`) sends the same packet on its own socket and
+thread. It differs where it has no key: `needcdkey` then ends the connect with
+`EXE_ERR_INVALID_CD_KEY`. It reads no registry, appends no `Com_AppendCDKey`
+mod key and has no CoD2 5-minute re-send.
 
 Live, 2026-10-24, CoD2 1.3. VERIFIED:
 

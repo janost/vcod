@@ -776,18 +776,8 @@ the axis it was handed and rebuilds the position with the current one
 (section 3), so the offset turns with the body's `lerpAngles`: for a
 player, its view angles, pitch included.
 
-vcod: `audio::cues` starts another body's fire sound as a
-`Source::Tag` at its posed `tag_flash` (`BuiltScene::muzzles`, the gun's
-own for a turret), else at the event's position, on all three
-protocols. The ridden body's starts on its own number at the viewmodel's
-`tag_flash` (the muzzle map's view entry), or at the listener under a
-scope, where the view keys no muzzle. `VoiceTable::update` keeps a tag
-voice's start as an offset in its entity's frame: `AnglesToAxis` of
-`BuiltScene::entity_angles` (the interpolated angles, not the yaw a
-player draws with), and the view's basis for the ridden body, whose
-position is the listener's. Retail's ridden body sits at its predicted
-origin, vcod's at the eye; the offset moves with either, so the voice lands
-in the same place.
+Retail's ridden body sits at its predicted origin, vcod's at the eye; the
+offset moves with either, so the voice lands in the same place.
 
 ### `projectileSound`
 
@@ -832,13 +822,9 @@ in the same place.
   one bazooka round rides entity 158 as `eType` 4 for eight snapshots and
   blows on it as `eType` 0, 400 ms after the fire event.
 
-vcod: `audio::missile_sounds` collects every `ET_MISSILE` without
-`EF_NODRAW` in the newest snapshot, and `AudioSystem::set_projectile_sounds`
-holds one entity voice per missile on its weapon's alias through the same
-reconcile as `es.loopSound`. Two differences from retail: it runs once per
-snapshot on the newest one (retail adds `cg.snap`'s entities every frame),
-and a `null.wav` pick starts no voice (divergences below). `the_uo_bazooka_capture_plays_its_projectile_sound_in_flight`
-gates it on the capture.
+Two differences from retail: vcod runs this once per snapshot on the newest
+one (retail adds `cg.snap`'s entities every frame), and a `null.wav` pick
+starts no voice (divergences below).
 
 ---
 
@@ -909,12 +895,6 @@ sounded. Results:
 - A later `origin` write moved it on the wire.
 - It stayed in every snapshot to the end of the run.
 - 171 entered at 12050 the same way. 172 never rode a snapshot.
-
-vcod-server: `playSound` sets `GEntity::broadcast`, `crate::game::wire`
-builds a `script_origin` or trigger once it is set (it sends neither
-otherwise), and the snapshot pass moves every broadcast entity, a player's
-included, into the unculled set beside the missiles. The same probe against
-vcod-server prints the same lines.
 
 VERIFIED live, `client-probes/probe_playersound` on
 `mp_carentan` under `tools/run_probe.sh`, two `--probe-edge watch` clients
@@ -1273,22 +1253,11 @@ the ambients are 2D loops (`local`).
   which starts one dword past it, and `S_Init` (`0x44fe60`, at `0x450029`)
   writes 1, 1, 0 into it, so `snd_restart` ends a fade at full volume.
   VERIFIED, the save's range and the three stores.
-- vcod: a stream goes through `audio/stream.rs`, which takes a file above
-  the mixer rate down to it chunk by chunk with the linear interpolation
-  the bank uses for loaded files. `snd_restart` restarts the ambient from
-  the top, as above, and reopens every other stream (dialog, quick chat,
-  `musicPlay`, a stream an in-game menu played) with its picked row, its
-  current volume and its pitch at kira's playback position in seconds,
-  which `stream::Resampled` keeps on the file's timeline at any mixer rate.
-  Retail saves a fraction of the length; for the same file the two land on
-  the same spot. A `musicStop` fade goes on at its rate, and `soundFade`'s
-  master fade is back at full. With no game up nothing is saved: the main
-  menu stops every sound and replays its music, as above. It opens the
-  output device again too. A device that goes away, or that is missing at
-  the start, vcod opens again by itself (`AudioSystem::watch_device`), its
-  streams going on the same way, the main menu's music from the top and
-  the master fade where it was. Loaded
-  (non-streamed) sounds end, as in retail, which saves only stream slots.
+- vcod saves a stream's position in seconds where retail saves a fraction of
+  the length; for the same file the two land on the same spot. Unlike retail
+  it opens a device that went away, or was missing at the start, again by
+  itself (`AudioSystem::watch_device`). Loaded (non-streamed) sounds end, as
+  in retail, which saves only stream slots.
 
 ### `musicPlay` and `musicStop`
 
@@ -1323,13 +1292,7 @@ the ambients are 2D loops (`local`).
   closed and the update skipped; with a positive rate it is capped at the
   target. VERIFIED, the decompilation. The volume then feeds the Miles
   volume through the master (`0x44f100`). VERIFIED.
-- vcod: `o` plays on a reserved entity (`cues::MUSIC_ENTITY`) that no cue
-  replaces and the stream pool does not steal, only while the last track's
-  voice is gone; `p 0` stops it, `p N` ramps the voice's volume down at
-  `-volume / N` per ms of wall time and stops it once below 0, and a
-  second `p N` leaves a ramp alone. A negative fade (the server refuses to
-  send one) stops at once. Stock MP scripts never send `o` or `p`
-  (section 9).
+- Stock MP scripts never send `o` or `p` (section 9).
 
 ### `soundFade`
 
@@ -1370,15 +1333,9 @@ the ambients are 2D loops (`local`).
   So a remote client's fade survives map changes and disconnects. INFERRED
   from that list. `ui_mp_x86.dll`'s wrapper for syscall 40 (`0x400193f0`)
   has no caller. VERIFIED, no call, jump or pointer to it.
-- vcod: `q` sets the same target and rate; `AudioSystem::step` advances the
-  level by the wall milliseconds since the last step and multiplies it into
-  the master gain of every voice. A landing on 0, or `q 0 0`, stops every
-  sound. `snd_restart` puts the fade back at full. vcod ignores a `q`
-  whose level is infinite or NaN, and caps the gain it hands kira at
-  +12 dB and a playback rate at 8 (`audio/handle.rs`): bounds on a hostile
-  server, above `q 2 0` on a full alias. The server's
-  `soundFade`, `musicPlay` and `musicStop` send retail's text to every
-  client (`crates/server/src/game/builtins/sound.rs`).
+- vcod ignores a `q` whose level is infinite or NaN, and caps the gain at +12
+  dB and a playback rate at 8 (`audio/handle.rs`): bounds on a hostile server,
+  above `q 2 0` on a full alias.
 
 ---
 

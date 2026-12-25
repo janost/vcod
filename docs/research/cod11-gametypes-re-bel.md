@@ -87,10 +87,6 @@ INFERRED: a broadcast and a one-client form of the same command.
 comment in `spawnPlayer` and from the friendly-fire warning;
 `announcement` carries every round message.
 
-vcod: `builtins::io::announcement`, the message packed by
-`message::construct` as `iPrintLn`'s is. The client draws `c` in the bold
-message window (`cod11-chat.md` 3.3).
-
 ## 4. `trigger_use`, `setHintString` and the use key
 
 ### 4.1 Hint strings
@@ -145,13 +141,9 @@ the hint is `ent+0xdc`, a zero hint skips the entity, and the string is
 `ent+0xd8` unless it reads 0xff. INFERRED: a stock `re` pickup trigger
 shows `HINT_ACTIVATE` with the objective's hint string.
 
-vcod: `item::activate_ent` scores `trigger_use` rows beside items and
-turrets, centred on their absolute box. The use key's `Activate::Trigger`
-raises the `trigger` notify with the cmd's other engine notifies, outside
-`G_RunFrame`'s trigger queue. `trigger::touched` skips `trigger_use`;
-`cursor_hint_pass` returns the trigger's hint and string; `setHintString`
-lives in `builtins::entity`. Trap: firing a `trigger_use` on contact with
-the use key held is wrong (on the stock maps only `re` would notice).
+Trap: the use key fires a `trigger_use` through this scoring only. Firing it
+on contact with the key held is wrong, and of the stock maps only `re`'s would
+show it.
 
 The use reach is measured in 7.2 (the pickup bullet). Still unchecked
 against the wire: the hint fields a retail client reads while aimed at an
@@ -193,17 +185,8 @@ same 10-second `bel_alive_tick` lines.
 
 Differences seen in that run, none specific to these gametypes:
 
-- Ours played the allied move-in sound once before the restart as well as
-  after it; retail played it only after. VERIFIED, the two command
-  sequences. INFERRED, a run artefact, not a divergence: the first
-  `sayMoveIn` (`_teams.gsc`) waits two seconds from level start, and ours'
-  debug build spent the four seconds before the first probe loading the
-  map (its snapshots read `t=1950` three seconds after the connect,
-  retail's `t=11100`), so on ours the probes were already in when it ran.
 - The restart rebroadcasts configstrings 3, 12 and 13 on retail, with `t\0`
-  in 3. vcod's restart now replays the level's write log and sends the
-  same burst in retail's order (`cod11-map-cycle.md` 4.5,
-  `tests/mapchange_ab.rs`).
+  in 3 (`cod11-map-cycle.md` 4.5).
 - The stock scripts reach `addTestClient` only from their commented-out
   `scr_numbots` debug thread (`cod11-gsc-object-model.md` 25).
 
@@ -444,9 +427,8 @@ configstring `0x14 + n`.
   `eflags_v22_to_v1` maps to 1.1's 0x1000 and 0x40000; 1.5 tests 1.1's
   bits.
 
-vcod (`crates/client/src/head_icon.rs`) draws the head icon and all four
-arms. Arm 3 needs a mod's `.voice` files: stock paks ship none
-(cod11-quick-chat.md 4).
+Arm 3 needs a mod's `.voice` files: stock paks ship none (cod11-quick-chat.md
+4).
 
 ### 7.4 `objective_position` detaches
 
@@ -460,14 +442,11 @@ book fell.
 
 ### 7.5 Head icons and the model index on the wire, and the drop's landing
 
-vcod's `ClientSim::to_entity` writes `.headicon` and `.headiconteam` into
-`iHeadIcon` and `iHeadIconTeam`, mirrored at the end frame, with 7.3's
-unset reads (`""`, `"none"`, and `""` for `.statusicon`). VERIFIED,
-`gametypes_ab` against the retail capture: a client that never had a model
-sends `modelindex` 0, not the first empty model slot, so vcod's
-`client_model_index` never matches `""` against the table.
+VERIFIED, the retail capture: a client that never had a model sends
+`modelindex` 0, not the first empty model slot. An unset `.headicon`,
+`.headiconteam` and `.statusicon` read as in 7.3.
 
-Left alone. VERIFIED, the log fixture and ours: the landing after
+VERIFIED, the log fixture and ours: the landing after
 `setOrigin` 1.66 units over the 1.8-degree grade at the drop point settles
 at y -987.99 on retail and -987.96 on ours; the gate compares the log's
 coordinates to the unit. VERIFIED, two retail runs that set the player
@@ -606,12 +585,9 @@ callback, 3 s later with no spawn, and straight after a `spawn`, on 1.1d,
   (0, -180, 0) on 1.5b and UO, where the spot's are (0, 180, 0). 8.6 has
   why.
 
-vcod: `sessionteam` reads "spectator" from the connect. Under a game
-module a client enters at the origin with `delta_angles` 0
-(`enter_world`); parking it at the map's first spawn with that spot's view
-is wrong, since a script reads that as `origin` and the client as
-`ps.origin`. A server with no scripts still parks it at the map's spawn,
-since nothing would ever spawn it.
+Trap: a client parked at the map's first spawn with that spot's view is wrong,
+since a script reads that as `origin` and the client as `ps.origin`. vcod does
+it only on a server with no scripts, where nothing would ever spawn him.
 
 ### 8.6 The origin and angles a script reads straight after `spawn`
 
@@ -673,11 +649,6 @@ The measurements:
   -0.00680161 on both. Both rest on those builds' stored floats in the
   slide's gravity, the tail and the trace's end point (cod15-movement.md
   7), which vcod follows there and matches at every height.
-
-vcod: the `spawn` builtin runs the think on a fresh sim
-(`game/builtins/entity.rs`, `spawn_think`) and writes the origin it leaves
-and, for a playing client, (0, the think's view yaw, 0); a spectator or an
-intermission camera keeps the angles the script passed.
 
 ### 8.7 The spawn picks and the menu answer's clock
 

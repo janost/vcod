@@ -1365,13 +1365,7 @@ is the one the last cmd left: `ClientThink_real` copies `pm.mins` into
 it after the blockage. INFERRED. The handler's think frees the
 entity (`ENT_HANDLER_PLAYER_BLOCK`). INFERRED.
 
-vcod-server spawns it off `Pmove::mantle_started`
-(`Cod4Level::spawn_mantle_block`): an entity with no classname, which no
-snapshot carries, and a box of contents 0x10000 in every other player's
-pmove (`Body4` with an owner; `SV_Trace` skips an entity its pass entity
-owns), freed in the frame's entity pass once its time comes. It takes an
-entity number as retail's does. No gate replays a second player against a
-mantle yet.
+No capture replays a second player against a mantle.
 
 ### 17.5 The anims
 
@@ -1391,17 +1385,12 @@ mantle yet.
   `BG_AnimScriptEvent` (0x8050194) with event 3, not continuing, forced
   (0x8051716). Event 3 is `JUMP` (`animEventTypesStr`, 0x826aa40).
   VERIFIED (the instructions, the table).
-- vcod: `pmove::anim::mantle` and the jump event in `mantle::mantle_move`.
-  `cod4_moves_ab` replays the mantle capture with the anim script and
-  compares `legsAnim`, `torsoAnim`, `legsTimer` and `torsoTimer` on every
-  row: all exact, resynced and free. Before the change 8 `legsAnim` rows
-  and 2 rows of each other word were wrong. The capture's up clip shows
-  as `legsAnim` 0x23d (61 with the toggle), the over clip 57, then the
-  jump's 0x29b (155, `pb_standjump_takeoff`) with `torsoAnim` 0x200 and
-  both timers 39, then the land's 154. VERIFIED (the gate). The capture
-  is the mantler's own playerstate; the body others are sent copies these
-  words, which `cod4::wire_ab`'s walk gates (cod4-combat.md 11). No
-  capture of a second client watching a mantle yet. INFERRED.
+- The capture's up clip shows as `legsAnim` 0x23d (61 with the toggle), the
+  over clip 57, then the jump's 0x29b (155, `pb_standjump_takeoff`) with
+  `torsoAnim` 0x200 and both timers 39, then the land's 154. VERIFIED (the
+  capture). It is the mantler's own playerstate; the body others are sent
+  copies these words (cod4-combat.md 11). No capture of a second client
+  watching a mantle yet.
 
 ### 17.6 The sampler
 
@@ -1445,20 +1434,8 @@ with its stores:
 - `XAnimGetLengthMsec` (0x81b726c): `fild` of `numframes`, `fdiv` by
   `framerate`, `fmul` by the float 1000 (0x8209664), stored,
   `cvttss2si`. VERIFIED (the instructions).
-- vcod: `pmove::mantle::Clip` holds a `rootmotion::RootClip` and samples
-  through `RootClip::abs_delta`, the corpse's sampler (cod4-collision.md
-  3.4.1.8.2.2) on `F80`, plus the `+ 0`. The length and
-  `angle_multiply` (`VectorAngleMultiply`) run on `F80` too. Before, the
-  mantle ran its own copy of the sampler in `f64`, the kept fraction and
-  the `mins + size * q` sum each rounded at 53 bits. VERIFIED (the code).
-- No mantle bit moved. The `f64` sampler against `RootClip`'s over the
-  ten stock `PLAYER_MANTLE` clips of `common_mp`, at every `t / len` a
-  mantle passes and at 200001 even fractions over 0..1 (2005451 samples),
-  gave the same bits at each; the lengths match (833 ms for
-  `mp_mantle_up_57` down to 233 for `player_mantle_over_low`); the `f64`
-  and `F80` turns agree on 2000000 random yaws and vectors.
-  `cod4_moves_ab` keeps the mantle row exact: 297 rows, all free-run, 0
-  error. VERIFIED (the run, ours).
+- The mantle clips run 233 ms (`player_mantle_over_low`) to 833
+  (`mp_mantle_up_57`).
 - No stock clip runs the 256-frames-or-more key path. In `common_mp` and
   every `mp_*` zone the clips of 256 frames or more with a root part are
   nine looping stand, crouch and prone idles and aims (`pb_stand_alert`
