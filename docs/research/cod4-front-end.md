@@ -579,7 +579,7 @@ editor picked).
   search path. VERIFIED (`cod4_front_plays_its_menu_sounds_and_music`).
 - vcod builds the front end's alias table from `code_post_gfx_mp`,
   `localized_code_post_gfx_mp` and `ui_mp` (and a mod's `mod.ff`), their
-  loaded sounds on the search path's overlay (`cod4_fly::front_sounds`),
+  loaded sounds on the search path's overlay (`HudAssets::load_front`),
   each time the front end comes up over a game's table. A `play` plays
   its alias at the listener (`AudioSystem::play_local`); the topmost
   drawn menu's `soundName` (`ScriptMenus::music`) runs on the music slot,

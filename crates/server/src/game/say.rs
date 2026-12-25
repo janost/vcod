@@ -221,8 +221,9 @@ impl GameHost {
         )
     }
 
-    /// `OnSameTeam` (0x64aec): both on one team, and that team not 0.
-    fn same_team(&mut self, cx: &mut Cx, a: usize, b: usize) -> bool {
+    /// `OnSameTeam` (1.1 0x64aec, CoD4 0x80c8c88): both on one team, and
+    /// that team not 0.
+    pub(crate) fn same_team(&mut self, cx: &mut Cx, a: usize, b: usize) -> bool {
         let ta = self.client_field(cx, a, "sessionteam");
         let tb = self.client_field(cx, b, "sessionteam");
         match (ta, tb) {

@@ -132,6 +132,13 @@ jobs:
       - name: Test
         run: cargo test --workspace --lib --bins --tests --locked --no-fail-fast
 
+      # The renderer's pipelines on the runner's own adapter, WARP.
+      - name: Pipelines on DX12
+        env:
+          VCOD_REQUIRE_GPU: 1
+          WGPU_BACKEND: dx12
+        run: cargo test -p vcod --lib --locked renderer::pipeline_check -- --nocapture
+
   # Cargo.toml's rust-version. Skipped under nightly.yml, as windows is.
   msrv:
     if: github.event_name != 'schedule' && github.workflow == 'CI'

@@ -594,7 +594,7 @@ impl BlastBox {
     /// A non-brush entity's `r.absmin` and `r.absmax` off its `mins` and
     /// `maxs`: each sum stored, then 1 off or on and stored
     /// (0x817e626..0x817e6ca).
-    fn linked(origin: Vec3, mins: Vec3, maxs: Vec3) -> Self {
+    pub(crate) fn linked(origin: Vec3, mins: Vec3, maxs: Vec3) -> Self {
         BlastBox {
             origin,
             lo: (origin + mins) - Vec3::ONE,

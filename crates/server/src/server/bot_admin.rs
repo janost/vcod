@@ -160,7 +160,10 @@ pub(crate) fn manage<H: AdminHost>(h: &mut H) {
     let Some(l) = h.ledger() else {
         return;
     };
-    let due = l.last_pass.is_none_or(|t| now.wrapping_sub(t) >= PASS_MS);
+    // Before 0 the clock has started again since.
+    let due = l
+        .last_pass
+        .is_none_or(|t| !(0..PASS_MS).contains(&now.wrapping_sub(t)));
     if !due && !l.dirty {
         return;
     }
@@ -488,7 +491,7 @@ impl AdminHost for Server {
         }
     }
 
-    /// Starts from `--bots-shoot` and the default level, and forgets the
+    /// Starts from `--bots-peaceful` and the default level, and forgets the
     /// pins, levels and landings of bots gone since the last pass.
     fn apply_settings(&mut self, s: Settings) {
         if s.shoot != self.game.module.bot_admin.shoot {

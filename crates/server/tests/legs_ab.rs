@@ -972,7 +972,8 @@ fn drawn_feet(draw_ms: i32) -> Option<(usize, f32)> {
     let (mut worst, mut compared) = (0.0f32, 0);
     let mut r = first - LEAD_MS;
     while r + LEAD_MS <= last {
-        let &(t, tr, l, to) = snaps.iter().rev().find(|s| s.0 - LEAD_MS <= r)?;
+        let snap = snaps.iter().rev().find(|s| s.0 - LEAD_MS <= r);
+        let &(t, tr, l, to) = snap.expect("a snapshot by the drawn frame");
         let at = Times {
             clock_ms: r,
             snapshot_ms: t,

@@ -227,6 +227,30 @@ mod tests {
         assert_eq!(tdm.enemy(true, None), None);
     }
 
+    /// The class prefixes against the stock maps' lumps: each finds both
+    /// sides, apart.
+    #[test]
+    fn a_stock_map_holds_both_sides_spawns() {
+        use vcod_common::testing::{game_fs_11, stock_file, uo_fs};
+        for (fs, rows) in [
+            (game_fs_11(), [("mp_carentan", "sd"), ("mp_brecourt", "re")]),
+            (uo_fs(), [("mp_foy", "bas"), ("mp_cassino", "ctf")]),
+        ] {
+            let Some(fs) = fs else { continue };
+            for (map, gametype) in rows {
+                let bsp = stock_file(&fs, &format!("maps/mp/{map}.bsp"));
+                let all = spawns(&vcod_common::bsp::parse(&bsp).unwrap().entities);
+                let means = SideMeans::of(&all, gametype_prefixes(SpawnGame::Cod1, gametype));
+                let (axis, allies) = (means.enemy(false, None), means.enemy(true, None));
+                assert!(
+                    axis.is_some() && allies.is_some(),
+                    "{map} {gametype}: {means:?}"
+                );
+                assert_ne!(axis, allies, "{map} {gametype}");
+            }
+        }
+    }
+
     #[test]
     fn attack_and_defend_resolve_through_the_role() {
         let ents = r#"

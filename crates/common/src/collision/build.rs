@@ -10,6 +10,7 @@ use super::masks::{
 };
 use super::walk::TraceInput;
 use super::{BrushPlanes, CollisionWorld, ModelTri, Prim, StaticModels, WorldClip, WorldPatch};
+use crate::bounds::Bounds;
 use crate::leafwalk::{Item, LeafWalk};
 use crate::mapworld::{MapWorld, Partition};
 use crate::net::protocol::ENTITYNUM_WORLD;
@@ -65,20 +66,40 @@ pub(super) fn partition_owners(bsp: &MapWorld) -> (Vec<u32>, Vec<u32>) {
 
 #[derive(Clone)]
 pub(super) struct BvhNode {
-    pub(super) lo: Vec3,
-    pub(super) hi: Vec3,
+    pub(super) bounds: Bounds,
+    /// The middle of the box, which orders two children.
+    pub(super) mid: Vec3,
     /// leaf: absolute prim index; internal: left child
     pub(super) first: u32,
     /// internal: right child; leaf: unused
     pub(super) second: u32,
     /// 0 = internal, otherwise leaf covering `count` prims starting at `first`
     pub(super) count: u32,
-    /// Whether the subtree holds a prim outside model 0, all the walk after
+    /// What the subtree holds, as the bits below.
+    pub(super) kinds: u8,
+}
+
+impl BvhNode {
+    pub(super) const BRUSH: u8 = 1;
+    /// Anything but a brush.
+    pub(super) const PART: u8 = 2;
+    /// The same of a submodel, all the walk after
     /// [`CollisionWorld::clip_leaf_walk`] clips.
-    pub(super) rest: bool,
-    /// Whether the subtree holds a brush or a patch, which
-    /// [`TraceInput::misses`] never culls.
-    pub(super) loose: bool,
+    pub(super) const MODEL_BRUSH: u8 = 4;
+    pub(super) const MODEL_PART: u8 = 8;
+    /// A brush or a patch, which [`TraceInput::misses`] never culls.
+    pub(super) const LOOSE: u8 = 16;
+
+    fn new(lo: Vec3, hi: Vec3, first: u32, second: u32, count: u32) -> BvhNode {
+        BvhNode {
+            bounds: Bounds::new(lo, hi),
+            mid: (lo + hi) * 0.5,
+            first,
+            second,
+            count,
+            kinds: 0,
+        }
+    }
 }
 
 /// A brush as clip planes plus its axial bounds for the cheap reject: a
@@ -442,68 +463,57 @@ impl CollisionWorld {
         let split = t.prims.len();
         t.prims.extend(static_prims);
 
-        // The static models sit in a subtree of their own under the root,
-        // which the world's walk never enters: the static pass clips them
-        // after it, and mixed in they widen every box a player's sweep
-        // enters. A world of static models alone is that subtree.
+        // The static models sit in a tree of their own: mixed in they widen
+        // every box a player's sweep enters.
         let mut nodes = Vec::new();
-        let models_root = if split == t.prims.len() || split == 0 {
-            if !t.prims.is_empty() {
-                build_bvh(&mut t.prims, 0, &mut nodes);
-            }
-            if split == 0 && !t.prims.is_empty() {
-                0
-            } else {
+        let (world_prims, model_prims) = t.prims.split_at_mut(split);
+        let mut tree = |prims: &mut [(Prim, Vec3, Vec3)], base| {
+            if prims.is_empty() {
                 u32::MAX
+            } else {
+                build_bvh(prims, base, &mut nodes)
             }
-        } else {
-            nodes.push(BvhNode {
-                lo: Vec3::ZERO,
-                hi: Vec3::ZERO,
-                first: 0,
-                second: 0,
-                count: 0,
-                rest: true,
-                loose: true,
-            });
-            let (world_prims, model_prims) = t.prims.split_at_mut(split);
-            let wi = build_bvh(world_prims, 0, &mut nodes);
-            let mi = build_bvh(model_prims, split as u32, &mut nodes);
-            let (w, m) = (&nodes[wi as usize], &nodes[mi as usize]);
-            nodes[0] = BvhNode {
-                lo: w.lo.min(m.lo),
-                hi: w.hi.max(m.hi),
-                first: wi,
-                second: mi,
-                count: 0,
-                rest: true,
-                loose: true,
-            };
-            mi
         };
+        let world_root = tree(world_prims, 0);
+        let models_root = tree(model_prims, split as u32);
         // Children sit after their parent, so one pass from the back sees
         // both before it.
         for i in (0..nodes.len()).rev() {
             let n = &nodes[i];
-            nodes[i].rest = if n.count > 0 {
-                t.prims[n.first as usize..][..n.count as usize]
-                    .iter()
-                    .any(|(prim, _, _)| match *prim {
-                        Prim::Brush(b) => brushes[b as usize].model != 0,
-                        Prim::Terrain(p) => terrain_model[p as usize] != 0,
-                        Prim::Patch(p) => patches[p as usize].model != 0,
-                        _ => true,
-                    })
+            nodes[i].kinds = if n.count > 0 {
+                t.prims[n.first as usize..][..n.count as usize].iter().fold(
+                    0,
+                    |kinds, (prim, _, _)| {
+                        let (own, of_model, model) = match *prim {
+                            Prim::Brush(b) => (
+                                BvhNode::BRUSH,
+                                BvhNode::MODEL_BRUSH,
+                                brushes[b as usize].model,
+                            ),
+                            Prim::Terrain(p) => (
+                                BvhNode::PART,
+                                BvhNode::MODEL_PART,
+                                terrain_model[p as usize],
+                            ),
+                            Prim::Patch(p) => (
+                                BvhNode::PART,
+                                BvhNode::MODEL_PART,
+                                patches[p as usize].model,
+                            ),
+                            _ => (BvhNode::PART, 0, 0),
+                        };
+                        kinds
+                            | own
+                            | if model != 0 { of_model } else { 0 }
+                            | if TraceInput::tight(*prim) {
+                                0
+                            } else {
+                                BvhNode::LOOSE
+                            }
+                    },
+                )
             } else {
-                nodes[n.first as usize].rest || nodes[n.second as usize].rest
-            };
-            let n = &nodes[i];
-            nodes[i].loose = if n.count > 0 {
-                t.prims[n.first as usize..][..n.count as usize]
-                    .iter()
-                    .any(|(prim, _, _)| !TraceInput::tight(*prim))
-            } else {
-                nodes[n.first as usize].loose || nodes[n.second as usize].loose
+                nodes[n.first as usize].kinds | nodes[n.second as usize].kinds
             };
         }
 
@@ -572,8 +582,13 @@ impl CollisionWorld {
             leaf_walk,
             tri_listed,
             nodes,
+            world_root,
             models_root,
-            prims: t.prims,
+            prims: t
+                .prims
+                .into_iter()
+                .map(|(prim, lo, hi)| (prim, Bounds::new(lo, hi)))
+                .collect(),
             water,
             nodrop,
             model_linked: bsp.models.iter().map(|_| AtomicBool::new(true)).collect(),
@@ -644,15 +659,7 @@ fn build_bvh(prims: &mut [(Prim, Vec3, Vec3)], base: u32, nodes: &mut Vec<BvhNod
         chi = chi.max(c);
     }
     let idx = nodes.len() as u32;
-    nodes.push(BvhNode {
-        lo,
-        hi,
-        first: base,
-        second: 0,
-        count: prims.len() as u32,
-        rest: true,
-        loose: true,
-    });
+    nodes.push(BvhNode::new(lo, hi, base, 0, prims.len() as u32));
     if prims.len() <= 4 {
         return idx;
     }

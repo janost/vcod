@@ -19,41 +19,41 @@ fn cod4_live_sprint_out_of_a_crouch_stays_standing() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, _| {
-        spawned.as_ref()?;
-        let step = |s: &mut Cod4Session, ms: u64| {
-            let end = since(t0) + Duration::from_millis(ms);
-            while since(t0) < end {
-                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-                s.scene();
-                s.take_commands();
-                s.take_fired();
-                clk_sleep(Duration::from_millis(16));
+    let Some((crouched, sprinted, stance, after)) =
+        live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
+            let step = |s: &mut Cod4Session, ms: u64| {
+                let end = since(t0) + Duration::from_millis(ms);
+                while since(t0) < end {
+                    s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                    s.scene();
+                    s.take_commands();
+                    s.take_fired();
+                    clk_sleep(Duration::from_millis(16));
+                }
+            };
+            let flags = |s: &Cod4Session| {
+                let f = s.client().snapshots.last();
+                f.and_then(|f| f.ps.get("pm_flags")).unwrap_or(0)
+            };
+            step(s, 3000);
+            s.input.effect(&Effect::Impulse(Action::Crouch), &[]);
+            step(s, 800);
+            let crouched = (s.input.keys.stance, flags(s) & pmf::DUCKED != 0);
+            s.input.key(Action::Forward, true);
+            s.input.key(Action::Sprint, true);
+            let mut sprinted = false;
+            for _ in 0..10 {
+                step(s, 100);
+                sprinted |= flags(s) & pmf::SPRINTING != 0;
             }
-        };
-        let flags = |s: &Cod4Session| {
-            let f = s.client().snapshots.last();
-            f.and_then(|f| f.ps.get("pm_flags")).unwrap_or(0)
-        };
-        step(s, 3000);
-        s.input.effect(&Effect::Impulse(Action::Crouch), &[]);
-        step(s, 800);
-        let crouched = (s.input.keys.stance, flags(s) & pmf::DUCKED != 0);
-        s.input.key(Action::Forward, true);
-        s.input.key(Action::Sprint, true);
-        let mut sprinted = false;
-        for _ in 0..10 {
-            step(s, 100);
-            sprinted |= flags(s) & pmf::SPRINTING != 0;
-        }
-        s.input.key(Action::Sprint, false);
-        s.input.key(Action::Forward, false);
-        step(s, 1000);
-        Some((crouched, sprinted, s.input.keys.stance, flags(s)))
-    }) else {
+            s.input.key(Action::Sprint, false);
+            s.input.key(Action::Forward, false);
+            step(s, 1000);
+            (crouched, sprinted, s.input.keys.stance, flags(s))
+        })
+    else {
         return;
     };
-    let (crouched, sprinted, stance, after) = r.expect("never spawned");
     assert_eq!(crouched, (Stance::Crouch, true));
     assert!(sprinted, "never sprinted");
     assert_eq!(stance, Stance::Stand);
@@ -70,8 +70,7 @@ fn cod4_live_an_old_school_jump_is_predicted() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, _| {
-        spawned.as_ref()?;
+    let Some((up, stats)) = live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
         let mut top = f32::MIN;
         let mut run = |s: &mut Cod4Session, ms: u64| {
             let end = since(t0) + Duration::from_millis(ms);
@@ -92,11 +91,10 @@ fn cod4_live_an_old_school_jump_is_predicted() {
         s.input.key(Action::Jump, true);
         run(s, 100);
         s.input.key(Action::Jump, false);
-        Some((run(s, 1500) - ground, s.predictor.stats))
+        (run(s, 1500) - ground, s.predictor.stats)
     }) else {
         return;
     };
-    let (up, stats) = r.expect("never spawned");
     // Past the stock 39; a roof over the spawn stops it at 43.
     assert!((41.0..64.5).contains(&up), "{up}");
     assert!(stats.cmds_run > 50, "{stats:?}");
@@ -177,101 +175,100 @@ fn cod4_live_saw_mounts_fires_clamps_and_lets_go() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_backlot", None, &sets, |s, spawned, t0, _| {
-        spawned.as_ref()?;
-        let step = |s: &mut Cod4Session, ms: u64| {
-            let end = since(t0) + Duration::from_millis(ms);
-            while since(t0) < end {
-                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-                s.take_commands();
-                clk_sleep(Duration::from_millis(16));
+    let Some((hint, weapon, mounted, jitter, firing, fired, yaw, released, placed, reticle)) =
+        live_join_on("mp_backlot", None, &sets, |s, _, t0, _| {
+            let step = |s: &mut Cod4Session, ms: u64| {
+                let end = since(t0) + Duration::from_millis(ms);
+                while since(t0) < end {
+                    s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                    s.take_commands();
+                    clk_sleep(Duration::from_millis(16));
+                }
+            };
+            let ps = |s: &Cod4Session, n: &str| {
+                s.client()
+                    .snapshots
+                    .last()
+                    .and_then(|f| f.ps.get(n))
+                    .unwrap_or(0)
+            };
+            let gun = |s: &Cod4Session| {
+                let f = s.client().snapshots.last().unwrap();
+                f.entities.iter().find(|e| e.number() == GUN).cloned()
+            };
+            step(s, 2500);
+            s.command("setviewpos -770 68 320 0");
+            s.view = [0.0, 0.0];
+            step(s, 1500);
+            let hint = (ps(s, "cursorHint"), ps(s, "cursorHintEntIndex"));
+            let weapon = gun(s).map(|e| ent_u32(&e, "weapon"));
+            s.input.key(Action::Use, true);
+            step(s, 200);
+            s.input.key(Action::Use, false);
+            step(s, 300);
+            let mounted = (
+                ps(s, "eFlags") & 0x300,
+                ps(s, "viewlocked"),
+                ps(s, "viewlocked_entNum"),
+            );
+            // The gunner's crosshair is the gun's own reticle.
+            let reticle = vcod_cod4::testing::cod4_install().and_then(|install| {
+                let mut hud = crate::cod4_hud::Cod4Hud::default();
+                hud.load(&install.root().join("main"), "mp_backlot");
+                let v = s.scene()?.view;
+                let shell = crate::console::shell::Shell::new();
+                let q = hud.crosshair(s, &v, [0.75, 0.5], (1280.0, 960.0), &shell);
+                let name = weapon_list(s.gamestate().unwrap())
+                    .get(weapon? as usize - 1)?
+                    .clone();
+                Some((q, hud.weapon_hud(&name)?.reticle.center_size))
+            });
+            let origin =
+                |s: &Cod4Session| [0, 1, 2].map(|k| f32::from_bits(ps(s, &format!("origin[{k}]"))));
+            let barrel = |s: &Cod4Session| {
+                gun(s).map_or(f32::NAN, |e| {
+                    f32::from_bits(ent_u32(&e, "lerp.u.anonymous.data[1]"))
+                })
+            };
+            let mut placed = vec![(barrel(s), origin(s))];
+            let seq0 = gun(s).map_or(0, |e| ent_u32(&e, "eventSequence"));
+            s.input.key(Action::Attack, true);
+            let mut jitter = false;
+            let mut firing = false;
+            for _ in 0..20 {
+                step(s, 50);
+                jitter |= ps(s, "viewlocked") == 2;
+                firing |= gun(s).is_some_and(|e| ent_u32(&e, "lerp.eFlags") & 0x40 != 0);
             }
-        };
-        let ps = |s: &Cod4Session, n: &str| {
-            s.client()
-                .snapshots
-                .last()
-                .and_then(|f| f.ps.get(n))
-                .unwrap_or(0)
-        };
-        let gun = |s: &Cod4Session| {
-            let f = s.client().snapshots.last()?;
-            f.entities.iter().find(|e| e.number() == GUN).cloned()
-        };
-        step(s, 2500);
-        s.command("setviewpos -770 68 320 0");
-        s.view = [0.0, 0.0];
-        step(s, 1500);
-        let hint = (ps(s, "cursorHint"), ps(s, "cursorHintEntIndex"));
-        let weapon = gun(s).map(|e| ent_u32(&e, "weapon"));
-        s.input.key(Action::Use, true);
-        step(s, 200);
-        s.input.key(Action::Use, false);
-        step(s, 300);
-        let mounted = (
-            ps(s, "eFlags") & 0x300,
-            ps(s, "viewlocked"),
-            ps(s, "viewlocked_entNum"),
-        );
-        // The gunner's crosshair is the gun's own reticle.
-        let reticle = vcod_cod4::testing::cod4_install().and_then(|install| {
-            let mut hud = crate::cod4_hud::Cod4Hud::default();
-            hud.load(&install.root().join("main"), "mp_backlot");
-            let v = s.scene()?.view;
-            let shell = crate::console::shell::Shell::new();
-            let q = hud.crosshair(s, &v, [0.75, 0.5], (1280.0, 960.0), &shell);
-            let name = weapon_list(s.gamestate()?)
-                .get(weapon? as usize - 1)?
-                .clone();
-            Some((q, hud.weapon_hud(&name)?.reticle.center_size))
-        });
-        let origin =
-            |s: &Cod4Session| [0, 1, 2].map(|k| f32::from_bits(ps(s, &format!("origin[{k}]"))));
-        let barrel = |s: &Cod4Session| {
-            gun(s).map_or(f32::NAN, |e| {
-                f32::from_bits(ent_u32(&e, "lerp.u.anonymous.data[1]"))
-            })
-        };
-        let mut placed = vec![(barrel(s), origin(s))];
-        let seq0 = gun(s).map_or(0, |e| ent_u32(&e, "eventSequence"));
-        s.input.key(Action::Attack, true);
-        let mut jitter = false;
-        let mut firing = false;
-        for _ in 0..20 {
-            step(s, 50);
-            jitter |= ps(s, "viewlocked") == 2;
-            firing |= gun(s).is_some_and(|e| ent_u32(&e, "lerp.eFlags") & 0x40 != 0);
-        }
-        s.input.key(Action::Attack, false);
-        let fired = gun(s).map(|e| {
-            let seq = ent_u32(&e, "eventSequence");
-            let last = ent_u32(&e, &format!("events[{}]", (seq.wrapping_sub(1)) & 3));
-            (seq.wrapping_sub(seq0) & 0xff, last)
-        });
-        s.view = [0.0, 80.0];
-        step(s, 800);
-        let yaw = gun(s).map(|e| f32::from_bits(ent_u32(&e, "lerp.u.anonymous.data[1]")));
-        placed.push((barrel(s), origin(s)));
-        s.view = [0.0, -80.0];
-        step(s, 800);
-        placed.push((barrel(s), origin(s)));
-        s.input.key(Action::Use, true);
-        step(s, 200);
-        s.input.key(Action::Use, false);
-        step(s, 500);
-        let released = (
-            ps(s, "eFlags") & 0x300,
-            ps(s, "viewlocked"),
-            ps(s, "viewlocked_entNum"),
-        );
-        Some((
-            hint, weapon, mounted, jitter, firing, fired, yaw, released, placed, reticle,
-        ))
-    }) else {
+            s.input.key(Action::Attack, false);
+            let fired = gun(s).map(|e| {
+                let seq = ent_u32(&e, "eventSequence");
+                let last = ent_u32(&e, &format!("events[{}]", (seq.wrapping_sub(1)) & 3));
+                (seq.wrapping_sub(seq0) & 0xff, last)
+            });
+            s.view = [0.0, 80.0];
+            step(s, 800);
+            let yaw = gun(s).map(|e| f32::from_bits(ent_u32(&e, "lerp.u.anonymous.data[1]")));
+            placed.push((barrel(s), origin(s)));
+            s.view = [0.0, -80.0];
+            step(s, 800);
+            placed.push((barrel(s), origin(s)));
+            s.input.key(Action::Use, true);
+            step(s, 200);
+            s.input.key(Action::Use, false);
+            step(s, 500);
+            let released = (
+                ps(s, "eFlags") & 0x300,
+                ps(s, "viewlocked"),
+                ps(s, "viewlocked_entNum"),
+            );
+            (
+                hint, weapon, mounted, jitter, firing, fired, yaw, released, placed, reticle,
+            )
+        })
+    else {
         return;
     };
-    let (hint, weapon, mounted, jitter, firing, fired, yaw, released, placed, reticle) =
-        r.expect("never spawned");
     // `CG_DrawTurretCrossHair`: one centred quad, the gun's
     // `reticleCenterSize` on the 2 px a unit of 1280 by 960.
     let (quads, size) = reticle.expect("no crosshair read");
@@ -328,13 +325,12 @@ fn cod4_live_a_gunner_holds_no_weapon_of_his_own() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_backlot", None, &sets, |s, spawned, t0, ctl| {
-        spawned.as_ref()?;
+    let Some((off, on)) = live_join_on("mp_backlot", None, &sets, |s, _, t0, ctl| {
         // (sent weapon, drawn weapon) of each player body before and
         // on the gun.
         let mut off = None;
         let mut on = None;
-        ctl.send(Ctl::MountBot([-770.0, 68.0, 320.0], GUN)).ok()?;
+        ctl.send(Ctl::MountBot([-770.0, 68.0, 320.0], GUN)).unwrap();
         let end = since(t0) + Duration::from_secs(20);
         while since(t0) < end && on.is_none() {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
@@ -358,11 +354,10 @@ fn cod4_live_a_gunner_holds_no_weapon_of_his_own() {
             }
             clk_sleep(Duration::from_millis(16));
         }
-        Some((off, on))
+        (off, on)
     }) else {
         return;
     };
-    let (off, on) = r.expect("never spawned");
     let (sent, drawn) = off.expect("no armed body off the gun");
     assert!(drawn.is_some(), "off the gun: weapon {sent} not drawn");
     let (sent, drawn) = on.expect("the bot never manned gun 393");
@@ -382,75 +377,75 @@ fn cod4_live_frag_at_the_feet_is_thrown_back() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, tx| {
-        spawned.as_ref()?;
-        let step = |s: &mut Cod4Session, ms: u64| {
-            let end = since(t0) + Duration::from_millis(ms);
-            while since(t0) < end {
-                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-                s.take_commands();
-                clk_sleep(Duration::from_millis(16));
+    let Some((hint, seen, owner, hand, thrown, before, after)) =
+        live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, tx| {
+            let step = |s: &mut Cod4Session, ms: u64| {
+                let end = since(t0) + Duration::from_millis(ms);
+                while since(t0) < end {
+                    s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                    s.take_commands();
+                    clk_sleep(Duration::from_millis(16));
+                }
+            };
+            let ps = |s: &Cod4Session, n: &str| {
+                s.client()
+                    .snapshots
+                    .last()
+                    .and_then(|f| f.ps.get(n))
+                    .unwrap_or(0)
+            };
+            // Past the prematch freeze.
+            step(s, 3000);
+            let f = |n: &str| ps_f32(&s.client().snapshots.last().unwrap().ps, n);
+            let at = [f("origin[0]") + 24.0, f("origin[1]"), f("origin[2]") + 2.0];
+            let frags = |s: &Cod4Session| {
+                s.client()
+                    .snapshots
+                    .last()
+                    .unwrap()
+                    .ps
+                    .ammoclip
+                    .iter()
+                    .sum::<i32>()
+            };
+            let before = frags(s);
+            s.view = [60.0, 0.0];
+            tx.send(Ctl::DropFrag(at, 3000)).unwrap();
+            step(s, 300);
+            let hint = (ps(s, "cursorHint"), ps(s, "throwBackGrenadeTimeLeft"));
+            let mut seen = Vec::new();
+            let mut owner = 1023;
+            let mut hand = 0;
+            s.input.key(Action::Frag, true);
+            for _ in 0..12 {
+                step(s, 50);
+                let p = &s.client().snapshots.last().unwrap().ps;
+                for k in 0..4 {
+                    seen.push(p.get(&format!("events[{k}]")).unwrap_or(0));
+                }
+                if owner == 1023 {
+                    owner = ps(s, "throwBackGrenadeOwner");
+                    hand = ps(s, "grenadeTimeLeft");
+                }
             }
-        };
-        let ps = |s: &Cod4Session, n: &str| {
-            s.client()
-                .snapshots
-                .last()
-                .and_then(|f| f.ps.get(n))
-                .unwrap_or(0)
-        };
-        // Past the prematch freeze.
-        step(s, 3000);
-        let f = |n: &str| ps_f32(&s.client().snapshots.last().unwrap().ps, n);
-        let at = [f("origin[0]") + 24.0, f("origin[1]"), f("origin[2]") + 2.0];
-        let frags = |s: &Cod4Session| {
-            s.client()
-                .snapshots
-                .last()
-                .unwrap()
-                .ps
-                .ammoclip
-                .iter()
-                .sum::<i32>()
-        };
-        let before = frags(s);
-        s.view = [60.0, 0.0];
-        tx.send(Ctl::DropFrag(at, 3000)).unwrap();
-        step(s, 300);
-        let hint = (ps(s, "cursorHint"), ps(s, "throwBackGrenadeTimeLeft"));
-        let mut seen = Vec::new();
-        let mut owner = 1023;
-        let mut hand = 0;
-        s.input.key(Action::Frag, true);
-        for _ in 0..12 {
-            step(s, 50);
-            let p = &s.client().snapshots.last().unwrap().ps;
-            for k in 0..4 {
-                seen.push(p.get(&format!("events[{k}]")).unwrap_or(0));
+            s.input.key(Action::Frag, false);
+            let mut thrown = false;
+            for _ in 0..40 {
+                step(s, 50);
+                thrown |= s
+                    .client()
+                    .snapshots
+                    .last()
+                    .unwrap()
+                    .entities
+                    .iter()
+                    .any(|e| e.etype() == ET_MISSILE);
             }
-            if owner == 1023 {
-                owner = ps(s, "throwBackGrenadeOwner");
-                hand = ps(s, "grenadeTimeLeft");
-            }
-        }
-        s.input.key(Action::Frag, false);
-        let mut thrown = false;
-        for _ in 0..40 {
-            step(s, 50);
-            thrown |= s
-                .client()
-                .snapshots
-                .last()
-                .unwrap()
-                .entities
-                .iter()
-                .any(|e| e.etype() == ET_MISSILE);
-        }
-        Some((hint, seen, owner, hand, thrown, before, frags(s)))
-    }) else {
+            (hint, seen, owner, hand, thrown, before, frags(s))
+        })
+    else {
         return;
     };
-    let (hint, seen, owner, hand, thrown, before, after) = r.expect("never spawned");
     assert!(
         hint.0 > 4 && hint.1 > 2000 && hint.1 <= 3000,
         "hint {hint:?}"
@@ -475,9 +470,18 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, tx| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
+    let Some((
+        drawn,
+        quads,
+        gone,
+        strings,
+        frag_icon,
+        key,
+        indicators,
+        throwback,
+        (wide, icon_tex),
+    )) = live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, tx| {
+        let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = crate::cod4_hud::Cod4Hud::default();
         hud.load(&install.root().join("main"), "mp_crash");
         let mut shell = crate::console::shell::Shell::new();
@@ -519,12 +523,12 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
                 drawn = d;
             }
         }
-        let strings = hud.strings()?;
+        let strings = hud.strings().unwrap();
         let frag_icon = hud.weapon_icon("frag_grenade_mp");
         let key = shell.key_text("+frag", &strings);
         let throwback = hud.texture_of("hud_grenadethrowback");
         let icon_tex = frag_icon.as_deref().and_then(|m| hud.texture_of(m));
-        Some((
+        (
             drawn,
             quads,
             gone,
@@ -534,12 +538,11 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
             indicators,
             throwback,
             (wide, icon_tex),
-        ))
-    }) else {
+        )
+    })
+    else {
         return;
     };
-    let (drawn, quads, gone, strings, frag_icon, key, indicators, throwback, (wide, icon_tex)) =
-        r.expect("never spawned");
     // At 1440p the hint's font is not the 640 grid's: the text still
     // ends where its icon starts, as retail measures it with the font
     // it draws (cod4-hud.md 20). The last glyph's image and shadow
@@ -604,7 +607,7 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
 
 /// One frame of a live kick test: the step, the scene (which steps
 /// the kicks), the fired events dropped; the scene.
-fn kick_frame(s: &mut Cod4Session, t0: Instant) -> Option<Scene> {
+pub(super) fn kick_frame(s: &mut Cod4Session, t0: Instant) -> Option<Scene> {
     s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
     s.take_commands();
     let scene = s.scene();
@@ -626,67 +629,66 @@ fn cod4_live_recoil_rides_the_cmd_and_the_server_takes_it() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, tx| {
-        spawned.as_ref()?;
-        let end = since(t0) + Duration::from_millis(3000);
-        while since(t0) < end {
-            kick_frame(s, t0);
-        }
-        s.view = [0.0, 0.0];
-        // How far a view (pitch, yaw) is off the mouse's 0, 0.
-        let off = |a: [f32; 3]| {
-            use vcod_common::pmove::angle_normalize180;
-            angle_normalize180(a[0])
-                .abs()
-                .max(angle_normalize180(a[1]).abs())
-        };
-        let (ptx, prx) = std::sync::mpsc::channel();
-        let (mut kick, mut drawn, mut server) = (0.0f32, 0.0f32, 0.0f32);
-        let (mut kick_roll, mut server_roll) = (0.0f32, 0.0f32);
-        let (mut checked, mut worst) = (0, 0.0f32);
-        let start = since(t0);
-        while since(t0) < start + Duration::from_millis(2500) {
-            let held = since(t0) - start < Duration::from_millis(60);
-            s.input.key(Action::Attack, held);
-            let scene = kick_frame(s, t0)?;
-            kick = kick.max(off(s.kick.view_kick()));
-            kick_roll = kick_roll.max(s.kick.view_kick()[2].abs());
-            drawn = drawn.max(off(scene.angles.to_array()));
-            tx.send(Ctl::Probe(ptx.clone())).unwrap();
-            let ps = &s.client().snapshots.last()?.ps;
-            let delta: [u16; 3] =
-                std::array::from_fn(|k| angle2short(ps_f32(ps, &format!("delta_angles[{k}]"))));
-            while let Ok((t, va)) = prx.try_recv() {
-                server = server.max(off(va));
-                server_roll = server_roll.max(va[2].abs());
-                let Some(c) = s.sent_cmds.iter().find(|c| c.server_time == t) else {
-                    continue;
-                };
-                for k in 0..3 {
-                    let mine =
-                        f32::from(c.angles[k].wrapping_add(delta[k]) as i16) * (360.0 / 65536.0);
-                    let miss = vcod_common::pmove::angle_normalize180(mine - va[k]);
-                    worst = worst.max(miss.abs());
-                }
-                checked += 1;
+    let Some((kick, drawn, server, (kick_roll, server_roll), checked, worst, left, rest)) =
+        live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, tx| {
+            let end = since(t0) + Duration::from_millis(3000);
+            while since(t0) < end {
+                kick_frame(s, t0);
             }
-        }
-        let rest = off(kick_frame(s, t0)?.angles.to_array());
-        Some((
-            kick,
-            drawn,
-            server,
-            (kick_roll, server_roll),
-            checked,
-            worst,
-            s.kick.view_kick(),
-            rest,
-        ))
-    }) else {
+            s.view = [0.0, 0.0];
+            // How far a view (pitch, yaw) is off the mouse's 0, 0.
+            let off = |a: [f32; 3]| {
+                use vcod_common::pmove::angle_normalize180;
+                angle_normalize180(a[0])
+                    .abs()
+                    .max(angle_normalize180(a[1]).abs())
+            };
+            let (ptx, prx) = std::sync::mpsc::channel();
+            let (mut kick, mut drawn, mut server) = (0.0f32, 0.0f32, 0.0f32);
+            let (mut kick_roll, mut server_roll) = (0.0f32, 0.0f32);
+            let (mut checked, mut worst) = (0, 0.0f32);
+            let start = since(t0);
+            while since(t0) < start + Duration::from_millis(2500) {
+                let held = since(t0) - start < Duration::from_millis(60);
+                s.input.key(Action::Attack, held);
+                let scene = kick_frame(s, t0).unwrap();
+                kick = kick.max(off(s.kick.view_kick()));
+                kick_roll = kick_roll.max(s.kick.view_kick()[2].abs());
+                drawn = drawn.max(off(scene.angles.to_array()));
+                tx.send(Ctl::Probe(ptx.clone())).unwrap();
+                let ps = &s.client().snapshots.last().unwrap().ps;
+                let delta: [u16; 3] =
+                    std::array::from_fn(|k| angle2short(ps_f32(ps, &format!("delta_angles[{k}]"))));
+                while let Ok((t, va)) = prx.try_recv() {
+                    server = server.max(off(va));
+                    server_roll = server_roll.max(va[2].abs());
+                    let Some(c) = s.sent_cmds.iter().find(|c| c.server_time == t) else {
+                        continue;
+                    };
+                    for k in 0..3 {
+                        let mine = f32::from(c.angles[k].wrapping_add(delta[k]) as i16)
+                            * (360.0 / 65536.0);
+                        let miss = vcod_common::pmove::angle_normalize180(mine - va[k]);
+                        worst = worst.max(miss.abs());
+                    }
+                    checked += 1;
+                }
+            }
+            let rest = off(kick_frame(s, t0).unwrap().angles.to_array());
+            (
+                kick,
+                drawn,
+                server,
+                (kick_roll, server_roll),
+                checked,
+                worst,
+                s.kick.view_kick(),
+                rest,
+            )
+        })
+    else {
         return;
     };
-    let (kick, drawn, server, (kick_roll, server_roll), checked, worst, left, rest) =
-        r.expect("never spawned");
     assert!(kick > 0.1, "kick {kick}");
     assert!(drawn > 0.1 && server > 0.1, "drawn {drawn} server {server}");
     assert!(
@@ -714,8 +716,7 @@ fn cod4_live_a_predicted_walk_lets_the_server_leave_origin_out() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, _| {
-        spawned.as_ref()?;
+    let Some((still, walk)) = live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
         // Each new snapshot: sent without origin, its speed, and its
         // origin off the archive row for its `commandTime`.
         let mut last = 0;
@@ -752,11 +753,10 @@ fn cod4_live_a_predicted_walk_lets_the_server_leave_origin_out() {
         walk.clear();
         step(s, 2000, &mut walk);
         s.input.key(Action::Forward, false);
-        Some((still, walk))
+        (still, walk)
     }) else {
         return;
     };
-    let (still, walk) = r.expect("never spawned");
     let left_out = |v: &[(bool, f32, bool)]| v.iter().filter(|x| x.0).count();
     assert!(
         left_out(&still) * 4 >= still.len() * 3,
@@ -786,36 +786,36 @@ fn cod4_live_landing_dips_the_eye_and_the_gun() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(r) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, _| {
-        spawned.as_ref()?;
-        let end = since(t0) + Duration::from_millis(3000);
-        let mut rest = 0.0;
-        while since(t0) < end {
-            if let Some(sc) = kick_frame(s, t0) {
-                rest = sc.eye.z;
+    let Some((rest, change, low, gun, back)) =
+        live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, _| {
+            let end = since(t0) + Duration::from_millis(3000);
+            let mut rest = 0.0;
+            while since(t0) < end {
+                if let Some(sc) = kick_frame(s, t0) {
+                    rest = sc.eye.z;
+                }
             }
-        }
-        let (mut change, mut low, mut gun) = (0.0f32, rest, (0.0, 0));
-        let start = since(t0);
-        let end = start + Duration::from_millis(2000);
-        let mut back = 0.0;
-        while since(t0) < end {
-            s.input
-                .key(Action::Jump, since(t0) - start < Duration::from_millis(50));
-            let sc = kick_frame(s, t0)?;
-            let (c, t) = sc.view.land;
-            if c < 0.0 && (0..450).contains(&t) {
-                change = c;
-                low = low.min(sc.eye.z);
-                gun = sc.view.land;
+            let (mut change, mut low, mut gun) = (0.0f32, rest, (0.0, 0));
+            let start = since(t0);
+            let end = start + Duration::from_millis(2000);
+            let mut back = 0.0;
+            while since(t0) < end {
+                s.input
+                    .key(Action::Jump, since(t0) - start < Duration::from_millis(50));
+                let sc = kick_frame(s, t0).unwrap();
+                let (c, t) = sc.view.land;
+                if c < 0.0 && (0..450).contains(&t) {
+                    change = c;
+                    low = low.min(sc.eye.z);
+                    gun = sc.view.land;
+                }
+                back = sc.eye.z;
             }
-            back = sc.eye.z;
-        }
-        Some((rest, change, low, gun, back))
-    }) else {
+            (rest, change, low, gun, back)
+        })
+    else {
         return;
     };
-    let (rest, change, low, gun, back) = r.expect("never spawned");
     assert!(change <= -1.0, "landChange {change}");
     assert!(
         low < rest + change * 0.5,

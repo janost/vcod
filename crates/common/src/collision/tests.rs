@@ -724,7 +724,7 @@ fn brute_trace(world: &CollisionWorld, start: Vec3, end: Vec3, mins: Vec3, maxs:
     let capsule = Capsule::of(mins, maxs);
     let sweep = capsule_sweep(start, end, mins, maxs);
     for brushes in [true, false] {
-        for (prim, _, _) in &world.prims {
+        for (prim, _) in &world.prims {
             if trace.fraction <= 0.0 || brushes != matches!(prim, Prim::Brush(_)) {
                 continue;
             }
@@ -743,7 +743,8 @@ fn brute_trace(world: &CollisionWorld, start: Vec3, end: Vec3, mins: Vec3, maxs:
                     );
                 }
                 Prim::Terrain(i) => {
-                    world.clip_terrain(i, start, end, mins, maxs, capsule, u32::MAX, &mut trace);
+                    let sw = TraceInput::new(start, end, mins, maxs, capsule, u32::MAX);
+                    world.clip_terrain(i, &sw, &mut trace);
                 }
                 Prim::Tri(_) => unreachable!(),
                 Prim::Patch(i) => {
@@ -961,23 +962,12 @@ fn leaf_order_trace(
         Capsule::of(mins, maxs)
     };
     let sweep = TraceInput {
-        start,
-        end,
-        mins,
-        maxs,
-        capsule,
-        mask: MASK_PLAYERSOLID,
-        skip: None,
-        world_only: false,
         boxed,
-        sphere: capsule.offset,
-        sight: false,
+        ..TraceInput::new(start, end, mins, maxs, capsule, MASK_PLAYERSOLID)
     };
     let mut trace = Trace::clear(end);
     world.clip_leaf_walk(world.leaf_walk.as_ref().unwrap(), &sweep, &mut trace);
-    let mut rest = Walk::new(sweep, false, true);
-    world.trace_node(0, &mut rest, true, &mut trace);
-    world.trace_node(0, &mut rest, false, &mut trace);
+    world.trace_world(&mut Walk::new(sweep, true), &mut trace);
     trace
 }
 
@@ -1105,7 +1095,7 @@ fn a_capsule_stopped_at_0_reads_the_first_in_leaf_order() {
 /// difference from the leaf walk, as `in` (the walk enters an open
 /// leaf) or `out` (only solid ones). Run in release.
 #[test]
-#[ignore = "census, not a check: COD_DIR at 1.1, every stock map; run in release"]
+#[ignore = "tool: a census, COD_DIR at 1.1, every stock map; run in release"]
 fn leaf_order_census() {
     let Some(fs) = crate::testing::game_fs_11() else {
         return;
@@ -1152,7 +1142,8 @@ fn leaf_order_census() {
                 (maxs - mid).to_array(),
                 false,
                 1.0,
-                |leaf, _| {
+                |_| crate::bounds::Bounds::ALL,
+                |leaf, _, _| {
                     open |= bsp.leafs[leaf as usize].cluster >= 0;
                     1.0
                 },
@@ -1789,7 +1780,7 @@ fn point_contents_matches_a_scan_of_every_brush() {
         world
             .prims
             .iter()
-            .filter_map(|(prim, _, _)| match prim {
+            .filter_map(|(prim, _)| match prim {
                 Prim::Brush(b) => Some(&world.brushes[*b as usize]),
                 _ => None,
             })
@@ -1799,7 +1790,8 @@ fn point_contents_matches_a_scan_of_every_brush() {
             })
     };
     let mut hits = 0;
-    for &(_, lo, hi) in world.prims.iter().step_by(7) {
+    for (_, b) in world.prims.iter().step_by(7) {
+        let (lo, hi) = (Vec3::from(b.lo), Vec3::from(b.hi));
         for p in [(lo + hi) * 0.5, lo, hi, hi + Vec3::ONE] {
             let want = scan(p);
             hits += usize::from(want != 0);
@@ -2124,34 +2116,6 @@ fn lump_24_clips_from_its_leaves_or_as_its_submodel() {
     assert_eq!(check_leaf_fixture(&fs, Some("dm"), "leafgate.txt"), 23);
 }
 
-/// mp_arnhem's dom props are submodels whose clip is terrain alone: a
-/// retail UO bulletTrace stops on their tops
-/// (`tests/fixtures/patch/domprops-uo.txt`, bsp-ibsp59-format.md "The
-/// leaf walk").
-#[test]
-fn a_submodel_of_terrain_clips_at_its_entity() {
-    let Some(fs) = crate::testing::uo_fs() else {
-        return;
-    };
-    assert_eq!(check_leaf_fixture(&fs, None, "domprops-uo.txt"), 4);
-}
-
-/// Retail UO's `bulletTrace` and a falling weapon item straight down
-/// over terrain partitions no leaf lists
-/// (`tests/fixtures/patch/terrainleaf-uo.txt`): neither clips them, as
-/// neither clips an unlisted patch. No stock 1.1 map has such a
-/// partition with a triangle (`unlisted_lump_24_on_stock_1_1_maps`).
-#[test]
-fn unlisted_terrain_never_clips() {
-    let Some(fs) = crate::testing::uo_fs() else {
-        return;
-    };
-    assert_eq!(
-        check_leaf_fixture(&fs, Some("dm"), "terrainleaf-uo.txt"),
-        12
-    );
-}
-
 /// A terrain partition the leaves list clips only a trace whose walk
 /// enters one of them: retail 1.1d's bulletTrace and falling item from
 /// over mp_powcamp's terrain past its playable walls, where the walk
@@ -2164,81 +2128,6 @@ fn terrain_out_of_the_world_never_clips() {
         return;
     };
     assert_eq!(check_leaf_fixture(&fs, Some("dm"), "outterrain.txt"), 12);
-}
-
-/// A patch facet stops a trace only from in front of its surface:
-/// retail UO's bulletTrace through mp_streets' arch corner 391 (x 292,
-/// facing +x) from behind passes it and stops on its mirror 393 (x 284,
-/// facing -x), as ours does (`tests/fixtures/patch/patchside-uo.txt`,
-/// bsp-ibsp59-format.md "The leaf walk").
-#[test]
-fn a_patch_stops_traces_from_its_front_only() {
-    let Some(fs) = crate::testing::uo_fs() else {
-        return;
-    };
-    let text = std::fs::read_to_string(format!(
-        "{}/tests/fixtures/patch/patchside-uo.txt",
-        crate::manifest_dir!()
-    ))
-    .unwrap();
-    let bsp = crate::bsp::parse(&fs.read("maps/mp/mp_streets.bsp").unwrap()).unwrap();
-    let world =
-        CollisionWorld::with_statics(&bsp, &crate::props::static_models(&fs, &bsp.entities));
-    world.set_arith(Arith::Stored);
-    let mut checked = 0;
-    for line in text.lines().filter(|l| !l.starts_with('#')) {
-        let w: Vec<&str> = line.split(' ').collect();
-        let v = |i: usize| w[i].parse::<f32>().unwrap();
-        let start = Vec3::new(v(1), v(2), v(3));
-        let end = start + Vec3::X * if w[4] == "front" { -40.0 } else { 40.0 };
-        let t = world.shot_trace(start, end);
-        assert!(
-            t.fraction == v(5) && (t.endpos.x - v(6)).abs() <= 0.01 && t.normal.x == v(7),
-            "{line}: ours {} at {} normal {}",
-            t.fraction,
-            t.endpos.x,
-            t.normal.x
-        );
-        checked += 1;
-    }
-    assert_eq!(checked, 6);
-}
-
-/// 1.5's mp_neuville: its patches 68 and 69, which no leaf lists, stand
-/// in open air, and retail 1.5b's bulletTrace passes them
-/// (`tests/fixtures/patch/neuvilleleaf-15.txt`).
-#[test]
-fn neuvilles_unlisted_patches_never_clip() {
-    let Some(fs) = crate::testing::game_fs() else {
-        return;
-    };
-    if fs.read("maps/mp/mp_neuville.bsp").is_none() {
-        return;
-    }
-    assert_eq!(
-        check_leaf_fixture(&fs, Some("dm"), "neuvilleleaf-15.txt"),
-        6
-    );
-}
-
-/// 1.5's mp_neuville: `placeSpawnpoint`'s ceiling check over entity 90
-/// meets caulk brush 2647's pushed-out underside past its roof slope's
-/// unbevelled edge, 40 units off the brush, where no leaf lists it.
-/// Retail 1.5b's drop starts the full 128 up
-/// (`tests/fixtures/spawnpoints/placebits-retail.txt`).
-#[test]
-fn a_brush_no_leaf_on_the_walk_lists_never_clips() {
-    let Some(fs) = crate::testing::game_fs() else {
-        return;
-    };
-    let Some(data) = fs.read("maps/mp/mp_neuville.bsp") else {
-        return;
-    };
-    let world = CollisionWorld::build(&crate::bsp::parse(&data).unwrap(), &[]);
-    let start = Vec3::new(-14688.0, 5072.0, 8.0);
-    let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
-    let up = world.box_trace(start, start + Vec3::Z * 128.0, mins, maxs);
-    assert_eq!((up.fraction, up.hit), (1.0, None));
 }
 
 /// Every model-0 lump-24 partition no leaf lists on the stock 1.1
@@ -2450,4 +2339,106 @@ fn patches_past_the_maps_work_are_refused() {
     );
     let e = build(10_000).map(|_| ()).unwrap_err().to_string();
     assert!(e.contains("of 10000 is past the work"), "{e}");
+}
+
+mod uo {
+    use super::*;
+
+    /// mp_arnhem's dom props are submodels whose clip is terrain alone: a
+    /// retail UO bulletTrace stops on their tops
+    /// (`tests/fixtures/patch/domprops-uo.txt`, bsp-ibsp59-format.md "The
+    /// leaf walk").
+    #[test]
+    fn a_submodel_of_terrain_clips_at_its_entity() {
+        let Some(fs) = crate::testing::uo_fs() else {
+            return;
+        };
+        assert_eq!(check_leaf_fixture(&fs, None, "domprops-uo.txt"), 4);
+    }
+
+    /// Retail UO's `bulletTrace` and a falling weapon item straight down
+    /// over terrain partitions no leaf lists
+    /// (`tests/fixtures/patch/terrainleaf-uo.txt`): neither clips them, as
+    /// neither clips an unlisted patch. No stock 1.1 map has such a
+    /// partition with a triangle (`unlisted_lump_24_on_stock_1_1_maps`).
+    #[test]
+    fn unlisted_terrain_never_clips() {
+        let Some(fs) = crate::testing::uo_fs() else {
+            return;
+        };
+        assert_eq!(
+            check_leaf_fixture(&fs, Some("dm"), "terrainleaf-uo.txt"),
+            12
+        );
+    }
+
+    /// A patch facet stops a trace only from in front of its surface:
+    /// retail UO's bulletTrace through mp_streets' arch corner 391 (x 292,
+    /// facing +x) from behind passes it and stops on its mirror 393 (x 284,
+    /// facing -x), as ours does (`tests/fixtures/patch/patchside-uo.txt`,
+    /// bsp-ibsp59-format.md "The leaf walk").
+    #[test]
+    fn a_patch_stops_traces_from_its_front_only() {
+        let Some(fs) = crate::testing::uo_fs() else {
+            return;
+        };
+        let text = std::fs::read_to_string(format!(
+            "{}/tests/fixtures/patch/patchside-uo.txt",
+            crate::manifest_dir!()
+        ))
+        .unwrap();
+        let bsp = crate::bsp::parse(&fs.read("maps/mp/mp_streets.bsp").unwrap()).unwrap();
+        let world =
+            CollisionWorld::with_statics(&bsp, &crate::props::static_models(&fs, &bsp.entities));
+        world.set_arith(Arith::Stored);
+        let mut checked = 0;
+        for line in text.lines().filter(|l| !l.starts_with('#')) {
+            let w: Vec<&str> = line.split(' ').collect();
+            let v = |i: usize| w[i].parse::<f32>().unwrap();
+            let start = Vec3::new(v(1), v(2), v(3));
+            let end = start + Vec3::X * if w[4] == "front" { -40.0 } else { 40.0 };
+            let t = world.shot_trace(start, end);
+            assert!(
+                t.fraction == v(5) && (t.endpos.x - v(6)).abs() <= 0.01 && t.normal.x == v(7),
+                "{line}: ours {} at {} normal {}",
+                t.fraction,
+                t.endpos.x,
+                t.normal.x
+            );
+            checked += 1;
+        }
+        assert_eq!(checked, 6);
+    }
+
+    /// 1.5's mp_neuville: its patches 68 and 69, which no leaf lists, stand
+    /// in open air, and retail 1.5b's bulletTrace passes them
+    /// (`tests/fixtures/patch/neuvilleleaf-15.txt`).
+    #[test]
+    fn neuvilles_unlisted_patches_never_clip() {
+        let Some(fs) = crate::testing::game_fs_15() else {
+            return;
+        };
+        assert_eq!(
+            check_leaf_fixture(&fs, Some("dm"), "neuvilleleaf-15.txt"),
+            6
+        );
+    }
+
+    /// 1.5's mp_neuville: `placeSpawnpoint`'s ceiling check over entity 90
+    /// meets caulk brush 2647's pushed-out underside past its roof slope's
+    /// unbevelled edge, 40 units off the brush, where no leaf lists it.
+    /// Retail 1.5b's drop starts the full 128 up
+    /// (`tests/fixtures/spawnpoints/placebits-retail.txt`).
+    #[test]
+    fn a_brush_no_leaf_on_the_walk_lists_never_clips() {
+        let Some(fs) = crate::testing::game_fs_15() else {
+            return;
+        };
+        let data = crate::testing::stock_file(&fs, "maps/mp/mp_neuville.bsp");
+        let world = CollisionWorld::build(&crate::bsp::parse(&data).unwrap(), &[]);
+        let start = Vec3::new(-14688.0, 5072.0, 8.0);
+        let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
+        let up = world.box_trace(start, start + Vec3::Z * 128.0, mins, maxs);
+        assert_eq!((up.fraction, up.hit), (1.0, None));
+    }
 }

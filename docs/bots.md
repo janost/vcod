@@ -43,7 +43,7 @@ UO, `/rcon login secret` then `/rcon <command>` on CoD2 and CoD4.
 | Flag | Does |
 |---|---|
 | `--bots N` | Start with N bots. Each takes a real slot, so N can't exceed `--max-clients`. |
-| `--bots-peaceful` | Keep those bots from firing: they walk the map and play objectives but never shoot (`vc_bot_shoot 0`). The old `--bots-shoot` still parses and changes nothing. |
+| `--bots-peaceful` | Keep those bots from firing: they walk the map and play objectives but never shoot (`vc_bot_shoot 0`). |
 | `--set NAME=VALUE` | Set any cvar below before the first map loads. |
 
 The bots join once the level is up. The navigation graph builds on its

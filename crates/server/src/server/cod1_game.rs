@@ -37,10 +37,6 @@ pub struct Cod1Game {
     /// without. `Rc` so `GameHost.world` can point at the same map for
     /// `bulletTrace`, which needs real geometry to trace against.
     pub(super) world: Option<Rc<World>>,
-    /// How far 1.5's `svs.time` runs ahead of the game clock: the frames
-    /// a `timescale` under 1 held the game still (cod15-protocol-diff.md,
-    /// section 12). Always 0 on 1.1.
-    pub(super) paused_ms: i32,
     /// Gamestate entity baselines a delta frame may omit an unchanged entity
     /// against: every linked script entity's, plus the test entities'
     /// (`Server::rebuild_baselines`).
@@ -468,6 +464,12 @@ impl crate::engine::GameModule for Cod1Game {
     }
     fn gametype_exists(e: &Server, name: &str) -> bool {
         (e.game.fs.as_ref()).is_none_or(|fs| e.gametype_valid(fs, name))
+    }
+    fn level_script(e: &Server) -> Option<&crate::game::script::ScriptRuntime> {
+        e.game.module.script.as_ref()
+    }
+    fn cvars(e: &Server) -> Option<&crate::cvars::Cvars> {
+        e.table()
     }
     fn rotation(e: &Server) -> &str {
         let script = e.table().map_or("", |c| c.get("sv_mapRotation"));

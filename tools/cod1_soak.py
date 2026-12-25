@@ -249,6 +249,10 @@ def main():
              "| script errors | server stalls (worst) | RSS MB first -> last | panic |")
     o.append("|" + "---|" * 19)
     for m, pairs in results.items():
+        if not pairs:
+            log = read_log(os.path.join(out, m, "server.log"))
+            why = next((text for _, lvl, _, text in reversed(log) if lvl in ("PANIC", "ERROR")), "")
+            o.append(f"| {m} | - |" + " - |" * 16 + f" {why.replace('|', '/')[:200]} |")
         for g, p in pairs.items():
             rss = [r for r in p.rss if r is not None]
             fm = getattr(p, "first_ms", None)
@@ -282,6 +286,9 @@ def main():
     text = "\n".join(o) + "\n"
     open(os.path.join(out, "soak.md"), "w").write(text)
     print(text)
+    none = [m for m, pairs in results.items() if not pairs]
+    if none or not results:
+        sys.exit(f"{out}: no level reached: {' '.join(none) or 'no map runs'}")
 
 
 if __name__ == "__main__":

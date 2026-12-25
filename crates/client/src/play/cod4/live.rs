@@ -56,11 +56,11 @@ impl FrameClock {
 
 /// vcod-server's CoD4 `war` on mp_crash in process (`COD4_DIR`;
 /// `None` without), on a loopback socket: the client joins with
-/// `--team allies --class assault_mp,0` and steps until it spawns (or
-/// 60 s pass), then `play` runs on the session with the spawn's
+/// `--team allies --class assault_mp,0` and steps until it spawns (60 s,
+/// else a panic), then `play` runs on the session with the spawn's
 /// weapons and the clock its steps read; the client disconnects after.
 pub(crate) fn live_join<T: Send + 'static>(
-    play: impl FnOnce(&mut Cod4Session, Option<String>, Instant) -> T + Send + 'static,
+    play: impl FnOnce(&mut Cod4Session, String, Instant) -> T + Send + 'static,
 ) -> Option<T> {
     live_join_ctl(move |s, spawned, t0, _| play(s, spawned, t0))
 }
@@ -111,7 +111,7 @@ pub(crate) type ModelHits = Vec<(Vec3, Option<u32>)>;
 
 /// [`live_join`] with a line to the server's loop.
 pub(crate) fn live_join_ctl<T: Send + 'static>(
-    play: impl FnOnce(&mut Cod4Session, Option<String>, Instant, std::sync::mpsc::Sender<Ctl>) -> T
+    play: impl FnOnce(&mut Cod4Session, String, Instant, std::sync::mpsc::Sender<Ctl>) -> T
     + Send
     + 'static,
 ) -> Option<T> {
@@ -124,7 +124,7 @@ pub(crate) fn live_join_on<T: Send + 'static>(
     map: &str,
     world: Option<Arc<Cod4World>>,
     sets: &[(&str, &str)],
-    play: impl FnOnce(&mut Cod4Session, Option<String>, Instant, std::sync::mpsc::Sender<Ctl>) -> T
+    play: impl FnOnce(&mut Cod4Session, String, Instant, std::sync::mpsc::Sender<Ctl>) -> T
     + Send
     + 'static,
 ) -> Option<T> {
@@ -137,7 +137,7 @@ pub(crate) fn live_join_as<T: Send + 'static>(
     world: Option<Arc<Cod4World>>,
     sets: &[(&str, &str)],
     class: &'static str,
-    play: impl FnOnce(&mut Cod4Session, Option<String>, Instant, std::sync::mpsc::Sender<Ctl>) -> T
+    play: impl FnOnce(&mut Cod4Session, String, Instant, std::sync::mpsc::Sender<Ctl>) -> T
     + Send
     + 'static,
 ) -> Option<T> {
@@ -150,7 +150,7 @@ pub(crate) fn live_join_as<T: Send + 'static>(
 pub(crate) fn live_join_profile<T: Send + 'static>(
     players: std::path::PathBuf,
     class: &'static str,
-    play: impl FnOnce(&mut Cod4Session, Option<String>) -> T + Send + 'static,
+    play: impl FnOnce(&mut Cod4Session, String) -> T + Send + 'static,
 ) -> Option<T> {
     live_join_with(
         "mp_crash",
@@ -169,7 +169,7 @@ pub(crate) fn live_join_with<T: Send + 'static>(
     sets: &[(&str, &str)],
     class: &'static str,
     players: Option<std::path::PathBuf>,
-    play: impl FnOnce(&mut Cod4Session, Option<String>, Instant, std::sync::mpsc::Sender<Ctl>) -> T
+    play: impl FnOnce(&mut Cod4Session, String, Instant, std::sync::mpsc::Sender<Ctl>) -> T
     + Send
     + 'static,
 ) -> Option<T> {
@@ -224,6 +224,7 @@ pub(crate) fn live_join_with<T: Send + 'static>(
             spawned = s.spawn();
             clk_sleep(Duration::from_millis(16));
         }
+        let spawned = spawned.expect("the client never spawned in 60 s");
         let out = play(&mut s, spawned, t0, tx);
         s.disconnect();
         out

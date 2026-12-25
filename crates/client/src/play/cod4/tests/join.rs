@@ -633,21 +633,15 @@ fn cod4_live_sv_fps_40_frames_and_waits_as_retail() {
     }
     let retail = frame_timing(&s, off.expect("retail's ui_score_bar 0"));
     assert_eq!(retail, (std::collections::BTreeSet::from([25]), 2500));
-    let Some(ours) = live_join_on(
-        "mp_crash",
-        None,
-        &[("sv_fps", "40")],
-        |s, spawned, t0, _| {
-            assert!(spawned.is_some());
-            let mut off = None;
-            while since(t0) < Duration::from_secs(20) && off.is_none() {
-                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-                off = score_bar_off(s);
-                clk_sleep(Duration::from_millis(16));
-            }
-            frame_timing(s, off.expect("ui_score_bar 0"))
-        },
-    ) else {
+    let Some(ours) = live_join_on("mp_crash", None, &[("sv_fps", "40")], |s, _, t0, _| {
+        let mut off = None;
+        while since(t0) < Duration::from_secs(20) && off.is_none() {
+            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+            off = score_bar_off(s);
+            clk_sleep(Duration::from_millis(16));
+        }
+        frame_timing(s, off.expect("ui_score_bar 0"))
+    }) else {
         return;
     };
     assert_eq!(ours, retail);
@@ -703,8 +697,7 @@ fn cod4_live_first_snapshot_as_retail() {
 /// `e "\x15<name>^7 \x14EXE_PLAYERKICKED"` does (cod4-handshake.md 2).
 #[test]
 fn cod4_live_kick_message_keeps_the_whole_name() {
-    let Some(r) = live_join_ctl(|s, spawned, t0, ctl| {
-        spawned.as_ref()?;
+    let Some(r) = live_join_ctl(|s, _, t0, ctl| {
         let (tx, rx) = std::sync::mpsc::channel();
         ctl.send(Ctl::AddBot(tx)).unwrap();
         let mut name = None;
@@ -724,9 +717,8 @@ fn cod4_live_kick_message_keeps_the_whole_name() {
             }
             clk_sleep(Duration::from_millis(16));
         }
-        Some((name?, seen))
-    })
-    .flatten() else {
+        (name.expect("the server added no bot"), seen)
+    }) else {
         return;
     };
     let (name, seen) = r;
@@ -756,8 +748,7 @@ fn cod4_live_kick_message_keeps_the_whole_name() {
 #[test]
 fn cod4_live_set_stat_reaches_the_clients_profile() {
     use vcod_cod4::net::stats::Stats;
-    let Some((client, server)) = live_join_ctl(|s, spawned, t0, ctl| {
-        spawned.as_ref()?;
+    let Some((client, server)) = live_join_ctl(|s, _, t0, ctl| {
         let end = since(t0) + Duration::from_millis(1500);
         while since(t0) < end {
             s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
@@ -773,9 +764,8 @@ fn cod4_live_set_stat_reaches_the_clients_profile() {
             }
         };
         let client: Vec<i32> = (0..3498).map(|i| s.menus.stat(i)).collect();
-        Some((client, server))
-    })
-    .flatten() else {
+        (client, server)
+    }) else {
         return;
     };
     let fresh = Stats::fresh();
@@ -802,8 +792,7 @@ fn cod4_live_set_stat_reaches_the_clients_profile() {
 /// the new level's `_rank.gsc`, which ranks the player 3 off them.
 #[test]
 fn cod4_live_map_change_sends_the_stats_the_server_set() {
-    let Some(server) = live_join_ctl(|s, spawned, t0, ctl| {
-        spawned.as_ref()?;
+    let Some(server) = live_join_ctl(|s, _, t0, ctl| {
         let step = |s: &mut Cod4Session, ms: u64| {
             let end = since(t0) + Duration::from_millis(ms);
             while since(t0) < end {
@@ -833,9 +822,8 @@ fn cod4_live_map_change_sends_the_stats_the_server_set() {
                 break;
             }
         }
-        last
-    })
-    .flatten() else {
+        last.expect("the server's stats")
+    }) else {
         return;
     };
     assert_eq!((server.get(2301), server.get(2350)), (Some(300), Some(3)));

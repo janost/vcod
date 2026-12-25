@@ -299,7 +299,7 @@ impl Cod2Server {
     /// the LAN retail waits on the authorize server first (1.1, 1.3), which
     /// vcod does not ask.
     fn get_challenge(&mut self, from: SocketAddr, _now: Instant) {
-        if self.refuse_banned(from) || self.refuse_per_ip(from, true) {
+        if self.refuse_banned(from, "") || self.refuse_per_ip(from, true) {
             return;
         }
         let (svs, xor) = (self.core.sv_time_ms, self.wall_ms());
@@ -312,33 +312,6 @@ impl Cod2Server {
             None => (rng.rand() << 16) ^ rng.rand() ^ xor,
         });
         self.send_oob(from, &format!("challengeResponse {challenge}"));
-    }
-
-    /// `SV_AuthorizeIpPacket`'s ban checks at the `accept` (0x808da2a):
-    /// `ban.txt`, then the temporary table, each refusal printed and sent,
-    /// the challenge cleared. vcod runs them at `getchallenge`, which it
-    /// answers with no authorize detour, on the stand-in guid
-    /// ([`crate::engine::bans::guid_of`]): a LAN client's 0 is never refused.
-    fn refuse_banned(&mut self, from: SocketAddr) -> bool {
-        let guid = crate::engine::bans::guid_of(crate::engine::Lan::Cod2, from);
-        let kind = if self.core.bans.is_banned(guid) {
-            "permanently"
-        } else if self.core.temp_bans.banned(
-            guid,
-            self.core.sv_time_ms,
-            crate::game::builtins::cvar::atof(self.game.cvars().get("sv_kickBanTime")),
-        ) {
-            "temporarily"
-        } else {
-            return false;
-        };
-        log::info!("rejected connection from {kind} banned GUID {guid}");
-        self.core.challenges.forget(from);
-        self.send_oob(
-            from,
-            &format!("error\n\u{15}You are {kind} banned from this server"),
-        );
-        true
     }
 
     /// `SV_DirectConnect` (0x808e2aa) on a plain-text `connect "<userinfo>"`
@@ -590,7 +563,7 @@ impl Cod2Server {
         self.kick(slot, out);
         if ban && guid != 0 {
             out.print(&format!("{name} (guid {guid}) was kicked for cheating\n"));
-            self.core.temp_bans.add(guid, self.core.sv_time_ms);
+            self.core.run.temp_bans.add(guid, self.core.sv_time_ms);
         }
     }
 
@@ -638,25 +611,6 @@ impl Cod2Server {
             out.print(&format!("Player {name} is not on the server\n"));
         }
         found
-    }
-
-    /// `SV_GetPlayerByNum` (Mac 0x1714f6): digits only, below
-    /// `sv_maxclients`, a slot in use.
-    pub(super) fn player_by_num(&self, arg: &str, out: &mut Redirect) -> Option<usize> {
-        if !arg.bytes().all(|b| b.is_ascii_digit()) {
-            out.print(&format!("Bad slot number: {arg}\n"));
-            return None;
-        }
-        let n = crate::game::builtins::cvar::atoi(arg);
-        if n < 0 || n as usize >= self.core.clients.len() {
-            out.print(&format!("Bad client slot: {n}\n"));
-            return None;
-        }
-        if self.core.clients[n as usize].is_none() {
-            out.print(&format!("Client {n} is not active\n"));
-            return None;
-        }
-        Some(n as usize)
     }
 }
 

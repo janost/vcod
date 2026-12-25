@@ -69,8 +69,8 @@ still missing against retail, and what vcod adds that retail never had.
   Menus, spawns, scoring, rounds and limits come from the stock scripts.
 - The map cycle as each retail server runs it: `map`, `map_restart`,
   `map_rotate` over `sv_mapRotation`, and votes.
-- Admin: rcon (refused until `--set rconPassword=...`), bans in `ban.txt`
-  (`--ban-file`), `g_log`.
+- Admin: rcon (refused until `--set rconPassword=...`), bans in `ban.txt`,
+  `g_log`.
 - The link as retail keeps it: pings, rate and `snaps` pacing, zombies,
   downloads, `getinfo` and `getstatus`.
 - `dedicated` defaults to 1 (no heartbeat); `--set dedicated=2` opts in.

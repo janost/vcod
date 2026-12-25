@@ -69,8 +69,9 @@
 #              files under the install are restored at the end. Prints
 #              `cod4_perf.py --sweep`'s table.
 # Writes server.log, client.log, kwin.log (nested only) and profile.txt
-# under <outdir>. Kills only the processes it started.
-set -u
+# under <outdir>. Kills only the processes it started. Exits 1 without a
+# summary when the client never joins, or it or the server ends early.
+set -uo pipefail
 # LVP_ICD, as gate.sh and cod1_soak.sh take it: lavapipe's ICD json.
 [[ -n ${LVP_ICD:-} ]] && export VK_DRIVER_FILES=$LVP_ICD WGPU_BACKEND=${WGPU_BACKEND:-vulkan}
 SESSION=${SESSION:-0}
@@ -112,7 +113,7 @@ GAMETYPE=${GAMETYPE:-dm} BOTS=${BOTS:-12} PORT=${PORT:-28970}
 mkdir -p "$OUT"
 [[ $SESSION == 1 ]] || ip link set lo up
 "$BIN/vcod-server" "${GARGS[@]}" --game-dir "$DIR" --port "$PORT" \
-	--gametype "$GAMETYPE" --max-clients $((BOTS + 2)) --bots "$BOTS" --bots-shoot ${SERVER_ARGS:-} "$MAP" \
+	--gametype "$GAMETYPE" --max-clients $((BOTS + 2)) --bots "$BOTS" ${SERVER_ARGS:-} "$MAP" \
 	> "$OUT/server.log" 2>&1 &
 spid=$!
 for _ in $(seq 1200); do
@@ -217,28 +218,38 @@ VCOD_FRAME_PROFILE="$OUT/profile.txt" \
 cp=$!
 # The join: the first profiled frame that draws a model (`models`, found
 # by its place in the `# counts` header; the counts end each frame line).
+joined='' fail=''
 for _ in $(seq 1200); do
 	awk '$1 == "#" && $2 == "counts" { n = NF - 2; for (i = 3; i <= NF; i++) if ($i == "models") m = i - 2 }
 		$1 == "f" && m && $(NF - n + m) > 0 { found = 1; exit } END { exit !found }' \
-		"$OUT/profile.txt" 2> /dev/null && break
+		"$OUT/profile.txt" 2> /dev/null && { joined=1; break; }
 	kill -0 "$cp" 2> /dev/null || break
 	sleep 0.1
 done
-if [[ $SWEEP == 1 ]]; then
+if [[ -z $joined ]]; then
+	fail="the client never joined, see $OUT/client.log"
+elif [[ $SWEEP == 1 ]]; then
 	# the queue ends in `quit`; the vid_restarts and the join on top
 	for _ in $(seq $(((total + 240) * 10))); do
 		kill -0 "$cp" 2> /dev/null || break
 		sleep 0.1
 	done
+	kill -0 "$cp" 2> /dev/null && fail="the sweep did not end, see $OUT/client.log"
 else
 	sleep "$SECS"
+	kill -0 "$cp" 2> /dev/null || fail="the client ended during the run, see $OUT/client.log"
 fi
+kill -0 "$spid" 2> /dev/null || fail="the server died, see $OUT/server.log"
 kill -INT "$cp" 2> /dev/null
 for _ in $(seq 20); do kill -0 "$cp" 2> /dev/null || break; sleep 0.5; done
 kill "$cp" 2> /dev/null
 wait "$cp" 2> /dev/null
+status=$?
+# a sweep's client quits by itself
+[[ $SWEEP == 1 && $status != 0 ]] && fail=${fail:-"the client exited $status, see $OUT/client.log"}
 kill $kp "$spid" 2> /dev/null
 wait $kp "$spid" 2> /dev/null
+[[ -z $fail ]] || { echo "cod4_perf: $fail" >&2; exit 1; }
 if [[ $SWEEP == 1 ]]; then
 	python3 -I "$HERE/cod4_perf.py" --sweep "$OUT/profile.txt" | tee "$OUT/sweep.tsv"
 else

@@ -15,6 +15,8 @@ pub mod events;
 pub mod gamestate;
 pub mod http;
 pub mod huffman;
+pub mod join_error;
+pub use join_error::JoinError;
 pub mod lan;
 pub mod master;
 pub mod msec;
@@ -67,13 +69,26 @@ const GAMESTATE_POKE: Duration = Duration::from_millis(200);
 /// `CL_ReadyToSendPacket` (CoDMP.exe 0x40b940) sends at most one packet per
 /// 50 ms while a download runs, whatever the LAN or `cl_maxpackets` say.
 const DOWNLOAD_POKE: Duration = Duration::from_millis(50);
-const GAMESTATE_TIMEOUT: Duration = Duration::from_secs(20);
 /// Retail's `SV_ClientCommand` flood window (`svs.time + 800`).
 const FLOOD_WINDOW: Duration = Duration::from_millis(800);
 /// `CL_DisconnectPacket`'s guard (CoDMP.exe 0x410663, `cmp eax,0xbb8`).
 const DISCONNECT_GUARD: Duration = Duration::from_millis(3000);
-/// Snapshot silence that drops an active connection.
-const ACTIVE_TIMEOUT: Duration = Duration::from_secs(30);
+/// `cl_timeout`'s default, the silence [`SilentFrames`] counts from.
+const SERVER_TIMEOUT: Duration = Duration::from_secs(200);
+
+/// `CL_CheckTimeout`'s count (CoDMP.exe 0x411130, iw3mp.exe 0x46c590): the
+/// frames in a row a server was silent past `cl_timeout`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SilentFrames(u32);
+
+impl SilentFrames {
+    /// One more frame, the server silent for `silent`: true once the
+    /// connection is over, on the sixth.
+    pub fn timed_out(&mut self, silent: Duration, timeout: Duration) -> bool {
+        self.0 = if silent > timeout { self.0 + 1 } else { 0 };
+        self.0 > 5
+    }
+}
 
 /// Socket abstraction so the state machine runs in tests without UDP.
 /// `try_recv` is non-blocking.
@@ -359,12 +374,12 @@ pub struct NetClient<T: Transport> {
     /// not exempt from it, drops another (docs/protocol-1.1.md, "Client
     /// commands are flood-protected").
     flood_until: Instant,
-    connect_deadline: Instant,
     last_snapshot: Instant,
     /// `clc.lastPacketTime` (CoDMP.exe 0x15ce868): stamped at
     /// `connectResponse` and by every sequenced packet once connected. `None`
     /// before the first, which retail's zeroed stamp reads as long ago.
     last_packet: Option<Instant>,
+    silent_frames: SilentFrames,
     /// Last OOB `print` during the handshake; the rejection reason if the
     /// connect stalls.
     handshake_print: Option<String>,
@@ -372,7 +387,7 @@ pub struct NetClient<T: Transport> {
     /// ([`cdkey::lookup`]); `None` sends nothing.
     pub cd_key: Option<cdkey::CdKey>,
     /// The server answered `needcdkey`: a connect that times out says
-    /// `EXE_AWAITINGCDKEYAUTH`, as retail's connect screen does.
+    /// [`JoinError::KeyNotChecked`].
     awaiting_key: bool,
 
     download: Option<download::Download>,
@@ -539,9 +554,9 @@ impl<T: Transport> NetClient<T> {
             tries: 0,
             last_send: now,
             flood_until: now,
-            connect_deadline: now + GAMESTATE_TIMEOUT,
             last_snapshot: now,
             last_packet: None,
+            silent_frames: SilentFrames::default(),
             handshake_print: None,
             cd_key: cdkey::lookup(key_game(proto)),
             awaiting_key: false,
@@ -885,7 +900,7 @@ impl<T: Transport> NetClient<T> {
             .wrapping_sub(self.netchan.reliable_acknowledge) as i32
             >= self.netchan.reliable.len() as i32
         {
-            self.drop("reliable command overflow");
+            self.drop(JoinError::Overflow);
             return;
         }
         self.netchan.reliable_sequence += 1;
@@ -941,7 +956,6 @@ impl<T: Transport> NetClient<T> {
         self.send_reliable("donedl");
         self.send_message(&[]);
         self.state = NetState::LoadingGamestate;
-        self.connect_deadline = self.now + GAMESTATE_TIMEOUT;
         self.last_send = self.now;
     }
 
@@ -1078,12 +1092,14 @@ impl<T: Transport> NetClient<T> {
             NetState::Challenging | NetState::Connecting => {
                 if self.now.duration_since(self.last_send) >= CONNECT_RESEND {
                     if self.tries >= CONNECT_TRIES {
-                        let reason = match self.handshake_print.take() {
-                            _ if self.awaiting_key => "EXE_AWAITINGCDKEYAUTH".to_string(),
-                            Some(msg) => format!("no response from server (server said: {msg})"),
-                            None => "no response from server".to_string(),
+                        let why = match self.handshake_print.take() {
+                            _ if self.awaiting_key => JoinError::KeyNotChecked,
+                            Some(msg) => JoinError::Refused(format!(
+                                "The server did not let you in. It said: {msg}"
+                            )),
+                            None => JoinError::NoAnswer(self.address()),
                         };
-                        self.drop(&reason);
+                        self.drop(why);
                         return;
                     }
                     if self.state == NetState::Challenging {
@@ -1096,18 +1112,16 @@ impl<T: Transport> NetClient<T> {
                 }
             }
             NetState::LoadingGamestate => {
-                if self.now >= self.connect_deadline {
-                    self.drop("no gamestate from server");
-                    return;
-                }
-                if self.now.duration_since(self.last_send) >= GAMESTATE_POKE {
+                if self.timed_out() {
+                    self.drop(JoinError::TimedOut);
+                } else if self.now.duration_since(self.last_send) >= GAMESTATE_POKE {
                     self.send_message(&[]);
                     self.last_send = self.now;
                 }
             }
             NetState::Active => {
-                if self.now.duration_since(self.last_snapshot) >= ACTIVE_TIMEOUT {
-                    self.drop("server timed out");
+                if self.timed_out() {
+                    self.drop(JoinError::TimedOut);
                 } else if self.download.is_some()
                     && self.now.duration_since(self.last_send) >= DOWNLOAD_POKE
                 {
@@ -1121,24 +1135,50 @@ impl<T: Transport> NetClient<T> {
         }
     }
 
-    fn drop(&mut self, reason: &str) {
+    /// Once a tick from `connectResponse` on.
+    fn timed_out(&mut self) -> bool {
+        let heard = self.last_packet.unwrap_or(self.now);
+        let silent = self.now.duration_since(heard);
+        self.silent_frames.timed_out(silent, SERVER_TIMEOUT)
+    }
+
+    /// The server as [`JoinError`] names it.
+    fn address(&self) -> String {
+        match self.transport.server_addr() {
+            Some(a) => a.to_string(),
+            None => "The server".into(),
+        }
+    }
+
+    /// [`Self::drop`] over the file being fetched.
+    fn drop_download(&mut self, why: impl std::fmt::Display) {
+        let file = self.download.as_ref().map(|d| d.remote.clone());
+        self.drop(JoinError::download(
+            file.unwrap_or_else(|| "a file".into()),
+            why,
+        ));
+    }
+
+    fn drop(&mut self, why: JoinError) {
         if self.www.as_ref().is_some_and(|w| w.disconnected) {
             // `wwwdl bbl8r` asked for this drop (GMI_EXE_DOWNLOADDISCONNECTED).
-            log::info!("dropped ({reason}); the www download goes on disconnected");
+            log::info!("dropped ({why}); the www download goes on disconnected");
             self.state = NetState::Disconnected;
             return;
         }
+        // The variant and its detail, which the player's sentence leaves out.
+        log::info!("connection ended: {why:?}");
         if let Some(dl) = self.download.take() {
             dl.abort();
         }
+        self.events.push(NetEvent::Dropped(why.to_string()));
         if self.listen {
-            self.last_snapshot = self.now;
-            self.events.push(NetEvent::Dropped(reason.to_string()));
+            self.last_packet = Some(self.now);
+            self.silent_frames = SilentFrames::default();
             return;
         }
         self.state = NetState::Disconnected;
         self.end_recording();
-        self.events.push(NetEvent::Dropped(reason.to_string()));
     }
 
     fn handle_packet(&mut self, pkt: &[u8]) {
@@ -1194,7 +1234,7 @@ impl<T: Transport> NetClient<T> {
             "needcdkey" if self.state == NetState::Challenging => {
                 if self.cd_key.is_none() {
                     cdkey::warn_no_key();
-                    self.drop("EXE_ERR_INVALID_CD_KEY");
+                    self.drop(JoinError::Refused("EXE_ERR_INVALID_CD_KEY".into()));
                     return;
                 }
                 self.awaiting_key = true;
@@ -1203,7 +1243,6 @@ impl<T: Transport> NetClient<T> {
             "connectResponse" if self.state == NetState::Connecting => {
                 self.state = NetState::LoadingGamestate;
                 self.last_packet = Some(self.now);
-                self.connect_deadline = self.now + GAMESTATE_TIMEOUT;
                 // Poke at once; `checked_sub` because an `Instant` minus a
                 // `Duration` panics on a clock younger than it.
                 self.last_send = self.now.checked_sub(GAMESTATE_POKE).unwrap_or(self.now);
@@ -1217,7 +1256,7 @@ impl<T: Transport> NetClient<T> {
                         .last_packet
                         .is_none_or(|t| self.now.duration_since(t) >= DISCONNECT_GUARD) =>
             {
-                self.drop("EXE_SERVER_DISCONNECTED")
+                self.drop(JoinError::Refused("EXE_SERVER_DISCONNECTED".into()))
             }
             "disconnect" => log::debug!("oob disconnect inside the 3 s guard, ignored"),
             // A server of another game, refused before it plays on the
@@ -1227,14 +1266,14 @@ impl<T: Transport> NetClient<T> {
                     && let (Some(install), Some(proto)) = (self.install, other_version(rest))
                     && !proto.transport.same_game(&install.transport) =>
             {
-                self.drop(&if proto.is_uo() {
+                self.drop(JoinError::Refused(if proto.is_uo() {
                     "This is a United Offensive server: run vcod with --mod-dir uo".to_string()
                 } else {
                     format!(
                         "This is a CoD {} server: run vcod without --mod-dir uo",
                         proto.transport.short_version
                     )
-                });
+                }));
             }
             // A server of the other version refuses the connect naming its
             // own; speak that one and start over.
@@ -1262,11 +1301,11 @@ impl<T: Transport> NetClient<T> {
             // it as a message (`EXE_SERVER_IS_DIFFERENT_VER\x151.1`).
             "error" => {
                 let reason = strip_colors_keep_markers(String::from_utf8_lossy(rest).trim());
-                self.drop(if reason.is_empty() {
-                    "server rejected the connection"
+                self.drop(JoinError::Refused(if reason.is_empty() {
+                    "The server refused the connection.".into()
                 } else {
-                    &reason
-                });
+                    reason
+                }));
             }
             // A handshake `print` is usually an MOTD and the connect still
             // completes. A rejection ("Server is full") arrives the same way but
@@ -1333,10 +1372,9 @@ impl<T: Transport> NetClient<T> {
                                 self.on_gamestate(gs);
                             }
                         }
-                        // Fatal; drop now rather than wait for the snapshot timeout.
+                        // Fatal; drop now rather than wait for the timeout.
                         Err(e) => {
-                            log::warn!("gamestate parse failed: {e}");
-                            self.drop(&format!("gamestate parse failed: {e}"));
+                            self.drop(JoinError::BadData(format!("gamestate: {e:#}")));
                             return;
                         }
                     }
@@ -1383,9 +1421,8 @@ impl<T: Transport> NetClient<T> {
             );
         }
         if got_download {
-            // Download data counts as liveness, and the acks go out now: nothing
-            // else sends while the render loop is idle.
-            self.last_snapshot = self.now;
+            // The acks go out now: nothing else sends while the render loop is
+            // idle.
             self.send_message(&[]);
             self.last_send = self.now;
         }
@@ -1428,18 +1465,18 @@ impl<T: Transport> NetClient<T> {
             size = r.read_long();
             if size < 0 {
                 let why = strip_colors(r.read_string().trim());
-                self.drop(if why.is_empty() {
-                    "server refused the download"
+                if why.is_empty() {
+                    self.drop_download("the server refused");
                 } else {
-                    &why
-                });
+                    self.drop(JoinError::Refused(why));
+                }
                 return Err(());
             }
         }
         let chunk = r.read_short();
         log::trace!("download block {block}, {chunk} bytes");
         if !(0..=MAX_DOWNLOAD_BLKSIZE as i16).contains(&chunk) {
-            self.drop(&format!("bad download block size {chunk}"));
+            self.drop(JoinError::BadData(format!("download block size {chunk}")));
             return Err(());
         }
         let mut data = vec![0u8; chunk as usize];
@@ -1447,7 +1484,7 @@ impl<T: Transport> NetClient<T> {
             *b = r.read_byte();
         }
         if r.is_overflowed() {
-            self.drop("truncated download block");
+            self.drop(JoinError::BadData("truncated download block".into()));
             return Err(());
         }
 
@@ -1474,20 +1511,20 @@ impl<T: Transport> NetClient<T> {
             return Ok(false); // a retransmit
         }
         if dl.size > MAX_DOWNLOAD_SIZE {
-            let why = format!("{} is too large ({} bytes announced)", dl.remote, dl.size);
-            self.drop(&why);
+            let why = format!("it is too large ({} bytes announced)", dl.size);
+            self.drop_download(why);
             return Err(());
         }
         if let Err(e) = dl.accept_block(&data) {
-            self.drop(&format!("download failed: {e}"));
+            self.drop_download(e);
             return Err(());
         }
         if dl.received > dl.size as u64 {
             let why = format!(
-                "{} sent {} bytes, {} announced",
-                dl.remote, dl.received, dl.size
+                "the server sent {} bytes, {} announced",
+                dl.received, dl.size
             );
-            self.drop(&why);
+            self.drop_download(why);
             return Err(());
         }
         self.send_reliable(&format!("nextdl {block}"));
@@ -1497,7 +1534,7 @@ impl<T: Transport> NetClient<T> {
             let remote = dl.remote.clone();
             let want = download::listed_checksum(self.configstring(1), &remote);
             if let Err(e) = dl.finish(want) {
-                self.drop(&format!("download failed: {e}"));
+                self.drop(JoinError::download(remote, e));
                 return Err(());
             }
             self.events.push(NetEvent::DownloadComplete(remote));
@@ -1512,33 +1549,33 @@ impl<T: Transport> NetClient<T> {
     fn parse_www_redirect(&mut self, r: &mut MsgReader) -> Result<bool, ()> {
         let WwwRedirect { url, size, flags } = read_www_redirect(r);
         if r.is_overflowed() {
-            self.drop("truncated download redirect");
+            self.drop(JoinError::BadData("truncated download redirect".into()));
             return Err(());
         }
         if self.proto.is_v1() {
-            self.drop(&format!(
-                "server redirected a download to {url}, which protocol 1 has no way to do"
-            ));
+            self.drop(JoinError::BadData(format!(
+                "a download redirect to {url}, which protocol 1 does not have"
+            )));
             return Err(());
         }
         if self.www.is_some() || self.www_retry {
             return Ok(false);
         }
         if self.download.is_none() {
-            self.drop(&format!(
-                "server redirected a download that was never asked for to {url}"
-            ));
+            self.drop(JoinError::BadData(format!(
+                "a redirect to {url} of a download never asked for"
+            )));
             return Err(());
         }
         if flags & WWW_FLAG_URL != 0 {
             // Retail opens the page in a browser and quits.
             self.send_reliable("wwwdl bbl8r");
             self.send_message(&[]);
-            self.drop(&format!("server sends {url} to be opened in a web browser"));
+            self.drop_download(format!("the server wants {url} opened in a web browser"));
             return Err(());
         }
         if !(0..=MAX_DOWNLOAD_SIZE as i32).contains(&size) {
-            self.drop(&format!("{url} announced {size} bytes"));
+            self.drop_download(format!("{url} announced {size} bytes"));
             return Err(());
         }
         log::info!("server redirected download: {url} ({size} bytes)");
@@ -1550,9 +1587,7 @@ impl<T: Transport> NetClient<T> {
             .any(|b| b.eq_ignore_ascii_case(&remote))
         {
             if self.refused.iter().any(|b| b.eq_ignore_ascii_case(&remote)) {
-                self.drop(&format!(
-                    "server keeps redirecting {remote}, whose redirect had the wrong checksum"
-                ));
+                self.drop_download("the server keeps sending one with the wrong checksum");
                 return Err(());
             }
             // `wwwdl fail` sets the server's fallback flag: 1.5b streams the
@@ -1577,7 +1612,7 @@ impl<T: Transport> NetClient<T> {
             Err(e) => {
                 self.send_reliable("wwwdl fail");
                 self.send_message(&[]);
-                self.drop(&format!("Failed to initialize download for '{url}': {e}"));
+                self.drop_download(format!("{url}: {e}"));
                 return Err(());
             }
         };
@@ -1607,7 +1642,7 @@ impl<T: Transport> NetClient<T> {
         }
         let Some(res) = w.fetch.poll() else {
             // The server sends nothing while the client fetches elsewhere.
-            self.last_snapshot = self.now;
+            self.last_packet = Some(self.now);
             return;
         };
         let w = self.www.take().unwrap();
@@ -1651,14 +1686,14 @@ impl<T: Transport> NetClient<T> {
                     .iter()
                     .any(|b| b.eq_ignore_ascii_case(&remote))
                 {
-                    self.drop(&format!("{remote} came back with the wrong checksum again"));
+                    self.drop(JoinError::download(remote, "it has the wrong checksum"));
                     return;
                 }
                 self.bad_checksums.push(remote.clone());
                 match download::Download::create(&remote, &dest) {
                     Ok(dl) => self.download = Some(dl),
                     Err(e) => {
-                        self.drop(&format!("cannot retry {remote}: {e:#}"));
+                        self.drop(JoinError::download(remote, format!("{e:#}")));
                         return;
                     }
                 }
@@ -1677,10 +1712,8 @@ impl<T: Transport> NetClient<T> {
                     self.send_reliable("wwwdl fail");
                     self.send_message(&[]);
                 }
-                self.drop(&format!(
-                    "Download failure while getting '{}': {e:#}",
-                    w.url
-                ));
+                log::warn!("download failure while getting {}", w.url);
+                self.drop(JoinError::download(remote, format!("{e:#}")));
             }
         }
     }
@@ -1758,14 +1791,14 @@ impl<T: Transport> NetClient<T> {
             // (a key such as EXE_TIMEDOUT, or text) fills
             // `EXE_SERVERDISCONNECTREASON`'s `%s`.
             Some("w") => match tokens.get(1) {
-                Some(reason) => self.drop(&format!(
+                Some(reason) => self.drop(JoinError::Refused(format!(
                     "EXE_SERVERDISCONNECTREASON\u{14}{}",
                     strip_colors(reason)
-                )),
-                None => self.drop("EXE_SERVER_DISCONNECTED"),
+                ))),
+                None => self.drop(JoinError::Refused("EXE_SERVER_DISCONNECTED".into())),
             },
             // Q3's spelling; no CoD server sends it.
-            Some("disconnect") => self.drop("server closed the connection"),
+            Some("disconnect") => self.drop(JoinError::Refused("EXE_SERVER_DISCONNECTED".into())),
             // `h` chat, `i` team chat (G_Say, docs/research/cod11-chat.md).
             Some("h") | Some("i") => {
                 if let Some(text) = tokens.get(1) {
@@ -1836,7 +1869,7 @@ impl<T: Transport> NetClient<T> {
         let (r, c) = match self.message_fit(&pending, cmds, message_ack, reliable_ack) {
             Ok(rc) => rc,
             Err(why) => {
-                self.drop(&why);
+                self.drop(JoinError::Refused(format!("Connection lost: {why}.")));
                 return;
             }
         };
@@ -2146,7 +2179,11 @@ mod tests {
         assert_eq!(c.transport.sent.len(), 1);
         for i in 1..=5 {
             let ev = c.pump_at(t0 + Duration::from_secs(2 * i));
-            if let Some(NetEvent::Dropped(_)) = ev.first() {
+            if let Some(NetEvent::Dropped(why)) = ev.first() {
+                assert_eq!(
+                    *why,
+                    JoinError::NoAnswer("127.0.0.1:28960".into()).to_string()
+                );
                 assert_eq!(c.state(), NetState::Disconnected);
                 assert_eq!(i, 5, "should give up after 5 sends");
                 return;
@@ -2240,27 +2277,58 @@ mod tests {
         )));
     }
 
+    /// `CL_CheckTimeout` (CoDMP.exe 0x411130): a server sends no snapshot while
+    /// the client loads its map.
     #[test]
-    fn active_times_out_without_snapshots() {
+    fn only_a_silent_server_times_out() {
         let gs = crate::testing::fixture("net/gamestate.bin");
-        let seq = 100u32;
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
-        c.transport
-            .incoming
-            .push_back(oob("challengeResponse", &format!(" {seq}")));
-        c.pump_at(t0);
-        c.transport.incoming.push_back(oob("connectResponse", ""));
-        c.pump_at(t0);
-        c.transport.incoming.push_back(server_packet(seq, &gs));
-        c.pump_at(t0);
-        assert_eq!(c.state(), NetState::Active);
-
-        c.pump_at(t0 + Duration::from_secs(29));
-        assert_eq!(c.state(), NetState::Active);
-        let ev = c.pump_at(t0 + Duration::from_secs(31));
-        assert_eq!(c.state(), NetState::Disconnected);
-        assert!(matches!(ev.first(), Some(NetEvent::Dropped(_))));
+        for state in [NetState::LoadingGamestate, NetState::Active] {
+            let mut now = Instant::now();
+            let mut c = NetClient::start(FakeTransport::default(), now);
+            let mut seq = 100u32;
+            c.transport
+                .incoming
+                .push_back(oob("challengeResponse", &format!(" {seq}")));
+            c.pump_at(now);
+            c.transport.incoming.push_back(oob("connectResponse", ""));
+            c.pump_at(now);
+            if state == NetState::Active {
+                c.transport.incoming.push_back(server_packet(seq, &gs));
+                c.pump_at(now);
+            }
+            for _ in 0..60 {
+                now += Duration::from_secs(1);
+                seq += 1;
+                // The acknowledge alone, no op behind it.
+                c.transport.incoming.push_back(server_packet(seq, &[0; 4]));
+                c.pump_at(now);
+                assert_eq!(c.state(), state);
+            }
+            now += SERVER_TIMEOUT;
+            c.pump_at(now);
+            assert_eq!(c.state(), state, "200 s are not over it");
+            let late = now + Duration::from_millis(1);
+            for tick in 1..6 {
+                c.pump_at(late);
+                assert_eq!(c.state(), state, "tick {tick}");
+            }
+            // One packet starts the count over.
+            c.transport
+                .incoming
+                .push_back(server_packet(seq + 1, &[0; 4]));
+            c.pump_at(late);
+            let late = late + SERVER_TIMEOUT + Duration::from_millis(1);
+            for _ in 1..6 {
+                c.pump_at(late);
+                assert_eq!(c.state(), state);
+            }
+            let ev = c.pump_at(late);
+            assert_eq!(c.state(), NetState::Disconnected);
+            assert_eq!(
+                ev.first(),
+                Some(&NetEvent::Dropped("EXE_ERR_SERVER_TIMEOUT".into()))
+            );
+        }
     }
 
     /// An all-ones reliableAcknowledge off the wire must not overflow the next
@@ -3200,7 +3268,7 @@ mod tests {
         for i in 1..=6 {
             let ev = c.pump_at(t0 + Duration::from_secs(2 * i));
             if let Some(NetEvent::Dropped(r)) = ev.first() {
-                assert_eq!(r, "EXE_AWAITINGCDKEYAUTH");
+                assert_eq!(*r, JoinError::KeyNotChecked.to_string());
                 return;
             }
         }
@@ -3751,7 +3819,7 @@ mod tests {
         // UO never falls back to UDP: a second redirect is the end.
         c.handle_message(&msg);
         assert!(
-            matches!(&c.events[..], [NetEvent::Dropped(r)] if r.contains("keeps redirecting")),
+            matches!(&c.events[..], [NetEvent::Dropped(r)] if r.contains("keeps sending")),
             "{:?}",
             c.events
         );
@@ -3761,17 +3829,18 @@ mod tests {
     fn an_unexpected_block_ffff_drops_with_a_reason() {
         let dir = tempfile::tempdir().unwrap();
         let msg = redirect("http://127.0.0.1:1/main/foo.pk3", 10, 0);
+        let unread = JoinError::BadData(String::new()).to_string();
         // Protocol 1 has no redirect.
         let mut c = active_client();
         c.begin_download("main/foo.pk3", &dir.path().join("main/foo.pk3"))
             .unwrap();
         c.handle_message(&msg);
-        assert!(matches!(&c.events[..], [NetEvent::Dropped(r)] if r.contains("protocol 1")));
+        assert!(matches!(&c.events[..], [NetEvent::Dropped(r)] if *r == unread));
         // Nothing asked for.
         let mut c = active_client();
         c.proto = &protocol::PROTOCOL_V22;
         c.handle_message(&msg);
-        assert!(matches!(&c.events[..], [NetEvent::Dropped(r)] if r.contains("never asked")));
+        assert!(matches!(&c.events[..], [NetEvent::Dropped(r)] if *r == unread));
         // A page to open in a browser.
         let mut c = active_client();
         c.proto = &protocol::PROTOCOL_V22;

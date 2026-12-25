@@ -784,7 +784,15 @@ fn round_at_a_target_standing_up(gunner_second: bool, after: usize, aim_z: f32) 
     rig.hold(10);
     let p = &PROTOCOL_V1;
     let gun = rig.gun_origin();
-    let target = rig.target.snapshots().newest()?.ps.origin(p);
+    let ps = |rig: &Rig| {
+        rig.target
+            .snapshots()
+            .newest()
+            .expect("the target's snapshot")
+            .ps
+            .clone()
+    };
+    let target = ps(&rig).origin(p);
     // At a standing head; the crouched bones end below it.
     let (dx, dy, dz) = (
         target[0] - gun[0],
@@ -796,7 +804,7 @@ fn round_at_a_target_standing_up(gunner_second: bool, after: usize, aim_z: f32) 
     for _ in 0..4 {
         rig.look([pitch, yaw]);
     }
-    let before = rig.target.snapshots().newest()?.ps.health();
+    let before = ps(&rig).health();
     assert_eq!(before, 100);
     rig.target_wbuttons = 0;
     rig.hold(after);
@@ -807,7 +815,7 @@ fn round_at_a_target_standing_up(gunner_second: bool, after: usize, aim_z: f32) 
     };
     let s = rig.frame_at(&[(CMD_MS, fire)]);
     assert_eq!(s.viewlocked, 2);
-    Some(before - rig.target.snapshots().newest()?.ps.health())
+    Some(before - ps(&rig).health())
 }
 
 /// A round meets the target posed as its own end frame last left it when the

@@ -89,6 +89,8 @@ Joining:
   text show up.
 - Follows a map change: loading screen, downloads, new map. Open menus
   close.
+- Keeps a server that answers, however long a map loads. A silent one shows
+  `Connection Interrupted` and is left after 200 s, as retail's `cl_timeout`.
 
 Playing:
 
@@ -467,8 +469,7 @@ Server:
   own code; its entity line counts every in-use entity, where retail counts
   those script has reached. `stringUsage` prints retail's report with vcod's
   VM numbers.
-- Bans: no authorize server. Bans live in 1.5's `ban.txt` (`--ban-file`
-  keeps it), keyed on the guid an off-LAN address stands in for; retail
+- Bans: no authorize server. Bans live in 1.5's `ban.txt`, keyed on the guid an off-LAN address stands in for; retail
   1.1 hands them to Activision's authorize server. On 1.1 a ban refuses
   an off-LAN address and leaves the banned player connected until he
   leaves; on 1.5 it kicks an off-LAN player and does nothing to a LAN one.

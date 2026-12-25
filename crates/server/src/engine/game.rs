@@ -85,6 +85,25 @@ impl<G: GameModule> Engine<G> {
         self.core.console.push_back(line.to_string());
     }
 
+    /// The `+set`s given after `+map`, as console lines where the load left
+    /// another value (map-cycle doc 4.5).
+    pub fn set_again<S: AsRef<str>>(&mut self, sets: &[(S, S)]) {
+        for (name, value) in sets {
+            let (name, value) = (name.as_ref(), value.as_ref());
+            if G::cvars(self).is_none_or(|c| c.get(name) != value) {
+                self.push_console(&format!("set {name} \"{value}\""));
+            }
+        }
+    }
+
+    /// The line for a `+set` of `name` that does nothing, once the level's
+    /// scripts have loaded ([`crate::cvars::Cvars::idle_set`]).
+    pub fn idle_set(&self, name: &str) -> Option<String> {
+        let rt = G::level_script(self)?;
+        let game = G::wire(self).id().game;
+        rt.cvars().idle_set(game, name, rt.names(name))
+    }
+
     /// The datagrams queued since the last call.
     pub fn take_outgoing(&mut self) -> Vec<(SocketAddr, Vec<u8>)> {
         std::mem::take(&mut self.core.outbox)
@@ -307,6 +326,10 @@ pub trait GameModule: Sized {
     fn map_exists(e: &Engine<Self>, name: &str) -> bool;
     /// Whether a load finds the script of the gametype `name`.
     fn gametype_exists(e: &Engine<Self>, name: &str) -> bool;
+    /// The running level's script.
+    fn level_script(e: &Engine<Self>) -> Option<&crate::game::script::ScriptRuntime>;
+    /// The cvar table: the level's, or the one the last level left.
+    fn cvars(e: &Engine<Self>) -> Option<&crate::cvars::Cvars>;
     /// `sv_mapRotation`.
     fn rotation(e: &Engine<Self>) -> &str;
     /// How `map_rotate` reads the rotation.
@@ -398,6 +421,10 @@ pub fn send_messages<G: GameModule>(e: &mut Engine<G>) {
     G::snapshots_end(e, snaps);
 }
 
+/// The `svs.time` past which `SV_Frame` shuts down and loads its map again
+/// (1.1d 0x808ced4, CoD2 0x8096a50, CoD4 1.7 0x81770ec).
+const TIME_WRAP_MS: i32 = 0x7000_0000;
+
 /// `SV_Frame` for `frames` owed game frames (at least
 /// [`GameModule::MIN_FRAMES`]), then one round of timeouts and messages,
 /// or one after each frame under [`GameModule::POST_EACH_FRAME`]
@@ -414,6 +441,16 @@ pub fn tick<G: GameModule>(e: &mut Engine<G>, now: Instant, frames: u32) {
         return;
     }
     let frames = frames.max(G::MIN_FRAMES);
+    if frames > 0
+        && G::svs_time_ms(e) > TIME_WRAP_MS
+        && let Some((map, _)) = e.core.loads.good().cloned()
+    {
+        log::info!("the server clock is at its limit; restarting with {map}");
+        G::shutdown(e, "EXE_SERVERRESTARTTIMEWRAP");
+        e.core.restart_clock();
+        e.push_console(&format!("map {map}"));
+        return;
+    }
     if frames > 0 {
         let _p = crate::tick_profile::phase("head");
         head(e);
@@ -586,6 +623,12 @@ mod tests {
         }
         fn gametype_exists(_e: &Engine<Self>, _name: &str) -> bool {
             true
+        }
+        fn level_script(_e: &Engine<Self>) -> Option<&crate::game::script::ScriptRuntime> {
+            None
+        }
+        fn cvars(_e: &Engine<Self>) -> Option<&crate::cvars::Cvars> {
+            None
         }
         fn rotation(_e: &Engine<Self>) -> &str {
             ""

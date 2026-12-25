@@ -520,6 +520,15 @@ fn run(game: &dyn Game, opts: Opts, default_gametypes: &[&str], out_dir: &str) {
         }
     }
     std::fs::write(out.join("warnings.txt"), all).unwrap();
+    // A side that failed measured nothing: the runner lists the map.
+    let failed: Vec<String> = results
+        .iter()
+        .flat_map(|(map, pairs)| {
+            let panics = pairs.values().flat_map(|p| &p.panics);
+            panics.map(move |e| format!("{map}: {e}"))
+        })
+        .collect();
+    assert!(failed.is_empty(), "{}", failed.join("; "));
 }
 
 /// What the server thread tells the client thread.

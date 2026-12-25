@@ -103,7 +103,7 @@ Loopback and private addresses count as LAN: no rate limit, no CD key.
 
 ```
 vcod-server mp_carentan --gametype sd --hostname "my server" --max-clients 20 \
-    --set dedicated=2 --set rconPassword=<pw> --ban-file ban.txt
+    --set dedicated=2 --set rconPassword=<pw>
 ```
 
 - `dedicated=2` sends a heartbeat to `master.cod.pm` every three minutes
@@ -112,6 +112,11 @@ vcod-server mp_carentan --gametype sd --hostname "my server" --max-clients 20 \
   none.
 - On CoD2 and CoD4 the rcon password cvar is `rcon_password`;
   `--set rconPassword=` sets it too.
+- On CoD4 add `--set sv_maxRate=25000`. The default is 1.7's own 5000 bytes
+  a second, which leaves internet players 7 to 10 snapshots a second in a
+  full round; the LAN is not capped.
+- `banUser` and `banClient` write `ban.txt` into the game's folder (`main/`,
+  `uo/`), where the next start reads it.
 - The server answers `getstatus` from anyone. Open the UDP port on your
   firewall and nothing else.
 - There's no anti-cheat. A public server runs on the honour system, and

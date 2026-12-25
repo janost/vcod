@@ -700,6 +700,8 @@ pub(super) const MAX_DYNAMIC_INSTANCES: usize = 4096;
 pub(super) const MAX_SKINNED_INSTANCES: usize = 512;
 // mp_shipment's dynents must leave room for every entity besides them.
 const _: () = assert!(MAX_DYNAMIC_INSTANCES >= 1901 + MAX_SKINNED_INSTANCES);
+// Every instance has its own block, and the view model the last one.
+const _: () = assert!(entity_light::COD4_VOLUME_BLOCKS as usize > MAX_DYNAMIC_INSTANCES);
 /// Unskinned instances point at a shared identity block of this many matrices.
 pub const MAX_INSTANCE_BONES: usize = 128;
 
@@ -895,18 +897,16 @@ impl Cod4EntityLight {
     }
 
     /// The frame's set and block per `(origin, box)` ([`Self::sets`],
-    /// [`Self::blocks`]), set `i` naming block `i` and past the volume's
-    /// blocks the last entity block (the very last is the view model's).
-    /// A pair looked up last frame reuses that lookup, and one in the same
-    /// place its set and block, so a held scene runs and packs none.
-    /// Returns the sets that may differ from last frame's: those outside
-    /// it, up to the shorter list's end, hold the same bytes.
+    /// [`Self::blocks`]), set `i` naming block `i`. A pair looked up last
+    /// frame reuses that lookup, and one in the same place its set and
+    /// block, so a held scene runs and packs none. Returns the sets that
+    /// may differ from last frame's: those outside it, up to the shorter
+    /// list's end, hold the same bytes.
     pub(super) fn frame_sets(
         &mut self,
         origins: &[(glam::Vec3, [glam::Vec3; 2])],
         identity_light: f32,
     ) -> std::ops::Range<usize> {
-        let last = entity_light::COD4_VOLUME_BLOCKS - 2;
         let repack = std::mem::take(&mut self.repack) || identity_light.to_bits() != self.identity;
         self.identity = identity_light.to_bits();
         // by key, built at the first set whose place in the list moved
@@ -944,7 +944,7 @@ impl Cod4EntityLight {
         self.blocks.truncate(n);
         let changed = fresh.first().map_or(n, |f| f.0)..fresh.last().map_or(n, |f| f.0 + 1);
         for (i, key, light) in fresh {
-            let set = self.pack(&light, (i as u32).min(last), identity_light);
+            let set = self.pack(&light, i as u32, identity_light);
             if i < self.kept.len() {
                 self.kept[i] = (key, light);
                 self.sets[i] = set;
@@ -1380,7 +1380,7 @@ impl Renderer {
     /// CoD2 model `skins`' images and their stage images decoded on every
     /// core into [`Self::model_images`], ahead of the uploads that take them.
     pub(super) fn prefetch_skins<'s>(&self, fs: &Pk3Fs, skins: impl Iterator<Item = &'s String>) {
-        if fs.game() != vcod_common::game::Game::Cod2 {
+        if !fs.game().uses_iwds() {
             return;
         }
         let lib = &self.shader_lib;
@@ -1423,7 +1423,7 @@ impl Renderer {
     /// `models` uploaded as [`Self::upload_dynamic_model`] uploads each,
     /// in order, with their skins' entity pipelines built and their images
     /// decoded (and on CoD1 mipped) on every core first: a level's
-    /// prewarm (cod4-client-perf.md 32).
+    /// prewarm (cod4-client-perf.md 34.4).
     pub fn upload_dynamic_models(
         &mut self,
         fs: &Pk3Fs,
@@ -1475,7 +1475,7 @@ impl Renderer {
     /// [`Self::prepared_skins`], up to [`assets::DECODED_BUDGET`] bytes of
     /// them: the rest decode as they upload ([`Self::skin_image`]).
     pub(super) fn prepare_skins(&mut self, fs: &Pk3Fs, skins: &[String]) {
-        if fs.game() == vcod_common::game::Game::Cod2 {
+        if fs.game().uses_iwds() {
             self.prefetch_skins(fs, skins.iter());
             return;
         }
@@ -1665,7 +1665,7 @@ impl Renderer {
         materials: &[String],
     ) -> Option<usize> {
         let gamma = self.image_gamma;
-        let cod2 = fs.game() == vcod_common::game::Game::Cod2;
+        let iwds = fs.game().uses_iwds();
         // Stages bind their images by path: a skin image only a
         // `$texturename` stage or the fallback reads uploads, the others
         // bind white. Built in surface order, as the upload's loop
@@ -1688,7 +1688,7 @@ impl Renderer {
                 false => {
                     // CoD2's pak read of the colour map is marked; CoD1's
                     // retail never opens a scripted skin's own image
-                    if cod2 {
+                    if iwds {
                         super::prop_skin::mark_colour_map(fs, self.shader_lib.get(&skin));
                     }
                     WHITE
@@ -2599,6 +2599,10 @@ mod light_tests {
         assert_eq!(c4.frame_sets(&next[..4], 1.0), 0..4);
         assert_eq!(n.swap(0, Ordering::Relaxed), 0);
         check(&c4, &next[..4], 1.0);
+        // more than mp_shipment's 1901 dynents: each names its own block
+        let many: Vec<_> = (0..2000).map(|i| at(i as f32, 2.0)).collect();
+        assert_eq!(c4.frame_sets(&many, 1.0), 0..2000);
+        check(&c4, &many, 1.0);
     }
 
     /// Only the hint is compared; what lies past the old end is new.

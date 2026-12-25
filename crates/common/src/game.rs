@@ -57,6 +57,15 @@ impl Game {
         flag.unwrap_or_else(|| Game::detect(root))
     }
 
+    /// Whether its search path is `.iwd`s: material files, `.iwi` images and
+    /// the renderer's CoD2 passes, which CoD4 draws through too.
+    pub const fn uses_iwds(self) -> bool {
+        match self {
+            Game::Cod1 => false,
+            Game::Cod2 | Game::Cod4 => true,
+        }
+    }
+
     /// The master server its browser asks and its servers heartbeat to:
     /// cod.pm's, on the game's port. Retail's are CoDMP.exe 0x566120
     /// (cod11-front-end.md) and cod2_lnxded `SV_MasterHeartbeat` 0x8096ed6

@@ -84,7 +84,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     if map == "mp_toujane" {
-        // The doorway and window of `collision_maps.rs`.
+        // A doorway and a plaster wall's window with trim brushes.
         for x in [890.0, 927.0, 964.0] {
             let s = Vec3::new(x, 1646.0, 196.0);
             p.segs.push(("door", s, s + Vec3::Y * 200.0));

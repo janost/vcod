@@ -8,40 +8,9 @@ use vcod_common::{
     shader::{BlendFactor, DlightDraw, ImageRef, ShaderLib, WarnSet, parse_shader, split_blocks},
 };
 
-/// A `Pk3Fs` over symlinks to only the stock `pak<N>.pk3` archives, so
-/// third-party paks downloaded into main/ cannot move the census numbers.
-/// The tempdir rides along because `Pk3Fs` resolves entries lazily.
-fn stock_paks() -> Option<(tempfile::TempDir, Pk3Fs)> {
-    vcod_common::testing::game_fs_11()?;
-    let main = vcod_common::testing::game_dir().join("main");
-    let tmp = tempfile::tempdir().ok()?;
-    for entry in std::fs::read_dir(&main).ok()? {
-        let path = entry.ok()?.path();
-        let is_stock_pak = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .and_then(|stem| stem.strip_prefix("pak"))
-            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
-            && path
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("pk3"));
-        if !is_stock_pak {
-            continue;
-        }
-        let link = tmp.path().join(path.file_name()?);
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&path, &link).ok()?;
-        // A Windows symlink needs a privilege a test run may lack: copy.
-        #[cfg(not(unix))]
-        std::fs::copy(&path, &link).ok()?;
-    }
-    let fs = Pk3Fs::open(tmp.path()).ok()?;
-    Some((tmp, fs))
-}
-
 #[test]
 fn stock_shader_corpus_census() {
-    let Some((_tmp, fs)) = stock_paks() else {
+    let Some(fs) = vcod_common::testing::stock_fs_11() else {
         return;
     };
     // parses every .shader entry in the stock paks without panicking
@@ -106,7 +75,7 @@ const UNRESOLVED_STAGE_IMAGES: &[&str] = &["$dlight", "textures/battleship/deckf
 /// probe regressions and silent default-image fallbacks.
 #[test]
 fn stock_mp_stage_images_resolve() {
-    let Some((_tmp, fs)) = stock_paks() else {
+    let Some(fs) = vcod_common::testing::stock_fs_11() else {
         return;
     };
     let lib = ShaderLib::load(&fs);
@@ -167,7 +136,7 @@ fn stock_mp_stage_images_resolve() {
 /// bridge windows and see-through doors), and `dlightshader` is the blob.
 #[test]
 fn stock_mp_dlight_draws() {
-    let Some((_tmp, fs)) = stock_paks() else {
+    let Some(fs) = vcod_common::testing::stock_fs_11() else {
         return;
     };
     let lib = ShaderLib::load(&fs);
@@ -220,23 +189,10 @@ fn stock_mp_dlight_draws() {
 /// Every stock `.shader` script and `.stype` template of the install parses
 /// without a warning: retail's own complaints about stock scripts and the
 /// keywords vcod approximates are debug notes, so a warning here is syntax
-/// vcod misreads. Runs under each install (1.1, 1.5, UO's `uo/` over
-/// `main/`), stock paks only (`Pk3Fs::open_search`'s vanilla filter);
-/// `SHADER_WARNS=1` prints them.
-#[test]
-fn stock_shaders_parse_without_warnings() {
-    if vcod_common::testing::game_fs().is_none() {
-        return;
-    }
-    let dir = vcod_common::testing::game_dir();
-    let base = if vcod_common::testing::uo_fs().is_some() {
-        dir.join("uo")
-    } else {
-        dir.join("main")
-    };
-    let fs = Pk3Fs::open_search(&base, None, None, true).unwrap();
+/// vcod misreads. Stock paks only; `SHADER_WARNS=1` prints them.
+fn parses_without_warnings(fs: &Pk3Fs) {
     let mut warns = WarnSet::new();
-    let lib = ShaderLib::load_with(&fs, &mut warns);
+    let lib = ShaderLib::load_with(fs, &mut warns);
     assert!(lib.len() > 500, "only {} blocks", lib.len());
     let stypes = fs.names_with_suffix(".stype");
     assert!(!stypes.is_empty(), "no shader type templates");
@@ -257,4 +213,24 @@ fn stock_shaders_parse_without_warnings() {
         }
     }
     assert!(all.is_empty(), "{} warnings: {all:#?}", all.len());
+}
+
+#[test]
+fn stock_shaders_parse_without_warnings() {
+    if let Some(fs) = vcod_common::testing::stock_fs() {
+        parses_without_warnings(&fs);
+    }
+}
+
+mod uo {
+    use super::*;
+
+    #[test]
+    fn uo_shaders_parse_without_warnings() {
+        if vcod_common::testing::uo_fs().is_none() {
+            return;
+        }
+        let uo = vcod_common::testing::game_dir().join("uo");
+        parses_without_warnings(&Pk3Fs::open_search(&uo, None, None, true).unwrap());
+    }
 }
