@@ -1110,7 +1110,7 @@ from the names alone, not the shaders):
 
 The `mc_l_sm_scroll_*` and `mc_l_hsm_scroll_*` sets (`t0`, `r0` and `b0`
 codes, 20 names) are in 14 single-player zones and `cargoship`, none in a
-multiplayer one; their materials are tank and BMP treads. Every pixel
+multiplayer one: tank and BMP treads and a ship's wake. Every pixel
 shader of `mc_l_sm_scroll_t0c0n0s0` is `mc_l_sm_t0c0n0s0`'s byte for byte
 (18 techniques, airlift), so they are lit as the plain sets. The sun
 technique's vertex shader differs by one term: the texcoords' v falls by
