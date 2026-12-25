@@ -1202,11 +1202,8 @@ mod tests {
         }
     }
 
-    /// Plain recursion stops at the frame cap with retail's stack overflow,
-    /// whatever the budget, even with a thousand locals a frame: the frames
-    /// it held stay within `MAX_FRAMES`. `main`'s leading `wait 0;` is the
-    /// same trick as above, to get the error into `run_frame`'s returned
-    /// errors.
+    /// Plain recursion stops at the frame cap, whatever the budget. `main`'s
+    /// `wait 0;` puts the error into `run_frame`'s returned ones.
     #[test]
     fn unbounded_recursion_ends_its_thread_at_the_frame_cap() {
         let locals: String = (0..1000).map(|i| format!("x{i} = 0; ")).collect();
