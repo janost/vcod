@@ -253,7 +253,7 @@ fn ours(
         now += Duration::from_millis(FRAME_MS as u64);
         // The console lines the script queued (`map_restart`), ahead of the
         // frame as `main.rs`' loop runs them.
-        sv.drain_console(now);
+        sv.drain_console();
         sv.tick_frames(now, 1);
         for (to, pkt) in sv.take_outgoing() {
             let Some(p) = probes.iter_mut().find(|p| p.addr == to) else {

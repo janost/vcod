@@ -212,6 +212,7 @@ on_every_server! {
     rcon_needs_its_password_and_has_a_window: rcon_window;
     a_long_configstring_arrives_whole: long_configstring;
     a_long_client_message_arrives_whole: long_client_message;
+    a_client_between_levels_gets_his_gamestate: between_levels;
     a_hostile_client_costs_the_server_little_and_the_others_nothing: hostile;
 }
 
@@ -541,6 +542,9 @@ fn reconnects<P: Bare>() {
     }
     r.set("g_password", "");
     assert_eq!(r.connect_on(from, qport, &own, ""), IN, "his own again");
+    r.set("sv_reconnectlimit", "0");
+    assert_eq!(r.connect_on(from, qport, &own, ""), IN, "no limit");
+    r.set("sv_reconnectlimit", "3");
     assert_eq!(r.connect_on(from, qport, &own, ""), "", "too soon");
     r.idle(2500);
     assert_eq!(r.connect_on(neighbour, qport, &foreign, ""), "", "too soon");
@@ -570,6 +574,23 @@ fn timeouts<P: Bare>() {
     assert_eq!(r.names().len(), 1, "not before the timeout");
     r.idle(500);
     assert!(r.names().is_empty(), "no message ever came");
+
+    let mut r = Rig::<P>::new(1, &[]);
+    let (leaver, next) = (lan(3, 5000), lan(4, 5000));
+    let challenge = r.challenge(next);
+    for (seconds, held) in [("1", 20), ("0", 0)] {
+        r.set("sv_zombietime", seconds);
+        assert_eq!(r.connect(leaver, ""), IN);
+        r.drop_client(leaver, "EXE_DISCONNECTED");
+        let full = |_: &i32| {
+            r.tick();
+            r.connect_on(next, 1, &challenge, "") == FULL
+        };
+        let frames = (0..100).take_while(full).count();
+        assert_eq!(frames, held, "sv_zombietime {seconds}");
+        r.drop_client(next, "EXE_DISCONNECTED");
+        r.idle(3100);
+    }
 }
 
 fn challenge_argument<P: Bare>() {
@@ -641,6 +662,42 @@ fn long_client_message<P: Bare>() {
     }
 }
 
+/// Every message of his is stale until the gamestate arrives, and it goes out
+/// only in answer to one. A bare CoD1 server has no `map_restart`.
+fn between_levels<P: Bare>() {
+    for (lost, port) in [(200, 5000), (0, 5001)] {
+        for restart in [false, true] {
+            let mut r = Rig::<P>::new(4, &[]);
+            let (from, to) = (lan(1, 5000), lan(1, port));
+            let p = P::join(&mut r.sv, from, r.now);
+            r.players.push((from, p));
+            while r.names().is_empty() {
+                r.play(FRAME_MS);
+            }
+            if restart {
+                r.play(4000);
+                r.sv.core.console.push_back("map_restart".into());
+                r.tick();
+            }
+            let start = r.sv.core.sv_time_ms;
+            let mut sent = 0;
+            while sent < lost {
+                r.now += Duration::from_millis(FRAME_MS);
+                let now = r.now;
+                sent += r.player(from).packets(start, now).len();
+            }
+            r.players[0].0 = to;
+            r.play(4000);
+            let seen = r.player(to).snapshot();
+            assert!(
+                seen.is_some_and(|t| t - start > 3000),
+                "{lost} lost, port {port}, restart {restart}: {start} to {seen:?}"
+            );
+            assert!(r.link(to).netchan.incoming_sequence as usize > lost);
+        }
+    }
+}
+
 const HONEST: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(127, 0, 0, 2)), 5002);
 const HOSTILE: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 5001);
 
@@ -649,7 +706,7 @@ type Row<P> = (&'static str, fn(&mut Rig<P>));
 /// What [`HOSTILE`] does. A row asserts the bound on its cost; [`hostile`]
 /// checks the honest player after each. A flood of `score ` is not here: its
 /// scoreboard needs a level (each game's own flood test).
-fn hostile_rows<P: Bare>() -> [Row<P>; 9] {
+fn hostile_rows<P: Bare>() -> [Row<P>; 10] {
     [
         ("connects refused, packets of no client", |r| {
             let refused = P::connect_packet("\\protocol\\99");
@@ -727,6 +784,7 @@ fn hostile_rows<P: Bare>() -> [Row<P>; 9] {
         ("a voice packet of 255 frames", voice_flood),
         ("datagrams that do not parse", garbage),
         ("messages forged from another port", forged),
+        ("messages nobody reads, forged from far ahead", unread),
     ]
 }
 
@@ -823,6 +881,28 @@ fn garbage<P: Bare>(r: &mut Rig<P>) {
     assert_eq!(r.names().len(), 3);
 }
 
+/// A client message's packet with no ops, on `to`'s qport.
+fn bare_message<P: Bare>(
+    r: &Rig<P>,
+    to: SocketAddr,
+    seq: u32,
+    id: u8,
+    ack: i32,
+    rel: i32,
+) -> Vec<u8> {
+    let mut p = seq.to_le_bytes().to_vec();
+    p.extend(r.link(to).netchan.qport.to_le_bytes());
+    p.push(id);
+    p.extend(ack.to_le_bytes());
+    p.extend(rel.to_le_bytes());
+    p
+}
+
+fn server_id<P: Bare>(r: &Rig<P>) -> u8 {
+    let id = info_value_for_key(&r.sv.core.configstrings[1], "sv_serverid");
+    id.unwrap().parse().unwrap()
+}
+
 /// Messages off another port of the player's address: the netchan takes one
 /// that reads, as NAT may move a port, and any other moves nothing.
 fn forged<P: Bare>(r: &mut Rig<P>) {
@@ -830,22 +910,12 @@ fn forged<P: Bare>(r: &mut Rig<P>) {
     r.sv.core.configstrings[900] = "new".into();
     r.tick();
     let l = r.link(HOSTILE);
-    let qport = l.netchan.qport;
     let (ack, rel) = (
         l.netchan.outgoing_sequence as i32 - 1,
         l.netchan.reliable_sequence as i32,
     );
     assert!(l.reliable_ack < rel);
-    let id = info_value_for_key(&r.sv.core.configstrings[1], "sv_serverid");
-    let id = id.unwrap().parse::<u8>().unwrap();
-    let packet = |seq: u32, id: u8, ack: i32, rel: i32| {
-        let mut p = seq.to_le_bytes().to_vec();
-        p.extend(qport.to_le_bytes());
-        p.push(id);
-        p.extend(ack.to_le_bytes());
-        p.extend(rel.to_le_bytes());
-        p
-    };
+    let id = server_id(r);
     let state = |r: &Rig<P>| {
         let l = r.link(HOSTILE);
         (l.netchan.incoming_sequence, l.last_packet_ms)
@@ -860,13 +930,13 @@ fn forged<P: Bare>(r: &mut Rig<P>) {
         ("the level before this one", far, id ^ 0x10, 0, rel),
         ("a reliable ack of i32::MIN", far, id, ack, i32::MIN),
     ] {
-        r.send(forger, &packet(seq, id, ack, rel));
+        r.send(forger, &bare_message(r, HOSTILE, seq, id, ack, rel));
         assert_eq!(state(r), before, "{what}");
     }
     // Off another level a CoD4 client's commands run: one may read as any.
     let mut bytes = 1;
     for n in 0..200 {
-        let mut pkt = packet(far, id ^ 0x10, 0, rel);
+        let mut pkt = bare_message(r, HOSTILE, far, id ^ 0x10, 0, rel);
         pkt.extend((0..40).map(|_| vcod_common::rng::xorshift(&mut bytes) as u8));
         r.send(forger, &pkt);
         assert_eq!(state(r), before, "garbage {n}");
@@ -894,15 +964,59 @@ fn forged<P: Bare>(r: &mut Rig<P>) {
     let ack = l.netchan.outgoing_sequence as i32 - 1;
     let rel = l.netchan.reliable_sequence as i32;
     assert!(l.reliable_ack < rel);
-    r.send(forger, &packet(seq + 1, id, ack, i32::MIN));
+    r.send(forger, &bare_message(r, forger, seq + 1, id, ack, i32::MIN));
     let l = r.link(forger);
     let taken = (l.netchan.incoming_sequence, l.reliable_ack);
     assert_eq!(taken, (seq + 1, rel));
     // Another level's message past its gamestate asks for this one's; an
     // acknowledge ahead of the server's commands passes, as on retail.
-    r.send(forger, &packet(seq + 2, id ^ 0x10, ack, rel + 5));
+    r.send(
+        forger,
+        &bare_message(r, forger, seq + 2, id ^ 0x10, ack, rel + 5),
+    );
     let l = r.link(forger);
     let taken = (l.netchan.incoming_sequence, l.reliable_ack);
     assert_eq!(taken, (seq + 2, rel + 5));
     assert_eq!(l.netchan.outgoing_sequence as i32, ack + 2, "a gamestate");
+}
+
+/// Another level's, one from before a restart, a loading client's and a
+/// zombie's: each draws the answer it always did and moves nothing.
+fn unread<P: Bare>(r: &mut Rig<P>) {
+    const FAR: u32 = 0x7fff_fff0;
+    let id = server_id(r);
+    let loading = lan(3, 5003);
+    assert_eq!(r.connect(loading, ""), IN);
+    // The restart's lets in the player the other level's sent a gamestate.
+    for (what, to, id) in [
+        ("another level's", HONEST, id + 0x20),
+        ("another level's", HOSTILE, id + 0x20),
+        ("from before a restart", HOSTILE, id ^ 1),
+        ("a loading client's", loading, id),
+        ("a loading client's of another level", loading, id + 0x20),
+    ] {
+        let state = |r: &Rig<P>| {
+            let l = r.link(to);
+            let seq = l.netchan.incoming_sequence;
+            (seq, l.reliable_ack, l.last_packet_ms)
+        };
+        r.tick();
+        let before = state(r);
+        let n = &r.link(to).netchan;
+        let (ack, rel) = (n.outgoing_sequence as i32 - 1, n.reliable_sequence as i32);
+        let pkt = bare_message(r, to, FAR, id, ack, rel + 5);
+        r.send(SocketAddr::new(to.ip(), 5011), &pkt);
+        assert_eq!(state(r), before, "{what}, to {to}");
+    }
+    // A CoD4 gamestate goes out at the rate, a piece at a time.
+    r.play(2000);
+
+    let n = &r.link(HOSTILE).netchan;
+    let (ack, rel) = (n.outgoing_sequence as i32 - 1, n.reliable_sequence as i32);
+    let pkt = bare_message(r, HOSTILE, FAR, id, ack, rel + 5);
+    r.drop_client(HOSTILE, "EXE_PLAYERKICKED");
+    r.send(lan(1, 5011), &pkt);
+    r.idle(200);
+    let reason = r.player(HOSTILE).dropped();
+    assert!(reason.is_some(), "the zombie never read his reason");
 }

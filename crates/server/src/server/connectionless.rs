@@ -472,13 +472,18 @@ impl Server {
                 && c.link.addr.ip() == from.ip()
                 && (c.link.netchan.qport == qport || c.link.addr.port() == from.port())
         };
+        let limit = self.live_cvar("sv_reconnectlimit", RECONNECT_LIMIT_DEFAULT);
+        let limit_ms = crate::game::builtins::cvar::atoi(&limit).wrapping_mul(1000);
+        let too_soon = |c: &Client| {
+            (now.duration_since(c.last_connect).as_millis() as i64) < i64::from(limit_ms)
+        };
         if self
             .core
             .clients
             .iter()
             .chain(&self.game.zombies)
             .flatten()
-            .any(|c| same_peer(c) && now.duration_since(c.last_connect) < RECONNECT_LIMIT)
+            .any(|c| same_peer(c) && too_soon(c))
         {
             log::debug!("{from}: reconnect rejected, too soon");
             return;
@@ -521,8 +526,9 @@ impl Server {
             // vcod's guard: retail gives the slot to any challenge of this ip, a neighbour's
             // behind the NAT too. Only the slot's own may replace a client still heard from.
             let c = self.core.clients[i].as_ref().unwrap();
+            let silence = crate::engine::conn::RECONNECT_SILENCE_MS as u64;
             if c.link.netchan.challenge != challenge
-                && now.duration_since(c.last_packet) < RECONNECT_LIMIT
+                && now.duration_since(c.last_packet) < Duration::from_millis(silence)
             {
                 log::debug!("{from}: connect with a foreign challenge refused, client {i} is live");
                 return;
@@ -1037,7 +1043,7 @@ mod tests {
         area(&mut sv).link(0, &link);
         let filed = area(&mut sv).filed(0);
         assert!(filed.is_some());
-        let t = now + RECONNECT_LIMIT + Duration::from_millis(100);
+        let t = now + Duration::from_millis(3100);
         sv.handle_packet(addr(5), &connect_pkt(nc.challenge, QPORT, 1), t);
         assert_eq!(reply_text(&mut sv).0, "connectResponse");
         sv.tick(t);
@@ -1075,7 +1081,7 @@ mod tests {
                 |sv: &mut Server, f: &str| sv.game.module.script.as_mut().unwrap().level_field(f);
 
             // Past sv_reconnectlimit, the same peer's connect takes the slot back.
-            let t = now + RECONNECT_LIMIT + Duration::from_millis(100);
+            let t = now + Duration::from_millis(3100);
             sv.handle_packet(
                 addr(5),
                 &connect_pkt(nc.challenge, QPORT, proto.transport.version),
@@ -1105,12 +1111,12 @@ mod tests {
         }
     }
 
-    /// Bot port 0 inside the first 3 s; an IP address never matches a bot's in
+    /// Bot port 0 inside `sv_reconnectlimit` of the start; an IP address never matches a bot's in
     /// `SV_DirectConnect`'s check (0x8080e60, object model doc 25).
     #[test]
     fn the_first_test_client_is_refused_only_beside_a_never_used_slot() {
         use crate::game::script::{CALLBACK_SETUP, ScriptRuntime};
-        for every_slot_held in [false, true] {
+        for (every_slot_held, limit, added) in [(false, "3", 0), (true, "3", 1), (false, "2", 1)] {
             let now = Instant::now();
             let mut c = cfg();
             c.max_clients = 2;
@@ -1125,6 +1131,7 @@ mod tests {
                      CodeCallback_PlayerDisconnect() {}\n",
                 ),
             );
+            sv.set_cvar("sv_reconnectlimit", limit);
             connected(&mut sv, addr(5), now);
             if every_slot_held {
                 let challenge = challenge_for(&mut sv, addr(6), now);
@@ -1140,8 +1147,8 @@ mod tests {
             let bot = sv.game.module.script.as_mut().unwrap().level_field("bot");
             assert_eq!(
                 bot,
-                vcod_gsc::Value::Int(every_slot_held as i32),
-                "every slot held: {every_slot_held}"
+                vcod_gsc::Value::Int(added),
+                "every slot held: {every_slot_held}, sv_reconnectlimit {limit}"
             );
         }
     }

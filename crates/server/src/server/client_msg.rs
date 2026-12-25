@@ -110,18 +110,26 @@ impl Server {
 
         if m.server_id != self.game.server_id {
             let c = self.core.clients[slot].as_mut().unwrap();
-            if m.server_id & 0xf0 != self.game.server_id & 0xf0 {
-                // A map change from the client's view; a fresh client's serverId 0 looks
-                // the same. Send the gamestate again once its ack is past the last one.
-                if i64::from(m.message_ack) > c.gamestate_message_num {
-                    c.accept(&m, now, sv_time_ms);
-                    self.send_gamestate(slot);
-                }
-            } else if c.state == ClientState::Primed {
-                // Restart path; retail promotes to CS_ACTIVE here. No
-                // usercmd came with it, so entry has no entering cmd.
-                c.accept(&m, now, sv_time_ms);
+            let restarted = m.server_id & 0xf0 == self.game.server_id & 0xf0;
+            // From another map (a fresh client's serverId 0 looks the same) the gamestate goes
+            // out again once the ack is past the last one; from before a restart a primed
+            // client enters (retail's `CS_ACTIVE`).
+            let answered = if restarted {
+                c.state == ClientState::Primed
+            } else {
+                i64::from(m.message_ack) > c.gamestate_message_num
+            };
+            if !answered {
+                return;
+            }
+            // Read by nobody: past the window it moves nothing (`engine::conn::commit`).
+            if c.link.in_window(&m) {
+                c.accept(&m, from, now, sv_time_ms);
+            }
+            if restarted {
                 self.enter_world(slot, None);
+            } else {
+                self.send_gamestate(slot);
             }
             return;
         }
@@ -135,8 +143,7 @@ impl Server {
         // to decode left it alone above.
         self.core.clients[slot].as_mut().unwrap().last_cmd = last_cmd;
         let c = self.core.clients[slot].as_mut().unwrap();
-        c.accept(&m, now, sv_time_ms);
-        c.link.addr = from; // NAT may move the port; the qport is the identity
+        c.accept(&m, from, now, sv_time_ms);
         self.game.packet_seq += 1;
         let mut commands_done = false;
         for op in ops {
@@ -258,6 +265,8 @@ impl Server {
     /// `SV_ClientCommand`. Returns false when the client is gone.
     pub(super) fn client_command(&mut self, slot: usize, seq: i32, s: String) -> bool {
         let svs_ms = self.svs_time_ms();
+        let flood = self.live_cvar("sv_floodProtect", "1");
+        let flood = crate::game::builtins::cvar::atoi(&flood) != 0;
         let Some(c) = self.core.clients[slot].as_mut() else {
             return false;
         };
@@ -280,7 +289,7 @@ impl Server {
             .any(|p| trimmed.starts_with(p));
         let mut client_ok = true;
         if !exempt {
-            if c.state == ClientState::Active && svs_ms < c.link.next_reliable_ms {
+            if flood && c.state == ClientState::Active && svs_ms < c.link.next_reliable_ms {
                 client_ok = false;
                 log::debug!("client text ignored for {}: {trimmed}", c.name);
             }
@@ -311,7 +320,7 @@ impl Server {
         // vcod's limits, a loading client's window included; a bot's
         // commands are its own.
         if client_ok && !engine_command && !c.is_bot {
-            let loading = c.state != ClientState::Active && !exempt;
+            let loading = flood && c.state != ClientState::Active && !exempt;
             let limits = &mut c.link.game_commands;
             client_ok = (!loading || limits.take_loading(svs_ms, 1))
                 && limits.take(svs_ms, word == "score");
@@ -1046,7 +1055,7 @@ mod tests {
             cmds.last().map(String::as_str),
             Some("w \"EXE_SERVERCOMMANDOVERFLOW\"")
         );
-        let t2 = now + RECONNECT_LIMIT + Duration::from_millis(100);
+        let t2 = now + Duration::from_millis(3100);
         connected(&mut sv, addr(5), t2);
         assert_eq!(sv.client_count(), 1);
     }
@@ -1429,7 +1438,7 @@ mod tests {
             assert_ne!(answer(&mut sv, std::slice::from_ref(&text)), text);
             sv.drop_client(0, "EXE_DISCONNECTED");
             sv.game.zombies[0] = None;
-            active_at(&mut sv, from, t + 2 * RECONNECT_LIMIT);
+            active_at(&mut sv, from, t + Duration::from_secs(6));
             assert_eq!(
                 answer(&mut sv, std::slice::from_ref(&text)) == text,
                 heard,
