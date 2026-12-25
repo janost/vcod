@@ -20,13 +20,68 @@ use vcod_gsc::{Cx, ErrorKind, Target, Value};
 use super::Builtin;
 
 pub const NAMES: &[(&str, Builtin)] = &[
-    ("precachemodel", precache_model),
-    ("precacheshellshock", precache_shell_shock),
+    // 0x5ecb8, into `G_ModelIndex` (0x66ed8).
+    ("precachemodel", |h, cx, _, a| {
+        gated_precache(h, cx, a, CsRange::Model, "precacheModel takes a model name")
+    }),
+    // 0x5ecf0, into `G_ShellShockIndex` (0x67540). No stock MP script calls it.
+    ("precacheshellshock", |h, cx, _, a| {
+        gated_precache(
+            h,
+            cx,
+            a,
+            CsRange::ShellShock,
+            "precacheShellShock takes a shellshock name",
+        )
+    }),
     ("precacheshader", precache_shader),
-    ("precachestring", precache_string),
-    ("precachemenu", precache_menu),
-    ("precacheheadicon", precache_head_icon),
-    ("precachestatusicon", precache_status_icon),
+    // 0x5ee00, into `G_LocalizedStringIndex` (0x65e30).
+    ("precachestring", |h, cx, _, a| {
+        gated_precache(
+            h,
+            cx,
+            a,
+            CsRange::Localized,
+            "precacheString takes a string key",
+        )
+    }),
+    // 0x5a92c
+    ("precachemenu", |h, cx, _, a| {
+        ungated_precache(
+            h,
+            cx,
+            a,
+            CsRange::Menu,
+            "precacheMenu takes a menu name",
+            "the menu",
+            "Too many menus precached. Max allowed menus is",
+        )
+    }),
+    // 0x5aae4. The icon number `self.headicon` stores comes from
+    // `GScr_GetHeadIconIndex` (0x5c840).
+    ("precacheheadicon", |h, cx, _, a| {
+        ungated_precache(
+            h,
+            cx,
+            a,
+            CsRange::HeadIcon,
+            "precacheHeadIcon takes an icon name",
+            "the player head icon",
+            "Too many player head icons precached. Max allowed is",
+        )
+    }),
+    // 0x5aa08
+    ("precachestatusicon", |h, cx, _, a| {
+        ungated_precache(
+            h,
+            cx,
+            a,
+            CsRange::StatusIcon,
+            "precacheStatusIcon takes an icon name",
+            "the player status icon",
+            "Too many player status icons precached. Max allowed is",
+        )
+    }),
     ("precacheitem", precache_item),
 ];
 
@@ -52,57 +107,23 @@ pub(crate) fn before_any_wait(host: &GameHost, builtin: &str) -> Result<(), Erro
 }
 
 /// The gate, then the name interned into `range`. An empty name takes no
-/// slot: every indexer behind these returns 0 for one.
+/// slot: every indexer behind these returns 0 for one. `usage` starts with
+/// the builtin's name.
 fn gated_precache(
     host: &mut GameHost,
     cx: &mut Cx,
     args: &[Value],
-    builtin: &str,
     range: CsRange,
-    what: &'static str,
+    usage: &'static str,
 ) -> Result<Value, ErrorKind> {
+    let (builtin, _) = usage.split_once(' ').expect("the name, then what it takes");
     before_any_wait(host, builtin)?;
-    let text = name_arg(cx, args, what)?;
+    let text = name_arg(cx, args, usage)?;
     if !text.is_empty() {
         host.allocators
             .index(&mut host.configstrings, range, &text)?;
     }
     Ok(Value::Undefined)
-}
-
-/// `precacheModel(name)` (0x5ecb8), into `G_ModelIndex` (0x66ed8).
-pub fn precache_model(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    gated_precache(
-        host,
-        cx,
-        args,
-        "precacheModel",
-        CsRange::Model,
-        "precacheModel takes a model name",
-    )
-}
-
-/// `precacheShellShock(name)` (0x5ecf0), into `G_ShellShockIndex`
-/// (0x67540). No stock MP script calls it.
-pub fn precache_shell_shock(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    gated_precache(
-        host,
-        cx,
-        args,
-        "precacheShellShock",
-        CsRange::ShellShock,
-        "precacheShellShock takes a shellshock name",
-    )
 }
 
 /// `precacheShader(name)` (0x5eda8), into `G_ShaderIndex` (0x65ee8). An
@@ -124,92 +145,23 @@ pub fn precache_shader(
     Ok(Value::Undefined)
 }
 
-/// `precacheString(&"KEY")` (0x5ee00), into `G_LocalizedStringIndex`
-/// (0x65e30); an empty key is skipped.
-pub fn precache_string(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    gated_precache(
-        host,
-        cx,
-        args,
-        "precacheString",
-        CsRange::Localized,
-        "precacheString takes a string key",
-    )
-}
-
-/// `precacheMenu(name)` (0x5a92c). Not gated; the overflow message is the
-/// menu's own wording.
-pub fn precache_menu(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    let text = name_arg(cx, args, "precacheMenu takes a menu name")?;
-    ungated_precache(
-        host,
-        &text,
-        CsRange::Menu,
-        "the menu",
-        "Too many menus precached. Max allowed menus is",
-    )
-}
-
-/// `precacheHeadIcon(name)` (0x5aae4). The 1-based icon number
-/// `self.headicon` stores comes from `GScr_GetHeadIconIndex` (0x5c840), not
-/// from here.
-pub fn precache_head_icon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    let text = name_arg(cx, args, "precacheHeadIcon takes an icon name")?;
-    ungated_precache(
-        host,
-        &text,
-        CsRange::HeadIcon,
-        "the player head icon",
-        "Too many player head icons precached. Max allowed is",
-    )
-}
-
-/// `precacheStatusIcon(name)` (0x5aa08).
-pub fn precache_status_icon(
-    host: &mut GameHost,
-    cx: &mut Cx,
-    _recv: Option<Target>,
-    args: &[Value],
-) -> Result<Value, ErrorKind> {
-    let text = name_arg(cx, args, "precacheStatusIcon takes an icon name")?;
-    ungated_precache(
-        host,
-        &text,
-        CsRange::StatusIcon,
-        "the player status icon",
-        "Too many player status icons precached. Max allowed is",
-    )
-}
-
 /// The menu and icon builtins: a name already there (`Q_stricmp`) is a
 /// developer print and nothing else, a full range is a script error naming
 /// the range's size.
 fn ungated_precache(
     host: &mut GameHost,
-    text: &str,
+    cx: &mut Cx,
+    args: &[Value],
     range: CsRange,
+    usage: &'static str,
     what: &str,
     too_many: &str,
 ) -> Result<Value, ErrorKind> {
+    let text = name_arg(cx, args, usage)?;
     let (lo, hi) = host.allocators.layout().bounds(range);
     let taken = host.configstrings[lo..=hi]
         .iter()
-        .any(|s| s.eq_ignore_ascii_case(text));
+        .any(|s| s.eq_ignore_ascii_case(&text));
     if !taken && host.configstrings[lo..=hi].iter().all(|s| !s.is_empty()) {
         return Err(ErrorKind::Custom(format!("{too_many} {}", hi - lo + 1)));
     }
@@ -217,7 +169,7 @@ fn ungated_precache(
         log::debug!("Script tried to precache {what} '{text}' more than once");
     } else {
         host.allocators
-            .index(&mut host.configstrings, range, text)?;
+            .index(&mut host.configstrings, range, &text)?;
     }
     Ok(Value::Undefined)
 }
@@ -245,6 +197,10 @@ mod tests {
     use super::*;
     use crate::game::testing::fixture;
 
+    fn row(name: &str) -> Builtin {
+        NAMES.iter().find(|r| r.0 == name).unwrap().1
+    }
+
     /// Each precache builtin allocates into its own range, and the first
     /// allocation lands on the range's first slot, which is what the
     /// retail capture holds: `status_dead` at 21, the head icon at 29,
@@ -256,25 +212,25 @@ mod tests {
         vm.with_cx(|cx| {
             let calls: [(Builtin, Value, usize, &str); 7] = [
                 (
-                    precache_status_icon,
+                    row("precachestatusicon"),
                     Value::String(cx.intern_exact("gfx/hud/hud@status_dead.tga")),
                     21,
                     "gfx/hud/hud@status_dead.tga",
                 ),
                 (
-                    precache_head_icon,
+                    row("precacheheadicon"),
                     Value::String(cx.intern_exact("gfx/hud/headicon@quickmessage")),
                     29,
                     "gfx/hud/headicon@quickmessage",
                 ),
                 (
-                    precache_menu,
+                    row("precachemenu"),
                     Value::String(cx.intern_exact("team_russiangerman")),
                     1180,
                     "team_russiangerman",
                 ),
                 (
-                    precache_string,
+                    row("precachestring"),
                     Value::Localized(cx.intern_exact("MPSCRIPT_KILLCAM")),
                     1245,
                     "MPSCRIPT_KILLCAM",
@@ -286,13 +242,13 @@ mod tests {
                     "black",
                 ),
                 (
-                    precache_model,
+                    row("precachemodel"),
                     Value::String(cx.intern_exact("xmodel/crate_misc2a")),
                     269,
                     "xmodel/crate_misc2a",
                 ),
                 (
-                    precache_shell_shock,
+                    row("precacheshellshock"),
                     Value::String(cx.intern_exact("default")),
                     1101,
                     "default",
@@ -314,11 +270,11 @@ mod tests {
         host.initializing = false;
         vm.with_cx(|cx| {
             let gated: [(Builtin, &str); 5] = [
-                (precache_model, "precacheModel"),
-                (precache_shell_shock, "precacheShellShock"),
+                (row("precachemodel"), "precacheModel"),
+                (row("precacheshellshock"), "precacheShellShock"),
                 (precache_item, "precacheItem"),
                 (precache_shader, "precacheShader"),
-                (precache_string, "precacheString"),
+                (row("precachestring"), "precacheString"),
             ];
             for (f, name) in gated {
                 let arg = Value::String(cx.intern_exact("item_health"));
@@ -329,7 +285,7 @@ mod tests {
                     )))
                 );
             }
-            for f in [precache_menu, precache_head_icon, precache_status_icon] {
+            for f in [row("precachemenu"), row("precacheheadicon"), row("precachestatusicon")] {
                 let arg = Value::String(cx.intern_exact("late"));
                 assert_eq!(f(&mut host, cx, None, &[arg]).unwrap(), Value::Undefined);
             }
@@ -354,16 +310,16 @@ mod tests {
         vm.with_cx(|cx| {
             for i in 1..=8 {
                 let arg = Value::String(cx.intern_exact(&format!("icon_{i}")));
-                precache_status_icon(&mut host, cx, None, &[arg]).unwrap();
+                row("precachestatusicon")(&mut host, cx, None, &[arg]).unwrap();
             }
             let again = Value::String(cx.intern_exact("ICON_1"));
             assert_eq!(
-                precache_status_icon(&mut host, cx, None, &[again]).unwrap(),
+                row("precachestatusicon")(&mut host, cx, None, &[again]).unwrap(),
                 Value::Undefined
             );
             let ninth = Value::String(cx.intern_exact("icon_9"));
             assert_eq!(
-                precache_status_icon(&mut host, cx, None, &[ninth]),
+                row("precachestatusicon")(&mut host, cx, None, &[ninth]),
                 Err(ErrorKind::Custom(
                     "Too many player status icons precached. Max allowed is 8".into()
                 ))
@@ -379,8 +335,8 @@ mod tests {
         let (mut vm, mut host) = fixture();
         vm.with_cx(|cx| {
             let empty = Value::String(cx.intern_exact(""));
-            precache_model(&mut host, cx, None, std::slice::from_ref(&empty)).unwrap();
-            precache_string(&mut host, cx, None, std::slice::from_ref(&empty)).unwrap();
+            row("precachemodel")(&mut host, cx, None, std::slice::from_ref(&empty)).unwrap();
+            row("precachestring")(&mut host, cx, None, std::slice::from_ref(&empty)).unwrap();
             assert_eq!(
                 precache_shader(&mut host, cx, None, &[empty]),
                 Err(ErrorKind::Custom("Shader name string is empty".into()))
@@ -421,8 +377,8 @@ mod tests {
         vm.with_cx(|cx| {
             let a = Value::Localized(cx.intern_exact("MPSCRIPT_KILLCAM"));
             let b = Value::String(cx.intern_exact("MPSCRIPT_KILLCAM"));
-            precache_string(&mut host, cx, None, &[a]).unwrap();
-            precache_string(&mut host, cx, None, &[b]).unwrap();
+            row("precachestring")(&mut host, cx, None, &[a]).unwrap();
+            row("precachestring")(&mut host, cx, None, &[b]).unwrap();
         });
         assert_eq!(host.configstrings[1245], "MPSCRIPT_KILLCAM");
         assert_eq!(host.configstrings[1246], "");
