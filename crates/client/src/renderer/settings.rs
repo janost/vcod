@@ -2,7 +2,6 @@
 //! and F3 lines, capture requests.
 
 use super::*;
-use vcod_common::fguard;
 
 /// CoD4's Options switches the renderer reads (cod4-front-end.md 9):
 /// `r_glow_allowed` (the level's glow), `r_specular` (the lit sets'
@@ -101,11 +100,6 @@ impl Renderer {
         self.world_blur = radius;
     }
 
-    /// `vc_grade`, `vc_vignette` and `vc_grain`, applied from the next frame.
-    pub fn set_post(&mut self, settings: crate::post::PostSettings) {
-        self.post_settings = settings;
-    }
-
     /// A CoD4 level's vision set for the next frame: the film tweak runs
     /// in the post pass and the glow replaces CoD2's default one (`None`
     /// draws none). `None` leaves CoD1's and CoD2's own.
@@ -122,12 +116,6 @@ impl Renderer {
     /// The scene's sample count the renderer was built with (1 or 4).
     pub fn samples(&self) -> u32 {
         self.samples
-    }
-
-    /// `vc_bloom` (0 off) and `vc_bloomThreshold`, applied from the next frame.
-    pub fn set_bloom(&mut self, intensity: f32, threshold: f32) {
-        self.bloom_intensity = intensity.max(0.0);
-        self.bloom_threshold = threshold;
     }
 
     /// `r_textureMode`, applied from the next frame: new samplers and the
@@ -240,33 +228,9 @@ impl Renderer {
         self.identity_light = crate::gamma::identity_light(overbright);
     }
 
-    /// `vc_bicubic`, applied from the next frame.
-    pub fn set_bicubic(&mut self, on: bool) {
-        self.bicubic = on;
-    }
-
     /// `vc_sunShafts` (0 off), applied from the next frame.
     pub fn set_sun_shafts(&mut self, strength: f32) {
         self.shafts.set_strength(strength);
-    }
-
-    /// `r_flares`: 0, the sun's flare and washes neither step nor draw;
-    /// above 1 every scene dlight adds a flare too (`crate::light_flare`).
-    pub fn set_flares(&mut self, level: i32, light: crate::light_flare::Params) {
-        self.flares = level;
-        self.light_flare_params = light;
-    }
-
-    /// CoD1's `r_zfar` (a cheat), 0 for none: the world walk's far plane
-    /// and linear fog's end ([`vcod_common::vis::far_plane`]).
-    pub fn set_zfar(&mut self, zfar: f32) {
-        self.zfar = zfar;
-    }
-
-    /// `r_drawSun`: off, the sky stage neither draws the disc nor adds the
-    /// sun's flare (0x4e84d0); the washes still fade.
-    pub fn set_draw_sun(&mut self, on: bool) {
-        self.draw_sun = on;
     }
 
     /// `vc_softParticles`, applied from the next frame; 0 is off.
@@ -312,11 +276,6 @@ impl Renderer {
         }
     }
 
-    /// CoD4's Options switches (cod4-front-end.md 9).
-    pub fn set_cod4_options(&mut self, options: Cod4Options) {
-        self.cod4_options = options;
-    }
-
     /// The last frame's draws and state sets.
     #[cfg(test)]
     pub(crate) fn census(&self) -> PassCensus {
@@ -327,43 +286,6 @@ impl Renderer {
     #[cfg(test)]
     pub(crate) fn frame_writes(&self) -> Vec<FrameWrite> {
         self.frame_writes.borrow().clone()
-    }
-
-    /// Whether a CoD4 feather's `floatZ` comes from the depth prepass
-    /// ([`Self::floatz_prepass`]) or the copy at the split.
-    #[cfg(test)]
-    pub(crate) fn set_floatz_prepass(&mut self, on: bool) {
-        self.floatz_prepass = on;
-    }
-
-    /// Off: the cookie receivers keep their own depth (the A/B in
-    /// `pipeline_check`).
-    #[cfg(test)]
-    pub fn set_cookies_on_prepass(&mut self, on: bool) {
-        self.cookies_on_prepass = on;
-    }
-
-    /// `r_vc_depthprepass` (cod4-client-perf.md 12).
-    pub fn set_depth_prepass(&mut self, on: bool) {
-        self.depth_prepass = on;
-    }
-
-    /// `r_lodscale` and `r_lodbias`, read every frame like retail's
-    /// `RE_RenderScene`.
-    pub fn set_lod(&mut self, scale: f32, bias: f32) {
-        self.lod_cvars = (scale, bias);
-    }
-
-    /// CoD1's `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist` and
-    /// `r_lodViewDist` (cheats), read every frame like `R_RenderView`.
-    pub fn set_lod_force(&mut self, force: model::LodForce) {
-        self.lod_force = force;
-    }
-
-    /// `r_dynamiclight` and `r_dlightQuality`, both read every frame.
-    pub fn set_dynamic_lights(&mut self, mode: i32, quality: bool) {
-        self.dynamic_light = mode;
-        self.dlight_quality = quality;
     }
 
     /// The table uncompressed images bake in from the next `load_world`
@@ -434,12 +356,6 @@ impl Renderer {
         )
     }
 
-    /// The spot light shadow dvars (`r_spotLightShadows`, `sm_spotEnable`
-    /// and kin, crate::cod4_spotshadow).
-    pub fn set_spot_shadow(&mut self, settings: crate::cod4_spotshadow::Settings) {
-        self.spot_shadow_set = settings;
-    }
-
     /// The F3 `spotshadow` line.
     pub fn spot_shadow_line(&self) -> String {
         self.sun_shadow.spot_line()
@@ -451,32 +367,16 @@ impl Renderer {
         self.sun_shadow.spots()
     }
 
-    /// `sm_enable` and the dvars the partitions read (CoD4's sun shadow
-    /// map), clamped to their registered ranges.
-    pub fn set_sun_shadow(&mut self, on: bool, mut settings: vcod_cod4::sunshadow::Settings) {
-        settings.sample_size_near = fguard::clamp(settings.sample_size_near, 0.0625, 32.0);
-        settings.scale = fguard::clamp(settings.scale, vcod_cod4::sunshadow::SHADOW_SCALE_MIN, 1.0);
-        self.sun_shadow_set = (on, settings);
-    }
-
     /// The F3 `sunshadow` line.
     pub fn sun_shadow_line(&self) -> String {
         self.sun_shadow.debug_line()
     }
 
     /// The aspect every 3D view projects at: the window's, or a CoD4
-    /// session's [`Renderer::set_view_aspect`].
+    /// session's `view_aspect`.
     pub fn aspect(&self) -> f32 {
         self.view_aspect
             .unwrap_or(self.config.width as f32 / self.config.height.max(1) as f32)
-    }
-
-    /// CoD4's `r_aspectRatio` (`R_StoreWindowSettings`, iw3mp.exe
-    /// 0x5f3500, `camera::cod4_aspect`): the view projects at that aspect
-    /// across the whole window, stretched where the window's own differs.
-    /// `None` is the window's.
-    pub fn set_view_aspect(&mut self, aspect: Option<f32>) {
-        self.view_aspect = aspect;
     }
 
     /// Pixels.

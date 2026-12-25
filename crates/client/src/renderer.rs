@@ -415,7 +415,7 @@ pub struct Renderer {
     /// Bound for a vertex-lit surface: `white_view` in one block.
     white_lightmap: LightmapPage,
     /// `vc_bicubic`: lightmaps filter B-spline bicubic; rides `time_pad.z`.
-    bicubic: bool,
+    pub(crate) bicubic: bool,
     world: Option<WorldGpu>,
     level: LevelState,
     /// Stage draws emitted last frame; stages dropped at the current map's
@@ -427,16 +427,19 @@ pub struct Renderer {
     fx: FxPass,
     /// Impact marks (`crate::marks`), drawn through the stage pipelines.
     marks: mark_pass::MarkPass,
-    /// `r_flares`, an integer.
-    flares: i32,
+    /// `r_flares`: 0, the sun's flare and washes neither step nor draw;
+    /// above 1 every scene dlight adds a flare too (`crate::light_flare`).
+    pub(crate) flares: i32,
     /// `r_flareSize`, `r_flareFadeIn` and `r_flareFadeOut`.
-    light_flare_params: crate::light_flare::Params,
+    pub(crate) light_flare_params: crate::light_flare::Params,
     /// The flares' depth probes, the sun's first, then one per dlight.
     flare_queries: wgpu::QuerySet,
-    /// CoD1's `r_zfar`, 0 unset.
-    zfar: f32,
-    /// `r_drawSun` is non-zero.
-    draw_sun: bool,
+    /// CoD1's `r_zfar` (a cheat), 0 for none: the world walk's far plane
+    /// and linear fog's end ([`vcod_common::vis::far_plane`]).
+    pub(crate) zfar: f32,
+    /// `r_drawSun`: off, the sky stage neither draws the disc nor adds the
+    /// sun's flare (0x4e84d0); the washes still fade.
+    pub(crate) draw_sun: bool,
     /// The sky drew this frame (`sun::sky_drawn`), so the sun did too.
     sky_drawn: bool,
     hud: HudTextPass,
@@ -473,11 +476,11 @@ pub struct Renderer {
     /// (else the gamma pass's scene).
     effects_read_post: bool,
     /// `vc_grade`, `vc_vignette`, `vc_grain`, read every frame.
-    post_settings: crate::post::PostSettings,
+    pub(crate) post_settings: crate::post::PostSettings,
     /// `vc_bloom` and `vc_bloomThreshold`; no bloom passes while the
     /// intensity is 0.
-    bloom_intensity: f32,
-    bloom_threshold: f32,
+    pub(crate) bloom_intensity: f32,
+    pub(crate) bloom_threshold: f32,
     ssao: crate::ssao::SsaoPass,
     /// `vc_sunShafts`, added into the resolved scene before bloom.
     shafts: crate::sun_shafts::SunShafts,
@@ -519,20 +522,24 @@ pub struct Renderer {
     /// `r_picmip`, `r_picmip2`, `r_texturebits` and `r_textureMode` as of
     /// this renderer's build (`crate::texture_settings`).
     textures: TextureSettings,
-    /// CoD4's `vidConfig.aspectRatioWindow` ([`Renderer::set_view_aspect`]).
-    view_aspect: Option<f32>,
+    /// CoD4's `vidConfig.aspectRatioWindow` (`R_StoreWindowSettings`,
+    /// iw3mp.exe 0x5f3500): a 3D view projects at it across the whole
+    /// window, stretched where the window's own differs. `None` elsewhere.
+    pub(crate) view_aspect: Option<f32>,
     /// `r_dynamiclight`, read every frame: 0 none, 1 world and models,
     /// anything else models only (0x4e9cb0).
-    dynamic_light: i32,
+    pub(crate) dynamic_light: i32,
     /// `r_lodscale`, `r_lodbias` (Model Detail).
-    lod_cvars: (f32, f32),
-    /// CoD1's cheat LOD cvars ([`Renderer::set_lod_force`]).
-    lod_force: model::LodForce,
+    pub(crate) lod_cvars: (f32, f32),
+    /// CoD1's `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist` and
+    /// `r_lodViewDist` (cheats).
+    pub(crate) lod_force: model::LodForce,
     /// CoD4's Options switches, read every frame.
-    cod4_options: Cod4Options,
+    pub(crate) cod4_options: Cod4Options,
     /// `r_vc_depthprepass`: the opaque lit world and entity surfaces lay
-    /// their depth down first and draw their colour under EQUAL.
-    depth_prepass: bool,
+    /// their depth down first and draw their colour under EQUAL
+    /// (cod4-client-perf.md 12).
+    pub(crate) depth_prepass: bool,
     /// CoD2's cookie receivers draw over that prepass's world depth when
     /// it runs ([`Self::cookie_receivers_on_prepass`]); off, on their own
     /// depth, for an A/B.
@@ -565,7 +572,7 @@ pub struct Renderer {
     water_time: f32,
     /// `r_dlightQuality`, read every frame: the dlight projection on each
     /// vertex's tangent frame, else on the model's axes (0x4ff690).
-    dlight_quality: bool,
+    pub(crate) dlight_quality: bool,
     /// Kept past map load so later inline submodels resolve `textures/...`
     /// names the same way the world did.
     shaders: Arc<ShaderLib>,
@@ -582,10 +589,11 @@ pub struct Renderer {
     dyn_shadows: cod2_cookie::DynamicShadows,
     /// CoD4's sun shadow map, its atlas in the camera group.
     sun_shadow: crate::cod4_sunshadow::SunShadowPass,
-    /// `sm_enable` and `sm_sunSampleSizeNear`.
-    sun_shadow_set: (bool, vcod_cod4::sunshadow::Settings),
+    /// `sm_enable` and the dvars the sun shadow map's partitions read, in
+    /// their registered ranges.
+    pub(crate) sun_shadow_set: (bool, vcod_cod4::sunshadow::Settings),
     /// The spot light shadow dvars (`crate::cod4_spotshadow`).
-    spot_shadow_set: crate::cod4_spotshadow::Settings,
+    pub(crate) spot_shadow_set: crate::cod4_spotshadow::Settings,
     /// This frame's CoD4 rigid LOD ramp `(scale, bias)`, which the shadow
     /// casters' static models pick by too.
     cod4_lod: (f32, f32),

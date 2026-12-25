@@ -233,16 +233,16 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
                 }
             }
             // the frame as drawn, then the same one under r_distortion 0
-            r.set_cod4_options(Cod4Options::default());
+            r.cod4_options = Cod4Options::default();
             r.render(frame(), None);
             let bent = shot(&mut r, "haze_on");
-            r.set_cod4_options(Cod4Options {
+            r.cod4_options = Cod4Options {
                 distortion: false,
                 ..Default::default()
-            });
+            };
             r.render(frame(), None);
             let flat = shot(&mut r, "haze_off");
-            r.set_cod4_options(Cod4Options::default());
+            r.cod4_options = Cod4Options::default();
             seen.bent_pixels = moved(&bent, &flat);
             continue;
         }

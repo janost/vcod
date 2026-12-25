@@ -148,17 +148,19 @@ impl Renderer {
     fn force_every_pass(&mut self) {
         self.set_shadows(true);
         self.set_ssao(1.0);
-        self.set_bloom(0.5, 0.5);
+        self.bloom_intensity = 0.5;
+        self.bloom_threshold = 0.5;
         self.set_sun_shafts(1.0);
         self.set_soft_particles(1.0);
-        self.set_bicubic(true);
-        self.set_post(crate::post::PostSettings {
+        self.bicubic = true;
+        self.post_settings = crate::post::PostSettings {
             grade: 1.0,
             vignette: 1.0,
             grain: 1.0,
-        });
+        };
         self.set_screen_blend(Some(500));
-        self.set_dynamic_lights(1, true);
+        self.dynamic_light = 1;
+        self.dlight_quality = true;
     }
 
     /// Blocks until `vc_shadows`' sun keep job, which the first shadowed
@@ -364,7 +366,7 @@ fn cod1_identity_ramp_frame_matches_the_gamma_pass_and_the_prepass() {
         }]);
         let mut shot = |direct: bool, prepass: bool| {
             r.swap_direct = direct;
-            r.set_depth_prepass(prepass);
+            r.depth_prepass = prepass;
             r.prepass_drawn.set(0);
             draw_frames(&mut r, &fs, at, &["gfx/impact/bullethit_plaster"], || None);
             assert_eq!(r.gamma_skipped, direct, "{samples}x: the gamma pass ran");
@@ -539,7 +541,8 @@ fn cod1_ship_window_lights_after_its_own_stages() {
     // the client's start-up ramp: without it the frame reads black
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     r.load_world(&bsp, &fs).unwrap();
-    r.set_dynamic_lights(1, true);
+    r.dynamic_light = 1;
+    r.dlight_quality = true;
     let light = crate::fx::sim::FxLight {
         pos: (centre + normal * 24.0).to_array(),
         radius: 48.0,
@@ -783,7 +786,8 @@ fn door_mid_swing(
     };
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     r.load_world(bsp, fs).unwrap();
-    r.set_dynamic_lights(1, true);
+    r.dynamic_light = 1;
+    r.dlight_quality = true;
     let (pose, centre, face) = door_swing(bsp, m, 45.0);
     let eye = centre + face * side;
     let yaw = (centre.y - eye.y).atan2(centre.x - eye.x).to_degrees();
@@ -832,7 +836,8 @@ fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
         return;
     };
     r.load_world(&bsp, &fs).unwrap();
-    r.set_dynamic_lights(1, true);
+    r.dynamic_light = 1;
+    r.dlight_quality = true;
     let (eye, yaw) = spawn_eye(&bsp);
     // a mark reaches only `radius` off its plane, and the spawn floats
     let floor = floor_under(&bsp, eye);
@@ -889,7 +894,8 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
     };
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     r.load_world(&bsp, &fs).unwrap();
-    r.set_dynamic_lights(1, true);
+    r.dynamic_light = 1;
+    r.dlight_quality = true;
     r.set_shadows(true);
     let sun = r
         .dynamic
@@ -1075,11 +1081,11 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
     }
     // `r_vc_depthprepass` single-sampled, over the moved brush models'
     // sets too (cod4_live checks its pixels at 4x MSAA)
-    r.set_depth_prepass(true);
+    r.depth_prepass = true;
     draw_frames(&mut r, &fs, spawn, &[], || None);
     assert_clean(&errors, "CoD4 mp_crash frame with the depth prepass");
     assert!(r.prepass_drawn.get() > 0, "the prepass drew nothing");
-    r.set_depth_prepass(false);
+    r.depth_prepass = false;
     // mp_bog's glow over the town (cod4-world.md 11.4): the setup, two 1D
     // passes at this size and the post pass's add, which only brightens
     let sum = |r: &Renderer| -> u64 {
@@ -1095,14 +1101,14 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
     assert!(line.starts_with("sunshadow sm_enable"), "{line}");
     assert!(!line.contains(" 0 ents"), "the gun casts: {line}");
     let shadowed = sum(&r);
-    r.set_sun_shadow(false, Default::default());
+    r.sun_shadow_set = (false, Default::default());
     draw_frames(&mut r, &fs, above, &[], || None);
     assert_clean(&errors, "CoD4 mp_crash frame without the sun shadow map");
     let baked = sum(&r);
     eprintln!("sun shadow map: pixel sum {shadowed}, baked only {baked}");
     assert_ne!(shadowed, baked);
     assert_eq!(r.sun_shadow_line(), "sunshadow off");
-    r.set_sun_shadow(true, Default::default());
+    r.sun_shadow_set = (true, Default::default());
     draw_frames(&mut r, &fs, above, &[], || None);
     let before = sum(&r);
     r.set_level_look(Some(LevelLook {
@@ -1155,7 +1161,8 @@ fn draw_shapes(
     what: &str,
 ) {
     use crate::play::cod4_shock::Screen;
-    r.set_bloom(0.0, 0.5);
+    r.bloom_intensity = 0.0;
+    r.bloom_threshold = 0.5;
     r.set_sun_shafts(0.0);
     if cod4 {
         r.set_level_look(Some(LevelLook::default()));
@@ -1175,7 +1182,7 @@ fn draw_shapes(
         Screen::Off,
     ];
     for (shape, settings) in [("no post pass", Default::default()), ("post only", post)] {
-        r.set_post(settings);
+        r.post_settings = settings;
         r.set_screen_blend(None);
         draw_frames(r, fs, at, &[], || None);
         assert_clean(errors, &format!("{what}, {shape}, no shock"));
@@ -1204,9 +1211,9 @@ fn assert_runs_hold(
     what: &str,
     ents: bool,
 ) {
-    r.set_depth_prepass(true);
+    r.depth_prepass = true;
     draw_frames(r, fs, at, &[], || None);
-    r.set_depth_prepass(false);
+    r.depth_prepass = false;
     assert_clean(errors, &format!("{what}, the prepass"));
     let c = r.census();
     assert!(
@@ -1416,7 +1423,7 @@ fn cod2_cookie_receivers_over_the_prepass() {
         return;
     };
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-    r.set_depth_prepass(true);
+    r.depth_prepass = true;
     vcod_cod2::model::register();
     let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
     let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
@@ -1431,7 +1438,7 @@ fn cod2_cookie_receivers_over_the_prepass() {
     for (name, at) in [("spawn", spawn_eye(&bsp)), ("behind", behind)] {
         let mut frames = Vec::new();
         for (tag, on) in [("own", false), ("prepass", true)] {
-            r.set_cookies_on_prepass(on);
+            r.cookies_on_prepass = on;
             draw_frames(&mut r, &fs, at, &[], || None);
             assert_clean(&errors, &format!("CoD2 mp_toujane frame ({name}, {tag})"));
             let (w, h, bgra) = r.read_offscreen().expect("offscreen target");

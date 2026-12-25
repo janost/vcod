@@ -246,22 +246,28 @@ impl App {
     pub(crate) fn apply_render_cvars(&mut self, gamma: f32, overbright: u32) {
         let Some(r) = &mut self.renderer else { return };
         r.set_gamma(if self.ignore_hw_gamma { 1.0 } else { gamma }, overbright);
-        r.set_bicubic(self.shell.cvar_f32("vc_bicubic") != 0.0);
-        r.set_bloom(
-            self.shell.cvar_f32("vc_bloom"),
-            self.shell.cvar_f32("vc_bloomThreshold"),
-        );
+        r.bicubic = self.shell.cvar_f32("vc_bicubic") != 0.0;
+        r.bloom_intensity = self.shell.cvar_f32("vc_bloom").max(0.0);
+        r.bloom_threshold = self.shell.cvar_f32("vc_bloomThreshold");
         r.set_ssao(self.shell.cvar_f32("vc_ssao"));
         r.set_soft_particles(self.shell.cvar_f32("vc_softParticles"));
         r.set_shadows(self.shell.cvar_f32("vc_shadows") != 0.0);
         // both maps' casters (0x65ad10), in the dvars' registered ranges
         let offset_bias = fguard::clamp(self.shell.cvar_f32("sm_polygonOffsetBias"), 0.0, 32.0);
         let offset_scale = fguard::clamp(self.shell.cvar_f32("sm_polygonOffsetScale"), 0.0, 8.0);
-        r.set_sun_shadow(
+        r.sun_shadow_set = (
             self.shell.cvar_f32("sm_enable") != 0.0,
             vcod_cod4::sunshadow::Settings {
-                sample_size_near: self.shell.cvar_f32("sm_sunSampleSizeNear"),
-                scale: self.shell.cvar_f32("sm_sunShadowScale"),
+                sample_size_near: fguard::clamp(
+                    self.shell.cvar_f32("sm_sunSampleSizeNear"),
+                    0.0625,
+                    32.0,
+                ),
+                scale: fguard::clamp(
+                    self.shell.cvar_f32("sm_sunShadowScale"),
+                    vcod_cod4::sunshadow::SHADOW_SCALE_MIN,
+                    1.0,
+                ),
                 center: self
                     .shell
                     .cvar("sm_sunShadowCenter")
@@ -272,7 +278,7 @@ impl App {
             },
         );
         let on = |n: &str| self.shell.cvar_f32(n) != 0.0;
-        r.set_spot_shadow(crate::cod4_spotshadow::Settings {
+        r.spot_shadow_set = crate::cod4_spotshadow::Settings {
             on: on("r_spotLightShadows") && on("sm_spotEnable"),
             entities: on("r_spotLightEntityShadows"),
             smodels: on("r_spotLightSModelShadows"),
@@ -283,22 +289,20 @@ impl App {
             spot_project_frac: self.shell.cvar_f32("sm_lightScore_spotProjectFrac"),
             offset_bias,
             offset_scale,
-        });
+        };
         r.set_cookie_settings(cookie_settings(&self.shell));
-        r.set_post(post::PostSettings {
+        r.post_settings = post::PostSettings {
             grade: self.shell.cvar_f32("vc_grade"),
             vignette: self.shell.cvar_f32("vc_vignette"),
             grain: self.shell.cvar_f32("vc_grain"),
-        });
-        r.set_flares(
-            self.shell.cvar_f32("r_flares") as i32,
-            crate::light_flare::Params::from_cvars(
-                self.shell.cvar_f32("r_flareSize"),
-                self.shell.cvar_f32("r_flareFadeIn"),
-                self.shell.cvar_f32("r_flareFadeOut"),
-            ),
+        };
+        r.flares = self.shell.cvar_f32("r_flares") as i32;
+        r.light_flare_params = crate::light_flare::Params::from_cvars(
+            self.shell.cvar_f32("r_flareSize"),
+            self.shell.cvar_f32("r_flareFadeIn"),
+            self.shell.cvar_f32("r_flareFadeOut"),
         );
-        r.set_draw_sun(self.shell.cvar_f32("r_drawSun") as i32 != 0);
+        r.draw_sun = self.shell.cvar_f32("r_drawSun") as i32 != 0;
         r.set_swap_interval(self.shell.cvar_f32("r_swapInterval") as i32 != 0);
         // CoD4's Model Detail sets the rigid pair (iw3mp.exe
         // 0x62a29c; cod4-front-end.md 9); vcod has one LOD scale.
@@ -307,14 +311,14 @@ impl App {
         } else {
             ("r_lodscale", "r_lodbias")
         };
-        r.set_lod(
+        r.lod_cvars = (
             self.shell.cvar_f32(lod_scale),
             self.shell.cvar_f32(lod_bias),
         );
         let cod1 = self.fs.game() == vcod_common::game::Game::Cod1;
         let f = |n: &str| self.shell.cvar_f32(n);
-        r.set_zfar(if cod1 { f("r_zfar") } else { 0.0 });
-        r.set_lod_force(if cod1 {
+        r.zfar = if cod1 { f("r_zfar") } else { 0.0 };
+        r.lod_force = if cod1 {
             vcod_common::model::LodForce::from_cvars(
                 f("r_highLodDist"),
                 f("r_mediumLodDist"),
@@ -323,7 +327,7 @@ impl App {
             )
         } else {
             Default::default()
-        });
+        };
         if let Some(c) = self.session.cod4_mut() {
             c.session.menus.listen_server = self
                 .server_process
@@ -333,7 +337,7 @@ impl App {
         // CoD4's views project at `r_aspectRatio`'s aspect, the
         // value its last `vid_restart` latched, and its 2D layer
         // places by the same `vidConfig` (camera::Cod4Screen)
-        r.set_view_aspect((self.fs.game() == vcod_common::game::Game::Cod4).then(|| {
+        r.view_aspect = (self.fs.game() == vcod_common::game::Game::Cod4).then(|| {
             let (w, h) = r.screen_size();
             let setting = self.shell.cvar("r_aspectRatio").unwrap_or_default();
             let screen = camera::Cod4Screen::of(
@@ -345,13 +349,11 @@ impl App {
             );
             hud::cod2elem::set_cod4_screen(&screen);
             screen.aspect
-        }));
-        r.set_cod4_options(cod4_options(&self.shell));
-        r.set_depth_prepass(cvar_on(&self.shell, "r_vc_depthprepass"));
-        r.set_dynamic_lights(
-            self.shell.cvar_f32("r_dynamiclight") as i32,
-            self.shell.cvar_f32("r_dlightQuality") as i32 != 0,
-        );
+        });
+        r.cod4_options = cod4_options(&self.shell);
+        r.depth_prepass = cvar_on(&self.shell, "r_vc_depthprepass");
+        r.dynamic_light = self.shell.cvar_f32("r_dynamiclight") as i32;
+        r.dlight_quality = self.shell.cvar_f32("r_dlightQuality") as i32 != 0;
         r.set_sun_shafts(self.shell.cvar_f32("vc_sunShafts"));
     }
 
