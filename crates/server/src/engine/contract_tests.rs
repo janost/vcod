@@ -727,6 +727,9 @@ fn between_levels<P: Bare>() {
                 r.play(4000);
                 r.sv.core.console.push_back("map_restart".into());
                 r.tick();
+                // Sent under the old level until the new one's gamestate.
+                let ui = "userinfo \"\\name\\late\\rate\\25000\"";
+                r.player(from).command(ui);
             }
             let start = r.sv.core.sv_time_ms;
             let mut sent = 0;
@@ -743,6 +746,9 @@ fn between_levels<P: Bare>() {
                 "{lost} lost, port {port}, restart {restart}: {start} to {seen:?}"
             );
             assert!(r.link(to).netchan.incoming_sequence as usize > lost);
+            if restart {
+                assert_eq!(r.names(), ["late"], "{lost} lost, port {port}");
+            }
         }
     }
 }
@@ -1017,8 +1023,11 @@ fn forged<P: Bare>(r: &mut Rig<P>) {
     let l = r.link(forger);
     let taken = (l.netchan.incoming_sequence, l.reliable_ack);
     assert_eq!(taken, (seq + 1, rel));
-    // Another level's message past its gamestate asks for this one's; an
+    // Another level's message past its gamestate asks for this one's once he is silent; an
     // acknowledge ahead of the server's commands passes, as on retail.
+    r.idle(3000);
+    let n = &r.link(forger).netchan;
+    let (ack, rel) = (n.outgoing_sequence as i32 - 1, n.reliable_sequence as i32);
     r.send(
         forger,
         &bare_message(r, forger, seq + 2, id ^ 0x10, ack, rel + 5),
@@ -1029,14 +1038,13 @@ fn forged<P: Bare>(r: &mut Rig<P>) {
     assert_eq!(l.netchan.outgoing_sequence as i32, ack + 2, "a gamestate");
 }
 
-/// Another level's, one from before a restart, a loading client's and a
-/// zombie's: each draws the answer it always did and moves nothing.
+/// Another level's, one from before a restart, a loading client's and a zombie's: none moves
+/// anything. A player's `serverId` never goes back, so he draws no gamestate either.
 fn unread<P: Bare>(r: &mut Rig<P>) {
     const FAR: u32 = 0x7fff_fff0;
     let id = server_id(r);
     let loading = lan(3, 5003);
     assert_eq!(r.connect(loading, ""), IN);
-    // The restart's lets in the player the other level's sent a gamestate.
     for (what, to, id) in [
         ("another level's", HONEST, id + 0x20),
         ("another level's", HOSTILE, id + 0x20),
@@ -1047,7 +1055,8 @@ fn unread<P: Bare>(r: &mut Rig<P>) {
         let state = |r: &Rig<P>| {
             let l = r.link(to);
             let seq = l.netchan.incoming_sequence;
-            (seq, l.reliable_ack, l.last_packet_ms)
+            let sent = (to != loading).then_some(l.netchan.outgoing_sequence);
+            (seq, l.reliable_ack, l.last_packet_ms, sent)
         };
         r.tick();
         let before = state(r);

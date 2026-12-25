@@ -395,8 +395,20 @@ after more than 31 lost in a row. Not read are:
   answer goes out past the window too: during a map change every message is
   stale until the client has his gamestate, so without it 33 lost packets
   would shut him out. His first message under the new `serverId` is read, and
-  commits at any sequence.
+  commits at any sequence. The answer is off for 3 s after a message read under
+  the running id (`Link::reads_under`, vcod's; retail answers any): the client's
+  id does not go back (below), so the packet is forged, and it would send a
+  playing client back to loading. A client silent for longer is answered.
 - A zombie's, and on CoD4 one of a client who has no gamestate yet.
+
+A client's `serverId` only moves on. VERIFIED (disassembly): one function writes
+it, off `sv_serverid`, `CL_SystemInfoChanged` (1.1 0x415eb0, CoD2 Mac 0x1d535a,
+CoD4 0x473ab0), called by the gamestate's parse and by a changed configstring 1.
+What clears it is the gamestate's parse, which sets it again before it returns,
+`CL_Init`, and `CL_Disconnect` behind its last messages (1.1 0x416050, 0x411e60,
+0x40ef90; CoD4 0x473ce0, 0x46fd40, 0x4696b0). 1.5 and UO: INFERRED. So no
+resent command, running download or unread `fast_restart` takes a client back
+to an older id.
 
 The client's side, `CL_PacketEvent` (`CoD2MP_s.exe` 0x40f3a4..0x40f46b):
 after `Netchan_Process` (0x4481b0 at 0x40f3b6) it keeps

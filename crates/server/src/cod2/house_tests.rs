@@ -436,6 +436,26 @@ fn an_iwd_downloads_over_udp_and_the_gamestate_follows() {
     assert_eq!(p.gamestates, 2);
     assert!(p.primed);
     assert_eq!(h.sv.client_count(), 1);
+
+    // The map changes under a download that runs: it ends, then the new level's gamestate.
+    let mut p = h.join(LAN, "\\name\\dl2\\rate\\25000\\snaps\\20");
+    let again = tempfile::tempdir().unwrap();
+    p.dls = Some(Downloads::new(
+        again.path(),
+        "",
+        vec!["main/zzz_test.iwd".into()],
+    ));
+    h.pump(&mut p, 10, false);
+    let had = p.downloads.len();
+    assert!((1..blocks).contains(&had), "{had} blocks");
+    h.sv.push_console("map_restart");
+    h.sv.drain_console();
+    h.pump(&mut p, 200, false);
+    assert_eq!(p.finished, [again.path().join("main/zzz_test.iwd")]);
+    assert_eq!(i32::from(p.cl.server_id()), h.sv.server_id());
+    let slot = h.sv.core.clients.iter().flatten();
+    let state = slot.map(|c| (c.link.addr, c.state)).collect::<Vec<_>>();
+    assert!(state.contains(&(p.from, State::Active)), "{state:?}");
 }
 
 /// cod2-protocol.md 17.5: a message's fragments go one a frame, so about 26
