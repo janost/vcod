@@ -1,8 +1,5 @@
-//! A watched CoD4 session's scoreboard: the last `b` laid out as 1.7's
-//! `CG_DrawScoreboard` lays it out (docs/research/cod4-hud.md 7), drawn
-//! while `+scores` is held and at intermission. [`layout`] places it on
-//! the 640x480 grid (left and top aligned) as text and pictures;
-//! `cod4_hud` puts those on screen.
+//! 1.7's `CG_DrawScoreboard` (docs/research/cod4-hud.md 7): [`layout`] places the last `b` on the
+//! 640x480 grid (left and top aligned) as text and pictures; `cod4_hud` puts those on screen.
 
 use vcod_cod4::hud::scoreboard::{self as sb, Column};
 use vcod_cod4::hud::{CS_STATUS_ICONS, Scores};
@@ -10,8 +7,7 @@ use vcod_cod4::net::parse::Snapshot;
 
 use crate::hud::font::{self, Font};
 
-/// One piece of the board on the grid: text whose baseline is `y`, or a
-/// picture by its material.
+/// Text whose baseline is `y`, or a picture by its material.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Piece {
     Text {
@@ -43,7 +39,6 @@ pub(crate) struct Inputs<'a> {
     pub(crate) host_name: String,
     /// Configstring `i`.
     pub(crate) configstring: &'a dyn Fn(u16) -> String,
-    /// A server dvar off the mirror.
     pub(crate) dvar: &'a dyn Fn(&str) -> Option<String>,
     /// A localized string by key.
     pub(crate) localize: &'a dyn Fn(&str) -> String,
@@ -52,8 +47,7 @@ pub(crate) struct Inputs<'a> {
     /// The rank icon of (rank, prestige), the rank's display level.
     pub(crate) rank_icon: &'a dyn Fn(i32, i32) -> Option<String>,
     pub(crate) rank_level: &'a dyn Fn(i32) -> Option<String>,
-    /// The talking column's material for a client: `voice_off` muted,
-    /// `voice_on` talking, else none (`LCT_TALKING_ICON`).
+    /// `voice_off` muted, `voice_on` talking, else none (`LCT_TALKING_ICON`).
     pub(crate) talk_icon: &'a dyn Fn(u32) -> Option<&'static str>,
     /// `cg.scoresTop`: the first line drawn, 1 at the top.
     pub(crate) top: i32,
@@ -113,8 +107,8 @@ impl Default for PingGraph {
     }
 }
 
-/// The laid-out board and what the draw leaves in `cg` for the scroll
-/// keys: `scoresBottom` (the last line drawn) and `scoresOffBottom`.
+/// The laid-out board, `scoresBottom` (the last line drawn) and `scoresOffBottom` for the scroll
+/// keys.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Board {
     pub(crate) pieces: Vec<Piece>,
@@ -122,8 +116,7 @@ pub(crate) struct Board {
     pub(crate) off_bottom: bool,
 }
 
-/// A score row with the client state the snapshot holds for it and that
-/// client's team.
+/// A score row with its client state and that client's team.
 pub(crate) struct Entry<'a> {
     row: &'a vcod_cod4::hud::ScoreRow,
     client: &'a vcod_cod4::net::delta::ClientState,
@@ -161,9 +154,7 @@ fn own_team(i: &Inputs) -> u32 {
     own.map_or(0, |c| client_field(c, "team"))
 }
 
-/// The backdrop's fixed points on the grid (cod4-hud.md 7, 7.1): it is
-/// `cg_scoreboardWidth` by `cg_scoreboardHeight`, centred; the list runs
-/// 9 in from each side.
+/// On the grid (cod4-hud.md 7, 7.1): the backdrop is centred, the list runs 9 in from each side.
 struct Frame {
     left: f32,
     top: f32,
@@ -185,8 +176,7 @@ impl Frame {
         sb::WIDTH - 18.0
     }
 
-    /// The column headers' banner top: 30 down, past an item line and
-    /// 15 more.
+    /// 30 down, past an item line and 15 more.
     fn headers_y(&self) -> f32 {
         self.top + 30.0 + sb::ITEM_HEIGHT + 4.0 + 15.0
     }
@@ -197,24 +187,22 @@ impl Frame {
     }
 }
 
-/// The lines a screen of the board holds: the list's span (the backdrop
-/// less its 50 units of header and footer) past the header line, at an
-/// item and its gap a line.
+/// The list's span (the backdrop less its 50 units of header and footer) past the header line, at
+/// an item and its gap a line.
 fn lines_on_screen() -> i32 {
     let span = sb::HEIGHT - 50.0;
     ((span - sb::BANNER_HEIGHT - sb::ITEM_HEIGHT - 4.0) / (sb::ITEM_HEIGHT + 4.0)) as i32
 }
 
-/// The board's lines (`CG_ScoreboardTotalLines`, cod4-hud.md 7.1): a
-/// line per score row and one per team banner with players.
+/// `CG_ScoreboardTotalLines` (cod4-hud.md 7.1): a line per score row and one per team banner with
+/// players.
 pub(crate) fn total_lines(i: &Inputs, entries: &[Entry]) -> i32 {
     let banners = head_count(entries).iter().filter(|&&n| n > 0).count();
     (i.scores.rows.len() + banners) as i32
 }
 
-/// The first line drawn when the board opens (cod4-hud.md 7.1): 1, or
-/// for a player whose row lies past the first screen half a screen above
-/// that row; 1 for a spectator.
+/// The first line when the board opens (cod4-hud.md 7.1): 1, or half a screen above our row when it
+/// lies past the first screen.
 fn centred_top(i: &Inputs, entries: &[Entry]) -> i32 {
     let team = own_team(i);
     if team == 3 {
@@ -234,9 +222,8 @@ fn centred_top(i: &Inputs, entries: &[Entry]) -> i32 {
     }
 }
 
-/// The first line of this frame's board: `i.top`, placed on our row while
-/// it is 0 or less (`CG_DrawScoreboard`). Past the end of a list that got
-/// shorter it is the last screen's, where retail draws an empty board.
+/// `i.top`, placed on our row while it is 0 or less. Past the end of a list that got shorter it is
+/// the last screen's, where retail draws an empty board.
 pub(crate) fn first_line(i: &Inputs, entries: &[Entry]) -> i32 {
     let total = total_lines(i, entries);
     match i.top {
@@ -246,9 +233,8 @@ pub(crate) fn first_line(i: &Inputs, entries: &[Entry]) -> i32 {
     }
 }
 
-/// Which lines draw (cod4-hud.md 7.1): lines before `first` are counted
-/// and skipped, the first that would end past `foot` marks the board as
-/// running off the bottom and nothing draws after it.
+/// Which lines draw (cod4-hud.md 7.1): those before `first` are skipped, and nothing draws after
+/// the first that would end past `foot`.
 struct Scroll {
     first: i32,
     next: i32,
@@ -320,10 +306,8 @@ impl Canvas<'_, '_> {
         width((self.i.font)(scale), t, scale)
     }
 
-    /// A list cell's text (cod4-hud.md 7): shrunk by 0.025 until it fits
-    /// `w`, placed by `align` (0 left, 1 centred, 2 right less 4) and set
-    /// on the item line at `y` by `cg_scoreboardTextOffset`; `drop` lowers
-    /// it further.
+    /// A list cell's text (cod4-hud.md 7): shrunk by 0.025 until it fits `w`, placed by `align` (0
+    /// left, 1 centred, 2 right less 4), `drop` below the item line.
     fn cell(
         &mut self,
         t: &str,
@@ -348,10 +332,8 @@ impl Canvas<'_, '_> {
     }
 }
 
-/// The board at 1.7's dvars from line `i.top` (`cg.scoresTop`, at least
-/// 1): the backdrop's host name, then the score list
-/// (`CG_DrawScoreboard_ScoresList`, `iw3mp.exe` 0x4496d0), cod4-hud.md 7
-/// and 7.1. An empty `b` draws the host name alone.
+/// `CG_DrawScoreboard_ScoresList` (`iw3mp.exe` 0x4496d0, cod4-hud.md 7 and 7.1) from line `i.top`,
+/// at least 1. An empty `b` draws the host name alone.
 pub(crate) fn layout(i: &Inputs, entries: &[Entry]) -> Board {
     let frame = Frame::new(i.grid_width);
     let mut c = Canvas {
@@ -390,8 +372,7 @@ pub(crate) fn layout(i: &Inputs, entries: &[Entry]) -> Board {
     }
 }
 
-/// The host name at the backdrop's foot, its scale stepped down by 0.01
-/// (to no less than 0.075) until it fits the backdrop less 14.
+/// Its scale steps down by 0.01 (to no less than 0.075) until it fits the backdrop less 14.
 fn host_name(c: &mut Canvas, frame: &Frame) {
     let name = c.i.host_name.as_str();
     let fits = |c: &Canvas, s: f32| c.measure(name, s) + 4.0 <= sb::WIDTH - 14.0;
@@ -404,8 +385,7 @@ fn host_name(c: &mut Canvas, frame: &Frame) {
     c.text(name, [frame.list_x(), y], scale, white);
 }
 
-/// Each titled column's localized header, centred in its column on the
-/// headers' line at 0.85 of `cg_scoreboardHeaderFontScale`.
+/// Each centred in its column at 0.85 of `cg_scoreboardHeaderFontScale`.
 fn column_headers(c: &mut Canvas, frame: &Frame) {
     let scale = sb::HEADER_FONT_SCALE * 0.85;
     let baseline = frame.headers_y() + sb::BANNER_HEIGHT;
@@ -422,9 +402,8 @@ fn column_headers(c: &mut Canvas, frame: &Frame) {
     }
 }
 
-/// The teams in draw order: ours first of the two playing teams (axis
-/// for team 1, else allies), both whenever either has a player; then the
-/// free players and the spectators where they have any.
+/// Ours first of the two playing teams (axis for team 1, else allies), both whenever either has a
+/// player; then the free players and the spectators where they have any.
 fn team_order(players: &[usize; 4], own: u32) -> Vec<u32> {
     let mut order = Vec::with_capacity(4);
     if players[1] > 0 || players[2] > 0 {
@@ -439,8 +418,7 @@ fn team_suffix(team: u32) -> &'static str {
     ["Free", "Axis", "Allies", "Spectator"][team.min(3) as usize]
 }
 
-/// A team's banner line and then its rows, each line through `scroll`;
-/// returns the `y` under the last line drawn.
+/// Each line goes through `scroll`; returns the `y` under the last line drawn.
 fn draw_team(
     c: &mut Canvas,
     frame: &Frame,
@@ -465,8 +443,7 @@ fn draw_team(
     y
 }
 
-/// A team's banner: its icon (a banner-high square), its name and
-/// `( n )`, 8 apart.
+/// Its icon (a banner-high square), its name and `( n )`, 8 apart.
 fn banner(c: &mut Canvas, frame: &Frame, team: u32, players: usize, y: f32) {
     let i = c.i;
     let suffix = team_suffix(team);
@@ -493,9 +470,8 @@ fn banner(c: &mut Canvas, frame: &Frame, team: u32, players: usize, y: f32) {
     );
 }
 
-/// `CG_DrawClientScore`: the row's backing in the team's colour at half
-/// alpha, then its columns; our own row's text in `cg_scoreboardMyColor`.
-/// A spectator's row leaves the score columns empty.
+/// `CG_DrawClientScore`: the backing in the team's colour at half alpha; our own row's text in
+/// `cg_scoreboardMyColor`. A spectator's row leaves the score columns empty.
 fn score_line(c: &mut Canvas, frame: &Frame, e: &Entry, team: u32, tint: [f32; 4], y: f32) {
     let i = c.i;
     let ih = sb::ITEM_HEIGHT;
@@ -556,8 +532,7 @@ fn score_line(c: &mut Canvas, frame: &Frame, e: &Entry, team: u32, tint: [f32; 4
     }
 }
 
-/// The rank column: the icon of the client's rank and prestige, and past
-/// it the rank's level at `cg_scoreboardRankFontScale`, a quarter of
+/// The rank and prestige icon, and past it the level at `cg_scoreboardRankFontScale`, a quarter of
 /// that font's height lower than a cell's text.
 fn rank(
     c: &mut Canvas,
@@ -580,9 +555,8 @@ fn rank(
     }
 }
 
-/// `CG_DrawClientPing` (`iw3mp.exe` 0x4487b0, cod4-hud.md 7.1): a backing
-/// 8 right of the columns, then the bars a ping earns, rising left to
-/// right, all one colour picked along high, medium and low by how many.
+/// `CG_DrawClientPing` (`iw3mp.exe` 0x4487b0, cod4-hud.md 7.1): a backing 8 right of the columns,
+/// then the bars a ping earns, all one colour.
 fn ping_bars(c: &mut Canvas, g: &PingGraph, ping: i32, [x, y, w, h]: [f32; 4]) {
     let fade = c.i.fade;
     let faded = |mut rgba: [f32; 4]| {
@@ -602,15 +576,14 @@ fn ping_bars(c: &mut Canvas, g: &PingGraph, ping: i32, [x, y, w, h]: [f32; 4]) {
     }
 }
 
-/// `MaxBars` less `ping / Interval`, at least one. No retail server sends a
-/// negative ping; one counts as 0 so it cannot earn more than `MaxBars`.
+/// No retail server sends a negative ping; one counts as 0 so it cannot earn more than `MaxBars`.
 fn earned_bars(g: &PingGraph, ping: i32) -> i32 {
     let most = g.max_bars.max(1);
     (most - ping.max(0) / g.interval.max(1)).clamp(1, most)
 }
 
-/// The bars' colour: below half of `most` from the high ping's colour
-/// toward the medium's, from half on from the medium's toward the low's.
+/// Below half of `most` from the high ping's colour toward the medium's, from half on toward the
+/// low's.
 fn bar_colour(g: &PingGraph, bars: i32, most: i32) -> [f32; 4] {
     let half = most / 2;
     let span = half.max(1) as f32;
@@ -622,10 +595,8 @@ fn bar_colour(g: &PingGraph, bars: i32, most: i32) -> [f32; 4] {
     std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t)
 }
 
-/// `CG_DrawScrollbar` (0x4491d0, cod4-hud.md 7.1): an 8-wide track right
-/// of the list from under the headers to the foot, a thumb over the lines
-/// shown out of `total`, and the up and down arrows with their keys for
-/// whichever way the board can scroll.
+/// `CG_DrawScrollbar` (0x4491d0, cod4-hud.md 7.1): a thumb over the lines shown out of `total`, and
+/// the arrows for whichever way the board can scroll.
 fn scroll_bar(c: &mut Canvas, frame: &Frame, scroll: &Scroll, total: i32) {
     let fade = c.i.fade;
     let tone = |a: f32| [1.0, 1.0, 1.0, fade * a];
@@ -672,8 +643,7 @@ pub(crate) mod tests {
     use vcod_cod4::net::fields::CLIENT_STATE;
     use vcod_common::net::Msec;
 
-    /// [`crate::hud::hudelem::tests::test_font`] with advances varied by
-    /// byte, so widths depend on the text.
+    /// Advances vary by byte, so widths depend on the text.
     fn font() -> Font {
         let mut f = crate::hud::hudelem::tests::test_font();
         for (i, g) in f.glyphs.iter_mut().enumerate() {
@@ -687,7 +657,6 @@ pub(crate) mod tests {
         c.0[f.word()] = v;
     }
 
-    /// A client state: number, team, rank, prestige and a name.
     pub(crate) fn client(n: u32, team: u32, rank: u32, name: &str) -> ClientState {
         let mut c = ClientState::default();
         c.0[0] = n;
@@ -762,8 +731,7 @@ pub(crate) mod tests {
         texts(b).into_iter().map(|t| t.0).filter(name).collect()
     }
 
-    /// Lays out `scores` for clients `clients` with our own `own`, from
-    /// line `top` (0: centred as the board opens): the top used,
+    /// `own` is our client; from line `top` (0: centred as the board opens). Returns the top used,
     /// `total_lines` and the board.
     fn board(
         scores: &Scores,
@@ -862,8 +830,7 @@ pub(crate) mod tests {
         (scores, clients)
     }
 
-    /// A negative ping from a hostile server earns no more than the
-    /// graph's bars, and `i32::MIN` over an interval of 1 cannot overflow.
+    /// `i32::MIN` over an interval of 1 included.
     #[test]
     fn a_negative_ping_earns_at_most_max_bars() {
         let g = PingGraph::default();

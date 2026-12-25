@@ -1,9 +1,6 @@
-//! CoD4's names over heads, as 1.7's 2D pass draws them (`iw3mp.exe`
-//! 0x42f570): the client under the crosshair (`CG_DrawCrosshairNames`,
-//! 0x42e2a0) and every teammate in sight (`CG_DrawFriendlyNames`,
-//! 0x42e0d0), each over its `j_head`, sized by its distance, in its team
-//! colour, with its rank's icon and level to the left
-//! (docs/research/cod4-hud.md 17.1).
+//! CoD4's names over heads (`iw3mp.exe` 0x42f570, docs/research/cod4-hud.md 17.1): the client under
+//! the crosshair (`CG_DrawCrosshairNames`, 0x42e2a0) and every teammate in sight
+//! (`CG_DrawFriendlyNames`, 0x42e0d0).
 
 use crate::cod4_crosshair::{CrosshairTarget, NameFades};
 use crate::cod4_waypoints::Eye;
@@ -91,9 +88,8 @@ impl Dvars {
     }
 }
 
-/// A name's alpha (`iw3mp.exe` 0x42de60): 0 once `fade_out` has passed
-/// since `last` or while the sighting from `start` to `last` is under
-/// `fade_in`, else what is left of the fade-out.
+/// `iw3mp.exe` 0x42de60: 0 once `fade_out` has passed since `last` or while the sighting from
+/// `start` to `last` is under `fade_in`.
 pub(crate) fn alpha(now: i32, start: i32, last: i32, fade_in: i32, fade_out: i32) -> f32 {
     let since = now - last;
     if since >= fade_out || last - start < fade_in {
@@ -102,9 +98,8 @@ pub(crate) fn alpha(now: i32, start: i32, last: i32, fade_in: i32, fade_out: i32
     (fade_out - since) as f32 / fade_out as f32
 }
 
-/// A teammate's sighting (`iw3mp.exe` 0x7439d0 + 12 a client): when he
-/// was last seen, when this sighting began, and whether he was seen last
-/// frame.
+/// `iw3mp.exe` 0x7439d0 + 12 a client: when he was last seen, when this sighting began, and whether
+/// he was seen last frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct Sighting {
     last: i32,
@@ -142,9 +137,8 @@ pub(crate) struct Frame<'a> {
     pub head: &'a dyn Fn(u32) -> Option<Vec3>,
     /// A player entity's drawn origin.
     pub origin: &'a dyn Fn(u32) -> Vec3,
-    /// The entity the eye to a point meets under 0x2803001, passing the
-    /// drawn playerstate's client (`CG_TraceCapsule`): 1022 for the
-    /// world, 1023 for none. `None` without a world: nothing is seen.
+    /// The entity the way to a point meets under 0x2803001, passing the drawn playerstate's client:
+    /// 1022 for the world, 1023 for none. `None` without a world: nothing is seen.
     pub trace: Option<&'a dyn Fn(Vec3, Vec3) -> u32>,
 }
 
@@ -173,9 +167,8 @@ impl Name {
 const NONE: u32 = 1023;
 
 impl OverheadNames {
-    /// One frame of 0x42f570: the crosshair's name, then each teammate's
-    /// (a spectator's every player's), those with an alpha over 0.001
-    /// (0x42d779). Teammates' sightings step whether drawn or not.
+    /// 0x42f570: the names with an alpha over 0.001 (0x42d779), a spectator's every player's.
+    /// Teammates' sightings step whether drawn or not.
     pub fn frame(&mut self, f: &Frame, dv: &Dvars) -> Vec<Name> {
         let snap = f.snap;
         let team = |n: u32| snap.clients.iter().find(|c| c.0[0] == n).map(client_team);
@@ -190,9 +183,7 @@ impl OverheadNames {
         };
         let mut out = Vec::new();
         let fades = &dv.fades;
-        // `CG_DrawCrosshairNames`: not in third person; the client under
-        // the crosshair, both client infos valid, standing in the
-        // snapshot.
+        // Not in third person; both client infos have to be valid.
         let (target, start, last) = f.crosshair.sighting();
         if dv.crosshair
             && !f.third_person
@@ -248,11 +239,8 @@ impl OverheadNames {
         out
     }
 
-    /// `iw3mp.exe` 0x42de90: under `cg_drawThroughWalls` always; else the
-    /// head (or the origin) ahead of the eye, within
-    /// `cg_overheadNamesMaxDist`, and the trace to it meeting nothing or
-    /// the player himself. The smoke's rating of the trace's end (0x4a2b20,
-    /// under 0.2 hides) vcod does not run.
+    /// `iw3mp.exe` 0x42de90. Retail also hides a name whose trace ends in smoke (0x4a2b20, a rating
+    /// under 0.2), which vcod does not run.
     fn visible(&self, f: &Frame, dv: &Dvars, number: u32, client: u32) -> bool {
         if dv.through_walls {
             return true;
@@ -281,11 +269,8 @@ pub(crate) struct View {
     pub pm_type: u32,
 }
 
-/// [`OverheadNames::frame`] off a session's newest snapshot, its world
-/// and solids and its shellshock, as `CG_Draw2D` runs it (`iw3mp.exe`
-/// 0x42f656, 0x42f6c9): for a spectator (`pm_type` 4) or a player
-/// before death (under 7), not at the intermission (5) nor under a
-/// script menu. `head` and `origin` place a player entity.
+/// Off a session's newest snapshot, as `CG_Draw2D` runs it (`iw3mp.exe` 0x42f656, 0x42f6c9): not at
+/// the intermission nor under a script menu. `head` and `origin` place a player entity.
 pub(crate) fn session_frame(
     names: &mut OverheadNames,
     s: &crate::play::cod4::Cod4Session,
@@ -330,8 +315,7 @@ pub(crate) fn session_frame(
     names.frame(&f, dv)
 }
 
-/// How a name's client stands to us (`CG_RelativeTeamColor`, `iw3mp.exe`
-/// 0x431f40): its `g_TeamColor_*` dvar.
+/// `CG_RelativeTeamColor` (`iw3mp.exe` 0x431f40): the `g_TeamColor_*` dvar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Relation {
     Spectator,
@@ -340,8 +324,7 @@ pub(crate) enum Relation {
 }
 
 impl Relation {
-    /// A spectator's client is `Spectator`; ourselves (`cg.clientNum`) or
-    /// one sharing our team, team 0 excepted, `MyTeam`; else `EnemyTeam`.
+    /// Ourselves or one sharing our team, team 0 excepted, is `MyTeam`.
     pub fn of(client: u32, theirs: i32, me: u32, mine: i32) -> Relation {
         if theirs == 3 {
             Relation::Spectator
@@ -361,8 +344,7 @@ impl Relation {
     }
 }
 
-/// One name's look: its text and colour, and its rank's icon (an image)
-/// and level.
+/// Its text and colour, and its rank's icon (an image) and level.
 pub(crate) struct Look<'a> {
     pub font: &'a Font,
     pub text: &'a str,
@@ -371,8 +353,7 @@ pub(crate) struct Look<'a> {
     pub rank_level: Option<String>,
 }
 
-/// The size factor for a name `dist_sq` from the eye (0x42d8cb..0x42d952):
-/// 1 inside `near`, `far_scale` past `far`, the straight line between.
+/// 0x42d8cb..0x42d952: 1 inside `near`, `far_scale` past `far`, the straight line between.
 pub(crate) fn distance_scale(dist_sq: f32, dv: &Dvars) -> f32 {
     let (near, far) = (dv.near_dist, dv.far_dist);
     if dist_sq < near * near {
@@ -385,13 +366,8 @@ pub(crate) fn distance_scale(dist_sq: f32, dv: &Dvars) -> f32 {
     }
 }
 
-/// `iw3mp.exe` 0x42d770: the name centred on where `n` projects, in real
-/// pixels, its baseline there, `cg_overheadNamesSize` times the distance
-/// scale (a line 48 pixels at 1), style 3 with `cg_overheadNamesGlow`;
-/// left of it the rank's icon, `cg_overheadIconSize` of the line square
-/// and centred on its middle, then the level at `cg_overheadRankSize`, a
-/// quarter of its line low, ending twice the distance scale short of the
-/// name, both white.
+/// `iw3mp.exe` 0x42d770, in real pixels: the baseline is where `n` projects, a line 48 pixels at
+/// size 1. Left of the name the rank's icon and level, both white.
 pub(crate) fn quads(n: &Name, look: &Look, eye: &Eye, dv: &Dvars, out: &mut Vec<HudQuad>) {
     use crate::cod4_hud::{glow_text, quad, text};
     if n.alpha <= 0.001 {
@@ -452,9 +428,7 @@ pub(crate) fn quads(n: &Name, look: &Look, eye: &Eye, dv: &Dvars, out: &mut Vec<
 mod tests {
     use super::*;
 
-    /// 0x42de60 at the crosshair's enemy fades (250 in, 250 out): nothing
-    /// while the sighting is younger than the fade-in, full on the frame
-    /// it is seen past it, then down to 0 over the fade-out.
+    /// 0x42de60: 250 in, 250 out.
     #[test]
     fn a_name_waits_out_its_fade_in_then_fades_out() {
         assert_eq!(alpha(1249, 1000, 1249, 250, 250), 0.0);
@@ -463,8 +437,7 @@ mod tests {
         assert_eq!(alpha(1500, 1000, 1250, 250, 250), 0.0);
     }
 
-    /// 0x42d8cb..0x42d952: full size inside 256, 0.6 past 1024, between
-    /// on the straight line.
+    /// 0x42d8cb..0x42d952: full size inside 256, 0.6 past 1024.
     #[test]
     fn names_shrink_between_the_near_and_far_distances() {
         let dv = Dvars::default();

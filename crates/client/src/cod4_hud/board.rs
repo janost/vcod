@@ -1,5 +1,4 @@
-//! The score list: its scroll keys, the `score` requests, the fade and the
-//! board's rows and ping graph.
+//! The score list: its scroll keys, the `score` requests, the fade and the board's rows.
 
 use vcod_cod4::hud::{self as h, Scores};
 use vcod_cod4::net::parse::Snapshot;
@@ -14,8 +13,7 @@ use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::play::cod4::Cod4Session;
 
-/// `cg_scoreboardPingGraph` and the `cg_ScoresPing_*` dvars off the
-/// shell, 1.7's defaults where unset.
+/// 1.7's defaults where unset.
 fn ping_graph(shell: &Shell) -> crate::cod4_scoreboard::PingGraph {
     let d = crate::cod4_scoreboard::PingGraph::default();
     let int = |n: &str, def: i32| shell.cvar(n).map_or(def, vcod_cod4::menuexp::atoi);
@@ -40,8 +38,7 @@ fn ping_graph(shell: &Shell) -> crate::cod4_scoreboard::PingGraph {
 }
 
 impl Cod4Hud {
-    /// `+scores` / `-scores` at drawn time `now` (`CG_ScoresDown`,
-    /// `CG_ScoresUp`); true when a `score` request is due.
+    /// `CG_ScoresDown`, `CG_ScoresUp` at drawn time `now`; true when a `score` request is due.
     pub(crate) fn set_scores(&mut self, down: bool, now: i32) -> bool {
         if !down {
             if self.show_scores {
@@ -58,11 +55,8 @@ impl Cod4Hud {
         self.score_request(now)
     }
 
-    /// `Scoreboard_HandleInput` (`iw3mp.exe` 0x44a2c0): while `+scores`
-    /// is held a press of PGDN, KP_PGDN or MWHEELDOWN scrolls the board
-    /// `cg_scoreboardScrollStep` lines down while it runs off the bottom,
-    /// PGUP, KP_PGUP or MWHEELUP up to the first line; true when the key
-    /// is the board's, which then reaches no bind (`CL_KeyEvent`).
+    /// `Scoreboard_HandleInput` (`iw3mp.exe` 0x44a2c0): the board scrolls only while `+scores` is
+    /// held; true when the key is the board's, which then reaches no bind (`CL_KeyEvent`).
     pub(crate) fn scoreboard_key(&mut self, key: &str, step: i32) -> bool {
         if !self.show_scores {
             return false;
@@ -94,9 +88,8 @@ impl Cod4Hud {
         true
     }
 
-    /// The board's alpha at `now`: 1 while shown or at intermission,
-    /// then a 100 ms fade (`CG_FadeColor(time, scoreFadeTime, 100, 100)`);
-    /// `None` once gone.
+    /// 1 while shown or at intermission, then a 100 ms fade (`CG_FadeColor(time, scoreFadeTime,
+    /// 100, 100)`); `None` once gone.
     pub(crate) fn scoreboard_fade(&self, snap: &Snapshot, now: i32) -> Option<f32> {
         if self.show_scores || snap.ps.word(vcod_cod4::ps_word!("pm_type")) == h::PM_INTERMISSION {
             return Some(1.0);
@@ -182,8 +175,7 @@ impl Cod4Hud {
         self.scoreboard(l, s, snap, &sp, 1.0, shell)
     }
 
-    /// The board's pieces as `build` puts them on a `size` window, text
-    /// and pictures alike.
+    /// As `build` puts them on a `size` window.
     #[cfg(test)]
     pub(crate) fn board_quads(
         &self,
@@ -202,8 +194,7 @@ impl Cod4Hud {
         out
     }
 
-    /// A piece on the grid, left and top aligned (`UI_DrawText`,
-    /// `UI_DrawHandlePic` with `horzAlign` 1, `vertAlign` 0).
+    /// Left and top aligned (`UI_DrawText`, `UI_DrawHandlePic` with `horzAlign` 1, `vertAlign` 0).
     pub(super) fn draw_piece(
         &self,
         l: &Loaded,
@@ -251,9 +242,7 @@ mod tests {
 
     use super::super::tests::{FIXTURES, replay};
 
-    /// `Scoreboard_HandleInput`: the board's keys reach it only while it
-    /// is held; down scrolls a step while lines run off the bottom, to the
-    /// last; up stops at the first line; other keys pass to the binds.
+    /// `Scoreboard_HandleInput`.
     #[test]
     fn the_scoreboard_scrolls_only_while_held_and_within_its_lines() {
         let mut hud = Cod4Hud::default();
@@ -274,9 +263,8 @@ mod tests {
         assert!(!hud.scoreboard_key("TAB", 4));
     }
 
-    /// `+scores` before any `b` still draws the board's backdrop, as a
-    /// live server that has not answered `score` leaves it; the bars hide
-    /// under the board's menu (`uiActive()`).
+    /// As a live server that has not answered `score` leaves it; the bars hide under the board's
+    /// menu (`uiActive()`).
     #[test]
     fn cod4_scores_held_with_no_list_draws_the_board() {
         if vcod_cod4::testing::cod4_install().is_none() {
@@ -299,9 +287,7 @@ mod tests {
         assert!(with > without + 4, "{without} quads, {with} with the board");
     }
 
-    /// The score capture's target holds `+scores` from the first frame:
-    /// its `b` replies fill the board with both players, the shooter's
-    /// kill and the target's death in their rows (cod4-hud.md 7).
+    /// The target holds `+scores` from the first frame (cod4-hud.md 7).
     #[test]
     fn score_capture_draws_both_players_on_the_board() {
         let mut held = false;

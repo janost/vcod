@@ -1,5 +1,3 @@
-//! The owner draws: the weapon info and its clip graphic, held ammo, the
-//! dpad slots and the talker list.
 
 use vcod_cod4::hud as h;
 use vcod_cod4::net::parse::Snapshot;
@@ -15,11 +13,8 @@ use crate::hud::{HudQuad, font};
 use crate::play::cod4::Cod4Session;
 
 impl Cod4Hud {
-    /// The `dpad` menu (cod4-hud.md 15) as owner draws: each visible
-    /// action slot's (166..169, `CG_DrawPlayerActionSlot`: the
-    /// slot's weapon's `dpadIcon` sized by its ratio and its rounds as
-    /// `%3i`, red at none, brighter while it is the selection; the night
-    /// vision icon) and the `[key]` under it.
+    /// The `dpad` menu's owner draws (cod4-hud.md 15): each visible action slot's (166..169,
+    /// `CG_DrawPlayerActionSlot`) and the `[key]` under it.
     pub(super) fn dpad(
         &self,
         l: &Loaded,
@@ -141,15 +136,9 @@ impl Cod4Hud {
         out
     }
 
-    /// The `talkers` menu's four owner draws (`CG_DrawTalkerNum`,
-    /// `iw3mp.exe` 0x443de4): talker `n` of [`Cod4Session::talkers`] the
-    /// roster names, `voice_on` in the item's rect and the name 2 past it,
-    /// centred on the rect's height. `cg_drawTalk` (`NONE`, `ALL`,
-    /// `FRIENDLY`, `ENEMY`; `ALL` by default) picks whom. An enemy is a
-    /// talker off our team while we are on one (0x443e43). An enemy
-    /// heard through Eavesdrop (our `ps.perks` bit 9, not at the
-    /// intermission) draws `perk_parabolicIcon` and the name in the enemy
-    /// team's colour (0x443eaf).
+    /// The `talkers` menu's owner draws (`CG_DrawTalkerNum`, `iw3mp.exe` 0x443de4); `cg_drawTalk`
+    /// picks whom. An enemy (0x443e43) heard through Eavesdrop (our `ps.perks` bit 9) draws
+    /// `perk_parabolicIcon` in his team's colour (0x443eaf).
     pub(super) fn talkers(
         &self,
         l: &Loaded,
@@ -232,13 +221,12 @@ impl Cod4Hud {
         image_of(self.loaded.as_ref()?.as_ref()?, material)
     }
 
-    /// A weapon's HUD fields.
+    /// `None` before the zones load.
     #[cfg(test)]
     pub(crate) fn weapon_hud(&self, weapon: &str) -> Option<&h::WeaponHud> {
         self.loaded.as_ref()?.as_ref()?.weapon_hud.get(weapon)
     }
 
-    /// A weapon's `dpadIcon` material.
     #[cfg(test)]
     pub(crate) fn dpad_icon(&self, weapon: &str) -> Option<String> {
         self.loaded
@@ -269,9 +257,8 @@ const CLIP_MATERIALS: [&str; 5] = [
     "ammo_counter_beltbullet",
 ];
 
-/// Whose clip the clip graphic draws, with its slots: the held weapon's
-/// for kinds 1..=5; for 6 its `altWeapon`'s, nothing when that is
-/// missing or 6 too (`iw3mp.exe` 0x422a40, 0x422430; cod4-hud.md 9).
+/// Whose clip the graphic draws: the held weapon's for kinds 1..=5; for 6 its `altWeapon`'s,
+/// nothing when that is missing or 6 too (`iw3mp.exe` 0x422a40, 0x422430; cod4-hud.md 9).
 fn clip_source<'a, T>(
     held: (&'a h::WeaponHud, T),
     alt: impl FnOnce(&str) -> Option<(&'a h::WeaponHud, T)>,
@@ -283,14 +270,12 @@ fn clip_source<'a, T>(
     }
 }
 
-/// vcod's bound on the clip graphic's rounds, far above any stock clip: a
-/// mod's weapon file names the count (cod4-hud.md 9).
+/// vcod's own bound: a mod's weapon file names the count (cod4-hud.md 9).
 const MAX_CLIP_ROUNDS: usize = 1000;
 
-/// The clip graphic's rounds (cod4-hud.md 9), the first nearest the
-/// item's corner `base`: each of a `size` clip of `kind` as a real-pixel
-/// rect `[x, y, w, h]`. The sizes are physical pixels, not the 640x480
-/// grid's. A clip past [`MAX_CLIP_ROUNDS`] draws that many.
+/// cod4-hud.md 9: the first nearest the item's corner `base`, each as a real-pixel rect `[x, y, w,
+/// h]`. The sizes are physical pixels, not the 640x480 grid's. A clip past [`MAX_CLIP_ROUNDS`]
+/// draws that many.
 fn clip_rounds(kind: i32, size: i32, base: [f32; 2]) -> Vec<[f32; 4]> {
     let [bx, by] = base;
     let count = (size.max(0) as usize).min(MAX_CLIP_ROUNDS);
@@ -312,9 +297,8 @@ fn clip_rounds(kind: i32, size: i32, base: [f32; 2]) -> Vec<[f32; 4]> {
     if kind != 5 {
         return Vec::new();
     }
-    // The belt (`iw3mp.exe` 0x4228d0): 8 by 4 links in rows of 20, each
-    // row 2 above the last, the even rows leftward from 8 left of the
-    // corner and the odd ones back rightward from 160 left of it.
+    // The belt (`iw3mp.exe` 0x4228d0): links in rows of 20, each row 2 above the last, the even
+    // rows leftward and the odd ones back rightward.
     let top = by + (count / 20) as f32 - 2.0;
     (0..count)
         .map(|i| {
@@ -325,16 +309,14 @@ fn clip_rounds(kind: i32, size: i32, base: [f32; 2]) -> Vec<[f32; 4]> {
         .collect()
 }
 
-/// The action slots' menu and the night vision slot's icon
-/// (`cgMedia.hudIconNVG`).
+/// The night vision slot's icon is `cgMedia.hudIconNVG`.
 pub(super) const DPAD_MENU: &str = "dpad";
 /// The low-health overlay's menu and its owner draw
 /// (`CG_DrawPlayerLowHealthOverlay`, cod4-hud.md 19).
 pub(super) const LOW_HEALTH_MENU: &str = "low health";
 pub(super) const OD_LOW_HEALTH: i32 = 112;
 pub(super) const NVG_ICON: &str = "hud_icon_nvg";
-/// The talker list's menu and its four owner draws (`CG_TALKER`, 193..196;
-/// `CG_DrawTalkerNum`, `iw3mp.exe` 0x443de4), and the voice icons.
+/// `CG_TALKER`, 193..196 (`CG_DrawTalkerNum`, `iw3mp.exe` 0x443de4), and the voice icons.
 pub(super) const TALKERS_MENU: &str = "talkers";
 const OD_TALKER: i32 = 193;
 pub(super) const VOICE_ON: &str = "voice_on";
@@ -345,9 +327,8 @@ const PARABOLIC_ICON: &str = "specialty_parabolic";
 /// `colorLowAmmo` (1, 0.3, 0.3; `iw3mp.exe` rdata 0x6be598).
 const LOW_AMMO_RGB: [f32; 3] = [1.0, 0.3, 0.3];
 
-/// The low clip's flash (cod4-hud.md 15.5): the clip graphic's `fore`
-/// colour eased toward [`LOW_AMMO_RGB`] by `sin(t / (40 pi)) / 2 + 1/2`,
-/// `t` the ms since the clip last read not low.
+/// cod4-hud.md 15.5: `fore` eased toward [`LOW_AMMO_RGB`] by `sin(t / (40 pi)) / 2 + 1/2`, `t` the
+/// ms since the clip last read not low.
 fn low_clip_flash(fore: [f32; 4], since_ms: i32) -> [f32; 4] {
     let period = 40.0 * std::f32::consts::PI;
     let wave = (since_ms as f32 / period).sin();
@@ -358,8 +339,7 @@ fn low_clip_flash(fore: [f32; 4], since_ms: i32) -> [f32; 4] {
     }
     rgba
 }
-/// `CG_CheckPlayerForLowAmmoSpecific`: a reserve at or under a fifth of
-/// the player's maximum reads low.
+/// `CG_CheckPlayerForLowAmmoSpecific`: of the player's maximum.
 const LOW_RESERVE: f32 = 0.2;
 
 /// The held weapon's ammo, as the low-ammo checks read it.
@@ -383,15 +363,12 @@ impl HeldAmmo {
         !self.clip_only && clip >= 0 && size > 0 && clip as f32 <= self.threshold * size as f32
     }
 
-    /// `CG_CheckPlayerForLowAmmoSpecific`: the reserve at or under a fifth
-    /// of the player's maximum.
     fn low_reserve(&self) -> bool {
         self.max >= 0 && self.max.min(999) as f32 * LOW_RESERVE >= self.reserve.min(999) as f32
     }
 }
 
-/// The drawn playerstate's held weapon's ammo (`ps.weapon`), `None` for
-/// no weapon, a spectator or a dead player.
+/// `ps.weapon`'s; `None` for no weapon, a spectator or a dead player.
 fn held_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<HeldAmmo> {
     let ps = &snap.ps;
     let u = |n: &str| ps.get(n).unwrap_or(0);
@@ -442,15 +419,13 @@ pub(super) enum OwnerDraw {
         item: h::MenuItem,
         rgba: [f32; 4],
     },
-    /// The clip graphic (117): the clip's rounds as a row of `kind`'s
-    /// pictures leftward of the item's corner, those fired grey.
+    /// The rounds run leftward of the item's corner, those fired grey.
     Clip {
         kind: i32,
         size: i32,
         rounds: i32,
         item: h::MenuItem,
-        /// The live rounds' colour, flashing on a low clip (cod4-hud.md
-        /// 15.5).
+        /// Flashing on a low clip (cod4-hud.md 15.5).
         rgba: [f32; 4],
     },
     /// `CG_DrawPlayerWeaponName`: ending 28 left of the item's right edge.
@@ -465,12 +440,9 @@ pub(super) enum OwnerDraw {
 }
 
 impl Cod4Hud {
-    /// The `weaponinfo` menu's owner draws off the drawn
-    /// playerstate: the stock (119), the clip (117, its rounds), the
-    /// weapon's name (81), and the frag and second offhand's icons (103,
-    /// 104) and counts (105, 106). Nothing for a spectator, a dead
-    /// player, one on a turret or with the HUD's weapon off
-    /// (`weapFlags` 0x80). cod4-hud.md 9.
+    /// The `weaponinfo` menu's owner draws (cod4-hud.md 9): the stock (119), the clip (117), the
+    /// weapon's name (81), and the offhands' icons (103, 104) and counts (105, 106). None for a
+    /// spectator, the dead, a turret gunner or `weapFlags` 0x80.
     pub(super) fn weapon_info(
         &self,
         l: &Loaded,
@@ -675,8 +647,7 @@ impl Cod4Hud {
     }
 }
 
-/// Whether `cg_drawTalk` (`NONE`, `ALL`, `FRIENDLY`, `ENEMY` or 0..3;
-/// unset or unknown is `ALL`) draws a talker who is an `enemy` or not.
+/// `NONE`, `ALL`, `FRIENDLY`, `ENEMY` or 0..3; unset or unknown is `ALL`.
 fn draws_talker(cg_draw_talk: Option<&str>, enemy: bool) -> bool {
     match cg_draw_talk.map(str::to_ascii_uppercase).as_deref() {
         Some("NONE") | Some("0") => false,
@@ -715,8 +686,6 @@ mod tests {
 
     use super::super::tests::replay;
 
-    /// `cg_drawTalk`'s four modes, by name or number, any case; unset or
-    /// unknown draws everyone.
     #[test]
     fn draw_talk_picks_whom_the_talker_list_shows() {
         for (v, mate, enemy) in [
@@ -739,11 +708,8 @@ mod tests {
         }
     }
 
-    /// The kill capture's shooter empties his M16 to 9 of 30: from that
-    /// snapshot on the clip graphic's rounds pulse toward red
-    /// (`low_clip_flash`) until the reload fills it, and never before; the
-    /// reserve turns red once the reload leaves 30 of 180 (a fifth or
-    /// under), and only then. cod4-hud.md 15.
+    /// cod4-hud.md 15: he empties his M16 to 9 of 30; the reload leaves 30 of 180, a fifth or
+    /// under.
     #[test]
     fn kill_capture_pulses_the_shooters_low_clip() {
         if vcod_cod4::testing::cod4_install().is_none() {
@@ -789,9 +755,7 @@ mod tests {
         assert_eq!(stock_wrong, 0);
     }
 
-    /// The target's own weapon HUD while it holds the M16: 60 in stock,
-    /// the clip's count, the rifle's name and both offhands, one each
-    /// (cod4-hud.md 9).
+    /// cod4-hud.md 9: 60 in stock, both offhands one each.
     #[test]
     fn kill_capture_draws_the_targets_weapon_info() {
         let mut seen: Vec<OwnerDraw> = Vec::new();
@@ -830,8 +794,7 @@ mod tests {
             .filter(|d| matches!(d, OwnerDraw::Pic { .. }))
             .count();
         assert_eq!(pics, 2, "{seen:?}");
-        // Drawn at 1280x960 the bullets touch no other piece: the
-        // number the clip once drew sat under the frag icon.
+        // Drawn at 1280x960 the bullets touch no other piece.
         let Some(Some(l)) = &hud.loaded else { return };
         let sp = ScreenPlacement::new(1280.0, 960.0);
         let boxes = |d: &OwnerDraw| {
@@ -865,9 +828,7 @@ mod tests {
         }
     }
 
-    /// Kind 6 draws its `altWeapon`'s clip with that weapon's slot; a
-    /// missing alt or one set to 6 itself draws nothing, as 1.7 refuses
-    /// both (cod4-hud.md 9).
+    /// cod4-hud.md 9: 1.7 refuses a missing alt and one set to 6 itself.
     #[test]
     fn the_alt_weapons_clip_graphic_is_its_alts() {
         let hud = |kind, alt: &str| h::WeaponHud {
@@ -894,8 +855,7 @@ mod tests {
         assert_eq!(kind(clip_source((&no_kind, 3), lookup)), None);
     }
 
-    /// The magazine's bullets run left of the corner, 4 by 8 pixels each
-    /// and touching; the belt stacks upward.
+    /// A magazine's bullets are 4 by 8 pixels and touch.
 
     #[test]
     fn the_clip_graphic_lays_out_its_rounds() {
@@ -910,8 +870,7 @@ mod tests {
         );
         let b = clip_rounds(5, 2, [100.0, 50.0]);
         assert_eq!(b, [[92.0, 48.0, 8.0, 4.0], [84.0, 48.0, 8.0, 4.0]]);
-        // A row of 20 leftward, the next back rightward 2 higher, the
-        // third leftward again; two rows put the first a unit lower.
+        // Two rows put the first a unit lower.
         let b = clip_rounds(5, 42, [100.0, 50.0]);
         assert_eq!(b.len(), 42);
         for (i, at) in [

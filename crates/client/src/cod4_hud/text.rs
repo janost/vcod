@@ -6,11 +6,8 @@ use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 
-/// `CG_DrawDisconnect` (`iw3mp.exe` 0x42f930): `CGAME_CONNECTIONINTERUPTED`
-/// at scale 0.5 centred on the 640 grid, its baseline at y 100 (0x6f9e58),
-/// white in style 3, and unless `cg.time & 0x200` the `net_disconnect`
-/// material at (296, 320), 48 by 48 (0x6c7f44, 0x6c7f48, 0x70bdcc).
-/// cod4-hud.md 14.
+/// `CG_DrawDisconnect` (`iw3mp.exe` 0x42f930, cod4-hud.md 14): the line's baseline at y 100
+/// (0x6f9e58), the `net_disconnect` icon at (296, 320), 48 square (0x6c7f44, 0x6c7f48, 0x70bdcc).
 pub(super) fn draw_interrupted(l: &Loaded, sp: &ScreenPlacement, now: i32, out: &mut Vec<HudQuad>) {
     let line = l
         .localized
@@ -46,13 +43,9 @@ pub(crate) fn text(
     font::layout_shadowed(f, s, x, y, scale, rgba, 0.8 * rgba[3], out)
 }
 
-/// [`text`] with its glow (`R_AddCmdDrawTextWithEffects`): nothing more
-/// when `glow`'s alpha is 0, else after the text each glyph again from
-/// the font's glow material (`fonts/gamefonts_pc_glow`: the page,
-/// `SrcAlpha One`) four times, 1.75 by 1.125 its size, centred on it and
-/// pushed two glyph pixels to each corner, in `glow`'s colour times 0.1
-/// at the glyph's own alpha (`SetDrawText2DGlowParms` `iw3mp.exe`
-/// 0x5f6aa0, the pass at 0x6148d6..0x614aff; cod4-hud.md 22).
+/// [`text`] with its glow (`R_AddCmdDrawTextWithEffects`, cod4-hud.md 22; `iw3mp.exe` 0x5f6aa0, the
+/// pass at 0x6148d6..0x614aff): each glyph four times more, additive. Nothing more when `glow`'s
+/// alpha is 0.
 pub(crate) fn glow_text(
     f: &Font,
     s: &str,
@@ -99,9 +92,8 @@ pub(super) fn push_glow(f: &Font, from: usize, scale: f32, glow: [f32; 4], out: 
 /// 0x700bec).
 const GLOW_OFFSETS: [(f32, f32); 4] = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)];
 
-/// How much of `s` the line at its head takes at `width` grid units
-/// (`R_TextLineWrapPosition`, `iw3mp.exe` 0x5f1f80, cod4-hud.md 4): a word
-/// wider than the line runs on to the next break.
+/// `R_TextLineWrapPosition` (`iw3mp.exe` 0x5f1f80, cod4-hud.md 4): how much of `s` its first line
+/// takes; a word wider than the line runs on to the next break.
 pub(crate) fn line_break(s: &str, width: f32, measure: &impl Fn(&str) -> f32) -> usize {
     let mut last_gap = None;
     for (at, ch) in s.char_indices() {
@@ -125,9 +117,8 @@ pub(crate) fn line_break(s: &str, width: f32, measure: &impl Fn(&str) -> f32) ->
 /// The scale `iPrintLn`'s text is measured at, whatever its window draws at.
 pub(super) const MESSAGE_SCALE: f32 = 0.25;
 
-/// `iPrintLn`'s and `iPrintLnBold`'s lines at `width` grid units
-/// (`iw3mp.exe` 0x45eba0, cod4-hud.md 4). Only a line broken for its width
-/// drops the next one's leading spaces and carries the colour over.
+/// `iw3mp.exe` 0x45eba0, cod4-hud.md 4. Only a line broken for its width drops the next one's
+/// leading spaces and carries the colour over.
 pub(super) fn wrap_message(f: &Font, text: &str, width: f32) -> Vec<String> {
     let measure = |t: &str| font::measure(f, t, MESSAGE_SCALE / f.unit_scale());
     let mut lines = Vec::new();

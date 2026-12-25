@@ -1,7 +1,4 @@
-//! The cursor hint (`cursorhints` menu, owner draw 72): what the use key
-//! or the frag key would take under the crosshair, off the playerstate's
-//! `cursorHint` and `cursorHintString` (docs/research/cod4-hud.md 20). A
-//! child of `cod4_hud`, whose loaded zones it draws with.
+//! The cursor hint (`cursorhints` menu, owner draw 72; docs/research/cod4-hud.md 20).
 
 use super::assets::Loaded;
 use super::env::HudEnv;
@@ -31,9 +28,8 @@ const LAST_WEAPON_HINT: u32 = 132;
 const OFFHAND_FRAG: i32 = 1;
 use vcod_cod4::net::flags::WEAPCLASS_TURRET;
 
-/// `cg.cursorHintTime`, `cursorHintFade`, `cursorHintIcon` and
-/// `cursorHintString`, which `CG_UpdateCursorHints` (0x443000) keeps
-/// while the playerstate names a hint.
+/// `cg.cursorHintTime`, `cursorHintFade`, `cursorHintIcon` and `cursorHintString`
+/// (`CG_UpdateCursorHints`, 0x443000).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct CursorHint {
     pub time: i32,
@@ -43,8 +39,7 @@ pub(crate) struct CursorHint {
 }
 
 impl CursorHint {
-    /// `CG_UpdateCursorHints` at cg time `now` on the drawn playerstate's
-    /// `cursorHint` and `cursorHintString`.
+    /// `CG_UpdateCursorHints` at cg time `now`.
     pub(crate) fn step(&mut self, hint: u32, string: i32, now: i32) {
         if hint != 0 {
             *self = CursorHint {
@@ -56,24 +51,22 @@ impl CursorHint {
         }
     }
 
-    /// `CG_FadeAlpha(time, cursorHintTime, cursorHintFade, 100)`: whole
-    /// until the last 100 ms of the fade.
+    /// `CG_FadeAlpha(time, cursorHintTime, cursorHintFade, 100)`: whole until the last 100 ms.
     pub(crate) fn alpha(&self, now: i32) -> f32 {
         let left = self.fade - (now - self.time);
         if left < 100 { left as f32 / 100.0 } else { 1.0 }
     }
 }
 
-/// `CG_DrawCursorhint`'s pieces, in 640 grid units off the item's
-/// alignment: text at a baseline, and the icon.
+/// In 640 grid units off the item's alignment: text at a baseline, and the icon.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct HintDraw {
     pub texts: Vec<(String, f32, f32)>,
     pub icon: Option<(String, [f32; 4])>,
 }
 
-/// A hint's icon: its material and `hudIconRatio` (0 square, 1 twice as
-/// wide, 2 also half as high; cod4-hud.md 20).
+/// Its material and `hudIconRatio` (0 square, 1 twice as wide, 2 also half as high; cod4-hud.md
+/// 20).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct HintIcon {
     pub material: String,
@@ -106,14 +99,8 @@ pub(crate) struct HintSubject {
     pub name: Option<String>,
 }
 
-/// Places `subject` in the item's `rect` (x, y, w, h), its text lines
-/// `line` high and as wide as `measure` says (cod4-hud.md 20): every
-/// piece centred on the item's x, the text's baseline half a line under
-/// its y. With a name (CoD1 style), the prompt and `" " + name` side by
-/// side, centred on their widths without the space, the icon a line and
-/// a half under the icon's top; with a prompt alone, prompt then icon in
-/// one row; an icon alone sits on the item's y. `None` for a text-only
-/// hint with no text.
+/// Places `subject` in `rect` (x, y, w, h), its text lines `line` high (cod4-hud.md 20); `None` for
+/// a text-only hint with no text.
 pub(crate) fn lay_out_hint(
     subject: HintSubject,
     rect: [f32; 4],
@@ -169,7 +156,6 @@ pub(crate) fn lay_out_hint(
 }
 
 impl Cod4Hud {
-    /// Steps [`CursorHint`] off the newest snapshot at `now`.
     pub(super) fn step_cursor_hint(&mut self, s: &Cod4Session, now: i32) {
         if let Some(snap) = s.client().snapshots.last() {
             let u = |n: &str| snap.ps.get(n).unwrap_or(0);
@@ -178,12 +164,8 @@ impl Cod4Hud {
         }
     }
 
-    /// The hint's text and icon as `CG_DrawCursorhint` (0x4431e0) lays
-    /// them out at `now` for the `cursorhints` item `it` drawn at `sp`,
-    /// and its alpha; `None` when nothing draws (cod4-hud.md 20). Widths
-    /// are the owner draw's font picked at `sp` (`UI_TextWidth`, 0x4435fe),
-    /// not the 640 grid's: past 1080p that is a bigger font with other
-    /// advances, and the text ran into the name.
+    /// `CG_DrawCursorhint` (0x4431e0), and the hint's alpha at `now`; `None` when nothing draws.
+    /// Widths come from the font picked at `sp` (`UI_TextWidth`, 0x4435fe), not the 640 grid's.
     pub(super) fn cursor_hint_draw(
         &self,
         l: &Loaded,
@@ -261,9 +243,7 @@ impl Cod4Hud {
             ratio: def.hud_icon_ratio,
         };
         let name = Some(self.message(&def.display_name));
-        // The weapon's prompt (0x443050): a turret takes the use string; a
-        // frag offhand the throw back; another item the pickup; a primary
-        // the swap once two primaries are held.
+        // 0x443050: a turret takes the use string; a primary the swap once two primaries are held.
         let (text, name) = if def.def.weap_class == WEAPCLASS_TURRET {
             (use_string(), name)
         } else if def.def.inventory_type != 0 {
@@ -363,8 +343,7 @@ impl Cod4Hud {
             .to_string()
     }
 
-    /// The cursor hint as a frame of `size` would draw it, what the live
-    /// gate reads.
+    /// What the live gate reads.
     #[cfg(test)]
     pub(crate) fn cursor_hint_now(
         &self,
@@ -385,7 +364,7 @@ impl Cod4Hud {
         self.cursor_hint_draw(l, s, it, shell, &sp, now)
     }
 
-    /// A weapon's `hudIcon` material, once loaded.
+    /// `None` before the zones load.
     #[cfg(test)]
     pub(crate) fn weapon_icon(&self, name: &str) -> Option<String> {
         let Some(Some(l)) = &self.loaded else {
@@ -422,8 +401,7 @@ mod tests {
         v.iter().map(|&(t, x)| (t.to_string(), x, 69.0)).collect()
     }
 
-    /// Each layout cod4-hud.md 20 names: the text alone, prompt and name
-    /// over the icon, prompt then icon, the icon alone, wide icons.
+    /// cod4-hud.md 20.
     #[test]
     fn cod4_hints_lay_out_each_shape() {
         let icon = |rect| Some(("m".to_string(), rect));
@@ -465,9 +443,7 @@ mod tests {
         );
     }
 
-    /// The hint stays whole while the playerstate names it and for the
-    /// fade's first ms after, then is gone: `cg_hintFadeTime` 100 fades
-    /// over its whole length.
+    /// `cg_hintFadeTime` 100 fades over its whole length.
     #[test]
     fn the_hint_holds_then_fades_out() {
         let mut h = CursorHint::default();

@@ -1,9 +1,5 @@
-//! 1.7's connect screen (`SCR_DrawScreenField`'s connecting arm,
-//! `UI_DrawConnectScreen` over `CG_DrawInformation`, docs/research/
-//! cod4-hud.md 18): the `connect` menu (`code_post_gfx_mp`) with the
-//! map's levelshot and the load bar, the game type and the map's name
-//! once the gamestate names them, the stage line and a download's
-//! progress. A child of `cod4_hud`, whose fonts and strings it draws with.
+//! 1.7's connect screen (`UI_DrawConnectScreen`, docs/research/cod4-hud.md 18): the `connect` menu
+//! with the map's levelshot and the load bar, the names, the stage line and a download's progress.
 
 use super::assets::Loaded;
 use super::text::glow_text;
@@ -28,27 +24,24 @@ const YELLOW: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
 const STYLE_FILLED: i32 = 1;
 const STYLE_SHADER: i32 = 3;
 const STYLE_LOADBAR: i32 = 6;
-/// The `connect` menu's "did you know" box: its items carry this dynamic
-/// flag and vcod draws them only when the `didyouknow` dvar has text.
+/// The "did you know" box's items carry this dynamic flag: they draw only when the `didyouknow`
+/// dvar has text.
 const INTEL_GROUP: u32 = 0x1_0000;
 /// `scrPlaceFull`: the grid stretched over the whole window.
 const FULL: i32 = 4;
-/// `ui_connectScreenTextGlowColor`'s 1.7 default, the glow on the game
-/// type and the map's name (`iw3mp.exe` 0x542628..0x542665, read at
-/// 0x54a686 and 0x54a6bb).
+/// `ui_connectScreenTextGlowColor`'s 1.7 default (`iw3mp.exe` 0x542628..0x542665, read at 0x54a686
+/// and 0x54a6bb).
 const TITLE_GLOW: [f32; 4] = [0.3, 0.6, 0.3, 1.0];
-/// `UI_DisplayDownloadInfo`'s second column and the widest its file
-/// name draws at its scale (0x70b774, 0x70bd10), the least scale it
-/// shrinks to (0x70b3e8).
+/// `UI_DisplayDownloadInfo`'s second column and the widest its file name draws (0x70b774,
+/// 0x70bd10), the least scale it shrinks to (0x70b3e8).
 const SECOND_COLUMN: f32 = 200.0;
 const NAME_WIDTH: f32 = 430.0;
 const NAME_SCALE_MIN: f32 = 0.2;
 /// The time-left estimates it averages (the ring at 0x729db8).
 const ESTIMATES: usize = 80;
 
-/// `UI_DisplayDownloadInfo`'s time-left ring: one estimate a drawn frame,
-/// the line their mean over all 80 slots, the empty ones 0. Retail's is a
-/// static that outlives a download; vcod's lives as long as the join.
+/// One estimate a drawn frame, the line their mean over all 80 slots, the empty ones 0. Retail's is
+/// a static that outlives a download; vcod's lives as long as the join.
 pub(crate) struct TimeLeft {
     est: [i64; ESTIMATES],
     at: usize,
@@ -72,11 +65,9 @@ impl TimeLeft {
     }
 }
 
-/// A download's rate and time-left lines at `elapsed_ms` past its start
-/// (0x549fea..0x54a0d3): no rate before 4096 bytes, the rate the bytes
-/// over the whole seconds gone, and with a size and a rate this frame's
-/// estimate (`size / rate` less its share already down, in KB) into the
-/// ring. `None` while estimating; else the rate and the mean time left.
+/// The rate and the mean time left (0x549fea..0x54a0d3): `None` before 4096 bytes, no time without
+/// a size and a rate. The rate is the bytes over the whole seconds gone, an estimate `size / rate`
+/// less its share already down, in KB.
 fn rates(got: u64, size: u64, elapsed_ms: u128, ring: &mut TimeLeft) -> Option<(i64, Option<i64>)> {
     if got < 4096 {
         return None;
@@ -93,8 +84,7 @@ fn rates(got: u64, size: u64, elapsed_ms: u128, ring: &mut TimeLeft) -> Option<(
 }
 
 impl Cod4Hud {
-    /// The connect screen for `st` on a `size` window, at wall-clock ms
-    /// `now` (the dots' clock); `levelshot` the `_load` zone's image.
+    /// `now` is wall-clock ms (the dots' clock); `levelshot` the `_load` zone's image.
     pub(crate) fn connect_screen(
         &self,
         st: &Status,
@@ -204,8 +194,7 @@ impl Cod4Hud {
         out
     }
 
-    /// `UI_GetMapDisplayName`: the arena's long name, localized; the map
-    /// itself when no arena lists it.
+    /// The arena's long name; the map itself when no arena lists it.
     fn map_display_name(&self, l: &Loaded, map: &str) -> String {
         l.ui_lists
             .maps
@@ -218,9 +207,7 @@ impl Cod4Hud {
             .unwrap_or_else(|| map.to_string())
     }
 
-    /// The `connect` menu (`Menu_Paint`): its background, the levelshot
-    /// for `$levelbriefing`, and its items' fills, materials, text and
-    /// load bar.
+    /// `Menu_Paint` of the `connect` menu, the levelshot for `$levelbriefing`.
     fn connect_menu(
         &self,
         l: &Loaded,
@@ -274,11 +261,7 @@ impl Cod4Hud {
         }
     }
 
-    /// `UI_DisplayDownloadInfo` (`iw3mp.exe` 0x549ae0..0x54a37f,
-    /// cod4-hud.md 18): three translucent black bands, the bar across the
-    /// screen in translucent green, the labels and the file's name (shrunk
-    /// to fit), then the time left and the rate once 4096 bytes are down,
-    /// and `<got> of <size> copied (n%)`.
+    /// `UI_DisplayDownloadInfo` (`iw3mp.exe` 0x549ae0..0x54a37f, cod4-hud.md 18).
     fn download_info(
         &self,
         l: &Loaded,
@@ -337,10 +320,8 @@ impl Cod4Hud {
     }
 }
 
-/// The server message's lines as `UI_DrawConnectScreen` splits them
-/// (0x54a750..0x54a7d4, cod4-hud.md 18): by bytes, a line ends after its
-/// 59th, after a space that falls past its 41st (the space kept), or at
-/// the text's end.
+/// 0x54a750..0x54a7d4, cod4-hud.md 18: by bytes, a line ends after its 59th, after a space that
+/// falls past its 41st (the space kept), or at the text's end.
 fn message_lines(t: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let (mut line, mut len) = (String::new(), 0);
@@ -359,16 +340,14 @@ fn message_lines(t: &str) -> Vec<String> {
     lines
 }
 
-/// The full-screen grid x that centres text `w` grid units wide (drawn
-/// at the window's vertical scale) on the screen.
+/// `w` is in grid units, drawn at the window's vertical scale.
 fn centre_x(sp: &ScreenPlacement, w: f32) -> f32 {
     320.0 - 0.5 * w * sp.virtual_to_full(1) / sp.virtual_to_full(0)
 }
 
-/// The progress half of `UI_DisplayDownloadInfo` (0x549faa..0x54a37f):
-/// each line's text, its x (`None` centred) and its baseline under the
-/// top line. Before 4096 bytes `estimating` and the count; then the time
-/// left (or `estimating`) and the count higher up, and the rate.
+/// The progress half of `UI_DisplayDownloadInfo` (0x549faa..0x54a37f): each line's text, its x
+/// (`None` centred) and its baseline under the top line. Before 4096 bytes `estimating` and the
+/// count alone.
 fn progress_lines(
     got: u64,
     size: u64,
@@ -413,9 +392,8 @@ fn progress_lines(
     out
 }
 
-/// `UI_ReadableSize` (0x549800): past a GB, MB or KB the whole units,
-/// for GB and MB with the remainder's hundredths after a point (the
-/// remainder times 100 in 32 bits, truncated), each unit's `EXE_*` word.
+/// `UI_ReadableSize` (0x549800): whole units, for GB and MB the remainder's hundredths after a
+/// point (times 100 in 32 bits, truncated).
 fn readable(n: u64, words: &impl Fn(&str) -> String) -> String {
     let n = n as i32;
     let point = |shift: u32, key: &str| {
@@ -430,8 +408,8 @@ fn readable(n: u64, words: &impl Fn(&str) -> String) -> String {
     }
 }
 
-/// `UI_PrintTime` (0x549990): seconds as hours and minutes past an hour,
-/// minutes and seconds past a minute, else seconds.
+/// `UI_PrintTime` (0x549990): hours and minutes past an hour, minutes and seconds past a minute,
+/// else seconds.
 fn print_time(t: i64, words: &impl Fn(&str) -> String) -> String {
     match t {
         t if t > 3600 => format!(
@@ -519,8 +497,7 @@ mod tests {
         }
     }
 
-    /// `UI_ReadableSize` truncates the hundredths and gives KB whole;
-    /// `UI_PrintTime` splits at the minute and the hour.
+    /// The hundredths are truncated, KB is whole.
     #[test]
     fn sizes_and_times_read_as_1_7_prints_them() {
         assert_eq!(readable(1000, &words), "1000 bytes");
@@ -532,9 +509,7 @@ mod tests {
         assert_eq!(print_time(7322, &words), "2 hr 2 min");
     }
 
-    /// Under 4096 bytes the screen estimates; past it at 3 s the rate is
-    /// the bytes over 3, and the time left the 80-frame mean, the first
-    /// frame's estimate over 80.
+    /// The rate comes at 3 s; the first frame's time left is its estimate over 80.
     #[test]
     fn the_rate_and_time_left_wait_for_4096_bytes() {
         let mut ring = TimeLeft::default();

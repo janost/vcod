@@ -1,13 +1,5 @@
-//! CoD4's front end with no game up: 1.7's main menu and the screens behind
-//! it, the `ui_mp` zone's menus (docs/research/cod4-front-end.md) run by
-//! the script menu engine (`play::cod4_menus`, stacked) and drawn by
-//! `cod4_menu`. `App` feeds it the keys and the mouse while it is up, runs
-//! the console lines its scripts leave (`quit`, the binds and cvars the
-//! option pages set) and carries out its requests (Start New Server, a
-//! mod, the server browser's join) and plays its sounds and music; a game
-//! it starts or joins goes to a `Session::Cod4`, and leaving
-//! that game comes back here, over `error_popmenu` when the server or the
-//! load said why (`UI_SetActiveMenu(UIMENU_MAIN)`).
+//! CoD4's main menu and the screens behind it, with no game up (docs/research/cod4-front-end.md):
+//! the `ui_mp` zone's menus, run by `play::cod4_menus` and drawn by `cod4_menu`.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -31,8 +23,8 @@ use crate::play::cod4_profile::ProfileStats;
 use crate::session::Session;
 use crate::{App, Mode, cod4_fly, console};
 
-/// The menu `UI_SetActiveMenu(UIMENU_MAIN)` opens, and the one it opens
-/// over it when `com_errorMessage` is set.
+/// The menu `UI_SetActiveMenu(UIMENU_MAIN)` opens, and the one over it when `com_errorMessage` is
+/// set.
 const MAIN: &str = "main";
 pub(crate) const ERROR_POPUP: &str = "error_popmenu";
 
@@ -47,12 +39,10 @@ pub(crate) struct Cod4Front {
     start: Instant,
     /// The `fs_game` the zones loaded under, once loaded.
     loaded: Option<Option<String>>,
-    /// The zones' sound aliases and loaded sounds, and whether the audio
-    /// system and the search path hold them (a game replaces both).
+    /// The zones' sounds, and whether the audio system and the search path hold them (a game
+    /// replaces both).
     sounds: Option<Arc<vcod_cod4::sound::SoundSet>>,
     sounds_installed: bool,
-    /// The active profile's stats file, which the menus' `stat()` read
-    /// and their `statset`s write; `None` with no profile.
     profile: Option<ProfileStats>,
     /// The profile whose custom classes a fresh block named last.
     named: Option<PathBuf>,
@@ -79,10 +69,8 @@ impl Cod4Front {
         }
     }
 
-    /// The active profile's stats into the menus, a fresh profile's without
-    /// a file or a profile: what Create a Class and Rank & Challenges read.
-    /// A game's `N`s reach the file before the menu comes back
-    /// (cod4-front-end.md 4).
+    /// A fresh profile's without a file or a profile. A game's `N`s reach the file before the menu
+    /// comes back (cod4-front-end.md 4).
     pub(crate) fn reload_stats(&mut self) {
         self.save_stats(true);
         let fs_game = self.loaded.clone().flatten().unwrap_or_default();
@@ -112,17 +100,15 @@ impl Cod4Front {
         self.menus.set_stats(stats);
     }
 
-    /// The menus' `statset`s to the profile's file once settled, or at
-    /// once with `now`.
+    /// Once settled, or at once with `now`.
     pub(crate) fn save_stats(&mut self, now: bool) {
         if let (Some(p), Some(stats)) = (self.profile.as_mut(), self.menus.stats()) {
             p.save(stats, now);
         }
     }
 
-    /// The front end's zones under `fs_game` (`mods/<dir>`), loaded on
-    /// first use and again when the mod changes; false when they did not
-    /// load (warned).
+    /// Loads on first use and again when the mod changes; false when the zones did not load
+    /// (warned).
     pub(crate) fn load(&mut self, fs_game: Option<&str>) -> bool {
         let want = fs_game.map(str::to_string);
         if self.loaded.as_ref() != Some(&want) {
@@ -147,16 +133,14 @@ impl Cod4Front {
         self.hud.menu_assets().is_some()
     }
 
-    /// The zones, once loaded: the connect screen draws with them.
+    /// For the connect screen.
     pub(crate) fn loaded_hud(&self) -> Option<&Cod4Hud> {
         self.hud.menu_assets().is_some().then_some(&self.hud)
     }
 
-    /// `UI_SetActiveMenu(UIMENU_MAIN)`: every menu closes, `main` opens
-    /// (its `onOpen` opens `main_text` and the profile pick), and over it
-    /// `error_popmenu` when `error` says why the last game ended. A
-    /// server's disconnect titles it `MENU_NOTICE`, anything else
-    /// `MENU_ERROR` (`Com_SetErrorMessage`).
+    /// `UI_SetActiveMenu(UIMENU_MAIN)`. `error` is why the last game ended, and whether the server
+    /// ended it, which titles the popup `MENU_NOTICE`, anything else `MENU_ERROR`
+    /// (`Com_SetErrorMessage`).
     pub(crate) fn open_main(&mut self, shell: &Shell, error: Option<(&str, bool)>) {
         self.sync(shell);
         let mut out = self.menus.close_all(&self.gs);
@@ -177,10 +161,8 @@ impl Cod4Front {
         log_unsent(out);
     }
 
-    /// `Com_InitPlayerProfiles`: `com_playerProfile` is `active.txt`'s
-    /// profile, else empty, and `main`'s `onOpen` then opens the profile
-    /// pick, which with none on disk asks for a new one
-    /// (cod4-front-end.md 3).
+    /// `Com_InitPlayerProfiles`: `active.txt`'s profile, else empty, on which `main`'s `onOpen`
+    /// opens the profile pick (cod4-front-end.md 3).
     fn set_profile(&mut self) {
         let dvars = &mut self.menus.ui.dvars;
         if dvars.contains_key("com_playerprofile") {
@@ -191,8 +173,7 @@ impl Cod4Front {
         dvars.insert("com_playerprofile".into(), profile);
     }
 
-    /// `text` over the menu that is up ([`ScriptMenus::tell`]); false when
-    /// it cannot show now.
+    /// Over the menu that is up; false when it cannot show now.
     pub(crate) fn tell(&mut self, text: &str) -> bool {
         let title = self.translate("MENU_ERROR");
         let mut out = Vec::new();
@@ -208,8 +189,7 @@ impl Cod4Front {
             .unwrap_or_else(|| key.to_string())
     }
 
-    /// Every menu closes (`Menus_CloseAll`): a join's connect screen
-    /// takes the window.
+    /// `Menus_CloseAll`: a join's connect screen takes the window.
     pub(crate) fn close(&mut self) {
         let out = self.menus.close_all(&self.gs);
         log_unsent(out);
@@ -217,7 +197,6 @@ impl Cod4Front {
         self.save_stats(true);
     }
 
-    /// A menu is up.
     pub(crate) fn active(&self) -> bool {
         self.menus.open().is_some()
     }
@@ -227,11 +206,7 @@ impl Cod4Front {
         self.menus.host.refresh(shell, Vec::new());
     }
 
-    /// A key while the front end is up (`Menu_HandleKey`): a bind row
-    /// waiting takes any; the arrows and Tab move the focus, Enter runs
-    /// it, Esc the menu's `onEsc`, a character its `execKey`. An edit field
-    /// being edited takes the typed `text` and Backspace. False when the
-    /// menu does nothing with it.
+    /// False when the menu does nothing with the key; an edit field takes the typed `text`.
     pub(crate) fn key(&mut self, code: KeyCode, text: Option<&str>) -> bool {
         if !self.active() {
             return false;
@@ -285,15 +260,13 @@ impl Cod4Front {
         taken || key == MenuKey::Escape
     }
 
-    /// The mouse: raw counts `d` (a captured pointer) or a window position
-    /// `at` on a `size` window.
+    /// Raw counts `d` (a captured pointer) or a window position `at` on a `size` window.
     pub(crate) fn mouse(&mut self, d: Option<[f32; 2]>, at: Option<[f32; 2]>, size: (f32, f32)) {
         let out = self.menus.mouse_move(d, at, size, &self.gs);
         log_unsent(out);
     }
 
-    /// A mouse button or wheel notch by its key name: a bind row waiting
-    /// takes it, MOUSE1 clicks, the wheel scrolls a focused list.
+    /// `key` is the button's or wheel notch's key name.
     pub(crate) fn button(&mut self, key: &str, size: (f32, f32)) {
         if self.menus.waiting_for_key() {
             self.menus.bind_key(key);
@@ -314,9 +287,7 @@ impl Cod4Front {
         self.menus.release();
     }
 
-    /// The open menus' quads on a `size` window, the cursor over them,
-    /// on black: with no game up nothing else draws, and a popup that
-    /// covers part of the screen (`error_popmenu`) shows black around it.
+    /// On black: a popup that covers part of the screen (`error_popmenu`) shows black around it.
     pub(crate) fn quads(&self, size: (f32, f32)) -> Vec<HudQuad> {
         let Some(a) = self.hud.menu_assets() else {
             return Vec::new();
@@ -352,8 +323,7 @@ impl Cod4Front {
         std::mem::take(&mut self.menus.front.sounds)
     }
 
-    /// The browser's frame (replies read, pings sent), and the join its
-    /// Join Server asked for.
+    /// One frame of the browser; returns the join its Join Server asked for.
     pub(crate) fn frame(&mut self, now: Instant) -> Option<JoinRequest> {
         let upload = self.menus.take_upload_stats();
         self.save_stats(upload);
@@ -361,8 +331,7 @@ impl Cod4Front {
         self.menus.take_join()
     }
 
-    /// The zones' sounds, once each time the front end comes up over a
-    /// fresh audio table and search path: `None` once handed over.
+    /// Once each time the front end comes up over a fresh audio table and search path.
     fn sounds_to_install(&mut self) -> Option<Arc<vcod_cod4::sound::SoundSet>> {
         if self.sounds_installed {
             return None;
@@ -379,10 +348,8 @@ impl Cod4Front {
 }
 
 impl App {
-    /// The front end is up, or starts: on a CoD4 install with no game up
-    /// the zones load (under `fs_game`) and `main` opens, with
-    /// `error_popmenu` over it when `error` says why the last game ended
-    /// (`notice`: the server ended it).
+    /// `error` is why the last game ended, `notice` when the server ended it. False when the
+    /// session is no CoD4 front end.
     pub(crate) fn enter_cod4_menu(&mut self, error: Option<(&str, bool)>) -> bool {
         let fs_game = self.cod4_fs_game();
         let Some(f) = self.session.cod4_front_mut() else {
@@ -395,18 +362,14 @@ impl App {
         true
     }
 
-    /// The `fs_game` the front end runs under: the Mods menu's pick
-    /// (`mods/<dir>`) or the last server's, else none. Demos and the
-    /// profile's stats are written under it.
+    /// The Mods menu's pick (`mods/<dir>`) or the last server's. Demos and the profile's stats are
+    /// written under it.
     fn cod4_fs_game(&self) -> Option<String> {
         cod4_mod_dir(self.shell.cvar("fs_game")?)
     }
 
-    /// `connect <addr>` on a CoD4 install, or the browser's join with its
-    /// `password`: the front end's menus close, and the join and the map's
-    /// load run behind the connect screen (`cod4_loading`) until
-    /// `cod4_join_frame` hands the game over or [`Self::cod4_join_ended`]
-    /// brings the menu back.
+    /// The join and the map's load run behind the connect screen until `cod4_join_frame` hands the
+    /// game over or [`Self::cod4_join_ended`] brings the menu back.
     pub(crate) fn connect_cod4(&mut self, addr: String, password: String) {
         self.lookup = None;
         self.leave_cod4_viewer();
@@ -461,8 +424,7 @@ impl App {
         }
     }
 
-    /// `l` becomes the join in flight, reading the connect screen's zones
-    /// itself when no front end holds them.
+    /// Reads the connect screen's zones itself when no front end holds them.
     fn start_cod4_loading(&mut self, l: Loader) {
         self.cod4_loading = Some(match self.session.cod4_front_hud() {
             Some(_) => l,
@@ -470,9 +432,7 @@ impl App {
         });
     }
 
-    /// Where CoD4 demos go and are looked for: `FS_FOpenFileWrite`'s game
-    /// directory, the mod's (`fs_game`) before `main/`, each's `demos/`
-    /// (cod4-demos.md 1).
+    /// The mod's `demos/` before `main/`'s (cod4-demos.md 1).
     pub(crate) fn cod4_demo_dirs(&self) -> Vec<PathBuf> {
         self.cod4_fs_game()
             .iter()
@@ -482,11 +442,8 @@ impl App {
             .collect()
     }
 
-    /// `demo <name>` / `timedemo <name>` on a CoD4 install (`CL_PlayDemo_f`,
-    /// `iw3mp.exe` 0x469120): any game left first, `demos/<name>.dm_1` (a
-    /// name already ending so kept) read to its gamestate and its map
-    /// loaded behind the connect screen, then played as a watched session.
-    /// A missing file is `EXE_ERR_NOT_FOUND`.
+    /// `CL_PlayDemo_f` (`iw3mp.exe` 0x469120): any game is left first, as retail does. A missing
+    /// file is `EXE_ERR_NOT_FOUND`.
     pub(crate) fn play_cod4_demo(&mut self, name: &str, timedemo: bool) {
         self.leave_cod4_viewer();
         if matches!(self.session, Session::Cod4(_)) {
@@ -520,10 +477,8 @@ impl App {
         self.start_cod4_loading(l);
     }
 
-    /// Esc on the connect screen (`CL_Disconnect`): the join
-    /// in flight is called off, a connection it holds
-    /// says `disconnect`, and the main menu comes back with no error.
-    /// False with no join in flight.
+    /// Esc on the connect screen (`CL_Disconnect`): the main menu comes back with no error. False
+    /// with no join in flight.
     pub(crate) fn cancel_cod4_join(&mut self) -> bool {
         let Some(l) = self.cod4_loading.take() else {
             return false;
@@ -534,8 +489,7 @@ impl App {
         true
     }
 
-    /// [`Self::disconnect`] for a CoD4 join, or its map's load, that did not
-    /// take: a client that started on `--connect` gets its front end here.
+    /// A client that started on `--connect` gets its front end here.
     pub(crate) fn cod4_join_ended(&mut self, why: Option<String>) {
         if !matches!(self.session, Session::Cod4(_)) && self.session.cod4_front_mut().is_none() {
             self.show_cod4_front(false);
@@ -543,8 +497,7 @@ impl App {
         self.disconnect(why);
     }
 
-    /// The CoD4 game ends (`CL_Disconnect`): the server is left, the map
-    /// goes, and the front end comes back on the stock search path.
+    /// `CL_Disconnect`: the front end comes back on the stock search path.
     pub(crate) fn leave_cod4(&mut self) {
         if !matches!(self.session, Session::Cod4(_)) {
             return;
@@ -553,8 +506,7 @@ impl App {
         self.show_cod4_front(true);
     }
 
-    /// The parked front end (or a new one) becomes the session, over the
-    /// stock search path reopened; `reinstall_sounds` has its sounds
+    /// The parked front end (or a new one) becomes the session; `reinstall_sounds` has its sounds
     /// installed again.
     fn show_cod4_front(&mut self, reinstall_sounds: bool) {
         let mut front = self
@@ -572,8 +524,6 @@ impl App {
         }
     }
 
-    /// The front end's frame: its sounds and music, the browser's work and
-    /// its join, and the requests (a server to start, a mod to run).
     pub(crate) fn cod4_front_requests(&mut self) {
         let Some(f) = self.session.cod4_front_mut() else {
             return;
@@ -618,9 +568,8 @@ impl App {
         }
     }
 
-    /// Start New Server: `vcod-server --game cod4` beside this executable
-    /// with the menu's map, game type and settings; Dedicated No joins it
-    /// once it answers, as CoD1's front end does (no listen server).
+    /// `vcod-server --game cod4` beside this executable; Dedicated No joins it once it answers (no
+    /// listen server).
     fn start_cod4_server(
         &mut self,
         map: String,
@@ -665,14 +614,8 @@ impl App {
         }
     }
 
-    /// `Com_ChangePlayerProfile`:
-    /// `players/profiles/active.txt` names the profile, every cvar goes
-    /// back to its default, `default_mp.cfg` and `language.cfg` run, and
-    /// the profile's config takes over, vcod's `vcod_mp.cfg` there, else
-    /// 1.7's `config_mp.cfg`; with neither, `name` takes the profile's name
-    /// as `Com_SetPlayerProfile` gives an empty one. The config is written
-    /// at once, as every later change writes it; a latched cvar left
-    /// pending runs `snd_restart` (cod4-front-end.md 3).
+    /// `Com_ChangePlayerProfile` (cod4-front-end.md 3); a latched cvar left pending runs
+    /// `snd_restart`.
     pub(crate) fn load_cod4_profile(&mut self, name: &str) {
         let fs = &self.fs;
         let mut read = |file: &str| fs.read(file);
@@ -702,8 +645,7 @@ impl App {
         log::info!("player profile {name}: {}", self.config.path().display());
     }
 
-    /// A deleted profile that held the config: the config goes back to
-    /// `main/`'s until another profile is loaded.
+    /// The config goes back to `main/`'s until another profile is loaded.
     fn cod4_profile_deleted(&mut self, name: &str) {
         if let Some(f) = self.session.cod4_front_mut() {
             f.reload_stats();
@@ -727,9 +669,7 @@ impl App {
         }
     }
 
-    /// The Mods menu's `RunMod` / `ClearMods`: `fs_game` and the front
-    /// end's zones again under it (`vid_restart`), which brings the main
-    /// menu back up off the mod's `mod.ff`.
+    /// The Mods menu's `RunMod` / `ClearMods`, a `vid_restart` in retail.
     fn run_cod4_mod(&mut self, game: Option<String>) {
         let value = game.clone().unwrap_or_default();
         let _ = self.shell.force("fs_game", &value);
@@ -746,21 +686,15 @@ impl App {
     }
 }
 
-/// An `fs_game` value as a directory under the install: `None` when empty
-/// or when it would leave the install (rooted, a drive, a `..`), as
-/// `Install`'s own search path refuses it.
+/// An `fs_game` value as a directory under the install: `None` when empty or when it would leave
+/// the install.
 fn cod4_mod_dir(value: &str) -> Option<String> {
     vcod_common::game_dir::confined_rel_path(value).map(|_| value.to_string())
 }
 
-/// [`App::load_cod4_profile`]'s files and dvars, in `Com_ChangePlayerProfile`'s
-/// order (cod4-front-end.md 3): `active.txt` written, every cvar back to
-/// its default ([`Shell::reset_cvars`]), `default_mp.cfg` and
-/// `language.cfg` run through `read`, then the profile's config (vcod's,
-/// else 1.7's), `name` given the profile's when it has none, and vcod's
-/// config written there, `config` from now on. Returns whether a latched
-/// cvar asks for `snd_restart` and why `active.txt` was not written; `None`
-/// when the profile's directory is gone.
+/// `Com_ChangePlayerProfile`'s order (cod4-front-end.md 3), `config` the profile's from now on.
+/// Returns whether a latched cvar asks for `snd_restart` and why `active.txt` was not written;
+/// `None` when the profile's directory is gone.
 fn change_profile(
     root: &std::path::Path,
     name: &str,
@@ -794,8 +728,7 @@ fn change_profile(
     Some((shell.latch_pending(), unnamed))
 }
 
-/// With no server the menus answer nobody: a `scriptMenuResponse` in a
-/// front-end menu goes nowhere, as retail's does with no connection.
+/// A `scriptMenuResponse` in a front-end menu goes nowhere, as retail's does with no connection.
 fn log_unsent(out: Vec<String>) {
     for line in out {
         log::debug!("cod4 front end: {line} not sent, no server");
@@ -809,8 +742,6 @@ pub(crate) mod tests {
     use glam::Vec3;
     use vcod_cod4::scriptmenu::Cmd;
 
-    /// A server's systeminfo `fs_game` names the demos' and the stats'
-    /// directory only when it stays under the install.
     #[test]
     fn cod4_fs_game_from_a_server_stays_in_the_install() {
         assert_eq!(cod4_mod_dir("mods/x").as_deref(), Some("mods/x"));
@@ -819,8 +750,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The front end over the `COD4_DIR` install, its main menu up with
-    /// vcod's stock CoD4 console, and its profile directory (removed on drop).
+    /// Its main menu up, and a profile directory that goes on drop.
     pub(crate) fn front() -> Option<(Cod4Front, Shell, tempfile::TempDir)> {
         let install = vcod_cod4::testing::cod4_install()?;
         let mut f = Cod4Front::new(install.root().to_path_buf());
@@ -839,8 +769,7 @@ pub(crate) mod tests {
         let mut shell = Shell::new();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         f.open_main(&shell, None);
-        // The console runs what the menus set: the fresh profile's class
-        // names.
+        // The fresh profile's class names.
         for line in f.menus.take_console() {
             shell.execute(&line);
         }
@@ -853,7 +782,6 @@ pub(crate) mod tests {
 
     const SIZE: (f32, f32) = (640.0, 480.0);
 
-    /// Moves the mouse onto `label` and clicks it.
     fn click(f: &mut Cod4Front, label: &str) {
         let texts = f.texts(SIZE);
         let Some(p) = texts.iter().find(|(s, _)| s == label).map(|(_, p)| *p) else {
@@ -884,9 +812,7 @@ pub(crate) mod tests {
         f.menus.drawn().iter().map(|o| o.name.clone()).collect()
     }
 
-    /// Bare `vcod` on a CoD4 install: `main` opens `main_text`, drawn from
-    /// `ui_mp` with its ten rows; the background's animated layers draw
-    /// their materials.
+    /// Ten rows from `ui_mp`; the background's animated layers draw their materials.
     #[test]
     fn cod4_front_main_menu_draws_from_ui_mp() {
         let Some((f, _, _players)) = front() else {
@@ -915,10 +841,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The main menu reads the active profile's `vcod_mpdata`: Create a
-    /// Class is locked off a fresh profile and opens `pc_cac_popup` once
-    /// the file holds stat 260 (`feature_cac`, 2 when the rank scripts
-    /// unlock it); its `statset 260 1` reaches the file.
+    /// Stat 260 is `feature_cac`, 2 when the rank scripts unlock it.
     #[test]
     fn cod4_front_create_a_class_unlocks_off_the_profiles_stats() {
         let Some((mut f, shell, _players)) = front() else {
@@ -948,8 +871,7 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(&file).unwrap()[4 + 260], 1);
     }
 
-    /// Clicks the open menu's first visible item whose action holds a
-    /// command `pick` takes.
+    /// Clicks the first visible item whose action holds a command `pick` takes.
     fn pick(f: &mut Cod4Front, pick: impl Fn(&Cmd) -> bool) {
         let open = f.menus.open().unwrap();
         let layout = open.layout.as_ref().unwrap();
@@ -980,8 +902,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// A `mp/statstable.csv` row's column `ret`, by its name (column 4)
-    /// or, for a perk, its stat (column 1).
+    /// By its name (column 4) or, for a perk, its stat (column 1).
     fn stats_row(f: &Cod4Front, column: i32, key: &str, ret: i32) -> String {
         use vcod_cod4::menuexp::Env;
         f.menus
@@ -989,8 +910,7 @@ pub(crate) mod tests {
             .table_lookup("mp/statstable.csv", column, key, ret)
     }
 
-    /// What [`edit_custom_class`] picked: the primary's and the special
-    /// grenade's numbers, the perk 2's stat and name.
+    /// The primary's and the special grenade's numbers, the perk 2's stat and name.
     struct Picks {
         primary: i32,
         perk: i32,
@@ -998,10 +918,8 @@ pub(crate) mod tests {
         grenade: i32,
     }
 
-    /// Opens Create a Class on a rank 3 profile whose AK-47 the rank
-    /// scripts unlocked, and in the first custom class picks the AK-47
-    /// with no attachment and no camo, a perk 2 of a fresh profile other
-    /// than the class's, and the flash grenade; Esc leaves the class.
+    /// On a rank 3 profile, in the first custom class: the AK-47 with no attachment and no camo, a
+    /// perk 2 of a fresh profile other than the class's, and the flash grenade.
     fn edit_custom_class(f: &mut Cod4Front, shell: &Shell, file: &std::path::Path) -> Picks {
         let atoi = vcod_cod4::menuexp::atoi;
         let primary = atoi(&stats_row(f, 4, "ak47", 0));
@@ -1043,10 +961,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// Create a Class's picks write the class's stats (cod4-front-end.md
-    /// 4.1): the AK-47's `new` bit clears as it is picked, the Esc's
-    /// `uploadstats` writes the file at the next frame, and the class
-    /// page shows the picks when it opens again.
+    /// cod4-front-end.md 4.1: the pick clears the AK-47's `new` bit, and Esc runs `uploadstats`.
     #[test]
     fn cod4_front_create_a_class_picks_reach_the_profile() {
         let Some((mut f, shell, _players)) = front() else {
@@ -1092,9 +1007,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The editor's class, joined: vcod-server's `custom1` spawns with the
-    /// AK-47, the perk and the flash grenade the editor picked, read off
-    /// the stats the join sent from the profile's file.
+    /// vcod-server's `custom1`, off the stats the join sent from the profile's file.
     #[test]
     fn cod4_front_create_a_class_spawns_with_its_picks() {
         let Some((mut f, shell, _players)) = front() else {
@@ -1154,9 +1067,6 @@ pub(crate) mod tests {
         "specialty_specialgrenade",
     ];
 
-    /// Quit opens `quit_popmenu` over `main_text`, both drawn; No closes
-    /// it back to the main menu, Yes runs `uiScript quit`, the client's
-    /// `quit`. Esc backs out of a popup as its `onEsc` does.
     #[test]
     fn cod4_front_quit_asks_first() {
         let Some((mut f, _, _players)) = front() else {
@@ -1179,11 +1089,7 @@ pub(crate) mod tests {
         assert_eq!(f.menus.take_console(), ["quit"]);
     }
 
-    /// Start New Server closes `main_text` for `createserver`: the game
-    /// type and map lists from the zones, `ui_dedicated` stepping No, LAN,
-    /// Internet; Start asks for the picked map and game type, at the
-    /// startup configs' `sv_maxclients`. Back (and
-    /// Esc) closes it, whose `onClose` opens `main_text` again.
+    /// `createserver`: Back runs its `onClose`, which opens `main_text` again.
     #[test]
     fn cod4_front_start_new_server_asks_for_its_server() {
         let Some((mut f, _, _players)) = front() else {
@@ -1225,10 +1131,8 @@ pub(crate) mod tests {
         assert_eq!(stack(&f), ["main_text"]);
     }
 
-    /// Every control of the open menu with a value draws it on its own
-    /// item's row: the text's middle inside the item's rect, its start in
-    /// the rect's width (`Item_Paint`'s value paints). Returns how many it
-    /// checked.
+    /// `Item_Paint`'s value paints: the text's middle inside the item's rect, its start in the
+    /// rect's width. Returns how many it checked.
     fn values_in_their_rects(f: &Cod4Front) -> usize {
         let open = f.menus.open().unwrap();
         let layout = open.layout.as_ref().unwrap();
@@ -1263,7 +1167,6 @@ pub(crate) mod tests {
         checked
     }
 
-    /// The baseline of the drawn `label`.
     fn baseline(f: &Cod4Front, label: &str) -> [f32; 2] {
         let texts = f.texts(SIZE);
         texts
@@ -1273,11 +1176,8 @@ pub(crate) mod tests {
             .1
     }
 
-    /// Start New Server's values sit beside their labels: the game type
-    /// owner draw at its rect's corner plus `textalignx` / `y`
-    /// (`UI_OwnerDraw`), on the Game Mode row, stepping there on a click;
-    /// the numeric fields (Maximum Players) take digits only and draw them
-    /// 8 past their own text (`Item_TextField_Paint`).
+    /// The game type owner draw sits at its rect's corner plus `textalignx` / `y` (`UI_OwnerDraw`),
+    /// a field's text 8 past its label (`Item_TextField_Paint`).
     #[test]
     fn cod4_front_start_new_server_values_sit_beside_their_labels() {
         let Some((mut f, _, _players)) = front() else {
@@ -1320,11 +1220,7 @@ pub(crate) mod tests {
         assert!(values_in_their_rects(&f) >= 7);
     }
 
-    /// The Options and Controls pages and Join Game draw every control's
-    /// value on its own row; Join Game's game type owner draw draws
-    /// its text, then its value past it. Game Options shows 1.7 MP's
-    /// rows: `ui_multiplayer` 1 hides single player's subtitles and
-    /// crosshair rows.
+    /// `ui_multiplayer` 1 hides single player's subtitles and crosshair rows.
     #[test]
     fn cod4_front_option_pages_draw_their_values() {
         let Some((mut f, shell, _players)) = front() else {
@@ -1359,11 +1255,8 @@ pub(crate) mod tests {
         assert!(!n.iter().any(|s| s == "Enable Crosshair"), "{n:?}");
     }
 
-    /// The graphics page's rows vcod has a cvar for take keys, the rest
-    /// stay greyed; the video mode steps through `r_mode`'s entries in
-    /// its `ui_r_mode` copy (`options_graphics.cfg`), and the video restart
-    /// popup's Yes copies it back (`options_graphics_set.cfg`) before its
-    /// `vid_restart`, which the client's console runs.
+    /// `options_graphics.cfg` copies `r_mode` into `ui_r_mode`, the restart popup's
+    /// `options_graphics_set.cfg` back.
     #[test]
     fn cod4_graphics_page_applies_the_video_mode() {
         let Some((mut f, mut shell, _players)) = front() else {
@@ -1458,13 +1351,7 @@ pub(crate) mod tests {
         assert_eq!(shell.cvar("r_zFeather"), Some("0"));
     }
 
-    /// The aspect ratio row steps its `ui_r_aspectratio` copy and the
-    /// video restart popup latches `r_aspectRatio` for the `vid_restart`;
-    /// Number of Corpses is single player's (`!ui_multiplayer`) and Dual
-    /// Video Cards stays greyed. The texture page's picmip rows open on
-    /// copies of the dvars and take keys whatever Texture Quality says,
-    /// and its apply popup sets the dvars and runs `r_applyPicmip`; the
-    /// anisotropy slider sets `r_texFilterAnisoMin` itself.
+    /// Number of Corpses is single player's (`!ui_multiplayer`) and Dual Video Cards stays greyed.
     #[test]
     fn cod4_graphics_pages_apply_the_aspect_and_the_picmip() {
         use crate::console::shell::Effect;
@@ -1590,9 +1477,6 @@ pub(crate) mod tests {
         assert_eq!(d.anisotropy_clamp, 8);
     }
 
-    /// Start New Server drawn by the real renderer: the game type's value
-    /// lights its own row right of the label, not the Server Name row
-    /// under it (no Vulkan or Metal adapter, no frame).
     /// `VCOD_FRONT_PPM=<path>` saves the frame.
     #[test]
     fn cod4_front_start_new_server_renders_offscreen() {
@@ -1622,15 +1506,12 @@ pub(crate) mod tests {
                 })
                 .count()
         };
-        // On the 640x480 grid the Game Mode row is y 34..56 and Server
-        // Name's 58..80; the game type draws from x 240 there, the empty
-        // host name field leaves Server Name's right of 240 dark.
+        // On the 640x480 grid the Game Mode row is y 34..56 and Server Name's 58..80, empty right
+        // of x 240.
         let (game, name) = (lit(240, 330, 38, 56), lit(240, 330, 62, 80));
         assert!(game > 40 && name < game / 4, "{game} {name}");
     }
 
-    /// Mods lists `mods/`' directories; Launch asks for `fs_game
-    /// mods/<dir>`.
     #[test]
     fn cod4_front_mods_lists_the_mods_directory() {
         let Some((mut f, _, _players)) = front() else {
@@ -1655,9 +1536,7 @@ pub(crate) mod tests {
         assert_eq!(stack(&f), ["main_text"]);
     }
 
-    /// A game that ended with a reason comes back to the main menu with
-    /// `error_popmenu` over it, the server's notice titled so; its OK
-    /// clears the message and opens `main` again.
+    /// The server's notice is titled so.
     #[test]
     fn cod4_front_error_popup_says_why() {
         let Some((mut f, shell, _players)) = front() else {
@@ -1676,8 +1555,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// A failure told over the browser goes back to the browser, not to the
-    /// main menu a drop's popup opens.
     #[test]
     fn cod4_front_popup_of_a_failure_keeps_the_menu_under_it() {
         let Some((mut f, _, _players)) = front() else {
@@ -1693,9 +1570,8 @@ pub(crate) mod tests {
         assert_eq!(stack(&f), under);
     }
 
-    /// The front end's quads drawn by the real renderer, headless, off the
-    /// install's search path on a `w` x `h` target: the frame's BGRA
-    /// bytes, after asserting no validation error. `None` with no adapter.
+    /// Headless, off the install's search path: the frame's BGRA bytes, after asserting no
+    /// validation error. `None` with no adapter.
     fn render(f: &Cod4Front, (w, h): (u32, u32)) -> Option<Vec<u8>> {
         use crate::renderer::{Frame, Renderer};
         let fs = cod4_fly::open_fs(&f.root, None, None).unwrap();
@@ -1720,9 +1596,7 @@ pub(crate) mod tests {
         Some(bgra)
     }
 
-    /// The main menu drawn by the real renderer: the animated background
-    /// covering the screen, the rows' text brighter than it.
-    /// `VCOD_FRONT_PPM=<path>` saves the frame for a look.
+    /// `VCOD_FRONT_PPM=<path>` saves the frame.
     #[test]
     fn cod4_front_main_menu_renders_offscreen() {
         let Some((f, _, _players)) = front() else {
@@ -1745,8 +1619,7 @@ pub(crate) mod tests {
         assert!(bright > 200, "{bright} bright pixels: the rows' text");
     }
 
-    /// Each row of the main menu opens its screen from `ui_mp`, drawn from
-    /// its layout (no expression vcod cannot evaluate); Esc comes back.
+    /// No expression vcod cannot evaluate; Esc comes back.
     #[test]
     fn cod4_front_screens_open_and_draw() {
         let Some((mut f, shell, _players)) = front() else {
@@ -1775,17 +1648,13 @@ pub(crate) mod tests {
         assert!(f.menus.open().unwrap().layout.is_some());
     }
 
-    /// Clicks the window point `p`.
     fn click_at(f: &mut Cod4Front, p: [f32; 2]) {
         f.mouse(None, Some(p), SIZE);
         f.button("MOUSE1", SIZE);
     }
 
-    /// Runs the front end's frames until `done` or 5 s pass on the
-    /// [`TestServer`](crate::play::cod4_menus::browser::TestServer)'s
-    /// clock, the frame's sleep first: a Local reply read in the
-    /// broadcast's own millisecond pings 0, which the display list hides
-    /// (browser.rs `pump_until`).
+    /// 5 s on the [`TestServer`](crate::play::cod4_menus::browser::TestServer)'s clock. Sleeps
+    /// first: a reply in the broadcast's own millisecond pings 0, which the list hides.
     fn frames_until(f: &mut Cod4Front, done: impl Fn(&Cod4Front) -> bool) -> bool {
         use crate::harness::{clk_now, clk_sleep};
         let t0 = clk_now();
@@ -1799,8 +1668,7 @@ pub(crate) mod tests {
         false
     }
 
-    /// Join Game up over the main menu with its source stepped to Local,
-    /// whose broadcast goes to `server`, until the server is listed.
+    /// With the source stepped to Local, whose broadcast goes to `server`.
     fn join_game_lists(f: &mut Cod4Front, server: std::net::SocketAddrV4) {
         f.menus.browser.lan_targets = vec![server];
         click(f, "Join Game");
@@ -1824,12 +1692,8 @@ pub(crate) mod tests {
         assert_eq!(f.menus.shown_servers()[0].rec.addr, server);
     }
 
-    /// Bare `vcod`'s Join Game against vcod-server on loopback: Local lists
-    /// it, the password popup's field takes the typed keys (Backspace
-    /// too), Join Server hands the front end the join, which runs through
-    /// the join behind the connect screen (`cod4_loading::Loader`, the map loaded) with the
-    /// password in the userinfo; the server's `w` drops the session, and
-    /// the main menu comes back with `error_popmenu` saying why.
+    /// The join runs behind the connect screen (`cod4_loading::Loader`) with the password in the
+    /// userinfo; the server's `w` drops the session.
     #[test]
     fn cod4_front_join_game_joins_a_lan_server_and_drops_back_to_the_menu() {
         use crate::harness::{clk_now, clk_sleep};
@@ -1904,8 +1768,7 @@ pub(crate) mod tests {
         assert!(names(&f).contains(&why), "{why:?} in {:?}", names(&f));
     }
 
-    /// `connect` in the map viewer ends its map, in the menu draws the
-    /// connect screen from the first frame, with the zones the menu holds.
+    /// The connect screen draws from the first frame, with the zones the menu holds.
     #[test]
     fn cod4_connect_starts_from_the_viewer_and_the_menu() {
         use crate::tests::bare_app;
@@ -1931,9 +1794,6 @@ pub(crate) mod tests {
         assert!(!quads.is_empty(), "the first frame");
     }
 
-    /// The join menu with the server's row, drawn through the front end
-    /// by the real renderer (no Vulkan or Metal adapter, no frame): the
-    /// row's band holds lit text, the hardware column its icon.
     /// `VCOD_FRONT_PPM=<path>` saves the frame.
     #[test]
     fn cod4_front_join_game_renders_its_row_offscreen() {
@@ -1976,8 +1836,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// Start New Server's Server Name and Password fields take typed text,
-    /// and Start hands both to the server it asks for.
+    /// Server Name and Password.
     #[test]
     fn cod4_front_start_new_server_edit_fields_reach_the_server() {
         let Some((mut f, _, _players)) = front() else {
@@ -2007,10 +1866,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// The front end's sounds: the code zones' `mouse_over`, `mouse_click`
-    /// and `music_mainmenu_mp` load, the main menu names its music, a click
-    /// plays `mouse_click`, and the audio system plays each off the
-    /// zones' table and the search path.
+    /// The code zones' `mouse_over`, `mouse_click` and `music_mainmenu_mp`.
     #[test]
     fn cod4_front_plays_its_menu_sounds_and_music() {
         let Some((mut f, _, _players)) = front() else {
@@ -2049,9 +1905,7 @@ pub(crate) mod tests {
         assert_eq!(a.stats().misses, 0);
     }
 
-    /// `cdkey_menu` (cod4-front-end.md 7): the fields typed upper case
-    /// key by key, Verify sets `ui_cdkeyvalid` and keeps a valid key,
-    /// which the menu shows when it opens again.
+    /// `cdkey_menu` (cod4-front-end.md 7).
     #[test]
     fn cod4_front_cd_key_menu_verifies_the_key() {
         let Some((mut f, _shell, _players)) = front() else {
@@ -2096,12 +1950,7 @@ pub(crate) mod tests {
         });
     }
 
-    /// 1.7's profile menus over a fresh `players/`: with no profile
-    /// `main` opens the pick and its create popup; a typed name becomes
-    /// `players/profiles/<name>/`, listed and picked, and OK loads it
-    /// (`Com_ChangePlayerProfile`, the client's request). Delete's Yes
-    /// removes the directory, and with none left the popup that asks for
-    /// one comes back (cod4-front-end.md 3).
+    /// cod4-front-end.md 3: with no profile `main` opens the pick and its create popup.
     #[test]
     fn cod4_front_profiles_are_created_loaded_and_deleted() {
         let Some((mut f, shell, _players)) = front() else {
@@ -2165,9 +2014,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// Loading a profile: `active.txt` names it, a fresh one takes its
-    /// name as the player's and gets vcod's config written, one with
-    /// 1.7's `config_mp.cfg` runs it.
+    /// A profile with 1.7's `config_mp.cfg` runs it.
     #[test]
     fn cod4_profile_change_writes_active_and_the_config() {
         let root = tempfile::tempdir().unwrap();
@@ -2216,8 +2063,7 @@ pub(crate) mod tests {
         );
     }
 
-    /// 1.7's `config_mp.cfg` holding a byte that is not UTF-8 runs as
-    /// Latin-1: the name keeps its `ö`, in vcod's config too.
+    /// `config_mp.cfg`'s bytes run as Latin-1.
     #[test]
     fn cod4_profile_change_runs_a_config_that_is_not_utf8() {
         let root = tempfile::tempdir().unwrap();
@@ -2235,11 +2081,8 @@ pub(crate) mod tests {
         assert!(vcod.contains("seta name \"J\u{f6}rg\""), "{vcod}");
     }
 
-    /// A profile switch puts every cvar back to its default and runs
-    /// `default_mp.cfg` and `language.cfg` before the profile's config
-    /// (`iw3mp.exe` 0x4fad7e, 0x4ff130): a session's value the config does
-    /// not set goes, the default config's binds and dvars land, and the
-    /// profile's own values win over both.
+    /// `iw3mp.exe` 0x4fad7e, 0x4ff130: `default_mp.cfg` and `language.cfg` run before the profile's
+    /// config.
     #[test]
     fn cod4_profile_change_resets_then_runs_the_default_configs() {
         let root = tempfile::tempdir().unwrap();
