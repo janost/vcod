@@ -1958,6 +1958,25 @@ mod tests {
             let (solid, missile_clip) = (1, 0x80);
             assert_eq!(met(solid), Some(id), "under a mask the surface meets");
             assert_eq!(met(missile_clip), None, "under a mask it does not");
+
+            use crate::game::builtins::entity;
+            use crate::game::profile::{COD1_11, COD2};
+            crate::game::spawn::link_script_model(&mut host, cx, id);
+            let it = Some(vcod_gsc::Target::Entity(id));
+            // `ScriptEntCmd_NotSolid` 0x811a106; on 1.1 the model still stops it (combat doc 2.7).
+            for (profile, still) in [(&COD2, None), (&COD1_11, Some(id))] {
+                host.set_profile(profile);
+                let hit = |host: &mut GameHost, cx: &mut Cx| {
+                    let (from, to) = (Vec3::new(100.0, 0.0, 50.0), Vec3::new(100.0, 200.0, 50.0));
+                    bullet_hit(host, cx, from, to, false, None)
+                        .0
+                        .and_then(|h| h.2)
+                };
+                entity::not_solid(&mut host, cx, it, &[]).unwrap();
+                assert_eq!(hit(&mut host, cx), still, "notSolid {:?}", profile.game);
+                entity::solid(&mut host, cx, it, &[]).unwrap();
+                assert_eq!(hit(&mut host, cx), Some(id), "solid {:?}", profile.game);
+            }
         });
 
         // The weapon traces and the missiles meet the same model, which

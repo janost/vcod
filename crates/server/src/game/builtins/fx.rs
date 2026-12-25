@@ -84,7 +84,7 @@ pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) ->
 }
 
 /// `earthquake(scale, duration, source, radius)` (0x5f3d8): the duration in ms, `duration * 1000 +
-/// 0.5` truncated. Nothing is checked; the client drops a scale that is not positive.
+/// 0.5` truncated. CoD1 checks nothing: its client drops a scale that is not positive.
 pub fn earthquake(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let num = |i: usize| {
         super::args::float(
@@ -96,6 +96,17 @@ pub fn earthquake(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value])
     let Some(Value::Vector(origin)) = args.get(2) else {
         return Err(ErrorKind::BadType("earthquake's source must be a vector"));
     };
+    let duration_ms = (duration * 1000.0 + 0.5) as i32;
+    if host.profile.earthquake_refuses_zero {
+        let checks = [
+            ("Scale", scale <= 0.0),
+            ("duration", duration_ms <= 0),
+            ("Radius", radius <= 0.0),
+        ];
+        if let Some((what, _)) = checks.iter().find(|c| c.1) {
+            return Err(ErrorKind::Custom(format!("{what} must be greater than 0")));
+        }
+    }
     host.add_temp_entity(
         cx,
         TempEntity {
@@ -111,7 +122,7 @@ pub fn earthquake(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value])
             scope: Scope::Pvs,
             quake: Some(Quake {
                 scale,
-                duration_ms: (duration * 1000.0 + 0.5) as i32,
+                duration_ms,
                 radius,
             }),
             origin2: None,
@@ -358,6 +369,18 @@ mod tests {
             let args = [Value::Float(0.3), Value::Float(0.0026), at, Value::Int(850)];
             earthquake(&mut host, cx, None, &args).unwrap();
             assert!(earthquake(&mut host, cx, None, &args[..3]).is_err());
+            use crate::game::profile::{COD1_11, COD2, COD4};
+            for profile in [&COD2, &COD4] {
+                host.set_profile(profile);
+                for (i, what) in [(0, "Scale"), (1, "duration"), (3, "Radius")] {
+                    let mut args = args;
+                    args[i] = Value::Int(0);
+                    let refused = format!("{what} must be greater than 0");
+                    let got = earthquake(&mut host, cx, None, &args);
+                    assert_eq!(got, Err(ErrorKind::Custom(refused)), "{:?}", profile.game);
+                }
+            }
+            host.set_profile(&COD1_11);
         });
         let [quake] = &host.temp_entities[..] else {
             panic!("one event, not {}", host.temp_entities.len());

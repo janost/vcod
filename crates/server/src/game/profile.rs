@@ -35,8 +35,15 @@ pub struct HostProfile {
     /// cod4-combat.md 14); the entity still goes 100 ms out, as CoD1's.
     pub delete_queues_number: bool,
     /// `delete()` on a client is a script error (`Cannot delete a client
-    /// entity`, CoD4 1.7's `Scr_Delete`, cod4-combat.md 14).
+    /// entity`; CoD2's 0x8111ea2, CoD4 1.7's `Scr_Delete`, cod4-combat.md 14).
     pub delete_refuses_client: bool,
+    /// `solid()` and `notSolid()` write a `script_model`'s contents and link it (CoD2's 0x811a004
+    /// and 0x811a106, CoD4 1.7's 0x809a186 and 0x809a053), so a `notSolid()`ed one stops nothing;
+    /// CoD1's still stops a round (cod11-combat.md 2.7).
+    pub solid_writes_models: bool,
+    /// `earthquake()` takes no scale, duration or radius at or under 0 (CoD2's 0x81161ba,
+    /// CoD4 1.7's 0x80c112e).
+    pub earthquake_refuses_zero: bool,
     /// `ClientEndFrame` stores the client's `maxspeed` in `ps.speed`
     /// (1.5b 0x3ada8, UO 0x4329f); 1.1's `(int)g_speed.value` (game.mp
     /// 0x41100).
@@ -348,6 +355,8 @@ const fn cod1(
         ent_reuse_after_ms: None,
         delete_queues_number: false,
         delete_refuses_client: false,
+        solid_writes_models: false,
+        earthquake_refuses_zero: false,
         speed_off_maxspeed: !v1,
         maxspeed_and_squads: !v1,
         lowercase_shaders: false,
@@ -482,7 +491,9 @@ pub static COD2: HostProfile = HostProfile {
     compile_against_builtins: true,
     ent_reuse_after_ms: Some(500),
     delete_queues_number: false,
-    delete_refuses_client: false,
+    delete_refuses_client: true,
+    solid_writes_models: true,
+    earthquake_refuses_zero: true,
     // 1.1's, unmeasured (cod2-gsc-diff.md 5.1).
     speed_off_maxspeed: false,
     maxspeed_and_squads: false,
@@ -589,6 +600,8 @@ pub static COD4: HostProfile = HostProfile {
     ent_reuse_after_ms: Some(500),
     delete_queues_number: true,
     delete_refuses_client: true,
+    solid_writes_models: true,
+    earthquake_refuses_zero: true,
     // 1.1's, unmeasured (cod2-gsc-diff.md 5.1).
     speed_off_maxspeed: false,
     maxspeed_and_squads: false,
