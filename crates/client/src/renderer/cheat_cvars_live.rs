@@ -65,11 +65,11 @@ fn cod1_r_zfar_culls_the_world_walk() {
     };
     draw(&mut r, eye, yaw, 1.0);
     let all = r.vis_counts().soups.0;
-    r.set_zfar(64.0);
+    r.zfar = 64.0;
     draw(&mut r, eye, yaw, 1.0);
     let near = r.vis_counts().soups.0;
     assert!(near < all, "r_zfar 64 drew {near} of {all} soups");
-    r.set_zfar(0.0);
+    r.zfar = 0.0;
     draw(&mut r, eye, yaw, 1.0);
     assert_eq!(
         r.vis_counts().soups.0,
@@ -116,12 +116,12 @@ fn cod1_linear_fog_end_culls_the_world_walk() {
     super::pipeline_check::write_shot("mp_pavlov_fog_end.tga", SIZE.0, SIZE.1, &frame);
     // every soup, the fully fogged ruins past the end among them
     let (_, unculled) = shot(&mut r, CullMode::Off);
-    r.set_zfar(6000.0);
+    r.zfar = 6000.0;
     let (zfar, zfar_frame) = shot(&mut r, CullMode::On);
     assert_eq!(fogged, zfar, "the fog's end culls as r_zfar does");
     assert!(frame == zfar_frame, "the fog's end draws as r_zfar does");
     // a far plane 1 unit out: the sky and next to no world
-    r.set_zfar(1.0);
+    r.zfar = 1.0;
     let (_, sky) = shot(&mut r, CullMode::On);
     fn rgb(f: &[u8], i: usize) -> &[u8] {
         &f[i * 4..i * 4 + 3]
@@ -168,14 +168,16 @@ fn cod1_r_flares_2_draws_a_flare_on_an_unoccluded_dlight() {
     // fades of 0 jump, so every frame can share one time: the flare
     // reads its probe once the query lands, a frame or two late
     let params = crate::light_flare::Params::from_cvars(96.0, 0.0, 0.0);
-    r.set_flares(2, params);
+    r.flares = 2;
+    r.light_flare_params = params;
     for _ in 0..4 {
         draw(&mut r, eye, yaw, 1.0);
     }
     let flared = centre_sum(&r, 4);
     let (_, _, flared_frame) = r.read_offscreen().unwrap();
     // r_flares 1: the light adds no flare and the old one jumps to 0
-    r.set_flares(1, params);
+    r.flares = 1;
+    r.light_flare_params = params;
     draw(&mut r, eye, yaw, 1.0);
     let plain = centre_sum(&r, 4);
     let (_, _, plain_frame) = r.read_offscreen().unwrap();

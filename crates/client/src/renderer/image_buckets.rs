@@ -9,6 +9,7 @@
 use std::collections::HashMap;
 
 use super::gpu_caps::MAX_BUCKETS;
+use super::write_level;
 
 /// Layers a new bucket starts with, fewer when they pass [`START_BYTES`];
 /// it grows as [`grown`] says, and [`ImageBuckets::fit_plan`] shrinks it to
@@ -394,35 +395,7 @@ impl ImageBuckets {
                 b.arrays.push(make_array(device, f.shape, cap));
             }
             let texture = &b.arrays[h.bucket() as usize].0;
-            let (bw, bh) = f.shape.format.block_dimensions();
-            let bytes = f
-                .shape
-                .format
-                .block_copy_size(None)
-                .expect("fixed image format");
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: h.layer(),
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &f.texels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(f.shape.width.div_ceil(bw) * bytes),
-                    rows_per_image: Some(f.shape.height.div_ceil(bh)),
-                },
-                wgpu::Extent3d {
-                    width: f.shape.width,
-                    height: f.shape.height,
-                    depth_or_array_layers: 1,
-                },
-            );
+            write_level(queue, texture, 0, h.layer(), &f.texels);
         }
         b
     }
@@ -781,29 +754,7 @@ mod tests {
             key(ImageOwner::EntOwn, &format!("{w}/{n}")),
             shape(w),
             |t, layer| {
-                queue.write_texture(
-                    wgpu::TexelCopyTextureInfo {
-                        texture: t,
-                        mip_level: 0,
-                        origin: wgpu::Origin3d {
-                            x: 0,
-                            y: 0,
-                            z: layer,
-                        },
-                        aspect: wgpu::TextureAspect::All,
-                    },
-                    &texels(n, w),
-                    wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(w * 4),
-                        rows_per_image: Some(w),
-                    },
-                    wgpu::Extent3d {
-                        width: w,
-                        height: w,
-                        depth_or_array_layers: 1,
-                    },
-                );
+                write_level(queue, t, 0, layer, &texels(n, w));
             },
         )
     }
@@ -961,29 +912,7 @@ mod tests {
                 s,
                 |t, layer| {
                     for mip in 0..MIPS {
-                        queue.write_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: t,
-                                mip_level: mip,
-                                origin: wgpu::Origin3d {
-                                    x: 0,
-                                    y: 0,
-                                    z: layer,
-                                },
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            &bytes(n, mip),
-                            wgpu::TexelCopyBufferLayout {
-                                offset: 0,
-                                bytes_per_row: Some(blocks(mip) * 8),
-                                rows_per_image: Some(blocks(mip)),
-                            },
-                            wgpu::Extent3d {
-                                width: blocks(mip) * 4,
-                                height: blocks(mip) * 4,
-                                depth_or_array_layers: 1,
-                            },
-                        );
+                        write_level(&queue, t, mip, layer, &bytes(n, mip));
                     }
                 },
             );
@@ -1087,29 +1016,7 @@ mod tests {
                         } else {
                             vec![n; (blocks * blocks * 8) as usize]
                         };
-                        queue.write_texture(
-                            wgpu::TexelCopyTextureInfo {
-                                texture: t,
-                                mip_level: mip,
-                                origin: wgpu::Origin3d {
-                                    x: 0,
-                                    y: 0,
-                                    z: layer,
-                                },
-                                aspect: wgpu::TextureAspect::All,
-                            },
-                            &bytes,
-                            wgpu::TexelCopyBufferLayout {
-                                offset: 0,
-                                bytes_per_row: Some(blocks * 8),
-                                rows_per_image: Some(blocks),
-                            },
-                            wgpu::Extent3d {
-                                width: (8u32 >> mip).max(1).next_multiple_of(4),
-                                height: (8u32 >> mip).max(1).next_multiple_of(4),
-                                depth_or_array_layers: 1,
-                            },
-                        );
+                        write_level(&queue, t, mip, layer, &bytes);
                     }
                 },
             );

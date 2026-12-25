@@ -171,15 +171,9 @@ impl Renderer {
         out
     }
 
-    /// One world draw of world set `set` on its pipeline; `bound` tracks
-    /// the bound pipeline. A lit draw reads its record
-    /// ([`WorldGpu::record`]) through the tables group, which it binds at
-    /// group 1 when a direct draw left another there, and joins `enc`'s
-    /// run as one [`Args`] in `draws`; every other draw is direct and
-    /// breaks the run first. `fx_ready` says whether this frame's depth
-    /// and colour copies are taken for a `cod4_worldfx` stage: without its
-    /// copy a feathered one draws as its plain stage, a distortion one not
-    /// at all.
+    /// One world draw. A lit one joins `enc`'s run; `lit`: so did the last, its tables group and
+    /// tangents are bound. Any other is direct and binds all it reads (wgpu drops a repeat). Without
+    /// its copy in `fx_ready` a feathered stage draws as its plain one, a distortion stage not at all.
     #[expect(clippy::too_many_arguments)]
     pub(super) fn emit_world_draw(
         &self,
@@ -189,15 +183,11 @@ impl Renderer {
         set: usize,
         draw: &DrawRange,
         kind: DrawRef,
-        bound: &mut Option<Bound>,
-        groups: &mut WorldGroups,
+        lit: &mut bool,
         time: ShaderClock,
         fx_ready: (bool, bool),
         depth: Depth,
     ) {
-        if !self.draw_joins {
-            *groups = WorldGroups::default();
-        }
         if let DrawRef::Stage(sb_idx) = kind
             && world.stage_batches[sb_idx as usize].fx != cod4_worldfx::WorldFx::None
         {
@@ -216,121 +206,73 @@ impl Renderer {
             match pipe {
                 Some(p) => {
                     enc.break_run(pass, draws);
-                    let key = Bound::Fx(sb.fx, sb.variant, sb.two_sided, sb.bias);
-                    if *bound != Some(key) {
-                        pass.set_pipeline(p);
-                        pass.set_bind_group(3, self.scene_copy.world_bind_group(), &[]);
-                        if let (WorldFx::Distort, Some(t)) = (sb.fx, tangents) {
-                            pass.set_vertex_buffer(1, t.slice(..));
-                        }
-                        *bound = Some(key);
-                        *groups = WorldGroups::default();
-                        tally(&self.census, |c| {
-                            c.pipelines += 1;
-                            c.bind_groups += 1;
-                        });
+                    *lit = false;
+                    pass.set_pipeline(p);
+                    pass.set_bind_group(3, self.scene_copy.world_bind_group(), &[]);
+                    if let (WorldFx::Distort, Some(t)) = (sb.fx, tangents) {
+                        pass.set_vertex_buffer(1, t.slice(..));
                     }
                     let (mat, stage) = sb.groups();
-                    groups.bind(pass, 1, mat.bind_group(time), None, &self.census);
-                    groups.bind(
-                        pass,
-                        2,
-                        stage.bind_group(time),
-                        Some(world.stage_offset(sb.slot)),
-                        &self.census,
-                    );
+                    pass.set_bind_group(1, mat.bind_group(time), &[]);
+                    pass.set_bind_group(2, stage.bind_group(time), &[world.stage_offset(sb.slot)]);
                     pass.draw_indexed(draw.first..draw.first + draw.count, 0, 0..1);
-                    tally(&self.census, |c| c.world += 1);
+                    tally(&self.census, |c| {
+                        c.pipelines += 1;
+                        c.bind_groups += 3;
+                        c.world += 1;
+                    });
                     return;
                 }
                 None if sb.fx == WorldFx::Distort => return,
                 None => {}
             }
         }
-        match kind {
+        let groups = match kind {
             DrawRef::Legacy(want) => {
                 enc.break_run(pass, draws);
-                if *bound != Some(Bound::Legacy(want)) {
-                    pass.set_pipeline(match want {
-                        Pass::Opaque => &self.pipeline,
-                        Pass::Solid => &self.solid_pipeline,
-                        Pass::Prop { culled, solid } => {
-                            &self.prop_pipelines[usize::from(culled)][usize::from(solid)]
-                        }
-                        Pass::Layer => &self.layer_pipeline,
-                        Pass::Overlay => &self.overlay_pipeline,
-                        Pass::Stage => return,
-                    });
-                    *bound = Some(Bound::Legacy(want));
-                    *groups = WorldGroups::default();
-                    tally(&self.census, |c| c.pipelines += 1);
-                }
+                pass.set_pipeline(match want {
+                    Pass::Opaque => &self.pipeline,
+                    Pass::Solid => &self.solid_pipeline,
+                    Pass::Prop { culled, solid } => {
+                        &self.prop_pipelines[usize::from(culled)][usize::from(solid)]
+                    }
+                    Pass::Layer => &self.layer_pipeline,
+                    Pass::Overlay => &self.overlay_pipeline,
+                    Pass::Stage => return,
+                });
                 let call = &world.batch_draws[draw.batch as usize];
-                groups.bind(
-                    pass,
-                    1,
-                    &world.bind_groups[call.bind_group],
-                    None,
-                    &self.census,
-                );
+                pass.set_bind_group(1, &world.bind_groups[call.bind_group], &[]);
+                1
             }
             DrawRef::Stage(sb_idx)
-                if let (Some(lit), Some(c2)) =
+                if let (Some(bind), Some(c2)) =
                     (world.stage_batches[sb_idx as usize].cod2, &world.cod2) =>
             {
                 let sb = &world.stage_batches[sb_idx as usize];
-                let key = Bound::Lit(
-                    sb.variant,
-                    sb.two_sided,
-                    lit.offset,
-                    c2.fs_key(&lit),
-                    lit.water,
-                    depth,
-                );
-                let water = c2.water.as_ref().filter(|_| lit.water);
-                let pipeline = match (water, depth) {
-                    (Some(w), _) => w.pipeline(sb.variant, sb.two_sided, lit.offset),
-                    (None, Depth::Plain) => c2.pipeline(sb.variant, sb.two_sided, &lit),
-                    (None, Depth::Prepass) => c2.prepass_pipeline(sb.two_sided, None),
-                    (None, Depth::FloatZ) => c2.floatz_pipeline(
-                        sb.two_sided,
-                        c2.takes_floatz(sb.variant, &lit) == Some(true),
-                    ),
-                    (None, Depth::Equal) => c2.prepass_pipeline(sb.two_sided, Some(&lit)),
-                };
-                if water.is_some() {
+                if let Some(w) = c2.water.as_ref().filter(|_| bind.water) {
                     enc.break_run(pass, draws);
-                }
-                if *bound != Some(key) {
-                    // one lit pipeline after another (a split CoD4 path's,
-                    // cod4-client-perf.md 29) shares its layout and buffers:
-                    // the groups and tangents bound stay. Only a lit draw
-                    // leaves a run open, so a draw that is not kept finds
-                    // none to change the state under.
-                    let kept = !lit.water && matches!(*bound, Some(Bound::Lit(.., false, _)));
-                    // a run sets and counts its own pipeline
-                    if water.is_some() {
-                        pass.set_pipeline(pipeline);
-                        tally(&self.census, |c| c.pipelines += 1);
-                    }
-                    if !kept {
-                        pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
-                        *groups = WorldGroups::default();
-                    }
-                    *bound = Some(key);
-                }
-                if let Some(w) = water {
-                    let mat = &w.material_bgs[lit.material as usize];
-                    groups.bind(pass, 1, mat, None, &self.census);
-                    groups.bind(
-                        pass,
-                        2,
-                        &w.sims[lit.lightmap as usize].bg,
-                        None,
-                        &self.census,
-                    );
+                    pass.set_pipeline(w.pipeline(sb.variant, sb.two_sided, bind.offset));
+                    pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
+                    pass.set_bind_group(1, &w.material_bgs[bind.material as usize], &[]);
+                    pass.set_bind_group(2, &w.sims[bind.lightmap as usize].bg, &[]);
+                    2
                 } else {
-                    groups.bind(pass, 1, &self.tables.group, None, &self.census);
+                    let pipeline = match depth {
+                        Depth::Plain => c2.pipeline(sb.variant, sb.two_sided, &bind),
+                        Depth::Prepass => c2.prepass_pipeline(sb.two_sided, None),
+                        Depth::FloatZ => c2.floatz_pipeline(
+                            sb.two_sided,
+                            c2.takes_floatz(sb.variant, &bind) == Some(true),
+                        ),
+                        Depth::Equal => c2.prepass_pipeline(sb.two_sided, Some(&bind)),
+                    };
+                    // only a lit draw leaves a run open, so none is here
+                    if !*lit {
+                        pass.set_bind_group(1, &self.tables.group, &[]);
+                        pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
+                        tally(&self.census, |c| c.bind_groups += 1);
+                        *lit = true;
+                    }
                     let key = RunKey {
                         pipeline: pipeline.clone(),
                         geometry: Geometry::World,
@@ -353,29 +295,20 @@ impl Renderer {
             DrawRef::Stage(sb_idx) => {
                 enc.break_run(pass, draws);
                 let sb = &world.stage_batches[sb_idx as usize];
-                let key = Bound::Stage(sb.variant, sb.two_sided, sb.offset());
-                if *bound != Some(key) {
-                    pass.set_pipeline(self.stage_pipeline(sb.variant, sb.two_sided, sb.offset()));
-                    *bound = Some(key);
-                    *groups = WorldGroups::default();
-                    tally(&self.census, |c| c.pipelines += 1);
-                }
+                pass.set_pipeline(self.stage_pipeline(sb.variant, sb.two_sided, sb.offset()));
                 // animMap stages pick their frame per draw
                 let (mat, stage) = sb.groups();
-                groups.bind(pass, 1, mat.bind_group(time), None, &self.census);
-                groups.bind(
-                    pass,
-                    2,
-                    stage.bind_group(time),
-                    Some(world.stage_offset(sb.slot)),
-                    &self.census,
-                );
+                pass.set_bind_group(1, mat.bind_group(time), &[]);
+                pass.set_bind_group(2, stage.bind_group(time), &[world.stage_offset(sb.slot)]);
+                2
             }
-        }
+        };
+        *lit = false;
         pass.draw_indexed(draw.first..draw.first + draw.count, 0, 0..1);
-        tally(&self.census, |c| match depth {
-            Depth::Prepass | Depth::FloatZ => c.prepass_world += 1,
-            _ => c.world += 1,
+        tally(&self.census, |c| {
+            c.pipelines += 1;
+            c.bind_groups += groups;
+            c.world += 1;
         });
     }
 
@@ -443,8 +376,7 @@ impl Renderer {
                 set,
                 &ranges[fd.src as usize],
                 fd.kind,
-                &mut at.bound,
-                &mut at.groups,
+                &mut at.lit,
                 time,
                 fx_ready,
                 depth,
@@ -462,8 +394,7 @@ impl Renderer {
                 let n = self.emit_batch_dlights(sink, world, set, batch, time);
                 enc.note_dlights(batch, n);
                 sink.set_index_buffer(world.index_buf.slice(..), wgpu::IndexFormat::Uint32);
-                at.bound = None;
-                at.groups = WorldGroups::default();
+                at.lit = false;
             }
         }
         at
@@ -673,7 +604,7 @@ impl Renderer {
             );
         } else if world_draws {
             enc.bind(pass, &world.geometry(), Geometry::World);
-            let mut bound = None;
+            let mut lit = false;
             let mut cam_set = None;
             for &WorldItem { set, draw: i, .. } in world_list {
                 let (ranges, frame_draws, cam) = self
@@ -701,8 +632,7 @@ impl Renderer {
                     set,
                     &ranges[fd.src as usize],
                     fd.kind,
-                    &mut bound,
-                    &mut WorldGroups::default(),
+                    &mut lit,
                     time,
                     (false, false),
                     depth,
@@ -931,7 +861,6 @@ impl Renderer {
         let mut n = 0;
         sink.set_vertex_buffer(1, world.s_axis_buf.slice(..));
         sink.set_index_buffer(world.dlight_index_buf.slice(..), wgpu::IndexFormat::Uint32);
-        let mut bound = None;
         for run in runs {
             sink.set_bind_group(
                 3,
@@ -941,13 +870,9 @@ impl Renderer {
             tally(&self.census, |c| c.bind_groups += 1);
             for &db in &world.dlights_of_batch[batch as usize] {
                 let d = &world.dlight_batches[db as usize];
-                let key = (d.blend, d.two_sided, d.bias);
-                if bound != Some(key) {
-                    sink.set_pipeline(self.dlight.pipeline(d.blend, d.two_sided, d.bias));
-                    bound = Some(key);
-                    tally(&self.census, |c| c.pipelines += 1);
-                }
+                sink.set_pipeline(self.dlight.pipeline(d.blend, d.two_sided, d.bias));
                 tally(&self.census, |c| {
+                    c.pipelines += 1;
                     c.bind_groups += 2;
                     c.dlights += 1;
                 });

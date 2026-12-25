@@ -49,18 +49,14 @@ impl HudPass {
         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint16);
         let mut first = 0usize;
-        let mut bound = None;
         for (texture, count, add) in &self.runs {
             if let Some(Some(tex)) = self.textures.get(texture) {
-                if bound != Some(*add) {
-                    pass.set_pipeline(match (*add, single) {
-                        (false, false) => &self.pipeline,
-                        (false, true) => &self.pipeline_1x,
-                        (true, false) => &self.additive,
-                        (true, true) => &self.additive_1x,
-                    });
-                    bound = Some(*add);
-                }
+                pass.set_pipeline(match (*add, single) {
+                    (false, false) => &self.pipeline,
+                    (false, true) => &self.pipeline_1x,
+                    (true, false) => &self.additive,
+                    (true, true) => &self.additive_1x,
+                });
                 pass.set_bind_group(0, &tex.bg, &[]);
                 pass.draw_indexed((first * 6) as u32..((first + count) * 6) as u32, 0, 0..1);
                 draws += 1;
@@ -143,37 +139,14 @@ pub(super) fn create_hud_text_pass(
 ) -> HudTextPass {
     // Nearest sampling: glyphs draw at integer scales, filtering would blur them.
     let atlas = hud_text::build_atlas();
-    let size = wgpu::Extent3d {
-        width: hud_text::ATLAS_W as u32,
-        height: hud_text::ATLAS_H as u32,
-        depth_or_array_layers: 1,
-    };
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("hud font atlas"),
-        size,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::R8Unorm,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
-    queue.write_texture(
-        wgpu::TexelCopyTextureInfo {
-            texture: &texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        &atlas,
-        wgpu::TexelCopyBufferLayout {
-            offset: 0,
-            bytes_per_row: Some(hud_text::ATLAS_W as u32),
-            rows_per_image: None,
-        },
-        size,
+    let texture = gpu_util::plain_texture(
+        device,
+        Some("hud font atlas"),
+        (hud_text::ATLAS_W as u32, hud_text::ATLAS_H as u32),
+        wgpu::TextureFormat::R8Unorm,
+        wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
     );
+    write_level(queue, &texture, 0, 0, &atlas);
     let view = texture.create_view(&Default::default());
     let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("hud font sampler"),
@@ -191,16 +164,10 @@ pub(super) fn create_hud_text_pass(
     let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("hud text"),
         layout: &bg_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(&view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(&sampler),
-            },
-        ],
+        entries: &gpu_util::entries([
+            wgpu::BindingResource::TextureView(&view),
+            wgpu::BindingResource::Sampler(&sampler),
+        ]),
     });
 
     // Two quads per glyph (shadow + text); quad n spans vertices 4n..4n+4.
@@ -705,20 +672,11 @@ pub(super) fn hud_bind_group(
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("hud texture"),
         layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(view),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: wgpu::BindingResource::Sampler(mode),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: wgpu::BindingResource::Sampler(linear),
-            },
-        ],
+        entries: &gpu_util::entries([
+            wgpu::BindingResource::TextureView(view),
+            wgpu::BindingResource::Sampler(mode),
+            wgpu::BindingResource::Sampler(linear),
+        ]),
     })
 }
 

@@ -379,22 +379,7 @@ impl Cookies {
             source: wgpu::ShaderSource::Wgsl(cookie_wgsl().into()),
         });
         let texture = |label, format, usage| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: ATLAS_W,
-                        height: ATLAS_H,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                })
+            gpu_util::plain_texture(device, Some(label), (ATLAS_W, ATLAS_H), format, usage)
                 .create_view(&Default::default())
         };
         let colour = wgpu::TextureUsages::RENDER_ATTACHMENT
@@ -432,14 +417,11 @@ impl Cookies {
         let caster_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cod2 cookie casters"),
             layout: &caster_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &caster_buf,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(64),
-                }),
-            }],
+            entries: &gpu_util::entries([wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer: &caster_buf,
+                offset: 0,
+                size: wgpu::BufferSize::new(64),
+            })]),
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("cod2 cookie caster pipeline layout"),
@@ -494,20 +476,11 @@ impl Cookies {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("cod2 cookie blur"),
                 layout: &blur_layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&atlas[src]),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&sampler),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: buf.as_entire_binding(),
-                    },
-                ],
+                entries: &gpu_util::entries([
+                    wgpu::BindingResource::TextureView(&atlas[src]),
+                    wgpu::BindingResource::Sampler(&sampler),
+                    buf.as_entire_binding(),
+                ]),
             })
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -538,20 +511,11 @@ impl Cookies {
         let recv_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cod2 cookie receivers"),
             layout: &recv_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: recv_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&atlas[0]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
+            entries: &gpu_util::entries([
+                recv_buf.as_entire_binding(),
+                wgpu::BindingResource::TextureView(&atlas[0]),
+                wgpu::BindingResource::Sampler(&sampler),
+            ]),
         });
         let view_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cod2 cookie receiver view layout"),
@@ -827,14 +791,11 @@ impl Cookies {
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("cod2 cookie receiver views"),
                 layout: &self.view_layout,
-                entries: &[wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &buf,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(128),
-                    }),
-                }],
+                entries: &gpu_util::entries([wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(128),
+                })]),
             });
             self.view_buf = Some((buf, bg, n));
         }
@@ -968,6 +929,7 @@ impl DynamicShadows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renderer::write_level;
     use vcod_common::fguard;
 
     /// The receiver's darkening at a world point: what retail's blend
@@ -1207,23 +1169,6 @@ mod tests {
             .collect()
     }
 
-    fn write_atlas(queue: &wgpu::Queue, tex: &wgpu::Texture, bytes: &[u8]) {
-        queue.write_texture(
-            tex.as_image_copy(),
-            bytes,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(ATLAS_W * 4),
-                rows_per_image: Some(ATLAS_H),
-            },
-            wgpu::Extent3d {
-                width: ATLAS_W,
-                height: ATLAS_H,
-                depth_or_array_layers: 1,
-            },
-        );
-    }
-
     /// Bilinear, clamped to the atlas's edge, at `q` in texel units (texel
     /// `k`'s centre at `k + 0.5`), of RGBA bytes as 0..1.
     fn bilinear(atlas: &[u8], q: [f32; 2]) -> [f32; 4] {
@@ -1289,7 +1234,7 @@ mod tests {
                 }
             }
         }
-        write_atlas(&queue, c.atlas[0].texture(), &atlas);
+        write_level(&queue, c.atlas[0].texture(), 0, 0, &atlas);
         // pass by pass, each against the CPU's pass over the GPU's input
         let mut input = atlas.clone();
         let mut worst = 0;
@@ -1319,7 +1264,7 @@ mod tests {
         }
         assert!(worst <= 1, "blur off by {worst}");
         // the whole run, through encode_blur, lands where the passes did
-        write_atlas(&queue, c.atlas[0].texture(), &atlas);
+        write_level(&queue, c.atlas[0].texture(), 0, 0, &atlas);
         let mut enc = device.create_command_encoder(&Default::default());
         c.encode_blur(&mut enc);
         queue.submit([enc.finish()]);
@@ -1397,16 +1342,10 @@ mod tests {
         let bones = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &bones_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: bone_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: light_buf.as_entire_binding(),
-                },
-            ],
+            entries: &gpu_util::entries([
+                bone_buf.as_entire_binding(),
+                light_buf.as_entire_binding(),
+            ]),
         });
         let (mins, maxs) = (
             quad.iter().fold(Vec3::INFINITY, |a, p| a.min(*p)),
@@ -1563,7 +1502,7 @@ mod tests {
                 }
             }
         }
-        write_atlas(&queue, c.atlas[0].texture(), &atlas);
+        write_level(&queue, c.atlas[0].texture(), 0, 0, &atlas);
         // the floor at z 0 over x, y in -64..64, seen from above, and a
         // second set, the floor posed 1000 under it, hidden behind it
         const SIDE: u32 = 64;

@@ -137,6 +137,46 @@ pub(crate) fn storage_ro(
     )
 }
 
+/// The entries of a bind group whose `resources` sit at bindings 0, 1, 2
+/// and on.
+pub(crate) fn entries<const N: usize>(
+    resources: [wgpu::BindingResource<'_>; N],
+) -> [wgpu::BindGroupEntry<'_>; N] {
+    std::array::from_fn(|i| wgpu::BindGroupEntry {
+        binding: i as u32,
+        resource: resources[i].clone(),
+    })
+}
+
+/// What a pass draws into and a later one samples.
+pub(crate) const TARGET: wgpu::TextureUsages =
+    wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING);
+
+/// A 2D texture of one level and one sample, at least a texel a side.
+pub(crate) fn plain_texture(
+    device: &wgpu::Device,
+    label: Option<&str>,
+    (width, height): (u32, u32),
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label,
+        size: wgpu::Extent3d {
+            width: width.max(1),
+            height: height.max(1),
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
 /// A linear, clamp-to-edge sampler with one mip level: what the passes
 /// sample their own targets with.
 pub(crate) fn linear_clamp_sampler(device: &wgpu::Device, label: Option<&str>) -> wgpu::Sampler {

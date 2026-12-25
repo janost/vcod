@@ -308,24 +308,14 @@ impl Targets {
     ) -> Targets {
         let half = (w.div_ceil(2).max(1), h.div_ceil(2).max(1));
         let tex = |label, format| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: half.0,
-                        height: half.1,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                })
-                .create_view(&Default::default())
+            gpu_util::plain_texture(
+                device,
+                Some(label),
+                (half.0, half.1),
+                format,
+                gpu_util::TARGET,
+            )
+            .create_view(&Default::default())
         };
         let linz = tex("ssao depth", LINZ_FORMAT);
         let raw = tex("ssao raw", AO_FORMAT);
@@ -335,20 +325,11 @@ impl Targets {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("ssao bind group"),
                 layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: uniform.as_entire_binding(),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(depth),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::TextureView(input),
-                    },
-                ],
+                entries: &gpu_util::entries([
+                    uniform.as_entire_binding(),
+                    wgpu::BindingResource::TextureView(depth),
+                    wgpu::BindingResource::TextureView(input),
+                ]),
             })
         };
         Targets {

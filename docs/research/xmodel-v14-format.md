@@ -146,7 +146,7 @@ All CoDMP.exe 1.1. Each claim carries its own label.
 - VERIFIED (the instructions), 0x48bd70: with the flag set it walks that table instead of the model's (`xmodel+4`), still for the model's own LOD count (`xmodel+0x64`, at most three, 5.1); a non-zero 0xa9ce10 replaces the `lodDist` it was passed. The walk is the same: the first entry that is 0 or above the distance.
 - So `r_highLodDist` 100 draws every model's LOD 0 to 100 and its LOD 1 beyond (medium's 0 never runs out), and a one-LOD model past 100 is not drawn; `r_lodViewDist` reads every table at its own distance, wherever the model is.
 
-vcod: `model::LodForce` holds the four values as 0x4d5310 stores them and `LodView::pick` is 0x48bd70 with them; the renderer applies it to entities and static models on CoD1 (`Renderer::set_lod_force`). The viewmodel pass still draws LOD 0, where retail's DObj pick would take the forced table too.
+vcod: `model::LodForce` holds the four values as 0x4d5310 stores them and `LodView::pick` is 0x48bd70 with them; the renderer applies it to entities and static models on CoD1 (`Renderer::lod_force`). The viewmodel pass still draws LOD 0, where retail's DObj pick would take the forced table too.
 
 #### 5.3.2 The refEntity scale and a part's own drop
 

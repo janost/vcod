@@ -147,13 +147,6 @@ impl EntSorted {
     }
 }
 
-/// What the view model's last part draw left bound: its stage's pipeline,
-/// so a draw rebinds it only when it changes (cod4-client-perf.md 38).
-#[derive(Clone, Copy, Default, PartialEq)]
-pub(super) struct EntBound {
-    pub(super) pipeline: Option<usize>,
-}
-
 /// The record of instance `inst` drawn with stage `st`, whose row in
 /// `Tables::stages` is `stage`: a `$texturename` stage samples the
 /// surface's `skin`.
@@ -413,8 +406,7 @@ pub(super) fn draw_ent_stages(
 
 /// The view model's stages over one part's surface, drawn directly: each
 /// stage pushes one record (`image` the surface's skin image; the view
-/// model has no instance) and draws it. `bound` tracks the pipeline.
-#[expect(clippy::too_many_arguments)]
+/// model has no instance) and draws it.
 pub(super) fn draw_vm_stages(
     pass: &mut wgpu::RenderPass<'_>,
     mats: &EntityMaterials,
@@ -423,7 +415,6 @@ pub(super) fn draw_vm_stages(
     skin: &EntSkin,
     surf: &VmSurface,
     indices: std::ops::Range<u32>,
-    bound: &mut EntBound,
     census: &std::cell::Cell<PassCensus>,
 ) {
     let mut records = records.borrow_mut();
@@ -437,17 +428,16 @@ pub(super) fn draw_vm_stages(
         Depth::Plain,
     ) {
         let key = skin.stages[si].pipeline;
-        if bound.pipeline != Some(key) {
-            pass.set_pipeline(&mats.pipelines[key].1[EntPass::View as usize]);
-            bound.pipeline = Some(key);
-            tally(census, |c| c.pipelines += 1);
-        }
+        pass.set_pipeline(&mats.pipelines[key].1[EntPass::View as usize]);
         pass.draw_indexed(
             a.first_index..a.first_index + a.index_count,
             a.base_vertex,
             a.first_instance..a.first_instance + a.instance_count,
         );
-        tally(census, |c| c.gun += 1);
+        tally(census, |c| {
+            c.pipelines += 1;
+            c.gun += 1;
+        });
     }
 }
 
@@ -2165,16 +2155,7 @@ pub(super) fn create_dynamic_pass(
     let bone_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("dynamic bone bind group"),
         layout: &bone_layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: bone_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: light_buf.as_entire_binding(),
-            },
-        ],
+        entries: &gpu_util::entries([bone_buf.as_entire_binding(), light_buf.as_entire_binding()]),
     });
 
     let materials = EntityMaterials::new(
@@ -2309,10 +2290,7 @@ pub(super) fn upload_vm_model(
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("viewmodel bone bind group"),
             layout: &vm.bone_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: buf.as_entire_binding(),
-            }],
+            entries: &gpu_util::entries([buf.as_entire_binding()]),
         });
         VmBones { buf, bg }
     });

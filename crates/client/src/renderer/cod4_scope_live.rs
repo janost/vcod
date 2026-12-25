@@ -261,10 +261,10 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
                 let live = shot(&mut r, "scope_live");
                 // the same view bare: no gun, no HUD, no depth of field
                 r.set_hud_quads(&fs, Vec::new());
-                r.set_cod4_options(Cod4Options {
+                r.cod4_options = Cod4Options {
                     dof: false,
                     ..Default::default()
-                });
+                };
                 r.render(frame(&r), None);
                 let bare = shot(&mut r, "scope_bare");
                 (seen.centre_same, seen.centre, seen.centre_luma) = centre(&live, &bare);

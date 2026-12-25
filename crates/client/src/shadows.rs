@@ -733,21 +733,13 @@ impl ReceiveOff {
             usage: wgpu::BufferUsages::UNIFORM,
             mapped_at_creation: false,
         });
-        let map = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("shadow receive off"),
-            size: wgpu::Extent3d {
-                width: 1,
-                height: 1,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: MAP_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let map = gpu_util::plain_texture(
+            device,
+            Some("shadow receive off"),
+            (1, 1),
+            MAP_FORMAT,
+            wgpu::TextureUsages::TEXTURE_BINDING,
+        );
         let view = map.create_view(&Default::default());
         ReceiveOff {
             uniform,
@@ -781,21 +773,13 @@ struct Keep {
 
 impl Keep {
     fn new(device: &wgpu::Device, side: u32) -> Keep {
-        let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("shadow keep"),
-            size: wgpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        });
+        let tex = gpu_util::plain_texture(
+            device,
+            Some("shadow keep"),
+            (side, side),
+            wgpu::TextureFormat::R8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        );
         Keep {
             view: tex.create_view(&Default::default()),
             tex,
@@ -804,21 +788,7 @@ impl Keep {
     }
 
     fn write(&self, queue: &wgpu::Queue, texels: &[u8]) {
-        let side = KEEP_SIDE as u32;
-        queue.write_texture(
-            self.tex.as_image_copy(),
-            texels,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(side),
-                rows_per_image: Some(side),
-            },
-            wgpu::Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-        );
+        crate::renderer::write_level(queue, &self.tex, 0, 0, texels);
     }
 }
 
@@ -1015,24 +985,14 @@ impl ShadowPass {
         world: WorldLayouts<'_>,
     ) -> ShadowPass {
         let map = |label, side| {
-            device
-                .create_texture(&wgpu::TextureDescriptor {
-                    label: Some(label),
-                    size: wgpu::Extent3d {
-                        width: side,
-                        height: side,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: MAP_FORMAT,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                        | wgpu::TextureUsages::TEXTURE_BINDING,
-                    view_formats: &[],
-                    texture_binding_view_dimension: None,
-                })
-                .create_view(&Default::default())
+            gpu_util::plain_texture(
+                device,
+                Some(label),
+                (side, side),
+                MAP_FORMAT,
+                gpu_util::TARGET,
+            )
+            .create_view(&Default::default())
         };
         let views = [
             map("shadow map static", STATIC_SIDE as u32),
@@ -1068,20 +1028,14 @@ impl ShadowPass {
         let slots_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow light slots"),
             layout: &slots_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &slots_buf,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(64),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&cut_sampler),
-                },
-            ],
+            entries: &gpu_util::entries([
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &slots_buf,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(64),
+                }),
+                wgpu::BindingResource::Sampler(&cut_sampler),
+            ]),
         });
 
         let cast = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1405,26 +1359,21 @@ impl ShadowPass {
         self.keep_at = at;
     }
 
-    /// Draws `g`'s alpha-tested runs under the light slot at `slot`;
-    /// `bound` tracks which cut pipeline is set. Returns the indices drawn.
+    /// Draws `g`'s alpha-tested runs under the light slot at `slot`.
+    /// Returns the indices drawn.
     fn draw_cuts<'a>(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         g: &Group,
         slot: u32,
         cut: &dyn Fn(u32) -> Option<CutBinding<'a>>,
-        bound: &mut Option<bool>,
     ) -> u32 {
         let mut drawn = 0;
         for (r, k) in &g.cuts {
             let Some(b) = cut(*k) else {
                 continue;
             };
-            let staged = b.stage.is_some();
-            if *bound != Some(staged) {
-                pass.set_pipeline(&self.cut_pipelines[usize::from(staged)]);
-                *bound = Some(staged);
-            }
+            pass.set_pipeline(&self.cut_pipelines[usize::from(b.stage.is_some())]);
             pass.set_bind_group(0, &self.slots_bg, &[slot]);
             pass.set_bind_group(1, b.mat, &[]);
             if let Some((stage, offset)) = b.stage {
@@ -1506,9 +1455,8 @@ impl ShadowPass {
                         pass.draw_indexed(g.solid.clone(), 0, 0..1);
                     }
                 }
-                let mut bound = None;
                 for g in &groups {
-                    cut_drawn += self.draw_cuts(&mut pass, g, slot, cut, &mut bound);
+                    cut_drawn += self.draw_cuts(&mut pass, g, slot, cut);
                 }
             }
             self.stats.static_drawn = (drawn + cut_drawn) / 3;
@@ -1535,10 +1483,10 @@ impl ShadowPass {
             if !g.solid.is_empty() {
                 pass.draw_indexed(g.solid.clone(), 0, 0..1);
             }
-            self.draw_cuts(&mut pass, g, slot, cut, &mut None);
+            self.draw_cuts(&mut pass, g, slot, cut);
         }
         // every deformed caster is a stage cutout: the stage deforms it
-        self.draw_cuts(&mut pass, &casters.deformed.0, 0, cut, &mut None);
+        self.draw_cuts(&mut pass, &casters.deformed.0, 0, cut);
         if !ents.is_empty() {
             pass.set_bind_group(0, &self.slots_bg, &[0]);
             pass.set_bind_group(1, cf.tables, &[]);
@@ -1576,40 +1524,16 @@ impl ShadowPass {
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("shadow mask"),
             layout: &self.mask_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.mask_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(depth),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&self.views[1]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: wgpu::BindingResource::Sampler(&self.compare_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: wgpu::BindingResource::Sampler(&self.static_sampler),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: wgpu::BindingResource::TextureView(&self.views[0]),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 6,
-                    resource: wgpu::BindingResource::TextureView(&self.keep.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 7,
-                    resource: wgpu::BindingResource::Sampler(&self.keep.sampler),
-                },
-            ],
+            entries: &gpu_util::entries([
+                self.mask_buf.as_entire_binding(),
+                wgpu::BindingResource::TextureView(depth),
+                wgpu::BindingResource::TextureView(&self.views[1]),
+                wgpu::BindingResource::Sampler(&self.compare_sampler),
+                wgpu::BindingResource::Sampler(&self.static_sampler),
+                wgpu::BindingResource::TextureView(&self.views[0]),
+                wgpu::BindingResource::TextureView(&self.keep.view),
+                wgpu::BindingResource::Sampler(&self.keep.sampler),
+            ]),
         });
         let mut pass = gpu_util::color_pass_timed(
             encoder,
@@ -1782,20 +1706,14 @@ mod tests {
         let slots = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &slots_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: &slot,
-                        offset: 0,
-                        size: wgpu::BufferSize::new(64),
-                    }),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
+            entries: &gpu_util::entries([
+                wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &slot,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(64),
+                }),
+                wgpu::BindingResource::Sampler(&sampler),
+            ]),
         });
         let target = cut_target(&device, MAP_FORMAT);
         let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 4));

@@ -11,7 +11,7 @@ use crate::entity_light::{self, GpuLightSet};
 use crate::entity_material::{
     EntPass, EntPipelineKey, EntSkin, EntityMaterials, PassLayouts, StageImage,
 };
-use crate::fx::sim::{FxLight, FxQuad, MAX_LIGHTS};
+use crate::fx::sim::{FxLight, FxQuad};
 use crate::gamma::GammaPass;
 use crate::hud::{self, HudQuad};
 use crate::hud_text::{self, HudVert};
@@ -325,47 +325,6 @@ mod fog_state_tests {
     }
 }
 
-#[cfg(test)]
-mod fx_lights_uniform_tests {
-    use super::*;
-
-    #[test]
-    fn is_256_bytes_std140() {
-        assert_eq!(std::mem::size_of::<FxLightsUniform>(), 256);
-    }
-
-    #[test]
-    fn empty_list_zeroes_every_slot() {
-        let u = FxLightsUniform::from_lights(&[]);
-        assert_eq!(u.pos_radius, [[0.0; 4]; MAX_LIGHTS]);
-        assert_eq!(u.color, [[0.0; 4]; MAX_LIGHTS]);
-    }
-
-    #[test]
-    fn packs_position_radius_and_color_into_matching_slots() {
-        let lights = vec![
-            FxLight {
-                pos: [1.0, 2.0, 3.0],
-                radius: 4.0,
-                rgb: [0.5, 0.6, 0.7],
-            },
-            FxLight {
-                pos: [10.0, 20.0, 30.0],
-                radius: 40.0,
-                rgb: [0.1, 0.2, 0.3],
-            },
-        ];
-        let u = FxLightsUniform::from_lights(&lights);
-        assert_eq!(u.pos_radius[0], [1.0, 2.0, 3.0, 4.0]);
-        assert_eq!(u.color[0], [0.5, 0.6, 0.7, 0.0]);
-        assert_eq!(u.pos_radius[1], [10.0, 20.0, 30.0, 40.0]);
-        assert_eq!(u.color[1], [0.1, 0.2, 0.3, 0.0]);
-        for i in 2..MAX_LIGHTS {
-            assert_eq!(u.pos_radius[i], [0.0; 4]);
-        }
-    }
-}
-
 /// shader.wgsl with `vc_shadows`' receiver tail and the image samplers.
 pub(crate) const WORLD_WGSL: &str = concat!(
     include_str!("shader.wgsl"),
@@ -443,7 +402,6 @@ pub struct Renderer {
     /// One camera per moved brush model drawn this frame, the shared camera
     /// with that model's pose in `model`; grown on demand, never shrunk.
     moved_cams: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
-    fx_lights_buf: wgpu::Buffer,
     /// The camera group's `vc_shadows` receiver inputs while it is off.
     shadow_off: shadows::ReceiveOff,
     /// Device-stage state `load_world` builds map bind groups from.
@@ -457,7 +415,7 @@ pub struct Renderer {
     /// Bound for a vertex-lit surface: `white_view` in one block.
     white_lightmap: LightmapPage,
     /// `vc_bicubic`: lightmaps filter B-spline bicubic; rides `time_pad.z`.
-    bicubic: bool,
+    pub(crate) bicubic: bool,
     world: Option<WorldGpu>,
     level: LevelState,
     /// Stage draws emitted last frame; stages dropped at the current map's
@@ -469,16 +427,19 @@ pub struct Renderer {
     fx: FxPass,
     /// Impact marks (`crate::marks`), drawn through the stage pipelines.
     marks: mark_pass::MarkPass,
-    /// `r_flares`, an integer.
-    flares: i32,
+    /// `r_flares`: 0, the sun's flare and washes neither step nor draw;
+    /// above 1 every scene dlight adds a flare too (`crate::light_flare`).
+    pub(crate) flares: i32,
     /// `r_flareSize`, `r_flareFadeIn` and `r_flareFadeOut`.
-    light_flare_params: crate::light_flare::Params,
+    pub(crate) light_flare_params: crate::light_flare::Params,
     /// The flares' depth probes, the sun's first, then one per dlight.
     flare_queries: wgpu::QuerySet,
-    /// CoD1's `r_zfar`, 0 unset.
-    zfar: f32,
-    /// `r_drawSun` is non-zero.
-    draw_sun: bool,
+    /// CoD1's `r_zfar` (a cheat), 0 for none: the world walk's far plane
+    /// and linear fog's end ([`vcod_common::vis::far_plane`]).
+    pub(crate) zfar: f32,
+    /// `r_drawSun`: off, the sky stage neither draws the disc nor adds the
+    /// sun's flare (0x4e84d0); the washes still fade.
+    pub(crate) draw_sun: bool,
     /// The sky drew this frame (`sun::sky_drawn`), so the sun did too.
     sky_drawn: bool,
     hud: HudTextPass,
@@ -515,11 +476,11 @@ pub struct Renderer {
     /// (else the gamma pass's scene).
     effects_read_post: bool,
     /// `vc_grade`, `vc_vignette`, `vc_grain`, read every frame.
-    post_settings: crate::post::PostSettings,
+    pub(crate) post_settings: crate::post::PostSettings,
     /// `vc_bloom` and `vc_bloomThreshold`; no bloom passes while the
     /// intensity is 0.
-    bloom_intensity: f32,
-    bloom_threshold: f32,
+    pub(crate) bloom_intensity: f32,
+    pub(crate) bloom_threshold: f32,
     ssao: crate::ssao::SsaoPass,
     /// `vc_sunShafts`, added into the resolved scene before bloom.
     shafts: crate::sun_shafts::SunShafts,
@@ -561,20 +522,24 @@ pub struct Renderer {
     /// `r_picmip`, `r_picmip2`, `r_texturebits` and `r_textureMode` as of
     /// this renderer's build (`crate::texture_settings`).
     textures: TextureSettings,
-    /// CoD4's `vidConfig.aspectRatioWindow` ([`Renderer::set_view_aspect`]).
-    view_aspect: Option<f32>,
+    /// CoD4's `vidConfig.aspectRatioWindow` (`R_StoreWindowSettings`,
+    /// iw3mp.exe 0x5f3500): a 3D view projects at it across the whole
+    /// window, stretched where the window's own differs. `None` elsewhere.
+    pub(crate) view_aspect: Option<f32>,
     /// `r_dynamiclight`, read every frame: 0 none, 1 world and models,
     /// anything else models only (0x4e9cb0).
-    dynamic_light: i32,
+    pub(crate) dynamic_light: i32,
     /// `r_lodscale`, `r_lodbias` (Model Detail).
-    lod_cvars: (f32, f32),
-    /// CoD1's cheat LOD cvars ([`Renderer::set_lod_force`]).
-    lod_force: model::LodForce,
+    pub(crate) lod_cvars: (f32, f32),
+    /// CoD1's `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist` and
+    /// `r_lodViewDist` (cheats).
+    pub(crate) lod_force: model::LodForce,
     /// CoD4's Options switches, read every frame.
-    cod4_options: Cod4Options,
+    pub(crate) cod4_options: Cod4Options,
     /// `r_vc_depthprepass`: the opaque lit world and entity surfaces lay
-    /// their depth down first and draw their colour under EQUAL.
-    depth_prepass: bool,
+    /// their depth down first and draw their colour under EQUAL
+    /// (cod4-client-perf.md 12).
+    pub(crate) depth_prepass: bool,
     /// CoD2's cookie receivers draw over that prepass's world depth when
     /// it runs ([`Self::cookie_receivers_on_prepass`]); off, on their own
     /// depth, for an A/B.
@@ -583,10 +548,9 @@ pub struct Renderer {
     prepass_drawn: std::cell::Cell<usize>,
     /// Whether the last frame's prepass wrote `floatZ`.
     pub(crate) floatz_drawn: std::cell::Cell<bool>,
-    /// The depth prepass joins its draws ([`Self::encode_prepass_world_joined`]),
-    /// the world draws skip a bind group already bound ([`WorldGroups`])
+    /// The depth prepass joins its draws ([`Self::encode_prepass_world_joined`])
     /// and the view skips an entity out of its frustum ([`instance_seen`]);
-    /// off draws and binds one by one and every entity, for an A/B.
+    /// off draws one by one and every entity, for an A/B.
     draw_joins: bool,
     /// A CoD4 frame a feather reads writes `floatZ` in the depth prepass
     /// instead of splitting the scene pass for a depth copy
@@ -607,7 +571,7 @@ pub struct Renderer {
     water_time: f32,
     /// `r_dlightQuality`, read every frame: the dlight projection on each
     /// vertex's tangent frame, else on the model's axes (0x4ff690).
-    dlight_quality: bool,
+    pub(crate) dlight_quality: bool,
     /// Kept past map load so later inline submodels resolve `textures/...`
     /// names the same way the world did.
     shaders: Arc<ShaderLib>,
@@ -624,10 +588,11 @@ pub struct Renderer {
     dyn_shadows: cod2_cookie::DynamicShadows,
     /// CoD4's sun shadow map, its atlas in the camera group.
     sun_shadow: crate::cod4_sunshadow::SunShadowPass,
-    /// `sm_enable` and `sm_sunSampleSizeNear`.
-    sun_shadow_set: (bool, vcod_cod4::sunshadow::Settings),
+    /// `sm_enable` and the dvars the sun shadow map's partitions read, in
+    /// their registered ranges.
+    pub(crate) sun_shadow_set: (bool, vcod_cod4::sunshadow::Settings),
     /// The spot light shadow dvars (`crate::cod4_spotshadow`).
-    spot_shadow_set: crate::cod4_spotshadow::Settings,
+    pub(crate) spot_shadow_set: crate::cod4_spotshadow::Settings,
     /// This frame's CoD4 rigid LOD ramp `(scale, bias)`, which the shadow
     /// casters' static models pick by too.
     cod4_lod: (f32, f32),
@@ -832,10 +797,6 @@ impl Renderer {
             label: Some("camera layout"),
             entries: &[
                 gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                // Fx lights. The fx pass shares this layout without declaring
-                // binding 1 in fx.wgsl, which wgpu allows. Props light
-                // per vertex from them.
-                gpu_util::uniform(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
                 // vc_shadows on what draws after the mask (2..=8)
                 r0,
                 r1,
@@ -873,12 +834,6 @@ impl Renderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let fx_lights_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("fx lights uniform"),
-            size: std::mem::size_of::<FxLightsUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
         let shadow_off = shadows::ReceiveOff::new(&device);
         let tex_samplers = TexSamplers::new(&device, textures.filter);
         let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, width, height);
@@ -887,7 +842,6 @@ impl Renderer {
             &device,
             &camera_layout,
             &camera_buf,
-            &fx_lights_buf,
             &shadow_off.receive(),
             &tex_samplers,
             dyn_shadows.view(),
@@ -1111,11 +1065,12 @@ impl Renderer {
         let hud = create_hud_text_pass(&device, &queue, SCENE_FORMAT, samples);
         let hud_pass = create_hud_pass(&device, SCENE_FORMAT, samples);
         let gamma = GammaPass::new(&device, format, width, height);
-        let post = crate::post::PostPass::new(&device, world_format, width, height);
+        let cod2_glow = crate::cod2_glow::Cod2Glow::new(&device, world_format, width, height);
+        let post =
+            crate::post::PostPass::new(&device, world_format, cod2_glow.result(), width, height);
         let dof = crate::cod4_dof::DofPass::new(&device, world_format, width, height, samples);
         let bloom =
             crate::bloom::Bloom::new(&device, world_format, gamma.scene_view(), width, height);
-        let cod2_glow = crate::cod2_glow::Cod2Glow::new(&device, world_format, width, height);
         let shafts = crate::sun_shafts::SunShafts::new(
             &device,
             world_format,
@@ -1125,8 +1080,7 @@ impl Renderer {
             height,
             samples,
         );
-        let screen_blend =
-            crate::screen_blend::ScreenBlend::new(&device, gamma.scene_view(), width, height);
+        let screen_blend = crate::screen_blend::ScreenBlend::new(&device, width, height);
 
         let lib = material_lib(fs);
         let marks = mark_pass::MarkPass::new(
@@ -1169,7 +1123,6 @@ impl Renderer {
             camera_buf,
             camera_bg,
             moved_cams: Vec::new(),
-            fx_lights_buf,
             shadow_off,
             material_layout,
             stage_layout,
@@ -1266,14 +1219,13 @@ impl Renderer {
     }
 }
 
-/// The camera group (`camera_layout`): the Camera block, the fx lights,
-/// `vc_shadows`' receiver inputs, `r_textureMode`'s samplers, CoD2's
-/// dynamic shadow and CoD4's sun shadow map.
+/// The camera group (`camera_layout`): the Camera block, `vc_shadows`'
+/// receiver inputs, `r_textureMode`'s samplers, CoD2's dynamic shadow and
+/// CoD4's sun shadow map.
 fn camera_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     camera: &wgpu::Buffer,
-    fx_lights: &wgpu::Buffer,
     recv: &shadows::Receive<'_>,
     tex: &TexSamplers,
     dyn_shadow: &wgpu::TextureView,
@@ -1289,10 +1241,6 @@ fn camera_bind_group(
             wgpu::BindGroupEntry {
                 binding: 0,
                 resource: camera.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: fx_lights.as_entire_binding(),
             },
             r0,
             r1,

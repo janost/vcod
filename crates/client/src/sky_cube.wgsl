@@ -10,6 +10,7 @@ struct Camera {
     view_proj: mat4x4<f32>,
     // .y identityLight
     time_pad: vec4<f32>,
+    // xyz view origin
     eye_fog_mode: vec4<f32>,
     fog_color_density: vec4<f32>,
     fog_range: vec4<f32>,
@@ -18,12 +19,6 @@ struct Camera {
 @group(0) @binding(0) var<uniform> camera: Camera;
 
 @group(1) @binding(0) var t_sky: texture_cube<f32>;
-
-struct SkyEye {
-    // xyz view origin
-    eye: vec4<f32>,
-};
-@group(2) @binding(0) var<uniform> sky_eye: SkyEye;
 
 struct VsIn {
     @location(0) pos: vec3<f32>,
@@ -38,7 +33,7 @@ struct VsOut {
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
     var out: VsOut;
-    out.clip = camera.view_proj * vec4<f32>(in.pos + sky_eye.eye.xyz, 1.0);
+    out.clip = camera.view_proj * vec4<f32>(in.pos + camera.eye_fog_mode.xyz, 1.0);
     out.dir = in.pos;
     return out;
 }

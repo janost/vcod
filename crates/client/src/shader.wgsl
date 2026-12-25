@@ -17,14 +17,6 @@ struct Camera {
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
-// The frame's first eight fx lights. No entry point reads them since the
-// props relight on the CPU (renderer/prop_relight.rs); group 0 keeps the slot.
-struct FxLights {
-    pos_radius: array<vec4<f32>, 8>,
-    color: array<vec4<f32>, 8>,
-}
-@group(0) @binding(1) var<uniform> fx_lights: FxLights;
-
 @group(1) @binding(0) var t_diffuse: texture_2d<f32>;
 @group(1) @binding(1) var t_lightmap: texture_2d<f32>;
 @group(1) @binding(3) var s_lightmap: sampler;
