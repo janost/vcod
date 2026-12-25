@@ -86,8 +86,8 @@ fn ankle_deep_water_wades_at_retails_scale() {
 /// `PM_StepSlideMove` (0x34fbc) takes its down pass on every grounded frame.
 #[test]
 fn walking_a_slope_never_leaves_the_ground() {
-    // 5 degrees over 300 units, then level ground at the top: the crest
-    // is what a walker used to launch off.
+    // 5 degrees over 300 units, then level ground at the top: a walker must not launch off the
+    // crest.
     let w = crate::collision::ramp_test_world(5.0, 0.0, 300.0);
     let w = MoveWorld::bare(&w);
     let mut ps = PlayerState::spawn(Vec3::new(-200.0, 0.0, 1.0), 0.0);

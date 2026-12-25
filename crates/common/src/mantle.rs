@@ -152,9 +152,8 @@ impl<C: Clip> MantleAnims<C> {
         C::turn(v, st.yaw)
     }
 
-    /// Where the anims end a mantle under way from `origin`, and their whole
-    /// length in ms. INFERRED: retail stores the start's end and the two
-    /// anims' lengths.
+    /// Where the anims end a mantle under way from `origin`, and their whole length in ms. Not
+    /// measured: retail stores the start's end and the two anims' lengths.
     pub fn end_and_duration(&self, st: &MantleState, origin: Vec3) -> (Vec3, i32) {
         let (up, over) = self.lengths(st);
         let total = up + over;

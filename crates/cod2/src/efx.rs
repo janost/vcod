@@ -516,9 +516,6 @@ fn err<T>(msg: String) -> Result<T, ParseError> {
     Err(ParseError(msg))
 }
 
-// ---------------------------------------------------------------------
-// GenericParser2: the text into groups, pairs and lists.
-
 /// A value: a pair's text to the end of its line, or a `[ ... ]` list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -679,9 +676,6 @@ pub fn parse_tree(text: &[u8]) -> Result<Group, ParseError> {
 /// How deep groups may nest. A stock effect nests a primitive's channel
 /// under the top level; the cap keeps a hostile file off the native stack.
 const MAX_GROUP_DEPTH: u32 = 16;
-
-// ---------------------------------------------------------------------
-// The primitive's keys.
 
 /// `sscanf("%f %f ...")`: the leading numbers, stopping at the first word
 /// that is not one.
