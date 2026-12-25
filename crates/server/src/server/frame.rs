@@ -724,6 +724,69 @@ mod tests {
         assert_eq!([at[0], at[1]], [snapped.x, snapped.y]);
     }
 
+    /// Over a wall 30 high the blast finds a standing player's two top
+    /// probes and none of a crouched or prone one's (combat doc 14.3).
+    #[test]
+    fn a_script_s_blast_measures_a_player_in_his_stance() {
+        use vcod_common::net::msg::{WBUTTON_CROUCH, WBUTTON_PRONE};
+        let taken = |wbuttons: u8| {
+            let now = Instant::now();
+            let mut sv = Server::new(cfg(), now);
+            let wall = [(
+                glam::Vec3::new(60.0, -512.0, 0.0),
+                glam::Vec3::new(70.0, 512.0, 30.0),
+            )];
+            sv.load_world(World {
+                collision: test_world(&wall),
+                vis: vcod_common::bsp::Visibility::none(),
+                spawn: ([100.0, 0.0, 1.0], 0.0),
+                spawn_points: Vec::new(),
+                spawns: Vec::new(),
+                hazards: Vec::new(),
+                rubble: Vec::new(),
+                nav_cover: Vec::new(),
+                nav_goals: Vec::new(),
+                prop_areas: None,
+            });
+            let mut rt = crate::game::script::ScriptRuntime::for_test_at(
+                crate::game::script::CALLBACK_SETUP,
+                "main() {}\n\
+                 boom() { self.took = 0; radiusDamage((0, 0, 8), 300, 30, 30); }\n\
+                 CodeCallback_PlayerDamage(inflictor, attacker, damage, flags, mod, weapon, \
+                 point, dir, hitloc) { self.took = damage; }\n",
+            );
+            rt.host.world = sv.game.world.clone();
+            install_script(&mut sv, rt);
+            let _nc = begun(&mut sv, now);
+            sv.tick(now);
+            sv.place_client(0, [100.0, 0.0, 1.0], 180.0);
+            let rt = sv.game.module.script.as_mut().unwrap();
+            rt.set_client_state_for_test(0, "playing");
+            rt.host.clients[0].vitals.health = 100;
+            for i in 1..=40 {
+                let c = sv.core.clients[0].as_mut().unwrap();
+                let cmd = UserCmd {
+                    server_time: c.last_processed_st + 50,
+                    wbuttons,
+                    ..NULL_USERCMD
+                };
+                c.pending.push(cmd.into());
+                if i == 40 {
+                    let rt = sv.game.module.script.as_mut().unwrap();
+                    let victim = rt.client_entity(0).unwrap();
+                    rt.start_thread_for_test(victim, "boom");
+                }
+                sv.tick_frames(now, 1);
+            }
+            assert_eq!(sv.script_aborts(), Vec::<String>::new());
+            let rt = sv.game.module.script.as_mut().unwrap();
+            rt.client_field(0, "took")
+        };
+        assert_eq!(taken(0).as_deref(), Some("20"), "standing");
+        assert_eq!(taken(WBUTTON_CROUCH).as_deref(), Some("0"), "crouched");
+        assert_eq!(taken(WBUTTON_PRONE).as_deref(), Some("0"), "prone");
+    }
+
     /// The frag a killed thrower drops is another's like any: behind a bot's
     /// back, 250 off, it is nothing to the bot. In front of it, it is noticed.
     #[test]

@@ -471,8 +471,7 @@ fn notify_death(cx: &mut Cx, victim: Option<Target>, attacker: Value) {
 /// whole walk still ends before the calling thread's next line.
 ///
 /// The position each victim is measured at is its `origin` field, the copy
-/// `Server` mirrors from the sim every frame; its box and eye are the
-/// standing ones, since the host does not carry a stance.
+/// `Server` mirrors from the sim every frame, with its box and eye.
 pub fn radius_damage(
     host: &mut GameHost,
     cx: &mut Cx,
@@ -582,8 +581,16 @@ pub fn blast_step(host: &mut GameHost, cx: &mut Cx) {
         let Value::Vector(stands) = host.get_field(cx, id, origin_field) else {
             continue;
         };
-        let link = Vec3::from(host.clients[slot].link_origin);
-        let victim = standing_victim(slot, Vec3::from(stands), link);
+        let origin = Vec3::from(stands);
+        let (mins, maxs) = host.client_box(slot);
+        let victim = crate::game::combat::BlastVictim {
+            slot,
+            origin,
+            link_origin: host.clients[slot].link_origin.into(),
+            mins: mins.into(),
+            maxs: maxs.into(),
+            eye: origin + host.clients[slot].eye_offset,
+        };
         let bodies = blast_bodies(host, cx);
         let world = host.world.clone();
         let models = host.blast_models(cx, id);
@@ -723,26 +730,6 @@ fn blast_entity(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     for (event, args) in host.damage_nonclient(cx, id, damage, attacker, &hit) {
         let event = cx.intern_folded(event);
         cx.notify(Target::Entity(id), event, args);
-    }
-}
-
-/// A client as a blast candidate, standing: the box and the eye height
-/// `CanDamage` needs (combat doc, 14.3), which is all a script-side victim
-/// has, its stance living on the sim rather than on the host. `link_origin`
-/// is where its last link put it: a cmd's snapped origin, or a `setOrigin`'s.
-fn standing_victim(
-    slot: usize,
-    origin: Vec3,
-    link_origin: Vec3,
-) -> crate::game::combat::BlastVictim {
-    use vcod_common::pmove::{HALF_WIDTH, Stance};
-    crate::game::combat::BlastVictim {
-        slot,
-        origin,
-        link_origin,
-        mins: Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0),
-        maxs: Vec3::new(HALF_WIDTH, HALF_WIDTH, Stance::Stand.height()),
-        eye: origin + Vec3::Z * Stance::Stand.view_height(),
     }
 }
 

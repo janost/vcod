@@ -885,6 +885,9 @@ pub struct HostClient {
     /// The box height (`maxs.z - mins.z`, by stance), mirrored in with the
     /// entity state, for the height `Drop_Weapon` launches from.
     pub height: f32,
+    /// The eye off the feet, lean included, mirrored in with the height:
+    /// what `CanDamage` probes a client from (combat doc 14.3).
+    pub eye_offset: glam::Vec3,
     /// `r.currentOrigin` at the last link, mirrored with the height and
     /// moved by `setOrigin`: where the `radiusDamage` walk finds the box
     /// (combat doc 14.3).
@@ -945,6 +948,7 @@ impl Default for HostClient {
             old_buttons: 0,
             grenade_ms: 0,
             height: vcod_common::pmove::HEIGHT_STAND,
+            eye_offset: glam::Vec3::Z * vcod_common::pmove::Stance::Stand.view_height(),
             link_origin: [0.0; 3],
             entity_state: None,
             body: None,
@@ -974,6 +978,7 @@ impl HostClient {
             prone_cone: old.prone_cone,
             lookat: old.lookat,
             height: old.height,
+            eye_offset: old.eye_offset,
             link_origin: old.link_origin,
             entity_state: old.entity_state,
             body: old.body,
@@ -4141,6 +4146,7 @@ mod tests {
             "old_buttons": h.clients[s].old_buttons,
             "grenade_ms": h.clients[s].grenade_ms,
             "height": h.clients[s].height,
+            "eye_offset": h.clients[s].eye_offset,
             "link_origin": h.clients[s].link_origin,
             "entity_state": h.clients[s].entity_state,
             "body": h.clients[s].body,
@@ -4211,6 +4217,7 @@ mod tests {
         host.clients[s].old_buttons = 1;
         host.clients[s].grenade_ms = 500;
         host.clients[s].height = 30.0;
+        host.clients[s].eye_offset = glam::Vec3::ONE;
         host.clients[s].link_origin = [1.0, 2.0, 3.0];
         host.clients[s].entity_state = Some(vcod_common::net::msg::EntityState::null(
             &vcod_common::net::protocol::PROTOCOL_V1,
@@ -4238,6 +4245,7 @@ mod tests {
             "prone_cone",
             "lookat",
             "height",
+            "eye_offset",
             "link_origin",
             "entity_state",
             "body",

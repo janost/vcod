@@ -324,7 +324,8 @@ fn client_spawn(
     // so the spawning thread reads the origin the think left. The sim moves
     // in the frame's spawn pass (`Server`); this is the same think on a
     // fresh sim, for script and the link.
-    let (moved, view_yaw, cone, height, touched) = spawn_think(host, slot, mode, origin, angles[1]);
+    let (moved, view_yaw, cone, (height, eye_offset), touched) =
+        spawn_think(host, slot, mode, origin, angles[1]);
     // The think's `ClientThink_real` ends in `ClientImpacts`, inside the
     // builtin.
     let touch = cx.intern_folded("touch");
@@ -401,6 +402,7 @@ fn client_spawn(
     // `ClientSpawn` writes the standing `playerMaxs` (0x427a5) and its think
     // copies pmove's box over it (gsc object model doc 22.3).
     host.clients[slot].height = height;
+    host.clients[slot].eye_offset = eye_offset;
     host.link_client(slot, moved, host.client_box(slot), contents, playing);
     host.move_client_body(slot, playing.then_some(moved));
     host.client_spawns.push(SpawnRequest {
@@ -469,7 +471,7 @@ fn spawn_think(
     [f32; 3],
     f32,
     Option<vcod_common::pmove::ProneCone>,
-    f32,
+    (f32, glam::Vec3),
     Vec<u32>,
 ) {
     let last = host.clients[slot].last_cmd;
@@ -483,7 +485,7 @@ fn spawn_think(
                 origin,
                 yaw_deg,
                 None,
-                vcod_common::pmove::HEIGHT_STAND,
+                (vcod_common::pmove::HEIGHT_STAND, sim.eye_offset()),
                 Vec::new(),
             );
         }
@@ -500,12 +502,12 @@ fn spawn_think(
     let (think, touched) = sim.spawn_think_on(&last, host.level_time_ms, world);
     let view = vcod_common::pmove::cmd::view_angles(think.angles, sim.delta_angles());
     let cone = vcod_common::pmove::ProneCone::of(&sim.ps);
-    let height = sim.ps.box_height();
+    let build = (sim.ps.box_height(), sim.eye_offset());
     (
         if moved { sim.origin() } else { origin },
         view[1],
         cone,
-        height,
+        build,
         touched,
     )
 }
