@@ -12,8 +12,7 @@
 //! left out, but for the `drop` line, whose thrown start is not what this
 //! gate measures.
 //!
-//! `SATCHEL_REPORT=1` prints both sides' lines. Needs `COD_DIR` at a UO
-//! install; without the paks it returns early.
+//! Needs `COD_DIR` at a UO install; without the paks it returns early.
 
 use crate::common;
 use vcod_common::net::Msec;
@@ -151,9 +150,5 @@ fn a_satchel_and_a_binocular_take_their_own_slots_and_a_swap_s_drop_stays_as_on_
         .collect();
     let log = ours(fs);
     let mine: Vec<String> = log.iter().filter_map(|l| key(l)).collect();
-    if std::env::var_os("SATCHEL_REPORT").is_some() {
-        eprintln!("retail:\n  {}", theirs.join("\n  "));
-        eprintln!("ours:\n  {}", log.join("\n  "));
-    }
     assert_eq!(mine, theirs, "ours:\n{}", log.join("\n"));
 }

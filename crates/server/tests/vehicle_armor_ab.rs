@@ -13,12 +13,9 @@
 //! `probe_profile 1`: level `bulletTrace`s across the seated rider from
 //! the vehicle's right, which the silhouette tests compare ray for ray.
 //!
-//! `ARMOR_REPORT=1` prints both logs; in the silhouette runs
-//! `ARMOR_BONES=1` adds the probe's `probe_bones` lines, `ARMOR_FIXTURE=<path>`
-//! replays another capture's seat times, joining as much later as its
-//! placement came, its shooter as late as its own and both clients' cmds
-//! on its `CMDS` lines (prefixed `target` and `shooter`) when it has them,
-//! and `ARMOR_LATE=<ms>` overrides that join.
+//! `ARMOR_FIXTURE=<path>` runs a silhouette test on another capture: its
+//! seat times, its joins and both clients' `CMDS` lines (prefixed `target`
+//! and `shooter`).
 //! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
@@ -453,11 +450,6 @@ fn sweep(log: &[String]) -> Sweep {
 /// about five); and over the seat, within 1.5 a step on average.
 fn compare_sweep(map: &str, fixture: &str, ours: &[String]) {
     let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
-    if std::env::var("ARMOR_REPORT").is_ok() {
-        for l in ours.iter().filter(|l| l.contains("PROBE")) {
-            eprintln!("ours   {}", l.trim());
-        }
-    }
     assert_eq!(
         phases(ours),
         phases(&retail),
@@ -587,11 +579,6 @@ fn profiles(log: &[String]) -> Vec<Profile> {
 /// as on retail, each within a quarter unit of retail's.
 fn compare_silhouettes(map: &str, fixture: &str, ours: &[String]) {
     let retail: Vec<String> = fixture.lines().map(str::to_string).collect();
-    if std::env::var("ARMOR_REPORT").is_ok() {
-        for l in ours.iter().filter(|l| l.contains("PROBE")) {
-            eprintln!("ours   {}", l.trim());
-        }
-    }
     let (rp, op) = (profiles(&retail), profiles(ours));
     let seats = |p: &[Profile]| p.iter().map(|(s, _)| *s).collect::<Vec<_>>();
     assert_eq!(seats(&op), seats(&rp), "the seats profiled");
@@ -635,16 +622,12 @@ fn silhouettes(map: &str, vehicletype: &str, fixture: &str, late_ms: i64) {
     if vehicletype == "willyjeep_mp" {
         cvars.push(("probe_side", "75"));
     }
-    if std::env::var("ARMOR_BONES").is_ok() {
-        cvars.push(("probe_bones", "1"));
-    }
     let alt = std::env::var("ARMOR_FIXTURE")
         .ok()
         .map(|p| std::fs::read_to_string(p).unwrap());
     let fixture = alt.as_deref().unwrap_or(fixture);
     let late_ms = late_for(fixture, late_ms);
     let spawn = Some(logged_spawn(fixture));
-    let late_ms = std::env::var("ARMOR_LATE").map_or(late_ms, |v| v.parse().unwrap());
     // The capture's shooter joins as late as it did and both clients send
     // its cmds: the aim sweep's traces stamp the rider's bones on its clock.
     let shooter_ms = shooter_place_of(fixture) - place_of(fixture);

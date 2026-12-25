@@ -10,8 +10,7 @@
 //! `commandTime`.
 //!
 //! The older captures log no `vLadderVec`, so a rebased run on the rungs takes the
-//! normal the probe faced, square into the rungs. Set
-//! `LADDER_REPORT=1` to print every snapshot's delta. Needs `COD_DIR`;
+//! normal the probe faced, square into the rungs. Needs `COD_DIR`;
 //! without the paks the replay returns early, save the taped one at the
 //! end (docs/dev/testing.md, "Trace tapes").
 
@@ -187,6 +186,16 @@ struct Row {
     ours_rebased: PlayerState,
 }
 
+impl Row {
+    fn off(&self, ours: &PlayerState, d: Delta) -> String {
+        let r = &self.retail;
+        format!(
+            "{} ct={}: retail at {} v {}, ours at {} v {}, {d:?}",
+            self.phase, r.ct, r.origin, r.velocity, ours.origin, ours.velocity
+        )
+    }
+}
+
 fn replay(
     lines: &[Line],
     yaw: f32,
@@ -282,43 +291,6 @@ fn size(d: Delta) -> f32 {
     d.dz.abs().max(d.dxy)
 }
 
-fn report(rows: &[Row]) {
-    if std::env::var_os("LADDER_REPORT").is_none() {
-        return;
-    }
-    for r in rows {
-        let (o, v) = (r.retail.origin, r.retail.velocity);
-        let (f, b) = (&r.ours_free, &r.ours_rebased);
-        println!(
-            "{:<15} ct={} retail [{},{},{}] v [{:.1},{:.1},{:.1}] fl={:#x} | free dz={:e} dxy={:e} v [{:.1},{:.1},{:.1}] | rebased dz={:e} dxy={:e} v [{:.1},{:.1},{:.1}]{}",
-            r.phase,
-            r.retail.ct,
-            o.x,
-            o.y,
-            o.z,
-            v.x,
-            v.y,
-            v.z,
-            r.retail.pm_flags,
-            r.free.dz,
-            r.free.dxy,
-            f.velocity.x,
-            f.velocity.y,
-            f.velocity.z,
-            r.rebased.dz,
-            r.rebased.dxy,
-            b.velocity.x,
-            b.velocity.y,
-            b.velocity.z,
-            if r.rebased.ladder_disagrees {
-                " ladder!"
-            } else {
-                ""
-            },
-        );
-    }
-}
-
 fn load() -> Option<(CollisionWorld, vcod_server::weapons::WeaponTable)> {
     let fs = vcod_common::testing::game_fs()?;
     let bsp_path = fs.resolve_map("mp_ship").expect("map in the mounted paks");
@@ -381,7 +353,6 @@ fn the_ladder_mover_climbs_where_retail_does() {
 
 fn check(name: &str, rows: &[Row]) {
     assert!(rows.len() > 150, "only {} snapshots", rows.len());
-    report(rows);
     let mut worst: BTreeMap<&str, (f32, f32, f32)> = BTreeMap::new();
     for r in rows {
         let w = worst.entry(&r.phase).or_default();
@@ -402,17 +373,13 @@ fn check(name: &str, rows: &[Row]) {
         );
         assert!(
             size(r.rebased) == 0.0 && r.rebased.dv == 0.0,
-            "{name} {} ct={}: rebased {:?}",
-            r.phase,
-            r.retail.ct,
-            r.rebased
+            "{name} rebased {}",
+            r.off(&r.ours_rebased, r.rebased)
         );
         assert!(
             size(r.free) == 0.0,
-            "{name} {} ct={}: free {:?}",
-            r.phase,
-            r.retail.ct,
-            r.free
+            "{name} free {}",
+            r.off(&r.ours_free, r.free)
         );
     }
 }
@@ -489,7 +456,6 @@ fn a_15_grab_waits_for_the_trace_along_the_normal() {
         });
         let lines = fixture(name);
         let rows = replay(&lines, 240.0, rules, &world, weapons.defs());
-        report(&rows);
         // The snapshots past the turn, when the walk starts.
         let walk: Vec<&Row> = rows
             .iter()
@@ -511,10 +477,8 @@ fn a_15_grab_waits_for_the_trace_along_the_normal() {
             );
             assert!(
                 size(r.rebased) == 0.0 && r.rebased.dv == 0.0,
-                "{name} {} ct={}: rebased {:?}",
-                r.phase,
-                r.retail.ct,
-                r.rebased
+                "{name} rebased {}",
+                r.off(&r.ours_rebased, r.rebased)
             );
         }
         ran += 1;

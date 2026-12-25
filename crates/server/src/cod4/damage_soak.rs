@@ -8,8 +8,6 @@
 //! must lose health; the cmds come a 120 ms link behind the server's
 //! clock, so every shot rewinds the bodies
 //! (docs/research/cod4-combat.md 10.7). Needs `COD4_DIR`.
-//!
-//! `SOAK_REPORT=1` prints every step.
 
 use std::time::{Duration, Instant};
 
@@ -175,9 +173,6 @@ pub(super) fn aim_cmd(
 
 impl Soak {
     fn say(&mut self, svs: i32, s: String) {
-        if std::env::var_os("SOAK_REPORT").is_some() {
-            eprintln!("{svs} step {} {s}", self.step);
-        }
         self.log.push(format!("{svs} step {} {s}", self.step));
     }
 

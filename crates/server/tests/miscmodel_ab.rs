@@ -4,7 +4,7 @@
 //! its grown stored bounds short of the best fraction so far, meets another
 //! point than a clip of every triangle at once (combat doc 2.7.2). 1.1d,
 //! 1.5b and UO log the same rows; each test needs `COD_DIR` at its install
-//! and returns early without. `MM_REPORT=1` prints both logs.
+//! and returns early without.
 
 use crate::common;
 
@@ -36,7 +36,8 @@ fn traces(text: impl IntoIterator<Item = String>) -> Vec<(String, String, f32, [
         .collect()
 }
 
-fn gate(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, map: &str, fixture: &str) {
+fn gate(fs: Option<vcod_common::pk3::Pk3Fs>, proto: &'static Cod1Wire, map: &str, fixture: &str) {
+    let Some(fs) = fs else { return };
     let (mut sv, mut now) = common::Boot {
         proto: Some(proto),
         script: Some(SCRIPT),
@@ -45,10 +46,6 @@ fn gate(fs: vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire, map: &str, fixtur
     .start(fs);
     common::run_alone(&mut sv, &mut now, 1500);
     let ours = sv.script_log().to_vec();
-    if std::env::var_os("MM_REPORT").is_some() {
-        ours.iter().for_each(|l| eprintln!("ours   {l}"));
-        fixture.lines().for_each(|l| eprintln!("retail {l}"));
-    }
     let (r, o) = (traces(fixture.lines().map(str::to_string)), traces(ours));
     assert!(r.len() >= 3, "{r:?}");
     assert_eq!(o.len(), r.len(), "{o:?}");
@@ -70,10 +67,12 @@ const CHATEAU: &str = include_str!("fixtures/miscmodel/mp_chateau-miscmodel.txt"
 #[test]
 fn a_static_model_clips_surface_by_surface() {
     for (map, fixture) in [("mp_depot", DEPOT), ("mp_chateau", CHATEAU)] {
-        let Some(fs) = vcod_common::testing::game_fs_11() else {
-            return;
-        };
-        gate(fs, &PROTOCOL_V1, map, fixture);
+        gate(
+            vcod_common::testing::game_fs_11(),
+            &PROTOCOL_V1,
+            map,
+            fixture,
+        );
     }
 }
 
@@ -81,10 +80,12 @@ fn a_static_model_clips_surface_by_surface() {
 #[test]
 fn a_static_model_clips_surface_by_surface_on_15() {
     for (map, fixture) in [("mp_depot", DEPOT), ("mp_chateau", CHATEAU)] {
-        let Some(fs) = vcod_common::testing::game_fs_15() else {
-            return;
-        };
-        gate(fs, &PROTOCOL_V6, map, fixture);
+        gate(
+            vcod_common::testing::game_fs_15(),
+            &PROTOCOL_V6,
+            map,
+            fixture,
+        );
     }
 }
 
@@ -92,9 +93,6 @@ fn a_static_model_clips_surface_by_surface_on_15() {
 #[test]
 fn a_static_model_clips_surface_by_surface_on_uo() {
     for (map, fixture) in [("mp_depot", DEPOT), ("mp_chateau", CHATEAU)] {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        gate(fs, &PROTOCOL_V22, map, fixture);
+        gate(vcod_common::testing::uo_fs(), &PROTOCOL_V22, map, fixture);
     }
 }

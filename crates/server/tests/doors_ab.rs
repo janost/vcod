@@ -11,8 +11,6 @@
 //! `constantLight` (cod11-movers.md 26). The replay spawns the client on
 //! the capture's spawn point.
 //!
-//! `DOORS_REPORT=1` prints the differing `PROBE` lines, `DOORS_WIRE=1` the
-//! differing wire lines, `DOORS_DUMP=<dir>` writes both sides of each.
 //! Needs `COD_DIR` at the capture's install; without it the test returns
 //! early.
 
@@ -93,7 +91,7 @@ pub fn check_probe(
     );
     let (lines, frames) = common::direct_replay_frames(fs, proto, MAP, probe, "kar98k_mp", &text);
     let ours = to_done(lines);
-    diff(fixture, &retail, &ours, "DOORS_REPORT");
+    diff(fixture, &retail, &ours);
     // The wire up to the last frame both ran.
     let retail_wire = retail_wire(proto, tag);
     let end = frames.last().map_or(0, |f| f.0);
@@ -102,7 +100,7 @@ pub fn check_probe(
         .filter(|l| time_of(l) <= end)
         .collect();
     let ours_wire = wire_lines(proto, frames.iter().map(|(t, e)| (*t, e)));
-    diff(tag, &retail_wire, &ours_wire, "DOORS_WIRE");
+    diff(tag, &retail_wire, &ours_wire);
 }
 
 fn time_of(line: &str) -> i32 {
@@ -112,22 +110,7 @@ fn time_of(line: &str) -> i32 {
         .unwrap_or(0)
 }
 
-fn diff(what: &str, retail: &[String], ours: &[String], env: &str) {
-    if let Some(dir) = std::env::var_os("DOORS_DUMP") {
-        let dir = std::path::Path::new(&dir);
-        std::fs::write(dir.join(format!("{env}-retail.txt")), retail.join("\n")).unwrap();
-        std::fs::write(dir.join(format!("{env}-ours.txt")), ours.join("\n")).unwrap();
-    }
-    if std::env::var(env).is_ok_and(|v| v == "1") {
-        for (i, (a, b)) in retail.iter().zip(ours).enumerate() {
-            if a != b {
-                eprintln!("{i}\n retail {a}\n ours   {b}");
-            }
-        }
-        if retail.len() != ours.len() {
-            eprintln!("lengths: retail {} ours {}", retail.len(), ours.len());
-        }
-    }
+fn diff(what: &str, retail: &[String], ours: &[String]) {
     let first = retail.iter().zip(ours).position(|(a, b)| a != b);
     assert!(
         first.is_none() && retail.len() == ours.len(),

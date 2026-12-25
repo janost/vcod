@@ -9,7 +9,7 @@
 //! retail's level clock; every HUD element of every snapshot both sent at
 //! one server time is diffed (`test_harness::hud_diffs`), and the server
 //! commands it read, in order (the prematch's `ui_hud_hardcore` among
-//! them). `COD4_PRE_CMDS=1` prints both command lists. Needs `COD4_DIR`.
+//! them). Needs `COD4_DIR`.
 
 use std::collections::VecDeque;
 use std::time::Instant;
@@ -84,15 +84,6 @@ fn the_prematch_hud_matches_retail() {
         timer(&r) && timer(&o),
         "no timer element in the first snapshot"
     );
-    if std::env::var_os("COD4_PRE_CMDS").is_some() {
-        for i in 0..r.commands.len().max(o.commands.len()) {
-            eprintln!(
-                "{i:3} {:70} | {:?}",
-                format!("{:?}", r.commands.get(i)),
-                o.commands.get(i)
-            );
-        }
-    }
     let mut out = Vec::new();
     let texts = |s: &super::test_harness::Side| -> Vec<String> {
         s.commands.iter().map(|(_, c)| c.clone()).collect()

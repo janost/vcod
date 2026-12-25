@@ -7,7 +7,7 @@
 //! snapshot's `commandTime` says retail's did; with a second client
 //! (`<name>-b.txt`, slot 0) both clients' packets run in the order they
 //! were sent and both playerstates are compared. Needs `COD2_DIR`; without
-//! it the test passes. `TURRET_REPORT=1` prints every snapshot's diff.
+//! it the test passes.
 
 use std::rc::Rc;
 
@@ -372,7 +372,6 @@ fn check_player(
 
 fn replay(fx: &Fixture) -> Option<Tally> {
     let (mut level, gun, runs, mut done) = spawned(fx)?;
-    let report = std::env::var_os("TURRET_REPORT").is_some();
     let mut t = Tally::default();
     let main = runs.last().unwrap();
     let mut now = main.side.snaps[0].time;
@@ -477,9 +476,6 @@ fn replay(fx: &Fixture) -> Option<Tally> {
         check("gun events", a == b, format!("{a:?} vs {b:?}"));
         ours_seq = Some(ours_gun.i32("eventSequence"));
         retail_seq = retail_gun.i32("eventSequence");
-        if report {
-            eprintln!("{}: {}", snap.time, bad.join("; "));
-        }
         t.mismatches
             .extend(bad.into_iter().map(|b| format!("{}: {b}", snap.time)));
     }

@@ -18,9 +18,8 @@
 //! 1.5's and UO's spawn think lies the held prone down along it
 //! (cod15-movement.md 4.2, "The spawn's lie-down").
 //!
-//! `PB_REPORT=1` prints both logs, `PB_TRACE=1` our snapshots,
-//! `PB_FIXTURE=<path>` runs a `probe_rays` gate against another capture. The tests need `COD_DIR` at the install
-//! each names and return early without.
+//! The tests need `COD_DIR` at the install each names and return early
+//! without.
 
 use crate::common;
 
@@ -134,22 +133,6 @@ fn ours(
             body = ["fTorsoHeight", "fTorsoPitch", "fWaistPitch"]
                 .map(|n| f32::from_bits(s.ps.field_i32(cl.protocol(), n) as u32));
             dir = f32::from_bits(s.ps.field_i32(cl.protocol(), "proneDirection") as u32);
-            if std::env::var_os("PB_TRACE").is_some() {
-                let i = |n: &str| s.ps.field_i32(cl.protocol(), n);
-                eprintln!(
-                    "SNAP t={} ct={} pm_time={} lerp={} target={} pm_flags={:#x} view={} dir={dir} body={body:?} z={} legs={} torso={}",
-                    s.server_time,
-                    i("commandTime"),
-                    i("pm_time"),
-                    i("viewHeightLerpTime"),
-                    i("viewHeightTarget"),
-                    i("pm_flags"),
-                    s.ps.viewangles(cl.protocol())[1],
-                    f32::from_bits(i("origin[2]") as u32),
-                    i("legsAnim"),
-                    i("torsoAnim"),
-                );
-            }
         }
         if sv.script_log().iter().any(|l| l.starts_with("PROBE done")) {
             break;
@@ -215,14 +198,14 @@ fn retail_dir(fixture: &str) -> Option<f32> {
         .find_map(|l| l.split_once(" dir=")?.1.split(' ').next()?.parse().ok())
 }
 
-fn check(fs: vcod_common::pk3::Pk3Fs, map: &str, spot: &str, yaw: f32, fixture: &str) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, map: &str, spot: &str, yaw: f32, fixture: &str) {
     check_spawn(fs, map, spot, yaw, None, fixture, true);
 }
 
 /// `bones` false leaves the bones out, for a run whose clip timing ours
 /// still misses (named at the caller).
 fn check_spawn(
-    fs: vcod_common::pk3::Pk3Fs,
+    fs: Option<vcod_common::pk3::Pk3Fs>,
     map: &str,
     spot: &str,
     yaw: f32,
@@ -230,6 +213,7 @@ fn check_spawn(
     fixture: &str,
     bones: bool,
 ) {
+    let Some(fs) = fs else { return };
     let retail: Vec<String> = fixture
         .lines()
         .filter(|l| l.starts_with("PROBE"))
@@ -241,10 +225,6 @@ fn check_spawn(
             ((rd - dir + 180.0).rem_euclid(360.0) - 180.0).abs() <= BODY_NEAR,
             "{spot}: retail's proneDirection {rd}, ours {dir}"
         );
-    }
-    if std::env::var_os("PB_REPORT").is_some() {
-        ours.iter().for_each(|l| eprintln!("ours {l}"));
-        retail.iter().for_each(|l| eprintln!("retail {l}"));
     }
     let rb = retail_body(fixture);
     assert!(
@@ -273,11 +253,8 @@ fn check_spawn(
 /// the body over the grade.
 #[test]
 fn a_prone_body_on_the_mp_carentan_mound_poses_like_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_11(),
         "mp_carentan",
         "mound",
         270.0,
@@ -287,11 +264,8 @@ fn a_prone_body_on_the_mp_carentan_mound_poses_like_retail() {
 
 #[test]
 fn a_prone_body_on_flat_ground_poses_like_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_11(),
         "mp_carentan",
         "flat",
         225.0,
@@ -302,11 +276,8 @@ fn a_prone_body_on_flat_ground_poses_like_retail() {
 /// probe_scriptmodel's prone target on mp_brecourt's field.
 #[test]
 fn a_prone_body_on_the_mp_brecourt_field_poses_like_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_11(),
         "mp_brecourt",
         "brecourt",
         270.0,
@@ -316,11 +287,8 @@ fn a_prone_body_on_the_mp_brecourt_field_poses_like_retail() {
 
 #[test]
 fn a_prone_body_on_the_mp_carentan_mound_poses_like_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_15(),
         "mp_carentan",
         "mound",
         270.0,
@@ -330,11 +298,8 @@ fn a_prone_body_on_the_mp_carentan_mound_poses_like_15() {
 
 #[test]
 fn a_prone_body_on_flat_ground_poses_like_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_15(),
         "mp_carentan",
         "flat",
         225.0,
@@ -344,11 +309,8 @@ fn a_prone_body_on_flat_ground_poses_like_15() {
 
 #[test]
 fn a_prone_body_on_the_mp_brecourt_field_poses_like_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::game_fs_15(),
         "mp_brecourt",
         "brecourt",
         270.0,
@@ -358,11 +320,8 @@ fn a_prone_body_on_the_mp_brecourt_field_poses_like_15() {
 
 #[test]
 fn a_prone_body_on_the_mp_carentan_mound_poses_like_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::uo_fs(),
         "mp_carentan",
         "mound",
         270.0,
@@ -372,11 +331,8 @@ fn a_prone_body_on_the_mp_carentan_mound_poses_like_uo() {
 
 #[test]
 fn a_prone_body_on_flat_ground_poses_like_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::uo_fs(),
         "mp_carentan",
         "flat",
         225.0,
@@ -386,11 +342,8 @@ fn a_prone_body_on_flat_ground_poses_like_uo() {
 
 #[test]
 fn a_prone_body_on_the_mp_brecourt_field_poses_like_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check(
-        fs,
+        vcod_common::testing::uo_fs(),
         "mp_brecourt",
         "brecourt",
         270.0,
@@ -404,11 +357,8 @@ fn a_prone_body_on_the_mp_brecourt_field_poses_like_uo() {
 /// (cod15-movement.md 4.2, "The spawn's lie-down").
 #[test]
 fn a_spawn_lies_down_on_its_own_yaw_like_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check_spawn(
-        fs,
+        vcod_common::testing::game_fs_11(),
         "mp_brecourt",
         "brecourt",
         270.0,
@@ -420,11 +370,8 @@ fn a_spawn_lies_down_on_its_own_yaw_like_retail() {
 
 #[test]
 fn a_spawn_lies_down_on_its_own_yaw_like_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check_spawn(
-        fs,
+        vcod_common::testing::game_fs_15(),
         "mp_brecourt",
         "brecourt",
         270.0,
@@ -436,11 +383,8 @@ fn a_spawn_lies_down_on_its_own_yaw_like_15() {
 
 #[test]
 fn a_spawn_lies_down_on_its_own_yaw_like_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check_spawn(
-        fs,
+        vcod_common::testing::uo_fs(),
         "mp_brecourt",
         "brecourt",
         270.0,
@@ -517,7 +461,7 @@ fn steps(a: f32, b: f32) -> i64 {
 /// every ray's stop on the body within `tol` of retail's float (0 for its
 /// bits).
 fn check_rays(
-    fs: vcod_common::pk3::Pk3Fs,
+    fs: Option<vcod_common::pk3::Pk3Fs>,
     map: &str,
     spot: &str,
     yaw: f32,
@@ -525,10 +469,7 @@ fn check_rays(
     fixture: &str,
     tol: f32,
 ) {
-    let read = std::env::var("PB_FIXTURE")
-        .ok()
-        .map(|p| std::fs::read_to_string(p).unwrap());
-    let fixture = read.as_deref().unwrap_or(fixture);
+    let Some(fs) = fs else { return };
     let retail: Vec<String> = fixture
         .lines()
         .filter(|l| l.starts_with("PROBE"))
@@ -538,7 +479,6 @@ fn check_rays(
     let (rf, of) = (ray_frames(&retail), ray_frames(&ours));
     assert_eq!(rf.len(), 2, "{retail:?}");
     assert_eq!(of.len(), rf.len(), "{ours:?}");
-    let report = std::env::var_os("PB_REPORT").is_some();
     let mut off = Vec::new();
     for (f, (r, o)) in rf.iter().zip(&of).enumerate() {
         let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() <= tol);
@@ -577,10 +517,6 @@ fn check_rays(
             }
         }
     }
-    if report {
-        ours.iter().for_each(|l| eprintln!("ours {l}"));
-        off.iter().for_each(|l| eprintln!("{l}"));
-    }
     assert!(
         off.is_empty(),
         "{} rows off retail's:\n{}",
@@ -594,11 +530,8 @@ fn check_rays(
 /// stops on him within [`RAYS_NEAR_11`] of retail's float.
 #[test]
 fn a_prone_body_on_the_mp_brecourt_field_traces_like_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     check_rays(
-        fs,
+        vcod_common::testing::game_fs_11(),
         "mp_brecourt",
         "brecourt",
         270.0,
@@ -615,11 +548,8 @@ fn a_prone_body_on_the_mp_brecourt_field_traces_like_retail() {
 /// (cod11-combat.md 3.1.4).
 #[test]
 fn a_prone_body_on_the_mp_brecourt_field_traces_like_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     check_rays(
-        fs,
+        vcod_common::testing::game_fs_15(),
         "mp_brecourt",
         "brecourt",
         270.0,
@@ -633,11 +563,8 @@ fn a_prone_body_on_the_mp_brecourt_field_traces_like_15() {
 /// Offensive 1.51b, whose prone idle stands on its keys.
 #[test]
 fn a_prone_body_on_the_mp_brecourt_field_traces_like_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     check_rays(
-        fs,
+        vcod_common::testing::uo_fs(),
         "mp_brecourt",
         "brecourt",
         270.0,

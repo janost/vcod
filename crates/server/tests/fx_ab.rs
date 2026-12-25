@@ -10,7 +10,7 @@
 //! Each `!fx` line is compared with its server time taken from the probe
 //! step before it (`mp_carentan-playfx-log.txt` for retail, the script log
 //! for ours), so the two servers' clocks need not agree, only the frame each
-//! effect reaches the wire on. `FX_REPORT=1` prints both sides.
+//! effect reaches the wire on.
 //!
 //! Needs `COD_DIR`; without the paks it returns early.
 
@@ -167,9 +167,6 @@ fn compare(probe: &str, expect: usize) {
         done_time(&retail_log),
     );
     let ours = fx_view(&ours, &step_times(&our_log), done_time(&our_log));
-    if std::env::var("FX_REPORT").is_ok_and(|v| v == "1") {
-        eprintln!("retail:\n{}\nours:\n{}", retail.join("\n"), ours.join("\n"));
-    }
     assert_eq!(retail.len(), expect, "{retail:#?}");
     assert_eq!(ours, retail);
 }

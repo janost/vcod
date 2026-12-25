@@ -52,11 +52,6 @@ fn set_origin_links_the_player_where_retail_does() {
         return;
     };
     let ours = ours(fs);
-    if std::env::var_os("SETORIGINLINK_REPORT").is_some() {
-        for l in &ours {
-            eprintln!("{l}");
-        }
-    }
     let retail = std::fs::read_to_string("tests/fixtures/setoriginlink/mp_carentan-1.1.txt")
         .expect("the capture");
     assert_eq!(

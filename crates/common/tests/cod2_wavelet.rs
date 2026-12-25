@@ -1,7 +1,6 @@
 //! CoD2's wavelet-compressed `.iwi` images, decoded through the tables in
 //! the install's render DLL (docs/research/cod2-iwi-iwd.md section 4).
-//! Needs `COD2_DIR`. `WAVELET_DUMP=<dir>` writes each image's largest level
-//! as `<name>-<w>x<h>.rgba`.
+//! Needs `COD2_DIR`.
 
 use vcod_common::iwi::{self, Iwi, IwiFormat, IwiHeader};
 use vcod_common::testing::cod2_fs;
@@ -13,7 +12,6 @@ fn cod2_wavelet_images_decode() {
     let Some(fs) = cod2_fs() else { return };
     let dir = std::path::PathBuf::from(std::env::var_os("COD2_DIR").unwrap());
     assert!(iwi::WaveletTables::from_install(&dir).is_some());
-    let dump = std::env::var_os("WAVELET_DUMP").map(std::path::PathBuf::from);
     let mut n = 0;
     for name in fs.names_with_suffix(".iwi") {
         let data = fs.read(&name).unwrap();
@@ -49,15 +47,6 @@ fn cod2_wavelet_images_decode() {
         assert!((0..4).any(|c| hi[c] - lo[c] > 64), "{name}: flat");
         if bitmap == 2 {
             assert_eq!(lo[3], 255, "{name}: format 7 alpha");
-        }
-        if let Some(dir) = &dump {
-            let base = name.rsplit('/').next().unwrap().trim_end_matches(".iwi");
-            let img = iwi.into_image();
-            let vcod_common::assets::ImageData::Rgba8(rgba) = img.data else {
-                unreachable!()
-            };
-            let file = format!("{base}-{}x{}.rgba", img.width, img.height);
-            std::fs::write(dir.join(file), rgba).unwrap();
         }
         n += 1;
     }

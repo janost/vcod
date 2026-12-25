@@ -22,9 +22,8 @@
 //! `rand()` (`tools/re/cod2_rand_trace.c`): the replay takes `G_InitGame`'s
 //! seed and the draws before its start off it, and compares the level time
 //! of each later draw with vcod's (the `rand draws` check).
-//! `COMBAT_REPORT=1` prints every mismatching row; `COMBAT_MISSILES=<name>`
-//! prints that capture's missiles frame by frame, ours over retail's;
-//! `COMBAT_ONLY=<name>` replays that capture alone.
+//! `COMBAT_MISSILES=<name>` prints that capture's missiles frame by frame,
+//! ours over retail's; `COMBAT_ONLY=<name>` replays that capture alone.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -443,10 +442,7 @@ fn show(bits: i32, v: u32) -> String {
 /// What one capture's replay found wrong: check -> (count, first).
 type Found = BTreeMap<String, (usize, String)>;
 
-fn note(found: &mut Found, report: bool, check: &str, what: String) {
-    if report {
-        eprintln!("    {check}: {what}");
-    }
+fn note(found: &mut Found, check: &str, what: String) {
     let e = found.entry(check.to_string()).or_insert((0, what));
     e.0 += 1;
 }
@@ -581,7 +577,7 @@ fn run_cmds(
     }
 }
 
-fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
+fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Found {
     let read = |n: &str| std::fs::read_to_string(format!("{FIXTURES}/{n}.txt")).unwrap();
     let shooter = parse(&read(name));
     let target = parse(&read(&format!("{name}-b")));
@@ -716,7 +712,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
         if ours_t.stats[0] != rt.ps.stats[0] {
             note(
                 &mut found,
-                report,
                 "target health",
                 format!("{row}: ours {} retail {}", ours_t.stats[0], rt.ps.stats[0]),
             );
@@ -731,7 +726,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
                 if a != r {
                     note(
                         &mut found,
-                        report,
                         &format!("{who} {n}"),
                         format!("{row}: ours {} retail {}", show(b, a), show(b, r)),
                     );
@@ -743,7 +737,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
         {
             note(
                 &mut found,
-                report,
                 "shooter rounds",
                 format!(
                     "{row}: [{k}] ours {}+{} retail {}+{}",
@@ -758,7 +751,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
         if retail_missiles.len() != our_missiles.len() {
             note(
                 &mut found,
-                report,
                 "missiles",
                 format!(
                     "{row}: ours {} retail {}",
@@ -791,7 +783,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
                 if x != y {
                     note(
                         &mut found,
-                        report,
                         &format!("missile {n}"),
                         format!("{row}: ours {} retail {}", show(b, x), show(b, y)),
                     );
@@ -806,7 +797,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
         if retail_spent.len() != our_spent.len() {
             note(
                 &mut found,
-                report,
                 "spent missiles",
                 format!(
                     "{row}: ours {} retail {}",
@@ -825,7 +815,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
                 if x != y {
                     note(
                         &mut found,
-                        report,
                         &format!("spent rocket {n}"),
                         format!("{row}: ours {} retail {}", show(b, x), show(b, y)),
                     );
@@ -838,7 +827,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
             if x != y {
                 note(
                     &mut found,
-                    report,
                     "missile eFlags whole",
                     format!("{row}: ours {x:#x} retail {y:#x}"),
                 );
@@ -870,7 +858,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
         };
         note(
             &mut found,
-            report,
             "events",
             format!(
                 "ours [{}] retail [{}]",
@@ -883,7 +870,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
         if ta != tr {
             note(
                 &mut found,
-                report,
                 "event time",
                 format!(
                     "event {}: ours {ta} retail {tr}",
@@ -899,7 +885,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
             if x != y && !close {
                 note(
                     &mut found,
-                    report,
                     &format!("event {n}"),
                     format!(
                         "event {} at {tr}: ours {} retail {}",
@@ -925,9 +910,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
                 at(&our_draws),
                 at(retail)
             );
-            if report {
-                eprintln!("    rand draws: {what}");
-            }
             // Counted by draw, as the other checks by row.
             found.insert("rand draws".to_string(), (wrong.len(), what));
         }
@@ -949,7 +931,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
     if ours.len() != retail.len() {
         note(
             &mut found,
-            report,
             "probe lines",
             format!("ours {ours:?} retail {retail:?}"),
         );
@@ -963,7 +944,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
             if wa.get(k) != wr.get(k) {
                 note(
                     &mut found,
-                    report,
                     &format!("probe {label}"),
                     format!("ours `{a}` retail `{r}`"),
                 );
@@ -975,7 +955,6 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
             {
                 note(
                     &mut found,
-                    report,
                     &format!("probe {label}"),
                     format!("ours `{a}` retail `{r}`"),
                 );
@@ -984,7 +963,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str, report: bool) -> Found {
     }
     let aborts = level.rt.aborts();
     if !aborts.is_empty() {
-        note(&mut found, report, "script errors", aborts.join("; "));
+        note(&mut found, "script errors", aborts.join("; "));
     }
     found
 }
@@ -995,17 +974,13 @@ fn retail_combat_replays_on_cod2_level() {
         return;
     };
     let fs = Rc::new(fs);
-    let report = std::env::var_os("COMBAT_REPORT").is_some();
     let mut unexplained = Vec::new();
     let only = std::env::var("COMBAT_ONLY").ok();
     for name in CAPTURES
         .iter()
         .filter(|n| only.as_deref().is_none_or(|o| o == **n))
     {
-        if report {
-            eprintln!("{name}:");
-        }
-        let found = replay(&fs, name, report);
+        let found = replay(&fs, name);
         eprintln!("{name:<14} {} checks wrong", found.len());
         for (check, (n, first)) in &found {
             let gap = GAPS.iter().find(|g| g.0 == *name && g.1 == check);

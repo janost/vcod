@@ -8,8 +8,7 @@
 //! sends the capture's cmds verbatim, rebased onto our clock and, once a
 //! seat, onto our `delta_angles`, and diffs each snapshot (docs/research/coduo-vehicles.md, "The server").
 //!
-//! `VEHICLE_REPORT=1` prints every snapshot's differences. Needs `COD_DIR`
-//! at a UO install; without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -222,8 +221,7 @@ struct Setup {
     pins: Vec<Vec<vcod_server::game::host::SpawnPin>>,
 }
 
-/// [`board`] with the paks changed first and `setup`'s seed and pins
-/// (`VEHICLE_SEED=<n>` overrides the seed).
+/// [`board`] with the paks changed first and `setup`'s seed and pins.
 fn board_with(
     map: &str,
     vehicletype: &str,
@@ -237,12 +235,8 @@ fn board_with(
     let bsp_path = fs.resolve_map(map).expect("map in the UO paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
     let mut now = Instant::now();
-    let seed = std::env::var("VEHICLE_SEED")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .or(setup.seed);
     let cfg = common::cfg(map, "probe_vehicle");
-    let mut sv = match seed {
+    let mut sv = match setup.seed {
         Some(seed) => vcod_server::Server::with_seed(cfg, now, seed),
         None => vcod_server::Server::new(cfg, now),
     };
@@ -282,14 +276,9 @@ fn board_with(
     // (coduo-vehicles.md 13.7, "The driver's idle").
     for i in 0..2000i64 {
         now += frame;
-        let noboard = std::env::var("VEHICLE_NOBOARD").is_ok();
-        if noboard && placed_at.is_some_and(|at| (i - at) * common::FRAME_MS >= 3000) {
-            break;
-        }
-        let tap = !noboard
-            && placed_at.is_some_and(|at| {
-                (i - at) * common::FRAME_MS >= 2050 && (i - at) * common::FRAME_MS < 2200
-            });
+        let tap = placed_at.is_some_and(|at| {
+            (i - at) * common::FRAME_MS >= 2050 && (i - at) * common::FRAME_MS < 2200
+        });
         if cl.snapshots().newest().is_some() {
             let mut cmd = holding(&cl, if tap { BUTTON_USE } else { 0 });
             cmd.server_time = cmd.server_time.max(last_sent + 1);
@@ -306,22 +295,8 @@ fn board_with(
         if placed_at.is_none() && sv.script_log().iter().any(|l| l.contains("PROBE place")) {
             placed_at = Some(i);
         }
-        if std::env::var("VEHICLE_CMDS").is_ok()
-            && let Some(n) = cl.snapshots().newest()
-        {
-            eprintln!(
-                "board t {} ct {} sent {last_sent}",
-                n.server_time,
-                n.ps.field_i32(&PROTOCOL_V22, "commandTime")
-            );
-        }
         if seated(&cl) {
             break;
-        }
-    }
-    if std::env::var("VEHICLE_REPORT").is_ok() {
-        for l in sv.script_log().iter().filter(|l| l.contains("PROBE")) {
-            eprintln!("{l}");
         }
     }
     assert!(seated(&cl), "never got into the {vehicletype}");
@@ -587,9 +562,8 @@ fn f(v: i32) -> f32 {
 #[derive(Default)]
 struct Tally {
     seen: BTreeMap<String, (usize, usize)>,
-    report: Vec<String>,
-    /// Every miss, by snapshot and field.
-    missed: Vec<(usize, String)>,
+    /// Every miss: its snapshot, its field and both values.
+    missed: Vec<(usize, String, String)>,
 }
 
 impl Tally {
@@ -608,16 +582,12 @@ impl Tally {
         e.0 += 1;
         if !same {
             e.1 += 1;
-            self.missed.push((k, name.to_string()));
             let show = |v: i32| match kind {
                 Kind::Float(_) | Kind::Angle(_) => format!("{}", f(v)),
                 _ => format!("{v}"),
             };
-            self.report.push(format!(
-                "snap {k} {name}: retail {} ours {}",
-                show(r),
-                show(ours)
-            ));
+            let values = format!("retail {} ours {}", show(r), show(ours));
+            self.missed.push((k, name.to_string(), values));
         }
     }
 
@@ -626,18 +596,18 @@ impl Tally {
         let stray: Vec<String> = self
             .missed
             .iter()
-            .filter(|(k, n)| !gaps.iter().any(|g| g.covers(*k, n)))
-            .map(|(k, n)| format!("snap {k} {n}"))
+            .filter(|(k, n, _)| !gaps.iter().any(|g| g.covers(*k, n)))
+            .map(|(k, n, values)| format!("snap {k} {n}: {values}"))
             .collect();
         assert!(
             stray.is_empty(),
-            "{} miss(es) outside the gaps (VEHICLE_REPORT=1 shows the values)\n{}",
+            "{} miss(es) outside the gaps\n{}",
             stray.len(),
             stray.join("\n")
         );
         for g in gaps {
             assert!(
-                self.missed.iter().any(|(k, n)| g.covers(*k, n)),
+                self.missed.iter().any(|(k, n, _)| g.covers(*k, n)),
                 "{} {:?} now matches retail; drop the gap ({})",
                 g.field,
                 g.snaps,
@@ -804,11 +774,6 @@ fn tally(lines: &[Line], ours: &[Sample]) -> Tally {
                     *kind,
                 );
             }
-        }
-    }
-    if std::env::var("VEHICLE_REPORT").is_ok() {
-        for l in &t.report {
-            eprintln!("{l}");
         }
     }
     for (name, (n, miss)) in &t.seen {
@@ -1009,20 +974,16 @@ fn the_jeep_driver_s_bones_follow_retail_s() {
     // The links' first frame: retail's marks read the pose of the frame
     // after, ours the frame's own (one sample a bone).
     let first = r.keys().map(|(t, _)| *t).min().unwrap_or(0) + 50;
-    let report = std::env::var("VEHICLE_REPORT").is_ok();
     let (mut n, mut sum, mut worst) = (0, 0.0, (0.0f32, 0, String::new()));
     for ((t, tag), a) in r.iter().filter(|((t, _), _)| *t > first) {
         let Some(b) = o.get(&(*t, tag.clone())) else {
             continue;
         };
         let d = (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f32::max);
-        if report {
-            eprintln!("{t} {tag}: retail {a:?} ours {b:?} off {d:.2}");
-        }
         n += 1;
         sum += d;
         if d > worst.0 {
-            worst = (d, *t, tag.clone());
+            worst = (d, *t, format!("{tag}: retail {a:?} ours {b:?}"));
         }
     }
     let mean = sum / n.max(1) as f32;
@@ -1030,7 +991,7 @@ fn the_jeep_driver_s_bones_follow_retail_s() {
     assert!(n > 2000, "only {n} samples in common");
     assert!(
         mean <= 0.002,
-        "the bones sit {mean} off retail's on average"
+        "the bones sit {mean} off retail's on average, worst {worst:?}"
     );
     assert!(worst.0 <= BONE_TOLERANCE, "{worst:?} off retail's");
 }
@@ -1131,7 +1092,6 @@ fn the_tank_rider_s_bones_follow_retail_s_in_both_seats() {
     let (r, o) = (bones(&retail, 0), bones(&ours.log, ours.offset));
     let seats = seat_of(&retail, 0);
     let first = r.keys().map(|(t, _)| *t).min().unwrap_or(0) + 50;
-    let report = std::env::var("VEHICLE_REPORT").is_ok();
     // Per seat: samples, their sum, and the worst (miss, time, tag).
     type Worst = (f32, i32, String);
     let mut per_seat: BTreeMap<i32, (usize, f32, Worst)> = BTreeMap::new();
@@ -1140,16 +1100,13 @@ fn the_tank_rider_s_bones_follow_retail_s_in_both_seats() {
             continue;
         };
         let d = (0..3).map(|i| (a[i] - b[i]).abs()).fold(0.0, f32::max);
-        if report {
-            eprintln!("{t} {tag}: retail {a:?} ours {b:?} off {d:.2}");
-        }
         let e = per_seat
             .entry(seats[t])
             .or_insert((0, 0.0, (0.0, 0, String::new())));
         e.0 += 1;
         e.1 += d;
         if d > e.2.0 {
-            e.2 = (d, *t, tag.clone());
+            e.2 = (d, *t, format!("{tag}: retail {a:?} ours {b:?}"));
         }
     }
     for (seat, (n, sum, worst)) in &per_seat {
@@ -1162,7 +1119,10 @@ fn the_tank_rider_s_bones_follow_retail_s_in_both_seats() {
         let (n, sum, worst) = per_seat.get(&seat).cloned().unwrap_or_default();
         assert!(n > 200, "seat {seat}: only {n} samples in common");
         let mean = sum / n as f32;
-        assert!(mean <= mean_tol, "seat {seat}: mean {mean} off");
+        assert!(
+            mean <= mean_tol,
+            "seat {seat}: mean {mean} off, worst {worst:?}"
+        );
         assert!(worst.0 <= worst_tol, "seat {seat}: {worst:?} off retail's");
     }
 }
@@ -1416,9 +1376,6 @@ fn the_jeep_passenger_s_round_lands_as_on_retail() {
         Line::Cmd(_) => None,
     }));
     let ours = new_impacts(ours.samples.iter().map(|s| s.impacts.clone()));
-    if std::env::var("VEHICLE_REPORT").is_ok() {
-        eprintln!("rider rounds: retail {retail:?} ours {ours:?}");
-    }
     assert_eq!(retail.len(), 1, "{retail:?}");
     assert_eq!(ours.len(), retail.len(), "retail {retail:?} ours {ours:?}");
     for (r, o) in retail.iter().zip(&ours) {

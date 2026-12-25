@@ -9,8 +9,7 @@
 //! the kill on matches retail's word for word. The `*-free-*` captures put
 //! `freeVehicle()` in the kill's place (coduo-vehicles.md 17.4.1).
 //!
-//! `DIE_REPORT=1` prints both sides' lines. Needs `COD_DIR` at a UO
-//! install; without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -208,16 +207,7 @@ fn from_kill(lines: &[String]) -> Vec<String> {
 /// Retail's lines against ours from the kill on, one for one and word for
 /// word.
 fn compare(retail: &[String], ours: &[String]) {
-    let (r, o) = (from_kill(retail), from_kill(ours));
-    if std::env::var_os("DIE_REPORT").is_some() {
-        for l in &r {
-            eprintln!("retail {l}");
-        }
-        for l in &o {
-            eprintln!("ours   {l}");
-        }
-    }
-    assert_eq!(r, o);
+    assert_eq!(from_kill(retail), from_kill(ours));
 }
 
 #[test]

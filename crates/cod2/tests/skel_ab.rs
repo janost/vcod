@@ -288,13 +288,6 @@ fn report(what: &str, n: usize, off: &[String]) {
     );
 }
 
-fn dump() -> String {
-    match std::env::var("SKEL_DUMP") {
-        Ok(p) => std::fs::read_to_string(p).unwrap(),
-        Err(_) => DUMP.to_string(),
-    }
-}
-
 #[test]
 fn the_walks_locals_match_retail_word_for_word() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -307,7 +300,7 @@ fn the_walks_locals_match_retail_word_for_word() {
         held: HashMap::new(),
     };
     let (mut n, mut all) = (0, Vec::new());
-    let calls = calls(&dump());
+    let calls = calls(DUMP);
     assert!(calls.len() >= 25);
     for (ci, call) in calls.iter().enumerate() {
         let (w, off) = locals_off(&rig, &mut clips, call);
@@ -324,7 +317,7 @@ fn the_skeleton_matches_retail_word_for_word() {
     };
     let rig = rig(&fs);
     let (mut n, mut all) = (0, Vec::new());
-    let calls = calls(&dump());
+    let calls = calls(DUMP);
     assert!(calls.len() >= 25);
     for (ci, call) in calls.iter().enumerate() {
         let (w, off) = build_off(&rig, call);
@@ -348,7 +341,7 @@ fn bench_the_pose() {
         skel: &rig.skel,
         held: HashMap::new(),
     };
-    let calls = calls(&dump());
+    let calls = calls(DUMP);
     for c in &calls {
         locals_off(&rig, &mut clips, c);
     }
@@ -398,7 +391,7 @@ fn a_masked_pose_keeps_the_words_of_the_bones_it_builds() {
     }
     assert!(need.iter().any(|n| !n));
     let control = vec![false; bones.len()];
-    for c in &calls(&dump()) {
+    for c in &calls(DUMP) {
         locals_off(&rig, &mut clips, c);
         let tree = clips.tree(c.tree.as_ref().unwrap());
         let (all, _) = dobj::calc(&tree, bones.len(), None);

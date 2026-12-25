@@ -11,13 +11,12 @@
 //! so a round leaves along the view from the muzzle and its impact on the
 //! wall 1090 units out reads the muzzle across the view.
 //!
-//! Ours runs the same probe gametype, replays the capture's cmds at their
-//! own times (gunkick_ab.rs's replay) and compares every impact in order,
-//! on retail's whole unit, and every snapshot's `bobCycle`. A capture that
-//! logs the wait (`!wsnap`, `!wcmd`) has the placement's fall replayed on
-//! its cmds and the rest compared to the bit.
-//! `MOVESHOT_REPORT=1` prints both sides. The 1.5 capture runs at a 1.5
-//! install, the UO ones at a UO install.
+//! Ours runs the same probe gametype, replays the capture's cmds at their own
+//! times (gunkick_ab.rs's replay) and compares every impact in order, on
+//! retail's whole unit, and every snapshot's `bobCycle`. A capture that logs
+//! the wait (`!wsnap`, `!wcmd`) has the placement's fall replayed on its cmds
+//! and the rest compared to the bit. The 1.5 capture runs at a 1.5 install,
+//! the UO ones at a UO install.
 
 use crate::common;
 
@@ -132,9 +131,8 @@ struct Capture {
     wait_cmds: Vec<UserCmd>,
 }
 
-/// A snapshot's commandTime, origin, `bobCycle` and `leanf`: what the
-/// muzzle reads.
-type State = (i32, [f32; 3], i32, f32);
+/// A snapshot's commandTime, origin and `bobCycle`.
+type State = (i32, [f32; 3], i32);
 
 fn retail(text: &str) -> Capture {
     let mut cmds = Vec::new();
@@ -184,8 +182,7 @@ fn retail(text: &str) -> Capture {
                         .find_map(|kv| kv.strip_prefix("bobCycle:")?.parse().ok())
                 })
                 .unwrap_or(0);
-            let lean = field(rest, "leanf").unwrap().parse().unwrap();
-            states.push((num("ct"), [o[0], o[1], o[2]], bob, lean));
+            states.push((num("ct"), [o[0], o[1], o[2]], bob));
             let cur = field(rest, "imp")
                 .map(|s| {
                     s.split(';')
@@ -428,12 +425,7 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<
             impacts.snapshot(our_impacts(p, s));
             let ct = s.ps.field_i32(p, "commandTime");
             if states.last().is_none_or(|l: &State| l.0 != ct) {
-                states.push((
-                    ct,
-                    s.ps.origin(p),
-                    s.ps.field_i32(p, "bobCycle"),
-                    s.ps.field_f32(p, "leanf"),
-                ));
+                states.push((ct, s.ps.origin(p), s.ps.field_i32(p, "bobCycle")));
             }
         }
     }
@@ -441,7 +433,8 @@ fn ours(p: &'static Cod1Wire, mut fs: Pk3Fs, part: Part, cap: &Capture) -> (Vec<
 }
 
 /// The capture's impacts against ours, one for one.
-fn check(p: &'static Cod1Wire, fs: Pk3Fs, part: Part, tag: &str) {
+fn check(p: &'static Cod1Wire, fs: Option<Pk3Fs>, part: Part, tag: &str) {
+    let Some(fs) = fs else { return };
     let path = format!(
         "tests/fixtures/playerstate/{MAP}-dm-slope-8ms-moveshot-{}-{tag}.txt",
         part.name
@@ -449,20 +442,6 @@ fn check(p: &'static Cod1Wire, fs: Pk3Fs, part: Part, tag: &str) {
     let text = std::fs::read_to_string(&path).expect("read the fixture");
     let cap = retail(&text);
     let (ours, our_states) = ours(p, fs, part, &cap);
-    let report = std::env::var_os("MOVESHOT_REPORT").is_some();
-    if report {
-        // Where the bodies part: the muzzle's inputs, snapshot by snapshot.
-        for r in &cap.states {
-            if let Some(o) = our_states.iter().find(|o| o.0 == r.0)
-                && (o.1 != r.1 || o.2 != r.2 || o.3 != r.3)
-            {
-                println!(
-                    "state ct {}: retail {:?} bob {} lean {} ours {:?} bob {} lean {}",
-                    r.0, r.1, r.2, r.3, o.1, o.2, o.3
-                );
-            }
-        }
-    }
     let retail = cap.impacts;
     let mut bad = Vec::new();
     // Where the placement's fall left the body, at the script's first
@@ -492,13 +471,12 @@ fn check(p: &'static Cod1Wire, fs: Pk3Fs, part: Part, tag: &str) {
     }
     for i in 0..retail.len().max(ours.len()) {
         let (r, o) = (retail.get(i), ours.get(i));
-        let line = format!("{} {tag} round {i}: retail {r:?} ours {o:?}", part.name);
-        if report {
-            println!("{line}");
-        }
         let gap = GAPS.iter().any(|g| (g.0, g.1, g.2) == (part.name, tag, i));
         if !gap && !matches!((r, o), (Some(r), Some(o)) if r == o) {
-            bad.push(line);
+            bad.push(format!(
+                "{} {tag} round {i}: retail {r:?} ours {o:?}",
+                part.name
+            ));
         }
     }
     assert!(bad.is_empty(), "rounds off retail's:\n{}", bad.join("\n"));
@@ -507,19 +485,18 @@ fn check(p: &'static Cod1Wire, fs: Pk3Fs, part: Part, tag: &str) {
 /// 1.5b's rounds fired strafing, running, crouched, sighted and leaning.
 #[test]
 fn a_15_moving_and_leaning_muzzle_lands_as_on_retail() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check(&PROTOCOL_V6, fs, WALK, "1.5");
+    check(
+        &PROTOCOL_V6,
+        vcod_common::testing::game_fs_15(),
+        WALK,
+        "1.5",
+    );
 }
 
 /// United Offensive's.
 #[test]
 fn a_uo_moving_and_leaning_muzzle_lands_as_on_retail() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check(&PROTOCOL_V22, fs, WALK, "uo");
+    check(&PROTOCOL_V22, vcod_common::testing::uo_fs(), WALK, "uo");
 }
 
 /// United Offensive's mg30cal from the bipod short of the wall: the muzzle
@@ -527,10 +504,7 @@ fn a_uo_moving_and_leaning_muzzle_lands_as_on_retail() {
 /// leaves from 13 units further forward than the eye.
 #[test]
 fn a_uo_bipod_muzzle_stops_on_the_wall_as_on_retail() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check(&PROTOCOL_V22, fs, BIPOD, "uo");
+    check(&PROTOCOL_V22, vcod_common::testing::uo_fs(), BIPOD, "uo");
 }
 
 /// The same bipod with a script model's point in the muzzle trace's way:
@@ -538,8 +512,10 @@ fn a_uo_bipod_muzzle_stops_on_the_wall_as_on_retail() {
 /// muzzle sits at x 1979.875 (cod11-combat.md 2.1).
 #[test]
 fn a_uo_bipod_muzzle_stops_on_a_script_model_as_on_retail() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check(&PROTOCOL_V22, fs, BIPOD_POINT, "uo");
+    check(
+        &PROTOCOL_V22,
+        vcod_common::testing::uo_fs(),
+        BIPOD_POINT,
+        "uo",
+    );
 }

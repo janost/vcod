@@ -74,7 +74,8 @@ fn bits_ours(fs: &Rc<vcod_common::pk3::Pk3Fs>, probe: &str, map: &str) -> Vec<St
 /// (`bsp-ibsp59-format.md`, "Patch collision on 1.5 and UO"); its 128 and
 /// 221 on a near tie between two terrain partitions that only retail's
 /// leaf order settles ("The leaf walk").
-fn check_bits(fs: vcod_common::pk3::Pk3Fs, server: &str, maps: usize) {
+fn check_bits(fs: Option<vcod_common::pk3::Pk3Fs>, server: &str, maps: usize) {
+    let Some(fs) = fs else { return };
     let fs = Rc::new(fs);
     let probe = std::fs::read_to_string(BITS_SRC).unwrap_or_else(|e| panic!("read the probe: {e}"));
     let mut retail = bits_retail(server);
@@ -114,25 +115,15 @@ fn check_bits(fs: vcod_common::pk3::Pk3Fs, server: &str, maps: usize) {
 
 #[test]
 fn placespawnpoint_matches_retail_to_the_bit() {
-    if let Some(fs) = vcod_common::testing::game_fs_11() {
-        check_bits(fs, "1.1d", 12);
-    }
+    check_bits(vcod_common::testing::game_fs_11(), "1.1d", 12);
 }
 
 #[test]
 fn placespawnpoint_on_15_matches_retail_to_the_bit() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        return;
-    };
-    let v6 = vcod_common::net::protocol::PROTOCOL_V6.transport.version;
-    if vcod_server::server::install_protocol(&fs).transport.version == v6 {
-        check_bits(fs, "1.5b", 16);
-    }
+    check_bits(vcod_common::testing::game_fs_15(), "1.5b", 16);
 }
 
 #[test]
 fn placespawnpoint_on_uo_matches_retail_to_the_bit() {
-    if let Some(fs) = vcod_common::testing::uo_fs() {
-        check_bits(fs, "uo", 20);
-    }
+    check_bits(vcod_common::testing::uo_fs(), "uo", 20);
 }

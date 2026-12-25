@@ -36,10 +36,6 @@
 //! repeats, so a value that holds for a frame longer on one server is not a
 //! difference; one that never appears, or appears out of order, is.
 //!
-//! `GAMETYPES_REPORT=1` prints every view of both sides;
-//! `GAMETYPES_DUMP=<dir>` writes our two recordings and our log there, in
-//! the fixtures' own format.
-//!
 //! Needs `COD_DIR`; without the paks the tests return early. The 1.1 ones
 //! run only at a 1.1 install (`testing::game_fs_11`), the UO ones only at a
 //! UO install (`testing::uo_fs`).
@@ -107,10 +103,6 @@ const SCORE_PERIOD_MS: i64 = 2000;
 /// why)`. An entry suppresses that view's comparison and asserts it still
 /// differs, so a gap that starts matching fails and has to be deleted.
 const GAPS: &[(&str, &str, &str, &str)] = &[];
-
-fn report() -> bool {
-    std::env::var("GAMETYPES_REPORT").is_ok_and(|v| v == "1")
-}
 
 /// What `JoinProbe::menu_reply` in the client answers: the team menu with the
 /// team, UO's `serverinfo_*` with `close`, a single-nation weapon menu with
@@ -1038,12 +1030,6 @@ fn compare(
     ));
     let mut failures = Vec::new();
     let mut check = |role: &str, view: &str, retail: &[String], ours: &[String]| {
-        if report() {
-            println!("== {gametype} {role} {view}\n  retail:");
-            retail.iter().for_each(|r| println!("    {r}"));
-            println!("  ours:");
-            ours.iter().for_each(|r| println!("    {r}"));
-        }
         let gap = GAPS
             .iter()
             .find(|(g, r, v, _)| *g == gametype && *r == role && *v == view);
@@ -1057,14 +1043,6 @@ fn compare(
             _ => {}
         }
     };
-    if let Ok(dir) = std::env::var("GAMETYPES_DUMP") {
-        for (i, role) in roles.iter().enumerate() {
-            let path = format!("{dir}/{}-{gametype}-{role}{}.txt", setup.map, setup.tag());
-            std::fs::write(&path, ours[i].join("\n") + "\n").expect("write the dump");
-        }
-        let path = format!("{dir}/{}-{gametype}-log{}.txt", setup.map, setup.tag());
-        std::fs::write(&path, log.join("\n") + "\n").expect("write the dump");
-    }
     for (i, role) in roles.iter().enumerate() {
         let retail = until_teardown(
             &read_lines(&format!(

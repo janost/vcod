@@ -11,8 +11,7 @@
 //! (`*-uo-shellfuse.bin`, the explodes). docs/research/cod11-combat.md
 //! 13.7.
 //!
-//! `FUSE_REPORT=1` prints both sides. Needs `COD_DIR` at a UO install;
-//! without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -244,22 +243,6 @@ fn a_shell_that_strikes_nothing_goes_off_on_its_fuse_as_on_uo() {
     let retail_ex = shell_events(&retail, frames.iter().map(|f| &f.snapshot));
     let ours_ex = shell_events(&log, snaps.iter());
     let (r, o) = (rebased(&retail), rebased(&log));
-    if std::env::var_os("FUSE_REPORT").is_some() {
-        for l in &r {
-            eprintln!("retail {l:?}");
-        }
-        for l in &o {
-            eprintln!("ours   {l:?}");
-        }
-        for (side, ex) in [("retail", &retail_ex), ("ours", &ours_ex)] {
-            for (t, e) in ex {
-                eprintln!(
-                    "{side} t {t} on {} ev {} parm {} surf {} scale {} weapon {} eFlags {:#x} pos {:?}",
-                    e.entity_num, e.event, e.parm, e.surf_type, e.scale, e.weapon, e.eflags, e.pos
-                );
-            }
-        }
-    }
     // Every line up to the last splash: the probe's client sits on in the
     // seat cycle after this replay stops.
     let last_hit = r

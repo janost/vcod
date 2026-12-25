@@ -124,17 +124,6 @@ fn join(cp: Cp, done: fn(&Seen) -> bool) -> (Seen, Vec<capture::Line>) {
     }
     let seen = client.join().unwrap();
     let lines = std::mem::take(&mut *log.lock().unwrap());
-    if std::env::var_os("COD4_JOIN_TRACE").is_some() {
-        for l in &lines {
-            eprintln!(
-                "{} {} {} {:02x?}",
-                l.ms,
-                l.dir,
-                l.data.len(),
-                &l.data[..l.data.len().min(12)]
-            );
-        }
-    }
     (seen, lines)
 }
 

@@ -1351,10 +1351,11 @@ fn a_bot_in_mp_foys_hollow_kills_itself() {
 /// `mr` on a quick-message menu runs `_teams.gsc`'s `doQuickMessage`, the
 /// one script that puts up the quick-message head icon (bots/yell.rs).
 fn a_fighting_bot_yells_on(
-    fs: vcod_common::pk3::Pk3Fs,
+    fs: Option<vcod_common::pk3::Pk3Fs>,
     protocol: &'static vcod_common::net::protocol::Cod1Wire,
     map: &str,
 ) {
+    let Some(fs) = fs else { return };
     let mut cfg = cfg(2, true, "tdm");
     cfg.map = map.into();
     let (mut sv, mut now) = common::Boot {
@@ -1391,38 +1392,33 @@ fn a_fighting_bot_yells_on(
 
 #[test]
 fn a_fighting_bot_yells_a_stock_quick_message() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        eprintln!("COD_DIR has no 1.1 install: skipping");
-        return;
-    };
-    a_fighting_bot_yells_on(fs, &vcod_common::net::protocol::PROTOCOL_V1, MAP);
+    a_fighting_bot_yells_on(
+        vcod_common::testing::game_fs_11(),
+        &vcod_common::net::protocol::PROTOCOL_V1,
+        MAP,
+    );
 }
 
 /// As [`a_fighting_bot_yells_a_stock_quick_message`] on 1.5's `main/`;
 /// needs `COD_DIR` at a 1.5 install (a UO one's `main/` is 1.5).
 #[test]
 fn a_fighting_15_bot_yells_a_stock_quick_message() {
-    let Some(fs) = vcod_common::testing::game_fs() else {
-        eprintln!("COD_DIR unset: skipping");
-        return;
-    };
-    let v6 = &vcod_common::net::protocol::PROTOCOL_V6;
-    if vcod_server::server::install_protocol(&fs).transport.version != v6.transport.version {
-        eprintln!("COD_DIR is not a 1.5 install: skipping");
-        return;
-    }
-    a_fighting_bot_yells_on(fs, v6, MAP);
+    a_fighting_bot_yells_on(
+        vcod_common::testing::game_fs_15(),
+        &vcod_common::net::protocol::PROTOCOL_V6,
+        MAP,
+    );
 }
 
 /// As [`a_fighting_bot_yells_a_stock_quick_message`] on United Offensive;
 /// needs `COD_DIR` at a UO install.
 #[test]
 fn a_fighting_uo_bot_yells_a_stock_quick_message() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        eprintln!("COD_DIR has no uo/: skipping");
-        return;
-    };
-    a_fighting_bot_yells_on(fs, &vcod_common::net::protocol::PROTOCOL_V22, "mp_cassino");
+    a_fighting_bot_yells_on(
+        vcod_common::testing::uo_fs(),
+        &vcod_common::net::protocol::PROTOCOL_V22,
+        "mp_cassino",
+    );
 }
 
 /// mp_rhinevalley's suspended panzerschreck at (1938, -2254, 2054)

@@ -9,7 +9,7 @@
 //! the target's playerstate where retail's snapshot of that frame has it,
 //! runs the frame, and traces the round's dumped line through vcod's posed
 //! body. Compared: the hit location, the fraction and the bones, word for
-//! word. Needs `COD2_DIR`. `HITPOSE_REPORT=1` prints every round.
+//! word. Needs `COD2_DIR`.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -140,14 +140,6 @@ fn replay(
         if let Some(s) = shooter.side.ran_at(t) {
             level.look_trace_from(&PlayerState::from_wire(&s.ps));
         }
-        if std::env::var("HITPOSE_BONES").is_ok_and(|v| v == t.to_string()) {
-            for (n, w, b) in level.body_bones(0) {
-                eprintln!(
-                    "  {n:<24} {:8.3} {:8.3} {:8.3}   bind {:8.3} {:8.3} {:8.3}",
-                    w.x, w.y, w.z, b.x, b.y, b.z
-                );
-            }
-        }
         for (_, point, _, loc, shot) in rounds.iter().filter(|r| r.0 == t) {
             // The target's packets sent by the one carrying the shot's cmd,
             // whole, then the shooter's: each resets the skeleton cache.
@@ -214,7 +206,6 @@ fn retail_rounds_strike_vcods_posed_body() {
         return;
     };
     let fs = Rc::new(fs);
-    let report = std::env::var_os("HITPOSE_REPORT").is_some();
     let dump = std::fs::read_to_string(vcod_common::manifest_path!(
         "/../cod2/tests/fixtures/trace/poses.txt"
     ))
@@ -230,9 +221,6 @@ fn retail_rounds_strike_vcods_posed_body() {
             r.ours,
             r.along.map_or("-".to_string(), |a| format!("{a:e}"))
         );
-        if report {
-            eprintln!("{line}");
-        }
         let (n, off_bones) = bones_off(&r.bones, &r.retail_bones);
         bones += n;
         wrong.extend(off_bones.into_iter().map(|o| format!("{}: {o}", r.time)));
@@ -285,14 +273,13 @@ const TAG_TOLERANCE: f32 = 0.015;
 /// gate puts the target's playerstate where retail's snapshot of each
 /// frame has it, so its body reads retail's anims and `pos.trBase`, poses
 /// it as that entity pass would and runs the frame. Compared: each bone
-/// less the body's origin. `HITPOSE_REPORT=1` prints every frame off.
+/// less the body's origin.
 #[test]
 fn retail_bones_follow_a_knocked_body() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
     let fs = Rc::new(fs);
-    let report = std::env::var_os("HITPOSE_REPORT").is_some();
     let dir = vcod_common::manifest_path!("/../cod2/tests/fixtures/combat");
     let read = |n: &str| std::fs::read_to_string(format!("{dir}/{n}.txt")).unwrap();
     let shooter = parse(&read("hit-tags"));
@@ -380,27 +367,18 @@ fn retail_bones_follow_a_knocked_body() {
         if let Some(retail) = tags.get(&(t + 50)) {
             frames += 1;
             let ours = level.tag_positions(0, t, &TAGS);
-            let off: Vec<(&str, Vec3)> = TAGS
+            let off: Vec<_> = TAGS
                 .iter()
                 .zip(ours.iter().zip(retail))
-                .map(|(n, (a, r))| (*n, *a - *r))
-                .filter(|(_, d)| d.abs().max_element() > TAG_TOLERANCE)
+                .filter(|(_, (a, r))| (**a - **r).abs().max_element() > TAG_TOLERANCE)
                 .collect();
-            if report && !off.is_empty() {
-                for ((n, a), r) in TAGS.iter().zip(&ours).zip(retail) {
-                    eprintln!(
-                        "{} {n:14} ours {:.3} retail {:.3}",
-                        t + 50,
-                        *a - origin,
-                        *r - origin
-                    );
-                }
-            }
-            if let Some((n, d)) = off.first() {
+            if let Some(&(n, (&a, &r))) = off.first() {
                 wrong.push(format!(
-                    "{}: {} bones off, first {n} by {d}",
+                    "{}: {} bones off, first {n} ours {:.3} retail {:.3}",
                     t + 50,
-                    off.len()
+                    off.len(),
+                    a - origin,
+                    r - origin
                 ));
             }
         }

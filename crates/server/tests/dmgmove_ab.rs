@@ -7,12 +7,12 @@
 //! it in that frame start inside a body.
 //!
 //! Each capture carries both clients' `CMDS` lines and the server's receive
-//! order (`RECV`, docs/dev/retail.md "Receive order"), so ours runs every
-//! cmd on retail's side of each frame and in retail's order. Held exactly:
-//! every line of a trial from its drop to the first frame after the landing,
-//! times taken off the drop's. Later frames ride the end frame's
-//! `StuckInClient` push, a `rand()` draw (player-clip doc 6.4). `DMGMOVE_REPORT=1`
-//! prints both. Needs `COD_DIR` at the capture's install.
+//! order (`RECV`, docs/dev/retail.md "Receive order"), so ours runs every cmd
+//! on retail's side of each frame and in retail's order. Held exactly: every
+//! line of a trial from its drop to the first frame after the landing, times
+//! taken off the drop's. Later frames ride the end frame's `StuckInClient`
+//! push, a `rand()` draw (player-clip doc 6.4). Needs `COD_DIR` at the
+//! capture's install.
 
 use crate::common;
 
@@ -133,7 +133,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, fixture: &str) -> Vec<String> {
         .collect();
     let mut inputs = [[0i32; 5]; 2];
     let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let report = std::env::var_os("DMGMOVE_REPORT").is_some();
     let mut live_at = [None; 2];
     for i in 0..4000i64 {
         if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
@@ -154,9 +153,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, fixture: &str) -> Vec<String> {
             let live = newest.is_some_and(|s| s.ps.field_i32(cl.protocol(), "pm_type") == 0);
             if live && live_at[k].is_none() {
                 live_at[k] = newest.map(|s| s.server_time);
-                if report {
-                    eprintln!("{} live at {:?}", who[k], live_at[k]);
-                }
             }
             if live {
                 let d = inputs[k];
@@ -268,9 +264,6 @@ fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
         .map(str::to_string)
         .collect();
     let log = ours(fs, fixture);
-    if std::env::var_os("DMGMOVE_REPORT").is_some() {
-        println!("retail:\n{}\nours:\n{}", retail.join("\n"), log.join("\n"));
-    }
     let (theirs, mine) = (trials(&retail), trials(&log));
     assert_eq!(theirs.len(), 8, "the capture's eight trials");
     assert_eq!(mine.len(), theirs.len(), "ours ran every trial");

@@ -1117,12 +1117,13 @@ fn predictor_matches_the_1_5_server_step() {
 /// that moved, were compared.
 fn retail_state_rows(
     p: &Cod1Wire,
-    fs: &vcod_common::pk3::Pk3Fs,
+    fs: Option<vcod_common::pk3::Pk3Fs>,
     file: &str,
     pm_type: i32,
     min_compared: usize,
     min_moved: usize,
 ) {
+    let Some(fs) = &fs else { return };
     let text = std::fs::read_to_string(format!(
         "{}/tests/fixtures/playerstate/{file}",
         vcod_common::manifest_dir!()
@@ -1331,12 +1332,9 @@ fn predictor_stands_a_crouched_gunner_up_as_retail() {
 /// `COD_DIR` at a United Offensive install.
 #[test]
 fn predictor_flies_retail_spectator() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V22,
-        &fs,
+        vcod_common::testing::uo_fs(),
         "mp_carentan-dm-slope-8ms-uostates-uo.txt",
         vcod_common::net::flags::PM_SPECTATOR,
         60,
@@ -1349,12 +1347,9 @@ fn predictor_flies_retail_spectator() {
 /// dived onto the street. Needs `COD_DIR` at a 1.1 install.
 #[test]
 fn predictor_flies_retail_spectator_1_1() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V1,
-        &fs,
+        vcod_common::testing::game_fs_11(),
         "mp_carentan-dm-slope-8ms-states-1.1.txt",
         vcod_common::net::flags::PM_SPECTATOR,
         400,
@@ -1367,12 +1362,9 @@ fn predictor_flies_retail_spectator_1_1() {
 /// to `deadViewHeight`. Needs `COD_DIR` at a 1.1 install.
 #[test]
 fn predictor_drops_retail_corpse_1_1() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V1,
-        &fs,
+        vcod_common::testing::game_fs_11(),
         "mp_carentan-dm-slope-8ms-states-1.1.txt",
         vcod_common::net::flags::PM_DEAD,
         70,
@@ -1386,12 +1378,9 @@ fn predictor_drops_retail_corpse_1_1() {
 /// Needs `COD_DIR` at a 1.1 install.
 #[test]
 fn predictor_holds_retail_linked_corpse_1_1() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V1,
-        &fs,
+        vcod_common::testing::game_fs_11(),
         "mp_carentan-dm-slope-8ms-deadlink-1.1.txt",
         vcod_common::net::flags::PM_DEAD_LINKED,
         300,
@@ -1404,12 +1393,9 @@ fn predictor_holds_retail_linked_corpse_1_1() {
 /// 1.5 install, or a UO one (its `main/` is 1.5's).
 #[test]
 fn predictor_holds_retail_linked_corpse_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V6,
-        &fs,
+        vcod_common::testing::game_fs_15(),
         "mp_carentan-dm-slope-8ms-deadlink-1.5.txt",
         vcod_common::net::flags::PM_DEAD_LINKED,
         300,
@@ -1421,12 +1407,9 @@ fn predictor_holds_retail_linked_corpse_1_5() {
 /// `COD_DIR` at a United Offensive install.
 #[test]
 fn predictor_holds_retail_linked_corpse_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V22,
-        &fs,
+        vcod_common::testing::uo_fs(),
         "mp_carentan-dm-slope-8ms-deadlink-uo.txt",
         vcod_common::net::flags::PM_DEAD_LINKED,
         300,
@@ -1438,12 +1421,9 @@ fn predictor_holds_retail_linked_corpse_uo() {
 /// United Offensive install.
 #[test]
 fn predictor_drops_retail_corpse_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V22,
-        &fs,
+        vcod_common::testing::uo_fs(),
         "mp_carentan-dm-slope-8ms-uostates-uo.txt",
         vcod_common::net::flags::PM_DEAD,
         40,
@@ -1455,12 +1435,9 @@ fn predictor_drops_retail_corpse_uo() {
 /// nothing. Needs `COD_DIR` at a 1.1 install.
 #[test]
 fn predictor_holds_retail_intermission_1_1() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V1,
-        &fs,
+        vcod_common::testing::game_fs_11(),
         "mp_carentan-dm-slope-8ms-states-1.1.txt",
         vcod_common::net::flags::PM_INTERMISSION,
         300,
@@ -1473,12 +1450,9 @@ fn predictor_holds_retail_intermission_1_1() {
 /// a 1.5 install, or a UO one.
 #[test]
 fn predictor_flies_retail_spectator_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V6,
-        &fs,
+        vcod_common::testing::game_fs_15(),
         "mp_carentan-dm-slope-8ms-states-1.5.txt",
         vcod_common::net::flags::PM_SPECTATOR,
         400,
@@ -1492,12 +1466,9 @@ fn predictor_flies_retail_spectator_1_5() {
 /// `COD_DIR` at a 1.5 install, or a UO one.
 #[test]
 fn predictor_drops_retail_corpse_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V6,
-        &fs,
+        vcod_common::testing::game_fs_15(),
         "mp_carentan-dm-slope-8ms-states-1.5.txt",
         vcod_common::net::flags::PM_DEAD,
         70,
@@ -1509,12 +1480,9 @@ fn predictor_drops_retail_corpse_1_5() {
 /// at a 1.5 install, or a UO one.
 #[test]
 fn predictor_holds_retail_intermission_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     retail_state_rows(
         &PROTOCOL_V6,
-        &fs,
+        vcod_common::testing::game_fs_15(),
         "mp_carentan-dm-slope-8ms-states-1.5.txt",
         vcod_common::net::flags::PM_INTERMISSION,
         300,
@@ -1578,7 +1546,8 @@ fn wire_from(snap: &Snap, weapon: u8) -> msg::PlayerState {
 /// A snapshot's predicted origin against retail's.
 struct Delta {
     ct: i32,
-    d: Vec3,
+    retail: Vec3,
+    ours: Vec3,
     ground_disagrees: bool,
     /// Moved by the server between snapshots, which no prediction follows:
     /// a spawn's or teleport's `eFlags` 0x8 flip, the probe gsc's
@@ -1630,8 +1599,7 @@ fn snap_times(text: &str) -> Vec<i32> {
 /// Each snapshot rebuilt through `from_wire` from the whole playerstate it
 /// logs and the cmds up to the next snapshot's `commandTime` run through
 /// `run_cmd`, as a predicting client does; one row per snapshot, the
-/// predicted origin against retail's. `PREDICT_TRACE=<commandTime>` prints
-/// that snapshot's prediction cmd by cmd.
+/// predicted origin against retail's.
 fn replay(
     p: &Cod1Wire,
     text: &str,
@@ -1669,9 +1637,6 @@ fn replay(
     let mut next_cmd = 0usize;
     let mut rows = Vec::new();
     let mw = MoveWorld::bare(world);
-    let trace = std::env::var("PREDICT_TRACE")
-        .ok()
-        .and_then(|v| v.parse::<i32>().ok());
     for (w, t) in snaps {
         let s_ct = ct(w);
         if s_ct <= last_ct {
@@ -1682,24 +1647,13 @@ fn replay(
             // before it.
             if cmds[next_cmd].server_time > last_ct {
                 predict::run_cmd(&mut pred, &cmds[next_cmd], &mw, weapons);
-                if trace == Some(s_ct) {
-                    let ps = &pred.ps;
-                    println!(
-                        "st {} origin {:?} z {:#x} vel {:?} ground {} maxs {:?}",
-                        cmds[next_cmd].server_time,
-                        ps.origin,
-                        ps.origin.z.to_bits(),
-                        ps.velocity,
-                        ps.on_ground,
-                        ps.maxs()
-                    );
-                }
             }
             next_cmd += 1;
         }
         rows.push(Delta {
             ct: s_ct,
-            d: pred.ps.origin - Vec3::from(w.origin(p)),
+            retail: Vec3::from(w.origin(p)),
+            ours: pred.ps.origin,
             ground_disagrees: pred.ps.on_ground
                 != (w.field_i32(p, "groundEntityNum") == ENTITYNUM_WORLD as i32),
             relocated: (eflags(w) ^ last_eflags) & 0x8 != 0
@@ -1730,7 +1684,13 @@ const REPLAY_GAPS: &[(&str, i32)] = &[
 /// side of the ground, fails unless the server moved the body
 /// ([`Delta::relocated`]). Each capture's weapons are its own `# cs7`
 /// header's, or mp_carentan's 1.1 list where it has none.
-fn replay_retail_runs(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, server: &str, min_runs: usize) {
+fn replay_retail_runs(
+    p: &Cod1Wire,
+    fs: Option<vcod_common::pk3::Pk3Fs>,
+    server: &str,
+    min_runs: usize,
+) {
+    let Some(fs) = &fs else { return };
     let dir = vcod_common::manifest_path!("/tests/fixtures/playerstate");
     let mut runs: Vec<(String, String)> = std::fs::read_dir(dir)
         .expect("the fixture directory")
@@ -1776,7 +1736,7 @@ fn replay_retail_runs(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, server: &str, 
         assert!(rows.len() > 100, "{name}: only {} snapshots", rows.len());
         let relocated = rows.iter().filter(|r| r.relocated).count();
         let gap = |r: &Delta| REPLAY_GAPS.contains(&(name.as_str(), r.ct));
-        let is_off = |r: &Delta| !r.relocated && (r.d != Vec3::ZERO || r.ground_disagrees);
+        let is_off = |r: &Delta| !r.relocated && (r.ours != r.retail || r.ground_disagrees);
         for r in rows.iter().filter(|r| gap(r) && !is_off(r)) {
             failures.push(format!(
                 "{name}: ct {} matches; drop it from REPLAY_GAPS",
@@ -1791,8 +1751,8 @@ fn replay_retail_runs(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, server: &str, 
         );
         for r in off.iter().take(5) {
             failures.push(format!(
-                "{name}: ct {} off by {:?}, ground disagrees {}",
-                r.ct, r.d, r.ground_disagrees
+                "{name}: ct {} retail {:?} ours {:?}, ground disagrees {}",
+                r.ct, r.retail, r.ours, r.ground_disagrees
             ));
         }
     }
@@ -1802,30 +1762,21 @@ fn replay_retail_runs(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, server: &str, 
 /// The retail 1.1d slope captures. Needs `COD_DIR` at a 1.1 install.
 #[test]
 fn predictor_replays_retail_slope_runs() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    replay_retail_runs(&PROTOCOL_V1, &fs, "1.1d", 15);
+    replay_retail_runs(&PROTOCOL_V1, vcod_common::testing::game_fs_11(), "1.1d", 15);
 }
 
 /// The retail 1.5b slope captures under 1.5's rules. Needs `COD_DIR` at a
 /// 1.5 install, or a UO one (its `main/` is 1.5's).
 #[test]
 fn predictor_replays_retail_slope_runs_1_5() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    replay_retail_runs(&PROTOCOL_V6, &fs, "1.5b", 10);
+    replay_retail_runs(&PROTOCOL_V6, vcod_common::testing::game_fs_15(), "1.5b", 10);
 }
 
 /// The retail United Offensive 1.51b slope captures under UO's rules. Needs
 /// `COD_DIR` at a United Offensive install.
 #[test]
 fn predictor_replays_retail_slope_runs_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    replay_retail_runs(&PROTOCOL_V22, &fs, "UO 1.51b", 30);
+    replay_retail_runs(&PROTOCOL_V22, vcod_common::testing::uo_fs(), "UO 1.51b", 30);
 }
 // ---------------------------------------------------------------------------
 // Riding a retail mover.

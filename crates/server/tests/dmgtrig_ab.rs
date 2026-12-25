@@ -95,11 +95,6 @@ fn script_blasts_on_trigger_damage_match_retail_uo() {
         .map(|l| l.trim())
         .filter(|l| l.starts_with("PROBE"))
         .collect();
-    if std::env::var_os("DMGTRIG_REPORT").is_some() {
-        for l in &ours {
-            eprintln!("{l}");
-        }
-    }
     assert_eq!(ours, RETAIL);
 }
 
@@ -263,11 +258,6 @@ fn direct_run_on(
         .map(|l| l.trim().to_string())
         .filter(|l| l.starts_with("PROBE"))
         .collect();
-    if std::env::var_os("DMGTRIG_REPORT").is_some() {
-        for l in &ours {
-            eprintln!("{l}");
-        }
-    }
     ours
 }
 
@@ -508,11 +498,6 @@ fn spawned_run(fs: vcod_common::pk3::Pk3Fs) -> Vec<String> {
         .map(|l| l.trim().to_string())
         .filter(|l| l.starts_with("PROBE"))
         .collect();
-    if std::env::var_os("DMGTRIG_REPORT").is_some() {
-        for l in &ours {
-            eprintln!("{l}");
-        }
-    }
     ours
 }
 

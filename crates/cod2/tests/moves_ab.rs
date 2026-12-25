@@ -16,8 +16,6 @@
 //! `ammo[]` and `ammoclip[]` compared too.
 //! What the server writes into the playerstate outside pmove, the replay
 //! writes at the same point ([`server_writes`]).
-//! `MOVES_REPORT=1` prints every mismatching row; `MOVES_TRACE=walk:resync:120`
-//! prints that row's cmds and the state ours reached.
 
 use std::collections::BTreeMap;
 
@@ -394,7 +392,6 @@ struct Outcome {
     resync_fields: BTreeMap<&'static str, (usize, String)>,
 }
 
-/// `trace_row`: (resynced, row) whose cmds to print.
 fn replay(
     cap: &Capture,
     world: &CollisionWorld,
@@ -402,8 +399,6 @@ fn replay(
     rules: Rules,
     resync: bool,
     out: &mut Outcome,
-    report: bool,
-    trace_row: Option<(bool, usize)>,
 ) {
     let cmd_at = |t: i32| cap.cmds.iter().position(|c| c.server_time == t);
     // The first snapshot whose commandTime is a logged cmd with one before it.
@@ -428,15 +423,8 @@ fn replay(
                 snap.server_time
             );
         };
-        let trace = trace_row == Some((resync, k));
         while ci < j {
             ci += 1;
-            if trace {
-                eprintln!(
-                    "  cmd {:?}\n    from origin {:?} velocity {:?} ground {}",
-                    cap.cmds[ci], ps.origin, ps.velocity, ps.ground_entity_num
-                );
-            }
             let cmd = cap.cmds[ci];
             weapon::armed_step(
                 &mut ps,
@@ -449,9 +437,6 @@ fn replay(
             );
         }
         server_writes(cap, k, &mut ps);
-        if trace {
-            eprintln!("  ours origin {:?} velocity {:?}", ps.origin, ps.velocity);
-        }
         let mut ours = ps.to_wire(&snap.ps);
         ws.write_wire(&mut ours);
         let d = diff(&ours, &snap.ps);
@@ -478,12 +463,6 @@ fn replay(
         }
         if d.is_empty() {
             out.resync_matching += 1;
-        } else if report {
-            let fields: Vec<String> = d
-                .iter()
-                .map(|&(n, a, b)| format!("{n} {} vs {}", show(n, a), show(n, b)))
-                .collect();
-            eprintln!("  {row}: {}", fields.join(", "));
         }
         for &(n, a, b) in &d {
             let e = out.resync_fields.entry(n).or_insert_with(|| {
@@ -511,15 +490,6 @@ fn retail_moves_replay_on_vcod_pmove() {
     let Some(fs) = testing::cod2_fs() else {
         return;
     };
-    let report = std::env::var_os("MOVES_REPORT").is_some();
-    // MOVES_TRACE=<capture>:<free|resync>:<row> prints that row's cmds.
-    let trace = std::env::var("MOVES_TRACE").ok();
-    let trace_row = |name: &str, resync: bool| {
-        let t = trace.as_deref()?;
-        let mut p = t.split(':');
-        let (c, mode, row) = (p.next()?, p.next()?, p.next()?.parse().ok()?);
-        (c == name && (mode == "resync") == resync).then_some((resync, row))
-    };
     let root = vcod_common::manifest_path!("/tests/fixtures");
     let mut worlds: BTreeMap<String, CollisionWorld> = BTreeMap::new();
     let rules = Rules {
@@ -546,29 +516,9 @@ fn retail_moves_replay_on_vcod_pmove() {
             cw
         });
         let mut out = Outcome::default();
-        replay(
-            &cap,
-            world,
-            &defs,
-            rules,
-            false,
-            &mut out,
-            false,
-            trace_row(name, false),
-        );
-        if report {
-            eprintln!("{name}:");
+        for resync in [false, true] {
+            replay(&cap, world, &defs, rules, resync, &mut out);
         }
-        replay(
-            &cap,
-            world,
-            &defs,
-            rules,
-            true,
-            &mut out,
-            report,
-            trace_row(name, true),
-        );
         eprintln!(
             "{name:<9} {:>4}  {:>8}  {:>8}  {}",
             out.rows,

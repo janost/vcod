@@ -15,8 +15,6 @@
 //! sighted shooter fires six rounds at a target behind a destructible
 //! sedan, and the car's damage notifies and the target's hits are
 //! compared line for line. Needs `COD4_DIR`.
-//!
-//! `SHOT_AIM_REPORT=1` prints every row.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
@@ -99,10 +97,9 @@ const MODELS: Run = Run {
     class_ms: 2600,
 };
 
-/// One `PROBE <ms> hit` line: the time, the point and the direction.
+/// One `PROBE <ms> hit` line: the point and the direction.
 #[derive(Clone, Copy, Debug)]
 struct HitLine {
-    ms: i32,
     point: glam::DVec3,
     dir: glam::DVec3,
 }
@@ -117,11 +114,9 @@ fn hit_lines<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<i32, HitLine>
                 return None;
             }
             let n = |i: usize| w[i].parse::<f64>().unwrap();
-            let ms = w[1].parse().unwrap();
             Some((
-                ms,
+                w[1].parse().unwrap(),
                 HitLine {
-                    ms,
                     point: glam::DVec3::new(n(7), n(8), n(9)) / 1000.0,
                     dir: glam::DVec3::new(n(10), n(11), n(12)) / 1_000_000.0,
                 },
@@ -246,9 +241,7 @@ fn rounds_match(run: &Run) {
     let (log, aborts) = ours(&install, run);
     assert!(aborts.is_empty(), "{aborts:?}");
     let ours = hit_lines(log.iter().map(String::as_str));
-    let report = std::env::var_os("SHOT_AIM_REPORT").is_some();
-    let (mut worst_deg, mut worst_off) = (0f64, 0f64);
-    let mut missing = Vec::new();
+    let (mut missing, mut parted) = (Vec::new(), Vec::new());
     for (ms, r) in &retail {
         let Some(o) = ours.get(ms) else {
             missing.push(*ms);
@@ -256,30 +249,20 @@ fn rounds_match(run: &Run) {
         };
         let deg = r.dir.angle_between(o.dir).to_degrees();
         let off = off_line(r, o);
-        worst_deg = worst_deg.max(deg);
-        worst_off = worst_off.max(off);
-        if report {
-            eprintln!(
-                "{} deg {deg:.4} off {off:.3} retail {:.3?} {:.5?} ours {:.3?} {:.5?}",
-                r.ms, r.point, r.dir, o.point, o.dir
-            );
+        if !(deg < 0.001 && off < 0.01) {
+            parted.push(format!(
+                "{ms} deg {deg:.4} off {off:.3} retail {:.3?} {:.5?} ours {:.3?} {:.5?}",
+                r.point, r.dir, o.point, o.dir
+            ));
         }
     }
     let extra: Vec<_> = ours.keys().filter(|k| !retail.contains_key(k)).collect();
-    if report {
-        eprintln!(
-            "{} retail hits, {} ours; missing {missing:?} extra {extra:?}; worst {worst_deg:.4} deg \
-             {worst_off:.3} units",
-            retail.len(),
-            ours.len()
-        );
-    }
     assert!(missing.is_empty(), "retail hits ours lacks: {missing:?}");
     assert!(extra.is_empty(), "hits retail lacks: {extra:?}");
-    assert!(worst_deg < 0.001, "worst direction {worst_deg} degrees");
     assert!(
-        worst_off < 0.01,
-        "worst point {worst_off} units off the line"
+        parted.is_empty(),
+        "hits off retail's:\n{}",
+        parted.join("\n")
     );
 }
 
@@ -339,14 +322,6 @@ fn lines_match(run: &Run) {
     let (log, aborts) = ours(&install, run);
     assert!(aborts.is_empty(), "{aborts:?}");
     let ours = probe_lines(log.iter().map(String::as_str));
-    if std::env::var_os("SHOT_AIM_REPORT").is_some() {
-        for l in log.iter().filter(|l| l.contains("PROBE")) {
-            eprintln!("ours   {}", l.trim());
-        }
-        for l in &retail {
-            eprintln!("retail {l}");
-        }
-    }
     assert_eq!(
         ours.len(),
         retail.len(),

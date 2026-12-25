@@ -52,9 +52,6 @@
 //! `PM_Footsteps` runs ahead of `PM_Weapon` (player-model-anim-system.md,
 //! "The speed it compares").
 //!
-//! `LEGS_REPORT=1` prints every compared frame; `LEGS_IDLE_MS` sweeps the
-//! 1.5 and UO join.
-//!
 //! Needs `COD_DIR`; without the paks the test returns early. The 1.1 walks
 //! run at a 1.1 install, the 1.5 one at a 1.5 or UO install and the UO one at a
 //! UO install.
@@ -122,7 +119,6 @@ const RETAIL_IDLE_MS: i32 = 5750;
 /// The torso capture's [`RETAIL_IDLE_MS`], 37 snapshots (1850 ms) later
 /// than the walk's as its placement snapshot is message 352 where the walk's
 /// is 389. The settle reads 0.08 degrees off there, 11 at 7500 and 7700.
-/// `TORSO_IDLE_MS` overrides it for a sweep.
 const TORSO_IDLE_MS: i32 = 7600;
 
 /// The netchan message whose snapshot first shows a 1.5b or UO walk's
@@ -130,8 +126,7 @@ const TORSO_IDLE_MS: i32 = 7600;
 /// `-legs-uo-settle` and `-legs-uo-spawn720` captures, which log the join.
 /// A capture that starts at the placement dates its idle from the
 /// placement's message; the 1.5b walks and the UO walk fit only on 5, the
-/// UO stop-and-go only on 6 ([`STOPGO_SPAWN_MSG_UO`]; cod11-movers.md 15.7.7). `LEGS_IDLE_MS` overrides it for a
-/// sweep.
+/// UO stop-and-go only on 6 ([`STOPGO_SPAWN_MSG_UO`]; cod11-movers.md 15.7.7).
 const SPAWN_MSG: i32 = 5;
 const STOPGO_SPAWN_MSG_UO: i32 = 6;
 
@@ -166,10 +161,6 @@ fn join_frames(idle_ms: i32, proto: &Cod1Wire) -> u32 {
         _ => 1050,
     };
     (idle_ms - join_ms) as u32 / FRAME_MS as u32
-}
-
-fn report() -> bool {
-    std::env::var("LEGS_REPORT").is_ok_and(|v| v == "1")
 }
 
 /// `(x, y, z)` as retail's `logPrint` renders a vector.
@@ -388,12 +379,7 @@ fn ours_placed(
     spawn_msg: i32,
     cvars: &[(&str, &str)],
 ) -> Option<Ours> {
-    let idle_ms = std::env::var("LEGS_IDLE_MS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or_else(|| {
-            retail_idle_ms(&walk(&std::fs::read_to_string(client).unwrap()), spawn_msg)
-        });
+    let idle_ms = retail_idle_ms(&walk(&std::fs::read_to_string(client).unwrap()), spawn_msg);
     let (origin, angles) = common::spawn_points(&fs, MAP)
         .into_iter()
         .find(|(o, _)| (o[0] - spawn[0]).abs() < 1.0 && (o[1] - spawn[1]).abs() < 1.0)
@@ -441,10 +427,7 @@ fn ours_torso() -> Option<&'static Ours> {
             "probe_torso",
             TORSO_GSC,
             TORSO_CLIENT,
-            std::env::var("TORSO_IDLE_MS")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(TORSO_IDLE_MS),
+            TORSO_IDLE_MS,
             None,
             &[],
         )
@@ -592,6 +575,18 @@ fn off(r: [f32; 3], o: [f32; 3]) -> f32 {
     (0..3).map(|i| (r[i] - o[i]).abs()).fold(0.0, f32::max)
 }
 
+/// The bones of `o` past `tol` or `turn_tol` off `r`'s, each on its line.
+fn bones_off(r: &Frame, o: &Frame, tol: f32, turn_tol: f32) -> String {
+    let mut out = String::new();
+    for (k, (rb, ob)) in r.bones.iter().zip(&o.bones).enumerate() {
+        let (d, a) = (off(rb.0, ob.0), turn(rb.1, ob.1));
+        if d > tol || a > turn_tol {
+            out += &format!("\n  bone {k} off {d:.2}, turned {a:.2}: retail {rb:?} ours {ob:?}");
+        }
+    }
+    out
+}
+
 /// The rotation between two `(pitch, yaw, roll)` triples, in degrees: a foot
 /// sits near pitch 90, where yaw and roll trade off and compare apart.
 fn turn(r: [f32; 3], o: [f32; 3]) -> f32 {
@@ -695,13 +690,6 @@ fn check_stop_and_go(
                 .any(|s| r.contains(&format!(" {s}")))
         })
         .count();
-    if report() {
-        println!(
-            "old setter: {} rows differ\n{}",
-            old_bad.len(),
-            old_bad.join("\n")
-        );
-    }
     assert!(goes > 0, "the old setter matches retail's stop and go");
 }
 
@@ -763,11 +751,7 @@ fn walk_rows(run: &Ours, server: &str, client: &str) -> (usize, Vec<String>) {
     for s in &walk.snaps {
         let (t, l, dir) = (s.t, s.legs, s.dir);
         let o = run.legs.get(&t).map(|o| (o.0, o.1));
-        let differs = o.is_some_and(|o| o.0 & 511 != l & 511 || o.1 != dir);
-        if differs || report() && o != Some((l, dir)) {
-            println!("{t} legsAnim, movementDir: retail {l} {dir} ours {o:?}");
-        }
-        if differs {
+        if o.is_some_and(|o| o.0 & 511 != l & 511 || o.1 != dir) {
             bad.push(format!(
                 "{t} legsAnim, movementDir: retail {l} {dir} ours {o:?}"
             ));
@@ -780,7 +764,6 @@ fn walk_rows(run: &Ours, server: &str, client: &str) -> (usize, Vec<String>) {
         .filter(|w| w[0].legs != w[1].legs)
         .map(|w| w[1].t)
         .collect();
-    let mut worst: BTreeMap<String, (f32, f32)> = BTreeMap::new();
     let mut compared = 0;
     for (t, r) in &retail {
         // The placement frame poses nothing yet: the links are made after it.
@@ -793,21 +776,12 @@ fn walk_rows(run: &Ours, server: &str, client: &str) -> (usize, Vec<String>) {
             .next_back()
             .map_or("?", |(_, s)| *s)
             .to_string();
-        let d_origin = off(r.origin, o.origin);
-        if d_origin > ORIGIN_TOL {
+        if off(r.origin, o.origin) > ORIGIN_TOL {
             bad.push(format!(
                 "{t} {label} origin: retail {:?} ours {:?}",
                 r.origin, o.origin
             ));
         }
-        let (mut dp, mut da) = (0.0f32, 0.0f32);
-        for (rb, ob) in r.bones.iter().zip(&o.bones) {
-            dp = dp.max(off(rb.0, ob.0));
-            da = da.max(turn(rb.1, ob.1));
-        }
-        let w = worst.entry(label.clone()).or_default();
-        w.0 = w.0.max(dp);
-        w.1 = w.1.max(da);
         // The row logs the pose the frame before it took (movers doc 15),
         // and a blend counts from the end frame that set the clip.
         let posed = t - FRAME_MS as i32;
@@ -820,28 +794,12 @@ fn walk_rows(run: &Ours, server: &str, client: &str) -> (usize, Vec<String>) {
         } else {
             (STEADY_TOL, STEADY_TURN)
         };
-        if dp > tol || da > turn_tol {
+        let bones = bones_off(r, o, tol, turn_tol);
+        if !bones.is_empty() {
             bad.push(format!(
-                "{t} {label}{}: bones off {dp:.2}, turned {da:.2}",
+                "{t} {label}{}:{bones}",
                 if blending { " (blending)" } else { "" }
             ));
-        }
-        if report() {
-            println!(
-                "{t} {label} origin {d_origin:.2} bones {dp:.2} angles {da:.2}{}",
-                if blending { " blending" } else { "" }
-            );
-            for (k, (rb, ob)) in r.bones.iter().zip(&o.bones).enumerate() {
-                println!(
-                    "   {k} retail {:?} {:?}\n   {k} ours   {:?} {:?}",
-                    rb.0, rb.1, ob.0, ob.1
-                );
-            }
-        }
-    }
-    if report() {
-        for (label, (p, a)) in &worst {
-            println!("{label}: worst bone origin {p:.2}, turn {a:.2}");
         }
     }
     (compared, bad)
@@ -854,7 +812,7 @@ fn walk_rows(run: &Ours, server: &str, client: &str) -> (usize, Vec<String>) {
 /// its rate whenever the newest snapshot moves. Returns how many drawn
 /// frames were compared and how far, at worst, a foot sat off where the end
 /// frame's clock puts it `LEAD_MS` later; `None` without the paks.
-fn drawn_feet(draw_ms: i32) -> Option<(usize, f32)> {
+fn drawn_feet(draw_ms: i32) -> Option<(usize, (f32, String))> {
     use vcod_common::animclock::Flavour::V1_1;
     use vcod_common::animclock::{ChannelClock, Seen, Times, update_body};
     use vcod_common::playerpose::{PoseInputs, pose_player};
@@ -940,7 +898,7 @@ fn drawn_feet(draw_ms: i32) -> Option<(usize, f32)> {
     }
     let mut drawn = (ChannelClock::default(), ChannelClock::default());
     let (first, last) = (snaps[0].0, snaps.last().unwrap().0);
-    let (mut worst, mut compared) = (0.0f32, 0);
+    let (mut worst, mut compared) = ((0.0f32, String::new()), 0);
     let mut r = first - LEAD_MS;
     while r + LEAD_MS <= last {
         let snap = snaps.iter().rev().find(|s| s.0 - LEAD_MS <= r);
@@ -959,15 +917,15 @@ fn drawn_feet(draw_ms: i32) -> Option<(usize, f32)> {
             let a = feet_of(&drawn.0, &drawn.1, r);
             let b = feet_of(&e.0, &e.1, later);
             let d = a[0].distance(b[0]).max(a[1].distance(b[1]));
-            if report() && d > 0.1 {
-                println!("drawn {r}: feet {d:.2} off the end frame's at {later}");
+            if d > worst.0 {
+                let at = format!("drawn {r}: {a:.2?}, the end frame's at {later}: {b:.2?}");
+                worst = (d, at);
             }
-            worst = worst.max(d);
             compared += 1;
         }
         r += draw_ms;
     }
-    println!("drawn every {draw_ms} ms: {compared} frames, feet at worst {worst:.2} off");
+    println!("drawn every {draw_ms} ms: {compared} frames, feet at worst {worst:?} off");
     Some((compared, worst))
 }
 
@@ -985,7 +943,7 @@ fn a_drawn_body_runs_the_end_frame_clips_a_snapshot_early() {
         return;
     };
     assert!(compared > 1500, "only {compared} drawn frames compared");
-    assert!(worst < 0.01, "feet {worst:.2} off the end frame's");
+    assert!(worst.0 < 0.01, "feet {worst:?} off the end frame's");
 }
 
 /// On a cadence that misses the arrivals each change lands on the first
@@ -999,7 +957,7 @@ fn a_drawn_body_off_the_arrivals_stays_within_a_frame_of_clip() {
         return;
     };
     assert!(compared > 2000, "only {compared} drawn frames compared");
-    assert!(worst < 3.0, "feet {worst:.2} off the end frame's");
+    assert!(worst.0 < 3.0, "feet {worst:?} off the end frame's");
 }
 
 /// A bone's origin and turn off retail's, blends and the torso clips'
@@ -1133,25 +1091,20 @@ fn a_body_jumping_on_the_run_is_posed_like_retail() {
 /// (`-jump-1.5.txt`), ours spawned on retail's spawn point.
 #[test]
 fn a_body_jumping_on_the_run_is_posed_like_retail_on_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check_placed_both_take(fs, "jump-1.5");
+    check_placed_both_take(vcod_common::testing::game_fs_15(), "jump-1.5");
 }
 
 /// [`a_body_jumping_on_the_run_is_posed_like_retail_on_15`] on UO.
 #[test]
 fn a_body_jumping_on_the_run_is_posed_like_retail_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check_placed_both_take(fs, "jump-uo");
+    check_placed_both_take(vcod_common::testing::uo_fs(), "jump-uo");
 }
 
 /// A 1.5b or UO take beside `probe_both` whose join is logged, as
 /// [`check_probe_both_take`], ours spawned where retail's probe did: those
 /// controllers ease from the spawn's view.
-fn check_placed_both_take(fs: vcod_common::pk3::Pk3Fs, take: &str) {
+fn check_placed_both_take(fs: Option<vcod_common::pk3::Pk3Fs>, take: &str) {
+    let Some(fs) = fs else { return };
     run_placed_both_take(fs, take, &[]);
 }
 
@@ -1247,9 +1200,6 @@ fn check_drops(run: &Ours, server: &str) {
         compared += 1;
         let d = off(*r, *o);
         worst = worst.max(d);
-        if d > DROP_TOL || report() {
-            println!("{t} drop: retail {r:?} ours {o:?} off {d:.4}");
-        }
         if d > DROP_TOL {
             bad.push(format!("{t} drop: retail {r:?} ours {o:?} off {d:.4}"));
         }
@@ -1275,15 +1225,7 @@ fn check_torso_pose(run: &Ours, server: &str, client: &str, frames: usize) {
     for s in &walk.snaps {
         let r = (s.legs, s.dir, s.torso);
         let o = run.legs.get(&s.t);
-        let differs =
-            o.is_some_and(|o| o.0 & 511 != r.0 & 511 || o.1 != r.1 || o.2 & 511 != r.2 & 511);
-        if differs || report() && o != Some(&r) {
-            println!(
-                "{} {} legs, dir, torso: retail {r:?} ours {o:?}",
-                s.t, s.step
-            );
-        }
-        if differs {
+        if o.is_some_and(|o| o.0 & 511 != r.0 & 511 || o.1 != r.1 || o.2 & 511 != r.2 & 511) {
             bad.push(format!(
                 "{} {} legs, dir, torso: retail {r:?} ours {o:?}",
                 s.t, s.step
@@ -1305,8 +1247,6 @@ fn check_torso_pose(run: &Ours, server: &str, client: &str, frames: usize) {
         .filter(|w| w[0].legs != w[1].legs || w[0].torso != w[1].torso)
         .map(|w| w[1].t)
         .collect();
-    let mut worst: BTreeMap<String, (f32, f32)> = BTreeMap::new();
-    let mut worst_bone = [(0.0f32, 0.0f32); TORSO_TAGS.len()];
     let mut compared = 0;
     for (t, r) in &retail {
         let Some(o) = ours.get(t).filter(|_| r.bones.len() == TORSO_TAGS.len()) else {
@@ -1328,50 +1268,17 @@ fn check_torso_pose(run: &Ours, server: &str, client: &str, frames: usize) {
                 r.origin, o.origin
             ));
         }
-        let (mut dp, mut da) = (0.0f32, 0.0f32);
-        for (k, (rb, ob)) in r.bones.iter().zip(&o.bones).enumerate() {
-            let (p, a) = (off(rb.0, ob.0), turn(rb.1, ob.1));
-            worst_bone[k].0 = worst_bone[k].0.max(p);
-            worst_bone[k].1 = worst_bone[k].1.max(a);
-            dp = dp.max(p);
-            da = da.max(a);
-        }
-        let w = worst.entry(label.clone()).or_default();
-        w.0 = w.0.max(dp);
-        w.1 = w.1.max(da);
         let posed = t - FRAME_MS as i32;
         let blending = changes
             .range(..=posed)
             .next_back()
             .is_some_and(|c| posed - c < BLEND_MS);
-        if dp > TORSO_TOL || da > TORSO_TURN {
+        let bones = bones_off(r, o, TORSO_TOL, TORSO_TURN);
+        if !bones.is_empty() {
             bad.push(format!(
-                "{t} {label}{}: bones off {dp:.2}, turned {da:.2}",
+                "{t} {label}{}:{bones}",
                 if blending { " (blending)" } else { "" }
             ));
-        }
-        if report() {
-            println!(
-                "{t} {label} bones {dp:.2} angles {da:.2}{}",
-                if blending { " blending" } else { "" }
-            );
-            for (k, (rb, ob)) in r.bones.iter().zip(&o.bones).enumerate() {
-                let (p, a) = (off(rb.0, ob.0), turn(rb.1, ob.1));
-                if p > 0.05 || a > 0.3 {
-                    println!(
-                        "   {} retail {:?} {:?}\n   {} ours   {:?} {:?}",
-                        TORSO_TAGS[k], rb.0, rb.1, TORSO_TAGS[k], ob.0, ob.1
-                    );
-                }
-            }
-        }
-    }
-    if report() {
-        for (label, (p, a)) in &worst {
-            println!("{label}: worst bone origin {p:.2}, turn {a:.2}");
-        }
-        for (k, (p, a)) in worst_bone.iter().enumerate() {
-            println!("{}: worst origin {p:.2}, turn {a:.2}", TORSO_TAGS[k]);
         }
     }
     assert!(compared > frames, "only {compared} frames compared");

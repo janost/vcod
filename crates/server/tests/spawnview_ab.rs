@@ -35,7 +35,8 @@ fn probe_lines<'a>(lines: impl Iterator<Item = &'a str>, v15: bool) -> Vec<Strin
         .collect()
 }
 
-fn check(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, fixture: &str) {
+    let Some(fs) = fs else { return };
     let proto = vcod_server::server::install_protocol(&fs);
     let v15 = proto.transport.version != vcod_common::net::protocol::PROTOCOL_V1.transport.version;
     let map = "mp_carentan";
@@ -64,24 +65,24 @@ fn check(fs: vcod_common::pk3::Pk3Fs, fixture: &str) {
 
 #[test]
 fn a_spawned_player_reads_as_retail_11() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
-    check(fs, include_str!("fixtures/spawnview/mp_carentan.txt"));
+    check(
+        vcod_common::testing::game_fs_11(),
+        include_str!("fixtures/spawnview/mp_carentan.txt"),
+    );
 }
 
 #[test]
 fn a_spawned_player_reads_as_retail_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
-    check(fs, include_str!("fixtures/spawnview/mp_carentan-1.5.txt"));
+    check(
+        vcod_common::testing::game_fs_15(),
+        include_str!("fixtures/spawnview/mp_carentan-1.5.txt"),
+    );
 }
 
 #[test]
 fn a_spawned_player_reads_as_retail_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    check(fs, include_str!("fixtures/spawnview/mp_carentan-uo.txt"));
+    check(
+        vcod_common::testing::uo_fs(),
+        include_str!("fixtures/spawnview/mp_carentan-uo.txt"),
+    );
 }

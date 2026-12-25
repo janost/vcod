@@ -56,10 +56,6 @@ const DEFUSE_GAPS: &[&str] = &[];
 /// differently on ours, recorded with the number rather than widened over.
 const LOOKAT_GAPS: &[(f32, f32)] = &[];
 
-fn report() -> bool {
-    std::env::var("SD_REPORT").is_ok_and(|v| v == "1")
-}
-
 fn read(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|e| panic!("read {path}: {e}"))
 }
@@ -545,12 +541,6 @@ impl Diff {
     }
 
     fn finish(self, what: &str, gaps: &[&str]) {
-        if report() {
-            println!("{what}: {} rows", self.rows.len());
-            for r in &self.rows {
-                println!("  {r}");
-            }
-        }
         let open: Vec<&String> = self
             .rows
             .iter()
@@ -794,18 +784,11 @@ fn the_defuse_and_the_lookat_match_retail_on_mp_carentan() {
             .map(|s| s.fires)
             .sum();
         let (rf, of) = (r > CARRYOVER, o > CARRYOVER);
-        let line = format!(
-            "station yaw={yaw:+.0} pitch={pitch:+.0}: retail fired on {r} frames, ours {o}"
-        );
-        if report() {
-            println!("  {line}");
-        }
         if rf != of && !LOOKAT_GAPS.contains(&(yaw, pitch)) {
-            rows.push(line);
+            rows.push(format!(
+                "station yaw={yaw:+.0} pitch={pitch:+.0}: retail fired on {r} frames, ours {o}"
+            ));
         }
-    }
-    if report() {
-        println!("lookat: {} stations differ", rows.len());
     }
 
     // The defuse's span: each frame's fires and answers, the last fire
@@ -824,16 +807,6 @@ fn the_defuse_and_the_lookat_match_retail_on_mp_carentan() {
         .rev()
         .find(|s| s.fires > 0)
         .expect("a fire of ours");
-    if report() {
-        println!(
-            "defuse: retail {} fires {} answers, last fire {retail_last} answered {}; \
-             ours {of} fires {ol} answers, last fire answered {}",
-            in_span(&retail),
-            in_span(&looking),
-            looking.contains(&retail_last),
-            ours_last.looking,
-        );
-    }
     assert_eq!(
         (of, ol),
         (in_span(&retail), in_span(&looking)),

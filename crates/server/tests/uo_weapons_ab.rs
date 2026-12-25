@@ -7,8 +7,7 @@
 //! records the events its own snapshots carry; each gate compares the event
 //! sequence and the carriers' state (docs/research/coduo-diff.md 21).
 //!
-//! `UOWEAP_REPORT=1` prints both sides' events. Needs `COD_DIR` at a UO
-//! install; without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -265,11 +264,6 @@ fn ours_with(
             out.record(&mut tracker, s, p);
         }
     }
-    if std::env::var_os("UOWEAP_REPORT").is_some() {
-        for l in sv.script_log() {
-            print!("ours log {l}");
-        }
-    }
     out
 }
 
@@ -291,31 +285,6 @@ fn wire_angle(d: f32) -> f32 {
 
 fn deg_to_short(d: f32) -> i32 {
     ((d * 65536.0 / 360.0).round() as i32) & 0xffff
-}
-
-fn report(side: &str, run: &Run) {
-    if std::env::var_os("UOWEAP_REPORT").is_none() {
-        return;
-    }
-    for s in &run.seen {
-        let e = &s.ev;
-        let carrier = match e.entity_num {
-            u32::MAX => "ps".to_string(),
-            n => n.to_string(),
-        };
-        println!(
-            "{side} t {} ev {:#x} on {carrier} eType {} parm {} weapon {} scale {} surf {} eFlags {:#x} pos {:?}",
-            s.t,
-            e.event,
-            e.e_type,
-            e.parm,
-            e.weapon,
-            e.scale,
-            e.surf_type,
-            e.eflags,
-            e.pos.map(|v| v.round() as i32),
-        );
-    }
 }
 
 const EV_DEPLOY: i32 = EV_FOREIGN | 160;
@@ -349,8 +318,6 @@ fn the_artillery_strike_lands_as_on_uo() {
     let ours = ours_with("binoculars_artillery_mp", ARTY, origin, yaw, 45, |sv| {
         sv.pin_barrage_points(points)
     });
-    report("retail", &retail);
-    report("ours", &ours);
     let binoculars = vcod_server::defs::UO
         .weapon_index("binoculars_artillery_mp")
         .unwrap() as i32;
@@ -458,8 +425,6 @@ fn the_smoke_grenade_pops_as_on_uo() {
     }
     let (retail, origin, yaw) = retail("smoke");
     let ours = ours("smokegrenade_mp", SMOKE, origin, yaw, 40);
-    report("retail", &retail);
-    report("ours", &ours);
     let shape = |run: &Run| {
         let throw = run.first(EV_FIRE_WEAPON).t;
         let bounces: Vec<_> = run
@@ -506,8 +471,6 @@ fn the_bipod_mg_deploys_and_fires_as_on_uo() {
     }
     let (retail, origin, yaw) = retail("mg");
     let ours = ours("mg34_mp", MG, origin, yaw, 25);
-    report("retail", &retail);
-    report("ours", &ours);
     let mg34 = vcod_server::defs::UO.weapon_index("mg34_mp").unwrap() as i32;
     let shape = |run: &Run| {
         let deploy = run.of(EV_DEPLOY)[0].t;
@@ -587,10 +550,6 @@ fn the_mounted_mg_overheats_and_cools_as_on_uo() {
     let drive = drive_the_carentan_mg(fs, "probe_turret", &[("probe_teleport", "1")], 10_000);
     let (ours, ours_mark, our_gun) = (drive.run, drive.mark, drive.gun);
     let (o_rounds, o_heats) = turret_shape(&ours, our_gun.expect("our gun fired"));
-    if std::env::var_os("UOWEAP_REPORT").is_some() {
-        println!("retail rounds {r_rounds:?}\nheats {r_heats:?} mark {retail_mark:?}");
-        println!("ours rounds {o_rounds:?}\nheats {o_heats:?} mark {ours_mark:?}");
-    }
     let shape = |rounds: &[(i32, i32)], heats: &[i32], mark: Option<i32>| {
         let first = rounds[0].0;
         let heat = heats[0];
@@ -780,8 +739,6 @@ fn the_satchel_charge_bounces_and_blows_as_on_uo() {
     }
     let (retail, origin, yaw) = retail("satchel");
     let ours = ours("satchelcharge_mp", SMOKE, origin, yaw, 20);
-    report("retail", &retail);
-    report("ours", &ours);
     let shape = |run: &Run| {
         let throw = run.first(EV_FIRE_WEAPON_LASTSHOT).t;
         let bounces: Vec<_> = run
@@ -855,8 +812,6 @@ fn the_bazooka_rocket_flies_and_explodes_as_on_uo() {
         foot(60_000, 0, aim),
     ];
     let ours = ours("bazooka_mp", &script, origin, yaw, 15);
-    report("retail", &retail);
-    report("ours", &ours);
     let flight = |run: &Run| -> (Vec<_>, Flight) {
         let fire = run.first(EV_FIRE_WEAPON_LASTSHOT).t;
         let on: Vec<_> = run.missiles.iter().filter(|(t, ..)| *t >= fire).collect();
@@ -1124,13 +1079,6 @@ fn satchel_explodes(
     let src =
         include_str!("../../gsc/tests/fixtures/semantics/client-probes/probe_satchelshot.gsc");
     let (ours_log, ours) = ours_direct("probe_satchelshot", src, fixture, 60);
-    report("retail", &retail);
-    report("ours", &ours);
-    if std::env::var_os("UOWEAP_REPORT").is_some() {
-        for l in ours_log.iter().filter(|l| !l.contains("PROBE miss")) {
-            print!("ours log {l}");
-        }
-    }
     let shape = |log: &[String], run: &Run| {
         let throw = probe_time(log, "throw").expect("a throw");
         let fire = probe_time(log, "fire");

@@ -4,8 +4,7 @@
 //! docs/research/coduo-vehicles.md 15.2). Ours runs the same probe with a
 //! client joined as axis and records the events its snapshots carry.
 //!
-//! `WRECK_REPORT=1` prints both sides' events. Needs `COD_DIR` at a UO
-//! install; without one it returns early.
+//! Needs `COD_DIR` at a UO install; without one it returns early.
 
 use crate::common;
 
@@ -76,24 +75,7 @@ fn ours(secs: i64) -> Vec<(i32, GameEvent)> {
             );
         }
     }
-    if std::env::var_os("WRECK_REPORT").is_some() {
-        for l in sv.script_log() {
-            print!("ours log {l}");
-        }
-    }
     out
-}
-
-fn report(side: &str, run: &[(i32, GameEvent)]) {
-    if std::env::var_os("WRECK_REPORT").is_none() {
-        return;
-    }
-    for (t, e) in run {
-        println!(
-            "{side} t {t} ev {} on {} parm {} pos {:?}",
-            e.event, e.entity_num, e.parm, e.pos
-        );
-    }
 }
 
 /// The kill's earthquake time and position, then each `EV_SOUND_ALIAS` a
@@ -124,8 +106,6 @@ fn the_wrecks_duplicate_plays_its_impact_sound() {
     }
     let r = retail();
     let o = ours(48);
-    report("retail", &r);
-    report("ours", &o);
     let (_, rs) = wreck_sounds(&r);
     let (_, os) = wreck_sounds(&o);
     assert_eq!(rs.len(), 1, "{rs:?}");

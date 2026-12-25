@@ -3,8 +3,7 @@
 //! header the recipe): each dumped trace's line, priority map, limit and
 //! posed bones in, its fraction, hit location and normal out, word for word;
 //! and `SV_PointTraceToEntity`'s move of the world line into the body's
-//! frame (cod2-player-anims.md 12). Needs `COD2_DIR`. `TRACE_DUMP=<path>` reads
-//! another dump.
+//! frame (cod2-player-anims.md 12). Needs `COD2_DIR`.
 
 use glam::Vec3;
 use vcod_cod2::player::dobj::{self, Mat};
@@ -117,13 +116,6 @@ fn rig(fs: &Pk3Fs) -> (Skeleton, Vec<usize>) {
     (skel, map)
 }
 
-fn dump() -> String {
-    match std::env::var("TRACE_DUMP") {
-        Ok(p) => std::fs::read_to_string(p).unwrap(),
-        Err(_) => DUMP.to_string(),
-    }
-}
-
 /// What a result's words say: (fraction, hit location, normal), or `None`
 /// for a miss (the fraction left at the limit, no part name).
 fn retail_hit(t: &Trace) -> Option<(u32, u8, [u32; 3])> {
@@ -137,7 +129,7 @@ fn the_walk_matches_retail_word_for_word() {
         return;
     };
     let (skel, map) = rig(&fs);
-    let traces = traces(&dump());
+    let traces = traces(DUMP);
     assert!(traces.len() >= 20, "{} traces", traces.len());
     let (mut hits, mut off) = (0, Vec::new());
     for (i, t) in traces.iter().enumerate() {
@@ -194,7 +186,7 @@ fn the_walk_matches_retail_word_for_word() {
 /// (0x80a94aa).
 #[test]
 fn the_line_moves_into_the_body_as_retails() {
-    let traces = traces(&dump());
+    let traces = traces(DUMP);
     let mut n = 0;
     for t in &traces {
         let Some((line, axis)) = t.point else {

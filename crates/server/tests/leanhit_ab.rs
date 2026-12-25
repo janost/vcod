@@ -11,8 +11,7 @@
 //! grid and log them with the body's origin, which splits the pose from
 //! the boxes.
 //!
-//! `LH_REPORT=1` prints both logs and each phase's median cell. Needs
-//! `COD_DIR` at a 1.1, 1.5 or UO install.
+//! Needs `COD_DIR` at a 1.1, 1.5 or UO install.
 
 use crate::common;
 
@@ -103,7 +102,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
     let pb = common::cmds_inputs(c.fixture, "target");
     // The shooter's `a` select.
     let mut selected: Option<u8> = None;
-    let mut spawned: Vec<&str> = Vec::new();
     let frame = Duration::from_millis(common::FRAME_MS as u64);
     let live = |cl: &NetClient<common::ClientEnd>| {
         cl.snapshots()
@@ -157,24 +155,6 @@ fn ours(fs: vcod_common::pk3::Pk3Fs, c: &Case) -> Vec<String> {
                 now,
                 0x2001,
             ));
-        }
-        if std::env::var_os("LH_REPORT").is_some() {
-            for (name, cl) in [("shooter", ca.as_ref()), ("target", Some(&cb))] {
-                if let Some(cl) = cl
-                    && live(cl)
-                    && !spawned.contains(&name)
-                {
-                    spawned.push(name);
-                    let s = cl.snapshots().newest().unwrap();
-                    let p = cl.protocol();
-                    eprintln!(
-                        "{name} live at {} origin {:?} view {:?}",
-                        s.server_time,
-                        s.ps.origin(p),
-                        s.ps.viewangles(p)
-                    );
-                }
-            }
         }
         let sa = ca.as_mut().and_then(|ca| take(ca, &mut ha, &pa, selected));
         let sb = take(&mut cb, &mut hb, &pb, None);
@@ -365,40 +345,11 @@ fn dirs(lines: &[String]) -> BTreeMap<String, [f32; 3]> {
     out
 }
 
-fn report(retail: &[String], ours: &[String]) {
-    if std::env::var_os("LH_REPORT").is_some() {
-        eprintln!("retail:\n{}\nours:\n{}", retail.join("\n"), ours.join("\n"));
-    }
-}
-
-/// Each phase's median cell distance from retail's, for `LH_REPORT`.
-fn report_cells(
-    rg: &BTreeMap<(String, String, String), Vec<Option<f32>>>,
-    og: &BTreeMap<(String, String, String), Vec<Option<f32>>>,
-) {
-    if std::env::var_os("LH_REPORT").is_none() {
-        return;
-    }
-    let mut per: BTreeMap<&str, Vec<f32>> = BTreeMap::new();
-    for (k, r) in rg {
-        let d = per.entry(&k.0).or_default();
-        for (r, o) in r.iter().zip(&og[k]) {
-            if let (Some(r), Some(o)) = (r, o) {
-                d.push((r - o).abs());
-            }
-        }
-    }
-    for (phase, mut d) in per {
-        d.sort_by(f32::total_cmp);
-        eprintln!("{phase:16} median cell {:.4}", d[d.len() / 2]);
-    }
-}
-
-fn check(fs: vcod_common::pk3::Pk3Fs, c: &Case) {
+fn check(fs: Option<vcod_common::pk3::Pk3Fs>, c: &Case) {
+    let Some(fs) = fs else { return };
     let retail = probe_lines(c.fixture.lines());
     let ours = ours(fs, c);
     let ours = probe_lines(ours.iter().map(String::as_str));
-    report(&retail, &ours);
     let site = |l: &[String]| l.iter().find(|l| l.starts_with("PROBE site")).cloned();
     let strip = |s: Option<String>| s.map(|s| s.splitn(4, ' ').nth(3).unwrap().to_string());
     assert_eq!(strip(site(&retail)), strip(site(&ours)), "the pair site");
@@ -432,7 +383,6 @@ fn check(fs: vcod_common::pk3::Pk3Fs, c: &Case) {
         og.keys().collect::<Vec<_>>(),
         "the grid rows"
     );
-    report_cells(&rg, &og);
     for (k, r) in &rg {
         let o = &og[k];
         let off = r.iter().zip(o).any(|(r, o)| match (r, o) {
@@ -488,11 +438,11 @@ fn cmds_case(fixture: &'static str, join_ms: i64, late_ms: i64) -> Case {
 
 #[test]
 fn a_dropped_body_lands_and_poses_as_on_retail_on_its_cmds() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-cmds.txt");
-    check(fs, &cmds_case(fixture, CMDS_JOIN_11, CMDS_LATE_11));
+    check(
+        vcod_common::testing::game_fs_11(),
+        &cmds_case(fixture, CMDS_JOIN_11, CMDS_LATE_11),
+    );
 }
 
 /// The `-press` captures' join times, as the `-cmds` ones'. Every round
@@ -509,29 +459,29 @@ const PRESS_LATE_UO: i64 = 3200;
 
 #[test]
 fn a_round_leaves_along_retails_aim_on_its_press() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-press.txt");
-    check(fs, &cmds_case(fixture, PRESS_JOIN_11, PRESS_LATE_11));
+    check(
+        vcod_common::testing::game_fs_11(),
+        &cmds_case(fixture, PRESS_JOIN_11, PRESS_LATE_11),
+    );
 }
 
 #[test]
 fn a_round_on_15_leaves_along_retails_aim_on_its_press() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-press-1.5.txt");
-    check(fs, &cmds_case(fixture, PRESS_JOIN_15, PRESS_LATE_15));
+    check(
+        vcod_common::testing::game_fs_15(),
+        &cmds_case(fixture, PRESS_JOIN_15, PRESS_LATE_15),
+    );
 }
 
 #[test]
 fn a_round_on_uo_leaves_along_retails_aim_on_its_press() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-press-uo.txt");
-    check(fs, &cmds_case(fixture, PRESS_JOIN_UO, PRESS_LATE_UO));
+    check(
+        vcod_common::testing::uo_fs(),
+        &cmds_case(fixture, PRESS_JOIN_UO, PRESS_LATE_UO),
+    );
 }
 
 /// The `-turn` and `-turnonce` captures' join times (their headers' first
@@ -553,29 +503,29 @@ const ONCE_LATE_UO: i64 = 4600;
 /// cmds in the order retail read them (docs/research/cod11-combat.md 3.7).
 #[test]
 fn a_body_stands_in_the_angles_setplayerangles_gave_it_until_his_next_cmd() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turn.txt");
-    check(fs, &cmds_case(fixture, TURN_JOIN_11, TURN_LATE_11));
+    check(
+        vcod_common::testing::game_fs_11(),
+        &cmds_case(fixture, TURN_JOIN_11, TURN_LATE_11),
+    );
 }
 
 #[test]
 fn a_body_stands_in_the_angles_setplayerangles_gave_it_until_his_next_cmd_on_15() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turn-1.5.txt");
-    check(fs, &cmds_case(fixture, TURN_JOIN_15, TURN_LATE_15));
+    check(
+        vcod_common::testing::game_fs_15(),
+        &cmds_case(fixture, TURN_JOIN_15, TURN_LATE_15),
+    );
 }
 
 #[test]
 fn a_body_stands_in_the_angles_setplayerangles_gave_it_until_his_next_cmd_on_uo() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turn-uo.txt");
-    check(fs, &cmds_case(fixture, TURN_JOIN_UO, TURN_LATE_UO));
+    check(
+        vcod_common::testing::uo_fs(),
+        &cmds_case(fixture, TURN_JOIN_UO, TURN_LATE_UO),
+    );
 }
 
 /// `probe_turnonce 1`: the turn is set for 0.2 s only, so the round, the
@@ -589,27 +539,27 @@ fn a_body_stands_in_the_angles_setplayerangles_gave_it_until_his_next_cmd_on_uo(
 /// 1.1d sets its controls outright, so its rounds read the settled turn.
 #[test]
 fn a_round_poses_a_turned_body_at_its_turn() {
-    let Some(fs) = vcod_common::testing::game_fs_11() else {
-        return;
-    };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turnonce.txt");
-    check(fs, &cmds_case(fixture, ONCE_JOIN_11, ONCE_LATE_11));
+    check(
+        vcod_common::testing::game_fs_11(),
+        &cmds_case(fixture, ONCE_JOIN_11, ONCE_LATE_11),
+    );
 }
 
 #[test]
 fn a_round_on_15_poses_a_turned_body_one_build_on() {
-    let Some(fs) = vcod_common::testing::game_fs_15() else {
-        return;
-    };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turnonce-1.5.txt");
-    check(fs, &cmds_case(fixture, ONCE_JOIN_15, ONCE_LATE_15));
+    check(
+        vcod_common::testing::game_fs_15(),
+        &cmds_case(fixture, ONCE_JOIN_15, ONCE_LATE_15),
+    );
 }
 
 #[test]
 fn a_round_on_uo_poses_a_turned_body_one_build_on() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
     let fixture = include_str!("fixtures/leanhit/mp_carentan-leanhit-turnonce-uo.txt");
-    check(fs, &cmds_case(fixture, ONCE_JOIN_UO, ONCE_LATE_UO));
+    check(
+        vcod_common::testing::uo_fs(),
+        &cmds_case(fixture, ONCE_JOIN_UO, ONCE_LATE_UO),
+    );
 }

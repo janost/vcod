@@ -5,8 +5,6 @@
 //! ("helicopter_mp")`, what selecting the item runs) on the allied target,
 //! and the target's snapshots carry the planes and the helicopter while
 //! the damage lands (docs/research/cod4-gsc.md 3.2). Needs `COD4_DIR`.
-//!
-//! `HARDPOINT_REPORT=1` prints each second's vehicles and health.
 
 use glam::Vec3;
 use vcod_gsc::{EntId, Host, Value};
@@ -57,7 +55,6 @@ fn run_classes(
     let install = vcod_cod4::testing::cod4_install()?;
     let rt = side(&kill("target"));
     let cs0 = String::from_utf8_lossy(rt.gs.configstring(0)).into_owned();
-    let report = std::env::var_os("HARDPOINT_REPORT").is_some();
     let mut low = i32::MAX;
     let mut hook = |sv: &mut Cod4Server, probes: &mut [Probe], svs: i32| {
         let level = sv.game.level.as_mut().unwrap();
@@ -94,22 +91,6 @@ fn run_classes(
         if svs > CALL_MS {
             each(level, probes, svs);
             low = low.min(level.rt.client_vitals(0).health);
-        }
-        if report && svs % 1000 == 0 {
-            let c4 = level.rt.host.cod4();
-            let helis: Vec<_> = c4
-                .helis
-                .iter()
-                .map(|h| (h.origin, h.angles.y, h.gun_yaw, h.gun_pitch))
-                .collect();
-            let planes = c4.planes.len();
-
-            eprintln!(
-                "{svs}: health {} target {:?} planes {planes} helis {helis:?} aborts {:?}",
-                level.rt.client_vitals(0).health,
-                level.pm_state(0).map(|p| p.origin),
-                level.rt.aborts()
-            );
         }
     };
     let late = [(until - 43_850, "score")];
@@ -568,12 +549,6 @@ fn rpg_at_heli(cvars: &[(&str, &str)], off: f32) -> Option<RpgFlight> {
         let Some(ps) = level.pm_state(0) else {
             return;
         };
-        if std::env::var_os("HARDPOINT_REPORT").is_some() && svs % 500 == 0 {
-            eprintln!(
-                "{svs} fire_at {fire_at} weapon {} state {} origin {:?} mid {mid:?}",
-                ps.weapon, ps.weapon_state, ps.origin
-            );
-        }
         let c = UserCmd {
             server_time: svs + 10,
             weapon: rpg,
@@ -587,12 +562,6 @@ fn rpg_at_heli(cvars: &[(&str, &str)], off: f32) -> Option<RpgFlight> {
         let c4 = level.rt.host.cod4();
         if let Some(m) = c4.missiles.iter().find(|m| m.weapon == u32::from(rpg)) {
             rows.push((m.origin, m.pos.delta, mid));
-            if std::env::var_os("HARDPOINT_REPORT").is_some() {
-                eprintln!(
-                    "{svs} rpg {:?} wait {} flags {:#x} curve {:?}",
-                    m.pos.tr_type, m.wait, m.flags, m.curve
-                );
-            }
         }
     };
     let seen = run_classes(
@@ -636,14 +605,6 @@ fn the_helicopter_pulls_a_wide_rpg_in() {
             .map(|(o, _, mid)| o.distance(*mid))
             .fold(f32::MAX, f32::min)
     };
-    if std::env::var_os("HARDPOINT_REPORT").is_some() {
-        for (o, v, mid) in &pulled.rows {
-            eprintln!("pulled {o:?} v {v:?} to heli {}", o.distance(*mid));
-        }
-        for (o, v, mid) in &plain.rows {
-            eprintln!("plain {o:?} v {v:?} to heli {}", o.distance(*mid));
-        }
-    }
     assert!(pulled.rows.len() > 10 && plain.rows.len() > 10);
     // Straight for 200 ms at 1500 (each component of the speed truncated).
     assert_eq!(pulled.rows[..4], plain.rows[..4]);
@@ -761,18 +722,6 @@ fn the_helicopter_guides_its_rocket() {
     let (free, eye2, _) = ffar(false).unwrap();
     assert!(aborts.is_empty(), "{aborts:?}");
     assert_eq!(eye, eye2);
-    let report = std::env::var_os("HARDPOINT_REPORT").is_some();
-    for (name, rows) in [("guided", &guided), ("free", &free)] {
-        for (o, v) in rows.iter() {
-            if report {
-                eprintln!(
-                    "{name} {o:?} v {v:?} |v| {} to eye {}",
-                    v.length(),
-                    o.distance(eye)
-                );
-            }
-        }
-    }
     assert!(guided.len() > 22, "{}", guided.len());
     // The first second: the same flight, the speed growing.
     assert_eq!(guided[..20], free[..20]);
