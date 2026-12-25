@@ -1436,45 +1436,18 @@ one the probe's cmds asked for.
 
 ## 13. The A/B runs: what retail measured, and vcod's port
 
-The mounted frame is `ScriptRuntime::turret_think_client` over
-`game::turret`'s `aim`, `fire_tick`, `loop_tick` and `muzzle`, run once per
-server frame for every gunner after the cursor hint, last in the server's
-`ClientEndFrame` pass. A use press splits the client's cmds for the tick: the
-ones after it run once the touch pass has mounted it (13.1). Body placement
-(section 7) runs between the aim and the fire:
-`vcod_common::turretpose::place_gunner` from the gunner's legs anim, the trace
-down onto the map's collision, then the origin and body yaw mirrored to
-script.
+vcod runs the mounted frame once per server frame for every gunner, last in
+the server's `ClientEndFrame` pass: aim, body placement, fire
+(`ScriptRuntime::turret_think_client`). The cmds after a use press wait for
+the touch pass that mounts the gun. The release (section 8) runs in that turn
+too, so a gunner a lower slot's round killed is released in his own turn of
+the same frame, one a higher slot's round killed on the next. INFERRED, 6.1
+and 8: retail's runs inside each gunner's own `ClientEndFrame`, and
+`player_die` (0x49a48) calls no release.
 
-The release (section 8) is `game::turret::release` on the record and
-`release_sim` on the gunner, reached from:
-
-- `turret_think_client`, instead of the frame, when the busy byte is not 1 or
-  the gunner is dead or not playing. The use key's busy 2 is set in the cmd's
-  own item pass, ahead of the touch pass's `pm_type` gate. INFERRED, 4.1:
-  `Cmd_Activate_f` has no `pm_type` gate of its own.
-- a gunner a lower slot's round killed: released on its own turn of the same
-  pass, since the round's callback runs inside the shooter's turn
-  (`cod11-combat.md` 16.2); one a higher slot's round killed keeps the gun
-  until its next frame's turn. INFERRED, 6.1 and 8: retail's
-  `turret_think_client` runs inside each gunner's own `ClientEndFrame` and
-  `player_die` (0x49a48) calls no release.
-- a spawn the script queued: releases before the sim is reset, and keeps the
-  teleport's temp entities only for a spawn into play (the `sessionstate` the
-  script set ahead of it).
-- `GameHost::free_entity` on a manned gun: releases the record and queues the
-  gunner's half, applied in the same frame's `ClientEndFrame` pass.
-- a disconnect: frees the record's owner and busy byte only.
-
-A level boundary (a `map_restart` included) rebuilds the script runtime and
-every sim, so no mount survives one. The unowned think (section 9) runs for
-every unmanned gun right after the entity thinks, so a released barrel starts
-home the frame after its release (12.8). A corpse cloned off a gunner killed
-on the gun is re-read from the sim at the snapshot build, after the death
-frame's release, so it goes out without the mounted bits but keeps the
-clone's place and facing (the release teleports the dead player back to the
-mount spot). INFERRED: retail's clone copies `ps.eFlags` (`cod11-combat.md`,
-the `cloneplayer` table) before that frame's `ClientEndFrame` releases, so a
+A corpse cloned off a gunner killed on the gun goes out without the mounted
+bits. INFERRED: retail's clone copies `ps.eFlags` (`cod11-combat.md`, the
+`cloneplayer` table) before that frame's `ClientEndFrame` releases, so a
 retail corpse of a gunner killed by `kill` may carry 0xC000; no capture covers
 it.
 
@@ -1485,15 +1458,9 @@ Where vcod differs or chooses:
   entities. Script `angles` gets the yaw only, pitch and roll 0. INFERRED,
   from 7.1's `AxisToAngles` on the gun's axis times the body's: retail carries
   a tilted gun's pitch and roll there.
-- The muzzle takes `tag_flash`'s distance from `tag_player` with both tags
-  turned by the barrel about their own pivots, `tag_aim` and
-  `tag_aim_animated` (13.8).
 - The round is traced and its hits delivered in the frame it was fired
-  (12.5), after that frame's script frame; what the callback leaves (sim ops,
-  weapon ops, health) is applied a second time there. A victim numbered above
-  its gunner takes its damage feedback that frame, one below on the next
-  (12.5's INFERRED `ClientEndFrame` order). Its `EV_DEATH` and entity state
-  reach the round's own snapshot either way.
+  (12.5), after that frame's script frame. A victim numbered above its gunner
+  takes its damage feedback that frame, one below on the next (12.5).
 - The damage callback gets the gunner's carried weapon; the killing arm of
   `finishPlayerDamage` swaps in the gun's (section 11, 12.6).
 - INFERRED: on 1.1 the callback's `eInflictor` is the gunner, not the gun:
@@ -1509,12 +1476,6 @@ Where vcod differs or chooses:
   rounds to 54 first.
 - A gun with no `stopFireSound` keeps its loop through the frame the timer
   runs out (6.4's `je` past the clear).
-- Each gunner's round is traced and delivered inside his own turn of the
-  `ClientEndFrame` pass, as retail's: a higher slot killed by a lower
-  slot's round fires nothing that frame. VERIFIED, 13.10.
-- A trace meets a gunner in the placement's body angles until his next cmd
-  or `setPlayerAngles`, with his last placement's rows landed before the
-  entity pass. VERIFIED, 13.10.
 - The gunner's `ps.eFlags` 0x400 (`EF_FIRING`) comes from `fire_tick`'s shot
   and from `PmoveSingle`'s trigger bit (combat doc 16.5), set for every cmd
   with attack held, his own weapon ready and its clip loaded. INFERRED,
@@ -1530,97 +1491,30 @@ Where vcod differs or chooses:
 
 ### 13.1 The replay against the capture
 
-`crates/server/tests/turret_ab.rs` replays a turret capture's cmds on ours and
-compares every `!trace` and `!turret` field, the drained events and the
-impacts, snapshot by snapshot (`TURRET_REPORT=1` prints every row). The 12
-capture (`-turret.txt`) and its 1.5/UO twins are no longer replayed; they stay
-committed as evidence, and the later captures that log the target's spawn,
-stamps and `ct=` carry the gates (13.3, 13.4). Pairing rules:
+`crates/server/tests/turret_ab.rs` replays a turret capture's cmds on ours
+and compares snapshot by snapshot. How a snapshot pairs with a frame:
 
-- Every cmd runs on the frame its snapshot's `ct=` names (`frame_of`). On
-  captures without `ct=` the rule is 12.1's: our frame that ran the cmds
-  stamped in `[T - 50, T)` pairs with retail's snapshot `T`.
-- Each cmd goes out as the view retail's server built from it: wire angles
-  plus `delta_angles` of retail's snapshot `T - 50`. `delta_angles` and the
-  gunner's `eventSequence` are compared as their change from the first pair,
-  since each join has its own offset.
-- The rig numbers the clients as retail did, target 0 and gunner 1, so the
-  victim is numbered below its gunner (12.5).
-- Ours starts at retail's settled spot, the first `!trace`'s `exact=`
-  (`Capture::start`) where the capture prints one.
-- Tolerances: origins 0.25 units, `viewangles` the print plus one
-  `ANGLE2SHORT` step, `angles2` the print plus 0.01 degrees, the rest exact,
-  impacts included (both sides truncate them to whole units).
+- A cmd runs on the frame its snapshot's `ct=` names. A capture without `ct=`
+  takes 12.1's rule: our frame that ran the cmds stamped in `[T - 50, T)`
+  pairs with retail's snapshot `T`.
+- A cmd goes out as the view retail's server built from it: wire angles plus
+  `delta_angles` of retail's snapshot `T - 50`. `delta_angles` and
+  `eventSequence` compare as their change from the first pair, since each join
+  has its own offset.
+- The clients are numbered as retail's, target 0 and gunner 1, so the victim
+  is numbered below its gunner (12.5), and the gunner starts at retail's
+  settled spot, the first `!trace`'s `exact=`.
 
-Traps the replay found, fixed in the code:
-
-- The stand mount's first snapshot (24800) must already be placed: VERIFIED,
-  fixture line 93, retail reads `groundEntityNum` 1023, the placed origin and
-  `legsAnim` 32. A client's cmds after a use press wait for the touch pass and
-  run in a second round, so the mount lands inside the use cmd
-  (`the_first_locked_snapshot_is_already_placed`). The crouch mount, whose use
-  cmd was the frame's last, keeps the stance a frame on both.
-- `G_TempEntity`'s truncation (section 8) applies to every temp entity at the
-  wire (`temp_entity::build`), so the fire phase's twenty impacts read
-  retail's (1648, 1492, -31).
-- The landing ladder reads the fall height and the land anim is gated on
-  landing speed and the legs timer (`cod11-sound-system.md`, "Landing"), so a
-  release's one-unit drop lands silent and keeps `pb_stand_alert`.
-- A client's entity goes out as its own end-frame turn copied it (13.3), so
-  the kill snapshot carries the victim's `EV_PAIN` (parm 47) from the round
-  before, on 1.1, 1.5 and UO.
-- The leaf walk's partition bounds test (`cod11-player-clip.md` 8.12) lands
-  the crouch release's drop on retail's ground at 38900.
-- `PM_Footsteps` scales the cycle by speed over full speed and truncates it
-  (`cod15-movement.md` 5, "Footsteps"), so the strafe's footstep events match.
-- The strafe's step up the sandbags (retail `EV_STEP_VIEW` parm 139, ours
-  once 142) and the slide down the 52-degree face are unmounted pmove;
-  `cod11-mantle.md`, "The step-up stops a unit short" and "A steep plane still
-  steers the fall", hold the two ports.
-
-The kill credit matches: ours logs the same `D;` and `K;` records as script
-lines 33-34 with client numbers and names dropped (`m1carbine_mp` on the
-wound, `mg42_bipod_stand_mp` on the kill, 53 and `torso_upper` on both). The
-`-spawn` gates (13.4) compare it.
-
-### 13.2 The live run against ours
-
-A live run of the recipe against `vcod-server` on mp_carentan
-(`--gametype-script client-probes/probe_turret.gsc --set probe_teleport=1`,
-axis client then `--save-turret` gunner, as in 12), not committed.
-
-VERIFIED, D1: the snapshot after the use cmd (`buttons=64`) reads
-`viewlocked=1`, `viewlocked_entNum=298`, `eFlags=49176` (0xC018), retail's
-first-mounted values. The placement landed one frame later (use cmd
-`st=36216`; 36250 still `groundEntityNum` 1022, pre-mount origin, `legsAnim`
-634; 36300 reads 1023, placed origin, `legsAnim` 32). INFERRED: no cmd landed
-in the mount's second round (the use tap was the tick's only cmd), so the
-anim and the placement wait for the next tick's cmd. Retail shows the same
-shape on 12.1's crouch mount, where the use cmd was the frame's last: a
-same-frame placement needs a second cmd in the frame on both servers.
-VERIFIED: our crouch mount reproduces 12.1's crouch fields (first frame
-`eFlags=49200` with crouch, `groundEntityNum` 1022; next `pm_flags` 262144,
-`eFlags=49168`, 1023, placed origin).
-
-VERIFIED, the rest against section 12:
-
-| check | ours |
-|---|---|
-| D3 arcs | `angles2[1]` clamps at -45.0/45.0, `angles2[0]` at -40.0/40.0 |
-| D4 fire | one `EV_FIRE_WEAPON_MG42` (168) a frame, `viewlocked=2`, gun `eFlags=1032`, `loopSound=2`, gunner `ps.eFlags=50200`, `legsAnim` 33/545; twenty impacts at (1648, 1492, -31); loop clears two frames after the last shot, cooldown (`EV_SOUND_ALIAS` parm 3, cs 527) on the next |
-| D5/D6 hits | (1517, 1611) and (1516, 1612) against retail's (1518, 1612), the idle-phase step 13.4 closes; `EV_OBITUARY` (201) on the killing round's snapshot; `D;`/`K;` lines identical to script lines 33-34 |
-| D7 release | `viewlocked=0`, `viewlocked_entNum=1023`, `eFlags=16`, one unit above the mount spot, 200, 199 and 140; crouch release 141, `eFlags` 48 to 16 |
-| D8 slew | (-10, 0) ... (-70, 0), (-72, 0), from the frame after the release |
-| D9 anims | `torsoAnim` 0; `legsAnim` 33/545 firing, 32/544 otherwise |
-| D10 hint | `6:0:0` off the gun, `0:0:0` mounted and on the release snapshot, `6:0:0` after |
-| notes | `# BROKEN strafe passed 100 units at bearing 49.1`, `# refused bearing=53.1 dist=118.8`, `# REFUSED ok` (retail 50.5/56.2/126.9) |
+The stand mount's first snapshot (24800) is already placed. VERIFIED, fixture
+line 93: `groundEntityNum` 1023, the placed origin, `legsAnim` 32. The crouch
+mount, whose use cmd was the frame's last, keeps the stance a frame. INFERRED:
+a placement in the use cmd's own frame needs a second cmd in that frame.
 
 ### 13.3 The target's clock
 
 `--save-turret` writes a `!victim` line per fire and target snapshot: the
 other player's `pos.trTime`, `pos.trBase`, `pos.trDelta`, legs and torso
-anims, `eFlags`, `solid` and `eventSequence`. Captures carrying it, each a
-`--capture-tag` run beside the `--probe-team axis` client:
+anims, `eFlags`, `solid` and `eventSequence`. Captures carrying it:
 `mp_carentan-dm-turret-victim.txt` (1.1d, full-precision start; an older
 run is in git at 102ecab0), `-victim-15.txt` (1.5b), `-victim-uo.txt` (UO
 1.51b), and `-victim-ct.txt` (1.1d, `ct=` on every `!trace`, server log
@@ -1646,56 +1540,30 @@ run is in git at 102ecab0), `-victim-15.txt` (1.5b), `-victim-uo.txt` (UO
   playerstate only. The kill snapshot's `solid` 0 is `player_die`'s relink as
   a corpse (combat doc 5.1, step 13).
 
-vcod: `ClientSim::end_frame_entity` keeps the entity state each client's own
-end-frame turn built, and the frame's snapshots send that copy; a client a
-higher slot killed after its turn still goes out on it, `solid` 0. The rig's
-target sends three cmds a frame, as the net probe does, or on a `-victim`
-capture the cmds its `pos.trTime` names, one every 16 ms back to the last
-snapshot's (INFERRED, the probe's `--probe-cmd-ms`).
+vcod sends that copy too (`ClientSim::end_frame_entity`): a client a higher
+slot killed after its turn still goes out on it, `solid` 0.
 
-Cmd timing, VERIFIED off the captures:
+Cmd timing:
 
-- A snapshot may show a cmd stamped at or past its own time.
-  `-victim-15.txt` 23550 and 23750 read pitch -32 and -8, the first of two
-  cmds stamped 23550 (sent at probe ms 5284) and of the first 23750 (5483);
-  `-victim-uo.txt` 20650 reads yaw 145, cmd 20651's (1077), and 25150 pitch
-  4, the first 25150's (5576). `-victim-15.txt` 20000 reads -141, cmd
-  19969's, so 19985 (1733) had not run. INFERRED: the probe sends one cmd a
-  message (`Connection::send_frame`), and a snapshot shows every cmd that
-  reached the server before its frame; 12.1's stamp rule is the usual case.
-- UO's strafe at 34800: retail's body moved 10.5 units since 34750 and 2.9 by
-  34850 (ours, on the stamp rule, 7.4 and 6.0): the first of two cmds stamped
-  34800 (15229) ran before frame 34800.
-- 1.5b's strafe step (142 against retail's 139 at 33900): ours ran 0.2 units
-  further along +y from 33750, the frame the body meets clip brush 7
-  (`clip_nosight_dirt`, normal (0.9965, 0.0838, 0)). INFERRED: cmd 33700
-  (15446) reached retail behind 33716, and `SV_UserMove` (1.5b `cod_lnxded`
-  0x808cade, the `cmdCount` strings) skips a cmd stamped at or below the last
-  one run. Dropped, ours matches 33750 to 0.02 and steps 139 at retail's
-  origin. The landing at 34050 is the same shape with 34016 behind 34032.
-  Both rest on the fit; that run logged no receive order.
-- VERIFIED, `-victim-15-recv.txt` (1.5b, 2026-11-13, the `-victim-15`
-  recipe under `showpackets 1`, `q=` on every `!cmd`, the server's read
-  order in its `RECV` lines; docs/dev/retail.md, "Receive order"): all 1020
-  of the gunner's cmds were read, in the order he sent them, and no `Out of
-  order` or `Dropped` line printed. INFERRED, off `SV_UserMove`'s test: of
-  them only the three stamped at or below one sent before (16350, 20700 and
-  27950, clock steps) ran on no frame. INFERRED, off that run and the three
-  leanhit `-turn` runs (cod11-combat.md 3.7, every cmd of six probes read
-  in send order): on loopback a cmd sent 17 ms ahead of another is read
-  ahead of it, so 33700 ran, and the 0.2 units at 33750 and the landing at
-  34050 have another cause, still open. Neither 1.5b run is replayed
-  (13.4).
-- `ct=` (`-victim-ct.txt`, placement `exact=` (1738.2423, 1860.1884,
-  -23.874968) line 47, target placed at 9500 and gunner at 12750, script
-  lines 26 and 28): its strafe steps 139 (line 1532). The two cmds stamped
-  24950 (probe ms 9237 and 9253, lines 847-848) both ran in frame 24950
-  (`ct=` 24950, line 849). A repeated stamp ran at its snapshot's own time 7
-  times out of 8 in this run and none of the 328 single stamps did; 1.1d's
-  `-spawn.txt` ran both of its 2 pairs there, 1.5b's `-spawn-15.txt` neither
-  of its 2, UO's `-spawn-uo.txt` 6 of 10 (and one single), so the stamp alone
-  cannot place a cmd (count over the `ct=` captures' `!cmd` and `!trace`
-  lines).
+- VERIFIED: a snapshot may show a cmd stamped at or past its own time
+  (`-victim-15.txt` 23550 and 23750, `-victim-uo.txt` 20650 and 25150).
+  INFERRED: the probe sends one cmd a message (`Connection::send_frame`), and
+  a snapshot shows every cmd that reached the server before its frame. So a
+  stamp cannot place a cmd, and `ct=` can: a repeated stamp ran at its
+  snapshot's own time in 7 of 8 cases of `-victim-ct.txt`, in none of 2 on
+  1.5b and in 6 of 10 on UO.
+- INFERRED: `SV_UserMove` (1.5b `cod_lnxded` 0x808cade, the `cmdCount`
+  strings) skips a cmd stamped at or below the last one run.
+- VERIFIED, `-victim-15-recv.txt` (1.5b under `showpackets 1`,
+  docs/dev/retail.md, "Receive order"): all 1020 of the gunner's cmds were
+  read, in the order he sent them, and no `Out of order` or `Dropped` line
+  printed.
+- Open, on 1.5b's `-victim-15.txt`: retail steps up the sandbags by 139 at
+  33900 where ours reads 142. Ours stands 0.2 units further along +y from
+  33750, the frame the body meets clip brush 7 (`clip_nosight_dirt`, normal
+  (0.9965, 0.0838, 0)), and the landing at 34050 parts the same way. A cmd
+  dropped at 33700 would explain both, and the receive order rules it out. The
+  run is not replayed.
 
 The 1.1d step down the sandbags, VERIFIED:
 
@@ -1718,18 +1586,6 @@ The 1.1d step down the sandbags, VERIFIED:
   `!trace`) steps 7 onto the face (parm 135) and falls down it; ours matches
   every snapshot to the bit
   (`the_fall_off_the_sandbags_matches_retail_to_the_bit`).
-- The 1.1d kill on `-victim.txt` (25600, line 1095) hits the knocked-back
-  target at (1515, 1610); ours on its own clock reads y 1611.043, on retail's
-  level clock (`rig_aligned` off `PROBE place 0 ... 8950`) 1610.89. INFERRED:
-  the target's run clip (`legsAnim` 94, line 1092) starts at a phase off the
-  level time (`animclock`), so the pose the round meets needs retail's clock.
-
-vcod's gates on these: `the_victim_capture_matches_retail_on_mp_carentan`
-replays `-victim-ct.txt`, every cmd on its `ct=` frame and sent at its own
-stamp (`Rig::aligned`), with no gap. `the_142_step_off_the_sandbags_matches_retail`
-replays `-victim.txt` from its exact start on retail's level clock and diffs
-the phases from the dismount on (`AFTER_DISMOUNT`), which hold the 142 step
-and the fall. `-victim-15.txt` and `-victim-uo.txt` are not replayed (13.4).
 
 ### 13.4 The target's spawn and cmds
 
@@ -1761,32 +1617,16 @@ are from the earlier takes (in the tree up to a78fced2) unless stated.
   velocity 0 (`-spawn-uo-target.txt` line 10). `spawn_gate` pins that spawn,
   as `hit_gate` does: a spawn point that is not flat leaves the target a
   drift (an unlogged take read velocity (5, 5) and stood 1.7 off the spot).
-- VERIFIED, `ct=`: each `!trace` logs the snapshot's `commandTime`, the stamp
-  of the last cmd its frame ran. Against "the first snapshot past its stamp",
-  1.1d's 24798, 24899, 29033, 34184 and 36384 ran a frame late and the first
-  of each pair stamped 26400 and 32000 a frame early; 1.5b's 19933, 20049,
-  26332, 27332, 30386, 30434, 31848, 35399 and 35949 late; UO's 20198, 22682,
-  22783, 24949, 30149 and 33348 late and the first of each pair stamped
-  25200, 30300 and 31200 early. A cmd stamped at or below one already run
-  runs on neither server. `ct=` alone cannot tell a cmd overtaken by a
-  later one from one that ran; a capture's `RECV` lines can, and in
-  `-victim-15-recv.txt` none was overtaken (13.3).
+- VERIFIED, `ct=`: a cmd often runs a frame off "the first snapshot past its
+  stamp", late on most and early on the first of a pair of one stamp, so a
+  replay takes its frame from `ct=`.
 - VERIFIED, `-spawn-uo.txt`: UO's turret round rolls `g_tracerChanceLMG` on
   each player hit (`uo_turret_tracer`, `coduo-diff.md` 21): a tracer on the
   wound at 31100, none on the kill at 31150.
 
-vcod: `turret_ab`'s `rig_aligned` runs our server alone until the target's
-placement lands on retail's `PROBE place` time, sends the target's cmds at
-its `CMDS` stamps from its join on (`common::join_pair_stamped`,
-`Rig::target_cmds`), holds until our clock is retail's, then replays every
-frame at the level time of its paired retail snapshot, the gunner's cmds on
-their own stamps and `ct=` frames (`frame_of`; ours' `commandTime` is diffed
-against `ct=` on every snapshot). `spawn_gate` diffs every phase and the
-target's playerstate against its `FALL` lines, and hands a UO replay
-retail's tracer outcomes one per hit (`Server::pin_tracer_rolls`; the draw
-still runs, so later draws stay put). VERIFIED, vcod measurement:
-`the_spawn_capture_matches_{retail,15b,uo}_on_mp_carentan` match every row,
-both hitting rounds' impacts included, with no gap.
+The first captures (`-turret.txt`, its 1.5 and UO twins, `-victim-15.txt`,
+`-victim-uo.txt`) log neither the target's spawn time nor its cmds and are
+not replayed; they are section 12's and 13.3's evidence.
 
 ### 13.5 The hit point to the last bit
 
@@ -1809,13 +1649,10 @@ component as whole, thousandths and the rest (no `int()` in the engine, so
   `d1 / (d1 - d2)` is stored too. 1.1d's keeps them on the x87 stack
   (13.6, cod11-combat.md 3.1.3).
 - vcod measurement: those stores move an entry by about 3e-5 (the
-  `-spawn-uo` kill: x 1513.000610 stored, 1513.000637 not), far under the
-  0.003 to 0.05 pose error 13.6 and 13.7 closed. vcod ports them
-  (cod11-combat.md 3.1.1). No script builtin
-  reads a bone on 1.1d, 1.5b or UO (VERIFIED, `strings`: no game module names
-  a `getTagOrigin`), so the hit grids of 13.6 read the pose a round met.
-- vcod: `the_hitlog_capture_matches_uo_on_mp_carentan` holds every wire row
-  and each hit point (13.8).
+  `-spawn-uo` kill: x 1513.000610 stored, 1513.000637 not). vcod ports them
+  (cod11-combat.md 3.1.1). No script builtin reads a bone on 1.1d, 1.5b or UO
+  (VERIFIED, `strings`: no game module names a `getTagOrigin`), so the hit
+  grids of 13.6 read the pose a round met.
 
 ### 13.6 The pose a round meets: hit grids
 
@@ -1829,10 +1666,6 @@ reads the pose the round met. Captures: `mp_carentan-dm-turret-hitgrid.txt`
 the target's idle, the kill on the next frame, the knockback's first (legs
 157 on that frame's end frame, weight 0).
 
-- vcod measurement: UO's idle on the target runs a frame ahead of ours, and
-  1.1d's and 1.5b's do not. Moving the pose clock 50 ms later put every UO
-  wound cell on retail's to 0.004; the same shift on 1.1d or 1.5b moved cells
-  off by up to 0.5. 13.7 has the cause.
 - VERIFIED, `game.mp.uo.i386.so` `ClientSpawn` (0x54df4): after the
   `gclient_t` memset it runs `ClientEndFrame` (whose `G_UpdateClientInfo`,
   0x52c81, frees and rebuilds the DObj when the models change, then runs
@@ -1847,31 +1680,6 @@ the target's idle, the kill on the next frame, the knockback's first (legs
   `probe_turret.gsc` logs the target's attachments at each placement
   (`PROBE models`), and `probe_head <model>` swaps his head first, which the
   1.1d gate sets (`HEAD_HITGRID`).
-- vcod measurement: with the legs and torso ramps starting a node at 0 from
-  `0.001 * goal` (13.9.4) the kill lands on
-  retail's bits on `-hitgrid-15`, `-hitgrid-uo-spawn2` and
-  `-hitgrid-uo-ground`, 2e-6 off on `-hitfine-uo` (30200), 1.7e-4 off on
-  `-hitgrid-uo` and on 1.1d's `-hitgrid` (30450). Every grid cell is within
-  0.0011 of retail's on 1.1d and 7e-5 on 1.5b and UO. INFERRED: the earlier
-  hundredth-of-a-degree turn on the knockback frame was clip 157 at weight 0
-  where retail's setter had raised it to 0.001.
-
-What is left on the knockback frame, `-hitgrid` (1.1d, 30450). vcod
-measurement, with the target's velocity now retail's to the bit (combat doc
-4.5): the round's point is one float step off retail's in x and y (1.2e-4),
-and every grid cell sits 1.3e-4 to 1.7e-4 longer than retail's, a few cells
-on another bone -7e-5 to -1.3e-4, two at an edge 1e-3. Scaling the weight
-the legs setter raises clip 157 to (`Ramp::raised`'s 0.001) by 0, 1 and 2
-moves the cells by up to 1.8e-3 each way and the round's point by four float
-steps, and at 1 the per-cell spread cancels: the clip's weight and phase are
-retail's, and the rest is an offset common to the round and the whole grid.
-Ruled out: the knockback velocity (fixed, the offset did not move), turning
-the trace into the body's frame by `AnglesToAxis` with each dot product
-rounded once instead of the quaternion (no change), and the target's spawn
-point (`-hitgrid-uo` with either of mp_carentan's first two dm spawns
-pinned instead of `PRE_SPAWNAT` lands 147 rows off). INFERRED:
-the earlier hundredth-of-a-degree turn was the clip's weight, which 13.6's
-0.001 closed.
 
 The knockback kill measured on retail, `mp_carentan-dm-turret-hitbody.txt`
 (1.1d, with `-script.txt` and `-target.txt`): the hit recipe with
@@ -1885,70 +1693,28 @@ lands at 30200 on the idle, the kill at 30250 on the knockback's first frame.
 
 - VERIFIED, `-hitbody-script.txt`: the kill's body stands at (1513.191040,
   1601.353394, -31.874910), angles (0, 0, 0); the wound's at (1515.182251,
-  1603.587158, -31.874956). vcod measurement: ours logs the same digits
-  for both, so the knockback move (its three cmds' slides and the snap) is
-  retail's. `the_hitbody_capture_matches_retail_on_mp_carentan` holds them.
-- VERIFIED, the gdb dump: the ray in the body's frame is retail's to the
-  bit on both hits. Retail's fraction on `torso_upper` (bone `back_up`) is
-  0x3d0d14e9 on the wound and 0x3d0e75af on the kill; vcod's `f32` slab
-  gives 0x3d0d14e9 and 0x3d0e75ae, the kill's point one float step off in x.
-- VERIFIED, 1.1d's arithmetic, `cod_lnxded`: each point into a bone's
-  frame keeps `p - origin` on the x87 stack (the `fsts` at 0x80c49b1 does
-  not pop) and stores each dot product once (start 0x80c49eb, 0x80c4a05,
-  0x80c4a20; end 0x80c4a62, 0x80c4a7e, 0x80c4aab); the slab loop
-  (0x80c4ad0..0x80c4bce) keeps `(p - plane) * sign`, `d1 - d2`,
-  `d1 / (d1 - d2)` and both bounds on the stack, the exit starting at the
-  result's stored fraction; the entry is rounded once into the result
-  (0x80c4c4f). The body's frame (0x8066520) keeps each difference and
-  stores each dot product once (0x806655f, 0x8066578, 0x8066592).
-- vcod measurement: that arithmetic in `f64` over retail's dumped matrices
-  gives retail's fraction on both hits. Over ours it gives the kill's
-  (0x3d0e75af) and puts the wound a step off (0x3d0d14ea). Our 1.1d pose
-  against the dump, body bones 0..79 (the head part's bones come in
-  another order): on the wound frame the torso sits 5e-6 to 1.1e-5 off in
-  translation and up to 9e-6 in its axes (pelvis 9.4e-6, `back_up`
-  1.1e-5), on the kill frame 5e-7 to 6e-6 (`back_up` 5.7e-6), the limbs
-  and fingers up to 1.3e-4 on both.
-- vcod measurement: sampling 1.1d's clips at 1.5b's node time
-  (cod11-combat.md 3.1.4) left the wound's bones
-  as they were and put the kill's `back_up` 3.8e-5 off, though both points
-  then landed on retail's bits with the kept slab. INFERRED: 1.1d does not
-  sample at that float time (its anim code not read), and both points
-  matching was the two errors cancelling again.
+  1603.587158, -31.874956). Ours logs the same digits
+  (`the_hitbody_capture_matches_retail_on_mp_carentan`), so the knockback move
+  is retail's.
+- VERIFIED, the gdb dump: the fraction on `torso_upper` (bone `back_up`) is
+  0x3d0d14e9 on the wound and 0x3d0e75af on the kill.
+- 1.1d's arithmetic in the bone trace (`cod_lnxded` 0x80c4564) is
+  cod11-combat.md 3.1.3's: the differences (the `fsts` at 0x80c49b1 does not
+  pop) and the slab stay on the x87 stack, each dot product is stored once (start 0x80c49eb, 0x80c4a05, 0x80c4a20; end
+  0x80c4a62, 0x80c4a7e, 0x80c4aab; the body's frame 0x806655f, 0x8066578,
+  0x8066592).
 
-INFERRED: the kill's float step was two errors, the 1.1d slab's `f32`
-arithmetic and a pose 1e-5 off retail's, which cancel on the idle frame
-and not on the knockback's.
+`mp_carentan-dm-turret-hitbody2.txt` (1.1d, the hitbody recipe with
+`DObjCalcSkel`'s entry dumped as well, `-script.txt` and `-target.txt` beside
+it; wound 29450, kill 29500) holds the pose. vcod measurement: it is retail's
+to the bit once the clips are sampled at the node time with 1.1d's kept
+arithmetic and the walk takes a node's children in anim index order
+(cod11-combat.md 3.1.3). An error in one of these and one in the muzzle can
+cancel on one frame and show on the knockback's.
 
-The pose to the bit, `mp_carentan-dm-turret-hitbody2.txt` (1.1d, the
-hitbody recipe rerun with `DObjCalcSkel`'s entry dumped as well,
-`-script.txt` and `-target.txt` beside it; wound 29450, kill 29500).
-vcod measurement, the dumped records against ours: sampling at the
-seconds put the animated bones 1e-5 off; at the node time 1e-7; with the
-node time's kept wrap and the sampler's and walk's kept arithmetic only
-the kill's 34 two-clip bones a float step off, and with the walk's anim
-index order none. VERIFIED, the arithmetic and the order:
-cod11-combat.md 3.1.3. vcod measurement: on that pose
-the kept build gives every matrix of the dump and the kept slab both
-fractions, and `-hitbody2`'s wound and kill points and `-hitgrid`'s
-knockback kill and every grid cell hold to the gates' bounds; the
-1.1d `KNOCKBACK_GAP` entry is gone.
-
-What was left, UO's `-hitgrid` and `-hitfine` kills (a step in x and y,
-a step in z; closed at the end of this section by the gun's skeleton).
-vcod measurement: 1.5b's stored walk and build match a gdb dump of its own knockback kill word for word with the run summed
-before the idle (cod11-combat.md 3.1), but in that order `-hitgrid-15`'s
-kill moves a step off in z, as UO's `-hitfine` kill sits; in the
-clock's order it matches. So 1.5b and UO kept the clock's order, and
-INFERRED a second error on the knockback frame of those replays (an
-input, the walk and build being retail's on the dump) cancels against it
-on 1.5b.
-
-The UO kill under gdb (2026-11-14; the `-hitfine-uo` recipe with
-`probe_spawnlog 1` and `probe_bodylog 1`, `coduo_lnxded` stopped at
-`SV_LocationalTraceModel`'s call of the bone trace, 0x809aa73, only on
-the target's traces, the DObj, its skeleton, its tree and the anim info
-table dumped; the run, its dumps and its replay not kept):
+The UO kill under gdb (the `-hitfine-uo` recipe, `coduo_lnxded` stopped at
+`SV_LocationalTraceModel`'s call of the bone trace, 0x809aa73; the dumps are
+not kept):
 
 - VERIFIED, `coduo_lnxded`: the anim info table is 0x8434140 + 0x44 per
   info (0x80bd8c0), a tree's info for node `n` the short at `tree + 0xc
@@ -1964,36 +1730,19 @@ table dumped; the run, its dumps and its replay not kept):
   and node 185) at weight 1 and `pb_combatrun_forward_loop` (node 157)
   at 0.001 (`0x3a83126f`), the run's two time slots equal, its rate
   0.2438; no other leaf has an info.
-- vcod measurement, that replay against the dump (ours handed retail's
-  settled origin: the spawn's think left retail's target a 1 unit/s drift
-  the gate does not hand on): both clips' node times and weights, the
-  origin, the angles and the local start and end are retail's words; the
-  skeleton's 114 matrices and quaternions are retail's word for word with
-  the run summed before the idle; in the clock's order 113 of them sit
-  up to 1.1e-5 off. The kill's point and the struck body (`PROBE hitbody`)
-  are retail's in either order. So the walk on UO also visits a node's
+- vcod measurement: the skeleton's 114 matrices and quaternions are retail's
+  word for word with the run summed before the idle; in the clock's order 113
+  of them sit up to 1.1e-5 off. So the walk on UO also visits a node's
   children by ascending anim index (cod11-combat.md 3.1).
-- vcod measurement, the same recipe with `probe_hitgrid 1` and no gdb
-  (one plain run): the kill sits a step off in z as `-hitfine-uo`'s does,
-  every grid cell within `GRID_NEAR` and the struck body retail's bits, in
-  either order. Starting the run clip at the phase of a setter time 2 to
-  12 ms earlier puts the point on retail's, past that a step the other
-  way. A rerun with the grid under gdb had no run clip on the kill at
-  all.
 - VERIFIED, `game.mp.uo.i386.so`: the phase's time is `bg.time` (0x1d147,
   the GOT slot of `bg`), and the one store through that slot is
   `G_RunFrame`'s `level.time` (0x59ca2).
 
-Seven more UO runs (2026-11-14), the `-hitgrid-uo` recipe with
-`probe_spawnlog 1`, `probe_bodylog 1` and the target on the current
-`--probe-fall` log (`SPAWNED`, `ct=`, `w=`, `q=`): one with no debugger,
-kept as `mp_carentan-dm-turret-hitgrid-uo-cmds.txt` (with `-script.txt`
-and `-target.txt`), and six under a gdb that stops only where the setter
-spreads a movement clip's phase (`game.mp.uo` 0x1d147) and at
-`player_die` (0x4f972), the last three also on the first bone trace of
-entity 0 after the target's run clip is set (`coduo_lnxded` 0x809aa73). The DObj of entity `n` is
-`0x823b300 + 0x5c * *(short *)(0x8252d00 + 2n)` (VERIFIED, `coduo_lnxded`
-0x80725cb). The runs and their dumps are not kept.
+Six more UO kills under a gdb that stops where the setter spreads a movement
+clip's phase (`game.mp.uo` 0x1d147) and at `player_die` (0x4f972); one run
+without a debugger is kept as `mp_carentan-dm-turret-hitgrid-uo-cmds.txt`.
+The DObj of entity `n` is `0x823b300 + 0x5c * *(short *)(0x8252d00 + 2n)`
+(VERIFIED, `coduo_lnxded` 0x80725cb).
 
 - VERIFIED, `game.mp.uo.i386.so`: `bg` (0x136a60) holds `time`,
   `latestSnapshotTime` and `frametime`, and `G_RunFrame` is the only
@@ -2005,27 +1754,6 @@ entity 0 after the target's run clip is set (`coduo_lnxded` 0x809aa73). The DObj
   and a period of 6466 (`pb_stand_alert`'s length + 200). VERIFIED, the
   first three runs' `player_die` reads: the run clip's two time slots are
   equal, its weight 0x3a83126f (0.001) and its goal 1, the idle's goal 0.
-- vcod measurement: ours starts the run clip on the same frame at the same
-  phase word (0x3f2da635 on the 34 ms run below), so the run clip's phase
-  and first weight are retail's.
-- vcod measurement, the replays: the no-debugger run's kill (30050), every
-  cell and the struck body are retail's bits with no gap
-  (`the_cmdlog_hitgrid_capture_matches_uo_on_mp_carentan`), with its spawn
-  pinned or with `PRE_SPAWNAT`. Of the six gdb runs, two spawned on a
-  slope and drift (the spawn think's drift, 13.7: 0.33 units in y on one,
-  0.85 in x on the other), and four put the kill a float step off in x,
-  three of them a step in z as well, whatever the kill frame's cmds ran:
-  51, 34, 50 and 49 ms. So the step does not depend on a pause or on how
-  many cmds the kill frame ran.
-- vcod measurement, the 34 ms run's `player_die` dump: with the walk in
-  anim index order, our 107 body bones are retail's matrices and
-  quaternions word for word (the head part's bones come in another order);
-  in the clock's order the pelvis on down sit a float step or two off.
-- vcod measurement, a 50 ms run's trace dump: the body's origin and angles
-  (0x13c, 0x148), its axis and the local end (`ebp-0x48`) are retail's
-  words, the local start (`ebp-0x58`) is not: retail (0x4340e470,
-  0x435e04d0, 0x427239b5), ours (0x4340e468, 0x435e04c8, 0x427239b4), the
-  round's world start a float step off in each axis.
 - VERIFIED, the muzzle (UO `game.mp.uo` 0x5a8b0, 1.5b `game.mp` 0x510d5):
   `G_DObjGetWorldTagMatrix` (UO 0x791a0) on `tag_flash` then `tag_player`,
   each the gun's own skeleton matrix (`G_DObjGetLocalTagMatrix`) through
@@ -2035,12 +1763,6 @@ entity 0 after the target's run clip is set (`coduo_lnxded` 0x809aa73). The DObj
   stored), and each component of `player + forward * reach` rounded once
   (UO 0x5aa52..0x5aa8d, 1.5b 0x5124b..0x51286). 1.1d keeps the reach on
   the stack (0x51574..0x51598).
-
-INFERRED, before the gun's skeleton was built (below): the step left on
-UO's `-hitgrid` and `-hitfine` kills was the round's start, ours then
-turning the gun's bind tags by `angles_to_axis` instead of the gun's
-skeleton build. The knockback frame only showed it: the wound's aim
-happened to round to retail's on every capture.
 
 The gun's skeleton under gdb (2026-11-14), one run on each of 1.5b and
 UO 1.51b, the `-hitgrid-15` and `-hitgrid-uo` recipes, the server under
@@ -2076,21 +1798,10 @@ matrix array and the bone) and after the fire's muzzle stores (1.5b
   `tag_aim` (4), `tag_aim_animated` (8) and `tag_flash` (12).
   INFERRED: `tag_weapon` (11) is built by the gunner's placement
   (0x515a8's `G_DObjGetLocalTagMatrix`) on the same frame and barrel.
-- vcod measurement, `gunskel_ab`: the gun's bind records (no anim
-  tree), `turret_controller`'s three control records and the skeleton
-  build (`PoseBuffer::stored_worlds`, cod11-combat.md 3.1.2) give every built bone's matrix of both dumps word for
-  word, and `DObjSkel2MatrixMultiply43` on them both world tags; the
-  fire's arithmetic on those gives each dumped muzzle's bits
-  (`the_muzzle_lands_on_retail_s_bits_off_the_gun_skeleton`).
-- vcod measurement, `turret_ab`: with that muzzle UO's `-hitgrid` kill
-  (30450) and `-hitfine` kill (30200) land on retail's bits, and every
-  1.5b and UO hit and grid row holds with the walk in anim index order
-  (cod11-combat.md 3.1). The two `KNOCKBACK_GAP` entries are gone.
-
-vcod: `turret_ab`'s `hit_gate` replays each capture as `spawn_gate` does and
-holds the target's playerstate, each hit's point (`HIT_NEAR`, 0.001; 13.8)
-and each grid cell (`GRID_NEAR`, 0.005) to retail's, no row tolerated. `the_hitbody2_capture_matches_retail_on_mp_carentan`
-holds `-hitbody2`'s hit points and struck body to the bit. The gunner's own rows are the `-spawn` gates'.
+- vcod measurement, `gunskel_ab`: the gun's bind records (no anim tree),
+  `turret_controller`'s three control records and the skeleton build give
+  every built bone's matrix of both dumps word for word, and
+  `DObjSkel2MatrixMultiply43` on them both world tags and each muzzle.
 
 ### 13.7 The frame ahead: UO's spawn DObj and the script trace
 
@@ -2115,27 +1826,18 @@ holds `-hitbody2`'s hit points and struck body to the bit. The gunner's own rows
   change the seat's clips start on an end frame and the trace reads them a
   frame back (`coduo-vehicles.md` 13, "Back from the gunner's seat"). That is
   why `vehicle_armor_ab`'s bodies needed both rules.
-- vcod: a UO spawn sets `ClientSim::dobj_ahead`, and the next end frame starts
-  its clips a frame early (`commit_pose`). `bulletTrace` poses bodies at
-  `GameHost::dobj_time_ms`, which the thread pass leaves at the last frame, on
-  1.1d too. VERIFIED, vcod measurement (`leanhit_ab`, cod11-combat.md 3.6):
-  with the net probe's framed cmds both 1.1d captures match posed at the last
-  frame and miss 15 to 22 cells posed at the frame's own. With both rules
-  every UO cell of the `-hitgrid-uo` grids, the `-hitfine-uo` points, the
-  `-spawn-uo` kill and `vehicle_armor_ab`'s phase-3 silhouettes (a quarter
-  unit) match with no gap.
-- Two more UO runs with `probe_spawnlog 1` (logs the stock `spawned`
-  notify's time, `PROBE spawned`, and the spawn point, `PROBE spawnat`):
-  `mp_carentan-dm-turret-hitgrid-uo-spawn2.txt` (plain rerun) and
-  `-hitgrid-uo-ground.txt` (`probe_ground 1`: target placed 0.125 over the
-  ground instead of 40 above), each with `-script.txt` and `-target.txt`.
-  VERIFIED, `-script.txt`: on both the spawn and placement share frame 11200,
-  spawn point (1872, 928) facing -180. VERIFIED, `-target.txt`: the grounded
-  target drops 1.1 units with no land event. vcod measurement: with the spawn
-  point pinned (`Capture::target_spawn`) every cell and hit point of both
-  matches, so the fall is not the cause of the frame ahead. A spawn on a slope
-  leaves a drift (an unlogged pair: y velocity 1, 0.33 units by the landing),
-  which is why the gates pin the spawn.
+- vcod: a UO spawn's clips start a frame early (`ClientSim::dobj_ahead`), and
+  `bulletTrace` poses bodies at the last frame's time
+  (`GameHost::dobj_time_ms`), on 1.1d too. VERIFIED, vcod measurement
+  (`leanhit_ab`, cod11-combat.md 3.6): both 1.1d captures match posed at the
+  last frame and miss 15 to 22 cells posed at the frame's own.
+- Two more UO runs log the spawn's time and place:
+  `mp_carentan-dm-turret-hitgrid-uo-spawn2.txt` and `-hitgrid-uo-ground.txt`
+  (the target placed 0.125 over the ground instead of 40 above). VERIFIED,
+  `-script.txt`: the spawn and the placement share frame 11200, spawn point
+  (1872, 928) facing -180. Both match, so the fall is not the cause of the
+  frame ahead. A spawn on a slope leaves a drift, which is why the gates pin
+  the spawn.
 
 ### 13.8 The muzzle and the round's end on 1.5 and UO
 
@@ -2180,17 +1882,6 @@ module after the fire's muzzle stores (0x5aa90).
   from the paks): that pose gives 53.803272 at the gdb aim (9.997559,
   30.002686) and 53.80957 at (0, 0), retail's 53.80326 to 1.2e-5
   (`turret::muzzle`, `the_muzzle_reach_moves_with_the_barrel`).
-- vcod measurement (`turret_ab`, `TURRET_REPORT=1`): with the range, the aim
-  and the posed reach every first-frame wound of the 1.1d, 1.5b and UO
-  captures lands on retail's bits; the knockback kills do once the 1.5b
-  and UO muzzle reads the gun's own skeleton (13.6).
-
-vcod: `CombatRules::bullet_range` (`UO_BULLET_RANGE` on UO), `combat::bullet_end`,
-`turret::AimRule::fire_angles`, `turret::muzzle` (1.1d) and
-`turret::muzzle_stored` (1.5b and UO: `tag_flash` and `tag_player` off
-the gun's skeleton, `turretpose::GunSkel`, and the reach and the start in
-the arithmetic 13.6 reads off 0x5a8b0). `turret_ab`'s hit rows must be
-retail's to the bit; none is tolerated.
 
 ### 13.9 The gunner's own pose: the sync group's time and the blend out
 
@@ -2218,22 +1909,13 @@ group the legs leave (aim to fire as the trigger goes down, fire to aim as it
 comes up) keeps the leaf weights its last placement set while the anim setter
 fades it out.
 
-vcod: `turretpose::GunnerPlacement` carries the group (`node`), its mean
-frequency (`frequency`, `turretpose::sync_mean` over the rows and leaves) and
-`looping`; the placement hands them to `ClientSim::set_gunner_blend`, which
-puts the frequency on the legs clock's current clip
-(`ChannelClock::set_sync_frequency`, stepped with the stored increment) and
-keeps the group last left with its leaves (`gunner_left`).
-`playerpose::pose_player` poses each legs layer: the current one by the
-placement's rows and leaves, a fading turret group by the rows it was left
-with (`PoseInputs::turret_left`), any other clip as itself; under `node_time`
-(1.5 and UO) every leaf samples its group's node time. The client keeps the
-same two groups per body (`entities::TurretLeaves`, the server's bookkeeping)
-and poses a fading one on its rows. VERIFIED (the instructions): its
-placement 0x300279b0 runs only while `eFlags & 0xc000` (0x300282bf..
-0x300282c5), so nothing places a group again once the gunner is off it.
-INFERRED: the cgame's tree keeps that group's weights as the server's does.
-It draws without the rows the search walks past.
+vcod's placement carries the group, its mean frequency and whether it loops
+(`turretpose::GunnerPlacement`), and a fading group poses on the rows it was
+left with, on the server and on the client. VERIFIED (the instructions): the
+cgame's placement 0x300279b0 runs only while `eFlags & 0xc000`
+(0x300282bf..0x300282c5), so nothing places a group again once the gunner is
+off it. INFERRED: the cgame's tree keeps that group's weights as the server's
+does. The client draws without the rows the search walks past.
 
 #### 13.9.1 The captures
 
@@ -2247,10 +1929,9 @@ each cell's distance to him. `turret_ab`'s
 retail's clock and hold every mounted cell within `GUNGRID_NEAR` (0.0005)
 with no gap.
 
-VERIFIED (vcod measurement), UO: shifting the fire leaves' node time by 0.02 (a third
-of a frame's step) puts fire-phase cells 0.27 off and by 0.05 2.2 off, so the
-leaves' time is retail's to well under a step. INFERRED: node time and seconds read alike at this resolution: every fire leaf has frequency 6, so `time * 5`
-frames tracks `seconds * 30`.
+VERIFIED (vcod measurement), UO: shifting the fire leaves' node time by 0.02,
+a third of a frame's step, puts fire-phase cells 0.27 off, so the leaves' time
+is retail's to well under a step.
 
 #### 13.9.2 The mount: the idle the blend fades out
 
@@ -2267,15 +1948,11 @@ walk normalizes the group to its own weight (cod11-combat.md 3.1), so the
 leaves' first weights move no bone; what blends is the group's node against
 the clip it replaces.
 
-VERIFIED, both captures' first `!trace`: `legsAnim` 697 on UO and 634 on
-1.5b, the idle with the toggle set, one anim set since the spawn. The gunner
-must join when retail's did: `gungrid_gate` joins him at retail's `PROBE
-place 1` time (`rig_aligned`'s gunner place, `common::join_pair_staggered`)
-and pins his spawn to the probe's spot on the ground (`GUNNER_SPAWN`;
-retail's pick is not logged). A gunner joined with the target and spawned on
-a slope ran `pb_crouch_walk_forward_unarmed` for 350 ms from the spawn think
-and started his idle off retail's phase, 1 to 10 units off on every mount
-cell.
+VERIFIED, both captures' first `!trace`: `legsAnim` 697 on UO and 634 on 1.5b,
+the idle with the toggle set, one anim set since the spawn. A replay has to
+join the gunner when retail's did and on flat ground: one who spawns on a
+slope walks first and starts his idle off retail's phase, 1 to 10 units off on
+every mount cell.
 
 #### 13.9.3 The rows
 
@@ -2308,14 +1985,10 @@ beside the blend. Rows are walked `15up` then `level` (engine child order,
 7.2): a placement blending `level` and `15down` keeps `15up` at 0.001; one
 that breaks on `15up` walks past nothing.
 
-vcod: `GunnerPlacement::rows` (each row's weight and its leaves', engine
-order), `passed` (rows walked past, at the first pass's goals) and `walked`
-(both sets' row nodes); `pose_player` hands the group to the walk as a node
-over row nodes (`skeleton::Blend`, `PoseBuffer::blend_tree`). On 1.5 and UO
-the rows posed are the carried weights below. vcod measurement
-(`TURRET_REPORT=1`): with the nested walk and the passed row the right-arc
-cell (row 42, 12 right, 37.2635 on both servers) misses `bip01 r finger22`
-as retail's does; a pose 0.02 off grazes the box's `z` face.
+vcod hands the group to the walk as a node over row nodes
+(`skeleton::Blend`), the passed row included. vcod measurement: with both the
+right-arc cell (row 42, 12 right, 37.2635 on both servers) misses `bip01 r
+finger22` as retail's does.
 
 #### 13.9.4 The weights across frames
 
@@ -2360,21 +2033,12 @@ goal time the whole distance's (cod11-movers.md 15.7.4).
 INFERRED: a body traced before the next step reads a clip just set at 0.001,
 not 0.
 
-vcod: `turretpose::GunnerTree` holds a gunner's rows and leaves as
-the anim info does: `GunnerTree::place` runs the strict clear, the first
-pass, the strict clear and the second pass on `GunnerPlacement::walked`;
-`GunnerTree::step` is the weight step. `ClientSim::set_gunner_blend` places
-and hands the pose the result at once; `commit_pose` steps at each end frame,
-ahead of the placement. The tree lives until the next spawn (INFERRED, off
-UO's `G_DObjUpdate` rebuilding the DObj when the spawn sets the model, 13.7).
-1.1d's gunner takes the same tree (below, "1.1d's placement").
-`animclock`'s `Ramp::raised` starts
-a node at 0 from `0.001 * goal`. `pose_player` matches the current and the
-left turret group to legs layers by node: on a group's first frame its layer
-reads weight 0 and drops out, and the layer before it (the idle at the
-mount, the aim group at the first shot) poses as itself. vcod measurement
-(`TURRET_REPORT=1`, both gunner-grid captures): every cell within 0.0001 (UO
-5.7e-5, 1.5b 8.4e-5).
+vcod: `turretpose::GunnerTree` holds a gunner's rows and leaves as the anim
+info does, on every patch, until the next spawn (INFERRED, off UO's
+`G_DObjUpdate` rebuilding the DObj when the spawn sets the model, 13.7). On a
+group's first frame its layer reads weight 0 and drops out, and the layer
+before it (the idle at the mount, the aim group at the first shot) poses as
+itself.
 
 #### 13.9.5 1.1d's placement
 
@@ -2389,57 +2053,39 @@ clear (0x51a33), then each row and leaf through `trap_XAnimGetWeight` and
 (0x50653), then `trap_DObjInitServerTime` on every entity with a DObj
 (0x5069f), then `G_DObjUpdateServerTime` (0x506ed), before the entity pass
 and `ClientEndFrame` (0x50abd). So 1.1d carries the rows across frames as
-1.5b and UO do; vcod ran its own placement's rows on 1.1 until 2026-11-14.
-vcod measurement, `gunduel_ab` on 1.1d with the tree: victim 0 reads
-retail's points and cells within `NEAR_15` (its `POSE_GAPS_11` entry
-dropped); victim 1 since the 2026-11-16 retake with the gunners' gear
-(13.10, "The 1.1d victim's pose").
+1.5b and UO do.
 
 VERIFIED live, `mp_carentan-dm-turret-gungrid.txt` (1.1d, 2026-11-15,
 `-script.txt` and `-target.txt` beside it): the 13.9 recipe on 1.1d with
 `probe_gungrid_tail 1000`, which logs the grid for a second past each
 return to the spot, and the gunner's attachments logged at his placement
 (`PROBE models 1`, `probe_turret.gsc` `pin_models`).
-`the_gunner_grid_capture_matches_retail_on_mp_carentan` replays it. The
-probe logs every frame the gunner stands off the spot, his strafes and the
-refused mount included, and 1.1 gives a script no mount test. The gate
-therefore takes a line on a mounted snapshot or within the tail's 1000 ms
-after one: 300 of the capture's 325 lines (VERIFIED, the gate).
+The probe logs every frame the gunner stands off the spot, his strafes and
+the refused mount included, and 1.1 gives a script no mount test, so the gate
+takes the lines of a mounted snapshot and of the tail's second after one.
 
 ##### 13.9.5.1 The gear
 
-The 2026-11-14 capture's 2622 cells off were the gunner's
-gear. His character is a random draw of nine
+A gunner's character is a random draw of nine
 (`mptype/american_airborne.gsc`, `randomint(9)`), each a pack
-(`gear_US_load1` to `load3`) and a front piece (`bandolier`,
-`frntgnrc`, `frntknklknfe`) behind `ammobelt`, and the head a draw of
-`xmodelalias/head_allied` (VERIFIED, 1.1's paks). The packs sit in the
-grid through his back. VERIFIED, the recapture: retail drew `basehead_06`,
-`USAirborneHelmet`, `gear_US_load2`, `gear_US_frntknklknfe`,
-`gear_US_ammobelt`. `gungrid_gate` puts a capture's `PROBE models` list on
-ours' gunner (`probe_gunner_model0..`). With it every mounted frame past
-the mount's first five reads every cell within `GUNGRID_NEAR` (VERIFIED,
-the gate). vcod measurement on the 2026-11-14 capture: of the nine draws,
-`load3` with `frntgnrc` leaves 102 cells (the mount's frames), every other
-835 to 2994. The head moves no cell.
+(`gear_US_load1` to `load3`) and a front piece (`bandolier`, `frntgnrc`,
+`frntknklknfe`) behind `ammobelt`, and the head a draw of
+`xmodelalias/head_allied` (VERIFIED, 1.1's paks). The packs sit in the grid
+through his back, so a replay has to wear what the capture's gunner wore
+(`PROBE models`, `probe_gunner_model0..`): of the nine draws one leaves 102
+cells off and the others 835 to 2994. VERIFIED (vcod measurement). The head
+moves no cell.
+
 ##### 13.9.5.2 The dismount
 
-Retail's release frame (33250, `eFlags` 24, `legsAnim`
-still 544) and the next (122, the idle, set) read ours' grid exactly. vcod
-used to drop the turret group at the release, so the fading
-`standMG42` layer posed through `layer_clips`, descending the aim tree
-by the view pitch: the four frames after read up to 11.6 units off. The
-release now keeps the group as the one left (`gunner_left`), and the
-body's pose inputs pass it off the gun too, so the fading layer poses on
-its carried rows. Every tail frame then reads within `GUNGRID_NEAR`
-(VERIFIED, the gate). That the DObj keeps the rows past the release is
+The release keeps the turret group as the one left, and the fading layer poses
+on its carried rows off the gun too. Retail's release frame (33250, `eFlags`
+24, `legsAnim` still 544), the next (122, the idle, set) and the tail read so.
+VERIFIED (the gate). That the DObj keeps the rows past the release is
 INFERRED, off the weight step and the strict clear above.
+
 ##### 13.9.5.3 The mount's blend in
 
-The standing mount's first five frames
-(19250 to 19450) used to read 0.01 to 1.4 units off, falling each frame,
-and the crouched mount's use frame (32750) up to 11.3. Two causes, both
-outside the gunner's own pose, which matches retail's to the bit:
 - VERIFIED, a live 1.1d server under gdb (the recipe above, two reruns
   on 2026-11-16, `tools/re/gdb_gunner_tree.py`): the gunner's anim info
   records (`0x82f59a0 + 0x44 * info`, the weight at `+0x3c`, the goal at
@@ -2451,9 +2097,7 @@ outside the gunner's own pose, which matches retail's to the bit:
   the first grid trace of each frame. The mount frame holds
   `standMG42_aim` at 0.001 (goal 1, goal time 0.25; 0.17 crouched), its
   three rows at 0.001 and the idle at 1, then 0.2008 and 0.8 and so on,
-  as ours carries them. vcod measurement: ours' walk over each dumped
-  frame's weights and node times (the mount, its blend, the crouched
-  mount) gives every record of retail's dump to the bit.
+  as ours carries them.
 - The idle's phase. VERIFIED, the same dumps: `probe_turret`'s
   `setorigin` puts the gunner 32 units over the ground (`z` 8 on a floor
   at -23.875; his `ps+0x1c` reads 8.555 one cmd later), he falls at
@@ -2461,13 +2105,9 @@ outside the gunner's own pose, which matches retail's to the bit:
   `pb_standjump_land` set (at 0.001, goal time 0.05), and the idle
   restarts 100 ms after that. VERIFIED, his `commandTime` (`ps+0`) at
   each frame reads 16 to 35 ms under the frame's time, a cmd every 16 or
-  17 ms (the probe's 60 fps). vcod's replay sent the late gunner one cmd
-  a frame on the frame's own clock: he stood two frames on the stale
-  ground, landed a frame early at under 220 a second, played no land
-  anim and ran his idle from the placement, 0.07 of its cycle ahead of
-  retail's at the mount. With a 60 fps cadence trailing the frame by 17
-  ms (`common::probe_cadence`) he lands in retail's frame with the land
-  anim, and the five frames read retail's cells.
+  17 ms (the probe's 60 fps). A replay that sends one cmd a frame on the
+  frame's own clock lands a frame early with no land anim, and runs the idle
+  0.07 of its cycle ahead at the mount (`common::probe_cadence`).
 - The use frame's controllers. VERIFIED, the dumps: the cmd that mounts
   the gun sets `eFlags` 0xc000 and clears the crouch bit (0x30 to
   0xc010) in that frame's `ClientThink`, the thread pass after it traces
@@ -2475,14 +2115,8 @@ outside the gunner's own pose, which matches retail's to the bit:
   before), and the legs anim changes only at the end frame. VERIFIED,
   `BG_Player_DoControllers` (game.mp.i386.so 0x2b7f8) reads the entity's
   `s.eFlags` (`+0x8`) at the trace: 0xc000 at 0x2b804, 0x20 at 0x2b92d,
-  1 at 0x2b9f5, 0x40 at 0x2ba2d. vcod read the end frame's copy, so the
-  use frame posed the crouched gunner with his spine controllers on.
-  Ours' hook now reads the `eFlags` his last cmd wrote
-  (`combat::HookEs::eflags`), and the frame reads retail's cells.
-
-`the_gunner_grid_capture_matches_retail_on_mp_carentan` holds every
-mounted and tail frame within `GUNGRID_NEAR`, no gap. vcod measurement:
-the rerun's capture replays the same way.
+  1 at 0x2b9f5, 0x40 at 0x2ba2d. So a trace poses him by the `eFlags` his last
+  cmd wrote (`combat::HookEs::eflags`), not by the end frame's copy.
 
 ### 13.10 Two gunners in each other's arc
 
@@ -2513,9 +2147,6 @@ replays them.
   gun instead of firing (6.1's `sessionstate` test, 8). INFERRED: a higher
   slot's gunner never trades a kill with a lower one in the same frame;
   the lower slot's round always lands first.
-- vcod: ours traces and delivers each gunner's round inside his own turn of
-  the `ClientEndFrame` pass (`server/cod1_frame.rs`), so the replay logs
-  retail's hits, frame, victim and attacker, on all three.
 
 #### 13.10.2 The pose a round meets
 
@@ -2548,15 +2179,10 @@ Two writes decide it:
   INFERRED: a lower slot's round meets a higher slot's gunner at his last
   frame's placement, landed, and the gun's new aim has not moved him yet.
 
-vcod: the placement stands the gunner's DObj in `quat_angles` of its body
-rotation (`DobjStamps::set_angles`) until his next cmd or `setPlayerAngles`;
-`ClientSim::land_gunner_goals` runs the weight step for every client right
-after the thread passes (`GunnerTree::step`, moved out of `commit_pose`),
-and the host's copies of
-a gunner's body are refreshed after his placement so a later slot's script
-trace reads it. Ours lands after both of 1.1d's thread passes, where
-retail's step sits between them: a gunner traced in 1.1d's second pass
-reads his rows a frame early on ours. INFERRED, unmeasured.
+vcod does both (`DobjStamps::set_angles`, `ClientSim::land_gunner_goals`). Its
+weight step lands after both of 1.1d's thread passes, where retail's sits
+between them: a gunner traced in 1.1d's second pass reads his rows a frame
+early on ours. INFERRED, unmeasured.
 
 #### 13.10.3 The origins
 
@@ -2582,52 +2208,29 @@ from the second frame both fire, cells to 7.8, on both victims:
   above). VERIFIED, 1.5b's dump: the same. INFERRED, off the 1.5b and UO
   setter's phase rule (cod11-combat.md 3.1.5): a non-moving anim gets no `trap_XAnimSetTime`, so the node's own
   record decides; a plain clip's record is freed at weight 0 and starts
-  again at 0. vcod: `animclock::ChannelClock` holds each sync group the
-  windowed (1.5 and UO) setter's blends took to 0 (`held`), its time
-  frozen at the last frame its weight read above 0, and a set of that
-  group plays on from there; a fading clip's time stops stepping at its
-  blend's end (`Ramp::last_weighted`).
+  again at 0 (`animclock::ChannelClock`'s `held`).
 - VERIFIED, UO's dump: the weights a blend steps through are the
   step's stores (UO 0x80bcc1e, 1.5b 0x80c788a), not the line: the aim
   group fading from 1 over 170 ms reads 0x3f34b4b5, 0x3ed2d2d3,
   0x3df0f0f5, the fire group rising from 0.001 0x3e96f31c, 0x3f16b193,
   0x3f61e997, each `w + (goal - w) * dt / goalTime` on the x87 stack and
   stored, `goalTime` taken `dt` off and stored; the line `1 - 150 / 170`
-  reads 0x3df0f0f0. vcod measurement: that ulp moved the UO duel's frame
-  at 0.12 and 0.88 (26400) 0.0017 off in its cells. vcod: a 1.5 or UO
-  ramp the windowed setter starts reads those stores on frame times
-  (`Ramp::stepped`).
-
-vcod measurement: `gunduel_ab` holds both 1.5b's and UO's duels with no
-gap.
+  reads 0x3df0f0f0 (`Ramp::stepped`). That ulp moves a duel's cells by 0.0017.
 
 #### 13.10.5 The 1.1d victim's pose and the gunners' gear
 
 As in the gunner grid (13.9.5.1), every character script draws a head and
 gear at random (`randomint`, `xmodelalias`), and the head is what the duel's
 rounds hit. A replay that draws its own reads victim 1 points 0.0004 to 0.2
-off and cells to 0.3. VERIFIED, a
-1.1d retake under gdb (2026-11-16, recipe in the fixture's header; every
-hitch warning came before the first client connected): with the probe's
-`PROBE models` line (each gunner's body and attachments, logged at the
-mount) and ours' players wearing them (`probe_model_<num>`), every hit
-and grid row of the retake reads retail's within `NEAR_15`, victim 1
-included. VERIFIED, the retake's dump: gunner B's rows read 0.5599617,
-ours' 0.5599617; his leaves 0.7000003 and 0.2999997, ours' 0.6999998
-and 0.3000002, which the gate's bounds take. The retake replaced the
-2026-11-14 1.1d capture, which logged no models.
+off and cells to 0.3, so ours wear the models each capture logs.
 
-The 1.5b and UO retakes (2026-11-16, no gdb, recipe in each header) log
-the models the same way, so a draw of ours cannot move a round. 1.5's and
-UO's stock character scripts attach every model with ignoreCollision
-(`pak8.pk3`'s `character/mp_*` and `_utility_mp::attachFromArray`)
-(VERIFIED, the paks). INFERRED: UO runs them from `main/`, which holds
-its only `character/mp_*`, whose gear the UO retake's models carry. The
-replay puts the logged models on with the flag (`probe_model_<num>_ic`). vcod
-measurement: without it, UO's re-attach rebuilds the DObj on bits 0 and
-B's rounds hit A's head on seven `turn_a` frames retail's missed. With
-it, both retakes read retail's within `NEAR_15`. Retakes vary run to run by the
-spread the 1.1d rerun below describes (one cell 0.006 off at 26250, victim 0).
+1.5's and UO's stock character scripts attach every model with
+ignoreCollision (`pak8.pk3`'s `character/mp_*` and
+`_utility_mp::attachFromArray`) (VERIFIED, the paks). INFERRED: UO runs them
+from `main/`, which holds its only `character/mp_*`, whose gear the UO
+retake's models carry. vcod measurement: without the flag UO's re-attach
+rebuilds the DObj on bits 0, and B's rounds hit A's head on seven `turn_a`
+frames retail's missed.
 
 #### 13.10.6 What a 1.1d rerun of the duel holds
 

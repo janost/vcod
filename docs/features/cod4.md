@@ -182,6 +182,8 @@ The weapon byte is the client's own pick
   dropped gun do (a pickup keeps it); the
   RPG shows its rocket while loaded, and Sleight of Hand and Double Tap
   speed the reload and rechamber clips.
+- The view bobs with the walk and sways up a scope, until the breath is
+  held, as the server's rounds do.
 - Move offsets, idle drift, bob and sway; own flash and shell eject on
   `tag_flash` and `tag_brass`; recoil spring, damage kick, landing dip.
 - Shot recoil kicks the view through the cmd's angles; a hit kicks it
@@ -233,8 +235,8 @@ The weapon byte is the client's own pick
 **HUD** ([cod4-hud.md](../research/cod4-hud.md)):
 
 - Hudelems in the zones' fonts with glow. Kill feed with weapon icons,
-  `iPrintLn` and `iPrintLnBold`, chat, the obituary's centre print,
-  `[{+cmd}]` key names.
+  `iPrintLn` and `iPrintLnBold`, chat (`cg_chatHeight`, `cg_chatTime`,
+  `cg_teamChatsOnly`), the obituary's centre print, `[{+cmd}]` key names.
 - Rotating minimap compass: teammates (kept 1.5 s after they drop out),
   `pingPlayer` flashes, talkers, radar enemies, the UAV sweep, shot
   flashes held for the fire sound, objectives, the tickertape, the
@@ -479,10 +481,11 @@ stale player in the scripts.
 14, [cod4-server-gaps.md](../research/cod4-server-gaps.md)):
 
 - `score` gets retail's `b` board ([cod4-hud.md](../research/cod4-hud.md) 7).
+- `sv_privateClients` slots for those who send `sv_privatePassword`.
 - rcon: `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`,
   `clientkick`, `kick` (bans for `sv_kickBanTime`; `kick all`),
   `onlykick`, `tempBanClient`, `tempBanUser`, `banUser`, `banClient`,
-  `unbanUser` (`ban.txt`, `--ban-file`), `heartbeat`, `killserver`, the
+  `unbanUser` (`ban.txt`), `heartbeat`, `killserver`, the
   dvar commands (`set`, `seta`, `setu`, `toggle`, `togglep`, `reset`,
   `setfromdvar`, `dvar_bool`/`int`/`float`, `setdvartotime`),
   `writeconfig`, `vstr`, `exec` (a zone's rawfile, then iwds and files
@@ -550,9 +553,7 @@ Most need `COD4_DIR` and pass vacuously without it.
 
 ## Missing compared to retail
 
-Ranked by how much a player notices. The research-side lists are
-[cod4-gaps.md](../research/cod4-gaps.md) (client) and
-[cod4-server-gaps.md](../research/cod4-server-gaps.md) (server).
+Ranked by how much a player notices.
 
 1. **CoD4x servers.** Most public CoD4 servers run CoD4x, which parks a
    1.7 client and hands it to CoD4x's own update backend. vcod joins a

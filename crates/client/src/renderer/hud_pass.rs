@@ -583,7 +583,7 @@ pub(super) fn cod2_hud_image<'a>(
     lib: &'a MaterialLib,
     name: &str,
 ) -> Option<&'a str> {
-    if fs.game() != vcod_common::game::Game::Cod2 {
+    if !fs.game().uses_iwds() {
         return None;
     }
     match lib.get(name)?.texture(TexSemantic::Color)? {

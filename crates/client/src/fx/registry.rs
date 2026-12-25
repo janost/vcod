@@ -2749,15 +2749,6 @@ mod uo_capture_gates {
             .collect();
         assert_eq!(burns, want);
         assert_eq!(last_seen, 43750);
-        // With a UO install: each effect the death plays spawns.
-        if let Some(fs) = vcod_common::testing::uo_fs() {
-            for name in ["1st_exp_v2", "2nd_exp", "burn_smoke"] {
-                let mut sim = crate::fx::sim::FxSystem::new();
-                let at = SpawnAt::Point { pos: Vec3::ZERO };
-                sim.spawn(&fs, &format!("{dir}/{name}.efx"), at, 0.0);
-                assert!(sim.counts().0 > 0, "{name}");
-            }
-        }
     }
 
     /// A body throwing the smoke grenade or firing the artillery
@@ -2918,32 +2909,44 @@ mod uo_capture_gates {
         }
     }
 
-    /// With `COD_DIR` at a UO install: every explode row of the stock
-    /// impact tables names an effect the paks hold and that parses.
-    #[test]
-    fn every_uo_explode_row_reads_its_effect() {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        let table = load(&fs);
-        let mut explodes = 0;
-        for ((kind, _), path) in &table.map {
-            if !matches!(
-                kind,
-                ImpactKind::Explode(_)
-                    | ImpactKind::GrenadeExplode
-                    | ImpactKind::RocketExplode
-                    | ImpactKind::MolotovExplodeNormal
-            ) {
-                continue;
+    mod uo {
+        use super::*;
+
+        /// With `COD_DIR` at a UO install: every explode row of the stock
+        /// impact tables names an effect the paks hold and that parses.
+        #[test]
+        fn every_uo_explode_row_reads_its_effect() {
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            let table = load(&fs);
+            let mut explodes = 0;
+            for ((kind, _), path) in &table.map {
+                if !matches!(
+                    kind,
+                    ImpactKind::Explode(_)
+                        | ImpactKind::GrenadeExplode
+                        | ImpactKind::RocketExplode
+                        | ImpactKind::MolotovExplodeNormal
+                ) {
+                    continue;
+                }
+                explodes += 1;
+                let bytes = fs
+                    .read(&crate::fx::efx::chained_path(path))
+                    .unwrap_or_else(|| panic!("{kind:?}: {path} not in the paks"));
+                crate::fx::efx::parse(&String::from_utf8_lossy(&bytes))
+                    .unwrap_or_else(|e| panic!("{path}: {e}"));
             }
-            explodes += 1;
-            let bytes = fs
-                .read(&crate::fx::efx::chained_path(path))
-                .unwrap_or_else(|| panic!("{kind:?}: {path} not in the paks"));
-            crate::fx::efx::parse(&String::from_utf8_lossy(&bytes))
-                .unwrap_or_else(|e| panic!("{path}: {e}"));
+            assert!(explodes > 100, "{explodes} explode rows");
+            // What the wreck capture's death plays spawns.
+            for name in ["1st_exp_v2", "2nd_exp", "burn_smoke"] {
+                let mut sim = crate::fx::sim::FxSystem::new();
+                let at = SpawnAt::Point { pos: Vec3::ZERO };
+                let path = format!("fx/explosions/vehicles/t34_mp_n/{name}.efx");
+                sim.spawn(&fs, &path, at, 0.0);
+                assert!(sim.counts().0 > 0, "{name}");
+            }
         }
-        assert!(explodes > 100, "{explodes} explode rows");
     }
 }

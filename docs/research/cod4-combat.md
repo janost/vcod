@@ -275,8 +275,8 @@ fraction`, each component kept and rounded once (0x8089fc2..0x8089ff2):
 the point the impact, the damage and the next leg read. VERIFIED (the
 instructions). It is the sequence the script's `bulletTrace` runs, whose
 400 points a capture matches (cod4-collision.md 3.4.1); no capture reads
-a round's own point. vcod: `bullet::bullet_trace`, a player's round into
-a helicopter and the helicopter gunner's (`CMD_VEH_FireWeapon` calls
+a round's own point. vcod: `bullet::bullet_trace`, for a player's, a
+mounted gun's and a helicopter's rounds (`CMD_VEH_FireWeapon` calls
 `Bullet_Fire`, 0x808a700, at 0x809dd74, which calls `Bullet_Trace` at
 0x808a8b4). VERIFIED (the calls).
 
@@ -314,6 +314,17 @@ constants; the algebra between them is INFERRED.
   argument (0x808a8ad, 0x808a007..0x808a00d), and `Bullet_Process` skips
   its `G_Damage` on it (0x808a220). CoD1 has no such test
   (`cod11-combat.md` 2.4, "A round and its own shooter").
+- `Bullet_FireExtended` goes on through a client only with `rifleBullet`
+  set (+0x4e0, 0x808a821), at half the multiplier (0x808a86a), and with
+  `scr_friendlyfire` 0 (0x808a83d) only when `OnSameTeam` (0x80c8c88) of
+  him and the shooter is 0 (0x808a85d). `OnSameTeam` is 0 unless both are
+  clients, the first's team (+0x3010) is not 0 and the two teams are equal
+  (0x80c8c94..0x80c8cb5). VERIFIED (the instructions).
+- `_globallogic.gsc` writes `sessionteam` `none` in a mode without teams.
+  VERIFIED (the rawfile).
+- `none` is team 0 (the setter's store at 0x808b839), so two enemies in
+  `dm` are on no team together. INFERRED (which name each of the setter's
+  four compares holds).
 - INFERRED: a body hit reads surface flags 0x700000 (flesh, 7); a surface
   with 0x100 has depth type 0 (stops the round); type 0 takes the last
   surface's. A round starts at multiplier 1. Past a surface the next leg
@@ -391,7 +402,9 @@ constants; the algebra between them is INFERRED.
   - `BG_CalculateViewAngles`: damage kick; an overlay weapon's idle drift
     and walk bob scaled by the sight; the sighted view bob
     (`fWeaponPosFrac * adsViewBobMult` (+0x44c) of the bob factors at the
-    flat speed, capped at 45, off a turret).
+    flat speed, capped at 45, off a turret). The idle factor this half
+    eases is dropped, the gun's half keeps its own. VERIFIED
+    (cod4-client-view.md 17, with the client's copy of the function).
   - `BG_CalculateWeaponAngles`: lean roll (-2 times the lean fraction);
     `frac * adsAimPitch` (+0x6cc); movement tilt (the stance's `*Rot`
     (+0x240, +0x264, +0x288) past its `*RotMinSpeed` (+0x2b0..), eased at
@@ -2460,12 +2473,9 @@ those anims.
 
 - A rocket's flight, the live grenade's throw back, a prone death's torso
   and a `killcamentity` killcam are gated against retail captures (15),
-  which tolerate nothing: their `GAPS` are empty. The tag and trace read
-  gates' few rows are cod4-server-gaps.md's Open list.
-- The use key's weapon swap is gated against its retail capture
-  (cod4-gsc.md 9.1.1, 9.1.2), the killcam's archived angles in its
-  `GAPS`; the mounted SAW's pair is gated, a few ulps in its `GAPS`
-  (cod4-gsc.md 9.2.1).
+  which tolerate nothing: their `GAPS` are empty.
+- The use key's weapon swap (cod4-gsc.md 9.1.1, 9.1.2) and the mounted
+  SAW's pair (9.2.1) are gated against retail captures too, with no `GAPS`.
 - The terrain triangle normal's last bit: closed. The frag's bounce off a
   terrain triangle takes 1.7's point sweep (cod4-collision.md 3) and
   `FRAG_GAPS` is empty (10.2).
@@ -2714,9 +2724,9 @@ VERIFIED (the gates).
 - The corpse runs (`play-1.7-csb0corpse-*`, `-csb0drag-*`, 5.3) under
   `sv_clientSideBullets 0`: `cod4_corpse_rounds_ab` and
   `cod4_corpse_drag_ab` match every corpse word and every impact, with
-  empty `GAPS`. VERIFIED (the gates). What closed the killcam's pitch,
-  the target's second spawn and the floor run's dropped rifle:
-  cod4-server-gaps.md, Closed.
+  empty `GAPS`. VERIFIED (the gates). The rules behind the killcam's
+  pitch (7), the target's second spawn (cod4-gsc.md 7) and the floor run's
+  dropped rifle (6.1) stand in their sections.
 - Night vision (`play-1.7-nvg-wearer.txt`, one probe, 10.2.3.1):
   `cod4_night_vision_ab` matches every playerstate word and the notifies'
   prints, `NVG_GAPS` empty. VERIFIED (the gate).

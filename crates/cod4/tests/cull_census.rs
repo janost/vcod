@@ -5,13 +5,12 @@
 //! world and static model apart, the mean, the median and the heaviest
 //! 5% of the views, and the heaviest views themselves. `CULL_OLD=1`
 //! walks without 1.7's small-portal rule (`r_portalMinClipArea`,
-//! `r_portalMinRecurseDepth`), as vcod did before (cod4-client-perf.md
-//! 35). `CULL_TURN=<degrees>` then turns from each spawn point in steps
+//! `r_portalMinRecurseDepth`), as vcod did before (cod4-world.md
+//! 9.9). `CULL_TURN=<degrees>` then turns from each spawn point in steps
 //! of that, level, and prints the walk's mean time and how many steps
 //! kept the last step's cell set and its soup set.
 
 use glam::{Mat4, Vec3};
-use std::sync::Arc;
 use vcod_cod4::map::Map;
 use vcod_cod4::mapworld::{LightmapImages, to_mapworld};
 use vcod_cod4::source::Cod4Source;
@@ -28,7 +27,7 @@ fn load_with_techsets(name: &str) -> Option<(MapWorld, Vec<String>)> {
     let install = cod4_install()?;
     let mut src = Cod4Source::open(&install).unwrap();
     let (map, walked) = Map::load(&install, "english", name).unwrap();
-    src.add_zone(Arc::new(walked.assets));
+    src.add_zone(walked.assets);
     let lightmaps: Vec<LightmapImages> = map
         .lightmaps
         .iter()
@@ -395,7 +394,7 @@ fn cull_draws() {
     };
     let mut src = Cod4Source::open(&install).unwrap();
     let (map, walked) = Map::load(&install, "english", &name).unwrap();
-    src.add_zone(Arc::new(walked.assets));
+    src.add_zone(walked.assets);
     let lightmaps: Vec<LightmapImages> = map
         .lightmaps
         .iter()

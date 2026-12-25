@@ -149,9 +149,8 @@ pub(crate) struct Cod4Client {
     /// this frame's camera kick and the mouse's sensitivity and turn caps.
     shock: crate::play::cod4_shock::Cod4Shock,
     shock_kick: [f32; 2],
-    /// The damage kick's roll this frame, degrees (its pitch goes on the
-    /// camera; cod4-client-view.md 14).
-    damage_roll: f32,
+    /// The drawn view's roll this frame, degrees.
+    view_roll: f32,
     /// The frame draws in third person (`play::cod4_third_person`).
     third_person: bool,
     shock_look: crate::play::cod4_shock::Look,
@@ -324,7 +323,7 @@ impl Cod4Client {
             look,
             shock: Default::default(),
             shock_kick: [0.0, 0.0],
-            damage_roll: 0.0,
+            view_roll: 0.0,
             third_person: false,
             shock_look: crate::play::cod4_shock::Look::NONE,
             crosshair: Default::default(),
@@ -373,7 +372,7 @@ impl Cod4Client {
     /// The loading screen while a map change loads.
     pub(crate) fn map_load_quads(&mut self, size: (f32, f32)) -> Option<Vec<crate::hud::HudQuad>> {
         let (l, t0) = self.map_load.as_mut()?;
-        Some(l.quads(size, t0.elapsed().as_millis() as i32))
+        Some(l.quads(Some(&self.hud), size, t0.elapsed().as_millis() as i32))
     }
 
     /// A map change (`play::cod4::Cod4Session::take_map_change`): the new
@@ -704,6 +703,7 @@ impl Cod4Client {
             crate::play::cod4_third_person::Dvars::read(|n| cx.shell.cvar_f32(n));
         self.session.night_vision_off = cx.shell.cvar_f32("nightVisionDisableEffects") != 0.0;
         self.share_body_pool();
+        self.session.damage_kick = self.hud.damage_kick();
         let scene = self.session.scene();
         let Some(scene) = scene else {
             prof.next(Stage::Events);
@@ -724,8 +724,6 @@ impl Cod4Client {
         {
             self.session.command("score");
         }
-        // `BG_CalculateView_DamageKick` turns the drawn view (pitch, roll)
-        // and the gun its own way, never the cmd.
         let mut scene = scene;
         // `CG_ScanForCrosshairEntity` sets `weapFlags` 8 and 0x10 itself
         // each frame (0x42dbfb) and keeps when the crosshair came onto
@@ -745,25 +743,12 @@ impl Cod4Client {
         let dk = self.hud.damage_kick();
         let since = self.render_time - dk.time;
         scene.view.damage = (dk.time != 0).then_some((dk, since));
-        let overlay = weapon_list_of(&self.session)
-            .and_then(|list| {
-                let w = crate::play::cod4::weapon_name(&list, scene.view.view_weapon())?;
-                Some(self.weapons.get(w)?.view.as_ref()?.numbers.overlay_reticle)
-            })
-            .unwrap_or(false);
-        // On a gun (`eFlags` 0x300) `CG_OffsetFirstPersonView` skips the
-        // kick (0x450063); in third person it does not run.
-        let gunner = scene.view.eflags & 0x300 != 0;
         let third = scene.third_person;
         self.third_person = third.is_some();
-        let [dmg_pitch, _, dmg_roll] = match gunner || third.is_some() {
-            false => dk.view(since, scene.view.pos_frac, overlay),
-            true => [0.0; 3],
-        };
-        self.damage_roll = dmg_roll;
+        self.view_roll = third.map_or(scene.drawn_angles.z, |_| 0.0);
         self.view = Some((third.map_or(scene.eye, |t| t.origin), scene.angles.y));
         self.view_ps = Some(scene.view);
-        self.aim = Some((scene.eye, scene.angles));
+        self.aim = Some((scene.eye, scene.drawn_angles));
         // Live, the server flies a free spectator by its cmd's moves (the
         // binds, `play::cod4_input`); a capture's camera leaves the
         // recorded view once a key flies it. A followed view is the
@@ -776,13 +761,14 @@ impl Cod4Client {
             // The drawn view is the scene's: a capture's recorded one, live
             // the predicted one, or the third-person camera. The earthquakes
             // shake it (`CG_ShakeCamera`).
-            let (pos, angles) = third.map_or((scene.eye, scene.angles), |t| (t.origin, t.angles));
+            let (pos, angles) =
+                third.map_or((scene.eye, scene.drawn_angles), |t| (t.origin, t.angles));
             cam.pos = pos;
             let [p, y, _] = self.quakes.shake(now as i32, scene.eye);
             // A gunner's clamp leaves the pitch in 0..360 (345 is 15 up,
             // cod4-client-view.md 13); the camera's own pitch clamp reads
             // -180..180.
-            cam.pitch = -angle_normalize180(angles.x + p + dmg_pitch).to_radians();
+            cam.pitch = -angle_normalize180(angles.x + p).to_radians();
             cam.yaw = (angles.y + y).to_radians();
         }
         self.shellshock(cx, scene.render_time);
@@ -820,6 +806,11 @@ impl Cod4Client {
         }
         // The mouse's next turn is from the view drawn.
         self.cam_left = Some((cam.pitch, cam.yaw));
+        scene.view.drawn_angles = Vec3::new(
+            -cam.pitch.to_degrees(),
+            cam.yaw.to_degrees(),
+            scene.drawn_angles.z,
+        );
         prof.next(Stage::Vm);
         self.view_weapon(cx, &scene, cam);
         // A gunner's shots flash on the gun's own `tag_flash`, as the view
@@ -998,8 +989,10 @@ impl Cod4Client {
             .snapshots
             .last()
             .map_or(0, |s| s.server_time.raw());
-        self.hud
-            .update(&mut self.session, &fired, at.max(self.render_time));
+        let at = at.max(self.render_time);
+        let size = cx.r.screen_size();
+        self.hud.read_chat_cvars(cx.shell);
+        self.hud.update(&mut self.session, &fired, at, size);
         // `playLocalSound`'s `s`: the leader dialog, the announcer.
         for (alias, start) in self.hud.take_local_sounds() {
             if start {
@@ -1304,7 +1297,7 @@ impl Cod4Client {
         });
         // The shellshock's kick turns the drawn view only
         // (`CG_PerturbCamera`).
-        let roll = if self.free { 0.0 } else { self.damage_roll };
+        let roll = if self.free { 0.0 } else { self.view_roll };
         let (pitch, yaw, roll) = if self.shock_kick == [0.0, 0.0] {
             (cam.pitch, cam.yaw, roll.to_radians())
         } else {
@@ -2427,7 +2420,7 @@ impl Cod4Client {
         if let (Some(ps), Some((_, yaw)), false) = (&self.view_ps, self.view, self.free) {
             out.extend(
                 self.hud
-                    .damage_icons(&self.session, ps, size, self.render_time, yaw),
+                    .damage_icons(&self.session, size, self.render_time, yaw),
             );
             // The ceiling probe (cod4-hud.md 21): the player box 1024 up,
             // traced only when a frag asks
@@ -3259,9 +3252,8 @@ mod new_map_tests {
         assert_eq!(c.found.unknown, named);
     }
 
-    /// A map change loading under the loading screen is out of the game
-    /// until it lands, so the load profile times the load itself
-    /// (cod4-client-perf.md 34.4), though the last map's view is kept.
+    /// A map change is out of the game until it lands, its loading screen
+    /// up from the first frame (cod4-client-perf.md 34.4).
     #[test]
     fn a_map_change_is_out_of_the_game_until_its_load_lands() {
         let text =
@@ -3278,11 +3270,17 @@ mod new_map_tests {
             Default::default(),
         );
         c.view = Some((Vec3::ZERO, 0.0));
+        let install = vcod_cod4::testing::cod4_install();
+        if let Some(i) = &install {
+            c.hud.load(&i.root().join("main"), "mp_crash");
+        }
         assert!(c.in_game());
         // no install there: the load fails, which lands it all the same
         let dir = tempfile::tempdir().unwrap();
         c.start_map_load(dir.path(), "mp_crash".into());
         assert!(!c.in_game(), "in game while the map loads");
+        let quads = c.map_load_quads((1280.0, 960.0)).expect("a loading screen");
+        assert_eq!(!quads.is_empty(), install.is_some(), "the first frame");
         let t0 = Instant::now();
         let landed = loop {
             if let Some(done) = c.take_map_load() {

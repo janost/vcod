@@ -8,11 +8,11 @@
 //! for [`SHUN_MS`].
 
 use glam::Vec3;
-use vcod_cod2::net::UserCmd2;
 use vcod_gsc::EntId;
 
 use super::{CLASS_PISTOL, Cod2Bots, TYPE_BULLET, playing};
 use crate::bots::BotView;
+use crate::bots::body::BotCmd;
 use crate::game::cod2::Cod2Level;
 
 /// How far off a dropped gun is fetched, and how far up or down.
@@ -164,24 +164,17 @@ impl Cod2Bots {
 /// The fetch's cmd over the brain's: the view turned onto the gun at the
 /// bot's rate with the keys following, the dry primary held, the trigger
 /// and sight up, and the use press.
-pub(super) fn apply(c: &mut UserCmd2, f: &FetchCmd, view: &BotView, turn_deg: f32) {
+pub(super) fn apply(c: &mut BotCmd, f: &FetchCmd, view: &BotView, turn_deg: f32) {
     if let Some(want) = f.look {
-        let step = |from: f32, to: f32| {
-            let d = (to - from + 180.0).rem_euclid(360.0) - 180.0;
-            from + d.clamp(-turn_deg, turn_deg)
-        };
-        let look = [step(view.view[0], want[0]), step(view.view[1], want[1])];
-        let from = (c.angles[1] + view.delta_angles[1]) as f32 * 360.0 / 65536.0;
-        (c.forward_move, c.right_move) =
-            crate::bots::rekey(c.forward_move, c.right_move, from, look[1]);
-        c.angles = crate::bots::cmd_angles(view, look);
+        c.turn_toward(view, want, turn_deg);
     }
     if let Some(w) = f.weapon {
         c.weapon = w;
     }
-    c.buttons &= !(vcod_cod2::pmove::button::ATTACK | vcod_cod2::pmove::button::ADS);
+    let bits = &c.rules.bits;
+    c.set(bits.attack | bits.ads, false);
     if f.press {
-        c.buttons |= super::gun::USE;
+        c.set(bits.use_key, true);
     }
 }
 

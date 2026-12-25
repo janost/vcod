@@ -1,14 +1,16 @@
 //! Live pins of the mount, the gunner's frame, the release and the cursor
-//! hint's pick on mp_backlot's crouch SAW 393 (cod4-gsc.md 9.1, 9.2).
+//! hint's pick on mp_backlot's crouch SAW 393 (cod4-gsc.md 9.1, 9.2), and
+//! of the rounds of a gun and a helicopter.
 //! Each test loads the level; all need `COD4_DIR`.
 
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
 use vcod_cod4::net::clmsg::UserCmd;
-use vcod_gsc::{EntId, Host};
+use vcod_gsc::{EntId, Host, Value};
 
 use super::level::{Cod4Level, ps};
+use crate::cod4::hardpoint_tests::call_builtin;
 use crate::cod4::{Cod4Config, Cod4Game, Cod4Server};
 use crate::engine::GameModule;
 
@@ -16,6 +18,7 @@ use crate::engine::GameModule;
 const GUN: u32 = 393;
 /// The retail capture's `setviewpos` behind it (cod4-gsc.md 9.2).
 const BEHIND: [f32; 3] = [-770.0, 68.0, 320.0];
+const CAR: &str = "vehicle_80s_sedan1_yel_destructible_mp";
 
 struct Run {
     sv: Cod4Server,
@@ -45,7 +48,7 @@ impl Run {
         sv.set_cvar("sv_pure", "0");
         sv.set_cvar("sv_cheats", "1");
         sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(bots, false);
+        let slots = sv.add_peaceful_bots(bots);
         sv.bots_mut().unwrap().wait_for_graph();
         let mut run = Run {
             sv,
@@ -431,7 +434,7 @@ fn a_bomb_zone_and_a_drop_under_one_player() {
 /// gun as their shooter, not its gunner: the retail SAW capture's 75
 /// read `otherEntityNum` 393 (cod4-effects.md 12.4).
 #[test]
-fn a_mounted_guns_impacts_name_the_gun() {
+fn a_mounted_guns_rounds_name_it_and_hit_a_helicopter() {
     let Some(mut run) = Run::backlot(1) else {
         return;
     };
@@ -465,6 +468,88 @@ fn a_mounted_guns_impacts_name_the_gun() {
     }
     assert!(!shooters.is_empty());
     assert!(shooters.iter().all(|&s| s == GUN), "{shooters:?}");
+
+    let level = run.level();
+    let &(_, _, from, _, to) = level.combat_shots().last().unwrap();
+    let wall = from.lerp(to, level.shot_trace_for_test(from, to).fraction);
+    let id = helicopter(level, slot, wall, Vec3::ZERO);
+    let health = |level: &Cod4Level| {
+        let c4 = level.rt.host.cod4();
+        c4.helis.iter().find(|h| h.id == id).unwrap().health
+    };
+    let before = health(level);
+    for _ in 0..4 {
+        run.think(slot, view, 1);
+        run.tick();
+    }
+    let left = health(run.level());
+    assert!(
+        left < before,
+        "a helicopter in the line: {left} of {before}"
+    );
+}
+
+/// `owner`'s stock helicopter at `at` with its nose along `angles`.
+fn helicopter(level: &mut Cod4Level, owner: usize, at: Vec3, angles: Vec3) -> EntId {
+    let owner = level.rt.client_entity(owner).unwrap();
+    let [info, model] = (level.rt).with_host(|_, cx| {
+        ["cobra_mp", "vehicle_cobra_helicopter_fly"].map(|n| Value::String(cx.intern_exact(n)))
+    });
+    let place = [at, angles].map(|v| Value::Vector(v.to_array()));
+    let args = vec![Value::Entity(owner), place[0], place[1], info, model];
+    let Value::Entity(id) = call_builtin(level, "spawnhelicopter", None, args) else {
+        panic!("no helicopter");
+    };
+    id
+}
+
+/// The helicopter's round goes into `Bullet_Fire` (0x809dd74).
+#[test]
+fn a_car_stands_in_the_helicopters_line() {
+    let Some(mut run) = Run::backlot(2) else {
+        return;
+    };
+    let [owner, victim] = run.slots[..] else {
+        panic!("two bots");
+    };
+    let mut hurt = Vec::new();
+    for car in [false, true] {
+        run.level().heal_for_test(victim);
+        run.tick();
+        let level = run.level();
+        let chest = level.pm_state(victim).unwrap().origin + Vec3::Z * 40.0;
+        let spot = (0..64).find_map(|k| {
+            let yaw = (k % 16) as f32 * 22.5_f32.to_radians();
+            let up = Vec3::Z * (40.0 + 60.0 * (k / 16) as f32);
+            let from = chest + Vec3::new(yaw.cos(), yaw.sin(), 0.0) * 450.0 + up;
+            (level.shot_trace_for_test(from, chest).fraction >= 1.0).then_some(from)
+        });
+        let from = spot.expect("no open ground round the player");
+        let nose = crate::game::builtins::math::vectoangles((chest - from).to_array());
+        let heli = helicopter(level, owner, from, Vec3::from(nose));
+        let car = car.then(|| {
+            let at = from.lerp(chest, 0.5) - Vec3::Z * 30.0;
+            let id = level.script_model_for_test(at, Vec3::Y * (nose[1] + 90.0), CAR);
+            level.open_to_damage_for_test(id, 100_000);
+            id
+        });
+        let before = level.rt.client_vitals(victim).health;
+        call_builtin(level, "fireweapon", Some(heli), Vec::new());
+        let queued = level.rt.host.engine_notifies.len();
+        level.run_vehicles();
+        let told = (level.rt.host.engine_notifies[queued..].iter())
+            .filter(|(e, name, _)| Some(*e) == car && *name == "damage")
+            .count();
+        hurt.push((before - level.rt.client_vitals(victim).health, told));
+        level.rt.host.free_entity(heli);
+        run.tick();
+    }
+    let [open, behind] = hurt[..] else {
+        unreachable!()
+    };
+    assert!(open.0 > 0, "a player in the open: {hurt:?}");
+    assert_eq!(behind.1, 1, "the car's damage notify: {hurt:?}");
+    assert!(behind.0 < open.0, "a player behind the car: {hurt:?}");
 }
 
 /// Two manned frames of a gdb log of `G_PlayerTurretPositionAndBlend` on

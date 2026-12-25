@@ -1610,6 +1610,19 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   wood (`surfType` 21) at (211, 471, 46), and vcod's land there. vcod: the
   placements' world triangles (`vcod_common::props::collision_tris`) in a
   world of their own that only the locational trace reads.
+- `SV_Trace` (0x809d884) hands its one mask to the world (0x809d8be), the
+  static models (0x809d93c) and the entity walk (0x809d993 into the
+  clip's +0x2c). The entity clip (0x809cf08) reads that word every time:
+  the entity's `r.contents` (+0x11c) against it (0x809cf40), a script
+  model's surfaces (`DObjHasContents` 0x80bbcd0 at 0x809cffb, the
+  surface trace 0x80bbb32 at 0x809d1b9), a brush model's contents
+  (+0x160, 0x809d255) and its box trace (0x805b8f6 at 0x809d31e).
+  VERIFIED, the disassembly. So a round meets a brush entity or a script
+  model under 0x2802831, a grenade and a blast's probe under 0x802891
+  (missile clip 0x80 in, water 0x20 out) and the look under 0x22802801
+  (neither, nor glass 0x10). INFERRED, the masks' bits. A world or static
+  model contact at fraction 0 ends the trace before the entities
+  (0x809d915, 0x809d951). VERIFIED, the disassembly.
 - The struck body: see 9.5. The rifle captures' and the smg burst's first
   rounds strike retail's point to the log's digits. VERIFIED, the gate.
   Trap: the replay must start each client the frame before its first
@@ -1863,7 +1876,10 @@ vcod: `Combat`'s `ServerBody` per client (reset in `Cod2Level::connect`),
 word, cod2-player-anims.md 11) once per stamp in `body_pose`,
 `Cod2Level::packet` before each packet's cmds, and
 `Character::ignore_collision` stripping the boxes in
-`PlayerRig::assemble`. Trap: a fresh body posed per trace (legs 18
+`PlayerRig::assemble`. The look of a bot nobody follows
+(`Cod2Level::look_at_bounds`) eases every body whose actor box it meets
+before the world and builds no skeleton: its flag, which only a later
+killcam shows, comes off the nearest body's bounds. Trap: a fresh body posed per trace (legs 18
 degrees off the view, head and neck eased one step from 0) with the
 helmet scored lands every point 0.5 to 2.7 units nearer the shooter and
 moves the second round of `hit-head` and `hit-legs` to another bone.

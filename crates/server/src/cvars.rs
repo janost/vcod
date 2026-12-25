@@ -12,8 +12,11 @@ use std::collections::BTreeMap;
 use vcod_common::text::with_ascii_lowercase;
 use vcod_gsc::ErrorKind;
 
+mod no_effect;
 mod registry;
 
+use no_effect::no_effect;
+pub use no_effect::no_effect_now;
 pub use vcod_common::net::protocol::{
     CS_CVAR_NAMES_V1 as MIRROR_NAMES, CS_CVAR_VALUES_V1 as MIRROR_VALUES,
 };
@@ -127,6 +130,9 @@ struct Cvar {
     /// the command line, the console, rcon or a script. A level load's cfg
     /// ([`Cvars::exec_cfg_under_sets`]) leaves such a value alone.
     set_by_hand: bool,
+    /// A registration or a config of the game names it: a set by hand is
+    /// no misspelling.
+    known: bool,
     flags: u16,
     /// `latchedString`: a console write to a `LATCH` cvar, taken at the
     /// next level load by [`Cvars::apply_latched`].
@@ -451,6 +457,7 @@ impl Cvars {
                 default: value.to_string(),
                 user_created: true,
                 set_by_hand: false,
+                known: false,
                 flags: 0,
                 latched: None,
                 mirrored: false,
@@ -464,6 +471,29 @@ impl Cvars {
         entry.value = value.to_string();
         entry.latched = None;
         entry.set_by_hand = true;
+    }
+
+    /// What to tell an admin whose `--set` of `name` does nothing on
+    /// `game`: a cvar without effect, or a name that no script (`scripted`)
+    /// and nothing else knows, with the nearest one that is known.
+    pub fn idle_set(
+        &self,
+        game: vcod_common::game::Game,
+        name: &str,
+        scripted: bool,
+    ) -> Option<String> {
+        if let Some(line) = no_effect(game, name) {
+            return Some(format!("--set {line}"));
+        }
+        if scripted || self.var(name).is_none_or(|c| c.known) {
+            return None;
+        }
+        let near = (self.vars.values().filter(|c| c.known))
+            .map(|c| (vcod_common::text::edit_distance(name, &c.name), &c.name))
+            .min()
+            .filter(|(d, _)| *d <= 2)
+            .map_or(String::new(), |(_, n)| format!(" (did you mean {n}?)"));
+        Some(format!("--set {name}: no cvar of that name is known{near}"))
     }
 
     /// The domain of a dvar that has one.
@@ -777,12 +807,14 @@ impl Cvars {
                 default: default.to_string(),
                 user_created: false,
                 set_by_hand: false,
+                known: true,
                 flags: 0,
                 latched: None,
                 mirrored: false,
                 domain: None,
                 modified: false,
             });
+        c.known = true;
         if c.user_created && !default.is_empty() {
             c.user_created = false;
             c.default = default.to_string();
@@ -837,12 +869,15 @@ impl Cvars {
             let Some((name, value)) = set_args(&argv) else {
                 continue;
             };
-            if under_sets && self.var(name).is_some_and(|c| c.set_by_hand) {
+            let held = |c: &&mut Cvar| under_sets && c.set_by_hand;
+            if let Some(c) = self.var_mut(name).filter(held) {
+                c.known = true;
                 continue;
             }
             self.set(name, &value);
             let c = self.var_mut(name).expect("set just made it");
             c.set_by_hand = false;
+            c.known = true;
             if cmd == "seta" {
                 c.flags |= flag::ARCHIVE;
             }
@@ -1254,6 +1289,26 @@ mod tests {
             "a cfg's own value is not the operator's"
         );
         assert_eq!(cv.get("scr_dm_timelimit"), "25");
+        cv.set("g_pasword", "x");
+        cv.set("unlike", "x");
+        cv.set("scr_tdm_timelimit", "5");
+        cv.exec_cfg_under_sets("set scr_tdm_timelimit 30\n");
+        let idle = |name| cv.idle_set(vcod_common::game::Game::Cod2, name, false);
+        for known in ["scr_dm_scorelimit", "scr_tdm_timelimit", "G_Speed"] {
+            assert_eq!(idle(known), None, "{known}");
+        }
+        assert_eq!(
+            idle("g_pasword").as_deref(),
+            Some("--set g_pasword: no cvar of that name is known (did you mean g_password?)")
+        );
+        assert_eq!(
+            idle("unlike").as_deref(),
+            Some("--set unlike: no cvar of that name is known")
+        );
+        assert_eq!(
+            idle("SV_FPS").as_deref(),
+            Some("--set sv_fps has no effect: the server always runs 20 frames a second")
+        );
     }
 
     /// A cfg value never reaches the 140/204 mirror by itself: `set` does

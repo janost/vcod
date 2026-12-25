@@ -10,7 +10,9 @@ use vcod_cod4::assets::model::XModelCollSurf;
 use vcod_common::x87::F80;
 use vcod_gsc::{Cx, EntId, Host, Value};
 
+use super::corpse::ShotCorpse;
 use super::level::Cod4Level;
+use crate::game::combat::segment_meets_box;
 use crate::game::host::GameHost;
 
 /// One model of an entity's DObj as a round meets it: its collision
@@ -24,8 +26,8 @@ pub(crate) struct ModelPart {
     pub bones: Rc<Vec<String>>,
     pub hidden: [u32; 4],
     /// The attachment's model and tag, both empty for the base model.
-    pub model: String,
-    pub tag: String,
+    pub model: Rc<str>,
+    pub tag: Rc<str>,
     pub at: Vec3,
     pub rot: Quat,
 }
@@ -39,9 +41,9 @@ pub(crate) struct ModelHit {
     pub surface_flags: u32,
     /// `G_Damage`'s notify names: the attachment's model and tag (empty
     /// for the base model) and the struck surface's bone.
-    pub model: String,
-    pub tag: String,
-    pub part: String,
+    pub model: Rc<str>,
+    pub tag: Rc<str>,
+    pub part: Rc<str>,
 }
 
 /// A script model as a round or a blast meets it: its models' collision
@@ -54,10 +56,36 @@ pub(crate) struct DamageBox {
     pub axis: [Vec3; 3],
     pub mins: Vec3,
     pub maxs: Vec3,
+    /// What every part's surfaces lie in, in the world, a unit wide of them.
+    world: (Vec3, Vec3),
     pub parts: Vec<ModelPart>,
 }
 
 impl DamageBox {
+    fn new(
+        id: EntId,
+        origin: Vec3,
+        angles: Vec3,
+        bounds: PartsBounds,
+        parts: Vec<ModelPart>,
+    ) -> Self {
+        let axis = vcod_common::x87::angles_to_axis(angles);
+        let (lo, hi) = bounds.all;
+        let (mid, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+        let at = origin + axis[0] * mid.x + axis[1] * mid.y + axis[2] * mid.z;
+        let reach = axis[0].abs() * half.x + axis[1].abs() * half.y + axis[2].abs() * half.z;
+        let reach = reach + Vec3::ONE;
+        DamageBox {
+            id,
+            origin,
+            axis,
+            mins: bounds.blast.0,
+            maxs: bounds.blast.1,
+            world: (at - reach, at + reach),
+            parts,
+        }
+    }
+
     /// `p` in the entity's frame as `SV_PointTraceToEntity` moves the line
     /// (`cod4_lnxded` 0x819211a): `p - origin` kept, each dot on the stack,
     /// stored.
@@ -79,6 +107,10 @@ impl DamageBox {
         limit: f32,
         mask: u32,
     ) -> Option<ModelHit> {
+        let (lo, hi) = self.world;
+        if !segment_meets_box(start, end, lo, hi, limit) {
+            return None;
+        }
         let mut tr = vcod_common::clipmap::ClipTrace::clear();
         tr.fraction = limit;
         let (a, b) = (self.local(start), self.local(end));
@@ -106,40 +138,31 @@ impl DamageBox {
             surface_flags: tr.surface_flags,
             model: p.model.clone(),
             tag: p.tag.clone(),
-            part: p.bones.get(bone).cloned().unwrap_or_default(),
+            part: p.bones.get(bone).map_or("", String::as_str).into(),
         })
     }
+}
 
-    /// Where `start` to `end` first meets the box, as a fraction, and the
-    /// struck side's normal in the world. `None` past `limit` or a miss.
-    pub(crate) fn trace(&self, start: Vec3, end: Vec3, limit: f32) -> Option<(f32, Vec3)> {
-        let (a, b) = (self.local(start), self.local(end));
-        let d = b - a;
-        let (mut t0, mut t1, mut axis) = (0.0f32, limit, None);
-        for i in 0..3 {
-            if d[i].abs() < 1e-6 {
-                if a[i] < self.mins[i] || a[i] > self.maxs[i] {
-                    return None;
-                }
-                continue;
-            }
-            let (mut n, mut f) = ((self.mins[i] - a[i]) / d[i], (self.maxs[i] - a[i]) / d[i]);
-            let mut sign = -1.0;
-            if n > f {
-                std::mem::swap(&mut n, &mut f);
-                sign = 1.0;
-            }
-            if n > t0 {
-                t0 = n;
-                axis = Some((i, sign));
-            }
-            t1 = t1.min(f);
-            if t0 > t1 {
-                return None;
-            }
+/// What a round or a swing under one mask can meet besides the world, the
+/// playing bodies, the brush entities and the helicopters; the grenades with
+/// their throwers and contents. It holds until script runs.
+pub(super) struct Targets {
+    pub boxes: Vec<DamageBox>,
+    pub bare: Vec<BarePoint>,
+    pub grenades: Vec<(DamageBox, Option<u32>, u32)>,
+    pub corpses: Vec<ShotCorpse>,
+}
+
+impl Targets {
+    pub fn of(level: &mut Cod4Level, mask: u32) -> Self {
+        let (boxes, bare) = (level.rt)
+            .with_host(|h, cx| (entity_boxes(h, cx, mask), bare_script_models(h, cx, mask)));
+        Targets {
+            boxes,
+            bare,
+            grenades: grenade_boxes(&mut level.rt.host, mask),
+            corpses: level.shot_corpses(),
         }
-        let (i, sign) = axis?;
-        Some((t0, self.axis[i] * sign))
     }
 }
 
@@ -163,11 +186,15 @@ fn shot_boxes(host: &mut GameHost, cx: &mut Cx) -> Vec<DamageBox> {
     entity_boxes(host, cx, super::combat::MASK_SHOT)
 }
 
-/// The entities open to damage and [`script_model_boxes`] under `mask`,
-/// by their models' collision, in entity order.
+/// The entities open to damage but the helicopters, which `heli_trace`
+/// meets posed, and [`script_model_boxes`] under `mask`, by their models'
+/// collision, in entity order.
 pub(crate) fn entity_boxes(host: &mut GameHost, cx: &mut Cx, mask: u32) -> Vec<DamageBox> {
     let mut ids: std::collections::BTreeSet<EntId> =
         host.script_takedamage.iter().copied().collect();
+    for h in &host.cod4().helis {
+        ids.remove(&h.id);
+    }
     ids.extend(script_models(host, mask));
     boxes_of(host, cx, ids.into_iter().collect())
 }
@@ -273,8 +300,8 @@ pub(crate) fn grenade_boxes(host: &mut GameHost, mask: u32) -> Vec<(DamageBox, O
             surfs: surfs.clone(),
             bones: c4.model_bones.get(&model).cloned().unwrap_or_default(),
             hidden: [0; 4],
-            model: String::new(),
-            tag: String::new(),
+            model: "".into(),
+            tag: "".into(),
             at: Vec3::ZERO,
             rot: Quat::IDENTITY,
         };
@@ -289,17 +316,10 @@ pub(crate) fn grenade_boxes(host: &mut GameHost, mask: u32) -> Vec<(DamageBox, O
             .box_bounds
             .entry((model, Vec::new()))
             .or_insert_with(|| parts_bounds(&parts));
-        let Some((mins, maxs)) = bounds else {
+        let Some(bounds) = bounds else {
             continue;
         };
-        let b = DamageBox {
-            id,
-            origin,
-            axis: vcod_common::x87::angles_to_axis(angles),
-            mins,
-            maxs,
-            parts,
-        };
+        let b = DamageBox::new(id, origin, angles, bounds, parts);
         out.push((b, owner, contents));
     }
     out
@@ -341,9 +361,9 @@ fn boxes_of(host: &mut GameHost, cx: &mut Cx, ids: Vec<EntId>) -> Vec<DamageBox>
                 Value::Vector(v) => Vec3::from(v),
                 _ => Vec3::ZERO,
             };
-            let attached: Vec<(String, String)> = attachments
+            let attached: Vec<(Rc<str>, Rc<str>)> = attachments
                 .iter()
-                .map(|&(m, t)| (cx.resolve(m).to_string(), cx.resolve(t).to_string()))
+                .map(|&(m, t)| (cx.resolve(m).into(), cx.resolve(t).into()))
                 .collect();
             (model, v(origin), v(angles), attached)
         };
@@ -359,8 +379,8 @@ fn boxes_of(host: &mut GameHost, cx: &mut Cx, ids: Vec<EntId>) -> Vec<DamageBox>
                     .get(&id.0)
                     .filter(|p| p.0 == id)
                     .map_or([0; 4], |p| p.1),
-                model: String::new(),
-                tag: String::new(),
+                model: "".into(),
+                tag: "".into(),
                 at: Vec3::ZERO,
                 rot: Quat::IDENTITY,
             });
@@ -404,17 +424,10 @@ fn boxes_of(host: &mut GameHost, cx: &mut Cx, ids: Vec<EntId>) -> Vec<DamageBox>
             .box_bounds
             .entry(key)
             .or_insert_with(|| parts_bounds(&parts));
-        let Some((mins, maxs)) = bounds else {
+        let Some(bounds) = bounds else {
             continue;
         };
-        out.push(DamageBox {
-            id,
-            origin,
-            axis: vcod_common::x87::angles_to_axis(angles),
-            mins,
-            maxs,
-            parts,
-        });
+        out.push(DamageBox::new(id, origin, angles, bounds, parts));
     }
     out
 }
@@ -581,7 +594,7 @@ impl BlastBox {
     /// A non-brush entity's `r.absmin` and `r.absmax` off its `mins` and
     /// `maxs`: each sum stored, then 1 off or on and stored
     /// (0x817e626..0x817e6ca).
-    fn linked(origin: Vec3, mins: Vec3, maxs: Vec3) -> Self {
+    pub(crate) fn linked(origin: Vec3, mins: Vec3, maxs: Vec3) -> Self {
         BlastBox {
             origin,
             lo: (origin + mins) - Vec3::ONE,
@@ -610,35 +623,76 @@ fn linked_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<BlastBox> {
     Some(BlastBox::linked(Vec3::from(origin), mins, maxs))
 }
 
-/// [`shot_boxes`]' bounds of a model and its attachments, by the base
-/// model's name and each attachment's model and tag.
+/// The bounds of a model and its attachments, by the base model's name and
+/// each attachment's model and tag.
 pub(crate) type BoxBounds =
-    std::collections::HashMap<(String, Vec<(String, String)>), Option<(Vec3, Vec3)>>;
+    std::collections::HashMap<(String, Vec<(Rc<str>, Rc<str>)>), Option<PartsBounds>>;
 
-/// The bounds a blast reads: the base model's surfaces, else the
-/// attachments' placed. `None` for no surface.
-fn parts_bounds(parts: &[ModelPart]) -> Option<(Vec3, Vec3)> {
-    let mut corners = Vec::new();
-    let base_only = parts.first().is_some_and(|p| p.model.is_empty());
-    for p in parts.iter().filter(|p| !base_only || p.model.is_empty()) {
-        for s in p.surfs.iter() {
-            let (lo, hi) = (Vec3::from(s.mins), Vec3::from(s.maxs));
-            for k in 0..8 {
-                let c = Vec3::new(
-                    if k & 1 == 0 { lo.x } else { hi.x },
-                    if k & 2 == 0 { lo.y } else { hi.y },
-                    if k & 4 == 0 { lo.z } else { hi.z },
-                );
-                corners.push(p.at + p.rot * c);
+/// The bounds of an entity's models in its space.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PartsBounds {
+    /// What a blast reads: the base model's surfaces, else the attachments'.
+    blast: (Vec3, Vec3),
+    /// Every model's surfaces.
+    all: (Vec3, Vec3),
+}
+
+/// `parts`' bounds, each part placed. `None` for no surface.
+fn parts_bounds(parts: &[ModelPart]) -> Option<PartsBounds> {
+    let over = |parts: &mut dyn Iterator<Item = &ModelPart>| {
+        let mut out: Option<(Vec3, Vec3)> = None;
+        for p in parts {
+            for s in p.surfs.iter() {
+                let (lo, hi) = (Vec3::from(s.mins), Vec3::from(s.maxs));
+                for k in 0..8 {
+                    let c = Vec3::new(
+                        if k & 1 == 0 { lo.x } else { hi.x },
+                        if k & 2 == 0 { lo.y } else { hi.y },
+                        if k & 4 == 0 { lo.z } else { hi.z },
+                    );
+                    let c = p.at + p.rot * c;
+                    let (lo, hi) = out.unwrap_or((c, c));
+                    out = Some((lo.min(c), hi.max(c)));
+                }
             }
         }
+        out
+    };
+    let all = over(&mut parts.iter())?;
+    let base = over(&mut parts.iter().filter(|p| p.model.is_empty()));
+    Some(PartsBounds {
+        blast: base.unwrap_or(all),
+        all,
+    })
+}
+
+#[cfg(test)]
+impl Cod4Level {
+    /// A `script_model` spawned at `at` as a script does it.
+    pub(crate) fn script_model_for_test(&mut self, at: Vec3, angles: Vec3, model: &str) -> EntId {
+        use crate::game::builtins::entity::{set_model, spawn};
+        self.rt.with_host(|h, cx| {
+            let class = Value::String(cx.intern_exact("script_model"));
+            let args = [class, Value::Vector(at.to_array())];
+            let Ok(Value::Entity(id)) = spawn(h, cx, None, &args) else {
+                panic!("no script model");
+            };
+            let field = cx.intern_folded("angles");
+            h.set_field(cx, id, field, Value::Vector(angles.to_array()))
+                .unwrap();
+            let model = Value::String(cx.intern_exact(model));
+            set_model(h, cx, Some(vcod_gsc::Target::Entity(id)), &[model]).unwrap();
+            id
+        })
     }
-    let &first = corners.first()?;
-    Some(
-        corners
-            .iter()
-            .fold((first, first), |(lo, hi), &c| (lo.min(c), hi.max(c))),
-    )
+
+    pub(crate) fn open_to_damage_for_test(&mut self, id: EntId, health: i32) {
+        self.rt.with_host(|h, cx| {
+            h.script_takedamage.insert(id);
+            let field = cx.intern_folded("health");
+            h.set_field(cx, id, field, Value::Int(health)).unwrap();
+        });
+    }
 }
 
 /// mp_crash under the bullet pass probe, its two script models at z 1500
@@ -666,30 +720,44 @@ pub(crate) fn bare_point_level_for_test(at: Vec3) -> Option<(Cod4Level, EntId)> 
 mod tests {
     use super::*;
 
-    /// A car-sized box turned a quarter: a line across it meets the near
-    /// side, one past it or stopping short meets nothing.
+    /// A line that starts inside a model's bounds meets the surfaces before
+    /// it, as a round from a truck's bed does, and none behind it.
     #[test]
-    fn a_turned_box_stops_the_lines_through_it() {
-        let b = DamageBox {
-            id: EntId(1, 0),
-            origin: Vec3::new(100.0, 0.0, 0.0),
-            axis: vcod_common::x87::angles_to_axis(Vec3::new(0.0, 90.0, 0.0)),
-            mins: Vec3::new(-100.0, -40.0, 0.0),
-            maxs: Vec3::new(100.0, 40.0, 60.0),
-            parts: Vec::new(),
+    fn a_line_from_inside_the_bounds_meets_the_surface_ahead() {
+        // One wall across +X at 90, facing back at the start.
+        let wall = XModelCollSurf {
+            tris: vec![[
+                -1.0, 0.0, 0.0, -90.0, 0.0, 0.005, 0.0, -0.5, 0.0, 0.0, 0.005, -0.5,
+            ]],
+            mins: [90.0, -100.0, -100.0],
+            maxs: [90.0, 100.0, 100.0],
+            bone: 0,
+            contents: 1,
+            surface_flags: 0,
         };
-        let (t, n) = b
-            .trace(Vec3::new(0.0, 0.0, 30.0), Vec3::new(200.0, 0.0, 30.0), 1.0)
-            .unwrap();
-        assert!((t - 0.3).abs() < 1e-4, "{t}");
-        assert!(n.abs_diff_eq(-Vec3::X, 1e-4), "{n}");
-        assert!(
-            b.trace(Vec3::new(0.0, 0.0, 80.0), Vec3::new(200.0, 0.0, 80.0), 1.0)
-                .is_none()
-        );
-        assert!(
-            b.trace(Vec3::new(0.0, 0.0, 30.0), Vec3::new(50.0, 0.0, 30.0), 1.0)
-                .is_none()
-        );
+        let back = XModelCollSurf {
+            tris: Vec::new(),
+            mins: [-90.0, -100.0, -100.0],
+            maxs: [-90.0, 100.0, 100.0],
+            ..wall.clone()
+        };
+        let parts = vec![ModelPart {
+            surfs: Rc::new(vec![wall, back]),
+            bones: Default::default(),
+            hidden: [0; 4],
+            model: "".into(),
+            tag: "".into(),
+            at: Vec3::ZERO,
+            rot: Quat::IDENTITY,
+        }];
+        let at = Vec3::new(1000.0, 0.0, 0.0);
+        let turned = Vec3::new(0.0, 90.0, 0.0);
+        let bounds = parts_bounds(&parts).unwrap();
+        let b = DamageBox::new(EntId(1, 0), at, turned, bounds, parts);
+        let ahead = |to: Vec3| b.trace_surfs(at, at + to, 1.0, 1).map(|h| h.fraction);
+        let met = ahead(Vec3::Y * 180.0).unwrap();
+        assert!((met - (90.0 - 0.125) / 180.0).abs() < 1e-5, "{met}");
+        assert_eq!(ahead(Vec3::Y * 80.0), None);
+        assert_eq!(ahead(Vec3::Y * -180.0), None);
     }
 }

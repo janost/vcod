@@ -113,7 +113,7 @@ pub enum Count {
     /// The HUD's draw calls (its texture runs).
     HudDraws,
     /// Entity draw calls in the depth prepass and the main scene pass,
-    /// the viewmodel's left out (cod4-client-perf.md 40).
+    /// the viewmodel's left out.
     EntCalls,
     /// Draws skipped because the frame's indirect args or entity records
     /// were past their reserve.

@@ -112,7 +112,7 @@
 //! `GAME=cod2` runs CoD2 matches instead (`COD2_DIR=<install>`, maps
 //! `mp_toujane` by default, `GAMETYPE=` any stock one, `dm` by default,
 //! `SET=` cvars before the load): the bots of
-//! `vcod-server --game cod2 --bots N --bots-shoot` (`bots::cod2`), with
+//! `vcod-server --game cod2 --bots N` (`bots::cod2`), with
 //! kills, deaths, suicides, falls with each one's `fall` spot as on CoD1,
 //! hits, rounds fired and the 12 s stalls split as above (held:
 //! `BotBody::holds`' engaged, cover, retreat or objective, frozen by the
@@ -135,7 +135,7 @@
 //! `GAME=cod4` runs CoD4 1.7 matches (`COD4_DIR=<install>`, maps
 //! `mp_crash` by default, `GAMETYPE=` any stock one, `war` by default,
 //! `SET=` cvars before the load): the bots of `vcod-server --game cod4
-//! --bots N --bots-shoot` (`bots::cod4`), with kills, deaths, suicides
+//! --bots N` (`bots::cod4`), with kills, deaths, suicides
 //! (by means of death, `suicide means`), the `MOD_FALLING` ones among them
 //! as falls with each one's `fall` spot as on CoD1, hits, rounds fired,
 //! the 12 s stalls split as CoD2's, ladder ticks, the frag throws and
@@ -6995,7 +6995,7 @@ mod cod2 {
             sv.set_cvar(k, v);
         }
         sv.load(Some(fs.clone())).expect("load the level");
-        let slots = sv.add_bots(bots, true);
+        let slots = sv.add_bots(bots);
         // `SKILLS=a,b,...` one level a bot in join order, else
         // `AXIS_SKILL=` / `ALLIES_SKILL=` by team, else `vc_bot_skill`'s.
         let plan = super::skill_plan(slots.len(), gametype);
@@ -8408,7 +8408,7 @@ mod cod4 {
         for ob in observer.iter_mut().chain(&mut crowd) {
             ob.join(&mut sv, now);
         }
-        let slots = sv.add_bots(bots, true);
+        let slots = sv.add_bots(bots);
         if let Some(b) = sv.bots_mut() {
             b.wait_for_graph();
             b.own.objectives = crate::knob("OBJ").as_deref() != Ok("0");
@@ -9646,8 +9646,8 @@ mod tests {
         let mut o = super::Onsets::default();
         let edit = |t: usize, a: &mut super::SightBot, b: &mut super::SightBot| {
             // An aim with no target on the other does not count.
-            (a.target, a.aimed) = (Some(1).filter(|_| t >= 66), t >= 62);
-            (b.target, b.aimed) = (Some(0).filter(|_| t >= 62), t >= 70);
+            (a.target, a.aimed) = ((t >= 66).then_some(1), t >= 62);
+            (b.target, b.aimed) = ((t >= 62).then_some(0), t >= 70);
         };
         pair_run(&mut o, 0..90, walking, |t| t >= 60, edit);
         let l = &o.lines["k"];
@@ -10637,7 +10637,7 @@ mod respawn {
             ..Default::default()
         };
         let bots = [bot(1, 0, true, "roam"), bot(2, 1, true, "roam")];
-        let mut run = |h: &mut ObjHeld, owner: i32, n: usize| {
+        let run = |h: &mut ObjHeld, owner: i32, n: usize| {
             for _ in 0..n {
                 h.step(Some(&zone(owner)), None, &bots, [0, 0]);
             }
@@ -10702,7 +10702,7 @@ mod respawn {
             flags: [(None, true), f],
             ..Default::default()
         };
-        let mut run = |h: &mut ObjHeld, f, n: usize| {
+        let run = |h: &mut ObjHeld, f, n: usize| {
             for _ in 0..n {
                 h.step(Some(&allied_flag(f)), None, &[], [0, 0]);
             }

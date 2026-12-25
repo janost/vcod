@@ -148,8 +148,8 @@ pub fn compile_all(fs: &dyn AssetSource) -> Result<(MaterialLib, Report)> {
                     let tech_name = tech_name.to_string();
                     let sm = techs
                         .get(fs, &tech_name, w)
-                        .and_then(|t| t.passes.first())
-                        .map(|p| p.state_map.clone());
+                        .and_then(|t| t.state_maps.first())
+                        .cloned();
                     let bits = match sm.and_then(|sm| maps.get(fs, &sm, w).map(|m| (sm, m))) {
                         Some((sm, m)) => m.apply(file.state_bits).unwrap_or_else(|g| {
                             w.insert(format!(
@@ -165,9 +165,9 @@ pub fn compile_all(fs: &dyn AssetSource) -> Result<(MaterialLib, Report)> {
                     let mut fogs_in = |fog: Fog| {
                         let name = fog_technique(set, ty, fog)?;
                         let tech = techs.get(fs, name, w)?;
-                        let first = tech.passes.first()?;
+                        let first = tech.state_maps.first()?;
                         let bits = maps
-                            .get(fs, &first.state_map, w)
+                            .get(fs, first, w)
                             .and_then(|m| m.apply(file.state_bits).ok())
                             .unwrap_or(file.state_bits);
                         Some(technique_fogs(tech, bits))
@@ -331,7 +331,7 @@ pub fn fog_technique(set: &TechniqueSet, ty: TechniqueType, fog: Fog) -> Option<
 /// clears it), or the technique carries a `multiply_fog` pass, a
 /// multiply decal's additive fog fix-up (cod2-materials.md 6, 9.4).
 pub fn technique_fogs(tech: &Tech, bits: StateBits) -> bool {
-    bits[0] & FOG_BIT != 0 || tech.passes.iter().any(|p| p.state_map == "multiply_fog")
+    bits[0] & FOG_BIT != 0 || tech.state_maps.iter().any(|s| s == "multiply_fog")
 }
 
 /// The technique the scene draws a material with: the lit pass's lightmap
@@ -808,8 +808,7 @@ fn finish(m: &mut Material, file: &MaterialFile, st: &PassState, stage: Stage, l
     m.nofog = !st.fog;
     if let Some(t) = def {
         m.nopicmip = t.semantic == semantic::TWO_D;
-        // a sampler naming its own filter with no mip filter has no mips
-        m.nomipmaps = t.sampler.0 & 0xf != 0 && t.sampler.mip() == crate::material::Filter::None;
+        m.nomipmaps = t.sampler.no_mips();
     }
     if lightmap {
         m.textures.push(TextureBinding {
@@ -927,6 +926,11 @@ mod tests {
         assert_eq!(m.texture(TexSemantic::Lightmap), Some(&ImageRef::Lightmap));
         let p = m.phong.expect("lmap_s is a lit phong");
         assert!(p.specular && !p.detail && !p.alpha);
+
+        // A sampler that names its own filter and no mip filter.
+        assert!(!m.nomipmaps);
+        let hud = file(bits, 3, vec![tex("colorMap", semantic::COLOR, 2, "hud")]);
+        assert!(compile(&hud, Some(&pass), &mut w).0.nomipmaps);
     }
 
     #[test]
@@ -943,6 +947,13 @@ mod tests {
         assert!(!p.alpha && !p.specular && !p.detail);
         assert_eq!(phong_of(&f, "lmap_add"), None);
         assert_eq!(phong_of(&f, "lprobe_s"), None);
+        let p = probe_of(&f, "lprobe_flag_a_s_dtl_scroll").unwrap();
+        assert!(p.flag && p.alpha && p.specular && p.detail && p.scroll);
+        assert_eq!(probe_of(&f, "lmap"), None);
+        let p = smodel_of(&f, "lprobe_smc_a_s").unwrap();
+        assert!(p.alpha && p.specular && !p.detail);
+        assert_eq!(smodel_of(&f, "lprobe_smc_amb"), None);
+        assert_eq!(smodel_of(&f, "lprobe_smc_s_scroll"), None);
     }
 
     #[test]
@@ -1032,6 +1043,7 @@ mod tests {
         let f = file([0x0812_9965, 0x14], 8, Vec::new());
         let (m, _) = compile(&f, Some(&lit("lmap_a", f.state_bits)), &mut w);
         assert!(!m.vertex_multiply && m.phong.is_some_and(|p| p.alpha));
+        assert_eq!(m.stages[0].alpha_gen, AlphaGen::Vertex);
     }
 
     #[test]

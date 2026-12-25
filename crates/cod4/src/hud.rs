@@ -13,10 +13,10 @@ use crate::map::stub_name;
 use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
-use crate::walk::{WalkOptions, walk};
+use crate::sound::SoundSet;
+use crate::walk::walk_zones;
 use crate::weapon_file::TextWeapon;
-use crate::zone::Zone;
-use anyhow::{Context, Result};
+use anyhow::Result;
 use std::collections::HashMap;
 use vcod_common::text::atoi;
 
@@ -63,6 +63,11 @@ pub const FRONT_ZONES: [&str; 5] = [
     "common_mp",
     "localized_common_mp",
 ];
+
+/// The front end's sound zones: the code zones, whose aliases hold
+/// `mouse_click`, `mouse_over` and `music_mainmenu_mp`, then `ui_mp`
+/// (cod4-front-end.md 8).
+const FRONT_SOUND_ZONES: [&str; 3] = ["code_post_gfx_mp", "localized_code_post_gfx_mp", "ui_mp"];
 
 /// `Cmd_TokenizeString`: tokens split on whitespace, a `"` opening one that
 /// runs to the next `"`.
@@ -193,7 +198,7 @@ impl Scores {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// `h`: a chat line, `i`: a team chat line, each localized.
-    Chat(String),
+    Chat { team: bool, text: String },
     /// `e`, `f`: a game message (`iPrintLn`).
     GameMessage(String),
     /// `c`, `g`: a bold game message (`iPrintLnBold`, announcements).
@@ -226,7 +231,10 @@ impl Command {
         let args = tokenize(&text);
         let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
         Some(match args.first()?.chars().next()? {
-            'h' | 'i' => Command::Chat(arg(1)),
+            c @ ('h' | 'i') => Command::Chat {
+                team: c == 'i',
+                text: arg(1),
+            },
             'e' | 'f' => Command::GameMessage(arg(1)),
             'c' | 'g' => Command::BoldMessage(arg(1)),
             'b' => Command::Scores(Scores::parse(&args)),
@@ -850,11 +858,21 @@ impl HudAssets {
         Ok(out)
     }
 
-    /// The front end's zones ([`FRONT_ZONES`]), with no level's, then
-    /// under an `fs_game` its `mod.ff`.
-    pub fn load_front(install: &Install) -> Result<HudAssets> {
+    /// The front end's zones ([`FRONT_ZONES`]), then under an `fs_game` its
+    /// `mod.ff`: the assets, and the sounds the menus' `play` and
+    /// `soundName` read.
+    pub fn load_front(install: &Install) -> Result<(HudAssets, SoundSet)> {
         let mod_zone = install.mod_zone().map(|_| "mod");
-        Self::load_zones(install, FRONT_ZONES.iter().copied().chain(mod_zone))
+        let zones: Vec<&str> = FRONT_ZONES.into_iter().chain(mod_zone).collect();
+        let sounds = |name: &str| name == "mod" || FRONT_SOUND_ZONES.contains(&name);
+        let (mut out, mut set) = (HudAssets::default(), SoundSet::default());
+        for (name, assets) in zones.iter().zip(walk_zones(install, &zones, sounds)?) {
+            out.add(&assets);
+            if sounds(name) {
+                set.add(&assets);
+            }
+        }
+        Ok((out, set))
     }
 
     /// Walks `zones` in order (later zones override): the console's font
@@ -863,13 +881,10 @@ impl HudAssets {
         install: &Install,
         zones: impl IntoIterator<Item = &'a str>,
     ) -> Result<HudAssets> {
+        let zones: Vec<&str> = zones.into_iter().collect();
         let mut out = HudAssets::default();
-        for name in zones {
-            let path = install.zone_path("english", name)?;
-            let walked = Zone::open_path(&path)
-                .and_then(|z| walk(z, WalkOptions { keep_bulk: false }))
-                .with_context(|| path.display().to_string())?;
-            out.add(&walked.assets);
+        for assets in walk_zones(install, &zones, |_| false)? {
+            out.add(&assets);
         }
         Ok(out)
     }
@@ -1252,7 +1267,10 @@ mod tests {
     fn commands_by_their_first_character() {
         assert_eq!(
             Command::parse(b"h \"hi\""),
-            Some(Command::Chat("hi".into()))
+            Some(Command::Chat {
+                team: false,
+                text: "hi".into()
+            })
         );
         assert_eq!(
             Command::parse(b"d 1343 mp_spawn_usa"),

@@ -936,7 +936,7 @@ vcod's header prefers the latest `b` reply's totals while the board is up
 reads CS 5/6 otherwise. INFERRED: while the board is up the client re-requests `score`
 every 2 s (section 4), and a `b` reply is answered in one round trip while
 CS 5/6 wait on a `d` push, so `b` is the more current; once the board is
-down no reply comes and CS 5/6 are. The header is vcod's own, drawn for spectators only (`hud/mod.rs`);
+down no reply comes and CS 5/6 are. The header is vcod's own, drawn while the client's own team is 3 (`hud/mod.rs`), so not at a death or in a killcam;
 INFERRED, off section 3.1: retail draws team totals only on the scoreboard.
 
 ### 5.3 There is no round-timer configstring
@@ -2782,6 +2782,27 @@ and the same 128/32/64/2000 defaults.
 | The packed out-of-view teammate's lean offset | `0x3003f4e0` | left out |
 | `adsAimPitch`, shared ammo caps | above | left out, each noted above |
 | `cg_drawCrosshairNames`' name under the crosshair | `0x30016f70` | left out |
+
+### 9.16 Connection Interrupted
+
+`CG_DrawDisconnect` by its shape (INFERRED), cgame 1.1 `0x30015450`, 1.5
+`0x300164b0`, UO `0x30018a90`. Both of the lagometer's ways out jump to it on
+1.1 (`0x300159cc`, `0x300159d4`), which the 2D pass (`0x30018810`) calls
+right after the vote lines (`0x30018120`). VERIFIED (the instructions).
+
+- It reads the cmd `GetCurrentCmdNumber() - 63` on 1.1 (`sub eax,0x3f`,
+  `0x30015480`), `- 127` on 1.5 (`0x300164e0`) and UO (`0x30018ac0`), the
+  oldest one kept, and draws when `cg.snap->ps.commandTime < cmd.serverTime
+  <= cg.time` (`0x3001549c..0x300154aa`). VERIFIED (the instructions).
+- The line is `CGAME_CONNECTIONINTERUPTED` on 1.1 and
+  `CGAME_CONNECTIONINTERRUPTED` on 1.5 and UO, "Connection Interrupted" in
+  each install's `cgame.str`, at `((640 - width) / 2, 100)`, scale 1/3, white,
+  style 3. VERIFIED (the immediates, the strings, the paks).
+- `gfx/2d/net.tga` draws 48 by 48 at (296, 416) unless `cg.time & 0x200`
+  (`0x3001554b`). VERIFIED (the instructions).
+
+vcod: `CmdRing::interrupted`, drawn by `hud::connection_interrupted`, never in
+a demo.
 
 ---
 

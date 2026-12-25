@@ -2,12 +2,9 @@
 
 mod anim_ab;
 mod collision_maps;
-mod cookie_census;
-mod d3dbsp_maps;
 mod demo;
 mod dobj_trace_ab;
 mod efx_stock;
-mod feather_census;
 mod fonts;
 mod lightgrid_maps;
 mod material_stock;
@@ -16,7 +13,6 @@ mod model_load;
 mod moves_ab;
 mod net_hostile;
 mod player_rigs;
-mod pmove_walk;
 mod pure;
 mod replay;
 mod skel_ab;
@@ -24,9 +20,7 @@ mod trace_ab;
 mod view;
 mod view_rigs;
 mod weapons;
-mod world_blends;
 mod world_maps;
-mod xmodel_census;
 
 /// A test file left out of the list above would never build or run.
 #[test]

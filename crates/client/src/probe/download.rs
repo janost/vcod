@@ -7,7 +7,7 @@ use super::*;
 /// `dir` (`FS_ComparePaks`' rule and file names), then `donedl`; each pak's
 /// checksum is printed beside the one `sv_referencedPaks` gave for it.
 /// Under `--vanilla` it fetches nothing and searches only stock paks, as the
-/// client's `start_loading` does.
+/// client's `map_loader` does.
 pub(super) struct DownloadProbe {
     dir: std::path::PathBuf,
     /// `--vanilla`, read off the install's search path.

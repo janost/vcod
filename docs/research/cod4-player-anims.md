@@ -223,6 +223,12 @@ not yet confirmed on 1.7.
   ragdoll types 9-11. INFERRED (`CG_CalcEntityLerpPositions`). The
   capture's players send pos `trType` 3 and
   apos 1. VERIFIED.
+- The lerp (`iw3mp.exe` 0x4349a0) runs the trajectory evaluator (0x40bd70)
+  on the older state at the older snapshot's time and on the newer at the
+  newer's, for `pos` and `apos` alike, as CoD1's does (cod11-movers.md 14).
+  VERIFIED. The capture's players carry `trTime`, `trDuration` and `trDelta`
+  0 on each of their 1680 states, so the evaluation gives `trBase`.
+  VERIFIED.
 - The replay gate (`spectator_capture_poses_its_bodies`) poses both
   players of the spectator capture on each of its 2701 frames: every
   body drawn is posed, every anim the bodies name has a clip, the
@@ -624,10 +630,6 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   gate's first step).
 - vcod's `vcod_cod4::ragdoll` runs the def on the ODE port as 1.7 runs
   it: the slots' states, the build, world 2's steps and the pose (10.7).
-  Until 2026-11-26 a position-based solver stood in for ODE (each bone's
-  two joints points, its links, limits and self pairs constraints, each
-  point swept as a sphere); 10.2's measurements are that solver's.
-  VERIFIED (ours, the commit history).
 - `play::cod4_players` takes a slot the first frame a corpse reads a
   ragdoll type with `ragdoll_enable` on and feeds it the death anim's
   pose every frame (10.7, 10.7.2). The Options page's Ragdoll row sets
@@ -709,10 +711,7 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   throws it. VERIFIED (ours). How a thrown body looks is
   pending a hand check.
 
-### 10.2 The spin at rest and the head's twist
-
-The vcod measurements and rules below are the position-based solver's,
-which 10.7's port replaced on 2026-11-26; the 1.7 facts stand.
+### 10.2 The joints' limits, the damping and the sleep rule
 
 - `ragdoll.cfg`'s def 1 limits each swivel on all three axes: limit 2
   (the neck, joint `1 3 swivel`) x -30..30 ("Head turn"), y -30..30, z
@@ -768,83 +767,11 @@ which 10.7's port replaced on 2026-11-26; the 1.7 facts stand.
   loop at 0x5a2d83, so a body's steps left go under 0 on its first idle
   step and it sleeps on the idle step that takes its time left under 0.
   VERIFIED (the instructions, 0x5a2d32..0x5a2da1, 0x5b9c0a..0x5b9c49).
-- Two traps, measured live on the earlier solver
-  (a test since folded into `cod4_live_corpses_ragdoll_onto_the_floor`:
-  six held bots on mp_crash killed on open floor, a spectator posing them
-  through `Cod4Players`, the client at 4 ms and at 100 ms frames). VERIFIED (the test, ours):
-  - A bone without mirrored children (the lower spine, the neck, the
-    arms and legs) carried from step to step by the shortest turn of its
-    axis picks up the solid angle its axis sweeps. A neck swinging while
-    the body fell twisted 22 to 180 degrees against the upper spine at
-    4 ms, 0 to 41 at 100 ms, where 1.7 stops it at 30. On the ground a
-    resting bone's small swings kept turning it, up to 17 degrees with
-    every point within a unit of where it lay. The head is drawn under
-    the neck bone, so it spun.
-  - With friction only in the collision pass, the constraint passes
-    after it slide the points along the floor again: with the twist
-    fixed, two of five bodies at 4 ms moved 7 units and turned 13
-    degrees in the 900 ms before they slept.
-- The rule now: a bone under a parent takes the parent's frame turned by the
-  shortest turn from its axis at the start (in the parent's frame) to
-  its axis now, times its start frame in the parent's, so its twist
-  against the parent stays the death anim's whatever path its axis
-  takes, inside 1.7's twist limits (`a_bone_swung_round_a_cone_comes_back_untwisted`).
-  A point that met a surface in a step and slid along it less than its
-  bone's friction times how far the surface pushed it out goes back
-  along the surface at the end of the step (static friction). vcod's.
-  After: neck twist 0 at 4 ms and at most 13 degrees at 100 ms (that
-  number measured from the first step, whose 50 ms swing the measure
-  itself turns); every corpse that slept moved under a unit and turned
-  its pelvis and spine under 4 degrees in its last 900 ms (a run's
-  measure, not a bound: see below); seven of
-  eight slept in `cod4_live_corpses_ragdoll_onto_the_floor` and none
-  froze at max life. VERIFIED (the tests, ours).
-- Not taken: ODE's angular sleep test. This solver's resting points
-  move a few hundredths of a unit a step, about a degree on the pelvis
-  (whose four points, the root's two and the hips, lie in one plane),
-  which at 17 ms steps reads over 1 rad/s: with the test, four of five
-  corpses at 4 ms ran to `ragdoll_max_life`. The sleep test stays every
-  point under `phys_autoDisableLinear`. Nor 1.7's 1% angular damping a
-  step: vcod's damping takes 1.6 to 7% of each point's speed every
-  sixtieth of a second, linear and angular together, already more.
-  VERIFIED (the runs, ours).
-- The linear rule does not bound how far a body moves in the 900 ms
-  before it sleeps: the timer starts the step every point drops under 20
-  units a second, and a body decaying from there covers more than a
-  unit. With the drawn bodies on 1.7's sampler (11), `mp_crash`'s corpse
-  67 at 4 ms frames fell the same way to its floor contact at 357 ms,
-  then took a different bounce off a start pose 1e-5 units off the old
-  one: under 20 units a second from 630 ms, 18 at 663, 14 at 714 to 816,
-  asleep at 1547, 1.70 units from where its window began. The old
-  sampler's run had slowed to 13 by 561 ms and moved 0.72. VERIFIED (the
-  runs, ours). Measured per step from the start of the step, the
-  resting bodies' turns average 0.2 to 0.5 rad/s and peak at 1.35: an
-  angular test at `phys_autoDisableAngular`'s 1 rad/s keeps every corpse
-  awake to `ragdoll_max_life`; averaged over six steps it lets corpse 67
-  sleep at 1751 ms having moved 0.60, while corpse 64 at 100 ms frames
-  then moves 1.35. VERIFIED (the runs, ours). Neither is taken.
-- So the live test no longer bounds that slide at a unit: the bound held
-  only by how a bounce fell. It held the earlier solver's corpses to what
-  the rule promises, at 4 ms and 100 ms frames: asleep by
-  `ragdoll_max_life` (at 4 ms every one before it; at 100 ms, with 50 ms
-  steps, two of six freeze at it on either sampler), every step's
-  fastest point under 20 units a second over the 900 ms before a body
-  sleeps (`Ragdoll::step_speeds`) and no point moving once asleep; the
-  neck's twist it only printed. Now, at 16 ms and 96 ms frames:
-  every ragdoll idle and none moving once idle. VERIFIED (the test, ours).
-- The skins a frame reuses between steps (cod4-client-perf.md 38, item
-  4) are keyed on the ragdoll's version, which every step bumps, and on
-  the corpse's transform: they are the step's pose, never one between.
+- The skins a frame reuses between steps (cod4-client-perf.md 38) are
+  keyed on the ragdoll's version, which every step bumps, and on the
+  corpse's transform: they are the step's pose, never one between.
   1.7 draws a pose lerped between its last two steps
   (`timeNowLerpFrac`, INFERRED); vcod draws the last step's.
-  The spin is in the steps, at 100 ms frames as at 4 ms, so not the
-  reuse. VERIFIED (the runs, ours).
-- By eye (pending): on mp_crash or any map, kill a player standing in
-  the open (`kill` with `sv_cheats 1`, or a bot) and watch the corpse
-  fall and lie: the head should stay facing the way the neck points
-  through the fall, never turning about itself; once down nothing should
-  turn or slide, and no limb roll about its length. Check at a high frame
-  rate (`com_maxfps 0`) and at a low one (`com_maxfps 20`).
 
 ### 10.3 ODE's version and IW's changes
 
@@ -1005,7 +932,9 @@ source), the rest is labelled per claim.
   0x70b600) and by `dWtoDQ` otherwise, and calls no `dGeomMoved` (IW
   moves the geoms in `Phys_PostStep`). VERIFIED (the instructions). The
   ragdoll's bodies run finite rotation (0x5b7170) with gravity on; the
-  finite rotation axis mode is not ported.
+  finite rotation axis mode is not ported. Nor is the stepper's test of
+  flag 8, which spares a body gravity (0x5b88f2): no body sets it. VERIFIED
+  (the instruction); that none does is INFERRED (the bodies' creators).
 - **Mass.** `dMassSetCappedCylinder` (0x5b5cd0) is upstream's with its
   constants floats widened (pi 0x70b080, 4 pi / 3 0x70b258, 0.4
   0x70b250, 1/12 0x70b240), the two masses stored and the inertia's

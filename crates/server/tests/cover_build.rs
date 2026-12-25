@@ -60,7 +60,7 @@ fn cod1(fs: vcod_common::pk3::Pk3Fs, uo: bool, map: &str, gametype: &str) -> usi
 }
 
 #[test]
-#[ignore = "builds a nav graph and runs a match; COD_DIR at a 1.1 install"]
+#[ignore = "tool: builds a nav graph and runs a match; COD_DIR at a 1.1 install"]
 fn cover_build_11() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {
         return;
@@ -69,7 +69,7 @@ fn cover_build_11() {
 }
 
 #[test]
-#[ignore = "builds nav graphs and runs matches; COD_DIR at a UO install"]
+#[ignore = "tool: builds nav graphs and runs matches; COD_DIR at a UO install"]
 fn cover_build_uo() {
     if vcod_common::testing::uo_fs().is_none() {
         return;
@@ -80,7 +80,7 @@ fn cover_build_uo() {
 }
 
 #[test]
-#[ignore = "builds a nav graph and runs a match; needs COD2_DIR"]
+#[ignore = "tool: builds a nav graph and runs a match; needs COD2_DIR"]
 fn cover_build_cod2() {
     use vcod_server::cod2::{Cod2Config, Cod2Server};
     vcod_server::nav::testing::keep_graphs();
@@ -97,7 +97,7 @@ fn cover_build_cod2() {
     };
     let mut sv = Cod2Server::new(cfg, 3, now);
     sv.load(Some(Rc::new(fs))).expect("load the level");
-    sv.add_bots(10, false);
+    sv.add_peaceful_bots(10);
     sv.bots_mut().unwrap().wait_for_graph();
     for _ in 0..TICKS {
         now += FRAME;
@@ -110,7 +110,7 @@ fn cover_build_cod2() {
 }
 
 #[test]
-#[ignore = "builds a nav graph and runs a match; needs COD4_DIR"]
+#[ignore = "tool: builds a nav graph and runs a match; needs COD4_DIR"]
 fn cover_build_cod4() {
     use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
     use vcod_server::engine::GameModule;
@@ -127,7 +127,7 @@ fn cover_build_cod4() {
     };
     let mut sv = Cod4Server::new(cfg, 3);
     sv.load(Some(&install)).expect("load the level");
-    sv.add_bots(10, false);
+    sv.add_peaceful_bots(10);
     sv.bots_mut().unwrap().wait_for_graph();
     for _ in 0..TICKS {
         now += FRAME;

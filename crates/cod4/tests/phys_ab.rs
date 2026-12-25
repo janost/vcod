@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use glam::Vec3;
 use vcod_cod4::assets::Assets;
 use vcod_cod4::collision::ClipMap;
+use vcod_cod4::dynent::DynDef;
 use vcod_cod4::fx_phys::{self, EffectFrame, PhysEffect};
 use vcod_cod4::ode::Body;
 use vcod_cod4::ode::collide;
@@ -56,16 +57,35 @@ struct Step {
     sounds: Vec<(u32, [f32; 3])>,
 }
 
-/// A body's start: the `new` line's parts by label and the `user` words,
-/// and the step (from 0) its frame runs first.
+/// A body's start: the `new` line's parts by label, the `user`, `geom`,
+/// `inner` and `brush` words, and the step (from 0) its frame runs first.
 #[derive(Clone, Debug, Default)]
-struct New {
-    id: u32,
+pub(crate) struct New {
+    pub(crate) id: u32,
     step: usize,
     creator: String,
     flags: u32,
-    parts: HashMap<String, Vec<u32>>,
-    user: Vec<u32>,
+    pub(crate) parts: HashMap<String, Vec<u32>>,
+    pub(crate) user: Vec<u32>,
+    pub(crate) geom: Vec<u32>,
+    pub(crate) inner: Vec<u32>,
+    pub(crate) brush: Vec<u32>,
+}
+
+impl New {
+    fn floats(&self, label: &str) -> Vec<f32> {
+        self.parts[label]
+            .iter()
+            .map(|&x| f32::from_bits(x))
+            .collect()
+    }
+
+    /// Its position and axes, the rotation's columns.
+    pub(crate) fn pose(&self) -> ([f32; 3], M3) {
+        let r = self.floats("R");
+        let axes = std::array::from_fn(|i| std::array::from_fn(|j| r[4 * j + i]));
+        (self.floats("pos").try_into().unwrap(), axes)
+    }
 }
 
 /// An `fxbody` line: 0x4a1ff0's element index and seed, and the effect's
@@ -78,11 +98,11 @@ struct FxLine {
 }
 
 #[derive(Debug, Default)]
-struct Take {
-    world: u32,
+pub(crate) struct Take {
+    pub(crate) world: u32,
     seed: u32,
     msec_step: i32,
-    news: Vec<New>,
+    pub(crate) news: Vec<New>,
     steps: Vec<Step>,
     fx: Vec<FxLine>,
 }
@@ -92,8 +112,10 @@ fn floats<const N: usize>(part: &str) -> [f32; N] {
     v.try_into().expect("field width")
 }
 
-/// The take's lines, as the README beside the fixtures gives them.
-fn parse(text: &str) -> Take {
+/// Take `file`'s lines, as the README beside the fixtures gives them.
+pub(crate) fn take(file: &str) -> Take {
+    let text = std::fs::read_to_string(format!("{FIXTURES}/{file}")).unwrap();
+    let words = |s: &str| -> Vec<u32> { s.split_whitespace().map(hex).collect() };
     let mut t = Take::default();
     let mut sounds: BTreeMap<usize, Vec<(u32, [f32; 3])>> = BTreeMap::new();
     for line in text.lines() {
@@ -115,16 +137,20 @@ fn parse(text: &str) -> Take {
                 };
                 for p in &parts[1..] {
                     let (label, rest) = p.trim().split_once(' ').unwrap();
-                    n.parts.insert(
-                        label.to_string(),
-                        rest.split_whitespace().map(hex).collect(),
-                    );
+                    n.parts.insert(label.to_string(), words(rest));
                 }
                 t.news.push(n);
             }
             Some("user") => {
                 t.news.last_mut().unwrap().user = w[2..].iter().map(|x| hex(x)).collect()
             }
+            Some("geom") => {
+                t.news.last_mut().unwrap().geom = words(line.split('|').nth(1).unwrap())
+            }
+            Some("inner") => {
+                t.news.last_mut().unwrap().inner = words(line.split('|').nth(1).unwrap())
+            }
+            Some("brush") => t.news.last_mut().unwrap().brush = words(&line["brush".len()..]),
             Some("step") => t.steps.push(Step {
                 msec: w[3].parse().unwrap(),
                 sim: w[5].parse().unwrap(),
@@ -147,10 +173,7 @@ fn parse(text: &str) -> Take {
             Some("fxbody") => t.fx.push(FxLine {
                 elem: w[2].parse().unwrap(),
                 seed: w[4].parse().unwrap(),
-                effect: line.split('|').nth(1).unwrap()[" effect ".len()..]
-                    .split_whitespace()
-                    .map(hex)
-                    .collect(),
+                effect: words(&line.split('|').nth(1).unwrap()[" effect ".len()..]),
             }),
             Some("sound") => sounds
                 .entry(w[1].parse().unwrap())
@@ -167,13 +190,13 @@ fn parse(text: &str) -> Take {
     t
 }
 
-fn walked(install: &vcod_cod4::install::Install, name: &str) -> Assets {
+pub(crate) fn walked(install: &vcod_cod4::install::Install, name: &str) -> Assets {
     let z = Zone::open_path(&install.zone("english", name)).unwrap();
     walk(z, WalkOptions { keep_bulk: false }).unwrap().assets
 }
 
 /// The startup zones the cgame registers its presets off before the map's.
-const STARTUP: [&str; 4] = [
+pub(crate) const STARTUP: [&str; 4] = [
     "code_post_gfx_mp",
     "localized_code_post_gfx_mp",
     "common_mp",
@@ -182,13 +205,13 @@ const STARTUP: [&str; 4] = [
 
 /// A take, its map, and each body's model in id order: the ones
 /// `phys_create::fixture_bodies_build_word_for_word` pins.
-struct Case {
-    file: &'static str,
-    map: &'static str,
-    models: Vec<String>,
+pub(crate) struct Case {
+    pub(crate) file: &'static str,
+    pub(crate) map: &'static str,
+    pub(crate) models: Vec<String>,
 }
 
-fn cases() -> Vec<Case> {
+pub(crate) fn cases() -> Vec<Case> {
     let sedan = |p: &str| format!("vehicle_80s_sedan1_silv_{p}");
     let chunk = |n: u32| format!("fx_watermelonchunk_0{n}");
     let frag: Vec<String> = [
@@ -270,9 +293,7 @@ fn build(t: &Take, models: &[&vcod_cod4::assets::model::XModel]) -> (PhysWorld, 
     let mut pw = PhysWorld::new(world);
     let mut ids = Vec::new();
     for (n, m) in t.news.iter().zip(models) {
-        let fl = |label: &str| -> Vec<f32> {
-            n.parts[label].iter().map(|&x| f32::from_bits(x)).collect()
-        };
+        let fl = |label: &str| n.floats(label);
         let preset = ObjPreset {
             sound: n.user[16] as i32,
             mass: fl("mass")[0],
@@ -280,10 +301,7 @@ fn build(t: &Take, models: &[&vcod_cod4::assets::model::XModel]) -> (PhysWorld, 
             friction: f32::from_bits(n.user[17]),
             cylinder: false,
         };
-        let pos: [f32; 3] = fl("pos").try_into().unwrap();
-        let r = fl("R");
-        let rows: M3 = std::array::from_fn(|i| std::array::from_fn(|j| r[4 * i + j]));
-        let axes: M3 = std::array::from_fn(|i| std::array::from_fn(|j| rows[j][i]));
+        let (pos, axes) = n.pose();
         let id = pw
             .obj_create(pos, &axes, [0.0; 3], &preset, &dv)
             .expect("room");
@@ -299,7 +317,7 @@ fn build(t: &Take, models: &[&vcod_cod4::assets::model::XModel]) -> (PhysWorld, 
         b.adis_stepsleft = idle[3] as i32;
         b.pos = pos;
         b.q = fl("q").try_into().unwrap();
-        b.r = rows;
+        b.r = std::array::from_fn(|i| std::array::from_fn(|j| axes[j][i]));
         b.lvel = fl("lvel").try_into().unwrap();
         b.avel = fl("avel").try_into().unwrap();
         b.facc = fl("force").try_into().unwrap();
@@ -502,8 +520,7 @@ fn the_phys_takes_against_the_port() {
                     .expect("model")
             })
             .collect();
-        let text = std::fs::read_to_string(format!("{FIXTURES}/{}", case.file)).unwrap();
-        let t = parse(&text);
+        let t = take(case.file);
         let (mut pw, ids) = build(&t, &models);
         let r = run(&t, &mut pw, &ids, clip, &aliases);
         let w = worst(&r.diffs);
@@ -727,8 +744,7 @@ fn fx_take(map_name: &str, effect: &str, at: Vec3, file: &str, pins: &[String]) 
         })
         .unwrap();
     let word = |o: usize| word(dynent, o);
-    let text = std::fs::read_to_string(format!("{FIXTURES}/{file}")).unwrap();
-    let t = parse(&text);
+    let t = take(file);
     let (frame, seeds, start) = match t.fx.first() {
         Some(l) => {
             let (frame, seed, start) = fxbody_effect(l);
@@ -897,8 +913,7 @@ fn fx_loop_take(map_name: &str, effect: &str, file: &str) {
         panic!("one physics element")
     };
     assert!(e.looping, "a looping element");
-    let text = std::fs::read_to_string(format!("{FIXTURES}/{file}")).unwrap();
-    let t = parse(&text);
+    let t = take(file);
     let (frame, seed, start) = fxbody_effect(&t.fx[0]);
     for l in &t.fx {
         assert_eq!(fxbody_effect(l), (frame, seed, start), "one effect");
@@ -1013,20 +1028,17 @@ fn the_frag_on_wood_spawned_through_the_fx_path() {
     );
 }
 
-/// Each body's model in a world 0 take: the dynamic entity whose origin is
+/// Each body's dynamic entity in a world 0 take: the one whose origin is
 /// the body's position plus its offset (userdata +0) turned by its
 /// rotation, within 0.05.
-fn dynent_models(t: &Take, defs: &[vcod_cod4::dynent::DynDef]) -> Vec<String> {
+pub(crate) fn dynents_of<'a>(t: &Take, defs: &'a [DynDef]) -> Vec<&'a DynDef> {
     t.news
         .iter()
         .map(|n| {
-            let fl = |label: &str| -> Vec<f32> {
-                n.parts[label].iter().map(|&x| f32::from_bits(x)).collect()
-            };
-            let (pos, r) = (fl("pos"), fl("R"));
+            let (pos, axes) = n.pose();
             let off: Vec<f32> = n.user[..3].iter().map(|&x| f32::from_bits(x)).collect();
             let origin = Vec3::from(std::array::from_fn::<f32, 3, _>(|i| {
-                pos[i] + (0..3).map(|j| r[4 * i + j] * off[j]).sum::<f32>()
+                pos[i] + (0..3).map(|j| axes[j][i] * off[j]).sum::<f32>()
             }));
             let d = defs
                 .iter()
@@ -1043,7 +1055,7 @@ fn dynent_models(t: &Take, defs: &[vcod_cod4::dynent::DynDef]) -> Vec<String> {
                 n.id,
                 d.origin
             );
-            d.model.clone()
+            d
         })
         .collect()
 }
@@ -1064,9 +1076,8 @@ fn the_shipment_frag_against_the_port() {
     let clip = ClipMap::from_assets(&mw.assets).unwrap();
     let refs: Vec<&Assets> = startup.iter().collect();
     let defs = vcod_cod4::dynent::defs(&map, &refs);
-    let text = std::fs::read_to_string(format!("{FIXTURES}/frag-mp_shipment-1.7.txt")).unwrap();
-    let t = parse(&text);
-    let names = dynent_models(&t, &defs);
+    let t = take("frag-mp_shipment-1.7.txt");
+    let names: Vec<_> = dynents_of(&t, &defs).iter().map(|d| &d.model).collect();
     eprintln!("shipment models {names:?}");
     let zones: Vec<&Assets> = std::iter::once(&map).chain(startup.iter()).collect();
     let models: Vec<_> = names
@@ -1074,7 +1085,7 @@ fn the_shipment_frag_against_the_port() {
         .map(|n| {
             zones
                 .iter()
-                .find_map(|z| z.xmodels.iter().find(|m| &m.name == n))
+                .find_map(|z| z.xmodels.iter().find(|m| m.name == **n))
                 .expect("model")
         })
         .collect();

@@ -2729,30 +2729,18 @@ mod tests {
             .collect()
     }
 
+    /// [`first_start`] of a CoD1 game against `fs`' `default_mp.cfg`.
+    fn takes_the_stock_keys(fs: &vcod_common::pk3::Pk3Fs, uo: bool, differ: &[&str]) {
+        let cfg = vcod_common::text::utf8_or_latin1(fs.read("default_mp.cfg").unwrap());
+        let ours = first_start(Game::Cod1, uo, differ);
+        assert_eq!(ours, stock_binds(&cfg, differ));
+    }
+
     #[test]
-    fn a_first_start_takes_cod1s_and_uos_stock_keys() {
-        use vcod_common::net::protocol::install_protocol;
-        let Some(fs) = vcod_common::testing::stock_fs() else {
-            return;
-        };
-        let cfg = |fs: &vcod_common::pk3::Pk3Fs| {
-            vcod_common::text::utf8_or_latin1(fs.read("default_mp.cfg").unwrap())
-        };
-        let differ = ["MOUSE2", "ALT"];
-        assert_eq!(
-            first_start(Game::Cod1, false, &differ),
-            stock_binds(&cfg(&fs), &differ),
-            "protocol {}",
-            install_protocol(&fs).transport.version
-        );
-        let Some(uo) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        let differ = ["MOUSE2", "G"];
-        assert_eq!(
-            first_start(Game::Cod1, true, &differ),
-            stock_binds(&cfg(&uo), &differ)
-        );
+    fn a_first_start_takes_cod1s_stock_keys() {
+        if let Some(fs) = vcod_common::testing::stock_fs() {
+            takes_the_stock_keys(&fs, false, &["MOUSE2", "ALT"]);
+        }
     }
 
     #[test]
@@ -2773,8 +2761,7 @@ mod tests {
             return;
         };
         let path = install.zone("english", "localized_code_post_gfx_mp");
-        let zone = vcod_cod4::zone::Zone::open_path(&path).unwrap();
-        let assets = vcod_cod4::walk::walk(zone, Default::default())
+        let assets = vcod_cod4::walk::walk_file(&path, Default::default())
             .unwrap()
             .assets;
         // `default_mp.cfg` only execs it.
@@ -3411,5 +3398,19 @@ mod tests {
                 Effect::Print("execing inner.cfg".into())
             ]
         );
+    }
+
+    mod uo {
+        use super::*;
+
+        #[test]
+        fn a_first_start_takes_uos_stock_keys() {
+            let main = vcod_common::testing::stock_fs();
+            let (Some(main), Some(uo)) = (main, vcod_common::testing::uo_fs()) else {
+                return;
+            };
+            takes_the_stock_keys(&main, false, &["MOUSE2", "ALT"]);
+            takes_the_stock_keys(&uo, true, &["MOUSE2", "G"]);
+        }
     }
 }

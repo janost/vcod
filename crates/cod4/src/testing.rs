@@ -3,12 +3,65 @@
 //! but names no install ([`vcod_common::testing::install_root`]).
 
 use crate::install::Install;
+use crate::walk::WalkedFile;
+use crate::zone_cache::ZoneCache;
+use anyhow::Result;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+
+/// Off, [`shared_walk`] walks a zone each time: a tool that measures loads
+/// wants them cold.
+pub static SHARE_ZONES: AtomicBool = AtomicBool::new(true);
+
+/// The zones under every level, and the map most tests play. The others are
+/// walked for each load, or a census would hold them all.
+const SHARED_ZONES: [&str; 6] = [
+    "code_post_gfx_mp",
+    "localized_code_post_gfx_mp",
+    "ui_mp",
+    "common_mp",
+    "localized_common_mp",
+    "mp_crash",
+];
+
+/// [`crate::walk::walk_file`] in a test build: one walk a process for each
+/// of [`SHARED_ZONES`]. The lock makes a second load wait for the first's.
+pub(crate) fn shared_walk(
+    path: &Path,
+    keep_bulk: bool,
+    walk: impl FnOnce() -> Result<WalkedFile>,
+) -> Result<WalkedFile> {
+    static ZONES: Mutex<ZoneCache> = Mutex::new(ZoneCache::new(true));
+    let name = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default();
+    if !SHARE_ZONES.load(Ordering::Relaxed) || !SHARED_ZONES.contains(&name) {
+        return walk();
+    }
+    let zones = ZONES.lock().unwrap_or_else(PoisonError::into_inner);
+    zones.walked(path, keep_bulk, walk)
+}
 
 /// The client install `$COD4_DIR` names (`zone/english/`, `main/`).
 pub fn cod4_install() -> Option<Install> {
     let root = vcod_common::testing::install_root(crate::install::ENV, "cod4", "zone")?;
     vcod_common::iwi::load_wavelet_tables(&root);
     Install::at(root)
+}
+
+/// [`cod4_install`] under the stock example mod, `fs_game mods/ModWarfare`.
+pub fn cod4_mod_install() -> Option<Install> {
+    let install = cod4_install()?;
+    let there = ["Mods", "mods"].map(|d| install.root().join(d).join("ModWarfare").is_dir());
+    if !there.contains(&true) {
+        vcod_common::testing::skip("cod4", "COD4_DIR has no Mods/ModWarfare");
+        return None;
+    }
+    let install = install.with_fs_game(Some("mods/ModWarfare"));
+    assert!(install.mod_zone().is_some(), "Mods/ModWarfare: no mod.ff");
+    Some(install)
 }
 
 /// The retail 1.7 dedicated server's install, `$COD4_LNXDED_DIR`: its own

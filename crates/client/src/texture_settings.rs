@@ -1211,31 +1211,6 @@ mod tests {
     }
 
     #[test]
-    fn uo_foliage_over_the_1_1_levels_filters_its_whole_chain() {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        let skin = "foliage_masked@deadtreehoriz#01.tga";
-        let mut img = vcod_common::assets::load_skin_image(&fs, skin);
-        assert_eq!((img.width, img.height), (512, 512));
-        let levels = prepare(
-            &mut img,
-            0,
-            None,
-            Store::default(),
-            Mips::chain(skin, &skin_levels(&fs)),
-        );
-        // no level is 1.1's `#2`, which would sit at index 1 (128 x 128)
-        let ImageData::Rgba8(base) = &img.data else {
-            unreachable!()
-        };
-        let (_, _, l1) = halve(512, 512, base);
-        let (_, _, l2) = halve(256, 256, &l1);
-        assert_eq!(levels[0], l1);
-        assert_eq!(levels[1], l2);
-    }
-
-    #[test]
     fn picmip_reads_custom_levels_and_the_chain_continues_after_them() {
         let load = |name: &str| match name {
             "a#1" => Some(rgba(2, 2, vec![100; 16])),
@@ -1356,5 +1331,34 @@ mod tests {
             .cod4_aniso(8, 16)
             .sampler("t", wgpu::AddressMode::Repeat);
         assert_eq!(d.anisotropy_clamp, 1, "wgpu takes it trilinear only");
+    }
+
+    mod uo {
+        use super::*;
+
+        #[test]
+        fn uo_foliage_over_the_1_1_levels_filters_its_whole_chain() {
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            let skin = "foliage_masked@deadtreehoriz#01.tga";
+            let mut img = vcod_common::assets::load_skin_image(&fs, skin);
+            assert_eq!((img.width, img.height), (512, 512));
+            let levels = prepare(
+                &mut img,
+                0,
+                None,
+                Store::default(),
+                Mips::chain(skin, &skin_levels(&fs)),
+            );
+            // no level is 1.1's `#2`, which would sit at index 1 (128 x 128)
+            let ImageData::Rgba8(base) = &img.data else {
+                unreachable!()
+            };
+            let (_, _, l1) = halve(512, 512, base);
+            let (_, _, l2) = halve(256, 256, &l1);
+            assert_eq!(levels[0], l1);
+            assert_eq!(levels[1], l2);
+        }
     }
 }

@@ -2337,6 +2337,19 @@ impl GameHost {
         }
     }
 
+    /// `G_BroadcastVoice`'s stamp of the talker's `lastVoiceTime`.
+    pub fn voice_talked(&mut self, slot: usize) {
+        let now = Some(self.level_time_ms);
+        let last = match &mut self.ext {
+            HostExt::Cod1 => None,
+            HostExt::Cod2(c) => c.clients.get_mut(slot).map(|c| &mut c.last_voice_time),
+            HostExt::Cod4(c) => c.clients.get_mut(slot).map(|c| &mut c.last_voice_time),
+        };
+        if let Some(last) = last {
+            *last = now;
+        }
+    }
+
     /// `irand` off the generator a game's script draws from: CoD2's
     /// `holdrand` beside its other draws (cod2-combat.md 2.6.1), else
     /// CoD1's.

@@ -1358,7 +1358,7 @@ mod tests {
     /// worldspawn split's prediction (docs/research/
     /// cod11-light-grid-and-leaf-lights.md, section 12).
     #[test]
-    #[ignore = "measurement; prints a table"]
+    #[ignore = "tool: a measurement, prints a table"]
     fn stock_sun_keep() {
         let Some(fs) = crate::testing::game_fs() else {
             return;
@@ -1421,7 +1421,7 @@ mod tests {
     /// client runs it: whether one number per map is enough
     /// (docs/research/cod11-light-grid-and-leaf-lights.md, section 12).
     #[test]
-    #[ignore = "measurement; prints a table"]
+    #[ignore = "tool: a measurement, prints a table"]
     fn regional_sun_keep() {
         let Some(fs) = crate::testing::game_fs() else {
             return;

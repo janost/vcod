@@ -4,7 +4,7 @@
 use vcod_cod4::hud::{self as h, HudElem};
 
 use super::assets::Loaded;
-use super::text::glow_text;
+use super::text::{glow_text, push_glow};
 use super::text_height;
 use super::{Cod4Hud, image_of, quad};
 use crate::console::shell::Shell;
@@ -38,7 +38,7 @@ impl Cod4Hud {
         order.sort_by(|a, b| a.sort.total_cmp(&b.sort));
         let k = sp.virtual_to_real[1];
         for e in order {
-            let mut rgba = colour(e.color, e.from_color, e.fade_start_time, e.fade_time, now);
+            let rgba = colour(e.color, e.from_color, e.fade_start_time, e.fade_time, now);
             if rgba[3] <= 0.0 {
                 continue;
             }
@@ -58,10 +58,6 @@ impl Cod4Hud {
             let Some(t) = self.elem_text(s, e, now, shell) else {
                 continue;
             };
-            let t = pulse(e, &t, now, &mut rgba);
-            if t.is_empty() || rgba[3] <= 0.0 {
-                continue;
-            }
             let (font_enum, base) = match e.font {
                 1 => (4, 0.5),
                 2 => (5, 1.0 / 3.0),
@@ -80,7 +76,14 @@ impl Cod4Hud {
             let [x, y] = cod2elem::position(sp, &at, (w, h), now);
             // `CG_DrawHudElemText`: the element's `glowColor`, unfaded.
             let glow = e.glow_color.map(|c| f32::from(c) / 255.0);
-            glow_text(f, &t, x, y, px * k, rgba, glow, out);
+            if e.fx_birth_time == 0 {
+                glow_text(f, &t, x, y, px * k, rgba, glow, out);
+                continue;
+            }
+            let from = out.len();
+            let cells = image_of(l, "decode_characters");
+            pulse_text(f, e, &t, now, [x, y], px * k, rgba, cells.as_deref(), out);
+            push_glow(f, from, px * k, glow, out);
         }
     }
 
@@ -183,28 +186,144 @@ fn elem_time(e: &HudElem, now: i32) -> i32 {
     let unit = match e.kind {
         h::kind::TIMER_DOWN => 1000,
         h::kind::TENTHS_TIMER_DOWN => 100,
-        _ => return (now - e.time).max(0),
+        _ => return now.wrapping_sub(e.time).max(0),
     };
-    (e.time - now + unit - 1).max(0)
+    e.time.wrapping_sub(now).wrapping_add(unit - 1).max(0)
 }
 
-/// `setPulseFX`: letters come in one per `fxLetterTime` from
-/// `fxBirthTime`, and from `fxDecayStartTime` the text fades over
-/// `fxDecayDuration` (an approximation of the cgame's per-letter decay).
-fn pulse(e: &HudElem, text: &str, now: i32, rgba: &mut [f32; 4]) -> String {
-    if e.fx_birth_time == 0 || e.fx_letter_time <= 0 {
-        return text.to_string();
+/// A letter of a text under `setPulseFX`: what it draws and how strongly.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Letter {
+    glyph: char,
+    alpha: f32,
+    /// The cell of `decode_characters` over the glyph's place instead.
+    cell: Option<u8>,
+}
+
+/// The letters a scrambled one is drawn from (`iw3mp.exe` 0x6feb4c).
+const RANDOM_LETTERS: &[u8; 62] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz1234567890";
+/// How long a letter is scrambled before it goes, ms (0x613cba).
+const SCRAMBLE_MS: i32 = 60;
+
+/// The renderer's `rand` on its own seed.
+fn roll(seed: &mut i32) -> i32 {
+    *seed = seed.wrapping_mul(0x41c6_4e6d).wrapping_add(0x3039);
+    (*seed / 0x1_0000) & 0x7fff
+}
+
+/// A scrambled letter: a cell off `cell_seed` for an odd `pick`, else the
+/// one `letter` picks.
+fn scrambled(pick: i32, letter: i32, mut cell_seed: i32, alpha: f32) -> Letter {
+    let odd = pick & 1 != 0;
+    Letter {
+        glyph: match odd {
+            true => 'O',
+            false => char::from(RANDOM_LETTERS[(letter % 62) as usize]),
+        },
+        alpha,
+        cell: odd.then(|| (roll(&mut cell_seed) % 16) as u8),
     }
-    let t = now - e.fx_birth_time;
-    if t < 0 {
-        return String::new();
+}
+
+/// What each letter of `text` draws under `setPulseFX`, `None` one that is
+/// gone (`iw3mp.exe` 0x613b30 and 0x613c40, cod4-hud.md 5.2): typed in to a
+/// scrambled last one, then taken apart in a random order.
+fn pulse(e: &HudElem, text: &[char], now: i32, alpha: f32) -> Vec<Option<Letter>> {
+    let birth = e.fx_birth_time.min(now);
+    let t = now.saturating_sub(birth);
+    let (decay, length) = (e.fx_decay_start_time, e.fx_decay_duration);
+    if t > decay.wrapping_add(length) {
+        return Vec::new();
     }
-    if e.fx_decay_start_time > 0 && t > e.fx_decay_start_time {
-        let d = (t - e.fx_decay_start_time) as f32 / e.fx_decay_duration.max(1) as f32;
-        rgba[3] *= (1.0 - d).clamp(0.0, 1.0);
+    let count = text.len() as i32;
+    let seed_of = |n: i32| 0xd3dc_167eu32.wrapping_sub((n as u32).wrapping_mul(0x3d5d_6597)) as i32;
+    let whole = |&glyph: &char| {
+        Some(Letter {
+            glyph,
+            alpha: 1.0,
+            cell: None,
+        })
+    };
+    let every = e.fx_letter_time;
+    if every > 0 && t < count.wrapping_mul(every) {
+        let typed = t / every;
+        let quarter = (every / 4).max(1);
+        let step = (t - typed * every) / quarter;
+        let sum = step.wrapping_add(count).wrapping_add(typed);
+        let mut seed = seed_of(sum.wrapping_add(birth));
+        let r = roll(&mut seed);
+        let mut out: Vec<_> = text[..typed as usize].iter().map(whole).collect();
+        out.push(Some(scrambled(r, r, seed, 192.0 / 255.0)));
+        return out;
     }
-    let shown = (t / e.fx_letter_time + 1) as usize;
-    text.chars().take(shown).collect()
+    if t <= decay {
+        return text.iter().map(whole).collect();
+    }
+    let t = t.saturating_sub(decay);
+    let mut seed = seed_of(count.wrapping_add(birth));
+    let steps = (f64::from((f64::from(length) / 1000.0) as f32) * 30.0) as i32;
+    text.iter()
+        .map(|c| {
+            let r = roll(&mut seed);
+            let goes = r.checked_rem(steps)? * (length / steps);
+            if t >= goes {
+                return None;
+            }
+            if t.saturating_add(SCRAMBLE_MS) < goes {
+                return whole(c);
+            }
+            let sum = t.wrapping_add(*c as i32).wrapping_add(birth);
+            let mut own = sum;
+            let r = roll(&mut own);
+            let letter = roll(&mut own);
+            let left = (goes - t) as f32 / SCRAMBLE_MS as f32;
+            let faded = (alpha * 255.0 * left).round_ties_even() / 255.0;
+            Some(scrambled(r, letter, seed, faded))
+        })
+        .collect()
+}
+
+/// Lays out `text` at `at` by [`pulse`], a scrambled letter centred on the
+/// place of the one it stands for, `cells` the decode material's image.
+#[expect(clippy::too_many_arguments)]
+fn pulse_text(
+    f: &font::Font,
+    e: &HudElem,
+    text: &str,
+    now: i32,
+    [x, y]: [f32; 2],
+    scale: f32,
+    rgba: [f32; 4],
+    cells: Option<&str>,
+    out: &mut Vec<HudQuad>,
+) {
+    let px = f.glyph_scale * f.unit_scale() * scale;
+    let (letters, colours): (Vec<char>, Vec<[f32; 4]>) = font::split_color_codes(text, rgba)
+        .iter()
+        .flat_map(|(s, c)| s.chars().map(|ch| (ch, *c)).collect::<Vec<_>>())
+        .unzip();
+    let glyph = |c: char| &f.glyphs[font::glyph_index(c)];
+    let mut cursor = x;
+    let drawn = pulse(e, &letters, now, rgba[3]);
+    for ((letter, mut colour), d) in letters.into_iter().zip(colours).zip(drawn) {
+        let place = glyph(letter);
+        if let Some(d) = d {
+            let wider = place.image_width - glyph(d.glyph).image_width;
+            let at = cursor + wider as f32 * 0.5 * px;
+            colour[3] *= d.alpha;
+            let from = out.len();
+            let shadow = 0.8 * rgba[3];
+            font::layout_shadowed(f, &d.glyph.to_string(), at, y, scale, colour, shadow, out);
+            if let (Some(cell), Some(cells)) = (d.cell, cells) {
+                let [u0, u1] = [cell, cell + 1].map(|c| f32::from(c) / 16.0);
+                for q in &mut out[from..] {
+                    q.uvs = [[u0, 0.0], [u1, 0.0], [u1, 1.0], [u0, 1.0]];
+                    q.texture = cells.into();
+                }
+            }
+        }
+        cursor += place.advance * px;
+    }
 }
 
 /// The fields `cod2elem::position` places by, which CoD4 packs as CoD2.
@@ -231,11 +350,10 @@ mod tests {
 
     use super::super::tests::replay;
 
-    /// `setPulseFX`: nothing before the birth, a letter per
-    /// `fxLetterTime` from it, and past `fxDecayStartTime` the text fades
-    /// over `fxDecayDuration`.
+    /// `setPulseFX`: a letter per `fxLetterTime`, the last scrambled, then
+    /// what 1.7's 0x613b30 and 0x613c40 leave of the text in the decay.
     #[test]
-    fn pulse_fx_types_the_letters_in_then_decays() {
+    fn pulse_fx_types_the_letters_in_then_takes_them_apart() {
         let e = HudElem {
             fx_birth_time: 1000,
             fx_letter_time: 100,
@@ -243,18 +361,50 @@ mod tests {
             fx_decay_duration: 1000,
             ..Default::default()
         };
-        let at = |now| {
-            let mut rgba = [1.0; 4];
-            (pulse(&e, "HELLO", now, &mut rgba), rgba[3])
+        let text: Vec<char> = "HELLO".chars().collect();
+        let at = |now, alpha| -> Vec<Option<(char, u8, bool)>> {
+            let drawn = pulse(&e, &text, now, alpha);
+            let what = |l: Letter| (l.glyph, (l.alpha * 255.0).round() as u8, l.cell.is_some());
+            drawn.into_iter().map(|l| l.map(what)).collect()
         };
-        assert_eq!(at(999), (String::new(), 1.0));
-        assert_eq!(at(1000), ("H".into(), 1.0));
-        assert_eq!(at(1250), ("HEL".into(), 1.0));
-        assert_eq!(at(3000), ("HELLO".into(), 1.0));
-        assert_eq!(at(3500), ("HELLO".into(), 0.5));
-        assert_eq!(at(4500), ("HELLO".into(), 0.0));
-        let plain = HudElem::default();
-        assert_eq!(pulse(&plain, "HELLO", 0, &mut [1.0; 4]), "HELLO");
+        let whole = |c| Some((c, 255, false));
+        let typed = at(1250, 1.0);
+        assert_eq!(typed[..2], [whole('H'), whole('E')]);
+        assert_eq!((typed.len(), typed[2].unwrap().1), (3, 192), "{typed:?}");
+        assert_eq!(at(3000, 1.0), ['H', 'E', 'L', 'L', 'O'].map(whole));
+        let [e_, l] = ['E', 'L'].map(whole);
+        let decay = [
+            (3050, 1.0, [None, e_, l, l, whole('O')]),
+            (3150, 1.0, [None, e_, l, l, Some(('O', 64, true))]),
+            (3200, 1.0, [None, e_, Some(('m', 132, false)), l, None]),
+            (3250, 1.0, [None, e_, None, Some(('O', 60, true)), None]),
+            (
+                3250,
+                128.0 / 255.0,
+                [None, e_, None, Some(('O', 30, true)), None],
+            ),
+            (3400, 1.0, [None, Some(('R', 123, false)), None, None, None]),
+            (3450, 1.0, [None; 5]),
+        ];
+        for (now, alpha, want) in decay {
+            assert_eq!(at(now, alpha), want, "at {now}, text alpha {alpha}");
+        }
+        assert_eq!(at(4001, 1.0), []);
+        let none = HudElem {
+            fx_decay_duration: 0,
+            ..e
+        };
+        assert_eq!(pulse(&none, &text, 3000, 1.0).len(), 5, "no decay time");
+        let hostile = [(i32::MIN, 1, 0), (0, i32::MIN, i32::MIN), (1, i32::MAX, 33)];
+        for (fx_birth_time, fx_decay_start_time, fx_decay_duration) in hostile {
+            let e = HudElem {
+                fx_birth_time,
+                fx_decay_start_time,
+                fx_decay_duration,
+                ..e
+            };
+            pulse(&e, &text, 5000, 1.0);
+        }
     }
 
     /// A value hudelem prints as C's `%g`: six significant digits, an

@@ -35,14 +35,21 @@ Exceptions that keep `&Pk3Fs`:
   `Com_LoadBsp`'s error and the parse's panic guard.
 
 A CoD4 level load walks its zones through the client's zone cache
-(`cod4_zones::ZONES`): `common_mp`, the sound zones, the map's zone and
+(`cod4_fly::ZONES`): `common_mp`, the sound zones, the map's zone and
 `mod.ff`, each kept as the `Arc<Assets>` of its walk under its path,
 length, modification time and bulk flag. A load takes what the cache holds
 and walks the rest; once its zones are in hand the cache keeps those alone,
 so between loads it holds one level's zones, about 220 MB of heap on a
 stock map. The level's `Cod4Source` shares the same `Arc`s. The `_load`
-zone and the front end's sound zones are walked each time. The cache is
-off in the client's unit tests (cod4-client-perf.md 34.7).
+zone is walked each time, and the front end's zones when the menu first
+comes up and when its mod changes. The cache is off in the client's unit
+tests (cod4-client-perf.md 34.7).
+
+Every loader walks a zone file through `vcod_cod4::walk::walk_file`. In a
+test build it hands out one walk a process of the five stock zones under
+every level and of mp_crash (`vcod_cod4::testing::shared_walk`, keyed as the
+cache is); a test only reads them. `client_tools` turns that off
+(`SHARE_ZONES`), so its loads stay cold.
 
 A CoD2 `.d3dbsp` is parsed once (`MapFile`) into the `MapWorld` and the
 `ClipMap`, built side by side (`LoadedMap`). `ClipMap::build` reads

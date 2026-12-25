@@ -190,7 +190,7 @@ impl ClipMap {
     /// (`CM_BoxLeafnums`, at most 0x400), the brushes its brush tree
     /// reaches (0x5a7bc0, 0x5a7a60), then its AABB trees' partitions
     /// (0x5a7ea0, 0x5a7d20).
-    pub fn world_pieces(&self, centre: Vec3, lo: Vec3, hi: Vec3, mask: u32) -> Vec<Piece> {
+    pub(crate) fn world_pieces(&self, centre: Vec3, lo: Vec3, hi: Vec3, mask: u32) -> Vec<Piece> {
         let w = &self.world;
         let mut out = Vec::new();
         let mut seen = vec![false; w.partitions.len()];

@@ -171,7 +171,7 @@ pub fn position(sp: &ScreenPlacement, e: &HudElem, size: (f32, f32), now: i32) -
     if e.move_time <= 0 {
         return to;
     }
-    let t = now - e.move_start_time;
+    let t = now.wrapping_sub(e.move_start_time);
     let frac = if t < 1 {
         0.0
     } else if t < e.move_time {
@@ -195,7 +195,7 @@ pub fn position(sp: &ScreenPlacement, e: &HudElem, size: (f32, f32), now: i32) -
 /// `e`'s colour at `now`, fading from `fromColor` over `fadeTime`.
 fn colour(e: &HudElem, now: i32) -> [f32; 4] {
     let to = e.color.map(|c| f32::from(c) / 255.0);
-    let t = now - e.fade_start_time;
+    let t = now.wrapping_sub(e.fade_start_time);
     if e.fade_time <= 0 || t >= e.fade_time {
         return to;
     }
@@ -234,7 +234,7 @@ fn scaled_size(e: &HudElem, now: i32) -> (f32, f32) {
     let text_h = (48.0 * scale) as i32 as f32;
     let or = |v: i32| if v != 0 { v as f32 } else { text_h };
     let (mut w, mut h) = (or(e.width), or(e.height));
-    let dt = now - e.scale_start_time;
+    let dt = now.wrapping_sub(e.scale_start_time);
     if e.scale_time > 0 && dt < e.scale_time {
         let t = (dt as f32 * (1.0 / e.scale_time as f32)).clamp(0.0, 1.0);
         w = (w - or(e.from_width)) * t + or(e.from_width);
@@ -304,11 +304,7 @@ pub fn build(
                 }
                 // A clock: its face, then `<face>needle` turned about the
                 // centre, once a minute or once a `duration`.
-                let ms = match e.kind {
-                    11 => e.time - now,
-                    _ => now - e.time,
-                }
-                .max(0) as f32;
+                let ms = super::hudelem::timer_ms(e.kind - 3, e.time, now) as f32;
                 let angle = if e.duration == 0 {
                     ms * CLOCK_DEG_PER_MS
                 } else {

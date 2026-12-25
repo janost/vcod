@@ -95,42 +95,24 @@ pub fn iw_mod_icon(mod_: u32, cod4: bool) -> &'static str {
     }
 }
 
-/// Stock `g_TeamColor_Axis`/`g_TeamColor_Allies` from
-/// `pak0.pk3:safemode_mp.cfg`; the cvars are server-settable.
-const AXIS_COLOR: [f32; 4] = [1.0, 0.5, 0.5, 1.0];
-const ALLIES_COLOR: [f32; 4] = [0.5, 0.5, 1.0, 1.0];
-
-/// Team 1 is Axis, 2 is Allies; 0 and 3 render white (doc section 1).
-pub fn team_color(team: i32) -> [f32; 4] {
-    match team {
-        1 => AXIS_COLOR,
-        2 => ALLIES_COLOR,
-        _ => [1.0, 1.0, 1.0, 1.0],
-    }
-}
-
-/// A name as the kill line draws it: `CG_Obituary` cuts it to 31 bytes, and
-/// the engine's line writer (CoDMP.exe 0x409590; 1.5 0x409e60 and UO
-/// 0x40a4a0 also `^8`, `^9`) drops every colour code, so the whole name
-/// takes its team colour.
+/// A name as the kill line draws it: cut by `CG_Obituary` to 31 bytes (a
+/// `char` each here), its colour codes dropped by the line writer (CoDMP.exe
+/// 0x409590; 1.5 0x409e60 and UO 0x40a4a0 also `^8`, `^9`).
 pub fn line_name(name: &str) -> String {
-    let b = &name.as_bytes()[..name.len().min(31)];
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'^'
-            && b.get(i + 1)
-                .is_some_and(|&c| super::font::is_colour_code(c as char))
-        {
-            i += 2;
-            continue;
+    let mut chars = name.chars().take(31).peekable();
+    let mut out = String::new();
+    while let Some(c) = chars.next() {
+        let code = c == '^'
+            && chars
+                .peek()
+                .is_some_and(|&d| super::font::is_colour_code(d));
+        if code {
+            chars.next();
+        } else if c != '\n' && c != '\r' {
+            out.push(c);
         }
-        if b[i] != b'\n' && b[i] != b'\r' {
-            out.push(b[i]);
-        }
-        i += 1;
     }
-    String::from_utf8_lossy(&out).into_owned()
+    out
 }
 
 #[cfg(test)]
@@ -198,30 +180,28 @@ mod tests {
         assert_eq!(icon(25, true), "killIconDied");
     }
 
+    fn mod_icons_resolve(fs: &vcod_common::pk3::Pk3Fs, uo: bool) {
+        let shaders = vcod_common::shader::ShaderLib::load(fs);
+        for m in 0..32 {
+            let name = mod_icon(m, uo);
+            let map = shaders.image_map();
+            let path = map
+                .get(name)
+                .or_else(|| map.get(&name.to_ascii_lowercase()))
+                .map_or(name, String::as_str);
+            assert!(
+                vcod_common::assets::resolve_bundle_image(fs, path).is_some(),
+                "MOD {m} (uo {uo}): {name} -> {path}"
+            );
+        }
+    }
+
     /// Every icon the switch names has art: a shader script's image or a
     /// file of its own.
     #[test]
     fn every_mod_icon_resolves_to_an_image() {
-        let check = |fs: &vcod_common::pk3::Pk3Fs, uo: bool| {
-            let shaders = vcod_common::shader::ShaderLib::load(fs);
-            for m in 0..32 {
-                let name = mod_icon(m, uo);
-                let map = shaders.image_map();
-                let path = map
-                    .get(name)
-                    .or_else(|| map.get(&name.to_ascii_lowercase()))
-                    .map_or(name, String::as_str);
-                assert!(
-                    vcod_common::assets::resolve_bundle_image(fs, path).is_some(),
-                    "MOD {m} (uo {uo}): {name} -> {path}"
-                );
-            }
-        };
         if let Some(fs) = vcod_common::testing::game_fs_11() {
-            check(&fs, false);
-        }
-        if let Some(fs) = vcod_common::testing::uo_fs() {
-            check(&fs, true);
+            mod_icons_resolve(&fs, false);
         }
     }
 
@@ -276,11 +256,24 @@ mod tests {
     fn a_line_name_is_cut_and_loses_its_colour_codes() {
         assert_eq!(line_name("^1Foo^7bar^^9"), "Foobar^^9");
         assert_eq!(line_name(&"x".repeat(40)).len(), 31);
+        let accents = "\u{e0}".repeat(31);
+        assert_eq!(line_name(&accents), accents);
     }
 
     #[test]
     fn decode_guards_a_negative_attacker_entity_num_before_the_cast() {
         // GameEvent's no-entity sentinel must not wrap through `as u32`.
         assert_eq!(decode_obituary(&ev(5, 3, -1)).attacker, None);
+    }
+
+    mod uo {
+        use super::*;
+
+        #[test]
+        fn every_uo_mod_icon_resolves_to_an_image() {
+            if let Some(fs) = vcod_common::testing::uo_fs() {
+                mod_icons_resolve(&fs, true);
+            }
+        }
     }
 }

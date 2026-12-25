@@ -31,7 +31,8 @@ rects placed by their screen alignment
 **Join, download, spectate, play.** `--connect ip:port`, the browser or
 `connect` on the console:
 
-- Shows the address while it connects; Esc calls the join off.
+- Shows the address while it connects, then the map it loads; Esc calls the
+  join off.
 - Decodes the gamestate and delta snapshots and sends the pure `cp`
   checksums ([cod2-protocol.md](../research/cod2-protocol.md) 11).
 - Downloads the non-stock iwds the server references and the install
@@ -56,9 +57,10 @@ rects placed by their screen alignment
   (`+movedown`, `+prone`, `+moveup`, the toggles, `lowerstance`,
   `raisestance`); not `+stance`. The weapon byte is the client's own pick. X
   opens `changeweapon` for the next spawn.
-- Follows a map change, keeps the map through `map_restart`,
-  `fast_restart` and `sd` rounds, and returns to the main menu with the
-  server's reason on a kick, a server quit or `cl_timeout`.
+- Follows a map change (`Loading <map>` over black meanwhile), keeps the
+  map through `map_restart`, `fast_restart` and `sd` rounds, and returns to
+  the main menu with the server's reason on a kick, a server quit or
+  `cl_timeout`.
 - Forwards `say`, `callvote` and other unknown commands to the server.
   `rcon login`, `rcon logout` and `rcon host` stand in for 1.3's missing
   `rconPassword` ([usage.md](../usage.md), "Console").
@@ -68,8 +70,8 @@ rects placed by their screen alignment
 - The clock is CoD2's `CL_AdjustTimeDelta`, one snapshot behind the
   newest. The last 32 snapshots are kept and each entity is drawn
   between the two around the frame's time.
-- One packet a frame on a LAN, 30 a second off it, each repeating the
-  last packet's cmds (`cl_packetdup` 1). `Connection Interrupted` and the
+- One packet a frame on a LAN, `cl_maxpackets` a second (30) off it, each
+  repeating the last packet's cmds (`cl_packetdup` 1). `Connection Interrupted` and the
   `net_disconnect` icon show when the server stops running cmds;
   `cg_drawLagometer` draws the lagometer. A changed `name`, `rate` or
   `snaps` goes out as `userinfo` (cod2-protocol.md 18).
@@ -140,8 +142,9 @@ rects placed by their screen alignment
 - The quick message menu (V, `mp_QuickMessage`): 1 commands (Follow me),
   2 statements, 3 responses; the gametype script plays the voice line and
   sends the chat line.
-- `cg_drawMantleHint`, `cg_hudStanceHintPrints`, `cg_chatHeight`,
-  `cg_chatTime`, `cg_hudChatPosition`, `cg_hudSayPosition`.
+- `cg_drawCrosshair`, `cg_drawMantleHint`, `cg_hudStanceHintPrints`,
+  `cg_chatHeight`, `cg_chatTime`, `cg_teamChatsOnly`, `cg_hudChatPosition`,
+  `cg_hudSayPosition`.
 - No health bar, as retail's default.
 
 **View effects.** Damage kick, the scope's idle sway and bob, the shot's
@@ -309,7 +312,7 @@ over ([usage.md](../usage.md)).
   retail runs for anybody.
 - rcon: `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`,
   `kick`, `clientkick`, `tempBan*` (for `sv_kickBanTime`), `banUser`,
-  `banClient`, `unbanUser` into `ban.txt` (`--ban-file` keeps it),
+  `banClient`, `unbanUser` into `ban.txt`,
   `killserver` and the map commands. Each runs from stdin too (cod2-protocol.md 17.8).
 
 ### Bots

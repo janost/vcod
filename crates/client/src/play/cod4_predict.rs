@@ -582,6 +582,8 @@ pub struct Predicted {
     /// Per event ring slot, the eye and the gun's pitch and yaw the cmd
     /// that raised it fired from (`ShotAim`).
     pub event_aims: [Option<ShotAim>; 4],
+    /// The aim block's state past the frame's own cmd.
+    pub aim: vcod_cod4::pmove::aim::AimState,
 }
 
 /// Where a cmd's rounds leave from and along, as the server's think works
@@ -656,10 +658,10 @@ impl Cod4Predictor {
         defs: Option<&dyn WeaponDefs>,
         keep: bool,
         sent: i32,
-    ) -> ShotAim {
+    ) -> (ShotAim, vcod_cod4::pmove::aim::AimState) {
         let t = cmd.server_time;
         if let Some(&(_, a)) = self.aims.iter().find(|(at, _)| *at == t) {
-            return a;
+            return (a, self.aim);
         }
         let keys = |w: u32| {
             defs.and_then(|d| d.def(w))
@@ -689,7 +691,7 @@ impl Cod4Predictor {
                 self.aims.pop_front();
             }
         }
-        a
+        (a, state)
     }
 
     /// The newest snapshot, before [`Self::predict`]: a step of its
@@ -803,7 +805,7 @@ impl Cod4Predictor {
             }
             let w = weapon(ps.weapon);
             let seq = ps.event_sequence;
-            let aim = self.shot_aim(&ps, cmd, defs, true, sent);
+            let (aim, _) = self.shot_aim(&ps, cmd, defs, true, sent);
             let steps = step(&mut ps, cmd, &mut old, world, rules, w, defs);
             let t = cmd.server_time;
             if !self.views.iter().any(|(at, _)| *at == t) {
@@ -841,11 +843,13 @@ impl Cod4Predictor {
         }
         self.last = Some((ps.command_time, ps.origin));
         let mut provisional = 0.0;
+        let mut drawn_aim = self.aim;
         match frame.filter(|f| f.server_time > ps.command_time) {
             Some(f) => {
                 let w = weapon(ps.weapon);
                 let seq = ps.event_sequence;
-                let aim = self.shot_aim(&ps, f, defs, false, f.server_time);
+                let (aim, state) = self.shot_aim(&ps, f, defs, false, f.server_time);
+                drawn_aim = state;
                 let steps = step(&mut ps, f, &mut old, world, rules, w, defs);
                 raised(&ps, seq, f.server_time, aim);
                 provisional = steps.iter().map(|s| s.1).sum();
@@ -877,6 +881,7 @@ impl Cod4Predictor {
             armed: defs.is_some(),
             event_times,
             event_aims,
+            aim: drawn_aim,
         }
     }
 
@@ -950,16 +955,6 @@ fn step(
     pmove::pmove(&mut pm);
     *oldcmd = *cmd;
     pm.view_steps
-}
-
-/// The flat speed `BG_GetSpeed` reads off a predicted state: on a ladder
-/// the climb's, else the horizontal velocity's.
-pub fn xyspeed(ps: &PlayerState) -> f32 {
-    if ps.pm_flags & pmove::pmf::LADDER != 0 {
-        ps.velocity.z.abs()
-    } else {
-        ps.velocity.truncate().length()
-    }
 }
 
 #[cfg(test)]
@@ -1322,13 +1317,10 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn cod4_weapon_files_replace_the_zone_defs_under_a_mod() {
-    let Some(install) = vcod_cod4::testing::cod4_install() else {
+    let Some(install) = vcod_cod4::testing::cod4_mod_install() else {
         return;
     };
     let g = Some("mods/ModWarfare");
-    if install.clone().with_fs_game(g).mod_zone().is_none() {
-        return;
-    }
     let mut world = crate::cod4_fly::load_world(install.root(), "mp_crash").unwrap();
     let zone = world.defs.clone();
     let fs = crate::cod4_fly::open_fs(install.root(), g, Some("mp_crash")).unwrap();

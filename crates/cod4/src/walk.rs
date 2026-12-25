@@ -7,11 +7,14 @@
 //! final positions can be held against the `XFile`'s `blockSize`.
 
 use crate::assets::{AssetRef, Assets};
-use crate::zone::{BLOCK_COUNT, Block, MAX_ZONE_SIZE, Pointer, Zone, ZoneStream};
+use crate::install::Install;
+use crate::zone::{BLOCK_COUNT, Block, MAX_BLOCK_SIZE, MAX_ZONE_SIZE, Pointer, Zone, ZoneStream};
 use anyhow::{Context, Result, bail, ensure};
 use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
 use std::io::BufRead;
+use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 
 /// What the walk keeps beyond names and headers.
@@ -49,12 +52,49 @@ pub struct WalkStats {
 const MAX_COPIED: u64 = MAX_ZONE_SIZE as u64;
 
 /// A walked zone: its assets, listed and inline, and the block positions.
-pub struct Walked {
-    pub assets: Assets,
+#[derive(Clone, Default)]
+pub struct Walked<A = Assets> {
+    pub assets: A,
     /// One per list entry: the asset its header slot holds, `None` for the
     /// loader-less types.
     pub list: Vec<Option<AssetRef>>,
     pub stats: WalkStats,
+}
+
+/// A zone file's walk ([`walk_file`]).
+pub type WalkedFile = Walked<Arc<Assets>>;
+
+/// The zone file at `path`, walked. A test run walks the zones its tests
+/// share once a process ([`crate::testing::shared_walk`]).
+pub fn walk_file(path: &Path, opts: WalkOptions) -> Result<WalkedFile> {
+    let read = || {
+        let zone = Zone::open_path(path)?;
+        let w = walk(zone, opts).with_context(|| path.display().to_string())?;
+        Ok(Walked {
+            assets: Arc::new(w.assets),
+            list: w.list,
+            stats: w.stats,
+        })
+    };
+    #[cfg(any(test, feature = "testing"))]
+    return crate::testing::shared_walk(path, opts.keep_bulk, read);
+    #[cfg(not(any(test, feature = "testing")))]
+    read()
+}
+
+/// The assets of `install`'s `zones` (`mod` is the `fs_game`'s), in order,
+/// walked side by side, the bulk data of those `keep_bulk` names kept.
+pub fn walk_zones(
+    install: &Install,
+    zones: &[&str],
+    keep_bulk: impl Fn(&str) -> bool + Sync,
+) -> Result<Vec<Arc<Assets>>> {
+    let walked = vcod_common::laps::par_map(zones, |name| {
+        let path = install.zone_path("english", name)?;
+        let keep_bulk = keep_bulk(name);
+        Ok(walk_file(&path, WalkOptions { keep_bulk })?.assets)
+    });
+    walked.into_iter().collect()
 }
 
 /// Walks every asset body of `zone`, then inflates the rest and checks
@@ -221,6 +261,38 @@ struct Kept {
     weight: u64,
 }
 
+/// What landed in each block, by offset. Offsets only rise, but for the temp
+/// block's after a pop: what lands there drops everything from its start on.
+struct Landed<T>([Vec<(u32, T)>; BLOCK_COUNT]);
+
+impl<T> Landed<T> {
+    fn new() -> Self {
+        Self(std::array::from_fn(|_| Vec::new()))
+    }
+
+    fn insert(&mut self, at: u32, v: T) {
+        let (block, offset) = (at >> 28, at & MAX_BLOCK_SIZE);
+        let list = &mut self.0[block as usize];
+        while list.last().is_some_and(|l| l.0 >= offset) {
+            list.pop();
+        }
+        list.push((offset, v));
+    }
+
+    /// How far `a` lies past the last thing that landed at or before it in
+    /// its block, and that thing.
+    fn before(&self, a: u32) -> Option<(u32, &T)> {
+        let offset = a & MAX_BLOCK_SIZE;
+        let list = self.0.get((a >> 28) as usize)?;
+        let (start, v) = &list[list.partition_point(|l| l.0 <= offset).checked_sub(1)?];
+        Some((offset - start, v))
+    }
+
+    fn at(&self, a: u32) -> Option<&T> {
+        self.before(a).filter(|b| b.0 == 0).map(|b| b.1)
+    }
+}
+
 /// The walk's state: the stream, the block positions and stack, and what
 /// has landed where.
 pub struct W<'z, R: BufRead> {
@@ -237,12 +309,13 @@ pub struct W<'z, R: BufRead> {
     /// Assets by the address their struct landed at, for the types whose
     /// handles are plain pointers.
     objects: HashMap<u32, AssetRef>,
-    /// Inline strings by address.
-    strings: HashMap<u32, String>,
+    /// Inline strings by address: where each lies in `text`.
+    strings: Landed<Range<usize>>,
+    text: String,
     /// Every loaded struct and array, start to length, so an offset token
     /// can be checked to land inside real data, and what
     /// [`Self::weighed`] read as it began.
-    spans: BTreeMap<u32, (u32, u32)>,
+    spans: Landed<(u32, u32)>,
     /// The bytes claimed off every block so far, and of what
     /// [`Self::weighed`] counts, those of whole assets.
     claimed: u64,
@@ -279,8 +352,9 @@ impl<'z, R: BufRead> W<'z, R> {
             opts,
             slots: HashMap::new(),
             objects: HashMap::new(),
-            strings: HashMap::new(),
-            spans: BTreeMap::new(),
+            strings: Landed::new(),
+            text: String::new(),
+            spans: Landed::new(),
             claimed: 0,
             in_assets: 0,
             memo: HashMap::new(),
@@ -493,7 +567,7 @@ impl<'z, R: BufRead> W<'z, R> {
                 }
                 // Data another struct's array holds (a leaf's brushes into
                 // the map's leaf brush list) that the walk did not keep.
-                if self.span_at(a).is_some() {
+                if self.in_span(a) {
                     self.stats.into_arrays += 1;
                 } else {
                     self.unresolved(kind);
@@ -524,10 +598,9 @@ impl<'z, R: BufRead> W<'z, R> {
         Some(out)
     }
 
-    /// The start of the loaded span holding `a`, if any.
-    fn span_at(&self, a: u32) -> Option<u32> {
-        let (&start, &(len, _)) = self.spans.range(..=a).next_back()?;
-        (a < start + len).then_some(start)
+    /// Whether `a` lies in a loaded span.
+    fn in_span(&self, a: u32) -> bool {
+        self.spans.before(a).is_some_and(|(o, &(len, _))| o < len)
     }
 
     /// Bulk data that is always kept (small, or decoded by the caller).
@@ -574,11 +647,13 @@ impl<'z, R: BufRead> W<'z, R> {
                 let bytes = self.s.read_cstr(u64::from(room.saturating_sub(1)))?;
                 self.advance(bytes.len() + 1)?;
                 let s: String = bytes.iter().map(|&c| c as char).collect();
-                self.strings.insert(at, s.clone());
+                let start = self.text.len();
+                self.text.push_str(&s);
+                self.strings.insert(at, start..self.text.len());
                 Ok(Some(s))
             }
             Follow::At(a) => {
-                let s = self.strings.get(&a).cloned();
+                let s = self.strings.at(a).map(|r| self.text[r.clone()].to_owned());
                 match &s {
                     Some(s) => self.charge((s.len() + size_of::<String>()) as u64)?,
                     None => self.unresolved("string"),
@@ -675,7 +750,7 @@ impl<'z, R: BufRead> W<'z, R> {
 
     /// [`Self::remember`] under the address `key`, which offset tokens name.
     pub fn remember_as<T: Any>(&mut self, kind: &'static str, key: u32, at: u32, v: T) {
-        let begun = self.spans.get(&at).map(|&(_, begun)| begun);
+        let begun = self.spans.at(at).map(|&(_, begun)| begun);
         let weight = begun.map_or(0, |b| u64::from(self.weighed() - b));
         let value = Box::new(v);
         self.memo.insert((kind, key), Kept { value, weight });
@@ -736,7 +811,6 @@ impl Handle {
 mod tests {
     use super::*;
     use crate::assets::AssetRef;
-    use crate::zone::MAX_BLOCK_SIZE;
     use flate2::Compression;
     use flate2::write::ZlibEncoder;
     use std::io::Write;
@@ -897,6 +971,17 @@ mod tests {
         w.remember("table", at, 5u8);
         assert_eq!(w.recall::<u8>("table", at).unwrap(), Some(5));
         assert_eq!(w.stats.copied, 7 + 107);
+        for sizes in [[4, 8], [2, 2]] {
+            w.push(Block::Temp);
+            for n in sizes {
+                w.load(n).unwrap();
+            }
+            w.pop().unwrap();
+        }
+        assert!(
+            w.in_span(3) && !w.in_span(4),
+            "a rewound temp block's spans"
+        );
     }
 
     #[test]

@@ -34,11 +34,10 @@ pub trait BotGame: ConnGame {
 }
 
 impl<G: BotGame> Engine<G> {
-    /// `count` bots, each in a free slot; `shoot` lets them fight. A team
-    /// game alternates them between `allies` and `axis`, `dm` autoassigns.
-    /// Returns the slots taken; they count toward the bots the management
-    /// pass keeps.
-    pub fn add_bots(&mut self, count: usize, shoot: bool) -> Vec<usize> {
+    /// `count` bots, each in a free slot. A team game alternates them between
+    /// `allies` and `axis`, `dm` autoassigns. Returns the slots taken; they
+    /// count toward the bots the management pass keeps.
+    pub fn add_bots(&mut self, count: usize) -> Vec<usize> {
         let mut taken = Vec::new();
         for _ in 0..count {
             let side = match self.game.gametype() {
@@ -46,7 +45,7 @@ impl<G: BotGame> Engine<G> {
                 _ if self.brain_count().is_multiple_of(2) => Side::Allies,
                 _ => Side::Axis,
             };
-            let Some(slot) = self.add_bot(side, shoot, None) else {
+            let Some(slot) = self.add_bot(side, None) else {
                 break;
             };
             taken.push(slot);
@@ -57,10 +56,17 @@ impl<G: BotGame> Engine<G> {
         taken
     }
 
+    /// [`Self::add_bots`] under `vc_bot_shoot 0`.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn add_peaceful_bots(&mut self, count: usize) -> Vec<usize> {
+        G::set_dvar(self, cvar::SHOOT, "0");
+        self.add_bots(count)
+    }
+
     /// One bot in the first free public slot asking for `side` (in a team
     /// game `autoassign` takes allies, as CoD1's), at skill `level` or
     /// `vc_bot_skill`'s.
-    pub(crate) fn add_bot(&mut self, side: Side, shoot: bool, level: Option<f32>) -> Option<usize> {
+    pub(crate) fn add_bot(&mut self, side: Side, level: Option<f32>) -> Option<usize> {
         let Some(slot) = self
             .public_slots()
             .find(|&i| self.core.clients[i].is_none())
@@ -69,7 +75,7 @@ impl<G: BotGame> Engine<G> {
             return None;
         };
         let name = if G::cvar(self, cvar::NAMES) == "0" {
-            format!("bot{}", self.brain_count())
+            format!("bot{}", slot + 1)
         } else {
             // CoD1's pool and draw (`botmgmt::draw_name`), off the level's rand.
             let taken: Vec<String> = self
@@ -90,7 +96,7 @@ impl<G: BotGame> Engine<G> {
             &format!("\\name\\{name}\\rate\\25000\\snaps\\20"),
         );
         let seed = self.rand() as u64;
-        let skill = self.skill_cvar();
+        let (shoot, skill) = (self.shoot_cvar(), self.skill_cvar());
         let bots = self
             .game
             .bots_slot()
@@ -122,20 +128,16 @@ impl<G: BotGame> Engine<G> {
         self.game.bots().map_or(0, |b| b.bots().len())
     }
 
+    fn shoot_cvar(&self) -> bool {
+        crate::game::builtins::cvar::atoi(G::cvar(self, cvar::SHOOT)) != 0
+    }
+
     /// `vc_bot_skill`, or the level last applied when it is no number.
     fn skill_cvar(&self) -> f32 {
         crate::bots::parse_level(G::cvar(self, cvar::SKILL)).unwrap_or_else(|| {
-            self.game
-                .bots()
-                .and_then(|b| b.applied)
-                .map_or(f32::from(crate::bots::DEFAULT_LEVEL), |(_, l)| l)
+            let applied = self.game.bots().map(|b| b.skill);
+            applied.unwrap_or(f32::from(crate::bots::DEFAULT_LEVEL))
         })
-    }
-
-    /// The slots past `sv_privateClients`.
-    fn public_slots(&self) -> std::ops::Range<usize> {
-        let n = self.core.clients.len();
-        (self.int("sv_privateClients").max(0) as usize).min(n)..n
     }
 }
 
@@ -192,10 +194,7 @@ where
     }
 
     fn ledger_or_new(&mut self) -> &mut Ledger {
-        let shoot = self
-            .game
-            .bots()
-            .map_or_else(|| self.bot_settings().shoot, |b| b.shoots());
+        let shoot = self.shoot_cvar();
         &mut self
             .game
             .bots_slot()
@@ -208,11 +207,12 @@ where
         Settings {
             min_players: self.int(cvar::MIN_PLAYERS).max(0) as usize,
             autobalance: on(cvar::AUTOBALANCE),
-            shoot: on(cvar::SHOOT),
+            shoot: self.shoot_cvar(),
             names: on(cvar::NAMES),
             skill: self.skill_cvar(),
             retreat: on(cvar::RETREAT),
             follow: on(cvar::FOLLOW),
+            vehicles: None,
         }
     }
 
@@ -271,8 +271,7 @@ where
     }
 
     fn admit_bot(&mut self, side: Side, _: Settings, level: Option<f32>) -> Option<usize> {
-        let shoot = self.game.bots().is_none_or(|b| b.shoots());
-        self.add_bot(side, shoot, level)
+        self.add_bot(side, level)
     }
 
     /// The drop forgets a bot at once on CoD2, at its zombie's turn on

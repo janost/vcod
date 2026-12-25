@@ -8,9 +8,9 @@
 //! gametypes (coduo-diff.md 22).
 //!
 //! Needs `COD_DIR` at a UO install (`uo/` beside `main/`); without one it
-//! returns early. The `-uo-pure` tables are a `sv_pure 1` server on that
+//! returns early. The `-uo-pure` table is a `sv_pure 1` server's on that
 //! install with the third-party `nsf_mp_j5outpost.pk3` added to `main/`
-//! (coduo-diff.md 24); without that pak their gate returns early.
+//! (coduo-diff.md 24).
 
 use crate::common;
 use std::collections::BTreeMap;
@@ -120,9 +120,7 @@ fn server_at(
     }
     .start(fs);
     if replay {
-        for (k, v) in sets {
-            sv.push_set(k, v);
-        }
+        sv.set_again(sets);
         sv.drain_console(start);
     }
     for i in 1..=frames {
@@ -238,35 +236,36 @@ fn the_configstring_table_matches_uo_with_a_motd_and_a_message() {
     check(retail, ours, "mp_cassino dm motd");
 }
 
-/// A pure server's systeminfo, all four pak lists in it and 1318 and 1351
-/// bytes long: UO keeps `BIG_INFO_STRING` where 1.1 cuts at 1023, and
-/// references only the paks the level read a file from, plus any outside
-/// `main` and `uo` (cod11-server-handshake.md, "The four cvars"). Each was
-/// the recipe's second map load, so its `sv_serverid` reads 32 and ours
-/// loads the recipe's first map before it.
+/// A pure server's systeminfo, all four pak lists in it and 1289 bytes
+/// long: UO keeps `BIG_INFO_STRING` where 1.1 cuts at 1023, and references
+/// only the paks the level read a file from, plus any outside `main` and
+/// `uo` (cod11-server-handshake.md, "The four cvars"). The capture is the
+/// recipe's second map load, so its `sv_serverid` reads 32 and ours loads
+/// the recipe's first map before it.
 #[test]
 fn a_pure_server_s_systeminfo_matches_uo() {
-    for (first, map) in [("mp_foy", "mp_cassino"), ("mp_cassino", "mp_j5outpost")] {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        if fs.resolve_map("mp_j5outpost").is_none() {
-            eprintln!("no nsf_mp_j5outpost.pk3 in this install: skipped");
-            return;
-        }
-        let mut sv = server_with(fs, first, "dm", 0, &[("sv_pure", "1")], 0);
-        sv.push_console(&format!("map {map}"));
-        // The load runs in the tick, the cvar refresh with it.
-        let t = std::time::Instant::now();
-        for i in 0..3 {
-            sv.tick(t + std::time::Duration::from_millis(50 * i));
-        }
-        assert_eq!(sv.script_aborts(), Vec::<String>::new(), "{map}");
-        let retail = table(&format!("{map}-dm-uo-pure"));
-        for i in [0, 1] {
-            let (a, b) = (&retail[&i], sv.configstring(i));
-            assert_eq!(a, b, "{map} cs[{i}]: {}", info_diff(a, b));
-        }
+    let Some(fs) = vcod_common::testing::uo_fs() else {
+        return;
+    };
+    let mut sv = server_with(fs, "mp_foy", "dm", 0, &[("sv_pure", "1")], 0);
+    sv.push_console("map mp_cassino");
+    // The load runs in the tick, the cvar refresh with it.
+    let t = std::time::Instant::now();
+    for i in 0..3 {
+        sv.tick(t + std::time::Duration::from_millis(50 * i));
+    }
+    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    let mut retail = table("mp_cassino-dm-uo-pure");
+    // The capture's install had one pak a stock tree has not.
+    let info = retail.get_mut(&1).unwrap();
+    for extra in [" nsf_mp_j5outpost", "-212687374 "] {
+        assert_eq!(info.matches(extra).count(), 1, "{extra}");
+        *info = info.replace(extra, "");
+    }
+    assert!(info.len() > 1023, "{}", info.len());
+    for i in [0, 1] {
+        let (a, b) = (&retail[&i], sv.configstring(i));
+        assert_eq!(a, b, "cs[{i}]: {}", info_diff(a, b));
     }
 }
 

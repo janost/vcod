@@ -234,7 +234,7 @@ fn a_refused_redirect_on_uo_is_redirected_again_until_the_client_leaves() {
         }
         std::thread::sleep(Duration::from_millis(5));
     };
-    assert!(reason.contains("keeps redirecting"), "{reason}");
+    assert!(reason.contains("keeps sending"), "{reason}");
     assert_eq!(
         *requests.lock().unwrap(),
         ["GET /main/zzz_www.pk3 HTTP/1.0"],

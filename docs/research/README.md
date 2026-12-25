@@ -1,6 +1,8 @@
 # Research docs
 
-Verified engine facts, with the binary addresses, assets and captures they rest on. Read a subsystem's doc before touching its code, and add what you learn to it. Numbers in a row (`(9)`, `(13-19)`) are the doc's sections for the blocks named before them.
+What retail does, with the binary addresses, assets and captures it rests on. Read a subsystem's doc before touching its code. A new fact edits the sentence it changes: grep the doc for its address first. Numbers in a row (`(9)`, `(13-19)`) are the doc's sections for the blocks named before them.
+
+What does not belong here: measurements of vcod go into the commit body, what vcod lacks goes into a ticket, how a bug was hunted goes nowhere. Where a measurement decides a rule that vcod's code follows, the section the code cites holds that rule and its reason in one or two sentences. Section numbers have gaps where a log went.
 
 ## Evidence labels
 
@@ -95,7 +97,7 @@ The CoD1 view weapon: `cod11-combat.md` (its offsets), `xanim-v14-format.md` (th
 | [cod4-handshake.md](cod4-handshake.md) | Handshake, stats phase and block, pure `cp` (8), netchan, Huffman, configstrings, what vcod-server sends (9), downloads (11), the server browser (12), CoD4x servers (13), the console and rcon (14), off the LAN: authorize, `requeststats`, pacing (15) |
 | [cod4x-protocol.md](cod4x-protocol.md) | CoD4x 21.3's server against a 1.7 and a protocol 21 client: protocol numbers and refusals, the update proxy, where authentication is enforced (5), the reliable side channel with stats and downloads (7), the 16-byte client header, the gamestate, origin floats, client config data, the browser keys; the design proposal (18) |
 | [cod4-netfields.md](cod4-netfields.md) | Netfield tables, delta codec, gamestate end, snapshots, the move message |
-| [cod4-server-frame.md](cod4-server-frame.md) | `SV_Frame`'s order: cmds, zombies, archive, message order; `sv_fps` (8); vcod-server's tick cost, measured: slow ticks (9), full servers of every game (10), 32 bots (11), off-LAN pacing (12), 60 bots beside the client (14), 60 bots on UO mp_rhinevalley (15) |
+| [cod4-server-frame.md](cod4-server-frame.md) | `SV_Frame`'s order: cmds, zombies, archive, message order; `sv_fps` (8), off-LAN pacing (12); what vcod-server caches because a tick was too long, every game: the spawn wave (9), traces (10, 11), poses (14), UO's drivers (15) |
 | [cod4-map-cycle.md](cod4-map-cycle.md) | `map`, `fast_restart`, `map_rotate`, the client's map change, votes, the menu answers' one-packet rule |
 | [cod4-gsc.md](cod4-gsc.md) | gsc: dialect over CoD2's, builtin tables, configstring slots, the `war` boot, callbacks, connect to spawn, menus, loadout, server commands and squash, follow, hardpoints, script traces, launched parts on the client, ODE worlds 0 and 1 captured on 1.7 (3.6.2) |
 | [cod4-pmove.md](cod4-pmove.md) | Player movement: flags, ground, step, stance, jump, sprint, dvars, the moves A/B (`cod4_moves_ab`), the server's think and spawn, `placeSpawnPoint`, the walk replay (`cod4::wire_ab`) |
@@ -111,9 +113,8 @@ The CoD1 view weapon: `cod11-combat.md` (its offsets), `xanim-v14-format.md` (th
 | [cod4-demos.md](cod4-demos.md) | Demos: what 1.7 keeps and changes from CoD2; screenshots and `cl_avidemo` (10) |
 | [cod4-fastfile.md](cod4-fastfile.md) | `IWffu100` fastfiles: `XFile` blocks, pointer tokens, the `XAssetType` table, every asset body and its `Load_*`, the zone census; mods and usermaps, where a zone loads from (13) |
 | [cod4-world.md](cod4-world.md) | Map worlds: vertices, surfaces, cells, portals, static models, the light grid and model lighting (3.1, 3.2), primary lights (3.5), the sun shadow map (3.6), techsets, images, collision indices, reflection probes (9.7), water (9.8), fog, vision sets and glow (11), draw order (12), dynamic entities (13), the map census |
-| [cod4-gaps.md](cod4-gaps.md) | What a 1.7 client match shows that vcod still lacks |
-| [cod4-server-gaps.md](cod4-server-gaps.md) | What a 1.7 dedicated server does that vcod-server still lacks |
-| [cod4-map-sweep.md](cod4-map-sweep.md) | Every map under six gametypes on vcod-server and the client; the soak |
+| [cod4-server-gaps.md](cod4-server-gaps.md) | `games_mp.log` (4) and `g_inactivity` (5) on `cod4_lnxded`, off the binary and a live run |
+| [cod4-map-sweep.md](cod4-map-sweep.md) | The sweep of every map under six gametypes and the soak: what they run, and the rules they left (5 to 7) |
 
 ## Formats
 
@@ -129,7 +130,7 @@ CoD2 and CoD4 formats sit under their games above.
 
 | Doc | Covers |
 |---|---|
-| [cod11-client-perf.md](cod11-client-perf.md) | CoD1 and UO frame time: profile stages, cuts, what is left |
-| [cod11-client-soak.md](cod11-client-soak.md) | The CoD1 and UO client soak over every map and gametype |
-| [cod2-client-perf.md](cod2-client-perf.md) | CoD2 frame time and the CoD2 soak; retail's compiled lit and cookie shaders (8), per-vertex fog and the cell walk (9), probe weight cubes and the shadow read (10), cookie receivers (11), the depth prepass (12) |
-| [cod4-client-perf.md](cod4-client-perf.md) | CoD4 frame time: `VCOD_FRAME_PROFILE`, `tools/cod4_perf.sh`, the per-map table |
+| [cod11-client-perf.md](cod11-client-perf.md) | CoD1 and UO frame time: retail's passes, samples and gamma (4), `GL_Cull` and one-sided props (5), prop LOD, cull and order (6) |
+| [cod11-client-soak.md](cod11-client-soak.md) | The CoD1 and UO client soak: what a level registers before its first frame (3), the log lines that are no fault of vcod's (4) |
+| [cod2-client-perf.md](cod2-client-perf.md) | CoD2 frame time: what a level registers up front (5.1) and with a weapon (7), the server's heap over a rotation (5.3.1), retail's compiled lit and cookie shaders (8), per-vertex fog and the cell walk (9), probe weight cubes and the shadow read (10), cookie receivers (11), the depth prepass (12) |
+| [cod4-client-perf.md](cod4-client-perf.md) | CoD4 frame time: 1.7's prepass and `floatZ` (19, 35), `r_pretess` (22), its passes (24), compiled shaders (26-28), loading (34), ragdoll steps (36.5); what vcod's renderer does because of a measurement |

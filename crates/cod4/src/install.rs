@@ -169,6 +169,16 @@ impl Install {
             && self.zone_file(language, &name).is_some()
     }
 
+    /// The stock maps [`Self::has_mp_map`] finds.
+    pub fn mp_maps(&self, language: &str) -> Result<Vec<String>> {
+        let zones = self.zones(language)?;
+        let stems = zones.iter().filter_map(|p| p.file_stem()?.to_str());
+        Ok(stems
+            .filter(|n| self.has_mp_map(language, n))
+            .map(str::to_string)
+            .collect())
+    }
+
     /// [`Self::zone_file`]'s path, else the stock path (for the error).
     /// A name that is no plain zone name ([`is_zone_name`]) is refused.
     pub fn zone_path(&self, language: &str, name: &str) -> Result<PathBuf> {
@@ -273,14 +283,12 @@ impl Install {
         language: &str,
     ) -> Result<std::collections::HashMap<String, String>> {
         let path = self.zone(language, "localized_code_post_gfx_mp");
-        let zone =
-            crate::zone::Zone::open_path(&path).with_context(|| path.display().to_string())?;
-        let walked = crate::walk::walk(zone, crate::walk::WalkOptions::default())?;
+        let walked = crate::walk::walk_file(&path, Default::default())?;
         Ok(walked
             .assets
             .localize
-            .into_iter()
-            .filter_map(|l| Some((l.name, l.value?)))
+            .iter()
+            .filter_map(|l| Some((l.name.clone(), l.value.clone()?)))
             .collect())
     }
 }

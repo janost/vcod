@@ -88,7 +88,7 @@ fn world_surfaces_by_primary_light() {
     let mut src = vcod_cod4::source::Cod4Source::open(&install).unwrap();
     for name in &maps {
         let (map, walked) = Map::load(&install, "english", name).unwrap();
-        src.add_zone(std::sync::Arc::new(walked.assets));
+        src.add_zone(walked.assets);
         // each lightmap's primary: L8 as RGBA, its red the sun's visibility
         let primaries: Vec<(usize, Vec<u8>)> = map
             .lightmaps
@@ -180,7 +180,7 @@ fn caster_culling_from_the_spawn_views() {
     let mut src = vcod_cod4::source::Cod4Source::open(&install).unwrap();
     for name in &filter {
         let (map, walked) = Map::load(&install, "english", name).unwrap();
-        src.add_zone(std::sync::Arc::new(walked.assets));
+        src.add_zone(walked.assets);
         let lightmaps: Vec<LightmapImages> = map
             .lightmaps
             .iter()
@@ -373,7 +373,7 @@ fn secondary_lightmaps_hold_the_falloff_rows() {
                 ))
             })
             .collect();
-        src.add_zone(std::sync::Arc::new(walked.assets));
+        src.add_zone(walked.assets);
         let rows: Vec<(Vec<[u8; 4]>, usize)> = defs
             .iter()
             .map(|(img, start)| {

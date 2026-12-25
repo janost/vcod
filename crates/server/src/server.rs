@@ -9,7 +9,7 @@ use crate::client::{Client, ClientState, PacketCommand, Queued, QueuedCmd, sanit
 use crate::compass;
 use crate::configstrings;
 use crate::console;
-use crate::engine::bans::{BanFile, guid_of};
+use crate::engine::bans::guid_of;
 use crate::engine::core::rand_from;
 use crate::follow;
 use crate::game::combat::Effect;
@@ -54,7 +54,8 @@ use breach::{
     first_passes, held_rocket, shell_aim, shell_lands,
 };
 pub(crate) use client_msg::parse_menu_response;
-use cod1_game::{Cod1Game, Cod1Module, FrameOut, Lend};
+pub(crate) use cod1_game::Cod1Game;
+use cod1_game::{Cod1Module, FrameOut, Lend};
 use follow_frame::{follow_end_frame, pass_followers_on};
 use sim_ops::{
     GunCtx, apply_callback_ops, apply_sim_ops, apply_weapon_ops, deliver_in_end_frame, fall_damage,
@@ -453,7 +454,6 @@ impl Server {
             module: Cod1Module::new(seed, bots, bots_shoot, fall),
             stuck_rand: None,
             world: None,
-            paused_ms: 0,
             baselines: HashMap::new(),
             last_tick: None,
             packet_seq: 0,
@@ -539,7 +539,7 @@ impl Server {
     /// flood window, heartbeats), which a 1.5 match timeout leaves running
     /// while the game clock stands.
     fn svs_time_ms(&self) -> i32 {
-        self.core.sv_time_ms.wrapping_add(self.game.paused_ms)
+        self.core.sv_time_ms.wrapping_add(self.core.run.paused_ms)
     }
 
     fn send_oob(&mut self, to: SocketAddr, text: &str) {

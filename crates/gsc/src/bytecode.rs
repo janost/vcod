@@ -91,7 +91,7 @@ pub enum Op {
     Eq,
     Ne,
     /// A `switch`'s subject: an int or a string passes, any other type
-    /// follows `Vm::set_switch_other`. The operand is the switch's end,
+    /// follows `VmProfile::switch_other`. The operand is the switch's end,
     /// where 1.1d and UO go on below developer 1.
     SwitchKey(u32),
     /// A `case` test: the same type and value, no number tolerance and no

@@ -64,7 +64,7 @@ const SNAPFLAG_SERVERCOUNT: u8 = 4;
 /// `SV_CheckTimeouts`' stale calls before the drop (0x8175830).
 const TIMEOUT_CALLS: u32 = 5;
 /// A map's zone, parsed and walked.
-type LoadedMap = (vcod_cod4::map::Map, vcod_cod4::walk::Walked);
+type LoadedMap = (vcod_cod4::map::Map, vcod_cod4::walk::WalkedFile);
 /// The zones `com_startup` loads ahead of the map's (`HUD_ZONES` plus
 /// `ui_mp`), in load order.
 pub const COMMON_ZONES: [&str; 5] = [
@@ -388,6 +388,7 @@ impl crate::engine::GameModule for Cod4Game {
         e.final_messages(reason);
         e.shutdown_game_log();
         e.heartbeat(true);
+        e.game.temp_bans.clear();
         if let Some(mut old) = e.game.level.take() {
             e.game.cvars = std::mem::take(&mut old.rt.host.cvars);
         }
@@ -401,6 +402,12 @@ impl crate::engine::GameModule for Cod4Game {
     }
     fn gametype_exists(e: &Cod4Server, name: &str) -> bool {
         (e.game.zones4.as_ref()).is_none_or(|z| e.gametype_valid(z, name))
+    }
+    fn level_script(e: &Cod4Server) -> Option<&crate::game::script::ScriptRuntime> {
+        e.game.level.as_ref().map(|l| &l.rt)
+    }
+    fn cvars(e: &Cod4Server) -> Option<&crate::cvars::Cvars> {
+        Some(e.game.cvars())
     }
     fn rotation(e: &Cod4Server) -> &str {
         e.game.cvars().get("sv_mapRotation")
@@ -523,6 +530,31 @@ impl conn::ConnGame for Cod4Game {
     /// `killserver` ends the redirect with the server: nothing answers.
     fn answers(e: &Cod4Server) -> bool {
         !e.game.killed
+    }
+    fn voicer(e: &Cod4Server, slot: usize) -> Option<crate::voice::Voicer> {
+        let level = e.game.level.as_ref()?;
+        let ps = &level.players.get(slot)?.as_ref()?.ps;
+        let clients = &level.rt.host.cod4().clients;
+        Some(crate::voice::Voicer {
+            perks: clients.get(slot).map_or(0, |c| c.perks),
+            origin: vcod_cod4::ps_word!(3 "origin").map(|w| ps.word_f32(w)),
+            angles: vcod_cod4::ps_word!(3 "viewangles").map(|w| ps.word_f32(w)),
+            ..Default::default()
+        })
+    }
+    /// `SV_GetChallenge`'s checks of the hex (0x816f13b), vcod's of the
+    /// address beside it ([`oob::address_guid`]).
+    fn ban_on(e: &mut Cod4Server, from: SocketAddr, guid: &str) -> Option<(&'static str, String)> {
+        let addr = oob::address_guid(from);
+        let bans = &mut e.core.bans;
+        let kind = if bans.lists_guid(guid) || addr.as_deref().is_some_and(|a| bans.lists_guid(a)) {
+            "permanently"
+        } else if e.temp_banned(guid, addr.as_deref()) {
+            "temporarily"
+        } else {
+            return None;
+        };
+        Some((kind, format!("\"{guid}\"")))
     }
     fn password_refused(e: &Cod4Server, password: &str) -> bool {
         let gp = e.game.cvars().get("g_password");
@@ -737,13 +769,8 @@ impl Cod4Server {
         let lang = "english";
         if self.game.common.is_empty() {
             let mod_zone = install.mod_zone().map(|_| "mod");
-            for name in COMMON_ZONES.into_iter().chain(mod_zone) {
-                let path = install.zone_path(lang, name)?;
-                let zone = vcod_cod4::zone::Zone::open_path(&path)
-                    .and_then(|z| vcod_cod4::walk::walk(z, Default::default()))
-                    .with_context(|| path.display().to_string())?;
-                self.game.common.push(Arc::new(zone.assets));
-            }
+            let zones: Vec<&str> = COMMON_ZONES.into_iter().chain(mod_zone).collect();
+            self.game.common = vcod_cod4::walk::walk_zones(install, &zones, |_| false)?;
         }
         let mut zones = self.game.common.clone();
         let (map, walked) = match zone {
@@ -751,7 +778,7 @@ impl Cod4Server {
             None => vcod_cod4::map::Map::load(install, lang, &self.game.cfg.map)
                 .with_context(|| format!("loading {}", self.game.cfg.map))?,
         };
-        zones.push(Arc::new(walked.assets));
+        zones.push(walked.assets);
         self.game.zones = zones;
         // The engine's `default_mp.cfg` under the command line's sets, as
         // CoD2's server runs its own (cod2-protocol.md 15.4). Retail execs
@@ -865,12 +892,6 @@ impl Cod4Server {
     pub fn gametypes_without(&self, gametype: &str) -> Option<Vec<String>> {
         let zones = self.game.zones4.as_ref()?;
         (!self.gametype_valid(zones, gametype)).then(|| listed_gametypes(zones))
-    }
-
-    /// Keeps `ban.txt` at `path` (`--ban-file`); without it the bans last
-    /// for the run.
-    pub fn set_ban_file(&mut self, path: std::path::PathBuf) {
-        self.core.bans = crate::engine::bans::BanFile::open(path);
     }
 
     /// A forced set: `+set name value` before the level loads, the map
@@ -2187,7 +2208,7 @@ mod gametype_tests;
 #[cfg(test)]
 mod hardpoint_ab;
 #[cfg(test)]
-mod hardpoint_tests;
+pub(crate) mod hardpoint_tests;
 #[cfg(test)]
 mod join_tests;
 #[cfg(test)]
@@ -2215,7 +2236,7 @@ mod shot_aim_ab;
 #[cfg(test)]
 mod stat_tests;
 #[cfg(test)]
-mod test_harness;
+pub(crate) mod test_harness;
 #[cfg(test)]
 mod tree_restart_tests;
 #[cfg(test)]

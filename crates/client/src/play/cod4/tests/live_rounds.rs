@@ -14,12 +14,11 @@ use super::*;
 fn cod4_live_own_rounds_pierce_the_wall_and_play_its_far_side() {
     use crate::cod4_fx::OwnView;
     use crate::play::input::Action;
-    let Some(out) = live_join(|s, spawned, t0| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
+    let Some(out) = live_join(|s, _, t0| {
+        let install = vcod_cod4::testing::cod4_install().unwrap();
         let ((mut sounds, mut effects), _) =
-            crate::cod4_fly::load_av(install.root(), "mp_crash").ok()?;
-        let world = s.world()?.clone();
+            crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+        let world = s.world().unwrap().clone();
         let frozen = |s: &Cod4Session| {
             s.client()
                 .snapshots
@@ -86,15 +85,14 @@ fn cod4_live_own_rounds_pierce_the_wall_and_play_its_far_side() {
             clk_sleep(Duration::from_millis(16));
         }
         s.input.key(Action::Attack, false);
-        Some((
+        (
             rounds,
             exits,
             names,
             effects.missing.clone(),
             sounds.missing.clone(),
-        ))
-    })
-    .flatten() else {
+        )
+    }) else {
         return;
     };
     let (rounds, exits, names, fx_missing, snd_missing) = out;
@@ -156,91 +154,83 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(out) = live_join_on(
-        "mp_crash",
-        crash_world(),
-        &sets,
-        move |s, spawned, t0, tx| {
-            spawned.as_ref().expect("spawned");
-            let world = s.world().expect("world").clone();
-            let step = |s: &mut Cod4Session, ms: u64| {
-                let end = clk_now() + Duration::from_millis(ms);
-                while clk_now() < end {
-                    s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-                    s.take_commands();
-                    // The frame's prediction, which the pick reads.
-                    s.scene();
-                    clk_sleep(Duration::from_millis(16));
-                }
-            };
-            let flags = |s: &Cod4Session| {
-                s.client()
-                    .snapshots
-                    .last()
-                    .and_then(|x| x.ps.get("pm_flags"))
-                    .unwrap_or(0)
-            };
-            let wait = clk_now();
-            while flags(s) & 0x800 != 0 && since(wait) < Duration::from_secs(30) {
-                step(s, 16);
+    let Some(out) = live_join_on("mp_crash", crash_world(), &sets, move |s, _, t0, tx| {
+        let world = s.world().expect("world").clone();
+        let step = |s: &mut Cod4Session, ms: u64| {
+            let end = clk_now() + Duration::from_millis(ms);
+            while clk_now() < end {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                s.take_commands();
+                // The frame's prediction, which the pick reads.
+                s.scene();
+                clk_sleep(Duration::from_millis(16));
             }
-            let feet = |s: &Cod4Session| {
-                let ps = &s.client().snapshots.last().unwrap().ps;
-                vec3(|k| ps_f32(ps, &format!("origin[{k}]")))
-            };
-            let start = feet(s);
-            let eye = start + Vec3::Z * 60.0;
-            // A yaw along which a standing body's box crosses 150 units
-            // of level floor (the bot stands at 100).
-            let (lo, hi) = (Vec3::new(-16.0, -16.0, 0.0), Vec3::new(16.0, 16.0, 70.0));
-            let yaw = (0..24).map(|k| k as f32 * 15.0).find(|y| {
-                let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
-                let lift = Vec3::Z * 1.0;
-                let t =
-                    world
-                        .clip
-                        .trace(start + lift, start + lift + d * 150.0, lo, hi, 0x281_0011);
-                let level = [50.0, 100.0, 150.0].iter().all(|&r| {
-                    let p = start + d * r;
-                    let down = world.clip.trace(
-                        p + Vec3::Z * 2.0,
-                        p - Vec3::Z * 2.0,
-                        Vec3::ZERO,
-                        Vec3::ZERO,
-                        1,
-                    );
-                    down.fraction < 1.0 && !down.startsolid
-                });
-                let sight =
-                    world
-                        .clip
-                        .trace(eye, eye + d * 200.0, Vec3::ZERO, Vec3::ZERO, 0x280_6831);
-                t.fraction == 1.0 && !t.startsolid && level && sight.fraction == 1.0
+        };
+        let flags = |s: &Cod4Session| {
+            s.client()
+                .snapshots
+                .last()
+                .and_then(|x| x.ps.get("pm_flags"))
+                .unwrap_or(0)
+        };
+        let wait = clk_now();
+        while flags(s) & 0x800 != 0 && since(wait) < Duration::from_secs(30) {
+            step(s, 16);
+        }
+        let feet = |s: &Cod4Session| {
+            let ps = &s.client().snapshots.last().unwrap().ps;
+            vec3(|k| ps_f32(ps, &format!("origin[{k}]")))
+        };
+        let start = feet(s);
+        let eye = start + Vec3::Z * 60.0;
+        // A yaw along which a standing body's box crosses 150 units
+        // of level floor (the bot stands at 100).
+        let (lo, hi) = (Vec3::new(-16.0, -16.0, 0.0), Vec3::new(16.0, 16.0, 70.0));
+        let yaw = (0..24).map(|k| k as f32 * 15.0).find(|y| {
+            let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
+            let lift = Vec3::Z * 1.0;
+            let t = world
+                .clip
+                .trace(start + lift, start + lift + d * 150.0, lo, hi, 0x281_0011);
+            let level = [50.0, 100.0, 150.0].iter().all(|&r| {
+                let p = start + d * r;
+                let down = world.clip.trace(
+                    p + Vec3::Z * 2.0,
+                    p - Vec3::Z * 2.0,
+                    Vec3::ZERO,
+                    Vec3::ZERO,
+                    1,
+                );
+                down.fraction < 1.0 && !down.startsolid
             });
-            let yaw = yaw.expect("an open yaw");
-            let d = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
-            let at = start + d * 100.0;
-            // Mortal, as retail's target is: the swing kills him and the
-            // lunge runs on through where he stood.
-            tx.send(Ctl::PinVictim(at.to_array())).unwrap();
-            s.view = [0.0, yaw];
-            step(s, 6000);
-            let before = feet(s);
-            s.input.key(Action::Melee, true);
-            let (mut charged, mut path) = (false, Vec::new());
-            let t1 = clk_now();
-            while since(t1) < Duration::from_millis(1200) {
-                step(s, 16);
-                if since(t1) > Duration::from_millis(100) {
-                    s.input.key(Action::Melee, false);
-                }
-                charged |= flags(s) & vcod_cod4::pmove::pmf::MELEE_CHARGE != 0;
-                path.push(feet(s));
+            let sight = world
+                .clip
+                .trace(eye, eye + d * 200.0, Vec3::ZERO, Vec3::ZERO, 0x280_6831);
+            t.fraction == 1.0 && !t.startsolid && level && sight.fraction == 1.0
+        });
+        let yaw = yaw.expect("an open yaw");
+        let d = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
+        let at = start + d * 100.0;
+        // Mortal, as retail's target is: the swing kills him and the
+        // lunge runs on through where he stood.
+        tx.send(Ctl::PinVictim(at.to_array())).unwrap();
+        s.view = [0.0, yaw];
+        step(s, 6000);
+        let before = feet(s);
+        s.input.key(Action::Melee, true);
+        let (mut charged, mut path) = (false, Vec::new());
+        let t1 = clk_now();
+        while since(t1) < Duration::from_millis(1200) {
+            step(s, 16);
+            if since(t1) > Duration::from_millis(100) {
+                s.input.key(Action::Melee, false);
             }
-            let predicted = s.last_predicted.as_ref().expect("predicted").origin;
-            (before, at, charged, path, predicted, feet(s))
-        },
-    ) else {
+            charged |= flags(s) & vcod_cod4::pmove::pmf::MELEE_CHARGE != 0;
+            path.push(feet(s));
+        }
+        let predicted = s.last_predicted.as_ref().expect("predicted").origin;
+        (before, at, charged, path, predicted, feet(s))
+    }) else {
         return;
     };
     let (before, bot, charged, path, predicted, server) = out;
@@ -275,158 +265,150 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(out) = live_join_on(
-        "mp_crash",
-        crash_world(),
-        &sets,
-        move |s, spawned, t0, tx| {
-            spawned.as_ref()?;
-            let defs = crash_weapons()?;
-            let world = s.world()?.clone();
-            let step = |s: &mut Cod4Session, ms: u64| {
-                let end = clk_now() + Duration::from_millis(ms);
-                let mut fired = Vec::new();
-                while clk_now() < end {
-                    s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-                    s.take_commands();
-                    fired.extend(s.take_fired());
-                    clk_sleep(Duration::from_millis(16));
-                }
-                fired
-            };
-            let frozen = |s: &Cod4Session| {
-                s.client()
-                    .snapshots
-                    .last()
-                    .and_then(|x| x.ps.get("pm_flags"))
-                    .is_some_and(|f| f & 0x800 != 0)
-            };
-            let wait = clk_now();
-            while frozen(s) && since(wait) < Duration::from_secs(30) {
-                step(s, 16);
-            }
-            let (mtx, mrx) = std::sync::mpsc::channel();
-            tx.send(Ctl::Models(mtx)).ok()?;
-            let models: ModelList = loop {
-                step(s, 16);
-                if let Ok(v) = mrx.try_recv() {
-                    break v;
-                }
-            };
-            let ps = &s.client().snapshots.last()?.ps;
-            let feet = vec3(|k| ps_f32(ps, &format!("origin[{k}]")));
-            let mut cars: Vec<_> = models.iter().filter(|m| m.2).collect();
-            cars.sort_by(|a, b| a.1.distance(feet).total_cmp(&b.1.distance(feet)));
-            // A spot 160 units off a car, on the floor, whose eye sees
-            // the car's doors over open air.
-            let (car, spot, aim) = cars.iter().find_map(|c| {
-                (0..16).find_map(|k| {
-                    let y = (k as f32 * 22.5).to_radians();
-                    let d = Vec3::new(y.cos(), y.sin(), 0.0);
-                    let spot = c.1 + d * 160.0;
-                    let (top, bottom) = (spot + Vec3::Z * 64.0, spot - Vec3::Z * 128.0);
-                    let down = world
-                        .clip
-                        .trace(top, bottom, Vec3::ZERO, Vec3::ZERO, 0x281_0011);
-                    if down.startsolid || down.fraction >= 1.0 {
-                        return None;
-                    }
-                    let floor = top.lerp(bottom, down.fraction) + Vec3::Z * 0.125;
-                    if (floor.z - c.1.z).abs() > 32.0 {
-                        return None;
-                    }
-                    let (lo, hi) = (Vec3::new(-16.0, -16.0, 0.0), Vec3::new(16.0, 16.0, 70.0));
-                    let room = world.clip.trace(floor, floor, lo, hi, 0x281_0011);
-                    if room.startsolid {
-                        return None;
-                    }
-                    let aim = c.1 + Vec3::Z * 22.0;
-                    let eye = floor + Vec3::Z * 60.0;
-                    let t = world
-                        .clip
-                        .trace(eye, aim, Vec3::ZERO, Vec3::ZERO, 0x280_6831);
-                    (t.fraction == 1.0).then_some((c.0, floor, aim))
-                })
-            })?;
-            let to = aim - (spot + Vec3::Z * 60.0);
-            let yaw = to.y.atan2(to.x).to_degrees();
-            // `setviewpos` places the eye.
-            s.command(&format!(
-                "setviewpos {} {} {} {yaw}",
-                spot.x,
-                spot.y,
-                spot.z + 60.0
-            ));
-            step(s, 1500);
-            let ps = &s.client().snapshots.last()?.ps;
-            let eye = vec3(|k| ps_f32(ps, &format!("origin[{k}]"))) + Vec3::Z * 60.0;
-            // On the spot, not knocked off it.
-            if eye.truncate().distance(spot.truncate()) > 1.0 {
-                return None;
-            }
-            let to = aim - eye;
-            s.view = [
-                -to.z.atan2(to.truncate().length()).to_degrees(),
-                to.y.atan2(to.x).to_degrees(),
-            ];
-            step(s, 500);
-            let weapons = weapon_list(s.gamestate()?);
-            let mut rounds = Vec::new();
-            let t1 = clk_now();
-            while since(t1) < Duration::from_millis(1600) {
-                // Two short bursts: the car must not burn out.
-                let ms = since(t1).as_millis() % 800;
-                s.input.key(Action::Attack, ms < 100);
+    let Some(out) = live_join_on("mp_crash", crash_world(), &sets, move |s, _, t0, tx| {
+        let defs = crash_weapons().unwrap();
+        let world = s.world().unwrap().clone();
+        let step = |s: &mut Cod4Session, ms: u64| {
+            let end = clk_now() + Duration::from_millis(ms);
+            let mut fired = Vec::new();
+            while clk_now() < end {
                 s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
                 s.take_commands();
-                let scene = s.scene();
-                let fired = s.take_fired();
-                let Some(scene) = scene else {
-                    clk_sleep(Duration::from_millis(16));
-                    continue;
-                };
-                let own = OwnView {
-                    client: Some(scene.view.client_num),
-                    eye: scene.eye,
-                    angles: scene.angles,
-                    flash: None,
-                    third_person: false,
-                };
-                for f in fired
-                    .iter()
-                    .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"))
-                {
-                    if let Some(h) = first_bullet(
-                        f,
-                        &weapons,
-                        &defs,
-                        &HashMap::new(),
-                        Some(&own),
-                        &world.clip,
-                        &s.shot_solids,
-                    ) {
-                        rounds.push((h.start, h.end));
-                    }
-                }
+                fired.extend(s.take_fired());
                 clk_sleep(Duration::from_millis(16));
             }
-            s.input.key(Action::Attack, false);
-            let lines = rounds
-                .iter()
-                .map(|&(a, b)| (a, a + (b - a).normalize_or_zero() * 8192.0))
-                .collect();
-            let (htx, hrx) = std::sync::mpsc::channel();
-            tx.send(Ctl::ModelTrace(lines, htx)).ok()?;
-            let server: ModelHits = loop {
-                step(s, 16);
-                if let Ok(v) = hrx.try_recv() {
-                    break v;
+            fired
+        };
+        let frozen = |s: &Cod4Session| {
+            s.client()
+                .snapshots
+                .last()
+                .and_then(|x| x.ps.get("pm_flags"))
+                .is_some_and(|f| f & 0x800 != 0)
+        };
+        let wait = clk_now();
+        while frozen(s) && since(wait) < Duration::from_secs(30) {
+            step(s, 16);
+        }
+        let (mtx, mrx) = std::sync::mpsc::channel();
+        tx.send(Ctl::Models(mtx)).unwrap();
+        let models: ModelList = loop {
+            step(s, 16);
+            if let Ok(v) = mrx.try_recv() {
+                break v;
+            }
+        };
+        let ps = &s.client().snapshots.last().unwrap().ps;
+        let feet = vec3(|k| ps_f32(ps, &format!("origin[{k}]")));
+        let mut cars: Vec<_> = models.iter().filter(|m| m.2).collect();
+        cars.sort_by(|a, b| a.1.distance(feet).total_cmp(&b.1.distance(feet)));
+        // A spot 160 units off a car, on the floor, whose eye sees
+        // the car's doors over open air.
+        let spot = cars.iter().find_map(|c| {
+            (0..16).find_map(|k| {
+                let y = (k as f32 * 22.5).to_radians();
+                let d = Vec3::new(y.cos(), y.sin(), 0.0);
+                let spot = c.1 + d * 160.0;
+                let (top, bottom) = (spot + Vec3::Z * 64.0, spot - Vec3::Z * 128.0);
+                let down = world
+                    .clip
+                    .trace(top, bottom, Vec3::ZERO, Vec3::ZERO, 0x281_0011);
+                if down.startsolid || down.fraction >= 1.0 {
+                    return None;
                 }
+                let floor = top.lerp(bottom, down.fraction) + Vec3::Z * 0.125;
+                if (floor.z - c.1.z).abs() > 32.0 {
+                    return None;
+                }
+                let (lo, hi) = (Vec3::new(-16.0, -16.0, 0.0), Vec3::new(16.0, 16.0, 70.0));
+                let room = world.clip.trace(floor, floor, lo, hi, 0x281_0011);
+                if room.startsolid {
+                    return None;
+                }
+                let aim = c.1 + Vec3::Z * 22.0;
+                let eye = floor + Vec3::Z * 60.0;
+                let t = world
+                    .clip
+                    .trace(eye, aim, Vec3::ZERO, Vec3::ZERO, 0x280_6831);
+                (t.fraction == 1.0).then_some((c.0, floor, aim))
+            })
+        });
+        let (car, spot, aim) = spot.expect("no open spot 160 units off a car");
+        let to = aim - (spot + Vec3::Z * 60.0);
+        let yaw = to.y.atan2(to.x).to_degrees();
+        // `setviewpos` places the eye.
+        s.command(&format!(
+            "setviewpos {} {} {} {yaw}",
+            spot.x,
+            spot.y,
+            spot.z + 60.0
+        ));
+        step(s, 1500);
+        let ps = &s.client().snapshots.last().unwrap().ps;
+        let eye = vec3(|k| ps_f32(ps, &format!("origin[{k}]"))) + Vec3::Z * 60.0;
+        let off = eye.truncate().distance(spot.truncate());
+        assert!(off <= 1.0, "knocked {off} off the spot by the car");
+        let to = aim - eye;
+        s.view = [
+            -to.z.atan2(to.truncate().length()).to_degrees(),
+            to.y.atan2(to.x).to_degrees(),
+        ];
+        step(s, 500);
+        let weapons = weapon_list(s.gamestate().unwrap());
+        let mut rounds = Vec::new();
+        let t1 = clk_now();
+        while since(t1) < Duration::from_millis(1600) {
+            // Two short bursts: the car must not burn out.
+            let ms = since(t1).as_millis() % 800;
+            s.input.key(Action::Attack, ms < 100);
+            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+            s.take_commands();
+            let scene = s.scene();
+            let fired = s.take_fired();
+            let Some(scene) = scene else {
+                clk_sleep(Duration::from_millis(16));
+                continue;
             };
-            Some((car, rounds, server))
-        },
-    )
-    .flatten() else {
+            let own = OwnView {
+                client: Some(scene.view.client_num),
+                eye: scene.eye,
+                angles: scene.angles,
+                flash: None,
+                third_person: false,
+            };
+            for f in fired
+                .iter()
+                .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"))
+            {
+                if let Some(h) = first_bullet(
+                    f,
+                    &weapons,
+                    &defs,
+                    &HashMap::new(),
+                    Some(&own),
+                    &world.clip,
+                    &s.shot_solids,
+                ) {
+                    rounds.push((h.start, h.end));
+                }
+            }
+            clk_sleep(Duration::from_millis(16));
+        }
+        s.input.key(Action::Attack, false);
+        let lines = rounds
+            .iter()
+            .map(|&(a, b)| (a, a + (b - a).normalize_or_zero() * 8192.0))
+            .collect();
+        let (htx, hrx) = std::sync::mpsc::channel();
+        tx.send(Ctl::ModelTrace(lines, htx)).unwrap();
+        let server: ModelHits = loop {
+            step(s, 16);
+            if let Ok(v) = hrx.try_recv() {
+                break v;
+            }
+        };
+        (car, rounds, server)
+    }) else {
         return;
     };
     let (car, rounds, server) = out;
@@ -445,6 +427,73 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
     }
 }
 
+/// Rounds up a scope, strafing and then with the breath held: each leaves
+/// along the view drawn before the shot, from the eye drawn with it.
+#[test]
+fn cod4_live_a_scoped_round_leaves_along_the_drawn_view() {
+    use crate::play::input::Action;
+    let sets = [
+        ("scr_game_playerwaittime", "1"),
+        ("scr_game_matchstarttime", "1"),
+    ];
+    let class = "sniper_mp,0";
+    let Some((drawn, shots)) =
+        live_join_as("mp_crash", crash_world(), &sets, class, |s, _, t0, tx| {
+            let mut drawn = Vec::new();
+            let mut frame = |s: &mut Cod4Session| {
+                let scene = super::live_play::kick_frame(s, t0)?;
+                let ps = s.last_predicted.as_ref()?;
+                drawn.push((ps.command_time, scene.eye, scene.drawn_angles, scene.angles));
+                Some(ps.weapon_pos_frac)
+            };
+            let end = since(t0) + Duration::from_secs(30);
+            while since(t0) < end && frame(s) != Some(1.0) {
+                s.input.key(Action::Ads, true);
+            }
+            let start = since(t0);
+            while since(t0) - start < Duration::from_millis(9000) {
+                let ms = (since(t0) - start).as_millis();
+                let strafes = ms < 5000;
+                s.input.key(Action::Left, strafes && ms % 1000 < 500);
+                s.input.key(Action::Right, strafes && ms % 1000 >= 500);
+                s.input.key(Action::HoldBreath, !strafes);
+                s.input
+                    .key(Action::Attack, (700..800).contains(&(ms % 2200)));
+                frame(s);
+            }
+            let (stx, srx) = std::sync::mpsc::channel();
+            tx.send(Ctl::Shots(stx)).unwrap();
+            let shots = loop {
+                frame(s);
+                if let Ok(shots) = srx.try_recv() {
+                    break shots;
+                }
+            };
+            (drawn, shots)
+        })
+    else {
+        return;
+    };
+    assert!(shots.len() >= 3, "{shots:?}");
+    let forward = |a: Vec3| vcod_common::x87::angle_vectors(a)[0];
+    let mut swayed = 0.0f32;
+    for (t, start, aimed, _) in &shots {
+        let k = drawn.partition_point(|d| d.0 < *t);
+        let (_, _, view, still) = drawn[k - 1];
+        let eye = drawn[k].1;
+        let aim = (*aimed - *start).normalize();
+        let off = aim.cross(forward(view)).length().to_degrees();
+        let unswayed = aim.cross(forward(still)).length().to_degrees();
+        assert!(off < 0.03, "round at {t}: {off} degrees off the drawn view");
+        assert!(
+            eye.distance(*start) < 0.1,
+            "round at {t}: {start} from {eye}"
+        );
+        swayed = swayed.max(unswayed);
+    }
+    assert!(swayed > 0.1, "no round swayed: {swayed}");
+}
+
 fn rounds_on_the_bot(sighted: bool, hurt: bool) {
     use crate::cod4_fx::OwnView;
     use crate::play::input::Action;
@@ -453,173 +502,167 @@ fn rounds_on_the_bot(sighted: bool, hurt: bool) {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(out) = live_join_on(
-        "mp_crash",
-        crash_world(),
-        &sets,
-        move |s, spawned, t0, tx| {
-            spawned.as_ref()?;
-            let install = vcod_cod4::testing::cod4_install()?;
-            let ((sounds, mut effects), _) =
-                crate::cod4_fly::load_av(install.root(), "mp_crash").ok()?;
-            let world = s.world()?.clone();
-            // A frame as the client's: the scene too, whose prediction
-            // runs the aim block on every cmd from the spawn on, as
-            // the server's think does; one first drawn at the burst
-            // started the idle drift's clock there, the server's
-            // seconds ahead, and a sighted round left up to 0.05
-            // degrees off by the join's length.
-            let step = |s: &mut Cod4Session, ms: u64| {
-                let end = clk_now() + Duration::from_millis(ms);
-                let mut fired = Vec::new();
-                while clk_now() < end {
-                    s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-                    s.take_commands();
-                    s.scene();
-                    fired.extend(s.take_fired());
-                    clk_sleep(Duration::from_millis(16));
-                }
-                fired
-            };
-            let frozen = |s: &Cod4Session| {
-                s.client()
-                    .snapshots
-                    .last()
-                    .and_then(|x| x.ps.get("pm_flags"))
-                    .is_some_and(|f| f & 0x800 != 0)
-            };
-            let wait = clk_now();
-            while frozen(s) && since(wait) < Duration::from_secs(30) {
-                step(s, 16);
-            }
-            // A yaw along which the eye sees 400 units of open floor.
-            let ps = &s.client().snapshots.last()?.ps;
-            let feet = vec3(|k| ps_f32(ps, &format!("origin[{k}]")));
-            let eye = feet + Vec3::Z * 60.0;
-            let yaw = (0..24).map(|k| k as f32 * 15.0).find(|y| {
-                let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
-                let t = world
-                    .clip
-                    .trace(eye, eye + d * 400.0, Vec3::ZERO, Vec3::ZERO, 0x280_6831);
-                let down = world.clip.trace(
-                    feet + d * 200.0 + Vec3::Z * 8.0,
-                    feet + d * 200.0 - Vec3::Z * 8.0,
-                    Vec3::ZERO,
-                    Vec3::ZERO,
-                    1,
-                );
-                t.fraction == 1.0 && down.fraction < 1.0
-            })?;
-            let d = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
-            let at = feet + d * 200.0;
-            tx.send(Ctl::PinBot(at.to_array())).ok()?;
-            // At his chest, 15 under the eye: level, the hip spread put
-            // a burst's rounds over his head by its seeds, the cmds'
-            // times, and the server's bones met none of them.
-            s.view = [15f32.atan2(200.0).to_degrees(), yaw];
-            s.input.key(Action::Ads, sighted);
-            step(s, 6000);
-            let weapons = weapon_list(s.gamestate()?);
-            let defs = sounds.weapons.clone();
-            let (mut rounds, mut bleeds, mut own_plays) = (Vec::new(), Vec::new(), 0);
-            let mut flesh = Vec::new();
-            let mut body = None;
-            let mut hurts = 0;
-            let t1 = clk_now();
-            while since(t1) < Duration::from_millis(4000) {
-                // Three bursts a second and more apart, the spread settled
-                // between them.
-                let ms = since(t1).as_millis() % 1300;
-                let burst = since(t1).as_millis() / 1300;
-                if hurt && hurts <= burst && ms >= 20 {
-                    let view = Vec3::new(0.0, yaw, 0.0);
-                    let [f, r, _] = vcod_common::x87::angle_vectors(view);
-                    let dir = [Some(f.to_array()), Some(r.to_array()), None];
-                    tx.send(Ctl::Hurt(40, dir[hurts as usize % 3])).ok()?;
-                    hurts += 1;
-                }
-                s.input.key(Action::Ads, sighted);
-                // Hurt, the burst waits 280 ms: the snapshot with
-                // the hit reaches the predictor first, and the kick
-                // (out by 500 ms) still turns the rounds. A round
-                // fired before that snapshot leaves without it, on
-                // retail too.
-                let burst_at = if hurt { 300..450 } else { 0..150 };
-                s.input.key(Action::Attack, burst_at.contains(&ms));
+    let Some(out) = live_join_on("mp_crash", crash_world(), &sets, move |s, _, t0, tx| {
+        let install = vcod_cod4::testing::cod4_install().unwrap();
+        let ((sounds, mut effects), _) =
+            crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+        let world = s.world().unwrap().clone();
+        // A frame as the client's: the scene too, whose prediction
+        // runs the aim block on every cmd from the spawn on, as
+        // the server's think does; one first drawn at the burst
+        // started the idle drift's clock there, the server's
+        // seconds ahead, and a sighted round left up to 0.05
+        // degrees off by the join's length.
+        let step = |s: &mut Cod4Session, ms: u64| {
+            let end = clk_now() + Duration::from_millis(ms);
+            let mut fired = Vec::new();
+            while clk_now() < end {
                 s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
                 s.take_commands();
-                // The scene first, as the client's frame takes it: its
-                // prediction fires our own shots this frame, which leave
-                // along this frame's view (the next frame's has moved on
-                // by the recoil).
-                let scene = s.scene();
-                let fired = s.take_fired();
-                let Some(scene) = scene else {
-                    clk_sleep(Duration::from_millis(16));
-                    continue;
-                };
-                let own = OwnView {
-                    client: Some(scene.view.client_num),
-                    eye: scene.eye,
-                    angles: scene.angles,
-                    flash: None,
-                    third_person: false,
-                };
-                for f in &fired {
-                    if f.name == "EV_BULLET_HIT" {
-                        let surf = f.state.as_ref().map_or(0, |e| ent_u32(e, "surfType"));
-                        if surf == 7 {
-                            bleeds.push(f.origin);
-                            flesh.extend(
-                                effects
-                                    .plays(f, &weapons, &|_| String::new(), &HashMap::new(), None)
-                                    .into_iter()
-                                    .map(|p| p.key),
-                            );
-                        }
-                        continue;
-                    }
-                    if !f.name.starts_with("EV_FIRE_WEAPON") {
-                        continue;
-                    }
-                    let world = crate::cod4_fx::ShotWorld {
-                        clip: &world.clip,
-                        solids: &s.shot_solids,
-                    };
-                    for hit in crate::cod4_fx::client_bullets(
-                        f,
-                        &weapons,
-                        &defs,
-                        &HashMap::new(),
-                        Some(&own),
-                        world,
-                    ) {
-                        body = body.or(hit.body);
-                        // Past the body the round goes on, and what it
-                        // meets beyond plays; the body itself never.
-                        if hit.body.is_some() {
-                            let plays = effects.bullet_plays(f, &weapons, &hit).len();
-                            own_plays += plays.saturating_sub(hit.pierced.iter().flatten().count());
-                        }
-                        let (seed, spread) = f.aim.map_or((-1, 0.0), |a| (a.seed, a.spread));
-                        rounds.push((seed, hit.start, hit.end, hit.body, spread));
-                    }
-                }
+                s.scene();
+                fired.extend(s.take_fired());
                 clk_sleep(Duration::from_millis(16));
             }
-            s.input.key(Action::Attack, false);
-            step(s, 300);
-            let (stx, srx) = std::sync::mpsc::channel();
-            tx.send(Ctl::Shots(stx)).ok()?;
-            let mut shots = None;
-            while shots.is_none() {
-                step(s, 16);
-                shots = srx.try_recv().ok();
+            fired
+        };
+        let frozen = |s: &Cod4Session| {
+            s.client()
+                .snapshots
+                .last()
+                .and_then(|x| x.ps.get("pm_flags"))
+                .is_some_and(|f| f & 0x800 != 0)
+        };
+        let wait = clk_now();
+        while frozen(s) && since(wait) < Duration::from_secs(30) {
+            step(s, 16);
+        }
+        // A yaw along which the eye sees 400 units of open floor.
+        let ps = &s.client().snapshots.last().unwrap().ps;
+        let feet = vec3(|k| ps_f32(ps, &format!("origin[{k}]")));
+        let eye = feet + Vec3::Z * 60.0;
+        let yaw = (0..24).map(|k| k as f32 * 15.0).find(|y| {
+            let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
+            let t = world
+                .clip
+                .trace(eye, eye + d * 400.0, Vec3::ZERO, Vec3::ZERO, 0x280_6831);
+            let down = world.clip.trace(
+                feet + d * 200.0 + Vec3::Z * 8.0,
+                feet + d * 200.0 - Vec3::Z * 8.0,
+                Vec3::ZERO,
+                Vec3::ZERO,
+                1,
+            );
+            t.fraction == 1.0 && down.fraction < 1.0
+        });
+        let yaw = yaw.expect("no open 400 units round the spawn");
+        let d = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
+        let at = feet + d * 200.0;
+        tx.send(Ctl::PinBot(at.to_array())).unwrap();
+        // At his chest, 15 under the eye: level, the hip spread put
+        // a burst's rounds over his head by its seeds, the cmds'
+        // times, and the server's bones met none of them.
+        s.view = [15f32.atan2(200.0).to_degrees(), yaw];
+        s.input.key(Action::Ads, sighted);
+        step(s, 6000);
+        let weapons = weapon_list(s.gamestate().unwrap());
+        let defs = sounds.weapons.clone();
+        let (mut rounds, mut bleeds, mut own_plays) = (Vec::new(), Vec::new(), 0);
+        let mut flesh = Vec::new();
+        let mut body = None;
+        let mut hurts = 0;
+        let t1 = clk_now();
+        while since(t1) < Duration::from_millis(4000) {
+            // Three bursts a second and more apart, the spread settled
+            // between them.
+            let ms = since(t1).as_millis() % 1300;
+            let burst = since(t1).as_millis() / 1300;
+            if hurt && hurts <= burst && ms >= 20 {
+                let view = Vec3::new(0.0, yaw, 0.0);
+                let [f, r, _] = vcod_common::x87::angle_vectors(view);
+                let dir = [Some(f.to_array()), Some(r.to_array()), None];
+                tx.send(Ctl::Hurt(40, dir[hurts as usize % 3])).unwrap();
+                hurts += 1;
             }
-            Some((rounds, bleeds, flesh, own_plays, body, at, shots?))
-        },
-    )
-    .flatten() else {
+            s.input.key(Action::Ads, sighted);
+            // Hurt, the burst waits 280 ms: the snapshot with
+            // the hit reaches the predictor first, and the kick
+            // (out by 500 ms) still turns the rounds. A round
+            // fired before that snapshot leaves without it, on
+            // retail too.
+            let burst_at = if hurt { 300..450 } else { 0..150 };
+            s.input.key(Action::Attack, burst_at.contains(&ms));
+            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+            s.take_commands();
+            // The scene first, as the client's frame takes it: its
+            // prediction fires our own shots this frame, which leave
+            // along this frame's view (the next frame's has moved on
+            // by the recoil).
+            let scene = s.scene();
+            let fired = s.take_fired();
+            let Some(scene) = scene else {
+                clk_sleep(Duration::from_millis(16));
+                continue;
+            };
+            let own = OwnView {
+                client: Some(scene.view.client_num),
+                eye: scene.eye,
+                angles: scene.angles,
+                flash: None,
+                third_person: false,
+            };
+            for f in &fired {
+                if f.name == "EV_BULLET_HIT" {
+                    let surf = f.state.as_ref().map_or(0, |e| ent_u32(e, "surfType"));
+                    if surf == 7 {
+                        bleeds.push(f.origin);
+                        flesh.extend(
+                            effects
+                                .plays(f, &weapons, &|_| String::new(), &HashMap::new(), None)
+                                .into_iter()
+                                .map(|p| p.key),
+                        );
+                    }
+                    continue;
+                }
+                if !f.name.starts_with("EV_FIRE_WEAPON") {
+                    continue;
+                }
+                let world = crate::cod4_fx::ShotWorld {
+                    clip: &world.clip,
+                    solids: &s.shot_solids,
+                };
+                for hit in crate::cod4_fx::client_bullets(
+                    f,
+                    &weapons,
+                    &defs,
+                    &HashMap::new(),
+                    Some(&own),
+                    world,
+                ) {
+                    body = body.or(hit.body);
+                    // Past the body the round goes on, and what it
+                    // meets beyond plays; the body itself never.
+                    if hit.body.is_some() {
+                        let plays = effects.bullet_plays(f, &weapons, &hit).len();
+                        own_plays += plays.saturating_sub(hit.pierced.iter().flatten().count());
+                    }
+                    let (seed, spread) = f.aim.map_or((-1, 0.0), |a| (a.seed, a.spread));
+                    rounds.push((seed, hit.start, hit.end, hit.body, spread));
+                }
+            }
+            clk_sleep(Duration::from_millis(16));
+        }
+        s.input.key(Action::Attack, false);
+        step(s, 300);
+        let (stx, srx) = std::sync::mpsc::channel();
+        tx.send(Ctl::Shots(stx)).unwrap();
+        let mut shots = None;
+        while shots.is_none() {
+            step(s, 16);
+            shots = srx.try_recv().ok();
+        }
+        (rounds, bleeds, flesh, own_plays, body, at, shots.unwrap())
+    }) else {
         return;
     };
     let (rounds, bleeds, flesh, own_plays, body, at, shots) = out;
@@ -708,12 +751,11 @@ fn cod4_live_own_shotgun_pellets_share_one_tracer_roll() {
         crash_world(),
         &sets,
         "demolitions_mp,0",
-        |s, spawned, t0, tx| {
-            spawned.as_ref()?;
-            let install = vcod_cod4::testing::cod4_install()?;
+        |s, _, t0, tx| {
+            let install = vcod_cod4::testing::cod4_install().unwrap();
             let ((sounds, mut effects), _) =
-                crate::cod4_fly::load_av(install.root(), "mp_crash").ok()?;
-            let world = s.world()?.clone();
+                crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+            let world = s.world().unwrap().clone();
             let mut fx = crate::fx::sim::FxSystem::new();
             let step = |s: &mut Cod4Session, ms: u64| {
                 let end = clk_now() + Duration::from_millis(ms);
@@ -726,7 +768,7 @@ fn cod4_live_own_shotgun_pellets_share_one_tracer_roll() {
                 }
             };
             step(s, 3000);
-            let weapons = weapon_list(s.gamestate()?);
+            let weapons = weapon_list(s.gamestate().unwrap());
             let defs = sounds.weapons.clone();
             // (seed, spread, pellets' start and end, tracers drawn).
             let mut shots = Vec::new();
@@ -768,7 +810,7 @@ fn cod4_live_own_shotgun_pellets_share_one_tracer_roll() {
                             shot_world,
                         );
                         let drawn = effects.tracers(&mut fx, &hits, f64::from(press), 16);
-                        let aim = f.aim?;
+                        let aim = f.aim.expect("our shot's aim");
                         let rounds: Vec<_> = hits.iter().map(|h| (h.start, h.end)).collect();
                         shots.push((aim.seed, aim.spread, rounds, drawn));
                     }
@@ -778,16 +820,15 @@ fn cod4_live_own_shotgun_pellets_share_one_tracer_roll() {
             s.input.key(Action::Attack, false);
             step(s, 300);
             let (stx, srx) = std::sync::mpsc::channel();
-            tx.send(Ctl::Shots(stx)).ok()?;
+            tx.send(Ctl::Shots(stx)).unwrap();
             let mut server = None;
             while server.is_none() {
                 step(s, 16);
                 server = srx.try_recv().ok();
             }
-            Some((shots, server?))
+            (shots, server.unwrap())
         },
-    )
-    .flatten() else {
+    ) else {
         return;
     };
     let (shots, server) = out;
@@ -837,81 +878,81 @@ fn cod4_live_a_bots_rounds_spread_by_his_legs_anim() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some(out) = live_join_on("mp_crash", crash_world(), &sets, |s, spawned, t0, tx| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
-        let (_, _, src) =
-            crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets()).ok()?;
-        let mut players = Cod4Players::default();
-        let table = players.legs_movetypes(&src)?;
-        let throws = players.fire_event_legs(&src)?;
-        s.legs_movetypes = Some(table.clone());
-        let world = s.world()?.clone();
-        // Past the prematch's freeze.
-        let wait = clk_now();
-        while since(wait) < Duration::from_secs(30)
-            && s.client()
-                .snapshots
-                .last()
-                .and_then(|x| x.ps.get("pm_flags"))
-                .is_some_and(|f| f & 0x800 != 0)
-        {
-            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            s.take_commands();
-            s.take_fired();
-            clk_sleep(Duration::from_millis(16));
-        }
-        let ps = &s.client().snapshots.last()?.ps;
-        let feet = vec3(|k| ps_f32(ps, &format!("origin[{k}]")));
-        let eye = feet + Vec3::Z * 60.0;
-        let yaw = (0..24).map(|k| k as f32 * 15.0).find(|y| {
-            let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
-            let t = world
-                .clip
-                .trace(eye, eye + d * 400.0, Vec3::ZERO, Vec3::ZERO, 0x280_6831);
-            let down = world.clip.trace(
-                feet + d * 200.0 + Vec3::Z * 8.0,
-                feet + d * 200.0 - Vec3::Z * 8.0,
-                Vec3::ZERO,
-                Vec3::ZERO,
-                1,
-            );
-            t.fraction == 1.0 && down.fraction < 1.0
-        })?;
-        let d = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
-        tx.send(Ctl::PinShooter((feet + d * 200.0).to_array()))
-            .ok()?;
-        s.view = [0.0, yaw];
-        let mut shots = Vec::new();
-        let t1 = clk_now();
-        while since(t1) < Duration::from_secs(20) && shots.len() < 12 {
-            s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
-            s.take_commands();
-            // The window's frame: its scene loads the level's defs.
-            s.scene();
-            for f in s.take_fired() {
-                // Another's shot: our own carry no entity.
-                let (Some(_), Some(e), Some(aim)) = (f.entity, f.state.as_ref(), f.aim) else {
-                    continue;
-                };
-                if !f.name.starts_with("EV_FIRE_WEAPON") {
-                    continue;
-                }
-                let wire = ent_u32(e, "legsAnim") & !ANIM_TOGGLEBIT;
-                let def = s.level_def(f.weapon)?.clone();
-                shots.push((wire, ent_u32(e, "lerp.eFlags"), aim, def));
+    let Some((shots, table, throws, names)) =
+        live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, tx| {
+            let install = vcod_cod4::testing::cod4_install().unwrap();
+            let (_, _, src) =
+                crate::cod4_fly::load_bodies(install.root(), "mp_crash", &s.entity_assets())
+                    .unwrap();
+            let mut players = Cod4Players::default();
+            let table = players.legs_movetypes(&src).unwrap();
+            let throws = players.fire_event_legs(&src).unwrap();
+            s.legs_movetypes = Some(table.clone());
+            let world = s.world().unwrap().clone();
+            // Past the prematch's freeze.
+            let wait = clk_now();
+            while since(wait) < Duration::from_secs(30)
+                && s.client()
+                    .snapshots
+                    .last()
+                    .and_then(|x| x.ps.get("pm_flags"))
+                    .is_some_and(|f| f & 0x800 != 0)
+            {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                s.take_commands();
+                s.take_fired();
+                clk_sleep(Duration::from_millis(16));
             }
-            clk_sleep(Duration::from_millis(16));
-        }
-        let names: Vec<_> = shots
-            .iter()
-            .map(|x| players.anim_name(&src, x.0 as i32).unwrap_or_default())
-            .collect();
-        Some((shots, table, throws, names))
-    }) else {
-        return;
-    };
-    let Some((shots, table, throws, names)) = out else {
+            let ps = &s.client().snapshots.last().unwrap().ps;
+            let feet = vec3(|k| ps_f32(ps, &format!("origin[{k}]")));
+            let eye = feet + Vec3::Z * 60.0;
+            let yaw = (0..24).map(|k| k as f32 * 15.0).find(|y| {
+                let d = Vec3::new(y.to_radians().cos(), y.to_radians().sin(), 0.0);
+                let t = world
+                    .clip
+                    .trace(eye, eye + d * 400.0, Vec3::ZERO, Vec3::ZERO, 0x280_6831);
+                let down = world.clip.trace(
+                    feet + d * 200.0 + Vec3::Z * 8.0,
+                    feet + d * 200.0 - Vec3::Z * 8.0,
+                    Vec3::ZERO,
+                    Vec3::ZERO,
+                    1,
+                );
+                t.fraction == 1.0 && down.fraction < 1.0
+            });
+            let yaw = yaw.expect("no open 400 units round the spawn");
+            let d = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
+            tx.send(Ctl::PinShooter((feet + d * 200.0).to_array()))
+                .unwrap();
+            s.view = [0.0, yaw];
+            let mut shots = Vec::new();
+            let t1 = clk_now();
+            while since(t1) < Duration::from_secs(20) && shots.len() < 12 {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                s.take_commands();
+                // The window's frame: its scene loads the level's defs.
+                s.scene();
+                for f in s.take_fired() {
+                    // Another's shot: our own carry no entity.
+                    let (Some(_), Some(e), Some(aim)) = (f.entity, f.state.as_ref(), f.aim) else {
+                        continue;
+                    };
+                    if !f.name.starts_with("EV_FIRE_WEAPON") {
+                        continue;
+                    }
+                    let wire = ent_u32(e, "legsAnim") & !ANIM_TOGGLEBIT;
+                    let def = s.level_def(f.weapon).expect("his weapon's def").clone();
+                    shots.push((wire, ent_u32(e, "lerp.eFlags"), aim, def));
+                }
+                clk_sleep(Duration::from_millis(16));
+            }
+            let names: Vec<_> = shots
+                .iter()
+                .map(|x| players.anim_name(&src, x.0 as i32).unwrap_or_default())
+                .collect();
+            (shots, table, throws, names)
+        })
+    else {
         return;
     };
     println!(
@@ -981,7 +1022,6 @@ fn own_rounds(
         &sets,
         class,
         move |s, spawned, t0, tx| {
-            let spawned = spawned?;
             assert!(spawned.contains(weapon), "{class}: {spawned}");
             let mut seeds = Vec::new();
             let frame = |s: &mut Cod4Session, ads: bool, seeds: &mut Vec<(i32, bool)>| {
@@ -1033,7 +1073,7 @@ fn own_rounds(
                 frame(s, false, &mut seeds);
             }
             let (stx, srx) = std::sync::mpsc::channel();
-            tx.send(Ctl::Shots(stx)).ok()?;
+            tx.send(Ctl::Shots(stx)).unwrap();
             let mut shots = None;
             while shots.is_none() {
                 frame(s, false, &mut seeds);
@@ -1041,12 +1081,11 @@ fn own_rounds(
             }
             let sent = s.sent_cmds.back().map(|c| u32::from(c.weapon));
             assert_eq!(sent, Some(snap(s, "weapon").0), "{class}");
-            let mut times: Vec<i32> = shots?.iter().map(|r| r.0).collect();
+            let mut times: Vec<i32> = shots.unwrap().iter().map(|r| r.0).collect();
             times.dedup();
-            Some((seeds, times))
+            (seeds, times)
         },
     )
-    .flatten()
 }
 
 /// Every round the server fires for our presses plays once on the
@@ -1084,12 +1123,11 @@ fn cod4_live_every_server_round_fires_once() {
 fn cod4_live_own_shots_fire_the_frame_they_press() {
     use crate::cod4_fx::OwnView;
     use crate::play::input::Action;
-    let Some(out) = live_join(|s, spawned, t0| {
-        spawned.as_ref()?;
-        let install = vcod_cod4::testing::cod4_install()?;
+    let Some(out) = live_join(|s, _, t0| {
+        let install = vcod_cod4::testing::cod4_install().unwrap();
         let ((sounds, mut effects), _) =
-            crate::cod4_fly::load_av(install.root(), "mp_crash").ok()?;
-        let world = s.world()?.clone();
+            crate::cod4_fly::load_av(install.root(), "mp_crash").unwrap();
+        let world = s.world().unwrap().clone();
         let frozen = |s: &Cod4Session| {
             s.client()
                 .snapshots
@@ -1209,9 +1247,8 @@ fn cod4_live_own_shots_fire_the_frame_they_press() {
             clk_sleep(Duration::from_millis(16));
         }
         s.input.key(Action::Attack, false);
-        Some((presses, ours, theirs, flashes, impacts))
-    })
-    .flatten() else {
+        (presses, ours, theirs, flashes, impacts)
+    }) else {
         return;
     };
     let (presses, ours, theirs, flashes, impacts) = out;
