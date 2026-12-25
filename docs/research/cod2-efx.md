@@ -586,7 +586,7 @@ scripts).
 
 Retail's mp_toujane
 (`crates/server/tests/fixtures/cod2-mp_toujane-mapfx.bin`, a lone
-spectator; recipe on `cod2::tests::MAPFX_FIXTURE`) carries the 19 `ET_FX`
+spectator; recipe in `crates/server/tests/fixtures/README.md`) carries the 19 `ET_FX`
 entities in its baselines and in every snapshot, all `origin2` (0, 0, 1),
 `eventParm` 0, `angles2[0]` 0; `scale` 2 and period 300 for the 17 dust
 loops, `scale` 4 and period 1000 for the two smoke plumes. VERIFIED

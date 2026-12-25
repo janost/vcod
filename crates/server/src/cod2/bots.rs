@@ -1,12 +1,8 @@
-//! The engine half of CoD2 bots (`crate::bots::cod2` holds the brains):
-//! a bot is a client with no address that enters the world on the frame
-//! after its `ClientConnect`, reads its reliable server commands straight
-//! off the ring, answers them through [`Cod2Server::client_command`] and
-//! moves by its cmds through the level's `ClientThink`, once per frame
-//! ahead of `G_RunFrame`, as a client's packet between two frames would.
-//! `addbot`, `removebot`, `listbots` and the management pass are the
-//! shared `server/bot_admin.rs` over `engine/bots.rs`, which CoD4 shares;
-//! this file holds what CoD2 does its own way.
+//! The engine half of CoD2 bots (`crate::bots::cod2` holds the brains): a bot
+//! is a client with no address that reads its reliable commands straight off
+//! the ring, answers them through [`Cod2Server::client_command`] and moves by
+//! its cmds once a frame ahead of `G_RunFrame`. The management commands are
+//! `server/bot_admin.rs` over `engine/bots.rs`, which CoD4 shares.
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
@@ -159,10 +155,9 @@ impl Cod2Server {
         self.game.level.as_mut()
     }
 
-    /// One frame of the bots, before `G_RunFrame`: the admin, the test
-    /// clients, then the shared driver (`bots::driver::step`): a bot
-    /// connected last frame enters the world, then every bot reads its new
-    /// server commands, answers them and sends its cmds.
+    /// One frame of the bots, before `G_RunFrame`: the admin, the test clients,
+    /// then the shared driver (`bots::driver::step`). A bot connected last
+    /// frame enters the world first.
     pub(super) fn step_bots(&mut self) {
         bot_admin::manage(self);
         self.step_test_clients();
@@ -639,8 +634,7 @@ mod tests {
         sv.game.bots.as_ref().map_or(0, |b| b.bots().len())
     }
 
-    /// `addbot`, `removebot`, `listbots` and `vc_bot_minplayers` on the
-    /// CoD2 server, as on CoD1's (`server/bot_admin.rs`). Needs `COD2_DIR`.
+    /// With `vc_bot_minplayers` too.
     #[test]
     fn rcon_adds_lists_and_removes_cod2_bots() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -705,8 +699,6 @@ mod tests {
         assert_eq!(bots(&sv), 0);
     }
 
-    /// A dropped bot's zombie slot holds no bot: the driver forgets it as
-    /// CoD4's does. Needs `COD2_DIR`.
     #[test]
     fn a_zombie_slot_is_no_bot_s() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -731,9 +723,8 @@ mod tests {
         assert!(!BotWorld::connected(&sv, slot));
     }
 
-    /// vcod's bots never vote, so they stay out of `numVotingClients`: one
-    /// playing client among seven bots passes `callvote typemap` on the
-    /// caller's own yes. Needs `COD2_DIR`.
+    /// They stay out of `numVotingClients`: `callvote typemap` passes on the
+    /// caller's own yes.
     #[test]
     fn bots_do_not_hold_a_cod2_vote() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -842,8 +833,7 @@ mod tests {
         n.parse::<i32>().expect("whole seconds") * 1000
     }
 
-    /// The bots' S&D fuse is the running script's `level.bombtimer`, which
-    /// stock `sd.gsc` sets from `scr_sd_bombtimer`, 60 unless set.
+    /// `level.bombtimer`, off `scr_sd_bombtimer`, 60 unless set.
     #[test]
     #[ignore = "loads a CoD2 sd level, ~1 s; run with --ignored"]
     fn the_fuse_matches_the_stock_script() {
@@ -854,8 +844,7 @@ mod tests {
         assert_eq!(BotWorld::bomb_fuse_ms(&sv), Some(stock));
     }
 
-    /// The bots' S&D defuse hold is the running script's
-    /// `level.defusetime`, as stock `sd.gsc` sets it.
+    /// `level.defusetime`.
     #[test]
     #[ignore = "loads a CoD2 sd level, ~1 s; run with --ignored"]
     fn the_defuse_time_matches_the_stock_script() {

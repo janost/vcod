@@ -373,7 +373,7 @@ at UO), run 600 ticks, and print per objective and way in the posts that are
 hull down, corners, open and blind. They assert only that more than 0
 objectives were counted: 50 at 1.1, 214 at UO.
 `server/tests/bots.rs` and `bot_vehicles.rs` hold one map scenario a test,
-a graph build each; their doc comments name the map and the gametype, and
+a graph build each; each `#[ignore]` reason names the map, and
 the UO ones return at once at a 1.1 install. In the `bas` rounds
 `BAS_HEALTH=24500` plays stock base health, `BAS_MAP=all` the five stock
 bas maps, `BOTS_SEED=` another seed. Each `#[ignore]` reason there quotes the test's
