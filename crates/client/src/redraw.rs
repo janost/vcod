@@ -99,7 +99,7 @@ impl App {
         // What the mode draws on the 2D layer; the console goes on top.
         let mut hud_quads: Vec<hud::HudQuad> = Vec::new();
         if let Some(l) = &mut self.cod4_loading {
-            hud_quads.extend(l.quads(r.screen_size(), elapsed.as_millis() as i32));
+            hud_quads.extend(l.quads(None, r.screen_size(), elapsed.as_millis() as i32));
         }
         let tick = Tick {
             now,

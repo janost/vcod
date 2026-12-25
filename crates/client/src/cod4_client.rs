@@ -373,7 +373,7 @@ impl Cod4Client {
     /// The loading screen while a map change loads.
     pub(crate) fn map_load_quads(&mut self, size: (f32, f32)) -> Option<Vec<crate::hud::HudQuad>> {
         let (l, t0) = self.map_load.as_mut()?;
-        Some(l.quads(size, t0.elapsed().as_millis() as i32))
+        Some(l.quads(Some(&self.hud), size, t0.elapsed().as_millis() as i32))
     }
 
     /// A map change (`play::cod4::Cod4Session::take_map_change`): the new
@@ -3261,9 +3261,8 @@ mod new_map_tests {
         assert_eq!(c.found.unknown, named);
     }
 
-    /// A map change loading under the loading screen is out of the game
-    /// until it lands, so the load profile times the load itself
-    /// (cod4-client-perf.md 34.4), though the last map's view is kept.
+    /// A map change is out of the game until it lands, its loading screen
+    /// up from the first frame (cod4-client-perf.md 34.4).
     #[test]
     fn a_map_change_is_out_of_the_game_until_its_load_lands() {
         let text =
@@ -3280,11 +3279,17 @@ mod new_map_tests {
             Default::default(),
         );
         c.view = Some((Vec3::ZERO, 0.0));
+        let install = vcod_cod4::testing::cod4_install();
+        if let Some(i) = &install {
+            c.hud.load(&i.root().join("main"), "mp_crash");
+        }
         assert!(c.in_game());
         // no install there: the load fails, which lands it all the same
         let dir = tempfile::tempdir().unwrap();
         c.start_map_load(dir.path(), "mp_crash".into());
         assert!(!c.in_game(), "in game while the map loads");
+        let quads = c.map_load_quads((1280.0, 960.0)).expect("a loading screen");
+        assert_eq!(!quads.is_empty(), install.is_some(), "the first frame");
         let t0 = Instant::now();
         let landed = loop {
             if let Some(done) = c.take_map_load() {

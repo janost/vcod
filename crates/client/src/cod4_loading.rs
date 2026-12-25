@@ -275,9 +275,10 @@ impl Loader {
     /// Starts the join, and the connect screen's zones beside it.
     pub fn start(a: JoinArgs) -> Loader {
         let (server, game_dir) = (a.server.clone(), a.game_dir.clone());
-        Self::start_job(Status::named(server), game_dir, move |p, flag, held| {
+        Self::start_job(Status::named(server), move |p, flag, held| {
             join(a, p, flag, held)
         })
+        .with_hud(&game_dir)
     }
 
     /// [`Self::start`] for a typed `host[:port]`, looked up on the worker
@@ -289,10 +290,11 @@ impl Loader {
         args: impl FnOnce(SocketAddr) -> JoinArgs + Send + 'static,
     ) -> Loader {
         let typed = server.clone();
-        Self::start_job(Status::named(server), game_dir, move |p, flag, held| {
+        Self::start_job(Status::named(server), move |p, flag, held| {
             let at = vcod_common::net::master::resolve(&typed)?;
             join(args(SocketAddr::V4(at)), p, flag, held)
         })
+        .with_hud(&game_dir)
     }
 
     /// `demo` / `timedemo` (cod4-demos.md 5): the demo read to its
@@ -307,11 +309,12 @@ impl Loader {
         csv: (PathBuf, i32),
     ) -> Loader {
         let dir = game_dir.clone();
-        Self::start_job(Status::named(name), game_dir, move |p, flag, held| {
+        Self::start_job(Status::named(name), move |p, flag, held| {
             let mut s = Cod4Session::play_demo(data, timedemo)?;
             s.write_timedemo_csv(csv.0, csv.1);
             load_level(s, &dir, p, flag, held, || None)
         })
+        .with_hud(&game_dir)
     }
 
     /// Esc on the connect screen (`CL_Disconnect`): the worker's next read
@@ -354,20 +357,19 @@ impl Loader<MapLoaded> {
     /// window draws the loading screen over `map`; the GPU half waits for
     /// [`Loader::poll`] on the window's thread.
     pub fn start_map(
-        game_dir: PathBuf,
+        dir: PathBuf,
         map: String,
         gametype: Option<String>,
         at: ServerPath,
         ents: crate::cod4_fly::EntityAssets,
     ) -> Self {
-        let dir = game_dir.clone();
         let status = Status {
             stage: Stage::Loading,
             map: Some(map.clone()),
             gametype,
             ..Status::default()
         };
-        Self::start_job(status, game_dir, move |p, _, _| {
+        Self::start_job(status, move |p, _, _| {
             let t0 = Instant::now();
             let (mut m, hud) = load_zones(&dir, &at, &map, &ents, None, p)?;
             vcod_common::laps::span(t0, || "cod4 map".into());
@@ -392,7 +394,6 @@ impl Loader<MapLoaded> {
 impl<T: Send + 'static> Loader<T> {
     fn start_job(
         status: Status,
-        game_dir: PathBuf,
         f: impl FnOnce(&LoadProgress, &Arc<AtomicBool>, &Held) -> Result<T> + Send + 'static,
     ) -> Self {
         let progress = LoadProgress(Arc::new(Mutex::new(status)));
@@ -414,22 +415,28 @@ impl<T: Send + 'static> Loader<T> {
             test_hold::install(hold);
             f(&p, &flag, &kept)
         });
-        let dir = vcod_common::game_dir::main_dir(&game_dir);
-        let hud = std::thread::spawn(move || {
-            vcod_common::contain::job();
-            let mut h = Cod4Hud::default();
-            h.load_connect(&dir);
-            h
-        });
         Loader {
             progress,
             job: Some(job),
-            hud: Some(hud),
+            hud: None,
             loaded_hud: None,
             time_left: Default::default(),
             cancel,
             held,
         }
+    }
+
+    /// Reads the connect screen's zones beside the job, for a window that
+    /// holds none.
+    fn with_hud(mut self, game_dir: &std::path::Path) -> Self {
+        let dir = vcod_common::game_dir::main_dir(game_dir);
+        self.hud = Some(std::thread::spawn(move || {
+            vcod_common::contain::job();
+            let mut h = Cod4Hud::default();
+            h.load_connect(&dir);
+            h
+        }));
+        self
     }
 
     /// The finished join or load, once.
@@ -448,15 +455,16 @@ impl<T: Send + 'static> Loader<T> {
         )
     }
 
-    /// The connect screen for a `size` window at wall-clock ms `now`.
-    pub fn quads(&mut self, size: (f32, f32), now: i32) -> Vec<HudQuad> {
+    /// The connect screen for a `size` window at wall-clock ms `now`,
+    /// drawn with the zones of `hud`, else with [`Self::with_hud`]'s.
+    pub fn quads(&mut self, hud: Option<&Cod4Hud>, size: (f32, f32), now: i32) -> Vec<HudQuad> {
         if self.hud.as_ref().is_some_and(|h| h.is_finished())
             && let Some(h) = self.hud.take()
         {
             self.loaded_hud = h.join().ok();
         }
         let st = self.progress.status();
-        match &self.loaded_hud {
+        match hud.or(self.loaded_hud.as_ref()) {
             Some(h) => {
                 h.connect_screen(&st, st.levelshot.as_deref(), size, now, &mut self.time_left)
             }
@@ -667,7 +675,7 @@ mod tests {
             let (mut stages, mut fills, mut shot) = (Vec::new(), Vec::new(), false);
             let done = loop {
                 assert!(since(t0) < Duration::from_secs(60), "no join in 60 s");
-                let q = l.quads((1280.0, 960.0), since(t0).as_millis() as i32);
+                let q = l.quads(None, (1280.0, 960.0), since(t0).as_millis() as i32);
                 let st = l.progress.status();
                 if stages.last() != Some(&st.stage) {
                     stages.push(st.stage);
@@ -870,7 +878,7 @@ mod tests {
         let t0 = Instant::now();
         let quads = loop {
             assert!(t0.elapsed() < Duration::from_secs(120), "no yellow line");
-            let q = l.quads((1280.0, 960.0), t0.elapsed().as_millis() as i32);
+            let q = l.quads(None, (1280.0, 960.0), t0.elapsed().as_millis() as i32);
             if q.iter().any(yellow) {
                 break q;
             }
