@@ -316,6 +316,7 @@ const COMMANDS: &[&str] = &[
     "seta",
     "setfromcvar",
     "setfromdvar",
+    "setRecommended",
     "snd_restart",
     "stoprecord",
     "toggle",
@@ -686,6 +687,16 @@ const STALE_DEFAULTS: &[(u32, &str, &str, &[Game])] = &[
         "0",
         &[Game::Cod1, Game::Cod2, Game::Cod4],
     ),
+];
+
+/// What `configure_mp.csv` sets beside the `r_` cvars on CoD1, UO and CoD2
+/// (cod11-front-end.md 14.5), lowercased.
+const RECOMMENDED: &[&str] = &[
+    "cg_brass",
+    "cg_marks",
+    "cg_vehicletrails",
+    "mss_khz",
+    "sc_enable",
 ];
 
 /// The menu cvars vcod applies only at a restart, registered `0x21`
@@ -1859,6 +1870,15 @@ impl Shell {
                 None => print(out, "exec <filename> : execute a script file".into()),
             },
             "vid_restart" => out.push(Effect::VidRestart),
+            // `CL_SetRecommended_f` (CoDMP.exe 0x411450, Mac 0x147b5a).
+            "setrecommended" => {
+                self.reset_where(origin, out, |k, c| {
+                    !c.cheat && (k.starts_with("r_") || RECOMMENDED.contains(&k))
+                });
+                if self.latch_pending() {
+                    out.push(Effect::SndRestart);
+                }
+            }
             "snd_restart" => out.push(Effect::SndRestart),
             "r_applypicmip" => out.push(Effect::ApplyPicmip),
             "ui_load" => out.push(Effect::UiLoad),
@@ -2081,22 +2101,33 @@ impl Shell {
     /// latched one latches. Read-only and write-protected ones refuse
     /// anyway and are skipped; a command-line value stays (vcod's).
     pub fn reset_cvars(&mut self) -> Vec<Effect> {
+        let kept: Vec<String> = self.run_only.keys().cloned().collect();
+        let mut out = Vec::new();
+        self.reset_where(Origin::Config, &mut out, |k, c| {
+            (c.archive || c.userinfo || c.cheat || c.latch)
+                && !c.rom
+                && !c.init
+                && !kept.iter().any(|n| n == k)
+        });
+        out
+    }
+
+    /// Sets every cvar `pick` accepts, by its lowercase name, to its default.
+    fn reset_where(
+        &mut self,
+        origin: Origin,
+        out: &mut Vec<Effect>,
+        pick: impl Fn(&str, &Cvar) -> bool,
+    ) {
         let reset: Vec<(String, String)> = self
             .cvars
             .iter()
-            .filter(|(k, c)| {
-                (c.archive || c.userinfo || c.cheat || c.latch)
-                    && !c.rom
-                    && !c.init
-                    && !self.run_only.contains_key(*k)
-            })
+            .filter(|(k, c)| pick(k, c))
             .map(|(_, c)| (c.name.clone(), c.default.clone()))
             .collect();
-        let mut out = Vec::new();
         for (name, value) in reset {
-            self.set(&name, &value, false, Origin::Config, &mut out);
+            self.set(&name, &value, false, origin, out);
         }
-        out
     }
 
     /// Whether a cvar holds a latched value other than its own: the test
@@ -3350,6 +3381,25 @@ mod tests {
         );
         assert!(s.apply_latched_sound());
         assert_eq!(s.cvar("mss_khz"), Some("11"));
+    }
+
+    #[test]
+    fn set_recommended_puts_the_graphics_cvars_back() {
+        let mut s = Shell::new();
+        s.execute("r_gamma 2; cg_brass 0; sensitivity 9");
+        assert!(!s.execute("setRecommended").contains(&Effect::SndRestart));
+        assert_eq!(s.cvar("r_gamma"), Some("1.0"));
+        assert_eq!(s.cvar("cg_brass"), Some("1"), "a column with no r_");
+        assert_eq!(s.cvar("sensitivity"), Some("9"), "not a graphics cvar");
+        s.execute("r_picmip 3; vid_restart");
+        s.apply_latched_video();
+        assert!(
+            s.execute_as("setRecommended", Origin::Menu)
+                .contains(&Effect::SndRestart),
+            "a latched one waits for the restart it asks for"
+        );
+        s.apply_latched_video();
+        assert_eq!(s.cvar("r_picmip"), Some("0"));
     }
 
     #[test]
