@@ -34,6 +34,7 @@
 //! on the cmd that raised them; the snapshot's copies of them are skipped
 //! ([`predicted_event`]) and everything else plays off the snapshot.
 
+use crate::play::cmds::KEPT_CMDS;
 use crate::play::predict::{Correction, OldVelocity};
 use std::collections::VecDeque;
 
@@ -55,10 +56,6 @@ const ES_SOLID: usize = vcod_cod2::field!(vcod_cod2::net::fields::ENTITY_STATE_F
 /// (`CG_PredictPlayerState`'s `snap->ps.pm_flags` byte 2 & 0x40): a
 /// spectator following someone.
 pub(crate) const PMF_FOLLOW: u32 = 0x40_0000;
-/// How many sent cmds are kept: retail's `CMD_BACKUP` 128
-/// (`CL_GetCurrentCmdNumber() - 0x7f`).
-pub const CMD_BACKUP: usize = 128;
-
 /// Whether `event` is one vcod's pmove raises, so the replay plays it
 /// and the snapshot's copy is skipped: the move's, and `PM_Weapon`'s
 /// (the shots, reloads, switches, offhands and binoculars) now that the
@@ -94,8 +91,8 @@ pub struct Predicted2 {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PredictStats {
     pub frames: u64,
-    /// Frames drawn unpredicted: the cmd history no longer reached the
-    /// snapshot's `commandTime`.
+    /// Replays whose cmd history no longer reached the snapshot's
+    /// `commandTime`.
     pub misses: u64,
     /// Snapshots whose replay moved last frame's prediction at all, and
     /// past [`crate::play::predict::MISS_EPSILON`].
@@ -145,7 +142,7 @@ impl Cod2Predictor {
     /// table (`CS_WEAPONS`), which runs the weapon half beside the move;
     /// without it only the move runs, at `move_scale`, the held weapon's
     /// `moveSpeedScale` (0 for none). `None` for a state the cgame
-    /// interpolates (followed, intermission) or a miss. `bodies` are the
+    /// interpolates (followed, intermission) or without a cmd. `bodies` are the
     /// frame's [`solid_bodies`], clipped beside `world`.
     #[expect(clippy::too_many_arguments)]
     pub fn predict(
@@ -179,12 +176,10 @@ impl Cod2Predictor {
             return None;
         };
         if oldest.server_time > ct && cmds.back().is_some_and(|c| c.server_time > ct) {
-            // The history starts after the snapshot: a gap only when a cmd
-            // past it was ever dropped, which a full ring tells.
-            if cmds.len() >= CMD_BACKUP {
+            // The oldest cmd runs the whole way (Mac 0x1ddf2c..0x1ddf75). Only
+            // a full ring ever dropped a cmd past the snapshot.
+            if cmds.len() >= KEPT_CMDS {
                 self.stats.misses += 1;
-                self.reset();
-                return None;
             }
         }
         if let Some(v) = self.old_velocity.at(ct) {
@@ -615,6 +610,32 @@ mod tests {
         ]));
         assert_eq!(play(read), 0);
         assert!(play(Cod2Predictor::default()) > 0);
+    }
+
+    #[test]
+    fn a_history_gap_is_replayed_by_the_oldest_cmd() {
+        let world = vcod_common::collision::test_world(&[]);
+        world.set_arith(vcod_common::patch::Arith::Stored);
+        let ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0, 1000);
+        let snap = ps.to_wire(&PlayerState2::default());
+        let run = |oldest: i32, step: usize| {
+            let cmds: VecDeque<UserCmd2> = (oldest..=2320)
+                .step_by(step)
+                .map(|t| UserCmd2 {
+                    server_time: t,
+                    forward_move: 127,
+                    ..Default::default()
+                })
+                .collect();
+            let mut p = Cod2Predictor::default();
+            let v = p.predict(&snap, &cmds, None, &world, &[], None, 0.0, 0.0);
+            (cmds.len(), v.unwrap().ps.origin.x, p.stats.misses)
+        };
+        let (_, full, misses) = run(1008, 8);
+        assert_eq!(misses, 0);
+        let (kept, x, misses) = run(1300, 4);
+        assert_eq!((kept, misses), (KEPT_CMDS, 1));
+        assert!(full > 50.0 && (x - full).abs() < 12.0, "{x}, {full}");
     }
 
     /// Any case and only the names pmove reads; a value past the domain is

@@ -213,8 +213,8 @@ impl Replay {
 
 #[derive(Default)]
 pub struct Predictor {
-    /// Frames drawn unpredicted because the cmd history did not reach back
-    /// to the snapshot's `commandTime`.
+    /// Replays whose cmd history did not reach back to the snapshot's
+    /// `commandTime`.
     pub misses: u64,
     /// Last frame's predicted `commandTime` and origin, uncorrected and
     /// carried to that `commandTime` by its ground mover.
@@ -270,8 +270,7 @@ impl Predictor {
     /// `ps` is the newest snapshot's playerstate, ours, `bodies` what it
     /// clips against besides the map ([`solid_bodies`]), and `movers` its
     /// brush models with its serverTime; `None` when its `pm_type` is not one
-    /// the client predicts, or when the cmd history no longer reaches back
-    /// to its `commandTime` (a miss).
+    /// the client predicts, or before the first cmd.
     #[expect(clippy::too_many_arguments)]
     pub fn predict(
         &mut self,
@@ -366,8 +365,8 @@ impl Predictor {
     }
 
     /// A new snapshot or moved bodies: rebuild from the snapshot, replay every
-    /// cmd past its `commandTime`, and ease out what it corrected. False on a
-    /// miss.
+    /// cmd past its `commandTime`, and ease out what it corrected. False
+    /// without a cmd.
     fn replay_snapshot(
         &mut self,
         p: &Cod1Wire,
@@ -385,14 +384,13 @@ impl Predictor {
         }
         self.teleport = Some(teleport);
 
-        // Losing only the cmd at `commandTime` costs its seeded fields, not
-        // the base; anything older than that is a gap.
-        let reaches = ring
-            .since(i32::MIN)
-            .next()
-            .is_some_and(|oldest| oldest.server_time <= command_time + CMD_MS);
-        if !reaches {
+        // The oldest kept cmd runs a gap whole (cgame 0x300295a6..0x300296db).
+        // Losing only the cmd at `commandTime` costs its seeded fields.
+        let oldest = ring.since(i32::MIN).next().map(|c| c.server_time);
+        if oldest.is_none_or(|t| t > command_time + CMD_MS) {
             self.misses += 1;
+        }
+        if oldest.is_none() {
             self.snap();
             return false;
         }
@@ -700,47 +698,27 @@ mod tests {
     }
 
     #[test]
-    /// A miss is `None`, so the caller draws the interpolated snapshots.
-    fn history_gap_draws_the_snapshot() {
+    fn a_history_gap_is_replayed_by_the_oldest_cmd() {
         let world = test_world(&[]);
         let snap = standing(5000, 0.0);
-        let run = |oldest: i32| {
+        let run = |r: CmdRing| {
             let mut pr = Predictor::default();
-            let r = ring((oldest..=5200).step_by(8), true);
-            (
-                pr.predict(P, &snap, &r, &world, &[], &still(), &[], 0.0),
-                pr.misses,
-            )
+            let v = pr.predict(P, &snap, &r, &world, &[], &still(), &[], 0.0);
+            (v.map(|v| v.origin.x), pr.misses)
         };
+        let from = |oldest: i32| run(ring((oldest..=5400).step_by(8), true));
 
-        let (v, misses) = run(5008);
-        assert!(
-            v.unwrap().origin.x > 10.0,
-            "a history from commandTime + 8 replays"
-        );
-        assert_eq!(misses, 0);
-        let (v, misses) = run(5016);
-        assert!(v.is_none(), "oldest at commandTime + 16 is a gap");
-        assert_eq!(misses, 1);
-        let (v, misses) = run(5100);
-        assert!(v.is_none());
-        assert_eq!(misses, 1);
-
-        let mut pr = Predictor::default();
-        assert!(
-            pr.predict(
-                P,
-                &snap,
-                &CmdRing::default(),
-                &world,
-                &[],
-                &still(),
-                &[],
-                0.0
-            )
-            .is_none()
-        );
-        assert_eq!(pr.misses, 1);
+        let (full, misses) = from(5008);
+        let full = full.unwrap();
+        assert!(full > 50.0, "{full}");
+        assert_eq!(misses, 0, "a history from commandTime + 8 is no gap");
+        for oldest in [5016, 5104, 5304] {
+            let (x, misses) = from(oldest);
+            let x = x.unwrap();
+            assert!((x - full).abs() < 12.0, "{oldest}: {x}, {full}");
+            assert_eq!(misses, 1, "{oldest}");
+        }
+        assert_eq!(run(CmdRing::default()), (None, 1));
     }
 
     /// An unchanged snapshot runs only the cmd built since the last frame,

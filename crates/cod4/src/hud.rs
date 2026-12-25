@@ -193,7 +193,7 @@ impl Scores {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     /// `h`: a chat line, `i`: a team chat line, each localized.
-    Chat(String),
+    Chat { team: bool, text: String },
     /// `e`, `f`: a game message (`iPrintLn`).
     GameMessage(String),
     /// `c`, `g`: a bold game message (`iPrintLnBold`, announcements).
@@ -226,7 +226,10 @@ impl Command {
         let args = tokenize(&text);
         let arg = |i: usize| args.get(i).cloned().unwrap_or_default();
         Some(match args.first()?.chars().next()? {
-            'h' | 'i' => Command::Chat(arg(1)),
+            c @ ('h' | 'i') => Command::Chat {
+                team: c == 'i',
+                text: arg(1),
+            },
             'e' | 'f' => Command::GameMessage(arg(1)),
             'c' | 'g' => Command::BoldMessage(arg(1)),
             'b' => Command::Scores(Scores::parse(&args)),
@@ -1252,7 +1255,10 @@ mod tests {
     fn commands_by_their_first_character() {
         assert_eq!(
             Command::parse(b"h \"hi\""),
-            Some(Command::Chat("hi".into()))
+            Some(Command::Chat {
+                team: false,
+                text: "hi".into()
+            })
         );
         assert_eq!(
             Command::parse(b"d 1343 mp_spawn_usa"),
