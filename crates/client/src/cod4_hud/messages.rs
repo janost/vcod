@@ -22,9 +22,9 @@ use crate::play::cod4::{Cod4Session, client_name, ent_u32};
 
 impl Cod4Hud {
     /// `CG_Obituary`: a kill line in
-    /// game message window 0, `^8` for the drawn player's team and `^9`
-    /// for the other, and a centre print for the drawn player's kill or
-    /// death; nothing in the killcam (`ps.deltaTime` set).
+    /// game message window 0, `^8` for the team of `own`, our client, and
+    /// `^9` for the other, and a centre print for the drawn player's kill
+    /// or death; nothing in the killcam (`ps.deltaTime` set).
     pub(super) fn obituary(&mut self, snap: &Snapshot, e: &EntityState, own: u32, now: i32) {
         let victim = ent_u32(e, "otherEntityNum");
         let attacker = ent_u32(e, "attackerEntityNum");
@@ -51,14 +51,15 @@ impl Cod4Hud {
         let icon = self.kill_icon(parm);
         if !in_killcam {
             let teammate = attacker_c.is_some_and(|a| team(a) != 0 && team(a) == team(v));
-            let tail = if teammate { "\u{14}CGAME_TEAMMATE" } else { "" };
-            let print = if attacker == own && attacker != victim {
-                Some(format!("CGAME_YOUKILLED\u{15}{victim_name}{tail}"))
-            } else if victim == own && attacker_c.is_some() && attacker != victim {
-                let name = attacker_name.as_ref().map_or("", |(n, _)| n.as_str());
-                Some(format!("CGAME_YOUWEREKILLED\u{15}{name}{tail}"))
-            } else {
-                None
+            let drawn = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+            let print = match &attacker_name {
+                Some(_) if attacker == drawn => {
+                    Some(obituary_print("CGAME_YOUKILLED", &victim_name, teammate))
+                }
+                Some((name, _)) if victim == drawn => {
+                    Some(obituary_print("CGAME_YOUWEREKILLED", name, teammate))
+                }
+                _ => None,
             };
             if let Some(p) = print {
                 self.counts.center_prints += 1;
@@ -114,6 +115,16 @@ impl Cod4Hud {
 
     fn weapon_name(&self, n: u32) -> Option<String> {
         self.weapons.get((n as usize).checked_sub(1)?).cloned()
+    }
+}
+
+/// The obituary's centre print before localization (`iw3mp.exe` 0x435819):
+/// the other player's name alone, or for a teammate `&&2`, his word, first.
+fn obituary_print(key: &str, name: &str, teammate: bool) -> String {
+    if teammate {
+        format!("{key}\u{15}^1&&2^7 {name}^7\u{14}CGAME_TEAMMATE")
+    } else {
+        format!("{key}\u{15}{name}")
     }
 }
 
@@ -611,6 +622,55 @@ mod tests {
         assert!((4900..=5100).contains(&span(&icon)), "{}", span(&icon));
         assert!((4900..=5100).contains(&span(&centre)), "{}", span(&centre));
         assert!(icon[0] < 50_000 && centre[0] < 50_000);
+    }
+
+    #[test]
+    fn a_team_kills_centre_print_names_the_teammate() {
+        let mut loc = vcod_common::localize::Localized::default();
+        loc.insert("CGAME_YOUKILLED", "You killed &&1");
+        loc.insert("CGAME_YOUWEREKILLED", "Killed by &&1");
+        loc.insert("CGAME_TEAMMATE", "TEAMMATE");
+        let print = |key, teammate| loc.message(&obituary_print(key, "Bob", teammate));
+        assert_eq!(
+            print("CGAME_YOUKILLED", true),
+            "You killed ^1TEAMMATE^7 Bob^7"
+        );
+        assert_eq!(
+            print("CGAME_YOUWEREKILLED", true),
+            "Killed by ^1TEAMMATE^7 Bob^7"
+        );
+        assert_eq!(print("CGAME_YOUKILLED", false), "You killed Bob");
+    }
+
+    /// The centre print goes to the drawn player, whoever that is, the
+    /// line's colours by our own team (cod4-hud.md 3).
+    #[test]
+    fn a_followed_players_kill_prints_for_the_follower() {
+        use crate::cod4_scoreboard::tests::{client, snapshot};
+        let mut snap = snapshot(vec![
+            client(0, 1, 0, "Victim"),
+            client(1, 2, 0, "Killer"),
+            client(2, 2, 0, "Me"),
+        ]);
+        let mut e = EntityState::default();
+        e.0[1] = 17;
+        for (name, v) in [("otherEntityNum", 0), ("attackerEntityNum", 1)] {
+            let f = EntityState::table(17).iter().find(|f| f.name == name);
+            e.0[f.unwrap().word()] = v;
+        }
+        let drawn = vcod_cod4::ps_word!("clientNum");
+        snap.ps.words.resize(drawn + 1, 0);
+        let mut print = |by: u32| {
+            snap.ps.words[drawn] = by;
+            let mut hud = Cod4Hud::default();
+            hud.obituary(&snap, &e, 2, 0);
+            let line = &hud.windows[0][0].pieces;
+            assert_eq!(line[0], Piece::Text("^8Killer^7 ".into()));
+            hud.center.map(|(t, _)| t)
+        };
+        assert_eq!(print(1).as_deref(), Some("CGAME_YOUKILLEDVictim"));
+        assert_eq!(print(0).as_deref(), Some("CGAME_YOUWEREKILLEDKiller"));
+        assert_eq!(print(2), None);
     }
 
     #[test]
