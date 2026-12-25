@@ -91,7 +91,7 @@ Read the pointer that matches what you are doing:
   for `///`, 10 for `//!`. A test gets at most 2, for its retail source or the
   reason for an odd input: the name says the rest. Retail facts go into the
   research doc, history and measurements into the commit body. No map spots,
-  seeds, dates or ids.
+  seeds, dates or ids, and no dash as punctuation.
 - Before a merge, grep AGENTS.md, README.md and `docs/` (research aside) for
   each flag, cvar and behaviour the branch changed, and fix the hits on the
   branch. The README stays short. What bots do goes into `docs/bots.md` only.
