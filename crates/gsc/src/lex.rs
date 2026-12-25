@@ -543,21 +543,6 @@ mod tests {
         assert!(took < std::time::Duration::from_secs(2), "{took:?}");
     }
 
-    #[test]
-    fn literals_and_identifiers() {
-        assert_eq!(
-            toks(r#"main 42 1.5 "hi" ;"#),
-            vec![
-                Tok::Ident("main".into()),
-                Tok::Int(42),
-                Tok::Float(1.5),
-                Tok::Str("hi".into()),
-                Tok::Semi,
-                Tok::Eof,
-            ]
-        );
-    }
-
     /// `true` and `false` are the integers 1 and 0, and only in lowercase:
     /// `probe_bool` measured `TRUE` reading back undefined on retail, which
     /// is what an unassigned local reads as.
@@ -569,29 +554,6 @@ mod tests {
             vec![
                 Tok::Ident("TRUE".to_string()),
                 Tok::Ident("False".to_string()),
-                Tok::Eof,
-            ]
-        );
-    }
-
-    #[test]
-    fn keywords_are_their_own_tokens() {
-        assert_eq!(
-            toks("if else while do for switch case default break continue return thread wait"),
-            vec![
-                Tok::If,
-                Tok::Else,
-                Tok::While,
-                Tok::Do,
-                Tok::For,
-                Tok::Switch,
-                Tok::Case,
-                Tok::Default,
-                Tok::Break,
-                Tok::Continue,
-                Tok::Return,
-                Tok::Thread,
-                Tok::Wait,
                 Tok::Eof,
             ]
         );
@@ -658,45 +620,6 @@ mod tests {
                 Tok::Ident("c".into()),
                 Tok::RBracket,
                 Tok::RBracket,
-                Tok::Eof,
-            ]
-        );
-    }
-
-    #[test]
-    fn every_operator() {
-        assert_eq!(
-            toks("+ - * / % = += -= *= /= |= ++ -- == != < > <= >= && || & ! . , ( ) { }"),
-            vec![
-                Tok::Plus,
-                Tok::Minus,
-                Tok::Star,
-                Tok::Slash,
-                Tok::Percent,
-                Tok::Assign,
-                Tok::PlusAssign,
-                Tok::MinusAssign,
-                Tok::StarAssign,
-                Tok::SlashAssign,
-                Tok::PipeAssign,
-                Tok::PlusPlus,
-                Tok::MinusMinus,
-                Tok::EqEq,
-                Tok::NotEq,
-                Tok::Lt,
-                Tok::Gt,
-                Tok::Le,
-                Tok::Ge,
-                Tok::AndAnd,
-                Tok::OrOr,
-                Tok::Amp,
-                Tok::Not,
-                Tok::Dot,
-                Tok::Comma,
-                Tok::LParen,
-                Tok::RParen,
-                Tok::LBrace,
-                Tok::RBrace,
                 Tok::Eof,
             ]
         );

@@ -49,7 +49,7 @@ Tools, run on the stock paks extracted in iwd order (`iw_00..15`, then the
   tech.json`: the census of section 8.
 - `vcod_cod2::material` parses the same files from the iwds; its
   `crates/cod2/tests/material_stock.rs` (with `COD2_DIR`) repeats the
-  counts and the census below.
+  counts below.
 - `vcod_cod2::materials` compiles each material into vcod's neutral
   `Material`: the lit technique of 4.1, its first pass statemap applied
   to the material's `stateBits`, read as one CoD1-style stage (colour
@@ -68,8 +68,7 @@ Tools, run on the stock paks extracted in iwd order (`iw_00..15`, then the
   stage. The stock materials of 24 sets (objective, the renderer's
   post-effect materials, distortion, the shadow cookie sets) take the
   colour-map-only fallback; `materials::fallback_use` says which of them
-  default play shows (9.11), and `crates/cod2/tests/materials_lib.rs`
-  reports them.
+  default play shows (9.11), and `materials::Report` counts them.
 
 ## 1. Loading
 
@@ -566,7 +565,7 @@ census). Six `misc_model`s spell their xmodel in another case
 (`prop_barrel_BLACK_snow` four times, `prop_barrel_WHITE` twice). The
 Python tool on a case-sensitive extract drops them and counts 38,249
 references; the engine's case-blind lookup counts 38,267 (VERIFIED,
-`material_stock.rs`). The table uses the Python count; the 18 do not move
+census over the iwds). The table uses the Python count; the 18 do not move
 its first two rows.
 
 World, 1,646,795 triangles, 83% of them lightmapped:
@@ -707,8 +706,8 @@ Per family:
   toujane's window shadows (`adobe_top`) 225 (VERIFIED, DXT endpoints
   averaged), so a multiply drawn as an alpha blend paints them near white.
   On mp_carentan 8 `effect_multiply` materials cover 26,729 world
-  triangles, on mp_toujane 3 cover 4,404 (VERIFIED, census in
-  `crates/cod2/tests/world_blends.rs`). vcod draws them through the
+  triangles, on mp_toujane 3 cover 4,404 (VERIFIED, census of the two
+  maps' surfaces and `materials/*`). vcod draws them through the
   stage path's `Multiply` variant (`fs_multiply`, `Material::vertex_multiply`)
   in one pass, fading the factor to white with the fog in place of pass 2.
 - Blend layer (`phong_blend*` sets, `lmap_a*` techniques): the material's
@@ -1020,9 +1019,8 @@ What vcod draws (`crates/client/src/cod2_light.rs`, `vcod_cod2::lightgrid`):
   of `_a`, `_s`, `_dtl` and `_scroll` (VERIFIED, the `.techset` files).
   Over the stock materials whose set has one, 915 take plain `lprobe`,
   401 `_s`, 336 `_a`, 210 `_dtl`, the rest the combinations, 15 a
-  `_scroll`, and 4 `lprobe_flag_a_s` (VERIFIED, census
-  `model_materials_take_their_probe_technique` in
-  `crates/cod2/tests/materials_lib.rs`). The technique routes position,
+  `_scroll`, and 4 `lprobe_flag_a_s` (VERIFIED, census of
+  `materials/*` and `techniquesets/*.techset`). The technique routes position,
   colour, texcoord, normal, and the tangent and binormal as texcoords 1
   and 2 (VERIFIED, `lprobe_s.tech`); `lprobe_a.tech` binds no specular
   map.
@@ -1130,8 +1128,8 @@ and its `R_RenderScene` queues only type 21 for the emissive pass
   `Add, SrcAlpha, One` (VERIFIED, files). A blend that reads no source
   alpha would show no feather; no stock feathered material has one
   (INFERRED, census blends).
-- Census over the stock materials (VERIFIED, `feather_census.rs` with
-  `COD2_DIR`): 33 materials feather, 225 other emissive ones do not.
+- Census over the stock materials (VERIFIED, `materials/*` and
+  `techniquesets/*.techset`): 33 materials feather, 225 other emissive ones do not.
   `effect_zfeather` 10, `effect_zfeather_nofog` 12, `effect_zfeather_add`
   2, `effect_zfeather_add_nofog` 8, `effect_zfeather_outdoor` 1;
   `featherParms.x` 0.025 on 20 of them, the rest 0.0125, 0.1, 0.2, 0.25
@@ -1181,8 +1179,8 @@ and its `R_RenderScene` queues only type 21 for the emissive pass
 - A probe set's static model technique (`lightprobe smodel cached`, type
   15) is `lprobe_smc` plus the same `_a`, `_s` and `_dtl` switches as its
   `lightprobe` one; the `_scroll` and flag sets' cached technique carries
-  the switches without them (VERIFIED, census
-  `model_materials_take_their_probe_technique`, every stock probe set).
+  the switches without them (VERIFIED, census of every stock
+  `techniquesets/*.techset`).
   `lprobe_smc_s.tech` routes the normal and specular maps, the tangent
   and binormal, and `code.texcoord[1]` as texcoord 3, the lighting
   coords (VERIFIED, file).
@@ -1381,7 +1379,8 @@ The receivers and the dynamic shadow.
   the decompile and the plane table at 0x101904a8). No cgame path read
   sets 0x100, so only BSP surfaces receive (INFERRED). The
   `phong_replace*` sets, `ambient_replace` and `phong_add` name technique
-  32, every other set none (VERIFIED, `cookie_census`: 1,885 materials).
+  32, every other set none (VERIFIED, census of `techniquesets/*.techset`:
+  1,885 materials).
 - They draw into render target 3, `$dynamic_shadows`, screen sized
   (0x10023110; RT 3 is `dx + 0x2c30 + 3 * 0x14`, the slot 0x101d485c the
   image pointer goes to), cleared white before the first cookie's
@@ -1502,8 +1501,8 @@ vcod's port.
   target 9; `glowApply` is (sky bleed or 0 without a sky, 0, 0, bloom),
   and the material `glow_apply_sky_bleed` when the sky bleed is not 0,
   else `glow_apply_bloom` (VERIFIED, `rgp + 0x10d8` / `+ 0x10dc`). Their
-  blends are One, One and One, InvSrcAlpha (VERIFIED,
-  `fallback_sets_are_classified_and_code_blends_match`).
+  blends are One, One and One, InvSrcAlpha (VERIFIED, the two materials'
+  `stateBits`).
 - That `renderTargetSize` is the bound target's size is INFERRED
   (`RB_SetRenderTarget` 0x000ce9ce stores the target's size).
 - The HLSL (VERIFIED, the files): `glow_setup` reads four bilinear taps
@@ -1559,7 +1558,7 @@ vcod's port.
 - `shell_shock.hlsl`: the feedback times the vertex colour, its rgb
   `lerp(c, dot(c, (0.299, 0.587, 0.114)), 0.25)`, alpha the vertex
   alpha; the `shellshock` material blends SrcAlpha, InvSrcAlpha (VERIFIED,
-  the file and `fallback_sets_are_classified_and_code_blends_match`).
+  the file and the material's `stateBits`).
 - vcod: `screen_blend` takes the capture a quarter of the way to its
   luminance on a CoD2 map (`COD2_DESATURATE`).
   `cod2_blend_desaturates_the_capture_as_the_hlsl_does` matches the HLSL
@@ -1578,7 +1577,7 @@ fallback; only the visible ones log a warning (9.13). The rest:
   `shadowcookieblur` (0x101d1b54) is the blur's stretch (`0x10030d70`)
   (VERIFIED, the DLL's only reads of the three slots). No pak holds
   `shadowoverlay.techset`, and no code slot names a material of it
-  (VERIFIED, `materials_lib` and the DLL's strings). The `objective` set names
+  (VERIFIED, the material files and the DLL's strings). The `objective` set names
   `objective_base` for its lightmap and light probe types only (VERIFIED,
   the `.techset`): models draw its pulse (9.4); a static model has no
   cached technique and draws nothing (9.2); no stock MP map's world names
