@@ -82,12 +82,12 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
         let end = since(t0) + Duration::from_millis(3500);
         while since(t0) < end {
             let now = frame(&mut hud, s);
-            let dk = hud.damage_kick();
-            kick_last = dk.view(now - dk.time, 0.0, false);
+            s.damage_kick = hud.damage_kick();
+            let Some(scene) = s.scene() else { continue };
+            kick_last = (scene.drawn_angles - scene.angles).to_array();
             if kick_last[2].abs() > kick_peak[2].abs() {
                 kick_peak = kick_last;
             }
-            let Some(scene) = s.scene() else { continue };
             health = health.min(s.client().snapshots.last().unwrap().ps.stats[0]);
             let a = hud.low_health_alpha(now);
             if a > alpha {

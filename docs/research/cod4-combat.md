@@ -391,7 +391,9 @@ constants; the algebra between them is INFERRED.
   - `BG_CalculateViewAngles`: damage kick; an overlay weapon's idle drift
     and walk bob scaled by the sight; the sighted view bob
     (`fWeaponPosFrac * adsViewBobMult` (+0x44c) of the bob factors at the
-    flat speed, capped at 45, off a turret).
+    flat speed, capped at 45, off a turret). The idle factor this half
+    eases is dropped, the gun's half keeps its own. VERIFIED
+    (cod4-client-view.md 17, with the client's copy of the function).
   - `BG_CalculateWeaponAngles`: lean roll (-2 times the lean fraction);
     `frac * adsAimPitch` (+0x6cc); movement tilt (the stance's `*Rot`
     (+0x240, +0x264, +0x288) past its `*RotMinSpeed` (+0x2b0..), eased at

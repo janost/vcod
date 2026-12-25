@@ -604,7 +604,7 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
 
 /// One frame of a live kick test: the step, the scene (which steps
 /// the kicks), the fired events dropped; the scene.
-fn kick_frame(s: &mut Cod4Session, t0: Instant) -> Option<Scene> {
+pub(super) fn kick_frame(s: &mut Cod4Session, t0: Instant) -> Option<Scene> {
     s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
     s.take_commands();
     let scene = s.scene();

@@ -103,12 +103,15 @@ pub struct Scene {
     /// ([`crosshair_scan`]).
     pub crosshair_hit: Option<CrosshairHit>,
     pub eye: Vec3,
-    /// The view weapon's lighting origin: the eye before its floor, the
-    /// origin raised by `viewHeightCurrent` and leaned 16 and 20
+    /// The view weapon's lighting origin: the feet raised by
+    /// `viewHeightCurrent` and leaned 16 and 20
     /// (`CG_AddViewWeapon`, iw3mp.exe 0x456dd7, cod4-world.md 3.3).
     pub light_eye: Vec3,
-    /// Pitch, yaw, roll.
+    /// `ps.viewangles`: pitch, yaw, roll.
     pub angles: Vec3,
+    /// `cg.refdefViewAngles` before an earthquake: [`Self::angles`] with
+    /// the sway, the bob and the damage kick on them.
+    pub drawn_angles: Vec3,
     pub entities: Vec<Drawn>,
     /// The map's dynamic entities that draw: the def's index and the pose
     /// (`vcod_cod4::dynent`).
@@ -183,8 +186,6 @@ impl Cod4Session {
         let old_ps = if reset { &new.ps } else { &old.ps };
         let f = |ps: &PlayerState, name: &str| ps_f32(ps, name);
         let lerp1 = |name: &str| f(old_ps, name) + (f(&new.ps, name) - f(old_ps, name)) * frac;
-        let mut view_height = lerp1("viewHeightCurrent");
-        let mut eye = vec3(|k| lerp1(&format!("origin[{k}]"))) + Vec3::Z * view_height;
         // Our own view is the newest cmd's over the next snapshot's
         // `delta_angles` (`PM_UpdateViewAngles`, unlerped); one we follow
         // (the killcam) lerps its own.
@@ -527,42 +528,62 @@ impl Cod4Session {
             }
             self.kick_seen = self.fired.len();
         }
-        let mut velocity = Vec3::new(lerp1("velocity[0]"), lerp1("velocity[1]"), 0.0);
-        let mut feet = vec3(|k| lerp1(&format!("origin[{k}]")));
-        if let Some(p) = &predicted {
-            let ps = &p.ps;
-            feet = p.origin;
-            view_height = ps.view_height_current;
-            eye = p.origin + Vec3::Z * view_height;
-            angles = Vec3::from_array(ps.view_angles);
-            velocity = ps.velocity;
+        // The predicted playerstate, else `CG_InterpolatePlayerState`'s
+        // (0x446fb0): the newer one with these lerped.
+        let ps = match &predicted {
+            Some(p) => pm::PlayerState {
+                origin: p.origin,
+                ..p.ps.clone()
+            },
+            None => {
+                let [a, b] = [old_ps, &new.ps].map(pm::PlayerState::from_wire);
+                let lerp = |a: f32, b: f32| a + (b - a) * frac;
+                let ahead = b.bob_cycle.wrapping_sub(a.bob_cycle) & 0xff;
+                pm::PlayerState {
+                    bob_cycle: (a.bob_cycle & 0xff) + (ahead as f32 * frac) as i32,
+                    origin: a.origin + (b.origin - a.origin) * frac,
+                    velocity: a.velocity + (b.velocity - a.velocity) * frac,
+                    view_angles: angles.to_array(),
+                    view_height_current: lerp(a.view_height_current, b.view_height_current),
+                    leanf: lerp(a.leanf, b.leanf),
+                    weapon_pos_frac: lerp(a.weapon_pos_frac, b.weapon_pos_frac),
+                    ..b
+                }
+            }
+        };
+        let feet = ps.origin;
+        let view_height = ps.view_height_current;
+        angles = Vec3::from_array(ps.view_angles);
+        let mut eye = feet + Vec3::Z * view_height;
+        let mut light_eye = eye;
+        if ps.leanf != 0.0 {
+            light_eye = vcod_common::pmove::aim::add_lean(
+                eye,
+                vcod_common::x87::radians(angles.y),
+                ps.leanf,
+                vcod_common::patch::Arith::Msvc,
+            );
         }
-        // `CG_OffsetFirstPersonView`'s landing dip, then its lean
-        // (`AddLeanToPosition` with 16
-        // and 20, nothing rolls the view), then the floor 8 over the feet
-        // (cod4-client-view.md 7).
         let land = self.kick.landing(render_time);
         // In third person `CG_CalcViewValues` skips the whole first-person
         // offset (0x451c69..0x451c77): the eye is the origin raised by
         // the view height alone.
         let third = cod4_third_person::rendering(self.third_person, u("pm_type"));
-        // Not on a gun (`eFlags` 0x300, 0x450063).
-        if !third && u("eFlags") & 0x300 == 0 {
-            eye.z += cod4_kick::eye_dip(land);
-        }
-        let leanf = predicted.as_ref().map_or(lerp1("leanf"), |p| p.ps.leanf);
-        let leaned = leanf != 0.0 && !third;
-        if leaned {
-            eye = vcod_common::pmove::aim::add_lean(
-                eye,
-                vcod_common::x87::radians(angles.y),
-                leanf,
-                vcod_common::patch::Arith::Msvc,
-            );
-        }
-        let light_eye = eye;
-        if leaned {
-            eye.z = eye.z.max(feet.z + 8.0);
+        let mut drawn_angles = angles;
+        // `CG_OffsetFirstPersonView` (0x450050, cod4-client-view.md 17).
+        if ps.pm_type == pm::pm_type::INTERMISSION {
+            eye = feet;
+        } else if !third && ps.e_flags & pm::ef::TURRET == 0 {
+            let defs = self.level_defs.as_ref().map(|(_, d)| d as &dyn WeaponDefs);
+            let aim = predicted.as_ref().map(|p| p.aim);
+            let hit = self.damage_kick;
+            drawn_angles += Vec3::from(self.kick.view_offsets(&ps, defs, aim, hit, render_time));
+            let raised = pm::PlayerState {
+                view_height_current: view_height + cod4_kick::eye_dip(land),
+                view_angles: drawn_angles.to_array(),
+                ..ps.clone()
+            };
+            eye = pm::aim::view_origin(&raised, render_time);
         }
         let pick = |pred: fn(&pm::PlayerState) -> u32, name: &str| {
             predicted.as_ref().map_or(u(name), |p| pred(&p.ps))
@@ -583,20 +604,15 @@ impl Cod4Session {
             weaponstate: pick_armed(|p| p.weapon_state as u32, "weaponstate"),
             weapon_time: pick_armed(|p| p.weapon_time as u32, "weaponTime") as i32,
             pos_frac: armed.map_or(lerp1("fWeaponPosFrac"), |p| p.ps.weapon_pos_frac),
-            bob_cycle: pick(|p| p.bob_cycle as u32, "bobCycle") & 0xff,
-            xyspeed: predicted
-                .as_ref()
-                .map_or(velocity.length(), |p| cod4_predict::xyspeed(&p.ps)),
+            bob_cycle: ps.bob_cycle as u32 & 0xff,
+            xyspeed: pm::aim::get_speed(&ps, render_time),
             speed: u("speed") as i32 as f32,
             view_height_target: pick(|p| p.view_height_target as u32, "viewHeightTarget") as i32,
-            view_height_current: predicted
-                .as_ref()
-                .map_or(f(&new.ps, "viewHeightCurrent"), |p| {
-                    p.ps.view_height_current
-                }),
-            leanf: predicted.as_ref().map_or(lerp1("leanf"), |p| p.ps.leanf),
+            view_height_current: view_height,
+            leanf: ps.leanf,
             viewmodel_index: u("viewmodelIndex"),
             angles,
+            drawn_angles,
             ammoclip: armed.map_or(new.ps.ammoclip, |p| p.ps.ammoclip),
             weapon_models: new.ps.weapon_models,
             aim_spread_scale: armed.map_or(f(&new.ps, "aimSpreadScale"), |p| p.ps.aim_spread_scale),
@@ -663,7 +679,7 @@ impl Cod4Session {
                 clip: &w.clip,
                 solids: &self.shot_solids,
             };
-            crosshair_scan(&world, eye, angles, view.client_num, team, |n| {
+            crosshair_scan(&world, eye, drawn_angles, view.client_num, team, |n| {
                 self.shot_solids
                     .iter()
                     .find(|s| s.number == n)
@@ -690,6 +706,7 @@ impl Cod4Session {
             eye,
             light_eye,
             angles,
+            drawn_angles,
             entities,
             dynents,
             server_time: new.server_time.raw(),

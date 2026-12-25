@@ -445,6 +445,84 @@ fn cod4_live_own_rounds_stop_on_a_car_where_the_servers_do() {
     }
 }
 
+/// Rounds up a scope, strafing and then with the breath held: each leaves
+/// along the view drawn before the shot, from the eye drawn with it.
+#[test]
+fn cod4_live_a_scoped_round_leaves_along_the_drawn_view() {
+    use crate::play::input::Action;
+    let sets = [
+        ("scr_game_playerwaittime", "1"),
+        ("scr_game_matchstarttime", "1"),
+    ];
+    let class = "sniper_mp,0";
+    let Some(out) = live_join_as(
+        "mp_crash",
+        crash_world(),
+        &sets,
+        class,
+        |s, spawned, t0, tx| {
+            spawned.as_ref()?;
+            let mut drawn = Vec::new();
+            let mut frame = |s: &mut Cod4Session| {
+                let scene = super::live_play::kick_frame(s, t0)?;
+                let ps = s.last_predicted.as_ref()?;
+                drawn.push((ps.command_time, scene.eye, scene.drawn_angles, scene.angles));
+                Some(ps.weapon_pos_frac)
+            };
+            let end = since(t0) + Duration::from_secs(30);
+            while since(t0) < end && frame(s) != Some(1.0) {
+                s.input.key(Action::Ads, true);
+            }
+            let start = since(t0);
+            while since(t0) - start < Duration::from_millis(9000) {
+                let ms = (since(t0) - start).as_millis();
+                let strafes = ms < 5000;
+                s.input.key(Action::Left, strafes && ms % 1000 < 500);
+                s.input.key(Action::Right, strafes && ms % 1000 >= 500);
+                s.input.key(Action::HoldBreath, !strafes);
+                s.input
+                    .key(Action::Attack, (700..800).contains(&(ms % 2200)));
+                frame(s);
+            }
+            let (stx, srx) = std::sync::mpsc::channel();
+            tx.send(Ctl::Shots(stx)).ok()?;
+            let shots = loop {
+                frame(s);
+                if let Ok(shots) = srx.try_recv() {
+                    break shots;
+                }
+            };
+            Some((drawn, shots))
+        },
+    )
+    .flatten() else {
+        return;
+    };
+    let (drawn, shots) = out;
+    assert!(shots.len() >= 3, "{shots:?}");
+    let forward = |a: Vec3| vcod_common::x87::angle_vectors(a)[0];
+    let mut swayed = 0.0f32;
+    for (t, start, aimed, _) in &shots {
+        let k = drawn.partition_point(|d| d.0 < *t);
+        let (_, _, view, still) = drawn[k - 1];
+        let eye = drawn[k].1;
+        let aim = (*aimed - *start).normalize();
+        let off = aim.cross(forward(view)).length().to_degrees();
+        let unswayed = aim.cross(forward(still)).length().to_degrees();
+        println!(
+            "{t}: {off} deg, {unswayed} off the bare view, eye {}",
+            eye - *start
+        );
+        assert!(off < 0.03, "round at {t}: {off} degrees off the drawn view");
+        assert!(
+            eye.distance(*start) < 0.1,
+            "round at {t}: {start} from {eye}"
+        );
+        swayed = swayed.max(unswayed);
+    }
+    assert!(swayed > 0.1, "no round swayed: {swayed}");
+}
+
 fn rounds_on_the_bot(sighted: bool, hurt: bool) {
     use crate::cod4_fx::OwnView;
     use crate::play::input::Action;

@@ -310,6 +310,8 @@ pub struct Cod4Session {
     /// The recoil and the landing dip (`play::cod4_kick`), and how many of
     /// [`Self::fired`] they have taken.
     pub kick: cod4_kick::Cod4Kick,
+    /// The last hit's kick, which the drawn view eases in.
+    pub(crate) damage_kick: cod4_kick::DamageKick,
     kick_seen: usize,
     /// The snapshots a live session keeps when it sheds
     /// ([`KEEP_SNAPSHOTS`]; a test sheds sooner).
@@ -443,6 +445,7 @@ impl Cod4Session {
             last_predicted: None,
             packet_due: false,
             kick: Default::default(),
+            damage_kick: Default::default(),
             kick_seen: 0,
             keep_snapshots: KEEP_SNAPSHOTS,
             physics: Default::default(),

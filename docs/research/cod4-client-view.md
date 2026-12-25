@@ -1240,8 +1240,8 @@ damage kick), each a client joined to vcod-server's `war` on mp_crash.
   VERIFIED (the branch). A gunner's rounds ring `EV_FIRE_WEAPON_MG42` on
   the gun's entity, not his playerstate (cod4-gsc.md 9.2), so
   `CG_FireWeapon`'s `isPlayer` test fails and no recoil kicks his view;
-  vcod takes only the playerstate's own fire events. INFERRED. vcod adds the
-  pitch to the camera and the roll to the draw.
+  vcod takes only the playerstate's own fire events. INFERRED. vcod: `Cod4Kick::view_offsets`
+  (section 17).
 - `BG_CalculateWeaponPosition_DamageKick` (0x41b2b0): factor
   `k = frac / 2 + 0.5`, deflect over `100 k` ms, return over `400 k`,
   under a sight's overlay `k (1 - frac * 0.75)` (0.75 at 0x70b0c8);
@@ -1358,10 +1358,10 @@ origin is +0x492e0 (0x797618), its axis +0x492ec (0x797624),
 from the predicted origin, runs the gunner's view (0x4507b0, section
 13), and then, unless third person, 0x450050 (0x451c69..0x451c77); it
 sets the axis from `refdefViewAngles` (0x5635c0) and, in third person,
-calls 0x44fb20 last (0x451c97..0x451ca5). VERIFIED (the calls). That
-0x450050 is `CG_OffsetFirstPersonView`, the view height, bob, lean,
-landing dip and kicks, is INFERRED (its gunner test at 0x450063,
-section 14). So in third person none of those move the view.
+calls 0x44fb20 last (0x451c97..0x451ca5). VERIFIED (the calls). 0x450050
+is `CG_OffsetFirstPersonView`, section 17: the view height, bob, lean,
+landing dip, sway and kicks. So in third person none of those move the
+view.
 
 0x44fb20 (`CG_OffsetThirdPersonView`), each step VERIFIED (the
 instructions and the constants):
@@ -1456,3 +1456,66 @@ INFERRED (their arguments and use).
   `play::cod4::tests::capture_view::kill_capture_dies_into_the_third_person_view`).
 - Left out: the vehicle-seat and entity-killcam arms of 16.2. The look
   is pending a hand check.
+
+## 17. The first-person view's offset
+
+`CG_OffsetFirstPersonView` (`iw3mp.exe` 0x450050, `cg` 0x74e338 in `edi`),
+VERIFIED (the instructions and the constants) but for the names:
+
+1. It returns at once for `cg.snap`'s `pm_type` 5 (0x450056), before the
+   view height, and on a gun (`eFlags` 0x300, 0x450063). So the
+   intermission's view stands at the origin itself.
+2. `BG_CalculateViewAngles` (0x41bf10) works the offsets out and they are
+   added to `refdefViewAngles` (0x4500fd..0x450138). It runs four parts in
+   order: the damage kick (0x41b8b0, 14.2); for a weapon with an
+   `overlayReticle` (+0x438) the idle drift (0x41ba20) and the walk bob
+   (0x41bc10), each times `fWeaponPosFrac`; the sight's view bob
+   (0x41bdf0), for a weapon with an `adsViewBobMult` (+0x44c) off a gun.
+   The arithmetic is the server's 0x806523e, part for part
+   (cod4-combat.md 3.2). The drift's scale is times `holdBreathScale`
+   (ps+0x5d4) too, and so is the step of its clock: a held breath stops
+   the scope.
+3. The eye: `viewHeightCurrent` on z, `BG_GetVerticalBobFactor` (0x41aa40)
+   on z, `BG_GetHorizontalBobFactor` (0x41ab00) along the right of the
+   angles as just turned (roll included), both at `bg_bobMax`
+   (0x734afc); the landing dip (14.3); `AddLeanToPosition` (0x5728c0) with
+   the turned yaw, 16 and 20; z held 8 over the feet (0x450375). The bob
+   cycle and the speed are worked out once a frame (0x451b36..0x451b53,
+   `BG_GetSpeed` is 0x414d80), and the gun reads the same speed.
+
+- **The idle factor** (`cg` +0x49290) is handed in by value: the eased one
+  is dropped, and only `CG_AddViewWeapon` writes one back (0x45734d), whose
+  easing stands still up a scope. The server does the same: gclient
+  +0x3148 is read at 0x80a5eb2 for the view's half, again at 0x80a5fda for
+  the gun's, and written from the gun's at 0x80a6110. VERIFIED (the loads
+  and stores of both binaries). So the factor up a scope is the one the
+  hip left: crouching with the scope up does not steady it.
+- **The clock** (`weapIdleTime`, `cg` +0x503f4) is stepped by both halves
+  and zeroed with the factor at 0x446139 and 0x446145, in `CG_Respawn`.
+  VERIFIED (the instructions).
+- **The gun** hangs on `ps.viewangles`, not on the turned view:
+  `CG_AddViewWeapon` multiplies its axis onto theirs (0x457256..0x457276),
+  while its place is off the turned view's axis and origin (0x4551f0 on
+  `cg` +0x50460, which 0x4508ff..0x450989 copies from the refdef). So the
+  damage kick, an earthquake and the sight's bob move the picture and not
+  the barrel. `cg.gunPitch` and `gunYaw` are that axis's up a sight
+  without an overlay, else the turned view's (0x45728f..0x45730b).
+  VERIFIED (the operands).
+- **Unpredicted**, `CG_InterpolatePlayerState` (0x446fb0) copies
+  `cg.nextSnap`'s playerstate and lerps `bobCycle` (up through 256, the
+  step truncated), `aimSpreadScale`, origin, velocity, view and delta
+  angles, `viewHeightCurrent`, `leanf` and `fWeaponPosFrac`. VERIFIED
+  (0x447010..0x447233).
+- The view weapon is lit from the feet raised by `viewHeightCurrent` and
+  leaned (0x456dd7..0x456e1d): no bob and no dip. VERIFIED (the
+  instructions).
+
+vcod: one port, `vcod_cod4::pmove::aim` (`AimState::view_offsets`,
+`view_origin`), which the server's rounds leave by. The clock and the
+factor are the predictor's, stepped by the cmd as the server's are, past
+the frame's own cmd (`Predicted::aim`); a view with no prediction steps
+them by the frame (`Cod4Kick::view_offsets`). So the view a frame draws is
+the one the next cmd's round leaves along.
+`cod4_live_a_scoped_round_leaves_along_the_drawn_view` holds an M40A3's
+rounds, strafing and with the breath held, to the frame's drawn view and
+eye. VERIFIED (the test). The look is pending a hand check.
