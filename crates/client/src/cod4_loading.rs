@@ -272,13 +272,11 @@ pub(crate) struct JoinArgs {
 }
 
 impl Loader {
-    /// Starts the join, and the connect screen's zones beside it.
+    /// Starts the join.
     pub fn start(a: JoinArgs) -> Loader {
-        let (server, game_dir) = (a.server.clone(), a.game_dir.clone());
-        Self::start_job(Status::named(server), move |p, flag, held| {
+        Self::start_job(Status::named(a.server.clone()), move |p, flag, held| {
             join(a, p, flag, held)
         })
-        .with_hud(&game_dir)
     }
 
     /// [`Self::start`] for a typed `host[:port]`, looked up on the worker
@@ -286,7 +284,6 @@ impl Loader {
     /// slow name lookup holds the connect screen and not the window.
     pub fn start_named(
         server: String,
-        game_dir: PathBuf,
         args: impl FnOnce(SocketAddr) -> JoinArgs + Send + 'static,
     ) -> Loader {
         let typed = server.clone();
@@ -294,7 +291,6 @@ impl Loader {
             let at = vcod_common::net::master::resolve(&typed)?;
             join(args(SocketAddr::V4(at)), p, flag, held)
         })
-        .with_hud(&game_dir)
     }
 
     /// `demo` / `timedemo` (cod4-demos.md 5): the demo read to its
@@ -308,13 +304,11 @@ impl Loader {
         game_dir: PathBuf,
         csv: (PathBuf, i32),
     ) -> Loader {
-        let dir = game_dir.clone();
         Self::start_job(Status::named(name), move |p, flag, held| {
             let mut s = Cod4Session::play_demo(data, timedemo)?;
             s.write_timedemo_csv(csv.0, csv.1);
-            load_level(s, &dir, p, flag, held, || None)
+            load_level(s, &game_dir, p, flag, held, || None)
         })
-        .with_hud(&game_dir)
     }
 
     /// Esc on the connect screen (`CL_Disconnect`): the worker's next read
@@ -428,7 +422,7 @@ impl<T: Send + 'static> Loader<T> {
 
     /// Reads the connect screen's zones beside the job, for a window that
     /// holds none.
-    fn with_hud(mut self, game_dir: &std::path::Path) -> Self {
+    pub fn with_hud(mut self, game_dir: &std::path::Path) -> Self {
         let dir = vcod_common::game_dir::main_dir(game_dir);
         self.hud = Some(std::thread::spawn(move || {
             vcod_common::contain::job();
@@ -666,11 +660,12 @@ mod tests {
                 name: "loader".into(),
                 password: String::new(),
                 join: crate::play::cod4_menus::Join::default(),
-                game_dir,
+                game_dir: game_dir.clone(),
                 allow_download: false,
                 www_download: false,
                 max_packets: vcod_cod4::net::conn::MAX_PACKETS,
-            });
+            })
+            .with_hud(&game_dir);
             let t0 = clk_now();
             let (mut stages, mut fills, mut shot) = (Vec::new(), Vec::new(), false);
             let done = loop {
@@ -861,7 +856,8 @@ mod tests {
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
         let addr = server.local_addr().unwrap();
-        let mut l = Loader::start(args(addr, install.root().to_path_buf()));
+        let mut l =
+            Loader::start(args(addr, install.root().to_path_buf())).with_hud(install.root());
         let mut buf = [0u8; 2048];
         let (n, from) = server.recv_from(&mut buf).expect("a getchallenge");
         assert!(buf[4..n].starts_with(b"getchallenge"));

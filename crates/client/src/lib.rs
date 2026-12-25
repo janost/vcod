@@ -1197,7 +1197,7 @@ fn run() -> Result<()> {
             // 1.7's (cod4-handshake.md 11).
             let allow = shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
             let www = shell.cvar("cl_wwwDownload").is_none_or(|v| v != "0");
-            cod4_loading = Some(cod4_loading::Loader::start(cod4_loading::JoinArgs {
+            let join = cod4_loading::Loader::start(cod4_loading::JoinArgs {
                 addr,
                 server,
                 name,
@@ -1210,7 +1210,8 @@ fn run() -> Result<()> {
                 allow_download: allow,
                 www_download: www,
                 max_packets: shell.cvar_f32("cl_maxpackets") as i32,
-            }));
+            });
+            cod4_loading = Some(join.with_hud(&args.game_dir));
             None
         }
         (None, None) => None,

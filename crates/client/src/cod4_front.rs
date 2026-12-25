@@ -150,6 +150,11 @@ impl Cod4Front {
         self.hud.menu_assets().is_some()
     }
 
+    /// The zones, once loaded: the connect screen draws with them.
+    pub(crate) fn loaded_hud(&self) -> Option<&Cod4Hud> {
+        self.hud.menu_assets().is_some().then_some(&self.hud)
+    }
+
     /// `UI_SetActiveMenu(UIMENU_MAIN)`: every menu closes, `main` opens
     /// (its `onOpen` opens `main_text` and the profile pick), and over it
     /// `error_popmenu` when `error` says why the last game ended. A
@@ -436,8 +441,7 @@ impl App {
         let allow_download = self.shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
         let www_download = self.shell.cvar("cl_wwwDownload").is_none_or(|v| v != "0");
         let max_packets = self.shell.cvar_f32("cl_maxpackets") as i32;
-        let dir = game_dir.clone();
-        self.cod4_loading = Some(Loader::start_named(addr.clone(), dir, move |at| JoinArgs {
+        let l = Loader::start_named(addr.clone(), move |at| JoinArgs {
             addr: at,
             server: addr,
             name,
@@ -447,7 +451,17 @@ impl App {
             allow_download,
             www_download,
             max_packets,
-        }));
+        });
+        self.start_cod4_loading(l);
+    }
+
+    /// `l` becomes the join in flight, reading the connect screen's zones
+    /// itself when no front end holds them.
+    fn start_cod4_loading(&mut self, l: Loader) {
+        self.cod4_loading = Some(match self.session.cod4_front_hud() {
+            Some(_) => l,
+            None => l.with_hud(&self.game_dir),
+        });
     }
 
     /// Where CoD4 demos go and are looked for: `FS_FOpenFileWrite`'s game
@@ -493,13 +507,9 @@ impl App {
         self.connect_addr = None;
         // `timedemo`'s csv goes where `record` writes.
         let csv = (self.cod4_demo_dirs()[0].clone(), self.shell.int("r_mode"));
-        self.cod4_loading = Some(Loader::start_demo(
-            name.to_string(),
-            data,
-            timedemo,
-            self.game_dir.clone(),
-            csv,
-        ));
+        let dir = self.game_dir.clone();
+        let l = Loader::start_demo(name.to_string(), data, timedemo, dir, csv);
+        self.start_cod4_loading(l);
     }
 
     /// A CoD4 join, or its map's load, that failed: the main menu comes
@@ -1923,6 +1933,25 @@ pub(crate) mod tests {
         f.open_main(&shell, Some((&why, true)));
         assert_eq!(stack(&f).last().map(String::as_str), Some("error_popmenu"));
         assert!(names(&f).contains(&why), "{why:?} in {:?}", names(&f));
+    }
+
+    /// `connect` in the menu draws the connect screen from the first frame,
+    /// with the zones the menu holds.
+    #[test]
+    fn cod4_connect_draws_its_screen_at_once() {
+        use crate::tests::bare_app_on;
+        use vcod_common::{game::Game, pk3::Pk3Fs};
+        let silent = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        let addr = silent.local_addr().unwrap().to_string();
+        let Some((f, _, _players)) = front() else {
+            return;
+        };
+        let mut app = bare_app_on(Game::Cod4, Pk3Fs::empty());
+        app.session = Session::Cod4Menu(Box::new(f));
+        app.connect(addr);
+        let l = app.cod4_loading.as_mut().expect("a join");
+        let quads = l.quads(app.session.cod4_front_hud(), (1280.0, 960.0), 0);
+        assert!(!quads.is_empty(), "the first frame");
     }
 
     /// The join menu with the server's row, drawn through the front end
