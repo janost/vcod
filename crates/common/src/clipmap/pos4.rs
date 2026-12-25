@@ -1,8 +1,8 @@
-//! 1.7's position test of a capsule in an indexed triangle (cod4-collision.md 3.1, "doc" below): a
-//! sphere against the triangle's nearest point, a capsule's axis against its face and edges. The
-//! client's (`iw3mp.exe` 0x4f1930) runs at 53 bits: a kept value is an `f64`, a stored one goes
-//! through `st`. The server's (`cod4_lnxded` 0x81158fd, `capsule_in_tri_server`) keeps more, at 64
-//! bits ([`Kept`]) where doubles part from them.
+//! 1.7's position test of a capsule in an indexed triangle (cod4-collision.md 3.1): a sphere
+//! against the triangle's nearest point, a capsule's axis against its face and edges. The client's
+//! (`iw3mp.exe` 0x4f1930) runs at 53 bits: a kept value is an `f64`, a stored one goes through
+//! `st`. The server's (`cod4_lnxded` 0x81158fd, `capsule_in_tri_server`) keeps more, at 64 bits
+//! ([`Kept`]) where doubles part from them.
 
 // A test written `!(a < b)` keeps the branch a NaN takes.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]

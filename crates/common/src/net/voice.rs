@@ -2,10 +2,10 @@
 //! cod4-voice.md 2), out of band both ways: `FF FF FF FF`, then
 //!
 //! - client to server: `v\0`, the qport (short), a packet count (byte), then per packet its length
-//! (byte) and its bytes (`CL_WriteVoicePacket`, CoD2 Mac 0x187fac, `iw3mp.exe` 0x476660);
+//!   (byte) and its bytes (`CL_WriteVoicePacket`, CoD2 Mac 0x187fac, `iw3mp.exe` 0x476660);
 //! - server to client: `v\0`, a count (byte), then per packet the talker's client number (byte),
-//! its length (byte) and its bytes (`SV_SendClientVoiceData`, `cod2_lnxded` 0x809c0a2,
-//! `cod4_lnxded` 0x817bab2).
+//!   its length (byte) and its bytes (`SV_SendClientVoiceData`, `cod2_lnxded` 0x809c0a2,
+//!   `cod4_lnxded` 0x817bab2).
 
 /// `SV_QueueVoicePacket`'s cap a client a frame (CoD4 0x817ba3e, CoD2 Mac 0x1bb974) and the count
 /// past which `CL_VoicePacket` refuses (CoD4 0x4767ed, CoD2 Mac 0x1478f2).
