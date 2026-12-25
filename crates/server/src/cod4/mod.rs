@@ -525,6 +525,31 @@ impl conn::ConnGame for Cod4Game {
     fn answers(e: &Cod4Server) -> bool {
         !e.game.killed
     }
+    fn voicer(e: &Cod4Server, slot: usize) -> Option<crate::voice::Voicer> {
+        let level = e.game.level.as_ref()?;
+        let ps = &level.players.get(slot)?.as_ref()?.ps;
+        let clients = &level.rt.host.cod4().clients;
+        Some(crate::voice::Voicer {
+            perks: clients.get(slot).map_or(0, |c| c.perks),
+            origin: vcod_cod4::ps_word!(3 "origin").map(|w| ps.word_f32(w)),
+            angles: vcod_cod4::ps_word!(3 "viewangles").map(|w| ps.word_f32(w)),
+            ..Default::default()
+        })
+    }
+    /// `SV_GetChallenge`'s checks of the hex (0x816f13b), vcod's of the
+    /// address beside it ([`oob::address_guid`]).
+    fn ban_on(e: &mut Cod4Server, from: SocketAddr, guid: &str) -> Option<(&'static str, String)> {
+        let addr = oob::address_guid(from);
+        let bans = &mut e.core.bans;
+        let kind = if bans.lists_guid(guid) || addr.as_deref().is_some_and(|a| bans.lists_guid(a)) {
+            "permanently"
+        } else if e.temp_banned(guid, addr.as_deref()) {
+            "temporarily"
+        } else {
+            return None;
+        };
+        Some((kind, format!("\"{guid}\"")))
+    }
     fn password_refused(e: &Cod4Server, password: &str) -> bool {
         let gp = e.game.cvars().get("g_password");
         !gp.is_empty() && gp != password
@@ -864,12 +889,6 @@ impl Cod4Server {
     pub fn gametypes_without(&self, gametype: &str) -> Option<Vec<String>> {
         let zones = self.game.zones4.as_ref()?;
         (!self.gametype_valid(zones, gametype)).then(|| listed_gametypes(zones))
-    }
-
-    /// Keeps `ban.txt` at `path` (`--ban-file`); without it the bans last
-    /// for the run.
-    pub fn set_ban_file(&mut self, path: std::path::PathBuf) {
-        self.core.bans = crate::engine::bans::BanFile::open(path);
     }
 
     /// A forced set: `+set name value` before the level loads, the map

@@ -312,7 +312,7 @@ over ([usage.md](../usage.md)).
   retail runs for anybody.
 - rcon: `status`, `serverinfo`, `systeminfo`, `dumpuser`, `say`, `tell`,
   `kick`, `clientkick`, `tempBan*` (for `sv_kickBanTime`), `banUser`,
-  `banClient`, `unbanUser` into `ban.txt` (`--ban-file` keeps it),
+  `banClient`, `unbanUser` into `ban.txt`,
   `killserver` and the map commands. Each runs from stdin too (cod2-protocol.md 17.8).
 
 ### Bots

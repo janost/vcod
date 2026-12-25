@@ -813,8 +813,7 @@ script's cmds through the pmove.
   whatever lies ahead, 32 one-millisecond cmds swinging 180 degrees each
   take 1.2 ms mean and 3.9 ms at worst, 32 still cmds 0.2 ms and 0.9 ms;
   with the swing test on every pass 2.2 ms and 10.2 ms (dev profile, the
-  fastest of 8 runs each, `pmove_walk::a_prone_view_flick_costs`, ignored;
-  2026-12-25). VERIFIED (the run). The cmd clock bounds the cost: a cmd
+  fastest of 8 runs each, 2026-12-25). VERIFIED (the run). The cmd clock bounds the cost: a cmd
   runs only when it moves `commandTime` on, and `serverTime` stops 200 ms
   past `level.time` (section 21), so a client gets about 1000 such cmds
   thought a second, some 40 ms of server CPU a second on average and 120

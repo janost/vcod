@@ -8,7 +8,7 @@
 //! ([`mantle_probe`], `Edge::mantle`). The brain reads a [`BotView`]
 //! filled from the CoD2 playerstate, weapon state and weapon table, and
 //! its CoD1 usercmd is rewritten into CoD2's button bits ([`to_cmd2`], the
-//! frag throw onto the offhand key by [`offhand_cmd`]) and run through
+//! frag throw onto the offhand key by [`BotCmd::throw_frag`]) and run through
 //! the level's own `ClientThink`, so the body moves by CoD2's pmove. The
 //! stock menus are answered as a client would: `serverinfo_<gametype>`
 //! with `close`, the team menu with the bot's team, the weapon menu off
@@ -43,9 +43,10 @@ use vcod_cod2::net::UserCmd2;
 use vcod_cod2::pmove::{button, pm_type, pmf};
 use vcod_common::net::msg::UserCmd;
 
+use super::body::{BodyRules, BotCmd, Buttons, forced_crouch, frag_asked, frag_in_hand};
 use super::bridge::eye;
 use super::game_bots::{GameBots, OwnBots};
-use super::{Bot, BotView, EnemyView, WeaponMenu};
+use super::{Bot, BotView, EnemyView, GunFacts, WeaponMenu};
 use crate::game::cod2::Cod2Level;
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
 use crate::nav::cod2::{GRAPH_RULES, LIP, mantle_probe};
@@ -214,7 +215,7 @@ pub struct Cod2Own {
     /// Whether bots man the mounted guns ([`gun`]); `bot_match`'s
     /// `GUNS=0` turns it off for a before and after.
     pub man_guns: bool,
-    /// The bots whose last cmd asked for the frag ([`offhand_cmd`]), and
+    /// The bots whose last cmd asked for the frag ([`BotCmd::throw_frag`]), and
     /// whether the brain has held the trigger on it since.
     throwing: HashMap<usize, bool>,
     /// The bots following a mantle edge this tick, and whether its climb
@@ -273,7 +274,12 @@ struct Pass {
     /// The bot in pass 3 and its smoke throw, gun step, fetch step and
     /// whether it is on its way to a gun.
     smoke: Option<(usize, SmokeThrow)>,
-    steps: Option<(usize, Option<gun::GunCmd>, Option<fetch::FetchCmd>, bool)>,
+    steps: Option<(
+        usize,
+        Option<super::gun::GunCmd>,
+        Option<fetch::FetchCmd>,
+        bool,
+    )>,
 }
 
 /// The tick's objective state ([`super::driver::BotWorld::Frame`]).
@@ -622,35 +628,24 @@ impl Cod2Bots {
             _ => (None, None),
         };
         let throwing = self.own.throwing.remove(&slot);
-        let (mut c2, armed) = offhand_cmd(&cmd, view.grenade, p.ws.weapon, throwing);
-        if let Some(armed) = armed {
+        let mut c2 = BotCmd::new(&cmd, &RULES);
+        if let Some(g) = frag_asked(&RULES, view, cmd.weapon) {
+            let armed = c2.throw_frag(p.ws.weapon, g, throwing);
             self.own.throwing.insert(slot, armed);
         }
         if let Some(t) = smoke {
             self.smoke_cmd(slot, t, view, p, &mut c2);
         }
-        // A mantle edge: on to the ledge with the jump key once pmove
-        // offers the climb (`Mantle_CheckLedge`'s hint); a jump short
-        // of it would leave the ground and lose the hint. In the air only
-        // before the climb: a body carried over the wall comes down past the
-        // edge's node, turns back for it and is offered the climb back. And
-        // only while the bot walks the edge: with a fight's keys, a cover
-        // spot's or a throw's it came off the ledge backwards, again and
-        // again.
         if let Some(&climbed) = self.own.mantling.get(&slot) {
-            c2.buttons &= !button::JUMP;
             let hint = p.ps.mantle.flags & vcod_cod2::pmove::mantle::flag::HINT != 0;
-            let walks =
-                (self.driver.bots.get(&slot)).is_some_and(|b| !b.keys_off() && !b.in_throw());
-            if hint && walks && (p.ps.on_ground() || !climbed) {
-                c2.buttons |= button::JUMP;
-            }
+            let walks = (self.driver.bots.get(&slot)).is_some_and(|b| b.walks_path());
+            c2.mantle(hint, walks, climbed, p.ps.on_ground());
         }
         if self.forced_crouch(level, slot) {
-            c2.buttons = (c2.buttons & !button::PRONE) | button::CROUCH;
+            c2.crouch();
         }
         if let Some(step) = &gun_step {
-            gun::apply(&mut c2, step, p.ps.delta_angles);
+            super::gun::apply(&mut c2, step, view);
         }
         if let Some(f) = &fetch_step {
             fetch::apply(&mut c2, f, view, turn_deg);
@@ -665,9 +660,9 @@ impl Cod2Bots {
             held: p.ps.pm_flags & vcod_cod2::pmove::weapon::wpf::HOLD_BREATH != 0,
             timer: p.ws.hold_breath_timer,
         };
-        let sighted = scoped && p.ws.pos_frac >= 1.0 && c2.buttons & button::ADS != 0;
+        let sighted = scoped && p.ws.pos_frac >= 1.0 && c2.buttons & RULES.bits.ads != 0;
         if hold_breath(breath, sighted && view.enemy.is_some()) {
-            c2.buttons |= vcod_cod2::pmove::weapon::key::HOLD_BREATH;
+            c2.buttons |= vcod_cod2::pmove::weapon::key::HOLD_BREATH as u32;
         }
         self.own
             .last_views
@@ -675,24 +670,16 @@ impl Cod2Bots {
         let climbing = view.on_ladder && !view.on_ground;
         Some(
             crate::nav::tick_times(self.own.pass.now, climbing)
-                .map(|t| UserCmd2 {
-                    server_time: t,
-                    ..c2
-                })
+                .map(|t| c2.cmd2(t))
                 .collect(),
         )
     }
 
-    /// Whether the bot in `slot` holds crouch for a mantle: an
-    /// `EV_STANCE_FORCE_CROUCH` in its own ring since the last tick sets
-    /// the client's stance to crouch and `EV_STANCE_FORCE_STAND` back to
-    /// stand, as `CG_EntityEvent` does for its own client (Mac 0x1e4650,
-    /// cod2-movement.md 9); a player then stands up himself, so the bot
-    /// does once a standing body fits where it stands, on the ground.
-    /// Standing in the mantle's end under mp_breakout's ledge at (5809,
-    /// 4944, 96), a bot hung in the solid for the rest of the round.
+    /// [`forced_crouch`] for the bot in `slot` (`CG_EntityEvent`, Mac
+    /// 0x1e4650, cod2-movement.md 9): standing in a mantle's end under a
+    /// ledge, a bot hung in the solid for the rest of the round.
     fn forced_crouch(&mut self, level: &Cod2Level, slot: usize) -> bool {
-        use vcod_cod2::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS};
+        use vcod_cod2::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS, ev};
         let Some(ps) = level
             .players
             .get(slot)
@@ -707,30 +694,31 @@ impl Cod2Bots {
             self.own.crouched.remove(&slot);
             return false;
         }
-        match forced_stance(ps, from) {
-            Some(true) => {
-                self.own.crouched.insert(slot);
-            }
-            Some(false) => {
-                self.own.crouched.remove(&slot);
-            }
-            None => {}
-        }
-        if self.own.crouched.contains(&slot)
-            && ps.on_ground()
-            && !vcod_common::movetrace::MoveWorld::bare(&level.world.collision)
-                .box_trace(
-                    ps.origin,
-                    ps.origin,
-                    PLAYER_MINS,
-                    PLAYER_MAXS,
-                    MASK_PLAYERSOLID,
-                )
-                .startsolid
-        {
+        let force = |i: usize| match ps.events[i] {
+            ev::STANCE_FORCE_CROUCH => Some(true),
+            ev::STANCE_FORCE_STAND => Some(false),
+            _ => None,
+        };
+        let stands = || {
+            ps.on_ground()
+                && !vcod_common::movetrace::MoveWorld::bare(&level.world.collision)
+                    .box_trace(
+                        ps.origin,
+                        ps.origin,
+                        PLAYER_MINS,
+                        PLAYER_MAXS,
+                        MASK_PLAYERSOLID,
+                    )
+                    .startsolid
+        };
+        let held = self.own.crouched.contains(&slot);
+        let crouch = forced_crouch(&RULES, held, from, seq, force, stands);
+        if crouch {
+            self.own.crouched.insert(slot);
+        } else {
             self.own.crouched.remove(&slot);
         }
-        self.own.crouched.contains(&slot)
+        crouch
     }
 
     /// The tick's end: the missiles burst since now are the next tick's.
@@ -1248,28 +1236,21 @@ impl Cod2Bots {
         mut t: SmokeThrow,
         view: &BotView,
         p: &crate::game::cod2::Cod2Player,
-        c2: &mut UserCmd2,
+        c2: &mut BotCmd,
     ) {
-        use vcod_cod2::pmove::weapon::{key, state};
+        use vcod_cod2::pmove::weapon::state;
         let step = self
             .driver
             .bots
             .get(&slot)
             .map_or(15.0, |b| b.skill.turn_deg);
-        let turn = |from: f32, to: f32| {
-            let d = (to - from + 180.0).rem_euclid(360.0) - 180.0;
-            from + d.clamp(-step, step)
-        };
-        let look = [turn(view.view[0], t.aim[0]), turn(view.view[1], t.aim[1])];
+        let look = c2.turn_toward(view, t.aim, step);
         let off = |a: f32, b: f32| ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs();
         let aimed =
             off(look[0], t.aim[0]) < SMOKE_AIMED_DEG && off(look[1], t.aim[1]) < SMOKE_AIMED_DEG;
-        let from = (c2.angles[1] + view.delta_angles[1]) as f32 * 360.0 / 65536.0;
-        (c2.forward_move, c2.right_move) =
-            super::rekey(c2.forward_move, c2.right_move, from, look[1]);
-        c2.angles = super::cmd_angles(view, look);
-        c2.buttons &= !(button::ATTACK | button::ADS | key::FRAG);
-        c2.off_hand_index = t.weapon;
+        let bits = &c2.rules.bits;
+        c2.set(bits.attack | bits.ads | bits.frag, false);
+        c2.offhand = t.weapon;
         let hold = p.ws.state == state::OFFHAND_HOLD;
         t.ticks += 1;
         if hold && aimed {
@@ -1283,7 +1264,7 @@ impl Cod2Bots {
             self.own.smoking.remove(&slot);
             return;
         }
-        c2.buttons |= key::SMOKE;
+        c2.set(bits.smoke, true);
         self.own.smoking.insert(slot, t);
     }
 
@@ -1315,29 +1296,15 @@ impl Cod2Bots {
                 && def(w)
                     .is_some_and(|d| d.weap_type == TYPE_BULLET && d.weap_class != CLASS_PISTOL)
         });
-        let reload_ms = held.map_or(0, |d| {
-            if d.segmented_reload {
-                d.reload_start_time + d.reload_time
-            } else if d.reload_empty_time > 0 {
-                d.reload_empty_time
-            } else {
-                d.reload_time
-            }
-        });
-        let draw_ms = pistol
-            .and_then(def)
-            .map_or(0, |p| held.map_or(0, |d| d.drop_time) + p.raise_time);
         // The offhand frag (`offhandClass` 1) with a grenade left.
         let grenade = (1u8..64).find(|&w| {
             holds(w) && rounds(w) > 0 && def(w).is_some_and(|d| d.offhand_class == OFFHAND_FRAG)
         });
-        // The brain throws by switching to its frag and holding the
-        // trigger; on CoD2 the frag key does both ([`offhand_cmd`]), so
-        // the frag reads as in hand from the cmd that asked for it.
-        let weapon = match grenade {
-            Some(g) if self.own.throwing.contains_key(&slot) => g,
-            _ => ws.weapon,
-        };
+        let throwing = self.own.throwing.contains_key(&slot);
+        let in_throw = self.driver.bots.get(&slot).is_some_and(|b| b.in_throw());
+        let weapon = grenade
+            .filter(|_| frag_in_hand(&RULES, throwing, in_throw))
+            .unwrap_or(ws.weapon);
         let vitals = level
             .rt
             .host
@@ -1356,7 +1323,7 @@ impl Cod2Bots {
             enemy.and_then(|e| Some(eye(&level.players.get(e.slot)?.as_ref()?.ps).into()));
         let kept = (self.driver.bots.get(&slot)).map_or(&[][..], |b| b.frags());
         let frags = live_frags(level, slot, kept);
-        Some(BotView {
+        let mut view = BotView {
             origin,
             eye_height: ps.view_height_current,
             eye_settled: ps.view_height_current == ps.view_height_target as f32,
@@ -1370,14 +1337,7 @@ impl Cod2Bots {
             gun_offset: self.gun_offset(slot, p),
             weapon,
             weapons_held: ws.held as u64,
-            clip: held.map_or(-1, |d| {
-                ws.clip.get(d.clip_index).copied().unwrap_or(0) as i16
-            }),
-            fire_time_ms: held.map_or(0, fire_cycle),
             busy_ms: ws.weapon_time,
-            automatic: held.is_some_and(|d| !d.semi_auto && !d.bolt_action),
-            has_ads: held.is_some_and(|d| d.aim_down_sight),
-            sniper: held.is_some_and(|d| d.name.contains("sniper") || d.name.contains("scope")),
             ads_frac: ws.pos_frac,
             spread_scale: ps.aim_spread_scale,
             speed: ps.velocity.truncate().length(),
@@ -1411,20 +1371,26 @@ impl Cod2Bots {
             pistol,
             primaries: [0; 2],
             gun,
-            reload_ms,
-            draw_ms,
             loaded,
             one_life: level.rt.cvars().get("g_gametype") == "sd",
             survive: super::retreat::Vitals {
                 health: vitals.health,
                 max_health: vitals.max_health.max(1),
-                clip_size: held.map_or(0, |d| d.clip_size.min(i32::from(i16::MAX)) as i16),
                 enemy_eye,
-                heal: None,
-                cover: None,
+                ..Default::default()
             },
             ..Default::default()
-        })
+        };
+        view.read_gun(
+            held.map(|d| {
+                (
+                    gun_facts(d),
+                    ws.clip.get(d.clip_index).copied().unwrap_or(0) as i16,
+                )
+            }),
+            pistol.and_then(def).map(gun_facts),
+        );
+        Some(view)
     }
 
     /// [`BotView::gun_offset`]: where the last cmd's shots left
@@ -1464,17 +1430,24 @@ fn smoke_point(from: [f32; 3], enemy: [f32; 3]) -> [f32; 3] {
     (from + (enemy - from).normalize_or_zero() * out).into()
 }
 
-/// The ms between a weapon's shots as the brain reads them
-/// ([`BotView::fire_time_ms`]): CoD2 rechambers a bolt rifle after its
-/// `fireTime` for `rechamberTime` (`PM_Weapon`'s state 3), so a kar98k's
-/// cycle is 1330 ms, not its 330 ms `fireTime`. The shotgun pumps the same
-/// way but stays a close gun: read as a bolt rifle the brain would back
-/// away inside 300 units.
-fn fire_cycle(d: &vcod_cod2::pmove::weapon::WeaponParams) -> i32 {
-    if d.bolt_action && d.weap_class == CLASS_RIFLE {
-        d.fire_time + d.rechamber_time
-    } else {
-        d.fire_time
+/// `d` as the bots' view reads it.
+pub(crate) fn gun_facts(d: &vcod_cod2::pmove::weapon::WeaponParams) -> GunFacts {
+    GunFacts {
+        fire_ms: d.fire_time,
+        rechamber_ms: d.rechamber_time,
+        // The pump shotgun stays a close gun: read as a bolt rifle the brain
+        // would back away inside 300 units.
+        bolt: d.bolt_action && d.weap_class == CLASS_RIFLE,
+        automatic: !d.semi_auto,
+        has_ads: d.aim_down_sight,
+        scope: d.name.contains("sniper") || d.name.contains("scope"),
+        clip_size: d.clip_size,
+        segmented_reload: d.segmented_reload,
+        reload_start_ms: d.reload_start_time,
+        reload_ms: d.reload_time,
+        reload_empty_ms: d.reload_empty_time,
+        drop_ms: d.drop_time,
+        raise_ms: d.raise_time,
     }
 }
 
@@ -1557,21 +1530,6 @@ pub(crate) fn hit_on(level: &Cod2Level, slot: usize) -> Option<super::Hurt> {
     super::hurt_of(Some((a, at, dir)), level.level_time(), |a| {
         playing(level, a)
     })
-}
-
-/// The stance the last `EV_STANCE_FORCE_*` in `ps`'s ring past
-/// `eventSequence` `from` sets: `Some(true)` crouch, `Some(false)` stand.
-/// `EV_STANCE_FORCE_PRONE` is left to the brain.
-fn forced_stance(ps: &vcod_cod2::pmove::PlayerState, from: i32) -> Option<bool> {
-    use vcod_cod2::pmove::ev;
-    let seq = ps.event_sequence;
-    (from.max(seq - 4)..seq)
-        .rev()
-        .find_map(|i| match ps.events[(i & 3) as usize] {
-            ev::STANCE_FORCE_CROUCH => Some(true),
-            ev::STANCE_FORCE_STAND => Some(false),
-            _ => None,
-        })
 }
 
 /// The body in `slot` as the driver's team passes read it. A client
@@ -1773,41 +1731,11 @@ pub(crate) fn frag_lob(
     }
 }
 
-/// The cmd the brain's asks for, in CoD2's bits, and the frag throw's
-/// state to keep: the brain throws as on CoD1, switching to the frag and
-/// holding the trigger until the release; CoD2's frag is offhand, its key
-/// (0x10000) the drop, the pullback and the hold at once, and its release
-/// the throw (`PM_Weapon`'s states 12 to 15). So while the brain asks for
-/// the frag the weapon byte stays on the gun in hand, the key is held from
-/// the ask until the brain has held the trigger and let it go, and the
-/// trigger itself goes nowhere. `throwing` is the last cmd's state; the
-/// returned one is `None` once the brain asks for the frag no more.
-pub fn offhand_cmd(
-    cmd: &UserCmd,
-    grenade: Option<u8>,
-    held: u8,
-    throwing: Option<bool>,
-) -> (UserCmd2, Option<bool>) {
-    let mut c = to_cmd2(cmd);
-    let Some(g) = grenade.filter(|&g| cmd.weapon == g) else {
-        return (c, None);
-    };
-    c.weapon = held;
-    let trigger = c.buttons & button::ATTACK != 0;
-    c.buttons &= !(button::ATTACK | button::ADS);
-    let (key, armed) = super::bridge::frag_key(trigger, throwing);
-    if key {
-        c.buttons |= vcod_cod2::pmove::weapon::key::FRAG;
-    }
-    c.off_hand_index = g;
-    (c, Some(armed))
-}
-
 /// CoD2's bits for the CoD1 keys (cod2-movement.md 3, the client's
 /// `CL_CmdButtons` map): the attack, melee, use and sight to 0x1, 0x4, 0x8
 /// and 0x1000; reload, the leans and the two stances to 0x10, 0x40/0x80
 /// and 0x100/0x200; a jump is 0x400.
-const BUTTONS: super::bridge::Buttons = super::bridge::Buttons {
+const BUTTONS: Buttons = Buttons {
     attack: button::ATTACK as u32,
     melee: 0x4,
     use_key: 0x8,
@@ -1819,20 +1747,27 @@ const BUTTONS: super::bridge::Buttons = super::bridge::Buttons {
     crouch: button::CROUCH as u32,
     jump: button::JUMP as u32,
     sprint: 0,
+    frag: vcod_cod2::pmove::weapon::key::FRAG as u32,
+    smoke: vcod_cod2::pmove::weapon::key::SMOKE as u32,
+};
+
+pub(crate) const RULES: BodyRules = BodyRules {
+    bits: BUTTONS,
+    whole_keys: false,
+    // With a fight's keys, a cover spot's or a throw's a bot came off the
+    // ledge backwards, again and again.
+    mantle_walks: true,
+    mantle_again: true,
+    // The level leaves the weapon state empty for a spawn's first tick.
+    frag_ends: false,
+    force_stand: true,
+    crouch_waits: false,
 };
 
 /// A CoD1 usercmd in CoD2's bits ([`BUTTONS`]); the moves and angles go
 /// as they are.
 pub fn to_cmd2(cmd: &UserCmd) -> UserCmd2 {
-    UserCmd2 {
-        server_time: cmd.server_time,
-        buttons: super::bridge::cmd_buttons(cmd, &BUTTONS) as i32,
-        weapon: cmd.weapon,
-        off_hand_index: 0,
-        angles: cmd.angles,
-        forward_move: cmd.forward,
-        right_move: cmd.right,
-    }
+    BotCmd::new(cmd, &RULES).cmd2(cmd.server_time)
 }
 
 #[cfg(test)]
@@ -1866,7 +1801,10 @@ pub(crate) mod rig {
             };
             let mut sv = Cod2Server::new(cfg, 3, start);
             sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-            let slots = sv.add_bots(bots, shoot);
+            let slots = match shoot {
+                true => sv.add_bots(bots),
+                false => sv.add_peaceful_bots(bots),
+            };
             assert_eq!(slots.len(), bots);
             sv.bots_mut().unwrap().wait_for_graph();
             Some(Cod2Rig {
@@ -1958,29 +1896,6 @@ mod tests {
     use super::rig::Cod2Rig;
     use super::*;
     use vcod_common::net::msg;
-
-    /// The last forced stance in the ring past the mark wins; events at or
-    /// before it, or rolled out of the four slots, are not read again.
-    #[test]
-    fn a_forced_stance_reads_the_ring_past_the_mark() {
-        use vcod_cod2::pmove::ev;
-        let mut ps = vcod_cod2::pmove::PlayerState::spawn(Vec3::ZERO, 0.0, 0);
-        let push = |ps: &mut vcod_cod2::pmove::PlayerState, e: i32| {
-            ps.events[(ps.event_sequence & 3) as usize] = e;
-            ps.event_sequence += 1;
-        };
-        assert_eq!(forced_stance(&ps, 0), None);
-        push(&mut ps, ev::STANCE_FORCE_CROUCH);
-        push(&mut ps, 1);
-        assert_eq!(forced_stance(&ps, 0), Some(true));
-        assert_eq!(forced_stance(&ps, 1), None, "read last tick");
-        push(&mut ps, ev::STANCE_FORCE_STAND);
-        assert_eq!(forced_stance(&ps, 0), Some(false));
-        for _ in 0..4 {
-            push(&mut ps, 1);
-        }
-        assert_eq!(forced_stance(&ps, 0), None, "rolled out of the ring");
-    }
 
     /// Four shooting bots on mp_toujane `dm` for a minute or two: every one
     /// spawns through the stock menus, runs the graph, and somebody kills
@@ -2304,33 +2219,6 @@ mod tests {
         assert!(seen.iter().any(|a| a == "bomb_defuse"), "{seen:?}");
     }
 
-    /// The brain's frag throw on CoD2's offhand key: the key goes down with
-    /// the ask, stays down through the brain's held trigger and comes up
-    /// with its release (the throw); the weapon byte stays on the gun.
-    #[test]
-    fn a_frag_throw_holds_the_offhand_key_until_the_release() {
-        let ask = |buttons: u8| UserCmd {
-            weapon: 9,
-            buttons,
-            ..msg::NULL_USERCMD
-        };
-        let frag = vcod_cod2::pmove::weapon::key::FRAG;
-        let (c, t) = offhand_cmd(&ask(0), Some(9), 3, None);
-        assert_eq!((c.weapon, c.off_hand_index, c.buttons), (3, 9, frag));
-        assert_eq!(t, Some(false));
-        let (c, t) = offhand_cmd(&ask(msg::BUTTON_ATTACK), Some(9), 3, t);
-        assert_eq!((c.buttons, t), (frag, Some(true)));
-        let (c, t) = offhand_cmd(&ask(0), Some(9), 3, t);
-        assert_eq!((c.buttons, t), (0, Some(true)));
-        let rifle = UserCmd {
-            weapon: 3,
-            buttons: msg::BUTTON_ATTACK,
-            ..msg::NULL_USERCMD
-        };
-        let (c, t) = offhand_cmd(&rifle, Some(9), 3, t);
-        assert_eq!((c.weapon, c.buttons, t), (3, button::ATTACK, None));
-    }
-
     /// The cloud lands on the line to the enemy, and a line through it
     /// is blocked only while it is thick.
     #[test]
@@ -2572,31 +2460,6 @@ mod tests {
             .filter_map(|r| spread_pick("german", &[], &all, r))
             .collect();
         assert_eq!(firsts.len(), 6, "{firsts:?}");
-    }
-
-    /// A bolt rifle's shot cycle counts its rechamber; a semi-automatic's
-    /// is its `fireTime`.
-    #[test]
-    fn a_bolt_rifles_cycle_counts_the_rechamber() {
-        use vcod_cod2::pmove::weapon::WeaponParams;
-        let kar = WeaponParams {
-            fire_time: 330,
-            rechamber_time: 1000,
-            bolt_action: true,
-            ..Default::default()
-        };
-        let shotgun = WeaponParams {
-            weap_class: 3,
-            ..kar.clone()
-        };
-        let garand = WeaponParams {
-            fire_time: 135,
-            rechamber_time: 100,
-            ..Default::default()
-        };
-        assert_eq!(fire_cycle(&kar), 1330);
-        assert_eq!(fire_cycle(&garand), 135);
-        assert_eq!(fire_cycle(&shotgun), 330);
     }
 
     /// The breath is taken only from a recovered breath, held under the

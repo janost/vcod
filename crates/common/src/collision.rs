@@ -6,6 +6,7 @@
 //! triangles are required: docs/research/bsp-ibsp59-format.md, "Terrain has
 //! no brushes".
 
+use crate::bounds::Bounds;
 use crate::clipmap::ClipTrace;
 use crate::leafwalk::LeafWalk;
 use crate::patch::{Arith, PatchCollide};
@@ -246,12 +247,15 @@ pub struct CollisionWorld {
     /// Per terrain triangle, whether every leaf its box reaches lists its
     /// partition, so a trace that stops on it was met on retail's walk.
     tri_listed: Vec<bool>,
+    /// Two trees: the static models' and everything else's.
     nodes: Vec<BvhNode>,
-    /// The subtree holding every [`Prim::Static`] and nothing else, which
-    /// the world's walk skips whole and the static pass walks; `u32::MAX`
-    /// when the map has none.
+    /// The root the world's walk starts from; `u32::MAX` when nothing but
+    /// static models clips.
+    world_root: u32,
+    /// The root over every [`Prim::Static`], which the static pass walks;
+    /// `u32::MAX` when the map has none.
     models_root: u32,
-    prims: Vec<(Prim, Vec3, Vec3)>,
+    prims: Vec<(Prim, Bounds)>,
     water: Vec<Volume>,
     /// Brushes whose material carries [`CONTENTS_NODROP`], for
     /// [`Self::point_contents`] only: nothing clips against them.
@@ -332,6 +336,7 @@ impl Clone for CollisionWorld {
             leaf_walk: self.leaf_walk.clone(),
             tri_listed: self.tri_listed.clone(),
             nodes: self.nodes.clone(),
+            world_root: self.world_root,
             models_root: self.models_root,
             prims: self.prims.clone(),
             water: self.water.clone(),

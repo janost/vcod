@@ -9,6 +9,7 @@
 //! `server.rs`.
 
 pub mod board;
+pub(crate) mod body;
 pub(crate) mod bridge;
 pub mod cod2;
 pub mod cod4;
@@ -95,13 +96,13 @@ pub use sight::{HEAR_SPRINT, LiveFrag};
 use sight::{RECALL_LOOK_TICKS, Recall};
 #[cfg(any(test, feature = "testing"))]
 pub use state::BotState;
-pub(crate) use view::Breach;
 pub use view::{
     BasBaseView, BasView, BelView, BombView, BotBody, BotView, Breath, CtfFlagView, CtfView,
     DomFlagView, DomView, EnemyView, FollowView, GuardPost, HqRadioView, HqView, Hurt, KeyBomb,
     Noise, NoiseKind, ObjRole, Patrol, ReObjView, ReView, RetakeView, SdView, SiteView, TakePart,
     UoView,
 };
+pub(crate) use view::{Breach, GunFacts};
 use walk::MOST_FRAGS;
 #[cfg(any(test, feature = "testing"))]
 pub use walk::StepSrc;
@@ -2208,6 +2209,11 @@ impl Bot {
     /// ([`crate::nav::Follower::keys_off`]) reads them as stuck.
     pub fn keys_off(&self) -> bool {
         self.holds_cover() || self.fight_keys
+    }
+
+    /// The last think's keys walk the path.
+    pub fn walks_path(&self) -> bool {
+        !self.keys_off() && !self.in_throw()
     }
 
     /// The client slot of the enemy the bot tracks, reaction delay and all.

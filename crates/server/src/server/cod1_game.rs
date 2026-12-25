@@ -330,6 +330,13 @@ impl crate::engine::GameModule for Cod1Game {
     type Wire = Cod1Wire;
     type Snapshots = Cod1Snapshots;
 
+    const THINK: crate::engine::ThinkTiming = crate::engine::ThinkTiming::InFrame;
+    const HEAD: crate::engine::HeadOrder = crate::engine::HeadOrder::BotsPings;
+    const POST_EACH_FRAME: bool = false;
+    const MIN_FRAMES: u32 = 1;
+    const ARCHIVE_AFTER_MESSAGES: bool = false;
+    const FRAGMENTS_FIRST: bool = false;
+
     fn wire(e: &Server) -> &'static Cod1Wire {
         e.game.proto
     }

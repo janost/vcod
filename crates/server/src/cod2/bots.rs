@@ -293,6 +293,9 @@ impl BotWorld for Cod2Server {
     /// -617, 14) against a carrier holding the capture zone above it,
     /// never on the ground, so never held up.
     const PARTS_MATES_ALOFT: bool = true;
+    /// Off, with the one below: not measured here.
+    const PARTS_MATES_FLAT: bool = false;
+    const PARTS_MATES_BOX: bool = false;
     const PMOVE_PROBES: bool = false;
     /// Off: measured on CoD1 and UO only.
     const HOLDS_LADDER_HEADS: bool = false;
@@ -303,6 +306,23 @@ impl BotWorld for Cod2Server {
     /// across, and a bot passing its foot 3 short read the top as off
     /// its path and stood there the rest of an `hq` match.
     const FOOT_SLACK: bool = true;
+    /// Off, with the three below: not measured here.
+    const MANTLE_AIMS: bool = false;
+    const MANTLE_RESTS: bool = false;
+    const MANTLE_YIELDS: bool = false;
+    const GIVES_UP_GOALS: bool = false;
+    /// 0: not measured here.
+    const JUMP_COST: f32 = 0.0;
+    /// Off: the script's movers move in the bots' world.
+    const STILL_WORLD: bool = false;
+    /// Off: not measured here. The wire too carries a key's sign alone
+    /// (`move_code`), but a bot's cmd never crosses it.
+    const WHOLE_KEYS: bool = cod2::RULES.whole_keys;
+    /// CoD2 has no `dom`.
+    const DOM_TAKERS: u8 = 2;
+    /// On: a held CoD2 frag cannot be put back, and thrown up and behind
+    /// unprobed it came off a wall onto its thrower.
+    const FANS_AWAY: bool = true;
     const YELLS: &'static yell::Rows = &yell::COD2;
 
     fn driver(&self) -> &BotDriver {
@@ -443,8 +463,25 @@ impl BotWorld for Cod2Server {
         self.cod2_bots().felt_view(self.cod2_level()?, slot, enemy)
     }
 
+    /// CoD2's stock levels place none.
+    fn health_packs(&mut self) -> Vec<[f32; 3]> {
+        Vec::new()
+    }
+
     fn hurt_of(&self, slot: usize) -> Option<crate::bots::Hurt> {
         cod2::hit_on(self.cod2_level()?, slot)
+    }
+
+    /// None: only CoD1's bots hold their fire for a teammate; not measured
+    /// here.
+    fn friend_in_line(
+        &self,
+        _: usize,
+        _: [f32; 3],
+        _: &[i32],
+        _: Option<([f32; 3], i32)>,
+    ) -> (bool, Option<[f32; 3]>) {
+        (false, None)
     }
 
     fn cover_body(&self, slot: usize, threat: usize) -> Option<CoverBody> {
@@ -495,8 +532,18 @@ impl BotWorld for Cod2Server {
         cod2::move_ps(self.cod2_level()?, slot)
     }
 
+    /// None: not measured here.
+    fn fall_kills(&self, _: usize) -> Option<f32> {
+        None
+    }
+
     fn climbing(&self, slot: usize) -> bool {
         self.cod2_level().is_some_and(|l| cod2::climbing(l, slot))
+    }
+
+    /// No vehicle parks on the level.
+    fn blocked_nodes(&self, _: usize) -> std::sync::Arc<[u32]> {
+        Default::default()
     }
 
     fn lob_probe(
@@ -510,7 +557,6 @@ impl BotWorld for Cod2Server {
         cod2::lob_probe(self.cod2_level()?, slot, weapon, target, teams, traces)
     }
 
-    const FANS_AWAY: bool = true;
     fn away_probe(
         &self,
         slot: usize,
@@ -536,6 +582,10 @@ impl BotWorld for Cod2Server {
     fn menu_index(&self, name: &str) -> Option<usize> {
         let host = &self.cod2_level()?.rt.host;
         crate::configstrings::script_menu_index(&host.configstrings, host.allocators.layout(), name)
+    }
+
+    fn menu_wait_ms(&self) -> i32 {
+        yell::MENU_WAIT_MS
     }
 
     fn killer(&self, slot: usize) -> Option<usize> {
@@ -650,7 +700,7 @@ mod tests {
                 map: "mp_toujane".into(),
                 gametype: "tdm".into(),
                 hostname: "bots".into(),
-                max_clients: 8,
+                max_clients: 16,
                 gametype_script: None,
             },
             3,
@@ -662,6 +712,24 @@ mod tests {
             sv.exec(line, &mut out);
             out.finish().concat()
         };
+        let mut t = 0;
+        let mut pass = |sv: &mut Cod2Server| {
+            t += 600;
+            sv.tick_frames(now + std::time::Duration::from_millis(t), 12);
+            sv.game.bots.as_ref().unwrap().shoots()
+        };
+        sv.set_cvar("vc_bot_shoot", "0");
+        sv.set_cvar("vc_bot_names", "0");
+        assert_eq!(sv.add_bots(3), [0, 1, 2]);
+        assert!(!pass(&mut sv), "vc_bot_shoot 0 before the bots");
+        run(&mut sv, "vc_bot_shoot 1");
+        assert!(pass(&mut sv), "vc_bot_shoot 1 after them");
+        run(&mut sv, "removebot bot1");
+        run(&mut sv, "addbot axis");
+        let named = sv.game.bots.as_ref().unwrap().bots().values();
+        let names: std::collections::BTreeSet<_> = named.map(|b| &b.name).collect();
+        assert_eq!(names.len(), 3, "a name each: {names:?}");
+        run(&mut sv, "removebot all");
         let said = run(&mut sv, "addbot axis 2 skill 3");
         assert!(said.contains("added 2 bot(s) to axis"), "{said}");
         assert_eq!(bots(&sv), 2);
@@ -676,12 +744,12 @@ mod tests {
         assert!(list.contains("2 bot(s)"), "{list}");
         // A floor of 4 tops the bots up on the next pass.
         run(&mut sv, "vc_bot_minplayers 4");
-        sv.tick_frames(now + std::time::Duration::from_millis(50), 1);
+        pass(&mut sv);
         assert_eq!(bots(&sv), 4);
         run(&mut sv, "vc_bot_minplayers 0");
         let said = run(&mut sv, "kickbot all");
         assert_eq!(said.matches("removed").count(), 4, "{said}");
-        sv.tick_frames(now + std::time::Duration::from_millis(100), 1);
+        pass(&mut sv);
         assert_eq!(bots(&sv), 0);
     }
 
@@ -705,7 +773,7 @@ mod tests {
             now,
         );
         sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slot = sv.add_bots(1, false)[0];
+        let slot = sv.add_peaceful_bots(1)[0];
         assert!(BotWorld::connected(&sv, slot));
         sv.core.clients[slot].as_mut().unwrap().state = State::Zombie;
         assert!(!BotWorld::connected(&sv, slot));
@@ -732,7 +800,7 @@ mod tests {
             now,
         );
         sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slots = sv.add_bots(8, false);
+        let slots = sv.add_peaceful_bots(8);
         assert_eq!(slots.len(), 8);
         let mut t = 0u64;
         let mut frames = |sv: &mut Cod2Server, n: u64| {

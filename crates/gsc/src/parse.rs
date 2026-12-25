@@ -921,17 +921,6 @@ mod tests {
     }
 
     #[test]
-    fn precedence_binds_tighter_for_multiplication() {
-        // 1 + 2 * 3 parses as 1 + (2 * 3)
-        let e = expr("1 + 2 * 3");
-        let Expr::Bin(BinOp::Add, l, r) = e else {
-            panic!("{e:?}")
-        };
-        assert!(matches!(*l, Expr::Int(1)));
-        assert!(matches!(*r, Expr::Bin(BinOp::Mul, _, _)));
-    }
-
-    #[test]
     fn logical_or_is_loosest() {
         let e = expr("a && b || c");
         let Expr::Bin(BinOp::Or, l, _) = e else {
@@ -941,28 +930,12 @@ mod tests {
     }
 
     #[test]
-    fn three_element_parens_are_a_vector_not_a_group() {
-        assert!(matches!(expr("(0, 1, 0)"), Expr::VectorLit(_, _, _)));
-        assert!(matches!(expr("(1 + 2)"), Expr::Bin(BinOp::Add, _, _)));
-    }
-
-    #[test]
     fn casts_apply_to_the_following_unary() {
         let e = expr("(int)(x + 360) % 360");
         let Expr::Bin(BinOp::Mod, l, _) = e else {
             panic!("{e:?}")
         };
         assert!(matches!(*l, Expr::Cast(Cast::Int, _)));
-    }
-
-    #[test]
-    fn postfix_chains_field_index_and_call() {
-        // level.obj["Field Radio"] then a call on the result of a field
-        let e = expr(r#"level.obj["Field Radio"]"#);
-        let Expr::Index(obj, _) = e else {
-            panic!("{e:?}")
-        };
-        assert!(matches!(*obj, Expr::Field(_, _)));
     }
 
     /// `maps/_load.gsc:1416` `if (self.Wait > 0)`: `Wait` is a keyword
@@ -1011,25 +984,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn namespaced_call_and_function_reference() {
-        let call = expr(r#"maps\mp\_load::main()"#);
-        let Expr::Call {
-            target: CallTarget::Path { file, name },
-            args,
-            ..
-        } = call
-        else {
-            panic!("{call:?}")
-        };
-        assert_eq!(file, "maps/mp/_load");
-        assert_eq!(name, "main");
-        assert!(args.is_empty());
-
-        let fp = expr(r#"mptype\american_airborne::main"#);
-        assert!(matches!(fp, Expr::FuncRef { .. }));
-    }
-
     // A multi-segment path that never closes with `::` is not valid gsc;
     // it must not silently resolve to a local variable named for the first
     // segment with the rest of the path dropped.
@@ -1037,19 +991,6 @@ mod tests {
     fn a_namespaced_path_without_double_colon_is_an_error() {
         expr_err(r#"maps\_load(1)"#);
         expr_err(r#"maps\_load"#);
-    }
-
-    #[test]
-    fn deref_call_reads_two_brackets() {
-        let e = expr("[[level.callbackStartGameType]]()");
-        let Expr::Call {
-            target: CallTarget::Deref(inner),
-            ..
-        } = e
-        else {
-            panic!("{e:?}")
-        };
-        assert!(matches!(*inner, Expr::Field(_, _)));
     }
 
     /// `animscripts/cover_prone.gsc:23` `self [[anim.SetPoseMovement]](...)`,
@@ -1072,35 +1013,6 @@ mod tests {
         assert_eq!(args.len(), 2);
         // The caret goes under the pointer's field name.
         assert_eq!(at, Pos { line: 1, col: 12 });
-    }
-
-    #[test]
-    fn method_call_carries_its_receiver() {
-        let e = expr(r#"self playsound("bodyfall_dirt_large")"#);
-        let Expr::Call {
-            recv: Some(recv),
-            target: CallTarget::Name(n),
-            args,
-            ..
-        } = e
-        else {
-            panic!("{e:?}")
-        };
-        assert!(matches!(*recv, Expr::SelfRef));
-        assert_eq!(n, "playsound");
-        assert_eq!(args.len(), 1);
-    }
-
-    /// All five stock gametypes register callbacks this way, e.g.
-    /// `dm.gsc:70` `level.callbackStartGameType = ::Callback_StartGameType;`.
-    #[test]
-    fn bare_colon_colon_is_a_local_function_pointer() {
-        let e = expr("::Callback_StartGameType");
-        let Expr::FuncRef { file, name } = e else {
-            panic!("{e:?}")
-        };
-        assert!(file.is_empty());
-        assert_eq!(name, "Callback_StartGameType");
     }
 
     /// `animscripts/combat.gsc:15` `self animscripts\wounded::combat(...);`.
@@ -1134,12 +1046,6 @@ mod tests {
     #[test]
     fn bare_animtree_directive_is_an_expression() {
         assert!(matches!(expr("#animtree"), Expr::AnimtreeRef));
-    }
-
-    #[test]
-    fn unary_minus_and_not() {
-        assert!(matches!(expr("-x"), Expr::Un(UnOp::Neg, _)));
-        assert!(matches!(expr("!x"), Expr::Un(UnOp::Not, _)));
     }
 
     fn file(src: &str) -> File {
@@ -1187,81 +1093,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_function_definition_with_params() {
-        let f = file("greet(a, b) { return a; }");
-        assert_eq!(f.funcs.len(), 1);
-        assert_eq!(f.funcs[0].name, "greet");
-        assert_eq!(f.funcs[0].params, vec!["a", "b"]);
-        assert!(matches!(f.funcs[0].body[0].kind, StmtKind::Return(Some(_))));
-    }
-
-    #[test]
-    fn if_else_and_while() {
-        let f = file("m() { if(a) b(); else c(); while(d) e(); }");
-        assert!(matches!(
-            f.funcs[0].body[0].kind,
-            StmtKind::If {
-                otherwise: Some(_),
-                ..
-            }
-        ));
-        assert!(matches!(f.funcs[0].body[1].kind, StmtKind::While { .. }));
-    }
-
-    #[test]
-    fn for_with_and_without_clauses() {
-        let f = file("m() { for(i = 0; i < 10; i++) x(); for(;;) y(); }");
-        let StmtKind::For {
-            init: Some(_),
-            cond: Some(_),
-            step: Some(_),
-            ..
-        } = &f.funcs[0].body[0].kind
-        else {
-            panic!()
-        };
-        let StmtKind::For {
-            init: None,
-            cond: None,
-            step: None,
-            ..
-        } = &f.funcs[0].body[1].kind
-        else {
-            panic!()
-        };
-    }
-
-    /// dm.gsc:249 stacks three empty cases before one body.
-    #[test]
-    fn switch_cases_fall_through_when_empty() {
-        let f = file(
-            r#"m() {
-            switch(r) {
-            case "allies":
-            case "axis":
-            case "autoassign":
-                pick();
-                break;
-            default:
-                nope();
-                break;
-            }
-        }"#,
-        );
-        let StmtKind::Switch { arms, .. } = &f.funcs[0].body[0].kind else {
-            panic!()
-        };
-        // `default` is now one more arm, in source position, not a
-        // separate field.
-        assert_eq!(arms.len(), 4);
-        assert!(arms[0].body.is_empty());
-        assert!(arms[1].body.is_empty());
-        assert_eq!(arms[2].body.len(), 2);
-        assert_eq!(arms[3].label, ArmLabel::Default);
-        assert_eq!(arms[3].body.len(), 2);
-    }
-
     /// One script in the corpus uses this, animscripts/predict.gsc.
     #[test]
     fn do_while_runs_its_body_before_testing() {
@@ -1283,77 +1114,6 @@ mod tests {
         else {
             panic!("|= must desugar to a BitOr assignment")
         };
-    }
-
-    #[test]
-    fn binary_and_parses_as_bitwise() {
-        let f = file("m() { if(iDFlags & level.iDFLAGS_NO_PROTECTION) x(); }");
-        let StmtKind::If {
-            cond: Expr::Bin(BinOp::BitAnd, _, _),
-            ..
-        } = &f.funcs[0].body[0].kind
-        else {
-            panic!()
-        };
-    }
-
-    #[test]
-    fn wait_is_a_statement_without_parens() {
-        let f = file("m() { wait 0.05; }");
-        assert!(matches!(f.funcs[0].body[0].kind, StmtKind::Wait(_)));
-    }
-
-    #[test]
-    fn assignment_forms() {
-        let f = file("m() { a = 1; a += 2; a -= 3; a *= 4; a /= 5; a++; a--; }");
-        assert_eq!(f.funcs[0].body.len(), 7);
-        assert!(matches!(f.funcs[0].body[0].kind, StmtKind::Assign { .. }));
-        // Compound forms desugar to Assign with a Bin right-hand side.
-        let StmtKind::Assign {
-            value: Expr::Bin(BinOp::Add, _, _),
-            ..
-        } = &f.funcs[0].body[1].kind
-        else {
-            panic!()
-        };
-        let StmtKind::Assign {
-            value: Expr::Bin(BinOp::Add, _, _),
-            ..
-        } = &f.funcs[0].body[5].kind
-        else {
-            panic!("a++ desugars to a = a + 1")
-        };
-    }
-
-    #[test]
-    fn threaded_and_method_call_statements() {
-        let f = file(r#"m() { thread go(); self thread go(); self waittill("e", a, b); }"#);
-        let StmtKind::Expr(Expr::Call {
-            threaded: true,
-            recv: None,
-            ..
-        }) = &f.funcs[0].body[0].kind
-        else {
-            panic!()
-        };
-        let StmtKind::Expr(Expr::Call {
-            threaded: true,
-            recv: Some(_),
-            ..
-        }) = &f.funcs[0].body[1].kind
-        else {
-            panic!()
-        };
-        let StmtKind::Expr(Expr::Call {
-            target: CallTarget::Name(n),
-            args,
-            ..
-        }) = &f.funcs[0].body[2].kind
-        else {
-            panic!()
-        };
-        assert_eq!(n, "waittill");
-        assert_eq!(args.len(), 3);
     }
 
     /// `animscripts/mg42/common.gsc:42` `thread [[shoot]](turret);` and

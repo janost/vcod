@@ -56,7 +56,7 @@ fn enemy_from_follows_the_attackers_on_toujane_sd() {
     };
     let mut sv = Cod2Server::new(cfg, 3, now);
     sv.load(Some(Rc::new(fs))).expect("load the level");
-    let mut slots = sv.add_bots(6, true);
+    let mut slots = sv.add_bots(6);
     slots.sort_unstable();
     sv.bots_mut().unwrap().wait_for_graph();
     let all = sv.level().unwrap().world.spawns.clone();
@@ -122,7 +122,7 @@ fn enemy_from_follows_the_attackers_on_crash_sd() {
     };
     let mut sv = Cod4Server::new(cfg, 3);
     sv.load(Some(&install)).expect("load the level");
-    let mut slots = sv.add_bots(6, true);
+    let mut slots = sv.add_bots(6);
     slots.sort_unstable();
     sv.bots_mut().unwrap().wait_for_graph();
     // The bots' world is built on the first tick.
