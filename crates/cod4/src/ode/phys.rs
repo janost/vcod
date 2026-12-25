@@ -97,11 +97,9 @@ pub struct Clock {
     pub msec_step: i32,
 }
 
-/// A body's phys object (its userdata, body +0xc, 0x5c bytes): the body's
-/// offset from its model's origin in the body's frame (+0), what the near
-/// callback reads and writes (`obj`: +0x44..+0x4c), the pose the frame's
-/// steps began from (+0x10, and the axes at +0x1c), the impact sound row
-/// (+0x40); and the body's geoms, newest first (body +0x1c).
+/// A body's phys object (body +0xc, 0x5c bytes): its offset from the model's origin in the body's
+/// frame (+0), what the near callback reads and writes (+0x44..+0x4c), the pose the frame's steps
+/// began from (+0x10, +0x1c), the impact sound row (+0x40), its geoms (body +0x1c), newest first.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PhysObj {
     pub offset: V3,
@@ -127,10 +125,8 @@ pub struct PhysWorld {
     pub clock: Clock,
     /// By body index.
     objs: Vec<Option<PhysObj>>,
-    /// The space's geoms (0xcc546e8 by world), newest first (0x5a9f00's
-    /// add at the head): a body and the geom's place among its geoms in
-    /// the order made. Nothing reorders them under the default dvars
-    /// (cod4-gsc.md 3.6.7).
+    /// The space's geoms (0xcc546e8 by world), newest first (0x5a9f00): a body and the geom's place
+    /// among its own. Nothing reorders them under the default dvars (cod4-gsc.md 3.6.7).
     space: Vec<(BodyId, usize)>,
     /// The impact sounds of the last [`Self::run_to_time`], in order.
     pub impacts: Vec<Impact>,
@@ -206,10 +202,8 @@ impl PhysWorld {
         self.world.destroy_body(id);
     }
 
-    /// 0x5a7730: a `physicsJitter` region kept for the next step (at most
-    /// [`MAX_JITTER_REGIONS`], a sixth over the fifth), and every body whose
-    /// level distance squared from its origin (each difference stored, the
-    /// sum and `+ 0` stored) is not over the outer radius squared woken.
+    /// 0x5a7730: a `physicsJitter` region kept for the next step (at most [`MAX_JITTER_REGIONS`], a
+    /// sixth over the fifth), and every body within its outer radius woken, by level distance.
     /// Retail runs it on world 0 alone.
     pub fn add_jitter(&mut self, r: JitterRegion) {
         if self.jitter.len() < MAX_JITTER_REGIONS {
@@ -248,10 +242,8 @@ impl PhysWorld {
         (c.last, c.now, c.frac) = (now, now, 1.0);
     }
 
-    /// `Phys_ObjGetInterpolatedState` (0x5a6ec0) as the draw takes it: the
-    /// model's origin and turn lerped by `timeNowLerpFrac` from where the
-    /// last frame's steps began to the body now, the origins straight and
-    /// the quaternions normalized, as `ragdoll::pool`'s state 4 reads it.
+    /// `Phys_ObjGetInterpolatedState` (0x5a6ec0) as the draw takes it: the model's origin and turn
+    /// lerped by `timeNowLerpFrac` from where the last frame's steps began to the body now.
     pub fn pose(&self, id: BodyId) -> Option<(Vec3, glam::Quat)> {
         let o = self.obj(id)?;
         let b = self.world.body(id);
@@ -285,15 +277,9 @@ impl PhysWorld {
         self.objs.get_mut(id.0 as usize)?.as_mut()
     }
 
-    /// `Phys_RunToTime` (0x5a6d50): a time behind the frame's start
-    /// rewinds the lerp (0x5a6cd0); one past the clock copies each body's
-    /// pose to its object, runs at most two steps of `max(msecStep, owed
-    /// / steps left)` ms (an unsigned divide, a signed max), each
-    /// [`Self::run_frame`] then [`Self::post_step`], then
-    /// [`Self::after_frame`]; last the lerp from the frame's start to the
-    /// last step's end. `hook` is the world's own collision (`+0x90` of its
-    /// block, ragdoll self collision on world 2), run each step before the
-    /// space's. The call's impact sounds are left in [`Self::impacts`].
+    /// `Phys_RunToTime` (0x5a6d50): at most two steps to `target`; one behind the frame's start
+    /// rewinds the lerp (0x5a6cd0). `hook` is the world's own collision (`+0x90` of its block), run
+    /// each step before the space's. The call's impact sounds are left in [`Self::impacts`].
     pub fn run_to_time(
         &mut self,
         target: i32,
@@ -369,13 +355,9 @@ impl PhysWorld {
         };
     }
 
-    /// `Phys_RunFrame` (0x5a6440): the dvars stored, the world's hook,
-    /// each geom of an awake body against the world from the space's head
-    /// (0x5aa100 into the near callback 0x5a5f20: [`collide::collide_geom`],
-    /// [`collide::near_contacts`] with the world's jitter, then 0x5a5de0's
-    /// [`collide::impact`] off the object's sound row), the world's step.
-    /// `phys_interBodyCollision` (body against body, 0x5a65b8) is off by
-    /// default and not ported (cod4-gsc.md 3.6.11).
+    /// `Phys_RunFrame` (0x5a6440): the world's hook, each geom of an awake body against the world
+    /// from the space's head (0x5aa100 into 0x5a5f20, then 0x5a5de0), the world's step.
+    /// `phys_interBodyCollision` (0x5a65b8) is off by default and not ported (cod4-gsc.md 3.6.11).
     fn run_frame(
         &mut self,
         dt: f32,
@@ -431,9 +413,8 @@ impl PhysWorld {
         self.world.quick_step(dt);
     }
 
-    /// `Phys_PostStep` (0x5a6640): awake bodies' accumulators cleared, the
-    /// contacts emptied, the jitter regions dropped (0x5a66ff), [`drag`] on
-    /// each body, the next step's length off the count it found awake
+    /// `Phys_PostStep` (0x5a6640): forces and contacts cleared, the jitter regions dropped
+    /// (0x5a66ff), [`drag`], and the next step's length off the bodies it found awake
     /// ([`msec_step`]).
     fn post_step(&mut self, dt: f32, dv: &PhysDvars) {
         self.world.zero_forces();
@@ -467,15 +448,9 @@ impl PhysWorld {
         }
     }
 
-    /// 0x5a6930: a box sweep from where the frame began to the body, when
-    /// it moved or its object's state is 0 or 1. The box is the geom's
-    /// bounds (`m` their top x): a point when `m` is under `2 phys_csl`,
-    /// else a fifth of the bounds, or `max(m - 2 phys_csl, 0.001)` when
-    /// `m` less that fifth is under `2 phys_csl`. The state becomes 1 when
-    /// the sweep starts solid, else 2. A hit not started solid pulls the
-    /// body back to where it stopped (a point's fraction less `m / 2` over
-    /// the move's length first, at least 0), and that fraction under 0.001
-    /// stills it.
+    /// 0x5a6930, cod4-gsc.md 3.6.1: a box sweep from where the frame began to the body, which pulls
+    /// it back to where it stopped; a fraction under 0.001 stills it. The object's state becomes 1
+    /// when the sweep starts solid, else 2. The box shrinks with `phys_csl`, down to a point.
     fn sweep(&mut self, id: BodyId, clip: &dyn Clip, csl: f32) {
         let Some(o) = self.obj(id) else {
             return;
@@ -530,11 +505,9 @@ impl PhysWorld {
     }
 }
 
-/// `Phys_DoBodyOncePerFrame` (0x5a62f0) after a step of `dt` seconds:
-/// false for a sleeping body; else worlds 0 and 1 scale its velocities by
-/// `max(1 - phys_dragLinear dt, 0)` and `max(1 - phys_dragAngular dt, 0)`
-/// (0x5a6310..0x5a63cf), world 2 adds `-0.01` of its angular velocity
-/// (0x5a63d0..0x5a6429).
+/// `Phys_DoBodyOncePerFrame` (0x5a62f0), false for a sleeping body: worlds 0 and 1 scale the
+/// velocities by `phys_dragLinear` and `phys_dragAngular` (0x5a6310..0x5a63cf), world 2 adds
+/// `-0.01` of the angular one (0x5a63d0..0x5a6429).
 pub fn drag(world: WorldId, b: &mut Body, dt: f32, dv: &PhysDvars) -> bool {
     if b.flags & DISABLED != 0 {
         return false;
@@ -550,10 +523,8 @@ pub fn drag(world: WorldId, b: &mut Body, dt: f32, dv: &PhysDvars) -> bool {
     true
 }
 
-/// The next step's length off the bodies awake (0x5a6738..0x5a67bb):
-/// `min + trunc((max - min) t)`, `t = clamp((awake - 32) / 18, 0, 1)`
-/// (the double 18 at 0x70b330, 1.0 at 0x70ad08), the world's floor and
-/// ceiling [`MSEC_STEP_MIN`], [`MSEC_STEP_MAX`].
+/// The next step's length off the bodies awake (0x5a6738..0x5a67bb): from [`MSEC_STEP_MIN`] at 32
+/// to [`MSEC_STEP_MAX`] at 50 (the double 18 at 0x70b330, 1.0 at 0x70ad08).
 pub fn msec_step(world: WorldId, awake: i32) -> i32 {
     let x = ((awake - 32) as f64 / 18.0) as f32;
     let t = if x <= 0.0 {
@@ -567,10 +538,8 @@ pub fn msec_step(world: WorldId, awake: i32) -> i32 {
     lo + ((hi - lo) as f64 * w(t)) as i32
 }
 
-/// `Phys_ObjAddForce` (0x5a5900): `force` times `1000 / msec_step` (the
-/// named world's, the double at 0x70af28), stored, at world point
-/// `point` ([`Body::add_force_at_pos`]), and the body woken
-/// (0x5a5968..0x5a5981).
+/// `Phys_ObjAddForce` (0x5a5900, 0x5a5968..0x5a5981): `force` times `1000 / msec_step` (0x70af28),
+/// stored, at world point `point`, and the body woken.
 pub fn obj_add_force(body: &mut Body, msec_step: i32, point: V3, force: V3) {
     let per_s = (1000.0 / msec_step as f64) as f32;
     let f = force.map(|x| (w(x) * w(per_s)) as f32);
@@ -578,16 +547,8 @@ pub fn obj_add_force(body: &mut Body, msec_step: i32, point: V3, force: V3) {
     body.enable();
 }
 
-/// `Phys_ObjBulletImpact` (0x5a5a20) on `body` at `contact` along `dir`
-/// at `speed`, scaled by `scale`, for the world whose `msec_step` is
-/// given. 0x5a5990: `dir` gets `phys_bulletUpBias` on z and is
-/// normalized, the contact moves out to `p + (p - x) phys_bulletSpinScale`
-/// (`x` the body's position). With `r` that point less `x` and `n`, `L`
-/// the direction and length of `r x dir`, the closing speed is `speed -
-/// (v . dir + (w . n) L)`; at or below 0 nothing happens. Else `J =
-/// closing m scale / (m + 0.5 + m L^2 / 2 (u . I u))`, `u = R n` (the
-/// rotation, not its transpose; the `L^2` term only when `L` is not 0),
-/// and `J dir` goes to [`obj_add_force`] at the moved point.
+/// `Phys_ObjBulletImpact` (0x5a5a20, 0x5a5990; cod4-player-anims.md 10.7.1). A closing speed at or
+/// below 0 does nothing. The inertia term turns by `R`, not its transpose.
 pub fn obj_bullet_impact(
     body: &mut Body,
     msec_step: i32,

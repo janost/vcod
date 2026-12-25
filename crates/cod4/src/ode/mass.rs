@@ -68,10 +68,8 @@ impl Mass {
         )
     }
 
-    /// 0x5b5dc0: a cylinder of `total` mass along body axis `direction`
-    /// (1..=3), `length` the ODE formula's: `r^2` stored, the other two
-    /// moments `total (length^2 / 12 + r^2 / 4)` (1/12 the float widened at
-    /// 0x70b240), the axis's `total 0.5 r^2`, each stored.
+    /// 0x5b5dc0: a cylinder of `total` mass along body axis `direction` (1..=3), `length` the ODE
+    /// formula's; `r^2` and each moment stored, 1/12 the float widened at 0x70b240.
     pub fn cylinder_total(total: f32, direction: usize, radius: f32, length: f32) -> Mass {
         assert!((1..=3).contains(&direction), "bad direction number");
         let r2 = (radius as f64 * radius as f64) as f32 as f64;
@@ -84,10 +82,9 @@ impl Mass {
         Mass::diagonal(total, d)
     }
 
-    /// `PhysMass` (0x5a49d0): a model's moments and products per unit of
-    /// mass times `total`, each stored; a moment not over 0 takes 100 (the
-    /// float at 0x6f9e58). The products go in as they are, not negated;
-    /// the centre stays 0.
+    /// `PhysMass` (0x5a49d0): a model's moments and products per unit of mass times `total`, each
+    /// stored; a moment not over 0 takes 100 (0x6f9e58). The products go in not negated; the centre
+    /// stays 0.
     pub fn phys_mass(total: f32, moments: [f32; 3], products: [f32; 3]) -> Mass {
         let t = total as f64;
         let s = |x: f32| (x as f64 * t) as f32;
@@ -116,11 +113,9 @@ impl Mass {
         }
     }
 
-    /// `dMassSetCappedCylinder` (0x5b5cd0): a capsule of `density`, its
-    /// axis along body axis `direction` (1..=3), `length` between the caps'
-    /// centres. The constants are floats widened (pi at 0x70b080, 4 pi / 3
-    /// at 0x70b258, 0.4 at 0x70b250, 1/12 at 0x70b240); the two masses are
-    /// stored, the inertia's terms kept on the stack.
+    /// `dMassSetCappedCylinder` (0x5b5cd0): `direction` is a body axis (1..=3), `length` between
+    /// the caps' centres. Constants are widened floats (pi at 0x70b080, 4 pi / 3 at 0x70b258, 0.4
+    /// at 0x70b250, 1/12 at 0x70b240); the two masses are stored, the inertia's terms kept.
     pub fn capped_cylinder(density: f32, direction: usize, radius: f32, length: f32) -> Mass {
         assert!((1..=3).contains(&direction), "bad direction number");
         let (r, l, d) = (radius as f64, length as f64, density as f64);

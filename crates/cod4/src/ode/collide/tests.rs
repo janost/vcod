@@ -88,10 +88,8 @@ fn a_box_brushs_windings_run_clockwise_from_outside() {
     }
 }
 
-/// A level capsule half a unit into a box's top face: the face is the
-/// reference, its two fan triangles give the segment's ends twice, the
-/// local filter keeps one of each, and each is 0.5 deep along +z (after
-/// 0x5a95a0 turns the normals out of the world).
+/// The face's two fan triangles give the segment's ends twice and the local filter keeps one of
+/// each, 0.5 deep along +z.
 #[test]
 fn a_capsule_resting_on_a_flat_brush() {
     let f = cuboid([-64.0, -64.0, -16.0], [64.0, 64.0, 0.0]);
@@ -116,9 +114,8 @@ fn a_capsule_resting_on_a_flat_brush() {
     assert!(flat(&up, &f).is_empty());
 }
 
-/// A capsule lying across the box's +x edge: the top face is still the
-/// deepest with the centre in front of it, and the segment is clipped at
-/// the face's rim, so the outer contact sits on the edge.
+/// The top face is still the deepest with the centre in front of it; the outer contact sits on the
+/// edge.
 #[test]
 fn a_capsule_crossing_a_brush_edge() {
     let f = cuboid([-64.0, -64.0, -16.0], [64.0, 64.0, 0.0]);
@@ -138,11 +135,8 @@ fn a_capsule_crossing_a_brush_edge() {
     );
 }
 
-/// Two triangles of a 30 degree slope rising along +x, a level capsule
-/// lying on it across the slope 0.25 deep: along the slope's normal, its
-/// segment pushed down by the radius and cut where it crosses the shared
-/// edge, so each triangle gives a half and the two contacts on the edge
-/// are one: three.
+/// Each triangle of the 30 degree slope gives a half, and the two contacts on their shared edge are
+/// one: three.
 #[test]
 fn a_capsule_on_a_slopes_triangles() {
     let (s, c30) = (0.5f32, 3f32.sqrt() / 2.0);
@@ -187,11 +181,8 @@ fn a_capsule_on_a_slopes_triangles() {
     }
 }
 
-/// 0x5a2320 on 18 contacts in three clusters (floor, a -x wall, a +y
-/// wall), each a diamond of four with two inside, the middle one deepest:
-/// out come each cluster's least and most along its two tangents and its
-/// deepest, clusters in seed order (contact 104729 mod 18 = 5's first),
-/// 15 in all.
+/// 0x5a2320 on 18 contacts, three clusters each a diamond of four with two inside, the middle one
+/// deepest: seed order starts at contact 104729 mod 18 = 5's.
 #[test]
 fn the_cut_keeps_retails_fifteen() {
     let diamond = [
@@ -229,9 +220,8 @@ fn the_cut_keeps_retails_fifteen() {
     assert_eq!(idx, [2, 3, 0, 1, 4, 6, 9, 8, 7, 10, 12, 15, 14, 13, 16]);
 }
 
-/// Two bones side by side exactly their scaled radii apart touch at depth
-/// 0 (0x5bdb99 takes equal); a hair farther they do not. The contact
-/// pushes bone `b`'s body (`b1`) away from `a`, `mu` `a`'s friction.
+/// 0x5bdb99 takes equal. The contact pushes `b1`, bone `b`'s body, away from `a`; `mu` is `a`'s
+/// friction.
 #[test]
 fn two_bones_self_collide_at_the_threshold() {
     let dv = Dvars::default();
@@ -277,13 +267,8 @@ fn two_bones_self_collide_at_the_threshold() {
     );
 }
 
-/// A ragdoll capsule body (`ragdoll_bone` 5 radius, 20 long, mass 3)
-/// let go level 20 units over a floor brush in the ragdoll world at 17 ms
-/// steps: it lands, comes to rest a little over a unit under its radius
-/// over the floor (`phys_csl`'s 1 unit surface layer and the soft CFM let
-/// it sink: 3.93), and
-/// sleeps on the 53rd step whose sleep test (run first in the step) found
-/// it under the sleep speeds.
+/// `ragdoll_bone` 5 radius, 20 long, mass 3, from 20 units up at 17 ms steps. It rests at 3.93:
+/// `phys_csl`'s 1 unit surface layer and the soft CFM let it sink a little over a unit.
 #[test]
 fn a_capsule_dropped_on_a_floor_rests_and_sleeps() {
     let floor = Brushes(vec![cuboid([-256.0, -256.0, -32.0], [256.0, 256.0, 0.0])]);
@@ -341,10 +326,8 @@ fn a_capsule_dropped_on_a_floor_rests_and_sleeps() {
 #[test]
 fn five_or_more_contacts_keep_each_clusters_extremes_and_deepest() {
     let at = |x: f32, y: f32, z: f32, n: Vec3, depth: f32| (Vec3::new(x, y, z), n, depth);
-    // A floor (one corner deepest, one a near twin of another), a wall
-    // facing +x and one facing +y. The seed is contact 104729 % 10 = 9
-    // (+y), then the floor's first (most against it), then the +x
-    // wall's first (most against both).
+    // One floor corner is deepest, one a near twin of another. The seed is contact 104729 % 10 = 9
+    // (+y), then the floor's first, then the +x wall's first.
     let c = [
         at(0.0, 0.0, 0.0, Vec3::Z, 0.1),
         at(0.05, 0.0, 0.0, Vec3::Z, 0.1),
@@ -357,10 +340,8 @@ fn five_or_more_contacts_keep_each_clusters_extremes_and_deepest() {
         at(3.0, 0.0, 2.0, Vec3::Y, 0.1),
         at(6.0, 0.0, 5.0, Vec3::Y, 0.1),
     ];
-    // The +y wall's tangents are x and -z, the floor's -x and -y, the
-    // +x wall's -y and -z: of each the least along both, the most along
-    // both and the deepest, each once. The floor's twin and its corner
-    // at (0, 10) go.
+    // Of each cluster the least along both tangents, the most along both and the deepest, each
+    // once. The floor's twin and its corner at (0, 10) go.
     assert_eq!(reduce(&c), [8, 9, 2, 3, 0, 7, 6, 5]);
     // A normal within 0.999 of another's mean joins its cluster: the
     // floor's tipped corner is one of its extremes, not a cluster.
@@ -375,11 +356,8 @@ fn five_or_more_contacts_keep_each_clusters_extremes_and_deepest() {
     assert_eq!(reduce(&floor), [1, 2, 0]);
 }
 
-/// A cylinder of radius 10 and half height 3 half a unit into a floor
-/// brush's top: flat (axis z), the best axis is the normal and the cap
-/// (0x5a09a0) gives its eight rim points, the first at `x . r`; on its
-/// side (axis x), the side line's two ends (0x5a02b0). Each 0.5 deep
-/// along +z.
+/// Flat, the cap (0x5a09a0) gives its eight rim points, the first at `x . r`; on its side, the side
+/// line's two ends (0x5a02b0). Each 0.5 deep along +z.
 #[test]
 fn a_cylinder_on_a_floor_meets_it_with_its_cap_or_its_side() {
     use super::brushgeom::NARROW_MAX_LENGTH;
@@ -418,13 +396,8 @@ fn a_cylinder_on_a_floor_meets_it_with_its_cap_or_its_side() {
     );
 }
 
-/// A contact at `pos` with normal `normal` and surface flags `surface`.
-/// 0x59c300's cull (0x596c70): a triangle on `x + y + z = 40`, 23 units
-/// off a cube brush geom's centre and facing away from it, has a corner
-/// behind each face's plane, so no brush face nor its own plane parts
-/// them (0x59bd00). Past the cull's sphere (the walk box's half diagonal,
-/// 13.7) retail never collides it; collided, it gave four contacts 25
-/// deep.
+/// 0x59c300's cull (0x596c70): a triangle 23 units off has a corner behind each face's plane, so
+/// nothing parts them (0x59bd00); collided, it gave four contacts 25 deep.
 #[test]
 fn a_brush_geom_never_meets_a_triangle_past_the_cull() {
     use super::brushgeom::{BrushGeom, NARROW_MAX_LENGTH, tris};
@@ -487,9 +460,7 @@ fn zoned_cube(sides: u32, edges: &[u8]) -> crate::assets::model::PhysBrush {
     list.geoms[0].brush.clone().unwrap()
 }
 
-/// A model brush off a zone whose edge bytes name faces it lacks, or whose
-/// side has no plane, loses those runs and meets the world without a
-/// panic; the same brush with its own bytes keeps them.
+/// Edge bytes that name faces it lacks, or a side without a plane.
 #[test]
 fn a_zones_brush_with_bad_edge_bytes_still_collides() {
     use super::brushgeom::{BrushGeom, NARROW_MAX_LENGTH, collide_world};
@@ -529,10 +500,8 @@ fn contact(pos: V3, normal: V3, surface: u32) -> ContactGeom {
     }
 }
 
-/// 0x5a5de0: a body of mass 10 coming down at 30 u/s onto two floor
-/// contacts has 300 of momentum into them, past the default 250: a sound
-/// at the contacts' mean, in the row's slot for the first contact's
-/// surface type (metal, 13). At 20 u/s, 200, none; nor rising.
+/// 0x5a5de0: mass 10 at 30 u/s is 300 of momentum, past the default 250; at 20 u/s, 200, none. The
+/// slot is the first contact's surface type (metal, 13).
 #[test]
 fn an_impact_sounds_past_the_least_momentum_into_the_contacts() {
     let mut world = World::new();
@@ -564,10 +533,8 @@ fn an_impact_sounds_past_the_least_momentum_into_the_contacts() {
     assert_eq!(impact(world.body(id), &c, -1, 250.0), None);
 }
 
-/// 0x5a23e0 on a kept floor contact of a body of mass 50 inside one
-/// region's inner radius: `(min + u (max - min)) (1 - (50/200)^3) 50
-/// 1000/17` up at the contact through `Phys_ObjAddForce` (another `1000 /
-/// 17`), `u` the CRT's first draw; a wall's contact (normal z 0) takes none.
+/// 0x5a23e0: `(min + u (max - min)) (1 - (50/200)^3) 50 1000/17` through `Phys_ObjAddForce`
+/// (another `1000 / 17`), `u` the CRT's first draw.
 #[test]
 fn a_jitter_lifts_a_body_at_its_floor_contacts() {
     let mut world = World::new();

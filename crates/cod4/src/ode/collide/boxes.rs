@@ -20,10 +20,9 @@ fn w(x: f32) -> f64 {
     x as f64
 }
 
-/// A box geom as the world collider's context holds it (0x5a8110,
-/// 0x5a8237): its position (+0x38), its axes, the rotation's columns
-/// (+0x44, the rows at +0x68 the same matrix), the half sides (+0x8c), its
-/// body's position (+0x98) and the narrow flag (+0xa4).
+/// A box geom as the world collider's context holds it (0x5a8110, 0x5a8237): position (+0x38), axes
+/// (+0x44, the rotation's columns), half sides (+0x8c), its body's position (+0x98) and the narrow
+/// flag (+0xa4).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BoxGeom {
     pub centre: V3,
@@ -47,7 +46,6 @@ impl BoxGeom {
         }
     }
 
-    /// Axis `k` negated when `neg`.
     fn axis(&self, k: usize, neg: bool) -> V3 {
         if neg {
             self.axes[k].map(|x| -x)
@@ -83,10 +81,8 @@ impl BoxGeom {
         ((a(2) * w(h[2]) + a(0) * w(h[0])) + a(1) * w(h[1])) as f32
     }
 
-    /// The box face of axis `k` (`neg` its minus side) as 0x597fd0 and
-    /// 0x59a2b0 walk it: the corner at `R hs` (`hs` the halves, `hs[k]`
-    /// negated for the minus side), then along `-2 h` of the next axis, of
-    /// the one after, and back along `2 h` of the next.
+    /// The box face of axis `k` (`neg` its minus side) as 0x597fd0 and 0x59a2b0 walk it: from the
+    /// corner at `R hs`, `hs[k]` negated for the minus side, along the next two axes and back.
     fn face_steps(&self, k: usize, neg: bool) -> (V3, [(f32, V3); 3]) {
         let k1 = (k + 1) % 3;
         let k2 = (k1 + 1) % 3;
@@ -198,11 +194,9 @@ fn clip_by(mut p: Vec<V3>, clipper: &[V3], n: V3) -> Vec<V3> {
     p
 }
 
-/// 0x599da0: of the brush's faces whose plane the box's centre lies in
-/// front of, none may clear the box (a separation of 0 or more ends the
-/// collide); the least deep with edges is returned with its plane and
-/// separation, in the order `+x -x +y -y +z -z` then the sides; `-1` when
-/// none has edges.
+/// 0x599da0: a face the box is clear of (0 or more) ends the collide; else the least deep one with
+/// edges, its plane and separation, in the order `+x -x +y -y +z -z` then the sides; `-1` when none
+/// has edges.
 // A NaN distance reads in front, as the compare's flags do.
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 fn least_deep_face(b: &BoxGeom, f: &BrushFaces) -> Option<(i32, ([f32; 3], f32), f32)> {
@@ -263,11 +257,9 @@ fn most_against(f: &BrushFaces, wind: &[Vec<V3>], n: V3) -> Option<usize> {
     at
 }
 
-/// 0x597fd0: box face `k` (`neg` its minus side) as the reference: its
-/// corners put onto the brush face's plane `(pn, pd)`, the face's winding
-/// cut by the edges they make (0x5974b0, 0x5975e0, 0x597800), each corner
-/// left behind the box face a contact of its depth, the box face's
-/// outward normal and the brush face's surface flags.
+/// 0x597fd0: box face `k` (`neg` its minus side) as the reference, the brush face's winding cut by
+/// its edges (0x5974b0, 0x5975e0, 0x597800). Contacts take the box face's outward normal and the
+/// brush face's surface flags.
 fn box_reference(
     out: &mut Out,
     b: &BoxGeom,
@@ -316,11 +308,9 @@ fn box_reference(
     }
 }
 
-/// 0x59a2b0: brush face `(pn, pd)` as the reference: the box face most
-/// against it (0x5994c0, the least of `a . n` and `-a . n` over the axes,
-/// from 1), its corners cut by the face's winding's edges (0x5989f0 into
-/// 0x597e70), each corner left behind the face a contact of its depth, the
-/// face's normal negated and its surface flags.
+/// 0x59a2b0: brush face `(pn, pd)` as the reference, the box face most against it (0x5994c0) cut by
+/// the winding's edges (0x5989f0 into 0x597e70). Contacts take the face's normal negated and its
+/// surface flags.
 fn face_reference(out: &mut Out, b: &BoxGeom, plane: ([f32; 3], f32), wind: &[V3], surface: u32) {
     let (pn, pd) = plane;
     let normal = neg(pn);
@@ -373,15 +363,9 @@ fn meets_box(b: &BoxGeom, wind: &[V3]) -> bool {
 /// The most corners 0x59a610 lets 0x5998e0 build over all the faces.
 const MAX_CORNERS: usize = 0x400;
 
-/// 0x59a610: a box against a brush. The faces' windings in the box's
-/// frame give each box face's least depth; any face the brush stays clear
-/// of (0 or more) ends the collide, as does 0x599da0's. The less deep of
-/// the box's best face and the brush's (0x599da0) is the reference: a box
-/// face takes the brush face most against it (0x598d60, 0x597fd0), a brush
-/// face the box face most against it (0x59a2b0). A narrow box then also
-/// takes as references the axial faces whose side of the bounds the centre
-/// lies past and the sides whose plane it lies in front of, each that the
-/// box's faces leave something of (0x59a500), but the reference.
+/// 0x59a610, cod4-gsc.md 3.6.5: a box against a brush. The less deep of the box's best face and the
+/// brush's (0x599da0) is the reference (0x598d60 and 0x597fd0, or 0x59a2b0); a narrow box takes
+/// further ones (0x59a500).
 pub fn brush(out: &mut Vec<ContactGeom>, max: usize, b: &BoxGeom, f: &BrushFaces) {
     let out = &mut Out { c: out, max };
     let Some((mut ref_face, ref_plane, ref_depth)) = least_deep_face(b, f) else {
@@ -507,10 +491,9 @@ fn test_normal(t: &mut Tri, depth: f32) {
     }
 }
 
-/// 0x5af030: a box axis `l`: no contact unless both depths `r - min` and
-/// `r + max` are at least 0; the axis turned against the triangle's
-/// normal when it lies along it (IW's: ODE's takes the lesser depth), its
-/// depth `r + max` then, else `r - min`; kept when strictly less deep.
+/// 0x5af030: a box axis `l`: no contact unless both depths are at least 0, kept when strictly less
+/// deep. IW's: the axis is turned against the triangle's normal when it lies along it, where ODE
+/// takes the lesser depth.
 fn test_face(t: &mut Tri, p: [f32; 3], r: f32, mut l: V3, axis: i32) -> bool {
     let min = p[0].min(p[1]).min(p[2]);
     let max = p[0].max(p[1]).max(p[2]);
@@ -564,11 +547,9 @@ fn test_edge(t: &mut Tri, p0: f32, p1: f32, r: f32, mut l: V3, axis: i32) -> boo
 /// 0.01 at 0x6df494).
 const MIN_EDGE: f32 = 0.01;
 
-/// 0x5af410, ODE's `_cldTestSeparatingAxes` as IW rebuilt it: a triangle
-/// whose edges' squared lengths or normal's length is under 0.01 is
-/// skipped, as is one the box's centre lies behind or on (`n . (v0 - c)` at
-/// least 0) while its body's position lies behind; then the normal (1),
-/// the box's axes (2..4) and the axes crossed with the edges (5..13).
+/// 0x5af410, ODE's `_cldTestSeparatingAxes`: the normal (1), the box's axes (2..4), then the axes
+/// crossed with the edges (5..13). IW skips a triangle under 0.01 long, and one both the box's
+/// centre and its body lie behind.
 fn separating_axes(b: &BoxGeom, v: [V3; 3]) -> Option<Tri> {
     let e0 = sub(v[1], v[0]);
     if dot(e0, e0) < MIN_EDGE {
@@ -675,13 +656,9 @@ fn closest(pa: V3, ua: V3, pb: V3, ub: V3) -> (f32, f32) {
     )
 }
 
-/// 0x5b0590, ODE's `_cldClipping` as IW rebuilt it: an edge axis gives one
-/// contact between the edges' nearest points (no room check), a box axis
-/// the triangle clipped by that face and its four sides; then, whatever
-/// the axis, the box face most along the triangle's normal clipped by the
-/// triangle's plane and edges, each point behind the triangle a contact
-/// along the normal negated (IW's: ODE does this for axis 1 alone, along
-/// the best normal).
+/// 0x5b0590, ODE's `_cldClipping`: an edge axis gives one contact between the edges' nearest
+/// points, with no room check. IW clips the box face for every axis, not only axis 1, each contact
+/// along the triangle's normal negated.
 fn clipping(out: &mut Out, b: &BoxGeom, t: &Tri, v: [V3; 3]) {
     let a = b.axes;
     let h = b.half;
@@ -785,9 +762,8 @@ fn clipping(out: &mut Out, b: &BoxGeom, t: &Tri, v: [V3; 3]) {
 }
 
 /// 0x59c500 into 0x5b1620: each triangle `t` of a partition, taken as ODE's
-/// `(v0, v1, v2) = (t2, t1, t0)`, while the contacts have room, through the
-/// separating axes and the clip; the contacts take the partition's
-/// surface flags.
+/// `(v0, v1, v2) = (t2, t1, t0)`, while the contacts have room. They take the partition's surface
+/// flags.
 pub fn tris(out: &mut Vec<ContactGeom>, max: usize, b: &BoxGeom, tris: &[[Vec3; 3]], surface: u32) {
     let start = out.len();
     {
@@ -807,11 +783,9 @@ pub fn tris(out: &mut Vec<ContactGeom>, max: usize, b: &BoxGeom, tris: &[[Vec3; 
     }
 }
 
-/// `dCollide(o1 = the box's geom, o2 = the world)` (0x5a95a0) as the near
-/// callback (0x5a5f20) calls it with room for `max`: 0x5a8110 walks the
-/// world pieces round [`BoxGeom::bounds`] under `mask` (0x5a882c), a brush
-/// only while there is room (0x5a79b0), and the reversed collider's normals
-/// are turned round, so each points out of the world into the box.
+/// `dCollide(o1 = the box's geom, o2 = the world)` (0x5a95a0) for the near callback (0x5a5f20):
+/// 0x5a8110 walks the world pieces round [`BoxGeom::bounds`] under `mask` (0x5a882c), a brush only
+/// while there is room (0x5a79b0). Each normal points out of the world into the box.
 pub fn collide_world(world: &dyn Pieces, b: &BoxGeom, mask: u32, max: usize) -> Vec<ContactGeom> {
     let (lo, hi) = b.bounds();
     let mut out = Vec::new();
@@ -837,10 +811,7 @@ mod tests {
     use crate::ode::collide::tests::{Brushes, cuboid};
     use crate::ode::math::IDENTITY;
 
-    /// A box half a unit into a brush's top and half a unit past its +x
-    /// edge: the +x face is the reference; a narrow box (a side under
-    /// `phys_narrowObjMaxLength`) also takes the top, whose side of the
-    /// bounds its centre lies past.
+    /// The +x face is the reference; the centre lies past the top's side of the bounds.
     #[test]
     fn a_narrow_box_over_a_brushs_edge_takes_its_top_too() {
         let world = Brushes(vec![cuboid([-16.0; 3], [0.0; 3])]);

@@ -80,7 +80,6 @@ impl Joint {
         }
     }
 
-    /// The two ends' bodies.
     pub(crate) fn ends<'b>(&self, bodies: &'b [Option<Body>]) -> [Option<&'b Body>; 2] {
         self.body
             .map(|b| b.map(|b| bodies[b.0 as usize].as_ref().expect("live body")))

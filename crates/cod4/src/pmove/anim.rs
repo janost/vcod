@@ -107,8 +107,7 @@ const WEAPON_CLASSES: [&str; 10] = [
     "item",
 ];
 
-/// `mp/playeranimtypes.txt` in `common_mp` (VERIFIED): `playerAnimType` by
-/// number.
+/// `mp/playeranimtypes.txt` in `common_mp`: `playerAnimType` by number.
 pub const PLAYER_ANIM_TYPES: [&str; 15] = [
     "none",
     "other",

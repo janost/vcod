@@ -1,11 +1,8 @@
-//! Contacts for iw3mp.exe 1.7's worlds: each geom class against the clip
-//! map (`dCollide`, [`collide_geom`]: the capsule, [`world`] and
-//! [`capsule`], cod4-player-anims.md 10.6; the box, brush, cylinder and
-//! transform, cod4-gsc.md 3.6.4..3.6.6), the near callback that turns the
-//! contacts into contact joints (0x5a5f20 and its pass 0x5a2760) with the
-//! jitter's pushes (0x5a23e0) and the impact sound after it (0x5a5de0,
-//! cod4-gsc.md 3.6.7), and the ragdolls' self collision hook (0x5bd9c0,
-//! [`selfcol`]).
+//! Contacts for iw3mp.exe 1.7's worlds: each geom class against the clip map (`dCollide`,
+//! [`collide_geom`]: the capsule, cod4-player-anims.md 10.6; the box, brush, cylinder and
+//! transform, cod4-gsc.md 3.6.4..3.6.6), the near callback (0x5a5f20, its pass 0x5a2760) with the
+//! jitter's pushes (0x5a23e0) and the impact sound after it (0x5a5de0, cod4-gsc.md 3.6.7), and the
+//! ragdolls' self collision hook (0x5bd9c0, [`selfcol`]).
 
 pub(crate) mod boxes;
 pub(crate) mod brushgeom;
@@ -84,10 +81,9 @@ impl Default for Dvars {
     }
 }
 
-/// What the near callback reads and writes on a body's phys object (its
-/// userdata, body +0xc): friction (+0x44), bounce (+0x48) and the state
-/// (+0x4c): 2 after a collide with no contact, 1 once two of its contacts
-/// face each other (0x5a2280).
+/// What the near callback reads and writes on a body's phys object (body +0xc): friction (+0x44),
+/// bounce (+0x48) and the state (+0x4c): 2 after a collide with no contact, 1 once two of its
+/// contacts face each other (0x5a2280).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Obj {
     pub friction: f32,
@@ -99,10 +95,8 @@ pub struct Obj {
 /// `phys_contact_cfm_ragdoll` and `_erp_ragdoll` (0x5a603d).
 pub const RAGDOLL_WORLD: usize = 2;
 
-/// The near callback's surface (0x5a5fbd..0x5a60a4) for a body against
-/// the world: `mu` its friction (plus the world's 0) times
-/// `phys_frictionScale`, bounce the lesser of its own and 1 (0x409400),
-/// `bounce_vel` 0.1, and the world's contact ERP and CFM.
+/// The near callback's surface for a body against the world (0x5a5fbd..0x5a60a4): `mu` its friction
+/// times `phys_frictionScale`, bounce at most 1 (0x409400), `bounce_vel` 0.1.
 pub(crate) fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
     let f = (w(obj.friction) + 0.0) as f32;
     let bounce = if ((1.0 - w(obj.bounce)) as f32) < 0.0 {
@@ -124,11 +118,9 @@ pub(crate) fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
     }
 }
 
-/// `dCollide` (0x5a95a0) of a body's geom against the world geom (class
-/// 15) at pose `pos`, `r`, the body at `body`, room for `max`: 0x5a8110's
-/// arm for the geom's class (cod4-gsc.md 3.6.1), every normal turned to
-/// point out of the world into the geom. `narrow_max` is
-/// `phys_narrowObjMaxLength`.
+/// `dCollide` (0x5a95a0) of a body's geom against the world geom (class 15): 0x5a8110's arm for the
+/// geom's class (cod4-gsc.md 3.6.1). Every normal points out of the world into the geom.
+/// `narrow_max` is `phys_narrowObjMaxLength`.
 pub(crate) fn collide_geom(
     world: &dyn Pieces,
     g: &Geom,
@@ -186,11 +178,9 @@ pub fn near_world(
     near_contacts(world, body, obj, contacts, dv, world_index, None)
 }
 
-/// The rest of 0x5a5f20 on a geom's `contacts` from its collide, the body
-/// as `b1` and the world as `b2`: none sets the state 2; five or more go
-/// through 0x5a2320's cut ([`cut`], at most 15); then [`contact_pass`].
-/// Returns the list 0x5a5de0 then reads ([`impact`]): the pass's after its
-/// 0x5a25d0, empty when the collide had none.
+/// The rest of 0x5a5f20 on a geom's `contacts`, the body as `b1` and the world as `b2`: none sets
+/// the state 2, five or more go through [`cut`]. Returns the list 0x5a5de0 reads ([`impact`]), the
+/// pass's after its 0x5a25d0.
 pub(crate) fn near_contacts(
     world: &mut World,
     body: BodyId,
@@ -217,23 +207,18 @@ pub(crate) fn near_contacts(
 /// surface type, `default` and the 28 names at 0x71fbd0.
 pub const SURFACE_TYPES: usize = 29;
 
-/// An impact sound 0x5a5de0 plays (0x5c8db0 at 0x5a5f0e): its slot in the
-/// rows of [`SURFACE_TYPES`] handles (`row 29 + surface type`, the type
-/// off the first contact's flags, so a type past 28 reads the next row's)
-/// and the contacts' mean point.
+/// An impact sound 0x5a5de0 plays (0x5c8db0 at 0x5a5f0e): its slot in the [`SURFACE_TYPES`] handles
+/// (`row 29 + surface type`, the type off the first contact's flags, so one past 28 reads the next
+/// row's) and the contacts' mean point.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Impact {
     pub slot: usize,
     pub pos: V3,
 }
 
-/// 0x5a5de0 on the near callback's list `c` for `body`, whose object's
-/// sound row is `row`: each contact's `n . v` (`v` its point's velocity,
-/// [`point_vel`]; [`dot_yx`] stored) summed one add stored at a time, as
-/// are the positions; both over the count (`1 / n` stored, times each
-/// sum, stored; the dots' sum divided, stored). A sound when that mean
-/// times the body's mass is under `-phys_minImpactMomentum`. A row under
-/// 0, a preset never registered, plays nothing (vcod's).
+/// 0x5a5de0, cod4-gsc.md 3.6.7: a sound when the contacts' mean `n . v` ([`dot_yx`]) times the
+/// body's mass is under `-phys_minImpactMomentum`; the sums are stored an add at a time. A row
+/// under 0, a preset never registered, plays nothing (vcod's).
 pub fn impact(
     body: &super::Body,
     c: &[ContactGeom],
@@ -302,18 +287,9 @@ pub struct Jitter<'a> {
 const JITTER_MIN_Z: f32 = 0.7;
 
 impl Jitter<'_> {
-    /// 0x5a23e0 on a contact kept for a body against the world (nothing
-    /// for two bodies or a normal z under 0.7; a NaN passes): `m'` the
-    /// body's mass, or `phys_jitterMaxMass` when that less the mass stored
-    /// is under 0, `q = m' / max` stored, the weight `(1 - q^3) m'` stored,
-    /// `1000 / msecStep` stored. For each region whose outer radius
-    /// squared is over the level distance squared `(dx^2 + dy^2) + 0`
-    /// (each difference stored, the sum stored): the falloff 1, or
-    /// `(outer - d) (1 / (outer - inner))` (the inverse stored) when the
-    /// inner radius is under `d = sqrt` stored; `u = rand() / 32768`
-    /// stored; `(max - min) u + min` stored, times the falloff, the weight
-    /// and `1000 / msecStep`, stored, as z with `0` times it as x and y
-    /// (0x5a2585), into [`super::phys::obj_add_force`] at the contact.
+    /// 0x5a23e0 (0x5a2585), cod4-gsc.md 3.6.7: the jitter's push on a contact kept for a body
+    /// against the world, each step stored where the binary stores it. Nothing for two bodies or a
+    /// normal z under 0.7; a NaN passes.
     fn push(&mut self, world: &mut World, ids: [Option<BodyId>; 2], c: &ContactGeom) {
         let id = match ids {
             [Some(b), None] | [None, Some(b)] => b,
@@ -365,14 +341,8 @@ pub(crate) fn cut(c: &[ContactGeom]) -> Vec<ContactGeom> {
     reduce(&v).into_iter().map(|i| c[i]).collect()
 }
 
-/// The contacts 0x5a2320 keeps of a geom's five or more (0x5a5f20 at
-/// 0x5a6078), by index into `c` (each its position, normal and depth), in
-/// the order it copies them out (cod4-gsc.md 3.6.1): three seeds by normal
-/// (0x5a18e0), five k-means rounds over the normals (0x5a1aa0), clusters
-/// whose means dot over 0.999 merged (0x5a1cc0), and of each cluster the
-/// least and most along two tangents and the deepest, a contact within
-/// 0.1 of an earlier one passed over (0x5a1e40). Every dot, sum, length
-/// and tangent is stored where the binary stores it (cod4-gsc.md 3.6.4).
+/// 0x5a2320's cut of five or more contacts (0x5a5f20 at 0x5a6078; 0x5a18e0, 0x5a1aa0, 0x5a1cc0,
+/// 0x5a1e40; cod4-gsc.md 3.6.1, 3.6.4): indices into `c`, in the order retail copies them out.
 pub(crate) fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
     let n = c.len();
     let mut tags = vec![usize::MAX; n];
@@ -433,9 +403,8 @@ pub(crate) fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
         }
         m = means(&tags);
     }
-    // 0x5a1cc0: a later cluster whose mean dots over 0.999 (the double at
-    // 0x70b270, 0.999f) with an earlier one's joins it, off the means as
-    // they were.
+    // 0x5a1cc0: a later cluster whose mean dots over 0.999 (0x70b270) with an earlier one's joins
+    // it, off the means as they were.
     for i in 0..2 {
         for j in i + 1..3 {
             if dot(m[i], m[j]) > 0.999 {
@@ -443,10 +412,8 @@ pub(crate) fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
             }
         }
     }
-    // 0x5a1e40: the clusters' normal sums, each normalized (0x55f6e0) and
-    // given two tangents (0x5a1d80): `N x u` with `u` z, or y when |z| is
-    // 0.5 or more (the float at 0x6be648), and `N x T1`, each normalized
-    // (0x4076d0).
+    // 0x5a1e40: each cluster's normal sum, normalized (0x55f6e0, 0x4076d0), and two tangents
+    // (0x5a1d80): `N x u` with `u` z, or y when |z| is 0.5 or more (0x6be648), and `N x T1`.
     let sums = sums(&tags);
     let mut out = Vec::new();
     for (k, sum) in sums.iter().enumerate() {
@@ -506,15 +473,9 @@ pub(crate) fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
     out
 }
 
-/// The contact pass (0x5a2760) on contacts for `b1` against `b2` (a body
-/// and its phys object, or the world): 0x5a2280 sets both bodies' state 1
-/// when two contacts face each other; with `b1`'s state 1, else `b2`'s,
-/// 0x5a25d0 keeps one of each facing pair by that body's position (in
-/// place: the list it returns); then each contact a body in state 1 is
-/// leaving (its point's velocity, normalized, along the normal over 0.01)
-/// is skipped, the rest take the jitter (0x5a2918) and become contact
-/// joints, until the world's 0x1000 joints or the group's 0x1000 contacts
-/// are reached (0x5a2a34, 0x5a2a43).
+/// The contact pass (0x5a2760) for `b1` against `b2`: 0x5a2280 marks a facing pair, 0x5a25d0 keeps
+/// one of each ([`unwedge`]), a contact its body is leaving is skipped, the rest take the jitter
+/// (0x5a2918) and become joints, up to 0x1000 joints or contacts (0x5a2a34, 0x5a2a43).
 pub(crate) fn contact_pass(
     world: &mut World,
     mut c: Vec<ContactGeom>,
@@ -582,10 +543,9 @@ fn pinched(c: &[ContactGeom]) -> bool {
     })
 }
 
-/// 0x5a25d0: of a facing pair `i < j` the first stays when `p` lies on
-/// its plane or in front (`n_i . p - n_i . x_i` not under 0), else the
-/// second takes its slot; the last contact then takes the second's slot,
-/// and the walk goes on from the slot after it.
+/// 0x5a25d0: of a facing pair `i < j` the first stays when `p` lies on its plane or in front, else
+/// the second takes its slot; the last contact then takes the second's slot, and the walk goes on
+/// from the slot after it.
 fn unwedge(c: &mut Vec<ContactGeom>, p: V3) {
     let mut i = 0;
     while i + 1 < c.len() {

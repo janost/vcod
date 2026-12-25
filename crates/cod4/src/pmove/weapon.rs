@@ -42,8 +42,7 @@ pub mod state {
     pub const NVG_OFF: i32 = 26;
 }
 
-/// The weapon events, 1.7's numbers (`net::events`, VERIFIED off the name
-/// table).
+/// The weapon events, 1.7's numbers (`net::events`).
 pub mod ev {
     pub const STOP_WEAPON_SOUND: u32 = 2;
     pub const NOAMMO: u32 = 11;
@@ -98,8 +97,7 @@ pub mod wf {
     pub const NIGHT_VISION: u32 = 0x40;
     /// `disableWeapons`.
     pub const DISABLED: u32 = 0x80;
-    /// A fresh trigger pull on a burst weapon (the capture's 0x100 after a
-    /// burst whose key went up, VERIFIED live).
+    /// A fresh trigger pull on a burst weapon.
     pub const TRIGGER_PULLED: u32 = 0x100;
 }
 

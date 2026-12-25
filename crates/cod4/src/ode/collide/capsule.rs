@@ -16,10 +16,9 @@ fn w(x: f32) -> f64 {
     x as f64
 }
 
-/// The capsule as the colliders read it (0x59e870's block): its segment's
-/// ends `c + h a` (+0) and `c - h a` (+0xc), the centre (+0x18), `-a`
-/// (+0x24), the radius (+0x30), its square (+0x34), `h + r` (+0x38) and
-/// the half length `h` (+0x3c).
+/// The capsule as the colliders read it (0x59e870's block): its segment's ends `c + h a` (+0) and
+/// `c - h a` (+0xc), the centre (+0x18), `-a` (+0x24), the radius (+0x30), its square (+0x34),
+/// `h + r` (+0x38) and the half length `h` (+0x3c).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seg {
     pub p0: V3,
@@ -102,10 +101,9 @@ fn add_local(locals: &mut Vec<Local>, pos: V3, normal: V3, depth: f32, surface: 
     }
 }
 
-/// `_ProcessLocalContacts` (0x59c710): with two or more, of each pair whose
-/// positions and normals are within 0.001 on every axis (the squared
-/// difference against the double at 0x70b300, 0x59c600) the shallower
-/// goes, the first on a tie; the rest go out while `out` has room.
+/// `_ProcessLocalContacts` (0x59c710): of a pair whose positions and normals are within 0.001 on
+/// every axis (0x59c600, the double at 0x70b300) the shallower goes, the first on a tie; the rest
+/// go out while `out` has room.
 // A NaN difference reads near, as the compare's flags do.
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn process(locals: &[Local], out: &mut Vec<ContactGeom>, max: usize) {
@@ -137,11 +135,9 @@ pub fn process(locals: &[Local], out: &mut Vec<ContactGeom>, max: usize) {
     }
 }
 
-/// `_cldTestAxis` (0x59ca70) against the triangle's corners `v`, each off
-/// the capsule's centre. An axis under 1e-6 long (the double at 0x70b508)
-/// passes; one the two do not overlap on separates them. A deeper overlap
-/// than the best (the least negative) takes its place, turned to point at
-/// the triangle unless `noflip`.
+/// `_cldTestAxis` (0x59ca70) against the corners `v`, each off the capsule's centre. An axis under
+/// 1e-6 long (0x70b508) passes. A deeper overlap than the best, the least negative, takes its
+/// place, turned to point at the triangle unless `noflip`.
 fn test_axis(best: &mut Best, s: &Seg, v: &[V3; 3], axis: V3, id: i32, noflip: bool) -> bool {
     let len2 =
         ((w(axis[1]) * w(axis[1]) + w(axis[0]) * w(axis[0])) + w(axis[2]) * w(axis[2])) as f32;
@@ -194,9 +190,8 @@ fn perp(a: V3, p: V3, q: V3) -> V3 {
     cross(cross(sub(p, q), a), a)
 }
 
-/// Which separating axes a triangle takes and which of its edges clip:
-/// its own (0x59cd70, 0x59dd90), a fanned face's end (0x59d4a0, 0x59e130,
-/// its edge `v0 v1` inside the face) or middle (0x59d9c0, 0x59e4a0, only
+/// Which axes and edges a triangle takes: its own (0x59cd70, 0x59dd90), a fanned face's end
+/// (0x59d4a0, 0x59e130, its edge `v0 v1` inside the face) or middle (0x59d9c0, 0x59e4a0, only
 /// `v1 v2` on the face's rim).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tri {
@@ -278,10 +273,8 @@ fn sat(kind: Tri, best: &mut Best, s: &Seg, n: V3, v: [V3; 3]) -> bool {
     kind != Tri::All || test_axis(best, s, &rel, neg(n), 1, true)
 }
 
-/// `_cldClipEdgeToPlane` (0x59c910): `a` and `b` cut to where `n . p + d`
-/// is not negative; false when both are behind. The meet is
-/// `a - (a - b) t` with `t = da / (da - db)`, written over `b` when `a` is
-/// in front, else over `a`.
+/// `_cldClipEdgeToPlane` (0x59c910): `a` and `b` cut to where `n . p + d` is not negative; false
+/// when both are behind. The meet goes over `b` when `a` is in front, else over `a`.
 fn clip(a: &mut V3, b: &mut V3, (n, d): (V3, f32)) -> bool {
     let da = (w(dot(*a, n)) + w(d)) as f32;
     let db = (w(dot(*b, n)) + w(d)) as f32;
@@ -301,14 +294,9 @@ fn clip(a: &mut V3, b: &mut V3, (n, d): (V3, f32)) -> bool {
     true
 }
 
-/// `_cldTestOneTriangleVSCCylinder` as 0x59dd90 (`Tri::All`), 0x59e130
-/// (`End`) and 0x59e4a0 (`Mid`) run it on the triangle `v` of the plane
-/// `(n, d)` (`n` its front, `v` counterclockwise round it): with no
-/// separating axis, the capsule's segment pushed out by its radius along
-/// the best normal (0x59dce0), clipped behind the plane and inside the
-/// edges the kind keeps (the edge planes 1e-6 out, the float at 0x70b930
-/// and the double at 0x70b508), gives a contact at each end, its depth
-/// along the normal past the triangle's near side, at least 0 (0x4093c0).
+/// `_cldTestOneTriangleVSCCylinder`: 0x59dd90 (`Tri::All`), 0x59e130 (`End`), 0x59e4a0 (`Mid`); `n`
+/// is the front of `v`, which runs counterclockwise round it (0x59dce0, 0x4093c0). The edge planes
+/// lie 1e-6 out (0x70b930, 0x70b508).
 pub fn triangle(
     kind: Tri,
     locals: &mut Vec<Local>,

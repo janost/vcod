@@ -54,8 +54,7 @@ fn the_cfg_builds_its_def_and_refuses_bad_lines() {
     assert_eq!(b, [(2000, 0), (6000, 3)]);
 }
 
-/// 1.7's caps: 14 bones, 28 joints, 3 limit axes a joint, 33 self pairs
-/// and 9 base lerp bones, each line past one dropped.
+/// 1.7's caps: 14 bones, 28 joints, 3 limit axes a joint, 33 self pairs and 9 base lerp bones.
 #[test]
 fn a_def_past_its_caps_stops_growing() {
     let mut cfg = String::from("ragdoll_bone 1 r r 1 1 1 1 -1 0 capsule\n");
@@ -77,7 +76,6 @@ fn a_def_past_its_caps_stops_growing() {
     assert_eq!(counts, (14, 28, 3, 33, 9));
 }
 
-/// The stock `ragdoll.cfg`: MP's def 1, and def 0 beside it.
 #[test]
 fn the_stock_cfg_builds_the_mp_def() {
     let Some(install) = crate::testing::cod4_install() else {
@@ -160,10 +158,8 @@ ragdoll_baselerp_bone 1 j_head 1000
         }
     }
 
-    /// A standing figure: torso up from the root at 40, the neck and
-    /// head, two arms out level; the right arm's bones point back at
-    /// their parent, as a mirrored side's do. The skeleton and its base
-    /// pose.
+    /// The right arm's bones point back at their parent, as a mirrored side's do. The skeleton and
+    /// its base pose.
     fn figure() -> (Skeleton, Vec<(Vec3, Quat)>) {
         let p = Vec3::new;
         let mut bones = vec![
@@ -284,11 +280,8 @@ ragdoll_baselerp_bone 1 j_head 1000
         );
     }
 
-    /// A slot no DObj answers gives up on its fifth frame (0x5beb90); one
-    /// fed takes a snapshot on its first frame, builds off the second on
-    /// its next and simulates, one step run: each capsule along its bone,
-    /// moving as the two snapshots 17 ms apart moved (1 unit up: 1000/17
-    /// u/s, less a step's fall).
+    /// 0x5beb90: a slot no DObj answers gives up on its fifth frame. The snapshots lie 17 ms and 1
+    /// unit apart: 1000/17 u/s, less a step's fall.
     #[test]
     fn a_slot_waits_takes_two_snapshots_and_builds() {
         let (skel, base) = figure();
@@ -324,10 +317,7 @@ ragdoll_baselerp_bone 1 j_head 1000
         );
     }
 
-    /// The figure let go 20 units over the floor falls, comes to rest on
-    /// it before `ragdoll_max_life` and goes idle, its bodies let go and
-    /// its pose held: the root's capsule lies on the floor, sunk into it
-    /// no more than the contacts' surface layer.
+    /// It sinks into the floor no more than the contacts' surface layer.
     #[test]
     fn a_figure_dropped_on_the_floor_sleeps_on_it() {
         let (skel, base) = figure();
@@ -352,9 +342,7 @@ ragdoll_baselerp_bone 1 j_head 1000
         assert_eq!(r.pose(id).unwrap(), pose.as_slice());
     }
 
-    /// A map restart (`Phys_Shutdown`, `Phys_Init`) makes world 2 anew: no
-    /// bodies, every slot free, the step clock at its start. The ragdoll
-    /// clock keeps counting.
+    /// The ragdoll clock keeps counting.
     #[test]
     fn a_restart_remakes_world_2_and_frees_its_slots() {
         let (skel, base) = figure();
@@ -379,10 +367,7 @@ ragdoll_baselerp_bone 1 j_head 1000
         assert_eq!(r.state(id2), Some(State::WaitDObj));
     }
 
-    /// A simulating figure's bones the slot does not set take the locals
-    /// fed that frame, under the slot's own pose (`DObjCalcSkel` each
-    /// frame, cod4-player-anims.md 10.7.2): an elbow the anim bends is drawn
-    /// bent at once, under its shoulder as the ragdoll holds it.
+    /// cod4-player-anims.md 10.7.2: an elbow the anim bends is drawn bent at once.
     #[test]
     fn an_unset_bone_takes_the_locals_fed_that_frame() {
         let (skel, base) = figure();
@@ -435,8 +420,6 @@ ragdoll_baselerp_bone 1 j_head 1000
         assert_eq!(r.root(id), Some(r.pose(id).unwrap()[first].0));
     }
 
-    /// A bone whose length crosses a wall fails the tunnel test at the
-    /// build, and the slot goes free.
     #[test]
     fn a_bone_across_a_wall_fails_the_tunnel_test() {
         let (skel, base) = figure();
@@ -450,10 +433,7 @@ ragdoll_baselerp_bone 1 j_head 1000
         assert_eq!(r.state(id), Some(State::Free));
     }
 
-    /// A held figure: a grenade's blast (inner 0, outer 256) 48 units
-    /// off its root wakes it, its bodies rebuilt at the pose held, and
-    /// throws it away from the blast; one past the outer radius reaches
-    /// nothing.
+    /// Inner 0, outer 256, 48 units off its root.
     #[test]
     fn a_blast_wakes_a_held_figure_and_throws_it() {
         let (skel, base) = figure();
@@ -496,9 +476,7 @@ ragdoll_baselerp_bone 1 j_head 1000
         assert!(top > rest.z + 1.0, "the root never left the floor ({top})");
     }
 
-    /// `ragdoll_max_simulating` counts the slot entering the simulation
-    /// too (0x5beb60): at 2 the first ragdoll simulates and the second,
-    /// built, is let go.
+    /// 0x5beb60: at 2 the first ragdoll simulates and the second, built, is let go.
     #[test]
     fn the_simulating_cap_counts_the_slot_itself() {
         let (skel, base) = figure();

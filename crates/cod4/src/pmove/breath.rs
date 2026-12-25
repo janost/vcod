@@ -8,8 +8,7 @@ use super::{Pml, Pmove, ef, pm_type, pmf};
 const WEAPFLAG_HOLDING_BREATH: u32 = 4;
 /// `usercmd.buttons` 0x2000, the breath key.
 const HOLD_BREATH_KEY: u32 = 0x2000;
-/// `perk_extraBreath`'s 1.7 default, 5 s (`tools/re/cod4_dvars.py`,
-/// VERIFIED).
+/// `perk_extraBreath`'s 1.7 default, 5 s (`tools/re/cod4_dvars.py`).
 const PERK_EXTRA_BREATH: f32 = 5.0;
 /// `perks` bit of `specialty_holdbreath`.
 const PERK_HOLD_BREATH: u32 = 0x10;

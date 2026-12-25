@@ -46,10 +46,8 @@ fn row(j1l: [f32; 3], rhs: f32, lo: f32, hi: f32) -> Row {
     }
 }
 
-/// One unit body, two rows coupled through it: `A = [[1, 1], [1, 2]]`,
-/// `b = [1, 3]`, row 0 bounded below by 0. The unbounded solution has
-/// `lambda0 = -1`, so the LCP's is `lambda = [0, 1.5]` with row 0's
-/// slack 0.5.
+/// `A = [[1, 1], [1, 2]]`, `b = [1, 3]`, row 0 bounded below by 0: the unbounded solution has
+/// `lambda0 = -1`, so the LCP's is `[0, 1.5]` with row 0's slack 0.5.
 #[test]
 fn sor_solves_a_two_row_lcp_with_a_bound() {
     let mut rows = vec![
@@ -77,9 +75,7 @@ fn sor_solves_a_two_row_lcp_with_a_bound() {
     }
 }
 
-/// A friction row (findex 0, hi the friction coefficient) is bounded by
-/// `mu * lambda[normal]` each pass: the normal row's 2 holds the tangent
-/// push that wants 5 at 0.5 * 2.
+/// The normal row's 2 holds the tangent push that wants 5 at 0.5 * 2.
 #[test]
 fn a_friction_row_is_held_to_mu_times_its_normal() {
     let mut rows = vec![
@@ -103,10 +99,8 @@ fn a_friction_row_is_held_to_mu_times_its_normal() {
     assert!((rows[1].lambda + 1.0).abs() < 1e-5, "{}", rows[1].lambda);
 }
 
-/// IW's sleep: `phys_autoDisableTime` 0.9 with the steps zeroed. A body
-/// drifting under `phys_autoDisableLinear` sleeps on the step its time runs
-/// out: 0.9 / 0.017 = 52.9, so the 53rd step's test disables it before it
-/// moves. One past the threshold restarts the clock.
+/// `phys_autoDisableTime` 0.9 with the steps zeroed: 0.9 / 0.017 = 52.9, so the 53rd step's test
+/// disables it before it moves. One past the threshold restarts the clock.
 #[test]
 fn a_body_sleeps_once_idle_for_the_time_alone() {
     let mut world = World::new();
@@ -150,10 +144,8 @@ fn a_body_sleeps_once_idle_for_the_time_alone() {
     assert!(!world.body(b).enabled());
 }
 
-/// IW's split on a chain of 16 balls: the island keeps its first 14
-/// bodies; the joint between the two dropped goes back for a later island,
-/// and the one from the cut to a kept body stays, its dropped end read as
-/// index 0 (0x5b9c60).
+/// 0x5b9c60 on a chain of 16 balls: the joint between the two dropped goes back for a later island,
+/// the one from the cut to a kept body stays, its dropped end read as index 0.
 #[test]
 fn an_island_past_14_bodies_drops_its_last() {
     let mut world = World::new();
@@ -200,11 +192,8 @@ fn close(got: f32, want: f64, rel: f64) {
     assert!(((got as f64 - want) / want).abs() < rel, "{got} != {want}");
 }
 
-/// A capsule of radius 2, 3 between its caps' centres, along body x:
-/// mass `pi r^2 L + 4/3 pi r^3`, inertia across
-/// `M1 (r^2/4 + L^2/12) + M2 (2r^2/5 + 3rL/8 + L^2/4)`, along
-/// `(M1/2 + 2 M2/5) r^2`. Adjusted to 10 it keeps its shape, and the body's
-/// inverse inertia is the diagonal's reciprocals.
+/// Mass `pi r^2 L + 4/3 pi r^3`, inertia across
+/// `M1 (r^2/4 + L^2/12) + M2 (2r^2/5 + 3rL/8 + L^2/4)`, along `(M1/2 + 2 M2/5) r^2`.
 #[test]
 fn a_capsules_mass_matches_its_closed_form() {
     let m = Mass::capped_cylinder(1.0, 1, 2.0, 3.0);
@@ -228,8 +217,8 @@ fn a_capsules_mass_matches_its_closed_form() {
     assert_eq!(world.body(b).inv_mass, 0.1);
 }
 
-/// A unit mass a metre under a world hinge (inertia 0.01 about its centre),
-/// let go at 0.1 rad: its period is `2 pi sqrt(I / (m g l))` = 2.016 s.
+/// A unit mass a metre under the hinge, inertia 0.01, let go at 0.1 rad: `2 pi sqrt(I / (m g l))` =
+/// 2.016 s.
 #[test]
 fn a_pendulum_on_a_hinge_keeps_its_period() {
     let mut world = World::new();
@@ -301,12 +290,8 @@ fn capsule_body(world: &mut World, pos: V3) -> BodyId {
     b
 }
 
-/// Two 10-unit capsules hanging from a world ball and each other, let go
-/// 45 degrees off the vertical under the ragdoll world's -800 at 17 ms
-/// steps: both balls hold within 3% of a link while the chain swings for
-/// 3 s (the soft rows give most at the whip's bottom). Let go level, the
-/// lower link whips past `CLAMP_ANGULAR` and the clamp, cutting its speed
-/// after the solve, opens its ball by 1.4.
+/// The soft rows give most at the whip's bottom. Let go level, the lower link whips past
+/// `CLAMP_ANGULAR` and the clamp, after the solve, opens its ball by 1.4.
 #[test]
 fn ball_joints_hold_a_swinging_chain() {
     let mut world = World::new();
@@ -342,8 +327,6 @@ fn ball_joints_hold_a_swinging_chain() {
     assert!(lowest < -15.0, "never swung down: {lowest}");
 }
 
-/// A hinge turned by a steady torque with no gravity stops at its high
-/// stop (0.5 rad) and rests on it.
 #[test]
 fn a_hinge_stops_at_its_stop() {
     let mut world = World::new();
@@ -382,9 +365,6 @@ fn a_hinge_stops_at_its_stop() {
     );
 }
 
-/// The swivel's Euler motor between two bodies holds each angle to its
-/// stops: the two twisted against each other about their common x by a
-/// pair of torques, free of gravity, stop at 0.3 rad.
 #[test]
 fn an_euler_motor_holds_its_stops() {
     let mut world = World::new();
@@ -438,11 +418,8 @@ fn an_euler_motor_holds_its_stops() {
     );
 }
 
-/// A ball of radius 5 that cannot turn, sliding at 100 units/s on a floor
-/// contact the way the ragdoll's near callback makes them (mu 0.5) under the
-/// ragdoll world: friction stops it in about `v / (mu g)` = 0.25 s. Under
-/// the surface layer (1) the contact pushes back nothing but its soft CFM's
-/// give, so the ball sinks into it and rests a little past.
+/// It stops in about `v / (mu g)` = 0.25 s. Under the surface layer (1) the contact pushes back
+/// nothing but its soft CFM's give, so the ball sinks a little past it.
 #[test]
 fn a_contact_holds_a_body_up_and_friction_stops_it() {
     let mut world = World::new();
@@ -493,9 +470,7 @@ fn a_contact_holds_a_body_up_and_friction_stops_it() {
     assert!((3.9..4.0).contains(&z), "rests at {z}");
 }
 
-/// IW's `addLimot` (0x5b3403..0x5b3420): an unmoving motor (`vel` 0, the
-/// ragdoll's joint friction) at the high stop presses into it, where
-/// upstream 0.5's pushed body 1 away; at the low stop both press into it.
+/// 0x5b3403..0x5b3420: at the high stop upstream 0.5's pushed body 1 away.
 #[test]
 fn friction_at_either_stop_presses_into_it() {
     use super::joint::Info2;
@@ -527,9 +502,7 @@ fn friction_at_either_stop_presses_into_it() {
     assert_eq!(torque_on_body1(1), [0.0, 0.0, -10.0]);
 }
 
-/// `msecStep` off the awake count: 17 up to 32, then `(awake - 32) / 18`
-/// of the way to the world's ceiling, truncated: 67 for worlds 0 and 1,
-/// 34 for world 2 (0x71e7a4, 0x71e7b0).
+/// 67 for worlds 0 and 1, 34 for world 2 (0x71e7a4, 0x71e7b0).
 #[test]
 fn each_worlds_msec_step_follows_its_awake_count() {
     use super::phys::{WorldId, msec_step};
@@ -547,9 +520,7 @@ fn each_worlds_msec_step_follows_its_awake_count() {
     assert_eq!(got, [17, 17, 17, 25, 33, 34, 34]);
 }
 
-/// 0x5a62f0: worlds 0 and 1 scale both velocities by `1 - drag dt`
-/// (floored at 0), world 2 only damps the spin by a hundredth, and a
-/// sleeping body is neither touched nor counted.
+/// 0x5a62f0.
 #[test]
 fn the_drag_arm_is_worlds_zero_and_ones_and_the_damping_world_twos() {
     use super::body::DISABLED;
@@ -588,9 +559,7 @@ fn the_drag_arm_is_worlds_zero_and_ones_and_the_damping_world_twos() {
     assert_eq!(b.lvel, [100.0, 0.0, -50.0]);
 }
 
-/// `Phys_ObjAddForce` (0x5a5900): the push times `1000 / msecStep` goes on
-/// the force, its moment about the centre on the torque
-/// (`dBodyAddForceAtPos` 0x5b7000), and the body wakes.
+/// 0x5a5900: `1000 / msecStep` on the force, its moment on the torque (0x5b7000).
 #[test]
 fn a_push_lands_as_a_force_over_one_step_at_its_point() {
     use super::body::DISABLED;
@@ -618,9 +587,7 @@ fn a_push_lands_as_a_force_over_one_step_at_its_point() {
     );
 }
 
-/// `Phys_ObjBulletImpact` (0x5a5a20) through the centre of a resting body:
-/// no lever, so `J = speed m scale / (m + 0.5)` along the direction tipped
-/// up by `phys_bulletUpBias`, pushed over the named world's step.
+/// 0x5a5a20: no lever, so `J = speed m scale / (m + 0.5)`, tipped up by `phys_bulletUpBias`.
 #[test]
 fn a_bullet_through_the_centre_pushes_without_spin() {
     use super::phys::obj_bullet_impact;
@@ -647,11 +614,8 @@ fn a_bullet_through_the_centre_pushes_without_spin() {
     assert_eq!(b2.facc, [0.0; 3]);
 }
 
-/// A model flat on an axis with no `physGeoms`: launched (0x5a5710) it
-/// takes retail's -50..50 box (0x5a587a), as a dynamic entity (0x490240)
-/// its bounds as they are, or with the preset's +0x28 set a cylinder on
-/// z of half the larger level size and half the height (0x5a54a0). Each
-/// sits at its bounds' midpoint at the preset's mass.
+/// 0x5a5710 launches it as retail's -50..50 box (0x5a587a), 0x490240 as its bounds, or with the
+/// preset's +0x28 set as a cylinder on z (0x5a54a0).
 #[test]
 fn a_flat_model_launches_as_a_cube_and_lies_as_its_bounds() {
     use super::geom::Geom;
@@ -714,10 +678,8 @@ fn a_flat_model_launches_as_a_cube_and_lies_as_its_bounds() {
     assert_eq!(b.pos, [10.0, 20.0, 33.0]);
 }
 
-/// A tyre (`physGeoms` type 4 in a transform turning its axis onto z,
-/// radius 11.95, `+0x54` 3.5, mass 18) let go 10 over a floor brush in
-/// world 0 steps through its cylinder collider and comes to rest on its
-/// cap a unit under its half height (`phys_csl`'s surface layer), asleep.
+/// `physGeoms` type 4 in a transform turning its axis onto z, radius 11.95, `+0x54` 3.5, mass 18.
+/// It rests a unit under its half height, `phys_csl`'s surface layer.
 #[test]
 fn a_tyre_dropped_on_a_floor_rests_on_its_cap() {
     use super::collide::tests::{Brushes, cuboid};
@@ -760,9 +722,8 @@ fn a_tyre_dropped_on_a_floor_rests_on_its_cap() {
     assert!((2.4..2.6).contains(&z), "rests at {z}");
 }
 
-/// 0x5a684f on the sedan hood's brush (-3.5..41.5, -24..24, -8..0): a
-/// hundredth of its bounds, x cut to z's 0.08 about its middle, y too;
-/// its top x, 0.23, sizes the post-frame sweep, a point under 2 `phys_csl`.
+/// 0x5a684f on the sedan hood's brush: a hundredth of its bounds, x and y cut to z's 0.08 about
+/// their middle.
 #[test]
 fn a_brush_geoms_sweep_size_is_its_bounds_cut_to_its_height() {
     let brush = std::sync::Arc::new(crate::assets::model::PhysBrush {
@@ -780,9 +741,7 @@ fn a_brush_geoms_sweep_size_is_its_bounds_cut_to_its_height() {
     assert!(close(hi, [0.23, 0.04, 0.0]), "{hi:?}");
 }
 
-/// 0x43de60's handles: a surface with its own alias takes it, the rest
-/// the prefix's `_default`, a row with no prefix `collision_default` in
-/// every slot, and an alias not loaded none.
+/// 0x43de60.
 #[test]
 fn impact_rows_take_the_surfaces_alias_or_the_prefixs_default() {
     use super::collide::SURFACE_TYPES;
@@ -807,8 +766,6 @@ fn impact_rows_take_the_surfaces_alias_or_the_prefixs_default() {
     assert!((2 * SURFACE_TYPES..3 * SURFACE_TYPES).all(|k| name(k).is_none()));
 }
 
-/// The body pool is one across the worlds: a world whose others hold all
-/// but one slot makes one body and then none.
 #[test]
 fn the_body_pool_is_shared_by_the_worlds() {
     use super::phys::{MAX_BODIES, PhysWorld, WorldId};

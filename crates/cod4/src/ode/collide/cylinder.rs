@@ -44,11 +44,9 @@ const MAX_WINDING: usize = 0x100;
 
 type Plane = (V3, f32);
 
-/// A cylinder geom as the world collider's context holds it (0x5a8110,
-/// its arm 0x5a86ad): the geom's position (+0x38), its rotation's
-/// columns (+0x44) and the one that is its axis (+4, 1-based), its
-/// radius (+0x8c) and half height (+0x94), its body's position (+0x98)
-/// and the narrow flag (+0xa4).
+/// A cylinder geom as the world collider's context holds it (0x5a8110, 0x5a86ad): position (+0x38),
+/// rotation columns (+0x44) and which one is its axis (+4, 1-based), radius (+0x8c), half height
+/// (+0x94), its body's position (+0x98) and the narrow flag (+0xa4).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cylinder {
     pub centre: V3,
@@ -150,10 +148,9 @@ fn dist(p: V3, (n, d): Plane) -> f32 {
     (w(dot(p, n)) - w(d)) as f32
 }
 
-/// 0x5a11f0: a face's depth, `-FLT_MAX` (0x70af5c) when both the centre
-/// and the body lie behind its plane, else the centre's height over it
-/// less the cylinder's reach toward it, `h |c| + r sqrt(1 - c^2)`, `c` the
-/// axis's dot with the normal (clamped to 1).
+/// 0x5a11f0: a face's depth, `-FLT_MAX` (0x70af5c) when both the centre and the body lie behind its
+/// plane, else the centre's height over it less the cylinder's reach `h |c| + r sqrt(1 - c^2)`, `c`
+/// the axis's dot with the normal.
 fn face_depth(cy: &Cylinder, p: Plane) -> f32 {
     let dc = dist(cy.centre, p);
     if dc < 0.0 && dist(cy.body, p) < 0.0 {
@@ -169,11 +166,9 @@ fn face_depth(cy: &Cylinder, p: Plane) -> f32 {
     (w(x) - w(s) * w(cy.radius)) as f32
 }
 
-/// 0x59f5d0: `axis` turned so its dot with `reference` is not positive,
-/// the cylinder's reach along it against the polygon's corners off the
-/// centre. Apart when the reach is under the nearest corner or the
-/// farthest under minus the reach; else, unless `test_only`, the overlap
-/// takes the best when the best is over it plus `bias`.
+/// 0x59f5d0: `axis` turned so its dot with `reference` is not positive, the cylinder's reach along
+/// it against the polygon's corners. Unless `test_only`, the overlap takes the best when that is
+/// over it plus `bias`.
 fn test_axis(
     cy: &Cylinder,
     poly: &[V3],
@@ -222,10 +217,9 @@ fn test_axis(
     true
 }
 
-/// 0x59f9f0: the axis from cap centre `cap`'s rim to the edge `e` out of
-/// corner `p`, with a bias of 1 (the float 0x3f800000 it passes). None
-/// when the edge is shorter than 1e-5, runs across the axis, or lies
-/// where the cap's side of it faces away.
+/// 0x59f9f0: the axis from cap centre `cap`'s rim to the edge `e` out of corner `p`, with a bias
+/// of 1. `None` when the edge is shorter than 1e-5, runs across the axis, or lies where the
+/// cap's side of it faces away.
 fn rim_axis(
     cy: &Cylinder,
     (n, _): Plane,
@@ -259,11 +253,9 @@ fn rim_axis(
     test_axis(cy, poly, y, n, code, 1.0, false, best)
 }
 
-/// 0x59fc90: the separating axes in IW's order, each through 0x59f5d0:
-/// the normal negated (1), the axis (2), each edge crossed with the axis
-/// (3 on, all skipped when `|a . n|` is at most 0.02; one only tested when
-/// its edge's in-plane normal points away from it), the line from the
-/// axis to each corner, then each corner's edge against each cap's rim.
+/// 0x59fc90: the separating axes in IW's order, through 0x59f5d0: the normal negated (1), the axis
+/// (2), each edge crossed with the axis (3 on, skipped when `|a . n|` is at most 0.02), the line
+/// from the axis to each corner, then each corner's edge against each cap's rim.
 fn sat(cy: &Cylinder, plane: Plane, poly: &[V3], best: &mut Best) -> bool {
     let n = plane.0;
     let a = cy.a();
@@ -339,10 +331,9 @@ fn orient(poly: &[V3], n: V3) -> u8 {
     2
 }
 
-/// 0x5975e0: the plane through `b` of the edge `b` to `a` facing out of
-/// the polygon (`n x d` when it winds clockwise, else `d x n`, not
-/// normalized), none for an edge or a normal under 0.1 squared (the
-/// double at 0x70b040).
+/// 0x5975e0: the plane through `b` of the edge `b` to `a` facing out of the polygon (`n x d` when
+/// it winds clockwise, else `d x n`, not normalized); `None` for an edge or a normal under 0.1
+/// squared (0x70b040).
 fn edge_plane(a: V3, b: V3, n: V3, clockwise: bool) -> Option<Plane> {
     const MIN: f64 = 0.100_000_001_490_116_12;
     let d = sub(a, b);
@@ -527,10 +518,8 @@ fn seg_in_tube(cy: &Cylinder, s: V3, e: V3) -> Option<[V3; 2]> {
     ])
 }
 
-/// 0x59f170: the polygon cut to the cylinder's circle (inside when
-/// `|a x (p - c)|^2` is at most `r^2`), up to 256 points. A crossing whose
-/// cut misses (none seen) keeps the last cut's points, as the binary's
-/// stack does.
+/// 0x59f170: the polygon cut to the cylinder's circle, up to 256 points. A crossing whose cut
+/// misses (none seen) keeps the last cut's points, as the binary's stack does.
 fn circle_cut(cy: &Cylinder, poly: &[V3]) -> Vec<V3> {
     let a = cy.a();
     let rr = (w(cy.radius) * w(cy.radius)) as f32;
@@ -662,10 +651,9 @@ fn chord(a: V3, (wv, d): Plane, cp: V3, r: f32) -> Option<[V3; 2]> {
     ])
 }
 
-/// 0x5a0740: the cap nearer the face cut by the plane through the edge
-/// `p0`..`p1` and the best axis (0x5a0440's chord), the chord cut to the
-/// edge's span; each end not above the corner along the best axis a
-/// contact that deep.
+/// 0x5a0740: the cap nearer the face cut by the plane through the edge `p0`..`p1` and the best axis
+/// (0x5a0440's chord), cut to the edge's span; each end not above the corner along the best axis is
+/// a contact that deep.
 fn rim_arm(cy: &Cylinder, p0: V3, p1: V3, best: &Best, surface: u32, out: &mut Out) {
     let a = cy.a();
     let b = best.axis;
@@ -700,12 +688,9 @@ fn rim_arm(cy: &Cylinder, p0: V3, p1: V3, best: &Best, surface: u32, out: &mut O
     }
 }
 
-/// 0x5a0f70: one face of plane `pl` and winding `poly`: nothing unless
-/// the centre or the body lies in front of it and no axis separates;
-/// then the arm of the best axis: the normal's side line (0x5a02b0) or
-/// cap (0x5a09a0) as `|a . axis|` is under 0.9 or not, the axis's cut
-/// (0x59f460), an edge's nearest points (0x5a0ef0), a corner (0x5973e0)
-/// or a rim against an edge (0x5a0740).
+/// 0x5a0f70: one face, by the best axis's arm: the normal's side line (0x5a02b0) or cap (0x5a09a0),
+/// as `|a . axis|` is under 0.9 or not, the axis's cut (0x59f460), an edge's nearest points
+/// (0x5a0ef0), a corner (0x5973e0) or a rim against an edge (0x5a0740).
 fn polygon(cy: &Cylinder, pl: Plane, poly: &[V3], surface: u32, out: &mut Out) {
     let front = |p: V3| {
         let x = dist(p, pl);
@@ -749,11 +734,8 @@ fn polygon(cy: &Cylinder, pl: Plane, poly: &[V3], surface: u32, out: &mut Out) {
     }
 }
 
-/// 0x5a1330: no contact once a face's depth (0x5a11f0) reads 0 or more;
-/// else the deepest face with edges is the reference and goes to
-/// 0x5a0f70; a narrow cylinder also takes each other axial face whose side
-/// of the bounds the centre lies past, and each other side whose plane it
-/// lies in front of.
+/// 0x5a1330: no contact once a face's depth (0x5a11f0) reads 0 or more; else the deepest face with
+/// edges goes to 0x5a0f70. A narrow cylinder takes further references, as a box does.
 pub fn brush(out: &mut Vec<ContactGeom>, max: usize, cy: &Cylinder, f: &BrushFaces) {
     let out = &mut Out { v: out, max };
     let (mut best, mut r) = (-f32::MAX, None);
@@ -796,10 +778,8 @@ pub fn brush(out: &mut Vec<ContactGeom>, max: usize, cy: &Cylinder, f: &BrushFac
     }
 }
 
-/// 0x5a17c0: each triangle of the partition, `(t0, t1, t2)`, that
-/// 0x596c70 passes against the sphere round the centre (the context's
-/// +0x30, [`cull::radius`] of the walk's box), with that cull's plane,
-/// through 0x5a0f70.
+/// 0x5a17c0: each triangle of the partition that 0x596c70 passes against the sphere round the
+/// centre ([`cull::radius`] of the walk's box), with that cull's plane, through 0x5a0f70.
 pub fn tris(
     out: &mut Vec<ContactGeom>,
     max: usize,
@@ -818,11 +798,9 @@ pub fn tris(
     }
 }
 
-/// The class 13 geom's collide against the world (0x5a95a0 into
-/// 0x5a8110, room for `max`): the walk round [`Cylinder::bounds`] under
-/// `mask`, a brush only while there is room (0x5a79b0), each normal
-/// turned round for the reversed pair, so it points out of the world into
-/// the cylinder.
+/// The class 13 geom against the world (0x5a95a0 into 0x5a8110): the walk round
+/// [`Cylinder::bounds`] under `mask`, a brush only while there is room (0x5a79b0). Each normal
+/// points out of the world into the cylinder.
 pub fn collide_world(world: &dyn Pieces, cy: &Cylinder, mask: u32, max: usize) -> Vec<ContactGeom> {
     let (lo, hi) = cy.bounds();
     let mut out = Vec::new();
