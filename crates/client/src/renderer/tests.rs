@@ -114,10 +114,7 @@ fn parse_fx(body: &str) -> Material {
     ))
 }
 
-/// The fx pass draws each stage on its own blendFunc and fogs it unless
-/// the material is `nofog`; only `GL_SRC_ALPHA GL_ONE` reads the
-/// texture's alpha among the additive ones, and an unblended stage is
-/// opaque (CoDMP.exe 0x4d57b0, 0x4fbc71).
+/// CoDMP.exe 0x4d57b0, 0x4fbc71.
 #[test]
 fn fx_stage_draw_follows_the_stage_blend_and_nofog() {
     let draw = |body: &str| {
@@ -171,9 +168,6 @@ fn fx_stage_draw_follows_the_stage_blend_and_nofog() {
     );
 }
 
-/// The view weapon's light pick reads the same list as every other
-/// model's: the cgame's and the entities' lights, capped, and none
-/// under `r_dynamiclight 0` (BUG-123).
 #[test]
 fn the_model_light_pick_takes_both_lists_under_the_cvar() {
     let light = |x: f32| SceneLight {
@@ -201,9 +195,7 @@ fn the_model_light_pick_takes_both_lists_under_the_cvar() {
     );
 }
 
-/// Every base stage draws, in order, on its own image and tcMods; a
-/// `perLight` stage is the dlight pass's and a `$lightmap` bundle 1 is
-/// not drawn (CoDMP.exe 0x500b30, 0x4f3699).
+/// CoDMP.exe 0x500b30, 0x4f3699.
 #[test]
 fn fx_stage_draws_every_base_stage() {
     assert_eq!(fx_stage_draws(None, "gfx/x", 0.0).len(), 1);
@@ -270,9 +262,7 @@ fn a_depth_always_stage_draws_without_the_depth_test() {
     assert!(!fx_stage_draws(None, "gfx/x", 0.0)[0].depth_always);
 }
 
-/// A stage's colour follows its gens, not the sprite's colour alone
-/// (CoDMP.exe 0x4ffa60): identity is opaque white, vertex the sprite's
-/// colour times identityLight with its alpha, a wave ignores the sprite.
+/// CoDMP.exe 0x4ffa60.
 #[test]
 fn fx_stage_rgba_follows_the_stage_gens() {
     let v = [0.8, 0.6, 0.4, 0.5];
@@ -405,7 +395,6 @@ fn resolve_fx_path_resolves_default_hit_efx_shader_names() {
     }
 }
 
-/// Weapon `killIcon`s name `.tga` while the art ships as `.dds`.
 #[test]
 fn resolve_fx_path_falls_back_to_the_real_extension_when_the_named_one_is_missing() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -418,9 +407,8 @@ fn resolve_fx_path_falls_back_to_the_real_extension_when_the_named_one_is_missin
     );
 }
 
-/// `gfx/misc/tracer`'s image lives under a different path and
-/// `gfx/effects/whitesmoke`'s is written with a leading slash; both only
-/// resolve through the fxshaders material map.
+/// Both resolve only through the fxshaders material map: another path, and one
+/// with a leading slash.
 #[test]
 fn resolve_fx_path_uses_fxshaders_materials() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -466,8 +454,6 @@ fn resolve_fx_path_resolves_bc_compressed_effect_textures() {
     }
 }
 
-/// A CoD2 font's material draws its colour map, not the loose
-/// `fonts/gamefonts.tga` beside the font files.
 #[test]
 fn cod2_hud_names_resolve_through_their_material() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -481,10 +467,8 @@ fn cod2_hud_names_resolve_through_their_material() {
     assert_eq!(cod2_hud_image(&fs, &lib, "fonts/no_such_material"), None);
 }
 
-/// `white` and `$whiteimage` are the engine built-in; `black` shares its
-/// texture (pak4 `scripts/hud.shader`: both stage `map $whiteimage`,
-/// `black` differs only by `rgbGen const 0`, which `set_hud_quads`
-/// applies to the quad colour).
+/// `scripts/hud.shader` in pak4 maps both to `$whiteimage`; `black` differs
+/// only by `rgbGen const 0`.
 #[test]
 fn hud_texture_path_resolves_the_white_and_black_built_ins() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -549,8 +533,6 @@ fn over_cap_bone_set_truncates() {
     assert_eq!(mats.len(), 2 * MAX_INSTANCE_BONES); // identity block + truncated set
 }
 
-// ---- StageParams ----
-
 #[test]
 fn stage_params_is_std140_shaped_and_pod_roundtrips() {
     assert_eq!(std::mem::size_of::<StageParams>(), 336);
@@ -583,9 +565,6 @@ fn stage_params_is_std140_shaped_and_pod_roundtrips() {
     assert_eq!(*q, p);
 }
 
-/// Sky dome stages ride the same UBO slots with the eye-offset flag set.
-/// `tcGen environment` dots the reflection with the drawing frame's y
-/// and z, or with a static prop's model axes once the batch carries them.
 #[test]
 fn stage_params_carry_the_environment_axes() {
     let sh = Material::from_shader(&vcod_common::shader::parse_shader(
@@ -708,9 +687,8 @@ fn stages_past_the_shadow_mask_shade_themselves_unless_they_add_or_filter() {
     assert!(!flagged(Some((Zero, OneMinusSrcColor)), Some(SORT_BLEND)));
 }
 
-/// A world stage with `rgbGen vertex` or `exactVertex` and no earlier
-/// alphaGen reads the vertex alpha (CoDMP.exe 0x4f8d70): mp_bocage's
-/// rockface decals and mp_sicily's shoreline fade by it.
+/// CoDMP.exe 0x4f8d70: mp_bocage's rockface decals and mp_sicily's shoreline
+/// fade by it.
 #[test]
 fn stage_params_reads_vertex_alpha_under_a_vertex_rgbgen() {
     let flags = |body: &str| stage_params(&parse_fx(body), 0, 0.0).unwrap().flags;
@@ -774,9 +752,7 @@ fn stage_params_encodes_const_gens_lightmap_and_alphafunc() {
     assert_eq!(p.turb01, [0.0; 4]);
 }
 
-/// Every stage blended onto `GL_ONE` fogs towards black (0x4d2ad0's
-/// `(state & 0xf0) == 0x20`), whatever its source factor; the rest fog
-/// towards the fog colour.
+/// 0x4d2ad0's `(state & 0xf0) == 0x20`, whatever the source factor.
 #[test]
 fn stage_params_fog_a_stage_blended_onto_one_towards_black() {
     let with = |blend| {
@@ -887,27 +863,22 @@ fn stage_params_wave_gens_evaluate_at_time() {
     let p = stage_params(&sh, 0, 123.0).unwrap();
     let rv = vcod_common::shader::wave_value(&rgb_wave, 123.0);
     let av = vcod_common::shader::wave_value(&a_wave, 123.0);
-    // the rgb wave scales by identityLight in the shader, which clamps
-    // after it (0x514c00): 1.5 reaches it whole, to draw 0.75 at an
-    // identityLight of 0.5; alpha waves clamp here
+    // the shader clamps the rgb wave after its identityLight scale (0x514c00),
+    // so 1.5 reaches it whole; alpha waves clamp here
     assert!((rv - 1.5).abs() < 1e-3, "{rv}");
     assert_eq!(p.tint[..3], [rv; 3]);
     assert!((p.tint[3] - av).abs() < 1e-6 && (av - 0.25).abs() < 1e-6);
     assert_eq!(p.flags, STAGE_FLAG_TINT_LIGHT);
 }
 
-/// One block of script text, parsed.
 fn parsed(text: &str) -> Material {
     use vcod_common::shader::{WarnSet, parse_shader, split_blocks};
     let (name, body) = split_blocks(text).into_iter().next().expect("a block");
     Material::from_shader(&parse_shader(&name, &body, &mut WarnSet::new()))
 }
 
-/// An entity whose material clock runs `dt` past the frame's moves each
-/// deform as the frame's record at `t + dt` would: `deform.wgsl` adds
-/// `deform_ext`'s rate times `dt`, as retail moves shaderTime per entity
-/// (CoDMP.exe 0x4d68df). The bulge reads the refdef's time (0x16d8a08)
-/// and takes no rate.
+/// Retail moves shaderTime per entity (CoDMP.exe 0x4d68df). The bulge reads the
+/// refdef's time (0x16d8a08) and takes no rate.
 #[test]
 fn an_entity_clock_moves_the_deforms_by_their_rates() {
     let sh = parsed(
@@ -1022,8 +993,6 @@ fn noise_wgsl_tables_are_the_common_ones() {
     assert_eq!(table, vcod_common::shader::NOISE_TABLE);
 }
 
-/// The feather's depth copy lands before the first model surface, or
-/// at the split when no model comes first.
 #[test]
 fn feather_copy_goes_before_the_models() {
     use SortedItem::*;
@@ -1033,9 +1002,7 @@ fn feather_copy_goes_before_the_models() {
     assert_eq!(feather_copy_at(&[World(0), Fx(0)], 1), 1);
 }
 
-/// A CoD2 `lprobe_flag*` probe stage carries the flag in the deform
-/// kinds' spare fourth slot, which deform.wgsl's three records never
-/// read; any other probe stage leaves it 0.
+/// The fourth slot, which deform.wgsl's three records never read.
 #[test]
 fn stage_params_mark_a_flag_stage() {
     let mut sh = parsed("t\n{\n{\nmap a.tga\nrgbGen lightingDiffuse\n}\n}");
@@ -1114,8 +1081,6 @@ fn stage_params_noise_glow_flickers_without_identity_light() {
     assert!(tints.iter().any(|v| (v - 0.4).abs() > 0.02), "{tints:?}");
 }
 
-/// A table rgbGen wave clamps below at 0 here and above only after the
-/// shader's identityLight scale; a noise wave, unscaled, clamps here.
 #[test]
 fn stage_params_rgb_wave_clamps_after_identity_light() {
     let low = parsed("t\n{\n{\nmap a.tga\nrgbGen wave sin -1 0.5 0 0\n}\n}");
@@ -1201,8 +1166,6 @@ fn stage_params_identity_light_flags_the_lighting_gens() {
     }
 }
 
-/// Every WGSL module parses and validates, so a shader edit fails here
-/// instead of at pipeline creation.
 #[test]
 fn quad_half_extent_is_the_shorter_half_side() {
     // a 2x6 stretch quad, ring order
@@ -1257,12 +1220,8 @@ fn weapon_icons_register_mipmapped() {
     assert!(hud_mip_names(&[]).contains("gfx/2d/net"));
 }
 
-/// The entity position is `@invariant`, so a driver computes every
-/// operation it reads unfused (Mesa's `nir_propagate_invariant`); one it
-/// shares with another output rounds that output differently too. The
-/// world normal (`out.normal`) must stay off the position's inputs, or a
-/// sprite branch on CoD1 moves every entity's lighting in CoD2 and CoD4
-/// frames by a byte (GPU kit pack 8).
+/// Mesa computes what an `@invariant` output reads unfused, for every output
+/// that shares it: a branch on the normal would move CoD2's and CoD4's light.
 #[test]
 fn the_entity_position_reads_no_world_normal_operation() {
     use std::collections::HashSet;
@@ -1579,11 +1538,8 @@ fn wgsl_modules_validate() {
     assert!(files > 0, "no .wgsl file found");
 }
 
-/// No shader indexes an array value at run time: `let ls = light_sets[i];
-/// ls.lights[k]`, or an array in a struct passed by value. Naga writes the
-/// value to a function-local copy to index it, which RADV kept in scratch
-/// memory at one wave a SIMD (cod4-client-perf.md 44.4). Index the array
-/// where it lives (`light_sets[i].lights[k]`).
+/// Naga copies the value to index it, which RADV kept in scratch memory at one
+/// wave a SIMD (cod4-client-perf.md 44.4). Index the array where it lives.
 #[test]
 fn wgsl_indexes_no_array_value_at_run_time() {
     use wgpu::naga::{Expression as E, TypeInner};
@@ -1646,8 +1602,6 @@ fn stage_params_single_bundle_leaves_slot_one_neutral() {
     assert_eq!(p.vec1_s, [0.0; 4]);
 }
 
-/// A `clampmap` bundle samples through the clamp sampler; images carry
-/// no sampler of their own.
 #[test]
 fn stage_params_flag_a_clamped_bundle() {
     let mut sh = Material::from_shader(&Shader {
@@ -1784,9 +1738,7 @@ fn anim_frame_index_floors_wraps_and_clamps() {
     assert_eq!(anim_frame_index(5.0, 3, -1.0), 0);
 }
 
-/// The shaders' clock is the plain f32 time for the first 3840 s; at 11.6
-/// days the flag's 1.5 Hz wave and a 5 fps animMap still read the exact
-/// time's phase and frame, where f32 seconds step 62 ms.
+/// At 11.6 days f32 seconds step 62 ms.
 #[test]
 fn a_long_uptime_keeps_the_shader_clocks_phase() {
     for t in [0.0, 0.016, 2.5, 3839.9] {
@@ -1799,8 +1751,6 @@ fn a_long_uptime_keeps_the_shader_clocks_phase() {
     // floor(5 * t) is 5000001, 0 of 3; the f32 time's is 5000000
     assert_eq!(anim_frame_index(5.0, 3, ShaderClock(t)), 0);
 }
-
-// ---- StageBatch classification ----
 
 use vcod_common::shader::{SkyParms, SurfaceBits};
 
@@ -1851,10 +1801,8 @@ fn opaque_and_blend_variants_follow_class_and_depth_write() {
     assert!(stage_draw_facts(&script(None, None, true), 0).unwrap().2);
 }
 
-/// A CoD4 light shaft (`falloff_add`, cod4-world.md 9.5) draws its
-/// premultiplied colour (OneMinusDstColor, One) through
-/// `fs_stage_premul`, its angle falloff and eye offset in the params;
-/// the same pair from a CoD1 script keeps the faded additive.
+/// cod4-world.md 9.5. The same blend pair from a CoD1 script keeps the faded
+/// additive.
 #[test]
 fn cod4_falloff_add_screens_its_premultiplied_colour() {
     let mut sh = script(
@@ -1895,9 +1843,8 @@ fn cod4_falloff_add_screens_its_premultiplied_colour() {
     assert_eq!(p.eye_off, [0.0, 0.0, 4.0, 1.0]);
 }
 
-/// A CoD4 doorway lightener (`hdrportal_lighten`, cod4-world.md 9.4)
-/// draws (DstColor, SrcColor) with its falloff in the stage params,
-/// never as the alpha blend that painted mp_crash's doorways white.
+/// `hdrportal_lighten` (cod4-world.md 9.4), never the alpha blend, which paints
+/// mp_crash's doorways white.
 #[test]
 fn cod4_distfalloff_doubles_the_framebuffer() {
     let mut sh = script(
@@ -1930,8 +1877,6 @@ fn cod4_distfalloff_doubles_the_framebuffer() {
     );
 }
 
-/// Additive depthWrite must reach the pipeline (Task-6 carry-over): the
-/// variants exist instead of silently drawing without depth writes.
 #[test]
 fn additive_depth_write_selects_a_depth_writing_variant() {
     let one_one = Some((BlendFactor::One, BlendFactor::One));
@@ -1983,8 +1928,6 @@ fn animated_params_track_tcmods_and_wave_gens() {
     assert!(!stage_animated(&sh, 0));
 }
 
-/// A frame that draws the view model and no entity still advances the
-/// animated stage rows: the gun's scrolling stage moves with the clock.
 #[test]
 fn view_model_only_frame_advances_animated_stages() {
     let Some((mut r, _errors)) = Renderer::headless(&Pk3Fs::empty(), false, 1) else {
@@ -2024,8 +1967,6 @@ fn view_model_only_frame_advances_animated_stages() {
     assert_ne!(a.params, b.params, "the scroll moved");
 }
 
-/// A pak may hold a `dlightshader` of any blend: the pass draws three, and
-/// a map with a vertex-lit surface loads under each.
 #[test]
 fn a_dlightshader_of_any_blend_loads_the_map() {
     let world = vcod_common::vis::two_cell_world();
@@ -2046,8 +1987,6 @@ fn a_dlightshader_of_any_blend_loads_the_map() {
     }
 }
 
-/// Sky materials classify through their block's surface bits so the sky
-/// pass can pick them up.
 #[test]
 fn surface_bits_carry_sky_and_nodraw_classification() {
     let mut bits = SurfaceBits::default();
@@ -2124,9 +2063,8 @@ fn shaders_of_one_sort_order_by_their_first_stage_images() {
     assert_eq!(places, [2, 1, 0]);
 }
 
-/// 1.7's order inside one sort: the batch whose soup comes first in
-/// the lit order draws first; a batch no soup reached, and the
-/// entries past the world's, keep their registration order after.
+/// A batch no soup reached, and the entries past the world's, keep their
+/// registration order after.
 #[test]
 fn cod4_batches_of_one_sort_draw_in_lit_order() {
     use vcod_common::mesh::IndexRange;
@@ -2153,8 +2091,6 @@ fn cod4_batches_of_one_sort_draw_in_lit_order() {
     assert_eq!(cod4_places(&entries, &ranges, &order), [1, 0, 5, 2, 3, 4]);
 }
 
-/// A fade lerps every field from where it stood; a change of mode or a
-/// zero fade snaps; a cleared fog's next target snaps too.
 #[test]
 fn fog_fades_within_a_mode_and_snaps_across_one() {
     let exp = |density: f32, fade_ms| FogParams {
@@ -2228,10 +2164,7 @@ fn ent_skin(stages: usize) -> Rc<EntSkin> {
     })
 }
 
-/// A surface's records go stage by stage, each stage over the draw's
-/// instances in order, as retail draws a surface's stages back to back;
-/// successive draws append theirs after. The depth prepass takes the
-/// first stage alone.
+/// Retail draws a surface's stages back to back.
 #[test]
 fn ent_records_keep_retail_stage_order() {
     use crate::renderer::image_buckets::Handle;
@@ -2259,8 +2192,6 @@ fn ent_records_keep_retail_stage_order() {
     assert_eq!(pre, [0], "the prepass takes the first stage");
 }
 
-/// A `$texturename` stage samples the surface's skin image and a stage
-/// with its own map samples that, whatever the skin.
 #[test]
 fn skin_stage_reads_the_surface_image() {
     use crate::entity_material::StageImage;
@@ -2313,11 +2244,6 @@ fn args(index_count: u32, instance_count: u32, first_index: u32, first_instance:
     (index_count, instance_count, first_index, 40, first_instance)
 }
 
-/// An entity surface joins the next items while each is the same
-/// instance's next surface on the same one-stage skin, bind group and
-/// base vertex with its indices following on, and no stop or gun
-/// comes between; each broken condition ends the run there. The join
-/// pushes one draw over the joined indices and one record.
 #[test]
 fn an_entity_run_joins_only_contiguous_surfaces_of_one_skin() {
     let ent = |inst, surf, gun| EntDraw {
@@ -2417,12 +2343,7 @@ fn an_entity_run_joins_only_contiguous_surfaces_of_one_skin() {
     );
 }
 
-/// A run of entity items repeats as one instanced draw while each next
-/// run of as many items is the next instance of the same model on the
-/// same surfaces with no stop among them; a two-stage skin, the gun, a
-/// gap in the instances, another model or kind of item ends it
-/// (cod4-client-perf.md 41.2). The draw's records are its instances in
-/// order, from its `first_instance`.
+/// cod4-client-perf.md 41.2.
 #[test]
 fn an_entity_run_repeats_over_the_next_instances_of_its_model() {
     let ent = |inst, surf| EntDraw {
@@ -2508,9 +2429,6 @@ fn an_entity_run_repeats_over_the_next_instances_of_its_model() {
     );
 }
 
-/// The depth prepass joins an instance's touching rigid surfaces and
-/// repeats them over the next instances of the model: one draw of the
-/// first stage alone, one record per instance.
 #[test]
 fn a_prepass_draw_joins_surfaces_and_repeats_over_instances() {
     let surfaces = [vm_surface(0, 6, 0, 0), vm_surface(6, 3, 0, 0)];
@@ -2567,10 +2485,8 @@ fn a_prepass_draw_joins_surfaces_and_repeats_over_instances() {
     );
 }
 
-/// A prepass join draws with its first surface's cull bit and, under
-/// floatZ where the stage alpha tests, its stage row and image, so
-/// touching surfaces join only where those match: a cull change breaks
-/// both prepasses, a stage or image change floatZ's where either cuts.
+/// A cull change breaks both prepasses, a stage or image change floatZ's where
+/// either cuts.
 #[test]
 fn a_prepass_join_breaks_where_the_cull_stage_or_cut_image_differs() {
     use crate::entity_material::StageImage;
@@ -2639,8 +2555,8 @@ fn a_prepass_join_breaks_where_the_cull_stage_or_cut_image_differs() {
     );
 }
 
-/// `keep` is by the model's surfaces, and an empty one uploads no
-/// surface, so the filter reads each uploaded surface's `src`.
+/// An empty surface uploads nothing, so the filter reads each uploaded
+/// surface's `src`.
 #[test]
 fn a_hidden_surface_is_picked_by_its_source_index() {
     let surfs: Vec<VmSurface> = [0, 2, 3, 5]
@@ -2665,12 +2581,8 @@ fn image_numbers_follow_first_load_and_ignore_case_and_extension() {
     assert_eq!(n.number("textures/a/floor.jpg"), 3);
 }
 
-/// A model shader registers into the map's sorted list as
-/// R_SortNewShader puts it (0x4fb790): one on an image the world loaded
-/// (a lower number, no bundle 1) passes the world shaders of its sort
-/// down to the first with a lower image, so it draws ahead of them on the
-/// tie; a fresh image numbers after every world one and draws after the
-/// world's shaders of its sort.
+/// R_SortNewShader (0x4fb790): the world loaded the image, so its number is
+/// lower than the later world shaders' of the sort.
 #[test]
 fn a_model_shader_reusing_a_world_image_sorts_among_the_worlds() {
     use SortedItem::{Model, World};
@@ -2714,7 +2626,7 @@ fn a_model_shader_reusing_a_world_image_sorts_among_the_worlds() {
         merge_by_place(&world_keys, &[], &models, &[]),
         [Model(0), World(0), World(1), Model(1), World(2)]
     );
-    // without anchors the merge is the old one: the world first on a tie
+    // without anchors the world goes first on a tie
     assert_eq!(
         merge_by_place(&world_keys, &[], &[(SORT_OPAQUE, AFTER_THE_WORLD)], &[]),
         merge_by_sort(
@@ -2726,9 +2638,7 @@ fn a_model_shader_reusing_a_world_image_sorts_among_the_worlds() {
     );
 }
 
-/// The stock world types (pak4 `shadertypes/world/`): wood's gloss
-/// alpha is read by nothing, foliage and the masked types cut, a decal
-/// blends.
+/// pak4's `shadertypes/world/`.
 #[test]
 fn a_world_type_draws_opaque_without_an_alpha_test_or_a_first_blend() {
     let wood = "{\n\tsurfaceparm wood\n\t{\n\t\tmap $texturename\n\t\trgbGen exactVertex\n\t}\n\t{\n\t\tmap $lightmap\n\t\tblendFunc filter\n\t}\n}\n";
@@ -2740,9 +2650,6 @@ fn a_world_type_draws_opaque_without_an_alpha_test_or_a_first_blend() {
     assert!(!stype_draws_opaque(""));
 }
 
-/// A script-less world surface whose type blends draws its template, the
-/// image bound and the lightmap in bundle 1; opaque and alpha-tested types,
-/// decals and scripted names stay where they were.
 #[test]
 fn a_blended_world_type_draws_its_template() {
     use vcod_common::mapworld::Material as BspMaterial;
@@ -2804,8 +2711,7 @@ fn a_blended_world_type_draws_its_template() {
     assert_eq!(glass.cull, Cull::Back);
 }
 
-/// mp_chateau's glazed doors: the image's alpha masks the panes, and the
-/// wood type draws it opaque, so nothing of the door may cut.
+/// The image's alpha masks the panes, and the wood type draws it opaque.
 #[test]
 fn chateaus_door_draws_opaque() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -2839,10 +2745,8 @@ fn chateaus_door_draws_opaque() {
     assert!(assets::resolve_bundle_image(&fs, window).is_some());
 }
 
-/// `foliage_masked` and `foliage_detail` cut `alphaFunc LT128`: retail
-/// keeps the texels under 0.5 (0x4d58ab), the leaves of a card whose fill
-/// stores 255. The prop path flips such a skin so `fs_prop` keeps them,
-/// whatever the image's name.
+/// Retail keeps the texels under 0.5 (0x4d58ab), the leaves of a card whose
+/// fill stores 255.
 #[test]
 fn an_lt128_prop_skin_keeps_the_texels_under_half() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -2877,8 +2781,6 @@ fn an_lt128_prop_skin_keeps_the_texels_under_half() {
     ));
 }
 
-/// A prop skin draws one-sided unless its template says `cull none`,
-/// as UO's `*_cullnone` types do.
 #[test]
 fn a_prop_skin_is_two_sided_only_by_its_template() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -2892,10 +2794,8 @@ fn a_prop_skin_is_two_sided_only_by_its_template() {
     }
 }
 
-/// mp_chateau's staff car: `metal_env@staffcar.tga` keeps its
-/// reflectivity in alpha, which `fs_prop`'s cut read as a mask and so
-/// dropped the body. Its template blends the skin over the
-/// environment map, so it goes through the stages with the skin bound.
+/// mp_chateau's staff car: `metal_env@staffcar.tga` keeps its reflectivity in
+/// alpha, which the prop path's cut would take as a mask.
 #[test]
 fn a_prop_skin_draws_as_its_template_says() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -2942,9 +2842,8 @@ fn world_draws_follow_the_sorted_list_with_a_shaders_stages_together() {
         bind_group: 0,
         pass,
     };
-    // batch 0: implicit opaque; 1: an opaque base with an additive glow
-    // stage; 2: an alphaFunc cutout scripted `sort blend`; 3: a plain
-    // opaque scripted shader whose texture loaded before batch 0's
+    // 0: implicit opaque; 1: opaque with an additive glow stage; 2: an
+    // alphaFunc cutout; 3: a scripted opaque whose texture loaded before 0's
     let calls = [
         call(Pass::Opaque),
         call(Pass::Stage),
@@ -3068,10 +2967,8 @@ fn the_gun_interleaves_with_the_world_and_entities_by_material() {
         ]
     );
 
-    // World ocean and opaque, then the models of sort 5, then an
-    // opaque-class see-through cutout. The gun's lens (blend) draws
-    // before a world blend2 and the smoke (blend2), not after every
-    // world translucent.
+    // the models of sort 5 follow the world's opaque; the gun's lens (blend)
+    // draws before a world blend2
     use SortedItem::{Model, World};
     let world = [3.0, SORT_OPAQUE, SORT_OPAQUE, 7.0, SORT_BLEND, 16.0];
     let sorts: Vec<f32> = draws.iter().map(|d| d.sort).collect();
@@ -3095,9 +2992,6 @@ fn the_gun_interleaves_with_the_world_and_entities_by_material() {
     );
 }
 
-/// The kept sort gives what a fresh sort of every instance's draws gives,
-/// frame after frame, while the leading instances hold, one changes model,
-/// the list grows and shrinks.
 #[test]
 fn kept_entity_sort_matches_a_fresh_sort() {
     let skin = |sort, order| {
@@ -3157,7 +3051,6 @@ fn kept_entity_sort_matches_a_fresh_sort() {
     }
 }
 
-/// Two sorted lists merge as a stable sort of the first then the second.
 #[test]
 fn merged_draws_put_the_first_list_first_on_a_tie() {
     let draw = |inst, sort, gun| EntDraw {
@@ -3184,8 +3077,6 @@ fn merged_draws_put_the_first_list_first_on_a_tie() {
     assert_eq!(got, [0, 7, 1, 2]);
 }
 
-/// The SSAO split follows the last draw of any list sorting up to
-/// decal, past an opaque effect, a mark run and a decal model, before every blend.
 #[test]
 fn ssao_splits_after_the_last_opaque_or_decal_draw() {
     let world = [SORT_OPAQUE, SORT_DECAL, SORT_BLEND];
@@ -3210,9 +3101,8 @@ fn a_model_handle_from_an_unloaded_map_indexes_nothing() {
     assert_eq!(h.live(0, 2), None);
 }
 
-/// `glPolygonOffset` per form (CoDMP.exe 0x4d5991..0x4d5a05 at
-/// `r_offsetfactor` -1, `r_offsetunits` -2; events doc 9.5): a world stage
-/// of a `polygonOffset2` shader draws at the doubled pair, not the single.
+/// CoDMP.exe 0x4d5991..0x4d5a05 at `r_offsetfactor` -1, `r_offsetunits` -2
+/// (events doc 9.5).
 #[test]
 fn each_polygon_offset_form_biases_as_retail() {
     let pair = |f| {
@@ -3300,8 +3190,6 @@ fn submodel_records_copy_their_batches() {
     assert_eq!(first, [base, base + 2]);
 }
 
-/// Every static row of mp_toujane's world records draws at the identity,
-/// and a lit batch's row names its material and lighting.
 #[test]
 fn static_world_records_use_the_identity() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -3328,9 +3216,7 @@ fn static_world_records_use_the_identity() {
     assert!(lit > 0);
 }
 
-/// An own texture asked for after its image went straight into its bucket
-/// layer holds that layer once [`BundleViews::fill_from_layers`] ran: two
-/// RGBA images of one shape (two layers of one bucket) and a BC1 image,
+/// Two RGBA images of one shape (two layers of one bucket) and a BC1 image,
 /// read back at mip 0 and the last mip.
 #[test]
 fn an_own_texture_fills_from_its_layer() {
@@ -3469,8 +3355,7 @@ fn an_own_texture_fills_from_its_layer() {
 mod uo {
     use super::*;
 
-    /// UO's health back is `hud@health.dds` in pakuo00; 1.1's pak5
-    /// `hud@health.tga`, the name hud.menu gives, is a white disc.
+    /// 1.1's pak5 `hud@health.tga`, the name hud.menu gives, is a white disc.
     #[test]
     fn uo_health_back_is_the_uo_dds() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
@@ -3482,10 +3367,8 @@ mod uo {
         );
     }
 
-    /// UO's `nofog` fx materials (`scripts/flamethrower.shader`,
-    /// `fxshaders/smoke.shader`) draw unfogged, each on its own blend; the
-    /// impacts draw their base stages, not the `perLight` overlay
-    /// (`fxshaders/impact.shader`).
+    /// `scripts/flamethrower.shader`, `fxshaders/smoke.shader` and
+    /// `fxshaders/impact.shader`.
     #[test]
     fn uo_fx_materials_draw_their_base_stages_on_their_blends() {
         let Some(fs) = vcod_common::testing::uo_fs() else {

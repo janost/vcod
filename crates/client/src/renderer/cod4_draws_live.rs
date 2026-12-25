@@ -13,10 +13,9 @@ use super::cod4_worldfx_live::session_sized;
 use super::*;
 use glam::Vec3;
 
-/// mp_crossfire's views: `cod4_perf.sh`'s held one (cod4-client-perf.md
-/// 1), the heaviest spawn view beside it (the same spot turned to 270: 145k
-/// triangles), and one near the spawn views' median (26k against 25k).
-/// `VCOD_CENSUS_VIEWS="x y z yaw pitch; ..."` replaces them.
+/// mp_crossfire's views: `cod4_perf.sh`'s held one (cod4-client-perf.md 1), the
+/// heaviest spawn view beside it and one near the median. `VCOD_CENSUS_VIEWS="x
+/// y z yaw pitch; ..."` replaces them.
 const VIEWS: [[f32; 5]; 3] = [
     [5232.0, -888.0, 240.0, 225.0, 0.0],
     [5232.0, -888.0, 240.0, 270.0, 0.0],

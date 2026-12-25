@@ -1,15 +1,7 @@
-//! CoD4's world fx and effect leftovers on the live path: vcod-server's
-//! war with us joined on allies, played through `Cod4Client::pump` and
-//! the fx step `main` runs a frame (the session's map off
-//! `cod4_fly::load`, a headless renderer at the client's 4 samples), as
-//! `cod4_distort_live` does. Each test draws one frame pair and holds one
-//! against the other: the tracer's corkscrew beam against the frame
-//! without it, the vision set's glow against `r_glow` off, the world's
-//! distortion glass and a static model's feathered beam against
-//! `r_distortion` and `r_zFeather` off. The world tests move the drawn
-//! eye in front of their surface; the session, its map and the renderer
-//! stay the live ones. `VCOD_C4_SHOTS=<dir>` writes the frames. Needs
-//! `COD4_DIR` and an adapter with BC textures (lavapipe will do).
+//! CoD4's world fx on the live path: the tracer's beam, the vision set's glow,
+//! the distortion glass and a static model's feathered beam (cod4-effects.md
+//! 12, 14 and 17, cod4-world.md 11.4). The world tests move the drawn eye in
+//! front of their surface.
 
 use super::*;
 use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
@@ -51,7 +43,6 @@ impl Live<'_> {
         self.shot_with(options, quads, name)
     }
 
-    /// [`Self::shot`] with the fx quads `quads`.
     pub(super) fn shot_with(
         &mut self,
         options: Cod4Options,
@@ -76,7 +67,7 @@ impl Live<'_> {
         bgra
     }
 
-    /// This frame's fx quads as `main` builds them from the drawn eye.
+    /// This frame's fx quads from the drawn eye.
     pub(super) fn quads(&self) -> Vec<crate::fx::sim::FxQuad> {
         let (_, right, up) = crate::camera::basis(self.yaw, self.pitch);
         self.fx.build_quads(self.eye, right, up, self.time)
@@ -112,9 +103,8 @@ impl Live<'_> {
 }
 
 impl Live<'_> {
-    /// The frame at the current view drawn without and with
-    /// `r_vc_depthprepass` (cod4-client-perf.md 12): the world fx read the
-    /// same depth either way, so the bytes match.
+    /// Whether the frame draws the same bytes with `r_vc_depthprepass`
+    /// (cod4-client-perf.md 12).
     fn prepass_matches(&mut self, name: &str) -> bool {
         let off = self.shot(Cod4Options::default(), &format!("{name}_prepass0"));
         self.r.depth_prepass = true;
@@ -132,9 +122,9 @@ fn moved(a: &[u8], b: &[u8]) -> usize {
         .count()
 }
 
-/// vcod-server's war on `map` with the client joined; `step` runs every
-/// drawn frame past the spawn, turned to its longest open view, until it returns true or 90 s pass. `None`
-/// without an install or an adapter.
+/// vcod-server's war on `map` with the client joined; `step` runs every drawn
+/// frame past the spawn, turned to its longest open view, until it returns true
+/// or 90 s pass.
 fn session(map: &str, step: impl FnMut(&mut Live) -> bool + Send + 'static) -> Option<()> {
     session_with(map, &[], step)
 }
@@ -148,7 +138,6 @@ fn session_with(
     session_sized(map, sets, (4, SIZE), step)
 }
 
-/// [`session_with`] on a renderer of `samples` and `size`.
 pub(super) fn session_sized(
     map: &str,
     sets: &[(&str, &str)],
@@ -305,11 +294,7 @@ fn play(
     Some(())
 }
 
-/// The own shots' tracers draw as 1.7's corkscrew beam
-/// (`FX_Beam_GenerateVerts`, cod4-effects.md 12): a cap each end and
-/// `len * 8 / 100` segments between, and the beam lights the frame.
-/// Before the beam was held against the frame's other fx, one run in
-/// two or three read 0 lit pixels: the shot's own flash covered it.
+/// cod4-effects.md 12.
 #[test]
 fn cod4_live_tracer_draws_the_corkscrew_beam() {
     use std::sync::{Arc, Mutex};
@@ -332,9 +317,8 @@ fn cod4_live_tracer_draws_the_corkscrew_beam() {
         if beam == 0 {
             return l.t > 40.0;
         }
-        // The beam alone against no fx: the muzzle flash's additive white
-        // round the crosshair saturates the beam's pixels when it fires
-        // the same frame, and then the beam moved none of them.
+        // The beam alone: the muzzle flash saturates the beam's pixels when it
+        // fires the same frame.
         let beam_only: Vec<_> = quads
             .into_iter()
             .filter(|q| &*q.shader == "gfx_tracer")
@@ -355,10 +339,8 @@ fn cod4_live_tracer_draws_the_corkscrew_beam() {
     assert!(lit > 20, "{lit} pixels lit");
 }
 
-/// mp_bloc's vision set turns the glow on at a cutoff of 0.23
-/// (cod4-world.md 11.4; mp_bog's 0.93 blooms only a fire's flicker): a
-/// live frame blooms against the same frame under `r_glow` 0, set at the
-/// console mid-session as a player would.
+/// mp_bloc's cutoff is 0.23; mp_bog's 0.93 blooms only a fire's flicker
+/// (cod4-world.md 11.4).
 #[test]
 fn cod4_live_bloc_vision_set_glows() {
     use std::sync::{Arc, Mutex};
@@ -390,9 +372,7 @@ fn cod4_live_bloc_vision_set_glows() {
     assert!(lit > 10_000, "{lit} pixels");
 }
 
-/// mp_overgrown's `wc/office_brickglass` bends the frame's copy behind it
-/// (cod4-world.md 9.5): the glass against the same frame under
-/// `r_distortion` 0, which draws none of it.
+/// `wc/office_brickglass` (cod4-world.md 9.5).
 #[test]
 fn cod4_live_overgrown_glass_bends_the_scene() {
     use std::sync::{Arc, Mutex};
@@ -449,11 +429,7 @@ fn cod4_live_overgrown_glass_bends_the_scene() {
     assert!(same, "the glass draws differently under the depth prepass");
 }
 
-/// cod4-effects.md 17's spot for mp_overgrown's glass bricks, reached
-/// with `setviewpos` on the live session as a player would: the
-/// predicted eye lands where it says and the glass fills the view. The
-/// 2026-10-27 playtest's `setviewpos -406 -95 -108 163 -53` dropped the
-/// player 9 units and looked steeply up at a sliver of it.
+/// cod4-effects.md 17's spot, reached with `setviewpos`.
 #[test]
 fn cod4_live_overgrown_glass_spot_shows_the_bricks() {
     use std::sync::{Arc, Mutex};
@@ -496,9 +472,7 @@ fn cod4_live_overgrown_glass_spot_shows_the_bricks() {
     assert!(bent > 20_000, "{bent} pixels bent");
 }
 
-/// mp_crash's floodlight beams (`mc_effect_zfeather_falloff_add_nofog_
-/// eyeoffset`, static models) fade where they meet the wall and near the
-/// eye (cod4-effects.md 14): the beam against `r_zFeather` 0.
+/// `mc_effect_zfeather_falloff_add_nofog_eyeoffset` (cod4-effects.md 14).
 #[test]
 fn cod4_live_crash_floodlight_beams_feather() {
     use std::sync::{Arc, Mutex};
@@ -553,13 +527,8 @@ fn cod4_live_crash_floodlight_beams_feather() {
     assert!(same, "the beam draws differently under the depth prepass");
 }
 
-/// The playtest's spot by mp_crash's red sedan (cod4-effects.md 18) on
-/// the live session, turned to face the nearest fire (`setviewpos -279
-/// 1396 233 -56 10`; at the playtest's yaw -15 it sits on the frustum's
-/// edge at 16:9 and outside it at this renderer's 5:3 and 65 degrees):
-/// that fire's smoke (`fire/firelp_small_pm` element 2, 1177 units off)
-/// draws at 1.7's distance fade, under a fifth of its alpha, and the
-/// farther two fires smoke not at all (past the element's 1250 range).
+/// cod4-effects.md 18: the nearest fire's smoke draws under a fifth of its
+/// alpha, the farther two are past the element's 1250 range.
 #[test]
 fn cod4_live_crash_sedan_spot_fades_the_fire_smoke() {
     use std::sync::{Arc, Mutex};
@@ -632,10 +601,9 @@ struct FloatzDiff {
     feathered: usize,
 }
 
-/// The frame at the current view, one sample, with `floatZ` from the
-/// split's depth copy and from the depth prepass (cod4-client-perf.md 35):
-/// the two `floatZ`s texel by texel and the frames pixel by pixel. With
-/// `r_zFeather` 0 the two paths draw the same bytes.
+/// `floatZ` from the split's depth copy against the depth prepass's
+/// (cod4-client-perf.md 35). With `r_zFeather` 0 the two paths draw the same
+/// bytes.
 fn floatz_against_the_copy(l: &mut Live, name: &str) -> FloatzDiff {
     l.r.depth_prepass = true;
     let mut d = FloatzDiff::default();
@@ -695,10 +663,9 @@ fn floatz_against_the_copy(l: &mut Live, name: &str) -> FloatzDiff {
     d
 }
 
-/// [`floatz_against_the_copy`] at `view` (`setviewpos`'s x y z yaw
-/// pitch, the drawn eye there as a spectator's) on `map`, one sample at
-/// 960 x 540, with the session's own fx, on the first of a frame a second
-/// past 6 s where the feather moves 2000 pixels (or at 40 s).
+/// [`floatz_against_the_copy`] at `view` (`setviewpos`'s x y z yaw pitch), on
+/// the first of a frame a second past 6 s where the feather moves 2000 pixels,
+/// or at 40 s.
 fn floatz_view(map: &str, view: &'static str) -> Option<FloatzDiff> {
     use std::sync::{Arc, Mutex};
     let seen = Arc::new(Mutex::new(None));
@@ -748,9 +715,8 @@ fn floatz_view(map: &str, view: &'static str) -> Option<FloatzDiff> {
     Some(d.expect("the session ended before a view was compared"))
 }
 
-/// [`floatz_against_the_copy`] on `map` facing, from 160 units, whichever
-/// of its feathered world surfaces and feathered effect sprites the
-/// feather moves most pixels at (six of each tried), one sample.
+/// [`floatz_against_the_copy`] on `map` from 160 units before the feathered
+/// surface or sprite the feather moves most pixels at (six of each tried).
 fn floatz_search(map: &str) -> Option<FloatzDiff> {
     use std::sync::{Arc, Mutex};
     let seen = Arc::new(Mutex::new(None));
@@ -815,7 +781,6 @@ fn cod4_live_floatz_prepass_against_the_copy_at_the_sedan() {
     }
 }
 
-/// The same at mp_crossfire's held view.
 #[test]
 fn cod4_live_floatz_prepass_against_the_copy_on_crossfire() {
     if let Some(d) = floatz_view("mp_crossfire", "5232 -888 180 225 0") {
@@ -823,8 +788,6 @@ fn cod4_live_floatz_prepass_against_the_copy_on_crossfire() {
     }
 }
 
-/// The same facing a feathered surface or sprite, where the feather moves
-/// pixels.
 #[test]
 fn cod4_live_floatz_prepass_against_the_copy_facing_a_feather() {
     if let Some(d) = floatz_search("mp_crash") {
@@ -832,7 +795,6 @@ fn cod4_live_floatz_prepass_against_the_copy_facing_a_feather() {
     }
 }
 
-/// The same on mp_crossfire.
 #[test]
 fn cod4_live_floatz_prepass_against_the_copy_facing_a_crossfire_feather() {
     if let Some(d) = floatz_search("mp_crossfire") {
@@ -860,11 +822,8 @@ fn frag_counts(l: &mut Live, zfeather: bool) -> Option<[u64; crate::frame_prof::
     l.r.frag_stats.as_ref()?.last.map(|(_, c)| c)
 }
 
-/// A real-card spot by mp_crash's sedan at eye height
-/// (cod4-client-perf.md 37): every opaque surface of the sedan draws
-/// under EQUAL behind the `floatZ` prepass (its materials' stub sets
-/// resolved), and with `VCOD_FRAG_STATS=1` the entities' fragments with
-/// the feather on and off, then per drawn instance and surface.
+/// cod4-client-perf.md 37. `VCOD_FRAG_STATS=1` also prints the entities'
+/// fragments, per instance and surface.
 #[test]
 fn cod4_live_sedan_entity_fill() {
     use std::sync::{Arc, Mutex};

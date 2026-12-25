@@ -1,13 +1,5 @@
-//! CoD4's spot light shadow map on the live path (cod4-world.md 3.5):
-//! vcod-server's war on mp_crash with us joined on allies, played through
-//! `Cod4Client::pump` as `main` runs a frame (the session's map off
-//! `cod4_fly::load`, a headless renderer at the client's 4 samples). A
-//! view from just under mp_crash's spot light 3 (60 -684 255, its beam
-//! straight down, radius 350, over a tiled room) picks that light to
-//! shadow, and a bot held on the tiles there casts a shadow onto them
-//! that `r_spotLightEntityShadows` 0 does not draw (`r_spotLightShadows`
-//! 0 draws the baked visibility in the map's place). `VCOD_C4_SHOTS=<dir>` writes the frames. Needs
-//! `COD4_DIR` and an adapter with BC textures (lavapipe will do).
+//! CoD4's spot light shadow map on the live path (cod4-world.md 3.5), under
+//! mp_crash's spot light 3, its beam straight down onto a tiled room.
 
 use super::*;
 use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};

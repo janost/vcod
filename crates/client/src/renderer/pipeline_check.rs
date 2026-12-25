@@ -1,12 +1,8 @@
-//! The real `Renderer` built headless and one frame drawn, for a CoD1 map
-//! (`COD_DIR`), CoD2's mp_toujane (`COD2_DIR`) and CoD4's mp_crash
-//! (`COD4_DIR`): every pipeline, layout
-//! and bind group the app makes, and every draw's bindings, go through
-//! wgpu's validation with its errors collected instead of panicking. A
-//! layout that hides a binding from a stage its shader reads it in fails
-//! here, not on the player's first frame. Skips without a non-GL adapter
-//! with BC textures (lavapipe will do: `VK_DRIVER_FILES`,
-//! `WGPU_BACKEND=vulkan`, `GALLIVM_PERF=nopt`).
+//! The real `Renderer` built headless and one frame drawn, for a CoD1, a CoD2
+//! and a CoD4 map, with wgpu's validation errors collected. A layout that hides
+//! a binding from a stage its shader reads it in fails here. Skips without a
+//! non-GL adapter with BC textures (docs/dev/testing.md, "Headless render
+//! tests").
 
 use std::sync::Mutex;
 
@@ -18,24 +14,17 @@ use super::*;
 
 pub(crate) use super::headless::Errors;
 
-/// One map-loading live session at a time in the test binary. Each holds
-/// a server's and a client's map, a lavapipe device and its frames, up to
-/// 3.6 GB; side by side in one process they were also slower than one each
-/// in as many processes, which is how `tools/render_gate.sh` runs them.
-/// Take it before the server loads; a session that panicked leaves it free.
-/// `None` without an adapter to draw on: the test returns there, before it
-/// loads a map it could not draw.
+/// One map-loading live session at a time in the test binary, as each holds up
+/// to 3.6 GB. Take it before the server loads. `None` without an adapter: the
+/// test returns before it loads a map it could not draw.
 pub(crate) fn live_session_slot() -> Option<std::sync::MutexGuard<'static, ()>> {
     static SLOT: Mutex<()> = Mutex::new(());
     super::headless::test_adapter()?;
     Some(SLOT.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// A test that draws passes as skipped without an adapter, so a module the
-/// render gate leaves out can go unrun with every gate green. It reads each
-/// file for a call that asks for an adapter and for the names of the two
-/// modules whose `rig` does. A test that draws through any other helper
-/// outside `renderer` is not seen.
+/// A test skips without an adapter, so a module the gate leaves out goes unrun
+/// unseen. A test that draws through a helper outside `renderer` is not found.
 #[test]
 fn every_test_that_draws_is_in_the_render_gate() {
     fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -163,10 +152,9 @@ impl Renderer {
         self.dlight_quality = true;
     }
 
-    /// Blocks until `vc_shadows`' sun keep job, which the first shadowed
-    /// frame starts on its own thread, has finished, so the next frame
-    /// takes the keep. A frame before that darkens without it: a test that
-    /// compares shadowed frames draws one, waits here, then measures.
+    /// Blocks until `vc_shadows`' sun keep job has finished. The first shadowed
+    /// frame starts it and darkens without it: a test that compares shadowed
+    /// frames draws one, waits here, then measures.
     fn wait_for_sun_keep(&self) {
         let world = self.world.as_ref().expect("a loaded world");
         assert!(
@@ -188,9 +176,8 @@ fn spawn_eye(bsp: &MapWorld) -> (Vec3, f32) {
     (Vec3::from(o) + Vec3::Z * 60.0, yaw)
 }
 
-/// The headless device asks for the window's limits: with the default
-/// 256 MB buffer size mp_creek's and mp_killhouse's every-LOD vertices
-/// were an invalid buffer and the map sweep's client panicked at load.
+/// With wgpu's default 256 MB buffer size mp_creek's and mp_killhouse's
+/// vertices are an invalid buffer.
 #[test]
 fn headless_device_has_the_window_limits() {
     let Some((r, errors)) = Renderer::headless(&vcod_common::pk3::Pk3Fs::empty(), false, 1) else {
@@ -222,13 +209,8 @@ fn headless_device_has_the_window_limits() {
     );
 }
 
-/// mp_carentan through the app's path: the world, its submodels, a player
-/// body bind-posed and skinned, the kar98k viewmodel, a smoke and an
-/// impact sprite, a bullet hole and the HUD, every cvar pass on. With
-/// `VCOD_C1_SHOTS=<dir>` the frame is written there as a TGA, for the GPU
-/// kit to compare builds byte for byte. It draws at the renderer's default
-/// identityLight 0.5 (full screen) under `vc_bicubic`, so it never takes
-/// the windowed lightmap shift; the identity ramp test's frame does.
+/// The default identityLight 0.5 (full screen) under `vc_bicubic`; the identity
+/// ramp test's frame takes the windowed lightmap shift.
 #[test]
 fn cod1_renderer_builds_and_draws_without_validation_errors() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -329,13 +311,8 @@ fn write_shot_under(var: &str, name: &str, w: u32, h: u32, bgra: &[u8]) {
     image::save_buffer(dir.join(name), &rgba, w, h, image::ExtendedColorType::Rgba8).unwrap();
 }
 
-/// A windowed CoD1 frame at `r_gamma` 1 skips the gamma pass and draws the
-/// scene and the 2D into the target (`scene_direct`), and CoD1's default
-/// draws no depth prepass (cod11-client-perf.md 4): the bytes are the
-/// gamma pass's and the prepass's, at one sample and at four. The
-/// one-sample frame is `VCOD_C1_SHOTS`' `mp_carentan_windowed.tga`: the
-/// windowed lightmap shift (identityLight 1, `vc_bicubic` 0) on a map
-/// where 14% of the lightmap texels clamp when doubled.
+/// cod11-client-perf.md 4. On mp_carentan 14% of the lightmap texels clamp when
+/// doubled (identityLight 1).
 #[test]
 fn cod1_identity_ramp_frame_matches_the_gamma_pass_and_the_prepass() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -389,10 +366,7 @@ fn cod1_identity_ramp_frame_matches_the_gamma_pass_and_the_prepass() {
     }
 }
 
-/// mp_chateau's curtained window (`cloth_blend@austriaintwindow`) through
-/// its template's blend (shader doc 8.3), seen from a few metres in front,
-/// with the frame's fx light on the room's props. With `VCOD_C1_SHOTS=<dir>`
-/// the frame is written there as `mp_chateau_window.tga`.
+/// `cloth_blend@austriaintwindow` (shader doc 8.3).
 #[test]
 fn cod1_chateau_window_draws_through_its_blend() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -450,10 +424,8 @@ fn cod1_chateau_window_draws_through_its_blend() {
     }
 }
 
-/// An effect's debris model reads its LOD table at `lodDist / size`, its
-/// size being the refEntity's +0x40 (CoDMP.exe 0x48fb71..0x48fb7b): at
-/// one and a half times its first LOD distance the unscaled copy is past
-/// LOD 0 and the copy at size 2 is on it (xmodel-v14-format.md 5.3.2).
+/// The refEntity's +0x40 (CoDMP.exe 0x48fb71..0x48fb7b; xmodel-v14-format.md
+/// 5.3.2).
 #[test]
 fn cod1_debris_model_reads_its_lod_table_at_its_size() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -494,11 +466,8 @@ fn cod1_debris_model_reads_its_lod_table_at_its_size() {
     assert!(r.dynamic.instance_src.contains(&1));
 }
 
-/// mp_ship's broken bridge window (`textures/battleship/bridgewindowbroken`),
-/// blended past opaque with a `perLight` stage, under a light just in front of it:
-/// the window takes the dlight pass, and its light draws right after the
-/// window's own stages and before the next batch (shader doc 3.1.2,
-/// 3.1.3).
+/// `bridgewindowbroken` on mp_ship, blended past opaque with a `perLight` stage
+/// (shader doc 3.1.2, 3.1.3).
 #[test]
 fn cod1_ship_window_lights_after_its_own_stages() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -525,9 +494,8 @@ fn cod1_ship_window_lights_after_its_own_stages() {
     let (a, b, c) = (corner(0), corner(1), corner(2));
     // level, so the centre pixel looks at `centre`
     let normal = ((b - a).cross(c - a) * Vec3::new(1.0, 1.0, 0.0)).normalize();
-    // the soup's middle, the bar between its two panes (u 0 to 2): the
-    // light adds by `bridgewindow`'s alpha (SrcAlpha, One), 1 on the bars
-    // and 0 over the glass
+    // the soup's middle, the bar between its two panes: the light adds by
+    // `bridgewindow`'s alpha, 1 on the bars and 0 over the glass
     let (lo, hi) = (0..soup.index_count as usize)
         .map(corner)
         .fold((Vec3::MAX, Vec3::MIN), |(lo, hi), p| (lo.min(p), hi.max(p)));
@@ -693,7 +661,6 @@ fn cod1_ship_window_lights_after_its_own_stages() {
     );
 }
 
-/// One level frame from `eye` at `yaw`, nothing but what the caller set.
 fn draw_view(r: &mut Renderer, eye: Vec3, yaw: f32) {
     r.render(
         Frame::new(eye, (yaw.to_radians(), 0.0), 80.0, r.aspect(), 1.0),
@@ -742,10 +709,9 @@ fn brush_model(bsp: &MapWorld, key: &str, value: &str) -> usize {
         .unwrap_or_else(|| panic!("no brush model with {key} {value}"))
 }
 
-/// Brush model `m` turned `deg` degrees about the vertical edge at its
-/// soups' lowest x and y, as a door on its hinge: the pose
-/// `set_submodels` takes, the posed centre, and the posed normal of the
-/// face across the bounds' thinner horizontal axis.
+/// Brush model `m` turned `deg` degrees about the vertical edge at its lowest x
+/// and y: the pose `set_submodels` takes, the posed centre and the posed normal
+/// of its widest side.
 fn door_swing(bsp: &MapWorld, m: usize, deg: f32) -> (glam::Mat4, Vec3, Vec3) {
     let model = &bsp.models[m];
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
@@ -768,12 +734,9 @@ fn door_swing(bsp: &MapWorld, m: usize, deg: f32) -> (glam::Mat4, Vec3, Vec3) {
     )
 }
 
-/// Brush model `m` half way through a 90 degree swing, so it draws
-/// through `world.moved`, under an fx light in front of it, seen from
-/// `side` units off its face (the sign picks the face; a brush face draws
-/// one side). Asserts the open door moves pixels against the closed one
-/// and writes the open frame as `name` under `var`. The moved model's
-/// dlight runs, `None` without an adapter.
+/// Brush model `m` half way through a 90 degree swing under an fx light, seen
+/// from `side` units off its face (a brush face draws one side). Returns the
+/// moved model's dlight runs, `None` without an adapter.
 fn door_mid_swing(
     (fs, bsp): (&Pk3Fs, &MapWorld),
     m: usize,
@@ -821,9 +784,7 @@ fn door_mid_swing(
     )
 }
 
-/// A bullet hole on mp_carentan's spawn floor under a light that reaches
-/// it: its `perLight` stage draws once for the light, a mark without the
-/// light's reach none (shader doc 3.1.5).
+/// shader doc 3.1.5.
 #[test]
 fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -877,10 +838,8 @@ fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
     assert_clean(&errors, "CoD1 mp_carentan bullet hole frames");
 }
 
-/// A lit bullet hole on mp_carentan's spawn floor in a body's `vc_shadows`
-/// shadow: the mark draws before the scene pass's split, and its light
-/// waits for the shadow mask as the world's does, so the shadow leaves the
-/// light it adds alone (a vcod extra; shader doc 3.1.2).
+/// A vcod extra: the shadow leaves the light the mark adds alone (shader doc
+/// 3.1.2).
 #[test]
 fn cod1_mark_light_waits_for_the_shadow_mask() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -984,11 +943,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
     );
 }
 
-/// CoD4's mp_crash through fly mode's path (`cod4_fly`): the zone's world,
-/// lightmaps, static models and sky under its own materials and an AK-47
-/// world model, viewed from the first `mp_tdm_spawn` and from above the
-/// town, with the sun shadow map on and off. With
-/// `VCOD_C4_SHOTS=<dir>` each view is written there as a TGA.
+/// Through fly mode's path (`cod4_fly`), with the sun shadow map on and off.
 #[test]
 fn cod4_renderer_builds_and_draws_without_validation_errors() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1064,9 +1019,8 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
             .unwrap();
         }
     }
-    // the sun the world and the gun drew under: GfxWorld's sunLight
-    // colour, not the comworld primary light's (0.9457, 0.8869, 0.8247),
-    // cod4-world.md 9.6.1
+    // GfxWorld's sunLight colour, not the comworld primary light's
+    // (cod4-world.md 9.6.1)
     let sunlight = Vec3::new(0.64, 0.5888, 0.5632);
     let sun = map.bsp.sun.expect("mp_crash has a sun");
     assert!(
@@ -1147,12 +1101,9 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
     }
 }
 
-/// Every frame shape a session asks for, drawn under the error sink: no
-/// pass after the scene (CoD4's `r_vc_film 0` under a vision set without
-/// a glow; CoD2 keeps its default glow), then the post pass alone; under
-/// each, no shellshock, then each screen the game's shock draws (CoD4's
-/// `Screen`s, CoD1's and CoD2's blend). [`draw_frames`] adds the HUD quads
-/// and the debug line.
+/// Every frame shape a session asks for: no pass after the scene, then the post
+/// pass alone; under each, no shellshock, then each screen the game's shock
+/// draws.
 fn draw_shapes(
     r: &mut Renderer,
     (fs, errors): (&Pk3Fs, &Errors),
@@ -1236,7 +1187,6 @@ fn assert_runs_hold(
     );
 }
 
-/// [`draw_shapes`] over mp_carentan at one sample and at four.
 #[test]
 fn cod1_frame_shapes_draw_without_validation_errors() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1281,8 +1231,6 @@ fn cod2_frame_shapes_draw_without_validation_errors() {
     }
 }
 
-/// [`draw_shapes`] over mp_crash at one sample and at four, and
-/// [`assert_runs_hold`] (no entities: the map loads none).
 #[test]
 fn cod4_frame_shapes_draw_without_validation_errors() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1309,11 +1257,8 @@ fn cod4_frame_shapes_draw_without_validation_errors() {
     }
 }
 
-/// mp_toujane through the CoD2 session's draw: the retail capture's frame
-/// (its turrets, flak wrecks, brush models and the other client's body,
-/// probe lit) handed over by `Cod2Draw`, the kar98k view weapon, a
-/// feathered and a plain effect, a bullet hole and the HUD, every cvar
-/// pass on, viewed from behind the body.
+/// The retail capture's frame handed over by `Cod2Draw`, seen from behind the
+/// other client's body.
 #[test]
 fn cod2_renderer_builds_and_draws_without_validation_errors() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1364,10 +1309,8 @@ fn cod2_renderer_builds_and_draws_without_validation_errors() {
     assert!(r.cookies.live() > 0 && shaded > 0);
 }
 
-/// mp_toujane's retail capture frame (`Cod2Draw`: turrets, flak wrecks,
-/// brush models, the other client's body) at the default cvars, from the
-/// spawn and from behind the body, each frame written as a PPM under
-/// `VCOD_C4_SHOTS` for a byte compare of a renderer change.
+/// At the default cvars, written under `VCOD_C4_SHOTS` for a byte compare of a
+/// renderer change.
 #[test]
 fn cod2_capture_frame_draws_lit() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1408,11 +1351,7 @@ fn cod2_capture_frame_draws_lit() {
     }
 }
 
-/// The cookie receivers over the world's depth prepass against on their
-/// own depth (cod2-client-perf.md 11), mp_toujane's capture frame with
-/// the prepass on, from the spawn and from behind the body: the frames'
-/// pixels are the same, and under `VCOD_C4_SHOTS`, written as
-/// `mp_toujane_<view>_<own|prepass>.ppm`.
+/// cod2-client-perf.md 11.
 #[test]
 fn cod2_cookie_receivers_over_the_prepass() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1465,9 +1404,7 @@ fn cod2_cookie_receivers_over_the_prepass() {
     }
 }
 
-/// mp_harbor's water (cod2-materials.md 9.12): the water pipeline, its
-/// groups and the frame's height map upload, viewed from above a water
-/// surface.
+/// cod2-materials.md 9.12.
 #[test]
 fn cod2_water_builds_and_draws_without_validation_errors() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1498,8 +1435,6 @@ fn cod2_water_builds_and_draws_without_validation_errors() {
     assert_clean(&errors, "CoD2 mp_harbor water frame");
 }
 
-/// A CoD2 model's skin image uploads only where a stage reads it: a skin
-/// whose stages bind their images by path takes the white bucket image.
 #[test]
 fn cod2_dynamic_skins_upload_only_what_a_stage_reads() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1525,9 +1460,8 @@ fn cod2_dynamic_skins_upload_only_what_a_stage_reads() {
     assert_clean(&errors, "CoD2 dynamic model upload");
 }
 
-/// The CoD1 twin: the S&D bomb's `timer_face.dds` skin has a `skins/`
-/// block that maps its images by path, so its own image never uploads,
-/// through the prewarm's batch or alone.
+/// The S&D bomb's `timer_face.dds` skin has a `skins/` block that maps its
+/// images by path.
 #[test]
 fn cod1_dynamic_skins_upload_only_what_a_stage_reads() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1560,9 +1494,7 @@ fn cod1_dynamic_skins_upload_only_what_a_stage_reads() {
     assert_clean(&errors, "CoD1 dynamic model upload");
 }
 
-/// A model uploaded after mp_carentan's first frame, whose skin's shape
-/// no bucket held yet: the tables group rebinds the new bucket before the
-/// next frame, which draws the body with its skin, not with white.
+/// The tables group must rebind the new bucket, or the body draws white.
 #[test]
 fn cod1_lazy_model_after_first_frame_draws_its_skin() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1610,13 +1542,8 @@ fn cod1_lazy_model_after_first_frame_draws_its_skin() {
     assert_ne!(skinned, white, "the body draws its skin");
 }
 
-/// The kar98k view model on mp_carentan keeps its skins through two map
-/// loads with no new `set_viewmodel`, as a client keeps its gun: each load
-/// empties the tables' buckets, and mp_brecourt's images take the layers
-/// the gun's had. A body uploaded back on mp_carentan takes the geometry
-/// pool's first rows, the gun's before the loads. The frame is the first
-/// one, the gun's images forced white change it, and a `set_viewmodel` of
-/// the same gun uploads nothing: its parts went back in the cache.
+/// Each load empties the tables' buckets, mp_brecourt's images take the gun's
+/// layers and a body uploaded back takes its rows in the geometry pool.
 #[test]
 fn cod1_view_model_keeps_its_skins_through_map_loads() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1675,13 +1602,8 @@ fn cod1_view_model_keeps_its_skins_through_map_loads() {
     );
 }
 
-/// The kar98k view model drawn on mp_carentan after a body upload, then the
-/// mp40 set, then mp_chateau after an unload, which resets the geometry pool
-/// and the view model cache. The drawn mp40's parts go back in first and the
-/// body follows, onto rows the cached kar98k had; the kar98k's
-/// `set_viewmodel` on mp_chateau uploads its parts again, and the frame and
-/// images are a fresh renderer's on mp_chateau with the same order of
-/// uploads: carentan's are gone.
+/// The drawn mp40's parts go back in first and the body follows, onto rows the
+/// cached kar98k had.
 #[test]
 fn cod1_map_change_draws_the_gun() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1762,9 +1684,8 @@ fn cod1_map_change_draws_the_gun() {
     assert!(quarter(&gun) != quarter(&bare), "the gun draws");
 }
 
-/// The front end with no map loaded, single-sampled as CoD2 runs by
-/// default (`r_aaSamples` 1): the HUD draws in the pass that carries the
-/// depth target, so its pipeline must name the depth format too.
+/// The HUD draws in the pass that carries the depth target, so its pipeline
+/// must name the depth format too.
 #[test]
 fn cod2_menu_draws_single_sampled_without_validation_errors() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1794,9 +1715,6 @@ fn cod2_menu_draws_single_sampled_without_validation_errors() {
     assert_clean(&errors, "CoD2 menu frame");
 }
 
-/// A brush model that starts to move, leaves the snapshot or comes back to
-/// rest while the view holds still changes what the world gathers; one that
-/// stands keeps the gather.
 #[test]
 fn cod1_still_view_regathers_when_a_brush_model_changes() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1858,11 +1776,7 @@ fn cod1_still_view_regathers_when_a_brush_model_changes() {
     assert_clean(&errors, "still view");
 }
 
-/// mp_chateau's right gate (mp_carentan has no hinged brush model) at
-/// half its swing under an fx light, through [`door_mid_swing`]: the
-/// stage path draws it and the dlight pass lights it as a moved model.
-/// With `VCOD_C1_SHOTS=<dir>` the frame is written there as
-/// `mp_chateau_gate_swing.tga`.
+/// mp_chateau's right gate, as mp_carentan has no hinged brush model.
 #[test]
 fn cod1_door_mid_swing_shot() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1877,10 +1791,8 @@ fn cod1_door_mid_swing_shot() {
     }
 }
 
-/// The CoD2 twin through the lit path: no stock CoD2 MP map hinges a door,
-/// so mp_brecourt's first breakable wall panel (`script_exploder` 85792,
-/// a door-sized brush model) at half a swing. With `VCOD_C4_SHOTS=<dir>`
-/// the frame is written there as `mp_brecourt_wall_swing.tga`.
+/// No stock CoD2 MP map hinges a door: mp_brecourt's first breakable wall panel
+/// (`script_exploder` 85792).
 #[test]
 fn cod2_door_mid_swing_shot() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1895,10 +1807,6 @@ fn cod2_door_mid_swing_shot() {
     door_mid_swing((&fs, &bsp), wall, -160.0, shot);
 }
 
-/// `vc_shadows` with a player body between mp_carentan's sun and the
-/// spawn floor, so the shadow pass draws an entity caster: the frame
-/// differs from the same view without the body. With `VCOD_C1_SHOTS=<dir>`
-/// it is written there as `mp_carentan_vc_shadows.tga`.
 #[test]
 fn cod1_vc_shadows_entity_casters_shot() {
     let Some(fs) = vcod_common::testing::game_fs() else {
@@ -1954,9 +1862,6 @@ fn cod1_vc_shadows_entity_casters_shot() {
     write_shot("mp_carentan_vc_shadows.tga", w, h, &cast);
 }
 
-/// mp_crash with SSAO on, so the scene pass splits at `split_at` for the
-/// occlusion: the frame differs from the same view with SSAO off. With
-/// `VCOD_C4_SHOTS=<dir>` it is written there as `mp_crash_ssao.tga`.
 #[test]
 fn cod4_ssao_split_shot() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1994,11 +1899,8 @@ fn cod4_ssao_split_shot() {
 mod uo {
     use super::*;
 
-    /// mp_uo_stanjel's `grasstuft2` tufts (LODs to 1300 and 2300) carry
-    /// `modelscale "1.25'"`, which retail's `atof` reads as 1.25: the frame's
-    /// pick divides a tuft's LOD distance by it, so at 2600 it still draws its
-    /// coarse LOD where an unscaled one is past its last (xmodel-v14-format.md
-    /// 5.3.2).
+    /// mp_uo_stanjel's `grasstuft2` tufts carry `modelscale "1.25'"`, which
+    /// retail's `atof` reads as 1.25 (xmodel-v14-format.md 5.3.2).
     #[test]
     fn uo_scaled_prop_reads_its_lod_table_at_its_scale() {
         let Some(fs) = vcod_common::testing::uo_fs() else {
