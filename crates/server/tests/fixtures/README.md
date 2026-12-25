@@ -9,7 +9,8 @@ are in `crates/gsc/tests/fixtures/semantics/client-probes/`, whose README
 holds each probe's recipe. "1.1d", "1.5b" and "UO" are the retail CoD 1.1d,
 1.5b and United Offensive 1.51b Linux servers; "CoD2" is retail
 `cod2_lnxded` 1.3. Gates live in `crates/server/tests/<name>.rs` unless a
-path says otherwise.
+path says otherwise. A capture is cut where its replay ends or nothing moves any
+more; the whole takes are in git at 3d5a0e8a4.
 
 | Subdirectory | Recorded by | Read by |
 |---|---|---|
@@ -45,7 +46,7 @@ path says otherwise.
 | `specspawn` | 1.1d, 1.5b and UO, `client-probes/probe_specspawn` | `specspawn_ab` |
 | `tapes` | Not retail: trace tapes, every trace and point contents a 1.1 replay asked of the retail map and the answer it got, plus the numbers of the weapon files it read, written under `RECORD_TAPES=1` at the 1.1 install (docs/dev/testing.md, "Trace tapes") | `moves_ab`, `ladder_ab` |
 | `teams` | 1.1d, 1.5b and UO under gdb, no client; `mp_carentan-teams.ent` is a hand-written entity block the recipe appends to mp_carentan | `src/game/teams_ab.rs` |
-| `threadorder` | 1.1d, 1.5b and UO, `client-probes/probe_threadorder` (`mp_pavlov*.txt`, the servers' `PROBE` lines) and `probe_menuclock` (`menuclock-first*.txt` with a header, `menuclock-log*.txt` the servers' `PROBE` lines). The gates compare these files line for line, so the headerless ones carry no header; their recipes are the two probes' sections of the client-probes README | `threadorder_ab`, `menuclock_ab` |
+| `threadorder` | 1.1d, 1.5b and UO, `client-probes/probe_threadorder` (`mp_pavlov*.txt`, the servers' `PROBE` lines) and `probe_menuclock` (`menuclock-first*.txt` with a header, `menuclock-log*.txt` the servers' `PROBE` lines, 1.1d's and 1.5b's in one file). The gates compare these files line for line, so the headerless ones carry no header; their recipes are the two probes' sections of the client-probes README | `threadorder_ab`, `menuclock_ab` |
 | `timeout` | 1.5b, `--probe-say` clients | `timeout_15_ab` |
 | `touchorder` | 1.1d, 1.5b and UO, `client-probes/probe_touchorder` and `probe_trigqueue` | `touchorder_ab` |
 | `triggers` | 1.1d, 1.5b and UO trigger probes (`probe_hurtfall`, `probe_useby`, `probe_minefield`, `--probe-ride`) | `triggers_ab`, `hurtfall_ab`, `minefield_uo_ab`, `sd_plant_ab` |

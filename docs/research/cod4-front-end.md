@@ -492,7 +492,7 @@ editor picked).
   loaded game takes the frame (`App::cod4_join_frame`) and the front end
   waits for it to end. A refused join or a map that fails to load comes
   back to the main menu with `error_popmenu` saying why
-  (`App::cod4_join_failed`), a front end made for a client that started on
+  (`App::cod4_join_ended`), a front end made for a client that started on
   `--connect`. The reason is localized as `SEH_LocalizeTextMessage`
   does it: a 0x15 separates an argument taken as it stands, which fills
   the string's `&&1` (`EXE_SERVER_IS_DIFFERENT_VER\x151.7` reads

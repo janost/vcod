@@ -1226,13 +1226,14 @@ sets every frame from `cg_weaponSelect` (cg +0x2be50) and the equipped offhand
 playerstate's word at +0x140 or its `clientNum` changes. VERIFIED. That +0x140
 is `stats[5]` is INFERRED from 1.1's layout. `weapnext` and `weapprev`
 (`CG_NextWeapon_f` Mac 0x1dc352) walk the two `weaponslots` (1 and 2) after
-`cg_weaponCycleDelay`, testing ammo and alt modes, and a new selection clears
-the sight toggle unless it is the old weapon's alternate
+`cg_weaponCycleDelay`, whatever ammo the weapons have, and a new selection
+clears the sight toggle unless it is the old weapon's alternate
 (`CG_SelectWeaponIndex` Mac 0x1d7ef6, `CL_SetADS(0)`). VERIFIED.
 
 vcod's client (`crates/client/src/play/cod2_input.rs`) sends all of the above
 except `+stance`'s hold timer (`IN_Stance_Down` 0x187c94), the binoculars'
-sight and the cycle's ammo and alt-mode tests. It builds one cmd every 8 ms of
+sight, the cycle's delay and flag tests, its step to a weapon in no slot and
+`CG_OutOfAmmoChange`. It builds one cmd every 8 ms of
 its clock (`play::cmds::CMD_MS`). Its stock binds on a CoD2 install are
 `default_mp.cfg`'s (`iw_00.iwd`): SHIFT `+melee_breath`, MOUSE2 `toggleads`, 1
 and 2 `weapnext`, G and MOUSE3 `+frag`, 4 `+smoke`, B `+binoculars`, X
@@ -1247,6 +1248,18 @@ want the short at `ps + 0xc` non-negative. VERIFIED, the tests. That these are
 `ps + 0xc`). vcod's cycle tests neither. The cycle walks `weaponslots` bytes 1
 and 2 (`cg + 0x26118` is `ps + 0x554`, the field at 1364), then
 `CG_SelectFirstWeaponNotInSlot` for held weapons in no slot. VERIFIED.
+
+`CG_CycleWeap`'s second argument asks for ammo: with it set, a weapon whose
+`BG_WeaponAmmo` (Mac 0x7a8f4, clip plus reserve) is 0 is passed over. Both
+keys pass 0 (`CoD2MP_s.exe` 0x4d68a3 for `weapnext`, 0x4d692f for `weapprev`,
+the calls of 0x4d6cc0; Mac 0x1dc352, 0x1dc2d8), so a key takes an empty weapon
+out.
+VERIFIED (the instructions). Only `CG_OutOfAmmoChange` (Mac 0x1dc0c2) passes
+1. `EV_NOAMMO` on the view's own body calls it, and it selects, in this order:
+for a held weapon whose def has the word at +0x88 set, the first held weapon
+with that word and the same word at +0x80 that has ammo; with the held weapon
+in a slot, the first slot of `iSlotPreferenceOrder` (Mac 0x127068) whose
+weapon has ammo; else `CG_CycleWeap(1, 1)`. VERIFIED (the decompile).
 
 The probe (`vcod --net-probe ... --game cod2 --probe-team allies`) pressed 2
 and then turned the wheel up through the stock binds (`Shell::key_event`, the

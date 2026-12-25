@@ -204,8 +204,10 @@ VERIFIED, the stores:
   tests.
 - `PM_UpdateAimDownSightLerp` (Mac 0x7c762): `fWeaponPosFrac` moves by
   `msec * adsTransInRate` toward 1 while sighted, back by
-  `adsTransOutRate`. A reload past `adsReloadTransTime` and an unsighted
-  rechamber hold it at the hip; an `adsFire` delay pulls it in.
+  `adsTransOutRate`. A reload whose `weaponTime` is past
+  `adsReloadTransTime` (+0x524) and an unsighted rechamber hold it at the
+  hip; a `segmentedReload` (+0x35c) holds it so through states 5 to 8 and
+  tests the time in 9 only. An `adsFire` delay pulls it in.
   `player_adsExitDelay` (0) can hold it at 1. VERIFIED, the tests and
   stores.
 - `PM_AdjustAimSpreadScale` (lnxded 0x80ee9ee): `aimSpreadScale` += 255 *

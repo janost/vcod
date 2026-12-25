@@ -229,7 +229,11 @@ VERIFIED: `CL_Init` registers `cl_freelook` `"1"` (`0x5685e4`),
 flags 1. `+mlook` (0x40a450) sets `0x87a2f0`; `-mlook` (0x40a460) clears
 it and, while `cl_freelook` is 0, stores `-(delta_angles[PITCH] *
 360/65536)` (`0x14329c8` times `0x568f64`) into `cl.viewangles[PITCH]`
-(`0x143a9a0`), Q3's `IN_CenterView`. VERIFIED: 1.5 (CoDMP.exe
+(`0x143a9a0`), Q3's `IN_CenterView`. `centerview` (0x40ab60) stores the same
+whatever `cl_freelook` says, as CoD2's does (Mac 0x1875f0, `CoD2MP_s.exe`
+0x407f80) and CoD4's while its client is loading or active (`iw3mp.exe`
+0x462d10, state 5 or more at 0xc5f900). VERIFIED (the instructions, the
+Mac decompile). VERIFIED: 1.5 (CoDMP.exe
 `0x40bd60`, `+mlook` 0x40af60, `+strafe` 0x40b3d0) and UO (CoDUOMP.exe
 `0x40c330`, `+mlook` 0x40b530, `+strafe` 0x40b990) read `m_filter` and
 `cl_freelook` at the same two points with the same branches (their
@@ -238,8 +242,9 @@ decompilations).
 vcod: `play::input::MouseAccum` keeps the two slots and `App::mouse_frame`
 takes them once a frame. `MouseLook::moves` splits the motion, and
 `PlayInput` adds the move counts to the next cmd built (vcod builds cmds on
-its own clock, not one a frame). `-mlook` levels the pitch over the newest
-snapshot's `delta_angles`.
+its own clock, not one a frame). `-mlook` and `centerview` level the pitch
+over the newest snapshot's `delta_angles`; a CoD2 or CoD4 session's camera
+holds the view with them added, so its pitch goes to 0.
 
 VERIFIED, cgame: the fov function (0x30032e20) ends by storing `fov_x /
 cg_fov` (0x30032fe2, into 0x3020b5f4), and the frame passes it to trap 0x55

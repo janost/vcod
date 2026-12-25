@@ -4429,10 +4429,9 @@ mod tests {
     }
 
     /// The feedback's pitch byte is `vectoangles`', down positive and
-    /// wrapped: a frag going off under the target (`mp_carentan-tdm-
-    /// grenade-target.txt`, ms 9557: knockback -86.9, -0.6, 14.0) reads
-    /// `damageYaw` 128 and `damagePitch` 249, about 9 degrees up. Q3's
-    /// sign read 6.
+    /// wrapped: a frag going off under the target (cod11-combat.md 6:
+    /// knockback -86.9, -0.6, 14.0) reads `damageYaw` 128 and `damagePitch`
+    /// 249, about 9 degrees up. Q3's sign read 6.
     #[test]
     fn a_blast_from_below_writes_the_capture_s_pitch_byte() {
         let p = &PROTOCOL_V1;

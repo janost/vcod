@@ -780,7 +780,6 @@ fn every_link_snaps_angles_like_retail() {
 
 const MOVERREADS: &str = "tests/fixtures/movers/mp_carentan-dm-moverreads.txt";
 const MOVERREADS_15: &str = "tests/fixtures/movers/mp_carentan-dm-moverreads-1.5.txt";
-const MOVERREADS_UO: &str = "tests/fixtures/movers/mp_carentan-dm-moverreads-uo.txt";
 
 /// Mover script reads (movers doc 23): `.speed` and `.dmg` after a sine
 /// mover's spawn, `.origin` across a `moveGravity` started on a moving
@@ -809,7 +808,7 @@ fn mover_script_reads_match_retail_on_uo() {
         eprintln!("COD_DIR is not a UO install: skipping");
         return;
     };
-    mover_reads(&PROTOCOL_V22, fs, MOVERREADS_PROBE, MOVERREADS_UO);
+    mover_reads(&PROTOCOL_V22, fs, MOVERREADS_PROBE, MOVERREADS_15);
 }
 
 /// A gsc-only mover probe: its gametype name and source.
@@ -827,7 +826,6 @@ const MOVERRAMP_PROBE: MoverProbe = (
 
 const MOVERRAMP: &str = "tests/fixtures/movers/mp_carentan-dm-moverramp.txt";
 const MOVERRAMP_15: &str = "tests/fixtures/movers/mp_carentan-dm-moverramp-1.5.txt";
-const MOVERRAMP_UO: &str = "tests/fixtures/movers/mp_carentan-dm-moverramp-uo.txt";
 
 /// Mover segments to the float's last bit (movers doc 24): ramps on and off
 /// frame boundaries, the chain from one segment into the next, a verb on a
@@ -856,7 +854,7 @@ fn mover_ramps_match_retail_on_uo() {
         eprintln!("COD_DIR is not a UO install: skipping");
         return;
     };
-    mover_reads(&PROTOCOL_V22, fs, MOVERRAMP_PROBE, MOVERRAMP_UO);
+    mover_reads(&PROTOCOL_V22, fs, MOVERRAMP_PROBE, MOVERRAMP_15);
 }
 
 fn mover_reads(
