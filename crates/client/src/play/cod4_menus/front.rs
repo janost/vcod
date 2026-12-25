@@ -96,7 +96,7 @@ pub fn mod_list(root: &Path) -> Vec<(String, String)> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| e.path().is_dir())
         .map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
             let desc = std::fs::read(e.path().join("description.txt"))
@@ -123,7 +123,7 @@ pub fn profile_list(root: &Path) -> Vec<String> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| e.path().is_dir())
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
     out.sort_by_key(|n| n.to_ascii_lowercase());
@@ -581,6 +581,17 @@ mod tests {
         );
         std::fs::write(r.join("players/profiles/active.txt"), "charlie").unwrap();
         assert_eq!(active_profile(r), None);
+        #[cfg(unix)]
+        {
+            let link = |to: &str, at: &str| {
+                std::os::unix::fs::symlink(r.join(to), r.join(at)).unwrap();
+            };
+            link("Mods/plain", "Mods/zlinked");
+            link("players/profiles/Alpha", "players/profiles/charlie");
+            assert_eq!(mod_list(r)[2].0, "zlinked", "a symlinked mod");
+            let active = active_profile(r);
+            assert_eq!(active.as_deref(), Some("charlie"), "a symlinked profile");
+        }
     }
 
     #[test]
