@@ -575,16 +575,16 @@ impl Server {
         // In place when the name is already there, so the last write wins
         // whether it came from `--set` or from a rotation token, and a
         // rotation running for days does not grow the list a map at a time.
-        match self.game.cvar_overrides.iter_mut().find(|(n, _)| n == name) {
+        let mut overrides = self.game.cvar_overrides.iter_mut();
+        match overrides.find(|(n, _)| n.eq_ignore_ascii_case(name)) {
             Some((_, v)) => *v = value.to_string(),
             None => self
                 .game
                 .cvar_overrides
                 .push((name.to_string(), value.to_string())),
         }
-        let latched =
-            name.eq_ignore_ascii_case("g_gametype") || name.eq_ignore_ascii_case("sv_maxclients");
-        if !latched {
+        let gametype = name.eq_ignore_ascii_case("g_gametype");
+        if !gametype && !name.eq_ignore_ascii_case("sv_maxclients") {
             if let Some(rt) = self.game.module.script.as_mut() {
                 rt.host.cvars.set(name, value);
             } else if let Some(c) = self.game.carried_cvars.as_mut() {
@@ -594,7 +594,7 @@ impl Server {
         self.apply_engine_cvar(name, value);
         // Latched: serverinfo keeps the running level's value until a load,
         // and takes this one at once only while no level has loaded.
-        if name == "g_gametype" {
+        if gametype {
             self.game.cfg.gametype = value.to_string();
             // A console `set` latches against what the level's table holds now.
             self.game.gametype_seen = self.level_cvar("g_gametype");
@@ -773,7 +773,7 @@ impl Server {
         self.game
             .cvar_overrides
             .iter()
-            .find(|(n, _)| n == name)
+            .find(|(n, _)| n.eq_ignore_ascii_case(name))
             .map_or_else(|| from_cfg.to_string(), |(_, v)| v.clone())
     }
 }
@@ -808,6 +808,27 @@ mod tests {
             "{info}"
         );
         assert!(!info.contains("timescale"));
+    }
+
+    /// A `+set` finds its cvar whatever the case, before the first load too.
+    #[test]
+    fn a_set_before_the_load_folds_the_name() {
+        let mut sv = Server::new(cfg(), Instant::now());
+        for (name, value) in [
+            ("g_gametype", "tdm"),
+            ("G_GameType", "sd"),
+            ("sv_maxclients", "4"),
+            ("SV_MAXCLIENTS", "8"),
+        ] {
+            sv.set_cvar(name, value);
+        }
+        assert_eq!(sv.game.cfg.gametype, "sd");
+        assert_eq!(sv.pending_cvar("sv_maxclients", "2"), "8");
+        let cs0 = sv.configstring(0);
+        assert_eq!(info_value_for_key(cs0, "g_gametype"), Some("sd"));
+        let table = sv.cvars(&vcod_common::pk3::Pk3Fs::empty());
+        assert_eq!(table.get("g_gametype"), "sd");
+        assert_eq!(table.get("sv_maxclients"), "8");
     }
 
     #[test]
