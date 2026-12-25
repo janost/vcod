@@ -1471,7 +1471,6 @@ const WGSL_SOURCES: &[(&str, &str)] = &[
     ("cod4_spot_blit", crate::cod4_sunshadow::SPOT_BLIT_WGSL),
     ("cod2_glow", include_str!("../cod2_glow.wgsl")),
     ("fx_cloud", fx_cloud::FX_CLOUD_WGSL),
-    ("scene_copy", include_str!("../scene_copy.wgsl")),
     ("shadow_cut", crate::shadows::SHADOW_CUT_WGSL),
     ("shadow_mask", include_str!("../shadow_mask.wgsl")),
     (

@@ -68,8 +68,7 @@ impl Renderer {
         self.bloom.resize(&self.device, src, w, h);
         self.shafts
             .resize(&self.device, src, &self.depth_view, w, h);
-        self.screen_blend
-            .resize(&self.device, self.gamma.scene_view(), w, h);
+        self.screen_blend.resize(&self.device, w, h);
         self.cod2_glow.resize(&self.device, w, h);
         self.dyn_shadows = cod2_cookie::DynamicShadows::new(&self.device, &self.queue, w, h);
         self.rebuild_camera_bg();

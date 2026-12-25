@@ -797,7 +797,7 @@ impl Renderer {
                     }
                     if plan.distort_on {
                         group(&mut encoder, Group::SceneCopy);
-                        self.scene_copy.encode(&self.device, &mut encoder, scene);
+                        self.scene_copy.encode(&mut encoder, scene);
                         frame_write!(
                             self,
                             "distortion colour copy",
@@ -1195,7 +1195,8 @@ impl Renderer {
                 // later ones add it with the white (cod4-client-view.md 8).
                 (Some(Cod4Screen::Save), _) => {
                     drop(pass);
-                    self.screen_blend.capture(&mut encoder);
+                    self.screen_blend
+                        .capture(&mut encoder, self.gamma.scene_view());
                     frame_write!(self, "screen capture", self.target_bytes(4));
                     pass = gpu_util::color_pass(
                         &mut encoder,
@@ -1242,7 +1243,8 @@ impl Renderer {
                     desaturate,
                 );
                 drop(pass);
-                self.screen_blend.capture(&mut encoder);
+                self.screen_blend
+                    .capture(&mut encoder, self.gamma.scene_view());
                 frame_write!(self, "screen capture", self.target_bytes(4));
                 self.shock_captured_at = Some(std::time::Instant::now());
                 pass = gpu_util::color_pass(

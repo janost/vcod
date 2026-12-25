@@ -17,21 +17,17 @@ use crate::renderer::gpu_util;
 pub struct ScreenBlend {
     blend: wgpu::RenderPipeline,
     flash: wgpu::RenderPipeline,
-    copy: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     params: wgpu::Buffer,
     capture: wgpu::TextureView,
-    /// Samples the capture, for the blend.
     from_capture: wgpu::BindGroup,
-    /// Samples the scene, for the capture.
-    from_scene: wgpu::BindGroup,
     /// The capture holds a frame (render command 9 has run since the last
     /// resize).
     held: bool,
 }
 
 impl ScreenBlend {
-    pub fn new(device: &wgpu::Device, scene: &wgpu::TextureView, width: u32, height: u32) -> Self {
+    pub fn new(device: &wgpu::Device, width: u32, height: u32) -> Self {
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("screen blend layout"),
             entries: &[
@@ -51,7 +47,7 @@ impl ScreenBlend {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = |entry: &str, blend: Option<wgpu::BlendState>| {
+        let pipeline = |entry: &str, blend: wgpu::BlendState| {
             gpu_util::Fullscreen::new(
                 Some(entry),
                 Some(&pipeline_layout),
@@ -60,13 +56,13 @@ impl ScreenBlend {
                 entry,
                 wgpu::ColorTargetState {
                     format: SCENE_FORMAT,
-                    blend,
+                    blend: Some(blend),
                     write_mask: wgpu::ColorWrites::ALL,
                 },
             )
             .build(device)
         };
-        let blend = pipeline("fs_blend", Some(wgpu::BlendState::ALPHA_BLENDING));
+        let blend = pipeline("fs_blend", wgpu::BlendState::ALPHA_BLENDING);
         let add = wgpu::BlendComponent {
             src_factor: wgpu::BlendFactor::One,
             dst_factor: wgpu::BlendFactor::One,
@@ -74,39 +70,28 @@ impl ScreenBlend {
         };
         let flash = pipeline(
             "fs_flash",
-            Some(wgpu::BlendState {
+            wgpu::BlendState {
                 color: add,
                 alpha: add,
-            }),
+            },
         );
-        let copy = pipeline("fs_copy", None);
         let capture = create_capture(device, width, height);
         let from_capture = bind(device, &layout, &capture, &params);
-        let from_scene = bind(device, &layout, scene, &params);
         ScreenBlend {
             blend,
             flash,
-            copy,
             layout,
             params,
             capture,
             from_capture,
-            from_scene,
             held: false,
         }
     }
 
     /// The scene target was rebuilt; the old capture is gone with it.
-    pub fn resize(
-        &mut self,
-        device: &wgpu::Device,
-        scene: &wgpu::TextureView,
-        width: u32,
-        height: u32,
-    ) {
+    pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32) {
         self.capture = create_capture(device, width, height);
         self.from_capture = bind(device, &self.layout, &self.capture, &self.params);
-        self.from_scene = bind(device, &self.layout, scene, &self.params);
         self.held = false;
     }
 
@@ -161,17 +146,14 @@ impl ScreenBlend {
         pass.draw(0..3, 0..1);
     }
 
-    /// Render command 9: the scene as it stands into the capture.
-    pub fn capture(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        let mut pass = gpu_util::color_pass(
-            encoder,
-            Some("screen blend capture"),
-            &self.capture,
-            wgpu::LoadOp::Load,
+    /// Render command 9: `scene` as it stands into the capture.
+    pub fn capture(&mut self, encoder: &mut wgpu::CommandEncoder, scene: &wgpu::TextureView) {
+        let capture = self.capture.texture();
+        encoder.copy_texture_to_texture(
+            scene.texture().as_image_copy(),
+            capture.as_image_copy(),
+            capture.size(),
         );
-        pass.set_pipeline(&self.copy);
-        pass.set_bind_group(0, &self.from_scene, &[]);
-        pass.draw(0..3, 0..1);
         self.held = true;
     }
 }
@@ -206,7 +188,7 @@ fn create_capture(device: &wgpu::Device, width: u32, height: u32) -> wgpu::Textu
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: SCENE_FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
         })
@@ -296,10 +278,10 @@ mod tests {
             )
         };
         let (shot, now) = (image(1), image(2));
-        let mut blend = ScreenBlend::new(&device, &view, N, N);
+        let mut blend = ScreenBlend::new(&device, N, N);
         put(&shot);
         let mut enc = device.create_command_encoder(&Default::default());
-        blend.capture(&mut enc);
+        blend.capture(&mut enc, &view);
         queue.submit([enc.finish()]);
         put(&now);
         let alpha = super::alpha(100, 400);

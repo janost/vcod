@@ -1072,8 +1072,7 @@ impl Renderer {
             height,
             samples,
         );
-        let screen_blend =
-            crate::screen_blend::ScreenBlend::new(&device, gamma.scene_view(), width, height);
+        let screen_blend = crate::screen_blend::ScreenBlend::new(&device, width, height);
 
         let lib = material_lib(fs);
         let marks = mark_pass::MarkPass::new(
