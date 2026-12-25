@@ -815,7 +815,10 @@ impl Cod2Session {
             Some(b"i ") => Some(true),
             _ => None,
         } {
-            let words = crate::console::shell::tokenize(&vcod_cod2::net::latin1(text));
+            let words = vcod_common::text::cmd_tokenize(
+                vcod_common::game::Game::Cod2,
+                &vcod_cod2::net::latin1(text),
+            );
             if let Some(line) = words.get(1) {
                 self.chat.push((team, line.clone()));
             }
@@ -846,7 +849,10 @@ impl Cod2Session {
             self.view.reset_lerp();
             return;
         }
-        let words = crate::console::shell::tokenize(&vcod_cod2::net::latin1(text));
+        let words = vcod_common::text::cmd_tokenize(
+            vcod_common::game::Game::Cod2,
+            &vcod_cod2::net::latin1(text),
+        );
         match words.first().map(String::as_str) {
             Some("t") => {}
             // `J <n>`: client `n` left, its mute goes

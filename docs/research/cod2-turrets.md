@@ -441,7 +441,8 @@ VERIFIED (capture), the death frame (7550):
 
 - The killed callback ran inside it, and the corpse it cloned (entity 64)
   carries `eFlags` 0xa0302: the gun's stance bits as the gunner's entity
-  last had them, at the placed origin on the gun.
+  last had them, at the placed origin on the gun (its rows: the whole
+  capture, in git at 3d5a0e8a4).
 - The gunner's playerstate is released in the same frame's end frame
   (`turret_think_client` sees `sessionstate` not playing): `pm_type` 6,
   origin the mount spot raised 1, `EV_STANCE_FORCE_STAND`, `eFlags` 0,

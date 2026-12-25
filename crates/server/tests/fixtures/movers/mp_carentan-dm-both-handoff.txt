@@ -6,7 +6,7 @@
 #       tools/run_probe.sh client-probes/probe_both mp_carentan
 #   cargo run -p vcod -- --net-probe 127.0.0.1:32581 --probe-team allies --save-legs \
 #       --capture-tag both-r1 --probe-secs 70
-# The both capture's walk (mp_carentan-dm-both.txt), taken 2026-11-28; its client half is
+# The both capture's walk (mp_carentan-dm-both-drop.txt, here without its drops), taken 2026-11-28; its client half is
 # -legs-client-both-handoff.txt. The third throw's legs give way to the grenade's run
 # clip (legsAnim 103) on the snapshot at 37900 and to the empty hands' (65) on the next,
 # once the frag is gone: three nodes blending at once.

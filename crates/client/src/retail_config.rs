@@ -42,7 +42,7 @@ pub(crate) fn take(shell: &mut Shell, config: &Path, uo: bool) -> bool {
 /// `text` runs on a shell of its own, whose keys and [`TAKEN`] cvars then
 /// run on `shell` as a config's.
 fn take_text(shell: &mut Shell, text: &str) {
-    let mut own = Shell::new();
+    let mut own = Shell::of(shell.game);
     let _ = own.exec_config(text, &mut |_| None);
     let config = own.config_text();
     let taken = |line: &&str| match line.strip_prefix("seta ") {
@@ -86,6 +86,10 @@ mod tests {
         shell.use_stock_binds(Game::Cod2, false, true);
         shell.upgrade_config(Game::Cod2, false);
         assert_eq!(shell.binds().count(), 2, "vcod's own keys stay out");
+
+        let mut shell = Shell::of(Game::Cod2);
+        take_text(&mut shell, "bind F \"say \\\"nade  out\\\"\"\n");
+        assert_eq!(shell.bind("F"), Some("say \"nade  out\""));
     }
 
     /// The file beside vcod's config is read, UO's under its own name, and

@@ -104,7 +104,6 @@ fn calls(dump: &str) -> Vec<Call> {
                 };
                 attach(&mut stack, n);
             }
-            "leaf" => {}
             "ctrl" => {
                 let c = out.last_mut().unwrap();
                 c.tree = close(&mut stack);

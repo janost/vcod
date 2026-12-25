@@ -1,6 +1,6 @@
 # mp_carentan-dm-slope-8ms-moves-1.1.txt replayed under V1_1 on mp_carentan by moves_ab.rs
 # RECORD_TAPES=1 rewrites it (docs/dev/testing.md, "Trace tapes")
-# report compared 1222 exact 1222
+# report compared 1222
 c 900 1921.0607 -42.76061 = 0
 t 900 1921.0607 -43.51061 900 1921.0607 -44.01061 -15 -15 0 15 15 70 2810011 - = 0.5001668 ~ 0 -0.07124705 0.9974587 1100000 - w
 t . . -43.76061 908 . -43.76061 -9 -9 8 9 9 = 1

@@ -1799,10 +1799,7 @@ fn replay_retail_runs(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, server: &str, 
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
-/// The retail 1.1d slope captures.
-/// `mp_carentan-dm-slope-8ms-prone-{mound,street}.txt` predate the `wire=`
-/// field (no eye leg, speed or gravity to rebuild from); their `-1.1`
-/// recaptures stand in for them here. Needs `COD_DIR` at a 1.1 install.
+/// The retail 1.1d slope captures. Needs `COD_DIR` at a 1.1 install.
 #[test]
 fn predictor_replays_retail_slope_runs() {
     let Some(fs) = vcod_common::testing::game_fs_11() else {

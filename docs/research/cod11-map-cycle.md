@@ -732,8 +732,8 @@ snapshot.
 
 Labels for `cod_lnxded`: `Com_Frame` `0x806ce88`, `Cbuf_Execute`
 `0x805aa7c`, `Com_EventLoop` `0x806bed4`. UNVERIFIED: all three names.
-VERIFIED: `0x805aa7c` splits its buffer on `;` and newlines outside quotes
-and runs each piece.
+VERIFIED: `0x805aa7c` splits its buffer at each newline and at a `;`
+outside quotes (cod11-console.md 10) and runs each piece.
 
 VERIFIED: the offsets, immediates and call targets in the list below.
 INFERRED: the ordering and every "when" and "while".

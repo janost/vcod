@@ -1,6 +1,6 @@
 # mp_carentan-dm-slope-8ms-patchwalk-kerb-1.1.txt replayed under V1_1 on mp_carentan by moves_ab.rs
 # RECORD_TAPES=1 rewrites it (docs/dev/testing.md, "Trace tapes")
-# report compared 372 exact 372
+# report compared 372
 c 1408 1504 -22.874996 = 0
 t 1408 1504 -23.624996 1408 1504 -24.124996 -15 -15 0 15 15 70 2810011 - = 0.49999762 ~ 0 0 1 500000 - w
 t . . -23.874996 1416 . -23.874996 -9 -9 8 9 9 = 1

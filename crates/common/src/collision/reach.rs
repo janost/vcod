@@ -169,7 +169,7 @@ impl CollisionWorld {
     /// The posed submodels by index: each one's pose, its origin then its
     /// axis as bits, and the world box the pose puts its brushes in.
     pub fn model_poses(&self) -> Vec<(usize, [u32; 12], Reach)> {
-        let poses = self.poses.read().unwrap_or_else(|e| e.into_inner());
+        let poses = self.poses.read();
         let mut out: Vec<_> = (poses.iter())
             .map(|(m, p)| {
                 let mut bits = [0; 12];
@@ -191,12 +191,9 @@ impl CollisionWorld {
     pub fn clip_state(&self) -> ClipState {
         let bits = |v: Vec3| v.to_array().map(f32::to_bits);
         let mut items = BTreeMap::new();
-        items.insert(
-            Item::Arith,
-            (vec![self.arith.load(Ordering::Acquire) as u32], Reach::ALL),
-        );
+        items.insert(Item::Arith, (vec![u32::from(self.arith.get())], Reach::ALL));
         let boxes = self.model_boxes();
-        let poses = self.poses.read().unwrap_or_else(|e| e.into_inner()).clone();
+        let poses = self.poses.read().clone();
         for (m, spawn) in boxes.into_iter().enumerate().skip(1) {
             let contents = self.model_contents[m].load(Ordering::Relaxed);
             let mut b = vec![
@@ -213,7 +210,7 @@ impl CollisionWorld {
             }
             items.insert(Item::Model(m as u32), (b, at));
         }
-        let copies = self.copies.read().unwrap_or_else(|e| e.into_inner());
+        let copies = self.copies.read();
         if !copies.is_empty() {
             let mut b = Vec::new();
             for c in copies.iter() {
@@ -224,12 +221,7 @@ impl CollisionWorld {
             items.insert(Item::Copies, (b, Reach::ALL));
         }
         drop(copies);
-        for i in self
-            .instances
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-        {
+        for i in self.instances.read().iter() {
             let mut b = vec![i.model as u32, i.contents];
             b.extend(bits(i.pose.origin));
             i.pose.axis.iter().for_each(|&a| b.extend(bits(a)));

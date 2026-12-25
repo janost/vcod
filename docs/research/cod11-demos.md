@@ -602,7 +602,10 @@ the same in all three unless a bullet says otherwise. vcod:
   gives up at 10000. Either prints `ScreenShot: Couldn't create a file`
   (`0x558824`) whatever `silent` says (VERIFIED).
 - INFERRED (Q3's `FS_WriteFile`): the path is under `fs_homepath` and the
-  game folder, the mod's under `fs_game`. vcod writes
+  game folder, the mod's under `fs_game`. The open makes the folders a name
+  holds, so `screenshot sub/name` writes: `FS_FOpenFileWrite` (`0x429550`)
+  calls `FS_CreatePath` (`0x429000`) ahead of its `fopen`. VERIFIED (the
+  decompilation; INFERRED: both names). vcod writes
   `<install>/<fs_game or main or uo>/screenshots/`. A shot's or a save
   game's name that is rooted, names a drive or holds `..`
   writes nothing and prints the lines a failed write prints.
@@ -642,9 +645,11 @@ the same in all three unless a bullet says otherwise. vcod:
   that frame draws. vcod reads the next frame it draws, console and menus
   included.
 - The line is `Wrote %s` (`0x558884`) with the path from `screenshots/`,
-  unless `silent` (VERIFIED; 1.5 `0x596e7c`, UO `0x5a4704`). INFERRED (Q3):
-  it prints whether the write took or not; vcod prints `Failed to open`
-  before it when the write fails.
+  unless `silent` (VERIFIED; 1.5 `0x596e7c`, UO `0x5a4704`). It prints
+  whether the write took or not: only `silent` is tested behind the writer's
+  call (`0x4b2733..0x4b2749`, JPEG `0x4b2907..0x4b291e`). VERIFIED (the
+  instructions). `FS_WriteFile` (`0x42abc0`) prints `Failed to open %s`
+  before it when the open fails. VERIFIED.
 
 #### 10.4.1 Shots under Wine
 

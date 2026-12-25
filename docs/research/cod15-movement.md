@@ -1210,9 +1210,8 @@ The rest of the walk, in 1.5b's `game.mp.i386.so` unless named:
 
 ### 8.3 The stores against the captures
 
-**Which stores move a snapshot.** `moves_ab`'s `MOVES_EXACT=1` counts how
-many snapshots' predicted origins are retail's to the bit, past the
-gate's 0.05 tolerance. Before the slope work below: the 1.5 moves capture
+**Which stores move a snapshot.** The count is of snapshots whose origin
+`moves_ab` predicts to retail's bit. Before the slope work below: the 1.5 moves capture
 1152 of 1222, its turns 1033 of 1100, UO's sprint 876 of 900, both seat
 captures and the three uofoot ones the same, with and without each of
 these stores ported (each tried alone: the accelerate, the friction, the

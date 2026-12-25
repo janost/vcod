@@ -3340,20 +3340,20 @@ gates.
     settle frames the spawn runs before the restart can start its level, and
     the table then matches whole (VERIFIED, gate).
 - `playerstate_uo_ab`: above.
-- `playerstate_combat_ab`'s UO capture, `mp_cassino-dm-combat-uo.txt`:
-  retail's `--save-combat --capture-tag uo --probe-team axis` capture
+- `playerstate_combat_ab`'s UO capture, `mp_cassino-dm-combat-uo-stall.txt`:
+  retail's `--save-combat --capture-tag uo-stall --probe-team axis` capture
   (kar98k: single shot, sustained fire, reload, crouched and prone shots;
   cmd-logged, local 1.51b) replayed on a protocol 22 server with retail's
   cmds frame for frame, as the 1.1 captures are (`cod11-combat.md` 1.13).
   The same five shots and, sample for sample, the same `weaponstate` runs,
   `weapAnim` and `torsoAnim` indices, torso toggle flips, `weaponDelay`
   peak, sight fraction, spread counter and view, with no tolerance and no
-  gap (VERIFIED, gate). Both takes carry the `!cmds` line's `a=` and `m=`
-  columns, so their `advance` walks are compared cmd for cmd too. In
-  `mp_cassino-dm-combat-uo.txt` the walk stalled once (-135, turned to -90);
-  `mp_cassino-dm-combat-uo-stall.txt` stalled three times (45, then 90, 135
-  and 180), and `idle`'s first cmd turns back to the spawn's facing. Both
-  pass whole (VERIFIED, gate).
+  gap (VERIFIED, gate). The `!cmds` line's `a=` and `m=` columns have its
+  `advance` walk compared cmd for cmd too: it stalled three times (45, then
+  90, 135 and 180), and `idle`'s first cmd turns back to the spawn's facing.
+  A first take that stalled once (-135, turned to -90),
+  `mp_cassino-dm-combat-uo.txt` in git at 3d5a0e8a4, passed whole as well
+  (VERIFIED, gate).
 - The server command stream of a join (team menu, weapon menu, the
   objective text and `cg_hudcompassMaxRange`) is retail's verbatim
   (VERIFIED, live, both probes' logs).
@@ -3388,11 +3388,11 @@ carriers against the section 19 captures.
   - `tr+0x20` is the trace's `contents` (`G_RunMissile` reads the material
     bits 0x1f00000 off `tr+0x1c`, the surface flags), so 0x2000000 is
     `CONTENTS_BODY`: a frag off a player keeps a tenth (INFERRED).
-  - Retail UO 1.51b, `mp_carentan-scriptmodel-prone-rest-uo.txt`: a frag
+  - Retail UO 1.51b, `mp_carentan-scriptmodel-prone-rest-uo-cmds.txt`: a frag
     that strikes a prone player's back moves under 3 units a frame after
     it, strikes him again 8 units lower and slides off him to the floor
     (VERIFIED, live). Taking 0.4 off a player throws the frag 50 units up,
-    the trap `a_frag_strikes_a_prone_players_back_on_uo` holds.
+    the trap `a_frag_strikes_a_prone_players_back_like_retail_on_uo` holds.
   - The only store of the constant 0x2000000 into an entity's `r.contents`
     (`+0x120`) is `G_SetClientContents`'s; a script model gets it only
     through `setContents(int)` (0x696b9; 1.1d and 1.5b have the method too),
@@ -3836,7 +3836,8 @@ a UO install:
 
 ### 22.1 What each probe drives
 
-- **ctf** (mp_cassino, 75 s). The first level ends in ctf's own match start:
+- **ctf** (mp_cassino, 75 s; `probe_ctf` and its captures are in git at
+  3d5a0e8a4, `probe_ctfend` of 22.2 plays the same pickup and capture). The first level ends in ctf's own match start:
   once both teams hold a weapon, `CheckMatchStart` calls `endRound("reset")`,
   a 15 s stopwatch (`setClock`) and `map_restart(true)` (INFERRED from the
   script; the restart itself VERIFIED, the capture's `n`). On the second
@@ -3844,7 +3845,7 @@ a UO install:
   and picks the flag up 50 ms later with the carrier status icon
   `hud@ctf_german.dds`. Set into the axis flag's `goal` trigger, he captures
   50 ms later: allies 1, his score 13, the rank 2 icon a frame after
-  (VERIFIED, the retail log). The gate matches every view (VERIFIED).
+  (VERIFIED, the retail log). The gate matched every view (VERIFIED).
 - **dom** (mp_cassino, 75 s). The same restart. The allied player stood on
   `flag5_neutral` (trigger `*3`, `script_timer` 3) owns the flag 3.05 s
   later, allies 1, his score 3; the axis player on the same spot retakes it
@@ -3861,13 +3862,14 @@ a UO install:
   retail log and captures). The radio is a random pick on both servers, so
   the gate drops objective origins and compares the radio models as a set;
   everything else matches (VERIFIED).
-- **bas** (mp_foy, 80 s). The same restart as ctf. The probe's
+- **bas** (mp_foy, 80 s; `probe_bas` and its captures are in git at
+  3d5a0e8a4, `probe_basend` of 22.2 breaches all three bases so). The same restart as ctf. The probe's
   `doDamage(30000, origin + (0,0,64), allied, allied, "MOD_GRENADE_SPLASH")`
   on the axis `hq` base (`gmi_base`, 24500 health) breaches it 50 ms later:
   health -5500, status `destroyed`, the attacker's score 8 (VERIFIED, the
   retail log). No tank is needed: the base takes any player's `MOD_GRENADE*`,
   `MOD_PROJECTILE*` or `MOD_ARTILLERY*` (INFERRED from bas.gsc 3954). The
-  gate matches every view (22.5).
+  gate matched every view (22.5).
 
 ### 22.2 Round and map ends
 
@@ -4303,8 +4305,8 @@ compares every view. Ranks below are the icons' 1..5, `pers["rank"]` 0..4.
   bomb icon one cycle. The same replay closes it.
 - **A restart's `d 14`.** The burst carries `SP_worldspawn`'s level start,
   the fog and the ambient as retail's does (cod11-map-cycle.md 4.5).
-  Retail's burst at mp_foy's first restart (`mp_foy-bas-attacker-uo.txt`,
-  `ms=19467`): `d 14 23300`, `d 13` with the fog, `d 3
+  Retail's burst at mp_foy's first restart (`mp_foy-bas-attacker-uo.txt`
+  in git at 3d5a0e8a4, `ms=19467`): `d 14 23300`, `d 13` with the fog, `d 3
   n\ambient_mp_foy\t\23300`, then `n` (VERIFIED).
 - `doDamage` on a client: measured, `probe_tdmskip` above.
 

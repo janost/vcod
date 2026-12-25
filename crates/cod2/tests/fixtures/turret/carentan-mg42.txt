@@ -3,12 +3,7 @@
 # move_probe --script turret: com_maxfps 85, cl_maxpackets 30, cl_packetdup 1
 # spawn (1742.0168 1855.9874 -22.553658) view (0 -126.903076)
 s 2 4900 commandTime=1324 origin[1]=44e7ff99 origin[0]=44d9c08a viewangles[1]=c2fdce60 origin[2]=c1b46de4 legsAnim=28a pm_flags=800000 viewHeightCurrent=42700000 eFlags=2 holdBreathScale=3f04eb57 viewHeightTarget=3c groundEntityNum=3fe weapon=4 weapons[0]=10 weaponslots[0]=400 delta_angles[1]=a5c2 viewlocked_entNum=3ff speed=be mins[1]=c1700000 mins[0]=c1700000 maxs[2]=428c0000 maxs[1]=41700000 maxs[0]=41700000 gravity=320 cursorHint=6
-e 202 pos.trBase[1]=c3cc8000 pos.trBase[0]=c30b0000 apos.trBase[1]=42b7ca50 pos.trBase[2]=43040000 eType=9 angles2[0]=c2580000 apos.trType=3 weapon=3 index=3a
-e 207 pos.trBase[1]=c3cc8000 pos.trBase[0]=c30b0000 apos.trBase[1]=42b7ca50 pos.trBase[2]=43040000 eType=9 angles2[0]=c2580000 apos.trType=3 weapon=3 index=3a
 e 295 pos.trBase[1]=44e40000 pos.trBase[0]=44d6c000 apos.trBase[1]=c2fdce60 pos.trBase[2]=40a00000 eType=9 angles2[0]=c27c0000 apos.trType=3 weapon=2 index=19
-e 599 pos.trBase[1]=c3cc8000 pos.trBase[0]=c30b0000 apos.trBase[1]=42b7ca50 pos.trBase[2]=43040000 eType=9 angles2[0]=c2580000 apos.trType=3 weapon=3 index=3a
-e 600 pos.trBase[1]=c3cc8000 pos.trBase[0]=c30b0000 apos.trBase[1]=42b7ca50 pos.trBase[2]=43040000 eType=9 angles2[0]=c2580000 apos.trType=3 weapon=3 index=3a
-e 601 pos.trBase[1]=c3cc8000 pos.trBase[0]=c30b0000 apos.trBase[1]=42b7ca50 pos.trBase[2]=43040000 eType=9 angles2[0]=c2580000 apos.trType=3 weapon=3 index=3a
 c 4902 0 4 0 0 0 0 0 0
 c 4914 0 4 0 0 0 0 0 0
 c 4926 0 4 0 0 0 0 0 0
@@ -1680,57 +1675,3 @@ c 17507 0 4 0 0 0 0 0 0
 c 17519 0 4 0 0 0 0 0 0
 p 6
 c 17533 0 4 0 0 0 0 0 0
-s 255 17550 commandTime=446f
-c 17547 0 4 0 0 0 0 0 0
-c 17559 0 4 0 0 0 0 0 0
-p 6
-c 17570 0 4 0 0 0 0 0 0
-c 17583 0 4 0 0 0 0 0 0
-c 17594 0 4 0 0 0 0 0 0
-p 6
-s 256 17600 commandTime=44ba
-c 17608 0 4 0 0 0 0 0 0
-c 17619 0 4 0 0 0 0 0 0
-c 17631 0 4 0 0 0 0 0 0
-p 6
-c 17643 0 4 0 0 0 0 0 0
-s 257 17650 commandTime=44df
-c 17655 0 4 0 0 0 0 0 0
-c 17668 0 4 0 0 0 0 0 0
-p 6
-c 17679 0 4 0 0 0 0 0 0
-c 17690 0 4 0 0 0 0 0 0
-s 258 17700 commandTime=4504
-c 17703 0 4 0 0 0 0 0 0
-p 6
-c 17716 0 4 0 0 0 0 0 0
-c 17728 0 4 0 0 0 0 0 0
-c 17740 0 4 0 0 0 0 0 0
-p 6
-s 259 17750 commandTime=454c
-c 17752 0 4 0 0 0 0 0 0
-c 17764 0 4 0 0 0 0 0 0
-c 17777 0 4 0 0 0 0 0 0
-p 6
-c 17789 0 4 0 0 0 0 0 0
-s 260 17800 commandTime=4571
-c 17800 0 4 0 0 0 0 0 0
-c 17812 0 4 0 0 0 0 0 0
-p 6
-c 17824 0 4 0 0 0 0 0 0
-c 17838 0 4 0 0 0 0 0 0
-s 261 17850 commandTime=4594
-c 17851 0 4 0 0 0 0 0 0
-p 6
-c 17863 0 4 0 0 0 0 0 0
-c 17877 0 4 0 0 0 0 0 0
-c 17888 0 4 0 0 0 0 0 0
-p 6
-s 262 17900 commandTime=45e0
-c 17901 0 4 0 0 0 0 0 0
-c 17914 0 4 0 0 0 0 0 0
-c 17925 0 4 0 0 0 0 0 0
-p 6
-c 17936 0 4 0 0 0 0 0 0
-s 263 17950 commandTime=4605
-c 17949 0 4 0 0 0 0 0 0

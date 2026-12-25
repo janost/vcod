@@ -1728,7 +1728,8 @@ walks the one tree. INFERRED from the tree and the walk.
 **A `both` line poses under `legs` alone.** VERIFIED, live (retail 1.1d,
 2026-11-28, `client-probes/probe_both` with a `--save-legs --capture-tag
 both` client; `movers/mp_carentan-dm-both.txt` beside
-`-legs-client-both.txt`, recipe in each header): the frag thrown standing
+`-legs-client-both.txt`, in git at 3d5a0e8a4; `-both-drop.txt` is the same
+walk with a `dropItem` a frame): the frag thrown standing
 and crouched (`both pb_stand_grenade_throw`, `both pb_crouch_grenade_throw`)
 and the colt fired aimed (`both pb_stand__shoot_ads_pistol`, five shots)
 each write the clip to `legsAnim` and flip the torso's toggle on index 0
@@ -1737,13 +1738,13 @@ throw, 550 for the 500 ms crouched throw and the 466 ms shot (its record
 raised to 500, 15.7), each the clip plus 50 (`BG_ExecuteCommand` 0x298d5,
 `+0x48` at 0x29910). No `both` line puts one node on the two lerp frames,
 so the shared node above has no stock trigger. VERIFIED, vcod measurement,
-`legs_ab::a_body_playing_both_lines_is_posed_like_retail`: ours replays the
-cmds and matches the selection and `legsTimer` on every snapshot and all
-fourteen tags within 0.01 units and 0.09 degrees on all 438 frames (0.13
-before 15.8.1), blends in and out of every `both` clip included. VERIFIED,
-live (retail 1.5b and UO 1.51b, the same recipe, client halves
-`-legs-client-both-1.5.txt` and `-both-uo.txt`): the same writes and timers;
-ours selects them on every snapshot (`..._selects_retails_anims_on_15`,
+`legs_ab::a_weapon_dropped_off_a_blending_body_starts_where_retails_does`:
+ours replays the cmds and matches the selection and `legsTimer` on every
+snapshot and all fourteen tags within 0.01 units and 0.09 degrees on all 438
+frames (0.13 before 15.8.1), blends in and out of every `both` clip included.
+VERIFIED, live (retail 1.5b and UO 1.51b, the same recipe,
+`-both-drop-1.5.txt` and `-both-drop-uo.txt`): the same writes and timers;
+ours selects them on every snapshot and poses the tags (`..._on_15`,
 `_on_uo`). Other takes, where the third throw's legs give way to a run clip
 that holds one snapshot, are 15.8.1; the `jump` event's run clauses, also
 `both` lines, are 15.8.2.

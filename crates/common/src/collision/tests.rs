@@ -82,6 +82,14 @@ fn a_world_copy_clips_where_its_entity_stands() {
     assert_eq!(down(0.0), (0.0, ENTITYNUM_WORLD), "a copy below loses");
     world.set_world_copy(299, None);
     assert_eq!(down(0.0), (0.0, ENTITYNUM_WORLD));
+    world.set_world_copy(299, Some((Vec3::new(0.0, 0.0, 64.0), Vec3::ZERO, 1)));
+    assert_eq!(down(0.0), (64.0, 299));
+    world.set_world_copy_contents(299, 0);
+    assert_eq!(down(0.0), (0.0, ENTITYNUM_WORLD), "its contents written");
+    world.set_world_copy_contents(299, 1);
+    assert_eq!(down(0.0), (64.0, 299));
+    world.clear_world_copies();
+    assert_eq!(down(0.0), (0.0, ENTITYNUM_WORLD), "every copy cleared");
 }
 
 /// `CM_TransformedBoxTrace` turns the capsule's sphere offset into a
@@ -1346,6 +1354,13 @@ fn a_recording_covers_each_query_and_a_change_names_its_boxes() {
     let changed = before.changed(&world.clip_state());
     assert_eq!(changed.len(), 1);
     assert!(changed[0].meets(&parked, 0.0) && !changed[0].meets(&brush, 0.0));
+
+    let off = Vec3::splat(35.0);
+    let level = |x: f32| Vec3::new(x, 500.0, 100.0);
+    let clear = || world.box_trace(level(-54.61), level(221.54), off, off);
+    assert_eq!(clear().endpos.x, 221.54);
+    world.set_arith(Arith::Stored);
+    assert_eq!(clear().endpos.x, 221.53996, "the end as 1.5b stores it");
 }
 
 #[test]
@@ -1504,7 +1519,6 @@ fn a_contact_at_zero_ends_a_turned_instance_s_brushes() {
 #[test]
 fn an_unlinked_model_instance_clips_again_once_relinked() {
     let world = CollisionWorld::build(&two_model_world("script_brushmodel"), &[]);
-    world.set_model_linked(1, false);
     let ray = |w: &CollisionWorld| {
         let t = w.trace_with_mask(
             Vec3::new(150.0, 0.0, 32.0),
@@ -1517,12 +1531,18 @@ fn an_unlinked_model_instance_clips_again_once_relinked() {
         );
         w.entity_num(&t)
     };
+    assert_eq!(ray(&world), ENTITYNUM_WORLD, "the submodel itself");
+    world.set_model_linked(1, false);
+    assert_eq!(ray(&world), ENTITYNUM_NONE, "the submodel unlinked");
     world.set_model_instance(300, 1, Some((Vec3::new(250.0, 0.0, 0.0), Vec3::ZERO, 1)));
     assert!(world.unlink_model_instance(301).is_none());
+    assert_eq!(ray(&world), 300);
     let unlinked = world.unlink_model_instance(300).unwrap();
     assert_eq!(ray(&world), ENTITYNUM_NONE);
     world.relink_model_instance(unlinked);
     assert_eq!(ray(&world), 300);
+    world.clear_model_instances();
+    assert_eq!(ray(&world), ENTITYNUM_NONE, "every instance cleared");
 }
 
 /// `model_box_trace` sees one model: the floor under the door is not in
