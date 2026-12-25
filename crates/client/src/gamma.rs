@@ -7,11 +7,9 @@
 
 use crate::renderer::gpu_util;
 
-/// Retail's `overbrightBits` (0x4f0780): `r_overBrightBits` (1, latched)
-/// in full screen with device gamma, 0 windowed or with `r_ignorehwgamma 1`.
-/// CoD2 has none: its ramp is `r_gamma` alone and its shaders write
-/// display values (cod2-materials.md 9.3), so 0 there. Nor has CoD4: 1.7
-/// registers no `r_overBrightBits` (cod4-client-perf.md 30).
+/// Retail's `overbrightBits` (0x4f0780): 1 in full screen with device gamma,
+/// else 0. CoD2's ramp is `r_gamma` alone (cod2-materials.md 9.3) and 1.7
+/// registers no `r_overBrightBits` (cod4-client-perf.md 30), so 0 there.
 pub fn overbright_bits(game: vcod_common::game::Game, fullscreen: bool, hw_gamma: bool) -> u32 {
     use vcod_common::game::Game;
     u32::from(game == Game::Cod1 && fullscreen && hw_gamma)
@@ -51,10 +49,9 @@ pub fn intensity(scale: f32) -> [u8; 256] {
     std::array::from_fn(|i| (i as f64 * scale).min(255.0) as u8)
 }
 
-/// The table an uncompressed image's rgb loads through (CoDMP.exe 0x4eaa90,
-/// Q3's `R_LightScaleTexture`): the intensity table, then with
-/// `r_ignorehwgamma 1` (`gamma` set) the unshifted gamma table. `None`
-/// when that maps every byte to itself.
+/// The table an uncompressed image's rgb loads through (0x4eaa90): intensity,
+/// then the unshifted gamma table under `r_ignorehwgamma 1` (`gamma` set).
+/// `None` when it changes no byte.
 pub fn texture_table(scale: f32, gamma: Option<f32>) -> Option<[u8; 256]> {
     let lit = intensity(scale);
     let t = match gamma {
@@ -67,10 +64,8 @@ pub fn texture_table(scale: f32, gamma: Option<f32>) -> Option<[u8; 256]> {
     (t != std::array::from_fn::<u8, 256, _>(|i| i as u8)).then_some(t)
 }
 
-/// Maps every rgb byte of an uncompressed RGBA upload through `table`
-/// ([`texture_table`]). DDS uploads are compressed and keep their bytes, as
-/// 0x4eaa90 returns on any format but `GL_RGBA`. `None` leaves the image
-/// alone.
+/// Maps an uncompressed upload's rgb through `table`. DDS images keep their
+/// bytes, as 0x4eaa90 returns on any format but `GL_RGBA`.
 pub fn bake_image(img: &mut vcod_common::assets::Image, table: Option<&[u8; 256]>) {
     let (Some(t), vcod_common::assets::ImageData::Rgba8(px)) = (table, &mut img.data) else {
         return;
@@ -229,8 +224,6 @@ fn create_bind_group(
 mod tests {
     use super::*;
 
-    /// At gamma 1 the table is the identity shifted by one bit: full
-    /// screen doubles the framebuffer, windowed shows it as it is.
     #[test]
     fn gamma_one_is_the_overbright_shift() {
         let t = ramp(1.0, 1);
@@ -252,9 +245,8 @@ mod tests {
         assert_eq!(overbright_bits(Game::Cod4, true, true), 0);
     }
 
-    /// `shift_texel` in shader.wgsl, op for op in f32, gives retail's
-    /// windowed lightmap bytes (CoDMP.exe 0x4d9af0, cod11-gamma.md 3: each
-    /// channel doubled; past 255, `c * 255 / max` by `idiv`) for every texel.
+    /// `shift_texel` in shader.wgsl, op for op in f32, against CoDMP.exe
+    /// 0x4d9af0 (cod11-gamma.md 3).
     #[test]
     fn shift_texel_float_math_is_the_load_shift() {
         let retail = |c: [u32; 3]| {
@@ -286,7 +278,6 @@ mod tests {
         }
     }
 
-    /// The bake maps rgb of RGBA images only, never alpha or a DDS chain.
     #[test]
     fn bake_maps_rgba_colour_only() {
         use vcod_common::assets::{Image, ImageData, TextureFormat};
@@ -313,8 +304,7 @@ mod tests {
         assert!(matches!(&dds.data, ImageData::Bc { mips, .. } if mips[0] == vec![16; 8]));
     }
 
-    /// `r_intensity` scales every texture with device gamma and runs
-    /// before the gamma table without it; at 1 or below it is the identity.
+    /// Below 1 `r_intensity` counts as 1.
     #[test]
     fn texture_table_takes_intensity_then_gamma() {
         let t = texture_table(1.5, None).unwrap();

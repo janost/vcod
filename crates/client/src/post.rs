@@ -160,10 +160,9 @@ impl PostPass {
         &self.world
     }
 
-    /// `film` runs first, on the display value, as retail's pass does on
-    /// its framebuffer before anything vcod adds; then the glow target at
-    /// `glow` (`glowApply`'s intensity, 0 for none), as `glow_apply_bloom`
-    /// adds into it.
+    /// `film` runs first, on the display value, as retail's pass does; then the
+    /// glow target at `glow` (`glowApply`'s intensity, 0 for none), as
+    /// `glow_apply_bloom` adds it.
     pub fn set_params(
         &self,
         queue: &wgpu::Queue,
@@ -388,10 +387,8 @@ mod tests {
         [px[0], px[1], px[2], px[3]]
     }
 
-    /// The post pass draws a CoD4 film as `FilmConsts::apply` computes it:
-    /// mp_crash's on a mid grey and a saturated red, identityLight 0.5 as
-    /// full screen. Vulkan or Metal only; under lavapipe set
-    /// `GALLIVM_PERF=nopt`.
+    /// mp_crash's film at identityLight 0.5 (full screen). Vulkan or Metal
+    /// only; under lavapipe set `GALLIVM_PERF=nopt`.
     #[test]
     fn film_runs_as_retail_postfx_color() {
         let Some((device, queue)) = headless() else {
@@ -419,9 +416,8 @@ mod tests {
         }
     }
 
-    /// `glow_apply_bloom` adds the glow target at the intensity into the
-    /// framebuffer after `postfx_color` wrote it clamped: mp_bog's 1.42 on
-    /// a glow of 0.2, over the film and without one.
+    /// `glow_apply_bloom` adds into the framebuffer `postfx_color` wrote
+    /// clamped; 1.42 is mp_bog's intensity.
     #[test]
     fn glow_adds_after_the_film() {
         let Some((device, queue)) = headless() else {
