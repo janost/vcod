@@ -1,10 +1,7 @@
-//! What CoD2 1.3's and CoD4 1.7's pmove ports share token for token:
-//! `pml_t`, the touch list, and the playerstate both name alike
-//! ([`PmState`]) with the few functions that read only it. The ladder is
-//! [`crate::pmladder`]. Everything whose
-//! float handling or retail evidence differs stays in each game's crate
-//! (docs/research/cod4-pmove.md 1). The body's stance is
-//! [`crate::pmove::Stance`], CoD1's too.
+//! What CoD2 1.3's and CoD4 1.7's pmove ports share token for token: `pml_t`, the touch list, and
+//! the playerstate both name alike ([`PmState`]). The ladder is [`crate::pmladder`], the stance
+//! [`crate::pmove::Stance`]. What differs in float handling or retail evidence stays in each game's
+//! crate (docs/research/cod4-pmove.md 1).
 
 use crate::net::protocol::{ENTITYNUM_NONE, ENTITYNUM_WORLD};
 use glam::Vec3;

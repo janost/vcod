@@ -1,9 +1,7 @@
-//! The game-neutral model: bones with their bind and hit boxes, LODs of
-//! skinned surfaces, collision. Each on-disk format fills it through a
-//! [`ModelFormat`]; [`load`] picks the format by the descriptor's version.
-//! CoD1's v14 is [`crate::xmodel::V14`] (docs/research/xmodel-v14-format.md);
-//! CoD2's v20 (docs/research/cod2-xmodel-v20-format.md) registers through
-//! [`register_format`].
+//! The game-neutral model: bones with their bind and hit boxes, LODs of skinned surfaces,
+//! collision. [`load`] picks the [`ModelFormat`] by the descriptor's version: CoD1's v14 is
+//! [`crate::xmodel::V14`] (docs/research/xmodel-v14-format.md), CoD2's v20 registers through
+//! [`register_format`] (docs/research/cod2-xmodel-v20-format.md).
 
 use crate::asset_source::{Asset, AssetKind, AssetSource};
 use anyhow::{Result, anyhow, bail};
@@ -37,10 +35,9 @@ pub struct Lod {
     pub materials: Vec<String>,
 }
 
-/// One collision surface. `contents` meets the trace mask the way a brush's
-/// does (solid 0x1, lamp glass 0x10; tree canopies and signs carry 0), and
-/// `flags` carries the sound material in bits 20-24.
-/// docs/research/xmodel-v14-format.md, "Collision block".
+/// `contents` meets the trace mask as a brush's does (solid 0x1, lamp glass 0x10; tree canopies and
+/// signs carry 0); `flags` carries the sound material in bits 20-24
+/// (docs/research/xmodel-v14-format.md, "Collision block").
 #[derive(Clone)]
 pub struct CollSurf {
     pub contents: u32,
@@ -156,11 +153,9 @@ pub struct LodView {
     pub forced: LodForce,
 }
 
-/// CoD1's cheat cvars `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist`
-/// and `r_lodViewDist` as `R_RenderView` (0x4d5310) copies them each frame:
-/// `table` is every model's LOD table while `r_highLodDist` is 0 or more,
-/// each distance raised to 0; `view_dist` above 0 is the distance every
-/// table is read at. xmodel-v14-format.md 5.3.1.
+/// CoD1's cheat cvars as `R_RenderView` (0x4d5310) copies them each frame
+/// (xmodel-v14-format.md 5.3.1): `table` is every model's LOD table while `r_highLodDist` is 0 or
+/// more, `view_dist` above 0 the distance every table is read at.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct LodForce {
     pub table: Option<[f32; 3]>,
@@ -268,13 +263,9 @@ fn read_descriptor(fs: &dyn AssetSource, name: &str) -> Result<Vec<u8>> {
         .ok_or_else(|| anyhow!("{path} not found in pk3s"))
 }
 
-/// A model by its `xmodel/` entry's name (`viewmodel_kar98k`), in whichever
-/// registered format its descriptor's version names. Every read goes
-/// through [`AssetSource::read`], so a [`crate::pk3::Pk3Fs`] marks the paks
-/// it came from. [`load`] builds through [`Asset::find`], not the cached
-/// [`crate::asset_source::load`]: the client's and the server's model
-/// caches own a model's lifetime, and the source's cache would keep every
-/// prop and part of a level resident twice.
+/// A model by its `xmodel/` entry's name. Not cached here: the client's and the server's model
+/// caches own a model's lifetime, and the source's cache would keep every prop of a level resident
+/// twice.
 impl Asset for Model {
     const KIND: AssetKind = AssetKind::Model;
 
@@ -396,8 +387,6 @@ mod tests {
         );
     }
 
-    /// A version no registered format reads is an error naming it, not a
-    /// misparse.
     #[test]
     fn dispatch_refuses_an_unknown_version() {
         let err = format_of(&99u16.to_le_bytes()).err().unwrap().to_string();

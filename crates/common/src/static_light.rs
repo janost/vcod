@@ -417,7 +417,6 @@ pub struct Sun {
     pub sun: f32,
     /// The sky's share (`diffuseFraction`).
     pub sky: f32,
-    /// The world ambient.
     pub ambient: f32,
 }
 
@@ -494,10 +493,9 @@ pub fn sun_keep_samples(bsp: &MapWorld, max: usize) -> Vec<(Vec3, f32)> {
         .collect()
 }
 
-/// Measures [`SunKeep`] over `samples` ([`sun_keep_samples`]): a point
-/// that sees the sky straight up is lit or shadowed by a point trace
-/// towards `sun` through `world` (static models when `statics`), each out
-/// to `reach`. `None` with under 16 samples on either side.
+/// Measures [`SunKeep`] over `samples`: a point that sees the sky straight up is lit or shadowed by
+/// a point trace towards `sun` through `world`, out to `reach`. `None` with under 16 samples on
+/// either side.
 pub fn sun_keep(
     samples: &[(Vec3, f32)],
     sun: Vec3,
@@ -699,7 +697,7 @@ impl StaticLighting {
         Ok(Some(Arc::new(world)))
     }
 
-    /// [`Self::new`] over `collision`, [`Self::collision_for`]'s world.
+    /// `collision` is [`Self::collision_for`]'s world.
     pub fn with_collision(bsp: &MapWorld, collision: Option<Arc<CollisionWorld>>) -> Self {
         let world = WorldLight::parse(&bsp.entities);
         let lights: Vec<Light> = bsp
@@ -765,10 +763,9 @@ impl StaticLighting {
         self.select(center, &ids, &weights, &near, sky)
     }
 
-    /// An entity model's lights for this frame (0x4b7320 -> 0x4b7290): the
-    /// grid sample at its lighting origin, then the pick with every scene
-    /// light within twice its intensity competing for the eight slots.
-    /// A map without leaf lights draws entities unlit at `identityLight`.
+    /// An entity model's lights for this frame (0x4b7320 -> 0x4b7290): the grid sample at its
+    /// lighting origin, then every scene light within twice its intensity competing for the eight
+    /// slots. A map without leaf lights draws entities unlit at `identityLight`.
     pub fn entity_lights(&mut self, origin: Vec3, scene: &[SceneLight]) -> EntityLights {
         if !self.lit() {
             return EntityLights {
@@ -1280,8 +1277,6 @@ mod tests {
         assert!(l.lights.is_empty());
     }
 
-    /// Release-build cost of the per-frame pick, and that a player on
-    /// mp_carentan's open ground gets the sky pair and the sun.
     #[test]
     fn carentan_entity_pick() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1311,8 +1306,7 @@ mod tests {
         );
     }
 
-    /// Every stock map has one sun pointing up into the sky, with the
-    /// default `diffuseFraction` split (`vc_shadows` reads it).
+    /// `vc_shadows` reads the default `diffuseFraction` split.
     #[test]
     fn stock_suns() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1352,9 +1346,7 @@ mod tests {
         }
     }
 
-    /// Lightmapped flat ground in the sun against out of it, beside the
-    /// worldspawn split's prediction (docs/research/
-    /// cod11-light-grid-and-leaf-lights.md, section 12).
+    /// docs/research/cod11-light-grid-and-leaf-lights.md, section 12.
     #[test]
     #[ignore = "tool: a measurement, prints a table"]
     fn stock_sun_keep() {
@@ -1414,10 +1406,8 @@ mod tests {
         }
     }
 
-    /// The keep of [`stock_sun_keep`] per [`RegionKeep::CELL`] square of
-    /// the map, against the whole map's, with props in the trace and as the
-    /// client runs it: whether one number per map is enough
-    /// (docs/research/cod11-light-grid-and-leaf-lights.md, section 12).
+    /// Whether one number per map is enough (cod11-light-grid-and-leaf-lights.md, section 12), by
+    /// [`RegionKeep::CELL`] squares.
     #[test]
     #[ignore = "tool: a measurement, prints a table"]
     fn regional_sun_keep() {
@@ -1556,8 +1546,6 @@ mod tests {
         assert_eq!(r.whole.lit_n, 120);
     }
 
-    /// Samples millions of units apart, or at an infinite coordinate, leave
-    /// the grid empty instead of sizing it by their spread.
     #[test]
     fn a_region_keep_over_a_huge_spread_keeps_only_the_whole() {
         let lit: Vec<_> = (0..40)

@@ -1,9 +1,7 @@
-//! What CoD2's and CoD4's mantle share: the state, the flag bits, the anim
-//! and transition tables, the scalars both `Mantle_*` ports read, and the
-//! root-motion arithmetic over a game's clips. Each game keeps its clip
-//! storage, ledge and surface traces, `Mantle_Move` and `Mantle_CapView`
-//! (`vcod_cod2::pmove::mantle`, `vcod_cod4::pmove::mantle`; the differences
-//! are cod4-pmove.md 17.1).
+//! What CoD2's and CoD4's mantle share: the state, the flag bits, the anim and transition tables,
+//! the scalars both `Mantle_*` ports read, and the root-motion arithmetic. Each game keeps its clip
+//! storage, its traces, `Mantle_Move` and `Mantle_CapView` (the differences are
+//! cod4-pmove.md 17.1).
 
 use glam::Vec3;
 

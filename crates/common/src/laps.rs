@@ -26,7 +26,7 @@ pub fn begin_load(what: impl Into<String>) {
     begin_load_at(what, Instant::now());
 }
 
-/// [`begin_load`] from `start`, an instant already past.
+/// `start` is an instant already past.
 pub fn begin_load_at(what: impl Into<String>, start: Instant) {
     *LOAD.lock().unwrap_or_else(|e| e.into_inner()) = Some(Load {
         what: what.into(),
@@ -55,11 +55,9 @@ pub fn mark(text: impl FnOnce() -> String) {
     span(Instant::now(), text);
 }
 
-/// Ends the running load at its first frame in game: logs the timeline
-/// at info as `load profile <what>: <ms> ms to the first frame` and one
-/// line a step, and with `VCOD_LOAD_PROFILE=<path>` appends the same
-/// lines to that file. Returns the lines; nothing without a load
-/// running.
+/// Ends the running load at its first frame in game: logs the timeline at info, and with
+/// `VCOD_LOAD_PROFILE=<path>` appends the same lines to that file. Returns the lines; nothing
+/// without a load running.
 pub fn end_load() -> Option<String> {
     let l = LOAD.lock().unwrap_or_else(|e| e.into_inner()).take()?;
     let total = ms_since(l.start, Instant::now());
@@ -88,12 +86,8 @@ pub fn end_load() -> Option<String> {
     Some(text)
 }
 
-/// Hands the heap's free pages back to the system after a load, on its
-/// own thread: glibc keeps what the load's parse and decode buffers
-/// freed, the threads' arenas included, until `malloc_trim`
-/// (cod4-client-perf.md 34.5). Logs the time and the resident set before
-/// and after at info. Nothing off glibc, nor under `VCOD_HEAP_TRIM=0`,
-/// the kit's A/B of what the next load pays for it (34.6).
+/// Hands the heap's free pages back after a load, on its own thread: glibc keeps them until
+/// `malloc_trim` (cod4-client-perf.md 34.5). Nothing off glibc, nor under `VCOD_HEAP_TRIM=0`.
 pub fn trim_heap() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
@@ -125,13 +119,9 @@ pub fn trim_heap() {
     }
 }
 
-/// Holds the resident set near the live heap over a server's map changes:
-/// blocks of 1 MB and up come from the system and go back to it when freed,
-/// and so does a heap's free top past 1 MB. Left alone, glibc raises the
-/// first bound to 32 MB as big blocks are freed, and a load's files, meshes
-/// and scratch buffers then stay behind in the arena of each thread it ran
-/// (cod2-client-perf.md 5.3.1). Call it before the first thread starts.
-/// Nothing off glibc.
+/// Keeps a server's resident set near the live heap over map changes: blocks of 1 MB and up go back
+/// to the system when freed. Left alone, glibc raises that bound to 32 MB
+/// (cod2-client-perf.md 5.3.1). Call it before the first thread starts. Nothing off glibc.
 pub fn steady_heap() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     for what in [libc::M_MMAP_THRESHOLD, libc::M_TRIM_THRESHOLD] {

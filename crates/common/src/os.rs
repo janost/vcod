@@ -3,13 +3,9 @@
 
 #![allow(unsafe_code)]
 
-/// Has `quit` called when Windows is about to end the process with its
-/// console: the window's X, and for a program that loads no user32 also a
-/// log-off or a shutdown. It says whether the main loop will now quit; the
-/// process then has some 5 s to end by itself. `ctrlc`'s own handler lets
-/// Windows end it at once, so this goes in after `ctrlc::set_handler`: the
-/// last one in is asked first. Other systems raise a signal instead
-/// (SIGHUP), which `ctrlc` takes. The first `quit` stays.
+/// Asks `quit` when Windows is about to end the process with its console, the window's X above all;
+/// true gives the main loop some 5 s to end. Goes in after `ctrlc::set_handler`, whose own handler
+/// would end it at once: the last one in is asked first. The first `quit` stays.
 #[cfg(windows)]
 pub fn on_console_close(quit: impl Fn() -> bool + Send + Sync + 'static) -> std::io::Result<()> {
     use std::sync::OnceLock;

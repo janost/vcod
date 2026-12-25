@@ -1,11 +1,8 @@
-//! Guards for retail's float idioms on values a server or a file supplies.
-//! Retail folds an angle with `while a > 180 { a -= 360 }`, which never
-//! ends once `a - 360 == a` (from about 2^33, or at infinity), and clamps
-//! with two compares, which Rust's `f32::clamp` turns into a panic when the
-//! bounds cross or one is NaN. Its clip clocks wrap by `while t >= 1 { t -= 1
-//! }`, endless from 2^24 on a float. Each guard returns its input untouched for
-//! every value a retail game produces, so the ported arithmetic keeps its
-//! bits.
+//! Guards for retail's float idioms on values a server or a file supplies:
+//! `while a > 180 { a -= 360 }` never ends once `a - 360 == a` (from about 2^33, or at infinity), a
+//! clip clock's `while t >= 1 { t -= 1 }` from 2^24, and `f32::clamp` panics when the bounds cross
+//! or one is NaN. Each guard returns every value a retail game produces untouched, so the ported
+//! arithmetic keeps its bits.
 
 /// Past this many degrees (364 turns) an angle fold is reduced by one `%`
 /// first. No game angle comes near it.

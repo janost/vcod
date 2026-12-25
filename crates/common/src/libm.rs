@@ -1,9 +1,6 @@
-//! glibc's `sinf` and `cosf` (since 2.28, `sysdeps/ieee754/flt-32`): a
-//! polynomial in `f64` off a quadrant reduction, under 0.6 ulp and not
-//! correctly rounded. A retail Linux server calls the host's `libm`, so
-//! where a binary calls `sinf` or `cosf` (CoD4 1.7's `AngleVectors`), a
-//! correctly rounded `sin` lands an ulp off now and then
-//! (cod4-pmove.md 13.2).
+//! glibc's `sinf` and `cosf` (since 2.28, `sysdeps/ieee754/flt-32`), not correctly rounded. A
+//! retail Linux server calls the host's `libm`, so where a binary calls them (CoD4 1.7's
+//! `AngleVectors`) a correctly rounded `sin` lands an ulp off now and then (cod4-pmove.md 13.2).
 
 struct Poly {
     sign: [f64; 4],
@@ -137,7 +134,6 @@ pub fn cosf(y: f32) -> f32 {
 mod tests {
     use super::*;
 
-    /// Linux's `f32::sin` and `f32::cos` are the host glibc's own.
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     #[test]
     fn matches_the_hosts_glibc() {

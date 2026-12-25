@@ -72,10 +72,9 @@ impl GunSkel {
         &self.skel
     }
 
-    /// Every bone's matrix as `DObjCalcSkel` leaves it with the barrel at
-    /// `angles2`: `turret_controller` (UO game.mp 0x5c5e9) sets `tag_aim`
-    /// and `tag_aim_animated` to (`angles2[0]`, `angles2[1]`, 0) and
-    /// `tag_flash` to (`angles2[2]`, 0, 0).
+    /// Every bone's matrix as `DObjCalcSkel` leaves it: `turret_controller` (UO game.mp 0x5c5e9)
+    /// sets `tag_aim` and `tag_aim_animated` to (`angles2[0]`, `angles2[1]`, 0) and `tag_flash` to
+    /// (`angles2[2]`, 0, 0).
     pub fn build(&self, angles2: [f32; 3]) -> Vec<crate::skeleton::StoredBone> {
         use crate::skeleton::{PoseBuffer, Record};
         let mut pose = PoseBuffer::new(&self.skel);
@@ -92,11 +91,9 @@ impl GunSkel {
             .expect("a fresh pose keeps its records")
     }
 
-    /// `tag_flash` and `tag_player` in the world as the fire's two
-    /// `G_DObjGetWorldTagMatrix` calls read them (UO game.mp 0x5a8dc,
-    /// 0x5a945): each bone's matrix through `DObjSkel2MatrixMultiply43`
-    /// with `AnglesToAxis(angles)` and `origin`, the gun's
-    /// `r.currentAngles` and `r.currentOrigin`.
+    /// `tag_flash` and `tag_player` in the world as the fire's two `G_DObjGetWorldTagMatrix` calls
+    /// read them (UO game.mp 0x5a8dc, 0x5a945), off the gun's `r.currentAngles` and
+    /// `r.currentOrigin`.
     pub fn flash_and_player(
         &self,
         origin: Vec3,
@@ -146,11 +143,9 @@ pub struct GunnerPlacement {
     /// The body's world rotation: the blend's root yaw plus `tag_weapon`'s,
     /// carried by the gun's axis.
     pub rot: Quat,
-    /// The turret anim's rows the placement weights, in engine child order:
-    /// each row's goal weight and its leaves (animtree node ids) with theirs,
-    /// the rows' weights and each row's leaves' summing to 1. The tree walk
-    /// normalizes each row to its weight before the group sums them
-    /// (cod11-turrets.md 13.9.3).
+    /// The turret anim's rows the placement weights, in engine child order: each row's goal weight
+    /// and its leaves (animtree node ids) with theirs. The rows' weights and each row's leaves' sum
+    /// to 1 (cod11-turrets.md 13.9.3).
     pub rows: Vec<TurretRow>,
     /// The rows the search's first pass weighted and walked past, before
     /// [`Self::rows`] in engine child order, with that pass's goals: 1 and
@@ -209,10 +204,9 @@ impl GoalWeight {
     }
 }
 
-/// `XAnimSetGoalWeight` on one node, `None` when it holds no record (UO
-/// 0x80c1072 into 0x80c05a2, 1.5b 0x80bd674): a goal under 0.001 reads 0,
-/// the time left is `|goal - weight| * time`, and under 0.001 the weight
-/// takes the goal at once, else a weight of 0 is raised to `0.001 * goal`.
+/// `XAnimSetGoalWeight` on one node, `None` when it holds no record (UO 0x80c1072 into 0x80c05a2,
+/// 1.5b 0x80bd674): a goal under 0.001 reads 0, the time left is `|goal - weight| * time`, and a
+/// weight of 0 is raised to `0.001 * goal`.
 fn set_goal(node: &mut Option<GoalWeight>, goal: f32, time: f32) {
     let goal = if goal < MIN_WEIGHT { 0.0 } else { goal };
     if node.is_none() && goal == 0.0 {
@@ -235,10 +229,8 @@ fn set_goal(node: &mut Option<GoalWeight>, goal: f32, time: f32) {
     }
 }
 
-/// The weight step `G_XAnimUpdate`'s `trap_DObjInitServerTime` runs on
-/// every node each frame (UO 0x80bcc1e, 1.5b 0x80bb130): within the step
-/// plus 0.001 of its time the weight takes the goal, else it moves the
-/// step's share of the way there.
+/// The weight step `G_XAnimUpdate`'s `trap_DObjInitServerTime` runs on every node each frame (UO
+/// 0x80bcc1e, 1.5b 0x80bb130): onto the goal within the step plus 0.001 of its time.
 fn step_goal(n: &mut GoalWeight, dt: f32) {
     if f64::from(n.time) < f64::from(MIN_WEIGHT) + f64::from(dt) {
         n.weight = n.goal;
@@ -283,11 +275,9 @@ impl GroupWeights {
         self.put(n, v);
     }
 
-    /// `trap_XAnimClearTreeGoalWeightsStrict` under the group at time 0
-    /// (UO 0x80bfdca over 0x80bfc22, 0x80bfbdc): a weighted node under
-    /// weighted parents with a weighted leaf at or below it heads for 0
-    /// now, its weight kept; any other is zeroed. The group itself is the
-    /// legs anim, weighted.
+    /// `trap_XAnimClearTreeGoalWeightsStrict` under the group at time 0 (UO 0x80bfdca over
+    /// 0x80bfc22, 0x80bfbdc): a weighted node under weighted parents with a weighted leaf at or
+    /// below it heads for 0, its weight kept; any other is zeroed.
     fn clear_strict(&mut self) {
         let cleared = |v: GoalWeight| GoalWeight {
             goal: 0.0,
@@ -346,23 +336,18 @@ impl GroupWeights {
     }
 }
 
-/// A 1.5b or UO gunner's turret rows and leaves carried across frames as
-/// the server's anim info carries them: [`Self::place`] is the placement's
-/// two passes (game.mp.uo 0x6ac06), [`Self::step`] `G_XAnimUpdate`'s weight
-/// step, and [`Self::rows`] what a pose reads in between. A row or leaf the
-/// placement drops keeps its weight until the next step, and one it adds
-/// stands at 0.001 times its first pass's goal until then
-/// (cod11-turrets.md 13.9.4).
+/// A 1.5b or UO gunner's turret rows and leaves carried across frames (cod11-turrets.md 13.9.4):
+/// [`Self::place`] is the placement's two passes (game.mp.uo 0x6ac06), [`Self::step`]
+/// `G_XAnimUpdate`'s weight step, [`Self::rows`] what a pose reads in between.
 #[derive(Clone, Debug, Default)]
 pub struct GunnerTree {
     groups: Vec<GroupWeights>,
 }
 
 impl GunnerTree {
-    /// The placement on `g`'s group, `frametime_ms` the level's frame: the
-    /// strict clear, the first pass's goals at time 1 on every walked row
-    /// (1 for the row, its column pair for the leaves), the strict clear
-    /// again, then the kept rows' goals over one frame.
+    /// The placement on `g`'s group: the strict clear, the first pass's goals at time 1 on every
+    /// walked row, the strict clear again, then the kept rows' goals over one frame of
+    /// `frametime_ms`.
     pub fn place(&mut self, g: &GunnerPlacement, frametime_ms: i32) {
         let i = match self.groups.iter().position(|x| x.node == g.node) {
             Some(i) => i,
@@ -425,15 +410,9 @@ impl GunnerTree {
     }
 }
 
-/// Where 0x515a8 puts a gunner before its trace down, and the leaf blend
-/// that puts it there. `None` when the legs anim is not a `turretanim` one
-/// or a clip under it will not load, which skips the placement as retail's
-/// flag test does.
-///
-/// `tag_weapon` is the tag in the turret's model space with the barrel's
-/// `angles2` already on `tag_aim`; `turret` is the gun's world origin and
-/// rotation; `player_origin` the gunner's current origin, whose height above
-/// the gun picks the pitch row.
+/// Where 0x515a8 puts a gunner before its trace down, and the leaf blend that puts it there; `None`
+/// when the legs anim is no `turretanim` one or a clip will not load. `tag_weapon` is in the
+/// turret's model space, `angles2` already applied; `player_origin`'s height picks the pitch row.
 pub fn place_gunner(
     anims: &PlayerAnims,
     clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
@@ -562,9 +541,8 @@ pub fn place_gunner_at(
         Some((trans, 2.0 * rot.z.atan2(rot.w).to_degrees()))
     };
 
-    // The rows are searched for the first whose delta sits at or above the
-    // gun's height and blended with the one before it (turrets doc 7.1).
-    // Each weighted row: its weight and its leaves' (engine child order).
+    // The first row whose delta sits at or above the gun's height, blended with the one before it
+    // (turrets doc 7.1), each a weight and its leaves' in engine child order.
     type Row = (f32, Vec<(usize, f32)>);
     let mut below: Option<(Vec<(usize, f32)>, f32)> = None;
     let mut rows: Option<Vec<Row>> = None;
@@ -634,10 +612,9 @@ pub fn place_gunner_at(
     })
 }
 
-/// 1.5b 0x80c639e (UO 0x80bb732) over one node's children, each `(weight,
-/// frequency)` in child order at rate 1: the weights and the weighted
-/// frequencies summed as stored floats, a child with no weight or no
-/// frequency skipped, and their quotient stored; 0 with no child counted.
+/// 1.5b 0x80c639e (UO 0x80bb732) over a node's `(weight, frequency)` children: both sums stored as
+/// floats, a child without a weight or a frequency skipped, the quotient stored; 0 with no child
+/// counted.
 pub fn sync_mean(children: &[(f32, f32)]) -> f32 {
     let (mut num, mut den) = (0.0f32, 0.0f32);
     for &(w, f) in children {
@@ -658,9 +635,7 @@ pub fn sync_mean(children: &[(f32, f32)]) -> f32 {
 mod tests {
     use super::*;
 
-    /// The anim info between two placements: what one adds stands at 0.001
-    /// times its first goal, what it drops keeps its weight, and the step
-    /// lands every node on its goal (cod11-turrets.md 13.9).
+    /// cod11-turrets.md 13.9.
     #[test]
     fn the_gunner_tree_carries_the_weights_one_frame() {
         let placed =
@@ -743,10 +718,8 @@ mod tests {
         }
     }
 
-    /// Three snapshots of the retail capture
-    /// (`crates/server/tests/fixtures/turret/mp_carentan-dm-turret.txt`,
-    /// turrets doc 12.2): the barrel centred, at the left arc, and pitched
-    /// fully down. The gun is at (1712, 1830, 8) facing 229.
+    /// `crates/server/tests/fixtures/turret/mp_carentan-dm-turret.txt` (turrets doc 12.2): the
+    /// barrel centred, at the left arc, and pitched fully down.
     #[test]
     fn the_captured_gunner_origins_replay() {
         let Some(fs) = crate::testing::game_fs_11() else {
@@ -785,8 +758,7 @@ mod tests {
         }
     }
 
-    /// No `animHorRotateInc` (0, or anything not positive) places no
-    /// gunner, where a centred barrel's 0 / 0 column gave a NaN origin.
+    /// A centred barrel's 0 / 0 column gave a NaN origin.
     #[test]
     fn a_turret_without_a_rotate_inc_places_no_gunner() {
         let Some(fs) = crate::testing::game_fs_11() else {
@@ -812,10 +784,8 @@ mod tests {
         }
     }
 
-    /// The yaw splits each row between the two columns either side of
-    /// `n / 2 - yaw / inc` (turrets doc 7.2), and the leaves' root yaw undoes
-    /// the barrel's, so the body keeps facing the gun's base and the leaves
-    /// swing the arms.
+    /// Each row splits between the two columns either side of `n / 2 - yaw / inc` (turrets doc
+    /// 7.2).
     #[test]
     fn the_barrel_yaw_picks_the_columns_and_the_body_holds_still() {
         let Some(fs) = crate::testing::game_fs() else {

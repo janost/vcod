@@ -1,10 +1,7 @@
-//! The ladder CoD2 1.3 and CoD4 1.7 share: `PM_CheckLadderMove`,
-//! `PM_LadderMove`, the jump's push-off, the ladder arm of
-//! `PM_UpdateViewAngles` and the rung step of `PM_FootstepEvent`
-//! (docs/research/cod2-movement.md 11, cod4-pmove.md 7, 8 and 9). Where
-//! the two binaries part, [`LadderPm`] has a hook naming both addresses.
-//! Each constant cites CoD2's rodata, then 1.7's. What this rounds where
-//! 1.7 keeps the value on the stack: cod4-pmove.md 7.
+//! The ladder CoD2 1.3 and CoD4 1.7 share (docs/research/cod2-movement.md 11, cod4-pmove.md 7, 8
+//! and 9). Where the two binaries part, [`LadderPm`] has a hook naming both addresses. Each
+//! constant cites CoD2's rodata, then 1.7's. What this rounds where 1.7 keeps the value on the
+//! stack: cod4-pmove.md 7.
 
 use crate::fguard;
 use glam::Vec3;
@@ -153,13 +150,9 @@ fn ladder(t: &LadderHit) -> bool {
     t.fraction < 1.0 && t.surface_flags & SURF_LADDER != 0
 }
 
-/// `PM_CheckLadderMove`: on the ground the flat view must meet a ladder
-/// surface within 8 with a forward key held; in the air within 30, along
-/// `-vLadderVec` once on one. A fresh grab takes the struck normal as
-/// `vLadderVec` and must meet the ladder again along it. Skipped while a
-/// land or knockback timer runs off the ladder; refused prone, dead, within
-/// 300 ms of a jump and until a walking frame after leaving one. Letting go
-/// in the air raises the forced jump anim.
+/// `PM_CheckLadderMove` (cod2-movement.md 11, cod4-pmove.md 7). A fresh grab takes the struck
+/// normal as `vLadderVec` and must meet the ladder again along it. Letting go in the air raises the
+/// forced jump anim.
 pub fn check_ladder_move<P: LadderPm>(pm: &mut P, pml: &mut Pml<P::Tr>) {
     let (server_time, forward_move, _) = pm.cmd();
     let (mins, maxs) = probe_box(pm.bounds());
@@ -216,14 +209,8 @@ pub fn check_ladder_move<P: LadderPm>(pm: &mut P, pml: &mut Pml<P::Tr>) {
     }
 }
 
-/// `PM_LadderMove`: a jump pushes off through the air move; else the climb
-/// `forwardmove * 0.5 * clamp((forward.z + 0.25) * 2.5, -1, 1)` up and the
-/// strafe `rightmove * 0.2` along the flat right laid on the ladder's
-/// plane, both times the 2-axis cmd scale, through the ladder's
-/// accelerate; vz bled by gravity with no forward key, the sideways
-/// velocity bled 16/s with no strafe key, and in the air the velocity into
-/// the ladder taken away and a 50 press into it while the flat speed is no
-/// more than the vertical. `movementDir` faces the ladder, capped at 75.
+/// `PM_LadderMove` (cod2-movement.md 11, cod4-pmove.md 7), its strafe along the flat right laid on
+/// the ladder's plane. `movementDir` faces the ladder, capped at 75.
 pub fn ladder_move<P: LadderPm>(pm: &mut P, pml: &mut Pml<P::Tr>) {
     if pm.jump_check(pml) {
         pm.air_move(pml);
@@ -320,10 +307,9 @@ fn ma2(a: Vec3, s: f32, b: Vec3) -> Vec3 {
     )
 }
 
-/// The push-off (CoD2 0x80dcb48, 1.7 0x8050c0f..0x8050d65), after the
-/// jump's takeoff on a ladder: vz x0.75, and the flat view, reflected off
-/// `vLadderVec` when it faces into it, times `jump_ladderPushVel`; the
-/// ladder flag cleared without the left-ladder mark.
+/// The push-off after a jump's takeoff on a ladder (CoD2 0x80dcb48, 1.7 0x8050c0f..0x8050d65): vz
+/// x0.75, and the flat view, reflected off `vLadderVec` when it faces into it, times
+/// `jump_ladderPushVel`. No left-ladder mark.
 pub fn push_off<P: LadderPm>(pm: &mut P, pml: &Pml<P::Tr>) {
     let push = pm.ladder_push_vel();
     let ps = pm.ps();
@@ -343,10 +329,8 @@ pub fn push_off<P: LadderPm>(pm: &mut P, pml: &Pml<P::Tr>) {
     *ps.pm_flags() &= !P::Ps::PMF_LADDER;
 }
 
-/// The ladder arm of `PM_UpdateViewAngles` (CoD2 0x80e6eb8, 1.7
-/// 0x8057ea2..0x8058179): on a ladder off the ground, a view more than
-/// `bg_ladder_yawcap` off the ladder's facing is pushed back to the cap
-/// through `delta_angles`.
+/// The ladder arm of `PM_UpdateViewAngles` (CoD2 0x80e6eb8, 1.7 0x8057ea2..0x8058179), through
+/// `delta_angles`.
 pub fn cap_yaw<P: LadderPm>(pm: &mut P) {
     let cap = pm.ladder_yawcap();
     let ps = pm.ps();

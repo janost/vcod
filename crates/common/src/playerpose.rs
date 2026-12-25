@@ -115,10 +115,9 @@ pub struct BodyInput {
     pub seat_weapon: SeatWeapon,
 }
 
-/// UO's seat test in the angle updater (game.mp.uo 0x1dbac, uo cgame
-/// 0x30004550): `BG_AllowPlayerWeaponAtVehiclePos` on the entity's seat
-/// (`s+0x88`: a four-wheel's seat 3) and the entity's `weapon` (`s+0xcc`).
-/// coduo-vehicles.md 13.7, "The angle updater on a rider".
+/// UO's seat test in the angle updater (game.mp.uo 0x1dbac, uo cgame 0x30004550): the entity's seat
+/// (`s+0x88`, a four-wheel's seat 3) and its `weapon` (`s+0xcc`) (coduo-vehicles.md 13.7, "The
+/// angle updater on a rider").
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub enum SeatWeapon {
     /// On foot, on a turret, or in a seat that holds no weapon: a rider
@@ -184,10 +183,8 @@ const MOVETYPE_CLIMB: u32 = 0x30000;
 /// `BG_Player_DoControllersInternal` tests 0xc0000 at 0x804cff8).
 const MOVETYPE_CLIMB_COD4: u32 = 0xc0000;
 
-/// CoD4's lean dvars as `BG_Player_DoControllersInternal` reads them: the
-/// `tag_origin` shift a unit of lean (`player_lean_shift_*`) and the
-/// spine's and head's roll scale (`player_lean_rotate_*`), left and right,
-/// standing and crouched (cod4-player-anims.md 8).
+/// CoD4's lean dvars (cod4-player-anims.md 8): the `tag_origin` shift a unit of lean
+/// (`player_lean_shift_*`) and the spine's and head's roll scale (`player_lean_rotate_*`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LeanDvars {
     pub shift_left: f32,
@@ -218,11 +215,9 @@ impl Default for LeanDvars {
 /// `idle` and `idlecr`.
 const MOVETYPE_IDLE: u32 = 0x6;
 
-/// The body's three swings, kept in the client's record across frames:
-/// legs yaw and its flag at `+0x37c`/`+0x380`, torso yaw at `+0x3ac`/`+0x3b0`,
-/// torso pitch at `+0x3b4`/`+0x3b8`, and the two conditions the updater
-/// reads, `movetype` (`+0x410`) and `firing` (`+0x428`).
-/// `docs/research/cod11-combat.md` 16.3 and 16.4.
+/// The body's swings in the client's record, each with its flag: legs yaw `+0x37c`/`+0x380`, torso
+/// yaw `+0x3ac`/`+0x3b0`, torso pitch `+0x3b4`/`+0x3b8`; and the conditions the updater reads,
+/// `movetype` (`+0x410`) and `firing` (`+0x428`; `docs/research/cod11-combat.md` 16.3, 16.4).
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct BodyAngles {
     pub legs_yaw: f32,
@@ -237,11 +232,9 @@ pub struct BodyAngles {
 }
 
 impl BodyAngles {
-    /// The condition half of `BG_PlayerAnimation` (`game.mp.i386.so`
-    /// 0x2b328): `movetype` from the legs anim's record when it carries any
-    /// bit, `firing` from `eFlags` 0x400. Retail runs it after
-    /// [`Self::step`], so the step reads the previous frame's; a server also
-    /// writes `movetype` from pmove ahead of the step.
+    /// The condition half of `BG_PlayerAnimation` (`game.mp.i386.so` 0x2b328). It runs after
+    /// [`Self::step`], so the step reads the previous frame's; a server also writes `movetype` from
+    /// pmove ahead of the step.
     pub fn update_conditions(&mut self, input: &BodyInput) {
         if input.legs.movetypes != 0 {
             self.movetype = input.legs.movetypes;
@@ -249,21 +242,15 @@ impl BodyAngles {
         self.firing = input.eflags & EF_FIRING != 0;
     }
 
-    /// The angle updater (`game.mp.i386.so` 0x2af78, cgame 0x300040e0) for
-    /// one frame of `frametime_ms`: the torso yaw toward the view (less 0.3
-    /// of the legs' heading off it), the legs toward their heading once 40
-    /// degrees off it, the torso pitch toward 0.6 of the view's. A rider
-    /// faces the view with no pitch; the UO server's and cgame's copies
-    /// (game.mp.uo 0x1dbac, uo cgame 0x30004550) add the seat test of
-    /// [`SeatWeapon`].
+    /// The angle updater (`game.mp.i386.so` 0x2af78, cgame 0x300040e0) for one frame. A rider faces
+    /// the view with no pitch; UO's copies (game.mp.uo 0x1dbac, uo cgame 0x30004550) add the seat
+    /// test of [`SeatWeapon`].
     pub fn step(&mut self, input: &BodyInput, frametime_ms: i32, swing_speed: f32) {
         self.step_by(Updater::Cod1, input, frametime_ms, swing_speed);
     }
 
-    /// [`Self::step`] under `updater`'s rules: CoD2's
-    /// (`cod2_lnxded` 0x80da9c8, inlined in the Mac `BG_PlayerAnimation`
-    /// 0x183ef2) adds the mantle and clamps a swing to its full limit.
-    /// docs/research/cod2-player-anims.md 5.
+    /// [`Self::step`] under `updater`'s rules: CoD2's (`cod2_lnxded` 0x80da9c8, Mac 0x183ef2;
+    /// docs/research/cod2-player-anims.md 5) adds the mantle and clamps a swing to its full limit.
     pub fn step_by(
         &mut self,
         updater: Updater,
@@ -295,10 +282,8 @@ impl BodyAngles {
             // `fadd %st(0),%st` at 0x804cefe.
             Updater::Cod4 { mantle, .. } => (mantle, 0.0, 2.0),
         };
-        // 1.7 reads the torso's share of the move and the legs' tolerance off
-        // `player_move_factor_on_torso` (default 0) and `bg_legYawTolerance`
-        // (20), and lays a prone body's legs along the view
-        // (cod4-player-anims.md 8).
+        // 1.7's `player_move_factor_on_torso` (default 0) and `bg_legYawTolerance` (20); a prone
+        // body's legs lie along the view (cod4-player-anims.md 8).
         let (torso_factor, legs_tolerance, prone_legs) = match updater {
             Updater::Cod4 { .. } => (0.0, 20.0, yaw),
             _ => (0.3, 40.0, m + yaw),
@@ -441,20 +426,17 @@ pub enum Cod4Arith {
     Server,
 }
 
-/// CoD2's mantle (`eFlags` 0x4000), which 1.1's numbering has no bit for:
-/// `on` swings the torso and legs at the view; `alone`, the mantle as the
-/// entity's only flag (`cmpl $0x4000` at 0x80daf19, an equality, not a bit
-/// test), also holds the pitch level.
+/// CoD2's mantle (`eFlags` 0x4000), which 1.1's numbering lacks: `on` swings the torso and legs at
+/// the view; `alone`, the mantle as the only flag (`cmpl $0x4000` at 0x80daf19, an equality), also
+/// holds the pitch level.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Mantle {
     pub on: bool,
     pub alone: bool,
 }
 
-/// `BG_SwingAngles` (`game.mp.i386.so` 0x2ae00, cgame 0x30003ec0): Q3's
-/// `CG_SwingAngles` with the step scale `max(|swing| * 0.05, 0.5)`. A swing
-/// past `clamp` is set back to `limit` off `dest`: 1.1 puts it a degree
-/// inside, CoD2 (0x80da7dc) on the clamp itself.
+/// `BG_SwingAngles` (`game.mp.i386.so` 0x2ae00, cgame 0x30003ec0). A swing past `clamp` is set back
+/// to `limit` off `dest`: 1.1 puts it a degree inside, CoD2 (0x80da7dc) on the clamp itself.
 fn swing_angles(
     dest: f32,
     tolerance: f32,
@@ -497,14 +479,9 @@ fn swing_angles(
     }
 }
 
-/// 1.7's `BG_SwingAngles` (`cod4_lnxded` 0x804b3ba) on the 64-bit x87
-/// stack: CoD2's rules, its angles folded in floats where CoD2's go through
-/// shorts. Each swing is `AngleNormalize180` inline ([`fold180_cod4`]) and
-/// kept; a body within its tolerance and not swinging returns at once
-/// (0x804b54c); the step's scale is `max(|swing| * 0.05, 0.5)` off the float
-/// `|swing|` (0x804b474), the move `scale * frametime * speed`; the angle
-/// is `AngleNormalize360` ([`normalize360_cod4`]) of the float sum, and the
-/// clamp's swing is taken off its unstored result.
+/// 1.7's `BG_SwingAngles` (`cod4_lnxded` 0x804b3ba) on the 64-bit x87 stack: CoD2's rules, angles
+/// folded in floats. The swing is kept, the step's scale off the stored `|swing|` (0x804b474); a
+/// body within its tolerance returns at once (0x804b54c); the clamp reads the unstored angle.
 fn swing_angles_cod4(
     dest: f32,
     tolerance: f32,
@@ -567,10 +544,8 @@ fn angle_subtract_cod4(a: f32, b: f32) -> f32 {
     fold180_cod4(F80::from_f32(a) - F80::from_f32(b)).to_f32()
 }
 
-/// 1.7's `AngleNormalize360` (`cod4_lnxded` 0x8190540), unrounded: `x = a *
-/// 0.0027777778f`, less its floor stored as a float, times 360, less 360
-/// once it reaches 360 (0x8190580..0x819058a). A hair under 0 comes back a
-/// hair under 360, which stores as 360.0.
+/// 1.7's `AngleNormalize360` (`cod4_lnxded` 0x8190540, 0x8190580..0x819058a), unrounded: the floor
+/// is stored as a float. A hair under 0 comes back a hair under 360, which stores as 360.0.
 fn normalize360_cod4(a: f32) -> F80 {
     let x = F80::from_f32(a) * F80::from_f32(1.0 / 360.0);
     let v = (x - x.floor()) * F80::from_f32(360.0);
@@ -667,11 +642,9 @@ pub struct BodySlope {
     pub waist_pitch: f32,
 }
 
-/// A UO rider's seat as the controllers read it: the seat tag's world
-/// angles, which `G_PlayerVehiclePositionAndBlend` (game.mp.uo 0x9048f)
-/// writes into the client's record (`+0x3f4`) and the entity's
-/// `r.currentAngles`, and whether the seat holds a weapon
-/// (`BG_AllowPlayerWeaponAtVehiclePos` 0x23148: a four-wheel's seat 3).
+/// A UO rider's seat: the seat tag's world angles, which `G_PlayerVehiclePositionAndBlend`
+/// (game.mp.uo 0x9048f) writes into the client's record (`+0x3f4`) and `r.currentAngles`, and
+/// whether the seat holds a weapon (0x23148: a four-wheel's seat 3).
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct BodySeat {
     /// Engine degrees, `AxisToAngles` of the tag's axis.
@@ -728,17 +701,9 @@ impl BodySeat {
     }
 }
 
-/// `G_PlayerVehiclePositionAndBlend`'s goal weights (game.mp.uo 0x9048f)
-/// on a rider's `turretanim` legs anim, for a four-wheel's seats 1..3, an
-/// artillery piece's and a tank's seat 2: under the anim's child at
-/// `numChildren / 2`, its own middle child at `1 - s` and, for a
-/// four-wheel's seat 1 or 3, an end child at `s = min(|steer| / full, 1)`
-/// (`full` [`BodySeat::steer_full`]), the last for a positive steer and
-/// the first for a negative, in the engine's child order (the file's
-/// reversed). The leaves and their weights; `None` where the engine sets
-/// none and the anim plays as the tree has it. The cgame's copy
-/// (0x30032fe0) sets the same goal weights. docs/research/coduo-vehicles.md
-/// 13.
+/// `G_PlayerVehiclePositionAndBlend`'s goal weights (game.mp.uo 0x9048f, cgame 0x30032fe0;
+/// coduo-vehicles.md 13) on a rider's `turretanim` legs anim: the leaves and their weights in the
+/// engine's child order, the file's reversed. `None` where the anim plays as the tree has it.
 pub fn seat_leaves(
     anims: &PlayerAnims,
     legs_anim: i32,
@@ -793,20 +758,9 @@ pub fn seat_inputs(
     Some((node, seat_leaves(anims, legs_anim, seat)?))
 }
 
-/// The server's seat blend as the engine plays it: each frame
-/// `G_PlayerVehiclePositionAndBlend` (game.mp.uo 0x9048f) clears the legs
-/// anim's tree to goal 0 at once and sets [`seat_leaves`]' goal weights
-/// at a rate of `1 / (10 |goal - weight|)`, which the setter turns into a
-/// goal time of `|goal - weight|` times that: every leaf runs in a straight
-/// line to its goal over 100 ms from where the frame found it (a new
-/// node's from none), and a leaf no longer set lands on 0 at the next
-/// frame's step
-/// (docs/research/coduo-vehicles.md 11.4, cod11-movers.md 15.7.4). The cgame's copy sets its goals over one frame, so a drawn rider
-/// plays the goal weights. The node a legs change leaves keeps its leaves:
-/// nothing clears them, the old legs clip fades out on them
-/// (coduo-vehicles.md 13.7, "The glide back"), and they wait on their goals
-/// for a return to it ([`Self::fade_held`]; coduo-vehicles.md 14, "The
-/// seat blend's ramp").
+/// The server's seat blend (docs/research/coduo-vehicles.md 14, "The seat blend's ramp"; game.mp.uo
+/// 0x9048f): each leaf runs to its goal over 100 ms, one no longer set drops to 0 at the next step.
+/// The node a legs change leaves is kept ([`Self::fade_held`]). A drawn rider plays the goals.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SeatRamp {
     node: Option<usize>,
@@ -843,11 +797,9 @@ impl SeatRamp {
         }
     }
 
-    /// One end frame's goals at `now_ms`: [`seat_inputs`]' node and leaves,
-    /// `None` for a body with no seat blend. `motion` is
-    /// [`PlayerAnims::leaf_motion`]: a leaf it knows starts its node time at
-    /// 0 whenever it is set from no weight, as the engine allocates it
-    /// afresh (UO `coduo_lnxded` 0x80c05a2, cod11-combat.md 3.1).
+    /// One end frame's goals at `now_ms` ([`seat_inputs`]), `None` for a body with no seat blend.
+    /// `motion` is [`PlayerAnims::leaf_motion`]: a leaf it knows starts its node time at 0 whenever
+    /// it is set from no weight (UO `coduo_lnxded` 0x80c05a2, cod11-combat.md 3.1).
     pub fn set(
         &mut self,
         goal: Option<(usize, Vec<(usize, f32)>)>,
@@ -884,10 +836,8 @@ impl SeatRamp {
             return;
         };
         if self.node != Some(node) {
-            // A node just entered: its leaves ramp from the weights it
-            // still holds (the node last left's), none if it was never set,
-            // as on any other frame (coduo-vehicles.md 14, "The seat
-            // blend's ramp").
+            // A node just entered: its leaves ramp from the weights it still holds, none if it was
+            // never set (coduo-vehicles.md 14, "The seat blend's ramp").
             self.node = Some(node);
             self.leaves.clear();
             self.times.clear();
@@ -933,12 +883,9 @@ impl SeatRamp {
         self.start_ms = now_ms;
     }
 
-    /// Stills the node last left once `weighted` says its legs node has
-    /// faded to 0: the step then snaps each leaf to its goal, frees those
-    /// whose goal is 0 and steps no time under it (UO `coduo_lnxded`
-    /// 0x80bcc1e, 0x80bca32, 0x80bd884), so a return to it ramps from
-    /// those goals and resumes the times where they stopped
-    /// (coduo-vehicles.md 14, "The seat blend's ramp").
+    /// Stills the node last left once `weighted` says its legs node has faded to 0: each leaf snaps
+    /// to its goal and no time steps under it (UO `coduo_lnxded` 0x80bcc1e, 0x80bca32, 0x80bd884;
+    /// coduo-vehicles.md 14, "The seat blend's ramp").
     pub fn fade_held(&mut self, weighted: impl Fn(usize) -> bool) {
         let last_ms = self.last_ms;
         let Some(h) = self.held.as_mut().filter(|h| !h.still) else {
@@ -1018,11 +965,9 @@ impl Controllers {
         Some(Self::body(Split::V1_1, a, input, slope))
     }
 
-    /// The controls a patch's hook computes for a body that is not a rider:
-    /// 1.1's [`Self::new`]; 1.5's 0x1a389 (`game.mp.i386.so` 1.5b) zero for
-    /// a mounted body (`eFlags & 0xc000`), else the newer split; UO's
-    /// 0x1e761 (game.mp.uo) the newer split whatever the mount.
-    /// docs/research/coduo-vehicles.md 14, "The controllers".
+    /// For a body that is not a rider (docs/research/coduo-vehicles.md 14, "The controllers"):
+    /// 1.1's [`Self::new`]; 1.5's (`game.mp.i386.so` 1.5b 0x1a389) zero for a mounted body, else
+    /// the newer split; UO's (game.mp.uo 0x1e761) the newer split whatever the mount.
     pub fn target(
         rules: MoveRules,
         a: &BodyAngles,
@@ -1036,11 +981,9 @@ impl Controllers {
         }
     }
 
-    /// CoD2's (`BG_Player_DoControllers`, Mac 0x182b82, `cod2_lnxded`
-    /// 0x80db362): zero for a gunner (`eFlags & 0x300`, here
-    /// [`EF_MOUNTED`]), else 1.5's split with CoD2's lean. The caller eases
-    /// toward it ([`Self::ease_toward`]), as CoD2 does at 0.36 a ms.
-    /// docs/research/cod2-player-anims.md 6.
+    /// CoD2's (`BG_Player_DoControllers`, Mac 0x182b82, `cod2_lnxded` 0x80db362;
+    /// docs/research/cod2-player-anims.md 6): zero for a gunner, else 1.5's split with CoD2's lean.
+    /// The caller eases toward it.
     pub fn cod2(a: &BodyAngles, input: &BodyInput, slope: &BodySlope) -> Self {
         if input.mounted() {
             return Self::default();
@@ -1048,10 +991,8 @@ impl Controllers {
         Self::body(Split::Cod2, a, input, slope)
     }
 
-    /// CoD4's (1.7's `BG_Player_DoControllersInternal`, `cod4_lnxded`
-    /// 0x804cf90): CoD2's split and twist with the lean's shift and roll
-    /// scales read off `lean`'s dvars, the climbs at CoD4's movetypes.
-    /// The caller eases toward it at 0.36 a ms. cod4-player-anims.md 8.
+    /// CoD4's (`BG_Player_DoControllersInternal`, `cod4_lnxded` 0x804cf90; cod4-player-anims.md 8):
+    /// CoD2's with the lean's scales off `lean`'s dvars. The caller eases toward it at 0.36 a ms.
     pub fn cod4(
         a: &BodyAngles,
         input: &BodyInput,
@@ -1073,9 +1014,8 @@ impl Controllers {
             Split::Cod4(..) => MOVETYPE_CLIMB_COD4,
             _ => MOVETYPE_CLIMB,
         };
-        // 1.7's `AnglesSubtract` folds each difference in floats
-        // (`cod4_lnxded` 0x819397a, called at 0x804d019 and 0x804d02c;
-        // `iw3mp.exe` 0x561530).
+        // 1.7's `AnglesSubtract` folds in floats (`cod4_lnxded` 0x819397a, called at 0x804d019 and
+        // 0x804d02c; `iw3mp.exe` 0x561530).
         let sub = |a: f32, b: f32| fold_sub(split, a, b).unwrap_or_else(|| angle_subtract(a, b));
         if a.movetype & climb == 0 {
             t[0] = a.pitch;
@@ -1092,11 +1032,9 @@ impl Controllers {
         Self::split(split, t, h, l, legs_off, prone, crouch, slope)
     }
 
-    /// A UO rider's (`eFlags` 0x100000, game.mp.uo 0x1e761): the body's frame
-    /// is the seat tag (`r.currentAngles`, [`BodySeat::angles`]), so
-    /// `tag_origin` takes no turn; the torso faces the tag, or the view in
-    /// the one seat that holds a weapon; the head faces the view, a yaw past
-    /// 90 off the torso folded back in front of it.
+    /// A UO rider's (game.mp.uo 0x1e761): the body's frame is the seat tag, so `tag_origin` takes
+    /// no turn; the torso faces the tag, or the view in the seat that holds a weapon; the head
+    /// faces the view, a yaw past 90 off the torso folded in front.
     pub fn rider(input: &BodyInput, seat: &BodySeat, slope: &BodySlope) -> Self {
         let tag = seat.angles;
         let torso = if seat.weapon { input.view } else { tag };
@@ -1154,12 +1092,6 @@ impl Controllers {
                     roll
                 };
             }
-            // 1.5's and UO's: the roll scaled 0.8 standing and 1.5
-            // crouched leaning right, 1.25 leaning left, the head's halved
-            // prone; the shift 2.5 a unit of lean whatever the stance.
-            // CoD2's: the shift 2.5 a unit of lean right whatever the
-            // stance, 5 left standing, 12.5 left crouched; the roll 1.25
-            // but crouched leaning right, the head's halved prone.
             Split::Cod2 => {
                 t[2] = roll;
                 h[2] = roll;
@@ -1282,11 +1214,8 @@ impl Controllers {
         rules != MoveRules::V1_1
     }
 
-    /// 1.7's ease (`BG_Player_DoControllersInternal`, `cod4_lnxded`
-    /// 0x804d5de..0x804d6dc): [`Self::ease_toward`]'s rules for the angles,
-    /// but the step `(float)frametime * 0.36f` and each difference kept on
-    /// the 64-bit stack, the stepped angle stored once; `tag_origin`'s
-    /// translation as [`Self::ease_toward`] moves it.
+    /// 1.7's ease (`cod4_lnxded` 0x804d5de..0x804d6dc): [`Self::ease_toward`]'s, but the step and
+    /// each difference stay on the 64-bit stack and the stepped angle is stored once.
     pub fn ease_toward_cod4(&mut self, target: &Controllers, frametime_ms: i32) {
         let step = F80::from_f32(frametime_ms as f32) * F80::from_f32(0.36);
         let ease = |cur: &mut [f32; 3], goal: &[f32; 3]| {
@@ -1314,13 +1243,9 @@ impl Controllers {
         self.origin_trans = trans.origin_trans;
     }
 
-    /// One run of 1.5's and UO's `BG_Player_DoControllers` (game.mp.uo
-    /// 0x1f2fe, 1.5b 0x1ad71; cgame uo 0x30005730, 1.5 0x300051c0) over
-    /// `frametime_ms`: every control angle, `tag_origin`'s included, steps
-    /// toward its target by at most `0.36 * frametime` degrees, each
-    /// component on its own and with no wrap (0x1f107), and `tag_origin`'s
-    /// translation moves toward its target by at most `0.1 * frametime`
-    /// units along the line between them (`BG_LerpOffset` 0x1f1e7).
+    /// 1.5's and UO's `BG_Player_DoControllers` (game.mp.uo 0x1f2fe, 1.5b 0x1ad71; cgame uo
+    /// 0x30005730, 1.5 0x300051c0): each angle on its own, no wrap (0x1f107), at 0.36 degrees a ms;
+    /// `tag_origin`'s translation at 0.1 units a ms along the line (`BG_LerpOffset` 0x1f1e7).
     pub fn ease_toward(&mut self, target: &Controllers, frametime_ms: i32) {
         let ft = frametime_ms as f32;
         let step = 0.36 * ft;
@@ -1356,11 +1281,9 @@ impl Controllers {
     }
 }
 
-/// Which `BG_Player_DoControllers` split a body is posed by: 1.1's
-/// (0x2ba74), 1.5's and UO's, which differ in the lean and the prone
-/// twist (docs/research/coduo-vehicles.md 14, "The controllers"), or
-/// CoD2's, 1.5's with its own lean (cod2-player-anims.md 6), or CoD4's,
-/// CoD2's with the lean off its dvars (cod4-player-anims.md 8).
+/// Which `BG_Player_DoControllers` split poses a body: 1.1's (0x2ba74), 1.5's and UO's
+/// (docs/research/coduo-vehicles.md 14, "The controllers"), CoD2's (cod2-player-anims.md 6) or
+/// CoD4's (cod4-player-anims.md 8). They differ in the lean and the prone twist.
 #[derive(Clone, Copy, PartialEq)]
 enum Split {
     V1_1,
@@ -1386,26 +1309,18 @@ fn q_rsqrt(x: f32) -> f32 {
     y * (1.5 - 0.5 * x * y * y)
 }
 
-/// `YawToQuaternion` ⊗ `PitchToQuaternion` ⊗ `RollToQuaternion`, the order
-/// `G_DObjSetControlTagAngles` and `G_DObjSetLocalTag` compose them in
-/// (0x6721c, 0x67128): pitch down positive about Y, yaw left positive about
-/// Z, roll right-side-down positive about X.
+/// The order `G_DObjSetControlTagAngles` and `G_DObjSetLocalTag` compose them in (0x6721c,
+/// 0x67128): pitch down positive about Y, yaw left positive about Z, roll right-side-down positive
+/// about X.
 fn control_quat([p, y, r]: [f32; 3]) -> Quat {
     Quat::from_rotation_z(y.to_radians())
         * Quat::from_rotation_y(p.to_radians())
         * Quat::from_rotation_x(r.to_radians())
 }
 
-/// Poses [`Controllers`] onto `pose`. Call after the clips and before
-/// `skin_matrices`.
-///
-/// `tag_origin`'s local tag replaces its local rotation and translation. A
-/// control bone's rotation replaces its local one and turns it in model
+/// Poses [`Controllers`] onto `pose`; call after the clips. A control turns its bone in model
 /// space: its world rotation is the control's times its parent's
-/// (`docs/research/cod11-combat.md` 16.3). The bones are walked parent
-/// first, so each is measured off the bends above it, and `set_local_rot`
-/// overwrites, so nothing accumulates across frames. Missing bones are
-/// skipped.
+/// (`docs/research/cod11-combat.md` 16.3), so the bones go parent first. Missing bones are skipped.
 pub fn apply_controllers(pose: &mut PoseBuffer, skel: &Skeleton, c: &Controllers) {
     if let Some(bi) = skel.bone_index("tag_origin") {
         let record = Record::tag(c.origin, c.origin_trans, false);
@@ -1443,12 +1358,9 @@ fn is_aim_group(tree: &AnimTree, node: usize) -> bool {
         })
 }
 
-/// The leaf a UO vehicle seat group (`vehicleJeepDriverIdle`,
-/// `vehicleJeepGunnerAim`) plays with the hull's steer and the gun level:
-/// `G_PlayerVehiclePositionAndBlend` (game.mp.uo 0x9048f) takes the group's
-/// child at `numChildren / 2` and gives that one's middle child the weight
-/// `1 - min(|steer| / 45, 1)`, an end child the rest, in the engine's child
-/// order (the file's reversed). docs/research/coduo-vehicles.md 11.4.
+/// The leaf a UO vehicle seat group plays with no steer and the gun level
+/// (`G_PlayerVehiclePositionAndBlend`, game.mp.uo 0x9048f; docs/research/coduo-vehicles.md 11.4):
+/// the middle child of the child at `numChildren / 2`.
 pub fn seat_group_leaf(tree: &AnimTree, node: usize) -> usize {
     let mut node = node;
     for _ in 0..8 {
@@ -1506,11 +1418,9 @@ pub struct PoseInputs<'a> {
     pub turret_left: Option<(usize, &'a [TurretRow])>,
     /// `None` for a mounted or dead body.
     pub controllers: Option<Controllers>,
-    /// A UO rider's [`seat_leaves`]: each node they were set under with its
-    /// leaves and their weights, played in place of any layer of either
-    /// channel on that node (the torso of a `both` anim shares it). The
-    /// current seat's comes first, then the node a seat change left, which
-    /// the old legs clip fades out on.
+    /// A UO rider's [`seat_leaves`] by node, played in place of any layer of either channel on it.
+    /// The current seat's comes first, then the node a seat change left, on which the old legs clip
+    /// fades out.
     pub seat_leaves: Vec<(usize, Vec<(usize, f32)>)>,
     /// Under [`Self::node_time`], the node time of each seat leaf that steps
     /// one of its own ([`SeatRamp::leaf_times`]); a leaf not listed samples
@@ -1527,16 +1437,9 @@ pub struct PoseInputs<'a> {
     pub binds: Option<&'a crate::skeleton::BindCache>,
 }
 
-/// The legs and torso clips as the tree walk blends `main`'s two nodes
-/// (`PoseBuffer::blend_nodes`), then the controllers. `pl_*`/`pb_*` clips
-/// key the whole body and `pt_*` only the upper body, so a bone the torso
-/// clip does not key takes the legs' pose, and one it keys takes the torso's
-/// with the legs' at the legs node's 0.01 (player-model-anim-system.md,
-/// "Legs/torso split"; cod11-movers.md 15.7.5).
-///
-/// `clip` resolves a clip name to the loaded xanim. The server's hit and
-/// tag poses go through this, the client's drawn bodies through
-/// [`pose_player_drawn`].
+/// The legs and torso clips as the tree walk blends `main`'s two nodes, then the controllers
+/// (player-model-anim-system.md, "Legs/torso split"; cod11-movers.md 15.7.5): a bone the torso clip
+/// keys takes the torso's pose with the legs' at the legs node's 0.01. `clip` resolves a clip name.
 pub fn pose_player(
     skel: &Skeleton,
     inputs: &PoseInputs,
@@ -1577,12 +1480,8 @@ fn pose_player_onto(
     });
     match inputs.turret_leaves.is_some() || fading_left {
         true => {
-            // The turret anim's group poses by the rows its placement
-            // weighted, and a turret group still blending out, past a
-            // dismount too, by the rows its own placement left
-            // (`turret_left`); any other clip, the one the mount blends out
-            // of included, poses as itself. Every leaf takes its group's
-            // time (UO 0x80bd7e4).
+            // The turret anim's group, and one a dismount left (`turret_left`), pose by the rows
+            // their placement weighted. Every leaf takes its group's time (UO 0x80bd7e4).
             let layers = &inputs.legs_layers;
             for l in layers {
                 let node = inputs.anims.index.node_id(l.index);
@@ -1671,10 +1570,9 @@ pub struct Leaf {
     pub weight: f32,
 }
 
-/// The tree [`pose_player`] blends, unsampled: `main`'s legs and torso
-/// nodes, each its weight and its leaves in anim index order, a leaf at its
-/// node time under [`PoseInputs::node_time`], else off its seconds. `None`
-/// for a gunner's or a rider's legs, whose rows this does not carry.
+/// The tree [`pose_player`] blends, unsampled: `main`'s legs and torso nodes, each its weight and
+/// its leaves in anim index order. `None` for a gunner's or a rider's legs, whose rows this does
+/// not carry.
 pub fn player_leaves(
     inputs: &PoseInputs,
     mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
@@ -1736,9 +1634,8 @@ fn layer_clips(
     clip: &mut impl FnMut(&str) -> Option<Arc<XAnim>>,
 ) -> Vec<(Arc<XAnim>, f64, f32)> {
     let mut out = Vec::new();
-    // The walk visits a node's children in anim index order (`cod_lnxded`
-    // 0x80bbea8, UO 0x80bd899), which sets the order its sums round in
-    // (cod11-combat.md 3.1).
+    // Children in anim index order (`cod_lnxded` 0x80bbea8, UO 0x80bd899), which sets the order the
+    // sums round in (cod11-combat.md 3.1).
     let mut layers: Vec<&crate::animclock::Layer> = layers.iter().collect();
     layers.sort_by_key(|l| l.index);
     for l in layers {
@@ -1985,9 +1882,7 @@ main
         assert!(first.abs_diff_eq(world_rot_of(&pose, &skel, up), 1e-5));
     }
 
-    /// `tag_origin`'s local tag turns the whole body by the legs' yaw off
-    /// the view and shifts it by the lean; the spine's yaw controllers turn
-    /// it back by the torso's, so `back_up` ends at the torso's yaw.
+    /// `back_up` ends at the torso's yaw.
     #[test]
     fn the_local_tag_turns_the_body_to_the_legs_and_the_spine_back() {
         let m = spine_fixture();
@@ -2011,9 +1906,7 @@ main
         assert!(near(yaw_of("back_up"), 10.0), "{}", yaw_of("back_up"));
     }
 
-    /// `BG_SwingAngles` on the pitch channel at the server's 50 ms frame:
-    /// the first step covers `51 * 0.05 * 50 * 0.15` of a flip to 85, and
-    /// the swing lands on `0.6 * 85` seven frames later (combat doc 16.3).
+    /// Combat doc 16.3: the first step covers `51 * 0.05 * 50 * 0.15` of a flip to 85.
     #[test]
     fn the_torso_pitch_eases_after_the_view() {
         let (mut s, input) = standing([85.0, 0.0, 0.0]);
@@ -2048,8 +1941,7 @@ main
         assert_eq!(r.pitch, 0.0);
     }
 
-    /// A short frame cannot leave the torso more than 45 degrees off its
-    /// destination: the clamp puts it 44 inside.
+    /// The clamp puts it 44 inside.
     #[test]
     fn the_torso_pitch_is_clamped_to_45_off_the_view() {
         let (mut s, input) = standing([85.0, 0.0, 0.0]);
@@ -2060,8 +1952,7 @@ main
         assert!(near(up.pitch, 360.0 - 7.0), "{up:?}");
     }
 
-    /// The torso yaw always swings, at `bg_swingSpeed` 0.2: a 50 ms step is
-    /// `max(|d| * 0.5, 5)`. The idle legs hold until the view is 40 off them.
+    /// A 50 ms step is `max(|d| * 0.5, 5)`.
     #[test]
     fn the_torso_turns_with_the_view_and_the_idle_legs_wait_for_40() {
         let (mut s, input) = standing([0.0, 30.0, 0.0]);
@@ -2088,10 +1979,6 @@ main
         assert!(!s.legs_yawing);
     }
 
-    /// A moving body's legs always follow, toward the view plus
-    /// `movementDir`, and its torso toward the view plus 0.3 of it; a strafe
-    /// anim's legs face the view; prone legs snap to their heading; a
-    /// mounted body snaps everything to the view.
     #[test]
     fn the_legs_follow_their_heading_by_movetype() {
         let run = BodyInput {
@@ -2144,9 +2031,7 @@ main
         assert!(Controllers::new(&s, &mounted, &BodySlope::default()).is_none());
     }
 
-    /// UO's updater swings all three angles for a rider unless his seat
-    /// allows his weapon, and an armed one's legs toward the seat's yaw:
-    /// only the legs' flag shows it, on the frame he gets out.
+    /// Only the legs' flag shows it, on the frame he gets out.
     #[test]
     fn a_uo_riders_seat_decides_whether_his_legs_swing_out() {
         use crate::net::flags::EF_IN_VEHICLE_V22;
@@ -2184,10 +2069,8 @@ main
         assert_eq!(SeatWeapon::of(1, 2, 5, 0.0), SeatWeapon::Barred);
     }
 
-    /// The split: the back takes the torso pitch 0.2 / 0.3 / 0.5 and its yaw
-    /// off the legs 0.4 / 0.4 / 0.2, the neck and head 0.3 / 0.7 of the view
-    /// past the torso, and `tag_origin` the legs' yaw off the view, so the
-    /// yaws sum to nothing and the head faces the view.
+    /// The back takes the pitch 0.2 / 0.3 / 0.5 and its yaw off the legs 0.4 / 0.4 / 0.2, the neck
+    /// and head 0.3 / 0.7 of the view past the torso.
     #[test]
     fn the_controllers_split_pitch_and_yaw_between_back_and_head() {
         let a = BodyAngles {
@@ -2213,10 +2096,8 @@ main
         assert_eq!(c.origin_trans, Vec3::ZERO);
     }
 
-    /// The lean through `GetLeanFraction`: 46.25 degrees of roll at full
-    /// lean, split 0.5 / 0.5 / -0.6 down the back with the head countering
-    /// 0.3, 3.75 on `tag_origin` and a one-unit shift; crouched it is 1.5
-    /// times (1.8 to the left) and the shift 1.5, prone the shift 2.5.
+    /// 46.25 degrees of roll at full lean, split 0.5 / 0.5 / -0.6 down the back; crouched 1.5 times
+    /// (1.8 to the left).
     #[test]
     fn the_lean_rolls_the_back_and_shifts_the_body() {
         let a = BodyAngles::default();
@@ -2254,10 +2135,8 @@ main
         assert!(near(c.head[2], roll * 0.5 * -0.3));
     }
 
-    /// 1.5's and UO's split (game.mp.uo 0x1e761, 1.5b 0x1a389): the roll
-    /// 0.8 times standing and 1.5 crouched to the right, 1.25 to the
-    /// left, the shift 2.5 in every stance, and prone the torso's twist
-    /// swings `tag_origin` round by `(-24 (1 - cos), -12 sin)`.
+    /// game.mp.uo 0x1e761, 1.5b 0x1a389: prone, the torso's twist swings `tag_origin` round by
+    /// `(-24 (1 - cos), -12 sin)`.
     #[test]
     fn the_later_split_scales_the_lean_and_swings_the_prone_twist() {
         let a = BodyAngles::default();
@@ -2303,8 +2182,6 @@ main
         assert!(near(c.origin_trans.x, 0.0) && near(c.origin_trans.y, 0.0));
     }
 
-    /// A mounted body: 1.1 runs no controls, 1.5 aims them all at zero,
-    /// UO computes them as on foot.
     #[test]
     fn each_patch_treats_a_gunner_its_own_way() {
         let a = BodyAngles {
@@ -2326,9 +2203,7 @@ main
         assert!(near(c.neck[0], 10.0 * 0.3), "{c:?}");
     }
 
-    /// 1.5's and UO's hook steps every control angle 0.36 degrees a ms
-    /// toward its target, component by component and without a wrap, and
-    /// `tag_origin`'s translation 0.1 units a ms along the line.
+    /// 0.36 degrees and 0.1 units a ms.
     #[test]
     fn the_controls_ease_at_the_hooks_rates() {
         let target = Controllers {
@@ -2360,12 +2235,7 @@ main
         assert!((half.origin_trans.length() - 1.0).abs() < 0.01, "{half:?}");
     }
 
-    /// The server's seat blend: every goal runs there in a straight line
-    /// over 100 ms from where the frame found it, a zero weight (a new
-    /// node's too) from a thousandth of its goal; a leaf no longer set drops
-    /// to 0 at the next step. The node left keeps its ramp; once its legs
-    /// node fades out its leaves sit on their goals, and a return to it
-    /// ramps from there.
+    /// A zero weight starts from a thousandth of its goal.
     #[test]
     fn the_seat_blend_ramps_over_100_ms() {
         let w = |r: &SeatRamp, t: i32, i: usize, leaf: usize| {
@@ -2399,8 +2269,6 @@ main
         assert!(close(w(&r, 1200, 0, 3), 0.4) && w(&r, 1250, 0, 3) == 0.0);
     }
 
-    /// The node left keeps stepping its leaves' times until its legs node
-    /// fades out; from then they stand still, and a return resumes them.
     #[test]
     fn a_faded_seat_node_s_leaf_times_stand_still() {
         let motion = |_| Some((1.0, true));
@@ -2423,10 +2291,7 @@ main
         assert!(near(time(&r, 1400).unwrap(), 0.15));
     }
 
-    /// A seat leaf's node time starts at 0 on the frame it is given weight
-    /// from none and steps every frame after, through a reweight; one set
-    /// again after its weight reached 0 starts over, and a leaf with no
-    /// known clip keeps none.
+    /// One set again after its weight reached 0 starts over.
     #[test]
     fn a_seat_leaf_steps_its_own_time_from_its_allocation() {
         let motion = |leaf: usize| match leaf {
@@ -2461,9 +2326,6 @@ main
         assert_eq!(time(&r, 1250, 1), Some(t));
     }
 
-    /// Prone halves (down) or quarters (up) the torso pitch onto `back_up`
-    /// alone; the slope bends `back_low` and `pelvis` against each other
-    /// and tips `tag_origin` by the torso's pitch, raised by its height.
     #[test]
     fn prone_puts_the_pitch_on_back_up_and_the_slope_on_the_pelvis() {
         let a = BodyAngles {
@@ -2522,9 +2384,7 @@ main
 }
 "#;
 
-    /// A parked jeep's driver and gunner play their groups' level leaves,
-    /// the ones `G_PlayerVehiclePositionAndBlend` weights 1 at no steer,
-    /// not the bind pose a group without a clip left the body in.
+    /// The leaves `G_PlayerVehiclePositionAndBlend` weights 1 at no steer.
     #[test]
     fn a_seat_group_plays_its_level_leaf() {
         let t = AnimTree::parse(JEEP_SAMPLE).unwrap();
@@ -2543,10 +2403,6 @@ main
         assert!(!t.nodes[legs].complete);
     }
 
-    /// A rider's body is framed by the seat tag: facing it, no control
-    /// turns; the driver's torso stays on the tag while the head turns to
-    /// the view, a look behind folded in front; the four-wheel's seat 3
-    /// turns the torso with the view.
     #[test]
     fn a_rider_turns_the_head_off_the_seat_tag() {
         let tag = [0.0, 75.0, -0.85];
@@ -2676,9 +2532,7 @@ main
         assert_eq!(gunner, Controllers::default());
     }
 
-    /// CoD2's updater holds a mantling body's pitch level only while the
-    /// mantle is its one flag (`cmpl $0x4000`, 0x80daf19), and swings its
-    /// legs at the view.
+    /// `cmpl $0x4000`, 0x80daf19.
     #[test]
     fn cod2_mantle_levels_the_pitch_only_alone() {
         let swing = |alone: bool| {
@@ -2717,9 +2571,7 @@ main
         assert!(near(clamped(Updater::Cod2(Mantle::default())), 55.0));
     }
 
-    /// 1.7's updater swings the torso pitch toward twice the view's
-    /// (0x804cefe), CoD2's toward 0.6 of it; CoD4's split then counters
-    /// it on the neck and head.
+    /// 0x804cefe; CoD2's goes toward 0.6 of it. CoD4's split counters it on the neck and head.
     #[test]
     fn cod4_torso_pitches_twice_the_view() {
         let settle = |updater: Updater, pitch: f32| {
@@ -2747,11 +2599,7 @@ main
     mod uo {
         use super::*;
 
-        /// `G_PlayerVehiclePositionAndBlend`'s weights on UO's stock tree: the
-        /// jeep driver blends toward `turnL` for a left (positive) steer and
-        /// `turnR` for a right, all the way at 45; the jeep gunner's and the
-        /// tank gunner's groups play their middle leaf whatever the aim; the
-        /// passenger's plain clip and a tank driver get none.
+        /// The jeep driver blends toward `turnL` for a left (positive) steer, all the way at 45.
         #[test]
         fn a_rider_plays_the_seat_blend_of_his_seat() {
             let Some(fs) = crate::testing::uo_fs() else {

@@ -62,12 +62,9 @@ pub struct BrushPlanes {
     pub model: u32,
 }
 
-/// One collision triangle of a static xmodel, in its model's frame (in the
-/// world for [`StaticModels::loose`]). Retail's server clips
-/// static models as the bare start-to-end segment of a trace, whatever box
-/// or capsule the trace carries, one surface at a time against
-/// `contents & mask` (docs/research/cod11-mantle.md, "Static models are
-/// clipped as a segment"); the sweep shape never touches these.
+/// One collision triangle of a static xmodel, in its model's frame ([`StaticModels::loose`]: the
+/// world's). Retail's server clips static models as a trace's bare segment, whatever its shape, one
+/// surface at a time (docs/research/cod11-mantle.md, "Static models are clipped as a segment").
 #[derive(Clone, Copy, Debug)]
 pub struct ModelTri {
     /// Wound so `cross(b - a, c - a)` is the surface's outward normal.
@@ -100,10 +97,8 @@ pub enum Prim {
     Clip(u32),
 }
 
-/// A game's own clip of the world (model 0), traced in place of the BVH and
-/// leaf walk this module builds from a [`MapWorld`](crate::mapworld::MapWorld): CoD2's
-/// `vcod_cod2::collision::ClipMap`. The world's other models still clip
-/// here.
+/// A game's own clip of the world (model 0), traced in place of the BVH and leaf walk this module
+/// builds: CoD2's `vcod_cod2::collision::ClipMap`. The other models still clip here.
 pub trait WorldClip: Send + Sync {
     /// A sweep of the box `mins..maxs` from `start` to `end` under `mask`;
     /// `start == end` is a position test.
@@ -130,10 +125,9 @@ pub struct Trace {
     pub allsolid: bool,
     /// What the reported contact is against, for diagnostics (`describe`).
     pub hit: Option<Prim>,
-    /// The hit's unclamped enter fraction. Only the posed brushes' clip
-    /// ([`clip_segment`]) reads it: of two surfaces a box touches at fraction
-    /// 0 it reports the one it sits closest to. The world's clips settle a
-    /// tie by retail's walk order instead.
+    /// The hit's unclamped enter fraction: of two surfaces a box touches at fraction 0 an entity's
+    /// clip reports the one it sits closest to. The world's clips settle a tie by retail's walk
+    /// order.
     enter: f32,
     /// The entity of the world copy the contact is on
     /// ([`CollisionWorld::set_world_copy`]); `hit` is then the copy's prim.
@@ -141,7 +135,6 @@ pub struct Trace {
 }
 
 impl Trace {
-    /// A trace that reached `end` untouched.
     pub fn clear(end: Vec3) -> Trace {
         Trace {
             fraction: 1.0,
@@ -167,15 +160,9 @@ pub enum Pusher {
     Copy(u32),
 }
 
-/// Where a world trace ends, as `CM_BoxTrace` (`cod_lnxded` 0x8056310)
-/// rounds it: the box is centred on `(mins + maxs) / 2`, the start and the
-/// end each shifted by it, the delta taken between the shifted points with
-/// the start stored as a float (0x80563d1-0x8056420), and the end point
-/// `start + fraction * delta` off the unshifted start, rounded once
-/// (0x8056887-0x80568c4). On a clear trace that is not `end` in the last
-/// bit (docs/research/cod11-player-clip.md 8.9). 1.5b's (0x805aba1) also
-/// stores the shifted end (0x805acdd), under [`Arith::Stored`]; the Windows
-/// clients keep it (CoDMP15.exe 0x4264d6, cod15-movement.md 8).
+/// Where `CM_BoxTrace` (0x8056310, 0x80563d1-0x8056420, 0x8056887-0x80568c4) ends a world trace
+/// (cod11-player-clip.md 8.9): the box's centre shifts both points, so a clear trace can miss `end`
+/// by a bit. 1.5b (0x805aba1) stores the shifted end (0x805acdd), Windows keeps it (0x4264d6).
 pub fn cm_endpos(
     start: Vec3,
     end: Vec3,
@@ -198,13 +185,9 @@ pub fn cm_endpos(
     )
 }
 
-/// Where `SV_Trace` puts a trace an entity's clip cut short of the
-/// world's, over the end point the entity's clip left: `start + fraction *
-/// (end - start)` off the unshifted points, each component rounded once.
-/// 1.1d keeps the delta on the x87 stack (`cod_lnxded` 0x8091a06..
-/// 0x8091a51); 1.5b and UO store it as a float (1.5b 0x809a45f..0x809a4d4,
-/// UO `coduo_lnxded` 0x809b457..0x809b4cc). Movers doc 22, "On 1.5b and
-/// United Offensive".
+/// `SV_Trace`'s end point for a trace an entity cut short, off the unshifted points. 1.1d keeps the
+/// delta on the stack (`cod_lnxded` 0x8091a06..0x8091a51), 1.5b and UO store it (1.5b
+/// 0x809a45f..0x809a4d4, UO 0x809b457..0x809b4cc; movers doc 22, "On 1.5b and United Offensive").
 fn sv_trace_endpos(start: Vec3, end: Vec3, fraction: f32, arith: Arith) -> Vec3 {
     let f = f64::from(fraction);
     Vec3::from(std::array::from_fn::<f32, 3, _>(|i| {
@@ -261,10 +244,8 @@ pub struct CollisionWorld {
     /// Brushes whose material carries [`CONTENTS_NODROP`], for
     /// [`Self::point_contents`] only: nothing clips against them.
     nodrop: Vec<Volume>,
-    /// Per lump-27 model, whether its brushes are in the clip. Retail holds
-    /// a submodel's brushes only through the entity that links them, so a
-    /// deleted `script_brushmodel` takes its brushes out; `set_model_linked`
-    /// is that unlink.
+    /// Per lump-27 model, whether its brushes are in the clip: retail holds them only through the
+    /// entity that links them, and `set_model_linked` is that unlink.
     model_linked: Vec<Live>,
     /// Per lump-27 model, the entity number a trace that ends on its brushes
     /// reports: the world's for model 0 and for any submodel the server has
@@ -395,14 +376,9 @@ impl WorldPatch {
 }
 
 impl CollisionWorld {
-    /// Which engine build's arithmetic every trace follows: 1.1d's, 1.5b's
-    /// and United Offensive's ([`Arith::Stored`]), whose unoptimized code
-    /// stores every float variable, or the Windows clients'
-    /// ([`Arith::Msvc`]). Under `Stored` a terrain point trace takes
-    /// `Terrain::point_clip_stored`, and every trace clips each patch as
-    /// its build makes it, which leaves cracks along other facet seams
-    /// (docs/research/bsp-ibsp59-format.md, "Patch collision on 1.5 and
-    /// UO").
+    /// Which build's rounding every trace follows. Under [`Arith::Stored`] each patch clips as
+    /// 1.5's and UO's build makes it, with cracks along other facet seams
+    /// (docs/research/bsp-ibsp59-format.md, "Patch collision on 1.5 and UO").
     pub fn set_arith(&self, arith: Arith) {
         self.arith.set(&self.stamp.change(), arith as u8);
     }
@@ -413,7 +389,6 @@ impl CollisionWorld {
         self.uo_client.set(&self.stamp.change(), u8::from(uo));
     }
 
-    /// [`Self::set_uo_client`]'s flag.
     pub fn uo_client(&self) -> bool {
         self.uo_client.on()
     }
@@ -443,10 +418,9 @@ pub fn test_world(extra: &[(Vec3, Vec3)]) -> CollisionWorld {
     synthetic_world(&[("textures/test/solid", CONTENTS_SOLID, 0)], &specs)
 }
 
-/// Test helper: [`test_world`]'s floor with a ramp rising `deg` degrees along
-/// +x from `x0` to `x1`, and level ground at the ramp's height beyond it. The
-/// slope arrives as loose triangles, which is the only way this module takes
-/// geometry that is not axis-aligned.
+/// [`test_world`]'s floor with a ramp rising `deg` degrees along +x from `x0` to `x1`, and level
+/// ground beyond it. The slope arrives as loose triangles, the only way in for geometry that is not
+/// axis-aligned.
 #[doc(hidden)]
 #[cfg(any(test, feature = "testing"))]
 pub fn ramp_test_world(deg: f32, x0: f32, x1: f32) -> CollisionWorld {
@@ -483,12 +457,9 @@ pub fn synthetic_world(
     synthetic_world_tris(materials, brushes, &[])
 }
 
-/// Test helper: [`test_world`]'s floor as model 0 plus one submodel per
-/// `submodels` box, each holding a single brush in the model's own local
-/// space. `entities` is the entity lump verbatim, since a submodel's
-/// classname and `"model" "*N"` are what place its brushes and decide
-/// whether they are solid at all. The only shape in which
-/// [`CollisionWorld::set_model_linked`] is observable.
+/// [`test_world`]'s floor as model 0 plus one submodel per `submodels` box, in its own space.
+/// `entities` is the entity lump verbatim: a submodel's classname and `"model" "*N"` place its
+/// brushes and decide whether they are solid.
 #[doc(hidden)]
 #[cfg(any(test, feature = "testing"))]
 pub fn submodel_test_world(entities: &str, submodels: &[([f32; 3], [f32; 3])]) -> CollisionWorld {

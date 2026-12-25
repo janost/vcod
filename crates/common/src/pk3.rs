@@ -55,11 +55,9 @@ thread_local! {
     static READ_LOG: std::cell::RefCell<Option<ReadLog>> = const { std::cell::RefCell::new(None) };
 }
 
-/// The paths whose reads (or [`Pk3Fs::touch`]es) marked a pak referenced
-/// while it was installed on a thread: a load's part that a later load
-/// reuses instead of reading again touches these, so the referenced lists
-/// come out the same. [`crate::laps::par_map`] carries the caller's log
-/// into its workers.
+/// The paths whose reads (or [`Pk3Fs::touch`]es) marked a pak while it was installed on a thread: a
+/// later load that reuses the part touches them, so the referenced lists come out the same.
+/// [`crate::laps::par_map`] carries the caller's log into its workers.
 #[derive(Clone, Default)]
 pub struct ReadLog(std::sync::Arc<Mutex<Vec<String>>>);
 
@@ -266,13 +264,9 @@ fn drop_outdated(paks: &mut Vec<PakInfo>, referenced: &[i32]) {
     });
 }
 
-/// A lookup key: case folded, a backslash read as a slash, as
-/// `FS_HashFileName` (coduo_lnxded 0x806077a) and `FS_FilenameCompare`
-/// (0x806161e) read one. UO's `fx/gmi_impacts.csv` names its explodes
-/// `fx\weapon\explosions\...`. A leading slash or backslash is dropped, as
-/// `FS_FOpenFileRead` skips it (CoDMP.exe 0x00429a70, CoDUOMP.exe 0x0042d760,
-/// coduo_lnxded 0x08061a74): UO's `fx/map_trenches/mortar_mz.efx` chains
-/// `/fx/map_trenches/mortar_mz_nest`.
+/// A lookup key: case folded, a backslash as a slash (`FS_HashFileName` coduo_lnxded 0x806077a,
+/// `FS_FilenameCompare` 0x806161e), a leading one dropped (`FS_FOpenFileRead`, CoDMP.exe
+/// 0x00429a70, CoDUOMP.exe 0x0042d760, coduo_lnxded 0x08061a74). UO's effect files use all three.
 fn path_key(path: &str) -> String {
     path.trim_start_matches(['/', '\\'])
         .to_lowercase()
@@ -293,11 +287,9 @@ fn retail_sort_key(file: &str) -> String {
     }
 }
 
-/// CoD2's `iwdsort` (cod2mp Mac 1.3 0x34412) as a key: names compare
-/// upper-cased with `\` and `:` read as `/`, and of two `localized_*` ones an
-/// English one sorts first (docs/research/cod2-iwi-iwd.md, "The search
-/// path"). Localized and plain archives never meet here: [`search_archives`]
-/// splits them.
+/// CoD2's `iwdsort` (cod2mp Mac 1.3 0x34412) as a key: upper case, `\` and `:` as `/`, and of two
+/// `localized_*` names an English one first (docs/research/cod2-iwi-iwd.md, "The search path").
+/// Localized and plain archives never meet here.
 fn iwd_sort_key(file: &str) -> String {
     let upper = file.to_ascii_uppercase().replace(['\\', ':'], "/");
     let foreign = upper.strip_prefix("LOCALIZED_").is_some_and(|rest| {
@@ -354,14 +346,9 @@ fn archives_in(dir: &Path, kind: ArchiveKind) -> Result<Vec<PathBuf>> {
     Ok(archives)
 }
 
-/// File `name` off the search path `FS_FOpenFileRead` walks over `dirs`,
-/// highest priority first: each directory's archives (`localized_*`
-/// aside), then its loose file; then every directory's `localized_*`
-/// archives. CoD4 1.7's `path` lists a home path's iwds, its directory,
-/// then the base path's (docs/research/cod4-handshake.md 14.1). A loose
-/// file is read only when `name` stays under its directory, and out of a
-/// `main/` only when 1.7 reads it there (`ban.txt`, a `.cfg`); an archive
-/// member that inflates past `MAX_ENTRY_BYTES` reads as missing.
+/// File `name` as `FS_FOpenFileRead` finds it over `dirs`, highest priority first: each directory's
+/// archives, then its loose file; then every directory's `localized_*` archives
+/// (cod4-handshake.md 14.1). Out of a `main/` a loose file must be one 1.7 reads there.
 pub fn read_search(dirs: &[PathBuf], kind: ArchiveKind, name: &str) -> Option<Vec<u8>> {
     read_search_limited(dirs, kind, name, MAX_ENTRY_BYTES)
 }
@@ -418,10 +405,8 @@ fn read_search_limited(
         .find_map(|p| member(&p))
 }
 
-/// The readable paks of `dirs` (lowest priority first, the base then a
-/// mod) in retail's search order, highest priority first: every directory's
-/// paks, the later directory's ahead, then every directory's `localized_*`
-/// paks the same way. A directory that does not exist adds nothing; an
+/// The readable paks of `dirs` (lowest priority first), highest priority first: every directory's
+/// paks, the later directory's ahead, then every directory's `localized_*` paks the same way. An
 /// unreadable pak is skipped.
 pub fn search_paks(dirs: &[&Path]) -> Vec<PakInfo> {
     search_archives(dirs, ArchiveKind::Pk3)
@@ -507,10 +492,8 @@ fn scan_archives(dirs: &[&Path], kind: ArchiveKind) -> Result<Vec<PakInfo>> {
     Ok(main)
 }
 
-/// What a read of the archive at `path` gave; `None`, warned about, for one
-/// that does not read (a half-finished download is the usual one), so the
-/// rest still loads. Out of file handles is an error instead: every pak
-/// after it would go missing.
+/// `None`, warned about, for an archive that does not read (a half-finished download), so the rest
+/// still loads. Out of file handles is an error: every pak after it would go missing.
 fn readable<T>(read: Result<T>, path: &Path, kind: ArchiveKind) -> Result<Option<T>> {
     match read {
         Ok(t) => Ok(Some(t)),
@@ -538,11 +521,9 @@ fn out_of_files(e: &anyhow::Error) -> bool {
     }
 }
 
-/// What `--vanilla` keeps of an install whose paks make it `proto`'s
-/// (`net::protocol::install_protocol_of`): the stock paks `FS_idPak` names
-/// (`net::download::is_stock_pak`, `localized_*` ones included) and, on
-/// United Offensive, `uo/uomappack00`, which a stock 1.51b server lists in
-/// `sv_pakNames` (crates/server/tests/fixtures/configstrings/mp_cassino-dm-uo-pure.txt).
+/// What `--vanilla` keeps: the stock paks `FS_idPak` names, `localized_*` ones included, and on UO
+/// `uo/uomappack00`, which a stock 1.51b server lists in `sv_pakNames`
+/// (crates/server/tests/fixtures/configstrings/mp_cassino-dm-uo-pure.txt).
 pub fn is_vanilla_pak(pak: &PakInfo, t: &crate::net::wire::Transport) -> bool {
     let name = pak.qualified_name();
     let uo = t.version == crate::net::protocol::PROTOCOL_V22.transport.version;
@@ -550,10 +531,8 @@ pub fn is_vanilla_pak(pak: &PakInfo, t: &crate::net::wire::Transport) -> bool {
         || (uo && name.eq_ignore_ascii_case("uo/uomappack00"))
 }
 
-/// A stock iwd by its qualified name (`main/iw_07`): `FS_iwIwd(name,
-/// "main")`, the same test in CoD2 1.3 (lnxded 0x8065324) and CoD4 1.7
-/// (0x81286c2), `iw_00` .. `iw_24` or `localized_*` holding `_iw00` ..
-/// `_iw24`.
+/// A stock iwd by its qualified name (`main/iw_07`): `FS_iwIwd(name, "main")`, the same test in
+/// CoD2 1.3 (lnxded 0x8065324) and CoD4 1.7 (0x81286c2).
 pub fn is_stock_iwd(qualified: &str) -> bool {
     crate::pak_checksum::fs_iw_iwd(qualified, "main")
 }
@@ -579,10 +558,9 @@ pub struct ModEntry {
     pub description: String,
 }
 
-/// `FS_GetModList` (CoDMP.exe 0x43b030): the directories of `game_dir` other
-/// than `main`, `base` and hidden ones that hold at least one `.pk3`, each with
-/// the first 48 bytes of its `description.txt`. Sorted by name, as a Windows
-/// directory listing comes back.
+/// `FS_GetModList` (CoDMP.exe 0x43b030): the directories of `game_dir` other than `main`, `base`
+/// and hidden ones that hold a `.pk3`, each with the first 48 bytes of its `description.txt`,
+/// sorted by name.
 pub fn mod_list(game_dir: &Path, base: &str) -> Vec<ModEntry> {
     let Ok(rd) = std::fs::read_dir(game_dir) else {
         return Vec::new();
@@ -621,12 +599,9 @@ impl Pk3Fs {
         Self::open_search(base, game, None, false)
     }
 
-    /// [`open_layered`](Self::open_layered) on a pure server: with `pure`
-    /// set (the systeminfo's `sv_paks`), a pak whose checksum is not in it
-    /// is left off the search path, as `FS_PakIsPure` hides it. `localized_*`
-    /// paks stay, since `sv_paks` never lists them. Every one of
-    /// [`base_dirs`]`(base)` is searched. With `vanilla` `game` is left off
-    /// and so is every pak but an [`is_vanilla_pak`].
+    /// [`open_layered`](Self::open_layered) on a pure server: a pak whose checksum is not in `pure`
+    /// (the systeminfo's `sv_paks`) is left off, as `FS_PakIsPure` hides it; `localized_*` ones
+    /// stay. `vanilla` leaves off `game` and every pak but an [`is_vanilla_pak`].
     pub fn open_search(
         base: &Path,
         game: Option<&Path>,
@@ -694,7 +669,6 @@ impl Pk3Fs {
         Self::open_iwd_layers_on(base, over, ServerPaks::default())
     }
 
-    /// [`Self::open_iwd_layers`] as a server's lists narrow it.
     pub fn open_iwd_layers_on(base: &Path, over: &[PathBuf], lists: ServerPaks) -> Result<Self> {
         if !base.is_dir() {
             bail!(
@@ -915,9 +889,8 @@ impl Pk3Fs {
         }
     }
 
-    /// Where a read of `key` lands: the highest directory's paks, then its
-    /// loose files, then the next directory's, the `localized_*` paks under
-    /// them all (`FS_FOpenFileRead`'s search path walk). The `@` alias
+    /// Where a read of `key` lands (`FS_FOpenFileRead`): the highest directory's paks, then its
+    /// loose files, then the next directory's, the `localized_*` paks under them all. The `@` alias
     /// answers only when no exact name does.
     fn hit(&self, key: &str) -> Option<Hit<'_>> {
         let pak = self.index.get(key);
@@ -931,11 +904,9 @@ impl Pk3Fs {
             .map(|(ai, entry)| Hit::Pak(*ai, entry))
     }
 
-    /// The `cp` command `CL_SendPureChecksums` sends after a map load, keyed
-    /// with the gamestate's `checksumFeed` (`crate::pak_checksum::pure_command`),
-    /// opening with the paks of `dlls`, the protocol's client game and UI
-    /// modules (`Cod1Wire::pure_dlls`). The general list is every referenced
-    /// pak but the `localized_*` ones.
+    /// The `cp` command after a map load (`crate::pak_checksum::pure_command`), keyed with the
+    /// gamestate's `checksumFeed`. `dlls` are the protocol's client game and UI modules; the
+    /// general list is every referenced pak but the `localized_*` ones.
     pub fn pure_command(&self, checksum_feed: i32, dlls: [&str; 2]) -> String {
         let dll = |name: &str| {
             self.source_pak(name)
@@ -1171,12 +1142,9 @@ impl Pk3Fs {
         names
     }
 
-    /// `FS_GetFileList(dir, "")` over the search path: the files directly
-    /// under `dir/`, highest-priority pak first and each pak in its own
-    /// central-directory order, each directory's loose files after its
-    /// paks, a name already listed (case-insensitively) skipped. No sort;
-    /// names as the pak spells them, without `dir/`
-    /// (docs/research/coduo-vehicles.md 10.1).
+    /// `FS_GetFileList(dir, "")`: the files directly under `dir/`, highest-priority pak first, each
+    /// pak in its central-directory order, a directory's loose files after its paks, a name already
+    /// listed skipped. Names as the pak spells them, without `dir/` (coduo-vehicles.md 10.1).
     pub fn list_dir_in_search_order(&self, dir: &str) -> Vec<String> {
         self.list_dir_for(dir, "")
     }
@@ -1227,10 +1195,8 @@ impl Pk3Fs {
         out
     }
 
-    /// `FS_GetFileList(dir, ext)` (`FS_ListFilteredFiles`, CoDMP.exe
-    /// 0x42b2a0): [`Self::list_dir_in_search_order`] keeping the names that
-    /// end in `ext` (case-insensitively), the overlay's (sorted) first.
-    /// Full paths, the pak's spelling.
+    /// `FS_GetFileList(dir, ext)` (CoDMP.exe 0x42b2a0): [`Self::list_dir_in_search_order`] keeping
+    /// the names that end in `ext`, the overlay's (sorted) first. Full paths, the pak's spelling.
     pub fn file_list(&self, dir: &str, ext: &str) -> Vec<String> {
         let dir = dir.trim_end_matches('/');
         let prefix = format!("{}/", dir.to_lowercase());
@@ -1312,10 +1278,8 @@ impl Pk3Fs {
 }
 
 impl Pk3Fs {
-    /// A CoD2 dedicated server's reads: its xmodel surface loader (cod2_lnxded
-    /// 0x80c7436) is a stub that reads nothing, so the meshes vcod loads for
-    /// collision and bones leave their iwds out of `sv_referencedIwds`
-    /// (cod2-protocol.md 11.3).
+    /// A CoD2 dedicated server's xmodel surface loader (cod2_lnxded 0x80c7436) reads nothing, so
+    /// the meshes vcod loads leave their iwds out of `sv_referencedIwds` (cod2-protocol.md 11.3).
     pub fn set_surfs_unflagged(&self, on: bool) {
         self.surfs_unflagged.store(on, Ordering::Relaxed);
     }
@@ -1393,8 +1357,6 @@ mod tests {
         assert!(left_out.is_none());
     }
 
-    /// A nested mod's paks go by its whole folder below the install root, one
-    /// outside the root by its last name.
     #[test]
     fn a_nested_mods_paks_carry_the_whole_folder() {
         let dir = tempfile::tempdir().unwrap();
@@ -1411,9 +1373,7 @@ mod tests {
         assert_eq!(names, ["x/z_t", "mods/T/z_t", "main/z_t"]);
     }
 
-    /// CoD4 1.7's `exec` off the disk (cod4-handshake.md 14.1): a home
-    /// path iwd beats a loose file beside it, the home directory beats the
-    /// base path's iwds, and the localized iwds come last.
+    /// CoD4 1.7's `exec` off the disk (cod4-handshake.md 14.1).
     #[test]
     fn read_search_takes_each_dirs_iwds_then_its_files() {
         let dir = tempfile::tempdir().unwrap();
@@ -1462,8 +1422,6 @@ mod tests {
         assert!(read_search(&dirs, ArchiveKind::Iwd, "x.txt").is_some());
     }
 
-    /// A loose read stays under each directory: `..` and an absolute name
-    /// find nothing beside or above it.
     #[test]
     fn read_search_reads_no_loose_file_outside_its_dirs() {
         let dir = tempfile::tempdir().unwrap();
@@ -1479,8 +1437,7 @@ mod tests {
         assert_eq!(read(&abs.to_string_lossy()), None);
     }
 
-    /// An archive member past the cap reads as missing; the stream is
-    /// bounded, not the declared size.
+    /// The stream is bounded, not the declared size.
     #[test]
     fn read_search_drops_a_member_past_the_cap() {
         let dir = tempfile::tempdir().unwrap();
@@ -1534,8 +1491,6 @@ mod tests {
         );
     }
 
-    /// A map pack's iwd, sorted after every stock one, overrides them on
-    /// the full search path and is left off the stock one.
     #[test]
     fn the_stock_iwd_search_leaves_a_map_pack_off() {
         let dir = tempfile::tempdir().unwrap();
@@ -1597,9 +1552,6 @@ mod tests {
         assert!(fs.read("maps/mp/missing.bsp").is_none());
     }
 
-    /// `FS_GetFileList`'s order: the newest pak first, each in its zip
-    /// order, a name a newer pak listed skipped, the extension's case and
-    /// a subdirectory ignored.
     #[test]
     fn a_file_list_runs_in_search_order() {
         let dir = tempfile::tempdir().unwrap();
@@ -1623,8 +1575,7 @@ mod tests {
         assert_eq!(got, want);
     }
 
-    /// UO's impact table names its explodes with backslashes, which the
-    /// engine's lookup reads as slashes; a leading slash is skipped.
+    /// UO's impact table names its explodes with backslashes.
     #[test]
     fn a_backslash_reads_as_a_slash() {
         let dir = tempfile::tempdir().unwrap();
@@ -1666,8 +1617,6 @@ mod tests {
         assert!(opens(&PROTOCOL_V6, "pakb"));
     }
 
-    /// `--vanilla` keeps the install protocol's stock paks and drops a
-    /// third-party map, a `zzz_*` mod, a download and the `fs_game` dir.
     #[test]
     fn vanilla_searches_only_the_stock_paks() {
         let root = tempfile::tempdir().unwrap();
@@ -1697,8 +1646,7 @@ mod tests {
         assert_eq!(names, ["main/pak0", "main/localized_english_pak0"]);
     }
 
-    /// On a UO install `--vanilla` keeps `uo/`'s stock paks and the map
-    /// pack, and 1.5's hex-numbered paks under them.
+    /// 1.5's paks under it have hex numbers.
     #[test]
     fn vanilla_keeps_uos_paks_and_its_map_pack() {
         let root = tempfile::tempdir().unwrap();
@@ -1727,8 +1675,6 @@ mod tests {
         assert_eq!(fs.read("d.txt").unwrap(), b"uo");
     }
 
-    /// `--mod-dir uo`: United Offensive's paks over the 1.5 `main/` ones,
-    /// a mod over both.
     #[test]
     fn a_base_other_than_main_sits_over_main() {
         let root = tempfile::tempdir().unwrap();
@@ -1957,9 +1903,7 @@ mod tests {
         assert_eq!(fs.read("b.txt").unwrap(), b"loc");
     }
 
-    /// A loose file sits under its own directory's paks and over every
-    /// lower directory's and every `localized_*` pak: UO's loose
-    /// `ui/options_sound.menu` replaces `localized_english_pakuo00`'s.
+    /// UO's loose `ui/options_sound.menu` replaces `localized_english_pakuo00`'s.
     #[test]
     fn a_loose_file_sits_under_its_dirs_paks_and_over_the_rest() {
         let dir = tempfile::tempdir().unwrap();
@@ -2005,8 +1949,7 @@ mod tests {
         assert_eq!(fs.read("b.txt").unwrap(), b"pak0");
     }
 
-    /// A pure path reads only the game's loose types (1.1's suffixes, 1.5
-    /// and UO's extensions) and lists no directory but for saved games.
+    /// 1.1's suffixes, 1.5's and UO's extensions; no directory is listed but for saved games.
     #[test]
     fn a_pure_path_reads_only_its_games_loose_types() {
         for (pak, version) in [("pak0.pk3", "1.1"), ("uo/pakuo00.pk3", "uo")] {
@@ -2057,9 +2000,8 @@ mod tests {
         }
     }
 
-    /// A loose read off the list sets the fake checksum the `cp` carries
-    /// after each pass; 1.1 clears it at a restart, 1.5 and UO at a new pure
-    /// list, and a 1.1 pure path still sets it off a saved game.
+    /// 1.1 clears it at a restart, 1.5 and UO at a new pure list; a 1.1 pure path still sets it off
+    /// a saved game.
     #[test]
     fn a_loose_read_off_the_list_fakes_the_checksum_until_its_clear() {
         for (pak, version) in [("pak0.pk3", "1.1"), ("uo/pakuo00.pk3", "uo")] {
@@ -2108,7 +2050,6 @@ mod tests {
         }
     }
 
-    /// `--vanilla` and the stock iwd tree read no loose file.
     #[test]
     fn the_stock_trees_read_no_loose_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -2127,9 +2068,7 @@ mod tests {
         assert!(!Pk3Fs::open_iwd_stock(&main).unwrap().contains("b.cfg"));
     }
 
-    /// `FS_GetFileList` walks the search path: each directory's paks, then
-    /// its loose files (sorted case-blind), the higher directory first, the
-    /// localized paks last.
+    /// Loose files are sorted case-blind.
     #[test]
     fn a_file_list_takes_each_dirs_loose_files_after_its_paks() {
         let dir = tempfile::tempdir().unwrap();
@@ -2176,9 +2115,8 @@ mod tests {
         assert!(fs.contains("images/mod.iwi"));
     }
 
-    /// Of a mod's iwd and the updated copy saved beside it the server's one
-    /// is read, by its pure list or by its referenced one; with no list the
-    /// old name wins, as retail sorts them.
+    /// By its pure list or by its referenced one; with no list the old name wins, as retail sorts
+    /// them.
     #[test]
     fn the_iwd_the_server_lists_wins_over_its_older_copy() {
         let dir = tempfile::tempdir().unwrap();
@@ -2226,9 +2164,6 @@ mod tests {
         );
     }
 
-    /// A part a reload reuses touches what its reads flagged: the log takes
-    /// the flagged reads on the recording thread and `par_map`'s workers,
-    /// and nothing read outside it.
     #[test]
     fn a_read_log_replays_the_reads_that_flagged() {
         let dir = tempfile::tempdir().unwrap();

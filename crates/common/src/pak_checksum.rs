@@ -89,14 +89,9 @@ pub fn checksums_of(crcs: &[u32], checksum_feed: i32) -> PakChecksums {
     }
 }
 
-/// `CL_SendPureChecksums` (CoDMP.exe 0x40fac0): `cp`, the pure checksums of
-/// the pak holding `cgame_mp_x86.dll` and of the one holding
-/// `ui_mp_x86.dll`, `@`, the pure checksum of every pak a file was read
-/// from, then `checksumFeed` XOR all of those XOR their count. Each number
-/// is followed by a space. A missing DLL pak contributes nothing. A
-/// non-zero `fake` (`fs_fakeChkSum`) follows each of the three passes,
-/// outside the key (`FS_ReferencedPakPureChecksums`, CoDMP.exe
-/// 0x43c1ad..0x43c216).
+/// `CL_SendPureChecksums` (CoDMP.exe 0x40fac0): `cp`, the pure checksums of the cgame's and the
+/// ui's pak, `@`, those of every pak read from, then the key, `checksumFeed` XOR all of them XOR
+/// their count. A non-zero `fs_fakeChkSum` follows each pass, outside the key (0x43c1ad..0x43c216).
 pub fn pure_command(
     cgame: Option<i32>,
     ui: Option<i32>,
@@ -127,10 +122,9 @@ pub fn pure_command(
     s
 }
 
-/// `SV_VerifyPaks_f` (cod_lnxded 0x808674c) on a `cp` command's arguments
-/// (`args[0]` is `cp`). `cgame` and `ui` are the server's pure checksums of
-/// the paks holding the two DLLs, `loaded` every pure checksum `sv_paks`
-/// lists. False is retail's `pureAuthentic` 2.
+/// `SV_VerifyPaks_f` (cod_lnxded 0x808674c); `args[0]` is `cp`. `cgame` and `ui` are the server's
+/// pure checksums of the paks holding the two DLLs, `loaded` every one `sv_paks` lists. False is
+/// retail's `pureAuthentic` 2.
 pub fn verify_pure(
     args: &[&str],
     cgame: Option<i32>,
@@ -259,11 +253,9 @@ fn set(i: usize, a: &mut u32, b: &mut u32, c: &mut u32, d: &mut u32, n: u32) {
     }
 }
 
-/// CoD2's and CoD4's `cp` (`FS_ReferencedIwdPureChecksums` behind the
-/// `cp ` the client prefixes; CoD2 cod2_lnxded 0x8065c36, CoD4
-/// `CL_SendPureChecksums` iw3mp.exe 0x46a0f0): `@`, each pure checksum,
-/// then `checksumFeed` XOR all of them XOR their count, every number
-/// `"%i "`. Unlike 1.1 there are no module checksums ahead of the `@`.
+/// CoD2's and CoD4's `cp` (cod2_lnxded 0x8065c36, iw3mp.exe 0x46a0f0): `@`, each pure checksum,
+/// then `checksumFeed` XOR all of them XOR their count, every number `"%i "`. No module checksums,
+/// unlike 1.1.
 pub fn iwd_cp_command(sums: &[i32], checksum_feed: i32) -> String {
     let mut s = String::from("cp @ ");
     let mut key = checksum_feed;
@@ -275,11 +267,9 @@ pub fn iwd_cp_command(sums: &[i32], checksum_feed: i32) -> String {
     s
 }
 
-/// `SV_VerifyIwds_f` (cod2_lnxded 0x8090534, cod4_lnxded 0x817059c) on a
-/// `cp` command's arguments (`args[0]` is `cp`): `@`, sums that are
-/// distinct and each among the server's `loaded` pure checksums, then the
-/// key, every number through `atoi` (`strtol`, cod4_lnxded 0x8170634).
-/// True is retail's `pureAuthentic` 1.
+/// `SV_VerifyIwds_f` (cod2_lnxded 0x8090534, cod4_lnxded 0x817059c, 0x8170634); `args[0]` is `cp`.
+/// The sums must be distinct and each among the server's `loaded` ones. True is retail's
+/// `pureAuthentic` 1.
 pub fn verify_iwd_cp(args: &[&str], loaded: &[i32], checksum_feed: i32) -> bool {
     if args.len() < 3 || !args[1].starts_with('@') {
         return false;
@@ -295,11 +285,9 @@ pub fn verify_iwd_cp(args: &[&str], loaded: &[i32], checksum_feed: i32) -> bool 
     (k ^ sums.len() as i32) == key[0]
 }
 
-/// `FS_iwIwd(name, base)` (cod2_lnxded 0x8065324, cod4_lnxded 0x81286c2):
-/// `<base>/iw_00` .. `<base>/iw_24` compared whole (case and slash folded,
-/// so a name with `.iwd` never matches), or a name whose part up to
-/// `localized_` is `<base>/localized_` and whose rest holds `_iw00` ..
-/// `_iw24`.
+/// `FS_iwIwd` (cod2_lnxded 0x8065324, cod4_lnxded 0x81286c2): `<base>/iw_00` .. `iw_24` compared
+/// whole, case and slash folded, so a name with `.iwd` never matches, or `<base>/localized_` with
+/// `_iw00` .. `_iw24` in the rest.
 pub fn fs_iw_iwd(name: &str, base: &str) -> bool {
     let fold = |s: &str| s.to_ascii_lowercase().replace('\\', "/");
     let name = fold(name);
@@ -419,9 +407,7 @@ mod tests {
         assert!(!verify_pure(&faked, Some(11), Some(22), &loaded, 0x1234));
     }
 
-    /// The stock paks' checksums against retail's `sv_referencedPaks`
-    /// (crates/server/tests/fixtures/configstrings/mp_carentan-dm.txt), when
-    /// the install has the same paks.
+    /// The server's fixture configstrings/mp_carentan-dm.txt, when the install has the same paks.
     #[test]
     fn stock_paks_match_retail() {
         let dir = crate::testing::game_dir().join("main");

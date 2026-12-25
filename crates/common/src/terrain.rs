@@ -1,11 +1,9 @@
-//! Retail's terrain collision, transcribed from `cod_lnxded` 1.1d:
-//! `CM_GenerateTerrainCollide` (0x8051b30) builds each lump-24 terrain
-//! partition's triangle, edge and vertex records at load, and the capsule
-//! clip (0x8052a58) sweeps one sphere of the capsule against them. Both run
-//! on the x87, so every value the binary keeps on the stack is an `f64`
-//! here and every value it stores is rounded to `f32` where it stores it
-//! (docs/research/cod11-mantle.md, "Terrain is a swept sphere, a patch is a
-//! facet", and "The terrain clip's arithmetic").
+//! Retail's terrain collision, transcribed from `cod_lnxded` 1.1d: `CM_GenerateTerrainCollide`
+//! (0x8051b30) builds each lump-24 partition's triangle, edge and vertex records at load, and the
+//! capsule clip (0x8052a58) sweeps one sphere of the capsule against them. Every value the binary
+//! keeps on the x87 stack is an `f64`, every one it stores is rounded to `f32` there
+//! (docs/research/cod11-mantle.md, "Terrain is a swept sphere, a patch is a facet", and "The
+//! terrain clip's arithmetic").
 
 use std::collections::HashMap;
 
@@ -86,11 +84,9 @@ fn perpendicular(dir: [f32; 3]) -> [f32; 3] {
     out
 }
 
-/// `coduo_lnxded`'s `PerpendicularVector` (0x80676b4): the same axis pick,
-/// projected by its `ProjectPointOnPlane` (0x806aa4e), which stores the
-/// squared length, its reciprocal, the scaled dot and the scaled normal
-/// before each component's subtraction, then normalized by
-/// [`normalize_v22`].
+/// `coduo_lnxded`'s `PerpendicularVector` (0x80676b4): the same axis pick, but its
+/// `ProjectPointOnPlane` (0x806aa4e) stores every step before each component's subtraction, and
+/// [`normalize_v22`] follows.
 fn perpendicular_v22(dir: [f32; 3]) -> [f32; 3] {
     let mut k = 0;
     let mut min = 1.0f32;
@@ -228,11 +224,9 @@ impl PointPlanes {
         }
     }
 
-    /// The Windows clients' record build (CoDMP15.exe 0x42240d-0x422621,
-    /// CoDMP.exe 1.1 0x42050d, CoDUOMP.exe 0x423ea3): the plane as
-    /// [`Self::v22`]'s, then each step stored but the side normals' sums,
-    /// which take the stored reciprocal of the edge's length, and the edge
-    /// dot and the side distances summed x last (cod15-movement.md 8.4).
+    /// The Windows clients' record build (CoDMP15.exe 0x42240d-0x422621, CoDMP.exe 1.1 0x42050d,
+    /// CoDUOMP.exe 0x423ea3; cod15-movement.md 8.4): each step stored but the side normals' sums;
+    /// the edge dot and the side distances sum x last.
     fn msvc(p0: [f32; 3], p1: [f32; 3], p2: [f32; 3]) -> PointPlanes {
         let x_last =
             |a: [f32; 3], b: [f32; 3]| (d(a[2]) * d(b[2]) + d(a[1]) * d(b[1])) + d(a[0]) * d(b[0]);
@@ -310,11 +304,9 @@ pub(crate) struct Terrain {
     /// (0x805403e's edge loop: `VectorNormalize` 0x8066755,
     /// [`perpendicular_v22`]), which its capsule clip reads.
     edges_v22: Vec<TerrainEdge>,
-    /// The vertex and edge records the Windows clients build: their own
-    /// edge list ([`edge_list`]), its frames as United Offensive's engine
-    /// makes them, which the Windows `VectorNormalize` (CoDMP15.exe
-    /// 0x42fc00) and `PerpendicularVector` (0x4308b0) match
-    /// (cod15-movement.md 8.5).
+    /// The records the Windows clients build off their own edge list ([`edge_list`]), its frames as
+    /// UO's engine makes them, which the Windows `VectorNormalize` (CoDMP15.exe 0x42fc00) and
+    /// `PerpendicularVector` (0x4308b0) match (cod15-movement.md 8.5).
     verts_msvc: Vec<[f32; 3]>,
     edges_msvc: Vec<TerrainEdge>,
     pub(crate) parts: Vec<TerrainPart>,
@@ -352,13 +344,9 @@ impl EdgeList {
     }
 }
 
-/// `CM_GenerateTerrainCollide`'s edge list: every edge once, with the
-/// corner opposite it in the first triangle that has it. A second triangle
-/// on an edge drops it when the first's far corner is in front of its
-/// plane and its own normal is under the coplanarity bound. `msvc` is the
-/// Windows clients' arithmetic (CoDMP15.exe 0x422092-0x4222bc): each
-/// difference and squared length stored, the dot product and the squared
-/// lengths summed x last.
+/// Every edge once, with the corner opposite it in the first triangle that has it. A second
+/// triangle on an edge drops it when the first's far corner is in front of its plane and its own
+/// normal is under the coplanarity bound. `msvc`: CoDMP15.exe 0x422092-0x4222bc, x last.
 fn edge_list(points: &[[f32; 3]], tris: &[[u16; 3]], msvc: bool) -> EdgeList {
     let x_last =
         |a: [f32; 3], b: [f32; 3]| (d(a[2]) * d(b[2]) + d(a[1]) * d(b[1])) + d(a[0]) * d(b[0]);
@@ -594,10 +582,9 @@ fn plane_record(p0: [f32; 3], p1: [f32; 3], p2: [f32; 3]) -> TerrainTri {
     }
 }
 
-/// What a capsule trace carries into the clip, as `CM_BoxTrace`
-/// (0x8056310) sets it up: the start and end shifted to the box centre and
-/// stored as floats, the delta between them and its squared length, the
-/// sphere radius and the half height.
+/// What a capsule trace carries into the clip (`CM_BoxTrace`, 0x8056310): the start and end shifted
+/// to the box centre and stored, their delta and its squared length, the sphere radius and the half
+/// height.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct CapsuleSweep {
     pub(crate) start: [f32; 3],
@@ -619,14 +606,9 @@ pub(crate) struct TerrainHit {
 }
 
 impl TerrainPart {
-    /// The leaf walk's bounds test ahead of every partition (0x80556e9
-    /// calling 0x8054c48): the partition is skipped when its point bounds
-    /// miss the trace's, strictly. A trace's bounds are `CM_BoxTrace`'s
-    /// (0x80565c0-0x8056635): each axis from the nearer to the farther of
-    /// the centre-shifted start and end, widened by the sphere offset's
-    /// magnitude and the radius, without the clip's 0.125 pad. So a fall
-    /// that ends above a flat partition's face is never clipped by it
-    /// (docs/research/cod11-player-clip.md 8.12).
+    /// The leaf walk's bounds test (0x80556e9 calling 0x8054c48; cod11-player-clip.md 8.12):
+    /// skipped when the point bounds miss the trace's (0x80565c0-0x8056635), strictly. No 0.125
+    /// pad, so a fall that ends above a flat partition's face is never clipped by it.
     pub(crate) fn touches(&self, sw: &CapsuleSweep) -> bool {
         let reach = r(d(sw.half_height) - d(sw.radius));
         capsule_bounds_meet(self.lo, self.hi, sw.start, sw.end, reach, sw.radius)
@@ -663,17 +645,9 @@ pub(crate) fn capsule_bounds_meet(
     })
 }
 
-/// 0x8054c48 for a point trace (1.5b 0x8058d51, UO 0x8058b85): the box
-/// against the segment's own, then the point arm (0x8054d0f-0x8054e66), the
-/// separating-axis test of the segment against the box on the three axes
-/// `delta x e_i`, all in doubled units: the centre offset is
-/// `(end + start) - (hi + lo)`, the extents `hi - lo` and the segment box's
-/// spans `|delta|`. An axis separates when its cross term squared is over
-/// its extent sum squared, strictly. 1.1d keeps both sums on the stack (the
-/// cross term's store at 0x8054dde is not read back); 1.5b and UO store
-/// them (docs/research/cod11-player-clip.md 8.12). The Windows clients
-/// keep them too, and round the centre offset as their own
-/// (cod15-movement.md 8.5).
+/// 0x8054c48 for a point trace (0x8054d0f-0x8054e66, 1.5b 0x8058d51, UO 0x8058b85;
+/// cod11-player-clip.md 8.12), in doubled units; an axis separates strictly. 1.1d keeps both sums
+/// (0x8054dde is not read back), 1.5b and UO store them; Windows: cod15-movement.md 8.5.
 pub(crate) fn segment_bounds_meet(
     lo: [f32; 3],
     hi: [f32; 3],
@@ -716,11 +690,9 @@ pub(crate) fn segment_bounds_meet(
 }
 
 impl Terrain {
-    /// The capsule clip (0x8052a58) of one partition against a trace whose
-    /// fraction is `fraction`. Returns the last hit it recorded, if any.
-    /// `stored` is 1.5b's and UO's build (`cod_lnxded` 1.5b 0x8055aab), the
-    /// same steps with every variable stored as a float
-    /// (docs/research/cod15-movement.md 7).
+    /// The capsule clip (0x8052a58) of one partition below `fraction`: the last hit it recorded.
+    /// `stored` is 1.5b's and UO's build (1.5b 0x8055aab), the same steps with every variable
+    /// stored (docs/research/cod15-movement.md 7).
     pub(crate) fn clip_capsule(
         &self,
         part: &TerrainPart,
@@ -767,9 +739,8 @@ impl Terrain {
             startsolid: true,
         };
 
-        // Every contact puts a sphere centre on `s..e` or on the axis up
-        // from `s` within `r_eps` of the triangle; a unit more of pad
-        // covers the rounding.
+        // Every contact puts a sphere centre on `s..e` or on the axis up from `s` within `r_eps` of
+        // the triangle; a unit more covers the rounding.
         let pad = r_eps + 1.0;
         let reach_lo: [f32; 3] = std::array::from_fn(|i| {
             s[i].min(e[i]).min(if i == 2 { s[2] + axis } else { s[i] }) - pad
@@ -887,16 +858,9 @@ impl Terrain {
         hit
     }
 
-    /// The position test (0x8053280, reached through 0x80538d0 for a trace
-    /// that does not move and is not a point): whether the capsule resting
-    /// at `sw.start` is inside one of the partition's triangles. The sweep
-    /// above reads no contact off a zero-length trace, so this is the only
-    /// way terrain reads `startsolid`. Unlike the sweep, the radius is
-    /// unpadded. 1.1d keeps every intermediate on the stack but the far
-    /// end's distance and the axis; `stored` is 1.5b's and UO's build
-    /// (1.5b 0x8056941, UO 0x8056773), which stores every variable and
-    /// reads the planes and edge frames that build made (cod11-mantle.md,
-    /// "A trace that does not move").
+    /// The position test (0x8053280, through 0x80538d0; cod11-mantle.md, "A trace that does not
+    /// move"): terrain reads `startsolid` only here. The radius is unpadded. `stored` is 1.5b's and
+    /// UO's build (0x8056941, 0x8056773), on its own records.
     pub(crate) fn position_test(
         &self,
         part: &TerrainPart,
@@ -930,10 +894,8 @@ impl Terrain {
                 continue;
             }
             if ds <= -rad {
-                // Deep behind the face: inside where the axis crosses the
-                // triangle within the radius of its plane. 1.1d tests the
-                // far end unrounded against `-rad` and its stored float
-                // against `rad`.
+                // Deep behind the face: the axis crosses the triangle within the radius of its
+                // plane. 1.1d tests the far end unrounded against `-rad`, stored against `rad`.
                 let far = d(axis) * n2 + ds;
                 if st(far) <= -rad {
                     continue;
@@ -1091,10 +1053,9 @@ impl Terrain {
         Sweep::Hit(t, normal)
     }
 
-    /// [`Self::sweep_edge`] as 1.5b builds it (0x80562c5-0x8056690): each
-    /// dot product summed x first on the stack and every variable stored,
-    /// the normal stored after its `u` term and again after its `v` term,
-    /// on the edge frames that build made (`edges_v22`).
+    /// [`Self::sweep_edge`] as 1.5b builds it (0x80562c5-0x8056690), on the edge frames that build
+    /// made (`edges_v22`): every variable stored, the normal after its `u` term and again after its
+    /// `v` term.
     fn sweep_edge_stored(
         &self,
         rec: u32,
@@ -1146,11 +1107,9 @@ impl Terrain {
         Sweep::Hit(t, normal)
     }
 
-    /// 1.1's point trace against one partition's faces (`cod_lnxded`
-    /// 0x8052894), below `fraction`: the nearest face the segment enters
-    /// from the front, as fraction, normal and triangle. It reads the
-    /// triangle's record and keeps every intermediate on the x87 stack,
-    /// rounding only the fraction it stores.
+    /// 1.1's point trace against one partition's faces (`cod_lnxded` 0x8052894), below `fraction`:
+    /// the nearest face the segment enters from the front, as fraction, normal and triangle. Only
+    /// the fraction is rounded.
     pub(crate) fn point_clip(
         &self,
         part: &TerrainPart,
@@ -1197,13 +1156,9 @@ impl Terrain {
         best
     }
 
-    /// United Offensive's point trace against one partition's faces
-    /// (`coduo_lnxded` 0x8055595, and 1.5b's `cod_lnxded` 0x8055763, the
-    /// same code), below `fraction`: the nearest face the segment enters
-    /// from the front, as fraction, normal and triangle. Every distance is
-    /// stored as a float before it is compared or divided, which is what
-    /// makes a wheel's trace end move by a last bit with its start
-    /// (docs/research/coduo-vehicles.md 12, the second shove).
+    /// As [`Self::point_clip`], every distance stored before it is compared or divided
+    /// (`coduo_lnxded` 0x8055595, 1.5b 0x8055763): a wheel's trace end then moves by a last bit
+    /// with its start (docs/research/coduo-vehicles.md 12, the second shove).
     pub(crate) fn point_clip_stored(
         &self,
         part: &TerrainPart,
@@ -1249,14 +1204,9 @@ impl Terrain {
 }
 
 impl Terrain {
-    /// The Windows clients' point trace against one partition's faces
-    /// (CoDMP15.exe 0x422c50, the same code in 1.1's 0x420d50 and UO's
-    /// 0x4247c0), below `fraction`, on their own records
-    /// ([`PointPlanes::msvc`]). Stored: both distances, the fraction, the
-    /// hit point's x and y, its z after the `u` test reads it unrounded,
-    /// and `u`'s distance before `u + v`; every compare reads the stack's
-    /// value. The end's distance sums z last, the rest x last
-    /// (cod15-movement.md 8.4).
+    /// The Windows clients' (1.5 0x422c50, 1.1 0x420d50, UO 0x4247c0; cod15-movement.md 8.4) on
+    /// their own records. Stored: both distances, the fraction, the hit's x and y, its z after the
+    /// `u` test, `u`'s distance before `u + v`. Only the end's sums z last.
     pub(crate) fn point_clip_msvc(
         &self,
         part: &TerrainPart,
@@ -1308,12 +1258,9 @@ impl Terrain {
 }
 
 impl Terrain {
-    /// The Windows clients' capsule clip (CoDMP15.exe 0x422dc0, the same
-    /// code in 1.1's 0x420ec0 and UO's 0x424930) on their own records
-    /// ([`PointPlanes::msvc`], `verts_msvc`, `edges_msvc`), with
-    /// [`Self::clip_capsule`]'s steps and every value MSVC keeps on the stack
-    /// an `f64` (cod15-movement.md 8.5). `uo` sums the start's distance z
-    /// last, as UO's client does.
+    /// The Windows clients' capsule clip (CoDMP15.exe 0x422dc0, 1.1's 0x420ec0, UO's 0x424930;
+    /// cod15-movement.md 8.5) on their own records, with [`Self::clip_capsule`]'s steps. `uo` sums
+    /// the start's distance z last.
     pub(crate) fn clip_capsule_msvc(
         &self,
         part: &TerrainPart,
@@ -1551,11 +1498,9 @@ impl Terrain {
         SweepMsvc::Hit(normal, t)
     }
 
-    /// The Windows clients' position test (CoDMP15.exe 0x4235b0, the same
-    /// code in 1.1's 0x4216b0 and UO's 0x425120) on their own records:
-    /// [`Self::position_test`]'s steps, the start's distance, the deep
-    /// arm's bounds and the foot's x and y stored, the rest kept, and a
-    /// degenerate triangle's record read as it is (cod15-movement.md 8.5).
+    /// The Windows clients' position test (CoDMP15.exe 0x4235b0, 1.1's 0x4216b0, UO's 0x425120;
+    /// cod15-movement.md 8.5) on their own records: the start's distance, the deep arm's bounds and
+    /// the foot's x and y stored, a degenerate triangle's record read as it is.
     pub(crate) fn position_test_msvc(&self, part: &TerrainPart, sw: &CapsuleSweep) -> bool {
         let st = |x: f64| d(r(x));
         let rad = d(sw.radius);
@@ -1579,8 +1524,8 @@ impl Terrain {
             }
             let ds = st(ds);
             if ds <= -rad {
-                // Deep behind the face: inside where the axis crosses the
-                // triangle within the radius of its plane.
+                // Deep behind the face: the axis crosses the triangle within the radius of its
+                // plane.
                 let far = d(axis) * d(n[2]) + ds;
                 if far <= -rad {
                     continue;
@@ -1664,9 +1609,7 @@ enum Sweep {
 mod tests {
     use super::*;
 
-    /// Every point-arm call gdb logged on 1.1d and 1.5b reads the same
-    /// return here, and the trace's bounds and delta are the segment's
-    /// (docs/research/cod11-player-clip.md 8.12).
+    /// docs/research/cod11-player-clip.md 8.12.
     #[test]
     fn the_point_arm_returns_what_retail_returned() {
         for (file, arith) in [
@@ -1731,9 +1674,8 @@ mod tests {
 
     #[test]
     fn the_bounds_reject_never_changes_a_clip() {
-        // A bumpy 8x8 sheet, one partition, and capsules swept through and
-        // over it from random spots; the down-facing copy checks the upper
-        // sphere's case.
+        // A bumpy 8x8 sheet and capsules swept through and over it; the down-facing copy checks the
+        // upper sphere's case.
         let mut seed = 0x2545F4914F6CDD1Du64;
         let mut rnd = || {
             seed ^= seed << 13;
@@ -1798,11 +1740,8 @@ mod tests {
         assert!(hits > 400, "too few hits to trust the check: {hits}");
     }
 
-    /// 1.1's point clip off a sloped face's record: the distances off the
-    /// stored float `dist` and the fraction kept on the x87 stack until the
-    /// store. The pinned bits are an exact 64-bit-mantissa emulation of
-    /// 0x8052894's arithmetic on this record; rounding every step to a float
-    /// gives 0x3ec60d75 instead.
+    /// The pinned bits are an exact 64-bit-mantissa emulation of 0x8052894 on this record; rounding
+    /// every step gives 0x3ec60d75.
     #[test]
     fn the_point_clip_rounds_only_the_fraction_it_stores() {
         let points = [
@@ -1865,9 +1804,7 @@ mod tests {
         assert!(p.touches(&sweep([50.0, 50.0, 35.138], [50.0, 50.0, 34.9])));
     }
 
-    /// The position test: a capsule resting on the face is clear, one
-    /// sunk into it, through it or past its edge by less than the radius is
-    /// inside, and one wholly under it is not (terrain is one-sided).
+    /// Terrain is one-sided: one wholly under the face is not inside.
     #[test]
     fn a_capsule_sunk_into_the_face_is_inside() {
         let t = flat_square();
@@ -1890,10 +1827,7 @@ mod tests {
         assert_eq!(at([120.0, 50.0, -6.0]), [false; 2]);
     }
 
-    /// 1.5b's and UO's position test stores every step and reads their own
-    /// planes and edge frames, 1.1d's keeps the stack: on a slanted sheet a
-    /// capsule standing at the rim reads inside under one build and clear
-    /// under the other, either way round.
+    /// On a slanted sheet, a capsule standing at the rim.
     #[test]
     fn the_two_builds_part_at_a_slanted_rim() {
         let points = [
@@ -1936,10 +1870,8 @@ mod tests {
         assert!(hit.normal[0] > 0.5 && hit.normal[2] > 0.5);
     }
 
-    /// The Windows clients' triangle record and point clip, against what
-    /// their own code built and returned on every case: a segment through
-    /// one triangle a hair off an edge, a corner or the fraction it must
-    /// beat (cod15-movement.md 8.4).
+    /// Each case a segment a hair off an edge, a corner or the fraction it must beat
+    /// (cod15-movement.md 8.4).
     #[test]
     fn the_point_clip_reads_the_windows_record_as_the_clients() {
         use crate::patch::tests::{client_vectors, words};
@@ -2006,11 +1938,8 @@ mod tests {
         }
     }
 
-    /// The Windows clients' terrain build, against what their own
-    /// `CM_GenerateTerrainCollide` made of each partition: its facing, each
-    /// triangle's record and the vertex and edge records it names, and
-    /// those records (cod15-movement.md 8.5). The `tdrop` cases are slivers
-    /// whose edge drop the clients decide apart from 1.1d.
+    /// `CM_GenerateTerrainCollide`'s own output (cod15-movement.md 8.5). The `tdrop` cases are
+    /// slivers whose edge drop the clients decide apart from 1.1d.
     #[test]
     fn the_windows_build_makes_the_clients_records() {
         use crate::patch::tests::{client_vectors, client_vectors_min, words};
@@ -2062,8 +1991,7 @@ mod tests {
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
     }
 
-    /// The largest part a record may name, a fan whose every triangle shares
-    /// an edge with the one before it.
+    /// A fan whose every triangle shares an edge with the one before it.
     #[test]
     fn the_largest_part_builds_at_once() {
         let n = 21_845u16;
@@ -2079,9 +2007,7 @@ mod tests {
         assert_eq!(t.edges.len(), 2 * usize::from(n) + 1);
     }
 
-    /// The `tdrop` slivers keep the shared edge under one arithmetic and
-    /// drop it under the other, half of them each way, so the records test
-    /// above reads the Windows arm where it parts from 1.1d's.
+    /// Half of the slivers each way.
     #[test]
     fn the_windows_edge_drop_parts_from_1_1d_s_on_the_drop_cases() {
         use crate::patch::tests::{client_vectors_min, words};
@@ -2102,12 +2028,8 @@ mod tests {
         assert_eq!(kept_by_windows, 4);
     }
 
-    /// The Windows clients' terrain capsule clip on their own records,
-    /// against what their own code left in the trace: the near sphere
-    /// falling onto a face by an edge or a corner, sliding along it,
-    /// grazing an edge's cylinder, or starting under the face where the
-    /// deep arm reads the axis. UO's start distance, summed z last, reads
-    /// every case as 1.1's and 1.5's x last (cod15-movement.md 8.5).
+    /// UO's start distance, summed z last, reads every one of these cases alike
+    /// (cod15-movement.md 8.5).
     #[test]
     fn the_capsule_clip_sweeps_as_the_windows_clients() {
         use crate::patch::tests::{client_vectors, words};
@@ -2137,9 +2059,7 @@ mod tests {
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
     }
 
-    /// Slides at the pad where UO's client, summing the start's distance z
-    /// last, leaves another fraction than 1.1's and 1.5's, which sum it x
-    /// last: vcod answers each as its client (cod15-movement.md 8.5).
+    /// Slides at the pad (cod15-movement.md 8.5).
     #[test]
     fn uo_s_capsule_clip_sums_the_start_distance_z_last() {
         use crate::patch::tests::{client_vectors_min, words};
@@ -2176,10 +2096,8 @@ mod tests {
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
     }
 
-    /// The Windows clients' terrain position test on their own records,
-    /// against what their own code returned: a capsule resting a hair over,
-    /// on or under a face by an edge or a corner, or sunk under it on the
-    /// axis (cod15-movement.md 8.5).
+    /// A capsule a hair over, on or under a face, or sunk under it on the axis
+    /// (cod15-movement.md 8.5).
     #[test]
     fn the_position_test_reads_the_windows_records_as_the_clients() {
         use crate::patch::tests::{client_vectors, words};
@@ -2197,9 +2115,7 @@ mod tests {
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
     }
 
-    /// The leaf walk's bounds test ahead of a point trace's clip, against
-    /// the Windows clients' own: a segment passing a hair off a box's edge
-    /// (cod15-movement.md 8.5).
+    /// Segments a hair off a box's edge (cod15-movement.md 8.5).
     #[test]
     fn the_point_bounds_round_the_centre_as_the_windows_clients() {
         use crate::patch::tests::{client_vectors, words};

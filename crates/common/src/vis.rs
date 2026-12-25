@@ -49,10 +49,8 @@ impl Frustum {
         Frustum { planes }
     }
 
-    /// The camera frustum's far plane (its sixth, [`Self::from_view_proj`])
-    /// moved to `far` along `fwd` from `eye`, as CoD1's world walk builds it
-    /// (0x4e4720..0x4e47cf: normal `-fwd`, 0.001 past `far`). A box is
-    /// culled once its nearest corner along `fwd` lies beyond it.
+    /// The camera frustum's far plane (its sixth) moved to `far` along `fwd`, as CoD1's world walk
+    /// builds it (0x4e4720..0x4e47cf: normal `-fwd`, 0.001 past `far`).
     pub fn with_far(mut self, eye: Vec3, fwd: Vec3, far: f32) -> Self {
         if let Some(p) = self.planes.get_mut(5) {
             *p = (-fwd, fwd.dot(eye) + far + 0.001);
@@ -88,12 +86,9 @@ impl Frustum {
         Frustum { planes }
     }
 
-    /// [`Self::from_polygon`] plus the four screen-space bevel planes retail
-    /// adds when `r_portalbevels > 0` (default 0.7, so always on): the portal
-    /// polygon's projection is clamped to the screen box `[-1,1]` and one
-    /// plane is built through the eye and each edge of that box. Hugging the
-    /// silhouette keeps a frustum narrowed too far by near-plane clipping
-    /// from admitting cells beside the portal (CoDMP.exe `0x4e19b0`).
+    /// [`Self::from_polygon`] plus the four bevel planes of `r_portalbevels` (CoDMP.exe `0x4e19b0`,
+    /// on by default): one through the eye and each edge of the portal's screen box. They keep a
+    /// frustum that near-plane clipping left too wide from admitting cells beside the portal.
     pub fn from_polygon_beveled(eye: Vec3, poly: &[Vec3], view_proj: Mat4) -> Self {
         let mut f = Self::from_polygon(eye, poly);
         let (mut s0, mut s1, mut t0, mut t1) = (1.0f32, -1.0f32, 1.0f32, -1.0f32);
@@ -119,9 +114,8 @@ impl Frustum {
             ((p.truncate() / p.w) - eye).normalize()
         };
         let centroid = poly.iter().sum::<Vec3>() / poly.len() as f32;
-        // clamping can collapse the box along an axis; merge corners that landed
-        // on the same spot modulo float dust (a segment yields one plane
-        // through its two surviving rays)
+        // Clamping can collapse the box along an axis: merge corners on the same spot, so a segment
+        // yields one plane through its two rays.
         let mut uniq: Vec<(f32, f32)> = Vec::new();
         for c in [(s0, t0), (s1, t0), (s1, t1), (s0, t1)] {
             if !uniq
@@ -154,11 +148,9 @@ impl Frustum {
     }
 }
 
-/// A frustum's planes four to a block (normal x, y and z, distance),
-/// for the box tests of a cell's marks. Each lane computes
-/// [`Frustum::intersects_aabb`]'s products and sums in its order, and a
-/// short block repeats the last plane, so every answer is the same,
-/// bit for bit (cod4-client-perf.md 45).
+/// A frustum's planes four to a block, for the box tests of a cell's marks. Each lane sums in
+/// [`Frustum::intersects_aabb`]'s order and a short block repeats the last plane, so every answer
+/// is the same bit for bit (cod4-client-perf.md 45).
 struct Planes4(Vec<([Vec4; 4], [BVec4A; 3])>);
 
 impl Planes4 {
@@ -192,10 +184,9 @@ impl Planes4 {
     }
 }
 
-/// [`WorldVis::walk_queued`]'s portal state: the chopped points each queued
-/// portal gathered, the single portal that queued it (`None` once two did),
-/// the chain the current cell was entered through, the shallowest visit
-/// that queued it, and the min-heap.
+/// [`WorldVis::walk_queued`]'s portal state: the points each queued portal gathered, the single
+/// portal that queued it (`None` once two did), the chain the current cell was entered through, the
+/// shallowest visit that queued it, and the min-heap.
 struct PortalQueue {
     points: Vec<Vec<Vec3>>,
     queued: Vec<bool>,
@@ -291,11 +282,9 @@ fn convex_hull_on_plane(points: &[Vec3], n: Vec3) -> Vec<Vec3> {
     hull.into_iter().map(|p| p.2).collect()
 }
 
-/// Whether a popped portal's hull covers `min_area` of the screen, so its
-/// cell queues its own portals (`R_VisitPortals`, CoD2 Mac 0xf14c0): the
-/// share of the screen's 2 x 2 its points' NDC rectangle covers, then,
-/// past `min_area`, the polygon's own. A point within 0.125 of the eye
-/// plane (clip w) always clips.
+/// Whether a popped portal's hull covers `min_area` of the screen, so its cell queues its own
+/// portals (`R_VisitPortals`, CoD2 Mac 0xf14c0): by its NDC rectangle, then by the polygon. A point
+/// within 0.125 of the eye plane (clip w) always clips.
 fn clips_children(hull: &[Vec3], view_proj: Mat4, min_area: f32) -> bool {
     let mut ndc = Vec::with_capacity(hull.len());
     for &p in hull {
@@ -449,7 +438,6 @@ struct Occ {
 }
 
 pub struct WorldVis {
-    /// [`MapWorld::name`].
     name: String,
     /// A cut walk was logged.
     cut_logged: std::sync::atomic::AtomicBool,
@@ -479,11 +467,8 @@ pub struct WorldVis {
     /// Per brush model past the world, its bounds and its soups. No cell
     /// lists them; they draw only through their entity.
     brush_models: Vec<((Vec3, Vec3), std::ops::Range<usize>)>,
-    /// [`MapWorld::portals_only`].
     portals_only: bool,
-    /// [`MapWorld::portal_min_clip_area`].
     min_clip_area: f32,
-    /// [`MapWorld::portal_min_recurse_depth`].
     min_recurse_depth: u8,
 }
 
@@ -563,12 +548,9 @@ fn build_group_tree(
     nodes[at].end = nodes.len() as u32;
 }
 
-/// A soup's bounds over the vertices its indices reach, as CoD2's
-/// `R_LoadSurfaces` (Mac 0xe4672) bounds a surface: a d3dbsp surface's
-/// vertex run is its whole material batch, so bounding the run made every
-/// CoD2 soup map-sized and the frustum culled none
-/// (cod2-d3dbsp-format.md, "Surface bounds"). A CoD1 soup's indices reach
-/// its whole run, so its bounds are the run's.
+/// A soup's bounds over the vertices its indices reach (CoD2's `R_LoadSurfaces`, Mac 0xe4672): a
+/// d3dbsp surface's vertex run is its whole material batch, so the run's bounds would be map-sized
+/// (cod2-d3dbsp-format.md, "Surface bounds").
 pub fn soup_bounds(bsp: &MapWorld, soup: usize) -> (Vec3, Vec3) {
     let s = &bsp.soups[soup];
     let (fv, fi) = (s.first_vertex as usize, s.first_index as usize);
@@ -710,10 +692,9 @@ impl WorldVis {
         self.cells.len()
     }
 
-    /// The leaf's cell after the BSP walk; `None` without a tree or in a
-    /// solid leaf. Back side (`n·p - dist <= 0`) is `children[1]`, as retail.
-    /// Bounded to `nodes.len()` steps: a hostile file with a child cycle
-    /// must not spin forever.
+    /// `None` without a tree or in a solid leaf. The back side (`n·p - dist <= 0`) is
+    /// `children[1]`, as retail. Bounded to `nodes.len()` steps: a hostile file's child cycle must
+    /// not spin forever.
     pub fn cell_for_point(&self, p: Vec3) -> Option<usize> {
         if self.nodes.is_empty() {
             return None;
@@ -806,11 +787,8 @@ impl WorldVis {
                 self.mark_group(gi as usize, frustum, &mut w.vis);
             }
         }
-        // Sightlines that leave the graph over low geometry (bulwarks, rails,
-        // mp_ship's deck over the ocean) under-mark: the walk treats those
-        // walls as sealed. Any cell sharing a portal with a visited cell is
-        // frustum-tested directly, to a fixpoint; the camera frustum is the
-        // conservative bound, same as the fallback path.
+        // The walk treats low walls (bulwarks, rails) as sealed. So every cell that shares a portal
+        // with a visited one is tested against the camera frustum, to a fixpoint.
         let mut grew = true;
         while grew {
             grew = false;
@@ -863,9 +841,8 @@ impl WorldVis {
         {
             self.mark_group(gi as usize, frustum, &mut w.vis);
         }
-        // the cell's occluder volumes, built once against the fixed eye; each
-        // volume is a set of planes a portal is hidden behind when every one
-        // of its vertices is on the negative side of them all (CoDMP 0x4e2860)
+        // A portal is hidden behind a volume when all its vertices are on the negative side of
+        // every plane of it (CoDMP 0x4e2860). Built once against the fixed eye.
         let volumes = w.volumes[cell]
             .get_or_insert_with(|| std::rc::Rc::new(self.occluder_volumes(cell, w.eye)))
             .clone();
@@ -890,9 +867,7 @@ impl WorldVis {
                 continue;
             }
             let mut poly = verts.to_vec();
-            // a portal closer than the near plane still shows its cell, so that
-            // one plane is left out; every frustum here carries the camera's
-            // copy of it, the parent's own or the one appended to the cone
+            // A portal closer than the near plane still shows its cell, so that plane is left out.
             for &plane in frustum.planes.iter().filter(|&&p| Some(p) != near) {
                 poly = clip_polygon(&poly, plane);
                 if poly.len() < 3 {
@@ -911,9 +886,8 @@ impl WorldVis {
                     Some(m) => Frustum::from_polygon_beveled(w.eye, &poly, m),
                     None => Frustum::from_polygon(w.eye, &poly),
                 };
-                // every edge plane runs through the eye, so the cone reaches
-                // backwards and past the far plane; the camera's near and far
-                // planes cap it, its side planes already contain it
+                // Every edge plane runs through the eye, so the cone reaches backwards and past the
+                // far plane: the camera's near and far planes cap it.
                 child
                     .planes
                     .extend_from_slice(w.camera.planes.get(4..6).unwrap_or_default());
@@ -925,14 +899,9 @@ impl WorldVis {
         }
     }
 
-    /// CoD4 1.7's walk (`R_VisitPortals`, docs/research/cod4-world.md
-    /// 9.9) and CoD2's, the same queue
-    /// (cod2-client-perf.md 9): a cell's portals are chopped to its
-    /// frustum and queued, nearest first; a portal reached again before
-    /// its turn gathers the new points, and on its turn it is opened once,
-    /// through the convex hull of everything gathered. The recursive
-    /// [`Self::walk`] opens a portal once per path, which on mp_overgrown's
-    /// sky cell ran past its visit cap and dropped whole rooms.
+    /// The queued walk of CoD4 1.7 and CoD2 (`R_VisitPortals`, docs/research/cod4-world.md 9.9,
+    /// cod2-client-perf.md 9): each portal opens once, nearest first, through the hull of all
+    /// points that reached it. [`Self::walk`] opens a portal once per path.
     fn walk_queued(&self, cell: usize, frustum: &Frustum, w: &mut Walk) {
         let n = self.portals.len();
         let mut q = PortalQueue {
@@ -988,12 +957,9 @@ impl WorldVis {
         }
     }
 
-    /// `R_VisitPortalsForCell`: marks the cell under `frustum`, then queues
-    /// each of its portals still in view, chopped to `frustum`. A portal the
-    /// eye stands in (within 1/8 unit of its plane) is entered at once
-    /// under the same frustum. `depth` counts the portals opened on the
-    /// way here (0 at the eye's cell); each portal queued keeps the
-    /// shallowest it was queued from (iw3mp.exe 0x60a289, 0x60a2aa).
+    /// `R_VisitPortalsForCell`: a portal the eye stands in (within 1/8 unit of its plane) is
+    /// entered at once under the same frustum. `depth` counts the portals opened on the way, 0 at
+    /// the eye's cell; a queued portal keeps the shallowest (iw3mp.exe 0x60a289, 0x60a2aa).
     fn visit_queued(
         &self,
         cell: usize,
@@ -1117,13 +1083,9 @@ impl WorldVis {
         q.set_ancestors(parent, false, &mut w.vis.stats.work);
     }
 
-    /// `R_GetFurtherCellList_r` (CoD2 Mac 0xef68a): through each portal of
-    /// `cell` not on the walk's path, facing away from the eye, clear of
-    /// the visit's occluder `volumes` and left with area after the
-    /// entering portal's plane `enter` and `frustum` (its near plane
-    /// left out, as in `walk`), the cell beyond goes on `list` once and
-    /// its own portals are tried the same way, under the same planes.
-    /// Retail's list holds 384 (its stack array).
+    /// `R_GetFurtherCellList_r` (CoD2 Mac 0xef68a): the cells beyond `cell`'s portals that face
+    /// away from the eye, off the walk's path and clear of `volumes`, each once, with area left
+    /// after `enter` and `frustum` (its near plane left out). Retail's list holds 384.
     fn further_cells(
         &self,
         cell: usize,
@@ -1202,10 +1164,8 @@ impl WorldVis {
         vis.stats.work += tests * planes.0.len();
     }
 
-    /// The cell's occluder volumes against `eye` (CoDMP 0x4e2860): each
-    /// front-facing box plane stays, and every silhouette edge whose two
-    /// planes straddle the eye contributes one plane through the eye. No
-    /// volume (no occluders, or the call had none) is an empty slice.
+    /// The cell's occluder volumes against `eye` (CoDMP 0x4e2860): each front-facing box plane, and
+    /// a plane through the eye for every silhouette edge whose two planes straddle it.
     fn occluder_volumes(&self, cell: usize, eye: Vec3) -> Volumes {
         let c = &self.cells[cell];
         let list = &self.occluder_indices
@@ -1291,7 +1251,6 @@ impl WorldVis {
         self.mark_tree_in(root, &Planes4::of(frustum), vis)
     }
 
-    /// [`Self::mark_tree`] over `planes`.
     fn mark_tree_in(&self, root: u32, planes: &Planes4, vis: &mut Visible) -> bool {
         let root = root as usize;
         if root >= self.aabb_nodes.len() {
@@ -1327,11 +1286,9 @@ impl WorldVis {
         root_hit
     }
 
-    /// Every brush model whose bounds the frustum meets. Its soups are in no
-    /// cell's tree or cull group: retail draws a brush model as its entity's
-    /// ref entity, which the server's PVS cull already chose, so the caller
-    /// drops the soups of a model no snapshot entity carries
-    /// (docs/research/cod11-movers.md, "The client").
+    /// Every brush model whose bounds the frustum meets. Its soups are in no cell's tree: retail
+    /// draws it as its entity's ref entity, so the caller drops the soups of a model no snapshot
+    /// entity carries (docs/research/cod11-movers.md, "The client").
     fn mark_brush_models(&self, frustum: &Frustum, vis: &mut Visible) {
         for ((lo, hi), soups) in &self.brush_models {
             if frustum.intersects_aabb(*lo, *hi) {
@@ -1356,10 +1313,8 @@ impl WorldVis {
 /// Stock trees are a few levels deep; past this the file is hostile.
 const MAX_TREE_DEPTH: usize = 128;
 
-/// Bottom-up bounds and preorder ends; returns the index after the subtree.
-/// Guards against a hostile forest two ways: an out-of-range or repeated
-/// (`tree_end[i] != 0`) child is skipped, and `depth` stops the recursion at
-/// `MAX_TREE_DEPTH` so a `child_count: 1` chain cannot overflow the stack.
+/// Bottom-up bounds and preorder ends; returns the index after the subtree. A hostile forest's
+/// out-of-range or repeated child is skipped, and `depth` stops at `MAX_TREE_DEPTH`.
 fn walk_bounds(
     i: usize,
     depth: usize,
@@ -1566,8 +1521,6 @@ mod tests {
         assert!(angular_width(eye, &sliver) < SLIVER_EPS);
     }
 
-    /// An eye above a cell's top looks over its portal-less walls; the cell
-    /// is marked with the camera frustum, not only through its portals.
     #[test]
     fn a_cell_below_the_eye_is_seen_from_above() {
         let mut b = two_cell_world();
@@ -1591,8 +1544,6 @@ mod tests {
         assert!(!v.soups[2], "portals only: B stays hidden");
     }
 
-    /// Flying above the map, no soup that is fully on screen in two
-    /// consecutive frames may switch between drawn and culled.
     #[test]
     fn high_flight_over_mp_brecourt_does_not_pop() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1688,9 +1639,6 @@ mod tests {
         );
     }
 
-    /// The four-lane test answers as `intersects_aabb` for 0 to 9 planes
-    /// with signed zero and zero normal components, boxes on a plane and
-    /// an empty box.
     #[test]
     fn four_lane_box_test_answers_as_the_plane_by_plane_one() {
         let mut seed = 0x2545_f491_u32;
@@ -1730,11 +1678,8 @@ mod tests {
 
     #[test]
     fn bevel_planes_add_the_screen_box_without_ejecting_the_portal() {
-        // a portal quad hanging above the screen centre: its projection is
-        // partly clamped away, yet the edge planes still carry it and the
-        // four extra planes must not reject it (they only ever trim regions
-        // the near-plane-clipped cone would leak into, which needs the full
-        // walk to show up in the counters)
+        // The projection is partly clamped away, yet the edge planes still carry the quad and the
+        // four extra ones must not reject it.
         let eye = Vec3::new(-200.0, 0.0, 0.0);
         let poly = [
             Vec3::new(50.0, -20.0, 140.0),
@@ -1758,8 +1703,7 @@ mod tests {
         assert!(inside(midpoint), "the cone interior too");
     }
 
-    /// A fully off-screen quad exercises the clamp/degenerate paths: corner
-    /// rays may collapse, and whatever planes survive must not eject it.
+    /// Corner rays may collapse.
     #[test]
     fn bevel_planes_survive_a_fully_offscreen_portal() {
         let eye = Vec3::ZERO;
@@ -1781,9 +1725,7 @@ mod tests {
         }
     }
 
-    /// A | B | C corridor with an occluder slab in B covering the far portal:
-    /// walking B skips the C-portal (retail 0x4e2860/0x4e2cc0) and never
-    /// marks C; without the occluder it does.
+    /// Retail 0x4e2860/0x4e2cc0.
     #[test]
     fn an_occluder_hides_the_portal_behind_it() {
         let mut b = occluder_world();
@@ -1877,12 +1819,8 @@ mod tests {
         let _ = quad(-100.0, 8, &mut portal_verts); // slots 8..12
         let bc_base = quad(100.0, 12, &mut portal_verts); // slots 12..16
 
-        // cube corners indexed by bit: x*4 + y*2 + z; edges connect corners
-        // differing in one bit and are adjacent to the two walls perpendicular
-        // to the OTHER two axes
-        // cube corners indexed by bit x*4+y*2+z: 0=(0,-60,-60) .. 7=(10,60,60);
-        // relative plane ids 0..6 = [+x,-x,+y,-y,+z,-z]. Each edge carries the
-        // two walls it borders and its endpoint slots.
+        // Cube corners x*4+y*2+z: 0=(0,-60,-60) .. 7=(10,60,60); plane ids 0..6 =
+        // [+x,-x,+y,-y,+z,-z]. Each edge carries the two walls it borders and its endpoint slots.
         let edges: Vec<[u8; 4]> = vec![
             // along x, faces +-y / +-z
             [3, 5, 0, 4],
@@ -2037,8 +1975,6 @@ mod tests {
         }
     }
 
-    /// CoD4's queued walk opens B through the portal once, and the hull of
-    /// points two paths gathered spans both.
     #[test]
     fn queued_walk_opens_each_portal_once() {
         let mut b = two_cell_world();
@@ -2108,8 +2044,7 @@ mod tests {
         assert!(v.soups[2], "{name}: B's soup");
     }
 
-    /// Portals the eye stands in open one another once per path: 12 each
-    /// way are 12 factorial squared paths.
+    /// 12 each way are 12 factorial squared paths.
     #[test]
     fn portals_around_the_eye_stop_at_the_work_budget() {
         let eye = Vec3::new(-50.0, 0.0, 0.0);
@@ -2124,8 +2059,7 @@ mod tests {
         assert!(!v.stats.cut && v.stats.cells_visited == 1, "{:?}", v.stats);
     }
 
-    /// Portals that queue each other without end, and one whose winding has
-    /// so many points that a single look at it passes the budget.
+    /// One portal's winding has so many points that a single look at it passes the budget.
     #[test]
     fn queued_portals_stop_at_the_work_budget() {
         let eye = Vec3::new(-50.0, 0.0, 0.0);
@@ -2143,8 +2077,7 @@ mod tests {
         assert_cut("20,000 points", &many_portals(1, facing(), round), eye);
     }
 
-    /// 20,000 cells in a row, each entered from the last by a portal the eye
-    /// stands in, on the 1 MB stack Windows gives the main thread.
+    /// On the 1 MB stack Windows gives the main thread.
     #[test]
     fn a_chain_of_portals_around_the_eye_keeps_the_stack() {
         let n = 20_000;
@@ -2190,10 +2123,8 @@ mod tests {
     fn nested_tree_unions_bounds_and_skips_a_culled_grandchild() {
         use crate::mapworld::AabbNode;
         let mut bsp = two_cell_world();
-        // A 4-node tree in preorder: root (child_count: 2, no soups of its
-        // own) over child A (child_count: 1, no soups of its own) and leaf
-        // child B; A's single child is a leaf grandchild carrying A's soup.
-        // a flat tree can't skip a sibling without testing it; the grandchild shows the skip
+        // In preorder: a root over child A, whose single child carries A's soup, and leaf child B.
+        // Only the grandchild shows that a sibling is skipped untested.
         bsp.aabb_nodes = vec![
             AabbNode {
                 first_soup: 0,
@@ -2244,10 +2175,8 @@ mod tests {
         assert_eq!(v.stats.nodes_tested, 3);
     }
 
-    /// mp_powcamp's bombzone sheds keep their front wall, roof and crates in
-    /// `script_brushmodel` `*2` and `*8`, whose soups no cell lists: from
-    /// the yard in front of the A shed they are marked, and looking away
-    /// they are not (GitHub issue 6: the walls never drew).
+    /// mp_powcamp's bombzone sheds keep their front wall, roof and crates in `script_brushmodel`
+    /// `*2` and `*8`, whose soups no cell lists.
     #[test]
     fn mp_powcamp_shed_brush_model_is_visible_from_the_yard() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -2269,10 +2198,7 @@ mod tests {
         );
     }
 
-    /// Spectating from mp_ship's deck looks down over the bulwark at ocean
-    /// cells the portal walk seals off; the frustum expansion must surface
-    /// the ocean soup anyway (found live 2026-08-26: cells 4/40 from the
-    /// deck, flat farbox grey where the water should be).
+    /// The deck looks over the bulwark at ocean cells the portal walk seals off.
     #[test]
     fn mp_ship_ocean_visible_from_the_deck() {
         let Some(fs) = crate::testing::game_fs() else {

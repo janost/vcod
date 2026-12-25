@@ -35,10 +35,9 @@ pub struct Track {
     pub rot_raw: Vec<[i16; 4]>,
 }
 
-/// A key as `cod_lnxded`'s loader rebuilds it (0x080c2598, 0x080c264c): `w`
-/// is `floor(sqrt(32767^2 - x^2 - y^2 - z^2) + 0.5)` in the same 1/32767
-/// units, or 0 when that is not positive. A near-half-turn key, `w` a few
-/// units, turns up to a degree off a float rebuild (xanim-v14-format.md).
+/// A key as `cod_lnxded`'s loader rebuilds it (0x080c2598, 0x080c264c; xanim-v14-format.md): `w` is
+/// rounded in the same 1/32767 units, or 0 when not positive. A near-half-turn key turns up to a
+/// degree off a float rebuild.
 fn dequant(x: i16, y: i16, z: i16) -> Quat {
     let [x, y, z, w] = raw_key(x, y, z).map(f32::from);
     Quat::from_xyzw(x, y, z, w).normalize()
@@ -90,11 +89,8 @@ fn read_header(name: &str, r: &mut Reader) -> Result<Header> {
     })
 }
 
-/// A root move put into the clip's own frame: turned back by the root's
-/// yaw, given as a half quaternion's unnormalized `(z, w)`; a zero
-/// quaternion leaves it. The sums group as CoD2's do (lnxded 0x80bdd54,
-/// cod2-combat.md 6.2), which `cod2::wire_ab`'s kill-run corpses match bit
-/// for bit; the CoD4 corpse takes the same.
+/// A root move turned back by the root's yaw, given as a half quaternion's unnormalized `(z, w)`; a
+/// zero one leaves it. The sums group as CoD2's do (lnxded 0x80bdd54, cod2-combat.md 6.2).
 pub fn unturn_by_yaw(v: Vec3, [z, w]: [f32; 2]) -> Vec3 {
     let len2 = w * w + z * z;
     if len2 == 0.0 {
@@ -111,12 +107,9 @@ pub fn unturn_by_yaw(v: Vec3, [z, w]: [f32; 2]) -> Vec3 {
     )
 }
 
-/// The clip's own length in ms, read from the header alone: a caller that only
-/// needs the timing does not pay for the tracks. The engine's
-/// `XAnimGetLength` syscall (`cod_lnxded` 0x08088b3d..0x08088b5b): frames
-/// over the float framerate times 1000.0 on the x87 stack, stored under a
-/// 0xc00 control word, so truncated (player-model-anim-system.md, "The
-/// weapon channel").
+/// The clip's length in ms off the header alone: `XAnimGetLength` (`cod_lnxded`
+/// 0x08088b3d..0x08088b5b), frames over the framerate times 1000.0 on the x87 stack, truncated
+/// (player-model-anim-system.md, "The weapon channel").
 pub fn duration_ms(name: &str, data: &[u8]) -> Result<u32> {
     let h = read_header(name, &mut Reader::new(data))?;
     Ok(x87_length_ms(h.frame_count - 1, h.framerate as u32))
@@ -251,9 +244,8 @@ pub fn root_motion(name: &str, data: &[u8]) -> Result<RootMotion> {
         0.0
     };
     Ok(RootMotion {
-        // `cod_lnxded` 0x80bed5c: frames over framerate, times 1000.0 under a
-        // truncating control word (syscall 0x5d's case, 0x8088b32; 1.5b's
-        // and UO's syscall 0x61, 0x808f584 and 0x8090396).
+        // `cod_lnxded` 0x80bed5c, truncated (syscall 0x5d's case, 0x8088b32; 1.5b's and UO's
+        // syscall 0x61, 0x808f584 and 0x8090396).
         length_ms: x87_length_ms(h.frame_count - 1, h.framerate as u32) as i32,
         duration,
         looping: h.looping,
@@ -280,9 +272,8 @@ pub fn parse(name: &str, data: &[u8]) -> Result<XAnim> {
         None
     };
     let nb = bone_count.div_ceil(8);
-    // Bitset A: negate the track's first rotation key; bitset B: z-only keys
-    // (cod_lnxded 0x080b7160, xanim-v14-format.md, "Rotation keys as the
-    // engine rebuilds them").
+    // Bitset A: negate the track's first rotation key; bitset B: z-only keys (cod_lnxded
+    // 0x080b7160, xanim-v14-format.md, "Rotation keys as the engine rebuilds them").
     let flip = r.take(nb)?.to_vec();
     let simple = r.take(nb)?.to_vec();
     let is_flipped = |i: usize| flip[i / 8] >> (i % 8) & 1 == 1;
@@ -311,10 +302,8 @@ pub fn parse(name: &str, data: &[u8]) -> Result<XAnim> {
             rot_keys.push((f, dequant(raw[0], raw[1], raw[2])));
             rot_raw.push(raw);
         }
-        // The loader's sign: the flagged first key negated, then each key
-        // put on its predecessor's hemisphere, so the track's keys run
-        // continuously from a sign the file chose. The sampler sums them
-        // raw, so the sign shows wherever two tracks blend.
+        // The flagged first key is negated, then each key put on its predecessor's hemisphere. The
+        // sampler sums them raw, so the sign shows wherever two tracks blend.
         let negate = |k: [i16; 4]| k.map(|c| c.wrapping_neg());
         if is_flipped(i)
             && let Some((_, q)) = rot_keys.first_mut()
@@ -465,10 +454,7 @@ pub fn load_cached(
     clip
 }
 
-/// A clip by its `xanim/` entry's name. The read goes through
-/// [`AssetSource::read`], so a [`crate::pk3::Pk3Fs`] marks the pak it came from.
-/// [`load`] builds through [`Asset::find`], not the cached
-/// [`crate::asset_source::load`]: every caller keeps its own clip cache
+/// A clip by its `xanim/` entry's name. Not cached here: every caller keeps its own clip cache
 /// ([`load_cached`], the hit rigs, the view weapons).
 impl Asset for XAnim {
     const KIND: AssetKind = AssetKind::Anim;
@@ -560,8 +546,6 @@ mod tests {
         assert_eq!(a.notes, vec![("fire".to_string(), 2)]);
     }
 
-    /// Bitset A negates a track's first key, and the keys after it follow
-    /// it onto that hemisphere: the sampler sums them signed.
     #[test]
     fn bitset_a_negates_the_first_key_and_the_track_follows() {
         let mut d = fixture();
@@ -765,9 +749,7 @@ mod tests {
             }
         }
         assert!(failed.is_empty(), "unparsed xanims: {failed:?}");
-        // 2957 in the Deluxe paks, 2947 in a stock 1.1 install (the 1.5
-        // paks add ten, e.g. the viewmodel_kar98mp set); downloaded map
-        // paks only add
+        // 2947 in a stock 1.1 install; other paks only add.
         assert!(ok >= 2900, "corpus shrank: {ok}");
         let run = load(&fs, "pb_combatrun_forward_loop").unwrap();
         assert!(run.looping, "movement loop anim must set the loop flag");

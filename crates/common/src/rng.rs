@@ -1,10 +1,7 @@
-//! The server's pseudo-random streams. Retail's generator is glibc's
-//! `rand()`: [`GlibcRand`] is that generator, which every game's server
-//! draws its game logic from as retail's does (CoD1's through the server's
-//! `engine::core::LibcRand`, map-cycle doc 4.8.1). [`xorshift`] is vcod's
-//! own step, for the bots and the streams retail has no counterpart of.
-//! [`HoldRand`] is the script's second stream. [`MsvcRand`] is the same
-//! LCG as the Windows binaries' CRT `rand()`.
+//! The server's pseudo-random streams. [`GlibcRand`] is retail's generator, glibc's `rand()`, which
+//! every game's server draws its game logic from (map-cycle doc 4.8.1), and [`HoldRand`] the
+//! script's second stream. [`xorshift`] is vcod's own, for the bots and what has no retail
+//! counterpart. [`MsvcRand`] is the Windows binaries' CRT `rand()`.
 
 /// One xorshift64* step: advances `state` and returns the scrambled output.
 /// A zero state is the degenerate one xorshift never leaves, so a caller
@@ -16,10 +13,9 @@ pub fn xorshift(state: &mut u64) -> u64 {
     state.wrapping_mul(0x2545_f491_4f6c_dd1d)
 }
 
-/// glibc's `srand` / `rand` (the default `TYPE_3` additive generator), the
-/// libc the retail Linux servers link. Their `G_InitGame` seeds it with
-/// `srand(Com_Milliseconds())` (map-cycle doc 4.8), so a capture's draws
-/// replay from the seed that fits them (player-clip doc 13.4).
+/// glibc's `srand` / `rand` (the default `TYPE_3` additive generator). `G_InitGame` seeds it with
+/// `srand(Com_Milliseconds())` (map-cycle doc 4.8), so a capture's draws replay from the seed that
+/// fits them (player-clip doc 13.4).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GlibcRand {
     r: [i32; 34],
@@ -101,12 +97,9 @@ impl MsvcRand {
     }
 }
 
-/// q_shared's `holdrand` stream (`Rand_Init`, `flrand`, `irand`): the
-/// MSVC-style LCG CoD2 1.3's game draws its rocket wobble, grenade tumble
-/// and script `randomInt`/`randomFloat` from, beside glibc's `rand()`.
-/// `G_InitGame` seeds both with one wall-clock seed (cod2-combat.md 2.6).
-/// CoD1's modules (1.1d, 1.5b, UO) keep the same stream for the script
-/// draws and the grenade's tumble, seeded apart (map-cycle doc 4.8).
+/// q_shared's `holdrand` stream (`Rand_Init`, `flrand`, `irand`), an MSVC-style LCG. CoD2 1.3 draws
+/// rocket wobble, grenade tumble and script randoms from it, seeded with `rand()`'s seed
+/// (cod2-combat.md 2.6); CoD1's modules the last two, seeded apart (map-cycle doc 4.8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HoldRand(pub u32);
 
@@ -154,8 +147,6 @@ mod tests {
         assert_eq!(v, [5576, 3961, 23305].map(|n| n as f32 / 16384.0 - 1.0));
     }
 
-    /// A generator, not a constant: the sequence advances, repeats from a
-    /// seed, and spreads over the whole word.
     #[test]
     fn the_step_advances_and_repeats_from_a_seed() {
         let mut a = 1u64;
@@ -178,7 +169,7 @@ mod tests {
         );
     }
 
-    /// glibc 2.x's `srand(1)` sequence, and its seed 0 read as 1.
+    /// Its seed 0 reads as 1.
     #[test]
     fn glibc_rand_matches_glibc() {
         let mut g = GlibcRand::new(1);

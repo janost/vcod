@@ -1,12 +1,10 @@
 //! Contains routines ported from the Quake III Arena GPL source, Copyright (C) 1999-2005 Id Software, Inc..
 //! See NOTICE.
 //!
-//! A lump-24 bezier patch as retail collides it: `CM_GeneratePatchCollide`'s
-//! facet grid and `CM_TraceThroughPatchCollide`'s clip, Q3's `cm_patch.c`
-//! with CoD 1.1's changes (docs/research/bsp-ibsp59-format.md, "Patch
-//! collision"). Arithmetic follows the x87 code: every value the binary
-//! stores to a float is rounded to `f32` here, everything it keeps in a
-//! register is `f64`. Which values the binary stores is [`Arith`]'s.
+//! A lump-24 bezier patch as retail collides it: `CM_GeneratePatchCollide`'s facet grid and
+//! `CM_TraceThroughPatchCollide`'s clip, Q3's `cm_patch.c` with CoD 1.1's changes
+//! (docs/research/bsp-ibsp59-format.md, "Patch collision"). Every value the binary stores to a
+//! float is rounded to `f32` here, every one it keeps in a register is `f64`: [`Arith`] says which.
 
 use crate::treecheck::spend;
 
@@ -31,14 +29,9 @@ const FACET_WORK: u64 = 1 << 10;
 const CHOP_EPSILON: f32 = 0.1;
 const SURFACE_CLIP_EPSILON: f64 = 0.125;
 
-/// Where the engine's x87 code keeps a float variable. 1.1d's `cod_lnxded`
-/// (gcc 2.95, optimized) holds many in registers; 1.5b's and United
-/// Offensive's (gcc 3.2.3, unoptimized) store every assignment to a float
-/// in memory, rounding it, while each expression still runs at the
-/// stack's precision (docs/research/bsp-ibsp59-format.md, "Patch collision
-/// on 1.5 and UO"). The Windows clients (MSVC, every patch's `CoDMP.exe`,
-/// `CoDUOMP.exe` and cgame) store some of those and keep the rest, at the
-/// CRT's 53-bit precision (cod15-movement.md 8).
+/// Which float variables the engine's x87 code stores: 1.1d's `cod_lnxded` holds many in registers,
+/// 1.5b's and UO's store every assignment (docs/research/bsp-ibsp59-format.md, "Patch collision on
+/// 1.5 and UO"), the Windows clients some, at 53-bit precision (cod15-movement.md 8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Arith {
     Kept,
@@ -135,11 +128,9 @@ struct Facet {
 pub struct PatchCollide {
     planes: Vec<Plane>,
     facets: Vec<Facet>,
-    /// Per facet, the box its axial planes (the bevels, or the surface)
-    /// close, as the trace reads them; `None` where one of the six is
-    /// missing. A capsule sweep that stays past one of them, by its radius
-    /// and more, fails that plane's check, so [`Self::trace`] skips the
-    /// facet without walking its planes.
+    /// Per facet, the box its axial planes close, `None` where one of the six is missing. A capsule
+    /// sweep that stays past one of them fails that plane's check, so [`Self::trace`] skips the
+    /// facet.
     facet_boxes: Vec<Option<(V3, V3)>>,
     pub mins: V3,
     pub maxs: V3,
@@ -183,10 +174,9 @@ fn cross(a: V3, b: V3) -> V3 {
     ]
 }
 
-/// `VectorNormalize` (0x8065a38): the length is stored as a float and its
-/// reciprocal scales each component; a zero vector is left alone. 1.5b's
-/// (0x8066845) and its `VectorNormalize2` (0x8066a90) also store the
-/// squared length and the reciprocal.
+/// `VectorNormalize` (0x8065a38): the length is stored as a float; a zero vector is left alone.
+/// 1.5b's (0x8066845) and its `VectorNormalize2` (0x8066a90) also store the squared length and the
+/// reciprocal.
 fn normalize(v: &mut V3, arith: Arith) -> f32 {
     let len = arith.var(dot(*v, *v)).sqrt() as f32;
     if len != 0.0 {
@@ -230,11 +220,9 @@ impl Grid {
             (0..self.height).all(|j| Self::same(self.at(0, j), self.at(self.width - 1, j)));
     }
 
-    /// `CM_SubdivideGridColumns` (0x804c040). CoD's differs from Q3's in two
-    /// ways: the tolerance is the record's own (an integer), and a column
-    /// that needs no subdivision keeps its approximating point and the walk
-    /// steps over both, where Q3 removes it. `false` when a split would pass
-    /// `MAX_GRID` columns, which no stock tolerance reaches, or `budget`.
+    /// `CM_SubdivideGridColumns` (0x804c040), unlike Q3's: the tolerance is the record's own
+    /// integer, and a column that needs no split keeps its approximating point. `false` past
+    /// `MAX_GRID` columns, which no stock tolerance reaches, or past `budget`.
     fn subdivide_columns(&mut self, tolerance: i32, arith: Arith, budget: &mut u64) -> bool {
         let tol = f64::from(tolerance);
         let mut i = 0;
@@ -367,10 +355,9 @@ fn base_winding(n: V3, dist: f32, arith: Arith) -> Winding {
     ]
 }
 
-/// `ChopWindingInPlace` (0x805046c): `None` when nothing is left in front.
-/// The side tests read the distance before it is stored as a float; the
-/// split reads the stored ones. 1.5b's (0x80528b5) stores the dot product,
-/// the distance and the split fraction.
+/// `ChopWindingInPlace` (0x805046c): `None` when nothing is left in front. The side tests read the
+/// distance before it is stored, the split the stored one. 1.5b's (0x80528b5) stores the dot, the
+/// distance and the split fraction.
 fn chop_winding(w: Winding, n: V3, dist: f32, epsilon: f32, arith: Arith) -> Option<Winding> {
     const FRONT: u8 = 0;
     const BACK: u8 = 1;
@@ -890,11 +877,9 @@ impl Builder<'_> {
     }
 }
 
-/// The product the Windows bevel test (`CM_AddFacetBevels`, CoDMP15.exe
-/// 0x41dcc1) adds last for point `i` of `n`: y on 1.1 and 1.5; United
-/// Offensive's (CoDUOMP.exe 0x41f300-0x41f45a) runs the points four at a
-/// time, y for the first of each four and x for the other three, and y for
-/// the points left over. gcc's sum ignores it.
+/// The product the Windows bevel test (CoDMP15.exe 0x41dcc1) adds last for point `i` of `n`: y;
+/// UO's (CoDUOMP.exe 0x41f300-0x41f45a) runs four points at a time, x last for three of each four.
+/// gcc's sum ignores it.
 fn bevel_last(i: usize, n: usize, uo: bool) -> Last {
     if uo && i < n / 4 * 4 && !i.is_multiple_of(4) {
         Last::X
@@ -903,13 +888,10 @@ fn bevel_last(i: usize, n: usize, uo: bool) -> Last {
     }
 }
 
-/// `CM_CheckFacetPlane` for the plane `n . x = d` and the sweep `s` to
-/// `e`, both already pushed out by the capsule: `None` when the sweep stays
-/// in front of the plane, else whether it raised `enter`. 1.5b's (0x805036e)
-/// stores `d1` and `d2` (0x80503b3, 0x80503ec) and each fraction before it
-/// compares one (0x805047a, 0x80504cb), 1.1d's inlined copy keeps them, and
-/// the Windows clients' (CoDMP15.exe 0x41efe0) store `d1` and `d2`, summed
-/// x last, and keep the fractions.
+/// `CM_CheckFacetPlane`, both ends pushed out by the capsule: `None` for a sweep that stays in
+/// front, else whether it raised `enter`. 1.5b's (0x805036e) stores `d1`, `d2` (0x80503b3,
+/// 0x80503ec) and each fraction (0x805047a, 0x80504cb), the Windows clients' (0x41efe0) `d1` and
+/// `d2`.
 fn check_facet_plane(
     n: V3,
     d: f32,
@@ -989,11 +971,9 @@ fn facet_box(planes: &[Plane], facet: &Facet) -> Option<(V3, V3)> {
 }
 
 impl PatchCollide {
-    /// `CM_GeneratePatchCollide` (0x804dfb4): `points` are the record's
-    /// `width x height` control points, rows of `width`; `tolerance` is the
-    /// record's subdivision distance. `None` where retail would stop the map
-    /// load (a bad size, a pool overflow), and once `budget`, what is left of
-    /// the work the map may take, is empty.
+    /// `CM_GeneratePatchCollide` (0x804dfb4): `points` are the record's control points, rows of
+    /// `width`; `tolerance` is its subdivision distance. `None` where retail would stop the map
+    /// load, and once `budget`, the work left to the map, is empty.
     pub fn generate(
         width: usize,
         height: usize,
@@ -1136,11 +1116,9 @@ impl PatchCollide {
         (d, s, e)
     }
 
-    /// `CM_TraceThroughPatchCollide` (0x804e944, 1.5b 0x805050a) for
-    /// `start` to `end`, the shape's centre, against a trace already at
-    /// `fraction`. A point takes `CM_TracePointThroughPatchCollide`
-    /// (0x804e334), whose 1.5b build (0x804f9b3) stores both distances when
-    /// `arith` says so; so does 1.5b's capsule arm.
+    /// `CM_TraceThroughPatchCollide` (0x804e944, 1.5b 0x805050a) against a trace already at
+    /// `fraction`. A point takes `CM_TracePointThroughPatchCollide` (0x804e334), whose 1.5b build
+    /// (0x804f9b3) stores both distances; so does 1.5b's capsule arm.
     pub fn trace(
         &self,
         start: V3,
@@ -1174,9 +1152,8 @@ impl PatchCollide {
         };
         let mut fraction = fraction;
         let mut best: Option<PatchHit> = None;
-        // The sweep's box: an axial plane's check moves the trace to the
-        // sphere nearest it, `offset` along z, and pushes the plane out by
-        // the radius. A unit more covers the epsilon and the rounding.
+        // An axial plane's check moves the trace to the sphere nearest it, `offset` along z, and
+        // pushes the plane out by the radius. A unit more covers the epsilon and the rounding.
         let off = offset.abs();
         let pad = [radius + 1.0, radius + 1.0, radius + off + 1.0];
         let lo: V3 = std::array::from_fn(|i| start[i].min(end[i]) - pad[i]);
@@ -1309,12 +1286,9 @@ impl PatchCollide {
         best
     }
 
-    /// The sight trace's point arm (1.1d 0x804e640, 1.5b 0x804feab, UO
-    /// 0x804fd53): the first facet whose crossing passes the borders stops
-    /// the segment when `(d1 - 0.125) / (d1 - d2) < 1`, so an end up to
-    /// 0.125 in front of the surface meets it, where the trace's arm needs
-    /// the unpushed crossing within the fraction (cod11-combat.md 14.8.4).
-    /// The pushed fraction, at least 0.
+    /// The sight trace's point arm (1.1d 0x804e640, 1.5b 0x804feab, UO 0x804fd53;
+    /// cod11-combat.md 14.8.4): stops when `(d1 - 0.125) / (d1 - d2) < 1`, so an end up to 0.125 in
+    /// front of the surface meets it. The pushed fraction, at least 0.
     pub fn sight_point(&self, start: V3, end: V3, arith: Arith) -> Option<f32> {
         let (front, inter) = self.point_crossings(start, end, arith);
         self.facets.iter().find_map(|facet| {
@@ -1327,11 +1301,9 @@ impl PatchCollide {
         })
     }
 
-    /// `CM_PositionTestInPatchCollide` (0x804f49c): whether a shape resting
-    /// at `start` is behind some facet's surface and every one of its
-    /// borders. A point never is. The Windows build (CoDMP15.exe 0x41fa90)
-    /// keeps the pushed-out distance and the shifted start on the stack,
-    /// where both Linux builds store them, and sums x last.
+    /// `CM_PositionTestInPatchCollide` (0x804f49c): behind some facet's surface and every one of
+    /// its borders. A point never is. The Windows build (CoDMP15.exe 0x41fa90) keeps the pushed-out
+    /// distance and the shifted start on the stack and sums x last.
     pub fn position_test(&self, start: V3, sweep: Sweep, arith: Arith) -> bool {
         let (radius, offset) = match sweep {
             Sweep::Point => return false,
@@ -1388,9 +1360,7 @@ pub(crate) mod tests {
         assert_eq!(flat().facet_count(), 4);
     }
 
-    /// A point segment down onto the flat patch's face (+z): the sight arm
-    /// meets an end up to 0.125 over it, the trace's only an end on or under
-    /// it.
+    /// The sight arm meets an end up to 0.125 over the face, the trace's only one on or under it.
     #[test]
     fn the_sight_arm_meets_an_end_short_of_the_face() {
         let p = flat();
@@ -1409,8 +1379,8 @@ pub(crate) mod tests {
         }
     }
 
-    /// A negative tolerance splits every column until the grid is full, and
-    /// a large bumpy patch fills the plane pool: both refuse the patch.
+    /// A negative tolerance splits every column until the grid is full; a large bumpy patch fills
+    /// the plane pool.
     #[test]
     fn a_hostile_patch_is_refused_not_overrun() {
         let pts: Vec<V3> = (0..3)
@@ -1436,8 +1406,8 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// A full pool ends the build: the scans for the squares left are not
-    /// run, so the largest grid costs no more than one that just fills it.
+    /// The scans for the squares left are not run, so the largest grid costs no more than one that
+    /// just fills the pool.
     #[test]
     fn a_full_plane_pool_ends_the_build() {
         let cost = |n: usize| {
@@ -1614,9 +1584,7 @@ pub(crate) mod tests {
         assert!(hits > 300, "too few hits to trust the check: {hits}");
     }
 
-    /// 1.5b's capsule arm stores `d1`, `d2` and each fraction
-    /// (`CM_CheckFacetPlane`, 0x805036e); on a slanted facet that moves the
-    /// answer a bit off 1.1d's.
+    /// `CM_CheckFacetPlane` (0x805036e), on a slanted facet.
     #[test]
     fn the_stored_capsule_arm_rounds_where_1_5b_stores() {
         let pts: Vec<V3> = (0..3)
@@ -1725,9 +1693,8 @@ pub(crate) mod tests {
         format!("{:08x}", x.to_bits())
     }
 
-    /// `CM_FindPlane` returns the clients' index on every case, and adds
-    /// their plane: half the pools hold a plane at right angles to the
-    /// triangle's whose facing test only the Windows order passes or fails.
+    /// Half the pools hold a plane at right angles to the triangle's, whose facing test only the
+    /// Windows order passes or fails.
     #[test]
     fn find_plane_scans_the_pool_as_the_windows_clients() {
         let mut bad = Vec::new();
@@ -1760,8 +1727,7 @@ pub(crate) mod tests {
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
     }
 
-    /// The capsule position test reads as the clients' on every case, each
-    /// a capsule within a few float steps of a slanted surface.
+    /// Each case a capsule within a few float steps of a slanted surface.
     #[test]
     fn the_position_test_keeps_the_pushed_plane_as_the_windows_clients() {
         let mut bad = Vec::new();
@@ -1777,9 +1743,7 @@ pub(crate) mod tests {
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
     }
 
-    /// `CM_CheckFacetPlane` and the point trace read as the clients' on
-    /// every case; half are a point whose x and y products cancel, which
-    /// only the Windows order rounds.
+    /// Half are a point whose x and y products cancel, which only the Windows order rounds.
     #[test]
     fn the_patch_traces_sum_as_the_windows_clients() {
         let mut bad = Vec::new();
@@ -1815,8 +1779,7 @@ pub(crate) mod tests {
         assert!(bad.is_empty(), "{} parted:\n{}", bad.len(), bad.join("\n"));
     }
 
-    /// United Offensive's bevel test adds x last for three points of each
-    /// four it runs together, y for the rest, as 1.1's and 1.5's for all.
+    /// 1.1's and 1.5's add y last for every point.
     #[test]
     fn uo_bevel_test_sums_three_of_each_four_points_x_last() {
         let uo: Vec<Last> = (0..10).map(|i| bevel_last(i, 10, true)).collect();

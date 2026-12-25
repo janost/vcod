@@ -380,12 +380,9 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
     Ok(surfaces)
 }
 
-/// Rewrites the bind position of every viewhands bone that shares a vertex
-/// with another bone to the one the mesh's per-weight positions imply. The
-/// stored positions are placeholders, so skinning a blended vertex against
-/// them misplaces it by up to 12 units; the per-weight positions agree on
-/// each bone pair's offset to 0.003 (docs/research/xmodel-v14-format.md,
-/// "xmodelsurfs/<lod>"). A connected group keeps its first bone's position.
+/// Rewrites the bind position of every viewhands bone that shares a vertex with another to the one
+/// the per-weight positions imply (xmodel-v14-format.md, "xmodelsurfs/<lod>"): the stored ones are
+/// placeholders, up to 12 units off. A connected group keeps its first bone's position.
 fn recover_viewhands_bind(bones: &mut [Bone], surfaces: &[RawSurface]) {
     // (a, b) -> summed `pos_b - pos_a` and its sample count.
     let mut offsets: HashMap<(usize, usize), (Vec3, u32)> = HashMap::new();
@@ -601,10 +598,9 @@ fn read(fs: &dyn AssetSource, path: String) -> Result<Vec<u8>> {
         .ok_or_else(|| anyhow!("{path} not found in pk3s"))
 }
 
-/// The hands ship with all four surfaces on `viewhands@default.jpg`, a white
-/// placeholder the engine re-skins at runtime. Substitutes the hand atlas and
-/// the Wehrmacht sleeve, only when the materials are exactly the four
-/// placeholders. docs/research/xmodel-v14-format.md, "`xmodel/<name>` (descriptor)".
+/// The hands ship on `viewhands@default.jpg`, a white placeholder the engine re-skins at run time:
+/// the hand atlas and the Wehrmacht sleeve in its place, only when all four materials are that one
+/// (docs/research/xmodel-v14-format.md, "`xmodel/<name>` (descriptor)").
 pub fn apply_viewhands_placeholder_override(model: &mut Model) {
     const PLACEHOLDER: &str = "viewhands@default.jpg";
     let materials = &mut model.lods[0].materials;
@@ -621,11 +617,9 @@ pub fn apply_viewhands_placeholder_override(model: &mut Model) {
     materials[3] = "viewhands@vsleeve_whermact.tga".to_string();
 }
 
-/// A weapon file's `\key\value` pairs as `ParseConfigStringToStruct`
-/// reads them through `Info_ValueForKey` (1.1 `game_mp_x86.dll` 0x2003e960,
-/// keys compared by `Q_stricmpn` 0x2003e650): a key in any case, the first
-/// value under it, and an empty value read as no value, which leaves the
-/// field its default (combat doc 0.1).
+/// A weapon file's `\key\value` pairs as `Info_ValueForKey` reads them (1.1 `game_mp_x86.dll`
+/// 0x2003e960, 0x2003e650): a key in any case, the first value under it, an empty one as none
+/// (combat doc 0.1).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WeaponKeys(HashMap<String, String>);
 
@@ -679,14 +673,12 @@ mod tests {
         crate::model::load(fs, name)
     }
 
-    /// A part file with no bones would build a skeleton nothing can pose.
     #[test]
     fn a_part_file_with_no_bones_is_refused() {
         let parts = [14u8, 0, 0, 0, 0, 0];
         assert!(parse_parts(&parts, b'0').is_err());
     }
 
-    /// Encodes a triangle the way the descriptor does and decodes it back.
     #[test]
     fn collision_triangle_round_trips_through_plane_form() {
         use glam::Mat3;
@@ -766,8 +758,7 @@ mod tests {
         );
     }
 
-    /// Surfaces on non-root bones are stored in bone space; the bake puts the
-    /// tank's tracks on the ground instead of 23 units under it.
+    /// The tank's tracks on the ground instead of 23 units under it.
     #[test]
     fn multi_bone_collision_bakes_through_bone_binds() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -815,8 +806,7 @@ mod tests {
         assert_eq!(map.get("handModel").unwrap(), "viewmodel_hands_new");
     }
 
-    /// Coarse LODs ship without `xmodelparts` and skin against LOD 0's
-    /// bones; each is lighter than the one before.
+    /// Coarse LODs ship without `xmodelparts`.
     #[test]
     fn stock_lods_load_against_lod0_bones() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -950,9 +940,8 @@ mod tests {
         assert_eq!(m.bones[1].hit_location, 2);
     }
 
-    /// The two per-bone blocks: the 24 bytes after each bone name are a
-    /// bone-space hit box and the trailing byte per bone is the hit-location
-    /// index. `USAirborne3` is the LOD0 of every `playerbody_*`.
+    /// The 24 bytes after each bone name are a bone-space hit box, the trailing byte per bone the
+    /// hit-location index.
     #[test]
     fn player_rig_carries_hit_boxes_and_locations() {
         let Some(fs) = crate::testing::game_fs_11() else {
@@ -1019,9 +1008,7 @@ mod tests {
         assert!(err.contains("index"), "got: {err}");
     }
 
-    /// Skinned against the recovered bind, every weight of a blended hands
-    /// vertex puts it on the same point; against the stored placeholders the
-    /// weights disagree by up to 12 units.
+    /// Against the stored placeholders the weights disagree by up to 12 units.
     #[test]
     fn viewhands_weights_agree_on_the_recovered_bind() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1188,8 +1175,6 @@ mod tests {
         assert_eq!(m3.materials(), before3);
     }
 
-    /// The synthetic model's three files, each mutated in turn: the parse
-    /// returns on every input.
     #[test]
     fn a_hostile_model_never_panics() {
         let (desc, parts, surfs) = synthetic_model([0, 1, 2]);

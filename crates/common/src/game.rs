@@ -15,10 +15,9 @@ pub enum Game {
 }
 
 impl Game {
-    /// The game installed at `root` (the directory that holds `main/`):
-    /// CoD4 by a `zone/` or `iw3mp.exe` (its `main/` holds `iw_*.iwd`
-    /// too), CoD2 by a `main/iw_*.iwd` or `CoD2MP_s.exe`, else CoD1. Names match case-insensitively, as a
-    /// Windows install copied elsewhere may change their case.
+    /// The game installed at `root` (the directory that holds `main/`), names case-blind: CoD4 by a
+    /// `zone/` or `iw3mp.exe` (its `main/` holds `iw_*.iwd` too), CoD2 by a `main/iw_*.iwd` or
+    /// `CoD2MP_s.exe`, else CoD1.
     pub fn detect(root: &Path) -> Game {
         // (lowercased name, is a directory, path) of each entry.
         let entries = |dir: &Path| -> Vec<(String, bool, std::path::PathBuf)> {
@@ -66,9 +65,8 @@ impl Game {
         }
     }
 
-    /// The master server its browser asks and its servers heartbeat to:
-    /// cod.pm's, on the game's port. Retail's are CoDMP.exe 0x566120
-    /// (cod11-front-end.md) and cod2_lnxded `SV_MasterHeartbeat` 0x8096ed6
+    /// Where the browser asks and servers heartbeat: cod.pm's, on the game's port. Retail's are
+    /// CoDMP.exe 0x566120 (cod11-front-end.md) and cod2_lnxded `SV_MasterHeartbeat` 0x8096ed6
     /// (cod2-protocol.md).
     pub const fn master(self) -> crate::net::master::Master {
         use crate::net::master::{COD1_MASTER, COD2_MASTER, COD4_MASTER};

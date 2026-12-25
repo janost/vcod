@@ -625,10 +625,8 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
             ensure!(in_range, "occluder references {pi} out of plane range");
         }
         for e in &occluder_edges[erange] {
-            // plane sub-indices are relative to the occluder's own planes.
-            // Vertex ones are the occluder's absolute lump-11 slots taken
-            // modulo 256 (a u8 in the file): recover the local index as
-            // `B - first_vert (mod 256)`; vert_count stays far below 256.
+            // Vertex indices are the occluder's absolute lump-11 slots modulo 256 (a u8 in the
+            // file): the local index is `B - first_vert (mod 256)`.
             let plane_ok = |s: &u8| (*s as usize) < oc.num_planes as usize;
             let r = (oc.first_vert % 256) as usize;
             let vert_ok = |s: &u8| (((*s as usize) + 256 - r) % 256) < oc.vert_count as usize;
@@ -733,13 +731,9 @@ pub fn parse_vec3(s: &str) -> Option<[f32; 3]> {
     Some([it.next()??, it.next()??, it.next()??])
 }
 
-/// Every block's keys as the field pass reads them: `G_ParseField`
-/// matches a key with `Q_stricmp` (1.1d 0x6143a) and `G_CallSpawn`
-/// applies every pair in order, so a key is stored folded to lower case
-/// and a repeated one keeps its last copy (cod11-gsc-object-model.md 7).
-/// Look keys up in lower case. A spawn function's own read is
-/// `G_SpawnString`'s, which [`spawn_string`] takes over
-/// [`entity_block_pairs`].
+/// Every block's keys as the field pass reads them: `G_ParseField` matches with `Q_stricmp` (1.1d
+/// 0x6143a) and `G_CallSpawn` applies every pair in order: keys are in lower case and the last copy
+/// of one wins (cod11-gsc-object-model.md 7). A spawn function's own read is [`spawn_string`]'s.
 pub fn entity_blocks(entities: &str) -> Vec<std::collections::HashMap<String, String>> {
     entity_block_pairs(entities)
         .iter()
@@ -786,10 +780,8 @@ pub fn render_key<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a st
         .map(|(_, v)| v.as_str())
 }
 
-/// `G_SpawnString` (1.1d 0x61390, UO game.mp.uo 0x812e4, CoD2 0x80f415e), under
-/// `G_SpawnInt`, `G_SpawnFloat` and `G_SpawnVector`: `strcmp` from pair 0,
-/// the first match (cod11-gsc-object-model.md 7). Case-sensitive, unlike
-/// the field pass.
+/// `G_SpawnString` (1.1d 0x61390, UO game.mp.uo 0x812e4, CoD2 0x80f415e): `strcmp` from pair 0, the
+/// first match (cod11-gsc-object-model.md 7). Case-sensitive, unlike the field pass.
 pub fn spawn_string<'a>(pairs: &'a [(String, String)], key: &str) -> Option<&'a str> {
     pairs
         .iter()
@@ -807,11 +799,9 @@ pub fn entity_block_pairs(entities: &str) -> Vec<Vec<(String, String)>> {
         .collect()
 }
 
-/// The unit vector toward the sun the sky draws its sprite and flare along:
-/// worldspawn `sundirection` read as pitch, yaw, roll through AngleVectors
-/// (CoDMP.exe 0x4dc2c8..0x4dc306 store the forward at 0x16c57d0), or
-/// retail's default (0.45, 0.3, 0.9) normalised when the key is absent
-/// (0x4dd040). mp_ship.bsp carries `-45 110 0`, 45 degrees up.
+/// The unit vector toward the sun: worldspawn `sundirection` as pitch, yaw, roll through
+/// AngleVectors (CoDMP.exe 0x4dc2c8..0x4dc306 store the forward at 0x16c57d0), or retail's default
+/// (0.45, 0.3, 0.9) normalised without the key (0x4dd040).
 pub fn sun_direction(entities: &str) -> [f32; 3] {
     let angles = entity_blocks(entities)
         .into_iter()
@@ -914,9 +904,8 @@ pub fn find_spawn(entities: &str) -> Option<([f32; 3], f32)> {
 
 #[cfg(test)]
 mod tests {
-    /// `spawn_string` is `G_SpawnString`'s strcmp first match, the field
-    /// view folds keys and keeps the last copy, the renderer's lookup folds
-    /// and takes the first.
+    /// `G_SpawnString`'s strcmp takes the first match; the field view folds keys and keeps the last
+    /// copy.
     #[test]
     fn a_repeated_key_reads_first_by_spawn_string_and_last_as_a_field() {
         let ents = "{\n\"wait\" \"1\"\n\"Wait\" \"2\"\n\"wait\" \"3\"\n}";
@@ -977,8 +966,7 @@ mod tests {
         assert!(err.contains("index"), "got: {err}");
     }
 
-    /// A leaf may list its lump's runs only so many times over: listing the
-    /// whole lump in every leaf multiplies the walks' copies.
+    /// Listing the whole lump in every leaf multiplies the walks' copies.
     #[test]
     fn rejects_runs_folded_over_their_lumps() {
         let leafs = |runs: &[(u32, u32)]| -> Vec<u8> {
@@ -1322,9 +1310,8 @@ mod tests {
             .unwrap();
         assert_eq!(cg_end, 437);
         assert_eq!(bsp.aabb_nodes[0].first_soup, 437);
-        // node 0 is cell 0's own root, not the whole forest: its range covers only
-        // cell 0's share (1873 of the 2188 cell-tree soups; the other 19 cells'
-        // roots, found via each cell's first_aabb, chain to cover the rest)
+        // Node 0 is cell 0's own root: its range covers only cell 0's share (1873 of the 2188
+        // cell-tree soups).
         assert_eq!(
             bsp.aabb_nodes[0].first_soup + bsp.aabb_nodes[0].soup_count,
             2310
@@ -1391,8 +1378,7 @@ mod tests {
         ])
     }
 
-    /// Records that each name the whole of one run, a few of them and then
-    /// many: a load would copy or build the run once a record.
+    /// A load would copy or build the shared run once a record.
     #[test]
     fn rejects_records_that_share_one_run() {
         let words = |w: &[u32]| w.iter().flat_map(|w| w.to_le_bytes()).collect::<Vec<u8>>();
@@ -1495,9 +1481,8 @@ mod tests {
         assert!(err.contains("occluder index"), "{err}");
     }
 
-    /// Two cells with a portal and an occluder between them, a soup, a brush,
-    /// a terrain and a patch partition and a light, mutated, through the parse
-    /// and what a loaded map runs first. Each returns on every input.
+    /// Two cells with a portal and an occluder between them, a soup, a brush, a terrain and a patch
+    /// partition and a light, through the parse and what a loaded map runs first.
     #[test]
     fn a_hostile_bsp_never_panics_its_first_users() {
         use crate::collision::{CollisionWorld, MASK_PLAYERSOLID};

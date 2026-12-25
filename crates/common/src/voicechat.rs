@@ -42,12 +42,9 @@ impl VoiceChat {
     }
 }
 
-/// Whitespace-separated tokens with Q3-style `//` and `/* */` comments and
-/// double-quoted strings; retail shares its Com_Parse, whose comment and
-/// quote behaviour is inferred from that lineage. Tokens carry the line they
-/// start on: the optional head-icon slot is read with
-/// `GetToken(allowLineBreaks = 0)` in retail, so it only ever comes from the
-/// alias's own line.
+/// As retail's Com_Parse reads them, its comments and quotes taken to be Q3's. Tokens carry the
+/// line they start on: the optional head-icon slot is read without line breaks, so it only ever
+/// comes from the alias's own line.
 fn tokenize(text: &str) -> Vec<(usize, &str)> {
     let b = text.as_bytes();
     let mut out = Vec::new();

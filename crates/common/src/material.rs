@@ -1,13 +1,10 @@
 //! Contains routines ported from the RTCW-MP GPL source, Copyright (C) 1999-2010 id Software LLC, a ZeniMax Media company.
 //! See NOTICE.
 //!
-//! The game-neutral material the renderer draws: sort key, surface bits,
-//! cull, depth bias, per-stage blend, depth and alpha-test state, texture
-//! bindings by semantic, the colour and texture-coordinate generators and
-//! deforms, and a technique family that picks the draw path. CoD1 shader
-//! scripts compile into it (`Material::from_shader` in `shader.rs`); CoD1's
-//! stage-based multitexture is kept whole in `Material::stages`, so a
-//! compiled script draws exactly as the script did.
+//! The game-neutral material the renderer draws, with a technique family that picks the draw path.
+//! CoD1 shader scripts compile into it (`Material::from_shader` in `shader.rs`); their stage-based
+//! multitexture is kept whole in `Material::stages`, so a compiled script draws exactly as the
+//! script did.
 
 use std::collections::HashMap;
 
@@ -381,17 +378,14 @@ pub enum TexSemantic {
     Detail,
 }
 
-/// One texture a material binds, by its role.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TextureBinding {
     pub semantic: TexSemantic,
     pub image: ImageRef,
 }
 
-/// A CoD2 lightmapped phong technique's switches, the `lmap*` family
-/// (docs/research/cod2-materials.md 9): which of the colour, normal,
-/// specular and detail maps it reads and whether it outputs the colour's
-/// alpha.
+/// A CoD2 `lmap*` technique's switches (docs/research/cod2-materials.md 9): which of the colour,
+/// normal, specular and detail maps it reads and whether it outputs the colour's alpha.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PhongLit {
     /// `_s`: the sun's specular term off the specular map.
@@ -402,10 +396,8 @@ pub struct PhongLit {
     pub alpha: bool,
     /// The material's `detailScale` constant, x and y.
     pub detail_scale: [f32; 2],
-    /// A CoD4 lit set: a `wc_l_*` one's lightmap reads as CoD4's (two
-    /// secondary halves and a direction, `lm_*_sm3.hlsl`), a model set's
-    /// light comes off the model lighting volume; with its normal map and
-    /// `envMapParms`.
+    /// A CoD4 lit set: a `wc_l_*` one's lightmap is two secondary halves and a direction
+    /// (`lm_*_sm3.hlsl`), a model set's light comes off the model lighting volume.
     pub cod4: Option<Cod4Lit>,
 }
 
@@ -417,7 +409,6 @@ pub struct Cod4Lit {
     /// `envMapParms`: the fresnel's min and max, its exponent, and the
     /// sun specular's scale.
     pub env: [f32; 4],
-    /// Where the light comes from.
     pub light: Cod4Light,
     /// A water set's `waterColor` (`Cod4Light::Water`).
     pub water_color: [f32; 4],
@@ -447,10 +438,8 @@ pub enum Cod4Light {
     Water,
 }
 
-/// A CoD2 model's `lprobe*` technique switches, the name's `_a`, `_s`,
-/// `_dtl`, `_scroll` and `_flag` (cod2-materials.md 9.4): the entity path
-/// lights a probe stage per pixel with them, a static model its
-/// `lprobe_smc*` technique's (9.6).
+/// A CoD2 `lprobe*` technique's switches, the name's `_a`, `_s`, `_dtl`, `_scroll` and `_flag`
+/// (cod2-materials.md 9.4); a static model's are its `lprobe_smc*` technique's (9.6).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProbeLit {
     /// `_s`: the sun's specular term off the specular map.
@@ -529,25 +518,18 @@ pub struct Material {
     /// The feather's depths are the view depth itself, CoD4's
     /// `zfeather.hlsl`; false, CoD2's clip z `0.9995 * (depth - 4)`.
     pub feather_view_depth: bool,
-    /// A CoD4 material 1.7's depth prepass draws into `floatZ`
-    /// (`TECHNIQUE_BUILD_FLOAT_Z`, cod4-client-perf.md 35), and whether it
-    /// alpha tests there. `None` on CoD1, CoD2 and a CoD4 material without
-    /// the technique or with prepass key 3.
+    /// A CoD4 material 1.7's depth prepass draws into `floatZ` (cod4-client-perf.md 35), and
+    /// whether it alpha tests there. `None` elsewhere, without the technique, and with prepass
+    /// key 3.
     pub floatz: Option<bool>,
-    /// A CoD4 material whose lit state culls back faces (`GFXS0_CULL_BACK`,
-    /// cod4-world.md 8): its entity surfaces are culled as 1.7 draws
-    /// them (cod4-client-perf.md 37). False on CoD1 and CoD2, whose
-    /// entity draws stay two-sided.
+    /// A CoD4 material whose lit state culls back faces (`GFXS0_CULL_BACK`, cod4-world.md 8;
+    /// cod4-client-perf.md 37). False on CoD1 and CoD2, whose entity draws stay two-sided.
     pub entity_cull: bool,
-    /// A CoD4 `distortion_*` effect: `distortionScale.xy`, how far its
-    /// offset map bends the copy of the scene it draws
-    /// (`distortion_scale_zfeather.hlsl`, cod4-effects.md 17). `None` on
-    /// every other set.
+    /// A CoD4 `distortion_*` effect's `distortionScale.xy`: how far its offset map bends the copy
+    /// of the scene it draws (cod4-effects.md 17).
     pub distortion: Option<[f32; 2]>,
-    /// Whether a CoD2 material's set names the `shadowcookie caster` and
-    /// `shadowcookie receiver` techniques: an entity surface with the
-    /// first draws into a shadow cookie, a world surface with the second
-    /// takes them (cod2-materials.md 9.8). Both false on CoD1.
+    /// Whether a CoD2 material's set names the `shadowcookie caster` and `shadowcookie receiver`
+    /// techniques: it draws into a shadow cookie, or takes them (cod2-materials.md 9.8).
     pub cookie: CookieRole,
     /// A CoD2 `water` set material (`water_l_sun`): the renderer's CoD2
     /// water pipeline draws it in place of `stages` (cod2-materials.md
@@ -593,10 +575,9 @@ pub enum FalloffKind {
     Angle,
 }
 
-/// What `water_l_sun` reads off a CoD2 water material
-/// (cod2-materials.md 2.1, 9.12): the `waterColor` constant, the
-/// `cubicEnvMap` image and the semantic 5 texture's water def, from which
-/// the renderer builds the height map each frame.
+/// What `water_l_sun` reads off a CoD2 water material (cod2-materials.md 2.1, 9.12): the
+/// `waterColor` constant, the `cubicEnvMap` image and the water def the height map is built from
+/// each frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WaterLit {
     pub color: [f32; 4],
@@ -694,7 +675,6 @@ impl Material {
             .any(|b| b.tc_gen == TcGen::Environment)
     }
 
-    /// The first texture bound for `semantic`.
     pub fn texture(&self, semantic: TexSemantic) -> Option<&ImageRef> {
         self.textures
             .iter()
@@ -804,14 +784,11 @@ impl MaterialLib {
     }
 }
 
-/// A material name as the libraries key it.
 pub(crate) fn norm_key(name: &str) -> String {
     name.to_lowercase().replace('\\', "/")
 }
 
-// ---- tcMod runtime evaluation ----
-// Math pinned to RTCW-MP src/renderer/tr_shade_calc.c; table build loop is
-// tr_init.c R_Init.
+// tcMod at run time: the math of RTCW-MP's tr_shade_calc.c, the tables of tr_init.c's R_Init.
 
 const FUNCTABLE_SIZE: usize = 1024;
 const FUNCTABLE_MASK: i64 = (FUNCTABLE_SIZE - 1) as i64;
@@ -969,12 +946,9 @@ pub fn noise_get4f(x: f32, y: f32, z: f32, t: f32) -> f32 {
     lerp(at(it), at(it.wrapping_add(1)), ft) as f32
 }
 
-/// Seconds since the client started (f64), as a stage's time-driven terms
-/// read it. A term `rate * t` multiplies `rate` by [`Self::at`]`(rate)`
-/// ([`Self::at_every`] for a cycle other than 1): the time less a whole
-/// number of that term's cycles, so the f32 product keeps its fraction at
-/// any uptime. Under [`Self::EXACT`] seconds every term reads the plain
-/// `secs as f32`.
+/// Seconds since the client started. A term `rate * t` takes [`Self::at`]`(rate)`: past
+/// [`Self::EXACT`] seconds the time less a whole number of that term's cycles, so the f32 product
+/// keeps its fraction at any uptime.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ShaderClock(pub f64);
 
@@ -1018,10 +992,8 @@ impl From<f32> for ShaderClock {
     }
 }
 
-/// WAVEVALUE (tr_shade_calc.c:34): base + table[idx]*amp with
-/// idx = ftol(phase + t*freq, scaled by 1024) & 1023. myftol is x87 fistp,
-/// which rounds to nearest even, so 511.9 indexes 512 where an `as` cast
-/// would truncate to 511.
+/// WAVEVALUE (tr_shade_calc.c:34): `base + table[idx] * amp`. myftol is x87 fistp, nearest even, so
+/// 511.9 indexes 512 where an `as` cast would truncate to 511.
 pub fn wave_value(w: &Wave, t: impl Into<ShaderClock>) -> f32 {
     let t = t.into().at(w.freq);
     let table = match w.form {
@@ -1141,8 +1113,6 @@ pub fn has_animated_tcmods(tcmods: &[TcMod]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    // ---- tcMod runtime evaluation ----
 
     fn apply(m: &[f32; 6], s: f32, t: f32) -> (f32, f32) {
         (m[0] * s + m[2] * t + m[4], m[1] * s + m[3] * t + m[5])
@@ -1362,9 +1332,7 @@ mod tests {
         }
     }
 
-    /// Under [`ShaderClock::EXACT`] every term reads the plain f32 time;
-    /// at 11.6 days a scroll, a rotation and a sin wave still land where
-    /// the exact f64 phase puts them, where f32 seconds step 62 ms.
+    /// At 11.6 days f32 seconds step 62 ms.
     #[test]
     fn a_long_uptime_keeps_each_terms_phase() {
         for secs in [0.0, 1.25, 1000.37, 3839.99] {

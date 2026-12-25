@@ -1,9 +1,7 @@
-//! Vector arithmetic rounded the way the 1.1 binaries' x87 code rounds it:
-//! every intermediate kept on the 80-bit stack (an `f64` here, or an
-//! [`F80`] where an `f64` would round twice) and one rounding to `f32`
-//! where the binary stores. The game module's
-//! `VectorNormalize` (game.mp 0x3d8d8) and `CrossProduct` (0x3d86c) and the
-//! engine's copies (`cod_lnxded` 0x8065a38, 0x80659cc) round alike.
+//! Vector arithmetic rounded as the 1.1 binaries' x87 code rounds it: every intermediate kept on
+//! the 80-bit stack (an `f64` here, or an [`F80`] where an `f64` would round twice) and one
+//! rounding to `f32` where the binary stores. The game module's `VectorNormalize` (game.mp 0x3d8d8)
+//! and `CrossProduct` (0x3d86c) and the engine's (`cod_lnxded` 0x8065a38, 0x80659cc) round alike.
 
 use crate::patch::Arith;
 use glam::{DVec3, Vec3};
@@ -59,9 +57,8 @@ pub fn scale_stored(v: Vec3, s: f32) -> Vec3 {
     scale(v, f64::from(s))
 }
 
-/// The CoD2 and CoD4 pmove's `Vec3Lerp` (CoD2's 0x80e129e):
-/// `a + (b - a) * f` per component, stored. What every pmove caller rebuilds a trace's
-/// end point with: CoD2's `trace_t` has no `endpos`
+/// The CoD2 and CoD4 pmove's `Vec3Lerp` (CoD2's 0x80e129e): `a + (b - a) * f` per component,
+/// stored. It rebuilds a trace's end point: CoD2's `trace_t` has none
 /// (docs/research/cod2-movement.md 3).
 pub fn lerp_stored(a: Vec3, b: Vec3, f: f32) -> Vec3 {
     let f = f64::from(f);
@@ -94,10 +91,8 @@ pub fn normalize2_kept(x: f32, y: f32) -> (f32, f32) {
     ((x64 * inv) as f32, (y64 * inv) as f32)
 }
 
-/// 1.7's `Vec2Normalize` (`cod4_lnxded` 0x81915d8) on x and y: the
-/// squares' sum, its `fsqrt` and the reciprocal at the x87's 64 bits
-/// ([`F80`]), each component times it stored (cod4-pmove.md 6). A zero
-/// vector is left alone.
+/// 1.7's `Vec2Normalize` (`cod4_lnxded` 0x81915d8) on x and y: only the components are stored, the
+/// rest at the x87's 64 bits ([`F80`]; cod4-pmove.md 6). A zero vector is left alone.
 pub fn normalize2_f80(x: f32, y: f32) -> (f32, f32) {
     let (fx, fy) = (F80::from_f32(x), F80::from_f32(y));
     let len = (fx * fx + fy * fy).sqrt();
@@ -134,10 +129,8 @@ pub fn vec3_normalize_to_stored(v: Vec3) -> (Vec3, f32) {
     }
 }
 
-/// CoD4 1.7's `Vec3Normalize`, kept as its `Vec2Normalize` (0x81915d8)
-/// keeps: the squares' sum, the length and its reciprocal on the stack, each component
-/// times it stored; a zero vector is left alone. Returns the normalized
-/// vector and the length as a float.
+/// 1.7's `Vec3Normalize`, kept as its `Vec2Normalize` (0x81915d8) keeps: only the components are
+/// stored. A zero vector is left alone. Returns the normalized vector and the length as a float.
 pub fn vec3_normalize_kept(v: Vec3) -> (Vec3, f32) {
     let len = dot(v, v).sqrt();
     if len == 0.0 {
@@ -162,12 +155,9 @@ pub fn vec3_normalize_to_kept(v: Vec3) -> (Vec3, f32) {
 /// `ANGLE2SHORT`, the short grid's factor and every `delta_angles` push's.
 pub const SHORT_PER_DEG: f32 = f32::from_bits(0x4336_0b61);
 
-/// `AngleNormalize360` through the short grid on an argument the x87 keeps
-/// (1.1d 0x3eb30, 1.5b 0x36a3c, UO 0x3dc8c): the product with
-/// [`SHORT_PER_DEG`] stays on the stack into the truncating `fistp`, masked
-/// to 16 bits, times 360 / 65536. An angle a hair under a 65536th truncates
-/// down where a float product would round it up onto the unit (combat doc
-/// 12.7).
+/// `AngleNormalize360` through the short grid on an argument the x87 keeps (1.1d 0x3eb30, 1.5b
+/// 0x36a3c, UO 0x3dc8c): the product with [`SHORT_PER_DEG`] stays on the stack into the truncating
+/// `fistp`, where a float product could round up onto the next short (combat doc 12.7).
 pub fn angle_normalize360_kept(a: f64) -> f32 {
     let short = (f64::from(SHORT_PER_DEG) * a) as i32 & 0xffff;
     (f64::from(short) * (360.0 / 65536.0)) as f32
@@ -306,10 +296,9 @@ pub fn vectoyaw_stored(v: Vec3) -> f32 {
     if y < 0.0 { y + 360.0 } else { y }
 }
 
-/// CoD4 1.7's `vectopitch` (`cod4_lnxded` 0x8192510): `-180 / pi *
-/// atan2(z, |xy|)` in 0..360, the flat length kept and passed to `atan2`
-/// as a double. The stored angle always takes an add, 360 or 0 (`cmovb`,
-/// 0x8192571), so a level vector's -0 comes back +0.
+/// 1.7's `vectopitch` (`cod4_lnxded` 0x8192510): `-180 / pi * atan2(z, |xy|)` in 0..360, the flat
+/// length kept. The stored angle always takes an add, 360 or 0 (`cmovb`, 0x8192571), so a level
+/// vector's -0 comes back +0.
 pub fn vectopitch_kept(v: Vec3) -> f32 {
     if v.x == 0.0 && v.y == 0.0 {
         return if v.z > 0.0 { 270.0 } else { 90.0 };
@@ -349,10 +338,8 @@ pub fn scale(v: Vec3, s: f64) -> Vec3 {
     (v.as_dvec3() * DVec3::splat(s)).as_vec3()
 }
 
-/// 1.5b's `VectorNormalize` in place (game.mp 0x32f73), which United
-/// Offensive shares (UO 0x3a1c3): the squared length, summed x, y, z, the
-/// length and its reciprocal each stored as a float, every component
-/// rounded once. A zero vector is left as it was.
+/// 1.5b's `VectorNormalize` in place (game.mp 0x32f73, UO 0x3a1c3): the squared length, summed x,
+/// y, z, the length and its reciprocal each stored. A zero vector is left as it was.
 pub fn normalize_stored(v: Vec3) -> Vec3 {
     normalize_stored_len(v).0
 }
@@ -377,15 +364,9 @@ pub fn normalize2_stored(v: Vec3) -> Vec3 {
     normalize_stored(v)
 }
 
-/// `AngleVectors` as all three Linux servers round it, engine and game
-/// module alike (`cod_lnxded` 0x8063388, 1.5b 0x806759d, UO 0x80674ad;
-/// game.mp 0x3b228, 1.5b 0x33e18, UO 0x3b068): forward, right, up. Each
-/// angle times the double `M_PI * 2 / 360` is stored as a float, its
-/// `fsincos` stored as floats, and each component's products and sum kept
-/// on the stack at the 64-bit precision the process runs at ([`F80`])
-/// until one store. Rounding every product to a float instead turns a
-/// pitched, yawed and rolled model by a few ulps, and a slide down its
-/// face ends thousandths short (movers doc 22).
+/// `AngleVectors` as all three Linux servers round it (`cod_lnxded` 0x8063388, 1.5b 0x806759d, UO
+/// 0x80674ad; game.mp 0x3b228, 1.5b 0x33e18, UO 0x3b068): forward, right, up. Radians, sines and
+/// cosines are stored, each component's sum kept at 64 bits ([`F80`]) (movers doc 22).
 pub fn angle_vectors(angles: Vec3) -> [Vec3; 3] {
     angle_vectors_of_radians(Vec3::new(
         radians(angles.x),
@@ -405,12 +386,9 @@ pub fn radians(deg: f32) -> f32 {
     })
 }
 
-/// [`angle_vectors`] of angles already turned to radians by [`radians`].
-/// `right` and `up`'s first two components are a product of three floats
-/// plus one of two: the triple product takes 72 bits, so an `f64` sum
-/// rounds twice where the x87's rounds once, and lands a float ulp off
-/// about once in 10^8, more often where the two terms nearly cancel
-/// (`the_kept_sums_round_at_64_bits`).
+/// [`angle_vectors`] of radians. `right` and `up`'s first two components add a product of three
+/// floats, 72 bits: an `f64` sum rounds twice where the x87's rounds once, and lands an ulp off now
+/// and then (`the_kept_sums_round_at_64_bits`).
 pub fn angle_vectors_of_radians(rad: Vec3) -> [Vec3; 3] {
     angle_vectors_by(rad, |r| {
         let r = f64::from(r);
@@ -418,10 +396,9 @@ pub fn angle_vectors_of_radians(rad: Vec3) -> [Vec3; 3] {
     })
 }
 
-/// CoD4 1.7's `AngleVectors` (`cod4_lnxded` 0x818ea3a): [`angle_vectors`]'
-/// radians and stack, each sine and cosine glibc's `sinf` and `cosf`
-/// ([`crate::libm`]) where the 1.x servers' `fsincos` rounds correctly
-/// (cod4-gsc.md 3.2, "Missiles under 1.7").
+/// 1.7's `AngleVectors` (`cod4_lnxded` 0x818ea3a): [`angle_vectors`]' stack, each sine and cosine
+/// glibc's ([`crate::libm`]) where the 1.x servers' `fsincos` rounds correctly (cod4-gsc.md 3.2,
+/// "Missiles under 1.7").
 pub fn angle_vectors_libm(angles: Vec3) -> [Vec3; 3] {
     let rad = Vec3::new(radians(angles.x), radians(angles.y), radians(angles.z));
     angle_vectors_by(rad, |r| (crate::libm::sinf(r), crate::libm::cosf(r)))
@@ -484,10 +461,9 @@ fn stored(x: f64, scale: f64, exact: impl FnOnce() -> f32) -> f32 {
     exact()
 }
 
-/// A value on the x87 stack of the Linux servers, whose control word keeps
-/// the default 64-bit precision: `m * 2^e`, `m` 0 or with its top bit set.
-/// The four operations and the root, each rounded to nearest even as the
-/// FPU rounds; no infinities or NaNs.
+/// A value on the Linux servers' x87 stack at the default 64-bit precision: `m * 2^e`, `m` 0 or
+/// with its top bit set. Each operation rounds to nearest even, as the FPU does; no infinities or
+/// NaNs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct F80 {
     neg: bool,
@@ -674,11 +650,9 @@ impl F80 {
         if self.neg { -v } else { v }
     }
 
-    /// `fsin`. The FPU reduces by its own 66-bit pi, [`FPU_PI`], so a
-    /// multiple of the double pi lands off its zero by the gap (`sin(M_PI)`
-    /// is 1.2246063e-16, not 1.2246469e-16), and an operand of 2^63 or more
-    /// comes back unchanged (C2 set). Measured by `probe_math` on 1.1d
-    /// (cod11-gsc-object-model.md 9.3).
+    /// `fsin`. The FPU reduces by its own 66-bit pi, [`FPU_PI`], so a multiple of the double pi
+    /// lands off its zero by the gap, and an operand of 2^63 or more comes back unchanged
+    /// (`probe_math` on 1.1d, cod11-gsc-object-model.md 9.3).
     pub fn fsin(self) -> F80 {
         self.fpu_sin(false)
     }
@@ -805,12 +779,9 @@ pub fn radians_msvc(deg: f32) -> f32 {
     deg * DEG2RAD_MSVC
 }
 
-/// `AngleVectors` as the Windows cgames round it (1.1 `cgame_mp_x86.dll`
-/// 0x3003a790, 1.5 `cgame_mp15.dll` 0x3003bea0, UO `uo_cgame_mp_x86.dll`
-/// 0x3004a200, one MSVC build at the CRT's 53-bit precision): each angle
-/// by [`radians_msvc`], its `fsincos` stored as floats, `sr * sp` and
-/// `cr * sp` stored as floats, and each component's remaining products and
-/// sum kept until one store.
+/// `AngleVectors` as the Windows cgames round it (1.1 `cgame_mp_x86.dll` 0x3003a790, 1.5
+/// `cgame_mp15.dll` 0x3003bea0, UO `uo_cgame_mp_x86.dll` 0x3004a200), at 53-bit precision:
+/// `sr * sp` and `cr * sp` are stored too.
 pub fn angle_vectors_msvc(angles: Vec3) -> [Vec3; 3] {
     angle_vectors_msvc_of_radians(Vec3::new(
         radians_msvc(angles.x),
@@ -861,20 +832,17 @@ pub fn angles_to_axis(angles: Vec3) -> [Vec3; 3] {
     [f, Vec3::ZERO - r, u]
 }
 
-/// `CreateRotationMatrix` (engine 1.5b 0x8057df6, UO 0x8057c2a, under
-/// `CM_TransformedBoxTrace`; game.mp `G_CreateRotationMatrix` 0x579fc, 1.5b
-/// 0x55943, UO 0x60487): [`angle_vectors`] with the right negated in place
-/// (`VectorInverse`, `cod_lnxded` 0x8065c38). It differs from
-/// [`angles_to_axis`] only in a zero's sign.
+/// `CreateRotationMatrix` (engine 1.5b 0x8057df6, UO 0x8057c2a; game.mp 0x579fc, 1.5b 0x55943, UO
+/// 0x60487): [`angle_vectors`] with the right negated in place (`cod_lnxded` 0x8065c38). It differs
+/// from [`angles_to_axis`] only in a zero's sign.
 pub fn rotation_matrix(angles: Vec3) -> [Vec3; 3] {
     let [f, r, u] = angle_vectors(angles);
     [f, -r, u]
 }
 
-/// `p` into the frame whose axes are `rows`, at `origin`, as CoD2's
-/// `MatrixTransformVector43`'s inverse (lnxded 0x80a74f8) and the bone
-/// frame's (0x80bb1f0) run it: each `p - origin` stored, each dot product
-/// on the stack ([`F80`]), stored.
+/// `p` into the frame whose axes are `rows`, at `origin`, as CoD2's `MatrixTransformVector43`'s
+/// inverse (lnxded 0x80a74f8) and the bone frame's (0x80bb1f0) run it: `p - origin` stored, each
+/// dot on the stack, stored.
 pub fn into_frame_x87(p: Vec3, rows: &[Vec3; 3], origin: Vec3) -> Vec3 {
     let f = F80::from_f32;
     let d: [F80; 3] = std::array::from_fn(|i| f((f(p[i]) - f(origin[i])).to_f32()));
@@ -944,11 +912,8 @@ mod tests {
         ]
     }
 
-    /// Angles (as bits) and the forward, right and up retail's 1.1d
-    /// `AngleVectors` (game.mp 0x3b228) wrote for them, read with gdb on
-    /// the live server, whose x87 control word is 0x137f (64-bit
-    /// precision). An `f64` sum lands each a float ulp off in one
-    /// component (cod11-movers.md 22).
+    /// Angles (as bits) and the forward, right and up 1.1d's `AngleVectors` (game.mp 0x3b228) wrote
+    /// for them, read with gdb on the live server, x87 control word 0x137f (cod11-movers.md 22).
     const RETAIL_1_1D: [([u32; 3], [u32; 9]); 3] = [
         (
             [1099807040, 1102888640, 1025343488],
@@ -987,8 +952,7 @@ mod tests {
         }
     }
 
-    /// The `f64` path with its fallback gives what every step at 64 bits
-    /// gives, near-cancelling sums included.
+    /// Near-cancelling sums included.
     #[test]
     fn the_fast_path_agrees_with_the_f80_steps() {
         let grid = |s: u32| s as f32 * (360.0 / 65536.0);
@@ -1047,9 +1011,8 @@ mod tests {
         assert_eq!(tiny.to_f32().to_bits(), 1);
     }
 
-    /// The cgames' float is `pi / 180` rounded once, Rust's `to_radians`
-    /// factor; the Linux servers' double puts some shorts-grid angles a
-    /// radian ulp off the cgames' (6052 of the 65536).
+    /// The cgames' float is `pi / 180` rounded once; the Linux servers' double parts from it on
+    /// 6052 of the 65536 shorts-grid angles.
     #[test]
     fn the_windows_radians_are_not_the_servers() {
         assert_eq!(DEG2RAD_MSVC, (std::f64::consts::PI / 180.0) as f32);

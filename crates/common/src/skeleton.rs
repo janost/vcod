@@ -61,10 +61,8 @@ impl AnimBinding {
     }
 }
 
-/// One skeleton's [`Skeleton::bind`]s, made once per clip: a body poses
-/// every frame off the same few clips. Kept beside the skeleton it binds
-/// for; each clip is held, so its address stays its own. Shared across
-/// threads: the server poses its bodies on the bots' workers.
+/// One skeleton's [`Skeleton::bind`]s, made once per clip. Each clip is held, so its address stays
+/// its own.
 #[derive(Default)]
 pub struct BindCache(std::sync::RwLock<HashMap<usize, KeptBinding>>);
 
@@ -88,14 +86,9 @@ impl BindCache {
     }
 }
 
-/// A merged bone takes the box of the model that brings one. The
-/// playerbody's own `bip01 head` and `bip01 neck` boxes are all-zero and the
-/// real ones ride in the attached head model, so the head is only hittable
-/// once the attachment hands its box to the body bone it merges onto. A
-/// second box for a bone that has one already (the helmet's root on the head
-/// model's `bip01 head`) is its own part's bone on retail and traced as well
-/// (docs/research/cod11-combat.md 3.1): it comes back as a box-only bone to
-/// hang off `slot` at its origin.
+/// A merged bone takes the first non-empty hit box: the playerbody's own `bip01 head` and
+/// `bip01 neck` boxes are zero and the real ones ride in the attachments. A second box (the
+/// helmet's) comes back as a box-only child to hang off `slot` (docs/research/cod11-combat.md 3.1).
 fn adopt_hit_box(slot: &mut SkelBone, from: &crate::model::Bone) -> Option<SkelBone> {
     if (from.hit_maxs - from.hit_mins).max_element() <= 0.0 {
         return None;
@@ -127,11 +120,9 @@ fn extra_box(bones: &mut Vec<SkelBone>, si: usize, from: &crate::model::Bone) {
     }
 }
 
-/// Code 0 (`none`) means "inherit", which retail resolves per bone against
-/// the parent within the part and against the graft point for a part's roots
-/// (docs/research/cod11-combat.md section 3). Both collapse to the parent in
-/// the grafted tree, where an attachment's root *is* the bone it hangs off.
-/// Parents precede children, so one pass resolves the chain.
+/// Code 0 (`none`) inherits from the parent, or for a part's root from the graft point
+/// (docs/research/cod11-combat.md section 3), which in the grafted tree is its parent too. Parents
+/// precede children, so one pass resolves the chain.
 fn inherit_hit_locations(bones: &mut [SkelBone]) {
     for i in 0..bones.len() {
         if bones[i].hit_location != 0 {
@@ -150,12 +141,9 @@ impl Skeleton {
         Skeleton::build_grafted(&models.iter().map(|m| (*m, None)).collect::<Vec<_>>())
     }
 
-    /// Each later model's root aliases the skeleton bone its tag names, or,
-    /// absent a tag, the bone with the same name (the engine default). Its
-    /// other bones alias same-named base-rig bones too (the engine shares one
-    /// bone tree: a head model's own `bip01 neck`/`bip01 head` must ride the
-    /// body's animated copies, not unkeyed duplicates); genuinely new bones
-    /// append with remapped parents.
+    /// Each later model's root aliases the bone its tag names, or without a tag the bone of its own
+    /// name; its other bones alias same-named base bones too, since the engine shares one bone
+    /// tree. New bones append with remapped parents.
     pub fn build_grafted(models: &[(&Model, Option<&str>)]) -> Skeleton {
         let mut bones: Vec<SkelBone> = Vec::new();
         let mut maps: Vec<Vec<usize>> = Vec::new();
@@ -285,16 +273,12 @@ impl Skeleton {
     }
 }
 
-/// One clip of a blend: the clip, its bone binding, the frame to sample and
-/// its weight. The frame is a double so a node time times `numframes`
-/// stays exact for the 1.1d sampler, which keeps that product on the x87
-/// stack.
+/// One clip of a blend: the clip, its bone binding, the frame and its weight. The frame is a
+/// double: the 1.1d sampler keeps a node time times `numframes` on the x87 stack.
 pub type ClipAt<'a> = (&'a XAnim, &'a AnimBinding, f64, f32);
 
-/// A child of an anim tree node in a blend: a clip at its weight, or a node
-/// of its own at a weight over its children (an MG42 group over its rows, a
-/// row over its leaves), which the walk normalizes to that weight before its
-/// parent sums it (cod11-combat.md 3.1.2;
+/// A child of an anim tree node: a clip at its weight, or a node of its own, which the walk
+/// normalizes to its weight before its parent sums it (cod11-combat.md 3.1.2;
 /// cod11-turrets.md 13.9).
 #[derive(Clone)]
 pub enum Blend<'a> {
@@ -311,10 +295,9 @@ impl Blend<'_> {
     }
 }
 
-/// The sampler's per-bone sums over a node's `children` (0x080b8370):
-/// rotation, offset and weight, each clip with a track for the bone adding
-/// its keys times its weight, each child node its own sums' unit rotation
-/// and mean offset times its weight.
+/// The sampler's per-bone sums over a node's `children` (0x080b8370): rotation, offset and weight.
+/// A clip adds its keys times its weight, a child node its sums' unit rotation and mean offset
+/// times its weight.
 fn node_sums(n: usize, children: &[Blend]) -> (Vec<glam::Vec4>, Vec<Vec3>, Vec<f32>) {
     let mut rot = vec![glam::Vec4::ZERO; n];
     let mut pos = vec![Vec3::ZERO; n];
@@ -343,9 +326,8 @@ fn node_sums(n: usize, children: &[Blend]) -> (Vec<glam::Vec4>, Vec<Vec3>, Vec<f
                     if k[bi] <= 0.0 || r[bi] == glam::Vec4::ZERO {
                         continue;
                     }
-                    // Raw signed sums, no hemisphere alignment: two nodes on
-                    // opposite hemispheres swing the long way round, as
-                    // retail's reload blend-out does (cod11-movers.md 15.7.5).
+                    // No hemisphere alignment: two nodes on opposite hemispheres swing the long way
+                    // round, as retail's reload blend-out does (cod11-movers.md 15.7.5).
                     rot[bi] += r[bi].normalize() * w;
                     pos[bi] += p[bi] / k[bi] * w;
                     weight[bi] += w;
@@ -451,34 +433,23 @@ impl PoseBuffer {
         self.records.as_deref()
     }
 
-    /// Rotation keys replace the local rotation; translation keys are offsets
-    /// from the bind local, not absolutes. A track with no keys on a channel
-    /// poses it at identity or the bind local, as the engine's sampler does
-    /// ([`PoseBuffer::blend`]); a bone the clip has no track for keeps its
-    /// local. docs/research/xanim-v14-format.md, "Sampling and the
-    /// translation-key gotcha".
+    /// Rotation keys replace the local rotation; translation keys are offsets from the bind local.
+    /// A track without keys on a channel poses it at identity or the bind local; a bone without a
+    /// track keeps its local (xanim-v14-format.md, "Sampling and the translation-key gotcha").
     pub fn apply(&mut self, anim: &XAnim, binding: &AnimBinding, frame_pos: f32) {
         self.apply_weighted(anim, binding, frame_pos, 1.0);
     }
 
-    /// Several clips at once, as the engine's sampler sums them
-    /// (`cod_lnxded` 0x080b8370): per bone a clip with a track adds its
-    /// rotation (identity without keys) and its translation offset (none
-    /// without keys) times its weight, and the bone takes the normalized
-    /// rotation sum and the offset sum over the weight sum. Bones no clip
-    /// tracks keep their local. docs/research/xanim-v14-format.md,
-    /// "Rotation keys as the engine rebuilds them".
+    /// Several clips at once as the engine's sampler sums them (`cod_lnxded` 0x080b8370;
+    /// docs/research/xanim-v14-format.md, "Rotation keys as the engine rebuilds them"). Bones no
+    /// clip tracks keep their local.
     pub fn blend(&mut self, layers: &[ClipAt]) {
         self.blend_nodes(&[(layers, 1.0)]);
     }
 
-    /// Sibling tree nodes, each a set of clips at the node's weight, as the
-    /// tree walk 0x080bbea8 blends them: per bone, each node that keys it
-    /// adds its own blend ([`PoseBuffer::blend`]'s rule) as a unit rotation
-    /// and an offset times the node's weight, and the bone takes the
-    /// normalized sum and the offset sum over the weights of the nodes that
-    /// key it. A bone one node alone keys takes that node's pose whatever its
-    /// weight. cod11-movers.md 15.7.5.
+    /// Sibling tree nodes, each a set of clips at the node's weight, as the tree walk 0x080bbea8
+    /// blends them (cod11-movers.md 15.7.5). A bone one node alone keys takes that node's pose
+    /// whatever its weight.
     pub fn blend_nodes(&mut self, nodes: &[(&[ClipAt], f32)]) {
         let nodes: Vec<Blend> = nodes
             .iter()
@@ -576,11 +547,9 @@ fn st(x: f64) -> f32 {
 /// `1 / 32767` as the engines keep it (UO `coduo_lnxded` 0x80ea1ac).
 const SHORT_SCALE: f32 = 1.0 / 32767.0;
 
-/// One bone's slot as the 1.5b and United Offensive engines leave it for
-/// the skeleton build: the walk's rotation sum, unnormalized, in the keys'
-/// 1/32767 units times the weights, the summed weight, the translation
-/// offset sum, and whether a controller turns it in model space
-/// (cod11-combat.md 3.1.2).
+/// One bone's slot as the 1.5b and UO engines leave it for the skeleton build
+/// (cod11-combat.md 3.1.2): the rotation sum, unnormalized, in the keys' 1/32767 units times the
+/// weights, the summed weight, the offset sum, and whether a controller turns it in model space.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Record {
     pub q: [f32; 4],
@@ -597,10 +566,8 @@ impl Record {
         control: false,
     };
 
-    /// A bone no clip keys (UO 0x80bf2a8): a root at identity and no
-    /// offset (an xmodel's roots carry no bind; a hand-built rig's keep
-    /// theirs), any other bone at its bind rotation's shorts over 32767 and
-    /// no offset from its bind position.
+    /// A bone no clip keys (UO 0x80bf2a8): a root at identity and no offset (a hand-built rig's
+    /// keep their bind), any other bone at its bind rotation's shorts over 32767 and no offset.
     fn bind(b: &SkelBone) -> Record {
         if b.parent < 0 {
             return Record {
@@ -616,9 +583,8 @@ impl Record {
     }
 
     /// A local tag or a control angle set (game.mp.uo `G_DObjSetLocalTag`,
-    /// `G_DObjSetControlTagAngles`, both through 0x88cf6): roll times pitch
-    /// times yaw, each half angle's sine and cosine stored, each product
-    /// component stored, and the translation as given.
+    /// `G_DObjSetControlTagAngles`, 0x88cf6): roll times pitch times yaw, every sine, cosine and
+    /// product component stored.
     pub fn tag(angles: [f32; 3], t: Vec3, control: bool) -> Record {
         // `(float)(pi / 360)` (game.mp.uo 0xadb30) times the angle, passed
         // as a float.
@@ -691,14 +657,9 @@ fn key_span<T>(frames: &[(u16, T)], frame_pos: f64, kept: bool) -> Option<(usize
     Some((k, k + 1, if kept { frac } else { f64::from(st(frac)) }))
 }
 
-/// One clip summed into `dest` at `weight` (UO 0x80b9b72): each key's
-/// shorts lerped and times `weight / 32767` (stored), each translation key
-/// lerped and times `weight`, every sum stored, the weight added. 1.1d's
-/// (`cod_lnxded` 0x80b8370, `Arith::Kept`) keeps the frame, the key
-/// fraction and `weight / 32767` on the stack and rounds each sum once.
-/// The Windows clients' (`Arith::Msvc`, `CoDMP.exe` 1.1 0x484280, 1.5
-/// 0x489810, `CoDUOMP.exe` 0x497000) store the frame and the scale and keep
-/// the fraction (cod11-movers.md 15.8.3).
+/// One clip summed into `dest` at `weight` (cod11-movers.md 15.8.3): UO's (0x80b9b72) stores every
+/// step; 1.1d's (`cod_lnxded` 0x80b8370, `Arith::Kept`) rounds each sum once; the Windows clients'
+/// (`CoDMP.exe` 1.1 0x484280, 1.5 0x489810, `CoDUOMP.exe` 0x497000) store the frame and the scale.
 fn sample_records(
     dest: &mut [Record],
     anim: &XAnim,
@@ -749,20 +710,10 @@ fn sample_records(
     }
 }
 
-/// UO's tree walk 0x80bdbdc on `node` at `weight` into `dest`: `first`
-/// clears it, `nested` keeps a node with two or more weighted children
-/// from dividing by its weight sum. One weighted child passes the call
-/// through at the same weight; two or more blend, the first into the
-/// buffer and the rest added, and then a nested node normalizes the
-/// rotation sum to its weight, scales the offsets to its weight over their
-/// sum and (into `dest` when it had a buffer of its own) adds them, while
-/// the root divides every sum by the summed weight. 1.1d's walk
-/// (`cod_lnxded` 0x80bbea8, `kept`) runs the same calls and keeps each
-/// scale on the stack: the root's `1 / w`, a nested node's `w / sqrt` over
-/// the unrounded square sum (only the root stored, 0x80bc3de) and its
-/// offsets' `w / weight`. The Windows clients' (`Arith::Msvc`, `CoDMP.exe`
-/// 1.1 0x486ec0, 1.5 0x48c3a0, `CoDUOMP.exe` 0x499d50) are 1.1d's but for
-/// a nested node's square sum, from `q3`, and its root, kept.
+/// UO's tree walk 0x80bdbdc (cod11-combat.md 3.1): `first` clears `dest`, `nested` keeps a node
+/// from dividing by its weight sum. 1.1d's (`cod_lnxded` 0x80bbea8, 0x80bc3de) keeps the scales;
+/// the Windows clients' (`CoDMP.exe` 1.1 0x486ec0, 1.5 0x48c3a0, `CoDUOMP.exe` 0x499d50) also sum
+/// from `q3`.
 fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: bool, arith: Arith) {
     let kept = arith != Arith::Stored;
     let children = match node {
@@ -801,9 +752,8 @@ fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: boo
         }
     }
     let w = f64::from(weight);
-    // `((q0² + q1²) + q2²) + q3²` on the x87 stack, stored once (UO
-    // 0x80be0f3..0x80be121, 1.5b 0x80c8d5f..0x80c8d8d); the Windows
-    // clients' `((q3² + q1²) + q0²) + q2²` kept (`CoDMP.exe` 1.1
+    // `((q0² + q1²) + q2²) + q3²`, stored once (UO 0x80be0f3..0x80be121, 1.5b
+    // 0x80c8d5f..0x80c8d8d); Windows `((q3² + q1²) + q0²) + q2²` kept (`CoDMP.exe` 1.1
     // 0x4873e3..0x487415).
     let len = |q: &[f32; 4]| {
         let q = q.map(f64::from);
@@ -813,9 +763,8 @@ fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: boo
             Arith::Stored => f64::from(st(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3])),
         }
     };
-    // `w / sqrt(n)`: 1.1d's `fsqrt` stored and the quotient kept, 1.5b's
-    // and UO's libm root and the quotient stored, the Windows clients' both
-    // kept (0x48742a..0x48742c).
+    // 1.1d stores the root and keeps the quotient, 1.5b and UO store both, the Windows clients keep
+    // both (0x48742a..0x48742c).
     let unit = |n: f64| match arith {
         Arith::Msvc => w / n.sqrt(),
         Arith::Kept => w / f64::from(st(n.sqrt())),
@@ -869,10 +818,8 @@ fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: boo
     }
 }
 
-/// [`PoseBuffer::blend_tree`]'s nodes through UO's anim calc (0x80bf2a8):
-/// the root's walk at weight 1 over the nodes and their clips, then every
-/// bone no clip keys back at its bind record; 1.1d's anim calc
-/// (`cod_lnxded` 0x80bcef8) under `Arith::Kept`.
+/// [`PoseBuffer::blend_tree`]'s nodes through UO's anim calc (0x80bf2a8, 1.1d's `cod_lnxded`
+/// 0x80bcef8): the root's walk at weight 1, then every bone no clip keys back at its bind record.
 fn walk_records(records: &mut [Record], nodes: &[Blend], arith: Arith) {
     let bind: Vec<Record> = records.to_vec();
     let tree = Blend::Node(1.0, nodes.to_vec());
@@ -964,12 +911,8 @@ pub struct StoredBone {
 }
 
 impl PoseBuffer {
-    /// Every bone's world as the 1.5b and UO skeleton build (UO 0x80c5c96)
-    /// composes the [`Record`]s: a root as recorded; any other bone's
-    /// quaternion composed onto its parent's, a control bone's in model
-    /// space, and its offset plus its bind position turned through the
-    /// parent's stored matrix (0x80c7f9a). `None` when the records are not
-    /// kept.
+    /// Every bone's world as the 1.5b and UO skeleton build (UO 0x80c5c96, 0x80c7f9a) composes the
+    /// [`Record`]s, a control bone's in model space. `None` when the records are not kept.
     pub fn stored_worlds(&self, skel: &Skeleton) -> Option<Vec<StoredBone>> {
         Some(build_stored(skel, self.records.as_ref()?))
     }
@@ -979,12 +922,9 @@ impl PoseBuffer {
         Some(build_kept(skel, self.records.as_ref()?))
     }
 
-    /// Every local rebuilt off [`PoseBuffer::kept_worlds`], so the pose's
-    /// worlds are the engine's sum (each clip's keys lerped unnormalized
-    /// into it: `cod_lnxded` 0x080b8370, the clients' `CoDMP.exe` 1.1
-    /// 0x484280, 1.5 0x489810, `CoDUOMP.exe` 0x497000) where the locals
-    /// held each clip slerped; the records stay. A no-op when they are not
-    /// kept. cod11-movers.md 15.8.3.
+    /// Every local rebuilt off [`PoseBuffer::kept_worlds`], so the pose's worlds are the engine's
+    /// sum and not each clip slerped (cod11-movers.md 15.8.3). A no-op when the records are not
+    /// kept.
     pub fn locals_from_kept(&mut self, skel: &Skeleton) {
         let Some(worlds) = self.kept_worlds(skel) else {
             return;
@@ -1058,11 +998,8 @@ fn compose_kept(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     ]
 }
 
-/// A bone's axes off its quaternion as 1.1d's build writes its matrix: a
-/// root's (0x80c39b4, `root`) or any other bone's (0x80c3e80). `x * x`
-/// and `y * y` stored, `2 / |q|^2` and `x * s`, `y * s` kept, `xz`, `xw`
-/// and the diagonal's products stored as the binary spills them; each
-/// element rounded once.
+/// A bone's axes off its quaternion as 1.1d's build writes its matrix: a root's (0x80c39b4) or any
+/// other bone's (0x80c3e80), each element rounded once.
 fn axes_kept(q: [f32; 4], root: bool) -> [Vec3; 3] {
     let [x, y, z, w] = q.map(f64::from);
     let (xx, yy) = (f64::from(st(x * x)), f64::from(st(y * y)));
@@ -1093,13 +1030,10 @@ fn axes_kept(q: [f32; 4], root: bool) -> [Vec3; 3] {
     ]
 }
 
-/// Every bone's world as 1.1d's skeleton build (`cod_lnxded` 0x80c337c,
-/// `DObjCalcSkel`, syscall 0x70) composes `records`: a root's quaternion
-/// and offset as recorded; any other bone's quaternion its record times
-/// its parent's, a control bone's the other way round, and its offset plus
-/// its bind position turned through the parent's matrix (0x80c4078), the
-/// `x` sum kept on the stack and `y` and `z` stored first
-/// (cod11-combat.md 3.1.3).
+/// Every bone's world as 1.1d's `DObjCalcSkel` (`cod_lnxded` 0x80c337c, syscall 0x70;
+/// cod11-combat.md 3.1.3) composes `records`: a bone's quaternion times its parent's, a control
+/// bone's reversed, and its offset through the parent's matrix (0x80c4078), the `x` sum kept, `y`
+/// and `z` stored.
 pub fn build_kept(skel: &Skeleton, records: &[Record]) -> Vec<StoredBone> {
     let mut out: Vec<StoredBone> = Vec::with_capacity(records.len());
     for (b, r) in skel.bones.iter().zip(records) {
@@ -1167,11 +1101,8 @@ mod tests {
         Model::rig("t", bones)
     }
 
-    /// Two clips at near-equal weights on one bone, one between keys a
-    /// third of a turn apart: the drawn local is 1.1's sum, each clip's
-    /// shorts lerped and weighted unnormalized (CoDMP.exe 0x484280, the
-    /// server's 0x080b8370), not the slerped clips' blend, which turns 2.3
-    /// degrees off it (cod11-movers.md 15.8.3).
+    /// A third of a turn between keys: the slerped blend turns 2.3 degrees off the engine's sum
+    /// (CoDMP.exe 0x484280, the server's 0x080b8370; cod11-movers.md 15.8.3).
     #[test]
     fn a_pose_drawn_off_the_kept_records_is_the_engines_sum() {
         let mut bb = vec![bone("r", -1, Vec3::ZERO, Quat::IDENTITY, &[])];
@@ -1277,10 +1208,8 @@ mod tests {
         cases
     }
 
-    /// The 1.1, 1.5 and UO clients' sampler, run in `tools/re/x87emu.py`,
-    /// sums every case's clips into the record `Arith::Msvc`'s does, to the
-    /// bit: the frame and the scale stored, the key fraction kept. 1.1d's
-    /// kept rule parts on some in the last bit (cod11-movers.md 15.8.3).
+    /// Run in `tools/re/x87emu.py` (cod11-movers.md 15.8.3). 1.1d's kept rule parts on some in the
+    /// last bit.
     #[test]
     fn the_clients_sampler_sums_as_the_msvc_records() {
         let skel = Skeleton::build(&[&model(vec![bone("b", -1, Vec3::ZERO, Quat::IDENTITY, &[])])]);
@@ -1353,9 +1282,6 @@ mod tests {
         b
     }
 
-    /// The player shape: the body's head/neck/helmet boxes are zero and the
-    /// real ones ride in the attachments, and a bone whose code is 0 inherits
-    /// the one above it.
     #[test]
     fn graft_carries_hit_boxes_and_inherits_zero_codes() {
         let mut bb = vec![bone("tag_origin", -1, Vec3::ZERO, Quat::IDENTITY, &[])];
@@ -1397,9 +1323,7 @@ mod tests {
         assert!(skel.bone_index("lid").is_none());
     }
 
-    /// The helmet's root merges onto the `head` the head model already gave
-    /// a box: both boxes stay, the helmet's on a box-only child that rides
-    /// the head and no clip binds.
+    /// The helmet's root merges onto the `head` the head model already gave a box.
     #[test]
     fn a_second_box_on_a_merged_bone_is_kept() {
         let mut bb = vec![bone("tag_origin", -1, Vec3::ZERO, Quat::IDENTITY, &[])];
@@ -1477,8 +1401,6 @@ mod tests {
         assert!(p.abs_diff_eq(Vec3::new(1.0, 8.0, 5.0), 1e-4), "{p}");
     }
 
-    /// A track with an empty channel poses it at identity or bind, as the
-    /// engine sums it: a turn an earlier clip left on the bone does not stay.
     #[test]
     fn an_empty_channel_resets_its_bone() {
         let (h, g) = two_model_skel();
@@ -1512,9 +1434,7 @@ mod tests {
         assert!(p.abs_diff_eq(Vec3::Z, 1e-5), "{p}");
     }
 
-    /// head-model shape: the attachment's root and part of its chain duplicate
-    /// base bones; only genuinely new bones (jaw) may append, or the duplicates
-    /// hold bind pose while the base copy animates (helmet-in-skull).
+    /// Duplicates that append would hold the bind pose while the base copy animates.
     #[test]
     fn shared_nonroot_bones_merge_onto_the_base_rig() {
         let mut bb = vec![bone("spine", -1, Vec3::ZERO, Quat::IDENTITY, &[])];
@@ -1549,8 +1469,6 @@ mod tests {
         assert_eq!(skel.bone_count(), 2); // fell back to appending
     }
 
-    /// Cross-fade support: weight 0 keeps the current pose, 1 equals `apply`,
-    /// between lerps - the stance/anim switch blend.
     #[test]
     fn apply_weighted_lerps_between_poses() {
         let (h, g) = two_model_skel();
@@ -1620,8 +1538,6 @@ mod tests {
         assert!(pose.local(1).1.abs_diff_eq(want, 1e-5));
     }
 
-    /// A drawn pose blends to the same locals bit for bit without the
-    /// records, and one bone's world off its chain is `bone_worlds`' entry.
     #[test]
     fn a_drawn_pose_matches_the_recorded_one() {
         let skel = two_bone_chain();
@@ -1704,9 +1620,7 @@ mod tests {
         );
     }
 
-    /// The head xmodel carries its own copy of the body's spine/neck/head
-    /// chain; those must merge onto the body rig so the face tracks the
-    /// animated head bone the helmet rides (else the head clips the helmet).
+    /// The head xmodel carries its own copy of the body's spine, neck and head chain.
     #[test]
     fn real_head_shares_the_body_neck_chain() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1745,8 +1659,7 @@ mod tests {
         );
     }
 
-    /// Translation keys read as offsets put the toes at z = 0; read as
-    /// absolutes they sink the body about 37 units.
+    /// Translation keys read as absolutes sink the body about 37 units.
     #[test]
     fn player_clips_ground_the_feet() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1789,10 +1702,6 @@ mod tests {
         }
     }
 
-    /// The 1.5/UO records: one clip alone leaves its key's shorts over
-    /// 32767, unnormalized; two nodes leave each node's sum at its weight,
-    /// over the weights' sum; the build composes the child onto its parent
-    /// and turns its bind offset through the parent's matrix.
     #[test]
     fn the_engine_records_keep_the_shorts_unnormalized() {
         let skel = two_bone_chain();

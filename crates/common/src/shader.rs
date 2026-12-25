@@ -58,11 +58,9 @@ pub const MAX_SHADER_DEFORMS: usize = 3;
 /// The line-break token [`tokens`] emits and block bodies keep.
 pub const NEWLINE: &str = "\n";
 
-/// Script tokens: comments (`//` to end of line, `/* */` across lines) gone,
-/// glued braces split off as standalone `{`/`}` tokens, every line break a
-/// [`NEWLINE`] (a `/* */` comment spanning lines yields none, as Q3's
-/// `COM_ParseExt` skips it). Slices point into `text`; delimiters are ASCII,
-/// so token boundaries are always char edges.
+/// Script tokens: comments gone, glued braces split off as standalone tokens, every line break a
+/// [`NEWLINE`], but none for a `/* */` comment that spans lines, as Q3's `COM_ParseExt` skips it.
+/// Slices point into `text`.
 fn tokens(text: &str) -> impl Iterator<Item = &str> {
     let bytes = text.as_bytes();
     let mut i = 0usize;
@@ -111,13 +109,8 @@ fn tokens(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-/// Split a shader script into `(name, body)` pairs in file order.
-///
-/// Names are lowercased with `\` normalized to `/`; bodies are verbatim token
-/// slices of `text` with comments gone and braces flattened into the stream as
-/// standalone `{`/`}` tokens.
-/// Anonymous top-level blocks come out with an empty name; duplicate names are
-/// both returned (last-wins dedupe happens at map level). An unterminated
+/// `(name, body)` pairs in file order. Names are lowercased with `\` as `/`; bodies are [`tokens`].
+/// Anonymous top-level blocks have an empty name; duplicates are both returned; an unterminated
 /// block at EOF is dropped.
 pub fn split_blocks(text: &str) -> Vec<(String, Vec<&str>)> {
     let mut out = Vec::new();
@@ -188,10 +181,9 @@ pub fn map_sort_token(tok: &str) -> Option<f32> {
 }
 
 impl Shader {
-    /// Explicit `sort` wins; otherwise CoDMP.exe's FinishShader defaults
-    /// (0x4fb9d0..): sky, then polygon offset, then a blended stage 0
-    /// (see-through while it writes depth, additive onto `GL_ONE`, blend
-    /// otherwise), then opaque.
+    /// Explicit `sort` wins; otherwise FinishShader's defaults (CoDMP.exe 0x4fb9d0): sky, polygon
+    /// offset, a blended stage 0 (see-through while it writes depth, additive onto `GL_ONE`, else
+    /// blend), opaque.
     pub fn sort_value(&self) -> f32 {
         self.sort.unwrap_or_else(|| {
             if self.sky.is_some() {
@@ -212,13 +204,9 @@ impl Shader {
         })
     }
 
-    /// What the dlight pass draws for this block once per dynamic light
-    /// touching it (CoDMP.exe 0x50d970, 0x50d820; shader doc 3.1.3).
-    /// `None` when the pass skips it: sky and `nodlight` surfaces, and a
-    /// sort past opaque with no `perLight` stage. Otherwise its `perLight`
-    /// stages, the automatic copy of a texture-times-lightmap stage
-    /// (0x4fb3c0, made only for a block without one), or, up to opaque,
-    /// `dlightshader`.
+    /// What the dlight pass draws for this block once per dynamic light touching it (CoDMP.exe
+    /// 0x50d970, 0x50d820; shader doc 3.1.3): its `perLight` stages, the automatic copy (0x4fb3c0),
+    /// or, up to opaque, `dlightshader`. `None` when the pass skips it.
     pub fn dlight_draw(&self) -> Option<DlightDraw> {
         if self.sky.is_some() || self.surface.sky || self.surface.nodlight {
             return None;
@@ -232,11 +220,9 @@ impl Shader {
         }
     }
 
-    /// 0x4fb3c0: a block left with one stage, texture in bundle 0 and the
-    /// lightmap in bundle 1, both modulating, under one of five blends,
-    /// gets a `perLight` copy with bundle 1 bound to the dlight image,
-    /// blended `GL_SRC_ALPHA GL_ONE` when the stage's source factor is
-    /// `GL_SRC_ALPHA` and `GL_ONE GL_ONE` otherwise.
+    /// 0x4fb3c0: a block with one stage, texture times lightmap under one of five blends, gets a
+    /// `perLight` copy with bundle 1 bound to the dlight image, blended `GL_SRC_ALPHA GL_ONE` when
+    /// its source factor is `GL_SRC_ALPHA`, else `GL_ONE GL_ONE`.
     fn dlight_copy(&self) -> Option<Stage> {
         let mut st = match self.stages.as_slice() {
             [st] => st.clone(),
@@ -354,10 +340,9 @@ pub fn default_material() -> Material {
 /// no `shaders` list draws (0x492780 picks 0 off an empty list).
 pub const DEFAULT_SHADER: &str = "<default>";
 
-/// Retail's `<default>` shader (CoDMP.exe 0x4fd780): one opaque stage of
-/// `*default` that writes depth, its rgbGen left 0, which 0x4ffa60's default
-/// case fills with identityLight. `R_FindShader` returns it for a skin it
-/// cannot build (shader doc 8.2, "Model skin scripts").
+/// Retail's `<default>` shader (CoDMP.exe 0x4fd780), which `R_FindShader` returns for a skin it
+/// cannot build: one opaque stage of `*default`, its rgbGen left 0, which 0x4ffa60 fills with
+/// identityLight (shader doc 8.2, "Model skin scripts").
 pub fn default_shader() -> Shader {
     Shader {
         name: DEFAULT_SHADER.to_string(),
@@ -381,11 +366,9 @@ pub fn default_shader() -> Shader {
     }
 }
 
-/// CollapseMultitexture (0x4fb530) for the pairs the dlight copy can
-/// take: an unblended single-bundle stage followed by a single-bundle
-/// `filter` stage becomes one opaque stage, texture first, lightmap second.
-/// Every other row of its table (0x5404d8) leaves a blend or a texture
-/// environment 0x4fb3c0 refuses, so they stay uncollapsed here.
+/// CollapseMultitexture (0x4fb530) for the pairs the dlight copy can take: an unblended stage and a
+/// `filter` stage, one bundle each, become one, texture first. Every other row of its table
+/// (0x5404d8) leaves what 0x4fb3c0 refuses, so they stay apart here.
 fn collapse(a: &Stage, b: &Stage) -> Option<Stage> {
     if a.bundles.len() != 1 || b.bundles.len() != 1 {
         return None;
@@ -610,9 +593,8 @@ fn eval_atom(raw: &[&str]) -> bool {
         {
             Some(p) => {
                 let n = ts.get(p + 1).map_or(0.0, |t| fnum(t));
-                // the only numeric atom CoD scripts use is the texture-unit
-                // count; a stage draws at most two bundles here, so the gates
-                // pick their two-unit stages (shader doc 7)
+                // CoD scripts test only the texture-unit count; a stage draws at most two bundles
+                // here, so the gates pick their two-unit stages (shader doc 7).
                 if ident.eq_ignore_ascii_case("gl_max_texture_units_arb") {
                     compare(TEXTURE_UNITS, ts[p], n)
                 } else {
@@ -833,11 +815,8 @@ impl StageBuf {
     }
 }
 
-/// `multiplyImage` scales the stage's texels as retail loads them (0x4f3410).
-/// A factor of at most 1 scales the stage's colour the same way, so it
-/// folds into the gens; the stock use, `multiplyImage identityLighting`
-/// under `rgbGen identity`, is the fallback stage's `rgbGen
-/// identityLighting` exactly.
+/// `multiplyImage` scales the stage's texels as retail loads them (0x4f3410). A factor of at most 1
+/// scales the stage's colour the same way, so it folds into the gens.
 fn fold_multiply(
     m: [ImageFactor; 4],
     rgb_gen: &mut RgbGen,
@@ -1263,10 +1242,9 @@ fn read_triple(args: &[&str], start: usize) -> ([f32; 3], usize) {
     (c, k)
 }
 
-/// `rgbGen vertex` and `exactVertex` give the stage `alphaGen vertex` while
-/// its alphaGen is still unset, and `alphaGen identity` stores unset, so
-/// it is overridden too; a later `alphaGen` line wins (CoDMP.exe
-/// 0x4f8d70..0x4f8d7e, 0x4f9009; shader doc 3).
+/// `rgbGen vertex` and `exactVertex` give the stage `alphaGen vertex` while its alphaGen is unset
+/// or `identity`, which stores unset; a later `alphaGen` line wins (CoDMP.exe 0x4f8d70..0x4f8d7e,
+/// 0x4f9009; shader doc 3).
 fn vertex_alpha_unless_set(sb: &mut StageBuf) {
     if matches!(sb.alpha_gen, None | Some(AlphaGen::Identity)) {
         sb.alpha_gen = Some(AlphaGen::Vertex);
@@ -1453,12 +1431,8 @@ fn top_token(
             usize::from(one_arg().is_some())
         }
         "deformvertexes" => {
-            // The 1.1 parser (CoDMP.exe 0x4f9d20, shader doc 8.1) accepts
-            // projectionShadow, autosprite, autosprite2, text0-7, bulge,
-            // wave, flap, normal, syncNormal and move, three records at
-            // most. vcod draws all but projectionShadow, text0-7 and
-            // syncNormal, which have no stock user and hold their slot
-            // inertly.
+            // 1.1 takes three records at most (CoDMP.exe 0x4f9d20, shader doc 8.1).
+            // projectionShadow, text0-7 and syncNormal have no stock user and only hold their slot.
             let kind = args.first().map(|t| t.to_ascii_lowercase());
             if kind.is_some() && sh.deforms.len() == MAX_SHADER_DEFORMS {
                 warns.warn_once(sname, "MAX_SHADER_DEFORMS");
@@ -1582,9 +1556,8 @@ fn top_token(
         "light" | "clamptime" => usize::from(!args.is_empty()),
         // shader flag 0x200; vcod has no picmip
         "picmip2" => 0,
-        // United Offensive's shader flag 0x2000 (CoDUOMP.exe 0x5014d4): an
-        // uncompressed image skips the overbright doubling; every stock use
-        // maps DDS images, which it never reaches (coduo-diff.md 14.1)
+        // UO's shader flag 0x2000 (CoDUOMP.exe 0x5014d4) spares an uncompressed image the
+        // overbright doubling; every stock use maps DDS images (coduo-diff.md 14.1).
         "nolightscale" => 0,
         // shader flag 2 and sort 1 (0x4fae63); vcod draws no portal view
         "portal" => {
@@ -1601,9 +1574,8 @@ fn top_token(
             sh.nomipmaps = true;
             0
         }
-        // All three set one of shader flags 0x10/0x20/0x40, each clearing
-        // the other two, and any of them sorts an unsorted block decal
-        // (CoDMP.exe 0x4fad60..0x4fadc9, 0x4fba4d).
+        // One of shader flags 0x10/0x20/0x40, each clearing the other two; any of them sorts an
+        // unsorted block decal (CoDMP.exe 0x4fad60..0x4fadc9, 0x4fba4d).
         "polygonoffset" => {
             sh.polygon_offset = Some(PolygonOffset::Single);
             0
@@ -1694,15 +1666,9 @@ pub fn parse_shader(name: &str, body: &[&str], warns: &mut WarnSet) -> Shader {
     sh
 }
 
-// ---- library ----
-
-/// Every `.shader` script in the mod's paks, parsed and keyed by material
-/// name. `Pk3Fs` resolves each script path to its highest layer. Scripts
-/// load in lowercased path order and the last block under a name wins, in
-/// one script and across scripts: `scripts/zzz.shader` beats
-/// `scripts/common.shader`, any `scripts/` file beats `fxshaders/`. vcod's
-/// choice after RTCW's hash insert; retail's rule is unverified
-/// (cod11-shader-scripts.md has no section on it).
+/// Every `.shader` script in the paks, keyed by material name. Scripts load in lowercased path
+/// order and the last block under a name wins: `scripts/` beats `fxshaders/`. vcod's choice after
+/// RTCW's hash insert; retail's rule is not measured.
 pub struct ShaderLib {
     by_name: HashMap<String, Shader>,
     /// First texture path per material (lowercased, known image extension
@@ -1797,12 +1763,8 @@ impl ShaderLib {
         &self.images
     }
 
-    /// Whether the fx quad pass draws this material on the additive
-    /// pipeline: the stage carrying the material's first image blends onto
-    /// GL_ONE (`add`, `GL_ONE GL_ONE`, `GL_SRC_ALPHA GL_ONE`). Scoping to
-    /// the image's stage keeps two-stage decal scripts (alpha base plus a
-    /// perlight overlay) from being retagged by the later stage; scoping to
-    /// any stage instead flips 58 stock materials' rendering.
+    /// Whether the stage carrying the material's first image blends onto GL_ONE. That stage only: a
+    /// two-stage decal's perlight overlay must not count.
     pub fn is_additive(&self, name: &str) -> bool {
         self.get(name).is_some_and(|s| {
             s.stages
@@ -1843,10 +1805,9 @@ impl ShaderLib {
     }
 }
 
-/// The first `map`/`clampmap` image of a raw block body, normalized for the
-/// implicit-material loader: lowercased, leading slash and known image
-/// extension gone, `$lightmap`/`*white` skipped, the clamps and
-/// `heightToNormal` treated as modifiers before the path.
+/// The first `map`/`clampmap` image of a raw block body: lowercased, leading slash and known
+/// extension gone, `$lightmap`/`*white` skipped, the clamps and `heightToNormal` read as modifiers
+/// before the path.
 fn body_image(body: &[&str]) -> Option<String> {
     let mut want = false;
     for &tok in body.iter().filter(|&&t| t != NEWLINE) {
@@ -1876,8 +1837,6 @@ fn body_image(body: &[&str]) -> Option<String> {
 mod tests {
     use super::*;
     use crate::sun::SunFile;
-
-    // ---- stage parser ----
 
     const SAMPLE: &str = r#"
 textures\walls\big // the big wall
@@ -1964,8 +1923,6 @@ common\detail
         assert_eq!(blocks, vec![("x".to_string(), vec!["y"])]);
     }
 
-    // ---- stage parser ----
-
     const WATER_FALLBACK: &str = r#"
 textures/sfx/test_water
 {
@@ -2001,7 +1958,6 @@ textures/sfx/test_water
         parse_shader(&name, &body, &mut warns)
     }
 
-    /// A tcMod or tcGen ahead of its stage's `map` stays on the bundle.
     #[test]
     fn tcmod_and_tcgen_before_map_are_kept() {
         let sh = parse_one(
@@ -2082,8 +2038,6 @@ textures/sfx/test_water
         );
     }
 
-    /// A `nextbundle`'s `blendFunc` is the bundle's texture environment;
-    /// the stage keeps its own blend.
     #[test]
     fn nextbundle_blendfunc_sets_the_texture_environment() {
         let sh = parse_one(
@@ -2197,7 +2151,6 @@ textures/sfx/test_water
         );
     }
 
-    /// Dropped stages are counted on the shader for the F3 overlay.
     #[test]
     fn dropped_stages_are_counted() {
         let sh = parse_one(
@@ -2516,8 +2469,7 @@ textures/sfx/test_water
         (sh, w)
     }
 
-    /// A keyword's arguments end with its line: stock water's three-number
-    /// `turb` neither eats the next line's `rgbGen` nor makes a tcMod.
+    /// Stock water's three-number `turb`.
     #[test]
     fn arguments_end_with_the_line() {
         let (sh, w) = parse_warned(
@@ -2543,9 +2495,7 @@ textures/sfx/test_water
         assert!(w.is_empty());
     }
 
-    /// surfacelight.shader's three-unit stage: `multiplyImage
-    /// identityLighting` under `rgbGen identity` draws as the two-unit
-    /// fallback's `rgbGen identityLighting`.
+    /// surfacelight.shader's three-unit stage.
     #[test]
     fn multiply_image_identity_lighting_folds_into_the_gen() {
         let (sh, w) = parse_warned(
@@ -2888,8 +2838,6 @@ textures/sfx/test_water
         assert_eq!(map_sort_token("bogus"), None);
     }
 
-    // ---- classification and sort mapping ----
-
     fn stage_of(blend: Option<(BlendFactor, BlendFactor)>, depth_write: Option<bool>) -> Stage {
         Stage {
             bundles: Vec::new(),
@@ -3154,8 +3102,6 @@ textures/sfx/test_water
         );
     }
 
-    // ---- material compile ----
-
     #[test]
     fn a_compiled_material_resolves_what_the_script_leaves_implicit() {
         let m = Material::from_shader(&parse_one(
@@ -3192,8 +3138,6 @@ textures/sfx/test_water
             Technique::None
         );
     }
-
-    // ---- library ----
 
     fn make_pk3(dir: &std::path::Path, file: &str, script: &str) {
         use std::io::Write;
@@ -3248,8 +3192,6 @@ textures/sfx/test_water
         assert_eq!(b.len(), 1);
     }
 
-    /// A million words nothing knows, on one line, in a stage and out of it:
-    /// one read of the line, and the warnings stop at their cap.
     #[test]
     fn a_very_long_line_is_read_once() {
         let words: String = (0..1_000_000).map(|n| format!("w{n} ")).collect();
@@ -3267,8 +3209,6 @@ textures/sfx/test_water
         }
     }
 
-    /// The sample scripts, mutated, through the parse and the per-frame
-    /// wave and tcMod evaluation.
     #[test]
     fn a_hostile_shader_script_never_panics() {
         let good =

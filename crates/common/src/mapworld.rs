@@ -106,11 +106,9 @@ pub struct StaticLod {
 }
 
 impl StaticLod {
-    /// The LOD 1.7's static model pass draws (iw3mp.exe 0x63adb2..0x63af2d):
-    /// the distance from `eye` times the view's `scale` plus `bias` is
-    /// culled at `cullDist` or past; under it, divided by the placement's
-    /// scale, the first LOD whose distance is beyond it; the pass has no
-    /// test for a distance of 0. `None` draws nothing.
+    /// The LOD 1.7's static model pass draws (iw3mp.exe 0x63adb2..0x63af2d): the distance times
+    /// `scale` plus `bias` is culled at `cullDist` or past; under it, divided by the placement's
+    /// scale, the first LOD whose distance is beyond it. `None` draws nothing.
     pub fn pick(&self, eye: [f32; 3], scale: f32, bias: f32) -> Option<usize> {
         let d: f32 = (0..3)
             .map(|k| (eye[k] - self.origin[k]).powi(2))
@@ -335,10 +333,9 @@ pub struct ModelLightVolume {
     pub rgba: Vec<u8>,
 }
 
-/// What CoD4's `R_AllocModelLighting` picks for a dynamic model
-/// (`cod4-world.md` 3.3): its 4 x 4 x 4 block of the model lighting
-/// volume, R, G, B and the primary light's weight by `x + 4 y + 16 z`,
-/// its reflection probe and the primary light the lookup settled on.
+/// What `R_AllocModelLighting` picks for a dynamic model (`cod4-world.md` 3.3): its 4 x 4 x 4 block
+/// of the model lighting volume by `x + 4 y + 16 z` (RGB, the primary light's weight in alpha), its
+/// reflection probe and its primary light.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EntityLight {
     pub texels: [[u8; 4]; 64],
@@ -433,15 +430,8 @@ pub struct LightGrid {
     pub colours: Vec<LightGridColour>,
 }
 
-/// One loaded map, whatever file it came from: what the collision model,
-/// the server's link and snapshot cull, the cell and portal vis, the static
-/// lighting and the renderer read. A format loader fills it; IBSP 59 (CoD 1)
-/// is [`crate::bsp::parse`], and [`load`] picks the loader by the header.
-///
-/// The record types keep IBSP 59's shapes where a later format shares them
-/// (CoD 2's IBSP 4 renumbers the same records, `cod2-d3dbsp-format.md`). A
-/// part only one format carries is an empty vector or `None` elsewhere, and
-/// its doc names the format.
+/// One loaded map, whatever its format: CoD1's loader is [`crate::bsp::parse`], and [`load`] picks
+/// one by the header. A part a format lacks is an empty vector or `None`.
 #[derive(Debug, Default)]
 pub struct MapWorld {
     /// CoD2 and CoD4: the map's file, for the log. Empty when nobody named it.
@@ -507,17 +497,13 @@ pub struct MapWorld {
     pub aabb_nodes: Vec<AabbNode>,
     pub cells: Vec<Cell>,
     pub portals: Vec<Portal>,
-    /// CoD2 and CoD4: the cell walk follows the portals alone, as 1.7's
-    /// `R_AddWorldSurfacesPortalWalk` (iw3mp.exe 0x60afd0) and CoD2's
-    /// `R_VisitPortals` (Mac 0xf14c0) do, through the nearest-first
-    /// portal queue (`WorldVis::walk_queued`); none of `vis.rs`'s
-    /// over-marking rules for CoD1's mp_ship decks run.
+    /// CoD2 and CoD4: the cell walk follows the portals alone, nearest first (iw3mp.exe 0x60afd0,
+    /// CoD2's `R_VisitPortals` Mac 0xf14c0; `WorldVis::walk_queued`), without `vis.rs`'s
+    /// over-marking rules for CoD1.
     pub portals_only: bool,
-    /// CoD2's `r_portalMinClipArea` (0.02): a queued portal whose hull
-    /// covers less of the screen visits its cell without queueing that
-    /// cell's portals and adds the cells beyond under the same frustum
-    /// (`WorldVis::further_cells`). CoD4 1.7 has the same rule at the
-    /// same default (iw3mp.exe 0x605fd0). 0 (CoD1) always queues.
+    /// CoD2's `r_portalMinClipArea` (0.02), and 1.7's (iw3mp.exe 0x605fd0): a queued portal that
+    /// covers less of the screen visits its cell without queueing that cell's portals
+    /// (`WorldVis::further_cells`). 0 (CoD1) always queues.
     pub portal_min_clip_area: f32,
     /// CoD4's `r_portalMinRecurseDepth` (2, iw3mp.exe 0x62b80a): a portal
     /// queued from a visit shallower than this queues its cell's portals
@@ -598,12 +584,8 @@ pub fn load(data: &[u8]) -> Result<MapWorld> {
     }
 }
 
-/// A CoD1 map by its name (`mp_carentan`), `maps/mp/<name>.bsp` before
-/// `maps/<name>.bsp` as `Pk3Fs::resolve_map` looks, read through
-/// [`AssetSource::read`] (so a `Pk3Fs` marks the map's pak) and loaded by
-/// [`load`]. Built through [`Asset::find`], uncached: a level owns its map
-/// and the source's cache would keep the last one resident beside it.
-/// CoD2's `.d3dbsp` is `vcod_cod2::map::MapFile`'s kind.
+/// A CoD1 map by its name, `maps/mp/<name>.bsp` before `maps/<name>.bsp`. Not cached: a level owns
+/// its map, and the source's cache would keep the last one resident beside it.
 impl Asset for MapWorld {
     const KIND: AssetKind = AssetKind::Map;
 
@@ -623,7 +605,6 @@ impl Asset for MapWorld {
     }
 }
 
-/// [`MapWorld::find`]: the CoD1 map `name` off `src`.
 pub fn find(src: &dyn AssetSource, name: &str) -> Result<MapWorld> {
     MapWorld::find(src, name)
 }
@@ -643,12 +624,9 @@ pub struct Visibility {
     portals: AreaPortals,
 }
 
-/// `cm.numAreas`, `cm.areas` and `cm.areaPortals` (cod_lnxded 0x831b248,
-/// 0x831b24c, 0x831b250): the count of open portals between each pair of
-/// areas and each area's flood. Atomics, since a level's [`Visibility`] is
-/// shared (the bots read it off threads) and a door opens a portal
-/// mid-level; only the game frame writes them. A map restart keeps them, as
-/// it keeps the map (cod11-movers.md 26.11).
+/// `cm.numAreas`, `cm.areas` and `cm.areaPortals` (cod_lnxded 0x831b248, 0x831b24c, 0x831b250): the
+/// open portals between two areas, and each area's flood. Atomics: a door writes them while the
+/// bots read them off threads. A map restart keeps them (cod11-movers.md 26.11).
 #[derive(Debug, Default)]
 struct AreaPortals {
     count: usize,
@@ -695,11 +673,9 @@ impl AreaPortals {
         }
     }
 
-    /// `CM_AdjustAreaPortalState` (0x8053e6c, 1.5b 0x8057b6f, UO
-    /// 0x80579a3): nothing for an area below 0; opening counts both
-    /// directions up, closing counts both down only while `[a2][a1]` is
-    /// above 0, so a close never takes a pair below 0; then a flood. The
-    /// bad-area `Com_Error` is unreachable: a link's areas are its leafs'.
+    /// `CM_AdjustAreaPortalState` (0x8053e6c, 1.5b 0x8057b6f, UO 0x80579a3): nothing for an area
+    /// below 0; a close counts down only while `[a2][a1]` is above 0; then a flood. The bad-area
+    /// `Com_Error` is unreachable: a link's areas are its leafs'.
     fn adjust(&self, a1: i32, a2: i32, open: bool) {
         let n = self.count;
         let (Ok(a), Ok(b)) = (usize::try_from(a1), usize::try_from(a2)) else {
@@ -806,12 +782,9 @@ impl Visibility {
         self.models.get(n).copied()
     }
 
-    /// The leaf a point falls in, by walking the tree from node 0. The engine
-    /// descends the same way for its camera cell (`0x4e2be0`): a point on the
-    /// plane takes the back child. That address is the client renderer's;
-    /// the dedicated server's snapshot cull calls this too, and the server's
-    /// own tie rule is unread ([`crate::leafwalk::LeafWalk::leaf_at`] takes
-    /// Q3's front child).
+    /// The leaf a point falls in; one on a plane takes the back child, as the client's camera cell
+    /// does (`0x4e2be0`). The server's own tie rule is not measured
+    /// ([`crate::leafwalk::LeafWalk::leaf_at`] takes Q3's front child).
     pub fn leaf_at(&self, p: [f32; 3]) -> Option<&Leaf> {
         if self.nodes.is_empty() {
             return self.leafs.first();
@@ -845,12 +818,10 @@ impl Visibility {
         self.leaf_at(p).map_or(0, |l| l.area)
     }
 
-    /// [`AreaPortals::connected`]: whether the floods join `a` and `b`.
     pub fn areas_connected(&self, a: i32, b: i32) -> bool {
         self.portals.connected(a, b)
     }
 
-    /// Whether one of a link's two areas connects to `area`.
     pub fn link_in_area(&self, link: &LinkClusters, area: i32) -> bool {
         link.areas.iter().any(|&a| self.areas_connected(area, a))
     }
@@ -870,15 +841,9 @@ impl Visibility {
         self.pvs.as_ref().is_none_or(|p| p.visible(from, to))
     }
 
-    /// The clusters `SV_LinkEntity` keeps for a box, which is what the
-    /// engine culls an entity by. A point lookup is not enough: a turret's or
-    /// a prop's origin often sits inside the geometry it stands on and reads
-    /// as a solid leaf. The engine keeps a capped list rather than every
-    /// cluster the box touches (docs/protocol-1.1.md, "Which entities a
-    /// client is sent"): `CM_BoxLeafnums` lists at most 128 leafs, front
-    /// child first, solid ones included, and the link takes the first 16
-    /// clusters among them; past 16 it keeps the cluster of the last
-    /// non-solid leaf the walk reached, listed or not, as `last_cluster`.
+    /// The clusters `SV_LinkEntity` keeps for a box (docs/protocol-1.1.md, "Which entities a client
+    /// is sent"): `CM_BoxLeafnums` lists at most 128 leafs, front child first, and the link takes
+    /// the first 16 clusters; past 16, `last_cluster` is the last non-solid leaf's.
     pub fn link_clusters(&self, mins: [f32; 3], maxs: [f32; 3]) -> LinkClusters {
         let mut walk = LeafWalk {
             leafs: Vec::new(),
@@ -914,10 +879,9 @@ impl Visibility {
         out
     }
 
-    /// `SV_AddEntitiesVisibleFromPoint`'s cluster test of a linked entity
-    /// from a viewer in `from`. Past 16 clusters it scans the cluster numbers
-    /// from the 16th up to `last_cluster` and, as Q3's does, reads the scan
-    /// ending on `last_cluster` itself as hidden and running past it as seen.
+    /// `SV_AddEntitiesVisibleFromPoint`'s cluster test from a viewer in `from`. Past 16 clusters it
+    /// scans the numbers from the 16th up to `last_cluster`: ending on that one itself reads
+    /// hidden, running past it seen.
     pub fn link_visible(&self, from: i32, link: &LinkClusters) -> bool {
         if link.clusters.iter().any(|&c| self.visible(from, c)) {
             return true;
@@ -983,10 +947,8 @@ pub struct LinkClusters {
     /// The box reached a leaf at all; the engine unlinks an entity whose box
     /// lists none.
     pub linked: bool,
-    /// `areanum` and `areanum2`: the first area the listed leafs carry and
-    /// the last other one, -1 for none. The snapshot cull sends an entity
-    /// only when one of them connects to the viewer's
-    /// ([`Visibility::link_in_area`]).
+    /// `areanum` and `areanum2`: the first area the listed leafs carry and the last other one, -1
+    /// for none. The cull sends an entity only when one connects to the viewer's.
     pub areas: [i32; 2],
 }
 
@@ -995,15 +957,9 @@ struct LeafWalk {
     last_leaf: usize,
 }
 
-/// `BoxOnPlaneSide`, as (front, back): the box's farthest corner along the
-/// normal at or past the plane is in front, its nearest corner short of it
-/// behind. An axial plane takes the same test: the engines' routine is Q3's
-/// x87 assembly, which has no axial case, and no caller checks the plane's
-/// type first, so a box whose high side lies on an axial plane is on both
-/// sides (`cod_lnxded` 0x80c8634, `coduo_lnxded` 0x80cb294;
-/// protocol-1.1.md, "The clusters a link keeps"). The corners follow the
-/// plane's sign bits, set for a component below 0 (0x8067204). The sums run
-/// on the x87 stack, so they are taken in f64 here.
+/// `BoxOnPlaneSide` as (front, back) (`cod_lnxded` 0x80c8634, `coduo_lnxded` 0x80cb294, sign bits
+/// 0x8067204; protocol-1.1.md, "The clusters a link keeps"). No axial case: a box whose high side
+/// lies on an axial plane is on both sides. The sums run on the x87 stack.
 fn box_on_plane_side(pl: &Plane, mins: [f32; 3], maxs: [f32; 3]) -> (bool, bool) {
     let (mut near, mut far) = (0.0f64, 0.0f64);
     for axis in 0..3 {
@@ -1026,9 +982,7 @@ mod pvs_tests {
     use super::*;
     use crate::bsp::{parse, parse_pvs};
 
-    /// The engines' `BoxOnPlaneSide` has no axial case (`cod_lnxded`
-    /// 0x80c8634): a box whose high side lies on an axial plane is on both
-    /// sides, one whose low side lies on it in front only.
+    /// `cod_lnxded` 0x80c8634.
     #[test]
     fn a_box_touching_an_axial_plane_from_behind_is_on_both_sides() {
         let x = Plane {
@@ -1069,9 +1023,8 @@ mod pvs_tests {
         assert!(!p.visible(1, 0));
     }
 
-    /// A solid leaf's -1 and anything past the table are visible: the engine's
-    /// own test only ever runs on real clusters, and `clusters_in_box` is what
-    /// keeps a solid origin from meaning "everywhere".
+    /// The engine's test only ever runs on real clusters; `clusters_in_box` keeps a solid origin
+    /// from meaning "everywhere".
     #[test]
     fn a_cluster_outside_the_table_is_visible() {
         let p = parse_pvs(&lump(1, 1, &[0]))
@@ -1092,9 +1045,7 @@ mod pvs_tests {
                 dist: 10.0 * (i + 1) as f32,
             })
             .collect();
-        // Node i: its plane's front is leaf i, its back node i + 1; the last
-        // node's back is leaf 20. A box over every plane walks the leafs in
-        // order.
+        // Node i's plane has leaf i in front and node i + 1 behind; the last one's back is leaf 20.
         let nodes = (0..n)
             .map(|i| Node {
                 plane: i as u32,
@@ -1138,11 +1089,7 @@ mod pvs_tests {
         (vis, link)
     }
 
-    /// `SV_LinkEntity` keeps the first 16 clusters and the last leaf's, and
-    /// the snapshot test scans the cluster numbers between them, reading a
-    /// scan that stops on the last cluster as hidden and one that runs past
-    /// it as seen (Q3's `SV_AddEntitiesVisibleFromPoint`, coduo_lnxded
-    /// 0x8096b97).
+    /// Q3's `SV_AddEntitiesVisibleFromPoint`, coduo_lnxded 0x8096b97.
     #[test]
     fn a_link_past_sixteen_clusters_keeps_the_last_one() {
         let (vis, link) = leaf_row(&[]);
@@ -1194,9 +1141,7 @@ mod pvs_tests {
         assert!(parse_pvs(&[0, 0, 0]).is_err());
     }
 
-    /// Against a real map: every leaf's cluster has a row, which is what
-    /// `visible` indexes with. The format doc records 666 clusters on
-    /// mp_pavlov.
+    /// The format doc records 666 clusters on mp_pavlov.
     #[test]
     fn every_leaf_cluster_of_a_stock_map_has_a_row() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1214,9 +1159,7 @@ mod pvs_tests {
         assert!(pvs.row_bytes * 8 >= pvs.cluster_count);
     }
 
-    /// `SV_LinkEntity` keeps the first area its leafs carry and the last
-    /// other one, a solid leaf's -1 counting for neither (coduo_lnxded
-    /// 0x8099dee), and the cull needs one of them to be the eye's.
+    /// A solid leaf's -1 counts for neither (coduo_lnxded 0x8099dee).
     #[test]
     fn a_link_keeps_its_first_area_and_its_last_other() {
         let plane = |dist| Plane {
@@ -1260,9 +1203,7 @@ mod pvs_tests {
         assert_eq!((solid.areas, solid.clusters.len()), ([-1, -1], 0));
     }
 
-    /// Two doors on one portal hold it open till both close, a close on a
-    /// shut pair counts nothing (0x8053eea), and the flood runs through a
-    /// chain of open pairs.
+    /// A close on a shut pair counts nothing (0x8053eea).
     #[test]
     fn area_portals_count_opens_and_flood_through_chains() {
         let leaf = |area| Leaf {

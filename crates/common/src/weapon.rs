@@ -10,11 +10,9 @@ use anyhow::{Result, anyhow};
 /// (docs/research/xmodel-v14-format.md, "The view fov").
 pub const CG_FOV: f32 = 80.0;
 
-/// The view's horizontal fov in degrees, as retail's cgame computes it each
-/// frame: `cg_fov` (clamped to 80..160) zoomed toward `adsZoomFov` over the last `adsZoomInFrac`
-/// (sight rising, `zooming_in`) or `adsZoomOutFrac` of the sight fraction,
-/// 90 at intermission and 55 on a mounted gun. The viewmodel is drawn with
-/// the same fov (docs/research/xmodel-v14-format.md, "The view fov").
+/// The view's horizontal fov in degrees (xmodel-v14-format.md, "The view fov"): `cg_fov` (clamped
+/// to 80..160) zoomed toward `adsZoomFov` over the last `adsZoomInFrac` or `adsZoomOutFrac` of the
+/// sight fraction, 90 at intermission and 55 on a mounted gun. The viewmodel's too.
 pub fn view_fov_x(
     cg_fov: f32,
     def: Option<&WeaponDef>,
@@ -48,10 +46,9 @@ pub fn view_fov_x(
     fov
 }
 
-/// Which way the sight last started moving: set when `fWeaponPosFrac` leaves
-/// 0 or 1 upward, cleared when it leaves downward, held otherwise, and only
-/// tracked for a weapon with `aimDownSight`. Retail's zoom and crosshair
-/// shrink both read it (docs/research/cod11-hud-protocol.md, "Crosshair").
+/// Which way the sight last started moving: set when `fWeaponPosFrac` leaves 0 or 1 upward, cleared
+/// when it leaves downward, only for a weapon with `aimDownSight`
+/// (docs/research/cod11-hud-protocol.md, "Crosshair").
 #[derive(Default)]
 pub struct SightDirection {
     prev: f32,
@@ -260,18 +257,15 @@ impl WeaponSounds {
     }
 }
 
-/// A weapon file's seconds as the Linux servers store their 22
-/// millisecond fields (`ParseConfigStringToStruct` field type 7, 1.1d
-/// 0x6af30, 1.5b 0x7194e, UO 0x9455a): the f32 times 1000 on the x87
-/// stack, truncated, so 1.8 is 1799 (coduo-movement.md, 13).
+/// A weapon file's seconds as the Linux servers store them in ms (`ParseConfigStringToStruct` field
+/// type 7, 1.1d 0x6af30, 1.5b 0x7194e, UO 0x9455a): times 1000 on the x87 stack, truncated, so 1.8
+/// is 1799 (coduo-movement.md, 13).
 pub fn stored_ms(seconds: f32) -> i32 {
     (f64::from(seconds) * 1000.0) as i32
 }
 
-/// The keys `BG_CalculateWeaponAngles`, `BG_CalculateViewAngles` and
-/// `BG_CalculateWeaponPosition_Sway` read (`crate::pmove::aim`, combat doc
-/// section 15). An absent key reads as 0, as it does off retail's zeroed
-/// struct.
+/// The keys the aim block reads (`crate::pmove::aim`, combat doc section 15). An absent key reads
+/// as 0, as off retail's zeroed struct.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AimDef {
     /// `adsOverlayReticle` other than `none`: a scope, which freezes the
@@ -318,10 +312,8 @@ pub struct AimDef {
     pub stand_move_min_speed: f32,
     pub ducked_move_min_speed: f32,
     pub prone_move_min_speed: f32,
-    /// UO's `sprintMoveF/R/U`, `sprintRotP/Y/R` and `sprintMoveMinSpeed`,
-    /// which stand in for the stance's while the body sprints. UO parses no
-    /// `sprintRotMinSpeed`, so the tilt's minimum is 0 (coduo-movement.md,
-    /// 14).
+    /// UO's, in place of the stance's while the body sprints. UO parses no `sprintRotMinSpeed`, so
+    /// the tilt's minimum is 0 (coduo-movement.md, 14).
     pub sprint_move: [f32; 3],
     pub sprint_rot: [f32; 3],
     pub sprint_move_min_speed: f32,
@@ -486,10 +478,8 @@ pub struct WeaponDef {
     /// (def `+0x20c`, `+0x208`; combat doc, 1.8).
     pub alt_raise_time: f32,
     pub alt_drop_time: f32,
-    /// `aimDownSight`: whether the weapon has a sight at all. A weapon
-    /// without one holds `ps.fWeaponPosFrac` at 0 and never takes the ADS
-    /// flag (combat doc, section 1.13). Absent on the grenades and the
-    /// mounted MGs, which reads the same as 0.
+    /// A weapon without a sight holds `ps.fWeaponPosFrac` at 0 and never takes the ADS flag (combat
+    /// doc, section 1.13). Absent on the grenades and the mounted MGs.
     pub aim_down_sight: bool,
     /// `moveSpeedScale`: the walk mover multiplies its wish speed by it
     /// (`pmove::walk::wish`). 1.18 on the carbine, 1.2 on the frag.
@@ -499,10 +489,8 @@ pub struct WeaponDef {
     /// `adsReloadTransTime`: how much of the tail of a reload the sight may
     /// come back up over (combat doc, 1.13). 0.6 on most stock files.
     pub ads_reload_trans_time: f32,
-    /// `adsFire`: the weapon fires from the sight only, so the fraction is
-    /// forced to 1 while a shot is in flight and the shot's own delay is
-    /// what is left of the raise. `panzerfaust_mp` is the one stock MP file
-    /// that sets it.
+    /// Fires from the sight only: a shot in flight forces the fraction to 1, and its delay is what
+    /// is left of the raise (combat doc, section 1.13).
     pub ads_fire: bool,
     /// Horizontal degrees; `CG_FOV` when the file names none.
     pub ads_zoom_fov: f32,
@@ -521,19 +509,14 @@ pub struct WeaponDef {
     /// frac` (cod11-combat.md 15.2); 1.0 changes nothing, thompson and
     /// springfield ship 0 (bob frozen when fully aimed).
     pub ads_bob_factor: f32,
-    /// `semiAuto 0` fires while the button is held at `fireTime` cadence.
-    /// The eight stock files that omit the key (the four grenades, the
-    /// three bipod mg42s and the PTRS41) are not semi-automatic, so the
-    /// default is off.
+    /// Off when the file has no key.
     pub semi_auto: bool,
     /// Reserve rounds behind the clip (`startAmmo`).
     pub start_ammo: u32,
     pub bolt_action: bool,
-    /// Patch 1.5's `rechamberWhileAds 0`: the sight comes down while the
-    /// bolt works (1.5 `PM_UpdateAimDownSightLerp` 0x2d2f2,
-    /// docs/research/cod15-movement.md, "Weapons"). A missing key reads as
-    /// 0, as off retail's zeroed struct; 1.1's files never spell it, and
-    /// only 1.5's and UO's movement rules read it.
+    /// `rechamberWhileAds 0`, 1.5's and UO's: the sight comes down while the bolt works (1.5
+    /// 0x2d2f2, docs/research/cod15-movement.md, "Weapons"). A missing key reads as 0; 1.1's files
+    /// never spell it.
     pub rechamber_drops_ads: bool,
     /// Dropped-weapon xmodel, `xmodel/` prefix stripped.
     pub world_model: Option<String>,
@@ -586,10 +569,7 @@ pub struct WeaponDef {
     pub projectile_dlight: f32,
     pub proj_impact_explode: bool,
     pub max_ammo: u32,
-    /// `clipOnly`: the weapon has no reserve at all, so a give writes only
-    /// `ammoclip[clip_index]`. VERIFIED from the retail spawn capture: the
-    /// frag's file reads `clipOnly 1` with `maxAmmo 3`, and the spawn line
-    /// carries `clip=6:3` with no `ammo` entry for index 6
+    /// No reserve: a give writes only `ammoclip[clip_index]`
     /// (docs/research/cod11-combat.md, section 9.2).
     pub clip_only: bool,
     /// United Offensive's `doNotDrop` (`def+0x34c`): `Drop_Weapon` neither
@@ -612,11 +592,9 @@ pub struct WeaponDef {
     /// `useHintString`: the `serverCursorHintString` a mount ahead of a UO
     /// LMG shows, empty on every stock file (coduo-movement.md 11).
     pub use_hint_string: String,
-    /// `weaponType`, lowercased: `bullet` or `grenade` on every stock 1.1
-    /// file, and `projectile` (the rocket launchers), `gas` or `binoculars`
-    /// on some of United Offensive's. Retail's `PM_Weapon` keys its grenade
-    /// branches on this being type 1 (docs/research/cod11-combat.md,
-    /// section 1.11), and the dry reload on type 0 ([`Self::is_bullet`]).
+    /// `weaponType`, lowercased: type 0, `bullet`, reloads from empty ([`Self::is_bullet`]) and
+    /// type 1, `grenade`, throws (docs/research/cod11-combat.md, section 1.11). UO also has
+    /// `projectile`, `gas` and `spotter`.
     pub weapon_type: String,
     pub hip_spread_stand_min: f32,
     pub hip_spread_ducked_min: f32,
@@ -686,10 +664,8 @@ pub struct WeaponDef {
     /// The fire-mode icon beside the ammo counter; only the select-fire guns
     /// name one.
     pub mode_icon: Option<String>,
-    /// Which `WeaponAnim` keys this file names a non-blank clip for (kar98k's
-    /// `reloadStartAnim` and `reloadEndAnim` are blank, for instance):
-    /// `view_anim` and `resolve` fall back to idle rather than pick a clip
-    /// that was never loaded.
+    /// The [`WeaponAnim`] keys this file names a clip for; `view_anim` and `resolve` fall back to
+    /// idle for any other.
     pub anim_keys: std::collections::HashSet<WeaponAnim>,
     /// `idleAnim` and `fireAnim` by name: what a turret's own model plays
     /// (docs/research/cod11-turrets.md section 14). The viewmodel reads the
@@ -699,10 +675,8 @@ pub struct WeaponDef {
     /// A turret's yaw step between its gunner anim's columns, degrees
     /// (turrets doc 7.2); 0 on anything else.
     pub anim_hor_rotate_inc: f32,
-    /// `horizViewJitter` and `vertViewJitter`: a firing UO turret's random
-    /// view kick, degrees either way on yaw and pitch (uo cgame 0x30041550,
-    /// defs +0x4a4/+0x4a8). No stock UO file sets them; 1.5's MG42s carry
-    /// 0.15.
+    /// A firing UO turret's random view kick, degrees either way on yaw and pitch (uo cgame
+    /// 0x30041550, defs +0x4a4/+0x4a8). No stock UO file sets them; 1.5's MG42s carry 0.15.
     pub horiz_view_jitter: f32,
     pub vert_view_jitter: f32,
     /// United Offensive's `ammoType`, lowercased (`smg`, `pistol`, `rifle`,
@@ -714,10 +688,8 @@ pub struct WeaponDef {
     /// `projExplosionEffect`, the effect a projectile's explode adds on top
     /// of the impact table's.
     pub proj_explosion_effect: Option<String>,
-    /// United Offensive's barrage keys (`binoculars_artillery_mp`): shells
-    /// a strike drops, the radius they scatter over, the delay before the
-    /// first and the spacing between two, ms (docs/research/coduo-diff.md
-    /// 21).
+    /// UO's barrage keys (`binoculars_artillery_mp`): shells a strike drops, their scatter radius,
+    /// the delay before the first and the spacing between two, ms (docs/research/coduo-diff.md 21).
     pub projectile_count: i32,
     pub projectile_radius: i32,
     pub projectile_delay: i32,
@@ -751,10 +723,9 @@ impl WeaponDef {
         matches!(self.weapon_type.as_str(), "bullet" | "")
     }
 
-    /// The spread a client-traced round draws in, degrees: the minimum and
-    /// the span added at random (`uo_cgame_mp_x86.dll` 0x30045930). A
-    /// turret file's `minSpread` and `maxSpread` fill the same slots as
-    /// `hipSpreadStandMin` and `hipSpreadMax`.
+    /// The spread a client-traced round draws in, degrees: the minimum and the span added at random
+    /// (`uo_cgame_mp_x86.dll` 0x30045930). A turret file names the same slots `minSpread` and
+    /// `maxSpread`.
     pub fn spread_range(&self) -> (f32, f32) {
         (
             self.min_spread.unwrap_or(self.hip_spread_stand_min),
@@ -828,13 +799,9 @@ impl crate::asset_source::Asset for WeaponDef {
     }
 }
 
-/// Picks the viewmodel clip for the wire's `ps.weapAnim`
-/// (docs/research/cod11-combat.md, 1.2; index table there, constants in
-/// `crates/common/src/pmove/weapon.rs`). Index 0 reads `def` for whether the
-/// weapon has an empty idle; the sight clips are a layer of their own beside
-/// it (docs/research/xanim-v14-format.md, "The sight layer"). `sighted` is
-/// `pm_flags` 0x20: on a UO bipod weapon index 0 is the deployed rest, and
-/// 19 and 20 its deploy and breakdown (UO cgame 0x30042d30,
+/// The viewmodel clip for the wire's `ps.weapAnim` (cod11-combat.md, 1.2); the sight clips are a
+/// layer beside it (xanim-v14-format.md, "The sight layer"). `sighted` is `pm_flags` 0x20: a UO
+/// bipod then rests deployed; 19 and 20 are its deploy and breakdown (UO cgame 0x30042d30,
 /// coduo-movement.md 7.1).
 pub fn view_anim(def: &WeaponDef, weap_anim: i32, clip_empty: bool, sighted: bool) -> WeaponAnim {
     match weap_anim & !crate::net::flags::ANIM_TOGGLEBIT {
@@ -868,10 +835,9 @@ pub fn view_anim(def: &WeaponDef, weap_anim: i32, clip_empty: bool, sighted: boo
     }
 }
 
-/// How fast `anim`'s clip of `clip_ms` plays: the bipod's deploy and
-/// breakdown are stretched over `adsTransInTime` and `adsTransOutTime`, a
-/// time of 0 holding the first frame; every other clip runs at its own
-/// rate (UO cgame 0x300435d0, coduo-movement.md 7.1).
+/// The bipod's deploy and breakdown are stretched over `adsTransInTime` and `adsTransOutTime`, a
+/// time of 0 holding the first frame; every other clip runs at its own rate (UO cgame 0x300435d0,
+/// coduo-movement.md 7.1).
 pub fn clip_rate(def: &WeaponDef, anim: WeaponAnim, clip_ms: f64) -> f64 {
     let trans = match anim {
         WeaponAnim::LmgDeploy => def.ads_trans_in,
@@ -884,10 +850,9 @@ pub fn clip_rate(def: &WeaponDef, anim: WeaponAnim, clip_ms: f64) -> f64 {
     }
 }
 
-/// Tracks how long the current `weapAnim` clip has been playing and the
-/// direction `ads_frac` is moving. The clip restarts on any change to the
-/// field: every `set_anim` inverts bit `0x200`, so a repeat of the same clip
-/// changes it too (docs/research/cod11-combat.md, 1.2).
+/// How long the current `weapAnim` clip has played and the direction `ads_frac` moves. Every
+/// `set_anim` inverts bit `0x200`, so a repeat of the same clip restarts too
+/// (docs/research/cod11-combat.md, 1.2).
 #[derive(Default)]
 pub struct ViewAnimClock {
     last_weap_anim: Option<i32>,
@@ -917,14 +882,9 @@ impl ViewAnimClock {
     }
 }
 
-/// A clip that has run past its weapon-file length without the wire resetting
-/// `weapAnim` (a rechamber ending, a released shot:
-/// player-model-anim-system.md, "What `weapAnim` is not written by") falls to
-/// the idle reading for the current frac and clip state, rather than looping
-/// or freezing on its last frame. INFERRED: retail's cgame is not decompiled
-/// here; falling to idle matches a `weapAnim` left at fire after the shot. The
-/// one exception is `HoldFire`, the grenade held at the pin, which holds its
-/// last frame until `weapAnim` changes.
+/// A clip past its weapon-file length falls to the idle reading (player-model-anim-system.md, "What
+/// `weapAnim` is not written by"); `HoldFire`, the grenade at the pin, holds its last frame. Not
+/// measured on retail's cgame.
 pub fn resolve(
     def: &WeaponDef,
     anim: WeaponAnim,
@@ -941,10 +901,8 @@ pub fn resolve(
     (anim, ms_in)
 }
 
-/// The retail `weaponSlot` name table (`game.mp.i386.so` `.data` 0x7c940):
-/// index 0 is `"none"`, so a weapon's own slot type is 1..=5. United
-/// Offensive appends `satchel` and `binocular` (game.mp.uo.i386.so strings
-/// at 0x9bc21, 0x9bc29), which only UO's weapon files name.
+/// The `weaponSlot` name table (`game.mp.i386.so` `.data` 0x7c940): index 0 is `"none"`. UO appends
+/// `satchel` and `binocular` (game.mp.uo.i386.so strings at 0x9bc21, 0x9bc29).
 pub const SLOT_NAMES: [&str; 8] = [
     "none",
     "primary",
@@ -1146,8 +1104,7 @@ impl WeaponDef {
 mod tests {
     use super::*;
 
-    /// The type-7 parse truncates the x87 product: the stock bipods' 1.8
-    /// deploy in 1799, the 1.1 bolt's 0.35 in 349, a frag's 0.05 in 50.
+    /// The stock bipods' 1.8 in 1799, the 1.1 bolt's 0.35 in 349, a frag's 0.05 in 50.
     #[test]
     fn stored_ms_truncates_like_the_servers() {
         assert_eq!(stored_ms(1.8), 1799);
@@ -1249,7 +1206,6 @@ mod tests {
         assert_eq!(frag.projectile_dlight, 0.0);
     }
 
-    /// The keys the native HUD reads, off the shipped files.
     #[test]
     fn the_hud_fields_parse_off_the_stock_files() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1378,11 +1334,8 @@ mod tests {
         assert!(!d.wide_kill_icon);
     }
 
-    /// Values as `ParseConfigStringToStruct` reads them (combat doc 0.1):
-    /// ints through `atoi`, bools as `atoi != 0`, floats through `atof`, a
-    /// type-4 field read as an int even where vcod keeps a float; keys in
-    /// any case, the first value under a key, an empty first value leaving
-    /// the default.
+    /// `ParseConfigStringToStruct` (combat doc 0.1). A type-4 field reads as an int even where vcod
+    /// keeps a float.
     #[test]
     fn values_read_as_the_c_loader_reads_them() {
         let d = WeaponDef::from_map(&crate::xmodel::parse_weapon(concat!(
@@ -1627,9 +1580,7 @@ mod tests {
         assert_eq!(view_anim(&bare, 0, true, false), WeaponAnim::Idle);
     }
 
-    /// UO's bipod weapons: the sight flag rests an `lmg` or `spotter` on its
-    /// deployed clip, ahead of the empty idle, and the deploy and breakdown
-    /// run over the transition times (cgame 0x30042d30, 0x300435d0).
+    /// Ahead of the empty idle (cgame 0x30042d30, 0x300435d0).
     #[test]
     fn a_sighted_bipod_rests_deployed_and_stretches_its_deploy() {
         let mut lmg = full_def();

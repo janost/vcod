@@ -11,10 +11,9 @@ use std::time::Duration;
 const RENAME_TRIES: u32 = if cfg!(windows) { 6 } else { 1 };
 const RENAME_WAIT: Duration = Duration::from_millis(15);
 
-/// Replaces `path` with `bytes` whole or not at all: written beside it,
-/// synced, then renamed over it. A failure leaves the old file as it was
-/// and no temp file. A symlink keeps pointing at the file it names, the
-/// file keeps its mode, and a read-only one is refused.
+/// Replaces `path` with `bytes` whole or not at all: written beside it, synced, then renamed over
+/// it. A symlink keeps pointing at the file it names, the file keeps its mode, and a read-only one
+/// is refused.
 pub fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     replace(path, false, |f| f.write_all(bytes))
 }
@@ -162,7 +161,6 @@ mod tests {
         assert_eq!(names(dir.path()), ["a.cfg", "blocked"]);
     }
 
-    /// The disk fills up halfway: the old file keeps its bytes.
     #[test]
     fn a_full_disk_leaves_the_old_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -177,8 +175,6 @@ mod tests {
         assert_eq!(names(dir.path()), ["a.cfg"]);
     }
 
-    /// A rename that fails while something holds the old file is tried
-    /// again, and the last failure is the caller's.
     #[test]
     fn a_busy_rename_is_tried_again() {
         let mut calls = 0;

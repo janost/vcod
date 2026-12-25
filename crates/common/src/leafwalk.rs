@@ -1,12 +1,9 @@
 //! Contains routines ported from the Quake III Arena GPL source, Copyright (C) 1999-2005 Id Software, Inc..
 //! See NOTICE.
 //!
-//! Retail's world trace order: `CM_TraceThroughTree` (`cod_lnxded`
-//! 0x8055fe0) walks the trace through model 0's BSP tree near side first,
-//! and each leaf it enters clips the brushes it lists, then the lump-24
-//! partitions it lists, each once (0x8055608). A patch only lists in some
-//! leaves, and a patch hit tests its unpushed fraction against the trace's,
-//! so which leaf comes first decides some answers
+//! Retail's world trace order: `CM_TraceThroughTree` (`cod_lnxded` 0x8055fe0) walks model 0's BSP
+//! tree near side first, and each leaf it enters clips the brushes it lists, then its lump-24
+//! partitions, each once (0x8055608). Which leaf comes first decides some answers
 //! (docs/research/bsp-ibsp59-format.md, "The leaf walk").
 
 use crate::bounds::Bounds;
@@ -66,7 +63,6 @@ pub struct Listed {
     pub patches: Vec<bool>,
 }
 
-/// A leaf the walk enters and the trace fraction it enters at.
 #[derive(Clone, Copy, Debug)]
 pub struct Entered {
     pub leaf: u32,
@@ -168,10 +164,8 @@ impl LeafWalk {
         }
     }
 
-    /// Per lump-24 terrain partition and patch of `bsp`, whether some leaf
-    /// lists it; `None` for a map without a tree. mp_carentan's patches 69,
-    /// 109, 283 and 284 and mp_brecourt's terrain partition 385 are in no
-    /// list, so no trace clips them.
+    /// Per lump-24 terrain partition and patch of `bsp`, whether some leaf lists it; `None` for a
+    /// map without a tree. No trace clips one in no list, and stock maps have some.
     pub fn listed(bsp: &MapWorld) -> Option<Listed> {
         if bsp.nodes.is_empty() || bsp.leaf_lists.len() != bsp.leafs.len() {
             return None;
@@ -198,7 +192,6 @@ impl LeafWalk {
         &self.items[first as usize..][..count as usize]
     }
 
-    /// Whether leaf `leaf` lists partition `item`.
     pub fn lists(&self, leaf: u32, item: Item) -> bool {
         let skip = self.brush_counts[leaf as usize] as usize;
         self.items(leaf)[skip..].iter().any(|l| l.item == item)
