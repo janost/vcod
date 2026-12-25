@@ -61,7 +61,7 @@ fn cod4_live_spot_light_shadows_its_ground() {
     sv.load(Some(&install)).unwrap();
     // a body standing on the tiles in the light, its shadow cast away from
     // the light into the view
-    let bot = sv.add_bots(1, false)[0];
+    let bot = sv.add_peaceful_bots(1)[0];
     let client = run_held(
         &mut sv,
         move |addr| play(&root, addr),

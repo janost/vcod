@@ -238,8 +238,10 @@ impl crate::engine::GameModule for Cod2Game {
 
     const THINK: crate::engine::ThinkTiming = crate::engine::ThinkTiming::OnArrival;
     const HEAD: crate::engine::HeadOrder = crate::engine::HeadOrder::CsBotsPings;
+    const POST_EACH_FRAME: bool = false;
     const MIN_FRAMES: u32 = 0;
     const ARCHIVE_AFTER_MESSAGES: bool = true;
+    const FRAGMENTS_FIRST: bool = false;
 
     fn wire(_e: &Cod2Server) -> &'static vcod_cod2::net::Cod2Wire {
         &PROTOCOL_118
