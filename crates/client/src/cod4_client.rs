@@ -2420,7 +2420,7 @@ impl Cod4Client {
         if let (Some(ps), Some((_, yaw)), false) = (&self.view_ps, self.view, self.free) {
             out.extend(
                 self.hud
-                    .damage_icons(&self.session, ps, size, self.render_time, yaw),
+                    .damage_icons(&self.session, size, self.render_time, yaw),
             );
             // The ceiling probe (cod4-hud.md 21): the player box 1024 up,
             // traced only when a frag asks

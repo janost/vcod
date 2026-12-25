@@ -730,6 +730,7 @@ impl Cod4Session {
             third_person,
             lights,
         };
+        self.drawn_view = Some(scene.view);
         if self.packet_due
             && let Err(e) = self.send_packet(origin_row)
         {

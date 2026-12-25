@@ -74,8 +74,8 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
         let (mut alpha, mut overlay, mut health) = (0.0f32, false, 100);
         let (mut icons, mut gone) = (Vec::new(), false);
         // A frame with a live slot under the shock's blend, and whether
-        // any such frame drew an icon.
-        let mut shocked = (false, false);
+        // any such frame drew an icon, or left the menus' `flashbanged()` 0.
+        let mut shocked = (false, false, false);
         // The view's damage kick (cod4-client-view.md 14): its peak
         // and its last value.
         let (mut kick_peak, mut kick_last) = ([0.0f32; 3], [0.0f32; 3]);
@@ -100,7 +100,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                         && q.verts[2][1] >= size.1
                 });
             }
-            let q = hud.damage_icons(s, &scene.view, size, now, scene.angles.y);
+            let q = hud.damage_icons(s, size, now, scene.angles.y);
             let (p, start, ms) = crate::play::cod4_shock::of_session(s);
             let flashed = crate::play::cod4_shock::flashbanged(p.as_ref(), start, ms, now);
             let live = hud
@@ -110,6 +110,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             if flashed && live {
                 shocked.0 = true;
                 shocked.1 |= !q.is_empty();
+                shocked.2 |= !hud.menu_game(s, now).flashbanged;
             }
             if !q.is_empty() && icons.is_empty() {
                 icons = hud
@@ -131,8 +132,8 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
         r.expect("never spawned");
     assert_eq!(
         shocked,
-        (true, false),
-        "(hit under the shock, icon drawn then)"
+        (true, false, false),
+        "(hit under the shock, icon drawn then, `flashbanged()` 0 then)"
     );
     // A blast from the left, `damageCount` * 0.2 (at least 5): the
     // view rolls right, barely pitches, and is level again by 500 ms.
