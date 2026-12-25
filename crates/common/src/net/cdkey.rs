@@ -175,6 +175,34 @@ pub fn valid(key: &str, check_text: &str) -> bool {
     key.len() == 16 && check(key).is_some_and(|c| c.eq_ignore_ascii_case(check_text))
 }
 
+/// `VCOD_CDKEY`, else the [`stored`] key: its text and where it is from.
+fn source(game: KeyGame) -> Option<(String, &'static str)> {
+    match std::env::var(ENV) {
+        Ok(v) if !v.trim().is_empty() => Some((v, ENV)),
+        _ => stored(
+            game,
+            CONFIG.get().map(PathBuf::as_path),
+            INSTALL.get().map(PathBuf::as_path),
+        ),
+    }
+}
+
+/// The key a menu saved in `config`, else CoD 1's `main/codkey` under `install`: 16 bytes of key,
+/// then 4 of check (`Com_ReadCDKey`, CoDMP.exe 1.1 0x436930).
+fn stored(
+    game: KeyGame,
+    config: Option<&Path>,
+    install: Option<&Path>,
+) -> Option<(String, &'static str)> {
+    if let Some(text) = config.and_then(|d| read_saved(d, game)) {
+        return Some((text, "the saved key"));
+    }
+    let install = install.filter(|_| game == KeyGame::Cod1)?;
+    let bytes = std::fs::read(main_dir(install).join("codkey")).ok()?;
+    let text = &bytes[..bytes.len().min(20)];
+    (text.len() >= 16).then(|| (String::from_utf8_lossy(text).into_owned(), "main/codkey"))
+}
+
 /// What a CD key menu's `getCDKey` shows: the session's or the stored key and its check (the
 /// source's characters 17 to 20). Empty strings with no key.
 pub fn menu_key(game: KeyGame) -> (String, String) {
@@ -183,17 +211,8 @@ pub fn menu_key(game: KeyGame) -> (String, String) {
     {
         return (key, check);
     }
-    let text = match std::env::var(ENV) {
-        Ok(v) if !v.trim().is_empty() => v,
-        _ => (game == KeyGame::Cod1)
-            .then(|| INSTALL.get())
-            .flatten()
-            .and_then(|i| std::fs::read(main_dir(i).join("codkey")).ok())
-            .map(|b| String::from_utf8_lossy(b.get(..20).unwrap_or(&b)).into_owned())
-            .or_else(|| read_saved(CONFIG.get()?, game))
-            .unwrap_or_default(),
-    };
-    let chars: String = text
+    let chars: String = source(game)
+        .map_or_else(String::new, |(text, _)| text)
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .map(|c| c.to_ascii_uppercase())
@@ -205,9 +224,9 @@ pub fn menu_key(game: KeyGame) -> (String, String) {
     }
 }
 
-/// `CL_SetCDKey`: the key serves this session's authorizations. 1.1 (`write_file`) also writes
-/// `main/codkey` (`Com_WriteCDKey`, `CoDMP.exe` 0x436bc0); the others' key goes to vcod's config
-/// directory, not the registry. An error says why it was not saved.
+/// `CL_SetCDKey`: the key serves this session's authorizations and goes to vcod's config directory,
+/// not the registry. 1.1 (`write_file`) also writes `main/codkey` (`Com_WriteCDKey`, `CoDMP.exe`
+/// 0x436bc0). An error says why the next run will not have it.
 pub fn store(game: KeyGame, key: &str, check_text: &str, write_file: bool) -> Result<(), String> {
     if !valid(key, check_text) {
         return Ok(());
@@ -215,15 +234,31 @@ pub fn store(game: KeyGame, key: &str, check_text: &str, write_file: bool) -> Re
     if let Ok(mut s) = SESSION.lock() {
         *s = Some((game, key.to_string(), check_text.to_string()));
     }
-    if write_file && let Some(install) = INSTALL.get() {
-        let path = main_dir(install).join("codkey");
-        files::write_whole(&path, codkey_file(key, check_text).as_ref())
-            .map_err(|e| unsaved(&path, &e))?;
+    save(
+        (game, key, check_text),
+        CONFIG.get().map(PathBuf::as_path),
+        INSTALL.get().filter(|_| write_file).map(PathBuf::as_path),
+    )
+}
+
+/// Into `config`, and into `main/codkey` under `install`. One of the two is enough when [`stored`]
+/// then gives this key.
+fn save(
+    (game, key, check_text): (KeyGame, &str, &str),
+    config: Option<&Path>,
+    install: Option<&Path>,
+) -> Result<(), String> {
+    let file = install.map(|i| {
+        let path = main_dir(i).join("codkey");
+        files::write_whole(&path, &codkey_file(key, check_text)).map_err(|e| unsaved(&path, &e))
+    });
+    let saved =
+        config.map(|dir| write_saved(dir, game, key, check_text).map_err(|e| unsaved(dir, &e)));
+    let next = stored(game, config, install).and_then(|(text, _)| CdKey::parse(&text));
+    if next == CdKey::parse(key) {
+        return Ok(());
     }
-    if !write_file && let Some(dir) = CONFIG.get() {
-        write_saved(dir, game, key, check_text).map_err(|e| unsaved(dir, &e))?;
-    }
-    Ok(())
+    saved.or(file).unwrap_or(Ok(()))
 }
 
 fn unsaved(path: &Path, e: &std::io::Error) -> String {
@@ -264,30 +299,14 @@ pub fn set_install(dir: &Path) {
     let _ = INSTALL.set(dir.to_path_buf());
 }
 
-/// `Com_ReadCDKey` (CoDMP.exe 1.1 0x436930): the file's first 16 bytes
-/// are the key.
-fn read_codkey(install: &Path) -> Option<String> {
-    let bytes = std::fs::read(main_dir(install).join("codkey")).ok()?;
-    Some(String::from_utf8_lossy(bytes.get(..16)?).into_owned())
-}
-
-/// This session's verified key, else `VCOD_CDKEY`, else CoD 1's `main/codkey`, else the one saved
-/// in vcod's config directory. The retail clients' registry slot is never read.
+/// This session's verified key, else [`source`]'s. The retail clients' registry slot is never read.
 pub fn lookup(game: KeyGame) -> Option<CdKey> {
     if let Some((g, key, _)) = SESSION.lock().ok().and_then(|s| s.clone())
         && g == game
     {
         return CdKey::parse(&key);
     }
-    let (text, from) = match std::env::var(ENV) {
-        Ok(v) if !v.trim().is_empty() => (v, ENV),
-        _ => (game == KeyGame::Cod1)
-            .then(|| INSTALL.get())
-            .flatten()
-            .and_then(|i| read_codkey(i))
-            .map(|t| (t, "main/codkey"))
-            .or_else(|| Some((read_saved(CONFIG.get()?, game)?, "the saved key")))?,
-    };
+    let (text, from) = source(game)?;
     let key = CdKey::parse(&text);
     if key.is_none() {
         log::warn!("the CD key in {from} is under 16 characters; not sent");
@@ -480,14 +499,53 @@ mod tests {
     }
 
     #[test]
-    fn a_written_codkey_reads_back() {
+    fn a_key_saved_by_a_menu_beats_the_codkey_file() {
+        const OLD: &str = "ABCD2345EFGH67890882";
+        const NEW: &str = "AAAAAAAAAAAAAAAA7D1D";
         let file = codkey_file("abcd2345efgh6789", "0882");
         assert!(file.starts_with(b"ABCD2345EFGH67890882\r\n// generated by CoD"));
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::create_dir(dir.path().join("main")).unwrap();
-        std::fs::write(dir.path().join("main/codkey"), file).unwrap();
-        let text = read_codkey(dir.path()).unwrap();
-        assert_eq!(CdKey::parse(&text), CdKey::parse("ABCD2345EFGH6789"));
+        let (install, config) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (install, config) = (Some(install.path()), Some(config.path()));
+        std::fs::create_dir(install.unwrap().join("main")).unwrap();
+        let codkey = install.unwrap().join("main/codkey");
+        let text = |game| stored(game, config, install).map(|(t, _)| t);
+        std::fs::write(&codkey, &file).unwrap();
+        assert_eq!(text(KeyGame::Cod1).as_deref(), Some(OLD), "the file alone");
+        assert_eq!(text(KeyGame::Uo), None, "CoD 1's file only");
+
+        let new = (KeyGame::Cod1, &NEW[..16], &NEW[16..]);
+        save(new, config, None).unwrap();
+        assert_eq!(std::fs::read(&codkey).unwrap(), file, "1.5 writes no file");
+        assert_eq!(text(KeyGame::Cod1).as_deref(), Some(NEW), "1.5's menu");
+        std::fs::write(&codkey, b"ABCDE").unwrap();
+        assert_eq!(text(KeyGame::Cod1).as_deref(), Some(NEW), "a short file");
+        assert_eq!(stored(KeyGame::Cod1, None, install), None, "a short file");
+
+        save((KeyGame::Cod1, &OLD[..16], &OLD[16..]), config, install).unwrap();
+        assert_eq!(text(KeyGame::Cod1).as_deref(), Some(OLD), "1.1's menu");
+        assert_eq!(std::fs::read(&codkey).unwrap(), file, "1.1 writes both");
+
+        let saved = config.unwrap().join(SAVED_FILE);
+        let read_only = |on| {
+            let mut mode = std::fs::metadata(&saved).unwrap().permissions();
+            mode.set_readonly(on);
+            std::fs::set_permissions(&saved, mode).unwrap();
+        };
+        read_only(true);
+        assert!(
+            save(new, config, install).is_err(),
+            "the old saved key wins"
+        );
+        read_only(false);
+        std::fs::write(&saved, b"cod1 ABCD2345EFGH67890882\n\xff\n").unwrap();
+        assert!(save(new, config, install).is_ok(), "main/codkey serves");
+        std::fs::remove_file(&saved).unwrap();
+        std::fs::remove_file(&codkey).unwrap();
+        std::fs::create_dir(&codkey).unwrap();
+        assert!(save(new, config, install).is_ok(), "no main/codkey");
+        std::fs::remove_file(&saved).unwrap();
+        std::fs::create_dir(&saved).unwrap();
+        assert!(save(new, config, install).is_err(), "neither takes it");
     }
 
     #[test]

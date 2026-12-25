@@ -56,7 +56,8 @@ Front end:
   key from the CD key menu, `VCOD_CDKEY` or 1.1's `main/codkey`, and the
   stock `needcdkey` and refusal messages ([usage](../usage.md#cd-keys)).
   The CD key menu shows the key, checks a typed one as retail does and
-  keeps a valid one; on 1.1 it writes `main/codkey`.
+  keeps a valid one, ahead of an older `main/codkey`; on 1.1 it writes
+  that file too.
 
 Joining:
 
