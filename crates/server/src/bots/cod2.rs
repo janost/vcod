@@ -1801,7 +1801,10 @@ pub(crate) mod rig {
             };
             let mut sv = Cod2Server::new(cfg, 3, start);
             sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-            let slots = sv.add_bots(bots, shoot);
+            let slots = match shoot {
+                true => sv.add_bots(bots),
+                false => sv.add_peaceful_bots(bots),
+            };
             assert_eq!(slots.len(), bots);
             sv.bots_mut().unwrap().wait_for_graph();
             Some(Cod2Rig {

@@ -43,7 +43,7 @@ impl Cod4Server {
     pub fn add_held_bot_for_test(&mut self, axis: bool) -> Option<usize> {
         use crate::botmgmt::Side;
         let side = if axis { Side::Axis } else { Side::Allies };
-        let slot = self.add_bot(side, false, None)?;
+        let slot = self.add_bot(side, None)?;
         let bots = self.game.bots.as_mut()?;
         bots.own.held.insert(slot, None);
         bots.admin.manual = bots.admin.manual.max(bots.bots().len());
@@ -807,7 +807,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        sv.add_bots(1, false);
+        sv.add_peaceful_bots(1);
         let mut now = Instant::now();
         let mut run = |sv: &mut Cod4Server, frames: usize| {
             for _ in 0..frames {
@@ -852,7 +852,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(2, false);
+        let slots = sv.add_peaceful_bots(2);
         let mut now = Instant::now();
         let mut spawned = std::collections::BTreeSet::new();
         for _ in 0..200 {
@@ -902,10 +902,8 @@ mod tests {
             );
             sv.set_cvar("sv_pure", "0");
             sv.load(Some(&install)).unwrap();
-            let bots = [(); 2].map(|()| {
-                sv.add_bot(crate::botmgmt::Side::Allies, false, None)
-                    .unwrap()
-            });
+            sv.set_cvar("vc_bot_shoot", "0");
+            let bots = [(); 2].map(|()| sv.add_bot(crate::botmgmt::Side::Allies, None).unwrap());
             assert_eq!(bots, [0, 1]);
             // As `addbot allies 2` keeps them: the admin's floor holds both
             // and its balance leaves them.
@@ -1293,7 +1291,7 @@ mod tests {
             5,
         );
         sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(2, false);
+        let slots = sv.add_peaceful_bots(2);
         let marked = |sv: &Cod4Server| {
             let clients = &sv.game.level.as_ref().unwrap().rt.host.clients;
             slots
@@ -1329,7 +1327,7 @@ mod tests {
             5,
         );
         sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(4, true);
+        let slots = sv.add_bots(4);
         assert_eq!(slots.len(), 4);
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let mut now = Instant::now();
@@ -1402,7 +1400,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        sv.add_bots(bots, false);
+        sv.add_peaceful_bots(bots);
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let mut now = Instant::now();
         for tick in 0..ticks {
@@ -1450,7 +1448,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        let slot = sv.add_bots(1, false)[0];
+        let slot = sv.add_peaceful_bots(1)[0];
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let gun = (sv.game.level.as_mut().unwrap().gun_list())
             .into_iter()
@@ -1515,7 +1513,7 @@ mod tests {
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
         assert_eq!(sv.cvar("sv_cheats"), "0");
-        let slot = sv.add_bots(1, false)[0];
+        let slot = sv.add_peaceful_bots(1)[0];
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let crease = glam::Vec3::new(-1763.0786, -905.7203, 22.0177);
         let mut now = Instant::now();
@@ -1574,7 +1572,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        let slot = sv.add_bots(1, false)[0];
+        let slot = sv.add_peaceful_bots(1)[0];
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let pin = glam::Vec3::new(4735.39, 612.6255, -3.6305838);
         let mut now = Instant::now();
@@ -1707,7 +1705,7 @@ mod tests {
         );
         sv.set_cvar("sv_pure", "0");
         sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(2, false);
+        let slots = sv.add_peaceful_bots(2);
         sv.game.bots.as_mut().unwrap().wait_for_graph();
         let (taker, dropper) = (slots[0], slots[1]);
         let mut now = Instant::now();

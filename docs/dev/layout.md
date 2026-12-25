@@ -266,7 +266,8 @@ a list plus a map), `fxhash.rs` (the hasher its maps use).
   menu replies, the weapon menus), `grenade.rs` (the throw's stages; CoD2's
   and CoD4's lob), `gun.rs` (CoD2's and CoD4's mounted-gun helpers),
   `bridge.rs` (CoD2's and CoD4's playerstate to and from the CoD1 body:
-  the nav walks' step, the follower's body, the mantle walk, the key map),
+  the nav walks' step, the follower's body, the mantle walk), `body.rs`
+  (their body rules over the brain's cmd in the game's bits, `BotCmd`),
   `fight.rs` (tracking, aim, trigger, footwork, weapon swaps), `walk.rs`
   (the wander brain, steering, stalls, ladders) and, under `testing`,
   `state.rs` (`BotState`, a bot scenario's snapshot and its text), and

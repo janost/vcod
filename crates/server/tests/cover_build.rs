@@ -97,7 +97,7 @@ fn cover_build_cod2() {
     };
     let mut sv = Cod2Server::new(cfg, 3, now);
     sv.load(Some(Rc::new(fs))).expect("load the level");
-    sv.add_bots(10, false);
+    sv.add_peaceful_bots(10);
     sv.bots_mut().unwrap().wait_for_graph();
     for _ in 0..TICKS {
         now += FRAME;
@@ -127,7 +127,7 @@ fn cover_build_cod4() {
     };
     let mut sv = Cod4Server::new(cfg, 3);
     sv.load(Some(&install)).expect("load the level");
-    sv.add_bots(10, false);
+    sv.add_peaceful_bots(10);
     sv.bots_mut().unwrap().wait_for_graph();
     for _ in 0..TICKS {
         now += FRAME;

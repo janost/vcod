@@ -45,7 +45,7 @@ impl Run {
         sv.set_cvar("sv_pure", "0");
         sv.set_cvar("sv_cheats", "1");
         sv.load(Some(&install)).unwrap();
-        let slots = sv.add_bots(bots, false);
+        let slots = sv.add_peaceful_bots(bots);
         sv.bots_mut().unwrap().wait_for_graph();
         let mut run = Run {
             sv,

@@ -700,7 +700,7 @@ mod tests {
                 map: "mp_toujane".into(),
                 gametype: "tdm".into(),
                 hostname: "bots".into(),
-                max_clients: 8,
+                max_clients: 16,
                 gametype_script: None,
             },
             3,
@@ -712,6 +712,24 @@ mod tests {
             sv.exec(line, &mut out);
             out.finish().concat()
         };
+        let mut t = 0;
+        let mut pass = |sv: &mut Cod2Server| {
+            t += 600;
+            sv.tick_frames(now + std::time::Duration::from_millis(t), 12);
+            sv.game.bots.as_ref().unwrap().shoots()
+        };
+        sv.set_cvar("vc_bot_shoot", "0");
+        sv.set_cvar("vc_bot_names", "0");
+        assert_eq!(sv.add_bots(3), [0, 1, 2]);
+        assert!(!pass(&mut sv), "vc_bot_shoot 0 before the bots");
+        run(&mut sv, "vc_bot_shoot 1");
+        assert!(pass(&mut sv), "vc_bot_shoot 1 after them");
+        run(&mut sv, "removebot bot1");
+        run(&mut sv, "addbot axis");
+        let named = sv.game.bots.as_ref().unwrap().bots().values();
+        let names: std::collections::BTreeSet<_> = named.map(|b| &b.name).collect();
+        assert_eq!(names.len(), 3, "a name each: {names:?}");
+        run(&mut sv, "removebot all");
         let said = run(&mut sv, "addbot axis 2 skill 3");
         assert!(said.contains("added 2 bot(s) to axis"), "{said}");
         assert_eq!(bots(&sv), 2);
@@ -726,12 +744,12 @@ mod tests {
         assert!(list.contains("2 bot(s)"), "{list}");
         // A floor of 4 tops the bots up on the next pass.
         run(&mut sv, "vc_bot_minplayers 4");
-        sv.tick_frames(now + std::time::Duration::from_millis(50), 1);
+        pass(&mut sv);
         assert_eq!(bots(&sv), 4);
         run(&mut sv, "vc_bot_minplayers 0");
         let said = run(&mut sv, "kickbot all");
         assert_eq!(said.matches("removed").count(), 4, "{said}");
-        sv.tick_frames(now + std::time::Duration::from_millis(100), 1);
+        pass(&mut sv);
         assert_eq!(bots(&sv), 0);
     }
 
@@ -755,7 +773,7 @@ mod tests {
             now,
         );
         sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slot = sv.add_bots(1, false)[0];
+        let slot = sv.add_peaceful_bots(1)[0];
         assert!(BotWorld::connected(&sv, slot));
         sv.core.clients[slot].as_mut().unwrap().state = State::Zombie;
         assert!(!BotWorld::connected(&sv, slot));
@@ -782,7 +800,7 @@ mod tests {
             now,
         );
         sv.load(Some(std::rc::Rc::new(fs))).unwrap();
-        let slots = sv.add_bots(8, false);
+        let slots = sv.add_peaceful_bots(8);
         assert_eq!(slots.len(), 8);
         let mut t = 0u64;
         let mut frames = |sv: &mut Cod2Server, n: u64| {

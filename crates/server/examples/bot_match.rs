@@ -6995,7 +6995,7 @@ mod cod2 {
             sv.set_cvar(k, v);
         }
         sv.load(Some(fs.clone())).expect("load the level");
-        let slots = sv.add_bots(bots, true);
+        let slots = sv.add_bots(bots);
         // `SKILLS=a,b,...` one level a bot in join order, else
         // `AXIS_SKILL=` / `ALLIES_SKILL=` by team, else `vc_bot_skill`'s.
         let plan = super::skill_plan(slots.len(), gametype);
@@ -8408,7 +8408,7 @@ mod cod4 {
         for ob in observer.iter_mut().chain(&mut crowd) {
             ob.join(&mut sv, now);
         }
-        let slots = sv.add_bots(bots, true);
+        let slots = sv.add_bots(bots);
         if let Some(b) = sv.bots_mut() {
             b.wait_for_graph();
             b.own.objectives = crate::knob("OBJ").as_deref() != Ok("0");
