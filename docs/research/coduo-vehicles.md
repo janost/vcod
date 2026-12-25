@@ -2153,9 +2153,9 @@ vcod does".
     0x7a920), unless the shooter rides in a seat other than 3, when it is
     his vehicle (INFERRED (decompile)).
 - **Rounds on riders, held trigger.** Retail UO 1.51b, 2026-10-15,
-  `client-probes/probe_vehicle_armor` (fixtures
-  `crates/server/tests/fixtures/vehicles/*-armor-uo.txt`, recipe in their
-  headers). The rider sits 12 s in each seat while a sighted `thompson_mp`
+  `client-probes/probe_vehicle_armor` (`vehicles/*-armor-uo.txt`, in git at
+  3d5a0e8a4, recipe in their headers). The rider sits 12 s in each seat while
+  a sighted `thompson_mp`
   140 units off the flank holds its trigger on him. The gsc aims at the
   height where a `bulletTrace` (mask 0x2802031 and `bulletPriorityMap`, as
   `Bullet_Fire_Extended`'s, builtin 0x6b145) from the shooter's eye meets
@@ -2178,7 +2178,7 @@ vcod does".
     (retail 240, ours 241 in 26 s), so neither fires along the held view
     alone; a second retail run of the jeep recipe put 4, 6 and 68 rounds
     into driver, gunner and passenger and 57 into the body after the exit,
-    against the fixture's 1, 4, 11 and 6 (VERIFIED, live, 2026-10-15). The
+    against the capture's 1, 4, 11 and 6 (VERIFIED, live, 2026-10-15). The
     hold captures measure the stream, not the riders.
 - **Rounds on riders, aim sweep.** Retail UO 1.51b, 2026-10-15 (fixtures
   `*-armor-sweep-uo.txt`, recipe in their headers): `--probe-uo-weapon
@@ -2200,7 +2200,8 @@ vcod does".
   feet and legs. `vehicle_armor_ab`'s sweep tests replay the probe in
   process (`common::ProbeHold::aim`, the target holding the view of its
   use tap) and compare each seat's rounds a step, height by height, within
-  2.5 a step; every seat is in the comparison (VERIFIED, replay).
+  2.5 a step; every seat is in the comparison, and a seat or a stint on foot
+  that no retail round reached takes none (VERIFIED, replay).
 
 ### 13.5 The rider's pose and the broad phase
 
@@ -2996,10 +2997,10 @@ the same:
   `Vehicles::occupant_damage`, the rider branch of section 13: shots,
   swings, blasts, the `radiusDamage` walk, crushes, shells, `doDamage`. A
   bot never picks a tank's driver as its enemy, since no client is sent
-  his body. `vehicle_armor_ab` replays the probe on ours: under the hold
-  stream the tank driver's two stints take no round and every other seat
-  some; under the sweep each seat's rounds by height are within retail's,
-  and the silhouettes match ray for ray (section 13, VERIFIED, replay).
+  his body. `vehicle_armor_ab` replays the probe on ours: under the sweep
+  the tank driver's two stints take no round, each seat's rounds by height are
+  within retail's, and the silhouettes match ray for ray (section 13,
+  VERIFIED, replay).
 - **Rockets and frags.** Section 13's measured blasts (`vehicle_blast_ab`).
 - **Hulls, shells, pushes.** Section 13's hull (`vehicle_hits_ab`,
   `vehicle_armor_ab` with the probe client's cmd stream), shell
