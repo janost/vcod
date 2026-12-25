@@ -89,6 +89,15 @@ pub fn holds(weapons: [u32; 4], w: u8) -> bool {
     w != 0 && weapons.get(word).is_some_and(|bits| bits >> b & 1 != 0)
 }
 
+/// The tests `+actionslot`, `weapnext` (0x4573f0) and `weapprev` (0x4574b0) share: a body in the
+/// world (`otherFlags` 4), not just respawned or frozen, weapons on (`weapFlags` 0x80 clear).
+pub fn weapon_keys_live(pm_flags: u32, weap_flags: u32, other_flags: u32) -> bool {
+    use vcod_cod4::pmove::{POF_PLAYER, pmf};
+    other_flags & POF_PLAYER != 0
+        && pm_flags & (pmf::RESPAWNED | pmf::FROZEN) == 0
+        && weap_flags & 0x80 == 0
+}
+
 impl Cod4Input {
     /// `+talk` for voice chat (`IN_IsTalkKeyHeld`).
     pub fn held(&self, action: Action) -> bool {
@@ -182,16 +191,11 @@ impl Cod4Input {
         acted
     }
 
-    /// 0x457969..0x4579bd: a body in the world (`otherFlags` 4), its weapon not going down (states
-    /// 3 and 4), not just respawned or frozen, weapons on (`weapFlags` 0x80 clear).
+    /// 0x457969..0x4579bd: the weapon keys live and the weapon not going down (states 3 and 4).
     fn slot_usable(&self, s: &SlotState, now_ms: i32) -> bool {
-        use vcod_cod4::pmove::{POF_PLAYER, pmf};
-        let in_world = s.other_flags & POF_PLAYER != 0;
         let lowering = matches!(s.weapon_state, 3 | 4);
-        let held_still = s.pm_flags & (pmf::RESPAWNED | pmf::FROZEN) != 0;
-        let weapons_off = s.weap_flags & 0x80 != 0;
         let too_soon = self.last_action_slot.is_some_and(|t| now_ms - t < 250);
-        in_world && !lowering && !held_still && !weapons_off && !too_soon
+        weapon_keys_live(s.pm_flags, s.weap_flags, s.other_flags) && !lowering && !too_soon
     }
 
     /// 0x457a19: pressed on the selection itself, the last held primary, else the next primary.

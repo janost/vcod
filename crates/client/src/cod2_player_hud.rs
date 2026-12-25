@@ -14,14 +14,14 @@ use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::localize::Localized;
 use vcod_common::ui_menu::{MenuFile, UiItem};
 
+use crate::cod2_viewmodel::view_weapon_index;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Slot, UiFonts};
 use crate::hud::{HudQuad, angle_normalize_180, angle_normalize_360};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_view::{DamageKick, SightDef, SightLatch};
 use vcod_cod2::net::flags::{
-    EF_DEAD, EF_TURRET_STANCE as EF_TURRET, PMF_DUCKED as PMF_CROUCH, PMF_OFFHAND, PMF_PRONE,
-    PMF_SIGHT,
+    EF_DEAD, EF_TURRET_STANCE as EF_TURRET, PMF_DUCKED as PMF_CROUCH, PMF_PRONE, PMF_SIGHT,
 };
 use vcod_cod2::pmove::pm_type::{DEAD as PM_DEAD, SPECTATOR as PM_SPECTATOR};
 use vcod_common::pmove::aim::angle_subtract;
@@ -1005,15 +1005,13 @@ impl PlayerHud {
         }
     }
 
-    /// The weapon `BG_GetViewmodelWeaponIndex` names: the offhand while
-    /// it is up.
     fn view_weapon(&self, ps: &PlayerView) -> Option<&Weap> {
-        let w = if ps.pm_flags & PMF_OFFHAND != 0 {
-            ps.raw.i32_at(ps!("offHandIndex"))
-        } else {
-            ps.weapon
-        };
-        self.weapons.get(w)
+        let binoculars = self
+            .weapons
+            .all()
+            .find(|(_, w)| w.def.weap_type() == weapon::WEAPTYPE_BINOCULARS)
+            .map_or(0, |(i, _)| i);
+        self.weapons.get(view_weapon_index(ps, binoculars))
     }
 
     /// `CG_DrawWeapReticle` (Mac 0x1d0320): the overlay centred, whole when wider than 320 or
@@ -1844,17 +1842,10 @@ impl PlayerHud {
             self.turret_crosshair(frame, cx, out);
             return;
         }
-        let weapon = if ps.pm_flags & PMF_OFFHAND != 0 {
-            ps.raw.i32_at(ps!("offHandIndex"))
-        } else {
-            ps.weapon
-        };
-        let Some(weap) = self.weapons.get(weapon) else {
+        let Some(weap) = self.view_weapon(ps) else {
             return;
         };
-        if weapon != 0 {
-            self.scope_overlay(weap, ps, cx, out);
-        }
+        self.scope_overlay(weap, ps, cx, out);
         let state = ps.raw.i32_at(ps!("weaponstate"));
         if !input.draw_crosshair || matches!(state, 1 | 2 | 5 | 10 | 11) {
             return;
@@ -2379,9 +2370,9 @@ mod tests {
         let mut ps = holding(30, 90);
         let cs = configstrings(&[]);
         let voice = VoiceShown::default();
-        let mut shown = |sight: f32, on: bool| -> Vec<String> {
-            set_ps(&mut ps, "fWeaponPosFrac", sight.to_bits());
-            let snap = snap(&ps, 1000, &[0]);
+        let shown = |hud: &PlayerHud, ps: &mut PlayerState2, sight: f32, on: bool| -> Vec<String> {
+            set_ps(ps, "fWeaponPosFrac", sight.to_bits());
+            let snap = snap(ps, 1000, &[0]);
             let input = HudInput {
                 draw_crosshair: on,
                 ..input(None, &voice)
@@ -2391,9 +2382,22 @@ mod tests {
             });
             quads.into_iter().map(|q| q.texture).collect()
         };
-        assert_eq!(shown(0.0, true), ["dot"]);
-        assert!(shown(0.0, false).is_empty());
-        assert!(shown(1.0, false).iter().any(|t| t.contains("scope")));
+        assert_eq!(shown(&hud, &mut ps, 0.0, true), ["dot"]);
+        assert!(shown(&hud, &mut ps, 0.0, false).is_empty());
+        assert!(
+            shown(&hud, &mut ps, 1.0, false)
+                .iter()
+                .any(|t| t.contains("scope"))
+        );
+        let text = text.replace("\\scope", "\\lenses") + "\\weaponType\\binoculars";
+        hud.weapons.list.push(Some(Arc::new(rifle(&text))));
+        set_ps(
+            &mut ps,
+            "pm_flags",
+            vcod_cod2::net::flags::PMF_BINOCULARS as u32,
+        );
+        let quads = shown(&hud, &mut ps, 1.0, false);
+        assert!(quads.iter().any(|t| t.contains("lenses")), "{quads:?}");
     }
 
     /// Whole until the last 100 ms of `cg_hintFadeTime`, then fading.

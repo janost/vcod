@@ -498,6 +498,11 @@ impl WeaponState {
         self.ammo[w.ammo_index]
     }
 
+    /// `BG_WeaponAmmo` (Mac 0x7a8f4): the clip and the reserve.
+    pub fn rounds(&self, w: &WeaponParams) -> i32 {
+        self.clip_of(w) + self.ammo_of(w)
+    }
+
     fn owes_rechamber(&self, weapon: u8) -> bool {
         weapon < 128 && self.rechamber >> weapon & 1 != 0
     }
@@ -663,8 +668,8 @@ pub(crate) fn update_firing_flag(
     }
 }
 
-/// `PM_UpdateAimDownSightFlag` (Mac 0x7bc60): `pm_flags` 0x40 follows the sight key. Prone it takes
-/// 0x840, and only on the key's press or a still body.
+/// `PM_UpdateAimDownSightFlag` (0x80ecb42): `pm_flags` 0x40 follows the sight key, or the raised
+/// binoculars. Prone it takes 0x840, and only on the key's press or a still body.
 pub(crate) fn update_sight_flag(
     ps: &mut PlayerState,
     ws: &mut WeaponState,
@@ -681,11 +686,13 @@ pub(crate) fn update_sight_flag(
         return;
     };
     let st = ws.state;
+    let binoculars_up = matches!(st, state::BINOCULARS_RAISE | state::BINOCULARS_HOLD);
     if !w.aim_down_sight
         || (state::OFFHAND_INIT..=state::OFFHAND).contains(&st)
         || matches!(st, state::MELEE_INIT | state::MELEE_RELAX)
         || matches!(st, state::RAISING | state::DROPPING)
-        || cmd.buttons & button::ADS == 0
+        || (in_binoculars(st) && !binoculars_up)
+        || (cmd.buttons & button::ADS == 0 && !binoculars_up)
     {
         return;
     }
@@ -2007,6 +2014,7 @@ mod tests {
                 prone_change: false,
                 anim: None,
             };
+            update_sight_flag(ps, ws, &c, defs);
             pm_weapon(ps, ws, &c, defs);
             out.extend((seq..ps.event_sequence).map(|i| ps.events[(i & 3) as usize]));
             *old = cmd;
@@ -2289,6 +2297,8 @@ mod tests {
             weap_type: 3,
             ads_trans_in_time: 300,
             ads_trans_out_time: 200,
+            ads_in_rate: 1.0 / 300.0,
+            ads_out_rate: 1.0 / 200.0,
             aim_down_sight: true,
             ..Default::default()
         }));
@@ -2308,8 +2318,14 @@ mod tests {
         assert_eq!(evs, [ev::BINOCULAR_ENTER]);
         assert_eq!(ws.state, state::BINOCULARS_RAISE);
         assert_ne!(ps.pm_flags & wpf::BINOCULARS, 0);
-        run(&mut ps, &mut ws, &defs, 0, 300, &mut old);
+        run(&mut ps, &mut ws, &defs, 0, 350, &mut old);
         assert_eq!(ws.state, state::BINOCULARS_HOLD);
+        let sight = |ps: &PlayerState| ps.pm_flags & pmf::SIGHT != 0;
+        assert_eq!(
+            (sight(&ps), ws.pos_frac),
+            (true, 1.0),
+            "aimed without the key"
+        );
         run(&mut ps, &mut ws, &defs, button::ADS, 100, &mut old);
         let evs = run(
             &mut ps,
@@ -2325,7 +2341,9 @@ mod tests {
         let evs = run(&mut ps, &mut ws, &defs, b, 50, &mut old);
         assert_eq!(evs, [ev::BINOCULAR_DROP]);
         assert_eq!(ws.state, state::BINOCULARS_DROP);
-        let evs = run(&mut ps, &mut ws, &defs, 0, 200, &mut old);
+        let evs = run(&mut ps, &mut ws, &defs, button::ADS, 100, &mut old);
+        assert!(evs.is_empty() && !sight(&ps), "going down, the key held");
+        let evs = run(&mut ps, &mut ws, &defs, 0, 100, &mut old);
         assert_eq!(evs, [ev::BINOCULAR_EXIT]);
         assert_eq!(
             (ws.state, ps.pm_flags & wpf::BINOCULARS),

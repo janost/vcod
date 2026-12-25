@@ -414,7 +414,9 @@ surface, as on CoD2. INFERRED.
   `PM_UpdateAimDownSightFlag` (0x8061c52) adds `EV_RESET_ADS` (0xe, through
   `PM_AddEvent` at 0x8061d9a) on every cmd whose buttons hold the sprint
   key 2, unless the weapon has an overlay reticle and the cmd holds 0x2000.
-  VERIFIED. So a held sprint raises both events each cmd, and a client
+  VERIFIED. No weapon state raises the sight without its key (0x800, tested at
+  0x8061cff), as CoD2's binocular states do; 1.7 stores no such state
+  (cod4-combat.md 2). VERIFIED (the instructions). So a held sprint raises both events each cmd, and a client
   that printed its events (vcod's did) spams them; retail prints an
   event only under `cg_debugEvents`. INFERRED.
   `a_held_sprint_forces_the_stand_on_every_cmd` holds the first.

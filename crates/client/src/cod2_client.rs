@@ -810,8 +810,8 @@ impl Cod2Client {
                 return true;
             }
         }
-        let ps = s.frame().map(|f| f.snap.ps.raw.clone());
-        if s.input.effect(effect, ps.as_ref()) {
+        let binds = s.binds(shell.cvar_f32("cg_weaponCycleDelay") as i32);
+        if s.input.effect(effect, binds.as_ref()) {
             return true;
         }
         match effect {

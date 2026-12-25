@@ -453,6 +453,7 @@ fn the_binoculars_come_up_on_the_server() {
     let p = f.level.players[0].as_ref().unwrap();
     assert_eq!(p.ws.state, state::BINOCULARS_HOLD);
     assert_ne!(p.ps.pm_flags & wpf::BINOCULARS, 0);
+    assert_eq!(p.ws.pos_frac, 1.0, "zoomed without the sight key");
     assert_eq!(f.level.rt.level_field("probe_binoc"), Value::Int(1));
     assert_no_script_errors(&mut f);
 }

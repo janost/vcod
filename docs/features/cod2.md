@@ -55,8 +55,9 @@ rects placed by their screen alignment
   smoke, binoculars, use, reload, lean, `gocrouch`, `goprone`,
   `+gostand`, `weapnext`, and the Options menu's other stance binds
   (`+movedown`, `+prone`, `+moveup`, the toggles, `lowerstance`,
-  `raisestance`); not `+stance`. The weapon byte is the client's own pick. X
-  opens `changeweapon` for the next spawn.
+  `raisestance`); not `+stance`. The weapon byte is the client's own pick,
+  and a dry gun gives way to a loaded one. The raised binoculars zoom by
+  themselves. X opens `changeweapon` for the next spawn.
 - Follows a map change (`Loading <map>` over black meanwhile), keeps the
   map through `map_restart`, `fast_restart` and `sd` rounds, and returns to
   the main menu with the server's reason on a kick, a server quit or

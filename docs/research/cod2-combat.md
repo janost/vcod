@@ -202,6 +202,13 @@ VERIFIED, the stores:
   that is not raising, dropping, meleeing or on an offhand. Prone it is
   0x840, set only on the key's press or a still body. VERIFIED, the
   tests.
+- The raised binoculars need no key: lnxded 0x80ecb42 also takes the sight as
+  wanted in `weaponstate` 19 and 20 (0x80ecb0e), and `PM_IsAdsAllowed`
+  (0x80ec9ea) refuses it in the other binocular states, 17, 18, 21 and 22
+  (0x80ecacc..0x80ecaf9, through 0x80ec9c2). The prone arm reads the last
+  cmd's key alone (0x80ecbbc). VERIFIED (the instructions). The client also
+  sends the key by itself in 19 and 20 (cod2-protocol.md 4.2); vcod's does
+  not.
 - `PM_UpdateAimDownSightLerp` (Mac 0x7c762): `fWeaponPosFrac` moves by
   `msec * adsTransInRate` toward 1 while sighted, back by
   `adsTransOutRate`. A reload whose `weaponTime` is past
@@ -323,7 +330,9 @@ INFERRED, constants and assets carry their own label.
 
 vcod: `pmove::weapon::binoculars` and `binocular_state`; the sight, the
 lerp and the breath hold read the binoculars' def while 0x20000 is set
-(`view_weapon`). `ClientEvents` turns 168..172 into the `binocular_*`
+(`view_weapon`), as do the client's zoom and overlay
+(`cod2_viewmodel::view_weapon_index`): stock `binoculars_mp` zooms to 10 under
+`binocular_overlay`. `ClientEvents` turns 168..172 into the `binocular_*`
 notifies (`game::cod2::binocular_notify`). Open: the hold mode
 (`player_toggleBinoculars` 0) and the `ps+0x128` test. Tests:
 `the_binoculars_come_up_look_and_go_down`,

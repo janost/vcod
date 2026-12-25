@@ -108,7 +108,7 @@ pub(crate) fn kicked() -> Cod2Recoil {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::play::recoil::kick_scale;
     use glam::Vec3;
@@ -146,7 +146,7 @@ mod tests {
         PlayerView::new(&raw, 0)
     }
 
-    pub(super) fn shot(entity: u32) -> Event2 {
+    pub(in crate::play) fn shot(entity: u32) -> Event2 {
         Event2 {
             entity,
             event: ev::EV_FIRE_WEAPON,
