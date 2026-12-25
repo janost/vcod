@@ -379,6 +379,23 @@ impl<G: ConnGame> Engine<G> {
         self.core.outbox.push((to, pkt));
     }
 
+    /// [`Self::send_oob`] to the client in `slot`; a bot has no address (`NA_BOT`).
+    pub(crate) fn send_oob_client(&mut self, slot: usize, text: &str) {
+        let c = self.core.clients[slot].as_ref().filter(|c| !c.bot);
+        if let Some(to) = c.map(|c| c.link.addr) {
+            self.send_oob(to, text);
+        }
+    }
+
+    /// [`Self::send_oob_client`] to every client in the state `from` or above.
+    pub(crate) fn send_oob_all(&mut self, from: State, text: &str) {
+        for slot in 0..self.core.clients.len() {
+            if (self.core.clients[slot].as_ref()).is_some_and(|c| c.state >= from) {
+                self.send_oob_client(slot, text);
+            }
+        }
+    }
+
     /// The slots past `CS_ZOMBIE`.
     pub fn client_count(&self) -> usize {
         self.core

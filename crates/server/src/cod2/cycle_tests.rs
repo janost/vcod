@@ -109,8 +109,9 @@ impl Rig {
             self.sv.drain_console(self.now);
             self.sv.tick_frames(self.now, 1);
             for (to, pkt) in self.sv.take_outgoing() {
+                assert_ne!(to.port(), 0, "a packet to a bot");
                 let Some(p) = self.players.iter_mut().find(|p| p.addr == to) else {
-                    continue; // a bot's, which has no address
+                    continue;
                 };
                 if p.loading > 0 {
                     continue;

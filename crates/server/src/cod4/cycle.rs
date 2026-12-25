@@ -66,17 +66,7 @@ impl Cod4Server {
         self.set_gametype();
         let gametype = self.game.cvars().get("g_gametype").to_string();
         let line = format!("loadingnewmap\n{map}\n{gametype}");
-        let to: Vec<_> = self
-            .core
-            .clients
-            .iter()
-            .flatten()
-            .filter(|c| c.state >= State::Primed)
-            .map(|c| c.link.addr)
-            .collect();
-        for addr in to {
-            self.send_oob(addr, &line);
-        }
+        self.send_oob_all(State::Primed, &line);
         // `NET_Sleep(250)` past the loop, with or without a client to tell
         // (0x817525a). The lines go out first (0x813d066).
         if let Some(net) = self.game.net_now.as_mut() {
@@ -109,12 +99,7 @@ impl Cod4Server {
             c.state = State::Connected;
             c.extra.stat_packets = 0;
             c.pure = None;
-            let (addr, name, guid, bot) = (
-                c.link.addr,
-                c.link.raw_name().to_string(),
-                c.extra.guid.clone(),
-                c.bot,
-            );
+            let (name, guid, bot) = (c.link.raw_name().to_string(), c.extra.guid.clone(), c.bot);
             let spot = self.game.spot;
             if let Some(level) = self.game.level.as_mut() {
                 level.connect(slot, &name, spot);
@@ -123,7 +108,7 @@ impl Cod4Server {
                     level.mark_bot(slot);
                 }
             }
-            self.send_oob(addr, "requeststats\n");
+            self.send_oob_client(slot, "requeststats\n");
         }
         Ok(())
     }
@@ -172,17 +157,7 @@ impl Cod4Server {
             let map = self.game.cfg.map.clone();
             return self.spawn_server(&map);
         }
-        let to: Vec<_> = self
-            .core
-            .clients
-            .iter()
-            .flatten()
-            .filter(|c| c.state > State::Zombie)
-            .map(|c| c.link.addr)
-            .collect();
-        for addr in to {
-            self.send_oob(addr, "fastrestart");
-        }
+        self.send_oob_all(State::Connected, "fastrestart");
         // `G_ShutdownGame` and `G_InitGame` both run, so the log reads the
         // pair as at a map change.
         self.shutdown_game_log();

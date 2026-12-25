@@ -1560,9 +1560,8 @@ impl Cod4Server {
         let was = c.state;
         c.state = State::Zombie;
         let name = c.name.clone();
-        let addr = c.link.addr;
         log::info!("{slot}:{name} {reason}");
-        self.core.challenges.release(addr);
+        self.core.challenges.release(c.link.addr);
         if let Some(level) = self.game.level.as_mut() {
             level.disconnect(slot);
         }
@@ -1582,7 +1581,7 @@ impl Cod4Server {
         if was == State::Active {
             self.send_server_command(slot, &format!("w \"{reason}\""));
         } else {
-            self.send_oob(addr, &format!("disconnect {reason}"));
+            self.send_oob_client(slot, &format!("disconnect {reason}"));
         }
     }
 

@@ -59,18 +59,7 @@ impl Cod2Server {
         drop(p);
         let gametype = self.game.cvars().get("g_gametype").to_string();
         let line = format!("loadingnewmap\n{map}\n{gametype}");
-        let to: Vec<_> = self
-            .core
-            .clients
-            .iter()
-            .flatten()
-            // A bot has no address to tell (`NA_BOT`).
-            .filter(|c| c.state > State::Connected && !c.bot)
-            .map(|c| c.link.addr)
-            .collect();
-        for addr in to {
-            self.send_oob(addr, &line);
-        }
+        self.send_oob_all(State::Primed, &line);
         // `NET_Sleep(250)` past the loop, with or without a client to tell
         // (0x8093520). The lines go out first.
         if let Some(net) = self.game.net_now.as_mut() {

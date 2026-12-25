@@ -123,7 +123,7 @@ impl Server {
             .clients
             .iter()
             .flatten()
-            .filter(|c| c.state != ClientState::Connected)
+            .filter(|c| c.state != ClientState::Connected && !c.is_bot)
             .map(|c| c.link.addr)
             .collect();
         for addr in told {
@@ -1407,7 +1407,10 @@ mod tests {
                 sv.push_console(&format!("set sv_maxclients {n}"));
                 sv.push_console("map_restart");
                 sv.tick(*now);
-                sv.take_outgoing();
+                let bot = sv.core.clients.iter().flatten().find(|c| c.is_bot);
+                let bot = bot.map(|c| c.link.addr);
+                let sent = sv.take_outgoing();
+                assert!(sent.iter().all(|(to, _)| Some(*to) != bot), "{build}");
             };
             let shown = |sv: &mut Server| {
                 let info = sv.svc_info("x").unwrap().replace("infoResponse\n", "");
