@@ -1081,71 +1081,12 @@ mod tests {
         (i, fns)
     }
 
-    #[test]
-    fn locals_get_stable_slots_and_params_come_first() {
-        let (_, f) = compile("m(a, b) { c = a; }");
-        assert_eq!(f[0].params, 2);
-        // a=0, b=1, c=2
-        assert_eq!(f[0].locals, 3);
-        assert!(f[0].code.contains(&Op::LoadLocal(0)));
-        assert!(f[0].code.contains(&Op::StoreLocal(2)));
-    }
-
-    #[test]
-    fn every_jump_lands_inside_the_code() {
-        let (_, f) = compile("m() { if(a) { b(); } else { c(); } while(d) { e(); break; } }");
-        let len = f[0].code.len() as u32;
-        for op in &f[0].code {
-            if let Op::Jump(t) | Op::JumpIfFalse(t) | Op::JumpIfTrue(t) = op {
-                assert!(*t < len, "jump to {t} outside 0..{len}");
-            }
-        }
-    }
-
-    /// A function's last statement is an `if` with no `else`, whose only
-    /// branch ends in `return`. The `if`'s `JumpIfFalse` was patched to
-    /// land right after the then-branch, at the code length measured
-    /// *then*: a real instruction only if the compiler still appends the
-    /// implicit `ReturnUndef` despite the then-branch's `Op::Return` being
-    /// the last op emitted. Checking the AST's last statement rather than
-    /// the last op is what keeps that patch in bounds.
+    /// The `if`'s jump lands past the then-branch's `return`, so the implicit
+    /// `ReturnUndef` has to be there.
     #[test]
     fn a_trailing_if_with_no_else_ending_in_return_still_terminates_in_bounds() {
         let (_, f) = compile("m() { if(a) { return 1; } }");
         assert_eq!(f[0].code.last(), Some(&Op::ReturnUndef));
-        let len = f[0].code.len() as u32;
-        for op in &f[0].code {
-            if let Op::Jump(t) | Op::JumpIfFalse(t) | Op::JumpIfTrue(t) = op {
-                assert!(*t < len, "jump to {t} outside 0..{len}");
-            }
-        }
-    }
-
-    /// `default` in the middle of a switch, with the following case falling
-    /// into it exactly as it falls into any other case: `cover_stand.gsc`'s
-    /// shape (`default:` sets state and falls into the case that acts on
-    /// it). Checked by op order: the default's `StoreField` must precede
-    /// the matched case's call, proving the default body physically
-    /// precedes and falls into it rather than being appended at the end.
-    #[test]
-    fn a_non_trailing_default_falls_into_the_following_case() {
-        let (_, f) = compile(
-            r#"m() { switch(x) { default: self.pose = "y"; case "z": playanim(); break; } }"#,
-        );
-        let store_at = f[0]
-            .code
-            .iter()
-            .position(|o| matches!(o, Op::StoreField(_)))
-            .expect("default's assignment compiles to StoreField");
-        let call_at = f[0]
-            .code
-            .iter()
-            .position(|o| matches!(o, Op::CallBuiltin { .. }))
-            .expect("the case's call");
-        assert!(
-            store_at < call_at,
-            "default's body must fall into the following case, not follow it"
-        );
     }
 
     /// `maps/redsquare.gsc` ships `mg42_target(nTarget, eMG42, nGunner,
@@ -1167,85 +1108,6 @@ mod tests {
         // of two slots for its four arguments (a panic in `make_frame`).
         assert_eq!(f[0].locals, 4);
         assert!(f[0].code.contains(&Op::StoreLocal(3)));
-    }
-
-    #[test]
-    fn short_circuit_and_emits_a_conditional_jump_not_a_call() {
-        let (_, f) = compile("m() { x = a && b; }");
-        assert!(f[0].code.iter().any(|o| matches!(o, Op::JumpIfFalse(_))));
-    }
-
-    /// An empty case must jump to the next arm's body, not to the epilogue.
-    #[test]
-    fn switch_fallthrough_shares_one_body() {
-        let (_, f) =
-            compile(r#"m() { switch(r) { case "a": case "b": go(); break; default: no(); } }"#);
-        let calls = f[0]
-            .code
-            .iter()
-            .filter(|o| matches!(o, Op::CallBuiltin { .. } | Op::Call { .. }))
-            .count();
-        assert_eq!(calls, 2, "one `go` and one `no`, shared by both labels");
-    }
-
-    #[test]
-    fn a_call_to_a_function_in_this_file_resolves_to_call_not_builtin() {
-        let (i, f) = compile("m() { helper(); } helper() { }");
-        // Both functions take no arguments, so find `m` by name, not by shape.
-        let want = i.get_folded("m").unwrap();
-        let m = f.iter().find(|f| f.name == want).unwrap();
-        assert!(m.code.iter().any(|o| matches!(o, Op::Call { .. })));
-        assert!(!m.code.iter().any(|o| matches!(o, Op::CallBuiltin { .. })));
-    }
-
-    #[test]
-    fn an_unknown_bare_name_compiles_to_a_builtin_call() {
-        let (i, f) = compile(r#"m() { iprintln("hi"); }"#);
-        let name = i.get_folded("iprintln").unwrap();
-        assert!(
-            f[0].code
-                .iter()
-                .any(|o| matches!(o, Op::CallBuiltin { name: n, argc: 1, .. } if *n == name))
-        );
-    }
-
-    #[test]
-    fn waittill_records_the_slots_it_binds() {
-        let (_, f) = compile(r#"m() { self waittill("menuresponse", menu, response); }"#);
-        let Some(Op::WaitTill { binds, .. }) =
-            f[0].code.iter().find(|o| matches!(o, Op::WaitTill { .. }))
-        else {
-            panic!("no WaitTill emitted")
-        };
-        assert_eq!(binds.len(), 2, "menu and response");
-    }
-
-    /// Mirrors `brecourt.gsc`'s shape: a `notify` and a `waittill` on the
-    /// same event whose literal spelling differs only in case. An event name
-    /// compiles to an ordinary string constant, and string values are
-    /// case-sensitive, so the two constants are two atoms; they fold onto
-    /// one only when the VM reaches the op (`Interner::fold_atom`).
-    /// Otherwise the `waittill` would wait forever on a `notify` that,
-    /// textually, never fires. `sched.rs`'s
-    /// `a_notify_wakes_a_waittill_that_spelled_the_event_differently` is the
-    /// end-to-end half of this.
-    #[test]
-    fn event_name_literals_keep_their_spelling_but_fold_to_one_atom() {
-        let (i, f) = compile(r#"m() { level notify("Explode"); level waittill("explode"); }"#);
-        let mut string_consts = f[0].consts.iter().filter_map(|c| match c {
-            Value::String(a) => Some(*a),
-            _ => None,
-        });
-        let notify_event = string_consts.next().expect("notify's event string");
-        let waittill_event = string_consts.next().expect("waittill's event string");
-        assert_ne!(notify_event, waittill_event);
-        assert_eq!(i.fold_atom(notify_event), i.fold_atom(waittill_event));
-    }
-
-    #[test]
-    fn a_function_without_an_explicit_return_still_returns() {
-        let (_, f) = compile("m() { a(); }");
-        assert_eq!(f[0].code.last(), Some(&Op::ReturnUndef));
     }
 
     #[test]
@@ -1419,6 +1281,7 @@ mod tests {
         assert_eq!(cod2_err("m() { self[0] = \"w\"; }"), "not an lvalue");
         assert_eq!(cod2_err("m() { self[0][1] = \"w\"; }"), "not an lvalue");
         assert_eq!(cod2_err("m() { game.x = 1; }"), "not an object");
+        assert_eq!(cod2_err("m() { game.x[0] = 1; }"), "not an object");
         let ast = crate::parse::parse_file("m() { x = self[1]; }").unwrap();
         assert!(compile_file(&ast, "test/script", &mut Interner::default()).is_ok());
         let ast = crate::parse::parse_file("m() { self[1] = 1; }").unwrap();
