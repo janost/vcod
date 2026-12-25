@@ -15,7 +15,6 @@ use crate::patch::Arith;
 use glam::Vec3;
 
 impl CollisionWorld {
-    /// The world clip's half of a trace, into a fresh `trace`.
     fn trace_world_clip(
         &self,
         start: Vec3,
@@ -48,9 +47,8 @@ impl CollisionWorld {
         self.water_hit(start, end).map(|t| t.fraction)
     }
 
-    /// [`Self::water_trace`] with the side it entered: its normal and its
-    /// material's surface flags, what `G_RunMissile`'s splash reads
-    /// (docs/research/cod11-combat.md 12.1). A start inside water reads
+    /// [`Self::water_trace`] with the side it entered, its normal and surface flags, for
+    /// `G_RunMissile`'s splash (docs/research/cod11-combat.md 12.1). A start inside water reads
     /// fraction 0.
     pub fn water_hit(&self, start: Vec3, end: Vec3) -> Option<Trace> {
         sweep(start, end, Vec3::ZERO, Vec3::ZERO);
@@ -77,11 +75,9 @@ impl CollisionWorld {
         (trace.fraction < 1.0).then_some(trace)
     }
 
-    /// The water brushes' half of a world trace whose mask holds
-    /// [`CONTENTS_WATER`], clipped into `trace` by the brush arm the world's
-    /// own brushes take (UO's prone check, 0x810031; coduo-movement.md
-    /// 17.1). A water side that cuts the fraction, or a start inside water,
-    /// leaves `hit` at `Prim::Clip(CONTENTS_WATER)`, the trace's contents.
+    /// The water brushes' half of a world trace whose mask holds [`CONTENTS_WATER`] (UO's prone
+    /// check, 0x810031; coduo-movement.md 17.1). A water side that cuts the fraction, or a start
+    /// inside water, leaves `hit` at `Prim::Clip(CONTENTS_WATER)`.
     pub fn clip_water(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, trace: &mut Trace) {
         let sweep = capsule_sweep(start, end, mins, maxs);
         let sphere = Capsule::of(mins, maxs).offset;
@@ -123,10 +119,8 @@ impl CollisionWorld {
         }
     }
 
-    /// Contents at a point: `CONTENTS_WATER` inside any water brush,
-    /// [`CONTENTS_NODROP`] inside any world nodrop brush, plus the content
-    /// flags of any solid brush containing it (Q3 `CM_PointContents` over the
-    /// brushes that made it into the world).
+    /// `CM_PointContents` over the brushes that made it into the world: `CONTENTS_WATER`,
+    /// [`CONTENTS_NODROP`], and the content flags of any solid brush that contains `p`.
     pub fn point_contents(&self, p: Vec3) -> u32 {
         sweep(p, p, Vec3::ZERO, Vec3::ZERO);
         let inside = |v: &Volume| {
@@ -206,10 +200,8 @@ impl CollisionWorld {
         out
     }
 
-    /// [`Self::box_position_test`] against inline model 0 alone (brushes,
-    /// terrain and patches, no submodel, world copy or static model):
-    /// `SV_Trace`'s world clip, which ends the trace at fraction 0 before
-    /// any entity is walked (`cod_lnxded` 0x80916f4).
+    /// [`Self::box_position_test`] against inline model 0 alone: `SV_Trace`'s world clip, which
+    /// ends the trace at fraction 0 before any entity is walked (`cod_lnxded` 0x80916f4).
     pub fn world_box_position_test(&self, p: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> bool {
         self.position_walk(p, mins, maxs, mask, true).startsolid
     }
@@ -230,11 +222,9 @@ impl CollisionWorld {
         trace
     }
 
-    /// Whether a box at `p` is inside anything under `mask`, as `trap_Trace`
-    /// with a box that does not move reads it: brushes (posed submodels and
-    /// world copies included) against the box, terrain and patches by their
-    /// capsule position tests. `G_TryPushingEntity`'s test of a spot
-    /// (game.mp 0x54b3b, docs/research/cod11-movers.md 20).
+    /// Whether a box at `p` is inside anything under `mask`, as `trap_Trace` with a still box reads
+    /// it: brushes against the box, terrain and patches by their capsule position tests.
+    /// `G_TryPushingEntity`'s test of a spot (game.mp 0x54b3b, docs/research/cod11-movers.md 20).
     pub fn box_position_test(&self, p: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> bool {
         let mut trace = self.position_walk(p, mins, maxs, mask, false);
         if trace.startsolid {
@@ -276,10 +266,8 @@ impl CollisionWorld {
         trace.startsolid
     }
 
-    /// Movement sweep (`mins == maxs == ZERO` is a ray), retail's
-    /// `trap_Trace` / `trap_TraceCapsule`: brushes and terrain, never a
-    /// static model (`cod_lnxded` 0x80916f4 traces them only on the flag the
-    /// locational syscall passes).
+    /// `trap_Trace` / `trap_TraceCapsule` (`mins == maxs == ZERO` is a ray): never a static model,
+    /// which `cod_lnxded` 0x80916f4 traces only on the locational syscall's flag.
     pub fn box_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> Trace {
         self.trace_with_mask(start, end, mins, maxs, TRACE_MASK_MOVE, false, None)
     }
@@ -338,10 +326,8 @@ impl CollisionWorld {
         })
     }
 
-    /// A point segment against inline model 0 alone (brushes, terrain and
-    /// patches; no submodel, world copy, model instance or static model):
-    /// `CM_BoxTrace` with model 0, which walks the world's tree from node 0
-    /// (CoDMP.exe 0x424961) where any other model walks its own leaf.
+    /// A point segment against inline model 0 alone: `CM_BoxTrace` with model 0, which walks the
+    /// world's tree from node 0 (CoDMP.exe 0x424961) where any other model walks its own leaf.
     pub fn world_point_trace(&self, start: Vec3, end: Vec3, mask: u32) -> Trace {
         sweep(start, end, Vec3::ZERO, Vec3::ZERO);
         let mut trace = Trace::clear(end);
@@ -384,10 +370,9 @@ impl CollisionWorld {
         self.trace_with_mask(start, end, Vec3::ZERO, Vec3::ZERO, mask, statics, skip)
     }
 
-    /// A missile's segment, `G_RunMissile`'s `trap_LocationalTrace`:
-    /// [`MASK_MISSILE_MOVE`] and the static models, which that syscall's
-    /// `SV_Trace` walks (cod11-mantle.md, "Static models are clipped as a
-    /// segment"; combat doc 12.3: a frag rests on a crate's mesh).
+    /// `G_RunMissile`'s `trap_LocationalTrace`: [`MASK_MISSILE_MOVE`] and the static models
+    /// (cod11-mantle.md, "Static models are clipped as a segment"; combat doc 12.3: a frag rests on
+    /// a crate's mesh).
     pub fn missile_trace(&self, start: Vec3, end: Vec3) -> Trace {
         self.trace_with_mask(
             start,
@@ -400,18 +385,15 @@ impl CollisionWorld {
         )
     }
 
-    /// An item's sweep, `G_RunItem`'s and `G_BounceItem`'s: the item's own
-    /// box as a capsule (every item carries `eFlags` 0x10, which picks
-    /// `trap_TraceCapsule`), the given mask, and the static models, as the
-    /// missile's sweep has them (docs/research/cod11-items.md, section 8).
+    /// `G_RunItem`'s and `G_BounceItem`'s sweep: the item's box as a capsule (`eFlags` 0x10 picks
+    /// `trap_TraceCapsule`), with the static models (docs/research/cod11-items.md, section 8).
     pub fn item_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> Trace {
         self.trace_with_mask(start, end, mins, maxs, mask, true, None)
     }
 
-    /// `trap_Trace`'s box sweep under `mask`, passing through `skip`'s
-    /// clip: brushes take the box, terrain and patches the capsule (the
-    /// engine fakes a box as a capsule only against terrain, 0x80536c8),
-    /// [`Capsule::wide`]. What a UO vehicle's slide and probes sweep.
+    /// `trap_Trace`'s box sweep, passing through `skip`'s clip: brushes take the box, terrain and
+    /// patches the capsule ([`Capsule::wide`]; 0x80536c8). What a UO vehicle's slide and probes
+    /// sweep.
     pub fn box_sweep(
         &self,
         start: Vec3,

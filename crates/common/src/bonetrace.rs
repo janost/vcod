@@ -66,10 +66,9 @@ fn slab(start: Vec3, dir: Vec3, lo: Vec3, hi: Vec3) -> Option<(f32, bool, Vec3)>
     Some((t0, inside, normal))
 }
 
-/// The bone `start..end` scores, in the skeleton's frame (combat doc, section 3): a box is clipped
-/// to the best fraction, a higher priority wins, an equal one only when nearer. A segment inside a
-/// box ends the walk; one that starts in and leaves scores nothing there (1.1d 0x80c4bc5, UO
-/// 0x80c7a8a).
+/// The bone `start..end` scores, in the skeleton's frame (combat doc 3): a box is clipped to the
+/// best fraction, a higher priority wins, an equal one only when nearer. A segment inside a box
+/// ends the walk; one that only starts in it scores nothing (1.1d 0x80c4bc5, UO 0x80c7a8a).
 pub fn bone_trace(
     skel: &Skeleton,
     pose: &PoseBuffer,

@@ -801,8 +801,7 @@ impl crate::asset_source::Asset for WeaponDef {
 
 /// The viewmodel clip for the wire's `ps.weapAnim` (cod11-combat.md, 1.2); the sight clips are a
 /// layer beside it (xanim-v14-format.md, "The sight layer"). `sighted` is `pm_flags` 0x20: a UO
-/// bipod then rests deployed; 19 and 20 are its deploy and breakdown (UO cgame 0x30042d30,
-/// coduo-movement.md 7.1).
+/// bipod then rests deployed; 19 and 20 deploy and break it down (UO cgame 0x30042d30).
 pub fn view_anim(def: &WeaponDef, weap_anim: i32, clip_empty: bool, sighted: bool) -> WeaponAnim {
     match weap_anim & !crate::net::flags::ANIM_TOGGLEBIT {
         0 if sighted && def.deploys() => WeaponAnim::LmgDeployed,

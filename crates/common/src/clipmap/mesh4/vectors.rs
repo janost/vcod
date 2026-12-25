@@ -180,8 +180,6 @@ fn the_client_kernels_answer_as_iw3mps() {
     assert!(runs.iter().all(|&n| n >= 40), "{runs:?}");
 }
 
-/// The server's kernel in a client kernel's place parts from some of its
-/// cases: the vectors tell the two float models apart.
 #[test]
 fn the_servers_kernels_part_from_iw3mps() {
     let mut parted = [0usize; 5];
@@ -205,8 +203,6 @@ fn the_server_kernels_answer_as_cod4_lnxded() {
     assert!(runs[0] >= 40 && runs[3] >= 40 && runs[4] >= 40, "{runs:?}");
 }
 
-/// So do they on each random case the two precisions answer apart, and the
-/// point sweep and the capsule's triangle arm on theirs.
 #[test]
 fn the_server_kernels_answer_as_cod4_lnxded_where_doubles_part() {
     let (mut runs, mut parted) = ([0usize; 6], [0usize; 6]);
@@ -225,8 +221,7 @@ fn the_server_kernels_answer_as_cod4_lnxded_where_doubles_part() {
     );
 }
 
-/// The edge kernel in doubles leaves the 53-bit run's trace on each case
-/// where that parts from the 64-bit one: what the redo in `F80` is for.
+/// What the redo in `F80` is for.
 #[test]
 fn the_server_edge_kernel_in_doubles_answers_as_53_bits() {
     let mut parted = 0;
@@ -289,10 +284,9 @@ impl Draw {
     }
 }
 
-/// Random edge sweeps, many of them near a boundary: axial edges and
-/// sweeps, whole coordinates, a sphere at the reach or a hair off it, past
-/// an end or entering at the trace's fraction, and each case again a few
-/// float ulps off. Returns the kernel's inputs.
+/// Many near a boundary: axial edges and sweeps, whole coordinates, a sphere at the reach or a hair
+/// off it, past an end or entering at the trace's fraction, and each case again a few float ulps
+/// off.
 fn edge_cases(n: usize, seed: u64) -> Vec<(Vec3, Vec3, Vec3, Vec3, f32, f32)> {
     let mut g = Draw(seed);
     let mut out = Vec::with_capacity(n);
@@ -362,9 +356,7 @@ fn edge_bits((code, strike): (EdgeSweep, Option<super::EdgeStrike>)) -> EdgeBits
     (code, strike)
 }
 
-/// The edge kernel in doubles answers each random case as the kernel in
-/// `F80` where its bounds hold, as the kernel in doubles does, and leaves
-/// the rest to `F80`; doubles alone part from `F80` on some.
+/// Doubles alone part from `F80` on some.
 #[test]
 fn the_edge_kernels_bounds_answer_as_f80() {
     use crate::x87::F80;
@@ -389,9 +381,7 @@ fn the_edge_kernels_bounds_answer_as_f80() {
     assert!(parted > 0);
 }
 
-/// The border sphere's ends and its corner answer each random case as in
-/// `F80` where their bounds hold: axial borders, whole numbers, a corner
-/// at the reach or a hair off it.
+/// Axial borders, whole numbers, a corner at the reach or a hair off it.
 #[test]
 fn the_border_kernels_bounds_answer_as_f80() {
     use super::super::CollBorder;

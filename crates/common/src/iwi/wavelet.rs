@@ -47,10 +47,9 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
-/// `bytes` read as a table when every entry has a length 1..=12 and every
-/// window sharing an entry's low `length` bits holds the same entry: the
-/// shape a prefix-code lookup table has. Cheap to refuse, so a scan can try
-/// every offset.
+/// `bytes` as a table when every entry has a length 1..=12 and every window that shares an entry's
+/// low `length` bits holds the same entry: a prefix-code lookup table's shape. Cheap to refuse, so
+/// a scan can try every offset.
 fn table_at(bytes: &[u8]) -> Option<Table> {
     let entry = |i: usize| {
         let o = i * 4;
@@ -145,7 +144,7 @@ pub fn load_tables(root: &Path) {
     }
 }
 
-/// The loaded tables, if [`load_tables`] found them.
+/// `None` until [`load_tables`] found them.
 pub fn tables() -> Option<&'static WaveletTables> {
     TABLES.get()
 }
@@ -213,11 +212,9 @@ fn haar(b: u8, bit: u8, [d0, d1, d2]: [i32; 3]) -> [u8; 4] {
     ]
 }
 
-/// Decodes every level of every face, largest level first, each face's
-/// pixels in its bitmap format's byte order (three-byte format 7 widened
-/// to four with 0xff, as the loader's output size has it). `src` is the
-/// bytes per pixel the stream codes: 4, 3, 2, 1, 1 for formats 6..=10.
-/// Also gives the file offset each level's bits end at, largest first.
+/// Decodes every level of every face, largest level first, in its format's byte order (three-byte
+/// format 7 widened to four with 0xff). `src` is the bytes per pixel the stream codes: 4, 3, 2, 1,
+/// 1 for formats 6..=10. Also gives the file offset each level's bits end at.
 pub(super) fn decode(
     t: &WaveletTables,
     pixels: &[u8],
@@ -238,9 +235,8 @@ pub(super) fn decode(
         let mut level_faces = Vec::with_capacity(faces);
         for prev in base.iter_mut() {
             if lw >= 2 && lh >= 2 {
-                // Each block reads at least a rounding bit per coded byte,
-                // after the level's refine bit: refuse a stream too short for
-                // that before allocating the level.
+                // Each block reads at least a rounding bit per coded byte, after the level's refine
+                // bit: refuse a stream too short for that before allocating.
                 let from = bits.as_ref().map_or(byte * 8, |s| s.pos);
                 let least = 1 + (lw / 2) * (lh / 2) * src;
                 ensure!(
@@ -440,8 +436,6 @@ pub(crate) mod tests {
         assert_eq!(levels[0].faces[0], [10, 20, 30, 0xff].repeat(4));
     }
 
-    /// A header claiming a large level over a stream a few bytes long is
-    /// refused before the level is allocated.
     #[test]
     fn a_level_longer_than_the_stream_is_refused() {
         let tables = tables();

@@ -1,8 +1,6 @@
-//! Where a thread's queries reached: while [`recorded`] runs, every trace,
-//! position test and contents query grows a box by the volume it swept,
-//! so a caller can tell which placements its answer rode on. Off, a query
-//! pays one thread-local read. And the movable half of a world's collision
-//! as boxes ([`ClipState`]), whose changes between two snapshots say which
+//! Where a thread's queries reached: while [`recorded`] runs, every query grows a box by the volume
+//! it swept, so a caller can tell which placements its answer rode on. And the movable half of a
+//! world's collision as boxes ([`ClipState`]), whose changes between two snapshots say which
 //! recorded answers still hold (the nav build's walk memo).
 
 use super::CollisionWorld;

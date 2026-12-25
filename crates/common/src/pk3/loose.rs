@@ -162,10 +162,9 @@ impl Loose {
         }
     }
 
-    /// Whether a loose read of `key` sets `fs_fakeChkSum`: a type off the
-    /// list, 1.1's being its pure one less `.svg` (CoDMP.exe 0x42a0b3), 1.5's
-    /// and UO's their pure test (CoDMP.exe 0x42c293, CoDUOMP.exe 0x42ddf5).
-    /// CoD2's and CoD4's `cp` are built elsewhere and carry none.
+    /// Whether a loose read of `key` sets `fs_fakeChkSum`: a type off the list, 1.1's being its
+    /// pure one less `.svg` (CoDMP.exe 0x42a0b3), 1.5's and UO's their pure test (CoDMP.exe
+    /// 0x42c293, CoDUOMP.exe 0x42ddf5). CoD2's and CoD4's `cp` carry none.
     pub fn fakes_checksum(&self, key: &str) -> bool {
         match self.rule {
             Rule::Cod11 => ![".cfg", ".menu", ".game", ".dm_protocol_version", ".dat"]
@@ -201,10 +200,9 @@ impl Loose {
         keys.all(|k| path(self, k) == path(other, k))
     }
 
-    /// Whether `FS_ListFilteredFiles` lists the directories for `ext`: on
-    /// an unpure path, and on a pure CoD1 one for saved games (CoDMP.exe
-    /// 0x42b59c, CoDUOMP.exe 0x42f194; CoD2MP_s.exe 0x423d60 and iw3mp.exe
-    /// 0x55cf7a list them only for a caller that asks, which no list does).
+    /// Whether `FS_ListFilteredFiles` lists the directories for `ext`: always on an unpure path, on
+    /// a pure CoD1 one for saved games (CoDMP.exe 0x42b59c, CoDUOMP.exe 0x42f194), never on CoD2's
+    /// and CoD4's (CoD2MP_s.exe 0x423d60, iw3mp.exe 0x55cf7a).
     pub fn lists(&self, ext: &str) -> bool {
         match self.rule {
             Rule::Off => false,

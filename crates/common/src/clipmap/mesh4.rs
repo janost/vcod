@@ -1,10 +1,7 @@
-//! CoD4 1.7's indexed collision triangles: three vertex indices and no
-//! stored plane each, met by a point or a capsule sweep and by the
-//! capsule's position test, with a walkable bit per edge
-//! (`docs/research/cod4-collision.md` 3). The point and capsule sweeps keep
-//! 1.7's float model (what it stores, what stays on the x87 stack), the
-//! server's or the client's (`TraceFloats`); both position tests are
-//! `pos4`.
+//! CoD4 1.7's indexed collision triangles: three vertex indices and no stored plane each, with a
+//! walkable bit per edge (`docs/research/cod4-collision.md` 3, "the doc" below), met by a point or
+//! a capsule sweep and the capsule's position test (`pos4`). Each sweep keeps the server's or the
+//! client's float model (`TraceFloats`): `f64` is a value on the x87 stack, `st` a stored one.
 
 // A test written `!(a < b)` keeps the branch a NaN takes.
 #![allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -89,13 +86,9 @@ struct EdgeStrike {
     startsolid: Option<bool>,
 }
 
-/// `CM_TraceSphereThroughEdge` (1.7's 0x81150ae) on a stack that keeps
-/// `K`: the sphere at `sphere`, radius `r` grown by the clip epsilon,
-/// swept by `sweep` at the line `from + s along`, met before `limit`.
-/// Where it enters the cylinder round the line, then whether that point
-/// lies between the ends; a sphere that starts inside the cylinder and
-/// closes on the line meets it at fraction 0, solid when it is within its
-/// own radius. Which values are stored floats is the binary's (doc 3).
+/// `CM_TraceSphereThroughEdge` (1.7's 0x81150ae), kept values in `K`: a sphere grown by the clip
+/// epsilon, swept at the line `from + s along`, met before `limit`. One that starts inside the
+/// cylinder and closes on the line meets it at 0, solid when within its own radius.
 fn edge_kernel<K: Kept>(
     sphere: Vec3,
     from: Vec3,
@@ -207,10 +200,8 @@ fn apart(a: f64, b: f64, e: f64) -> Option<()> {
     (e == 0.0 || (a - b).abs() > e * GROW).then_some(())
 }
 
-/// `v` stored, where `v` lies within `k U |v|` of the server's value
-/// (under `2 k` of its ulps) and no float midpoint does. A midpoint in
-/// `v`'s binade is a double whose low 29 mantissa bits are 2^28; one past
-/// it lies 2^27 ulps off or more.
+/// `v` stored, when it lies within `k U |v|` of the server's value and no float midpoint does. A
+/// midpoint in `v`'s binade is a double whose low 29 mantissa bits are 2^28.
 #[inline(always)]
 fn st_rel(v: f64, k: i64) -> Option<f64> {
     let b = v.to_bits();
@@ -268,11 +259,9 @@ fn dot_near(a: [Near; 3], b: [Near; 3]) -> Near {
     )
 }
 
-/// [`edge_kernel`] in doubles, each stored or compared value's distance
-/// from the server's 64-bit one bounded off its terms' magnitudes, `U`
-/// per rounding: `None` where a store could round otherwise or a compare
-/// go the other way, for [`edge_kernel`] in `F80` to answer (doc 3.2).
-/// Products of two floats are exact.
+/// [`edge_kernel`] in doubles, each value's distance from the server's 64-bit one bounded, `U` a
+/// rounding: `None` where a store or a compare could go the other way, for [`edge_kernel`] in `F80`
+/// to answer (doc 3.2). Products of two floats are exact.
 fn edge_near(
     sphere: Vec3,
     from: Vec3,
@@ -472,12 +461,9 @@ fn edge_near(
     Some((EdgeSweep::Struck, Some(strike)))
 }
 
-/// The border's corner as 1.7's 0x811626a inlines it
-/// (0x811633c..0x8116735) on a stack keeping `K`: the vertex kernel's
-/// tests with the offset from the corner `v`, the reach, the root and the
-/// contact point kept; past the near end the point's x is stored first
-/// (`x_stored`, doc 3). A contact's fraction, normal and whether it sets
-/// `startsolid`.
+/// The border's corner as 1.7's 0x811626a inlines it (0x811633c..0x8116735), kept values in `K`;
+/// past the near end the point's x is stored first (`x_stored`, doc 3). A contact's fraction,
+/// normal and whether it sets `startsolid`.
 fn corner_kernel<K: Kept>(
     sphere: Vec3,
     v: Vec3,
@@ -525,11 +511,9 @@ fn corner_kernel<K: Kept>(
     Some((fraction.st(), normal, false))
 }
 
-/// The top edge `CM_TraceSphereThroughBorder` (1.7's 0x811626a) hands the
-/// edge kernel, on a stack keeping `K`: its two ends, each component
-/// rounded once off kept products and the far end's off the kept `start +
-/// length`, the edge between them off the unrounded ends
-/// (0x811627a..0x81162e3), and the sphere's z, `dz` over `z` (doc 3).
+/// The top edge 0x811626a hands the edge kernel (0x811627a..0x81162e3, doc 3): its two ends, each
+/// component rounded once, the edge between them off the unrounded ends, and the sphere's z, `dz`
+/// over `z`.
 fn border_ends<K: Kept>(b: &CollBorder, dz: f32, z: f32) -> ([Vec3; 2], Vec3, f32) {
     let k = kf::<K>;
     let [nx, ny, dist] = b.dist_eq.map(k);
@@ -599,11 +583,9 @@ impl Cx<'_> {
         }
     }
 
-    /// The point sweep against triangle `i` (`CM_TracePointThroughTriangle`,
-    /// inlined in 1.7's tree walk at `cod4_lnxded` 0x81169e3..0x81179c8):
-    /// a front-to-back crossing inside the edges, with no clip epsilon.
-    /// Which differences and products are stored floats, and the
-    /// `Vec3NormalizeTo` (0x8192a64) normal, are doc 3's.
+    /// `CM_TracePointThroughTriangle`, inlined in 1.7's tree walk at `cod4_lnxded`
+    /// 0x81169e3..0x81179c8: a front-to-back crossing inside the edges, with no clip epsilon. The
+    /// normal is `Vec3NormalizeTo`'s (0x8192a64); the stores are doc 3's.
     fn point_tri4(&self, m: &IndexedMesh, i: usize, tr: &mut ClipTrace) {
         if let Some((normal, fraction)) = self.point_crossing(corners(m, i), tr.fraction) {
             tr.walkable = false;
@@ -643,15 +625,9 @@ impl Cx<'_> {
         })
     }
 
-    /// The capsule against triangle `i` (`CM_TraceCapsuleThroughTriangle`,
-    /// inlined in 1.7's tree walk at `cod4_lnxded` 0x8116cd1..0x8117aa6):
-    /// its sphere nearer the face against the face 0.125 out; a contact
-    /// outside an edge sweeps the sphere at that edge (`v0 v1`, `v0 v2`,
-    /// `v1 v2`), and past an edge's end at that corner. An edge contact
-    /// takes the edge's walkable bit (`3 i + the opposite corner`), a
-    /// corner the AND of the edges swept past. Which values are stored
-    /// floats and which stay on the x87 stack (an `f64` here) is the
-    /// binary's (doc 3).
+    /// `CM_TraceCapsuleThroughTriangle`, inlined at `cod4_lnxded` 0x8116cd1..0x8117aa6 (doc 3): the
+    /// face, then the edges the contact lies past (`v0 v1`, `v0 v2`, `v1 v2`), then the last edge's
+    /// corner. A corner is walkable when every edge passed is (bit `3 i + the opposite corner`).
     fn capsule_tri4(&self, m: &IndexedMesh, i: usize, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let &Face {
@@ -776,12 +752,9 @@ impl Cx<'_> {
         }
     }
 
-    /// The 1.7 client's capsule against triangle `i` (`iw3mp.exe`
-    /// 0x4f05c0): [`Self::capsule_tri4`]'s tests in its order, but the
-    /// edges, the normal, the closing speed, the sphere's centre, its lead
-    /// point, the gap, the foot, the moment and both edge coordinates each
-    /// stored, the normal through 0x55f6e0's stored length, and the client's
-    /// edge and corner kernels (doc 3).
+    /// [`Self::capsule_tri4`] as the 1.7 client rounds it (`iw3mp.exe` 0x4f05c0, doc 3): nearly
+    /// every step stored, the normal through 0x55f6e0's stored length, with the client's edge and
+    /// corner kernels.
     fn capsule_tri_client(&self, m: &IndexedMesh, i: usize, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let k = f64::from;
@@ -893,10 +866,8 @@ impl Cx<'_> {
         }
     }
 
-    /// The 1.7 client's point sweep against triangle `i` (`iw3mp.exe`
-    /// 0x4efce0): [`Self::point_tri4`]'s tests with the edges, the normal,
-    /// the closing speed, the offset, the depth, the moment and both edge
-    /// coordinates each stored, the normal through 0x55f6e0 (doc 3).
+    /// [`Self::point_tri4`] as the 1.7 client rounds it (`iw3mp.exe` 0x4efce0, doc 3): every step
+    /// stored, the normal through 0x55f6e0.
     fn point_tri_client(&self, m: &IndexedMesh, i: usize, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let k = f64::from;
@@ -1019,11 +990,8 @@ impl Cx<'_> {
         EdgeSweep::Struck
     }
 
-    /// The 1.7 client's `CM_TraceSphereThroughVertex` (`iw3mp.exe`
-    /// 0x4f0370), which its triangles and its borders call:
-    /// [`Self::vertex4`]'s tests with the offset, closing speed, squared
-    /// distance, gap, discriminant, fraction and each normal step stored
-    /// (doc 3). `walkable` takes `walk`.
+    /// [`Self::vertex4`] as the 1.7 client rounds it (`iw3mp.exe` 0x4f0370, doc 3): every step
+    /// stored. `walkable` takes `walk`.
     fn vertex_client(&self, sphere: Vec3, v: Vec3, walk: bool, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let k = f64::from;
@@ -1067,13 +1035,9 @@ impl Cx<'_> {
         tr.fraction = fraction;
     }
 
-    /// The 1.7 server's capsule against a border, inlined in its tree walk
-    /// (`cod4_lnxded` 0x8117073..0x8117b06): CoD2's tests
-    /// ([`Self::capsule_border`]) with every distance, product and fraction
-    /// kept, the reach and the far corner's y stored, and a wall top beside
-    /// the straight part but within a radius of an end sphere's centre met
-    /// by that sphere ([`Self::border_sphere`]). A straight or corner
-    /// contact clears `walkable` (doc 3).
+    /// The capsule against a border, inlined in the 1.7 server's tree walk (`cod4_lnxded`
+    /// 0x8117073..0x8117b06, doc 3): CoD2's tests ([`Self::capsule_border`]), but an end sphere
+    /// meets a wall top within a radius. A straight or corner contact clears `walkable`.
     fn capsule_border4(&self, b: &CollBorder, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let k = f64::from;
@@ -1093,9 +1057,8 @@ impl Cx<'_> {
             return;
         }
         let along = ((sx * f + px) * ny - (sy * f + py) * nx) - k(b.start);
-        // The end the sweep passed, its corner's offset from the start
-        // (near: both kept; far: y off the stored corner), and its wall
-        // top's height less the start's.
+        // The end the sweep passed, its corner's offset from the start (near: both kept; far: y off
+        // the stored corner), and its wall top's height less the start's.
         let end = if 0.0 > along {
             let s = k(b.start);
             let v = [px - (s * ny + dist * nx), py - (dist * ny - s * nx)];
@@ -1159,11 +1122,9 @@ impl Cx<'_> {
         }
     }
 
-    /// The 1.7 client's capsule against a border (`iw3mp.exe` 0x4f1ae0):
-    /// [`Self::capsule_border`]'s tests with 1.7's end spheres, but the
-    /// distance off the line, `r^2` and the wall top's height over the hit
-    /// stored where the server keeps them, the top's height kept where the
-    /// server stores it, and a corner contact clearing `walkable` (doc 3).
+    /// The 1.7 client's capsule against a border (`iw3mp.exe` 0x4f1ae0, doc 3): the distance off
+    /// the line, `r^2` and the wall top's height over the hit are stored where the server keeps
+    /// them, the top's height kept where the server stores it.
     fn capsule_border_client(&self, b: &CollBorder, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let k = f64::from;
@@ -1246,10 +1207,8 @@ impl Cx<'_> {
         }
     }
 
-    /// The 1.7 client's `CM_TraceSphereThroughBorder` (`iw3mp.exe`
-    /// 0x4f19f0): [`Self::border_sphere`] with the wall top's ends each
-    /// rounded once, the client's edge kernel, then its corner kernel with
-    /// `walk` clear (doc 3).
+    /// [`Self::border_sphere`] as the 1.7 client rounds it (`iw3mp.exe` 0x4f19f0, doc 3): the wall
+    /// top's ends each rounded once, then the client's edge and corner kernels, `walk` clear.
     fn border_sphere_client(&self, b: &CollBorder, dz: f32, tr: &mut ClipTrace) {
         let k = f64::from;
         let [nx, ny, dist] = b.dist_eq;
@@ -1275,11 +1234,9 @@ impl Cx<'_> {
         }
     }
 
-    /// `CM_TraceSphereThroughEdge` (1.7's 0x81150ae): the sphere at
-    /// `sphere`, grown by the clip epsilon, swept at the line `from + s
-    /// along`, by [`edge_kernel`] at the server's 64 bits: in doubles, run
-    /// again in [`F80`] where a store or compare lies within the doubles'
-    /// error of going otherwise (doc 3.2). A strike is written into `tr`.
+    /// `CM_TraceSphereThroughEdge` (1.7's 0x81150ae): [`edge_kernel`] at the server's 64 bits, in
+    /// doubles and again in [`F80`] where those are not sure (doc 3.2). A strike is written into
+    /// `tr`.
     fn sweep_edge(&self, sphere: Vec3, from: Vec3, along: Vec3, tr: &mut ClipTrace) -> EdgeSweep {
         let (sweep, r, limit) = (self.sw.sweep, self.sw.radius, tr.fraction);
         let (code, strike) = edge_near(sphere, from, along, sweep, r, limit)
@@ -1294,11 +1251,9 @@ impl Cx<'_> {
         code
     }
 
-    /// `CM_TraceSphereThroughVertex` as the triangle arm inlines it
-    /// (`cod4_lnxded` 0x8117354..0x8117aa6): the sphere at `sphere`, grown
-    /// by the clip epsilon, swept at the corner `v`. The nearer root, its
-    /// normal one Newton step of the reciprocal length from unit; a sphere
-    /// already within reach meets it at fraction 0. `walkable` takes `walk`.
+    /// `CM_TraceSphereThroughVertex` as the triangle arm inlines it (`cod4_lnxded`
+    /// 0x8117354..0x8117aa6): the nearer root, its normal one Newton step of the reciprocal length
+    /// from unit; a sphere already within reach meets the corner at 0. `walkable` takes `walk`.
     fn vertex4(&self, sphere: Vec3, v: Vec3, walk: bool, tr: &mut ClipTrace) {
         let sw = &self.sw;
         let rel = sphere.as_dvec3() - v.as_dvec3();
@@ -1361,11 +1316,9 @@ impl Cx<'_> {
         }
     }
 
-    /// The capsule's end sphere `dz` off its middle against a border's
-    /// top edge, from the border's start to its end, then the end it
-    /// passed (`CM_TraceSphereThroughBorder`, 1.7's 0x811626a, doc 2): the
-    /// ends and the edge of [`border_ends`] at the server's 64 bits, then
-    /// [`Self::sweep_edge`] and [`Self::border_corner`] (doc 3.2).
+    /// `CM_TraceSphereThroughBorder` (1.7's 0x811626a, doc 2): the capsule's end sphere `dz` off
+    /// its middle against a border's top edge, then the end it passed, at the server's 64 bits (doc
+    /// 3.2).
     fn border_sphere(&self, b: &CollBorder, dz: f32, tr: &mut ClipTrace) {
         let z = self.sw.start.z;
         let (ends, along, sphere_z) = kept::exact(
@@ -1379,13 +1332,9 @@ impl Cx<'_> {
         }
     }
 
-    /// `CM_PositionTestInAabbTree_r` over indexed triangles, depth first,
-    /// the children stopping once one leaves the trace solid (doc 2). A
-    /// leaf is solid when the capsule's axis, a point when it has no
-    /// length, comes within its radius of a triangle by [`super::pos4`]'s
-    /// tests: the client's (`iw3mp.exe` 0x4f2180) or the server's
-    /// (`cod4_lnxded` 0x811546a, doc 3.1), each node culled by its walk's
-    /// `CM_CullBox` (doc 3.3).
+    /// `CM_PositionTestInAabbTree_r` over indexed triangles (doc 2), until a child leaves the trace
+    /// solid: the client's (`iw3mp.exe` 0x4f2180) or the server's (`cod4_lnxded` 0x811546a, doc
+    /// 3.1), each node culled by its walk's `CM_CullBox` (doc 3.3).
     pub(super) fn position_indexed_r(&mut self, m: &IndexedMesh, tree: usize, tr: &mut ClipTrace) {
         if self.sw.passes(&self.sw.reach, &self.reach.aabbs[tree]) {
             return;
@@ -1770,9 +1719,7 @@ mod tests {
         );
     }
 
-    /// A bound `1 + 0.75 ulp` against a distance of `1 + 1 ulp`: the
-    /// server's kept sum culls the node, the client's stored one rounds up
-    /// onto the distance and keeps it.
+    /// A bound of `1 + 0.75 ulp` against a distance of `1 + 1 ulp`.
     #[test]
     fn the_clients_cull_box_stores_its_bounds() {
         let culls = |floats| {
@@ -1791,10 +1738,7 @@ mod tests {
         assert!(!culls(TraceFloats::Cod4Client));
     }
 
-    /// A cube's position test is a sphere, which 1.7 meets at the
-    /// triangle's point nearest `2 v0 - p` (doc 3.1): 10 over the face's
-    /// middle is clear on the server and the client alike, 10 over v0
-    /// solid.
+    /// 1.7 meets it at the triangle's point nearest `2 v0 - p` (doc 3.1).
     #[test]
     fn the_sphere_position_test_reflects_through_v0() {
         let (mins, maxs) = (Vec3::splat(-15.0), Vec3::splat(15.0));

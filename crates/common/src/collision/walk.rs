@@ -17,7 +17,6 @@ use crate::terrain::CapsuleSweep;
 use glam::Vec3;
 
 impl CollisionWorld {
-    /// The tree's half of a trace.
     pub(super) fn walk_tree(&self, sweep: TraceInput, trace: &mut Trace) {
         if self.world_root == u32::MAX {
             return;
@@ -26,17 +25,8 @@ impl CollisionWorld {
         NEAR_TIE.set(false);
         let mut walk = Walk::new(sweep, false);
         self.trace_world(&mut walk, trace);
-        // A sweep that meets a patch starts over: model 0 in retail's leaf
-        // order, then the submodels as before. So
-        // does one whose contact nearly ties another, as a capsule standing
-        // across two floor brushes, a brush and a terrain partition or two
-        // partitions within the terrain's back-off do, and one stopped at
-        // fraction 0 (a box always, a capsule all in solid or with a second
-        // contact there), where the walk ends on whatever got there first:
-        // retail's order names the contact. So does one stopped on terrain
-        // no leaf on its walk lists, which retail never clips, and one
-        // stopped on any model-0 brush (bsp-ibsp59-format.md, "The leaf
-        // walk"). The cheap tests go first.
+        // Retail's leaf order decides these, so model 0 starts over in it (bsp-ibsp59-format.md,
+        // "The leaf walk"). The cheap tests go first.
         let replay = walk.patch_met
             || trace.fraction < 1.0
                 && (NEAR_TIE.get()
@@ -75,11 +65,9 @@ impl CollisionWorld {
         }
     }
 
-    /// Whether the trace stopped on a model-0 terrain partition that no leaf
-    /// the walk enters short of the contact lists. Retail clips a partition
-    /// only from a leaf that lists it, so a sweep that reaches terrain from
-    /// outside its leaves (out of the world, or under it) never meets it
-    /// there, while the BVH does (bsp-ibsp59-format.md, "The leaf walk").
+    /// Whether the trace stopped on a model-0 terrain partition that no leaf the walk enters short
+    /// of the contact lists: retail never clips it there, the BVH does (bsp-ibsp59-format.md, "The
+    /// leaf walk").
     fn terrain_off_the_walk(&self, sw: &TraceInput, trace: &Trace) -> bool {
         let (Some(Prim::Tri(t)), Some(leaves)) = (trace.hit, &self.leaf_walk) else {
             return false;
@@ -124,21 +112,15 @@ impl CollisionWorld {
         !listed
     }
 
-    /// Whether the trace stopped on a model-0 brush. Every such trace
-    /// replays through the leaf walk, which names the brush retail's order
-    /// meets first and never clips one no leaf on the walk lists
-    /// (bsp-ibsp59-format.md, "The leaf walk").
+    /// The leaf walk names the brush retail's order meets first, and never clips one no leaf on it
+    /// lists (bsp-ibsp59-format.md, "The leaf walk").
     fn on_world_brush(&self, trace: &Trace) -> bool {
         matches!(trace.hit, Some(Prim::Brush(b)) if self.brushes[b as usize].model == 0)
     }
 
-    /// Whether a capsule the BVH stopped at fraction 0 has a second contact
-    /// there that retail's walk may have met first. The walk ends at 0 on
-    /// whatever got there first, so the other prim was never clipped and
-    /// nothing noted the tie. Each prim at the start box is clipped on its
-    /// own: one reaching the tie window that reads otherwise (normal,
-    /// surface, solid flags, or a brush of another model), or a model-0
-    /// patch, is the tie (bsp-ibsp59-format.md, "The leaf walk").
+    /// Whether another prim at the start box also stops the capsule at 0 and reads otherwise: the
+    /// walk ended before it clipped that one, so nothing noted the tie (bsp-ibsp59-format.md, "The
+    /// leaf walk").
     fn ties_at_zero(&self, sw: &TraceInput, trace: &Trace) -> bool {
         let model = |hit: Option<Prim>| match hit {
             Some(Prim::Brush(b)) => Some(self.brushes[b as usize].model),
@@ -203,10 +185,9 @@ impl CollisionWorld {
 }
 
 impl CollisionWorld {
-    /// Nearest child first; the sweep box shrinks with `trace.fraction`, so
-    /// prims past the current hit and its tie window are never clipped.
-    /// Clips the brushes or everything else, and logs each leaf with
-    /// partitions it enters while `walk.logged` is not `usize::MAX`.
+    /// Nearest child first; the sweep box shrinks with `trace.fraction`. Clips the brushes or
+    /// everything else, and logs each leaf with partitions it enters while `walk.logged` is not
+    /// `usize::MAX`.
     pub(super) fn trace_node(&self, i: u32, walk: &mut Walk, brushes: bool, trace: &mut Trace) {
         walk.cut(trace.fraction);
         if self.enters(i, walk) {
@@ -276,9 +257,8 @@ impl CollisionWorld {
             if trace.fraction <= 0.0 {
                 return;
             }
-            // The node test once more per prim: a leaf's box is the union
-            // of up to four, and setting up a brush's planes costs far
-            // more than this.
+            // The node test once more per prim: a leaf's box is the union of up to four, and a
+            // brush's planes cost far more to set up.
             if !walk.swept.meets(bounds)
                 || brushes != matches!(prim, Prim::Brush(_))
                 || (sw.long && TraceInput::tight(*prim) && sw.misses(bounds))
@@ -290,9 +270,8 @@ impl CollisionWorld {
                 Prim::Brush(b) if walk.rest && self.brushes[b as usize].model == 0 => continue,
                 Prim::Terrain(p) if walk.rest && self.terrain_model[p as usize] == 0 => continue,
                 Prim::Patch(p) if walk.rest && self.patches[p as usize].model == 0 => continue,
-                // Model 0's patches clip only from the leaves that list them,
-                // and a point's patch clip compares its unpushed fraction, so
-                // its answer rides the order too: the leaf walk clips them.
+                // The leaf walk clips model 0's patches: only the leaves that list them count, and
+                // a point's patch clip rides the order too.
                 Prim::Patch(p)
                     if !walk.rest
                         && self.leaf_walk.is_some()
@@ -409,12 +388,9 @@ impl CollisionWorld {
         }
     }
 
-    /// Model 0 in retail's order, for a sweep that meets a patch: each leaf
-    /// `CM_TraceThroughTree` enters short of the fraction clips the brushes
-    /// it lists, then its partitions, each prim once (`cod_lnxded`
-    /// 0x8055fe0, 0x8055608). A patch takes a facet only where its unpushed
-    /// fraction is within the trace's, so a brush or patch met in an
-    /// earlier leaf can keep it out (bsp-ibsp59-format.md, "The leaf walk").
+    /// Model 0 in retail's order (`cod_lnxded` 0x8055fe0, 0x8055608): each leaf
+    /// `CM_TraceThroughTree` enters clips its brushes, then its partitions, each prim once. What an
+    /// earlier leaf held can keep a patch's facet out (bsp-ibsp59-format.md, "The leaf walk").
     pub(super) fn clip_leaf_walk(&self, leaves: &LeafWalk, sw: &TraceInput, trace: &mut Trace) {
         thread_local! {
             /// Retail's check counts: the walk's number per item it clipped.
@@ -471,11 +447,9 @@ impl CollisionWorld {
         });
     }
 
-    /// Terrain partition `part` against a sweep (docs/research/cod11-mantle.md,
-    /// "Terrain is a swept sphere, a patch is a facet"): retail's capsule clip
-    /// (`terrain.rs`), or for a point trace its point arm (0x8052894) on each
-    /// triangle. A trace already at fraction 0 has stopped, as retail's tree
-    /// walk does.
+    /// Terrain partition `part` against a sweep (docs/research/cod11-mantle.md, "Terrain is a swept
+    /// sphere, a patch is a facet"): the capsule clip, or a point trace's arm (0x8052894). A trace
+    /// already at fraction 0 has stopped.
     pub(super) fn clip_terrain(&self, part: u32, sw: &TraceInput, trace: &mut Trace) {
         let &TraceInput {
             start,
@@ -638,12 +612,8 @@ impl TraceInput {
         }
     }
 
-    /// A prim nothing meets off its box, so [`Self::misses`] may cull it:
-    /// a static model or a terrain partition. A model-0 patch's leaf-walk
-    /// clip met mp_carentan's patch 9 56 units outside its box, and a
-    /// brush notes a near tie (`note_contact`) for a segment 160 units off
-    /// its box, which sends the trace through retail's leaf order: culling
-    /// either changed which surface a trace named.
+    /// Prims [`Self::misses`] may cull by their box. Not patches, whose leaf-walk clip reaches past
+    /// it, nor brushes, which note near ties (`note_contact`) for a segment far off theirs.
     pub(super) fn tight(prim: Prim) -> bool {
         matches!(prim, Prim::Static(_) | Prim::Terrain(_))
     }
@@ -657,24 +627,15 @@ impl TraceInput {
         )
     }
 
-    /// [`Self::bounds`] past `fraction` by the tie window: a prim whose
-    /// contact lands just past the hit cannot cut the trace, but clipped
-    /// it notes the near tie that sends the sweep through retail's leaf
-    /// order (`note_contact`), where it may be met first.
+    /// Past `fraction` by the tie window: a prim just past the hit cannot cut the trace, but it
+    /// notes the near tie that sends the sweep through retail's leaf order (`note_contact`).
     pub(super) fn reach(&self, fraction: f32) -> Bounds {
         self.bounds((f64::from(fraction) + TIE_WINDOW).min(1.0) as f32)
     }
 
-    /// Whether a long sweep's whole segment, `start` to `end`, passes
-    /// clear of the box `lo..hi` grown by the swept shape and a margin, so
-    /// nothing in it can touch the trace. The margin (a unit, a hundredth
-    /// of the box's size for a model triangle's barycentric slack, the
-    /// turned capsule's sphere offset) covers every clip's epsilon; the
-    /// box test of [`Self::reach`] stays the one that cuts by fraction. A
-    /// short sweep's box already hugs it and is never tested: this only
-    /// spares a long ray (the 15000-unit look-at trace, a sight line) the
-    /// prims its box takes in off its line. Only [`Self::tight`] prims
-    /// are culled.
+    /// Whether a long sweep passes clear of the box `lo..hi` grown by the swept shape and a margin
+    /// that covers every clip's epsilon. A short one's box already hugs it and is never tested:
+    /// this spares a long ray the prims off its line.
     pub(super) fn misses(&self, bounds: &Bounds) -> bool {
         if !self.long {
             return false;

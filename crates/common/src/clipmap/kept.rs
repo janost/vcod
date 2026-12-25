@@ -122,12 +122,8 @@ pub(super) fn exact<T>(fast: impl FnOnce() -> T, slow: impl FnOnce() -> T) -> T 
     }
 }
 
-/// A double and a bound on its distance from what the server's 64-bit
-/// stack holds for the same steps on the same floats, each step's own
-/// rounding within `U` of its result; exact (0) off exact terms whose
-/// double sum or product is. A store that a float midpoint within the
-/// bound could round otherwise, or a compare the bound straddles, marks
-/// the run unsure ([`exact`]).
+/// A double and a bound on its distance from the server's 64-bit value, `U` a rounding, 0 for exact
+/// steps. A store or compare the bound cannot settle marks the run unsure ([`exact`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Bounded {
     v: f64,

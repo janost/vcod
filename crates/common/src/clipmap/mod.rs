@@ -1,15 +1,9 @@
-//! The CoD2-family collision model and its world traces, as
-//! `cod2_lnxded` walks them: brushes in each leaf's k-d tree order, the
-//! collision AABB trees with their triangles, edges, vertices and borders,
-//! and a capsule for every box (`docs/research/cod2-d3dbsp-format.md`,
-//! "What the trace reads" and "The trace"). A game's loader fills a
-//! [`ClipMap`] (`vcod_cod2::collision::build` from a `.d3dbsp`); the
-//! kernels read only the runtime records here. Model 0 only: a submodel
-//! clips through its entity, which the server links.
+//! The CoD2-family collision model and its world traces, as `cod2_lnxded` walks them
+//! (`docs/research/cod2-d3dbsp-format.md`, "What the trace reads" and "The trace"). A game's loader
+//! fills a [`ClipMap`]; the kernels read only the runtime records here. Model 0 only: a submodel
+//! clips through its entity.
 //!
-//! The arithmetic follows the Linux build's x87 code: an expression stays
-//! extended (`f64` here) and rounds to `f32` where the binary stores a
-//! float variable.
+//! An `f64` is a value the binary keeps on the x87 stack; `as f32` stands where it stores one.
 
 mod kept;
 mod mesh;
@@ -114,9 +108,8 @@ pub struct ClipTrace {
     pub material: Option<u16>,
     pub allsolid: bool,
     pub startsolid: bool,
-    /// CoD4's `trace_t.walkable`: set by an indexed triangle's walkable
-    /// edge bits ([`IndexedMesh::walkable`]), cleared by a brush or a face.
-    /// CoD2's kernels never set it; `vcod_cod4::collision` applies
+    /// CoD4's `trace_t.walkable`: an indexed triangle's edge bits set it
+    /// ([`IndexedMesh::walkable`]), a brush or a face clears it. `vcod_cod4::collision` applies
     /// `CM_Trace`'s closing rule over it.
     pub walkable: bool,
 }
@@ -247,10 +240,9 @@ pub enum BrushNode {
         count: u16,
         contents: u32,
     },
-    /// Splits at `dist` on `axis`. With `straddlers` (retail's count -1) the
-    /// next node is the subtree of the brushes crossing `dist`, walked
-    /// first. `children` are offsets in nodes from this one: [0] the side
-    /// above `dist`, [1] the side below.
+    /// With `straddlers` (retail's count -1) the next node is the subtree of the brushes crossing
+    /// `dist`, walked first. `children` are offsets in nodes from this one: [0] the side above
+    /// `dist`, [1] below.
     Split {
         axis: u8,
         dist: f32,
@@ -316,11 +308,9 @@ impl IndexedMesh {
 }
 
 impl ClipMap {
-    /// What the kernels take on trust, checked once by the loaders: the
-    /// BSP nodes, the AABB trees and the brush trees are trees
-    /// ([`crate::treecheck`]) whose links stay in their arrays. A brush
-    /// node's straddler subtree and children lie past it; offset 0 would
-    /// name itself.
+    /// What the kernels take on trust, checked once by the loaders: the BSP nodes, the AABB trees
+    /// and the brush trees are trees whose links stay in their arrays. Offset 0 in a brush node
+    /// would name itself.
     pub fn check_trees(&self) -> anyhow::Result<()> {
         use crate::treecheck::{check_bsp, check_forest, check_forest_walks};
         use anyhow::{Context, ensure};
@@ -445,10 +435,9 @@ impl ClipMap {
         tr
     }
 
-    /// `CM_BoxLeafnums` on model 0: the leaves the box `lo..hi` touches,
-    /// front child first, at most 0x400. A map with indexed triangles
-    /// lists them as 1.7's client does (`iw3mp.exe` 0x4f2c60, which its
-    /// physics calls; cod4-collision.md 3.5).
+    /// `CM_BoxLeafnums` on model 0: the leaves the box `lo..hi` touches, front child first, at most
+    /// 0x400. A map with indexed triangles lists them as 1.7's client does (`iw3mp.exe` 0x4f2c60;
+    /// cod4-collision.md 3.5).
     pub fn box_leafs(&self, lo: Vec3, hi: Vec3) -> Vec<usize> {
         let floats = if self.indexed.is_some() {
             TraceFloats::Cod4Client
@@ -510,9 +499,8 @@ impl WorldClip for ClipMap {
     }
 }
 
-/// The per-trace stamps on edges, vertices and partitions that keep a trace
-/// from testing one twice (retail's thread-local `checkcount` arrays). A
-/// stamp is a trace number, so arrays sized for another map hold nothing
+/// The stamps that keep a trace from testing an edge, vertex or partition twice (retail's
+/// `checkcount` arrays). A stamp is a trace number, so arrays sized for another map hold nothing
 /// current.
 #[derive(Default)]
 struct Stamps {

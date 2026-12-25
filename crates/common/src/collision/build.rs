@@ -115,11 +115,9 @@ pub(super) struct Volume {
 
 const AXES: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 
-/// A lump-4 brush's sides as clip planes, appended to `out` and offset to
-/// `origin`, plus the brush's axial bounds. Sides 0..6 are the bit-cast axial
-/// bounds and sides 6.. index `MapWorld::planes`
-/// (docs/research/bsp-ibsp59-format.md, "Lump 4, brushes"). Point p is inside the
-/// brush iff n·p <= d for every plane returned.
+/// A lump-4 brush's sides as clip planes, offset to `origin` (docs/research/bsp-ibsp59-format.md,
+/// "Lump 4, brushes"), plus its axial bounds. Sides 0..6 are the bit-cast bounds, the rest index
+/// `MapWorld::planes`. A point is inside iff n·p <= d for every plane.
 pub fn brush_side_planes(
     bsp: &MapWorld,
     brush: &crate::mapworld::Brush,
@@ -160,11 +158,9 @@ struct Tris {
 }
 
 impl Tris {
-    /// One lump-24 terrain partition: its records for the clip, and each
-    /// triangle in lump order wound with `cross(b - a, c - a)` on the
-    /// outside, the side the sphere clip faces. The BVH holds the
-    /// partition, padded by 0.25 so the query finds one the box merely
-    /// touches.
+    /// One lump-24 terrain partition, its triangles in lump order wound with `cross(b - a, c - a)`
+    /// on the outside, the side the sphere clip faces. The BVH pads it by 0.25, so the query finds
+    /// one the box merely touches.
     fn push_partition(
         &mut self,
         points: &[[f32; 3]],
@@ -207,20 +203,9 @@ impl CollisionWorld {
         Self::try_with_statics(bsp, statics).expect("a map within its budget")
     }
 
-    /// The world of a map off the disk or a server, refused when its patches
-    /// and terrain take more than [`MAP_WORK`] to build.
-    ///
-    /// `statics` are the placed static models (`props::static_models`),
-    /// clipped the way retail clips them: by a locational trace's segment,
-    /// a surface at a time, never by a movement trace.
-    ///
-    /// Every model's brushes enter (submodels translated by the entity origin
-    /// from the entities lump), except those of `trigger*` entities: their
-    /// brushes carry plain CONTENTS_SOLID in the lump, but retail leaves them
-    /// hollow to movement. The terrain partitions of lump 24 enter as the
-    /// engine's own triangles, swept as a sphere, and its patches as
-    /// `CM_GeneratePatchCollide`'s facets. No render soup collides: retail
-    /// clips model 0 through its brushes and lump 24 alone.
+    /// The world of a map off the disk or a server, refused past [`MAP_WORK`]. `statics` clip
+    /// against a locational trace alone. Every model's brushes enter but those of `trigger*`
+    /// entities, which retail leaves hollow to movement; no render soup does.
     pub fn try_with_statics(bsp: &MapWorld, statics: &StaticModels) -> Result<Self> {
         Self::within(bsp, statics, MAP_WORK)
     }
@@ -352,11 +337,8 @@ impl CollisionWorld {
             }
         }
 
-        // The engine's terrain, wound the way `CM_GenerateTerrainCollide`
-        // takes its plane (Q3's `PlaneFromPoints`: `cross(c - a, b - a)`).
-        // A model-0 partition no leaf lists never clips
-        // (`CM_TraceThroughTree`). A submodel's partitions are its entity's,
-        // placed and linked with its brushes.
+        // Wound as `CM_GenerateTerrainCollide` takes its plane (`cross(c - a, b - a)`). A model-0
+        // partition no leaf lists never clips; a submodel's are its entity's.
         let listed = LeafWalk::listed(bsp);
         let (terrain_owner, patch_owner) = partition_owners(bsp);
         let offset = |model: u32, points: &[[f32; 3]]| -> Vec<[f32; 3]> {
@@ -633,8 +615,6 @@ impl CollisionWorld {
         self.source
     }
 
-    /// The world clip's ladder boxes ([`WorldClip::ladder_boxes`]); none
-    /// without a world clip.
     pub fn world_clip_ladders(&self) -> Vec<(Vec3, Vec3)> {
         self.world_clip
             .as_ref()
@@ -642,10 +622,9 @@ impl CollisionWorld {
     }
 }
 
-/// `base` is the absolute index of prims[0] within CollisionWorld::prims.
-/// Splits by the surface area heuristic over binned centroids: a few large
-/// brushes or terrain sheets otherwise widen a median split's boxes until a
-/// small sweep enters most of the tree.
+/// `base` is the absolute index of prims[0]. Splits by the surface area heuristic: a few large
+/// brushes or terrain sheets widen a median split's boxes until a small sweep enters most of the
+/// tree.
 fn build_bvh(prims: &mut [(Prim, Vec3, Vec3)], base: u32, nodes: &mut Vec<BvhNode>) -> u32 {
     let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
     let (mut clo, mut chi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));

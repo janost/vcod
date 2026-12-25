@@ -890,8 +890,7 @@ fn bevel_last(i: usize, n: usize, uo: bool) -> Last {
 
 /// `CM_CheckFacetPlane`, both ends pushed out by the capsule: `None` for a sweep that stays in
 /// front, else whether it raised `enter`. 1.5b's (0x805036e) stores `d1`, `d2` (0x80503b3,
-/// 0x80503ec) and each fraction (0x805047a, 0x80504cb), the Windows clients' (0x41efe0) `d1` and
-/// `d2`.
+/// 0x80503ec) and each fraction (0x805047a, 0x80504cb), Windows (0x41efe0) `d1` and `d2`.
 fn check_facet_plane(
     n: V3,
     d: f32,

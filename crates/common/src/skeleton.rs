@@ -710,10 +710,9 @@ fn sample_records(
     }
 }
 
-/// UO's tree walk 0x80bdbdc (cod11-combat.md 3.1): `first` clears `dest`, `nested` keeps a node
-/// from dividing by its weight sum. 1.1d's (`cod_lnxded` 0x80bbea8, 0x80bc3de) keeps the scales;
-/// the Windows clients' (`CoDMP.exe` 1.1 0x486ec0, 1.5 0x48c3a0, `CoDUOMP.exe` 0x499d50) also sum
-/// from `q3`.
+/// UO's tree walk 0x80bdbdc (cod11-combat.md 3.1): `first` clears `dest`, `nested` does not divide
+/// by the weight sum. 1.1d's (`cod_lnxded` 0x80bbea8, 0x80bc3de) keeps the scales; the Windows
+/// clients' (`CoDMP.exe` 1.1 0x486ec0, 1.5 0x48c3a0, `CoDUOMP.exe` 0x499d50) also sum from `q3`.
 fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: bool, arith: Arith) {
     let kept = arith != Arith::Stored;
     let children = match node {
@@ -753,8 +752,7 @@ fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: boo
     }
     let w = f64::from(weight);
     // `((q0² + q1²) + q2²) + q3²`, stored once (UO 0x80be0f3..0x80be121, 1.5b
-    // 0x80c8d5f..0x80c8d8d); Windows `((q3² + q1²) + q0²) + q2²` kept (`CoDMP.exe` 1.1
-    // 0x4873e3..0x487415).
+    // 0x80c8d5f..0x80c8d8d), or `((q3² + q1²) + q0²) + q2²` kept (Windows, 1.1 0x4873e3..0x487415).
     let len = |q: &[f32; 4]| {
         let q = q.map(f64::from);
         match arith {
@@ -1031,9 +1029,8 @@ fn axes_kept(q: [f32; 4], root: bool) -> [Vec3; 3] {
 }
 
 /// Every bone's world as 1.1d's `DObjCalcSkel` (`cod_lnxded` 0x80c337c, syscall 0x70;
-/// cod11-combat.md 3.1.3) composes `records`: a bone's quaternion times its parent's, a control
-/// bone's reversed, and its offset through the parent's matrix (0x80c4078), the `x` sum kept, `y`
-/// and `z` stored.
+/// cod11-combat.md 3.1.3): a bone's quaternion times its parent's, a control bone's reversed, and
+/// its offset through the parent's matrix (0x80c4078), the `x` sum kept, `y` and `z` stored.
 pub fn build_kept(skel: &Skeleton, records: &[Record]) -> Vec<StoredBone> {
     let mut out: Vec<StoredBone> = Vec::with_capacity(records.len());
     for (b, r) in skel.bones.iter().zip(records) {

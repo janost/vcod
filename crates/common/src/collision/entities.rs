@@ -79,10 +79,8 @@ pub(super) struct ModelSpan {
     pub(super) hi: Vec3,
 }
 
-/// Where a submodel's brushes are now: its entity's origin and the rotation
-/// its angles make, retail's `SV_ClipMoveToEntities` transform of an inline
-/// model by `r.currentOrigin` and `r.currentAngles`, and the world bounds
-/// that leaves them in.
+/// Where a submodel's brushes are now, retail's `SV_ClipMoveToEntities` transform by
+/// `r.currentOrigin` and `r.currentAngles`, and the world bounds that leaves them in.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ModelPose {
     pub(super) origin: Vec3,
@@ -100,11 +98,9 @@ impl ModelPose {
         self.axis[0] * v.x + self.axis[1] * v.y + self.axis[2] * v.z
     }
 
-    /// A world point in the frame the brushes were built in: turned back
-    /// about the pose's origin and put at the spawn origin. Each dot stays
-    /// on the x87 stack and is stored once (`cod_lnxded` 0x8056a7d..
-    /// 0x8056bc6); at ten thousand units out a rounded product moves the
-    /// point a few thousandths (movers doc 22).
+    /// A world point in the frame the brushes were built in. Each dot stays on the x87 stack and is
+    /// stored once (`cod_lnxded` 0x8056a7d..0x8056bc6): far out, a rounded product moves the point
+    /// a few thousandths (movers doc 22).
     fn to_local(self, p: Vec3, spawn: Vec3) -> Vec3 {
         let d = p - self.origin;
         Vec3::from(self.axis.map(|a| crate::x87::dot(a, d) as f32)) + spawn
@@ -119,9 +115,7 @@ impl ModelPose {
 }
 
 impl CollisionWorld {
-    /// Every placement a trace reads beyond the static lumps and the link
-    /// bits, as bits in stored order: the arithmetic, the posed submodels,
-    /// the world copies and the submodel instances (vehicles). Two worlds
+    /// Every placement a trace reads beyond the static lumps and the link bits, as bits. Two worlds
     /// over the same lumps and links trace alike when these match.
     pub fn placements(&self) -> Vec<u32> {
         fn eat(out: &mut Vec<u32>, v: Vec3) {
@@ -148,11 +142,9 @@ impl CollisionWorld {
         out
     }
 
-    /// Puts model `model`'s brushes where an entity at `origin` with
-    /// `angles` holds them: a script mover's brush model follows its entity
-    /// (docs/research/cod11-movers.md, section 11). The spawn placement, the
-    /// entity lump's origin and no rotation, takes the pose off again. Model
-    /// 0 and an index past the model count are ignored.
+    /// Puts model `model`'s brushes where an entity at `origin` with `angles` holds them
+    /// (docs/research/cod11-movers.md, section 11). The spawn placement takes the pose off again.
+    /// Model 0 and an index past the model count are ignored.
     pub fn set_model_pose(&self, model: usize, origin: Vec3, angles: Vec3) {
         let Some(span) = self.model_span.get(model).copied() else {
             return;
@@ -171,8 +163,6 @@ impl CollisionWorld {
         });
     }
 
-    /// Model `span` at `origin` and `angles`, with the world box it then
-    /// covers.
     fn model_pose(span: ModelSpan, origin: Vec3, angles: Vec3) -> ModelPose {
         let mut pose = ModelPose {
             origin,
@@ -194,11 +184,9 @@ impl CollisionWorld {
         pose
     }
 
-    /// Puts entity `entity`'s own copy of submodel `model` at `origin` and
-    /// `angles` with `r.contents` `contents`, or takes it out on `None`. A
-    /// trace reports the entity on its brushes, and a `Pusher::Copy` of the
-    /// entity passes them. Model 0 and an index past the model count are
-    /// ignored.
+    /// Puts entity `entity`'s own copy of submodel `model` at a pose with its `r.contents`, or
+    /// takes it out on `None`. A trace reports the entity on its brushes, and a `Pusher::Copy` of
+    /// the entity passes them. Model 0 and an index past the model count are ignored.
     pub fn set_model_instance(&self, entity: u32, model: usize, pose: Option<(Vec3, Vec3, u32)>) {
         let Some(span) = self.model_span.get(model).copied() else {
             return;
@@ -250,11 +238,9 @@ impl CollisionWorld {
         }
     }
 
-    /// Puts entity `entity`'s copy of the world clip at `origin` and
-    /// `angles` with `r.contents` `contents`, or takes it out on `None`: a
-    /// brush entity whose inline model is 0 (movers doc 19). Retail clips
-    /// it through `CM_TransformedBoxTrace` on the world tree; vcod turns
-    /// the sweep into the copy's frame and keeps its box axial there.
+    /// Puts entity `entity`'s copy of the world clip at a pose with its `r.contents`, or takes it
+    /// out on `None`: a brush entity whose inline model is 0 (movers doc 19). vcod turns the sweep
+    /// into the copy's frame and keeps its box axial there.
     pub fn set_world_copy(&self, entity: u32, pose: Option<(Vec3, Vec3, i32)>) {
         self.copies.edit(&self.stamp.change(), |copies| {
             copies.retain(|c| c.entity != entity);
@@ -292,10 +278,8 @@ impl CollisionWorld {
         self.instances.edit(&self.stamp.change(), Vec::clear);
     }
 
-    /// A box sweep against model `model`'s brushes alone, wherever its pose
-    /// has them, under `mask`: the pusher test of `G_MoverPush`, which asks
-    /// with a plain `trap_Trace` box under the entity's own clipmask
-    /// (game.mp 0x554ed) whether it is in the mover's way rather than in
+    /// A box sweep against model `model`'s brushes alone, wherever its pose has them:
+    /// `G_MoverPush`'s test (game.mp 0x554ed) whether an entity is in this mover's way, not in
     /// anything's.
     pub fn model_box_trace(
         &self,
@@ -332,10 +316,8 @@ impl CollisionWorld {
         trace
     }
 
-    /// [`Self::model_box_trace`] against either kind of pusher. A world copy
-    /// is clipped through the world tree as `trap_Trace` clips it: its
-    /// brushes take the box, its terrain and patches the capsule (movers doc
-    /// 21: a capsule under a sloped ceiling met it two frames late).
+    /// [`Self::model_box_trace`] against either kind of pusher. A world copy goes through the world
+    /// tree: its brushes take the box, its terrain and patches the capsule (movers doc 21).
     pub fn pusher_box_trace(
         &self,
         pusher: Pusher,
@@ -364,11 +346,10 @@ impl CollisionWorld {
         trace
     }
 
-    /// Whether the point segment meets world copy `entity` under `mask` as
-    /// `trap_SightTraceToEntity` does: its brushes through
-    /// [`sight_meets_brush`](super::sight_meets_brush), its patches through
-    /// the sight arm (`sight_patch`) and its terrain as a trace
-    /// clips it (cod11-combat.md 14.8.1, 14.8.4).
+    /// Whether a point segment meets copy `entity` as `trap_SightTraceToEntity` does
+    /// (cod11-combat.md 14.8.1, 14.8.4): brushes by
+    /// [`sight_meets_brush`](super::sight_meets_brush), patches by the sight arm, terrain as a
+    /// trace does.
     pub fn copy_sight_trace(&self, entity: u32, start: Vec3, end: Vec3, mask: u32) -> bool {
         let copy = self
             .copies
@@ -382,12 +363,9 @@ impl CollisionWorld {
         })
     }
 
-    /// Clips a sweep against one model's brushes, moved by `pose` when there
-    /// is one and where the build left them otherwise. As the leaf trace a
-    /// submodel's sweep goes to (1.1d 0x8055608, UO 0x8059875), the brushes
-    /// clip in lump order and a brush that brings the fraction to 0 ends the
-    /// model: a box it meets at 0 never reads a later brush all solid
-    /// (bsp-ibsp59-format.md, "The leaf walk").
+    /// Clips a sweep against one model's brushes, moved by `pose`, in lump order (1.1d 0x8055608,
+    /// UO 0x8059875): a brush that brings the fraction to 0 ends the model, so a box it meets there
+    /// never reads a later brush all solid (bsp-ibsp59-format.md, "The leaf walk").
     pub(super) fn clip_model(
         &self,
         model: usize,
@@ -451,12 +429,9 @@ impl CollisionWorld {
         }
     }
 
-    /// [`Self::clip_model`] for a turned pose, as `CM_TransformedBoxTrace`
-    /// serves an inline model with any angle set (`cod_lnxded` 0x80568d8,
-    /// called from 0x8090f18 with `r.currentAngles`): the sweep's centre
-    /// turned into the model's frame, the box axial there, the capsule's
-    /// sphere offset turned, and the brushes clipped as built (movers doc
-    /// 22). The normal comes back in the world's frame.
+    /// [`Self::clip_model`] for a turned pose, as `CM_TransformedBoxTrace` serves an inline model
+    /// with any angle set (`cod_lnxded` 0x80568d8, called from 0x8090f18; movers doc 22): the box
+    /// axial in the model's frame, the sphere offset turned. The normal comes back in the world's.
     fn clip_turned_model(
         &self,
         model: usize,
@@ -585,11 +560,9 @@ impl CollisionWorld {
         }
     }
 
-    /// The contents a round's trace (`trap_LocationalTrace`) reports for
-    /// what it stopped on: a submodel's brushes report their entity's
-    /// `r.contents` (-1 for a door, so the round goes on past it as past
-    /// glass, cod11-combat.md 2.4, step 3); anything else
-    /// [`Self::hit_contents`].
+    /// The contents a round's trace reports for what it stopped on: a submodel's brushes report
+    /// their entity's `r.contents`, -1 for a door, so the round goes on past it as past glass
+    /// (cod11-combat.md 2.4, step 3); anything else [`Self::hit_contents`].
     pub fn shot_contents(&self, trace: &Trace) -> u32 {
         let model = match trace.hit {
             Some(Prim::Brush(b)) if trace.copy.is_none() => self.brushes[b as usize].model,
@@ -636,10 +609,9 @@ impl CollisionWorld {
         }
     }
 
-    /// The contents word of what a trace stopped on, the locational trace's
-    /// `+32` (docs/research/cod11-combat.md 3.2): a brush's material word, a
-    /// prop surface's own, a triangle's kept bits. 0 for a miss and for a
-    /// body, whose contents live on its entity.
+    /// The locational trace's contents word (`+32`, docs/research/cod11-combat.md 3.2): a brush's
+    /// material word, a prop surface's own, a triangle's kept bits. 0 for a miss and for a body,
+    /// whose contents live on its entity.
     pub fn hit_contents(&self, trace: &Trace) -> u32 {
         match trace.hit {
             Some(Prim::Brush(b)) => self.brushes[b as usize].content_flags,
@@ -651,10 +623,9 @@ impl CollisionWorld {
         }
     }
 
-    /// Whether model `model`'s brushes clip. The server clears it when the
-    /// `script_brushmodel` that links them is deleted, the way retail's
-    /// `G_FreeEntity` unlinks (docs/research/cod11-mantle.md, "A submodel's
-    /// brushes are its entity's").
+    /// Whether model `model`'s brushes clip: retail's `G_FreeEntity` unlinks them with their
+    /// `script_brushmodel` (docs/research/cod11-mantle.md, "A submodel's brushes are its
+    /// entity's").
     pub fn set_model_linked(&self, model: usize, linked: bool) {
         if let Some(m) = self.model_linked.get(model)
             && m.on() != linked
@@ -675,13 +646,9 @@ impl CollisionWorld {
         self.model_linked(model) && !self.model_posed.get(model).is_some_and(Live::on)
     }
 
-    /// Unlinks the brush models the stock map-load scripts take out of the
-    /// clip, for a world no script and no snapshot drives (the gates; the
-    /// client takes them from the snapshot, `pmove::movers`):
-    /// `_gameobjects::main` `delete()`s every entity whose
-    /// `script_gameobjectname` the gametype does not list (`dm.gsc:78`,
-    /// `tdm.gsc:78`: their own name; `sd.gsc:123`: `sd`, `bombzone`,
-    /// `blocker`), and `_load.gsc` `notsolid()`s every exploder brush model.
+    /// Unlinks the brush models `gametype`'s stock map-load scripts take out of the clip, for a
+    /// world that runs no script (the gates): `_gameobjects::main` deletes what another gametype's
+    /// `script_gameobjectname` names, and `_load.gsc` `notsolid()`s every exploder brush model.
     pub fn unlink_script_brushes(&self, entities: &str, gametype: &str) {
         let allowed: &[&str] = match gametype {
             "sd" => &["sd", "bombzone", "blocker"],
@@ -787,10 +754,9 @@ impl CollisionWorld {
 }
 
 impl CollisionWorld {
-    /// The world copies' half of a trace, each clipped on its own in its
-    /// frame and merged as Q3's `SV_ClipMoveToEntities` merges an entity's
-    /// trace: it wins when allsolid or strictly nearer, and a copy the sweep
-    /// starts in marks the result startsolid either way.
+    /// The world copies' half of a trace, merged as Q3's `SV_ClipMoveToEntities` merges an
+    /// entity's: it wins when allsolid or strictly nearer, and a copy the sweep starts in marks the
+    /// result startsolid either way.
     pub(super) fn trace_copies(
         &self,
         start: Vec3,

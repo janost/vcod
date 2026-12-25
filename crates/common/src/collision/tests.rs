@@ -24,8 +24,7 @@ impl WorldClip for SkySlab {
     }
 }
 
-/// `shot_trace` on a world with a game's clip traces under that
-/// game's bullet mask, which carries sky where CoD1's does not.
+/// The game's bullet mask carries sky where CoD1's does not.
 #[test]
 fn shot_trace_takes_the_world_clips_mask() {
     let mut world = test_world(&[]);
@@ -35,9 +34,8 @@ fn shot_trace_takes_the_world_clips_mask() {
     assert!(world.shot_trace(start, end).fraction < 1.0);
 }
 
-/// mp_depot's `*1` is an exploder and a `bombzone`, so `sd` keeps the
-/// gameobject and `_load.gsc` still takes it out; `*2` carries
-/// `script_exploder` with no targetname and stays solid.
+/// `*1` is an exploder and a `bombzone`: `sd` keeps the gameobject and `_load.gsc` takes it out.
+/// `*2` has `script_exploder` and no targetname, and stays solid.
 #[test]
 fn mp_depots_exploder_leaves_the_clip_under_sd() {
     let Some(fs) = crate::testing::game_fs() else {
@@ -50,10 +48,8 @@ fn mp_depots_exploder_leaves_the_clip_under_sd() {
     assert!(world.model_linked(2));
 }
 
-/// A world copy clips the world's own brushes where its entity stands,
-/// names that entity, and leaves the submodels out: the retail probe
-/// `probe_spawnclip` (movers doc 19) put a ground trace 64 units up
-/// under a script_brushmodel spawned at (0, 0, 64).
+/// The retail probe `probe_spawnclip` (movers doc 19): a ground trace 64 units up under a
+/// script_brushmodel spawned at (0, 0, 64).
 #[test]
 fn a_world_copy_clips_where_its_entity_stands() {
     let world = submodel_test_world("", &[([400.0, -8.0, 0.0], [416.0, 8.0, 32.0])]);
@@ -111,10 +107,8 @@ fn a_turned_copy_keeps_its_capsule_upright() {
     assert_eq!(copy([0.0, 90.0, 0.0]).sphere(up), up);
 }
 
-/// A capsule meets a brush's axial sides as its own box in the brush's
-/// frame, `|sphere| + r` a side: a player falling onto a slab pitched 90
-/// degrees rests on its top face, as retail's did (`probe_tiltslab`,
-/// movers doc 22), not 20 units into it.
+/// `|sphere| + r` a side (`probe_tiltslab`, movers doc 22): a player rests on the top face of a
+/// slab pitched 90 degrees, not 20 units into it.
 #[test]
 fn a_turned_capsule_meets_axial_sides_with_its_turned_box() {
     // The slab in its own frame, 4 thick along x; pitched 90 its +x face
@@ -150,9 +144,7 @@ fn a_turned_capsule_meets_axial_sides_with_its_turned_box() {
     assert!((stop(Vec3::new(-20.0, 0.0, 0.0)) - 37.125).abs() < 1e-3);
 }
 
-/// The push's two questions about a world copy: whether a box is in
-/// the copy alone, and whether a spot is clear of everything with the
-/// copy in it; the push sweep passes through the copy it skips.
+/// The push sweep passes through the copy it skips.
 #[test]
 fn a_pusher_copy_is_tested_on_its_own() {
     let world = submodel_test_world("", &[]);
@@ -198,10 +190,8 @@ fn prop_wall(contents: u32) -> [ModelTri; 2] {
     [mt([a, c, b]), mt([a, d, c])]
 }
 
-/// A window pane (contents 0x8000010, no SOLID bit) is a brush every
-/// mask meets, and the trace names its contents; a shot that starts
-/// inside it, where a glass leg's nudge puts the next one, leaves it,
-/// through a SOLID soup drawn on its far face.
+/// Contents 0x8000010, no SOLID bit. A shot that starts inside it, where a glass leg's nudge puts
+/// the next one, leaves it.
 #[test]
 fn a_glass_brush_clips_and_reports_its_contents() {
     let glass = 0x8000010;
@@ -262,8 +252,6 @@ fn a_kerb_brush_clips_every_mask_but_the_players() {
     assert_eq!(world.box_trace(above, below, mins, maxs).fraction, 1.0);
 }
 
-/// A prop's triangles stop a shot through them, front face only,
-/// backing off the clip epsilon, and carry the surface's flags.
 #[test]
 fn model_triangles_clip_a_shot() {
     let (start, end) = (Vec3::new(4900.0, 0.0, 50.0), Vec3::new(5100.0, 0.0, 50.0));
@@ -343,13 +331,8 @@ fn wall_and_floor(wall_first: bool, origin: Vec3, axis: glam::Mat3) -> StaticMod
     }
 }
 
-/// The static walk tries a placement's surfaces in file order and skips
-/// one whose bounds the segment enters past the best hit so far (combat
-/// doc 2.7.2). The segment crosses the wall and the floor at the same
-/// point, the floor at a slant so its backed-off fraction is the smaller:
-/// walked first it wins, walked second its bounds start past the wall's
-/// hit and it is never tried. A clip of every triangle takes the floor
-/// either way.
+/// The segment crosses wall and floor at one point, the floor at a slant so its backed-off fraction
+/// is the smaller (combat doc 2.7.2): walked first it wins, walked second it is never tried.
 #[test]
 fn the_static_walk_skips_a_later_surface_entered_past_the_hit() {
     // Clear of the tiny world's brush and patch.
@@ -378,10 +361,8 @@ fn the_static_walk_skips_a_later_surface_entered_past_the_hit() {
     }
 }
 
-/// A placement clips in its own frame: the segment and the back-off are
-/// taken through the inverse of the scaled axis, so at `modelscale` 2 a
-/// shot stops 0.25 world units off the wall, and the normal comes back
-/// turned (`cod_lnxded` 0x8051984).
+/// At `modelscale` 2 a shot stops 0.25 world units off the wall, the normal turned back
+/// (`cod_lnxded` 0x8051984).
 #[test]
 fn a_static_model_clips_in_its_scaled_frame() {
     let axis = crate::props::rotation(Vec3::new(0.0, 90.0, 0.0))
@@ -401,10 +382,7 @@ fn a_static_model_clips_in_its_scaled_frame() {
     assert!(t.normal.abs_diff_eq(-Vec3::Y, 1e-5), "{t:?}");
 }
 
-/// A movement trace never meets a prop, whatever its shape: retail's
-/// `trap_Trace` and `trap_TraceCapsule` leave the static models to the
-/// locational trace, so a player walks through a chair a clip brush
-/// does not wrap.
+/// `trap_Trace` and `trap_TraceCapsule` leave the static models to the locational trace.
 #[test]
 fn model_triangles_never_meet_a_movement_trace() {
     let world = CollisionWorld::build(&tiny_world(), &prop_wall(CONTENTS_SOLID));
@@ -617,9 +595,7 @@ fn box_down_rests_on_brush_by_its_mins() {
     assert!(t.fraction < 1.0 && (t.endpos.z - 0.0).abs() < 0.2);
 }
 
-/// A box swept over a brush's top edge enters its side 0.005 before it
-/// leaves the top: UO's box arm takes the leave fraction bare, so it
-/// strikes, where Q3's backed-off leave would clear the edge
+/// It enters the side 0.005 before it leaves the top; Q3's backed-off leave would clear the edge
 /// (coduo-vehicles.md 17.5).
 #[test]
 fn a_box_sweep_over_an_edge_leaves_without_the_epsilon() {
@@ -893,11 +869,8 @@ fn the_leaf_replay_matches_a_second_walk_on_mp_pavlov() {
     assert!(hits > 1000, "{hits}");
 }
 
-/// A trace reports the side it stopped on, not the brush's material:
-/// the floor brush at x 232..552, y 1096..1408 on mp_carentan is
-/// `rock@cobbl_patrn1a` (17) with a wood top side (21), and retail
-/// 1.1d's footsteps across it are `EV_FOOTSTEP_RUN_WOOD` (the
-/// probe_surfside capture, docs/research/bsp-ibsp59-format.md).
+/// The floor brush at x 232..552, y 1096..1408 on mp_carentan is cobble (17) with a wood top (21);
+/// retail's steps are wood (probe_surfside, docs/research/bsp-ibsp59-format.md).
 #[test]
 fn a_trace_reports_the_side_it_stops_on() {
     let Some(data) = crate::testing::game_fs().and_then(|fs| fs.read("maps/mp/mp_carentan.bsp"))
@@ -922,13 +895,8 @@ fn a_trace_reports_the_side_it_stops_on() {
     assert_eq!(sound_material(t.surface_flags), 21);
 }
 
-/// A capsule standing across two floor brushes that meet at one
-/// height enters both at the same fraction; retail reports the one its
-/// leaf walk reaches first. On mp_carentan at (817.4, 694.6) that is
-/// brush 3882's material 4, where the BVH met brush 3880's 21 first:
-/// retail 1.1d, 1.5b and UO all step there with `EV_FOOTSTEP_RUN` 4
-/// (the patchwalk pillar captures, bsp-ibsp59-format.md "The leaf
-/// walk").
+/// At (817.4, 694.6) on mp_carentan: brush 3882's material 4 before brush 3880's 21, as retail
+/// 1.1d, 1.5b and UO step there (the patchwalk captures, bsp-ibsp59-format.md "The leaf walk").
 #[test]
 fn a_capsule_on_two_floor_brushes_reads_the_first_in_leaf_order() {
     let Some(data) = crate::testing::game_fs().and_then(|fs| fs.read("maps/mp/mp_carentan.bsp"))
@@ -979,15 +947,8 @@ fn leaf_order_trace(
     trace
 }
 
-/// Ground traces, short runs and step-downs of a standing player, as a
-/// capsule and as `trap_Trace`'s box, from random spots on the floors of
-/// two stock maps: the tree walk reports what retail's leaf order does
-/// wherever two contacts nearly tie (two brushes a float step apart, a
-/// brush or a partition within the terrain's back-off of another) and,
-/// wherever it stops at fraction 0 or starts all in solid, and wherever
-/// it reaches terrain no leaf on its walk lists. Before the near-tie
-/// replay mp_depot alone gave about one answer in eighty from the
-/// BVH's order (bsp-ibsp59-format.md, "The leaf walk").
+/// A standing player's sweeps, as a capsule and as a box, on two stock maps (bsp-ibsp59-format.md,
+/// "The leaf walk"): near ties, stops at 0, and terrain no leaf on the walk lists.
 #[test]
 fn near_ties_read_as_retails_leaf_order() {
     let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
@@ -1048,14 +1009,8 @@ fn near_ties_read_as_retails_leaf_order() {
     }
 }
 
-/// A capsule the BVH stops at fraction 0 or starts all in solid ends
-/// on whatever it clipped first, so it reads the contact retail's leaf
-/// order meets first: on mp_depot a run into the wall where brushes 182
-/// and 193 both stop it at 0 (leaf order: 193) and a step-down that
-/// starts in brush 5285 after the floor's contact, whose normal it keeps;
-/// on mp_railyard a run into two terrain triangles at 0. The
-/// `leaf_order_census` sampler found them (bsp-ibsp59-format.md, "The
-/// leaf walk").
+/// mp_depot: brushes 182 and 193 both stop a run at 0, and a step-down starts in brush 5285 past
+/// the floor; mp_railyard: two terrain triangles at 0 (bsp-ibsp59-format.md, "The leaf walk").
 #[test]
 fn a_capsule_stopped_at_0_reads_the_first_in_leaf_order() {
     let Some(fs) = crate::testing::game_fs_11() else {
@@ -1098,10 +1053,8 @@ fn a_capsule_stopped_at_0_reads_the_first_in_leaf_order() {
     }
 }
 
-/// `near_ties_read_as_retails_leaf_order`'s sampler over every stock
-/// 1.1 map (`LEAF_MAPS` narrows it, `LEAF_SAMPLES` spots a map): each
-/// difference from the leaf walk, as `in` (the walk enters an open
-/// leaf) or `out` (only solid ones). Run in release.
+/// Every stock 1.1 map (`LEAF_MAPS` narrows it, `LEAF_SAMPLES` spots a map): each difference from
+/// the leaf walk, `in` (the walk enters an open leaf) or `out` (only solid ones). Run in release.
 #[test]
 #[ignore = "tool: a census, COD_DIR at 1.1, every stock map; run in release"]
 fn leaf_order_census() {
@@ -1300,9 +1253,7 @@ fn two_model_world(classname: &str) -> MapWorld {
     }
 }
 
-/// A recording takes the box each query swept, a nested one's too, and
-/// a snapshot's changes name where an unlinked or instanced submodel
-/// clipped: what the nav build's walk memo reuses walks by.
+/// What the nav build's walk memo reuses walks by.
 #[test]
 fn a_recording_covers_each_query_and_a_change_names_its_boxes() {
     let world = CollisionWorld::build(&two_model_world("script_brushmodel"), &[]);
@@ -1379,9 +1330,7 @@ fn submodel_brush_collides_at_its_entity_origin() {
     );
 }
 
-/// `SV_Trace` clips the static models after the world and before the
-/// entities (`cod_lnxded` 0x80916f4), each pass replacing only a nearer
-/// fraction, so a prop face flush with a door's face names the prop.
+/// A prop face flush with a door's face (`cod_lnxded` 0x80916f4).
 #[test]
 fn a_static_model_wins_a_tie_with_a_submodel() {
     let face = |x: f32| {
@@ -1407,9 +1356,6 @@ fn a_static_model_wins_a_tie_with_a_submodel() {
     assert_eq!(sound_material(t.surface_flags), 21);
 }
 
-/// A pose moves a submodel's brushes with its entity: the door that
-/// stood at x 192 stops the ray at 292 once its entity sits at 300, a
-/// 45-degree yaw stands it on a corner, and the spawn pose puts it back.
 #[test]
 fn a_posed_submodel_clips_where_its_entity_is() {
     let world = CollisionWorld::build(&two_model_world("script_brushmodel"), &[]);
@@ -1436,9 +1382,6 @@ fn a_posed_submodel_clips_where_its_entity_is() {
     assert!((ray(&world) - 192.0).abs() < 0.5, "{}", ray(&world));
 }
 
-/// Two entities' instances of one submodel each clip where they stand
-/// and name their own entity; a trace passing one still meets the
-/// other, and an instance whose contents miss the mask is not clipped.
 #[test]
 fn model_instances_clip_where_their_entities_stand() {
     let world = CollisionWorld::build(&two_model_world("script_brushmodel"), &[]);
@@ -1469,11 +1412,7 @@ fn model_instances_clip_where_their_entities_stand() {
     assert_eq!(ray(&world, None).1, ENTITYNUM_NONE);
 }
 
-/// A turned instance's brushes clip in lump order and a contact at
-/// fraction 0 ends the model, as the leaf trace's loop does (UO
-/// 0x8059875): a later brush holding the whole sweep never reads it all
-/// solid. The jeep's collmap under a corpse its hull drove into
-/// (coduo-vehicles.md 11.7).
+/// UO 0x8059875: the jeep's collmap under a corpse its hull drove into (coduo-vehicles.md 11.7).
 #[test]
 fn a_contact_at_zero_ends_a_turned_instance_s_brushes() {
     let mut bsp = two_model_world("script_brushmodel");
@@ -1514,8 +1453,6 @@ fn a_contact_at_zero_ends_a_turned_instance_s_brushes() {
     assert_eq!(world.entity_num(&t), 300);
 }
 
-/// An unlinked instance clips nothing until it is put back where it
-/// stood.
 #[test]
 fn an_unlinked_model_instance_clips_again_once_relinked() {
     let world = CollisionWorld::build(&two_model_world("script_brushmodel"), &[]);
@@ -1545,8 +1482,6 @@ fn an_unlinked_model_instance_clips_again_once_relinked() {
     assert_eq!(ray(&world), ENTITYNUM_NONE, "every instance cleared");
 }
 
-/// `model_box_trace` sees one model: the floor under the door is not in
-/// it, the door is.
 #[test]
 fn a_model_trace_sees_only_that_model() {
     let world = CollisionWorld::build(&two_model_world("script_brushmodel"), &[]);
@@ -1721,8 +1656,7 @@ fn trace_reports_ladder_surface_flag() {
     assert!(t.fraction < 1.0 && t.surface_flags == 0, "{t:?}");
 }
 
-/// The sound surface rides the soup material's `surface_flags` bits 20-24,
-/// which a trace must carry through triangle hits too.
+/// `surface_flags` bits 20-24.
 #[test]
 fn triangle_hits_carry_the_sound_material() {
     let mut bsp = tiny_world();
@@ -1739,10 +1673,7 @@ fn triangle_hits_carry_the_sound_material() {
     assert_eq!(super::sound_material(t.surface_flags), 6);
 }
 
-/// A brush trace reports the struck side's own material, not the
-/// brush's (`cod_lnxded` 0x8055565, bsp-ibsp59-format.md lump 3): a
-/// caulk brush with a plaster +y face reads plaster off that face and
-/// nothing off its caulk top, for a point and a capsule.
+/// A caulk brush with a plaster +y face (`cod_lnxded` 0x8055565, bsp-ibsp59-format.md lump 3).
 #[test]
 fn a_brush_hit_reports_the_struck_sides_material() {
     let mut bsp = synthetic_bsp(
@@ -1781,9 +1712,6 @@ fn a_brush_hit_reports_the_struck_sides_material() {
     assert_eq!(face(top), Some(0));
 }
 
-/// The BVH walk reports what a scan of every brush does, on and off
-/// brushes: each prim's centre and corners, where the walk's node bounds
-/// are tightest.
 #[test]
 fn point_contents_matches_a_scan_of_every_brush() {
     let Some(fs) = crate::testing::game_fs() else {
@@ -1821,8 +1749,6 @@ fn point_contents_matches_a_scan_of_every_brush() {
     assert!(hits > 100, "only {hits} samples inside a brush");
 }
 
-/// mp_harbor carries both stock-MP water and ladders; both must survive
-/// into the built world. Derived from the BSP itself, no hardcoded spots.
 #[test]
 fn harbor_water_volumes_and_ladder_flags_survive_build() {
     let Some(fs) = crate::testing::game_fs() else {
@@ -1938,10 +1864,8 @@ fn synthetic_patch_world(
     CollisionWorld::build(&bsp, &[])
 }
 
-/// Patch content words from the stock maps' lump 24: foliage-like
-/// TRANSLUCENT|WINDOW (a terrain word; no patch carries it, so it stands
-/// for any word outside every mask) and a masked fence's
-/// TRANSLUCENT|PLAYERCLIP|MONSTERCLIP.
+/// TRANSLUCENT|WINDOW is a terrain word no patch carries, so it stands for any word outside every
+/// mask; the fence's is TRANSLUCENT|PLAYERCLIP|MONSTERCLIP.
 const BUSH_WALL: (&str, u32, u32) = (
     "textures/global_use/foliage_masked@bushwall1",
     0x2000_0002,
@@ -1982,10 +1906,8 @@ fn a_playerclip_fence_patch_stops_movement_but_not_shots() {
     assert_eq!(shot.fraction, 1.0, "bullets pass playerclip-only geometry");
 }
 
-/// A patch collides by its curve, not its control points: a 64 x 64
-/// arch whose middle control row stands 64 up peaks at 32, and its box
-/// (what the leaf walk culls by) is the subdivided grid's grown by a
-/// unit, not the control points' (`cod_lnxded` 0x804e26d-0x804e314).
+/// A 64 x 64 arch whose middle control row stands 64 up peaks at 32; its box is the subdivided
+/// grid's grown by a unit (`cod_lnxded` 0x804e26d-0x804e314).
 #[test]
 fn a_curved_patch_collides_and_is_culled_by_its_curve() {
     let mut bsp = synthetic_bsp(&[("textures/test/solid", CONTENTS_SOLID, 0)], &[]);
@@ -2047,12 +1969,8 @@ fn a_solid_patch_stops_movement_and_shots_from_its_front() {
     );
 }
 
-/// The 1.5b turret round `turret_ab` replays (`mp_carentan-dm-turret-15.txt`
-/// at 30000) and a ray beside it, under retail's own `bulletTrace`
-/// (`client-probes/probe_patchshot`, 2026-10-16): 1.1d stops the round
-/// on patch 136, where it meets patch 133, and lets the other through;
-/// 1.5b and UO 1.51b let the round through a crack along that facet
-/// seam to the wall behind and stop the other.
+/// `turret_ab`'s round (`mp_carentan-dm-turret-15.txt` at 30000) and a ray beside it, under retail
+/// (`client-probes/probe_patchshot`): only 1.1d stops the round, on patch 136.
 #[test]
 fn the_15_turret_round_slips_a_seam_1_1_closes() {
     let Some(fs) = crate::testing::game_fs() else {
@@ -2072,11 +1990,8 @@ fn the_15_turret_round_slips_a_seam_1_1_closes() {
     assert!((shot(muzzle + up, end + up) - 0.0633132).abs() < 1e-6);
 }
 
-/// Retail's own `bulletTrace` along 790 segments through mp_carentan's
-/// patches (`tests/fixtures/patch/mp_carentan-seams.txt`): 1.1d's
-/// answers off the 1.1 build, 1.5b's off the stored one. The fraction
-/// and its distance from the line's base, as the gsc's floats work them
-/// out and print them to six digits, tell two fractions a bit apart.
+/// Retail's `bulletTrace` along 790 segments (`tests/fixtures/patch/mp_carentan-seams.txt`). The
+/// fraction and its distance, as the gsc prints them, tell two fractions a bit apart.
 #[test]
 fn patch_seams_clip_as_each_retail_build() {
     let Some(fs) = crate::testing::game_fs() else {
@@ -2123,11 +2038,8 @@ fn patch_seams_clip_as_each_retail_build() {
     );
 }
 
-/// Retail's own `bulletTrace` and a falling weapon item straight down
-/// over patches the leaves under them do not list, and over patches a
-/// submodel owns (`tests/fixtures/patch/leafgate.txt`): a capsule meets
-/// model 0's patches only from the leaves that list them, as a point
-/// does, and a submodel's only while its entity is linked.
+/// Retail's `bulletTrace` and a falling item (`tests/fixtures/patch/leafgate.txt`) over patches the
+/// leaves under them do not list, and over patches a submodel owns.
 #[test]
 fn lump_24_clips_from_its_leaves_or_as_its_submodel() {
     let Some(fs) = crate::testing::game_fs() else {
@@ -2136,12 +2048,8 @@ fn lump_24_clips_from_its_leaves_or_as_its_submodel() {
     assert_eq!(check_leaf_fixture(&fs, Some("dm"), "leafgate.txt"), 23);
 }
 
-/// A terrain partition the leaves list clips only a trace whose walk
-/// enters one of them: retail 1.1d's bulletTrace and falling item from
-/// over mp_powcamp's terrain past its playable walls, where the walk
-/// enters only solid leaves, pass it, where the BVH stopped both on it
-/// (`tests/fixtures/patch/outterrain.txt`, bsp-ibsp59-format.md "The
-/// leaf walk").
+/// Retail 1.1d from over mp_powcamp's terrain past its playable walls, where the walk enters only
+/// solid leaves (`tests/fixtures/patch/outterrain.txt`, bsp-ibsp59-format.md "The leaf walk").
 #[test]
 fn terrain_out_of_the_world_never_clips() {
     let Some(fs) = crate::testing::game_fs_11() else {
@@ -2150,9 +2058,7 @@ fn terrain_out_of_the_world_never_clips() {
     assert_eq!(check_leaf_fixture(&fs, Some("dm"), "outterrain.txt"), 12);
 }
 
-/// Every model-0 lump-24 partition no leaf lists on the stock 1.1
-/// maps: mp_brecourt's terrain record 385 (five points, no triangle)
-/// and mp_carentan's four patches.
+/// mp_brecourt's terrain record 385 (five points, no triangle) and mp_carentan's four patches.
 #[test]
 fn unlisted_lump_24_on_stock_1_1_maps() {
     let Some(fs) = crate::testing::game_fs_11() else {
@@ -2199,10 +2105,8 @@ fn unlisted_lump_24_on_stock_1_1_maps() {
     );
 }
 
-/// Replays a `tests/fixtures/patch/` file of retail point and item
-/// traces straight down on ours; the number of lines checked.
-/// `gametype` names the `_gameobjects` pass the run had (`None`: none,
-/// every brush model linked).
+/// Replays a `tests/fixtures/patch/` file of retail point and item traces straight down; the number
+/// of lines checked. `gametype` names the `_gameobjects` pass the run had, `None` none.
 fn check_leaf_fixture(fs: &crate::pk3::Pk3Fs, gametype: Option<&str>, file: &str) -> usize {
     let text = std::fs::read_to_string(format!(
         "{}/tests/fixtures/patch/{file}",
@@ -2270,10 +2174,8 @@ fn check_leaf_fixture(fs: &crate::pk3::Pk3Fs, gametype: Option<&str>, file: &str
     checked
 }
 
-/// A point sliding down a hull's side onto its deck: the side's
-/// backed-off fraction is under the deck's, but the deck's surface comes
-/// first and the side's bounds start past it, so the posed clip stops on
-/// the deck (coduo-vehicles.md 13.3, "A blast on a hull").
+/// The side's backed-off fraction is under the deck's, but the deck's surface comes first
+/// (coduo-vehicles.md 13.3, "A blast on a hull").
 #[test]
 fn a_later_surface_past_the_best_fraction_is_not_clipped() {
     let tri = |a: [f32; 3], b: [f32; 3], c: [f32; 3]| ModelTri {
@@ -2306,9 +2208,7 @@ fn a_later_surface_past_the_best_fraction_is_not_clipped() {
     assert!((posed.0 - (1.0 - 0.125) / 6.0).abs() < 1e-6, "{}", posed.0);
 }
 
-/// The sight test takes no clip epsilon: a segment ending a sixteenth short
-/// of a box's face or on it misses, one ending a sixteenth inside or
-/// starting inside meets it (cod11-combat.md 14.8.1).
+/// A sixteenth short of the face or on it misses (cod11-combat.md 14.8.1).
 #[test]
 fn a_sight_test_needs_the_end_past_the_face() {
     let cube: Vec<(Vec3, f32)> = [
@@ -2330,8 +2230,7 @@ fn a_sight_test_needs_the_end_past_the_face() {
     assert_eq!(super::sight_meets_brush(Vec3::ZERO, from, &cube), Some(0.0));
 }
 
-/// Patch records that each grow to the largest grid: the whole map shares
-/// one budget, so their count does not multiply the load.
+/// The whole map shares one budget.
 #[test]
 fn patches_past_the_maps_work_are_refused() {
     let map = |n: usize| {
@@ -2364,10 +2263,8 @@ fn patches_past_the_maps_work_are_refused() {
 mod uo {
     use super::*;
 
-    /// mp_arnhem's dom props are submodels whose clip is terrain alone: a
-    /// retail UO bulletTrace stops on their tops
-    /// (`tests/fixtures/patch/domprops-uo.txt`, bsp-ibsp59-format.md "The
-    /// leaf walk").
+    /// mp_arnhem's dom props, under a retail UO bulletTrace
+    /// (`tests/fixtures/patch/domprops-uo.txt`, bsp-ibsp59-format.md "The leaf walk").
     #[test]
     fn a_submodel_of_terrain_clips_at_its_entity() {
         let Some(fs) = crate::testing::uo_fs() else {
@@ -2376,11 +2273,8 @@ mod uo {
         assert_eq!(check_leaf_fixture(&fs, None, "domprops-uo.txt"), 4);
     }
 
-    /// Retail UO's `bulletTrace` and a falling weapon item straight down
-    /// over terrain partitions no leaf lists
-    /// (`tests/fixtures/patch/terrainleaf-uo.txt`): neither clips them, as
-    /// neither clips an unlisted patch. No stock 1.1 map has such a
-    /// partition with a triangle (`unlisted_lump_24_on_stock_1_1_maps`).
+    /// Retail UO's `bulletTrace` and a falling item (`tests/fixtures/patch/terrainleaf-uo.txt`). No
+    /// stock 1.1 map has such a partition with a triangle.
     #[test]
     fn unlisted_terrain_never_clips() {
         let Some(fs) = crate::testing::uo_fs() else {
@@ -2392,11 +2286,8 @@ mod uo {
         );
     }
 
-    /// A patch facet stops a trace only from in front of its surface:
-    /// retail UO's bulletTrace through mp_streets' arch corner 391 (x 292,
-    /// facing +x) from behind passes it and stops on its mirror 393 (x 284,
-    /// facing -x), as ours does (`tests/fixtures/patch/patchside-uo.txt`,
-    /// bsp-ibsp59-format.md "The leaf walk").
+    /// Retail UO passes mp_streets' arch corner 391 from behind and stops on its mirror 393
+    /// (`tests/fixtures/patch/patchside-uo.txt`, bsp-ibsp59-format.md "The leaf walk").
     #[test]
     fn a_patch_stops_traces_from_its_front_only() {
         let Some(fs) = crate::testing::uo_fs() else {
@@ -2430,8 +2321,7 @@ mod uo {
         assert_eq!(checked, 6);
     }
 
-    /// 1.5's mp_neuville: its patches 68 and 69, which no leaf lists, stand
-    /// in open air, and retail 1.5b's bulletTrace passes them
+    /// Patches 68 and 69 stand in open air; retail 1.5b passes them
     /// (`tests/fixtures/patch/neuvilleleaf-15.txt`).
     #[test]
     fn neuvilles_unlisted_patches_never_clip() {
@@ -2444,11 +2334,8 @@ mod uo {
         );
     }
 
-    /// 1.5's mp_neuville: `placeSpawnpoint`'s ceiling check over entity 90
-    /// meets caulk brush 2647's pushed-out underside past its roof slope's
-    /// unbevelled edge, 40 units off the brush, where no leaf lists it.
-    /// Retail 1.5b's drop starts the full 128 up
-    /// (`tests/fixtures/spawnpoints/placebits-retail.txt`).
+    /// `placeSpawnpoint`'s ceiling check meets caulk brush 2647's pushed-out underside 40 units off
+    /// it; retail 1.5b's drop does not (`tests/fixtures/spawnpoints/placebits-retail.txt`).
     #[test]
     fn a_brush_no_leaf_on_the_walk_lists_never_clips() {
         let Some(fs) = crate::testing::game_fs_15() else {

@@ -13,16 +13,9 @@ use glam::Vec3;
 /// 0x80db978: -0.001 and 1.001).
 const MODEL_BARY_EPS: f32 = 0.001;
 
-/// The sweep shape a box becomes: retail's `ClientThink_real` hands pmove
-/// `trap_TraceCapsule`, so a player is a capsule against brushes and
-/// terrain alike, in Q3's `CM_TestBoundingBoxInCapsule` shape: the radius
-/// is the smaller of the half width and the half height, and the two sphere
-/// centres sit `offset` above and below the box centre. For the player that
-/// is a radius of 15 with spheres 15 and 55 above the feet, which rests on a
-/// grade at `h + 15 (1 / n.z - 1)` where a box rests at `h + 15 tan`, the
-/// 1-unit lift on a 4-degree street the retail captures do not carry, and
-/// which slides along a diagonal wall at 15 where a box's corner holds it
-/// at 21 (docs/research/cod11-mantle.md, "The player is a capsule").
+/// The capsule a trace's box becomes: the radius is the smaller of half width and half height, the
+/// sphere centres sit `offset` above and below the middle, for the player 15 and 55 above the feet
+/// (docs/research/cod11-mantle.md, "The player is a capsule").
 #[derive(Clone, Copy)]
 pub(crate) struct Capsule {
     /// From the trace origin to the box centre.
@@ -42,11 +35,9 @@ impl Capsule {
         }
     }
 
-    /// The capsule UO's box trace hands terrain and patches: the half width
-    /// for the radius whatever the height, so a box wider than it is tall
-    /// sits on its lower sphere's foot at the box's floor. A Panzer's hull
-    /// (half 35 wide, 30 high) lands where the retail capture parks it
-    /// only so (`vehicle_ab`).
+    /// The capsule UO's box trace hands terrain and patches: the half width for the radius whatever
+    /// the height, so a box wider than it is tall sits on its lower sphere's foot. A Panzer's hull
+    /// lands where the retail capture parks it only so (`vehicle_ab`).
     pub(crate) fn wide(mins: Vec3, maxs: Vec3) -> Capsule {
         let half = (maxs - mins) * 0.5;
         Capsule {
@@ -57,11 +48,9 @@ impl Capsule {
     }
 }
 
-/// The temp box model an entity links with (`CM_TempBoxModel`): the
-/// absolute box `box_min..box_max` met by the box `mins..maxs` swept from
-/// `start` to `end`. Its six sides are axial, which take a capsule as its
-/// box, so the sweep is the box's. A contact it makes names `entity`
-/// ([`CollisionWorld::entity_num`](super::CollisionWorld::entity_num)) and its `hit` is `Prim::Clip(contents)`.
+/// The temp box model an entity links with (`CM_TempBoxModel`), absolute. A contact names `entity`
+/// ([`CollisionWorld::entity_num`](super::CollisionWorld::entity_num)) and its `hit` is
+/// `Prim::Clip(contents)`.
 pub fn clip_entity_box(
     trace: &mut Trace,
     start: Vec3,
@@ -96,10 +85,9 @@ pub fn clip_entity_box(
     }
 }
 
-/// Where the point segment `start..end` meets the brush `planes` as
-/// retail's sight trace does (`trap_SightTraceToEntity`, cod11-combat.md
-/// 14.8.1): with no `SURFACE_CLIP_EPSILON`, an end on or ahead of a face
-/// misses. The enter fraction, 0 for a start inside; `None` for a miss.
+/// Where a point segment meets the brush `planes` as `trap_SightTraceToEntity` reads it
+/// (cod11-combat.md 14.8.1): with no `SURFACE_CLIP_EPSILON`, so an end on or ahead of a face
+/// misses. The enter fraction, 0 for a start inside.
 pub fn sight_meets_brush(start: Vec3, end: Vec3, planes: &[(Vec3, f32)]) -> Option<f32> {
     let (mut enter, mut leave, mut startout) = (0.0f32, 1.0f32, false);
     for &(n, d) in planes {
@@ -117,14 +105,9 @@ pub fn sight_meets_brush(start: Vec3, end: Vec3, planes: &[(Vec3, f32)]) -> Opti
     (!planes.is_empty() && (!startout || enter < leave)).then_some(enter)
 }
 
-/// Q3 `cm_trace.c` `CM_TraceThroughBrush`, on planes already expanded by the
-/// shape, which is retail's own brush arm (`cod_lnxded` 0x8054e90, the
-/// `sphere.use` branch: `dist + radius` per side, the sphere nearest the
-/// side).
-///
-/// `sphere` is the capsule's sphere offset: each plane is tested against the
-/// sphere nearest it, with `start` and `end` already at the capsule's
-/// centre.
+/// `CM_TraceThroughBrush` (`cod_lnxded` 0x8054e90, the `sphere.use` branch) on planes already
+/// expanded by the shape: each plane against the sphere nearest it, `sphere` the capsule's offset,
+/// `start` and `end` at its centre.
 pub(super) fn clip_segment(
     trace: &mut Trace,
     start: Vec3,
@@ -161,7 +144,6 @@ pub(super) fn clip_segment(
             continue;
         }
         if d1 > d2 {
-            // entering
             let f = (d1 - SURFACE_CLIP_EPSILON) / (d1 - d2);
             if f > enter {
                 enter = f;
@@ -169,7 +151,6 @@ pub(super) fn clip_segment(
                 clip_side = k;
             }
         } else {
-            // leaving
             let f = (d1 + SURFACE_CLIP_EPSILON) / (d1 - d2);
             if f < leave {
                 leave = f;
@@ -205,11 +186,9 @@ pub(super) fn clip_segment(
 }
 
 thread_local! {
-    /// Set when a sweep met two contacts close enough that which one it
-    /// reports rides the order it clipped them in: brushes entered at
-    /// fractions a few float steps apart, or a terrain contact within its
-    /// `FRACTION_EPS` back-off of another. Retail's leaf order settles those
-    /// (`walk_tree`).
+    /// Set when a sweep met two contacts so close that the clip order decides which it reports:
+    /// brushes a few float steps apart, or a terrain contact within its `FRACTION_EPS` of another.
+    /// Retail's leaf order settles those (`walk_tree`).
     pub(super) static NEAR_TIE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -226,15 +205,9 @@ pub(crate) fn note_contact(candidate: f64, fraction: f64) {
     }
 }
 
-/// Retail's brush clip (`cod_lnxded` 0x8054e90, the capsule arm) on a
-/// brush whose first six planes are the axial ones, `-x, +x, -y, +y, -z,
-/// +z`, as `brush_side_planes` lays them out. The axial sides take the
-/// capsule as its box, `|sphere| + r` a side (`(r, r, half height)`
-/// upright); every other side tests the sphere nearer it against its
-/// distance pushed out by the radius (0x8055080-0x8055176). `sphere` is the
-/// sphere offset, `(0, 0, half height - radius)` but in a turned model's
-/// frame, where `CM_TransformedBoxTrace` turns it (movers doc 21). The side
-/// walk is [`BrushSides::clip`].
+/// Retail's brush clip, capsule arm (`cod_lnxded` 0x8054e90, 0x8055080-0x8055176), on
+/// `brush_side_planes`: `planes` starts with the six axial sides, which take the capsule as its
+/// box. `sphere` is the sphere offset in the brush's frame (movers doc 21).
 pub(super) fn clip_brush_capsule(
     trace: &mut Trace,
     sw: &CapsuleSweep,
@@ -247,9 +220,8 @@ pub(super) fn clip_brush_capsule(
 ) {
     let d = f64::from;
     let r = sw.radius;
-    // The capsule's box in the brush's frame: each axis the sphere offset's
-    // reach plus the radius (0x8056310's `|offset| + radius`, read at
-    // `+0x10c`), `(r, r, half height)` for an upright one.
+    // The capsule's box in the brush's frame, each axis `|offset| + radius` (0x8056310, read at
+    // `+0x10c`).
     let ext = [0, 1, 2].map(|i| sphere[i].abs() + r);
     let (start, end) = (Vec3::from(sw.start), Vec3::from(sw.end));
     let msvc = arith == Arith::Msvc;
@@ -259,9 +231,8 @@ pub(super) fn clip_brush_capsule(
         } else {
             sphere
         };
-        // Windows keeps the pushed distance and the shifted start on the
-        // stack and stores only the shifted end (CoDMP15.exe 0x4251c7,
-        // 0x4251fb, 0x42521e).
+        // Windows keeps the pushed distance and the shifted start and stores only the shifted end
+        // (CoDMP15.exe 0x4251c7, 0x4251fb, 0x42521e).
         let pushed = if msvc { d(dist) + d(r) } else { d(dist + r) };
         let d1 = if msvc {
             let (p, n) = (start.as_dvec3() + toward.as_dvec3(), n.as_dvec3());
@@ -284,13 +255,9 @@ pub(super) fn clip_brush_capsule(
     sides.clip(trace, far);
 }
 
-/// The box arm of the same clip (UO `coduo_lnxded` 0x8058f0a, the arm at
-/// 0x80593dc), a plain `trap_Trace` box's: start and end moved to the box's
-/// centre, the axial sides against its half size, every other side's
-/// distance pulled in by the box corner its normal points away from (Q3's
-/// `offsets[signbits]`) and stored. Its side walk is [`BrushSides::clip`],
-/// the capsule arm's: a leave fraction takes no `SURFACE_CLIP_EPSILON`
-/// (coduo-vehicles.md 17.5).
+/// The box arm of the same clip (UO `coduo_lnxded` 0x8058f0a, 0x80593dc; coduo-vehicles.md 17.5):
+/// the axial sides against the half size, every other side's distance pulled in by the box corner
+/// its normal points away from, stored. A leave fraction takes no `SURFACE_CLIP_EPSILON`.
 pub(super) fn clip_brush_box(
     trace: &mut Trace,
     start: Vec3,
@@ -345,14 +312,9 @@ struct BrushSides<'a> {
 }
 
 impl BrushSides<'_> {
-    /// The side walk: the axial sides in the binary's order (mins x, y, z,
-    /// then maxs), then the rest, each through `far`'s distances. Distances
-    /// and fractions stay on the x87 stack but the enter fraction, which is
-    /// stored and compared as a float, and the leave fraction starts at the
-    /// trace's and takes no epsilon. 1.5b's build (0x80590d6) stores each
-    /// side's distances, their difference and both fractions, which `arith`
-    /// says. A trace a brush clips always lands closer than the trace's
-    /// fraction, so the lead side replaces the trace's contact outright.
+    /// The side walk: the axial sides in the binary's order (mins x, y, z, then maxs), then the
+    /// rest through `far`'s distances. The enter fraction is stored, the leave fraction starts at
+    /// the trace's and takes no epsilon. 1.5b's (0x80590d6) stores all of them.
     fn clip(&self, trace: &mut Trace, mut far: impl FnMut(Vec3, f32) -> (f64, f64)) {
         let &BrushSides {
             start,
@@ -381,9 +343,8 @@ impl BrushSides<'_> {
                 && normal == normal0
                 && side_flags.get(k).copied().unwrap_or(0) == flags0
         };
-        // One side's distances; `false` when the side rules the brush out.
-        // The Windows clients store `d1`, the enter path's gap and both
-        // fractions only (CoDMP15.exe 0x424fc0, cod15-movement.md 8).
+        // `false` when the side rules the brush out. The Windows clients store `d1`, the enter
+        // path's gap and both fractions only (CoDMP15.exe 0x424fc0, cod15-movement.md 8).
         let gcc = |x: f64| arith.gcc_var(x);
         let mut side = |d1: f64, d2: f64, normal: Vec3, k: usize| -> bool {
             let (d1, d2) = (var(d1), gcc(d2));
@@ -466,17 +427,9 @@ impl BrushSides<'_> {
     }
 }
 
-/// Retail's static-model clip (`cod_lnxded` 0x80c203c) on one triangle,
-/// which is also its point-vs-terrain arm (0x8052894, the same epsilons):
-/// the bare segment enters through the front face (`start` on or ahead of
-/// the plane, `end` behind it), the fraction backs off
-/// `SURFACE_CLIP_EPSILON` along the segment, and the crossing point has to
-/// land inside the edge planes within `MODEL_BARY_EPS`. A closer hit
-/// replaces the trace's; a tie does not, unless `takes_tie` (the trace
-/// holds an entity's contact, which retail clips after the static models).
-/// Retail leaves a fraction under zero as it is, which pmove reads the same
-/// as zero (it moves the origin only for a positive one); ours clamps.
-/// Whether the hit replaced the trace's.
+/// Retail's static-model clip on one triangle (`cod_lnxded` 0x80c203c; its point-vs-terrain arm,
+/// 0x8052894, has the same epsilons), front side only. A nearer hit replaces the trace's, a tie
+/// only with `takes_tie`. Retail leaves a fraction under 0, ours clamps. True when it replaced.
 pub(super) fn clip_segment_model(
     trace: &mut Trace,
     start: Vec3,
@@ -518,11 +471,9 @@ pub(super) fn clip_segment_model(
     true
 }
 
-/// The nearest hit closer than `fraction` of a point segment on one model's
-/// collision triangles, in whatever frame the triangles and the segment
-/// share: its fraction, normal and surface flags. Retail's entity pass runs
-/// the same clip on a linked xmodel entity, with the segment moved into the
-/// entity's frame (docs/research/cod11-combat.md 2.7).
+/// The nearest hit under `fraction` of a point segment on one model's collision triangles, both in
+/// one frame: its fraction, normal and surface flags. Retail's entity pass runs it on a linked
+/// xmodel entity (docs/research/cod11-combat.md 2.7).
 pub fn clip_model_tris(
     start: Vec3,
     end: Vec3,
@@ -556,14 +507,9 @@ pub struct ModelSurf {
     pub maxs: Vec3,
 }
 
-/// [`clip_model_tris`] a surface at a time, as the engine's xmodel clip
-/// walks them (1.1d `cod_lnxded` 0x80c203c, 1.5b 0x80cf4fe, `coduo_lnxded`
-/// 0x80c4892; docs/research/cod11-combat.md 2.7.1): a surface whose contents
-/// meet the mask is tried only when the segment, moved into its bone's
-/// frame, enters its stored bounds before the best fraction so far
-/// (0x805e387, no epsilon). A triangle a later surface carries can then
-/// lose to one found first even where its backed-off fraction is smaller
-/// (docs/research/coduo-vehicles.md 13.3, "A blast on a hull").
+/// [`clip_model_tris`] a surface at a time (1.1d 0x80c203c, 1.5b 0x80cf4fe, `coduo_lnxded`
+/// 0x80c4892; cod11-combat.md 2.7.1): one is tried only when the segment enters its bounds before
+/// the best fraction (0x805e387, no epsilon). A later triangle can lose to an earlier, farther one.
 pub fn clip_model_surfs(
     start: Vec3,
     end: Vec3,
@@ -582,10 +528,9 @@ pub fn clip_model_surfs(
         .map(|_| (trace.fraction, trace.normal, trace.surface_flags))
 }
 
-/// The walk of [`clip_model_surfs`] into `trace`, `surfs`' runs indexing
-/// `tris` and each hit naming its triangle as [`Prim::Model`]. With
-/// `takes_tie` the first hit may tie the trace's fraction, the rest must
-/// beat it. Whether any hit replaced the trace's.
+/// The walk of [`clip_model_surfs`] into `trace`, each hit naming its triangle as [`Prim::Model`].
+/// With `takes_tie` the first hit may tie the trace's fraction, the rest must beat it. Whether any
+/// hit replaced the trace's.
 pub(super) fn clip_surfs(
     trace: &mut Trace,
     start: Vec3,
@@ -698,15 +643,9 @@ pub(super) fn patch_meets(
     }
 }
 
-/// One patch against a trace, retail's `CM_TraceThroughPatch` arm of the
-/// leaf walk (`cod_lnxded` 0x8055608): a point takes the patch's point
-/// clip, anything else its capsule; a trace that does not move is a
-/// position test (`CM_PositionTestInPatchCollide`), the only way a patch
-/// reads `startsolid`. A moving trace reaches the clip only when its bounds
-/// meet the patch's box, the grid's grown by a unit (0x8054c48 at
-/// 0x80556e9). A hit replaces the trace's only when it is strictly closer,
-/// retail's `enterFrac < tw->trace.fraction`. `arith` (and `uo`,
-/// [`WorldPatch::clip`]) picks the build of the patch and of its trace.
+/// One patch against a trace, the `CM_TraceThroughPatch` arm of the leaf walk (`cod_lnxded`
+/// 0x8055608): a still trace is a position test, the only one that reads `startsolid`. A moving one
+/// must meet the patch's box, a unit grown (0x8054c48 at 0x80556e9). A hit must be strictly closer.
 pub(super) fn clip_patch(
     trace: &mut Trace,
     start: Vec3,
@@ -750,10 +689,9 @@ pub(super) fn clip_patch(
     trace.hit = Some(prim);
 }
 
-/// One patch against a point sight trace (`trap_SightTraceToEntity`'s leaf,
-/// 1.1d 0x8057240): the leaf walk's bounds test (0x8054c48), then the
-/// sight arm, [`PatchCollide::sight_point`](crate::patch::PatchCollide::sight_point),
-/// whose 0.125 reaches past the end (cod11-combat.md 14.8.4).
+/// One patch against a point sight trace (1.1d 0x8057240): the bounds test (0x8054c48), then
+/// [`PatchCollide::sight_point`](crate::patch::PatchCollide::sight_point), whose 0.125 reaches past
+/// the end (cod11-combat.md 14.8.4).
 pub(super) fn sight_patch(
     trace: &mut Trace,
     start: Vec3,
@@ -782,10 +720,8 @@ pub(super) fn sight_patch(
     }
 }
 
-/// The sweep `CM_BoxTrace` (`cod_lnxded` 0x8056310) hands the terrain
-/// clip: start and end moved to the box centre, the delta between them, and
-/// the capsule's radius (the smaller of the half width and the half height)
-/// and half height (0x80563d1-0x805644b).
+/// The sweep `CM_BoxTrace` (`cod_lnxded` 0x8056310, 0x80563d1-0x805644b) hands the terrain clip:
+/// start and end at the box centre, the delta, the capsule's radius and half height.
 pub(super) fn capsule_sweep(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> CapsuleSweep {
     let off = (mins + maxs) * 0.5;
     let (s, e) = (start + off, end + off);
